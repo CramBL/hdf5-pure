@@ -18,7 +18,8 @@ mod writer;
 
 pub use allocation::{ObjectHeaderAllocation, ObjectHeaderAllocationGeometry};
 pub(super) use chunk::CHECKSUM_LEN;
-pub use continuation::{ObjectHeaderContinuation, continuation_block_messages};
+pub use chunk::{ObjectHeaderChunkFrame, ObjectHeaderRootChunk};
+pub use continuation::ObjectHeaderContinuation;
 pub use prefix::{
     AttributePhaseChange, OBJECT_HEADER_PREFIX_MAX_LEN, ObjectHeaderPrefix, ObjectTimes,
     ParsedObjectHeaderPrefix,

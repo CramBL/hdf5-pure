@@ -25,6 +25,7 @@ use hdf5_pure_format::__private::FreeSpaceManagerHeaderFrame;
 use hdf5_pure_format::__private::LinkMessage;
 use hdf5_pure_format::__private::LinkTarget;
 use hdf5_pure_format::__private::ObjectHeader;
+use hdf5_pure_format::__private::ObjectHeaderChunkFrame;
 use hdf5_pure_format::__private::ObjectHeaderContinuation;
 use hdf5_pure_format::__private::ParsedObjectHeaderPrefix;
 use test_util::bytes;
@@ -187,7 +188,12 @@ pub fn header_extents(
             let len = continuation.length();
             let start = usize::try_from(at.get()).unwrap();
             let end = start + usize::try_from(len).unwrap();
-            let messages = format::continuation_block_messages(&bytes[start..end]).unwrap();
+            let messages = ObjectHeaderChunkFrame::parse_continuation(
+                &bytes[start..end],
+                prefix.prefix().layout,
+            )
+            .unwrap()
+            .records_range();
             regions.push(start + messages.start..start + messages.end);
             extents.push(AddressRange::new(at, len).unwrap());
         }
