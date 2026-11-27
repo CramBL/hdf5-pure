@@ -11,6 +11,7 @@ use std::collections::BTreeSet;
 use hdf5_pure_core::__private::ByteLength;
 use hdf5_pure_core::__private::FileRange;
 use hdf5_pure_core::{AddressRange, PhysicalAddress};
+use hdf5_pure_format::__private::ObjectHeaderVersion;
 use hdf5_pure_format::__private::PreparedSuperblock;
 use hdf5_pure_space::__private::Extent;
 use hdf5_pure_space::__private::FreeClass;
@@ -1050,7 +1051,7 @@ impl WriteEngine {
         mut liveness: Option<&mut GlobalHeapLiveness>,
     ) -> Result<bool, Error> {
         self.walk_reachable_objects([root], |addr, header, child| {
-            if header.version != OWNED_HEADER_VERSION {
+            if header.version != ObjectHeaderVersion::Two {
                 return Ok(false);
             }
             if let Some(headers) = &mut headers {
@@ -1700,8 +1701,6 @@ pub(super) fn meta_spans(spans: Vec<FileRange>) -> impl Iterator<Item = (FileRan
         .into_iter()
         .map(|range| (range, FreeClass::Page(PageType::Meta)))
 }
-
-const OWNED_HEADER_VERSION: u8 = 2;
 
 /// The depth, in hard links from a root, at which a reclaim walk stops descending.
 pub(super) const MAX_LINK_WALK_DEPTH: u32 = 1000;

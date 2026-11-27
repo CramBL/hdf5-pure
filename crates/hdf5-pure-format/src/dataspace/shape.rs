@@ -4,8 +4,7 @@ use alloc::vec::Vec;
 use hdf5_pure_core::__private::{ByteLength, ElementCount, ElementSize};
 
 use crate::bytes;
-use crate::codec::DecodeFrame;
-use crate::codec::Encode;
+use crate::codec::{DecodeFrame, DecodePrefix, Encode};
 use crate::error::FormatError;
 use crate::width;
 use crate::width::LengthWidth;
@@ -202,7 +201,8 @@ impl Dataspace {
     /// Parses one complete dataspace using the file's length width.
     ///
     /// Reads each declared dimension list, including version 1 permutation indices.
-    /// Use [`Self::from_record`] to read a dataspace from an allocated object header record.
+    /// Use [`DataspaceRecord::decode`](super::record::DataspaceRecord::decode) to read a dataspace
+    /// from an allocated object header record.
     ///
     /// # Errors
     ///
@@ -219,14 +219,16 @@ impl Dataspace {
 
     /// Reads the shape from the start of an object header record body.
     ///
-    /// Use [`DataspaceRecord::parse`](super::record::DataspaceRecord::parse) to retain the
+    /// Use [`DataspaceRecord::decode`](super::record::DataspaceRecord::decode) to retain the
     /// dimension range and the remaining record bytes.
     ///
     /// # Errors
     ///
     /// Returns the header, dimension list, and shape errors of [`Self::parse`].
     pub fn from_record(data: &[u8], width: LengthWidth) -> Result<Self, FormatError> {
-        Ok(super::record::DataspaceRecord::parse(data, width)?.into_shape())
+        StoredDataspace::decode_prefix(data, width)?
+            .into_value()
+            .into_dataspace()
     }
 
     /// Borrows the dataspace for version 2 encoding at the file's length width.
@@ -540,10 +542,12 @@ fn max_extent_to_length(max: MaxExtent) -> u64 {
 #[cfg(test)]
 mod tests {
     use test_util::dataspace;
+    use test_util::object_header::v2::{self, HeaderFlags};
+    use test_util::object_header::{Message, MessageType as RecordType};
 
     use super::*;
-    use crate::codec::DecodePrefix;
     use crate::dataspace::DataspaceRecord;
+    use crate::object_header::{BorrowedBody, MessageRecordLayout};
 
     #[rstest::rstest]
     #[case::empty(&[])]
@@ -584,15 +588,16 @@ mod tests {
         .unwrap();
         let range = version.header_size()
             ..version.header_size() + dimensions.len() * usize::from(width.get());
-        let record = DataspaceRecord::parse(&raw, width).unwrap();
+        let record = DataspaceRecord::decode(BorrowedBody::exact_object(&raw), width).unwrap();
         assert_eq!(record.shape(), &expected);
         assert_eq!(record.dimension_fields(), range);
-        assert!(record.tail().is_empty());
+        assert!(record.body().tail().is_empty());
         let end = raw.len();
         raw.extend_from_slice(&[0xef, 0xbe, 0xad, 0xde]);
-        let record = DataspaceRecord::parse(&raw, width).unwrap();
+        let bytes = record_bytes(&raw);
+        let record = decode_record(&bytes, width);
         assert_eq!(record.dimension_fields(), range);
-        assert_eq!(record.tail(), &raw[end..]);
+        assert_eq!(record.body().tail(), &raw[end..]);
         assert_eq!(record.into_shape(), expected);
     }
 
@@ -767,7 +772,8 @@ mod tests {
                 widths,
             )
         };
-        let record = DataspaceRecord::parse(&encoded, lengths).unwrap();
+        let record =
+            DataspaceRecord::decode(BorrowedBody::exact_object(&encoded), lengths).unwrap();
         let fields = record.dimension_fields();
         let parsed = record.into_shape();
         assert_eq!(parsed.dimensions, [3, 5]);
@@ -780,6 +786,21 @@ mod tests {
         let changed = Dataspace::parse(&encoded, lengths).unwrap();
         assert_eq!(changed.dimensions, [6, 5]);
         assert_eq!(changed.max_dimensions, parsed.max_dimensions);
+    }
+
+    fn record_bytes(body: &[u8]) -> Vec<u8> {
+        v2::message_record(
+            &Message::new(RecordType::DATASPACE, body),
+            HeaderFlags::default(),
+        )
+    }
+
+    fn decode_record(record: &[u8], width: LengthWidth) -> DataspaceRecord<'_> {
+        let message = MessageRecordLayout::PLAIN
+            .next_message(record, 0)
+            .unwrap()
+            .unwrap();
+        DataspaceRecord::decode(message.body_with_origin(), width).unwrap()
     }
 
     fn build_v1_dataspace(rank: u8, flags: u8, dims: &[u64], max_dims: Option<&[u64]>) -> Vec<u8> {

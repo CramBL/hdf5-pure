@@ -6,7 +6,7 @@ use hdf5_pure_core::PhysicalAddress;
 use super::{ObjectReferenceCount, ObjectReferenceCountIssue};
 use crate::error::FormatError;
 use crate::message_type::MessageType;
-use crate::object_header::{ObjectHeader, ObjectHeaderChunk};
+use crate::object_header::{ObjectHeader, ObjectHeaderChunk, ObjectHeaderVersion};
 
 /// Provisional count observations from one object-header parse.
 ///
@@ -160,17 +160,11 @@ impl ObjectReferenceCountObserver {
             ));
         };
         Ok(match header.version {
-            V1_HEADER_VERSION if count_message.get() => ObjectReferenceCount::Ambiguous,
-            V1_HEADER_VERSION => ObjectReferenceCount::from_prefix(chunk, header.reference_count)?,
-            V2_HEADER_VERSION => explicit.get().unwrap_or(ObjectReferenceCount::ImplicitOne),
-            version => {
-                ObjectReferenceCount::Unsupported(ObjectReferenceCountIssue::HeaderVersion(version))
+            ObjectHeaderVersion::One if count_message.get() => ObjectReferenceCount::Ambiguous,
+            ObjectHeaderVersion::One => {
+                ObjectReferenceCount::from_prefix(chunk, header.reference_count)?
             }
+            ObjectHeaderVersion::Two => explicit.get().unwrap_or(ObjectReferenceCount::ImplicitOne),
         })
     }
 }
-const V1_HEADER_VERSION: u8 = 1;
-
-// "Version 2 Data Object Header Prefix" of the format specification, version 4.0, defines
-// version 2 object headers.
-const V2_HEADER_VERSION: u8 = 2;

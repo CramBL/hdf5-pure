@@ -10,6 +10,7 @@ use hdf5_pure_core::DatatypeMemberName;
 use hdf5_pure_format::__private::AttributePhaseChange;
 use hdf5_pure_format::__private::MessageRecordLayout;
 use hdf5_pure_format::__private::ObjectHeaderPrefix;
+use hdf5_pure_format::__private::ObjectHeaderVersion;
 use hdf5_pure_format::__private::ObjectTimes;
 use rstest::rstest;
 use test_util::data_layout as layout_bytes;
@@ -807,7 +808,7 @@ fn converting_version_1_link_messages_rejects_a_truncated_body(
 
 fn version_1_header(messages: Vec<(MessageType, MessageFlags, Vec<u8>)>) -> ObjectHeader {
     ObjectHeader {
-        version: 1,
+        version: ObjectHeaderVersion::One,
         prefix: None,
         messages: messages
             .into_iter()

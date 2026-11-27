@@ -916,6 +916,7 @@ fn collect_slots(
 
 #[cfg(test)]
 mod tests {
+    use hdf5_pure_format::__private::ObjectHeaderVersion;
     use rstest::rstest;
     use test_util::attribute;
     use test_util::data_layout as layout_bytes;
@@ -1250,7 +1251,7 @@ mod tests {
         assert!(!fallback.header_located);
         let parsed =
             ObjectHeader::parse_with_widths(&header, AccessMode::ReadWrite, 0, widths).unwrap();
-        assert_eq!(parsed.version, header[0]);
+        assert_eq!(parsed.version, ObjectHeaderVersion::One);
         let scanned = scan_parsed_header(&opened, &parsed, widths, &BTreeMap::new(), &mut plan);
         if reference {
             let error = scanned.unwrap_err();

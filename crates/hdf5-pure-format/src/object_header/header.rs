@@ -2,6 +2,7 @@ use alloc::vec::Vec;
 
 use hdf5_pure_core::PhysicalAddress;
 
+use super::body::BorrowedBody;
 use super::context::ParseContext;
 use super::{MessageFilter, ObjectHeaderChunk, ObjectHeaderPrefix};
 use crate::access_mode::AccessMode;
@@ -45,8 +46,8 @@ pub struct HeaderMessage {
 #[allow(dead_code)]
 #[derive(Debug, Clone)]
 pub struct ObjectHeader {
-    /// Header version (1 or 2).
-    pub version: u8,
+    /// The object header version, read from the prefix.
+    pub version: ObjectHeaderVersion,
     /// The version 2 record layout and optional prefix fields, or `None` for version 1.
     pub prefix: Option<ObjectHeaderPrefix>,
     /// The messages retained from the initial chunk and its continuations.
@@ -361,6 +362,7 @@ impl ObjectHeader {
     /// use hdf5_pure_format::BaseAddress;
     /// use hdf5_pure_format::__private::{
     ///     AccessMode, FormatWidths, MessageFilter, ObjectHeader, ObjectHeaderPrefix,
+    ///     ObjectHeaderVersion,
     /// };
     ///
     /// let bytes = ObjectHeaderPrefix::PLAIN.encode_header(&[]);
@@ -377,7 +379,7 @@ impl ObjectHeader {
     ///         allocations.push(chunk.allocation());
     ///     },
     /// )?;
-    /// assert_eq!(header.version, 2);
+    /// assert_eq!(header.version, ObjectHeaderVersion::Two);
     /// assert!(header.messages.is_empty());
     /// assert_eq!(allocations.len(), 1);
     /// assert_eq!(allocations[0].start(), PhysicalAddress::new(0));
@@ -406,6 +408,21 @@ impl ObjectHeader {
         )
     }
 
+    /// Returns each retained message with its body as an object header record of
+    /// [`Self::version`].
+    ///
+    /// A body can extend past its message, see [`BodyOrigin::ObjectHeaderRecord`].
+    ///
+    /// [`BodyOrigin::ObjectHeaderRecord`]: super::BodyOrigin::ObjectHeaderRecord
+    pub fn message_bodies(&self) -> impl Iterator<Item = (&HeaderMessage, BorrowedBody<'_>)> {
+        self.messages.iter().map(|message| {
+            (
+                message,
+                BorrowedBody::object_header_record(&message.data, self.version),
+            )
+        })
+    }
+
     /// Dispatches the source parser with optional borrowed chunk observations.
     ///
     /// # Errors
@@ -427,4 +444,19 @@ impl ObjectHeader {
             Self::parse_v1_from_source(source, context, address, &mut filter, observer)
         }
     }
+}
+
+/// The version of an object header.
+///
+/// Both versions are defined in "Data Object Header Prefix" of the [format specification,
+/// version 4.0][spec].
+///
+/// [spec]: https://support.hdfgroup.org/documentation/hdf5/latest/_f_m_t4.html#subsec_fmt4_dataobject_hdr_prefix
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum ObjectHeaderVersion {
+    /// Version 1, whose message bodies are padded to a multiple of 8 bytes.
+    One,
+    /// Version 2, which starts with the `OHDR` signature and stores its message records without
+    /// padding.
+    Two,
 }

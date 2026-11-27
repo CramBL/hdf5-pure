@@ -5,6 +5,8 @@ use core::num::NonZeroU16;
 use hdf5_pure_format::__private::GroupInfo;
 use hdf5_pure_format::__private::GroupPhaseChange;
 use hdf5_pure_format::__private::GroupThresholds;
+#[cfg(feature = "std")]
+use hdf5_pure_format::__private::ObjectHeaderVersion;
 
 #[cfg(feature = "std")]
 use crate::{FormatError, MessageType, OBJECT_HEADER_MESSAGE_MAX};
@@ -71,7 +73,7 @@ impl LinkPhaseChange {
     #[cfg(feature = "std")]
     pub(crate) fn stored_group_info(
         bytes: &[u8],
-        header_version: u8,
+        header_version: ObjectHeaderVersion,
     ) -> Result<GroupInfo, FormatError> {
         if bytes.len() > OBJECT_HEADER_MESSAGE_MAX {
             return Err(FormatError::ObjectHeaderMessageTooLarge {
@@ -79,7 +81,7 @@ impl LinkPhaseChange {
                 size: bytes.len(),
             });
         }
-        if header_version == PADDED_HEADER_VERSION {
+        if header_version == ObjectHeaderVersion::One {
             GroupInfo::parse_padded(bytes)
         } else {
             GroupInfo::parse(bytes)
@@ -284,11 +286,6 @@ impl<const MAX: u16> LinkThresholdsBuilder<MAX, true> {
     }
 }
 
-// "Version 1 Data Object Header Prefix" in the format specification, version 4.0, defines
-// version one with padded message bodies.
-#[cfg(feature = "std")]
-const PADDED_HEADER_VERSION: u8 = 1;
-
 #[cfg(test)]
 mod tests {
     use rstest::rstest;
@@ -299,7 +296,8 @@ mod tests {
     #[test]
     fn oversized_group_info_reports_the_object_message_limit() {
         assert_eq!(
-            LinkPhaseChange::stored_group_info(&vec![0; 65_536], 2).unwrap_err(),
+            LinkPhaseChange::stored_group_info(&vec![0; 65_536], ObjectHeaderVersion::Two)
+                .unwrap_err(),
             FormatError::ObjectHeaderMessageTooLarge {
                 message_type: MessageType::GROUP_INFO.to_u16(),
                 size: 65_536,

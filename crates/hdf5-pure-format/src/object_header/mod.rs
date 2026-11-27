@@ -1,5 +1,7 @@
-//! Object header parsing, message retention, and reference count observations for versions 1 and 2.
+//! Object header parsing, message retention, message bodies with their origin, and reference count
+//! observations for versions 1 and 2.
 
+mod body;
 mod context;
 mod filter;
 mod header;
@@ -8,8 +10,9 @@ mod reference_count;
 mod v1;
 mod v2;
 
+pub use body::{BodyOrigin, BorrowedBody, OwnedBody, TypedBody};
 pub use filter::MessageFilter;
-pub use header::{HeaderMessage, ObjectHeader};
+pub use header::{HeaderMessage, ObjectHeader, ObjectHeaderVersion};
 pub use observation::ObjectHeaderChunk;
 pub use reference_count::ObjectReferenceCount;
 pub use reference_count::ObjectReferenceCountField;

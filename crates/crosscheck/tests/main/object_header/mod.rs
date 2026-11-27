@@ -2,4 +2,5 @@
 
 mod gap;
 mod prefix;
+mod record_tail;
 mod v1;

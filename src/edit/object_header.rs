@@ -7,6 +7,7 @@ use hdf5_pure_core::__private::NonZeroByteLength;
 use hdf5_pure_core::PhysicalAddress;
 use hdf5_pure_format::__private::LayoutVersion;
 use hdf5_pure_format::__private::MessageBody;
+use hdf5_pure_format::__private::MessageRecord;
 use hdf5_pure_format::__private::MessageRecordLayout;
 use hdf5_pure_format::__private::OBJECT_HEADER_PREFIX_MAX_LEN;
 use hdf5_pure_format::__private::ObjectHeaderAllocationGeometry;
@@ -836,6 +837,18 @@ impl OhRegion {
         msg_start: usize,
     ) -> Result<Option<(MessageType, usize, usize)>, Error> {
         next_record(self.props.layout, &self.bytes, msg_start)
+    }
+
+    /// Returns the record at `msg_start`, or `None` where fewer bytes remain than a record prefix.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`Error::EditUnsupported`] if the record extends past the region.
+    pub(crate) fn next_record(&self, msg_start: usize) -> Result<Option<MessageRecord<'_>>, Error> {
+        self.props
+            .layout
+            .next_message(&self.bytes, msg_start)
+            .map_err(record_error)
     }
 
     /// Selects the first record of `msg_type` for replacement, or returns `None` if absent.

@@ -1,6 +1,8 @@
 use hdf5_pure_core::__private::BaseAddressExt;
 use hdf5_pure_core::BaseAddress;
-use hdf5_pure_format::__private::{AccessMode, FormatWidths, MessageFlags, ObjectHeader};
+use hdf5_pure_format::__private::{
+    AccessMode, FormatWidths, MessageFlags, ObjectHeader, ObjectHeaderVersion,
+};
 use hdf5_pure_format::{FormatError, MessageType};
 use rstest::rstest;
 use test_util::allocation;
@@ -45,7 +47,7 @@ fn version_1_readers_report_root_chunk_eof_without_allocating(#[case] body_len: 
     let header = parsed.unwrap();
     assert!(control.blocks > 0, "{control}");
     assert!(control.peak_bytes >= type_bytes.len() as u64, "{control}");
-    assert_eq!(header.version, 1);
+    assert_eq!(header.version, ObjectHeaderVersion::One);
     assert_eq!(header.reference_count, Some(7));
     assert_eq!(header.messages.len(), 1);
     let message = &header.messages[0];

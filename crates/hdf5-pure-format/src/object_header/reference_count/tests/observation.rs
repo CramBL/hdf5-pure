@@ -192,16 +192,10 @@ fn prefix_locations_require_the_initial_containing_chunk(
     assert_eq!(observer.finish(&header), expected);
 }
 
-#[rstest]
-#[case::missing_prefix(1, ObjectReferenceCountIssue::MissingPrefixCount)]
-#[case::unsupported_version(3, ObjectReferenceCountIssue::HeaderVersion(3))]
-fn incomplete_header_facts_do_not_supply_a_count(
-    #[case] version: u8,
-    #[case] expected: ObjectReferenceCountIssue,
-) {
+#[test]
+fn incomplete_header_facts_do_not_supply_a_count() {
     let bytes = v1::Header::new().message(Message::nil(16)).build();
     let mut header = ObjectHeader::parse(&bytes, AccessMode::ReadWrite, 0, 8, 8).unwrap();
-    header.version = version;
     header.reference_count = None;
     let observer = ObjectReferenceCountObserver::new(PhysicalAddress::new(0));
     observer
@@ -213,7 +207,7 @@ fn incomplete_header_facts_do_not_supply_a_count(
         .unwrap();
     assert_eq!(
         observer.finish(&header).unwrap(),
-        ObjectReferenceCount::Unsupported(expected)
+        ObjectReferenceCount::Unsupported(ObjectReferenceCountIssue::MissingPrefixCount)
     );
 }
 fn assert_field(

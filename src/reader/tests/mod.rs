@@ -2,6 +2,7 @@ use std::io::Cursor;
 use std::sync::atomic::AtomicUsize;
 
 use hdf5_pure_format::__private::ObjectHeaderPrefix;
+use hdf5_pure_format::__private::ObjectHeaderVersion;
 
 use ::test_util;
 use rstest::rstest;
@@ -1384,7 +1385,7 @@ fn opening_a_named_datatype_as_a_group_is_refused() {
 /// Builds a synthetic header with message types from `types` and empty message bodies.
 fn header_of(types: &[MessageType]) -> ObjectHeader {
     ObjectHeader {
-        version: 2,
+        version: ObjectHeaderVersion::Two,
         prefix: Some(ObjectHeaderPrefix::PLAIN),
         messages: types
             .iter()
