@@ -1,5 +1,5 @@
-use hdf5_pure_format::__private::ObjectHeaderPrefix;
 use hdf5_pure_format::__private::ObjectReferenceCountIssue;
+use hdf5_pure_format::__private::ParsedObjectHeaderPrefix;
 use rstest::rstest;
 #[cfg(any(target_arch = "x86_64", target_arch = "aarch64"))]
 use test_util::allocation;
@@ -181,7 +181,9 @@ fn region(records: &[Message], tracked: bool, gap: usize) -> OhRegion {
     OhRegion::new(
         crate::file_writer::WIDTHS,
         bytes,
-        ObjectHeaderPrefix::parse(&header).unwrap().prefix,
+        ParsedObjectHeaderPrefix::parse_prefix(&header)
+            .unwrap()
+            .prefix(),
     )
 }
 

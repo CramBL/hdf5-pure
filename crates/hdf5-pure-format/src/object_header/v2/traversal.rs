@@ -1,8 +1,9 @@
 use hdf5_pure_core::__private::FileRange;
 use hdf5_pure_core::PhysicalAddress;
 
-use super::{OBJECT_HEADER_PREFIX_MAX_LEN, ObjectHeaderPrefix};
-use crate::bytes;
+use super::{OBJECT_HEADER_PREFIX_MAX_LEN, ParsedObjectHeaderPrefix};
+use crate::bytes::ByteCursor;
+use crate::codec::DecodePrefix;
 use crate::convert::Narrow;
 use crate::error::FormatError;
 use crate::metadata_source;
@@ -26,8 +27,7 @@ impl ObjectHeader {
         offset: usize,
         filter: MessageFilter<'_>,
     ) -> Result<ObjectHeader, FormatError> {
-        bytes::ensure_len(data, offset, 6)?;
-        let prefix = ObjectHeaderPrefix::parse(&data[offset..])?;
+        let prefix = ParsedObjectHeaderPrefix::read(&mut ByteCursor::with_position(data, offset)?)?;
         let image = metadata_source::region(data, offset.to_u64(), prefix.chunk0_len()?)?;
         let mut collector =
             HeaderCollector::new(context, filter, RootChunk::parse(prefix, image)?)?;
@@ -57,7 +57,9 @@ impl ObjectHeader {
             .to_u64()
             .min(source.len().saturating_sub(address))
             .to_usize()?;
-        let prefix = ObjectHeaderPrefix::parse(&source.read_metadata(address, head_len)?)?;
+        let prefix =
+            ParsedObjectHeaderPrefix::decode_prefix(&source.read_metadata(address, head_len)?, ())?
+                .into_value();
         let image = source.read_metadata(address, prefix.chunk0_len()?)?;
         let root = RootChunk::parse(prefix, &image)?;
         if let Some(observer) = observer.as_deref_mut() {

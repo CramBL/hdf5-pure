@@ -7,9 +7,9 @@ use hdf5_pure_format::__private::DenseLinkPlan;
 use hdf5_pure_format::__private::FractalHeapHeader;
 use hdf5_pure_format::__private::GroupLinkStorage;
 use hdf5_pure_format::__private::LinkInfoMessage;
-use hdf5_pure_format::__private::ObjectHeaderPrefix;
 use hdf5_pure_format::__private::OwnedLink;
 use hdf5_pure_format::__private::OwnedLinkTarget;
+use hdf5_pure_format::__private::{ObjectHeaderPrefix, ParsedObjectHeaderPrefix};
 use rstest::rstest;
 use test_util::btree::v2 as btree_v2;
 use test_util::widths::Widths;
@@ -608,12 +608,12 @@ fn deleting_a_replacement_character_name_rejects_invalid_utf8_before_writing() {
     let root = usize::try_from(file.superblock().root_group_address.get()).unwrap();
     drop(file);
     let mut original = std::fs::read(&path).unwrap();
-    let prefix = ObjectHeaderPrefix::parse(&original[root..]).unwrap();
-    let end = root + prefix.len + usize::try_from(prefix.chunk0_size).unwrap();
-    let mut pos = root + prefix.len;
+    let prefix = ParsedObjectHeaderPrefix::parse_prefix(&original[root..]).unwrap();
+    let end = root + prefix.consumed() + usize::try_from(prefix.chunk0_size()).unwrap();
+    let mut pos = root + prefix.consumed();
     let mut replaced = false;
     while let Some(record) = prefix
-        .prefix
+        .prefix()
         .layout
         .next_message(&original[..end], pos)
         .unwrap()

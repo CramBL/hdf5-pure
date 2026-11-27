@@ -6,7 +6,7 @@ use std::path::Path;
 use hdf5_pure::{AttrValue, CharacterSet, Error, File, MessageType};
 use hdf5_pure_format::__private::{
     AccessMode, GroupLinkStorage, LinkCreationCounter, LinkCreationPolicy, LinkInfoMessage,
-    LinkMessageV1, ObjectHeader, ObjectHeaderPrefix, OffsetWidth, OwnedLink, OwnedLinkTarget,
+    LinkMessageV1, ObjectHeader, OffsetWidth, OwnedLink, OwnedLinkTarget, ParsedObjectHeaderPrefix,
 };
 use libhdf5::file::LibraryVersion;
 use libhdf5::plist::file_create::{Sizeof, SizeofInfo};
@@ -291,12 +291,12 @@ fn write_counter_fixture(path: &Path, order: LinkCreationOrder, counter: u64) {
     let file = File::open(path).unwrap();
     let root_at = usize::try_from(file.superblock().root_group_address.get()).unwrap();
     drop(file);
-    let prefix = ObjectHeaderPrefix::parse(&bytes[root_at..]).unwrap();
-    let end = root_at + prefix.len + usize::try_from(prefix.chunk0_size).unwrap();
-    let layout = prefix.prefix.layout;
+    let prefix = ParsedObjectHeaderPrefix::parse_prefix(&bytes[root_at..]).unwrap();
+    let end = root_at + prefix.consumed() + usize::try_from(prefix.chunk0_size()).unwrap();
+    let layout = prefix.prefix().layout;
     let record = std::iter::successors(
         layout
-            .next_message(&bytes[..end], root_at + prefix.len)
+            .next_message(&bytes[..end], root_at + prefix.consumed())
             .unwrap(),
         |record| {
             layout

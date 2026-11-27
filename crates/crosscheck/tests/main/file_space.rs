@@ -52,7 +52,7 @@ use hdf5_pure_format::__private::LinkMessage;
 use hdf5_pure_format::__private::LinkTarget;
 use hdf5_pure_format::__private::NUM_FILE_FSM_MANAGERS;
 use hdf5_pure_format::__private::ObjectHeader;
-use hdf5_pure_format::__private::ObjectHeaderPrefix;
+use hdf5_pure_format::__private::ParsedObjectHeaderPrefix;
 use hdf5_pure_format::__private::SECTION_CLASS_SIMPLE;
 use libhdf5::dataset::Layout as CLayout;
 use libhdf5::plist::file_create::FileSpaceStrategy as CStrategy;
@@ -999,20 +999,20 @@ fn extension_padding_bytes(path: &Path) -> u64 {
         .resolve_address(file.superblock().superblock_extension_address.unwrap())
         .unwrap();
     let at = usize::try_from(address.get()).unwrap();
-    let prefix = ObjectHeaderPrefix::parse(&bytes[at..]).unwrap();
+    let prefix = ParsedObjectHeaderPrefix::parse_prefix(&bytes[at..]).unwrap();
     let mut padding = 0;
     for extent in storage::header_extents(&file, &bytes, address) {
         let start = usize::try_from(extent.start().get()).unwrap();
         let end = usize::try_from(extent.end().get()).unwrap();
         let chunk = &bytes[start..end];
         let range = if extent.start() == address {
-            prefix.len..prefix.len + usize::try_from(prefix.chunk0_size).unwrap()
+            prefix.consumed()..prefix.consumed() + usize::try_from(prefix.chunk0_size()).unwrap()
         } else {
             format::continuation_block_messages(chunk).unwrap()
         };
         let records = &chunk[range];
         let mut start = 0;
-        while let Some(record) = prefix.prefix.layout.next_message(records, start).unwrap() {
+        while let Some(record) = prefix.prefix().layout.next_message(records, start).unwrap() {
             let end = record.body_range.end;
             if record.msg_type == MessageType::NIL {
                 padding += u64::try_from(end - start).unwrap();
@@ -6093,8 +6093,10 @@ fn header_extent(path: &Path, file: &File, link_name: &str) -> Range<u64> {
             target => panic!("expected a hard link, got {target:?}"),
         })
         .unwrap();
-    let prefix = ObjectHeaderPrefix::parse(&bytes[usize::try_from(address).unwrap()..]).unwrap();
-    address..address + prefix.len as u64 + prefix.chunk0_size + CHECKSUM_LEN
+    let prefix =
+        ParsedObjectHeaderPrefix::parse_prefix(&bytes[usize::try_from(address).unwrap()..])
+            .unwrap();
+    address..address + prefix.consumed() as u64 + prefix.chunk0_size() + CHECKSUM_LEN
 }
 
 fn page_tail(extent: &Range<u64>) -> Range<u64> {

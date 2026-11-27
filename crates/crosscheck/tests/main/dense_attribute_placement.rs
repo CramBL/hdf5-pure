@@ -5,7 +5,8 @@ use hdf5_pure_core::__private::StoredAddressExt;
 use hdf5_pure_core::StoredAddress;
 use hdf5_pure_format::__private::{
     AttributeMessage, Dataspace, DatatypeLocation, DenseAttrCreationOrder, GroupInfo,
-    LinkInfoMessage, MessageFlags, ObjectHeaderPrefix, ObjectHeaderWriter, PreparedDenseAttrs,
+    LinkInfoMessage, MessageFlags, ObjectHeaderWriter, ParsedObjectHeaderPrefix,
+    PreparedDenseAttrs,
 };
 use libhdf5::file::LibraryVersion;
 use libhdf5::plist::group_create::AttrCreationOrder;
@@ -133,7 +134,9 @@ fn libhdf5_reads_independently_placed_dense_attributes(
         tracked.then_some(attrs.len() as u16 * 3 + 9)
     );
     let root_at = usize::try_from(superblock.root_group_address.get() + userblock).unwrap();
-    let prefix = ObjectHeaderPrefix::parse(&bytes[root_at..]).unwrap().prefix;
+    let prefix = ParsedObjectHeaderPrefix::parse_prefix(&bytes[root_at..])
+        .unwrap()
+        .prefix();
     let mut header = ObjectHeaderWriter::for_group(
         prefix,
         &LinkInfoMessage::compact(superblock.offset_size, None, false),

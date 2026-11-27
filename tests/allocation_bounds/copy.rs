@@ -5,7 +5,9 @@ use hdf5_pure::{
     AttrValue, ChunkIndex, EditBacking, File, FileAccessProperties, FileBuilder, FileSpaceSettings,
     FileSpaceStrategy, Layout, LengthWidth, MemoryStrategy, OffsetWidth, SyncPolicy,
 };
-use hdf5_pure_format::__private::{AccessMode, FormatWidths, ObjectHeader, ObjectHeaderPrefix};
+use hdf5_pure_format::__private::{
+    AccessMode, FormatWidths, ObjectHeader, ParsedObjectHeaderPrefix,
+};
 use rstest::rstest;
 use test_util::allocation::{self, Measured};
 use test_util::object_header::v2;
@@ -194,10 +196,10 @@ fn dataset_header(bytes: &[u8], widths: FormatWidths) -> &[u8] {
                 .any(|message| message.msg_type == hdf5_pure::MessageType::DATA_LAYOUT)
         })
         .unwrap();
-    let prefix = ObjectHeaderPrefix::parse(&bytes[at..]).unwrap();
+    let prefix = ParsedObjectHeaderPrefix::parse_prefix(&bytes[at..]).unwrap();
     let end = at
-        + prefix.len
-        + usize::try_from(prefix.chunk0_size).unwrap()
+        + prefix.consumed()
+        + usize::try_from(prefix.chunk0_size()).unwrap()
         + test_util::checksum::CHECKSUM;
     &bytes[at..end]
 }

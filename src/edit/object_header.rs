@@ -12,8 +12,8 @@ use hdf5_pure_format::__private::OBJECT_HEADER_PREFIX_MAX_LEN;
 use hdf5_pure_format::__private::ObjectHeaderAllocationGeometry;
 use hdf5_pure_format::__private::ObjectHeaderChunk;
 use hdf5_pure_format::__private::ObjectHeaderContinuation;
-use hdf5_pure_format::__private::ObjectHeaderPrefix;
 use hdf5_pure_format::__private::RecordSplice;
+use hdf5_pure_format::__private::{ObjectHeaderPrefix, ParsedObjectHeaderPrefix};
 use hdf5_pure_space::__private::AllocationClass;
 use hdf5_pure_space::__private::ReservationRequest;
 
@@ -484,7 +484,7 @@ pub(super) fn oh_region_at(
 ) -> Result<(FileRange, ObjectHeaderPrefix), Error> {
     let addr = addr.get();
     let file_len = file_end.get();
-    let parsed = ObjectHeaderPrefix::parse(prefix).map_err(|err| match err {
+    let parsed = ParsedObjectHeaderPrefix::parse_prefix(prefix).map_err(|err| match err {
         FormatError::InvalidObjectHeaderSignature | FormatError::InvalidObjectHeaderVersion(_) => {
             Error::EditUnsupported(VERSION_TWO_REQUIRED)
         }
@@ -492,11 +492,11 @@ pub(super) fn oh_region_at(
         err => Error::Format(err),
     })?;
     let region_start = addr
-        .checked_add(parsed.len.to_u64())
+        .checked_add(parsed.consumed().to_u64())
         .ok_or(Error::EditUnsupported("truncated object header"))?;
     // The region is followed by a 4-byte checksum, which must also be present.
     let region_end = region_start
-        .checked_add(parsed.chunk0_size)
+        .checked_add(parsed.chunk0_size())
         .filter(|e| {
             e.checked_add(OBJECT_HEADER_CHECKSUM_SIZE.to_u64())
                 .is_some_and(|end| end <= file_len)
@@ -507,7 +507,7 @@ pub(super) fn oh_region_at(
             PhysicalAddress::new(region_start),
             region_end - region_start,
         )?,
-        parsed.prefix,
+        parsed.prefix(),
     ))
 }
 

@@ -26,7 +26,7 @@ use hdf5_pure_format::__private::LinkMessage;
 use hdf5_pure_format::__private::LinkTarget;
 use hdf5_pure_format::__private::ObjectHeader;
 use hdf5_pure_format::__private::ObjectHeaderContinuation;
-use hdf5_pure_format::__private::ObjectHeaderPrefix;
+use hdf5_pure_format::__private::ParsedObjectHeaderPrefix;
 use test_util::bytes;
 use test_util::checksum;
 use test_util::object_header;
@@ -161,8 +161,8 @@ pub fn header_extents(
         lengths: superblock.length_size,
     };
     let at = usize::try_from(address.get()).unwrap();
-    let prefix = ObjectHeaderPrefix::parse(&bytes[at..]).unwrap();
-    let chunk0_end = at + prefix.len + usize::try_from(prefix.chunk0_size).unwrap();
+    let prefix = ParsedObjectHeaderPrefix::parse_prefix(&bytes[at..]).unwrap();
+    let chunk0_end = at + prefix.consumed() + usize::try_from(prefix.chunk0_size()).unwrap();
     let mut extents = vec![
         AddressRange::new(
             address,
@@ -170,12 +170,12 @@ pub fn header_extents(
         )
         .unwrap(),
     ];
-    let mut regions = std::iter::once(at + prefix.len..chunk0_end).collect::<Vec<_>>();
+    let mut regions = std::iter::once(at + prefix.consumed()..chunk0_end).collect::<Vec<_>>();
     let mut seen = BTreeSet::from([address]);
     while let Some(region) = regions.pop() {
         let records = &bytes[region];
         let mut pos = 0;
-        while let Some(record) = prefix.prefix.layout.next_message(records, pos).unwrap() {
+        while let Some(record) = prefix.prefix().layout.next_message(records, pos).unwrap() {
             pos = record.body_range.end;
             if record.msg_type != MessageType::OBJECT_HEADER_CONTINUATION {
                 continue;

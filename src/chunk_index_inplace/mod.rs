@@ -37,8 +37,8 @@ use hdf5_pure_format::__private::MessageRecord;
 use hdf5_pure_format::__private::MessageRecordLayout;
 use hdf5_pure_format::__private::OBJECT_HEADER_PREFIX_MAX_LEN;
 use hdf5_pure_format::__private::ObjectHeaderContinuation;
-use hdf5_pure_format::__private::ObjectHeaderPrefix;
 use hdf5_pure_format::__private::PageElementCount;
+use hdf5_pure_format::__private::ParsedObjectHeaderPrefix;
 use hdf5_pure_format::__private::SuperBlockGeometry;
 use hdf5_pure_space::__private::{AllocationClass, Extent, FreeClass};
 
@@ -2915,10 +2915,10 @@ fn walk_v2_object_header<S: Source + ?Sized>(
         .min(OBJECT_HEADER_PREFIX_MAX_LEN.to_u64())
         .to_usize()?;
     let head = source.read_metadata_at(offset, head_len)?;
-    let prefix = ObjectHeaderPrefix::parse(&head)?;
-    let chunk0_msg_start = offset + prefix.len.to_u64();
-    let chunk0 = source.read_metadata_at(chunk0_msg_start, prefix.chunk0_size.to_usize()?)?;
-    let layout = prefix.prefix.layout;
+    let prefix = ParsedObjectHeaderPrefix::parse_prefix(&head)?;
+    let chunk0_msg_start = offset + prefix.consumed().to_u64();
+    let chunk0 = source.read_metadata_at(chunk0_msg_start, prefix.chunk0_size().to_usize()?)?;
+    let layout = prefix.prefix().layout;
     let mut messages = Vec::new();
     let mut continuations: Vec<(u64, usize)> = Vec::new();
     walk_messages(

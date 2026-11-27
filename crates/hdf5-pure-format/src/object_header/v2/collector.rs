@@ -88,7 +88,7 @@ impl<'f> HeaderCollector<'f> {
                 .resolve(continuation.address())?
                 .get(),
             length: continuation.length(),
-            layout: self.prefix.prefix.layout,
+            layout: self.prefix.prefix().layout,
         }))
     }
 
