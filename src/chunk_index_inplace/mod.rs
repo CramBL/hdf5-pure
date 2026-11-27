@@ -35,6 +35,7 @@ use hdf5_pure_format::__private::FixedArrayPlan;
 use hdf5_pure_format::__private::IndexSlots;
 use hdf5_pure_format::__private::MessageRecordLayout;
 use hdf5_pure_format::__private::OBJECT_HEADER_PREFIX_MAX_LEN;
+use hdf5_pure_format::__private::ObjectHeaderChunkFrame;
 use hdf5_pure_format::__private::ObjectHeaderContinuation;
 use hdf5_pure_format::__private::PageElementCount;
 use hdf5_pure_format::__private::ParsedObjectHeaderPrefix;
@@ -2892,16 +2893,20 @@ struct Walk {
 /// The walk works over a store with no whole-file mirror. It reads the first
 /// [`OBJECT_HEADER_PREFIX_MAX_LEN`] bytes of the header, or fewer where the file
 /// ends sooner, then the message region of chunk 0, then one window per
-/// continuation block.
+/// continuation block. It verifies the checksum of each continuation block
+/// where the `checksum` feature is enabled, and leaves the checksum of chunk 0
+/// unread.
 ///
 /// # Errors
 ///
 /// Returns [`Error::Format`] if the header ends inside its prefix or does not
 /// begin with its signature, if the version is not 2, if a continuation block
-/// lacks its signature or is too short for it and its checksum, if a chunk runs
-/// past the end of `source`, if the body of a message record runs past the end
-/// of its chunk, if a continuation message ends inside its fields or stores the
-/// undefined address, or if the header has more than 255 continuation blocks.
+/// lacks its signature or is too short for it and its checksum, if the
+/// `checksum` feature is enabled and the checksum of a continuation block does
+/// not match its bytes, if a chunk runs past the end of `source`, if the body
+/// of a message record runs past the end of its chunk, if a continuation
+/// message ends inside its fields or stores the undefined address, or if the
+/// header has more than 255 continuation blocks.
 fn walk_v2_object_header<S: Source + ?Sized>(
     source: &S,
     offset: PhysicalAddress,
@@ -2938,13 +2943,14 @@ fn walk_v2_object_header<S: Source + ?Sized>(
             return Err(Error::Format(FormatError::NestingDepthExceeded));
         }
         let block = source.read_metadata_at(cont_off, cont_len)?;
-        let messages_range = hdf5_pure_format::__private::continuation_block_messages(&block)
+        let messages_range = ObjectHeaderChunkFrame::parse_continuation(&block, layout)
             .map_err(|err| {
                 Error::Format(match err {
                     FormatError::UnexpectedEof { .. } => FormatError::InvalidObjectHeaderSignature,
                     err => err,
                 })
-            })?;
+            })?
+            .records_range();
         let region = block.get(messages_range.clone()).ok_or_else(|| {
             FormatError::Internal("a continuation block's messages lie outside the block".into())
         })?;
@@ -4492,6 +4498,38 @@ mod tests {
             image_with_continuation_block(&[v2_bytes::SIGNATURE.as_slice(), &[0; 4]].concat()),
             FormatError::InvalidObjectHeaderSignature,
         )
+    }
+
+    #[cfg(feature = "checksum")]
+    #[test]
+    fn a_continuation_block_with_a_damaged_checksum_fails_the_walk() {
+        let mut block = v2_bytes::continuation_chunk(
+            &[Message::new(RecordType::DATASPACE, &[1, 2, 3, 4])],
+            v2_bytes::HeaderFlags::default(),
+        );
+        let checksum_at = block.len() - test_util::checksum::CHECKSUM;
+        let computed = test_util::checksum::lookup3(&block[..checksum_at]);
+        block[checksum_at] ^= 0x5A;
+        let stored = u32::from_le_bytes(block[checksum_at..].try_into().unwrap());
+        let bytes = image_with_continuation_block(&block);
+
+        let Err(err) = walk_v2_object_header(
+            &BytesSource::new(&bytes),
+            PhysicalAddress::new(0),
+            crate::file_writer::WIDTHS,
+        ) else {
+            panic!("expected the walk to fail with a checksum mismatch");
+        };
+        let Error::Format(format_error) = err else {
+            panic!("expected a format error, got {err:?}");
+        };
+        assert_eq!(
+            format_error,
+            FormatError::ChecksumMismatch {
+                expected: stored,
+                computed,
+            }
+        );
     }
 
     fn one_message_header() -> v2_bytes::Header {

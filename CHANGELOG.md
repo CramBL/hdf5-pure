@@ -53,6 +53,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - Fixed `File::dataset` and related metadata reads on a file held in memory reporting
   end-of-file positions relative to the object header for a version 2 object header prefix
   truncated after its flags byte.
+- Fixed `Dataset::append` ignoring a damaged checksum in an object header continuation block
+  when the `checksum` feature is enabled.
 - Fixed `Dataset::append` replacing a version 1 dataspace with version 2 and dropping trailing
   record bytes when relocating a chunked dataset ([#1432](https://github.com/CramBL/hdf5-pure/pull/1432)).
 - Fixed `Dataset::shape` and related reads accepting a rank inconsistent with the dataspace

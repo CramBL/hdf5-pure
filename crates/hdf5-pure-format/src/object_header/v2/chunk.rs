@@ -8,84 +8,220 @@
 //! [prefix]: https://support.hdfgroup.org/documentation/hdf5/latest/_f_m_t4.html#subsubsec_fmt4_dataobject_hdr_prefix_two
 //! [continuation]: https://support.hdfgroup.org/documentation/hdf5/latest/_f_m_t4.html#subsubsec_fmt4_dataobject_hdr_msg_continuation
 
+use core::ops::Range;
+
 use hdf5_pure_core::__private::FileRange;
 use hdf5_pure_core::__private::FileRegion;
 
+use crate::bytes::ByteCursor;
 use crate::checksum;
-use crate::codec::DecodePrefix;
+use crate::codec::{DecodeFrame, DecodePrefix, Parsed};
 use crate::convert::Narrow;
 use crate::error::FormatError;
 use crate::message_type::MessageType;
 use crate::object_header::ObjectHeaderChunk;
 use crate::object_header::context::ParseContext;
-use crate::object_header::v2;
 use crate::object_header::v2::MessageRecord;
 use crate::object_header::v2::MessageRecordEntry;
 use crate::object_header::v2::MessageRecordLayout;
 use crate::object_header::v2::MessageRecords;
 use crate::object_header::v2::ObjectHeaderContinuation;
 use crate::object_header::v2::ParsedObjectHeaderPrefix;
+use crate::object_header::v2::continuation::OCHK_SIGNATURE;
 
-/// Chunk 0 of a version 2 object header, with the prefix that opens it.
-pub(super) struct RootChunk<'a> {
-    pub(super) prefix: ParsedObjectHeaderPrefix,
-    pub(super) chunk: HeaderChunk<'a>,
+/// Chunk 0 of a version 2 object header: the prefix, the message records, and the checksum.
+///
+/// The [`frame`](Self::frame) of the chunk starts at the `OHDR` signature, and its records start
+/// where the prefix ends.
+///
+/// Chunk 0 is defined in "Version 2 Data Object Header Prefix" of the [format specification,
+/// version 4.0][spec].
+///
+/// [spec]: https://support.hdfgroup.org/documentation/hdf5/latest/_f_m_t4.html#subsubsec_fmt4_dataobject_hdr_prefix_two
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct ObjectHeaderRootChunk<'a> {
+    prefix: ParsedObjectHeaderPrefix,
+    frame: ObjectHeaderChunkFrame<'a>,
 }
 
-impl<'a> RootChunk<'a> {
-    /// Returns chunk 0 of the header whose prefix is `prefix`, from `image`, the bytes of the chunk
-    /// from the signature to the end of the checksum.
+impl<'a> ObjectHeaderRootChunk<'a> {
+    /// Parses chunk 0 at the start of `data`, from the `OHDR` signature to the end of the checksum,
+    /// and returns it with its length.
+    ///
+    /// Ignores any bytes after the checksum, and verifies the checksum where the `checksum` feature
+    /// is enabled. The iterator of [`frame`](Self::frame) reads the message records.
     ///
     /// # Errors
     ///
-    /// Returns the errors [`checksummed`] returns.
-    pub(super) fn parse(
+    /// Returns the errors [`ParsedObjectHeaderPrefix::parse_prefix`] returns,
+    /// [`FormatError::OffsetOverflow`] if the length of chunk 0 exceeds `u64`,
+    /// [`FormatError::ValueTooLargeForPlatform`] if it exceeds `usize` on this host,
+    /// [`FormatError::UnexpectedEof`] if `data` ends before the end of the checksum, and
+    /// [`FormatError::ChecksumMismatch`] if the `checksum` feature is enabled and the checksum does
+    /// not match the bytes before it.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use hdf5_pure_format::MessageType;
+    /// use hdf5_pure_format::__private::{
+    ///     MessageRecordEntry, ObjectHeaderPrefix, ObjectHeaderRootChunk,
+    /// };
+    ///
+    /// // A Nil message record with a 1-byte body, then a 3-byte gap.
+    /// let records = [0, 1, 0, 0, 0, 0xAA, 0xBB, 0xCC];
+    /// let header = ObjectHeaderPrefix::PLAIN.encode_header(&records);
+    /// let (root, consumed) = ObjectHeaderRootChunk::parse_prefix(&header)?;
+    /// assert_eq!(consumed, header.len());
+    ///
+    /// let mut entries = root.frame().records();
+    /// let Some(Ok(MessageRecordEntry::Record(nil))) = entries.next() else {
+    ///     panic!("expected the Nil record");
+    /// };
+    /// assert_eq!(nil.msg_type(), MessageType::NIL);
+    /// let Some(Ok(MessageRecordEntry::Gap(gap))) = entries.next() else {
+    ///     panic!("expected the gap");
+    /// };
+    /// assert_eq!(gap.bytes(), [0xAA, 0xBB, 0xCC]);
+    /// assert_eq!(entries.next(), None);
+    /// # Ok::<(), hdf5_pure_format::FormatError>(())
+    /// ```
+    pub fn parse_prefix(data: &'a [u8]) -> Result<(Self, usize), FormatError> {
+        Ok(Self::decode_prefix(data, ())?.into_parts())
+    }
+
+    /// Frames chunk 0 from `chunk`, the bytes from the signature to the end of the checksum, with
+    /// `prefix`, which the caller read from the start of `chunk`.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`FormatError::UnexpectedEof`] if `chunk` is shorter than the prefix and the
+    /// checksum, and [`FormatError::ChecksumMismatch`] if the `checksum` feature is enabled and the
+    /// checksum does not match the bytes before it.
+    pub(super) fn with_prefix(
         prefix: ParsedObjectHeaderPrefix,
-        image: &'a [u8],
+        chunk: &'a [u8],
     ) -> Result<Self, FormatError> {
-        Ok(Self {
-            prefix,
-            chunk: HeaderChunk {
-                region: checksummed(image)?,
-                records_start: prefix.consumed(),
-                layout: prefix.prefix().layout,
-            },
-        })
+        let frame =
+            ObjectHeaderChunkFrame::acquire(chunk, prefix.consumed(), prefix.prefix().layout)?;
+        checksum::verify_trailing(chunk)?;
+        Ok(Self { prefix, frame })
+    }
+
+    /// Returns the prefix that opens the chunk.
+    pub fn prefix(&self) -> ParsedObjectHeaderPrefix {
+        self.prefix
+    }
+
+    /// Returns the frame of the chunk, whose records start where the prefix ends.
+    pub fn frame(&self) -> ObjectHeaderChunkFrame<'a> {
+        self.frame
     }
 }
 
-/// The message records of one chunk of a version 2 object header, chunk 0 or a continuation
-/// block.
+impl<'a> DecodePrefix<'a> for ObjectHeaderRootChunk<'a> {
+    type Context = ();
+    type Error = FormatError;
+
+    fn decode_prefix(input: &'a [u8], (): ()) -> Result<Parsed<Self>, FormatError> {
+        let prefix = ParsedObjectHeaderPrefix::read(&mut ByteCursor::new(input))?;
+        let chunk = ByteCursor::new(input).take(prefix.chunk0_len()?)?;
+        Ok(Parsed::from((Self::with_prefix(prefix, chunk)?, chunk)))
+    }
+}
+
+/// One chunk of a version 2 object header, chunk 0 or a continuation block, from its first byte to
+/// the end of its checksum.
 ///
-/// [`RootChunk::parse`] and [`continuation`](Self::continuation) verify the checksum of the chunk
-/// where the `checksum` feature is enabled.
-#[derive(Clone, Copy)]
-pub(super) struct HeaderChunk<'a> {
-    /// The bytes of the chunk before its checksum.
-    region: &'a [u8],
-    /// The offset of the first message record in `region`.
+/// The frame accounts for every byte of the chunk: the prefix or the `OCHK` signature, the message
+/// records and any gap after them, and the stored checksum. A parse reads the checksum whether or
+/// not the `checksum` feature is enabled, and verifies it only where the feature is enabled. The
+/// frame does not check its records: [`records`](Self::records) reads them and reports a malformed
+/// one.
+///
+/// A continuation block is defined in "The Object Header Continuation Message" of the [format
+/// specification, version 4.0][spec].
+///
+/// [spec]: https://support.hdfgroup.org/documentation/hdf5/latest/_f_m_t4.html#subsubsec_fmt4_dataobject_hdr_msg_continuation
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct ObjectHeaderChunkFrame<'a> {
+    /// The bytes of the chunk before the checksum, which the checksum covers.
+    covered: &'a [u8],
     records_start: usize,
+    checksum: u32,
     layout: MessageRecordLayout,
 }
 
-impl<'a> HeaderChunk<'a> {
-    /// Returns the chunk of the continuation block `block`, from its `OCHK` signature to the end of
-    /// its checksum, whose records are in `layout`.
+impl<'a> ObjectHeaderChunkFrame<'a> {
+    /// Parses the continuation block `block`, from its `OCHK` signature to the end of its checksum,
+    /// whose records are in `layout`.
+    ///
+    /// Checks the signature before the checksum, and verifies the checksum where the `checksum`
+    /// feature is enabled.
     ///
     /// # Errors
     ///
-    /// Returns the errors [`v2::continuation_block_messages`] returns, and the errors
-    /// [`checksummed`] returns.
-    pub(super) fn continuation(
-        layout: MessageRecordLayout,
+    /// Returns [`FormatError::UnexpectedEof`] if `block` is shorter than the signature and the
+    /// checksum, [`FormatError::InvalidObjectHeaderSignature`] if it does not begin with `OCHK`,
+    /// and [`FormatError::ChecksumMismatch`] if the `checksum` feature is enabled and the checksum
+    /// does not match the bytes before it.
+    pub fn parse_continuation(
         block: &'a [u8],
+        layout: MessageRecordLayout,
     ) -> Result<Self, FormatError> {
-        let records_start = v2::continuation_block_messages(block)?.start;
+        Self::decode_frame(block, layout)
+    }
+
+    /// Splits `chunk` into the bytes before the checksum and the stored checksum, with the first
+    /// record at `records_start`.
+    ///
+    /// The caller checks the signature and verifies the checksum.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`FormatError::UnexpectedEof`] if `chunk` is shorter than `records_start` and the
+    /// checksum.
+    fn acquire(
+        chunk: &'a [u8],
+        records_start: usize,
+        layout: MessageRecordLayout,
+    ) -> Result<Self, FormatError> {
+        let eof = || FormatError::UnexpectedEof {
+            expected: records_start.saturating_add(CHECKSUM_LEN),
+            available: chunk.len(),
+        };
+        let (covered, checksum) = chunk.split_last_chunk::<CHECKSUM_LEN>().ok_or_else(eof)?;
+        if covered.len() < records_start {
+            return Err(eof());
+        }
         Ok(Self {
-            region: checksummed(block)?,
+            covered,
             records_start,
+            checksum: u32::from_le_bytes(*checksum),
             layout,
         })
+    }
+
+    /// Returns an iterator over the message records and any gap after them, with ranges from the
+    /// start of the chunk.
+    pub fn records(&self) -> MessageRecords<'a> {
+        MessageRecords::new(self.layout, self.covered, self.records_start)
+    }
+
+    /// Returns the range of the message records and any gap, from the end of the prefix or the
+    /// signature to the start of the checksum.
+    pub fn records_range(&self) -> Range<usize> {
+        self.records_start..self.covered.len()
+    }
+
+    /// Returns the stored checksum.
+    pub fn checksum(&self) -> u32 {
+        self.checksum
+    }
+
+    /// Returns the layout of the message records, from the flags of the header.
+    pub fn layout(&self) -> MessageRecordLayout {
+        self.layout
     }
 
     /// Associates the message bytes with the complete physical chunk `allocation`.
@@ -101,11 +237,11 @@ impl<'a> HeaderChunk<'a> {
         allocation: FileRange,
     ) -> Result<ObjectHeaderChunk<'a>, FormatError> {
         let records = self
-            .region
+            .covered
             .get(self.records_start..)
             .ok_or(FormatError::UnexpectedEof {
                 expected: self.records_start,
-                available: self.region.len(),
+                available: self.covered.len(),
             })?;
         let start = allocation
             .start()
@@ -119,23 +255,30 @@ impl<'a> HeaderChunk<'a> {
 
     /// Classifies the chunk's message records under `context`.
     ///
-    /// Yields errors from [`message_records`](Self::message_records) and
-    /// [`ChunkRecord::classify`].
-    pub(super) fn records(
+    /// Yields errors from [`records`](Self::records) and [`ChunkRecord::classify`].
+    pub(super) fn classified_records(
         self,
         context: ParseContext,
     ) -> impl Iterator<Item = Result<ChunkRecord<'a>, FormatError>> {
-        self.message_records()
-            .map(move |record| ChunkRecord::classify(context, record?))
+        self.records().filter_map(move |entry| match entry {
+            Ok(MessageRecordEntry::Gap(_)) => None,
+            Ok(MessageRecordEntry::Record(record)) => Some(ChunkRecord::classify(context, record)),
+            Err(error) => Some(Err(error)),
+        })
     }
+}
 
-    /// Yields records in chunk order, ending at a gap shorter than a record prefix.
-    ///
-    /// Yields [`FormatError::UnexpectedEof`] and ends if a complete prefix declares a body that
-    /// extends into the chunk checksum or beyond it.
-    fn message_records(self) -> impl Iterator<Item = Result<MessageRecord<'a>, FormatError>> {
-        MessageRecords::new(self.layout, self.region, self.records_start)
-            .filter_map(|entry| entry.map(MessageRecordEntry::record).transpose())
+impl<'a> DecodeFrame<'a> for ObjectHeaderChunkFrame<'a> {
+    type Context = MessageRecordLayout;
+    type Error = FormatError;
+
+    fn decode_frame(block: &'a [u8], layout: MessageRecordLayout) -> Result<Self, FormatError> {
+        let frame = Self::acquire(block, OCHK_SIGNATURE.len(), layout)?;
+        if frame.covered.first_chunk() != Some(&OCHK_SIGNATURE) {
+            return Err(FormatError::InvalidObjectHeaderSignature);
+        }
+        checksum::verify_trailing(block)?;
+        Ok(frame)
     }
 }
 
@@ -177,24 +320,6 @@ impl<'a> ChunkRecord<'a> {
             _ => Self::Message(record),
         })
     }
-}
-
-/// Verifies the checksum that ends `image` and returns the bytes before it.
-///
-/// # Errors
-///
-/// Returns [`FormatError::UnexpectedEof`] if `image` is shorter than the checksum, and
-/// [`FormatError::ChecksumMismatch`] if the `checksum` feature is enabled and the checksum does
-/// not match the bytes before it.
-fn checksummed(image: &[u8]) -> Result<&[u8], FormatError> {
-    checksum::verify_trailing(image)?;
-    image
-        .split_last_chunk::<CHECKSUM_LEN>()
-        .map(|(covered, _)| covered)
-        .ok_or(FormatError::UnexpectedEof {
-            expected: CHECKSUM_LEN,
-            available: image.len(),
-        })
 }
 
 /// The length in bytes of the checksum that ends a chunk.

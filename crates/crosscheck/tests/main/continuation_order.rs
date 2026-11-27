@@ -112,8 +112,10 @@ fn extend_last_record_past_chunk(path: &Path, image: &mut [u8], continuation: bo
             .expect("the root header refers to a continuation block");
         let at = usize::try_from(block.start().get()).unwrap();
         let len = usize::try_from(block.length()).unwrap();
-        let records = __private::continuation_block_messages(&image[at..at + len]).unwrap();
-        (at, len, records.start)
+        let frame =
+            __private::ObjectHeaderChunkFrame::parse_continuation(&image[at..at + len], layout)
+                .unwrap();
+        (at, len, frame.records_range().start)
     } else {
         (
             root_at,
@@ -337,7 +339,9 @@ fn assert_root_refers_to_nested_continuation_blocks(path: &Path, file: &File) {
         .flat_map(|continuation| {
             let at = usize::try_from(continuation.address().get()).unwrap();
             let block = &bytes[at..at + usize::try_from(continuation.length()).unwrap()];
-            let records = __private::continuation_block_messages(block).unwrap();
+            let records = __private::ObjectHeaderChunkFrame::parse_continuation(block, layout)
+                .unwrap()
+                .records_range();
             referenced(&block[..records.end], records.start)
         })
         .collect::<Vec<_>>();

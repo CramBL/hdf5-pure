@@ -1,6 +1,3 @@
-use core::ops::Range;
-
-use super::CHECKSUM_LEN;
 use crate::address::StoredAddress;
 use crate::bytes::ByteCursor;
 use crate::codec::{DecodePrefix, Parsed};
@@ -85,28 +82,6 @@ impl DecodePrefix<'_> for ObjectHeaderContinuation {
         }
         Ok(Parsed::from_cursor(Self { address, length }, &cursor))
     }
-}
-
-/// Returns the range of the message records in the continuation block `block`, between its `OCHK`
-/// signature and its checksum.
-///
-/// # Errors
-///
-/// Returns [`FormatError::UnexpectedEof`] if `block` is shorter than the signature and the
-/// checksum, and [`FormatError::InvalidObjectHeaderSignature`] if it does not begin with `OCHK`.
-pub fn continuation_block_messages(block: &[u8]) -> Result<Range<usize>, FormatError> {
-    let end = block
-        .len()
-        .checked_sub(CHECKSUM_LEN)
-        .filter(|&end| end >= OCHK_SIGNATURE.len())
-        .ok_or(FormatError::UnexpectedEof {
-            expected: OCHK_SIGNATURE.len() + CHECKSUM_LEN,
-            available: block.len(),
-        })?;
-    if block[..OCHK_SIGNATURE.len()] != OCHK_SIGNATURE {
-        return Err(FormatError::InvalidObjectHeaderSignature);
-    }
-    Ok(OCHK_SIGNATURE.len()..end)
 }
 
 /// OCHK signature for v2 continuation chunks.

@@ -11,6 +11,7 @@ use hdf5_pure_format::__private::MessageRecordLayout;
 use hdf5_pure_format::__private::OBJECT_HEADER_PREFIX_MAX_LEN;
 use hdf5_pure_format::__private::ObjectHeaderAllocationGeometry;
 use hdf5_pure_format::__private::ObjectHeaderChunk;
+use hdf5_pure_format::__private::ObjectHeaderChunkFrame;
 use hdf5_pure_format::__private::ObjectHeaderContinuation;
 use hdf5_pure_format::__private::RecordSplice;
 use hdf5_pure_format::__private::{ObjectHeaderPrefix, ParsedObjectHeaderPrefix};
@@ -726,8 +727,8 @@ impl ContinuationChunk {
     fn read<S: Source + ?Sized>(self, src: &S) -> Result<OhChunk, Error> {
         let mut buf =
             src.read_metadata_at(self.span.start().get(), self.span.length().to_usize()?)?;
-        let messages = match hdf5_pure_format::__private::continuation_block_messages(&buf) {
-            Ok(messages) => messages,
+        let messages = match ObjectHeaderChunkFrame::parse_continuation(&buf, self.props.layout) {
+            Ok(frame) => frame.records_range(),
             Err(FormatError::InvalidObjectHeaderSignature) => {
                 return Err(Error::EditUnsupported(
                     "invalid continuation block signature",
@@ -735,7 +736,6 @@ impl ContinuationChunk {
             }
             Err(err) => return Err(Error::Format(err)),
         };
-        hdf5_pure_format::__private::verify_trailing(&buf)?;
         buf.truncate(messages.end);
         Ok(OhChunk {
             span: self.span,

@@ -12,7 +12,7 @@ use crate::object_header::MessageFilter;
 use crate::object_header::ObjectHeader;
 use crate::object_header::ObjectHeaderChunk;
 use crate::object_header::context::ParseContext;
-use crate::object_header::v2::chunk::RootChunk;
+use crate::object_header::v2::ObjectHeaderRootChunk;
 use crate::object_header::v2::collector::HeaderCollector;
 
 impl ObjectHeader {
@@ -29,8 +29,11 @@ impl ObjectHeader {
     ) -> Result<ObjectHeader, FormatError> {
         let prefix = ParsedObjectHeaderPrefix::read(&mut ByteCursor::with_position(data, offset)?)?;
         let image = metadata_source::region(data, offset.to_u64(), prefix.chunk0_len()?)?;
-        let mut collector =
-            HeaderCollector::new(context, filter, RootChunk::parse(prefix, image)?)?;
+        let mut collector = HeaderCollector::new(
+            context,
+            filter,
+            ObjectHeaderRootChunk::with_prefix(prefix, image)?,
+        )?;
         while let Some(block) = collector.next_continuation()? {
             let bytes = metadata_source::region(data, block.address, block.length.to_usize()?)?;
             collector.ingest(block.parse(bytes)?)?;
@@ -61,9 +64,9 @@ impl ObjectHeader {
             ParsedObjectHeaderPrefix::decode_prefix(&source.read_metadata(address, head_len)?, ())?
                 .into_value();
         let image = source.read_metadata(address, prefix.chunk0_len()?)?;
-        let root = RootChunk::parse(prefix, &image)?;
+        let root = ObjectHeaderRootChunk::with_prefix(prefix, &image)?;
         if let Some(observer) = observer.as_deref_mut() {
-            observer(root.chunk.observation(FileRange::new(
+            observer(root.frame().observation(FileRange::new(
                 PhysicalAddress::new(address),
                 image.len().to_u64(),
             )?)?);

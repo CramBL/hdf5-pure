@@ -1008,7 +1008,9 @@ fn extension_padding_bytes(path: &Path) -> u64 {
         let range = if extent.start() == address {
             prefix.consumed()..prefix.consumed() + usize::try_from(prefix.chunk0_size()).unwrap()
         } else {
-            format::continuation_block_messages(chunk).unwrap()
+            format::ObjectHeaderChunkFrame::parse_continuation(chunk, prefix.prefix().layout)
+                .unwrap()
+                .records_range()
         };
         let records = &chunk[range];
         let mut start = 0;

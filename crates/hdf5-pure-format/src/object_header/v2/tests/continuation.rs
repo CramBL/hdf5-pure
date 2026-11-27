@@ -52,18 +52,3 @@ fn an_exact_continuation_rejects_trailing_bytes() {
         }
     );
 }
-
-#[rstest]
-#[case::a_block_of_messages(b"OCHK\x01\x00\x00\x00cksm", Ok(4..8))]
-#[case::an_empty_block(b"OCHKcksm", Ok(4..4))]
-#[case::a_block_shorter_than_its_signature_and_checksum(
-    b"OCHKcks",
-    Err(FormatError::UnexpectedEof { expected: 8, available: 7 })
-)]
-#[case::another_signature(b"OHDRcksm", Err(FormatError::InvalidObjectHeaderSignature))]
-fn a_continuation_block_holds_its_messages_between_signature_and_checksum(
-    #[case] block: &[u8],
-    #[case] expected: Result<Range<usize>, FormatError>,
-) {
-    assert_eq!(continuation_block_messages(block), expected);
-}
