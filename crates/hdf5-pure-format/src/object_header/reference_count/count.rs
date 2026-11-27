@@ -1,5 +1,7 @@
 use hdf5_pure_core::__private::FileRange;
 
+use crate::bytes::{ByteCursor, UnexpectedEof};
+use crate::codec::{DecodePrefix, Parsed};
 use crate::convert::Narrow;
 use crate::error::FormatError;
 use crate::message_flags::MessageFlags;
@@ -67,8 +69,8 @@ impl ObjectReferenceCount {
         if flags.is_shared() {
             return Ok(Self::Unsupported(ObjectReferenceCountIssue::Shared));
         }
-        let message = match ObjectReferenceCountMessage::parse(body) {
-            Ok(message) => message,
+        let message = match ObjectReferenceCountMessage::decode_prefix(body, ()) {
+            Ok(message) => message.into_value(),
             Err(issue) => return Ok(Self::Unsupported(issue)),
         };
         let records = chunk.records();
@@ -105,8 +107,9 @@ impl ObjectReferenceCount {
 /// assert_eq!(bytes, [0, 0x78, 0x56, 0x34, 0x12]);
 /// let mut padded = bytes.to_vec();
 /// padded.extend_from_slice(&[0xA5, 0x5A]);
-/// let parsed = ObjectReferenceCountMessage::parse(&padded).unwrap();
+/// let (parsed, consumed) = ObjectReferenceCountMessage::parse_prefix(&padded).unwrap();
 /// assert_eq!(parsed, message);
+/// assert_eq!(consumed, bytes.len());
 /// assert_eq!(parsed.encode(), bytes);
 /// ```
 ///
@@ -122,27 +125,18 @@ impl ObjectReferenceCountMessage {
         Self { count }
     }
 
-    /// Parses the version byte and count, ignoring any trailing body bytes.
+    /// Parses the version byte and count at the start of `body` and returns the message with the
+    /// number of bytes read, which is 5.
+    ///
+    /// Ignores any bytes after the count field.
     ///
     /// # Errors
     ///
     /// Returns [`ObjectReferenceCountIssue::BodyLength`] if `body` is empty or a version 0 body
     /// is shorter than five bytes. Returns [`ObjectReferenceCountIssue::MessageVersion`] if the
     /// first byte is not zero.
-    pub fn parse(body: &[u8]) -> Result<Self, ObjectReferenceCountIssue> {
-        let Some((&version, rest)) = body.split_first() else {
-            return Err(ObjectReferenceCountIssue::BodyLength(0));
-        };
-        if version != MESSAGE_VERSION {
-            return Err(ObjectReferenceCountIssue::MessageVersion(version));
-        }
-        let Some(&count) = rest.first_chunk::<COUNT_LENGTH>() else {
-            return Err(ObjectReferenceCountIssue::BodyLength(
-                body.len()
-                    .narrow_or_else(|| ObjectReferenceCountIssue::BodyLength(u16::MAX))?,
-            ));
-        };
-        Ok(Self::new(u32::from_le_bytes(count)))
+    pub fn parse_prefix(body: &[u8]) -> Result<(Self, usize), ObjectReferenceCountIssue> {
+        Ok(Self::decode_prefix(body, ())?.into_parts())
     }
 
     /// Returns the unsigned count independently of any physical field association.
@@ -158,6 +152,26 @@ impl ObjectReferenceCountMessage {
 
     /// The count assumed for a version 2 object header without a count message.
     pub const IMPLICIT_ONE: Self = Self::new(1);
+}
+
+impl DecodePrefix<'_> for ObjectReferenceCountMessage {
+    type Context = ();
+    type Error = ObjectReferenceCountIssue;
+
+    fn decode_prefix(body: &[u8], (): ()) -> Result<Parsed<Self>, ObjectReferenceCountIssue> {
+        let truncated = |error: UnexpectedEof| {
+            ObjectReferenceCountIssue::BodyLength(
+                u16::try_from(error.available).unwrap_or(u16::MAX),
+            )
+        };
+        let mut cursor = ByteCursor::new(body);
+        let version = cursor.u8().map_err(truncated)?;
+        if version != MESSAGE_VERSION {
+            return Err(ObjectReferenceCountIssue::MessageVersion(version));
+        }
+        let count = cursor.u32().map_err(truncated)?;
+        Ok(Parsed::from_cursor(Self::new(count), &cursor))
+    }
 }
 
 /// A decoded count and its four-byte physical field within a complete header chunk.

@@ -360,7 +360,11 @@ fn referenced_blocks(
         |record| layout.next_message(region, record.body_range.end).unwrap(),
     )
     .filter(|record| record.msg_type == MessageType::OBJECT_HEADER_CONTINUATION)
-    .map(|record| ObjectHeaderContinuation::parse_with_widths(record.body, widths).unwrap())
+    .map(|record| {
+        ObjectHeaderContinuation::parse_prefix(record.body, widths)
+            .unwrap()
+            .0
+    })
     .collect()
 }
 

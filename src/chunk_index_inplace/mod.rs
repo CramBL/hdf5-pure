@@ -2997,7 +2997,7 @@ fn walk_messages(
             ..
         } = record;
         if msg_type == MessageType::OBJECT_HEADER_CONTINUATION {
-            let continuation = ObjectHeaderContinuation::parse_with_widths(body, widths)?;
+            let (continuation, _) = ObjectHeaderContinuation::parse_prefix(body, widths)?;
             continuations.push((
                 continuation.address().get(),
                 continuation.length().to_usize()?,

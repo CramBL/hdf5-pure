@@ -12,6 +12,7 @@ use hdf5_pure_core::__private::FileRange;
 use hdf5_pure_core::__private::FileRegion;
 
 use crate::checksum;
+use crate::codec::DecodePrefix;
 use crate::convert::Narrow;
 use crate::error::FormatError;
 use crate::message_type::MessageType;
@@ -162,7 +163,7 @@ impl<'a> ChunkRecord<'a> {
     ///
     /// Returns [`FormatError::UnsupportedMessage`] if `record` is of a type this crate does not
     /// recognize and its flags mark it as one to reject under `context.access_mode`, and the errors
-    /// [`ObjectHeaderContinuation::parse`] returns for a continuation message.
+    /// [`ObjectHeaderContinuation::parse_prefix`] returns for a continuation message.
     fn classify(context: ParseContext, record: MessageRecord<'a>) -> Result<Self, FormatError> {
         if let Some(id) = record.msg_type.unknown_id()
             && record.flags.must_be_understood(context.access_mode)
@@ -175,10 +176,10 @@ impl<'a> ChunkRecord<'a> {
                 // The address is not narrowed here, so that a parse through a
                 // `MetadataSource` can read a continuation block past 4 GiB on a
                 // 32-bit host.
-                Self::Continuation(ObjectHeaderContinuation::parse_with_widths(
-                    record.body,
-                    context.widths,
-                )?)
+                Self::Continuation(
+                    ObjectHeaderContinuation::decode_prefix(record.body, context.widths)?
+                        .into_value(),
+                )
             }
             _ => Self::Message(record),
         })
