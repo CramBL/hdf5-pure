@@ -60,12 +60,11 @@ fn chunk_observation_preserves_reads_records_and_complete_geometry(
         .iter()
         .map(|part| part.bytes.len())
         .sum::<usize>();
-    let probe_bytes = match version {
-        Version::One => 0,
-        Version::Plain | Version::Tracked => {
-            crate::object_header::OBJECT_HEADER_PREFIX_MAX_LEN + v2::SIGNATURE.len()
-        }
-    };
+    let probe_bytes = v2::SIGNATURE.len()
+        + match version {
+            Version::One => V1_LENGTH_PROBE,
+            Version::Plain | Version::Tracked => crate::object_header::OBJECT_HEADER_PREFIX_MAX_LEN,
+        };
     assert_eq!(
         reads.iter().map(|(_, len)| *len).sum::<usize>(),
         allocated_bytes + probe_bytes
@@ -108,6 +107,13 @@ fn chunk_observation_preserves_reads_records_and_complete_geometry(
             assert_eq!(chunk.v2_layout(), version.layout());
             assert!(chunk.allocation().contains(chunk.records().range()));
             let read = source.reads.borrow().last().copied().unwrap();
+            assert_eq!(
+                read,
+                (
+                    chunk.allocation().start().get(),
+                    usize::try_from(chunk.allocation().length()).unwrap()
+                )
+            );
             let offset = usize::try_from(chunk.records().range().start().get() - read.0).unwrap();
             assert_eq!(
                 chunk.records().bytes().as_ptr(),
@@ -520,3 +526,7 @@ const NESTED: u64 = 16_384;
 // "Version 1 Data Object Header Prefix" of the format specification, version 4.0,
 // aligns message data to eight bytes.
 const V1_MESSAGE_ALIGNMENT: usize = 8;
+
+// The same section places the version, a reserved byte, the message count, the reference count
+// and the Object Header Size field before four reserved bytes.
+const V1_LENGTH_PROBE: usize = 12;
