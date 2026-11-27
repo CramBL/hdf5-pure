@@ -46,7 +46,7 @@ impl ObjectHeaderWriter {
     ///
     /// ```
     /// use hdf5_pure_format::__private::{
-    ///     AttributePhaseChange, ObjectHeaderPrefix, ObjectHeaderWriter,
+    ///     AttributePhaseChange, ObjectHeaderPrefix, ObjectHeaderWriter, ParsedObjectHeaderPrefix,
     /// };
     ///
     /// let prefix = ObjectHeaderPrefix {
@@ -57,7 +57,7 @@ impl ObjectHeaderWriter {
     ///     ..ObjectHeaderPrefix::PLAIN
     /// };
     /// let bytes = ObjectHeaderWriter::with_prefix(prefix).serialize()?;
-    /// assert_eq!(ObjectHeaderPrefix::parse(&bytes)?.prefix, prefix);
+    /// assert_eq!(ParsedObjectHeaderPrefix::parse_prefix(&bytes)?.prefix(), prefix);
     /// # Ok::<(), hdf5_pure_format::FormatError>(())
     /// ```
     pub fn with_prefix(prefix: ObjectHeaderPrefix) -> Self {

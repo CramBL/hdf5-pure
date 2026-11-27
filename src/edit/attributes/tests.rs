@@ -1,4 +1,6 @@
-use hdf5_pure_format::__private::{AttributePhaseChange, MessageRecordLayout, ObjectHeaderPrefix};
+use hdf5_pure_format::__private::{
+    AttributePhaseChange, MessageRecordLayout, ObjectHeaderPrefix, ParsedObjectHeaderPrefix,
+};
 use rstest::rstest;
 use test_util::attribute_info::{AttributeInfo, CreationOrderIndex, Width};
 #[cfg(feature = "checksum")]
@@ -261,8 +263,8 @@ fn root_attribute_edit_rejects_a_corrupted_header_checksum(
     .unwrap();
     drop(file);
     let mut bytes = std::fs::read(&path).unwrap();
-    let prefix = ObjectHeaderPrefix::parse(&bytes[root..]).unwrap();
-    let checksum_at = root + prefix.len + usize::try_from(prefix.chunk0_size).unwrap();
+    let prefix = ParsedObjectHeaderPrefix::parse_prefix(&bytes[root..]).unwrap();
+    let checksum_at = root + prefix.consumed() + usize::try_from(prefix.chunk0_size()).unwrap();
     let end = checksum_at + checksum::CHECKSUM;
     let computed = checksum::lookup3(&bytes[root..checksum_at]);
     assert_eq!(&bytes[checksum_at..end], computed.to_le_bytes());

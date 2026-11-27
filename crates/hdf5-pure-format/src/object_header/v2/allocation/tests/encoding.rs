@@ -16,7 +16,7 @@ use crate::address::{StoredAddress, StoredAddressExt};
 use crate::convert::Narrow;
 use crate::error::OBJECT_HEADER_MESSAGE_MAX;
 use crate::message_flags::MessageFlags;
-use crate::object_header::v2::{CHECKSUM_LEN, ObjectHeaderPrefix};
+use crate::object_header::v2::{CHECKSUM_LEN, ObjectHeaderPrefix, ParsedObjectHeaderPrefix};
 use crate::object_header::{AttributePhaseChange, MessageRecordLayout, ObjectHeader, ObjectTimes};
 use crate::width::{FormatWidths, UintWidth};
 
@@ -117,8 +117,10 @@ fn continued_padding_matches_independent_bytes(
             .get(index + 1)
             .map(|&(address, length)| Message::continuation(address.get(), length, Widths::EIGHT));
         let chunk_flags = if index == 0 {
-            let width =
-                ObjectHeaderPrefix::parse(&actual).unwrap().flags & HeaderFlags::CHUNK_SIZE_WIDTH.0;
+            let width = ParsedObjectHeaderPrefix::parse_prefix(&actual)
+                .unwrap()
+                .flags()
+                & HeaderFlags::CHUNK_SIZE_WIDTH.0;
             HeaderFlags(flags.0 | width)
         } else {
             flags
@@ -234,8 +236,8 @@ fn padding_keeps_optional_fields_and_discards_old_nil_records(
         plan
     };
     let actual = plan.encode();
-    let parsed = ObjectHeaderPrefix::parse(&actual).unwrap();
-    assert_eq!(parsed.prefix, prefix);
+    let parsed = ParsedObjectHeaderPrefix::parse_prefix(&actual).unwrap();
+    assert_eq!(parsed.prefix(), prefix);
     let end = plan
         .chunks()
         .map(|(address, len)| address.get() + len)
@@ -305,7 +307,11 @@ fn root_size_width_matches_independent_thresholds(
     .unwrap();
     let bytes = plan.encode();
     assert_eq!(
-        UintWidth::from_flags(ObjectHeaderPrefix::parse(&bytes).unwrap().flags),
+        UintWidth::from_flags(
+            ParsedObjectHeaderPrefix::parse_prefix(&bytes)
+                .unwrap()
+                .flags()
+        ),
         expected
     );
 }

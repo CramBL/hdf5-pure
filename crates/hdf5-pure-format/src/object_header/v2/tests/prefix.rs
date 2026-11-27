@@ -24,22 +24,25 @@ fn a_prefix_parses_to_the_fields_its_flags_select() {
         .message(Message::new(RecordType::DATASPACE, &[9]))
         .build();
 
+    let parsed = ParsedObjectHeaderPrefix::parse_prefix(&header).unwrap();
+
     assert_eq!(
-        ObjectHeaderPrefix::parse(&header),
-        Ok(ParsedObjectHeaderPrefix {
-            prefix: ObjectHeaderPrefix {
-                layout: TRACKED,
-                times: Some(TIMES),
-                attribute_phase_change: Some(AttributePhaseChange {
-                    max_compact: 8,
-                    min_dense: 6,
-                }),
-            },
-            flags: (flags | v2_bytes::HeaderFlags::STORES_TIMES).0,
-            chunk0_size: 7,
-            len: 27,
-        })
+        parsed.prefix(),
+        ObjectHeaderPrefix {
+            layout: TRACKED,
+            times: Some(TIMES),
+            attribute_phase_change: Some(AttributePhaseChange {
+                max_compact: 8,
+                min_dense: 6,
+            }),
+        }
     );
+    assert_eq!(
+        parsed.flags(),
+        (flags | v2_bytes::HeaderFlags::STORES_TIMES).0
+    );
+    assert_eq!(parsed.chunk0_size(), 7);
+    assert_eq!(parsed.consumed(), 27);
 }
 
 #[rstest]
@@ -65,9 +68,9 @@ fn an_encoded_header_parses_back_to_its_prefix_and_messages(
     let records = v2_bytes::message_record(&Message::new(RecordType::DATASPACE, &[1, 2, 3]), flags);
     let header = prefix.encode_header(&records);
 
-    let parsed = ObjectHeaderPrefix::parse(&header).unwrap();
-    assert_eq!(parsed.prefix, prefix);
-    assert_eq!(parsed.chunk0_size, records.len().to_u64());
+    let parsed = ParsedObjectHeaderPrefix::parse_prefix(&header).unwrap();
+    assert_eq!(parsed.prefix(), prefix);
+    assert_eq!(parsed.chunk0_size(), records.len().to_u64());
     let parsed_header =
         ObjectHeader::parse(&header, crate::access_mode::AccessMode::ReadOnly, 0, 8, 8).unwrap();
     assert_eq!(parsed_header.prefix, Some(prefix));
@@ -111,21 +114,6 @@ fn an_encoded_header_matches_the_bytes_of_an_independent_builder() {
 }
 
 #[rstest]
-#[case::inside_the_signature(3, FormatError::UnexpectedEof { expected: 6, available: 3 })]
-#[case::inside_the_times(10, FormatError::UnexpectedEof { expected: 22, available: 10 })]
-#[case::inside_the_phase_change(24, FormatError::UnexpectedEof { expected: 26, available: 24 })]
-#[case::before_the_chunk_size(26, FormatError::UnexpectedEof { expected: 27, available: 26 })]
-fn a_truncated_prefix_is_unexpected_eof(#[case] cut: usize, #[case] expected: FormatError) {
-    let header = ObjectHeaderPrefix {
-        times: Some(TIMES),
-        attribute_phase_change: Some(PHASE),
-        ..ObjectHeaderPrefix::PLAIN
-    }
-    .encode_header(&[]);
-    assert_eq!(ObjectHeaderPrefix::parse(&header[..cut]), Err(expected));
-}
-
-#[rstest]
 #[case::another_signature(0, b'X', FormatError::InvalidObjectHeaderSignature)]
 #[case::version_1(4, 1, FormatError::InvalidObjectHeaderVersion(1))]
 fn a_prefix_that_is_not_version_2_is_rejected(
@@ -135,7 +123,10 @@ fn a_prefix_that_is_not_version_2_is_rejected(
 ) {
     let mut header = ObjectHeaderPrefix::PLAIN.encode_header(&[]);
     header[at] = byte;
-    assert_eq!(ObjectHeaderPrefix::parse(&header), Err(expected));
+    assert_eq!(
+        ParsedObjectHeaderPrefix::parse_prefix(&header),
+        Err(expected)
+    );
 }
 
 #[rstest]

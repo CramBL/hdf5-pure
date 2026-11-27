@@ -10,7 +10,7 @@ use crate::access_mode::AccessMode;
 use crate::address::{StoredAddress, StoredAddressExt};
 use crate::convert::Narrow;
 use crate::error::FormatError;
-use crate::object_header::v2::ObjectHeaderPrefix;
+use crate::object_header::v2::{ObjectHeaderPrefix, ParsedObjectHeaderPrefix};
 use crate::object_header::{MessageRecordLayout, ObjectHeader};
 use crate::width::{FormatWidths, UintWidth};
 
@@ -270,7 +270,11 @@ fn chosen_root_lengths_select_a_representable_size_field(
         .into_chunked_allocation(StoredAddress::new(128), root_len + 12, &[root_len, 12])
         .unwrap();
     assert_eq!(
-        UintWidth::from_flags(ObjectHeaderPrefix::parse(&plan.encode()).unwrap().flags),
+        UintWidth::from_flags(
+            ParsedObjectHeaderPrefix::parse_prefix(&plan.encode())
+                .unwrap()
+                .flags()
+        ),
         width
     );
 }

@@ -3,7 +3,7 @@
 use std::path::Path;
 
 use hdf5_pure::{File, FileAccessProperties, FileLocking, MemoryStrategy};
-use hdf5_pure_format::__private::{AccessMode, ObjectHeader, ObjectHeaderPrefix};
+use hdf5_pure_format::__private::{AccessMode, ObjectHeader, ParsedObjectHeaderPrefix};
 use libhdf5::LocationToken;
 use libhdf5::file::LibraryVersion;
 use rstest::rstest;
@@ -70,8 +70,8 @@ fn public_copy_and_delete_commits_preserve_native_count_owners(
         panic!("expected one committed type header: {headers:?}");
     };
     let address = *address;
-    let prefix = ObjectHeaderPrefix::parse(&original[address..]).unwrap();
-    let end = address + prefix.len + usize::try_from(prefix.chunk0_size).unwrap() + 4;
+    let prefix = ParsedObjectHeaderPrefix::parse_prefix(&original[address..]).unwrap();
+    let end = address + prefix.consumed() + usize::try_from(prefix.chunk0_size()).unwrap() + 4;
     let padded = end.next_multiple_of(ALIGNMENT);
     assert_eq!(address % ALIGNMENT, 0);
     assert!(end < padded);
@@ -179,8 +179,8 @@ fn deleting_a_group_alias_updates_only_the_original_count_and_checksum(#[case] v
         expected[count..count + 4].copy_from_slice(&1_u32.to_le_bytes());
         address + PREFIX_LEN + usize::try_from(chunk_size).unwrap()
     } else {
-        let prefix = ObjectHeaderPrefix::parse(&expected[address..]).unwrap();
-        let end = address + prefix.len + usize::try_from(prefix.chunk0_size).unwrap() + 4;
+        let prefix = ParsedObjectHeaderPrefix::parse_prefix(&expected[address..]).unwrap();
+        let end = address + prefix.consumed() + usize::try_from(prefix.chunk0_size()).unwrap() + 4;
         v2::replace_message(
             &mut expected,
             address,

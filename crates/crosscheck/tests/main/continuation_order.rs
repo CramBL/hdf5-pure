@@ -11,7 +11,7 @@ use hdf5_pure_format::__private::MessageFilter;
 use hdf5_pure_format::__private::MessageRecordLayout;
 use hdf5_pure_format::__private::ObjectHeader;
 use hdf5_pure_format::__private::ObjectHeaderContinuation;
-use hdf5_pure_format::__private::ObjectHeaderPrefix;
+use hdf5_pure_format::__private::ParsedObjectHeaderPrefix;
 use libhdf5::File as NativeFile;
 use libhdf5::{IndexType, IterationOrder, MajorErrorCode, MinorErrorCode};
 use rstest::rstest;
@@ -102,8 +102,8 @@ fn extend_last_record_past_chunk(path: &Path, image: &mut [u8], continuation: bo
         .resolve(superblock.root_group_address)
         .unwrap();
     let root_at = usize::try_from(root.get()).unwrap();
-    let prefix = ObjectHeaderPrefix::parse(&image[root_at..]).unwrap();
-    let layout = prefix.prefix.layout;
+    let prefix = ParsedObjectHeaderPrefix::parse_prefix(&image[root_at..]).unwrap();
+    let layout = prefix.prefix().layout;
     let (at, len, records_start) = if continuation {
         let extents = storage::header_extents(&file, image, root);
         let block = extents
@@ -117,8 +117,8 @@ fn extend_last_record_past_chunk(path: &Path, image: &mut [u8], continuation: bo
     } else {
         (
             root_at,
-            prefix.len + usize::try_from(prefix.chunk0_size).unwrap() + checksum::CHECKSUM,
-            prefix.len,
+            prefix.consumed() + usize::try_from(prefix.chunk0_size()).unwrap() + checksum::CHECKSUM,
+            prefix.consumed(),
         )
     };
     file.close().unwrap();
@@ -316,9 +316,9 @@ fn assert_root_refers_to_nested_continuation_blocks(path: &Path, file: &File) {
             .get(),
     )
     .unwrap();
-    let prefix = ObjectHeaderPrefix::parse(&bytes[root_at..]).unwrap();
-    let layout = prefix.prefix.layout;
-    let chunk0_end = root_at + prefix.len + usize::try_from(prefix.chunk0_size).unwrap();
+    let prefix = ParsedObjectHeaderPrefix::parse_prefix(&bytes[root_at..]).unwrap();
+    let layout = prefix.prefix().layout;
+    let chunk0_end = root_at + prefix.consumed() + usize::try_from(prefix.chunk0_size()).unwrap();
     let referenced = |region: &[u8], records_start: usize| {
         referenced_blocks(
             region,
@@ -331,7 +331,7 @@ fn assert_root_refers_to_nested_continuation_blocks(path: &Path, file: &File) {
         )
     };
 
-    let root_blocks = referenced(&bytes[..chunk0_end], root_at + prefix.len);
+    let root_blocks = referenced(&bytes[..chunk0_end], root_at + prefix.consumed());
     let nested_blocks = root_blocks
         .iter()
         .flat_map(|continuation| {

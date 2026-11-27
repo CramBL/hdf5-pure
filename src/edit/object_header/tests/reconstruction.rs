@@ -717,8 +717,8 @@ impl Predecessor {
             at = end;
         }
         let header = header.build();
-        let parsed = ObjectHeaderPrefix::parse(&header).unwrap();
-        let props = parsed.prefix;
+        let parsed = ParsedObjectHeaderPrefix::parse_prefix(&header).unwrap();
+        let props = parsed.prefix();
         let read_bytes = u64::try_from(
             OBJECT_HEADER_PREFIX_MAX_LEN
                 + header.len()

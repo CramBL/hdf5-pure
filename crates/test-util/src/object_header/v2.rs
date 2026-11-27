@@ -212,16 +212,27 @@ pub fn replace_record(
     replace_first_record(file, header_at, msg_type, |_| replacement);
 }
 
+/// Returns the position in `file` of the first message record in chunk zero of the version 2
+/// object header at `header_at`.
+///
+/// # Panics
+///
+/// Panics if `file` does not hold the `OHDR` signature at `header_at`.
+pub fn first_record_at(file: &[u8], header_at: usize) -> usize {
+    assert_eq!(bytes::slice_at(file, header_at, SIGNATURE.len()), SIGNATURE);
+    let flags = HeaderFlags(bytes::u8_at(file, header_at + FLAGS_AT));
+    header_at + flags.prefix_len() + flags.chunk_size_width()
+}
+
 fn replace_first_record(
     file: &mut [u8],
     header_at: usize,
     msg_type: MessageType,
     replace: impl FnOnce(Message) -> Message,
 ) {
-    assert_eq!(bytes::slice_at(file, header_at, SIGNATURE.len()), SIGNATURE);
+    let records_at = first_record_at(file, header_at);
     let flags = HeaderFlags(bytes::u8_at(file, header_at + FLAGS_AT));
     let chunk_size_at = header_at + flags.prefix_len();
-    let records_at = chunk_size_at + flags.chunk_size_width();
     let chunk_size = bytes::uint_at(file, chunk_size_at, flags.chunk_size_width());
     let records_end = records_at + usize::try_from(chunk_size).unwrap();
 

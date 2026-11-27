@@ -13,7 +13,7 @@ use hdf5_pure_core::BaseAddress;
 use hdf5_pure_core::OffsetWidth;
 use hdf5_pure_format::__private::{
     AccessMode, AttributeInfoMessage, AttributeMessage, FormatWidths, MessageFlags, ObjectHeader,
-    ObjectHeaderPrefix,
+    ObjectHeaderPrefix, ParsedObjectHeaderPrefix,
 };
 use libhdf5::plist::file_access::LibraryVersion;
 use libhdf5::plist::file_create::FileSpaceStrategy as NativeSpace;
@@ -1768,7 +1768,9 @@ fn read_named_header(
         storage::root_object_address(&file, &bytes, object_path)
     };
     let offset = usize::try_from(address.get()).unwrap();
-    let prefix = ObjectHeaderPrefix::parse(&bytes[offset..]).unwrap().prefix;
+    let prefix = ParsedObjectHeaderPrefix::parse_prefix(&bytes[offset..])
+        .unwrap()
+        .prefix();
     let header = ObjectHeader::parse_with_base_and_widths(
         &bytes,
         AccessMode::ReadOnly,

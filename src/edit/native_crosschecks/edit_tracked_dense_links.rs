@@ -7,9 +7,9 @@ use hdf5_pure_format::__private::BTreeV2Header;
 use hdf5_pure_format::__private::GROUP_HEAP_MAX_MANAGED_OBJECT;
 use hdf5_pure_format::__private::GroupLinkStorage;
 use hdf5_pure_format::__private::LinkInfoMessage;
-use hdf5_pure_format::__private::ObjectHeaderPrefix;
 use hdf5_pure_format::__private::OffsetWidth;
 use hdf5_pure_format::__private::OwnedLinkTarget;
+use hdf5_pure_format::__private::ParsedObjectHeaderPrefix;
 use rstest::rstest;
 use test_util_hdf5::creation_order;
 use test_util_hdf5::creation_order::Indexing;
@@ -435,12 +435,12 @@ fn exhausted_dense_creation_counters_reject_the_batch_before_writing(
     let inspection = group_inspection::inspect_group_links(&path, "/", source_only).unwrap();
     let mut bytes = std::fs::read(&path).unwrap();
     let root = 512 + usize::try_from(inspection.object_header_address.get()).unwrap();
-    let prefix = ObjectHeaderPrefix::parse(&bytes[root..]).unwrap();
-    let end = root + prefix.len + usize::try_from(prefix.chunk0_size).unwrap();
-    let mut pos = root + prefix.len;
+    let prefix = ParsedObjectHeaderPrefix::parse_prefix(&bytes[root..]).unwrap();
+    let end = root + prefix.consumed() + usize::try_from(prefix.chunk0_size()).unwrap();
+    let mut pos = root + prefix.consumed();
     let mut replaced = false;
     while let Some(record) = prefix
-        .prefix
+        .prefix()
         .layout
         .next_message(&bytes[..end], pos)
         .unwrap()

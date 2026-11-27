@@ -45,8 +45,8 @@ impl<'a> RootChunk<'a> {
             prefix,
             chunk: HeaderChunk {
                 region: checksummed(image)?,
-                records_start: prefix.len,
-                layout: prefix.prefix.layout,
+                records_start: prefix.consumed(),
+                layout: prefix.prefix().layout,
             },
         })
     }
