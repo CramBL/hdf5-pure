@@ -20,6 +20,10 @@ impl HeaderPrefix {
     pub(super) fn reference_count(&self) -> u32 {
         self.fields.reference_count
     }
+
+    pub(super) fn chunk_len(&self) -> u64 {
+        self.fields.chunk_len()
+    }
 }
 
 impl DecodePrefix<'_> for HeaderPrefix {

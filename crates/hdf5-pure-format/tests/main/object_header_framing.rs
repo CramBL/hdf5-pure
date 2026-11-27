@@ -44,54 +44,81 @@ fn version_1_readers_report_an_incomplete_root_extent_before_interpreting_record
 }
 
 #[rstest]
-#[case::unaligned_without_body(1, 0, FormatError::InvalidObjectHeaderMessageSize(1))]
-#[case::unaligned_with_body(1, 1, FormatError::InvalidObjectHeaderMessageSize(1))]
-#[case::aligned_without_body(8, 0, FormatError::UnexpectedEof {
-    expected: 16,
-    available: 8,
-})]
+#[case::without_body(0)]
+#[case::with_body(1)]
 fn version_1_readers_check_record_alignment_before_acquiring_the_body(
-    #[case] declared: u16,
     #[case] present: usize,
-    #[case] expected: FormatError,
     #[values(Chunk::Root, Chunk::Continuation)] chunk: Chunk,
     #[values(Backend::Buffered, Backend::Source, Backend::ObservedSource)] backend: Backend,
 ) {
-    let image = chunk.v1_image(&v1_record(declared, present));
+    let image = chunk.v1_image(&v1_record(1, present));
 
     let mut discard = |_: MessageType, _: &[u8]| false;
     for filter in [MessageFilter::All, MessageFilter::Only(&mut discard)] {
-        assert_eq!(backend.parse(&image, filter).unwrap_err(), expected);
+        assert_eq!(
+            backend.parse(&image, filter).unwrap_err(),
+            FormatError::InvalidObjectHeaderMessageSize(1)
+        );
     }
 }
 
 #[rstest]
-fn a_version_1_root_reader_ignores_an_incomplete_record_prefix(
-    #[values(1, 4, 7)] available: usize,
+fn version_1_readers_report_a_missing_aligned_body_relative_to_its_chunk(
+    #[values(Chunk::Root, Chunk::Continuation)] chunk: Chunk,
     #[values(Backend::Buffered, Backend::Source, Backend::ObservedSource)] backend: Backend,
 ) {
-    let record = v1_record(1, 0);
-    let image = Chunk::Root.v1_image(&record[..available]);
+    let image = chunk.v1_image(&v1_record(8, 0));
+    let records_start = chunk.v1_records_start();
 
-    let header = backend.parse(&image, MessageFilter::All).unwrap();
-    assert_eq!(header.version, 1);
-    assert_eq!(header.reference_count, Some(1));
-    assert_eq!(header.messages.len(), 0);
+    let mut discard = |_: MessageType, _: &[u8]| false;
+    for filter in [MessageFilter::All, MessageFilter::Only(&mut discard)] {
+        assert_eq!(
+            backend.parse(&image, filter).unwrap_err(),
+            FormatError::UnexpectedEof {
+                expected: records_start + v1::RECORD_PREFIX + v1::MESSAGE_ALIGNMENT,
+                available: records_start + v1::RECORD_PREFIX,
+            }
+        );
+    }
 }
 
 #[rstest]
-fn a_version_1_continuation_reader_reports_an_incomplete_record_prefix(
+fn a_version_1_reader_rejects_an_incomplete_record_prefix(
     #[values(1, 4, 7)] available: usize,
+    #[values(Chunk::Root, Chunk::Continuation)] chunk: Chunk,
     #[values(Backend::Buffered, Backend::Source, Backend::ObservedSource)] backend: Backend,
 ) {
     let record = v1_record(1, 0);
-    let image = Chunk::Continuation.v1_image(&record[..available]);
+    let image = chunk.v1_image(&record[..available]);
+    let records_start = chunk.v1_records_start();
 
     assert_eq!(
         backend.parse(&image, MessageFilter::All).unwrap_err(),
         FormatError::UnexpectedEof {
-            expected: v1::RECORD_PREFIX,
-            available,
+            expected: records_start + v1::RECORD_PREFIX,
+            available: records_start + available,
+        }
+    );
+}
+
+#[rstest]
+fn a_version_1_record_body_is_acquired_before_its_type_is_rejected(
+    #[values(Chunk::Root, Chunk::Continuation)] chunk: Chunk,
+    #[values(Backend::Buffered, Backend::Source, Backend::ObservedSource)] backend: Backend,
+) {
+    let mut record = v1::message_record(
+        &Message::new(FixtureType::UNKNOWN, &[0x42; v1::MESSAGE_ALIGNMENT])
+            .with_flags(FixtureFlags::FAIL_IF_UNKNOWN_ALWAYS),
+    );
+    record.truncate(v1::RECORD_PREFIX + 1);
+    let image = chunk.v1_image(&record);
+    let records_start = chunk.v1_records_start();
+
+    assert_eq!(
+        backend.parse(&image, MessageFilter::All).unwrap_err(),
+        FormatError::UnexpectedEof {
+            expected: records_start + v1::RECORD_PREFIX + v1::MESSAGE_ALIGNMENT,
+            available: records_start + record.len(),
         }
     );
 }
@@ -253,6 +280,13 @@ enum Chunk {
 }
 
 impl Chunk {
+    fn v1_records_start(self) -> usize {
+        match self {
+            Self::Continuation => 0,
+            Self::Root => v1::PREFIX,
+        }
+    }
+
     fn v1_image(self, record: &[u8]) -> Vec<u8> {
         match self {
             Self::Root => {
