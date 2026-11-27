@@ -46,6 +46,7 @@ use hdf5_pure_format::__private::DataLayout;
 use hdf5_pure_format::__private::FormatWidths;
 use hdf5_pure_format::__private::LayoutVersion;
 use hdf5_pure_format::__private::ObjectHeader;
+use hdf5_pure_format::__private::ObjectHeaderVersion;
 
 use crate::symbol_table;
 
@@ -125,7 +126,7 @@ pub fn assert_source_storage(file: &File, image: &[u8]) {
         widths,
     )
     .unwrap();
-    assert_eq!(header.version, OBJECT_HEADER_VERSION);
+    assert_eq!(header.version, ObjectHeaderVersion::One);
     let layout = header
         .messages
         .iter()
@@ -221,6 +222,3 @@ pub fn assert_libhdf5_contents(path: &Path, byte_order: ByteOrder) {
     drop(dataset);
     file.close().unwrap();
 }
-
-// Section `subsubsec_fmt4_dataobject_hdr_prefix_one`, version 4.0.
-const OBJECT_HEADER_VERSION: u8 = 1;

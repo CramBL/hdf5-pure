@@ -750,8 +750,18 @@ impl Located {
         }
 
         // Read the rank-one current and maximum extents before selecting the index writer.
-        let ds_bytes = file.read_metadata_at(dataspace_msg.data_off, dataspace_msg.size)?;
-        let record = DataspaceRecord::parse(&ds_bytes, widths.lengths)?;
+        let prefix_len = walk.layout.prefix_len();
+        let record_off = dataspace_msg
+            .data_off
+            .checked_sub(prefix_len.to_u64())
+            .ok_or_else(|| {
+                FormatError::Internal("a walked body starts inside its prefix".into())
+            })?;
+        let ds_bytes = file.read_metadata_at(record_off, prefix_len + dataspace_msg.size)?;
+        let ds_record = walk.layout.next_message(&ds_bytes, 0)?.ok_or_else(|| {
+            FormatError::Internal("a walked dataspace record reads as empty".into())
+        })?;
+        let record = DataspaceRecord::decode(ds_record.body_with_origin(), widths.lengths)?;
         let dimension_fields = record.dimension_fields();
         let dataspace = record.into_shape();
         if dataspace.dimensions().len() != 1 {
@@ -2883,6 +2893,8 @@ struct WalkedMessage {
 }
 
 struct Walk {
+    /// The record layout from the header's flags.
+    layout: MessageRecordLayout,
     messages: Vec<WalkedMessage>,
 }
 
@@ -2966,7 +2978,7 @@ fn walk_v2_object_header<S: Source + ?Sized>(
         )?;
     }
 
-    Ok(Walk { messages })
+    Ok(Walk { layout, messages })
 }
 
 /// Appends each message of one object header chunk to `messages`, except a

@@ -224,6 +224,7 @@ fn select_shared_message(
 #[cfg(test)]
 mod tests {
     use hdf5_pure_format::__private::ObjectHeaderPrefix;
+    use hdf5_pure_format::__private::ObjectHeaderVersion;
 
     #[cfg(feature = "std")]
     use rstest::rstest;
@@ -370,7 +371,7 @@ mod tests {
 
     fn header_with(messages: Vec<HeaderMessage>) -> ObjectHeader {
         ObjectHeader {
-            version: 2,
+            version: ObjectHeaderVersion::Two,
             prefix: Some(ObjectHeaderPrefix::PLAIN),
             messages,
             reference_count: None,

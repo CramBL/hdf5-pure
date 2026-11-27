@@ -208,8 +208,6 @@ impl ObjectReferenceCountField {
 pub enum ObjectReferenceCountIssue {
     /// A count-message body shorter than five bytes, with its observed length.
     BodyLength(u16),
-    /// An object-header version other than 1 or 2.
-    HeaderVersion(u8),
     /// A missing or mismatched initial chunk, or one too short for the version 1 count.
     InitialChunk,
     /// A count-message version other than 0.

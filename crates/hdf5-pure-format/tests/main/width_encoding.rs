@@ -4,10 +4,10 @@ use hdf5_pure_core::{
 };
 use hdf5_pure_format::__private as format;
 use hdf5_pure_format::__private::{
-    ChunkIndexInfo, ChunkedLayoutFlags, DataLayout, Dataspace, DataspaceRecord, DataspaceType,
-    DatatypeLocation, EA_CLIENT_ID_UNFILTERED, ExtensibleArrayBlockWriter,
+    BorrowedBody, ChunkIndexInfo, ChunkedLayoutFlags, DataLayout, Dataspace, DataspaceRecord,
+    DataspaceType, DatatypeLocation, EA_CLIENT_ID_UNFILTERED, ExtensibleArrayBlockWriter,
     ExtensibleArrayCreationParameters, FilteredSingleChunk, FormatWidths, FractalHeapHeader,
-    LayoutVersion, LinkMessage, LinkTarget,
+    LayoutVersion, LinkMessage, LinkTarget, MessageRecordLayout,
 };
 use rstest::rstest;
 use test_util::bytes::push_uint;
@@ -16,6 +16,8 @@ use test_util::data_layout;
 use test_util::dataspace;
 use test_util::fixed_array;
 use test_util::fractal_heap;
+use test_util::object_header::v2::{self, HeaderFlags};
+use test_util::object_header::{Message, MessageType as RecordType};
 use test_util::widths::Widths;
 
 #[rstest]
@@ -221,15 +223,24 @@ fn resizing_a_version_one_dataspace_preserves_other_fields_and_the_record_tail(
         body
     };
     let body = description(2);
-    let record = DataspaceRecord::parse(&body, width).unwrap();
-    assert_eq!(record.tail(), &[0xaa, 0, 0xbb]);
+    let record = v2::message_record(
+        &Message::new(RecordType::DATASPACE, &body),
+        HeaderFlags::default(),
+    );
+    let message = MessageRecordLayout::PLAIN
+        .next_message(&record, 0)
+        .unwrap()
+        .unwrap();
+    let record = DataspaceRecord::decode(message.body_with_origin(), width).unwrap();
+    assert_eq!(record.body().tail(), &[0xaa, 0, 0xbb]);
     assert_eq!(record.with_first_dimension(6).unwrap(), description(6));
 }
 
 #[test]
 fn a_dataspace_record_without_maxima_cannot_grow() {
     let body = dataspace::VersionTwo::simple(Widths::EIGHT, &[2], None).build();
-    let record = DataspaceRecord::parse(&body, LengthWidth::Eight).unwrap();
+    let record =
+        DataspaceRecord::decode(BorrowedBody::exact_object(&body), LengthWidth::Eight).unwrap();
     assert_eq!(
         record.with_first_dimension(3).unwrap_err(),
         FormatError::DataspaceMaximumTooSmall {

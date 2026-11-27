@@ -8,6 +8,7 @@ use crate::convert::Narrow;
 use crate::error::FormatError;
 use crate::object_header::HeaderMessage;
 use crate::object_header::ObjectHeader;
+use crate::object_header::ObjectHeaderVersion;
 use crate::object_header::header::OHDR_SIGNATURE;
 use crate::width::UintWidth;
 
@@ -148,7 +149,7 @@ impl ParsedObjectHeaderPrefix {
     pub(super) fn object_header(&self, messages: Vec<HeaderMessage>) -> ObjectHeader {
         let times = self.prefix.times;
         ObjectHeader {
-            version: OBJECT_HEADER_VERSION,
+            version: ObjectHeaderVersion::Two,
             prefix: Some(self.prefix),
             messages,
             reference_count: None,

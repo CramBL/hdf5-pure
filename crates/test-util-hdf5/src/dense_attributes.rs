@@ -63,6 +63,7 @@ use hdf5_pure_format::__private::FractalHeapIdLayout;
 use hdf5_pure_format::__private::LinkMessage;
 use hdf5_pure_format::__private::LinkTarget;
 use hdf5_pure_format::__private::ObjectHeader;
+use hdf5_pure_format::__private::ObjectHeaderVersion;
 use test_util::bytes;
 use test_util::checksum;
 use test_util::dense_attributes::Fixture;
@@ -144,7 +145,7 @@ pub fn assert_storage(file: &File, image: &[u8], fixture: Fixture, byte_order: D
         widths,
     )
     .unwrap();
-    assert_eq!(root.version, OBJECT_HEADER_VERSION);
+    assert_eq!(root.version, ObjectHeaderVersion::Two);
     let links: Vec<_> = root
         .messages
         .iter()
@@ -172,7 +173,7 @@ pub fn assert_storage(file: &File, image: &[u8], fixture: Fixture, byte_order: D
         widths,
     )
     .unwrap();
-    assert_eq!(dataset.version, OBJECT_HEADER_VERSION);
+    assert_eq!(dataset.version, ObjectHeaderVersion::Two);
     let owner = match fixture {
         Fixture::Dataset => &dataset,
         Fixture::Root => &root,
@@ -417,9 +418,6 @@ fn assert_native_dataset<T: H5Type + Debug + PartialEq>(
 fn f64_datatype(byte_order: DatatypeByteOrder) -> Datatype {
     Datatype::FloatingPoint(FloatingPointType::ieee754_binary64(byte_order))
 }
-
-// Section `subsubsec_fmt4_dataobject_hdr_prefix_two`, version 4.0.
-const OBJECT_HEADER_VERSION: u8 = 2;
 
 // Section `subsubsec_fmt4_infra_btrees_v2`, version 4.0, defines the type 8
 // record's eight-byte heap ID, flag byte, creation order and name hash.

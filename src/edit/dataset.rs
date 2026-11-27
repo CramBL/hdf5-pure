@@ -5,6 +5,7 @@
 //! addresses before writing.
 
 use core::num::{NonZeroU32, NonZeroUsize};
+use core::ops::Range;
 
 use hdf5_pure_core::__private::ByteLength;
 use hdf5_pure_core::__private::FileRange;
@@ -514,16 +515,21 @@ impl WriteEngine {
         let region = Self::gather_oh_messages(src, addr.header_address(), base, widths)?;
 
         let mut datatype: Option<(usize, usize)> = None;
-        let mut dataspace: Option<(usize, usize)> = None;
+        let mut dataspace = None;
         let mut layout: Option<(usize, usize)> = None;
         let mut filter: Option<(usize, usize)> = None;
         let mut fill_msg: Option<(MessageType, usize, usize)> = None;
         let mut has_link = false;
         let mut p = 0;
-        while let Some((msg_type, body, body_end)) = region.next_message(p)? {
+        while let Some(record) = region.next_record(p)? {
+            let msg_type = record.msg_type();
+            let Range {
+                start: body,
+                end: body_end,
+            } = record.body_range();
             match msg_type {
                 MessageType::DATATYPE => datatype = Some((body, body_end)),
-                MessageType::DATASPACE => dataspace = Some((body, body_end)),
+                MessageType::DATASPACE => dataspace = Some(record),
                 MessageType::DATA_LAYOUT => layout = Some((body, body_end)),
                 MessageType::FILTER_PIPELINE => filter = Some((body, body_end)),
                 // Prefer the versioned fill message, then the first message of that type.
@@ -549,14 +555,14 @@ impl WriteEngine {
         }
         let (dt_b, dt_e) =
             datatype.ok_or(Error::AppendUnsupported("dataset header has no datatype"))?;
-        let (ds_b, ds_e) =
+        let dataspace =
             dataspace.ok_or(Error::AppendUnsupported("dataset header has no dataspace"))?;
         let (lb, le) = layout.ok_or(Error::AppendUnsupported(
             "dataset header has no data layout",
         ))?;
 
         let decoded = DecodedDatatype::from_record(&region[dt_b..dt_e])?;
-        let record = DataspaceRecord::parse(&region[ds_b..ds_e], widths.lengths)?;
+        let record = DataspaceRecord::decode(dataspace.body_with_origin(), widths.lengths)?;
         let disk_ds = record.shape();
         let dl = DataLayout::parse_with_widths(&region[lb..le], widths)?;
 

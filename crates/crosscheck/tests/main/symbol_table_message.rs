@@ -8,6 +8,7 @@ use hdf5_pure_core::StoredAddress;
 use hdf5_pure_format::__private::AccessMode;
 use hdf5_pure_format::__private::FormatWidths;
 use hdf5_pure_format::__private::ObjectHeader;
+use hdf5_pure_format::__private::ObjectHeaderVersion;
 use hdf5_pure_format::__private::SymbolTableMessage;
 use libhdf5::plist::file_create::Sizeof;
 use libhdf5::plist::file_create::SizeofInfo;
@@ -63,7 +64,7 @@ fn symbol_table_messages_preserve_native_addresses_and_bytes(
         pure.superblock().base_address,
     )
     .unwrap();
-    assert_eq!(header.version, 1);
+    assert_eq!(header.version, ObjectHeaderVersion::One);
     let body = &header
         .messages
         .iter()

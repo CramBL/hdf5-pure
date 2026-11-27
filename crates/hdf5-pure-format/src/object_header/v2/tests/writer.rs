@@ -10,6 +10,7 @@ use crate::error::OBJECT_HEADER_MESSAGE_MAX;
 use crate::object_header::AttributePhaseChange;
 use crate::object_header::MessageRecordLayout;
 use crate::object_header::ObjectHeader;
+use crate::object_header::ObjectHeaderVersion;
 use crate::object_header::ObjectTimes;
 
 #[rstest]
@@ -114,7 +115,7 @@ fn empty_header_roundtrip() {
     let writer = ObjectHeaderWriter::new();
     let bytes = writer.serialize().unwrap();
     let hdr = ObjectHeader::parse(&bytes, AccessMode::ReadOnly, 0, 8, 8).unwrap();
-    assert_eq!(hdr.version, 2);
+    assert_eq!(hdr.version, ObjectHeaderVersion::Two);
     assert_eq!(hdr.messages.len(), 0);
 }
 

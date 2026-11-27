@@ -16,6 +16,7 @@ use crate::convert::Narrow;
 use crate::error::FormatError;
 use crate::message_type::MessageType;
 use crate::metadata_source::MetadataSource;
+use crate::object_header::ObjectHeaderVersion;
 use crate::object_header::{MessageFilter, ObjectHeader};
 use crate::width::FormatWidths;
 
@@ -287,7 +288,7 @@ fn version_1_without_continuations_retains_its_messages(
     #[values(Driver::Buffered, Driver::Source)] driver: Driver,
 ) {
     let header = driver.parse(&data, MessageFilter::All).unwrap();
-    assert_eq!(header.version, 1);
+    assert_eq!(header.version, ObjectHeaderVersion::One);
     assert_eq!(header.reference_count, Some(1));
     assert_eq!(header.messages.len(), count);
     if count == 1 {

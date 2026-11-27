@@ -9,6 +9,7 @@ use super::MessageFilter;
 use super::ObjectHeader;
 use super::ObjectHeaderChunk;
 use super::ObjectHeaderContinuation;
+use super::ObjectHeaderVersion;
 use super::context::ParseContext;
 use crate::address::BaseAddress;
 use crate::address::BaseAddressExt;
@@ -62,7 +63,7 @@ impl ObjectHeader {
         collector.collect_buffered(data, root.frame(), Some(message_count), 0)?;
 
         Ok(ObjectHeader {
-            version: 1,
+            version: ObjectHeaderVersion::One,
             prefix: None,
             messages,
             reference_count: Some(root.prefix().reference_count()),
@@ -117,7 +118,7 @@ impl ObjectHeader {
         collector.collect_from_source(source, root.frame(), Some(message_count), 0, observer)?;
 
         Ok(ObjectHeader {
-            version: 1,
+            version: ObjectHeaderVersion::One,
             prefix: None,
             messages,
             reference_count: Some(root.prefix().reference_count()),

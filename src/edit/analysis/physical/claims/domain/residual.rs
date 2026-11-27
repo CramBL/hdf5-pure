@@ -6,7 +6,9 @@ use std::sync::Arc;
 
 use hdf5_pure_core::__private::{FileRange, FileRegion};
 use hdf5_pure_core::PhysicalAddress;
-use hdf5_pure_format::__private::{GroupInfo, LinkInfoMessage, MetadataSource};
+use hdf5_pure_format::__private::{
+    GroupInfo, LinkInfoMessage, MetadataSource, ObjectHeaderVersion,
+};
 
 use super::{DomainUnavailable, OwnerDomain};
 use crate::access_mode::AccessMode;
@@ -253,7 +255,7 @@ impl ResidualSource<'_> {
         let [allocation] = allocations.as_slice() else {
             return None;
         };
-        if header.version != 2
+        if header.version != ObjectHeaderVersion::Two
             || allocation.start() != address
             || allocation.length() == 0
             || !self.region.range().contains(*allocation)

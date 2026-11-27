@@ -14,6 +14,7 @@ use hdf5_pure_format::__private::DecodedDatatype;
 use hdf5_pure_format::__private::GroupInfo;
 use hdf5_pure_format::__private::GroupLinkStorage;
 use hdf5_pure_format::__private::LinkStorageError;
+use hdf5_pure_format::__private::ObjectHeaderVersion;
 use hdf5_pure_format::__private::OwnedLink;
 
 use hdf5_pure_core::__private::FileRange;
@@ -2276,7 +2277,8 @@ impl FileInner {
                     let bytes = self.message_body(message)?;
                     let info = LinkInfoMessage::parse_with_offset_width(&bytes, widths.offsets)
                         .map_err(|error| repack_link_error(error.into()))?;
-                    if header.version != PADDED_HEADER_VERSION && info.encoded_size() != bytes.len()
+                    if header.version != ObjectHeaderVersion::One
+                        && info.encoded_size() != bytes.len()
                     {
                         return Err(repack_link_error(LinkStorageError::TrailingBytes));
                     }
@@ -2284,7 +2286,7 @@ impl FileInner {
                 }
                 MessageType::LINK => {
                     let bytes = self.message_body(message)?;
-                    let link = if header.version == PADDED_HEADER_VERSION {
+                    let link = if header.version == ObjectHeaderVersion::One {
                         OwnedLink::parse_prefix(&bytes, widths.offsets).map(|(link, _)| link)
                     } else {
                         OwnedLink::parse(&bytes, widths.offsets)
@@ -8704,10 +8706,6 @@ const NO_LINK_TO_WRITE: &str = "a write needs a link name, and this path holds n
 // H5F__super_read in src/H5Fsuper.c, HDF5 1.14.6, exempts initial SWMR reads from the EOF
 // completeness check for superblock version 3 and later.
 const SWMR_SUPERBLOCK_VERSION: SuperblockVersion = SuperblockVersion::Three;
-
-// "Version 1 Data Object Header Prefix" in the format specification, version 4.0, defines
-// version one with padded message bodies.
-const PADDED_HEADER_VERSION: u8 = 1;
 
 #[cfg(test)]
 mod tests;

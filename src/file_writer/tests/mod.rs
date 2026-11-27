@@ -1,6 +1,7 @@
 use hdf5_pure_core::PhysicalAddress;
 use hdf5_pure_format::__private as dense_attribute_write;
 use hdf5_pure_format::__private::DecodedDatatype;
+use hdf5_pure_format::__private::ObjectHeaderVersion;
 use hdf5_pure_format::__private::{BTreeV2Header, MessageRecordLayout};
 use rstest::rstest;
 use test_util::attribute::{UnpaddedAttribute, UnpaddedVersion};
@@ -1111,7 +1112,7 @@ fn empty_file_root_group_only() {
     let bytes = fw.finish().unwrap();
     let (sb, oh) = parse_file(&bytes);
     assert_eq!(sb.version(), SuperblockVersion::Three);
-    assert_eq!(oh.version, 2);
+    assert_eq!(oh.version, ObjectHeaderVersion::Two);
 }
 
 #[test]

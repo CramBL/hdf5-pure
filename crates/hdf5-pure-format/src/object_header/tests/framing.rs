@@ -15,13 +15,14 @@ use crate::error::FormatError;
 use crate::message_flags::MessageFlags;
 use crate::message_type::MessageType;
 use crate::metadata_source::MetadataSource;
+use crate::object_header::ObjectHeaderVersion;
 use crate::object_header::{MessageFilter, ObjectHeader};
 
 #[test]
 fn parse_v1_zero_messages() {
     let header = support::parse(&v1_bytes::Header::new().build()).unwrap();
 
-    assert_eq!(header.version, 1);
+    assert_eq!(header.version, ObjectHeaderVersion::One);
     assert!(header.messages.is_empty());
     assert_eq!(header.reference_count, Some(1));
     assert_eq!(header.flags, 0);
@@ -118,7 +119,7 @@ fn parse_v2_no_timestamps_one_message() {
         .build();
     let header = support::parse(&data).unwrap();
 
-    assert_eq!(header.version, 2);
+    assert_eq!(header.version, ObjectHeaderVersion::Two);
     assert_eq!(header.flags, 0);
     assert_eq!(header.messages.len(), 1);
     support::assert_message(&header.messages[0], MessageType::DATASPACE, &[10, 20]);

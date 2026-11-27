@@ -88,12 +88,11 @@ fn dataspace_dimension_arrays_preserve_native_values_and_ranges(
         pure.superblock().base_address,
     )
     .unwrap();
-    let body = &header
-        .messages
-        .iter()
-        .find(|message| message.msg_type == MessageType::DATASPACE)
-        .unwrap()
-        .data;
+    let (_, record_body) = header
+        .message_bodies()
+        .find(|(message, _)| message.msg_type == MessageType::DATASPACE)
+        .unwrap();
+    let body = record_body.bytes();
     assert_eq!(body[0], if latest { 2 } else { 1 });
     let header_size = if latest {
         dataspace::V2_HEADER_LEN
@@ -101,7 +100,7 @@ fn dataspace_dimension_arrays_preserve_native_values_and_ranges(
         dataspace::V1_HEADER_LEN
     };
     let expected_range = header_size..header_size + dimensions.len() * usize::from(width.get());
-    let record = DataspaceRecord::parse(body, width).unwrap();
+    let record = DataspaceRecord::decode(record_body, width).unwrap();
     assert_eq!(record.dimension_fields(), expected_range);
     assert_eq!(
         record.into_shape(),

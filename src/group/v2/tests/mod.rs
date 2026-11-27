@@ -2,6 +2,7 @@ use hdf5_pure_core::__private::ByteLength;
 use hdf5_pure_format::__private::DecodedDatatype;
 use hdf5_pure_format::__private::LinkCreationOrderIndex;
 use hdf5_pure_format::__private::ObjectHeaderPrefix;
+use hdf5_pure_format::__private::ObjectHeaderVersion;
 
 use ::test_util;
 use test_util::btree::v2 as btree_v2;
@@ -406,7 +407,7 @@ fn compact_storage_link_messages() {
     };
 
     let oh = ObjectHeader {
-        version: 2,
+        version: ObjectHeaderVersion::Two,
         prefix: Some(ObjectHeaderPrefix::PLAIN),
         messages: vec![
             crate::object_header::HeaderMessage {
@@ -458,7 +459,7 @@ fn compact_storage_link_messages() {
 /// Builds a version 2 header from filtered messages.
 fn header_of(messages: Vec<(MessageType, Vec<u8>)>) -> ObjectHeader {
     ObjectHeader {
-        version: 2,
+        version: ObjectHeaderVersion::Two,
         prefix: Some(ObjectHeaderPrefix::PLAIN),
         messages: messages
             .into_iter()

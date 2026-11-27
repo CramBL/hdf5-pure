@@ -6,6 +6,7 @@ use crate::codec::{DecodePrefix, Parsed};
 use crate::error::FormatError;
 use crate::message_flags::MessageFlags;
 use crate::message_type::MessageType;
+use crate::object_header::{BorrowedBody, ObjectHeaderVersion};
 
 /// The layout of the message records of a version 2 object header, from bits 2 and 3 of its flags.
 ///
@@ -194,6 +195,11 @@ impl<'a> MessageRecord<'a> {
     /// Returns the body, as many bytes as the size field declares.
     pub fn body(&self) -> &'a [u8] {
         self.body
+    }
+
+    /// Returns the body with the origin of a record in a version 2 object header.
+    pub fn body_with_origin(&self) -> BorrowedBody<'a> {
+        BorrowedBody::object_header_record(self.body, ObjectHeaderVersion::Two)
     }
 
     /// Returns the range of the whole record, from the type byte to the end of the body.

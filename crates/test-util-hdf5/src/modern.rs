@@ -50,6 +50,7 @@ use hdf5_pure_format::__private::LinkInfoMessage;
 use hdf5_pure_format::__private::LinkMessage;
 use hdf5_pure_format::__private::LinkTarget;
 use hdf5_pure_format::__private::ObjectHeader;
+use hdf5_pure_format::__private::ObjectHeaderVersion;
 use test_util::modern::Fixture;
 
 /// Checks the hierarchy, dataset metadata, byte order, and values of a group fixture.
@@ -125,7 +126,7 @@ pub fn assert_representation(file: &File, bytes: &[u8], fixture: Fixture) {
             widths,
         )
         .unwrap();
-        assert_eq!(header.version, OBJECT_HEADER_VERSION);
+        assert_eq!(header.version, ObjectHeaderVersion::Two);
         assert!(
             !header
                 .messages
@@ -326,6 +327,3 @@ fn dataset_names() -> Vec<String> {
 // index type and its four-byte hash followed by a seven-byte heap ID.
 const LINK_NAME_INDEX: u8 = 5;
 const LINK_RECORD_SIZE: u16 = 11;
-
-// Section `subsubsec_fmt4_dataobject_hdr_prefix_two`, version 4.0.
-const OBJECT_HEADER_VERSION: u8 = 2;
