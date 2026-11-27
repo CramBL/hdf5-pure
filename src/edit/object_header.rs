@@ -235,7 +235,7 @@ pub(super) fn rebuild_compact_layout_region(
         .ok_or(Error::EditUnsupported(
             "compact dataset header has no data-layout message",
         ))?;
-    let &[version, LAYOUT_CLASS_COMPACT, ..] = splice.record().body else {
+    let &[version, LAYOUT_CLASS_COMPACT, ..] = splice.record().body() else {
         return Err(Error::EditUnsupported(
             "compact-layout overwrite found a non-compact data layout",
         ));
@@ -762,11 +762,8 @@ pub(crate) fn next_record(
         .next_message(region, msg_start)
         .map_err(record_error)?
         .map(|record| {
-            (
-                record.msg_type,
-                record.body_range.start,
-                record.body_range.end,
-            )
+            let body = record.body_range();
+            (record.msg_type(), body.start, body.end)
         }))
 }
 

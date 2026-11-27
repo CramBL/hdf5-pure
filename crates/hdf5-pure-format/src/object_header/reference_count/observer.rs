@@ -113,8 +113,8 @@ impl ObjectReferenceCountObserver {
         let records = chunk.records();
         let mut position = 0;
         while let Some(record) = layout.next_message(records.bytes(), position)? {
-            position = record.body_range.end;
-            if record.msg_type != MessageType::OBJECT_REFERENCE_COUNT {
+            position = record.body_range().end;
+            if record.msg_type() != MessageType::OBJECT_REFERENCE_COUNT {
                 continue;
             }
             let observed = if self.explicit.get().is_some() {

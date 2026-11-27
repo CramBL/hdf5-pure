@@ -48,10 +48,11 @@ impl<'a> RecordSplice<'a> {
     ) -> Result<Option<Self>, FormatError> {
         let mut msg_start = 0;
         while let Some(record) = layout.next_message(region, msg_start)? {
-            if record.msg_type == msg_type {
-                let (Some(head), Some(tail)) =
-                    (region.get(..msg_start), region.get(record.body_range.end..))
-                else {
+            if record.msg_type() == msg_type {
+                let (Some(head), Some(tail)) = (
+                    region.get(..msg_start),
+                    region.get(record.body_range().end..),
+                ) else {
                     return Err(FormatError::Internal(
                         "a message record read from the region lies outside it".to_owned(),
                     ));
@@ -63,7 +64,7 @@ impl<'a> RecordSplice<'a> {
                     tail,
                 }));
             }
-            msg_start = record.body_range.end;
+            msg_start = record.body_range().end;
         }
         Ok(None)
     }
@@ -81,8 +82,8 @@ impl<'a> RecordSplice<'a> {
     /// Propagates message-size and allocation errors from [`Self::replace_record`].
     pub fn replace_body(&self, body: &[u8]) -> Result<Vec<u8>, FormatError> {
         self.replace_record(
-            self.record.flags,
-            self.record.creation_index.unwrap_or(0),
+            self.record.flags(),
+            self.record.creation_index().unwrap_or(0),
             body,
         )
     }
@@ -100,8 +101,8 @@ impl<'a> RecordSplice<'a> {
     /// on error.
     pub fn replace_body_into(&self, region: &mut Vec<u8>, body: &[u8]) -> Result<(), FormatError> {
         let record = self.raw_record(
-            self.record.flags,
-            self.record.creation_index.unwrap_or(0),
+            self.record.flags(),
+            self.record.creation_index().unwrap_or(0),
             body,
         )?;
         self.append_replacement(region, &record)
@@ -142,7 +143,7 @@ impl<'a> RecordSplice<'a> {
     /// let mut output = Vec::new();
     /// splice.replace_typed_body_into(&mut output, &info)?;
     /// let record = layout.next_message(&output, 0)?.unwrap();
-    /// let updated = AttributeInfoMessage::parse_with_offset_width(record.body, OffsetWidth::Two)?;
+    /// let updated = AttributeInfoMessage::parse_with_offset_width(record.body(), OffsetWidth::Two)?;
     /// assert_eq!(updated, info);
     /// # Ok::<(), FormatError>(())
     /// ```
@@ -153,7 +154,7 @@ impl<'a> RecordSplice<'a> {
         region: &mut Vec<u8>,
         body: B,
     ) -> Result<(), FormatError> {
-        let actual = self.record.msg_type;
+        let actual = self.record.msg_type();
         if actual != B::MESSAGE_TYPE {
             return Err(FormatError::ObjectHeaderMessageTypeMismatch {
                 expected: B::MESSAGE_TYPE.to_u16(),
@@ -161,8 +162,8 @@ impl<'a> RecordSplice<'a> {
             });
         }
         let record = self.layout.prepare_record(
-            self.record.flags,
-            self.record.creation_index.unwrap_or(0),
+            self.record.flags(),
+            self.record.creation_index().unwrap_or(0),
             body,
         )?;
         self.append_replacement(region, &record)
@@ -204,7 +205,7 @@ impl<'a> RecordSplice<'a> {
         body: &'body [u8],
     ) -> Result<PreparedMessageRecord<&'body [u8]>, FormatError> {
         self.layout
-            .prepare_raw_record(self.record.msg_type, flags, creation_index, body)
+            .prepare_raw_record(self.record.msg_type(), flags, creation_index, body)
     }
 
     fn append_replacement<B: Encode<Error: Into<FormatError>>>(
@@ -339,16 +340,15 @@ mod tests {
             .unwrap()
             .expect("a Data Layout record");
 
+        let record = splice.record();
+        assert_eq!(record.msg_type(), MessageType::DATA_LAYOUT);
+        assert_eq!(record.flags(), MessageFlags::CONSTANT);
         assert_eq!(
-            splice.record(),
-            &MessageRecord {
-                msg_type: MessageType::DATA_LAYOUT,
-                flags: MessageFlags::CONSTANT,
-                creation_index: layout.tracks_creation_order().then_some(7),
-                body: &[0x55; 4],
-                body_range: body_start..body_start + 4,
-            }
+            record.creation_index(),
+            layout.tracks_creation_order().then_some(7)
         );
+        assert_eq!(record.body(), &[0x55; 4]);
+        assert_eq!(record.body_range(), body_start..body_start + 4);
     }
 
     #[rstest]

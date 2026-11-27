@@ -2,7 +2,6 @@
 
 use core::ops::Range;
 
-use hdf5_pure_format::__private::MessageRecord;
 use hdf5_pure_format::__private::ObjectReferenceCountIssue;
 use hdf5_pure_format::__private::ObjectReferenceCountMessage;
 
@@ -29,24 +28,17 @@ impl OhRegion {
         let mut found = None;
         let mut position = 0;
         while let Some(record) = self.layout().next_message(self, position)? {
-            let MessageRecord {
-                msg_type,
-                flags,
-                creation_index: _,
-                body,
-                body_range,
-            } = record;
-            position = body_range.end;
-            if msg_type != MessageType::OBJECT_REFERENCE_COUNT {
+            position = record.range().end;
+            if record.msg_type() != MessageType::OBJECT_REFERENCE_COUNT {
                 continue;
             }
-            let observed = if flags.is_shared() {
+            let observed = if record.flags().is_shared() {
                 Err(HeaderCountError::Unsupported(
                     ObjectReferenceCountIssue::Shared,
                 ))
             } else {
-                ObjectReferenceCountMessage::parse_prefix(body)
-                    .map(|(message, _)| (message, CountPlace::Record(body_range)))
+                ObjectReferenceCountMessage::parse_prefix(record.body())
+                    .map(|(message, _)| (message, CountPlace::Record(record.body_range())))
                     .map_err(HeaderCountError::Unsupported)
             };
             if found.replace(observed).is_some() {

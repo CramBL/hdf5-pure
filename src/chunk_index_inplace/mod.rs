@@ -33,7 +33,6 @@ use hdf5_pure_format::__private::ExtensibleArrayStats;
 use hdf5_pure_format::__private::FixedArrayHeader;
 use hdf5_pure_format::__private::FixedArrayPlan;
 use hdf5_pure_format::__private::IndexSlots;
-use hdf5_pure_format::__private::MessageRecord;
 use hdf5_pure_format::__private::MessageRecordLayout;
 use hdf5_pure_format::__private::OBJECT_HEADER_PREFIX_MAX_LEN;
 use hdf5_pure_format::__private::ObjectHeaderContinuation;
@@ -2989,30 +2988,23 @@ fn walk_messages(
 ) -> Result<(), Error> {
     let mut msg_start = 0;
     while let Some(record) = layout.next_message(chunk, msg_start)? {
-        let MessageRecord {
-            msg_type,
-            flags,
-            body,
-            body_range,
-            ..
-        } = record;
-        if msg_type == MessageType::OBJECT_HEADER_CONTINUATION {
-            let (continuation, _) = ObjectHeaderContinuation::parse_prefix(body, widths)?;
+        if record.msg_type() == MessageType::OBJECT_HEADER_CONTINUATION {
+            let (continuation, _) = ObjectHeaderContinuation::parse_prefix(record.body(), widths)?;
             continuations.push((
                 continuation.address().get(),
                 continuation.length().to_usize()?,
             ));
         } else {
             messages.push(WalkedMessage {
-                msg_type,
-                flags,
-                data_off: base + body_range.start.to_u64(),
-                size: body.len(),
+                msg_type: record.msg_type(),
+                flags: record.flags(),
+                data_off: base + record.body_range().start.to_u64(),
+                size: record.body().len(),
                 chunk_start,
                 chunk_msg_end,
             });
         }
-        msg_start = body_range.end;
+        msg_start = record.range().end;
     }
     Ok(())
 }

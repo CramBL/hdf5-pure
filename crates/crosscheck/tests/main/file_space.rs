@@ -1013,8 +1013,8 @@ fn extension_padding_bytes(path: &Path) -> u64 {
         let records = &chunk[range];
         let mut start = 0;
         while let Some(record) = prefix.prefix().layout.next_message(records, start).unwrap() {
-            let end = record.body_range.end;
-            if record.msg_type == MessageType::NIL {
+            let end = record.body_range().end;
+            if record.msg_type() == MessageType::NIL {
                 padding += u64::try_from(end - start).unwrap();
             }
             start = end;

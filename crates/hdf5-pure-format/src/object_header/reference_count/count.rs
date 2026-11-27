@@ -60,17 +60,11 @@ impl ObjectReferenceCount {
         chunk: ObjectHeaderChunk<'_>,
         record: MessageRecord<'_>,
     ) -> Result<Self, FormatError> {
-        let MessageRecord {
-            msg_type: _,
-            flags,
-            creation_index: _,
-            body,
-            body_range,
-        } = record;
+        let flags = record.flags();
         if flags.is_shared() {
             return Ok(Self::Unsupported(ObjectReferenceCountIssue::Shared));
         }
-        let message = match ObjectReferenceCountMessage::decode_prefix(body, ()) {
+        let message = match ObjectReferenceCountMessage::decode_prefix(record.body(), ()) {
             Ok(message) => message.into_value(),
             Err(issue) => return Ok(Self::Unsupported(issue)),
         };
@@ -78,7 +72,7 @@ impl ObjectReferenceCount {
         let start = records
             .range()
             .start()
-            .checked_add(body_range.start.to_u64())?
+            .checked_add(record.body_range().start.to_u64())?
             .checked_add(MESSAGE_COUNT_OFFSET)?;
         let range = FileRange::new(start, COUNT_LENGTH.to_u64())?;
         records.subregion(range)?;

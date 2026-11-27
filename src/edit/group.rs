@@ -295,19 +295,19 @@ impl WriteEngine {
         let mut thresholds = GroupPhaseChange::DEFAULT;
         let mut filtered = false;
         while let Some(record) = region.layout().next_message(region, pos)? {
-            match record.msg_type {
+            match record.msg_type() {
                 MessageType::GROUP_INFO => {
-                    thresholds = group_links::phase_change(record.body)?;
+                    thresholds = group_links::phase_change(record.body())?;
                 }
                 MessageType::FILTER_PIPELINE => {
-                    filtered |= record.flags.is_shared()
-                        || !filter_pipeline::parse_filter_pipeline(record.body)?
+                    filtered |= record.flags().is_shared()
+                        || !filter_pipeline::parse_filter_pipeline(record.body())?
                             .filters()
                             .is_empty();
                 }
                 _ => {}
             }
-            pos = record.body_range.end;
+            pos = record.body_range().end;
         }
         let count = links.links().len();
         let dense = if was_dense {
@@ -879,12 +879,12 @@ mod tests {
         let replacement = LinkInfoMessage::compact(widths.offsets, Some(3), true);
         region.replace_link_info(&replacement).unwrap();
         let record = layout.next_message(&region, before).unwrap().unwrap();
-        assert_eq!(record.msg_type, MessageType::LINK_INFO);
-        assert_eq!(record.flags, MessageFlags::FORBID_SHARING);
-        assert_eq!(record.creation_index, Some(7));
-        assert_eq!(record.body, expected);
+        assert_eq!(record.msg_type(), MessageType::LINK_INFO);
+        assert_eq!(record.flags(), MessageFlags::FORBID_SHARING);
+        assert_eq!(record.creation_index(), Some(7));
+        assert_eq!(record.body(), expected);
         assert_eq!(&region[..before], &original[..before]);
-        assert_eq!(&region[record.body_range.end..], &original[after..]);
+        assert_eq!(&region[record.body_range().end..], &original[after..]);
     }
 
     #[rstest]

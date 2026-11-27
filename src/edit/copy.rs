@@ -448,32 +448,32 @@ impl CopyTree {
                 .next_message(region, position)
                 .map_err(super::object_header::record_error)?
             {
-                match record.msg_type {
+                match record.msg_type() {
                     MessageType::DATATYPE => {
                         let resolved;
-                        let encoded = if record.flags.is_shared() {
-                            resolved = resolver.resolve(record.body, MessageType::DATATYPE)?;
+                        let encoded = if record.flags().is_shared() {
+                            resolved = resolver.resolve(record.body(), MessageType::DATATYPE)?;
                             resolved.as_slice()
                         } else {
-                            record.body
+                            record.body()
                         };
                         let datatype = DecodedDatatype::from_record(encoded)?.into_datatype();
                         target.with_datatypes([&datatype])?;
                     }
                     MessageType::ATTRIBUTE => {
-                        if record.flags.is_shared() {
+                        if record.flags().is_shared() {
                             return Err(FormatError::UnsupportedSohmReference.into());
                         }
                         let datatype =
                             crate::attribute::AttributeMessage::parse_datatype_resolving(
-                                record.body,
+                                record.body(),
                                 &resolver,
                             )?;
                         target.with_datatypes([&datatype])?;
                     }
                     _ => {}
                 }
-                position = record.body_range.end;
+                position = record.body_range().end;
             }
             for attribute in node.dense_attrs().attrs() {
                 target.with_datatypes([&attribute.datatype])?;
@@ -1407,31 +1407,31 @@ fn require_copy_reference_widths(
         .next_message(region, position)
         .map_err(super::object_header::record_error)?
     {
-        match record.msg_type {
+        match record.msg_type() {
             MessageType::DATATYPE => {
                 let resolved;
-                let encoded = if record.flags.is_shared() {
-                    resolved = resolver.resolve(record.body, MessageType::DATATYPE)?;
+                let encoded = if record.flags().is_shared() {
+                    resolved = resolver.resolve(record.body(), MessageType::DATATYPE)?;
                     resolved.as_slice()
                 } else {
-                    record.body
+                    record.body()
                 };
                 let datatype = DecodedDatatype::from_record(encoded)?.into_datatype();
                 file_writer::require_reference_width(widths, &datatype)?;
             }
             MessageType::ATTRIBUTE => {
-                if record.flags.is_shared() {
+                if record.flags().is_shared() {
                     return Err(FormatError::UnsupportedSohmReference.into());
                 }
                 let datatype = crate::attribute::AttributeMessage::parse_datatype_resolving(
-                    record.body,
+                    record.body(),
                     &resolver,
                 )?;
                 file_writer::require_reference_width(widths, &datatype)?;
             }
             _ => {}
         }
-        position = record.body_range.end;
+        position = record.body_range().end;
     }
     Ok(())
 }

@@ -61,14 +61,14 @@ pub(super) fn inspect_group_links(
     let info = engine.inspect_group(address)?;
     let mut pos = 0;
     while let Some(record) = info.region.layout().next_message(&info.region, pos)? {
-        if record.msg_type == MessageType::GROUP_INFO {
+        if record.msg_type() == MessageType::GROUP_INFO {
             return Ok(GroupLinkInspection {
                 object_header_address: engine.addresses().relative(address.header_address())?,
                 links: info.links,
-                group_info: record.body.to_vec(),
+                group_info: record.body().to_vec(),
             });
         }
-        pos = record.body_range.end;
+        pos = record.body_range().end;
     }
     Err(FormatError::Internal("inspected group has no Group Info message".into()).into())
 }

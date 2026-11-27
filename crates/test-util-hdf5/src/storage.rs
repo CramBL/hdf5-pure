@@ -176,12 +176,12 @@ pub fn header_extents(
         let records = &bytes[region];
         let mut pos = 0;
         while let Some(record) = prefix.prefix().layout.next_message(records, pos).unwrap() {
-            pos = record.body_range.end;
-            if record.msg_type != MessageType::OBJECT_HEADER_CONTINUATION {
+            pos = record.body_range().end;
+            if record.msg_type() != MessageType::OBJECT_HEADER_CONTINUATION {
                 continue;
             }
             let (continuation, _) =
-                ObjectHeaderContinuation::parse_prefix(record.body, widths).unwrap();
+                ObjectHeaderContinuation::parse_prefix(record.body(), widths).unwrap();
             let at = file.resolve_address(continuation.address()).unwrap();
             assert!(seen.insert(at), "header continuation cycle at {at:?}");
             let len = continuation.length();
