@@ -698,15 +698,13 @@ impl ContinuationChunk {
         widths: FormatWidths,
         file_len: u64,
     ) -> Result<FileRange, Error> {
-        let continuation =
-            match ObjectHeaderContinuation::parse(body, widths.offsets.get(), widths.lengths.get())
-            {
-                Ok(continuation) => continuation,
-                Err(FormatError::UnexpectedEof { .. }) => {
-                    return Err(Error::EditUnsupported("malformed continuation message"));
-                }
-                Err(err) => return Err(Error::Format(err)),
-            };
+        let continuation = match ObjectHeaderContinuation::parse_prefix(body, widths) {
+            Ok((continuation, _)) => continuation,
+            Err(FormatError::UnexpectedEof { .. }) => {
+                return Err(Error::EditUnsupported("malformed continuation message"));
+            }
+            Err(err) => return Err(Error::Format(err)),
+        };
         let len = continuation.length();
         let off = base.resolve(continuation.address())?;
         off.get()

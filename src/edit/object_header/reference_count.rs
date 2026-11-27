@@ -45,8 +45,8 @@ impl OhRegion {
                     ObjectReferenceCountIssue::Shared,
                 ))
             } else {
-                ObjectReferenceCountMessage::parse(body)
-                    .map(|message| (message, CountPlace::Record(body_range)))
+                ObjectReferenceCountMessage::parse_prefix(body)
+                    .map(|(message, _)| (message, CountPlace::Record(body_range)))
                     .map_err(HeaderCountError::Unsupported)
             };
             if found.replace(observed).is_some() {

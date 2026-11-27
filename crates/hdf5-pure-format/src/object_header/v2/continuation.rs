@@ -2,8 +2,8 @@ use core::ops::Range;
 
 use super::CHECKSUM_LEN;
 use crate::address::StoredAddress;
-use crate::bytes;
-use crate::codec::Decode;
+use crate::bytes::ByteCursor;
+use crate::codec::{DecodePrefix, Parsed};
 use crate::error::FormatError;
 use crate::width::FormatWidths;
 
@@ -22,23 +22,12 @@ pub struct ObjectHeaderContinuation {
 }
 
 impl ObjectHeaderContinuation {
-    /// Parses the body of an Object Header Continuation message.
+    /// Parses the continuation address and length at the start of `body` and returns them with
+    /// the number of bytes read.
     ///
-    /// Checks `offset_size` and then `length_size` before reading the body.
-    ///
-    /// # Errors
-    ///
-    /// Returns [`FormatError::InvalidOffsetSize`] or [`FormatError::InvalidLengthSize`] if a
-    /// width is not 2, 4, or 8, and otherwise the errors
-    /// [`parse_with_widths`](Self::parse_with_widths) returns.
-    pub fn parse(body: &[u8], offset_size: u8, length_size: u8) -> Result<Self, FormatError> {
-        Self::parse_with_widths(body, FormatWidths::from_sizes(offset_size, length_size)?)
-    }
-
-    /// Reads the continuation address and length using the widths from the superblock.
-    ///
-    /// Reads both fields as one region before interpreting the address. Ignores bytes after
-    /// the length field.
+    /// `widths` are the address and length widths from the superblock, and the number of bytes
+    /// read is their sum. Reads both fields as one region before interpreting the address.
+    /// Ignores any bytes after the length field.
     ///
     /// # Errors
     ///
@@ -57,13 +46,14 @@ impl ObjectHeaderContinuation {
     ///
     /// let widths = FormatWidths::from_sizes(2, 4)?;
     /// let body = [0x34, 0x12, 0x00, 0x1a, 1, 0, 0xa5];
-    /// let continuation = ObjectHeaderContinuation::parse_with_widths(&body, widths)?;
+    /// let (continuation, consumed) = ObjectHeaderContinuation::parse_prefix(&body, widths)?;
     /// assert_eq!(continuation.address().get(), 0x1234);
     /// assert_eq!(continuation.length(), 0x0001_1a00);
+    /// assert_eq!(&body[consumed..], &[0xa5]);
     /// # Ok::<(), FormatError>(())
     /// ```
-    pub fn parse_with_widths(body: &[u8], widths: FormatWidths) -> Result<Self, FormatError> {
-        Self::decode(body, widths)
+    pub fn parse_prefix(body: &[u8], widths: FormatWidths) -> Result<(Self, usize), FormatError> {
+        Ok(Self::decode_prefix(body, widths)?.into_parts())
     }
 
     /// Returns the address of the continuation block, relative to the base address.
@@ -77,23 +67,23 @@ impl ObjectHeaderContinuation {
     }
 }
 
-impl<'input> Decode<'input> for ObjectHeaderContinuation {
+impl DecodePrefix<'_> for ObjectHeaderContinuation {
     type Context = FormatWidths;
     type Error = FormatError;
 
-    fn decode(
-        input: &'input [u8],
+    fn decode_prefix(
+        input: &[u8],
         FormatWidths { offsets, lengths }: FormatWidths,
-    ) -> Result<Self, Self::Error> {
-        let record_len = usize::from(offsets.get()) + usize::from(lengths.get());
-        let record = bytes::ByteCursor::new(input).take(record_len)?;
-        let mut fields = bytes::ByteCursor::new(record);
+    ) -> Result<Parsed<Self>, FormatError> {
+        let mut cursor = ByteCursor::new(input);
+        let mut fields =
+            ByteCursor::new(cursor.take(usize::from(offsets.get()) + usize::from(lengths.get()))?);
         let address = fields.address(offsets)?;
         let length = fields.length(lengths)?;
         if address.is_undefined(offsets) {
             return Err(FormatError::UndefinedContinuationAddress);
         }
-        Ok(Self { address, length })
+        Ok(Parsed::from_cursor(Self { address, length }, &cursor))
     }
 }
 

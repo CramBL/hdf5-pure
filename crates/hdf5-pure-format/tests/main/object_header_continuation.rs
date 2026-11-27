@@ -23,7 +23,7 @@ fn parser_reports_continuation_truncation_before_checking_the_address(#[case] av
     };
 
     assert_eq!(
-        ObjectHeaderContinuation::parse_with_widths(&message.data, widths),
+        ObjectHeaderContinuation::parse_prefix(&message.data, widths),
         Err(expected.clone())
     );
     assert_header_error(message, widths, expected);
@@ -34,7 +34,7 @@ fn a_complete_continuation_with_an_undefined_address_is_rejected() {
     let widths = FormatWidths::from_sizes(2, 2).unwrap();
     let message = Message::undefined_continuation(0x3456, Widths::new(2, 2));
     assert_eq!(
-        ObjectHeaderContinuation::parse_with_widths(&message.data, widths),
+        ObjectHeaderContinuation::parse_prefix(&message.data, widths),
         Err(FormatError::UndefinedContinuationAddress)
     );
     assert_header_error(message, widths, FormatError::UndefinedContinuationAddress);
@@ -52,22 +52,30 @@ fn parser_reads_continuation_address_and_length_at_their_selected_widths(
     let (length_size, length) = length;
     let widths = Widths::new(usize::from(offset_size), usize::from(length_size));
     let message = Message::continuation(address, length, widths);
-    let continuation =
-        ObjectHeaderContinuation::parse(&message.data, offset_size, length_size).unwrap();
+    let (continuation, consumed) = ObjectHeaderContinuation::parse_prefix(
+        &message.data,
+        FormatWidths::from_sizes(offset_size, length_size).unwrap(),
+    )
+    .unwrap();
 
     assert_eq!(continuation.address().get(), address);
     assert_eq!(continuation.length(), length);
+    assert_eq!(consumed, message.data.len());
 }
 
 #[test]
 fn parser_ignores_trailing_bytes_after_a_continuation() {
-    let widths = Widths::new(2, 4);
-    let mut message = Message::continuation(0, 0x489a_bcde, widths);
+    let mut message = Message::continuation(0, 0x489a_bcde, Widths::new(2, 4));
     message.data.extend_from_slice(&[0xa5, 0x5a, 0x37]);
-    let continuation = ObjectHeaderContinuation::parse(&message.data, 2, 4).unwrap();
+    let (continuation, consumed) = ObjectHeaderContinuation::parse_prefix(
+        &message.data,
+        FormatWidths::from_sizes(2, 4).unwrap(),
+    )
+    .unwrap();
 
     assert_eq!(continuation.address().get(), 0);
     assert_eq!(continuation.length(), 0x489a_bcde);
+    assert_eq!(consumed, 6);
 }
 
 fn assert_header_error(message: Message, widths: FormatWidths, expected: FormatError) {

@@ -15,6 +15,7 @@ use crate::access_mode::AccessMode;
 use crate::address::BaseAddress;
 use crate::address::BaseAddressExt;
 use crate::bytes;
+use crate::codec::DecodePrefix;
 use crate::convert::Narrow;
 use crate::error::FormatError;
 use crate::message_flags::MessageFlags;
@@ -305,7 +306,7 @@ impl HeaderCollector<'_, '_> {
     ///
     /// # Errors
     ///
-    /// Returns errors from [`ObjectHeaderContinuation::parse_with_widths`] and
+    /// Returns errors from [`ObjectHeaderContinuation::parse_prefix`] and
     /// [`Traversal::admit`].
     fn ingest(
         &mut self,
@@ -313,10 +314,10 @@ impl HeaderCollector<'_, '_> {
         depth: u16,
     ) -> Result<Option<ContinuationVisit>, FormatError> {
         let continuation = if record.msg_type == MessageType::OBJECT_HEADER_CONTINUATION {
-            Some(ObjectHeaderContinuation::parse_with_widths(
-                record.body,
-                self.context.widths,
-            )?)
+            Some(
+                ObjectHeaderContinuation::decode_prefix(record.body, self.context.widths)?
+                    .into_value(),
+            )
         } else {
             None
         };
