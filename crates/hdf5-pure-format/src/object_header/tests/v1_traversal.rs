@@ -148,10 +148,11 @@ fn a_version_1_source_never_fetches_or_observes_visit_257(#[case] exponential: b
     assert_eq!(reads.len(), 3 + 256);
     assert_eq!(reads[0], (0, 4));
     assert_eq!(reads[1], (0, 12));
-    assert_eq!(reads[2].0, 16);
+    assert_eq!(reads[2].0, 0);
     assert_eq!(observed.len(), 1 + 256);
     assert_eq!(observed[0].0.start().get(), 0);
-    assert_eq!(observed[0].0.length(), 16 + reads[2].1.to_u64());
+    assert_eq!(observed[0].0.length(), reads[2].1.to_u64());
+    assert_eq!(observed[0].1.start().get(), 16);
     for ((allocation, records), &(address, length)) in observed.iter().skip(1).zip(&reads[3..]) {
         assert_eq!(allocation, records);
         assert_eq!(allocation.start().get(), address);

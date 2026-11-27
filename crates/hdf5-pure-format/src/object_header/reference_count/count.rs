@@ -5,6 +5,7 @@ use crate::codec::{DecodePrefix, Parsed};
 use crate::convert::Narrow;
 use crate::error::FormatError;
 use crate::message_flags::MessageFlags;
+use crate::object_header::v1;
 use crate::object_header::{MessageRecord, ObjectHeaderChunk};
 
 /// An observed object-reference-count encoding, including implicit and unusable forms.
@@ -41,7 +42,7 @@ impl ObjectReferenceCount {
             ));
         };
         let range = FileRange::new(
-            chunk.start().checked_add(V1_COUNT_OFFSET)?,
+            chunk.start().checked_add(v1::REFERENCE_COUNT_OFFSET)?,
             COUNT_LENGTH.to_u64(),
         )?;
         if !chunk.contains(range) {
@@ -231,10 +232,6 @@ const MESSAGE_VERSION: u8 = 0;
 const MESSAGE_LENGTH: usize = 5;
 const MESSAGE_COUNT_OFFSET: u64 = 1;
 pub(super) const COUNT_LENGTH: usize = 4;
-
-// "Version 1 Data Object Header Prefix" of the format specification, version 4.0, places the
-// unsigned 32-bit reference count after four prefix bytes.
-const V1_COUNT_OFFSET: u64 = 4;
 
 #[cfg(test)]
 #[path = "tests/update.rs"]

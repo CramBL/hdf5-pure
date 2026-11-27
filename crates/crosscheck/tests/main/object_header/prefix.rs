@@ -6,9 +6,50 @@ use hdf5_pure_format::__private::{
     AccessMode, FormatWidths, MessageFilter, ObjectHeader, ParsedObjectHeaderPrefix,
 };
 use rstest::rstest;
+use test_util::object_header::v1;
 use test_util::object_header::v2::{self, HeaderFlags};
+use test_util::widths::Widths;
 use test_util_hdf5::__private::c_object;
 use test_util_hdf5::file;
+
+#[test]
+fn a_native_version_1_prefix_ends_where_its_first_record_starts() {
+    let directory = tempfile::tempdir().unwrap();
+    let path = directory.path().join("prefix.h5");
+    let native = file::libhdf5_create_earliest(&path);
+    native.create_group("g").unwrap();
+    native.close().unwrap();
+    let native = file::libhdf5_open(&path);
+    let address = c_object::header_address(&native, "g");
+    native.close().unwrap();
+    let bytes = std::fs::read(&path).unwrap();
+    let at = usize::try_from(address).unwrap();
+    let root = &v1::chunks(&bytes, at, Widths::EIGHT)[0];
+
+    let mut observed = Vec::new();
+    ObjectHeader::parse_from_source_with_chunk_observer(
+        bytes.as_slice(),
+        AccessMode::ReadOnly,
+        PhysicalAddress::new(address),
+        FormatWidths::from_sizes(8, 8).unwrap(),
+        BaseAddress::ZERO,
+        MessageFilter::All,
+        &mut |chunk| observed.push((chunk.allocation(), chunk.records().range())),
+    )
+    .unwrap();
+
+    let (allocation, records) = observed[0];
+    assert_eq!(allocation.start().get(), address);
+    assert_eq!(
+        allocation.end().get(),
+        u64::try_from(root.range.end).unwrap()
+    );
+    assert_eq!(
+        records.start().get(),
+        u64::try_from(root.range.start).unwrap()
+    );
+    assert_eq!(records.end(), allocation.end());
+}
 
 #[rstest]
 #[case::neither(false, DEFAULT_PHASE_CHANGE)]

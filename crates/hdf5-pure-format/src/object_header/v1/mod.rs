@@ -14,13 +14,18 @@ use super::context::ParseContext;
 use crate::access_mode::AccessMode;
 use crate::address::BaseAddress;
 use crate::address::BaseAddressExt;
-use crate::bytes;
-use crate::codec::DecodePrefix;
+use crate::bytes::{self, ByteCursor};
+use crate::codec::{self, DecodePrefix, Parsed};
 use crate::convert::Narrow;
 use crate::error::FormatError;
 use crate::message_flags::MessageFlags;
 use crate::message_type::MessageType;
 use crate::metadata_source::MetadataSource;
+use prefix::{HeaderPrefix, LengthProbe};
+
+mod prefix;
+
+pub(super) use prefix::REFERENCE_COUNT_OFFSET;
 
 /// Defines the fixed prefix width of a version 1 object header message.
 ///
@@ -43,6 +48,7 @@ impl ObjectHeader {
     ///
     /// # Errors
     ///
+    /// Returns [`FormatError::InvalidObjectHeaderVersion`] if the version byte is not 1.
     /// Returns [`FormatError::NestingDepthExceeded`] if traversal exceeds 256 continuation
     /// visits or 32 continuation hops after the root.
     /// Returns [`FormatError::UnexpectedEof`] if the body of a framed continuation record is
@@ -55,45 +61,25 @@ impl ObjectHeader {
         offset: usize,
         filter: &mut MessageFilter<'_>,
     ) -> Result<ObjectHeader, FormatError> {
-        // version(1) + reserved(1) + num_messages(2) + ref_count(4) + header_size(4) = 12
-        // then pad to 8-byte alignment from start of header
-        bytes::ensure_len(data, offset, UNPADDED_HEADER_PREFIX_LEN)?;
-
-        let version = data[offset];
-        if version != 1 {
-            return Err(FormatError::InvalidObjectHeaderVersion(version));
-        }
-
-        let num_messages = LittleEndian::read_u16(&data[offset + 2..offset + 4]);
-        let reference_count = LittleEndian::read_u32(&data[offset + 4..offset + 8]);
-        let header_data_size = LittleEndian::read_u32(&data[offset + 8..offset + 12]).to_usize()?;
-
-        // Pad to 8-byte alignment: header prefix is 12 bytes, pad to 16
-        let padding = 4; // pad 12-byte prefix to 16-byte alignment
-        let msg_start = offset
-            .checked_add(UNPADDED_HEADER_PREFIX_LEN + padding)
-            .ok_or(FormatError::UnexpectedEof {
-                expected: usize::MAX,
-                available: data.len(),
-            })?;
-
-        bytes::ensure_len(data, msg_start, header_data_size)?;
-
-        let records = &data[msg_start..msg_start + header_data_size];
-        let mut messages = root_messages(records, num_messages, filter);
+        let mut root = ByteCursor::with_position(data, offset)?;
+        let mut probe = root;
+        let chunk_len = LengthProbe::read(&mut probe)?.chunk_len().to_usize()?;
+        let (prefix, records) = split_root_chunk(root.take(chunk_len)?)?;
+        let prefix = prefix.into_value();
+        let mut messages = root_messages(records, prefix.message_count(), filter);
         let mut collector = HeaderCollector {
             context,
             traversal: Traversal::new(),
             messages: &mut messages,
             filter,
         };
-        collector.collect_buffered(data, records, Some(num_messages), 0)?;
+        collector.collect_buffered(data, records, Some(prefix.message_count()), 0)?;
 
         Ok(ObjectHeader {
             version: 1,
             prefix: None,
             messages,
-            reference_count: Some(reference_count),
+            reference_count: Some(prefix.reference_count()),
             flags: 0,
             access_time: None,
             modification_time: None,
@@ -104,7 +90,8 @@ impl ObjectHeader {
 
     /// Parses a version 1 header and observes each chunk before decoding its records.
     ///
-    /// Reads the complete root chunk before reserving space for decoded messages.
+    /// Reads the prefix fields that hold the length of the root chunk, then the complete root
+    /// chunk from its version byte, before reserving space for decoded messages.
     /// Continuations are visited depth-first. The observer borrows the current record buffer.
     ///
     /// # Errors
@@ -118,50 +105,33 @@ impl ObjectHeader {
         filter: &mut MessageFilter<'_>,
         observer: &mut Option<&mut dyn FnMut(ObjectHeaderChunk<'_>)>,
     ) -> Result<ObjectHeader, FormatError> {
-        // version(1) + reserved(1) + num_messages(2) + ref_count(4) +
-        // header_size(4) = 12, padded to 16 before the first message.
-        let prefix = source.read_metadata(address, UNPADDED_HEADER_PREFIX_LEN)?;
-        let version = prefix[0];
-        if version != 1 {
-            return Err(FormatError::InvalidObjectHeaderVersion(version));
-        }
-        let num_messages = LittleEndian::read_u16(&prefix[2..4]);
-        let reference_count = LittleEndian::read_u32(&prefix[4..8]);
-        let header_data_size = u64::from(LittleEndian::read_u32(&prefix[8..12]));
-        let region_addr =
-            address
-                .checked_add(ALIGNED_HEADER_PREFIX_LEN)
-                .ok_or(FormatError::OffsetOverflow {
-                    offset: address,
-                    length: ALIGNED_HEADER_PREFIX_LEN,
-                })?;
-
-        let records = FileRange::new(PhysicalAddress::new(region_addr), header_data_size)?;
-        let allocation = FileRange::new(
-            PhysicalAddress::new(address),
-            ALIGNED_HEADER_PREFIX_LEN
-                .checked_add(header_data_size)
-                .ok_or(FormatError::OffsetOverflow {
-                    offset: address,
-                    length: header_data_size,
-                })?,
+        let probe = codec::decode_exact::<LengthProbe>(
+            &source.read_metadata(address, prefix::PROBE_LEN)?,
+            (),
         )?;
-        let region = source.read_metadata(region_addr, header_data_size.to_usize()?)?;
-        observe_chunk(&region, records, allocation, observer)?;
-        let mut messages = root_messages(&region, num_messages, filter);
+        let allocation = FileRange::new(PhysicalAddress::new(address), probe.chunk_len())?;
+        let image = source.read_metadata(address, allocation.length().to_usize()?)?;
+        let (prefix, region) = split_root_chunk(&image)?;
+        let (prefix, records_start) = prefix.into_parts();
+        let records = FileRange::new(
+            allocation.start().checked_add(records_start.to_u64())?,
+            region.len().to_u64(),
+        )?;
+        observe_chunk(region, records, allocation, observer)?;
+        let mut messages = root_messages(region, prefix.message_count(), filter);
         let mut collector = HeaderCollector {
             context,
             traversal: Traversal::new(),
             messages: &mut messages,
             filter,
         };
-        collector.collect_from_source(source, &region, Some(num_messages), 0, observer)?;
+        collector.collect_from_source(source, region, Some(prefix.message_count()), 0, observer)?;
 
         Ok(ObjectHeader {
             version: 1,
             prefix: None,
             messages,
-            reference_count: Some(reference_count),
+            reference_count: Some(prefix.reference_count()),
             flags: 0,
             access_time: None,
             modification_time: None,
@@ -169,6 +139,21 @@ impl ObjectHeader {
             birth_time: None,
         })
     }
+}
+
+/// Splits the root chunk `image`, which starts at the version byte, into its prefix and its
+/// message records.
+///
+/// # Errors
+///
+/// Returns [`FormatError::UnexpectedEof`] if `image` is shorter than the 16-byte prefix, and
+/// [`FormatError::InvalidObjectHeaderVersion`] if the version byte is not 1.
+fn split_root_chunk(image: &[u8]) -> Result<(Parsed<HeaderPrefix>, &[u8]), FormatError> {
+    let prefix = HeaderPrefix::decode_prefix(image, ())?;
+    let records = image.get(prefix.consumed()..).ok_or_else(|| {
+        FormatError::Internal("a decoded object header prefix exceeds its chunk".into())
+    })?;
+    Ok((prefix, records))
 }
 
 /// Reserves space for decoded messages from the acquired root chunk.
@@ -473,19 +458,3 @@ fn parse_message_record(
         cursor.remaining(),
     )))
 }
-
-/// The number of bytes before the alignment padding of a version 1 object header.
-///
-/// The fields are defined in "Version 1 Data Object Header Prefix" of the
-/// [format specification, version 4.0][spec].
-///
-/// [spec]: https://support.hdfgroup.org/documentation/hdf5/latest/_f_m_t4.html#subsubsec_fmt4_dataobject_hdr_prefix_one
-const UNPADDED_HEADER_PREFIX_LEN: usize = 12;
-
-/// The number of bytes before the first message of a version 1 object header.
-///
-/// This includes the fields and alignment padding defined in "Version 1 Data Object Header
-/// Prefix" of the [format specification, version 4.0][spec].
-///
-/// [spec]: https://support.hdfgroup.org/documentation/hdf5/latest/_f_m_t4.html#subsubsec_fmt4_dataobject_hdr_prefix_one
-const ALIGNED_HEADER_PREFIX_LEN: u64 = 16;
