@@ -128,6 +128,8 @@ pub struct Fields {
     pub eof_address_at: usize,
     /// The address of the root group's object header, from its symbol-table entry.
     pub root_header_address: u64,
+    /// Where the address of the root group's object header is stored.
+    pub root_header_address_at: usize,
 }
 
 impl Fields {
@@ -162,6 +164,7 @@ impl Fields {
             base_address: bytes::uint_at(file, addresses_at, offset),
             eof_address_at: addresses_at + 2 * offset,
             root_header_address: bytes::uint_at(file, addresses_at + 5 * offset, offset),
+            root_header_address_at: addresses_at + 5 * offset,
         }
     }
 }
@@ -196,6 +199,7 @@ mod tests {
         assert_eq!(fields.widths, Widths::EIGHT);
         assert_eq!(fields.base_address, 0);
         assert_eq!(fields.root_header_address, 96);
+        assert_eq!(bytes::u64_at(&file, fields.root_header_address_at), 96);
         assert_eq!(bytes::u64_at(&file, fields.eof_address_at), 4096);
     }
 }
