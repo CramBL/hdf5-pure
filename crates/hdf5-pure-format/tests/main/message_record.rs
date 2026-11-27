@@ -1,3 +1,5 @@
+use std::ops::Range;
+
 use hdf5_pure_format::__private::{
     FilterDescription, GroupEstimates, GroupInfo, MessageBody, MessageFlags, MessageRecord,
     MessageRecordLayout, PreparedFilterPipeline,
@@ -33,15 +35,15 @@ fn writer_encodes_a_typed_record_with_the_selected_prefix(
 
     let encoded = typed_record(layout, &info);
     assert_eq!(encoded, expected);
-    assert_eq!(
-        layout.next_message(&encoded, 0).unwrap().unwrap(),
-        MessageRecord {
-            msg_type: MessageType::GROUP_INFO,
-            flags: MessageFlags::CONSTANT,
+    assert_record(
+        &layout.next_message(&encoded, 0).unwrap().unwrap(),
+        (
+            MessageType::GROUP_INFO,
+            MessageFlags::CONSTANT,
             creation_index,
-            body: &body,
-            body_range: (expected.len() - body.len())..expected.len(),
-        }
+        ),
+        &body,
+        0..expected.len(),
     );
 }
 
@@ -71,15 +73,11 @@ fn writer_appends_an_opaque_shared_record_with_its_flags(
     record.append_to(&mut output).unwrap();
     assert_eq!(output[0], 0xa5);
     assert_eq!(&output[start..], expected);
-    assert_eq!(
-        layout.next_message(&output, start).unwrap().unwrap(),
-        MessageRecord {
-            msg_type: MessageType::DATATYPE,
-            flags,
-            creation_index,
-            body: &body,
-            body_range: (output.len() - body.len())..output.len(),
-        }
+    assert_record(
+        &layout.next_message(&output, start).unwrap().unwrap(),
+        (MessageType::DATATYPE, flags, creation_index),
+        &body,
+        start..output.len(),
     );
 }
 
@@ -220,6 +218,20 @@ fn typed_record<B: MessageBody>(layout: MessageRecordLayout, body: &B) -> Vec<u8
     let mut bytes = vec![0; record.encoded_size()];
     assert_eq!(record.write_into(&mut bytes).unwrap(), bytes.len());
     bytes
+}
+
+fn assert_record(
+    record: &MessageRecord<'_>,
+    (msg_type, flags, creation_index): (MessageType, MessageFlags, Option<u16>),
+    body: &[u8],
+    range: Range<usize>,
+) {
+    assert_eq!(record.msg_type(), msg_type);
+    assert_eq!(record.flags(), flags);
+    assert_eq!(record.creation_index(), creation_index);
+    assert_eq!(record.body(), body);
+    assert_eq!(record.range(), range.clone());
+    assert_eq!(record.body_range(), range.end - body.len()..range.end);
 }
 
 fn group_info_body() -> Vec<u8> {

@@ -715,17 +715,17 @@ fn assert_reference_attribute_storage(file: &File, bytes: &[u8], site: Reference
     let mut compact = 0;
     let mut info = None;
     while let Some(record) = region.layout().next_message(&region, position).unwrap() {
-        match record.msg_type {
+        match record.msg_type() {
             MessageType::ATTRIBUTE => compact += 1,
             MessageType::ATTRIBUTE_INFO => {
                 info = Some(
-                    AttributeInfoMessage::parse_with_offset_width(record.body, widths.offsets)
+                    AttributeInfoMessage::parse_with_offset_width(record.body(), widths.offsets)
                         .unwrap(),
                 );
             }
             _ => {}
         }
-        position = record.body_range.end;
+        position = record.body_range().end;
     }
     if site == ReferenceSite::DenseAttribute {
         assert_eq!(compact, 0);
@@ -853,21 +853,22 @@ fn assert_dense(file: &File, dense: bool) {
     let mut links = None;
     let mut attributes = None;
     while let Some(record) = region.layout().next_message(&region, position).unwrap() {
-        match record.msg_type {
+        match record.msg_type() {
             MessageType::LINK_INFO => {
                 links = Some(
-                    LinkInfoMessage::parse_with_offset_width(record.body, widths.offsets).unwrap(),
+                    LinkInfoMessage::parse_with_offset_width(record.body(), widths.offsets)
+                        .unwrap(),
                 )
             }
             MessageType::ATTRIBUTE_INFO => {
                 attributes = Some(
-                    AttributeInfoMessage::parse_with_offset_width(record.body, widths.offsets)
+                    AttributeInfoMessage::parse_with_offset_width(record.body(), widths.offsets)
                         .unwrap(),
                 )
             }
             _ => {}
         }
-        position = record.body_range.end;
+        position = record.body_range().end;
     }
     let links = links.unwrap();
     assert_eq!(links.fractal_heap_address().is_some(), dense);

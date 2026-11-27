@@ -61,9 +61,9 @@ fn compact_batches_copy_unrelated_records_a_bounded_number_of_times(
         .unwrap()
         .map(|record| {
             (
-                record.msg_type,
-                record.body_range.start,
-                record.body_range.end,
+                record.msg_type(),
+                record.body_range().start,
+                record.body_range().end,
             )
         })
         .unwrap();

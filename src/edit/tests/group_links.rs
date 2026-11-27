@@ -618,22 +618,22 @@ fn deleting_a_replacement_character_name_rejects_invalid_utf8_before_writing() {
         .next_message(&original[..end], pos)
         .unwrap()
     {
-        if record.msg_type == MessageType::LINK
-            && OwnedLink::parse(record.body, OffsetWidth::Eight)
+        if record.msg_type() == MessageType::LINK
+            && OwnedLink::parse(record.body(), OffsetWidth::Eight)
                 .unwrap()
                 .name()
                 == b"a"
         {
-            let target = LinkMessage::hard_link_address_range(record.body, OffsetWidth::Eight)
+            let target = LinkMessage::hard_link_address_range(record.body(), OffsetWidth::Eight)
                 .unwrap()
                 .unwrap();
-            let at = record.body_range.start + target.start - 1;
+            let at = record.body_range().start + target.start - 1;
             assert_eq!(original[at], b'a');
             original[at] = 0xFF;
             replaced = true;
             break;
         }
-        pos = record.body_range.end;
+        pos = record.body_range().end;
     }
     assert!(replaced);
     let checksum = crate::checksum::jenkins_lookup3(&original[root..end]);

@@ -300,13 +300,13 @@ fn write_counter_fixture(path: &Path, order: LinkCreationOrder, counter: u64) {
             .unwrap(),
         |record| {
             layout
-                .next_message(&bytes[..end], record.body_range.end)
+                .next_message(&bytes[..end], record.body_range().end)
                 .unwrap()
         },
     )
-    .find(|record| record.msg_type == MessageType::LINK_INFO)
+    .find(|record| record.msg_type() == MessageType::LINK_INFO)
     .unwrap();
-    let counter_at = record.body_range.start + LINK_INFO_COUNTER_OFFSET;
+    let counter_at = record.body_range().start + LINK_INFO_COUNTER_OFFSET;
     test_util::bytes::set_uint_at(&mut bytes, counter_at, CREATION_COUNTER_LEN, counter);
     test_util::checksum::restamp(
         &mut bytes,

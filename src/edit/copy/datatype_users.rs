@@ -56,17 +56,17 @@ impl CopyTree {
                 .next_message(region, pos)
                 .map_err(object_header::record_error)?
             {
-                if !record.msg_type.is_known() {
+                if !record.msg_type().is_known() {
                     return Ok(None);
                 }
-                let reference = match record.msg_type {
-                    MessageType::DATATYPE if record.flags.is_shared() => Some(record.body),
-                    MessageType::ATTRIBUTE if record.flags.is_shared() => return Ok(None),
+                let reference = match record.msg_type() {
+                    MessageType::DATATYPE if record.flags().is_shared() => Some(record.body()),
+                    MessageType::ATTRIBUTE if record.flags().is_shared() => return Ok(None),
                     MessageType::ATTRIBUTE => {
-                        AttributeMessage::shared_datatype_reference(record.body)?
+                        AttributeMessage::shared_datatype_reference(record.body())?
                     }
-                    _ if record.flags.is_shared() => {
-                        if shared_message::committed_address_in_with_widths(record.body, widths)?
+                    _ if record.flags().is_shared() => {
+                        if shared_message::committed_address_in_with_widths(record.body(), widths)?
                             .is_some()
                         {
                             return Ok(None);
@@ -84,7 +84,7 @@ impl CopyTree {
                     }
                     add_user(&mut users, address)?;
                 }
-                pos = record.body_range.end;
+                pos = record.body_range().end;
             }
         }
         Ok(Some(CopiedDatatypeUsers {

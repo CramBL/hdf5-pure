@@ -81,13 +81,13 @@ fn compact_edits_preserve_the_attribute_info_record_metadata(#[case] width: Widt
     assert_eq!(result.region.widths(), widths);
     let first = layout.next_message(&result.region, 0).unwrap().unwrap();
     let rewritten = layout
-        .next_message(&result.region, first.body_range.end)
+        .next_message(&result.region, first.body_range().end)
         .unwrap()
         .unwrap();
-    assert_eq!(rewritten.msg_type, MessageType::ATTRIBUTE_INFO);
-    assert_eq!(rewritten.flags, MessageFlags::FORBID_SHARING);
-    assert_eq!(rewritten.creation_index, Some(3));
-    assert_eq!(rewritten.body, expected_info);
+    assert_eq!(rewritten.msg_type(), MessageType::ATTRIBUTE_INFO);
+    assert_eq!(rewritten.flags(), MessageFlags::FORBID_SHARING);
+    assert_eq!(rewritten.creation_index(), Some(3));
+    assert_eq!(rewritten.body(), expected_info);
     let super::super::EditedAttrs::RebuildCompact(compact) = result.attrs else {
         panic!("expected compact storage");
     };
@@ -165,9 +165,9 @@ fn compact_batches_assign_creation_indices_in_operation_order(#[case] variable: 
     let mut actual = Vec::new();
     let mut position = 0;
     while let Some(record) = layout.next_message(&compact.records, position).unwrap() {
-        let attribute = AttributeMessage::parse(record.body, 8).unwrap();
-        actual.push((attribute.name, record.creation_index, attribute.raw_data));
-        position = record.body_range.end;
+        let attribute = AttributeMessage::parse(record.body(), 8).unwrap();
+        actual.push((attribute.name, record.creation_index(), attribute.raw_data));
+        position = record.body_range().end;
     }
     assert_eq!(actual.len(), 2);
     assert_eq!((&*actual[0].0, actual[0].1), ("first", Some(4)));
@@ -271,9 +271,9 @@ fn compact_batch_checks_creation_exhaustion_only_for_new_names(#[case] new_name:
             panic!("expected compact storage");
         };
         let record = layout.next_message(&compact.records, 0).unwrap().unwrap();
-        assert_eq!(record.creation_index, Some(u16::MAX));
+        assert_eq!(record.creation_index(), Some(u16::MAX));
         assert_eq!(
-            AttributeMessage::parse(record.body, 8).unwrap().raw_data,
+            AttributeMessage::parse(record.body(), 8).unwrap().raw_data,
             2i64.to_le_bytes()
         );
     }

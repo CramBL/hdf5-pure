@@ -140,6 +140,28 @@ fn an_object_header_record_body_overrunning_its_chunk_is_rejected(
 }
 
 #[rstest]
+#[case::continuation(FixtureType::OBJECT_HEADER_CONTINUATION, FixtureFlags::NONE)]
+#[case::unknown_that_must_be_understood(FixtureType::UNKNOWN, FixtureFlags::FAIL_IF_UNKNOWN_ALWAYS)]
+fn a_record_body_crossing_its_chunk_is_rejected_before_its_type_is_interpreted(
+    #[case] msg_type: FixtureType,
+    #[case] flags: FixtureFlags,
+    #[values(Chunk::Root, Chunk::Continuation)] chunk: Chunk,
+    #[values(Backend::Buffered, Backend::Source, Backend::ObservedSource)] backend: Backend,
+) {
+    let record = [u8::try_from(msg_type.0).unwrap(), 2, 0, flags.0, 0x43];
+    let (image, extent) = chunk.image(v2::HeaderFlags::default(), &record);
+    let available = extent.len() - checksum::CHECKSUM;
+
+    assert_eq!(
+        backend.parse(&image, MessageFilter::All).unwrap_err(),
+        FormatError::UnexpectedEof {
+            expected: available + 1,
+            available,
+        }
+    );
+}
+
+#[rstest]
 #[case::plain(v2::HeaderFlags::default(), &[0x03, 2, 0], None)]
 #[case::tracked(v2::HeaderFlags::TRACKS_CREATION_ORDER, &[0x03, 2, 0, 0, 2], Some(1))]
 fn an_object_header_chunk_can_end_with_a_gap_shorter_than_a_record_prefix(

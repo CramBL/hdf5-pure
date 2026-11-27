@@ -128,7 +128,7 @@ fn extend_last_record_past_chunk(path: &Path, image: &mut [u8], continuation: bo
     let mut last_start = None;
     while let Some(record) = layout.next_message(region, record_start).unwrap() {
         last_start = Some(record_start);
-        record_start = record.body_range.end;
+        record_start = record.body_range().end;
     }
     assert_eq!(record_start, region.len());
     let last_start = last_start.expect("the target chunk contains an object-header record");
@@ -357,11 +357,15 @@ fn referenced_blocks(
 ) -> Vec<ObjectHeaderContinuation> {
     std::iter::successors(
         layout.next_message(region, records_start).unwrap(),
-        |record| layout.next_message(region, record.body_range.end).unwrap(),
+        |record| {
+            layout
+                .next_message(region, record.body_range().end)
+                .unwrap()
+        },
     )
-    .filter(|record| record.msg_type == MessageType::OBJECT_HEADER_CONTINUATION)
+    .filter(|record| record.msg_type() == MessageType::OBJECT_HEADER_CONTINUATION)
     .map(|record| {
-        ObjectHeaderContinuation::parse_prefix(record.body, widths)
+        ObjectHeaderContinuation::parse_prefix(record.body(), widths)
             .unwrap()
             .0
     })

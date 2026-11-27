@@ -903,7 +903,7 @@ pub(in crate::edit) fn assert_extension_records(source: &impl Source) {
         .unwrap()
         .unwrap();
     let info =
-        hdf5_pure_format::__private::parse_file_space_info(located.widths, splice.record().body)
+        hdf5_pure_format::__private::parse_file_space_info(located.widths, splice.record().body())
             .unwrap();
 
     let rewritten = object_header::rewrite_extension_region_bytes(&region, &info).unwrap();

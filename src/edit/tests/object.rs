@@ -736,8 +736,8 @@ fn converting_version_1_group_messages_removes_body_padding() {
     let mut records = Vec::new();
     let mut pos = 0;
     while let Some(record) = region.layout().next_message(&region, pos).unwrap() {
-        records.push((record.msg_type, record.flags, record.body.to_vec()));
-        pos = record.body_range.end;
+        records.push((record.msg_type(), record.flags(), record.body().to_vec()));
+        pos = record.body_range().end;
     }
     assert_eq!(
         records,

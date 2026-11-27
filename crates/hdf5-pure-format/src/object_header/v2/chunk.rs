@@ -20,7 +20,9 @@ use crate::object_header::ObjectHeaderChunk;
 use crate::object_header::context::ParseContext;
 use crate::object_header::v2;
 use crate::object_header::v2::MessageRecord;
+use crate::object_header::v2::MessageRecordEntry;
 use crate::object_header::v2::MessageRecordLayout;
+use crate::object_header::v2::MessageRecords;
 use crate::object_header::v2::ObjectHeaderContinuation;
 use crate::object_header::v2::ParsedObjectHeaderPrefix;
 
@@ -132,17 +134,8 @@ impl<'a> HeaderChunk<'a> {
     /// Yields [`FormatError::UnexpectedEof`] and ends if a complete prefix declares a body that
     /// extends into the chunk checksum or beyond it.
     fn message_records(self) -> impl Iterator<Item = Result<MessageRecord<'a>, FormatError>> {
-        let mut next_start = Some(self.records_start);
-        core::iter::from_fn(move || {
-            let record = self
-                .layout
-                .next_message(self.region, next_start.take()?)
-                .transpose()?;
-            if let Ok(record) = &record {
-                next_start = Some(record.body_range.end);
-            }
-            Some(record)
-        })
+        MessageRecords::new(self.layout, self.region, self.records_start)
+            .filter_map(|entry| entry.map(MessageRecordEntry::record).transpose())
     }
 }
 
@@ -165,19 +158,19 @@ impl<'a> ChunkRecord<'a> {
     /// recognize and its flags mark it as one to reject under `context.access_mode`, and the errors
     /// [`ObjectHeaderContinuation::parse_prefix`] returns for a continuation message.
     fn classify(context: ParseContext, record: MessageRecord<'a>) -> Result<Self, FormatError> {
-        if let Some(id) = record.msg_type.unknown_id()
-            && record.flags.must_be_understood(context.access_mode)
+        if let Some(id) = record.msg_type().unknown_id()
+            && record.flags().must_be_understood(context.access_mode)
         {
             return Err(FormatError::UnsupportedMessage(id));
         }
-        Ok(match record.msg_type {
+        Ok(match record.msg_type() {
             MessageType::NIL => Self::Nil,
             MessageType::OBJECT_HEADER_CONTINUATION => {
                 // The address is not narrowed here, so that a parse through a
                 // `MetadataSource` can read a continuation block past 4 GiB on a
                 // 32-bit host.
                 Self::Continuation(
-                    ObjectHeaderContinuation::decode_prefix(record.body, context.widths)?
+                    ObjectHeaderContinuation::decode_prefix(record.body(), context.widths)?
                         .into_value(),
                 )
             }

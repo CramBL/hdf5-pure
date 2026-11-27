@@ -86,7 +86,7 @@ fn continuation_reconstruction_retains_both_widths(
         .unwrap()
         .unwrap();
     let decoded =
-        hdf5_pure_format::__private::parse_file_space_info(widths, record.record().body).unwrap();
+        hdf5_pure_format::__private::parse_file_space_info(widths, record.record().body()).unwrap();
     assert_eq!(decoded, placeholder);
     let header = PreparedHeader::new(&replacement).unwrap();
     assert_eq!(header.geometry().unwrap().widths(), widths);

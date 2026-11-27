@@ -337,19 +337,19 @@ impl AttributePredecessors {
         let mut predecessors = Self::default();
         let mut position = 0;
         while let Ok(Some(record)) = region.layout().next_message(region, position) {
-            if record.msg_type == MessageType::ATTRIBUTE
-                && !record.flags.is_shared()
-                && let Ok(name) = AttributeMessage::parse_name(record.body)
+            if record.msg_type() == MessageType::ATTRIBUTE
+                && !record.flags().is_shared()
+                && let Ok(name) = AttributeMessage::parse_name(record.body())
                 && names.contains(name.as_str())
                 && let Ok(attribute) = AttributeMessage::parse_resolving_with_widths(
-                    record.body,
+                    record.body(),
                     region.widths(),
                     &resolver,
                 )
             {
                 predecessors.push(attribute);
             }
-            position = record.body_range.end;
+            position = record.body_range().end;
         }
         predecessors
     }
@@ -1291,22 +1291,22 @@ fn read_attr_slots(
         .next_message(region, position)
         .map_err(object_header::record_error)?
     {
-        if let Some(id) = record.msg_type.unknown_id()
-            && record.flags.must_be_understood(AccessMode::ReadWrite)
+        if let Some(id) = record.msg_type().unknown_id()
+            && record.flags().must_be_understood(AccessMode::ReadWrite)
         {
             return Err(FormatError::UnsupportedMessage(id).into());
         }
-        match record.msg_type {
-            MessageType::ATTRIBUTE => visit(record.body, record.creation_index)?,
+        match record.msg_type() {
+            MessageType::ATTRIBUTE => visit(record.body(), record.creation_index())?,
             MessageType::ATTRIBUTE_INFO if info.is_none() => {
                 info = Some(AttributeInfoMessage::parse_with_offset_width(
-                    record.body,
+                    record.body(),
                     region.widths().offsets,
                 )?);
             }
             _ => {}
         }
-        position = record.body_range.end;
+        position = record.body_range().end;
     }
     if let Some(info) = info
         && let Some(heap) = info.fractal_heap_address()

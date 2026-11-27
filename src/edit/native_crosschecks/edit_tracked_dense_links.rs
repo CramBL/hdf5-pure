@@ -445,17 +445,18 @@ fn exhausted_dense_creation_counters_reject_the_batch_before_writing(
         .next_message(&bytes[..end], pos)
         .unwrap()
     {
-        if record.msg_type == MessageType::LINK_INFO {
+        if record.msg_type() == MessageType::LINK_INFO {
             let mut info =
-                LinkInfoMessage::parse_with_offset_width(record.body, OffsetWidth::Eight).unwrap();
+                LinkInfoMessage::parse_with_offset_width(record.body(), OffsetWidth::Eight)
+                    .unwrap();
             info.set_max_creation_order(Some(u64::try_from(i64::MAX).unwrap()));
             let serialized = info.to_bytes();
-            let range = record.body_range;
+            let range = record.body_range();
             bytes[range].copy_from_slice(&serialized);
             replaced = true;
             break;
         }
-        pos = record.body_range.end;
+        pos = record.body_range().end;
     }
     assert!(replaced);
     test_util::checksum::restamp(&mut bytes, root, end + test_util::checksum::CHECKSUM - root);

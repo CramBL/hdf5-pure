@@ -217,10 +217,10 @@ mod tests {
             v2::message_record(&Message::new(FixtureMessage::LINK, &body), flags)
         );
         let parsed = layout.next_message(record.as_bytes(), 0).unwrap().unwrap();
-        assert_eq!(parsed.msg_type, MessageType::LINK);
-        assert_eq!(parsed.body, body);
+        assert_eq!(parsed.msg_type(), MessageType::LINK);
+        assert_eq!(parsed.body(), body);
         assert_eq!(
-            parsed.creation_index,
+            parsed.creation_index(),
             flags.tracks_creation_order().then_some(0)
         );
     }

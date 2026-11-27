@@ -97,22 +97,14 @@ impl<'f> HeaderCollector<'f> {
         self.prefix.object_header(self.messages)
     }
 
-    fn keep_if_the_filter_keeps(
-        &mut self,
-        MessageRecord {
-            msg_type,
-            flags,
-            creation_index,
-            body,
-            body_range: _,
-        }: MessageRecord<'_>,
-    ) {
-        if self.filter.keeps(msg_type, body) {
+    fn keep_if_the_filter_keeps(&mut self, record: MessageRecord<'_>) {
+        let body = record.body();
+        if self.filter.keeps(record.msg_type(), body) {
             self.messages.push(HeaderMessage {
-                msg_type,
+                msg_type: record.msg_type(),
                 size: body.len(),
-                flags,
-                creation_order: creation_index,
+                flags: record.flags(),
+                creation_order: record.creation_index(),
                 data: body.to_vec(),
             });
         }
