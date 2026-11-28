@@ -1,0 +1,344 @@
+use hdf5_pure_core::__private::BaseAddressExt;
+use hdf5_pure_core::BaseAddress;
+use hdf5_pure_core::PhysicalAddress;
+use hdf5_pure_format::__private::{
+    AccessMode, FormatWidths, MessageFilter, MetadataSource, ObjectHeader,
+};
+use hdf5_pure_format::{FormatError, MessageType};
+use rstest::rstest;
+use test_util::checksum;
+use test_util::image::Image;
+use test_util::object_header::{Message, MessageType as FixtureType, v1, v2};
+use test_util::widths::Widths;
+
+#[rstest]
+#[case::version_1(Fixture::Version1)]
+#[case::version_2(Fixture::Version2)]
+#[case::version_2_with_a_gap(Fixture::Version2WithGap)]
+fn a_buffer_and_a_streaming_source_read_the_same_header(#[case] fixture: Fixture) {
+    let image = fixture.image();
+
+    let buffered = Traversal::read(image.as_slice()).unwrap();
+    let streamed = Traversal::read(&CopyingSource(image.clone())).unwrap();
+
+    assert_eq!(streamed, buffered);
+    assert_eq!(
+        messages(
+            &ObjectHeader::parse_with_widths(&image, AccessMode::ReadOnly, 0, widths()).unwrap()
+        ),
+        buffered.messages,
+    );
+    assert_eq!(buffered.messages, fixture.messages());
+    assert_eq!(buffered.chunks, fixture.chunks(&image));
+}
+
+#[rstest]
+#[case::a_version_1_block_past_the_end(Damage::Version1BlockPastTheEnd)]
+#[case::a_version_1_record_past_its_block(Damage::Version1RecordPastItsBlock)]
+#[case::a_version_2_block_past_the_end(Damage::Version2BlockPastTheEnd)]
+#[case::a_version_2_record_past_its_block(Damage::Version2RecordPastItsBlock)]
+#[cfg_attr(
+    feature = "checksum",
+    case::a_version_2_block_with_a_damaged_checksum(Damage::Version2Checksum)
+)]
+fn a_buffer_and_a_streaming_source_reject_a_damaged_continuation_alike(#[case] damage: Damage) {
+    let (image, expected) = damage.image();
+
+    let buffered = Traversal::read(image.as_slice()).unwrap_err();
+    let streamed = Traversal::read(&CopyingSource(image.clone())).unwrap_err();
+
+    assert_eq!(streamed, buffered);
+    assert_eq!(buffered.0, expected);
+    assert_eq!(buffered.1.len(), damage.observed_chunks());
+    assert_eq!(
+        ObjectHeader::parse_with_widths(&image, AccessMode::ReadOnly, 0, widths()).unwrap_err(),
+        expected,
+    );
+}
+
+#[derive(Clone, Copy, Debug)]
+enum Fixture {
+    Version1,
+    Version2,
+    Version2WithGap,
+}
+
+impl Fixture {
+    fn image(self) -> Vec<u8> {
+        let mut image = Image::starting_with(&self.header());
+        image.place(BLOCK_AT, &self.block());
+        image.build()
+    }
+
+    fn header(self) -> Vec<u8> {
+        let block = self.block();
+        match self {
+            Self::Version1 => v1::Header::new()
+                .message(dataspace())
+                .continuation(BLOCK_AT, &block, Widths::EIGHT)
+                .build(),
+            Self::Version2 | Self::Version2WithGap => v2::Header::new()
+                .message(dataspace())
+                .continuation(BLOCK_AT, &block, Widths::EIGHT)
+                .build(),
+        }
+    }
+
+    fn block(self) -> Vec<u8> {
+        match self {
+            Self::Version1 => v1::message_records(&[datatype()]),
+            Self::Version2 => v2::continuation_chunk(&[datatype()], v2::HeaderFlags::default()),
+            Self::Version2WithGap => v2::continuation_chunk_with_record_tail(
+                &[datatype()],
+                v2::HeaderFlags::default(),
+                &GAP,
+            ),
+        }
+    }
+
+    fn messages(self) -> Vec<(MessageType, Vec<u8>)> {
+        let continuation =
+            Message::continuation(BLOCK_AT as u64, self.block().len() as u64, Widths::EIGHT);
+        let retained = match self {
+            Self::Version1 => vec![dataspace(), continuation, datatype()],
+            Self::Version2 | Self::Version2WithGap => vec![dataspace(), datatype()],
+        };
+        retained
+            .into_iter()
+            .map(|message| (MessageType::from_u16(message.msg_type.0), message.data))
+            .collect()
+    }
+
+    fn chunks(self, image: &[u8]) -> Vec<Chunk> {
+        let root_len = self.header().len();
+        let block_len = self.block().len();
+        let (root_records, block_records) = match self {
+            Self::Version1 => (v1::PREFIX..root_len, 0..block_len),
+            Self::Version2 | Self::Version2WithGap => (
+                V2_PREFIX..root_len - checksum::CHECKSUM,
+                v2::CONTINUATION_SIGNATURE.len()..block_len - checksum::CHECKSUM,
+            ),
+        };
+        vec![
+            Chunk::new(image, 0..root_len, root_records),
+            Chunk::new(
+                image,
+                BLOCK_AT..BLOCK_AT + block_len,
+                BLOCK_AT + block_records.start..BLOCK_AT + block_records.end,
+            ),
+        ]
+    }
+}
+
+#[derive(Clone, Copy, Debug)]
+enum Damage {
+    Version1BlockPastTheEnd,
+    Version1RecordPastItsBlock,
+    Version2BlockPastTheEnd,
+    Version2RecordPastItsBlock,
+    #[cfg(feature = "checksum")]
+    Version2Checksum,
+}
+
+impl Damage {
+    fn observed_chunks(self) -> usize {
+        match self {
+            Self::Version1BlockPastTheEnd | Self::Version2BlockPastTheEnd => 1,
+            #[cfg(feature = "checksum")]
+            Self::Version2Checksum => 1,
+            Self::Version1RecordPastItsBlock | Self::Version2RecordPastItsBlock => 2,
+        }
+    }
+
+    fn image(self) -> (Vec<u8>, FormatError) {
+        let block = v2::continuation_chunk(&[datatype()], v2::HeaderFlags::default());
+        match self {
+            Self::Version1BlockPastTheEnd => {
+                let header = v1::Header::new()
+                    .message(Message::continuation(BLOCK_AT as u64, 16, Widths::EIGHT))
+                    .build();
+                let available = header.len() as u64;
+                (
+                    header,
+                    FormatError::UnexpectedSourceEof {
+                        expected: BLOCK_AT as u64 + 16,
+                        available,
+                    },
+                )
+            }
+            Self::Version1RecordPastItsBlock => {
+                let mut block = v1::message_records(&[datatype()]);
+                block.truncate(v1::RECORD_PREFIX + v1::MESSAGE_ALIGNMENT);
+                let expected = v1::RECORD_PREFIX + datatype().data.len();
+                let available = block.len();
+                (
+                    version_1_image(&block),
+                    FormatError::UnexpectedEof {
+                        expected,
+                        available,
+                    },
+                )
+            }
+            Self::Version2BlockPastTheEnd => {
+                let header = v2::Header::new()
+                    .continuation(BLOCK_AT, &block, Widths::EIGHT)
+                    .build();
+                let available = header.len() as u64;
+                (
+                    header,
+                    FormatError::UnexpectedSourceEof {
+                        expected: (BLOCK_AT + block.len()) as u64,
+                        available,
+                    },
+                )
+            }
+            Self::Version2RecordPastItsBlock => {
+                let mut block = block;
+                let record_at = v2::CONTINUATION_SIGNATURE.len();
+                v2::set_record_body_size(&mut block, record_at, 0x100);
+                let len = block.len();
+                checksum::restamp(&mut block, 0, len);
+                (
+                    version_2_image(&block),
+                    FormatError::UnexpectedEof {
+                        expected: record_at + V2_RECORD_PREFIX + 0x100,
+                        available: len - checksum::CHECKSUM,
+                    },
+                )
+            }
+            #[cfg(feature = "checksum")]
+            Self::Version2Checksum => {
+                let mut block = block;
+                let checksum_at = block.len() - checksum::CHECKSUM;
+                let computed = checksum::lookup3(&block[..checksum_at]);
+                block[checksum_at] ^= 0x5A;
+                let expected = u32::from_le_bytes(block[checksum_at..].try_into().unwrap());
+                (
+                    version_2_image(&block),
+                    FormatError::ChecksumMismatch { expected, computed },
+                )
+            }
+        }
+    }
+}
+
+#[derive(Debug, PartialEq)]
+struct Traversal {
+    messages: Vec<(MessageType, Vec<u8>)>,
+    chunks: Vec<Chunk>,
+}
+
+impl Traversal {
+    fn read(source: &(impl MetadataSource + ?Sized)) -> Result<Self, (FormatError, Vec<Chunk>)> {
+        let mut chunks = Vec::new();
+        let header = ObjectHeader::parse_from_source_with_chunk_observer(
+            source,
+            AccessMode::ReadOnly,
+            PhysicalAddress::new(0),
+            widths(),
+            BaseAddress::ZERO,
+            MessageFilter::All,
+            &mut |chunk| {
+                let allocation = chunk.allocation();
+                let records = chunk.records();
+                chunks.push(Chunk {
+                    allocation: (allocation.start().get(), allocation.length()),
+                    records: (records.range().start().get(), records.bytes().to_vec()),
+                });
+            },
+        );
+        match header {
+            Ok(header) => Ok(Self {
+                messages: messages(&header),
+                chunks,
+            }),
+            Err(error) => Err((error, chunks)),
+        }
+    }
+}
+
+#[derive(Debug, PartialEq)]
+struct Chunk {
+    allocation: (u64, u64),
+    records: (u64, Vec<u8>),
+}
+
+impl Chunk {
+    fn new(
+        image: &[u8],
+        allocation: core::ops::Range<usize>,
+        records: core::ops::Range<usize>,
+    ) -> Self {
+        Self {
+            allocation: (allocation.start as u64, allocation.len() as u64),
+            records: (records.start as u64, image[records].to_vec()),
+        }
+    }
+}
+
+struct CopyingSource(Vec<u8>);
+
+impl MetadataSource for CopyingSource {
+    type Bytes<'a> = Vec<u8>;
+
+    fn read_metadata(&self, offset: u64, len: usize) -> Result<Self::Bytes<'_>, FormatError> {
+        self.read_metadata_at(offset, len)
+    }
+
+    fn len(&self) -> u64 {
+        MetadataSource::len(self.0.as_slice())
+    }
+
+    fn read_at(&self, offset: u64, buf: &mut [u8]) -> Result<(), FormatError> {
+        self.0.as_slice().read_at(offset, buf)
+    }
+
+    fn read_metadata_at(&self, offset: u64, len: usize) -> Result<Vec<u8>, FormatError> {
+        self.0.as_slice().read_metadata_at(offset, len)
+    }
+}
+
+fn messages(header: &ObjectHeader) -> Vec<(MessageType, Vec<u8>)> {
+    header
+        .messages
+        .iter()
+        .map(|message| (message.msg_type, message.data.clone()))
+        .collect()
+}
+
+fn version_1_image(block: &[u8]) -> Vec<u8> {
+    let mut image = Image::starting_with(
+        &v1::Header::new()
+            .continuation(BLOCK_AT, block, Widths::EIGHT)
+            .build(),
+    );
+    image.place(BLOCK_AT, block);
+    image.build()
+}
+
+fn version_2_image(block: &[u8]) -> Vec<u8> {
+    let mut image = Image::starting_with(
+        &v2::Header::new()
+            .continuation(BLOCK_AT, block, Widths::EIGHT)
+            .build(),
+    );
+    image.place(BLOCK_AT, block);
+    image.build()
+}
+
+fn dataspace() -> Message {
+    Message::new(FixtureType::DATASPACE, &[0x11; 8])
+}
+
+fn datatype() -> Message {
+    Message::new(FixtureType::DATATYPE, &[0x22; 16])
+}
+
+fn widths() -> FormatWidths {
+    FormatWidths::from_sizes(8, 8).unwrap()
+}
+
+const BLOCK_AT: usize = 256;
+const GAP: [u8; 3] = [0xAA, 0xBB, 0xCC];
+const V2_PREFIX: usize = 7;
+const V2_RECORD_PREFIX: usize = 4;

@@ -332,7 +332,7 @@ mod tests {
     #[rstest]
     #[case::past_end(false)]
     #[case::maximum_address(true)]
-    fn resident_resolvers_preserve_byte_parser_bounds(
+    fn resident_resolvers_reject_a_header_address_past_the_end_of_the_file(
         #[case] maximum: bool,
         #[values(0, 512)] base: usize,
     ) {
@@ -345,15 +345,20 @@ mod tests {
         } else {
             available as u64 + 1
         };
-        let expected = if let Ok(offset) = usize::try_from(address) {
-            FormatError::UnexpectedEof {
-                expected: offset.saturating_add(4),
-                available,
-            }
-        } else {
+        let expected = if usize::try_from(address).is_err() {
             FormatError::ValueTooLargeForPlatform {
                 value: address,
                 target: "usize",
+            }
+        } else if maximum {
+            FormatError::OffsetOverflow {
+                offset: address,
+                length: 4,
+            }
+        } else {
+            FormatError::UnexpectedSourceEof {
+                expected: address + 4,
+                available: available as u64,
             }
         };
         let file = File::from_bytes(image).unwrap();

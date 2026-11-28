@@ -84,9 +84,9 @@ fn a_buffered_parse_reports_a_truncated_version_2_prefix_at_its_file_position() 
             FormatWidths::from_sizes(8, 8).unwrap(),
         )
         .unwrap_err(),
-        FormatError::UnexpectedEof {
-            expected: HEADER_AT + 22,
-            available: HEADER_AT + 10,
+        FormatError::UnexpectedSourceEof {
+            expected: u64::try_from(HEADER_AT + 22).unwrap(),
+            available: u64::try_from(HEADER_AT + 10).unwrap(),
         }
     );
 }
