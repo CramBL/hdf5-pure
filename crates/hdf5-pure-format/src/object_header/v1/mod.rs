@@ -200,7 +200,11 @@ impl HeaderCollector<'_, '_> {
 
     fn keep(&mut self, record: MessageRecord<'_>) {
         let body = record.body();
-        if record.msg_type() != MessageType::NIL && self.filter.keeps(record.msg_type(), body) {
+        if record.msg_type() != MessageType::NIL
+            && self
+                .filter
+                .keeps(record.msg_type(), record.body_with_origin())
+        {
             self.messages.push(HeaderMessage {
                 msg_type: record.msg_type(),
                 size: body.len(),

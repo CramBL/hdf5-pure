@@ -13,6 +13,7 @@ use core::num::NonZeroU16;
 use hdf5_pure_core::PhysicalAddress;
 use hdf5_pure_format::__private::BTreeV2LinkNameIndex;
 use hdf5_pure_format::__private::BTreeV2LinkRecordContext;
+use hdf5_pure_format::__private::BorrowedBody;
 use hdf5_pure_format::__private::FractalHeapIdLayout;
 use hdf5_pure_format::__private::{BTREE_V2_LINK_CREATION_ORDER, BTREE_V2_LINK_NAME};
 use hdf5_pure_space::__private::Extent;
@@ -533,13 +534,13 @@ pub(crate) fn find_child_target_from_source(
 fn wanted_link_only<'a>(
     name: LinkName<'a>,
     saw_link: &'a mut bool,
-) -> impl FnMut(MessageType, &[u8]) -> bool + 'a {
+) -> impl FnMut(MessageType, BorrowedBody<'_>) -> bool + 'a {
     move |ty, body| {
         if ty != MessageType::LINK {
             return true;
         }
         *saw_link = true;
-        link_message::link_is_named(body, name.as_str())
+        link_message::link_is_named(body.bytes(), name.as_str())
     }
 }
 

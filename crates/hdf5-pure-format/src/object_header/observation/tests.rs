@@ -24,6 +24,7 @@ use crate::error::FormatError;
 use crate::message_type::MessageType;
 use crate::metadata_source;
 use crate::metadata_source::MetadataSource;
+use crate::object_header::BorrowedBody;
 use crate::object_header::MessageFilter;
 use crate::object_header::MessageRecordLayout;
 use crate::object_header::ObjectHeader;
@@ -43,7 +44,7 @@ fn chunk_observation_preserves_reads_records_and_complete_geometry(
     let address = PhysicalAddress::new(bias + ROOT);
     let base = BaseAddress::new(bias + BASE);
     let widths = FormatWidths::from_sizes(width, width).unwrap();
-    let keep = |kind, _: &[u8]| kind == MessageType::DATATYPE;
+    let keep = |kind, _: BorrowedBody<'_>| kind == MessageType::DATATYPE;
     let ordinary = ObjectHeader::parse_from_source_filtered_with_widths(
         &source,
         AccessMode::ReadWrite,
