@@ -24,22 +24,12 @@ fn version_1_readers_report_an_incomplete_root_extent_before_interpreting_record
         .message(message)
         .declared_data_size(u32::try_from(declared).unwrap())
         .build();
-    let expected = v1::PREFIX + declared;
-    let available = bytes.len();
-    let error = match backend {
-        Backend::Buffered => FormatError::UnexpectedEof {
-            expected,
-            available,
-        },
-        Backend::Source | Backend::ObservedSource => FormatError::UnexpectedSourceEof {
-            expected: u64::try_from(expected).unwrap(),
-            available: u64::try_from(available).unwrap(),
-        },
-    };
-
     assert_eq!(
         backend.parse(&bytes, MessageFilter::All).unwrap_err(),
-        error
+        FormatError::UnexpectedSourceEof {
+            expected: u64::try_from(v1::PREFIX + declared).unwrap(),
+            available: u64::try_from(bytes.len()).unwrap(),
+        }
     );
 }
 

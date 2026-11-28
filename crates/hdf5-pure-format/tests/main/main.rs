@@ -28,6 +28,7 @@ mod link_message_v1;
 mod link_projection;
 mod message_record;
 mod nested_datatype;
+mod object_header_acquisition;
 mod object_header_allocation;
 mod object_header_chunk;
 mod object_header_continuation;

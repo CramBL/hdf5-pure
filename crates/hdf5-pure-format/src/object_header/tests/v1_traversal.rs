@@ -338,19 +338,12 @@ fn version_1_continuation_truncation_preserves_the_backend_error(
     let data = v1::Header::new()
         .message(Message::continuation(128, 16, Widths::EIGHT))
         .build();
-    let expected = match driver {
-        Driver::Buffered => FormatError::UnexpectedEof {
-            expected: 144,
-            available: data.len(),
-        },
-        Driver::Source => FormatError::UnexpectedSourceEof {
-            expected: 144,
-            available: data.len().to_u64(),
-        },
-    };
     assert_eq!(
         driver.parse(&data, MessageFilter::All).unwrap_err(),
-        expected
+        FormatError::UnexpectedSourceEof {
+            expected: 144,
+            available: data.len().to_u64(),
+        }
     );
 }
 
@@ -483,15 +476,9 @@ fn a_version_1_continuation_length_is_narrowed_only_for_materialization(
             target: "usize",
         }
     } else {
-        match driver {
-            Driver::Buffered => FormatError::UnexpectedEof {
-                expected: usize::try_from(128 + length).unwrap(),
-                available: data.len(),
-            },
-            Driver::Source => FormatError::UnexpectedSourceEof {
-                expected: 128 + length,
-                available: data.len().to_u64(),
-            },
+        FormatError::UnexpectedSourceEof {
+            expected: 128 + length,
+            available: data.len().to_u64(),
         }
     };
     assert_eq!(

@@ -62,9 +62,9 @@ fn version_1_readers_report_root_chunk_eof_without_allocating(#[case] body_len: 
     });
     assert_eq!(
         parsed.unwrap_err(),
-        FormatError::UnexpectedEof {
-            expected,
-            available,
+        FormatError::UnexpectedSourceEof {
+            expected: expected as u64,
+            available: available as u64,
         }
     );
     assert_eq!(measured.blocks, 0, "{measured}");

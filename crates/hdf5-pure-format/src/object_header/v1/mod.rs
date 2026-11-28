@@ -13,7 +13,6 @@ use super::ObjectHeaderVersion;
 use super::context::ParseContext;
 use crate::address::BaseAddress;
 use crate::address::BaseAddressExt;
-use crate::bytes::{self, ByteCursor};
 use crate::codec::{self, DecodeFrame, DecodePrefix};
 use crate::convert::Narrow;
 use crate::error::FormatError;
@@ -31,50 +30,6 @@ pub(super) use prefix::REFERENCE_COUNT_OFFSET;
 const MAX_V1_CONTINUATION_DEPTH: u16 = 32;
 
 impl ObjectHeader {
-    /// Parses the root and its continuations into one depth-first message sequence.
-    ///
-    /// # Errors
-    ///
-    /// Returns [`FormatError::InvalidObjectHeaderVersion`] if the version byte is not 1.
-    /// Returns [`FormatError::NestingDepthExceeded`] if traversal exceeds 256 continuation
-    /// visits or 32 continuation hops after the root.
-    /// Returns [`FormatError::UnexpectedEof`] if the body of a framed continuation record is
-    /// shorter than the combined offset and length widths, or
-    /// [`FormatError::UndefinedContinuationAddress`] if its address is undefined.
-    /// Propagates record, address-conversion, and buffer-bound errors.
-    pub(super) fn parse_v1(
-        data: &[u8],
-        context: ParseContext,
-        offset: usize,
-        filter: &mut MessageFilter<'_>,
-    ) -> Result<ObjectHeader, FormatError> {
-        let mut root = ByteCursor::with_position(data, offset)?;
-        let mut probe = root;
-        let chunk_len = LengthProbe::read(&mut probe)?.chunk_len().to_usize()?;
-        let root = codec::decode_exact::<RootChunk>(root.take(chunk_len)?, ())?;
-        let message_count = root.prefix().message_count();
-        let mut messages = root_messages(root.frame().records_region(), message_count, filter);
-        let mut collector = HeaderCollector {
-            context,
-            traversal: Traversal::new(),
-            messages: &mut messages,
-            filter,
-        };
-        collector.collect_buffered(data, root.frame(), Some(message_count), 0)?;
-
-        Ok(ObjectHeader {
-            version: ObjectHeaderVersion::One,
-            prefix: None,
-            messages,
-            reference_count: Some(root.prefix().reference_count()),
-            flags: 0,
-            access_time: None,
-            modification_time: None,
-            change_time: None,
-            birth_time: None,
-        })
-    }
-
     /// Parses a version 1 header and observes each chunk before decoding its records.
     ///
     /// Reads the prefix fields that hold the length of the root chunk, then the complete root
@@ -83,8 +38,13 @@ impl ObjectHeader {
     ///
     /// # Errors
     ///
-    /// Returns the errors from [`Self::parse_v1`] and source-read errors. The parser rejects
-    /// an over-budget continuation before reading or observing its target.
+    /// Returns [`FormatError::InvalidObjectHeaderVersion`] if the version byte is not 1, and
+    /// [`FormatError::NestingDepthExceeded`] if traversal exceeds 256 continuation visits or 32
+    /// continuation hops after the root. Returns [`FormatError::UnexpectedEof`] if the body of a
+    /// framed continuation record is shorter than the combined offset and length widths, or
+    /// [`FormatError::UndefinedContinuationAddress`] if its address is undefined. Propagates
+    /// record, address-conversion, and source-read errors. The parser rejects an over-budget
+    /// continuation before reading or observing its target.
     pub(super) fn parse_v1_from_source<S: MetadataSource + ?Sized>(
         source: &S,
         context: ParseContext,
@@ -115,7 +75,7 @@ impl ObjectHeader {
             messages: &mut messages,
             filter,
         };
-        collector.collect_from_source(source, root.frame(), Some(message_count), 0, observer)?;
+        collector.collect(source, root.frame(), Some(message_count), 0, observer)?;
 
         Ok(ObjectHeader {
             version: ObjectHeaderVersion::One,
@@ -163,46 +123,6 @@ struct HeaderCollector<'a, 'f> {
 impl HeaderCollector<'_, '_> {
     /// Parses root records up to `max_messages`, or a continuation's complete record area.
     ///
-    /// `depth` counts continuation hops after the root. Each continuation is admitted before
-    /// accessing its target bytes.
-    ///
-    /// # Errors
-    ///
-    /// Returns [`FormatError::UnexpectedEof`], with positions from the start of the chunk, if a
-    /// chunk ends inside a record. Propagates record, continuation, and target-access errors.
-    fn collect_buffered(
-        &mut self,
-        data: &[u8],
-        chunk: ChunkFrame<'_>,
-        max_messages: Option<u16>,
-        depth: u16,
-    ) -> Result<(), FormatError> {
-        for record in chunk
-            .records()
-            .take(max_messages.map_or(usize::MAX, usize::from))
-        {
-            if let Some(permit) = self.ingest(record?, depth)? {
-                self.follow_buffered(data, permit)?;
-            }
-        }
-        Ok(())
-    }
-
-    fn follow_buffered(
-        &mut self,
-        data: &[u8],
-        permit: ContinuationVisit,
-    ) -> Result<(), FormatError> {
-        let ContinuationVisit { range, depth } = permit;
-        let offset = range.start().get().to_usize()?;
-        let length = range.length().to_usize()?;
-        bytes::ensure_len(data, offset, length)?;
-        let chunk = ChunkFrame::decode_frame(&data[offset..offset + length], ())?;
-        self.collect_buffered(data, chunk, None, depth)
-    }
-
-    /// Parses root records up to `max_messages`, or a continuation's complete record area.
-    ///
     /// Active ancestor buffers remain borrowed during recursive continuation reads.
     ///
     /// # Errors
@@ -210,7 +130,7 @@ impl HeaderCollector<'_, '_> {
     /// Returns [`FormatError::UnexpectedEof`], with positions from the start of the chunk, if a
     /// chunk ends inside a record. Propagates record, continuation, address-conversion, and
     /// source-read errors.
-    fn collect_from_source<S: MetadataSource + ?Sized>(
+    fn collect<S: MetadataSource + ?Sized>(
         &mut self,
         source: &S,
         chunk: ChunkFrame<'_>,
@@ -223,13 +143,13 @@ impl HeaderCollector<'_, '_> {
             .take(max_messages.map_or(usize::MAX, usize::from))
         {
             if let Some(permit) = self.ingest(record?, depth)? {
-                self.follow_from_source(source, permit, observer)?;
+                self.follow(source, permit, observer)?;
             }
         }
         Ok(())
     }
 
-    fn follow_from_source<S: MetadataSource + ?Sized>(
+    fn follow<S: MetadataSource + ?Sized>(
         &mut self,
         source: &S,
         permit: ContinuationVisit,
@@ -239,7 +159,7 @@ impl HeaderCollector<'_, '_> {
         let region = source.read_metadata(range.start().get(), range.length().to_usize()?)?;
         observe_chunk(&region, range, range, observer)?;
         let chunk = ChunkFrame::decode_frame(&region, ())?;
-        self.collect_from_source(source, chunk, None, depth, observer)
+        self.collect(source, chunk, None, depth, observer)
     }
 
     /// Parses continuation fields before applying the message filter.

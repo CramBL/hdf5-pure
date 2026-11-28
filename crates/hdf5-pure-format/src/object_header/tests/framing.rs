@@ -73,17 +73,13 @@ fn truncated_version_1_header_prefixes_preserve_source_diagnostics(
 ) {
     let mut data = v1_bytes::Header::new().build();
     data.truncate(length);
-    let error = match driver {
-        Driver::Buffered => FormatError::UnexpectedEof {
-            expected,
-            available: length,
-        },
-        Driver::Source => FormatError::UnexpectedSourceEof {
+    assert_eq!(
+        driver.parse(&data, MessageFilter::All).unwrap_err(),
+        FormatError::UnexpectedSourceEof {
             expected: expected as u64,
             available: length as u64,
-        },
-    };
-    assert_eq!(driver.parse(&data, MessageFilter::All).unwrap_err(), error);
+        }
+    );
 }
 
 #[test]
@@ -210,12 +206,12 @@ fn parse_v2_chunk_size_widths(#[case] flags: u8) {
 #[rstest]
 #[case::version_1(&[1, 0], 4)]
 #[case::version_2(&[b'O', b'H', b'D', b'R', 2], 6)]
-fn truncated_headers_are_rejected(#[case] data: &[u8], #[case] expected: usize) {
+fn truncated_headers_are_rejected(#[case] data: &[u8], #[case] expected: u64) {
     assert_eq!(
         support::parse(data).unwrap_err(),
-        FormatError::UnexpectedEof {
+        FormatError::UnexpectedSourceEof {
             expected,
-            available: data.len(),
+            available: data.len() as u64,
         }
     );
 }

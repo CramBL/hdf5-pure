@@ -8,7 +8,7 @@ use super::{MessageFilter, ObjectHeaderChunk, ObjectHeaderPrefix};
 use crate::access_mode::AccessMode;
 use crate::address::BaseAddress;
 use crate::address::BaseAddressExt;
-use crate::bytes;
+use crate::convert::Narrow;
 use crate::error::FormatError;
 use crate::message_flags::MessageFlags;
 use crate::message_type::MessageType;
@@ -100,12 +100,17 @@ impl ObjectHeader {
     /// this parser cannot name and [`MessageFlags::must_be_understood`] returns
     /// `true` for `access_mode`.
     ///
+    /// Returns [`FormatError::UnexpectedSourceEof`], with positions in `data`, if the header or a
+    /// continuation block extends past the end of `data`, and [`FormatError::OffsetOverflow`] if
+    /// its end exceeds [`u64::MAX`].
+    ///
     /// Returns [`FormatError::UnexpectedEof`] if a continuation body is too short to hold the
     /// address and length fields at the supplied widths, after checking record framing. In this
     /// case, `expected` is the combined field width and `available` is the body length.
     ///
-    /// Also returns [`FormatError::UnexpectedEof`] if a version 2 record has a complete prefix
-    /// and its body extends into the chunk checksum or beyond it.
+    /// Also returns [`FormatError::UnexpectedEof`], with positions from the start of the chunk, if
+    /// a version 1 chunk ends inside a record, or if a version 2 record has a complete prefix and
+    /// its body extends into the chunk checksum or beyond it.
     ///
     /// Returns [`FormatError::UndefinedContinuationAddress`] if a complete continuation body
     /// stores an undefined address, in either header version.
@@ -213,19 +218,19 @@ impl ObjectHeader {
         offset: usize,
         widths: FormatWidths,
         base_address: BaseAddress,
-        mut filter: MessageFilter<'_>,
+        filter: MessageFilter<'_>,
     ) -> Result<ObjectHeader, FormatError> {
-        let context = ParseContext {
-            access_mode,
-            widths,
-            base_address,
-        };
-        bytes::ensure_len(data, offset, 4)?;
-        if data[offset..offset + 4] == OHDR_SIGNATURE {
-            Self::parse_v2(data, context, offset, filter)
-        } else {
-            Self::parse_v1(data, context, offset, &mut filter)
-        }
+        Self::parse_from_source_observed(
+            data,
+            ParseContext {
+                access_mode,
+                widths,
+                base_address,
+            },
+            offset.to_u64(),
+            filter,
+            &mut None,
+        )
     }
 
     /// Parses an object header from a [`MetadataSource`] using bounded reads for each

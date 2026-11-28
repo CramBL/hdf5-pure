@@ -39,17 +39,9 @@ fn group_reads_report_an_incomplete_version_1_root_extent(
     chunk
         .length_field
         .set(&mut bytes, u64::try_from(declared).unwrap());
-    let expected = chunk.range.start + declared;
-    let available = bytes.len();
-    let error = match backend {
-        ReadBackend::Buffered | ReadBackend::Bytes => FormatError::UnexpectedEof {
-            expected,
-            available,
-        },
-        ReadBackend::Source | ReadBackend::Streaming => FormatError::UnexpectedSourceEof {
-            expected: u64::try_from(expected).unwrap(),
-            available: u64::try_from(available).unwrap(),
-        },
+    let error = FormatError::UnexpectedSourceEof {
+        expected: u64::try_from(chunk.range.start + declared).unwrap(),
+        available: u64::try_from(bytes.len()).unwrap(),
     };
 
     let file = backend.open_image(bytes).unwrap();
