@@ -60,7 +60,6 @@ pub use crate::bytes::write_length_at;
 pub use crate::bytes::write_stored_address_at;
 pub use crate::checksum::JenkinsLookup3;
 pub use crate::checksum::jenkins_lookup3;
-pub use crate::checksum::verify_trailing;
 pub use crate::chunk_record::ChunkElementEncoding;
 pub use crate::chunk_record::ChunkRecord;
 pub use crate::chunk_record::IndexSlots;

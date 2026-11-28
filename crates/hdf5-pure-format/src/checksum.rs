@@ -158,7 +158,7 @@ pub fn jenkins_lookup3(data: &[u8]) -> u32 {
 /// shorter than four bytes, or [`FormatError::ChecksumMismatch`](crate::FormatError::ChecksumMismatch)
 /// if the stored checksum differs from the computed one. Neither error occurs when the
 /// `checksum` feature is disabled.
-pub fn verify_trailing(block: &[u8]) -> Result<(), crate::error::FormatError> {
+pub(crate) fn verify_trailing(block: &[u8]) -> Result<(), crate::error::FormatError> {
     #[cfg(not(feature = "checksum"))]
     {
         let _ = block;

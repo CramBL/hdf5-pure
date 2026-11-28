@@ -55,8 +55,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
   on a streaming file ([#1434](https://github.com/CramBL/hdf5-pure/pull/1434)).
 - Fixed `File::dataset` and related reads ignoring a partial message prefix at the end of the
   first chunk of a version 1 object header before its declared message count is reached ([#1434](https://github.com/CramBL/hdf5-pure/pull/1434)).
-- Fixed `Dataset::append` ignoring a damaged checksum in an object header continuation block
-  when the `checksum` feature is enabled.
+- Fixed `Dataset::append` ignoring a damaged checksum in the first chunk or a continuation
+  block of an object header when the `checksum` feature is enabled ([#1434](https://github.com/CramBL/hdf5-pure/pull/1434)).
 - Fixed `Dataset::append` replacing a version 1 dataspace with version 2 and dropping trailing
   record bytes when relocating a chunked dataset ([#1432](https://github.com/CramBL/hdf5-pure/pull/1432)).
 - Fixed `Dataset::shape` and related reads accepting a rank inconsistent with the dataspace
