@@ -15,7 +15,7 @@ use crate::address::BaseAddress;
 use crate::address::BaseAddressExt;
 use crate::error::FormatError;
 use crate::message_type::MessageType;
-use crate::object_header::{MessageFilter, ObjectHeader};
+use crate::object_header::{BorrowedBody, MessageFilter, ObjectHeader};
 
 /// A chunk of only Nil padding reserves nothing.
 ///
@@ -181,7 +181,7 @@ fn parse_v2_nil_padding_skipped() {
 fn a_filter_that_drops_a_blocks_messages_visits_the_blocks_it_refers_to(
     #[values(Driver::Buffered, Driver::Source)] driver: Driver,
 ) {
-    let mut drop_a = |_: MessageType, body: &[u8]| body != b"a";
+    let mut drop_a = |_: MessageType, body: BorrowedBody<'_>| body.bytes() != b"a";
     let header = driver
         .parse(
             &ContinuationTree::BothNested.image(),
@@ -204,7 +204,7 @@ fn a_short_version_2_continuation_is_rejected_under_a_filter_that_keeps_nothing(
             &[0; 15],
         ))
         .build();
-    let mut keep_nothing = |_: MessageType, _: &[u8]| false;
+    let mut keep_nothing = |_: MessageType, _: BorrowedBody<'_>| false;
 
     assert_eq!(
         driver
@@ -236,7 +236,8 @@ fn a_filtered_version_1_parse_follows_unretained_continuations() {
     image.place(nested_offset, &nested_chunk);
     let data = image.build();
 
-    let mut keep_datatype = |msg_type: MessageType, _: &[u8]| msg_type == MessageType::DATATYPE;
+    let mut keep_datatype =
+        |msg_type: MessageType, _: BorrowedBody<'_>| msg_type == MessageType::DATATYPE;
     let buffered = ObjectHeader::parse_filtered(
         &data,
         AccessMode::ReadOnly,
@@ -248,7 +249,8 @@ fn a_filtered_version_1_parse_follows_unretained_continuations() {
     )
     .unwrap();
 
-    let mut keep_datatype = |msg_type: MessageType, _: &[u8]| msg_type == MessageType::DATATYPE;
+    let mut keep_datatype =
+        |msg_type: MessageType, _: BorrowedBody<'_>| msg_type == MessageType::DATATYPE;
     let streamed = ObjectHeader::parse_from_source_filtered(
         data.as_slice(),
         AccessMode::ReadOnly,
@@ -276,7 +278,7 @@ fn a_filtered_parse_checks_must_understand_before_filtering(
 
     let mut buffered_filter_called = false;
     let buffered_error = {
-        let mut drop_all = |_: MessageType, _: &[u8]| {
+        let mut drop_all = |_: MessageType, _: BorrowedBody<'_>| {
             buffered_filter_called = true;
             false
         };
@@ -294,7 +296,7 @@ fn a_filtered_parse_checks_must_understand_before_filtering(
 
     let mut streamed_filter_called = false;
     let streamed_error = {
-        let mut drop_all = |_: MessageType, _: &[u8]| {
+        let mut drop_all = |_: MessageType, _: BorrowedBody<'_>| {
             streamed_filter_called = true;
             false
         };

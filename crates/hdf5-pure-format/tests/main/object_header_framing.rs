@@ -2,7 +2,9 @@ use std::ops::Range;
 
 use hdf5_pure_core::__private::BaseAddressExt;
 use hdf5_pure_core::{BaseAddress, PhysicalAddress};
-use hdf5_pure_format::__private::{AccessMode, FormatWidths, MessageFilter, ObjectHeader};
+use hdf5_pure_format::__private::{
+    AccessMode, BorrowedBody, FormatWidths, MessageFilter, ObjectHeader,
+};
 use hdf5_pure_format::{FormatError, MessageType};
 use rstest::rstest;
 use test_util::checksum;
@@ -43,7 +45,7 @@ fn version_1_readers_check_record_alignment_before_acquiring_the_body(
 ) {
     let image = chunk.v1_image(&v1_record(1, present));
 
-    let mut discard = |_: MessageType, _: &[u8]| false;
+    let mut discard = |_: MessageType, _: BorrowedBody<'_>| false;
     for filter in [MessageFilter::All, MessageFilter::Only(&mut discard)] {
         assert_eq!(
             backend.parse(&image, filter).unwrap_err(),
@@ -60,7 +62,7 @@ fn version_1_readers_report_a_missing_aligned_body_relative_to_its_chunk(
     let image = chunk.v1_image(&v1_record(8, 0));
     let records_start = chunk.v1_records_start();
 
-    let mut discard = |_: MessageType, _: &[u8]| false;
+    let mut discard = |_: MessageType, _: BorrowedBody<'_>| false;
     for filter in [MessageFilter::All, MessageFilter::Only(&mut discard)] {
         assert_eq!(
             backend.parse(&image, filter).unwrap_err(),
@@ -148,7 +150,7 @@ fn an_object_header_record_body_overrunning_its_chunk_is_rejected(
     let filtered = backend.parse(
         &image,
         MessageFilter::Only(&mut |kind, body| {
-            discarded.push((kind, body.to_vec()));
+            discarded.push((kind, body.bytes().to_vec()));
             false
         }),
     );
@@ -254,7 +256,7 @@ fn an_earlier_record_interpretation_error_precedes_a_later_body_overrun(
     let (image, _) =
         chunk.image_with_message(v2::HeaderFlags::default(), unknown, &[0x03, 2, 0, 0, 0x43]);
 
-    let mut discard = |_: MessageType, _: &[u8]| false;
+    let mut discard = |_: MessageType, _: BorrowedBody<'_>| false;
     for filter in [MessageFilter::All, MessageFilter::Only(&mut discard)] {
         assert_eq!(
             backend.parse(&image, filter).unwrap_err(),

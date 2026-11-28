@@ -100,7 +100,10 @@ impl<'f> HeaderCollector<'f> {
 
     fn keep_if_the_filter_keeps(&mut self, record: MessageRecord<'_>) {
         let body = record.body();
-        if self.filter.keeps(record.msg_type(), body) {
+        if self
+            .filter
+            .keeps(record.msg_type(), record.body_with_origin())
+        {
             self.messages.push(HeaderMessage {
                 msg_type: record.msg_type(),
                 size: body.len(),

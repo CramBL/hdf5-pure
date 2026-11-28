@@ -2,7 +2,8 @@ use hdf5_pure_core::__private::BaseAddressExt;
 use hdf5_pure_core::BaseAddress;
 use hdf5_pure_core::PhysicalAddress;
 use hdf5_pure_format::__private::{
-    AccessMode, FormatWidths, MessageFilter, MetadataSource, ObjectHeader,
+    AccessMode, BodyOrigin, FormatWidths, MessageFilter, MetadataSource, ObjectHeader,
+    ObjectHeaderVersion,
 };
 use hdf5_pure_format::{FormatError, MessageType};
 use rstest::rstest;
@@ -30,6 +31,50 @@ fn a_buffer_and_a_streaming_source_read_the_same_header(#[case] fixture: Fixture
     );
     assert_eq!(buffered.messages, fixture.messages());
     assert_eq!(buffered.chunks, fixture.chunks(&image));
+}
+
+#[rstest]
+#[case::version_1(Fixture::Version1)]
+#[case::version_2(Fixture::Version2)]
+#[case::version_2_with_a_gap(Fixture::Version2WithGap)]
+fn a_filter_is_offered_the_bodies_a_full_traversal_retains(#[case] fixture: Fixture) {
+    let image = fixture.image();
+    let header =
+        ObjectHeader::parse_with_widths(&image, AccessMode::ReadOnly, 0, widths()).unwrap();
+    let mut offered = Vec::new();
+
+    let filtered = ObjectHeader::parse_filtered_with_widths(
+        &image,
+        AccessMode::ReadOnly,
+        0,
+        widths(),
+        BaseAddress::ZERO,
+        MessageFilter::Only(&mut |kind, body| {
+            offered.push((kind, body.bytes().to_vec(), body.origin()));
+            false
+        }),
+    )
+    .unwrap();
+
+    assert!(filtered.messages.is_empty());
+    assert_eq!(
+        offered,
+        header
+            .message_bodies()
+            .map(|(message, body)| (message.msg_type, body.bytes().to_vec(), body.origin()))
+            .collect::<Vec<_>>(),
+    );
+    let origin = BodyOrigin::ObjectHeaderRecord {
+        version: fixture.version(),
+    };
+    assert_eq!(
+        offered,
+        fixture
+            .messages()
+            .into_iter()
+            .map(|(kind, body)| (kind, body, origin))
+            .collect::<Vec<_>>(),
+    );
 }
 
 #[rstest]
@@ -81,6 +126,13 @@ impl Fixture {
                 .message(dataspace())
                 .continuation(BLOCK_AT, &block, Widths::EIGHT)
                 .build(),
+        }
+    }
+
+    fn version(self) -> ObjectHeaderVersion {
+        match self {
+            Self::Version1 => ObjectHeaderVersion::One,
+            Self::Version2 | Self::Version2WithGap => ObjectHeaderVersion::Two,
         }
     }
 

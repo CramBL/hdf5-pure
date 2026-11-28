@@ -16,6 +16,7 @@ use crate::convert::Narrow;
 use crate::error::FormatError;
 use crate::message_type::MessageType;
 use crate::metadata_source::MetadataSource;
+use crate::object_header::BorrowedBody;
 use crate::object_header::ObjectHeaderVersion;
 use crate::object_header::{MessageFilter, ObjectHeader};
 use crate::width::FormatWidths;
@@ -27,7 +28,7 @@ fn exponential_version_1_fanout_exhausts_the_shared_allowance(
 ) {
     let data = fanout();
     assert_eq!(data.len(), 656);
-    let mut drop_all = |_: MessageType, _: &[u8]| false;
+    let mut drop_all = |_: MessageType, _: BorrowedBody<'_>| false;
     let filter = if filtered {
         MessageFilter::Only(&mut drop_all)
     } else {
@@ -50,7 +51,7 @@ fn version_1_accepts_256_visits_and_preserves_every_record(
     #[values(false, true)] filtered: bool,
 ) {
     let (data, expected) = shape.image(256);
-    let mut drop_all = |_: MessageType, _: &[u8]| false;
+    let mut drop_all = |_: MessageType, _: BorrowedBody<'_>| false;
     let filter = if filtered {
         MessageFilter::Only(&mut drop_all)
     } else {
@@ -76,7 +77,7 @@ fn version_1_rejects_visit_257_across_the_whole_header(
     #[values(false, true)] filtered: bool,
 ) {
     let (data, _) = shape.image(257);
-    let mut drop_all = |_: MessageType, _: &[u8]| false;
+    let mut drop_all = |_: MessageType, _: BorrowedBody<'_>| false;
     let filter = if filtered {
         MessageFilter::Only(&mut drop_all)
     } else {
@@ -130,7 +131,7 @@ fn a_version_1_source_never_fetches_or_observes_visit_257(#[case] exponential: b
     };
     let source = CountedSource::new(&data);
     let mut observed = Vec::new();
-    let mut drop_all = |_: MessageType, _: &[u8]| false;
+    let mut drop_all = |_: MessageType, _: BorrowedBody<'_>| false;
     let error = ObjectHeader::parse_from_source_with_chunk_observer(
         &source,
         AccessMode::ReadOnly,
@@ -173,7 +174,7 @@ fn successful_observed_version_1_parses_charge_each_follow_and_reset_per_parse(
     let (data, _) = shape.image(256);
     let source = CountedSource::new(&data);
     let mut visits = 0;
-    let mut drop_all = |_: MessageType, _: &[u8]| false;
+    let mut drop_all = |_: MessageType, _: BorrowedBody<'_>| false;
     let parse = |visits: &mut usize| {
         ObjectHeader::parse_from_source_with_chunk_observer(
             &source,
@@ -366,7 +367,7 @@ fn version_1_continuation_requires_complete_fields(
     let expected = widths.offset + widths.length;
     for available in (0..expected).step_by(v1::MESSAGE_ALIGNMENT) {
         let image = location.short_continuation(widths, available);
-        let mut discard = |_: MessageType, _: &[u8]| false;
+        let mut discard = |_: MessageType, _: BorrowedBody<'_>| false;
         assert_eq!(
             driver
                 .parse_v1(&image, 0, widths, MessageFilter::Only(&mut discard))
@@ -424,7 +425,7 @@ fn filtered_version_1_nested_records_preserve_access_mode(
     );
     image.place(128, &child);
     let mut filtered_unknown = false;
-    let mut filter = |kind: MessageType, _: &[u8]| {
+    let mut filter = |kind: MessageType, _: BorrowedBody<'_>| {
         filtered_unknown |= kind.unknown_id().is_some();
         false
     };
