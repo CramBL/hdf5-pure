@@ -68,14 +68,13 @@ impl ObjectReferenceCount {
             Ok(message) => message.into_value(),
             Err(issue) => return Ok(Self::Unsupported(issue)),
         };
-        let records = chunk.records();
-        let start = records
-            .range()
+        let start = chunk
+            .allocation()
             .start()
             .checked_add(record.body_range().start.to_u64())?
             .checked_add(MESSAGE_COUNT_OFFSET)?;
         let range = FileRange::new(start, COUNT_LENGTH.to_u64())?;
-        records.subregion(range)?;
+        chunk.records().subregion(range)?;
         Ok(Self::Version2(ObjectReferenceCountField {
             value: message.count(),
             range,

@@ -105,7 +105,10 @@ fn chunk_observation_preserves_reads_records_and_complete_geometry(
                 bias + part.address + part.prefix.to_u64()
             );
             assert_eq!(chunk.records().bytes(), &part.records);
-            assert_eq!(chunk.v2_layout(), version.layout());
+            assert_eq!(
+                chunk.v2_frame().map(|frame| frame.layout()),
+                version.layout()
+            );
             assert!(chunk.allocation().contains(chunk.records().range()));
             let read = source.reads.borrow().last().copied().unwrap();
             assert_eq!(

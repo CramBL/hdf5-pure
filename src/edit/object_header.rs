@@ -269,42 +269,30 @@ pub(crate) fn rewrite_extension_region_bytes(
         ))
 }
 
-/// Extension chunk geometry collected under the editor's record and traversal rules.
+/// The physical ranges of the chunks of a version 2 superblock extension header, in the order the
+/// source parser reads them.
 ///
 /// Retains the first error while the source parser completes the header. The caller must finish
-/// that parse before calling [`finish`](Self::finish). Recorded ranges use physical coordinates.
+/// that parse before calling [`finish`](Self::finish).
 pub(super) struct ExtensionAllocations {
-    widths: FormatWidths,
     ranges: ExtensionRanges,
-    count: usize,
     error: Option<Error>,
 }
 
 impl ExtensionAllocations {
-    /// Creates an empty collector with the root counted toward the traversal budget.
-    ///
-    /// Parses continuation fields at `widths` when checking observed records.
-    pub(super) fn new(widths: FormatWidths) -> Self {
+    pub(super) fn new() -> Self {
         Self {
-            widths,
             ranges: ExtensionRanges::Empty,
-            count: 1,
             error: None,
         }
     }
 
     /// Records a chunk's complete physical range or the first geometry error.
     ///
-    /// Later observations are ignored after an error. Stored continuation addresses are resolved
-    /// through `base`, with their complete allocations bounded by `file_len`.
-    pub(super) fn observe(
-        &mut self,
-        chunk: ObjectHeaderChunk<'_>,
-        base: AddressContext,
-        file_len: u64,
-    ) {
+    /// Later observations are ignored after an error.
+    pub(super) fn observe(&mut self, chunk: ObjectHeaderChunk<'_>) {
         if self.error.is_none() {
-            self.error = self.ingest(chunk, base, file_len).err();
+            self.error = self.ingest(chunk).err();
         }
     }
 
@@ -320,40 +308,17 @@ impl ExtensionAllocations {
         Ok(self.ranges.to_vec())
     }
 
-    /// Checks one observed chunk and appends its complete range on success.
+    /// Appends one observed chunk's complete range.
     ///
     /// # Errors
     ///
-    /// Returns [`Error::EditUnsupported`] for a version 1 header or an exhausted chunk budget.
-    /// Returns errors from [`next_record`], [`ContinuationChunk::parse_span`], and
+    /// Returns [`Error::EditUnsupported`] for a version 1 header. Returns errors from
     /// [`ExtensionRanges::push`].
-    fn ingest(
-        &mut self,
-        chunk: ObjectHeaderChunk<'_>,
-        base: AddressContext,
-        file_len: u64,
-    ) -> Result<(), Error> {
-        let layout = chunk.v2_layout().ok_or(Error::EditUnsupported(
-            "an object does not use a version 2 object header",
-        ))?;
-        let region = chunk.records().bytes();
-        let mut start = 0;
-        while let Some(record) = layout.next_message(region, start).map_err(record_error)? {
-            start = record.range().end;
-            if record.msg_type() == MessageType::OBJECT_HEADER_CONTINUATION {
-                ContinuationChunk::parse_span(
-                    record.body_with_origin(),
-                    base,
-                    self.widths,
-                    file_len,
-                )?;
-                self.count += 1;
-                if self.count > MAX_OH_CHUNKS {
-                    return Err(Error::EditUnsupported(
-                        "object header has too many continuation chunks",
-                    ));
-                }
-            }
+    fn ingest(&mut self, chunk: ObjectHeaderChunk<'_>) -> Result<(), Error> {
+        if chunk.v2_frame().is_none() {
+            return Err(Error::EditUnsupported(
+                "an object does not use a version 2 object header",
+            ));
         }
         self.ranges.push(chunk.allocation())
     }

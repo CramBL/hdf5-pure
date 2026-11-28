@@ -140,7 +140,7 @@ fn a_version_1_source_never_fetches_or_observes_visit_257(#[case] exponential: b
         BaseAddress::ZERO,
         MessageFilter::Only(&mut drop_all),
         &mut |chunk| {
-            assert_eq!(chunk.v2_layout(), None);
+            assert_eq!(chunk.v2_frame(), None);
             observed.push((chunk.allocation(), chunk.records().range()));
         },
     )
