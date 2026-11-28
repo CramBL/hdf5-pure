@@ -7,6 +7,7 @@ use crate::error::FormatError;
 use crate::message_flags::MessageFlags;
 use crate::message_type::MessageType;
 use crate::object_header::v1::prefix::HeaderPrefix;
+use crate::object_header::{BorrowedBody, ObjectHeaderVersion};
 
 /// The root chunk of a version 1 object header: the 16-byte prefix from the version byte, and the
 /// message records the Object Header Size field declares.
@@ -146,6 +147,10 @@ impl<'a> MessageRecord<'a> {
 
     pub(super) fn body(&self) -> &'a [u8] {
         self.body
+    }
+
+    pub(super) fn body_with_origin(&self) -> BorrowedBody<'a> {
+        BorrowedBody::object_header_record(self.body, ObjectHeaderVersion::One)
     }
 }
 
