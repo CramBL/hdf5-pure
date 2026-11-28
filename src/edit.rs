@@ -1088,13 +1088,11 @@ impl OpeningExtension {
     /// Returns errors from [`WriteEngine::extension_summary`] and the first File Space Info
     /// decoding outcome. Allocation and Shared Message Table errors remain in the result.
     fn read(source: &(impl Source + ?Sized), context: &FileContext) -> Result<Self, FormatError> {
-        let mut allocations = self::object_header::ExtensionAllocations::new(context.widths());
+        let mut allocations = self::object_header::ExtensionAllocations::new();
         let summary = WriteEngine::extension_summary(
             source,
             context,
-            Some(&mut |chunk| {
-                allocations.observe(chunk, context.addresses(), source.len());
-            }),
+            Some(&mut |chunk| allocations.observe(chunk)),
         )?;
         let ExtensionMessages {
             file_space: info,

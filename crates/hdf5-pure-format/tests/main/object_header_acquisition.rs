@@ -1,9 +1,13 @@
+use std::cell::RefCell;
+use std::ops::Range;
+
 use hdf5_pure_core::__private::BaseAddressExt;
+use hdf5_pure_core::__private::FileRange;
 use hdf5_pure_core::BaseAddress;
 use hdf5_pure_core::PhysicalAddress;
 use hdf5_pure_format::__private::{
-    AccessMode, BodyOrigin, FormatWidths, MessageFilter, MetadataSource, ObjectHeader,
-    ObjectHeaderVersion,
+    AccessMode, BodyOrigin, FormatWidths, MessageFilter, MessageRecordEntry, MetadataSource,
+    ObjectHeader, ObjectHeaderVersion, ObjectReferenceCount, ObjectReferenceCountObserver,
 };
 use hdf5_pure_format::{FormatError, MessageType};
 use rstest::rstest;
@@ -74,6 +78,153 @@ fn a_filter_is_offered_the_bodies_a_full_traversal_retains(#[case] fixture: Fixt
             .into_iter()
             .map(|(kind, body)| (kind, body, origin))
             .collect::<Vec<_>>(),
+    );
+}
+
+#[rstest]
+#[case::version_1(Fixture::Version1)]
+#[case::version_2(Fixture::Version2)]
+#[case::version_2_with_a_gap(Fixture::Version2WithGap)]
+fn each_chunk_observation_covers_the_bytes_its_decoder_reads(#[case] fixture: Fixture) {
+    let image = fixture.image();
+    let source = RecordingSource {
+        bytes: &image,
+        reads: RefCell::new(Vec::new()),
+    };
+    let mut observed = Vec::new();
+
+    ObjectHeader::parse_from_source_with_chunk_observer(
+        &source,
+        AccessMode::ReadOnly,
+        PhysicalAddress::new(0),
+        widths(),
+        BaseAddress::ZERO,
+        MessageFilter::All,
+        &mut |chunk| observed.push(chunk.allocation()),
+    )
+    .unwrap();
+
+    let reads = source.reads.into_inner();
+    let (probe, chunks) = reads.split_first().unwrap();
+    assert_eq!(probe.start().get(), 0);
+    assert_eq!(chunks, observed);
+    assert_eq!(
+        observed,
+        fixture
+            .chunks(&image)
+            .iter()
+            .map(|chunk| FileRange::new(
+                PhysicalAddress::new(chunk.allocation.0),
+                chunk.allocation.1
+            )
+            .unwrap())
+            .collect::<Vec<_>>(),
+    );
+}
+
+#[test]
+fn a_version_2_chunk_observation_reads_its_gap_through_the_frame() {
+    let image = Fixture::Version2WithGap.image();
+    let mut entries = Vec::new();
+
+    ObjectHeader::parse_from_source_with_chunk_observer(
+        image.as_slice(),
+        AccessMode::ReadOnly,
+        PhysicalAddress::new(0),
+        widths(),
+        BaseAddress::ZERO,
+        MessageFilter::All,
+        &mut |chunk| {
+            let start = chunk.allocation().start().get();
+            entries.extend(
+                chunk
+                    .v2_frame()
+                    .unwrap()
+                    .records()
+                    .map(|entry| match entry.unwrap() {
+                        MessageRecordEntry::Gap(gap) => Entry::Gap(gap.bytes().to_vec()),
+                        MessageRecordEntry::Record(record) => {
+                            Entry::Record(start + record.range().start as u64, record.msg_type())
+                        }
+                    }),
+            );
+        },
+    )
+    .unwrap();
+
+    let block_record = (BLOCK_AT + v2::CONTINUATION_SIGNATURE.len()) as u64;
+    assert_eq!(
+        entries,
+        [
+            Entry::Record(V2_PREFIX as u64, MessageType::DATASPACE),
+            Entry::Record(
+                (V2_PREFIX + V2_RECORD_PREFIX + dataspace().data.len()) as u64,
+                MessageType::OBJECT_HEADER_CONTINUATION,
+            ),
+            Entry::Record(block_record, MessageType::DATATYPE),
+            Entry::Gap(GAP.to_vec()),
+        ],
+    );
+}
+
+#[test]
+fn a_reference_count_observation_reads_the_record_a_full_traversal_retains() {
+    let count = Message::new(
+        FixtureType::OBJECT_REFERENCE_COUNT,
+        &[0, 5, 0, 0, 0, 0xEE, 0xEE],
+    );
+    let block = v2::continuation_chunk_with_record_tail(
+        &[datatype(), count.clone()],
+        v2::HeaderFlags::default(),
+        &GAP,
+    );
+    let image = version_2_image(&block);
+    let observer = ObjectReferenceCountObserver::new(PhysicalAddress::new(0));
+    let mut error = None;
+
+    let header = ObjectHeader::parse_from_source_with_chunk_observer(
+        image.as_slice(),
+        AccessMode::ReadOnly,
+        PhysicalAddress::new(0),
+        widths(),
+        BaseAddress::ZERO,
+        MessageFilter::All,
+        &mut |chunk| {
+            if error.is_none() {
+                error = observer.observe(chunk).err();
+            }
+        },
+    )
+    .unwrap();
+
+    assert_eq!(error, None);
+    let ObjectReferenceCount::Version2(field) = observer.finish(&header).unwrap() else {
+        panic!("expected a version 2 count");
+    };
+    let (_, body) = header
+        .message_bodies()
+        .find(|(message, _)| message.msg_type == MessageType::OBJECT_REFERENCE_COUNT)
+        .unwrap();
+    assert_eq!(
+        body.origin(),
+        BodyOrigin::ObjectHeaderRecord {
+            version: ObjectHeaderVersion::Two
+        }
+    );
+    let body_at = BLOCK_AT
+        + v2::CONTINUATION_SIGNATURE.len()
+        + V2_RECORD_PREFIX
+        + datatype().data.len()
+        + V2_RECORD_PREFIX;
+    assert_eq!(&image[body_at..body_at + count.data.len()], body.bytes());
+    assert_eq!(field.value(), 5);
+    assert_eq!(
+        field.range(),
+        FileRange::new(PhysicalAddress::new(body_at as u64 + 1), 4).unwrap()
+    );
+    assert_eq!(
+        field.chunk(),
+        FileRange::new(PhysicalAddress::new(BLOCK_AT as u64), block.len() as u64).unwrap()
     );
 }
 
@@ -316,15 +467,48 @@ struct Chunk {
 }
 
 impl Chunk {
-    fn new(
-        image: &[u8],
-        allocation: core::ops::Range<usize>,
-        records: core::ops::Range<usize>,
-    ) -> Self {
+    fn new(image: &[u8], allocation: Range<usize>, records: Range<usize>) -> Self {
         Self {
             allocation: (allocation.start as u64, allocation.len() as u64),
             records: (records.start as u64, image[records].to_vec()),
         }
+    }
+}
+
+#[derive(Debug, PartialEq)]
+enum Entry {
+    Gap(Vec<u8>),
+    Record(u64, MessageType),
+}
+
+struct RecordingSource<'a> {
+    bytes: &'a [u8],
+    reads: RefCell<Vec<FileRange>>,
+}
+
+impl MetadataSource for RecordingSource<'_> {
+    type Bytes<'a>
+        = &'a [u8]
+    where
+        Self: 'a;
+
+    fn read_metadata(&self, offset: u64, len: usize) -> Result<Self::Bytes<'_>, FormatError> {
+        self.reads
+            .borrow_mut()
+            .push(FileRange::new(PhysicalAddress::new(offset), len as u64).unwrap());
+        self.bytes.read_metadata(offset, len)
+    }
+
+    fn len(&self) -> u64 {
+        MetadataSource::len(self.bytes)
+    }
+
+    fn read_at(&self, offset: u64, buf: &mut [u8]) -> Result<(), FormatError> {
+        self.bytes.read_at(offset, buf)
+    }
+
+    fn read_metadata_at(&self, _offset: u64, _len: usize) -> Result<Vec<u8>, FormatError> {
+        Err(FormatError::Source("unexpected vector read".into()))
     }
 }
 

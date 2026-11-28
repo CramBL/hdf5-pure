@@ -100,20 +100,21 @@ impl ObjectReferenceCountObserver {
     ///
     /// # Errors
     ///
-    /// Returns [`FormatError::UnexpectedEof`] if a record body exceeds the borrowed message
-    /// region, [`FormatError::OffsetOverflow`] if field-address calculations overflow, or
-    /// [`FormatError::InsufficientRegion`] if a field lies outside that region.
+    /// Returns [`FormatError::UnexpectedEof`], with positions from the start of the chunk, if a
+    /// record body extends into the checksum of the chunk, [`FormatError::OffsetOverflow`] if
+    /// field-address calculations overflow, or [`FormatError::InsufficientRegion`] if a field lies
+    /// outside the borrowed message region.
     pub fn observe(&self, chunk: ObjectHeaderChunk<'_>) -> Result<(), FormatError> {
         if self.initial.get().is_none() {
             self.initial.set(Some(chunk.allocation()));
         }
-        let Some(layout) = chunk.v2_layout() else {
+        let Some(frame) = chunk.v2_frame() else {
             return Ok(());
         };
-        let records = chunk.records();
-        let mut position = 0;
-        while let Some(record) = layout.next_message(records.bytes(), position)? {
-            position = record.body_range().end;
+        for entry in frame.records() {
+            let Some(record) = entry?.record() else {
+                continue;
+            };
             if record.msg_type() != MessageType::OBJECT_REFERENCE_COUNT {
                 continue;
             }

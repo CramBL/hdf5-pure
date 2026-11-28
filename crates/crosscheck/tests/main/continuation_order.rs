@@ -250,7 +250,7 @@ fn chunk_observations_match_native_written_header_storage(#[case] version: Heade
             matches!(kind, MessageType::LINK | MessageType::SYMBOL_TABLE)
         }),
         &mut |chunk| {
-            assert_eq!(chunk.v2_layout().is_some(), modern);
+            assert_eq!(chunk.v2_frame().is_some(), modern);
             assert!(chunk.allocation().contains(chunk.records().range()));
             let start = usize::try_from(chunk.records().range().start().get()).unwrap();
             let end = usize::try_from(chunk.records().range().end().get()).unwrap();

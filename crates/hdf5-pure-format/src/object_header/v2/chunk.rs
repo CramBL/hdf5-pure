@@ -249,7 +249,7 @@ impl<'a> ObjectHeaderChunkFrame<'a> {
         Ok(ObjectHeaderChunk::new(
             allocation,
             FileRegion::new(FileRange::new(start, records.len().to_u64())?, records)?,
-            Some(self.layout),
+            Some(self),
         ))
     }
 

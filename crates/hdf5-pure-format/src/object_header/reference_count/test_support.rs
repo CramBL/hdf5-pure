@@ -44,7 +44,7 @@ pub(super) fn observe(
             let chunk = ObjectHeaderChunk::new(
                 shift(chunk.allocation()),
                 FileRegion::new(shift(chunk.records().range()), chunk.records().bytes()).unwrap(),
-                chunk.v2_layout(),
+                chunk.v2_frame(),
             );
             if error.is_none() {
                 error = observer.observe(chunk).err();
