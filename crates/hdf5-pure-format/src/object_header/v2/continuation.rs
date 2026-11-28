@@ -2,6 +2,7 @@ use crate::address::StoredAddress;
 use crate::bytes::ByteCursor;
 use crate::codec::{DecodePrefix, Parsed};
 use crate::error::FormatError;
+use crate::object_header::{BorrowedBody, TypedBody};
 use crate::width::FormatWidths;
 
 /// The stored address and byte length of an object header continuation block.
@@ -19,38 +20,65 @@ pub struct ObjectHeaderContinuation {
 }
 
 impl ObjectHeaderContinuation {
-    /// Parses the continuation address and length at the start of `body` and returns them with
-    /// the number of bytes read.
+    /// Decodes the continuation address and length from the start of `body`.
     ///
-    /// `widths` are the address and length widths from the superblock, and the number of bytes
-    /// read is their sum. Reads both fields as one region before interpreting the address.
-    /// Ignores any bytes after the length field.
+    /// `widths` are the offset and length widths from the superblock, and the value occupies their
+    /// sum. Decoding a record body retains the bytes after the length field as the tail of the
+    /// [`TypedBody`]. Decoding a standalone object requires the value to end at the last byte.
     ///
     /// # Errors
     ///
-    /// Returns [`FormatError::UnexpectedEof`] if `body` is shorter than the sum of the offset
-    /// and length widths. Reports that sum as `expected` and `body.len()` as `available`.
-    /// Returns [`FormatError::UndefinedContinuationAddress`] if both fields are present and
-    /// the address is undefined at the offset width.
+    /// Returns [`FormatError::UnexpectedEof`] if `body` is shorter than the sum of the widths,
+    /// [`FormatError::UndefinedContinuationAddress`] if the address is undefined at the offset
+    /// width, and [`FormatError::TrailingMetadataBytes`] if bytes follow the length field in a
+    /// [`BodyOrigin::ExactObject`] body.
     ///
     /// # Examples
     ///
-    /// Reads a two-byte address followed by a four-byte length.
+    /// Decodes the body of a version 2 message record, a two-byte address and a four-byte length
+    /// followed by two bytes of its allocation:
+    ///
+    /// ```
+    /// use hdf5_pure_format::__private::{
+    ///     FormatWidths, MessageRecordLayout, ObjectHeaderContinuation,
+    /// };
+    ///
+    /// let widths = FormatWidths::from_sizes(2, 4)?;
+    /// let region = [0x10, 8, 0, 0, 0x34, 0x12, 0x00, 0x1a, 1, 0, 0xa5, 0xa5];
+    /// let record = MessageRecordLayout::PLAIN
+    ///     .next_message(&region, 0)?
+    ///     .expect("the region holds one record");
+    /// let continuation = ObjectHeaderContinuation::decode(record.body_with_origin(), widths)?;
+    /// assert_eq!(continuation.value().address().get(), 0x1234);
+    /// assert_eq!(continuation.value().length(), 0x0001_1a00);
+    /// assert_eq!(continuation.tail(), [0xa5, 0xa5]);
+    /// # Ok::<(), hdf5_pure_format::FormatError>(())
+    /// ```
+    ///
+    /// A standalone object must end with the length field:
     ///
     /// ```
     /// use hdf5_pure_format::FormatError;
-    /// use hdf5_pure_format::__private::{FormatWidths, ObjectHeaderContinuation};
+    /// use hdf5_pure_format::__private::{BorrowedBody, FormatWidths, ObjectHeaderContinuation};
     ///
     /// let widths = FormatWidths::from_sizes(2, 4)?;
-    /// let body = [0x34, 0x12, 0x00, 0x1a, 1, 0, 0xa5];
-    /// let (continuation, consumed) = ObjectHeaderContinuation::parse_prefix(&body, widths)?;
-    /// assert_eq!(continuation.address().get(), 0x1234);
-    /// assert_eq!(continuation.length(), 0x0001_1a00);
-    /// assert_eq!(&body[consumed..], &[0xa5]);
+    /// let body = BorrowedBody::exact_object(&[0x34, 0x12, 0x00, 0x1a, 1, 0, 0xa5]);
+    /// assert_eq!(
+    ///     ObjectHeaderContinuation::decode(body, widths),
+    ///     Err(FormatError::TrailingMetadataBytes {
+    ///         consumed: 6,
+    ///         frame_len: 7,
+    ///     })
+    /// );
     /// # Ok::<(), FormatError>(())
     /// ```
-    pub fn parse_prefix(body: &[u8], widths: FormatWidths) -> Result<(Self, usize), FormatError> {
-        Ok(Self::decode_prefix(body, widths)?.into_parts())
+    ///
+    /// [`BodyOrigin::ExactObject`]: crate::object_header::BodyOrigin::ExactObject
+    pub fn decode<'a>(
+        body: BorrowedBody<'a>,
+        widths: FormatWidths,
+    ) -> Result<TypedBody<'a, Self>, FormatError> {
+        body.decode(widths)
     }
 
     /// Returns the address of the continuation block, relative to the base address.

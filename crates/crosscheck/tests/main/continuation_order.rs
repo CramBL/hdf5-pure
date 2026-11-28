@@ -369,9 +369,9 @@ fn referenced_blocks(
     )
     .filter(|record| record.msg_type() == MessageType::OBJECT_HEADER_CONTINUATION)
     .map(|record| {
-        ObjectHeaderContinuation::parse_prefix(record.body(), widths)
+        ObjectHeaderContinuation::decode(record.body_with_origin(), widths)
             .unwrap()
-            .0
+            .into_value()
     })
     .collect()
 }

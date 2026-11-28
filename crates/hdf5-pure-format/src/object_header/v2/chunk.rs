@@ -299,7 +299,7 @@ impl<'a> ChunkRecord<'a> {
     ///
     /// Returns [`FormatError::UnsupportedMessage`] if `record` is of a type this crate does not
     /// recognize and its flags mark it as one to reject under `context.access_mode`, and the errors
-    /// [`ObjectHeaderContinuation::parse_prefix`] returns for a continuation message.
+    /// [`ObjectHeaderContinuation::decode`] returns for a continuation message.
     fn classify(context: ParseContext, record: MessageRecord<'a>) -> Result<Self, FormatError> {
         if let Some(id) = record.msg_type().unknown_id()
             && record.flags().must_be_understood(context.access_mode)
@@ -313,7 +313,7 @@ impl<'a> ChunkRecord<'a> {
                 // `MetadataSource` can read a continuation block past 4 GiB on a
                 // 32-bit host.
                 Self::Continuation(
-                    ObjectHeaderContinuation::decode_prefix(record.body(), context.widths)?
+                    ObjectHeaderContinuation::decode(record.body_with_origin(), context.widths)?
                         .into_value(),
                 )
             }

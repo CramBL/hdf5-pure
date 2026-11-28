@@ -3007,7 +3007,8 @@ fn walk_messages(
     let mut msg_start = 0;
     while let Some(record) = layout.next_message(chunk, msg_start)? {
         if record.msg_type() == MessageType::OBJECT_HEADER_CONTINUATION {
-            let (continuation, _) = ObjectHeaderContinuation::parse_prefix(record.body(), widths)?;
+            let continuation =
+                ObjectHeaderContinuation::decode(record.body_with_origin(), widths)?.into_value();
             continuations.push((
                 continuation.address().get(),
                 continuation.length().to_usize()?,

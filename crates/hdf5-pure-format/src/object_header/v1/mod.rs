@@ -13,7 +13,7 @@ use super::ObjectHeaderVersion;
 use super::context::ParseContext;
 use crate::address::BaseAddress;
 use crate::address::BaseAddressExt;
-use crate::codec::{self, DecodeFrame, DecodePrefix};
+use crate::codec::{self, DecodeFrame};
 use crate::convert::Narrow;
 use crate::error::FormatError;
 use crate::message_type::MessageType;
@@ -170,7 +170,7 @@ impl HeaderCollector<'_, '_> {
     ///
     /// Returns [`FormatError::UnsupportedMessage`] if `record` is of a type this crate does not
     /// recognize and its flags mark it as one to reject under the access mode of the context, and
-    /// the errors [`ObjectHeaderContinuation::parse_prefix`] and [`Traversal::admit`] return.
+    /// the errors [`ObjectHeaderContinuation::decode`] and [`Traversal::admit`] return.
     fn ingest(
         &mut self,
         record: MessageRecord<'_>,
@@ -183,7 +183,7 @@ impl HeaderCollector<'_, '_> {
         }
         let continuation = if record.msg_type() == MessageType::OBJECT_HEADER_CONTINUATION {
             Some(
-                ObjectHeaderContinuation::decode_prefix(record.body(), self.context.widths)?
+                ObjectHeaderContinuation::decode(record.body_with_origin(), self.context.widths)?
                     .into_value(),
             )
         } else {

@@ -181,8 +181,9 @@ pub fn header_extents(
             if record.msg_type() != MessageType::OBJECT_HEADER_CONTINUATION {
                 continue;
             }
-            let (continuation, _) =
-                ObjectHeaderContinuation::parse_prefix(record.body(), widths).unwrap();
+            let continuation = ObjectHeaderContinuation::decode(record.body_with_origin(), widths)
+                .unwrap()
+                .into_value();
             let at = file.resolve_address(continuation.address()).unwrap();
             assert!(seen.insert(at), "header continuation cycle at {at:?}");
             let len = continuation.length();

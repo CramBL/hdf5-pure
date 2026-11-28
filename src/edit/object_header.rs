@@ -5,6 +5,7 @@ use std::collections::VecDeque;
 use hdf5_pure_core::__private::FileRange;
 use hdf5_pure_core::__private::NonZeroByteLength;
 use hdf5_pure_core::PhysicalAddress;
+use hdf5_pure_format::__private::BorrowedBody;
 use hdf5_pure_format::__private::LayoutVersion;
 use hdf5_pure_format::__private::MessageBody;
 use hdf5_pure_format::__private::MessageRecord;
@@ -337,9 +338,15 @@ impl ExtensionAllocations {
         ))?;
         let region = chunk.records().bytes();
         let mut start = 0;
-        while let Some((kind, body, end)) = next_record(layout, region, start)? {
-            if kind == MessageType::OBJECT_HEADER_CONTINUATION {
-                ContinuationChunk::parse_span(&region[body..end], base, self.widths, file_len)?;
+        while let Some(record) = layout.next_message(region, start).map_err(record_error)? {
+            start = record.range().end;
+            if record.msg_type() == MessageType::OBJECT_HEADER_CONTINUATION {
+                ContinuationChunk::parse_span(
+                    record.body_with_origin(),
+                    base,
+                    self.widths,
+                    file_len,
+                )?;
                 self.count += 1;
                 if self.count > MAX_OH_CHUNKS {
                     return Err(Error::EditUnsupported(
@@ -347,7 +354,6 @@ impl ExtensionAllocations {
                     ));
                 }
             }
-            start = end;
         }
         self.ranges.push(chunk.allocation())
     }
@@ -630,10 +636,11 @@ fn visit_oh_chunks<S: Source + ?Sized>(
         let props = chunk.props();
         let layout = props.layout;
         let (region, mut p) = chunk.message_region();
-        while let Some((msg_type, body, body_end)) = next_record(layout, region, p)? {
-            if msg_type == MessageType::OBJECT_HEADER_CONTINUATION {
+        while let Some(record) = layout.next_message(region, p).map_err(record_error)? {
+            p = record.range().end;
+            if record.msg_type() == MessageType::OBJECT_HEADER_CONTINUATION {
                 pending.push_back(ContinuationChunk::parse(
-                    &region[body..body_end],
+                    record.body_with_origin(),
                     base,
                     widths,
                     props,
@@ -646,7 +653,6 @@ fn visit_oh_chunks<S: Source + ?Sized>(
                     ));
                 }
             }
-            p = body_end;
         }
         visit(chunk)?;
         let Some(next) = pending.pop_front() else {
@@ -676,7 +682,7 @@ impl ContinuationChunk {
     /// Returns [`Error::EditUnsupported`] if `body` is truncated or the block is out of bounds.
     /// Returns [`Error::Format`] for an undefined address or address-conversion overflow.
     fn parse(
-        body: &[u8],
+        body: BorrowedBody<'_>,
         base: AddressContext,
         widths: FormatWidths,
         props: ObjectHeaderPrefix,
@@ -695,13 +701,13 @@ impl ContinuationChunk {
     /// Returns [`Error::EditUnsupported`] if `body` is truncated or the block is out of bounds.
     /// Returns [`Error::Format`] for an undefined address or address-conversion overflow.
     fn parse_span(
-        body: &[u8],
+        body: BorrowedBody<'_>,
         base: AddressContext,
         widths: FormatWidths,
         file_len: u64,
     ) -> Result<FileRange, Error> {
-        let continuation = match ObjectHeaderContinuation::parse_prefix(body, widths) {
-            Ok((continuation, _)) => continuation,
+        let continuation = match ObjectHeaderContinuation::decode(body, widths) {
+            Ok(continuation) => continuation.into_value(),
             Err(FormatError::UnexpectedEof { .. }) => {
                 return Err(Error::EditUnsupported("malformed continuation message"));
             }
