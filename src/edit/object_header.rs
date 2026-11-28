@@ -15,6 +15,7 @@ use hdf5_pure_format::__private::ObjectHeaderAllocationGeometry;
 use hdf5_pure_format::__private::ObjectHeaderChunk;
 use hdf5_pure_format::__private::ObjectHeaderChunkFrame;
 use hdf5_pure_format::__private::ObjectHeaderContinuation;
+use hdf5_pure_format::__private::ObjectHeaderRootChunk;
 use hdf5_pure_format::__private::RecordSplice;
 use hdf5_pure_format::__private::{ObjectHeaderPrefix, ParsedObjectHeaderPrefix};
 use hdf5_pure_space::__private::AllocationClass;
@@ -534,19 +535,20 @@ fn read_oh_chunk0<S: Source + ?Sized>(src: &S, addr: PhysicalAddress) -> Result<
         .to_usize()?;
     let prefix = src.read_metadata_at(addr.get(), window)?;
     let (region, props) = oh_region_at(&prefix, addr, PhysicalAddress::new(file_len))?;
-    let rs = region.start().get();
-    let re = region.end().get();
-    // `re >= rs > addr`, so both differences are non-negative, and `oh_region_at`
-    // has checked that the 4-byte checksum past `re` is present.
-    let len = (re - addr.get()).to_usize()?;
-    let span = FileRange::new(addr, re - addr.get() + OBJECT_HEADER_CHECKSUM_SIZE.to_u64())?;
+    // `region` ends after `addr`, and `oh_region_at` has checked that the 4-byte
+    // checksum past its end is present.
+    let span = FileRange::new(
+        addr,
+        region.end().get() - addr.get() + OBJECT_HEADER_CHECKSUM_SIZE.to_u64(),
+    )?;
     let mut buf = src.read_metadata_at(addr.get(), span.length().to_usize()?)?;
-    hdf5_pure_format::__private::verify_trailing(&buf)?;
-    buf.truncate(len);
+    let (root, _) = ObjectHeaderRootChunk::parse_prefix(&buf)?;
+    let records = root.frame().records_range();
+    buf.truncate(records.end);
     Ok(OhChunk {
         span,
         buf,
-        messages_start: (rs - addr.get()).to_usize()?,
+        messages_start: records.start,
         props,
     })
 }

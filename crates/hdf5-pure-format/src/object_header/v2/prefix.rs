@@ -134,7 +134,7 @@ impl ParsedObjectHeaderPrefix {
     ///
     /// Returns [`FormatError::OffsetOverflow`] if the length exceeds `u64`, and
     /// [`FormatError::ValueTooLargeForPlatform`] if it exceeds `usize` on this host.
-    pub(super) fn chunk0_len(&self) -> Result<usize, FormatError> {
+    pub fn chunk0_len(&self) -> Result<usize, FormatError> {
         self.consumed
             .to_u64()
             .checked_add(self.chunk0_size)
