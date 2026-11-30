@@ -16,6 +16,7 @@ use crate::bytes::ByteCursor;
 use crate::codec::{DecodePrefix, Parsed, Sealed};
 use crate::error::FormatError;
 use crate::message_type::MessageType;
+use crate::object_header::OwnedBody;
 use crate::width::FormatWidths;
 use crate::width::OffsetWidth;
 
@@ -306,14 +307,21 @@ pub fn encode_sohm_ref(heap_id: &[u8; FHEAP_ID_LEN]) -> Vec<u8> {
 /// A reference locates the message in another object header or in the shared message heap, so
 /// resolving it reads past the message body. A parser that may meet a reference takes a resolver.
 pub trait SharedResolver {
-    /// Resolves `reference`, the body of a shared message, into the bytes of the
-    /// `target`-typed message it refers to.
+    /// Resolves `reference`, the body of a shared message, into the body of the `target`-typed
+    /// message it refers to.
+    ///
+    /// An implementation returns the body with the origin of the message: a message in another
+    /// object header has [`BodyOrigin::ObjectHeaderRecord`] with that header's version, and a
+    /// message in the shared-message heap has [`BodyOrigin::ExactObject`].
     ///
     /// # Errors
     ///
     /// An implementation returns an error if `reference` is malformed or the read of the message
     /// fails.
-    fn resolve(&self, reference: &[u8], target: MessageType) -> Result<Vec<u8>, FormatError>;
+    ///
+    /// [`BodyOrigin::ObjectHeaderRecord`]: crate::object_header::BodyOrigin::ObjectHeaderRecord
+    /// [`BodyOrigin::ExactObject`]: crate::object_header::BodyOrigin::ExactObject
+    fn resolve(&self, reference: &[u8], target: MessageType) -> Result<OwnedBody, FormatError>;
 
     /// Returns the object header address `reference` names, without reading the object there,
     /// or `None` for a reference into the shared-message heap.
@@ -337,7 +345,7 @@ pub trait SharedResolver {
 pub(crate) struct Unresolvable;
 
 impl SharedResolver for Unresolvable {
-    fn resolve(&self, _reference: &[u8], target: MessageType) -> Result<Vec<u8>, FormatError> {
+    fn resolve(&self, _reference: &[u8], target: MessageType) -> Result<OwnedBody, FormatError> {
         Err(FormatError::UnresolvedSharedMessage(target.to_u16()))
     }
 

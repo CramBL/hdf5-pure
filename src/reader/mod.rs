@@ -1,6 +1,5 @@
 //! Reading API: File, Dataset, and Group handles for reading HDF5 files.
 
-use std::borrow::Cow;
 use std::collections::HashMap;
 use std::io::{Read, Seek, SeekFrom};
 use std::num::{NonZeroU64, NonZeroUsize};
@@ -10,6 +9,8 @@ use std::sync::{Arc, Mutex, PoisonError, RwLock};
 
 use hdf5_pure_core::__private::ElementCount;
 use hdf5_pure_core::PhysicalAddress;
+use hdf5_pure_format::__private::BorrowedBody;
+use hdf5_pure_format::__private::DataspaceRecord;
 use hdf5_pure_format::__private::DecodedDatatype;
 use hdf5_pure_format::__private::GroupInfo;
 use hdf5_pure_format::__private::GroupLinkStorage;
@@ -98,6 +99,7 @@ use crate::page_publication_failure::PagePublicationFailure;
 use crate::read_region::{ReadRegion, RegionRequest};
 use crate::read_spec::{RawReadSpec, RawReadStorage};
 use crate::shared_message;
+use crate::shared_message::ResolvedBody;
 use crate::shared_message::SharedResolver;
 use crate::shared_message::SourceResolver;
 use crate::source;
@@ -2069,8 +2071,11 @@ impl FileInner {
     /// Returns [`Error::MissingMessage`] if `header` has no Datatype message, and [`Error::Format`]
     /// if the message does not parse.
     fn header_datatype(&self, header: &ObjectHeader) -> Result<DecodedDatatype, Error> {
-        let message = find_message(header, MessageType::DATATYPE)?;
-        Ok(DecodedDatatype::from_record(&self.message_body(message)?)?)
+        Ok(self
+            .message_body(find_message_body(header, MessageType::DATATYPE)?)?
+            .as_body()
+            .decode::<DecodedDatatype>(())?
+            .into_value())
     }
 
     fn parse_header(&self, address: u64) -> Result<ObjectHeader, FormatError> {
@@ -2201,17 +2206,16 @@ impl FileInner {
     /// Propagates source read and Group Info parsing errors.
     fn group_info_of(&self, header: &ObjectHeader) -> Result<GroupInfo, Error> {
         let mut messages = header
-            .messages
-            .iter()
-            .filter(|message| message.msg_type == MessageType::GROUP_INFO);
-        let Some(message) = messages.next() else {
+            .message_bodies()
+            .filter(|(message, _)| message.msg_type == MessageType::GROUP_INFO);
+        let Some(entry) = messages.next() else {
             return Ok(GroupInfo::DEFAULT);
         };
         if messages.next().is_some() {
             return Err(FormatError::DuplicateGroupInfo.into());
         }
         Ok(LinkPhaseChange::stored_group_info(
-            &self.message_body(message)?,
+            self.message_body(entry)?.as_body().bytes(),
             header.version,
         )?)
     }
@@ -2226,10 +2230,9 @@ impl FileInner {
     fn group_link_storage(&self, header: &ObjectHeader) -> Result<GroupLinkStorage, Error> {
         let widths = self.widths;
         let compact = LinkInfoMessage::compact(widths.offsets, None, false);
-        if let Some(message) = header
-            .messages
-            .iter()
-            .find(|message| message.msg_type == MessageType::SYMBOL_TABLE)
+        if let Some(entry) = header
+            .message_bodies()
+            .find(|(message, _)| message.msg_type == MessageType::SYMBOL_TABLE)
         {
             if header.messages.iter().any(|message| {
                 matches!(
@@ -2242,7 +2245,7 @@ impl FileInner {
                 ));
             }
             let symbol_table = SymbolTableMessage::parse_with_offset_width(
-                &self.message_body(message)?,
+                self.message_body(entry)?.as_body().bytes(),
                 widths.offsets,
             )?;
             let links = self
@@ -2266,16 +2269,17 @@ impl FileInner {
         }
         let mut links = Vec::new();
         let mut storage = None;
-        for message in &header.messages {
-            match message.msg_type {
+        for entry in header.message_bodies() {
+            match entry.0.msg_type {
                 MessageType::LINK_INFO => {
                     if storage.is_some() {
                         return Err(Error::RepackUnsupported(
                             "a group has repeated link-info messages".into(),
                         ));
                     }
-                    let bytes = self.message_body(message)?;
-                    let info = LinkInfoMessage::parse_with_offset_width(&bytes, widths.offsets)
+                    let body = self.message_body(entry)?;
+                    let bytes = body.as_body().bytes();
+                    let info = LinkInfoMessage::parse_with_offset_width(bytes, widths.offsets)
                         .map_err(|error| repack_link_error(error.into()))?;
                     if header.version != ObjectHeaderVersion::One
                         && info.encoded_size() != bytes.len()
@@ -2285,11 +2289,12 @@ impl FileInner {
                     storage = Some(GroupLinkStorage::from_info(&info).map_err(repack_link_error)?);
                 }
                 MessageType::LINK => {
-                    let bytes = self.message_body(message)?;
+                    let body = self.message_body(entry)?;
+                    let bytes = body.as_body().bytes();
                     let link = if header.version == ObjectHeaderVersion::One {
-                        OwnedLink::parse_prefix(&bytes, widths.offsets).map(|(link, _)| link)
+                        OwnedLink::parse_prefix(bytes, widths.offsets).map(|(link, _)| link)
                     } else {
-                        OwnedLink::parse(&bytes, widths.offsets)
+                        OwnedLink::parse(bytes, widths.offsets)
                     }
                     .map_err(repack_link_error)?;
                     links.push(link);
@@ -2322,11 +2327,13 @@ impl FileInner {
                     error => error,
                 })?;
         } else {
-            for message in &header.messages {
-                if message.msg_type == MessageType::FILTER_PIPELINE
-                    && !crate::filter_pipeline::parse_filter_pipeline(&self.message_body(message)?)?
-                        .filters()
-                        .is_empty()
+            for entry in header.message_bodies() {
+                if entry.0.msg_type == MessageType::FILTER_PIPELINE
+                    && !crate::filter_pipeline::parse_filter_pipeline(
+                        self.message_body(entry)?.as_body().bytes(),
+                    )?
+                    .filters()
+                    .is_empty()
                 {
                     return Err(Error::RepackUnsupported(
                         "a compact group's link filters cannot be reproduced".into(),
@@ -2403,19 +2410,22 @@ impl FileInner {
         }
     }
 
-    /// Returns message bytes, resolving shared references through the opened source.
+    /// Returns the body of a header message, resolving a shared reference through the opened
+    /// source.
     ///
-    /// Borrows inline content and returns owned content for shared references.
+    /// Borrows an inline body, and for a shared reference returns an owned body with the origin of
+    /// its target: a record in another object header, or an exact object in the shared-message
+    /// heap.
     ///
     /// # Errors
     ///
     /// Returns [`Error::Format`] if the reference or target message cannot be read.
     fn message_body<'m>(
         &self,
-        msg: &'m crate::object_header::HeaderMessage,
-    ) -> Result<Cow<'m, [u8]>, Error> {
+        (msg, body): (&HeaderMessage, BorrowedBody<'m>),
+    ) -> Result<ResolvedBody<'m>, Error> {
         if !msg.flags.is_shared() {
-            return Ok(Cow::Borrowed(&msg.data));
+            return Ok(ResolvedBody::Inline(body));
         }
         let resolved = self.with_opened_source(|source| {
             SourceResolver::with_resident(
@@ -2424,9 +2434,9 @@ impl FileInner {
                 self.widths,
                 self.sohm_table.as_deref(),
             )?
-            .resolve(&msg.data, msg.msg_type)
+            .resolve(body.bytes(), msg.msg_type)
         })?;
-        Ok(Cow::Owned(resolved))
+        Ok(ResolvedBody::Shared(resolved))
     }
 
     /// Returns the object-header address a *shared* header message refers to, as the message
@@ -4999,11 +5009,12 @@ impl Group {
         if let Some(count) = hdr.reference_count {
             return Ok(count);
         }
-        let Ok(msg) = find_message(&hdr, MessageType::OBJECT_REFERENCE_COUNT) else {
+        let Ok(entry) = find_message_body(&hdr, MessageType::OBJECT_REFERENCE_COUNT) else {
             return Ok(1);
         };
         // version(1) + count(4).
-        let body = self.file.message_body(msg)?;
+        let resolved = self.file.message_body(entry)?;
+        let body = resolved.as_body().bytes();
         if body.len() < 5 {
             return Err(Error::Format(FormatError::UnexpectedEof {
                 expected: 5,
@@ -5785,16 +5796,15 @@ impl DatasetFilterPipelineSource<'_> {
     pub(crate) fn read(
         &self,
     ) -> Result<Option<(FilterPipeline, RetainedFilterPipeline<'_>)>, Error> {
-        let Some(message) = self
+        let Some(entry) = self
             .state
             .header
-            .messages
-            .iter()
-            .find(|message| message.msg_type == MessageType::FILTER_PIPELINE)
+            .message_bodies()
+            .find(|(message, _)| message.msg_type == MessageType::FILTER_PIPELINE)
         else {
             return Ok(None);
         };
-        let body = self.file.message_body(message)?;
+        let body = self.file.message_body(entry)?.into_bytes();
         Ok(Some(RetainedFilterPipeline::parse(body)?))
     }
 }
@@ -7296,23 +7306,14 @@ the same commit to replace it",
     /// [spec]: https://support.hdfgroup.org/documentation/hdf5/latest/_f_m_t4.html#subsubsec_fmt4_dataobject_hdr_msg_fvmessage
     pub fn fill_time(&self) -> Result<FillTime, Error> {
         let state = self.resolved()?;
-        let msg = state
-            .header
-            .messages
-            .iter()
-            .find(|m| m.msg_type == MessageType::FILL_VALUE)
-            .or_else(|| {
-                state
-                    .header
-                    .messages
-                    .iter()
-                    .find(|m| m.msg_type == MessageType::FILL_VALUE_OLD)
-            });
-        let Some(m) = msg else {
+        let Ok(entry) = find_message_body(&state.header, MessageType::FILL_VALUE)
+            .or_else(|_| find_message_body(&state.header, MessageType::FILL_VALUE_OLD))
+        else {
             return Ok(FillTime::IfSet);
         };
-        let body = self.file.message_body(m)?;
-        let view = FillValueView::parse(m.msg_type, &body)?;
+        let msg_type = entry.0.msg_type;
+        let body = self.file.message_body(entry)?;
+        let view = FillValueView::parse(msg_type, body.as_body().bytes())?;
         Ok(view.fill_time())
     }
 
@@ -7323,23 +7324,14 @@ the same commit to replace it",
     /// Returns [`Error::Format`] if the Fill Value message is malformed.
     pub(crate) fn fill_value_message(&self) -> Result<Option<FillValueMessage>, Error> {
         let state = self.resolved()?;
-        let msg = state
-            .header
-            .messages
-            .iter()
-            .find(|m| m.msg_type == MessageType::FILL_VALUE)
-            .or_else(|| {
-                state
-                    .header
-                    .messages
-                    .iter()
-                    .find(|m| m.msg_type == MessageType::FILL_VALUE_OLD)
-            });
-        let Some(m) = msg else {
+        let Ok(entry) = find_message_body(&state.header, MessageType::FILL_VALUE)
+            .or_else(|_| find_message_body(&state.header, MessageType::FILL_VALUE_OLD))
+        else {
             return Ok(None);
         };
-        let body = self.file.message_body(m)?;
-        let view = FillValueView::parse(m.msg_type, &body)?;
+        let msg_type = entry.0.msg_type;
+        let body = self.file.message_body(entry)?;
+        let view = FillValueView::parse(msg_type, body.as_body().bytes())?;
         Ok(Some(view.to_owned()))
     }
 
@@ -7921,11 +7913,12 @@ the same commit to replace it",
 
     pub(crate) fn dataspace(&self) -> Result<Dataspace, Error> {
         let state = self.resolved()?;
-        let msg = find_message(&state.header, MessageType::DATASPACE)?;
-        Ok(Dataspace::from_record(
-            &self.file.message_body(msg)?,
+        let entry = find_message_body(&state.header, MessageType::DATASPACE)?;
+        Ok(DataspaceRecord::decode(
+            self.file.message_body(entry)?.as_body(),
             self.file.widths.lengths,
-        )?)
+        )?
+        .into_shape())
     }
 
     pub(crate) fn data_layout(&self) -> Result<DataLayout, Error> {
@@ -8610,6 +8603,21 @@ fn find_message(
         .messages
         .iter()
         .find(|m| m.msg_type == msg_type)
+        .ok_or(Error::MissingMessage(msg_type))
+}
+
+/// Returns the first `msg_type` message of `header` with its body.
+///
+/// # Errors
+///
+/// Returns [`Error::MissingMessage`] if the header has none.
+fn find_message_body(
+    header: &ObjectHeader,
+    msg_type: MessageType,
+) -> Result<(&HeaderMessage, BorrowedBody<'_>), Error> {
+    header
+        .message_bodies()
+        .find(|(m, _)| m.msg_type == msg_type)
         .ok_or(Error::MissingMessage(msg_type))
 }
 

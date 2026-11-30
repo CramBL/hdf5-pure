@@ -3,12 +3,13 @@
 //! Readers resolve references to object headers or objects in shared-message heaps.
 //! Resolving a heap reference requires the file's shared-message table.
 
-#[cfg(not(feature = "std"))]
-use alloc::vec::Vec;
+use alloc::borrow::Cow;
 
+use hdf5_pure_format::__private::BorrowedBody;
 pub use hdf5_pure_format::__private::DatatypeLocation;
 use hdf5_pure_format::__private::DecodePrefix;
 pub use hdf5_pure_format::__private::FHEAP_ID_LEN;
+use hdf5_pure_format::__private::OwnedBody;
 pub use hdf5_pure_format::__private::SharedLocation;
 pub use hdf5_pure_format::__private::SharedMessageRef;
 pub use hdf5_pure_format::__private::SharedResolver;
@@ -34,6 +35,33 @@ use crate::source::PhysicalSource;
 use crate::source::SourceMetadata;
 use crate::source::StoredBytes;
 use crate::width::FormatWidths;
+
+/// The body of a header message, borrowed from its record or owned after resolving a shared
+/// reference.
+pub(crate) enum ResolvedBody<'a> {
+    /// The body stored in the message's own record.
+    Inline(BorrowedBody<'a>),
+    /// The body of the message a shared reference refers to.
+    Shared(OwnedBody),
+}
+
+impl<'a> ResolvedBody<'a> {
+    /// Borrows the body with its origin.
+    pub(crate) fn as_body(&self) -> BorrowedBody<'_> {
+        match self {
+            Self::Inline(body) => *body,
+            Self::Shared(body) => body.as_body(),
+        }
+    }
+
+    /// Returns every byte of the body, borrowed for an inline body and owned for a resolved one.
+    pub(crate) fn into_bytes(self) -> Cow<'a, [u8]> {
+        match self {
+            Self::Inline(body) => Cow::Borrowed(body.bytes()),
+            Self::Shared(body) => Cow::Owned(body.into_bytes()),
+        }
+    }
+}
 
 /// Resolves shared messages by borrowing the resident image at stored addresses.
 pub(crate) struct StoredResolver<'a> {
@@ -65,7 +93,7 @@ impl<'a> StoredResolver<'a> {
 }
 
 impl SharedResolver for StoredResolver<'_> {
-    fn resolve(&self, reference: &[u8], target: MessageType) -> Result<Vec<u8>, FormatError> {
+    fn resolve(&self, reference: &[u8], target: MessageType) -> Result<OwnedBody, FormatError> {
         let Self {
             source,
             access_mode,
@@ -85,7 +113,8 @@ impl SharedResolver for StoredResolver<'_> {
                     target,
                     &id,
                     widths,
-                );
+                )
+                .map(OwnedBody::exact_object);
             }
             SharedLocation::ObjectHeader(addr) => addr,
         };
@@ -158,7 +187,7 @@ impl<'a, S: OriginalSource + ?Sized> SourceResolver<'a, S> {
 }
 
 impl<S: OriginalSource + ?Sized> SharedResolver for SourceResolver<'_, S> {
-    fn resolve(&self, reference: &[u8], target: MessageType) -> Result<Vec<u8>, FormatError> {
+    fn resolve(&self, reference: &[u8], target: MessageType) -> Result<OwnedBody, FormatError> {
         let Self {
             source,
             resident,
@@ -184,7 +213,8 @@ impl<S: OriginalSource + ?Sized> SharedResolver for SourceResolver<'_, S> {
                     target,
                     &id,
                     widths,
-                );
+                )
+                .map(OwnedBody::exact_object);
             }
             SharedLocation::ObjectHeader(address) => address,
         };
@@ -204,7 +234,8 @@ impl<S: OriginalSource + ?Sized> SharedResolver for SourceResolver<'_, S> {
     }
 }
 
-/// Returns the first inline message of `target_msg_type` in the target header.
+/// Copies the record body of the first inline message of `target_msg_type` in the target header,
+/// origin included.
 ///
 /// # Errors
 ///
@@ -214,12 +245,11 @@ fn select_shared_message(
     target_header: &ObjectHeader,
     target_msg_type: MessageType,
     object_header_address: u64,
-) -> Result<Vec<u8>, FormatError> {
+) -> Result<OwnedBody, FormatError> {
     target_header
-        .messages
-        .iter()
-        .find(|msg| msg.msg_type == target_msg_type && !msg.flags.is_shared())
-        .map(|msg| msg.data.clone())
+        .message_bodies()
+        .find(|(msg, _)| msg.msg_type == target_msg_type && !msg.flags.is_shared())
+        .map(|(_, body)| body.to_owned_body())
         .ok_or(FormatError::SharedMessageMissing {
             object_header_address,
             message_type: target_msg_type.to_u16(),
@@ -232,13 +262,29 @@ mod tests {
     use hdf5_pure_format::__private::ObjectHeaderVersion;
 
     #[cfg(feature = "std")]
+    use hdf5_pure_format::__private::{
+        BodyOrigin, DataspaceRecord, SohmIndexHeader, SohmIndexKind,
+    };
+    #[cfg(feature = "std")]
     use rstest::rstest;
+    #[cfg(feature = "std")]
+    use test_util::attribute;
+    #[cfg(feature = "std")]
+    use test_util::dataspace;
+    #[cfg(feature = "std")]
+    use test_util::datatype;
+    #[cfg(feature = "std")]
+    use test_util::fractal_heap;
     #[cfg(feature = "std")]
     use test_util::object_header::Message;
     #[cfg(feature = "std")]
     use test_util::object_header::MessageType as RecordType;
     #[cfg(feature = "std")]
+    use test_util::object_header::v1;
+    #[cfg(feature = "std")]
     use test_util::object_header::v2;
+    #[cfg(feature = "std")]
+    use test_util::widths::Widths;
 
     use super::*;
     #[cfg(feature = "std")]
@@ -251,6 +297,10 @@ mod tests {
     use crate::address::BaseAddressExt;
     #[cfg(feature = "std")]
     use crate::address::StoredAddressExt;
+    #[cfg(feature = "std")]
+    use crate::attribute::AttributeMessage;
+    #[cfg(feature = "std")]
+    use crate::dataspace::{Dataspace, DataspaceType, MaxExtent};
     use crate::message_flags::MessageFlags;
     use crate::object_header::HeaderMessage;
     #[cfg(feature = "std")]
@@ -258,6 +308,8 @@ mod tests {
     use crate::source;
     #[cfg(feature = "std")]
     use crate::source::BytesSource;
+    #[cfg(feature = "std")]
+    use crate::width::{LengthWidth, OffsetWidth};
 
     #[cfg(feature = "std")]
     #[derive(Clone, Copy, Debug)]
@@ -455,4 +507,182 @@ mod tests {
             }
         );
     }
+
+    #[cfg(feature = "std")]
+    #[rstest]
+    #[case::version_1(ObjectHeaderVersion::One)]
+    #[case::version_2(ObjectHeaderVersion::Two)]
+    fn a_target_from_an_object_header_keeps_the_header_version_and_its_record_tail(
+        #[case] version: ObjectHeaderVersion,
+        #[values(false, true)] streaming: bool,
+    ) {
+        let description = simple_dataspace();
+        let allocated = [description.as_slice(), &RECORD_TAIL].concat();
+        let image = image_with_target(version, &allocated);
+        let reference =
+            encode_committed_ref(StoredAddress::new(TARGET_ADDRESS), WIDTHS.offsets).unwrap();
+        let body = resolve(&image, None, &reference, streaming).unwrap();
+        assert_eq!(body.origin(), BodyOrigin::ObjectHeaderRecord { version });
+
+        let record = DataspaceRecord::decode(body.as_body(), WIDTHS.lengths).unwrap();
+        assert_eq!(
+            record.shape(),
+            &Dataspace::new(
+                DataspaceType::Simple,
+                vec![10, 10],
+                Some(vec![MaxExtent::Unlimited, MaxExtent::Unlimited]),
+            )
+            .unwrap()
+        );
+        assert_eq!(record.body().consumed(), description.len());
+        assert_eq!(record.body().tail(), RECORD_TAIL);
+        assert_eq!(body.into_bytes(), allocated);
+    }
+
+    #[cfg(feature = "std")]
+    #[rstest]
+    fn a_target_from_the_shared_message_heap_is_an_exact_object(
+        #[values(false, true)] streaming: bool,
+    ) {
+        let description = dataspace::scalar();
+        let (image, table, id) = heap_with_object(&description);
+        let body = resolve(&image, Some(&table), &encode_sohm_ref(&id), streaming).unwrap();
+        assert_eq!(body.origin(), BodyOrigin::ExactObject);
+        assert_eq!(body.into_bytes(), description);
+    }
+
+    #[cfg(feature = "std")]
+    #[rstest]
+    #[case::complete(&[], Ok(Dataspace::scalar()))]
+    #[case::trailing_bytes(&HEAP_TAIL, Err(FormatError::TrailingMetadataBytes {
+        consumed: 4,
+        frame_len: 4 + HEAP_TAIL.len(),
+    }))]
+    fn an_attribute_reads_a_heap_dataspace_that_ends_its_object(
+        #[case] tail: &[u8],
+        #[case] expected: Result<Dataspace, FormatError>,
+    ) {
+        let object = [dataspace::scalar().as_slice(), tail].concat();
+        let (image, table, id) = heap_with_object(&object);
+        let reference = encode_sohm_ref(&id);
+        let message = attribute::Attribute::new(
+            "scale",
+            &datatype::f64_le(),
+            &reference,
+            &2.5f64.to_le_bytes(),
+        )
+        .flags(attribute::Flags::SHARED_DATASPACE)
+        .build();
+        let resolver = StoredResolver::new(
+            source::zero_base_bytes(&image),
+            AccessMode::ReadOnly,
+            WIDTHS,
+            Some(&table),
+        );
+        assert_eq!(
+            AttributeMessage::parse_resolving_with_widths(&message, WIDTHS, &resolver)
+                .map(|attribute| attribute.dataspace),
+            expected
+        );
+    }
+
+    #[cfg(feature = "std")]
+    #[test]
+    fn a_resolved_body_owns_its_bytes_after_the_image_is_dropped() {
+        let allocated = [simple_dataspace().as_slice(), &RECORD_TAIL].concat();
+        let body = {
+            let image = image_with_target(ObjectHeaderVersion::Two, &allocated);
+            let reference =
+                encode_committed_ref(StoredAddress::new(TARGET_ADDRESS), WIDTHS.offsets).unwrap();
+            resolve(&image, None, &reference, false).unwrap()
+        };
+        assert_eq!(body.into_bytes(), allocated);
+    }
+
+    #[cfg(feature = "std")]
+    fn resolve(
+        image: &[u8],
+        sohm: Option<&SohmTable>,
+        reference: &[u8],
+        streaming: bool,
+    ) -> Result<OwnedBody, FormatError> {
+        if !streaming {
+            return StoredResolver::new(
+                source::zero_base_bytes(image),
+                AccessMode::ReadOnly,
+                WIDTHS,
+                sohm,
+            )
+            .resolve(reference, MessageType::DATASPACE);
+        }
+        let source = BytesSource::new(image);
+        let opened = OpenedSource::for_test(
+            &source,
+            AddressContext::from_effective_base(BaseAddress::new(0)),
+        );
+        SourceResolver::new(&opened, AccessMode::ReadOnly, WIDTHS, sohm)
+            .resolve(reference, MessageType::DATASPACE)
+    }
+
+    #[cfg(feature = "std")]
+    fn image_with_target(version: ObjectHeaderVersion, body: &[u8]) -> Vec<u8> {
+        let message = Message::new(RecordType::DATASPACE, body);
+        let header = match version {
+            ObjectHeaderVersion::One => v1::Header::new().message(message).build(),
+            ObjectHeaderVersion::Two => v2::Header::new().message(message).build(),
+        };
+        let mut image = vec![0; TARGET_ADDRESS as usize];
+        image.extend_from_slice(&header);
+        image
+    }
+
+    #[cfg(feature = "std")]
+    fn heap_with_object(object: &[u8]) -> (Vec<u8>, SohmTable, [u8; FHEAP_ID_LEN]) {
+        let image = fractal_heap::Header::new(256)
+            .heap_id_length(FHEAP_ID_LEN as u16)
+            .build(Widths::EIGHT);
+        let table = SohmTable {
+            indexes: vec![SohmIndexHeader {
+                message_type_flags: 1 << MessageType::DATASPACE.to_u16(),
+                min_message_size: 0,
+                list_max: 0,
+                btree_min: 0,
+                message_count: 0,
+                kind: SohmIndexKind::List,
+                index_address: None,
+                heap_address: Some(StoredAddress::new(0)),
+            }],
+        };
+        let id = fractal_heap::TinyId::new(FHEAP_ID_LEN as u16, object)
+            .unwrap()
+            .build()
+            .try_into()
+            .unwrap();
+        (image, table, id)
+    }
+
+    #[cfg(feature = "std")]
+    fn simple_dataspace() -> Vec<u8> {
+        dataspace::v1(
+            2,
+            dataspace::Flags::MAX_DIMS,
+            &[10, 10],
+            Some(&[u64::MAX, u64::MAX]),
+        )
+    }
+
+    #[cfg(feature = "std")]
+    const WIDTHS: FormatWidths = FormatWidths {
+        offsets: OffsetWidth::Eight,
+        lengths: LengthWidth::Eight,
+    };
+    #[cfg(feature = "std")]
+    const TARGET_ADDRESS: u64 = 64;
+    #[cfg(feature = "std")]
+    const RECORD_TAIL: [u8; 16] = [
+        0x01, 0x02, 0x00, 0x00, 0x14, 0x00, 0x00, 0x00, 0xff, 0xff, 0xff, 0xff, 0xa5, 0x5a, 0x00,
+        0x7e,
+    ];
+    #[cfg(feature = "std")]
+    const HEAP_TAIL: [u8; 3] = [0xa5, 0x5a, 0x7e];
 }

@@ -65,7 +65,33 @@ impl<'a> BorrowedBody<'a> {
     /// Returns the error of `T`'s decoder, [`FormatError::TrailingMetadataBytes`] if bytes
     /// follow the value in a standalone object, or [`FormatError::Internal`] if the decoder
     /// reports more bytes than the body holds.
-    pub(crate) fn decode<T>(self, context: T::Context) -> Result<TypedBody<'a, T>, FormatError>
+    ///
+    /// # Examples
+    ///
+    /// Decoding a shared message reference succeeds where it fills a standalone object, and fails
+    /// where another byte follows it:
+    ///
+    /// ```
+    /// use hdf5_pure_format::FormatError;
+    /// use hdf5_pure_format::__private::{
+    ///     BorrowedBody, FormatWidths, SharedMessageRef, encode_sohm_ref,
+    /// };
+    ///
+    /// let widths = FormatWidths::from_sizes(8, 8)?;
+    /// let mut object = encode_sohm_ref(&[0x11, 0x22, 0x33, 0x44, 0x55, 0x66, 0x77, 0x88]);
+    /// let reference = BorrowedBody::exact_object(&object).decode::<SharedMessageRef>(widths)?;
+    /// assert_eq!(reference.consumed(), 10);
+    /// object.push(0xa5);
+    /// assert_eq!(
+    ///     BorrowedBody::exact_object(&object).decode::<SharedMessageRef>(widths),
+    ///     Err(FormatError::TrailingMetadataBytes {
+    ///         consumed: 10,
+    ///         frame_len: 11,
+    ///     })
+    /// );
+    /// # Ok::<(), FormatError>(())
+    /// ```
+    pub fn decode<T>(self, context: T::Context) -> Result<TypedBody<'a, T>, FormatError>
     where
         T: DecodePrefix<'a, Error = FormatError>,
     {

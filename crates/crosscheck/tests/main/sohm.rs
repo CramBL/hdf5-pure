@@ -30,6 +30,17 @@ use hdf5_pure::FormatError;
 #[cfg(target_endian = "little")]
 use hdf5_pure::MemoryStrategy;
 use hdf5_pure::{AttrValue, Datatype, DatatypeByteOrder, File};
+#[cfg(target_endian = "little")]
+use hdf5_pure_core::__private::StoredAddressExt;
+#[cfg(target_endian = "little")]
+use hdf5_pure_core::StoredAddress;
+#[cfg(target_endian = "little")]
+use hdf5_pure_format::__private::{
+    AccessMode, DecodePrefix, FormatWidths, ObjectHeader, ObjectHeaderVersion, SharedLocation,
+    SharedMessageRef,
+};
+#[cfg(target_endian = "little")]
+use hdf5_pure_format::{LengthWidth, MessageType, OffsetWidth};
 use libhdf5::file::LibraryVersion;
 use libhdf5::plist::file_create::{SharedMessageIndex, SharedMessageType, Sizeof, SizeofInfo};
 use rstest::rstest;
@@ -38,6 +49,8 @@ use test_util::btree::v2 as btree_v2;
 use test_util::bytes;
 #[cfg(target_endian = "little")]
 use test_util::sohm as shared_fixture;
+#[cfg(target_endian = "little")]
+use test_util_hdf5::__private::c_object;
 #[cfg(target_endian = "little")]
 use test_util_hdf5::lock;
 #[cfg(target_endian = "little")]
@@ -689,6 +702,102 @@ fn write_shared_committed_file(path: &Path, base: usize) {
     file.close().unwrap();
     bytes::sole_signature(&fs::read(path).unwrap(), shared_fixture::TABLE_SIGNATURE);
 }
+
+/// libhdf5 writes the file and reads each dataset as the oracle.
+#[rstest]
+#[case::version_1(LibraryVersion::Earliest, ObjectHeaderVersion::One)]
+#[case::version_2(LibraryVersion::V18, ObjectHeaderVersion::Two)]
+#[cfg(target_endian = "little")]
+fn committed_and_heap_shared_messages_resolve_from_either_header_version(
+    #[case] low: LibraryVersion,
+    #[case] version: ObjectHeaderVersion,
+) {
+    let directory = tempfile::tempdir().unwrap();
+    let path = directory.path().join("committed-and-heap.h5");
+    let file = libhdf5::File::with_options()
+        .with_fapl(|properties| properties.libver_bounds(low, LibraryVersion::latest()))
+        .with_fcpl(|properties| {
+            properties.shared_mesg_indexes(&[SharedMessageIndex {
+                message_types: SharedMessageType::SIMPLE_DATASPACE,
+                min_message_size: 1,
+            }])
+        })
+        .create(&path)
+        .unwrap();
+    let datatype = libhdf5::Datatype::from_type::<i32>().unwrap();
+    file.commit_datatype("integer_type", &datatype).unwrap();
+    for (name, values) in COMMITTED_DATASETS {
+        file.new_dataset_builder()
+            .empty_as(&datatype)
+            .shape([values.len()])
+            .create(name)
+            .unwrap()
+            .write(&values)
+            .unwrap();
+    }
+    let native =
+        COMMITTED_DATASETS.map(|(name, _)| file.dataset(name).unwrap().read_raw::<i32>().unwrap());
+    let committed = c_object::header_address(&file, "integer_type");
+    let user = c_object::header_address(&file, COMMITTED_DATASETS[1].0);
+    drop(datatype);
+    file.close().unwrap();
+
+    let image = fs::read(&path).unwrap();
+    assert_eq!(object_header(&image, committed).version, version);
+    let user = object_header(&image, user);
+    assert_eq!(user.version, version);
+    assert_eq!(
+        shared_location(&user, MessageType::DATATYPE),
+        SharedLocation::ObjectHeader(StoredAddress::new(committed))
+    );
+    assert!(matches!(
+        shared_location(&user, MessageType::DATASPACE),
+        SharedLocation::SohmHeap(_)
+    ));
+
+    let pure = File::open(&path).unwrap();
+    for ((name, _), values) in COMMITTED_DATASETS.into_iter().zip(native) {
+        let dataset = pure.dataset(name).unwrap();
+        assert_eq!(dataset.datatype().unwrap(), i32_type());
+        assert_eq!(dataset.shape().unwrap(), [values.len() as u64]);
+        assert_eq!(dataset.read_i32().unwrap(), values);
+    }
+    pure.close().unwrap();
+}
+
+#[cfg(target_endian = "little")]
+fn object_header(image: &[u8], address: u64) -> ObjectHeader {
+    ObjectHeader::parse(
+        image,
+        AccessMode::ReadOnly,
+        usize::try_from(address).unwrap(),
+        8,
+        8,
+    )
+    .unwrap()
+}
+
+#[cfg(target_endian = "little")]
+fn shared_location(header: &ObjectHeader, msg_type: MessageType) -> SharedLocation {
+    let message = header
+        .messages
+        .iter()
+        .find(|message| message.msg_type == msg_type)
+        .unwrap();
+    assert!(message.flags.is_shared());
+    SharedMessageRef::decode_prefix(&message.data, WIDTHS)
+        .unwrap()
+        .into_value()
+        .location
+}
+
+#[cfg(target_endian = "little")]
+const COMMITTED_DATASETS: [(&str, [i32; 3]); 2] = [("a", [11, 13, 17]), ("b", [19, 23, 29])];
+#[cfg(target_endian = "little")]
+const WIDTHS: FormatWidths = FormatWidths {
+    offsets: OffsetWidth::Eight,
+    lengths: LengthWidth::Eight,
+};
 
 #[cfg(target_endian = "little")]
 fn assert_shared_committed_messages(file: &File) {
