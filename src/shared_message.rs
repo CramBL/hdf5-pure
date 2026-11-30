@@ -7,15 +7,16 @@
 use alloc::vec::Vec;
 
 pub use hdf5_pure_format::__private::DatatypeLocation;
+use hdf5_pure_format::__private::DecodePrefix;
 pub use hdf5_pure_format::__private::FHEAP_ID_LEN;
 pub use hdf5_pure_format::__private::SharedLocation;
+pub use hdf5_pure_format::__private::SharedMessageRef;
 pub use hdf5_pure_format::__private::SharedResolver;
 pub use hdf5_pure_format::__private::committed_address_in_with_widths;
 #[cfg(any(feature = "std", test))]
 pub use hdf5_pure_format::__private::encode_committed_ref;
 #[cfg(any(feature = "std", test))]
 pub use hdf5_pure_format::__private::encode_sohm_ref;
-pub use hdf5_pure_format::__private::parse_shared_ref_with_widths;
 
 use crate::access_mode::AccessMode;
 #[cfg(test)]
@@ -71,8 +72,10 @@ impl SharedResolver for StoredResolver<'_> {
             widths,
             sohm,
         } = *self;
-        let parsed = parse_shared_ref_with_widths(reference, widths)?;
-        let addr = match parsed.location {
+        let addr = match SharedMessageRef::decode_prefix(reference, widths)?
+            .into_value()
+            .location
+        {
             SharedLocation::SohmHeap(id) => {
                 let table = sohm.ok_or(FormatError::UnsupportedSohmReference)?;
                 return crate::sohm::read_heap_message(
@@ -168,8 +171,10 @@ impl<S: OriginalSource + ?Sized> SharedResolver for SourceResolver<'_, S> {
                 .resolve(reference, target);
         }
         let physical = PhysicalSource::new(source);
-        let parsed = parse_shared_ref_with_widths(reference, widths)?;
-        let address = match parsed.location {
+        let address = match SharedMessageRef::decode_prefix(reference, widths)?
+            .into_value()
+            .location
+        {
             SharedLocation::SohmHeap(id) => {
                 let table = sohm.ok_or(FormatError::UnsupportedSohmReference)?;
                 return crate::sohm::read_heap_message_from_source(

@@ -1031,10 +1031,11 @@ fn a_version_1_reference_is_rewrapped_as_the_modern_committed_form() {
         edit::object_header::modernize_shared_reference(&v1, crate::file_writer::WIDTHS).unwrap();
     assert_eq!(modern[0], 2, "the version this crate writes");
     assert_eq!(
-        crate::shared_message::parse_shared_ref_with_widths(&modern, crate::file_writer::WIDTHS,)
-            .unwrap()
-            .location,
-        crate::shared_message::SharedLocation::ObjectHeader(StoredAddress::new(0x5678))
+        crate::shared_message::committed_address_in_with_widths(
+            &modern,
+            crate::file_writer::WIDTHS
+        ),
+        Ok(Some(StoredAddress::new(0x5678)))
     );
 }
 

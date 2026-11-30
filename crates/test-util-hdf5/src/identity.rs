@@ -31,6 +31,7 @@ use hdf5_pure_core::BaseAddress;
 use hdf5_pure_core::StoredAddress;
 use hdf5_pure_format::__private as format;
 use hdf5_pure_format::__private::AccessMode;
+use hdf5_pure_format::__private::DecodePrefix;
 use hdf5_pure_format::__private::FormatWidths;
 use hdf5_pure_format::__private::ObjectHeader;
 use hdf5_pure_format::__private::ObjectHeaderVersion;
@@ -132,7 +133,9 @@ pub fn assert_storage(file: &File, bytes: &[u8], fixture: Fixture) {
                     .unwrap();
                 assert!(message.flags.is_shared());
                 let reference =
-                    format::parse_shared_ref_with_widths(&message.data, widths(file)).unwrap();
+                    format::SharedMessageRef::decode_prefix(&message.data, widths(file))
+                        .unwrap()
+                        .into_value();
                 assert_eq!(reference.location, SharedLocation::ObjectHeader(links[1].1));
             }
         }

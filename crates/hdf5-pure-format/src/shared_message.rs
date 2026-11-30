@@ -12,7 +12,8 @@ use crate::address::DecodedStoredAddress;
 use crate::address::StoredAddress;
 use crate::address::StoredAddressExt;
 use crate::bytes;
-
+use crate::bytes::ByteCursor;
+use crate::codec::{DecodePrefix, Parsed, Sealed};
 use crate::error::FormatError;
 use crate::message_type::MessageType;
 use crate::width::FormatWidths;
@@ -44,7 +45,22 @@ pub enum SharedLocation {
     SohmHeap([u8; FHEAP_ID_LEN]),
 }
 
-/// A parsed shared message reference.
+/// A shared message reference, the body a message record with the shared flag holds in place of
+/// the message.
+///
+/// A version byte and a type byte open the reference, and the bytes after them depend on both:
+///
+/// - version 1: 6 reserved bytes, a local heap address, and the object header address
+/// - version 2 or 3 with type 1: an 8-byte ID in the shared-message heap
+/// - version 2 or 3 with another type: the object header address
+///
+/// An object header address has the file's offset width, and a local heap address its length
+/// width. The reference is defined in "Data Object Header Messages" of the [format specification,
+/// version 4.0][spec], which shows the version 1 address directly after the reserved bytes.
+/// libhdf5 skips a local heap address between them (`H5O__shared_decode` in `H5Oshared.c`,
+/// HDF5 2.2.0).
+///
+/// [spec]: https://support.hdfgroup.org/documentation/hdf5/latest/_f_m_t4.html#subsec_fmt4_dataobject_hdr_msg
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct SharedMessageRef {
     /// Version of the shared message encoding (1, 2, or 3).
@@ -55,6 +71,69 @@ pub struct SharedMessageRef {
     /// Where the referenced message lives.
     pub location: SharedLocation,
 }
+
+impl DecodePrefix<'_> for SharedMessageRef {
+    type Context = FormatWidths;
+    type Error = FormatError;
+
+    /// Decodes the reference at the start of `input` under the file's `widths`, and returns it with
+    /// the number of bytes it occupies.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`FormatError::InvalidSharedMessageVersion`] if the version is not 1, 2, or 3, and
+    /// [`FormatError::UnexpectedEof`] if `input` ends inside the reference.
+    ///
+    /// # Examples
+    ///
+    /// A version 1 reference in a file with 2-byte addresses and 4-byte lengths occupies 14 bytes,
+    /// and the byte after it is not read:
+    ///
+    /// ```
+    /// use hdf5_pure_format::FormatError;
+    /// use hdf5_pure_format::__private::{
+    ///     DecodePrefix, FormatWidths, SharedLocation, SharedMessageRef,
+    /// };
+    ///
+    /// let input = [1, 0, 0, 0, 0, 0, 0, 0, 0x00, 0x10, 0, 0, 0x34, 0x12, 0xa5];
+    /// let (reference, consumed) =
+    ///     SharedMessageRef::decode_prefix(&input, FormatWidths::from_sizes(2, 4)?)?.into_parts();
+    /// assert_eq!(consumed, 14);
+    /// let SharedLocation::ObjectHeader(address) = reference.location else {
+    ///     panic!("a version 1 reference refers to an object header");
+    /// };
+    /// assert_eq!(address.get(), 0x1234);
+    /// # Ok::<(), FormatError>(())
+    /// ```
+    fn decode_prefix(input: &[u8], widths: FormatWidths) -> Result<Parsed<Self>, FormatError> {
+        let mut cursor = ByteCursor::new(input);
+        let [version, ref_type] = cursor.array()?;
+        let (ref_type, location) = match version {
+            VERSION_1 => (
+                REF_TYPE_COMMITTED,
+                SharedLocation::ObjectHeader(symbol_table_entry_address(&mut cursor, widths)?),
+            ),
+            VERSION_2 | VERSION_3 if ref_type == REF_TYPE_SOHM => {
+                (ref_type, SharedLocation::SohmHeap(cursor.array()?))
+            }
+            VERSION_2 | VERSION_3 => (
+                ref_type,
+                SharedLocation::ObjectHeader(cursor.address(widths.offsets)?),
+            ),
+            _ => return Err(FormatError::InvalidSharedMessageVersion(version)),
+        };
+        Ok(Parsed::from_cursor(
+            Self {
+                version,
+                ref_type,
+                location,
+            },
+            &cursor,
+        ))
+    }
+}
+
+impl Sealed for SharedMessageRef {}
 
 /// Whether a message refers to a committed datatype for its datatype, and where that datatype is.
 ///
@@ -98,83 +177,34 @@ impl DatatypeLocation {
     }
 }
 
-/// Parses a shared message reference from a message body.
-///
-/// `length_size` is needed for version 1 only, whose reference is a symbol-table
-/// entry: the object-header address follows a local-heap address of that width.
+/// Takes the reserved bytes, the local heap address, and the object header address of a version 1
+/// reference from `cursor`, and returns the object header address.
 ///
 /// # Errors
 ///
-/// Returns [`FormatError::InvalidSharedMessageVersion`] if the version is not 1, 2, or 3,
-/// [`FormatError::InvalidOffsetSize`] if the reference holds an address and `offset_size` is not
-/// 2, 4, or 8, and [`FormatError::UnexpectedEof`] if `data` ends inside the reference.
-#[cfg(test)]
-pub(crate) fn parse_shared_ref(
-    data: &[u8],
-    offset_size: u8,
-    length_size: u8,
-) -> Result<SharedMessageRef, FormatError> {
-    parse_shared_ref_with_widths(data, FormatWidths::from_sizes(offset_size, length_size)?)
-}
-
-/// Parses a shared message reference using validated file widths.
-///
-/// Version 1 stores a symbol-table entry, so its object-header address follows a local-heap
-/// address with the file's length width. Versions 2 and 3 store an address with the file's offset
-/// width or an eight-byte shared-message heap ID.
-///
-/// # Errors
-///
-/// Returns [`FormatError::InvalidSharedMessageVersion`] if the version is not 1, 2, or 3, and
-/// [`FormatError::UnexpectedEof`] if `data` ends inside the reference.
-pub fn parse_shared_ref_with_widths(
-    data: &[u8],
+/// Returns [`FormatError::UnexpectedEof`] if `cursor` ends inside the reference.
+fn symbol_table_entry_address(
+    cursor: &mut ByteCursor<'_>,
     widths: FormatWidths,
-) -> Result<SharedMessageRef, FormatError> {
-    bytes::ensure_len(data, 0, 2)?;
-    let version = data[0];
-
-    match version {
-        1 => {
-            // version(1) + unused type byte(1) + reserved(6) + a symbol-table
-            // entry, whose local-heap address is skipped and whose object-header
-            // address follows. Version 1 predates the SOHM table, so the type
-            // byte holds nothing and the destination is always an object
-            // header.
-            let pos = 2 + 6 + usize::from(widths.lengths.get());
-            let addr = StoredAddress::new(bytes::read_offset_width(data, pos, widths.offsets)?);
-            Ok(SharedMessageRef {
-                version,
-                ref_type: REF_TYPE_COMMITTED,
-                location: SharedLocation::ObjectHeader(addr),
-            })
-        }
-        2 | 3 => {
-            // version(1) + type(1) + either an 8-byte fractal-heap id (SOHM) or
-            // an address. Version 2 has no reserved bytes: the C library skips
-            // those for version 1 alone.
-            let ref_type = data[1];
-            let location = if ref_type == REF_TYPE_SOHM {
-                bytes::ensure_len(data, 2, FHEAP_ID_LEN)?;
-                let mut id = [0u8; FHEAP_ID_LEN];
-                id.copy_from_slice(&data[2..2 + FHEAP_ID_LEN]);
-                SharedLocation::SohmHeap(id)
-            } else {
-                SharedLocation::ObjectHeader(StoredAddress::new(bytes::read_offset_width(
-                    data,
-                    2,
-                    widths.offsets,
-                )?))
-            };
-            Ok(SharedMessageRef {
-                version,
-                ref_type,
-                location,
-            })
-        }
-        _ => Err(FormatError::InvalidSharedMessageVersion(version)),
-    }
+) -> Result<StoredAddress, FormatError> {
+    let skipped = VERSION_1_RESERVED_LEN + usize::from(widths.lengths.get());
+    let entry = cursor.take(skipped + usize::from(widths.offsets.get()))?;
+    Ok(StoredAddress::new(bytes::read_offset_width(
+        entry,
+        skipped,
+        widths.offsets,
+    )?))
 }
+
+// Section `subsec_fmt4_dataobject_hdr_msg`, version 4.0, defines shared message versions 1 to 3.
+const VERSION_1: u8 = 1;
+const VERSION_2: u8 = 2;
+const VERSION_3: u8 = 3;
+
+// libhdf5 skips six reserved bytes and a local heap address of the file's length width before the
+// address of a version 1 reference (`H5O__shared_decode` in `H5Oshared.c`, HDF5 2.2.0). Section
+// `subsec_fmt4_dataobject_hdr_msg`, version 4.0, shows the address after the reserved bytes alone.
+const VERSION_1_RESERVED_LEN: usize = 6;
 
 /// The shared-reference version this crate writes.
 ///
@@ -186,7 +216,7 @@ const WRITE_REF_VERSION: u8 = 2;
 
 /// Encodes a reference to the committed datatype object at `address`.
 ///
-/// The inverse of the version 2 arm of [`parse_shared_ref_with_widths`], and the body a
+/// The inverse of the address arm of [`SharedMessageRef::decode_prefix`], and the body a
 /// message record with the shared flag holds in place of its content.
 ///
 /// # Errors
@@ -260,7 +290,7 @@ const SOHM_REF_VERSION: u8 = 3;
 
 /// Encodes a reference to the shared-message heap object `heap_id`.
 ///
-/// The inverse of [`parse_shared_ref_with_widths`]'s heap arm, and the modern form of a
+/// The inverse of [`SharedMessageRef::decode_prefix`]'s heap arm, and the modern form of a
 /// reference a rewrite has to keep unchanged: it refers to the same heap
 /// entry, so the message's reference count is the same before and after.
 pub fn encode_sohm_ref(heap_id: &[u8; FHEAP_ID_LEN]) -> Vec<u8> {
@@ -330,7 +360,7 @@ impl SharedResolver for Unresolvable {
 ///
 /// # Errors
 ///
-/// Returns the error [`parse_shared_ref`] returns if `reference` is malformed.
+/// Returns the error [`SharedMessageRef::decode_prefix`] returns if `reference` is malformed.
 #[cfg(test)]
 pub(crate) fn committed_address_in(
     reference: &[u8],
@@ -349,15 +379,20 @@ pub(crate) fn committed_address_in(
 ///
 /// # Errors
 ///
-/// Returns the error [`parse_shared_ref_with_widths`] returns if `reference` is malformed.
+/// Returns the error [`SharedMessageRef::decode_prefix`] returns if `reference` is malformed.
 pub fn committed_address_in_with_widths(
     reference: &[u8],
     widths: FormatWidths,
 ) -> Result<Option<StoredAddress>, FormatError> {
-    match parse_shared_ref_with_widths(reference, widths)?.location {
-        SharedLocation::ObjectHeader(addr) => Ok(Some(addr)),
-        SharedLocation::SohmHeap(_) => Ok(None),
-    }
+    Ok(
+        match SharedMessageRef::decode_prefix(reference, widths)?
+            .into_value()
+            .location
+        {
+            SharedLocation::ObjectHeader(addr) => Some(addr),
+            SharedLocation::SohmHeap(_) => None,
+        },
+    )
 }
 
 #[cfg(test)]
@@ -372,7 +407,7 @@ mod tests {
         let mut data = vec![2, REF_TYPE_COMMITTED];
         data.extend_from_slice(&0x320u64.to_le_bytes());
 
-        let shared = parse_shared_ref(&data, 8, 8).unwrap();
+        let shared = decode(&data, 8, 8).unwrap();
         assert_eq!(shared.version, 2);
         assert_eq!(shared.ref_type, REF_TYPE_COMMITTED);
         assert_eq!(
@@ -387,7 +422,7 @@ mod tests {
     #[test]
     fn parse_v2_ref_as_libhdf5_writes_it() {
         let data = [0x02, 0x02, 0x20, 0x03, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00];
-        let shared = parse_shared_ref(&data, 8, 8).unwrap();
+        let shared = decode(&data, 8, 8).unwrap();
         assert_eq!(
             shared.location,
             SharedLocation::ObjectHeader(StoredAddress::new(800))
@@ -403,7 +438,7 @@ mod tests {
         data.extend_from_slice(&0x1111u64.to_le_bytes()); // local heap address
         data.extend_from_slice(&0x5678u64.to_le_bytes()); // object header address
 
-        let shared = parse_shared_ref(&data, 8, 8).unwrap();
+        let shared = decode(&data, 8, 8).unwrap();
         assert_eq!(shared.version, 1);
         assert_eq!(
             shared.location,
@@ -420,7 +455,7 @@ mod tests {
         data.extend_from_slice(&0x1111u32.to_le_bytes()); // local heap address
         data.extend_from_slice(&0x5678u32.to_le_bytes()); // object header address
 
-        let shared = parse_shared_ref(&data, 4, 4).unwrap();
+        let shared = decode(&data, 4, 4).unwrap();
         assert_eq!(
             shared.location,
             SharedLocation::ObjectHeader(StoredAddress::new(0x5678))
@@ -432,7 +467,7 @@ mod tests {
         let mut data = vec![3, REF_TYPE_COMMITTED];
         data.extend_from_slice(&0xABCDu64.to_le_bytes());
 
-        let shared = parse_shared_ref(&data, 8, 8).unwrap();
+        let shared = decode(&data, 8, 8).unwrap();
         assert_eq!(shared.version, 3);
         assert_eq!(
             shared.location,
@@ -447,7 +482,7 @@ mod tests {
         let mut data = vec![3, REF_TYPE_SOHM];
         data.extend_from_slice(&[0xAA, 0xBB, 0xCC, 0xDD, 0x11, 0x22, 0x33, 0x44]);
 
-        let shared = parse_shared_ref(&data, 8, 8).unwrap();
+        let shared = decode(&data, 8, 8).unwrap();
         assert_eq!(shared.ref_type, REF_TYPE_SOHM);
         assert_eq!(
             shared.location,
@@ -463,7 +498,7 @@ mod tests {
         let encoded = encode_sohm_ref(&id);
         assert_eq!(encoded[0], 3);
         assert_eq!(
-            parse_shared_ref(&encoded, 8, 8).unwrap().location,
+            decode(&encoded, 8, 8).unwrap().location,
             SharedLocation::SohmHeap(id)
         );
     }
@@ -471,7 +506,7 @@ mod tests {
     #[test]
     fn parse_v3_sohm_too_short() {
         let data = vec![3, REF_TYPE_SOHM, 0xAA, 0xBB];
-        let err = parse_shared_ref(&data, 8, 8).unwrap_err();
+        let err = decode(&data, 8, 8).unwrap_err();
         assert_eq!(
             err,
             FormatError::UnexpectedEof {
@@ -484,14 +519,14 @@ mod tests {
     #[test]
     fn invalid_version() {
         let data = vec![99, 0];
-        let err = parse_shared_ref(&data, 8, 8).unwrap_err();
+        let err = decode(&data, 8, 8).unwrap_err();
         assert_eq!(err, FormatError::InvalidSharedMessageVersion(99));
     }
 
     #[test]
     fn truncated_data() {
         let data = vec![3u8]; // too short
-        let err = parse_shared_ref(&data, 8, 8).unwrap_err();
+        let err = decode(&data, 8, 8).unwrap_err();
         assert_eq!(
             err,
             FormatError::UnexpectedEof {
@@ -506,7 +541,7 @@ mod tests {
         let mut data = vec![3, REF_TYPE_COMMITTED];
         data.extend_from_slice(&0x1000u32.to_le_bytes());
 
-        let shared = parse_shared_ref(&data, 4, 4).unwrap();
+        let shared = decode(&data, 4, 4).unwrap();
         assert_eq!(
             shared.location,
             SharedLocation::ObjectHeader(StoredAddress::new(0x1000))
@@ -543,7 +578,7 @@ mod tests {
         let address = StoredAddress::new(800);
         let committed = encode_committed_ref(address, OffsetWidth::Eight).unwrap();
         assert_eq!(
-            parse_shared_ref(&committed, 8, 8).map(|reference| reference.location),
+            decode(&committed, 8, 8).map(|reference| reference.location),
             Ok(SharedLocation::ObjectHeader(address))
         );
         assert_eq!(committed_address_in(&committed, 8, 8), Ok(Some(address)));
@@ -557,5 +592,14 @@ mod tests {
                 MessageType::DATASPACE.to_u16()
             ))
         );
+    }
+
+    fn decode(
+        data: &[u8],
+        offset_size: u8,
+        length_size: u8,
+    ) -> Result<SharedMessageRef, FormatError> {
+        SharedMessageRef::decode_prefix(data, FormatWidths::from_sizes(offset_size, length_size)?)
+            .map(Parsed::into_value)
     }
 }

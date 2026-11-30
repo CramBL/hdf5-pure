@@ -2447,11 +2447,10 @@ impl FileInner {
         if !msg.flags.is_shared() {
             return Ok(None);
         }
-        let reference = shared_message::parse_shared_ref_with_widths(&msg.data, self.widths)?;
-        match reference.location {
-            shared_message::SharedLocation::ObjectHeader(addr) => Ok(Some(addr)),
-            shared_message::SharedLocation::SohmHeap(_) => Ok(None),
-        }
+        Ok(shared_message::committed_address_in_with_widths(
+            &msg.data,
+            self.widths,
+        )?)
     }
 
     /// Reads an object's compact and dense attributes, resolving shared messages.
