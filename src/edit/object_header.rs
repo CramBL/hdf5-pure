@@ -6,6 +6,7 @@ use hdf5_pure_core::__private::FileRange;
 use hdf5_pure_core::__private::NonZeroByteLength;
 use hdf5_pure_core::PhysicalAddress;
 use hdf5_pure_format::__private::BorrowedBody;
+use hdf5_pure_format::__private::DecodePrefix;
 use hdf5_pure_format::__private::LayoutVersion;
 use hdf5_pure_format::__private::MessageBody;
 use hdf5_pure_format::__private::MessageRecord;
@@ -29,6 +30,7 @@ use crate::file_space_info::FileSpaceInfo;
 use crate::message_flags::MessageFlags;
 use crate::message_type::MessageType;
 use crate::object_graph::ObjectId;
+use crate::shared_message::SharedMessageRef;
 use crate::source::Source;
 use crate::width::FormatWidths;
 
@@ -941,15 +943,19 @@ pub(super) fn modernize_shared_reference(
     body: &[u8],
     widths: FormatWidths,
 ) -> Result<Vec<u8>, Error> {
-    let reference = crate::shared_message::parse_shared_ref_with_widths(body, widths)?;
-    Ok(match reference.location {
-        crate::shared_message::SharedLocation::ObjectHeader(addr) => {
-            crate::shared_message::encode_committed_ref(addr, widths.offsets)?
-        }
-        crate::shared_message::SharedLocation::SohmHeap(id) => {
-            crate::shared_message::encode_sohm_ref(&id)
-        }
-    })
+    Ok(
+        match SharedMessageRef::decode_prefix(body, widths)?
+            .into_value()
+            .location
+        {
+            crate::shared_message::SharedLocation::ObjectHeader(addr) => {
+                crate::shared_message::encode_committed_ref(addr, widths.offsets)?
+            }
+            crate::shared_message::SharedLocation::SohmHeap(id) => {
+                crate::shared_message::encode_sohm_ref(&id)
+            }
+        },
+    )
 }
 
 /// Builds a single-chunk version 2 header with normalized attribute information.
