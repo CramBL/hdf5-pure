@@ -451,13 +451,16 @@ impl CopyTree {
                 match record.msg_type() {
                     MessageType::DATATYPE => {
                         let resolved;
-                        let encoded = if record.flags().is_shared() {
+                        let body = if record.flags().is_shared() {
                             resolved = resolver.resolve(record.body(), MessageType::DATATYPE)?;
-                            resolved.as_slice()
+                            resolved.as_body()
                         } else {
-                            record.body()
+                            record.body_with_origin()
                         };
-                        let datatype = DecodedDatatype::from_record(encoded)?.into_datatype();
+                        let datatype = body
+                            .decode::<DecodedDatatype>(())?
+                            .into_value()
+                            .into_datatype();
                         target.with_datatypes([&datatype])?;
                     }
                     MessageType::ATTRIBUTE => {
@@ -856,30 +859,32 @@ impl CopyNode {
         let mut element_dt: Option<Datatype> = None;
         let mut compact: Option<Vec<u8>> = None;
         let mut p = 0;
-        while let Some((msg_type, body, body_end)) = region.next_message(p)? {
-            // The parsed record has a complete prefix, including the flags byte.
-            let shared = MessageFlags::new(region[p + 3]).is_shared();
-            match msg_type {
+        while let Some(record) = region.next_record(p)? {
+            let shared = record.flags().is_shared();
+            match record.msg_type() {
                 MessageType::DATATYPE => {
                     // Resolve a committed datatype before parsing its encoding.
                     let committed;
-                    let encoded = if shared {
+                    let body = if shared {
                         committed = resolver
-                            .resolve(&region[body..body_end], MessageType::DATATYPE)
+                            .resolve(record.body(), MessageType::DATATYPE)
                             .map_err(|source| Error::CopyScreenUnreadable {
                                 message: MessageType::DATATYPE,
                                 source,
                             })?;
-                        &committed[..]
+                        committed.as_body()
                     } else {
-                        &region[body..body_end]
+                        record.body_with_origin()
                     };
-                    let dt = DecodedDatatype::from_record(encoded)?.into_datatype();
+                    let dt = body
+                        .decode::<DecodedDatatype>(())?
+                        .into_value()
+                        .into_datatype();
                     element_dt = Some(dt);
                 }
                 MessageType::DATA_LAYOUT => {
                     if let Ok(DataLayout::Compact { data }) =
-                        DataLayout::parse_with_widths(&region[body..body_end], widths)
+                        DataLayout::parse_with_widths(record.body(), widths)
                     {
                         compact = Some(data);
                     }
@@ -895,7 +900,7 @@ impl CopyNode {
                     }
                     // Resolve the attribute's shared datatype and dataspace fields before screening.
                     let attr = crate::attribute::AttributeMessage::parse_resolving_with_widths(
-                        &region[body..body_end],
+                        record.body(),
                         widths,
                         resolver,
                     )
@@ -907,7 +912,7 @@ impl CopyNode {
                 }
                 _ => {}
             }
-            p = body_end;
+            p = record.body_range().end;
         }
 
         match self {
@@ -1410,13 +1415,16 @@ fn require_copy_reference_widths(
         match record.msg_type() {
             MessageType::DATATYPE => {
                 let resolved;
-                let encoded = if record.flags().is_shared() {
+                let body = if record.flags().is_shared() {
                     resolved = resolver.resolve(record.body(), MessageType::DATATYPE)?;
-                    resolved.as_slice()
+                    resolved.as_body()
                 } else {
-                    record.body()
+                    record.body_with_origin()
                 };
-                let datatype = DecodedDatatype::from_record(encoded)?.into_datatype();
+                let datatype = body
+                    .decode::<DecodedDatatype>(())?
+                    .into_value()
+                    .into_datatype();
                 file_writer::require_reference_width(widths, &datatype)?;
             }
             MessageType::ATTRIBUTE => {

@@ -518,6 +518,19 @@ impl OhChunk {
     pub(crate) fn props(&self) -> ObjectHeaderPrefix {
         self.props
     }
+
+    /// Returns the record at `msg_start` in the message region, or `None` where fewer bytes remain
+    /// than a record prefix.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`Error::EditUnsupported`] if the record extends past the region.
+    pub(crate) fn next_record(&self, msg_start: usize) -> Result<Option<MessageRecord<'_>>, Error> {
+        self.props
+            .layout
+            .next_message(&self.buf, msg_start)
+            .map_err(record_error)
+    }
 }
 
 /// Reads chunk 0 with its checksum excluded from the message buffer.

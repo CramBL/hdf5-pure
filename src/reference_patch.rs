@@ -15,6 +15,7 @@ use hdf5_pure_core::__private::FileRange;
 use hdf5_pure_core::__private::FileRegion;
 
 use hdf5_pure_format::__private::DecodedDatatype;
+use hdf5_pure_format::__private::OwnedBody;
 
 use crate::PhysicalAddress;
 use crate::access_mode::AccessMode;
@@ -35,7 +36,6 @@ use crate::error::{Error, FormatError};
 use crate::file_writer;
 use crate::group::v1 as group_v1;
 use crate::group::v2 as group_v2;
-use crate::message_flags::MessageFlags;
 use crate::message_type::MessageType;
 use crate::object_graph::{ObjectId, ObjectTraversal, TraversalBudget};
 use crate::object_header::ObjectHeader;
@@ -385,7 +385,7 @@ fn scan_parsed_header<S: OriginalSource + ?Sized>(
         crate::shared_message::SourceResolver::new(src, AccessMode::ReadWrite, widths, None);
     let mut element_dt = None;
     let mut layout = None;
-    for message in &header.messages {
+    for (message, body) in header.message_bodies() {
         match message.msg_type {
             // A committed (shared) datatype's body names the type rather than
             // encoding it, so it is followed first — the flag is on the message,
@@ -395,7 +395,7 @@ fn scan_parsed_header<S: OriginalSource + ?Sized>(
             // wrong bytes.
             MessageType::DATATYPE => {
                 let resolved;
-                let encoded = if message.flags.is_shared() {
+                let body = if message.flags.is_shared() {
                     let resolver = crate::shared_message::SourceResolver::new(
                         src,
                         AccessMode::ReadWrite,
@@ -406,9 +406,9 @@ fn scan_parsed_header<S: OriginalSource + ?Sized>(
                         None,
                     );
                     match resolver.resolve(&message.data, MessageType::DATATYPE) {
-                        Ok(bytes) => {
-                            resolved = bytes;
-                            &resolved[..]
+                        Ok(target) => {
+                            resolved = target;
+                            resolved.as_body()
                         }
                         Err(error) if widths.offsets != OffsetWidth::Eight => {
                             return Err(error.into());
@@ -416,16 +416,17 @@ fn scan_parsed_header<S: OriginalSource + ?Sized>(
                         Err(_) => continue,
                     }
                 } else {
-                    &message.data[..]
+                    body
                 };
                 if widths.offsets != OffsetWidth::Eight
-                    || encoded
+                    || body
+                        .bytes()
                         .first()
                         .is_some_and(|&b| crate::datatype::class_may_hold_object_address(b))
                 {
-                    match DecodedDatatype::from_record(encoded) {
+                    match body.decode::<DecodedDatatype>(()) {
                         Ok(decoded) => {
-                            let dt = decoded.into_datatype();
+                            let dt = decoded.into_value().into_datatype();
                             file_writer::require_reference_width(widths, &dt)?;
                             element_dt = Some(dt);
                         }
@@ -440,7 +441,7 @@ fn scan_parsed_header<S: OriginalSource + ?Sized>(
                 let resolved;
                 let body = if message.flags.is_shared() {
                     resolved = resolver.resolve(&message.data, MessageType::ATTRIBUTE)?;
-                    resolved.as_slice()
+                    resolved.as_body().bytes()
                 } else {
                     message.data.as_slice()
                 };
@@ -576,20 +577,20 @@ fn scan_object<S: OriginalSource + ?Sized>(
 
     // Resolved committed-datatype bodies, kept alive for the borrows the message
     // walk takes of them. One per header; a dataset has at most one datatype.
-    let mut committed: Option<Vec<u8>> = None;
+    let mut committed: Option<OwnedBody> = None;
     // Reused across messages: one attribute's edits at a time.
     let mut edits: Vec<(PhysicalAddress, StoredAddress)> = Vec::new();
     for chunk in &chunks {
-        let layout = chunk.layout();
-        let (region, mut p) = chunk.message_region();
-        while let Some((msg_type, body, body_end)) =
-            crate::edit::object_header::next_record(layout, region, p)?
-        {
+        let (_, mut p) = chunk.message_region();
+        while let Some(record) = chunk.next_record(p)? {
+            let body_end = record.body_range().end;
             // Absolute file offset of this message's body.
-            let body_at = chunk.span.start().checked_add(body.to_u64())?;
-            // The flags byte is the 4th of the record header (type, size, flags).
-            let shared = MessageFlags::new(region[p + 3]).is_shared();
-            match msg_type {
+            let body_at = chunk
+                .span
+                .start()
+                .checked_add(record.body_range().start.to_u64())?;
+            let shared = record.flags().is_shared();
+            match record.msg_type() {
                 MessageType::SYMBOL_TABLE | MessageType::LINK | MessageType::LINK_INFO => {
                     out.descend = true;
                 }
@@ -599,9 +600,9 @@ fn scan_object<S: OriginalSource + ?Sized>(
                     // class can be read at all. A dataset of references through
                     // a committed type is otherwise invisible here, elements and
                     // all.
-                    let encoded = if shared {
-                        match resolver.resolve(&region[body..body_end], MessageType::DATATYPE) {
-                            Ok(bytes) => committed.insert(bytes),
+                    let body = if shared {
+                        match resolver.resolve(record.body(), MessageType::DATATYPE) {
+                            Ok(target) => committed.insert(target).as_body(),
                             Err(error) if widths.offsets != OffsetWidth::Eight => {
                                 return Err(error.into());
                             }
@@ -612,22 +613,24 @@ fn scan_object<S: OriginalSource + ?Sized>(
                             }
                         }
                     } else {
-                        &region[body..body_end]
+                        record.body_with_origin()
                     };
                     // Parsing a datatype allocates, and this walk sees every
                     // dataset in the file on every commit, so the encoded class
                     // decides first: it is a necessary condition for holding an
                     // address and costs one byte to read.
                     if widths.offsets == OffsetWidth::Eight
-                        && (encoded.is_empty()
-                            || !datatype::class_may_hold_object_address(encoded[0]))
+                        && !body
+                            .bytes()
+                            .first()
+                            .is_some_and(|&b| datatype::class_may_hold_object_address(b))
                     {
                         p = body_end;
                         continue;
                     }
-                    match DecodedDatatype::from_record(encoded) {
+                    match body.decode::<DecodedDatatype>(()) {
                         Ok(decoded) => {
-                            let dt = decoded.into_datatype();
+                            let dt = decoded.into_value().into_datatype();
                             file_writer::require_reference_width(widths, &dt)?;
                             out.holds_a_reference |= datatype::datatype_holds_object_address(&dt);
                             element_dt = Some(dt);
@@ -642,7 +645,7 @@ fn scan_object<S: OriginalSource + ?Sized>(
                     }
                 }
                 MessageType::DATA_LAYOUT => {
-                    layout_msg = Some((&region[body..body_end], body_at));
+                    layout_msg = Some((record.body(), body_at));
                 }
                 // Dense (fractal-heap) attributes are not held in the header at
                 // all, so an object storing them this way presents no Attribute
@@ -653,15 +656,10 @@ fn scan_object<S: OriginalSource + ?Sized>(
                 // for compact attributes too, to carry creation-order metadata.
                 MessageType::ATTRIBUTE_INFO => {
                     if widths.offsets != OffsetWidth::Eight {
-                        require_dense_reference_widths(
-                            src,
-                            &region[body..body_end],
-                            widths,
-                            &resolver,
-                        )?;
+                        require_dense_reference_widths(src, record.body(), widths, &resolver)?;
                     } else if crate::edit::attributes::attribute_info_is_dense(
                         widths.offsets,
-                        &region[body..body_end],
+                        record.body(),
                     ) {
                         out.fully_read = false;
                     }
@@ -678,16 +676,14 @@ fn scan_object<S: OriginalSource + ?Sized>(
                 }
                 MessageType::ATTRIBUTE => {
                     if widths.offsets != OffsetWidth::Eight {
-                        let datatype = AttributeMessage::parse_datatype_resolving(
-                            &region[body..body_end],
-                            &resolver,
-                        )?;
+                        let datatype =
+                            AttributeMessage::parse_datatype_resolving(record.body(), &resolver)?;
                         file_writer::require_reference_width(widths, &datatype)?;
                         p = body_end;
                         continue;
                     }
                     let Ok((attr, data_off)) = AttributeMessage::parse_resolving_at_with_widths(
-                        &region[body..body_end],
+                        record.body(),
                         widths,
                         &resolver,
                     ) else {
@@ -930,6 +926,7 @@ mod tests {
     use crate::attribute::AttributeMessage;
     use crate::datatype::ReferenceType;
     use crate::edit;
+    use crate::message_flags::MessageFlags;
     use crate::reader::OpenedSource;
     use crate::source::BytesSource;
     use crate::type_builders::{self, AttrValue};

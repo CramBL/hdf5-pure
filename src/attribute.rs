@@ -140,7 +140,11 @@ pub fn extract_attributes_full(
                 // The whole attribute message is shared: resolve the reference to
                 // get the message, which may itself name a committed datatype.
                 let resolved = resolver.resolve(&msg.data, MessageType::ATTRIBUTE)?;
-                AttributeMessage::parse_resolving_with_widths(&resolved, widths, &resolver)?
+                AttributeMessage::parse_resolving_with_widths(
+                    resolved.as_body().bytes(),
+                    widths,
+                    &resolver,
+                )?
             } else {
                 AttributeMessage::parse_resolving_with_widths(&msg.data, widths, &resolver)?
             };
@@ -275,7 +279,7 @@ fn extract_stored_attributes_parsing(
         if msg.msg_type == MessageType::ATTRIBUTE {
             let attr = if msg.flags.is_shared() {
                 let resolved = resolver.resolve(&msg.data, MessageType::ATTRIBUTE)?;
-                parse(&resolved, &resolver)?
+                parse(resolved.as_body().bytes(), &resolver)?
             } else {
                 parse(&msg.data, &resolver)?
             };

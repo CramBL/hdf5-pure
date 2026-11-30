@@ -16,7 +16,7 @@ use hdf5_pure_core::__private::ElementSize;
 use crate::bytes;
 use crate::codec::{DecodeFrame, Encode, Sealed};
 use crate::convert::Narrow;
-use crate::dataspace::{Dataspace, PreparedDataspace};
+use crate::dataspace::{Dataspace, DataspaceRecord, PreparedDataspace};
 use crate::datatype::CharacterSet;
 use crate::datatype::message::PreparedDatatype;
 use crate::datatype::{Datatype, DecodedDatatype};
@@ -185,7 +185,7 @@ impl AttributeMessage {
     /// struct InlineOnly;
     /// impl format::SharedResolver for InlineOnly {
     ///     fn resolve(&self, _: &[u8], target: MessageType)
-    ///         -> Result<Vec<u8>, FormatError>
+    ///         -> Result<format::OwnedBody, FormatError>
     ///     {
     ///         Err(FormatError::UnresolvedSharedMessage(target.to_u16()))
     ///     }
@@ -902,7 +902,7 @@ fn decode_dataspace(
 ) -> Result<Dataspace, FormatError> {
     if flags & FLAG_SHARED_DATASPACE != 0 {
         let body = resolver.resolve(field, MessageType::DATASPACE)?;
-        Dataspace::from_record(&body, length_width)
+        DataspaceRecord::decode(body.as_body(), length_width).map(DataspaceRecord::into_shape)
     } else {
         Dataspace::parse(field, length_width)
     }
@@ -936,7 +936,7 @@ fn decode_datatype(
         let address = resolver.committed_address(dt_field)?;
         let body = resolver.resolve(dt_field, MessageType::DATATYPE)?;
         (
-            DecodedDatatype::from_record(&body)?,
+            body.as_body().decode::<DecodedDatatype>(())?.into_value(),
             match address {
                 Some(address) => DatatypeLocation::Committed(address),
                 None => DatatypeLocation::Inline,
@@ -1043,6 +1043,7 @@ mod tests {
     use crate::address::StoredAddress;
     use crate::address::StoredAddressExt;
     use crate::datatype::byte_order::DatatypeByteOrder;
+    use crate::object_header::OwnedBody;
     use crate::shared_message;
 
     #[rstest]
@@ -1342,8 +1343,12 @@ mod tests {
     struct StubResolver(Vec<u8>);
 
     impl SharedResolver for StubResolver {
-        fn resolve(&self, _reference: &[u8], _target: MessageType) -> Result<Vec<u8>, FormatError> {
-            Ok(self.0.clone())
+        fn resolve(
+            &self,
+            _reference: &[u8],
+            _target: MessageType,
+        ) -> Result<OwnedBody, FormatError> {
+            Ok(OwnedBody::exact_object(self.0.clone()))
         }
 
         fn committed_address(
@@ -1560,8 +1565,12 @@ mod tests {
     struct CommittedI32;
 
     impl SharedResolver for CommittedI32 {
-        fn resolve(&self, _reference: &[u8], _target: MessageType) -> Result<Vec<u8>, FormatError> {
-            crate::datatype::serialize_datatype(&i32_datatype())
+        fn resolve(
+            &self,
+            _reference: &[u8],
+            _target: MessageType,
+        ) -> Result<OwnedBody, FormatError> {
+            crate::datatype::serialize_datatype(&i32_datatype()).map(OwnedBody::exact_object)
         }
 
         fn committed_address(
@@ -1688,15 +1697,19 @@ mod tests {
     }
 
     impl SharedResolver for InspectionResolver {
-        fn resolve(&self, _reference: &[u8], target: MessageType) -> Result<Vec<u8>, FormatError> {
+        fn resolve(
+            &self,
+            _reference: &[u8],
+            target: MessageType,
+        ) -> Result<OwnedBody, FormatError> {
             match target {
                 MessageType::DATATYPE => {
                     self.datatypes.set(self.datatypes.get() + 1);
-                    Ok(datatype::fixed_string(4))
+                    Ok(OwnedBody::exact_object(datatype::fixed_string(4)))
                 }
                 MessageType::DATASPACE => {
                     self.dataspaces.set(self.dataspaces.get() + 1);
-                    Ok(dataspace::scalar())
+                    Ok(OwnedBody::exact_object(dataspace::scalar()))
                 }
                 _ => Err(FormatError::UnresolvedSharedMessage(target.to_u16())),
             }
