@@ -17,10 +17,11 @@ Choose the interface by the input or output boundary and the result the caller n
 | Acquire a scalar or an array, or interpret a width or an address | [Byte helpers][bytes], [widths][widths], and [addresses][addresses] |
 | Inspect fields, convert values, resolve references, traverse a file, place blocks, or edit bytes in place | Concrete operations, reading any file bytes through [`MetadataSource`][source] |
 
-The [codec traits][codec] are crate-private. Expose concrete checked operations through
-[`__private`][private] for workspace callers. Use `Decode` only for existing implementations
-awaiting migration. Remove it with its last implementation. See [`src/codec.rs`][codec] for
-the prefix, frame, and encoding contracts.
+[`__private`][private] exports `DecodePrefix`, `DecodeFrame`, `Encode`, and `Parsed` to
+workspace callers, and the three traits are sealed. Implement each codec in its trait methods.
+A concrete entry point only delegates to them or selects a context. Use `Decode` only for
+existing implementations awaiting migration. Remove it with its last implementation. See
+[`src/codec.rs`][codec] for the prefix, frame, and encoding contracts.
 
 ## Checked state and bounded output
 

@@ -15,7 +15,7 @@ use super::view::{
 };
 use super::wire::{EXTERNAL_LINK, HARD_LINK, SOFT_LINK};
 use crate::address::{DecodedStoredAddress, StoredAddress};
-use crate::codec::Encode;
+use crate::codec::{Encode, Sealed};
 use crate::convert::Narrow;
 use crate::datatype::CharacterSet;
 use crate::error::FormatError;
@@ -349,6 +349,8 @@ impl Encode for PreparedLink<'_> {
         Ok(self.len)
     }
 }
+
+impl Sealed for PreparedLink<'_> {}
 
 /// The destination is shorter than the prepared Link message body.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]

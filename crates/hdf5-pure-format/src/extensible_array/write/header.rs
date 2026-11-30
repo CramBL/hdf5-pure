@@ -4,7 +4,7 @@ use super::plan::INDEX_BLOCK;
 use crate::address::StoredAddress;
 use crate::bytes::UnexpectedEof;
 use crate::chunk_record::{ArrayClient, ElementEncoding, InvalidElementEncoding};
-use crate::codec::Encode;
+use crate::codec::{Encode, Sealed};
 use crate::error::FormatError;
 use crate::extensible_array::block::VERSION;
 use crate::extensible_array::header::{HEADER_BYTE_FIELDS, HEADER_PREFIX_LEN, HEADER_SIGNATURE};
@@ -202,6 +202,8 @@ impl Encode for HeaderEncoding<'_> {
         Ok(required)
     }
 }
+
+impl Sealed for HeaderEncoding<'_> {}
 
 struct AllocatedIndexBlock<'a> {
     stats: &'a ExtensibleArrayStats,

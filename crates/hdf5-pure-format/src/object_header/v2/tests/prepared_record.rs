@@ -65,5 +65,7 @@ impl Encode for FailingBody<'_> {
     }
 }
 
+impl Sealed for FailingBody<'_> {}
+
 const TRACKED: u8 = test_util::object_header::v2::HeaderFlags::TRACKS_CREATION_ORDER.0;
 const INJECTED_ERROR: FormatError = FormatError::InvalidGroupInfoVersion(u8::MAX);

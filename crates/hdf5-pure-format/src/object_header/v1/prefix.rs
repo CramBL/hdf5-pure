@@ -1,5 +1,5 @@
 use crate::bytes::ByteCursor;
-use crate::codec::{DecodePrefix, Parsed};
+use crate::codec::{DecodePrefix, Parsed, Sealed};
 use crate::convert::Narrow;
 use crate::error::FormatError;
 
@@ -37,6 +37,8 @@ impl DecodePrefix<'_> for HeaderPrefix {
         Ok(Parsed::from_cursor(Self { fields }, &cursor))
     }
 }
+
+impl Sealed for HeaderPrefix {}
 
 /// The fields of a version 1 object header prefix before its four trailing reserved bytes.
 ///
@@ -85,6 +87,8 @@ impl DecodePrefix<'_> for LengthProbe {
         Ok(Parsed::from_cursor(probe, &cursor))
     }
 }
+
+impl Sealed for LengthProbe {}
 
 // "Version 1 Data Object Header Prefix" of the format specification, version 4.0, defines
 // version 1 of the object header. Its prefix stores the version, a reserved byte, the message

@@ -3,7 +3,7 @@ use alloc::vec::Vec;
 use super::{CHECKSUM_LEN, MessageRecordLayout};
 use crate::bytes::{self, ByteCursor};
 use crate::checksum;
-use crate::codec::{DecodePrefix, Parsed};
+use crate::codec::{DecodePrefix, Parsed, Sealed};
 use crate::convert::Narrow;
 use crate::error::FormatError;
 use crate::object_header::HeaderMessage;
@@ -172,6 +172,8 @@ impl DecodePrefix<'_> for ParsedObjectHeaderPrefix {
         Ok(Parsed::from_cursor(prefix, &cursor))
     }
 }
+
+impl Sealed for ParsedObjectHeaderPrefix {}
 
 /// Bit 4 of the flags, set where the prefix stores the attribute phase change values, from the
 /// same section as [`MessageRecordLayout`]. libhdf5 calls it

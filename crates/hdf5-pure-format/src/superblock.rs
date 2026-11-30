@@ -27,7 +27,7 @@ use crate::address::DecodedStoredAddress;
 use crate::address::StoredAddress;
 use crate::bytes;
 use crate::checksum;
-use crate::codec::Encode;
+use crate::codec::{Encode, Sealed};
 use crate::convert::Narrow;
 use crate::error::FormatError;
 use crate::signature::HDF5_SIGNATURE;
@@ -245,6 +245,8 @@ impl Encode for PreparedSuperblock {
         Ok(required)
     }
 }
+
+impl Sealed for PreparedSuperblock {}
 
 /// Encodes a version 2 or 3 superblock into an owned buffer, including its checksum.
 ///

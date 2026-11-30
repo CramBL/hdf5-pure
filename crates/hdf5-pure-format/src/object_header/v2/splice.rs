@@ -272,6 +272,7 @@ mod tests {
     };
 
     use super::*;
+    use crate::codec::Sealed;
     use crate::error::OBJECT_HEADER_MESSAGE_MAX;
 
     #[rstest]
@@ -508,6 +509,8 @@ mod tests {
             Err(ENCODING_ERROR)
         }
     }
+
+    impl Sealed for FailingBody<'_> {}
 
     fn fixture_record(
         layout: MessageRecordLayout,

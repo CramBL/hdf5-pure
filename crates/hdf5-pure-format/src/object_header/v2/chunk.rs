@@ -15,7 +15,7 @@ use hdf5_pure_core::__private::FileRegion;
 
 use crate::bytes::ByteCursor;
 use crate::checksum;
-use crate::codec::{DecodeFrame, DecodePrefix, Parsed};
+use crate::codec::{DecodeFrame, DecodePrefix, Parsed, Sealed};
 use crate::convert::Narrow;
 use crate::error::FormatError;
 use crate::message_type::MessageType;
@@ -126,9 +126,14 @@ impl<'a> DecodePrefix<'a> for ObjectHeaderRootChunk<'a> {
     fn decode_prefix(input: &'a [u8], (): ()) -> Result<Parsed<Self>, FormatError> {
         let prefix = ParsedObjectHeaderPrefix::read(&mut ByteCursor::new(input))?;
         let chunk = ByteCursor::new(input).take(prefix.chunk0_len()?)?;
-        Ok(Parsed::from((Self::with_prefix(prefix, chunk)?, chunk)))
+        Ok(Parsed::from_prefix(
+            Self::with_prefix(prefix, chunk)?,
+            chunk,
+        ))
     }
 }
+
+impl Sealed for ObjectHeaderRootChunk<'_> {}
 
 /// One chunk of a version 2 object header, chunk 0 or a continuation block, from its first byte to
 /// the end of its checksum.
@@ -281,6 +286,8 @@ impl<'a> DecodeFrame<'a> for ObjectHeaderChunkFrame<'a> {
         Ok(frame)
     }
 }
+
+impl Sealed for ObjectHeaderChunkFrame<'_> {}
 
 /// A message record of a chunk, by what a parse does with it.
 pub(super) enum ChunkRecord<'a> {

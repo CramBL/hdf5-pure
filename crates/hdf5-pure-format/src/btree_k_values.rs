@@ -3,7 +3,7 @@ use core::fmt;
 use core::num::NonZeroU16;
 
 use crate::bytes::ByteCursor;
-use crate::codec::{Decode, Encode};
+use crate::codec::{Decode, Encode, Sealed};
 use crate::error::FormatError;
 
 /// The version 0 superblock extension message for version 1 B-tree K values.
@@ -169,6 +169,8 @@ impl Encode for BTreeKValues {
         Ok(MESSAGE_SIZE)
     }
 }
+
+impl Sealed for BTreeKValues {}
 
 /// The output is too short to write a complete B-tree K Values message.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]

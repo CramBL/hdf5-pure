@@ -15,7 +15,7 @@ use core::fmt;
 use hdf5_pure_core::__private::FILTER_COUNT_MAX;
 
 use crate::bytes::{ByteCursor, UnexpectedEof};
-use crate::codec::{Decode, Encode};
+use crate::codec::{Decode, Encode, Sealed};
 use crate::error::FormatError;
 
 // Section `subsubsec_fmt4_dataobject_hdr_msg_filter`, version 4.0, defines the pipeline versions and field widths.
@@ -370,6 +370,8 @@ impl Encode for PreparedFilterPipeline<'_> {
         Ok(required)
     }
 }
+
+impl Sealed for PreparedFilterPipeline<'_> {}
 
 /// The destination is shorter than the encoded Filter Pipeline body.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]

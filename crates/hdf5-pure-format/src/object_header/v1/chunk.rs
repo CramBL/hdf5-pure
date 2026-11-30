@@ -1,7 +1,7 @@
 use core::iter::FusedIterator;
 
 use crate::bytes::ByteCursor;
-use crate::codec::{DecodeFrame, DecodePrefix, Parsed};
+use crate::codec::{DecodeFrame, DecodePrefix, Parsed, Sealed};
 use crate::convert::Narrow;
 use crate::error::FormatError;
 use crate::message_flags::MessageFlags;
@@ -45,9 +45,11 @@ impl<'a> DecodePrefix<'a> for RootChunk<'a> {
             records_start,
             records: ByteCursor::with_position(chunk, records_start)?.remaining(),
         };
-        Ok(Parsed::from((Self { prefix, frame }, chunk)))
+        Ok(Parsed::from_prefix(Self { prefix, frame }, chunk))
     }
 }
+
+impl Sealed for RootChunk<'_> {}
 
 /// One chunk of a version 1 object header, the root chunk or a continuation block, and the offset
 /// of its first message record.
@@ -97,6 +99,8 @@ impl<'a> DecodeFrame<'a> for ChunkFrame<'a> {
         })
     }
 }
+
+impl Sealed for ChunkFrame<'_> {}
 
 /// A version 1 object header message with a complete, aligned body.
 ///
@@ -164,6 +168,8 @@ impl<'a> DecodePrefix<'a> for MessageRecord<'a> {
         Ok(Parsed::from_cursor(record, &cursor))
     }
 }
+
+impl Sealed for MessageRecord<'_> {}
 
 /// An iterator over the message records of a version 1 chunk, from [`ChunkFrame::records`].
 ///

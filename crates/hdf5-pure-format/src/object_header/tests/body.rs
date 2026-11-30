@@ -1,7 +1,7 @@
 use rstest::rstest;
 
 use super::{BorrowedBody, ObjectHeaderVersion, TypedBody};
-use crate::codec::{DecodeFrame, DecodePrefix, Parsed};
+use crate::codec::{DecodeFrame, DecodePrefix, Parsed, Sealed};
 use crate::error::FormatError;
 use crate::link::LinkMessageView;
 
@@ -41,8 +41,10 @@ impl DecodePrefix<'_> for Overclaim {
     type Error = FormatError;
 
     fn decode_prefix(_input: &[u8], (): ()) -> Result<Parsed<Self>, FormatError> {
-        Ok(Parsed::from((Self, b"other".as_slice())))
+        Ok(Parsed::from_prefix(Self, b"other"))
     }
 }
+
+impl Sealed for Overclaim {}
 
 const BODY: &[u8] = b"ab";

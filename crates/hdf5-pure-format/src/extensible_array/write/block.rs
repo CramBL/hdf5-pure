@@ -8,7 +8,7 @@ use crate::address::{DecodedStoredAddress, StoredAddress};
 use crate::bytes::UnexpectedEof;
 use crate::checksum;
 use crate::chunk_record::{self, ArrayClient, ElementEncoding, IndexSlots, InvalidElementEncoding};
-use crate::codec::Encode;
+use crate::codec::{Encode, Sealed};
 use crate::convert::Narrow;
 use crate::error::FormatError;
 use crate::extensible_array::geometry::{self, DataBlock, Layout, SuperBlock};
@@ -502,6 +502,8 @@ impl Encode for ExtensibleArrayBlockEncoding<'_> {
     }
 }
 
+impl Sealed for ExtensibleArrayBlockEncoding<'_> {}
+
 /// A data block page with borrowed chunk records and a checked encoded size.
 #[derive(Clone, Copy)]
 pub struct ExtensibleArrayPageEncoding<'a> {
@@ -548,6 +550,8 @@ impl Encode for ExtensibleArrayPageEncoding<'_> {
         Ok(self.length)
     }
 }
+
+impl Sealed for ExtensibleArrayPageEncoding<'_> {}
 
 enum Body<'a> {
     Data {

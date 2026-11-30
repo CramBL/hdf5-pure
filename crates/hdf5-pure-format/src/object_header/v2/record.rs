@@ -2,7 +2,7 @@ use core::iter::FusedIterator;
 use core::ops::Range;
 
 use crate::bytes::ByteCursor;
-use crate::codec::{DecodePrefix, Parsed};
+use crate::codec::{DecodePrefix, Parsed, Sealed};
 use crate::error::FormatError;
 use crate::message_flags::MessageFlags;
 use crate::message_type::MessageType;
@@ -226,6 +226,8 @@ impl<'a> DecodePrefix<'a> for MessageRecord<'a> {
         Ok(Parsed::from_cursor(record, &cursor))
     }
 }
+
+impl Sealed for MessageRecord<'_> {}
 
 /// The fields of a message record before its body.
 struct RecordPrefix {
