@@ -6,7 +6,7 @@ use crate::address::StoredAddressExt;
 use crate::bytes;
 use crate::bytes::ByteCursor;
 use crate::bytes::UnexpectedEof;
-use crate::codec::Encode;
+use crate::codec::{Encode, Sealed};
 use crate::error::FormatError;
 use crate::width::OffsetWidth;
 
@@ -320,6 +320,8 @@ impl Encode for VariableLengthDescriptor {
         Ok(self.encoded_len())
     }
 }
+
+impl Sealed for VariableLengthDescriptor {}
 
 // `H5T__vlen_disk_write` in `H5Tvlen.c`, HDF5 2.2.0, encodes the count with `UINT32ENCODE`.
 const ELEMENT_COUNT_BYTES: usize = 4;

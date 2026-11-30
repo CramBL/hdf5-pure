@@ -18,7 +18,7 @@ use crate::width::UintWidth;
 
 /// A byte span that cannot be acquired in full.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub(crate) struct UnexpectedEof {
+pub struct UnexpectedEof {
     /// The span's end in the original buffer, saturated at [`usize::MAX`].
     pub(crate) expected: usize,
     /// The length of the original buffer.

@@ -11,7 +11,7 @@ use core::ops::Range;
 use crate::attribute_info::AttributeInfoMessage;
 use crate::attribute_message::PreparedAttributeBody;
 use crate::bytes::UnexpectedEof;
-use crate::codec::Encode;
+use crate::codec::{Encode, Sealed};
 use crate::dataspace::PreparedDataspace;
 use crate::datatype::message::PreparedDatatype;
 use crate::error::FormatError;
@@ -27,10 +27,6 @@ use crate::object_header::v2::MessageRecordLayout;
 ///
 /// This trait is sealed. A caller can pass a supported body by value or by reference to
 /// [`MessageRecordLayout::prepare_record`].
-#[expect(
-    private_bounds,
-    reason = "the private encoding contract seals the workspace-facing message identity"
-)]
 pub trait MessageBody: Encode<Error: Into<FormatError>> {
     /// The message type to write in the record prefix.
     const MESSAGE_TYPE: MessageType;
@@ -185,10 +181,6 @@ impl<B> PreparedMessageRecord<B> {
     }
 }
 
-#[expect(
-    private_bounds,
-    reason = "the record dispatches through the private encoding contract of its admitted body"
-)]
 impl<B: Encode<Error: Into<FormatError>>> PreparedMessageRecord<B> {
     /// Borrows the record for a batch containing different body types.
     pub fn as_record(&self) -> PreparedRecordRef<'_> {
@@ -278,6 +270,8 @@ impl<B: Encode<Error: Into<FormatError>>> Encode for PreparedMessageRecord<B> {
         Ok(len)
     }
 }
+
+impl<B> Sealed for PreparedMessageRecord<B> {}
 
 /// A borrowed version 2 record with its checked prefix and body length.
 ///
@@ -460,6 +454,8 @@ impl Encode for [u8] {
         Ok(self.len())
     }
 }
+
+impl Sealed for [u8] {}
 
 fn destination(output: &mut [u8], len: usize) -> Result<&mut [u8], UnexpectedEof> {
     let available = output.len();

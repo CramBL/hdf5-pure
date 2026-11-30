@@ -1,7 +1,7 @@
 use hdf5_pure_core::__private::FileRange;
 
 use crate::bytes::{ByteCursor, UnexpectedEof};
-use crate::codec::{DecodePrefix, Parsed};
+use crate::codec::{DecodePrefix, Parsed, Sealed};
 use crate::convert::Narrow;
 use crate::error::FormatError;
 use crate::message_flags::MessageFlags;
@@ -167,6 +167,8 @@ impl DecodePrefix<'_> for ObjectReferenceCountMessage {
         Ok(Parsed::from_cursor(Self::new(count), &cursor))
     }
 }
+
+impl Sealed for ObjectReferenceCountMessage {}
 
 /// A decoded count and its four-byte physical field within a complete header chunk.
 ///

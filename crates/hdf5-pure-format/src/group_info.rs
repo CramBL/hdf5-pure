@@ -7,7 +7,7 @@ use core::fmt;
 use core::num::NonZeroU16;
 
 use crate::bytes::{ByteCursor, UnexpectedEof};
-use crate::codec::{Decode, Encode};
+use crate::codec::{Decode, Encode, Sealed};
 use crate::error::FormatError;
 
 /// The optional link thresholds and entry estimates of a version 0 Group Info message.
@@ -224,6 +224,8 @@ impl Encode for GroupInfo {
         Ok(required)
     }
 }
+
+impl Sealed for GroupInfo {}
 
 /// The entry count and link name length estimates for sizing a group's object header.
 ///

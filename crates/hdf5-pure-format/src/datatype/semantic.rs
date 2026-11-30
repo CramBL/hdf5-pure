@@ -18,7 +18,7 @@ use super::nesting::MessageDepth;
 use super::variable_length::VariableLengthMetadata;
 use super::{references, stored_size};
 use crate::bytes::ByteCursor;
-use crate::codec::{self, DecodeFrame, DecodePrefix, Parsed};
+use crate::codec::{self, DecodeFrame, DecodePrefix, Parsed, Sealed};
 use crate::error::FormatError;
 use crate::width::OffsetWidth;
 
@@ -203,6 +203,8 @@ impl DecodeFrame<'_> for DecodedDatatype {
         Ok(codec::decode_exact(frame, ())?)
     }
 }
+
+impl Sealed for DecodedDatatype {}
 
 /// Parses the next datatype and retains its stored element size.
 ///

@@ -8,7 +8,7 @@ use hdf5_pure_core::AttributeInfoField;
 use crate::address::{DecodedStoredAddress, StoredAddress, StoredAddressExt};
 use crate::bytes;
 use crate::bytes::ByteCursor;
-use crate::codec::{Decode, Encode};
+use crate::codec::{Decode, Encode, Sealed};
 use crate::error::FormatError;
 use crate::width::OffsetWidth;
 
@@ -347,6 +347,8 @@ impl Encode for AttributeInfoMessage {
         Ok(len)
     }
 }
+
+impl Sealed for AttributeInfoMessage {}
 
 /// Addresses in their stored representation, including the undefined marker.
 ///

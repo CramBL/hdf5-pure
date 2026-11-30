@@ -2,7 +2,7 @@ use alloc::vec::Vec;
 use core::ops::Range;
 
 use crate::bytes::{ByteCursor, UnexpectedEof};
-use crate::codec::{self, DecodeFrame, DecodePrefix, Parsed};
+use crate::codec::{self, DecodeFrame, DecodePrefix, Parsed, Sealed};
 use crate::error::FormatError;
 use crate::width::LengthWidth;
 
@@ -94,6 +94,8 @@ impl<'a> DecodeFrame<'a> for StoredDataspace<'a> {
         Ok(codec::decode_exact::<Self>(data, width)?)
     }
 }
+
+impl Sealed for StoredDataspace<'_> {}
 
 #[derive(Debug)]
 struct Header {

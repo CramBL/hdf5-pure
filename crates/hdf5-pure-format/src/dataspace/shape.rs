@@ -4,7 +4,7 @@ use alloc::vec::Vec;
 use hdf5_pure_core::__private::{ByteLength, ElementCount, ElementSize};
 
 use crate::bytes;
-use crate::codec::{DecodeFrame, DecodePrefix, Encode};
+use crate::codec::{DecodeFrame, DecodePrefix, Encode, Sealed};
 use crate::error::FormatError;
 use crate::width;
 use crate::width::LengthWidth;
@@ -461,6 +461,8 @@ impl Encode for PreparedDataspace<'_> {
         Ok(expected)
     }
 }
+
+impl Sealed for PreparedDataspace<'_> {}
 
 pub(crate) use hdf5_pure_core::MaxExtent;
 

@@ -8,7 +8,7 @@ use super::name::{self, LinkName, USER_LINK_MIN, UserLinkKind};
 use super::wire::{EXTERNAL_LINK, HARD_LINK, SOFT_LINK};
 use crate::address::{DecodedStoredAddress, StoredAddress};
 use crate::bytes::{ByteCursor, UnexpectedEof};
-use crate::codec::{self, DecodeFrame, DecodePrefix, Parsed};
+use crate::codec::{self, DecodeFrame, DecodePrefix, Parsed, Sealed};
 use crate::convert::Narrow;
 use crate::datatype::CharacterSet;
 use crate::error::FormatError;
@@ -181,6 +181,8 @@ impl<'a> DecodeFrame<'a> for LinkMessageView<'a> {
         codec::decode_exact(frame, width).map_err(LinkWireError::from)
     }
 }
+
+impl Sealed for LinkMessageView<'_> {}
 
 /// The target of a decoded Link message, with variable-length data borrowed from its body.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]

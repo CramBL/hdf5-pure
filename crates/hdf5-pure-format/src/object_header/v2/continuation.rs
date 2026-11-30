@@ -1,6 +1,6 @@
 use crate::address::StoredAddress;
 use crate::bytes::ByteCursor;
-use crate::codec::{DecodePrefix, Parsed};
+use crate::codec::{DecodePrefix, Parsed, Sealed};
 use crate::error::FormatError;
 use crate::object_header::{BorrowedBody, TypedBody};
 use crate::width::FormatWidths;
@@ -111,6 +111,8 @@ impl DecodePrefix<'_> for ObjectHeaderContinuation {
         Ok(Parsed::from_cursor(Self { address, length }, &cursor))
     }
 }
+
+impl Sealed for ObjectHeaderContinuation {}
 
 /// OCHK signature for v2 continuation chunks.
 pub(super) const OCHK_SIGNATURE: [u8; 4] = *b"OCHK";

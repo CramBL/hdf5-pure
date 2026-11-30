@@ -7,7 +7,7 @@ use hdf5_pure_core::__private;
 use super::prepared::PreparedDatatype;
 use super::source::{Body, Description};
 use crate::bytes;
-use crate::codec::Encode;
+use crate::codec::{Encode, Sealed};
 use crate::datatype::header::{DATATYPE_HEADER_SIZE, DATATYPE_VERSION_SHIFT, REFERENCE_CLASS};
 use crate::datatype::message::DatatypeVersion;
 
@@ -27,6 +27,8 @@ impl Encode for PreparedDatatype<'_> {
         Ok(self.encoded_size())
     }
 }
+
+impl Sealed for PreparedDatatype<'_> {}
 
 impl Description<'_> {
     /// Reserves the header position before writing the properties that determine its contents.

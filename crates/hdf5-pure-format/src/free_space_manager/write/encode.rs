@@ -3,7 +3,7 @@ use core::num::NonZeroU64;
 use crate::address::StoredAddress;
 use crate::bytes::UnexpectedEof;
 use crate::checksum;
-use crate::codec::Encode;
+use crate::codec::{Encode, Sealed};
 use crate::convert::Narrow;
 use crate::error::FormatError;
 use crate::free_space_manager::address_space::AddressSpaceBits;
@@ -143,6 +143,8 @@ impl Encode for FreeSpaceManagerHeaderEncoding {
     }
 }
 
+impl Sealed for FreeSpaceManagerHeaderEncoding {}
+
 /// A version 0 file free-space section list prepared for encoding.
 ///
 /// Borrows the groups of sections from a [`PreparedFreeSpaceManager`].
@@ -210,6 +212,8 @@ impl Encode for FreeSpaceManagerSectionListEncoding<'_> {
         write_checksummed(output, self.encoded_len(), |body| self.write_body(body))
     }
 }
+
+impl Sealed for FreeSpaceManagerSectionListEncoding<'_> {}
 
 /// Writes a block of `length` bytes at the start of `output` and returns that length.
 ///

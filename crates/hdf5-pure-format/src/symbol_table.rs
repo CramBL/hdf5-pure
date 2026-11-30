@@ -20,8 +20,7 @@ use crate::address::StoredAddress;
 use crate::address::StoredAddressExt;
 use crate::bytes;
 use crate::bytes::UnexpectedEof;
-use crate::codec::Decode;
-use crate::codec::Encode;
+use crate::codec::{Decode, Encode, Sealed};
 use crate::error::FormatError;
 use crate::width::{FormatWidths, OffsetWidth};
 
@@ -247,6 +246,8 @@ impl Encode for PreparedSymbolTable<'_> {
         Ok(self.encoded_len())
     }
 }
+
+impl Sealed for PreparedSymbolTable<'_> {}
 
 /// The address of a symbol table node, from a leaf of a group's version 1 B-tree.
 ///

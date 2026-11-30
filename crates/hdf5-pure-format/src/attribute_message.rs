@@ -14,7 +14,7 @@ use core::num::NonZeroU64;
 use hdf5_pure_core::__private::ElementSize;
 
 use crate::bytes;
-use crate::codec::{DecodeFrame, Encode};
+use crate::codec::{DecodeFrame, Encode, Sealed};
 use crate::convert::Narrow;
 use crate::dataspace::{Dataspace, PreparedDataspace};
 use crate::datatype::CharacterSet;
@@ -771,6 +771,8 @@ impl Encode for PreparedAttributeBody<'_> {
         Ok(self.len)
     }
 }
+
+impl Sealed for PreparedAttributeBody<'_> {}
 
 #[derive(Debug)]
 enum AttributeDatatype<'a> {

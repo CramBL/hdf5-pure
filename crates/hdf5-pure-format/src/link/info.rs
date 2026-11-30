@@ -11,7 +11,7 @@ use alloc::vec::Vec;
 
 use crate::address::{DecodedStoredAddress, StoredAddress, StoredAddressExt};
 use crate::bytes::{ByteCursor, UnexpectedEof};
-use crate::codec::{Decode, Encode};
+use crate::codec::{Decode, Encode, Sealed};
 use crate::error::FormatError;
 use crate::width::OffsetWidth;
 
@@ -343,6 +343,8 @@ impl Encode for LinkInfoMessage {
         Ok(len)
     }
 }
+
+impl Sealed for LinkInfoMessage {}
 
 /// The presence and stored address of the optional creation-order index field.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]

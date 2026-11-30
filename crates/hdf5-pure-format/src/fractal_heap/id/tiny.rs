@@ -1,6 +1,6 @@
 use super::frame::FractalHeapIdType;
 use crate::bytes;
-use crate::codec::Encode;
+use crate::codec::{Encode, Sealed};
 use crate::error::FormatError;
 
 /// A checked version 0 tiny fractal-heap ID encoding that borrows the object's bytes.
@@ -112,6 +112,8 @@ impl Encode for TinyHeapIdEncoding<'_> {
         Ok(width)
     }
 }
+
+impl Sealed for TinyHeapIdEncoding<'_> {}
 
 pub(super) enum TinyIdForm {
     Extended,
