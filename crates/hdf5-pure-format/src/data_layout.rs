@@ -6,13 +6,16 @@
 //! [`DataLayout::inspect_prefix`] and [`DataLayout::inspect_body`] also separate
 //! a version 4 virtual layout header from a complete decoded layout, while
 //! [`DataLayout::parse`] returns a [`DataLayout`] directly.
+//! [`PreparedDataLayout`] prepares version 3 and version 4 compact and contiguous
+//! messages, and version 4 chunked messages, for encoding through [`Encode`], while
 //! [`DataLayout::encode_compact`], [`DataLayout::encode_contiguous`], and
-//! [`DataLayout::encode_chunked`] return the body of each class the writer
-//! stores. The message is defined in "The Data Layout Message" of the
+//! [`DataLayout::encode_chunked`] return the encoded body bytes directly. The
+//! message is defined in "The Data Layout Message" of the
 //! [format specification, version 4.0][spec].
 //!
 //! [spec]: https://support.hdfgroup.org/documentation/hdf5/latest/_f_m_t4.html#subsubsec_fmt4_dataobject_hdr_msg_layout
 
+use alloc::vec;
 use alloc::vec::Vec;
 use core::num::{NonZeroU8, NonZeroUsize};
 use core::ops::Range;
@@ -20,9 +23,9 @@ use core::ops::Range;
 #[cfg(test)]
 use crate::address::StoredAddressExt;
 use crate::address::{DecodedStoredAddress, StoredAddress};
-use crate::bytes::{self, ByteCursor};
+use crate::bytes::{self, ByteCursor, UnexpectedEof};
 use crate::chunk_record::ChunkRecord;
-use crate::codec::{self, DecodeFrame, DecodePrefix, Parsed, Sealed};
+use crate::codec::{self, DecodeFrame, DecodePrefix, Encode, Parsed, Sealed};
 use crate::convert::Narrow;
 use crate::error::{FormatError, OBJECT_HEADER_MESSAGE_MAX};
 use crate::extensible_array::ExtensibleArrayCreationParameters;
@@ -258,25 +261,7 @@ impl DataLayout {
     /// longer than [`OBJECT_HEADER_MESSAGE_MAX`], the largest size a message
     /// record stores.
     pub fn encode_compact(version: LayoutVersion, data: &[u8]) -> Result<Vec<u8>, FormatError> {
-        let message_len = COMPACT_DATA_OFFSET + data.len();
-        if message_len > OBJECT_HEADER_MESSAGE_MAX {
-            return Err(FormatError::ObjectHeaderMessageTooLarge {
-                message_type: MessageType::DATA_LAYOUT.to_u16(),
-                size: message_len,
-            });
-        }
-        #[expect(
-            clippy::cast_possible_truncation,
-            reason = "the data is shorter than the message, which the check above bounds to the \
-                      2-byte message size field"
-        )]
-        let data_size = data.len() as u16;
-        let mut buf = Vec::with_capacity(message_len);
-        buf.push(version.get());
-        buf.push(LAYOUT_CLASS_COMPACT);
-        buf.extend_from_slice(&data_size.to_le_bytes());
-        buf.extend_from_slice(data);
-        Ok(buf)
+        Ok(PreparedDataLayout::compact(version, data)?.to_bytes())
     }
 
     /// Returns the body of a contiguous data layout message for `size` bytes of
@@ -295,12 +280,17 @@ impl DataLayout {
         offset_width: OffsetWidth,
         length_width: LengthWidth,
     ) -> Result<Vec<u8>, FormatError> {
-        let mut buf = Vec::new();
-        buf.push(version.get());
-        buf.push(LAYOUT_CLASS_CONTIGUOUS);
-        bytes::try_write_offset(&mut buf, address.get(), offset_width)?;
-        bytes::try_write_length(&mut buf, size, length_width)?;
-        Ok(buf)
+        let widths = FormatWidths {
+            offsets: offset_width,
+            lengths: length_width,
+        };
+        Ok(PreparedDataLayout::contiguous(
+            version,
+            legacy_optional_address(address, offset_width),
+            size,
+            widths,
+        )?
+        .to_bytes())
     }
 
     /// Returns the body of a version 4 chunked data layout message, for chunks of
@@ -319,11 +309,11 @@ impl DataLayout {
     ///
     /// # Errors
     ///
-    /// Returns [`FormatError::InvalidChunkGeometry`] if `chunk_dims` has more
-    /// than 254 dimensions, which with the element size do not fit the 1-byte
-    /// Dimensionality field. Returns [`FormatError::AddressTooLarge`] if `address` exceeds
-    /// `offset_width` and is not [`u64::MAX`], or [`FormatError::LengthTooLarge`] if a filtered
-    /// single chunk's stored size exceeds `length_width`.
+    /// Returns [`FormatError::InvalidChunkGeometry`] if `chunk_dims` is empty, has more
+    /// than 254 dimensions, or contains zero, or if `element_size` is zero. Returns
+    /// [`FormatError::AddressTooLarge`] if `address` exceeds `offset_width` and is not
+    /// [`u64::MAX`], or [`FormatError::LengthTooLarge`] if a filtered single chunk's
+    /// stored size exceeds `length_width`.
     pub fn encode_chunked(
         flags: ChunkedLayoutFlags,
         chunk_dims: &[u32],
@@ -333,47 +323,13 @@ impl DataLayout {
         offset_width: OffsetWidth,
         length_width: LengthWidth,
     ) -> Result<Vec<u8>, FormatError> {
-        let dimensionality: u8 = (chunk_dims.len() + 1).narrow_or_else(|| {
-            FormatError::InvalidChunkGeometry(
-                "a chunked layout message stores at most 254 chunk dimensions",
-            )
-        })?;
-        let dimension_width = width::encoded_unsigned_width(u64::from(
-            chunk_dims.iter().copied().fold(element_size, u32::max),
-        ));
-
-        let mut buf = Vec::new();
-        buf.push(LayoutVersion::Four.get());
-        buf.push(LAYOUT_CLASS_CHUNKED);
-        buf.push(flags.stored_with(index));
-        buf.push(dimensionality);
-        buf.push(dimension_width);
-        for &dim in chunk_dims.iter().chain(core::iter::once(&element_size)) {
-            buf.extend_from_slice(&dim.to_le_bytes()[..usize::from(dimension_width)]);
-        }
-        match index {
-            ChunkIndexInfo::SingleChunk { filtered } => {
-                buf.push(CHUNK_INDEX_SINGLE_CHUNK);
-                if let Some(FilteredSingleChunk {
-                    filtered_size,
-                    filter_mask,
-                }) = filtered
-                {
-                    bytes::try_write_length(&mut buf, filtered_size, length_width)?;
-                    buf.extend_from_slice(&filter_mask.to_le_bytes());
-                }
-            }
-            ChunkIndexInfo::FixedArray => {
-                buf.push(CHUNK_INDEX_FIXED_ARRAY);
-                buf.push(FIXED_ARRAY_PAGE_BITS);
-            }
-            ChunkIndexInfo::ExtensibleArray => {
-                buf.push(CHUNK_INDEX_EXTENSIBLE_ARRAY);
-                buf.extend_from_slice(&ExtensibleArrayCreationParameters::canonical().encode());
-            }
-        }
-        bytes::try_write_offset(&mut buf, address.get(), offset_width)?;
-        Ok(buf)
+        let widths = FormatWidths {
+            offsets: offset_width,
+            lengths: length_width,
+        };
+        let index =
+            ChunkIndexV4::from_index_info(index, legacy_optional_address(address, offset_width));
+        Ok(PreparedDataLayout::chunked(flags, chunk_dims, element_size, index, widths)?.to_bytes())
     }
 }
 
@@ -565,6 +521,661 @@ impl DecodeFrame<'_> for DecodedDataLayout {
 
 impl Sealed for DecodedDataLayout {}
 
+/// A checked data layout message body ready to encode.
+///
+/// Constructors check lengths, addresses, chunk dimensions, and index parameters up front and
+/// retain the exact encoded size. A caller encodes the body through [`Encode`],
+/// [`MessageRecordLayout::prepare_record`][prepare_record], [`Self::write_into`], or
+/// [`Self::to_bytes`].
+///
+/// The message body is defined in "The Data Layout Message" of the
+/// [format specification, version 4.0][spec].
+///
+/// # Examples
+///
+/// Writes a version 4 contiguous layout message into a bounded slice:
+///
+/// ```
+/// use hdf5_pure_core::StoredAddress;
+/// use hdf5_pure_core::__private::StoredAddressExt;
+/// use hdf5_pure_format::{__private as format, FormatError};
+///
+/// let widths = format::FormatWidths::from_sizes(4, 2)?;
+/// let prepared = format::PreparedDataLayout::contiguous(
+///     format::LayoutVersion::Four,
+///     Some(StoredAddress::new(0x1000)),
+///     256,
+///     widths,
+/// )?;
+/// let mut output = [0xff; 9];
+/// let written = prepared.write_into(&mut output)?;
+///
+/// assert_eq!(written, prepared.encoded_size());
+/// assert_eq!(output, [4, 1, 0x00, 0x10, 0x00, 0x00, 0x00, 0x01, 0xff]);
+/// # Ok::<(), FormatError>(())
+/// ```
+///
+/// [prepare_record]: crate::object_header::MessageRecordLayout::prepare_record
+/// [spec]: https://support.hdfgroup.org/documentation/hdf5/latest/_f_m_t4.html#subsubsec_fmt4_dataobject_hdr_msg_layout
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct PreparedDataLayout<'a> {
+    version: LayoutVersion,
+    storage: PreparedLayoutStorage<'a>,
+    len: usize,
+}
+
+impl<'a> PreparedDataLayout<'a> {
+    /// Prepares a compact data layout message that borrows `data` as its inline payload.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`FormatError::ObjectHeaderMessageTooLarge`] if the encoded message exceeds
+    /// [`OBJECT_HEADER_MESSAGE_MAX`].
+    pub fn compact(version: LayoutVersion, data: &'a [u8]) -> Result<Self, FormatError> {
+        let len = COMPACT_DATA_OFFSET.saturating_add(data.len());
+        if len > OBJECT_HEADER_MESSAGE_MAX {
+            return Err(FormatError::ObjectHeaderMessageTooLarge {
+                message_type: MessageType::DATA_LAYOUT.to_u16(),
+                size: len,
+            });
+        }
+        #[expect(
+            clippy::cast_possible_truncation,
+            reason = "the data is shorter than the message, which the check above bounds to the \
+                      2-byte message size field"
+        )]
+        let data_size = data.len() as u16;
+        Ok(Self {
+            version,
+            storage: PreparedLayoutStorage::Compact { data_size, data },
+            len,
+        })
+    }
+
+    /// Prepares a contiguous data layout message for `size` bytes at `address`.
+    ///
+    /// An `address` of `None` encodes the undefined address for `widths.offsets`.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`FormatError::AddressTooLarge`] if a defined `address` exceeds `widths.offsets`,
+    /// [`FormatError::DefinedAddressIsUndefined`] if a defined `address` equals the undefined
+    /// address for `widths.offsets`, or [`FormatError::LengthTooLarge`] if `size` exceeds
+    /// `widths.lengths`.
+    pub fn contiguous(
+        version: LayoutVersion,
+        address: Option<StoredAddress>,
+        size: u64,
+        widths: FormatWidths,
+    ) -> Result<Self, FormatError> {
+        let address = check_optional_address(address, widths.offsets)?;
+        bytes::require_length(size, widths.lengths)?;
+        let len = LAYOUT_PROPERTIES_OFFSET
+            + usize::from(widths.offsets.get())
+            + usize::from(widths.lengths.get());
+        Ok(Self {
+            version,
+            storage: PreparedLayoutStorage::Contiguous {
+                address,
+                size,
+                widths,
+            },
+            len,
+        })
+    }
+
+    /// Prepares a version 4 chunked data layout message for `chunk_dims` elements of
+    /// `element_size` bytes.
+    ///
+    /// Encodes every chunk dimension and `element_size` in the narrowest [`ChunkDimensionWidth`]
+    /// that represents the largest of them. Stores `flags` with [`SINGLE_INDEX_WITH_FILTER`] set
+    /// when `index` is a filtered Single Chunk index and clear otherwise.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`FormatError::InvalidChunkGeometry`] if `chunk_dims` is empty, has more than 254
+    /// dimensions, or contains zero, if `element_size` is zero, or if `index` is
+    /// [`ChunkIndexV4::BTreeV2`] with a zero node size or a split or merge percent outside
+    /// `1..=100`. Returns [`FormatError::InvalidFixedArrayGeometry`] if `index` is
+    /// [`ChunkIndexV4::FixedArray`] with `page_bits` of 64 or more,
+    /// [`FormatError::LengthTooLarge`] if `index` is a filtered [`ChunkIndexV4::SingleChunk`]
+    /// whose `filtered_size` exceeds `widths.lengths`, or [`FormatError::AddressTooLarge`] or
+    /// [`FormatError::DefinedAddressIsUndefined`] if a defined index address does not fit
+    /// `widths.offsets` or equals its undefined address.
+    pub fn chunked(
+        flags: ChunkedLayoutFlags,
+        chunk_dims: &'a [u32],
+        element_size: u32,
+        index: ChunkIndexV4,
+        widths: FormatWidths,
+    ) -> Result<Self, FormatError> {
+        if chunk_dims.is_empty() {
+            return Err(FormatError::InvalidChunkGeometry(
+                "chunked layout requires at least one chunk dimension",
+            ));
+        }
+        let dimensionality: u8 = chunk_dims
+            .len()
+            .checked_add(1)
+            .and_then(|count| u8::try_from(count).ok())
+            .ok_or(FormatError::InvalidChunkGeometry(
+                "a chunked layout message stores at most 254 chunk dimensions",
+            ))?;
+        if chunk_dims.contains(&0) {
+            return Err(FormatError::InvalidChunkGeometry(
+                "chunk dimensions must be nonzero",
+            ));
+        }
+        if element_size == 0 {
+            return Err(FormatError::InvalidChunkGeometry(
+                "chunk element size must be nonzero",
+            ));
+        }
+        let max_dim = chunk_dims.iter().copied().fold(element_size, u32::max);
+        let dimension_width = ChunkDimensionWidth::smallest_for(u64::from(max_dim));
+        Self::prepare_chunked_v4(
+            flags,
+            dimensionality,
+            dimension_width,
+            PreparedChunkDimensions::SpatialAndElement {
+                spatial: chunk_dims,
+                element_size,
+            },
+            index,
+            widths,
+        )
+    }
+
+    /// Prepares a version 4 chunked data layout message from `chunk_dimensions`, which ends with
+    /// the element size in bytes.
+    ///
+    /// Encodes each entry in `dimension_width`, or in the narrowest [`ChunkDimensionWidth`] that
+    /// represents the largest entry when `dimension_width` is `None`. Stores `flags` with
+    /// [`SINGLE_INDEX_WITH_FILTER`] set when `index` is a filtered Single Chunk index and clear
+    /// otherwise.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`FormatError::InvalidChunkGeometry`] if `chunk_dimensions` has fewer than 2 or
+    /// more than 255 entries, contains zero, or has an entry that exceeds `dimension_width`, or
+    /// if `index` is [`ChunkIndexV4::BTreeV2`] with a zero node size or a split or merge percent
+    /// outside `1..=100`. Returns [`FormatError::InvalidFixedArrayGeometry`] if `index` is
+    /// [`ChunkIndexV4::FixedArray`] with `page_bits` of 64 or more,
+    /// [`FormatError::LengthTooLarge`] if `index` is a filtered [`ChunkIndexV4::SingleChunk`]
+    /// whose `filtered_size` exceeds `widths.lengths`, or [`FormatError::AddressTooLarge`] or
+    /// [`FormatError::DefinedAddressIsUndefined`] if a defined index address does not fit
+    /// `widths.offsets` or equals its undefined address.
+    pub fn chunked_v4(
+        flags: ChunkedLayoutFlags,
+        chunk_dimensions: &'a [u64],
+        dimension_width: Option<ChunkDimensionWidth>,
+        index: ChunkIndexV4,
+        widths: FormatWidths,
+    ) -> Result<Self, FormatError> {
+        if chunk_dimensions.len() < 2 {
+            return Err(FormatError::InvalidChunkGeometry(
+                "chunked layout requires at least one chunk dimension and an element size",
+            ));
+        }
+        let dimensionality: u8 = chunk_dimensions.len().narrow_or_else(|| {
+            FormatError::InvalidChunkGeometry(
+                "a chunked layout message stores at most 255 dimension entries",
+            )
+        })?;
+        if chunk_dimensions.contains(&0) {
+            return Err(FormatError::InvalidChunkGeometry(
+                "chunk dimensions must be nonzero",
+            ));
+        }
+        let max_dim = chunk_dimensions.iter().copied().fold(0_u64, u64::max);
+        let dimension_width = match dimension_width {
+            Some(width) => {
+                if !width.holds(max_dim) {
+                    return Err(FormatError::InvalidChunkGeometry(
+                        "chunk dimension exceeds the selected dimension encoding width",
+                    ));
+                }
+                width
+            }
+            None => ChunkDimensionWidth::smallest_for(max_dim),
+        };
+        Self::prepare_chunked_v4(
+            flags,
+            dimensionality,
+            dimension_width,
+            PreparedChunkDimensions::Dimensions(chunk_dimensions),
+            index,
+            widths,
+        )
+    }
+
+    /// Returns the message version.
+    pub const fn version(&self) -> LayoutVersion {
+        self.version
+    }
+
+    /// Returns the exact message body length in bytes.
+    pub fn encoded_size(&self) -> usize {
+        self.encoded_len()
+    }
+
+    /// Returns the byte range of inline data within the encoded message body for a compact
+    /// layout, or `None` for other storage classes.
+    pub fn compact_data_range(&self) -> Option<Range<usize>> {
+        match self.storage {
+            PreparedLayoutStorage::Compact { data, .. } => {
+                Some(COMPACT_DATA_OFFSET..COMPACT_DATA_OFFSET + data.len())
+            }
+            _ => None,
+        }
+    }
+
+    /// Returns the writable chunk-index reference fields for a version 4 Single Chunk,
+    /// Fixed Array, or Extensible Array layout, or `None` otherwise.
+    pub fn index_fields(&self) -> Option<ChunkIndexFields> {
+        let PreparedLayoutStorage::ChunkedV4 {
+            dimensionality,
+            dimension_width,
+            index,
+            widths,
+            ..
+        } = self.storage
+        else {
+            return None;
+        };
+        let info_start =
+            CHUNKED_V4_HEADER_LEN + usize::from(dimensionality) * dimension_width.as_usize() + 1;
+        match index {
+            PreparedChunkIndexV4::SingleChunk { filtered, .. } => {
+                Some(ChunkIndexFields::SingleChunk(SingleChunkField {
+                    range: info_start..self.len,
+                    widths,
+                    filtered: filtered.is_some(),
+                }))
+            }
+            PreparedChunkIndexV4::FixedArray { page_bits, .. } => {
+                let address_start = info_start + FIXED_ARRAY_INFO_LEN;
+                Some(ChunkIndexFields::FixedArray {
+                    page_bits,
+                    address: IndexAddressField {
+                        range: address_start..self.len,
+                        offsets: widths.offsets,
+                    },
+                })
+            }
+            PreparedChunkIndexV4::ExtensibleArray { .. } => {
+                let address_start = info_start + EXTENSIBLE_ARRAY_INFO_LEN;
+                Some(ChunkIndexFields::ExtensibleArray(IndexAddressField {
+                    range: address_start..self.len,
+                    offsets: widths.offsets,
+                }))
+            }
+            PreparedChunkIndexV4::Implicit { .. } | PreparedChunkIndexV4::BTreeV2 { .. } => None,
+        }
+    }
+
+    /// Writes the message body at the start of `output` and returns the number of bytes written.
+    ///
+    /// Leaves bytes after the body unchanged.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`FormatError::UnexpectedEof`] if `output` is shorter than [`Self::encoded_size`],
+    /// leaving `output` unchanged.
+    pub fn write_into(&self, output: &mut [u8]) -> Result<usize, FormatError> {
+        Ok(self.encode_into(output)?)
+    }
+
+    /// Encodes the message body into a newly allocated vector of [`Self::encoded_size`] bytes.
+    pub fn to_bytes(&self) -> Vec<u8> {
+        let mut output = vec![0; self.encoded_len()];
+        assert_eq!(
+            self.encode_into(&mut output),
+            Ok(self.encoded_len()),
+            "allocated output matches the prepared layout length"
+        );
+        output
+    }
+
+    fn prepare_chunked_v4(
+        flags: ChunkedLayoutFlags,
+        dimensionality: u8,
+        dimension_width: ChunkDimensionWidth,
+        dimensions: PreparedChunkDimensions<'a>,
+        index: ChunkIndexV4,
+        widths: FormatWidths,
+    ) -> Result<Self, FormatError> {
+        const {
+            let max_len =
+                CHUNKED_V4_HEADER_LEN + (u8::MAX as usize) * 8 + 1 + MAX_INDEX_REFERENCE_LEN;
+            assert!(max_len <= OBJECT_HEADER_MESSAGE_MAX);
+        };
+        let stored_flags = flags.stored_with_v4(index);
+        let (prepared_index, index_info_len) = index.prepare(widths)?;
+        let len = CHUNKED_V4_HEADER_LEN
+            + usize::from(dimensionality) * dimension_width.as_usize()
+            + 1
+            + index_info_len
+            + usize::from(widths.offsets.get());
+        Ok(Self {
+            version: LayoutVersion::Four,
+            storage: PreparedLayoutStorage::ChunkedV4 {
+                flags: stored_flags,
+                dimensionality,
+                dimension_width,
+                dimensions,
+                index: prepared_index,
+                widths,
+            },
+            len,
+        })
+    }
+}
+
+impl Encode for PreparedDataLayout<'_> {
+    type Error = UnexpectedEof;
+
+    fn encoded_len(&self) -> usize {
+        self.len
+    }
+
+    fn encode_into(&self, output: &mut [u8]) -> Result<usize, Self::Error> {
+        let available = output.len();
+        let target = output
+            .get_mut(..self.len)
+            .ok_or_else(|| UnexpectedEof::new(self.len, available))?;
+        let mut writer = SliceWriter::new(target);
+        writer.write_byte(self.version.get());
+        match &self.storage {
+            PreparedLayoutStorage::Compact { data_size, data } => {
+                writer.write_byte(LAYOUT_CLASS_COMPACT);
+                writer.write_bytes(&data_size.to_le_bytes());
+                writer.write_bytes(data);
+            }
+            PreparedLayoutStorage::Contiguous {
+                address,
+                size,
+                widths,
+            } => {
+                writer.write_byte(LAYOUT_CLASS_CONTIGUOUS);
+                writer.write_width(address.get(), usize::from(widths.offsets.get()));
+                writer.write_width(*size, usize::from(widths.lengths.get()));
+            }
+            PreparedLayoutStorage::ChunkedV4 {
+                flags,
+                dimensionality,
+                dimension_width,
+                dimensions,
+                index,
+                widths,
+            } => {
+                writer.write_byte(LAYOUT_CLASS_CHUNKED);
+                writer.write_byte(*flags);
+                writer.write_byte(*dimensionality);
+                writer.write_byte(dimension_width.get());
+                dimensions.write_into(&mut writer, *dimension_width);
+                index.write_into(&mut writer, *widths);
+            }
+        }
+        debug_assert!(writer.is_empty());
+        Ok(self.len)
+    }
+}
+
+impl Sealed for PreparedDataLayout<'_> {}
+
+/// The chunk indexing type, its parameters, and its optional address for a version 4 chunked
+/// data layout message.
+///
+/// An `address` of `None` encodes the undefined address. The five indexing types are defined in
+/// "The Data Layout Message" of the [format specification, version 4.0][spec].
+///
+/// [spec]: https://support.hdfgroup.org/documentation/hdf5/latest/_f_m_t4.html#subsubsec_fmt4_dataobject_hdr_msg_layout
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum ChunkIndexV4 {
+    /// The dataset fits in one chunk.
+    SingleChunk {
+        /// The chunk's stored size and filter mask, or `None` for an unfiltered chunk.
+        filtered: Option<FilteredSingleChunk>,
+        /// Base-relative address of the chunk, or `None` if unallocated.
+        address: Option<StoredAddress>,
+    },
+    /// The chunks occupy one contiguous array in coordinate order.
+    Implicit {
+        /// Base-relative address of the chunk array, or `None` if unallocated.
+        address: Option<StoredAddress>,
+    },
+    /// Fixed Array index for a dataspace of fixed maximum dimensions.
+    FixedArray {
+        /// Base-2 logarithm of the maximum number of elements in a data block page. Must be less
+        /// than 64.
+        page_bits: u8,
+        /// Base-relative address of the Fixed Array header, or `None` if unallocated.
+        address: Option<StoredAddress>,
+    },
+    /// Extensible Array index for a dataspace with one unlimited dimension.
+    ExtensibleArray {
+        /// Creation parameters stored ahead of the Extensible Array header address.
+        creation: ExtensibleArrayCreationParameters,
+        /// Base-relative address of the Extensible Array header, or `None` if unallocated.
+        address: Option<StoredAddress>,
+    },
+    /// Version 2 B-tree index for a dataspace with multiple unlimited dimensions.
+    BTreeV2 {
+        /// Node size and split and merge percentages stored ahead of the B-tree header address.
+        parameters: BTreeV2IndexParameters,
+        /// Base-relative address of the B-tree header, or `None` if unallocated.
+        address: Option<StoredAddress>,
+    },
+}
+
+impl ChunkIndexV4 {
+    fn from_index_info(index: ChunkIndexInfo, address: Option<StoredAddress>) -> Self {
+        match index {
+            ChunkIndexInfo::SingleChunk { filtered } => Self::SingleChunk { filtered, address },
+            ChunkIndexInfo::FixedArray => Self::FixedArray {
+                page_bits: FIXED_ARRAY_PAGE_BITS,
+                address,
+            },
+            ChunkIndexInfo::ExtensibleArray => Self::ExtensibleArray {
+                creation: ExtensibleArrayCreationParameters::canonical(),
+                address,
+            },
+        }
+    }
+
+    fn prepare(self, widths: FormatWidths) -> Result<(PreparedChunkIndexV4, usize), FormatError> {
+        match self {
+            Self::SingleChunk { filtered, address } => {
+                let info_len = if let Some(FilteredSingleChunk { filtered_size, .. }) = filtered {
+                    bytes::require_length(filtered_size, widths.lengths)?;
+                    usize::from(widths.lengths.get()) + FILTER_MASK_LEN
+                } else {
+                    0
+                };
+                let address = check_optional_address(address, widths.offsets)?;
+                Ok((
+                    PreparedChunkIndexV4::SingleChunk { filtered, address },
+                    info_len,
+                ))
+            }
+            Self::Implicit { address } => {
+                let address = check_optional_address(address, widths.offsets)?;
+                Ok((PreparedChunkIndexV4::Implicit { address }, 0))
+            }
+            Self::FixedArray { page_bits, address } => {
+                if page_bits >= 64 {
+                    return Err(FormatError::InvalidFixedArrayGeometry);
+                }
+                let address = check_optional_address(address, widths.offsets)?;
+                Ok((
+                    PreparedChunkIndexV4::FixedArray { page_bits, address },
+                    FIXED_ARRAY_INFO_LEN,
+                ))
+            }
+            Self::ExtensibleArray { creation, address } => {
+                let address = check_optional_address(address, widths.offsets)?;
+                Ok((
+                    PreparedChunkIndexV4::ExtensibleArray { creation, address },
+                    EXTENSIBLE_ARRAY_INFO_LEN,
+                ))
+            }
+            Self::BTreeV2 {
+                parameters:
+                    parameters @ BTreeV2IndexParameters {
+                        node_size,
+                        split_percent,
+                        merge_percent,
+                    },
+                address,
+            } => {
+                if node_size == 0
+                    || split_percent == 0
+                    || split_percent > 100
+                    || merge_percent == 0
+                    || merge_percent > 100
+                {
+                    return Err(FormatError::InvalidChunkGeometry(
+                        "invalid B-tree v2 chunk index parameters",
+                    ));
+                }
+                let address = check_optional_address(address, widths.offsets)?;
+                Ok((
+                    PreparedChunkIndexV4::BTreeV2 {
+                        parameters,
+                        address,
+                    },
+                    BTREE_V2_INFO_LEN,
+                ))
+            }
+        }
+    }
+}
+
+#[derive(Clone, Debug, Eq, PartialEq)]
+enum PreparedLayoutStorage<'a> {
+    Compact {
+        data_size: u16,
+        data: &'a [u8],
+    },
+    Contiguous {
+        address: StoredAddress,
+        size: u64,
+        widths: FormatWidths,
+    },
+    ChunkedV4 {
+        flags: u8,
+        dimensionality: u8,
+        dimension_width: ChunkDimensionWidth,
+        dimensions: PreparedChunkDimensions<'a>,
+        index: PreparedChunkIndexV4,
+        widths: FormatWidths,
+    },
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+enum PreparedChunkDimensions<'a> {
+    Dimensions(&'a [u64]),
+    SpatialAndElement {
+        spatial: &'a [u32],
+        element_size: u32,
+    },
+}
+
+impl PreparedChunkDimensions<'_> {
+    fn write_into(self, writer: &mut SliceWriter<'_>, width: ChunkDimensionWidth) {
+        let dim_width = width.as_usize();
+        match self {
+            Self::Dimensions(dims) => {
+                for &dim in dims {
+                    writer.write_width(dim, dim_width);
+                }
+            }
+            Self::SpatialAndElement {
+                spatial,
+                element_size,
+            } => {
+                for &dim in spatial {
+                    writer.write_width(u64::from(dim), dim_width);
+                }
+                writer.write_width(u64::from(element_size), dim_width);
+            }
+        }
+    }
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+enum PreparedChunkIndexV4 {
+    SingleChunk {
+        filtered: Option<FilteredSingleChunk>,
+        address: StoredAddress,
+    },
+    Implicit {
+        address: StoredAddress,
+    },
+    FixedArray {
+        page_bits: u8,
+        address: StoredAddress,
+    },
+    ExtensibleArray {
+        creation: ExtensibleArrayCreationParameters,
+        address: StoredAddress,
+    },
+    BTreeV2 {
+        parameters: BTreeV2IndexParameters,
+        address: StoredAddress,
+    },
+}
+
+impl PreparedChunkIndexV4 {
+    fn write_into(self, writer: &mut SliceWriter<'_>, widths: FormatWidths) {
+        let address = match self {
+            Self::SingleChunk { filtered, address } => {
+                writer.write_byte(CHUNK_INDEX_SINGLE_CHUNK);
+                if let Some(FilteredSingleChunk {
+                    filtered_size,
+                    filter_mask,
+                }) = filtered
+                {
+                    writer.write_width(filtered_size, usize::from(widths.lengths.get()));
+                    writer.write_bytes(&filter_mask.to_le_bytes());
+                }
+                address
+            }
+            Self::Implicit { address } => {
+                writer.write_byte(CHUNK_INDEX_IMPLICIT);
+                address
+            }
+            Self::FixedArray { page_bits, address } => {
+                writer.write_byte(CHUNK_INDEX_FIXED_ARRAY);
+                writer.write_byte(page_bits);
+                address
+            }
+            Self::ExtensibleArray { creation, address } => {
+                writer.write_byte(CHUNK_INDEX_EXTENSIBLE_ARRAY);
+                writer.write_bytes(&creation.encode());
+                address
+            }
+            Self::BTreeV2 {
+                parameters:
+                    BTreeV2IndexParameters {
+                        node_size,
+                        split_percent,
+                        merge_percent,
+                    },
+                address,
+            } => {
+                writer.write_byte(CHUNK_INDEX_BTREE_V2);
+                writer.write_bytes(&node_size.to_le_bytes());
+                writer.write_byte(split_percent);
+                writer.write_byte(merge_percent);
+                address
+            }
+        };
+        writer.write_width(address.get(), usize::from(widths.offsets.get()));
+    }
+}
+
 #[derive(Clone, Debug, PartialEq)]
 enum DecodedLayoutStorage {
     Compact {
@@ -634,6 +1245,17 @@ impl DecodedChunkedLayout {
 pub struct ChunkDimensionWidth(NonZeroU8);
 
 impl ChunkDimensionWidth {
+    /// Returns the narrowest width, from 1 through 8 bytes, that represents `value`.
+    pub const fn smallest_for(value: u64) -> Self {
+        let width = width::encoded_unsigned_width(value);
+        Self(NonZeroU8::MIN.saturating_add(width - 1))
+    }
+
+    /// Returns `true` if `value` fits in this width.
+    pub const fn holds(self, value: u64) -> bool {
+        self.get() >= width::encoded_unsigned_width(value)
+    }
+
     /// Returns the width in bytes as a `u8`.
     pub const fn get(self) -> u8 {
         self.0.get()
@@ -823,7 +1445,10 @@ impl IndexAddressField {
 /// Encoded layout reference bytes, stored in a fixed-size buffer.
 ///
 /// [`SingleChunkField::encode`] and [`IndexAddressField::encode`] check the values before
-/// returning these bytes. The caller updates the containing object header and its checksum.
+/// returning these bytes. Implements [`Encode`] for writing into a bounded slice, and
+/// [`Self::as_bytes`] borrows the encoded bytes directly. The caller updates the containing
+/// object header and its checksum.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct EncodedIndexField {
     bytes: [u8; MAX_INDEX_REFERENCE_LEN],
     length: NonZeroUsize,
@@ -868,6 +1493,26 @@ impl EncodedIndexField {
     }
 }
 
+impl Encode for EncodedIndexField {
+    type Error = UnexpectedEof;
+
+    fn encoded_len(&self) -> usize {
+        self.length.get()
+    }
+
+    fn encode_into(&self, output: &mut [u8]) -> Result<usize, Self::Error> {
+        let bytes = self.as_bytes();
+        let available = output.len();
+        let target = output
+            .get_mut(..bytes.len())
+            .ok_or_else(|| UnexpectedEof::new(bytes.len(), available))?;
+        target.copy_from_slice(bytes);
+        Ok(bytes.len())
+    }
+}
+
+impl Sealed for EncodedIndexField {}
+
 // "The Data Layout Message", format specification version 4.0, defines a version 4 filtered
 // Single Chunk reference's length, mask, and address fields.
 const MAX_INDEX_REFERENCE_LEN: usize =
@@ -904,10 +1549,12 @@ impl ChunkedLayoutFlags {
 
     /// Returns the Flags byte a message stores beside `index`, with the
     /// [`SINGLE_INDEX_WITH_FILTER`] bit taken from `index`.
-    const fn stored_with(self, index: ChunkIndexInfo) -> u8 {
+    const fn stored_with_v4(self, index: ChunkIndexV4) -> u8 {
         let flags = self.0 & !SINGLE_INDEX_WITH_FILTER;
         match index {
-            ChunkIndexInfo::SingleChunk { filtered: Some(_) } => flags | SINGLE_INDEX_WITH_FILTER,
+            ChunkIndexV4::SingleChunk {
+                filtered: Some(_), ..
+            } => flags | SINGLE_INDEX_WITH_FILTER,
             _ => flags,
         }
     }
@@ -1247,6 +1894,54 @@ fn read_index_address_field(
     ))
 }
 
+fn check_optional_address(
+    address: Option<StoredAddress>,
+    offsets: OffsetWidth,
+) -> Result<StoredAddress, FormatError> {
+    match address {
+        Some(address) => DecodedStoredAddress::Defined(address),
+        None => DecodedStoredAddress::Undefined,
+    }
+    .to_stored(offsets)
+}
+
+fn legacy_optional_address(address: StoredAddress, offsets: OffsetWidth) -> Option<StoredAddress> {
+    if address.get() == u64::MAX || address.is_undefined(offsets) {
+        None
+    } else {
+        Some(address)
+    }
+}
+
+struct SliceWriter<'a> {
+    remaining: &'a mut [u8],
+}
+
+impl<'a> SliceWriter<'a> {
+    fn new(remaining: &'a mut [u8]) -> Self {
+        Self { remaining }
+    }
+
+    fn write_byte(&mut self, byte: u8) {
+        self.write_bytes(&[byte]);
+    }
+
+    fn write_bytes(&mut self, bytes: &[u8]) {
+        let remaining = core::mem::take(&mut self.remaining);
+        let (head, tail) = remaining.split_at_mut(bytes.len());
+        head.copy_from_slice(bytes);
+        self.remaining = tail;
+    }
+
+    fn write_width(&mut self, value: u64, width: usize) {
+        self.write_bytes(&value.to_le_bytes()[..width]);
+    }
+
+    fn is_empty(&self) -> bool {
+        self.remaining.is_empty()
+    }
+}
+
 /// Byte offset of a layout message's class-specific property description, past
 /// the version and layout class bytes the message opens with. From "The Data
 /// Layout Message", version 4.0.
@@ -1328,13 +2023,22 @@ pub const SINGLE_INDEX_WITH_FILTER: u8 = 0x02;
 /// information, and of a chunk record's filter mask everywhere else.
 const FILTER_MASK_LEN: usize = 4;
 
+/// Width of the fixed prefix of a version 4 chunked data layout message: version,
+/// class, flags, dimensionality, and dimension encoding width, from "The Data Layout
+/// Message", version 4.0.
+const CHUNKED_V4_HEADER_LEN: usize = LAYOUT_PROPERTIES_OFFSET + 3;
+
 /// Width of the Fixed Array indexing information: the Page Bits parameter.
-#[cfg(test)]
 const FIXED_ARRAY_INFO_LEN: usize = 1;
 
 /// Width of the Extensible Array indexing information: the Max Bits, Index
 /// Elements, Min Pointers, Min Elements and Page Bits parameters.
 const EXTENSIBLE_ARRAY_INFO_LEN: usize = 5;
+
+/// Width of the version 2 B-tree indexing information: Node Size (4 bytes),
+/// Split Percent (1 byte), and Merge Percent (1 byte), from "The Data Layout
+/// Message", version 4.0.
+const BTREE_V2_INFO_LEN: usize = 6;
 
 #[cfg(test)]
 mod tests {
@@ -2635,6 +3339,552 @@ mod tests {
                 consumed: exact.len(),
                 frame_len: allocated.len(),
             }
+        );
+    }
+
+    #[rstest]
+    #[case::v3_empty(LayoutVersion::Three, &[])]
+    #[case::v3_nonempty(LayoutVersion::Three, &[0x11, 0x22, 0x33])]
+    #[case::v4_empty(LayoutVersion::Four, &[])]
+    #[case::v4_nonempty(LayoutVersion::Four, &[0xaa, 0xbb, 0xcc, 0xdd])]
+    fn prepared_compact_layout_encodes_into_bounded_slice_and_round_trips(
+        #[case] version: LayoutVersion,
+        #[case] payload: &[u8],
+    ) {
+        let prepared = PreparedDataLayout::compact(version, payload).unwrap();
+        let len = prepared.encoded_len();
+        assert_eq!(len, COMPACT_DATA_OFFSET + payload.len());
+        assert_eq!(prepared.encoded_size(), len);
+        assert_eq!(prepared.version(), version);
+        assert_eq!(
+            prepared.compact_data_range(),
+            Some(COMPACT_DATA_OFFSET..len)
+        );
+        assert_eq!(prepared.index_fields(), None);
+
+        let mut short = vec![0xa5; len - 1];
+        assert_eq!(
+            prepared.encode_into(&mut short),
+            Err(UnexpectedEof::new(len, len - 1))
+        );
+        assert!(short.iter().all(|&byte| byte == 0xa5));
+
+        let mut output = vec![0x5a; len + 1];
+        assert_eq!(prepared.encode_into(&mut output), Ok(len));
+        assert_eq!(output[len], 0x5a);
+        assert_eq!(&output[..len], prepared.to_bytes().as_slice());
+
+        let widths = FormatWidths::from_sizes(8, 8).unwrap();
+        let decoded = DecodedDataLayout::decode_frame(&output[..len], widths).unwrap();
+        assert_eq!(decoded.version(), version);
+        assert_eq!(decoded.compact_data_range(), prepared.compact_data_range());
+        assert_eq!(
+            decoded.into_layout(),
+            DataLayout::Compact {
+                data: payload.to_vec(),
+            }
+        );
+    }
+
+    #[rstest]
+    #[case::at_limit(
+        OBJECT_HEADER_MESSAGE_MAX - COMPACT_DATA_OFFSET,
+        Ok(OBJECT_HEADER_MESSAGE_MAX)
+    )]
+    #[case::past_limit(
+        OBJECT_HEADER_MESSAGE_MAX - COMPACT_DATA_OFFSET + 1,
+        Err(FormatError::ObjectHeaderMessageTooLarge {
+            message_type: MessageType::DATA_LAYOUT.to_u16(),
+            size: OBJECT_HEADER_MESSAGE_MAX + 1,
+        })
+    )]
+    fn prepared_compact_layout_rejects_payloads_past_message_limit(
+        #[case] data_len: usize,
+        #[case] expected: Result<usize, FormatError>,
+    ) {
+        let payload = vec![0_u8; data_len];
+        assert_eq!(
+            PreparedDataLayout::compact(LayoutVersion::Four, &payload)
+                .map(|layout| layout.encoded_len()),
+            expected
+        );
+    }
+
+    #[rstest]
+    fn prepared_contiguous_layout_encodes_into_bounded_slice_and_round_trips(
+        #[values(LayoutVersion::Three, LayoutVersion::Four)] version: LayoutVersion,
+        #[values(OffsetWidth::Two, OffsetWidth::Four, OffsetWidth::Eight)] offsets: OffsetWidth,
+        #[values(LengthWidth::Two, LengthWidth::Four, LengthWidth::Eight)] lengths: LengthWidth,
+        #[values(None, Some(StoredAddress::new(0x1234)))] address: Option<StoredAddress>,
+    ) {
+        let widths = FormatWidths { offsets, lengths };
+        let size = if address.is_some() { 0x0456 } else { 0 };
+        let prepared = PreparedDataLayout::contiguous(version, address, size, widths).unwrap();
+        let len = prepared.encoded_len();
+        assert_eq!(
+            len,
+            LAYOUT_PROPERTIES_OFFSET + usize::from(offsets.get()) + usize::from(lengths.get())
+        );
+        assert_eq!(prepared.version(), version);
+        assert_eq!(prepared.compact_data_range(), None);
+        assert_eq!(prepared.index_fields(), None);
+
+        let mut short = vec![0xa5; len - 1];
+        assert_eq!(
+            prepared.encode_into(&mut short),
+            Err(UnexpectedEof::new(len, len - 1))
+        );
+        assert!(short.iter().all(|&byte| byte == 0xa5));
+
+        let mut output = vec![0x5a; len + 1];
+        assert_eq!(prepared.encode_into(&mut output), Ok(len));
+        assert_eq!(output[len], 0x5a);
+        assert_eq!(&output[..len], prepared.to_bytes().as_slice());
+
+        let decoded = DecodedDataLayout::decode_frame(&output[..len], widths).unwrap();
+        assert_eq!(decoded.version(), version);
+        assert_eq!(
+            decoded.into_layout(),
+            DataLayout::Contiguous { address, size }
+        );
+    }
+
+    #[rstest]
+    #[case::two_address_overflow(
+        OffsetWidth::Two,
+        LengthWidth::Eight,
+        Some(StoredAddress::new(0x1_0000)),
+        1,
+        FormatError::AddressTooLarge { address: 0x1_0000, offset_size: 2 }
+    )]
+    #[case::four_address_overflow(
+        OffsetWidth::Four,
+        LengthWidth::Eight,
+        Some(StoredAddress::new(0x1_0000_0000)),
+        1,
+        FormatError::AddressTooLarge { address: 0x1_0000_0000, offset_size: 4 }
+    )]
+    #[case::two_defined_undefined(
+        OffsetWidth::Two,
+        LengthWidth::Eight,
+        Some(StoredAddress::new(0xffff)),
+        1,
+        FormatError::DefinedAddressIsUndefined { address: 0xffff, offset_size: 2 }
+    )]
+    #[case::four_defined_undefined(
+        OffsetWidth::Four,
+        LengthWidth::Eight,
+        Some(StoredAddress::new(0xffff_ffff)),
+        1,
+        FormatError::DefinedAddressIsUndefined { address: 0xffff_ffff, offset_size: 4 }
+    )]
+    #[case::eight_defined_undefined(
+        OffsetWidth::Eight,
+        LengthWidth::Eight,
+        Some(StoredAddress::new(u64::MAX)),
+        1,
+        FormatError::DefinedAddressIsUndefined { address: u64::MAX, offset_size: 8 }
+    )]
+    #[case::two_length_overflow(
+        OffsetWidth::Eight,
+        LengthWidth::Two,
+        Some(StoredAddress::new(0x100)),
+        0x1_0000,
+        FormatError::LengthTooLarge { length: 0x1_0000, length_size: 2 }
+    )]
+    #[case::four_length_overflow(
+        OffsetWidth::Eight,
+        LengthWidth::Four,
+        Some(StoredAddress::new(0x100)),
+        0x1_0000_0000,
+        FormatError::LengthTooLarge { length: 0x1_0000_0000, length_size: 4 }
+    )]
+    fn prepared_contiguous_layout_rejects_unrepresentable_addresses_and_lengths(
+        #[case] offsets: OffsetWidth,
+        #[case] lengths: LengthWidth,
+        #[case] address: Option<StoredAddress>,
+        #[case] size: u64,
+        #[case] expected: FormatError,
+    ) {
+        let widths = FormatWidths { offsets, lengths };
+        assert_eq!(
+            PreparedDataLayout::contiguous(LayoutVersion::Four, address, size, widths).unwrap_err(),
+            expected
+        );
+    }
+
+    #[rstest]
+    #[case::single_unfiltered(ChunkIndexV4::SingleChunk {
+        filtered: None,
+        address: Some(StoredAddress::new(0x2400)),
+    })]
+    #[case::single_filtered(ChunkIndexV4::SingleChunk {
+        filtered: Some(FilteredSingleChunk {
+            filtered_size: 0x1234,
+            filter_mask: 5,
+        }),
+        address: Some(StoredAddress::new(0x2400)),
+    })]
+    #[case::single_unallocated(ChunkIndexV4::SingleChunk {
+        filtered: Some(FilteredSingleChunk {
+            filtered_size: 0,
+            filter_mask: 0,
+        }),
+        address: None,
+    })]
+    #[case::implicit(ChunkIndexV4::Implicit {
+        address: Some(StoredAddress::new(0x2400)),
+    })]
+    #[case::fixed_array(ChunkIndexV4::FixedArray {
+        page_bits: 11,
+        address: Some(StoredAddress::new(0x2400)),
+    })]
+    #[case::extensible_array(ChunkIndexV4::ExtensibleArray {
+        creation: ExtensibleArrayCreationParameters::canonical(),
+        address: Some(StoredAddress::new(0x2400)),
+    })]
+    #[case::btree_v2(ChunkIndexV4::BTreeV2 {
+        parameters: BTreeV2IndexParameters {
+            node_size: 2048,
+            split_percent: 100,
+            merge_percent: 40,
+        },
+        address: Some(StoredAddress::new(0x2400)),
+    })]
+    fn prepared_chunked_v4_layout_round_trips_across_index_types_and_widths(
+        #[case] index: ChunkIndexV4,
+        #[values(OffsetWidth::Two, OffsetWidth::Four, OffsetWidth::Eight)] offsets: OffsetWidth,
+        #[values(LengthWidth::Two, LengthWidth::Four, LengthWidth::Eight)] lengths: LengthWidth,
+        #[values(1_u8, 2, 3, 4, 5, 6, 7, 8)] raw_dim_width: u8,
+    ) {
+        let widths = FormatWidths { offsets, lengths };
+        let dim_width = ChunkDimensionWidth::try_from(raw_dim_width).unwrap();
+        let largest = 1_u64 << (8 * (usize::from(raw_dim_width) - 1));
+        let dims = [largest, 8];
+        let prepared = PreparedDataLayout::chunked_v4(
+            ChunkedLayoutFlags::new(DONT_FILTER_PARTIAL_BOUND_CHUNKS),
+            &dims,
+            Some(dim_width),
+            index,
+            widths,
+        )
+        .unwrap();
+        let len = prepared.encoded_len();
+
+        let mut short = vec![0xa5; len - 1];
+        assert_eq!(
+            prepared.encode_into(&mut short),
+            Err(UnexpectedEof::new(len, len - 1))
+        );
+        assert!(short.iter().all(|&byte| byte == 0xa5));
+
+        let mut output = vec![0x5a; len + 1];
+        assert_eq!(prepared.encode_into(&mut output), Ok(len));
+        assert_eq!(output[len], 0x5a);
+        assert_eq!(&output[..len], prepared.to_bytes().as_slice());
+
+        let decoded = DecodedDataLayout::decode_frame(&output[..len], widths).unwrap();
+        assert_eq!(decoded.version(), LayoutVersion::Four);
+        let chunked = decoded.chunked().unwrap();
+        assert_eq!(chunked.dimension_width(), dim_width);
+        assert_eq!(chunked.chunk_dimensions(), &dims);
+        assert_eq!(prepared.index_fields().as_ref(), chunked.index_fields());
+
+        match index {
+            ChunkIndexV4::SingleChunk { filtered, address } => {
+                assert_eq!(
+                    chunked.index(),
+                    ChunkIndexLayout::SingleChunk { filtered, address }
+                );
+                assert_eq!(
+                    chunked.index_parameters(),
+                    DecodedChunkIndexParameters::SingleChunk
+                );
+            }
+            ChunkIndexV4::Implicit { address } => {
+                assert_eq!(chunked.index(), ChunkIndexLayout::Implicit { address });
+                assert_eq!(
+                    chunked.index_parameters(),
+                    DecodedChunkIndexParameters::Implicit
+                );
+            }
+            ChunkIndexV4::FixedArray { page_bits, address } => {
+                assert_eq!(chunked.index(), ChunkIndexLayout::FixedArray { address });
+                assert_eq!(
+                    chunked.index_parameters(),
+                    DecodedChunkIndexParameters::FixedArray { page_bits }
+                );
+            }
+            ChunkIndexV4::ExtensibleArray { creation, address } => {
+                assert_eq!(
+                    chunked.index(),
+                    ChunkIndexLayout::ExtensibleArray { creation, address }
+                );
+                assert_eq!(
+                    chunked.index_parameters(),
+                    DecodedChunkIndexParameters::ExtensibleArray { creation }
+                );
+            }
+            ChunkIndexV4::BTreeV2 {
+                parameters,
+                address,
+            } => {
+                assert_eq!(chunked.index(), ChunkIndexLayout::BTreeV2 { address });
+                assert_eq!(
+                    chunked.index_parameters(),
+                    DecodedChunkIndexParameters::BTreeV2(parameters)
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn prepared_chunked_layout_rejects_invalid_dimensions_parameters_and_addresses() {
+        let widths = FormatWidths::from_sizes(2, 2).unwrap();
+        let implicit = ChunkIndexV4::Implicit { address: None };
+
+        assert_eq!(
+            PreparedDataLayout::chunked(ChunkedLayoutFlags::NONE, &[], 4, implicit, widths)
+                .unwrap_err(),
+            FormatError::InvalidChunkGeometry(
+                "chunked layout requires at least one chunk dimension"
+            )
+        );
+        assert_eq!(
+            PreparedDataLayout::chunked(ChunkedLayoutFlags::NONE, &[1; 255], 4, implicit, widths)
+                .unwrap_err(),
+            FormatError::InvalidChunkGeometry(
+                "a chunked layout message stores at most 254 chunk dimensions"
+            )
+        );
+        assert_eq!(
+            PreparedDataLayout::chunked(ChunkedLayoutFlags::NONE, &[0], 4, implicit, widths)
+                .unwrap_err(),
+            FormatError::InvalidChunkGeometry("chunk dimensions must be nonzero")
+        );
+        assert_eq!(
+            PreparedDataLayout::chunked(ChunkedLayoutFlags::NONE, &[4], 0, implicit, widths)
+                .unwrap_err(),
+            FormatError::InvalidChunkGeometry("chunk element size must be nonzero")
+        );
+
+        assert_eq!(
+            PreparedDataLayout::chunked_v4(ChunkedLayoutFlags::NONE, &[4], None, implicit, widths)
+                .unwrap_err(),
+            FormatError::InvalidChunkGeometry(
+                "chunked layout requires at least one chunk dimension and an element size"
+            )
+        );
+        assert_eq!(
+            PreparedDataLayout::chunked_v4(
+                ChunkedLayoutFlags::NONE,
+                &[1; 256],
+                None,
+                implicit,
+                widths
+            )
+            .unwrap_err(),
+            FormatError::InvalidChunkGeometry(
+                "a chunked layout message stores at most 255 dimension entries"
+            )
+        );
+        assert_eq!(
+            PreparedDataLayout::chunked_v4(
+                ChunkedLayoutFlags::NONE,
+                &[4, 0],
+                None,
+                implicit,
+                widths
+            )
+            .unwrap_err(),
+            FormatError::InvalidChunkGeometry("chunk dimensions must be nonzero")
+        );
+        assert_eq!(
+            PreparedDataLayout::chunked_v4(
+                ChunkedLayoutFlags::NONE,
+                &[0x100, 4],
+                Some(ChunkDimensionWidth::try_from(1).unwrap()),
+                implicit,
+                widths
+            )
+            .unwrap_err(),
+            FormatError::InvalidChunkGeometry(
+                "chunk dimension exceeds the selected dimension encoding width"
+            )
+        );
+
+        assert_eq!(
+            PreparedDataLayout::chunked(
+                ChunkedLayoutFlags::NONE,
+                &[4],
+                4,
+                ChunkIndexV4::FixedArray {
+                    page_bits: 64,
+                    address: None,
+                },
+                widths
+            )
+            .unwrap_err(),
+            FormatError::InvalidFixedArrayGeometry
+        );
+        for parameters in [
+            BTreeV2IndexParameters {
+                node_size: 0,
+                split_percent: 100,
+                merge_percent: 40,
+            },
+            BTreeV2IndexParameters {
+                node_size: 512,
+                split_percent: 0,
+                merge_percent: 40,
+            },
+            BTreeV2IndexParameters {
+                node_size: 512,
+                split_percent: 101,
+                merge_percent: 40,
+            },
+            BTreeV2IndexParameters {
+                node_size: 512,
+                split_percent: 100,
+                merge_percent: 0,
+            },
+            BTreeV2IndexParameters {
+                node_size: 512,
+                split_percent: 100,
+                merge_percent: 101,
+            },
+        ] {
+            assert_eq!(
+                PreparedDataLayout::chunked(
+                    ChunkedLayoutFlags::NONE,
+                    &[4],
+                    4,
+                    ChunkIndexV4::BTreeV2 {
+                        parameters,
+                        address: None,
+                    },
+                    widths
+                )
+                .unwrap_err(),
+                FormatError::InvalidChunkGeometry("invalid B-tree v2 chunk index parameters")
+            );
+        }
+
+        assert_eq!(
+            PreparedDataLayout::chunked(
+                ChunkedLayoutFlags::NONE,
+                &[4],
+                4,
+                ChunkIndexV4::SingleChunk {
+                    filtered: Some(FilteredSingleChunk {
+                        filtered_size: 0x1_0000,
+                        filter_mask: 0,
+                    }),
+                    address: Some(StoredAddress::new(0x100)),
+                },
+                widths
+            )
+            .unwrap_err(),
+            FormatError::LengthTooLarge {
+                length: 0x1_0000,
+                length_size: 2,
+            }
+        );
+        assert_eq!(
+            PreparedDataLayout::chunked(
+                ChunkedLayoutFlags::NONE,
+                &[4],
+                4,
+                ChunkIndexV4::Implicit {
+                    address: Some(StoredAddress::new(0xffff)),
+                },
+                widths
+            )
+            .unwrap_err(),
+            FormatError::DefinedAddressIsUndefined {
+                address: 0xffff,
+                offset_size: 2,
+            }
+        );
+        assert_eq!(
+            PreparedDataLayout::chunked(
+                ChunkedLayoutFlags::NONE,
+                &[4],
+                4,
+                ChunkIndexV4::Implicit {
+                    address: Some(StoredAddress::new(0x1_0000)),
+                },
+                widths
+            )
+            .unwrap_err(),
+            FormatError::AddressTooLarge {
+                address: 0x1_0000,
+                offset_size: 2,
+            }
+        );
+    }
+
+    #[rstest]
+    #[case::single_unfiltered(ChunkIndexV4::SingleChunk { filtered: None, address: None })]
+    #[case::single_filtered(ChunkIndexV4::SingleChunk {
+        filtered: Some(FilteredSingleChunk {
+            filtered_size: 0,
+            filter_mask: 0,
+        }),
+        address: None,
+    })]
+    #[case::fixed_array(ChunkIndexV4::FixedArray { page_bits: 10, address: None })]
+    #[case::extensible_array(ChunkIndexV4::ExtensibleArray {
+        creation: ExtensibleArrayCreationParameters::canonical(),
+        address: None,
+    })]
+    fn encoded_index_field_writes_bounded_bytes_and_leaves_short_buffer_unchanged(
+        #[case] index: ChunkIndexV4,
+        #[values(OffsetWidth::Two, OffsetWidth::Four, OffsetWidth::Eight)] offsets: OffsetWidth,
+        #[values(LengthWidth::Two, LengthWidth::Four, LengthWidth::Eight)] lengths: LengthWidth,
+    ) {
+        let widths = FormatWidths { offsets, lengths };
+        let prepared =
+            PreparedDataLayout::chunked(ChunkedLayoutFlags::NONE, &[8], 4, index, widths).unwrap();
+        let mut body = prepared.to_bytes();
+        let fields = prepared.index_fields().unwrap();
+        let new_address = StoredAddress::new(0x2345);
+
+        let (range, encoded) = match fields {
+            ChunkIndexFields::SingleChunk(field) => (
+                field.range(),
+                field
+                    .encode(Some(ChunkRecord {
+                        address: new_address,
+                        stored_size: 0x0567,
+                        filter_mask: 3,
+                    }))
+                    .unwrap(),
+            ),
+            ChunkIndexFields::FixedArray { address, .. }
+            | ChunkIndexFields::ExtensibleArray(address) => {
+                (address.range(), address.encode(Some(new_address)).unwrap())
+            }
+        };
+
+        assert_eq!(encoded.encoded_len(), range.len());
+        let mut short = vec![0xaa; range.len() - 1];
+        assert_eq!(
+            encoded.encode_into(&mut short),
+            Err(UnexpectedEof::new(range.len(), range.len() - 1))
+        );
+        assert!(short.iter().all(|&byte| byte == 0xaa));
+
+        assert_eq!(
+            encoded.encode_into(&mut body[range.clone()]),
+            Ok(range.len())
+        );
+        assert_eq!(&body[range], encoded.as_bytes());
+
+        let decoded = DecodedDataLayout::decode_frame(&body, widths).unwrap();
+        assert_eq!(
+            decoded.chunked().unwrap().index().address(),
+            Some(new_address)
         );
     }
 }
