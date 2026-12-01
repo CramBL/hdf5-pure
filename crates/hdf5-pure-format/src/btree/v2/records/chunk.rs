@@ -6,7 +6,7 @@ use crate::address::StoredAddressExt;
 use crate::btree::v2::BTreeV2Record;
 use crate::btree::v2::integer;
 use crate::bytes;
-use crate::chunk_record;
+use crate::chunk_record::ChunkElementEncoding;
 use crate::data_layout::LayoutVersion;
 use crate::error::FormatError;
 use crate::width::OffsetWidth;
@@ -56,8 +56,10 @@ impl BTreeV2ChunkRecordContext {
         }
 
         let stored_size_width = if tree_type == BTREE_V2_FILTERED_CHUNK {
-            chunk_record::chunk_element_encoding(fixed_chunk_size.get(), offset_width, true)
-                .chunk_size_bytes
+            usize::from(
+                ChunkElementEncoding::for_chunks(fixed_chunk_size.get(), offset_width, true)
+                    .chunk_size_len(),
+            )
         } else {
             0
         };

@@ -12,8 +12,8 @@ use crate::address::BaseAddressExt;
 use crate::address::StoredAddress;
 use crate::address::StoredAddressExt;
 use crate::chunk_record;
+use crate::chunk_record::ChunkElementEncoding;
 use crate::chunk_record::ChunkRecord;
-use crate::chunk_record::ElementEncoding;
 use crate::error::FormatError;
 use crate::fixed_array::FixedArrayEntryWindow;
 use crate::fixed_array::data_block::BlockStorage;
@@ -64,7 +64,7 @@ fn unpaged_windows_keep_full_width_geometry(
 #[test]
 fn unpaged_window_parsing_preserves_large_slots() {
     let geometry = Geometry::new(
-        ElementEncoding::new(
+        ChunkElementEncoding::from_header(
             OffsetWidth::Eight,
             chunk_record::ArrayClient::Chunks.id(),
             8,
@@ -116,7 +116,7 @@ fn entry_window_checks_its_exclusive_end(
     #[case] first: u64,
     #[case] expected: Result<u64, FormatError>,
 ) {
-    let encoding = ElementEncoding::new(
+    let encoding = ChunkElementEncoding::from_header(
         OffsetWidth::Eight,
         chunk_record::ArrayClient::Chunks.id(),
         8,

@@ -18,8 +18,10 @@ use crate::bytes;
 use crate::checksum;
 use crate::checksum::JenkinsLookup3;
 use crate::chunk_record;
+use crate::chunk_record::ChunkElement;
+use crate::chunk_record::ChunkElementEncoding;
 use crate::chunk_record::ChunkRecord;
-use crate::chunk_record::ElementEncoding;
+use crate::codec::Encode;
 use crate::convert::Narrow;
 use crate::error::FormatError;
 
@@ -81,7 +83,7 @@ impl FixedArrayPageBitmap<'_> {
 pub struct FixedArrayPageRef {
     range: FileRange,
     first_slot: u64,
-    encoding: ElementEncoding,
+    encoding: ChunkElementEncoding,
 }
 
 impl FixedArrayPageRef {
@@ -214,12 +216,12 @@ impl FixedArrayPageRef {
         if self.window(window.first_slot(), maximum)? != Some(*window) {
             return Err(FormatError::InvalidFixedArrayGeometry.into());
         }
-        for &record in records {
-            self.encoding.encode(record)?;
+        for record in records.iter().flatten() {
+            self.encoding.require_record_fits(record)?;
         }
         let slots = self.slots()?;
         let stride = u64::from(self.encoding.stride().get());
-        let empty = self.encoding.encode(None)?;
+        let empty = self.encoding.prepare(ChunkElement::Unallocated)?;
         let mut checksum = JenkinsLookup3::new(self.checksummed_range()?.length());
         emit::emit_repeated(
             &mut write,
@@ -259,9 +261,9 @@ impl FixedArrayPageRef {
         let body = length
             .checked_sub(CHECKSUM_LEN.to_usize()?)
             .ok_or(FormatError::InvalidFixedArrayGeometry)?;
-        let element = encoding.encode(None)?;
-        for field in output[..body].chunks_exact_mut(element.as_bytes().len()) {
-            field.copy_from_slice(element.as_bytes());
+        let element = encoding.prepare(ChunkElement::Unallocated)?;
+        for field in output[..body].chunks_exact_mut(element.encoded_len()) {
+            element.encode_into(field)?;
         }
         let checksum = checksum::jenkins_lookup3(&output[..body]);
         output[body..length].copy_from_slice(&checksum.to_le_bytes());

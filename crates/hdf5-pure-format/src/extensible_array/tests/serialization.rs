@@ -150,7 +150,7 @@ fn extensible_array_len_matches_what_it_builds() {
     }
     // The four chunk sizes select four different widths, measured on an array of no chunks,
     // whose width comes from `chunk_bytes` alone.
-    let widths: Vec<usize> = chunk_record::CHUNK_BYTES
+    let widths: Vec<u8> = chunk_record::CHUNK_BYTES
         .iter()
         .map(|&chunk_bytes| {
             crate::extensible_array::extensible_array_layout(
@@ -162,8 +162,8 @@ fn extensible_array_len_matches_what_it_builds() {
                 true,
             )
             .unwrap();
-            chunk_record::chunk_element_encoding(chunk_bytes, OffsetWidth::Eight, true)
-                .chunk_size_bytes
+            chunk_record::ChunkElementEncoding::for_chunks(chunk_bytes, OffsetWidth::Eight, true)
+                .chunk_size_len()
         })
         .collect();
     let mut distinct = widths.clone();

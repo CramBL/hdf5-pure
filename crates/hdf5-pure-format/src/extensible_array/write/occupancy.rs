@@ -1,5 +1,4 @@
-use super::header;
-use crate::chunk_record::{self, ChunkElementEncoding, IndexSlots};
+use crate::chunk_record::{ChunkElementEncoding, IndexSlots};
 use crate::convert::Narrow;
 use crate::error::FormatError;
 use crate::extensible_array::geometry::{DataBlock, Layout, SuperBlock};
@@ -107,7 +106,7 @@ fn measure(
     filtered: bool,
 ) -> Result<ExtensibleArrayLayout, FormatError> {
     let creation = ExtensibleArrayCreationParameters::canonical();
-    let (_, layout) = element_layout(creation, chunk_bytes, widths, filtered)?;
+    let layout = element_layout(creation, chunk_bytes, widths, filtered);
     let mut stats = ExtensibleArrayStats::empty(layout, num_slots);
     visit_regions(layout, occupancy, num_slots, |region| {
         match region {
@@ -192,16 +191,12 @@ pub(super) fn element_layout(
     chunk_bytes: u64,
     widths: FormatWidths,
     filtered: bool,
-) -> Result<(ChunkElementEncoding, Layout), FormatError> {
-    let encoding = chunk_record::chunk_element_encoding(chunk_bytes, widths.offsets, filtered);
-    let ChunkElementEncoding {
-        chunk_size_bytes: _,
-        elem_size,
-        client_id,
-    } = encoding;
-    let element_size = elem_size.narrow_or_else(|| FormatError::InvalidExtensibleArrayGeometry)?;
-    let elements = header::check_elements(widths.offsets, client_id, element_size)?;
-    Ok((encoding, creation.layout(elements)))
+) -> Layout {
+    creation.layout(ChunkElementEncoding::for_chunks(
+        chunk_bytes,
+        widths.offsets,
+        filtered,
+    ))
 }
 
 /// Visits occupied direct blocks and the secondary regions needed to cover `num_slots`.

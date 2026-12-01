@@ -80,13 +80,12 @@ fn one_shot_measurement_returns_checked_geometry_failures(
 #[case::last_child(&[1_023])]
 #[case::separated_children(&[0, 1_023])]
 fn sparse_region_iteration_visits_only_selected_data_blocks(#[case] local: &[u64]) {
-    let (_, layout) = element_layout(
+    let layout = element_layout(
         ExtensibleArrayCreationParameters::canonical(),
         8,
         FormatWidths::from_sizes(8, 8).unwrap(),
         false,
-    )
-    .unwrap();
+    );
     let block = layout.super_block(20).unwrap();
     assert_eq!(block.blocks(), 1_024);
     let first = layout.first_slot(block.offset()).unwrap();

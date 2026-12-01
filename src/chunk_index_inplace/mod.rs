@@ -2318,7 +2318,7 @@ pub(crate) fn plan_initial_ea_append(
     let stats = IndexPlanningGeometry {
         geom: &geometry,
         idx_blk_elmts: u64::from(index.creation.inline_elements()),
-        ea_elem_size: encoding.elem_size,
+        ea_elem_size: encoding.element_size(),
         ea_bits: index.creation.bit_geometry(),
         offset_width: widths.offsets,
     }

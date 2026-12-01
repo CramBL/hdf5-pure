@@ -5,7 +5,7 @@ use super::block::{BLOCK_BYTE_FIELDS, CHECKSUM_LEN};
 use super::creation::{ExtensibleArrayCreationParameters, PageElementCount};
 use super::header::ExtensibleArrayHeader;
 use super::index_block::INDEX_BLOCK_SIGNATURE;
-use crate::chunk_record::ElementEncoding;
+use crate::chunk_record::ChunkElementEncoding;
 use crate::convert::Narrow;
 use crate::error::FormatError;
 
@@ -13,7 +13,7 @@ use crate::error::FormatError;
 // `H5EA__hdr_init` computes them (`H5EAhdr.c`, HDF5 2.2.0).
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub(super) struct Layout {
-    encoding: ElementEncoding,
+    encoding: ChunkElementEncoding,
     /// The number of elements the index block holds.
     inline_elements: u8,
     /// The base 2 logarithm of the number of elements in the smallest data block.
@@ -31,7 +31,7 @@ impl Layout {
     // determine the first super block and block-offset width.
     pub(super) fn new(
         creation: ExtensibleArrayCreationParameters,
-        encoding: ElementEncoding,
+        encoding: ChunkElementEncoding,
     ) -> Self {
         Self {
             encoding,
@@ -45,7 +45,7 @@ impl Layout {
         }
     }
 
-    pub(super) fn encoding(self) -> ElementEncoding {
+    pub(super) fn encoding(self) -> ChunkElementEncoding {
         self.encoding
     }
 

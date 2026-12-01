@@ -18,8 +18,10 @@ use crate::address::BaseAddress;
 use crate::address::BaseAddressExt;
 use crate::bytes;
 use crate::checksum;
+use crate::chunk_record::ChunkElement;
+use crate::chunk_record::ChunkElementEncoding;
 use crate::chunk_record::ChunkRecord;
-use crate::chunk_record::ElementEncoding;
+use crate::codec::Encode;
 use crate::convert::Narrow;
 use crate::error::FormatError;
 use crate::width::OffsetWidth;
@@ -341,7 +343,7 @@ pub struct FixedArrayEntryWindow {
     range: FileRange,
     first_slot: u64,
     end_slot: u64,
-    encoding: ElementEncoding,
+    encoding: ChunkElementEncoding,
 }
 
 impl FixedArrayEntryWindow {
@@ -355,7 +357,7 @@ impl FixedArrayEntryWindow {
         address: PhysicalAddress,
         first_slot: u64,
         entries: u64,
-        encoding: ElementEncoding,
+        encoding: ChunkElementEncoding,
     ) -> Result<Self, FormatError> {
         Ok(Self {
             range: FileRange::new(
@@ -486,16 +488,18 @@ impl FixedArrayEntryWindow {
                 actual: records.len().to_u64(),
             });
         }
-        for &record in records {
-            encoding.encode(record)?;
+        for record in records.iter().flatten() {
+            encoding.require_record_fits(record)?;
         }
         let length = range.length().to_usize()?;
         bytes::ensure_len(output, 0, length)?;
         for (field, &record) in output[..length]
-            .chunks_exact_mut(usize::from(encoding.stride().get()))
+            .chunks_exact_mut(encoding.element_size())
             .zip(records)
         {
-            field.copy_from_slice(encoding.encode(record)?.as_bytes());
+            encoding
+                .prepare(ChunkElement::from_record(record))?
+                .encode_into(field)?;
         }
         Ok(length)
     }
@@ -515,11 +519,15 @@ pub enum FixedArrayDataBlock<'a> {
 pub struct FixedArrayElements<'a> {
     bytes: &'a [u8],
     first_slot: u64,
-    encoding: ElementEncoding,
+    encoding: ChunkElementEncoding,
 }
 
 impl<'a> FixedArrayElements<'a> {
-    pub(super) const fn new(bytes: &'a [u8], first_slot: u64, encoding: ElementEncoding) -> Self {
+    pub(super) const fn new(
+        bytes: &'a [u8],
+        first_slot: u64,
+        encoding: ChunkElementEncoding,
+    ) -> Self {
         Self {
             bytes,
             first_slot,

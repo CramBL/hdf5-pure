@@ -2,7 +2,7 @@ use core::num::NonZeroU8;
 
 use super::geometry::Layout;
 use crate::bytes;
-use crate::chunk_record::ElementEncoding;
+use crate::chunk_record::ChunkElementEncoding;
 use crate::error::FormatError;
 
 /// Checked block and page geometry from Extensible Array indexing information.
@@ -145,7 +145,7 @@ impl ExtensibleArrayCreationParameters {
         })
     }
 
-    pub(super) fn layout(self, encoding: ElementEncoding) -> Layout {
+    pub(super) fn layout(self, encoding: ChunkElementEncoding) -> Layout {
         Layout::new(self, encoding)
     }
 }

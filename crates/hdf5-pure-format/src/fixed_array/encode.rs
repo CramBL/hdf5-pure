@@ -6,10 +6,9 @@ use crate::address::DecodedStoredAddress;
 use crate::address::StoredAddress;
 use crate::bytes;
 use crate::checksum;
-use crate::chunk_record;
-use crate::chunk_record::ArrayClient;
-use crate::chunk_record::ChunkRecord;
+use crate::chunk_record::ChunkElement;
 use crate::chunk_record::IndexSlots;
+use crate::codec::Encode;
 use crate::convert::Narrow;
 use crate::error::FormatError;
 use crate::fixed_array::data_block::DATA_BLOCK_SIGNATURE;
@@ -29,8 +28,8 @@ impl FixedArrayPlacement {
     /// Returns [`FormatError::FixedArrayEntryCount`] if the supplied slot count differs from
     /// the planned count, [`FormatError::DefinedAddressIsUndefined`] if a chunk address is
     /// undefined, [`FormatError::AddressTooLarge`] if a chunk address exceeds the address width,
-    /// or [`FormatError::Internal`] if a filtered chunk's stored size exceeds its field width.
-    /// Returns [`FormatError::ValueTooLargeForPlatform`] if an output length does not fit
+    /// or [`FormatError::LengthTooLarge`] if a filtered chunk's stored size exceeds its field
+    /// width. Returns [`FormatError::ValueTooLargeForPlatform`] if an output length does not fit
     /// [`usize`], or [`FormatError::AllocationFailed`] if an output buffer reservation fails.
     pub fn serialize_blocks(
         &self,
@@ -44,6 +43,9 @@ impl FixedArrayPlacement {
                 expected: geometry.entries(),
                 actual,
             });
+        }
+        for record in slots.records() {
+            geometry.encoding().require_record_fits(record)?;
         }
         Ok([
             (header.start(), self.serialize_header()?),
@@ -96,10 +98,15 @@ impl FixedArrayPlacement {
             DecodedStoredAddress::Defined(header.start()),
             encoding.offsets(),
         )?;
+        let stride = encoding.element_size();
         match geometry.paging() {
             None => {
-                for slot in 0..slots.len() {
-                    self.write_element(&mut bytes, slots.at(slot))?;
+                let start = bytes.len();
+                bytes.resize(start + slots.len() * stride, 0);
+                for (slot, field) in bytes[start..].chunks_exact_mut(stride).enumerate() {
+                    encoding
+                        .prepare(ChunkElement::from_record(slots.at(slot).copied()))?
+                        .encode_into(field)?;
                 }
                 let checksum = checksum::jenkins_lookup3(&bytes);
                 bytes.extend_from_slice(&checksum.to_le_bytes());
@@ -119,48 +126,21 @@ impl FixedArrayPlacement {
                 for page in 0..pages {
                     let start = page * page_size;
                     let end = start.saturating_add(page_size).min(slots.len());
-                    let mut page_bytes =
-                        Vec::with_capacity((end - start) * usize::from(encoding.stride().get()));
-                    for slot in start..end {
-                        self.write_element(&mut page_bytes, slots.at(slot))?;
+                    let page_start = bytes.len();
+                    bytes.resize(page_start + (end - start) * stride, 0);
+                    for (slot, field) in
+                        (start..end).zip(bytes[page_start..].chunks_exact_mut(stride))
+                    {
+                        encoding
+                            .prepare(ChunkElement::from_record(slots.at(slot).copied()))?
+                            .encode_into(field)?;
                     }
-                    let checksum = checksum::jenkins_lookup3(&page_bytes);
-                    page_bytes.extend_from_slice(&checksum.to_le_bytes());
-                    bytes.extend_from_slice(&page_bytes);
+                    let checksum = checksum::jenkins_lookup3(&bytes[page_start..]);
+                    bytes.extend_from_slice(&checksum.to_le_bytes());
                 }
             }
         }
         debug_assert_eq!(bytes.len().to_u64(), data_block.length());
         Ok(bytes)
-    }
-
-    fn write_element(
-        &self,
-        bytes: &mut Vec<u8>,
-        chunk: Option<&ChunkRecord>,
-    ) -> Result<(), FormatError> {
-        let encoding = self.plan().geometry().encoding();
-        let (filtered, chunk_size_bytes) = match encoding.client() {
-            ArrayClient::Chunks => (false, 0),
-            ArrayClient::FilteredChunks { chunk_size_len } => (true, usize::from(chunk_size_len)),
-        };
-        match chunk {
-            Some(chunk) => chunk_record::write_chunk_element(
-                bytes,
-                chunk,
-                encoding.offsets(),
-                filtered,
-                chunk_size_bytes,
-            ),
-            None => {
-                chunk_record::write_undefined_element(
-                    bytes,
-                    encoding.offsets(),
-                    filtered,
-                    chunk_size_bytes,
-                );
-                Ok(())
-            }
-        }
     }
 }
