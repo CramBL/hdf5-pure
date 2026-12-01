@@ -181,7 +181,14 @@ fn finalization_retains_geometry_and_encodes_resolved_references(#[case] referen
             .collect::<Vec<_>>(),
         attrs
             .iter()
-            .map(|a| a.serialize_v3(OffsetWidth::Eight, 8).unwrap())
+            .map(|a| {
+                a.prepare_v3(FormatWidths {
+                    offsets: OffsetWidth::Eight,
+                    lengths: LengthWidth::Eight,
+                })
+                .unwrap()
+                .to_bytes()
+            })
             .collect::<Vec<_>>()
     );
     let direct = dense_attrs_plan(

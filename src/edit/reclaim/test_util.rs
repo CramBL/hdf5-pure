@@ -6,6 +6,8 @@
 
 use std::collections::BTreeSet;
 
+use hdf5_pure_format::__private::{AttributeContext, BorrowedBody};
+
 use test_util::bytes;
 use test_util::global_heap;
 use test_util_hdf5::reader::{ImageFile, ReadBackend};
@@ -236,7 +238,7 @@ impl FixtureStorage<'_> {
             self.file.base_address(),
         )
         .unwrap();
-        for message in &header.messages {
+        for (message, body) in header.message_bodies() {
             match message.msg_type {
                 MessageType::DATA_LAYOUT => {
                     let layout = DataLayout::parse_with_widths(&message.data, self.widths).unwrap();
@@ -304,8 +306,10 @@ impl FixtureStorage<'_> {
                             None,
                             |_| true,
                             |data, _| {
-                                messages
-                                    .push(AttributeMessage::parse_with_widths(data, self.widths)?);
+                                messages.push(crate::attribute::decode_attribute(
+                                    BorrowedBody::exact_object(data),
+                                    AttributeContext::without_resolver(self.widths),
+                                )?);
                                 Ok(())
                             },
                         )
@@ -316,7 +320,11 @@ impl FixtureStorage<'_> {
                     }
                 }
                 MessageType::ATTRIBUTE => self.attribute(
-                    AttributeMessage::parse_with_widths(&message.data, self.widths).unwrap(),
+                    crate::attribute::decode_attribute(
+                        body,
+                        AttributeContext::without_resolver(self.widths),
+                    )
+                    .unwrap(),
                 ),
                 _ => {}
             }

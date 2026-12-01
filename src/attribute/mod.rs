@@ -12,6 +12,8 @@
 use alloc::vec::Vec;
 
 pub use hdf5_pure_format::__private::AttributeMessage;
+use hdf5_pure_format::__private::BorrowedBody;
+use hdf5_pure_format::__private::{AttributeContext, DecodedAttribute};
 use hdf5_pure_format::__private::{BTREE_V2_ATTRIBUTE_CREATION_ORDER, BTREE_V2_ATTRIBUTE_NAME};
 use hdf5_pure_format::__private::{
     DenseAttributeRecord, DenseAttributeTarget, FractalHeapIdLayout,
@@ -49,8 +51,6 @@ use crate::source::Source;
 use crate::source::StoredBytes;
 use crate::source::StoredMetadata;
 use crate::source::StoredRead;
-#[cfg(test)]
-use crate::width::LengthWidth;
 use crate::width::{FormatWidths, OffsetWidth};
 
 #[cfg(test)]
@@ -109,13 +109,15 @@ pub(crate) fn collect_dense_attribute_index_storage_extents(
 #[cfg(test)]
 pub fn extract_attributes(
     header: &ObjectHeader,
-    length_width: LengthWidth,
+    widths: FormatWidths,
 ) -> Result<Vec<AttributeMessage>, FormatError> {
     let mut attrs = Vec::new();
-    for msg in &header.messages {
+    for (msg, body) in header.message_bodies() {
         if msg.msg_type == MessageType::ATTRIBUTE {
-            let attr = AttributeMessage::parse_with_length_width(&msg.data, length_width)?;
-            attrs.push(attr);
+            attrs.push(decode_attribute(
+                body,
+                AttributeContext::without_resolver(widths),
+            )?);
         }
     }
     Ok(attrs)
@@ -145,13 +147,9 @@ pub fn extract_attributes_full(
                 // The whole attribute message is shared: resolve the reference to
                 // get the message, which may itself name a committed datatype.
                 let resolved = resolver.resolve_body(body, widths, MessageType::ATTRIBUTE)?;
-                AttributeMessage::parse_resolving_with_widths(
-                    resolved.as_body().bytes(),
-                    widths,
-                    &resolver,
-                )?
+                decode_attribute(resolved.as_body(), AttributeContext::new(widths, &resolver))?
             } else {
-                AttributeMessage::parse_resolving_with_widths(&msg.data, widths, &resolver)?
+                decode_attribute(body, AttributeContext::new(widths, &resolver))?
             };
             attrs.push(attr);
         }
@@ -227,7 +225,7 @@ pub fn extract_stored_attributes_from_source(
         header,
         widths,
         sohm,
-        |data, resolver| AttributeMessage::parse_resolving_with_widths(data, widths, resolver),
+        |body, resolver| decode_attribute(body, AttributeContext::new(widths, resolver)),
     )
 }
 
@@ -254,17 +252,20 @@ pub(crate) fn extract_stored_attributes_with(
         header,
         widths,
         sohm,
-        |data, resolver| {
-            AttributeMessage::parse_inspecting_datatype(data, widths, resolver, &mut inspect)
+        |body, resolver| {
+            decode_attribute(
+                body,
+                AttributeContext::new(widths, resolver).screening_datatype(&mut inspect),
+            )
         },
     )
 }
 
 /// Reads compact and dense storage through one attribute parser.
 ///
-/// Calls `parse` once per attribute with resolved message bytes and a resolver for shared fields.
-/// The caller selects complete-field parsing or early datatype inspection. Retains creation
-/// indexes from the object-header or name-index record.
+/// Calls `parse` once per attribute with the resolved message body and a resolver for shared
+/// fields. The caller selects complete-field parsing or early datatype inspection. Retains
+/// creation indexes from the object-header or name-index record.
 ///
 /// # Errors
 ///
@@ -275,7 +276,10 @@ fn extract_stored_attributes_parsing(
     header: &ObjectHeader,
     widths: FormatWidths,
     sohm: Option<&SohmTable>,
-    mut parse: impl FnMut(&[u8], &dyn SharedResolver) -> Result<AttributeMessage, FormatError>,
+    mut parse: impl FnMut(
+        BorrowedBody<'_>,
+        &dyn SharedResolver,
+    ) -> Result<AttributeMessage, FormatError>,
 ) -> Result<Vec<StoredAttribute>, FormatError> {
     let resolver = SourceResolver::new(source, access_mode, widths, sohm);
     let mut attrs = Vec::new();
@@ -284,9 +288,9 @@ fn extract_stored_attributes_parsing(
         if msg.msg_type == MessageType::ATTRIBUTE {
             let attr = if msg.flags.is_shared() {
                 let resolved = resolver.resolve_body(body, widths, MessageType::ATTRIBUTE)?;
-                parse(resolved.as_body().bytes(), &resolver)?
+                parse(resolved.as_body(), &resolver)?
             } else {
-                parse(&msg.data, &resolver)?
+                parse(body, &resolver)?
             };
             attrs.push(StoredAttribute {
                 message: attr,
@@ -339,7 +343,8 @@ fn find_attribute_info(
 /// [`FormatError::InvalidBTreeNodeType`] if the name index's client type is not 8,
 /// [`FormatError::UnsupportedSohmReference`] if a shared record has no shared-message table,
 /// and [`FormatError::SohmIndexMissing`] if its Attribute index or heap is absent. Returns the
-/// parser error if a record, heap, or Attribute message is malformed.
+/// parser error if a record, heap, or Attribute message is malformed, and
+/// [`FormatError::TrailingMetadataBytes`] if bytes follow an Attribute message in its heap object.
 fn extract_dense_attributes(
     source: StoredBytes<'_>,
     access_mode: AccessMode,
@@ -388,8 +393,10 @@ fn extract_dense_attributes(
 
         // The data in the heap is a complete attribute message, and it names a
         // committed datatype the same way a compact one does.
-        let attr = AttributeMessage::parse_resolving_with_widths(&attr_data, widths, &resolver)?;
-        attrs.push(attr);
+        attrs.push(decode_attribute(
+            BorrowedBody::exact_object(&attr_data),
+            AttributeContext::new(widths, &resolver),
+        )?);
     }
 
     Ok(attrs)
@@ -397,8 +404,9 @@ fn extract_dense_attributes(
 
 /// Reads dense attributes and creation indexes through the opened source.
 ///
-/// Calls `parse` with each message's bytes and a resolver for embedded datatype and dataspace
-/// references through the original [`Source`]. Retains creation indexes from the name-index record.
+/// Calls `parse` with each heap object as a standalone body and a resolver for embedded datatype
+/// and dataspace references through the original [`Source`]. Retains creation indexes from the
+/// name-index record.
 ///
 /// # Errors
 ///
@@ -410,7 +418,10 @@ fn extract_dense_attributes_from_source(
     fh_addr: StoredAddress,
     widths: FormatWidths,
     sohm: Option<&SohmTable>,
-    parse: &mut impl FnMut(&[u8], &dyn SharedResolver) -> Result<AttributeMessage, FormatError>,
+    parse: &mut impl FnMut(
+        BorrowedBody<'_>,
+        &dyn SharedResolver,
+    ) -> Result<AttributeMessage, FormatError>,
 ) -> Result<Vec<StoredAttribute>, FormatError> {
     let resolver = SourceResolver::new(source, access_mode, widths, sohm);
     let mut attrs = Vec::new();
@@ -425,7 +436,7 @@ fn extract_dense_attributes_from_source(
         |_flags| true,
         |data, creation_index| {
             attrs.push(StoredAttribute {
-                message: parse(data, &resolver)?,
+                message: parse(BorrowedBody::exact_object(data), &resolver)?,
                 creation_index,
             });
             Ok(())
@@ -516,6 +527,25 @@ pub(crate) fn visit_dense_attribute_messages_from_source(
     Ok(())
 }
 
+/// Decodes the Attribute message in `body` under the rules of its origin.
+///
+/// A message in an object header record may have bytes after its values. A message in a
+/// standalone object, such as an object in the dense attribute heap or the shared-message heap,
+/// must end at the last byte of the object.
+///
+/// # Errors
+///
+/// Returns the errors of [`BorrowedBody::decode`] for a [`DecodedAttribute`].
+pub(crate) fn decode_attribute<'a>(
+    body: BorrowedBody<'a>,
+    context: AttributeContext<'a>,
+) -> Result<AttributeMessage, FormatError> {
+    Ok(body
+        .decode::<DecodedAttribute>(context)?
+        .into_value()
+        .into_message())
+}
+
 #[cfg(test)]
 mod tests {
     use core::cell::RefCell;
@@ -558,6 +588,7 @@ mod tests {
     const WIDTHS: Widths = Widths::EIGHT;
     const NODE_SIZE: u64 = 512;
     const NAME_RECORD_SIZE: u16 = AttributeRecord::name_record_size(8);
+    const DENSE_BLOCK_ADDRESS: u64 = 0x600;
 
     fn shared_dense_record_fixture() -> (Vec<u8>, AttributeInfoMessage, FormatWidths) {
         let mut header = heap_fixture::Header::new(0xFFFF).build(WIDTHS);
@@ -566,10 +597,25 @@ mod tests {
         test_checksum::restamp(&mut header, 0, len);
         let mut image = vec![0; 0x500];
         image[..header.len()].copy_from_slice(&header);
-        let record = btree_v2::attribute_name_record(
+        let info = place_one_name_record(
+            &mut image,
             &[TINY_ID_TAG, b'a', 0, 0, 0, 0, 0, 0],
-            MessageFlags::SHARED.get(),
-            42,
+            MessageFlags::SHARED,
+            Some(42),
+        );
+        (image, info, FormatWidths::from_sizes(8, 8).unwrap())
+    }
+
+    fn place_one_name_record(
+        image: &mut [u8],
+        heap_id: &[u8],
+        flags: MessageFlags,
+        creation_index: Option<u16>,
+    ) -> AttributeInfoMessage {
+        let record = btree_v2::attribute_name_record(
+            heap_id,
+            flags.get(),
+            creation_index.map_or(0, u32::from),
             9,
         );
         let index = btree_v2::Header::new(BTREE_V2_ATTRIBUTE_NAME, NAME_RECORD_SIZE, 0x300, 1)
@@ -577,15 +623,14 @@ mod tests {
         let leaf = btree_v2::leaf(BTREE_V2_ATTRIBUTE_NAME, &[record]);
         image[0x200..0x200 + index.len()].copy_from_slice(&index);
         image[0x300..0x300 + leaf.len()].copy_from_slice(&leaf);
-        let info = AttributeInfoMessage::new(
+        AttributeInfoMessage::new(
             OffsetWidth::Eight,
-            Some(42),
+            creation_index,
             DecodedStoredAddress::Defined(StoredAddress::new(0)),
             DecodedStoredAddress::Defined(StoredAddress::new(0x200)),
             AttributeCreationOrderIndex::Absent,
         )
-        .unwrap();
-        (image, info, FormatWidths::from_sizes(8, 8).unwrap())
+        .unwrap()
     }
 
     #[rstest]
@@ -610,8 +655,8 @@ mod tests {
                 StoredAddress::ZERO,
                 widths,
                 None,
-                &mut |data, resolver| {
-                    AttributeMessage::parse_resolving_with_widths(data, widths, resolver)
+                &mut |body, resolver| {
+                    decode_attribute(body, AttributeContext::new(widths, resolver))
                 },
             )
             .unwrap_err()
@@ -658,8 +703,8 @@ mod tests {
                 StoredAddress::new(0),
                 widths,
                 table.as_ref(),
-                &mut |data, resolver| {
-                    AttributeMessage::parse_resolving_with_widths(data, widths, resolver)
+                &mut |body, resolver| {
+                    decode_attribute(body, AttributeContext::new(widths, resolver))
                 },
             )
             .unwrap_err()
@@ -868,6 +913,78 @@ mod tests {
         assert_eq!(observed, [(b"a".to_vec(), expected)]);
     }
 
+    #[rstest]
+    #[case::complete(&[], None)]
+    #[case::trailing_bytes(&[0xa5, 0x5a], Some(2))]
+    fn a_dense_attribute_ends_its_heap_object(
+        #[case] tail: &[u8],
+        #[case] trailing: Option<usize>,
+        #[values(false, true)] streaming: bool,
+    ) {
+        let message = test_util::attribute::Attribute::new(
+            "a",
+            &datatype::f64_le(),
+            &dataspace::scalar(),
+            &1.5f64.to_le_bytes(),
+        )
+        .flags(test_util::attribute::Flags::NONE)
+        .build();
+        let (image, info, widths) =
+            private_dense_record_fixture(&[message.as_slice(), tail].concat());
+        let expected = match trailing {
+            None => Ok(vec![parse(&message).unwrap()]),
+            Some(trailing) => Err(FormatError::TrailingMetadataBytes {
+                consumed: message.len(),
+                frame_len: message.len() + trailing,
+            }),
+        };
+        let read = if streaming {
+            extract_dense_attributes_from_source(
+                &OpenedSource::for_test(
+                    &BytesSource::new(&image),
+                    AddressContext::from_effective_base(BaseAddress::ZERO),
+                ),
+                AccessMode::ReadOnly,
+                &info,
+                StoredAddress::ZERO,
+                widths,
+                None,
+                &mut |body, resolver| {
+                    decode_attribute(body, AttributeContext::new(widths, resolver))
+                },
+            )
+            .map(|attrs| attrs.into_iter().map(|attr| attr.message).collect())
+        } else {
+            extract_dense_attributes(
+                source::zero_base_bytes(&image),
+                AccessMode::ReadOnly,
+                &info,
+                StoredAddress::ZERO,
+                widths,
+                None,
+            )
+        };
+        assert_eq!(read, expected);
+    }
+
+    fn private_dense_record_fixture(
+        object: &[u8],
+    ) -> (Vec<u8>, AttributeInfoMessage, FormatWidths) {
+        let heap = heap_fixture::Header::new(DENSE_BLOCK_ADDRESS)
+            .heap_id_length(8)
+            .managed_object_count(1);
+        let header = heap.build(WIDTHS);
+        let mut image = vec![0; DENSE_BLOCK_ADDRESS as usize];
+        image[..header.len()].copy_from_slice(&header);
+        image.extend_from_slice(&heap.direct_block(0, object, WIDTHS));
+        let id = heap.managed_id(
+            u16::try_from(heap.direct_block_prefix_len(WIDTHS)).unwrap(),
+            u8::try_from(object.len()).unwrap(),
+        );
+        let info = place_one_name_record(&mut image, &id, MessageFlags::NONE, None);
+        (image, info, FormatWidths::from_sizes(8, 8).unwrap())
+    }
+
     fn attribute_shared_table(heap_address: Option<StoredAddress>) -> SohmTable {
         SohmTable {
             indexes: vec![crate::sohm::SohmIndexHeader {
@@ -1058,9 +1175,7 @@ mod tests {
             fh_addr,
             widths,
             None,
-            &mut |data, resolver| {
-                AttributeMessage::parse_resolving_with_widths(data, widths, resolver)
-            },
+            &mut |body, resolver| decode_attribute(body, AttributeContext::new(widths, resolver)),
         )
         .unwrap();
         let walk_resident = || {
@@ -1131,9 +1246,7 @@ mod tests {
             fh_addr,
             widths,
             None,
-            &mut |data, resolver| {
-                AttributeMessage::parse_resolving_with_widths(data, widths, resolver)
-            },
+            &mut |body, resolver| decode_attribute(body, AttributeContext::new(widths, resolver)),
         )
         .unwrap();
 
@@ -1192,7 +1305,7 @@ mod tests {
             birth_time: None,
         };
 
-        let attrs = extract_attributes(&header, LengthWidth::Eight).unwrap();
+        let attrs = extract_attributes(&header, crate::file_writer::WIDTHS).unwrap();
         assert_eq!(attrs.len(), 3);
         assert_eq!(attrs[0].name, "attr0");
         assert_eq!(attrs[1].name, "attr1");
@@ -1216,7 +1329,7 @@ mod tests {
         data.extend_from_slice(&ds_bytes);
         data.extend_from_slice(&3.14f64.to_le_bytes());
 
-        let attr = AttributeMessage::parse(&data, 8).unwrap();
+        let attr = parse(&data).unwrap();
         let vals = data_read::read_as_f64(&attr.raw_data, &attr.datatype).unwrap();
         assert_eq!(vals, vec![3.14]);
     }
@@ -1238,7 +1351,7 @@ mod tests {
         data.extend_from_slice(&ds_bytes);
         data.extend_from_slice(b"world");
 
-        let attr = AttributeMessage::parse(&data, 8).unwrap();
+        let attr = parse(&data).unwrap();
         let strs = data_read::read_as_strings(&attr.raw_data, &attr.datatype).unwrap();
         assert_eq!(strs, vec!["world"]);
     }
@@ -1260,8 +1373,15 @@ mod tests {
         data.extend_from_slice(&ds_bytes);
         data.extend_from_slice(b"abcdEFGH");
 
-        let attr = AttributeMessage::parse(&data, 8).unwrap();
+        let attr = parse(&data).unwrap();
         let strs = data_read::read_as_strings(&attr.raw_data, &attr.datatype).unwrap();
         assert_eq!(strs, vec!["abcd", "EFGH"]);
+    }
+
+    fn parse(data: &[u8]) -> Result<AttributeMessage, FormatError> {
+        decode_attribute(
+            BorrowedBody::exact_object(data),
+            AttributeContext::without_resolver(crate::file_writer::WIDTHS),
+        )
     }
 }

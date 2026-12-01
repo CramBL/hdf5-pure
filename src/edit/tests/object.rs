@@ -75,7 +75,6 @@ use crate::error::OBJECT_HEADER_MESSAGE_MAX;
 use crate::file_lock::FileLocking;
 use crate::file_writer;
 use crate::file_writer::DenseAttrCreationOrder;
-use crate::file_writer::LENGTH_SIZE;
 use crate::file_writer::OFFSET_WIDTH;
 use crate::link_message::LinkMessage;
 use crate::message_flags::MessageFlags;
@@ -146,8 +145,9 @@ fn editor_reports_a_missing_continuation_length_before_an_undefined_address() {
 fn shared_attribute_detection_uses_attribute_message_flags() {
     let body = crate::type_builders::build_attr_message("a", &AttrValue::I64(1))
         .unwrap()
-        .serialize(crate::file_writer::OFFSET_WIDTH, LENGTH_SIZE)
-        .unwrap();
+        .prepare(crate::file_writer::WIDTHS)
+        .unwrap()
+        .to_bytes();
     let private = message_record(MessageType::ATTRIBUTE, &body);
     assert!(!edit::attributes::region_has_shared_attr(&plain_region(private.clone())).unwrap());
 
@@ -2087,8 +2087,9 @@ fn inline_attr_region(attr: &crate::attribute::AttributeMessage) -> OhRegion {
     plain_region(message_record(
         MessageType::ATTRIBUTE,
         &attr
-            .serialize_v3(crate::file_writer::OFFSET_WIDTH, LENGTH_SIZE)
-            .unwrap(),
+            .prepare_v3(crate::file_writer::WIDTHS)
+            .unwrap()
+            .to_bytes(),
     ))
 }
 
@@ -2178,8 +2179,9 @@ const TRACKED: MessageRecordLayout = MessageRecordLayout::from_header_flags(0x0C
 fn attr_body(name: &str, value: i64) -> Vec<u8> {
     crate::type_builders::build_attr_message(name, &AttrValue::I64(value))
         .unwrap()
-        .serialize(crate::file_writer::OFFSET_WIDTH, LENGTH_SIZE)
+        .prepare(crate::file_writer::WIDTHS)
         .unwrap()
+        .to_bytes()
 }
 
 fn attr_region(layout: MessageRecordLayout, attrs: &[(&str, u16)], max: u16) -> OhRegion {

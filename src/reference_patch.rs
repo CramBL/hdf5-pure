@@ -16,6 +16,7 @@ use hdf5_pure_core::__private::FileRegion;
 
 use hdf5_pure_format::__private::DecodedDatatype;
 use hdf5_pure_format::__private::OwnedBody;
+use hdf5_pure_format::__private::{AttributeContext, DecodedAttribute};
 
 use crate::PhysicalAddress;
 use crate::access_mode::AccessMode;
@@ -689,11 +690,10 @@ fn scan_object<S: OriginalSource + ?Sized>(
                         p = body_end;
                         continue;
                     }
-                    let Ok(parsed) = AttributeMessage::parse_resolving_at_with_widths(
-                        record.body(),
-                        widths,
-                        &resolver,
-                    ) else {
+                    let Ok(parsed) = record
+                        .body_with_origin()
+                        .decode::<DecodedAttribute>(AttributeContext::new(widths, &resolver))
+                    else {
                         out.fully_read = false;
                         p = body_end;
                         continue;
@@ -1276,11 +1276,9 @@ mod tests {
         let region = message_record(
             MessageType::ATTRIBUTE,
             &reference_attr("target", 300)
-                .serialize_v3(
-                    crate::file_writer::OFFSET_WIDTH,
-                    crate::file_writer::LENGTH_SIZE,
-                )
-                .unwrap(),
+                .prepare_v3(crate::file_writer::WIDTHS)
+                .unwrap()
+                .to_bytes(),
         );
         let (src, bytes) = image_with_header(&region);
         let (plan, scanned) = scan(&src, &[(300, 900)]);
@@ -1343,11 +1341,9 @@ mod tests {
             let region = message_record(
                 MessageType::ATTRIBUTE,
                 &reference_attr("target", sentinel)
-                    .serialize_v3(
-                        crate::file_writer::OFFSET_WIDTH,
-                        crate::file_writer::LENGTH_SIZE,
-                    )
-                    .unwrap(),
+                    .prepare_v3(crate::file_writer::WIDTHS)
+                    .unwrap()
+                    .to_bytes(),
             );
             let (src, bytes) = image_with_header(&region);
             let (plan, scanned) = scan(&src, &[(sentinel, 900), (0, 900)]);
@@ -1374,11 +1370,9 @@ mod tests {
         let region = message_record(
             MessageType::ATTRIBUTE,
             &attr
-                .serialize_v3(
-                    crate::file_writer::OFFSET_WIDTH,
-                    crate::file_writer::LENGTH_SIZE,
-                )
-                .unwrap(),
+                .prepare_v3(crate::file_writer::WIDTHS)
+                .unwrap()
+                .to_bytes(),
         );
         let (src, _) = image_with_header(&region);
         let (plan, scanned) = scan(&src, &[(300, 900)]);
@@ -1424,11 +1418,9 @@ mod tests {
         // references in this object" is what would let a later commit skip the
         // walk over a file that needs it.
         let attr = reference_attr("target", 300)
-            .serialize_v3(
-                crate::file_writer::OFFSET_WIDTH,
-                crate::file_writer::LENGTH_SIZE,
-            )
-            .unwrap();
+            .prepare_v3(crate::file_writer::WIDTHS)
+            .unwrap()
+            .to_bytes();
         let mut record = message_record(MessageType::ATTRIBUTE, &attr);
         record[3] = MessageFlags::SHARED.get();
         let (src, _) = image_with_header(&record);
@@ -1449,11 +1441,9 @@ mod tests {
         region.extend_from_slice(&message_record(
             MessageType::ATTRIBUTE,
             &reference_attr("target", 300)
-                .serialize_v3(
-                    crate::file_writer::OFFSET_WIDTH,
-                    crate::file_writer::LENGTH_SIZE,
-                )
-                .unwrap(),
+                .prepare_v3(crate::file_writer::WIDTHS)
+                .unwrap()
+                .to_bytes(),
         ));
         let site = region.len() - 8;
         region.extend_from_slice(&message_record(MessageType::NIL, &[0; 32]));
@@ -1628,11 +1618,9 @@ mod tests {
         let region = message_record(
             MessageType::ATTRIBUTE,
             &reference_attr("target", 300)
-                .serialize_v3(
-                    crate::file_writer::OFFSET_WIDTH,
-                    crate::file_writer::LENGTH_SIZE,
-                )
-                .unwrap(),
+                .prepare_v3(crate::file_writer::WIDTHS)
+                .unwrap()
+                .to_bytes(),
         );
         let (src, _) = image_with_header(&region);
         let (plan, _) = scan(&src, &[(301, 900), (299, 900)]);

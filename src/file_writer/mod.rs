@@ -684,7 +684,7 @@ pub(crate) fn finalize_dense_attrs(
 /// Selects dense storage when the attribute count exceeds
 /// [`DEFAULT_MAX_COMPACT`](crate::attribute_policy::DEFAULT_MAX_COMPACT) or a compact message
 /// exceeds [`OBJECT_HEADER_MESSAGE_MAX`] bytes. Measures compact messages through
-/// [`AttributeMessage::serialize`], including the character-set byte for non-ASCII names.
+/// [`AttributeMessage::prepare`], including the character-set byte for non-ASCII names.
 ///
 /// # Errors
 ///

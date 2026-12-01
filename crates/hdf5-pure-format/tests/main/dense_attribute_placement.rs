@@ -153,9 +153,9 @@ fn dense_attribute_geometry_classifies_and_borrows_huge_payloads(
         .filter(|(_, size)| **size >= 70_000)
         .map(|(index, size)| {
             attribute(index, *size)
-                .serialize_v3(hdf5_pure_core::OffsetWidth::Eight, 8)
+                .prepare_v3(WIDTHS)
                 .unwrap()
-                .len()
+                .encoded_size()
         })
         .collect::<Vec<_>>();
     assert_eq!(huge, expected);
@@ -366,8 +366,9 @@ fn finalized_payloads_use_the_prepared_placement(#[case] size: u32) {
         raw_data: payload,
         ..attribute(0, size)
     }
-    .serialize_v3(hdf5_pure_core::OffsetWidth::Eight, 8)
-    .unwrap();
+    .prepare_v3(WIDTHS)
+    .unwrap()
+    .to_bytes();
     let blocks = placement
         .serialize_blocks()
         .unwrap()
@@ -528,3 +529,8 @@ fn attribute(index: usize, size: u32) -> AttributeMessage {
         datatype_location: DatatypeLocation::Inline,
     }
 }
+
+const WIDTHS: FormatWidths = FormatWidths {
+    offsets: OffsetWidth::Eight,
+    lengths: LengthWidth::Eight,
+};

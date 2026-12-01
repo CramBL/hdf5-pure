@@ -47,7 +47,15 @@ fn dense_attribute_huge_totals_fit_the_selected_length_width(
     ];
     let total = attrs
         .iter()
-        .map(|attribute| attribute.serialize_v3(offsets, 2).unwrap().len() as u64)
+        .map(|attribute| {
+            attribute
+                .prepare_v3(FormatWidths {
+                    offsets,
+                    lengths: LengthWidth::Two,
+                })
+                .unwrap()
+                .encoded_size() as u64
+        })
         .sum::<u64>();
     assert!(total > u64::from(u16::MAX));
     let error = PreparedDenseAttrs::with_widths(

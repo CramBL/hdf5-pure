@@ -51,7 +51,8 @@ use hdf5_pure_core::__private::StoredAddressExt;
 use hdf5_pure_core::BaseAddress;
 use hdf5_pure_core::StoredAddress;
 use hdf5_pure_format::__private::AccessMode;
-use hdf5_pure_format::__private::AttributeMessage;
+use hdf5_pure_format::__private::AttributeContext;
+use hdf5_pure_format::__private::DecodedAttribute;
 use hdf5_pure_format::__private::FormatWidths;
 use hdf5_pure_format::__private::ObjectHeader;
 #[cfg(feature = "__libhdf5-1.10")]
@@ -180,23 +181,26 @@ pub fn assert_storage(file: &File, image: &[u8]) {
         range.start().get() % PAGE == 0 && range.length() > PAGE && range.length() % PAGE != 0
     }));
     let superblock = file.superblock();
+    let widths = FormatWidths {
+        offsets: superblock.offset_size,
+        lengths: superblock.length_size,
+    };
     let header = ObjectHeader::parse_with_base_and_widths(
         image,
         AccessMode::ReadOnly,
         usize::try_from(storage::root_object_address(file, image, "d").get()).unwrap(),
-        FormatWidths {
-            offsets: superblock.offset_size,
-            lengths: superblock.length_size,
-        },
+        widths,
         BaseAddress::new(file.resolve_address(StoredAddress::ZERO).unwrap().get()),
     )
     .unwrap();
     let attributes = header
-        .messages
-        .iter()
-        .filter(|record| record.msg_type == MessageType::ATTRIBUTE)
-        .map(|record| {
-            AttributeMessage::parse_with_length_width(&record.data, superblock.length_size).unwrap()
+        .message_bodies()
+        .filter(|(record, _)| record.msg_type == MessageType::ATTRIBUTE)
+        .map(|(_, body)| {
+            body.decode::<DecodedAttribute>(AttributeContext::without_resolver(widths))
+                .unwrap()
+                .into_value()
+                .into_message()
         })
         .collect::<Vec<_>>();
     assert_eq!(attributes.len(), 1);

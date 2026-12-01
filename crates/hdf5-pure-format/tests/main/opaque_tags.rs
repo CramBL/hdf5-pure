@@ -267,10 +267,14 @@ fn inline_opaque_attributes_propagate_encoding_errors(#[case] version_three: boo
         raw_data: vec![1, 2, 3, 4],
         datatype_location: format::DatatypeLocation::Inline,
     };
+    let widths = format::FormatWidths {
+        offsets: format::OffsetWidth::Eight,
+        lengths: format::LengthWidth::Eight,
+    };
     let error = if version_three {
-        attribute.serialize_v3(format::OffsetWidth::Eight, 8)
+        attribute.prepare_v3(widths)
     } else {
-        attribute.serialize(format::OffsetWidth::Eight, 8)
+        attribute.prepare(widths)
     }
     .unwrap_err();
     assert_eq!(error, FormatError::OpaqueTagTooLong { length: 248 });

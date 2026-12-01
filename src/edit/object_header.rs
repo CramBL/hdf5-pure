@@ -1260,8 +1260,9 @@ mod tests {
             .unwrap()
             .build_value(&AttrValue::U32(7))
             .unwrap()
-            .serialize(WIDTHS.offsets, WIDTHS.lengths.get())
-            .unwrap();
+            .prepare(WIDTHS)
+            .unwrap()
+            .to_bytes();
         let region = OhRegion::new(
             crate::file_writer::WIDTHS,
             edit_test_util::fixture_record(

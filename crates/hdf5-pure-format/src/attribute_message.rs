@@ -30,15 +30,14 @@ use crate::shared_message::PreparedSharedReference;
 use crate::shared_message::SharedResolver;
 use crate::shared_message::Unresolvable;
 use crate::shared_message::{SharedLocation, SharedMessageRef};
-use crate::width::{FormatWidths, LengthWidth, OffsetWidth};
+use crate::width::{FormatWidths, OffsetWidth};
 
 /// An Attribute message: the name, datatype, dataspace, and data of one attribute.
 ///
-/// The parsers read message versions 1, 2, and 3. [`Self::prepare`] and [`Self::serialize`]
-/// select version 2 for ASCII names and version 3 for non-ASCII names. [`Self::prepare_v3`]
-/// and [`Self::serialize_v3`] select version 3 for either character set, and
-/// [`Self::prepare_v1`] selects version 1. The message is defined in "The Attribute Message" of
-/// the [format specification, version 4.0][spec].
+/// [`DecodedAttribute`] decodes message versions 1, 2, and 3. [`Self::prepare`] selects version 2
+/// for ASCII names and version 3 for non-ASCII names. [`Self::prepare_v3`] selects version 3 for
+/// either character set, and [`Self::prepare_v1`] selects version 1. The message is defined in
+/// "The Attribute Message" of the [format specification, version 4.0][spec].
 ///
 /// Two messages are equal when every field is equal, so a message that refers to a committed
 /// datatype is not equal to one that encodes the same datatype.
@@ -137,40 +136,6 @@ impl AttributeMessage {
         SharedMessageRef::decode_frame(datatype.bytes, widths).map(Some)
     }
 
-    /// Parses an attribute message without access to the file it came from.
-    ///
-    /// A message whose datatype or dataspace is shared cannot be parsed this way. Use
-    /// [`parse_resolving`](Self::parse_resolving) where the file is available.
-    ///
-    /// # Errors
-    ///
-    /// Returns [`FormatError::InvalidLengthSize`] if `length_size` is not 2, 4, or 8. Returns
-    /// [`FormatError::UnresolvedSharedMessage`] if the flags byte marks the datatype or dataspace
-    /// as shared, and the errors of [`parse_with_length_width`](Self::parse_with_length_width) in
-    /// the cases it lists.
-    pub fn parse(data: &[u8], length_size: u8) -> Result<AttributeMessage, FormatError> {
-        Self::parse_with_length_width(data, LengthWidth::try_from(length_size)?)
-    }
-
-    /// Parses an attribute message using the file's validated length width.
-    ///
-    /// A message whose datatype or dataspace is shared cannot be parsed this way. Use
-    /// [`parse_resolving_with_length_width`](Self::parse_resolving_with_length_width) where the
-    /// file is available. Assumes eight-byte file addresses for variable-length element storage.
-    ///
-    /// # Errors
-    ///
-    /// Returns [`FormatError::UnresolvedSharedMessage`] if the flags byte marks the datatype or
-    /// dataspace as shared, and the errors of
-    /// [`parse_resolving_with_length_width`](Self::parse_resolving_with_length_width) in the cases
-    /// it lists.
-    pub fn parse_with_length_width(
-        data: &[u8],
-        length_width: LengthWidth,
-    ) -> Result<AttributeMessage, FormatError> {
-        Self::parse_resolving_with_length_width(data, length_width, &Unresolvable)
-    }
-
     /// Reads an attribute's datatype without reading its dataspace or values.
     ///
     /// Reads the prefix, the name field with its version 1 padding, and the datatype field, so
@@ -189,6 +154,9 @@ impl AttributeMessage {
     /// errors.
     ///
     /// # Examples
+    ///
+    /// The parser returns the same datatype from the whole message and from the bytes up to the
+    /// end of the datatype field:
     ///
     /// ```
     /// use hdf5_pure_format::{__private as format, Datatype, FormatError, LengthWidth,
@@ -211,25 +179,17 @@ impl AttributeMessage {
     ///     raw_data: vec![0; 8],
     ///     datatype_location: format::DatatypeLocation::Inline,
     /// };
-    /// let body = attribute.serialize(OffsetWidth::Two, 4)?;
     /// let widths = format::FormatWidths { offsets: OffsetWidth::Two, lengths: LengthWidth::Four };
+    /// let body = attribute.prepare(widths)?.to_bytes();
+    /// let inspection = format::AttributeMessage::parse_datatype_resolving(&body, widths, &InlineOnly)?;
+    /// let end = inspection.inspected_len();
+    /// assert!(end < body.len());
+    /// assert_eq!(inspection.into_value(), datatype);
     /// assert_eq!(
-    ///     format::AttributeMessage::parse_datatype_resolving(&body, widths, &InlineOnly)?
+    ///     format::AttributeMessage::parse_datatype_resolving(&body[..end], widths, &InlineOnly)?
     ///         .into_value(),
     ///     datatype,
     /// );
-    /// let error = format::AttributeMessage::parse_inspecting_datatype(
-    ///     &body,
-    ///     widths,
-    ///     &InlineOnly,
-    ///     |datatype| match datatype {
-    ///         Datatype::Reference { .. } => Err(FormatError::ReferenceWidthUnsupported {
-    ///             offset_size: 2,
-    ///         }),
-    ///         _ => Ok(()),
-    ///     },
-    /// ).unwrap_err();
-    /// assert_eq!(error, FormatError::ReferenceWidthUnsupported { offset_size: 2 });
     /// # Ok::<(), FormatError>(())
     /// ```
     pub fn parse_datatype_resolving(
@@ -244,224 +204,6 @@ impl AttributeMessage {
             leading.decoded.into_datatype(),
             &cursor,
         ))
-    }
-
-    /// Parses an attribute body with independently selected address and length widths.
-    ///
-    /// Reads dataspace dimensions at `widths.lengths` and sizes variable-length element storage
-    /// at `widths.offsets`. Shared datatype or dataspace fields require
-    /// [`Self::parse_resolving_with_widths`].
-    ///
-    /// # Errors
-    ///
-    /// Returns [`FormatError::UnresolvedSharedMessage`] if either field is shared, or the parsing
-    /// errors of [`Self::parse_resolving_at_with_widths`].
-    pub fn parse_with_widths(
-        data: &[u8],
-        widths: FormatWidths,
-    ) -> Result<AttributeMessage, FormatError> {
-        Self::parse_resolving_with_widths(data, widths, &Unresolvable)
-    }
-
-    /// Parses an attribute body and resolves its shared datatype or dataspace fields.
-    ///
-    /// The caller supplies a `resolver` for the same file as `widths`. Reads variable-length
-    /// element storage at `widths.offsets` and dataspace dimensions at `widths.lengths`.
-    ///
-    /// # Errors
-    ///
-    /// Returns the parsing and resolution errors of [`Self::parse_resolving_at_with_widths`].
-    pub fn parse_resolving_with_widths(
-        data: &[u8],
-        widths: FormatWidths,
-        resolver: &dyn SharedResolver,
-    ) -> Result<AttributeMessage, FormatError> {
-        Self::parse_resolving_at_with_widths(data, widths, resolver)
-            .map(|parsed| parsed.into_value().into_message())
-    }
-
-    /// Parses an attribute message, and resolves its datatype or dataspace through `resolver`
-    /// where the flags byte marks the field as shared.
-    ///
-    /// # Errors
-    ///
-    /// Returns [`FormatError::InvalidLengthSize`] if `length_size` is not 2, 4, or 8. Returns the
-    /// errors of
-    /// [`parse_resolving_with_length_width`](Self::parse_resolving_with_length_width) in the cases
-    /// it lists.
-    pub fn parse_resolving(
-        data: &[u8],
-        length_size: u8,
-        resolver: &dyn SharedResolver,
-    ) -> Result<AttributeMessage, FormatError> {
-        Self::parse_resolving_with_length_width(data, LengthWidth::try_from(length_size)?, resolver)
-    }
-
-    /// Parses an attribute message using the file's validated length width.
-    ///
-    /// The parser resolves a datatype or dataspace through `resolver` where the flags byte marks
-    /// the field as shared. Assumes eight-byte file addresses for shared references and
-    /// variable-length element storage.
-    ///
-    /// # Errors
-    ///
-    /// Returns [`FormatError::InvalidAttributeVersion`] if the version is not 1, 2, or 3,
-    /// [`FormatError::InvalidAttributeFlags`] if the flags byte sets a bit the format does not
-    /// define, [`FormatError::UnexpectedEof`] if `data` ends inside a field,
-    /// [`FormatError::InvalidAttributePadding`] if the padding after a version 1 field holds a
-    /// nonzero byte, [`FormatError::OffsetOverflow`] if the element count times the element size
-    /// overflows a `u64`, and [`FormatError::ValueTooLargeForPlatform`] if the product does not
-    /// fit a `usize`.
-    /// Returns the error of `resolver` if it fails, and the error of the reference, datatype, or
-    /// dataspace decoder if the field does not decode.
-    pub fn parse_resolving_with_length_width(
-        data: &[u8],
-        length_width: LengthWidth,
-        resolver: &dyn SharedResolver,
-    ) -> Result<AttributeMessage, FormatError> {
-        Self::parse_resolving_at_with_length_width(data, length_width, resolver)
-            .map(|parsed| parsed.into_value().into_message())
-    }
-
-    /// Parses an attribute message and returns it with the ranges of its fields.
-    ///
-    /// A caller that rewrites an element in the file, such as a stored object reference, finds it
-    /// through [`AttributeFieldRanges::values`]. Version 1 pads the name, datatype, and dataspace
-    /// fields to multiples of 8 bytes and versions 2 and 3 do not, so the ranges come from the
-    /// same parse that reads [`raw_data`](Self::raw_data).
-    ///
-    /// # Errors
-    ///
-    /// Returns [`FormatError::InvalidLengthSize`] if `length_size` is not 2, 4, or 8. Returns the
-    /// errors of
-    /// [`parse_resolving_at_with_length_width`](Self::parse_resolving_at_with_length_width) in the
-    /// cases it lists.
-    pub fn parse_resolving_at(
-        data: &[u8],
-        length_size: u8,
-        resolver: &dyn SharedResolver,
-    ) -> Result<Parsed<DecodedAttribute>, FormatError> {
-        Self::parse_resolving_at_with_length_width(
-            data,
-            LengthWidth::try_from(length_size)?,
-            resolver,
-        )
-    }
-
-    /// Parses an attribute message and returns it with the ranges of its fields.
-    ///
-    /// The parser uses the file's validated length width and resolves shared datatype or dataspace
-    /// fields through `resolver`. Assumes eight-byte file addresses for shared references and
-    /// variable-length elements.
-    ///
-    /// # Errors
-    ///
-    /// Returns the errors of
-    /// [`parse_resolving_with_length_width`](Self::parse_resolving_with_length_width) in the cases
-    /// it lists.
-    pub fn parse_resolving_at_with_length_width(
-        data: &[u8],
-        length_width: LengthWidth,
-        resolver: &dyn SharedResolver,
-    ) -> Result<Parsed<DecodedAttribute>, FormatError> {
-        Self::parse_resolving_at_with_widths(
-            data,
-            FormatWidths {
-                offsets: OffsetWidth::Eight,
-                lengths: length_width,
-            },
-            resolver,
-        )
-    }
-
-    /// Parses an attribute body and returns it with the ranges of its fields.
-    ///
-    /// Decodes shared datatype and dataspace references at `widths` and resolves them through
-    /// `resolver`. Reads dimensions at `widths.lengths` and sizes variable-length element storage
-    /// at `widths.offsets`. Reads the name, datatype, and dataspace fields and their version 1
-    /// padding before it decodes any of them, and reads `data` only to the end of the values. The
-    /// ranges and the consumed length are measured from the start of `data`.
-    /// [`Self::parse_inspecting_datatype`] decodes the datatype before it reads the dataspace
-    /// field.
-    ///
-    /// # Errors
-    ///
-    /// Returns [`FormatError::InvalidAttributeVersion`] if the version is unsupported, or
-    /// [`FormatError::UnexpectedEof`] if a field is truncated. Returns
-    /// [`FormatError::InvalidAttributePadding`] if the padding after a version 1 field holds a
-    /// nonzero byte, or [`FormatError::InvalidAttributeFlags`] for unsupported flags. Returns
-    /// [`FormatError::OffsetOverflow`] if the element count times its stored size exceeds
-    /// [`u64::MAX`], or [`FormatError::ValueTooLargeForPlatform`] if it exceeds [`usize::MAX`].
-    /// Returns [`FormatError::TrailingMetadataBytes`] if an inline datatype or dataspace, or a
-    /// shared reference, ends before its declared field does. Propagates datatype, dataspace,
-    /// stored-element-size, reference-decoding, and resolver errors.
-    pub fn parse_resolving_at_with_widths(
-        data: &[u8],
-        widths: FormatWidths,
-        resolver: &dyn SharedResolver,
-    ) -> Result<Parsed<DecodedAttribute>, FormatError> {
-        DecodedAttribute::decode_prefix(data, AttributeContext::new(widths, resolver))
-    }
-
-    /// Parses an attribute after inspecting its resolved datatype.
-    ///
-    /// Calls `inspect` once after decoding the datatype, before reading the dataspace field or
-    /// copying values. Resolves shared fields once each. If `inspect` returns an error, returns
-    /// that error immediately. Reads accepted values at `widths` as in
-    /// [`Self::parse_resolving_with_widths`].
-    ///
-    /// # Errors
-    ///
-    /// Returns the error from `inspect` or the parsing and resolution errors of
-    /// [`Self::parse_resolving_at_with_widths`].
-    ///
-    /// # Examples
-    ///
-    /// See [`Self::parse_datatype_resolving`] for datatype inspection before reading values.
-    pub fn parse_inspecting_datatype(
-        data: &[u8],
-        widths: FormatWidths,
-        resolver: &dyn SharedResolver,
-        mut inspect: impl FnMut(&Datatype) -> Result<(), FormatError>,
-    ) -> Result<AttributeMessage, FormatError> {
-        DecodedAttribute::decode_prefix(
-            data,
-            AttributeContext::new(widths, resolver).screening_datatype(&mut inspect),
-        )
-        .map(|parsed| parsed.into_value().into_message())
-    }
-
-    /// Serializes the message as version 2 for an ASCII name or version 3 otherwise.
-    ///
-    /// Uses the file widths and field layout described in [`Self::prepare`].
-    ///
-    /// # Errors
-    ///
-    /// Returns the errors of [`Self::prepare`]. Returns [`FormatError::InvalidLengthSize`] if
-    /// `length_size` is other than 2, 4, or 8. Checks the datatype before the length width, then
-    /// makes the remaining checks of [`Self::prepare`] in its order.
-    pub fn serialize(
-        &self,
-        offset_width: OffsetWidth,
-        length_size: u8,
-    ) -> Result<Vec<u8>, FormatError> {
-        self.serialize_version(Version::for_name(&self.name), offset_width, length_size)
-    }
-
-    /// Serializes the message as version 3 with its name's character set.
-    ///
-    /// Writes ASCII for an ASCII name and UTF-8 otherwise. Uses the file widths and field layout
-    /// described in [`Self::prepare_v3`].
-    ///
-    /// # Errors
-    ///
-    /// Returns the errors of [`Self::serialize`] in the same order.
-    pub fn serialize_v3(
-        &self,
-        offset_width: OffsetWidth,
-        length_size: u8,
-    ) -> Result<Vec<u8>, FormatError> {
-        self.serialize_version(Version::Three, offset_width, length_size)
     }
 
     /// Prepares version 2 encoding for an ASCII name or version 3 for a non-ASCII name.
@@ -498,6 +240,8 @@ impl AttributeMessage {
     /// use hdf5_pure_format::{
     ///     __private as format, Datatype, FormatError, LengthWidth, OffsetWidth, VariableLengthType,
     /// };
+    /// use format::DecodePrefix;
+    ///
     /// let widths = format::FormatWidths {
     ///     offsets: OffsetWidth::Two,
     ///     lengths: LengthWidth::Four,
@@ -513,7 +257,12 @@ impl AttributeMessage {
     ///     datatype_location: format::DatatypeLocation::Inline,
     /// };
     /// let body = message.prepare(widths)?.to_bytes();
-    /// let parsed = format::AttributeMessage::parse_with_widths(&body, widths)?;
+    /// let parsed = format::DecodedAttribute::decode_prefix(
+    ///     &body,
+    ///     format::AttributeContext::without_resolver(widths),
+    /// )?
+    /// .into_value()
+    /// .into_message();
     /// assert_eq!(parsed, message);
     /// assert_eq!(parsed.raw_data.len(), 10);
     /// # Ok::<(), FormatError>(())
@@ -584,20 +333,6 @@ impl AttributeMessage {
         })
     }
 
-    fn serialize_version(
-        &self,
-        version: Version,
-        offset_width: OffsetWidth,
-        length_size: u8,
-    ) -> Result<Vec<u8>, FormatError> {
-        let datatype = self.prepare_datatype(offset_width)?;
-        let widths = FormatWidths {
-            offsets: offset_width,
-            lengths: LengthWidth::try_from(length_size)?,
-        };
-        Ok(self.prepare_body(datatype, widths, version)?.to_bytes())
-    }
-
     fn prepare_body<'a>(
         &'a self,
         datatype: PreparedField<PreparedDatatype<'a>>,
@@ -666,19 +401,8 @@ impl AttributeMessage {
 /// decoder leaves the byte after the values unread:
 ///
 /// ```
-/// use hdf5_pure_format::{
-///     __private as format, Datatype, FormatError, LengthWidth, MessageType, OffsetWidth,
-/// };
+/// use hdf5_pure_format::{__private as format, Datatype, FormatError, LengthWidth, OffsetWidth};
 /// use format::{AttributeContext, DecodePrefix, DecodedAttribute};
-///
-/// struct InlineOnly;
-/// impl format::SharedResolver for InlineOnly {
-///     fn resolve(&self, _: &format::SharedMessageRef, target: MessageType)
-///         -> Result<format::OwnedBody, FormatError>
-///     {
-///         Err(FormatError::UnresolvedSharedMessage(target.to_u16()))
-///     }
-/// }
 ///
 /// let widths = format::FormatWidths { offsets: OffsetWidth::Eight, lengths: LengthWidth::Eight };
 /// let message = format::AttributeMessage {
@@ -693,7 +417,7 @@ impl AttributeMessage {
 /// input.push(0xa5);
 ///
 /// let (decoded, consumed) =
-///     DecodedAttribute::decode_prefix(&input, AttributeContext::new(widths, &InlineOnly))?
+///     DecodedAttribute::decode_prefix(&input, AttributeContext::without_resolver(widths))?
 ///         .into_parts();
 /// assert_eq!(consumed, end);
 /// assert_eq!(decoded.fields().name(), 8..12);
@@ -838,6 +562,14 @@ pub struct AttributeContext<'a> {
 }
 
 impl<'a> AttributeContext<'a> {
+    /// Returns the context of [`Self::new`] for a caller without access to the file.
+    ///
+    /// The decoder returns [`FormatError::UnresolvedSharedMessage`] for a shared datatype or
+    /// dataspace.
+    pub fn without_resolver(widths: FormatWidths) -> Self {
+        Self::new(widths, &Unresolvable)
+    }
+
     /// Returns the context with which the decoder reads the name, datatype, and dataspace fields
     /// before it decodes any of them.
     ///
@@ -856,6 +588,46 @@ impl<'a> AttributeContext<'a> {
     /// it reads the dataspace field.
     ///
     /// The decoder calls `screen` once, and returns the error `screen` returns.
+    ///
+    /// # Examples
+    ///
+    /// The decoder returns the error of a screen that rejects reference datatypes, even from a body
+    /// cut at the end of the datatype field:
+    ///
+    /// ```
+    /// use hdf5_pure_format::{
+    ///     __private as format, Datatype, FormatError, LengthWidth, OffsetWidth, ReferenceType,
+    /// };
+    /// use format::{AttributeContext, DecodePrefix, DecodedAttribute};
+    ///
+    /// let widths = format::FormatWidths { offsets: OffsetWidth::Two, lengths: LengthWidth::Four };
+    /// let attribute = format::AttributeMessage {
+    ///     name: "target".into(),
+    ///     datatype: Datatype::Reference { size: 8, ref_type: ReferenceType::Object },
+    ///     dataspace: format::Dataspace::scalar(),
+    ///     raw_data: vec![0; 8],
+    ///     datatype_location: format::DatatypeLocation::Inline,
+    /// };
+    /// let body = attribute.prepare(widths)?.to_bytes();
+    /// let end = DecodedAttribute::decode_prefix(&body, AttributeContext::without_resolver(widths))?
+    ///     .into_value()
+    ///     .fields()
+    ///     .datatype()
+    ///     .end;
+    ///
+    /// let mut screen = |datatype: &Datatype| match datatype {
+    ///     Datatype::Reference { .. } => Err(FormatError::ReferenceWidthUnsupported {
+    ///         offset_size: 2,
+    ///     }),
+    ///     _ => Ok(()),
+    /// };
+    /// let context = AttributeContext::without_resolver(widths).screening_datatype(&mut screen);
+    /// assert_eq!(
+    ///     DecodedAttribute::decode_prefix(&body[..end], context).unwrap_err(),
+    ///     FormatError::ReferenceWidthUnsupported { offset_size: 2 },
+    /// );
+    /// # Ok::<(), FormatError>(())
+    /// ```
     pub fn screening_datatype(
         self,
         screen: &'a mut dyn FnMut(&Datatype) -> Result<(), FormatError>,
@@ -1570,6 +1342,7 @@ mod tests {
     use crate::datatype::byte_order::DatatypeByteOrder;
     use crate::object_header::OwnedBody;
     use crate::shared_message;
+    use crate::width::LengthWidth;
 
     #[rstest]
     #[case::version_one(AttributeVersion::One, attribute::Flags::NONE, false)]
@@ -1632,7 +1405,7 @@ mod tests {
             AttributeMessage::shared_datatype_reference(&bytes, WIDTHS).unwrap_err(),
             error
         );
-        assert_eq!(AttributeMessage::parse(&bytes, 8).unwrap_err(), error);
+        assert_eq!(parse(&bytes).unwrap_err(), error);
     }
 
     #[rstest]
@@ -1652,7 +1425,7 @@ mod tests {
             AttributeMessage::shared_datatype_reference(&bytes, WIDTHS).unwrap_err(),
             error
         );
-        assert_eq!(AttributeMessage::parse(&bytes, 8).unwrap_err(), error);
+        assert_eq!(parse(&bytes).unwrap_err(), error);
     }
 
     #[test]
@@ -1692,12 +1465,7 @@ mod tests {
         );
         let resolver = StubResolver(crate::datatype::serialize_datatype(&i32_datatype()).unwrap());
         assert_eq!(
-            AttributeMessage::parse_resolving_at_with_length_width(
-                &bytes,
-                LengthWidth::Eight,
-                &resolver
-            )
-            .unwrap_err(),
+            decode(&bytes, &resolver).unwrap_err(),
             FormatError::UnexpectedEof {
                 expected: bytes.len() + 4,
                 available: bytes.len()
@@ -1730,9 +1498,9 @@ mod tests {
             datatype_location: DatatypeLocation::Inline,
         };
         let bytes = if version_three {
-            message.serialize_v3(OffsetWidth::Eight, 8).unwrap()
+            message.prepare_v3(WIDTHS).unwrap().to_bytes()
         } else {
-            message.serialize(OffsetWidth::Eight, 8).unwrap()
+            message.prepare(WIDTHS).unwrap().to_bytes()
         };
         let datatype = crate::datatype::serialize_datatype(&i32_datatype()).unwrap();
         let dataspace = dataspace::scalar();
@@ -1744,7 +1512,7 @@ mod tests {
             expected.flags(attribute::Flags::NONE).build()
         };
         assert_eq!(bytes, expected);
-        assert_eq!(AttributeMessage::parse(&bytes, 8).unwrap(), message);
+        assert_eq!(parse(&bytes).unwrap(), message);
     }
 
     #[rstest]
@@ -1808,7 +1576,7 @@ mod tests {
         #[case] attr_name: &str,
         #[case] raw_data: Vec<u8>,
     ) {
-        let attr = AttributeMessage::parse(&message, 8).unwrap();
+        let attr = parse(&message).unwrap();
         assert_eq!(
             (attr.name.as_str(), attr.raw_data, attr.datatype_location),
             (attr_name, raw_data, DatatypeLocation::Inline)
@@ -1818,7 +1586,7 @@ mod tests {
     #[test]
     fn a_one_byte_message_is_unexpected_eof() {
         let data = [1u8];
-        let err = AttributeMessage::parse(&data, 8).unwrap_err();
+        let err = parse(&data).unwrap_err();
         assert_eq!(
             err,
             FormatError::UnexpectedEof {
@@ -1831,7 +1599,7 @@ mod tests {
     #[test]
     fn version_5_is_an_invalid_attribute_version() {
         let data = [5u8, 0, 0, 0, 0, 0, 0, 0, 0, 0];
-        let err = AttributeMessage::parse(&data, 8).unwrap_err();
+        let err = parse(&data).unwrap_err();
         assert_eq!(err, FormatError::InvalidAttributeVersion(5));
     }
 
@@ -1873,8 +1641,7 @@ mod tests {
     #[test]
     fn a_shared_datatype_field_is_resolved_not_decoded() {
         let data = attr_with_committed_reference(FLAG_SHARED_DATATYPE);
-        let attr =
-            AttributeMessage::parse_resolving(&data, 8, &StubResolver(datatype::f64_le())).unwrap();
+        let attr = decode(&data, &StubResolver(datatype::f64_le())).unwrap();
 
         assert_eq!(attr.name, "shared_attr");
         assert!(matches!(
@@ -1891,7 +1658,7 @@ mod tests {
     #[test]
     fn an_unflagged_reference_reports_datatype_version_zero() {
         let data = attr_with_committed_reference(0);
-        let err = AttributeMessage::parse(&data, 8).unwrap_err();
+        let err = parse(&data).unwrap_err();
 
         assert_eq!(err, FormatError::InvalidDatatypeMessageVersion(0));
     }
@@ -1911,7 +1678,7 @@ mod tests {
         data.extend_from_slice(&ds_bytes);
         data.extend_from_slice(&1.5f64.to_le_bytes());
 
-        let attr = AttributeMessage::parse(&data, 8).unwrap();
+        let attr = parse(&data).unwrap();
 
         assert_eq!(attr.name, "inline_attr");
         assert!(matches!(
@@ -1924,7 +1691,7 @@ mod tests {
     #[test]
     fn a_shared_datatype_field_is_rejected_without_a_resolver() {
         let data = attr_with_committed_reference(FLAG_SHARED_DATATYPE);
-        let err = AttributeMessage::parse(&data, 8).unwrap_err();
+        let err = parse(&data).unwrap_err();
         assert_eq!(
             err,
             FormatError::UnresolvedSharedMessage(MessageType::DATATYPE.to_u16())
@@ -1934,7 +1701,7 @@ mod tests {
     #[test]
     fn an_undefined_attribute_flag_bit_is_rejected() {
         let data = attr_with_committed_reference(0x04);
-        let err = AttributeMessage::parse(&data, 8).unwrap_err();
+        let err = parse(&data).unwrap_err();
         assert_eq!(err, FormatError::InvalidAttributeFlags(0x04));
     }
 
@@ -1946,7 +1713,7 @@ mod tests {
             "shared_attr"
         );
         assert_eq!(
-            AttributeMessage::parse(&data, 8),
+            parse(&data),
             Err(FormatError::UnresolvedSharedMessage(
                 MessageType::DATATYPE.to_u16()
             ))
@@ -1988,7 +1755,7 @@ mod tests {
         data.extend_from_slice(&ds_bytes);
         data.extend_from_slice(&[0u8; 5]);
 
-        let attr = AttributeMessage::parse(&data, 8).unwrap();
+        let attr = parse(&data).unwrap();
         assert_eq!(attr.raw_data, Vec::<u8>::new());
     }
 
@@ -2014,7 +1781,7 @@ mod tests {
         data.extend_from_slice(&ds_bytes);
         data.extend_from_slice(&[0u8; 4]);
 
-        let err = AttributeMessage::parse(&data, 8).unwrap_err();
+        let err = parse(&data).unwrap_err();
         let FormatError::UnexpectedEof {
             expected,
             available,
@@ -2049,7 +1816,7 @@ mod tests {
             raw_data: 7i32.to_le_bytes().to_vec(),
             datatype_location,
         };
-        let bytes = attribute.serialize_v3(OffsetWidth::Eight, 8).unwrap();
+        let bytes = attribute.prepare_v3(WIDTHS).unwrap().to_bytes();
 
         assert_eq!(
             bytes,
@@ -2071,9 +1838,10 @@ mod tests {
             AttributeMessage::shares_a_field(&bytes),
             flags != attribute::Flags::NONE
         );
-        let (decoded, consumed) = AttributeMessage::parse_resolving_at(&bytes, 8, &CommittedI32)
-            .unwrap()
-            .into_parts();
+        let (decoded, consumed) =
+            DecodedAttribute::decode_prefix(&bytes, AttributeContext::new(WIDTHS, &CommittedI32))
+                .unwrap()
+                .into_parts();
         assert_eq!(consumed, bytes.len());
         assert_eq!(decoded.fields().values(), bytes.len() - 4..bytes.len());
         assert_eq!(decoded.into_message(), attribute);
@@ -2118,7 +1886,7 @@ mod tests {
             }
         );
         assert_eq!(
-            AttributeMessage::parse(&bytes, 8).unwrap_err(),
+            parse(&bytes).unwrap_err(),
             FormatError::UnexpectedEof {
                 expected: bytes.len() + 4,
                 available: bytes.len(),
@@ -2145,7 +1913,7 @@ mod tests {
             }
         );
         assert_eq!(
-            AttributeMessage::parse(&bytes, 8).unwrap_err(),
+            parse(&bytes).unwrap_err(),
             FormatError::UnresolvedSharedMessage(MessageType::DATASPACE.to_u16())
         );
     }
@@ -2169,23 +1937,23 @@ mod tests {
             dataspaces: Cell::new(0),
         };
         let inspected = Cell::new(0);
-        let result = AttributeMessage::parse_inspecting_datatype(
+        let mut inspect = |datatype: &Datatype| {
+            inspected.set(inspected.get() + 1);
+            assert_eq!(datatype.type_size(), 4);
+            if reject {
+                Err(FormatError::ResourceLimit {
+                    limit: 0,
+                    required: 1,
+                })
+            } else {
+                Ok(())
+            }
+        };
+        let result = DecodedAttribute::decode_prefix(
             &bytes,
-            FormatWidths::from_sizes(8, 8).unwrap(),
-            &resolver,
-            |datatype| {
-                inspected.set(inspected.get() + 1);
-                assert_eq!(datatype.type_size(), 4);
-                if reject {
-                    Err(FormatError::ResourceLimit {
-                        limit: 0,
-                        required: 1,
-                    })
-                } else {
-                    Ok(())
-                }
-            },
-        );
+            AttributeContext::new(WIDTHS, &resolver).screening_datatype(&mut inspect),
+        )
+        .map(|parsed| parsed.into_value().into_message());
         assert_eq!(inspected.get(), 1);
         assert_eq!(resolver.datatypes.get(), 1);
         assert_eq!(resolver.dataspaces.get(), usize::from(!reject));
@@ -2268,6 +2036,19 @@ mod tests {
             AttributeMessage::parse_datatype_resolving(&bytes, WIDTHS, &Unresolvable).unwrap_err(),
             expected
         );
+    }
+
+    fn parse(bytes: &[u8]) -> Result<AttributeMessage, FormatError> {
+        DecodedAttribute::decode_prefix(bytes, AttributeContext::without_resolver(WIDTHS))
+            .map(|parsed| parsed.into_value().into_message())
+    }
+
+    fn decode(
+        bytes: &[u8],
+        resolver: &dyn SharedResolver,
+    ) -> Result<AttributeMessage, FormatError> {
+        DecodedAttribute::decode_prefix(bytes, AttributeContext::new(WIDTHS, resolver))
+            .map(|parsed| parsed.into_value().into_message())
     }
 
     fn committed_reference(address: u64) -> SharedMessageRef {

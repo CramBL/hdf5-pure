@@ -7,6 +7,7 @@ use hdf5_pure_format::__private::ChunkedGeometry;
 use hdf5_pure_format::__private::DecodedDatatype;
 use hdf5_pure_format::__private::OwnedLink;
 use hdf5_pure_format::__private::OwnedLinkTarget;
+use hdf5_pure_format::__private::{AttributeContext, DecodePrefix, DecodedAttribute};
 use hdf5_pure_space::__private::AllocationClass;
 
 use crate::access_mode::AccessMode;
@@ -904,10 +905,9 @@ impl CopyNode {
                         ));
                     }
                     // Resolve the attribute's shared datatype and dataspace fields before screening.
-                    let attr = crate::attribute::AttributeMessage::parse_resolving_with_widths(
-                        record.body(),
-                        widths,
-                        resolver,
+                    let attr = crate::attribute::decode_attribute(
+                        record.body_with_origin(),
+                        AttributeContext::new(widths, resolver),
                     )
                     .map_err(|source| Error::CopyScreenUnreadable {
                         message: MessageType::ATTRIBUTE,
@@ -1518,10 +1518,12 @@ pub(super) fn reject_foreign_addresses(region: &OhRegion) -> Result<(), Error> {
                         "an attribute with a committed (shared) datatype cannot be copied to another file yet",
                     ));
                 }
-                let attr = crate::attribute::AttributeMessage::parse_with_widths(
+                let attr = DecodedAttribute::decode_prefix(
                     &region[body..body_end],
-                    region.widths(),
-                )?;
+                    AttributeContext::without_resolver(region.widths()),
+                )?
+                .into_value()
+                .into_message();
                 if datatype::datatype_holds_file_address(&attr.datatype) {
                     return Err(Error::EditUnsupported(
                         "variable-length or reference attributes cannot be copied to another file yet",

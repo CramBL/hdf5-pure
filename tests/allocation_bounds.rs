@@ -2656,9 +2656,7 @@ fn prepared_attribute_body_allocates_only_for_owned_output(
     .build();
 
     let (owned, measured) = allocation::measure(&format!("{region}_owned"), || {
-        message
-            .serialize(widths.offsets, widths.lengths.get())
-            .unwrap()
+        message.prepare(widths).unwrap().to_bytes()
     });
     assert_eq!(measured.blocks, 1, "{measured}");
     assert_eq!(

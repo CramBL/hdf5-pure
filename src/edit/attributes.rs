@@ -5,6 +5,7 @@ use std::ops::Range;
 
 use hdf5_pure_core::__private::NonZeroByteLength;
 use hdf5_pure_format::__private::AttributeInspection;
+use hdf5_pure_format::__private::{AttributeContext, BorrowedBody};
 use hdf5_pure_format::__private::{
     DenseAttrBlockKind, DenseAttrFixup, DenseAttrPlan, MessageRecordLayout, PreparedDenseAttrs,
 };
@@ -342,10 +343,9 @@ impl AttributePredecessors {
                 && !record.flags().is_shared()
                 && let Ok(name) = AttributeMessage::parse_name(record.body())
                 && names.contains(name.value().as_str())
-                && let Ok(attribute) = AttributeMessage::parse_resolving_with_widths(
-                    record.body(),
-                    region.widths(),
-                    &resolver,
+                && let Ok(attribute) = crate::attribute::decode_attribute(
+                    record.body_with_origin(),
+                    AttributeContext::new(region.widths(), &resolver),
                 )
             {
                 predecessors.push(attribute);
@@ -1273,16 +1273,15 @@ fn read_attr_slots(
     let resolver = SourceResolver::new(src, AccessMode::ReadWrite, region.widths(), None);
     let mut stored = Vec::new();
     let mut bodies = Vec::new();
-    let mut visit = |body: &[u8], creation_index| {
+    let mut visit = |body: BorrowedBody<'_>, creation_index| {
         stored.push(StoredAttribute {
-            message: AttributeMessage::parse_resolving_with_widths(
+            message: crate::attribute::decode_attribute(
                 body,
-                region.widths(),
-                &resolver,
+                AttributeContext::new(region.widths(), &resolver),
             )?,
             creation_index,
         });
-        bodies.push(body.to_vec());
+        bodies.push(body.bytes().to_vec());
         Ok(())
     };
     let mut position = 0;
@@ -1298,7 +1297,7 @@ fn read_attr_slots(
             return Err(FormatError::UnsupportedMessage(id).into());
         }
         match record.msg_type() {
-            MessageType::ATTRIBUTE => visit(record.body(), record.creation_index())?,
+            MessageType::ATTRIBUTE => visit(record.body_with_origin(), record.creation_index())?,
             MessageType::ATTRIBUTE_INFO if info.is_none() => {
                 info = Some(AttributeInfoMessage::parse_with_offset_width(
                     record.body(),
@@ -1320,7 +1319,7 @@ fn read_attr_slots(
             region.widths(),
             None,
             |_| true,
-            &mut visit,
+            |data, creation_index| visit(BorrowedBody::exact_object(data), creation_index),
         )?;
     }
     let existing = dense_attr_set(region, stored)?;

@@ -274,7 +274,10 @@ mod tests {
                 writer
                     .append_raw_record(
                         MessageType::ATTRIBUTE,
-                        &message.serialize(OffsetWidth::Eight, 8).unwrap(),
+                        &message
+                            .prepare(crate::file_writer::WIDTHS)
+                            .unwrap()
+                            .to_bytes(),
                         MessageFlags::NONE,
                         index,
                     )

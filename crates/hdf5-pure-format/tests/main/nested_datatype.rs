@@ -6,6 +6,7 @@ use hdf5_pure_core::FixedPointType;
 use hdf5_pure_core::FormatError;
 use hdf5_pure_core::ReferenceType;
 use hdf5_pure_format::__private as format;
+use hdf5_pure_format::__private::DecodePrefix;
 use hdf5_pure_format::__private::DecodedDatatype;
 use rstest::rstest;
 use test_util::dataspace;
@@ -165,7 +166,13 @@ fn inline_nested_datatype_preserves_attribute_bytes(
     expected.extend_from_slice(&[7, 9]);
     let encoded = serialize(&attribute, version).unwrap();
     assert_eq!(encoded, expected);
-    let parsed = format::AttributeMessage::parse(&encoded, 8).unwrap();
+    let parsed = format::DecodedAttribute::decode_prefix(
+        &encoded,
+        format::AttributeContext::without_resolver(WIDTHS),
+    )
+    .unwrap()
+    .into_value()
+    .into_message();
     assert_eq!(parsed, attribute);
 }
 
@@ -233,10 +240,11 @@ fn nested_datatype_retains_attribute_field_length_checks(#[case] count: usize) {
 
 fn serialize(attribute: &format::AttributeMessage, version: u8) -> Result<Vec<u8>, FormatError> {
     if version == 3 {
-        attribute.serialize_v3(format::OffsetWidth::Eight, 8)
+        attribute.prepare_v3(WIDTHS)
     } else {
-        attribute.serialize(format::OffsetWidth::Eight, 8)
+        attribute.prepare(WIDTHS)
     }
+    .map(|prepared| prepared.to_bytes())
 }
 
 fn attribute(datatype: Datatype) -> format::AttributeMessage {
@@ -248,3 +256,8 @@ fn attribute(datatype: Datatype) -> format::AttributeMessage {
         datatype_location: format::DatatypeLocation::Inline,
     }
 }
+
+const WIDTHS: format::FormatWidths = format::FormatWidths {
+    offsets: format::OffsetWidth::Eight,
+    lengths: format::LengthWidth::Eight,
+};
