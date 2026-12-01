@@ -13,7 +13,7 @@ use crate::address::StoredAddress;
 use crate::address::StoredAddressExt;
 use crate::bytes;
 use crate::bytes::ByteCursor;
-use crate::codec::{self, DecodeFrame, DecodePrefix, Parsed, Sealed};
+use crate::codec::{self, DecodeFrame, DecodePrefix, Encode, Parsed, Sealed};
 use crate::error::FormatError;
 use crate::message_type::MessageType;
 use crate::object_header::OwnedBody;
@@ -216,14 +216,6 @@ const VERSION_3: u8 = 3;
 // `subsec_fmt4_dataobject_hdr_msg`, version 4.0, shows the address after the reserved bytes alone.
 const VERSION_1_RESERVED_LEN: usize = 6;
 
-/// The shared-reference version this crate writes.
-///
-/// Version 2 is what libhdf5 1.14 encodes for every committed datatype, and the
-/// only version whose body is just the address: version 1 buries it behind a
-/// symbol-table entry, and version 3 differs only in admitting a heap id this
-/// crate does not write.
-const WRITE_REF_VERSION: u8 = 2;
-
 /// Encodes a reference to the committed datatype object at `address`.
 ///
 /// The inverse of the address arm of [`SharedMessageRef::decode_prefix`], and the body a
@@ -237,66 +229,8 @@ pub fn encode_committed_ref(
     address: StoredAddress,
     offset_width: OffsetWidth,
 ) -> Result<Vec<u8>, FormatError> {
-    let reference = CommittedDatatypeReference::new(address, offset_width)?;
-    let mut output = vec![0; reference.encoded_size()];
-    reference.write_body(&mut output);
-    Ok(output)
+    Ok(PreparedSharedReference::object_header(offset_width, address)?.to_bytes())
 }
-
-/// A version 2 committed datatype reference with a defined address at the selected offset width.
-#[derive(Debug)]
-pub(crate) struct CommittedDatatypeReference {
-    address: StoredAddress,
-    offset_width: OffsetWidth,
-}
-
-impl CommittedDatatypeReference {
-    /// Checks the address at the destination file's offset width.
-    ///
-    /// # Errors
-    ///
-    /// Returns [`FormatError::AddressTooLarge`] if `address` exceeds the range of `offset_width`, or
-    /// [`FormatError::DefinedAddressIsUndefined`] if it equals that width's undefined marker.
-    pub(crate) fn new(
-        address: StoredAddress,
-        offset_width: OffsetWidth,
-    ) -> Result<Self, FormatError> {
-        Ok(Self {
-            address: DecodedStoredAddress::Defined(address).to_stored(offset_width)?,
-            offset_width,
-        })
-    }
-
-    /// Returns the byte count of the version, location type, and address fields.
-    pub(crate) fn encoded_size(&self) -> usize {
-        COMMITTED_PREFIX_SIZE + usize::from(self.offset_width.get())
-    }
-
-    /// Writes the reference into a slice of exactly [`Self::encoded_size`] bytes.
-    ///
-    /// # Panics
-    ///
-    /// Panics if `output` has a different length.
-    pub(crate) fn write_body(&self, output: &mut [u8]) {
-        let Self {
-            address,
-            offset_width,
-        } = self;
-        let (prefix, address_field) = output.split_at_mut(COMMITTED_PREFIX_SIZE);
-        prefix.copy_from_slice(&[WRITE_REF_VERSION, REF_TYPE_COMMITTED]);
-        let width = usize::from(offset_width.get());
-        address_field.copy_from_slice(&address.get().to_le_bytes()[..width]);
-    }
-}
-
-// "Data Object Header Messages" in version 4.0 defines the version and type bytes.
-const COMMITTED_PREFIX_SIZE: usize = 2;
-
-/// The shared-reference version that admits a heap ID.
-///
-/// A message stored in the shared-message heap has no encoding before version 3:
-/// versions 1 and 2 define an object-header address and nothing else.
-const SOHM_REF_VERSION: u8 = 3;
 
 /// Encodes a reference to the shared-message heap object `heap_id`.
 ///
@@ -304,12 +238,190 @@ const SOHM_REF_VERSION: u8 = 3;
 /// reference a rewrite has to keep unchanged: it refers to the same heap
 /// entry, so the message's reference count is the same before and after.
 pub fn encode_sohm_ref(heap_id: &[u8; FHEAP_ID_LEN]) -> Vec<u8> {
-    let mut buf = Vec::with_capacity(2 + FHEAP_ID_LEN);
-    buf.push(SOHM_REF_VERSION);
-    buf.push(REF_TYPE_SOHM);
-    buf.extend_from_slice(heap_id);
-    buf
+    PreparedSharedReference::heap(*heap_id).to_bytes()
 }
+
+/// A shared message reference whose fields are checked against the file's widths.
+///
+/// Each constructor selects the reference version:
+///
+/// - [`symbol_table_entry`](Self::symbol_table_entry): version 1, with 6 reserved bytes, a link
+///   name offset, and the object header address
+/// - [`object_header`](Self::object_header): version 2, with the object header address
+/// - [`heap`](Self::heap): version 3, with an 8-byte ID in the shared-message heap
+///
+/// [`MessageRecordLayout::prepare_shared_record`][record] places a reference in an object header
+/// record with the shared flag. The reference is defined in "Data Object Header Messages" of the
+/// [format specification, version 4.0][spec].
+///
+/// # Examples
+///
+/// ```
+/// use hdf5_pure_core::__private::StoredAddressExt;
+/// use hdf5_pure_core::{FormatError, OffsetWidth, StoredAddress};
+/// use hdf5_pure_format::__private::PreparedSharedReference;
+///
+/// let reference =
+///     PreparedSharedReference::object_header(OffsetWidth::Two, StoredAddress::new(0x1234))?;
+/// assert_eq!(reference.to_bytes(), [2, 2, 0x34, 0x12]);
+/// # Ok::<(), FormatError>(())
+/// ```
+///
+/// [record]: crate::object_header::MessageRecordLayout::prepare_shared_record
+/// [spec]: https://support.hdfgroup.org/documentation/hdf5/latest/_f_m_t4.html#subsec_fmt4_dataobject_hdr_msg
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct PreparedSharedReference(PreparedLocation);
+
+impl PreparedSharedReference {
+    /// Prepares a version 1 reference to the object header at `address`, with `name_offset` as
+    /// the link name offset of its symbol table entry.
+    ///
+    /// The name offset has the file's length width, as libhdf5 writes it in a symbol table entry
+    /// (`H5G_ent_encode` in `H5Gent.c`, HDF5 2.2.0).
+    ///
+    /// # Errors
+    ///
+    /// Returns [`FormatError::LengthTooLarge`] if `name_offset` exceeds the range of
+    /// `widths.lengths`, [`FormatError::AddressTooLarge`] if `address` exceeds the range of
+    /// `widths.offsets`, or [`FormatError::DefinedAddressIsUndefined`] if it equals that width's
+    /// undefined marker.
+    pub fn symbol_table_entry(
+        widths: FormatWidths,
+        name_offset: u64,
+        address: StoredAddress,
+    ) -> Result<Self, FormatError> {
+        bytes::require_length(name_offset, widths.lengths)?;
+        Ok(Self(PreparedLocation::SymbolTableEntry {
+            widths,
+            name_offset,
+            address: DecodedStoredAddress::Defined(address).to_stored(widths.offsets)?,
+        }))
+    }
+
+    /// Prepares a version 2 reference to the object header at `address`.
+    ///
+    /// libhdf5 writes version 2 for every reference to an object header (`H5O__shared_encode` in
+    /// `H5Oshared.c`, HDF5 2.2.0).
+    ///
+    /// # Errors
+    ///
+    /// Returns [`FormatError::AddressTooLarge`] if `address` exceeds the range of `offset_width`, or
+    /// [`FormatError::DefinedAddressIsUndefined`] if it equals that width's undefined marker.
+    pub fn object_header(
+        offset_width: OffsetWidth,
+        address: StoredAddress,
+    ) -> Result<Self, FormatError> {
+        Ok(Self(PreparedLocation::ObjectHeader {
+            offset_width,
+            address: DecodedStoredAddress::Defined(address).to_stored(offset_width)?,
+        }))
+    }
+
+    /// Prepares a version 3 reference to the object `heap_id` in the shared-message heap.
+    pub fn heap(heap_id: [u8; FHEAP_ID_LEN]) -> Self {
+        Self(PreparedLocation::Heap(heap_id))
+    }
+
+    /// Writes the reference to a newly allocated vector of
+    /// [`encoded_len`](Encode::encoded_len) bytes.
+    pub fn to_bytes(&self) -> Vec<u8> {
+        let mut bytes = vec![0; self.encoded_len()];
+        self.write_body(&mut bytes);
+        bytes
+    }
+
+    /// Writes the reference at the start of `field`.
+    ///
+    /// # Panics
+    ///
+    /// Panics if `field` is shorter than the reference.
+    pub(crate) fn write_body(&self, field: &mut [u8]) {
+        assert!(
+            self.encode_into(field).is_ok(),
+            "the caller reserves the prepared reference length"
+        );
+    }
+}
+
+impl Encode for PreparedSharedReference {
+    type Error = bytes::UnexpectedEof;
+
+    fn encoded_len(&self) -> usize {
+        HEADER_LEN
+            + match self.0 {
+                PreparedLocation::SymbolTableEntry { widths, .. } => {
+                    VERSION_1_RESERVED_LEN
+                        + usize::from(widths.lengths.get())
+                        + usize::from(widths.offsets.get())
+                }
+                PreparedLocation::ObjectHeader { offset_width, .. } => {
+                    usize::from(offset_width.get())
+                }
+                PreparedLocation::Heap(_) => FHEAP_ID_LEN,
+            }
+    }
+
+    fn encode_into(&self, output: &mut [u8]) -> Result<usize, Self::Error> {
+        let len = self.encoded_len();
+        let available = output.len();
+        let reference = output
+            .get_mut(..len)
+            .ok_or_else(|| bytes::UnexpectedEof::new(len, available))?;
+        let (header, location) = reference.split_at_mut(HEADER_LEN);
+        match self.0 {
+            PreparedLocation::SymbolTableEntry {
+                widths,
+                name_offset,
+                address,
+            } => {
+                header.copy_from_slice(&[VERSION_1, VERSION_1_REF_TYPE]);
+                let (reserved, fields) = location.split_at_mut(VERSION_1_RESERVED_LEN);
+                reserved.fill(0);
+                let (name_offset_field, address_field) =
+                    fields.split_at_mut(usize::from(widths.lengths.get()));
+                write_low_bytes(name_offset_field, name_offset);
+                write_low_bytes(address_field, address.get());
+            }
+            PreparedLocation::ObjectHeader { address, .. } => {
+                header.copy_from_slice(&[VERSION_2, REF_TYPE_COMMITTED]);
+                write_low_bytes(location, address.get());
+            }
+            PreparedLocation::Heap(heap_id) => {
+                header.copy_from_slice(&[VERSION_3, REF_TYPE_SOHM]);
+                location.copy_from_slice(&heap_id);
+            }
+        }
+        Ok(len)
+    }
+}
+
+impl Sealed for PreparedSharedReference {}
+
+/// The version of a [`PreparedSharedReference`] and the fields after its version and type bytes.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+enum PreparedLocation {
+    SymbolTableEntry {
+        widths: FormatWidths,
+        name_offset: u64,
+        address: StoredAddress,
+    },
+    ObjectHeader {
+        offset_width: OffsetWidth,
+        address: StoredAddress,
+    },
+    Heap([u8; FHEAP_ID_LEN]),
+}
+
+/// Truncates `value` to the length of `field` and writes it in little-endian order.
+fn write_low_bytes(field: &mut [u8], value: u64) {
+    let len = field.len();
+    field.copy_from_slice(&value.to_le_bytes()[..len]);
+}
+
+// "Data Object Header Messages" in version 4.0 defines a version byte and a type byte at the
+// start of every reference, and type 0 for a version 1 reference to another object header.
+const HEADER_LEN: usize = 2;
+const VERSION_1_REF_TYPE: u8 = 0;
 
 /// Reads the message that a shared message reference stands for.
 ///

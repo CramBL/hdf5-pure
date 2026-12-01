@@ -24,7 +24,9 @@ pub use prefix::{
     AttributePhaseChange, OBJECT_HEADER_PREFIX_MAX_LEN, ObjectHeaderPrefix, ObjectTimes,
     ParsedObjectHeaderPrefix,
 };
-pub use prepared_record::{MessageBody, PreparedMessageRecord, PreparedRecordRef};
+pub use prepared_record::{
+    MessageBody, PreparedMessageRecord, PreparedRecordRef, ShareableMessageType,
+};
 pub use record::{
     MessageRecord, MessageRecordEntry, MessageRecordLayout, MessageRecords, ObjectHeaderGap,
 };

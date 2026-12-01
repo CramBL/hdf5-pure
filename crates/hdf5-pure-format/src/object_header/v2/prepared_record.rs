@@ -22,6 +22,7 @@ use crate::link::info::LinkInfoMessage;
 use crate::message_flags::MessageFlags;
 use crate::message_type::MessageType;
 use crate::object_header::v2::MessageRecordLayout;
+use crate::shared_message::PreparedSharedReference;
 
 /// An inline body whose type determines the object header message type.
 ///
@@ -155,18 +156,109 @@ impl MessageRecordLayout {
         creation_index: u16,
         body: &[u8],
     ) -> Result<PreparedMessageRecord<&[u8]>, FormatError> {
-        let type_code = message_type.to_u16();
-        let type_byte = u8::try_from(type_code)
-            .map_err(|_error| FormatError::ObjectHeaderMessageTypeTooLarge(type_code))?;
-        let prefix = RecordPrefix::new(self, type_byte, flags, creation_index, body.len())?;
+        let prefix = RecordPrefix::new(
+            self,
+            RecordPrefix::checked_type_byte(message_type)?,
+            flags,
+            creation_index,
+            body.len(),
+        )?;
         Ok(PreparedMessageRecord { prefix, body })
+    }
+
+    /// Prepares a record that holds `reference` in place of a message of type `message_type`.
+    ///
+    /// Adds [`MessageFlags::SHARED`] to `flags`, and includes `creation_index` when the layout
+    /// tracks creation order.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`FormatError::SharedMessageForbidsSharing`] if `flags` contains
+    /// [`MessageFlags::FORBID_SHARING`]. `H5O__chunk_deserialize` makes the same check
+    /// (`H5Ocache.c`, HDF5 2.2.0).
+    ///
+    /// # Examples
+    ///
+    /// Places a reference to a committed datatype in a record with the constant flag.
+    ///
+    /// ```
+    /// use hdf5_pure_core::__private::StoredAddressExt;
+    /// use hdf5_pure_core::{FormatError, OffsetWidth, StoredAddress};
+    /// use hdf5_pure_format::__private::{
+    ///     MessageFlags, MessageRecordLayout, PreparedSharedReference, ShareableMessageType,
+    /// };
+    ///
+    /// let reference =
+    ///     PreparedSharedReference::object_header(OffsetWidth::Two, StoredAddress::new(0x1234))?;
+    /// let record = MessageRecordLayout::PLAIN.prepare_shared_record(
+    ///     ShareableMessageType::Datatype,
+    ///     MessageFlags::CONSTANT,
+    ///     0,
+    ///     reference,
+    /// )?;
+    /// assert_eq!(record.to_bytes()?, [0x03, 4, 0, 0x03, 2, 2, 0x34, 0x12]);
+    /// # Ok::<(), FormatError>(())
+    /// ```
+    pub fn prepare_shared_record(
+        self,
+        message_type: ShareableMessageType,
+        flags: MessageFlags,
+        creation_index: u16,
+        reference: PreparedSharedReference,
+    ) -> Result<PreparedMessageRecord<PreparedSharedReference>, FormatError> {
+        let type_byte = message_type.type_byte();
+        if flags.contains(MessageFlags::FORBID_SHARING) {
+            return Err(FormatError::SharedMessageForbidsSharing {
+                message_type: u16::from(type_byte),
+                flags: flags.get(),
+            });
+        }
+        let prefix = RecordPrefix::new(
+            self,
+            type_byte,
+            flags | MessageFlags::SHARED,
+            creation_index,
+            reference.encoded_len(),
+        )?;
+        Ok(PreparedMessageRecord {
+            prefix,
+            body: reference,
+        })
+    }
+}
+
+/// A message type whose record may hold a shared message reference in place of the message.
+// libhdf5 marks these message classes `H5O_SHARE_IS_SHARABLE` (`H5Osdspace.c`, `H5Odtype.c`,
+// `H5Ofill.c`, `H5Opline.c` and `H5Oattr.c`), and `H5O__chunk_deserialize` in `H5Ocache.c` rejects
+// the shared flag on any other class, HDF5 2.2.0.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum ShareableMessageType {
+    Dataspace,
+    Datatype,
+    FillValueOld,
+    FillValue,
+    FilterPipeline,
+    Attribute,
+}
+
+impl ShareableMessageType {
+    const fn type_byte(self) -> u8 {
+        match self {
+            Self::Dataspace => const { RecordPrefix::type_byte(MessageType::DATASPACE) },
+            Self::Datatype => const { RecordPrefix::type_byte(MessageType::DATATYPE) },
+            Self::FillValueOld => const { RecordPrefix::type_byte(MessageType::FILL_VALUE_OLD) },
+            Self::FillValue => const { RecordPrefix::type_byte(MessageType::FILL_VALUE) },
+            Self::FilterPipeline => const { RecordPrefix::type_byte(MessageType::FILTER_PIPELINE) },
+            Self::Attribute => const { RecordPrefix::type_byte(MessageType::ATTRIBUTE) },
+        }
     }
 }
 
 /// A version 2 object header record with a checked prefix and body length.
 ///
-/// Constructed by [`MessageRecordLayout::prepare_record`] or
-/// [`MessageRecordLayout::prepare_raw_record`]. The record retains the selected prefix layout
+/// Constructed by [`MessageRecordLayout::prepare_record`],
+/// [`MessageRecordLayout::prepare_raw_record`], or
+/// [`MessageRecordLayout::prepare_shared_record`]. The record retains the selected prefix layout
 /// for sizing and writing.
 #[derive(Debug)]
 pub struct PreparedMessageRecord<B> {
@@ -333,6 +425,12 @@ impl RecordPrefix {
         let [low, high] = message_type.to_u16().to_le_bytes();
         assert!(high == 0);
         low
+    }
+
+    fn checked_type_byte(message_type: MessageType) -> Result<u8, FormatError> {
+        let type_code = message_type.to_u16();
+        u8::try_from(type_code)
+            .map_err(|_error| FormatError::ObjectHeaderMessageTypeTooLarge(type_code))
     }
 
     pub(super) const fn from_fields(

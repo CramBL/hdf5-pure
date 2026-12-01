@@ -1546,6 +1546,13 @@ pub enum FormatError {
         /// The complete record flags byte.
         flags: u8,
     },
+    /// A record that holds a shared message reference sets the flag that forbids sharing.
+    SharedMessageForbidsSharing {
+        /// The record's message type.
+        message_type: u16,
+        /// The flags the caller passed for the record.
+        flags: u8,
+    },
     /// A shared message reference identifies an object header without a message
     /// of the referenced type.
     SharedMessageMissing {
@@ -2843,6 +2850,16 @@ impl fmt::Display for FormatError {
                 write!(
                     f,
                     "object header at {object_header_address} holds no message of type {message_type:#06x} for a shared reference to it"
+                )
+            }
+            Self::SharedMessageForbidsSharing {
+                message_type,
+                flags,
+            } => {
+                write!(
+                    f,
+                    "shared object header message {message_type:#06x} has flags {flags:#04x}, \
+                     which forbid sharing it"
                 )
             }
             Self::UnresolvedSharedMessage(t) => {

@@ -65,7 +65,7 @@ impl MessageFlags {
     }
 
     /// Returns `true` if every flag set in `other` is set in `self`.
-    const fn contains(self, other: Self) -> bool {
+    pub(crate) const fn contains(self, other: Self) -> bool {
         self.0 & other.0 == other.0
     }
 
