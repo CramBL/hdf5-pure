@@ -170,6 +170,44 @@ impl<'a> RecordSplice<'a> {
     }
 
     /// Returns a copy of the region in which the selected record has `flags`, `creation_index`,
+    /// and a typed `body`.
+    ///
+    /// The replacement body must have the selected record's message type. The record stores
+    /// `creation_index` only where the layout tracks creation order.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`FormatError::ObjectHeaderMessageTypeMismatch`] if the selected record's type
+    /// differs from the replacement body's type, or [`FormatError::AllocationFailed`] if
+    /// reserving space fails. Propagates errors from [`MessageRecordLayout::prepare_record`] and
+    /// the body encoder.
+    pub fn replace_typed_record<B: MessageBody>(
+        &self,
+        flags: MessageFlags,
+        creation_index: u16,
+        body: B,
+    ) -> Result<Vec<u8>, FormatError> {
+        let actual = self.record.msg_type();
+        if actual != B::MESSAGE_TYPE {
+            return Err(FormatError::ObjectHeaderMessageTypeMismatch {
+                expected: B::MESSAGE_TYPE.to_u16(),
+                actual: actual.to_u16(),
+            });
+        }
+        let record = self.layout.prepare_record(flags, creation_index, body)?;
+        let mut region = Vec::new();
+        let len = self.replacement_len(record.encoded_size());
+        region
+            .try_reserve_exact(len)
+            .map_err(|source| FormatError::AllocationFailed {
+                values: len,
+                source,
+            })?;
+        self.append_replacement(&mut region, &record)?;
+        Ok(region)
+    }
+
+    /// Returns a copy of the region in which the selected record has `flags`, `creation_index`,
     /// and `body`.
     ///
     /// The record stores `creation_index` only where the layout tracks creation order.
@@ -273,6 +311,7 @@ mod tests {
 
     use super::*;
     use crate::codec::Sealed;
+    use crate::data_layout::{LayoutVersion, PreparedDataLayout};
     use crate::error::OBJECT_HEADER_MESSAGE_MAX;
 
     #[rstest]
@@ -486,6 +525,46 @@ mod tests {
         );
         assert_eq!(destination_len.get(), seen_len);
         assert_eq!(output, original);
+    }
+
+    #[rstest]
+    #[case::plain(MessageRecordLayout::PLAIN)]
+    #[case::tracked(TRACKED)]
+    fn replace_typed_record_sets_flags_and_creation_index(#[case] layout: MessageRecordLayout) {
+        let source = records_around(layout, first_data_layout_record(layout));
+        let splice = RecordSplice::first(layout, &source, MessageType::DATA_LAYOUT)
+            .unwrap()
+            .unwrap();
+        let replacement =
+            PreparedDataLayout::compact(LayoutVersion::Four, &[0x11, 0x22, 0x33]).unwrap();
+
+        let replaced = splice
+            .replace_typed_record(MessageFlags::NONE, 0, &replacement)
+            .unwrap();
+
+        assert_eq!(
+            replaced,
+            splice
+                .replace_record(MessageFlags::NONE, 0, &replacement.to_bytes())
+                .unwrap()
+        );
+    }
+
+    #[test]
+    fn replace_typed_record_rejects_mismatched_message_type() {
+        let source = records_around(TRACKED, first_data_layout_record(TRACKED));
+        let splice = RecordSplice::first(TRACKED, &source, MessageType::DATASPACE)
+            .unwrap()
+            .unwrap();
+        let replacement = PreparedDataLayout::compact(LayoutVersion::Four, &[0x11]).unwrap();
+
+        assert_eq!(
+            splice.replace_typed_record(MessageFlags::NONE, 0, &replacement),
+            Err(FormatError::ObjectHeaderMessageTypeMismatch {
+                expected: MessageType::DATA_LAYOUT.to_u16(),
+                actual: MessageType::DATASPACE.to_u16(),
+            })
+        );
     }
 
     struct FailingBody<'a> {

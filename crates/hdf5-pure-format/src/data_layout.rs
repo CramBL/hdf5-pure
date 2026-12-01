@@ -114,6 +114,20 @@ impl DataLayout {
         })
     }
 
+    pub fn decode_prefix(
+        data: &[u8],
+        widths: FormatWidths,
+    ) -> Result<Parsed<DecodedDataLayout>, FormatError> {
+        DecodedDataLayout::decode_prefix(data, widths)
+    }
+
+    pub fn decode_frame(
+        frame: &[u8],
+        widths: FormatWidths,
+    ) -> Result<DecodedDataLayout, FormatError> {
+        DecodedDataLayout::decode_frame(frame, widths)
+    }
+
     /// Decodes a layout prefix or recognizes a version 4 virtual layout header.
     ///
     /// Returns [`DataLayoutInspection::Complete`] for compact, contiguous, and
@@ -3885,6 +3899,37 @@ mod tests {
         assert_eq!(
             decoded.chunked().unwrap().index().address(),
             Some(new_address)
+        );
+    }
+
+    #[test]
+    fn data_layout_decode_entry_points_delegate_to_decoded_data_layout() {
+        let widths = FormatWidths::from_sizes(4, 2).unwrap();
+        let exact = PreparedDataLayout::contiguous(
+            LayoutVersion::Four,
+            Some(StoredAddress::new(0x1000)),
+            256,
+            widths,
+        )
+        .unwrap()
+        .to_bytes();
+        let mut with_tail = exact.clone();
+        with_tail.extend_from_slice(&[0xaa, 0xbb]);
+
+        assert_eq!(
+            DataLayout::decode_prefix(&with_tail, widths).unwrap(),
+            DecodedDataLayout::decode_prefix(&with_tail, widths).unwrap()
+        );
+        assert_eq!(
+            DataLayout::decode_frame(&exact, widths).unwrap(),
+            DecodedDataLayout::decode_frame(&exact, widths).unwrap()
+        );
+        assert_eq!(
+            DataLayout::decode_frame(&with_tail, widths),
+            Err(FormatError::TrailingMetadataBytes {
+                consumed: exact.len(),
+                frame_len: with_tail.len(),
+            })
         );
     }
 }
