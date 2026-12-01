@@ -452,7 +452,11 @@ impl CopyTree {
                     MessageType::DATATYPE => {
                         let resolved;
                         let body = if record.flags().is_shared() {
-                            resolved = resolver.resolve(record.body(), MessageType::DATATYPE)?;
+                            resolved = resolver.resolve_body(
+                                record.body_with_origin(),
+                                region.widths(),
+                                MessageType::DATATYPE,
+                            )?;
                             resolved.as_body()
                         } else {
                             record.body_with_origin()
@@ -868,7 +872,7 @@ impl CopyNode {
                     let committed;
                     let body = if shared {
                         committed = resolver
-                            .resolve(record.body(), MessageType::DATATYPE)
+                            .resolve_body(record.body_with_origin(), widths, MessageType::DATATYPE)
                             .map_err(|source| Error::CopyScreenUnreadable {
                                 message: MessageType::DATATYPE,
                                 source,
@@ -1417,7 +1421,11 @@ fn require_copy_reference_widths(
             MessageType::DATATYPE => {
                 let resolved;
                 let body = if record.flags().is_shared() {
-                    resolved = resolver.resolve(record.body(), MessageType::DATATYPE)?;
+                    resolved = resolver.resolve_body(
+                        record.body_with_origin(),
+                        widths,
+                        MessageType::DATATYPE,
+                    )?;
                     resolved.as_body()
                 } else {
                     record.body_with_origin()

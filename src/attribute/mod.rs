@@ -139,12 +139,12 @@ pub fn extract_attributes_full(
     let resolver = StoredResolver::new(source, access_mode, widths, sohm);
     let mut attrs = Vec::new();
 
-    for msg in &header.messages {
+    for (msg, body) in header.message_bodies() {
         if msg.msg_type == MessageType::ATTRIBUTE {
             let attr = if msg.flags.is_shared() {
                 // The whole attribute message is shared: resolve the reference to
                 // get the message, which may itself name a committed datatype.
-                let resolved = resolver.resolve(&msg.data, MessageType::ATTRIBUTE)?;
+                let resolved = resolver.resolve_body(body, widths, MessageType::ATTRIBUTE)?;
                 AttributeMessage::parse_resolving_with_widths(
                     resolved.as_body().bytes(),
                     widths,
@@ -280,10 +280,10 @@ fn extract_stored_attributes_parsing(
     let resolver = SourceResolver::new(source, access_mode, widths, sohm);
     let mut attrs = Vec::new();
 
-    for msg in &header.messages {
+    for (msg, body) in header.message_bodies() {
         if msg.msg_type == MessageType::ATTRIBUTE {
             let attr = if msg.flags.is_shared() {
-                let resolved = resolver.resolve(&msg.data, MessageType::ATTRIBUTE)?;
+                let resolved = resolver.resolve_body(body, widths, MessageType::ATTRIBUTE)?;
                 parse(resolved.as_body().bytes(), &resolver)?
             } else {
                 parse(&msg.data, &resolver)?

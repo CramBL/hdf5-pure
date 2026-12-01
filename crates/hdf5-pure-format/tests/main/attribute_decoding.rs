@@ -1,11 +1,12 @@
-use core::cell::Cell;
+use core::cell::{Cell, RefCell};
 use core::ops::Range;
 
 use hdf5_pure_core::__private::StoredAddressExt;
 use hdf5_pure_core::{FormatError, LengthWidth, OffsetWidth, StoredAddress};
 use hdf5_pure_format::__private::{
-    AccessMode, AttributeContext, AttributeMessage, BorrowedBody, DatatypeLocation, DecodePrefix,
-    DecodedAttribute, FormatWidths, ObjectHeader, OwnedBody, Parsed, SharedResolver,
+    AccessMode, AttributeContext, AttributeMessage, BorrowedBody, DatatypeLocation, DecodeFrame,
+    DecodePrefix, DecodedAttribute, FormatWidths, ObjectHeader, OwnedBody, Parsed, SharedLocation,
+    SharedMessageRef, SharedResolver,
 };
 use hdf5_pure_format::{Datatype, MessageType};
 use rstest::rstest;
@@ -13,7 +14,7 @@ use test_util::attribute::{Attribute, Flags};
 use test_util::datatype::VariableLengthSequence;
 use test_util::datatype::leaf::Version as DatatypeVersion;
 use test_util::object_header::{Message, MessageType as FixtureType, v1, v2};
-use test_util::shared_message::Reference;
+use test_util::shared_message::{COMMITTED, HEAP, Reference};
 use test_util::sohm::HEAP_ID_LEN;
 use test_util::widths::Widths;
 use test_util::{dataspace, datatype};
@@ -146,7 +147,7 @@ fn rejects_bytes_after_a_child_in_its_declared_field(
             frame_len: child.len(),
         }
     );
-    assert_eq!(resolver.resolved.get(), 0);
+    assert_eq!(resolver.received.take(), []);
 }
 
 #[rstest]
@@ -194,7 +195,68 @@ fn a_shared_datatype_reference_fills_its_field_at_the_file_widths(
     let message = decoded.into_message();
     assert_eq!(message.datatype_location, location);
     assert_eq!(message.raw_data, SCALAR_VALUE);
-    assert_eq!(resolver.resolved.get(), 1);
+    assert_eq!(
+        resolver.received.take(),
+        [(
+            SharedMessageRef::decode_frame(&reference, widths).unwrap(),
+            MessageType::DATATYPE
+        )]
+    );
+}
+
+#[rstest]
+fn the_resolver_receives_each_shared_field_decoded_once(
+    #[values(Acquisition::Complete, Acquisition::ScreeningDatatype)] acquisition: Acquisition,
+) {
+    let datatype = Reference::ObjectHeader {
+        version: 2,
+        ref_type: COMMITTED,
+        address: 0x320,
+    };
+    let dataspace = Reference::Heap {
+        version: 3,
+        ref_type: HEAP,
+        heap_id: [0x5a; HEAP_ID_LEN],
+    };
+    let input = Attribute::new(
+        "abc",
+        &datatype.build(Widths::EIGHT),
+        &dataspace.build(Widths::EIGHT),
+        &SCALAR_VALUE,
+    )
+    .flags(Flags::SHARED_DATATYPE | Flags::SHARED_DATASPACE)
+    .build();
+    let resolver = Bodies::scalar_f64();
+    let message = acquisition
+        .decode(&input, WIDTHS, &resolver)
+        .unwrap()
+        .into_value()
+        .into_message();
+    assert_eq!(
+        message.datatype_location,
+        DatatypeLocation::Committed(StoredAddress::new(0x320))
+    );
+    assert_eq!(
+        resolver.received.take(),
+        [
+            (
+                SharedMessageRef {
+                    version: 2,
+                    ref_type: COMMITTED,
+                    location: SharedLocation::ObjectHeader(StoredAddress::new(0x320)),
+                },
+                MessageType::DATATYPE
+            ),
+            (
+                SharedMessageRef {
+                    version: 3,
+                    ref_type: HEAP,
+                    location: SharedLocation::SohmHeap([0x5a; HEAP_ID_LEN]),
+                },
+                MessageType::DATASPACE
+            ),
+        ]
+    );
 }
 
 #[rstest]
@@ -409,7 +471,7 @@ fn datatype_inspection_rejects_bytes_after_a_shared_reference() {
             frame_len: 11,
         }
     );
-    assert_eq!(resolver.resolved.get(), 0);
+    assert_eq!(resolver.received.take(), []);
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -545,7 +607,7 @@ impl Shared {
 struct Bodies {
     datatype: Option<fn() -> Vec<u8>>,
     dataspace: Option<fn() -> Vec<u8>>,
-    resolved: Cell<usize>,
+    received: RefCell<Vec<(SharedMessageRef, MessageType)>>,
 }
 
 impl Bodies {
@@ -553,7 +615,7 @@ impl Bodies {
         Self {
             datatype: None,
             dataspace: None,
-            resolved: Cell::new(0),
+            received: RefCell::new(Vec::new()),
         }
     }
 
@@ -561,20 +623,24 @@ impl Bodies {
         Self {
             datatype: Some(datatype::f64_le),
             dataspace: Some(dataspace::scalar),
-            resolved: Cell::new(0),
+            received: RefCell::new(Vec::new()),
         }
     }
 }
 
 impl SharedResolver for Bodies {
-    fn resolve(&self, _reference: &[u8], target: MessageType) -> Result<OwnedBody, FormatError> {
+    fn resolve(
+        &self,
+        reference: &SharedMessageRef,
+        target: MessageType,
+    ) -> Result<OwnedBody, FormatError> {
         let body = match target {
             MessageType::DATATYPE => self.datatype,
             MessageType::DATASPACE => self.dataspace,
             _ => None,
         }
         .ok_or(FormatError::UnresolvedSharedMessage(target.to_u16()))?;
-        self.resolved.set(self.resolved.get() + 1);
+        self.received.borrow_mut().push((reference.clone(), target));
         Ok(OwnedBody::exact_object(body()))
     }
 }
@@ -582,10 +648,6 @@ impl SharedResolver for Bodies {
 // "The Attribute Message" of the format specification, version 4.0, assigns character set 0 to an
 // ASCII name.
 const ASCII_NAME: u8 = 0;
-// The values of `H5O_SHARE_TYPE_SOHM` and `H5O_SHARE_TYPE_COMMITTED`, the shared message types
-// libhdf5 writes in reference versions 2 and 3.
-const HEAP: u8 = 1;
-const COMMITTED: u8 = 2;
 const SCALAR_VALUE: [u8; 8] = 1.5f64.to_le_bytes();
 const TRAILING: [u8; 3] = [0xa5; 3];
 const WIDTHS: FormatWidths = FormatWidths {

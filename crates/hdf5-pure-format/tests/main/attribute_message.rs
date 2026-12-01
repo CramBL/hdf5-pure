@@ -8,7 +8,7 @@ use hdf5_pure_core::{
 use hdf5_pure_format::__private::{
     AttributeContext, AttributeMessage, Dataspace, DatatypeLocation, DecodePrefix,
     DecodedAttribute, FormatWidths, MessageFlags, MessageRecordLayout, OwnedBody,
-    PreparedAttributeBody, PreparedSharedReference, SharedResolver,
+    PreparedAttributeBody, PreparedSharedReference, SharedMessageRef, SharedResolver,
 };
 use hdf5_pure_format::{Datatype, MessageType};
 use rstest::rstest;
@@ -450,7 +450,11 @@ fn prepare_with_heap_dataspace(
 struct F64Targets;
 
 impl SharedResolver for F64Targets {
-    fn resolve(&self, _reference: &[u8], target: MessageType) -> Result<OwnedBody, FormatError> {
+    fn resolve(
+        &self,
+        _reference: &SharedMessageRef,
+        target: MessageType,
+    ) -> Result<OwnedBody, FormatError> {
         match target {
             MessageType::DATATYPE => Ok(OwnedBody::exact_object(datatype::f64_le())),
             MessageType::DATASPACE => Ok(OwnedBody::exact_object(

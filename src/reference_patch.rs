@@ -405,7 +405,7 @@ fn scan_parsed_header<S: OriginalSource + ?Sized>(
                         // one as a datatype this walk cannot read.
                         None,
                     );
-                    match resolver.resolve(&message.data, MessageType::DATATYPE) {
+                    match resolver.resolve_body(body, widths, MessageType::DATATYPE) {
                         Ok(target) => {
                             resolved = target;
                             resolved.as_body()
@@ -440,7 +440,7 @@ fn scan_parsed_header<S: OriginalSource + ?Sized>(
             MessageType::ATTRIBUTE if widths.offsets != OffsetWidth::Eight => {
                 let resolved;
                 let body = if message.flags.is_shared() {
-                    resolved = resolver.resolve(&message.data, MessageType::ATTRIBUTE)?;
+                    resolved = resolver.resolve_body(body, widths, MessageType::ATTRIBUTE)?;
                     resolved.as_body().bytes()
                 } else {
                     message.data.as_slice()
@@ -601,7 +601,11 @@ fn scan_object<S: OriginalSource + ?Sized>(
                     // a committed type is otherwise invisible here, elements and
                     // all.
                     let body = if shared {
-                        match resolver.resolve(record.body(), MessageType::DATATYPE) {
+                        match resolver.resolve_body(
+                            record.body_with_origin(),
+                            widths,
+                            MessageType::DATATYPE,
+                        ) {
                             Ok(target) => committed.insert(target).as_body(),
                             Err(error) if widths.offsets != OffsetWidth::Eight => {
                                 return Err(error.into());

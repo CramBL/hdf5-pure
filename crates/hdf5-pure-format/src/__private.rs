@@ -373,7 +373,6 @@ pub use crate::shared_message::PreparedSharedReference;
 pub use crate::shared_message::SharedLocation;
 pub use crate::shared_message::SharedMessageRef;
 pub use crate::shared_message::SharedResolver;
-pub use crate::shared_message::committed_address_in_with_widths;
 pub use crate::shared_message::encode_committed_ref;
 pub use crate::shared_message::encode_sohm_ref;
 pub use crate::signature::HDF5_SIGNATURE;

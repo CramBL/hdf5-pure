@@ -73,6 +73,13 @@ impl Reference {
     }
 }
 
+/// The type byte of a reference to the shared-message heap. libhdf5 calls it
+/// `H5O_SHARE_TYPE_SOHM`.
+pub const HEAP: u8 = 1;
+/// The type byte of a reference to another object header. libhdf5 calls it
+/// `H5O_SHARE_TYPE_COMMITTED`.
+pub const COMMITTED: u8 = 2;
+
 const SYMBOL_TABLE_ENTRY_VERSION: u8 = 1;
 // libhdf5 skips six reserved bytes and a local heap address of the file's length width before the
 // address of a version 1 reference (`H5O__shared_decode` in `H5Oshared.c`, HDF5 2.2.0).

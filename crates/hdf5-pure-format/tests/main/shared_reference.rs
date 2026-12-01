@@ -8,7 +8,7 @@ use hdf5_pure_format::FormatError;
 use rstest::rstest;
 use test_util::object_header::v2::{self, HeaderFlags};
 use test_util::object_header::{Message, MessageFlags as FixtureFlags, MessageType as FixtureType};
-use test_util::shared_message::Reference;
+use test_util::shared_message::{COMMITTED, HEAP, Reference};
 use test_util::widths::Widths;
 
 #[rstest]
@@ -375,7 +375,3 @@ fn fixture_widths(FormatWidths { offsets, lengths }: FormatWidths) -> Widths {
 const ADDRESS: u64 = 0x1234;
 const HEAP_ID: [u8; 8] = [0xaa, 0xbb, 0xcc, 0xdd, 0x11, 0x22, 0x33, 0x44];
 const TAIL: [u8; 5] = [0xa5, 0x5a, 0x00, 0x7e, 0xff];
-// Section `subsec_fmt4_dataobject_hdr_msg`, version 4.0, assigns type 1 to the shared-message heap
-// and type 2 to another object header.
-const HEAP: u8 = 1;
-const COMMITTED: u8 = 2;

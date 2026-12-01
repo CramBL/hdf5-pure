@@ -11,6 +11,7 @@ use hdf5_pure_core::__private::ElementCount;
 use hdf5_pure_core::PhysicalAddress;
 use hdf5_pure_format::__private::BorrowedBody;
 use hdf5_pure_format::__private::DataspaceRecord;
+use hdf5_pure_format::__private::DecodePrefix;
 use hdf5_pure_format::__private::DecodedDatatype;
 use hdf5_pure_format::__private::GroupInfo;
 use hdf5_pure_format::__private::GroupLinkStorage;
@@ -98,8 +99,8 @@ use crate::object_path::{LinkName, LinkNameBuf, ObjectPath, ObjectPathBuf};
 use crate::page_publication_failure::PagePublicationFailure;
 use crate::read_region::{ReadRegion, RegionRequest};
 use crate::read_spec::{RawReadSpec, RawReadStorage};
-use crate::shared_message;
 use crate::shared_message::ResolvedBody;
+use crate::shared_message::SharedMessageRef;
 use crate::shared_message::SharedResolver;
 use crate::shared_message::SourceResolver;
 use crate::source;
@@ -2427,6 +2428,7 @@ impl FileInner {
         if !msg.flags.is_shared() {
             return Ok(ResolvedBody::Inline(body));
         }
+        let reference = body.decode::<SharedMessageRef>(self.widths)?;
         let resolved = self.with_opened_source(|source| {
             SourceResolver::with_resident(
                 source,
@@ -2434,7 +2436,7 @@ impl FileInner {
                 self.widths,
                 self.sohm_table.as_deref(),
             )?
-            .resolve(body.bytes(), msg.msg_type)
+            .resolve(reference.value(), msg.msg_type)
         })?;
         Ok(ResolvedBody::Shared(resolved))
     }
@@ -2457,10 +2459,9 @@ impl FileInner {
         if !msg.flags.is_shared() {
             return Ok(None);
         }
-        Ok(shared_message::committed_address_in_with_widths(
-            &msg.data,
-            self.widths,
-        )?)
+        Ok(SharedMessageRef::decode_prefix(&msg.data, self.widths)?
+            .into_value()
+            .object_header_address())
     }
 
     /// Reads an object's compact and dense attributes, resolving shared messages.
