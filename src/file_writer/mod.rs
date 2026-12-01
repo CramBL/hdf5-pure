@@ -37,7 +37,9 @@ use hdf5_pure_format::__private::OwnedLink;
 use hdf5_pure_format::__private::PreparedDataspace;
 use hdf5_pure_format::__private::PreparedDatatype;
 use hdf5_pure_format::__private::PreparedMessageRecord;
+use hdf5_pure_format::__private::PreparedSharedReference;
 use hdf5_pure_format::__private::PreparedSuperblock;
+use hdf5_pure_format::__private::ShareableMessageType;
 use hdf5_pure_format::__private::{PreparedDenseAttrs, PreparedLink};
 use hdf5_pure_space::__private::AllocationClass;
 
@@ -247,9 +249,9 @@ struct DatasetHeaderRecords<'a> {
     fill_value: Vec<u8>,
 }
 
-/// A dataset's inline type or its encoded reference to a committed datatype.
+/// A dataset's inline type or its prepared reference to a committed datatype.
 enum DatasetDatatype<'a> {
-    Committed(Vec<u8>),
+    Committed(PreparedSharedReference),
     Inline(PreparedDatatype<'a>),
 }
 
@@ -270,9 +272,13 @@ impl<'a> DatasetHeaderRecords<'a> {
         fill: Option<&[u8]>,
         widths: FormatWidths,
     ) -> Result<Self, FormatError> {
-        let datatype = match location.reference_bytes(widths.offsets)? {
-            Some(reference) => DatasetDatatype::Committed(reference),
-            None => DatasetDatatype::Inline(PreparedDatatype::new(dt, widths.offsets)?),
+        let datatype = match location {
+            DatatypeLocation::Committed(address) => DatasetDatatype::Committed(
+                PreparedSharedReference::object_header(widths.offsets, *address)?,
+            ),
+            DatatypeLocation::Inline => {
+                DatasetDatatype::Inline(PreparedDatatype::new(dt, widths.offsets)?)
+            }
         };
         Ok(Self {
             datatype,
@@ -306,11 +312,11 @@ impl<'a> DatasetHeaderRecords<'a> {
         let inline;
         let datatype = match &datatype {
             DatasetDatatype::Committed(reference) => {
-                committed = record_layout.prepare_raw_record(
-                    MessageType::DATATYPE,
-                    MessageFlags::CONSTANT | MessageFlags::SHARED,
+                committed = record_layout.prepare_shared_record(
+                    ShareableMessageType::Datatype,
+                    MessageFlags::CONSTANT,
                     0,
-                    reference,
+                    *reference,
                 )?;
                 committed.as_record()
             }

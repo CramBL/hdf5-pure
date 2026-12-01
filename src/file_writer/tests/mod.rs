@@ -2,6 +2,7 @@ use hdf5_pure_core::PhysicalAddress;
 use hdf5_pure_format::__private as dense_attribute_write;
 use hdf5_pure_format::__private::DecodedDatatype;
 use hdf5_pure_format::__private::ObjectHeaderVersion;
+use hdf5_pure_format::__private::PreparedSharedReference;
 use hdf5_pure_format::__private::{BTreeV2Header, MessageRecordLayout};
 use rstest::rstest;
 use test_util::attribute::{UnpaddedAttribute, UnpaddedVersion};
@@ -968,8 +969,9 @@ fn a_dataset_naming_a_committed_type_stores_a_reference_to_it() {
     );
     assert_eq!(
         msg.data,
-        crate::shared_message::encode_committed_ref(StoredAddress::new(type_addr), OFFSET_WIDTH)
-            .unwrap(),
+        PreparedSharedReference::object_header(OFFSET_WIDTH, StoredAddress::new(type_addr))
+            .unwrap()
+            .to_bytes(),
         "the reference must name the object the link resolves to"
     );
 }

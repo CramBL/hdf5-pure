@@ -1667,7 +1667,8 @@ mod tests {
 
     #[test]
     fn shared_datatype_reference_decodes_a_heap_reference() {
-        let reference = shared_message::encode_sohm_ref(&[0xa5; shared_message::FHEAP_ID_LEN]);
+        let reference =
+            PreparedSharedReference::heap([0xa5; shared_message::FHEAP_ID_LEN]).to_bytes();
         let bytes = attribute::Attribute::new("a", &reference, &[], &[])
             .flags(attribute::Flags::SHARED_DATATYPE)
             .build();
@@ -2127,7 +2128,8 @@ mod tests {
 
     #[test]
     fn datatype_metadata_reads_inline_types_with_a_shared_dataspace() {
-        let reference = shared_message::encode_sohm_ref(&[0xa5; shared_message::FHEAP_ID_LEN]);
+        let reference =
+            PreparedSharedReference::heap([0xa5; shared_message::FHEAP_ID_LEN]).to_bytes();
         let bytes = attribute::Attribute::new("label", &datatype::fixed_string(4), &reference, &[])
             .flags(attribute::Flags(FLAG_SHARED_DATASPACE))
             .build();

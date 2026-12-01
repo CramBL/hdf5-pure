@@ -11,6 +11,7 @@ use hdf5_pure_format::__private::GroupPhaseChange;
 use hdf5_pure_format::__private::LinkCreationPolicy;
 use hdf5_pure_format::__private::ObjectHeaderPrefix;
 use hdf5_pure_format::__private::ObjectReferenceCountMessage;
+use hdf5_pure_format::__private::ShareableMessageType;
 use hdf5_pure_format::__private::{
     LinkMessageView, LinkProjectionError, LinkTargetView, LinkWireError,
 };
@@ -144,11 +145,11 @@ impl WriteEngine {
                 }
                 if m.flags.is_shared() {
                     // Re-encode the reference for the version 2 header before writing its record.
-                    region.push_raw_record(
-                        MessageType::ATTRIBUTE,
-                        MessageFlags::SHARED,
+                    region.push_shared_record(
+                        ShareableMessageType::Attribute,
+                        MessageFlags::NONE,
                         0,
-                        &object_header::modernize_shared_reference(&m.data, self.context.widths())?,
+                        object_header::modernize_shared_reference(&m.data, self.context.widths())?,
                     )?;
                     continue;
                 }

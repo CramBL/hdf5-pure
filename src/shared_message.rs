@@ -12,10 +12,6 @@ use hdf5_pure_format::__private::OwnedBody;
 pub use hdf5_pure_format::__private::SharedLocation;
 pub use hdf5_pure_format::__private::SharedMessageRef;
 pub use hdf5_pure_format::__private::SharedResolver;
-#[cfg(any(feature = "std", test))]
-pub use hdf5_pure_format::__private::encode_committed_ref;
-#[cfg(any(feature = "std", test))]
-pub use hdf5_pure_format::__private::encode_sohm_ref;
 
 use crate::access_mode::AccessMode;
 #[cfg(test)]
@@ -256,7 +252,7 @@ mod tests {
 
     #[cfg(feature = "std")]
     use hdf5_pure_format::__private::{
-        BodyOrigin, DataspaceRecord, SohmIndexHeader, SohmIndexKind,
+        BodyOrigin, DataspaceRecord, PreparedSharedReference, SohmIndexHeader, SohmIndexKind,
     };
     #[cfg(feature = "std")]
     use rstest::rstest;
@@ -330,7 +326,10 @@ mod tests {
         let mut header = v2::Header::new()
             .message(Message::new(RecordType::DATASPACE, &[1, 2, 3]))
             .build();
-        let mut reference = encode_committed_ref(StoredAddress::new(64), widths.offsets).unwrap();
+        let mut reference =
+            PreparedSharedReference::object_header(widths.offsets, StoredAddress::new(64))
+                .unwrap()
+                .to_bytes();
         let expected = match invalid {
             InvalidReference::AddressOverflow => {
                 reference[2..].fill(0xFF);
@@ -344,7 +343,7 @@ mod tests {
                 message_type: MessageType::DATATYPE.to_u16(),
             },
             InvalidReference::MissingTable => {
-                reference = encode_sohm_ref(&[0xFF; 8]);
+                reference = PreparedSharedReference::heap([0xFF; FHEAP_ID_LEN]).to_bytes();
                 FormatError::UnsupportedSohmReference
             }
             InvalidReference::TruncatedHeader => {
@@ -525,8 +524,12 @@ mod tests {
         let description = simple_dataspace();
         let allocated = [description.as_slice(), &RECORD_TAIL].concat();
         let image = image_with_target(version, &allocated);
-        let reference =
-            encode_committed_ref(StoredAddress::new(TARGET_ADDRESS), WIDTHS.offsets).unwrap();
+        let reference = PreparedSharedReference::object_header(
+            WIDTHS.offsets,
+            StoredAddress::new(TARGET_ADDRESS),
+        )
+        .unwrap()
+        .to_bytes();
         let body = resolve(&image, None, &reference, streaming).unwrap();
         assert_eq!(body.origin(), BodyOrigin::ObjectHeaderRecord { version });
 
@@ -552,7 +555,13 @@ mod tests {
     ) {
         let description = dataspace::scalar();
         let (image, table, id) = heap_with_object(&description);
-        let body = resolve(&image, Some(&table), &encode_sohm_ref(&id), streaming).unwrap();
+        let body = resolve(
+            &image,
+            Some(&table),
+            &PreparedSharedReference::heap(id).to_bytes(),
+            streaming,
+        )
+        .unwrap();
         assert_eq!(body.origin(), BodyOrigin::ExactObject);
         assert_eq!(body.into_bytes(), description);
     }
@@ -570,7 +579,7 @@ mod tests {
     ) {
         let object = [dataspace::scalar().as_slice(), tail].concat();
         let (image, table, id) = heap_with_object(&object);
-        let reference = encode_sohm_ref(&id);
+        let reference = PreparedSharedReference::heap(id).to_bytes();
         let message = attribute::Attribute::new(
             "scale",
             &datatype::f64_le(),
@@ -598,8 +607,12 @@ mod tests {
         let allocated = [simple_dataspace().as_slice(), &RECORD_TAIL].concat();
         let body = {
             let image = image_with_target(ObjectHeaderVersion::Two, &allocated);
-            let reference =
-                encode_committed_ref(StoredAddress::new(TARGET_ADDRESS), WIDTHS.offsets).unwrap();
+            let reference = PreparedSharedReference::object_header(
+                WIDTHS.offsets,
+                StoredAddress::new(TARGET_ADDRESS),
+            )
+            .unwrap()
+            .to_bytes();
             resolve(&image, None, &reference, false).unwrap()
         };
         assert_eq!(body.into_bytes(), allocated);

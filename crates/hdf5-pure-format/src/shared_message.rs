@@ -175,24 +175,6 @@ pub enum DatatypeLocation {
 }
 
 impl DatatypeLocation {
-    /// Returns the reference a message stores in place of the datatype encoding, with an address
-    /// `offset_width` bytes wide, or `None` for an inline datatype.
-    ///
-    /// # Errors
-    ///
-    /// Returns [`FormatError::AddressTooLarge`] if a defined address exceeds the range of
-    /// `offset_width`, or [`FormatError::DefinedAddressIsUndefined`] if it equals that width's
-    /// undefined marker.
-    pub fn reference_bytes(
-        &self,
-        offset_width: OffsetWidth,
-    ) -> Result<Option<Vec<u8>>, FormatError> {
-        match self {
-            Self::Inline => Ok(None),
-            Self::Committed(addr) => encode_committed_ref(*addr, offset_width).map(Some),
-        }
-    }
-
     /// Returns `true` if the datatype is stored in a committed datatype and not in the message.
     pub fn is_committed(&self) -> bool {
         !matches!(self, Self::Inline)
@@ -227,31 +209,6 @@ const VERSION_3: u8 = 3;
 // address of a version 1 reference (`H5O__shared_decode` in `H5Oshared.c`, HDF5 2.2.0). Section
 // `subsec_fmt4_dataobject_hdr_msg`, version 4.0, shows the address after the reserved bytes alone.
 const VERSION_1_RESERVED_LEN: usize = 6;
-
-/// Encodes a reference to the committed datatype object at `address`.
-///
-/// The inverse of the address arm of [`SharedMessageRef::decode_prefix`], and the body a
-/// message record with the shared flag holds in place of its content.
-///
-/// # Errors
-///
-/// Returns [`FormatError::AddressTooLarge`] if `address` exceeds the range of `offset_width`, or
-/// [`FormatError::DefinedAddressIsUndefined`] if it equals that width's undefined marker.
-pub fn encode_committed_ref(
-    address: StoredAddress,
-    offset_width: OffsetWidth,
-) -> Result<Vec<u8>, FormatError> {
-    Ok(PreparedSharedReference::object_header(offset_width, address)?.to_bytes())
-}
-
-/// Encodes a reference to the shared-message heap object `heap_id`.
-///
-/// The inverse of [`SharedMessageRef::decode_prefix`]'s heap arm, and the modern form of a
-/// reference a rewrite has to keep unchanged: it refers to the same heap
-/// entry, so the message's reference count is the same before and after.
-pub fn encode_sohm_ref(heap_id: &[u8; FHEAP_ID_LEN]) -> Vec<u8> {
-    PreparedSharedReference::heap(*heap_id).to_bytes()
-}
 
 /// A shared message reference whose fields are checked against the file's widths.
 ///
@@ -338,20 +295,11 @@ impl PreparedSharedReference {
     /// [`encoded_len`](Encode::encoded_len) bytes.
     pub fn to_bytes(&self) -> Vec<u8> {
         let mut bytes = vec![0; self.encoded_len()];
-        self.write_body(&mut bytes);
-        bytes
-    }
-
-    /// Writes the reference at the start of `field`.
-    ///
-    /// # Panics
-    ///
-    /// Panics if `field` is shorter than the reference.
-    pub(crate) fn write_body(&self, field: &mut [u8]) {
         assert!(
-            self.encode_into(field).is_ok(),
-            "the caller reserves the prepared reference length"
+            self.encode_into(&mut bytes).is_ok(),
+            "the vector holds the prepared reference length"
         );
+        bytes
     }
 }
 
@@ -593,7 +541,7 @@ mod tests {
     #[test]
     fn a_heap_reference_round_trips_through_its_encoding() {
         let id = [0xAA, 0xBB, 0xCC, 0xDD, 0x11, 0x22, 0x33, 0x44];
-        let encoded = encode_sohm_ref(&id);
+        let encoded = PreparedSharedReference::heap(id).to_bytes();
         assert_eq!(encoded[0], 3);
         assert_eq!(
             decode(&encoded, 8, 8).unwrap().location,
@@ -675,7 +623,9 @@ mod tests {
     #[test]
     fn encoded_references_parse_back_to_their_locations() {
         let address = StoredAddress::new(800);
-        let committed = encode_committed_ref(address, OffsetWidth::Eight).unwrap();
+        let committed = PreparedSharedReference::object_header(OffsetWidth::Eight, address)
+            .unwrap()
+            .to_bytes();
         assert_eq!(
             decode(&committed, 8, 8).map(|reference| reference.location),
             Ok(SharedLocation::ObjectHeader(address))
@@ -686,7 +636,7 @@ mod tests {
         );
 
         let heap_id = [7; FHEAP_ID_LEN];
-        let heap = decode(&encode_sohm_ref(&heap_id), 8, 8).unwrap();
+        let heap = decode(&PreparedSharedReference::heap(heap_id).to_bytes(), 8, 8).unwrap();
         assert_eq!(heap.object_header_address(), None);
         assert_eq!(
             Unresolvable.resolve(&heap, MessageType::DATASPACE),
