@@ -4,12 +4,9 @@
 //! [`DecodedDataLayout`] decodes version 3 and version 4 compact, contiguous, and
 //! chunked messages through [`DecodePrefix`] and [`DecodeFrame`].
 //! [`DataLayout::inspect_prefix`] and [`DataLayout::inspect_body`] also separate
-//! a version 4 virtual layout header from a complete decoded layout, while
-//! [`DataLayout::parse`] returns a [`DataLayout`] directly.
+//! a version 4 virtual layout header from a complete decoded layout.
 //! [`PreparedDataLayout`] prepares version 3 and version 4 compact and contiguous
-//! messages, and version 4 chunked messages, for encoding through [`Encode`], while
-//! [`DataLayout::encode_compact`], [`DataLayout::encode_contiguous`], and
-//! [`DataLayout::encode_chunked`] return the encoded body bytes directly. The
+//! messages, and version 4 chunked messages, for encoding through [`Encode`]. The
 //! message is defined in "The Data Layout Message" of the
 //! [format specification, version 4.0][spec].
 //!
@@ -29,6 +26,7 @@ use crate::codec::{self, DecodeFrame, DecodePrefix, Encode, Parsed, Sealed};
 use crate::convert::Narrow;
 use crate::error::{FormatError, OBJECT_HEADER_MESSAGE_MAX};
 use crate::extensible_array::ExtensibleArrayCreationParameters;
+#[cfg(test)]
 use crate::fixed_array::FIXED_ARRAY_PAGE_BITS;
 use crate::message_type::MessageType;
 use crate::object_header::{BorrowedBody, TypedBody};
@@ -66,54 +64,14 @@ pub enum DataLayout {
 }
 
 impl DataLayout {
-    /// Parses a data layout message from its body.
+    /// Decodes a compact, contiguous, or chunked layout message at the start of `data`.
+    ///
+    /// Delegates to [`DecodedDataLayout::decode_prefix`]. Use [`Self::inspect_prefix`] to
+    /// recognize version 4 virtual layout messages without rejecting them.
     ///
     /// # Errors
     ///
-    /// Returns [`FormatError::InvalidOffsetSize`] or [`FormatError::InvalidLengthSize`] if a width
-    /// is not 2, 4, or 8, and otherwise returns the errors
-    /// [`parse_with_widths`](Self::parse_with_widths) returns.
-    pub fn parse(data: &[u8], offset_size: u8, length_size: u8) -> Result<DataLayout, FormatError> {
-        Self::parse_with_widths(data, FormatWidths::from_sizes(offset_size, length_size)?)
-    }
-
-    /// Parses a data layout message using the file's validated format widths.
-    ///
-    /// # Errors
-    ///
-    /// Returns [`FormatError::InvalidLayoutVersion`] if the version byte is neither 3 nor 4,
-    /// [`FormatError::InvalidLayoutClass`] if the class byte is outside the storage classes that
-    /// version defines, [`FormatError::InvalidChunkIndexType`] if a version 4 chunked message
-    /// stores an indexing type outside 1 to 5, [`FormatError::InvalidChunkGeometry`] if a version 4
-    /// chunked message stores a dimension encoding length outside 1 to 8 bytes,
-    /// [`FormatError::InvalidExtensibleArrayGeometry`] if Extensible Array creation parameters
-    /// are outside the supported block and page geometry, or [`FormatError::UnexpectedEof`] if
-    /// the message body ends inside a field.
-    pub fn parse_with_widths(data: &[u8], widths: FormatWidths) -> Result<DataLayout, FormatError> {
-        Self::parse_with_ea_address(data, widths).map(|(layout, _)| layout)
-    }
-
-    /// Parses a layout and locates its Extensible Array header-address field.
-    ///
-    /// The range is relative to `data` and includes the field when its address is undefined.
-    /// Returns `None` for other layouts and chunk index types.
-    ///
-    /// # Errors
-    ///
-    /// Returns the layout errors described by [`parse_with_widths`](Self::parse_with_widths).
-    pub fn parse_with_ea_address(
-        data: &[u8],
-        widths: FormatWidths,
-    ) -> Result<(DataLayout, Option<Range<usize>>), FormatError> {
-        Self::parse_with_index_fields(data, widths).map(|(layout, fields)| {
-            let address = match fields {
-                Some(ChunkIndexFields::ExtensibleArray(field)) => Some(field.range()),
-                _ => None,
-            };
-            (layout, address)
-        })
-    }
-
+    /// Returns the errors of [`DecodedDataLayout::decode_prefix`].
     pub fn decode_prefix(
         data: &[u8],
         widths: FormatWidths,
@@ -121,6 +79,13 @@ impl DataLayout {
         DecodedDataLayout::decode_prefix(data, widths)
     }
 
+    /// Decodes a compact, contiguous, or chunked layout message that occupies all of `frame`.
+    ///
+    /// Delegates to [`DecodedDataLayout::decode_frame`].
+    ///
+    /// # Errors
+    ///
+    /// Returns the errors of [`DecodedDataLayout::decode_frame`].
     pub fn decode_frame(
         frame: &[u8],
         widths: FormatWidths,
@@ -177,173 +142,6 @@ impl DataLayout {
             }
             Err(error) => Err(error),
         }
-    }
-
-    /// Parses a layout and locates its writable chunk-index reference fields.
-    ///
-    /// Returns fields for Single Chunk, Fixed Array, and Extensible Array indexes in version 4
-    /// messages, including undefined references. Ranges are relative to `data`. Returns `None`
-    /// for other indexes and storage classes, and for version 3 messages.
-    ///
-    /// The fields are defined in "The Data Layout Message" of the
-    /// [format specification, version 4.0][spec]. Encoding a field does not establish allocation
-    /// ownership or update the containing object header's checksum.
-    ///
-    /// # Errors
-    ///
-    /// Returns the layout errors of [`Self::parse_with_widths`].
-    ///
-    /// # Examples
-    ///
-    /// Replacing a filtered Single Chunk reference at independent address and length widths:
-    ///
-    /// ```
-    /// use hdf5_pure_core::StoredAddress;
-    /// use hdf5_pure_core::__private::StoredAddressExt;
-    /// use hdf5_pure_format::{__private as format, FormatError, LengthWidth, OffsetWidth};
-    ///
-    /// let widths = format::FormatWidths::from_sizes(2, 4)?;
-    /// let info = format::ChunkIndexInfo::SingleChunk {
-    ///     filtered: Some(format::FilteredSingleChunk { filtered_size: 0, filter_mask: 0 }),
-    /// };
-    /// let mut body = format::DataLayout::encode_chunked(
-    ///     format::ChunkedLayoutFlags::NONE, &[4], 4, info,
-    ///     StoredAddress::undefined(OffsetWidth::Two), OffsetWidth::Two, LengthWidth::Four,
-    /// )?;
-    /// let (_, fields) = format::DataLayout::parse_with_index_fields(&body, widths)?;
-    /// let Some(format::ChunkIndexFields::SingleChunk(field)) = fields else {
-    ///     panic!("expected a Single Chunk reference");
-    /// };
-    /// let encoded = field.encode(Some(format::ChunkRecord {
-    ///     address: StoredAddress::new(0x1234), stored_size: 70_000, filter_mask: 3,
-    /// }))?;
-    /// assert_eq!(encoded.as_bytes(), &[0x70, 0x11, 1, 0, 3, 0, 0, 0, 0x34, 0x12]);
-    /// body[field.range()].copy_from_slice(encoded.as_bytes());
-    /// let parsed = format::DataLayout::parse_with_widths(&body, widths)?;
-    /// assert!(matches!(parsed, format::DataLayout::Chunked {
-    ///     index: format::ChunkIndexLayout::SingleChunk { address: Some(_), .. }, ..
-    /// }));
-    /// # Ok::<(), FormatError>(())
-    /// ```
-    ///
-    /// Replacing an array's header address, preserving its creation parameters:
-    ///
-    /// ```
-    /// use hdf5_pure_core::StoredAddress;
-    /// use hdf5_pure_core::__private::StoredAddressExt;
-    /// use hdf5_pure_format::{__private as format, FormatError, LengthWidth, OffsetWidth};
-    ///
-    /// let widths = format::FormatWidths::from_sizes(4, 2)?;
-    /// let mut body = format::DataLayout::encode_chunked(
-    ///     format::ChunkedLayoutFlags::NONE, &[4], 4, format::ChunkIndexInfo::FixedArray,
-    ///     StoredAddress::undefined(OffsetWidth::Four), OffsetWidth::Four, LengthWidth::Two,
-    /// )?;
-    /// let (_, fields) = format::DataLayout::parse_with_index_fields(&body, widths)?;
-    /// let Some(format::ChunkIndexFields::FixedArray { page_bits, address }) = fields else {
-    ///     panic!("expected a Fixed Array reference");
-    /// };
-    /// assert_eq!(page_bits, 10);
-    /// let encoded = address.encode(Some(StoredAddress::new(512)))?;
-    /// body[address.range()].copy_from_slice(encoded.as_bytes());
-    /// assert_eq!(format::DataLayout::parse_with_widths(&body, widths)?,
-    ///     format::DataLayout::Chunked {
-    ///         flags: format::ChunkedLayoutFlags::NONE, chunk_dimensions: vec![4, 4],
-    ///         index: format::ChunkIndexLayout::FixedArray {
-    ///             address: Some(StoredAddress::new(512)),
-    ///         },
-    ///     });
-    /// # Ok::<(), FormatError>(())
-    /// ```
-    ///
-    /// [spec]: https://support.hdfgroup.org/documentation/hdf5/latest/_f_m_t4.html#subsubsec_fmt4_dataobject_hdr_msg_layout
-    pub fn parse_with_index_fields(
-        data: &[u8],
-        widths: FormatWidths,
-    ) -> Result<(DataLayout, Option<ChunkIndexFields>), FormatError> {
-        match Self::inspect_prefix(data, widths)? {
-            DataLayoutInspection::Complete(parsed) => Ok(parsed.into_value().into_parts()),
-            DataLayoutInspection::VirtualHeader(_) => Ok((Self::Virtual, None)),
-        }
-    }
-
-    /// Returns the body of a compact data layout message whose inline data is
-    /// `data`.
-    ///
-    /// # Errors
-    ///
-    /// Returns [`FormatError::ObjectHeaderMessageTooLarge`] if the message is
-    /// longer than [`OBJECT_HEADER_MESSAGE_MAX`], the largest size a message
-    /// record stores.
-    pub fn encode_compact(version: LayoutVersion, data: &[u8]) -> Result<Vec<u8>, FormatError> {
-        Ok(PreparedDataLayout::compact(version, data)?.to_bytes())
-    }
-
-    /// Returns the body of a contiguous data layout message for `size` bytes of
-    /// data at `address`.
-    ///
-    /// A dataset with no storage allocated has the undefined address.
-    ///
-    /// # Errors
-    ///
-    /// Returns [`FormatError::AddressTooLarge`] if `address` exceeds `offset_width` and is not
-    /// [`u64::MAX`], or [`FormatError::LengthTooLarge`] if `size` exceeds `length_width`.
-    pub fn encode_contiguous(
-        version: LayoutVersion,
-        address: StoredAddress,
-        size: u64,
-        offset_width: OffsetWidth,
-        length_width: LengthWidth,
-    ) -> Result<Vec<u8>, FormatError> {
-        let widths = FormatWidths {
-            offsets: offset_width,
-            lengths: length_width,
-        };
-        Ok(PreparedDataLayout::contiguous(
-            version,
-            legacy_optional_address(address, offset_width),
-            size,
-            widths,
-        )?
-        .to_bytes())
-    }
-
-    /// Returns the body of a version 4 chunked data layout message, for chunks of
-    /// `chunk_dims` elements of `element_size` bytes indexed by `index` at
-    /// `address`.
-    ///
-    /// The message stores `flags` in its Flags field, with the
-    /// [`SINGLE_INDEX_WITH_FILTER`] bit set where `index` is a Single Chunk
-    /// index of a filtered chunk and clear for every other index.
-    ///
-    /// The message stores every chunk dimension and the element size in the
-    /// fewest bytes, from 1 through 4, that hold the largest of them. A Fixed Array
-    /// and an Extensible Array index store the creation parameters the writer
-    /// gives the header of that array. For a Single Chunk index, `address` is the
-    /// address of the chunk.
-    ///
-    /// # Errors
-    ///
-    /// Returns [`FormatError::InvalidChunkGeometry`] if `chunk_dims` is empty, has more
-    /// than 254 dimensions, or contains zero, or if `element_size` is zero. Returns
-    /// [`FormatError::AddressTooLarge`] if `address` exceeds `offset_width` and is not
-    /// [`u64::MAX`], or [`FormatError::LengthTooLarge`] if a filtered single chunk's
-    /// stored size exceeds `length_width`.
-    pub fn encode_chunked(
-        flags: ChunkedLayoutFlags,
-        chunk_dims: &[u32],
-        element_size: u32,
-        index: ChunkIndexInfo,
-        address: StoredAddress,
-        offset_width: OffsetWidth,
-        length_width: LengthWidth,
-    ) -> Result<Vec<u8>, FormatError> {
-        let widths = FormatWidths {
-            offsets: offset_width,
-            lengths: length_width,
-        };
-        let index =
-            ChunkIndexV4::from_index_info(index, legacy_optional_address(address, offset_width));
-        Ok(PreparedDataLayout::chunked(flags, chunk_dims, element_size, index, widths)?.to_bytes())
     }
 }
 
@@ -984,20 +782,6 @@ pub enum ChunkIndexV4 {
 }
 
 impl ChunkIndexV4 {
-    fn from_index_info(index: ChunkIndexInfo, address: Option<StoredAddress>) -> Self {
-        match index {
-            ChunkIndexInfo::SingleChunk { filtered } => Self::SingleChunk { filtered, address },
-            ChunkIndexInfo::FixedArray => Self::FixedArray {
-                page_bits: FIXED_ARRAY_PAGE_BITS,
-                address,
-            },
-            ChunkIndexInfo::ExtensibleArray => Self::ExtensibleArray {
-                creation: ExtensibleArrayCreationParameters::canonical(),
-                address,
-            },
-        }
-    }
-
     fn prepare(self, widths: FormatWidths) -> Result<(PreparedChunkIndexV4, usize), FormatError> {
         match self {
             Self::SingleChunk { filtered, address } => {
@@ -1353,8 +1137,73 @@ pub struct BTreeV2IndexParameters {
 
 /// The reference fields of a version 4 chunked layout message.
 ///
-/// [`DataLayout::parse_with_index_fields`] returns these fields with the parsed layout. Each
-/// field holds its encoded widths, including when the reference is undefined.
+/// [`DecodedDataLayout::index_fields`] and [`PreparedDataLayout::index_fields`] return these
+/// fields. Each field holds its encoded widths, including when the reference is undefined.
+///
+/// # Examples
+///
+/// Replacing a filtered Single Chunk reference at independent address and length widths:
+///
+/// ```
+/// use hdf5_pure_core::StoredAddress;
+/// use hdf5_pure_core::__private::StoredAddressExt;
+/// use hdf5_pure_format::{__private as format, FormatError};
+///
+/// let widths = format::FormatWidths::from_sizes(2, 4)?;
+/// let index = format::ChunkIndexV4::SingleChunk {
+///     filtered: Some(format::FilteredSingleChunk { filtered_size: 0, filter_mask: 0 }),
+///     address: None,
+/// };
+/// let mut body = format::PreparedDataLayout::chunked(
+///     format::ChunkedLayoutFlags::NONE, &[4], 4, index, widths,
+/// )?.to_bytes();
+/// let decoded = format::DataLayout::decode_frame(&body, widths)?;
+/// let Some(format::ChunkIndexFields::SingleChunk(field)) = decoded.index_fields() else {
+///     panic!("expected a Single Chunk reference");
+/// };
+/// let encoded = field.encode(Some(format::ChunkRecord {
+///     address: StoredAddress::new(0x1234), stored_size: 70_000, filter_mask: 3,
+/// }))?;
+/// assert_eq!(encoded.as_bytes(), &[0x70, 0x11, 1, 0, 3, 0, 0, 0, 0x34, 0x12]);
+/// body[field.range()].copy_from_slice(encoded.as_bytes());
+/// let parsed = format::DataLayout::decode_frame(&body, widths)?.into_layout();
+/// assert!(matches!(parsed, format::DataLayout::Chunked {
+///     index: format::ChunkIndexLayout::SingleChunk { address: Some(_), .. }, ..
+/// }));
+/// # Ok::<(), FormatError>(())
+/// ```
+///
+/// Replacing an array's header address, preserving its creation parameters:
+///
+/// ```
+/// use hdf5_pure_core::StoredAddress;
+/// use hdf5_pure_core::__private::StoredAddressExt;
+/// use hdf5_pure_format::{__private as format, FormatError};
+///
+/// let widths = format::FormatWidths::from_sizes(4, 2)?;
+/// let mut body = format::PreparedDataLayout::chunked(
+///     format::ChunkedLayoutFlags::NONE,
+///     &[4],
+///     4,
+///     format::ChunkIndexV4::FixedArray { page_bits: 10, address: None },
+///     widths,
+/// )?.to_bytes();
+/// let decoded = format::DataLayout::decode_frame(&body, widths)?;
+/// let Some(format::ChunkIndexFields::FixedArray { page_bits, address }) = decoded.index_fields() else {
+///     panic!("expected a Fixed Array reference");
+/// };
+/// assert_eq!(*page_bits, 10);
+/// let encoded = address.encode(Some(StoredAddress::new(512)))?;
+/// body[address.range()].copy_from_slice(encoded.as_bytes());
+/// assert_eq!(format::DataLayout::decode_frame(&body, widths)?.into_layout(),
+///     format::DataLayout::Chunked {
+///         flags: format::ChunkedLayoutFlags::NONE, chunk_dimensions: vec![4, 4],
+///         index: format::ChunkIndexLayout::FixedArray {
+///             address: Some(StoredAddress::new(512)),
+///         },
+///     });
+/// # Ok::<(), FormatError>(())
+/// ```
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub enum ChunkIndexFields {
     /// The chunk address and, for a filtered chunk, its stored size and filter mask.
@@ -1373,7 +1222,7 @@ pub enum ChunkIndexFields {
 /// The checked range and encoding widths of a Single Chunk reference.
 ///
 /// The range includes the address and any filtered-size and filter-mask fields. See
-/// [`DataLayout::parse_with_index_fields`] for an example of replacing a reference.
+/// [`ChunkIndexFields`] for an example of replacing a reference.
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct SingleChunkField {
     range: Range<usize>,
@@ -1429,7 +1278,7 @@ impl SingleChunkField {
 
 /// The checked range and offset width of an array header address in a layout message.
 ///
-/// See [`DataLayout::parse_with_index_fields`] for an example of replacing the address.
+/// See [`ChunkIndexFields`] for an example of replacing the address.
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct IndexAddressField {
     range: Range<usize>,
@@ -1671,28 +1520,7 @@ pub struct FilteredSingleChunk {
     pub filter_mask: u32,
 }
 
-/// The index of the chunks a [`DataLayout::encode_chunked`] message stores, with
-/// the indexing information that depends on the chunks.
-///
-/// [`ChunkIndexLayout`] has the six indexes a reader meets, and this type the
-/// three the writer builds.
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub enum ChunkIndexInfo {
-    /// One chunk holds the whole dataset.
-    SingleChunk {
-        /// The stored size and filter mask of a filtered chunk, or `None` for a
-        /// dataset without filters.
-        filtered: Option<FilteredSingleChunk>,
-    },
-    /// A Fixed Array indexes the chunks of a dataspace of fixed maximum
-    /// dimensions.
-    FixedArray,
-    /// An Extensible Array indexes the chunks of a dataspace with one unlimited
-    /// dimension.
-    ExtensibleArray,
-}
-
-/// The version of a data layout message, of the two [`DataLayout::parse`] reads.
+/// The version of a data layout message, of the two [`DecodedDataLayout`] reads.
 ///
 /// Both versions encode a compact and a contiguous layout alike.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -1919,14 +1747,6 @@ fn check_optional_address(
     .to_stored(offsets)
 }
 
-fn legacy_optional_address(address: StoredAddress, offsets: OffsetWidth) -> Option<StoredAddress> {
-    if address.get() == u64::MAX || address.is_undefined(offsets) {
-        None
-    } else {
-        Some(address)
-    }
-}
-
 struct SliceWriter<'a> {
     remaining: &'a mut [u8],
 }
@@ -2063,12 +1883,19 @@ mod tests {
     use crate::message_flags::MessageFlags;
     use crate::object_header::MessageRecordLayout;
 
+    const WIDTHS_8_8: FormatWidths = FormatWidths {
+        offsets: OffsetWidth::Eight,
+        lengths: LengthWidth::Eight,
+    };
+
     #[test]
     fn v3_compact() {
         let mut buf = vec![3u8, 0]; // version=3, class=0 (compact)
         buf.extend_from_slice(&5u16.to_le_bytes()); // data_size=5
         buf.extend_from_slice(&[0xAA, 0xBB, 0xCC, 0xDD, 0xEE]); // data
-        let layout = DataLayout::parse(&buf, 8, 8).unwrap();
+        let layout = DataLayout::decode_frame(&buf, WIDTHS_8_8)
+            .unwrap()
+            .into_layout();
         assert_eq!(
             layout,
             DataLayout::Compact {
@@ -2082,7 +1909,9 @@ mod tests {
         let mut buf = vec![3u8, 1]; // version=3, class=1 (contiguous)
         buf.extend_from_slice(&0x1000u64.to_le_bytes()); // address
         buf.extend_from_slice(&256u64.to_le_bytes()); // size
-        let layout = DataLayout::parse(&buf, 8, 8).unwrap();
+        let layout = DataLayout::decode_frame(&buf, WIDTHS_8_8)
+            .unwrap()
+            .into_layout();
         assert_eq!(
             layout,
             DataLayout::Contiguous {
@@ -2097,7 +1926,9 @@ mod tests {
         let mut buf = vec![3u8, 1];
         buf.extend_from_slice(&[0xFF; 8]); // undefined address
         buf.extend_from_slice(&0u64.to_le_bytes()); // size
-        let layout = DataLayout::parse(&buf, 8, 8).unwrap();
+        let layout = DataLayout::decode_frame(&buf, WIDTHS_8_8)
+            .unwrap()
+            .into_layout();
         assert_eq!(
             layout,
             DataLayout::Contiguous {
@@ -2116,7 +1947,9 @@ mod tests {
         buf.extend_from_slice(&100u32.to_le_bytes());
         buf.extend_from_slice(&200u32.to_le_bytes());
         buf.extend_from_slice(&8u32.to_le_bytes()); // last = element size
-        let layout = DataLayout::parse(&buf, 8, 8).unwrap();
+        let layout = DataLayout::decode_frame(&buf, WIDTHS_8_8)
+            .unwrap()
+            .into_layout();
         assert_eq!(
             layout,
             DataLayout::Chunked {
@@ -2134,7 +1967,9 @@ mod tests {
         let mut buf = vec![4u8, 0]; // version=4, class=0
         buf.extend_from_slice(&3u16.to_le_bytes());
         buf.extend_from_slice(&[1, 2, 3]);
-        let layout = DataLayout::parse(&buf, 8, 8).unwrap();
+        let layout = DataLayout::decode_frame(&buf, WIDTHS_8_8)
+            .unwrap()
+            .into_layout();
         assert_eq!(
             layout,
             DataLayout::Compact {
@@ -2148,7 +1983,9 @@ mod tests {
         let mut buf = vec![4u8, 1];
         buf.extend_from_slice(&0x5000u64.to_le_bytes());
         buf.extend_from_slice(&512u64.to_le_bytes());
-        let layout = DataLayout::parse(&buf, 8, 8).unwrap();
+        let layout = DataLayout::decode_frame(&buf, WIDTHS_8_8)
+            .unwrap()
+            .into_layout();
         assert_eq!(
             layout,
             DataLayout::Contiguous {
@@ -2186,7 +2023,9 @@ mod tests {
             Some(0x3456),
         );
         let (_, Some(ChunkIndexFields::SingleChunk(field))) =
-            DataLayout::parse_with_index_fields(&original, widths).unwrap()
+            DataLayout::decode_frame(&original, widths)
+                .unwrap()
+                .into_parts()
         else {
             panic!("expected Single Chunk fields");
         };
@@ -2221,12 +2060,6 @@ mod tests {
         output[field.range()].copy_from_slice(encoded.as_bytes());
         assert_eq!(output, expected);
         assert_eq!(&output[..start], &original[..start]);
-        assert!(
-            DataLayout::parse_with_ea_address(&original, widths)
-                .unwrap()
-                .1
-                .is_none()
-        );
     }
 
     #[rstest]
@@ -2244,21 +2077,15 @@ mod tests {
         };
         let fixture_widths = test_util::widths::Widths::new(usize::from(offsets.get()), 2);
         let original = test_util::data_layout::array_chunk(fixture_widths, index, None);
-        let (_, fields) = DataLayout::parse_with_index_fields(&original, widths).unwrap();
+        let (_, fields) = DataLayout::decode_frame(&original, widths)
+            .unwrap()
+            .into_parts();
         let field = match fields.unwrap() {
             ChunkIndexFields::FixedArray { page_bits, address } => {
                 assert_eq!(page_bits, 9);
                 address
             }
-            ChunkIndexFields::ExtensibleArray(address) => {
-                assert_eq!(
-                    DataLayout::parse_with_ea_address(&original, widths)
-                        .unwrap()
-                        .1,
-                    Some(address.range())
-                );
-                address
-            }
+            ChunkIndexFields::ExtensibleArray(address) => address,
             fields => panic!("expected array fields, got {fields:?}"),
         };
         let start = test_util::data_layout::ONE_DIMENSION_INDEX_INFO_OFFSET + info_length;
@@ -2291,8 +2118,9 @@ mod tests {
             None,
         );
         let (_, Some(ChunkIndexFields::SingleChunk(field))) =
-            DataLayout::parse_with_index_fields(&fixture, FormatWidths { offsets, lengths })
+            DataLayout::decode_frame(&fixture, FormatWidths { offsets, lengths })
                 .unwrap()
+                .into_parts()
         else {
             panic!("expected Single Chunk fields");
         };
@@ -2335,8 +2163,9 @@ mod tests {
             None,
         );
         let (_, Some(ChunkIndexFields::SingleChunk(field))) =
-            DataLayout::parse_with_index_fields(&fixture, FormatWidths { offsets, lengths })
+            DataLayout::decode_frame(&fixture, FormatWidths { offsets, lengths })
                 .unwrap()
+                .into_parts()
         else {
             panic!("expected Single Chunk fields");
         };
@@ -2389,12 +2218,12 @@ mod tests {
         #[case] dim_size_encoded_length: u8,
         #[case] dim: u64,
     ) {
-        let layout = DataLayout::parse(
+        let layout = DataLayout::decode_frame(
             &v4_chunked_with_dims(0, 2, dim_size_encoded_length, &[dim], &[]),
-            8,
-            8,
+            WIDTHS_8_8,
         )
-        .unwrap();
+        .unwrap()
+        .into_layout();
         assert_eq!(
             layout,
             DataLayout::Chunked {
@@ -2413,7 +2242,10 @@ mod tests {
     #[case::filtered_single_index(SINGLE_INDEX_WITH_FILTER, false)]
     #[case::both_flags(DONT_FILTER_PARTIAL_BOUND_CHUNKS | SINGLE_INDEX_WITH_FILTER, true)]
     fn v4_chunked_flags_reach_the_parsed_layout(#[case] raw: u8, #[case] stored_raw: bool) {
-        let layout = DataLayout::parse(&v4_chunked(raw, CHUNK_INDEX_IMPLICIT, &[]), 8, 8).unwrap();
+        let layout =
+            DataLayout::decode_frame(&v4_chunked(raw, CHUNK_INDEX_IMPLICIT, &[]), WIDTHS_8_8)
+                .unwrap()
+                .into_layout();
         let DataLayout::Chunked { flags, .. } = layout else {
             panic!("expected a chunked layout, got {layout:?}");
         };
@@ -2423,7 +2255,9 @@ mod tests {
 
     #[test]
     fn v4_chunked_single_chunk_no_filters() {
-        let layout = DataLayout::parse(&v4_chunked(0, 1, &[]), 8, 8).unwrap();
+        let layout = DataLayout::decode_frame(&v4_chunked(0, 1, &[]), WIDTHS_8_8)
+            .unwrap()
+            .into_layout();
         assert_eq!(
             layout,
             DataLayout::Chunked {
@@ -2441,12 +2275,12 @@ mod tests {
     fn v4_chunked_single_chunk_with_filters() {
         let mut info = 1024u64.to_le_bytes().to_vec();
         info.extend_from_slice(&0x0000_0003u32.to_le_bytes());
-        let layout = DataLayout::parse(
+        let layout = DataLayout::decode_frame(
             &v4_chunked(SINGLE_INDEX_WITH_FILTER, CHUNK_INDEX_SINGLE_CHUNK, &info),
-            8,
-            8,
+            WIDTHS_8_8,
         )
-        .unwrap();
+        .unwrap()
+        .into_layout();
         assert_eq!(
             layout,
             DataLayout::Chunked {
@@ -2465,12 +2299,12 @@ mod tests {
 
     #[test]
     fn v4_chunked_implicit_index_ignores_the_filter_flag() {
-        let layout = DataLayout::parse(
+        let layout = DataLayout::decode_frame(
             &v4_chunked(SINGLE_INDEX_WITH_FILTER, CHUNK_INDEX_IMPLICIT, &[]),
-            8,
-            8,
+            WIDTHS_8_8,
         )
-        .unwrap();
+        .unwrap()
+        .into_layout();
         assert_eq!(
             layout,
             DataLayout::Chunked {
@@ -2485,7 +2319,9 @@ mod tests {
 
     #[test]
     fn v4_chunked_fixed_array_skips_page_bits() {
-        let layout = DataLayout::parse(&v4_chunked(0, 3, &[10]), 8, 8).unwrap();
+        let layout = DataLayout::decode_frame(&v4_chunked(0, 3, &[10]), WIDTHS_8_8)
+            .unwrap()
+            .into_layout();
         assert_eq!(
             layout,
             DataLayout::Chunked {
@@ -2500,7 +2336,9 @@ mod tests {
 
     #[test]
     fn v4_chunked_extensible_array_retains_creation_parameters() {
-        let layout = DataLayout::parse(&v4_chunked(0, 4, &[32, 4, 4, 16, 10]), 8, 8).unwrap();
+        let layout = DataLayout::decode_frame(&v4_chunked(0, 4, &[32, 4, 4, 16, 10]), WIDTHS_8_8)
+            .unwrap()
+            .into_layout();
         assert_eq!(
             layout,
             DataLayout::Chunked {
@@ -2526,8 +2364,13 @@ mod tests {
         let start = bytes.len();
         bytes.extend_from_slice(&0x1234_u64.to_le_bytes()[..usize::from(address_width)]);
         let widths = FormatWidths::from_sizes(address_width, 8).unwrap();
-        let (layout, range) = DataLayout::parse_with_ea_address(&bytes, widths).unwrap();
-        assert_eq!(range, Some(start..bytes.len()));
+        let (layout, fields) = DataLayout::decode_frame(&bytes, widths)
+            .unwrap()
+            .into_parts();
+        let Some(ChunkIndexFields::ExtensibleArray(field)) = fields else {
+            panic!("expected Extensible Array field");
+        };
+        assert_eq!(field.range(), start..bytes.len());
         let DataLayout::Chunked {
             chunk_dimensions,
             index: ChunkIndexLayout::ExtensibleArray { address, .. },
@@ -2538,8 +2381,7 @@ mod tests {
         };
         assert_eq!(chunk_dimensions, [4, 4]);
         assert_eq!(address, Some(StoredAddress::new(0x1234)));
-        let error =
-            DataLayout::parse_with_ea_address(&bytes[..bytes.len() - 1], widths).unwrap_err();
+        let error = DataLayout::decode_frame(&bytes[..bytes.len() - 1], widths).unwrap_err();
         assert_eq!(
             error,
             FormatError::UnexpectedEof {
@@ -2553,7 +2395,9 @@ mod tests {
     fn v4_chunked_btree_v2_skips_node_parameters() {
         let mut info = 2048u32.to_le_bytes().to_vec();
         info.extend_from_slice(&[100, 40]);
-        let layout = DataLayout::parse(&v4_chunked(0, 5, &info), 8, 8).unwrap();
+        let layout = DataLayout::decode_frame(&v4_chunked(0, 5, &info), WIDTHS_8_8)
+            .unwrap()
+            .into_layout();
         assert_eq!(
             layout,
             DataLayout::Chunked {
@@ -2571,7 +2415,9 @@ mod tests {
         let mut buf = v4_chunked(0, 4, &[32, 4, 4, 16, 10]);
         let addr_at = buf.len() - 8;
         buf[addr_at..].copy_from_slice(&[0xFF; 8]);
-        let layout = DataLayout::parse(&buf, 8, 8).unwrap();
+        let layout = DataLayout::decode_frame(&buf, WIDTHS_8_8)
+            .unwrap()
+            .into_layout();
         assert_eq!(
             layout,
             DataLayout::Chunked {
@@ -2587,14 +2433,14 @@ mod tests {
 
     #[test]
     fn v4_chunked_unknown_index_type_is_rejected() {
-        let err = DataLayout::parse(&v4_chunked(0, 6, &[]), 8, 8).unwrap_err();
+        let err = DataLayout::decode_frame(&v4_chunked(0, 6, &[]), WIDTHS_8_8).unwrap_err();
         assert_eq!(err, FormatError::InvalidChunkIndexType(6));
     }
 
     #[test]
     fn v4_chunked_truncated_index_type_reports_eof() {
         let buf = vec![4u8, 2, 0, 1, 4, 64, 0, 0, 0];
-        let err = DataLayout::parse(&buf, 8, 8).unwrap_err();
+        let err = DataLayout::decode_frame(&buf, WIDTHS_8_8).unwrap_err();
         assert_eq!(
             err,
             FormatError::UnexpectedEof {
@@ -2607,21 +2453,21 @@ mod tests {
     #[test]
     fn invalid_version() {
         let buf = vec![5u8, 0, 0, 0];
-        let err = DataLayout::parse(&buf, 8, 8).unwrap_err();
+        let err = DataLayout::decode_frame(&buf, WIDTHS_8_8).unwrap_err();
         assert_eq!(err, FormatError::InvalidLayoutVersion(5));
     }
 
     #[test]
     fn invalid_class_v3() {
         let buf = vec![3u8, 5];
-        let err = DataLayout::parse(&buf, 8, 8).unwrap_err();
+        let err = DataLayout::decode_frame(&buf, WIDTHS_8_8).unwrap_err();
         assert_eq!(err, FormatError::InvalidLayoutClass(5));
     }
 
     #[test]
     fn invalid_class_v4() {
         let buf = vec![4u8, 7];
-        let err = DataLayout::parse(&buf, 8, 8).unwrap_err();
+        let err = DataLayout::decode_frame(&buf, WIDTHS_8_8).unwrap_err();
         assert_eq!(err, FormatError::InvalidLayoutClass(7));
     }
 
@@ -2630,7 +2476,9 @@ mod tests {
         let mut buf = vec![3u8, 1];
         buf.extend_from_slice(&0x800u32.to_le_bytes());
         buf.extend_from_slice(&24u32.to_le_bytes());
-        let layout = DataLayout::parse(&buf, 4, 4).unwrap();
+        let layout = DataLayout::decode_frame(&buf, FormatWidths::from_sizes(4, 4).unwrap())
+            .unwrap()
+            .into_layout();
         assert_eq!(
             layout,
             DataLayout::Contiguous {
@@ -2643,8 +2491,12 @@ mod tests {
     #[test]
     fn v4_virtual() {
         let buf = vec![4u8, 3];
-        let layout = DataLayout::parse(&buf, 8, 8).unwrap();
-        assert_eq!(layout, DataLayout::Virtual);
+        let DataLayoutInspection::VirtualHeader(header) =
+            DataLayout::inspect_prefix(&buf, WIDTHS_8_8).unwrap()
+        else {
+            panic!("expected VirtualHeader");
+        };
+        assert_eq!(header.inspected_len(), LAYOUT_PROPERTIES_OFFSET);
     }
 
     #[rstest]
@@ -2662,16 +2514,18 @@ mod tests {
         #[case] width: u8,
         #[case] encoded: &[u8],
     ) {
-        let message = DataLayout::encode_chunked(
+        let message = PreparedDataLayout::chunked(
             ChunkedLayoutFlags::NONE,
             &[dimension],
             element_size,
-            ChunkIndexInfo::SingleChunk { filtered: None },
-            StoredAddress::new(0x1000),
-            OffsetWidth::Eight,
-            LengthWidth::Eight,
+            ChunkIndexV4::SingleChunk {
+                filtered: None,
+                address: Some(StoredAddress::new(0x1000)),
+            },
+            WIDTHS_8_8,
         )
-        .unwrap();
+        .unwrap()
+        .to_bytes();
         let mut expected = vec![
             data_layout::VERSION_FOUR,
             data_layout::CHUNKED_CLASS,
@@ -2690,7 +2544,7 @@ mod tests {
     #[case::nine(9)]
     #[case::maximum(u8::MAX)]
     fn a_chunked_layout_rejects_an_unrepresentable_dimension_width(#[case] width: u8) {
-        let err = DataLayout::parse(
+        let err = DataLayout::decode_frame(
             &[
                 data_layout::VERSION_FOUR,
                 data_layout::CHUNKED_CLASS,
@@ -2698,8 +2552,7 @@ mod tests {
                 2,
                 width,
             ],
-            8,
-            8,
+            WIDTHS_8_8,
         )
         .unwrap_err();
         let FormatError::InvalidChunkGeometry(reason) = err else {
@@ -2717,7 +2570,7 @@ mod tests {
     #[case::six(6)]
     #[case::seven(7)]
     fn a_chunked_layout_reports_truncated_dimensions(#[case] width: u8) {
-        let err = DataLayout::parse(
+        let err = DataLayout::decode_frame(
             &[
                 data_layout::VERSION_FOUR,
                 data_layout::CHUNKED_CLASS,
@@ -2726,8 +2579,7 @@ mod tests {
                 width,
                 1,
             ],
-            8,
-            8,
+            WIDTHS_8_8,
         )
         .unwrap_err();
         let FormatError::UnexpectedEof {
@@ -2743,50 +2595,42 @@ mod tests {
 
     #[rstest]
     #[case::single_chunk(
-        ChunkIndexInfo::SingleChunk { filtered: None },
+        ChunkIndexV4::SingleChunk { filtered: None, address: Some(StoredAddress::new(0x1000)) },
         ChunkedLayoutFlags::NONE,
         ChunkIndexLayout::SingleChunk { filtered: None, address: Some(StoredAddress::new(0x1000)) }
     )]
     #[case::filtered_single_chunk(
-        ChunkIndexInfo::SingleChunk { filtered: Some(FILTERED) },
+        ChunkIndexV4::SingleChunk { filtered: Some(FILTERED), address: Some(StoredAddress::new(0x1000)) },
         ChunkedLayoutFlags::new(SINGLE_INDEX_WITH_FILTER),
         ChunkIndexLayout::SingleChunk { filtered: Some(FILTERED), address: Some(StoredAddress::new(0x1000)) }
     )]
     #[case::fixed_array(
-        ChunkIndexInfo::FixedArray,
+        ChunkIndexV4::FixedArray { page_bits: FIXED_ARRAY_PAGE_BITS, address: Some(StoredAddress::new(0x1000)) },
         ChunkedLayoutFlags::NONE,
         ChunkIndexLayout::FixedArray { address: Some(StoredAddress::new(0x1000)) }
     )]
     #[case::extensible_array(
-        ChunkIndexInfo::ExtensibleArray,
+        ChunkIndexV4::ExtensibleArray { creation: ExtensibleArrayCreationParameters::canonical(), address: Some(StoredAddress::new(0x1000)) },
         ChunkedLayoutFlags::NONE,
         ChunkIndexLayout::ExtensibleArray { creation: ExtensibleArrayCreationParameters::canonical(), address: Some(StoredAddress::new(0x1000)) }
     )]
     fn an_encoded_chunked_layout_parses_back_to_its_index(
         #[values(OffsetWidth::Four, OffsetWidth::Eight)] offset_width: OffsetWidth,
-        #[case] info: ChunkIndexInfo,
+        #[case] info: ChunkIndexV4,
         #[case] flags: ChunkedLayoutFlags,
         #[case] index: ChunkIndexLayout,
     ) {
-        let message = DataLayout::encode_chunked(
-            ChunkedLayoutFlags::NONE,
-            &[20],
-            8,
-            info,
-            StoredAddress::new(0x1000),
-            offset_width,
-            LengthWidth::Four,
-        )
-        .unwrap();
+        let widths = FormatWidths {
+            offsets: offset_width,
+            lengths: LengthWidth::Four,
+        };
+        let message = PreparedDataLayout::chunked(ChunkedLayoutFlags::NONE, &[20], 8, info, widths)
+            .unwrap()
+            .to_bytes();
         assert_eq!(
-            DataLayout::parse_with_widths(
-                &message,
-                FormatWidths {
-                    offsets: offset_width,
-                    lengths: LengthWidth::Four
-                }
-            )
-            .unwrap(),
+            DataLayout::decode_frame(&message, widths)
+                .unwrap()
+                .into_layout(),
             DataLayout::Chunked {
                 flags,
                 chunk_dimensions: vec![20, 8],
@@ -2797,64 +2641,61 @@ mod tests {
 
     #[rstest]
     #[case::extensible_array_with_raw_partial_chunks(
-        ChunkIndexInfo::ExtensibleArray,
+        ChunkIndexV4::ExtensibleArray { creation: ExtensibleArrayCreationParameters::canonical(), address: Some(StoredAddress::new(0x1000)) },
         DONT_FILTER_PARTIAL_BOUND_CHUNKS,
         DONT_FILTER_PARTIAL_BOUND_CHUNKS
     )]
     #[case::extensible_array_with_a_single_index_flag(
-        ChunkIndexInfo::ExtensibleArray,
+        ChunkIndexV4::ExtensibleArray { creation: ExtensibleArrayCreationParameters::canonical(), address: Some(StoredAddress::new(0x1000)) },
         DONT_FILTER_PARTIAL_BOUND_CHUNKS | SINGLE_INDEX_WITH_FILTER,
         DONT_FILTER_PARTIAL_BOUND_CHUNKS
     )]
     #[case::unfiltered_single_chunk_with_a_single_index_flag(
-        ChunkIndexInfo::SingleChunk { filtered: None },
+        ChunkIndexV4::SingleChunk { filtered: None, address: Some(StoredAddress::new(0x1000)) },
         SINGLE_INDEX_WITH_FILTER,
         0
     )]
     #[case::filtered_single_chunk_with_raw_partial_chunks(
-        ChunkIndexInfo::SingleChunk { filtered: Some(FILTERED) },
+        ChunkIndexV4::SingleChunk { filtered: Some(FILTERED), address: Some(StoredAddress::new(0x1000)) },
         DONT_FILTER_PARTIAL_BOUND_CHUNKS,
         DONT_FILTER_PARTIAL_BOUND_CHUNKS | SINGLE_INDEX_WITH_FILTER
     )]
     fn a_chunked_layout_stores_the_given_flags_and_the_single_index_flag_of_its_index(
-        #[case] info: ChunkIndexInfo,
+        #[case] info: ChunkIndexV4,
         #[case] given: u8,
         #[case] stored: u8,
     ) {
-        let message = DataLayout::encode_chunked(
-            ChunkedLayoutFlags::new(given),
-            &[20],
-            8,
-            info,
-            StoredAddress::new(0x1000),
-            OffsetWidth::Eight,
-            LengthWidth::Eight,
-        )
-        .unwrap();
+        let message =
+            PreparedDataLayout::chunked(ChunkedLayoutFlags::new(given), &[20], 8, info, WIDTHS_8_8)
+                .unwrap()
+                .to_bytes();
         assert_eq!(message[LAYOUT_PROPERTIES_OFFSET], stored);
-        let DataLayout::Chunked { flags, .. } = DataLayout::parse(&message, 8, 8).unwrap() else {
+        let DataLayout::Chunked { flags, .. } = DataLayout::decode_frame(&message, WIDTHS_8_8)
+            .unwrap()
+            .into_layout()
+        else {
             panic!("expected a chunked layout");
         };
         assert_eq!(flags, ChunkedLayoutFlags::new(stored));
     }
 
     #[rstest]
-    #[case::fixed_array(ChunkIndexInfo::FixedArray, &[CHUNK_INDEX_FIXED_ARRAY, FIXED_ARRAY_PAGE_BITS])]
-    #[case::extensible_array(ChunkIndexInfo::ExtensibleArray, &[CHUNK_INDEX_EXTENSIBLE_ARRAY, 32, 4, 4, 16, 10])]
+    #[case::fixed_array(
+        ChunkIndexV4::FixedArray { page_bits: FIXED_ARRAY_PAGE_BITS, address: Some(StoredAddress::new(0x4000)) },
+        &[CHUNK_INDEX_FIXED_ARRAY, FIXED_ARRAY_PAGE_BITS]
+    )]
+    #[case::extensible_array(
+        ChunkIndexV4::ExtensibleArray { creation: ExtensibleArrayCreationParameters::canonical(), address: Some(StoredAddress::new(0x4000)) },
+        &[CHUNK_INDEX_EXTENSIBLE_ARRAY, 32, 4, 4, 16, 10]
+    )]
     fn an_array_layout_stores_the_parameters_the_array_header_does(
-        #[case] info: ChunkIndexInfo,
+        #[case] info: ChunkIndexV4,
         #[case] indexing: &[u8],
     ) {
-        let message = DataLayout::encode_chunked(
-            ChunkedLayoutFlags::NONE,
-            &[10],
-            8,
-            info,
-            StoredAddress::new(0x4000),
-            OffsetWidth::Eight,
-            LengthWidth::Eight,
-        )
-        .unwrap();
+        let message =
+            PreparedDataLayout::chunked(ChunkedLayoutFlags::NONE, &[10], 8, info, WIDTHS_8_8)
+                .unwrap()
+                .to_bytes();
         let mut expected = vec![4, LAYOUT_CLASS_CHUNKED, 0, 2, 1, 10, 8];
         expected.extend_from_slice(indexing);
         expected.extend_from_slice(&0x4000u64.to_le_bytes());
@@ -2870,20 +2711,24 @@ mod tests {
         #[case] largest: u32,
         #[case] width: u8,
     ) {
-        let message = DataLayout::encode_chunked(
+        let message = PreparedDataLayout::chunked(
             ChunkedLayoutFlags::NONE,
             &[1, largest],
             1,
-            ChunkIndexInfo::FixedArray,
-            StoredAddress::new(0),
-            OffsetWidth::Eight,
-            LengthWidth::Eight,
+            ChunkIndexV4::FixedArray {
+                page_bits: FIXED_ARRAY_PAGE_BITS,
+                address: Some(StoredAddress::new(0)),
+            },
+            WIDTHS_8_8,
         )
-        .unwrap();
+        .unwrap()
+        .to_bytes();
         assert_eq!(message[4], width);
         let DataLayout::Chunked {
             chunk_dimensions, ..
-        } = DataLayout::parse(&message, 8, 8).unwrap()
+        } = DataLayout::decode_frame(&message, WIDTHS_8_8)
+            .unwrap()
+            .into_layout()
         else {
             panic!("expected a chunked layout");
         };
@@ -2892,14 +2737,15 @@ mod tests {
 
     #[test]
     fn a_chunked_layout_of_more_dimensions_than_its_field_holds_is_an_error() {
-        let err = DataLayout::encode_chunked(
+        let err = PreparedDataLayout::chunked(
             ChunkedLayoutFlags::NONE,
             &[1; 255],
             1,
-            ChunkIndexInfo::FixedArray,
-            StoredAddress::new(0),
-            OffsetWidth::Eight,
-            LengthWidth::Eight,
+            ChunkIndexV4::FixedArray {
+                page_bits: FIXED_ARRAY_PAGE_BITS,
+                address: Some(StoredAddress::new(0)),
+            },
+            WIDTHS_8_8,
         )
         .unwrap_err();
         assert_eq!(
@@ -2916,24 +2762,19 @@ mod tests {
         #[values(OffsetWidth::Two, OffsetWidth::Eight)] offset_width: OffsetWidth,
         #[values(LengthWidth::Four, LengthWidth::Eight)] length_width: LengthWidth,
     ) {
-        let message = DataLayout::encode_contiguous(
-            version,
-            StoredAddress::new(0x800),
-            24,
-            offset_width,
-            length_width,
-        )
-        .unwrap();
+        let widths = FormatWidths {
+            offsets: offset_width,
+            lengths: length_width,
+        };
+        let message =
+            PreparedDataLayout::contiguous(version, Some(StoredAddress::new(0x800)), 24, widths)
+                .unwrap()
+                .to_bytes();
         assert_eq!(message[0], version.get());
         assert_eq!(
-            DataLayout::parse_with_widths(
-                &message,
-                FormatWidths {
-                    offsets: offset_width,
-                    lengths: length_width
-                }
-            )
-            .unwrap(),
+            DataLayout::decode_frame(&message, widths)
+                .unwrap()
+                .into_layout(),
             DataLayout::Contiguous {
                 address: Some(StoredAddress::new(0x800)),
                 size: 24,
@@ -2943,16 +2784,14 @@ mod tests {
 
     #[test]
     fn an_undefined_contiguous_address_parses_back_as_none() {
-        let message = DataLayout::encode_contiguous(
-            LayoutVersion::Four,
-            StoredAddress::undefined(OffsetWidth::Four),
-            0,
-            OffsetWidth::Four,
-            LengthWidth::Eight,
-        )
-        .unwrap();
+        let widths = FormatWidths::from_sizes(4, 8).unwrap();
+        let message = PreparedDataLayout::contiguous(LayoutVersion::Four, None, 0, widths)
+            .unwrap()
+            .to_bytes();
         assert_eq!(
-            DataLayout::parse(&message, 4, 8).unwrap(),
+            DataLayout::decode_frame(&message, widths)
+                .unwrap()
+                .into_layout(),
             DataLayout::Contiguous {
                 address: None,
                 size: 0,
@@ -2964,10 +2803,14 @@ mod tests {
     fn an_encoded_compact_layout_parses_back_to_its_data(
         #[values(LayoutVersion::Three, LayoutVersion::Four)] version: LayoutVersion,
     ) {
-        let message = DataLayout::encode_compact(version, &[1, 2, 3]).unwrap();
+        let message = PreparedDataLayout::compact(version, &[1, 2, 3])
+            .unwrap()
+            .to_bytes();
         assert_eq!(message[0], version.get());
         assert_eq!(
-            DataLayout::parse(&message, 8, 8).unwrap(),
+            DataLayout::decode_frame(&message, WIDTHS_8_8)
+                .unwrap()
+                .into_layout(),
             DataLayout::Compact {
                 data: vec![1, 2, 3]
             }
@@ -2991,7 +2834,8 @@ mod tests {
         #[case] expected: Result<usize, FormatError>,
     ) {
         assert_eq!(
-            DataLayout::encode_compact(LayoutVersion::Four, &vec![0; data_len]).map(|m| m.len()),
+            PreparedDataLayout::compact(LayoutVersion::Four, &vec![0; data_len])
+                .map(|prepared| prepared.encoded_size()),
             expected
         );
     }
@@ -3006,7 +2850,9 @@ mod tests {
     #[case::v4(LayoutVersion::Four)]
     fn compact_decode_prefix_and_frame_track_exact_consumed_bytes(#[case] version: LayoutVersion) {
         let widths = FormatWidths::from_sizes(8, 8).unwrap();
-        let exact = DataLayout::encode_compact(version, &[0xaa, 0xbb, 0xcc]).unwrap();
+        let exact = PreparedDataLayout::compact(version, &[0xaa, 0xbb, 0xcc])
+            .unwrap()
+            .to_bytes();
         let mut with_tail = exact.clone();
         with_tail.extend_from_slice(&[0xde, 0xad]);
 
@@ -3042,14 +2888,10 @@ mod tests {
         #[values(LengthWidth::Two, LengthWidth::Four, LengthWidth::Eight)] lengths: LengthWidth,
     ) {
         let widths = FormatWidths { offsets, lengths };
-        let exact = DataLayout::encode_contiguous(
-            version,
-            StoredAddress::new(0x1200),
-            96,
-            offsets,
-            lengths,
-        )
-        .unwrap();
+        let exact =
+            PreparedDataLayout::contiguous(version, Some(StoredAddress::new(0x1200)), 96, widths)
+                .unwrap()
+                .to_bytes();
         let mut with_tail = exact.clone();
         with_tail.push(0x5a);
 
@@ -3302,14 +3144,14 @@ mod tests {
     #[test]
     fn object_header_record_layout_body_retains_allocated_tail_while_exact_object_rejects_it() {
         let widths = FormatWidths::from_sizes(4, 4).unwrap();
-        let exact = DataLayout::encode_contiguous(
+        let exact = PreparedDataLayout::contiguous(
             LayoutVersion::Four,
-            StoredAddress::new(0x400),
+            Some(StoredAddress::new(0x400)),
             64,
-            widths.offsets,
-            widths.lengths,
+            widths,
         )
-        .unwrap();
+        .unwrap()
+        .to_bytes();
         let mut allocated = exact.clone();
         allocated.extend_from_slice(&[0xaa, 0xbb, 0xcc]);
 

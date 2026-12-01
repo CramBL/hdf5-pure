@@ -2669,7 +2669,7 @@ pub(crate) struct VerbatimLayout {
 /// exclusive end exceeds [`u64::MAX`]. The region includes the chunk bytes and their index.
 /// Returns [`FormatError::ValueTooLargeForRepresentation`] if a chunk dimension does not fit
 /// [`u32`]. Returns the errors of [`plan_index_slots`] and [`IndexSlots::new`] for the index, and
-/// of [`DataLayout::encode_chunked`] for the layout message.
+/// of [`PreparedDataLayout::chunked`] for the layout message.
 pub(crate) fn plan_chunked_data_verbatim(
     widths: FormatWidths,
     meta: &[ChunkMeta],
