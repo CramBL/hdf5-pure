@@ -195,7 +195,6 @@ fn compact_rebuild_rejects_invalid_creation_metadata(
                 super::AttributeSlot {
                     attribute: super::SlotAttribute::Stored { message: msg, body },
                     creation_index: Some(index),
-                    collections: None,
                 },
             )
         })

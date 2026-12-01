@@ -349,6 +349,15 @@ impl PreparedMessageRecord<PreparedLink<'_>> {
     }
 }
 
+impl PreparedMessageRecord<PreparedAttributeBody<'_>> {
+    /// Returns the range of the attribute's element bytes relative to the start of the record.
+    pub fn value_range(&self) -> Range<usize> {
+        let prefix = self.prefix.layout.prefix_len();
+        let values = self.body.fields().values();
+        prefix + values.start..prefix + values.end
+    }
+}
+
 impl<B: Encode<Error: Into<FormatError>>> Encode for PreparedMessageRecord<B> {
     type Error = FormatError;
 

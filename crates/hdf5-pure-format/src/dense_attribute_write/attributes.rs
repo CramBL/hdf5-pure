@@ -1,6 +1,6 @@
 use alloc::vec::Vec;
 
-use crate::attribute_message::AttributeMessage;
+use crate::attribute_message::{AttributeFieldRanges, AttributeMessage};
 use crate::convert::Narrow;
 use crate::error::FormatError;
 use crate::width::FormatWidths;
@@ -128,8 +128,10 @@ impl EncodedDenseAttrs {
                 }
                 None => position,
             };
+            let prepared = attribute.prepare_v3(widths)?;
             attributes.push(EncodedDenseAttribute {
-                bytes: attribute.prepare_v3(widths)?.to_bytes(),
+                bytes: prepared.to_bytes(),
+                fields: prepared.fields(),
                 creation_index,
             });
             order.push((
@@ -184,12 +186,17 @@ impl EncodedDenseAttrs {
 #[derive(Clone, Debug)]
 pub(super) struct EncodedDenseAttribute {
     bytes: Vec<u8>,
+    fields: AttributeFieldRanges,
     creation_index: u32,
 }
 
 impl EncodedDenseAttribute {
     pub(super) fn bytes(&self) -> &[u8] {
         &self.bytes
+    }
+
+    pub(super) fn fields(&self) -> &AttributeFieldRanges {
+        &self.fields
     }
 
     /// Borrows the bytes reserved for a deferred update in one encoded attribute.

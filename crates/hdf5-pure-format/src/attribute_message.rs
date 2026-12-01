@@ -809,6 +809,32 @@ impl<'a> PreparedAttributeBody<'a> {
         self.encoded_len()
     }
 
+    /// Returns the byte ranges of the fields in the encoded body.
+    ///
+    /// The ranges are those [`DecodedAttribute::fields`] returns for the encoded body.
+    pub fn fields(&self) -> AttributeFieldRanges {
+        let Self {
+            message,
+            version,
+            name_size,
+            datatype_size,
+            dataspace_size,
+            ..
+        } = self;
+        let mut start = version.prefix_size();
+        let mut field = |size: usize| {
+            let range = start..start + size;
+            start += version.field_extent(size);
+            range
+        };
+        AttributeFieldRanges {
+            name: field(usize::from(*name_size)),
+            datatype: field(usize::from(*datatype_size)),
+            dataspace: field(usize::from(*dataspace_size)),
+            values: field(message.raw_data.len()),
+        }
+    }
+
     /// Writes the body to the start of `output` and returns the number of bytes written.
     ///
     /// Leaves bytes after the body untouched.
