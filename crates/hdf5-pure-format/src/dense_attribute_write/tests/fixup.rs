@@ -271,9 +271,10 @@ fn preparation_rejects_partial_global_heap_references() {
         )
         .err()
         .unwrap(),
-        FormatError::Internal(
-            "a global heap fixup requires whole variable-length attribute references".into()
-        )
+        FormatError::DataSizeMismatch {
+            expected: 16,
+            actual: 15
+        }
     );
 }
 

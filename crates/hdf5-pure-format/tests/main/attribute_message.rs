@@ -400,6 +400,44 @@ fn a_version_1_body_rejects_a_shared_dataspace() {
     );
 }
 
+#[rstest]
+#[case::short_v1(AttributeMessage::prepare_v1, 15)]
+#[case::long_v2(AttributeMessage::prepare, 17)]
+#[case::empty_v3(AttributeMessage::prepare_v3, 0)]
+fn attribute_preparation_rejects_values_other_than_one_element_per_dataspace_element(
+    #[case] prepare: for<'a> fn(
+        &'a AttributeMessage,
+        FormatWidths,
+    ) -> Result<PreparedAttributeBody<'a>, FormatError>,
+    #[case] len: usize,
+) {
+    let message = AttributeMessage {
+        raw_data: vec![0; len],
+        ..f64_attribute()
+    };
+    assert_eq!(
+        prepare(&message, WIDTHS).unwrap_err(),
+        FormatError::DataSizeMismatch {
+            expected: 16,
+            actual: len,
+        }
+    );
+}
+
+#[test]
+fn attribute_preparation_rejects_a_name_with_a_null_byte() {
+    let message = AttributeMessage {
+        name: "a\0b".into(),
+        ..f64_attribute()
+    };
+    assert_eq!(
+        message.prepare(WIDTHS).unwrap_err(),
+        FormatError::InvalidAttributeName {
+            name: message.name.clone()
+        }
+    );
+}
+
 fn prepare_with_heap_dataspace(
     message: &AttributeMessage,
     widths: FormatWidths,
