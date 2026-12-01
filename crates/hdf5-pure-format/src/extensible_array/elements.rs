@@ -1,5 +1,5 @@
 use super::block::Owner;
-use crate::chunk_record::{ChunkRecord, ElementEncoding};
+use crate::chunk_record::{ChunkElementEncoding, ChunkRecord};
 use crate::convert::Narrow;
 use crate::error::FormatError;
 
@@ -10,7 +10,7 @@ use crate::error::FormatError;
 pub struct ExtensibleArrayElements<'a> {
     bytes: &'a [u8],
     first_slot: u64,
-    encoding: ElementEncoding,
+    encoding: ChunkElementEncoding,
 }
 
 impl<'a> ExtensibleArrayElements<'a> {

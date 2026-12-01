@@ -7,7 +7,9 @@ use super::placement;
 use crate::address::{DecodedStoredAddress, StoredAddress};
 use crate::bytes::UnexpectedEof;
 use crate::checksum;
-use crate::chunk_record::{self, ArrayClient, ElementEncoding, IndexSlots, InvalidElementEncoding};
+use crate::chunk_record::{
+    self, ArrayClient, ChunkElement, ChunkElementEncoding, IndexSlots, InvalidElementEncoding,
+};
 use crate::codec::{Encode, Sealed};
 use crate::convert::Narrow;
 use crate::error::FormatError;
@@ -48,11 +50,15 @@ impl ExtensibleArrayBlockWriter {
         owner: StoredAddress,
     ) -> Result<Self, FormatError> {
         let encoding =
-            ElementEncoding::new(offsets, client, element_size).map_err(|error| match error {
-                InvalidElementEncoding::Client(client) => {
-                    FormatError::InvalidExtensibleArrayClient(client)
+            ChunkElementEncoding::from_header(offsets, client, element_size).map_err(|error| {
+                match error {
+                    InvalidElementEncoding::Client(client) => {
+                        FormatError::InvalidExtensibleArrayClient(client)
+                    }
+                    InvalidElementEncoding::EntrySize => {
+                        FormatError::InvalidExtensibleArrayGeometry
+                    }
                 }
-                InvalidElementEncoding::EntrySize => FormatError::InvalidExtensibleArrayGeometry,
             })?;
         if element_size != encoding.stride().get()
             || matches!(
@@ -594,18 +600,20 @@ impl<'a> Pages<'a> {
 #[derive(Clone, Copy)]
 struct Elements<'a> {
     slots: &'a IndexSlots<'a>,
-    encoding: ElementEncoding,
+    encoding: ChunkElementEncoding,
     first: u64,
 }
 
 impl Elements<'_> {
     fn write(self, output: &mut [u8]) {
-        let stride = usize::from(self.encoding.stride().get());
+        let stride = self.encoding.element_size();
         for (element, slot) in output.chunks_exact_mut(stride).zip(self.first..) {
             let record = usize::try_from(slot)
                 .ok()
-                .and_then(|slot| self.slots.at(slot));
-            self.encoding.write_element(element, record);
+                .and_then(|slot| self.slots.at(slot))
+                .copied();
+            self.encoding
+                .write_checked_element(element, ChunkElement::from_record(record));
         }
     }
 }

@@ -18,6 +18,13 @@ use crate::address::StoredAddress;
 #[cfg(test)]
 use crate::address::StoredAddressExt;
 use crate::bytes;
+use crate::bytes::UnexpectedEof;
+use crate::codec;
+use crate::codec::DecodeFrame;
+use crate::codec::DecodePrefix;
+use crate::codec::Encode;
+use crate::codec::Parsed;
+use crate::codec::Sealed;
 use crate::convert::Narrow;
 use crate::error::FormatError;
 use crate::width::OffsetWidth;
@@ -39,6 +46,477 @@ pub struct ChunkRecord {
     /// The filters skipped for the chunk: bit `i` is set where filter `i` of the pipeline was not
     /// applied.
     pub filter_mask: u32,
+}
+
+/// One slot of a Fixed Array or an Extensible Array chunk index.
+///
+/// An occupied slot stores a [`ChunkRecord`]. An unallocated slot stores the undefined address
+/// for the file's offset width, followed by zero bytes for the size and filter mask of a
+/// filtered index.
+///
+/// # Examples
+///
+/// ```
+/// use hdf5_pure_core::__private::StoredAddressExt;
+/// use hdf5_pure_core::{FormatError, OffsetWidth, StoredAddress};
+/// use hdf5_pure_format::__private::{
+///     ChunkElement, ChunkElementEncoding, ChunkRecord, DecodeFrame, Encode,
+/// };
+///
+/// let encoding = ChunkElementEncoding::filtered(OffsetWidth::Four, 2)?;
+/// let record = ChunkRecord {
+///     address: StoredAddress::new(0x1000),
+///     stored_size: 512,
+///     filter_mask: 1,
+/// };
+/// let prepared = encoding.prepare(ChunkElement::Occupied(record))?;
+/// let mut bytes = vec![0; prepared.encoded_len()];
+/// prepared.encode_into(&mut bytes)?;
+///
+/// let decoded = ChunkElement::decode_frame(&bytes, encoding.decode_context(4_096))?;
+/// assert_eq!(decoded, ChunkElement::Occupied(record));
+/// # Ok::<(), FormatError>(())
+/// ```
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum ChunkElement {
+    /// An allocated slot storing a chunk's record.
+    Occupied(ChunkRecord),
+    /// An empty slot storing the undefined address.
+    Unallocated,
+}
+
+impl ChunkElement {
+    /// Converts an optional [`ChunkRecord`] into a [`ChunkElement`].
+    pub const fn from_record(record: Option<ChunkRecord>) -> Self {
+        match record {
+            Some(record) => Self::Occupied(record),
+            None => Self::Unallocated,
+        }
+    }
+
+    /// Returns the [`ChunkRecord`] of an occupied slot, or `None` if unallocated.
+    pub const fn record(self) -> Option<ChunkRecord> {
+        match self {
+            Self::Occupied(record) => Some(record),
+            Self::Unallocated => None,
+        }
+    }
+}
+
+impl DecodePrefix<'_> for ChunkElement {
+    type Context = ChunkElementContext;
+    type Error = FormatError;
+
+    /// Decodes one element at the start of `input` under `context` and returns it with the
+    /// element's byte width.
+    ///
+    /// Reads the full element stride even when the address is undefined, ignoring any remaining
+    /// fields of an unallocated filtered slot.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`FormatError::UnexpectedEof`] if `input` is shorter than the element width.
+    fn decode_prefix(input: &[u8], context: Self::Context) -> Result<Parsed<Self>, Self::Error> {
+        let encoding = context.encoding;
+        let element = bytes::ByteCursor::new(input).take(encoding.element_size())?;
+        let mut cursor = bytes::ByteCursor::new(element);
+        let DecodedStoredAddress::Defined(address) = cursor.decoded_address(encoding.offsets)?
+        else {
+            return Ok(Parsed::from_prefix(Self::Unallocated, element));
+        };
+        let record = match encoding.client {
+            ArrayClient::Chunks => ChunkRecord {
+                address,
+                stored_size: context.chunk_byte_size,
+                filter_mask: 0,
+            },
+            ArrayClient::FilteredChunks { chunk_size_len } => ChunkRecord {
+                address,
+                stored_size: cursor.uint(usize::from(chunk_size_len))?,
+                filter_mask: cursor.u32()?,
+            },
+        };
+        Ok(Parsed::from_prefix(Self::Occupied(record), element))
+    }
+}
+
+impl DecodeFrame<'_> for ChunkElement {
+    type Context = ChunkElementContext;
+    type Error = FormatError;
+
+    /// Decodes one element from an exact-length `frame` under `context`.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`FormatError::UnexpectedEof`] if `frame` is shorter than the element width, or
+    /// [`FormatError::TrailingMetadataBytes`] if bytes follow the element.
+    fn decode_frame(frame: &[u8], context: Self::Context) -> Result<Self, Self::Error> {
+        Ok(codec::decode_exact::<Self>(frame, context)?)
+    }
+}
+
+impl Sealed for ChunkElement {}
+
+/// The decoding context for [`ChunkElement`]: its element encoding and unfiltered chunk byte
+/// size.
+///
+/// An unfiltered index omits chunk sizes on disk, so the decoder populates
+/// [`ChunkRecord::stored_size`] from `chunk_byte_size`.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct ChunkElementContext {
+    encoding: ChunkElementEncoding,
+    chunk_byte_size: u64,
+}
+
+impl ChunkElementContext {
+    /// Creates a decoding context from `encoding` and the unfiltered `chunk_byte_size`.
+    pub const fn new(encoding: ChunkElementEncoding, chunk_byte_size: u64) -> Self {
+        Self {
+            encoding,
+            chunk_byte_size,
+        }
+    }
+
+    /// Returns the element encoding.
+    pub const fn encoding(self) -> ChunkElementEncoding {
+        self.encoding
+    }
+
+    /// Returns the unfiltered chunk size in bytes used for unfiltered elements.
+    pub const fn chunk_byte_size(self) -> u64 {
+        self.chunk_byte_size
+    }
+}
+
+/// The encoding of one element of a Fixed Array or an Extensible Array chunk index.
+///
+/// The two arrays encode an element the same way, and the specification defines the same client
+/// IDs for both.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct ChunkElementEncoding {
+    offsets: OffsetWidth,
+    client: ArrayClient,
+    stride: NonZeroU8,
+}
+
+impl ChunkElementEncoding {
+    /// Returns the encoding of an unfiltered chunk element for `offsets`.
+    pub const fn unfiltered(offsets: OffsetWidth) -> Self {
+        Self {
+            offsets,
+            client: ArrayClient::Chunks,
+            stride: address_stride(offsets),
+        }
+    }
+
+    /// Returns the encoding of a filtered chunk element for `offsets` and a
+    /// `chunk_size_len`-byte chunk size field.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`FormatError::InvalidChunkGeometry`] if `chunk_size_len` is not in `1..=8`.
+    pub fn filtered(offsets: OffsetWidth, chunk_size_len: u8) -> Result<Self, FormatError> {
+        if !(1..=MAX_CHUNK_SIZE_LEN).contains(&chunk_size_len) {
+            return Err(FormatError::InvalidChunkGeometry(
+                "filtered chunk size field width must be in 1..=8 bytes",
+            ));
+        }
+        Ok(Self {
+            offsets,
+            client: ArrayClient::FilteredChunks { chunk_size_len },
+            stride: address_stride(offsets).saturating_add(chunk_size_len + FILTER_MASK_LEN),
+        })
+    }
+
+    /// Derives the element encoding for chunks of `chunk_bytes` unfiltered bytes at `offsets`.
+    ///
+    /// For filtered chunks, selects one byte more than the fewest bytes needed for `chunk_bytes`,
+    /// capped at 8 bytes, matching layout message version 4 in "The Fixed Array Index" of the
+    /// [format specification, version 4.0][spec]. libhdf5 computes the same width in
+    /// `H5D_FARRAY_FILT_COMPUTE_CHUNK_SIZE_LEN` (`H5Dfarray.c`, HDF5 2.2.0).
+    ///
+    /// [spec]: https://support.hdfgroup.org/documentation/hdf5/latest/_f_m_t4.html#subsec_fmt4_appendixc_fixedarr
+    pub fn for_chunks(chunk_bytes: u64, offsets: OffsetWidth, has_filters: bool) -> Self {
+        if !has_filters {
+            return Self::unfiltered(offsets);
+        }
+        let chunk_size_len = filtered_chunk_size_len(chunk_bytes);
+        Self {
+            offsets,
+            client: ArrayClient::FilteredChunks { chunk_size_len },
+            stride: address_stride(offsets).saturating_add(chunk_size_len + FILTER_MASK_LEN),
+        }
+    }
+
+    /// Returns the address width in bytes.
+    pub const fn offsets(self) -> OffsetWidth {
+        self.offsets
+    }
+
+    /// Returns the encoded element width in bytes.
+    pub const fn stride(self) -> NonZeroU8 {
+        self.stride
+    }
+
+    /// Returns the encoded element width in bytes as a `usize`.
+    pub const fn element_size(self) -> usize {
+        self.stride.get() as usize
+    }
+
+    /// Returns the chunk size field width in bytes, or `0` for an unfiltered index.
+    pub const fn chunk_size_len(self) -> u8 {
+        match self.client {
+            ArrayClient::Chunks => 0,
+            ArrayClient::FilteredChunks { chunk_size_len } => chunk_size_len,
+        }
+    }
+
+    /// Returns the array client ID: `0` for unfiltered chunks and `1` for filtered chunks.
+    pub const fn client_id(self) -> u8 {
+        self.client.id()
+    }
+
+    /// Returns `true` if elements store chunk size and filter mask fields.
+    pub const fn is_filtered(self) -> bool {
+        matches!(self.client, ArrayClient::FilteredChunks { .. })
+    }
+
+    /// Returns whether the chunk size field of an element is wide enough for `stored_size`.
+    ///
+    /// An unfiltered index has no size field, and only a stored size of 0 fits it.
+    pub fn holds_stored_size(self, stored_size: u64) -> bool {
+        low_bytes(
+            &stored_size.to_le_bytes(),
+            usize::from(self.chunk_size_len()),
+        )
+        .is_some()
+    }
+
+    /// Creates a [`ChunkElementContext`] pairing this encoding with `chunk_byte_size`.
+    pub const fn decode_context(self, chunk_byte_size: u64) -> ChunkElementContext {
+        ChunkElementContext::new(self, chunk_byte_size)
+    }
+
+    /// Checks `element` against this encoding and prepares its wire bytes.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`FormatError::AddressTooLarge`] if an occupied address exceeds [`Self::offsets`],
+    /// [`FormatError::DefinedAddressIsUndefined`] if it equals the undefined address marker, or
+    /// [`FormatError::LengthTooLarge`] if the encoding is filtered and the chunk's stored size
+    /// exceeds [`Self::chunk_size_len`].
+    pub fn prepare(self, element: ChunkElement) -> Result<PreparedChunkElement, FormatError> {
+        PreparedChunkElement::new(self, element)
+    }
+
+    /// Checks that `record` fits the address and chunk size widths of this encoding.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`FormatError::AddressTooLarge`] if `record.address` exceeds [`Self::offsets`],
+    /// [`FormatError::DefinedAddressIsUndefined`] if it equals the undefined address marker, or
+    /// [`FormatError::LengthTooLarge`] if the encoding is filtered and `record.stored_size`
+    /// exceeds [`Self::chunk_size_len`].
+    pub fn require_record_fits(self, record: &ChunkRecord) -> Result<(), FormatError> {
+        DecodedStoredAddress::Defined(record.address).to_stored(self.offsets)?;
+        if let ArrayClient::FilteredChunks { chunk_size_len } = self.client {
+            low_bytes(
+                &record.stored_size.to_le_bytes(),
+                usize::from(chunk_size_len),
+            )
+            .ok_or(FormatError::LengthTooLarge {
+                length: record.stored_size,
+                length_size: chunk_size_len,
+            })?;
+        }
+        Ok(())
+    }
+
+    /// Returns an iterator over every slot in `bytes`, numbered from `first_slot`.
+    ///
+    /// If `bytes.len()` is not a multiple of [`Self::element_size`], the iterator yields
+    /// [`FormatError::TrailingMetadataBytes`] and stops.
+    pub fn elements<'a>(
+        self,
+        bytes: &'a [u8],
+        first_slot: u64,
+        chunk_byte_size: u64,
+    ) -> ChunkElementSequence<'a> {
+        ChunkElementSequence {
+            remaining: bytes,
+            frame_len: bytes.len(),
+            context: self.decode_context(chunk_byte_size),
+            next_slot: first_slot,
+        }
+    }
+
+    /// Returns an iterator over the occupied slots in `bytes`, numbered from `first_slot`.
+    ///
+    /// Skips [`ChunkElement::Unallocated`] slots and forwards any [`FormatError`] from
+    /// [`Self::elements`].
+    pub fn records<'a>(
+        self,
+        bytes: &'a [u8],
+        first_slot: u64,
+        chunk_byte_size: u64,
+    ) -> impl Iterator<Item = Result<(u64, ChunkRecord), FormatError>> + 'a {
+        self.elements(bytes, first_slot, chunk_byte_size)
+            .filter_map(|item| match item {
+                Ok((slot, ChunkElement::Occupied(record))) => Some(Ok((slot, record))),
+                Ok((_, ChunkElement::Unallocated)) => None,
+                Err(error) => Some(Err(error)),
+            })
+    }
+
+    pub(crate) fn from_header(
+        offsets: OffsetWidth,
+        client_id: u8,
+        entry_size: u8,
+    ) -> Result<Self, InvalidElementEncoding> {
+        Ok(match client_id {
+            CLIENT_CHUNKS => Self::unfiltered(offsets),
+            CLIENT_FILTERED_CHUNKS => Self {
+                offsets,
+                client: ArrayClient::FilteredChunks {
+                    chunk_size_len: entry_size
+                        .checked_sub(offsets.get() + FILTER_MASK_LEN)
+                        .filter(|&len| len <= MAX_CHUNK_SIZE_LEN)
+                        .ok_or(InvalidElementEncoding::EntrySize)?,
+                },
+                stride: NonZeroU8::new(entry_size).ok_or(InvalidElementEncoding::EntrySize)?,
+            },
+            id => return Err(InvalidElementEncoding::Client(id)),
+        })
+    }
+
+    pub(crate) const fn client(self) -> ArrayClient {
+        self.client
+    }
+
+    pub(crate) fn write_checked_element(self, output: &mut [u8], element: ChunkElement) {
+        let Self {
+            offsets,
+            client,
+            stride: _,
+        } = self;
+        let record = element.record();
+        let (address, fields) = output.split_at_mut(usize::from(offsets.get()));
+        let stored =
+            record.map_or_else(|| StoredAddress::undefined(offsets), |chunk| chunk.address);
+        address.copy_from_slice(&stored.get().to_le_bytes()[..address.len()]);
+        if let ArrayClient::FilteredChunks { chunk_size_len } = client {
+            let (size, mask) = fields.split_at_mut(usize::from(chunk_size_len));
+            size.copy_from_slice(
+                &record.map_or(0, |chunk| chunk.stored_size).to_le_bytes()[..size.len()],
+            );
+            mask.copy_from_slice(&record.map_or(0, |chunk| chunk.filter_mask).to_le_bytes());
+        }
+    }
+}
+
+/// A checked [`ChunkElement`] serialized in a fixed-size inline buffer for [`Encode`].
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct PreparedChunkElement {
+    bytes: [u8; MAX_ELEMENT_LEN],
+    length: NonZeroU8,
+}
+
+impl PreparedChunkElement {
+    /// Checks `element` against `encoding` and serializes its wire bytes.
+    ///
+    /// An unallocated slot encodes the undefined address, followed by zero bytes for the size and
+    /// filter mask of a filtered index.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`FormatError::AddressTooLarge`] if an occupied address exceeds
+    /// `encoding.offsets()`, [`FormatError::DefinedAddressIsUndefined`] if it equals the
+    /// undefined address marker, or [`FormatError::LengthTooLarge`] if `encoding` is filtered
+    /// and the chunk's stored size exceeds `encoding.chunk_size_len()`.
+    pub fn new(encoding: ChunkElementEncoding, element: ChunkElement) -> Result<Self, FormatError> {
+        if let ChunkElement::Occupied(record) = &element {
+            encoding.require_record_fits(record)?;
+        }
+        let mut prepared = Self {
+            bytes: [0; MAX_ELEMENT_LEN],
+            length: encoding.stride,
+        };
+        encoding.write_checked_element(
+            &mut prepared.bytes[..usize::from(encoding.stride.get())],
+            element,
+        );
+        Ok(prepared)
+    }
+
+    /// Returns the encoded element bytes.
+    pub fn as_bytes(&self) -> &[u8] {
+        let Self { bytes, length } = self;
+        &bytes[..usize::from(length.get())]
+    }
+}
+
+impl Encode for PreparedChunkElement {
+    type Error = UnexpectedEof;
+
+    fn encoded_len(&self) -> usize {
+        usize::from(self.length.get())
+    }
+
+    fn encode_into(&self, output: &mut [u8]) -> Result<usize, Self::Error> {
+        let bytes = self.as_bytes();
+        let available = output.len();
+        let target = output
+            .get_mut(..bytes.len())
+            .ok_or_else(|| UnexpectedEof::new(bytes.len(), available))?;
+        target.copy_from_slice(bytes);
+        Ok(bytes.len())
+    }
+}
+
+impl Sealed for PreparedChunkElement {}
+
+/// An iterator that decodes consecutive [`ChunkElement`] slots from a byte slice.
+///
+/// Created by [`ChunkElementEncoding::elements`]. Each item pairs a logical slot index with its
+/// decoded [`ChunkElement`]. If the slice length is not a multiple of the element stride, the
+/// iterator yields [`FormatError::TrailingMetadataBytes`] and stops.
+#[derive(Clone, Copy, Debug)]
+pub struct ChunkElementSequence<'a> {
+    remaining: &'a [u8],
+    frame_len: usize,
+    context: ChunkElementContext,
+    next_slot: u64,
+}
+
+impl Iterator for ChunkElementSequence<'_> {
+    type Item = Result<(u64, ChunkElement), FormatError>;
+
+    fn next(&mut self) -> Option<Self::Item> {
+        if self.remaining.is_empty() {
+            return None;
+        }
+        let stride = self.context.encoding.element_size();
+        if !self.remaining.len().is_multiple_of(stride) {
+            let consumed = self.frame_len - self.remaining.len() % stride;
+            self.remaining = &[];
+            return Some(Err(FormatError::TrailingMetadataBytes {
+                consumed,
+                frame_len: self.frame_len,
+            }));
+        }
+        let parsed = match ChunkElement::decode_prefix(self.remaining, self.context) {
+            Ok(parsed) => parsed,
+            Err(error) => {
+                self.remaining = &[];
+                return Some(Err(error));
+            }
+        };
+        let (element, consumed) = parsed.into_parts();
+        self.remaining = self.remaining.get(consumed..).unwrap_or_default();
+        let slot = self.next_slot;
+        self.next_slot = self.next_slot.wrapping_add(1);
+        Some(Ok((slot, element)))
+    }
 }
 
 /// The slots of a chunk index, and the chunk at each occupied one.
@@ -152,327 +630,6 @@ impl<'a> IndexSlots<'a> {
     }
 }
 
-/// The encoding of one element of a Fixed Array or an Extensible Array chunk index.
-///
-/// The two arrays encode an element the same way, and the specification defines the same client
-/// IDs for both.
-#[derive(Debug, Clone, Copy)]
-pub struct ChunkElementEncoding {
-    /// The width in bytes of the chunk size field of a filtered element, or 0 for an unfiltered
-    /// index.
-    pub(crate) chunk_size_bytes: usize,
-    /// The width in bytes of one element: the address, and for a filtered index the chunk size
-    /// and the 4-byte filter mask.
-    pub elem_size: usize,
-    /// The client ID the header and every block store: 1 for a filtered index and 0 for an
-    /// unfiltered one.
-    pub(crate) client_id: u8,
-}
-
-impl ChunkElementEncoding {
-    /// Returns whether the chunk size field of an element is wide enough for `stored_size`.
-    ///
-    /// An unfiltered index has no size field, and only a stored size of 0 fits it.
-    pub fn holds_stored_size(self, stored_size: u64) -> bool {
-        low_bytes(&stored_size.to_le_bytes(), self.chunk_size_bytes).is_some()
-    }
-}
-
-/// Returns the element encoding of an index over chunks of `chunk_bytes` bytes each before
-/// filtering.
-///
-/// `chunk_bytes` is the product of the chunk dimensions and the element size. The chunk size
-/// field of a filtered element is one byte wider than the fewest bytes that hold `chunk_bytes`,
-/// and at most 8 bytes wide, the width the specification gives for a dataset with a version 4
-/// layout message. libhdf5 computes the width in `H5D_FARRAY_FILT_COMPUTE_CHUNK_SIZE_LEN`
-/// (`H5Dfarray.c`, HDF5 2.2.0).
-///
-/// The width depends on `chunk_bytes` alone and not on the stored sizes, so an index of no
-/// chunks has the width its first chunk needs.
-pub fn chunk_element_encoding(
-    chunk_bytes: u64,
-    offset_size: OffsetWidth,
-    has_filters: bool,
-) -> ChunkElementEncoding {
-    let os = usize::from(offset_size.get());
-    let chunk_size_bytes: usize = if has_filters {
-        let log2_val = if chunk_bytes <= 1 {
-            0
-        } else {
-            63 - chunk_bytes.leading_zeros()
-        };
-        let len = 1 + ((log2_val + 8) / 8) as usize;
-        len.min(8)
-    } else {
-        0
-    };
-    ChunkElementEncoding {
-        chunk_size_bytes,
-        elem_size: if has_filters {
-            os + chunk_size_bytes + 4
-        } else {
-            os
-        },
-        client_id: u8::from(has_filters),
-    }
-}
-
-/// Appends the element of `chunk` to `buf`: the address, and for a filtered index the stored size
-/// in `chunk_size_bytes` bytes and the filter mask.
-///
-/// # Errors
-///
-/// Returns [`FormatError::Internal`] if the index is filtered and `chunk_size_bytes` is more than 8
-/// or the stored size does not fit `chunk_size_bytes` bytes. Returns
-/// [`FormatError::AddressTooLarge`] if the chunk address exceeds `offset_size`, or
-/// [`FormatError::DefinedAddressIsUndefined`] if it equals that width's undefined marker.
-pub(crate) fn write_chunk_element(
-    buf: &mut Vec<u8>,
-    chunk: &ChunkRecord,
-    offset_size: OffsetWidth,
-    has_filters: bool,
-    chunk_size_bytes: usize,
-) -> Result<(), FormatError> {
-    bytes::try_write_decoded_address(
-        buf,
-        DecodedStoredAddress::Defined(chunk.address),
-        offset_size,
-    )?;
-    if has_filters {
-        let stored_size = chunk.stored_size.to_le_bytes();
-        let low = low_bytes(&stored_size, chunk_size_bytes).ok_or_else(|| {
-            FormatError::Internal(format!(
-                "a chunk of {} bytes does not fit a {chunk_size_bytes}-byte chunk size field",
-                chunk.stored_size
-            ))
-        })?;
-        buf.extend_from_slice(low);
-        buf.extend_from_slice(&chunk.filter_mask.to_le_bytes());
-    }
-    Ok(())
-}
-
-/// Returns the low `field_bytes` bytes of `bytes`, or `None` if a byte above them is not zero or
-/// `field_bytes` is more than 8.
-fn low_bytes(bytes: &[u8; 8], field_bytes: usize) -> Option<&[u8]> {
-    let (low, high) = bytes.split_at_checked(field_bytes)?;
-    high.iter().all(|&byte| byte == 0).then_some(low)
-}
-
-/// Appends the element of a slot no chunk occupies to `buf`: the undefined address, and for a
-/// filtered index a zero size and a zero filter mask.
-pub(crate) fn write_undefined_element(
-    buf: &mut Vec<u8>,
-    offset_size: OffsetWidth,
-    has_filters: bool,
-    chunk_size_bytes: usize,
-) {
-    bytes::write_offset(buf, u64::MAX, offset_size);
-    if has_filters {
-        buf.resize(buf.len() + chunk_size_bytes, 0x00);
-        buf.extend_from_slice(&0u32.to_le_bytes());
-    }
-}
-
-/// The fields and the width of an element of a Fixed Array or an Extensible Array, as a reader
-/// parses them from the array's header.
-///
-/// [`ChunkElementEncoding`] is the encoding a writer chooses.
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub(crate) struct ElementEncoding {
-    offsets: OffsetWidth,
-    client: ArrayClient,
-    /// The width of an element in bytes: the address width for an unfiltered chunk, and the
-    /// header's entry size for a filtered one.
-    stride: NonZeroU8,
-}
-
-impl ElementEncoding {
-    /// Creates the encoding of an array whose header stores `client_id` and `entry_size`.
-    ///
-    /// An unfiltered element is the chunk address alone, whatever the entry size.
-    ///
-    /// # Errors
-    ///
-    /// Returns [`InvalidElementEncoding::Client`] if `client_id` is 2 or more, and
-    /// [`InvalidElementEncoding::EntrySize`] if a filtered entry size is shorter than an address and
-    /// a filter mask, or leaves a chunk size wider than 8 bytes.
-    pub(crate) fn new(
-        offsets: OffsetWidth,
-        client_id: u8,
-        entry_size: u8,
-    ) -> Result<Self, InvalidElementEncoding> {
-        Ok(match client_id {
-            CLIENT_CHUNKS => Self {
-                offsets,
-                client: ArrayClient::Chunks,
-                stride: address_stride(offsets),
-            },
-            CLIENT_FILTERED_CHUNKS => Self {
-                offsets,
-                client: ArrayClient::FilteredChunks {
-                    chunk_size_len: entry_size
-                        .checked_sub(offsets.get() + FILTER_MASK_LEN)
-                        .filter(|&len| len <= MAX_CHUNK_SIZE_LEN)
-                        .ok_or(InvalidElementEncoding::EntrySize)?,
-                },
-                stride: NonZeroU8::new(entry_size).ok_or(InvalidElementEncoding::EntrySize)?,
-            },
-            id => return Err(InvalidElementEncoding::Client(id)),
-        })
-    }
-
-    /// Encodes an occupied or unallocated slot into a fixed-size buffer.
-    ///
-    /// An unallocated filtered slot has zero size and mask fields. For an unfiltered slot,
-    /// only the address is encoded.
-    ///
-    /// # Errors
-    ///
-    /// Returns [`FormatError::AddressTooLarge`] if an address exceeds the offset width,
-    /// [`FormatError::DefinedAddressIsUndefined`] if a defined address equals the undefined
-    /// marker, or [`FormatError::LengthTooLarge`] if a filtered size exceeds its entry field.
-    pub(crate) fn encode(self, record: Option<ChunkRecord>) -> Result<EncodedElement, FormatError> {
-        if let Some(record) = &record {
-            self.require_record_fits(record)?;
-        }
-        let mut element = EncodedElement {
-            bytes: [0; MAX_ELEMENT_LEN],
-            length: self.stride,
-        };
-        self.write_element(
-            &mut element.bytes[..usize::from(self.stride.get())],
-            record.as_ref(),
-        );
-        Ok(element)
-    }
-
-    /// Checks the stored address and, for a filtered record, its stored size.
-    ///
-    /// # Errors
-    ///
-    /// Returns [`FormatError::AddressTooLarge`] if the address exceeds the offset width,
-    /// [`FormatError::DefinedAddressIsUndefined`] if the address equals the undefined marker,
-    /// or [`FormatError::LengthTooLarge`] if a filtered size exceeds its entry field.
-    pub(crate) fn require_record_fits(self, record: &ChunkRecord) -> Result<(), FormatError> {
-        DecodedStoredAddress::Defined(record.address).to_stored(self.offsets)?;
-        if let ArrayClient::FilteredChunks { chunk_size_len } = self.client {
-            low_bytes(
-                &record.stored_size.to_le_bytes(),
-                usize::from(chunk_size_len),
-            )
-            .ok_or(FormatError::LengthTooLarge {
-                length: record.stored_size,
-                length_size: chunk_size_len,
-            })?;
-        }
-        Ok(())
-    }
-
-    /// Writes one checked record, or an undefined address and zero fields for an unoccupied slot.
-    ///
-    /// The caller passes a slice of exactly one element's stride and checks any occupied record
-    /// with [`Self::require_record_fits`].
-    ///
-    /// # Panics
-    ///
-    /// Can panic if `output` has the wrong length.
-    pub(crate) fn write_element(self, output: &mut [u8], record: Option<&ChunkRecord>) {
-        let Self {
-            offsets,
-            client,
-            stride: _,
-        } = self;
-        let (address, fields) = output.split_at_mut(usize::from(offsets.get()));
-        let stored =
-            record.map_or_else(|| StoredAddress::undefined(offsets), |chunk| chunk.address);
-        address.copy_from_slice(&stored.get().to_le_bytes()[..address.len()]);
-        if let ArrayClient::FilteredChunks { chunk_size_len } = client {
-            let (size, mask) = fields.split_at_mut(usize::from(chunk_size_len));
-            size.copy_from_slice(
-                &record.map_or(0, |chunk| chunk.stored_size).to_le_bytes()[..size.len()],
-            );
-            mask.copy_from_slice(&record.map_or(0, |chunk| chunk.filter_mask).to_le_bytes());
-        }
-    }
-
-    pub(crate) const fn offsets(self) -> OffsetWidth {
-        self.offsets
-    }
-
-    pub(crate) const fn client(self) -> ArrayClient {
-        self.client
-    }
-
-    pub(crate) const fn stride(self) -> NonZeroU8 {
-        self.stride
-    }
-
-    /// Returns the slot and the record of each element in `bytes` that stores a chunk address,
-    /// with the first element in `first_slot`.
-    ///
-    /// Every element occupies [`Self::stride`] bytes, including one that stores the undefined
-    /// address. A record of an unfiltered chunk has `chunk_byte_size` as its stored size and a
-    /// filter mask of 0.
-    pub(crate) fn records<'a>(
-        self,
-        bytes: &'a [u8],
-        first_slot: u64,
-        chunk_byte_size: u64,
-    ) -> impl Iterator<Item = Result<(u64, ChunkRecord), FormatError>> + 'a {
-        bytes
-            .chunks_exact(usize::from(self.stride.get()))
-            .zip(first_slot..)
-            .filter_map(move |(element, slot)| {
-                self.record(element, chunk_byte_size)
-                    .map(|record| record.map(|record| (slot, record)))
-                    .transpose()
-            })
-    }
-
-    /// Parses `element`, or returns `None` if it stores the undefined address.
-    fn record(
-        self,
-        element: &[u8],
-        chunk_byte_size: u64,
-    ) -> Result<Option<ChunkRecord>, FormatError> {
-        let mut cursor = bytes::ByteCursor::new(element);
-        let DecodedStoredAddress::Defined(address) = cursor.decoded_address(self.offsets)? else {
-            return Ok(None);
-        };
-        Ok(Some(match self.client {
-            ArrayClient::Chunks => ChunkRecord {
-                address,
-                stored_size: chunk_byte_size,
-                filter_mask: 0,
-            },
-            ArrayClient::FilteredChunks { chunk_size_len } => ChunkRecord {
-                address,
-                stored_size: cursor.uint(usize::from(chunk_size_len))?,
-                filter_mask: cursor.u32()?,
-            },
-        }))
-    }
-}
-
-/// The checked bytes of one array entry, excluding unused buffer capacity.
-pub(crate) struct EncodedElement {
-    bytes: [u8; MAX_ELEMENT_LEN],
-    length: NonZeroU8,
-}
-
-impl EncodedElement {
-    pub(crate) fn as_bytes(&self) -> &[u8] {
-        let Self { bytes, length } = self;
-        &bytes[..usize::from(length.get())]
-    }
-}
-
-// "The Fixed Array Index", format specification version 4.0, defines the address, variable
-// size, and mask of a filtered entry for layout version 4.
-const MAX_ELEMENT_LEN: usize =
-    OffsetWidth::Eight.get() as usize + MAX_CHUNK_SIZE_LEN as usize + FILTER_MASK_LEN as usize;
-
 /// The client of a Fixed Array or an Extensible Array, the "Client ID" field of its header and of
 /// its blocks.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -495,7 +652,7 @@ impl ArrayClient {
     }
 }
 
-/// The field of an array header that [`ElementEncoding::new`] rejects.
+/// The field of an array header that [`ChunkElementEncoding::from_header`] rejects.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub(crate) enum InvalidElementEncoding {
     /// A reserved client ID, 2 or more.
@@ -518,7 +675,22 @@ pub(crate) const fn page_bit_mask(page: u64) -> u8 {
     FIRST_PAGE_BIT >> (page % 8)
 }
 
-const FIRST_PAGE_BIT: u8 = 0x80;
+// `H5D_FARRAY_FILT_COMPUTE_CHUNK_SIZE_LEN` (`H5Dfarray.c`, HDF5 2.2.0) chooses one byte more than
+// the fewest bytes holding `chunk_bytes`, capped at 8 bytes.
+fn filtered_chunk_size_len(chunk_bytes: u64) -> u8 {
+    let log2_val = if chunk_bytes <= 1 {
+        0
+    } else {
+        63 - chunk_bytes.leading_zeros()
+    };
+    let len = (1 + (log2_val + 8) / 8).min(u32::from(MAX_CHUNK_SIZE_LEN));
+    u8::try_from(len).unwrap_or(MAX_CHUNK_SIZE_LEN)
+}
+
+fn low_bytes(bytes: &[u8; 8], field_bytes: usize) -> Option<&[u8]> {
+    let (low, high) = bytes.split_at_checked(field_bytes)?;
+    high.iter().all(|&byte| byte == 0).then_some(low)
+}
 
 const fn address_stride(offsets: OffsetWidth) -> NonZeroU8 {
     match offsets {
@@ -527,6 +699,13 @@ const fn address_stride(offsets: OffsetWidth) -> NonZeroU8 {
         OffsetWidth::Eight => const { NonZeroU8::new(OffsetWidth::Eight.get()).unwrap() },
     }
 }
+
+// "The Fixed Array Index", format specification version 4.0, defines the address, variable
+// size, and mask of a filtered entry for layout version 4.
+const MAX_ELEMENT_LEN: usize =
+    OffsetWidth::Eight.get() as usize + MAX_CHUNK_SIZE_LEN as usize + FILTER_MASK_LEN as usize;
+
+const FIRST_PAGE_BIT: u8 = 0x80;
 
 // The client IDs and the element fields are defined in "The Fixed Array Index" and "The Extensible
 // Array Index" of the format specification, version 4.0.
@@ -634,36 +813,5 @@ mod tests {
             panic!("expected Internal, got {err:?}");
         };
         assert_eq!(detail, expected);
-    }
-
-    #[rstest]
-    #[case::a_size_past_the_field(1 << 16, 2)]
-    #[case::a_field_past_8_bytes(8, 9)]
-    fn a_stored_size_that_does_not_fit_its_field_is_an_error(
-        #[case] stored_size: u64,
-        #[case] chunk_size_bytes: usize,
-    ) {
-        let chunk = ChunkRecord {
-            stored_size,
-            ..record(0x100)
-        };
-        let err = write_chunk_element(
-            &mut Vec::new(),
-            &chunk,
-            OffsetWidth::Eight,
-            true,
-            chunk_size_bytes,
-        )
-        .unwrap_err();
-        let FormatError::Internal(detail) = &err else {
-            panic!("expected Internal, got {err:?}");
-        };
-        assert_eq!(
-            detail,
-            &format!(
-                "a chunk of {stored_size} bytes does not fit a {chunk_size_bytes}-byte chunk size \
-                 field"
-            )
-        );
     }
 }

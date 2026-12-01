@@ -680,15 +680,16 @@ pub fn split_into_chunks(
 /// dimensions and the element size.
 ///
 /// One derivation, shared by everything that has to size a chunk-index element
-/// ([`chunk_element_encoding`](hdf5_pure_format::__private::chunk_element_encoding)): the
-/// buffered builder, the verbatim planner,
-/// and the in-place append's index rebuild. Each of those holds the geometry in
+/// ([`ChunkElementEncoding::for_chunks`][for_chunks]): the buffered builder, the verbatim
+/// planner, and the in-place append's index rebuild. Each of those holds the geometry in
 /// a different shape (`u32` dimensions from a set, `u64` from a plan), and a
 /// second copy of this product is how one of them ends up declaring a width the
 /// others do not write.
 ///
 /// The product saturates so that a malformed geometry cannot wrap into a small, plausible
 /// width.
+///
+/// [for_chunks]: hdf5_pure_format::__private::ChunkElementEncoding::for_chunks
 pub(crate) fn full_chunk_bytes(
     chunk_dims: impl IntoIterator<Item = u64>,
     element_size: NonZeroUsize,
@@ -1540,7 +1541,7 @@ pub(crate) fn plan_index_slots(
     } else {
         &scratch
     };
-    let encoding = hdf5_pure_format::__private::chunk_element_encoding(
+    let encoding = hdf5_pure_format::__private::ChunkElementEncoding::for_chunks(
         chunk_bytes,
         widths.offsets,
         has_filters,
@@ -1580,7 +1581,7 @@ pub(crate) fn plan_index_slots(
     };
     let unused_bytes = allocated
         .saturating_sub(num_chunks as u64)
-        .saturating_mul(encoding.elem_size as u64);
+        .saturating_mul(encoding.element_size() as u64);
     if unused_bytes > MAX_UNUSED_INDEX_BYTES {
         return Err(unused_index_error(
             widths,
@@ -2562,8 +2563,11 @@ fn check_chunks_fit_index(
     if !has_filters {
         return Ok(());
     }
-    let encoding =
-        hdf5_pure_format::__private::chunk_element_encoding(chunk_bytes, widths.offsets, true);
+    let encoding = hdf5_pure_format::__private::ChunkElementEncoding::for_chunks(
+        chunk_bytes,
+        widths.offsets,
+        true,
+    );
     match meta
         .iter()
         .enumerate()

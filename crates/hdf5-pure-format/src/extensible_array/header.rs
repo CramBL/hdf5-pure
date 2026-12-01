@@ -11,7 +11,7 @@ use super::statistics::ExtensibleArrayStats;
 use crate::address::{BaseAddress, BaseAddressExt, StoredAddress};
 use crate::bytes;
 use crate::checksum;
-use crate::chunk_record::{ArrayClient, ElementEncoding, InvalidElementEncoding};
+use crate::chunk_record::{ArrayClient, ChunkElementEncoding, InvalidElementEncoding};
 use crate::codec::Decode;
 use crate::convert::Narrow;
 use crate::error::FormatError;
@@ -150,7 +150,7 @@ impl ExtensibleArray {
 /// [spec]: https://support.hdfgroup.org/documentation/hdf5/latest/_f_m_t4.html#subsec_fmt4_appendixc_extarr
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct ExtensibleArrayHeader {
-    encoding: ElementEncoding,
+    encoding: ChunkElementEncoding,
     element_size: u8,
     creation: ExtensibleArrayCreationParameters,
     stored_statistics: ExtensibleArrayStats,
@@ -338,17 +338,11 @@ impl<'input> Decode<'input> for ExtensibleArrayHeader {
         }
         checksum::verify_trailing(header)?;
 
-        let encoding =
-            ElementEncoding::new(widths.offsets, client_id, element_size).map_err(|error| {
-                match error {
-                    InvalidElementEncoding::Client(id) => {
-                        FormatError::InvalidExtensibleArrayClient(id)
-                    }
-                    InvalidElementEncoding::EntrySize => {
-                        FormatError::InvalidExtensibleArrayGeometry
-                    }
-                }
-            })?;
+        let encoding = ChunkElementEncoding::from_header(widths.offsets, client_id, element_size)
+            .map_err(|error| match error {
+            InvalidElementEncoding::Client(id) => FormatError::InvalidExtensibleArrayClient(id),
+            InvalidElementEncoding::EntrySize => FormatError::InvalidExtensibleArrayGeometry,
+        })?;
         let creation = ExtensibleArrayCreationParameters::from_fields([
             max_index_bits,
             inline_elements,

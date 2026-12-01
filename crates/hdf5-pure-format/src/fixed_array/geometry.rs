@@ -1,6 +1,6 @@
 use super::data_block;
 use super::framing::CHECKSUM_LEN;
-use crate::chunk_record::ElementEncoding;
+use crate::chunk_record::ChunkElementEncoding;
 use crate::chunk_record::InvalidElementEncoding;
 use crate::error::FormatError;
 use crate::width::OffsetWidth;
@@ -8,7 +8,7 @@ use crate::width::OffsetWidth;
 /// The element encoding, the entry count, and the paging of a Fixed Array, which its header fixes.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub(super) struct Geometry {
-    encoding: ElementEncoding,
+    encoding: ChunkElementEncoding,
     /// The number of elements in the array, the maximum number of entries the header stores.
     entries: u64,
     page_bits: u8,
@@ -18,7 +18,7 @@ pub(super) struct Geometry {
 
 impl Geometry {
     pub(super) fn new(
-        encoding: ElementEncoding,
+        encoding: ChunkElementEncoding,
         entries: u64,
         page_bits: u8,
     ) -> Result<Self, FormatError> {
@@ -36,7 +36,7 @@ impl Geometry {
         })
     }
 
-    pub(super) const fn encoding(&self) -> ElementEncoding {
+    pub(super) const fn encoding(&self) -> ChunkElementEncoding {
         self.encoding
     }
 
@@ -79,8 +79,8 @@ pub(super) fn element_encoding(
     offsets: OffsetWidth,
     client: u8,
     entry_size: u8,
-) -> Result<ElementEncoding, FormatError> {
-    ElementEncoding::new(offsets, client, entry_size).map_err(|error| match error {
+) -> Result<ChunkElementEncoding, FormatError> {
+    ChunkElementEncoding::from_header(offsets, client, entry_size).map_err(|error| match error {
         InvalidElementEncoding::Client(client) => FormatError::InvalidFixedArrayClient(client),
         InvalidElementEncoding::EntrySize => FormatError::InvalidFixedArrayGeometry,
     })

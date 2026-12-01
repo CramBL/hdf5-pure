@@ -3,7 +3,7 @@ use super::block;
 use super::plan::INDEX_BLOCK;
 use crate::address::StoredAddress;
 use crate::bytes::UnexpectedEof;
-use crate::chunk_record::{ArrayClient, ElementEncoding, InvalidElementEncoding};
+use crate::chunk_record::{ArrayClient, ChunkElementEncoding, InvalidElementEncoding};
 use crate::codec::{Encode, Sealed};
 use crate::error::FormatError;
 use crate::extensible_array::block::VERSION;
@@ -122,7 +122,7 @@ impl ExtensibleArrayPlacement<'_> {
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 struct HeaderFields {
-    elements: ElementEncoding,
+    elements: ChunkElementEncoding,
     creation: ExtensibleArrayCreationParameters,
     lengths: LengthWidth,
 }
@@ -220,13 +220,15 @@ pub(super) fn check_elements(
     offsets: OffsetWidth,
     client_id: u8,
     element_size: u8,
-) -> Result<ElementEncoding, FormatError> {
+) -> Result<ChunkElementEncoding, FormatError> {
     let elements =
-        ElementEncoding::new(offsets, client_id, element_size).map_err(|error| match error {
-            InvalidElementEncoding::Client(client) => {
-                FormatError::InvalidExtensibleArrayClient(client)
+        ChunkElementEncoding::from_header(offsets, client_id, element_size).map_err(|error| {
+            match error {
+                InvalidElementEncoding::Client(client) => {
+                    FormatError::InvalidExtensibleArrayClient(client)
+                }
+                InvalidElementEncoding::EntrySize => FormatError::InvalidExtensibleArrayGeometry,
             }
-            InvalidElementEncoding::EntrySize => FormatError::InvalidExtensibleArrayGeometry,
         })?;
     let size_is_valid = match elements.client() {
         ArrayClient::Chunks => elements.stride().get() == element_size,

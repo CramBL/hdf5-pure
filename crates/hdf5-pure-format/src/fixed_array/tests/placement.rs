@@ -316,10 +316,10 @@ fn emission_preserves_filtered_size_errors() {
         .unwrap();
     assert_eq!(
         placement.serialize_blocks(&slots).unwrap_err(),
-        FormatError::Internal(alloc::format!(
-            "a chunk of {} bytes does not fit a 2-byte chunk size field",
-            65_536
-        ))
+        FormatError::LengthTooLarge {
+            length: 65_536,
+            length_size: 2,
+        }
     );
 }
 

@@ -1,6 +1,7 @@
 use super::FixedArrayPlacement;
 use crate::bytes;
 use crate::checksum::JenkinsLookup3;
+use crate::chunk_record::ChunkElement;
 use crate::convert::Narrow;
 use crate::error::FormatError;
 use crate::fixed_array::data_block;
@@ -81,7 +82,7 @@ impl FixedArrayPlacement {
                 paging.pages().div_ceil(u64::from(u8::BITS)),
             )?,
             None => {
-                let element = geometry.encoding().encode(None)?;
+                let element = geometry.encoding().prepare(ChunkElement::Unallocated)?;
                 emit::emit_repeated(
                     &mut write,
                     Some(&mut checksum),

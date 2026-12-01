@@ -49,7 +49,6 @@ use crate::width::FormatWidths;
 pub struct ExtensibleArrayPlan {
     creation: ExtensibleArrayCreationParameters,
     widths: FormatWidths,
-    encoding: ChunkElementEncoding,
     layout: Layout,
     blocks: Vec<ExtensibleArrayBlock>,
     stats: ExtensibleArrayStats,
@@ -80,8 +79,7 @@ impl ExtensibleArrayPlan {
         widths: FormatWidths,
         filtered: bool,
     ) -> Result<Self, FormatError> {
-        let (encoding, layout) =
-            occupancy::element_layout(creation, chunk_bytes, widths, filtered)?;
+        let layout = occupancy::element_layout(creation, chunk_bytes, widths, filtered);
         let mut blocks = vec_blocks(layout, widths)?;
         let mut stats = ExtensibleArrayStats::empty(layout, num_slots);
         occupancy::visit_regions(layout, occupancy, num_slots, |region| {
@@ -139,7 +137,6 @@ impl ExtensibleArrayPlan {
         Ok(Self {
             creation,
             widths,
-            encoding,
             layout,
             blocks,
             stats,
@@ -157,7 +154,7 @@ impl ExtensibleArrayPlan {
     }
     /// Returns the chunk element field widths and client ID.
     pub fn element_encoding(&self) -> ChunkElementEncoding {
-        self.encoding
+        self.layout.encoding()
     }
     /// Derives the complete direct and secondary block tables from the creation geometry.
     ///

@@ -2,8 +2,10 @@ use alloc::vec::Vec;
 use core::num::NonZeroUsize;
 
 use crate::checksum::JenkinsLookup3;
+use crate::chunk_record::ChunkElement;
+use crate::chunk_record::ChunkElementEncoding;
 use crate::chunk_record::ChunkRecord;
-use crate::chunk_record::ElementEncoding;
+use crate::codec::Encode;
 use crate::convert::Narrow;
 use crate::error::FormatError;
 
@@ -25,10 +27,10 @@ pub(super) fn output_buffer(length: u64) -> Result<Vec<u8>, FormatError> {
 pub(super) fn emit_records<E: From<FormatError>>(
     write: &mut impl FnMut(&[u8]) -> Result<(), E>,
     checksum: &mut JenkinsLookup3,
-    encoding: ElementEncoding,
+    encoding: ChunkElementEncoding,
     records: &[Option<ChunkRecord>],
 ) -> Result<(), E> {
-    let stride = usize::from(encoding.stride().get());
+    let stride = encoding.element_size();
     let mut scratch = [0; EMISSION_SCRATCH_LEN];
     let maximum = scratch.len() / stride;
     if maximum == 0 {
@@ -37,7 +39,10 @@ pub(super) fn emit_records<E: From<FormatError>>(
     for records in records.chunks(maximum) {
         let length = records.len() * stride;
         for (bytes, &record) in scratch[..length].chunks_exact_mut(stride).zip(records) {
-            bytes.copy_from_slice(encoding.encode(record)?.as_bytes());
+            encoding
+                .prepare(ChunkElement::from_record(record))?
+                .encode_into(bytes)
+                .map_err(FormatError::from)?;
         }
         checksum.update(&scratch[..length])?;
         write(&scratch[..length])?;
