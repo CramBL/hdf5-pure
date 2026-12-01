@@ -4,10 +4,10 @@ use hdf5_pure_core::{
 };
 use hdf5_pure_format::__private as format;
 use hdf5_pure_format::__private::{
-    BorrowedBody, ChunkIndexInfo, ChunkedLayoutFlags, DataLayout, Dataspace, DataspaceRecord,
+    BorrowedBody, ChunkIndexV4, ChunkedLayoutFlags, DataLayout, Dataspace, DataspaceRecord,
     DataspaceType, EA_CLIENT_ID_UNFILTERED, ExtensibleArrayBlockWriter,
     ExtensibleArrayCreationParameters, FilteredSingleChunk, FormatWidths, FractalHeapHeader,
-    LayoutVersion, LinkMessage, LinkTarget, MessageRecordLayout,
+    LayoutVersion, LinkMessage, LinkTarget, MessageRecordLayout, PreparedDataLayout,
 };
 use rstest::rstest;
 use test_util::bytes::push_uint;
@@ -455,19 +455,22 @@ fn contiguous_layout_fields_use_independent_widths(
     let mut expected = vec![data_layout::VERSION_FOUR, data_layout::CONTIGUOUS_CLASS];
     expected.extend_from_slice(&address.to_le_bytes()[..usize::from(offsets.get())]);
     expected.extend_from_slice(&size.to_le_bytes()[..usize::from(lengths.get())]);
+    let widths = FormatWidths { offsets, lengths };
     assert_eq!(
-        DataLayout::encode_contiguous(
+        PreparedDataLayout::contiguous(
             LayoutVersion::Four,
-            StoredAddress::new(address),
+            Some(StoredAddress::new(address)),
             size,
-            offsets,
-            lengths
+            widths,
         )
-        .unwrap(),
+        .unwrap()
+        .to_bytes(),
         expected,
     );
     assert_eq!(
-        DataLayout::parse_with_widths(&expected, FormatWidths { offsets, lengths }).unwrap(),
+        DataLayout::decode_frame(&expected, widths)
+            .unwrap()
+            .into_layout(),
         DataLayout::Contiguous {
             address: Some(StoredAddress::new(address)),
             size
@@ -488,12 +491,11 @@ fn contiguous_layout_rejects_unrepresentable_fields(
     #[case] expected: FormatError,
 ) {
     assert_eq!(
-        DataLayout::encode_contiguous(
+        PreparedDataLayout::contiguous(
             LayoutVersion::Four,
-            StoredAddress::new(address),
+            Some(StoredAddress::new(address)),
             size,
-            offsets,
-            lengths
+            FormatWidths { offsets, lengths },
         )
         .unwrap_err(),
         expected,
@@ -511,19 +513,17 @@ fn unallocated_contiguous_layouts_encode_the_selected_undefined_address(
     let mut expected = vec![data_layout::VERSION_FOUR, data_layout::CONTIGUOUS_CLASS];
     expected.resize(2 + usize::from(offsets.get()), 0xff);
     expected.resize(expected.len() + usize::from(lengths.get()), 0);
+    let widths = FormatWidths { offsets, lengths };
     assert_eq!(
-        DataLayout::encode_contiguous(
-            LayoutVersion::Four,
-            StoredAddress::new(u64::MAX),
-            0,
-            offsets,
-            lengths
-        )
-        .unwrap(),
+        PreparedDataLayout::contiguous(LayoutVersion::Four, None, 0, widths)
+            .unwrap()
+            .to_bytes(),
         expected,
     );
     assert_eq!(
-        DataLayout::parse_with_widths(&expected, FormatWidths { offsets, lengths }).unwrap(),
+        DataLayout::decode_frame(&expected, widths)
+            .unwrap()
+            .into_layout(),
         DataLayout::Contiguous {
             address: None,
             size: 0
@@ -539,19 +539,21 @@ fn filtered_single_chunk_layouts_reject_unrepresentable_sizes(
     #[case] filtered_size: u64,
 ) {
     assert_eq!(
-        DataLayout::encode_chunked(
+        PreparedDataLayout::chunked(
             ChunkedLayoutFlags::NONE,
             &[4],
             4,
-            ChunkIndexInfo::SingleChunk {
+            ChunkIndexV4::SingleChunk {
                 filtered: Some(FilteredSingleChunk {
                     filtered_size,
                     filter_mask: 0
-                })
+                }),
+                address: Some(StoredAddress::new(32)),
             },
-            StoredAddress::new(32),
-            OffsetWidth::Eight,
-            lengths,
+            FormatWidths {
+                offsets: OffsetWidth::Eight,
+                lengths,
+            },
         )
         .unwrap_err(),
         FormatError::LengthTooLarge {

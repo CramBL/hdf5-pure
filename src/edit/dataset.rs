@@ -13,6 +13,7 @@ use hdf5_pure_core::__private::NonZeroByteLength;
 use hdf5_pure_core::AddressRange;
 use hdf5_pure_format::__private::ChunkRecord;
 use hdf5_pure_format::__private::ChunkedGeometry;
+use hdf5_pure_format::__private::DataLayoutInspection;
 use hdf5_pure_format::__private::DataspaceRecord;
 use hdf5_pure_format::__private::DecodedDatatype;
 use hdf5_pure_format::__private::IndexSlots;
@@ -345,11 +346,11 @@ impl WriteEngine {
                 bytes: source,
             })),
             1 => {
-                let layout = match DataLayout::parse_with_widths(&region[lb..le], widths) {
+                let layout = match DataLayout::decode_prefix(&region[lb..le], widths) {
                     Err(FormatError::UnexpectedEof { .. }) => {
                         return Err(Error::EditUnsupported("malformed contiguous data layout"));
                     }
-                    result => result?,
+                    result => result?.into_value().into_layout(),
                 };
                 let DataLayout::Contiguous {
                     address: data_addr,
@@ -397,7 +398,9 @@ impl WriteEngine {
                 }))
             }
             2 => {
-                let dl = DataLayout::parse_with_widths(&region[lb..le], widths)?;
+                let dl = DataLayout::decode_prefix(&region[lb..le], widths)?
+                    .into_value()
+                    .into_layout();
                 let DataLayout::Chunked { index, flags, .. } = dl else {
                     return Err(Error::EditUnsupported("dataset is not chunked"));
                 };
@@ -566,7 +569,14 @@ impl WriteEngine {
         let decoded = DecodedDatatype::from_record(&region[dt_b..dt_e])?;
         let record = DataspaceRecord::decode(dataspace.body_with_origin(), widths.lengths)?;
         let disk_ds = record.shape();
-        let dl = DataLayout::parse_with_widths(&region[lb..le], widths)?;
+        let dl = match DataLayout::inspect_prefix(&region[lb..le], widths)? {
+            DataLayoutInspection::Complete(parsed) => parsed.into_value().into_layout(),
+            DataLayoutInspection::VirtualHeader(_) => {
+                return Err(Error::AppendUnsupported(
+                    "append requires a chunked dataset",
+                ));
+            }
+        };
 
         let DataLayout::Chunked { index, flags, .. } = &dl else {
             return Err(Error::AppendUnsupported(

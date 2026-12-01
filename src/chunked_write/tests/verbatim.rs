@@ -100,7 +100,9 @@ fn prepared_verbatim_chunks_retain_records_and_shared_array_geometry(
         chunk_dimensions: dims,
         index,
         ..
-    } = DataLayout::parse(&message, 8, 8).unwrap()
+    } = DataLayout::decode_frame(&message, crate::file_writer::WIDTHS)
+        .unwrap()
+        .into_layout()
     else {
         panic!("expected a chunked layout");
     };
@@ -271,7 +273,9 @@ fn verbatim_preparation_checks_stored_dimension_widths(
             .to_bytes();
         let DataLayout::Chunked {
             chunk_dimensions, ..
-        } = DataLayout::parse(&message, 8, 8).unwrap()
+        } = DataLayout::decode_frame(&message, crate::file_writer::WIDTHS)
+            .unwrap()
+            .into_layout()
         else {
             panic!("expected a chunked layout");
         };

@@ -5406,7 +5406,10 @@ fn append_reuse_live_extents(file: &File, bytes: &[u8]) -> Vec<AddressRange<Phys
                 ..
             },
         ..
-    } = DataLayout::parse_with_widths(&layout.data, widths).unwrap()
+    } = DataLayout::decode_prefix(&layout.data, widths)
+        .unwrap()
+        .into_value()
+        .into_layout()
     else {
         panic!("expected an allocated Extensible Array index")
     };

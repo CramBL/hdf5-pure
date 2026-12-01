@@ -6,6 +6,7 @@ use std::path::Path;
 
 use hdf5_pure_core::__private::FileRange;
 use hdf5_pure_core::__private::FileRegion;
+use hdf5_pure_format::__private::ChunkIndexFields;
 use hdf5_pure_format::__private::ExtensibleArrayCreationParameters;
 use hdf5_pure_format::__private::ExtensibleArraySuperBlockRef;
 use rstest::rstest;
@@ -645,10 +646,14 @@ fn compact_geometry(path: &Path) {
                 .map(|message| (at, message.data))
         })
         .unwrap();
-    let (_, pointer) =
-        DataLayout::parse_with_ea_address(&layout, FormatWidths::from_sizes(8, 8).unwrap())
-            .unwrap();
-    let pointer = pointer.unwrap();
+    let (_, fields) = DataLayout::decode_prefix(&layout, FormatWidths::from_sizes(8, 8).unwrap())
+        .unwrap()
+        .into_value()
+        .into_parts();
+    let Some(ChunkIndexFields::ExtensibleArray(field)) = fields else {
+        panic!("expected Extensible Array address field");
+    };
+    let pointer = field.range();
     let parameters = ExtensibleArrayCreationParameters::parse(&[32, 1, 2, 1, 1])
         .unwrap()
         .encode();

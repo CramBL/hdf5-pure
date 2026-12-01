@@ -5654,7 +5654,9 @@ mod tests {
         .unwrap();
         let mut file_data = vec![0u8; 0x1000];
         file_data.extend_from_slice(&built.data_bytes);
-        let layout = DataLayout::parse(&built.layout_message, 8, 8).unwrap();
+        let layout = DataLayout::decode_frame(&built.layout_message, crate::file_writer::WIDTHS)
+            .unwrap()
+            .into_layout();
         let dataspace = Dataspace::simple(vec![elements], maxshape).unwrap();
         assert_eq!(
             assert_chunked_streams_match(&file_data, &layout, &dataspace, &make_f64_type(), None),
@@ -6212,7 +6214,10 @@ mod tests {
         let mut file_data = vec![0u8; base + written.data_bytes.len()];
         file_data[base..].copy_from_slice(&written.data_bytes);
 
-        let written_layout = DataLayout::parse(&written.layout_message, 8, 8).unwrap();
+        let written_layout =
+            DataLayout::decode_frame(&written.layout_message, crate::file_writer::WIDTHS)
+                .unwrap()
+                .into_layout();
         let DataLayout::Chunked {
             chunk_dimensions,
             index,

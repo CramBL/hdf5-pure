@@ -453,7 +453,9 @@ fn scan_parsed_header<S: OriginalSource + ?Sized>(
                 require_dense_reference_widths(src, &message.data, widths, &resolver)?;
             }
             MessageType::DATA_LAYOUT => {
-                layout = DataLayout::parse_with_widths(&message.data, widths).ok();
+                layout = DataLayout::decode_prefix(&message.data, widths)
+                    .ok()
+                    .map(|parsed| parsed.into_value().into_layout());
             }
             _ => {}
         }
@@ -736,9 +738,10 @@ fn scan_object<S: OriginalSource + ?Sized>(
     let Some(slots) = element_slots(&dt) else {
         return Ok(out);
     };
-    let Ok(dl) = DataLayout::parse_with_widths(layout_body, widths) else {
+    let Ok(parsed) = DataLayout::decode_prefix(layout_body, widths) else {
         return Ok(out);
     };
+    let dl = parsed.into_value().into_layout();
     match dl {
         DataLayout::Contiguous {
             address: Some(a),

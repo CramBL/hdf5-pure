@@ -49,6 +49,7 @@ use hdf5_pure::{
 use hdf5_pure_core::__private::{BaseAddressExt, StoredAddressExt};
 use hdf5_pure_core::{BaseAddress, PhysicalAddress, SuperblockStatus};
 use hdf5_pure_format::__private::AccessMode;
+use hdf5_pure_format::__private::ChunkIndexFields;
 use hdf5_pure_format::__private::ChunkIndexLayout;
 use hdf5_pure_format::__private::DataLayout;
 use hdf5_pure_format::__private::DecodedDatatype;
@@ -533,7 +534,10 @@ fn assert_resource_index_unallocated(path: &Path) {
             .find(|message| {
                 message.msg_type == ParsedMessageType::DATA_LAYOUT
                     && matches!(
-                        DataLayout::parse_with_widths(&message.data, widths).unwrap(),
+                        DataLayout::decode_prefix(&message.data, widths)
+                            .unwrap()
+                            .into_value()
+                            .into_layout(),
                         DataLayout::Chunked {
                             index: ChunkIndexLayout::ExtensibleArray { .. },
                             ..
@@ -545,7 +549,10 @@ fn assert_resource_index_unallocated(path: &Path) {
         .collect::<Vec<_>>();
     assert_eq!(candidates.len(), 1);
     let (_, layout) = candidates.pop().unwrap();
-    let (original, pointer) = DataLayout::parse_with_ea_address(&layout, widths).unwrap();
+    let (original, fields) = DataLayout::decode_prefix(&layout, widths)
+        .unwrap()
+        .into_value()
+        .into_parts();
     assert!(matches!(
         original,
         DataLayout::Chunked {
@@ -553,7 +560,10 @@ fn assert_resource_index_unallocated(path: &Path) {
             ..
         }
     ));
-    assert_eq!(&layout[pointer.unwrap()], &[u8::MAX; 8]);
+    let Some(ChunkIndexFields::ExtensibleArray(field)) = fields else {
+        panic!("expected Extensible Array address field");
+    };
+    assert_eq!(&layout[field.range()], &[u8::MAX; 8]);
 }
 
 #[rstest]

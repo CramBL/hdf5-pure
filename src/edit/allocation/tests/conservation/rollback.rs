@@ -4,6 +4,7 @@ use std::fs;
 use std::io::ErrorKind;
 use std::path::Path;
 
+use hdf5_pure_format::__private::ChunkIndexFields;
 use rstest::rstest;
 use test_util::allocation_oracle::AllocationKind;
 use test_util::data_layout;
@@ -382,17 +383,28 @@ fn fixture(path: &Path, paged: bool, deferred: bool, encoding: Encoding) {
                     .find(|message| {
                         message.msg_type == MessageType::DATA_LAYOUT
                             && matches!(
-                                DataLayout::parse(&message.data, 8, 8).unwrap(),
+                                DataLayout::decode_prefix(
+                                    &message.data,
+                                    FormatWidths::from_sizes(8, 8).unwrap(),
+                                )
+                                .unwrap()
+                                .into_value()
+                                .into_layout(),
                                 DataLayout::Chunked { .. }
                             )
                     })
                     .map(|message| (at, message.data))
             })
             .unwrap();
-        let (_, pointer) =
-            DataLayout::parse_with_ea_address(&layout, FormatWidths::from_sizes(8, 8).unwrap())
-                .unwrap();
-        layout[pointer.unwrap()].fill(u8::MAX);
+        let (_, fields) =
+            DataLayout::decode_prefix(&layout, FormatWidths::from_sizes(8, 8).unwrap())
+                .unwrap()
+                .into_value()
+                .into_parts();
+        let Some(ChunkIndexFields::ExtensibleArray(field)) = fields else {
+            panic!("expected Extensible Array address field");
+        };
+        layout[field.range()].fill(u8::MAX);
         v2::replace_message(&mut bytes, at, FixtureMessage::DATA_LAYOUT, &layout);
         fs::write(path, bytes).unwrap();
     }

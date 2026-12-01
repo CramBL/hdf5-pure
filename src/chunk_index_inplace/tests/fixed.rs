@@ -466,7 +466,10 @@ fn header(store: &WindowProbeStore) -> FixedArrayHeader {
             address: Some(address),
         },
         ..
-    } = DataLayout::parse_with_widths(&bytes, store.widths()).unwrap()
+    } = DataLayout::decode_prefix(&bytes, store.widths())
+        .unwrap()
+        .into_value()
+        .into_layout()
     else {
         panic!("expected an allocated Fixed Array header")
     };

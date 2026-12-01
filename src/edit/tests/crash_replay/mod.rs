@@ -479,7 +479,10 @@ fn deferred_base_with_creation(
         })
         .unwrap();
     assert!(matches!(
-        DataLayout::parse(&layout, 8, 8).unwrap(),
+        DataLayout::decode_prefix(&layout, crate::file_writer::WIDTHS)
+            .unwrap()
+            .into_value()
+            .into_layout(),
         DataLayout::Chunked {
             index: ChunkIndexLayout::ExtensibleArray { address: None, .. },
             ..
@@ -501,7 +504,10 @@ fn inspect_deferred_pair(path: &Path, header: usize) -> Result<bool, String> {
     let DataLayout::Chunked {
         index: ChunkIndexLayout::ExtensibleArray { address, .. },
         ..
-    } = DataLayout::parse(&layout.data, 8, 8).map_err(|error| error.to_string())?
+    } = DataLayout::decode_prefix(&layout.data, crate::file_writer::WIDTHS)
+        .map_err(|error| error.to_string())?
+        .into_value()
+        .into_layout()
     else {
         return Err("expected Extensible Array layout".into());
     };

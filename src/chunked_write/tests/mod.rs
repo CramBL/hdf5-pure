@@ -331,7 +331,9 @@ fn chunk_index_storage_matches_the_requested_allocation(
     assert_eq!(length, plan.data_len);
     assert_eq!(plan.index.len() as u64, length);
     let layout_message = plan.layout.to_bytes();
-    let layout = DataLayout::parse(&layout_message, 8, 8).unwrap();
+    let layout = DataLayout::decode_frame(&layout_message, crate::file_writer::WIDTHS)
+        .unwrap()
+        .into_layout();
     let DataLayout::Chunked { index, .. } = layout else {
         panic!("expected chunked storage, got {layout:?}");
     };
@@ -875,7 +877,9 @@ fn roundtrip_chunked(
     let mut file_data = vec![0u8; file_size];
     file_data[data_address.get() as usize..].copy_from_slice(&result.data_bytes);
 
-    let layout = DataLayout::parse(&result.layout_message, 8, 8).unwrap();
+    let layout = DataLayout::decode_frame(&result.layout_message, crate::file_writer::WIDTHS)
+        .unwrap()
+        .into_layout();
     let dataspace = Dataspace::simple(shape.to_vec(), None).unwrap();
     let datatype = make_f64_type();
 
@@ -1241,7 +1245,9 @@ fn a_verbatim_plan_stores_the_partial_edge_chunk_flag_it_is_given(
     )
     .unwrap();
     let DataLayout::Chunked { flags, .. } =
-        DataLayout::parse(&layout.layout.to_bytes(), 8, 8).unwrap()
+        DataLayout::decode_frame(&layout.layout.to_bytes(), crate::file_writer::WIDTHS)
+            .unwrap()
+            .into_layout()
     else {
         panic!("a verbatim plan stores a chunked layout");
     };
@@ -1527,7 +1533,9 @@ fn roundtrip_ea(
     let mut file_data = vec![0u8; file_size];
     file_data[data_address.get() as usize..].copy_from_slice(&result.data_bytes);
 
-    let layout = DataLayout::parse(&result.layout_message, 8, 8).unwrap();
+    let layout = DataLayout::decode_frame(&result.layout_message, crate::file_writer::WIDTHS)
+        .unwrap()
+        .into_layout();
     assert!(
         matches!(
             &layout,

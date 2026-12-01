@@ -265,8 +265,12 @@ pub fn empty_extensible_array_extents(
                 .messages
         })
         .filter(|message| message.msg_type == MessageType::DATA_LAYOUT)
-        .filter_map(
-            |message| match DataLayout::parse_with_widths(&message.data, widths).unwrap() {
+        .filter_map(|message| {
+            match DataLayout::decode_prefix(&message.data, widths)
+                .unwrap()
+                .into_value()
+                .into_layout()
+            {
                 DataLayout::Chunked {
                     index:
                         ChunkIndexLayout::ExtensibleArray {
@@ -276,8 +280,8 @@ pub fn empty_extensible_array_extents(
                     ..
                 } => Some(address),
                 _ => None,
-            },
-        )
+            }
+        })
         .collect();
     assert_eq!(addresses.len(), 1);
     let locator = ExtensibleArrayHeaderLocator::new(widths, base, addresses[0]);

@@ -241,7 +241,10 @@ impl FixtureStorage<'_> {
         for (message, body) in header.message_bodies() {
             match message.msg_type {
                 MessageType::DATA_LAYOUT => {
-                    let layout = DataLayout::parse_with_widths(&message.data, self.widths).unwrap();
+                    let layout = DataLayout::decode_prefix(&message.data, self.widths)
+                        .unwrap()
+                        .into_value()
+                        .into_layout();
                     if matches!(layout, DataLayout::Chunked { .. }) {
                         let index = crate::chunked_read::chunk_index_spans_from_source(
                             &self.source,

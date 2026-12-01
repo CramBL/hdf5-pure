@@ -11,6 +11,7 @@ use std::collections::BTreeSet;
 use hdf5_pure_core::__private::ByteLength;
 use hdf5_pure_core::__private::FileRange;
 use hdf5_pure_core::{AddressRange, PhysicalAddress};
+use hdf5_pure_format::__private::DataLayoutInspection;
 use hdf5_pure_format::__private::ObjectHeaderVersion;
 use hdf5_pure_format::__private::PreparedSuperblock;
 use hdf5_pure_space::__private::Extent;
@@ -880,7 +881,10 @@ impl WriteEngine {
         let (lb, le) = layout_msg?;
         let (db, de) = dataspace_msg?;
 
-        let layout = DataLayout::parse_with_widths(&region[lb..le], self.widths()).ok()?;
+        let layout = DataLayout::decode_prefix(&region[lb..le], self.widths())
+            .ok()?
+            .into_value()
+            .into_layout();
         if !matches!(layout, DataLayout::Chunked { .. }) {
             return None;
         }
@@ -1012,7 +1016,10 @@ impl WriteEngine {
             }
         }
         let (lb, le) = layout_msg?;
-        let layout = DataLayout::parse_with_widths(&region[lb..le], self.widths()).ok()?;
+        let layout = DataLayout::decode_prefix(&region[lb..le], self.widths())
+            .ok()?
+            .into_value()
+            .into_layout();
         if !matches!(layout, DataLayout::Chunked { .. }) {
             return None;
         }
@@ -1195,7 +1202,10 @@ impl WriteEngine {
         metadata: &mut Vec<FileRange>,
     ) -> Result<bool, Error> {
         let mut complete = true;
-        let layout = DataLayout::parse_with_widths(data, self.widths())?;
+        let layout = match DataLayout::inspect_prefix(data, self.widths())? {
+            DataLayoutInspection::Complete(parsed) => parsed.into_value().into_layout(),
+            DataLayoutInspection::VirtualHeader(_) => return Ok(false),
+        };
         match &layout {
             DataLayout::Compact { .. } => {}
             DataLayout::Contiguous { address, size } => {

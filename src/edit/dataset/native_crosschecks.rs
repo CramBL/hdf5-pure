@@ -336,8 +336,12 @@ fn dataset_layout(region: &super::OhRegion) -> (Dataspace, DataLayout) {
             dataspace =
                 Some(Dataspace::from_record(&region[start..end], region.widths().lengths).unwrap());
         } else if kind == MessageType::DATA_LAYOUT {
-            layout =
-                Some(DataLayout::parse_with_widths(&region[start..end], region.widths()).unwrap());
+            layout = Some(
+                DataLayout::decode_prefix(&region[start..end], region.widths())
+                    .unwrap()
+                    .into_value()
+                    .into_layout(),
+            );
         }
         position = end;
     }

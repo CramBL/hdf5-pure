@@ -290,7 +290,10 @@ fn assert_index_allocation(image: &[u8], allocated: bool) {
     let DataLayout::Chunked {
         index: ChunkIndexLayout::ExtensibleArray { address, .. },
         ..
-    } = DataLayout::parse(layout, 8, 8).unwrap()
+    } = DataLayout::decode_prefix(layout, crate::file_writer::WIDTHS)
+        .unwrap()
+        .into_value()
+        .into_layout()
     else {
         panic!("expected an Extensible Array layout");
     };

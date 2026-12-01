@@ -10,6 +10,7 @@ use core::num::NonZeroU64;
 use hdf5_pure_core::__private::ElementCount;
 use hdf5_pure_core::__private::FileRange;
 
+use hdf5_pure_format::__private::DataLayoutInspection;
 use hdf5_pure_format::__private::DecodedDatatype;
 use hdf5_pure_format::__private::{AttributeContext, BorrowedBody};
 
@@ -252,11 +253,11 @@ impl WriteEngine {
         if pipeline.is_some_and(|m| m.flags.is_shared()) {
             return Ok(false);
         }
-        let layout = DataLayout::parse_with_widths(&layout.data, self.widths())?;
+        let layout = match DataLayout::inspect_prefix(&layout.data, self.widths())? {
+            DataLayoutInspection::Complete(parsed) => parsed.into_value().into_layout(),
+            DataLayoutInspection::VirtualHeader(_) => return Ok(false),
+        };
         let datatype = DecodedDatatype::from_record(&datatype.data)?.into_datatype();
-        if matches!(layout, DataLayout::Virtual) {
-            return Ok(false);
-        }
         let slots = match HeapReferences::of(&datatype, self.widths().offsets)? {
             HeapReferences::Absent => return Ok(true),
             HeapReferences::Located(slots) => slots,

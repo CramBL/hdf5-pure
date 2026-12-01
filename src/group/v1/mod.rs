@@ -1418,7 +1418,10 @@ mod tests {
             .unwrap()
             .into_datatype();
         let ds = crate::dataspace::Dataspace::from_record(ds_data, widths.lengths).unwrap();
-        let dl = crate::data_layout::DataLayout::parse_with_widths(dl_data, widths).unwrap();
+        let dl = crate::data_layout::DataLayout::decode_prefix(dl_data, widths)
+            .unwrap()
+            .into_value()
+            .into_layout();
         (dt, ds, dl)
     }
 

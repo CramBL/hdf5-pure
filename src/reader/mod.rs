@@ -10,6 +10,7 @@ use std::sync::{Arc, Mutex, PoisonError, RwLock};
 use hdf5_pure_core::__private::ElementCount;
 use hdf5_pure_core::PhysicalAddress;
 use hdf5_pure_format::__private::BorrowedBody;
+use hdf5_pure_format::__private::DataLayoutBody;
 use hdf5_pure_format::__private::DataspaceRecord;
 use hdf5_pure_format::__private::DecodePrefix;
 use hdf5_pure_format::__private::DecodedDatatype;
@@ -7924,8 +7925,16 @@ the same commit to replace it",
 
     pub(crate) fn data_layout(&self) -> Result<DataLayout, Error> {
         let state = self.resolved()?;
-        let msg = find_message(&state.header, MessageType::DATA_LAYOUT)?;
-        Ok(DataLayout::parse_with_widths(&msg.data, self.file.widths)?)
+        let entry = find_message_body(&state.header, MessageType::DATA_LAYOUT)?;
+        Ok(
+            match DataLayout::inspect_body(
+                self.file.message_body(entry)?.as_body(),
+                self.file.widths,
+            )? {
+                DataLayoutBody::Complete(decoded) => decoded.into_value().into_layout(),
+                DataLayoutBody::VirtualHeader(_) => DataLayout::Virtual,
+            },
+        )
     }
 
     pub(crate) fn filter_pipeline_parsed(&self) -> Result<Option<FilterPipeline>, Error> {
