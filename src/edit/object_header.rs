@@ -17,7 +17,9 @@ use hdf5_pure_format::__private::ObjectHeaderChunk;
 use hdf5_pure_format::__private::ObjectHeaderChunkFrame;
 use hdf5_pure_format::__private::ObjectHeaderContinuation;
 use hdf5_pure_format::__private::ObjectHeaderRootChunk;
+use hdf5_pure_format::__private::PreparedSharedReference;
 use hdf5_pure_format::__private::RecordSplice;
+use hdf5_pure_format::__private::ShareableMessageType;
 use hdf5_pure_format::__private::{ObjectHeaderPrefix, ParsedObjectHeaderPrefix};
 use hdf5_pure_space::__private::AllocationClass;
 use hdf5_pure_space::__private::ReservationRequest;
@@ -30,7 +32,7 @@ use crate::file_space_info::FileSpaceInfo;
 use crate::message_flags::MessageFlags;
 use crate::message_type::MessageType;
 use crate::object_graph::ObjectId;
-use crate::shared_message::SharedMessageRef;
+use crate::shared_message::{SharedLocation, SharedMessageRef};
 use crate::source::Source;
 use crate::width::FormatWidths;
 
@@ -904,6 +906,29 @@ impl OhRegion {
             .append_to(&mut self.bytes)
     }
 
+    /// Appends a record that holds `reference` in place of a message of type `message_type`.
+    ///
+    /// Adds [`MessageFlags::SHARED`] to `flags`, and writes the creation index when the layout
+    /// tracks creation order.
+    ///
+    /// # Errors
+    ///
+    /// Propagates record preparation and append errors from
+    /// [`MessageRecordLayout::prepare_shared_record`] and [the record writer].
+    ///
+    /// [the record writer]: hdf5_pure_format::__private::PreparedMessageRecord::append_to
+    pub(super) fn push_shared_record(
+        &mut self,
+        message_type: ShareableMessageType,
+        flags: MessageFlags,
+        creation_index: u16,
+        reference: PreparedSharedReference,
+    ) -> Result<(), FormatError> {
+        self.layout()
+            .prepare_shared_record(message_type, flags, creation_index, reference)?
+            .append_to(&mut self.bytes)
+    }
+
     /// Appends `source` with the first record of the body's message type replaced.
     ///
     /// The caller supplies `source` at this region's layout and the body at its file widths.
@@ -945,7 +970,7 @@ impl core::ops::Deref for OhRegion {
     }
 }
 
-/// Re-encodes a shared-message reference for a version 2 object header.
+/// Prepares the shared-message reference in `body` for a version 2 object header.
 ///
 /// Preserves the referenced object address or shared-message heap ID.
 ///
@@ -955,18 +980,16 @@ impl core::ops::Deref for OhRegion {
 pub(super) fn modernize_shared_reference(
     body: &[u8],
     widths: FormatWidths,
-) -> Result<Vec<u8>, Error> {
+) -> Result<PreparedSharedReference, Error> {
     Ok(
         match SharedMessageRef::decode_prefix(body, widths)?
             .into_value()
             .location
         {
-            crate::shared_message::SharedLocation::ObjectHeader(addr) => {
-                crate::shared_message::encode_committed_ref(addr, widths.offsets)?
+            SharedLocation::ObjectHeader(addr) => {
+                PreparedSharedReference::object_header(widths.offsets, addr)?
             }
-            crate::shared_message::SharedLocation::SohmHeap(id) => {
-                crate::shared_message::encode_sohm_ref(&id)
-            }
+            SharedLocation::SohmHeap(id) => PreparedSharedReference::heap(id),
         },
     )
 }

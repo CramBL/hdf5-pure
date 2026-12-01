@@ -8,11 +8,11 @@ use hdf5_pure_core::__private::FileRange;
 use hdf5_pure_core::CompoundMember;
 use hdf5_pure_core::DatatypeMemberName;
 use hdf5_pure_format::__private::AttributePhaseChange;
-use hdf5_pure_format::__private::DecodePrefix;
 use hdf5_pure_format::__private::MessageRecordLayout;
 use hdf5_pure_format::__private::ObjectHeaderPrefix;
 use hdf5_pure_format::__private::ObjectHeaderVersion;
 use hdf5_pure_format::__private::ObjectTimes;
+use hdf5_pure_format::__private::PreparedSharedReference;
 use rstest::rstest;
 use test_util::data_layout as layout_bytes;
 use test_util::dataspace as dataspace_bytes;
@@ -90,7 +90,6 @@ use crate::object_path::ObjectPath;
 use crate::object_path::ObjectPathBuf;
 use crate::reader::File;
 use crate::reader::OpenedSource;
-use crate::shared_message::SharedMessageRef;
 use crate::source::BytesSource;
 use crate::superblock::LocatedSuperblock;
 use crate::type_builders::AttrValue;
@@ -252,11 +251,12 @@ fn a_copy_whose_committed_datatype_cannot_be_read_reports_the_read_failure() {
     };
     let mut bytes = message_record(
         MessageType::DATATYPE,
-        &crate::shared_message::encode_committed_ref(
-            StoredAddress::new(248),
+        &PreparedSharedReference::object_header(
             crate::file_writer::OFFSET_WIDTH,
+            StoredAddress::new(248),
         )
-        .unwrap(),
+        .unwrap()
+        .to_bytes(),
     );
     bytes[3] = MessageFlags::SHARED.get();
     let tree = verbatim_copy(plain_region(bytes), DenseAttrSet::default());
@@ -1029,15 +1029,13 @@ fn a_version_1_reference_is_rewrapped_as_the_modern_committed_form() {
     v1.extend_from_slice(&0x1111u64.to_le_bytes()); // name offset in the local heap
     v1.extend_from_slice(&0x5678u64.to_le_bytes()); // object header address
 
-    let modern =
-        edit::object_header::modernize_shared_reference(&v1, crate::file_writer::WIDTHS).unwrap();
-    assert_eq!(modern[0], 2, "the version this crate writes");
     assert_eq!(
-        SharedMessageRef::decode_prefix(&modern, crate::file_writer::WIDTHS)
-            .unwrap()
-            .into_value()
-            .object_header_address(),
-        Some(StoredAddress::new(0x5678))
+        edit::object_header::modernize_shared_reference(&v1, crate::file_writer::WIDTHS).unwrap(),
+        PreparedSharedReference::object_header(
+            crate::file_writer::WIDTHS.offsets,
+            StoredAddress::new(0x5678)
+        )
+        .unwrap()
     );
 }
 
@@ -1046,9 +1044,10 @@ fn a_heap_reference_is_rewrapped_as_a_heap_reference() {
     let mut v3 = vec![3u8, 1];
     v3.extend_from_slice(&[9, 8, 7, 6, 5, 4, 3, 2]);
 
-    let modern =
-        edit::object_header::modernize_shared_reference(&v3, crate::file_writer::WIDTHS).unwrap();
-    assert_eq!(modern, v3);
+    assert_eq!(
+        edit::object_header::modernize_shared_reference(&v3, crate::file_writer::WIDTHS).unwrap(),
+        PreparedSharedReference::heap([9, 8, 7, 6, 5, 4, 3, 2])
+    );
 }
 
 #[test]

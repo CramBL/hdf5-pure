@@ -5,7 +5,7 @@ use hdf5_pure_core::{
 use hdf5_pure_format::__private as format;
 use hdf5_pure_format::__private::{
     BorrowedBody, ChunkIndexInfo, ChunkedLayoutFlags, DataLayout, Dataspace, DataspaceRecord,
-    DataspaceType, DatatypeLocation, EA_CLIENT_ID_UNFILTERED, ExtensibleArrayBlockWriter,
+    DataspaceType, EA_CLIENT_ID_UNFILTERED, ExtensibleArrayBlockWriter,
     ExtensibleArrayCreationParameters, FilteredSingleChunk, FormatWidths, FractalHeapHeader,
     LayoutVersion, LinkMessage, LinkTarget, MessageRecordLayout,
 };
@@ -574,12 +574,7 @@ fn committed_references_and_hard_links_reject_undefined_targets(
         offset_size: width.get(),
     };
     assert_eq!(
-        format::encode_committed_ref(StoredAddress::new(address), width).unwrap_err(),
-        expected
-    );
-    assert_eq!(
-        DatatypeLocation::Committed(StoredAddress::new(address))
-            .reference_bytes(width)
+        format::PreparedSharedReference::object_header(width, StoredAddress::new(address))
             .unwrap_err(),
         expected
     );
@@ -611,7 +606,7 @@ fn metadata_addresses_outside_the_selected_width_are_rejected(
     };
     let address = StoredAddress::new(address);
     assert_eq!(
-        format::encode_committed_ref(address, width).unwrap_err(),
+        format::PreparedSharedReference::object_header(width, address).unwrap_err(),
         expected
     );
 }
