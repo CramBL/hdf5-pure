@@ -8,6 +8,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Added
 
+- `FormatError::InvalidAttributePadding` reports a nonzero padding byte between the fields of a
+  version 1 attribute message ([#1435](https://github.com/CramBL/hdf5-pure/pull/1435)).
 - `File::commit` reclaims obsolete global-heap members while preserving live member identities,
   payloads and parent capacity. Checked allocation envelopes preserve damaged collections while
   allowing reclamation in healthy neighbors ([#1259](https://github.com/CramBL/hdf5-pure/pull/1259)).
@@ -52,6 +54,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
   function, which also made its other variables unreadable ([#1291](https://github.com/CramBL/hdf5-pure/pull/1291)).
 - Fixed `Dataset::shape` and related reads accepting trailing bytes after a dataspace or datatype
   stored in the shared-message heap ([#1435](https://github.com/CramBL/hdf5-pure/pull/1435)).
+- Fixed `Group::attrs` and related attribute reads accepting nonzero padding between the fields
+  of a version 1 attribute message, and bytes after a shared datatype or dataspace reference.
 - Fixed `File::dataset` and related metadata reads on a file held in memory reporting a
   truncated object header, or a header past the end of the file, with a different error than
   on a streaming file ([#1434](https://github.com/CramBL/hdf5-pure/pull/1434)).

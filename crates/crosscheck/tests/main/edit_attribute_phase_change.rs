@@ -1560,7 +1560,9 @@ fn compact_records(
         .filter(|message| message.msg_type == MessageType::ATTRIBUTE)
         .map(|message| {
             (
-                AttributeMessage::parse_name(&message.data).unwrap(),
+                AttributeMessage::parse_name(&message.data)
+                    .unwrap()
+                    .into_value(),
                 (message.flags, message.creation_order, message.data),
             )
         })

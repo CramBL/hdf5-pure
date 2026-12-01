@@ -1018,7 +1018,9 @@ fn root_attribute_body(
                 .messages
                 .into_iter()
                 .filter(|message| message.msg_type == MessageType::ATTRIBUTE)
-                .find(|message| AttributeMessage::parse_name(&message.data).unwrap() == name)
+                .find(|message| {
+                    AttributeMessage::parse_name(&message.data).unwrap().value() == name
+                })
                 .unwrap();
             assert_eq!(record.flags, MessageFlags::NONE);
             record.data
@@ -1040,7 +1042,7 @@ fn root_attribute_body(
                 None,
                 |_| true,
                 |bytes, _| {
-                    if AttributeMessage::parse_name(bytes)? == name {
+                    if AttributeMessage::parse_name(bytes)?.value() == name {
                         assert!(body.replace(bytes.to_vec()).is_none());
                     }
                     Ok(())

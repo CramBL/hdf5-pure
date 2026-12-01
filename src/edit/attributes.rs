@@ -4,6 +4,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::ops::Range;
 
 use hdf5_pure_core::__private::NonZeroByteLength;
+use hdf5_pure_format::__private::AttributeInspection;
 use hdf5_pure_format::__private::{
     DenseAttrBlockKind, DenseAttrFixup, DenseAttrPlan, MessageRecordLayout, PreparedDenseAttrs,
 };
@@ -340,7 +341,7 @@ impl AttributePredecessors {
             if record.msg_type() == MessageType::ATTRIBUTE
                 && !record.flags().is_shared()
                 && let Ok(name) = AttributeMessage::parse_name(record.body())
-                && names.contains(name.as_str())
+                && names.contains(name.value().as_str())
                 && let Ok(attribute) = AttributeMessage::parse_resolving_with_widths(
                     record.body(),
                     region.widths(),
@@ -1733,7 +1734,9 @@ pub(super) fn parse_compact_attr_name(
         return Err(Error::EditUnsupported(SHARED_ATTRIBUTE_MESSAGE));
     }
     // Parse the name without resolving committed datatype or dataspace fields.
-    crate::attribute::AttributeMessage::parse_name(&region[body..body_end]).map_err(Error::Format)
+    crate::attribute::AttributeMessage::parse_name(&region[body..body_end])
+        .map(AttributeInspection::into_value)
+        .map_err(Error::Format)
 }
 
 /// The error text for an Attribute record whose message flags prevent editing.
