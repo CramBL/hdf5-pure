@@ -11,6 +11,7 @@ use hdf5_pure_core::__private::ElementCount;
 use hdf5_pure_core::__private::FileRange;
 
 use hdf5_pure_format::__private::DecodedDatatype;
+use hdf5_pure_format::__private::{AttributeContext, BorrowedBody};
 
 use crate::access_mode::AccessMode;
 use crate::address::StoredAddress;
@@ -130,12 +131,15 @@ impl WriteEngine {
         values: Option<&mut Option<ObjectReferences>>,
     ) -> Result<bool, HeapReferenceError> {
         let mut complete = true;
-        for HeaderMessage {
-            msg_type,
-            flags,
-            data,
-            ..
-        } in &header.messages
+        for (
+            HeaderMessage {
+                msg_type,
+                flags,
+                data,
+                ..
+            },
+            body,
+        ) in header.message_bodies()
         {
             if flags.is_shared() {
                 complete = false;
@@ -143,7 +147,7 @@ impl WriteEngine {
             }
             match *msg_type {
                 MessageType::ATTRIBUTE => {
-                    complete &= self.collect_attribute_collections(data, referenced)?;
+                    complete &= self.collect_attribute_collections(body, referenced)?;
                 }
                 MessageType::ATTRIBUTE_INFO => {
                     complete &= self.collect_dense_attribute_collections(data, referenced)?;
@@ -468,7 +472,8 @@ impl WriteEngine {
                 !flags.is_shared()
             },
             |data, _creation_index| {
-                complete &= self.collect_attribute_collections(data, referenced)?;
+                complete &= self
+                    .collect_attribute_collections(BorrowedBody::exact_object(data), referenced)?;
                 Ok(())
             },
         )?;
@@ -486,10 +491,13 @@ impl WriteEngine {
     /// is malformed.
     fn collect_attribute_collections(
         &self,
-        data: &[u8],
+        body: BorrowedBody<'_>,
         referenced: &mut impl HeapReferenceSink,
     ) -> Result<bool, FormatError> {
-        let attribute = match AttributeMessage::parse_with_widths(data, self.widths()) {
+        let attribute = match crate::attribute::decode_attribute(
+            body,
+            AttributeContext::without_resolver(self.widths()),
+        ) {
             Ok(attribute) => attribute,
             Err(FormatError::UnresolvedSharedMessage(_)) => return Ok(false),
             Err(error) => return Err(error),

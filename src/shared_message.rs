@@ -252,7 +252,8 @@ mod tests {
 
     #[cfg(feature = "std")]
     use hdf5_pure_format::__private::{
-        BodyOrigin, DataspaceRecord, PreparedSharedReference, SohmIndexHeader, SohmIndexKind,
+        AttributeContext, BodyOrigin, DataspaceRecord, PreparedSharedReference, SohmIndexHeader,
+        SohmIndexKind,
     };
     #[cfg(feature = "std")]
     use rstest::rstest;
@@ -523,7 +524,7 @@ mod tests {
     ) {
         let description = simple_dataspace();
         let allocated = [description.as_slice(), &RECORD_TAIL].concat();
-        let image = image_with_target(version, &allocated);
+        let image = image_with_target(version, RecordType::DATASPACE, &allocated);
         let reference = PreparedSharedReference::object_header(
             WIDTHS.offsets,
             StoredAddress::new(TARGET_ADDRESS),
@@ -595,8 +596,77 @@ mod tests {
             Some(&table),
         );
         assert_eq!(
-            AttributeMessage::parse_resolving_with_widths(&message, WIDTHS, &resolver)
-                .map(|attribute| attribute.dataspace),
+            crate::attribute::decode_attribute(
+                BorrowedBody::exact_object(&message),
+                AttributeContext::new(WIDTHS, &resolver),
+            )
+            .map(|attribute| attribute.dataspace),
+            expected
+        );
+    }
+
+    #[cfg(feature = "std")]
+    #[rstest]
+    #[case::version_1(ObjectHeaderVersion::One)]
+    #[case::version_2(ObjectHeaderVersion::Two)]
+    fn a_shared_attribute_from_an_object_header_may_end_before_its_record(
+        #[case] version: ObjectHeaderVersion,
+        #[values(false, true)] streaming: bool,
+    ) {
+        let message = scale_attribute();
+        let mut allocated = [message.as_slice(), &RECORD_TAIL].concat();
+        allocated.resize(allocated.len().next_multiple_of(v1::MESSAGE_ALIGNMENT), 0);
+        let image = image_with_target(version, RecordType::ATTRIBUTE, &allocated);
+        let reference = PreparedSharedReference::object_header(
+            WIDTHS.offsets,
+            StoredAddress::new(TARGET_ADDRESS),
+        )
+        .unwrap();
+        assert_eq!(
+            read_shared_attribute(&image, None, reference, streaming),
+            Ok(vec![standalone_attribute(&message)])
+        );
+    }
+
+    #[cfg(feature = "std")]
+    #[rstest]
+    #[case::complete(&[], None)]
+    #[case::trailing_bytes(&HEAP_TAIL, Some(HEAP_TAIL.len()))]
+    fn a_shared_attribute_from_the_heap_ends_its_object(
+        #[case] tail: &[u8],
+        #[case] trailing: Option<usize>,
+        #[values(false, true)] streaming: bool,
+    ) {
+        let message = scale_attribute();
+        let object = [message.as_slice(), tail].concat();
+        let heap = fractal_heap::Header::new(HEAP_BLOCK_ADDRESS)
+            .heap_id_length(FHEAP_ID_LEN as u16)
+            .managed_object_count(1);
+        let mut image = heap.build(Widths::EIGHT);
+        image.resize(HEAP_BLOCK_ADDRESS as usize, 0);
+        image.extend_from_slice(&heap.direct_block(0, &object, Widths::EIGHT));
+        let id = heap
+            .managed_id(
+                u16::try_from(heap.direct_block_prefix_len(Widths::EIGHT)).unwrap(),
+                u8::try_from(object.len()).unwrap(),
+            )
+            .try_into()
+            .unwrap();
+        let table = sohm_table(MessageType::ATTRIBUTE);
+        let expected = match trailing {
+            None => Ok(vec![standalone_attribute(&message)]),
+            Some(trailing) => Err(FormatError::TrailingMetadataBytes {
+                consumed: message.len(),
+                frame_len: message.len() + trailing,
+            }),
+        };
+        assert_eq!(
+            read_shared_attribute(
+                &image,
+                Some(&table),
+                PreparedSharedReference::heap(id),
+                streaming
+            ),
             expected
         );
     }
@@ -606,7 +676,8 @@ mod tests {
     fn a_resolved_body_owns_its_bytes_after_the_image_is_dropped() {
         let allocated = [simple_dataspace().as_slice(), &RECORD_TAIL].concat();
         let body = {
-            let image = image_with_target(ObjectHeaderVersion::Two, &allocated);
+            let image =
+                image_with_target(ObjectHeaderVersion::Two, RecordType::DATASPACE, &allocated);
             let reference = PreparedSharedReference::object_header(
                 WIDTHS.offsets,
                 StoredAddress::new(TARGET_ADDRESS),
@@ -651,8 +722,68 @@ mod tests {
     }
 
     #[cfg(feature = "std")]
-    fn image_with_target(version: ObjectHeaderVersion, body: &[u8]) -> Vec<u8> {
-        let message = Message::new(RecordType::DATASPACE, body);
+    fn read_shared_attribute(
+        image: &[u8],
+        sohm: Option<&SohmTable>,
+        reference: PreparedSharedReference,
+        streaming: bool,
+    ) -> Result<Vec<AttributeMessage>, FormatError> {
+        let header = header_with(vec![message(
+            MessageType::ATTRIBUTE,
+            MessageFlags::SHARED,
+            reference.to_bytes(),
+        )]);
+        if !streaming {
+            return crate::attribute::extract_attributes_full(
+                source::zero_base_bytes(image),
+                AccessMode::ReadOnly,
+                &header,
+                WIDTHS,
+                sohm,
+            );
+        }
+        let source = BytesSource::new(image);
+        let opened = OpenedSource::for_test(
+            &source,
+            AddressContext::from_effective_base(BaseAddress::new(0)),
+        );
+        crate::attribute::extract_attributes_full_from_source(
+            &opened,
+            AccessMode::ReadOnly,
+            &header,
+            WIDTHS,
+            sohm,
+        )
+    }
+
+    #[cfg(feature = "std")]
+    fn scale_attribute() -> Vec<u8> {
+        attribute::Attribute::new(
+            "scale",
+            &datatype::f64_le(),
+            &dataspace::scalar(),
+            &2.5f64.to_le_bytes(),
+        )
+        .flags(attribute::Flags::NONE)
+        .build()
+    }
+
+    #[cfg(feature = "std")]
+    fn standalone_attribute(message: &[u8]) -> AttributeMessage {
+        crate::attribute::decode_attribute(
+            BorrowedBody::exact_object(message),
+            AttributeContext::without_resolver(WIDTHS),
+        )
+        .unwrap()
+    }
+
+    #[cfg(feature = "std")]
+    fn image_with_target(
+        version: ObjectHeaderVersion,
+        record_type: RecordType,
+        body: &[u8],
+    ) -> Vec<u8> {
+        let message = Message::new(record_type, body);
         let header = match version {
             ObjectHeaderVersion::One => v1::Header::new().message(message).build(),
             ObjectHeaderVersion::Two => v2::Header::new().message(message).build(),
@@ -667,9 +798,20 @@ mod tests {
         let image = fractal_heap::Header::new(256)
             .heap_id_length(FHEAP_ID_LEN as u16)
             .build(Widths::EIGHT);
-        let table = SohmTable {
+        let table = sohm_table(MessageType::DATASPACE);
+        let id = fractal_heap::TinyId::new(FHEAP_ID_LEN as u16, object)
+            .unwrap()
+            .build()
+            .try_into()
+            .unwrap();
+        (image, table, id)
+    }
+
+    #[cfg(feature = "std")]
+    fn sohm_table(message_type: MessageType) -> SohmTable {
+        SohmTable {
             indexes: vec![SohmIndexHeader {
-                message_type_flags: 1 << MessageType::DATASPACE.to_u16(),
+                message_type_flags: 1 << message_type.to_u16(),
                 min_message_size: 0,
                 list_max: 0,
                 btree_min: 0,
@@ -678,13 +820,7 @@ mod tests {
                 index_address: None,
                 heap_address: Some(StoredAddress::new(0)),
             }],
-        };
-        let id = fractal_heap::TinyId::new(FHEAP_ID_LEN as u16, object)
-            .unwrap()
-            .build()
-            .try_into()
-            .unwrap();
-        (image, table, id)
+        }
     }
 
     #[cfg(feature = "std")]
@@ -711,4 +847,6 @@ mod tests {
     ];
     #[cfg(feature = "std")]
     const HEAP_TAIL: [u8; 3] = [0xa5, 0x5a, 0x7e];
+    #[cfg(feature = "std")]
+    const HEAP_BLOCK_ADDRESS: u64 = 256;
 }

@@ -48,12 +48,14 @@ use hdf5_pure_core::__private::FileRange;
 use hdf5_pure_core::__private::FileRegion;
 use hdf5_pure_core::PhysicalAddress;
 use hdf5_pure_format::__private::AccessMode;
+use hdf5_pure_format::__private::AttributeContext;
 use hdf5_pure_format::__private::AttributeInfoMessage;
-use hdf5_pure_format::__private::AttributeMessage;
 use hdf5_pure_format::__private::BTREE_V2_ATTRIBUTE_NAME;
 use hdf5_pure_format::__private::BTreeV2Header;
 use hdf5_pure_format::__private::BTreeV2Layout;
+use hdf5_pure_format::__private::BorrowedBody;
 use hdf5_pure_format::__private::DataspaceType;
+use hdf5_pure_format::__private::DecodedAttribute;
 use hdf5_pure_format::__private::FormatWidths;
 use hdf5_pure_format::__private::FractalHeapBlock;
 use hdf5_pure_format::__private::FractalHeapBlockLayout;
@@ -275,8 +277,11 @@ pub fn assert_storage(file: &File, image: &[u8], fixture: Fixture, byte_order: D
                 .unwrap();
             let start = usize::try_from(heap_offset - offset).unwrap();
             let end = start + usize::try_from(object_length).unwrap();
-            let attribute =
-                AttributeMessage::parse(&block[start..end], widths.lengths.get()).unwrap();
+            let attribute = BorrowedBody::exact_object(&block[start..end])
+                .decode::<DecodedAttribute>(AttributeContext::without_resolver(widths))
+                .unwrap()
+                .into_value()
+                .into_message();
             assert_eq!(attribute.dataspace.space_type(), DataspaceType::Scalar);
             assert_eq!(attribute.dataspace.dimensions().len(), 0);
             assert!(attribute.dataspace.dimensions().is_empty());

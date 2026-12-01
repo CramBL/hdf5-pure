@@ -155,13 +155,22 @@ impl Header {
     /// The block carries a checksum only where the heap's flags request one,
     /// and these fixtures leave that bit clear.
     pub fn direct_block(&self, heap_address: u64, objects: &[u8], widths: Widths) -> Vec<u8> {
-        let mut block = DIRECT_BLOCK_SIGNATURE.to_vec();
+        let mut block = Vec::with_capacity(self.direct_block_prefix_len(widths) + objects.len());
+        block.extend_from_slice(DIRECT_BLOCK_SIGNATURE);
         block.push(VERSION);
         bytes::push_uint(&mut block, heap_address, widths.offset);
-        let offset_width = usize::from(self.max_heap_size).div_ceil(8);
-        bytes::push_uint(&mut block, 0, offset_width);
+        bytes::push_uint(&mut block, 0, self.block_offset_width());
         block.extend_from_slice(objects);
         block
+    }
+
+    /// Returns the length of a [`direct_block`](Self::direct_block) before its objects, the
+    /// offset of the first object from the start of the block.
+    pub fn direct_block_prefix_len(&self, widths: Widths) -> usize {
+        DIRECT_BLOCK_SIGNATURE.len()
+            + size_of_val(&VERSION)
+            + widths.offset
+            + self.block_offset_width()
     }
 
     /// Encodes a managed heap ID with a two-byte offset and one-byte length.
@@ -185,6 +194,10 @@ impl Header {
     /// Returns the starting direct-block size encoded in the doubling-table parameters.
     pub fn direct_block_size(&self) -> u64 {
         self.starting_block_size
+    }
+
+    fn block_offset_width(&self) -> usize {
+        usize::from(self.max_heap_size).div_ceil(8)
     }
 }
 

@@ -55,7 +55,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - Fixed `Dataset::shape` and related reads accepting trailing bytes after a dataspace or datatype
   stored in the shared-message heap ([#1435](https://github.com/CramBL/hdf5-pure/pull/1435)).
 - Fixed `Group::attrs` and related attribute reads accepting nonzero padding between the fields
-  of a version 1 attribute message, and bytes after a shared datatype or dataspace reference.
+  of a version 1 attribute message, bytes after a shared datatype or dataspace reference, and
+  bytes after a dense attribute or an attribute stored in the shared-message heap ([#1435](https://github.com/CramBL/hdf5-pure/pull/1435)).
 - Fixed `File::dataset` and related metadata reads on a file held in memory reporting a
   truncated object header, or a header past the end of the file, with a different error than
   on a streaming file ([#1434](https://github.com/CramBL/hdf5-pure/pull/1434)).

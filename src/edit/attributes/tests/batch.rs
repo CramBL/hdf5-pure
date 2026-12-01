@@ -1,3 +1,4 @@
+use hdf5_pure_format::__private::AttributeContext;
 use hdf5_pure_format::__private::AttributeInfoMessage;
 use hdf5_pure_format::__private::MessageRecordLayout;
 use hdf5_pure_format::__private::ObjectHeaderPrefix;
@@ -10,7 +11,6 @@ use test_util::{dataspace, datatype};
 
 use super::super::AttrOp;
 use super::super::test_util::encode_attr_body;
-use crate::attribute::AttributeMessage;
 use crate::edit::object_header::OhRegion;
 use crate::edit::test_util as edit_test_util;
 use crate::error::Error;
@@ -165,7 +165,11 @@ fn compact_batches_assign_creation_indices_in_operation_order(#[case] variable: 
     let mut actual = Vec::new();
     let mut position = 0;
     while let Some(record) = layout.next_message(&compact.records, position).unwrap() {
-        let attribute = AttributeMessage::parse(record.body(), 8).unwrap();
+        let attribute = crate::attribute::decode_attribute(
+            record.body_with_origin(),
+            AttributeContext::without_resolver(crate::file_writer::WIDTHS),
+        )
+        .unwrap();
         actual.push((attribute.name, record.creation_index(), attribute.raw_data));
         position = record.body_range().end;
     }
@@ -273,7 +277,12 @@ fn compact_batch_checks_creation_exhaustion_only_for_new_names(#[case] new_name:
         let record = layout.next_message(&compact.records, 0).unwrap().unwrap();
         assert_eq!(record.creation_index(), Some(u16::MAX));
         assert_eq!(
-            AttributeMessage::parse(record.body(), 8).unwrap().raw_data,
+            crate::attribute::decode_attribute(
+                record.body_with_origin(),
+                AttributeContext::without_resolver(crate::file_writer::WIDTHS),
+            )
+            .unwrap()
+            .raw_data,
             2i64.to_le_bytes()
         );
     }

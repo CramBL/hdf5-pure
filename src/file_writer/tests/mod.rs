@@ -264,9 +264,15 @@ fn attribute_names_retain_encoding_across_staging_forms(
             .find(|message| message.name == name)
             .unwrap();
         let encoded = if dense {
-            message.serialize_v3(OFFSET_WIDTH, LENGTH_SIZE).unwrap()
+            message
+                .prepare_v3(crate::file_writer::WIDTHS)
+                .unwrap()
+                .to_bytes()
         } else {
-            message.serialize(OFFSET_WIDTH, LENGTH_SIZE).unwrap()
+            message
+                .prepare(crate::file_writer::WIDTHS)
+                .unwrap()
+                .to_bytes()
         };
         assert_eq!(
             encoded[0],
@@ -1148,7 +1154,7 @@ fn file_with_dataset_attrs() {
         },
     )
     .unwrap();
-    let attrs = crate::attribute::extract_attributes(&hdr, LENGTH_WIDTH).unwrap();
+    let attrs = crate::attribute::extract_attributes(&hdr, WIDTHS).unwrap();
     assert_eq!(attrs.len(), 1);
     assert_eq!(attrs[0].name, "scale");
 }
@@ -1401,7 +1407,7 @@ fn file_with_root_attr() {
     fw.set_root_attr("version", AttrValue::I64(42));
     let bytes = fw.finish().unwrap();
     let (_sb, oh) = parse_file(&bytes);
-    let attrs = crate::attribute::extract_attributes(&oh, LENGTH_WIDTH).unwrap();
+    let attrs = crate::attribute::extract_attributes(&oh, WIDTHS).unwrap();
     assert_eq!(attrs[0].name, "version");
 }
 
@@ -1537,7 +1543,7 @@ fn inline_attrs_below_threshold() {
         .expect("a compact attribute set still carries an Attribute Info message");
     assert_eq!(info.fractal_heap_address(), None);
     assert_eq!(info.btree_name_index_address(), None);
-    let attrs = crate::attribute::extract_attributes(&hdr, LENGTH_WIDTH).unwrap();
+    let attrs = crate::attribute::extract_attributes(&hdr, WIDTHS).unwrap();
     assert_eq!(attrs.len(), 5);
 }
 
@@ -1546,14 +1552,20 @@ fn dense_attr_of_size(name: &str, size: usize) -> AttributeMessage {
     // An empty fixed string includes padding, so measure overhead with a one-byte value.
     let probe =
         type_builders::build_attr_message(name, &AttrValue::AsciiString("y".to_string())).unwrap();
-    let overhead = probe.serialize_v3(OFFSET_WIDTH, LENGTH_SIZE).unwrap().len() - 1;
+    let overhead = probe
+        .prepare_v3(crate::file_writer::WIDTHS)
+        .unwrap()
+        .encoded_size()
+        - 1;
     let attr = type_builders::build_attr_message(
         name,
         &AttrValue::AsciiString("y".repeat(size - overhead)),
     )
     .unwrap();
     assert_eq!(
-        attr.serialize_v3(OFFSET_WIDTH, LENGTH_SIZE).unwrap().len(),
+        attr.prepare_v3(crate::file_writer::WIDTHS)
+            .unwrap()
+            .encoded_size(),
         size
     );
     attr
@@ -1566,7 +1578,11 @@ fn dense_attribute_preparation_accepts_managed_and_huge_messages() {
         .collect();
     let total: usize = many
         .iter()
-        .map(|a| a.serialize_v3(OFFSET_WIDTH, LENGTH_SIZE).unwrap().len())
+        .map(|a| {
+            a.prepare_v3(crate::file_writer::WIDTHS)
+                .unwrap()
+                .encoded_size()
+        })
         .sum();
     assert!(total > 2_000_000, "expected a multi-megabyte set");
     PreparedDenseAttrs::new(&many, DenseAttrCreationOrder::Untracked, []).unwrap();
@@ -2032,7 +2048,11 @@ fn attributes_survive_a_heap_with_nested_indirect_blocks() {
 fn largest_fitting_i64_attr_elements() -> usize {
     let one =
         type_builders::build_attr_message("boundary", &AttrValue::I64Array(vec![0i64; 1])).unwrap();
-    let overhead = one.serialize(OFFSET_WIDTH, LENGTH_SIZE).unwrap().len() - 8;
+    let overhead = one
+        .prepare(crate::file_writer::WIDTHS)
+        .unwrap()
+        .encoded_size()
+        - 8;
     (OBJECT_HEADER_MESSAGE_MAX - overhead) / 8
 }
 
@@ -2043,7 +2063,10 @@ fn compact_attr_at_the_message_size_limit_is_written() {
         type_builders::build_attr_message("boundary", &AttrValue::I64Array(vec![7i64; n])).unwrap();
     // Pin the probe to the boundary itself: one more element must not fit,
     // or this test would still pass while exercising a tiny attribute.
-    let size = attr.serialize(OFFSET_WIDTH, LENGTH_SIZE).unwrap().len();
+    let size = attr
+        .prepare(crate::file_writer::WIDTHS)
+        .unwrap()
+        .encoded_size();
     assert!(size <= OBJECT_HEADER_MESSAGE_MAX);
     assert!(
         size + 8 > OBJECT_HEADER_MESSAGE_MAX,
@@ -2068,7 +2091,11 @@ fn an_attr_past_the_message_size_limit_moves_to_dense_storage() {
         type_builders::build_attr_message("boundary", &AttrValue::I64Array(vec![0i64; n])).unwrap(),
     ];
     assert!(
-        attrs[0].serialize(OFFSET_WIDTH, LENGTH_SIZE).unwrap().len() > OBJECT_HEADER_MESSAGE_MAX
+        attrs[0]
+            .prepare(crate::file_writer::WIDTHS)
+            .unwrap()
+            .encoded_size()
+            > OBJECT_HEADER_MESSAGE_MAX
     );
     assert!(
         needs_dense_attrs(&attrs).unwrap(),

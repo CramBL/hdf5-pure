@@ -56,7 +56,10 @@ fn prepared_inline_attribute_matches_independent_bytes(
     let prepared = prepare(&message, widths).unwrap();
     assert_bounded_encoding(&prepared, &expected);
     assert_eq!(
-        AttributeMessage::parse_with_widths(&expected, widths).unwrap(),
+        DecodedAttribute::decode_prefix(&expected, AttributeContext::without_resolver(widths))
+            .unwrap()
+            .into_value()
+            .into_message(),
         message
     );
 }
@@ -144,24 +147,6 @@ fn attribute_preparation_rejects_invalid_committed_addresses(
         lengths: LengthWidth::Eight,
     };
     assert_eq!(message.prepare(widths).unwrap_err(), expected);
-}
-
-#[rstest]
-#[case::valid_datatype(one_byte_string(), FormatError::InvalidLengthSize(1))]
-#[case::invalid_datatype(
-    Datatype::Opaque { size: 1, tag: vec![0] },
-    FormatError::InvalidOpaqueTagByte { offset: 0, byte: 0 }
-)]
-fn attribute_checks_datatype_before_raw_length_width(
-    #[case] datatype: Datatype,
-    #[case] expected: FormatError,
-) {
-    let mut message = inline_attribute();
-    message.datatype = datatype;
-    assert_eq!(
-        message.serialize(OffsetWidth::Two, 1).unwrap_err(),
-        expected
-    );
 }
 
 #[test]
