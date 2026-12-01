@@ -63,6 +63,18 @@ pub enum FormatError {
         /// The attribute message's serialized size in bytes.
         size: usize,
     },
+    /// An attribute needs a later Attribute message version than the one selected.
+    ///
+    /// Version 1 has no flags to mark a shared datatype or dataspace, and only version 3 stores
+    /// the character set of a non-ASCII name.
+    AttributeVersionTooOld {
+        /// The attribute's name.
+        name: String,
+        /// The selected message version.
+        version: u8,
+        /// The earliest message version that stores the attribute.
+        required: u8,
+    },
     /// Attributes prepared for one dense set have different address or length widths.
     AttributeWidthsMismatch {
         /// The first prepared attribute's address width in bytes.
@@ -3327,6 +3339,17 @@ impl fmt::Display for FormatError {
                     f,
                     "attribute {name:?} has a {size}-byte {field}, past the {limit}-byte limit of \
                      the attribute message's {field} size field"
+                )
+            }
+            Self::AttributeVersionTooOld {
+                name,
+                version,
+                required,
+            } => {
+                write!(
+                    f,
+                    "attribute {name:?} needs attribute message version {required} or later, not \
+                     version {version}"
                 )
             }
             Self::DenseAttributeBlockCount { expected, actual } => {

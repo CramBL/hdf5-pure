@@ -2,20 +2,22 @@ use hdf5_pure_core::__private::StoredAddressExt;
 use hdf5_pure_core::CompoundMember;
 use hdf5_pure_core::DatatypeMemberName;
 use hdf5_pure_core::{
-    CharacterSet, FormatError, LengthWidth, MaxExtent, OffsetWidth, StoredAddress, StringPadding,
-    VariableLengthType,
+    CharacterSet, DatatypeByteOrder, FloatingPointType, FormatError, LengthWidth, MaxExtent,
+    OffsetWidth, StoredAddress, StringPadding, VariableLengthType,
 };
 use hdf5_pure_format::__private::{
-    AttributeMessage, Dataspace, DatatypeLocation, FormatWidths, MessageFlags, MessageRecordLayout,
-    PreparedAttributeBody,
+    AttributeContext, AttributeMessage, Dataspace, DatatypeLocation, DecodePrefix,
+    DecodedAttribute, FormatWidths, MessageFlags, MessageRecordLayout, OwnedBody,
+    PreparedAttributeBody, PreparedSharedReference, SharedResolver,
 };
 use hdf5_pure_format::{Datatype, MessageType};
 use rstest::rstest;
-use test_util::attribute::{UnpaddedAttribute, UnpaddedVersion};
+use test_util::attribute::{self, Attribute, UnpaddedAttribute, UnpaddedVersion};
 use test_util::datatype::containers::MemberOffset;
 use test_util::datatype::leaf::Version;
 use test_util::object_header::v2::{self, HeaderFlags};
 use test_util::object_header::{Message, MessageFlags as FixtureFlags, MessageType as FixtureType};
+use test_util::shared_message::Reference;
 use test_util::widths::Widths;
 use test_util::{dataspace, datatype};
 
@@ -265,6 +267,181 @@ fn attribute_body_length_is_independent_of_the_compact_record_limit() {
     );
 }
 
+#[rstest]
+fn prepared_version_1_attribute_pads_its_fields_with_zeros(
+    #[values((OffsetWidth::Two, LengthWidth::Four), (OffsetWidth::Eight, LengthWidth::Two))]
+    width_pair: (OffsetWidth, LengthWidth),
+) {
+    let (offsets, lengths) = width_pair;
+    let widths = FormatWidths { offsets, lengths };
+    let message = f64_attribute();
+    let dataspace = dataspace::VersionTwo::simple(
+        Widths::new(usize::from(offsets.get()), usize::from(lengths.get())),
+        &[2],
+        Some(&[5]),
+    )
+    .build();
+    let expected = Attribute::new(
+        &message.name,
+        &datatype::f64_le(),
+        &dataspace,
+        &message.raw_data,
+    )
+    .build();
+    assert_bounded_encoding(&message.prepare_v1(widths).unwrap(), &expected);
+}
+
+#[rstest]
+#[case::version_1(AttributeMessage::prepare_v1, f64_attribute())]
+#[case::version_2(AttributeMessage::prepare, f64_attribute())]
+#[case::version_3(AttributeMessage::prepare_v3, f64_attribute())]
+#[case::committed_datatype(AttributeMessage::prepare, f64_committed_attribute())]
+#[case::shared_dataspace(prepare_with_heap_dataspace, f64_attribute())]
+#[case::both_shared(prepare_with_heap_dataspace, f64_committed_attribute())]
+fn prepared_attribute_decodes_to_itself_within_its_encoded_length(
+    #[case] prepare: for<'a> fn(
+        &'a AttributeMessage,
+        FormatWidths,
+    ) -> Result<PreparedAttributeBody<'a>, FormatError>,
+    #[case] message: AttributeMessage,
+) {
+    let widths = FormatWidths {
+        offsets: OffsetWidth::Four,
+        lengths: LengthWidth::Two,
+    };
+    let prepared = prepare(&message, widths).unwrap();
+    let mut input = prepared.to_bytes();
+    input.extend_from_slice(&[0xa5; 3]);
+    let (decoded, consumed) =
+        DecodedAttribute::decode_prefix(&input, AttributeContext::new(widths, &F64Targets))
+            .unwrap()
+            .into_parts();
+    assert_eq!(consumed, prepared.encoded_size());
+    assert_eq!(decoded.into_message(), message);
+}
+
+#[rstest]
+#[case::version_2(AttributeMessage::prepare, attribute::Flags::SHARED_DATASPACE, None)]
+#[case::version_3(
+    AttributeMessage::prepare_v3,
+    attribute::Flags::SHARED_DATASPACE,
+    Some(ASCII_NAME_CHARACTER_SET)
+)]
+fn prepared_shared_dataspace_sets_its_flag_and_holds_the_reference(
+    #[case] prepare: for<'a> fn(
+        &'a AttributeMessage,
+        FormatWidths,
+    ) -> Result<PreparedAttributeBody<'a>, FormatError>,
+    #[case] flags: attribute::Flags,
+    #[case] character_set: Option<u8>,
+) {
+    let widths = FormatWidths {
+        offsets: OffsetWidth::Eight,
+        lengths: LengthWidth::Eight,
+    };
+    let message = f64_attribute();
+    let prepared = prepare(&message, widths)
+        .unwrap()
+        .with_shared_dataspace(PreparedSharedReference::heap(HEAP_ID))
+        .unwrap();
+    let reference = Reference::Heap {
+        version: 3,
+        ref_type: 1,
+        heap_id: HEAP_ID,
+    }
+    .build(Widths::EIGHT);
+    let datatype = datatype::f64_le();
+    let expected =
+        Attribute::new(&message.name, &datatype, &reference, &message.raw_data).flags(flags);
+    let expected = match character_set {
+        Some(character_set) => expected.character_set(character_set),
+        None => expected,
+    };
+    assert_bounded_encoding(&prepared, &expected.build());
+}
+
+#[rstest]
+#[case::utf8_name(
+    AttributeMessage { name: "échelle".into(), ..f64_attribute() },
+    3
+)]
+#[case::committed_datatype(f64_committed_attribute(), 2)]
+fn version_1_preparation_rejects_what_version_1_cannot_store(
+    #[case] message: AttributeMessage,
+    #[case] required: u8,
+) {
+    assert_eq!(
+        message.prepare_v1(WIDTHS).unwrap_err(),
+        FormatError::AttributeVersionTooOld {
+            name: message.name.clone(),
+            version: 1,
+            required,
+        }
+    );
+}
+
+#[test]
+fn a_version_1_body_rejects_a_shared_dataspace() {
+    let message = f64_attribute();
+    let Err(error) = message
+        .prepare_v1(WIDTHS)
+        .unwrap()
+        .with_shared_dataspace(PreparedSharedReference::heap(HEAP_ID))
+    else {
+        panic!("expected version 1 to reject a shared dataspace");
+    };
+    assert_eq!(
+        error,
+        FormatError::AttributeVersionTooOld {
+            name: message.name,
+            version: 1,
+            required: 2,
+        }
+    );
+}
+
+fn prepare_with_heap_dataspace(
+    message: &AttributeMessage,
+    widths: FormatWidths,
+) -> Result<PreparedAttributeBody<'_>, FormatError> {
+    message
+        .prepare_v3(widths)?
+        .with_shared_dataspace(PreparedSharedReference::heap(HEAP_ID))
+}
+
+struct F64Targets;
+
+impl SharedResolver for F64Targets {
+    fn resolve(&self, _reference: &[u8], target: MessageType) -> Result<OwnedBody, FormatError> {
+        match target {
+            MessageType::DATATYPE => Ok(OwnedBody::exact_object(datatype::f64_le())),
+            MessageType::DATASPACE => Ok(OwnedBody::exact_object(
+                dataspace::VersionTwo::simple(Widths::new(4, 2), &[2], Some(&[5])).build(),
+            )),
+            _ => Err(FormatError::UnresolvedSharedMessage(target.to_u16())),
+        }
+    }
+}
+
+fn f64_attribute() -> AttributeMessage {
+    AttributeMessage {
+        name: "temp".into(),
+        datatype: Datatype::FloatingPoint(FloatingPointType::ieee754_binary64(
+            DatatypeByteOrder::LittleEndian,
+        )),
+        dataspace: Dataspace::simple(vec![2], Some(vec![MaxExtent::Fixed(5)])).unwrap(),
+        raw_data: [21.5f64, -3.25].map(f64::to_le_bytes).concat(),
+        datatype_location: DatatypeLocation::Inline,
+    }
+}
+
+fn f64_committed_attribute() -> AttributeMessage {
+    AttributeMessage {
+        datatype_location: DatatypeLocation::Committed(StoredAddress::new(0x1234)),
+        ..f64_attribute()
+    }
+}
+
 fn assert_bounded_encoding(prepared: &PreparedAttributeBody<'_>, expected: &[u8]) {
     let len = expected.len();
     assert_eq!(prepared.encoded_size(), len);
@@ -313,6 +490,16 @@ fn one_byte_string() -> Datatype {
         charset: CharacterSet::Ascii,
     }
 }
+
+const WIDTHS: FormatWidths = FormatWidths {
+    offsets: OffsetWidth::Eight,
+    lengths: LengthWidth::Eight,
+};
+
+const HEAP_ID: [u8; 8] = [0xaa, 0xbb, 0xcc, 0xdd, 0x11, 0x22, 0x33, 0x44];
+
+// "The Attribute Message" in version 4.0 defines the version 3 Name Character Set Encoding values.
+const ASCII_NAME_CHARACTER_SET: u8 = 0;
 
 // "The Datatype Message" in version 4.0 defines the header before the class-specific properties.
 const DATATYPE_HEADER_SIZE: usize = size_of::<[u8; 4]>() + size_of::<u32>();
