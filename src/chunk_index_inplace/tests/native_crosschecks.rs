@@ -193,7 +193,10 @@ fn finite_layout_field_encoders_match_native_storage(
         .find(|message| message.msg_type == MessageType::DATA_LAYOUT)
         .unwrap();
     let body = store.read_exact_at(message.data_off, message.size).unwrap();
-    let (layout, fields) = DataLayout::parse_with_index_fields(&body, widths).unwrap();
+    let (layout, fields) = DataLayout::decode_prefix(&body, widths)
+        .unwrap()
+        .into_value()
+        .into_parts();
     let (range, encoded) = match (layout, fields.unwrap()) {
         (
             DataLayout::Chunked {
@@ -281,7 +284,10 @@ fn native_writes_consume_streamed_empty_fixed_arrays(
             page_bits,
             address: field,
         }),
-    ) = DataLayout::parse_with_index_fields(&body, widths).unwrap()
+    ) = DataLayout::decode_prefix(&body, widths)
+        .unwrap()
+        .into_value()
+        .into_parts()
     else {
         panic!("expected Fixed Array fields");
     };
@@ -545,7 +551,10 @@ fn fixed_header(store: &WindowProbeStore) -> Option<FixedArrayHeader> {
     let DataLayout::Chunked {
         index: ChunkIndexLayout::FixedArray { address },
         ..
-    } = DataLayout::parse_with_widths(&bytes, store.widths()).unwrap()
+    } = DataLayout::decode_prefix(&bytes, store.widths())
+        .unwrap()
+        .into_value()
+        .into_layout()
     else {
         panic!("expected a Fixed Array layout")
     };
@@ -726,7 +735,10 @@ fn single_chunk_appends_preserve_native_values_and_widths(
                 filtered: filter_fields,
             },
         ..
-    } = DataLayout::parse_with_widths(&body, widths).unwrap()
+    } = DataLayout::decode_prefix(&body, widths)
+        .unwrap()
+        .into_value()
+        .into_layout()
     else {
         panic!("expected a Single Chunk layout")
     };

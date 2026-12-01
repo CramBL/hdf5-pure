@@ -139,7 +139,10 @@ pub fn assert_source_storage(file: &File, image: &[u8]) {
             address: Some(address),
         },
         ..
-    } = DataLayout::parse_with_widths(&layout.data, widths).unwrap()
+    } = DataLayout::decode_prefix(&layout.data, widths)
+        .unwrap()
+        .into_value()
+        .into_layout()
     else {
         panic!("expected an allocated version 1 chunk index")
     };

@@ -164,7 +164,10 @@ fn single_chunk_plans_reject_changed_fields_before_allocating(#[case] stale: Sta
                 .unwrap();
             let body = store.read_exact_at(message.data_off, message.size).unwrap();
             let (_, Some(ChunkIndexFields::SingleChunk(field))) =
-                DataLayout::parse_with_index_fields(&body, store.widths()).unwrap()
+                DataLayout::decode_prefix(&body, store.widths())
+                    .unwrap()
+                    .into_value()
+                    .into_parts()
             else {
                 panic!("expected Single Chunk fields")
             };
@@ -324,7 +327,10 @@ fn single_chunk_storage_overlapping_its_header_is_rejected() {
         .unwrap();
     let body = store.read_exact_at(message.data_off, message.size).unwrap();
     let (_, Some(ChunkIndexFields::SingleChunk(field))) =
-        DataLayout::parse_with_index_fields(&body, store.widths()).unwrap()
+        DataLayout::decode_prefix(&body, store.widths())
+            .unwrap()
+            .into_value()
+            .into_parts()
     else {
         panic!("expected Single Chunk fields")
     };
@@ -404,7 +410,10 @@ fn single_chunk_overlapping_live_storage_is_rejected_before_publication(#[case] 
                         ..
                     },
                 ..
-            } = DataLayout::parse_with_widths(&body, store.widths()).unwrap()
+            } = DataLayout::decode_prefix(&body, store.widths())
+                .unwrap()
+                .into_value()
+                .into_layout()
             else {
                 panic!("expected allocated Single Chunk storage")
             };
@@ -423,7 +432,10 @@ fn single_chunk_overlapping_live_storage_is_rejected_before_publication(#[case] 
         .unwrap();
     let body = store.read_exact_at(message.data_off, message.size).unwrap();
     let (_, Some(ChunkIndexFields::SingleChunk(field))) =
-        DataLayout::parse_with_index_fields(&body, store.widths()).unwrap()
+        DataLayout::decode_prefix(&body, store.widths())
+            .unwrap()
+            .into_value()
+            .into_parts()
     else {
         panic!("expected Single Chunk fields")
     };

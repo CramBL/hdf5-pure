@@ -911,7 +911,8 @@ impl Observation {
                 .iter()
                 .filter(|message| message.msg_type == MessageType::DATA_LAYOUT)
             {
-                match DataLayout::parse(&message.data, widths.offsets.get(), widths.lengths.get())
+                match DataLayout::decode_prefix(&message.data, widths)
+                    .map(|parsed| parsed.into_value().into_layout())
                     .unwrap()
                 {
                     DataLayout::Contiguous {

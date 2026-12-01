@@ -230,7 +230,9 @@ mod tests {
     use crate::VariableLengthType;
     use crate::address::{StoredAddress, StoredAddressExt};
     use crate::codec::DecodeFrame;
-    use crate::data_layout::{ChunkIndexLayout, ChunkedLayoutFlags, LayoutVersion};
+    use crate::data_layout::{
+        ChunkIndexLayout, ChunkedLayoutFlags, LayoutVersion, PreparedDataLayout,
+    };
     use crate::width::{FormatWidths, LengthWidth};
 
     #[rstest]
@@ -508,16 +510,23 @@ mod tests {
     }
 
     #[rstest]
-    #[case::compact(DataLayout::encode_compact(LayoutVersion::Four, &[1, 2, 3]).unwrap())]
+    #[case::compact(
+        PreparedDataLayout::compact(LayoutVersion::Four, &[1, 2, 3])
+            .unwrap()
+            .to_bytes()
+    )]
     #[case::contiguous(
-        DataLayout::encode_contiguous(
+        PreparedDataLayout::contiguous(
             LayoutVersion::Four,
-            StoredAddress::new(0x1000),
+            Some(StoredAddress::new(0x1000)),
             64,
-            OffsetWidth::Eight,
-            LengthWidth::Eight,
+            FormatWidths {
+                offsets: OffsetWidth::Eight,
+                lengths: LengthWidth::Eight,
+            },
         )
         .unwrap()
+        .to_bytes()
     )]
     fn from_decoded_rejects_non_chunked_layouts(#[case] encoded: Vec<u8>) {
         let widths = FormatWidths {

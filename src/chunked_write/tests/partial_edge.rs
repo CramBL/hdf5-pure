@@ -207,7 +207,9 @@ fn a_raw_single_chunk_stores_its_size_in_the_filtered_single_chunk_index() {
     let assembled = assemble_chunked_at(&set, StoredAddress::new(BASE)).unwrap();
 
     assert_eq!(
-        DataLayout::parse(&assembled.layout_message, 8, 8).unwrap(),
+        DataLayout::decode_frame(&assembled.layout_message, crate::file_writer::WIDTHS)
+            .unwrap()
+            .into_layout(),
         DataLayout::Chunked {
             flags: ChunkedLayoutFlags::new(
                 DONT_FILTER_PARTIAL_BOUND_CHUNKS | SINGLE_INDEX_WITH_FILTER
@@ -650,7 +652,11 @@ fn expected_chunks(
 }
 
 fn layout_flags(layout_message: &[u8]) -> ChunkedLayoutFlags {
-    let DataLayout::Chunked { flags, .. } = DataLayout::parse(layout_message, 8, 8).unwrap() else {
+    let DataLayout::Chunked { flags, .. } =
+        DataLayout::decode_frame(layout_message, crate::file_writer::WIDTHS)
+            .unwrap()
+            .into_layout()
+    else {
         panic!("a chunk set stores a chunked layout");
     };
     flags
@@ -661,7 +667,9 @@ fn layout_flags(layout_message: &[u8]) -> ChunkedLayoutFlags {
 fn read_back(assembled: &ChunkedDataResult, shape: &[u64], fill: FillPattern<'_>) -> Vec<u8> {
     let mut file = vec![0; usize::try_from(BASE).unwrap()];
     file.extend_from_slice(&assembled.data_bytes);
-    let layout = DataLayout::parse(&assembled.layout_message, 8, 8).unwrap();
+    let layout = DataLayout::decode_frame(&assembled.layout_message, crate::file_writer::WIDTHS)
+        .unwrap()
+        .into_layout();
     let dataspace = Dataspace::simple(shape.to_vec(), None).unwrap();
     let datatype = Datatype::FixedPoint(
         FixedPointType::new(4, DatatypeByteOrder::LittleEndian, true, 0, 32).unwrap(),

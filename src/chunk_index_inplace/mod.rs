@@ -19,6 +19,7 @@ use hdf5_pure_format::__private::ChunkIndexFields;
 use hdf5_pure_format::__private::ChunkRecord;
 use hdf5_pure_format::__private::ChunkedGeometry;
 use hdf5_pure_format::__private::DataBlockGeometry;
+use hdf5_pure_format::__private::DataLayoutInspection;
 use hdf5_pure_format::__private::DataspaceRecord;
 use hdf5_pure_format::__private::DecodedDatatype;
 use hdf5_pure_format::__private::EA_CLIENT_ID_UNFILTERED;
@@ -776,7 +777,10 @@ impl Located {
         metadata::require_range(file, dimension.chunk)?;
 
         let layout_bytes = file.read_metadata_at(layout_msg.data_off, layout_msg.size)?;
-        let (layout, fields) = DataLayout::parse_with_index_fields(&layout_bytes, widths)?;
+        let (layout, fields) = match DataLayout::inspect_prefix(&layout_bytes, widths)? {
+            DataLayoutInspection::Complete(parsed) => parsed.into_value().into_parts(),
+            DataLayoutInspection::VirtualHeader(_) => (DataLayout::Virtual, None),
+        };
         match &fields {
             Some(ChunkIndexFields::SingleChunk(_) | ChunkIndexFields::FixedArray { .. }) => {}
             Some(ChunkIndexFields::ExtensibleArray(_)) => {

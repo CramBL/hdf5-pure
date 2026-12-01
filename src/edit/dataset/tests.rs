@@ -196,7 +196,12 @@ fn empty_page_creation_reserves_only_defined_index_storage(
         .iter()
         .find(|message| message.msg_type == MessageType::DATA_LAYOUT)
         .unwrap();
-    let DataLayout::Chunked { index, .. } = DataLayout::parse(&layout.data, 8, 8).unwrap() else {
+    let DataLayout::Chunked { index, .. } =
+        DataLayout::decode_prefix(&layout.data, crate::file_writer::WIDTHS)
+            .unwrap()
+            .into_value()
+            .into_layout()
+    else {
         panic!("expected chunked storage");
     };
     let address = match index {

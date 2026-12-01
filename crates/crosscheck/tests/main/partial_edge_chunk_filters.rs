@@ -68,6 +68,7 @@ use hdf5_pure_format::__private::AccessMode;
 use hdf5_pure_format::__private::ChunkedLayoutFlags;
 use hdf5_pure_format::__private::DONT_FILTER_PARTIAL_BOUND_CHUNKS;
 use hdf5_pure_format::__private::DataLayout;
+use hdf5_pure_format::__private::FormatWidths;
 use hdf5_pure_format::__private::ObjectHeader;
 use hdf5_pure_format::__private::SINGLE_INDEX_WITH_FILTER;
 use libhdf5::Datatype as CDatatype;
@@ -667,7 +668,13 @@ fn layout_flags(path: &Path) -> ChunkedLayoutFlags {
         .into_iter()
         .find(|message| message.msg_type == MessageType::DATA_LAYOUT)
         .unwrap();
-    let layout = DataLayout::parse(&message.data, OFFSET_SIZE, LENGTH_SIZE).unwrap();
+    let layout = DataLayout::decode_prefix(
+        &message.data,
+        FormatWidths::from_sizes(OFFSET_SIZE, LENGTH_SIZE).unwrap(),
+    )
+    .unwrap()
+    .into_value()
+    .into_layout();
     let DataLayout::Chunked { flags, .. } = layout else {
         panic!("expected a chunked layout, got {layout:?}");
     };

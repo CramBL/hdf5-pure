@@ -779,9 +779,10 @@ impl WriteEngine {
         else {
             return false;
         };
-        let Ok(dl) = DataLayout::parse_with_widths(&region[lb..le], self.context.widths()) else {
+        let Ok(parsed) = DataLayout::decode_prefix(&region[lb..le], self.context.widths()) else {
             return false;
         };
+        let dl = parsed.into_value().into_layout();
         if matches!(&dl, DataLayout::Chunked { flags, .. } if flags.partial_edge_chunks_stored_raw())
         {
             return false;

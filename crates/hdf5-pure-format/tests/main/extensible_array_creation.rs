@@ -323,7 +323,9 @@ fn undefined_layout_index_retains_nondefault_creation_geometry(#[case] dimension
         index,
         chunk_dimensions,
         ..
-    } = DataLayout::parse(&bytes, 4, 8).unwrap()
+    } = DataLayout::decode_frame(&bytes, FormatWidths::from_sizes(4, 8).unwrap())
+        .unwrap()
+        .into_layout()
     else {
         panic!("expected chunked layout");
     };

@@ -4,6 +4,8 @@ use core::num::NonZeroU32;
 
 use hdf5_pure_core::{AddressRange, PhysicalAddress};
 use hdf5_pure_format::__private::ChunkedGeometry;
+use hdf5_pure_format::__private::DataLayoutBody;
+use hdf5_pure_format::__private::DataLayoutInspection;
 use hdf5_pure_format::__private::DecodedDatatype;
 use hdf5_pure_format::__private::OwnedLink;
 use hdf5_pure_format::__private::OwnedLinkTarget;
@@ -281,8 +283,9 @@ impl WriteEngine {
                     dense_attrs,
                 }),
                 1 => {
-                    let layout =
-                        DataLayout::parse_with_widths(&kept[lbody..lbody + lsize], widths)?;
+                    let layout = DataLayout::decode_prefix(&kept[lbody..lbody + lsize], widths)?
+                        .into_value()
+                        .into_layout();
                     let DataLayout::Contiguous {
                         address,
                         size: data_size,
@@ -889,8 +892,9 @@ impl CopyNode {
                     element_dt = Some(dt);
                 }
                 MessageType::DATA_LAYOUT => {
-                    if let Ok(DataLayout::Compact { data }) =
-                        DataLayout::parse_with_widths(record.body(), widths)
+                    if let Ok(DataLayoutBody::Complete(decoded)) =
+                        DataLayout::inspect_body(record.body_with_origin(), widths)
+                        && let DataLayout::Compact { data } = decoded.into_value().into_layout()
                     {
                         compact = Some(data);
                     }
@@ -1365,7 +1369,12 @@ fn parse_chunked_header(
     let (lb, le) = layout.ok_or(Error::EditUnsupported("dataset header has no data layout"))?;
     let dt = DecodedDatatype::from_record(&region[dt_b..dt_e])?.into_datatype();
     let ds = Dataspace::from_record(&region[ds_b..ds_e], widths.lengths)?;
-    let dl = DataLayout::parse_with_widths(&region[lb..le], widths)?;
+    let dl = match DataLayout::inspect_prefix(&region[lb..le], widths)? {
+        DataLayoutInspection::Complete(parsed) => parsed.into_value().into_layout(),
+        DataLayoutInspection::VirtualHeader(_) => {
+            return Err(Error::EditUnsupported("dataset is not chunked"));
+        }
+    };
     if !matches!(dl, DataLayout::Chunked { .. }) {
         return Err(Error::EditUnsupported("dataset is not chunked"));
     }

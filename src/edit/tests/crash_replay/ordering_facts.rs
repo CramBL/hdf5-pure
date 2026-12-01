@@ -9,6 +9,7 @@
 use hdf5_pure_core::__private::FileRange;
 use hdf5_pure_core::PhysicalAddress;
 use hdf5_pure_format::__private as format;
+use hdf5_pure_format::__private::ChunkIndexFields;
 use hdf5_pure_format::__private::FreeSpaceManagerHeader;
 use test_util::allocation_oracle::Coverage;
 use test_util::allocation_oracle::Interval;
@@ -197,9 +198,14 @@ impl DatasetGeometry {
                 object_header::next_record(chunk.layout(), region, position).unwrap()
             {
                 if kind == MessageType::DATA_LAYOUT {
-                    let (layout, pointer) =
-                        DataLayout::parse_with_ea_address(&region[body..end], widths).unwrap();
-                    let pointer = pointer.unwrap();
+                    let (layout, fields) = DataLayout::decode_prefix(&region[body..end], widths)
+                        .unwrap()
+                        .into_value()
+                        .into_parts();
+                    let Some(ChunkIndexFields::ExtensibleArray(field)) = fields else {
+                        panic!("the fixture requires an EA index")
+                    };
+                    let pointer = field.range();
                     let start = chunk
                         .span
                         .start()

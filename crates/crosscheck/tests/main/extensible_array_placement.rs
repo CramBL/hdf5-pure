@@ -231,7 +231,6 @@ fn replace_index(
     let base = BaseAddress::new(file.resolve_address(StoredAddress::ZERO).unwrap().get());
     let mut superblock = file.superblock().clone();
     let mut layout = LayoutRecord::find(&image, widths);
-    let FormatWidths { offsets, lengths } = widths;
     let DataLayout::Chunked {
         index:
             ChunkIndexLayout::ExtensibleArray {
@@ -239,7 +238,10 @@ fn replace_index(
                 creation: parsed,
             },
         ..
-    } = DataLayout::parse(&layout.body, offsets.get(), lengths.get()).unwrap()
+    } = DataLayout::decode_prefix(&layout.body, widths)
+        .unwrap()
+        .into_value()
+        .into_layout()
     else {
         panic!("expected Extensible Array layout")
     };
@@ -506,7 +508,10 @@ impl LayoutRecord {
             .collect();
         assert_eq!(candidates.len(), 1);
         let (header, body) = candidates.pop().unwrap();
-        let parsed = DataLayout::parse(&body, offsets.get(), lengths.get()).unwrap();
+        let parsed = DataLayout::decode_prefix(&body, widths)
+            .unwrap()
+            .into_value()
+            .into_layout();
         assert!(
             matches!(
                 parsed,

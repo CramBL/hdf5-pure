@@ -389,7 +389,10 @@ fn extract_dataset(
         .unwrap()
         .into_datatype();
     let ds = Dataspace::from_record(ds_data, widths.lengths).unwrap();
-    let dl = DataLayout::parse_with_widths(dl_data, widths).unwrap();
+    let dl = DataLayout::decode_prefix(dl_data, widths)
+        .unwrap()
+        .into_value()
+        .into_layout();
     (dt, ds, dl)
 }
 

@@ -1104,14 +1104,16 @@ fn read_dataset_f64(bytes: &[u8], path: &str) -> Vec<f64> {
         .unwrap()
         .into_datatype();
     let ds = Dataspace::from_record(ds_data, sb.length_size).unwrap();
-    let dl = crate::data_layout::DataLayout::parse_with_widths(
+    let dl = crate::data_layout::DataLayout::decode_prefix(
         dl_data,
         FormatWidths {
             offsets: sb.offset_size,
             lengths: sb.length_size,
         },
     )
-    .unwrap();
+    .unwrap()
+    .into_value()
+    .into_layout();
     let raw = crate::data_read::read_raw_data(bytes, &dl, &ds, &dt).unwrap();
     crate::data_read::read_as_f64(&raw, &dt).unwrap()
 }

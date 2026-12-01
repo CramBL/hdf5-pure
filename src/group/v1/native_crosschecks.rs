@@ -223,7 +223,10 @@ fn native_multilevel_group_and_chunk_trees_preserve_values(#[case] backend: Read
         .iter()
         .find(|message| message.msg_type == MessageType::DATA_LAYOUT)
         .unwrap();
-    let layout = DataLayout::parse_with_widths(&message.data, widths).unwrap();
+    let layout = DataLayout::decode_prefix(&message.data, widths)
+        .unwrap()
+        .into_value()
+        .into_layout();
     let DataLayout::Chunked {
         index: ChunkIndexLayout::BTreeV1 {
             address: Some(index),

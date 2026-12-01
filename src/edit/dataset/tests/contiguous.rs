@@ -283,7 +283,10 @@ fn creation_bounds_temporary_storage_and_gathers_adjacent_writes(
     } = header;
     let layout_message = layout.to_bytes();
     assert!(measured.blocks > 0, "{measured}");
-    let DataLayout::Chunked { index, .. } = DataLayout::parse(&layout_message, 8, 8).unwrap()
+    let DataLayout::Chunked { index, .. } =
+        DataLayout::decode_frame(&layout_message, crate::file_writer::WIDTHS)
+            .unwrap()
+            .into_layout()
     else {
         panic!("expected chunked layout");
     };

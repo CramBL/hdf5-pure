@@ -192,7 +192,10 @@ fn data_block(engine: &WriteEngine) -> FileRange {
             .unwrap()
             .unwrap();
         if record.msg_type() == MessageType::DATA_LAYOUT {
-            break DataLayout::parse_with_widths(record.body(), widths).unwrap();
+            break DataLayout::decode_prefix(record.body(), widths)
+                .unwrap()
+                .into_value()
+                .into_layout();
         }
         position = record.body_range().end;
     };

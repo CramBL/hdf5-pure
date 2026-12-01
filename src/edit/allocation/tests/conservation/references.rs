@@ -10,6 +10,7 @@ use std::path::Path;
 
 use hdf5_pure_core::__private::FileRange;
 use hdf5_pure_core::__private::FileRegion;
+use hdf5_pure_format::__private::ChunkIndexFields;
 use hdf5_pure_format::__private::ExtensibleArrayHeader;
 use rstest::rstest;
 use test_util::allocation_oracle;
@@ -627,9 +628,11 @@ impl Roles {
                     );
                 }
                 if kind == MessageType::DATA_LAYOUT {
-                    let (layout, pointer) =
-                        DataLayout::parse_with_ea_address(&region[body..end], located.widths)
-                            .unwrap();
+                    let (layout, fields) =
+                        DataLayout::decode_prefix(&region[body..end], located.widths)
+                            .unwrap()
+                            .into_value()
+                            .into_parts();
                     assert!(matches!(
                         layout,
                         DataLayout::Chunked {
@@ -642,7 +645,10 @@ impl Roles {
                     ));
                     object_frame =
                         Some(Interval::new(chunk.span.start().get(), chunk.span.length()).unwrap());
-                    let pointer = pointer.unwrap();
+                    let Some(ChunkIndexFields::ExtensibleArray(field)) = fields else {
+                        panic!("expected Extensible Array address field");
+                    };
+                    let pointer = field.range();
                     layout_field = Some(
                         Interval::new(
                             chunk.span.start().get() + u64::try_from(body + pointer.start).unwrap(),
