@@ -19,6 +19,7 @@ use crate::bytes::{ByteCursor, UnexpectedEof};
 use crate::codec::{DecodeFrame, DecodePrefix, Encode, Parsed, Sealed};
 use crate::convert::Narrow;
 use crate::dataspace::{Dataspace, DataspaceRecord, PreparedDataspace};
+use crate::datatype;
 use crate::datatype::CharacterSet;
 use crate::datatype::message::PreparedDatatype;
 use crate::datatype::{Datatype, DecodedDatatype};
@@ -200,7 +201,7 @@ impl AttributeMessage {
     ///     name: "target".into(),
     ///     datatype: datatype.clone(),
     ///     dataspace: format::Dataspace::scalar(),
-    ///     raw_data: vec![],
+    ///     raw_data: vec![0; 8],
     ///     datatype_location: format::DatatypeLocation::Inline,
     /// };
     /// let body = attribute.serialize(OffsetWidth::Two, 4)?;
@@ -431,7 +432,7 @@ impl AttributeMessage {
     ///
     /// Returns the errors of [`Self::prepare`]. Returns [`FormatError::InvalidLengthSize`] if
     /// `length_size` is other than 2, 4, or 8. Checks the datatype before the length width, then
-    /// checks the dataspace and field sizes.
+    /// makes the remaining checks of [`Self::prepare`] in its order.
     pub fn serialize(
         &self,
         offset_width: OffsetWidth,
@@ -471,9 +472,16 @@ impl AttributeMessage {
     /// undefined marker.
     /// Propagates errors from [`Dataspace::prepare`] after checking the datatype.
     ///
+    /// Returns [`FormatError::InvalidAttributeName`] if the name contains a null byte.
     /// Returns [`FormatError::AttributeFieldTooLong`] if the name with its NUL terminator, the
     /// datatype field, or the dataspace field exceeds [`u16::MAX`] bytes, checking in that order.
     /// Returns [`FormatError::OffsetOverflow`] if the complete body exceeds [`isize::MAX`] bytes.
+    ///
+    /// Then checks the values. Propagates the errors of [`stored_element_size`] and of
+    /// [`Dataspace::byte_length`], and returns [`FormatError::ValueTooLargeForPlatform`] if the
+    /// expected length of the values exceeds [`usize::MAX`]. Returns
+    /// [`FormatError::DataSizeMismatch`] if [`Self::raw_data`] does not hold one stored element per
+    /// dataspace element.
     ///
     /// # Examples
     ///
@@ -503,6 +511,8 @@ impl AttributeMessage {
     /// assert_eq!(parsed.raw_data.len(), 10);
     /// # Ok::<(), FormatError>(())
     /// ```
+    ///
+    /// [`stored_element_size`]: crate::__private::stored_element_size
     pub fn prepare(&self, widths: FormatWidths) -> Result<PreparedAttributeBody<'_>, FormatError> {
         self.prepare_body(
             self.prepare_datatype(widths.offsets)?,
@@ -588,7 +598,27 @@ impl AttributeMessage {
         version: Version,
     ) -> Result<PreparedAttributeBody<'a>, FormatError> {
         let dataspace = self.dataspace.prepare(widths.lengths)?;
-        PreparedAttributeBody::new(self, version, datatype, PreparedField::Inline(dataspace))
+        let prepared =
+            PreparedAttributeBody::new(self, version, datatype, PreparedField::Inline(dataspace))?;
+        self.require_value_extent(widths.offsets)?;
+        Ok(prepared)
+    }
+
+    /// Checks that the values hold one stored element per dataspace element, with
+    /// variable-length descriptors sized for `offset_width`-byte heap addresses.
+    fn require_value_extent(&self, offset_width: OffsetWidth) -> Result<(), FormatError> {
+        let element_size = datatype::stored_element_size(&self.datatype, offset_width)?;
+        let expected = self
+            .dataspace
+            .byte_length(ElementSize::from(NonZeroU64::from(element_size)))?
+            .to_usize()?;
+        if self.raw_data.len() != expected {
+            return Err(FormatError::DataSizeMismatch {
+                expected,
+                actual: self.raw_data.len(),
+            });
+        }
+        Ok(())
     }
 
     fn field_size(&self, field: &'static str, size: usize) -> Result<u16, FormatError> {
@@ -930,6 +960,11 @@ impl<'a> PreparedAttributeBody<'a> {
         datatype: PreparedField<PreparedDatatype<'a>>,
         dataspace: PreparedField<PreparedDataspace<'a>>,
     ) -> Result<Self, FormatError> {
+        if message.name.contains('\0') {
+            return Err(FormatError::InvalidAttributeName {
+                name: message.name.clone(),
+            });
+        }
         let name_size = message.field_size("name", message.name.len() + 1)?;
         let datatype_size = message.field_size("datatype", datatype.encoded_len())?;
         let dataspace_size = message.field_size("dataspace", dataspace.encoded_len())?;
