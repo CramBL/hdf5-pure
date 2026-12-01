@@ -77,7 +77,10 @@ fn dense_reversion_preserves_encoded_records_and_prefix() {
         None,
         |_| true,
         |body, index| {
-            bodies.insert(AttributeMessage::parse_name(body)?, (body.to_vec(), index));
+            bodies.insert(
+                AttributeMessage::parse_name(body)?.into_value(),
+                (body.to_vec(), index),
+            );
             Ok(())
         },
     )
@@ -131,7 +134,9 @@ fn dense_reversion_preserves_encoded_records_and_prefix() {
     let mut count = 0;
     while let Some((kind, body, end)) = prepared.region.next_message(position).unwrap() {
         if kind == MessageType::ATTRIBUTE {
-            let name = AttributeMessage::parse_name(&prepared.region[body..end]).unwrap();
+            let name = AttributeMessage::parse_name(&prepared.region[body..end])
+                .unwrap()
+                .into_value();
             let (expected, index) = &bodies[&name];
             assert_eq!(&prepared.region[body..end], expected);
             assert_eq!(prepared.region.creation_index(position), *index);

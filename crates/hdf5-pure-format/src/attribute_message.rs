@@ -63,23 +63,21 @@ impl AttributeMessage {
     /// dataspace.
     ///
     /// The name field comes before the datatype field in every version, so a caller without
-    /// access to the file reads the name of a message that refers to a committed datatype.
+    /// access to the file reads the name of a message that refers to a committed datatype. Returns
+    /// the name with the number of bytes read, which ends at the end of the name field.
     ///
     /// # Errors
     ///
     /// Returns [`FormatError::InvalidAttributeVersion`] if the version is not 1, 2, or 3, and
     /// [`FormatError::UnexpectedEof`] if `data` ends before the end of the name.
-    pub fn parse_name(data: &[u8]) -> Result<String, FormatError> {
-        bytes::ensure_len(data, 0, V1_V2_PREFIX_SIZE)?;
-        let version = data[0];
-        let name_size = u16::from_le_bytes([data[2], data[3]]) as usize;
-        let name_start = match version {
-            VERSION_ONE | VERSION_TWO => V1_V2_PREFIX_SIZE,
-            VERSION_THREE => V3_PREFIX_SIZE,
-            _ => return Err(FormatError::InvalidAttributeVersion(version)),
-        };
-        bytes::ensure_len(data, name_start, name_size)?;
-        Ok(extract_name(&data[name_start..name_start + name_size]))
+    pub fn parse_name(data: &[u8]) -> Result<AttributeInspection<String>, FormatError> {
+        let mut cursor = ByteCursor::new(data);
+        let header = Header::acquire(&mut cursor)?;
+        let name = Field::take(&mut cursor, header.name_size)?;
+        Ok(AttributeInspection::from_cursor(
+            extract_name(name.bytes),
+            &cursor,
+        ))
     }
 
     /// Returns `true` if the flags byte of the attribute message in `data` marks its datatype or
@@ -168,7 +166,8 @@ impl AttributeMessage {
     ///
     /// Reads the prefix, the name field with its version 1 padding, and the datatype field, so
     /// `data` may end after the datatype field. Decodes a shared reference in the datatype field
-    /// at `widths` and resolves it through `resolver`.
+    /// at `widths` and resolves it through `resolver`. Returns the datatype with the number of
+    /// bytes read, which ends at the end of the datatype field.
     ///
     /// # Errors
     ///
@@ -206,7 +205,8 @@ impl AttributeMessage {
     /// let body = attribute.serialize(OffsetWidth::Two, 4)?;
     /// let widths = format::FormatWidths { offsets: OffsetWidth::Two, lengths: LengthWidth::Four };
     /// assert_eq!(
-    ///     format::AttributeMessage::parse_datatype_resolving(&body, widths, &InlineOnly)?,
+    ///     format::AttributeMessage::parse_datatype_resolving(&body, widths, &InlineOnly)?
+    ///         .into_value(),
     ///     datatype,
     /// );
     /// let error = format::AttributeMessage::parse_inspecting_datatype(
@@ -227,11 +227,14 @@ impl AttributeMessage {
         data: &[u8],
         widths: FormatWidths,
         resolver: &dyn SharedResolver,
-    ) -> Result<Datatype, FormatError> {
+    ) -> Result<AttributeInspection<Datatype>, FormatError> {
         let mut cursor = ByteCursor::new(data);
-        Header::acquire(&mut cursor)?
-            .decode_leading_fields(&mut cursor, widths, resolver)
-            .map(|leading| leading.decoded.into_datatype())
+        let leading =
+            Header::acquire(&mut cursor)?.decode_leading_fields(&mut cursor, widths, resolver)?;
+        Ok(AttributeInspection::from_cursor(
+            leading.decoded.into_datatype(),
+            &cursor,
+        ))
     }
 
     /// Parses an attribute body with independently selected address and length widths.
@@ -819,6 +822,67 @@ impl<'a> AttributeContext<'a> {
     }
 }
 
+/// A value read from the start of an Attribute message, and the number of bytes read for it.
+///
+/// [`AttributeMessage::parse_name`] stops at the end of the name field and
+/// [`AttributeMessage::parse_datatype_resolving`] at the end of the datatype field, so the rest of
+/// the message is unread and [`Self::inspected_len`] is not the length of the message. The decoder
+/// of [`DecodedAttribute`] reads the whole message and returns its length in [`Parsed::consumed`].
+///
+/// # Examples
+///
+/// The name field of a version 2 message named `abc` ends 12 bytes in, and the bytes after it may
+/// be absent:
+///
+/// ```
+/// use hdf5_pure_format::{__private as format, Datatype, FormatError, LengthWidth, OffsetWidth};
+///
+/// let message = format::AttributeMessage {
+///     name: "abc".into(),
+///     datatype: Datatype::Opaque { size: 1, tag: vec![] },
+///     dataspace: format::Dataspace::scalar(),
+///     raw_data: vec![7],
+///     datatype_location: format::DatatypeLocation::Inline,
+/// };
+/// let widths = format::FormatWidths { offsets: OffsetWidth::Eight, lengths: LengthWidth::Eight };
+/// let body = message.prepare(widths)?.to_bytes();
+/// let name = format::AttributeMessage::parse_name(&body[..12])?;
+/// assert_eq!(name.value(), "abc");
+/// assert_eq!(name.inspected_len(), 12);
+/// # Ok::<(), FormatError>(())
+/// ```
+#[derive(Clone, Debug, PartialEq)]
+pub struct AttributeInspection<T> {
+    value: T,
+    inspected_len: usize,
+}
+
+impl<T> AttributeInspection<T> {
+    fn from_cursor(value: T, cursor: &ByteCursor<'_>) -> Self {
+        Self {
+            value,
+            inspected_len: cursor.position(),
+        }
+    }
+
+    /// Returns a reference to the value.
+    pub fn value(&self) -> &T {
+        &self.value
+    }
+
+    /// Returns the value and discards the inspected length.
+    pub fn into_value(self) -> T {
+        self.value
+    }
+
+    /// Returns the number of bytes read from the start of the message, to the end of the last
+    /// field read and without its version 1 padding.
+    pub fn inspected_len(&self) -> usize {
+        self.inspected_len
+    }
+}
+
+/// The order in which [`DecodedAttribute`] reads and decodes the fields.
 enum Acquisition<'a> {
     /// The name, datatype, and dataspace fields and their padding, then the datatype.
     AllFields,
@@ -1719,7 +1783,10 @@ mod tests {
     #[test]
     fn a_name_reads_out_of_a_message_whose_datatype_is_a_reference() {
         let data = attr_with_committed_reference(FLAG_SHARED_DATATYPE);
-        assert_eq!(AttributeMessage::parse_name(&data).unwrap(), "shared_attr");
+        assert_eq!(
+            AttributeMessage::parse_name(&data).unwrap().into_value(),
+            "shared_attr"
+        );
         assert_eq!(
             AttributeMessage::parse(&data, 8),
             Err(FormatError::UnresolvedSharedMessage(
@@ -1838,7 +1905,10 @@ mod tests {
             .character_set(0)
             .build()
         );
-        assert_eq!(AttributeMessage::parse_name(&bytes), Ok("scale".into()));
+        assert_eq!(
+            AttributeMessage::parse_name(&bytes).map(AttributeInspection::into_value),
+            Ok("scale".into())
+        );
         assert_eq!(
             AttributeMessage::shares_a_field(&bytes),
             flags != attribute::Flags::NONE
@@ -1880,7 +1950,9 @@ mod tests {
         };
         let bytes = message.build();
         assert_eq!(
-            AttributeMessage::parse_datatype_resolving(&bytes, WIDTHS, &Unresolvable).unwrap(),
+            AttributeMessage::parse_datatype_resolving(&bytes, WIDTHS, &Unresolvable)
+                .unwrap()
+                .into_value(),
             Datatype::String {
                 size: 4,
                 padding: StringPadding::NullPad,
@@ -1902,8 +1974,9 @@ mod tests {
         let bytes = attribute::Attribute::new("label", &datatype::fixed_string(4), &reference, &[])
             .flags(attribute::Flags(FLAG_SHARED_DATASPACE))
             .build();
-        let datatype =
-            AttributeMessage::parse_datatype_resolving(&bytes, WIDTHS, &Unresolvable).unwrap();
+        let datatype = AttributeMessage::parse_datatype_resolving(&bytes, WIDTHS, &Unresolvable)
+            .unwrap()
+            .into_value();
         assert_eq!(
             datatype,
             Datatype::String {
@@ -2014,7 +2087,8 @@ mod tests {
                 WIDTHS,
                 &StubResolver(datatype::fixed_string(4))
             )
-            .unwrap(),
+            .unwrap()
+            .into_value(),
             Datatype::String {
                 size: 4,
                 padding: StringPadding::NullPad,

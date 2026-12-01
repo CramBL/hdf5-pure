@@ -473,7 +473,7 @@ impl CopyTree {
                                 region.widths(),
                                 &resolver,
                             )?;
-                        target.with_datatypes([&datatype])?;
+                        target.with_datatypes([datatype.value()])?;
                     }
                     _ => {}
                 }
@@ -1437,7 +1437,7 @@ fn require_copy_reference_widths(
                     widths,
                     &resolver,
                 )?;
-                file_writer::require_reference_width(widths, &datatype)?;
+                file_writer::require_reference_width(widths, datatype.value())?;
             }
             _ => {}
         }

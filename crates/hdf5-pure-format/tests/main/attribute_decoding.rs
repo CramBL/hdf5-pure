@@ -4,8 +4,8 @@ use core::ops::Range;
 use hdf5_pure_core::__private::StoredAddressExt;
 use hdf5_pure_core::{FormatError, LengthWidth, OffsetWidth, StoredAddress};
 use hdf5_pure_format::__private::{
-    AccessMode, AttributeContext, BorrowedBody, DatatypeLocation, DecodePrefix, DecodedAttribute,
-    FormatWidths, ObjectHeader, OwnedBody, Parsed, SharedResolver,
+    AccessMode, AttributeContext, AttributeMessage, BorrowedBody, DatatypeLocation, DecodePrefix,
+    DecodedAttribute, FormatWidths, ObjectHeader, OwnedBody, Parsed, SharedResolver,
 };
 use hdf5_pure_format::{Datatype, MessageType};
 use rstest::rstest;
@@ -335,6 +335,81 @@ fn datatype_screening_precedes_dataspace_acquisition(
         expected
     );
     assert_eq!(screened.get(), 1);
+}
+
+#[rstest]
+#[case::v1(AttributeVersion::One, 12)]
+#[case::v2(AttributeVersion::Two, 12)]
+#[case::v3(AttributeVersion::Three, 13)]
+fn name_inspection_stops_after_the_name(#[case] version: AttributeVersion, #[case] end: usize) {
+    let input = version.build(Values::Scalar);
+    let inspection = AttributeMessage::parse_name(&input[..end]).unwrap();
+    assert_eq!(inspection.inspected_len(), end);
+    assert_eq!(inspection.into_value(), "abc");
+    assert_eq!(
+        AttributeMessage::parse_name(&input[..end - 1]).unwrap_err(),
+        FormatError::UnexpectedEof {
+            expected: end,
+            available: end - 1,
+        }
+    );
+}
+
+#[rstest]
+#[case::v1(AttributeVersion::One, 36)]
+#[case::v2(AttributeVersion::Two, 32)]
+#[case::v3(AttributeVersion::Three, 33)]
+fn datatype_inspection_stops_after_the_datatype_field(
+    #[case] version: AttributeVersion,
+    #[case] end: usize,
+) {
+    let input = version.build(Values::Scalar);
+    let inspection =
+        AttributeMessage::parse_datatype_resolving(&input[..end], WIDTHS, &Bodies::none()).unwrap();
+    assert_eq!(inspection.inspected_len(), end);
+    assert_eq!(inspection.into_value().type_size(), 8);
+    assert_eq!(
+        AttributeMessage::parse_datatype_resolving(&input[..end - 1], WIDTHS, &Bodies::none())
+            .unwrap_err(),
+        FormatError::UnexpectedEof {
+            expected: end,
+            available: end - 1,
+        }
+    );
+}
+
+#[test]
+fn datatype_inspection_rejects_nonzero_name_padding() {
+    let mut input = AttributeVersion::One.build(Values::Scalar);
+    input[15] = 0x5a;
+    assert_eq!(
+        AttributeMessage::parse_datatype_resolving(&input, WIDTHS, &Bodies::none()).unwrap_err(),
+        FormatError::InvalidAttributePadding {
+            offset: 15,
+            byte: 0x5a,
+        }
+    );
+}
+
+#[test]
+fn datatype_inspection_rejects_bytes_after_a_shared_reference() {
+    let mut reference = Reference::ObjectHeader {
+        version: 2,
+        ref_type: COMMITTED,
+        address: 0x320,
+    }
+    .build(Widths::EIGHT);
+    reference.push(0);
+    let input = Shared::Datatype.build(&reference);
+    let resolver = Bodies::scalar_f64();
+    assert_eq!(
+        AttributeMessage::parse_datatype_resolving(&input, WIDTHS, &resolver).unwrap_err(),
+        FormatError::TrailingMetadataBytes {
+            consumed: 10,
+            frame_len: 11,
+        }
+    );
+    assert_eq!(resolver.resolved.get(), 0);
 }
 
 #[derive(Clone, Copy, Debug)]

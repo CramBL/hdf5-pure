@@ -446,7 +446,7 @@ fn scan_parsed_header<S: OriginalSource + ?Sized>(
                     message.data.as_slice()
                 };
                 let datatype = AttributeMessage::parse_datatype_resolving(body, widths, &resolver)?;
-                file_writer::require_reference_width(widths, &datatype)?;
+                file_writer::require_reference_width(widths, datatype.value())?;
             }
             MessageType::ATTRIBUTE_INFO if widths.offsets != OffsetWidth::Eight => {
                 require_dense_reference_widths(src, &message.data, widths, &resolver)?;
@@ -681,7 +681,7 @@ fn scan_object<S: OriginalSource + ?Sized>(
                             widths,
                             &resolver,
                         )?;
-                        file_writer::require_reference_width(widths, &datatype)?;
+                        file_writer::require_reference_width(widths, datatype.value())?;
                         p = body_end;
                         continue;
                     }
@@ -822,7 +822,7 @@ fn require_dense_reference_widths(
         |_| true,
         |body, _| {
             let datatype = AttributeMessage::parse_datatype_resolving(body, widths, resolver)?;
-            file_writer::require_reference_width(widths, &datatype)
+            file_writer::require_reference_width(widths, datatype.value())
         },
     )
 }

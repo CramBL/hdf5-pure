@@ -7,8 +7,8 @@ pub use crate::attribute_info::{
     AttributeCreationOrderIndex, AttributeInfoMessage, AttributeInfoOutputTooSmall,
 };
 pub use crate::attribute_message::{
-    AttributeContext, AttributeFieldRanges, AttributeMessage, DecodedAttribute,
-    PreparedAttributeBody,
+    AttributeContext, AttributeFieldRanges, AttributeInspection, AttributeMessage,
+    DecodedAttribute, PreparedAttributeBody,
 };
 pub use crate::btree::v1::BTreeV1ChunkKey;
 pub use crate::btree::v1::BTreeV1ChunkNode;
