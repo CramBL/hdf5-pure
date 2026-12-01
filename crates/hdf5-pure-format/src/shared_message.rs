@@ -13,7 +13,7 @@ use crate::address::StoredAddress;
 use crate::address::StoredAddressExt;
 use crate::bytes;
 use crate::bytes::ByteCursor;
-use crate::codec::{DecodePrefix, Parsed, Sealed};
+use crate::codec::{self, DecodeFrame, DecodePrefix, Parsed, Sealed};
 use crate::error::FormatError;
 use crate::message_type::MessageType;
 use crate::object_header::OwnedBody;
@@ -131,6 +131,15 @@ impl DecodePrefix<'_> for SharedMessageRef {
             },
             &cursor,
         ))
+    }
+}
+
+impl DecodeFrame<'_> for SharedMessageRef {
+    type Context = FormatWidths;
+    type Error = FormatError;
+
+    fn decode_frame(frame: &[u8], widths: FormatWidths) -> Result<Self, FormatError> {
+        Ok(codec::decode_exact::<Self>(frame, widths)?)
     }
 }
 
@@ -322,21 +331,6 @@ pub trait SharedResolver {
     /// [`BodyOrigin::ObjectHeaderRecord`]: crate::object_header::BodyOrigin::ObjectHeaderRecord
     /// [`BodyOrigin::ExactObject`]: crate::object_header::BodyOrigin::ExactObject
     fn resolve(&self, reference: &[u8], target: MessageType) -> Result<OwnedBody, FormatError>;
-
-    /// Returns the object header address `reference` names, without reading the object there,
-    /// or `None` for a reference into the shared-message heap.
-    ///
-    /// A rewrite needs the address as well as the content: the content says what
-    /// the type *is*, and the address says which committed object every user of
-    /// it shares, which is what makes them one named type on the other side
-    /// and not several copies. A heap-stored message has no such object: it
-    /// is one copy of an *anonymous* message, which every user spells out again
-    /// when written back, so the result is `None` and not an error.
-    ///
-    /// # Errors
-    ///
-    /// An implementation returns an error if `reference` is malformed.
-    fn committed_address(&self, reference: &[u8]) -> Result<Option<StoredAddress>, FormatError>;
 }
 
 /// Rejects every reference, for parses that hold a message body but not the file
@@ -348,23 +342,10 @@ impl SharedResolver for Unresolvable {
     fn resolve(&self, _reference: &[u8], target: MessageType) -> Result<OwnedBody, FormatError> {
         Err(FormatError::UnresolvedSharedMessage(target.to_u16()))
     }
-
-    /// Rejected for the same reason as [`Self::resolve`]: the address is stored in
-    /// the file's own offset width, which a parse without that file does not
-    /// know, so any result here would be a guess at the field width.
-    fn committed_address(&self, _reference: &[u8]) -> Result<Option<StoredAddress>, FormatError> {
-        Err(FormatError::UnresolvedSharedMessage(
-            MessageType::DATATYPE.to_u16(),
-        ))
-    }
 }
 
 /// Returns the object header address `reference` refers to, read with `offset_size` and
 /// `length_size`, or `None` for a reference into the shared-message heap.
-///
-/// Every resolver that can reach the file implements
-/// [`SharedResolver::committed_address`] this way. They differ only in how they
-/// read the object *at* the address, which is [`SharedResolver::resolve`]'s job.
 ///
 /// # Errors
 ///

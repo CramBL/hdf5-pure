@@ -11,6 +11,8 @@ pub mod aggregation;
 pub mod allocation_publication;
 pub mod assertion;
 pub mod attr;
+#[cfg(feature = "libhdf5")]
+pub mod attribute_versions;
 #[cfg(feature = "__libhdf5-1.10")]
 pub mod chunk_filter;
 #[cfg(feature = "__libhdf5-1.10")]

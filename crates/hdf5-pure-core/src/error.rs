@@ -602,6 +602,14 @@ pub enum FormatError {
         /// The attribute name.
         name: String,
     },
+    /// A version 1 attribute message has a nonzero byte in the padding after its name, datatype,
+    /// or dataspace field.
+    InvalidAttributePadding {
+        /// The offset of the byte from the start of the message.
+        offset: usize,
+        /// The nonzero byte.
+        byte: u8,
+    },
     /// An object's minimum dense attribute count exceeds its maximum compact count.
     InvalidAttributePhaseChange {
         /// The stored maximum compact attribute count.
@@ -3349,6 +3357,12 @@ impl fmt::Display for FormatError {
                 write!(
                     f,
                     "attribute creation index {index} is not below the next index {next}"
+                )
+            }
+            Self::InvalidAttributePadding { offset, byte } => {
+                write!(
+                    f,
+                    "attribute field padding has nonzero byte {byte:#04x} at offset {offset}"
                 )
             }
             Self::InvalidAttributePhaseChange {

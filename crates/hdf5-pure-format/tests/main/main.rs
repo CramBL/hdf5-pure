@@ -1,3 +1,4 @@
+mod attribute_decoding;
 mod attribute_info;
 mod attribute_message;
 mod btree;

@@ -445,7 +445,7 @@ fn scan_parsed_header<S: OriginalSource + ?Sized>(
                 } else {
                     message.data.as_slice()
                 };
-                let datatype = AttributeMessage::parse_datatype_resolving(body, &resolver)?;
+                let datatype = AttributeMessage::parse_datatype_resolving(body, widths, &resolver)?;
                 file_writer::require_reference_width(widths, &datatype)?;
             }
             MessageType::ATTRIBUTE_INFO if widths.offsets != OffsetWidth::Eight => {
@@ -676,13 +676,16 @@ fn scan_object<S: OriginalSource + ?Sized>(
                 }
                 MessageType::ATTRIBUTE => {
                     if widths.offsets != OffsetWidth::Eight {
-                        let datatype =
-                            AttributeMessage::parse_datatype_resolving(record.body(), &resolver)?;
+                        let datatype = AttributeMessage::parse_datatype_resolving(
+                            record.body(),
+                            widths,
+                            &resolver,
+                        )?;
                         file_writer::require_reference_width(widths, &datatype)?;
                         p = body_end;
                         continue;
                     }
-                    let Ok((attr, data_off)) = AttributeMessage::parse_resolving_at_with_widths(
+                    let Ok(parsed) = AttributeMessage::parse_resolving_at_with_widths(
                         record.body(),
                         widths,
                         &resolver,
@@ -691,6 +694,7 @@ fn scan_object<S: OriginalSource + ?Sized>(
                         p = body_end;
                         continue;
                     };
+                    let (attr, fields) = parsed.into_value().into_parts();
                     out.holds_a_reference |=
                         datatype::datatype_holds_object_address(&attr.datatype);
                     if let Some(slots) = element_slots(&attr.datatype) {
@@ -699,7 +703,7 @@ fn scan_object<S: OriginalSource + ?Sized>(
                             &slots,
                             FileRegion::new(
                                 FileRange::new(
-                                    body_at.checked_add(data_off.to_u64())?,
+                                    body_at.checked_add(fields.values().start.to_u64())?,
                                     attr.raw_data.len().to_u64(),
                                 )?,
                                 &attr.raw_data,
@@ -817,7 +821,7 @@ fn require_dense_reference_widths(
         None,
         |_| true,
         |body, _| {
-            let datatype = AttributeMessage::parse_datatype_resolving(body, resolver)?;
+            let datatype = AttributeMessage::parse_datatype_resolving(body, widths, resolver)?;
             file_writer::require_reference_width(widths, &datatype)
         },
     )

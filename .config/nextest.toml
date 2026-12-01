@@ -124,7 +124,7 @@ package(hdf5-pure-crosscheck) & (
     test(/^enum_attr::/) |
     test(/^null_attr_padding::/) |
     test(/^vlen_string_attrs::/)
-)
+) | (package(hdf5-pure) & test(/^attribute::native_crosschecks::/))
 '''
 test-group = "attributes"
 

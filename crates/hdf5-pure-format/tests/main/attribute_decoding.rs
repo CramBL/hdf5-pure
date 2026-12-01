@@ -1,0 +1,519 @@
+use core::cell::Cell;
+use core::ops::Range;
+
+use hdf5_pure_core::__private::StoredAddressExt;
+use hdf5_pure_core::{FormatError, LengthWidth, OffsetWidth, StoredAddress};
+use hdf5_pure_format::__private::{
+    AccessMode, AttributeContext, BorrowedBody, DatatypeLocation, DecodePrefix, DecodedAttribute,
+    FormatWidths, ObjectHeader, OwnedBody, Parsed, SharedResolver,
+};
+use hdf5_pure_format::{Datatype, MessageType};
+use rstest::rstest;
+use test_util::attribute::{Attribute, Flags};
+use test_util::datatype::VariableLengthSequence;
+use test_util::datatype::leaf::Version as DatatypeVersion;
+use test_util::object_header::{Message, MessageType as FixtureType, v1, v2};
+use test_util::shared_message::Reference;
+use test_util::sohm::HEAP_ID_LEN;
+use test_util::widths::Widths;
+use test_util::{dataspace, datatype};
+
+#[rstest]
+#[case::v1_values(AttributeVersion::One, Values::Scalar, [8..12, 16..36, 40..44, 48..56])]
+#[case::v1_empty(AttributeVersion::One, Values::Empty, [8..12, 16..36, 40..44, 48..48])]
+#[case::v2_values(AttributeVersion::Two, Values::Scalar, [8..12, 12..32, 32..36, 36..44])]
+#[case::v2_empty(AttributeVersion::Two, Values::Empty, [8..12, 12..32, 32..36, 36..36])]
+#[case::v3_values(AttributeVersion::Three, Values::Scalar, [9..13, 13..33, 33..37, 37..45])]
+#[case::v3_empty(AttributeVersion::Three, Values::Empty, [9..13, 13..33, 33..37, 37..37])]
+fn consumption_ends_at_the_values_and_reports_field_ranges_separately(
+    #[case] version: AttributeVersion,
+    #[case] values: Values,
+    #[case] expected: [Range<usize>; 4],
+    #[values(Acquisition::Complete, Acquisition::ScreeningDatatype)] acquisition: Acquisition,
+) {
+    let mut input = version.build(values);
+    input.extend_from_slice(&TRAILING);
+    let (decoded, consumed) = acquisition
+        .decode(&input, WIDTHS, &Bodies::none())
+        .unwrap()
+        .into_parts();
+    assert_eq!(consumed, input.len() - TRAILING.len());
+    let (message, fields) = decoded.into_parts();
+    assert_eq!(consumed, fields.values().end);
+    assert_eq!(
+        [
+            fields.name(),
+            fields.datatype(),
+            fields.dataspace(),
+            fields.values()
+        ],
+        expected
+    );
+    assert_eq!(message.name, "abc");
+    assert_eq!(message.raw_data, values.bytes());
+}
+
+#[rstest]
+#[case::name_padding(12)]
+#[case::datatype_padding(36)]
+#[case::dataspace_padding(44)]
+fn version_one_rejects_nonzero_field_padding(
+    #[case] offset: usize,
+    #[values(Acquisition::Complete, Acquisition::ScreeningDatatype)] acquisition: Acquisition,
+) {
+    let mut input = AttributeVersion::One.build(Values::Empty);
+    input[offset] = 0x5a;
+    assert_eq!(
+        acquisition
+            .decode(&input, WIDTHS, &Bodies::none())
+            .unwrap_err(),
+        FormatError::InvalidAttributePadding { offset, byte: 0x5a }
+    );
+}
+
+#[rstest]
+fn version_one_acquires_the_dataspace_padding_without_values(
+    #[values(Acquisition::Complete, Acquisition::ScreeningDatatype)] acquisition: Acquisition,
+) {
+    let input = AttributeVersion::One.build(Values::Empty);
+    let available = input.len() - 1;
+    assert_eq!(
+        acquisition
+            .decode(&input[..available], WIDTHS, &Bodies::none())
+            .unwrap_err(),
+        FormatError::UnexpectedEof {
+            expected: input.len(),
+            available,
+        }
+    );
+}
+
+#[rstest]
+#[case::padded_in_version_2(AttributeVersion::One, ObjectHeaderEncoding::Two)]
+#[case::unpadded_in_version_1(AttributeVersion::Two, ObjectHeaderEncoding::One)]
+fn the_attribute_version_selects_the_field_padding(
+    #[case] version: AttributeVersion,
+    #[case] header: ObjectHeaderEncoding,
+) {
+    let attribute = version.build(Values::Scalar);
+    let image = match header {
+        ObjectHeaderEncoding::One => {
+            let mut record_body = attribute.clone();
+            record_body.resize(attribute.len().next_multiple_of(v1::MESSAGE_ALIGNMENT), 0);
+            v1::Header::new()
+                .message(Message::new(FixtureType::ATTRIBUTE, &record_body))
+                .build()
+        }
+        ObjectHeaderEncoding::Two => v2::Header::new()
+            .message(Message::new(FixtureType::ATTRIBUTE, &attribute))
+            .build(),
+    };
+    let parsed = ObjectHeader::parse_with_widths(&image, AccessMode::ReadOnly, 0, WIDTHS).unwrap();
+    let [record] = parsed.messages.as_slice() else {
+        panic!("expected one message, got {:?}", parsed.messages);
+    };
+    let (decoded, consumed) = Acquisition::Complete
+        .decode(&record.data, WIDTHS, &Bodies::none())
+        .unwrap()
+        .into_parts();
+    assert_eq!(consumed, attribute.len());
+    assert_eq!(
+        decoded.fields().values(),
+        attribute.len() - SCALAR_VALUE.len()..attribute.len()
+    );
+    assert_eq!(decoded.into_message().raw_data, SCALAR_VALUE);
+}
+
+#[rstest]
+#[case::inline_datatype(DeclaredField::InlineDatatype)]
+#[case::inline_dataspace(DeclaredField::InlineDataspace)]
+#[case::shared_datatype(DeclaredField::SharedDatatype)]
+#[case::shared_dataspace(DeclaredField::SharedDataspace)]
+fn rejects_bytes_after_a_child_in_its_declared_field(
+    #[case] field: DeclaredField,
+    #[values(0, 0xff)] suffix: u8,
+    #[values(Acquisition::Complete, Acquisition::ScreeningDatatype)] acquisition: Acquisition,
+) {
+    let mut child = field.child();
+    let consumed = child.len();
+    child.push(suffix);
+    let resolver = Bodies::scalar_f64();
+    let input = field.build(&child);
+    assert_eq!(
+        acquisition.decode(&input, WIDTHS, &resolver).unwrap_err(),
+        FormatError::TrailingMetadataBytes {
+            consumed,
+            frame_len: child.len(),
+        }
+    );
+    assert_eq!(resolver.resolved.get(), 0);
+}
+
+#[rstest]
+#[case::committed_two_four(
+    Reference::ObjectHeader { version: 2, ref_type: COMMITTED, address: 0x1234 },
+    Widths::new(2, 4),
+    DatatypeLocation::Committed(StoredAddress::new(0x1234))
+)]
+#[case::committed_four_eight(
+    Reference::ObjectHeader { version: 3, ref_type: COMMITTED, address: 0x1234_5678 },
+    Widths::new(4, 8),
+    DatatypeLocation::Committed(StoredAddress::new(0x1234_5678))
+)]
+#[case::symbol_table_entry_eight_two(
+    Reference::SymbolTableEntry { type_byte: 0, local_heap_address: 0x99, address: 0x4321 },
+    Widths::new(8, 2),
+    DatatypeLocation::Committed(StoredAddress::new(0x4321))
+)]
+#[case::heap_two_two(
+    Reference::Heap { version: 3, ref_type: HEAP, heap_id: [0x5a; HEAP_ID_LEN] },
+    Widths::new(2, 2),
+    DatatypeLocation::Inline
+)]
+fn a_shared_datatype_reference_fills_its_field_at_the_file_widths(
+    #[case] reference: Reference,
+    #[case] wire_widths: Widths,
+    #[case] location: DatatypeLocation,
+) {
+    let reference = reference.build(wire_widths);
+    let input = Attribute::new("abc", &reference, &dataspace::scalar(), &SCALAR_VALUE)
+        .flags(Flags::SHARED_DATATYPE)
+        .build();
+    let widths = FormatWidths::from_sizes(
+        u8::try_from(wire_widths.offset).unwrap(),
+        u8::try_from(wire_widths.length).unwrap(),
+    )
+    .unwrap();
+    let resolver = Bodies::scalar_f64();
+    let (decoded, consumed) = Acquisition::Complete
+        .decode(&input, widths, &resolver)
+        .unwrap()
+        .into_parts();
+    assert_eq!(consumed, input.len());
+    assert_eq!(decoded.fields().datatype(), 12..12 + reference.len());
+    let message = decoded.into_message();
+    assert_eq!(message.datatype_location, location);
+    assert_eq!(message.raw_data, SCALAR_VALUE);
+    assert_eq!(resolver.resolved.get(), 1);
+}
+
+#[rstest]
+#[case::two(2)]
+#[case::four(4)]
+#[case::eight(8)]
+fn values_extend_by_the_stored_element_size_and_the_element_count(#[case] offset_width: usize) {
+    let parent = datatype::fixed_string(1);
+    let sequence = VariableLengthSequence::new(DatatypeVersion::One, offset_width, &parent);
+    let element_size = usize::try_from(sequence.descriptor_size()).unwrap();
+    let datatype = sequence.build();
+    let dataspace = dataspace::VersionTwo::simple(Widths::EIGHT, &[3], None).build();
+    let values = vec![0; 3 * element_size];
+    let mut input = Attribute::new("abc", &datatype, &dataspace, &values)
+        .flags(Flags::NONE)
+        .build();
+    let end = input.len();
+    input.extend_from_slice(&TRAILING);
+    let widths = FormatWidths {
+        offsets: OffsetWidth::try_from(u8::try_from(offset_width).unwrap()).unwrap(),
+        lengths: LengthWidth::Eight,
+    };
+    let (decoded, consumed) = Acquisition::Complete
+        .decode(&input, widths, &Bodies::none())
+        .unwrap()
+        .into_parts();
+    assert_eq!(consumed, end);
+    assert_eq!(decoded.fields().values(), end - values.len()..end);
+    assert_eq!(
+        Acquisition::Complete
+            .decode(&input[..end - 1], widths, &Bodies::none())
+            .unwrap_err(),
+        FormatError::UnexpectedEof {
+            expected: end,
+            available: end - 1,
+        }
+    );
+}
+
+#[rstest]
+#[case::undecodable_datatype(Flags::NONE)]
+#[case::undefined_flags(Flags(0x80))]
+fn acquisition_precedes_field_interpretation(#[case] flags: Flags) {
+    let mut input = Attribute::new("abc", &[0xff; 4], &[2, 0, 0, 0, 0], &[])
+        .flags(flags)
+        .build();
+    let end = input.len();
+    input.truncate(end - 1);
+    assert_eq!(
+        Acquisition::Complete
+            .decode(&input, WIDTHS, &Bodies::none())
+            .unwrap_err(),
+        FormatError::UnexpectedEof {
+            expected: end,
+            available: end - 1,
+        }
+    );
+}
+
+#[test]
+fn acquisition_precedes_the_version_one_padding_check() {
+    let mut input = Attribute::new("abc", &[0xff; 4], &[2, 0, 0, 0, 0], &[]).build();
+    input[12] = 0x5a;
+    let end = input.len();
+    input.truncate(end - 1);
+    assert_eq!(
+        Acquisition::Complete
+            .decode(&input, WIDTHS, &Bodies::none())
+            .unwrap_err(),
+        FormatError::UnexpectedEof {
+            expected: end,
+            available: end - 1,
+        }
+    );
+}
+
+#[test]
+fn version_one_padding_precedes_datatype_interpretation() {
+    let mut input = Attribute::new("abc", &[0xff; 4], &dataspace::scalar(), &[]).build();
+    input[12] = 0x5a;
+    assert_eq!(
+        Acquisition::Complete
+            .decode(&input, WIDTHS, &Bodies::none())
+            .unwrap_err(),
+        FormatError::InvalidAttributePadding {
+            offset: 12,
+            byte: 0x5a,
+        }
+    );
+}
+
+#[rstest]
+#[case::semantic_error(
+    dataspace::VersionTwo::simple(Widths::EIGHT, &[2], Some(&[1])).build(),
+    FormatError::DataspaceMaximumTooSmall { dimension: 0, current: 2, maximum: 1 }
+)]
+#[case::complete(
+    dataspace::scalar(),
+    FormatError::TrailingMetadataBytes { consumed: 44, frame_len: 45 }
+)]
+fn semantic_conversion_completes_before_the_extent_is_checked(
+    #[case] dataspace: Vec<u8>,
+    #[case] expected: FormatError,
+) {
+    let mut input = Attribute::new("abc", &datatype::f64_le(), &dataspace, &SCALAR_VALUE)
+        .flags(Flags::NONE)
+        .build();
+    input.push(0);
+    assert_eq!(
+        BorrowedBody::exact_object(&input)
+            .decode::<DecodedAttribute>(AttributeContext::new(WIDTHS, &Bodies::none()))
+            .unwrap_err(),
+        expected
+    );
+}
+
+#[rstest]
+#[case::accepted(Ok(()), FormatError::UnexpectedEof { expected: 44, available: 43 })]
+#[case::rejected(
+    Err(FormatError::ResourceLimit { limit: 0, required: 1 }),
+    FormatError::ResourceLimit { limit: 0, required: 1 }
+)]
+fn datatype_screening_precedes_dataspace_acquisition(
+    #[case] verdict: Result<(), FormatError>,
+    #[case] expected: FormatError,
+) {
+    let input = AttributeVersion::One.build(Values::Empty);
+    let screened = Cell::new(0);
+    let mut screen = |datatype: &Datatype| {
+        screened.set(screened.get() + 1);
+        assert_eq!(datatype.type_size(), 8);
+        verdict.clone()
+    };
+    let resolver = Bodies::none();
+    let context = AttributeContext::new(WIDTHS, &resolver).screening_datatype(&mut screen);
+    assert_eq!(
+        DecodedAttribute::decode_prefix(&input[..43], context).unwrap_err(),
+        expected
+    );
+    assert_eq!(screened.get(), 1);
+}
+
+#[derive(Clone, Copy, Debug)]
+enum Acquisition {
+    Complete,
+    ScreeningDatatype,
+}
+
+impl Acquisition {
+    fn decode(
+        self,
+        input: &[u8],
+        widths: FormatWidths,
+        resolver: &dyn SharedResolver,
+    ) -> Result<Parsed<DecodedAttribute>, FormatError> {
+        let context = AttributeContext::new(widths, resolver);
+        match self {
+            Self::Complete => DecodedAttribute::decode_prefix(input, context),
+            Self::ScreeningDatatype => DecodedAttribute::decode_prefix(
+                input,
+                context.screening_datatype(&mut |_: &Datatype| Ok(())),
+            ),
+        }
+    }
+}
+
+#[derive(Clone, Copy, Debug)]
+enum AttributeVersion {
+    One,
+    Two,
+    Three,
+}
+
+impl AttributeVersion {
+    fn build(self, values: Values) -> Vec<u8> {
+        let datatype = datatype::f64_le();
+        let dataspace = values.dataspace();
+        let attribute = Attribute::new("abc", &datatype, &dataspace, values.bytes());
+        match self {
+            Self::One => attribute.build(),
+            Self::Two => attribute.flags(Flags::NONE).build(),
+            Self::Three => attribute.character_set(ASCII_NAME).build(),
+        }
+    }
+}
+
+#[derive(Clone, Copy, Debug)]
+enum Values {
+    Empty,
+    Scalar,
+}
+
+impl Values {
+    fn dataspace(self) -> Vec<u8> {
+        match self {
+            Self::Empty => dataspace::VersionTwo::null().build(),
+            Self::Scalar => dataspace::scalar(),
+        }
+    }
+
+    fn bytes(self) -> &'static [u8] {
+        match self {
+            Self::Empty => &[],
+            Self::Scalar => &SCALAR_VALUE,
+        }
+    }
+}
+
+#[derive(Clone, Copy, Debug)]
+enum ObjectHeaderEncoding {
+    One,
+    Two,
+}
+
+#[derive(Clone, Copy, Debug)]
+enum DeclaredField {
+    InlineDatatype,
+    InlineDataspace,
+    SharedDatatype,
+    SharedDataspace,
+}
+
+impl DeclaredField {
+    fn child(self) -> Vec<u8> {
+        match self {
+            Self::InlineDatatype => datatype::f64_le(),
+            Self::InlineDataspace => dataspace::scalar(),
+            Self::SharedDatatype | Self::SharedDataspace => Reference::Heap {
+                version: 3,
+                ref_type: HEAP,
+                heap_id: [0xa5; HEAP_ID_LEN],
+            }
+            .build(Widths::EIGHT),
+        }
+    }
+
+    fn build(self, field: &[u8]) -> Vec<u8> {
+        let datatype = datatype::f64_le();
+        let dataspace = dataspace::scalar();
+        match self {
+            Self::InlineDatatype => Attribute::new("abc", field, &dataspace, &SCALAR_VALUE)
+                .flags(Flags::NONE)
+                .build(),
+            Self::InlineDataspace => Attribute::new("abc", &datatype, field, &SCALAR_VALUE)
+                .flags(Flags::NONE)
+                .build(),
+            Self::SharedDatatype => Shared::Datatype.build(field),
+            Self::SharedDataspace => Shared::Dataspace.build(field),
+        }
+    }
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+enum Shared {
+    Datatype,
+    Dataspace,
+}
+
+impl Shared {
+    fn build(self, reference: &[u8]) -> Vec<u8> {
+        let datatype = datatype::f64_le();
+        let dataspace = dataspace::scalar();
+        let (datatype, dataspace, flags) = match self {
+            Self::Datatype => (reference, dataspace.as_slice(), Flags::SHARED_DATATYPE),
+            Self::Dataspace => (datatype.as_slice(), reference, Flags::SHARED_DATASPACE),
+        };
+        Attribute::new("abc", datatype, dataspace, &SCALAR_VALUE)
+            .flags(flags)
+            .build()
+    }
+}
+
+struct Bodies {
+    datatype: Option<fn() -> Vec<u8>>,
+    dataspace: Option<fn() -> Vec<u8>>,
+    resolved: Cell<usize>,
+}
+
+impl Bodies {
+    fn none() -> Self {
+        Self {
+            datatype: None,
+            dataspace: None,
+            resolved: Cell::new(0),
+        }
+    }
+
+    fn scalar_f64() -> Self {
+        Self {
+            datatype: Some(datatype::f64_le),
+            dataspace: Some(dataspace::scalar),
+            resolved: Cell::new(0),
+        }
+    }
+}
+
+impl SharedResolver for Bodies {
+    fn resolve(&self, _reference: &[u8], target: MessageType) -> Result<OwnedBody, FormatError> {
+        let body = match target {
+            MessageType::DATATYPE => self.datatype,
+            MessageType::DATASPACE => self.dataspace,
+            _ => None,
+        }
+        .ok_or(FormatError::UnresolvedSharedMessage(target.to_u16()))?;
+        self.resolved.set(self.resolved.get() + 1);
+        Ok(OwnedBody::exact_object(body()))
+    }
+}
+
+// "The Attribute Message" of the format specification, version 4.0, assigns character set 0 to an
+// ASCII name.
+const ASCII_NAME: u8 = 0;
+// The values of `H5O_SHARE_TYPE_SOHM` and `H5O_SHARE_TYPE_COMMITTED`, the shared message types
+// libhdf5 writes in reference versions 2 and 3.
+const HEAP: u8 = 1;
+const COMMITTED: u8 = 2;
+const SCALAR_VALUE: [u8; 8] = 1.5f64.to_le_bytes();
+const TRAILING: [u8; 3] = [0xa5; 3];
+const WIDTHS: FormatWidths = FormatWidths {
+    offsets: OffsetWidth::Eight,
+    lengths: LengthWidth::Eight,
+};

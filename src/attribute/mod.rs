@@ -53,6 +53,11 @@ use crate::source::StoredRead;
 use crate::width::LengthWidth;
 use crate::width::{FormatWidths, OffsetWidth};
 
+#[cfg(test)]
+test_util_hdf5::hdf5_1_10_tests! {
+    mod native_crosschecks;
+}
+
 /// Returns the v2 B-tree allocations owned by a dense attribute set.
 ///
 /// "The Attribute Info Message" of the [format specification, version 4.0][spec] identifies a
