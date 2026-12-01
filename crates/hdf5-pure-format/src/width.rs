@@ -54,8 +54,9 @@ impl FormatWidths {
     clippy::cast_possible_truncation,
     reason = "the bit length of a u64 needs at most eight bytes"
 )]
-pub(crate) fn encoded_unsigned_width(value: u64) -> u8 {
-    (u64::BITS - value.leading_zeros()).div_ceil(8).max(1) as u8
+pub(crate) const fn encoded_unsigned_width(value: u64) -> u8 {
+    let bytes = (u64::BITS - value.leading_zeros()).div_ceil(8);
+    if bytes == 0 { 1 } else { bytes as u8 }
 }
 
 pub(crate) const fn offset_width_max(width: OffsetWidth) -> u64 {

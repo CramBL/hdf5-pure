@@ -12,6 +12,7 @@ use crate::attribute_info::AttributeInfoMessage;
 use crate::attribute_message::PreparedAttributeBody;
 use crate::bytes::UnexpectedEof;
 use crate::codec::{Encode, Sealed};
+use crate::data_layout::PreparedDataLayout;
 use crate::dataspace::PreparedDataspace;
 use crate::datatype::message::PreparedDatatype;
 use crate::error::FormatError;
@@ -67,6 +68,10 @@ impl MessageBody for PreparedDataspace<'_> {
 
 impl MessageBody for PreparedDatatype<'_> {
     const MESSAGE_TYPE: MessageType = MessageType::DATATYPE;
+}
+
+impl MessageBody for PreparedDataLayout<'_> {
+    const MESSAGE_TYPE: MessageType = MessageType::DATA_LAYOUT;
 }
 
 impl MessageRecordLayout {
