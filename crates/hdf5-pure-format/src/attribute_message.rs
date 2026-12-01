@@ -24,8 +24,8 @@ use crate::datatype::message::PreparedDatatype;
 use crate::datatype::{Datatype, DecodedDatatype};
 use crate::error::FormatError;
 use crate::message_type::MessageType;
-use crate::shared_message::CommittedDatatypeReference;
 use crate::shared_message::DatatypeLocation;
+use crate::shared_message::PreparedSharedReference;
 use crate::shared_message::SharedResolver;
 use crate::shared_message::Unresolvable;
 use crate::shared_message::{SharedLocation, SharedMessageRef};
@@ -534,7 +534,7 @@ impl AttributeMessage {
                 AttributeDatatype::Inline(PreparedDatatype::new(&self.datatype, offset_width)?)
             }
             DatatypeLocation::Committed(address) => AttributeDatatype::Committed(
-                CommittedDatatypeReference::new(address, offset_width)?,
+                PreparedSharedReference::object_header(offset_width, address)?,
             ),
         })
     }
@@ -1032,14 +1032,14 @@ impl Sealed for PreparedAttributeBody<'_> {}
 #[derive(Debug)]
 enum AttributeDatatype<'a> {
     Inline(PreparedDatatype<'a>),
-    Committed(CommittedDatatypeReference),
+    Committed(PreparedSharedReference),
 }
 
 impl AttributeDatatype<'_> {
     fn encoded_size(&self) -> usize {
         match self {
             Self::Inline(datatype) => datatype.encoded_size(),
-            Self::Committed(reference) => reference.encoded_size(),
+            Self::Committed(reference) => reference.encoded_len(),
         }
     }
 
