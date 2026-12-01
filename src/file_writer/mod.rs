@@ -34,6 +34,7 @@ use hdf5_pure_format::__private::ModernSuperblockLayout;
 use hdf5_pure_format::__private::ObjectHeaderPrefix;
 use hdf5_pure_format::__private::ObjectReferenceCountMessage;
 use hdf5_pure_format::__private::OwnedLink;
+use hdf5_pure_format::__private::PreparedDataLayout;
 use hdf5_pure_format::__private::PreparedDataspace;
 use hdf5_pure_format::__private::PreparedDatatype;
 use hdf5_pure_format::__private::PreparedMessageRecord;
@@ -67,9 +68,9 @@ use crate::attribute_info::AttributeInfoMessage;
 use crate::attribute_policy::AttributePolicy;
 use crate::attribute_policy::AttributeStorage;
 use crate::chunked_write::ByteSink;
+use crate::chunked_write::ChunkedLayout;
 use crate::chunked_write::CompressedChunkSet;
 use crate::convert::Narrow;
-use crate::data_layout::DataLayout;
 use crate::dataspace::Dataspace;
 #[cfg(test)]
 use crate::dataspace::MaxExtent;
@@ -140,7 +141,7 @@ pub(crate) fn compact_link_info(offset_width: OffsetWidth) -> LinkInfoMessage {
 
 // ---- OH builders ----
 
-/// Builds a chunked dataset's object header with its supplied layout and filter messages.
+/// Builds a chunked dataset's object header with `layout` and an optional filter pipeline.
 ///
 /// # Errors
 ///
@@ -151,7 +152,7 @@ pub(crate) fn build_chunked_dataset_oh(
     dt: &Datatype,
     dt_location: &DatatypeLocation,
     ds: &Dataspace,
-    layout_message: &[u8],
+    layout: PreparedDataLayout<'_>,
     pipeline_message: Option<&[u8]>,
     attrs: &[AttributeMessage],
     attr_info: Option<&AttributeInfoMessage>,
@@ -160,7 +161,7 @@ pub(crate) fn build_chunked_dataset_oh(
     header: HeaderOptions<'_>,
 ) -> Result<Vec<u8>, FormatError> {
     let mut w = DatasetHeaderRecords::new(dt, dt_location, ds, fill_time, fill, header.widths)?
-        .into_writer(header.prefix, layout_message, pipeline_message)?;
+        .into_writer(header.prefix, layout, pipeline_message)?;
     add_attributes(&mut w, attrs, attr_info, header)?;
     w.serialize()
 }
@@ -230,14 +231,15 @@ pub(crate) fn build_dataset_oh(
     header: HeaderOptions<'_>,
 ) -> Result<Vec<u8>, FormatError> {
     let records = DatasetHeaderRecords::new(dt, dt_location, ds, fill_time, fill, header.widths)?;
-    let layout = DataLayout::encode_contiguous(
+    let address = (data_addr != UNDEF_ADDRESS && !data_addr.is_undefined(header.widths.offsets))
+        .then_some(data_addr);
+    let layout = PreparedDataLayout::contiguous(
         contiguous_layout_version(libver),
-        data_addr,
+        address,
         data_size,
-        header.widths.offsets,
-        header.widths.lengths,
+        header.widths,
     )?;
-    let mut w = records.into_writer(header.prefix, &layout, None)?;
+    let mut w = records.into_writer(header.prefix, layout, None)?;
     add_attributes(&mut w, attrs, attr_info, header)?;
     w.serialize()
 }
@@ -299,7 +301,7 @@ impl<'a> DatasetHeaderRecords<'a> {
     fn into_writer(
         self,
         prefix: ObjectHeaderPrefix,
-        layout: &[u8],
+        layout: PreparedDataLayout<'_>,
         pipeline: Option<&[u8]>,
     ) -> Result<ObjectHeaderWriter, FormatError> {
         let Self {
@@ -332,12 +334,7 @@ impl<'a> DatasetHeaderRecords<'a> {
             0,
             &fill_value,
         )?;
-        let layout = record_layout.prepare_raw_record(
-            MessageType::DATA_LAYOUT,
-            MessageFlags::NONE,
-            0,
-            layout,
-        )?;
+        let layout = record_layout.prepare_record(MessageFlags::NONE, 0, layout)?;
         let pipeline = pipeline
             .map(|body| {
                 record_layout.prepare_raw_record(
@@ -2197,7 +2194,7 @@ impl FileWriter {
         struct DsLayout<'a> {
             data: DsData<'a>,
             data_addr: StoredAddress,
-            chunked_msgs: Option<(Vec<u8>, Option<Vec<u8>>)>,
+            chunked_msgs: Option<(ChunkedLayout<'a>, Option<Vec<u8>>)>,
         }
 
         /// Build every dataset's object header from its final layout.
@@ -2219,7 +2216,10 @@ impl FileWriter {
                 let layout = &ds_layouts[i];
                 let oh = d.build_header(
                     layout.data_addr,
-                    layout.chunked_msgs.as_ref(),
+                    layout
+                        .chunked_msgs
+                        .as_ref()
+                        .map(|(chunked, pipeline)| (chunked.as_prepared(), pipeline.as_deref())),
                     ds_dense_blobs[i].as_ref().map(|blob| &blob.attribute_info),
                     libver,
                     HeaderOptions::PLAIN.with_widths(widths),
@@ -2338,7 +2338,7 @@ impl FileWriter {
                         Ok(DsLayout {
                             data: built.data,
                             data_addr: address,
-                            chunked_msgs: Some((built.layout_message, built.pipeline_message)),
+                            chunked_msgs: Some((built.layout, built.pipeline_message)),
                         })
                     } else {
                         Ok(DsLayout {
@@ -2564,7 +2564,7 @@ impl FileWriter {
                 ds_layouts.push(DsLayout {
                     data: built.data,
                     data_addr: data_address,
-                    chunked_msgs: Some((built.layout_message, built.pipeline_message)),
+                    chunked_msgs: Some((built.layout, built.pipeline_message)),
                 });
             } else {
                 let data = d.contiguous_data();

@@ -179,10 +179,10 @@ fn the_sizing_and_assembly_passes_store_the_same_layout_flags(
     let measured = measure_chunked_at(&set, StoredAddress::new(BASE)).unwrap();
     let assembled = assemble_chunked_at(&set, StoredAddress::new(BASE)).unwrap();
 
-    assert_eq!(measured.layout_message, assembled.layout_message);
-    assert_eq!(header.layout_message.len(), assembled.layout_message.len());
+    assert_eq!(measured.layout.to_bytes(), assembled.layout_message);
+    assert_eq!(header.layout.encoded_size(), assembled.layout_message.len());
     let flags = layout_flags(&assembled.layout_message);
-    assert_eq!(layout_flags(&header.layout_message), flags);
+    assert_eq!(layout_flags(&header.layout.to_bytes()), flags);
     assert_eq!(
         flags.partial_edge_chunks_stored_raw(),
         policy == Some(PartialEdgeFiltering::Skip)

@@ -6,21 +6,19 @@ extern crate alloc;
 use alloc::borrow::Cow;
 #[cfg(not(feature = "std"))]
 use alloc::{format, vec, vec::Vec};
-
-/// The HDF5 "undefined address" sentinel (`HADDR_UNDEF`): all bits set, in
-/// whatever width the field is. A chunked layout message carrying it declares
-/// that the dataset has no storage allocated at all.
-const HADDR_UNDEF: u64 = u64::MAX;
 use core::convert::Infallible;
 use core::num::NonZeroUsize;
 
 use hdf5_pure_core::__private::ByteLength;
 use hdf5_pure_core::PhysicalAddress;
-use hdf5_pure_format::__private::ChunkIndexInfo;
+use hdf5_pure_format::__private::ChunkIndexV4;
 use hdf5_pure_format::__private::ChunkRecord;
+use hdf5_pure_format::__private::ExtensibleArrayCreationParameters;
 use hdf5_pure_format::__private::FILTER_PIPELINE_VERSION_TWO;
+use hdf5_pure_format::__private::FIXED_ARRAY_PAGE_BITS;
 use hdf5_pure_format::__private::FilteredSingleChunk;
 use hdf5_pure_format::__private::IndexSlots;
+use hdf5_pure_format::__private::PreparedDataLayout;
 use hdf5_pure_format::__private::SlotOccupancy;
 
 use crate::DeflateLevel;
@@ -35,7 +33,6 @@ use crate::chunk_grid::{ChunkGrid, GridOrder};
 use crate::convert::Narrow;
 use crate::data_layout::ChunkedLayoutFlags;
 use crate::data_layout::DONT_FILTER_PARTIAL_BOUND_CHUNKS;
-use crate::data_layout::DataLayout;
 use crate::dataspace::{Dataspace, MaxExtent};
 use crate::error::FormatError;
 use crate::file_emission::EmissionError;
@@ -459,7 +456,7 @@ impl ChunkOptions {
         maxshape: Option<&[MaxExtent]>,
         fill: FillPattern<'_>,
         allocation: StorageAllocation,
-    ) -> Result<ChunkedHeader, FormatError> {
+    ) -> Result<ChunkedHeader<'static>, FormatError> {
         let pipeline = self.build_pipeline(&ctx, fill)?;
         let element_size = ctx.element_size.narrow::<NonZeroUsize>()?;
         let (kind, _, _) = plan_index_slots(
@@ -477,17 +474,17 @@ impl ChunkOptions {
             .map(|&dimension| dimension.narrow())
             .collect::<Result<Vec<u32>, _>>()?;
         Ok(ChunkedHeader {
-            layout_message: kind.layout_message(
+            layout: kind.build_layout(
                 widths,
                 self.layout_flags(),
-                &chunk_dims,
+                Cow::Owned(chunk_dims),
                 element_size,
                 &[ChunkRecord {
                     address: StoredAddress::new(0),
                     stored_size: 0,
                     filter_mask: 0,
                 }],
-                StoredAddress::new(0),
+                Some(StoredAddress::new(0)),
                 pipeline.is_some(),
             )?,
             pipeline_message: pipeline.as_ref().map(FilterPipeline::to_bytes),
@@ -781,7 +778,7 @@ impl ChunkIndexKind {
         }
     }
 
-    /// Encodes the version 4 Data Layout message for this index type and allocation state.
+    /// Prepares the version 4 Data Layout message for this index type and allocation state.
     ///
     /// A single-chunk layout stores the address of the first of `chunks`. An unallocated layout
     /// stores its array type and an undefined address, as defined in "The Data Layout Message"
@@ -790,27 +787,64 @@ impl ChunkIndexKind {
     /// # Errors
     ///
     /// Returns [`FormatError::Internal`] if a single-chunk layout has no chunk or `element_size`
-    /// exceeds [`u32::MAX`]. Propagates layout serialization errors.
+    /// exceeds [`u32::MAX`]. Propagates errors from [`PreparedDataLayout::chunked`].
     ///
     /// [spec]: https://support.hdfgroup.org/documentation/hdf5/latest/_f_m_t4.html#subsubsec_fmt4_dataobject_hdr_msg_layout
-    pub(crate) fn layout_message(
+    pub(crate) fn prepare_layout<'a>(
         self,
         widths: FormatWidths,
         flags: ChunkedLayoutFlags,
-        chunk_dims: &[u32],
+        chunk_dims: &'a [u32],
         element_size: NonZeroUsize,
         chunks: &[ChunkRecord],
-        index_address: StoredAddress,
+        index_address: Option<StoredAddress>,
         has_filters: bool,
-    ) -> Result<Vec<u8>, FormatError> {
-        let (info, address) = match self {
-            Self::Unallocated(kind) => (
-                match kind {
-                    ChunkArrayKind::FixedArray => ChunkIndexInfo::FixedArray,
-                    ChunkArrayKind::ExtensibleArray => ChunkIndexInfo::ExtensibleArray,
-                },
-                StoredAddress::new(HADDR_UNDEF),
-            ),
+    ) -> Result<PreparedDataLayout<'a>, FormatError> {
+        let index = self.chunk_index_v4(widths, chunks, index_address, has_filters)?;
+        let element_size = chunk_element_size_u32(element_size)?;
+        PreparedDataLayout::chunked(flags, chunk_dims, element_size, index, widths)
+    }
+
+    /// Builds a [`ChunkedLayout`] for this index type and allocation state.
+    ///
+    /// Checks the same fields as [`Self::prepare_layout`] and retains `chunk_dims` so the caller
+    /// can prepare the message body later with [`ChunkedLayout::as_prepared`].
+    ///
+    /// # Errors
+    ///
+    /// Returns the errors of [`Self::prepare_layout`].
+    pub(crate) fn build_layout<'a>(
+        self,
+        widths: FormatWidths,
+        flags: ChunkedLayoutFlags,
+        chunk_dims: Cow<'a, [u32]>,
+        element_size: NonZeroUsize,
+        chunks: &[ChunkRecord],
+        index_address: Option<StoredAddress>,
+        has_filters: bool,
+    ) -> Result<ChunkedLayout<'a>, FormatError> {
+        let index = self.chunk_index_v4(widths, chunks, index_address, has_filters)?;
+        let element_size = chunk_element_size_u32(element_size)?;
+        ChunkedLayout::new(flags, chunk_dims, element_size, index, widths)
+    }
+
+    fn chunk_index_v4(
+        self,
+        widths: FormatWidths,
+        chunks: &[ChunkRecord],
+        index_address: Option<StoredAddress>,
+        has_filters: bool,
+    ) -> Result<ChunkIndexV4, FormatError> {
+        let address = index_address.filter(|address| !address.is_undefined(widths.offsets));
+        Ok(match self {
+            Self::Unallocated(ChunkArrayKind::FixedArray) => ChunkIndexV4::FixedArray {
+                page_bits: FIXED_ARRAY_PAGE_BITS,
+                address: None,
+            },
+            Self::Unallocated(ChunkArrayKind::ExtensibleArray) => ChunkIndexV4::ExtensibleArray {
+                creation: ExtensibleArrayCreationParameters::canonical(),
+                address: None,
+            },
             Self::SingleChunk => {
                 let chunk = chunks.first().ok_or_else(|| {
                     FormatError::Internal("a single-chunk layout was planned with no chunk".into())
@@ -819,25 +853,81 @@ impl ChunkIndexKind {
                     filtered_size: chunk.stored_size,
                     filter_mask: chunk.filter_mask,
                 });
-                (ChunkIndexInfo::SingleChunk { filtered }, chunk.address)
+                ChunkIndexV4::SingleChunk {
+                    filtered,
+                    address: (!chunk.address.is_undefined(widths.offsets)).then_some(chunk.address),
+                }
             }
-            Self::FixedArray => (ChunkIndexInfo::FixedArray, index_address),
-            Self::ExtensibleArray => (ChunkIndexInfo::ExtensibleArray, index_address),
-        };
-        let element_size: u32 = element_size.get().narrow_or_else(|| {
-            FormatError::Internal(
-                "a chunked element size wider than its u32 dimension field".into(),
-            )
-        })?;
-        DataLayout::encode_chunked(
+            Self::FixedArray => ChunkIndexV4::FixedArray {
+                page_bits: FIXED_ARRAY_PAGE_BITS,
+                address,
+            },
+            Self::ExtensibleArray => ChunkIndexV4::ExtensibleArray {
+                creation: ExtensibleArrayCreationParameters::canonical(),
+                address,
+            },
+        })
+    }
+}
+
+fn chunk_element_size_u32(element_size: NonZeroUsize) -> Result<u32, FormatError> {
+    element_size.get().narrow_or_else(|| {
+        FormatError::Internal("a chunked element size wider than its u32 dimension field".into())
+    })
+}
+
+/// A checked version 4 chunked Data Layout message whose chunk dimensions may be borrowed or
+/// owned.
+///
+/// The constructor checks all fields with [`PreparedDataLayout::chunked`], so
+/// [`Self::as_prepared`] returns a [`PreparedDataLayout`] without allocating.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub(crate) struct ChunkedLayout<'a> {
+    flags: ChunkedLayoutFlags,
+    chunk_dims: Cow<'a, [u32]>,
+    element_size: u32,
+    index: ChunkIndexV4,
+    widths: FormatWidths,
+}
+
+impl<'a> ChunkedLayout<'a> {
+    fn new(
+        flags: ChunkedLayoutFlags,
+        chunk_dims: Cow<'a, [u32]>,
+        element_size: u32,
+        index: ChunkIndexV4,
+        widths: FormatWidths,
+    ) -> Result<Self, FormatError> {
+        let _ = PreparedDataLayout::chunked(flags, &chunk_dims, element_size, index, widths)?;
+        Ok(Self {
             flags,
             chunk_dims,
             element_size,
-            info,
-            address,
-            widths.offsets,
-            widths.lengths,
+            index,
+            widths,
+        })
+    }
+
+    /// Returns a [`PreparedDataLayout`] borrowing this layout's chunk dimensions.
+    pub(crate) fn as_prepared(&self) -> PreparedDataLayout<'_> {
+        PreparedDataLayout::chunked(
+            self.flags,
+            &self.chunk_dims,
+            self.element_size,
+            self.index,
+            self.widths,
         )
+        .expect("ChunkedLayout validated all fields at construction")
+    }
+
+    #[cfg(test)]
+    pub(crate) fn encoded_size(&self) -> usize {
+        self.as_prepared().encoded_size()
+    }
+
+    #[cfg(test)]
+    pub(crate) fn to_bytes(&self) -> Vec<u8> {
+        self.as_prepared().to_bytes()
     }
 }
 
@@ -1003,7 +1093,7 @@ impl CompressedChunkSet {
         &self,
         address: StoredAddress,
         index: StoredAddress,
-    ) -> Result<ChunkedHeader, FormatError> {
+    ) -> Result<ChunkedHeader<'_>, FormatError> {
         let record = match self.kind {
             ChunkIndexKind::SingleChunk => self.chunks.first().map(|chunk| {
                 [ChunkRecord {
@@ -1018,7 +1108,7 @@ impl CompressedChunkSet {
         };
         self.header(
             record.as_ref().map_or(&[], <[ChunkRecord; 1]>::as_slice),
-            index,
+            Some(index),
         )
     }
 
@@ -1044,11 +1134,11 @@ impl CompressedChunkSet {
     ///
     /// Returns the errors of [`Self::header`].
     #[cfg(feature = "std")]
-    pub(crate) fn unallocated_header(&self) -> Result<Option<ChunkedHeader>, FormatError> {
+    pub(crate) fn unallocated_header(&self) -> Result<Option<ChunkedHeader<'_>>, FormatError> {
         if !matches!(self.kind, ChunkIndexKind::Unallocated(_)) {
             return Ok(None);
         }
-        self.header(&[], StoredAddress::new(HADDR_UNDEF)).map(Some)
+        self.header(&[], None).map(Some)
     }
 
     /// Returns array geometry with ascending occupied-slot assignments.
@@ -1085,14 +1175,14 @@ impl CompressedChunkSet {
     ///
     /// # Errors
     ///
-    /// Returns the errors of [`ChunkIndexKind::layout_message`].
+    /// Returns the errors of [`ChunkIndexKind::build_layout`].
     pub(crate) fn header(
         &self,
         records: &[ChunkRecord],
-        index: StoredAddress,
-    ) -> Result<ChunkedHeader, FormatError> {
+        index: Option<StoredAddress>,
+    ) -> Result<ChunkedHeader<'_>, FormatError> {
         Ok(ChunkedHeader {
-            layout_message: chunk_index_layout(self, records, index)?,
+            layout: chunk_index_layout(self, records, index)?,
             pipeline_message: self.pipeline_message.clone(),
         })
     }
@@ -1110,7 +1200,7 @@ impl CompressedChunkSet {
     pub(crate) fn measure_payload_at(
         &self,
         address: StoredAddress,
-    ) -> Result<(u64, ChunkedHeader), FormatError> {
+    ) -> Result<(u64, ChunkedHeader<'_>), FormatError> {
         let index = self.payload_end_at(address)?;
         let length = index.checked_distance_from(address).ok_or_else(|| {
             FormatError::Internal("chunk payload ends before its allocation".into())
@@ -1686,11 +1776,11 @@ fn plan_chunk_slots(
 /// what makes the length [`chunk_index_len`] derives valid at any address.
 /// [`chunked_data_len`] takes that derived length rather than calling this, so a
 /// caller sizing a dataset before its address is chosen builds nothing.
-fn chunk_index_bytes(
-    set: &CompressedChunkSet,
+fn chunk_index_bytes<'a>(
+    set: &'a CompressedChunkSet,
     written_chunks: &[ChunkRecord],
     index_address: StoredAddress,
-) -> Result<(Vec<u8>, Vec<u8>), FormatError> {
+) -> Result<(Vec<u8>, ChunkedLayout<'a>), FormatError> {
     let index = match set.empty_index() {
         Some(index) => index.build_at(index_address)?,
         None => match set.kind.array_kind() {
@@ -1706,7 +1796,7 @@ fn chunk_index_bytes(
     };
     Ok((
         index,
-        chunk_index_layout(set, written_chunks, index_address)?,
+        chunk_index_layout(set, written_chunks, Some(index_address))?,
     ))
 }
 
@@ -1717,15 +1807,15 @@ fn chunk_index_bytes(
 /// known before a byte of it is built. Building one to size the other is the
 /// defect issues #265 and #275 removed a level up, and this is the same one a
 /// level down.
-fn chunk_index_layout(
-    set: &CompressedChunkSet,
+fn chunk_index_layout<'a>(
+    set: &'a CompressedChunkSet,
     written_chunks: &[ChunkRecord],
-    index_address: StoredAddress,
-) -> Result<Vec<u8>, FormatError> {
-    set.kind.layout_message(
+    index_address: Option<StoredAddress>,
+) -> Result<ChunkedLayout<'a>, FormatError> {
+    set.kind.build_layout(
         set.widths,
         set.flags,
-        &set.chunk_dims_u32,
+        Cow::Borrowed(&set.chunk_dims_u32),
         set.element_size,
         written_chunks,
         index_address,
@@ -1747,9 +1837,9 @@ pub(crate) fn chunked_data_len(set: &CompressedChunkSet) -> Result<u64, FormatEr
 
 /// A borrowed chunk set with finalized index bytes and object-header messages.
 ///
-/// Chunk payloads are borrowed from the matching [`CompressedChunkSet`]. The index and
-/// object-header buffers are owned. The caller writes the emitted slices consecutively at the
-/// stored address passed to [`plan_chunked_at`].
+/// Chunk payloads and layout dimensions are borrowed from the matching [`CompressedChunkSet`]. The
+/// index and optional filter-pipeline buffers are owned. The caller writes the emitted slices
+/// consecutively at the stored address passed to [`plan_chunked_at`].
 pub(crate) struct ChunkedPlan<'a> {
     /// The retained chunk set whose records match the encoded index.
     set: &'a CompressedChunkSet,
@@ -1757,24 +1847,24 @@ pub(crate) struct ChunkedPlan<'a> {
     index: Vec<u8>,
     /// The total length of the encoded chunks and index.
     pub data_len: u64,
-    /// The version 4 data-layout message for the object header.
-    pub layout_message: Vec<u8>,
+    /// The checked version 4 chunked data layout.
+    pub layout: ChunkedLayout<'a>,
     /// The filter-pipeline message, if the dataset has one.
     pub pipeline_message: Option<Vec<u8>>,
 }
 
-impl ChunkedPlan<'_> {
+impl<'a> ChunkedPlan<'a> {
     /// Returns the object-header messages after releasing the encoded index buffer.
-    pub(crate) fn into_header(self) -> ChunkedHeader {
+    pub(crate) fn into_header(self) -> ChunkedHeader<'a> {
         let Self {
             set: _,
             index: _,
             data_len: _,
-            layout_message,
+            layout,
             pipeline_message,
         } = self;
         ChunkedHeader {
-            layout_message,
+            layout,
             pipeline_message,
         }
     }
@@ -1810,12 +1900,12 @@ pub(crate) fn plan_chunked_at(
 ) -> Result<ChunkedPlan<'_>, FormatError> {
     let (written_chunks, index_address) = plan_chunk_slots(set, data_address)?;
     let data_len = chunked_region_len(set, &written_chunks, data_address, index_address)?;
-    let (index, layout_message) = chunk_index_bytes(set, &written_chunks, index_address)?;
+    let (index, layout) = chunk_index_bytes(set, &written_chunks, index_address)?;
     Ok(ChunkedPlan {
         set,
         index,
         data_len,
-        layout_message,
+        layout,
         pipeline_message: set.pipeline_message.clone(),
     })
 }
@@ -1881,30 +1971,30 @@ fn chunked_region_len(
 pub(crate) fn measure_chunked_at(
     set: &CompressedChunkSet,
     data_address: StoredAddress,
-) -> Result<ChunkedMeasure, FormatError> {
+) -> Result<ChunkedMeasure<'_>, FormatError> {
     let (written_chunks, index_address) = plan_chunk_slots(set, data_address)?;
     let data_len = chunked_region_len(set, &written_chunks, data_address, index_address)?;
     Ok(ChunkedMeasure {
         data_len,
-        layout_message: chunk_index_layout(set, &written_chunks, index_address)?,
+        layout: chunk_index_layout(set, &written_chunks, Some(index_address))?,
         pipeline_message: set.pipeline_message.clone(),
     })
 }
 
 /// A chunked region's measured length and object-header messages.
-pub(crate) struct ChunkedMeasure {
+pub(crate) struct ChunkedMeasure<'a> {
     /// Bytes the data region will occupy.
     pub data_len: u64,
-    /// The v4 data-layout message for the object header.
-    pub layout_message: Vec<u8>,
+    /// The checked version 4 chunked data layout.
+    pub layout: ChunkedLayout<'a>,
     /// The filter-pipeline message, if the dataset has one.
     pub pipeline_message: Option<Vec<u8>>,
 }
 
-/// Encoded layout and filter-pipeline messages for a chunked dataset's object header.
-pub(crate) struct ChunkedHeader {
-    /// The encoded Data Layout message.
-    pub layout_message: Vec<u8>,
+/// Checked layout and optional filter-pipeline message for a chunked dataset's object header.
+pub(crate) struct ChunkedHeader<'a> {
+    /// The checked version 4 chunked data layout.
+    pub layout: ChunkedLayout<'a>,
     /// The encoded Filter Pipeline message, if configured.
     pub pipeline_message: Option<Vec<u8>>,
 }
@@ -1926,12 +2016,12 @@ pub(crate) fn assemble_chunked_at(
     let mut data_buf = Vec::with_capacity(plan.data_len.to_usize()?);
     emit_chunked_data(&mut data_buf, &plan).map_err(EmissionError::into_format)?;
     let ChunkedHeader {
-        layout_message,
+        layout,
         pipeline_message,
     } = plan.into_header();
     Ok(ChunkedDataResult {
         data_bytes: data_buf,
-        layout_message,
+        layout_message: layout.to_bytes(),
         pipeline_message,
     })
 }
@@ -2246,21 +2336,70 @@ impl<'a> VerbatimChunks<'a> {
         IndexSlots::new(&self.records, &self.slot_of_chunk, self.index_slots)
     }
 
-    /// Serializes a Data Layout message for the records and stored index address.
+    /// Builds a [`ChunkedLayout`] for the records and stored index address.
     ///
     /// # Errors
     ///
-    /// Returns the errors of [`ChunkIndexKind::layout_message`].
-    pub(crate) fn layout_message(&self, index: StoredAddress) -> Result<Vec<u8>, FormatError> {
-        self.kind.layout_message(
+    /// Returns the errors of [`ChunkIndexKind::build_layout`].
+    pub(crate) fn build_layout(
+        &self,
+        index: StoredAddress,
+    ) -> Result<ChunkedLayout<'_>, FormatError> {
+        self.kind.build_layout(
             self.widths,
             self.flags,
-            &self.chunk_dims,
+            Cow::Borrowed(&self.chunk_dims),
             self.element_size,
             &self.records,
-            index,
+            Some(index),
             self.pipeline_message.is_some(),
         )
+    }
+
+    /// Retains chunk records and logical slots and builds an owned [`ChunkedLayout`] for `index`.
+    ///
+    /// Moves the record and slot vectors into [`VerbatimPayload`] and moves the chunk dimensions
+    /// into the returned layout.
+    ///
+    /// # Errors
+    ///
+    /// Returns the errors of [`ChunkIndexKind::build_layout`].
+    pub(crate) fn into_payload_and_layout(
+        self,
+        index: StoredAddress,
+    ) -> Result<(VerbatimPayload, ChunkedLayout<'static>), FormatError> {
+        let Self {
+            widths,
+            records,
+            data_address: _,
+            chunk_dims,
+            element_size,
+            flags,
+            pipeline_message,
+            kind,
+            slot_of_chunk,
+            index_slots,
+            chunk_bytes: _,
+            payload_len,
+        } = self;
+        let layout = kind.build_layout(
+            widths,
+            flags,
+            Cow::Owned(chunk_dims),
+            element_size,
+            &records,
+            Some(index),
+            pipeline_message.is_some(),
+        )?;
+        Ok((
+            VerbatimPayload {
+                records,
+                slot_of_chunk,
+                index_slots,
+                length: payload_len,
+            },
+            layout,
+        ))
     }
 
     /// Streams checked provider output in record order.
@@ -2311,7 +2450,7 @@ impl<'a> VerbatimChunks<'a> {
     ///
     /// Returns [`FormatError::OffsetOverflow`] if the complete region's length or stored exclusive
     /// end exceeds [`u64::MAX`]. Returns index sizing and encoding errors from [`chunk_index_len`],
-    /// [`Self::index_slots`], and [`Self::layout_message`].
+    /// [`Self::index_slots`], and [`Self::build_layout`].
     pub(crate) fn into_layout(self) -> Result<VerbatimLayout, FormatError> {
         let index_address = self.data_address.checked_add(self.payload_len())?;
         let has_filters = self.pipeline_message.is_some();
@@ -2341,21 +2480,29 @@ impl<'a> VerbatimChunks<'a> {
                 length: index.as_ref().map_or(0, |index| index.len),
             })?;
         self.data_address.checked_add(total_len)?;
-        let layout_message = self.layout_message(index_address)?;
         let Self {
-            widths: _,
+            widths,
             records,
             data_address: _,
-            chunk_dims: _,
-            element_size: _,
-            flags: _,
+            chunk_dims,
+            element_size,
+            flags,
             pipeline_message,
-            kind: _,
+            kind,
             slot_of_chunk,
             index_slots,
             chunk_bytes: _,
             payload_len: _,
         } = self;
+        let layout = kind.build_layout(
+            widths,
+            flags,
+            Cow::Owned(chunk_dims),
+            element_size,
+            &records,
+            Some(index_address),
+            pipeline_message.is_some(),
+        )?;
         Ok(VerbatimLayout {
             plan: VerbatimPlan {
                 chunks: records,
@@ -2364,7 +2511,7 @@ impl<'a> VerbatimChunks<'a> {
                 index,
                 total_len,
             },
-            layout_message,
+            layout,
             pipeline_message: pipeline_message.map(<[u8]>::to_vec),
         })
     }
@@ -2494,12 +2641,13 @@ pub(crate) struct VerbatimPlan {
     pub(crate) total_len: u64,
 }
 
-/// The result of planning a verbatim chunked dataset: the data-region
-/// [`VerbatimPlan`] (for the streaming emit) plus the object-header messages it
-/// implies (the v4 layout message and the verbatim pipeline message).
+/// The planned data region and object-header inputs for a verbatim chunked dataset.
 pub(crate) struct VerbatimLayout {
+    /// The chunk placement and index plan for streaming emission.
     pub(crate) plan: VerbatimPlan,
-    pub(crate) layout_message: Vec<u8>,
+    /// The checked version 4 chunked data layout.
+    pub(crate) layout: ChunkedLayout<'static>,
+    /// The verbatim encoded Filter Pipeline message, if configured.
     pub(crate) pipeline_message: Option<Vec<u8>>,
 }
 

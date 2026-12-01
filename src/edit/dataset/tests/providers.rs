@@ -289,7 +289,7 @@ fn provider_emission_reuses_one_buffer_without_collecting_payloads(#[case] count
                 .write_paged_verbatim_chunks(prepared, &provider)
                 .unwrap()
         });
-    assert!(!message.is_empty());
+    assert!(message.encoded_size() > 0);
     assert!(
         measured.peak_bytes < u64::try_from(count * 512).unwrap(),
         "{measured:?}"

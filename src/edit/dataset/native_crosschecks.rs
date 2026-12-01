@@ -223,18 +223,18 @@ fn append_native_dataset(widths: FormatWidths, index_case: IndexCase, filtered: 
     append_checked(&mut bytes, widths, addresses, &encoded);
     let layout = index
         .kind
-        .layout_message(
+        .prepare_layout(
             widths,
             flags,
             &chunk_dims_u32,
             element_size,
             &kept_chunks,
-            index_address,
+            Some(index_address),
             has_filters,
         )
         .unwrap();
     let region = super::replace_dataspace_message(&region, &new_dataspace_body).unwrap();
-    let region = super::replace_layout_message(&region, &layout).unwrap();
+    let region = super::replace_layout_message(&region, layout).unwrap();
     let (dataspace, layout) = dataset_layout(&region);
     assert_eq!(
         dataspace.dimensions(),

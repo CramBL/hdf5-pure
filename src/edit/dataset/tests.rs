@@ -447,7 +447,7 @@ fn page_creation_emits_retained_chunks_without_an_aggregate_payload_buffer(#[cas
         "{measured:?}, payload={}",
         raw.len()
     );
-    assert!(!header.layout_message.is_empty());
+    assert!(header.layout.encoded_size() > 0);
     let issued = disk_log::take_write_ranges();
     let payload = &issued[..count];
     let start = payload[0].0;
