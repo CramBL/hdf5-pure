@@ -16,6 +16,7 @@ use crate::bytes::ByteCursor;
 use crate::codec::{self, DecodeFrame, DecodePrefix, Encode, Parsed, Sealed};
 use crate::error::FormatError;
 use crate::message_type::MessageType;
+use crate::object_header::BorrowedBody;
 use crate::object_header::OwnedBody;
 use crate::width::FormatWidths;
 use crate::width::OffsetWidth;
@@ -71,6 +72,17 @@ pub struct SharedMessageRef {
     pub ref_type: u8,
     /// Where the referenced message lives.
     pub location: SharedLocation,
+}
+
+impl SharedMessageRef {
+    /// Returns the address of the object header that holds the message, or `None` for a message
+    /// in the shared-message heap.
+    pub fn object_header_address(&self) -> Option<StoredAddress> {
+        match self.location {
+            SharedLocation::ObjectHeader(address) => Some(address),
+            SharedLocation::SohmHeap(_) => None,
+        }
+    }
 }
 
 impl DecodePrefix<'_> for SharedMessageRef {
@@ -428,8 +440,7 @@ const VERSION_1_REF_TYPE: u8 = 0;
 /// A reference locates the message in another object header or in the shared message heap, so
 /// resolving it reads past the message body. A parser that may meet a reference takes a resolver.
 pub trait SharedResolver {
-    /// Resolves `reference`, the body of a shared message, into the body of the `target`-typed
-    /// message it refers to.
+    /// Resolves `reference` into the body of the `target`-typed message it refers to.
     ///
     /// An implementation returns the body with the origin of the message: a message in another
     /// object header has [`BodyOrigin::ObjectHeaderRecord`] with that header's version, and a
@@ -437,12 +448,34 @@ pub trait SharedResolver {
     ///
     /// # Errors
     ///
-    /// An implementation returns an error if `reference` is malformed or the read of the message
-    /// fails.
+    /// An implementation returns an error if the read of the message fails.
     ///
     /// [`BodyOrigin::ObjectHeaderRecord`]: crate::object_header::BodyOrigin::ObjectHeaderRecord
     /// [`BodyOrigin::ExactObject`]: crate::object_header::BodyOrigin::ExactObject
-    fn resolve(&self, reference: &[u8], target: MessageType) -> Result<OwnedBody, FormatError>;
+    fn resolve(
+        &self,
+        reference: &SharedMessageRef,
+        target: MessageType,
+    ) -> Result<OwnedBody, FormatError>;
+
+    /// Decodes the shared message reference in `body` under the file's `widths`, and resolves it
+    /// as [`resolve`](Self::resolve) does.
+    ///
+    /// A reference in a standalone object must end at the last byte of the object, and a reference
+    /// in an object header record may have bytes after it, as [`BorrowedBody::decode`] describes.
+    ///
+    /// # Errors
+    ///
+    /// Returns the error of [`BorrowedBody::decode`] if the reference does not decode, and the
+    /// error of [`resolve`](Self::resolve) if the resolution fails.
+    fn resolve_body(
+        &self,
+        body: BorrowedBody<'_>,
+        widths: FormatWidths,
+        target: MessageType,
+    ) -> Result<OwnedBody, FormatError> {
+        self.resolve(body.decode::<SharedMessageRef>(widths)?.value(), target)
+    }
 }
 
 /// Rejects every reference, for parses that hold a message body but not the file
@@ -451,49 +484,13 @@ pub trait SharedResolver {
 pub(crate) struct Unresolvable;
 
 impl SharedResolver for Unresolvable {
-    fn resolve(&self, _reference: &[u8], target: MessageType) -> Result<OwnedBody, FormatError> {
+    fn resolve(
+        &self,
+        _reference: &SharedMessageRef,
+        target: MessageType,
+    ) -> Result<OwnedBody, FormatError> {
         Err(FormatError::UnresolvedSharedMessage(target.to_u16()))
     }
-}
-
-/// Returns the object header address `reference` refers to, read with `offset_size` and
-/// `length_size`, or `None` for a reference into the shared-message heap.
-///
-/// # Errors
-///
-/// Returns the error [`SharedMessageRef::decode_prefix`] returns if `reference` is malformed.
-#[cfg(test)]
-pub(crate) fn committed_address_in(
-    reference: &[u8],
-    offset_size: u8,
-    length_size: u8,
-) -> Result<Option<StoredAddress>, FormatError> {
-    committed_address_in_with_widths(
-        reference,
-        FormatWidths::from_sizes(offset_size, length_size)?,
-    )
-}
-
-/// Returns the object header address in `reference` using validated file widths.
-///
-/// A reference into the shared-message heap returns `None`.
-///
-/// # Errors
-///
-/// Returns the error [`SharedMessageRef::decode_prefix`] returns if `reference` is malformed.
-pub fn committed_address_in_with_widths(
-    reference: &[u8],
-    widths: FormatWidths,
-) -> Result<Option<StoredAddress>, FormatError> {
-    Ok(
-        match SharedMessageRef::decode_prefix(reference, widths)?
-            .into_value()
-            .location
-        {
-            SharedLocation::ObjectHeader(addr) => Some(addr),
-            SharedLocation::SohmHeap(_) => None,
-        },
-    )
 }
 
 #[cfg(test)]
@@ -656,17 +653,18 @@ mod tests {
     fn a_sohm_reference_names_no_committed_object() {
         let mut reference = vec![3, REF_TYPE_SOHM];
         reference.extend_from_slice(&[0xFF; 8]);
-        assert_eq!(committed_address_in(&reference, 8, 8).unwrap(), None);
+        assert_eq!(
+            decode(&reference, 8, 8).unwrap().object_header_address(),
+            None
+        );
     }
 
     /// Nothing resolves without the file the reference addresses.
     #[test]
-    fn the_unresolvable_resolver_refuses() {
+    fn the_unresolvable_resolver_rejects_a_reference() {
+        let reference = decode(&[2, REF_TYPE_COMMITTED, 0, 0, 0, 0, 0, 0, 0, 0], 8, 8).unwrap();
         let err = Unresolvable
-            .resolve(
-                &[2, REF_TYPE_COMMITTED, 0, 0, 0, 0, 0, 0, 0, 0],
-                MessageType::DATATYPE,
-            )
+            .resolve(&reference, MessageType::DATATYPE)
             .unwrap_err();
         assert_eq!(
             err,
@@ -682,11 +680,14 @@ mod tests {
             decode(&committed, 8, 8).map(|reference| reference.location),
             Ok(SharedLocation::ObjectHeader(address))
         );
-        assert_eq!(committed_address_in(&committed, 8, 8), Ok(Some(address)));
+        assert_eq!(
+            decode(&committed, 8, 8).map(|reference| reference.object_header_address()),
+            Ok(Some(address))
+        );
 
         let heap_id = [7; FHEAP_ID_LEN];
-        let heap = encode_sohm_ref(&heap_id);
-        assert_eq!(committed_address_in(&heap, 8, 8), Ok(None));
+        let heap = decode(&encode_sohm_ref(&heap_id), 8, 8).unwrap();
+        assert_eq!(heap.object_header_address(), None);
         assert_eq!(
             Unresolvable.resolve(&heap, MessageType::DATASPACE),
             Err(FormatError::UnresolvedSharedMessage(

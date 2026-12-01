@@ -100,23 +100,29 @@ impl AttributeMessage {
         }
     }
 
-    /// Borrows the datatype field when the attribute marks it as a shared reference.
+    /// Decodes the reference in the datatype field when the attribute marks the field as shared.
     ///
-    /// Checks field boundaries and flags for versions 2 and 3. Returns `None` for an inline
-    /// datatype or a version 1 message with a complete fixed prefix. The version 1 result
-    /// requires only that prefix.
+    /// Checks field boundaries and flags for versions 2 and 3, and decodes the reference under the
+    /// file's `widths`. Returns `None` for an inline datatype or a version 1 message with a
+    /// complete fixed prefix. The version 1 result requires only that prefix.
     ///
-    /// The returned bytes can refer to a committed datatype or the shared-message heap. Reference
-    /// decoding, datatype and dataspace decoding, and value validation remain with the caller.
-    /// Name and value bytes remain uninterpreted.
+    /// The reference can refer to a committed datatype or the shared-message heap. Datatype and
+    /// dataspace decoding and value validation remain with the caller. Name and value bytes remain
+    /// uninterpreted.
     ///
     /// # Errors
     ///
     /// Returns [`FormatError::InvalidAttributeVersion`] if the version is not 1, 2, or 3,
     /// [`FormatError::InvalidAttributeFlags`] if a version 2 or 3 flags byte sets an undefined bit,
     /// and [`FormatError::UnexpectedEof`] if `data` ends within the required prefix or a version
-    /// 2 or 3 name, datatype, or dataspace field.
-    pub fn shared_datatype_reference(data: &[u8]) -> Result<Option<&[u8]>, FormatError> {
+    /// 2 or 3 name, datatype, or dataspace field. Returns
+    /// [`FormatError::InvalidSharedMessageVersion`] if the reference version is not 1, 2, or 3,
+    /// [`FormatError::UnexpectedEof`] if the datatype field ends inside the reference, and
+    /// [`FormatError::TrailingMetadataBytes`] if bytes follow the reference in the field.
+    pub fn shared_datatype_reference(
+        data: &[u8],
+        widths: FormatWidths,
+    ) -> Result<Option<SharedMessageRef>, FormatError> {
         let mut cursor = ByteCursor::new(data);
         let header = Header::acquire(&mut cursor)?;
         if header.version == Version::One {
@@ -125,9 +131,10 @@ impl AttributeMessage {
         header.padded_field(&mut cursor, header.name_size)?;
         let datatype = header.padded_field(&mut cursor, header.datatype_size)?;
         header.padded_field(&mut cursor, header.dataspace_size)?;
-        Ok(SharedFields::new(header.flags)?
-            .datatype()
-            .then_some(datatype.bytes))
+        if !SharedFields::new(header.flags)?.datatype() {
+            return Ok(None);
+        }
+        SharedMessageRef::decode_frame(datatype.bytes, widths).map(Some)
     }
 
     /// Parses an attribute message without access to the file it came from.
@@ -189,7 +196,7 @@ impl AttributeMessage {
     ///
     /// struct InlineOnly;
     /// impl format::SharedResolver for InlineOnly {
-    ///     fn resolve(&self, _: &[u8], target: MessageType)
+    ///     fn resolve(&self, _: &format::SharedMessageRef, target: MessageType)
     ///         -> Result<format::OwnedBody, FormatError>
     ///     {
     ///         Err(FormatError::UnresolvedSharedMessage(target.to_u16()))
@@ -666,7 +673,7 @@ impl AttributeMessage {
 ///
 /// struct InlineOnly;
 /// impl format::SharedResolver for InlineOnly {
-///     fn resolve(&self, _: &[u8], target: MessageType)
+///     fn resolve(&self, _: &format::SharedMessageRef, target: MessageType)
 ///         -> Result<format::OwnedBody, FormatError>
 ///     {
 ///         Err(FormatError::UnresolvedSharedMessage(target.to_u16()))
@@ -1481,7 +1488,7 @@ impl SharedFields {
             ));
         }
         let reference = SharedMessageRef::decode_frame(field, widths)?;
-        let body = resolver.resolve(field, MessageType::DATATYPE)?;
+        let body = resolver.resolve(&reference, MessageType::DATATYPE)?;
         Ok((
             body.as_body().decode::<DecodedDatatype>(())?.into_value(),
             // A shared datatype is either a committed object every user names, or one anonymous
@@ -1505,8 +1512,8 @@ impl SharedFields {
         if !self.dataspace() {
             return Dataspace::parse(field, widths.lengths);
         }
-        SharedMessageRef::decode_frame(field, widths)?;
-        let body = resolver.resolve(field, MessageType::DATASPACE)?;
+        let reference = SharedMessageRef::decode_frame(field, widths)?;
+        let body = resolver.resolve(&reference, MessageType::DATASPACE)?;
         DataspaceRecord::decode(body.as_body(), widths.lengths).map(DataspaceRecord::into_shape)
     }
 }
@@ -1555,6 +1562,7 @@ mod tests {
     use test_util::attribute;
     use test_util::dataspace;
     use test_util::datatype;
+    use test_util::shared_message::{COMMITTED, HEAP};
 
     use super::*;
     use crate::address::StoredAddress;
@@ -1575,7 +1583,7 @@ mod tests {
         attribute::Flags::SHARED_DATATYPE | attribute::Flags::SHARED_DATASPACE,
         true
     )]
-    fn shared_datatype_reference_borrows_the_flagged_field(
+    fn shared_datatype_reference_decodes_the_flagged_field(
         #[case] version: AttributeVersion,
         #[case] flags: attribute::Flags,
         #[case] shared: bool,
@@ -1588,18 +1596,10 @@ mod tests {
             AttributeVersion::Two => fixture.flags(flags),
             AttributeVersion::Three => fixture.flags(flags).character_set(ASCII_NAME_CHARACTER_SET),
         };
-        let bytes = fixture.build();
-        let found = AttributeMessage::shared_datatype_reference(&bytes).unwrap();
-        assert_eq!(found, shared.then_some(reference.as_slice()));
-        if let Some(found) = found {
-            let start = if version == AttributeVersion::Three {
-                V3_PREFIX_SIZE
-            } else {
-                V1_V2_PREFIX_SIZE
-            } + "type".len()
-                + 1;
-            assert_eq!(found.as_ptr(), bytes[start..].as_ptr());
-        }
+        assert_eq!(
+            AttributeMessage::shared_datatype_reference(&fixture.build(), WIDTHS).unwrap(),
+            shared.then(|| committed_reference(0x320))
+        );
     }
 
     #[rstest]
@@ -1629,7 +1629,7 @@ mod tests {
             available,
         };
         assert_eq!(
-            AttributeMessage::shared_datatype_reference(&bytes).unwrap_err(),
+            AttributeMessage::shared_datatype_reference(&bytes, WIDTHS).unwrap_err(),
             error
         );
         assert_eq!(AttributeMessage::parse(&bytes, 8).unwrap_err(), error);
@@ -1649,7 +1649,7 @@ mod tests {
         #[case] error: FormatError,
     ) {
         assert_eq!(
-            AttributeMessage::shared_datatype_reference(&bytes).unwrap_err(),
+            AttributeMessage::shared_datatype_reference(&bytes, WIDTHS).unwrap_err(),
             error
         );
         assert_eq!(AttributeMessage::parse(&bytes, 8).unwrap_err(), error);
@@ -1660,31 +1660,35 @@ mod tests {
         let mut bytes = attribute::Attribute::new("a", &[], &[], &[]).build();
         bytes[1] = u8::MAX;
         assert_eq!(
-            AttributeMessage::shared_datatype_reference(&bytes).unwrap(),
+            AttributeMessage::shared_datatype_reference(&bytes, WIDTHS).unwrap(),
             None
         );
     }
 
     #[test]
-    fn shared_datatype_reference_preserves_heap_reference_bytes() {
+    fn shared_datatype_reference_decodes_a_heap_reference() {
         let reference = shared_message::encode_sohm_ref(&[0xa5; shared_message::FHEAP_ID_LEN]);
         let bytes = attribute::Attribute::new("a", &reference, &[], &[])
             .flags(attribute::Flags::SHARED_DATATYPE)
             .build();
         assert_eq!(
-            AttributeMessage::shared_datatype_reference(&bytes).unwrap(),
-            Some(reference.as_slice())
+            AttributeMessage::shared_datatype_reference(&bytes, WIDTHS).unwrap(),
+            Some(SharedMessageRef {
+                version: 3,
+                ref_type: HEAP,
+                location: SharedLocation::SohmHeap([0xa5; shared_message::FHEAP_ID_LEN]),
+            })
         );
     }
 
     #[test]
-    fn shared_datatype_reference_borrows_fields_with_absent_and_large_values() {
+    fn shared_datatype_reference_decodes_fields_with_absent_and_large_values() {
         let mut bytes = attr_with_committed_reference(FLAG_SHARED_DATATYPE);
         bytes.truncate(bytes.len() - 8);
-        let reference = AttributeMessage::shared_datatype_reference(&bytes)
-            .unwrap()
-            .unwrap();
-        assert_eq!(reference, datatype::committed_reference(0x320));
+        assert_eq!(
+            AttributeMessage::shared_datatype_reference(&bytes, WIDTHS).unwrap(),
+            Some(committed_reference(0x320))
+        );
         let resolver = StubResolver(crate::datatype::serialize_datatype(&i32_datatype()).unwrap());
         assert_eq!(
             AttributeMessage::parse_resolving_at_with_length_width(
@@ -1700,13 +1704,9 @@ mod tests {
         );
         let prefix = bytes.len();
         bytes.resize(prefix + 4_000_000, 0xa5);
-        let reference = AttributeMessage::shared_datatype_reference(&bytes)
-            .unwrap()
-            .unwrap();
-        assert_eq!(reference, datatype::committed_reference(0x320));
         assert_eq!(
-            reference.as_ptr(),
-            bytes[V1_V2_PREFIX_SIZE + "shared_attr".len() + 1..].as_ptr()
+            AttributeMessage::shared_datatype_reference(&bytes, WIDTHS).unwrap(),
+            Some(committed_reference(0x320))
         );
     }
 
@@ -1862,7 +1862,7 @@ mod tests {
     impl SharedResolver for StubResolver {
         fn resolve(
             &self,
-            _reference: &[u8],
+            _reference: &SharedMessageRef,
             _target: MessageType,
         ) -> Result<OwnedBody, FormatError> {
             Ok(OwnedBody::exact_object(self.0.clone()))
@@ -2085,7 +2085,7 @@ mod tests {
     impl SharedResolver for CommittedI32 {
         fn resolve(
             &self,
-            _reference: &[u8],
+            _reference: &SharedMessageRef,
             _target: MessageType,
         ) -> Result<OwnedBody, FormatError> {
             crate::datatype::serialize_datatype(&i32_datatype()).map(OwnedBody::exact_object)
@@ -2215,7 +2215,7 @@ mod tests {
     impl SharedResolver for InspectionResolver {
         fn resolve(
             &self,
-            _reference: &[u8],
+            _reference: &SharedMessageRef,
             target: MessageType,
         ) -> Result<OwnedBody, FormatError> {
             match target {
@@ -2266,6 +2266,14 @@ mod tests {
             AttributeMessage::parse_datatype_resolving(&bytes, WIDTHS, &Unresolvable).unwrap_err(),
             expected
         );
+    }
+
+    fn committed_reference(address: u64) -> SharedMessageRef {
+        SharedMessageRef {
+            version: 2,
+            ref_type: COMMITTED,
+            location: SharedLocation::ObjectHeader(StoredAddress::new(address)),
+        }
     }
 
     fn i32_datatype() -> Datatype {

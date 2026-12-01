@@ -7,14 +7,11 @@ use alloc::borrow::Cow;
 
 use hdf5_pure_format::__private::BorrowedBody;
 pub use hdf5_pure_format::__private::DatatypeLocation;
-use hdf5_pure_format::__private::DecodePrefix;
 pub use hdf5_pure_format::__private::FHEAP_ID_LEN;
 use hdf5_pure_format::__private::OwnedBody;
 pub use hdf5_pure_format::__private::SharedLocation;
 pub use hdf5_pure_format::__private::SharedMessageRef;
 pub use hdf5_pure_format::__private::SharedResolver;
-#[cfg(any(feature = "std", test))]
-pub use hdf5_pure_format::__private::committed_address_in_with_widths;
 #[cfg(any(feature = "std", test))]
 pub use hdf5_pure_format::__private::encode_committed_ref;
 #[cfg(any(feature = "std", test))]
@@ -95,17 +92,18 @@ impl<'a> StoredResolver<'a> {
 }
 
 impl SharedResolver for StoredResolver<'_> {
-    fn resolve(&self, reference: &[u8], target: MessageType) -> Result<OwnedBody, FormatError> {
+    fn resolve(
+        &self,
+        reference: &SharedMessageRef,
+        target: MessageType,
+    ) -> Result<OwnedBody, FormatError> {
         let Self {
             source,
             access_mode,
             widths,
             sohm,
         } = *self;
-        let addr = match SharedMessageRef::decode_prefix(reference, widths)?
-            .into_value()
-            .location
-        {
+        let addr = match reference.location {
             SharedLocation::SohmHeap(id) => {
                 let table = sohm.ok_or(FormatError::UnsupportedSohmReference)?;
                 return crate::sohm::read_heap_message(
@@ -185,7 +183,11 @@ impl<'a, S: OriginalSource + ?Sized> SourceResolver<'a, S> {
 }
 
 impl<S: OriginalSource + ?Sized> SharedResolver for SourceResolver<'_, S> {
-    fn resolve(&self, reference: &[u8], target: MessageType) -> Result<OwnedBody, FormatError> {
+    fn resolve(
+        &self,
+        reference: &SharedMessageRef,
+        target: MessageType,
+    ) -> Result<OwnedBody, FormatError> {
         let Self {
             source,
             resident,
@@ -198,10 +200,7 @@ impl<S: OriginalSource + ?Sized> SharedResolver for SourceResolver<'_, S> {
                 .resolve(reference, target);
         }
         let physical = PhysicalSource::new(source);
-        let address = match SharedMessageRef::decode_prefix(reference, widths)?
-            .into_value()
-            .location
-        {
+        let address = match reference.location {
             SharedLocation::SohmHeap(id) => {
                 let table = sohm.ok_or(FormatError::UnsupportedSohmReference)?;
                 return crate::sohm::read_heap_message_from_source(
@@ -277,6 +276,7 @@ mod tests {
     use test_util::object_header::v1;
     #[cfg(feature = "std")]
     use test_util::object_header::v2;
+    use test_util::shared_message::HEAP;
     #[cfg(feature = "std")]
     use test_util::widths::Widths;
 
@@ -373,7 +373,11 @@ mod tests {
         let resolver = SourceResolver::new(&opened, AccessMode::ReadOnly, widths, None);
         assert_eq!(
             resolver
-                .resolve(&reference, MessageType::DATATYPE)
+                .resolve_body(
+                    BorrowedBody::exact_object(&reference),
+                    widths,
+                    MessageType::DATATYPE
+                )
                 .unwrap_err(),
             expected
         );
@@ -418,7 +422,11 @@ mod tests {
         let error = file.with_opened_source(|source| {
             SourceResolver::with_resident(source, AccessMode::ReadOnly, widths, None)
                 .unwrap()
-                .resolve(&reference, MessageType::DATATYPE)
+                .resolve_body(
+                    BorrowedBody::exact_object(&reference),
+                    widths,
+                    MessageType::DATATYPE,
+                )
                 .unwrap_err()
         });
         assert_eq!(error, expected);
@@ -451,7 +459,11 @@ mod tests {
 
     #[test]
     fn a_heap_reference_without_a_table_is_rejected() {
-        let reference = encode_sohm_ref(&[0xFF; 8]);
+        let reference = SharedMessageRef {
+            version: 3,
+            ref_type: HEAP,
+            location: SharedLocation::SohmHeap([0xFF; FHEAP_ID_LEN]),
+        };
         let resolver = StoredResolver::new(
             source::zero_base_bytes(&[]),
             AccessMode::ReadOnly,
@@ -607,15 +619,22 @@ mod tests {
                 WIDTHS,
                 sohm,
             )
-            .resolve(reference, MessageType::DATASPACE);
+            .resolve_body(
+                BorrowedBody::exact_object(reference),
+                WIDTHS,
+                MessageType::DATASPACE,
+            );
         }
         let source = BytesSource::new(image);
         let opened = OpenedSource::for_test(
             &source,
             AddressContext::from_effective_base(BaseAddress::new(0)),
         );
-        SourceResolver::new(&opened, AccessMode::ReadOnly, WIDTHS, sohm)
-            .resolve(reference, MessageType::DATASPACE)
+        SourceResolver::new(&opened, AccessMode::ReadOnly, WIDTHS, sohm).resolve_body(
+            BorrowedBody::exact_object(reference),
+            WIDTHS,
+            MessageType::DATASPACE,
+        )
     }
 
     #[cfg(feature = "std")]

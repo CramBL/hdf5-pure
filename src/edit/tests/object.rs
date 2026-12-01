@@ -8,6 +8,7 @@ use hdf5_pure_core::__private::FileRange;
 use hdf5_pure_core::CompoundMember;
 use hdf5_pure_core::DatatypeMemberName;
 use hdf5_pure_format::__private::AttributePhaseChange;
+use hdf5_pure_format::__private::DecodePrefix;
 use hdf5_pure_format::__private::MessageRecordLayout;
 use hdf5_pure_format::__private::ObjectHeaderPrefix;
 use hdf5_pure_format::__private::ObjectHeaderVersion;
@@ -89,6 +90,7 @@ use crate::object_path::ObjectPath;
 use crate::object_path::ObjectPathBuf;
 use crate::reader::File;
 use crate::reader::OpenedSource;
+use crate::shared_message::SharedMessageRef;
 use crate::source::BytesSource;
 use crate::superblock::LocatedSuperblock;
 use crate::type_builders::AttrValue;
@@ -1031,11 +1033,11 @@ fn a_version_1_reference_is_rewrapped_as_the_modern_committed_form() {
         edit::object_header::modernize_shared_reference(&v1, crate::file_writer::WIDTHS).unwrap();
     assert_eq!(modern[0], 2, "the version this crate writes");
     assert_eq!(
-        crate::shared_message::committed_address_in_with_widths(
-            &modern,
-            crate::file_writer::WIDTHS
-        ),
-        Ok(Some(StoredAddress::new(0x5678)))
+        SharedMessageRef::decode_prefix(&modern, crate::file_writer::WIDTHS)
+            .unwrap()
+            .into_value()
+            .object_header_address(),
+        Some(StoredAddress::new(0x5678))
     );
 }
 
