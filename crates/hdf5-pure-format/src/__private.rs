@@ -80,7 +80,6 @@ pub use crate::data_layout::BTreeV2IndexParameters;
 pub use crate::data_layout::COMPACT_DATA_OFFSET;
 pub use crate::data_layout::ChunkDimensionWidth;
 pub use crate::data_layout::ChunkIndexFields;
-pub use crate::data_layout::ChunkIndexInfo;
 pub use crate::data_layout::ChunkIndexLayout;
 pub use crate::data_layout::ChunkIndexV4;
 pub use crate::data_layout::ChunkedLayoutFlags;

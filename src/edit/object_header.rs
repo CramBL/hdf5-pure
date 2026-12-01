@@ -229,7 +229,7 @@ pub(super) fn rebuild_compact_layout_region(
     region: &OhRegion,
     raw: &[u8],
 ) -> Result<OhRegion, Error> {
-    // This guard applies the bound of `encode_compact` to the whole message body
+    // This guard applies the compact layout bound to the whole message body
     // the layout becomes (version, class, the 2-byte inline size and the data),
     // and rejects a body that does not fit with `EditUnsupported`.
     if raw.len() > OBJECT_HEADER_MESSAGE_MAX - COMPACT_DATA_OFFSET {
