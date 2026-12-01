@@ -277,6 +277,50 @@ fn prepared_version_1_attribute_pads_its_fields_with_zeros(
 }
 
 #[rstest]
+#[case::plain(HeaderFlags::default())]
+#[case::tracked(HeaderFlags::TRACKS_CREATION_ORDER)]
+fn a_prepared_record_reports_the_range_of_its_values(#[case] header_flags: HeaderFlags) {
+    let message = f64_committed_attribute();
+    let record = MessageRecordLayout::from_header_flags(header_flags.0)
+        .prepare_record(MessageFlags::NONE, 7, message.prepare(WIDTHS).unwrap())
+        .unwrap();
+    let bytes = record.to_bytes().unwrap();
+    assert_eq!(
+        record.value_range(),
+        bytes.len() - message.raw_data.len()..bytes.len()
+    );
+    assert_eq!(bytes[record.value_range()], message.raw_data);
+}
+
+#[rstest]
+#[case::version_1(AttributeMessage::prepare_v1, f64_attribute())]
+#[case::version_2(AttributeMessage::prepare, f64_attribute())]
+#[case::version_3(AttributeMessage::prepare_v3, f64_attribute())]
+#[case::committed_datatype(AttributeMessage::prepare, f64_committed_attribute())]
+#[case::shared_dataspace(prepare_with_heap_dataspace, f64_attribute())]
+#[case::both_shared(prepare_with_heap_dataspace, f64_committed_attribute())]
+fn prepared_field_ranges_are_the_decoded_field_ranges(
+    #[case] prepare: for<'a> fn(
+        &'a AttributeMessage,
+        FormatWidths,
+    ) -> Result<PreparedAttributeBody<'a>, FormatError>,
+    #[case] message: AttributeMessage,
+) {
+    let widths = FormatWidths {
+        offsets: OffsetWidth::Four,
+        lengths: LengthWidth::Two,
+    };
+    let prepared = prepare(&message, widths).unwrap();
+    let decoded = DecodedAttribute::decode_prefix(
+        &prepared.to_bytes(),
+        AttributeContext::new(widths, &F64Targets),
+    )
+    .unwrap()
+    .into_value();
+    assert_eq!(&prepared.fields(), decoded.fields());
+}
+
+#[rstest]
 #[case::version_1(AttributeMessage::prepare_v1, f64_attribute())]
 #[case::version_2(AttributeMessage::prepare, f64_attribute())]
 #[case::version_3(AttributeMessage::prepare_v3, f64_attribute())]

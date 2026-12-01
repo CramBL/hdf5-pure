@@ -20,6 +20,71 @@ use crate::message_type::MessageType;
 use crate::type_builders::AttrValue;
 use crate::width::{FormatWidths, OffsetWidth};
 
+#[test]
+fn a_compact_edit_keeps_unchanged_record_tails_and_replans_the_changed_record() {
+    let allocated = |name: &str, value: &[u8]| {
+        let mut body = UnpaddedAttribute::inline(
+            UnpaddedVersion::Two,
+            name,
+            &datatype::fixed_string(3),
+            &dataspace::VersionTwo::scalar().build(),
+            value,
+        )
+        .build();
+        body.extend_from_slice(&[0xa5; 5]);
+        Message::new(object_header::MessageType::ATTRIBUTE, &body)
+    };
+    let kept = allocated("kept", b"old");
+    let region = OhRegion::new(
+        crate::file_writer::WIDTHS,
+        v2::message_records(
+            &[kept.clone(), allocated("changed", b"abc")],
+            HeaderFlags::default(),
+        ),
+        ObjectHeaderPrefix::PLAIN,
+    );
+    let mut batch = super::super::CompactBatch::parse(&region).unwrap();
+    batch
+        .apply(
+            &AttrOp::Set {
+                name: "changed".into(),
+                value: AttrValue::AsciiString("new".into()),
+            },
+            0,
+        )
+        .unwrap();
+
+    let result = batch
+        .into_compact(super::super::AttributePredecessors::default())
+        .unwrap();
+
+    assert_eq!(
+        &*result.region,
+        v2::message_records(&[kept], HeaderFlags::default())
+    );
+    let super::super::EditedAttrs::RebuildCompact(compact) = result.attrs else {
+        panic!("expected compact storage");
+    };
+    let replanned = UnpaddedAttribute::inline(
+        UnpaddedVersion::Two,
+        "changed",
+        &datatype::fixed_string(3),
+        &dataspace::VersionTwo::scalar().build(),
+        b"new",
+    )
+    .build();
+    assert_eq!(
+        compact.records,
+        v2::message_records(
+            &[Message::new(
+                object_header::MessageType::ATTRIBUTE,
+                &replanned
+            )],
+            HeaderFlags::default()
+        )
+    );
+}
+
 #[rstest]
 #[case::two_byte_offsets(Width::Two)]
 #[case::four_byte_offsets(Width::Four)]

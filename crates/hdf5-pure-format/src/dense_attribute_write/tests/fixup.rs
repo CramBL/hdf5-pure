@@ -218,7 +218,7 @@ fn finalization_retains_geometry_and_encodes_resolved_references(#[case] referen
 #[case::inline_datatype(DenseAttrFixup::CommittedDatatype { attribute: 0 },
     "a committed datatype fixup requires a committed attribute datatype")]
 #[case::fixed_data(DenseAttrFixup::GlobalHeap { attribute: 0 },
-    "a global heap fixup requires whole variable-length attribute references")]
+    "a global heap fixup requires variable-length attribute references")]
 fn preparation_rejects_fixups_for_other_attribute_shapes(
     #[case] fixup: DenseAttrFixup,
     #[case] expected: &str,

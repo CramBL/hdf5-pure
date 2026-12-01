@@ -8,8 +8,10 @@ use crate::address::StoredAddressExt;
 use crate::attribute_info::AttributeInfoMessage;
 use crate::attribute_message::AttributeMessage;
 use crate::bytes;
+use crate::codec::Encode;
 use crate::datatype::Datatype;
 use crate::error::FormatError;
+use crate::shared_message::PreparedSharedReference;
 use crate::width::FormatWidths;
 
 use super::attributes::{DenseAttrCreationOrder, EncodedDenseAttrs};
@@ -36,8 +38,8 @@ impl PreparedDenseAttrs {
     ///
     /// Attribute numbers in `fixups` refer to positions in `attrs`. A committed-datatype
     /// fixup requires a committed datatype reference. A global-heap fixup requires a
-    /// variable-length datatype and whole references. A payload fixup requires a datatype
-    /// without embedded file addresses.
+    /// variable-length datatype. A payload fixup requires a datatype without embedded file
+    /// addresses.
     ///
     /// # Errors
     ///
@@ -97,10 +99,6 @@ impl PreparedDenseAttrs {
         plan: DenseAttrPlan,
         fixups: impl IntoIterator<Item = DenseAttrFixup>,
     ) -> Result<Self, FormatError> {
-        let widths = plan.geometry().widths();
-        let reference_size = DENSE_ATTR_VL_ADDRESS_OFFSET
-            + usize::from(widths.offsets.get())
-            + core::mem::size_of::<u32>();
         let mut prepared = Vec::new();
         let mut seen = BTreeSet::new();
         for fixup in fixups {
@@ -121,33 +119,31 @@ impl PreparedDenseAttrs {
                     "dense attribute fixups overlap".into(),
                 ));
             }
-            let bytes = plan.attributes()[attribute].bytes();
-            let data_offset = bytes.len() - attr.raw_data.len();
+            let fields = plan.attributes()[attribute].fields();
             prepared.push(match fixup {
                 DenseAttrFixup::CommittedDatatype { .. } => {
                     if !attr.datatype_location.is_committed() {
                         return Err(FormatError::Internal(
-                            "a committed datatype fixup requires a committed attribute datatype".into(),
+                            "a committed datatype fixup requires a committed attribute datatype"
+                                .into(),
                         ));
                     }
-                    let dataspace_size = usize::from(u16::from_le_bytes([
-                        bytes[DENSE_ATTR_DATASPACE_SIZE_OFFSET],
-                        bytes[DENSE_ATTR_DATASPACE_SIZE_OFFSET + 1],
-                    ]));
-                    let end = data_offset - dataspace_size;
                     PreparedAttrFixup::CommittedDatatype(FixupRange {
                         attribute,
-                        bytes: end - usize::from(widths.offsets.get())..end,
+                        bytes: fields.datatype(),
                     })
                 }
                 DenseAttrFixup::GlobalHeap { .. } => {
-                    if !matches!(attr.datatype, Datatype::VariableLength(_))
-                        || attr.raw_data.len() % reference_size != 0 {
+                    if !matches!(attr.datatype, Datatype::VariableLength(_)) {
                         return Err(FormatError::Internal(
-                            "a global heap fixup requires whole variable-length attribute references".into(),
+                            "a global heap fixup requires variable-length attribute references"
+                                .into(),
                         ));
                     }
-                    PreparedAttrFixup::GlobalHeap(FixupRange { attribute, bytes: data_offset..bytes.len() })
+                    PreparedAttrFixup::GlobalHeap(FixupRange {
+                        attribute,
+                        bytes: fields.values(),
+                    })
                 }
                 DenseAttrFixup::Payload { .. } => {
                     if format_boundary::datatype_holds_file_address(&attr.datatype) {
@@ -155,8 +151,11 @@ impl PreparedDenseAttrs {
                             "a dense attribute payload fixup cannot replace file references".into(),
                         ));
                     }
-                    PreparedAttrFixup::Payload(FixupRange { attribute, bytes: data_offset..bytes.len() })
-                },
+                    PreparedAttrFixup::Payload(FixupRange {
+                        attribute,
+                        bytes: fields.values(),
+                    })
+                }
             });
         }
         Ok(Self {
@@ -177,8 +176,9 @@ impl PreparedDenseAttrs {
     ///
     /// Returns [`FormatError::DefinedAddressIsUndefined`] if a resolved address is undefined,
     /// [`FormatError::AddressTooLarge`] if it exceeds the retained address width, or
-    /// [`FormatError::Internal`] if a replacement payload has a different length. Propagates
-    /// errors reading a reference address and errors from either resolver.
+    /// [`FormatError::Internal`] if a replacement payload or a committed datatype reference has a
+    /// different length than prepared. Propagates errors reading a reference address and errors
+    /// from either resolver.
     ///
     /// # Examples
     ///
@@ -234,11 +234,18 @@ impl PreparedDenseAttrs {
         for fixup in fixups {
             match fixup {
                 PreparedAttrFixup::CommittedDatatype(ref field) => {
-                    let resolved = address(field.attribute)?;
-                    defined_dense_attr_reference(widths, resolved)?;
-                    plan.fixup_bytes_mut(field)?.copy_from_slice(
-                        &resolved.get().to_le_bytes()[..usize::from(widths.offsets.get())],
-                    );
+                    let reference = PreparedSharedReference::object_header(
+                        widths.offsets,
+                        address(field.attribute)?,
+                    )?;
+                    let target = plan.fixup_bytes_mut(field)?;
+                    if target.len() != reference.encoded_len() {
+                        return Err(FormatError::Internal(
+                            "a resolved committed datatype reference changes its prepared length"
+                                .into(),
+                        ));
+                    }
+                    reference.encode_into(target)?;
                 }
                 PreparedAttrFixup::GlobalHeap(ref field)
                 | PreparedAttrFixup::Payload(ref field) => {
@@ -404,10 +411,6 @@ fn defined_dense_attr_reference(
 }
 
 const DENSE_ATTR_VL_ADDRESS_OFFSET: usize = 4;
-
-// The dataspace-size field begins at byte six of a version 3 Attribute message
-// ("The Attribute Message", format specification, version 4.0).
-const DENSE_ATTR_DATASPACE_SIZE_OFFSET: usize = 6;
 
 #[cfg(test)]
 #[path = "tests/fixup.rs"]
