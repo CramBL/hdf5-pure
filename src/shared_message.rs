@@ -13,6 +13,7 @@ use hdf5_pure_format::__private::OwnedBody;
 pub use hdf5_pure_format::__private::SharedLocation;
 pub use hdf5_pure_format::__private::SharedMessageRef;
 pub use hdf5_pure_format::__private::SharedResolver;
+#[cfg(any(feature = "std", test))]
 pub use hdf5_pure_format::__private::committed_address_in_with_widths;
 #[cfg(any(feature = "std", test))]
 pub use hdf5_pure_format::__private::encode_committed_ref;
@@ -24,6 +25,7 @@ use crate::access_mode::AccessMode;
 use crate::address::AddressContext;
 #[cfg(test)]
 use crate::address::BaseAddress;
+#[cfg(test)]
 use crate::address::StoredAddress;
 use crate::convert::Narrow;
 use crate::error::FormatError;
@@ -126,10 +128,6 @@ impl SharedResolver for StoredResolver<'_> {
         )?;
         select_shared_message(&header, target, addr.get())
     }
-
-    fn committed_address(&self, reference: &[u8]) -> Result<Option<StoredAddress>, FormatError> {
-        committed_address_in_with_widths(reference, self.widths)
-    }
 }
 
 /// Resolves shared messages using the opened source's effective address context.
@@ -227,10 +225,6 @@ impl<S: OriginalSource + ?Sized> SharedResolver for SourceResolver<'_, S> {
             addresses.effective_base(),
         )?;
         select_shared_message(&header, target, address.get())
-    }
-
-    fn committed_address(&self, reference: &[u8]) -> Result<Option<StoredAddress>, FormatError> {
-        committed_address_in_with_widths(reference, self.widths)
     }
 }
 

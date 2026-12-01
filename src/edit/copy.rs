@@ -470,6 +470,7 @@ impl CopyTree {
                         let datatype =
                             crate::attribute::AttributeMessage::parse_datatype_resolving(
                                 record.body(),
+                                region.widths(),
                                 &resolver,
                             )?;
                         target.with_datatypes([&datatype])?;
@@ -1433,6 +1434,7 @@ fn require_copy_reference_widths(
                 }
                 let datatype = crate::attribute::AttributeMessage::parse_datatype_resolving(
                     record.body(),
+                    widths,
                     &resolver,
                 )?;
                 file_writer::require_reference_width(widths, &datatype)?;
