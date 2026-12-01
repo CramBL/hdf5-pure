@@ -44,7 +44,7 @@ pub use header::FixedArrayHeaderLocator;
 pub use page::FixedArrayPageBitmap;
 pub use page::FixedArrayPageRef;
 pub use placement::FixedArrayPlacement;
-pub(crate) use plan::FIXED_ARRAY_PAGE_BITS;
+pub use plan::FIXED_ARRAY_PAGE_BITS;
 pub use plan::FixedArrayPlan;
 
 #[cfg(test)]

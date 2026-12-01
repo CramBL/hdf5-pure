@@ -217,4 +217,4 @@ impl FixedArrayPlan {
 ///
 /// The version 4 data layout writer and [`FixedArrayPlan::new`] use this default.
 /// libhdf5 calls it `H5D_FARRAY_MAX_DBLK_PAGE_NELMTS_BITS`.
-pub(crate) const FIXED_ARRAY_PAGE_BITS: u8 = 10;
+pub const FIXED_ARRAY_PAGE_BITS: u8 = 10;

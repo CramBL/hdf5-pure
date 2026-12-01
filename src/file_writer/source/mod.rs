@@ -1122,7 +1122,7 @@ impl<S: ObjectSource> Plan<S> {
                             )?;
                             Ok(ChunkedMeasure {
                                 data_len: built.data.len(),
-                                layout_message: built.layout_message,
+                                layout: built.layout,
                                 pipeline_message: built.pipeline_message,
                             })
                         } else {
@@ -1135,11 +1135,14 @@ impl<S: ObjectSource> Plan<S> {
                         return Err(inconsistent().into());
                     }
                 }
-                let messages =
-                    measured.map(|measured| (measured.layout_message, measured.pipeline_message));
                 dataset.build_header(
                     address,
-                    messages.as_ref(),
+                    measured.as_ref().map(|measured| {
+                        (
+                            measured.layout.as_prepared(),
+                            measured.pipeline_message.as_deref(),
+                        )
+                    }),
                     info.as_ref(),
                     self.libver,
                     object.header_options(),

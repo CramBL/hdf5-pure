@@ -8,10 +8,12 @@ use hdf5_pure_core::__private::FileRange;
 use hdf5_pure_core::CompoundMember;
 use hdf5_pure_core::DatatypeMemberName;
 use hdf5_pure_format::__private::AttributePhaseChange;
+use hdf5_pure_format::__private::LayoutVersion;
 use hdf5_pure_format::__private::MessageRecordLayout;
 use hdf5_pure_format::__private::ObjectHeaderPrefix;
 use hdf5_pure_format::__private::ObjectHeaderVersion;
 use hdf5_pure_format::__private::ObjectTimes;
+use hdf5_pure_format::__private::PreparedDataLayout;
 use hdf5_pure_format::__private::PreparedSharedReference;
 use rstest::rstest;
 use test_util::data_layout as layout_bytes;
@@ -1607,9 +1609,16 @@ fn replace_layout_message_replaces_only_the_first_layout_record(
             compact_layout_record(record_layout, &[1, 2, 3, 4]),
         ),
     );
+    let layout = PreparedDataLayout::contiguous(
+        LayoutVersion::Three,
+        Some(StoredAddress::new(0x900)),
+        16,
+        region.widths(),
+    )
+    .unwrap();
     let body = layout_bytes::contiguous(0x900, 16);
 
-    let out = edit::dataset::replace_layout_message(&region, &body).unwrap();
+    let out = edit::dataset::replace_layout_message(&region, layout).unwrap();
 
     let expected = records_around(
         record_layout,
@@ -1644,7 +1653,7 @@ fn replace_dataspace_message_replaces_only_the_first_dataspace_record(
 }
 
 #[rstest]
-#[case::replace_layout_message(edit::dataset::replace_layout_message)]
+#[case::replace_layout_message(replace_compact_layout)]
 #[case::replace_dataspace_message(edit::dataset::replace_dataspace_message)]
 #[case::rebuild_compact_layout_region(edit::object_header::rebuild_compact_layout_region)]
 fn a_region_rewrite_rejects_a_record_past_the_region(
@@ -1661,11 +1670,17 @@ fn a_region_rewrite_rejects_a_record_past_the_region(
     assert_eq!(reason, "malformed object header message");
 }
 
+fn replace_compact_layout(region: &OhRegion, raw: &[u8]) -> Result<OhRegion, Error> {
+    let layout = PreparedDataLayout::compact(LayoutVersion::Four, raw)?;
+    edit::dataset::replace_layout_message(region, layout)
+}
+
 #[test]
 fn replace_layout_message_rejects_a_header_without_a_layout() {
     let region = plain_region(message_record(MessageType::DATASPACE, &[0; 8]));
+    let layout = PreparedDataLayout::compact(LayoutVersion::Four, &[1, 2]).unwrap();
 
-    let err = edit::dataset::replace_layout_message(&region, &[1, 2]).unwrap_err();
+    let err = edit::dataset::replace_layout_message(&region, layout).unwrap_err();
 
     let Error::EditUnsupported(reason) = err else {
         panic!("expected EditUnsupported, got {err:?}");

@@ -92,7 +92,10 @@ fn prepared_verbatim_chunks_retain_records_and_shared_array_geometry(
         }
         _ => panic!("unexpected array geometry"),
     }
-    let message = prepared.layout_message(StoredAddress::new(8_192)).unwrap();
+    let message = prepared
+        .build_layout(StoredAddress::new(8_192))
+        .unwrap()
+        .to_bytes();
     let DataLayout::Chunked {
         chunk_dimensions: dims,
         index,
@@ -262,7 +265,10 @@ fn verbatim_preparation_checks_stored_dimension_widths(
     } else {
         let prepared = result.unwrap();
         assert_eq!(prepared.payload_len(), dimension);
-        let message = prepared.layout_message(StoredAddress::new(512)).unwrap();
+        let message = prepared
+            .build_layout(StoredAddress::new(512))
+            .unwrap()
+            .to_bytes();
         let DataLayout::Chunked {
             chunk_dimensions, ..
         } = DataLayout::parse(&message, 8, 8).unwrap()

@@ -779,7 +779,7 @@ impl CopyNode {
                         chunks: chunk_bytes,
                     },
                 )?;
-                dataset::replace_layout_message(self.region(), &layout)?
+                dataset::replace_layout_message(self.region(), layout.as_prepared())?
             }
             Self::Group { links, .. } => {
                 let mut region = self.region().clone();

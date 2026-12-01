@@ -17,6 +17,7 @@ use hdf5_pure_format::__private::ObjectHeaderChunk;
 use hdf5_pure_format::__private::ObjectHeaderChunkFrame;
 use hdf5_pure_format::__private::ObjectHeaderContinuation;
 use hdf5_pure_format::__private::ObjectHeaderRootChunk;
+use hdf5_pure_format::__private::PreparedDataLayout;
 use hdf5_pure_format::__private::PreparedSharedReference;
 use hdf5_pure_format::__private::RecordSplice;
 use hdf5_pure_format::__private::ShareableMessageType;
@@ -26,7 +27,7 @@ use hdf5_pure_space::__private::ReservationRequest;
 
 use crate::address::AddressContext;
 use crate::convert::Narrow;
-use crate::data_layout::{COMPACT_DATA_OFFSET, DataLayout, LAYOUT_CLASS_COMPACT};
+use crate::data_layout::{COMPACT_DATA_OFFSET, LAYOUT_CLASS_COMPACT};
 use crate::error::{Error, FormatError, OBJECT_HEADER_MESSAGE_MAX};
 use crate::file_space_info::FileSpaceInfo;
 use crate::message_flags::MessageFlags;
@@ -248,8 +249,12 @@ pub(super) fn rebuild_compact_layout_region(
             "compact-layout overwrite found a non-compact data layout",
         ));
     };
-    let layout = DataLayout::encode_compact(LayoutVersion::try_from(version)?, raw)?;
-    Ok(region.with_bytes(splice.replace_body(&layout)?))
+    let layout = PreparedDataLayout::compact(LayoutVersion::try_from(version)?, raw)?;
+    Ok(region.with_bytes(splice.replace_typed_record(
+        splice.record().flags(),
+        splice.record().creation_index().unwrap_or(0),
+        layout,
+    )?))
 }
 
 /// Replaces every File Space Info body with a persistent version 1 encoding of `info`.
