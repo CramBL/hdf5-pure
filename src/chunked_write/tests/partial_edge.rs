@@ -3,6 +3,7 @@
 #[cfg(feature = "std")]
 use std::path::Path;
 
+use hdf5_pure_format::__private::DecodeFrame;
 use hdf5_pure_format::__private::SINGLE_INDEX_WITH_FILTER;
 
 use super::*;
@@ -677,7 +678,7 @@ fn read_back(assembled: &ChunkedDataResult, shape: &[u64], fill: FillPattern<'_>
     let pipeline = assembled
         .pipeline_message
         .as_ref()
-        .map(|message| FilterPipeline::parse(message).unwrap());
+        .map(|message| FilterPipeline::decode_frame(message, ()).unwrap());
     chunked_read::read_chunked_data_cached(
         source::zero_base_bytes(&file),
         RawReadSpec::parse(&layout, &dataspace, &datatype, pipeline.as_ref(), fill).unwrap(),

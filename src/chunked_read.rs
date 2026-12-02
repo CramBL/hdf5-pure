@@ -2920,6 +2920,8 @@ mod tests {
     use hdf5_pure_core::__private::MetadataBytesExt;
     #[cfg(feature = "std")]
     use hdf5_pure_core::MetadataBytes;
+    #[cfg(feature = "deflate")]
+    use hdf5_pure_format::__private::DecodeFrame;
     #[cfg(feature = "std")]
     use hdf5_pure_format::__private::FilteredSingleChunk;
     use rstest::rstest;
@@ -6259,7 +6261,8 @@ mod tests {
             chunk_dimensions,
             index,
         };
-        let pipeline = FilterPipeline::parse(&written.pipeline_message.unwrap()).unwrap();
+        let pipeline =
+            FilterPipeline::decode_frame(&written.pipeline_message.unwrap(), ()).unwrap();
         (file_data, layout, dataspace, pipeline)
     }
 

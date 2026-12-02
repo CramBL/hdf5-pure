@@ -15,9 +15,11 @@ use hdf5_pure_format::__private::ChunkRecord;
 use hdf5_pure_format::__private::ChunkedGeometry;
 use hdf5_pure_format::__private::DataLayoutInspection;
 use hdf5_pure_format::__private::DataspaceRecord;
+use hdf5_pure_format::__private::DecodePrefix;
 use hdf5_pure_format::__private::DenseAttrFixup;
 use hdf5_pure_format::__private::IndexSlots;
 use hdf5_pure_format::__private::LayoutVersion;
+use hdf5_pure_format::__private::Parsed;
 use hdf5_pure_format::__private::SlotOccupancy;
 use hdf5_pure_format::__private::read;
 use hdf5_pure_format::__private::write;
@@ -422,7 +424,11 @@ impl WriteEngine {
 
                 let pipeline = pipeline_message
                     .as_deref()
-                    .map(crate::filter_pipeline::parse_filter_pipeline)
+                    .map(|body| {
+                        FilterPipeline::decode_prefix(body, ())
+                            .map(Parsed::into_value)
+                            .map_err(FormatError::from)
+                    })
                     .transpose()?;
                 if pipeline
                     .as_ref()
@@ -654,7 +660,9 @@ impl WriteEngine {
         let has_filters = pipeline_message.is_some();
         let pipeline = match &pipeline_message {
             Some(pm) => {
-                let parsed = crate::filter_pipeline::parse_filter_pipeline(pm)?;
+                let parsed = FilterPipeline::decode_prefix(pm, ())
+                    .map_err(FormatError::from)?
+                    .into_value();
                 if !super::pipeline_reencodable(&parsed) {
                     return Err(Error::AppendUnsupported(
                         "dataset uses a filter this engine cannot re-encode",

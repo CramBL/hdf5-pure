@@ -88,7 +88,7 @@ fn filter_pipeline_field_and_name_errors_report_context_without_a_source(
 fn decoded_filters_preserve_names_flags_values_and_order(#[case] version: Version) {
     let fixture = representative_pipeline(version);
     assert_eq!(
-        FilterPipeline::parse(&fixture.build()).unwrap(),
+        FilterPipeline::decode_frame(&fixture.build(), ()).unwrap(),
         expected_pipeline(&fixture)
     );
 }
@@ -98,9 +98,14 @@ fn decoded_filters_preserve_names_flags_values_and_order(#[case] version: Versio
 #[case::version_two(Version::Two)]
 fn parser_ignores_bytes_after_an_empty_pipeline(#[case] version: Version) {
     let mut bytes = Pipeline::new(version).build();
+    let empty_len = bytes.len();
     bytes.extend_from_slice(&[0xa5; 3]);
+    let (pipeline, consumed) = FilterPipeline::decode_prefix(&bytes, ())
+        .unwrap()
+        .into_parts();
+    assert_eq!(consumed, empty_len);
     assert_eq!(
-        FilterPipeline::parse(&bytes).unwrap(),
+        pipeline,
         FilterPipeline::new(version.byte(), Vec::new()).unwrap()
     );
 }
@@ -115,7 +120,7 @@ fn parser_and_writer_accept_thirty_two_filters(#[case] version: Version) {
     }
     let bytes = fixture.build();
     let expected = expected_pipeline(&fixture);
-    assert_eq!(FilterPipeline::parse(&bytes).unwrap(), expected);
+    assert_eq!(FilterPipeline::decode_frame(&bytes, ()).unwrap(), expected);
     assert_eq!(expected.to_bytes(), bytes);
 }
 
@@ -137,7 +142,7 @@ fn parser_and_writer_accept_the_largest_name_and_client_data_fields(
 
     let bytes = fixture.build();
     let expected = expected_pipeline(&fixture);
-    assert_eq!(FilterPipeline::parse(&bytes).unwrap(), expected);
+    assert_eq!(FilterPipeline::decode_frame(&bytes, ()).unwrap(), expected);
     assert_eq!(expected.to_bytes(), bytes);
 }
 
@@ -154,7 +159,7 @@ fn parser_reports_the_required_end_of_an_incomplete_pipeline_or_filter_header(
     #[case] expected: usize,
 ) {
     assert_eq!(
-        FilterPipeline::parse(bytes).unwrap_err(),
+        FilterPipeline::decode_frame(bytes, ()).unwrap_err(),
         FilterPipelineError::Format(FormatError::UnexpectedEof {
             expected,
             available: bytes.len(),
@@ -165,7 +170,7 @@ fn parser_reports_the_required_end_of_an_incomplete_pipeline_or_filter_header(
 #[test]
 fn an_unknown_version_precedes_an_out_of_range_filter_count() {
     assert_eq!(
-        FilterPipeline::parse(&[3, 33]).unwrap_err(),
+        FilterPipeline::decode_frame(&[3, 33], ()).unwrap_err(),
         FilterPipelineError::Format(FormatError::InvalidFilterPipelineVersion(3))
     );
 }
@@ -175,7 +180,7 @@ fn an_unknown_version_precedes_an_out_of_range_filter_count() {
 #[case::version_two(&[2, 33])]
 fn parser_rejects_an_out_of_range_filter_count_after_header_acquisition(#[case] bytes: &[u8]) {
     assert_eq!(
-        FilterPipeline::parse(bytes).unwrap_err(),
+        FilterPipeline::decode_frame(bytes, ()).unwrap_err(),
         FilterPipelineError::FieldTooLarge {
             field: "filter count",
             value: 33,
@@ -189,7 +194,7 @@ fn parser_rejects_nonzero_reserved_header_bytes_in_version_one() {
     let mut bytes = Pipeline::new(Version::One).build();
     bytes[3] = 0x80;
     assert_eq!(
-        FilterPipeline::parse(&bytes).unwrap_err(),
+        FilterPipeline::decode_frame(&bytes, ()).unwrap_err(),
         FilterPipelineError::Format(FormatError::InvalidFilterPipelineReservedBytes([
             0, 0x80, 0, 0, 0, 0,
         ]))
@@ -207,7 +212,7 @@ fn invalid_filter_flags_precede_a_truncated_filter_body(
     bytes[high_flags_at] = 0x80;
     bytes.truncate(high_flags_at + 3);
     assert_eq!(
-        FilterPipeline::parse(&bytes).unwrap_err(),
+        FilterPipeline::decode_frame(&bytes, ()).unwrap_err(),
         FilterPipelineError::Format(FormatError::InvalidFilterFlags {
             filter_id: FILTER_ID,
             flags: 0x80fe,
@@ -231,7 +236,7 @@ fn a_truncated_filter_body_precedes_invalid_name_bytes(
     bytes[name_at] = 0xff;
     bytes.truncate(available);
     assert_eq!(
-        FilterPipeline::parse(&bytes).unwrap_err(),
+        FilterPipeline::decode_frame(&bytes, ()).unwrap_err(),
         FilterPipelineError::Format(FormatError::UnexpectedEof {
             expected,
             available
@@ -250,7 +255,7 @@ fn invalid_name_length_precedes_invalid_flags_and_body_truncation_in_version_one
     test_util::bytes::set_u16_at(&mut bytes, V1_FLAGS_AT, flags);
     bytes.truncate(V1_FILTER_HEADER_END);
     assert_eq!(
-        FilterPipeline::parse(&bytes).unwrap_err(),
+        FilterPipeline::decode_frame(&bytes, ()).unwrap_err(),
         FilterPipelineError::InvalidName {
             filter_id: FILTER_ID,
             reason: "name length is not a multiple of eight",
@@ -265,7 +270,7 @@ fn a_truncated_filter_header_precedes_an_invalid_name_length_in_version_one() {
     let available = V1_FILTER_HEADER_END - 1;
     bytes.truncate(available);
     assert_eq!(
-        FilterPipeline::parse(&bytes).unwrap_err(),
+        FilterPipeline::decode_frame(&bytes, ()).unwrap_err(),
         FilterPipelineError::Format(FormatError::UnexpectedEof {
             expected: V1_FILTER_HEADER_END,
             available,
@@ -278,7 +283,7 @@ fn parser_rejects_nonzero_client_data_padding_in_version_one() {
     let mut bytes = one_filter(Version::One).build();
     bytes[30] = 0x42;
     assert_eq!(
-        FilterPipeline::parse(&bytes).unwrap_err(),
+        FilterPipeline::decode_frame(&bytes, ()).unwrap_err(),
         FilterPipelineError::Format(FormatError::InvalidFilterClientDataPadding {
             filter_id: FILTER_ID,
             padding: [0, 0, 0x42, 0],
@@ -302,7 +307,7 @@ fn parser_reports_an_invalid_name_in_a_complete_filter_body(
     let mut bytes = one_filter(version).build();
     bytes[name_at..name_at + name.len()].copy_from_slice(&name);
     assert_eq!(
-        FilterPipeline::parse(&bytes).unwrap_err(),
+        FilterPipeline::decode_frame(&bytes, ()).unwrap_err(),
         FilterPipelineError::InvalidName {
             filter_id: FILTER_ID,
             reason
@@ -316,7 +321,7 @@ fn parser_rejects_an_unaligned_name_length_in_version_one() {
     bytes[10] = 7;
     bytes.remove(23);
     assert_eq!(
-        FilterPipeline::parse(&bytes).unwrap_err(),
+        FilterPipeline::decode_frame(&bytes, ()).unwrap_err(),
         FilterPipelineError::InvalidName {
             filter_id: FILTER_ID,
             reason: "name length is not a multiple of eight",
@@ -333,7 +338,7 @@ fn writer_encodes_fixture_bytes_from_borrowed_owned_and_parsed_pipelines(#[case]
     let filters = descriptions(&fixture);
     let borrowed = write::FilterPipeline::new(version.byte(), &filters).unwrap();
     let owned = FilterPipeline::new(version.byte(), filters.clone()).unwrap();
-    let decoded = FilterPipeline::parse(&expected).unwrap();
+    let decoded = FilterPipeline::decode_frame(&expected, ()).unwrap();
 
     assert_eq!(borrowed.encoded_size(), expected.len());
     assert_eq!(borrowed.to_bytes(), expected);
@@ -436,7 +441,7 @@ fn writer_uses_the_shortest_aligned_name_field_when_reencoding_version_one() {
     bytes[10] = 16;
     bytes.extend_from_slice(&[0; 8]);
 
-    let pipeline = FilterPipeline::parse(&bytes).unwrap();
+    let pipeline = FilterPipeline::decode_frame(&bytes, ()).unwrap();
     assert_eq!(pipeline.prepare().encoded_size(), expected.len());
     assert_eq!(pipeline.to_bytes(), expected);
 }

@@ -12,7 +12,7 @@ use hdf5_pure_core::__private::FileRange;
 
 use hdf5_pure_format::__private::DataLayoutInspection;
 use hdf5_pure_format::__private::read;
-use hdf5_pure_format::__private::{AttributeContext, BorrowedBody};
+use hdf5_pure_format::__private::{AttributeContext, BorrowedBody, DecodePrefix, Parsed};
 
 use crate::access_mode::AccessMode;
 use crate::address::StoredAddress;
@@ -26,6 +26,7 @@ use crate::error::Error;
 use crate::error::FormatError;
 use crate::fill_value::FillPattern;
 use crate::fill_value::FillValueView;
+use crate::filter_pipeline::FilterPipeline;
 use crate::message_type::MessageType;
 use crate::object_graph::ObjectId;
 use crate::object_header::HeaderMessage;
@@ -268,7 +269,11 @@ impl WriteEngine {
         }
         let dataspace = Dataspace::from_record(&dataspace.data, self.widths().lengths)?;
         let pipeline = pipeline
-            .map(|m| crate::filter_pipeline::parse_filter_pipeline(&m.data))
+            .map(|m| {
+                FilterPipeline::decode_prefix(&m.data, ())
+                    .map(Parsed::into_value)
+                    .map_err(FormatError::from)
+            })
             .transpose()?;
         let spec = RawReadSpec::parse_with_offset_width(
             &layout,
@@ -358,7 +363,10 @@ impl WriteEngine {
             {
                 continue;
             }
-            if let Some(value) = FillValueView::parse(*msg_type, data)?.value() {
+            if let Some(value) = FillValueView::decode_prefix(data, *msg_type)?
+                .into_value()
+                .value()
+            {
                 self.collect_element_collections(value, ElementCount::new(1), slots, referenced)?;
             }
         }

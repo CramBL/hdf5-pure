@@ -1,13 +1,12 @@
-use std::borrow::Cow;
 use std::sync::atomic::AtomicUsize;
 use std::sync::atomic::Ordering;
 use std::thread;
 
 use ::test_util;
+use hdf5_pure_format::__private::{AccessMode, ObjectHeader};
 use rstest::rstest;
 use test_util::data_layout;
-use test_util::object_header::MessageType;
-use test_util::object_header::v2;
+use test_util::object_header::{Message, MessageType, v2};
 
 use super::*;
 use crate::DatatypeByteOrder;
@@ -17,6 +16,7 @@ use crate::data_layout::{ChunkIndexLayout, ChunkedLayoutFlags};
 use crate::filter_pipeline::FilterDescription;
 use crate::object_graph::TraversalLimit;
 use crate::scaleoffset::{FillAvailability, ScaleOffsetFill};
+use crate::shared_message::ResolvedBody;
 use crate::source::BytesSource;
 use crate::superblock::LocatedSuperblock;
 
@@ -190,16 +190,24 @@ fn repack_rejects_an_unallocated_pipeline_with_reserved_flags() {
 }
 
 fn unallocated_pipeline_source(pipeline: Vec<u8>, shape: &[u64], chunks: &[u64]) -> Vec<u8> {
+    let header_bytes = v2::Header::new()
+        .message(Message::new(MessageType::FILTER_PIPELINE, &pipeline))
+        .build();
+    let header = ObjectHeader::parse(&header_bytes, AccessMode::ReadOnly, 0, 8, 8).unwrap();
+    let (_, body) = header
+        .message_bodies()
+        .find(|(message, _)| message.msg_type == crate::message_type::MessageType::FILTER_PIPELINE)
+        .unwrap();
+    let retained = RetainedFilterPipeline::from_resolved(ResolvedBody::Inline(body))
+        .unwrap()
+        .1
+        .into_owned();
     let mut builder = FileBuilder::new();
     let dataset = builder.create_dataset("d");
     dataset
         .with_unallocated_storage(crate::make_f64_type(), shape)
         .with_chunks(chunks);
-    dataset.chunk_options.unallocated_pipeline = Some(
-        RetainedFilterPipeline::parse(Cow::Owned(pipeline))
-            .unwrap()
-            .1,
-    );
+    dataset.chunk_options.unallocated_pipeline = Some(retained);
     builder.finish().unwrap()
 }
 

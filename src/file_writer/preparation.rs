@@ -1443,7 +1443,6 @@ pub(crate) fn prepare_attribute_widths(
 
 #[cfg(test)]
 mod tests {
-    use alloc::borrow::Cow;
     use alloc::string::ToString;
     use alloc::sync::Arc;
     use alloc::vec;
@@ -1459,6 +1458,7 @@ mod tests {
     use hdf5_pure_format::__private::ChunkRecord;
     use hdf5_pure_format::__private::DataLayout;
     use hdf5_pure_format::__private::IndexSlots;
+    use hdf5_pure_format::__private::OwnedBody;
     use rstest::rstest;
 
     use super::PreparedAttributes;
@@ -1482,6 +1482,7 @@ mod tests {
     use crate::filter_pipeline::RetainedFilterPipeline;
     use crate::libver::LibVer;
     use crate::shared_message::DatatypeLocation;
+    use crate::shared_message::ResolvedBody;
     use crate::type_builders::DatasetBuilder;
     use crate::type_builders::SharedHeapCollections;
     use crate::width::FormatWidths;
@@ -1770,10 +1771,13 @@ mod tests {
                 &[2],
                 NonZeroUsize::new(4).unwrap(),
                 ChunkedLayoutFlags::NONE,
-                header
-                    .pipeline_message
-                    .clone()
-                    .map(|body| RetainedFilterPipeline::parse(Cow::Owned(body)).unwrap().1),
+                header.pipeline_message.clone().map(|body| {
+                    RetainedFilterPipeline::from_resolved(ResolvedBody::Shared(
+                        OwnedBody::exact_object(body),
+                    ))
+                    .unwrap()
+                    .1
+                }),
                 records
                     .iter()
                     .map(|record| ChunkMeta {
@@ -1980,9 +1984,11 @@ mod tests {
 
         let reads = Arc::new(AtomicUsize::new(0));
         let pipeline = filtered.then(|| {
-            RetainedFilterPipeline::parse(Cow::Owned(test_util::filter_pipeline::user_filter(true)))
-                .unwrap()
-                .1
+            RetainedFilterPipeline::from_resolved(ResolvedBody::Shared(OwnedBody::exact_object(
+                test_util::filter_pipeline::user_filter(true),
+            )))
+            .unwrap()
+            .1
         });
         let mut builder = DatasetBuilder::new("values");
         builder.with_raw_chunks_lazy(

@@ -24,7 +24,7 @@ use crate::address::StoredAddress;
 use crate::error::Error;
 use crate::error::FormatError;
 use crate::error::OBJECT_HEADER_MESSAGE_MAX;
-use crate::filter_pipeline;
+use crate::filter_pipeline::FilterPipeline;
 use crate::group::v1 as group_v1;
 use crate::group::v2 as group_v2;
 use crate::link_info::LinkInfoMessage;
@@ -302,7 +302,10 @@ impl WriteEngine {
                 }
                 MessageType::FILTER_PIPELINE => {
                     filtered |= record.flags().is_shared()
-                        || !filter_pipeline::parse_filter_pipeline(record.body())?
+                        || !record
+                            .body_with_origin()
+                            .decode::<FilterPipeline>(())?
+                            .into_value()
                             .filters()
                             .is_empty();
                 }
@@ -455,10 +458,9 @@ pub(super) fn link_message_region(
     widths: FormatWidths,
 ) -> Result<OhRegion, Error> {
     let mut region = OhRegion::empty(widths, ObjectHeaderPrefix::PLAIN);
-    for message in object_header
-        .messages
-        .iter()
-        .filter(|m| is_link_storage_message(m.msg_type))
+    for (message, body) in object_header
+        .message_bodies()
+        .filter(|(m, _)| is_link_storage_message(m.msg_type))
     {
         if !message.flags.difference(MessageFlags::CONSTANT).is_empty() {
             return Err(Error::EditUnsupported(
@@ -466,7 +468,7 @@ pub(super) fn link_message_region(
             ));
         }
         if message.msg_type == MessageType::FILTER_PIPELINE {
-            let pipeline = filter_pipeline::parse_filter_pipeline(&message.data)?;
+            let pipeline = body.decode::<FilterPipeline>(())?.into_value();
             region.push_message(pipeline.prepare(), message.flags, 0)?;
             continue;
         }
