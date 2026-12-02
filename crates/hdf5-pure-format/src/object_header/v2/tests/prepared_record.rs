@@ -47,7 +47,7 @@ fn a_body_error_restores_the_original_append_length_and_bytes() {
 }
 
 #[test]
-fn prepare_record_writes_prepared_data_layout_into_bounded_slice() {
+fn message_writes_prepared_data_layout_into_bounded_slice() {
     let widths = FormatWidths::from_sizes(4, 2).unwrap();
     let layouts = [
         PreparedDataLayout::compact(LayoutVersion::Four, &[0x11, 0x22, 0x33]).unwrap(),
@@ -76,7 +76,7 @@ fn prepare_record_writes_prepared_data_layout_into_bounded_slice() {
     let record_layout = MessageRecordLayout::PLAIN;
     for layout in layouts {
         let by_ref = record_layout
-            .prepare_record(MessageFlags::CONSTANT, 0, &layout)
+            .message(MessageFlags::CONSTANT, 0, &layout)
             .unwrap();
         let expected_len = by_ref.encoded_size();
         assert_eq!(
@@ -111,16 +111,16 @@ fn prepare_record_writes_prepared_data_layout_into_bounded_slice() {
         );
 
         let by_value = record_layout
-            .prepare_record(MessageFlags::CONSTANT, 0, layout)
+            .message(MessageFlags::CONSTANT, 0, layout)
             .unwrap();
         assert_eq!(by_value.to_bytes().unwrap(), &output[..expected_len]);
     }
 }
 
-fn failing_record(seen_len: &Cell<Option<usize>>) -> PreparedMessageRecord<FailingBody<'_>> {
+fn failing_record(seen_len: &Cell<Option<usize>>) -> HeaderMessage<FailingBody<'_>> {
     let layout = MessageRecordLayout::from_header_flags(TRACKED);
     layout
-        .prepare_record(MessageFlags::CONSTANT, 0x1234, FailingBody(seen_len))
+        .message(MessageFlags::CONSTANT, 0x1234, FailingBody(seen_len))
         .unwrap()
 }
 

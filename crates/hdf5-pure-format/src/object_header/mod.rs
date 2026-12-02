@@ -8,7 +8,7 @@ mod header;
 mod observation;
 mod reference_count;
 mod v1;
-mod v2;
+pub(crate) mod v2;
 
 pub use body::{BodyOrigin, BorrowedBody, OwnedBody, TypedBody};
 pub use filter::MessageFilter;
@@ -39,8 +39,6 @@ pub use v2::ObjectHeaderRootChunk;
 pub use v2::ObjectHeaderWriter;
 pub use v2::ObjectTimes;
 pub use v2::ParsedObjectHeaderPrefix;
-pub use v2::PreparedMessageRecord;
-pub use v2::PreparedRecordRef;
 pub use v2::RecordSplice;
 pub use v2::ShareableMessageType;
 

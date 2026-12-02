@@ -59,11 +59,11 @@ fn supplied_prefix_and_record_metadata_match_independent_bytes(
         .build();
     let first = prefix
         .layout
-        .prepare_raw_record(MessageType::ATTRIBUTE, MessageFlags::CONSTANT, 17, &[7, 11])
+        .raw_message(MessageType::ATTRIBUTE, MessageFlags::CONSTANT, 17, &[7, 11])
         .unwrap();
     let second = prefix
         .layout
-        .prepare_raw_record(MessageType::ATTRIBUTE, MessageFlags::NONE, 31, &[19])
+        .raw_message(MessageType::ATTRIBUTE, MessageFlags::NONE, 31, &[19])
         .unwrap();
     let writer = ObjectHeaderWriter::with_prepared_records(
         prefix,
@@ -95,7 +95,7 @@ fn prepared_records_reject_different_creation_index_presence() {
     };
     let record = tracked
         .layout
-        .prepare_raw_record(MessageType::ATTRIBUTE, MessageFlags::NONE, 1, &[7])
+        .raw_message(MessageType::ATTRIBUTE, MessageFlags::NONE, 1, &[7])
         .unwrap();
     let error = ObjectHeaderWriter::with_prepared_records(
         ObjectHeaderPrefix::PLAIN,

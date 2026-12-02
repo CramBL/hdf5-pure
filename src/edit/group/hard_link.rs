@@ -35,10 +35,10 @@ impl PreparedHardLinkRecord {
     ///
     /// Returns [`Error::EditUnsupported`] if the encoded body exceeds
     /// [`crate::error::OBJECT_HEADER_MESSAGE_MAX`]. Returns [`Error::Format`] with
-    /// [`FormatError::Internal`] if the prepared record has no target address range. Propagates
-    /// errors from [`PreparedLink::hard`] and [owned record encoding].
+    /// [`FormatError::Internal`] if the header message has no target address range. Propagates
+    /// errors from [`PreparedLink::hard`] and [owned message encoding].
     ///
-    /// [owned record encoding]: hdf5_pure_format::__private::PreparedMessageRecord::to_bytes
+    /// [owned message encoding]: hdf5_pure_format::__private::write::HeaderMessage::to_bytes
     pub(in crate::edit) fn new(
         offsets: OffsetWidth,
         layout: MessageRecordLayout,
@@ -52,15 +52,14 @@ impl PreparedHardLinkRecord {
             creation_order,
             CharacterSet::Ascii,
         )?;
-        let record =
-            layout
-                .prepare_record(MessageFlags::NONE, 0, link)
-                .map_err(|error| match error {
-                    FormatError::ObjectHeaderMessageTooLarge { .. } => Error::EditUnsupported(
-                        "a new hard link message exceeds the object-header message size limit",
-                    ),
-                    error => error.into(),
-                })?;
+        let record = layout
+            .message(MessageFlags::NONE, 0, link)
+            .map_err(|error| match error {
+                FormatError::ObjectHeaderMessageTooLarge { .. } => Error::EditUnsupported(
+                    "a new hard link message exceeds the object-header message size limit",
+                ),
+                error => error.into(),
+            })?;
         let target = record.hard_link_address_range().ok_or_else(|| {
             FormatError::Internal("a prepared hard link has no target address".into())
         })?;

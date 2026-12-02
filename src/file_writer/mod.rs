@@ -37,10 +37,10 @@ use hdf5_pure_format::__private::OwnedLink;
 use hdf5_pure_format::__private::PreparedDataLayout;
 use hdf5_pure_format::__private::PreparedDataspace;
 use hdf5_pure_format::__private::PreparedDatatype;
-use hdf5_pure_format::__private::PreparedMessageRecord;
 use hdf5_pure_format::__private::PreparedSharedReference;
 use hdf5_pure_format::__private::PreparedSuperblock;
 use hdf5_pure_format::__private::ShareableMessageType;
+use hdf5_pure_format::__private::write::HeaderMessage;
 use hdf5_pure_format::__private::{PreparedDenseAttrs, PreparedLink};
 use hdf5_pure_space::__private::AllocationClass;
 
@@ -296,7 +296,7 @@ impl<'a> DatasetHeaderRecords<'a> {
     ///
     /// # Errors
     ///
-    /// Propagates record preparation errors and errors from
+    /// Propagates header message preparation errors and errors from
     /// [`ObjectHeaderWriter::with_prepared_records`].
     fn into_writer(
         self,
@@ -314,7 +314,7 @@ impl<'a> DatasetHeaderRecords<'a> {
         let inline;
         let datatype = match &datatype {
             DatasetDatatype::Committed(reference) => {
-                committed = record_layout.prepare_shared_record(
+                committed = record_layout.shared_message(
                     ShareableMessageType::Datatype,
                     MessageFlags::CONSTANT,
                     0,
@@ -323,26 +323,21 @@ impl<'a> DatasetHeaderRecords<'a> {
                 committed.as_record()
             }
             DatasetDatatype::Inline(datatype) => {
-                inline = record_layout.prepare_record(MessageFlags::CONSTANT, 0, datatype)?;
+                inline = record_layout.message(MessageFlags::CONSTANT, 0, datatype)?;
                 inline.as_record()
             }
         };
-        let dataspace = record_layout.prepare_record(MessageFlags::NONE, 0, dataspace)?;
-        let fill = record_layout.prepare_raw_record(
+        let dataspace = record_layout.message(MessageFlags::NONE, 0, dataspace)?;
+        let fill = record_layout.raw_message(
             MessageType::FILL_VALUE,
             MessageFlags::CONSTANT,
             0,
             &fill_value,
         )?;
-        let layout = record_layout.prepare_record(MessageFlags::NONE, 0, layout)?;
+        let layout = record_layout.message(MessageFlags::NONE, 0, layout)?;
         let pipeline = pipeline
             .map(|body| {
-                record_layout.prepare_raw_record(
-                    MessageType::FILTER_PIPELINE,
-                    MessageFlags::NONE,
-                    0,
-                    body,
-                )
+                record_layout.raw_message(MessageType::FILTER_PIPELINE, MessageFlags::NONE, 0, body)
             })
             .transpose()?;
         ObjectHeaderWriter::with_prepared_records(
@@ -352,7 +347,7 @@ impl<'a> DatasetHeaderRecords<'a> {
                 Some(dataspace.as_record()),
                 Some(fill.as_record()),
                 Some(layout.as_record()),
-                pipeline.as_ref().map(PreparedMessageRecord::as_record),
+                pipeline.as_ref().map(HeaderMessage::as_record),
             ],
         )
     }
@@ -374,7 +369,7 @@ pub(crate) fn build_committed_datatype_oh(
     references: u32,
 ) -> Result<Vec<u8>, FormatError> {
     let prefix = ObjectHeaderPrefix::PLAIN;
-    let datatype = prefix.layout.prepare_record(
+    let datatype = prefix.layout.message(
         MessageFlags::CONSTANT | MessageFlags::FORBID_SHARING,
         0,
         datatype,
@@ -383,7 +378,7 @@ pub(crate) fn build_committed_datatype_oh(
     let count = count
         .as_ref()
         .map(|body| {
-            prefix.layout.prepare_raw_record(
+            prefix.layout.raw_message(
                 MessageType::OBJECT_REFERENCE_COUNT,
                 MessageFlags::FORBID_SHARING,
                 0,
@@ -395,7 +390,7 @@ pub(crate) fn build_committed_datatype_oh(
         prefix,
         &[
             Some(datatype.as_record()),
-            count.as_ref().map(PreparedMessageRecord::as_record),
+            count.as_ref().map(HeaderMessage::as_record),
         ],
     )?
     .serialize()

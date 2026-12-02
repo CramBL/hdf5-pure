@@ -875,9 +875,9 @@ impl OhRegion {
     ///
     /// # Errors
     ///
-    /// Propagates errors from [`MessageRecordLayout::prepare_record`] and [the record writer].
+    /// Propagates errors from [`MessageRecordLayout::message`] and [the message writer].
     ///
-    /// [the record writer]: hdf5_pure_format::__private::PreparedMessageRecord::append_to
+    /// [the message writer]: hdf5_pure_format::__private::write::HeaderMessage::append_to
     pub(super) fn push_message<B: MessageBody>(
         &mut self,
         body: B,
@@ -885,7 +885,7 @@ impl OhRegion {
         creation_index: u16,
     ) -> Result<(), FormatError> {
         self.layout()
-            .prepare_record(flags, creation_index, body)?
+            .message(flags, creation_index, body)?
             .append_to(&mut self.bytes)
     }
 
@@ -895,10 +895,10 @@ impl OhRegion {
     ///
     /// # Errors
     ///
-    /// Propagates record preparation and append errors from
-    /// [`MessageRecordLayout::prepare_raw_record`] and [the record writer].
+    /// Propagates preparation and append errors from [`MessageRecordLayout::raw_message`] and
+    /// [the message writer].
     ///
-    /// [the record writer]: hdf5_pure_format::__private::PreparedMessageRecord::append_to
+    /// [the message writer]: hdf5_pure_format::__private::write::HeaderMessage::append_to
     pub(super) fn push_raw_record(
         &mut self,
         msg_type: MessageType,
@@ -907,7 +907,7 @@ impl OhRegion {
         body: &[u8],
     ) -> Result<(), FormatError> {
         self.layout()
-            .prepare_raw_record(msg_type, flags, creation_index, body)?
+            .raw_message(msg_type, flags, creation_index, body)?
             .append_to(&mut self.bytes)
     }
 
@@ -918,10 +918,10 @@ impl OhRegion {
     ///
     /// # Errors
     ///
-    /// Propagates record preparation and append errors from
-    /// [`MessageRecordLayout::prepare_shared_record`] and [the record writer].
+    /// Propagates preparation and append errors from [`MessageRecordLayout::shared_message`] and
+    /// [the message writer].
     ///
-    /// [the record writer]: hdf5_pure_format::__private::PreparedMessageRecord::append_to
+    /// [the message writer]: hdf5_pure_format::__private::write::HeaderMessage::append_to
     pub(super) fn push_shared_record(
         &mut self,
         message_type: ShareableMessageType,
@@ -930,7 +930,7 @@ impl OhRegion {
         reference: PreparedSharedReference,
     ) -> Result<(), FormatError> {
         self.layout()
-            .prepare_shared_record(message_type, flags, creation_index, reference)?
+            .shared_message(message_type, flags, creation_index, reference)?
             .append_to(&mut self.bytes)
     }
 
