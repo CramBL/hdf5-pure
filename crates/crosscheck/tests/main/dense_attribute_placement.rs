@@ -5,8 +5,7 @@ use hdf5_pure_core::__private::StoredAddressExt;
 use hdf5_pure_core::StoredAddress;
 use hdf5_pure_format::__private::{
     AttributeMessage, Dataspace, DatatypeLocation, DenseAttrCreationOrder, GroupInfo,
-    LinkInfoMessage, MessageFlags, ObjectHeaderWriter, ParsedObjectHeaderPrefix,
-    PreparedDenseAttrs,
+    LinkInfoMessage, MessageFlags, ObjectHeaderWriter, ParsedObjectHeaderPrefix, write,
 };
 use libhdf5::file::LibraryVersion;
 use libhdf5::plist::group_create::AttrCreationOrder;
@@ -90,7 +89,7 @@ fn libhdf5_reads_independently_placed_dense_attributes(
     } else {
         DenseAttrCreationOrder::Untracked
     };
-    let prepared = PreparedDenseAttrs::new(&attrs, creation, []).unwrap();
+    let prepared = write::DenseAttrs::new(&attrs, creation, []).unwrap();
     let plan = prepared
         .finalize(
             |reference| panic!("unexpected reference {reference:?}"),

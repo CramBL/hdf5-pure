@@ -27,7 +27,6 @@ use hdf5_pure_format::__private::LinkCreationPolicy;
 use hdf5_pure_format::__private::ModernSuperblockLayout;
 use hdf5_pure_format::__private::OwnedLink;
 use hdf5_pure_format::__private::OwnedLinkTarget;
-use hdf5_pure_format::__private::PreparedDenseAttrs;
 use hdf5_pure_format::__private::write;
 use hdf5_pure_space::__private::AllocationClass;
 
@@ -571,7 +570,7 @@ impl Object {
     /// # Errors
     ///
     /// Propagates attribute sizing and dense storage preparation errors.
-    fn dense(&self) -> Result<Option<PreparedDenseAttrs>, FormatError> {
+    fn dense(&self) -> Result<Option<write::DenseAttrs>, FormatError> {
         let attributes = self.attributes();
         let dense = match &self.inherited {
             Some(inherited) => {
@@ -604,7 +603,7 @@ impl Object {
                             .then_some(DenseAttrFixup::CommittedDatatype { attribute })
                     }),
             );
-        PreparedDenseAttrs::new(
+        write::DenseAttrs::new(
             attributes,
             self.inherited
                 .as_ref()

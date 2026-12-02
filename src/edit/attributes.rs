@@ -8,7 +8,7 @@ use hdf5_pure_format::__private::AttributeInspection;
 use hdf5_pure_format::__private::write::HeaderMessage;
 use hdf5_pure_format::__private::{AttributeContext, BorrowedBody};
 use hdf5_pure_format::__private::{
-    DenseAttrBlockKind, DenseAttrFixup, DenseAttrPlan, MessageRecordLayout, PreparedDenseAttrs,
+    DenseAttrBlockKind, DenseAttrFixup, DenseAttrPlan, MessageRecordLayout, write,
 };
 use hdf5_pure_space::__private::{AllocationClass, ReservationRequest};
 
@@ -420,7 +420,7 @@ impl Default for EditedAttrs {
 pub(super) struct DenseAttrSet {
     attrs: Vec<AttributeMessage>,
     /// Prepared storage, absent for the default empty set.
-    prepared: Option<PreparedDenseAttrs>,
+    prepared: Option<write::DenseAttrs>,
 }
 
 impl DenseAttrSet {
@@ -428,7 +428,7 @@ impl DenseAttrSet {
     ///
     /// # Errors
     ///
-    /// Returns the encoding, metadata, and update errors of [`PreparedDenseAttrs::with_widths`].
+    /// Returns the encoding, metadata, and update errors of [`write::DenseAttrs::with_widths`].
     pub(super) fn new(
         widths: FormatWidths,
         attrs: Vec<AttributeMessage>,
@@ -436,7 +436,7 @@ impl DenseAttrSet {
         fixups: impl IntoIterator<Item = DenseAttrFixup>,
     ) -> Result<Self, FormatError> {
         Ok(Self {
-            prepared: Some(PreparedDenseAttrs::with_widths(
+            prepared: Some(write::DenseAttrs::with_widths(
                 widths, &attrs, creation, fixups,
             )?),
             attrs,
@@ -676,7 +676,7 @@ fn prepare_attribute_value(
 ///
 /// # Errors
 ///
-/// Returns the metadata, geometry, and update errors of [`PreparedDenseAttrs::with_widths`].
+/// Returns the metadata, geometry, and update errors of [`write::DenseAttrs::with_widths`].
 /// Propagates record parsing and attribute encoding errors.
 fn prepare_dense_attrs(
     original: &OhRegion,

@@ -15,13 +15,13 @@ use hdf5_pure_format::__private::ChunkRecord;
 use hdf5_pure_format::__private::ChunkedGeometry;
 use hdf5_pure_format::__private::DataLayoutInspection;
 use hdf5_pure_format::__private::DataspaceRecord;
+use hdf5_pure_format::__private::DenseAttrFixup;
 use hdf5_pure_format::__private::IndexSlots;
 use hdf5_pure_format::__private::LayoutVersion;
 use hdf5_pure_format::__private::PreparedLink;
 use hdf5_pure_format::__private::SlotOccupancy;
 use hdf5_pure_format::__private::read;
 use hdf5_pure_format::__private::write;
-use hdf5_pure_format::__private::{DenseAttrFixup, PreparedDenseAttrs};
 use hdf5_pure_space::__private::AllocationClass;
 use hdf5_pure_space::__private::PageType;
 use hdf5_pure_space::__private::ReservationRequest;
@@ -2085,7 +2085,7 @@ pub(super) struct FlatDataset {
     /// Prepared dense storage, or `None` for inline attributes or after placement.
     ///
     /// Reference patching and digest updates preserve serialized lengths.
-    pub(super) dense_attrs: Option<PreparedDenseAttrs>,
+    pub(super) dense_attrs: Option<write::DenseAttrs>,
     /// One fill element checked against the dataset datatype, or `None` for the default.
     pub(super) fill: Option<PreparedFill>,
     /// The fill policy after default normalization.
@@ -2238,7 +2238,7 @@ pub(super) fn flatten_dataset(
         let fixups = fixups.chain(provenance.iter().map(|prov| DenseAttrFixup::Payload {
             attribute: prov.attrs_start,
         }));
-        Some(PreparedDenseAttrs::with_widths(
+        Some(write::DenseAttrs::with_widths(
             widths,
             &attrs,
             DenseAttrCreationOrder::Untracked,

@@ -5,6 +5,7 @@ pub use crate::chunk_record::write::ChunkElement;
 pub use crate::data_layout::write::DataLayout;
 pub use crate::dataspace::write::Dataspace;
 pub use crate::datatype::write::Datatype;
+pub use crate::dense_attribute_write::DenseAttrs;
 pub use crate::object_header::v2::HeaderMessage;
 pub use crate::object_header::v2::HeaderMessageRef;
 pub use crate::shared_message::write::SharedReference;

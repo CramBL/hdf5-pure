@@ -28,12 +28,12 @@ use super::plan::{
 ///
 /// Cloning copies encoded messages and deferred updates while sharing immutable geometry.
 #[derive(Clone)]
-pub struct PreparedDenseAttrs {
+pub struct DenseAttrs {
     plan: DenseAttrPlan,
     fixups: Vec<PreparedAttrFixup>,
 }
 
-impl PreparedDenseAttrs {
+impl DenseAttrs {
     /// Encodes the attribute set at eight-byte address and length widths.
     ///
     /// Attribute numbers in `fixups` refer to positions in `attrs`. A committed-datatype
@@ -188,7 +188,7 @@ impl PreparedDenseAttrs {
     /// use hdf5_pure_format::{CharacterSet, Datatype, FormatError, StringPadding};
     /// use hdf5_pure_format::__private::{
     ///     AttributeMessage, Dataspace, DataspaceType, DatatypeLocation,
-    ///     DenseAttrCreationOrder, DenseAttrFixup, PreparedDenseAttrs,
+    ///     DenseAttrCreationOrder, DenseAttrFixup, write,
     /// };
     ///
     /// let attribute = AttributeMessage {
@@ -202,7 +202,7 @@ impl PreparedDenseAttrs {
     ///     raw_data: b"a".to_vec(),
     ///     datatype_location: DatatypeLocation::Inline,
     /// };
-    /// let prepared = PreparedDenseAttrs::new(
+    /// let prepared = write::DenseAttrs::new(
     ///     core::slice::from_ref(&attribute),
     ///     DenseAttrCreationOrder::Untracked,
     ///     [DenseAttrFixup::Payload { attribute: 0 }],
@@ -333,8 +333,8 @@ impl PreparedDenseAttrs {
 
 /// A deferred change to one attribute's encoded bytes.
 ///
-/// Attribute positions refer to the input order of [`PreparedDenseAttrs::new`] and
-/// [`PreparedDenseAttrs::with_widths`].
+/// Attribute positions refer to the input order of [`DenseAttrs::new`] and
+/// [`DenseAttrs::with_widths`].
 #[derive(Clone, Copy, Debug)]
 pub enum DenseAttrFixup {
     /// Replaces the committed datatype's file address.
