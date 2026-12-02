@@ -17,6 +17,7 @@ use crate::data_layout;
 use crate::dataspace;
 use crate::datatype;
 use crate::error::FormatError;
+use crate::file_space_info;
 use crate::fill_value;
 use crate::filter_pipeline;
 use crate::group_info::GroupInfo;
@@ -82,6 +83,10 @@ impl MessageBody for data_layout::write::DataLayout<'_> {
 
 impl MessageBody for BTreeKValues {
     const MESSAGE_TYPE: MessageType = MessageType::B_TREE_K_VALUES;
+}
+
+impl MessageBody for file_space_info::write::FileSpaceInfo<'_> {
+    const MESSAGE_TYPE: MessageType = MessageType::FILE_SPACE_INFO;
 }
 
 /// A message type whose record may hold a shared message reference in place of the message.

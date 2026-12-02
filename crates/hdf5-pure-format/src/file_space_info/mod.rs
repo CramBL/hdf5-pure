@@ -10,10 +10,12 @@
 //! [spec]: https://support.hdfgroup.org/documentation/hdf5/latest/_f_m_t4.html#subsubsec_fmt4_dataobject_hdr_msg_fsinfo
 
 mod message;
-#[cfg(test)]
-mod tests;
+pub(crate) mod write;
 
 pub use self::message::{
     DEFAULT_THRESHOLD, NUM_FILE_FSM_MANAGERS, normalize_file_space_info_to_v1,
     parse_file_space_info, serialize_file_space_info_v1,
 };
+
+#[cfg(test)]
+mod tests;

@@ -3,16 +3,17 @@ use hdf5_pure_core::{
     DecodedStoredAddress, FileSpaceInfo, FileSpacePageSize, FileSpaceStrategy, FormatError,
     LengthWidth, OffsetWidth, StoredAddress,
 };
-use hdf5_pure_format::MessageType;
 use hdf5_pure_format::__private::{
-    AccessMode, BodyOrigin, BorrowedBody, DecodeFrame, DecodePrefix, FormatWidths,
-    NUM_FILE_FSM_MANAGERS, ObjectHeader, ObjectHeaderVersion, parse_file_space_info,
+    self as format, AccessMode, BodyOrigin, BorrowedBody, DecodeFrame, DecodePrefix, Encode,
+    FormatWidths, MessageFlags, MessageRecordLayout, NUM_FILE_FSM_MANAGERS, ObjectHeader,
+    ObjectHeaderVersion, write,
 };
+use hdf5_pure_format::MessageType;
 use rstest::rstest;
 use test_util::bytes as fixture_bytes;
 use test_util::file_space_info::{
-    ALL, ALL_PERSIST, PAGE, VERSION_0_MANAGERS, VERSION_1_PERSIST_FLAG_OFFSET,
-    non_persistent_version_1, version_0,
+    self as fixture_fsinfo, ALL, ALL_PERSIST, PAGE, VERSION_0_MANAGERS,
+    VERSION_1_PERSIST_FLAG_OFFSET,
 };
 use test_util::object_header::Message;
 use test_util::object_header::MessageType as FixtureMessageType;
@@ -44,7 +45,7 @@ fn decode_prefix_reports_exact_consumed_count_and_leaves_trailing_bytes(
     let parsed = FileSpaceInfo::decode_prefix(&input, widths).unwrap();
     assert_eq!(parsed.consumed(), encoded.len());
     assert_eq!(parsed.into_value(), expected);
-    assert_eq!(parse_file_space_info(widths, &input), Ok(expected));
+    assert_eq!(format::parse_file_space_info(widths, &input), Ok(expected));
 }
 
 #[rstest]
@@ -100,10 +101,16 @@ fn borrowed_body_decode_retains_allocated_tail_for_object_header_records(
     let allocated = [encoded.as_slice(), tail].concat();
     let header_bytes = match version {
         ObjectHeaderVersion::One => v1::Header::new()
-            .message(Message::new(FixtureMessageType::FILE_SPACE_INFO, &allocated))
+            .message(Message::new(
+                FixtureMessageType::FILE_SPACE_INFO,
+                &allocated,
+            ))
             .build(),
         ObjectHeaderVersion::Two => v2::Header::new()
-            .message(Message::new(FixtureMessageType::FILE_SPACE_INFO, &allocated))
+            .message(Message::new(
+                FixtureMessageType::FILE_SPACE_INFO,
+                &allocated,
+            ))
             .build(),
     };
 
@@ -161,6 +168,206 @@ fn borrowed_body_decode_enforces_exact_framing_for_exact_object(
     }
 }
 
+#[rstest]
+#[case::v1_non_persistent(false)]
+#[case::v1_persistent(true)]
+fn write_file_space_info_encodes_exact_bytes_and_round_trips(
+    #[case] persist: bool,
+    #[values(OffsetWidth::Two, OffsetWidth::Four, OffsetWidth::Eight)] offsets: OffsetWidth,
+    #[values(LengthWidth::Two, LengthWidth::Four, LengthWidth::Eight)] lengths: LengthWidth,
+) {
+    let widths = FormatWidths { offsets, lengths };
+    let (expected_bytes, info) = encoded_message(MessageVersion::One, persist, widths);
+
+    let body = write::FileSpaceInfo::new(widths, &info).unwrap();
+    assert_eq!(body.encoded_len(), expected_bytes.len());
+    assert_eq!(body.to_bytes(), expected_bytes);
+    assert_eq!(
+        format::serialize_file_space_info_v1(widths, &info),
+        Ok(expected_bytes.clone())
+    );
+
+    let mut output = vec![0x5a; expected_bytes.len() + 2];
+    assert_eq!(body.encode_into(&mut output), Ok(expected_bytes.len()));
+    assert_eq!(&output[..expected_bytes.len()], expected_bytes.as_slice());
+    assert_eq!(&output[expected_bytes.len()..], &[0x5a, 0x5a]);
+
+    assert_eq!(
+        FileSpaceInfo::decode_frame(&output[..expected_bytes.len()], widths),
+        Ok(info)
+    );
+}
+
+#[rstest]
+#[case::v1_non_persistent(false)]
+#[case::v1_persistent(true)]
+fn write_file_space_info_leaves_short_output_untouched(
+    #[case] persist: bool,
+    #[values(OffsetWidth::Two, OffsetWidth::Four, OffsetWidth::Eight)] offsets: OffsetWidth,
+    #[values(LengthWidth::Two, LengthWidth::Four, LengthWidth::Eight)] lengths: LengthWidth,
+) {
+    let widths = FormatWidths { offsets, lengths };
+    let (_, info) = encoded_message(MessageVersion::One, persist, widths);
+    let body = write::FileSpaceInfo::new(widths, &info).unwrap();
+    let expected = body.encoded_len();
+
+    let mut short = vec![0xa5; expected - 1];
+    let error = body.encode_into(&mut short).unwrap_err();
+    assert_eq!(
+        FormatError::from(error),
+        FormatError::UnexpectedEof {
+            expected,
+            available: expected - 1,
+        }
+    );
+    assert!(short.iter().all(|&byte| byte == 0xa5));
+}
+
+#[rstest]
+#[case::version_0(
+    |info: &mut FileSpaceInfo| info.eoa_pre_fsm = None,
+    FormatError::UnsupportedFileSpaceInfoVersion(0),
+)]
+#[case::too_few_managers(
+    |info: &mut FileSpaceInfo| info.manager_addrs.truncate(6),
+    FormatError::InvalidFreeSpaceManager(
+        "a persisting version 1 message requires 12 manager addresses, but 6 were provided".into()
+    ),
+)]
+#[case::too_many_managers(
+    |info: &mut FileSpaceInfo| info.manager_addrs.push(DecodedStoredAddress::Undefined),
+    FormatError::InvalidFreeSpaceManager(
+        "a persisting version 1 message requires 12 manager addresses, but 13 were provided".into()
+    ),
+)]
+#[case::threshold_exceeds_width(
+    |info: &mut FileSpaceInfo| info.threshold = 0x1_0000,
+    FormatError::LengthTooLarge { length: 0x1_0000, length_size: 2 },
+)]
+#[case::page_size_exceeds_width(
+    |info: &mut FileSpaceInfo| info.page_size = FileSpacePageSize::try_from(0x1_0000).unwrap(),
+    FormatError::LengthTooLarge { length: 0x1_0000, length_size: 2 },
+)]
+#[case::eoa_exceeds_width(
+    |info: &mut FileSpaceInfo| {
+        info.eoa_pre_fsm = Some(DecodedStoredAddress::Defined(StoredAddress::new(0x1_0000_0000)));
+    },
+    FormatError::AddressTooLarge { address: 0x1_0000_0000, offset_size: 4 },
+)]
+#[case::eoa_matches_undefined_sentinel(
+    |info: &mut FileSpaceInfo| {
+        info.eoa_pre_fsm = Some(DecodedStoredAddress::Defined(StoredAddress::new(0xffff_ffff)));
+    },
+    FormatError::DefinedAddressIsUndefined { address: 0xffff_ffff, offset_size: 4 },
+)]
+#[case::manager_address_exceeds_width(
+    |info: &mut FileSpaceInfo| {
+        info.manager_addrs[3] = DecodedStoredAddress::Defined(StoredAddress::new(0x1_0000_0000));
+    },
+    FormatError::AddressTooLarge { address: 0x1_0000_0000, offset_size: 4 },
+)]
+#[case::manager_address_matches_undefined_sentinel(
+    |info: &mut FileSpaceInfo| {
+        info.manager_addrs[3] = DecodedStoredAddress::Defined(StoredAddress::new(0xffff_ffff));
+    },
+    FormatError::DefinedAddressIsUndefined { address: 0xffff_ffff, offset_size: 4 },
+)]
+fn write_file_space_info_rejects_invalid_inputs_at_construction(
+    #[case] mutate: fn(&mut FileSpaceInfo),
+    #[case] expected: FormatError,
+) {
+    let mut info = FileSpaceInfoFields {
+        strategy: FileSpaceStrategy::Page,
+        persist: true,
+        threshold: 1,
+        page_size: FileSpacePageSize::DEFAULT,
+        page_end_meta_threshold: 0,
+        eoa_pre_fsm: Some(DecodedStoredAddress::Defined(StoredAddress::new(0x2000))),
+        manager_addrs: vec![DecodedStoredAddress::Undefined; NUM_FILE_FSM_MANAGERS],
+    }
+    .build();
+    mutate(&mut info);
+
+    let widths = FormatWidths {
+        offsets: OffsetWidth::Four,
+        lengths: LengthWidth::Two,
+    };
+    assert_eq!(write::FileSpaceInfo::new(widths, &info), Err(expected));
+}
+
+#[rstest]
+#[case::v0_non_persistent(false)]
+#[case::v0_persistent(true)]
+fn write_file_space_info_requires_explicit_v0_normalization(#[case] persist: bool) {
+    let widths = FormatWidths {
+        offsets: OffsetWidth::Eight,
+        lengths: LengthWidth::Eight,
+    };
+    let (_, v0_info) = encoded_message(MessageVersion::Zero, persist, widths);
+
+    assert_eq!(
+        write::FileSpaceInfo::new(widths, &v0_info),
+        Err(FormatError::UnsupportedFileSpaceInfoVersion(0))
+    );
+
+    let normalized = format::normalize_file_space_info_to_v1(&v0_info, StoredAddress::new(0x4000));
+    let body = write::FileSpaceInfo::new(widths, &normalized).unwrap();
+    let encoded = body.to_bytes();
+    assert_eq!(
+        FileSpaceInfo::decode_frame(&encoded, widths),
+        Ok(normalized)
+    );
+}
+
+#[rstest]
+#[case::v1_non_persistent(false)]
+#[case::v1_persistent(true)]
+fn header_message_composes_write_file_space_info_as_file_space_info_type(
+    #[case] persist: bool,
+    #[values(OffsetWidth::Two, OffsetWidth::Four, OffsetWidth::Eight)] offsets: OffsetWidth,
+    #[values(LengthWidth::Two, LengthWidth::Four, LengthWidth::Eight)] lengths: LengthWidth,
+) {
+    let widths = FormatWidths { offsets, lengths };
+    let (expected_bytes, info) = encoded_message(MessageVersion::One, persist, widths);
+    let body = write::FileSpaceInfo::new(widths, &info).unwrap();
+    let record_layout = MessageRecordLayout::PLAIN;
+
+    let by_ref =
+        write::HeaderMessage::new(record_layout, MessageFlags::CONSTANT, 0, &body).unwrap();
+    let expected_len = record_layout.prefix_len() + body.encoded_len();
+    assert_eq!(by_ref.encoded_size(), expected_len);
+
+    let mut short = vec![0xa5; expected_len - 1];
+    assert_eq!(
+        by_ref.write_into(&mut short),
+        Err(FormatError::UnexpectedEof {
+            expected: expected_len,
+            available: expected_len - 1,
+        })
+    );
+    assert!(short.iter().all(|&byte| byte == 0xa5));
+
+    let mut output = vec![0x5a; expected_len + 1];
+    assert_eq!(by_ref.write_into(&mut output), Ok(expected_len));
+    assert_eq!(output[expected_len], 0x5a);
+
+    let record = record_layout
+        .next_message(&output[..expected_len], 0)
+        .unwrap()
+        .unwrap();
+    assert_eq!(record.msg_type(), MessageType::FILE_SPACE_INFO);
+    assert_eq!(record.flags(), MessageFlags::CONSTANT);
+    assert_eq!(record.body(), expected_bytes.as_slice());
+    assert_eq!(
+        FileSpaceInfo::decode_frame(record.body(), widths).unwrap(),
+        info
+    );
+
+    let by_value =
+        write::HeaderMessage::new(record_layout, MessageFlags::CONSTANT, 0, body).unwrap();
+    assert_eq!(by_value.to_bytes().unwrap(), &output[..expected_len]);
+}
+
 fn encoded_message(
     version: MessageVersion,
     persist: bool,
@@ -176,7 +383,7 @@ fn encoded_message(
     };
     match (version, persist) {
         (MessageVersion::Zero, false) => {
-            let encoded = version_0(fixture_widths, ALL, 64, &[]);
+            let encoded = fixture_fsinfo::version_0(fixture_widths, ALL, 64, &[]);
             let info = FileSpaceInfoFields {
                 strategy: FileSpaceStrategy::FsmAggr,
                 persist: false,
@@ -192,7 +399,7 @@ fn encoded_message(
         (MessageVersion::Zero, true) => {
             let raw_addrs = [0x0841, undefined, 0x1020, undefined, undefined, undefined];
             assert_eq!(raw_addrs.len(), VERSION_0_MANAGERS);
-            let encoded = version_0(fixture_widths, ALL_PERSIST, 64, &raw_addrs);
+            let encoded = fixture_fsinfo::version_0(fixture_widths, ALL_PERSIST, 64, &raw_addrs);
             let info = FileSpaceInfoFields {
                 strategy: FileSpaceStrategy::FsmAggr,
                 persist: true,
@@ -213,7 +420,7 @@ fn encoded_message(
             (encoded, info)
         }
         (MessageVersion::One, false) => {
-            let encoded = non_persistent_version_1(fixture_widths, PAGE, 16, 512);
+            let encoded = fixture_fsinfo::non_persistent_version_1(fixture_widths, PAGE, 16, 512);
             let info = FileSpaceInfoFields {
                 strategy: FileSpaceStrategy::Page,
                 persist: false,
@@ -227,7 +434,8 @@ fn encoded_message(
             (encoded, info)
         }
         (MessageVersion::One, true) => {
-            let mut encoded = non_persistent_version_1(fixture_widths, PAGE, 16, 512);
+            let mut encoded =
+                fixture_fsinfo::non_persistent_version_1(fixture_widths, PAGE, 16, 512);
             encoded[VERSION_1_PERSIST_FLAG_OFFSET] = 1;
             let mut managers = vec![DecodedStoredAddress::Undefined; NUM_FILE_FSM_MANAGERS];
             managers[0] = DecodedStoredAddress::Defined(StoredAddress::new(0x0841));
