@@ -49,7 +49,7 @@ and [TESTING.md][testing].
 [addresses]: src/address.rs
 [codec]: src/codec.rs
 [source]: src/metadata_source.rs
-[private]: src/__private.rs
+[private]: src/__private/mod.rs
 [message-body]: src/object_header/v2/prepared_record.rs
 [architecture]: ../../ARCHITECTURE.md
 [style]: ../../CODE_STYLE.md
