@@ -73,7 +73,6 @@ pub use crate::chunk_record::ChunkElementEncoding;
 pub use crate::chunk_record::ChunkElementSequence;
 pub use crate::chunk_record::ChunkRecord;
 pub use crate::chunk_record::IndexSlots;
-pub use crate::chunk_record::PreparedChunkElement;
 pub use crate::chunked_geometry::ChunkedGeometry;
 pub use crate::codec::{DecodeFrame, DecodePrefix, Encode, Parsed};
 pub use crate::convert::Narrow;
