@@ -35,7 +35,6 @@ use hdf5_pure_format::__private::ObjectHeaderPrefix;
 use hdf5_pure_format::__private::ObjectReferenceCountMessage;
 use hdf5_pure_format::__private::OwnedLink;
 use hdf5_pure_format::__private::PreparedLink;
-use hdf5_pure_format::__private::PreparedSuperblock;
 use hdf5_pure_format::__private::ShareableMessageType;
 use hdf5_pure_format::__private::write::{self, HeaderMessage};
 use hdf5_pure_space::__private::AllocationClass;
@@ -185,9 +184,9 @@ fn superblock_status(libver: LibVer) -> SuperblockStatus {
 /// Propagates the sink's write error as [`EmissionError::Sink`].
 fn put_superblock<S: ByteSink>(
     sink: &mut S,
-    superblock: &PreparedSuperblock,
+    superblock: &write::Superblock,
 ) -> Result<(), EmissionError<S::Error>> {
-    let mut bytes = [0; PreparedSuperblock::MAX_ENCODED_SIZE];
+    let mut bytes = [0; write::Superblock::MAX_ENCODED_SIZE];
     let len = superblock.write_into(&mut bytes)?;
     sink.put(&bytes[..len]).map_err(EmissionError::Sink)
 }

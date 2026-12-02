@@ -9,3 +9,4 @@ pub use crate::dense_attribute_write::DenseAttrs;
 pub use crate::object_header::v2::HeaderMessage;
 pub use crate::object_header::v2::HeaderMessageRef;
 pub use crate::shared_message::write::SharedReference;
+pub use crate::superblock::write::Superblock;
