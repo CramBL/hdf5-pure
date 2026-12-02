@@ -64,8 +64,39 @@ const FILTER_FLAG_OPTIONAL: u16 = 0x0001;
 
 /// A checked Filter Pipeline message with owned filter descriptions.
 ///
-/// A pipeline holds at most 32 filters. [`Self::parse`] checks stored records and [`Self::new`]
-/// checks supplied descriptions. Both retain the message version and filter order for encoding.
+/// A pipeline holds at most 32 filters. [`DecodePrefix::decode_prefix`] and
+/// [`DecodeFrame::decode_frame`] decode stored records, and [`Self::new`] checks supplied
+/// descriptions. All retain the message version and filter order for encoding.
+///
+/// Versions 1 and 2 of the message are defined in "The Data Storage - Filter Pipeline Message"
+/// of the [format specification, version 4.0][spec].
+///
+/// # Examples
+///
+/// Decodes a version 2 pipeline with an optional custom filter from an exact message frame:
+///
+/// ```
+/// use hdf5_pure_format::__private::{
+///     DecodeFrame, FilterDescription, FilterPipeline, FilterPipelineError,
+/// };
+///
+/// let body = b"\x02\x01\x2c\x01\x04\x00\x83\x00\x01\x00odd\0\x07\0\0\0";
+/// let pipeline = FilterPipeline::decode_frame(body, ())?;
+/// assert_eq!(pipeline.version(), 2);
+/// assert_eq!(
+///     pipeline.filters(),
+///     &[FilterDescription {
+///         filter_id: 300,
+///         name: Some("odd".into()),
+///         flags: 0x83,
+///         client_data: vec![7],
+///     }]
+/// );
+/// assert!(pipeline.filters()[0].is_optional());
+/// # Ok::<(), FilterPipelineError>(())
+/// ```
+///
+/// [spec]: https://support.hdfgroup.org/documentation/hdf5/latest/_f_m_t4.html#subsubsec_fmt4_dataobject_hdr_msg_filter
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct FilterPipeline {
     version: PipelineVersion,
@@ -90,57 +121,6 @@ impl FilterPipeline {
             filters,
             encoded_len,
         })
-    }
-
-    /// Parses a version 1 or 2 Filter Pipeline message body.
-    ///
-    /// Reads the version and count before checking the version. For version 1, reads the six
-    /// reserved bytes before checking the count, then checks those bytes for zero.
-    ///
-    /// Reads each version 1 filter header as one span. For version 2, reads the identifier
-    /// first, then the rest of the header selected by that identifier. After reading the header,
-    /// checks that the version 1 name length is a multiple of eight, then checks the flags in
-    /// either version. Reads the name field, client data, and required client data padding as
-    /// one span before checking the name bytes and then the client data padding. Ignores bytes
-    /// after the last declared filter.
-    ///
-    /// The parser accepts the eight definition flag bits in `H5Z_FLAG_DEFMASK` (`H5Zpublic.h`,
-    /// HDF5 2.2.0). A stored name consists of ASCII bytes and a null terminator. In version 1,
-    /// the parser requires zero padding to a multiple of eight bytes. For version 2,
-    /// `H5O__pline_encode` writes the name through its terminator (`H5Opline.c`, HDF5 2.2.0).
-    /// The parser requires the terminator to end the version 2 name field.
-    ///
-    /// # Errors
-    ///
-    /// Returns [`FilterPipelineError::Format`] for an unsupported version, truncated input,
-    /// a flag bit set above bit 7, or nonzero version 1 reserved bytes or client data padding.
-    /// For [`FormatError::UnexpectedEof`], `expected` is the end of the first incomplete span
-    /// and `available` is the length of `data`, both in bytes.
-    ///
-    /// Returns [`FilterPipelineError::FieldTooLarge`] if the filter count exceeds 32, or
-    /// [`FilterPipelineError::InvalidName`] if a stored name's length or contents are invalid.
-    ///
-    /// # Examples
-    ///
-    /// Reads a version 2 pipeline with an optional custom filter.
-    ///
-    /// ```
-    /// use hdf5_pure_format::__private::{FilterDescription, FilterPipeline};
-    ///
-    /// let body = b"\x02\x01\x2c\x01\x04\x00\x83\x00\x01\x00odd\0\x07\0\0\0";
-    /// let pipeline = FilterPipeline::parse(body)?;
-    /// assert_eq!(pipeline.version(), 2);
-    /// assert_eq!(pipeline.filters(), &[FilterDescription {
-    ///     filter_id: 300,
-    ///     name: Some("odd".into()),
-    ///     flags: 0x83,
-    ///     client_data: vec![7],
-    /// }]);
-    /// assert!(pipeline.filters()[0].is_optional());
-    /// # Ok::<(), hdf5_pure_format::__private::FilterPipelineError>(())
-    /// ```
-    pub fn parse(data: &[u8]) -> Result<FilterPipeline, FilterPipelineError> {
-        Ok(Self::decode_prefix(data, ())?.into_value())
     }
 
     /// Returns the message version, 1 or 2.
@@ -189,6 +169,33 @@ impl DecodePrefix<'_> for FilterPipeline {
     type Context = ();
     type Error = FilterPipelineError;
 
+    /// Decodes a version 1 or 2 Filter Pipeline message at the start of `input`.
+    ///
+    /// Reads the version and count before checking the version. For version 1, reads the six
+    /// reserved bytes before checking the count, then checks those bytes for zero.
+    ///
+    /// Reads each version 1 filter header as one span. For version 2, reads the identifier
+    /// first, then the rest of the header selected by that identifier. After reading the header,
+    /// checks that the version 1 name length is a multiple of eight, then checks the flags in
+    /// either version. Reads the name field, client data, and required client data padding as
+    /// one span before checking the name bytes and then the client data padding. Returns the
+    /// number of bytes through the last declared filter and ignores any trailing bytes.
+    ///
+    /// The decoder accepts the eight definition flag bits in `H5Z_FLAG_DEFMASK` (`H5Zpublic.h`,
+    /// HDF5 2.2.0). A stored name consists of ASCII bytes and a null terminator. In version 1,
+    /// the decoder requires zero padding to a multiple of eight bytes. For version 2,
+    /// `H5O__pline_encode` writes the name through its terminator (`H5Opline.c`, HDF5 2.2.0).
+    /// The decoder requires the terminator to end the version 2 name field.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`FilterPipelineError::Format`] for an unsupported version, truncated input,
+    /// a flag bit set above bit 7, or nonzero version 1 reserved bytes or client data padding.
+    /// For [`FormatError::UnexpectedEof`], `expected` is the end of the first incomplete span
+    /// and `available` is the length of `input`, both in bytes.
+    ///
+    /// Returns [`FilterPipelineError::FieldTooLarge`] if the filter count exceeds 32, or
+    /// [`FilterPipelineError::InvalidName`] if a stored name's length or contents are invalid.
     fn decode_prefix(input: &[u8], (): ()) -> Result<Parsed<Self>, Self::Error> {
         let mut cursor = ByteCursor::new(input);
         let [version, filter_count] = cursor.array::<VERSION_TWO_HEADER_SIZE>()?;
@@ -231,6 +238,13 @@ impl DecodeFrame<'_> for FilterPipeline {
     type Context = ();
     type Error = FilterPipelineError;
 
+    /// Decodes a version 1 or 2 Filter Pipeline message that occupies all of `frame`.
+    ///
+    /// # Errors
+    ///
+    /// Propagates the errors of [`Self::decode_prefix`], and returns
+    /// [`FilterPipelineError::Format`] wrapping [`FormatError::TrailingMetadataBytes`] if bytes
+    /// follow the last declared filter.
     fn decode_frame(frame: &[u8], (): ()) -> Result<Self, Self::Error> {
         Ok(codec::decode_exact::<Self>(frame, ())?)
     }
