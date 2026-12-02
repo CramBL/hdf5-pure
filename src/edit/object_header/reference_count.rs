@@ -99,7 +99,7 @@ impl HeaderCount<'_> {
                 }
                 let record = region
                     .layout()
-                    .prepare_raw_record(
+                    .raw_message(
                         MessageType::OBJECT_REFERENCE_COUNT,
                         MessageFlags::NONE,
                         0,

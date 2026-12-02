@@ -45,7 +45,7 @@ impl<'a> DataspaceRecord<'a> {
     /// body.push(0xaa);
     /// let layout = format::MessageRecordLayout::PLAIN;
     /// let bytes = layout
-    ///     .prepare_raw_record(MessageType::DATASPACE, format::MessageFlags::NONE, 0, &body)?
+    ///     .raw_message(MessageType::DATASPACE, format::MessageFlags::NONE, 0, &body)?
     ///     .to_bytes()?;
     /// let message = layout.next_message(&bytes, 0)?.expect("one record");
     /// let record = format::DataspaceRecord::decode(message.body_with_origin(), LengthWidth::Two)?;

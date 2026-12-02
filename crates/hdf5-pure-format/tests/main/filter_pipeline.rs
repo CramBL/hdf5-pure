@@ -450,7 +450,7 @@ fn record_writer_preserves_the_destination_when_the_pipeline_body_exceeds_its_li
 
     assert_eq!(
         MessageRecordLayout::PLAIN
-            .prepare_record(MessageFlags::NONE, 0, pipeline.prepare())
+            .message(MessageFlags::NONE, 0, pipeline.prepare())
             .and_then(|record| record.append_to(&mut destination))
             .unwrap_err(),
         FormatError::ObjectHeaderMessageTooLarge {

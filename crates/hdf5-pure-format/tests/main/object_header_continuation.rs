@@ -70,7 +70,7 @@ fn a_record_retains_the_bytes_after_a_continuation_as_its_tail() {
     message.data.extend_from_slice(&[0xa5, 0x5a, 0x37]);
     let layout = MessageRecordLayout::PLAIN;
     let record = layout
-        .prepare_raw_record(
+        .raw_message(
             MessageType::OBJECT_HEADER_CONTINUATION,
             MessageFlags::NONE,
             0,

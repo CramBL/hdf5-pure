@@ -117,7 +117,7 @@ fn prepared_attribute_composes_as_an_inline_record(#[case] header_flags: HeaderF
         header_flags,
     );
     let record = MessageRecordLayout::from_header_flags(header_flags.0)
-        .prepare_record(
+        .message(
             MessageFlags::CONSTANT,
             creation_index,
             message.prepare(widths).unwrap(),
@@ -239,8 +239,7 @@ fn attribute_body_length_is_independent_of_the_compact_record_limit() {
     .build()
     .len();
     assert_eq!(prepared.encoded_size(), expected_len);
-    let Err(error) = MessageRecordLayout::PLAIN.prepare_record(MessageFlags::NONE, 0, prepared)
-    else {
+    let Err(error) = MessageRecordLayout::PLAIN.message(MessageFlags::NONE, 0, prepared) else {
         panic!("expected the body to exceed the record size limit");
     };
     assert_eq!(
@@ -282,7 +281,7 @@ fn prepared_version_1_attribute_pads_its_fields_with_zeros(
 fn a_prepared_record_reports_the_range_of_its_values(#[case] header_flags: HeaderFlags) {
     let message = f64_committed_attribute();
     let record = MessageRecordLayout::from_header_flags(header_flags.0)
-        .prepare_record(MessageFlags::NONE, 7, message.prepare(WIDTHS).unwrap())
+        .message(MessageFlags::NONE, 7, message.prepare(WIDTHS).unwrap())
         .unwrap();
     let bytes = record.to_bytes().unwrap();
     assert_eq!(

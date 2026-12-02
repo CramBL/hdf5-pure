@@ -1,8 +1,9 @@
 use std::ops::Range;
 
+use hdf5_pure_format::__private::write::{HeaderMessage, HeaderMessageRef};
 use hdf5_pure_format::__private::{
     FilterDescription, GroupEstimates, GroupInfo, MessageBody, MessageFlags, MessageRecord,
-    MessageRecordLayout, PreparedFilterPipeline,
+    MessageRecordLayout, ObjectHeaderPrefix, ObjectHeaderWriter, PreparedFilterPipeline,
 };
 use hdf5_pure_format::{FormatError, MessageType};
 use rstest::rstest;
@@ -58,7 +59,7 @@ fn writer_appends_an_opaque_shared_record_with_its_flags(
     let layout = MessageRecordLayout::from_header_flags(header_flags.0);
     let flags = MessageFlags::SHARED | MessageFlags::CONSTANT;
     let record = layout
-        .prepare_raw_record(MessageType::DATATYPE, flags, CREATION_INDEX, &body)
+        .raw_message(MessageType::DATATYPE, flags, CREATION_INDEX, &body)
         .unwrap();
     let expected = v2::message_record(
         &Message::new(FixtureType::DATATYPE, &body)
@@ -94,7 +95,7 @@ fn writer_preserves_an_unknown_type_and_boundary_body_size(
         HeaderFlags::default(),
     );
     let record = MessageRecordLayout::PLAIN
-        .prepare_raw_record(
+        .raw_message(
             MessageType::from_u16(type_code),
             MessageFlags::WAS_UNKNOWN,
             0,
@@ -128,7 +129,7 @@ fn raw_preparation_checks_the_type_and_body_size(
     let bytes = vec![0; size];
     assert_eq!(
         MessageRecordLayout::PLAIN
-            .prepare_raw_record(
+            .raw_message(
                 MessageType::from_u16(type_code),
                 MessageFlags::NONE,
                 0,
@@ -152,7 +153,7 @@ fn typed_preparation_checks_the_body_size() {
             .unwrap();
     assert_eq!(
         MessageRecordLayout::PLAIN
-            .prepare_record(MessageFlags::NONE, 0, pipeline)
+            .message(MessageFlags::NONE, 0, pipeline)
             .unwrap_err(),
         FormatError::ObjectHeaderMessageTooLarge {
             message_type: FixtureType::FILTER_PIPELINE.0,
@@ -166,7 +167,7 @@ fn typed_preparation_rejects_shared_flags() {
     let flags = MessageFlags::SHARED | MessageFlags::CONSTANT;
     assert_eq!(
         MessageRecordLayout::PLAIN
-            .prepare_record(flags, 0, GroupInfo::DEFAULT)
+            .message(flags, 0, GroupInfo::DEFAULT)
             .unwrap_err(),
         FormatError::SharedFlagForInlineMessage {
             message_type: FixtureType::GROUP_INFO.0,
@@ -189,7 +190,7 @@ fn writer_preserves_short_destinations_and_guards(#[case] header_flags: HeaderFl
     );
     let layout = MessageRecordLayout::from_header_flags(header_flags.0);
     let expected = v2::message_record(&Message::new(FixtureType::GROUP_INFO, &body), header_flags);
-    let record = layout.prepare_record(MessageFlags::NONE, 0, info).unwrap();
+    let record = layout.message(MessageFlags::NONE, 0, info).unwrap();
     let required = expected.len();
     assert_eq!(record.encoded_size(), required);
     let original = vec![0xa5; required + 3];
@@ -211,9 +212,33 @@ fn writer_preserves_short_destinations_and_guards(#[case] header_flags: HeaderFl
     assert_eq!(output[1 + required..], original[1 + required..]);
 }
 
+#[test]
+fn header_message_refs_batch_typed_and_raw_messages() {
+    let prefix = ObjectHeaderPrefix::PLAIN;
+    let typed: HeaderMessage<GroupInfo> = prefix
+        .layout
+        .message(MessageFlags::NONE, 0, GroupInfo::DEFAULT)
+        .unwrap();
+    let raw: HeaderMessage<&[u8]> = prefix
+        .layout
+        .raw_message(MessageType::NIL, MessageFlags::NONE, 0, &[0xaa])
+        .unwrap();
+    let records: [Option<HeaderMessageRef<'_>>; 3] =
+        [Some(typed.as_record()), None, Some(raw.as_record())];
+    let bytes = ObjectHeaderWriter::with_prepared_records(prefix, &records)
+        .unwrap()
+        .serialize()
+        .unwrap();
+    let expected = v2::Header::new()
+        .message(Message::new(FixtureType::GROUP_INFO, &[0, 0]))
+        .message(Message::new(FixtureType::NIL, &[0xaa]))
+        .build();
+    assert_eq!(bytes, expected);
+}
+
 fn typed_record<B: MessageBody>(layout: MessageRecordLayout, body: &B) -> Vec<u8> {
-    let record = layout
-        .prepare_record(MessageFlags::CONSTANT, CREATION_INDEX, body)
+    let record: HeaderMessage<&B> = layout
+        .message(MessageFlags::CONSTANT, CREATION_INDEX, body)
         .unwrap();
     let mut bytes = vec![0; record.encoded_size()];
     assert_eq!(record.write_into(&mut bytes).unwrap(), bytes.len());

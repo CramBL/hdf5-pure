@@ -1,8 +1,9 @@
 //! Version 2 object header prefixes, message records, and continuation blocks.
 //!
-//! [`MessageRecordLayout::prepare_record`] prepares a typed inline record through [`MessageBody`].
-//! [`MessageRecordLayout::prepare_raw_record`] borrows an encoded body, including a shared message
-//! reference. Write the returned [`PreparedMessageRecord`] into a slice or append it to a buffer.
+//! [`MessageRecordLayout::message`] prepares a typed inline header message through
+//! [`MessageBody`]. [`MessageRecordLayout::raw_message`] borrows an encoded body, including a
+//! shared message reference. Write the returned [`HeaderMessage`] into a slice or append it to a
+//! buffer.
 
 mod allocation;
 mod chunk;
@@ -24,9 +25,7 @@ pub use prefix::{
     AttributePhaseChange, OBJECT_HEADER_PREFIX_MAX_LEN, ObjectHeaderPrefix, ObjectTimes,
     ParsedObjectHeaderPrefix,
 };
-pub use prepared_record::{
-    MessageBody, PreparedMessageRecord, PreparedRecordRef, ShareableMessageType,
-};
+pub use prepared_record::{HeaderMessage, HeaderMessageRef, MessageBody, ShareableMessageType};
 pub use record::{
     MessageRecord, MessageRecordEntry, MessageRecordLayout, MessageRecords, ObjectHeaderGap,
 };

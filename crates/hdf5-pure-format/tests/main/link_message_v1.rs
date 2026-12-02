@@ -713,7 +713,7 @@ fn prepared_link_records_reject_bodies_larger_than_the_record_size_field() {
     let link = view.prepare(OffsetWidth::Two).unwrap();
     assert_eq!(
         MessageRecordLayout::PLAIN
-            .prepare_record(RecordFlags::NONE, 0, link)
+            .message(RecordFlags::NONE, 0, link)
             .unwrap_err(),
         FormatError::ObjectHeaderMessageTooLarge {
             message_type: 0x0006,
@@ -730,7 +730,7 @@ fn prepared_link_records_append_after_existing_bytes(#[case] flags: HeaderFlags)
     let link = LinkMessageView::parse(&body, OffsetWidth::Two).unwrap();
     let layout = MessageRecordLayout::from_header_flags(flags.0);
     let record = layout
-        .prepare_record(
+        .message(
             RecordFlags::NONE,
             0,
             link.prepare(OffsetWidth::Two).unwrap(),

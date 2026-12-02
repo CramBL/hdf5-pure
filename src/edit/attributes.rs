@@ -1236,7 +1236,7 @@ impl MeasuredAttribute {
             encoded_size: _,
             widths,
         } = self;
-        let record = layout.prepare_record(
+        let record = layout.message(
             MessageFlags::NONE,
             creation_index,
             message.prepare(*widths)?,
@@ -1390,7 +1390,7 @@ fn prepare_compact_attrs(
                 }
             }
             SlotAttribute::Stored { body, .. } => layout
-                .prepare_raw_record(
+                .raw_message(
                     MessageType::ATTRIBUTE,
                     MessageFlags::NONE,
                     creation_index,

@@ -287,7 +287,7 @@ fn a_placed_reference_keeps_its_message_type_and_shared_flag(
             .unwrap();
     let creation_index = 0x0102;
     let record = MessageRecordLayout::from_header_flags(header_flags.0)
-        .prepare_shared_record(
+        .shared_message(
             message_type,
             MessageFlags::CONSTANT,
             creation_index,
@@ -312,7 +312,7 @@ fn a_placed_reference_keeps_its_message_type_and_shared_flag(
 
 #[test]
 fn shared_record_preparation_rejects_flags_that_forbid_sharing() {
-    let Err(error) = MessageRecordLayout::PLAIN.prepare_shared_record(
+    let Err(error) = MessageRecordLayout::PLAIN.shared_message(
         ShareableMessageType::Datatype,
         MessageFlags::CONSTANT | MessageFlags::FORBID_SHARING,
         0,

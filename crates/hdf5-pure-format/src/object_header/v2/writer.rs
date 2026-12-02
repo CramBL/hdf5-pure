@@ -11,9 +11,7 @@ use crate::link::PreparedLink;
 use crate::link::info::LinkInfoMessage;
 use crate::message_flags::MessageFlags;
 use crate::message_type::MessageType;
-use crate::object_header::{
-    MessageBody, ObjectHeaderPrefix, PreparedMessageRecord, PreparedRecordRef,
-};
+use crate::object_header::v2::{HeaderMessage, HeaderMessageRef, MessageBody, ObjectHeaderPrefix};
 use crate::width::OffsetWidth;
 
 /// A writer for checksummed version 2 object headers.
@@ -69,7 +67,7 @@ impl ObjectHeaderWriter {
         }
     }
 
-    /// Starts a header with a batch of typed or raw prepared records.
+    /// Starts a header with a batch of typed or raw header messages.
     ///
     /// Skips [`None`] entries and writes the remaining records in slice order. Reserves space
     /// for the complete batch before writing any record.
@@ -93,9 +91,9 @@ impl ObjectHeaderWriter {
     /// use hdf5_pure_format::{FormatError, MessageType};
     ///
     /// let prefix = ObjectHeaderPrefix::PLAIN;
-    /// let group_info = prefix.layout.prepare_record(MessageFlags::NONE, 0, GroupInfo::DEFAULT)?;
+    /// let group_info = prefix.layout.message(MessageFlags::NONE, 0, GroupInfo::DEFAULT)?;
     /// let count_body = ObjectReferenceCountMessage::new(2).encode();
-    /// let count = prefix.layout.prepare_raw_record(
+    /// let count = prefix.layout.raw_message(
     ///     MessageType::OBJECT_REFERENCE_COUNT,
     ///     MessageFlags::FORBID_SHARING,
     ///     0,
@@ -113,7 +111,7 @@ impl ObjectHeaderWriter {
     /// ```
     pub fn with_prepared_records(
         prefix: ObjectHeaderPrefix,
-        records: &[Option<PreparedRecordRef<'_>>],
+        records: &[Option<HeaderMessageRef<'_>>],
     ) -> Result<Self, FormatError> {
         let records_len = records.iter().flatten().try_fold(0, |len, record| {
             record.require_layout(prefix.layout)?;
@@ -235,10 +233,10 @@ impl ObjectHeaderWriter {
     ///
     /// Returns [`FormatError::QueuedGroupLinkMessage`] for a type rejected by [`Self::for_group`],
     /// or [`FormatError::AllocationFailed`] if reserving output space fails. Propagates errors
-    /// from [raw record preparation].
+    /// from [raw message preparation].
     /// Leaves previous records unchanged on error.
     ///
-    /// [raw record preparation]: crate::object_header::MessageRecordLayout::prepare_raw_record
+    /// [raw message preparation]: crate::object_header::MessageRecordLayout::raw_message
     pub fn append_raw_record(
         &mut self,
         message_type: MessageType,
@@ -247,10 +245,10 @@ impl ObjectHeaderWriter {
         creation_index: u16,
     ) -> Result<(), FormatError> {
         self.check_message_type(message_type)?;
-        let record =
-            self.prefix
-                .layout
-                .prepare_raw_record(message_type, flags, creation_index, body)?;
+        let record = self
+            .prefix
+            .layout
+            .raw_message(message_type, flags, creation_index, body)?;
         self.append_prepared(&record)
     }
 
@@ -262,10 +260,10 @@ impl ObjectHeaderWriter {
     ///
     /// Returns [`FormatError::QueuedGroupLinkMessage`] for a type rejected by [`Self::for_group`],
     /// or [`FormatError::AllocationFailed`] if reserving output space fails. Propagates errors
-    /// from [typed record preparation] and the body encoder. Leaves previous records unchanged
+    /// from [typed message preparation] and the body encoder. Leaves previous records unchanged
     /// on error.
     ///
-    /// [typed record preparation]: crate::object_header::MessageRecordLayout::prepare_record
+    /// [typed message preparation]: crate::object_header::MessageRecordLayout::message
     pub fn append_message<B: MessageBody>(
         &mut self,
         body: B,
@@ -273,10 +271,7 @@ impl ObjectHeaderWriter {
         creation_index: u16,
     ) -> Result<(), FormatError> {
         self.check_message_type(B::MESSAGE_TYPE)?;
-        let record = self
-            .prefix
-            .layout
-            .prepare_record(flags, creation_index, body)?;
+        let record = self.prefix.layout.message(flags, creation_index, body)?;
         self.append_prepared(&record)
     }
 
@@ -308,8 +303,8 @@ impl ObjectHeaderWriter {
         link_count: usize,
     ) -> Result<Self, FormatError> {
         let layout = prefix.layout;
-        let link_info_record = layout.prepare_record(MessageFlags::NONE, 0, link_info)?;
-        let group_info_record = layout.prepare_record(MessageFlags::NONE, 0, group_info)?;
+        let link_info_record = layout.message(MessageFlags::NONE, 0, link_info)?;
+        let group_info_record = layout.message(MessageFlags::NONE, 0, group_info)?;
         let link_prefixes = link_count.saturating_mul(layout.prefix_len());
         let mut writer = Self::with_prefix(prefix);
         writer.reserve_prefix_for(add_extent(
@@ -327,10 +322,7 @@ impl ObjectHeaderWriter {
         heap_address: Option<StoredAddress>,
         link: &PreparedLink<'_>,
     ) -> Result<(), FormatError> {
-        let record = self
-            .prefix
-            .layout
-            .prepare_record(MessageFlags::NONE, 0, link)?;
+        let record = self.prefix.layout.message(MessageFlags::NONE, 0, link)?;
         if let Some(heap_address) = heap_address {
             return Err(FormatError::InlineLinksWithDenseStorage {
                 heap_address: heap_address.get(),
@@ -350,7 +342,7 @@ impl ObjectHeaderWriter {
 
     fn append_prepared<B: Encode<Error: Into<FormatError>>>(
         &mut self,
-        record: &PreparedMessageRecord<B>,
+        record: &HeaderMessage<B>,
     ) -> Result<(), FormatError> {
         self.reserve_prefix_for(record.encoded_size())?;
         record.append_to(&mut self.buffer)

@@ -23,6 +23,19 @@ A concrete entry point only delegates to them or selects a context. Use `Decode`
 existing implementations awaiting migration. Remove it with its last implementation. See
 [`src/codec.rs`][codec] for the prefix, frame, and encoding contracts.
 
+## Naming conventions
+
+Name codec types by their role and ownership, using exact HDF5 specification names in
+`__private::read` and `__private::write`.
+
+| Form | Role |
+| --- | --- |
+| Plain names (such as `DataLayout`, `Datatype`, `Dataspace`) | Owned semantic domain types |
+| `*View<'a>` (such as `LinkMessageView<'a>`, `FillValueView<'a>`) | Borrowed zero-copy views over wire bytes |
+| `__private::read::*` | Owned wire-faithful decoded types that retain wire details omitted by the semantic type |
+| `__private::write::*` | Checked, pre-sized values implementing `Encode` (and `MessageBody` for object header message bodies), such as `write::HeaderMessage` |
+| `*Bytes` | Fixed-size stack buffers of serialized bytes, such as in-place field patches |
+
 ## Checked state and bounded output
 
 Apply **parse, don't validate**. Establish versions, widths, counts, and geometry during

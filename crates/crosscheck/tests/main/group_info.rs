@@ -27,17 +27,17 @@ fn native_reader_accepts_typed_and_raw_group_records(#[case] flags: HeaderFlags)
 
     let mut records = Vec::new();
     layout
-        .prepare_record(MessageFlags::NONE, 0, link_info)
+        .message(MessageFlags::NONE, 0, link_info)
         .unwrap()
         .append_to(&mut records)
         .unwrap();
     layout
-        .prepare_record(MessageFlags::NONE, 0, group_info)
+        .message(MessageFlags::NONE, 0, group_info)
         .unwrap()
         .append_to(&mut records)
         .unwrap();
     layout
-        .prepare_raw_record(MessageType::LINK, MessageFlags::NONE, 0, &link)
+        .raw_message(MessageType::LINK, MessageFlags::NONE, 0, &link)
         .unwrap()
         .append_to(&mut records)
         .unwrap();

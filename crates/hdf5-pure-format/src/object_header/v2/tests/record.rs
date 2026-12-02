@@ -145,7 +145,7 @@ fn a_record_stores_a_creation_index_only_where_the_header_tracks_one(
 ) {
     assert_eq!(
         layout
-            .prepare_raw_record(
+            .raw_message(
                 MessageType::ATTRIBUTE,
                 MessageFlags::SHARED,
                 0x0102,
@@ -166,7 +166,7 @@ fn group_info_encodes_the_supplied_zero_index_only_when_tracked(
     #[case] expected: &[u8],
 ) {
     let record = layout
-        .prepare_raw_record(MessageType::GROUP_INFO, MessageFlags::NONE, 0, &[0xaa])
+        .raw_message(MessageType::GROUP_INFO, MessageFlags::NONE, 0, &[0xaa])
         .unwrap();
     assert_eq!(record.to_bytes().unwrap(), expected);
 }

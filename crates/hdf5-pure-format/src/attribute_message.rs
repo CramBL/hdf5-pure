@@ -714,10 +714,10 @@ enum Acquisition<'a> {
 /// description or a reference to a committed datatype, and the dataspace field an inline
 /// description or a shared message reference. Version 1 pads the name, datatype, and dataspace
 /// fields with zeros to multiples of 8 bytes, and versions 2 and 3 have no padding. Use
-/// [`MessageRecordLayout::prepare_record`][record] to write the body in a version 2 object header
+/// [`MessageRecordLayout::message`][record] to write the body in a version 2 object header
 /// record.
 ///
-/// [record]: crate::object_header::MessageRecordLayout::prepare_record
+/// [record]: crate::object_header::MessageRecordLayout::message
 #[derive(Debug)]
 pub struct PreparedAttributeBody<'a> {
     message: &'a AttributeMessage,
