@@ -4,7 +4,7 @@ pub(crate) mod block;
 mod free_space;
 mod geometry;
 mod header;
-mod id;
+pub(crate) mod id;
 mod layout;
 pub(crate) mod location;
 #[cfg(test)]
