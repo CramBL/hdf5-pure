@@ -2,7 +2,6 @@
 
 pub(crate) mod creation_order;
 pub(crate) mod dense;
-pub(crate) mod encode;
 mod error;
 pub(crate) mod info;
 mod name;
@@ -11,8 +10,8 @@ mod source;
 pub(crate) mod storage;
 mod view;
 mod wire;
+pub(crate) mod write;
 
-pub use encode::{LinkOutputTooSmall, PreparedLink};
 pub use error::LinkWireError;
 pub use name::{LinkName, LinkTargetV1, UserLinkKind, UserLinkValue};
 pub use projection::{
@@ -21,3 +20,4 @@ pub use projection::{
 pub(crate) use source::StoredLink;
 pub use view::{LinkMessageView, LinkTargetView};
 pub use wire::LinkMessageV1;
+pub use write::{LinkOutputTooSmall, PreparedLink};

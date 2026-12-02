@@ -1,8 +1,8 @@
 use alloc::vec::Vec;
 
-use super::encode::PreparedLink;
 use super::error::LinkWireError;
 use super::view::{LinkMessageView, LinkTargetView};
+use super::write::PreparedLink;
 use crate::address::StoredAddress;
 use crate::error::FormatError;
 use crate::width::UintWidth;

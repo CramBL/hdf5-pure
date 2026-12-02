@@ -7,10 +7,10 @@ use core::error::Error;
 use core::fmt;
 use core::ops::Range;
 
-use super::encode::PreparedLink;
 use super::name::{LinkTargetV1, UserLinkKind};
 use super::view::{LinkMessageView, LinkPrefix, LinkTargetView};
 use super::wire::LinkMessageV1;
+use super::write::PreparedLink;
 use crate::address::StoredAddress;
 use crate::codec::DecodePrefix;
 use crate::datatype::CharacterSet;
