@@ -6,6 +6,7 @@ pub use crate::data_layout::write::DataLayout;
 pub use crate::dataspace::write::Dataspace;
 pub use crate::datatype::write::Datatype;
 pub use crate::dense_attribute_write::DenseAttrs;
+pub use crate::fill_value::write::FillValue;
 pub use crate::filter_pipeline::write::FilterPipeline;
 pub use crate::free_space_manager::write::FreeSpaceManager;
 pub use crate::global_heap::write::GlobalHeapCollection;
