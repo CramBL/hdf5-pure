@@ -19,7 +19,7 @@ fn heap_id_preparation_requires_the_declared_id_width(
     let header = heap_id_header(heap_id_length);
     let layout = FractalHeapIdLayout::new(&header, OFFSET_WIDTH, LENGTH_WIDTH);
     let bytes = vec![0; actual];
-    let error = PreparedHeapId::new(&layout, &bytes).err().unwrap();
+    let error = HeapId::new(&layout, &bytes).err().unwrap();
     assert_eq!(
         error,
         FormatError::InvalidFractalHeapIdLength {
@@ -46,7 +46,7 @@ fn heap_id_preparation_borrows_complete_generated_ids(
         header.encode_managed_id(256, 17).unwrap()
     };
     assert_eq!(bytes.len(), usize::from(heap_id_length));
-    let id = PreparedHeapId::new(&layout, &bytes).unwrap();
+    let id = HeapId::new(&layout, &bytes).unwrap();
     assert_eq!(id.bytes(), bytes);
     assert_eq!(id.bytes().as_ptr(), bytes.as_ptr());
 }

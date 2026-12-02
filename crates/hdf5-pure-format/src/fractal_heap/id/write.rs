@@ -6,11 +6,11 @@ use crate::error::FormatError;
 /// A borrowed heap ID parsed against its owning heap's layout.
 ///
 /// Retains the original bytes, including any padding.
-pub(crate) struct PreparedHeapId<'a> {
+pub(crate) struct HeapId<'a> {
     bytes: &'a [u8],
 }
 
-impl<'a> PreparedHeapId<'a> {
+impl<'a> HeapId<'a> {
     /// Parses the ID with `layout` and borrows its original encoding.
     ///
     /// # Errors

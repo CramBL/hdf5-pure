@@ -12,7 +12,7 @@ use crate::fractal_heap::FRACTAL_HEAP_DIRECT_BLOCKS_CHECKSUMMED;
 use crate::fractal_heap::FractalHeapFiltering;
 use crate::fractal_heap::FractalHeapHeader;
 use crate::fractal_heap::FractalHeapIdLayout;
-use crate::fractal_heap::PreparedHeapId;
+use crate::fractal_heap::id::write::HeapId;
 use crate::fractal_heap::write::ATTRIBUTE_HEAP_BLOCK_OFFSET_BYTES;
 use crate::fractal_heap::write::ATTRIBUTE_HEAP_MAX_HEAP_SIZE_BITS;
 use crate::fractal_heap::write::ATTRIBUTE_HEAP_START_ROOT_ROWS;
@@ -344,7 +344,7 @@ impl<'a> AttributeIndexRecords<'a> {
     fn record(&self, position: u32) -> Result<AttributeRecord<'_>, FormatError> {
         let index = position.to_usize()?;
         Ok(AttributeRecord {
-            heap_id: PreparedHeapId::new(self.layout, &self.heap_ids[index])?.bytes(),
+            heap_id: HeapId::new(self.layout, &self.heap_ids[index])?.bytes(),
             flags: MessageFlags::NONE,
             creation_order: self.plan.attributes()[index].creation_index(),
         })
