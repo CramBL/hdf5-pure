@@ -5,10 +5,10 @@ use core::fmt;
 
 use hdf5_pure_core::AttributeInfoField;
 
-use crate::address::{DecodedStoredAddress, StoredAddress, StoredAddressExt};
+use crate::address::{DecodedStoredAddress, StoredAddress};
 use crate::bytes;
 use crate::bytes::ByteCursor;
-use crate::codec::{Decode, Encode, Sealed};
+use crate::codec::{self, DecodeFrame, DecodePrefix, Encode, Parsed, Sealed};
 use crate::error::FormatError;
 use crate::width::OffsetWidth;
 
@@ -118,7 +118,7 @@ impl AttributeInfoMessage {
         data: &[u8],
         offset_width: OffsetWidth,
     ) -> Result<AttributeInfoMessage, FormatError> {
-        Self::decode(data, offset_width)
+        Self::decode_prefix(data, offset_width).map(Parsed::into_value)
     }
 
     /// Sets the next creation index, or disables tracking if `maximum` is `None`.
@@ -263,11 +263,22 @@ impl AttributeInfoMessage {
     }
 }
 
-impl<'input> Decode<'input> for AttributeInfoMessage {
+impl DecodePrefix<'_> for AttributeInfoMessage {
     type Context = OffsetWidth;
     type Error = FormatError;
 
-    fn decode(input: &'input [u8], offset_width: OffsetWidth) -> Result<Self, Self::Error> {
+    /// Decodes a version 0 Attribute Info body at the start of `input`.
+    ///
+    /// Returns the decoded message with its unpadded byte length at `offset_width` and ignores
+    /// trailing bytes.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`FormatError::IncompleteAttributeInfo`] if `input` is shorter than the prefix or
+    /// the fields selected by its flags, [`FormatError::InvalidAttributeInfoVersion`] for a
+    /// version other than 0, or [`FormatError::InvalidAttributeInfoFlags`] if a reserved flag bit
+    /// is set. The truncation error reports the required length and the first incomplete field.
+    fn decode_prefix(input: &[u8], offset_width: OffsetWidth) -> Result<Parsed<Self>, Self::Error> {
         let mut cursor = ByteCursor::new(input);
         let [version, flags] = cursor.array::<PREFIX_SIZE>().map_err(incomplete_prefix)?;
         if version != VERSION {
@@ -283,44 +294,48 @@ impl<'input> Decode<'input> for AttributeInfoMessage {
         let address_count = REQUIRED_ADDRESS_COUNT + usize::from(indexed);
         let address_size = usize::from(offset_width.get());
         let body_size = address_start + address_count * address_size;
-        let incomplete = |available| {
+        let incomplete = |error: bytes::UnexpectedEof| {
             incomplete_body(
-                bytes::UnexpectedEof::new(body_size, available),
+                bytes::UnexpectedEof::new(body_size, error.available),
                 address_start,
                 address_size,
             )
         };
-        let maximum_bytes = if tracked {
-            Some(
-                cursor
-                    .take_array::<MAXIMUM_INDEX_SIZE>()
-                    .map_err(|error| incomplete(error.available))?,
-            )
-        } else {
-            None
-        };
-        let address_bytes = cursor.remaining();
-        let StoredAddresses {
-            fractal_heap,
-            name_index,
-            creation_order_index,
-        } = match offset_width {
-            OffsetWidth::Two => StoredAddresses::read(address_bytes, indexed, |bytes| {
-                u64::from(u16::from_le_bytes(bytes))
-            }),
-            OffsetWidth::Four => StoredAddresses::read(address_bytes, indexed, |bytes| {
-                u64::from(u32::from_le_bytes(bytes))
-            }),
-            OffsetWidth::Eight => StoredAddresses::read(address_bytes, indexed, u64::from_le_bytes),
-        }
-        .ok_or_else(|| incomplete(input.len()))?;
-        Ok(Self::from_stored(
-            offset_width,
-            maximum_bytes.copied().map(u16::from_le_bytes),
-            fractal_heap,
-            name_index,
-            creation_order_index,
+        let max_creation_index = tracked
+            .then(|| cursor.u16())
+            .transpose()
+            .map_err(incomplete)?;
+        let fractal_heap = cursor.address(offset_width).map_err(incomplete)?;
+        let name_index = cursor.address(offset_width).map_err(incomplete)?;
+        let creation_order_index = indexed
+            .then(|| cursor.address(offset_width))
+            .transpose()
+            .map_err(incomplete)?;
+        Ok(Parsed::from_cursor(
+            Self::from_stored(
+                offset_width,
+                max_creation_index,
+                fractal_heap,
+                name_index,
+                creation_order_index,
+            ),
+            &cursor,
         ))
+    }
+}
+
+impl DecodeFrame<'_> for AttributeInfoMessage {
+    type Context = OffsetWidth;
+    type Error = FormatError;
+
+    /// Decodes a version 0 Attribute Info body that occupies all of `frame`.
+    ///
+    /// # Errors
+    ///
+    /// Returns the errors of [`Self::decode_prefix`], or [`FormatError::TrailingMetadataBytes`]
+    /// if bytes follow the selected fields in `frame`.
+    fn decode_frame(frame: &[u8], offset_width: OffsetWidth) -> Result<Self, Self::Error> {
+        Ok(codec::decode_exact::<Self>(frame, offset_width)?)
     }
 }
 
@@ -349,45 +364,6 @@ impl Encode for AttributeInfoMessage {
 }
 
 impl Sealed for AttributeInfoMessage {}
-
-/// Addresses in their stored representation, including the undefined marker.
-///
-/// The creation-order index is `None` when its field is absent.
-struct StoredAddresses {
-    fractal_heap: StoredAddress,
-    name_index: StoredAddress,
-    creation_order_index: Option<StoredAddress>,
-}
-
-impl StoredAddresses {
-    /// Acquires the complete array of addresses before decoding its elements.
-    ///
-    /// Includes the creation-order index address if `indexed` is true. Returns `None` if the
-    /// required array extends past `input`. The caller supplies the decoder for the file's
-    /// `N`-byte addresses.
-    fn read<const N: usize>(
-        input: &[u8],
-        indexed: bool,
-        decode: impl Fn([u8; N]) -> u64,
-    ) -> Option<Self> {
-        const { assert!(N > 0) };
-        let (addresses, _) = input.as_chunks::<N>();
-        let (fractal_heap, name_index, creation_order_index) = if indexed {
-            let [fractal_heap, name_index, creation_order_index] =
-                addresses.first_chunk::<{ REQUIRED_ADDRESS_COUNT + 1 }>()?;
-            (fractal_heap, name_index, Some(creation_order_index))
-        } else {
-            let [fractal_heap, name_index] = addresses.first_chunk::<REQUIRED_ADDRESS_COUNT>()?;
-            (fractal_heap, name_index, None)
-        };
-        let read = |bytes: &[u8; N]| StoredAddress::new(decode(*bytes));
-        Some(Self {
-            fractal_heap: read(fractal_heap),
-            name_index: read(name_index),
-            creation_order_index: creation_order_index.map(read),
-        })
-    }
-}
 
 /// Reports the missing version or flags byte in a truncated prefix.
 #[cold]
