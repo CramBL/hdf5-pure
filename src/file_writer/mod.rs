@@ -34,7 +34,6 @@ use hdf5_pure_format::__private::ModernSuperblockLayout;
 use hdf5_pure_format::__private::ObjectHeaderPrefix;
 use hdf5_pure_format::__private::ObjectReferenceCountMessage;
 use hdf5_pure_format::__private::OwnedLink;
-use hdf5_pure_format::__private::PreparedLink;
 use hdf5_pure_format::__private::ShareableMessageType;
 use hdf5_pure_format::__private::write::{self, HeaderMessage};
 use hdf5_pure_space::__private::AllocationClass;
@@ -435,7 +434,7 @@ pub(crate) fn build_group_oh(
 }
 
 fn group_header<'a>(
-    links: impl ExactSizeIterator<Item = Result<PreparedLink<'a>, FormatError>>,
+    links: impl ExactSizeIterator<Item = Result<write::Link<'a>, FormatError>>,
     attrs: &[AttributeMessage],
     attr_info: Option<&AttributeInfoMessage>,
     link_info: &LinkInfoMessage,

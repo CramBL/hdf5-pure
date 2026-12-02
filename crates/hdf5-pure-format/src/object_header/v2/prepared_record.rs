@@ -18,7 +18,7 @@ use crate::datatype;
 use crate::error::FormatError;
 use crate::filter_pipeline;
 use crate::group_info::GroupInfo;
-use crate::link::PreparedLink;
+use crate::link;
 use crate::link::info::LinkInfoMessage;
 use crate::message_flags::MessageFlags;
 use crate::message_type::MessageType;
@@ -42,7 +42,7 @@ impl MessageBody for LinkInfoMessage {
     const MESSAGE_TYPE: MessageType = MessageType::LINK_INFO;
 }
 
-impl MessageBody for PreparedLink<'_> {
+impl MessageBody for link::write::Link<'_> {
     const MESSAGE_TYPE: MessageType = MessageType::LINK;
 }
 
@@ -346,7 +346,7 @@ impl<B: Encode<Error: Into<FormatError>>> HeaderMessage<B> {
     }
 }
 
-impl HeaderMessage<PreparedLink<'_>> {
+impl HeaderMessage<link::write::Link<'_>> {
     /// Returns the hard-link address range relative to the start of the header message.
     ///
     /// The address offset includes the retained prefix length. Returns [`None`] for a

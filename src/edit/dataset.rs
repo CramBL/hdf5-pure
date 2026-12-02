@@ -18,7 +18,6 @@ use hdf5_pure_format::__private::DataspaceRecord;
 use hdf5_pure_format::__private::DenseAttrFixup;
 use hdf5_pure_format::__private::IndexSlots;
 use hdf5_pure_format::__private::LayoutVersion;
-use hdf5_pure_format::__private::PreparedLink;
 use hdf5_pure_format::__private::SlotOccupancy;
 use hdf5_pure_format::__private::read;
 use hdf5_pure_format::__private::write;
@@ -2204,7 +2203,7 @@ pub(super) fn flatten_dataset(
             widths,
         )?;
     }
-    let link = PreparedLink::hard(
+    let link = write::Link::hard(
         widths.offsets,
         name.as_str(),
         StoredAddress::new(0),

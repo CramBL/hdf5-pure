@@ -2,10 +2,10 @@ use std::cell::Cell;
 
 use hdf5_pure_core::__private::StoredAddressExt;
 use hdf5_pure_core::{FormatError, OffsetWidth, StoredAddress};
+use hdf5_pure_format::__private::write;
 use hdf5_pure_format::__private::{
     AttributeInfoMessage, GroupEstimates, GroupInfo, GroupPhaseChange, LinkCreationOrderIndex,
     LinkInfoMessage, MessageFlags, MessageRecordLayout, ObjectHeaderPrefix, ObjectHeaderWriter,
-    PreparedLink,
 };
 use hdf5_pure_format::CharacterSet;
 use hdf5_pure_format::MessageType;
@@ -272,7 +272,7 @@ fn group_header_records_match_independent_bytes_in_wire_order(
         ObjectHeaderPrefix::with_layout(MessageRecordLayout::from_header_flags(flags.0)),
         &link_info,
         &group_info,
-        core::iter::once(PreparedLink::hard(
+        core::iter::once(write::Link::hard(
             OffsetWidth::Four,
             "child",
             StoredAddress::new(0x4321),
@@ -354,7 +354,7 @@ fn a_group_header_rejects_inline_links_with_dense_storage() {
     FormatError::InvalidLinkName("broken".into()),
 )]
 fn group_writer_stops_consuming_links_at_the_first_error(
-    #[case] bad_link: Result<PreparedLink<'static>, FormatError>,
+    #[case] bad_link: Result<write::Link<'static>, FormatError>,
     #[case] expected: FormatError,
 ) {
     let info = LinkInfoMessage::compact(OffsetWidth::Four, None, false);
@@ -434,8 +434,8 @@ fn ordinary_writer_accepts_raw_records_rejected_as_group_supplemental_records(
     assert_eq!(ordinary.serialize().unwrap(), expected);
 }
 
-fn hard_link(offset_width: OffsetWidth) -> PreparedLink<'static> {
-    PreparedLink::hard(
+fn hard_link(offset_width: OffsetWidth) -> write::Link<'static> {
+    write::Link::hard(
         offset_width,
         "child",
         StoredAddress::new(0x4321),

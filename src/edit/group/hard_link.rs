@@ -2,8 +2,8 @@
 
 use core::ops::Range;
 
-use hdf5_pure_format::__private::write::HeaderMessage;
-use hdf5_pure_format::__private::{MessageFlags, MessageRecordLayout, PreparedLink};
+use hdf5_pure_format::__private::write::{self, HeaderMessage};
+use hdf5_pure_format::__private::{MessageFlags, MessageRecordLayout};
 
 use crate::address::StoredAddress;
 use crate::address::StoredAddressExt;
@@ -37,7 +37,7 @@ impl PreparedHardLinkRecord {
     /// Returns [`Error::EditUnsupported`] if the encoded body exceeds
     /// [`crate::error::OBJECT_HEADER_MESSAGE_MAX`]. Returns [`Error::Format`] with
     /// [`FormatError::Internal`] if the header message has no target address range. Propagates
-    /// errors from [`PreparedLink::hard`] and [owned message encoding].
+    /// errors from [`write::Link::hard`] and [owned message encoding].
     ///
     /// [owned message encoding]: hdf5_pure_format::__private::write::HeaderMessage::to_bytes
     pub(in crate::edit) fn new(
@@ -46,7 +46,7 @@ impl PreparedHardLinkRecord {
         name: LinkNameBuf,
         creation_order: Option<u64>,
     ) -> Result<Self, Error> {
-        let link = PreparedLink::hard(
+        let link = write::Link::hard(
             offsets,
             name.as_str(),
             StoredAddress::ZERO,

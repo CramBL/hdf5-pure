@@ -19,7 +19,6 @@ use crate::convert::Narrow;
 use crate::datatype::CharacterSet;
 use crate::error::FormatError;
 use crate::link::LinkMessage;
-use crate::link::PreparedLink;
 use crate::link::StoredLink;
 use crate::link::info::{LinkCreationOrderIndex, LinkInfoMessage};
 use crate::link::write;
@@ -467,8 +466,8 @@ impl OwnedLink {
     /// # Errors
     ///
     /// Returns the address and body length errors of [`Self::encoded_len`].
-    pub fn prepare(&self, offset_width: OffsetWidth) -> Result<PreparedLink<'_>, LinkStorageError> {
-        Ok(PreparedLink::for_stored(self, offset_width)?)
+    pub fn prepare(&self, offset_width: OffsetWidth) -> Result<write::Link<'_>, LinkStorageError> {
+        Ok(write::Link::for_stored(self, offset_width)?)
     }
 
     fn from_fields(
