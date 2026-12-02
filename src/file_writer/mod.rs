@@ -2540,7 +2540,7 @@ impl FileWriter {
             return Ok(());
         }
 
-        let mut ds_layouts: Vec<DsLayout<'_>> = Vec::new();
+        let mut ds_layouts: Vec<DsLayout<'_>> = Vec::with_capacity(all_ds.len());
         for (i, d) in all_ds.iter_mut().enumerate() {
             if is_chunked[i] {
                 let span = ds_data_measures[i]
