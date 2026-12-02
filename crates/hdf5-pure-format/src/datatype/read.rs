@@ -6,7 +6,7 @@ use core::num::NonZeroU32;
 
 use hdf5_pure_core::__private;
 use hdf5_pure_core::{
-    CompoundMember, Datatype, DatatypeMemberName, VariableLengthStringType, VariableLengthType,
+    CompoundMember, DatatypeMemberName, VariableLengthStringType, VariableLengthType,
 };
 
 use super::header::{Context, Header};
@@ -23,15 +23,15 @@ use crate::width::OffsetWidth;
 
 /// A semantic datatype with its stored element size and inferred descriptor widths.
 #[derive(Debug)]
-pub struct DecodedDatatype {
-    datatype: Datatype,
+pub struct Datatype {
+    datatype: hdf5_pure_core::Datatype,
     /// The size in bytes of one stored element.
     stored_size: NonZeroU32,
     /// The offset widths inferred from variable-length descriptors in the description.
     offsets: __private::DatatypeOffsets,
 }
 
-impl DecodedDatatype {
+impl Datatype {
     /// Parses the first datatype description in `data` and returns it with the number of bytes read.
     ///
     /// Reads each complete eight-byte header before checking its version or class. Checks version
@@ -60,7 +60,7 @@ impl DecodedDatatype {
     /// any complex datatype's floating-point parent.
     ///
     /// Reads an opaque tag's complete recorded property and copies its logical bytes into
-    /// [`Datatype::Opaque`]. Reads a zero-length property as an absent tag and strips the first NUL
+    /// [`hdf5_pure_core::Datatype::Opaque`]. Reads a zero-length property as an absent tag and strips the first NUL
     /// and its zero padding from a tagged property. Also accepts aligned properties filled entirely
     /// by tag bytes. `H5O__dtype_encode_helper` writes that form for tags whose logical length is a
     /// multiple of eight (`H5Odtype.c`, HDF5 2.2.0).
@@ -130,10 +130,11 @@ impl DecodedDatatype {
     /// # Examples
     ///
     /// ```
-    /// use hdf5_pure_format::{__private::DecodedDatatype, FormatError, OffsetWidth};
+    /// use hdf5_pure_format::__private::read;
+    /// use hdf5_pure_format::{FormatError, OffsetWidth};
     ///
     /// let record = [0x15, 0, 0, 0, 3, 0, 0, 0, 0xaa];
-    /// let (decoded, consumed) = DecodedDatatype::parse_prefix(&record)?;
+    /// let (decoded, consumed) = read::Datatype::parse_prefix(&record)?;
     /// assert_eq!(decoded.element_size_at(OffsetWidth::Four)?.get(), 3);
     /// assert_eq!(&record[consumed..], &[0xaa]);
     /// # Ok::<(), FormatError>(())
@@ -155,7 +156,7 @@ impl DecodedDatatype {
     }
 
     /// Borrows the semantic datatype for inspection.
-    pub fn datatype(&self) -> &Datatype {
+    pub fn datatype(&self) -> &hdf5_pure_core::Datatype {
         &self.datatype
     }
 
@@ -178,12 +179,12 @@ impl DecodedDatatype {
     }
 
     /// Returns the semantic datatype, discarding the separate stored layout.
-    pub fn into_datatype(self) -> Datatype {
+    pub fn into_datatype(self) -> hdf5_pure_core::Datatype {
         self.datatype
     }
 }
 
-impl DecodePrefix<'_> for DecodedDatatype {
+impl DecodePrefix<'_> for Datatype {
     type Context = ();
     type Error = FormatError;
 
@@ -194,7 +195,7 @@ impl DecodePrefix<'_> for DecodedDatatype {
     }
 }
 
-impl DecodeFrame<'_> for DecodedDatatype {
+impl DecodeFrame<'_> for Datatype {
     type Context = ();
     type Error = FormatError;
 
@@ -203,17 +204,17 @@ impl DecodeFrame<'_> for DecodedDatatype {
     }
 }
 
-impl Sealed for DecodedDatatype {}
+impl Sealed for Datatype {}
 
 /// Parses the next datatype and retains its stored element size.
 ///
 /// # Errors
 ///
-/// Returns the errors of [`DecodedDatatype::parse_prefix`].
+/// Returns the errors of [`Datatype::parse_prefix`].
 fn parse_datatype_at(
     cursor: &mut ByteCursor<'_>,
     depth: MessageDepth,
-) -> Result<DecodedDatatype, FormatError> {
+) -> Result<Datatype, FormatError> {
     let header = Header::parse(cursor, Context::Description)?;
     let size = header.size;
     let mut offsets = __private::DatatypeOffsets::default();
@@ -236,7 +237,7 @@ fn parse_datatype_at(
                     offset,
                     shape,
                 } = compound.member(cursor)?;
-                let DecodedDatatype {
+                let Datatype {
                     datatype,
                     stored_size,
                     offsets: field_offsets,
@@ -264,18 +265,18 @@ fn parse_datatype_at(
                 )?;
                 offsets.include_field(field_offsets);
             }
-            Datatype::Compound { size, members }
+            hdf5_pure_core::Datatype::Compound { size, members }
         }
         Layout::Reference => references::decode_reference(&header)?,
         Layout::Enumeration(enumeration) => {
-            let DecodedDatatype {
+            let Datatype {
                 datatype: base_type,
                 stored_size: base_size,
                 offsets: base_offsets,
             } = parse_nested_datatype(cursor, depth)?;
             let members = enumeration.members(cursor, size, base_size)?;
             offsets = base_offsets.in_enumeration();
-            Datatype::Enumeration(__private::enumeration_from_stored_parts(
+            hdf5_pure_core::Datatype::Enumeration(__private::enumeration_from_stored_parts(
                 base_type,
                 base_size,
                 base_offsets,
@@ -291,14 +292,14 @@ fn parse_datatype_at(
                     VariableLengthStringType::with_base_type(padding, charset, base.datatype)?,
                 ),
             };
-            Datatype::VariableLength(kind)
+            hdf5_pure_core::Datatype::VariableLength(kind)
         }
         Layout::Array(array) => {
             let dimensions = array.dimensions(cursor)?;
             let base = parse_nested_datatype(cursor, depth)?;
             let stored_size = decode::array_size(size, base.stored_size, &dimensions)?;
-            return Ok(DecodedDatatype {
-                datatype: Datatype::Array {
+            return Ok(Datatype {
+                datatype: hdf5_pure_core::Datatype::Array {
                     base_type: Box::new(base.datatype),
                     dimensions,
                 },
@@ -308,10 +309,10 @@ fn parse_datatype_at(
         }
         Layout::Complex(complex) => {
             let (datatype, _) = complex.component(cursor, depth)?;
-            Datatype::Complex(datatype)
+            hdf5_pure_core::Datatype::Complex(datatype)
         }
     };
-    Ok(DecodedDatatype {
+    Ok(Datatype {
         datatype,
         stored_size: stored_size::positive_size(header.class.code(), size)?,
         offsets,
@@ -325,11 +326,11 @@ fn parse_datatype_at(
 ///
 /// # Errors
 ///
-/// Returns the errors of [`DecodedDatatype::parse_prefix`].
+/// Returns the errors of [`Datatype::parse_prefix`].
 fn parse_nested_datatype(
     cursor: &mut ByteCursor<'_>,
     parent_depth: MessageDepth,
-) -> Result<DecodedDatatype, FormatError> {
+) -> Result<Datatype, FormatError> {
     let depth = parent_depth.child()?;
     let mut nested = *cursor;
     let decoded = parse_datatype_at(&mut nested, depth)?;

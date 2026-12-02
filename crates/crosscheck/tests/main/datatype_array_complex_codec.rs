@@ -7,7 +7,7 @@ use hdf5_pure_core::{
     Datatype, DatatypeByteOrder, FloatingPointType, MessageType, VariableLengthType,
 };
 use hdf5_pure_format::__private as format;
-use hdf5_pure_format::__private::DecodedDatatype;
+use hdf5_pure_format::__private::read;
 use hdf5_pure_format::__private::{
     AccessMode, DatatypeMessage, DatatypeProperties, DatatypeVersion, FormatWidths, ObjectHeader,
     OffsetWidth,
@@ -136,7 +136,7 @@ fn assert_native(
         .unwrap()
         .data;
     let (message, consumed) = DatatypeMessage::parse_prefix(bytes).unwrap();
-    let (decoded, bytes_read) = DecodedDatatype::parse_prefix(bytes).unwrap();
+    let (decoded, bytes_read) = read::Datatype::parse_prefix(bytes).unwrap();
     assert_eq!(
         (decoded.into_datatype(), bytes_read),
         (message.to_datatype().unwrap(), consumed)

@@ -2,5 +2,6 @@
 
 pub use crate::chunk_record::write::ChunkElement;
 pub use crate::data_layout::write::DataLayout;
+pub use crate::datatype::write::Datatype;
 pub use crate::object_header::v2::HeaderMessage;
 pub use crate::object_header::v2::HeaderMessageRef;

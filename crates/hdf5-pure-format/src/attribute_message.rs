@@ -19,10 +19,7 @@ use crate::bytes::{ByteCursor, UnexpectedEof};
 use crate::codec::{DecodeFrame, DecodePrefix, Encode, Parsed, Sealed};
 use crate::convert::Narrow;
 use crate::dataspace::{Dataspace, DataspaceRecord, PreparedDataspace};
-use crate::datatype;
-use crate::datatype::CharacterSet;
-use crate::datatype::message::PreparedDatatype;
-use crate::datatype::{Datatype, DecodedDatatype};
+use crate::datatype::{self, CharacterSet, Datatype};
 use crate::error::FormatError;
 use crate::message_type::MessageType;
 use crate::shared_message::DatatypeLocation;
@@ -215,7 +212,7 @@ impl AttributeMessage {
     ///
     /// # Errors
     ///
-    /// Returns the errors of [`PreparedDatatype::new`] for an inline datatype, or
+    /// Returns the errors of [`datatype::write::Datatype::new`] for an inline datatype, or
     /// [`FormatError::AddressTooLarge`] or [`FormatError::DefinedAddressIsUndefined`] for a
     /// committed datatype address that exceeds the range of the offset width or equals its
     /// undefined marker.
@@ -322,11 +319,12 @@ impl AttributeMessage {
     fn prepare_datatype(
         &self,
         offset_width: OffsetWidth,
-    ) -> Result<PreparedField<PreparedDatatype<'_>>, FormatError> {
+    ) -> Result<PreparedField<datatype::write::Datatype<'_>>, FormatError> {
         Ok(match self.datatype_location {
-            DatatypeLocation::Inline => {
-                PreparedField::Inline(PreparedDatatype::new(&self.datatype, offset_width)?)
-            }
+            DatatypeLocation::Inline => PreparedField::Inline(datatype::write::Datatype::new(
+                &self.datatype,
+                offset_width,
+            )?),
             DatatypeLocation::Committed(address) => PreparedField::Shared(
                 PreparedSharedReference::object_header(offset_width, address)?,
             ),
@@ -335,7 +333,7 @@ impl AttributeMessage {
 
     fn prepare_body<'a>(
         &'a self,
-        datatype: PreparedField<PreparedDatatype<'a>>,
+        datatype: PreparedField<datatype::write::Datatype<'a>>,
         widths: FormatWidths,
         version: Version,
     ) -> Result<PreparedAttributeBody<'a>, FormatError> {
@@ -726,7 +724,7 @@ pub struct PreparedAttributeBody<'a> {
     datatype_size: u16,
     dataspace_size: u16,
     charset: CharacterSet,
-    datatype: PreparedField<PreparedDatatype<'a>>,
+    datatype: PreparedField<datatype::write::Datatype<'a>>,
     dataspace: PreparedField<PreparedDataspace<'a>>,
     len: usize,
 }
@@ -736,7 +734,7 @@ impl<'a> PreparedAttributeBody<'a> {
     fn new(
         message: &'a AttributeMessage,
         version: Version,
-        datatype: PreparedField<PreparedDatatype<'a>>,
+        datatype: PreparedField<datatype::write::Datatype<'a>>,
         dataspace: PreparedField<PreparedDataspace<'a>>,
     ) -> Result<Self, FormatError> {
         if message.name.contains('\0') {
@@ -1152,7 +1150,7 @@ struct DecodedFields<'a> {
     name: Field<'a>,
     datatype: Field<'a>,
     dataspace: Field<'a>,
-    decoded: DecodedDatatype,
+    decoded: datatype::read::Datatype,
     datatype_location: DatatypeLocation,
 }
 
@@ -1161,7 +1159,7 @@ struct LeadingFields<'a> {
     shared: SharedFields,
     name: Field<'a>,
     datatype: Field<'a>,
-    decoded: DecodedDatatype,
+    decoded: datatype::read::Datatype,
     datatype_location: DatatypeLocation,
 }
 
@@ -1278,17 +1276,19 @@ impl SharedFields {
         field: &[u8],
         widths: FormatWidths,
         resolver: &dyn SharedResolver,
-    ) -> Result<(DecodedDatatype, DatatypeLocation), FormatError> {
+    ) -> Result<(datatype::read::Datatype, DatatypeLocation), FormatError> {
         if !self.datatype() {
             return Ok((
-                DecodedDatatype::decode_frame(field, ())?,
+                datatype::read::Datatype::decode_frame(field, ())?,
                 DatatypeLocation::Inline,
             ));
         }
         let reference = SharedMessageRef::decode_frame(field, widths)?;
         let body = resolver.resolve(&reference, MessageType::DATATYPE)?;
         Ok((
-            body.as_body().decode::<DecodedDatatype>(())?.into_value(),
+            body.as_body()
+                .decode::<datatype::read::Datatype>(())?
+                .into_value(),
             // A shared datatype is either a committed object every user names, or one anonymous
             // copy in the file's shared-message heap. Only the first has an address and a path,
             // so a heap-stored one is reported as inline and written back spelled out.

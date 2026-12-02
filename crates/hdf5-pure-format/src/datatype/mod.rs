@@ -3,7 +3,6 @@
 pub(crate) use hdf5_pure_core::{CharacterSet, Datatype};
 
 pub use self::legacy_member::CompoundV1Shape;
-pub use self::read::DecodedDatatype;
 pub use self::references::{
     class_may_hold_object_address, datatype_holds_file_address, datatype_holds_object_address,
 };

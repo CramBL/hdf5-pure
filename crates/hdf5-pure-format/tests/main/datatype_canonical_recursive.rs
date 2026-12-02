@@ -4,7 +4,7 @@ use hdf5_pure_core::{
     VariableLengthType,
 };
 use hdf5_pure_format::__private as format;
-use hdf5_pure_format::__private::DecodedDatatype;
+use hdf5_pure_format::__private::read;
 use hdf5_pure_format::__private::{
     DatatypeMessage, DatatypeMessageMember, DatatypeProperties, DatatypeVersion, OffsetWidth,
 };
@@ -105,7 +105,7 @@ fn prepared_nested_array_datatype_checks_capacity_before_writing(
 }
 
 fn assert_prepared_capacity(datatype: &Datatype, width: OffsetWidth, expected: &[u8]) {
-    let prepared = format::PreparedDatatype::new(datatype, width).unwrap();
+    let prepared = format::write::Datatype::new(datatype, width).unwrap();
     assert_eq!(prepared.encoded_size(), expected.len());
     assert_eq!(prepared.to_bytes(), expected);
 
@@ -160,7 +160,7 @@ fn compound_member_bounds_error_precedes_an_invalid_opaque_tag(
         )],
     };
     assert_eq!(
-        format::PreparedDatatype::new(&datatype, OffsetWidth::Eight).unwrap_err(),
+        format::write::Datatype::new(&datatype, OffsetWidth::Eight).unwrap_err(),
         expected,
     );
 }
@@ -180,7 +180,7 @@ fn sequence_member_bounds_error_precedes_an_invalid_base() {
         )],
     };
     assert_eq!(
-        format::PreparedDatatype::new(&datatype, OffsetWidth::Two).unwrap_err(),
+        format::write::Datatype::new(&datatype, OffsetWidth::Two).unwrap_err(),
         FormatError::CompoundFieldOutOfBounds {
             name: DatatypeMemberName::from(c"sequence"),
             offset: 0,
@@ -220,7 +220,7 @@ fn array_member_size_and_bounds_errors_precede_an_invalid_base(
         )],
     };
     assert_eq!(
-        format::PreparedDatatype::new(&datatype, OffsetWidth::Eight).unwrap_err(),
+        format::write::Datatype::new(&datatype, OffsetWidth::Eight).unwrap_err(),
         expected,
     );
 }
@@ -344,7 +344,7 @@ fn enumeration_values_keep_the_width_of_the_decoded_parent(
         }],
     );
 
-    let (decoded, consumed) = DecodedDatatype::parse_prefix(&bytes).unwrap();
+    let (decoded, consumed) = read::Datatype::parse_prefix(&bytes).unwrap();
     let datatype = decoded.into_datatype();
     let (retained, retained_consumed) = DatatypeMessage::parse_prefix(&bytes).unwrap();
     assert_eq!(consumed, bytes.len());
@@ -355,7 +355,7 @@ fn enumeration_values_keep_the_width_of_the_decoded_parent(
     };
     assert_eq!(
         enumeration.base_type(),
-        &DecodedDatatype::from_record(&base).unwrap().into_datatype()
+        &read::Datatype::from_record(&base).unwrap().into_datatype()
     );
     assert_eq!(enumeration.size().get(), size);
     assert_eq!(
@@ -374,7 +374,7 @@ fn enumeration_values_keep_the_width_of_the_decoded_parent(
         let base_size = sequence.size(destination) * if array_parent { 2 } else { 1 };
         let expected = FormatError::EnumBaseSizeMismatch { size, base_size };
         assert_eq!(
-            format::PreparedDatatype::new(&datatype, destination).unwrap_err(),
+            format::write::Datatype::new(&datatype, destination).unwrap_err(),
             expected
         );
         assert_eq!(retained.stored_size(destination).unwrap_err(), expected);
@@ -591,7 +591,7 @@ fn a_compound_enumeration_without_descriptors_accepts_every_offset_width(
 fn an_array_of_compounds_can_change_descriptor_width_outside_an_enumeration() {
     let source = array_of_sequence_compounds(4, 8);
     let expected = array_of_sequence_compounds(8, 8);
-    let (decoded, consumed) = DecodedDatatype::parse_prefix(&source).unwrap();
+    let (decoded, consumed) = read::Datatype::parse_prefix(&source).unwrap();
     let datatype = decoded.into_datatype();
     assert_eq!(consumed, source.len());
     let (retained, consumed) = DatatypeMessage::parse_prefix(&source).unwrap();
@@ -628,7 +628,7 @@ fn array_of_sequence_compounds(first_offsets: usize, second_offsets: usize) -> V
 }
 
 fn parse_enumeration(bytes: &[u8]) -> (Datatype, DatatypeMessage) {
-    let (decoded, consumed) = DecodedDatatype::parse_prefix(bytes).unwrap();
+    let (decoded, consumed) = read::Datatype::parse_prefix(bytes).unwrap();
     let datatype = decoded.into_datatype();
     assert_eq!(consumed, bytes.len());
     let (retained, consumed) = DatatypeMessage::parse_prefix(bytes).unwrap();
@@ -644,7 +644,7 @@ fn assert_enum_destination_error(
     expected: FormatError,
 ) {
     assert_eq!(
-        format::PreparedDatatype::new(datatype, destination).unwrap_err(),
+        format::write::Datatype::new(datatype, destination).unwrap_err(),
         expected
     );
     assert_eq!(retained.stored_size(destination).unwrap_err(), expected);

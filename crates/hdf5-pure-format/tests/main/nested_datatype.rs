@@ -7,7 +7,7 @@ use hdf5_pure_core::FormatError;
 use hdf5_pure_core::ReferenceType;
 use hdf5_pure_format::__private as format;
 use hdf5_pure_format::__private::DecodePrefix;
-use hdf5_pure_format::__private::DecodedDatatype;
+use hdf5_pure_format::__private::read;
 use rstest::rstest;
 use test_util::dataspace;
 use test_util::datatype;
@@ -72,7 +72,7 @@ fn nested_reference_slots_preserve_member_and_array_order() {
     );
     let inner = datatype::array(3, [0; 3], 48, 1, &[2], &pair);
     let outer = datatype::array(3, [0; 3], 96, 1, &[2], &inner);
-    let (decoded, consumed) = DecodedDatatype::parse_prefix(&outer).unwrap();
+    let (decoded, consumed) = read::Datatype::parse_prefix(&outer).unwrap();
     let datatype = decoded.into_datatype();
     assert_eq!(consumed, outer.len());
 

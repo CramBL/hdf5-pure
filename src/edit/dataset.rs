@@ -15,11 +15,11 @@ use hdf5_pure_format::__private::ChunkRecord;
 use hdf5_pure_format::__private::ChunkedGeometry;
 use hdf5_pure_format::__private::DataLayoutInspection;
 use hdf5_pure_format::__private::DataspaceRecord;
-use hdf5_pure_format::__private::DecodedDatatype;
 use hdf5_pure_format::__private::IndexSlots;
 use hdf5_pure_format::__private::LayoutVersion;
 use hdf5_pure_format::__private::PreparedLink;
 use hdf5_pure_format::__private::SlotOccupancy;
+use hdf5_pure_format::__private::read;
 use hdf5_pure_format::__private::write;
 use hdf5_pure_format::__private::{DenseAttrFixup, PreparedDenseAttrs};
 use hdf5_pure_space::__private::AllocationClass;
@@ -317,7 +317,7 @@ impl WriteEngine {
             dataspace.ok_or(Error::EditUnsupported("dataset header has no dataspace"))?;
         let (lb, le) = layout.ok_or(Error::EditUnsupported("dataset header has no data layout"))?;
 
-        let disk_dt = DecodedDatatype::from_record(&region[dt_b..dt_e])?.into_datatype();
+        let disk_dt = read::Datatype::from_record(&region[dt_b..dt_e])?.into_datatype();
         if !overwrite_datatypes_match(&disk_dt, &fd.dt) {
             return Err(Error::EditUnsupported(
                 "write_dataset datatype does not match the on-disk dataset (overwrite, not retype)",
@@ -566,7 +566,7 @@ impl WriteEngine {
             "dataset header has no data layout",
         ))?;
 
-        let decoded = DecodedDatatype::from_record(&region[dt_b..dt_e])?;
+        let decoded = read::Datatype::from_record(&region[dt_b..dt_e])?;
         let record = DataspaceRecord::decode(dataspace.body_with_origin(), widths.lengths)?;
         let disk_ds = record.shape();
         let dl = match DataLayout::inspect_prefix(&region[lb..le], widths)? {

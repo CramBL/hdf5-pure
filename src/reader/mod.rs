@@ -13,12 +13,12 @@ use hdf5_pure_format::__private::BorrowedBody;
 use hdf5_pure_format::__private::DataLayoutBody;
 use hdf5_pure_format::__private::DataspaceRecord;
 use hdf5_pure_format::__private::DecodePrefix;
-use hdf5_pure_format::__private::DecodedDatatype;
 use hdf5_pure_format::__private::GroupInfo;
 use hdf5_pure_format::__private::GroupLinkStorage;
 use hdf5_pure_format::__private::LinkStorageError;
 use hdf5_pure_format::__private::ObjectHeaderVersion;
 use hdf5_pure_format::__private::OwnedLink;
+use hdf5_pure_format::__private::read;
 
 use hdf5_pure_core::__private::FileRange;
 use hdf5_pure_core::__private::MetadataBytesExt;
@@ -2072,11 +2072,11 @@ impl FileInner {
     ///
     /// Returns [`Error::MissingMessage`] if `header` has no Datatype message, and [`Error::Format`]
     /// if the message does not parse.
-    fn header_datatype(&self, header: &ObjectHeader) -> Result<DecodedDatatype, Error> {
+    fn header_datatype(&self, header: &ObjectHeader) -> Result<read::Datatype, Error> {
         Ok(self
             .message_body(find_message_body(header, MessageType::DATATYPE)?)?
             .as_body()
-            .decode::<DecodedDatatype>(())?
+            .decode::<read::Datatype>(())?
             .into_value())
     }
 

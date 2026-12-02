@@ -1,7 +1,7 @@
 use hdf5_pure_core::{
     CompoundMember, Datatype, DatatypeMemberName, FixedPointType, FormatError, VariableLengthType,
 };
-use hdf5_pure_format::__private::DecodedDatatype;
+use hdf5_pure_format::__private::read;
 use hdf5_pure_format::__private::{
     CompoundV1Member, CompoundV1Shape, DatatypeMessage, DatatypeMessageMember, DatatypeProperties,
     DatatypeVersion, OffsetWidth,
@@ -77,7 +77,7 @@ fn retained_version_one_compound_preserves_all_inline_array_extent_slots(
         )],
     };
     assert_eq!(message.to_datatype().unwrap(), expected);
-    let (decoded, bytes_read) = DecodedDatatype::parse_prefix(&bytes).unwrap();
+    let (decoded, bytes_read) = read::Datatype::parse_prefix(&bytes).unwrap();
     assert_eq!((decoded.into_datatype(), bytes_read), (expected, consumed));
 }
 
@@ -109,7 +109,7 @@ fn retained_version_one_scalar_preserves_inactive_extents() {
         )],
     };
     assert_eq!(message.to_datatype().unwrap(), projected);
-    let (decoded, bytes_read) = DecodedDatatype::parse_prefix(&bytes).unwrap();
+    let (decoded, bytes_read) = read::Datatype::parse_prefix(&bytes).unwrap();
     assert_eq!((decoded.into_datatype(), bytes_read), (projected, consumed));
 }
 
@@ -185,7 +185,7 @@ fn retained_version_two_compound_preserves_name_bytes_and_nested_versions() {
         ],
     };
     assert_eq!(expected.to_datatype().unwrap(), projected);
-    let (decoded, bytes_read) = DecodedDatatype::parse_prefix(&bytes).unwrap();
+    let (decoded, bytes_read) = read::Datatype::parse_prefix(&bytes).unwrap();
     assert_eq!((decoded.into_datatype(), bytes_read), (projected, length));
 }
 
@@ -203,7 +203,7 @@ fn datatype_parsers_reject_invalid_inline_array_fields(
     let byte = leaf::unsigned_byte(Version::One);
     let bytes = legacy_compound::raw_member(u32::MAX, 0, rank, permutation, extents, &byte);
     assert_eq!(DatatypeMessage::parse(&bytes).unwrap_err(), expected);
-    assert_eq!(DecodedDatatype::parse_prefix(&bytes).unwrap_err(), expected);
+    assert_eq!(read::Datatype::parse_prefix(&bytes).unwrap_err(), expected);
 }
 
 #[rstest]
@@ -214,13 +214,13 @@ fn retained_version_one_compound_rejects_nonzero_reserved_bytes(
     #[case] byte: u8,
 ) {
     let mut bytes = legacy_compound::array_member();
-    let (expected, expected_len) = DecodedDatatype::parse_prefix(&bytes).unwrap();
+    let (expected, expected_len) = read::Datatype::parse_prefix(&bytes).unwrap();
     bytes[offset] = byte;
     assert_eq!(
         DatatypeMessage::parse(&bytes).unwrap_err(),
         FormatError::InvalidCompoundV1ReservedByte { offset, byte }
     );
-    let (decoded, bytes_read) = DecodedDatatype::parse_prefix(&bytes).unwrap();
+    let (decoded, bytes_read) = read::Datatype::parse_prefix(&bytes).unwrap();
     assert_eq!(
         (decoded.datatype(), bytes_read),
         (expected.datatype(), expected_len)
@@ -292,7 +292,7 @@ fn compound_v1_parser_acquires_complete_fields_before_checking_their_values(
         },
     );
     assert_eq!(
-        DecodedDatatype::parse_prefix(&bytes[..available]).unwrap_err(),
+        read::Datatype::parse_prefix(&bytes[..available]).unwrap_err(),
         FormatError::UnexpectedEof {
             expected,
             available
@@ -312,7 +312,7 @@ fn datatype_parsers_report_nested_legacy_compound_eof_from_the_outer_description
         expected: body.len() + 1,
         available: body.len(),
     };
-    assert_eq!(DecodedDatatype::parse_prefix(&body).unwrap_err(), expected);
+    assert_eq!(read::Datatype::parse_prefix(&body).unwrap_err(), expected);
     assert_eq!(DatatypeMessage::parse(&body).unwrap_err(), expected);
 }
 

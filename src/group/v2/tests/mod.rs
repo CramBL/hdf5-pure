@@ -1,8 +1,8 @@
 use hdf5_pure_core::__private::ByteLength;
-use hdf5_pure_format::__private::DecodedDatatype;
 use hdf5_pure_format::__private::LinkCreationOrderIndex;
 use hdf5_pure_format::__private::ObjectHeaderPrefix;
 use hdf5_pure_format::__private::ObjectHeaderVersion;
+use hdf5_pure_format::__private::read;
 
 use ::test_util;
 use test_util::btree::v2 as btree_v2;
@@ -385,7 +385,7 @@ fn extract_dataset(
         .find(|m| m.msg_type == MessageType::DATA_LAYOUT)
         .unwrap()
         .data;
-    let dt = DecodedDatatype::from_record(dt_data)
+    let dt = read::Datatype::from_record(dt_data)
         .unwrap()
         .into_datatype();
     let ds = Dataspace::from_record(ds_data, widths.lengths).unwrap();

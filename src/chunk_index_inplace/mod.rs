@@ -21,7 +21,6 @@ use hdf5_pure_format::__private::ChunkedGeometry;
 use hdf5_pure_format::__private::DataBlockGeometry;
 use hdf5_pure_format::__private::DataLayoutInspection;
 use hdf5_pure_format::__private::DataspaceRecord;
-use hdf5_pure_format::__private::DecodedDatatype;
 use hdf5_pure_format::__private::EA_CLIENT_ID_UNFILTERED;
 use hdf5_pure_format::__private::ExtensibleArray;
 use hdf5_pure_format::__private::ExtensibleArrayBitGeometry;
@@ -42,6 +41,7 @@ use hdf5_pure_format::__private::ObjectHeaderRootChunk;
 use hdf5_pure_format::__private::PageElementCount;
 use hdf5_pure_format::__private::ParsedObjectHeaderPrefix;
 use hdf5_pure_format::__private::SuperBlockGeometry;
+use hdf5_pure_format::__private::read;
 use hdf5_pure_space::__private::{AllocationClass, Extent, FreeClass};
 
 #[cfg(test)]
@@ -797,7 +797,7 @@ impl Located {
             }
         }
         let dt_bytes = file.read_metadata_at(datatype_msg.data_off, datatype_msg.size)?;
-        let decoded = DecodedDatatype::from_record(&dt_bytes)?;
+        let decoded = read::Datatype::from_record(&dt_bytes)?;
         crate::file_writer::require_reference_width(widths, decoded.datatype())?;
         let element_size = decoded.element_size_at(widths.offsets)?;
         let datatype = decoded.into_datatype();

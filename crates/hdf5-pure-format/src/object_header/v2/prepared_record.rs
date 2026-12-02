@@ -12,9 +12,9 @@ use crate::attribute_info::AttributeInfoMessage;
 use crate::attribute_message::PreparedAttributeBody;
 use crate::bytes::UnexpectedEof;
 use crate::codec::{Encode, Sealed};
-use crate::data_layout::write;
+use crate::data_layout;
 use crate::dataspace::PreparedDataspace;
-use crate::datatype::message::PreparedDatatype;
+use crate::datatype;
 use crate::error::FormatError;
 use crate::filter_pipeline::PreparedFilterPipeline;
 use crate::group_info::GroupInfo;
@@ -66,11 +66,11 @@ impl MessageBody for PreparedDataspace<'_> {
     const MESSAGE_TYPE: MessageType = MessageType::DATASPACE;
 }
 
-impl MessageBody for PreparedDatatype<'_> {
+impl MessageBody for datatype::write::Datatype<'_> {
     const MESSAGE_TYPE: MessageType = MessageType::DATATYPE;
 }
 
-impl MessageBody for write::DataLayout<'_> {
+impl MessageBody for data_layout::write::DataLayout<'_> {
     const MESSAGE_TYPE: MessageType = MessageType::DATA_LAYOUT;
 }
 

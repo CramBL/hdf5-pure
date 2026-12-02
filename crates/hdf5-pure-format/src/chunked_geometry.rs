@@ -10,7 +10,7 @@ use core::num::{NonZeroU32, NonZeroUsize};
 use crate::convert::Narrow;
 use crate::data_layout::{DataLayout, read};
 use crate::dataspace::{Dataspace, DataspaceType};
-use crate::datatype::{self, DecodedDatatype};
+use crate::datatype::{self, read as datatype_read};
 use crate::width::OffsetWidth;
 use crate::{Datatype, FormatError, MaxExtent};
 
@@ -114,7 +114,7 @@ impl<'a> ChunkedGeometry<'a> {
     /// geometry and element-size errors of [`Self::from_chunked`].
     pub fn from_decoded(
         offsets: OffsetWidth,
-        datatype: &DecodedDatatype,
+        datatype: &datatype_read::Datatype,
         dataspace: &'a Dataspace,
         layout: &'a read::DataLayout,
     ) -> Result<Self, FormatError> {
@@ -136,10 +136,10 @@ impl<'a> ChunkedGeometry<'a> {
     /// `layout`'s element size differs from `datatype`'s stored size at `offsets`, or the chunk
     /// byte count exceeds [`u64::MAX`]. Returns [`FormatError::ValueTooLargeForPlatform`] if the
     /// element size exceeds [`usize::MAX`], and propagates [`FormatError::LengthTooLarge`] from
-    /// [`DecodedDatatype::element_size_at`].
+    /// [`datatype_read::Datatype::element_size_at`].
     pub fn from_chunked(
         offsets: OffsetWidth,
-        datatype: &DecodedDatatype,
+        datatype: &datatype_read::Datatype,
         dataspace: &'a Dataspace,
         layout: &'a read::ChunkedLayout,
     ) -> Result<Self, FormatError> {
@@ -411,9 +411,9 @@ mod tests {
         }
     }
 
-    fn decoded_datatype(datatype: &Datatype, offsets: OffsetWidth) -> DecodedDatatype {
+    fn decoded_datatype(datatype: &Datatype, offsets: OffsetWidth) -> datatype_read::Datatype {
         let bytes = datatype::serialize_datatype_with_offset_width(datatype, offsets).unwrap();
-        DecodedDatatype::decode_frame(&bytes, ()).unwrap()
+        datatype_read::Datatype::decode_frame(&bytes, ()).unwrap()
     }
 
     fn decoded_chunked_layout(dimensions: &[u64], widths: FormatWidths) -> read::DataLayout {
