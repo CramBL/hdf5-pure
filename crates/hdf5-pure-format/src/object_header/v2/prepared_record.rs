@@ -10,6 +10,7 @@ use core::ops::Range;
 
 use crate::attribute_info::AttributeInfoMessage;
 use crate::attribute_message;
+use crate::btree_k_values::BTreeKValues;
 use crate::bytes::UnexpectedEof;
 use crate::codec::{Encode, Sealed};
 use crate::data_layout;
@@ -77,6 +78,10 @@ impl MessageBody for datatype::write::Datatype<'_> {
 
 impl MessageBody for data_layout::write::DataLayout<'_> {
     const MESSAGE_TYPE: MessageType = MessageType::DATA_LAYOUT;
+}
+
+impl MessageBody for BTreeKValues {
+    const MESSAGE_TYPE: MessageType = MessageType::B_TREE_K_VALUES;
 }
 
 /// A message type whose record may hold a shared message reference in place of the message.
