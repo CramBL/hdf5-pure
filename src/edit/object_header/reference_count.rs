@@ -4,6 +4,7 @@ use core::ops::Range;
 
 use hdf5_pure_format::__private::ObjectReferenceCountIssue;
 use hdf5_pure_format::__private::ObjectReferenceCountMessage;
+use hdf5_pure_format::__private::write::HeaderMessage;
 
 use crate::error::FormatError;
 use crate::message_flags::MessageFlags;
@@ -97,15 +98,14 @@ impl HeaderCount<'_> {
                     )
                     .into());
                 }
-                let record = region
-                    .layout()
-                    .raw_message(
-                        MessageType::OBJECT_REFERENCE_COUNT,
-                        MessageFlags::NONE,
-                        0,
-                        &body,
-                    )?
-                    .to_bytes()?;
+                let record = HeaderMessage::raw(
+                    region.layout(),
+                    MessageFlags::NONE,
+                    0,
+                    MessageType::OBJECT_REFERENCE_COUNT,
+                    &body,
+                )?
+                .to_bytes()?;
                 region.bytes.splice(position..position, record);
             }
             CountPlace::Record(range) => {

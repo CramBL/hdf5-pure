@@ -1,9 +1,8 @@
 //! Version 2 object header prefixes, message records, and continuation blocks.
 //!
-//! [`MessageRecordLayout::message`] prepares a typed inline header message through
-//! [`MessageBody`]. [`MessageRecordLayout::raw_message`] borrows an encoded body, including a
-//! shared message reference. Write the returned [`HeaderMessage`] into a slice or append it to a
-//! buffer.
+//! [`HeaderMessage::new`] prepares a typed inline header message through [`MessageBody`].
+//! [`HeaderMessage::raw`] borrows an encoded body, including a shared message reference. Write the
+//! returned [`HeaderMessage`] into a slice or append it to a buffer.
 
 mod allocation;
 mod chunk;

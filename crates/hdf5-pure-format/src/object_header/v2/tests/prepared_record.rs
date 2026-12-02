@@ -75,9 +75,7 @@ fn message_writes_prepared_data_layout_into_bounded_slice() {
     ];
     let record_layout = MessageRecordLayout::PLAIN;
     for layout in layouts {
-        let by_ref = record_layout
-            .message(MessageFlags::CONSTANT, 0, &layout)
-            .unwrap();
+        let by_ref = HeaderMessage::new(record_layout, MessageFlags::CONSTANT, 0, &layout).unwrap();
         let expected_len = by_ref.encoded_size();
         assert_eq!(
             expected_len,
@@ -110,18 +108,21 @@ fn message_writes_prepared_data_layout_into_bounded_slice() {
             DecodedDataLayout::decode_frame(&layout.to_bytes(), widths).unwrap()
         );
 
-        let by_value = record_layout
-            .message(MessageFlags::CONSTANT, 0, layout)
-            .unwrap();
+        let by_value =
+            HeaderMessage::new(record_layout, MessageFlags::CONSTANT, 0, layout).unwrap();
         assert_eq!(by_value.to_bytes().unwrap(), &output[..expected_len]);
     }
 }
 
 fn failing_record(seen_len: &Cell<Option<usize>>) -> HeaderMessage<FailingBody<'_>> {
     let layout = MessageRecordLayout::from_header_flags(TRACKED);
-    layout
-        .message(MessageFlags::CONSTANT, 0x1234, FailingBody(seen_len))
-        .unwrap()
+    HeaderMessage::new(
+        layout,
+        MessageFlags::CONSTANT,
+        0x1234,
+        FailingBody(seen_len),
+    )
+    .unwrap()
 }
 
 struct FailingBody<'a>(&'a Cell<Option<usize>>);

@@ -1,6 +1,7 @@
 #![cfg(feature = "libhdf5")]
 
 use hdf5_pure::{File, MessageType, OffsetWidth};
+use hdf5_pure_format::__private::write::HeaderMessage;
 use hdf5_pure_format::__private::{
     AccessMode, GroupInfo, GroupPhaseChange, LinkInfoMessage, MessageFlags, MessageRecordLayout,
     ObjectHeader, ObjectHeaderPrefix,
@@ -26,18 +27,15 @@ fn native_reader_accepts_typed_and_raw_group_records(#[case] flags: HeaderFlags)
     let link = SymbolicLink::soft("alias", "/missing").build();
 
     let mut records = Vec::new();
-    layout
-        .message(MessageFlags::NONE, 0, link_info)
+    HeaderMessage::new(layout, MessageFlags::NONE, 0, link_info)
         .unwrap()
         .append_to(&mut records)
         .unwrap();
-    layout
-        .message(MessageFlags::NONE, 0, group_info)
+    HeaderMessage::new(layout, MessageFlags::NONE, 0, group_info)
         .unwrap()
         .append_to(&mut records)
         .unwrap();
-    layout
-        .raw_message(MessageType::LINK, MessageFlags::NONE, 0, &link)
+    HeaderMessage::raw(layout, MessageFlags::NONE, 0, MessageType::LINK, &link)
         .unwrap()
         .append_to(&mut records)
         .unwrap();

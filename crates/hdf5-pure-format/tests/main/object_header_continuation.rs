@@ -1,5 +1,6 @@
 use hdf5_pure_core::__private::BaseAddressExt;
 use hdf5_pure_core::BaseAddress;
+use hdf5_pure_format::__private::write::HeaderMessage;
 use hdf5_pure_format::__private::{
     AccessMode, BorrowedBody, FormatWidths, MessageFlags, MessageRecordLayout, ObjectHeader,
     ObjectHeaderContinuation,
@@ -69,16 +70,16 @@ fn a_record_retains_the_bytes_after_a_continuation_as_its_tail() {
     let mut message = Message::continuation(0, 0x489a_bcde, Widths::new(2, 4));
     message.data.extend_from_slice(&[0xa5, 0x5a, 0x37]);
     let layout = MessageRecordLayout::PLAIN;
-    let record = layout
-        .raw_message(
-            MessageType::OBJECT_HEADER_CONTINUATION,
-            MessageFlags::NONE,
-            0,
-            &message.data,
-        )
-        .unwrap()
-        .to_bytes()
-        .unwrap();
+    let record = HeaderMessage::raw(
+        layout,
+        MessageFlags::NONE,
+        0,
+        MessageType::OBJECT_HEADER_CONTINUATION,
+        &message.data,
+    )
+    .unwrap()
+    .to_bytes()
+    .unwrap();
     let record = layout.next_message(&record, 0).unwrap().unwrap();
 
     let continuation = ObjectHeaderContinuation::decode(

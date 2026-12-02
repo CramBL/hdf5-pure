@@ -1,5 +1,6 @@
 use hdf5_pure_core::__private::StoredAddressExt;
 use hdf5_pure_core::{LengthWidth, OffsetWidth, StoredAddress};
+use hdf5_pure_format::__private::write::HeaderMessage;
 use hdf5_pure_format::__private::{
     DecodePrefix, Encode, FormatWidths, MessageFlags, MessageRecordLayout, PreparedSharedReference,
     ShareableMessageType, SharedLocation, SharedMessageRef,
@@ -286,14 +287,14 @@ fn a_placed_reference_keeps_its_message_type_and_shared_flag(
         PreparedSharedReference::object_header(widths.offsets, StoredAddress::new(ADDRESS))
             .unwrap();
     let creation_index = 0x0102;
-    let record = MessageRecordLayout::from_header_flags(header_flags.0)
-        .shared_message(
-            message_type,
-            MessageFlags::CONSTANT,
-            creation_index,
-            reference,
-        )
-        .unwrap();
+    let record = HeaderMessage::shared(
+        MessageRecordLayout::from_header_flags(header_flags.0),
+        MessageFlags::CONSTANT,
+        creation_index,
+        message_type,
+        reference,
+    )
+    .unwrap();
     let body = Reference::ObjectHeader {
         version: 2,
         ref_type: COMMITTED,
@@ -312,10 +313,11 @@ fn a_placed_reference_keeps_its_message_type_and_shared_flag(
 
 #[test]
 fn shared_record_preparation_rejects_flags_that_forbid_sharing() {
-    let Err(error) = MessageRecordLayout::PLAIN.shared_message(
-        ShareableMessageType::Datatype,
+    let Err(error) = HeaderMessage::shared(
+        MessageRecordLayout::PLAIN,
         MessageFlags::CONSTANT | MessageFlags::FORBID_SHARING,
         0,
+        ShareableMessageType::Datatype,
         PreparedSharedReference::heap(HEAP_ID),
     ) else {
         panic!("expected the flags to forbid sharing");

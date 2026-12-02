@@ -5,6 +5,7 @@ use std::ops::Range;
 
 use hdf5_pure_core::__private::NonZeroByteLength;
 use hdf5_pure_format::__private::AttributeInspection;
+use hdf5_pure_format::__private::write::HeaderMessage;
 use hdf5_pure_format::__private::{AttributeContext, BorrowedBody};
 use hdf5_pure_format::__private::{
     DenseAttrBlockKind, DenseAttrFixup, DenseAttrPlan, MessageRecordLayout, PreparedDenseAttrs,
@@ -1236,7 +1237,8 @@ impl MeasuredAttribute {
             encoded_size: _,
             widths,
         } = self;
-        let record = layout.message(
+        let record = HeaderMessage::new(
+            layout,
             MessageFlags::NONE,
             creation_index,
             message.prepare(*widths)?,
@@ -1389,14 +1391,14 @@ fn prepare_compact_attrs(
                     fixups.push(CompactAttrFixup { range, collections });
                 }
             }
-            SlotAttribute::Stored { body, .. } => layout
-                .raw_message(
-                    MessageType::ATTRIBUTE,
-                    MessageFlags::NONE,
-                    creation_index,
-                    &body,
-                )?
-                .append_to(&mut records)?,
+            SlotAttribute::Stored { body, .. } => HeaderMessage::raw(
+                layout,
+                MessageFlags::NONE,
+                creation_index,
+                MessageType::ATTRIBUTE,
+                &body,
+            )?
+            .append_to(&mut records)?,
         }
     }
     let info = AttributeInfoMessage::compact(

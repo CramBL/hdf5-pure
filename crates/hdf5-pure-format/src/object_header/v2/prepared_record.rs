@@ -28,7 +28,7 @@ use crate::shared_message::PreparedSharedReference;
 /// An inline body whose type determines the object header message type.
 ///
 /// This trait is sealed. A caller can pass a supported body by value or by reference to
-/// [`MessageRecordLayout::message`].
+/// [`HeaderMessage::new`].
 pub trait MessageBody: Encode<Error: Into<FormatError>> {
     /// The message type to write in the record prefix.
     const MESSAGE_TYPE: MessageType;
@@ -74,165 +74,6 @@ impl MessageBody for PreparedDataLayout<'_> {
     const MESSAGE_TYPE: MessageType = MessageType::DATA_LAYOUT;
 }
 
-impl MessageRecordLayout {
-    /// Prepares an inline header message whose type comes from its body.
-    ///
-    /// The writer retains `flags` and includes `creation_index` when the layout tracks creation
-    /// order.
-    ///
-    /// # Errors
-    ///
-    /// Returns [`FormatError::ObjectHeaderMessageTooLarge`] if the body exceeds [`u16::MAX`]
-    /// bytes, or [`FormatError::SharedFlagForInlineMessage`] if [`MessageFlags::SHARED`] is set.
-    /// Checks the body length before the shared flag.
-    ///
-    /// # Examples
-    ///
-    /// Writes a Group Info header message into a slice with room for one extra byte.
-    ///
-    /// ```
-    /// use hdf5_pure_format::__private::{GroupInfo, MessageFlags, MessageRecordLayout};
-    /// use hdf5_pure_format::FormatError;
-    ///
-    /// let record = MessageRecordLayout::PLAIN.message(
-    ///     MessageFlags::CONSTANT,
-    ///     0,
-    ///     GroupInfo::DEFAULT,
-    /// )?;
-    /// let mut output = [0xa5; 7];
-    /// assert_eq!(record.write_into(&mut output)?, 6);
-    /// assert_eq!(output, [0x0a, 2, 0, 0x01, 0, 0, 0xa5]);
-    /// # Ok::<(), FormatError>(())
-    /// ```
-    pub fn message<B: MessageBody>(
-        self,
-        flags: MessageFlags,
-        creation_index: u16,
-        body: B,
-    ) -> Result<HeaderMessage<B>, FormatError> {
-        let message_type = const { RecordPrefix::type_byte(B::MESSAGE_TYPE) };
-        let prefix = RecordPrefix::new(
-            self,
-            message_type,
-            flags,
-            creation_index,
-            body.encoded_len(),
-        )?;
-        prefix.require_inline()?;
-        Ok(HeaderMessage { prefix, body })
-    }
-
-    /// Prepares a header message that borrows its already encoded body bytes.
-    ///
-    /// The writer retains the supplied message type, flags, and body, including unknown types
-    /// and shared message references. It includes the creation index when the layout tracks
-    /// creation order.
-    ///
-    /// # Errors
-    ///
-    /// Returns [`FormatError::ObjectHeaderMessageTypeTooLarge`] if the message type exceeds
-    /// [`u8::MAX`], or [`FormatError::ObjectHeaderMessageTooLarge`] if the body exceeds
-    /// [`u16::MAX`] bytes. Checks the type before the body length.
-    ///
-    /// # Examples
-    ///
-    /// Appends an existing header message with an unknown message type.
-    ///
-    /// ```
-    /// use hdf5_pure_format::__private::{MessageFlags, MessageRecordLayout};
-    /// use hdf5_pure_format::{FormatError, MessageType};
-    ///
-    /// let body = [0xaa, 0xbb];
-    /// let record = MessageRecordLayout::PLAIN.raw_message(
-    ///     MessageType::from_u16(0xff),
-    ///     MessageFlags::MARK_IF_UNKNOWN | MessageFlags::WAS_UNKNOWN,
-    ///     0,
-    ///     &body,
-    /// )?;
-    /// let mut output = vec![0xa5];
-    /// record.append_to(&mut output)?;
-    /// assert_eq!(output, [0xa5, 0xff, 2, 0, 0x30, 0xaa, 0xbb]);
-    /// # Ok::<(), FormatError>(())
-    /// ```
-    pub fn raw_message(
-        self,
-        message_type: MessageType,
-        flags: MessageFlags,
-        creation_index: u16,
-        body: &[u8],
-    ) -> Result<HeaderMessage<&[u8]>, FormatError> {
-        let prefix = RecordPrefix::new(
-            self,
-            RecordPrefix::checked_type_byte(message_type)?,
-            flags,
-            creation_index,
-            body.len(),
-        )?;
-        Ok(HeaderMessage { prefix, body })
-    }
-
-    /// Prepares a header message that holds `reference` in place of a message of type
-    /// `message_type`.
-    ///
-    /// Adds [`MessageFlags::SHARED`] to `flags`, and includes `creation_index` when the layout
-    /// tracks creation order.
-    ///
-    /// # Errors
-    ///
-    /// Returns [`FormatError::SharedMessageForbidsSharing`] if `flags` contains
-    /// [`MessageFlags::FORBID_SHARING`]. `H5O__chunk_deserialize` makes the same check
-    /// (`H5Ocache.c`, HDF5 2.2.0).
-    ///
-    /// # Examples
-    ///
-    /// Places a reference to a committed datatype in a header message with the constant flag.
-    ///
-    /// ```
-    /// use hdf5_pure_core::__private::StoredAddressExt;
-    /// use hdf5_pure_core::{FormatError, OffsetWidth, StoredAddress};
-    /// use hdf5_pure_format::__private::{
-    ///     MessageFlags, MessageRecordLayout, PreparedSharedReference, ShareableMessageType,
-    /// };
-    ///
-    /// let reference =
-    ///     PreparedSharedReference::object_header(OffsetWidth::Two, StoredAddress::new(0x1234))?;
-    /// let record = MessageRecordLayout::PLAIN.shared_message(
-    ///     ShareableMessageType::Datatype,
-    ///     MessageFlags::CONSTANT,
-    ///     0,
-    ///     reference,
-    /// )?;
-    /// assert_eq!(record.to_bytes()?, [0x03, 4, 0, 0x03, 2, 2, 0x34, 0x12]);
-    /// # Ok::<(), FormatError>(())
-    /// ```
-    pub fn shared_message(
-        self,
-        message_type: ShareableMessageType,
-        flags: MessageFlags,
-        creation_index: u16,
-        reference: PreparedSharedReference,
-    ) -> Result<HeaderMessage<PreparedSharedReference>, FormatError> {
-        let type_byte = message_type.type_byte();
-        if flags.contains(MessageFlags::FORBID_SHARING) {
-            return Err(FormatError::SharedMessageForbidsSharing {
-                message_type: u16::from(type_byte),
-                flags: flags.get(),
-            });
-        }
-        let prefix = RecordPrefix::new(
-            self,
-            type_byte,
-            flags | MessageFlags::SHARED,
-            creation_index,
-            reference.encoded_len(),
-        )?;
-        Ok(HeaderMessage {
-            prefix,
-            body: reference,
-        })
-    }
-}
-
 /// A message type whose record may hold a shared message reference in place of the message.
 // libhdf5 marks these message classes `H5O_SHARE_IS_SHARABLE` (`H5Osdspace.c`, `H5Odtype.c`,
 // `H5Ofill.c`, `H5Opline.c` and `H5Oattr.c`), and `H5O__chunk_deserialize` in `H5Ocache.c` rejects
@@ -262,14 +103,179 @@ impl ShareableMessageType {
 
 /// A version 2 object header message with a checked prefix and body length.
 ///
-/// Constructed by [`MessageRecordLayout::message`],
-/// [`MessageRecordLayout::raw_message`], or
-/// [`MessageRecordLayout::shared_message`]. Retains the selected prefix layout
-/// for sizing and writing.
+/// Constructed by [`HeaderMessage::new`], [`HeaderMessage::raw`], or [`HeaderMessage::shared`].
+/// Retains the selected prefix layout for sizing and writing.
 #[derive(Debug)]
 pub struct HeaderMessage<B> {
     prefix: RecordPrefix,
     body: B,
+}
+
+impl<B: MessageBody> HeaderMessage<B> {
+    /// Prepares an inline header message whose type comes from its body.
+    ///
+    /// Retains `flags` and includes `creation_index` when `layout` tracks creation order.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`FormatError::ObjectHeaderMessageTooLarge`] if the body exceeds [`u16::MAX`]
+    /// bytes, or [`FormatError::SharedFlagForInlineMessage`] if [`MessageFlags::SHARED`] is set.
+    /// Checks the body length before the shared flag.
+    ///
+    /// # Examples
+    ///
+    /// Writes a Group Info header message into a slice with room for one extra byte.
+    ///
+    /// ```
+    /// use hdf5_pure_format::__private::write::HeaderMessage;
+    /// use hdf5_pure_format::__private::{GroupInfo, MessageFlags, MessageRecordLayout};
+    /// use hdf5_pure_format::FormatError;
+    ///
+    /// let record = HeaderMessage::new(
+    ///     MessageRecordLayout::PLAIN,
+    ///     MessageFlags::CONSTANT,
+    ///     0,
+    ///     GroupInfo::DEFAULT,
+    /// )?;
+    /// let mut output = [0xa5; 7];
+    /// assert_eq!(record.write_into(&mut output)?, 6);
+    /// assert_eq!(output, [0x0a, 2, 0, 0x01, 0, 0, 0xa5]);
+    /// # Ok::<(), FormatError>(())
+    /// ```
+    pub fn new(
+        layout: MessageRecordLayout,
+        flags: MessageFlags,
+        creation_index: u16,
+        body: B,
+    ) -> Result<Self, FormatError> {
+        let message_type = const { RecordPrefix::type_byte(B::MESSAGE_TYPE) };
+        let prefix = RecordPrefix::new(
+            layout,
+            message_type,
+            flags,
+            creation_index,
+            body.encoded_len(),
+        )?;
+        prefix.require_inline()?;
+        Ok(Self { prefix, body })
+    }
+}
+
+impl<'a> HeaderMessage<&'a [u8]> {
+    /// Prepares a header message that borrows its already encoded body bytes.
+    ///
+    /// Retains `message_type`, `flags`, and `body`, including unknown types and shared message
+    /// references. Includes `creation_index` when `layout` tracks creation order.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`FormatError::ObjectHeaderMessageTypeTooLarge`] if the message type exceeds
+    /// [`u8::MAX`], or [`FormatError::ObjectHeaderMessageTooLarge`] if the body exceeds
+    /// [`u16::MAX`] bytes. Checks the type before the body length.
+    ///
+    /// # Examples
+    ///
+    /// Appends an existing header message with an unknown message type.
+    ///
+    /// ```
+    /// use hdf5_pure_format::__private::write::HeaderMessage;
+    /// use hdf5_pure_format::__private::{MessageFlags, MessageRecordLayout};
+    /// use hdf5_pure_format::{FormatError, MessageType};
+    ///
+    /// let body = [0xaa, 0xbb];
+    /// let record = HeaderMessage::raw(
+    ///     MessageRecordLayout::PLAIN,
+    ///     MessageFlags::MARK_IF_UNKNOWN | MessageFlags::WAS_UNKNOWN,
+    ///     0,
+    ///     MessageType::from_u16(0xff),
+    ///     &body,
+    /// )?;
+    /// let mut output = vec![0xa5];
+    /// record.append_to(&mut output)?;
+    /// assert_eq!(output, [0xa5, 0xff, 2, 0, 0x30, 0xaa, 0xbb]);
+    /// # Ok::<(), FormatError>(())
+    /// ```
+    pub fn raw(
+        layout: MessageRecordLayout,
+        flags: MessageFlags,
+        creation_index: u16,
+        message_type: MessageType,
+        body: &'a [u8],
+    ) -> Result<Self, FormatError> {
+        let prefix = RecordPrefix::new(
+            layout,
+            RecordPrefix::checked_type_byte(message_type)?,
+            flags,
+            creation_index,
+            body.len(),
+        )?;
+        Ok(Self { prefix, body })
+    }
+}
+
+impl HeaderMessage<PreparedSharedReference> {
+    /// Prepares a header message that holds `reference` in place of a message of type
+    /// `message_type`.
+    ///
+    /// Adds [`MessageFlags::SHARED`] to `flags`, and includes `creation_index` when `layout` tracks
+    /// creation order.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`FormatError::SharedMessageForbidsSharing`] if `flags` contains
+    /// [`MessageFlags::FORBID_SHARING`]. `H5O__chunk_deserialize` makes the same check
+    /// (`H5Ocache.c`, HDF5 2.2.0).
+    ///
+    /// # Examples
+    ///
+    /// Places a reference to a committed datatype in a header message with the constant flag.
+    ///
+    /// ```
+    /// use hdf5_pure_core::__private::StoredAddressExt;
+    /// use hdf5_pure_core::{FormatError, OffsetWidth, StoredAddress};
+    /// use hdf5_pure_format::__private::write::HeaderMessage;
+    /// use hdf5_pure_format::__private::{
+    ///     MessageFlags, MessageRecordLayout, PreparedSharedReference, ShareableMessageType,
+    /// };
+    ///
+    /// let reference =
+    ///     PreparedSharedReference::object_header(OffsetWidth::Two, StoredAddress::new(0x1234))?;
+    /// let record = HeaderMessage::shared(
+    ///     MessageRecordLayout::PLAIN,
+    ///     MessageFlags::CONSTANT,
+    ///     0,
+    ///     ShareableMessageType::Datatype,
+    ///     reference,
+    /// )?;
+    /// assert_eq!(record.to_bytes()?, [0x03, 4, 0, 0x03, 2, 2, 0x34, 0x12]);
+    /// # Ok::<(), FormatError>(())
+    /// ```
+    pub fn shared(
+        layout: MessageRecordLayout,
+        flags: MessageFlags,
+        creation_index: u16,
+        message_type: ShareableMessageType,
+        reference: PreparedSharedReference,
+    ) -> Result<Self, FormatError> {
+        let type_byte = message_type.type_byte();
+        if flags.contains(MessageFlags::FORBID_SHARING) {
+            return Err(FormatError::SharedMessageForbidsSharing {
+                message_type: u16::from(type_byte),
+                flags: flags.get(),
+            });
+        }
+        let prefix = RecordPrefix::new(
+            layout,
+            type_byte,
+            flags | MessageFlags::SHARED,
+            creation_index,
+            reference.encoded_len(),
+        )?;
+        Ok(Self {
+            prefix,
+            body: reference,
+        })
+    }
 }
 
 impl<B> HeaderMessage<B> {

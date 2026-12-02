@@ -2,6 +2,7 @@
 
 use core::ops::Range;
 
+use hdf5_pure_format::__private::write::HeaderMessage;
 use hdf5_pure_format::__private::{MessageFlags, MessageRecordLayout, PreparedLink};
 
 use crate::address::StoredAddress;
@@ -52,14 +53,15 @@ impl PreparedHardLinkRecord {
             creation_order,
             CharacterSet::Ascii,
         )?;
-        let record = layout
-            .message(MessageFlags::NONE, 0, link)
-            .map_err(|error| match error {
-                FormatError::ObjectHeaderMessageTooLarge { .. } => Error::EditUnsupported(
-                    "a new hard link message exceeds the object-header message size limit",
-                ),
-                error => error.into(),
-            })?;
+        let record =
+            HeaderMessage::new(layout, MessageFlags::NONE, 0, link).map_err(
+                |error| match error {
+                    FormatError::ObjectHeaderMessageTooLarge { .. } => Error::EditUnsupported(
+                        "a new hard link message exceeds the object-header message size limit",
+                    ),
+                    error => error.into(),
+                },
+            )?;
         let target = record.hard_link_address_range().ok_or_else(|| {
             FormatError::Internal("a prepared hard link has no target address".into())
         })?;

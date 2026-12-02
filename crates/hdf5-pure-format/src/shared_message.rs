@@ -219,7 +219,7 @@ const VERSION_1_RESERVED_LEN: usize = 6;
 /// - [`object_header`](Self::object_header): version 2, with the object header address
 /// - [`heap`](Self::heap): version 3, with an 8-byte ID in the shared-message heap
 ///
-/// [`MessageRecordLayout::shared_message`][record] places a reference in an object header
+/// [`HeaderMessage::shared`][record] places a reference in an object header
 /// record with the shared flag. The reference is defined in "Data Object Header Messages" of the
 /// [format specification, version 4.0][spec].
 ///
@@ -236,7 +236,7 @@ const VERSION_1_RESERVED_LEN: usize = 6;
 /// # Ok::<(), FormatError>(())
 /// ```
 ///
-/// [record]: crate::object_header::MessageRecordLayout::shared_message
+/// [record]: crate::object_header::v2::HeaderMessage::shared
 /// [spec]: https://support.hdfgroup.org/documentation/hdf5/latest/_f_m_t4.html#subsec_fmt4_dataobject_hdr_msg
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct PreparedSharedReference(PreparedLocation);
