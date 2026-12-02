@@ -1,22 +1,24 @@
+//! Checked encoder for Fixed Array and Extensible Array chunk elements.
+
 use core::num::NonZeroU8;
 
-use super::element::{ChunkElement, ChunkElementEncoding, MAX_ELEMENT_LEN};
+use super::element::{self, ChunkElementEncoding, MAX_ELEMENT_LEN};
 use crate::bytes::UnexpectedEof;
 use crate::codec::{Encode, Sealed};
 use crate::error::FormatError;
 
-/// A checked [`ChunkElement`] serialized in a fixed-size inline buffer for [`Encode`].
+/// A checked [`element::ChunkElement`] serialized in a fixed-size inline buffer for [`Encode`].
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub struct PreparedChunkElement {
+pub struct ChunkElement {
     bytes: [u8; MAX_ELEMENT_LEN],
     length: NonZeroU8,
 }
 
-impl PreparedChunkElement {
+impl ChunkElement {
     /// Checks `element` against `encoding` and serializes its wire bytes.
     ///
-    /// An unallocated slot encodes the undefined address, followed by zero bytes for the size and
-    /// filter mask of a filtered index.
+    /// For [`element::ChunkElement::Unallocated`], writes the undefined address, followed by zero
+    /// bytes for the size and filter mask of a filtered index.
     ///
     /// # Errors
     ///
@@ -24,8 +26,11 @@ impl PreparedChunkElement {
     /// `encoding.offsets()`, [`FormatError::DefinedAddressIsUndefined`] if it equals the
     /// undefined address marker, or [`FormatError::LengthTooLarge`] if `encoding` is filtered
     /// and the chunk's stored size exceeds `encoding.chunk_size_len()`.
-    pub fn new(encoding: ChunkElementEncoding, element: ChunkElement) -> Result<Self, FormatError> {
-        if let ChunkElement::Occupied(record) = &element {
+    pub fn new(
+        encoding: ChunkElementEncoding,
+        element: element::ChunkElement,
+    ) -> Result<Self, FormatError> {
+        if let element::ChunkElement::Occupied(record) = &element {
             encoding.require_record_fits(record)?;
         }
         let mut prepared = Self {
@@ -46,7 +51,7 @@ impl PreparedChunkElement {
     }
 }
 
-impl Encode for PreparedChunkElement {
+impl Encode for ChunkElement {
     type Error = UnexpectedEof;
 
     fn encoded_len(&self) -> usize {
@@ -64,4 +69,4 @@ impl Encode for PreparedChunkElement {
     }
 }
 
-impl Sealed for PreparedChunkElement {}
+impl Sealed for ChunkElement {}

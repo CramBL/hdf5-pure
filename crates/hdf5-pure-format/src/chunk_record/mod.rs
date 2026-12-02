@@ -21,4 +21,3 @@ pub use self::element::{
     ChunkElement, ChunkElementContext, ChunkElementEncoding, ChunkElementSequence, ChunkRecord,
     IndexSlots,
 };
-pub use self::write::PreparedChunkElement;

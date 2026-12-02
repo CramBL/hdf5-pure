@@ -2,7 +2,7 @@ use hdf5_pure_core::__private::StoredAddressExt;
 use hdf5_pure_core::{FormatError, OffsetWidth, StoredAddress};
 use hdf5_pure_format::__private::{
     ChunkElement, ChunkElementContext, ChunkElementEncoding, ChunkRecord, DecodeFrame,
-    DecodePrefix, Encode, PreparedChunkElement,
+    DecodePrefix, Encode, write,
 };
 use rstest::rstest;
 
@@ -105,7 +105,7 @@ fn filtered_elements_round_trip_across_all_offset_and_size_widths(
     };
 
     for element in [ChunkElement::Occupied(record), ChunkElement::Unallocated] {
-        let prepared = PreparedChunkElement::new(encoding, element).unwrap();
+        let prepared = write::ChunkElement::new(encoding, element).unwrap();
         assert_eq!(prepared.encoded_len(), expected_stride);
 
         let mut output = vec![0x5c; expected_stride + 2];

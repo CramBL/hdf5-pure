@@ -2,7 +2,7 @@ use alloc::format;
 use alloc::vec::Vec;
 use core::num::NonZeroU8;
 
-use super::write::PreparedChunkElement;
+use super::write;
 use crate::address::DecodedStoredAddress;
 use crate::address::StoredAddress;
 #[cfg(test)]
@@ -293,8 +293,8 @@ impl ChunkElementEncoding {
     /// [`FormatError::DefinedAddressIsUndefined`] if it equals the undefined address marker, or
     /// [`FormatError::LengthTooLarge`] if the encoding is filtered and the chunk's stored size
     /// exceeds [`Self::chunk_size_len`].
-    pub fn prepare(self, element: ChunkElement) -> Result<PreparedChunkElement, FormatError> {
-        PreparedChunkElement::new(self, element)
+    pub fn prepare(self, element: ChunkElement) -> Result<write::ChunkElement, FormatError> {
+        write::ChunkElement::new(self, element)
     }
 
     /// Checks that `record` fits the address and chunk size widths of this encoding.
