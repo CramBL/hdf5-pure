@@ -13,7 +13,7 @@ use alloc::vec::Vec;
 
 pub use hdf5_pure_format::__private::AttributeMessage;
 use hdf5_pure_format::__private::BorrowedBody;
-use hdf5_pure_format::__private::{AttributeContext, DecodedAttribute};
+use hdf5_pure_format::__private::{AttributeContext, read};
 use hdf5_pure_format::__private::{BTREE_V2_ATTRIBUTE_CREATION_ORDER, BTREE_V2_ATTRIBUTE_NAME};
 use hdf5_pure_format::__private::{
     DenseAttributeRecord, DenseAttributeTarget, FractalHeapIdLayout,
@@ -535,13 +535,13 @@ pub(crate) fn visit_dense_attribute_messages_from_source(
 ///
 /// # Errors
 ///
-/// Returns the errors of [`BorrowedBody::decode`] for a [`DecodedAttribute`].
+/// Returns the errors of [`BorrowedBody::decode`] for a [`read::Attribute`].
 pub(crate) fn decode_attribute<'a>(
     body: BorrowedBody<'a>,
     context: AttributeContext<'a>,
 ) -> Result<AttributeMessage, FormatError> {
     Ok(body
-        .decode::<DecodedAttribute>(context)?
+        .decode::<read::Attribute>(context)?
         .into_value()
         .into_message())
 }

@@ -9,7 +9,7 @@ use alloc::vec::Vec;
 use core::ops::Range;
 
 use crate::attribute_info::AttributeInfoMessage;
-use crate::attribute_message::PreparedAttributeBody;
+use crate::attribute_message;
 use crate::bytes::UnexpectedEof;
 use crate::codec::{Encode, Sealed};
 use crate::data_layout;
@@ -58,7 +58,7 @@ impl MessageBody for AttributeInfoMessage {
     const MESSAGE_TYPE: MessageType = MessageType::ATTRIBUTE_INFO;
 }
 
-impl MessageBody for PreparedAttributeBody<'_> {
+impl MessageBody for attribute_message::write::AttributeBody<'_> {
     const MESSAGE_TYPE: MessageType = MessageType::ATTRIBUTE;
 }
 
@@ -361,7 +361,7 @@ impl HeaderMessage<PreparedLink<'_>> {
     }
 }
 
-impl HeaderMessage<PreparedAttributeBody<'_>> {
+impl HeaderMessage<attribute_message::write::AttributeBody<'_>> {
     /// Returns the range of the attribute's element bytes relative to the start of the header
     /// message.
     pub fn value_range(&self) -> Range<usize> {

@@ -1,5 +1,6 @@
 //! Checked, pre-sized HDF5 wire encoders.
 
+pub use crate::attribute_message::write::AttributeBody;
 pub use crate::chunk_record::write::ChunkElement;
 pub use crate::data_layout::write::DataLayout;
 pub use crate::dataspace::write::Dataspace;

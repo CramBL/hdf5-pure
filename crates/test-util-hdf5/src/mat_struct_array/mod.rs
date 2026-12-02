@@ -43,9 +43,9 @@ use hdf5_pure_core::__private::StoredAddressExt;
 use hdf5_pure_core::BaseAddress;
 use hdf5_pure_format::__private::AccessMode;
 use hdf5_pure_format::__private::AttributeContext;
-use hdf5_pure_format::__private::DecodedAttribute;
 use hdf5_pure_format::__private::FormatWidths;
 use hdf5_pure_format::__private::ObjectHeader;
+use hdf5_pure_format::__private::read;
 
 use crate::symbol_table;
 
@@ -337,7 +337,7 @@ impl<'a> Observation<'a> {
             .message_bodies()
             .filter(|(message, _)| message.msg_type == MessageType::ATTRIBUTE)
             .map(|(_, body)| {
-                body.decode::<DecodedAttribute>(AttributeContext::without_resolver(widths))
+                body.decode::<read::Attribute>(AttributeContext::without_resolver(widths))
                     .unwrap()
                     .into_value()
                     .into_message()

@@ -7,9 +7,9 @@ use hdf5_pure_core::{
 };
 use hdf5_pure_format::__private::write::HeaderMessage;
 use hdf5_pure_format::__private::{
-    AttributeContext, AttributeMessage, Dataspace, DatatypeLocation, DecodePrefix,
-    DecodedAttribute, FormatWidths, MessageFlags, MessageRecordLayout, OwnedBody,
-    PreparedAttributeBody, PreparedSharedReference, SharedMessageRef, SharedResolver,
+    AttributeContext, AttributeMessage, Dataspace, DatatypeLocation, DecodePrefix, FormatWidths,
+    MessageFlags, MessageRecordLayout, OwnedBody, PreparedSharedReference, SharedMessageRef,
+    SharedResolver, read, write,
 };
 use hdf5_pure_format::{Datatype, MessageType};
 use rstest::rstest;
@@ -31,7 +31,7 @@ fn prepared_inline_attribute_matches_independent_bytes(
     #[case] prepare: for<'a> fn(
         &'a AttributeMessage,
         FormatWidths,
-    ) -> Result<PreparedAttributeBody<'a>, FormatError>,
+    ) -> Result<write::AttributeBody<'a>, FormatError>,
     #[case] version: UnpaddedVersion,
     #[values((OffsetWidth::Two, LengthWidth::Four), (OffsetWidth::Four, LengthWidth::Eight), (OffsetWidth::Eight, LengthWidth::Two))]
     width_pair: (OffsetWidth, LengthWidth),
@@ -57,7 +57,7 @@ fn prepared_inline_attribute_matches_independent_bytes(
     let prepared = prepare(&message, widths).unwrap();
     assert_bounded_encoding(&prepared, &expected);
     assert_eq!(
-        DecodedAttribute::decode_prefix(&expected, AttributeContext::without_resolver(widths))
+        read::Attribute::decode_prefix(&expected, AttributeContext::without_resolver(widths))
             .unwrap()
             .into_value()
             .into_message(),
@@ -309,7 +309,7 @@ fn prepared_field_ranges_are_the_decoded_field_ranges(
     #[case] prepare: for<'a> fn(
         &'a AttributeMessage,
         FormatWidths,
-    ) -> Result<PreparedAttributeBody<'a>, FormatError>,
+    ) -> Result<write::AttributeBody<'a>, FormatError>,
     #[case] message: AttributeMessage,
 ) {
     let widths = FormatWidths {
@@ -317,7 +317,7 @@ fn prepared_field_ranges_are_the_decoded_field_ranges(
         lengths: LengthWidth::Two,
     };
     let prepared = prepare(&message, widths).unwrap();
-    let decoded = DecodedAttribute::decode_prefix(
+    let decoded = read::Attribute::decode_prefix(
         &prepared.to_bytes(),
         AttributeContext::new(widths, &F64Targets),
     )
@@ -337,7 +337,7 @@ fn prepared_attribute_decodes_to_itself_within_its_encoded_length(
     #[case] prepare: for<'a> fn(
         &'a AttributeMessage,
         FormatWidths,
-    ) -> Result<PreparedAttributeBody<'a>, FormatError>,
+    ) -> Result<write::AttributeBody<'a>, FormatError>,
     #[case] message: AttributeMessage,
 ) {
     let widths = FormatWidths {
@@ -348,7 +348,7 @@ fn prepared_attribute_decodes_to_itself_within_its_encoded_length(
     let mut input = prepared.to_bytes();
     input.extend_from_slice(&[0xa5; 3]);
     let (decoded, consumed) =
-        DecodedAttribute::decode_prefix(&input, AttributeContext::new(widths, &F64Targets))
+        read::Attribute::decode_prefix(&input, AttributeContext::new(widths, &F64Targets))
             .unwrap()
             .into_parts();
     assert_eq!(consumed, prepared.encoded_size());
@@ -366,7 +366,7 @@ fn prepared_shared_dataspace_sets_its_flag_and_holds_the_reference(
     #[case] prepare: for<'a> fn(
         &'a AttributeMessage,
         FormatWidths,
-    ) -> Result<PreparedAttributeBody<'a>, FormatError>,
+    ) -> Result<write::AttributeBody<'a>, FormatError>,
     #[case] flags: attribute::Flags,
     #[case] character_set: Option<u8>,
 ) {
@@ -443,7 +443,7 @@ fn attribute_preparation_rejects_values_other_than_one_element_per_dataspace_ele
     #[case] prepare: for<'a> fn(
         &'a AttributeMessage,
         FormatWidths,
-    ) -> Result<PreparedAttributeBody<'a>, FormatError>,
+    ) -> Result<write::AttributeBody<'a>, FormatError>,
     #[case] len: usize,
 ) {
     let message = AttributeMessage {
@@ -476,7 +476,7 @@ fn attribute_preparation_rejects_a_name_with_a_null_byte() {
 fn prepare_with_heap_dataspace(
     message: &AttributeMessage,
     widths: FormatWidths,
-) -> Result<PreparedAttributeBody<'_>, FormatError> {
+) -> Result<write::AttributeBody<'_>, FormatError> {
     message
         .prepare_v3(widths)?
         .with_shared_dataspace(PreparedSharedReference::heap(HEAP_ID))
@@ -519,7 +519,7 @@ fn f64_committed_attribute() -> AttributeMessage {
     }
 }
 
-fn assert_bounded_encoding(prepared: &PreparedAttributeBody<'_>, expected: &[u8]) {
+fn assert_bounded_encoding(prepared: &write::AttributeBody<'_>, expected: &[u8]) {
     let len = expected.len();
     assert_eq!(prepared.encoded_size(), len);
     assert_eq!(prepared.to_bytes(), expected);

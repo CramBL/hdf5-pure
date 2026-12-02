@@ -6,8 +6,7 @@ use hdf5_pure_core::{
     StoredAddress,
 };
 use hdf5_pure_format::__private::{
-    AttributeMessage, Dataspace, DatatypeLocation, FormatWidths, PreparedAttributeBody,
-    PreparedSharedReference,
+    AttributeMessage, Dataspace, DatatypeLocation, FormatWidths, PreparedSharedReference, write,
 };
 use hdf5_pure_format::Datatype;
 use libhdf5::types::{FloatSize, TypeDescriptor};
@@ -134,7 +133,7 @@ fn prepare(
     attribute: &AttributeMessage,
     placement: Placement,
     shared_dataspace: u64,
-) -> Result<PreparedAttributeBody<'_>, FormatError> {
+) -> Result<write::AttributeBody<'_>, FormatError> {
     match placement {
         Placement::Version1 => attribute.prepare_v1(WIDTHS),
         Placement::Inline | Placement::CommittedDatatype => attribute.prepare(WIDTHS),

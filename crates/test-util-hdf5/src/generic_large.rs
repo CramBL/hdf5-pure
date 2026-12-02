@@ -52,9 +52,9 @@ use hdf5_pure_core::BaseAddress;
 use hdf5_pure_core::StoredAddress;
 use hdf5_pure_format::__private::AccessMode;
 use hdf5_pure_format::__private::AttributeContext;
-use hdf5_pure_format::__private::DecodedAttribute;
 use hdf5_pure_format::__private::FormatWidths;
 use hdf5_pure_format::__private::ObjectHeader;
+use hdf5_pure_format::__private::read;
 #[cfg(feature = "__libhdf5-1.10")]
 use libhdf5::H5Type;
 #[cfg(feature = "__libhdf5-1.10")]
@@ -197,7 +197,7 @@ pub fn assert_storage(file: &File, image: &[u8]) {
         .message_bodies()
         .filter(|(record, _)| record.msg_type == MessageType::ATTRIBUTE)
         .map(|(_, body)| {
-            body.decode::<DecodedAttribute>(AttributeContext::without_resolver(widths))
+            body.decode::<read::Attribute>(AttributeContext::without_resolver(widths))
                 .unwrap()
                 .into_value()
                 .into_message()

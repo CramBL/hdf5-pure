@@ -9,7 +9,7 @@ use hdf5_pure_format::__private::DataLayoutInspection;
 use hdf5_pure_format::__private::OwnedLink;
 use hdf5_pure_format::__private::OwnedLinkTarget;
 use hdf5_pure_format::__private::read;
-use hdf5_pure_format::__private::{AttributeContext, DecodePrefix, DecodedAttribute};
+use hdf5_pure_format::__private::{AttributeContext, DecodePrefix};
 use hdf5_pure_space::__private::AllocationClass;
 
 use crate::access_mode::AccessMode;
@@ -1527,7 +1527,7 @@ pub(super) fn reject_foreign_addresses(region: &OhRegion) -> Result<(), Error> {
                         "an attribute with a committed (shared) datatype cannot be copied to another file yet",
                     ));
                 }
-                let attr = DecodedAttribute::decode_prefix(
+                let attr = read::Attribute::decode_prefix(
                     &region[body..body_end],
                     AttributeContext::without_resolver(region.widths()),
                 )?

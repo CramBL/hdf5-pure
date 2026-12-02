@@ -4,9 +4,7 @@ use hdf5_pure::{
     FileAccessProperties, FileBuilder, FloatingPointType, FormatError, Layout, LibVer, MaxExtent,
     MessageType, RepackOptions, VariableLengthType,
 };
-use hdf5_pure_format::__private::{
-    AccessMode, AttributeContext, DecodedAttribute, FormatWidths, ObjectHeader,
-};
+use hdf5_pure_format::__private::{AccessMode, AttributeContext, FormatWidths, ObjectHeader, read};
 use rstest::rstest;
 use test_util::native_complex::{Component, Container};
 use test_util::temp;
@@ -717,7 +715,7 @@ fn assert_attribute_bytes(file: &File, image: &[u8], expected: &Datatype, raw: &
             .message_bodies()
             .filter(|(record, _)| record.msg_type == MessageType::ATTRIBUTE)
             .map(|(_, body)| {
-                body.decode::<DecodedAttribute>(AttributeContext::without_resolver(FormatWidths {
+                body.decode::<read::Attribute>(AttributeContext::without_resolver(FormatWidths {
                     offsets: superblock.offset_size,
                     lengths: superblock.length_size,
                 }))

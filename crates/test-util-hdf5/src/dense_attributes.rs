@@ -55,7 +55,6 @@ use hdf5_pure_format::__private::BTreeV2Header;
 use hdf5_pure_format::__private::BTreeV2Layout;
 use hdf5_pure_format::__private::BorrowedBody;
 use hdf5_pure_format::__private::DataspaceType;
-use hdf5_pure_format::__private::DecodedAttribute;
 use hdf5_pure_format::__private::FormatWidths;
 use hdf5_pure_format::__private::FractalHeapBlock;
 use hdf5_pure_format::__private::FractalHeapBlockLayout;
@@ -66,6 +65,7 @@ use hdf5_pure_format::__private::LinkMessage;
 use hdf5_pure_format::__private::LinkTarget;
 use hdf5_pure_format::__private::ObjectHeader;
 use hdf5_pure_format::__private::ObjectHeaderVersion;
+use hdf5_pure_format::__private::read;
 use test_util::bytes;
 use test_util::checksum;
 use test_util::dense_attributes::Fixture;
@@ -278,7 +278,7 @@ pub fn assert_storage(file: &File, image: &[u8], fixture: Fixture, byte_order: D
             let start = usize::try_from(heap_offset - offset).unwrap();
             let end = start + usize::try_from(object_length).unwrap();
             let attribute = BorrowedBody::exact_object(&block[start..end])
-                .decode::<DecodedAttribute>(AttributeContext::without_resolver(widths))
+                .decode::<read::Attribute>(AttributeContext::without_resolver(widths))
                 .unwrap()
                 .into_value()
                 .into_message();

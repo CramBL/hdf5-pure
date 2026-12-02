@@ -12,8 +12,6 @@ pub(crate) mod write;
 pub use self::message::{
     AttributeContext, AttributeFieldRanges, AttributeInspection, AttributeMessage,
 };
-pub use self::read::DecodedAttribute;
-pub use self::write::PreparedAttributeBody;
 
 #[cfg(test)]
 mod tests;
