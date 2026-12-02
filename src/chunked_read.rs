@@ -2920,7 +2920,6 @@ mod tests {
     use hdf5_pure_core::__private::MetadataBytesExt;
     #[cfg(feature = "std")]
     use hdf5_pure_core::MetadataBytes;
-    #[cfg(feature = "deflate")]
     use hdf5_pure_format::__private::DecodeFrame;
     #[cfg(feature = "std")]
     use hdf5_pure_format::__private::FilteredSingleChunk;
