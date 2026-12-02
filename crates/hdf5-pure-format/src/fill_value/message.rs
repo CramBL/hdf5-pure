@@ -6,6 +6,7 @@ use core::fmt;
 use hdf5_pure_core::FillTime;
 
 use crate::bytes::ByteCursor;
+use crate::codec::{self, DecodeFrame, DecodePrefix, Parsed, Sealed};
 use crate::convert::Narrow;
 use crate::error::FormatError;
 use crate::message_type::MessageType;
@@ -76,11 +77,7 @@ impl<'a> FillValueView<'a> {
     /// message type, [`FormatError::UnexpectedEof`] if `data` is truncated, or another
     /// [`FormatError`] if the message contents are malformed.
     pub fn parse(msg_type: MessageType, data: &'a [u8]) -> Result<Self, FormatError> {
-        match msg_type {
-            MessageType::FILL_VALUE_OLD => Self::parse_old(data),
-            MessageType::FILL_VALUE => Self::parse_versioned(data),
-            other => Err(FormatError::InvalidFillValueMessageType(other.to_u16())),
-        }
+        Ok(Self::decode_prefix(data, msg_type)?.into_value())
     }
 
     /// Returns the fill time policy stored in the message.
@@ -110,38 +107,28 @@ impl<'a> FillValueView<'a> {
         serialize_fill_value_message_v3(self.fill_time, self.value)
     }
 
-    fn parse_old(data: &'a [u8]) -> Result<Self, FormatError> {
-        if data.len() < 4 {
-            return Err(eof(4, data.len()));
-        }
-        let size = read_u32(data, 0)?.to_usize()?;
-        let end = 4usize
-            .checked_add(size)
-            .ok_or(eof(usize::MAX, data.len()))?;
-        if data.len() < end {
-            return Err(eof(end, data.len()));
-        }
-        let value = if size == 0 { None } else { Some(&data[4..end]) };
+    fn read_old(cursor: &mut ByteCursor<'a>) -> Result<Self, FormatError> {
+        let size = cursor.u32()?.to_usize()?;
+        let bytes = cursor.take(size)?;
+        let value = (!bytes.is_empty()).then_some(bytes);
         Ok(Self {
             fill_time: FillTime::IfSet,
             value,
         })
     }
 
-    fn parse_versioned(data: &'a [u8]) -> Result<Self, FormatError> {
-        let version = *data.first().ok_or(eof(1, data.len()))?;
-        match version {
-            VERSION_ONE => Self::parse_v1(data),
-            VERSION_TWO => Self::parse_v2(data),
-            VERSION_THREE => Self::parse_v3(data),
+    fn read_versioned(cursor: &mut ByteCursor<'a>) -> Result<Self, FormatError> {
+        match cursor.u8()? {
+            VERSION_ONE => Self::read_v1(cursor),
+            VERSION_TWO => Self::read_v2(cursor),
+            VERSION_THREE => Self::read_v3(cursor),
             other => Err(FormatError::UnsupportedFillValueVersion(other)),
         }
     }
 
-    fn parse_v1(data: &'a [u8]) -> Result<Self, FormatError> {
-        let mut cursor = ByteCursor::new(data);
-        let &[_, space_alloc_time, fill_time, defined, length @ ..] =
-            cursor.take_array::<V1_V2_VALUE_OFFSET>()?;
+    fn read_v1(cursor: &mut ByteCursor<'a>) -> Result<Self, FormatError> {
+        let &[space_alloc_time, fill_time, defined, length @ ..] =
+            cursor.take_array::<V1_PREFIX_TAIL_LEN>()?;
         if space_alloc_time > SPACE_ALLOC_TIME_MAX {
             return Err(FormatError::InvalidSpaceAllocationTime(space_alloc_time));
         }
@@ -154,16 +141,12 @@ impl<'a> FillValueView<'a> {
         Ok(Self { fill_time, value })
     }
 
-    fn parse_v2(data: &'a [u8]) -> Result<Self, FormatError> {
-        if data.len() < 4 {
-            return Err(eof(4, data.len()));
-        }
-        let space_alloc_time = data[1];
+    fn read_v2(cursor: &mut ByteCursor<'a>) -> Result<Self, FormatError> {
+        let &[space_alloc_time, fill_time, defined] = cursor.take_array::<V2_PREFIX_TAIL_LEN>()?;
         if space_alloc_time > SPACE_ALLOC_TIME_MAX {
             return Err(FormatError::InvalidSpaceAllocationTime(space_alloc_time));
         }
-        let fill_time = FillTime::try_from(data[2])?;
-        let defined = data[3];
+        let fill_time = FillTime::try_from(fill_time)?;
         if defined > FILL_DEFINED_MAX {
             return Err(FormatError::InvalidFillValueDefined(defined));
         }
@@ -173,29 +156,14 @@ impl<'a> FillValueView<'a> {
                 value: None,
             });
         }
-        if data.len() < V1_V2_VALUE_OFFSET {
-            return Err(eof(V1_V2_VALUE_OFFSET, data.len()));
-        }
-        let size = read_u32(data, 4)?.to_usize()?;
-        let end = V1_V2_VALUE_OFFSET
-            .checked_add(size)
-            .ok_or(eof(usize::MAX, data.len()))?;
-        if data.len() < end {
-            return Err(eof(end, data.len()));
-        }
-        let value = if size == 0 {
-            None
-        } else {
-            Some(&data[V1_V2_VALUE_OFFSET..end])
-        };
+        let size = cursor.u32()?.to_usize()?;
+        let bytes = cursor.take(size)?;
+        let value = (!bytes.is_empty()).then_some(bytes);
         Ok(Self { fill_time, value })
     }
 
-    fn parse_v3(data: &'a [u8]) -> Result<Self, FormatError> {
-        if data.len() < 2 {
-            return Err(eof(2, data.len()));
-        }
-        let flags = data[1];
+    fn read_v3(cursor: &mut ByteCursor<'a>) -> Result<Self, FormatError> {
+        let flags = cursor.u8()?;
         if flags & V3_FLAGS_RESERVED != 0 {
             return Err(FormatError::InvalidFillValueFlags(flags));
         }
@@ -211,24 +179,38 @@ impl<'a> FillValueView<'a> {
                 value: None,
             });
         }
-        if data.len() < V3_VALUE_OFFSET {
-            return Err(eof(V3_VALUE_OFFSET, data.len()));
-        }
-        let size = read_u32(data, 2)?.to_usize()?;
-        let end = V3_VALUE_OFFSET
-            .checked_add(size)
-            .ok_or(eof(usize::MAX, data.len()))?;
-        if data.len() < end {
-            return Err(eof(end, data.len()));
-        }
-        let value = if size == 0 {
-            None
-        } else {
-            Some(&data[V3_VALUE_OFFSET..end])
-        };
+        let size = cursor.u32()?.to_usize()?;
+        let bytes = cursor.take(size)?;
+        let value = (!bytes.is_empty()).then_some(bytes);
         Ok(Self { fill_time, value })
     }
 }
+
+impl<'a> DecodePrefix<'a> for FillValueView<'a> {
+    type Context = MessageType;
+    type Error = FormatError;
+
+    fn decode_prefix(input: &'a [u8], context: MessageType) -> Result<Parsed<Self>, FormatError> {
+        let mut cursor = ByteCursor::new(input);
+        let view = match context {
+            MessageType::FILL_VALUE_OLD => Self::read_old(&mut cursor)?,
+            MessageType::FILL_VALUE => Self::read_versioned(&mut cursor)?,
+            other => return Err(FormatError::InvalidFillValueMessageType(other.to_u16())),
+        };
+        Ok(Parsed::from_cursor(view, &cursor))
+    }
+}
+
+impl<'a> DecodeFrame<'a> for FillValueView<'a> {
+    type Context = MessageType;
+    type Error = FormatError;
+
+    fn decode_frame(frame: &'a [u8], context: MessageType) -> Result<Self, FormatError> {
+        Ok(codec::decode_exact::<Self>(frame, context)?)
+    }
+}
+
+impl Sealed for FillValueView<'_> {}
 
 /// An owned fill value message.
 ///
@@ -325,7 +307,7 @@ pub fn fill_value_message_v3(fill: Option<&[u8]>) -> Result<Vec<u8>, FillValueEr
 /// message type, [`FormatError::UnexpectedEof`] if `data` is truncated, or another
 /// [`FormatError`] if the message contents are malformed.
 pub fn fill_value_is_written(msg_type: MessageType, data: &[u8]) -> Result<bool, FormatError> {
-    let view = FillValueView::parse(msg_type, data)?;
+    let view = FillValueView::decode_prefix(data, msg_type)?.into_value();
     Ok(!view.fill_time().is_never())
 }
 
@@ -340,7 +322,7 @@ pub fn parse_defined_fill_value(
     msg_type: MessageType,
     data: &[u8],
 ) -> Result<Option<Vec<u8>>, FormatError> {
-    let view = FillValueView::parse(msg_type, data)?;
+    let view = FillValueView::decode_prefix(data, msg_type)?.into_value();
     Ok(view.value().map(Vec::from))
 }
 
@@ -348,19 +330,6 @@ fn fill_value_len(len: usize) -> Result<u32, FillValueError> {
     match u32::try_from(len) {
         Ok(length) => Ok(length),
         Err(_out_of_range) => Err(FillValueError::TooLarge { length: len }),
-    }
-}
-
-fn read_u32(data: &[u8], offset: usize) -> Result<u32, FormatError> {
-    let end = offset.checked_add(4).ok_or(eof(usize::MAX, data.len()))?;
-    let slice = data.get(offset..end).ok_or(eof(end, data.len()))?;
-    Ok(u32::from_le_bytes([slice[0], slice[1], slice[2], slice[3]]))
-}
-
-fn eof(expected: usize, available: usize) -> FormatError {
-    FormatError::UnexpectedEof {
-        expected,
-        available,
     }
 }
 
@@ -372,6 +341,8 @@ const VERSION_ONE: u8 = 1;
 const VERSION_TWO: u8 = 2;
 const VERSION_THREE: u8 = 3;
 const V1_V2_VALUE_OFFSET: usize = 8;
+const V1_PREFIX_TAIL_LEN: usize = V1_V2_VALUE_OFFSET - 1;
+const V2_PREFIX_TAIL_LEN: usize = 3;
 const V3_VALUE_OFFSET: usize = 6;
 
 // "The Data Storage - Fill Value Message" in the format specification, version 4.0,
