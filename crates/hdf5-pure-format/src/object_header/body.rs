@@ -2,7 +2,7 @@ use alloc::vec::Vec;
 use core::ops::Range;
 
 use super::ObjectHeaderVersion;
-use crate::codec::{self, DecodePrefix, ExactError, InvalidConsumption};
+use crate::codec::{self, DecodePrefix, InvalidConsumption};
 use crate::error::FormatError;
 
 /// A borrowed message body and its origin.
@@ -92,18 +92,21 @@ impl<'a> BorrowedBody<'a> {
     /// ```
     pub fn decode<T>(self, context: T::Context) -> Result<TypedBody<'a, T>, FormatError>
     where
-        T: DecodePrefix<'a, Error = FormatError>,
+        T: DecodePrefix<'a>,
+        T::Error: Into<FormatError>,
     {
         let Self { bytes, origin } = self;
         let (value, consumed) = match origin {
             BodyOrigin::ExactObject => (codec::decode_exact::<T>(bytes, context)?, bytes.len()),
-            BodyOrigin::ObjectHeaderRecord { .. } => T::decode_prefix(bytes, context)?.into_parts(),
+            BodyOrigin::ObjectHeaderRecord { .. } => T::decode_prefix(bytes, context)
+                .map_err(Into::into)?
+                .into_parts(),
         };
         let (_, tail) = bytes.split_at_checked(consumed).ok_or_else(|| {
-            FormatError::from(ExactError::InvalidConsumption(InvalidConsumption {
+            FormatError::from(InvalidConsumption {
                 reported: consumed,
                 available: bytes.len(),
-            }))
+            })
         })?;
         Ok(TypedBody {
             value,

@@ -8,7 +8,7 @@ use hdf5_pure_core::__private::FILTER_COUNT_MAX;
 
 use super::write;
 use crate::bytes::{ByteCursor, UnexpectedEof};
-use crate::codec::Decode;
+use crate::codec::{self, DecodeFrame, DecodePrefix, ExactError, Parsed, Sealed};
 use crate::error::FormatError;
 
 // Section `subsubsec_fmt4_dataobject_hdr_msg_filter`, version 4.0, defines the pipeline versions and field widths.
@@ -140,7 +140,7 @@ impl FilterPipeline {
     /// # Ok::<(), hdf5_pure_format::__private::FilterPipelineError>(())
     /// ```
     pub fn parse(data: &[u8]) -> Result<FilterPipeline, FilterPipelineError> {
-        Self::decode(data, ())
+        Ok(Self::decode_prefix(data, ())?.into_value())
     }
 
     /// Returns the message version, 1 or 2.
@@ -185,12 +185,12 @@ pub(super) fn retain_extent(encoded_len: usize) -> u32 {
     encoded_len
 }
 
-impl Decode<'_> for FilterPipeline {
+impl DecodePrefix<'_> for FilterPipeline {
     type Context = ();
     type Error = FilterPipelineError;
 
-    fn decode(data: &[u8], (): ()) -> Result<Self, Self::Error> {
-        let mut cursor = ByteCursor::new(data);
+    fn decode_prefix(input: &[u8], (): ()) -> Result<Parsed<Self>, Self::Error> {
+        let mut cursor = ByteCursor::new(input);
         let [version, filter_count] = cursor.array::<VERSION_TWO_HEADER_SIZE>()?;
         let version = PipelineVersion::try_from(version)?;
         let reserved = if version == PipelineVersion::One {
@@ -216,13 +216,27 @@ impl Decode<'_> for FilterPipeline {
             );
             filters.push(filter);
         }
-        Ok(Self {
-            version,
-            filters,
-            encoded_len: retain_extent(encoded_len),
-        })
+        Ok(Parsed::from_cursor(
+            Self {
+                version,
+                filters,
+                encoded_len: retain_extent(encoded_len),
+            },
+            &cursor,
+        ))
     }
 }
+
+impl DecodeFrame<'_> for FilterPipeline {
+    type Context = ();
+    type Error = FilterPipelineError;
+
+    fn decode_frame(frame: &[u8], (): ()) -> Result<Self, Self::Error> {
+        Ok(codec::decode_exact::<Self>(frame, ())?)
+    }
+}
+
+impl Sealed for FilterPipeline {}
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub(super) enum PipelineVersion {
@@ -484,6 +498,22 @@ impl From<FilterPipelineError> for FormatError {
 impl From<UnexpectedEof> for FilterPipelineError {
     fn from(error: UnexpectedEof) -> Self {
         Self::Format(error.into())
+    }
+}
+
+impl From<ExactError<FilterPipelineError>> for FilterPipelineError {
+    fn from(error: ExactError<FilterPipelineError>) -> Self {
+        match error {
+            ExactError::Decode(error) => error,
+            ExactError::TrailingBytes {
+                consumed,
+                frame_len,
+            } => Self::Format(FormatError::TrailingMetadataBytes {
+                consumed,
+                frame_len,
+            }),
+            ExactError::InvalidConsumption(error) => Self::Format(error.into()),
+        }
     }
 }
 
