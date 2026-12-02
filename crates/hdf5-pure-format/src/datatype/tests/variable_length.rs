@@ -6,8 +6,8 @@ use rstest::rstest;
 
 use super::super::header::{self, OPAQUE_CLASS, STRING_CLASS, VARIABLE_LENGTH_CLASS};
 use super::super::message::version::DATATYPE_VERSION_ONE;
+use super::super::read::DecodedDatatype;
 use super::super::semantic;
-use super::super::semantic::DecodedDatatype;
 use super::super::variable_length::{
     VARIABLE_LENGTH_PADDING_SHIFT, VARIABLE_LENGTH_SEQUENCE, VARIABLE_LENGTH_STRING,
 };

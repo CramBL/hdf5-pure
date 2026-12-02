@@ -10,7 +10,7 @@ use super::name_layout::NameLayout;
 ///
 /// The layouts are defined in "The Datatype Message" of format specification version 4.0.
 #[derive(Clone, Copy)]
-pub(super) enum CompoundFields {
+pub(in crate::datatype) enum CompoundFields {
     /// A padded name and a four-byte offset in version 2.
     Legacy,
     /// A padded name, a four-byte offset, and a dimension block in version 1.
@@ -20,7 +20,7 @@ pub(super) enum CompoundFields {
 }
 
 impl CompoundFields {
-    pub(super) fn for_version(version: DatatypeVersion, size: u32) -> Self {
+    pub(in crate::datatype) fn for_version(version: DatatypeVersion, size: u32) -> Self {
         match version {
             DatatypeVersion::One => Self::LegacyWithShape,
             DatatypeVersion::Two => Self::Legacy,
@@ -30,14 +30,14 @@ impl CompoundFields {
         }
     }
 
-    pub(super) fn offset_width(self) -> usize {
+    pub(in crate::datatype) fn offset_width(self) -> usize {
         match self {
             Self::Legacy | Self::LegacyWithShape => size_of::<u32>(),
             Self::Packed(width) => width,
         }
     }
 
-    pub(super) fn name_layout(self) -> NameLayout {
+    pub(in crate::datatype) fn name_layout(self) -> NameLayout {
         match self {
             Self::Legacy | Self::LegacyWithShape => NameLayout::Padded,
             Self::Packed(_) => NameLayout::Unpadded,
@@ -123,7 +123,7 @@ impl CompoundLayout {
     ///
     /// Returns [`FormatError::CompoundFieldOutOfBounds`] if the member exceeds the element.
     /// Calls `name` only to report this error and propagates any error from that call.
-    pub(super) fn member_end(
+    pub(in crate::datatype) fn member_end(
         &self,
         offset: u64,
         field_size: u32,
