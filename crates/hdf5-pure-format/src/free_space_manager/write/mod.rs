@@ -6,5 +6,5 @@ mod serialize;
 pub use encode::{
     FreeSpaceManagerEncoding, FreeSpaceManagerHeaderEncoding, FreeSpaceManagerSectionListEncoding,
 };
-pub use prepared::PreparedFreeSpaceManager;
+pub use prepared::FreeSpaceManager;
 pub use serialize::{serialize_free_space_manager, serialize_free_space_manager_with_allocation};

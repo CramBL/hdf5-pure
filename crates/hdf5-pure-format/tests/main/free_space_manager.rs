@@ -132,7 +132,7 @@ fn section(addr: u64, size: u64) -> FreeSection {
 #[case::large(2, 9)]
 fn prepared_manager_blocks_match_independent_bytes(#[case] class: u8, #[case] padding: usize) {
     let widths = FormatWidths::from_sizes(4, 2).unwrap();
-    let plan = format::PreparedFreeSpaceManager::new(
+    let plan = format::write::FreeSpaceManager::new(
         widths,
         vec![section(0x10200, 8), section(0x20000, 3), section(0xFF00, 8)],
         class,
@@ -195,7 +195,7 @@ fn prepared_manager_blocks_match_independent_bytes(#[case] class: u8, #[case] pa
 #[test]
 fn short_manager_block_outputs_stay_unchanged() {
     let widths = FormatWidths::from_sizes(2, 4).unwrap();
-    let plan = format::PreparedFreeSpaceManager::new(widths, vec![section(0x200, 5)], 0).unwrap();
+    let plan = format::write::FreeSpaceManager::new(widths, vec![section(0x200, 5)], 0).unwrap();
     let placed = plan
         .place(
             StoredAddress::new(0x100),
@@ -250,7 +250,7 @@ fn manager_preparation_rejects_invalid_fields(
 ) {
     let widths = FormatWidths::from_sizes(2, 2).unwrap();
     assert_eq!(
-        format::PreparedFreeSpaceManager::new(widths, vec![section(0x200, 80), second], class)
+        format::write::FreeSpaceManager::new(widths, vec![section(0x200, 80), second], class)
             .unwrap_err(),
         expected
     );
@@ -275,7 +275,7 @@ fn nonempty_manager_placement_rejects_invalid_block_addresses(
     #[case] expected: FormatError,
 ) {
     let widths = FormatWidths::from_sizes(2, 2).unwrap();
-    let plan = format::PreparedFreeSpaceManager::new(widths, vec![section(0x200, 5)], 0).unwrap();
+    let plan = format::write::FreeSpaceManager::new(widths, vec![section(0x200, 5)], 0).unwrap();
     assert_eq!(
         plan.place(StoredAddress::new(header), StoredAddress::new(list), None)
             .unwrap_err(),
@@ -304,7 +304,7 @@ fn manager_placement_rejects_unrepresentable_allocations(
     #[case] expected: FormatError,
 ) {
     let widths = FormatWidths::from_sizes(4, 8).unwrap();
-    let plan = format::PreparedFreeSpaceManager::new(widths, vec![section(0x200, 5)], 0).unwrap();
+    let plan = format::write::FreeSpaceManager::new(widths, vec![section(0x200, 5)], 0).unwrap();
     assert_eq!(
         plan.place(
             StoredAddress::new(0x100),

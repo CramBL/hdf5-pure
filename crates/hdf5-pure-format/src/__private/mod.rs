@@ -276,7 +276,6 @@ pub use crate::free_space_manager::FreeSpaceManagerHeaderRef;
 pub use crate::free_space_manager::FreeSpaceManagerSectionListEncoding;
 pub use crate::free_space_manager::FreeSpaceManagerSectionListRef;
 pub use crate::free_space_manager::FreeSpaceManagerSectionListView;
-pub use crate::free_space_manager::PreparedFreeSpaceManager;
 pub use crate::free_space_manager::SECTION_CLASS_LARGE;
 pub use crate::free_space_manager::SECTION_CLASS_SIMPLE;
 pub use crate::free_space_manager::SECTION_CLASS_SMALL;

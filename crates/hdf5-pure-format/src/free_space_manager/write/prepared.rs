@@ -20,7 +20,7 @@ use crate::width::{FormatWidths, LengthWidth};
 /// Groups section addresses by size for reuse across calls to [`Self::place`]. All sections
 /// belong to the same file section class.
 #[derive(Debug)]
-pub struct PreparedFreeSpaceManager {
+pub struct FreeSpaceManager {
     widths: FormatWidths,
     class_id: u8,
     groups: BTreeMap<NonZeroU64, SectionAddresses>,
@@ -31,7 +31,7 @@ pub struct PreparedFreeSpaceManager {
     section_list_len: usize,
 }
 
-impl PreparedFreeSpaceManager {
+impl FreeSpaceManager {
     /// Checks the section records at the file's widths and groups their addresses by size.
     ///
     /// Pass a file section class, [`SECTION_CLASS_SIMPLE`](crate::free_space_manager::SECTION_CLASS_SIMPLE),

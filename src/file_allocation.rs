@@ -4,8 +4,8 @@ use hdf5_pure_core::__private::ByteLength;
 use hdf5_pure_core::FileSpacePageSize;
 use hdf5_pure_core::FileSpaceStrategy;
 use hdf5_pure_format::__private::FreeSection;
-use hdf5_pure_format::__private::PreparedFreeSpaceManager;
 use hdf5_pure_format::__private::SECTION_CLASS_SIMPLE;
+use hdf5_pure_format::__private::write;
 use hdf5_pure_space::__private::AggregationError;
 use hdf5_pure_space::__private::AllocationClass;
 use hdf5_pure_space::__private::ClassicAggregators;
@@ -178,7 +178,7 @@ impl FileAllocation {
     ///
     /// Returns [`FormatError::OffsetOverflow`] if cleanup or manager placement exceeds
     /// [`u64::MAX`] or [`FormatError::Internal`] if an active aggregate extends beyond the
-    /// writer's EOA. Propagates section preparation errors from [`PreparedFreeSpaceManager::new`],
+    /// writer's EOA. Propagates section preparation errors from [`write::FreeSpaceManager::new`],
     /// address errors from [`Self::require_end`], and encoding errors from [`EncodedManager::new`].
     pub(crate) fn finish_persisted(
         mut self,
@@ -188,7 +188,7 @@ impl FileAllocation {
             addr: extent.start(),
             size: extent.len().get(),
         });
-        let prepared = PreparedFreeSpaceManager::new(self.widths, sections, SECTION_CLASS_SIMPLE)?;
+        let prepared = write::FreeSpaceManager::new(self.widths, sections, SECTION_CLASS_SIMPLE)?;
         if prepared.section_count() == 0 {
             return Ok((self.end, None));
         }
