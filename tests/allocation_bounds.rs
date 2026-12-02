@@ -2855,8 +2855,6 @@ fn borrowed_external_link_encoding_allocates_nothing() {
 
 #[test]
 fn filter_pipeline_preparation_and_bounded_encoding_allocate_nothing() {
-    use hdf5_pure_format::__private::PreparedFilterPipeline;
-
     let (version, filters, expected) = named_filter_pipeline();
     let (control, measured) = allocation::measure("filter_pipeline_bounded_control", || {
         std::hint::black_box(expected.clone())
@@ -2871,7 +2869,7 @@ fn filter_pipeline_preparation_and_bounded_encoding_allocate_nothing() {
 
     let mut output = vec![0xa5; expected.len()];
     let (written, measured) = allocation::measure("filter_pipeline_bounded", || {
-        PreparedFilterPipeline::new(version, &filters)
+        write::FilterPipeline::new(version, &filters)
             .unwrap()
             .write_into(&mut output)
             .unwrap()

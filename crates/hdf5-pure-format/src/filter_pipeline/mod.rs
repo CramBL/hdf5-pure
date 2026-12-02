@@ -9,4 +9,4 @@ mod pipeline;
 pub(crate) mod write;
 
 pub use self::pipeline::{FilterDescription, FilterPipeline, FilterPipelineError, VERSION_TWO};
-pub use self::write::{FilterPipelineOutputTooSmall, PreparedFilterPipeline};
+pub use self::write::FilterPipelineOutputTooSmall;

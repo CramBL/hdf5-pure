@@ -16,7 +16,7 @@ use crate::data_layout;
 use crate::dataspace;
 use crate::datatype;
 use crate::error::FormatError;
-use crate::filter_pipeline::PreparedFilterPipeline;
+use crate::filter_pipeline;
 use crate::group_info::GroupInfo;
 use crate::link::PreparedLink;
 use crate::link::info::LinkInfoMessage;
@@ -50,7 +50,7 @@ impl MessageBody for GroupInfo {
     const MESSAGE_TYPE: MessageType = MessageType::GROUP_INFO;
 }
 
-impl MessageBody for PreparedFilterPipeline<'_> {
+impl MessageBody for filter_pipeline::write::FilterPipeline<'_> {
     const MESSAGE_TYPE: MessageType = MessageType::FILTER_PIPELINE;
 }
 

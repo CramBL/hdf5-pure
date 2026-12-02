@@ -19,13 +19,13 @@ use crate::error::FormatError;
 /// The writer can reuse it to encode the message body into a destination slice or an owned
 /// buffer. Preparation borrows the filter descriptions and allocates no storage.
 #[derive(Debug)]
-pub struct PreparedFilterPipeline<'a> {
+pub struct FilterPipeline<'a> {
     pub(super) version: PipelineVersion,
     pub(super) filters: &'a [FilterDescription],
     pub(super) encoded_len: u32,
 }
 
-impl<'a> PreparedFilterPipeline<'a> {
+impl<'a> FilterPipeline<'a> {
     /// Checks and borrows filter descriptions for repeated encoding in the selected version.
     ///
     /// Checks the version and filter count first. For each filter in order, checks its flags,
@@ -95,9 +95,9 @@ impl<'a> PreparedFilterPipeline<'a> {
     /// Writes a named version 2 filter into a buffer with one extra byte.
     ///
     /// ```
+    /// use hdf5_pure_format::__private::write;
     /// use hdf5_pure_format::__private::{
     ///     FILTER_PIPELINE_VERSION_TWO, FilterDescription, FilterPipelineError,
-    ///     PreparedFilterPipeline,
     /// };
     ///
     /// let filters = [FilterDescription {
@@ -106,7 +106,7 @@ impl<'a> PreparedFilterPipeline<'a> {
     ///     flags: 0x83,
     ///     client_data: vec![7],
     /// }];
-    /// let pipeline = PreparedFilterPipeline::new(FILTER_PIPELINE_VERSION_TWO, &filters)?;
+    /// let pipeline = write::FilterPipeline::new(FILTER_PIPELINE_VERSION_TWO, &filters)?;
     /// let mut output = [0xa5; 19];
     /// assert_eq!(pipeline.write_into(&mut output), Ok(pipeline.encoded_size()));
     /// assert_eq!(&output, b"\x02\x01\x2c\x01\x04\x00\x83\x00\x01\x00odd\0\x07\0\0\0\xa5");
@@ -181,7 +181,7 @@ impl<'a> PreparedFilterPipeline<'a> {
     }
 }
 
-impl Encode for PreparedFilterPipeline<'_> {
+impl Encode for FilterPipeline<'_> {
     type Error = FilterPipelineOutputTooSmall;
 
     fn encoded_len(&self) -> usize {
@@ -202,7 +202,7 @@ impl Encode for PreparedFilterPipeline<'_> {
     }
 }
 
-impl Sealed for PreparedFilterPipeline<'_> {}
+impl Sealed for FilterPipeline<'_> {}
 
 /// The destination is shorter than the encoded Filter Pipeline body.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]

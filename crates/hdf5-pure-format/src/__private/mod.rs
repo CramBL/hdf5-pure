@@ -190,7 +190,6 @@ pub use crate::filter_pipeline::FilterDescription;
 pub use crate::filter_pipeline::FilterPipeline;
 pub use crate::filter_pipeline::FilterPipelineError;
 pub use crate::filter_pipeline::FilterPipelineOutputTooSmall;
-pub use crate::filter_pipeline::PreparedFilterPipeline;
 pub use crate::filter_pipeline::VERSION_TWO as FILTER_PIPELINE_VERSION_TWO;
 pub use crate::fixed_array::FIXED_ARRAY_PAGE_BITS;
 pub use crate::fixed_array::FixedArrayDataBlock;
