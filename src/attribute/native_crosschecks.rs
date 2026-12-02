@@ -1,6 +1,4 @@
-use hdf5_pure_format::__private::{
-    AttributeContext, DecodePrefix, DecodedAttribute, ObjectHeaderVersion,
-};
+use hdf5_pure_format::__private::{AttributeContext, DecodePrefix, ObjectHeaderVersion, read};
 use rstest::rstest;
 use test_util::object_header::v1;
 use test_util_hdf5::attribute_versions::{self, NativeAttribute, Storage};
@@ -75,12 +73,10 @@ fn native_attributes_end_at_their_values(
         .filter(|message| message.msg_type == MessageType::ATTRIBUTE)
     {
         assert!(!message.flags.is_shared());
-        let (decoded, consumed) = DecodedAttribute::decode_prefix(
-            &message.data,
-            AttributeContext::new(widths, &resolver),
-        )
-        .unwrap()
-        .into_parts();
+        let (decoded, consumed) =
+            read::Attribute::decode_prefix(&message.data, AttributeContext::new(widths, &resolver))
+                .unwrap()
+                .into_parts();
         let (attribute, fields) = decoded.into_parts();
         assert_eq!(
             message.data.len(),

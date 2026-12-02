@@ -14,9 +14,9 @@ use std::collections::BTreeMap;
 use hdf5_pure_core::__private::FileRange;
 use hdf5_pure_core::__private::FileRegion;
 
+use hdf5_pure_format::__private::AttributeContext;
 use hdf5_pure_format::__private::OwnedBody;
 use hdf5_pure_format::__private::read;
-use hdf5_pure_format::__private::{AttributeContext, DecodedAttribute};
 
 use crate::PhysicalAddress;
 use crate::access_mode::AccessMode;
@@ -694,7 +694,7 @@ fn scan_object<S: OriginalSource + ?Sized>(
                     }
                     let Ok(parsed) = record
                         .body_with_origin()
-                        .decode::<DecodedAttribute>(AttributeContext::new(widths, &resolver))
+                        .decode::<read::Attribute>(AttributeContext::new(widths, &resolver))
                     else {
                         out.fully_read = false;
                         p = body_end;

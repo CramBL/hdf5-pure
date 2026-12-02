@@ -5,8 +5,8 @@ use hdf5_pure_core::__private::StoredAddressExt;
 use hdf5_pure_core::{FormatError, LengthWidth, OffsetWidth, StoredAddress};
 use hdf5_pure_format::__private::{
     AccessMode, AttributeContext, AttributeMessage, BorrowedBody, DatatypeLocation, DecodeFrame,
-    DecodePrefix, DecodedAttribute, FormatWidths, ObjectHeader, OwnedBody, Parsed, SharedLocation,
-    SharedMessageRef, SharedResolver,
+    DecodePrefix, FormatWidths, ObjectHeader, OwnedBody, Parsed, SharedLocation, SharedMessageRef,
+    SharedResolver, read,
 };
 use hdf5_pure_format::{Datatype, MessageType};
 use rstest::rstest;
@@ -367,7 +367,7 @@ fn semantic_conversion_completes_before_the_extent_is_checked(
     input.push(0);
     assert_eq!(
         BorrowedBody::exact_object(&input)
-            .decode::<DecodedAttribute>(AttributeContext::new(WIDTHS, &Bodies::none()))
+            .decode::<read::Attribute>(AttributeContext::new(WIDTHS, &Bodies::none()))
             .unwrap_err(),
         expected
     );
@@ -393,7 +393,7 @@ fn datatype_screening_precedes_dataspace_acquisition(
     let resolver = Bodies::none();
     let context = AttributeContext::new(WIDTHS, &resolver).screening_datatype(&mut screen);
     assert_eq!(
-        DecodedAttribute::decode_prefix(&input[..43], context).unwrap_err(),
+        read::Attribute::decode_prefix(&input[..43], context).unwrap_err(),
         expected
     );
     assert_eq!(screened.get(), 1);
@@ -486,11 +486,11 @@ impl Acquisition {
         input: &[u8],
         widths: FormatWidths,
         resolver: &dyn SharedResolver,
-    ) -> Result<Parsed<DecodedAttribute>, FormatError> {
+    ) -> Result<Parsed<read::Attribute>, FormatError> {
         let context = AttributeContext::new(widths, resolver);
         match self {
-            Self::Complete => DecodedAttribute::decode_prefix(input, context),
-            Self::ScreeningDatatype => DecodedAttribute::decode_prefix(
+            Self::Complete => read::Attribute::decode_prefix(input, context),
+            Self::ScreeningDatatype => read::Attribute::decode_prefix(
                 input,
                 context.screening_datatype(&mut |_: &Datatype| Ok(())),
             ),

@@ -27,7 +27,7 @@ use crate::shared_message::PreparedSharedReference;
 ///
 /// [record]: crate::object_header::v2::HeaderMessage::new
 #[derive(Debug)]
-pub struct PreparedAttributeBody<'a> {
+pub struct AttributeBody<'a> {
     message: &'a AttributeMessage,
     version: Version,
     name_size: u16,
@@ -39,7 +39,7 @@ pub struct PreparedAttributeBody<'a> {
     len: usize,
 }
 
-impl<'a> PreparedAttributeBody<'a> {
+impl<'a> AttributeBody<'a> {
     /// Checks the fields of `message` for `version` and computes the body length.
     pub(super) fn new(
         message: &'a AttributeMessage,
@@ -119,7 +119,7 @@ impl<'a> PreparedAttributeBody<'a> {
 
     /// Returns the byte ranges of the fields in the encoded body.
     ///
-    /// The ranges are those [`DecodedAttribute::fields`] returns for the encoded body.
+    /// The ranges are those [`super::read::Attribute::fields`] returns for the encoded body.
     pub fn fields(&self) -> AttributeFieldRanges {
         let Self {
             message,
@@ -200,7 +200,7 @@ impl<'a> PreparedAttributeBody<'a> {
     }
 }
 
-impl Encode for PreparedAttributeBody<'_> {
+impl Encode for AttributeBody<'_> {
     type Error = bytes::UnexpectedEof;
 
     fn encoded_len(&self) -> usize {
@@ -261,7 +261,7 @@ impl Encode for PreparedAttributeBody<'_> {
     }
 }
 
-impl Sealed for PreparedAttributeBody<'_> {}
+impl Sealed for AttributeBody<'_> {}
 
 /// An attribute field that holds an inline `T` or a shared message reference.
 #[derive(Debug)]

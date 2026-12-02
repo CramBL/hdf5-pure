@@ -8,7 +8,7 @@ use test_util::datatype;
 use test_util::shared_message::{COMMITTED, HEAP};
 
 use super::message::*;
-use super::read::*;
+use super::read;
 use crate::address::StoredAddress;
 use crate::address::StoredAddressExt;
 use crate::codec::DecodePrefix;
@@ -520,7 +520,7 @@ fn a_version_3_message_round_trips_with_an_inline_or_committed_datatype(
         flags != attribute::Flags::NONE
     );
     let (decoded, consumed) =
-        DecodedAttribute::decode_prefix(&bytes, AttributeContext::new(WIDTHS, &CommittedI32))
+        read::Attribute::decode_prefix(&bytes, AttributeContext::new(WIDTHS, &CommittedI32))
             .unwrap()
             .into_parts();
     assert_eq!(consumed, bytes.len());
@@ -629,7 +629,7 @@ fn datatype_inspection_resolves_shared_fields_once(#[case] reject: bool) {
             Ok(())
         }
     };
-    let result = DecodedAttribute::decode_prefix(
+    let result = read::Attribute::decode_prefix(
         &bytes,
         AttributeContext::new(WIDTHS, &resolver).screening_datatype(&mut inspect),
     )
@@ -718,12 +718,12 @@ fn datatype_metadata_rejects_malformed_prefixes(
 }
 
 fn parse(bytes: &[u8]) -> Result<AttributeMessage, FormatError> {
-    DecodedAttribute::decode_prefix(bytes, AttributeContext::without_resolver(WIDTHS))
+    read::Attribute::decode_prefix(bytes, AttributeContext::without_resolver(WIDTHS))
         .map(|parsed| parsed.into_value().into_message())
 }
 
 fn decode(bytes: &[u8], resolver: &dyn SharedResolver) -> Result<AttributeMessage, FormatError> {
-    DecodedAttribute::decode_prefix(bytes, AttributeContext::new(WIDTHS, resolver))
+    read::Attribute::decode_prefix(bytes, AttributeContext::new(WIDTHS, resolver))
         .map(|parsed| parsed.into_value().into_message())
 }
 

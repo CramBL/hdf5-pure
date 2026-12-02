@@ -33,7 +33,7 @@ use crate::error::FormatError;
 ///
 /// ```
 /// use hdf5_pure_format::{__private as format, Datatype, FormatError, LengthWidth, OffsetWidth};
-/// use format::{AttributeContext, DecodePrefix, DecodedAttribute};
+/// use format::{AttributeContext, DecodePrefix, read};
 ///
 /// let widths = format::FormatWidths { offsets: OffsetWidth::Eight, lengths: LengthWidth::Eight };
 /// let message = format::AttributeMessage {
@@ -48,7 +48,7 @@ use crate::error::FormatError;
 /// input.push(0xa5);
 ///
 /// let (decoded, consumed) =
-///     DecodedAttribute::decode_prefix(&input, AttributeContext::without_resolver(widths))?
+///     read::Attribute::decode_prefix(&input, AttributeContext::without_resolver(widths))?
 ///         .into_parts();
 /// assert_eq!(consumed, end);
 /// assert_eq!(decoded.fields().name(), 8..12);
@@ -60,12 +60,12 @@ use crate::error::FormatError;
 /// [spec]: https://support.hdfgroup.org/documentation/hdf5/latest/_f_m_t4.html#subsubsec_fmt4_dataobject_hdr_msg_attribute
 /// [spec-header]: https://support.hdfgroup.org/documentation/hdf5/latest/_f_m_t4.html#subsubsec_fmt4_dataobject_hdr_prefix_one
 #[derive(Clone, Debug, PartialEq)]
-pub struct DecodedAttribute {
+pub struct Attribute {
     message: AttributeMessage,
     fields: AttributeFieldRanges,
 }
 
-impl DecodedAttribute {
+impl Attribute {
     /// Returns the name, datatype, dataspace, and values of the attribute.
     pub fn message(&self) -> &AttributeMessage {
         &self.message
@@ -87,7 +87,7 @@ impl DecodedAttribute {
     }
 }
 
-impl<'input> DecodePrefix<'input> for DecodedAttribute {
+impl<'input> DecodePrefix<'input> for Attribute {
     type Context = AttributeContext<'input>;
     type Error = FormatError;
 
@@ -140,4 +140,4 @@ impl<'input> DecodePrefix<'input> for DecodedAttribute {
     }
 }
 
-impl Sealed for DecodedAttribute {}
+impl Sealed for Attribute {}

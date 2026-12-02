@@ -5,7 +5,7 @@ use core::ops::Range;
 
 use hdf5_pure_core::__private::ElementSize;
 
-use super::write::{PreparedAttributeBody, PreparedField};
+use super::write::{AttributeBody, PreparedField};
 use crate::bytes::{ByteCursor, UnexpectedEof};
 use crate::codec::DecodeFrame;
 use crate::convert::Narrow;
@@ -21,7 +21,7 @@ use crate::width::{FormatWidths, OffsetWidth};
 
 /// An Attribute message: the name, datatype, dataspace, and data of one attribute.
 ///
-/// [`super::read::DecodedAttribute`] decodes message versions 1, 2, and 3. [`Self::prepare`] selects version 2
+/// [`super::read::Attribute`] decodes message versions 1, 2, and 3. [`Self::prepare`] selects version 2
 /// for ASCII names and version 3 for non-ASCII names. [`Self::prepare_v3`] selects version 3 for
 /// either character set, and [`Self::prepare_v1`] selects version 1. The message is defined in
 /// "The Attribute Message" of the [format specification, version 4.0][spec].
@@ -244,7 +244,7 @@ impl AttributeMessage {
     ///     datatype_location: format::DatatypeLocation::Inline,
     /// };
     /// let body = message.prepare(widths)?.to_bytes();
-    /// let parsed = format::DecodedAttribute::decode_prefix(
+    /// let parsed = format::read::Attribute::decode_prefix(
     ///     &body,
     ///     format::AttributeContext::without_resolver(widths),
     /// )?
@@ -256,7 +256,7 @@ impl AttributeMessage {
     /// ```
     ///
     /// [`stored_element_size`]: crate::__private::stored_element_size
-    pub fn prepare(&self, widths: FormatWidths) -> Result<PreparedAttributeBody<'_>, FormatError> {
+    pub fn prepare(&self, widths: FormatWidths) -> Result<AttributeBody<'_>, FormatError> {
         self.prepare_body(
             self.prepare_datatype(widths.offsets)?,
             widths,
@@ -272,10 +272,7 @@ impl AttributeMessage {
     /// # Errors
     ///
     /// Returns the errors of [`Self::prepare`] in the same order.
-    pub fn prepare_v3(
-        &self,
-        widths: FormatWidths,
-    ) -> Result<PreparedAttributeBody<'_>, FormatError> {
+    pub fn prepare_v3(&self, widths: FormatWidths) -> Result<AttributeBody<'_>, FormatError> {
         self.prepare_body(
             self.prepare_datatype(widths.offsets)?,
             widths,
@@ -293,10 +290,7 @@ impl AttributeMessage {
     /// Returns [`FormatError::AttributeVersionTooOld`] if the name is not ASCII or the datatype is
     /// committed, since version 1 stores neither a character set nor a shared datatype. Checks the
     /// name first, and returns the errors of [`Self::prepare`] after both checks.
-    pub fn prepare_v1(
-        &self,
-        widths: FormatWidths,
-    ) -> Result<PreparedAttributeBody<'_>, FormatError> {
+    pub fn prepare_v1(&self, widths: FormatWidths) -> Result<AttributeBody<'_>, FormatError> {
         if !self.name.is_ascii() {
             return Err(self.version_too_old(Version::One, Version::Three));
         }
@@ -326,10 +320,10 @@ impl AttributeMessage {
         datatype: PreparedField<datatype::write::Datatype<'a>>,
         widths: FormatWidths,
         version: Version,
-    ) -> Result<PreparedAttributeBody<'a>, FormatError> {
+    ) -> Result<AttributeBody<'a>, FormatError> {
         let dataspace = self.dataspace.prepare(widths.lengths)?;
         let prepared =
-            PreparedAttributeBody::new(self, version, datatype, PreparedField::Inline(dataspace))?;
+            AttributeBody::new(self, version, datatype, PreparedField::Inline(dataspace))?;
         self.require_value_extent(widths.offsets)?;
         Ok(prepared)
     }
@@ -405,7 +399,7 @@ impl AttributeFieldRanges {
 }
 
 /// The file widths, the resolver of shared fields, and the order of reads for decoding a
-/// [`DecodedAttribute`].
+/// [`super::read::Attribute`].
 ///
 /// With a context from [`Self::new`], the decoder reads the name, datatype, and dataspace fields
 /// and their version 1 padding before it decodes any of them, so it returns
@@ -456,7 +450,7 @@ impl<'a> AttributeContext<'a> {
     /// use hdf5_pure_format::{
     ///     __private as format, Datatype, FormatError, LengthWidth, OffsetWidth, ReferenceType,
     /// };
-    /// use format::{AttributeContext, DecodePrefix, DecodedAttribute};
+    /// use format::{AttributeContext, DecodePrefix, read};
     ///
     /// let widths = format::FormatWidths { offsets: OffsetWidth::Two, lengths: LengthWidth::Four };
     /// let attribute = format::AttributeMessage {
@@ -467,7 +461,7 @@ impl<'a> AttributeContext<'a> {
     ///     datatype_location: format::DatatypeLocation::Inline,
     /// };
     /// let body = attribute.prepare(widths)?.to_bytes();
-    /// let end = DecodedAttribute::decode_prefix(&body, AttributeContext::without_resolver(widths))?
+    /// let end = read::Attribute::decode_prefix(&body, AttributeContext::without_resolver(widths))?
     ///     .into_value()
     ///     .fields()
     ///     .datatype()
@@ -481,7 +475,7 @@ impl<'a> AttributeContext<'a> {
     /// };
     /// let context = AttributeContext::without_resolver(widths).screening_datatype(&mut screen);
     /// assert_eq!(
-    ///     DecodedAttribute::decode_prefix(&body[..end], context).unwrap_err(),
+    ///     read::Attribute::decode_prefix(&body[..end], context).unwrap_err(),
     ///     FormatError::ReferenceWidthUnsupported { offset_size: 2 },
     /// );
     /// # Ok::<(), FormatError>(())
@@ -502,7 +496,8 @@ impl<'a> AttributeContext<'a> {
 /// [`AttributeMessage::parse_name`] stops at the end of the name field and
 /// [`AttributeMessage::parse_datatype_resolving`] at the end of the datatype field, so the rest of
 /// the message is unread and [`Self::inspected_len`] is not the length of the message. The decoder
-/// of [`DecodedAttribute`] reads the whole message and returns its length in [`Parsed::consumed`].
+/// of [`super::read::Attribute`] reads the whole message and returns its length in
+/// [`Parsed::consumed`](crate::codec::Parsed::consumed).
 ///
 /// # Examples
 ///
@@ -557,7 +552,7 @@ impl<T> AttributeInspection<T> {
     }
 }
 
-/// The order in which [`super::read::DecodedAttribute`] reads and decodes the fields.
+/// The order in which [`super::read::Attribute`] reads and decodes the fields.
 pub(super) enum Acquisition<'a> {
     /// The name, datatype, and dataspace fields and their padding, then the datatype.
     AllFields,

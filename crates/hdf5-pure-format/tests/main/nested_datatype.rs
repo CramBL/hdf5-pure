@@ -166,7 +166,7 @@ fn inline_nested_datatype_preserves_attribute_bytes(
     expected.extend_from_slice(&[7, 9]);
     let encoded = serialize(&attribute, version).unwrap();
     assert_eq!(encoded, expected);
-    let parsed = format::DecodedAttribute::decode_prefix(
+    let parsed = format::read::Attribute::decode_prefix(
         &encoded,
         format::AttributeContext::without_resolver(WIDTHS),
     )
