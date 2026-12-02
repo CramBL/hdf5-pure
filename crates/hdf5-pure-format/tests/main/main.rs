@@ -20,6 +20,7 @@ mod dense_attribute_placement;
 mod dense_link_placement;
 mod extensible_array_creation;
 mod extensible_array_header_statistics;
+mod file_space_info;
 mod fill_value;
 mod filter_pipeline;
 mod fractal_heap_huge;
