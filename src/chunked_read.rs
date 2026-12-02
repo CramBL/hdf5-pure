@@ -3108,6 +3108,7 @@ mod tests {
     use crate::source::PhysicalBytes;
     #[cfg(feature = "std")]
     use crate::source::ReadSeekSource;
+    use crate::source::counting::CountingSource;
     #[cfg(feature = "std")]
     use crate::source::{MetadataCacheConfig, MetadataCachingSource};
 
@@ -4998,6 +4999,153 @@ mod tests {
                 (l1 as u64, leaf1.len() as u64),
                 (root as u64, internal.len() as u64),
             ])
+        );
+    }
+
+    /// A three-level chunk B-tree over a `24 x 20` dataset in `2 x 2` chunks: 120 chunks in
+    /// row-major order, each with its trailing element offset, four to a leaf, three leaves to
+    /// each of ten level-1 nodes, and those under one root. Internal keys hold the offset of each
+    /// child's first chunk, as libhdf5 writes them. Returns the file, the root's address and
+    /// every chunk.
+    fn three_level_chunk_tree() -> (Vec<u8>, StoredAddress, Vec<ChunkInfo>) {
+        const SPACING: usize = 0x400;
+        let ndims = 3;
+        let chunks: Vec<ChunkInfo> = (0..120u64)
+            .map(|n| ChunkInfo {
+                chunk_size: StoredChunkSize::btree_v1(16),
+                filter_mask: 0,
+                offsets: vec![(n / 10) * 2, (n % 10) * 2, 0],
+                address: StoredAddress::new(0x10_0000 + n * 16),
+            })
+            .collect();
+        let key = |chunk: &ChunkInfo| btree_v1::chunk_key(0, 0, &chunk.offsets);
+        let internal = |level: u8, children: &[(u64, &ChunkInfo)]| {
+            let mut keys: Vec<_> = children.iter().map(|(_, first)| key(first)).collect();
+            keys.push(btree_v1::chunk_key(0, 0, &vec![u64::MAX; ndims]));
+            let addresses: Vec<u64> = children.iter().map(|(address, _)| *address).collect();
+            btree_v1::node(btree_v1::NodeType::CHUNK, level, &keys, &addresses, WIDTHS)
+        };
+        let mut file = vec![0u8; 42 * SPACING];
+        let mut place = |slot: usize, node: Vec<u8>| {
+            assert!(node.len() <= SPACING);
+            file[slot * SPACING..slot * SPACING + node.len()].copy_from_slice(&node);
+            (slot * SPACING) as u64
+        };
+        let leaves: Vec<(u64, &ChunkInfo)> = (chunks.chunks(4).enumerate())
+            .map(|(i, four)| {
+                (
+                    place(1 + i, build_chunk_btree_leaf(four, ndims, WIDTHS)),
+                    &four[0],
+                )
+            })
+            .collect();
+        let middles: Vec<(u64, &ChunkInfo)> = (leaves.chunks(3).enumerate())
+            .map(|(i, three)| (place(31 + i, internal(1, three)), three[0].1))
+            .collect();
+        let root = place(41, internal(2, &middles));
+        (file, StoredAddress::new(root), chunks)
+    }
+
+    #[test]
+    fn a_windowed_walk_finds_every_chunk_of_its_window() {
+        let (file, root, chunks) = three_level_chunk_tree();
+        let width = OffsetWidth::try_from(8u8).unwrap();
+        let bytes = BytesSource::new(&file);
+        let full = collect_chunk_info(&file, root, 3, width).unwrap();
+        assert_eq!(full, chunks);
+        let ends = [0u64, 1, 3, 4, 7, 12, 19, 20, 24];
+        let mut windows = Vec::new();
+        for &y0 in &ends {
+            for &y1 in &ends {
+                for &x0 in &ends {
+                    for &x1 in &ends {
+                        windows.push(((y0, y1), x0, x1));
+                    }
+                }
+            }
+        }
+        for ((y0, y1), x0, x1) in windows {
+            if y0 >= y1 || x0 >= x1 || y1 > 24 || x1 > 20 {
+                continue;
+            }
+            let window = ChunkWindow::new([(y0, y1), (x0, x1)], &[2, 2]).unwrap();
+            let found = collect_chunk_info_in_window_from_source(
+                &source::zero_base_source(&bytes),
+                root,
+                3,
+                width,
+                &window,
+            )
+            .unwrap();
+            let overlaps = |c: &ChunkInfo| {
+                let (y, x) = (c.offsets[0], c.offsets[1]);
+                y < y1 && y + 2 > y0 && x < x1 && x + 2 > x0
+            };
+            for chunk in chunks.iter().filter(|c| overlaps(c)) {
+                assert!(
+                    found.contains(chunk),
+                    "{chunk:?} missing for {y0}..{y1} x {x0}..{x1}"
+                );
+            }
+            assert!(found.iter().all(|c| chunks.contains(c)));
+        }
+    }
+
+    #[test]
+    fn a_windowed_walk_reads_only_the_nodes_above_its_window() {
+        let (file, root, _) = three_level_chunk_tree();
+        let width = OffsetWidth::try_from(8u8).unwrap();
+        let read = |window: Option<ChunkWindow>| {
+            let counting = CountingSource::from_bytes(file.clone());
+            let framed = source::zero_base_source(&counting);
+            let found = match window {
+                Some(window) => {
+                    collect_chunk_info_in_window_from_source(&framed, root, 3, width, &window)
+                }
+                None => collect_chunk_info_from_source(&framed, root, 3, width),
+            };
+            (found.unwrap().len(), counting.bytes_read.get())
+        };
+        let (all, whole_walk) = read(None);
+        // One chunk: the root, one level-1 node and one leaf.
+        let one = ChunkWindow::new([(10, 11), (6, 7)], &[2, 2]);
+        let (found, one_walk) = read(one);
+        assert_eq!((all, found), (120, 4), "one leaf of four chunks");
+        assert!(
+            one_walk * 10 < whole_walk,
+            "{one_walk} of {whole_walk} bytes"
+        );
+        // A window over the whole dataset reads every node, as the whole walk does.
+        let every = ChunkWindow::new([(0, 24), (0, 20)], &[2, 2]);
+        assert_eq!(read(every), (120, whole_walk));
+    }
+
+    #[test]
+    fn a_windowed_walk_refuses_keys_out_of_order() {
+        let (mut file, root, chunks) = three_level_chunk_tree();
+        // The root's first two keys swapped: its first two children's ranges are undefined.
+        let first: Vec<u64> = chunks[0].offsets.clone();
+        let second: Vec<u64> = chunks[12].offsets.clone();
+        let (keys, addresses) = ([second, first], [0x400u64 * 31, 0x400 * 32]);
+        let mut keys: Vec<_> = keys.iter().map(|k| btree_v1::chunk_key(0, 0, k)).collect();
+        keys.push(btree_v1::chunk_key(0, 0, &[u64::MAX; 3]));
+        let node = btree_v1::node(btree_v1::NodeType::CHUNK, 2, &keys, &addresses, WIDTHS);
+        let at = usize::try_from(root.get()).unwrap();
+        file[at..at + node.len()].copy_from_slice(&node);
+        let window = ChunkWindow::new([(0, 24), (0, 20)], &[2, 2]).unwrap();
+        let err = collect_chunk_info_in_window_from_source(
+            &source::zero_base_source(&BytesSource::new(&file)),
+            root,
+            3,
+            OffsetWidth::try_from(8u8).unwrap(),
+            &window,
+        )
+        .unwrap_err();
+        assert_eq!(
+            err,
+            FormatError::BTreeV1ChunkKeyOrder {
+                address: root.get()
+            }
         );
     }
 
