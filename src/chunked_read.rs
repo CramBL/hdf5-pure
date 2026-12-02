@@ -510,24 +510,67 @@ fn collect_chunk_records<'a>(
 ///
 /// Returns admission, node-reading, level-checking, or consumer errors.
 fn collect_chunk_tree<'a, T>(
+    read: impl FnMut(StoredAddress) -> Result<ChunkNodeBytes<'a>, FormatError>,
+    consume: impl FnMut(StoredAddress, &CheckedChunkNode<'_>, &mut Vec<T>) -> Result<(), FormatError>,
+    width: OffsetWidth,
+    root: StoredAddress,
+) -> Result<Vec<T>, FormatError> {
+    collect_pruned_chunk_tree(
+        read,
+        consume,
+        |_, node, ()| {
+            node.children()
+                .map(|child| child.map(|address| (address, ())))
+                .collect()
+        },
+        (),
+        width,
+        root,
+    )
+}
+
+/// Collects results from an admitted traversal that queues only the children `select` returns.
+///
+/// Each child comes with a value that `select` receives when the child is visited, and the root
+/// is visited with `root_value`. Calls `consume` for every decoded node before selecting its
+/// children.
+///
+/// # Errors
+///
+/// Returns admission, node-reading, level-checking, selection, or consumer errors.
+fn collect_pruned_chunk_tree<'a, T, V>(
     mut read: impl FnMut(StoredAddress) -> Result<ChunkNodeBytes<'a>, FormatError>,
     mut consume: impl FnMut(
         StoredAddress,
         &CheckedChunkNode<'_>,
         &mut Vec<T>,
     ) -> Result<(), FormatError>,
+    mut select: impl FnMut(
+        StoredAddress,
+        BTreeV1ChunkNode<'_>,
+        V,
+    ) -> Result<Vec<(StoredAddress, V)>, FormatError>,
+    root_value: V,
     width: OffsetWidth,
     root: StoredAddress,
 ) -> Result<Vec<T>, FormatError> {
     let mut visits = V1TreeVisitState::new(root, width);
+    // The value of each pending node, pushed and popped in step with `visits`.
+    let mut values = vec![root_value];
     let mut result = Vec::new();
     while let Some(admitted) = visits.next()? {
+        let value = values
+            .pop()
+            .ok_or_else(|| FormatError::Internal("a queued chunk node has no value".into()))?;
         let address = admitted.address();
         let bytes = read(address)?;
         let node = CheckedChunkNode::parse(bytes.node(), admitted)?;
         consume(address, &node, &mut result)?;
         if let CheckedChunkNode::Internal { level, node } = node {
-            visits.push_children(level, node.children())?;
+            let children = select(address, node, value)?;
+            visits.push_children(level, children.iter().map(|(child, _)| Ok(*child)))?;
+            // `push_children` reverses its children so that the first is visited first.
+            values.extend(children.into_iter().rev().map(|(_, value)| value));
         }
     }
     Ok(result)
