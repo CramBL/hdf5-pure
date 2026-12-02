@@ -7,6 +7,7 @@ use hdf5_pure_core::PhysicalAddress;
 use crate::address::StoredAddress;
 use crate::bytes;
 use crate::checksum;
+use crate::codec::DecodeFrame;
 use crate::convert::Narrow;
 use crate::error::FormatError;
 use crate::filter_pipeline::FilterPipeline;
@@ -137,7 +138,9 @@ impl FractalHeapHeader {
     /// Returns [`FormatError::InvalidFilterPipelineVersion`] if the filter pipeline version is
     /// not 1 or 2, [`FormatError::InvalidFilterPipelineField`] if a pipeline field exceeds its
     /// format limit, and [`FormatError::InvalidFilterName`] if a stored filter name is malformed.
-    /// Returns [`FormatError::UnexpectedEof`] if a field within the encoded pipeline is incomplete.
+    /// Returns [`FormatError::UnexpectedEof`] if a field within the encoded pipeline is
+    /// incomplete, or [`FormatError::TrailingMetadataBytes`] if bytes follow the pipeline within
+    /// its declared length.
     pub fn parse_bytes(
         data: &[u8],
         offsets: OffsetWidth,
@@ -349,7 +352,9 @@ impl FractalHeapFiltering {
     /// # Errors
     ///
     /// Returns [`FormatError::UnexpectedEof`] if the root filter fields or declared pipeline
-    /// body are incomplete. Converts errors from [`FilterPipeline::parse`] to [`FormatError`].
+    /// body are incomplete. Converts errors from [`FilterPipeline::decode_frame`] to
+    /// [`FormatError`], including [`FormatError::TrailingMetadataBytes`] if bytes follow the
+    /// pipeline within `encoded_len`.
     fn parse(
         cursor: &mut bytes::ByteCursor<'_>,
         lengths: LengthWidth,
@@ -364,7 +369,7 @@ impl FractalHeapFiltering {
         Ok(Self::Filtered {
             root_direct_block_size,
             root_filter_mask,
-            pipeline: FilterPipeline::parse(pipeline_bytes)?,
+            pipeline: FilterPipeline::decode_frame(pipeline_bytes, ())?,
         })
     }
 
