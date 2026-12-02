@@ -2,9 +2,10 @@ use hdf5_pure_core::__private::{
     BaseAddressExt, FileRange, FileRegion, StoredAddressExt, SuperblockFields,
 };
 use hdf5_pure_core::{BaseAddress, PhysicalAddress, StoredAddress, Superblock, SuperblockStatus};
+use hdf5_pure_format::__private::write;
 use hdf5_pure_format::__private::{
-    FormatWidths, ModernSuperblockLayout, PreparedSuperblock, SuperblockCandidate,
-    SuperblockCandidateRead, SuperblockLocator,
+    FormatWidths, ModernSuperblockLayout, SuperblockCandidate, SuperblockCandidateRead,
+    SuperblockLocator,
 };
 use hdf5_pure_format::FormatError;
 use rstest::rstest;
@@ -35,7 +36,7 @@ fn writer_encodes_independent_address_and_length_widths(
 
     assert_eq!(layout.encoded_size(), expected.len());
     assert_eq!(prepared.encoded_size(), expected.len());
-    let mut output = [0xa5; PreparedSuperblock::MAX_ENCODED_SIZE];
+    let mut output = [0xa5; write::Superblock::MAX_ENCODED_SIZE];
     let written = prepared.write_into(&mut output).unwrap();
     assert_eq!(written, expected.len());
     assert_eq!(&output[..written], expected);
@@ -64,8 +65,8 @@ fn writer_encodes_each_undefined_extension_form(
     let marker = undefined_marker(offsets);
     superblock.superblock_extension_address = extension(marker).map(StoredAddress::new);
 
-    let mut output = [0; PreparedSuperblock::MAX_ENCODED_SIZE];
-    let prepared = PreparedSuperblock::new(&superblock).unwrap();
+    let mut output = [0; write::Superblock::MAX_ENCODED_SIZE];
+    let prepared = write::Superblock::new(&superblock).unwrap();
     let written = prepared.write_into(&mut output).unwrap();
     assert_eq!(written, expected.len());
     assert_eq!(&output[..written], expected);
@@ -91,9 +92,9 @@ fn writer_encodes_defined_address_boundaries(
     let expected = addresses.fixture(offsets, 8, VERSION_3, FLAGS).build();
     let widths = FormatWidths::from_sizes(offsets, 8).unwrap();
     let mut superblock = addresses.superblock(widths, SuperblockStatus::Three(FLAGS));
-    let mut output = [0; PreparedSuperblock::MAX_ENCODED_SIZE];
+    let mut output = [0; write::Superblock::MAX_ENCODED_SIZE];
 
-    let written = PreparedSuperblock::new(&superblock)
+    let written = write::Superblock::new(&superblock)
         .unwrap()
         .write_into(&mut output)
         .unwrap();
@@ -113,7 +114,7 @@ fn preparation_checks_the_version_before_addresses(
     let mut superblock = ADDRESSES.superblock(FormatWidths::from_sizes(2, 2).unwrap(), status);
     superblock.base_address = BaseAddress::new(u64::MAX);
     assert_eq!(
-        PreparedSuperblock::new(&superblock).unwrap_err(),
+        write::Superblock::new(&superblock).unwrap_err(),
         FormatError::UnsupportedVersion(version)
     );
 }
@@ -133,7 +134,7 @@ fn preparation_rejects_undefined_required_addresses(
     let marker = undefined_marker(offsets);
     set_address(&mut superblock, marker);
     assert_eq!(
-        PreparedSuperblock::new(&superblock).unwrap_err(),
+        write::Superblock::new(&superblock).unwrap_err(),
         FormatError::DefinedAddressIsUndefined {
             address: marker,
             offset_size: offsets
@@ -157,7 +158,7 @@ fn preparation_rejects_addresses_too_large_for_their_width(
     let address = undefined_marker(offsets) + 1;
     set_address(&mut superblock, address);
     assert_eq!(
-        PreparedSuperblock::new(&superblock).unwrap_err(),
+        write::Superblock::new(&superblock).unwrap_err(),
         FormatError::AddressTooLarge {
             address,
             offset_size: offsets
@@ -191,7 +192,7 @@ fn preparation_reports_the_first_invalid_address_in_wire_order(
     }
     .superblock(widths, SuperblockStatus::Two(FLAGS));
     assert_eq!(
-        PreparedSuperblock::new(&superblock).unwrap_err(),
+        write::Superblock::new(&superblock).unwrap_err(),
         FormatError::AddressTooLarge {
             address,
             offset_size: 2
@@ -207,9 +208,9 @@ fn writer_preserves_every_short_destination_and_guards_on_retry(#[case] offsets:
     let expected = ADDRESSES.fixture(offsets, 4, VERSION_3, FLAGS).build();
     let widths = FormatWidths::from_sizes(offsets, 4).unwrap();
     let superblock = ADDRESSES.superblock(widths, SuperblockStatus::Three(FLAGS));
-    let prepared = PreparedSuperblock::new(&superblock).unwrap();
+    let prepared = write::Superblock::new(&superblock).unwrap();
     let required = expected.len();
-    let original = [0xa5; PreparedSuperblock::MAX_ENCODED_SIZE + 2];
+    let original = [0xa5; write::Superblock::MAX_ENCODED_SIZE + 2];
     let mut output = original;
     for available in 0..required {
         assert_eq!(

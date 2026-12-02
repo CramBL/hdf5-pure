@@ -4,7 +4,7 @@ use alloc::vec::Vec;
 
 use hdf5_pure_core::__private::FileRange;
 use hdf5_pure_core::PhysicalAddress;
-use hdf5_pure_format::__private::PreparedSuperblock;
+use hdf5_pure_format::__private::write;
 
 use crate::address::{AddressContext, StoredAddress};
 use crate::error::{Error, FormatError};
@@ -89,8 +89,8 @@ impl FileContext {
         let mut expected = self.superblock.clone();
         expected.root_group_address = recovered.root_group_address;
         expected.eof_address = recovered.eof_address;
-        let mut bytes = [0; PreparedSuperblock::MAX_ENCODED_SIZE];
-        let len = PreparedSuperblock::new(&expected)?.write_into(&mut bytes)?;
+        let mut bytes = [0; write::Superblock::MAX_ENCODED_SIZE];
+        let len = write::Superblock::new(&expected)?.write_into(&mut bytes)?;
         if bytes[..len] != *published {
             return Err(Error::EditUnsupported(
                 "PAGE superblock framing changed after a failed publication; \

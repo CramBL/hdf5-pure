@@ -59,8 +59,8 @@ use hdf5_pure_format::__private::ModernSuperblockLayout;
 use hdf5_pure_format::__private::ObjectHeader;
 use hdf5_pure_format::__private::OwnedLink;
 use hdf5_pure_format::__private::OwnedLinkTarget;
-use hdf5_pure_format::__private::PreparedSuperblock;
 use hdf5_pure_format::__private::read;
+use hdf5_pure_format::__private::write;
 use hdf5_pure_format::__private::{
     LinkMessage, LinkMessageV1, LinkMessageView, LinkStorageError, LinkTargetView, LinkWireError,
 };
@@ -107,7 +107,7 @@ fn superblock_preparation_and_stack_encoding_allocate_nothing() {
                 StoredAddress::new(96),
             )
             .unwrap();
-        let mut bytes = [0xa5; PreparedSuperblock::MAX_ENCODED_SIZE];
+        let mut bytes = [0xa5; write::Superblock::MAX_ENCODED_SIZE];
         let written = prepared.write_into(&mut bytes).unwrap();
         (bytes, written)
     });

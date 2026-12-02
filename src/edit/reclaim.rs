@@ -13,7 +13,7 @@ use hdf5_pure_core::__private::FileRange;
 use hdf5_pure_core::{AddressRange, PhysicalAddress};
 use hdf5_pure_format::__private::DataLayoutInspection;
 use hdf5_pure_format::__private::ObjectHeaderVersion;
-use hdf5_pure_format::__private::PreparedSuperblock;
+use hdf5_pure_format::__private::write;
 use hdf5_pure_space::__private::Extent;
 use hdf5_pure_space::__private::FreeClass;
 use hdf5_pure_space::__private::PageClassEvidence;
@@ -183,7 +183,7 @@ impl WriteEngine {
             .transpose()?;
 
         let superblock_len =
-            PreparedSuperblock::new(self.context.superblock())?.encoded_size() as u64;
+            write::Superblock::new(self.context.superblock())?.encoded_size() as u64;
         live_metadata_space.push(FileRange::new(self.context.signature(), superblock_len)?);
 
         if let Some(extension) = self.context.superblock().superblock_extension_address

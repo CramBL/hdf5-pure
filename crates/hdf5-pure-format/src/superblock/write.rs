@@ -4,7 +4,7 @@ use alloc::vec;
 use alloc::vec::Vec;
 
 use hdf5_pure_core::PhysicalAddress;
-use hdf5_pure_core::Superblock;
+use hdf5_pure_core::Superblock as CoreSuperblock;
 use hdf5_pure_core::SuperblockStatus;
 
 use crate::address::BaseAddress;
@@ -56,7 +56,7 @@ impl ModernSuperblockLayout {
     ///
     /// # Examples
     ///
-    /// See [`PreparedSuperblock::write_into`] for an example with independent widths and a
+    /// See [`Superblock::write_into`] for an example with independent widths and a
     /// nonzero base address.
     pub fn prepare(
         self,
@@ -65,7 +65,7 @@ impl ModernSuperblockLayout {
         extension: Option<StoredAddress>,
         eof: PhysicalAddress,
         root: StoredAddress,
-    ) -> Result<PreparedSuperblock, FormatError> {
+    ) -> Result<Superblock, FormatError> {
         let flags = match status {
             SuperblockStatus::Two(flags) | SuperblockStatus::Three(flags) => flags,
             SuperblockStatus::Zero(_) | SuperblockStatus::One(_) => {
@@ -84,7 +84,7 @@ impl ModernSuperblockLayout {
         .to_stored(width)?;
         bytes::require_defined_offset(eof.get(), width)?;
         bytes::require_defined_offset(root.get(), width)?;
-        Ok(PreparedSuperblock {
+        Ok(Superblock {
             layout: self,
             version: status.version().get(),
             flags,
@@ -106,20 +106,20 @@ impl ModernSuperblockLayout {
 /// Preparation retains the fields by value and checks the addresses once. Repeated calls to
 /// [`Self::write_into`] allocate no memory.
 #[derive(Debug)]
-pub struct PreparedSuperblock {
+pub struct Superblock {
     layout: ModernSuperblockLayout,
     version: u8,
     flags: u8,
     addresses: [u64; ADDRESS_COUNT],
 }
 
-impl PreparedSuperblock {
+impl Superblock {
     /// Prepares the modern fields of `superblock` for bounded encoding.
     ///
     /// # Errors
     ///
     /// Propagates version and address errors from [`ModernSuperblockLayout::prepare`].
-    pub fn new(superblock: &Superblock) -> Result<Self, FormatError> {
+    pub fn new(superblock: &CoreSuperblock) -> Result<Self, FormatError> {
         ModernSuperblockLayout::new(FormatWidths {
             offsets: superblock.offset_size,
             lengths: superblock.length_size,
@@ -157,7 +157,8 @@ impl PreparedSuperblock {
     /// use hdf5_pure_core::__private::{BaseAddressExt, StoredAddressExt};
     /// use hdf5_pure_core::{BaseAddress, PhysicalAddress, StoredAddress, SuperblockStatus};
     /// use hdf5_pure_format::FormatError;
-    /// use hdf5_pure_format::__private::{FormatWidths, ModernSuperblockLayout, PreparedSuperblock};
+    /// use hdf5_pure_format::__private::write;
+    /// use hdf5_pure_format::__private::{FormatWidths, ModernSuperblockLayout};
     ///
     /// let layout = ModernSuperblockLayout::new(FormatWidths::from_sizes(2, 4)?);
     /// let prepared = layout.prepare(
@@ -167,7 +168,7 @@ impl PreparedSuperblock {
     ///     PhysicalAddress::new(640),
     ///     StoredAddress::new(24),
     /// )?;
-    /// let mut output = [0xa5; PreparedSuperblock::MAX_ENCODED_SIZE];
+    /// let mut output = [0xa5; write::Superblock::MAX_ENCODED_SIZE];
     /// let written = prepared.write_into(&mut output)?;
     /// assert_eq!(written, layout.encoded_size());
     /// let expected = [
@@ -212,7 +213,7 @@ impl PreparedSuperblock {
     pub const MAX_ENCODED_SIZE: usize = modern_superblock_size(OffsetWidth::Eight);
 }
 
-impl Encode for PreparedSuperblock {
+impl Encode for Superblock {
     type Error = bytes::UnexpectedEof;
 
     fn encoded_len(&self) -> usize {
@@ -230,15 +231,15 @@ impl Encode for PreparedSuperblock {
     }
 }
 
-impl Sealed for PreparedSuperblock {}
+impl Sealed for Superblock {}
 
 /// Encodes a version 2 or 3 superblock into an owned buffer, including its checksum.
 ///
 /// # Errors
 ///
-/// Propagates version and address errors from [`PreparedSuperblock::new`].
-pub fn serialize_superblock(superblock: &Superblock) -> Result<Vec<u8>, FormatError> {
-    let prepared = PreparedSuperblock::new(superblock)?;
+/// Propagates version and address errors from [`Superblock::new`].
+pub fn serialize_superblock(superblock: &CoreSuperblock) -> Result<Vec<u8>, FormatError> {
+    let prepared = Superblock::new(superblock)?;
     let mut bytes = vec![0; prepared.encoded_size()];
     prepared.write_superblock(&mut bytes);
     Ok(bytes)
