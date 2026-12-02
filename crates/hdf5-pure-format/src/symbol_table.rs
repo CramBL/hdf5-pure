@@ -20,7 +20,7 @@ use crate::address::StoredAddress;
 use crate::address::StoredAddressExt;
 use crate::bytes;
 use crate::bytes::UnexpectedEof;
-use crate::codec::{Decode, Encode, Sealed};
+use crate::codec::{self, DecodeFrame, DecodePrefix, Encode, Parsed, Sealed};
 use crate::error::FormatError;
 use crate::width::{FormatWidths, OffsetWidth};
 
@@ -60,7 +60,7 @@ impl SymbolTableMessage {
         data: &[u8],
         offset_width: OffsetWidth,
     ) -> Result<SymbolTableMessage, FormatError> {
-        Self::decode(data, offset_width)
+        Self::decode_prefix(data, offset_width).map(Parsed::into_value)
     }
 
     /// Writes both addresses as little-endian integers and returns the number of bytes written.
@@ -134,26 +134,45 @@ impl SymbolTableMessage {
     }
 }
 
-impl<'input> Decode<'input> for SymbolTableMessage {
+impl DecodePrefix<'_> for SymbolTableMessage {
     type Context = OffsetWidth;
     type Error = FormatError;
 
-    /// Reads the B-tree and local heap addresses from one complete little-endian record.
+    /// Decodes the B-tree and local heap addresses at the start of `input`.
     ///
-    /// Reads two addresses at `offsets` bytes each. Leaves any input suffix unexamined.
+    /// Reads two little-endian addresses of `offsets` bytes each, returns the decoded message
+    /// with a consumed count of twice `offsets`, and ignores trailing bytes.
     ///
     /// # Errors
     ///
-    /// Returns [`FormatError::UnexpectedEof`] if the record is incomplete, relative to `input`.
-    fn decode(input: &'input [u8], offsets: OffsetWidth) -> Result<Self, Self::Error> {
+    /// Returns [`FormatError::UnexpectedEof`] if `input` is shorter than two addresses.
+    fn decode_prefix(input: &[u8], offsets: OffsetWidth) -> Result<Parsed<Self>, Self::Error> {
         let mut cursor = bytes::ByteCursor::new(input);
-        Ok(match offsets {
+        let value = match offsets {
             OffsetWidth::Two => Self::read_fields(cursor.take_array::<4>()?, offsets)?,
             OffsetWidth::Four => Self::read_fields(cursor.take_array::<8>()?, offsets)?,
             OffsetWidth::Eight => Self::read_fields(cursor.take_array::<16>()?, offsets)?,
-        })
+        };
+        Ok(Parsed::from_cursor(value, &cursor))
     }
 }
+
+impl DecodeFrame<'_> for SymbolTableMessage {
+    type Context = OffsetWidth;
+    type Error = FormatError;
+
+    /// Decodes a symbol table message that occupies all of `frame`.
+    ///
+    /// # Errors
+    ///
+    /// Returns the errors of [`Self::decode_prefix`], or [`FormatError::TrailingMetadataBytes`]
+    /// if bytes follow the two addresses in `frame`.
+    fn decode_frame(frame: &[u8], offsets: OffsetWidth) -> Result<Self, Self::Error> {
+        Ok(codec::decode_exact::<Self>(frame, offsets)?)
+    }
+}
+
+impl Sealed for SymbolTableMessage {}
 
 /// A borrowed message whose stored addresses fit the selected width.
 ///
