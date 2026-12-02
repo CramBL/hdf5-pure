@@ -5,6 +5,7 @@ use hdf5_pure_core::FileSpaceInfo;
 use hdf5_pure_core::FileSpacePageSize;
 use hdf5_pure_core::FileSpaceStrategy;
 
+use super::write;
 use crate::address::DecodedStoredAddress;
 use crate::address::StoredAddress;
 use crate::address::StoredAddressExt;
@@ -13,7 +14,6 @@ use crate::codec::{self, DecodeFrame, DecodePrefix, Parsed, Sealed};
 use crate::error::FormatError;
 use crate::width;
 use crate::width::FormatWidths;
-use crate::width::LengthWidth;
 use crate::width::OffsetWidth;
 
 /// Serializes the body of a version 1 File Space Info message, without the object header message
@@ -37,7 +37,7 @@ pub fn serialize_file_space_info_v1(
     widths: FormatWidths,
     info: &FileSpaceInfo,
 ) -> Result<Vec<u8>, FormatError> {
-    Ok(PreparedV1::new(widths, info)?.encode()?)
+    Ok(write::FileSpaceInfo::new(widths, info)?.to_bytes())
 }
 
 /// Normalizes a parsed or constructed [`FileSpaceInfo`] into version 1 format.
@@ -271,179 +271,8 @@ fn read_managers(
     })
 }
 
-/// A version 1 message borrowed for encoding at checked field widths.
-///
-/// The encoder reads the checked fields through an immutable borrow. Persistent messages have
-/// exactly [`NUM_FILE_FSM_MANAGERS`] manager addresses.
-struct PreparedV1<'a> {
-    widths: FormatWidths,
-    info: &'a FileSpaceInfo,
-    /// The end-of-allocation address converted at the retained offset width.
-    eoa: StoredAddress,
-    /// The manager addresses when free space is persisted.
-    managers: Option<&'a [DecodedStoredAddress; NUM_FILE_FSM_MANAGERS]>,
-}
-
-impl<'a> PreparedV1<'a> {
-    /// Borrows version 1 fields after checking their shape and encoding widths.
-    ///
-    /// Ignores unused manager addresses when persistence is disabled.
-    ///
-    /// # Errors
-    ///
-    /// Returns [`FormatError::UnsupportedFileSpaceInfoVersion`] if the end-of-allocation address
-    /// is absent, [`FormatError::InvalidFreeSpaceManager`] if a persistent manager list has a
-    /// length other than [`NUM_FILE_FSM_MANAGERS`], [`FormatError::LengthTooLarge`] if the
-    /// threshold or page size exceeds the length width, [`FormatError::AddressTooLarge`] if an
-    /// address exceeds the address width, or [`FormatError::DefinedAddressIsUndefined`] if a
-    /// defined address equals that width's undefined marker. Checks the version, manager count,
-    /// threshold, page size, end-of-allocation address, and manager addresses in that order.
-    fn new(widths: FormatWidths, info: &'a FileSpaceInfo) -> Result<Self, FormatError> {
-        let FormatWidths { offsets, lengths } = widths;
-        let FileSpaceInfo {
-            persist,
-            threshold,
-            page_size,
-            eoa_pre_fsm,
-            manager_addrs,
-            ..
-        } = info;
-        let Some(eoa_pre_fsm) = *eoa_pre_fsm else {
-            return Err(FormatError::UnsupportedFileSpaceInfoVersion(VERSION_0));
-        };
-        let managers: Option<&[DecodedStoredAddress; NUM_FILE_FSM_MANAGERS]> = if *persist {
-            let Ok(managers) = manager_addrs.as_slice().try_into() else {
-                return Err(invalid_manager_count(manager_addrs.len()));
-            };
-            Some(managers)
-        } else {
-            None
-        };
-        bytes::require_length(*threshold, lengths)?;
-        // `FileSpacePageSize` is at most 1 GiB, so four- and eight-byte lengths always fit.
-        if lengths == LengthWidth::Two {
-            bytes::require_length(page_size.get(), lengths)?;
-        }
-        let eoa = eoa_pre_fsm.to_stored(offsets)?;
-        if let Some(managers) = managers {
-            for &address in managers {
-                address.to_stored(offsets)?;
-            }
-        }
-        Ok(Self {
-            widths,
-            info,
-            eoa,
-            managers,
-        })
-    }
-
-    /// Writes the checked fields into one result buffer.
-    ///
-    /// # Errors
-    ///
-    /// Returns [`bytes::UnexpectedEof`] if the manager-address destination cannot be acquired.
-    fn encode(self) -> Result<Vec<u8>, bytes::UnexpectedEof> {
-        let Self {
-            widths,
-            info,
-            eoa,
-            managers,
-        } = self;
-        let FormatWidths { offsets, lengths } = widths;
-        let FileSpaceInfo {
-            strategy,
-            persist,
-            threshold,
-            page_size,
-            page_end_meta_threshold,
-            ..
-        } = info;
-        let manager_count = managers.map_or(0, |values| values.len());
-        let capacity = v1_prefix_len(widths)
-            .saturating_add(manager_count.saturating_mul(usize::from(offsets.get())));
-        let mut output = Vec::with_capacity(capacity);
-        output.extend_from_slice(&[VERSION_1, encode_strategy_v1(*strategy), u8::from(*persist)]);
-        #[expect(
-            clippy::cast_possible_truncation,
-            reason = "the threshold and page size fit the length width retained by the prepared message"
-        )]
-        match lengths {
-            LengthWidth::Two => {
-                output.extend_from_slice(&(*threshold as u16).to_le_bytes());
-                output.extend_from_slice(&(page_size.get() as u16).to_le_bytes());
-            }
-            LengthWidth::Four => {
-                output.extend_from_slice(&(*threshold as u32).to_le_bytes());
-                output.extend_from_slice(&(page_size.get() as u32).to_le_bytes());
-            }
-            LengthWidth::Eight => {
-                output.extend_from_slice(&threshold.to_le_bytes());
-                output.extend_from_slice(&page_size.get().to_le_bytes());
-            }
-        }
-        output.extend_from_slice(&page_end_meta_threshold.to_le_bytes());
-        #[expect(
-            clippy::cast_possible_truncation,
-            reason = "defined addresses fit the retained offset width and truncation selects its undefined marker"
-        )]
-        match offsets {
-            OffsetWidth::Two => {
-                output.extend_from_slice(&(eoa.get() as u16).to_le_bytes());
-                if let Some(managers) = managers {
-                    let start = output.len();
-                    output.resize(start.saturating_add(2 * NUM_FILE_FSM_MANAGERS), 0);
-                    let tail =
-                        bytes::array_at_mut::<{ 2 * NUM_FILE_FSM_MANAGERS }>(&mut output, start)?;
-                    let (records, _) = tail.as_chunks_mut::<2>();
-                    for (record, &address) in records.iter_mut().zip(managers) {
-                        *record = (prepared_address_bits(address) as u16).to_le_bytes();
-                    }
-                }
-            }
-            OffsetWidth::Four => {
-                output.extend_from_slice(&(eoa.get() as u32).to_le_bytes());
-                if let Some(managers) = managers {
-                    let start = output.len();
-                    output.resize(start.saturating_add(4 * NUM_FILE_FSM_MANAGERS), 0);
-                    let tail =
-                        bytes::array_at_mut::<{ 4 * NUM_FILE_FSM_MANAGERS }>(&mut output, start)?;
-                    let (records, _) = tail.as_chunks_mut::<4>();
-                    for (record, &address) in records.iter_mut().zip(managers) {
-                        *record = (prepared_address_bits(address) as u32).to_le_bytes();
-                    }
-                }
-            }
-            OffsetWidth::Eight => {
-                output.extend_from_slice(&eoa.get().to_le_bytes());
-                if let Some(managers) = managers {
-                    let start = output.len();
-                    output.resize(start.saturating_add(8 * NUM_FILE_FSM_MANAGERS), 0);
-                    let tail =
-                        bytes::array_at_mut::<{ 8 * NUM_FILE_FSM_MANAGERS }>(&mut output, start)?;
-                    let (records, _) = tail.as_chunks_mut::<8>();
-                    for (record, &address) in records.iter_mut().zip(managers) {
-                        *record = prepared_address_bits(address).to_le_bytes();
-                    }
-                }
-            }
-        }
-        Ok(output)
-    }
-}
-
-/// Returns address bits, using all ones for an undefined address.
-///
-/// The encoder writes the low bytes at the offset width checked by [`PreparedV1::new`].
-fn prepared_address_bits(address: DecodedStoredAddress) -> u64 {
-    match address {
-        DecodedStoredAddress::Undefined => u64::MAX,
-        DecodedStoredAddress::Defined(address) => address.get(),
-    }
-}
-
 /// Returns the version 1 body size before optional manager addresses.
-fn v1_prefix_len(FormatWidths { offsets, lengths }: FormatWidths) -> usize {
+pub(super) fn v1_prefix_len(FormatWidths { offsets, lengths }: FormatWidths) -> usize {
     VERSION_1_FIXED_BYTES + 2 * usize::from(lengths.get()) + usize::from(offsets.get())
 }
 
@@ -463,22 +292,13 @@ fn decode_strategy_v1(code: u8) -> Result<FileSpaceStrategy, FormatError> {
 }
 
 /// Returns the version 1 code for a file-space strategy.
-fn encode_strategy_v1(strategy: FileSpaceStrategy) -> u8 {
+pub(super) fn encode_strategy_v1(strategy: FileSpaceStrategy) -> u8 {
     match strategy {
         FileSpaceStrategy::FsmAggr => FSM_AGGR,
         FileSpaceStrategy::Page => PAGE,
         FileSpaceStrategy::Aggr => AGGR,
         FileSpaceStrategy::None => NONE,
     }
-}
-
-/// Reports an incorrect persistent manager count for version 1 encoding.
-fn invalid_manager_count(count: usize) -> FormatError {
-    FormatError::InvalidFreeSpaceManager(alloc::format!(
-        "a persisting version 1 message requires {} manager addresses, but {} were provided",
-        NUM_FILE_FSM_MANAGERS,
-        count
-    ))
 }
 
 // `H5O__fsinfo_decode` in `H5Ofsinfo.c`, HDF5 2.2.0, reads these fixed prefix bytes and strategy
