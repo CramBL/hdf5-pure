@@ -438,7 +438,7 @@ const MEMBER_COUNT_RESERVED: u32 = 0xff_0000;
 /// [format specification, version 4.0][spec].
 ///
 /// [spec]: https://support.hdfgroup.org/documentation/hdf5/latest/_f_m_t4.html#subsubsec_fmt4_dataobject_hdr_msg_dtmessage
-pub(super) const COMPLEX_HOMOGENEOUS_BIT: u8 = 0x01;
+pub(in crate::datatype) const COMPLEX_HOMOGENEOUS_BIT: u8 = 0x01;
 /// The mask for the form in a native complex datatype's class bit field.
 ///
 /// The field for datatype message version 5 is defined in "The Datatype Message" of the

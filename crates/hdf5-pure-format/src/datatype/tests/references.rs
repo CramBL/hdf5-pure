@@ -10,9 +10,9 @@ use test_util::datatype::containers::{self, EnumValue};
 
 use super::super::header;
 use super::super::message::version::{DATATYPE_VERSION_ONE, DATATYPE_VERSION_THREE};
+use super::super::read::DecodedDatatype;
 use super::super::references;
 use super::super::semantic;
-use super::super::semantic::DecodedDatatype;
 
 #[test]
 fn class_predicate_admits_reference_holding_datatypes() {

@@ -59,13 +59,13 @@ impl Description<'_> {
 }
 
 /// The fields of the common header, including the selected version and stored element size.
-pub(in crate::datatype::message) struct NodeHeader {
-    pub(in crate::datatype::message) class: u8,
-    pub(in crate::datatype::message) version: DatatypeVersion,
+pub(in crate::datatype) struct NodeHeader {
+    pub(in crate::datatype) class: u8,
+    pub(in crate::datatype) version: DatatypeVersion,
     /// The three class bit-field bytes.
-    pub(in crate::datatype::message) flags: [u8; 3],
+    pub(in crate::datatype) flags: [u8; 3],
     /// The stored element size in bytes.
-    pub(in crate::datatype::message) size: u32,
+    pub(in crate::datatype) size: u32,
 }
 
 impl NodeHeader {
@@ -96,7 +96,7 @@ impl NodeHeader {
 }
 
 /// The field writer, current byte position, and sizes selected during preparation.
-pub(in crate::datatype::message) struct Output<'a, WriteField> {
+pub(in crate::datatype) struct Output<'a, WriteField> {
     write_field: WriteField,
     position: usize,
     descriptor_size: u32,
@@ -124,7 +124,7 @@ impl<WriteField: FnMut(usize, &[u8])> Output<'_, WriteField> {
     }
 
     /// Passes `bytes` to the field writer at the current position and advances by their length.
-    pub(in crate::datatype::message) fn write(&mut self, bytes: &[u8]) {
+    pub(in crate::datatype) fn write(&mut self, bytes: &[u8]) {
         let position = self.advance(bytes.len());
         (self.write_field)(position, bytes);
     }

@@ -239,7 +239,7 @@ impl DatatypeMessage {
     }
 
     /// Returns the descriptor widths recorded for a parsed enumeration's base.
-    pub(super) const fn enumeration_base_offsets(&self) -> DatatypeOffsets {
+    pub(in crate::datatype) const fn enumeration_base_offsets(&self) -> DatatypeOffsets {
         self.enumeration_base_offsets
     }
 
@@ -488,7 +488,7 @@ pub(super) fn check_enumeration_members(
     clippy::expect_used,
     reason = "the retained decoder and constructor check every value's u32 width"
 )]
-pub(super) fn enumeration_value_width(members: &[EnumMember]) -> u32 {
+pub(in crate::datatype) fn enumeration_value_width(members: &[EnumMember]) -> u32 {
     // Retained enumerations have at least one member and each value has the checked u32 width.
     u32::try_from(members[0].value.len()).expect("the stored enumeration value fits in u32")
 }
@@ -678,7 +678,7 @@ fn check_compound_members<'a>(
 ///
 /// Returns [`FormatError::EnumBaseSizeMismatch`] if the sizes differ, then checks the
 /// descriptor widths with [`DatatypeOffsets::check_destination`].
-pub(super) fn check_enum_base_layout(
+pub(in crate::datatype) fn check_enum_base_layout(
     size: u32,
     base_size: u32,
     offsets: DatatypeOffsets,
@@ -722,7 +722,7 @@ fn enumeration_member_count(count: usize) -> Result<NonZeroU16, FormatError> {
 /// # Errors
 ///
 /// Returns [`FormatError::ValueTooLargeForRepresentation`] if `count` exceeds [`u16::MAX`].
-pub(super) fn member_count(count: usize) -> Result<u16, FormatError> {
+pub(in crate::datatype) fn member_count(count: usize) -> Result<u16, FormatError> {
     count.narrow_or_else(|| FormatError::ValueTooLargeForRepresentation {
         value: count.to_u64(),
         target: "u16",

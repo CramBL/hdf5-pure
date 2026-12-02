@@ -16,9 +16,9 @@ use super::super::header::{
 use super::super::message::atomic::{FLOAT_NORMALIZATION_RESERVED, FLOAT_NORMALIZATION_SHIFT};
 use super::super::message::version::{DATATYPE_VERSION_FIVE, DATATYPE_VERSION_THREE};
 use super::super::message::{FLOAT_BYTE_ORDER_HIGH_BIT, FLOAT_BYTE_ORDER_LOW_BIT};
+use super::super::read::DecodedDatatype;
 use super::super::references;
 use super::super::semantic;
-use super::super::semantic::DecodedDatatype;
 use super::super::slots;
 use super::fixtures;
 

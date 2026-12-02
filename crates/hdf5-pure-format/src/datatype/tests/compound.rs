@@ -13,8 +13,8 @@ use super::super::message::compound_layout;
 use super::super::message::version::{
     DATATYPE_VERSION_FIVE, DATATYPE_VERSION_ONE, DATATYPE_VERSION_THREE, DATATYPE_VERSION_TWO,
 };
+use super::super::read::DecodedDatatype;
 use super::super::semantic;
-use super::super::semantic::DecodedDatatype;
 use super::fixtures;
 
 #[rstest]

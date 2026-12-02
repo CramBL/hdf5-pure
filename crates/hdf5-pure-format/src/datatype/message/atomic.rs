@@ -12,7 +12,6 @@ use hdf5_pure_core::{
     FormatError, MantissaNormalization, StringPadding, TimeType,
 };
 
-use super::encode::{NodeHeader, Output};
 use super::{DatatypeProperties, DatatypeVersion, FloatingPointByteOrder};
 use crate::bytes::{ByteCursor, UnexpectedEof};
 use crate::datatype::header::{AtomicClass, Context, HeaderFields};
@@ -21,6 +20,7 @@ use crate::datatype::header::{
     TIME_CLASS,
 };
 use crate::datatype::opaque::{OPAQUE_TAG_ALIGNMENT, OpaqueTagWire};
+use crate::datatype::write::{NodeHeader, Output};
 use crate::datatype::{stored_size, string};
 
 impl AtomicClass {
@@ -303,7 +303,7 @@ impl AtomicProperties<'_> {
     ///
     /// Returns [`FormatError::ZeroSizedDatatype`] if the type has no element bytes. Propagates
     /// errors from checking an opaque tag or a floating-point order at the supplied version.
-    pub(super) fn prepare(
+    pub(in crate::datatype) fn prepare(
         &self,
         version: Option<DatatypeVersion>,
     ) -> Result<(u32, usize), FormatError> {
@@ -326,7 +326,7 @@ impl AtomicProperties<'_> {
     }
 
     /// Writes the checked property fields and returns the header that describes them.
-    pub(super) fn write(
+    pub(in crate::datatype) fn write(
         &self,
         output: &mut Output<'_, impl FnMut(usize, &[u8])>,
         version: Option<DatatypeVersion>,

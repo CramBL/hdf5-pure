@@ -3,7 +3,7 @@ use hdf5_pure_core::FormatError;
 use super::super::header;
 use super::super::message::DatatypeMessage;
 use super::super::message::version::DATATYPE_VERSION_ONE;
-use super::super::semantic::DecodedDatatype;
+use super::super::read::DecodedDatatype;
 use crate::codec::{DecodeFrame, DecodePrefix};
 
 #[test]

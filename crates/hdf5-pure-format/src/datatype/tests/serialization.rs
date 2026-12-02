@@ -21,8 +21,8 @@ use super::super::message::version::{
 use super::super::message::{
     FLOAT_BYTE_ORDER_HIGH_BIT, FLOAT_BYTE_ORDER_LOW_BIT, PreparedDatatype,
 };
+use super::super::read::DecodedDatatype;
 use super::super::semantic;
-use super::super::semantic::DecodedDatatype;
 use super::super::stored_size;
 use super::fixtures;
 use crate::width::OffsetWidth;

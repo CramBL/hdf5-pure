@@ -17,8 +17,8 @@ use super::super::message::atomic::{
     FLOAT_NORMALIZATION_SHIFT, FLOAT_NORMALIZATION_UNNORMALIZED,
 };
 use super::super::message::version::DATATYPE_VERSION_ONE;
+use super::super::read::DecodedDatatype;
 use super::super::semantic;
-use super::super::semantic::DecodedDatatype;
 use super::fixtures;
 
 #[rstest]

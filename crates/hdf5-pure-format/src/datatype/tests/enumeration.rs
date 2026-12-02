@@ -6,8 +6,8 @@ use hdf5_pure_core::{
 
 use super::super::header;
 use super::super::message::version::DATATYPE_VERSION_THREE;
+use super::super::read::DecodedDatatype;
 use super::super::semantic;
-use super::super::semantic::DecodedDatatype;
 use super::fixtures;
 
 #[test]
