@@ -924,7 +924,7 @@ fn collect_slots(
 #[cfg(test)]
 mod tests {
     use hdf5_pure_format::__private::ObjectHeaderVersion;
-    use hdf5_pure_format::__private::PreparedSharedReference;
+    use hdf5_pure_format::__private::write;
     use rstest::rstest;
     use test_util::attribute;
     use test_util::data_layout as layout_bytes;
@@ -1477,7 +1477,7 @@ mod tests {
             // committed object, and a compact element holding the address.
             let mut shared = message_record(
                 MessageType::DATATYPE,
-                &PreparedSharedReference::object_header(
+                &write::SharedReference::object_header(
                     crate::file_writer::OFFSET_WIDTH,
                     base.relative(PhysicalAddress::new(TYPE_AT)).unwrap(),
                 )

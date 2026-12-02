@@ -13,7 +13,6 @@ use hdf5_pure_format::__private::MessageRecordLayout;
 use hdf5_pure_format::__private::ObjectHeaderPrefix;
 use hdf5_pure_format::__private::ObjectHeaderVersion;
 use hdf5_pure_format::__private::ObjectTimes;
-use hdf5_pure_format::__private::PreparedSharedReference;
 use hdf5_pure_format::__private::write;
 use rstest::rstest;
 use test_util::data_layout as layout_bytes;
@@ -253,7 +252,7 @@ fn a_copy_whose_committed_datatype_cannot_be_read_reports_the_read_failure() {
     };
     let mut bytes = message_record(
         MessageType::DATATYPE,
-        &PreparedSharedReference::object_header(
+        &write::SharedReference::object_header(
             crate::file_writer::OFFSET_WIDTH,
             StoredAddress::new(248),
         )
@@ -1033,7 +1032,7 @@ fn a_version_1_reference_is_rewrapped_as_the_modern_committed_form() {
 
     assert_eq!(
         edit::object_header::modernize_shared_reference(&v1, crate::file_writer::WIDTHS).unwrap(),
-        PreparedSharedReference::object_header(
+        write::SharedReference::object_header(
             crate::file_writer::WIDTHS.offsets,
             StoredAddress::new(0x5678)
         )
@@ -1048,7 +1047,7 @@ fn a_heap_reference_is_rewrapped_as_a_heap_reference() {
 
     assert_eq!(
         edit::object_header::modernize_shared_reference(&v3, crate::file_writer::WIDTHS).unwrap(),
-        PreparedSharedReference::heap([9, 8, 7, 6, 5, 4, 3, 2])
+        write::SharedReference::heap([9, 8, 7, 6, 5, 4, 3, 2])
     );
 }
 

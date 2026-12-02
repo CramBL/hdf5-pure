@@ -561,7 +561,7 @@ fn incomplete() -> GlobalHeapLiveness {
 }
 
 fn shared_message() -> Vec<u8> {
-    format::PreparedSharedReference::heap([0; format::FHEAP_ID_LEN]).to_bytes()
+    format::write::SharedReference::heap([0; format::FHEAP_ID_LEN]).to_bytes()
 }
 
 const FILTER_PIPELINE_VERSION: u8 = 2;

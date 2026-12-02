@@ -18,10 +18,8 @@ use crate::datatype::{CharacterSet, Datatype};
 use crate::error::FormatError;
 use crate::message_type::MessageType;
 use crate::object_header::OwnedBody;
-use crate::shared_message;
 use crate::shared_message::{
-    DatatypeLocation, PreparedSharedReference, SharedLocation, SharedMessageRef, SharedResolver,
-    Unresolvable,
+    self, DatatypeLocation, SharedLocation, SharedMessageRef, SharedResolver, Unresolvable,
 };
 use crate::width::LengthWidth;
 use crate::width::{FormatWidths, OffsetWidth};
@@ -122,7 +120,9 @@ fn shared_datatype_reference_ignores_v1_reserved_flags() {
 
 #[test]
 fn shared_datatype_reference_decodes_a_heap_reference() {
-    let reference = PreparedSharedReference::heap([0xa5; shared_message::FHEAP_ID_LEN]).to_bytes();
+    let reference =
+        shared_message::write::SharedReference::heap([0xa5; shared_message::FHEAP_ID_LEN])
+            .to_bytes();
     let bytes = attribute::Attribute::new("a", &reference, &[], &[])
         .flags(attribute::Flags::SHARED_DATATYPE)
         .build();
@@ -577,7 +577,9 @@ fn datatype_metadata_reads_types_from_messages_with_truncated_values(#[case] ver
 
 #[test]
 fn datatype_metadata_reads_inline_types_with_a_shared_dataspace() {
-    let reference = PreparedSharedReference::heap([0xa5; shared_message::FHEAP_ID_LEN]).to_bytes();
+    let reference =
+        shared_message::write::SharedReference::heap([0xa5; shared_message::FHEAP_ID_LEN])
+            .to_bytes();
     let bytes = attribute::Attribute::new("label", &datatype::fixed_string(4), &reference, &[])
         .flags(attribute::Flags(FLAG_SHARED_DATASPACE))
         .build();

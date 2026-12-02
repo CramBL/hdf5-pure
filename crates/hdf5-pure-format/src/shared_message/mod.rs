@@ -12,7 +12,6 @@ pub(crate) use self::reference::Unresolvable;
 pub use self::reference::{
     DatatypeLocation, FHEAP_ID_LEN, SharedLocation, SharedMessageRef, SharedResolver,
 };
-pub use self::write::PreparedSharedReference;
 
 #[cfg(test)]
 mod tests;

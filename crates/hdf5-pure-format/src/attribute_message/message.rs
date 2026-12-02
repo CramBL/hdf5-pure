@@ -14,8 +14,7 @@ use crate::datatype::{self, CharacterSet, Datatype};
 use crate::error::FormatError;
 use crate::message_type::MessageType;
 use crate::shared_message::{
-    DatatypeLocation, PreparedSharedReference, SharedLocation, SharedMessageRef, SharedResolver,
-    Unresolvable,
+    self, DatatypeLocation, SharedLocation, SharedMessageRef, SharedResolver, Unresolvable,
 };
 use crate::width::{FormatWidths, OffsetWidth};
 
@@ -310,7 +309,7 @@ impl AttributeMessage {
                 offset_width,
             )?),
             DatatypeLocation::Committed(address) => PreparedField::Shared(
-                PreparedSharedReference::object_header(offset_width, address)?,
+                shared_message::write::SharedReference::object_header(offset_width, address)?,
             ),
         })
     }

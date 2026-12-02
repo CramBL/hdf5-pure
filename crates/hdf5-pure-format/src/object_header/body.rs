@@ -73,13 +73,11 @@ impl<'a> BorrowedBody<'a> {
     ///
     /// ```
     /// use hdf5_pure_format::FormatError;
-    /// use hdf5_pure_format::__private::{
-    ///     BorrowedBody, FormatWidths, PreparedSharedReference, SharedMessageRef,
-    /// };
+    /// use hdf5_pure_format::__private::{BorrowedBody, FormatWidths, SharedMessageRef, write};
     ///
     /// let widths = FormatWidths::from_sizes(8, 8)?;
     /// let heap_id = [0x11, 0x22, 0x33, 0x44, 0x55, 0x66, 0x77, 0x88];
-    /// let mut object = PreparedSharedReference::heap(heap_id).to_bytes();
+    /// let mut object = write::SharedReference::heap(heap_id).to_bytes();
     /// let reference = BorrowedBody::exact_object(&object).decode::<SharedMessageRef>(widths)?;
     /// assert_eq!(reference.consumed(), 10);
     /// object.push(0xa5);

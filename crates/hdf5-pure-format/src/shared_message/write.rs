@@ -32,10 +32,10 @@ use crate::width::{FormatWidths, OffsetWidth};
 /// ```
 /// use hdf5_pure_core::__private::StoredAddressExt;
 /// use hdf5_pure_core::{FormatError, OffsetWidth, StoredAddress};
-/// use hdf5_pure_format::__private::PreparedSharedReference;
+/// use hdf5_pure_format::__private::write;
 ///
 /// let reference =
-///     PreparedSharedReference::object_header(OffsetWidth::Two, StoredAddress::new(0x1234))?;
+///     write::SharedReference::object_header(OffsetWidth::Two, StoredAddress::new(0x1234))?;
 /// assert_eq!(reference.to_bytes(), [2, 2, 0x34, 0x12]);
 /// # Ok::<(), FormatError>(())
 /// ```
@@ -43,9 +43,9 @@ use crate::width::{FormatWidths, OffsetWidth};
 /// [record]: crate::object_header::v2::HeaderMessage::shared
 /// [spec]: https://support.hdfgroup.org/documentation/hdf5/latest/_f_m_t4.html#subsec_fmt4_dataobject_hdr_msg
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub struct PreparedSharedReference(PreparedLocation);
+pub struct SharedReference(PreparedLocation);
 
-impl PreparedSharedReference {
+impl SharedReference {
     /// Prepares a version 1 reference to the object header at `address`, with `name_offset` as
     /// the link name offset of its symbol table entry.
     ///
@@ -107,7 +107,7 @@ impl PreparedSharedReference {
     }
 }
 
-impl Encode for PreparedSharedReference {
+impl Encode for SharedReference {
     type Error = bytes::UnexpectedEof;
 
     fn encoded_len(&self) -> usize {
@@ -159,9 +159,9 @@ impl Encode for PreparedSharedReference {
     }
 }
 
-impl Sealed for PreparedSharedReference {}
+impl Sealed for SharedReference {}
 
-/// The version of a [`PreparedSharedReference`] and the fields after its version and type bytes.
+/// The version of a [`SharedReference`] and the fields after its version and type bytes.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 enum PreparedLocation {
     SymbolTableEntry {

@@ -6,7 +6,7 @@ use hdf5_pure_core::{
     StoredAddress,
 };
 use hdf5_pure_format::__private::{
-    AttributeMessage, Dataspace, DatatypeLocation, FormatWidths, PreparedSharedReference, write,
+    AttributeMessage, Dataspace, DatatypeLocation, FormatWidths, write,
 };
 use hdf5_pure_format::Datatype;
 use libhdf5::types::{FloatSize, TypeDescriptor};
@@ -137,14 +137,16 @@ fn prepare(
     match placement {
         Placement::Version1 => attribute.prepare_v1(WIDTHS),
         Placement::Inline | Placement::CommittedDatatype => attribute.prepare(WIDTHS),
-        Placement::SharedDataspace => attribute.prepare(WIDTHS)?.with_shared_dataspace(
-            PreparedSharedReference::object_header(
-                WIDTHS.offsets,
-                StoredAddress::new(shared_dataspace),
-            )?,
-        ),
+        Placement::SharedDataspace => {
+            attribute
+                .prepare(WIDTHS)?
+                .with_shared_dataspace(write::SharedReference::object_header(
+                    WIDTHS.offsets,
+                    StoredAddress::new(shared_dataspace),
+                )?)
+        }
         Placement::SymbolTableEntryDataspace => attribute.prepare(WIDTHS)?.with_shared_dataspace(
-            PreparedSharedReference::symbol_table_entry(
+            write::SharedReference::symbol_table_entry(
                 WIDTHS,
                 0,
                 StoredAddress::new(shared_dataspace),

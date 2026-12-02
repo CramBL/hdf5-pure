@@ -375,7 +375,6 @@ pub use crate::object_header::ShareableMessageType;
 pub use crate::object_header::TypedBody;
 pub use crate::shared_message::DatatypeLocation;
 pub use crate::shared_message::FHEAP_ID_LEN;
-pub use crate::shared_message::PreparedSharedReference;
 pub use crate::shared_message::SharedLocation;
 pub use crate::shared_message::SharedMessageRef;
 pub use crate::shared_message::SharedResolver;

@@ -576,7 +576,7 @@ fn committed_references_and_hard_links_reject_undefined_targets(
         offset_size: width.get(),
     };
     assert_eq!(
-        format::PreparedSharedReference::object_header(width, StoredAddress::new(address))
+        format::write::SharedReference::object_header(width, StoredAddress::new(address))
             .unwrap_err(),
         expected
     );
@@ -608,7 +608,7 @@ fn metadata_addresses_outside_the_selected_width_are_rejected(
     };
     let address = StoredAddress::new(address);
     assert_eq!(
-        format::PreparedSharedReference::object_header(width, address).unwrap_err(),
+        format::write::SharedReference::object_header(width, address).unwrap_err(),
         expected
     );
 }

@@ -34,7 +34,6 @@ use hdf5_pure_format::__private::ModernSuperblockLayout;
 use hdf5_pure_format::__private::ObjectHeaderPrefix;
 use hdf5_pure_format::__private::ObjectReferenceCountMessage;
 use hdf5_pure_format::__private::OwnedLink;
-use hdf5_pure_format::__private::PreparedSharedReference;
 use hdf5_pure_format::__private::PreparedSuperblock;
 use hdf5_pure_format::__private::ShareableMessageType;
 use hdf5_pure_format::__private::write::{self, HeaderMessage};
@@ -250,7 +249,7 @@ struct DatasetHeaderRecords<'a> {
 
 /// A dataset's inline type or its prepared reference to a committed datatype.
 enum DatasetDatatype<'a> {
-    Committed(PreparedSharedReference),
+    Committed(write::SharedReference),
     Inline(write::Datatype<'a>),
 }
 
@@ -273,7 +272,7 @@ impl<'a> DatasetHeaderRecords<'a> {
     ) -> Result<Self, FormatError> {
         let datatype = match location {
             DatatypeLocation::Committed(address) => DatasetDatatype::Committed(
-                PreparedSharedReference::object_header(widths.offsets, *address)?,
+                write::SharedReference::object_header(widths.offsets, *address)?,
             ),
             DatatypeLocation::Inline => {
                 DatasetDatatype::Inline(write::Datatype::new(dt, widths.offsets)?)

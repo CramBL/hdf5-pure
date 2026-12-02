@@ -1,5 +1,5 @@
 use super::reference::*;
-use super::write::PreparedSharedReference;
+use super::write;
 use crate::address::{StoredAddress, StoredAddressExt};
 use crate::codec::{DecodePrefix, Parsed};
 use crate::error::FormatError;
@@ -102,7 +102,7 @@ fn parse_v3_sohm_ref() {
 #[test]
 fn a_heap_reference_round_trips_through_its_encoding() {
     let id = [0xAA, 0xBB, 0xCC, 0xDD, 0x11, 0x22, 0x33, 0x44];
-    let encoded = PreparedSharedReference::heap(id).to_bytes();
+    let encoded = write::SharedReference::heap(id).to_bytes();
     assert_eq!(encoded[0], 3);
     assert_eq!(
         decode(&encoded, 8, 8).unwrap().location,
@@ -184,7 +184,7 @@ fn the_unresolvable_resolver_rejects_a_reference() {
 #[test]
 fn encoded_references_parse_back_to_their_locations() {
     let address = StoredAddress::new(800);
-    let committed = PreparedSharedReference::object_header(OffsetWidth::Eight, address)
+    let committed = write::SharedReference::object_header(OffsetWidth::Eight, address)
         .unwrap()
         .to_bytes();
     assert_eq!(
@@ -197,7 +197,7 @@ fn encoded_references_parse_back_to_their_locations() {
     );
 
     let heap_id = [7; FHEAP_ID_LEN];
-    let heap = decode(&PreparedSharedReference::heap(heap_id).to_bytes(), 8, 8).unwrap();
+    let heap = decode(&write::SharedReference::heap(heap_id).to_bytes(), 8, 8).unwrap();
     assert_eq!(heap.object_header_address(), None);
     assert_eq!(
         Unresolvable.resolve(&heap, MessageType::DATASPACE),
