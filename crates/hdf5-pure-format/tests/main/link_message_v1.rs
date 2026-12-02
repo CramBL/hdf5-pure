@@ -2,12 +2,12 @@ use core::error::Error;
 
 use hdf5_pure_core::__private::StoredAddressExt;
 use hdf5_pure_core::{CharacterSet, FormatError, OffsetWidth, StoredAddress};
-use hdf5_pure_format::__private::write::HeaderMessage;
+use hdf5_pure_format::__private::write::{self, HeaderMessage};
 use hdf5_pure_format::__private::{
     LinkMessage, LinkMessageV1, LinkMessageView, LinkName, LinkOutputTooSmall, LinkProjectionError,
     LinkStorageError, LinkTarget, LinkTargetV1, LinkTargetView, LinkWireError,
-    MessageFlags as RecordFlags, MessageRecordLayout, OwnedLink, PreparedLink, UintWidth,
-    UserLinkKind, UserLinkValue,
+    MessageFlags as RecordFlags, MessageRecordLayout, OwnedLink, UintWidth, UserLinkKind,
+    UserLinkValue,
 };
 use rstest::rstest;
 use test_util::link_message::{HardLink, SymbolicLink, UserDefinedLink};
@@ -746,7 +746,7 @@ fn prepared_link_records_append_after_existing_bytes(#[case] flags: HeaderFlags)
     assert_eq!(output, expected);
 }
 
-fn assert_bounded(link: &PreparedLink<'_>, expected: &[u8]) {
+fn assert_bounded(link: &write::Link<'_>, expected: &[u8]) {
     let len = expected.len();
     assert_eq!(link.encoded_size(), len);
     let mut output = vec![0xa5; len + 3];

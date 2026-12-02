@@ -2,7 +2,7 @@ use alloc::vec::Vec;
 
 use super::error::LinkWireError;
 use super::view::{LinkMessageView, LinkTargetView};
-use super::write::PreparedLink;
+use super::write;
 use crate::address::StoredAddress;
 use crate::error::FormatError;
 use crate::width::UintWidth;
@@ -75,7 +75,7 @@ impl LinkName {
         }
     }
 
-    pub(crate) fn from_prepared(link: &PreparedLink<'_>) -> Self {
+    pub(crate) fn from_prepared(link: &write::Link<'_>) -> Self {
         Self {
             width: link.name_width(),
             bytes: link.name_bytes().to_vec(),

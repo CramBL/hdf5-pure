@@ -7,7 +7,7 @@ use crate::codec::Encode;
 use crate::convert::Narrow;
 use crate::error::FormatError;
 use crate::group_info::GroupInfo;
-use crate::link::PreparedLink;
+use crate::link;
 use crate::link::info::LinkInfoMessage;
 use crate::message_flags::MessageFlags;
 use crate::message_type::MessageType;
@@ -158,14 +158,15 @@ impl ObjectHeaderWriter {
     /// ```
     /// use hdf5_pure_core::__private::StoredAddressExt;
     /// use hdf5_pure_core::StoredAddress;
+    /// use hdf5_pure_format::__private::write;
     /// use hdf5_pure_format::__private::{
     ///     AccessMode, GroupInfo, LinkInfoMessage, ObjectHeader, ObjectHeaderPrefix,
-    ///     ObjectHeaderWriter, PreparedLink,
+    ///     ObjectHeaderWriter,
     /// };
     /// use hdf5_pure_format::{CharacterSet, MessageType, OffsetWidth};
     ///
     /// let info = LinkInfoMessage::compact(OffsetWidth::Two, None, false);
-    /// let link = PreparedLink::hard(
+    /// let link = write::Link::hard(
     ///     OffsetWidth::Two,
     ///     "alias",
     ///     StoredAddress::new(0x1234),
@@ -188,7 +189,7 @@ impl ObjectHeaderWriter {
         prefix: ObjectHeaderPrefix,
         link_info: &LinkInfoMessage,
         group_info: &GroupInfo,
-        links: impl ExactSizeIterator<Item = Result<PreparedLink<'a>, FormatError>>,
+        links: impl ExactSizeIterator<Item = Result<link::write::Link<'a>, FormatError>>,
     ) -> Result<Self, FormatError> {
         let mut writer = Self::start_group(prefix, link_info, group_info, links.len())?;
         let offset_width = link_info.offset_width();
@@ -325,7 +326,7 @@ impl ObjectHeaderWriter {
         &mut self,
         group_width: OffsetWidth,
         heap_address: Option<StoredAddress>,
-        link: &PreparedLink<'_>,
+        link: &link::write::Link<'_>,
     ) -> Result<(), FormatError> {
         let record = HeaderMessage::new(self.prefix.layout, MessageFlags::NONE, 0, link)?;
         if let Some(heap_address) = heap_address {

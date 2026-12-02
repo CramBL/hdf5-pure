@@ -20,4 +20,4 @@ pub use projection::{
 pub(crate) use source::StoredLink;
 pub use view::{LinkMessageView, LinkTargetView};
 pub use wire::LinkMessageV1;
-pub use write::{LinkOutputTooSmall, PreparedLink};
+pub use write::LinkOutputTooSmall;

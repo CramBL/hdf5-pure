@@ -313,6 +313,7 @@ pub use crate::group_info::GroupInfoOutputTooSmall;
 pub use crate::group_info::GroupPhaseChange;
 pub use crate::group_info::GroupThresholds;
 pub use crate::link::LinkMessage;
+pub use crate::link::LinkOutputTooSmall;
 pub use crate::link::LinkTarget;
 pub use crate::link::SymbolicLinkTarget;
 pub use crate::link::creation_order::{LinkCreationCounter, LinkCreationPolicy};
@@ -330,7 +331,6 @@ pub use crate::link::{
     UserLinkValue,
 };
 pub use crate::link::{LinkMessageView, LinkTargetView};
-pub use crate::link::{LinkOutputTooSmall, PreparedLink};
 pub use crate::local_heap::LocalHeap;
 pub use crate::local_heap::LocalHeapDataSegment;
 pub use crate::local_heap::LocalHeapLocator;

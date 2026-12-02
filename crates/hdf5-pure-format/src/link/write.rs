@@ -29,13 +29,13 @@ use crate::width::{OffsetWidth, UintWidth};
 ///
 /// [spec]: https://support.hdfgroup.org/documentation/hdf5/latest/_f_m_t4.html#subsubsec_fmt4_dataobject_hdr_msg_link
 #[derive(Debug)]
-pub struct PreparedLink<'a> {
+pub struct Link<'a> {
     fields: LinkFields<'a>,
     offset_width: OffsetWidth,
     len: usize,
 }
 
-impl<'a> PreparedLink<'a> {
+impl<'a> Link<'a> {
     pub(crate) fn for_stored(
         link: &'a impl StoredLink,
         offset_width: OffsetWidth,
@@ -157,10 +157,10 @@ impl<'a> PreparedLink<'a> {
     /// ```
     /// use hdf5_pure_core::__private::StoredAddressExt;
     /// use hdf5_pure_core::StoredAddress;
-    /// use hdf5_pure_format::__private::PreparedLink;
+    /// use hdf5_pure_format::__private::write;
     /// use hdf5_pure_format::{CharacterSet, OffsetWidth};
     ///
-    /// let link = PreparedLink::hard(
+    /// let link = write::Link::hard(
     ///     OffsetWidth::Two,
     ///     "alias",
     ///     StoredAddress::new(0x1234),
@@ -332,7 +332,7 @@ impl<'a> PreparedLink<'a> {
     }
 }
 
-impl Encode for PreparedLink<'_> {
+impl Encode for Link<'_> {
     type Error = LinkOutputTooSmall;
 
     fn encoded_len(&self) -> usize {
@@ -350,7 +350,7 @@ impl Encode for PreparedLink<'_> {
     }
 }
 
-impl Sealed for PreparedLink<'_> {}
+impl Sealed for Link<'_> {}
 
 /// The destination is shorter than the prepared Link message body.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]

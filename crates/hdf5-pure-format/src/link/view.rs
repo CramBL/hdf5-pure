@@ -5,7 +5,7 @@ use core::ops::Range;
 use super::error::LinkWireError;
 use super::name::{self, LinkName, USER_LINK_MIN, UserLinkKind};
 use super::wire::{EXTERNAL_LINK, HARD_LINK, SOFT_LINK};
-use super::write::PreparedLink;
+use super::write;
 use crate::address::{DecodedStoredAddress, StoredAddress};
 use crate::bytes::{ByteCursor, UnexpectedEof};
 use crate::codec::{self, DecodeFrame, DecodePrefix, Parsed, Sealed};
@@ -95,8 +95,8 @@ impl<'a> LinkMessageView<'a> {
     ///
     /// Returns [`LinkWireError::Format`] if the hard address is undefined at `offset_width`,
     /// exceeds that width, or the body length exceeds [`usize::MAX`].
-    pub fn prepare(&self, offset_width: OffsetWidth) -> Result<PreparedLink<'a>, LinkWireError> {
-        PreparedLink::for_view(self, offset_width)
+    pub fn prepare(&self, offset_width: OffsetWidth) -> Result<write::Link<'a>, LinkWireError> {
+        write::Link::for_view(self, offset_width)
     }
 
     /// Returns the stored target value length, or zero for a hard link.
