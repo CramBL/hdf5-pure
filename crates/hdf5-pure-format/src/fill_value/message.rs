@@ -1,10 +1,10 @@
-use alloc::vec;
 use alloc::vec::Vec;
 use core::error::Error;
 use core::fmt;
 
 use hdf5_pure_core::FillTime;
 
+use super::write;
 use crate::bytes::ByteCursor;
 use crate::codec::{self, DecodeFrame, DecodePrefix, Parsed, Sealed};
 use crate::convert::Narrow;
@@ -104,7 +104,7 @@ impl<'a> FillValueView<'a> {
     ///
     /// Returns [`FillValueError::TooLarge`] if the fill value length exceeds [`u32::MAX`].
     pub fn serialize(&self) -> Result<Vec<u8>, FillValueError> {
-        serialize_fill_value_message_v3(self.fill_time, self.value)
+        Ok(write::FillValue::new(self.fill_time, self.value)?.to_bytes())
     }
 
     fn read_old(cursor: &mut ByteCursor<'a>) -> Result<Self, FormatError> {
@@ -260,7 +260,7 @@ impl FillValueMessage {
     ///
     /// Returns [`FillValueError::TooLarge`] if the fill value length exceeds [`u32::MAX`].
     pub fn serialize(&self) -> Result<Vec<u8>, FillValueError> {
-        serialize_fill_value_message_v3(self.fill_time, self.value.as_deref())
+        Ok(write::FillValue::new(self.fill_time, self.value.as_deref())?.to_bytes())
     }
 }
 
@@ -273,21 +273,7 @@ pub fn serialize_fill_value_message_v3(
     fill_time: FillTime,
     fill: Option<&[u8]>,
 ) -> Result<Vec<u8>, FillValueError> {
-    let mut flags = (V3_FLAGS_DEFAULT & !(V3_FILL_TIME_MASK << V3_FILL_TIME_SHIFT))
-        | (fill_time.to_u8() << V3_FILL_TIME_SHIFT);
-    Ok(match fill {
-        None => vec![VERSION_THREE, flags],
-        Some(bytes) => {
-            let len = fill_value_len(bytes.len())?;
-            flags |= V3_FLAG_DEFINED;
-            let mut msg = Vec::with_capacity(V3_VALUE_OFFSET + bytes.len());
-            msg.push(VERSION_THREE);
-            msg.push(flags);
-            msg.extend_from_slice(&len.to_le_bytes());
-            msg.extend_from_slice(bytes);
-            msg
-        }
-    })
+    Ok(write::FillValue::new(fill_time, fill)?.to_bytes())
 }
 
 /// Serializes an optional fill value with the default fill time as a version 3 fill value message.
@@ -296,7 +282,7 @@ pub fn serialize_fill_value_message_v3(
 ///
 /// Returns [`FillValueError::TooLarge`] if the fill value length exceeds [`u32::MAX`].
 pub fn fill_value_message_v3(fill: Option<&[u8]>) -> Result<Vec<u8>, FillValueError> {
-    serialize_fill_value_message_v3(FillTime::IfSet, fill)
+    Ok(write::FillValue::new(FillTime::IfSet, fill)?.to_bytes())
 }
 
 /// Returns `true` if the fill value message specifies that the fill value is written to storage.
@@ -326,40 +312,36 @@ pub fn parse_defined_fill_value(
     Ok(view.value().map(Vec::from))
 }
 
-fn fill_value_len(len: usize) -> Result<u32, FillValueError> {
-    match u32::try_from(len) {
-        Ok(length) => Ok(length),
-        Err(_out_of_range) => Err(FillValueError::TooLarge { length: len }),
-    }
-}
-
 /// The default flags byte for a version 3 fill value message with late allocation and write time if set.
 pub const V3_FLAGS_DEFAULT: u8 = 0x0a;
 
 // "The Data Storage - Fill Value Message" of the format specification, version 4.0, defines the fill-value versions and value offsets.
 const VERSION_ONE: u8 = 1;
 const VERSION_TWO: u8 = 2;
-const VERSION_THREE: u8 = 3;
+pub(super) const VERSION_THREE: u8 = 3;
 const V1_V2_VALUE_OFFSET: usize = 8;
 const V1_PREFIX_TAIL_LEN: usize = V1_V2_VALUE_OFFSET - 1;
 const V2_PREFIX_TAIL_LEN: usize = 3;
-const V3_VALUE_OFFSET: usize = 6;
+pub(super) const V3_HEADER_SIZE: usize = 2;
+pub(super) const V3_VALUE_OFFSET: usize = 6;
 
 // "The Data Storage - Fill Value Message" in the format specification, version 4.0,
 // defines a four-byte size field in message version 3.
-const FILL_VALUE_LENGTH_SIZE: u8 = 4;
+pub(super) const FILL_VALUE_LENGTH_SIZE: u8 = 4;
 
 const V3_FLAG_UNDEFINED: u8 = 0x10;
-const V3_FLAG_DEFINED: u8 = 0x20;
+pub(super) const V3_FLAG_DEFINED: u8 = 0x20;
 const V3_FLAGS_RESERVED: u8 = 0xc0;
-const V3_FILL_TIME_MASK: u8 = 0x03;
-const V3_FILL_TIME_SHIFT: u8 = 2;
+pub(super) const V3_FILL_TIME_MASK: u8 = 0x03;
+pub(super) const V3_FILL_TIME_SHIFT: u8 = 2;
 
 const SPACE_ALLOC_TIME_MAX: u8 = 3;
 const FILL_DEFINED_MAX: u8 = 1;
 
 #[cfg(test)]
 mod tests {
+    use alloc::vec;
+
     use super::*;
     use rstest::rstest;
 
@@ -622,18 +604,6 @@ mod tests {
         assert_eq!(
             parse_defined_fill_value(msg_type, bytes).unwrap_err(),
             expected
-        );
-    }
-
-    #[cfg(target_pointer_width = "64")]
-    #[test]
-    fn defined_message_length_rejects_values_past_u32() {
-        assert_eq!(fill_value_len(u32::MAX as usize).unwrap(), u32::MAX);
-
-        let length = u32::MAX as usize + 1;
-        assert_eq!(
-            fill_value_len(length).unwrap_err(),
-            FillValueError::TooLarge { length }
         );
     }
 

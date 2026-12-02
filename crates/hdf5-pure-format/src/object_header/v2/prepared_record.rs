@@ -16,6 +16,7 @@ use crate::data_layout;
 use crate::dataspace;
 use crate::datatype;
 use crate::error::FormatError;
+use crate::fill_value;
 use crate::filter_pipeline;
 use crate::group_info::GroupInfo;
 use crate::link;
@@ -48,6 +49,10 @@ impl MessageBody for link::write::Link<'_> {
 
 impl MessageBody for GroupInfo {
     const MESSAGE_TYPE: MessageType = MessageType::GROUP_INFO;
+}
+
+impl MessageBody for fill_value::write::FillValue<'_> {
+    const MESSAGE_TYPE: MessageType = MessageType::FILL_VALUE;
 }
 
 impl MessageBody for filter_pipeline::write::FilterPipeline<'_> {

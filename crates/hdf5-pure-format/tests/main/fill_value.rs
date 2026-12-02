@@ -1,6 +1,7 @@
+use hdf5_pure_format::__private::write::{self, HeaderMessage};
 use hdf5_pure_format::__private::{
-    AccessMode, BodyOrigin, BorrowedBody, DecodeFrame, DecodePrefix, FillValueView, ObjectHeader,
-    ObjectHeaderVersion,
+    AccessMode, BodyOrigin, BorrowedBody, DecodeFrame, DecodePrefix, Encode, FillValueView,
+    MessageFlags, MessageRecordLayout, ObjectHeader, ObjectHeaderVersion,
 };
 use hdf5_pure_format::{FillTime, FormatError, MessageType};
 use rstest::rstest;
@@ -227,5 +228,114 @@ fn borrowed_body_decode_enforces_exact_framing_for_exact_object() {
             consumed: encoded.len(),
             frame_len: with_tail.len(),
         })
+    );
+}
+
+#[rstest]
+#[case::alloc_absent(FillTime::Alloc, None, &[3u8, 0x02], None)]
+#[case::alloc_empty(FillTime::Alloc, Some(&[][..]), &[3u8, 0x22, 0, 0, 0, 0], None)]
+#[case::alloc_defined(
+    FillTime::Alloc,
+    Some(&[1u8, 2, 3, 4][..]),
+    &[3u8, 0x22, 4, 0, 0, 0, 1, 2, 3, 4],
+    Some(&[1u8, 2, 3, 4][..])
+)]
+#[case::never_absent(FillTime::Never, None, &[3u8, 0x06], None)]
+#[case::never_defined(
+    FillTime::Never,
+    Some(&[0xf9u8, 0xff, 0xff, 0xff][..]),
+    &[3u8, 0x26, 4, 0, 0, 0, 0xf9, 0xff, 0xff, 0xff],
+    Some(&[0xf9u8, 0xff, 0xff, 0xff][..])
+)]
+#[case::if_set_absent(FillTime::IfSet, None, &[3u8, 0x0a], None)]
+#[case::if_set_defined(
+    FillTime::IfSet,
+    Some(&[0xaa, 0xbb][..]),
+    &[3u8, 0x2a, 2, 0, 0, 0, 0xaa, 0xbb],
+    Some(&[0xaa, 0xbb][..])
+)]
+fn write_fill_value_encodes_v3_bytes_and_round_trips_through_decode_frame(
+    #[case] fill_time: FillTime,
+    #[case] value: Option<&[u8]>,
+    #[case] expected: &[u8],
+    #[case] decoded_value: Option<&[u8]>,
+) {
+    let encoder = write::FillValue::new(fill_time, value).unwrap();
+    assert_eq!(encoder.encoded_len(), expected.len());
+    assert_eq!(encoder.to_bytes(), expected);
+
+    let mut output = vec![0xa5; expected.len() + 2];
+    assert_eq!(encoder.encode_into(&mut output), Ok(expected.len()));
+    assert_eq!(&output[..expected.len()], expected);
+    assert_eq!(&output[expected.len()..], &[0xa5, 0xa5]);
+
+    let decoded =
+        FillValueView::decode_frame(&output[..expected.len()], MessageType::FILL_VALUE).unwrap();
+    assert_eq!(decoded.fill_time(), fill_time);
+    assert_eq!(decoded.value(), decoded_value);
+}
+
+#[rstest]
+#[case::absent(FillTime::IfSet, None)]
+#[case::defined(FillTime::Alloc, Some(&[1u8, 2, 3, 4][..]))]
+fn write_fill_value_leaves_short_output_unchanged_on_unexpected_eof(
+    #[case] fill_time: FillTime,
+    #[case] value: Option<&[u8]>,
+) {
+    let encoder = write::FillValue::new(fill_time, value).unwrap();
+    let expected = encoder.encoded_len();
+    let mut output = vec![0x5a; expected - 1];
+
+    let err = encoder.encode_into(&mut output).unwrap_err();
+    assert_eq!(
+        FormatError::from(err),
+        FormatError::UnexpectedEof {
+            expected,
+            available: expected - 1,
+        }
+    );
+    assert_eq!(output, vec![0x5a; expected - 1]);
+}
+
+#[rstest]
+#[case::absent(FillTime::IfSet, None)]
+#[case::defined(FillTime::Never, Some(&[0x11u8, 0x22, 0x33, 0x44][..]))]
+fn header_message_composes_write_fill_value_as_fill_value_message_type(
+    #[case] fill_time: FillTime,
+    #[case] value: Option<&[u8]>,
+) {
+    let body = write::FillValue::new(fill_time, value).unwrap();
+    let record_layout = MessageRecordLayout::PLAIN;
+    let by_ref = HeaderMessage::new(record_layout, MessageFlags::CONSTANT, 0, &body).unwrap();
+    let by_val = HeaderMessage::new(record_layout, MessageFlags::CONSTANT, 0, body).unwrap();
+    let expected_len = record_layout.prefix_len() + body.encoded_len();
+    assert_eq!(by_ref.encoded_size(), expected_len);
+    assert_eq!(by_val.encoded_size(), expected_len);
+
+    let mut short = vec![0xa5; expected_len - 1];
+    assert_eq!(
+        by_ref.write_into(&mut short),
+        Err(FormatError::UnexpectedEof {
+            expected: expected_len,
+            available: expected_len - 1,
+        })
+    );
+    assert_eq!(short, vec![0xa5; expected_len - 1]);
+
+    let mut output = vec![0x5a; expected_len + 1];
+    assert_eq!(by_ref.write_into(&mut output), Ok(expected_len));
+    assert_eq!(output[expected_len], 0x5a);
+    assert_eq!(by_val.to_bytes().unwrap(), output[..expected_len]);
+
+    let parsed = record_layout
+        .next_message(&output[..expected_len], 0)
+        .unwrap()
+        .unwrap();
+    assert_eq!(parsed.msg_type(), MessageType::FILL_VALUE);
+    assert_eq!(parsed.flags(), MessageFlags::CONSTANT);
+    assert_eq!(parsed.body(), body.to_bytes());
+    assert_eq!(
+        FillValueView::decode_frame(parsed.body(), MessageType::FILL_VALUE).unwrap(),
+        FillValueView::new(fill_time, value)
     );
 }
