@@ -1125,22 +1125,51 @@ impl<'spec, 'cache> ChunkRead<'spec, 'cache> {
             return fill.buffer(region.byte_len());
         }
         let chunk_dims_u64 = chunk_dims;
-        let parsed_index = match parsed_index {
-            Some(parsed) => parsed,
-            None => parsed_index.insert(cache.parsed_index_or_load(|| {
-                ParsedChunkIndex::new(
-                    collect_chunks_for_layout_from_source(
-                        source,
-                        index,
-                        chunk_dimensions,
-                        dataspace,
-                        elem_size.get() as u64,
-                        widths,
-                    )?,
-                    chunk_dims_u64,
-                    dataspace.dimensions(),
-                )
-            })?),
+        // Without index caching, a version 1 B-tree is descended to the region's chunks on each
+        // read instead of walked whole: the whole tree is spread through the file where chunks
+        // are many and small. With caching, the whole index is parsed once and retained. The
+        // pruned index lists only this region's chunks, so this reader does not retain it.
+        let window = match index {
+            ChunkIndexLayout::BTreeV1 {
+                address: Some(root),
+            } if parsed_index.is_none() && !cache.retains_index() => {
+                let axes = region.axes().map(|axis| (axis.start(), axis.end()));
+                ChunkWindow::new(axes, chunk_dims_u64).map(|window| (root, window))
+            }
+            _ => None,
+        };
+        let windowed;
+        let parsed_index: &ParsedChunkIndex = if let Some((root, window)) = window {
+            windowed = ParsedChunkIndex::new(
+                collect_chunk_info_in_window_from_source(
+                    source,
+                    root,
+                    chunk_dimensions.len(),
+                    widths.offsets,
+                    &window,
+                )?,
+                chunk_dims_u64,
+                dataspace.dimensions(),
+            )?;
+            &windowed
+        } else {
+            match parsed_index {
+                Some(parsed) => parsed,
+                None => parsed_index.insert(cache.parsed_index_or_load(|| {
+                    ParsedChunkIndex::new(
+                        collect_chunks_for_layout_from_source(
+                            source,
+                            index,
+                            chunk_dimensions,
+                            dataspace,
+                            elem_size.get() as u64,
+                            widths,
+                        )?,
+                        chunk_dims_u64,
+                        dataspace.dimensions(),
+                    )
+                })?),
+            }
         };
         let selection = parsed_index.select(region)?;
         let mut assembly = SelectedAssembly::new(selection)?;

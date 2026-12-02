@@ -120,6 +120,11 @@ impl ChunkCacheConfig {
     }
 
     /// Enable or disable retaining the parsed chunk index between reads.
+    ///
+    /// With the index cache enabled, the first read of a dataset parses its whole chunk index
+    /// and later reads reuse it. With it disabled, a read of a dataset indexed by a version 1
+    /// B-tree descends the tree to the chunks of its region, reading only the nodes above them,
+    /// which suits a remote file whose index is spread through it.
     pub const fn with_index_cache(mut self, enabled: bool) -> Self {
         self.cache_index = enabled;
         self
@@ -492,6 +497,11 @@ impl<L: CacheLock<CacheInner>> ChunkCache<L> {
     }
 
     // ----- Index operations -----
+
+    /// Returns whether parsed chunk indexes are retained between reads.
+    pub(crate) fn retains_index(&self) -> bool {
+        self.lock().cache_index
+    }
 
     /// Returns the retained parsed chunk index, or loads one with `load` and retains it if the
     /// configuration enables the index cache.
