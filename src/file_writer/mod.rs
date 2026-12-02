@@ -34,13 +34,12 @@ use hdf5_pure_format::__private::ModernSuperblockLayout;
 use hdf5_pure_format::__private::ObjectHeaderPrefix;
 use hdf5_pure_format::__private::ObjectReferenceCountMessage;
 use hdf5_pure_format::__private::OwnedLink;
-use hdf5_pure_format::__private::PreparedDataLayout;
 use hdf5_pure_format::__private::PreparedDataspace;
 use hdf5_pure_format::__private::PreparedDatatype;
 use hdf5_pure_format::__private::PreparedSharedReference;
 use hdf5_pure_format::__private::PreparedSuperblock;
 use hdf5_pure_format::__private::ShareableMessageType;
-use hdf5_pure_format::__private::write::HeaderMessage;
+use hdf5_pure_format::__private::write::{self, HeaderMessage};
 use hdf5_pure_format::__private::{PreparedDenseAttrs, PreparedLink};
 use hdf5_pure_space::__private::AllocationClass;
 
@@ -152,7 +151,7 @@ pub(crate) fn build_chunked_dataset_oh(
     dt: &Datatype,
     dt_location: &DatatypeLocation,
     ds: &Dataspace,
-    layout: PreparedDataLayout<'_>,
+    layout: write::DataLayout<'_>,
     pipeline_message: Option<&[u8]>,
     attrs: &[AttributeMessage],
     attr_info: Option<&AttributeInfoMessage>,
@@ -233,7 +232,7 @@ pub(crate) fn build_dataset_oh(
     let records = DatasetHeaderRecords::new(dt, dt_location, ds, fill_time, fill, header.widths)?;
     let address = (data_addr != UNDEF_ADDRESS && !data_addr.is_undefined(header.widths.offsets))
         .then_some(data_addr);
-    let layout = PreparedDataLayout::contiguous(
+    let layout = write::DataLayout::contiguous(
         contiguous_layout_version(libver),
         address,
         data_size,
@@ -301,7 +300,7 @@ impl<'a> DatasetHeaderRecords<'a> {
     fn into_writer(
         self,
         prefix: ObjectHeaderPrefix,
-        layout: PreparedDataLayout<'_>,
+        layout: write::DataLayout<'_>,
         pipeline: Option<&[u8]>,
     ) -> Result<ObjectHeaderWriter, FormatError> {
         let Self {

@@ -1,10 +1,12 @@
+//! Decoded wire representations of Data Layout messages.
+
 use alloc::vec::Vec;
 use core::ops::Range;
 
 use super::layout::{
-    BTreeV2IndexParameters, CHUNK_INDEX_BTREE_V2, CHUNK_INDEX_EXTENSIBLE_ARRAY,
+    self, BTreeV2IndexParameters, CHUNK_INDEX_BTREE_V2, CHUNK_INDEX_EXTENSIBLE_ARRAY,
     CHUNK_INDEX_FIXED_ARRAY, CHUNK_INDEX_IMPLICIT, CHUNK_INDEX_SINGLE_CHUNK, COMPACT_DATA_OFFSET,
-    ChunkDimensionWidth, ChunkIndexFields, ChunkIndexLayout, ChunkedLayoutFlags, DataLayout,
+    ChunkDimensionWidth, ChunkIndexFields, ChunkIndexLayout, ChunkedLayoutFlags,
     EXTENSIBLE_ARRAY_INFO_LEN, FilteredSingleChunk, IndexAddressField, LAYOUT_CLASS_CHUNKED,
     LAYOUT_CLASS_COMPACT, LAYOUT_CLASS_CONTIGUOUS, LAYOUT_CLASS_VIRTUAL, LAYOUT_PROPERTIES_OFFSET,
     LayoutVersion, SingleChunkField,
@@ -21,24 +23,24 @@ use crate::width::{FormatWidths, OffsetWidth};
 /// Decodes through [`DecodePrefix`] and [`DecodeFrame`] with [`FormatWidths`] as context,
 /// retaining the message version and any chunked layout wire metadata alongside the
 /// storage layout. Rejects version 4 virtual layout messages with
-/// [`FormatError::UnsupportedVirtualLayout`]. Use [`DataLayout::inspect_prefix`] or
-/// [`DataLayout::inspect_body`] to recognize them.
+/// [`FormatError::UnsupportedVirtualLayout`]. Use [`layout::DataLayout::inspect_prefix`] or
+/// [`layout::DataLayout::inspect_body`] to recognize them.
 #[derive(Clone, Debug, PartialEq)]
-pub struct DecodedDataLayout {
+pub struct DataLayout {
     version: LayoutVersion,
-    storage: DecodedLayoutStorage,
+    storage: LayoutStorage,
 }
 
-impl DecodedDataLayout {
+impl DataLayout {
     /// Returns the decoded message version.
     pub const fn version(&self) -> LayoutVersion {
         self.version
     }
 
     /// Returns the chunked layout details, or `None` for compact and contiguous layouts.
-    pub fn chunked(&self) -> Option<&DecodedChunkedLayout> {
+    pub fn chunked(&self) -> Option<&ChunkedLayout> {
         match &self.storage {
-            DecodedLayoutStorage::Chunked(chunked) => Some(chunked),
+            LayoutStorage::Chunked(chunked) => Some(chunked),
             _ => None,
         }
     }
@@ -47,7 +49,7 @@ impl DecodedDataLayout {
     /// or `None` for other storage classes.
     pub fn compact_data_range(&self) -> Option<Range<usize>> {
         match &self.storage {
-            DecodedLayoutStorage::Compact { data } => {
+            LayoutStorage::Compact { data } => {
                 Some(COMPACT_DATA_OFFSET..COMPACT_DATA_OFFSET + data.len())
             }
             _ => None,
@@ -57,18 +59,18 @@ impl DecodedDataLayout {
     /// Returns the writable chunk-index reference fields for a version 4 Single Chunk,
     /// Fixed Array, or Extensible Array layout, or `None` otherwise.
     pub fn index_fields(&self) -> Option<&ChunkIndexFields> {
-        self.chunked().and_then(DecodedChunkedLayout::index_fields)
+        self.chunked().and_then(ChunkedLayout::index_fields)
     }
 
-    /// Converts this decoded layout into a [`DataLayout`], cloning any owned buffers.
-    pub fn to_layout(&self) -> DataLayout {
+    /// Converts this decoded layout into a [`layout::DataLayout`], cloning any owned buffers.
+    pub fn to_layout(&self) -> layout::DataLayout {
         match &self.storage {
-            DecodedLayoutStorage::Compact { data } => DataLayout::Compact { data: data.clone() },
-            DecodedLayoutStorage::Contiguous { address, size } => DataLayout::Contiguous {
+            LayoutStorage::Compact { data } => layout::DataLayout::Compact { data: data.clone() },
+            LayoutStorage::Contiguous { address, size } => layout::DataLayout::Contiguous {
                 address: *address,
                 size: *size,
             },
-            DecodedLayoutStorage::Chunked(chunked) => DataLayout::Chunked {
+            LayoutStorage::Chunked(chunked) => layout::DataLayout::Chunked {
                 flags: chunked.flags,
                 chunk_dimensions: chunked.chunk_dimensions.clone(),
                 index: chunked.index,
@@ -76,27 +78,27 @@ impl DecodedDataLayout {
         }
     }
 
-    /// Consumes this decoded layout and returns its [`DataLayout`].
-    pub fn into_layout(self) -> DataLayout {
+    /// Consumes this decoded layout and returns its [`layout::DataLayout`].
+    pub fn into_layout(self) -> layout::DataLayout {
         self.into_parts().0
     }
 
-    /// Consumes this decoded layout and returns its [`DataLayout`] and any writable
+    /// Consumes this decoded layout and returns its [`layout::DataLayout`] and any writable
     /// chunk-index reference fields.
-    pub fn into_parts(self) -> (DataLayout, Option<ChunkIndexFields>) {
+    pub fn into_parts(self) -> (layout::DataLayout, Option<ChunkIndexFields>) {
         match self.storage {
-            DecodedLayoutStorage::Compact { data } => (DataLayout::Compact { data }, None),
-            DecodedLayoutStorage::Contiguous { address, size } => {
-                (DataLayout::Contiguous { address, size }, None)
+            LayoutStorage::Compact { data } => (layout::DataLayout::Compact { data }, None),
+            LayoutStorage::Contiguous { address, size } => {
+                (layout::DataLayout::Contiguous { address, size }, None)
             }
-            DecodedLayoutStorage::Chunked(DecodedChunkedLayout {
+            LayoutStorage::Chunked(ChunkedLayout {
                 flags,
                 chunk_dimensions,
                 index,
                 index_fields,
                 ..
             }) => (
-                DataLayout::Chunked {
+                layout::DataLayout::Chunked {
                     flags,
                     chunk_dimensions,
                     index,
@@ -107,7 +109,7 @@ impl DecodedDataLayout {
     }
 }
 
-impl DecodePrefix<'_> for DecodedDataLayout {
+impl DecodePrefix<'_> for DataLayout {
     type Context = FormatWidths;
     type Error = FormatError;
 
@@ -132,10 +134,10 @@ impl DecodePrefix<'_> for DecodedDataLayout {
             (_, LAYOUT_CLASS_COMPACT) => decode_compact(&mut cursor)?,
             (_, LAYOUT_CLASS_CONTIGUOUS) => decode_contiguous(&mut cursor, widths)?,
             (LayoutVersion::Three, LAYOUT_CLASS_CHUNKED) => {
-                DecodedLayoutStorage::Chunked(decode_v3_chunked(&mut cursor, widths.offsets)?)
+                LayoutStorage::Chunked(decode_v3_chunked(&mut cursor, widths.offsets)?)
             }
             (LayoutVersion::Four, LAYOUT_CLASS_CHUNKED) => {
-                DecodedLayoutStorage::Chunked(decode_v4_chunked(&mut cursor, widths)?)
+                LayoutStorage::Chunked(decode_v4_chunked(&mut cursor, widths)?)
             }
             (LayoutVersion::Four, LAYOUT_CLASS_VIRTUAL) => {
                 return Err(FormatError::UnsupportedVirtualLayout);
@@ -146,7 +148,7 @@ impl DecodePrefix<'_> for DecodedDataLayout {
     }
 }
 
-impl DecodeFrame<'_> for DecodedDataLayout {
+impl DecodeFrame<'_> for DataLayout {
     type Context = FormatWidths;
     type Error = FormatError;
 
@@ -161,10 +163,10 @@ impl DecodeFrame<'_> for DecodedDataLayout {
     }
 }
 
-impl Sealed for DecodedDataLayout {}
+impl Sealed for DataLayout {}
 
 #[derive(Clone, Debug, PartialEq)]
-enum DecodedLayoutStorage {
+enum LayoutStorage {
     Compact {
         data: Vec<u8>,
     },
@@ -172,21 +174,21 @@ enum DecodedLayoutStorage {
         address: Option<StoredAddress>,
         size: u64,
     },
-    Chunked(DecodedChunkedLayout),
+    Chunked(ChunkedLayout),
 }
 
 /// Decoded properties of a version 3 or version 4 chunked data layout message.
 #[derive(Clone, Debug, Eq, PartialEq)]
-pub struct DecodedChunkedLayout {
+pub struct ChunkedLayout {
     flags: ChunkedLayoutFlags,
     dimension_width: ChunkDimensionWidth,
     chunk_dimensions: Vec<u64>,
     index: ChunkIndexLayout,
-    index_parameters: DecodedChunkIndexParameters,
+    index_parameters: ChunkIndexParameters,
     index_fields: Option<ChunkIndexFields>,
 }
 
-impl DecodedChunkedLayout {
+impl ChunkedLayout {
     /// Returns the chunked layout feature flags, or [`ChunkedLayoutFlags::NONE`] for a
     /// version 3 message.
     pub const fn flags(&self) -> ChunkedLayoutFlags {
@@ -210,7 +212,7 @@ impl DecodedChunkedLayout {
     }
 
     /// Returns the index-specific parameters decoded from the message.
-    pub const fn index_parameters(&self) -> DecodedChunkIndexParameters {
+    pub const fn index_parameters(&self) -> ChunkIndexParameters {
         self.index_parameters
     }
 
@@ -228,7 +230,7 @@ impl DecodedChunkedLayout {
 ///
 /// [spec]: https://support.hdfgroup.org/documentation/hdf5/latest/_f_m_t4.html#subsubsec_fmt4_dataobject_hdr_msg_layout
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub enum DecodedChunkIndexParameters {
+pub enum ChunkIndexParameters {
     /// Version 3 B-tree v1 index, which has only a root address.
     BTreeV1,
     /// Version 4 Single Chunk index. Any filtered size and mask are stored in
@@ -250,25 +252,25 @@ pub enum DecodedChunkIndexParameters {
     BTreeV2(BTreeV2IndexParameters),
 }
 
-fn decode_compact(cursor: &mut ByteCursor<'_>) -> Result<DecodedLayoutStorage, FormatError> {
+fn decode_compact(cursor: &mut ByteCursor<'_>) -> Result<LayoutStorage, FormatError> {
     let data_size = usize::from(cursor.u16()?);
     let data = cursor.take(data_size)?.to_vec();
-    Ok(DecodedLayoutStorage::Compact { data })
+    Ok(LayoutStorage::Compact { data })
 }
 
 fn decode_contiguous(
     cursor: &mut ByteCursor<'_>,
     widths: FormatWidths,
-) -> Result<DecodedLayoutStorage, FormatError> {
+) -> Result<LayoutStorage, FormatError> {
     let address = read_optional_address(cursor, widths.offsets)?;
     let size = cursor.length(widths.lengths)?;
-    Ok(DecodedLayoutStorage::Contiguous { address, size })
+    Ok(LayoutStorage::Contiguous { address, size })
 }
 
 fn decode_v3_chunked(
     cursor: &mut ByteCursor<'_>,
     offsets: OffsetWidth,
-) -> Result<DecodedChunkedLayout, FormatError> {
+) -> Result<ChunkedLayout, FormatError> {
     let dimensionality = usize::from(cursor.u8()?);
     let address = read_optional_address(cursor, offsets)?;
     let raw_dimensions = cursor.take_arrays::<4>(dimensionality)?;
@@ -276,12 +278,12 @@ fn decode_v3_chunked(
         .iter()
         .map(|bytes| u64::from(u32::from_le_bytes(*bytes)))
         .collect();
-    Ok(DecodedChunkedLayout {
+    Ok(ChunkedLayout {
         flags: ChunkedLayoutFlags::NONE,
         dimension_width: ChunkDimensionWidth::FOUR,
         chunk_dimensions,
         index: ChunkIndexLayout::BTreeV1 { address },
-        index_parameters: DecodedChunkIndexParameters::BTreeV1,
+        index_parameters: ChunkIndexParameters::BTreeV1,
         index_fields: None,
     })
 }
@@ -289,7 +291,7 @@ fn decode_v3_chunked(
 fn decode_v4_chunked(
     cursor: &mut ByteCursor<'_>,
     widths: FormatWidths,
-) -> Result<DecodedChunkedLayout, FormatError> {
+) -> Result<ChunkedLayout, FormatError> {
     let [raw_flags, raw_dimensionality, raw_dimension_width] = cursor.array::<3>()?;
     let flags = ChunkedLayoutFlags::new(raw_flags);
     let dimensionality = usize::from(raw_dimensionality);
@@ -303,7 +305,7 @@ fn decode_v4_chunked(
         chunk_dimensions.push(u64::from_le_bytes(encoded));
     }
     let (index, index_parameters, index_fields) = decode_v4_chunk_index(cursor, flags, widths)?;
-    Ok(DecodedChunkedLayout {
+    Ok(ChunkedLayout {
         flags,
         dimension_width,
         chunk_dimensions,
@@ -320,7 +322,7 @@ fn decode_v4_chunk_index(
 ) -> Result<
     (
         ChunkIndexLayout,
-        DecodedChunkIndexParameters,
+        ChunkIndexParameters,
         Option<ChunkIndexFields>,
     ),
     FormatError,
@@ -343,7 +345,7 @@ fn decode_v4_chunk_index(
             let field_end = cursor.position();
             Ok((
                 ChunkIndexLayout::SingleChunk { filtered, address },
-                DecodedChunkIndexParameters::SingleChunk,
+                ChunkIndexParameters::SingleChunk,
                 Some(ChunkIndexFields::SingleChunk(SingleChunkField {
                     range: field_start..field_end,
                     widths,
@@ -355,7 +357,7 @@ fn decode_v4_chunk_index(
             let address = read_optional_address(cursor, widths.offsets)?;
             Ok((
                 ChunkIndexLayout::Implicit { address },
-                DecodedChunkIndexParameters::Implicit,
+                ChunkIndexParameters::Implicit,
                 None,
             ))
         }
@@ -364,7 +366,7 @@ fn decode_v4_chunk_index(
             let (address, address_field) = read_index_address_field(cursor, widths.offsets)?;
             Ok((
                 ChunkIndexLayout::FixedArray { address },
-                DecodedChunkIndexParameters::FixedArray { page_bits },
+                ChunkIndexParameters::FixedArray { page_bits },
                 Some(ChunkIndexFields::FixedArray {
                     page_bits,
                     address: address_field,
@@ -377,7 +379,7 @@ fn decode_v4_chunk_index(
             let (address, address_field) = read_index_address_field(cursor, widths.offsets)?;
             Ok((
                 ChunkIndexLayout::ExtensibleArray { creation, address },
-                DecodedChunkIndexParameters::ExtensibleArray { creation },
+                ChunkIndexParameters::ExtensibleArray { creation },
                 Some(ChunkIndexFields::ExtensibleArray(address_field)),
             ))
         }
@@ -388,7 +390,7 @@ fn decode_v4_chunk_index(
             let address = read_optional_address(cursor, widths.offsets)?;
             Ok((
                 ChunkIndexLayout::BTreeV2 { address },
-                DecodedChunkIndexParameters::BTreeV2(BTreeV2IndexParameters {
+                ChunkIndexParameters::BTreeV2(BTreeV2IndexParameters {
                     node_size,
                     split_percent,
                     merge_percent,

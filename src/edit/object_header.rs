@@ -17,11 +17,10 @@ use hdf5_pure_format::__private::ObjectHeaderChunk;
 use hdf5_pure_format::__private::ObjectHeaderChunkFrame;
 use hdf5_pure_format::__private::ObjectHeaderContinuation;
 use hdf5_pure_format::__private::ObjectHeaderRootChunk;
-use hdf5_pure_format::__private::PreparedDataLayout;
 use hdf5_pure_format::__private::PreparedSharedReference;
 use hdf5_pure_format::__private::RecordSplice;
 use hdf5_pure_format::__private::ShareableMessageType;
-use hdf5_pure_format::__private::write::HeaderMessage;
+use hdf5_pure_format::__private::write::{self, HeaderMessage};
 use hdf5_pure_format::__private::{ObjectHeaderPrefix, ParsedObjectHeaderPrefix};
 use hdf5_pure_space::__private::AllocationClass;
 use hdf5_pure_space::__private::ReservationRequest;
@@ -250,7 +249,7 @@ pub(super) fn rebuild_compact_layout_region(
             "compact-layout overwrite found a non-compact data layout",
         ));
     };
-    let layout = PreparedDataLayout::compact(LayoutVersion::try_from(version)?, raw)?;
+    let layout = write::DataLayout::compact(LayoutVersion::try_from(version)?, raw)?;
     Ok(region.with_bytes(splice.replace_typed_record(
         splice.record().flags(),
         splice.record().creation_index().unwrap_or(0),
