@@ -1,3 +1,5 @@
+//! Checked fractal heap IDs for writing.
+
 use super::frame::FractalHeapIdLayout;
 use crate::error::FormatError;
 
@@ -26,5 +28,5 @@ impl<'a> PreparedHeapId<'a> {
 }
 
 #[cfg(test)]
-#[path = "tests/prepared.rs"]
+#[path = "tests/write.rs"]
 mod tests;
