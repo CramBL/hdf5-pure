@@ -8,8 +8,8 @@
 mod record;
 mod shape;
 mod stored;
+pub(crate) mod write;
 
 pub use self::record::DataspaceRecord;
-pub use self::shape::{
-    Dataspace, DataspaceType, PreparedDataspace, stored_max_dimensions, stored_max_extent,
-};
+pub use self::shape::{Dataspace, DataspaceType, stored_max_dimensions, stored_max_extent};
+pub use self::write::PreparedDataspace;
