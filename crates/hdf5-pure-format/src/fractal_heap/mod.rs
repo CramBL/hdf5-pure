@@ -33,7 +33,6 @@ pub use id::FractalHeapIdView;
 pub use id::HugeIndirectKey;
 pub use id::HugeIndirectKeyEncoding;
 pub use id::HugeObjectReference;
-pub(crate) use id::PreparedHeapId;
 pub use id::TinyHeapIdEncoding;
 pub use layout::FractalHeapChild;
 pub use layout::FractalHeapLayout;

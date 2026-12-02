@@ -9,4 +9,3 @@ pub(crate) mod write;
 pub use frame::{FractalHeapIdKind, FractalHeapIdLayout, FractalHeapIdView};
 pub use huge::{HugeIndirectKey, HugeIndirectKeyEncoding, HugeObjectReference};
 pub use tiny::TinyHeapIdEncoding;
-pub(crate) use write::PreparedHeapId;
