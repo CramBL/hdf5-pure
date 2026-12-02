@@ -2,6 +2,9 @@
 //!
 //! This module may change in any release.
 
+pub mod read;
+pub mod write;
+
 pub use crate::access_mode::AccessMode;
 pub use crate::attribute_info::{
     AttributeCreationOrderIndex, AttributeInfoMessage, AttributeInfoOutputTooSmall,
