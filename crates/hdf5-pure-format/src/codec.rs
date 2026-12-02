@@ -217,11 +217,11 @@ impl<T> Parsed<T> {
 /// value without a separate byte count. A decoded value can contain references with the input
 /// lifetime `'input`.
 ///
-/// See the implementations for [`SymbolTableMessage`], [`Dataspace`], and [`FileSpaceInfo`] for
-/// message framing policies.
+/// See the implementations for [`AttributeInfoMessage`], [`LinkInfoMessage`], and
+/// [`FileSpaceInfo`] for message framing policies.
 ///
-/// [`SymbolTableMessage`]: crate::symbol_table::SymbolTableMessage
-/// [`Dataspace`]: crate::dataspace::Dataspace
+/// [`AttributeInfoMessage`]: crate::attribute_info::AttributeInfoMessage
+/// [`LinkInfoMessage`]: crate::link::info::LinkInfoMessage
 /// [`FileSpaceInfo`]: crate::FileSpaceInfo
 pub(crate) trait Decode<'input>: Sized {
     /// The field widths or other information required to interpret the input.
