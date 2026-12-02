@@ -34,7 +34,6 @@ use hdf5_pure_format::__private::ModernSuperblockLayout;
 use hdf5_pure_format::__private::ObjectHeaderPrefix;
 use hdf5_pure_format::__private::ObjectReferenceCountMessage;
 use hdf5_pure_format::__private::OwnedLink;
-use hdf5_pure_format::__private::PreparedDataspace;
 use hdf5_pure_format::__private::PreparedSharedReference;
 use hdf5_pure_format::__private::PreparedSuperblock;
 use hdf5_pure_format::__private::ShareableMessageType;
@@ -245,7 +244,7 @@ pub(crate) fn build_dataset_oh(
 /// Prepared bodies for a dataset's datatype, dataspace, and fill value records.
 struct DatasetHeaderRecords<'a> {
     datatype: DatasetDatatype<'a>,
-    dataspace: PreparedDataspace<'a>,
+    dataspace: write::Dataspace<'a>,
     fill_value: Vec<u8>,
 }
 

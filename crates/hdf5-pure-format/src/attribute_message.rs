@@ -18,7 +18,7 @@ use crate::bytes;
 use crate::bytes::{ByteCursor, UnexpectedEof};
 use crate::codec::{DecodeFrame, DecodePrefix, Encode, Parsed, Sealed};
 use crate::convert::Narrow;
-use crate::dataspace::{Dataspace, DataspaceRecord, PreparedDataspace};
+use crate::dataspace::{self, Dataspace, DataspaceRecord};
 use crate::datatype::{self, CharacterSet, Datatype};
 use crate::error::FormatError;
 use crate::message_type::MessageType;
@@ -725,7 +725,7 @@ pub struct PreparedAttributeBody<'a> {
     dataspace_size: u16,
     charset: CharacterSet,
     datatype: PreparedField<datatype::write::Datatype<'a>>,
-    dataspace: PreparedField<PreparedDataspace<'a>>,
+    dataspace: PreparedField<dataspace::write::Dataspace<'a>>,
     len: usize,
 }
 
@@ -735,7 +735,7 @@ impl<'a> PreparedAttributeBody<'a> {
         message: &'a AttributeMessage,
         version: Version,
         datatype: PreparedField<datatype::write::Datatype<'a>>,
-        dataspace: PreparedField<PreparedDataspace<'a>>,
+        dataspace: PreparedField<dataspace::write::Dataspace<'a>>,
     ) -> Result<Self, FormatError> {
         if message.name.contains('\0') {
             return Err(FormatError::InvalidAttributeName {

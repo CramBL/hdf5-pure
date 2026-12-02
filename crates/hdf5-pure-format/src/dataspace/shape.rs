@@ -9,7 +9,7 @@ use crate::width;
 use crate::width::LengthWidth;
 
 use super::stored::{StoredDataspace, TYPE_NULL, TYPE_SCALAR, TYPE_SIMPLE};
-use super::write::PreparedDataspace;
+use super::write;
 
 /// Type of dataspace.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -239,8 +239,8 @@ impl Dataspace {
     ///
     /// Returns [`FormatError::LengthTooLarge`] for the first dimension or maximum that
     /// exceeds `length_width`. Checks current dimensions first, then maximum dimensions.
-    pub fn prepare(&self, length_width: LengthWidth) -> Result<PreparedDataspace<'_>, FormatError> {
-        PreparedDataspace::new(self, length_width)
+    pub fn prepare(&self, length_width: LengthWidth) -> Result<write::Dataspace<'_>, FormatError> {
+        write::Dataspace::new(self, length_width)
     }
 
     /// Returns the number of elements in the dataspace.

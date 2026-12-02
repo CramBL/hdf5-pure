@@ -101,7 +101,6 @@ pub use crate::data_layout::VirtualLayoutHeader;
 pub use crate::dataspace::Dataspace;
 pub use crate::dataspace::DataspaceRecord;
 pub use crate::dataspace::DataspaceType;
-pub use crate::dataspace::PreparedDataspace;
 pub use crate::dataspace::stored_max_dimensions;
 pub use crate::dataspace::stored_max_extent;
 pub use crate::datatype::CompoundV1Shape;
