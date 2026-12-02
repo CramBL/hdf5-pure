@@ -13,7 +13,7 @@ use crate::attribute_message::PreparedAttributeBody;
 use crate::bytes::UnexpectedEof;
 use crate::codec::{Encode, Sealed};
 use crate::data_layout;
-use crate::dataspace::PreparedDataspace;
+use crate::dataspace;
 use crate::datatype;
 use crate::error::FormatError;
 use crate::filter_pipeline::PreparedFilterPipeline;
@@ -62,7 +62,7 @@ impl MessageBody for PreparedAttributeBody<'_> {
     const MESSAGE_TYPE: MessageType = MessageType::ATTRIBUTE;
 }
 
-impl MessageBody for PreparedDataspace<'_> {
+impl MessageBody for dataspace::write::Dataspace<'_> {
     const MESSAGE_TYPE: MessageType = MessageType::DATASPACE;
 }
 

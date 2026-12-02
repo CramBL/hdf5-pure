@@ -3,27 +3,26 @@
 use alloc::vec;
 use alloc::vec::Vec;
 
+use super::shape;
+use super::stored::{MAX_DIMENSIONS_FLAG, V2_HEADER_SIZE, VERSION_TWO};
 use crate::bytes;
 use crate::codec::{Encode, Sealed};
 use crate::error::FormatError;
 use crate::width::LengthWidth;
 
-use super::shape::Dataspace;
-use super::stored::{MAX_DIMENSIONS_FLAG, V2_HEADER_SIZE, VERSION_TWO};
-
 /// A version 2 dataspace body ready to write at the selected length width.
 ///
-/// [`Dataspace::prepare`] checks that each current and maximum dimension fits the selected
+/// [`shape::Dataspace::prepare`] checks that each current and maximum dimension fits the selected
 /// width. The writer can write the same body to multiple destinations.
 #[derive(Debug)]
-pub struct PreparedDataspace<'a> {
-    dataspace: &'a Dataspace,
+pub struct Dataspace<'a> {
+    dataspace: &'a shape::Dataspace,
     length_width: LengthWidth,
 }
 
-impl<'a> PreparedDataspace<'a> {
+impl<'a> Dataspace<'a> {
     pub(super) fn new(
-        dataspace: &'a Dataspace,
+        dataspace: &'a shape::Dataspace,
         length_width: LengthWidth,
     ) -> Result<Self, FormatError> {
         for length in dataspace.lengths() {
@@ -95,7 +94,7 @@ impl<'a> PreparedDataspace<'a> {
     }
 }
 
-impl Encode for PreparedDataspace<'_> {
+impl Encode for Dataspace<'_> {
     type Error = bytes::UnexpectedEof;
 
     fn encoded_len(&self) -> usize {
@@ -132,4 +131,4 @@ impl Encode for PreparedDataspace<'_> {
     }
 }
 
-impl Sealed for PreparedDataspace<'_> {}
+impl Sealed for Dataspace<'_> {}
