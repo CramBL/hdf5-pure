@@ -102,10 +102,10 @@ pub(crate) enum ExactError<E> {
     TrailingBytes { consumed: usize, frame_len: usize },
 }
 
-impl From<ExactError<FormatError>> for FormatError {
-    fn from(error: ExactError<FormatError>) -> Self {
+impl<E: Into<FormatError>> From<ExactError<E>> for FormatError {
+    fn from(error: ExactError<E>) -> Self {
         match error {
-            ExactError::Decode(error) => error,
+            ExactError::Decode(error) => error.into(),
             ExactError::TrailingBytes {
                 consumed,
                 frame_len,
@@ -113,10 +113,7 @@ impl From<ExactError<FormatError>> for FormatError {
                 consumed,
                 frame_len,
             },
-            ExactError::InvalidConsumption(error) => Self::Internal(format!(
-                "metadata decoder consumed {} bytes from a {}-byte frame",
-                error.reported, error.available
-            )),
+            ExactError::InvalidConsumption(error) => error.into(),
         }
     }
 }
@@ -126,6 +123,15 @@ impl From<ExactError<FormatError>> for FormatError {
 pub(crate) struct InvalidConsumption {
     pub(crate) reported: usize,
     pub(crate) available: usize,
+}
+
+impl From<InvalidConsumption> for FormatError {
+    fn from(error: InvalidConsumption) -> Self {
+        Self::Internal(format!(
+            "metadata decoder consumed {} bytes from a {}-byte frame",
+            error.reported, error.available
+        ))
+    }
 }
 
 /// A value and the number of bytes consumed from the original input.

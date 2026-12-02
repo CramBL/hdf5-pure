@@ -1,16 +1,16 @@
 use core::error::Error;
 use std::collections::TryReserveError;
 
-use hdf5_pure_format::__private::MessageFlags;
 use hdf5_pure_format::__private::write::{self, HeaderMessage};
 use hdf5_pure_format::__private::{
-    FilterDescription, FilterPipeline, FilterPipelineError, FilterPipelineOutputTooSmall,
-    MessageRecordLayout,
+    AccessMode, BodyOrigin, BorrowedBody, DecodeFrame, DecodePrefix, FilterDescription,
+    FilterPipeline, FilterPipelineError, FilterPipelineOutputTooSmall, MessageFlags,
+    MessageRecordLayout, ObjectHeader, ObjectHeaderVersion,
 };
-use hdf5_pure_format::FormatError;
+use hdf5_pure_format::{FormatError, MessageType};
 use rstest::rstest;
 use test_util::filter_pipeline::{Pipeline, Version};
-use test_util::object_header::MessageType as FixtureMessageType;
+use test_util::object_header::{Message, MessageType as FixtureMessageType, v1, v2};
 
 #[test]
 fn filter_pipeline_error_exposes_the_wrapped_format_error() {
@@ -439,6 +439,165 @@ fn writer_uses_the_shortest_aligned_name_field_when_reencoding_version_one() {
     let pipeline = FilterPipeline::parse(&bytes).unwrap();
     assert_eq!(pipeline.prepare().encoded_size(), expected.len());
     assert_eq!(pipeline.to_bytes(), expected);
+}
+
+#[rstest]
+#[case::v1_empty(Pipeline::new(Version::One))]
+#[case::v2_empty(Pipeline::new(Version::Two))]
+#[case::v1_odd_client_data(one_filter(Version::One))]
+#[case::v2_one_filter(one_filter(Version::Two))]
+#[case::v1_representative(representative_pipeline(Version::One))]
+#[case::v2_representative(representative_pipeline(Version::Two))]
+fn decode_prefix_reports_exact_consumed_length_before_trailing_bytes(
+    #[case] fixture: Pipeline<'static>,
+) {
+    let encoded = fixture.build();
+    let expected = expected_pipeline(&fixture);
+    let with_tail = [encoded.as_slice(), &[0xde, 0xad, 0xbe, 0xef]].concat();
+
+    let (decoded, consumed) = FilterPipeline::decode_prefix(&with_tail, ())
+        .unwrap()
+        .into_parts();
+    assert_eq!(consumed, encoded.len());
+    assert_eq!(decoded, expected);
+
+    let frame = FilterPipeline::decode_frame(&encoded, ()).unwrap();
+    assert_eq!(frame, expected);
+}
+
+#[test]
+fn decode_prefix_counts_non_minimal_version_one_name_padding_from_input_cursor() {
+    let mut fixture = Pipeline::new(Version::One);
+    fixture.push(FILTER_ID, Some("x"), 0, &[7]).unwrap();
+    let minimal = fixture.build();
+    let mut expanded = minimal.clone();
+    test_util::bytes::set_u16_at(&mut expanded, V1_NAME_LENGTH_AT, 16);
+    expanded.splice(24..24, [0u8; 8]);
+    assert_eq!(expanded.len(), minimal.len() + 8);
+
+    let with_tail = [expanded.as_slice(), &[0xa5, 0x5a]].concat();
+    let (decoded, consumed) = FilterPipeline::decode_prefix(&with_tail, ())
+        .unwrap()
+        .into_parts();
+    assert_eq!(consumed, expanded.len());
+    assert_eq!(decoded.to_bytes(), minimal);
+    assert_eq!(decoded, expected_pipeline(&fixture));
+
+    let frame = FilterPipeline::decode_frame(&expanded, ()).unwrap();
+    assert_eq!(frame, decoded);
+    assert_eq!(
+        FilterPipeline::decode_frame(&with_tail, ()),
+        Err(FilterPipelineError::Format(
+            FormatError::TrailingMetadataBytes {
+                consumed: expanded.len(),
+                frame_len: with_tail.len(),
+            }
+        ))
+    );
+}
+
+#[rstest]
+#[case::v1_empty_zero_tail(Pipeline::new(Version::One), &[0])]
+#[case::v1_empty_nonzero_tail(Pipeline::new(Version::One), &[0xa5])]
+#[case::v2_empty_zero_tail(Pipeline::new(Version::Two), &[0, 0])]
+#[case::v2_empty_nonzero_tail(Pipeline::new(Version::Two), &[0xa5, 0x5a])]
+#[case::v1_odd_client_data_zero_tail(one_filter(Version::One), &[0, 0, 0, 0])]
+#[case::v1_odd_client_data_nonzero_tail(one_filter(Version::One), &[0x01])]
+#[case::v2_representative_zero_tail(representative_pipeline(Version::Two), &[0])]
+#[case::v2_representative_nonzero_tail(representative_pipeline(Version::Two), &[0xee, 0xff])]
+fn decode_frame_rejects_trailing_bytes(#[case] fixture: Pipeline<'static>, #[case] tail: &[u8]) {
+    let encoded = fixture.build();
+    let with_tail = [encoded.as_slice(), tail].concat();
+    assert_eq!(
+        FilterPipeline::decode_frame(&with_tail, ()),
+        Err(FilterPipelineError::Format(
+            FormatError::TrailingMetadataBytes {
+                consumed: encoded.len(),
+                frame_len: with_tail.len(),
+            }
+        ))
+    );
+}
+
+#[rstest]
+#[case::v1_header_with_v1_empty(
+    ObjectHeaderVersion::One,
+    Pipeline::new(Version::One),
+    &[0, 0, 0, 0, 0, 0, 0, 0]
+)]
+#[case::v1_header_with_v2_empty(
+    ObjectHeaderVersion::One,
+    Pipeline::new(Version::Two),
+    &[0xa5, 0xb6, 0, 0, 0, 0]
+)]
+#[case::v2_header_with_v1_odd_client_data(
+    ObjectHeaderVersion::Two,
+    one_filter(Version::One),
+    &[0xee, 0xff]
+)]
+#[case::v2_header_with_v2_representative(
+    ObjectHeaderVersion::Two,
+    representative_pipeline(Version::Two),
+    &[0, 0, 0]
+)]
+fn borrowed_body_decode_retains_tail_for_object_header_record(
+    #[case] version: ObjectHeaderVersion,
+    #[case] fixture: Pipeline<'static>,
+    #[case] tail: &[u8],
+) {
+    let encoded = fixture.build();
+    let allocated = [encoded.as_slice(), tail].concat();
+    let header_bytes = match version {
+        ObjectHeaderVersion::One => v1::Header::new()
+            .message(Message::new(
+                FixtureMessageType::FILTER_PIPELINE,
+                &allocated,
+            ))
+            .build(),
+        ObjectHeaderVersion::Two => v2::Header::new()
+            .message(Message::new(
+                FixtureMessageType::FILTER_PIPELINE,
+                &allocated,
+            ))
+            .build(),
+    };
+    let header = ObjectHeader::parse(&header_bytes, AccessMode::ReadOnly, 0, 8, 8).unwrap();
+    let (_, body) = header
+        .message_bodies()
+        .find(|(message, _)| message.msg_type == MessageType::FILTER_PIPELINE)
+        .unwrap();
+    assert_eq!(body.origin(), BodyOrigin::ObjectHeaderRecord { version });
+
+    let decoded = body.decode::<FilterPipeline>(()).unwrap();
+    assert_eq!(*decoded.value(), expected_pipeline(&fixture));
+    assert_eq!(decoded.consumed(), encoded.len());
+    assert_eq!(decoded.tail(), tail);
+    assert_eq!(decoded.tail_range(), encoded.len()..allocated.len());
+}
+
+#[rstest]
+#[case::v1_zero_tail(one_filter(Version::One), &[0])]
+#[case::v2_nonzero_tail(one_filter(Version::Two), &[0xa5])]
+fn borrowed_body_decode_enforces_exact_framing_for_exact_object(
+    #[case] fixture: Pipeline<'static>,
+    #[case] tail: &[u8],
+) {
+    let encoded = fixture.build();
+    let exact = BorrowedBody::exact_object(&encoded)
+        .decode::<FilterPipeline>(())
+        .unwrap();
+    assert_eq!(exact.consumed(), encoded.len());
+    assert_eq!(exact.tail(), &[]);
+    assert_eq!(*exact.value(), expected_pipeline(&fixture));
+
+    let with_tail = [encoded.as_slice(), tail].concat();
+    assert_eq!(
+        BorrowedBody::exact_object(&with_tail).decode::<FilterPipeline>(()),
+        Err(FormatError::TrailingMetadataBytes {
+            consumed: encoded.len(),
+            frame_len: with_tail.len(),
+        })
+    );
 }
 
 #[test]
