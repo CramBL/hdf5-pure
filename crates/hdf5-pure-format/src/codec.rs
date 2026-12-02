@@ -216,10 +216,6 @@ impl<T> Parsed<T> {
 /// handling. Successful decoding can leave input bytes unexamined. The caller receives the decoded
 /// value without a separate byte count. A decoded value can contain references with the input
 /// lifetime `'input`.
-///
-/// See the implementation for [`FileSpaceInfo`] for a message framing policy.
-///
-/// [`FileSpaceInfo`]: crate::FileSpaceInfo
 pub(crate) trait Decode<'input>: Sized {
     /// The field widths or other information required to interpret the input.
     type Context;

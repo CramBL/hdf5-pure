@@ -11,14 +11,11 @@ use rstest::rstest;
 use test_util::bytes as fixture_bytes;
 use test_util::file_space_info::VERSION_1_PERSIST_FLAG_OFFSET;
 
-use super::message::{
-    NUM_FILE_FSM_MANAGERS, VERSION_0, VERSION_1, normalize_file_space_info_to_v1,
-    parse_file_space_info, serialize_file_space_info_v1,
-};
+use super::message::{self, NUM_FILE_FSM_MANAGERS, VERSION_0, VERSION_1};
 use crate::address::DecodedStoredAddress;
 use crate::address::StoredAddress;
 use crate::address::StoredAddressExt;
-use crate::codec::Decode;
+use crate::codec::{DecodePrefix, Parsed};
 use crate::error::FormatError;
 use crate::width::FormatWidths;
 use crate::width::LengthWidth;
@@ -32,7 +29,7 @@ fn an_unsupported_version_is_reported_whatever_the_length_of_its_body(
     #[case] version: u8,
 ) {
     assert_eq!(
-        FileSpaceInfo::decode(body, widths(8, 8)),
+        FileSpaceInfo::decode_prefix(body, widths(8, 8)),
         Err(FormatError::UnsupportedFileSpaceInfoVersion(version))
     );
 }
@@ -40,7 +37,7 @@ fn an_unsupported_version_is_reported_whatever_the_length_of_its_body(
 #[test]
 fn an_empty_body_returns_unexpected_eof_at_the_version_byte() {
     assert_eq!(
-        parse_file_space_info(widths(8, 8), &[]),
+        message::parse_file_space_info(widths(8, 8), &[]),
         Err(FormatError::UnexpectedEof {
             expected: 1,
             available: 0,
@@ -96,7 +93,10 @@ fn a_version_0_strategy_parses_without_an_end_of_allocation_address(
     ]
     .concat();
 
-    assert_eq!(FileSpaceInfo::decode(&body, widths(8, 8)), Ok(expected));
+    assert_eq!(
+        FileSpaceInfo::decode_prefix(&body, widths(8, 8)).map(Parsed::into_value),
+        Ok(expected)
+    );
 }
 
 #[test]
@@ -114,7 +114,8 @@ fn normalizing_version_0_sets_end_of_allocation_and_twelve_manager_slots() {
             DecodedStoredAddress::Undefined,
         ],
     );
-    let normalized = normalize_file_space_info_to_v1(&raw_persistent, StoredAddress::new(0x4000));
+    let normalized =
+        message::normalize_file_space_info_to_v1(&raw_persistent, StoredAddress::new(0x4000));
     assert_eq!(
         normalized.eoa_pre_fsm,
         Some(DecodedStoredAddress::Defined(StoredAddress::new(0x4000)))
@@ -132,7 +133,7 @@ fn normalizing_version_0_sets_end_of_allocation_and_twelve_manager_slots() {
 
     let raw_non_persistent = version_0_raw(FileSpaceStrategy::FsmAggr, false, 64, Vec::new());
     let norm_non_persistent =
-        normalize_file_space_info_to_v1(&raw_non_persistent, StoredAddress::new(0x4000));
+        message::normalize_file_space_info_to_v1(&raw_non_persistent, StoredAddress::new(0x4000));
     assert_eq!(
         norm_non_persistent.eoa_pre_fsm,
         Some(DecodedStoredAddress::Undefined)
@@ -149,7 +150,7 @@ fn a_version_0_message_is_read_at_the_widths_of_its_file() {
     ];
 
     assert_eq!(
-        FileSpaceInfo::decode(&body, widths(2, 4)),
+        FileSpaceInfo::decode_prefix(&body, widths(2, 4)).map(Parsed::into_value),
         Ok(FileSpaceInfoFields {
             strategy: FileSpaceStrategy::FsmAggr,
             persist: true,
@@ -178,7 +179,7 @@ fn the_bytes_after_a_version_0_message_s_fields_are_ignored() {
     ];
 
     assert_eq!(
-        FileSpaceInfo::decode(&body, widths(8, 8)),
+        FileSpaceInfo::decode_prefix(&body, widths(8, 8)).map(Parsed::into_value),
         Ok(version_0_raw(
             FileSpaceStrategy::FsmAggr,
             false,
@@ -197,7 +198,7 @@ fn a_version_0_message_that_ends_inside_its_fields_returns_unexpected_eof(
     #[case] expected: usize,
 ) {
     assert_eq!(
-        FileSpaceInfo::decode(&body, widths(8, 8)),
+        FileSpaceInfo::decode_prefix(&body, widths(8, 8)).map(Parsed::into_value),
         Err(FormatError::UnexpectedEof {
             expected,
             available: body.len(),
@@ -212,19 +213,21 @@ fn a_version_0_message_with_an_undefined_strategy_returns_an_error(#[case] strat
     let body = [[0x00, strategy].as_slice(), &64u64.to_le_bytes()].concat();
 
     assert_eq!(
-        FileSpaceInfo::decode(&body, widths(8, 8)),
+        FileSpaceInfo::decode_prefix(&body, widths(8, 8)).map(Parsed::into_value),
         Err(FormatError::InvalidFileSpaceStrategy(strategy))
     );
 }
 
 #[test]
 fn rejects_bad_strategy_code() {
-    let mut bytes =
-        serialize_file_space_info_v1(widths(8, 8), &non_persistent(FileSpaceStrategy::None))
-            .unwrap();
+    let mut bytes = message::serialize_file_space_info_v1(
+        widths(8, 8),
+        &non_persistent(FileSpaceStrategy::None),
+    )
+    .unwrap();
     bytes[1] = 4;
     assert_eq!(
-        FileSpaceInfo::decode(&bytes, widths(8, 8)),
+        FileSpaceInfo::decode_prefix(&bytes, widths(8, 8)),
         Err(FormatError::InvalidFileSpaceStrategy(4))
     );
 }
@@ -236,12 +239,12 @@ fn a_page_size_at_a_bound_round_trips(#[case] page_size: u64) {
     let mut info = non_persistent(FileSpaceStrategy::FsmAggr);
     info.page_size = FileSpacePageSize::try_from(page_size).unwrap();
 
-    let bytes = serialize_file_space_info_v1(widths(8, 8), &info).unwrap();
+    let bytes = message::serialize_file_space_info_v1(widths(8, 8), &info).unwrap();
 
     assert_eq!(
         (
             bytes[11..19].to_vec(),
-            FileSpaceInfo::decode(&bytes, widths(8, 8))
+            FileSpaceInfo::decode_prefix(&bytes, widths(8, 8)).map(Parsed::into_value)
         ),
         (page_size.to_le_bytes().to_vec(), Ok(info))
     );
@@ -253,20 +256,22 @@ fn a_page_size_at_a_bound_round_trips(#[case] page_size: u64) {
 #[case::above_the_maximum((1 << 30) + 1)]
 #[case::two_gib(2 << 30)]
 fn a_page_size_outside_512_bytes_to_1_gib_fails_the_parse(#[case] page_size: u64) {
-    let mut bytes =
-        serialize_file_space_info_v1(widths(8, 8), &non_persistent(FileSpaceStrategy::FsmAggr))
-            .unwrap();
+    let mut bytes = message::serialize_file_space_info_v1(
+        widths(8, 8),
+        &non_persistent(FileSpaceStrategy::FsmAggr),
+    )
+    .unwrap();
     bytes[11..19].copy_from_slice(&page_size.to_le_bytes());
 
     assert_eq!(
-        FileSpaceInfo::decode(&bytes, widths(8, 8)),
+        FileSpaceInfo::decode_prefix(&bytes, widths(8, 8)),
         Err(FormatError::InvalidFileSpacePageSize(page_size))
     );
 }
 
 #[test]
 fn a_body_with_fewer_than_twelve_managers_returns_unexpected_eof() {
-    let mut bytes = serialize_file_space_info_v1(
+    let mut bytes = message::serialize_file_space_info_v1(
         widths(8, 8),
         &FileSpaceInfoFields {
             strategy: FileSpaceStrategy::FsmAggr,
@@ -282,7 +287,7 @@ fn a_body_with_fewer_than_twelve_managers_returns_unexpected_eof() {
     .unwrap();
     bytes.truncate(bytes.len() - 8);
     assert_eq!(
-        FileSpaceInfo::decode(&bytes, widths(8, 8)),
+        FileSpaceInfo::decode_prefix(&bytes, widths(8, 8)),
         Err(FormatError::UnexpectedEof {
             expected: 125,
             available: 117,
@@ -295,7 +300,7 @@ fn a_body_with_fewer_than_twelve_managers_returns_unexpected_eof() {
 #[case::four(4)]
 #[case::eight(8)]
 fn the_undefined_end_of_allocation_is_all_ones_at_the_offset_width(#[case] offset_size: u8) {
-    let bytes = serialize_file_space_info_v1(
+    let bytes = message::serialize_file_space_info_v1(
         widths(offset_size, 8),
         &non_persistent(FileSpaceStrategy::FsmAggr),
     )
@@ -334,7 +339,7 @@ fn a_value_wider_than_its_field_returns_an_error(
     widen(&mut info);
 
     assert_eq!(
-        serialize_file_space_info_v1(widths(4, 2), &info),
+        message::serialize_file_space_info_v1(widths(4, 2), &info),
         Err(expected)
     );
 }
@@ -343,7 +348,7 @@ fn a_value_wider_than_its_field_returns_an_error(
 fn serializing_unnormalized_version_0_returns_unsupported_version() {
     let info = version_0_raw(FileSpaceStrategy::FsmAggr, false, 1, Vec::new());
     assert_eq!(
-        serialize_file_space_info_v1(widths(8, 8), &info),
+        message::serialize_file_space_info_v1(widths(8, 8), &info),
         Err(FormatError::UnsupportedFileSpaceInfoVersion(0))
     );
 }
@@ -383,7 +388,7 @@ fn serializing_file_space_info_with_defined_sentinel_collision_fails(
     };
 
     assert_eq!(
-        serialize_file_space_info_v1(widths, &info),
+        message::serialize_file_space_info_v1(widths, &info),
         Err(FormatError::DefinedAddressIsUndefined {
             address: sentinel,
             offset_size: offset_width.get(),
@@ -437,7 +442,8 @@ fn version_1_fields_preserve_independent_widths_and_unaligned_suffixes(
     unaligned.0[1..1 + body.len()].copy_from_slice(&body);
     assert_eq!(unaligned.0[1..].as_ptr().addr() % 8, 1);
     assert_eq!(
-        FileSpaceInfo::decode(&unaligned.0[1..body.len() + 3], widths),
+        FileSpaceInfo::decode_prefix(&unaligned.0[1..body.len() + 3], widths)
+            .map(Parsed::into_value),
         Ok(expected.clone())
     );
     body[VERSION_1_PERSIST_FLAG_OFFSET] = u8::from(persist);
@@ -450,7 +456,10 @@ fn version_1_fields_preserve_independent_widths_and_unaligned_suffixes(
             ]
         );
     }
-    assert_eq!(serialize_file_space_info_v1(widths, &expected), Ok(body));
+    assert_eq!(
+        message::serialize_file_space_info_v1(widths, &expected),
+        Ok(body)
+    );
 }
 
 #[rstest]
@@ -466,7 +475,7 @@ fn version_1_prefix_truncation_reports_complete_extent(
     );
     for available in 1..body.len() {
         assert_eq!(
-            FileSpaceInfo::decode(&body[..available], widths(offset_size, length_size)),
+            FileSpaceInfo::decode_prefix(&body[..available], widths(offset_size, length_size)),
             Err(FormatError::UnexpectedEof {
                 expected: body.len(),
                 available
@@ -522,16 +531,22 @@ fn file_space_info_parsers_report_manager_list_eof_from_the_body_start(
     let widths = widths(offset_size, length_size);
     let complete_len = body.len();
     body.extend_from_slice(&[0xf6, 0x17]);
-    assert_eq!(FileSpaceInfo::decode(&body, widths), Ok(expected.clone()));
-    assert_eq!(parse_file_space_info(widths, &body), Ok(expected));
+    assert_eq!(
+        FileSpaceInfo::decode_prefix(&body, widths).map(Parsed::into_value),
+        Ok(expected.clone())
+    );
+    assert_eq!(message::parse_file_space_info(widths, &body), Ok(expected));
     for available in prefix_len..complete_len {
         let input = &body[..available];
         let error = FormatError::UnexpectedEof {
             expected: complete_len,
             available,
         };
-        assert_eq!(FileSpaceInfo::decode(input, widths), Err(error.clone()));
-        assert_eq!(parse_file_space_info(widths, input), Err(error));
+        assert_eq!(
+            FileSpaceInfo::decode_prefix(input, widths),
+            Err(error.clone())
+        );
+        assert_eq!(message::parse_file_space_info(widths, input), Err(error));
     }
 }
 
@@ -550,7 +565,10 @@ fn version_1_prefix_errors_precede_missing_manager_bytes(
         page_size,
     );
     body[VERSION_1_PERSIST_FLAG_OFFSET] = 0xff;
-    assert_eq!(FileSpaceInfo::decode(&body, widths(8, 8)), Err(expected));
+    assert_eq!(
+        FileSpaceInfo::decode_prefix(&body, widths(8, 8)),
+        Err(expected)
+    );
 }
 
 #[rstest]
@@ -581,8 +599,11 @@ fn file_space_info_parsers_report_manager_list_eof_from_the_supplied_subslice(
         expected,
         available,
     };
-    assert_eq!(FileSpaceInfo::decode(input, widths), Err(error.clone()));
-    assert_eq!(parse_file_space_info(widths, input), Err(error));
+    assert_eq!(
+        FileSpaceInfo::decode_prefix(input, widths),
+        Err(error.clone())
+    );
+    assert_eq!(message::parse_file_space_info(widths, input), Err(error));
 }
 
 #[rstest]
@@ -625,7 +646,7 @@ fn version_1_preparation_preserves_error_precedence(
     info.manager_addrs = vec![DecodedStoredAddress::Undefined; NUM_FILE_FSM_MANAGERS];
     change(&mut info);
     assert_eq!(
-        serialize_file_space_info_v1(widths(2, 2), &info),
+        message::serialize_file_space_info_v1(widths(2, 2), &info),
         Err(expected)
     );
 }
@@ -641,7 +662,7 @@ fn nonpersistent_version_1_ignores_unused_manager_addresses() {
         4096,
     );
     assert_eq!(
-        serialize_file_space_info_v1(widths(2, 2), &info),
+        message::serialize_file_space_info_v1(widths(2, 2), &info),
         Ok(expected)
     );
 }
@@ -662,9 +683,14 @@ proptest! {
         suffix in proptest::collection::vec(any::<u8>(), 0..16),
     ) {
         let expected = reference_version_1(widths, &info);
-        prop_assert_eq!(&serialize_file_space_info_v1(widths, &info).unwrap(), &expected);
+        prop_assert_eq!(&message::serialize_file_space_info_v1(widths, &info).unwrap(), &expected);
         let input = [prefix.as_slice(), expected.as_slice(), suffix.as_slice()].concat();
-        prop_assert_eq!(FileSpaceInfo::decode(&input[prefix.len()..], widths).unwrap(), info);
+        prop_assert_eq!(
+            FileSpaceInfo::decode_prefix(&input[prefix.len()..], widths)
+                .unwrap()
+                .into_value(),
+            info
+        );
     }
 
 

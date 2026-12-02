@@ -9,7 +9,7 @@ use crate::address::DecodedStoredAddress;
 use crate::address::StoredAddress;
 use crate::address::StoredAddressExt;
 use crate::bytes;
-use crate::codec::Decode;
+use crate::codec::{self, DecodeFrame, DecodePrefix, Parsed, Sealed};
 use crate::error::FormatError;
 use crate::width;
 use crate::width::FormatWidths;
@@ -93,40 +93,55 @@ pub fn parse_file_space_info(
     widths: FormatWidths,
     data: &[u8],
 ) -> Result<FileSpaceInfo, FormatError> {
-    FileSpaceInfo::decode(data, widths)
+    FileSpaceInfo::decode_prefix(data, widths).map(Parsed::into_value)
 }
 
-impl<'input> Decode<'input> for FileSpaceInfo {
+impl DecodePrefix<'_> for FileSpaceInfo {
     type Context = FormatWidths;
     type Error = FormatError;
 
-    /// Reads the version-specific fields and optional free-space manager addresses.
+    /// Decodes a version 0 or 1 File Space Info body at the start of `input`.
     ///
-    /// Reads little-endian lengths and addresses at the independent widths in `widths`.
-    /// Leaves any input suffix unexamined.
+    /// Reads lengths at `widths.lengths` and addresses at `widths.offsets`, returning the decoded
+    /// message with its consumed byte count and ignoring trailing bytes. For version 0,
+    /// `eoa_pre_fsm` is `None` and a persisting message stores six manager addresses. For version
+    /// 1, `eoa_pre_fsm` is `Some` and a persisting message stores twelve manager addresses.
     ///
     /// # Errors
     ///
-    /// Returns [`FormatError::UnexpectedEof`] if a required field is incomplete,
-    /// [`FormatError::UnsupportedFileSpaceInfoVersion`] if the version is not 0 or 1, and the
-    /// semantic errors of [`parse_version_0`] and [`parse_version_1`]. EOF extents are relative to
-    /// the start of `input`.
+    /// Returns [`FormatError::UnexpectedEof`] if `input` is shorter than the message prefix or
+    /// its manager address list, with extents relative to the start of `input`,
+    /// [`FormatError::UnsupportedFileSpaceInfoVersion`] if the version byte is not 0 or 1,
+    /// [`FormatError::InvalidFileSpaceStrategy`] if the version does not define the strategy code,
+    /// or [`FormatError::InvalidFileSpacePageSize`] if a version 1 page size is outside 512 bytes
+    /// to 1 GiB.
     #[inline]
-    fn decode(input: &'input [u8], widths: FormatWidths) -> Result<Self, Self::Error> {
-        decode_file_space_info(widths, input)
+    fn decode_prefix(input: &[u8], widths: FormatWidths) -> Result<Parsed<Self>, Self::Error> {
+        match bytes::ByteCursor::new(input).u8()? {
+            VERSION_0 => parse_version_0(widths, input),
+            VERSION_1 => parse_version_1(widths, input),
+            version => Err(FormatError::UnsupportedFileSpaceInfoVersion(version)),
+        }
     }
 }
 
-fn decode_file_space_info(
-    widths: FormatWidths,
-    input: &[u8],
-) -> Result<FileSpaceInfo, FormatError> {
-    match bytes::ByteCursor::new(input).u8()? {
-        VERSION_0 => parse_version_0(widths, input),
-        VERSION_1 => parse_version_1(widths, input),
-        version => Err(FormatError::UnsupportedFileSpaceInfoVersion(version)),
+impl DecodeFrame<'_> for FileSpaceInfo {
+    type Context = FormatWidths;
+    type Error = FormatError;
+
+    /// Decodes a version 0 or 1 File Space Info body that occupies all of `frame`.
+    ///
+    /// # Errors
+    ///
+    /// Returns the errors of [`Self::decode_prefix`], or [`FormatError::TrailingMetadataBytes`]
+    /// if bytes follow the message in `frame`.
+    #[inline]
+    fn decode_frame(frame: &[u8], widths: FormatWidths) -> Result<Self, Self::Error> {
+        Ok(codec::decode_exact::<Self>(frame, widths)?)
     }
 }
+
+impl Sealed for FileSpaceInfo {}
 
 /// Parses a version 0 message into source-faithful fields.
 ///
@@ -138,7 +153,7 @@ fn decode_file_space_info(
 fn parse_version_0(
     FormatWidths { offsets, lengths }: FormatWidths,
     data: &[u8],
-) -> Result<FileSpaceInfo, FormatError> {
+) -> Result<Parsed<FileSpaceInfo>, FormatError> {
     let mut cursor = bytes::ByteCursor::new(data);
     let head = cursor.take(VERSION_0_FIXED_BYTES + usize::from(lengths.get()))?;
     let mut prefix = bytes::ByteCursor::with_position(head, 1)?;
@@ -153,7 +168,7 @@ fn parse_version_0(
         eoa_pre_fsm: None,
         manager_addrs: Vec::new(),
     };
-    Ok(match strategy_code {
+    let fields = match strategy_code {
         FILE_SPACE_ALL_PERSIST => FileSpaceInfoFields {
             persist: true,
             threshold,
@@ -173,8 +188,8 @@ fn parse_version_0(
             ..defaults
         },
         other => return Err(FormatError::InvalidFileSpaceStrategy(other)),
-    }
-    .build())
+    };
+    Ok(Parsed::from_cursor(fields.build(), &cursor))
 }
 
 /// Parses the fixed prefix before reading optional manager addresses.
@@ -185,7 +200,10 @@ fn parse_version_0(
 /// [`FormatError::InvalidFileSpaceStrategy`] if the strategy code is undefined, or
 /// [`FormatError::InvalidFileSpacePageSize`] if the page size is outside its range.
 /// EOF extents are relative to the start of `data`.
-fn parse_version_1(widths: FormatWidths, data: &[u8]) -> Result<FileSpaceInfo, FormatError> {
+fn parse_version_1(
+    widths: FormatWidths,
+    data: &[u8],
+) -> Result<Parsed<FileSpaceInfo>, FormatError> {
     let FormatWidths { offsets, lengths } = widths;
     let mut cursor = bytes::ByteCursor::new(data);
     let head = cursor.take(v1_prefix_len(widths))?;
@@ -201,7 +219,7 @@ fn parse_version_1(widths: FormatWidths, data: &[u8]) -> Result<FileSpaceInfo, F
     } else {
         Vec::new()
     };
-    Ok(FileSpaceInfoFields {
+    let info = FileSpaceInfoFields {
         strategy,
         persist,
         threshold,
@@ -210,7 +228,8 @@ fn parse_version_1(widths: FormatWidths, data: &[u8]) -> Result<FileSpaceInfo, F
         eoa_pre_fsm: Some(eoa_pre_fsm),
         manager_addrs,
     }
-    .build())
+    .build();
+    Ok(Parsed::from_cursor(info, &cursor))
 }
 
 /// Acquires the complete manager list before decoding its addresses.
