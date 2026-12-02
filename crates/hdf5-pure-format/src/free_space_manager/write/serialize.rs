@@ -7,7 +7,7 @@ use crate::error::FormatError;
 use crate::free_space_manager::FreeSection;
 use crate::width::FormatWidths;
 
-use super::prepared::PreparedFreeSpaceManager;
+use super::prepared::FreeSpaceManager;
 
 /// Serializes the header, for `fshd_addr`, and the section list, for `fsse_addr`, of a file
 /// free-space manager that holds `sections`.
@@ -26,7 +26,7 @@ use super::prepared::PreparedFreeSpaceManager;
 ///
 /// # Errors
 ///
-/// Returns the errors of [`PreparedFreeSpaceManager::new`] and [`PreparedFreeSpaceManager::place`],
+/// Returns the errors of [`FreeSpaceManager::new`] and [`FreeSpaceManager::place`],
 /// or [`FormatError::AllocationFailed`] if the output buffers could not be allocated.
 pub fn serialize_free_space_manager(
     widths: FormatWidths,
@@ -96,7 +96,7 @@ pub fn serialize_free_space_manager_with_allocation(
     class_id: u8,
     section_list_allocated: Option<u64>,
 ) -> Result<(Vec<u8>, Vec<u8>), FormatError> {
-    let plan = PreparedFreeSpaceManager::new(widths, sections.iter().copied(), class_id)?;
+    let plan = FreeSpaceManager::new(widths, sections.iter().copied(), class_id)?;
     let manager = plan.place(fshd_addr, fsse_addr, section_list_allocated)?;
     Ok((
         encode_to_vec(manager.header())?,

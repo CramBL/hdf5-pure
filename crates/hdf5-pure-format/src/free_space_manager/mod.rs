@@ -19,7 +19,7 @@ mod records;
 mod section_list;
 #[cfg(test)]
 mod test_support;
-mod write;
+pub(crate) mod write;
 
 pub use file_header::FreeSpaceManagerHeader;
 pub use file_section::{
@@ -35,6 +35,5 @@ pub use records::{parse_section_info, visit_section_info};
 pub use section_list::{FreeSpaceManagerSectionListRef, FreeSpaceManagerSectionListView};
 pub use write::{
     FreeSpaceManagerEncoding, FreeSpaceManagerHeaderEncoding, FreeSpaceManagerSectionListEncoding,
-    PreparedFreeSpaceManager, serialize_free_space_manager,
-    serialize_free_space_manager_with_allocation,
+    serialize_free_space_manager, serialize_free_space_manager_with_allocation,
 };

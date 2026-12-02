@@ -20,11 +20,11 @@ use hdf5_pure_core::__private::FileRange;
 use hdf5_pure_format::__private::FreeSection;
 use hdf5_pure_format::__private::FreeSpaceManagerHeader;
 use hdf5_pure_format::__private::FreeSpaceManagerHeaderEncoding;
-use hdf5_pure_format::__private::PreparedFreeSpaceManager;
 use hdf5_pure_format::__private::SECTION_CLASS_LARGE;
 use hdf5_pure_format::__private::SECTION_CLASS_SIMPLE;
 use hdf5_pure_format::__private::SECTION_CLASS_SMALL;
 use hdf5_pure_format::__private::SectionInfoCounts;
+use hdf5_pure_format::__private::write;
 use hdf5_pure_space::__private::Extent;
 use hdf5_pure_space::__private::{AdmittedFreeSnapshot, ManagerKind, ManagerSections};
 
@@ -250,7 +250,7 @@ pub(crate) struct ManagerBlock {
     kind: ManagerKind,
     header: Extent,
     section_list: Extent,
-    prepared: PreparedFreeSpaceManager,
+    prepared: write::FreeSpaceManager,
 }
 
 impl ManagerBlock {
@@ -496,10 +496,10 @@ impl EncodedManager {
     ///
     /// # Errors
     ///
-    /// Returns the placement errors of [`PreparedFreeSpaceManager::place`] or
+    /// Returns the placement errors of [`write::FreeSpaceManager::place`] or
     /// [`FormatError::AllocationFailed`] if the section-list buffer cannot be allocated.
     pub(crate) fn new(
-        prepared: &PreparedFreeSpaceManager,
+        prepared: &write::FreeSpaceManager,
         header_address: StoredAddress,
         section_list_address: StoredAddress,
         section_list_allocation: Option<u64>,
@@ -772,7 +772,7 @@ impl ProjectedManager {
         let kind = manager.kind();
         let (slot, class) = manager_wire(kind);
         let section_count = manager.sections().len().to_u64();
-        let prepared = PreparedFreeSpaceManager::new(
+        let prepared = write::FreeSpaceManager::new(
             widths,
             manager.sections().iter().map(|extent| FreeSection {
                 addr: extent.start(),
@@ -812,7 +812,7 @@ impl ProjectedManager {
 
 /// The result of preparing a manager, with size-group information for measurement.
 enum ProjectedEncoding {
-    Prepared(PreparedFreeSpaceManager),
+    Prepared(write::FreeSpaceManager),
     Unencodable {
         sizes: BTreeSet<u64>,
         error: FormatError,

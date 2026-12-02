@@ -5,8 +5,8 @@ use alloc::vec::Vec;
 
 use hdf5_pure_core::__private::ByteLength;
 use hdf5_pure_format::__private::FreeSection;
-use hdf5_pure_format::__private::PreparedFreeSpaceManager;
 use hdf5_pure_format::__private::SectionInfoCounts;
+use hdf5_pure_format::__private::write;
 use hdf5_pure_space::__private::AllocationClass;
 use hdf5_pure_space::__private::ManagerKind;
 
@@ -1025,7 +1025,7 @@ impl ManagerLocation {
     ///
     /// # Errors
     ///
-    /// Returns the errors of [`PreparedFreeSpaceManager::new`] and [`EncodedManager::new`].
+    /// Returns the errors of [`write::FreeSpaceManager::new`] and [`EncodedManager::new`].
     fn serialize(
         self,
         widths: FormatWidths,
@@ -1038,7 +1038,7 @@ impl ManagerLocation {
             kind,
         } = self;
         let (_, class) = free_space_manager::manager_wire(kind);
-        let prepared = PreparedFreeSpaceManager::new(widths, sections, class)?;
+        let prepared = write::FreeSpaceManager::new(widths, sections, class)?;
         EncodedManager::new(&prepared, header, section_list, Some(length.get()))
     }
 }

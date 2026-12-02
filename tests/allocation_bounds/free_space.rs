@@ -4,7 +4,8 @@ use hdf5_pure_core::FileSpacePageSize;
 use hdf5_pure_core::FileSpaceStrategy;
 use hdf5_pure_core::StoredAddress;
 use hdf5_pure_format::__private as format;
-use hdf5_pure_format::__private::{FormatWidths, FreeSection, PreparedFreeSpaceManager};
+use hdf5_pure_format::__private::write;
+use hdf5_pure_format::__private::{FormatWidths, FreeSection};
 use hdf5_pure_space::__private::Extent;
 use hdf5_pure_space::__private::FreeClass;
 use hdf5_pure_space::__private::ManagerKind;
@@ -90,8 +91,7 @@ fn prepared_manager_placement_and_writes_use_only_caller_buffers() {
     assert!(control.blocks >= 2, "{control}");
     assert!(control.live_bytes >= (expected_header.len() + expected_list.len()) as u64);
 
-    let plan =
-        PreparedFreeSpaceManager::new(widths, sections, format::SECTION_CLASS_LARGE).unwrap();
+    let plan = write::FreeSpaceManager::new(widths, sections, format::SECTION_CLASS_LARGE).unwrap();
     let mut header = vec![0xA5; plan.header_len()];
     let mut list = vec![0x5A; plan.section_list_len()];
     let ((header_len, list_len), measured) =
@@ -169,7 +169,7 @@ fn preparing_distinct_section_sizes_keeps_allocations_below_the_group_count() {
         })
         .collect::<Vec<_>>();
     let (manager, measured) = allocation::measure("distinct_file_manager_groups", || {
-        PreparedFreeSpaceManager::new(
+        write::FreeSpaceManager::new(
             widths,
             sections.iter().copied(),
             format::SECTION_CLASS_SIMPLE,

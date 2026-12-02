@@ -16,7 +16,7 @@ use crate::free_space_manager::section_list::{FSSE_SIGNATURE, FSSE_VERSION};
 use crate::width::{FormatWidths, LengthWidth, OffsetWidth};
 
 use super::placement::Placement;
-use super::prepared::PreparedFreeSpaceManager;
+use super::prepared::FreeSpaceManager;
 
 /// A file free-space manager with checked block addresses and section-list allocation.
 ///
@@ -147,10 +147,10 @@ impl Sealed for FreeSpaceManagerHeaderEncoding {}
 
 /// A version 0 file free-space section list prepared for encoding.
 ///
-/// Borrows the groups of sections from a [`PreparedFreeSpaceManager`].
+/// Borrows the groups of sections from a [`FreeSpaceManager`].
 #[derive(Clone, Copy, Debug)]
 pub struct FreeSpaceManagerSectionListEncoding<'a> {
-    plan: &'a PreparedFreeSpaceManager,
+    plan: &'a FreeSpaceManager,
     header_address: StoredAddress,
     allocation_len: usize,
 }
