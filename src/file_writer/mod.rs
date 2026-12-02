@@ -314,30 +314,38 @@ impl<'a> DatasetHeaderRecords<'a> {
         let inline;
         let datatype = match &datatype {
             DatasetDatatype::Committed(reference) => {
-                committed = record_layout.shared_message(
-                    ShareableMessageType::Datatype,
+                committed = HeaderMessage::shared(
+                    record_layout,
                     MessageFlags::CONSTANT,
                     0,
+                    ShareableMessageType::Datatype,
                     *reference,
                 )?;
                 committed.as_record()
             }
             DatasetDatatype::Inline(datatype) => {
-                inline = record_layout.message(MessageFlags::CONSTANT, 0, datatype)?;
+                inline = HeaderMessage::new(record_layout, MessageFlags::CONSTANT, 0, datatype)?;
                 inline.as_record()
             }
         };
-        let dataspace = record_layout.message(MessageFlags::NONE, 0, dataspace)?;
-        let fill = record_layout.raw_message(
-            MessageType::FILL_VALUE,
+        let dataspace = HeaderMessage::new(record_layout, MessageFlags::NONE, 0, dataspace)?;
+        let fill = HeaderMessage::raw(
+            record_layout,
             MessageFlags::CONSTANT,
             0,
+            MessageType::FILL_VALUE,
             &fill_value,
         )?;
-        let layout = record_layout.message(MessageFlags::NONE, 0, layout)?;
+        let layout = HeaderMessage::new(record_layout, MessageFlags::NONE, 0, layout)?;
         let pipeline = pipeline
             .map(|body| {
-                record_layout.raw_message(MessageType::FILTER_PIPELINE, MessageFlags::NONE, 0, body)
+                HeaderMessage::raw(
+                    record_layout,
+                    MessageFlags::NONE,
+                    0,
+                    MessageType::FILTER_PIPELINE,
+                    body,
+                )
             })
             .transpose()?;
         ObjectHeaderWriter::with_prepared_records(
@@ -369,7 +377,8 @@ pub(crate) fn build_committed_datatype_oh(
     references: u32,
 ) -> Result<Vec<u8>, FormatError> {
     let prefix = ObjectHeaderPrefix::PLAIN;
-    let datatype = prefix.layout.message(
+    let datatype = HeaderMessage::new(
+        prefix.layout,
         MessageFlags::CONSTANT | MessageFlags::FORBID_SHARING,
         0,
         datatype,
@@ -378,10 +387,11 @@ pub(crate) fn build_committed_datatype_oh(
     let count = count
         .as_ref()
         .map(|body| {
-            prefix.layout.raw_message(
-                MessageType::OBJECT_REFERENCE_COUNT,
+            HeaderMessage::raw(
+                prefix.layout,
                 MessageFlags::FORBID_SHARING,
                 0,
+                MessageType::OBJECT_REFERENCE_COUNT,
                 body,
             )
         })

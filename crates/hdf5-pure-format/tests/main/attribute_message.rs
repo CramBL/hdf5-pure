@@ -5,6 +5,7 @@ use hdf5_pure_core::{
     CharacterSet, DatatypeByteOrder, FloatingPointType, FormatError, LengthWidth, MaxExtent,
     OffsetWidth, StoredAddress, StringPadding, VariableLengthType,
 };
+use hdf5_pure_format::__private::write::HeaderMessage;
 use hdf5_pure_format::__private::{
     AttributeContext, AttributeMessage, Dataspace, DatatypeLocation, DecodePrefix,
     DecodedAttribute, FormatWidths, MessageFlags, MessageRecordLayout, OwnedBody,
@@ -116,13 +117,13 @@ fn prepared_attribute_composes_as_an_inline_record(#[case] header_flags: HeaderF
             .with_creation_order(creation_index),
         header_flags,
     );
-    let record = MessageRecordLayout::from_header_flags(header_flags.0)
-        .message(
-            MessageFlags::CONSTANT,
-            creation_index,
-            message.prepare(widths).unwrap(),
-        )
-        .unwrap();
+    let record = HeaderMessage::new(
+        MessageRecordLayout::from_header_flags(header_flags.0),
+        MessageFlags::CONSTANT,
+        creation_index,
+        message.prepare(widths).unwrap(),
+    )
+    .unwrap();
     let mut output = vec![0xa5; expected.len() + 1];
     assert_eq!(record.encoded_size(), expected.len());
     assert_eq!(record.write_into(&mut output).unwrap(), expected.len());
@@ -239,7 +240,9 @@ fn attribute_body_length_is_independent_of_the_compact_record_limit() {
     .build()
     .len();
     assert_eq!(prepared.encoded_size(), expected_len);
-    let Err(error) = MessageRecordLayout::PLAIN.message(MessageFlags::NONE, 0, prepared) else {
+    let Err(error) =
+        HeaderMessage::new(MessageRecordLayout::PLAIN, MessageFlags::NONE, 0, prepared)
+    else {
         panic!("expected the body to exceed the record size limit");
     };
     assert_eq!(
@@ -280,9 +283,13 @@ fn prepared_version_1_attribute_pads_its_fields_with_zeros(
 #[case::tracked(HeaderFlags::TRACKS_CREATION_ORDER)]
 fn a_prepared_record_reports_the_range_of_its_values(#[case] header_flags: HeaderFlags) {
     let message = f64_committed_attribute();
-    let record = MessageRecordLayout::from_header_flags(header_flags.0)
-        .message(MessageFlags::NONE, 7, message.prepare(WIDTHS).unwrap())
-        .unwrap();
+    let record = HeaderMessage::new(
+        MessageRecordLayout::from_header_flags(header_flags.0),
+        MessageFlags::NONE,
+        7,
+        message.prepare(WIDTHS).unwrap(),
+    )
+    .unwrap();
     let bytes = record.to_bytes().unwrap();
     assert_eq!(
         record.value_range(),

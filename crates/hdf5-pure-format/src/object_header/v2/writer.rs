@@ -84,6 +84,7 @@ impl ObjectHeaderWriter {
     /// Writes a typed Group Info record and an already encoded Object Reference Count record.
     ///
     /// ```
+    /// use hdf5_pure_format::__private::write::HeaderMessage;
     /// use hdf5_pure_format::__private::{
     ///     AccessMode, GroupInfo, MessageFlags, ObjectHeader, ObjectHeaderPrefix, ObjectHeaderWriter,
     ///     ObjectReferenceCountMessage,
@@ -91,12 +92,13 @@ impl ObjectHeaderWriter {
     /// use hdf5_pure_format::{FormatError, MessageType};
     ///
     /// let prefix = ObjectHeaderPrefix::PLAIN;
-    /// let group_info = prefix.layout.message(MessageFlags::NONE, 0, GroupInfo::DEFAULT)?;
+    /// let group_info = HeaderMessage::new(prefix.layout, MessageFlags::NONE, 0, GroupInfo::DEFAULT)?;
     /// let count_body = ObjectReferenceCountMessage::new(2).encode();
-    /// let count = prefix.layout.raw_message(
-    ///     MessageType::OBJECT_REFERENCE_COUNT,
+    /// let count = HeaderMessage::raw(
+    ///     prefix.layout,
     ///     MessageFlags::FORBID_SHARING,
     ///     0,
+    ///     MessageType::OBJECT_REFERENCE_COUNT,
     ///     &count_body,
     /// )?;
     /// let records = [Some(group_info.as_record()), None, Some(count.as_record())];
@@ -236,7 +238,7 @@ impl ObjectHeaderWriter {
     /// from [raw message preparation].
     /// Leaves previous records unchanged on error.
     ///
-    /// [raw message preparation]: crate::object_header::MessageRecordLayout::raw_message
+    /// [raw message preparation]: crate::object_header::v2::HeaderMessage::raw
     pub fn append_raw_record(
         &mut self,
         message_type: MessageType,
@@ -245,10 +247,13 @@ impl ObjectHeaderWriter {
         creation_index: u16,
     ) -> Result<(), FormatError> {
         self.check_message_type(message_type)?;
-        let record = self
-            .prefix
-            .layout
-            .raw_message(message_type, flags, creation_index, body)?;
+        let record = HeaderMessage::raw(
+            self.prefix.layout,
+            flags,
+            creation_index,
+            message_type,
+            body,
+        )?;
         self.append_prepared(&record)
     }
 
@@ -263,7 +268,7 @@ impl ObjectHeaderWriter {
     /// from [typed message preparation] and the body encoder. Leaves previous records unchanged
     /// on error.
     ///
-    /// [typed message preparation]: crate::object_header::MessageRecordLayout::message
+    /// [typed message preparation]: crate::object_header::v2::HeaderMessage::new
     pub fn append_message<B: MessageBody>(
         &mut self,
         body: B,
@@ -271,7 +276,7 @@ impl ObjectHeaderWriter {
         creation_index: u16,
     ) -> Result<(), FormatError> {
         self.check_message_type(B::MESSAGE_TYPE)?;
-        let record = self.prefix.layout.message(flags, creation_index, body)?;
+        let record = HeaderMessage::new(self.prefix.layout, flags, creation_index, body)?;
         self.append_prepared(&record)
     }
 
@@ -303,8 +308,8 @@ impl ObjectHeaderWriter {
         link_count: usize,
     ) -> Result<Self, FormatError> {
         let layout = prefix.layout;
-        let link_info_record = layout.message(MessageFlags::NONE, 0, link_info)?;
-        let group_info_record = layout.message(MessageFlags::NONE, 0, group_info)?;
+        let link_info_record = HeaderMessage::new(layout, MessageFlags::NONE, 0, link_info)?;
+        let group_info_record = HeaderMessage::new(layout, MessageFlags::NONE, 0, group_info)?;
         let link_prefixes = link_count.saturating_mul(layout.prefix_len());
         let mut writer = Self::with_prefix(prefix);
         writer.reserve_prefix_for(add_extent(
@@ -322,7 +327,7 @@ impl ObjectHeaderWriter {
         heap_address: Option<StoredAddress>,
         link: &PreparedLink<'_>,
     ) -> Result<(), FormatError> {
-        let record = self.prefix.layout.message(MessageFlags::NONE, 0, link)?;
+        let record = HeaderMessage::new(self.prefix.layout, MessageFlags::NONE, 0, link)?;
         if let Some(heap_address) = heap_address {
             return Err(FormatError::InlineLinksWithDenseStorage {
                 heap_address: heap_address.get(),

@@ -21,6 +21,7 @@ use hdf5_pure_format::__private::PreparedDataLayout;
 use hdf5_pure_format::__private::PreparedSharedReference;
 use hdf5_pure_format::__private::RecordSplice;
 use hdf5_pure_format::__private::ShareableMessageType;
+use hdf5_pure_format::__private::write::HeaderMessage;
 use hdf5_pure_format::__private::{ObjectHeaderPrefix, ParsedObjectHeaderPrefix};
 use hdf5_pure_space::__private::AllocationClass;
 use hdf5_pure_space::__private::ReservationRequest;
@@ -875,18 +876,14 @@ impl OhRegion {
     ///
     /// # Errors
     ///
-    /// Propagates errors from [`MessageRecordLayout::message`] and [the message writer].
-    ///
-    /// [the message writer]: hdf5_pure_format::__private::write::HeaderMessage::append_to
+    /// Propagates errors from [`HeaderMessage::new`] and [`HeaderMessage::append_to`].
     pub(super) fn push_message<B: MessageBody>(
         &mut self,
         body: B,
         flags: MessageFlags,
         creation_index: u16,
     ) -> Result<(), FormatError> {
-        self.layout()
-            .message(flags, creation_index, body)?
-            .append_to(&mut self.bytes)
+        HeaderMessage::new(self.layout(), flags, creation_index, body)?.append_to(&mut self.bytes)
     }
 
     /// Appends an encoded body with the supplied message type and flags.
@@ -895,10 +892,8 @@ impl OhRegion {
     ///
     /// # Errors
     ///
-    /// Propagates preparation and append errors from [`MessageRecordLayout::raw_message`] and
-    /// [the message writer].
-    ///
-    /// [the message writer]: hdf5_pure_format::__private::write::HeaderMessage::append_to
+    /// Propagates preparation and append errors from [`HeaderMessage::raw`] and
+    /// [`HeaderMessage::append_to`].
     pub(super) fn push_raw_record(
         &mut self,
         msg_type: MessageType,
@@ -906,8 +901,7 @@ impl OhRegion {
         creation_index: u16,
         body: &[u8],
     ) -> Result<(), FormatError> {
-        self.layout()
-            .raw_message(msg_type, flags, creation_index, body)?
+        HeaderMessage::raw(self.layout(), flags, creation_index, msg_type, body)?
             .append_to(&mut self.bytes)
     }
 
@@ -918,10 +912,8 @@ impl OhRegion {
     ///
     /// # Errors
     ///
-    /// Propagates preparation and append errors from [`MessageRecordLayout::shared_message`] and
-    /// [the message writer].
-    ///
-    /// [the message writer]: hdf5_pure_format::__private::write::HeaderMessage::append_to
+    /// Propagates preparation and append errors from [`HeaderMessage::shared`] and
+    /// [`HeaderMessage::append_to`].
     pub(super) fn push_shared_record(
         &mut self,
         message_type: ShareableMessageType,
@@ -929,9 +921,14 @@ impl OhRegion {
         creation_index: u16,
         reference: PreparedSharedReference,
     ) -> Result<(), FormatError> {
-        self.layout()
-            .shared_message(message_type, flags, creation_index, reference)?
-            .append_to(&mut self.bytes)
+        HeaderMessage::shared(
+            self.layout(),
+            flags,
+            creation_index,
+            message_type,
+            reference,
+        )?
+        .append_to(&mut self.bytes)
     }
 
     /// Appends `source` with the first record of the body's message type replaced.

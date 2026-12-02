@@ -337,7 +337,7 @@ impl Sealed for DecodedDataLayout {}
 ///
 /// Constructors check lengths, addresses, chunk dimensions, and index parameters up front and
 /// retain the exact encoded size. A caller encodes the body through [`Encode`],
-/// [`MessageRecordLayout::message`][message], [`Self::write_into`], or
+/// [`HeaderMessage::new`][message], [`Self::write_into`], or
 /// [`Self::to_bytes`].
 ///
 /// The message body is defined in "The Data Layout Message" of the
@@ -367,7 +367,7 @@ impl Sealed for DecodedDataLayout {}
 /// # Ok::<(), FormatError>(())
 /// ```
 ///
-/// [message]: crate::object_header::MessageRecordLayout::message
+/// [message]: crate::object_header::v2::HeaderMessage::new
 /// [spec]: https://support.hdfgroup.org/documentation/hdf5/latest/_f_m_t4.html#subsubsec_fmt4_dataobject_hdr_msg_layout
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct PreparedDataLayout<'a> {
@@ -1882,6 +1882,7 @@ mod tests {
     use super::*;
     use crate::message_flags::MessageFlags;
     use crate::object_header::MessageRecordLayout;
+    use crate::object_header::v2::HeaderMessage;
 
     const WIDTHS_8_8: FormatWidths = FormatWidths {
         offsets: OffsetWidth::Eight,
@@ -3156,11 +3157,16 @@ mod tests {
         allocated.extend_from_slice(&[0xaa, 0xbb, 0xcc]);
 
         let record_layout = MessageRecordLayout::PLAIN;
-        let record_bytes = record_layout
-            .raw_message(MessageType::DATA_LAYOUT, MessageFlags::NONE, 0, &allocated)
-            .unwrap()
-            .to_bytes()
-            .unwrap();
+        let record_bytes = HeaderMessage::raw(
+            record_layout,
+            MessageFlags::NONE,
+            0,
+            MessageType::DATA_LAYOUT,
+            &allocated,
+        )
+        .unwrap()
+        .to_bytes()
+        .unwrap();
         let record = record_layout
             .next_message(&record_bytes, 0)
             .unwrap()

@@ -3,6 +3,7 @@ use test_util::object_header::v2 as v2_bytes;
 
 use super::*;
 use crate::codec::DecodePrefix;
+use crate::object_header::v2::HeaderMessage;
 
 #[rstest]
 #[case::a_record_that_ends_the_region(
@@ -144,16 +145,16 @@ fn a_record_stores_a_creation_index_only_where_the_header_tracks_one(
     #[case] expected: &[u8],
 ) {
     assert_eq!(
-        layout
-            .raw_message(
-                MessageType::ATTRIBUTE,
-                MessageFlags::SHARED,
-                0x0102,
-                &[0xaa]
-            )
-            .unwrap()
-            .to_bytes()
-            .unwrap(),
+        HeaderMessage::raw(
+            layout,
+            MessageFlags::SHARED,
+            0x0102,
+            MessageType::ATTRIBUTE,
+            &[0xaa],
+        )
+        .unwrap()
+        .to_bytes()
+        .unwrap(),
         expected
     );
 }
@@ -165,9 +166,14 @@ fn group_info_encodes_the_supplied_zero_index_only_when_tracked(
     #[case] layout: MessageRecordLayout,
     #[case] expected: &[u8],
 ) {
-    let record = layout
-        .raw_message(MessageType::GROUP_INFO, MessageFlags::NONE, 0, &[0xaa])
-        .unwrap();
+    let record = HeaderMessage::raw(
+        layout,
+        MessageFlags::NONE,
+        0,
+        MessageType::GROUP_INFO,
+        &[0xaa],
+    )
+    .unwrap();
     assert_eq!(record.to_bytes().unwrap(), expected);
 }
 
