@@ -31,7 +31,7 @@ use crate::width::OffsetWidth;
 ///
 /// # Errors
 ///
-/// Returns the errors of [`write::PreparedDatatype::new`].
+/// Returns the errors of [`write::Datatype::new`].
 ///
 /// # Examples
 ///
@@ -58,7 +58,7 @@ pub fn serialize_datatype(datatype: &Datatype) -> Result<Vec<u8>, FormatError> {
 ///
 /// # Errors
 ///
-/// Returns the errors of [`write::PreparedDatatype::new`].
+/// Returns the errors of [`write::Datatype::new`].
 ///
 /// # Examples
 ///
@@ -83,5 +83,5 @@ pub fn serialize_datatype_with_offset_width(
     datatype: &Datatype,
     offset_width: OffsetWidth,
 ) -> Result<Vec<u8>, FormatError> {
-    Ok(write::PreparedDatatype::new(datatype, offset_width)?.to_bytes())
+    Ok(write::Datatype::new(datatype, offset_width)?.to_bytes())
 }

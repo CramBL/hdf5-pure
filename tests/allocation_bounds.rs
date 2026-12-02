@@ -52,7 +52,6 @@ use hdf5_pure_format::__private::AccessMode;
 use hdf5_pure_format::__private::ChunkIndexFields;
 use hdf5_pure_format::__private::ChunkIndexLayout;
 use hdf5_pure_format::__private::DataLayout;
-use hdf5_pure_format::__private::DecodedDatatype;
 use hdf5_pure_format::__private::FormatWidths;
 use hdf5_pure_format::__private::GroupLinkStorage;
 use hdf5_pure_format::__private::LinkInfoMessage;
@@ -61,6 +60,7 @@ use hdf5_pure_format::__private::ObjectHeader;
 use hdf5_pure_format::__private::OwnedLink;
 use hdf5_pure_format::__private::OwnedLinkTarget;
 use hdf5_pure_format::__private::PreparedSuperblock;
+use hdf5_pure_format::__private::read;
 use hdf5_pure_format::__private::{
     LinkMessage, LinkMessageV1, LinkMessageView, LinkStorageError, LinkTargetView, LinkWireError,
 };
@@ -2628,7 +2628,7 @@ fn prepared_attribute_body_allocates_only_for_owned_output(
     let dimensions = [1024];
     let raw_data = vec![0x17; usize::try_from(dimensions[0]).unwrap() * 4];
     let datatype_bytes = Leaf::LittleInteger.bytes(Version::One);
-    let datatype = DecodedDatatype::from_record(&datatype_bytes)
+    let datatype = read::Datatype::from_record(&datatype_bytes)
         .unwrap()
         .into_datatype();
     let message = AttributeMessage {

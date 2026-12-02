@@ -14,8 +14,8 @@ use std::collections::BTreeMap;
 use hdf5_pure_core::__private::FileRange;
 use hdf5_pure_core::__private::FileRegion;
 
-use hdf5_pure_format::__private::DecodedDatatype;
 use hdf5_pure_format::__private::OwnedBody;
+use hdf5_pure_format::__private::read;
 use hdf5_pure_format::__private::{AttributeContext, DecodedAttribute};
 
 use crate::PhysicalAddress;
@@ -425,7 +425,7 @@ fn scan_parsed_header<S: OriginalSource + ?Sized>(
                         .first()
                         .is_some_and(|&b| crate::datatype::class_may_hold_object_address(b))
                 {
-                    match body.decode::<DecodedDatatype>(()) {
+                    match body.decode::<read::Datatype>(()) {
                         Ok(decoded) => {
                             let dt = decoded.into_value().into_datatype();
                             file_writer::require_reference_width(widths, &dt)?;
@@ -635,7 +635,7 @@ fn scan_object<S: OriginalSource + ?Sized>(
                         p = body_end;
                         continue;
                     }
-                    match body.decode::<DecodedDatatype>(()) {
+                    match body.decode::<read::Datatype>(()) {
                         Ok(decoded) => {
                             let dt = decoded.into_value().into_datatype();
                             file_writer::require_reference_width(widths, &dt)?;

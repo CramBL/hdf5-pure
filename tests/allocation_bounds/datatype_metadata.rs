@@ -8,7 +8,7 @@ use hdf5_pure::RepackOptions;
 use hdf5_pure::VariableLengthType;
 use hdf5_pure_core::FormatError;
 use hdf5_pure_format::__private as format;
-use hdf5_pure_format::__private::DecodedDatatype;
+use hdf5_pure_format::__private::read;
 use hdf5_pure_format::__private::{
     DatatypeMessage, DatatypeMessageMember, DatatypeProperties, DatatypeVersion,
 };
@@ -83,7 +83,7 @@ fn canonical_datatype_encoding_has_bounded_allocations(#[case] shape: Shape) {
     }
 
     let (prepared, preparation) = allocation::measure(&format!("{region}_prepare"), || {
-        format::PreparedDatatype::new(&datatype, format::OffsetWidth::Eight).unwrap()
+        format::write::Datatype::new(&datatype, format::OffsetWidth::Eight).unwrap()
     });
     match shape {
         Shape::Sequence(_) => {
@@ -214,7 +214,7 @@ fn parsers_reject_compound_headers_and_nested_prefixes_without_allocating(
         }],
     );
     let semantic: fn(&[u8]) -> Result<usize, FormatError> =
-        |bytes| DecodedDatatype::parse_prefix(bytes).map(|(_, consumed)| consumed);
+        |bytes| read::Datatype::parse_prefix(bytes).map(|(_, consumed)| consumed);
     let retained =
         |bytes: &[u8]| DatatypeMessage::parse_prefix(bytes).map(|(_, consumed)| consumed);
     for (projection, parse) in [("semantic", semantic), ("retained", retained)] {
@@ -232,7 +232,7 @@ fn parsers_reject_compound_headers_and_nested_prefixes_without_allocating(
 }
 
 #[rstest]
-#[case::semantic(|bytes: &[u8]| DecodedDatatype::parse_prefix(bytes).map(|_| ()))]
+#[case::semantic(|bytes: &[u8]| read::Datatype::parse_prefix(bytes).map(|_| ()))]
 #[case::retained(|bytes: &[u8]| DatatypeMessage::parse(bytes).map(|_| ()))]
 fn compound_bounds_errors_copy_the_rejected_name_once(
     #[case] parse: fn(&[u8]) -> Result<(), FormatError>,
@@ -350,7 +350,7 @@ fn wide_compound_decoding_has_bounded_allocations(#[case] count: usize) {
 
     let ((semantic, consumed), semantic_metrics) =
         allocation::measure(&format!("wide_compound_semantic_{count}"), || {
-            DecodedDatatype::parse_prefix(&bytes).unwrap()
+            read::Datatype::parse_prefix(&bytes).unwrap()
         });
     assert_eq!(
         (semantic.into_datatype(), consumed),
@@ -490,7 +490,7 @@ fn object_reference_planning_has_bounded_allocations(#[case] count: u32) {
         &[count],
         &datatype::object_reference(8),
     );
-    let (decoded, length) = DecodedDatatype::parse_prefix(&body).unwrap();
+    let (decoded, length) = read::Datatype::parse_prefix(&body).unwrap();
     let datatype = decoded.into_datatype();
     assert_eq!(length, 21);
     assert_eq!(length, body.len());
@@ -529,7 +529,7 @@ fn repack_reference_planning_is_bounded_without_payload(
     #[values(Storage::Unallocated, Storage::EmptyCompact)] storage: Storage,
 ) {
     let body = datatype::array(3, [0; 3], count * stride, 1, &[count], &parent);
-    let (decoded, length) = DecodedDatatype::parse_prefix(&body).unwrap();
+    let (decoded, length) = read::Datatype::parse_prefix(&body).unwrap();
     let datatype = decoded.into_datatype();
     assert_eq!(length, body.len());
     let (layout, shape, layout_body) = match storage {

@@ -1,8 +1,8 @@
 use hdf5_pure_core::PhysicalAddress;
 use hdf5_pure_format::__private as dense_attribute_write;
-use hdf5_pure_format::__private::DecodedDatatype;
 use hdf5_pure_format::__private::ObjectHeaderVersion;
 use hdf5_pure_format::__private::PreparedSharedReference;
+use hdf5_pure_format::__private::read;
 use hdf5_pure_format::__private::{BTreeV2Header, MessageRecordLayout};
 use rstest::rstest;
 use test_util::attribute::{UnpaddedAttribute, UnpaddedVersion};
@@ -791,7 +791,7 @@ fn expected_dataset_header(location: &DatatypeLocation) -> Vec<u8> {
 #[case::four_references(4)]
 fn committed_datatype_header_matches_independent_bytes(#[case] references: u32) {
     let datatype = type_builders::make_u8_type();
-    let datatype = PreparedDatatype::new(&datatype, WIDTHS.offsets).unwrap();
+    let datatype = write::Datatype::new(&datatype, WIDTHS.offsets).unwrap();
     let bytes = build_committed_datatype_oh(datatype, references).unwrap();
     assert_eq!(bytes, expected_committed_datatype_header(references));
 }
@@ -1100,7 +1100,7 @@ fn read_dataset_f64(bytes: &[u8], path: &str) -> Vec<f64> {
         .find(|m| m.msg_type == MessageType::DATA_LAYOUT)
         .unwrap()
         .data;
-    let dt = DecodedDatatype::from_record(dt_data)
+    let dt = read::Datatype::from_record(dt_data)
         .unwrap()
         .into_datatype();
     let ds = Dataspace::from_record(ds_data, sb.length_size).unwrap();

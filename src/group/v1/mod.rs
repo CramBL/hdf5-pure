@@ -505,7 +505,7 @@ pub(crate) const SYMBOLIC_LINK: u32 = 2;
 #[cfg(test)]
 mod tests {
     use hdf5_pure_format::__private as format;
-    use hdf5_pure_format::__private::DecodedDatatype;
+    use hdf5_pure_format::__private::read;
     use rstest::rstest;
     use test_util::btree::v1 as btree_v1;
     use test_util::image::Image;
@@ -1414,7 +1414,7 @@ mod tests {
             .find(|m| m.msg_type == MessageType::DATA_LAYOUT)
             .unwrap()
             .data;
-        let dt = DecodedDatatype::from_record(dt_data)
+        let dt = read::Datatype::from_record(dt_data)
             .unwrap()
             .into_datatype();
         let ds = crate::dataspace::Dataspace::from_record(ds_data, widths.lengths).unwrap();

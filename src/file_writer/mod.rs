@@ -35,7 +35,6 @@ use hdf5_pure_format::__private::ObjectHeaderPrefix;
 use hdf5_pure_format::__private::ObjectReferenceCountMessage;
 use hdf5_pure_format::__private::OwnedLink;
 use hdf5_pure_format::__private::PreparedDataspace;
-use hdf5_pure_format::__private::PreparedDatatype;
 use hdf5_pure_format::__private::PreparedSharedReference;
 use hdf5_pure_format::__private::PreparedSuperblock;
 use hdf5_pure_format::__private::ShareableMessageType;
@@ -253,7 +252,7 @@ struct DatasetHeaderRecords<'a> {
 /// A dataset's inline type or its prepared reference to a committed datatype.
 enum DatasetDatatype<'a> {
     Committed(PreparedSharedReference),
-    Inline(PreparedDatatype<'a>),
+    Inline(write::Datatype<'a>),
 }
 
 impl<'a> DatasetHeaderRecords<'a> {
@@ -278,7 +277,7 @@ impl<'a> DatasetHeaderRecords<'a> {
                 PreparedSharedReference::object_header(widths.offsets, *address)?,
             ),
             DatatypeLocation::Inline => {
-                DatasetDatatype::Inline(PreparedDatatype::new(dt, widths.offsets)?)
+                DatasetDatatype::Inline(write::Datatype::new(dt, widths.offsets)?)
             }
         };
         Ok(Self {
@@ -372,7 +371,7 @@ impl<'a> DatasetHeaderRecords<'a> {
 /// object-header message size limit, or [`FormatError::AllocationFailed`] if reserving output
 /// space fails.
 pub(crate) fn build_committed_datatype_oh(
-    datatype: PreparedDatatype<'_>,
+    datatype: write::Datatype<'_>,
     references: u32,
 ) -> Result<Vec<u8>, FormatError> {
     let prefix = ObjectHeaderPrefix::PLAIN;
@@ -1406,7 +1405,7 @@ impl FileWriter {
         /// Calls `user` for the name in the mismatch error. Propagates path resolution and
         /// datatype preparation errors.
         fn register_committed_use(
-            committed: &mut [(PreparedDatatype<'_>, u32)],
+            committed: &mut [(write::Datatype<'_>, u32)],
             by_path: &HashMap<ObjectPathBuf, usize>,
             target: &ObjectTarget,
             dt: &Datatype,
@@ -1431,7 +1430,7 @@ impl FileWriter {
             .iter()
             .map(|ct| {
                 preparation::require_reference_width(widths, &ct.dt)?;
-                Ok((PreparedDatatype::new(&ct.dt, widths.offsets)?, 1))
+                Ok((write::Datatype::new(&ct.dt, widths.offsets)?, 1))
             })
             .collect::<Result<Vec<_>, FormatError>>()?;
 

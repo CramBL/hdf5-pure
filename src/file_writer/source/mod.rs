@@ -27,8 +27,8 @@ use hdf5_pure_format::__private::LinkCreationPolicy;
 use hdf5_pure_format::__private::ModernSuperblockLayout;
 use hdf5_pure_format::__private::OwnedLink;
 use hdf5_pure_format::__private::OwnedLinkTarget;
-use hdf5_pure_format::__private::PreparedDatatype;
 use hdf5_pure_format::__private::PreparedDenseAttrs;
+use hdf5_pure_format::__private::write;
 use hdf5_pure_space::__private::AllocationClass;
 
 use super::layout;
@@ -282,7 +282,7 @@ impl Object {
             let Kind::Committed(committed) = source.load(index)?.kind else {
                 return Err(inconsistent().into());
             };
-            let committed = PreparedDatatype::new(&committed, super::OFFSET_WIDTH)?;
+            let committed = write::Datatype::new(&committed, super::OFFSET_WIDTH)?;
             if !committed.matches_datatype(datatype)? {
                 return Err(FormatError::CommittedDatatypeMismatch {
                     path: target.to_string(),
@@ -1172,7 +1172,7 @@ impl<S: ObjectSource> Plan<S> {
                 )?
             }
             Kind::Committed(datatype) => {
-                let datatype = PreparedDatatype::new(datatype, super::OFFSET_WIDTH)?;
+                let datatype = write::Datatype::new(datatype, super::OFFSET_WIDTH)?;
                 super::build_committed_datatype_oh(datatype, record.references)?
             }
         })
@@ -1544,7 +1544,7 @@ fn reserve_metadata(
             let Kind::Committed(datatype) = source.load(index)?.kind else {
                 return Err(inconsistent().into());
             };
-            let datatype = PreparedDatatype::new(&datatype, super::OFFSET_WIDTH)?;
+            let datatype = write::Datatype::new(&datatype, super::OFFSET_WIDTH)?;
             record.metadata.header.length = ByteLength::new(
                 super::build_committed_datatype_oh(datatype, record.references)?
                     .len()

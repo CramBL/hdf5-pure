@@ -4,7 +4,7 @@ use alloc::vec::Vec;
 
 use hdf5_pure_core::FormatError;
 
-use super::prepared::PreparedDatatype;
+use super::prepared::Datatype;
 use super::source::Description;
 use crate::datatype::message::DatatypeMessage;
 use crate::width::OffsetWidth;
@@ -225,7 +225,7 @@ impl DatatypeMessage {
     /// Prepares a bounded encoding with the retained message versions.
     ///
     /// Uses `offset_width` to size variable-length descriptors at every level when checking
-    /// compound member ranges and enumeration bases. Use [`PreparedDatatype::write_into`]
+    /// compound member ranges and enumeration bases. Use [`Datatype::write_into`]
     /// to write the encoding into a byte slice.
     ///
     /// # Errors
@@ -254,7 +254,7 @@ impl DatatypeMessage {
     /// assert_eq!(output[bytes.len()], 0xff);
     /// # Ok::<(), FormatError>(())
     /// ```
-    pub fn prepare(&self, offset_width: OffsetWidth) -> Result<PreparedDatatype<'_>, FormatError> {
-        PreparedDatatype::prepare(Description::Preserved(self), offset_width)
+    pub fn prepare(&self, offset_width: OffsetWidth) -> Result<Datatype<'_>, FormatError> {
+        Datatype::prepare(Description::Preserved(self), offset_width)
     }
 }

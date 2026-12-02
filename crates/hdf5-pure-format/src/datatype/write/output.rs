@@ -4,14 +4,14 @@ use core::slice;
 
 use hdf5_pure_core::__private;
 
-use super::prepared::PreparedDatatype;
+use super::prepared::Datatype;
 use super::source::{Body, Description};
 use crate::bytes;
 use crate::codec::{Encode, Sealed};
 use crate::datatype::header::{DATATYPE_HEADER_SIZE, DATATYPE_VERSION_SHIFT, REFERENCE_CLASS};
 use crate::datatype::message::DatatypeVersion;
 
-impl Encode for PreparedDatatype<'_> {
+impl Encode for Datatype<'_> {
     type Error = bytes::UnexpectedEof;
 
     fn encoded_len(&self) -> usize {
@@ -28,7 +28,7 @@ impl Encode for PreparedDatatype<'_> {
     }
 }
 
-impl Sealed for PreparedDatatype<'_> {}
+impl Sealed for Datatype<'_> {}
 
 impl Description<'_> {
     /// Reserves the header position before writing the properties that determine its contents.
@@ -105,7 +105,7 @@ pub(in crate::datatype) struct Output<'a, WriteField> {
 
 impl<WriteField: FnMut(usize, &[u8])> Output<'_, WriteField> {
     /// Passes each field and its byte position to `write_field`, with headers after their properties.
-    pub(super) fn emit(prepared: &PreparedDatatype<'_>, write_field: WriteField) {
+    pub(super) fn emit(prepared: &Datatype<'_>, write_field: WriteField) {
         let (description, offset_width, computed_sizes) = prepared.emission_parts();
         let mut output = Output {
             write_field,

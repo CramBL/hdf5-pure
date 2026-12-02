@@ -4,7 +4,7 @@ use alloc::vec;
 use alloc::vec::Vec;
 
 use hdf5_pure_core::__private;
-use hdf5_pure_core::{Datatype, FormatError};
+use hdf5_pure_core::FormatError;
 
 use super::output::Output;
 use super::source::{Body, Description};
@@ -16,19 +16,19 @@ use crate::width::OffsetWidth;
 
 /// A datatype description checked for encoding at one file offset width.
 ///
-/// Use [`Self::new`] for a semantic [`Datatype`] or
+/// Use [`Self::new`] for a semantic [`hdf5_pure_core::Datatype`] or
 /// [`DatatypeMessage::prepare`](crate::datatype::message::DatatypeMessage::prepare) for a retained
 /// description. Preparation determines the exact encoded size before writing any bytes. Call
 /// [`Self::write_into`] for each destination slice.
 #[derive(Debug)]
-pub struct PreparedDatatype<'a> {
+pub struct Datatype<'a> {
     description: Description<'a>,
     offset_width: OffsetWidth,
     computed_sizes: Vec<u32>,
     len: usize,
 }
 
-impl<'a> PreparedDatatype<'a> {
+impl<'a> Datatype<'a> {
     /// Prepares a datatype message with canonical versions and the file's offset width.
     ///
     /// Counts the encoded bytes without allocating an output buffer. Uses `offset_width` to size
@@ -64,7 +64,10 @@ impl<'a> PreparedDatatype<'a> {
     /// Returns [`FormatError::OffsetOverflow`] if the message body would exceed [`isize::MAX`]
     /// bytes, or [`FormatError::Internal`] for a datatype or reference kind without a canonical
     /// encoding.
-    pub fn new(datatype: &'a Datatype, offset_width: OffsetWidth) -> Result<Self, FormatError> {
+    pub fn new(
+        datatype: &'a hdf5_pure_core::Datatype,
+        offset_width: OffsetWidth,
+    ) -> Result<Self, FormatError> {
         Self::prepare(Description::Canonical(datatype), offset_width)
     }
 
@@ -100,11 +103,14 @@ impl<'a> PreparedDatatype<'a> {
     /// # Errors
     ///
     /// Returns the same errors as [`Self::new`] when preparing `datatype` at this width.
-    pub fn matches_datatype(&self, datatype: &Datatype) -> Result<bool, FormatError> {
+    pub fn matches_datatype(
+        &self,
+        datatype: &hdf5_pure_core::Datatype,
+    ) -> Result<bool, FormatError> {
         if matches!(&self.description, Description::Canonical(source) if *source == datatype) {
             return Ok(true);
         }
-        let candidate = PreparedDatatype::new(datatype, self.offset_width)?;
+        let candidate = Datatype::new(datatype, self.offset_width)?;
         if self.len != candidate.len {
             return Ok(false);
         }
@@ -134,12 +140,12 @@ impl<'a> PreparedDatatype<'a> {
     ///
     /// ```
     /// use hdf5_pure_core::{Datatype, FixedPointType, FormatError, VariableLengthType};
-    /// use hdf5_pure_format::__private::{OffsetWidth, PreparedDatatype};
+    /// use hdf5_pure_format::__private::{OffsetWidth, write};
     ///
     /// let sequence = Datatype::VariableLength(VariableLengthType::sequence(
     ///     Datatype::FixedPoint(FixedPointType::u16()),
     /// ));
-    /// let prepared = PreparedDatatype::new(&sequence, OffsetWidth::Two)?;
+    /// let prepared = write::Datatype::new(&sequence, OffsetWidth::Two)?;
     /// let mut output = [0xff; 21];
     ///
     /// assert_eq!(prepared.write_into(&mut output)?, prepared.encoded_size());

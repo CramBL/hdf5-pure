@@ -11,7 +11,7 @@ use hdf5_pure_core::__private::ElementCount;
 use hdf5_pure_core::__private::FileRange;
 
 use hdf5_pure_format::__private::DataLayoutInspection;
-use hdf5_pure_format::__private::DecodedDatatype;
+use hdf5_pure_format::__private::read;
 use hdf5_pure_format::__private::{AttributeContext, BorrowedBody};
 
 use crate::access_mode::AccessMode;
@@ -257,7 +257,7 @@ impl WriteEngine {
             DataLayoutInspection::Complete(parsed) => parsed.into_value().into_layout(),
             DataLayoutInspection::VirtualHeader(_) => return Ok(false),
         };
-        let datatype = DecodedDatatype::from_record(&datatype.data)?.into_datatype();
+        let datatype = read::Datatype::from_record(&datatype.data)?.into_datatype();
         let slots = match HeapReferences::of(&datatype, self.widths().offsets)? {
             HeapReferences::Absent => return Ok(true),
             HeapReferences::Located(slots) => slots,

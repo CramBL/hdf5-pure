@@ -3,3 +3,4 @@
 pub use crate::data_layout::read::ChunkIndexParameters;
 pub use crate::data_layout::read::ChunkedLayout;
 pub use crate::data_layout::read::DataLayout;
+pub use crate::datatype::read::Datatype;

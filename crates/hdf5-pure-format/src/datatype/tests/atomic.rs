@@ -17,7 +17,7 @@ use super::super::message::atomic::{
     FLOAT_NORMALIZATION_SHIFT, FLOAT_NORMALIZATION_UNNORMALIZED,
 };
 use super::super::message::version::DATATYPE_VERSION_ONE;
-use super::super::read::DecodedDatatype;
+use super::super::read;
 use super::super::semantic;
 use super::fixtures;
 
@@ -33,7 +33,7 @@ fn preserves_low_and_high_padding(
     let mut bytes = fixtures::build_fixed_point(2, big_endian, false, 3, 9);
     bytes[0] = class | (DATATYPE_VERSION_ONE << 4);
     bytes[1] |= atomic::padding_bits(low, high);
-    let (decoded, consumed) = DecodedDatatype::parse_prefix(&bytes).unwrap();
+    let (decoded, consumed) = read::Datatype::parse_prefix(&bytes).unwrap();
     let datatype = decoded.into_datatype();
     assert_eq!(consumed, bytes.len());
     match &datatype {
@@ -60,7 +60,7 @@ fn preserves_floating_point_padding(
     if internal {
         bytes[1] |= FLOAT_INTERNAL_PADDING_BIT;
     }
-    let (decoded, consumed) = DecodedDatatype::parse_prefix(&bytes).unwrap();
+    let (decoded, consumed) = read::Datatype::parse_prefix(&bytes).unwrap();
     let datatype = decoded.into_datatype();
     assert_eq!(consumed, bytes.len());
     let Datatype::FloatingPoint(numeric) = &datatype else {
@@ -81,7 +81,7 @@ fn preserves_floating_point_padding(
 #[test]
 fn test_fixed_point_u8() {
     let data = fixtures::build_fixed_point(1, false, false, 0, 8);
-    let (decoded, consumed) = DecodedDatatype::parse_prefix(&data).unwrap();
+    let (decoded, consumed) = read::Datatype::parse_prefix(&data).unwrap();
     let dt = decoded.into_datatype();
     assert_eq!(consumed, 12);
     assert_eq!(
@@ -95,7 +95,7 @@ fn test_fixed_point_u8() {
 #[test]
 fn test_fixed_point_i16_le() {
     let data = fixtures::build_fixed_point(2, false, true, 0, 16);
-    let dt = DecodedDatatype::from_record(&data).unwrap().into_datatype();
+    let dt = read::Datatype::from_record(&data).unwrap().into_datatype();
     assert_eq!(
         dt,
         Datatype::FixedPoint(
@@ -107,7 +107,7 @@ fn test_fixed_point_i16_le() {
 #[test]
 fn test_fixed_point_u32_be() {
     let data = fixtures::build_fixed_point(4, true, false, 0, 32);
-    let dt = DecodedDatatype::from_record(&data).unwrap().into_datatype();
+    let dt = read::Datatype::from_record(&data).unwrap().into_datatype();
     match &dt {
         Datatype::FixedPoint(numeric) => {
             assert_eq!(numeric.byte_order(), DatatypeByteOrder::BigEndian);
@@ -121,7 +121,7 @@ fn test_fixed_point_u32_be() {
 #[test]
 fn test_fixed_point_i64_le() {
     let data = fixtures::build_fixed_point(8, false, true, 0, 64);
-    let dt = DecodedDatatype::from_record(&data).unwrap().into_datatype();
+    let dt = read::Datatype::from_record(&data).unwrap().into_datatype();
     assert_eq!(
         dt,
         Datatype::FixedPoint(
@@ -176,7 +176,7 @@ fn preserves_floating_point_class_fields(
         normalization_bits
     );
     assert_eq!(bytes[2], sign_location);
-    let (decoded, bytes_read) = DecodedDatatype::parse_prefix(&bytes).unwrap();
+    let (decoded, bytes_read) = read::Datatype::parse_prefix(&bytes).unwrap();
     assert_eq!(
         (decoded.into_datatype(), bytes_read),
         (datatype, bytes.len())
@@ -186,7 +186,7 @@ fn preserves_floating_point_class_fields(
 #[test]
 fn test_float_f32_le() {
     let data = fixtures::build_float(4, 23, 8, 0, 23, 127);
-    let (decoded, consumed) = DecodedDatatype::parse_prefix(&data).unwrap();
+    let (decoded, consumed) = read::Datatype::parse_prefix(&data).unwrap();
     let dt = decoded.into_datatype();
     assert_eq!(consumed, 20);
     assert_eq!(
@@ -205,7 +205,7 @@ fn test_float_f32_le() {
 #[test]
 fn test_float_f64_le() {
     let data = fixtures::build_float(8, 52, 11, 0, 52, 1023);
-    let dt = DecodedDatatype::from_record(&data).unwrap().into_datatype();
+    let dt = read::Datatype::from_record(&data).unwrap().into_datatype();
     assert_eq!(
         dt,
         Datatype::FloatingPoint(
@@ -222,7 +222,7 @@ fn test_float_f64_le() {
 #[test]
 fn test_string_null_terminated_ascii() {
     let buf = header::build_datatype_header(3, DATATYPE_VERSION_ONE, [0x00, 0, 0], 10);
-    let (decoded, consumed) = DecodedDatatype::parse_prefix(&buf).unwrap();
+    let (decoded, consumed) = read::Datatype::parse_prefix(&buf).unwrap();
     let dt = decoded.into_datatype();
     assert_eq!(consumed, 8);
     assert_eq!(
@@ -238,7 +238,7 @@ fn test_string_null_terminated_ascii() {
 #[test]
 fn test_string_space_padded_utf8() {
     let buf = header::build_datatype_header(3, DATATYPE_VERSION_ONE, [0x12, 0, 0], 32);
-    let dt = DecodedDatatype::from_record(&buf).unwrap().into_datatype();
+    let dt = read::Datatype::from_record(&buf).unwrap().into_datatype();
     assert_eq!(
         dt,
         Datatype::String {
@@ -254,7 +254,7 @@ fn parses_an_opaque_tag_without_padding() {
     let mut buf = header::build_datatype_header(5, DATATYPE_VERSION_ONE, [8, 0, 0], 64);
     buf.extend_from_slice(b"BLOB");
     buf.extend_from_slice(&[0, 0, 0, 0]);
-    let (decoded, consumed) = DecodedDatatype::parse_prefix(&buf).unwrap();
+    let (decoded, consumed) = read::Datatype::parse_prefix(&buf).unwrap();
     let dt = decoded.into_datatype();
     assert_eq!(consumed, 16);
     assert_eq!(
@@ -274,7 +274,7 @@ fn parses_a_little_endian_bit_field() {
     LittleEndian::write_u16(&mut props[2..4], 16);
     buf.extend_from_slice(&props);
 
-    let dt = DecodedDatatype::from_record(&buf).unwrap().into_datatype();
+    let dt = read::Datatype::from_record(&buf).unwrap().into_datatype();
     assert_eq!(
         dt,
         Datatype::BitField(BitFieldType::new(2, DatatypeByteOrder::LittleEndian, 0, 16).unwrap())
@@ -288,7 +288,7 @@ fn parses_little_endian_time_precision() {
     LittleEndian::write_u16(&mut props[0..2], 64);
     buf.extend_from_slice(&props);
 
-    let (decoded, consumed) = DecodedDatatype::parse_prefix(&buf).unwrap();
+    let (decoded, consumed) = read::Datatype::parse_prefix(&buf).unwrap();
     let dt = decoded.into_datatype();
     assert_eq!(consumed, 10);
     assert_eq!(
@@ -305,9 +305,9 @@ fn test_time_byte_order_roundtrips() {
     ] {
         let mut buf = header::build_datatype_header(2, DATATYPE_VERSION_ONE, [be, 0, 0], 4);
         buf.extend_from_slice(&32u16.to_le_bytes());
-        let dt = DecodedDatatype::from_record(&buf).unwrap().into_datatype();
+        let dt = read::Datatype::from_record(&buf).unwrap().into_datatype();
         assert_eq!(dt, Datatype::Time(TimeType::new(4, order, 32).unwrap()));
-        let reparsed = DecodedDatatype::from_record(&semantic::serialize_datatype(&dt).unwrap())
+        let reparsed = read::Datatype::from_record(&semantic::serialize_datatype(&dt).unwrap())
             .unwrap()
             .into_datatype();
         assert_eq!(reparsed, dt);
@@ -317,14 +317,14 @@ fn test_time_byte_order_roundtrips() {
 #[test]
 fn test_error_invalid_string_padding() {
     let buf = header::build_datatype_header(3, DATATYPE_VERSION_ONE, [0x03, 0, 0], 10);
-    let err = DecodedDatatype::parse_prefix(&buf).unwrap_err();
+    let err = read::Datatype::parse_prefix(&buf).unwrap_err();
     assert_eq!(err, FormatError::InvalidStringPadding(3));
 }
 
 #[test]
 fn test_error_invalid_charset() {
     let buf = header::build_datatype_header(3, DATATYPE_VERSION_ONE, [0x20, 0, 0], 10);
-    let err = DecodedDatatype::parse_prefix(&buf).unwrap_err();
+    let err = read::Datatype::parse_prefix(&buf).unwrap_err();
     assert_eq!(err, FormatError::InvalidCharacterSet(2));
 }
 
@@ -332,7 +332,7 @@ fn test_error_invalid_charset() {
 fn serialize_parse_time_roundtrip() {
     let dt = Datatype::Time(TimeType::new(8, DatatypeByteOrder::LittleEndian, 64).unwrap());
     let bytes = semantic::serialize_datatype(&dt).unwrap();
-    let (decoded, consumed) = DecodedDatatype::parse_prefix(&bytes).unwrap();
+    let (decoded, consumed) = read::Datatype::parse_prefix(&bytes).unwrap();
     let parsed = decoded.into_datatype();
     assert_eq!(parsed, dt);
     assert_eq!(consumed, bytes.len());
@@ -346,7 +346,7 @@ fn serialize_parse_bitfield_roundtrip() {
     ] {
         let dt = Datatype::BitField(BitFieldType::new(4, byte_order, 3, 17).unwrap());
         let bytes = semantic::serialize_datatype(&dt).unwrap();
-        let (decoded, consumed) = DecodedDatatype::parse_prefix(&bytes).unwrap();
+        let (decoded, consumed) = read::Datatype::parse_prefix(&bytes).unwrap();
         let parsed = decoded.into_datatype();
         assert_eq!(parsed, dt);
         assert_eq!(consumed, bytes.len());
@@ -366,7 +366,7 @@ fn rejects_invalid_fixed_point_metadata(
     #[case] expected: FormatError,
 ) {
     assert_eq!(
-        DecodedDatatype::parse_prefix(&fixtures::build_fixed_point(
+        read::Datatype::parse_prefix(&fixtures::build_fixed_point(
             size, false, false, offset, precision
         ))
         .unwrap_err(),
@@ -391,7 +391,7 @@ fn rejects_invalid_floating_point_metadata(
 ) {
     let mut bytes = fixtures::build_float(4, 23, 8, 0, 23, 127);
     bytes[index] = value;
-    assert_eq!(DecodedDatatype::parse_prefix(&bytes).unwrap_err(), expected);
+    assert_eq!(read::Datatype::parse_prefix(&bytes).unwrap_err(), expected);
 }
 
 #[test]
@@ -399,7 +399,7 @@ fn rejects_reserved_mantissa_normalization() {
     let mut bytes = fixtures::build_float(4, 23, 8, 0, 23, 127);
     bytes[1] = FLOAT_NORMALIZATION_RESERVED << FLOAT_NORMALIZATION_SHIFT;
     assert_eq!(
-        DecodedDatatype::parse_prefix(&bytes).unwrap_err(),
+        read::Datatype::parse_prefix(&bytes).unwrap_err(),
         FormatError::InvalidMantissaNormalization(FLOAT_NORMALIZATION_RESERVED)
     );
 }
@@ -448,7 +448,7 @@ fn rejects_overlapping_floating_point_metadata(
     let mut bytes = fixtures::build_float(4, 23, 8, 0, 23, 127);
     bytes[index] = value;
     assert_eq!(
-        DecodedDatatype::parse_prefix(&bytes).unwrap_err(),
+        read::Datatype::parse_prefix(&bytes).unwrap_err(),
         FormatError::OverlappingFloatingPointFields {
             first,
             first_location,
@@ -473,7 +473,7 @@ fn preserves_ieee_bytes(#[case] numeric: FloatingPointType, #[case] expected: Ve
     let datatype = Datatype::FloatingPoint(numeric);
     let encoded = semantic::serialize_datatype(&datatype).unwrap();
     assert_eq!(encoded, expected);
-    let (decoded, bytes_read) = DecodedDatatype::parse_prefix(&encoded).unwrap();
+    let (decoded, bytes_read) = read::Datatype::parse_prefix(&encoded).unwrap();
     assert_eq!(
         (decoded.into_datatype(), bytes_read),
         (datatype, encoded.len())
@@ -489,7 +489,7 @@ fn parses_wide_numeric_metadata(#[case] size: u32) {
     );
     let encoded = semantic::serialize_datatype(&fixed).unwrap();
     assert_eq!(
-        DecodedDatatype::from_record(&encoded)
+        read::Datatype::from_record(&encoded)
             .unwrap()
             .into_datatype(),
         fixed
@@ -504,7 +504,7 @@ fn parses_wide_numeric_metadata(#[case] size: u32) {
     );
     let encoded = semantic::serialize_datatype(&floating).unwrap();
     assert_eq!(
-        DecodedDatatype::from_record(&encoded)
+        read::Datatype::from_record(&encoded)
             .unwrap()
             .into_datatype(),
         floating
@@ -523,7 +523,7 @@ fn rejects_invalid_time_metadata(
     let mut bytes =
         header::build_datatype_header(TIME_CLASS, DATATYPE_VERSION_ONE, [0, 0, 0], size);
     bytes.extend_from_slice(&precision.to_le_bytes());
-    assert_eq!(DecodedDatatype::parse_prefix(&bytes).unwrap_err(), expected);
+    assert_eq!(read::Datatype::parse_prefix(&bytes).unwrap_err(), expected);
 }
 
 #[rstest]
@@ -540,5 +540,5 @@ fn rejects_invalid_bit_field_metadata(
         header::build_datatype_header(BIT_FIELD_CLASS, DATATYPE_VERSION_ONE, [0, 0, 0], size);
     bytes.extend_from_slice(&offset.to_le_bytes());
     bytes.extend_from_slice(&precision.to_le_bytes());
-    assert_eq!(DecodedDatatype::parse_prefix(&bytes).unwrap_err(), expected);
+    assert_eq!(read::Datatype::parse_prefix(&bytes).unwrap_err(), expected);
 }

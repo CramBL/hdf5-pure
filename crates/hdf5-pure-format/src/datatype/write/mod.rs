@@ -6,7 +6,7 @@
 //! [spec]: https://support.hdfgroup.org/documentation/hdf5/latest/_f_m_t4.html#subsubsec_fmt4_dataobject_hdr_msg_dtmessage
 
 pub(super) use self::output::{NodeHeader, Output};
-pub use self::prepared::PreparedDatatype;
+pub use self::prepared::Datatype;
 
 mod container;
 mod output;

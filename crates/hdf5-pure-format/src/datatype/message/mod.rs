@@ -6,7 +6,6 @@ pub use self::representation::{
 pub use self::version::{DatatypeVersion, FloatingPointByteOrder};
 #[cfg(test)]
 pub(super) use self::version::{FLOAT_BYTE_ORDER_HIGH_BIT, FLOAT_BYTE_ORDER_LOW_BIT};
-pub use super::write::PreparedDatatype;
 
 pub(super) mod atomic;
 pub(super) mod compound_layout;

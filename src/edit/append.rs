@@ -9,11 +9,11 @@ use core::num::NonZeroUsize;
 
 use hdf5_pure_core::__private::ByteLength;
 use hdf5_pure_format::__private::ChunkedGeometry;
-use hdf5_pure_format::__private::DecodedDatatype;
 use hdf5_pure_format::__private::ExtensibleArrayInitialization;
 use hdf5_pure_format::__private::FixedArrayHeader;
 use hdf5_pure_format::__private::FixedArrayPlan;
 use hdf5_pure_format::__private::IndexSlots;
+use hdf5_pure_format::__private::read;
 
 use hdf5_pure_space::__private::AllocationClass;
 use hdf5_pure_space::__private::ReservationRequest;
@@ -770,7 +770,7 @@ impl WriteEngine {
         if super::pipeline_lossless(&pipeline) {
             return false;
         }
-        let Ok(disk_dt) = DecodedDatatype::from_record(&region[dt_b..dt_e]) else {
+        let Ok(disk_dt) = read::Datatype::from_record(&region[dt_b..dt_e]) else {
             return false;
         };
         let disk_dt = disk_dt.into_datatype();

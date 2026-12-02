@@ -6,9 +6,9 @@ use hdf5_pure_core::{AddressRange, PhysicalAddress};
 use hdf5_pure_format::__private::ChunkedGeometry;
 use hdf5_pure_format::__private::DataLayoutBody;
 use hdf5_pure_format::__private::DataLayoutInspection;
-use hdf5_pure_format::__private::DecodedDatatype;
 use hdf5_pure_format::__private::OwnedLink;
 use hdf5_pure_format::__private::OwnedLinkTarget;
+use hdf5_pure_format::__private::read;
 use hdf5_pure_format::__private::{AttributeContext, DecodePrefix, DecodedAttribute};
 use hdf5_pure_space::__private::AllocationClass;
 
@@ -466,7 +466,7 @@ impl CopyTree {
                             record.body_with_origin()
                         };
                         let datatype = body
-                            .decode::<DecodedDatatype>(())?
+                            .decode::<read::Datatype>(())?
                             .into_value()
                             .into_datatype();
                         target.with_datatypes([&datatype])?;
@@ -886,7 +886,7 @@ impl CopyNode {
                         record.body_with_origin()
                     };
                     let dt = body
-                        .decode::<DecodedDatatype>(())?
+                        .decode::<read::Datatype>(())?
                         .into_value()
                         .into_datatype();
                     element_dt = Some(dt);
@@ -1367,7 +1367,7 @@ fn parse_chunked_header(
     let (ds_b, ds_e) =
         dataspace.ok_or(Error::EditUnsupported("dataset header has no dataspace"))?;
     let (lb, le) = layout.ok_or(Error::EditUnsupported("dataset header has no data layout"))?;
-    let dt = DecodedDatatype::from_record(&region[dt_b..dt_e])?.into_datatype();
+    let dt = read::Datatype::from_record(&region[dt_b..dt_e])?.into_datatype();
     let ds = Dataspace::from_record(&region[ds_b..ds_e], widths.lengths)?;
     let dl = match DataLayout::inspect_prefix(&region[lb..le], widths)? {
         DataLayoutInspection::Complete(parsed) => parsed.into_value().into_layout(),
@@ -1440,7 +1440,7 @@ fn require_copy_reference_widths(
                     record.body_with_origin()
                 };
                 let datatype = body
-                    .decode::<DecodedDatatype>(())?
+                    .decode::<read::Datatype>(())?
                     .into_value()
                     .into_datatype();
                 file_writer::require_reference_width(widths, &datatype)?;
@@ -1513,7 +1513,7 @@ pub(super) fn reject_foreign_addresses(region: &OhRegion) -> Result<(), Error> {
         }
         match msg_type {
             MessageType::DATATYPE => {
-                let dt = DecodedDatatype::from_record(&region[body..body_end])?.into_datatype();
+                let dt = read::Datatype::from_record(&region[body..body_end])?.into_datatype();
                 if datatype::datatype_holds_file_address(&dt) {
                     return Err(Error::EditUnsupported(
                         "variable-length or reference datasets cannot be copied to another file yet",
