@@ -6,7 +6,7 @@
 //!
 //! Use [`GlobalHeapCollectionLocator`] to read the collection header and start a walk or a lookup.
 //! To write a collection, add objects to a [`GlobalHeapCollectionWriter`] or supply their indices,
-//! reference counts, and collection capacity to [`PreparedGlobalHeapCollection::new`].
+//! reference counts, and collection capacity to [`write::GlobalHeapCollection::new`].
 
 mod builder;
 mod collection;
@@ -15,7 +15,7 @@ mod error;
 mod index;
 mod object;
 mod read;
-mod write;
+pub(crate) mod write;
 
 pub use builder::GlobalHeapCollectionWriter;
 pub use collection::{
@@ -30,7 +30,7 @@ pub use error::GlobalHeapCollectionError;
 pub use index::GLOBAL_HEAP_MAX_OBJECTS;
 pub use object::{GlobalHeapObject, GlobalHeapPayloadRef};
 pub use read::{GlobalHeapLookup, GlobalHeapWalk};
-pub use write::{GlobalHeapMember, PreparedGlobalHeapCollection, encode_global_heap_collection};
+pub use write::{GlobalHeapMember, encode_global_heap_collection};
 
 #[cfg(test)]
 mod tests;

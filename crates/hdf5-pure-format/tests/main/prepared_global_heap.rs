@@ -7,7 +7,7 @@ use hdf5_pure_core::LengthWidth;
 use hdf5_pure_core::PhysicalAddress;
 use hdf5_pure_format::__private::GlobalHeapCollectionLocator;
 use hdf5_pure_format::__private::GlobalHeapMember;
-use hdf5_pure_format::__private::PreparedGlobalHeapCollection;
+use hdf5_pure_format::__private::write;
 use rstest::rstest;
 use test_util::global_heap;
 use test_util::widths::Widths;
@@ -76,7 +76,7 @@ fn prepared_global_heap_rejects_invalid_capacity(
     #[values(LengthWidth::Two, LengthWidth::Four, LengthWidth::Eight)] lengths: LengthWidth,
 ) {
     assert_eq!(
-        PreparedGlobalHeapCollection::new(lengths, u64::try_from(capacity).unwrap(), &[])
+        write::GlobalHeapCollection::new(lengths, u64::try_from(capacity).unwrap(), &[])
             .unwrap_err(),
         expected,
     );
@@ -90,7 +90,7 @@ fn prepared_global_heap_rejects_capacity_outside_the_length_field(
     #[case] capacity: u64,
 ) {
     assert_eq!(
-        PreparedGlobalHeapCollection::new(lengths, capacity, &[]).unwrap_err(),
+        write::GlobalHeapCollection::new(lengths, capacity, &[]).unwrap_err(),
         FormatError::LengthTooLarge {
             length: capacity,
             length_size: lengths.get()
@@ -109,7 +109,7 @@ fn prepared_global_heap_rejects_duplicate_member_indices(#[case] count: u16) {
         GlobalHeapMember::new(index, 1, b"gamma"),
     ];
     assert_eq!(
-        PreparedGlobalHeapCollection::new(
+        write::GlobalHeapCollection::new(
             LengthWidth::Eight,
             global_heap::MIN_COLLECTION_SIZE as u64,
             &members
@@ -131,7 +131,7 @@ fn prepared_global_heap_rejects_members_beyond_capacity(#[case] payload_size: us
     )];
     let required = 2 * HEADER_SIZE + payload_size.next_multiple_of(ALIGNMENT);
     assert_eq!(
-        PreparedGlobalHeapCollection::new(
+        write::GlobalHeapCollection::new(
             LengthWidth::Eight,
             global_heap::MIN_COLLECTION_SIZE as u64,
             &members
@@ -148,7 +148,7 @@ fn prepared_global_heap_rejects_members_beyond_capacity(#[case] payload_size: us
 fn prepared_global_heap_rejects_more_than_the_member_index_domain() {
     let members = vec![GlobalHeapMember::new(NonZeroU16::MIN, 0, b""); usize::from(u16::MAX) + 1];
     assert_eq!(
-        PreparedGlobalHeapCollection::new(
+        write::GlobalHeapCollection::new(
             LengthWidth::Eight,
             global_heap::MIN_COLLECTION_SIZE as u64,
             &members
@@ -165,7 +165,7 @@ fn prepared_global_heap_rejects_more_than_the_member_index_domain() {
 #[case::beyond_32_bit(0x1_0000_0000)]
 #[case::largest_aligned(u64::MAX - (ALIGNMENT as u64 - 1))]
 fn prepared_global_heap_checks_host_capacity_before_emission(#[case] capacity: u64) {
-    let result = PreparedGlobalHeapCollection::new(LengthWidth::Eight, capacity, &[]);
+    let result = write::GlobalHeapCollection::new(LengthWidth::Eight, capacity, &[]);
     match usize::try_from(capacity) {
         Ok(expected) => {
             let prepared = result.unwrap();
@@ -190,7 +190,7 @@ fn prepared_global_heap_accepts_the_complete_nonzero_index_domain() {
         .map(|index| GlobalHeapMember::new(NonZeroU16::new(index).unwrap(), 0, b""))
         .collect();
     let capacity = HEADER_SIZE * (members.len() + 1);
-    let prepared = PreparedGlobalHeapCollection::new(
+    let prepared = write::GlobalHeapCollection::new(
         LengthWidth::Four,
         u64::try_from(capacity).unwrap(),
         &members,
@@ -236,7 +236,7 @@ fn assert_encoding(lengths: LengthWidth, capacity: usize, objects: &[global_heap
             .collect::<Vec<_>>(),
     );
     let prepared =
-        PreparedGlobalHeapCollection::new(lengths, u64::try_from(capacity).unwrap(), &members)
+        write::GlobalHeapCollection::new(lengths, u64::try_from(capacity).unwrap(), &members)
             .unwrap();
     assert_eq!(prepared.length_width(), lengths);
     assert_eq!(prepared.encoded_size(), capacity);
