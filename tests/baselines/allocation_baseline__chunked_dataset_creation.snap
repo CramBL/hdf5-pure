@@ -5,7 +5,7 @@ expression: creation_report
 Operation: Create an unlimited f64 dataset in memory
 Elements: 16,384
 Chunk elements: 512
-Allocation count:            100
-Cumulative bytes:        405,932
+Allocation count:             98
+Cumulative bytes:        405,928
 Peak bytes:              402,187
 Retained bytes:          133,966

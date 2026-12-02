@@ -242,7 +242,7 @@ pub(crate) fn build_dataset_oh(
 struct DatasetHeaderRecords<'a> {
     datatype: DatasetDatatype<'a>,
     dataspace: write::Dataspace<'a>,
-    fill_value: Vec<u8>,
+    fill_value: write::FillValue<'a>,
 }
 
 /// A dataset's inline type or its prepared reference to a committed datatype.
@@ -252,20 +252,20 @@ enum DatasetDatatype<'a> {
 }
 
 impl<'a> DatasetHeaderRecords<'a> {
-    /// Prepares the datatype and dataspace and encodes the fill value.
+    /// Prepares the datatype, dataspace, and fill value bodies.
     ///
     /// Uses the offset width for the datatype or its committed reference and the length width
     /// for the dataspace.
     ///
     /// # Errors
     ///
-    /// Propagates errors preparing the inline bodies or encoding the reference and fill value.
+    /// Propagates errors preparing the datatype, dataspace, or fill value.
     fn new(
         dt: &'a Datatype,
         location: &DatatypeLocation,
         ds: &'a Dataspace,
         fill_time: FillTime,
-        fill: Option<&[u8]>,
+        fill: Option<&'a [u8]>,
         widths: FormatWidths,
     ) -> Result<Self, FormatError> {
         let datatype = match location {
@@ -279,7 +279,7 @@ impl<'a> DatasetHeaderRecords<'a> {
         Ok(Self {
             datatype,
             dataspace: ds.prepare(widths.lengths)?,
-            fill_value: crate::fill_value::serialize_fill_value_message_v3(fill_time, fill)?,
+            fill_value: write::FillValue::new(fill_time, fill)?,
         })
     }
 
@@ -323,13 +323,7 @@ impl<'a> DatasetHeaderRecords<'a> {
             }
         };
         let dataspace = HeaderMessage::new(record_layout, MessageFlags::NONE, 0, dataspace)?;
-        let fill = HeaderMessage::raw(
-            record_layout,
-            MessageFlags::CONSTANT,
-            0,
-            MessageType::FILL_VALUE,
-            &fill_value,
-        )?;
+        let fill = HeaderMessage::new(record_layout, MessageFlags::CONSTANT, 0, fill_value)?;
         let layout = HeaderMessage::new(record_layout, MessageFlags::NONE, 0, layout)?;
         let pipeline = pipeline
             .map(|body| {
