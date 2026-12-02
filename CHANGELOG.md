@@ -50,6 +50,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Fixed
 
+- Fixed `Group::datasets` and related metadata reads accepting trailing bytes inside a fractal
+  heap header's encoded filter pipeline ([#1439](https://github.com/CramBL/hdf5-pure/pull/1439)).
 - Fixed `mat::from_file` and related deserialization failing on a file that holds an anonymous
   function, which also made its other variables unreadable ([#1291](https://github.com/CramBL/hdf5-pure/pull/1291)).
 - Fixed `Dataset::shape` and related reads accepting trailing bytes after a dataspace or datatype

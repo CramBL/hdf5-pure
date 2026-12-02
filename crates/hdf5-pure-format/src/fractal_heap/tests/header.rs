@@ -431,6 +431,71 @@ fn malformed_filter_information_returns_its_pipeline_error(
 }
 
 #[rstest]
+#[case::v1_empty_zero_tail(test_support::PIPELINE_VERSION_ONE, 0, &[0])]
+#[case::v1_empty_nonzero_tail(test_support::PIPELINE_VERSION_ONE, 0, &[0xa5])]
+#[case::v2_empty_zero_tail(test_support::PIPELINE_VERSION_TWO, 0, &[0, 0])]
+#[case::v2_empty_nonzero_tail(test_support::PIPELINE_VERSION_TWO, 0, &[0x5a])]
+#[case::v1_populated_zero_tail(test_support::PIPELINE_VERSION_ONE, 1, &[0, 0, 0, 0])]
+#[case::v2_populated_nonzero_tail(test_support::PIPELINE_VERSION_TWO, 1, &[0xee, 0xff])]
+fn embedded_filter_pipeline_rejects_trailing_bytes(
+    #[case] version: u8,
+    #[case] client_count: usize,
+    #[case] tail: &[u8],
+) {
+    let encoded = if client_count == 0 {
+        FilterPipeline::new(version, Vec::new()).unwrap().to_bytes()
+    } else {
+        filter_pipeline(version, client_count).to_bytes()
+    };
+    let with_tail = [encoded.as_slice(), tail].concat();
+    let bytes = fractal_heap::Header::new(0x100)
+        .filtering(91, 1, with_tail.clone())
+        .build(Widths::EIGHT);
+    let expected = FormatError::TrailingMetadataBytes {
+        consumed: encoded.len(),
+        frame_len: with_tail.len(),
+    };
+    assert_eq!(
+        FractalHeapHeader::parse(&bytes, 0, 8, 8),
+        Err(expected.clone())
+    );
+    assert_eq!(
+        parse_header_region(&bytes, OffsetWidth::Eight, LengthWidth::Eight),
+        Err(expected)
+    );
+}
+
+#[rstest]
+#[case::v1_empty(test_support::PIPELINE_VERSION_ONE, 8)]
+#[case::v2_empty(test_support::PIPELINE_VERSION_TWO, 2)]
+fn header_accepts_exact_zero_filter_embedded_pipeline(
+    #[case] version: u8,
+    #[case] encoded_len: usize,
+) {
+    let pipeline = FilterPipeline::new(version, Vec::new()).unwrap();
+    let encoded = pipeline.to_bytes();
+    assert_eq!(encoded.len(), encoded_len);
+
+    let bytes = fractal_heap::Header::new(0x100)
+        .filtering(91, 1, encoded)
+        .build(Widths::EIGHT);
+    let expected = FractalHeapFiltering::Filtered {
+        root_direct_block_size: 91,
+        root_filter_mask: 1,
+        pipeline,
+    };
+
+    let parsed = FractalHeapHeader::parse(&bytes, 0, 8, 8).unwrap();
+    assert_eq!(parsed.filtering, expected);
+    assert_eq!(
+        parse_header_region(&bytes, OffsetWidth::Eight, LengthWidth::Eight)
+            .unwrap()
+            .filtering,
+        expected
+    );
+}
+
+#[rstest]
 #[case::two_eight(Widths { offset: 2, length: 8 }, OffsetWidth::Two, LengthWidth::Eight, 142)]
 #[case::eight_two(Widths { offset: 8, length: 2 }, OffsetWidth::Eight, LengthWidth::Two, 82)]
 fn header_parsers_apply_checksum_policy_before_decoding_the_filter_pipeline(
