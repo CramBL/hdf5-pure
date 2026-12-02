@@ -8,6 +8,7 @@ pub use crate::datatype::write::Datatype;
 pub use crate::dense_attribute_write::DenseAttrs;
 pub use crate::filter_pipeline::write::FilterPipeline;
 pub use crate::free_space_manager::write::FreeSpaceManager;
+pub use crate::global_heap::write::GlobalHeapCollection;
 pub use crate::link::write::Link;
 pub use crate::object_header::v2::HeaderMessage;
 pub use crate::object_header::v2::HeaderMessageRef;

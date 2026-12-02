@@ -40,14 +40,14 @@ pub fn encode_global_heap_collection(
     length_width: LengthWidth,
     objects: &[&[u8]],
 ) -> Result<Vec<u8>, GlobalHeapCollectionError> {
-    PreparedGlobalHeapCollection::from_objects(length_width, objects)?
+    GlobalHeapCollection::from_objects(length_width, objects)?
         .serialize()
         .map_err(GlobalHeapCollectionError::from)
 }
 
 /// A nonzero member index, reference count, and borrowed payload for a version 1 collection.
 ///
-/// The index identifies the member within a collection. [`PreparedGlobalHeapCollection::new`]
+/// The index identifies the member within a collection. [`GlobalHeapCollection::new`]
 /// checks that the supplied indices are unique. The encoder preserves the supplied count and
 /// payload, including a zero count or an empty payload.
 ///
@@ -112,14 +112,15 @@ impl<'a> GlobalHeapMember<'a> {
 ///
 /// ```
 /// use core::num::NonZeroU16;
-/// use hdf5_pure_format::__private::{GlobalHeapMember, PreparedGlobalHeapCollection};
+/// use hdf5_pure_format::__private::GlobalHeapMember;
+/// use hdf5_pure_format::__private::write;
 /// use hdf5_pure_format::{FormatError, LengthWidth};
 ///
 /// let members = [
 ///     GlobalHeapMember::new(NonZeroU16::new(400).unwrap(), 0, b"alpha"),
 ///     GlobalHeapMember::new(NonZeroU16::new(7).unwrap(), 9, b""),
 /// ];
-/// let prepared = PreparedGlobalHeapCollection::new(LengthWidth::Two, 4096, &members)?;
+/// let prepared = write::GlobalHeapCollection::new(LengthWidth::Two, 4096, &members)?;
 /// assert_eq!(prepared.member_count(), 2);
 /// assert_eq!(prepared.length_width(), LengthWidth::Two);
 /// assert_eq!(prepared.encoded_size(), 4096);
@@ -133,7 +134,7 @@ impl<'a> GlobalHeapMember<'a> {
 ///
 /// [spec]: https://support.hdfgroup.org/documentation/hdf5/latest/_f_m_t4.html#subsec_fmt4_infra_globalheap
 #[derive(Debug)]
-pub struct PreparedGlobalHeapCollection<'a> {
+pub struct GlobalHeapCollection<'a> {
     lengths: LengthWidth,
     capacity: usize,
     header_size: usize,
@@ -141,7 +142,7 @@ pub struct PreparedGlobalHeapCollection<'a> {
     free: FreeTail,
 }
 
-impl<'a> PreparedGlobalHeapCollection<'a> {
+impl<'a> GlobalHeapCollection<'a> {
     /// Prepares members in supplied order within an exact `capacity` in bytes.
     ///
     /// `capacity` must be at least 4096, a multiple of eight, and representable both as a length
@@ -165,12 +166,13 @@ impl<'a> PreparedGlobalHeapCollection<'a> {
     ///
     /// ```
     /// use core::num::NonZeroU16;
-    /// use hdf5_pure_format::__private::{GlobalHeapMember, PreparedGlobalHeapCollection};
+    /// use hdf5_pure_format::__private::GlobalHeapMember;
+    /// use hdf5_pure_format::__private::write;
     /// use hdf5_pure_format::{FormatError, LengthWidth};
     ///
     /// let member = GlobalHeapMember::new(NonZeroU16::MIN, 0, b"alpha");
     /// assert_eq!(
-    ///     PreparedGlobalHeapCollection::new(LengthWidth::Eight, 4096, &[member, member])
+    ///     write::GlobalHeapCollection::new(LengthWidth::Eight, 4096, &[member, member])
     ///         .unwrap_err(),
     ///     FormatError::DuplicateGlobalHeapMemberIndex { index: 1 },
     /// );
@@ -234,13 +236,14 @@ impl<'a> PreparedGlobalHeapCollection<'a> {
     ///
     /// ```
     /// use core::num::NonZeroU16;
-    /// use hdf5_pure_format::__private::{GlobalHeapMember, PreparedGlobalHeapCollection};
+    /// use hdf5_pure_format::__private::GlobalHeapMember;
+    /// use hdf5_pure_format::__private::write;
     /// use hdf5_pure_format::{FormatError, LengthWidth};
     ///
     /// for payload_size in [4064, 4056, 4048] {
     ///     let payload = vec![0xAB; payload_size];
     ///     let members = [GlobalHeapMember::new(NonZeroU16::MIN, 0, &payload)];
-    ///     let bytes = PreparedGlobalHeapCollection::new(LengthWidth::Eight, 4096, &members)?
+    ///     let bytes = write::GlobalHeapCollection::new(LengthWidth::Eight, 4096, &members)?
     ///         .serialize()?;
     ///     let end = 32 + payload_size;
     ///     assert_eq!(bytes.len(), 4096);
