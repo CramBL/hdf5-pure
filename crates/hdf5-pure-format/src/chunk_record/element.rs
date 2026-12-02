@@ -1,28 +1,16 @@
-//! The chunk records of the Fixed Array and Extensible Array chunk indexes, and the element
-//! encoding the two share.
-//!
-//! Both indexes store one element per slot: the address of the chunk, and for a filtered dataset
-//! its stored size and filter mask. A slot no chunk occupies stores the undefined address. The
-//! elements are defined in "[The Fixed Array Index][fixed]" and "[The Extensible Array
-//! Index][extensible]" of the format specification, version 4.0.
-//!
-//! [fixed]: https://support.hdfgroup.org/documentation/hdf5/latest/_f_m_t4.html#subsec_fmt4_appendixc_fixedarr
-//! [extensible]: https://support.hdfgroup.org/documentation/hdf5/latest/_f_m_t4.html#subsec_fmt4_appendixc_extarr
-
 use alloc::format;
 use alloc::vec::Vec;
 use core::num::NonZeroU8;
 
+use super::write::PreparedChunkElement;
 use crate::address::DecodedStoredAddress;
 use crate::address::StoredAddress;
 #[cfg(test)]
 use crate::address::StoredAddressExt;
 use crate::bytes;
-use crate::bytes::UnexpectedEof;
 use crate::codec;
 use crate::codec::DecodeFrame;
 use crate::codec::DecodePrefix;
-use crate::codec::Encode;
 use crate::codec::Parsed;
 use crate::codec::Sealed;
 use crate::convert::Narrow;
@@ -414,67 +402,6 @@ impl ChunkElementEncoding {
     }
 }
 
-/// A checked [`ChunkElement`] serialized in a fixed-size inline buffer for [`Encode`].
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub struct PreparedChunkElement {
-    bytes: [u8; MAX_ELEMENT_LEN],
-    length: NonZeroU8,
-}
-
-impl PreparedChunkElement {
-    /// Checks `element` against `encoding` and serializes its wire bytes.
-    ///
-    /// An unallocated slot encodes the undefined address, followed by zero bytes for the size and
-    /// filter mask of a filtered index.
-    ///
-    /// # Errors
-    ///
-    /// Returns [`FormatError::AddressTooLarge`] if an occupied address exceeds
-    /// `encoding.offsets()`, [`FormatError::DefinedAddressIsUndefined`] if it equals the
-    /// undefined address marker, or [`FormatError::LengthTooLarge`] if `encoding` is filtered
-    /// and the chunk's stored size exceeds `encoding.chunk_size_len()`.
-    pub fn new(encoding: ChunkElementEncoding, element: ChunkElement) -> Result<Self, FormatError> {
-        if let ChunkElement::Occupied(record) = &element {
-            encoding.require_record_fits(record)?;
-        }
-        let mut prepared = Self {
-            bytes: [0; MAX_ELEMENT_LEN],
-            length: encoding.stride,
-        };
-        encoding.write_checked_element(
-            &mut prepared.bytes[..usize::from(encoding.stride.get())],
-            element,
-        );
-        Ok(prepared)
-    }
-
-    /// Returns the encoded element bytes.
-    pub fn as_bytes(&self) -> &[u8] {
-        let Self { bytes, length } = self;
-        &bytes[..usize::from(length.get())]
-    }
-}
-
-impl Encode for PreparedChunkElement {
-    type Error = UnexpectedEof;
-
-    fn encoded_len(&self) -> usize {
-        usize::from(self.length.get())
-    }
-
-    fn encode_into(&self, output: &mut [u8]) -> Result<usize, Self::Error> {
-        let bytes = self.as_bytes();
-        let available = output.len();
-        let target = output
-            .get_mut(..bytes.len())
-            .ok_or_else(|| UnexpectedEof::new(bytes.len(), available))?;
-        target.copy_from_slice(bytes);
-        Ok(bytes.len())
-    }
-}
-
-impl Sealed for PreparedChunkElement {}
-
 /// An iterator that decodes consecutive [`ChunkElement`] slots from a byte slice.
 ///
 /// Created by [`ChunkElementEncoding::elements`]. Each item pairs a logical slot index with its
@@ -702,7 +629,7 @@ const fn address_stride(offsets: OffsetWidth) -> NonZeroU8 {
 
 // "The Fixed Array Index", format specification version 4.0, defines the address, variable
 // size, and mask of a filtered entry for layout version 4.
-const MAX_ELEMENT_LEN: usize =
+pub(super) const MAX_ELEMENT_LEN: usize =
     OffsetWidth::Eight.get() as usize + MAX_CHUNK_SIZE_LEN as usize + FILTER_MASK_LEN as usize;
 
 const FIRST_PAGE_BIT: u8 = 0x80;
