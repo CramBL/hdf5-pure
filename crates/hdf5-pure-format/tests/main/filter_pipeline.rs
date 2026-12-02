@@ -2,10 +2,10 @@ use core::error::Error;
 use std::collections::TryReserveError;
 
 use hdf5_pure_format::__private::MessageFlags;
-use hdf5_pure_format::__private::write::HeaderMessage;
+use hdf5_pure_format::__private::write::{self, HeaderMessage};
 use hdf5_pure_format::__private::{
     FilterDescription, FilterPipeline, FilterPipelineError, FilterPipelineOutputTooSmall,
-    MessageRecordLayout, PreparedFilterPipeline,
+    MessageRecordLayout,
 };
 use hdf5_pure_format::FormatError;
 use rstest::rstest;
@@ -331,7 +331,7 @@ fn writer_encodes_fixture_bytes_from_borrowed_owned_and_parsed_pipelines(#[case]
     let fixture = representative_pipeline(version);
     let expected = fixture.build();
     let filters = descriptions(&fixture);
-    let borrowed = PreparedFilterPipeline::new(version.byte(), &filters).unwrap();
+    let borrowed = write::FilterPipeline::new(version.byte(), &filters).unwrap();
     let owned = FilterPipeline::new(version.byte(), filters.clone()).unwrap();
     let decoded = FilterPipeline::parse(&expected).unwrap();
 
@@ -351,7 +351,7 @@ fn writer_preserves_the_destination_on_capacity_error_and_guards_on_retry(
     let fixture = representative_pipeline(version);
     let expected = fixture.build();
     let filters = descriptions(&fixture);
-    let prepared = PreparedFilterPipeline::new(version.byte(), &filters).unwrap();
+    let prepared = write::FilterPipeline::new(version.byte(), &filters).unwrap();
     let required = prepared.encoded_size();
     assert_eq!(required, expected.len());
     let mut output = vec![0xa5; required + 3];
@@ -421,7 +421,7 @@ fn construction_rejects_unencodable_pipelines(
     #[case] error: FilterPipelineError,
 ) {
     assert_eq!(
-        PreparedFilterPipeline::new(version, &filters).unwrap_err(),
+        write::FilterPipeline::new(version, &filters).unwrap_err(),
         error
     );
     assert_eq!(FilterPipeline::new(version, filters).unwrap_err(), error);

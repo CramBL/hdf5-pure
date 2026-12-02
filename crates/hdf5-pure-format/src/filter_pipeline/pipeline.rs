@@ -6,7 +6,7 @@ use core::fmt;
 
 use hdf5_pure_core::__private::FILTER_COUNT_MAX;
 
-use super::write::PreparedFilterPipeline;
+use super::write;
 use crate::bytes::{ByteCursor, UnexpectedEof};
 use crate::codec::Decode;
 use crate::error::FormatError;
@@ -78,13 +78,13 @@ impl FilterPipeline {
     ///
     /// # Errors
     ///
-    /// Returns the version and field errors of [`PreparedFilterPipeline::new`].
+    /// Returns the version and field errors of [`write::FilterPipeline::new`].
     pub fn new(version: u8, filters: Vec<FilterDescription>) -> Result<Self, FilterPipelineError> {
-        let PreparedFilterPipeline {
+        let write::FilterPipeline {
             version,
             encoded_len,
             filters: _,
-        } = PreparedFilterPipeline::new(version, &filters)?;
+        } = write::FilterPipeline::new(version, &filters)?;
         Ok(Self {
             version,
             filters,
@@ -159,8 +159,8 @@ impl FilterPipeline {
     }
 
     /// Borrows the checked descriptions for encoding using the retained size.
-    pub fn prepare(&self) -> PreparedFilterPipeline<'_> {
-        PreparedFilterPipeline {
+    pub fn prepare(&self) -> write::FilterPipeline<'_> {
+        write::FilterPipeline {
             version: self.version,
             filters: &self.filters,
             encoded_len: self.encoded_len,

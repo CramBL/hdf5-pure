@@ -1,9 +1,9 @@
 use std::ops::Range;
 
-use hdf5_pure_format::__private::write::{HeaderMessage, HeaderMessageRef};
+use hdf5_pure_format::__private::write::{self, HeaderMessage, HeaderMessageRef};
 use hdf5_pure_format::__private::{
     FilterDescription, GroupEstimates, GroupInfo, MessageBody, MessageFlags, MessageRecord,
-    MessageRecordLayout, ObjectHeaderPrefix, ObjectHeaderWriter, PreparedFilterPipeline,
+    MessageRecordLayout, ObjectHeaderPrefix, ObjectHeaderWriter,
 };
 use hdf5_pure_format::{FormatError, MessageType};
 use rstest::rstest;
@@ -148,7 +148,7 @@ fn typed_preparation_checks_the_body_size() {
         client_data: vec![0; MAX_FILTER_CLIENT_COUNT],
     }];
     let pipeline =
-        PreparedFilterPipeline::new(test_util::filter_pipeline::Version::Two.byte(), &filters)
+        write::FilterPipeline::new(test_util::filter_pipeline::Version::Two.byte(), &filters)
             .unwrap();
     assert_eq!(
         HeaderMessage::new(MessageRecordLayout::PLAIN, MessageFlags::NONE, 0, pipeline)
