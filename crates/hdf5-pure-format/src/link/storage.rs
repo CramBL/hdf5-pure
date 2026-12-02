@@ -21,8 +21,8 @@ use crate::error::FormatError;
 use crate::link::LinkMessage;
 use crate::link::PreparedLink;
 use crate::link::StoredLink;
-use crate::link::encode;
 use crate::link::info::{LinkCreationOrderIndex, LinkInfoMessage};
+use crate::link::write;
 use crate::link::{
     LinkMessageV1, LinkName, LinkProjectionError, LinkTargetV1, LinkWireError, UserLinkKind,
 };
@@ -359,7 +359,7 @@ impl OwnedLink {
     ) -> Result<Self, LinkStorageError> {
         let name = LinkName::new(name).map_err(LinkStorageError::from)?;
         let explicit_type = !matches!(target, OwnedLinkTarget::Hard { .. });
-        let target_value_len = encode::initial_value_len(target.as_view(explicit_type))?;
+        let target_value_len = write::initial_value_len(target.as_view(explicit_type))?;
         let explicit_charset = charset != CharacterSet::Ascii;
         Ok(Self {
             creation_order,

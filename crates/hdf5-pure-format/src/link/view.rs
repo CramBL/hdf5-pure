@@ -2,10 +2,10 @@
 
 use core::ops::Range;
 
-use super::encode::PreparedLink;
 use super::error::LinkWireError;
 use super::name::{self, LinkName, USER_LINK_MIN, UserLinkKind};
 use super::wire::{EXTERNAL_LINK, HARD_LINK, SOFT_LINK};
+use super::write::PreparedLink;
 use crate::address::{DecodedStoredAddress, StoredAddress};
 use crate::bytes::{ByteCursor, UnexpectedEof};
 use crate::codec::{self, DecodeFrame, DecodePrefix, Parsed, Sealed};
