@@ -9,6 +9,7 @@ use alloc::vec::Vec;
 use core::num::NonZeroUsize;
 
 use hdf5_pure_core::FillTime;
+use hdf5_pure_format::__private::DecodePrefix;
 pub(crate) use hdf5_pure_format::__private::FillValueMessage;
 pub(crate) use hdf5_pure_format::__private::FillValueView;
 
@@ -187,8 +188,8 @@ impl PaddingFill {
     /// takes for reads — with the write-time question asked first, since a
     /// value the file says is never written is not written here either.
     pub(crate) fn from_message(msg_type: MessageType, body: &[u8]) -> Self {
-        match FillValueView::parse(msg_type, body) {
-            Ok(view) => Self::from_view(&view),
+        match FillValueView::decode_prefix(body, msg_type) {
+            Ok(parsed) => Self::from_view(parsed.value()),
             Err(_) => Self::Unknown,
         }
     }

@@ -82,11 +82,12 @@ impl Form {
             Self::FillValue => {
                 messages.push(Message::new(
                     MessageType::FILL_VALUE,
-                    &format::serialize_fill_value_message_v3(
+                    &format::write::FillValue::new(
                         FillTime::IfSet,
                         Some(&elements[..element_size]),
                     )
-                    .unwrap(),
+                    .unwrap()
+                    .to_bytes(),
                 ));
                 data_layout::contiguous(UNDEFINED_ADDRESS, elements.len() as u64)
             }

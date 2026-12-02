@@ -109,7 +109,9 @@ fn typed_ascii_rejects_incompatible_datatypes(
 #[test]
 fn typed_ascii_rejects_non_ascii_stored_bytes_and_fill() {
     let image = Image::starting_with(&vec![0; Superblock::new(Widths::EIGHT).build().len()]);
-    let fill = format::serialize_fill_value_message_v3(FillTime::IfSet, Some(&[0, 128])).unwrap();
+    let fill = format::write::FillValue::new(FillTime::IfSet, Some(&[0, 128]))
+        .unwrap()
+        .to_bytes();
     let bytes = image.build_with_dataset(
         "values",
         [

@@ -715,7 +715,9 @@ fn rejects_scalar_fill_size(#[case] raw: &[u8]) {
     let datatype = Datatype::FixedPoint(
         FixedPointType::new(2, DatatypeByteOrder::LittleEndian, false, 0, 16).unwrap(),
     );
-    let fill = format::serialize_fill_value_message_v3(FillTime::IfSet, Some(raw)).unwrap();
+    let fill = format::write::FillValue::new(FillTime::IfSet, Some(raw))
+        .unwrap()
+        .to_bytes();
     let image = Image::starting_with(&vec![0; Superblock::new(Widths::EIGHT).build().len()]);
     let bytes = image.build_with_dataset(
         "d",

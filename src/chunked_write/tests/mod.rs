@@ -1,3 +1,4 @@
+use hdf5_pure_format::__private::DecodeFrame;
 use rstest::rstest;
 
 use super::*;
@@ -785,7 +786,7 @@ fn header_lengths_and_filter_parameters_match_geometry(
     );
     assert_eq!(
         header.pipeline_message.as_ref().map(|message| {
-            FilterPipeline::parse(message)
+            FilterPipeline::decode_frame(message, ())
                 .unwrap()
                 .into_filters()
                 .into_iter()
@@ -886,7 +887,7 @@ fn roundtrip_chunked(
     let pipeline = result
         .pipeline_message
         .as_ref()
-        .map(|pm| crate::filter_pipeline::FilterPipeline::parse(pm).unwrap());
+        .map(|pm| FilterPipeline::decode_frame(pm, ()).unwrap());
 
     let output = chunked_read::read_chunked_data_cached(
         source::zero_base_bytes(&file_data),

@@ -2331,11 +2331,13 @@ impl FileInner {
         } else {
             for entry in header.message_bodies() {
                 if entry.0.msg_type == MessageType::FILTER_PIPELINE
-                    && !crate::filter_pipeline::parse_filter_pipeline(
-                        self.message_body(entry)?.as_body().bytes(),
-                    )?
-                    .filters()
-                    .is_empty()
+                    && !self
+                        .message_body(entry)?
+                        .as_body()
+                        .decode::<FilterPipeline>(())?
+                        .into_value()
+                        .filters()
+                        .is_empty()
                 {
                     return Err(Error::RepackUnsupported(
                         "a compact group's link filters cannot be reproduced".into(),
@@ -5806,8 +5808,8 @@ impl DatasetFilterPipelineSource<'_> {
         else {
             return Ok(None);
         };
-        let body = self.file.message_body(entry)?.into_bytes();
-        Ok(Some(RetainedFilterPipeline::parse(body)?))
+        let body = self.file.message_body(entry)?;
+        Ok(Some(RetainedFilterPipeline::from_resolved(body)?))
     }
 }
 
@@ -7315,7 +7317,10 @@ the same commit to replace it",
         };
         let msg_type = entry.0.msg_type;
         let body = self.file.message_body(entry)?;
-        let view = FillValueView::parse(msg_type, body.as_body().bytes())?;
+        let view = body
+            .as_body()
+            .decode::<FillValueView<'_>>(msg_type)?
+            .into_value();
         Ok(view.fill_time())
     }
 
@@ -7333,7 +7338,10 @@ the same commit to replace it",
         };
         let msg_type = entry.0.msg_type;
         let body = self.file.message_body(entry)?;
-        let view = FillValueView::parse(msg_type, body.as_body().bytes())?;
+        let view = body
+            .as_body()
+            .decode::<FillValueView<'_>>(msg_type)?
+            .into_value();
         Ok(Some(view.to_owned()))
     }
 
