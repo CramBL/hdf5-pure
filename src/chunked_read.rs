@@ -52,6 +52,7 @@ use crate::chunk_grid::ChunkGrid;
 use crate::chunk_grid::ChunkGridSlot;
 use crate::chunk_grid::GridOrder;
 use crate::chunk_span::ChunkSpanReader;
+use crate::chunk_window::ChunkWindow;
 use crate::convert::Narrow;
 #[cfg(any(feature = "std", test))]
 use crate::data_layout::DataLayout;
@@ -482,6 +483,97 @@ pub fn collect_chunk_info_from_source<S: StoredRead + ?Sized>(
         offset_width,
         btree_address,
     )
+}
+
+/// Returns the chunk records of a version 1 B-tree under the nodes whose key ranges can hold a
+/// chunk in `window`, in traversal order.
+///
+/// Key `i` of an internal node is the offset of the first chunk under child `i`, so child `i`
+/// holds the chunks from key `i` up to key `i + 1`, and the last child up to the bound its own
+/// node was reached with. The descent reads only the children whose range meets `window`, where
+/// [`collect_chunk_info_from_source`] reads every node. Leaves are kept whole, so the result may
+/// hold chunks outside `window`, which [`ParsedChunkIndex::select`] clips. `ndims` is the dataset
+/// rank plus one. The node and its keys are defined in "Version 1 B-trees" of the [format
+/// specification, version 4.0][spec].
+///
+/// `H5B_find` in libhdf5 descends the same keys to find one chunk.
+///
+/// # Errors
+///
+/// Returns [`FormatError::BTreeV1ChunkKeyOrder`] if the keys of a node decrease, which leaves
+/// the ranges of its children undefined, and the admission, node-reading, and parsing errors of
+/// [`collect_chunk_info_from_source`].
+///
+/// [spec]: https://support.hdfgroup.org/documentation/hdf5/latest/_f_m_t4.html#subsubsec_fmt4_infra_btrees_v1
+pub(crate) fn collect_chunk_info_in_window_from_source<S: StoredRead + ?Sized>(
+    source: &S,
+    btree_address: StoredAddress,
+    ndims: usize,
+    offset_width: OffsetWidth,
+    window: &ChunkWindow,
+) -> Result<Vec<ChunkInfo>, FormatError> {
+    let metadata = StoredMetadata(source);
+    collect_pruned_chunk_tree(
+        |address| {
+            BTreeV1ChunkNodeBytes::read_from_source_with_offset_width(
+                &metadata,
+                address.get(),
+                offset_width,
+                ndims,
+            )
+            .map(ChunkNodeBytes::Source)
+        },
+        |_, node, chunks| {
+            if let CheckedChunkNode::Leaf(node) = node {
+                ChunkInfo::append_leaf_chunks(chunks, *node)?;
+            }
+            Ok(())
+        },
+        |address, node, end| children_in_window(address, node, end, window),
+        RangeEnd::default(),
+        offset_width,
+        btree_address,
+    )
+}
+
+/// The key that ends a range of chunk offsets in a version 1 B-tree, absent for a range without
+/// an end (the root's, and the last child's of every node on its right edge).
+#[derive(Debug, Default)]
+struct RangeEnd(Option<Vec<u64>>);
+
+/// Returns the children of the internal `node` at `address` whose key ranges can hold a chunk in
+/// `window`, each with the key that ends its range: the next child's key, or `end`, the end of
+/// the node's own range, for the last child.
+///
+/// # Errors
+///
+/// Returns [`FormatError::BTreeV1ChunkKeyOrder`] if the keys decrease, and the entry-decoding
+/// errors of [`BTreeV1ChunkNode::entries`].
+fn children_in_window(
+    address: StoredAddress,
+    node: BTreeV1ChunkNode<'_>,
+    end: RangeEnd,
+    window: &ChunkWindow,
+) -> Result<Vec<(StoredAddress, RangeEnd)>, FormatError> {
+    let entries = node
+        .entries()
+        .map(|entry| entry.map(|(key, child)| (key.offsets().collect::<Vec<_>>(), child)))
+        .collect::<Result<Vec<_>, _>>()?;
+    if entries.windows(2).any(|pair| pair[0].0 > pair[1].0) {
+        return Err(FormatError::BTreeV1ChunkKeyOrder {
+            address: address.get(),
+        });
+    }
+    Ok(entries
+        .iter()
+        .enumerate()
+        .filter_map(|(i, (lower, child))| {
+            let next = entries.get(i + 1).map(|(key, _)| key.as_slice());
+            let child_end = next.or(end.0.as_deref());
+            let kept = window.meets(lower, child_end);
+            kept.then(|| (*child, RangeEnd(child_end.map(<[u64]>::to_vec))))
+        })
+        .collect())
 }
 
 fn collect_chunk_records<'a>(
