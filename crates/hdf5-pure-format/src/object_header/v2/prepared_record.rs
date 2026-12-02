@@ -23,7 +23,7 @@ use crate::link::info::LinkInfoMessage;
 use crate::message_flags::MessageFlags;
 use crate::message_type::MessageType;
 use crate::object_header::v2::MessageRecordLayout;
-use crate::shared_message::PreparedSharedReference;
+use crate::shared_message;
 
 /// An inline body whose type determines the object header message type.
 ///
@@ -213,7 +213,7 @@ impl<'a> HeaderMessage<&'a [u8]> {
     }
 }
 
-impl HeaderMessage<PreparedSharedReference> {
+impl HeaderMessage<shared_message::write::SharedReference> {
     /// Prepares a header message that holds `reference` in place of a message of type
     /// `message_type`.
     ///
@@ -233,13 +233,11 @@ impl HeaderMessage<PreparedSharedReference> {
     /// ```
     /// use hdf5_pure_core::__private::StoredAddressExt;
     /// use hdf5_pure_core::{FormatError, OffsetWidth, StoredAddress};
-    /// use hdf5_pure_format::__private::write::HeaderMessage;
-    /// use hdf5_pure_format::__private::{
-    ///     MessageFlags, MessageRecordLayout, PreparedSharedReference, ShareableMessageType,
-    /// };
+    /// use hdf5_pure_format::__private::write::{self, HeaderMessage};
+    /// use hdf5_pure_format::__private::{MessageFlags, MessageRecordLayout, ShareableMessageType};
     ///
     /// let reference =
-    ///     PreparedSharedReference::object_header(OffsetWidth::Two, StoredAddress::new(0x1234))?;
+    ///     write::SharedReference::object_header(OffsetWidth::Two, StoredAddress::new(0x1234))?;
     /// let record = HeaderMessage::shared(
     ///     MessageRecordLayout::PLAIN,
     ///     MessageFlags::CONSTANT,
@@ -255,7 +253,7 @@ impl HeaderMessage<PreparedSharedReference> {
         flags: MessageFlags,
         creation_index: u16,
         message_type: ShareableMessageType,
-        reference: PreparedSharedReference,
+        reference: shared_message::write::SharedReference,
     ) -> Result<Self, FormatError> {
         let type_byte = message_type.type_byte();
         if flags.contains(MessageFlags::FORBID_SHARING) {

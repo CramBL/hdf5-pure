@@ -17,7 +17,6 @@ use hdf5_pure_format::__private::ObjectHeaderChunk;
 use hdf5_pure_format::__private::ObjectHeaderChunkFrame;
 use hdf5_pure_format::__private::ObjectHeaderContinuation;
 use hdf5_pure_format::__private::ObjectHeaderRootChunk;
-use hdf5_pure_format::__private::PreparedSharedReference;
 use hdf5_pure_format::__private::RecordSplice;
 use hdf5_pure_format::__private::ShareableMessageType;
 use hdf5_pure_format::__private::write::{self, HeaderMessage};
@@ -918,7 +917,7 @@ impl OhRegion {
         message_type: ShareableMessageType,
         flags: MessageFlags,
         creation_index: u16,
-        reference: PreparedSharedReference,
+        reference: write::SharedReference,
     ) -> Result<(), FormatError> {
         HeaderMessage::shared(
             self.layout(),
@@ -981,16 +980,16 @@ impl core::ops::Deref for OhRegion {
 pub(super) fn modernize_shared_reference(
     body: &[u8],
     widths: FormatWidths,
-) -> Result<PreparedSharedReference, Error> {
+) -> Result<write::SharedReference, Error> {
     Ok(
         match SharedMessageRef::decode_prefix(body, widths)?
             .into_value()
             .location
         {
             SharedLocation::ObjectHeader(addr) => {
-                PreparedSharedReference::object_header(widths.offsets, addr)?
+                write::SharedReference::object_header(widths.offsets, addr)?
             }
-            SharedLocation::SohmHeap(id) => PreparedSharedReference::heap(id),
+            SharedLocation::SohmHeap(id) => write::SharedReference::heap(id),
         },
     )
 }

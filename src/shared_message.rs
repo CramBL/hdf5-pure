@@ -252,8 +252,7 @@ mod tests {
 
     #[cfg(feature = "std")]
     use hdf5_pure_format::__private::{
-        AttributeContext, BodyOrigin, DataspaceRecord, PreparedSharedReference, SohmIndexHeader,
-        SohmIndexKind,
+        AttributeContext, BodyOrigin, DataspaceRecord, SohmIndexHeader, SohmIndexKind, write,
     };
     #[cfg(feature = "std")]
     use rstest::rstest;
@@ -328,7 +327,7 @@ mod tests {
             .message(Message::new(RecordType::DATASPACE, &[1, 2, 3]))
             .build();
         let mut reference =
-            PreparedSharedReference::object_header(widths.offsets, StoredAddress::new(64))
+            write::SharedReference::object_header(widths.offsets, StoredAddress::new(64))
                 .unwrap()
                 .to_bytes();
         let expected = match invalid {
@@ -344,7 +343,7 @@ mod tests {
                 message_type: MessageType::DATATYPE.to_u16(),
             },
             InvalidReference::MissingTable => {
-                reference = PreparedSharedReference::heap([0xFF; FHEAP_ID_LEN]).to_bytes();
+                reference = write::SharedReference::heap([0xFF; FHEAP_ID_LEN]).to_bytes();
                 FormatError::UnsupportedSohmReference
             }
             InvalidReference::TruncatedHeader => {
@@ -525,7 +524,7 @@ mod tests {
         let description = simple_dataspace();
         let allocated = [description.as_slice(), &RECORD_TAIL].concat();
         let image = image_with_target(version, RecordType::DATASPACE, &allocated);
-        let reference = PreparedSharedReference::object_header(
+        let reference = write::SharedReference::object_header(
             WIDTHS.offsets,
             StoredAddress::new(TARGET_ADDRESS),
         )
@@ -559,7 +558,7 @@ mod tests {
         let body = resolve(
             &image,
             Some(&table),
-            &PreparedSharedReference::heap(id).to_bytes(),
+            &write::SharedReference::heap(id).to_bytes(),
             streaming,
         )
         .unwrap();
@@ -580,7 +579,7 @@ mod tests {
     ) {
         let object = [dataspace::scalar().as_slice(), tail].concat();
         let (image, table, id) = heap_with_object(&object);
-        let reference = PreparedSharedReference::heap(id).to_bytes();
+        let reference = write::SharedReference::heap(id).to_bytes();
         let message = attribute::Attribute::new(
             "scale",
             &datatype::f64_le(),
@@ -617,7 +616,7 @@ mod tests {
         let mut allocated = [message.as_slice(), &RECORD_TAIL].concat();
         allocated.resize(allocated.len().next_multiple_of(v1::MESSAGE_ALIGNMENT), 0);
         let image = image_with_target(version, RecordType::ATTRIBUTE, &allocated);
-        let reference = PreparedSharedReference::object_header(
+        let reference = write::SharedReference::object_header(
             WIDTHS.offsets,
             StoredAddress::new(TARGET_ADDRESS),
         )
@@ -664,7 +663,7 @@ mod tests {
             read_shared_attribute(
                 &image,
                 Some(&table),
-                PreparedSharedReference::heap(id),
+                write::SharedReference::heap(id),
                 streaming
             ),
             expected
@@ -678,7 +677,7 @@ mod tests {
         let body = {
             let image =
                 image_with_target(ObjectHeaderVersion::Two, RecordType::DATASPACE, &allocated);
-            let reference = PreparedSharedReference::object_header(
+            let reference = write::SharedReference::object_header(
                 WIDTHS.offsets,
                 StoredAddress::new(TARGET_ADDRESS),
             )
@@ -725,7 +724,7 @@ mod tests {
     fn read_shared_attribute(
         image: &[u8],
         sohm: Option<&SohmTable>,
-        reference: PreparedSharedReference,
+        reference: write::SharedReference,
         streaming: bool,
     ) -> Result<Vec<AttributeMessage>, FormatError> {
         let header = header_with(vec![message(

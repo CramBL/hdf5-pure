@@ -8,8 +8,7 @@ use hdf5_pure_core::{
 use hdf5_pure_format::__private::write::HeaderMessage;
 use hdf5_pure_format::__private::{
     AttributeContext, AttributeMessage, Dataspace, DatatypeLocation, DecodePrefix, FormatWidths,
-    MessageFlags, MessageRecordLayout, OwnedBody, PreparedSharedReference, SharedMessageRef,
-    SharedResolver, read, write,
+    MessageFlags, MessageRecordLayout, OwnedBody, SharedMessageRef, SharedResolver, read, write,
 };
 use hdf5_pure_format::{Datatype, MessageType};
 use rstest::rstest;
@@ -377,7 +376,7 @@ fn prepared_shared_dataspace_sets_its_flag_and_holds_the_reference(
     let message = f64_attribute();
     let prepared = prepare(&message, widths)
         .unwrap()
-        .with_shared_dataspace(PreparedSharedReference::heap(HEAP_ID))
+        .with_shared_dataspace(write::SharedReference::heap(HEAP_ID))
         .unwrap();
     let reference = Reference::Heap {
         version: 3,
@@ -421,7 +420,7 @@ fn a_version_1_body_rejects_a_shared_dataspace() {
     let Err(error) = message
         .prepare_v1(WIDTHS)
         .unwrap()
-        .with_shared_dataspace(PreparedSharedReference::heap(HEAP_ID))
+        .with_shared_dataspace(write::SharedReference::heap(HEAP_ID))
     else {
         panic!("expected version 1 to reject a shared dataspace");
     };
@@ -479,7 +478,7 @@ fn prepare_with_heap_dataspace(
 ) -> Result<write::AttributeBody<'_>, FormatError> {
     message
         .prepare_v3(widths)?
-        .with_shared_dataspace(PreparedSharedReference::heap(HEAP_ID))
+        .with_shared_dataspace(write::SharedReference::heap(HEAP_ID))
 }
 
 struct F64Targets;

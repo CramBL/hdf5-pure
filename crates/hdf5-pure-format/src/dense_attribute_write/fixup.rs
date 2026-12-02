@@ -11,7 +11,7 @@ use crate::bytes;
 use crate::codec::Encode;
 use crate::datatype::Datatype;
 use crate::error::FormatError;
-use crate::shared_message::PreparedSharedReference;
+use crate::shared_message;
 use crate::width::FormatWidths;
 
 use super::attributes::{DenseAttrCreationOrder, EncodedDenseAttrs};
@@ -234,7 +234,7 @@ impl PreparedDenseAttrs {
         for fixup in fixups {
             match fixup {
                 PreparedAttrFixup::CommittedDatatype(ref field) => {
-                    let reference = PreparedSharedReference::object_header(
+                    let reference = shared_message::write::SharedReference::object_header(
                         widths.offsets,
                         address(field.attribute)?,
                     )?;

@@ -13,7 +13,7 @@ use crate::convert::Narrow;
 use crate::dataspace;
 use crate::datatype::{self, CharacterSet};
 use crate::error::FormatError;
-use crate::shared_message::PreparedSharedReference;
+use crate::shared_message;
 
 /// An Attribute message borrowed for encoding at the selected file widths.
 ///
@@ -98,7 +98,7 @@ impl<'a> AttributeBody<'a> {
     /// bytes.
     pub fn with_shared_dataspace(
         self,
-        reference: PreparedSharedReference,
+        reference: shared_message::write::SharedReference,
     ) -> Result<Self, FormatError> {
         let Self {
             message,
@@ -267,7 +267,7 @@ impl Sealed for AttributeBody<'_> {}
 #[derive(Debug)]
 pub(super) enum PreparedField<T> {
     Inline(T),
-    Shared(PreparedSharedReference),
+    Shared(shared_message::write::SharedReference),
 }
 
 impl<T: Encode> PreparedField<T> {

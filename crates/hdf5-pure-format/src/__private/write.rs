@@ -7,3 +7,4 @@ pub use crate::dataspace::write::Dataspace;
 pub use crate::datatype::write::Datatype;
 pub use crate::object_header::v2::HeaderMessage;
 pub use crate::object_header::v2::HeaderMessageRef;
+pub use crate::shared_message::write::SharedReference;
