@@ -4,8 +4,10 @@ use hdf5_pure_core::__private::StoredAddressExt;
 use hdf5_pure_core::{FormatError, OffsetWidth, StoredAddress};
 use hdf5_pure_format::__private::write;
 use hdf5_pure_format::__private::{
-    AttributeInfoMessage, GroupEstimates, GroupInfo, GroupPhaseChange, LinkCreationOrderIndex,
-    LinkInfoMessage, MessageFlags, MessageRecordLayout, ObjectHeaderPrefix, ObjectHeaderWriter,
+    AccessMode, AttributeInfoMessage, BodyOrigin, BorrowedBody, DecodeFrame, DecodePrefix, Encode,
+    GroupEstimates, GroupInfo, GroupPhaseChange, LinkCreationOrderIndex, LinkInfoMessage,
+    MessageFlags, MessageRecordLayout, ObjectHeader, ObjectHeaderPrefix, ObjectHeaderVersion,
+    ObjectHeaderWriter,
 };
 use hdf5_pure_format::CharacterSet;
 use hdf5_pure_format::MessageType;
@@ -17,6 +19,7 @@ use test_util::link_message::HardLink;
 use test_util::object_header::Message;
 use test_util::object_header::MessageFlags as FixtureFlags;
 use test_util::object_header::MessageType as FixtureMessageType;
+use test_util::object_header::v1;
 use test_util::object_header::v2::{Header, HeaderFlags};
 use test_util::widths::Widths;
 
@@ -512,6 +515,200 @@ fn removing_a_link_info_maximum_preserves_index_field_presence() {
         .build();
     assert_eq!(info.to_bytes(), expected);
     assert_eq!(info, LinkInfoMessage::parse(&expected, 2).unwrap());
+}
+
+#[rstest]
+#[case::untracked(None, CreationIndex::Absent)]
+#[case::tracked(Some(42), CreationIndex::Absent)]
+#[case::indexed_undefined(None, CreationIndex::Undefined)]
+#[case::indexed_defined(None, CreationIndex::Defined(0x1234))]
+#[case::tracked_and_indexed(Some(u64::MAX), CreationIndex::Defined(0x1234))]
+fn decode_prefix_reports_exact_consumed_count_and_leaves_trailing_bytes(
+    #[case] maximum: Option<u64>,
+    #[case] creation: CreationIndex,
+    #[values(Width::Two, Width::Four, Width::Eight)] width: Width,
+) {
+    let offset_width = OffsetWidth::try_from(width.bytes()).unwrap();
+    let (expected, encoded) = link_info_fixture(width, maximum, creation);
+    let with_tail = [encoded.as_slice(), &[0xaa, 0xbb]].concat();
+    let (decoded, consumed) = LinkInfoMessage::decode_prefix(&with_tail, offset_width)
+        .unwrap()
+        .into_parts();
+    assert_eq!(decoded, expected);
+    assert_eq!(consumed, encoded.len());
+}
+
+#[rstest]
+#[case::untracked(None, CreationIndex::Absent)]
+#[case::tracked(Some(42), CreationIndex::Absent)]
+#[case::indexed_undefined(None, CreationIndex::Undefined)]
+#[case::indexed_defined(None, CreationIndex::Defined(0x1234))]
+#[case::tracked_and_indexed(Some(u64::MAX), CreationIndex::Defined(0x1234))]
+fn decode_frame_round_trips_with_encode_and_rejects_trailing_bytes(
+    #[case] maximum: Option<u64>,
+    #[case] creation: CreationIndex,
+    #[values(Width::Two, Width::Four, Width::Eight)] width: Width,
+) {
+    let offset_width = OffsetWidth::try_from(width.bytes()).unwrap();
+    let (expected, independent) = link_info_fixture(width, maximum, creation);
+
+    let mut encoded = vec![0; expected.encoded_len()];
+    let written = expected.encode_into(&mut encoded).unwrap();
+    assert_eq!(written, independent.len());
+    assert_eq!(encoded, independent);
+    assert_eq!(
+        LinkInfoMessage::decode_frame(&encoded, offset_width).unwrap(),
+        expected,
+    );
+
+    for tail in [&[0u8][..], &[0xaa, 0xbb][..]] {
+        let with_tail = [encoded.as_slice(), tail].concat();
+        assert_eq!(
+            LinkInfoMessage::decode_frame(&with_tail, offset_width).unwrap_err(),
+            FormatError::TrailingMetadataBytes {
+                consumed: encoded.len(),
+                frame_len: with_tail.len(),
+            },
+        );
+    }
+}
+
+#[rstest]
+#[case::v1_untracked_two(
+    ObjectHeaderVersion::One,
+    Width::Two,
+    None,
+    CreationIndex::Absent,
+    &[0x00, 0x00],
+)]
+#[case::v1_tracked_four(
+    ObjectHeaderVersion::One,
+    Width::Four,
+    Some(42),
+    CreationIndex::Absent,
+    &[0x00; 6],
+)]
+#[case::v1_tracked_and_indexed_eight(
+    ObjectHeaderVersion::One,
+    Width::Eight,
+    Some(u64::MAX),
+    CreationIndex::Defined(0x1234),
+    &[0xaa, 0xbb, 0xcc, 0xdd, 0xee, 0xff],
+)]
+#[case::v2_indexed_two(
+    ObjectHeaderVersion::Two,
+    Width::Two,
+    None,
+    CreationIndex::Undefined,
+    &[0xee, 0xff],
+)]
+#[case::v2_tracked_and_indexed_four(
+    ObjectHeaderVersion::Two,
+    Width::Four,
+    Some(7),
+    CreationIndex::Defined(0x5678),
+    &[0xa5],
+)]
+fn borrowed_body_decode_retains_tail_for_object_header_record(
+    #[case] version: ObjectHeaderVersion,
+    #[case] width: Width,
+    #[case] maximum: Option<u64>,
+    #[case] creation: CreationIndex,
+    #[case] tail: &[u8],
+) {
+    let offset_width = OffsetWidth::try_from(width.bytes()).unwrap();
+    let (expected, encoded) = link_info_fixture(width, maximum, creation);
+    let allocated = [encoded.as_slice(), tail].concat();
+    let header_bytes = match version {
+        ObjectHeaderVersion::One => v1::Header::new()
+            .message(Message::new(FixtureMessageType::LINK_INFO, &allocated))
+            .build(),
+        ObjectHeaderVersion::Two => Header::new()
+            .message(Message::new(FixtureMessageType::LINK_INFO, &allocated))
+            .build(),
+    };
+    let header = ObjectHeader::parse(
+        &header_bytes,
+        AccessMode::ReadOnly,
+        0,
+        offset_width.get(),
+        8,
+    )
+    .unwrap();
+    let (_, body) = header
+        .message_bodies()
+        .find(|(msg, _)| msg.msg_type == MessageType::LINK_INFO)
+        .unwrap();
+    assert_eq!(body.origin(), BodyOrigin::ObjectHeaderRecord { version });
+
+    let decoded = body.decode::<LinkInfoMessage>(offset_width).unwrap();
+    assert_eq!(*decoded.value(), expected);
+    assert_eq!(decoded.consumed(), encoded.len());
+    assert_eq!(decoded.tail(), tail);
+    assert_eq!(decoded.tail_range(), encoded.len()..allocated.len());
+}
+
+#[rstest]
+#[case::untracked(None, CreationIndex::Absent)]
+#[case::tracked(Some(42), CreationIndex::Absent)]
+#[case::indexed_undefined(None, CreationIndex::Undefined)]
+#[case::tracked_and_indexed(Some(u64::MAX), CreationIndex::Defined(0x1234))]
+fn borrowed_body_decode_enforces_exact_framing_for_exact_object(
+    #[case] maximum: Option<u64>,
+    #[case] creation: CreationIndex,
+    #[values(Width::Two, Width::Four, Width::Eight)] width: Width,
+) {
+    let offset_width = OffsetWidth::try_from(width.bytes()).unwrap();
+    let (expected, encoded) = link_info_fixture(width, maximum, creation);
+    let exact = BorrowedBody::exact_object(&encoded)
+        .decode::<LinkInfoMessage>(offset_width)
+        .unwrap();
+    assert_eq!(*exact.value(), expected);
+    assert_eq!(exact.consumed(), encoded.len());
+    assert_eq!(exact.tail(), &[]);
+
+    for tail in [&[0u8][..], &[0xa5][..]] {
+        let with_tail = [encoded.as_slice(), tail].concat();
+        assert_eq!(
+            BorrowedBody::exact_object(&with_tail).decode::<LinkInfoMessage>(offset_width),
+            Err(FormatError::TrailingMetadataBytes {
+                consumed: encoded.len(),
+                frame_len: with_tail.len(),
+            }),
+        );
+    }
+}
+
+fn link_info_fixture(
+    width: Width,
+    maximum: Option<u64>,
+    creation: CreationIndex,
+) -> (LinkInfoMessage, Vec<u8>) {
+    let offset_width = OffsetWidth::try_from(width.bytes()).unwrap();
+    let [heap, name_index] = match width {
+        Width::Two => [0x1045, 0xe102],
+        Width::Four => [0x1045, 0x8765_3210],
+        Width::Eight => [0x1045, 0x8765_4321_0123_4567],
+    };
+    let encoded = Body::new(width, maximum, Some(heap), Some(name_index), creation)
+        .unwrap()
+        .build();
+    let creation_order_index = match creation {
+        CreationIndex::Absent => LinkCreationOrderIndex::Absent,
+        CreationIndex::Undefined => LinkCreationOrderIndex::Undefined,
+        CreationIndex::Defined(address) => {
+            LinkCreationOrderIndex::Defined(StoredAddress::new(address))
+        }
+    };
+    let message = LinkInfoMessage::new(
+        offset_width,
+        maximum,
+        Some(StoredAddress::new(heap)),
+        Some(StoredAddress::new(name_index)),
+        creation_order_index,
+    )
+    .unwrap();
+    (message, encoded)
 }
 
 fn construction_at(
