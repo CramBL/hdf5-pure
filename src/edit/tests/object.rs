@@ -13,8 +13,8 @@ use hdf5_pure_format::__private::MessageRecordLayout;
 use hdf5_pure_format::__private::ObjectHeaderPrefix;
 use hdf5_pure_format::__private::ObjectHeaderVersion;
 use hdf5_pure_format::__private::ObjectTimes;
-use hdf5_pure_format::__private::PreparedDataLayout;
 use hdf5_pure_format::__private::PreparedSharedReference;
+use hdf5_pure_format::__private::write;
 use rstest::rstest;
 use test_util::data_layout as layout_bytes;
 use test_util::dataspace as dataspace_bytes;
@@ -1609,7 +1609,7 @@ fn replace_layout_message_replaces_only_the_first_layout_record(
             compact_layout_record(record_layout, &[1, 2, 3, 4]),
         ),
     );
-    let layout = PreparedDataLayout::contiguous(
+    let layout = write::DataLayout::contiguous(
         LayoutVersion::Three,
         Some(StoredAddress::new(0x900)),
         16,
@@ -1671,14 +1671,14 @@ fn a_region_rewrite_rejects_a_record_past_the_region(
 }
 
 fn replace_compact_layout(region: &OhRegion, raw: &[u8]) -> Result<OhRegion, Error> {
-    let layout = PreparedDataLayout::compact(LayoutVersion::Four, raw)?;
+    let layout = write::DataLayout::compact(LayoutVersion::Four, raw)?;
     edit::dataset::replace_layout_message(region, layout)
 }
 
 #[test]
 fn replace_layout_message_rejects_a_header_without_a_layout() {
     let region = plain_region(message_record(MessageType::DATASPACE, &[0; 8]));
-    let layout = PreparedDataLayout::compact(LayoutVersion::Four, &[1, 2]).unwrap();
+    let layout = write::DataLayout::compact(LayoutVersion::Four, &[1, 2]).unwrap();
 
     let err = edit::dataset::replace_layout_message(&region, layout).unwrap_err();
 

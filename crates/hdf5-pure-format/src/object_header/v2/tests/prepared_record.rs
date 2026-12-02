@@ -5,8 +5,7 @@ use super::*;
 use crate::address::{StoredAddress, StoredAddressExt};
 use crate::codec::DecodeFrame;
 use crate::data_layout::{
-    ChunkIndexV4, ChunkedLayoutFlags, DecodedDataLayout, FilteredSingleChunk, LayoutVersion,
-    PreparedDataLayout,
+    ChunkIndexV4, ChunkedLayoutFlags, FilteredSingleChunk, LayoutVersion, read, write,
 };
 use crate::width::FormatWidths;
 
@@ -50,15 +49,15 @@ fn a_body_error_restores_the_original_append_length_and_bytes() {
 fn message_writes_prepared_data_layout_into_bounded_slice() {
     let widths = FormatWidths::from_sizes(4, 2).unwrap();
     let layouts = [
-        PreparedDataLayout::compact(LayoutVersion::Four, &[0x11, 0x22, 0x33]).unwrap(),
-        PreparedDataLayout::contiguous(
+        write::DataLayout::compact(LayoutVersion::Four, &[0x11, 0x22, 0x33]).unwrap(),
+        write::DataLayout::contiguous(
             LayoutVersion::Three,
             Some(StoredAddress::new(0x1000)),
             256,
             widths,
         )
         .unwrap(),
-        PreparedDataLayout::chunked(
+        write::DataLayout::chunked(
             ChunkedLayoutFlags::NONE,
             &[8, 16],
             4,
@@ -104,8 +103,8 @@ fn message_writes_prepared_data_layout_into_bounded_slice() {
         assert_eq!(parsed.flags(), MessageFlags::CONSTANT);
         assert_eq!(parsed.body(), layout.to_bytes().as_slice());
         assert_eq!(
-            DecodedDataLayout::decode_frame(parsed.body(), widths).unwrap(),
-            DecodedDataLayout::decode_frame(&layout.to_bytes(), widths).unwrap()
+            read::DataLayout::decode_frame(parsed.body(), widths).unwrap(),
+            read::DataLayout::decode_frame(&layout.to_bytes(), widths).unwrap()
         );
 
         let by_value =

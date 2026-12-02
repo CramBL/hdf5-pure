@@ -8,7 +8,7 @@
 use core::num::{NonZeroU32, NonZeroUsize};
 
 use crate::convert::Narrow;
-use crate::data_layout::{DataLayout, DecodedChunkedLayout, DecodedDataLayout};
+use crate::data_layout::{DataLayout, read};
 use crate::dataspace::{Dataspace, DataspaceType};
 use crate::datatype::{self, DecodedDatatype};
 use crate::width::OffsetWidth;
@@ -116,7 +116,7 @@ impl<'a> ChunkedGeometry<'a> {
         offsets: OffsetWidth,
         datatype: &DecodedDatatype,
         dataspace: &'a Dataspace,
-        layout: &'a DecodedDataLayout,
+        layout: &'a read::DataLayout,
     ) -> Result<Self, FormatError> {
         let chunked = layout
             .chunked()
@@ -141,7 +141,7 @@ impl<'a> ChunkedGeometry<'a> {
         offsets: OffsetWidth,
         datatype: &DecodedDatatype,
         dataspace: &'a Dataspace,
-        layout: &'a DecodedChunkedLayout,
+        layout: &'a read::ChunkedLayout,
     ) -> Result<Self, FormatError> {
         Self::from_chunk_dimensions(layout.chunk_dimensions(), dataspace, || {
             datatype.element_size_at(offsets)?.narrow()
@@ -230,9 +230,7 @@ mod tests {
     use crate::VariableLengthType;
     use crate::address::{StoredAddress, StoredAddressExt};
     use crate::codec::DecodeFrame;
-    use crate::data_layout::{
-        ChunkIndexLayout, ChunkedLayoutFlags, LayoutVersion, PreparedDataLayout,
-    };
+    use crate::data_layout::{ChunkIndexLayout, ChunkedLayoutFlags, LayoutVersion, write};
     use crate::width::{FormatWidths, LengthWidth};
 
     #[rstest]
@@ -418,7 +416,7 @@ mod tests {
         DecodedDatatype::decode_frame(&bytes, ()).unwrap()
     }
 
-    fn decoded_chunked_layout(dimensions: &[u64], widths: FormatWidths) -> DecodedDataLayout {
+    fn decoded_chunked_layout(dimensions: &[u64], widths: FormatWidths) -> read::DataLayout {
         let mut bytes = vec![4, 2, 0, u8::try_from(dimensions.len()).unwrap(), 8];
         for &dimension in dimensions {
             bytes.extend_from_slice(&dimension.to_le_bytes());
@@ -426,7 +424,7 @@ mod tests {
         bytes.push(3);
         bytes.push(10);
         bytes.extend_from_slice(&vec![0xff; usize::from(widths.offsets.get())]);
-        DecodedDataLayout::decode_frame(&bytes, widths).unwrap()
+        read::DataLayout::decode_frame(&bytes, widths).unwrap()
     }
 
     #[rstest]
@@ -511,12 +509,12 @@ mod tests {
 
     #[rstest]
     #[case::compact(
-        PreparedDataLayout::compact(LayoutVersion::Four, &[1, 2, 3])
+        write::DataLayout::compact(LayoutVersion::Four, &[1, 2, 3])
             .unwrap()
             .to_bytes()
     )]
     #[case::contiguous(
-        PreparedDataLayout::contiguous(
+        write::DataLayout::contiguous(
             LayoutVersion::Four,
             Some(StoredAddress::new(0x1000)),
             64,
@@ -534,7 +532,7 @@ mod tests {
             lengths: LengthWidth::Eight,
         };
         let decoded_dt = decoded_datatype(&datatype(8), widths.offsets);
-        let decoded_layout = DecodedDataLayout::decode_frame(&encoded, widths).unwrap();
+        let decoded_layout = read::DataLayout::decode_frame(&encoded, widths).unwrap();
         let err = ChunkedGeometry::from_decoded(
             widths.offsets,
             &decoded_dt,

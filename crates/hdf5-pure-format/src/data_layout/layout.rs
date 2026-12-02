@@ -2,7 +2,7 @@ use alloc::vec::Vec;
 use core::num::{NonZeroU8, NonZeroUsize};
 use core::ops::Range;
 
-use super::read::DecodedDataLayout;
+use super::read;
 use super::write::ChunkIndexV4;
 use crate::address::StoredAddress;
 use crate::bytes::{self, UnexpectedEof};
@@ -47,31 +47,31 @@ pub enum DataLayout {
 impl DataLayout {
     /// Decodes a compact, contiguous, or chunked layout message at the start of `data`.
     ///
-    /// Delegates to [`DecodedDataLayout::decode_prefix`]. Use [`Self::inspect_prefix`] to
+    /// Delegates to [`read::DataLayout::decode_prefix`]. Use [`Self::inspect_prefix`] to
     /// recognize version 4 virtual layout messages without rejecting them.
     ///
     /// # Errors
     ///
-    /// Returns the errors of [`DecodedDataLayout::decode_prefix`].
+    /// Returns the errors of [`read::DataLayout::decode_prefix`].
     pub fn decode_prefix(
         data: &[u8],
         widths: FormatWidths,
-    ) -> Result<Parsed<DecodedDataLayout>, FormatError> {
-        DecodedDataLayout::decode_prefix(data, widths)
+    ) -> Result<Parsed<read::DataLayout>, FormatError> {
+        read::DataLayout::decode_prefix(data, widths)
     }
 
     /// Decodes a compact, contiguous, or chunked layout message that occupies all of `frame`.
     ///
-    /// Delegates to [`DecodedDataLayout::decode_frame`].
+    /// Delegates to [`read::DataLayout::decode_frame`].
     ///
     /// # Errors
     ///
-    /// Returns the errors of [`DecodedDataLayout::decode_frame`].
+    /// Returns the errors of [`read::DataLayout::decode_frame`].
     pub fn decode_frame(
         frame: &[u8],
         widths: FormatWidths,
-    ) -> Result<DecodedDataLayout, FormatError> {
-        DecodedDataLayout::decode_frame(frame, widths)
+    ) -> Result<read::DataLayout, FormatError> {
+        read::DataLayout::decode_frame(frame, widths)
     }
 
     /// Decodes a layout prefix or recognizes a version 4 virtual layout header.
@@ -84,13 +84,13 @@ impl DataLayout {
     ///
     /// # Errors
     ///
-    /// Returns the errors of [`DecodedDataLayout::decode_prefix`], except
+    /// Returns the errors of [`read::DataLayout::decode_prefix`], except
     /// [`FormatError::UnsupportedVirtualLayout`].
     pub fn inspect_prefix(
         data: &[u8],
         widths: FormatWidths,
     ) -> Result<DataLayoutInspection, FormatError> {
-        match DecodedDataLayout::decode_prefix(data, widths) {
+        match read::DataLayout::decode_prefix(data, widths) {
             Ok(parsed) => Ok(DataLayoutInspection::Complete(parsed)),
             Err(FormatError::UnsupportedVirtualLayout) => Ok(DataLayoutInspection::VirtualHeader(
                 VirtualLayoutHeader::new(),
@@ -110,13 +110,13 @@ impl DataLayout {
     ///
     /// # Errors
     ///
-    /// Returns the errors of [`BorrowedBody::decode`] for [`DecodedDataLayout`],
+    /// Returns the errors of [`BorrowedBody::decode`] for [`read::DataLayout`],
     /// except [`FormatError::UnsupportedVirtualLayout`].
     pub fn inspect_body<'a>(
         body: BorrowedBody<'a>,
         widths: FormatWidths,
     ) -> Result<DataLayoutBody<'a>, FormatError> {
-        match body.decode::<DecodedDataLayout>(widths) {
+        match body.decode::<read::DataLayout>(widths) {
             Ok(decoded) => Ok(DataLayoutBody::Complete(decoded)),
             Err(FormatError::UnsupportedVirtualLayout) => {
                 Ok(DataLayoutBody::VirtualHeader(VirtualLayoutHeader::new()))
@@ -130,7 +130,7 @@ impl DataLayout {
 #[derive(Debug, PartialEq)]
 pub enum DataLayoutInspection {
     /// A compact, contiguous, or chunked layout decoded with its consumed byte count.
-    Complete(Parsed<DecodedDataLayout>),
+    Complete(Parsed<read::DataLayout>),
     /// The two-byte header of a version 4 virtual layout message.
     VirtualHeader(VirtualLayoutHeader),
 }
@@ -139,7 +139,7 @@ pub enum DataLayoutInspection {
 #[derive(Debug, PartialEq)]
 pub enum DataLayoutBody<'a> {
     /// A compact, contiguous, or chunked layout decoded under the body's framing rule.
-    Complete(TypedBody<'a, DecodedDataLayout>),
+    Complete(TypedBody<'a, read::DataLayout>),
     /// The two-byte header of a version 4 virtual layout message.
     VirtualHeader(VirtualLayoutHeader),
 }
@@ -243,8 +243,8 @@ pub struct BTreeV2IndexParameters {
 
 /// The reference fields of a version 4 chunked layout message.
 ///
-/// [`DecodedDataLayout::index_fields`] and
-/// [`PreparedDataLayout::index_fields`][super::write::PreparedDataLayout::index_fields] return
+/// [`read::DataLayout::index_fields`] and
+/// [`write::DataLayout::index_fields`][super::write::DataLayout::index_fields] return
 /// these fields. Each field holds its encoded widths, including when the reference is undefined.
 ///
 /// # Examples
@@ -261,7 +261,7 @@ pub struct BTreeV2IndexParameters {
 ///     filtered: Some(format::FilteredSingleChunk { filtered_size: 0, filter_mask: 0 }),
 ///     address: None,
 /// };
-/// let mut body = format::PreparedDataLayout::chunked(
+/// let mut body = format::write::DataLayout::chunked(
 ///     format::ChunkedLayoutFlags::NONE, &[4], 4, index, widths,
 /// )?.to_bytes();
 /// let decoded = format::DataLayout::decode_frame(&body, widths)?;
@@ -288,7 +288,7 @@ pub struct BTreeV2IndexParameters {
 /// use hdf5_pure_format::{__private as format, FormatError};
 ///
 /// let widths = format::FormatWidths::from_sizes(4, 2)?;
-/// let mut body = format::PreparedDataLayout::chunked(
+/// let mut body = format::write::DataLayout::chunked(
 ///     format::ChunkedLayoutFlags::NONE,
 ///     &[4],
 ///     4,
@@ -353,13 +353,13 @@ impl SingleChunkField {
     /// Returns [`FormatError::AddressTooLarge`] if the address exceeds the offset width,
     /// [`FormatError::DefinedAddressIsUndefined`] if a defined address equals the undefined
     /// marker, or [`FormatError::LengthTooLarge`] if a filtered size exceeds the length width.
-    pub fn encode(&self, record: Option<ChunkRecord>) -> Result<EncodedIndexField, FormatError> {
+    pub fn encode(&self, record: Option<ChunkRecord>) -> Result<IndexFieldBytes, FormatError> {
         let Self {
             range,
             widths,
             filtered,
         } = self;
-        let mut field = EncodedIndexField::new(range.len())?;
+        let mut field = IndexFieldBytes::new(range.len())?;
         let address_offset = if *filtered {
             bytes::write_length_at(
                 &mut field.bytes,
@@ -404,9 +404,9 @@ impl IndexAddressField {
     ///
     /// Returns [`FormatError::AddressTooLarge`] if the address exceeds the offset width, or
     /// [`FormatError::DefinedAddressIsUndefined`] if a defined address equals its undefined marker.
-    pub fn encode(&self, address: Option<StoredAddress>) -> Result<EncodedIndexField, FormatError> {
+    pub fn encode(&self, address: Option<StoredAddress>) -> Result<IndexFieldBytes, FormatError> {
         let Self { range, offsets } = self;
-        let mut field = EncodedIndexField::new(range.len())?;
+        let mut field = IndexFieldBytes::new(range.len())?;
         field.write_address(0, address, *offsets)?;
         Ok(field)
     }
@@ -415,16 +415,16 @@ impl IndexAddressField {
 /// Encoded layout reference bytes, stored in a fixed-size buffer.
 ///
 /// [`SingleChunkField::encode`] and [`IndexAddressField::encode`] check the values before
-/// returning these bytes. Implements [`Encode`] for writing into a bounded slice, and
-/// [`Self::as_bytes`] borrows the encoded bytes directly. The caller updates the containing
-/// object header and its checksum.
+/// returning this buffer. It implements [`Encode`] for writing into a bounded slice, and
+/// [`Self::as_bytes`] returns the encoded bytes. The caller updates the containing object header
+/// and its checksum.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub struct EncodedIndexField {
+pub struct IndexFieldBytes {
     bytes: [u8; MAX_INDEX_REFERENCE_LEN],
     length: NonZeroUsize,
 }
 
-impl EncodedIndexField {
+impl IndexFieldBytes {
     fn new(length: usize) -> Result<Self, FormatError> {
         let length = NonZeroUsize::new(length)
             .filter(|length| length.get() <= MAX_INDEX_REFERENCE_LEN)
@@ -463,7 +463,7 @@ impl EncodedIndexField {
     }
 }
 
-impl Encode for EncodedIndexField {
+impl Encode for IndexFieldBytes {
     type Error = UnexpectedEof;
 
     fn encoded_len(&self) -> usize {
@@ -481,7 +481,7 @@ impl Encode for EncodedIndexField {
     }
 }
 
-impl Sealed for EncodedIndexField {}
+impl Sealed for IndexFieldBytes {}
 
 // "The Data Layout Message", format specification version 4.0, defines a version 4 filtered
 // Single Chunk reference's length, mask, and address fields.
@@ -627,7 +627,7 @@ pub struct FilteredSingleChunk {
     pub filter_mask: u32,
 }
 
-/// The version of a data layout message, of the two [`DecodedDataLayout`] reads.
+/// The version of a data layout message, of the two [`read::DataLayout`] reads.
 ///
 /// Both versions encode a compact and a contiguous layout alike.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]

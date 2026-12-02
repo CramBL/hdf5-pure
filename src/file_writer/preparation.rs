@@ -6,7 +6,7 @@ use core::num::{NonZeroU32, NonZeroUsize};
 
 use hdf5_pure_core::__private::ByteLength;
 use hdf5_pure_format::__private::IndexSlots;
-use hdf5_pure_format::__private::PreparedDataLayout;
+use hdf5_pure_format::__private::write;
 
 use crate::FillTime;
 use crate::address::BaseAddress;
@@ -370,7 +370,7 @@ impl PreparedDataset {
         &self,
         data_address: StoredAddress,
         data: DataMeasure,
-        messages: Option<(PreparedDataLayout<'_>, Option<&[u8]>)>,
+        messages: Option<(write::DataLayout<'_>, Option<&[u8]>)>,
         dense_attr_info: Option<&AttributeInfoMessage>,
         libver: LibVer,
         header: HeaderOptions<'_>,
@@ -395,7 +395,7 @@ impl PreparedDataset {
     pub(super) fn build_header(
         &self,
         data_address: StoredAddress,
-        chunked_messages: Option<(PreparedDataLayout<'_>, Option<&[u8]>)>,
+        chunked_messages: Option<(write::DataLayout<'_>, Option<&[u8]>)>,
         dense_attr_info: Option<&AttributeInfoMessage>,
         libver: LibVer,
         header: HeaderOptions<'_>,

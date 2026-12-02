@@ -1,3 +1,5 @@
+//! Checked encoders for Data Layout messages.
+
 use alloc::vec;
 use alloc::vec::Vec;
 use core::ops::Range;
@@ -23,8 +25,7 @@ use crate::width::{FormatWidths, OffsetWidth};
 ///
 /// Constructors check lengths, addresses, chunk dimensions, and index parameters up front and
 /// retain the exact encoded size. A caller encodes the body through [`Encode`],
-/// [`HeaderMessage::new`][message], [`Self::write_into`], or
-/// [`Self::to_bytes`].
+/// [`HeaderMessage::new`][message], [`Self::write_into`], or [`Self::to_bytes`].
 ///
 /// The message body is defined in "The Data Layout Message" of the
 /// [format specification, version 4.0][spec].
@@ -39,7 +40,7 @@ use crate::width::{FormatWidths, OffsetWidth};
 /// use hdf5_pure_format::{__private as format, FormatError};
 ///
 /// let widths = format::FormatWidths::from_sizes(4, 2)?;
-/// let prepared = format::PreparedDataLayout::contiguous(
+/// let prepared = format::write::DataLayout::contiguous(
 ///     format::LayoutVersion::Four,
 ///     Some(StoredAddress::new(0x1000)),
 ///     256,
@@ -56,13 +57,13 @@ use crate::width::{FormatWidths, OffsetWidth};
 /// [message]: crate::object_header::v2::HeaderMessage::new
 /// [spec]: https://support.hdfgroup.org/documentation/hdf5/latest/_f_m_t4.html#subsubsec_fmt4_dataobject_hdr_msg_layout
 #[derive(Clone, Debug, Eq, PartialEq)]
-pub struct PreparedDataLayout<'a> {
+pub struct DataLayout<'a> {
     version: LayoutVersion,
-    storage: PreparedLayoutStorage<'a>,
+    storage: LayoutStorage<'a>,
     len: usize,
 }
 
-impl<'a> PreparedDataLayout<'a> {
+impl<'a> DataLayout<'a> {
     /// Prepares a compact data layout message that borrows `data` as its inline payload.
     ///
     /// # Errors
@@ -85,7 +86,7 @@ impl<'a> PreparedDataLayout<'a> {
         let data_size = data.len() as u16;
         Ok(Self {
             version,
-            storage: PreparedLayoutStorage::Compact { data_size, data },
+            storage: LayoutStorage::Compact { data_size, data },
             len,
         })
     }
@@ -113,7 +114,7 @@ impl<'a> PreparedDataLayout<'a> {
             + usize::from(widths.lengths.get());
         Ok(Self {
             version,
-            storage: PreparedLayoutStorage::Contiguous {
+            storage: LayoutStorage::Contiguous {
                 address,
                 size,
                 widths,
@@ -176,7 +177,7 @@ impl<'a> PreparedDataLayout<'a> {
             flags,
             dimensionality,
             dimension_width,
-            PreparedChunkDimensions::SpatialAndElement {
+            ChunkDimensions::SpatialAndElement {
                 spatial: chunk_dims,
                 element_size,
             },
@@ -242,7 +243,7 @@ impl<'a> PreparedDataLayout<'a> {
             flags,
             dimensionality,
             dimension_width,
-            PreparedChunkDimensions::Dimensions(chunk_dimensions),
+            ChunkDimensions::Dimensions(chunk_dimensions),
             index,
             widths,
         )
@@ -262,7 +263,7 @@ impl<'a> PreparedDataLayout<'a> {
     /// layout, or `None` for other storage classes.
     pub fn compact_data_range(&self) -> Option<Range<usize>> {
         match self.storage {
-            PreparedLayoutStorage::Compact { data, .. } => {
+            LayoutStorage::Compact { data, .. } => {
                 Some(COMPACT_DATA_OFFSET..COMPACT_DATA_OFFSET + data.len())
             }
             _ => None,
@@ -272,7 +273,7 @@ impl<'a> PreparedDataLayout<'a> {
     /// Returns the writable chunk-index reference fields for a version 4 Single Chunk,
     /// Fixed Array, or Extensible Array layout, or `None` otherwise.
     pub fn index_fields(&self) -> Option<ChunkIndexFields> {
-        let PreparedLayoutStorage::ChunkedV4 {
+        let LayoutStorage::ChunkedV4 {
             dimensionality,
             dimension_width,
             index,
@@ -285,14 +286,14 @@ impl<'a> PreparedDataLayout<'a> {
         let info_start =
             CHUNKED_V4_HEADER_LEN + usize::from(dimensionality) * dimension_width.as_usize() + 1;
         match index {
-            PreparedChunkIndexV4::SingleChunk { filtered, .. } => {
+            CheckedChunkIndexV4::SingleChunk { filtered, .. } => {
                 Some(ChunkIndexFields::SingleChunk(SingleChunkField {
                     range: info_start..self.len,
                     widths,
                     filtered: filtered.is_some(),
                 }))
             }
-            PreparedChunkIndexV4::FixedArray { page_bits, .. } => {
+            CheckedChunkIndexV4::FixedArray { page_bits, .. } => {
                 let address_start = info_start + FIXED_ARRAY_INFO_LEN;
                 Some(ChunkIndexFields::FixedArray {
                     page_bits,
@@ -302,14 +303,14 @@ impl<'a> PreparedDataLayout<'a> {
                     },
                 })
             }
-            PreparedChunkIndexV4::ExtensibleArray { .. } => {
+            CheckedChunkIndexV4::ExtensibleArray { .. } => {
                 let address_start = info_start + EXTENSIBLE_ARRAY_INFO_LEN;
                 Some(ChunkIndexFields::ExtensibleArray(IndexAddressField {
                     range: address_start..self.len,
                     offsets: widths.offsets,
                 }))
             }
-            PreparedChunkIndexV4::Implicit { .. } | PreparedChunkIndexV4::BTreeV2 { .. } => None,
+            CheckedChunkIndexV4::Implicit { .. } | CheckedChunkIndexV4::BTreeV2 { .. } => None,
         }
     }
 
@@ -340,7 +341,7 @@ impl<'a> PreparedDataLayout<'a> {
         flags: ChunkedLayoutFlags,
         dimensionality: u8,
         dimension_width: ChunkDimensionWidth,
-        dimensions: PreparedChunkDimensions<'a>,
+        dimensions: ChunkDimensions<'a>,
         index: ChunkIndexV4,
         widths: FormatWidths,
     ) -> Result<Self, FormatError> {
@@ -358,7 +359,7 @@ impl<'a> PreparedDataLayout<'a> {
             + usize::from(widths.offsets.get());
         Ok(Self {
             version: LayoutVersion::Four,
-            storage: PreparedLayoutStorage::ChunkedV4 {
+            storage: LayoutStorage::ChunkedV4 {
                 flags: stored_flags,
                 dimensionality,
                 dimension_width,
@@ -371,7 +372,7 @@ impl<'a> PreparedDataLayout<'a> {
     }
 }
 
-impl Encode for PreparedDataLayout<'_> {
+impl Encode for DataLayout<'_> {
     type Error = UnexpectedEof;
 
     fn encoded_len(&self) -> usize {
@@ -386,12 +387,12 @@ impl Encode for PreparedDataLayout<'_> {
         let mut writer = SliceWriter::new(target);
         writer.write_byte(self.version.get());
         match &self.storage {
-            PreparedLayoutStorage::Compact { data_size, data } => {
+            LayoutStorage::Compact { data_size, data } => {
                 writer.write_byte(LAYOUT_CLASS_COMPACT);
                 writer.write_bytes(&data_size.to_le_bytes());
                 writer.write_bytes(data);
             }
-            PreparedLayoutStorage::Contiguous {
+            LayoutStorage::Contiguous {
                 address,
                 size,
                 widths,
@@ -400,7 +401,7 @@ impl Encode for PreparedDataLayout<'_> {
                 writer.write_width(address.get(), usize::from(widths.offsets.get()));
                 writer.write_width(*size, usize::from(widths.lengths.get()));
             }
-            PreparedLayoutStorage::ChunkedV4 {
+            LayoutStorage::ChunkedV4 {
                 flags,
                 dimensionality,
                 dimension_width,
@@ -421,7 +422,7 @@ impl Encode for PreparedDataLayout<'_> {
     }
 }
 
-impl Sealed for PreparedDataLayout<'_> {}
+impl Sealed for DataLayout<'_> {}
 
 /// The chunk indexing type, its parameters, and its optional address for a version 4 chunked
 /// data layout message.
@@ -469,7 +470,7 @@ pub enum ChunkIndexV4 {
 }
 
 impl ChunkIndexV4 {
-    fn prepare(self, widths: FormatWidths) -> Result<(PreparedChunkIndexV4, usize), FormatError> {
+    fn prepare(self, widths: FormatWidths) -> Result<(CheckedChunkIndexV4, usize), FormatError> {
         match self {
             Self::SingleChunk { filtered, address } => {
                 let info_len = if let Some(FilteredSingleChunk { filtered_size, .. }) = filtered {
@@ -480,13 +481,13 @@ impl ChunkIndexV4 {
                 };
                 let address = check_optional_address(address, widths.offsets)?;
                 Ok((
-                    PreparedChunkIndexV4::SingleChunk { filtered, address },
+                    CheckedChunkIndexV4::SingleChunk { filtered, address },
                     info_len,
                 ))
             }
             Self::Implicit { address } => {
                 let address = check_optional_address(address, widths.offsets)?;
-                Ok((PreparedChunkIndexV4::Implicit { address }, 0))
+                Ok((CheckedChunkIndexV4::Implicit { address }, 0))
             }
             Self::FixedArray { page_bits, address } => {
                 if page_bits >= 64 {
@@ -494,14 +495,14 @@ impl ChunkIndexV4 {
                 }
                 let address = check_optional_address(address, widths.offsets)?;
                 Ok((
-                    PreparedChunkIndexV4::FixedArray { page_bits, address },
+                    CheckedChunkIndexV4::FixedArray { page_bits, address },
                     FIXED_ARRAY_INFO_LEN,
                 ))
             }
             Self::ExtensibleArray { creation, address } => {
                 let address = check_optional_address(address, widths.offsets)?;
                 Ok((
-                    PreparedChunkIndexV4::ExtensibleArray { creation, address },
+                    CheckedChunkIndexV4::ExtensibleArray { creation, address },
                     EXTENSIBLE_ARRAY_INFO_LEN,
                 ))
             }
@@ -526,7 +527,7 @@ impl ChunkIndexV4 {
                 }
                 let address = check_optional_address(address, widths.offsets)?;
                 Ok((
-                    PreparedChunkIndexV4::BTreeV2 {
+                    CheckedChunkIndexV4::BTreeV2 {
                         parameters,
                         address,
                     },
@@ -538,7 +539,7 @@ impl ChunkIndexV4 {
 }
 
 #[derive(Clone, Debug, Eq, PartialEq)]
-enum PreparedLayoutStorage<'a> {
+enum LayoutStorage<'a> {
     Compact {
         data_size: u16,
         data: &'a [u8],
@@ -552,14 +553,14 @@ enum PreparedLayoutStorage<'a> {
         flags: u8,
         dimensionality: u8,
         dimension_width: ChunkDimensionWidth,
-        dimensions: PreparedChunkDimensions<'a>,
-        index: PreparedChunkIndexV4,
+        dimensions: ChunkDimensions<'a>,
+        index: CheckedChunkIndexV4,
         widths: FormatWidths,
     },
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
-enum PreparedChunkDimensions<'a> {
+enum ChunkDimensions<'a> {
     Dimensions(&'a [u64]),
     SpatialAndElement {
         spatial: &'a [u32],
@@ -567,7 +568,7 @@ enum PreparedChunkDimensions<'a> {
     },
 }
 
-impl PreparedChunkDimensions<'_> {
+impl ChunkDimensions<'_> {
     fn write_into(self, writer: &mut SliceWriter<'_>, width: ChunkDimensionWidth) {
         let dim_width = width.as_usize();
         match self {
@@ -590,7 +591,7 @@ impl PreparedChunkDimensions<'_> {
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
-enum PreparedChunkIndexV4 {
+enum CheckedChunkIndexV4 {
     SingleChunk {
         filtered: Option<FilteredSingleChunk>,
         address: StoredAddress,
@@ -612,7 +613,7 @@ enum PreparedChunkIndexV4 {
     },
 }
 
-impl PreparedChunkIndexV4 {
+impl CheckedChunkIndexV4 {
     fn write_into(self, writer: &mut SliceWriter<'_>, widths: FormatWidths) {
         let address = match self {
             Self::SingleChunk { filtered, address } => {

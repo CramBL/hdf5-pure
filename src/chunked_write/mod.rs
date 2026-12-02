@@ -18,8 +18,8 @@ use hdf5_pure_format::__private::FILTER_PIPELINE_VERSION_TWO;
 use hdf5_pure_format::__private::FIXED_ARRAY_PAGE_BITS;
 use hdf5_pure_format::__private::FilteredSingleChunk;
 use hdf5_pure_format::__private::IndexSlots;
-use hdf5_pure_format::__private::PreparedDataLayout;
 use hdf5_pure_format::__private::SlotOccupancy;
+use hdf5_pure_format::__private::write;
 
 use crate::DeflateLevel;
 use crate::FillTime;
@@ -787,7 +787,7 @@ impl ChunkIndexKind {
     /// # Errors
     ///
     /// Returns [`FormatError::Internal`] if a single-chunk layout has no chunk or `element_size`
-    /// exceeds [`u32::MAX`]. Propagates errors from [`PreparedDataLayout::chunked`].
+    /// exceeds [`u32::MAX`]. Propagates errors from [`write::DataLayout::chunked`].
     ///
     /// [spec]: https://support.hdfgroup.org/documentation/hdf5/latest/_f_m_t4.html#subsubsec_fmt4_dataobject_hdr_msg_layout
     pub(crate) fn prepare_layout<'a>(
@@ -799,10 +799,10 @@ impl ChunkIndexKind {
         chunks: &[ChunkRecord],
         index_address: Option<StoredAddress>,
         has_filters: bool,
-    ) -> Result<PreparedDataLayout<'a>, FormatError> {
+    ) -> Result<write::DataLayout<'a>, FormatError> {
         let index = self.chunk_index_v4(widths, chunks, index_address, has_filters)?;
         let element_size = chunk_element_size_u32(element_size)?;
-        PreparedDataLayout::chunked(flags, chunk_dims, element_size, index, widths)
+        write::DataLayout::chunked(flags, chunk_dims, element_size, index, widths)
     }
 
     /// Builds a [`ChunkedLayout`] for this index type and allocation state.
@@ -879,8 +879,8 @@ fn chunk_element_size_u32(element_size: NonZeroUsize) -> Result<u32, FormatError
 /// A checked version 4 chunked Data Layout message whose chunk dimensions may be borrowed or
 /// owned.
 ///
-/// The constructor checks all fields with [`PreparedDataLayout::chunked`], so
-/// [`Self::as_prepared`] returns a [`PreparedDataLayout`] without allocating.
+/// The constructor checks all fields with [`write::DataLayout::chunked`], so
+/// [`Self::as_prepared`] returns a [`write::DataLayout`] without allocating.
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub(crate) struct ChunkedLayout<'a> {
     flags: ChunkedLayoutFlags,
@@ -898,7 +898,7 @@ impl<'a> ChunkedLayout<'a> {
         index: ChunkIndexV4,
         widths: FormatWidths,
     ) -> Result<Self, FormatError> {
-        let _ = PreparedDataLayout::chunked(flags, &chunk_dims, element_size, index, widths)?;
+        let _ = write::DataLayout::chunked(flags, &chunk_dims, element_size, index, widths)?;
         Ok(Self {
             flags,
             chunk_dims,
@@ -908,9 +908,9 @@ impl<'a> ChunkedLayout<'a> {
         })
     }
 
-    /// Returns a [`PreparedDataLayout`] borrowing this layout's chunk dimensions.
-    pub(crate) fn as_prepared(&self) -> PreparedDataLayout<'_> {
-        PreparedDataLayout::chunked(
+    /// Returns a [`write::DataLayout`] borrowing this layout's chunk dimensions.
+    pub(crate) fn as_prepared(&self) -> write::DataLayout<'_> {
+        write::DataLayout::chunked(
             self.flags,
             &self.chunk_dims,
             self.element_size,
@@ -2669,7 +2669,7 @@ pub(crate) struct VerbatimLayout {
 /// exclusive end exceeds [`u64::MAX`]. The region includes the chunk bytes and their index.
 /// Returns [`FormatError::ValueTooLargeForRepresentation`] if a chunk dimension does not fit
 /// [`u32`]. Returns the errors of [`plan_index_slots`] and [`IndexSlots::new`] for the index, and
-/// of [`PreparedDataLayout::chunked`] for the layout message.
+/// of [`write::DataLayout::chunked`] for the layout message.
 pub(crate) fn plan_chunked_data_verbatim(
     widths: FormatWidths,
     meta: &[ChunkMeta],

@@ -7,7 +7,7 @@ use hdf5_pure_format::__private::{
     BorrowedBody, ChunkIndexV4, ChunkedLayoutFlags, DataLayout, Dataspace, DataspaceRecord,
     DataspaceType, EA_CLIENT_ID_UNFILTERED, ExtensibleArrayBlockWriter,
     ExtensibleArrayCreationParameters, FilteredSingleChunk, FormatWidths, FractalHeapHeader,
-    LayoutVersion, LinkMessage, LinkTarget, MessageRecordLayout, PreparedDataLayout,
+    LayoutVersion, LinkMessage, LinkTarget, MessageRecordLayout,
 };
 use rstest::rstest;
 use test_util::bytes::push_uint;
@@ -457,7 +457,7 @@ fn contiguous_layout_fields_use_independent_widths(
     expected.extend_from_slice(&size.to_le_bytes()[..usize::from(lengths.get())]);
     let widths = FormatWidths { offsets, lengths };
     assert_eq!(
-        PreparedDataLayout::contiguous(
+        format::write::DataLayout::contiguous(
             LayoutVersion::Four,
             Some(StoredAddress::new(address)),
             size,
@@ -491,7 +491,7 @@ fn contiguous_layout_rejects_unrepresentable_fields(
     #[case] expected: FormatError,
 ) {
     assert_eq!(
-        PreparedDataLayout::contiguous(
+        format::write::DataLayout::contiguous(
             LayoutVersion::Four,
             Some(StoredAddress::new(address)),
             size,
@@ -515,7 +515,7 @@ fn unallocated_contiguous_layouts_encode_the_selected_undefined_address(
     expected.resize(expected.len() + usize::from(lengths.get()), 0);
     let widths = FormatWidths { offsets, lengths };
     assert_eq!(
-        PreparedDataLayout::contiguous(LayoutVersion::Four, None, 0, widths)
+        format::write::DataLayout::contiguous(LayoutVersion::Four, None, 0, widths)
             .unwrap()
             .to_bytes(),
         expected,
@@ -539,7 +539,7 @@ fn filtered_single_chunk_layouts_reject_unrepresentable_sizes(
     #[case] filtered_size: u64,
 ) {
     assert_eq!(
-        PreparedDataLayout::chunked(
+        format::write::DataLayout::chunked(
             ChunkedLayoutFlags::NONE,
             &[4],
             4,

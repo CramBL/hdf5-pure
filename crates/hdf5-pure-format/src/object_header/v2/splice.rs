@@ -318,7 +318,7 @@ mod tests {
 
     use super::*;
     use crate::codec::Sealed;
-    use crate::data_layout::{LayoutVersion, PreparedDataLayout};
+    use crate::data_layout::{LayoutVersion, write};
     use crate::error::OBJECT_HEADER_MESSAGE_MAX;
 
     #[rstest]
@@ -543,7 +543,7 @@ mod tests {
             .unwrap()
             .unwrap();
         let replacement =
-            PreparedDataLayout::compact(LayoutVersion::Four, &[0x11, 0x22, 0x33]).unwrap();
+            write::DataLayout::compact(LayoutVersion::Four, &[0x11, 0x22, 0x33]).unwrap();
 
         let replaced = splice
             .replace_typed_record(MessageFlags::NONE, 0, &replacement)
@@ -563,7 +563,7 @@ mod tests {
         let splice = RecordSplice::first(TRACKED, &source, MessageType::DATASPACE)
             .unwrap()
             .unwrap();
-        let replacement = PreparedDataLayout::compact(LayoutVersion::Four, &[0x11]).unwrap();
+        let replacement = write::DataLayout::compact(LayoutVersion::Four, &[0x11]).unwrap();
 
         assert_eq!(
             splice.replace_typed_record(MessageFlags::NONE, 0, &replacement),

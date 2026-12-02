@@ -1,1 +1,5 @@
 //! Owned wire-faithful decoded HDF5 structures.
+
+pub use crate::data_layout::read::ChunkIndexParameters;
+pub use crate::data_layout::read::ChunkedLayout;
+pub use crate::data_layout::read::DataLayout;

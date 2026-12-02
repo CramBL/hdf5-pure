@@ -18,9 +18,9 @@ use hdf5_pure_format::__private::DataspaceRecord;
 use hdf5_pure_format::__private::DecodedDatatype;
 use hdf5_pure_format::__private::IndexSlots;
 use hdf5_pure_format::__private::LayoutVersion;
-use hdf5_pure_format::__private::PreparedDataLayout;
 use hdf5_pure_format::__private::PreparedLink;
 use hdf5_pure_format::__private::SlotOccupancy;
+use hdf5_pure_format::__private::write;
 use hdf5_pure_format::__private::{DenseAttrFixup, PreparedDenseAttrs};
 use hdf5_pure_space::__private::AllocationClass;
 use hdf5_pure_space::__private::PageType;
@@ -829,7 +829,7 @@ impl WriteEngine {
             } => {
                 let raw = self.resolve_overwrite_bytes(overwrites.take(bytes))?;
                 let new_data_addr = self.alloc_or_append_typed(&raw, AllocationClass::Raw)?;
-                let layout = PreparedDataLayout::contiguous(
+                let layout = write::DataLayout::contiguous(
                     version,
                     Some(base.relative(PhysicalAddress::new(new_data_addr))?),
                     raw.len() as u64,
@@ -2197,7 +2197,7 @@ pub(super) fn flatten_dataset(
     }
 
     if !chunk_options.is_chunked() && maxshape.is_none() {
-        PreparedDataLayout::contiguous(
+        write::DataLayout::contiguous(
             LayoutVersion::Three,
             Some(StoredAddress::new(0)),
             extent,
@@ -2278,7 +2278,7 @@ pub(super) fn flatten_dataset(
 /// encoding the replacement record fails.
 pub(super) fn replace_layout_message(
     region: &OhRegion,
-    layout: PreparedDataLayout<'_>,
+    layout: write::DataLayout<'_>,
 ) -> Result<OhRegion, Error> {
     let splice = region
         .splice_first(MessageType::DATA_LAYOUT)?

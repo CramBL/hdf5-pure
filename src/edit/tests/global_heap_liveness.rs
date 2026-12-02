@@ -308,7 +308,7 @@ fn a_chunk_that_cannot_be_read_or_decoded_is_incomplete(
         }],
     )
     .unwrap();
-    let layout = format::PreparedDataLayout::chunked(
+    let layout = format::write::DataLayout::chunked(
         format::ChunkedLayoutFlags::NONE,
         &[2],
         global_heap_fixture::REFERENCE_SIZE as u32,
