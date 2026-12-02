@@ -74,6 +74,12 @@ pub enum FormatError {
         /// The conflicting attribute's length width in bytes.
         actual_length_size: u8,
     },
+    /// The keys of a version 1 chunk B-tree node do not increase, so its children's ranges
+    /// cannot be told apart.
+    BTreeV1ChunkKeyOrder {
+        /// The address of the node.
+        address: u64,
+    },
     /// The number of supplied node addresses differs from the version 2 B-tree plan.
     BTreeV2NodeCount {
         /// The number of nodes in the plan.
@@ -2630,6 +2636,9 @@ impl fmt::Display for FormatError {
             }
             Self::InvalidFixedArrayVersion(v) => {
                 write!(f, "invalid fixed array version: {v}")
+            }
+            Self::BTreeV1ChunkKeyOrder { address } => {
+                write!(f, "chunk B-tree node at {address:#x} has keys out of order")
             }
             Self::BTreeV2NodeCount { expected, actual } => {
                 write!(
