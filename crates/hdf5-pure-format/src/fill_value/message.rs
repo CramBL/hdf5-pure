@@ -1,5 +1,3 @@
-//! Fill value message parsing and serialization.
-
 use alloc::vec;
 use alloc::vec::Vec;
 use core::error::Error;
