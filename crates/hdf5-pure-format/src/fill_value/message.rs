@@ -66,20 +66,6 @@ impl<'a> FillValueView<'a> {
         Self { fill_time, value }
     }
 
-    /// Parses a fill value message from its message type and payload bytes.
-    ///
-    /// For version 1, reads the eight-byte prefix before interpreting the allocation time,
-    /// fill time, or defined indicator.
-    ///
-    /// # Errors
-    ///
-    /// Returns [`FormatError::InvalidFillValueMessageType`] if `msg_type` is not a fill value
-    /// message type, [`FormatError::UnexpectedEof`] if `data` is truncated, or another
-    /// [`FormatError`] if the message contents are malformed.
-    pub fn parse(msg_type: MessageType, data: &'a [u8]) -> Result<Self, FormatError> {
-        Ok(Self::decode_prefix(data, msg_type)?.into_value())
-    }
-
     /// Returns the fill time policy stored in the message.
     pub const fn fill_time(&self) -> FillTime {
         self.fill_time
@@ -190,6 +176,16 @@ impl<'a> DecodePrefix<'a> for FillValueView<'a> {
     type Context = MessageType;
     type Error = FormatError;
 
+    /// Decodes a fill value message at the start of `input` according to `context`.
+    ///
+    /// For version 1, reads the eight-byte prefix before interpreting the allocation time,
+    /// fill time, or defined indicator.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`FormatError::InvalidFillValueMessageType`] if `context` is not a fill value
+    /// message type, [`FormatError::UnexpectedEof`] if `input` is truncated, or another
+    /// [`FormatError`] if the message contents are malformed.
     fn decode_prefix(input: &'a [u8], context: MessageType) -> Result<Parsed<Self>, FormatError> {
         let mut cursor = ByteCursor::new(input);
         let view = match context {
@@ -205,6 +201,12 @@ impl<'a> DecodeFrame<'a> for FillValueView<'a> {
     type Context = MessageType;
     type Error = FormatError;
 
+    /// Decodes a fill value message that occupies all of `frame`.
+    ///
+    /// # Errors
+    ///
+    /// Propagates the errors of [`Self::decode_prefix`], and returns
+    /// [`FormatError::TrailingMetadataBytes`] if bytes follow the message.
     fn decode_frame(frame: &'a [u8], context: MessageType) -> Result<Self, FormatError> {
         Ok(codec::decode_exact::<Self>(frame, context)?)
     }
@@ -264,27 +266,6 @@ impl FillValueMessage {
     }
 }
 
-/// Serializes a fill time policy and an optional fill value as a version 3 fill value message.
-///
-/// # Errors
-///
-/// Returns [`FillValueError::TooLarge`] if the fill value length exceeds [`u32::MAX`].
-pub fn serialize_fill_value_message_v3(
-    fill_time: FillTime,
-    fill: Option<&[u8]>,
-) -> Result<Vec<u8>, FillValueError> {
-    Ok(write::FillValue::new(fill_time, fill)?.to_bytes())
-}
-
-/// Serializes an optional fill value with the default fill time as a version 3 fill value message.
-///
-/// # Errors
-///
-/// Returns [`FillValueError::TooLarge`] if the fill value length exceeds [`u32::MAX`].
-pub fn fill_value_message_v3(fill: Option<&[u8]>) -> Result<Vec<u8>, FillValueError> {
-    Ok(write::FillValue::new(FillTime::IfSet, fill)?.to_bytes())
-}
-
 /// Returns `true` if the fill value message specifies that the fill value is written to storage.
 ///
 /// # Errors
@@ -295,21 +276,6 @@ pub fn fill_value_message_v3(fill: Option<&[u8]>) -> Result<Vec<u8>, FillValueEr
 pub fn fill_value_is_written(msg_type: MessageType, data: &[u8]) -> Result<bool, FormatError> {
     let view = FillValueView::decode_prefix(data, msg_type)?.into_value();
     Ok(!view.fill_time().is_never())
-}
-
-/// Parses a defined fill value from message bytes, returning `None` if no fill value is defined.
-///
-/// # Errors
-///
-/// Returns [`FormatError::InvalidFillValueMessageType`] if `msg_type` is not a fill value
-/// message type, [`FormatError::UnexpectedEof`] if `data` is truncated, or another
-/// [`FormatError`] if the message contents are malformed.
-pub fn parse_defined_fill_value(
-    msg_type: MessageType,
-    data: &[u8],
-) -> Result<Option<Vec<u8>>, FormatError> {
-    let view = FillValueView::decode_prefix(data, msg_type)?.into_value();
-    Ok(view.value().map(Vec::from))
 }
 
 /// The default flags byte for a version 3 fill value message with late allocation and write time if set.
@@ -347,12 +313,19 @@ mod tests {
 
     #[test]
     fn default_message_is_unchanged() {
-        assert_eq!(fill_value_message_v3(None).unwrap(), vec![3, 0x0a]);
+        assert_eq!(
+            write::FillValue::new(FillTime::IfSet, None)
+                .unwrap()
+                .to_bytes(),
+            vec![3, 0x0a]
+        );
     }
 
     #[test]
     fn defined_message_matches_reference_library_bytes() {
-        let msg = fill_value_message_v3(Some(&(-7i32).to_le_bytes())).unwrap();
+        let msg = write::FillValue::new(FillTime::IfSet, Some(&(-7i32).to_le_bytes()))
+            .unwrap()
+            .to_bytes();
         assert_eq!(msg, vec![3, 0x2a, 4, 0, 0, 0, 0xf9, 0xff, 0xff, 0xff]);
     }
 
@@ -368,10 +341,10 @@ mod tests {
         #[case] fill: Option<&[u8]>,
         #[case] expected: Vec<u8>,
     ) {
-        let msg = serialize_fill_value_message_v3(fill_time, fill).unwrap();
+        let msg = write::FillValue::new(fill_time, fill).unwrap().to_bytes();
         assert_eq!(msg, expected);
 
-        let view = FillValueView::parse(MessageType::FILL_VALUE, &msg).unwrap();
+        let view = FillValueView::decode_frame(&msg, MessageType::FILL_VALUE).unwrap();
         assert_eq!(view.fill_time(), fill_time);
         assert_eq!(view.value(), fill);
 
@@ -415,14 +388,10 @@ mod tests {
         #[case] expected_time: FillTime,
         #[case] expected_value: Option<&[u8]>,
     ) {
-        let view = FillValueView::parse(msg_type, bytes).unwrap();
+        let view = FillValueView::decode_frame(bytes, msg_type).unwrap();
         assert_eq!(view.fill_time(), expected_time);
         assert_eq!(view.value(), expected_value);
         assert!(!fill_value_is_written(msg_type, bytes).unwrap());
-        assert_eq!(
-            parse_defined_fill_value(msg_type, bytes).unwrap(),
-            expected_value.map(Vec::from)
-        );
     }
 
     #[rstest]
@@ -504,14 +473,10 @@ mod tests {
         #[case] expected_time: FillTime,
         #[case] expected_value: Option<&[u8]>,
     ) {
-        let view = FillValueView::parse(msg_type, bytes).unwrap();
+        let view = FillValueView::decode_frame(bytes, msg_type).unwrap();
         assert_eq!(view.fill_time(), expected_time);
         assert_eq!(view.value(), expected_value);
         assert!(fill_value_is_written(msg_type, bytes).unwrap());
-        assert_eq!(
-            parse_defined_fill_value(msg_type, bytes).unwrap(),
-            expected_value.map(Vec::from)
-        );
     }
 
     #[rstest]
@@ -520,14 +485,14 @@ mod tests {
     #[case::both_reserved_bits(&[3u8, 0xca], FormatError::InvalidFillValueFlags(0xca))]
     #[case::conflicting_value_flags(&[3u8, 0x3a], FormatError::InvalidFillValueFlags(0x3a))]
     fn v3_rejects_invalid_flags(#[case] bytes: &[u8], #[case] expected: FormatError) {
-        let err = FillValueView::parse(MessageType::FILL_VALUE, bytes).unwrap_err();
+        let err = FillValueView::decode_frame(bytes, MessageType::FILL_VALUE).unwrap_err();
         assert_eq!(err, expected);
     }
 
     #[test]
     fn v3_rejects_invalid_fill_time() {
         let bytes = [3u8, 0x0e];
-        let err = FillValueView::parse(MessageType::FILL_VALUE, &bytes).unwrap_err();
+        let err = FillValueView::decode_frame(&bytes, MessageType::FILL_VALUE).unwrap_err();
         assert_eq!(err, FormatError::InvalidFillTime(3));
     }
 
@@ -535,7 +500,7 @@ mod tests {
     #[case::v1_time_four(&[1u8, 4, 2, 0, 0, 0, 0, 0], FormatError::InvalidSpaceAllocationTime(4))]
     #[case::v2_time_five(&[2u8, 5, 2, 0], FormatError::InvalidSpaceAllocationTime(5))]
     fn rejects_invalid_space_allocation_time(#[case] bytes: &[u8], #[case] expected: FormatError) {
-        let err = FillValueView::parse(MessageType::FILL_VALUE, bytes).unwrap_err();
+        let err = FillValueView::decode_frame(bytes, MessageType::FILL_VALUE).unwrap_err();
         assert_eq!(err, expected);
     }
 
@@ -543,7 +508,7 @@ mod tests {
     #[case::v1_time_three(&[1u8, 2, 3, 0, 0, 0, 0, 0], FormatError::InvalidFillTime(3))]
     #[case::v2_time_nine(&[2u8, 2, 9, 0], FormatError::InvalidFillTime(9))]
     fn rejects_invalid_fill_time(#[case] bytes: &[u8], #[case] expected: FormatError) {
-        let err = FillValueView::parse(MessageType::FILL_VALUE, bytes).unwrap_err();
+        let err = FillValueView::decode_frame(bytes, MessageType::FILL_VALUE).unwrap_err();
         assert_eq!(err, expected);
     }
 
@@ -551,13 +516,14 @@ mod tests {
     #[case::v1_indicator_two(&[1u8, 2, 2, 2, 0, 0, 0, 0], FormatError::InvalidFillValueDefined(2))]
     #[case::v2_indicator_maximum(&[2u8, 2, 2, 255], FormatError::InvalidFillValueDefined(255))]
     fn rejects_invalid_defined_indicator(#[case] bytes: &[u8], #[case] expected: FormatError) {
-        let err = FillValueView::parse(MessageType::FILL_VALUE, bytes).unwrap_err();
+        let err = FillValueView::decode_frame(bytes, MessageType::FILL_VALUE).unwrap_err();
         assert_eq!(err, expected);
     }
 
     #[test]
-    fn parse_rejects_invalid_message_type() {
-        let err = FillValueView::parse(MessageType::from_u16(0x0001), &[0u8; 8]).unwrap_err();
+    fn decode_frame_rejects_invalid_message_type() {
+        let err =
+            FillValueView::decode_frame(&[0u8; 8], MessageType::from_u16(0x0001)).unwrap_err();
         assert_eq!(err, FormatError::InvalidFillValueMessageType(0x0001));
     }
 
@@ -566,7 +532,7 @@ mod tests {
     #[case::version_four(&[4u8, 0], FormatError::UnsupportedFillValueVersion(4))]
     #[case::maximum_version(&[255u8, 0], FormatError::UnsupportedFillValueVersion(255))]
     fn rejects_unsupported_version(#[case] bytes: &[u8], #[case] expected: FormatError) {
-        let err = FillValueView::parse(MessageType::FILL_VALUE, bytes).unwrap_err();
+        let err = FillValueView::decode_frame(bytes, MessageType::FILL_VALUE).unwrap_err();
         assert_eq!(err, expected);
     }
 
@@ -595,14 +561,10 @@ mod tests {
         #[case] bytes: &[u8],
         #[case] expected: FormatError,
     ) {
-        let err = FillValueView::parse(msg_type, bytes).unwrap_err();
+        let err = FillValueView::decode_frame(bytes, msg_type).unwrap_err();
         assert_eq!(err, expected);
         assert_eq!(
             fill_value_is_written(msg_type, bytes).unwrap_err(),
-            expected
-        );
-        assert_eq!(
-            parse_defined_fill_value(msg_type, bytes).unwrap_err(),
             expected
         );
     }
