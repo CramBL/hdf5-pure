@@ -22,7 +22,7 @@ use crate::address::StoredAddress;
 use crate::address::StoredAddressExt;
 use crate::convert::Narrow;
 use crate::error::FormatError;
-#[cfg(any(doc, test))]
+#[cfg(doc)]
 use crate::source::Source;
 use crate::source::StoredRead;
 
@@ -178,44 +178,11 @@ impl ChunkSpanReader {
 
 #[cfg(test)]
 mod tests {
-    use core::cell::Cell;
-
     use rstest::rstest;
 
     use super::*;
     use crate::source::BytesSource;
-
-    /// A source that records every read it serves.
-    struct CountingSource {
-        bytes: Vec<u8>,
-        reads: Cell<usize>,
-        bytes_read: Cell<usize>,
-        largest: Cell<usize>,
-    }
-
-    impl CountingSource {
-        fn new(len: usize) -> Self {
-            Self {
-                bytes: (0..len).map(|i| i as u8).collect(),
-                reads: Cell::new(0),
-                bytes_read: Cell::new(0),
-                largest: Cell::new(0),
-            }
-        }
-    }
-
-    impl Source for CountingSource {
-        fn len(&self) -> u64 {
-            self.bytes.len() as u64
-        }
-
-        fn read_at(&self, offset: u64, buf: &mut [u8]) -> Result<(), FormatError> {
-            self.reads.set(self.reads.get() + 1);
-            self.bytes_read.set(self.bytes_read.get() + buf.len());
-            self.largest.set(self.largest.get().max(buf.len()));
-            BytesSource::new(&self.bytes).read_at(offset, buf)
-        }
-    }
+    use crate::source::counting::CountingSource;
 
     /// `count` chunks of `size` bytes laid end to end from `start`.
     fn run(start: u64, size: u32, count: usize) -> Vec<(StoredAddress, u32)> {
