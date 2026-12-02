@@ -12,7 +12,7 @@ use hdf5_pure_format::__private::HugeObjectRecordContext;
 use hdf5_pure_format::__private::HugeObjectTrackerRecord;
 use hdf5_pure_format::__private::{
     AttributeMessage, Dataspace, DatatypeLocation, DenseAttrBlockKind, DenseAttrCreationOrder,
-    DenseAttrFixup, DenseAttrPlan, FormatWidths, PreparedDenseAttrs,
+    DenseAttrFixup, DenseAttrPlan, FormatWidths, write,
 };
 use hdf5_pure_format::{CharacterSet, Datatype, StringPadding};
 use rstest::rstest;
@@ -341,7 +341,7 @@ fn dense_attribute_placement_accepts_the_maximum_exclusive_end(
 #[case::managed(8)]
 #[case::huge(70_000)]
 fn finalized_payloads_use_the_prepared_placement(#[case] size: u32) {
-    let prepared = PreparedDenseAttrs::new(
+    let prepared = write::DenseAttrs::new(
         &[attribute(0, size)],
         DenseAttrCreationOrder::Untracked,
         [DenseAttrFixup::Payload { attribute: 0 }],
@@ -471,7 +471,7 @@ fn direct_huge_tracker_records_follow_addresses_in_an_independent_placement() {
     );
 }
 
-fn prepared(sizes: &[u32], creation: Option<bool>) -> PreparedDenseAttrs {
+fn prepared(sizes: &[u32], creation: Option<bool>) -> write::DenseAttrs {
     prepared_with_widths(
         FormatWidths {
             offsets: OffsetWidth::Eight,
@@ -486,8 +486,8 @@ fn prepared_with_widths(
     widths: FormatWidths,
     sizes: &[u32],
     creation: Option<bool>,
-) -> PreparedDenseAttrs {
-    PreparedDenseAttrs::with_widths(
+) -> write::DenseAttrs {
+    write::DenseAttrs::with_widths(
         widths,
         &sizes
             .iter()
@@ -507,7 +507,7 @@ fn prepared_with_widths(
     .unwrap()
 }
 
-fn finalize(prepared: PreparedDenseAttrs) -> DenseAttrPlan {
+fn finalize(prepared: write::DenseAttrs) -> DenseAttrPlan {
     prepared
         .finalize(
             |reference| panic!("unexpected reference {reference:?}"),

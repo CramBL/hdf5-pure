@@ -34,10 +34,10 @@ use hdf5_pure_format::__private::ModernSuperblockLayout;
 use hdf5_pure_format::__private::ObjectHeaderPrefix;
 use hdf5_pure_format::__private::ObjectReferenceCountMessage;
 use hdf5_pure_format::__private::OwnedLink;
+use hdf5_pure_format::__private::PreparedLink;
 use hdf5_pure_format::__private::PreparedSuperblock;
 use hdf5_pure_format::__private::ShareableMessageType;
 use hdf5_pure_format::__private::write::{self, HeaderMessage};
-use hdf5_pure_format::__private::{PreparedDenseAttrs, PreparedLink};
 use hdf5_pure_space::__private::AllocationClass;
 
 use self::preparation::{DsData, PreparedAttributes, PreparedDataset, VlPatch};
@@ -656,9 +656,9 @@ pub(crate) fn make_link(name: &str, addr: StoredAddress) -> LinkMessage {
 ///
 /// Returns [`FormatError::Internal`] if a prepared attribute is absent, a committed datatype is
 /// inline, or a payload changes length. Propagates address and reference-read errors from
-/// [`PreparedDenseAttrs::finalize`].
+/// [`write::DenseAttrs::finalize`].
 pub(crate) fn finalize_dense_attrs(
-    prepared: PreparedDenseAttrs,
+    prepared: write::DenseAttrs,
     attrs: &[AttributeMessage],
 ) -> Result<DenseAttrPlan, FormatError> {
     let attribute = |index: usize| {
@@ -739,7 +739,7 @@ fn select_attribute_storage(
 
 /// The provisional heap address used to size object headers.
 ///
-/// The writer sizes headers with [`PreparedDenseAttrs::attribute_info_for_heap`] before reserving
+/// The writer sizes headers with [`write::DenseAttrs::attribute_info_for_heap`] before reserving
 /// their space. The message length is independent of the chosen heap address.
 const DUMMY_DENSE_BASE: StoredAddress = StoredAddress::ZERO;
 
@@ -1557,14 +1557,14 @@ impl FileWriter {
         ///
         /// # Errors
         ///
-        /// Propagates errors from [`PreparedDenseAttrs::with_widths`].
+        /// Propagates errors from [`write::DenseAttrs::with_widths`].
         fn prepare_dense(
             widths: FormatWidths,
             attrs: &[AttributeMessage],
             dense: bool,
             patches: &[VlPatch],
             payload: Option<usize>,
-        ) -> Result<Option<PreparedDenseAttrs>, FormatError> {
+        ) -> Result<Option<write::DenseAttrs>, FormatError> {
             if !dense {
                 return Ok(None);
             }
@@ -1579,13 +1579,8 @@ impl FileWriter {
                         .then_some(DenseAttrFixup::CommittedDatatype { attribute })
                 }))
                 .chain(payload.map(|attribute| DenseAttrFixup::Payload { attribute }));
-            PreparedDenseAttrs::with_widths(
-                widths,
-                attrs,
-                DenseAttrCreationOrder::Untracked,
-                fixups,
-            )
-            .map(Some)
+            write::DenseAttrs::with_widths(widths, attrs, DenseAttrCreationOrder::Untracked, fixups)
+                .map(Some)
         }
         let root_dense_plan = prepare_dense(widths, &root_attrs, root_dense, &vl_root, None)?;
         let group_dense_plans = groups
@@ -1739,9 +1734,9 @@ impl FileWriter {
 
         /// Prepared dense storage paired with its reserved file address for each object.
         struct DenseReservations {
-            root: Option<(StoredAddress, PreparedDenseAttrs)>,
-            groups: Vec<Option<(StoredAddress, PreparedDenseAttrs)>>,
-            datasets: Vec<Option<(StoredAddress, PreparedDenseAttrs)>>,
+            root: Option<(StoredAddress, write::DenseAttrs)>,
+            groups: Vec<Option<(StoredAddress, write::DenseAttrs)>>,
+            datasets: Vec<Option<(StoredAddress, write::DenseAttrs)>>,
         }
 
         /// File addresses of the emitted dense heaps, in object order.
@@ -1791,7 +1786,7 @@ impl FileWriter {
                 }
                 fn one(
                     attrs: &[AttributeMessage],
-                    span: Option<(StoredAddress, PreparedDenseAttrs)>,
+                    span: Option<(StoredAddress, write::DenseAttrs)>,
                 ) -> Result<Option<DenseEmission>, FormatError> {
                     match span {
                         Some((address, prepared)) => {
@@ -1974,7 +1969,7 @@ impl FileWriter {
         }
         let reserve = |allocation: &mut FileAllocation,
                        header: ByteLength,
-                       dense: Option<PreparedDenseAttrs>,
+                       dense: Option<write::DenseAttrs>,
                        links: Option<ByteLength>|
          -> Result<_, FormatError> {
             let layout::ObjectAllocation {

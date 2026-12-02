@@ -1587,16 +1587,16 @@ fn dense_attribute_preparation_accepts_managed_and_huge_messages() {
         })
         .sum();
     assert!(total > 2_000_000, "expected a multi-megabyte set");
-    PreparedDenseAttrs::new(&many, DenseAttrCreationOrder::Untracked, []).unwrap();
+    write::DenseAttrs::new(&many, DenseAttrCreationOrder::Untracked, []).unwrap();
 
     let at_limit = vec![dense_attr_of_size("edge", DENSE_ATTR_MAX_MANAGED_OBJECT)];
-    PreparedDenseAttrs::new(&at_limit, DenseAttrCreationOrder::Untracked, []).unwrap();
+    write::DenseAttrs::new(&at_limit, DenseAttrCreationOrder::Untracked, []).unwrap();
 
     let past = vec![dense_attr_of_size(
         "edge",
         DENSE_ATTR_MAX_MANAGED_OBJECT + 1,
     )];
-    PreparedDenseAttrs::new(&past, DenseAttrCreationOrder::Untracked, []).unwrap();
+    write::DenseAttrs::new(&past, DenseAttrCreationOrder::Untracked, []).unwrap();
     assert_eq!(
         huge_object_count(
             &dense_attribute_write::build_dense_attrs(
