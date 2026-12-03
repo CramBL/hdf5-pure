@@ -259,9 +259,9 @@ fn aggregated_creation_streams_final_addresses(
         }
         3 => {
             let first = userblock
-                + hdf5_pure_format::__private::serialize_superblock(file.superblock())
+                + hdf5_pure_format::__private::write::Superblock::new(file.superblock())
                     .unwrap()
-                    .len() as u64
+                    .encoded_size() as u64
                 + hdf5_pure_space::__private::AGGREGATE_BLOCK_SIZE;
             assert_eq!(
                 file.dataset("first").unwrap().layout().unwrap(),

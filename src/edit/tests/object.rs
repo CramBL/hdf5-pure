@@ -1731,7 +1731,9 @@ fn edit_session_reports_root_address_overflow_when_resolving_a_path() {
         "userblock file must have base == UB"
     );
     sb.root_group_address = StoredAddress::new(u64::MAX - 1);
-    let bytes = hdf5_pure_format::__private::serialize_superblock(&sb).unwrap();
+    let bytes = hdf5_pure_format::__private::write::Superblock::new(&sb)
+        .unwrap()
+        .to_bytes();
     data[off..off + bytes.len()].copy_from_slice(&bytes);
     std::fs::write(&path, &data).unwrap();
 

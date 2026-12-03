@@ -566,7 +566,9 @@ fn strict_persisted_open_rejects_a_truncated_logical_file(
     let mut bytes = std::fs::read(&path).unwrap();
     let actual_len = u64::try_from(bytes.len()).unwrap();
     superblock.eof_address = actual_len + 64;
-    let encoded = format::serialize_superblock(&superblock).unwrap();
+    let encoded = format::write::Superblock::new(&superblock)
+        .unwrap()
+        .to_bytes();
     bytes[..encoded.len()].copy_from_slice(&encoded);
     std::fs::write(&path, &bytes).unwrap();
     let error = File::open_rw_with_options(

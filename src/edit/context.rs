@@ -1,7 +1,5 @@
 //! File-format state for an editing session.
 
-use alloc::vec::Vec;
-
 use hdf5_pure_core::__private::FileRange;
 use hdf5_pure_core::PhysicalAddress;
 use hdf5_pure_format::__private::write;
@@ -205,10 +203,12 @@ impl ProposedSuperblock {
     ///
     /// Returns [`Error::Format`] if the superblock cannot be encoded.
     pub(super) fn encode(self) -> Result<SuperblockPublication, Error> {
-        let bytes = hdf5_pure_format::__private::serialize_superblock(&self.superblock)?;
+        let mut bytes = [0; write::Superblock::MAX_ENCODED_SIZE];
+        let len = write::Superblock::new(&self.superblock)?.write_into(&mut bytes)?;
         Ok(SuperblockPublication {
             proposed: self,
             bytes,
+            len,
         })
     }
 }
@@ -216,7 +216,8 @@ impl ProposedSuperblock {
 /// A checked superblock paired with its serialized bytes.
 pub(super) struct SuperblockPublication {
     proposed: ProposedSuperblock,
-    bytes: Vec<u8>,
+    bytes: [u8; write::Superblock::MAX_ENCODED_SIZE],
+    len: usize,
 }
 
 impl SuperblockPublication {
@@ -227,7 +228,7 @@ impl SuperblockPublication {
 
     /// Returns the complete serialized superblock for a publication write.
     pub(super) fn bytes(&self) -> &[u8] {
-        &self.bytes
+        &self.bytes[..self.len]
     }
 }
 
@@ -475,7 +476,9 @@ mod tests {
         if extension {
             recovered.superblock_extension_address = Some(StoredAddress::new(256));
         }
-        let published = hdf5_pure_format::__private::serialize_superblock(&recovered).unwrap();
+        let published = hdf5_pure_format::__private::write::Superblock::new(&recovered)
+            .unwrap()
+            .to_bytes();
         let result = context.recover(&published);
         assert_eq!(context.superblock(), &before);
         if base.is_some()

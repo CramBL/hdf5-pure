@@ -107,7 +107,9 @@ fn strict_persisted_recovery_retains_complete_metadata_allocations() {
     bytes[header_at + header_length - 12..header_at + header_length - 4]
         .copy_from_slice(&capacity.to_le_bytes());
     test_util::checksum::restamp(&mut bytes, header_at, header_length);
-    let encoded = format::serialize_superblock(&superblock).unwrap();
+    let encoded = format::write::Superblock::new(&superblock)
+        .unwrap()
+        .to_bytes();
     bytes[..encoded.len()].copy_from_slice(&encoded);
     std::fs::write(&path, &bytes).unwrap();
     let mut expected: Vec<_> = edit::object_header::read_oh_chunks(
@@ -2531,7 +2533,9 @@ fn prepend_userblock(path: &Path, len: u64) {
         .superblock;
     superblock.base_address = BaseAddress::new(len);
     superblock.eof_address += len;
-    let rewritten = format::serialize_superblock(&superblock).unwrap();
+    let rewritten = format::write::Superblock::new(&superblock)
+        .unwrap()
+        .to_bytes();
     let prefix = usize::try_from(len).unwrap();
     let mut bytes = vec![0; prefix];
     bytes.extend_from_slice(&original);

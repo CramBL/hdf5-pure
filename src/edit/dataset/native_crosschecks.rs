@@ -259,7 +259,9 @@ fn append_native_dataset(widths: FormatWidths, index_case: IndexCase, filtered: 
     let mut block = located.superblock;
     block.root_group_address = append_checked(&mut bytes, widths, addresses, &header);
     block.eof_address = u64::try_from(bytes.len()).unwrap();
-    let encoded = hdf5_pure_format::__private::serialize_superblock(&block).unwrap();
+    let encoded = hdf5_pure_format::__private::write::Superblock::new(&block)
+        .unwrap()
+        .to_bytes();
     bytes[512..512 + encoded.len()].copy_from_slice(&encoded);
     std::fs::write(&path, &bytes).unwrap();
     {
@@ -520,7 +522,9 @@ fn staged_variable_length_storage_is_native_readable_at_independent_widths(
     let mut block = located.superblock;
     block.root_group_address = append_checked(&mut bytes, widths, addresses, &root_header);
     block.eof_address = u64::try_from(bytes.len()).unwrap();
-    let encoded = hdf5_pure_format::__private::serialize_superblock(&block).unwrap();
+    let encoded = hdf5_pure_format::__private::write::Superblock::new(&block)
+        .unwrap()
+        .to_bytes();
     bytes[512..512 + encoded.len()].copy_from_slice(&encoded);
     std::fs::write(&path, &bytes).unwrap();
     assert_eq!(

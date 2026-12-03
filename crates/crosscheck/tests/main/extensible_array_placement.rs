@@ -355,7 +355,9 @@ fn replace_index(
         assert_eq!(emission.write_into(destination).unwrap(), destination.len());
     }
     layout.set_index(&mut image, &placement);
-    let encoded = format::serialize_superblock(&superblock).unwrap();
+    let encoded = format::write::Superblock::new(&superblock)
+        .unwrap()
+        .to_bytes();
     let at = usize::try_from(userblock).unwrap();
     image[at..at + encoded.len()].copy_from_slice(&encoded);
     let source = FileRegion::new(

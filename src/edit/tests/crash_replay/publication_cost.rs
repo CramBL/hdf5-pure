@@ -66,9 +66,9 @@ impl PublicationCost {
         let superblock = FileRange::new(
             PhysicalAddress::new(0),
             u64::try_from(
-                format::serialize_superblock(&located.superblock)
+                format::write::Superblock::new(&located.superblock)
                     .unwrap()
-                    .len(),
+                    .encoded_size(),
             )
             .unwrap(),
         )

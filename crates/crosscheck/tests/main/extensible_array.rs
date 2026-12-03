@@ -97,7 +97,9 @@ fn pure_initialization_supports_native_first_writes(
         layout[address_at..address_at + 8].copy_from_slice(&address.get().to_le_bytes());
     });
     superblock.eof_address = u64::try_from(image.len()).unwrap();
-    let encoded = hdf5_pure_format::__private::serialize_superblock(&superblock).unwrap();
+    let encoded = hdf5_pure_format::__private::write::Superblock::new(&superblock)
+        .unwrap()
+        .to_bytes();
     image[..encoded.len()].copy_from_slice(&encoded);
     std::fs::write(&path, &image).unwrap();
     {

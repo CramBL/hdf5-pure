@@ -994,7 +994,9 @@ fn track_dense_root(path: &Path, indexed: bool) {
     superblock.root_group_address = StoredAddress::new(u64::try_from(bytes.len()).unwrap());
     bytes.extend_from_slice(&header);
     superblock.eof_address = u64::try_from(bytes.len()).unwrap();
-    let header = hdf5_pure_format::__private::serialize_superblock(&superblock).unwrap();
+    let header = hdf5_pure_format::__private::write::Superblock::new(&superblock)
+        .unwrap()
+        .to_bytes();
     bytes[..header.len()].copy_from_slice(&header);
     std::fs::write(path, bytes).unwrap();
 }

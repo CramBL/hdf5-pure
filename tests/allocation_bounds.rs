@@ -98,17 +98,17 @@ fn superblock_preparation_and_stack_encoding_allocate_nothing() {
     let widths = FormatWidths::from_sizes(2, 8).unwrap();
     let ((bytes, written), measured) = allocation::measure("superblock_stack_encoding", || {
         let layout = ModernSuperblockLayout::new(widths);
-        let prepared = layout
-            .prepare(
-                SuperblockStatus::Three(0x80),
-                BaseAddress::new(512),
-                Some(StoredAddress::new(64)),
-                PhysicalAddress::new(4096),
-                StoredAddress::new(96),
-            )
-            .unwrap();
+        let superblock = write::Superblock::from_fields(
+            layout,
+            SuperblockStatus::Three(0x80),
+            BaseAddress::new(512),
+            Some(StoredAddress::new(64)),
+            PhysicalAddress::new(4096),
+            StoredAddress::new(96),
+        )
+        .unwrap();
         let mut bytes = [0xa5; write::Superblock::MAX_ENCODED_SIZE];
-        let written = prepared.write_into(&mut bytes).unwrap();
+        let written = superblock.write_into(&mut bytes).unwrap();
         (bytes, written)
     });
     assert_eq!(measured.blocks, 0, "{measured}");
@@ -3212,7 +3212,7 @@ fn pad_page_extension(path: &Path, chunks: usize) -> u64 {
         bytes.extend_from_slice(&piece);
     }
     bytes.resize(end, 0);
-    let encoded = hdf5_pure_format::__private::serialize_superblock(&superblock).unwrap();
+    let encoded = write::Superblock::new(&superblock).unwrap().to_bytes();
     bytes[..encoded.len()].copy_from_slice(&encoded);
     std::fs::write(path, bytes).unwrap();
     u64::try_from(capacity).unwrap()

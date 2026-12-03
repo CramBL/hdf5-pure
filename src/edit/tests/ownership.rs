@@ -99,9 +99,9 @@ fn default_creation_leaves_only_unused_metadata_spare_unclassified(
         ownership.unclassified_space,
         [(metadata_end, data.start - metadata_end)]
     );
-    let superblock_len = format::serialize_superblock(engine.superblock())
+    let superblock_len = format::write::Superblock::new(engine.superblock())
         .unwrap()
-        .len() as u64;
+        .encoded_size() as u64;
     assert_eq!(
         data.start,
         userblock + superblock_len + AGGREGATE_BLOCK_SIZE

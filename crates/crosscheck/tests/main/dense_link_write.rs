@@ -162,7 +162,9 @@ fn libhdf5_reads_planned_dense_links_and_creation_indexes(
     bytes.extend_from_slice(&writer.serialize().unwrap());
     superblock.root_group_address = StoredAddress::new(new_root);
     superblock.eof_address = bytes.len() as u64;
-    let encoded = format::serialize_superblock(&superblock).unwrap();
+    let encoded = format::write::Superblock::new(&superblock)
+        .unwrap()
+        .to_bytes();
     let at = usize::try_from(userblock).unwrap();
     bytes[at..at + encoded.len()].copy_from_slice(&encoded);
     std::fs::write(&path, bytes).unwrap();
@@ -423,7 +425,9 @@ fn libhdf5_reads_independently_placed_btree_nodes(
     }
     bytes[at..at + emitted_header.len()].copy_from_slice(&emitted_header);
     superblock.eof_address = bytes.len() as u64;
-    let encoded = format::serialize_superblock(&superblock).unwrap();
+    let encoded = format::write::Superblock::new(&superblock)
+        .unwrap()
+        .to_bytes();
     let start = usize::try_from(userblock).unwrap();
     bytes[start..start + encoded.len()].copy_from_slice(&encoded);
     std::fs::write(&path, bytes).unwrap();

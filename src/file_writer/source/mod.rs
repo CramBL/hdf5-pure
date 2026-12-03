@@ -805,7 +805,8 @@ impl<S: ObjectSource> Plan<S> {
             end,
         } = &self;
         let eof = BaseAddress::ZERO.resolve(*end)?;
-        let superblock = SUPERBLOCK_LAYOUT.prepare(
+        let superblock = write::Superblock::from_fields(
+            SUPERBLOCK_LAYOUT,
             super::superblock_status(*libver),
             BaseAddress::ZERO,
             extension.as_ref().map(|(span, _)| span.address),

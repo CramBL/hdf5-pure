@@ -871,9 +871,9 @@ impl Observation {
             AllocationKind::Index,
             0,
             u64::try_from(
-                format::serialize_superblock(context.superblock())
+                format::write::Superblock::new(context.superblock())
                     .unwrap()
-                    .len(),
+                    .encoded_size(),
             )
             .unwrap(),
         ));
@@ -1303,7 +1303,9 @@ fn replace_free_sections(original: &[u8], coverage: &Coverage) -> Vec<u8> {
         .to_bytes();
     extents::replace_space_info(&mut bytes, &context, extension, &encoded);
     superblock.eof_address = u64::try_from(bytes.len()).unwrap();
-    let encoded = format::serialize_superblock(&superblock).unwrap();
+    let encoded = format::write::Superblock::new(&superblock)
+        .unwrap()
+        .to_bytes();
     bytes[..encoded.len()].copy_from_slice(&encoded);
     bytes
 }
