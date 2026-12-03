@@ -98,7 +98,7 @@ impl SymbolTableMessage {
         output: &mut [u8],
         offset_width: OffsetWidth,
     ) -> Result<usize, FormatError> {
-        Ok(PreparedSymbolTable::new(self, offset_width)?.encode_into(output)?)
+        Ok(SymbolTableEncoder::new(self, offset_width)?.encode_into(output)?)
     }
 
     /// Reads the B-tree and local heap addresses in wire order.
@@ -174,16 +174,16 @@ impl DecodeFrame<'_> for SymbolTableMessage {
 
 impl Sealed for SymbolTableMessage {}
 
-/// A borrowed message whose stored addresses fit the selected width.
+/// An encoder for a borrowed [`SymbolTableMessage`] whose stored addresses fit the selected width.
 ///
 /// The encoder reads the checked addresses through an immutable borrow.
 /// A caller can encode the borrowed message repeatedly.
-struct PreparedSymbolTable<'a> {
+struct SymbolTableEncoder<'a> {
     message: &'a SymbolTableMessage,
     offsets: OffsetWidth,
 }
 
-impl<'a> PreparedSymbolTable<'a> {
+impl<'a> SymbolTableEncoder<'a> {
     /// Borrows a message after checking both addresses against `offsets`.
     ///
     /// # Errors
@@ -208,7 +208,7 @@ impl<'a> PreparedSymbolTable<'a> {
     }
 }
 
-impl Encode for PreparedSymbolTable<'_> {
+impl Encode for SymbolTableEncoder<'_> {
     type Error = UnexpectedEof;
 
     /// Returns twice the retained address width.
@@ -234,7 +234,7 @@ impl Encode for PreparedSymbolTable<'_> {
         } = *message;
         #[expect(
             clippy::cast_possible_truncation,
-            reason = "both addresses fit the width retained by the prepared message"
+            reason = "both addresses fit the width retained by the encoder"
         )]
         match offsets {
             OffsetWidth::Two => {
@@ -266,7 +266,7 @@ impl Encode for PreparedSymbolTable<'_> {
     }
 }
 
-impl Sealed for PreparedSymbolTable<'_> {}
+impl Sealed for SymbolTableEncoder<'_> {}
 
 /// The address of a symbol table node, from a leaf of a group's version 1 B-tree.
 ///
@@ -507,7 +507,7 @@ mod tests {
     #[case::two(OffsetWidth::Two, &[0x34, 0x12, 0xff, 0xff])]
     #[case::four(OffsetWidth::Four, &[0x34, 0x12, 0, 0, 0xff, 0xff, 0xff, 0xff])]
     #[case::eight(OffsetWidth::Eight, &[0x34, 0x12, 0, 0, 0, 0, 0, 0, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff])]
-    fn prepared_symbol_tables_encode_after_failure_and_repeated_success(
+    fn symbol_table_encoder_encodes_after_failure_and_repeated_success(
         #[case] offsets: OffsetWidth,
         #[case] expected: &[u8],
     ) {
@@ -515,12 +515,12 @@ mod tests {
             btree_address: StoredAddress::new(0x1234),
             local_heap_address: StoredAddress::undefined(offsets),
         };
-        let prepared = PreparedSymbolTable::new(&message, offsets).unwrap();
-        let length = prepared.encoded_len();
+        let encoder = SymbolTableEncoder::new(&message, offsets).unwrap();
+        let length = encoder.encoded_len();
         assert_eq!(length, expected.len());
         let mut output = [0xab; 18];
         assert_eq!(
-            prepared.encode_into(&mut output[1..length]).unwrap_err(),
+            encoder.encode_into(&mut output[1..length]).unwrap_err(),
             UnexpectedEof {
                 expected: expected.len(),
                 available: length - 1,
@@ -528,7 +528,7 @@ mod tests {
         );
         assert_eq!(output, [0xab; 18]);
         assert_eq!(
-            prepared.encode_into(&mut output[1..]).unwrap(),
+            encoder.encode_into(&mut output[1..]).unwrap(),
             expected.len()
         );
         let mut expected_output = [0xab; 18];
@@ -536,7 +536,7 @@ mod tests {
         assert_eq!(output, expected_output);
         let mut repeated_output = [0xcd; 18];
         assert_eq!(
-            prepared.encode_into(&mut repeated_output[1..]).unwrap(),
+            encoder.encode_into(&mut repeated_output[1..]).unwrap(),
             expected.len(),
         );
         let mut repeated_expected = [0xcd; 18];
