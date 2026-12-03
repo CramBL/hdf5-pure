@@ -3044,10 +3044,10 @@ fn file_space_extension_oh(
     // The flags libhdf5 writes for this message (`H5Fsuper.c`,
     // HDF5 2.2.0). Neither must-understand bit is among them, so an older reader
     // still opens the file.
-    oh.append_raw_message_with_flags(
-        MessageType::FILE_SPACE_INFO,
-        &hdf5_pure_format::__private::serialize_file_space_info_v1(widths, info)?,
+    oh.append_message(
+        write::FileSpaceInfo::new(widths, info)?,
         MessageFlags::FORBID_SHARING | MessageFlags::MARK_IF_UNKNOWN,
+        0,
     )?;
     oh.serialize()
 }
