@@ -48,5 +48,6 @@ mod record_body;
 mod shared_reference;
 mod superblock;
 mod symbol_table_message;
+mod symbol_table_node;
 mod variable_length_descriptor;
 mod width_encoding;
