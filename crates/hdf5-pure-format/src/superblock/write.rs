@@ -66,30 +66,7 @@ impl ModernSuperblockLayout {
         eof: PhysicalAddress,
         root: StoredAddress,
     ) -> Result<Superblock, FormatError> {
-        let flags = match status {
-            SuperblockStatus::Two(flags) | SuperblockStatus::Three(flags) => flags,
-            SuperblockStatus::Zero(_) | SuperblockStatus::One(_) => {
-                return Err(FormatError::UnsupportedVersion(status.version().get()));
-            }
-        };
-        let width = self.widths.offsets;
-        bytes::require_defined_offset(base.get(), width)?;
-        let extension = match extension {
-            None => DecodedStoredAddress::Undefined,
-            Some(address) if address.is_undefined(width) || address.get() == u64::MAX => {
-                DecodedStoredAddress::Undefined
-            }
-            Some(address) => DecodedStoredAddress::Defined(address),
-        }
-        .to_stored(width)?;
-        bytes::require_defined_offset(eof.get(), width)?;
-        bytes::require_defined_offset(root.get(), width)?;
-        Ok(Superblock {
-            layout: self,
-            version: status.version().get(),
-            flags,
-            addresses: [base.get(), extension.get(), eof.get(), root.get()],
-        })
+        Superblock::from_fields(self, status, base, extension, eof, root)
     }
 
     /// Returns the complete encoded length including the checksum.
@@ -103,8 +80,9 @@ impl ModernSuperblockLayout {
 
 /// A version 2 or 3 superblock with checked fields ready for encoding.
 ///
-/// Preparation retains the fields by value and checks the addresses once. Repeated calls to
-/// [`Self::write_into`] allocate no memory.
+/// [`Self::new`] and [`Self::from_fields`] check the version and addresses once and store the
+/// fields by value. Repeated calls to [`Self::write_into`] or [`Encode::encode_into`] do not
+/// allocate.
 #[derive(Debug)]
 pub struct Superblock {
     layout: ModernSuperblockLayout,
@@ -114,23 +92,77 @@ pub struct Superblock {
 }
 
 impl Superblock {
-    /// Prepares the modern fields of `superblock` for bounded encoding.
+    /// Builds an encoder from `superblock` at its offset and length widths.
     ///
     /// # Errors
     ///
-    /// Propagates version and address errors from [`ModernSuperblockLayout::prepare`].
+    /// Returns the version and address errors of [`Self::from_fields`].
     pub fn new(superblock: &CoreSuperblock) -> Result<Self, FormatError> {
-        ModernSuperblockLayout::new(FormatWidths {
-            offsets: superblock.offset_size,
-            lengths: superblock.length_size,
-        })
-        .prepare(
+        Self::from_fields(
+            ModernSuperblockLayout::new(FormatWidths {
+                offsets: superblock.offset_size,
+                lengths: superblock.length_size,
+            }),
             superblock.status(),
             superblock.base_address,
             superblock.superblock_extension_address,
             PhysicalAddress::new(superblock.eof_address),
             superblock.root_group_address,
         )
+    }
+
+    /// Checks the fields needed to encode a version 2 or 3 superblock.
+    ///
+    /// Preserves the version and all eight consistency flag bits. The base and end-of-file
+    /// addresses are absolute file addresses. The root and extension addresses are stored
+    /// relative to `base`. For `extension`, [`None`], the offset width's undefined marker, and
+    /// [`u64::MAX`] all represent an absent extension.
+    ///
+    /// Checks the version first, then the base, extension, end-of-file, and root addresses in
+    /// their stored order.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`FormatError::UnsupportedVersion`] if `status` is version 0 or 1,
+    /// [`FormatError::AddressTooLarge`] if a required address or defined extension exceeds the
+    /// offset width, or [`FormatError::DefinedAddressIsUndefined`] if the base, end-of-file, or
+    /// root address equals that width's undefined marker.
+    ///
+    /// # Examples
+    ///
+    /// See [`Self::write_into`] for an example with independent widths and a nonzero base address.
+    pub fn from_fields(
+        layout: ModernSuperblockLayout,
+        status: SuperblockStatus,
+        base: BaseAddress,
+        extension: Option<StoredAddress>,
+        eof: PhysicalAddress,
+        root: StoredAddress,
+    ) -> Result<Self, FormatError> {
+        let flags = match status {
+            SuperblockStatus::Two(flags) | SuperblockStatus::Three(flags) => flags,
+            SuperblockStatus::Zero(_) | SuperblockStatus::One(_) => {
+                return Err(FormatError::UnsupportedVersion(status.version().get()));
+            }
+        };
+        let width = layout.widths.offsets;
+        bytes::require_defined_offset(base.get(), width)?;
+        let extension = match extension {
+            None => DecodedStoredAddress::Undefined,
+            Some(address) if address.is_undefined(width) || address.get() == u64::MAX => {
+                DecodedStoredAddress::Undefined
+            }
+            Some(address) => DecodedStoredAddress::Defined(address),
+        }
+        .to_stored(width)?;
+        bytes::require_defined_offset(eof.get(), width)?;
+        bytes::require_defined_offset(root.get(), width)?;
+        Ok(Self {
+            layout,
+            version: status.version().get(),
+            flags,
+            addresses: [base.get(), extension.get(), eof.get(), root.get()],
+        })
     }
 
     /// Returns the exact byte count required to write this superblock, including its checksum.
@@ -161,7 +193,8 @@ impl Superblock {
     /// use hdf5_pure_format::__private::{FormatWidths, ModernSuperblockLayout};
     ///
     /// let layout = ModernSuperblockLayout::new(FormatWidths::from_sizes(2, 4)?);
-    /// let prepared = layout.prepare(
+    /// let superblock = write::Superblock::from_fields(
+    ///     layout,
     ///     SuperblockStatus::Three(0),
     ///     BaseAddress::new(512),
     ///     None,
@@ -169,7 +202,7 @@ impl Superblock {
     ///     StoredAddress::new(24),
     /// )?;
     /// let mut output = [0xa5; write::Superblock::MAX_ENCODED_SIZE];
-    /// let written = prepared.write_into(&mut output)?;
+    /// let written = superblock.write_into(&mut output)?;
     /// assert_eq!(written, layout.encoded_size());
     /// let expected = [
     ///     0x89, b'H', b'D', b'F', b'\r', b'\n', 0x1a, b'\n',
@@ -185,28 +218,14 @@ impl Superblock {
         Ok(self.encode_into(output)?)
     }
 
-    /// Writes the fields and checksum into a slice of exactly [`Self::encoded_size`] bytes.
-    ///
-    /// # Panics
-    ///
-    /// Panics if `output` is shorter than the fixed prefix and checksum.
-    fn write_superblock(&self, output: &mut [u8]) {
-        let (content, checksum_field) = output.split_at_mut(output.len() - CHECKSUM_LEN);
-        let (prefix, addresses) = content.split_at_mut(V2_V3_FIXED_LEN);
-        let (signature, fields) = prefix.split_at_mut(HDF5_SIGNATURE.len());
-        let widths = self.layout.widths;
-        signature.copy_from_slice(&HDF5_SIGNATURE);
-        fields.copy_from_slice(&[
-            self.version,
-            widths.offsets.get(),
-            widths.lengths.get(),
-            self.flags,
-        ]);
-        let width = usize::from(widths.offsets.get());
-        for (field, address) in addresses.chunks_exact_mut(width).zip(self.addresses) {
-            field.copy_from_slice(&address.to_le_bytes()[..width]);
-        }
-        checksum_field.copy_from_slice(&checksum::jenkins_lookup3(content).to_le_bytes());
+    /// Writes the superblock to a newly allocated vector of [`Self::encoded_size`] bytes.
+    pub fn to_bytes(&self) -> Vec<u8> {
+        let mut bytes = vec![0; self.encoded_len()];
+        assert!(
+            self.encode_into(&mut bytes).is_ok(),
+            "allocated buffer matches encoded_len"
+        );
+        bytes
     }
 
     /// The complete encoded length of a superblock with eight-byte addresses.
@@ -226,7 +245,22 @@ impl Encode for Superblock {
         let superblock = output
             .get_mut(..required)
             .ok_or_else(|| bytes::UnexpectedEof::new(required, available))?;
-        self.write_superblock(superblock);
+        let (content, checksum_field) = superblock.split_at_mut(required - CHECKSUM_LEN);
+        let (prefix, addresses) = content.split_at_mut(V2_V3_FIXED_LEN);
+        let (signature, fields) = prefix.split_at_mut(HDF5_SIGNATURE.len());
+        let widths = self.layout.widths;
+        signature.copy_from_slice(&HDF5_SIGNATURE);
+        fields.copy_from_slice(&[
+            self.version,
+            widths.offsets.get(),
+            widths.lengths.get(),
+            self.flags,
+        ]);
+        let width = usize::from(widths.offsets.get());
+        for (field, address) in addresses.chunks_exact_mut(width).zip(self.addresses) {
+            field.copy_from_slice(&address.to_le_bytes()[..width]);
+        }
+        checksum_field.copy_from_slice(&checksum::jenkins_lookup3(content).to_le_bytes());
         Ok(required)
     }
 }
@@ -239,10 +273,7 @@ impl Sealed for Superblock {}
 ///
 /// Propagates version and address errors from [`Superblock::new`].
 pub fn serialize_superblock(superblock: &CoreSuperblock) -> Result<Vec<u8>, FormatError> {
-    let prepared = Superblock::new(superblock)?;
-    let mut bytes = vec![0; prepared.encoded_size()];
-    prepared.write_superblock(&mut bytes);
-    Ok(bytes)
+    Ok(Superblock::new(superblock)?.to_bytes())
 }
 
 // Section `subsec_fmt4_boot_super`, version 4.0, specifies four offset-width addresses.
