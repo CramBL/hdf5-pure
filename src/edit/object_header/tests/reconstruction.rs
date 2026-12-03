@@ -85,8 +85,9 @@ fn continuation_reconstruction_retains_both_widths(
         .splice_first(MessageType::FILE_SPACE_INFO)
         .unwrap()
         .unwrap();
-    let decoded =
-        hdf5_pure_format::__private::parse_file_space_info(widths, record.record().body()).unwrap();
+    let decoded = FileSpaceInfo::decode_prefix(record.record().body(), widths)
+        .unwrap()
+        .into_value();
     assert_eq!(decoded, placeholder);
     let header = PreparedHeader::new(&replacement).unwrap();
     assert_eq!(header.geometry().unwrap().widths(), widths);
@@ -188,8 +189,9 @@ fn compact_reconstruction_preserves_records_and_optional_prefixes(
         ByteLength::new(7),
         FileSpacePageSize::DEFAULT,
     );
-    let body =
-        hdf5_pure_format::__private::serialize_file_space_info_v1(WIDTHS, &placeholder).unwrap();
+    let body = write::FileSpaceInfo::new(WIDTHS, &placeholder)
+        .unwrap()
+        .to_bytes();
     let replacement = prepared.rewrite(&placeholder).unwrap();
     assert_eq!(&replacement[..], &expected_records(&body));
     assert_eq!(replacement.props(), fixture.props);
@@ -204,8 +206,9 @@ fn compact_reconstruction_preserves_records_and_optional_prefixes(
         }),
         StoredAddress::new(1_048_576),
     );
-    let final_body =
-        hdf5_pure_format::__private::serialize_file_space_info_v1(WIDTHS, &final_info).unwrap();
+    let final_body = write::FileSpaceInfo::new(WIDTHS, &final_info)
+        .unwrap()
+        .to_bytes();
     assert_ne!(body, final_body);
     let replacement = prepared.rewrite(&final_info).unwrap();
     assert_eq!(&replacement[..], &expected_records(&final_body));
@@ -601,12 +604,12 @@ fn previous_opening_extension(source: &impl Source, context: &FileContext) -> Op
     )
     .unwrap();
     let info = header
-        .messages
-        .iter()
-        .find(|message| message.msg_type == MessageType::FILE_SPACE_INFO)
-        .map(|message| {
-            hdf5_pure_format::__private::parse_file_space_info(context.widths(), &message.data)
+        .message_bodies()
+        .find(|(message, _)| message.msg_type == MessageType::FILE_SPACE_INFO)
+        .map(|(_, body)| {
+            body.decode::<FileSpaceInfo>(context.widths())
                 .unwrap()
+                .into_value()
         });
     drop(header);
     let allocations = if info.as_ref().is_some_and(|info| info.persist) {

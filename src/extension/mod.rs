@@ -3,6 +3,7 @@
 use hdf5_pure_core::PhysicalAddress;
 use hdf5_pure_format::__private::BorrowedBody;
 use hdf5_pure_format::__private::ObjectHeaderChunk;
+use hdf5_pure_format::__private::TypedBody;
 
 use crate::access_mode::AccessMode;
 use crate::address::AddressContext;
@@ -84,10 +85,10 @@ impl<'a, S: Source + ?Sized> ExtensionSummary<'a, S> {
                 && file_space_read == FileSpaceRead::Decode
                 && file_space.is_none()
             {
-                file_space = Some(hdf5_pure_format::__private::parse_file_space_info(
-                    widths,
-                    body.bytes(),
-                ));
+                file_space = Some(
+                    body.decode::<FileSpaceInfo>(widths)
+                        .map(TypedBody::into_value),
+                );
             }
             shared_table.observe(widths, kind, body);
             false

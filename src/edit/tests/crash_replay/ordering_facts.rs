@@ -8,7 +8,6 @@
 
 use hdf5_pure_core::__private::FileRange;
 use hdf5_pure_core::PhysicalAddress;
-use hdf5_pure_format::__private as format;
 use hdf5_pure_format::__private::ChunkIndexFields;
 use hdf5_pure_format::__private::FreeSpaceManagerHeader;
 use test_util::allocation_oracle::Coverage;
@@ -18,6 +17,7 @@ use test_util::disk_log::Recording;
 use test_util::publication_order::EofChange;
 
 use crate::File;
+use crate::FileSpaceInfo;
 use crate::access_mode::AccessMode;
 use crate::address::DecodedStoredAddress;
 use crate::address::{AddressContext, BaseAddress, BaseAddressExt};
@@ -412,14 +412,13 @@ impl Ownership {
             widths.lengths.get(),
         )
         .unwrap();
-        let Some(message) = object
-            .messages
-            .iter()
-            .find(|message| message.msg_type == MessageType::FILE_SPACE_INFO)
+        let Some((_, body)) = object
+            .message_bodies()
+            .find(|(message, _)| message.msg_type == MessageType::FILE_SPACE_INFO)
         else {
             return ownership;
         };
-        let info = format::parse_file_space_info(widths, &message.data).unwrap();
+        let info = body.decode::<FileSpaceInfo>(widths).unwrap().into_value();
         if !info.persist {
             return ownership;
         }

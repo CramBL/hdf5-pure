@@ -11,6 +11,7 @@ use std::sync::atomic::AtomicU64;
 use std::sync::atomic::Ordering;
 
 use hdf5_pure_format::__private::SohmIndexKind;
+use hdf5_pure_format::__private::write;
 
 use rstest::rstest;
 #[cfg(any(target_arch = "x86_64", target_arch = "aarch64"))]
@@ -606,7 +607,7 @@ impl Fixture {
         let pieces = Self::pieces(
             version,
             chunks,
-            &hdf5_pure_format::__private::serialize_file_space_info_v1(widths, &info).unwrap(),
+            &write::FileSpaceInfo::new(widths, &info).unwrap().to_bytes(),
         );
         let end = pieces.last().map(|(at, bytes)| at + bytes.len()).unwrap();
         info.eoa_pre_fsm = Some(DecodedStoredAddress::Defined(StoredAddress::new(
@@ -615,7 +616,7 @@ impl Fixture {
         let pieces = Self::pieces(
             version,
             chunks,
-            &hdf5_pure_format::__private::serialize_file_space_info_v1(widths, &info).unwrap(),
+            &write::FileSpaceInfo::new(widths, &info).unwrap().to_bytes(),
         );
         bytes.resize(end, 0);
         bytes[4_096..4_096 + table.len()].copy_from_slice(&table);

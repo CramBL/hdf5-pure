@@ -330,7 +330,9 @@ pub(super) fn force_tail(path: &Path) {
         .unwrap()
         .unwrap();
     info.manager_addrs.fill(DecodedStoredAddress::Undefined);
-    let encoded = super::format::serialize_file_space_info_v1(context.widths(), &info).unwrap();
+    let encoded = super::format::write::FileSpaceInfo::new(context.widths(), &info)
+        .unwrap()
+        .to_bytes();
     super::extents::replace_space_info(&mut bytes, &context, extension, &encoded);
     fs::write(path, bytes).unwrap();
     assert!(Observation::read(&fs::read(path).unwrap()).free.is_empty());

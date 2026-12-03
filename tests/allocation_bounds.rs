@@ -3168,7 +3168,9 @@ fn pad_page_extension(path: &Path, chunks: usize) -> u64 {
         .flags(flags)
         .message(Message::new(
             MessageType::FILE_SPACE_INFO,
-            &hdf5_pure_format::__private::serialize_file_space_info_v1(widths, &info).unwrap(),
+            &hdf5_pure_format::__private::write::FileSpaceInfo::new(widths, &info)
+                .unwrap()
+                .to_bytes(),
         ))
         .message(
             Message::new(MessageType::UNKNOWN, &[0xA5; 13])
@@ -3191,7 +3193,9 @@ fn pad_page_extension(path: &Path, chunks: usize) -> u64 {
         .flags(flags)
         .message(Message::new(
             MessageType::FILE_SPACE_INFO,
-            &hdf5_pure_format::__private::serialize_file_space_info_v1(widths, &info).unwrap(),
+            &hdf5_pure_format::__private::write::FileSpaceInfo::new(widths, &info)
+                .unwrap()
+                .to_bytes(),
         ))
         .message(
             Message::new(MessageType::UNKNOWN, &[0xA5; 13])
