@@ -12,6 +12,7 @@ use crate::address::BaseAddress;
 use crate::address::BaseAddressExt;
 use crate::bytes;
 use crate::checksum;
+use crate::codec::{self, DecodeFrame, DecodePrefix, Parsed, Sealed};
 use crate::convert::Narrow;
 use crate::error::FormatError;
 use crate::signature::HDF5_SIGNATURE;
@@ -210,28 +211,23 @@ impl SuperblockRef {
     pub fn parse(&self, region: FileRegion<'_>) -> Result<(Superblock, FormatWidths), FormatError> {
         let Self { range } = *self;
         let held = region.subregion(range)?;
-        let mut cursor = bytes::ByteCursor::new(held.bytes());
-        let candidate = SuperblockCandidateFields::read(&mut cursor)?;
-        let required = FileRange::new(range.start(), candidate.encoded_len().to_u64())?;
-        let bytes = held.subregion(required)?.bytes();
-        let superblock = match candidate.version {
-            SuperblockVersion::Zero | SuperblockVersion::One => {
-                candidate.read_v0_or_v1(&mut cursor)?
+        let superblock = match Superblock::decode_prefix(held.bytes(), ()) {
+            Ok(parsed) => parsed.into_value(),
+            Err(FormatError::UnexpectedEof { expected, .. }) => {
+                let required = FileRange::new(range.start(), expected.to_u64())?;
+                held.subregion(required)?;
+                return Err(FormatError::UnexpectedEof {
+                    expected,
+                    available: held.bytes().len(),
+                });
             }
-            SuperblockVersion::Two | SuperblockVersion::Three => {
-                checksum::verify_trailing(bytes)?;
-                candidate.read_v2_or_v3(&mut cursor)?
-            }
+            Err(err) => return Err(err),
         };
-        if cursor.position() != bytes.len() {
-            return Err(FormatError::Internal(format!(
-                "the version {} superblock reader consumed {} of its {} bytes",
-                candidate.version.get(),
-                cursor.position(),
-                bytes.len()
-            )));
-        }
-        Ok((superblock, candidate.widths))
+        let widths = FormatWidths {
+            offsets: superblock.offset_size,
+            lengths: superblock.length_size,
+        };
+        Ok((superblock, widths))
     }
 
     /// Returns the range a caller reads for [`parse`](Self::parse), the whole superblock.
@@ -239,6 +235,81 @@ impl SuperblockRef {
         self.range
     }
 }
+
+impl DecodePrefix<'_> for Superblock {
+    type Context = ();
+    type Error = FormatError;
+
+    /// Decodes a version 0, 1, 2, or 3 superblock at the start of `input`.
+    ///
+    /// Reads the signature, version, and offset and length widths to determine the superblock's
+    /// encoded length, then parses every field of that version and returns the superblock with
+    /// its consumed byte count, ignoring trailing bytes. For versions 2 and 3, the decoder
+    /// includes the trailing four-byte checksum in the consumed length and reads it into
+    /// [`Superblock::checksum`]. Under the `checksum` feature, it verifies that checksum against
+    /// the preceding bytes.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`FormatError::UnexpectedEof`] if `input` is shorter than the prefix fields or the
+    /// encoded superblock length, with extents relative to the start of `input`,
+    /// [`FormatError::SignatureNotFound`] if `input` does not start with the HDF5 signature,
+    /// [`FormatError::UnsupportedVersion`] if the version is above 3,
+    /// [`FormatError::InvalidOffsetSize`] or [`FormatError::InvalidLengthSize`] if a width is not
+    /// 2, 4, or 8, [`FormatError::InvalidGroupLeafNodeK`] if a version 0 or 1 superblock stores 0
+    /// in its "Group Leaf Node K" field, and, under the `checksum` feature,
+    /// [`FormatError::ChecksumMismatch`] if the checksum of a version 2 or 3 superblock does not
+    /// match its preceding bytes.
+    fn decode_prefix(input: &[u8], (): ()) -> Result<Parsed<Self>, Self::Error> {
+        let mut cursor = bytes::ByteCursor::new(input);
+        let candidate = SuperblockCandidateFields::read(&mut cursor)?;
+        let encoded_len = candidate.encoded_len();
+        let bytes = input
+            .get(..encoded_len)
+            .ok_or_else(|| bytes::UnexpectedEof::new(encoded_len, input.len()))?;
+        let mut body = bytes::ByteCursor::with_position(bytes, cursor.position())?;
+        let superblock = match candidate.version {
+            SuperblockVersion::Zero | SuperblockVersion::One => {
+                candidate.read_v0_or_v1(&mut body)?
+            }
+            SuperblockVersion::Two | SuperblockVersion::Three => {
+                checksum::verify_trailing(bytes)?;
+                candidate.read_v2_or_v3(&mut body)?
+            }
+        };
+        if body.position() != bytes.len() {
+            return Err(FormatError::Internal(format!(
+                "the version {} superblock reader consumed {} of its {} bytes",
+                candidate.version.get(),
+                body.position(),
+                bytes.len()
+            )));
+        }
+        Ok(Parsed::from_prefix(superblock, bytes))
+    }
+}
+
+impl DecodeFrame<'_> for Superblock {
+    type Context = ();
+    type Error = FormatError;
+
+    /// Decodes a version 0, 1, 2, or 3 superblock that occupies all of `frame`.
+    ///
+    /// For versions 2 and 3, the decoder includes the trailing four-byte checksum in the frame
+    /// and reads it into [`Superblock::checksum`]. Under the `checksum` feature, it verifies that
+    /// checksum against the preceding bytes.
+    ///
+    /// # Errors
+    ///
+    /// Returns the errors of [`Self::decode_prefix`], or [`FormatError::TrailingMetadataBytes`]
+    /// if bytes follow the superblock in `frame`.
+    #[inline]
+    fn decode_frame(frame: &[u8], (): ()) -> Result<Self, Self::Error> {
+        Ok(codec::decode_exact::<Self>(frame, ())?)
+    }
+}
+
+impl Sealed for Superblock {}
 
 /// The version and the two widths of a superblock, which a candidate's range contains and which
 /// fix the superblock's length.
