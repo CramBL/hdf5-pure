@@ -12,15 +12,15 @@ use crate::width::OffsetWidth;
 ///
 /// Charges one unit for each admitted node and each queued child pointer. Leaf payload
 /// addresses are outside this stack.
-pub(crate) struct V1TreeVisitState {
+pub(crate) struct V1TreeVisitState<V = ()> {
     width: OffsetWidth,
     visited: BTreeSet<StoredAddress>,
-    pending: Vec<PendingV1Node>,
+    pending: Vec<PendingV1Node<V>>,
     work: u64,
     limit: u64,
 }
 
-impl V1TreeVisitState {
+impl V1TreeVisitState<()> {
     /// Starts a traversal with [`DEFAULT_WORK_LIMIT`] units of work.
     pub(crate) fn new(root: StoredAddress, width: OffsetWidth) -> Self {
         Self::with_limit(root, width, DEFAULT_WORK_LIMIT)
@@ -28,12 +28,46 @@ impl V1TreeVisitState {
 
     /// Starts a traversal with a caller-selected work limit.
     pub(crate) fn with_limit(root: StoredAddress, width: OffsetWidth, limit: u64) -> Self {
+        Self::with_root_state_and_limit(root, (), width, limit)
+    }
+
+    /// Queues children with their parent's checked child level.
+    ///
+    /// The caller passes children in traversal order.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`FormatError::ResourceLimit`] if queuing exceeds the work limit, or an error
+    /// from `children`. Children queued before an error remain in the stack.
+    pub(crate) fn push_children(
+        &mut self,
+        parent: V1InternalNode,
+        children: impl Iterator<Item = Result<StoredAddress, FormatError>>,
+    ) -> Result<(), FormatError> {
+        self.push_children_with(parent, children.map(|child| child.map(|addr| (addr, ()))))
+    }
+}
+
+impl<V> V1TreeVisitState<V> {
+    /// Starts a traversal with per-node state and [`DEFAULT_WORK_LIMIT`] units of work.
+    pub(crate) fn with_root_state(root: StoredAddress, root_state: V, width: OffsetWidth) -> Self {
+        Self::with_root_state_and_limit(root, root_state, width, DEFAULT_WORK_LIMIT)
+    }
+
+    /// Starts a traversal with per-node state and a caller-selected work limit.
+    pub(crate) fn with_root_state_and_limit(
+        root: StoredAddress,
+        root_state: V,
+        width: OffsetWidth,
+        limit: u64,
+    ) -> Self {
         Self {
             width,
             visited: BTreeSet::new(),
             pending: Vec::from([PendingV1Node {
                 address: root,
                 expected_level: None,
+                state: root_state,
             }]),
             work: 0,
             limit,
@@ -49,7 +83,7 @@ impl V1TreeVisitState {
     /// Returns [`FormatError::AddressTooLarge`] if the address exceeds the offset width,
     /// [`FormatError::InvalidBTreeSignature`] if it is undefined or already visited, and
     /// [`FormatError::ResourceLimit`] if admission exceeds the work limit.
-    pub(crate) fn next(&mut self) -> Result<Option<AdmittedV1Node>, FormatError> {
+    pub(crate) fn next(&mut self) -> Result<Option<AdmittedV1Node<V>>, FormatError> {
         let Some(node) = self.pending.pop() else {
             return Ok(None);
         };
@@ -67,10 +101,11 @@ impl V1TreeVisitState {
         Ok(Some(AdmittedV1Node {
             address: node.address,
             expected_level: node.expected_level,
+            state: node.state,
         }))
     }
 
-    /// Queues children with their parent's checked child level.
+    /// Queues children and their associated per-node state with the parent's checked child level.
     ///
     /// The caller passes children in traversal order.
     ///
@@ -78,17 +113,19 @@ impl V1TreeVisitState {
     ///
     /// Returns [`FormatError::ResourceLimit`] if queuing exceeds the work limit, or an error
     /// from `children`. Children queued before an error remain in the stack.
-    pub(crate) fn push_children(
+    pub(crate) fn push_children_with(
         &mut self,
         parent: V1InternalNode,
-        children: impl Iterator<Item = Result<StoredAddress, FormatError>>,
+        children: impl Iterator<Item = Result<(StoredAddress, V), FormatError>>,
     ) -> Result<(), FormatError> {
         let start = self.pending.len();
-        for address in children {
+        for child in children {
             self.charge()?;
+            let (address, state) = child?;
             self.pending.push(PendingV1Node {
-                address: address?,
+                address,
                 expected_level: Some(parent.child_level),
+                state,
             });
         }
         self.pending[start..].reverse();
@@ -108,24 +145,39 @@ impl V1TreeVisitState {
     }
 }
 
-struct PendingV1Node {
+struct PendingV1Node<V> {
     address: StoredAddress,
     expected_level: Option<u8>,
+    state: V,
 }
 
 /// A defined, representable metadata-node address admitted once for a traversal.
 ///
-/// Holds the expected child level when the node has a parent.
+/// Holds the expected child level when the node has a parent, and any caller-supplied per-node
+/// state.
 #[derive(Debug)]
-pub(crate) struct AdmittedV1Node {
+pub(crate) struct AdmittedV1Node<V = ()> {
     address: StoredAddress,
     expected_level: Option<u8>,
+    state: V,
 }
 
-impl AdmittedV1Node {
+impl<V> AdmittedV1Node<V> {
     /// Returns the stored address to read.
     pub(crate) fn address(&self) -> StoredAddress {
         self.address
+    }
+
+    /// Splits this admitted node into the stateless admission token and its per-node state.
+    pub(crate) fn into_parts(self) -> (AdmittedV1Node<()>, V) {
+        (
+            AdmittedV1Node {
+                address: self.address,
+                expected_level: self.expected_level,
+                state: (),
+            },
+            self.state,
+        )
     }
 
     /// Checks the decoded level against the parent's expected child level.
@@ -224,5 +276,40 @@ mod tests {
                 offset_size: width.get()
             }
         );
+    }
+
+    #[test]
+    fn stateful_traversal_preserves_child_state_in_traversal_order() {
+        let mut visits =
+            V1TreeVisitState::with_root_state(StoredAddress::new(10), "root", OffsetWidth::Eight);
+        let (root, state) = visits.next().unwrap().unwrap().into_parts();
+        assert_eq!(root.address(), StoredAddress::new(10));
+        assert_eq!(state, "root");
+
+        let V1NodeLevel::Internal(parent) = root.parse_level(1).unwrap() else {
+            panic!("expected internal root");
+        };
+        visits
+            .push_children_with(
+                parent,
+                [
+                    Ok((StoredAddress::new(20), "first")),
+                    Ok((StoredAddress::new(30), "second")),
+                ]
+                .into_iter(),
+            )
+            .unwrap();
+
+        let (first, first_state) = visits.next().unwrap().unwrap().into_parts();
+        assert_eq!(
+            (first.address(), first_state),
+            (StoredAddress::new(20), "first")
+        );
+        let (second, second_state) = visits.next().unwrap().unwrap().into_parts();
+        assert_eq!(
+            (second.address(), second_state),
+            (StoredAddress::new(30), "second")
+        );
+        assert!(visits.next().unwrap().is_none());
     }
 }
