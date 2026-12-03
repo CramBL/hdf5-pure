@@ -1,15 +1,18 @@
 use hdf5_pure_core::__private::{
     BaseAddressExt, FileRange, FileRegion, StoredAddressExt, SuperblockFields,
 };
-use hdf5_pure_core::{BaseAddress, PhysicalAddress, StoredAddress, Superblock, SuperblockStatus};
+use hdf5_pure_core::{
+    BaseAddress, LengthWidth, OffsetWidth, PhysicalAddress, StoredAddress, Superblock,
+    SuperblockStatus, SuperblockVersion,
+};
 use hdf5_pure_format::__private::write;
 use hdf5_pure_format::__private::{
-    FormatWidths, ModernSuperblockLayout, SuperblockCandidate, SuperblockCandidateRead,
-    SuperblockLocator,
+    DecodeFrame, DecodePrefix, FormatWidths, HDF5_SIGNATURE, ModernSuperblockLayout,
+    SuperblockCandidate, SuperblockCandidateRead, SuperblockLocator,
 };
 use hdf5_pure_format::FormatError;
 use rstest::rstest;
-use test_util::superblock::{VERSION_0, VERSION_1, VERSION_2, VERSION_3, v2};
+use test_util::superblock::{VERSION_0, VERSION_1, VERSION_2, VERSION_3, v0, v2};
 use test_util::widths::Widths;
 
 #[rstest]
@@ -257,6 +260,388 @@ fn parser_applies_the_configured_checksum_verification(
         let mut expected = ADDRESSES.superblock(FormatWidths::from_sizes(4, 2).unwrap(), status);
         expected.checksum = Some(stored);
         assert_eq!(parse(&fixture).unwrap(), expected);
+    }
+}
+
+#[rstest]
+#[case::version_0(SuperblockVersion::Zero)]
+#[case::version_1(SuperblockVersion::One)]
+#[case::version_2(SuperblockVersion::Two)]
+#[case::version_3(SuperblockVersion::Three)]
+fn decode_prefix_and_frame_decode_every_version_and_independent_widths(
+    #[case] version: SuperblockVersion,
+    #[values(OffsetWidth::Two, OffsetWidth::Four, OffsetWidth::Eight)] offsets: OffsetWidth,
+    #[values(LengthWidth::Two, LengthWidth::Four, LengthWidth::Eight)] lengths: LengthWidth,
+) {
+    let widths = FormatWidths { offsets, lengths };
+    let (encoded, expected) = encoded_superblock(version, widths);
+
+    let parsed = Superblock::decode_prefix(&encoded, ()).unwrap();
+    assert_eq!(parsed.consumed(), encoded.len());
+    assert_eq!(parsed.into_value(), expected);
+    assert_eq!(Superblock::decode_frame(&encoded, ()), Ok(expected));
+}
+
+#[rstest]
+#[case::version_0(SuperblockVersion::Zero)]
+#[case::version_1(SuperblockVersion::One)]
+#[case::version_2(SuperblockVersion::Two)]
+#[case::version_3(SuperblockVersion::Three)]
+fn decode_prefix_ignores_trailing_bytes_and_decode_frame_rejects_them(
+    #[case] version: SuperblockVersion,
+    #[values(OffsetWidth::Two, OffsetWidth::Four, OffsetWidth::Eight)] offsets: OffsetWidth,
+) {
+    let widths = FormatWidths {
+        offsets,
+        lengths: LengthWidth::Four,
+    };
+    let (encoded, expected) = encoded_superblock(version, widths);
+    let with_tail = [encoded.as_slice(), &[0xde, 0xad, 0xbe, 0xef]].concat();
+
+    let parsed = Superblock::decode_prefix(&with_tail, ()).unwrap();
+    assert_eq!(parsed.consumed(), encoded.len());
+    assert_eq!(parsed.into_value(), expected);
+
+    assert_eq!(
+        Superblock::decode_frame(&with_tail, ()),
+        Err(FormatError::TrailingMetadataBytes {
+            consumed: encoded.len(),
+            frame_len: with_tail.len(),
+        })
+    );
+}
+
+#[rstest]
+#[case::empty(0, 8)]
+#[case::mid_signature(7, 8)]
+#[case::missing_version(8, 9)]
+fn decode_prefix_and_frame_reject_truncated_signature_and_version(
+    #[case] available: usize,
+    #[case] expected: usize,
+) {
+    let (encoded, _) = encoded_superblock(
+        SuperblockVersion::Three,
+        FormatWidths {
+            offsets: OffsetWidth::Eight,
+            lengths: LengthWidth::Eight,
+        },
+    );
+    let truncated = &encoded[..available];
+    let err = FormatError::UnexpectedEof {
+        expected,
+        available,
+    };
+    assert_eq!(Superblock::decode_prefix(truncated, ()), Err(err.clone()));
+    assert_eq!(Superblock::decode_frame(truncated, ()), Err(err));
+}
+
+#[rstest]
+#[case::v0_version_fields(SuperblockVersion::Zero, 10, 13)]
+#[case::v0_offset_width(SuperblockVersion::Zero, 13, 14)]
+#[case::v0_length_width(SuperblockVersion::Zero, 14, 15)]
+#[case::v0_body(SuperblockVersion::Zero, 20, 66)]
+#[case::v0_root_entry(SuperblockVersion::Zero, 65, 66)]
+#[case::v1_version_fields(SuperblockVersion::One, 12, 13)]
+#[case::v1_offset_width(SuperblockVersion::One, 13, 14)]
+#[case::v1_length_width(SuperblockVersion::One, 14, 15)]
+#[case::v1_body(SuperblockVersion::One, 24, 70)]
+#[case::v1_root_entry(SuperblockVersion::One, 69, 70)]
+#[case::v2_offset_width(SuperblockVersion::Two, 9, 10)]
+#[case::v2_length_width(SuperblockVersion::Two, 10, 11)]
+#[case::v2_body(SuperblockVersion::Two, 15, 24)]
+#[case::v2_missing_checksum(SuperblockVersion::Two, 20, 24)]
+#[case::v2_partial_checksum(SuperblockVersion::Two, 23, 24)]
+#[case::v3_offset_width(SuperblockVersion::Three, 9, 10)]
+#[case::v3_length_width(SuperblockVersion::Three, 10, 11)]
+#[case::v3_body(SuperblockVersion::Three, 15, 24)]
+#[case::v3_missing_checksum(SuperblockVersion::Three, 20, 24)]
+#[case::v3_partial_checksum(SuperblockVersion::Three, 23, 24)]
+fn decode_prefix_and_frame_reject_truncated_widths_body_and_checksum(
+    #[case] version: SuperblockVersion,
+    #[case] available: usize,
+    #[case] expected: usize,
+) {
+    let widths = FormatWidths {
+        offsets: OffsetWidth::Two,
+        lengths: LengthWidth::Eight,
+    };
+    let (encoded, _) = encoded_superblock(version, widths);
+    let truncated = &encoded[..available];
+    let err = FormatError::UnexpectedEof {
+        expected,
+        available,
+    };
+    assert_eq!(Superblock::decode_prefix(truncated, ()), Err(err.clone()));
+    assert_eq!(Superblock::decode_frame(truncated, ()), Err(err));
+}
+
+#[rstest]
+#[case::version_4(4)]
+#[case::version_255(255)]
+fn decode_prefix_and_frame_check_version_before_remaining_bytes(#[case] version: u8) {
+    let mut input = [0u8; 9];
+    input[..HDF5_SIGNATURE.len()].copy_from_slice(&HDF5_SIGNATURE);
+    input[HDF5_SIGNATURE.len()] = version;
+
+    assert_eq!(
+        Superblock::decode_prefix(&input, ()),
+        Err(FormatError::UnsupportedVersion(version))
+    );
+    assert_eq!(
+        Superblock::decode_frame(&input, ()),
+        Err(FormatError::UnsupportedVersion(version))
+    );
+}
+
+#[test]
+fn decode_prefix_and_frame_check_signature_before_version() {
+    let mut input = [0u8; 9];
+    input[HDF5_SIGNATURE.len()] = 99;
+
+    assert_eq!(
+        Superblock::decode_prefix(&input, ()),
+        Err(FormatError::SignatureNotFound)
+    );
+    assert_eq!(
+        Superblock::decode_frame(&input, ()),
+        Err(FormatError::SignatureNotFound)
+    );
+}
+
+#[rstest]
+#[case::v0_invalid_offset(SuperblockVersion::Zero, 13, 3, 15, FormatError::InvalidOffsetSize(3))]
+#[case::v0_invalid_length(
+    SuperblockVersion::Zero,
+    14,
+    16,
+    15,
+    FormatError::InvalidLengthSize(16)
+)]
+#[case::v1_invalid_offset(SuperblockVersion::One, 13, 0, 15, FormatError::InvalidOffsetSize(0))]
+#[case::v1_invalid_length(SuperblockVersion::One, 14, 5, 15, FormatError::InvalidLengthSize(5))]
+#[case::v2_invalid_offset(SuperblockVersion::Two, 9, 3, 11, FormatError::InvalidOffsetSize(3))]
+#[case::v2_invalid_length(SuperblockVersion::Two, 10, 0, 11, FormatError::InvalidLengthSize(0))]
+#[case::v3_invalid_offset(
+    SuperblockVersion::Three,
+    9,
+    16,
+    11,
+    FormatError::InvalidOffsetSize(16)
+)]
+#[case::v3_invalid_length(SuperblockVersion::Three, 10, 5, 11, FormatError::InvalidLengthSize(5))]
+fn decode_prefix_and_frame_check_widths_before_body_bytes(
+    #[case] version: SuperblockVersion,
+    #[case] width_at: usize,
+    #[case] width: u8,
+    #[case] prefix_len: usize,
+    #[case] expected: FormatError,
+) {
+    let (mut encoded, _) = encoded_superblock(
+        version,
+        FormatWidths {
+            offsets: OffsetWidth::Eight,
+            lengths: LengthWidth::Eight,
+        },
+    );
+    encoded[width_at] = width;
+    let truncated = &encoded[..prefix_len];
+
+    assert_eq!(
+        Superblock::decode_prefix(truncated, ()),
+        Err(expected.clone())
+    );
+    assert_eq!(Superblock::decode_frame(truncated, ()), Err(expected));
+}
+
+#[rstest]
+#[case::version_0(SuperblockVersion::Zero)]
+#[case::version_1(SuperblockVersion::One)]
+fn decode_prefix_and_frame_reject_zero_group_leaf_node_k(#[case] version: SuperblockVersion) {
+    let builder = v0::Superblock::new(Widths::EIGHT).group_leaf_node_k(0);
+    let encoded = match version {
+        SuperblockVersion::One => builder.version_1(),
+        _ => builder,
+    }
+    .build();
+
+    assert_eq!(
+        Superblock::decode_prefix(&encoded, ()),
+        Err(FormatError::InvalidGroupLeafNodeK)
+    );
+    assert_eq!(
+        Superblock::decode_frame(&encoded, ()),
+        Err(FormatError::InvalidGroupLeafNodeK)
+    );
+    assert_eq!(
+        Superblock::decode_prefix(&encoded[..20], ()),
+        Err(FormatError::UnexpectedEof {
+            expected: encoded.len(),
+            available: 20,
+        })
+    );
+}
+
+#[rstest]
+#[case::version_2(SuperblockVersion::Two)]
+#[case::version_3(SuperblockVersion::Three)]
+fn decode_prefix_and_frame_apply_configured_checksum_handling(#[case] version: SuperblockVersion) {
+    let widths = FormatWidths {
+        offsets: OffsetWidth::Four,
+        lengths: LengthWidth::Two,
+    };
+    let (mut encoded, mut expected) = encoded_superblock(version, widths);
+    let computed = stored_checksum(&encoded);
+    *encoded.last_mut().unwrap() ^= 0xff;
+    let stored = computed ^ 0xff00_0000;
+    let with_tail = [encoded.as_slice(), &[0x55, 0xaa]].concat();
+
+    #[cfg(feature = "checksum")]
+    {
+        let _ = &mut expected;
+        let err = FormatError::ChecksumMismatch {
+            expected: stored,
+            computed,
+        };
+        assert_eq!(Superblock::decode_prefix(&encoded, ()), Err(err.clone()));
+        assert_eq!(Superblock::decode_prefix(&with_tail, ()), Err(err.clone()));
+        assert_eq!(Superblock::decode_frame(&encoded, ()), Err(err));
+    }
+    #[cfg(not(feature = "checksum"))]
+    {
+        expected.checksum = Some(stored);
+        let parsed = Superblock::decode_prefix(&with_tail, ()).unwrap();
+        assert_eq!(parsed.consumed(), encoded.len());
+        assert_eq!(parsed.into_value(), expected);
+        assert_eq!(Superblock::decode_frame(&encoded, ()), Ok(expected));
+    }
+}
+
+#[test]
+fn superblock_ref_preserves_physical_insufficient_region_diagnostics() {
+    let widths = FormatWidths {
+        offsets: OffsetWidth::Eight,
+        lengths: LengthWidth::Eight,
+    };
+    let (v0_encoded, v0_expected) = encoded_superblock(SuperblockVersion::Zero, widths);
+    let base_offset = 512u64;
+    let full_range =
+        FileRange::new(PhysicalAddress::new(base_offset), v0_encoded.len() as u64).unwrap();
+    let full_region = FileRegion::new(full_range, &v0_encoded).unwrap();
+    let locator = SuperblockLocator::new();
+    let first_range = locator.parse_range().unwrap();
+    let SuperblockCandidate::Absent(at_512) = locator
+        .parse(SuperblockCandidateRead::Bytes(
+            FileRegion::new(first_range, &[0; SuperblockLocator::CANDIDATE_LEN]).unwrap(),
+        ))
+        .unwrap()
+    else {
+        panic!("expected candidate at 0 to be absent");
+    };
+    let SuperblockCandidate::Present(signature) = at_512
+        .parse(SuperblockCandidateRead::Bytes(full_region))
+        .unwrap()
+    else {
+        panic!("expected signature at {base_offset}");
+    };
+    let superblock_ref = signature.parse(full_region).unwrap();
+    assert_eq!(superblock_ref.parse_range(), full_range);
+    assert_eq!(superblock_ref.parse(full_region), Ok((v0_expected, widths)));
+
+    let short_len = v0_encoded.len() - 1;
+    let short_region = FileRegion::new(
+        FileRange::new(PhysicalAddress::new(base_offset), short_len as u64).unwrap(),
+        &v0_encoded[..short_len],
+    )
+    .unwrap();
+    assert_eq!(
+        superblock_ref.parse(short_region),
+        Err(FormatError::InsufficientRegion {
+            required_start: base_offset,
+            required_length: v0_encoded.len() as u64,
+            provided_start: base_offset,
+            provided_length: short_len as u64,
+        })
+    );
+
+    let mut mutated_to_v1 = v0_encoded.clone();
+    mutated_to_v1[HDF5_SIGNATURE.len()] = VERSION_1;
+    let mutated_region = FileRegion::new(full_range, &mutated_to_v1).unwrap();
+    assert_eq!(
+        Superblock::decode_prefix(&mutated_to_v1, ()),
+        Err(FormatError::UnexpectedEof {
+            expected: v0_encoded.len() + 4,
+            available: v0_encoded.len(),
+        })
+    );
+    assert_eq!(
+        superblock_ref.parse(mutated_region),
+        Err(FormatError::InsufficientRegion {
+            required_start: base_offset,
+            required_length: (v0_encoded.len() + 4) as u64,
+            provided_start: base_offset,
+            provided_length: v0_encoded.len() as u64,
+        })
+    );
+}
+
+fn encoded_superblock(version: SuperblockVersion, widths: FormatWidths) -> (Vec<u8>, Superblock) {
+    let fixture_widths = Widths::new(
+        usize::from(widths.offsets.get()),
+        usize::from(widths.lengths.get()),
+    );
+    let undefined = StoredAddress::new(undefined_marker(widths.offsets.get()));
+    match version {
+        SuperblockVersion::Zero | SuperblockVersion::One => {
+            let builder = v0::Superblock::new(fixture_widths)
+                .consistency_flags(u32::from(FLAGS))
+                .indexed_storage_internal_node_k(64)
+                .base_address(ADDRESSES.base)
+                .eof_address(ADDRESSES.eof)
+                .root_group(0, ADDRESSES.root);
+            let encoded = match version {
+                SuperblockVersion::One => builder.version_1(),
+                _ => builder,
+            }
+            .build();
+            let status = match version {
+                SuperblockVersion::Zero => SuperblockStatus::Zero(u32::from(FLAGS)),
+                _ => SuperblockStatus::One(u32::from(FLAGS)),
+            };
+            let expected = SuperblockFields {
+                status,
+                offset_size: widths.offsets,
+                length_size: widths.lengths,
+                base_address: BaseAddress::new(ADDRESSES.base),
+                eof_address: ADDRESSES.eof,
+                root_group_address: StoredAddress::new(ADDRESSES.root),
+                group_leaf_node_k: Some(4),
+                group_internal_node_k: Some(16),
+                indexed_storage_internal_node_k: (version == SuperblockVersion::One).then_some(64),
+                free_space_address: Some(undefined),
+                driver_info_address: Some(undefined),
+                superblock_extension_address: None,
+                checksum: None,
+            }
+            .build();
+            (encoded, expected)
+        }
+        SuperblockVersion::Two | SuperblockVersion::Three => {
+            let encoded = ADDRESSES
+                .fixture(
+                    widths.offsets.get(),
+                    widths.lengths.get(),
+                    version.get(),
+                    FLAGS,
+                )
+                .build();
+            let status = match version {
+                SuperblockVersion::Two => SuperblockStatus::Two(FLAGS),
+                _ => SuperblockStatus::Three(FLAGS),
+            };
+            let mut expected = ADDRESSES.superblock(widths, status);
+            expected.checksum = Some(stored_checksum(&encoded));
+            (encoded, expected)
+        }
     }
 }
 
