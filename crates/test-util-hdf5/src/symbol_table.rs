@@ -135,17 +135,18 @@ impl<'a> Fixture<'a> {
         )
         .unwrap();
         let mut messages = header
-            .messages
-            .iter()
-            .filter(|message| message.msg_type == MessageType::SYMBOL_TABLE);
-        let message = messages
+            .message_bodies()
+            .filter(|(message, _)| message.msg_type == MessageType::SYMBOL_TABLE);
+        let (_, body) = messages
             .next()
             .expect("fixture group has a Symbol Table message");
         assert!(
             messages.next().is_none(),
             "fixture group has one Symbol Table message"
         );
-        SymbolTableMessage::parse_with_offset_width(&message.data, self.widths.offsets).unwrap()
+        body.decode::<SymbolTableMessage>(self.widths.offsets)
+            .unwrap()
+            .into_value()
     }
 
     fn names(&self, heap_address: Address) -> LocalHeapDataSegment<'a> {

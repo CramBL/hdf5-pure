@@ -3,6 +3,7 @@ use core::ops::Range;
 use std::path::Path;
 
 use hdf5_pure_format::__private::BTreeV2Layout;
+use hdf5_pure_format::__private::DecodePrefix;
 use hdf5_pure_format::__private::DenseLinkPlan;
 use hdf5_pure_format::__private::FractalHeapHeader;
 use hdf5_pure_format::__private::GroupLinkStorage;
@@ -329,7 +330,9 @@ fn dense_inspection_preserves_node_range_errors(#[case] overflow: bool, #[case] 
     let mut physical = vec![0xAC; usize::try_from(base).unwrap()];
     physical.extend_from_slice(&image[512..]);
     let (_, start, end) = find_message(&region, MessageType::LINK_INFO);
-    let info = LinkInfoMessage::parse(&region[start..end], widths().offsets.get()).unwrap();
+    let info = LinkInfoMessage::decode_prefix(&region[start..end], widths().offsets)
+        .unwrap()
+        .into_value();
     let at = usize::try_from(base + info.btree_name_index_address().unwrap().get()).unwrap();
     let header = BTreeV2Header::parse(&physical, at, 8, 8).unwrap();
     assert_eq!(header.depth, 0);
@@ -459,7 +462,9 @@ fn dense_inspection_rejects_inconsistent_index_metadata(
         true,
     );
     let (_, start, end) = find_message(&region, MessageType::LINK_INFO);
-    let info = LinkInfoMessage::parse(&region[start..end], 8).unwrap();
+    let info = LinkInfoMessage::decode_prefix(&region[start..end], OffsetWidth::Eight)
+        .unwrap()
+        .into_value();
     change(&mut bytes, &info);
     let error = group_links::inspect(
         &OpenedSource::for_test(&BytesSource::new(bytes), addresses()),
@@ -483,7 +488,9 @@ fn dense_inspection_rejects_inconsistent_index_metadata(
 fn dense_group_inspector_reports_reserved_bits_in_managed_heap_ids() {
     let (mut bytes, region) = fixture(one_link_storage(), true);
     let (_, start, end) = find_message(&region, MessageType::LINK_INFO);
-    let info = LinkInfoMessage::parse(&region[start..end], 8).unwrap();
+    let info = LinkInfoMessage::decode_prefix(&region[start..end], OffsetWidth::Eight)
+        .unwrap()
+        .into_value();
     let at = name_leaf(&bytes, &info);
     bytes[at + btree_v2::NODE_PREFIX + size_of::<u32>()] |= RESERVED_HEAP_ID_BIT;
     update_checksum(&mut bytes, at, usize::from(btree_v2::LINK_NAME_RECORD_SIZE));

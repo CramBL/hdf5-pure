@@ -118,12 +118,14 @@ pub fn assert_storage(file: &File, image: &[u8]) {
             .iter()
             .any(|message| message.msg_type == MessageType::LINK)
     );
-    let message = header
-        .messages
-        .iter()
-        .find(|message| message.msg_type == MessageType::LINK_INFO)
+    let (_, body) = header
+        .message_bodies()
+        .find(|(message, _)| message.msg_type == MessageType::LINK_INFO)
         .unwrap();
-    let info = LinkInfoMessage::parse_with_offset_width(&message.data, widths.offsets).unwrap();
+    let info = body
+        .decode::<LinkInfoMessage>(widths.offsets)
+        .unwrap()
+        .into_value();
     let heap = FractalHeapHeader::parse(
         image,
         usize::try_from(info.fractal_heap_address().unwrap().get()).unwrap(),

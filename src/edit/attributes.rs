@@ -6,7 +6,7 @@ use std::ops::Range;
 use hdf5_pure_core::__private::NonZeroByteLength;
 use hdf5_pure_format::__private::AttributeInspection;
 use hdf5_pure_format::__private::write::HeaderMessage;
-use hdf5_pure_format::__private::{AttributeContext, BorrowedBody};
+use hdf5_pure_format::__private::{AttributeContext, BorrowedBody, DecodePrefix};
 use hdf5_pure_format::__private::{
     DenseAttrBlockKind, DenseAttrFixup, DenseAttrPlan, MessageRecordLayout, write,
 };
@@ -985,11 +985,12 @@ impl<'a> CompactBatch<'a> {
             }
             if kind == MessageType::ATTRIBUTE_INFO
                 && assigned
-                && let Ok(mut info) = AttributeInfoMessage::parse_with_offset_width(
+                && let Ok(parsed) = AttributeInfoMessage::decode_prefix(
                     &original[body..range.end],
                     original.widths().offsets,
                 )
             {
+                let mut info = parsed.into_value();
                 info.set_max_creation_index(counter);
                 if layout.indexes_creation_order() && !info.indexes_creation_order() {
                     info.set_creation_order_index(AttributeCreationOrderIndex::Undefined)?;
@@ -1293,10 +1294,12 @@ fn read_attr_slots(
         match record.msg_type() {
             MessageType::ATTRIBUTE => visit(record.body_with_origin(), record.creation_index())?,
             MessageType::ATTRIBUTE_INFO if info.is_none() => {
-                info = Some(AttributeInfoMessage::parse_with_offset_width(
-                    record.body(),
-                    region.widths().offsets,
-                )?);
+                info = Some(
+                    record
+                        .body_with_origin()
+                        .decode::<AttributeInfoMessage>(region.widths().offsets)?
+                        .into_value(),
+                );
             }
             _ => {}
         }
@@ -1601,8 +1604,8 @@ fn bump_creation_index(index: u16) -> Result<u16, Error> {
 ///
 /// [spec]: https://support.hdfgroup.org/documentation/hdf5/latest/_f_m_t4.html#subsubsec_fmt4_dataobject_hdr_msg_attrinfo
 pub(crate) fn attribute_info_is_dense(offsets: OffsetWidth, body: &[u8]) -> bool {
-    match crate::attribute_info::AttributeInfoMessage::parse_with_offset_width(body, offsets) {
-        Ok(ai) => ai.fractal_heap_address().is_some(),
+    match crate::attribute_info::AttributeInfoMessage::decode_prefix(body, offsets) {
+        Ok(ai) => ai.value().fractal_heap_address().is_some(),
         Err(_) => true,
     }
 }
@@ -1656,12 +1659,12 @@ pub(super) fn find_attribute_info(
     let mut p = 0;
     while let Some((msg_type, body, body_end)) = region.next_message(p)? {
         if msg_type == MessageType::ATTRIBUTE_INFO
-            && let Ok(info) = AttributeInfoMessage::parse_with_offset_width(
+            && let Ok(parsed) = AttributeInfoMessage::decode_prefix(
                 &region[body..body_end],
                 region.widths().offsets,
             )
         {
-            return Ok(Some((p, body..body_end, info)));
+            return Ok(Some((p, body..body_end, parsed.into_value())));
         }
         p = body_end;
     }

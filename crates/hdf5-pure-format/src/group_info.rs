@@ -24,14 +24,14 @@ use crate::error::FormatError;
 /// Stores the default link thresholds explicitly alongside the entry estimates.
 ///
 /// ```
-/// use hdf5_pure_format::__private::{GroupEstimates, GroupInfo, GroupPhaseChange};
+/// use hdf5_pure_format::__private::{DecodeFrame, GroupEstimates, GroupInfo, GroupPhaseChange};
 ///
 /// let thresholds = GroupPhaseChange::DEFAULT;
 /// let estimates = GroupEstimates { entries: 7, name_length: 20 };
 /// let info = GroupInfo::new(Some(thresholds), Some(estimates));
 /// let bytes = info.serialize();
 /// assert_eq!(bytes, [0, 3, 8, 0, 6, 0, 7, 0, 20, 0]);
-/// let parsed = GroupInfo::parse(&bytes)?;
+/// let parsed = GroupInfo::decode_frame(&bytes, ())?;
 /// assert_eq!(parsed.stored_phase_change(), Some(thresholds));
 /// assert_eq!(parsed.estimates(), Some(estimates));
 /// # Ok::<(), hdf5_pure_format::FormatError>(())

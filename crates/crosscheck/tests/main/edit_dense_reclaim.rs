@@ -19,6 +19,7 @@ use hdf5_pure_core::__private::StoredAddressExt;
 use hdf5_pure_core::OffsetWidth;
 use hdf5_pure_format::__private::AccessMode;
 use hdf5_pure_format::__private::AttributeInfoMessage;
+use hdf5_pure_format::__private::DecodePrefix;
 use hdf5_pure_format::__private::FormatWidths;
 use hdf5_pure_format::__private::FractalHeapFiltering;
 use hdf5_pure_format::__private::FractalHeapHeader;
@@ -723,13 +724,17 @@ fn dense_heaps(path: &Path) -> Vec<DenseHeap> {
                 .map(move |message| (owner.clone(), message))
         })
         .filter_map(|(owner, message)| match message.msg_type {
-            MessageType::LINK_INFO => LinkInfoMessage::parse(&message.data, 8)
-                .unwrap()
-                .fractal_heap_address()
-                .map(|address| (owner, address)),
-            MessageType::ATTRIBUTE_INFO => {
-                AttributeInfoMessage::parse_with_offset_width(&message.data, OffsetWidth::Eight)
+            MessageType::LINK_INFO => {
+                LinkInfoMessage::decode_prefix(&message.data, OffsetWidth::Eight)
                     .unwrap()
+                    .value()
+                    .fractal_heap_address()
+                    .map(|address| (owner, address))
+            }
+            MessageType::ATTRIBUTE_INFO => {
+                AttributeInfoMessage::decode_prefix(&message.data, OffsetWidth::Eight)
+                    .unwrap()
+                    .value()
                     .fractal_heap_address()
                     .map(|address| (owner, address))
             }

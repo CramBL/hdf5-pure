@@ -1,5 +1,6 @@
 //! Reads compact and dense group links with their encoded names, targets, and creation order.
 
+use hdf5_pure_format::__private::DecodeFrame;
 use hdf5_pure_format::__private::GroupInfo;
 use hdf5_pure_format::__private::GroupLinkStorage;
 use hdf5_pure_format::__private::GroupPhaseChange;
@@ -109,7 +110,7 @@ pub(super) fn inspect(
 /// Returns [`Error::EditUnsupported`] if the message has an unsupported encoding or its
 /// minimum dense threshold exceeds its maximum compact threshold.
 pub(super) fn phase_change(bytes: &[u8]) -> Result<GroupPhaseChange, Error> {
-    GroupInfo::parse(bytes)
+    GroupInfo::decode_frame(bytes, ())
         .map(|info| info.phase_change())
         .map_err(group_info_error)
 }
@@ -124,7 +125,8 @@ pub(super) fn group_info_error(error: FormatError) -> Error {
         ),
         FormatError::InvalidGroupInfoFlags(_)
         | FormatError::InvalidGroupInfoVersion(_)
-        | FormatError::InvalidGroupInfoLength { .. } => {
+        | FormatError::InvalidGroupInfoLength { .. }
+        | FormatError::TrailingMetadataBytes { .. } => {
             Error::EditUnsupported("a group's group-info message uses an unsupported encoding")
         }
         error => error.into(),

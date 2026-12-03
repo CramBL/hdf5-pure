@@ -446,9 +446,11 @@ fn exhausted_dense_creation_counters_reject_the_batch_before_writing(
         .unwrap()
     {
         if record.msg_type() == MessageType::LINK_INFO {
-            let mut info =
-                LinkInfoMessage::parse_with_offset_width(record.body(), OffsetWidth::Eight)
-                    .unwrap();
+            let mut info = record
+                .body_with_origin()
+                .decode::<LinkInfoMessage>(OffsetWidth::Eight)
+                .unwrap()
+                .into_value();
             info.set_max_creation_order(Some(u64::try_from(i64::MAX).unwrap()));
             let serialized = info.to_bytes();
             let range = record.body_range();

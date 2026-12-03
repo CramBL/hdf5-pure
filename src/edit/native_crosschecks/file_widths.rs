@@ -101,8 +101,11 @@ fn native_header_reconstruction_preserves_independent_widths(
                 }
             }
             if record.msg_type() == MessageType::ATTRIBUTE_INFO {
-                let info =
-                    AttributeInfoMessage::parse_with_offset_width(record.body(), offsets).unwrap();
+                let info = record
+                    .body_with_origin()
+                    .decode::<AttributeInfoMessage>(offsets)
+                    .unwrap()
+                    .into_value();
                 assert_eq!(info.fractal_heap_address(), None);
                 assert_eq!(info.btree_name_index_address(), None);
                 assert_eq!(

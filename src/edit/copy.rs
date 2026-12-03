@@ -174,10 +174,11 @@ impl WriteEngine {
         let mut p = 0;
         while let Some((msg_type, body, body_end)) = region.next_message(p)? {
             if msg_type == MessageType::ATTRIBUTE_INFO {
-                let ai = crate::attribute_info::AttributeInfoMessage::parse_with_offset_width(
+                let ai = crate::attribute_info::AttributeInfoMessage::decode_prefix(
                     &region[body..body_end],
                     widths.offsets,
-                )?;
+                )?
+                .into_value();
                 if ai.fractal_heap_address().is_some() {
                     dense = true;
                 }
@@ -223,10 +224,9 @@ impl WriteEngine {
                 }
                 MessageType::LINK_INFO => {
                     has_link_info = true;
-                    let info = LinkInfoMessage::parse_with_offset_width(
-                        &region[body..body_end],
-                        widths.offsets,
-                    )?;
+                    let info =
+                        LinkInfoMessage::decode_prefix(&region[body..body_end], widths.offsets)?
+                            .into_value();
                     if info.fractal_heap_address().is_some() {
                         return Err(Error::EditUnsupported(
                             "a group uses dense (fractal-heap) link storage (not supported in place yet)",

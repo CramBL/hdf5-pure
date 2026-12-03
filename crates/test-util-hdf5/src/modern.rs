@@ -134,13 +134,15 @@ pub fn assert_representation(file: &File, bytes: &[u8], fixture: Fixture) {
                 .any(|message| message.msg_type == MessageType::SYMBOL_TABLE)
         );
         let infos: Vec<_> = header
-            .messages
-            .iter()
-            .filter(|message| message.msg_type == MessageType::LINK_INFO)
+            .message_bodies()
+            .filter(|(message, _)| message.msg_type == MessageType::LINK_INFO)
             .collect();
         assert_eq!(infos.len(), 1);
-        let info =
-            LinkInfoMessage::parse_with_offset_width(&infos[0].data, widths.offsets).unwrap();
+        let info = infos[0]
+            .1
+            .decode::<LinkInfoMessage>(widths.offsets)
+            .unwrap()
+            .into_value();
         let links: Vec<_> = header
             .messages
             .iter()

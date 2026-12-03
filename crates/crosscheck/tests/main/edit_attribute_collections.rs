@@ -301,12 +301,12 @@ fn assert_storage(path: &Path, owner: Owner, storage: Storage) {
     )
     .unwrap();
     let info = header
-        .messages
-        .iter()
-        .find(|message| message.msg_type == MessageType::ATTRIBUTE_INFO)
-        .map(|message| {
-            AttributeInfoMessage::parse_with_offset_width(&message.data, superblock.offset_size)
+        .message_bodies()
+        .find(|(message, _)| message.msg_type == MessageType::ATTRIBUTE_INFO)
+        .map(|(_, body)| {
+            body.decode::<AttributeInfoMessage>(superblock.offset_size)
                 .unwrap()
+                .into_value()
         });
     let dense = matches!(storage, Storage::Dense);
     assert_eq!(

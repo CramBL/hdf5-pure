@@ -480,11 +480,12 @@ pub(in crate::edit) fn assert_huge_subtree_reclaimed(path: &Path) {
     )
     .unwrap();
     let link_info = header
-        .messages
-        .iter()
-        .find(|message| message.msg_type == MessageType::LINK_INFO)
-        .map(|message| {
-            LinkInfoMessage::parse_with_offset_width(&message.data, OFFSET_WIDTH).unwrap()
+        .message_bodies()
+        .find(|(message, _)| message.msg_type == MessageType::LINK_INFO)
+        .map(|(_, body)| {
+            body.decode::<LinkInfoMessage>(OFFSET_WIDTH)
+                .unwrap()
+                .into_value()
         })
         .expect("a dense group has a Link Info message");
     let heap_address = link_info

@@ -278,12 +278,14 @@ fn rebuilt_libhdf5_dense_links_preserve_metadata_and_creation_policy(
     drop(pure);
     let lengths = superblock.length_size;
     let header = root_header(&bytes, &superblock);
-    let info = header
-        .messages
-        .iter()
-        .find(|message| message.msg_type == MessageType::LINK_INFO)
+    let (_, info_body) = header
+        .message_bodies()
+        .find(|(message, _)| message.msg_type == MessageType::LINK_INFO)
         .unwrap();
-    let info = LinkInfoMessage::parse_with_offset_width(&info.data, offsets).unwrap();
+    let info = info_body
+        .decode::<LinkInfoMessage>(offsets)
+        .unwrap()
+        .into_value();
     assert!(info.fractal_heap_address().is_some());
     let links = dense_links(&bytes, &info, offsets, lengths);
     let storage = GroupLinkStorage::new(&info, links.clone()).unwrap();
@@ -360,13 +362,14 @@ fn libhdf5_reads_independently_placed_btree_nodes(
     drop(pure);
     let mut bytes = std::fs::read(&path).unwrap();
     let root = root_header(&bytes, &superblock);
-    let info = root
-        .messages
-        .iter()
-        .find(|message| message.msg_type == MessageType::LINK_INFO)
+    let (_, info_body) = root
+        .message_bodies()
+        .find(|(message, _)| message.msg_type == MessageType::LINK_INFO)
         .unwrap();
-    let info =
-        LinkInfoMessage::parse_with_offset_width(&info.data, superblock.offset_size).unwrap();
+    let info = info_body
+        .decode::<LinkInfoMessage>(superblock.offset_size)
+        .unwrap()
+        .into_value();
     let at = usize::try_from(info.btree_name_index_address().unwrap().get() + userblock).unwrap();
     let header = BTreeV2Header::parse(
         &bytes,

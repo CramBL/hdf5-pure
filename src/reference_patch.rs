@@ -15,6 +15,7 @@ use hdf5_pure_core::__private::FileRange;
 use hdf5_pure_core::__private::FileRegion;
 
 use hdf5_pure_format::__private::AttributeContext;
+use hdf5_pure_format::__private::DecodePrefix;
 use hdf5_pure_format::__private::OwnedBody;
 use hdf5_pure_format::__private::read;
 
@@ -815,7 +816,7 @@ fn require_dense_reference_widths(
     widths: FormatWidths,
     resolver: &impl SharedResolver,
 ) -> Result<(), FormatError> {
-    let info = AttributeInfoMessage::parse_with_offset_width(body, widths.offsets)?;
+    let info = AttributeInfoMessage::decode_prefix(body, widths.offsets)?.into_value();
     let Some(heap) = info.fractal_heap_address() else {
         return Ok(());
     };

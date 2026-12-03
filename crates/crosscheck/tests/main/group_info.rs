@@ -110,12 +110,11 @@ fn encoded_group_info_agrees_with_native_group_messages(
         superblock.length_size.get(),
     )
     .unwrap();
-    let message = header
-        .messages
-        .iter()
-        .find(|message| message.msg_type == MessageType::GROUP_INFO)
+    let (message, body) = header
+        .message_bodies()
+        .find(|(message, _)| message.msg_type == MessageType::GROUP_INFO)
         .unwrap();
-    let info = GroupInfo::parse(&message.data).unwrap();
+    let info = body.decode::<GroupInfo>(()).unwrap().into_value();
     assert_eq!(
         info.phase_change(),
         GroupPhaseChange::new(max_compact, min_dense).unwrap()

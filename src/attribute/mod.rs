@@ -323,9 +323,11 @@ fn find_attribute_info(
     header: &ObjectHeader,
     offset_width: OffsetWidth,
 ) -> Result<Option<AttributeInfoMessage>, FormatError> {
-    for msg in &header.messages {
+    for (msg, body) in header.message_bodies() {
         if msg.msg_type == MessageType::ATTRIBUTE_INFO {
-            let info = AttributeInfoMessage::parse_with_offset_width(&msg.data, offset_width)?;
+            let info = body
+                .decode::<AttributeInfoMessage>(offset_width)?
+                .into_value();
             return Ok(Some(info));
         }
     }

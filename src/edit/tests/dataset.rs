@@ -140,16 +140,14 @@ fn native_complex_editing_applies_ceilings_to_attribute_metadata(
             file.superblock().length_size.get(),
         )
         .unwrap();
-        let info = header
-            .messages
-            .iter()
-            .find(|message| message.msg_type == MessageType::ATTRIBUTE_INFO)
+        let (_, body) = header
+            .message_bodies()
+            .find(|(message, _)| message.msg_type == MessageType::ATTRIBUTE_INFO)
             .unwrap();
-        let info = AttributeInfoMessage::parse_with_offset_width(
-            &info.data,
-            file.superblock().offset_size,
-        )
-        .unwrap();
+        let info = body
+            .decode::<AttributeInfoMessage>(file.superblock().offset_size)
+            .unwrap()
+            .into_value();
         assert_eq!(info.fractal_heap_address().is_some(), dense);
     }
     drop(dataset);

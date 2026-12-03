@@ -3,7 +3,7 @@ use hdf5_pure_format::__private as dense_attribute_write;
 use hdf5_pure_format::__private::ObjectHeaderVersion;
 use hdf5_pure_format::__private::read;
 use hdf5_pure_format::__private::write;
-use hdf5_pure_format::__private::{BTreeV2Header, MessageRecordLayout};
+use hdf5_pure_format::__private::{BTreeV2Header, DecodeFrame, DecodePrefix, MessageRecordLayout};
 use rstest::rstest;
 use test_util::attribute::{UnpaddedAttribute, UnpaddedVersion};
 use test_util::dataspace::VersionTwo;
@@ -1018,7 +1018,9 @@ fn root_attribute_body(
         .iter()
         .find(|message| message.msg_type == MessageType::ATTRIBUTE_INFO)
         .unwrap();
-    let info = AttributeInfoMessage::parse_with_offset_width(&info.data, widths.offsets).unwrap();
+    let info = AttributeInfoMessage::decode_prefix(&info.data, widths.offsets)
+        .unwrap()
+        .into_value();
     match storage {
         AttributeStorage::Compact => {
             assert_eq!(info.fractal_heap_address(), None);
@@ -1258,16 +1260,14 @@ fn group_link_representation_matches_child_count(
         WIDTHS,
     )
     .unwrap();
-    let info = LinkInfoMessage::parse_with_offset_width(
-        &header
-            .messages
-            .iter()
-            .find(|message| message.msg_type == MessageType::LINK_INFO)
-            .unwrap()
-            .data,
-        OFFSET_WIDTH,
-    )
-    .unwrap();
+    let info = header
+        .message_bodies()
+        .find(|(message, _)| message.msg_type == MessageType::LINK_INFO)
+        .unwrap()
+        .1
+        .decode::<LinkInfoMessage>(OFFSET_WIDTH)
+        .unwrap()
+        .into_value();
     let dense = count > MAX_COMPACT_LINKS;
     assert_eq!(info.fractal_heap_address().is_some(), dense);
     assert_eq!(info.btree_name_index_address().is_some(), dense);
@@ -1532,15 +1532,12 @@ fn inline_attrs_below_threshold() {
     .unwrap();
     // Compact attributes have undefined heap and index addresses.
     let info = hdr
-        .messages
-        .iter()
-        .find(|m| m.msg_type == MessageType::ATTRIBUTE_INFO)
-        .map(|m| {
-            crate::attribute_info::AttributeInfoMessage::parse_with_offset_width(
-                &m.data,
-                sb.offset_size,
-            )
-            .unwrap()
+        .message_bodies()
+        .find(|(m, _)| m.msg_type == MessageType::ATTRIBUTE_INFO)
+        .map(|(_, body)| {
+            body.decode::<crate::attribute_info::AttributeInfoMessage>(sb.offset_size)
+                .unwrap()
+                .into_value()
         })
         .expect("a compact attribute set still carries an Attribute Info message");
     assert_eq!(info.fractal_heap_address(), None);
@@ -1815,7 +1812,7 @@ fn an_indexed_dense_set_emits_a_creation_order_btree() {
     let heap_address = StoredAddress::new(0x4000);
     let built = dense_attribute_write::build_dense_attrs(&attrs, creation, heap_address).unwrap();
 
-    let info = crate::attribute_info::AttributeInfoMessage::parse_with_offset_width(
+    let info = crate::attribute_info::AttributeInfoMessage::decode_frame(
         &built.attribute_info.to_bytes(),
         OFFSET_WIDTH,
     )
@@ -1880,7 +1877,7 @@ fn an_untracked_dense_set_emits_no_creation_order_btree() {
         StoredAddress::new(0x4000),
     )
     .unwrap();
-    let info = crate::attribute_info::AttributeInfoMessage::parse_with_offset_width(
+    let info = crate::attribute_info::AttributeInfoMessage::decode_frame(
         &built.attribute_info.to_bytes(),
         OFFSET_WIDTH,
     )

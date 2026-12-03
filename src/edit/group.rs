@@ -3,6 +3,7 @@
 use std::collections::BTreeSet;
 
 use hdf5_pure_core::__private::NonZeroByteLength;
+use hdf5_pure_format::__private::DecodePrefix;
 use hdf5_pure_format::__private::DenseLinkPlan;
 use hdf5_pure_format::__private::DenseLinkPlanError;
 use hdf5_pure_format::__private::GroupInfo as GroupInfoMessage;
@@ -108,11 +109,10 @@ impl WriteEngine {
             ));
         }
         let mut region = match oh
-            .messages
-            .iter()
-            .find(|m| m.msg_type == MessageType::SYMBOL_TABLE)
+            .message_bodies()
+            .find(|(m, _)| m.msg_type == MessageType::SYMBOL_TABLE)
         {
-            Some(message) => {
+            Some((_, body)) => {
                 if oh
                     .messages
                     .iter()
@@ -122,10 +122,11 @@ impl WriteEngine {
                         "a group mixes symbol-table storage with modern link storage",
                     ));
                 }
-                self.symbol_table_region(&SymbolTableMessage::parse_with_offset_width(
-                    &message.data,
-                    self.context.widths().offsets,
-                )?)?
+                self.symbol_table_region(
+                    &body
+                        .decode::<SymbolTableMessage>(self.context.widths().offsets)?
+                        .into_value(),
+                )?
             }
             None => link_message_region(&oh, self.context.widths())?,
         };
@@ -498,12 +499,10 @@ pub(super) fn link_message_region(
 fn unpadded_body(message: &HeaderMessage, offset_width: OffsetWidth) -> Result<&[u8], Error> {
     let data = message.data.as_slice();
     let len = match message.msg_type {
-        MessageType::LINK_INFO => {
-            LinkInfoMessage::parse_with_offset_width(data, offset_width)?.encoded_size()
-        }
-        MessageType::GROUP_INFO => {
-            GroupInfoMessage::unpadded_body_len(data).map_err(group_links::group_info_error)?
-        }
+        MessageType::LINK_INFO => LinkInfoMessage::decode_prefix(data, offset_width)?.consumed(),
+        MessageType::GROUP_INFO => GroupInfoMessage::decode_prefix(data, ())
+            .map_err(group_links::group_info_error)?
+            .consumed(),
         MessageType::LINK => {
             let link = LinkMessageView::parse_prefix(data, offset_width)
                 .map_err(|error| group_links::storage_error(LinkWireError::from(error)))?;
@@ -658,17 +657,16 @@ impl LinkCreationOrder {
 /// # Errors
 ///
 /// Returns [`Error::EditUnsupported`] if a message body extends past the region, and propagates
-/// errors from [`LinkInfoMessage::parse_with_offset_width`].
+/// errors from decoding [`LinkInfoMessage`].
 pub(super) fn find_link_info(
     region: &OhRegion,
 ) -> Result<Option<(usize, core::ops::Range<usize>, LinkInfoMessage)>, Error> {
     let mut p = 0;
     while let Some((msg_type, body, body_end)) = region.next_message(p)? {
         if msg_type == MessageType::LINK_INFO {
-            let info = LinkInfoMessage::parse_with_offset_width(
-                &region[body..body_end],
-                region.widths().offsets,
-            )?;
+            let info =
+                LinkInfoMessage::decode_prefix(&region[body..body_end], region.widths().offsets)?
+                    .into_value();
             return Ok(Some((p, body..body_end, info)));
         }
         p = body_end;

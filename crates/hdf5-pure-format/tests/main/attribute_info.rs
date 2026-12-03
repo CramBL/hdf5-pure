@@ -40,8 +40,7 @@ fn attribute_info_parses_tracking_and_indexing_combinations(
 ) {
     let fixture = defined_addresses(offsets, maximum, indexed);
     assert_eq!(
-        AttributeInfoMessage::parse_with_offset_width(&fixture.build(), offset_width(fixture))
-            .unwrap(),
+        AttributeInfoMessage::decode_frame(&fixture.build(), offset_width(fixture)).unwrap(),
         message(fixture)
     );
 }
@@ -66,8 +65,7 @@ fn attribute_info_parses_undefined_addresses(
 ) {
     let fixture = AttributeInfo::new(offsets, None, None, None, creation);
     assert_eq!(
-        AttributeInfoMessage::parse_with_offset_width(&fixture.build(), offset_width(fixture))
-            .unwrap(),
+        AttributeInfoMessage::decode_frame(&fixture.build(), offset_width(fixture)).unwrap(),
         message(fixture)
     );
 }
@@ -113,7 +111,7 @@ fn attribute_info_reports_framing_errors_in_acquisition_order(
     #[case] expected: FormatError,
 ) {
     assert_eq!(
-        AttributeInfoMessage::parse_with_offset_width(input, OffsetWidth::Four).unwrap_err(),
+        AttributeInfoMessage::decode_prefix(input, OffsetWidth::Four).unwrap_err(),
         expected
     );
 }
@@ -161,7 +159,7 @@ fn attribute_info_truncation_offsets_are_relative_to_the_supplied_body() {
     let mut buffer = vec![0xa5; 3];
     buffer.extend(body);
     assert_eq!(
-        AttributeInfoMessage::parse_with_offset_width(&buffer[3..], OffsetWidth::Four).unwrap_err(),
+        AttributeInfoMessage::decode_prefix(&buffer[3..], OffsetWidth::Four).unwrap_err(),
         FormatError::IncompleteAttributeInfo {
             expected: 16,
             available: 14,
@@ -179,7 +177,7 @@ fn attribute_info_rejects_an_unsupported_version() {
     let mut body = fixture.build();
     body[0] = 1;
     assert_eq!(
-        AttributeInfoMessage::parse_with_offset_width(&body, offset_width(fixture)).unwrap_err(),
+        AttributeInfoMessage::decode_prefix(&body, offset_width(fixture)).unwrap_err(),
         FormatError::InvalidAttributeInfoVersion(1)
     );
 }
@@ -197,7 +195,7 @@ fn attribute_info_rejects_reserved_flags(#[case] reserved: u8) {
     let mut body = fixture.build();
     body[1] |= reserved;
     assert_eq!(
-        AttributeInfoMessage::parse_with_offset_width(&body, offset_width(fixture)).unwrap_err(),
+        AttributeInfoMessage::decode_prefix(&body, offset_width(fixture)).unwrap_err(),
         FormatError::InvalidAttributeInfoFlags(body[1])
     );
 }
@@ -208,7 +206,9 @@ fn attribute_info_accepts_version_one_object_header_padding() {
     let mut body = fixture.build();
     body.resize(body.len().next_multiple_of(MESSAGE_ALIGNMENT), 0);
     assert_eq!(
-        AttributeInfoMessage::parse_with_offset_width(&body, offset_width(fixture)).unwrap(),
+        AttributeInfoMessage::decode_prefix(&body, offset_width(fixture))
+            .unwrap()
+            .into_value(),
         message(fixture)
     );
 }
@@ -226,7 +226,7 @@ fn attribute_info_round_trips_a_present_undefined_creation_order_index() {
     let width = offset_width(fixture);
     let body = info.to_bytes();
     assert_eq!(
-        AttributeInfoMessage::parse_with_offset_width(&body, width).unwrap(),
+        AttributeInfoMessage::decode_frame(&body, width).unwrap(),
         info
     );
 }
@@ -323,8 +323,7 @@ fn narrower_undefined_markers_are_defined_at_the_selected_width(
         CreationOrderIndex::Absent,
     );
     let body = fixture.build();
-    let decoded =
-        AttributeInfoMessage::parse_with_offset_width(&body, offset_width(fixture)).unwrap();
+    let decoded = AttributeInfoMessage::decode_frame(&body, offset_width(fixture)).unwrap();
     assert_eq!(
         decoded.fractal_heap_address(),
         Some(StoredAddress::new(address))
@@ -628,7 +627,7 @@ fn assert_incomplete_field(
     let expected = body.len();
     body.truncate(available);
     assert_eq!(
-        AttributeInfoMessage::parse_with_offset_width(&body, offset_width(fixture)).unwrap_err(),
+        AttributeInfoMessage::decode_prefix(&body, offset_width(fixture)).unwrap_err(),
         FormatError::IncompleteAttributeInfo {
             expected,
             available,

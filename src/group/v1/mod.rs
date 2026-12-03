@@ -1444,12 +1444,13 @@ mod tests {
             },
         )
         .unwrap();
-        let sym_msg = root_header
-            .messages
-            .iter()
-            .find(|m| m.msg_type == MessageType::SYMBOL_TABLE)
+        let (_, body) = root_header
+            .message_bodies()
+            .find(|(m, _)| m.msg_type == MessageType::SYMBOL_TABLE)
             .unwrap();
-        SymbolTableMessage::parse_with_offset_width(&sym_msg.data, sb.offset_size).unwrap()
+        body.decode::<SymbolTableMessage>(sb.offset_size)
+            .unwrap()
+            .into_value()
     }
 
     // Integration tests with real HDF5 files

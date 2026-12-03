@@ -624,12 +624,13 @@ fn find_noncompact_link(
     group_leaf_node_k: Option<NonZeroU16>,
     name: LinkName<'_>,
 ) -> Result<Option<LinkTarget>, FormatError> {
-    if let Some(message) = header
-        .messages
-        .iter()
-        .find(|m| m.msg_type == MessageType::SYMBOL_TABLE)
+    if let Some((_, body)) = header
+        .message_bodies()
+        .find(|(m, _)| m.msg_type == MessageType::SYMBOL_TABLE)
     {
-        let table = SymbolTableMessage::parse_with_offset_width(&message.data, widths.offsets)?;
+        let table = body
+            .decode::<SymbolTableMessage>(widths.offsets)?
+            .into_value();
         return group_v1::find_link(physical, &table, widths, group_leaf_node_k, name);
     }
     let info = find_link_info(header, widths.offsets)?;
@@ -684,12 +685,13 @@ fn find_noncompact_link_from_source(
     group_leaf_node_k: Option<NonZeroU16>,
     name: LinkName<'_>,
 ) -> Result<Option<LinkTarget>, FormatError> {
-    if let Some(message) = header
-        .messages
-        .iter()
-        .find(|m| m.msg_type == MessageType::SYMBOL_TABLE)
+    if let Some((_, body)) = header
+        .message_bodies()
+        .find(|(m, _)| m.msg_type == MessageType::SYMBOL_TABLE)
     {
-        let table = SymbolTableMessage::parse_with_offset_width(&message.data, widths.offsets)?;
+        let table = body
+            .decode::<SymbolTableMessage>(widths.offsets)?
+            .into_value();
         return group_v1::find_link_from_source(
             PhysicalSource::new(source),
             &table,
@@ -831,14 +833,14 @@ fn resolve_dense_entries(
 ///
 /// # Errors
 ///
-/// Returns errors from [`LinkInfoMessage::parse_with_offset_width`].
+/// Returns errors from decoding [`LinkInfoMessage`].
 fn find_link_info(
     object_header: &ObjectHeader,
     offset_width: OffsetWidth,
 ) -> Result<LinkInfoMessage, FormatError> {
-    for msg in &object_header.messages {
+    for (msg, body) in object_header.message_bodies() {
         if msg.msg_type == MessageType::LINK_INFO {
-            return LinkInfoMessage::parse_with_offset_width(&msg.data, offset_width);
+            return Ok(body.decode::<LinkInfoMessage>(offset_width)?.into_value());
         }
     }
     Ok(LinkInfoMessage::compact(offset_width, None, false))
@@ -928,12 +930,13 @@ pub(crate) fn resolve_group_entries(
     projection: GroupEntryProjection,
 ) -> Result<Vec<GroupEntry>, FormatError> {
     if is_v1_group(object_header) {
-        let sym_msg = object_header
-            .messages
-            .iter()
-            .find(|m| m.msg_type == MessageType::SYMBOL_TABLE)
+        let (_, body) = object_header
+            .message_bodies()
+            .find(|(m, _)| m.msg_type == MessageType::SYMBOL_TABLE)
             .ok_or_else(|| FormatError::PathNotFound(String::from("no symbol table message")))?;
-        let stm = SymbolTableMessage::parse_with_offset_width(&sym_msg.data, widths.offsets)?;
+        let stm = body
+            .decode::<SymbolTableMessage>(widths.offsets)?
+            .into_value();
         group_v1::resolve_v1_group_entries(physical, &stm, widths, group_leaf_node_k)
     } else if is_v2_group(object_header) {
         resolve_v2_group_entries(physical, access_mode, object_header, widths, projection)
@@ -1004,12 +1007,13 @@ pub(crate) fn resolve_group_entries_from_source(
     projection: GroupEntryProjection,
 ) -> Result<Vec<GroupEntry>, FormatError> {
     if is_v1_group(object_header) {
-        let sym_msg = object_header
-            .messages
-            .iter()
-            .find(|m| m.msg_type == MessageType::SYMBOL_TABLE)
+        let (_, body) = object_header
+            .message_bodies()
+            .find(|(m, _)| m.msg_type == MessageType::SYMBOL_TABLE)
             .ok_or_else(|| FormatError::PathNotFound(String::from("no symbol table message")))?;
-        let stm = SymbolTableMessage::parse_with_offset_width(&sym_msg.data, widths.offsets)?;
+        let stm = body
+            .decode::<SymbolTableMessage>(widths.offsets)?
+            .into_value();
         group_v1::resolve_v1_group_entries_from_source(
             PhysicalSource::new(source),
             &stm,

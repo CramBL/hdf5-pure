@@ -4,6 +4,7 @@ use hdf5_pure::FileBuilder;
 use hdf5_pure::FormatError;
 use hdf5_pure::RepackOptions;
 use hdf5_pure_format::__private::AccessMode;
+use hdf5_pure_format::__private::DecodeFrame;
 use hdf5_pure_format::__private::GroupInfo;
 use hdf5_pure_format::__private::ObjectHeader;
 use hdf5_pure_format::__private::OwnedLink;
@@ -289,7 +290,7 @@ fn assert_group_info(file: &File, bytes: &[u8], path: &str, expected: &[u8]) {
         .collect::<Vec<_>>();
     assert_eq!(messages.len(), 1);
     assert_eq!(messages[0].data, expected);
-    let raw = GroupInfo::parse(expected).unwrap();
+    let raw = GroupInfo::decode_frame(expected, ()).unwrap();
     let policy = group.link_phase_change().unwrap();
     assert_eq!(
         (policy.max_compact(), policy.min_dense()),

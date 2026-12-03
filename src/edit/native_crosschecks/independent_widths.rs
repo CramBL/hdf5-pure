@@ -719,8 +719,11 @@ fn assert_reference_attribute_storage(file: &File, bytes: &[u8], site: Reference
             MessageType::ATTRIBUTE => compact += 1,
             MessageType::ATTRIBUTE_INFO => {
                 info = Some(
-                    AttributeInfoMessage::parse_with_offset_width(record.body(), widths.offsets)
-                        .unwrap(),
+                    record
+                        .body_with_origin()
+                        .decode::<AttributeInfoMessage>(widths.offsets)
+                        .unwrap()
+                        .into_value(),
                 );
             }
             _ => {}
@@ -856,14 +859,20 @@ fn assert_dense(file: &File, dense: bool) {
         match record.msg_type() {
             MessageType::LINK_INFO => {
                 links = Some(
-                    LinkInfoMessage::parse_with_offset_width(record.body(), widths.offsets)
-                        .unwrap(),
+                    record
+                        .body_with_origin()
+                        .decode::<LinkInfoMessage>(widths.offsets)
+                        .unwrap()
+                        .into_value(),
                 )
             }
             MessageType::ATTRIBUTE_INFO => {
                 attributes = Some(
-                    AttributeInfoMessage::parse_with_offset_width(record.body(), widths.offsets)
-                        .unwrap(),
+                    record
+                        .body_with_origin()
+                        .decode::<AttributeInfoMessage>(widths.offsets)
+                        .unwrap()
+                        .into_value(),
                 )
             }
             _ => {}
