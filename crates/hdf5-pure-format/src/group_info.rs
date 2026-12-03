@@ -74,55 +74,6 @@ impl GroupInfo {
         }
     }
 
-    /// Parses one complete, unpadded Group Info body.
-    ///
-    /// # Errors
-    ///
-    /// Returns [`FormatError::InvalidGroupInfoLength`] if the prefix is incomplete.
-    /// For a complete prefix, checks the version and flags before the body length,
-    /// returning [`FormatError::InvalidGroupInfoVersion`] for a version other than 0,
-    /// [`FormatError::InvalidGroupInfoFlags`] for reserved flag bits, or
-    /// [`FormatError::InvalidGroupInfoLength`] for a truncated body or extra bytes.
-    /// After checking the length, returns [`FormatError::InvalidGroupInfoThresholds`]
-    /// if the stored minimum dense count exceeds the maximum compact count.
-    pub fn parse(bytes: &[u8]) -> Result<Self, FormatError> {
-        Self::decode_frame(bytes, ()).map_err(|error| match error {
-            FormatError::TrailingMetadataBytes {
-                consumed,
-                frame_len,
-            } => FormatError::InvalidGroupInfoLength {
-                expected: consumed,
-                actual: frame_len,
-            },
-            other => other,
-        })
-    }
-
-    /// Parses a Group Info body at the start of a slice that may include object header padding.
-    ///
-    /// Ignores all bytes after the fields selected by the flags.
-    ///
-    /// # Errors
-    ///
-    /// Returns the errors documented by [`Self::parse`] for malformed or incomplete fields.
-    pub fn parse_padded(bytes: &[u8]) -> Result<Self, FormatError> {
-        Self::decode_prefix(bytes, ()).map(Parsed::into_value)
-    }
-
-    /// Reads the length of the Group Info body at the start of `bytes`.
-    ///
-    /// Checks the prefix and presence of all selected fields. Leaves the field values
-    /// uninterpreted and ignores any bytes beyond the body.
-    ///
-    /// # Errors
-    ///
-    /// Returns [`FormatError::InvalidGroupInfoVersion`] for a version other than 0,
-    /// [`FormatError::InvalidGroupInfoFlags`] for reserved flag bits, or
-    /// [`FormatError::InvalidGroupInfoLength`] if the prefix or body is incomplete.
-    pub fn unpadded_body_len(bytes: &[u8]) -> Result<usize, FormatError> {
-        Ok(GroupInfoBody::read(bytes)?.consumed())
-    }
-
     /// Returns the stored thresholds, or [`None`] when the message omits them.
     pub const fn stored_phase_change(&self) -> Option<GroupPhaseChange> {
         if self.flags & STORES_PHASE_CHANGE != 0 {

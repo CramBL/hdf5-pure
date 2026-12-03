@@ -94,35 +94,6 @@ impl LinkInfoMessage {
         )
     }
 
-    /// Reads the message at the start of `data` after checking the raw address width.
-    ///
-    /// # Errors
-    ///
-    /// Returns [`FormatError::InvalidOffsetSize`] if `offset_size` is outside the supported
-    /// widths of 2, 4, and 8 bytes. See [`Self::parse_with_offset_width`] for body errors.
-    pub fn parse(data: &[u8], offset_size: u8) -> Result<Self, FormatError> {
-        Self::parse_with_offset_width(data, OffsetWidth::try_from(offset_size)?)
-    }
-
-    /// Parses the version 0 body at the start of `data` using the file's offset width.
-    ///
-    /// Ignores bytes after the selected fields, including object header padding.
-    ///
-    /// # Errors
-    ///
-    /// Returns [`FormatError::UnexpectedEof`] with a required length of two bytes if the
-    /// prefix is incomplete. After reading the prefix, checks the version and flags in order,
-    /// returning [`FormatError::InvalidLinkInfoVersion`] for a version other than 0 or
-    /// [`FormatError::InvalidLinkInfoFlags`] for reserved flag bits. If a selected field is
-    /// incomplete, returns [`FormatError::UnexpectedEof`] with the complete body length and
-    /// the original input length.
-    pub fn parse_with_offset_width(
-        data: &[u8],
-        offset_width: OffsetWidth,
-    ) -> Result<Self, FormatError> {
-        Self::decode_prefix(data, offset_width).map(Parsed::into_value)
-    }
-
     /// Sets the tracking field to `maximum`, or omits it if `maximum` is [`None`].
     pub fn set_max_creation_order(&mut self, maximum: Option<u64>) {
         self.flags =

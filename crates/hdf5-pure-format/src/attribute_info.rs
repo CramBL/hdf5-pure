@@ -101,27 +101,6 @@ impl AttributeInfoMessage {
         )
     }
 
-    /// Parses a version 0 Attribute Info body at the file's address width.
-    ///
-    /// Ignores bytes after the last field, including version 1 object header padding.
-    /// "Version 1 Data Object Header Prefix" of the [format specification, version 4.0][spec]
-    /// defines that padding.
-    ///
-    /// # Errors
-    ///
-    /// Returns [`FormatError::InvalidAttributeInfoVersion`] for versions other than 0,
-    /// [`FormatError::InvalidAttributeInfoFlags`] if a reserved flag bit is set, or
-    /// [`FormatError::IncompleteAttributeInfo`] if `data` is shorter than the required fields.
-    /// The truncation error reports the required length and the first incomplete field.
-    ///
-    /// [spec]: https://support.hdfgroup.org/documentation/hdf5/latest/_f_m_t4.html#subsubsec_fmt4_dataobject_hdr_prefix_one
-    pub fn parse_with_offset_width(
-        data: &[u8],
-        offset_width: OffsetWidth,
-    ) -> Result<AttributeInfoMessage, FormatError> {
-        Self::decode_prefix(data, offset_width).map(Parsed::into_value)
-    }
-
     /// Sets the next creation index, or disables tracking if `maximum` is `None`.
     pub fn set_max_creation_index(&mut self, maximum: Option<u16>) {
         self.flags =

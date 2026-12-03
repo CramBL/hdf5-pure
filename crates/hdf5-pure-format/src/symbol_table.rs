@@ -40,29 +40,6 @@ pub struct SymbolTableMessage {
 }
 
 impl SymbolTableMessage {
-    /// Parses a symbol table message from its body, `data`.
-    ///
-    /// # Errors
-    ///
-    /// Returns [`FormatError::UnexpectedEof`] if `data` is shorter than two addresses, and
-    /// [`FormatError::InvalidOffsetSize`] if `offset_size` is not 2, 4, or 8.
-    pub fn parse(data: &[u8], offset_size: u8) -> Result<SymbolTableMessage, FormatError> {
-        Self::parse_with_offset_width(data, OffsetWidth::try_from(offset_size)?)
-    }
-
-    /// Returns the symbol table message in `data` using a validated address width.
-    ///
-    /// # Errors
-    ///
-    /// Returns [`FormatError::UnexpectedEof`] if `data` is shorter than two addresses.
-    #[inline]
-    pub fn parse_with_offset_width(
-        data: &[u8],
-        offset_width: OffsetWidth,
-    ) -> Result<SymbolTableMessage, FormatError> {
-        Self::decode_prefix(data, offset_width).map(Parsed::into_value)
-    }
-
     /// Writes both addresses as little-endian integers and returns the number of bytes written.
     ///
     /// Each address occupies `offset_width` bytes. Preserves stored address bits, including
