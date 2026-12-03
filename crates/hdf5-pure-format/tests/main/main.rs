@@ -31,6 +31,7 @@ mod group_info;
 mod link_info;
 mod link_message_v1;
 mod link_projection;
+mod local_heap;
 mod message_record;
 mod nested_datatype;
 mod object_header_acquisition;

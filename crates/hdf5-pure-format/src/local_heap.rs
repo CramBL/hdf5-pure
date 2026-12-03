@@ -14,6 +14,7 @@ use crate::address::BaseAddressExt;
 use crate::address::DecodedStoredAddress;
 use crate::address::StoredAddress;
 use crate::bytes;
+use crate::codec::{self, DecodeFrame, DecodePrefix, Parsed, Sealed};
 use crate::convert::Narrow;
 use crate::error::FormatError;
 use crate::width::FormatWidths;
@@ -70,7 +71,8 @@ impl LocalHeapLocator {
 
     /// Parses the header in `region`.
     ///
-    /// The parser ignores the reserved bytes and the offset to the head of the free list.
+    /// Decodes the header with [`LocalHeapHeader`] and discards the offset to the head of the
+    /// free list.
     ///
     /// # Errors
     ///
@@ -87,24 +89,13 @@ impl LocalHeapLocator {
             base,
             address: _,
         } = *self;
-        let mut cursor = bytes::ByteCursor::new(region.subregion(self.parse_range()?)?.bytes());
-        if cursor.array::<{ SIGNATURE.len() }>()? != SIGNATURE {
-            return Err(FormatError::InvalidLocalHeapSignature);
-        }
-        let version = cursor.u8()?;
-        if version != VERSION {
-            return Err(FormatError::InvalidLocalHeapVersion(version));
-        }
-        cursor.array::<RESERVED_LEN>()?;
-        let data_segment_size = cursor.length(widths.lengths)?;
-        cursor.length(widths.lengths)?;
-        let DecodedStoredAddress::Defined(data_segment_address) =
-            cursor.decoded_address(widths.offsets)?
-        else {
-            return Err(FormatError::UndefinedLocalHeapDataSegment);
-        };
+        let header =
+            LocalHeapHeader::decode_frame(region.subregion(self.parse_range()?)?.bytes(), widths)?;
         Ok(LocalHeap {
-            data_segment: FileRange::new(base.resolve(data_segment_address)?, data_segment_size)?,
+            data_segment: FileRange::new(
+                base.resolve(header.data_segment_address())?,
+                header.data_segment_size(),
+            )?,
         })
     }
 
@@ -123,6 +114,98 @@ impl LocalHeapLocator {
         FileRange::new(base.resolve(address)?, header_len(widths))
     }
 }
+
+/// The decoded header of a version 0 local heap.
+///
+/// The header is defined in "Local Heaps" of the [format specification, version 4.0][spec],
+/// which describes version 0.
+///
+/// [spec]: https://support.hdfgroup.org/documentation/hdf5/latest/_f_m_t4.html#subsec_fmt4_infra_localheap
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct LocalHeapHeader {
+    data_segment_size: u64,
+    free_list_head_offset: u64,
+    data_segment_address: StoredAddress,
+}
+
+impl LocalHeapHeader {
+    /// Returns the allocated size of the heap's data segment in bytes, free blocks included.
+    pub const fn data_segment_size(&self) -> u64 {
+        self.data_segment_size
+    }
+
+    /// Returns the byte offset within the data segment of the head of the free list.
+    pub const fn free_list_head_offset(&self) -> u64 {
+        self.free_list_head_offset
+    }
+
+    /// Returns the defined, base-relative address of the heap's data segment.
+    pub const fn data_segment_address(&self) -> StoredAddress {
+        self.data_segment_address
+    }
+}
+
+impl DecodePrefix<'_> for LocalHeapHeader {
+    type Context = FormatWidths;
+    type Error = FormatError;
+
+    /// Decodes a version 0 local heap header at the start of `input`.
+    ///
+    /// Reads the signature, version, three ignored reserved bytes, data segment size, free-list
+    /// head offset, and data segment address at `widths`, returning the decoded header with its
+    /// consumed byte count and ignoring trailing bytes.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`FormatError::UnexpectedEof`] if `input` is shorter than the header for `widths`,
+    /// [`FormatError::InvalidLocalHeapSignature`] if the bytes do not start with `HEAP`,
+    /// [`FormatError::InvalidLocalHeapVersion`] if the version is not 0, and
+    /// [`FormatError::UndefinedLocalHeapDataSegment`] if the header stores the undefined address
+    /// as the address of the data segment.
+    fn decode_prefix(input: &[u8], widths: FormatWidths) -> Result<Parsed<Self>, Self::Error> {
+        let mut cursor = bytes::ByteCursor::new(input);
+        if cursor.array::<{ SIGNATURE.len() }>()? != SIGNATURE {
+            return Err(FormatError::InvalidLocalHeapSignature);
+        }
+        let version = cursor.u8()?;
+        if version != VERSION {
+            return Err(FormatError::InvalidLocalHeapVersion(version));
+        }
+        cursor.array::<RESERVED_LEN>()?;
+        let data_segment_size = cursor.length(widths.lengths)?;
+        let free_list_head_offset = cursor.length(widths.lengths)?;
+        let DecodedStoredAddress::Defined(data_segment_address) =
+            cursor.decoded_address(widths.offsets)?
+        else {
+            return Err(FormatError::UndefinedLocalHeapDataSegment);
+        };
+        Ok(Parsed::from_cursor(
+            Self {
+                data_segment_size,
+                free_list_head_offset,
+                data_segment_address,
+            },
+            &cursor,
+        ))
+    }
+}
+
+impl DecodeFrame<'_> for LocalHeapHeader {
+    type Context = FormatWidths;
+    type Error = FormatError;
+
+    /// Decodes a version 0 local heap header that occupies all of `frame`.
+    ///
+    /// # Errors
+    ///
+    /// Returns the errors of [`Self::decode_prefix`], or [`FormatError::TrailingMetadataBytes`]
+    /// if bytes follow the header in `frame`.
+    fn decode_frame(frame: &[u8], widths: FormatWidths) -> Result<Self, Self::Error> {
+        Ok(codec::decode_exact::<Self>(frame, widths)?)
+    }
+}
+
+impl Sealed for LocalHeapHeader {}
 
 /// A local heap, parsed from its header by [`LocalHeapLocator::parse`].
 ///

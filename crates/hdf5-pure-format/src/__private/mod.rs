@@ -326,6 +326,7 @@ pub use crate::link::{
 pub use crate::link::{LinkMessageView, LinkTargetView};
 pub use crate::local_heap::LocalHeap;
 pub use crate::local_heap::LocalHeapDataSegment;
+pub use crate::local_heap::LocalHeapHeader;
 pub use crate::local_heap::LocalHeapLocator;
 pub use crate::message_flags::MessageFlags;
 pub use crate::metadata_source::MetadataSource;
