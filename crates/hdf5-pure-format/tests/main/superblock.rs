@@ -27,20 +27,21 @@ fn writer_encodes_independent_address_and_length_widths(
     let expected = ADDRESSES.fixture(offsets, lengths, version, FLAGS).build();
     let widths = FormatWidths::from_sizes(offsets, lengths).unwrap();
     let layout = ModernSuperblockLayout::new(widths);
-    let prepared = layout
-        .prepare(
-            status,
-            BaseAddress::new(ADDRESSES.base),
-            ADDRESSES.extension.map(StoredAddress::new),
-            PhysicalAddress::new(ADDRESSES.eof),
-            StoredAddress::new(ADDRESSES.root),
-        )
-        .unwrap();
+    let encoder = write::Superblock::from_fields(
+        layout,
+        status,
+        BaseAddress::new(ADDRESSES.base),
+        ADDRESSES.extension.map(StoredAddress::new),
+        PhysicalAddress::new(ADDRESSES.eof),
+        StoredAddress::new(ADDRESSES.root),
+    )
+    .unwrap();
 
     assert_eq!(layout.encoded_size(), expected.len());
-    assert_eq!(prepared.encoded_size(), expected.len());
+    assert_eq!(encoder.encoded_size(), expected.len());
+    assert_eq!(encoder.to_bytes(), expected);
     let mut output = [0xa5; write::Superblock::MAX_ENCODED_SIZE];
-    let written = prepared.write_into(&mut output).unwrap();
+    let written = encoder.write_into(&mut output).unwrap();
     assert_eq!(written, expected.len());
     assert_eq!(&output[..written], expected);
     assert_eq!(&output[written..], vec![0xa5; output.len() - written]);
@@ -69,8 +70,8 @@ fn writer_encodes_each_undefined_extension_form(
     superblock.superblock_extension_address = extension(marker).map(StoredAddress::new);
 
     let mut output = [0; write::Superblock::MAX_ENCODED_SIZE];
-    let prepared = write::Superblock::new(&superblock).unwrap();
-    let written = prepared.write_into(&mut output).unwrap();
+    let encoder = write::Superblock::new(&superblock).unwrap();
+    let written = encoder.write_into(&mut output).unwrap();
     assert_eq!(written, expected.len());
     assert_eq!(&output[..written], expected);
     superblock.superblock_extension_address = Some(StoredAddress::new(marker));
@@ -110,7 +111,7 @@ fn writer_encodes_defined_address_boundaries(
 #[rstest]
 #[case::legacy_zero(SuperblockStatus::Zero(u32::MAX), VERSION_0)]
 #[case::legacy_one(SuperblockStatus::One(u32::MAX), VERSION_1)]
-fn preparation_checks_the_version_before_addresses(
+fn superblock_encoder_checks_the_version_before_addresses(
     #[case] status: SuperblockStatus,
     #[case] version: u8,
 ) {
@@ -126,7 +127,7 @@ fn preparation_checks_the_version_before_addresses(
 #[case::base(|sb: &mut Superblock, address| sb.base_address = BaseAddress::new(address))]
 #[case::end_of_file(|sb: &mut Superblock, address| sb.eof_address = address)]
 #[case::root(|sb: &mut Superblock, address| sb.root_group_address = StoredAddress::new(address))]
-fn preparation_rejects_undefined_required_addresses(
+fn superblock_encoder_rejects_undefined_required_addresses(
     #[case] set_address: fn(&mut Superblock, u64),
     #[values(2, 4, 8)] offsets: u8,
 ) {
@@ -150,7 +151,7 @@ fn preparation_rejects_undefined_required_addresses(
 #[case::extension(|sb: &mut Superblock, address| sb.superblock_extension_address = Some(StoredAddress::new(address)))]
 #[case::end_of_file(|sb: &mut Superblock, address| sb.eof_address = address)]
 #[case::root(|sb: &mut Superblock, address| sb.root_group_address = StoredAddress::new(address))]
-fn preparation_rejects_addresses_too_large_for_their_width(
+fn superblock_encoder_rejects_addresses_too_large_for_their_width(
     #[case] set_address: fn(&mut Superblock, u64),
     #[values(2, 4)] offsets: u8,
 ) {
@@ -179,7 +180,7 @@ fn preparation_rejects_addresses_too_large_for_their_width(
 )]
 #[case::extension(None, Some(0x1_0100), Some(0x1_0200), Some(0x1_0300), 0x1_0100)]
 #[case::end_of_file(None, None, Some(0x1_0200), Some(0x1_0300), 0x1_0200)]
-fn preparation_reports_the_first_invalid_address_in_wire_order(
+fn superblock_encoder_reports_the_first_invalid_address_in_wire_order(
     #[case] base: Option<u64>,
     #[case] extension: Option<u64>,
     #[case] eof: Option<u64>,
@@ -211,13 +212,13 @@ fn writer_preserves_every_short_destination_and_guards_on_retry(#[case] offsets:
     let expected = ADDRESSES.fixture(offsets, 4, VERSION_3, FLAGS).build();
     let widths = FormatWidths::from_sizes(offsets, 4).unwrap();
     let superblock = ADDRESSES.superblock(widths, SuperblockStatus::Three(FLAGS));
-    let prepared = write::Superblock::new(&superblock).unwrap();
+    let encoder = write::Superblock::new(&superblock).unwrap();
     let required = expected.len();
     let original = [0xa5; write::Superblock::MAX_ENCODED_SIZE + 2];
     let mut output = original;
     for available in 0..required {
         assert_eq!(
-            prepared.write_into(&mut output[1..1 + available]),
+            encoder.write_into(&mut output[1..1 + available]),
             Err(FormatError::UnexpectedEof {
                 expected: required,
                 available
@@ -226,7 +227,7 @@ fn writer_preserves_every_short_destination_and_guards_on_retry(#[case] offsets:
         );
         assert_eq!(output, original);
     }
-    assert_eq!(prepared.write_into(&mut output[1..]).unwrap(), required);
+    assert_eq!(encoder.write_into(&mut output[1..]).unwrap(), required);
     assert_eq!(output[0], 0xa5);
     assert_eq!(&output[1..1 + required], expected);
     assert_eq!(output[1 + required..], original[1 + required..]);
