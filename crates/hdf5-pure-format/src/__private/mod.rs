@@ -176,8 +176,6 @@ pub use crate::extensible_array::write::ExtensibleArrayPlan;
 pub use crate::file_space_info::DEFAULT_THRESHOLD;
 pub use crate::file_space_info::NUM_FILE_FSM_MANAGERS;
 pub use crate::file_space_info::normalize_file_space_info_to_v1;
-pub use crate::file_space_info::parse_file_space_info;
-pub use crate::file_space_info::serialize_file_space_info_v1;
 pub use crate::fill_value::FillValueError;
 pub use crate::fill_value::FillValueMessage;
 pub use crate::fill_value::FillValueView;
