@@ -187,13 +187,15 @@ pub fn assert_storage(file: &File, image: &[u8], fixture: Fixture, byte_order: D
             .any(|message| message.msg_type == MessageType::ATTRIBUTE)
     );
     let infos: Vec<_> = owner
-        .messages
-        .iter()
-        .filter(|message| message.msg_type == MessageType::ATTRIBUTE_INFO)
+        .message_bodies()
+        .filter(|(message, _)| message.msg_type == MessageType::ATTRIBUTE_INFO)
         .collect();
     assert_eq!(infos.len(), 1);
-    let info =
-        AttributeInfoMessage::parse_with_offset_width(&infos[0].data, widths.offsets).unwrap();
+    let info = infos[0]
+        .1
+        .decode::<AttributeInfoMessage>(widths.offsets)
+        .unwrap()
+        .into_value();
     let heap_address = info.fractal_heap_address().unwrap();
     let heap = FractalHeapHeader::parse(
         image,

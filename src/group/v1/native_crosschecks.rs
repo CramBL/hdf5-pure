@@ -82,12 +82,14 @@ fn both_readers_read_the_links_libhdf5_writes_in_a_symbol_table_group() {
         widths,
     )
     .unwrap();
-    let message = header
-        .messages
-        .iter()
-        .find(|message| message.msg_type == MessageType::SYMBOL_TABLE)
+    let (_, body) = header
+        .message_bodies()
+        .find(|(message, _)| message.msg_type == MessageType::SYMBOL_TABLE)
         .unwrap();
-    let table = SymbolTableMessage::parse_with_offset_width(&message.data, widths.offsets).unwrap();
+    let table = body
+        .decode::<SymbolTableMessage>(widths.offsets)
+        .unwrap()
+        .into_value();
     let k = group_leaf_node_k(&superblock);
     let source = ReadSeekSource::new(std::fs::File::open(&path).unwrap()).unwrap();
     let physical = PhysicalBytes::for_test(&bytes, addresses);
@@ -197,12 +199,14 @@ fn native_multilevel_group_and_chunk_trees_preserve_values(#[case] backend: Read
         widths,
     )
     .unwrap();
-    let message = group_header
-        .messages
-        .iter()
-        .find(|message| message.msg_type == MessageType::SYMBOL_TABLE)
+    let (_, body) = group_header
+        .message_bodies()
+        .find(|(message, _)| message.msg_type == MessageType::SYMBOL_TABLE)
         .unwrap();
-    let table = SymbolTableMessage::parse_with_offset_width(&message.data, widths.offsets).unwrap();
+    let table = body
+        .decode::<SymbolTableMessage>(widths.offsets)
+        .unwrap()
+        .into_value();
     let group_node = BTreeV1Node::parse_with_widths(
         &bytes,
         usize::try_from(addresses.resolve(table.btree_address).unwrap().get()).unwrap(),

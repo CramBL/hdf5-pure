@@ -71,12 +71,14 @@ fn ordered_attribute_batches_preserve_values_and_creation_indices(
     assert_eq!(owner.attributes(&file), expected);
     drop(file);
     let (_, header, width) = read_header(&path, owner);
-    let info = header
-        .messages
-        .iter()
-        .find(|record| record.msg_type == MessageType::ATTRIBUTE_INFO)
+    let (_, info_body) = header
+        .message_bodies()
+        .find(|(record, _)| record.msg_type == MessageType::ATTRIBUTE_INFO)
         .unwrap();
-    let info = AttributeInfoMessage::parse_with_offset_width(&info.data, width).unwrap();
+    let info = info_body
+        .decode::<AttributeInfoMessage>(width)
+        .unwrap()
+        .into_value();
     assert_eq!(info.fractal_heap_address().is_some(), added + 2 > 8);
     assert_eq!(
         info.max_creation_index(),
@@ -740,12 +742,12 @@ fn repack_preserves_other_attribute_policies_and_empty_sets(
     let before = std::fs::read(&source).unwrap();
     let (prefix, header, width) = read_header(&source, owner);
     let mut next = header
-        .messages
-        .iter()
-        .find(|message| message.msg_type == MessageType::ATTRIBUTE_INFO)
-        .and_then(|message| {
-            AttributeInfoMessage::parse_with_offset_width(&message.data, width)
+        .message_bodies()
+        .find(|(message, _)| message.msg_type == MessageType::ATTRIBUTE_INFO)
+        .and_then(|(_, body)| {
+            body.decode::<AttributeInfoMessage>(width)
                 .unwrap()
+                .value()
                 .max_creation_index()
         })
         .map_or(0, usize::from);
@@ -1515,12 +1517,14 @@ fn assert_lifecycle_with_indices(
             ));
         }
         let (_, header, width) = read_header(path, owner);
-        let info = header
-            .messages
-            .iter()
-            .find(|message| message.msg_type == MessageType::ATTRIBUTE_INFO)
+        let (_, info_body) = header
+            .message_bodies()
+            .find(|(message, _)| message.msg_type == MessageType::ATTRIBUTE_INFO)
             .unwrap();
-        let info = AttributeInfoMessage::parse_with_offset_width(&info.data, width).unwrap();
+        let info = info_body
+            .decode::<AttributeInfoMessage>(width)
+            .unwrap()
+            .into_value();
         if let Some(heap) = info.fractal_heap_address() {
             let base = usize::try_from(
                 file.resolve_address(hdf5_pure::StoredAddress::ZERO)
@@ -1715,10 +1719,13 @@ fn inspect_storage(
 ) -> Option<(u16, u16)> {
     let (prefix, header, width) = read_header(path, owner);
     let info = header
-        .messages
-        .iter()
-        .find(|m| m.msg_type == MessageType::ATTRIBUTE_INFO)
-        .map(|m| AttributeInfoMessage::parse_with_offset_width(&m.data, width).unwrap());
+        .message_bodies()
+        .find(|(m, _)| m.msg_type == MessageType::ATTRIBUTE_INFO)
+        .map(|(_, body)| {
+            body.decode::<AttributeInfoMessage>(width)
+                .unwrap()
+                .into_value()
+        });
     assert_eq!(
         info.as_ref()
             .is_some_and(|i| i.fractal_heap_address().is_some()),

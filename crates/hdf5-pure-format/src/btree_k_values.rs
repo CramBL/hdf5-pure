@@ -83,10 +83,10 @@ impl BTreeKValues {
     /// Reads a message and writes its body while preserving the output suffix.
     ///
     /// ```
-    /// use hdf5_pure_format::__private::BTreeKValues;
+    /// use hdf5_pure_format::__private::{BTreeKValues, DecodeFrame};
     ///
     /// let body = [0, 0x34, 0x12, 0x78, 0x56, 0xbc, 0x9a];
-    /// let message = BTreeKValues::parse(&body)?;
+    /// let message = BTreeKValues::decode_frame(&body, ())?;
     /// assert_eq!(message.group_internal_node_k().get(), 0x5678);
     ///
     /// let mut output = [0xff; 8];

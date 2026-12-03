@@ -2,11 +2,17 @@
 
 use core::num::NonZeroU16;
 
+#[cfg(any(feature = "std", test))]
+use hdf5_pure_format::__private::DecodeFrame;
+#[cfg(feature = "std")]
+use hdf5_pure_format::__private::DecodePrefix;
 use hdf5_pure_format::__private::GroupInfo;
 use hdf5_pure_format::__private::GroupPhaseChange;
 use hdf5_pure_format::__private::GroupThresholds;
 #[cfg(feature = "std")]
 use hdf5_pure_format::__private::ObjectHeaderVersion;
+#[cfg(feature = "std")]
+use hdf5_pure_format::__private::Parsed;
 
 #[cfg(feature = "std")]
 use crate::{FormatError, MessageType, OBJECT_HEADER_MESSAGE_MAX};
@@ -82,9 +88,18 @@ impl LinkPhaseChange {
             });
         }
         if header_version == ObjectHeaderVersion::One {
-            GroupInfo::parse_padded(bytes)
+            GroupInfo::decode_prefix(bytes, ()).map(Parsed::into_value)
         } else {
-            GroupInfo::parse(bytes)
+            GroupInfo::decode_frame(bytes, ()).map_err(|error| match error {
+                FormatError::TrailingMetadataBytes {
+                    consumed,
+                    frame_len,
+                } => FormatError::InvalidGroupInfoLength {
+                    expected: consumed,
+                    actual: frame_len,
+                },
+                other => other,
+            })
         }
     }
 
@@ -319,7 +334,7 @@ mod tests {
         #[case] bytes: &[u8],
         #[case] expected: LinkPhaseChange,
     ) {
-        let phase_change = GroupInfo::parse(bytes).unwrap().phase_change();
+        let phase_change = GroupInfo::decode_frame(bytes, ()).unwrap().phase_change();
         let policy = LinkPhaseChange::from_group_phase_change(phase_change);
         assert_eq!(policy, expected);
         assert_eq!(policy.group_phase_change(), phase_change);

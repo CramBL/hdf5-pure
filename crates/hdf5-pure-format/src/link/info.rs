@@ -210,14 +210,14 @@ impl LinkInfoMessage {
     /// Writes a Link Info body with an undefined creation-order index address.
     ///
     /// ```
-    /// use hdf5_pure_format::__private::LinkInfoMessage;
+    /// use hdf5_pure_format::__private::{DecodePrefix, LinkInfoMessage};
     /// use hdf5_pure_format::OffsetWidth;
     ///
     /// let info = LinkInfoMessage::compact(OffsetWidth::Two, None, true);
     /// let mut output = [0xa5; 9];
     /// assert_eq!(info.write_into(&mut output)?, 8);
     /// assert_eq!(output, [0, 2, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xa5]);
-    /// assert_eq!(LinkInfoMessage::parse_with_offset_width(&output, OffsetWidth::Two)?, info);
+    /// assert_eq!(LinkInfoMessage::decode_prefix(&output, OffsetWidth::Two)?.into_value(), info);
     /// # Ok::<(), hdf5_pure_format::FormatError>(())
     /// ```
     pub fn write_into(&self, output: &mut [u8]) -> Result<usize, FormatError> {

@@ -12,6 +12,7 @@ use hdf5_pure_core::__private::ByteLength;
 use hdf5_pure_core::__private::FileRange;
 use hdf5_pure_core::{AddressRange, PhysicalAddress};
 use hdf5_pure_format::__private::DataLayoutInspection;
+use hdf5_pure_format::__private::DecodePrefix;
 use hdf5_pure_format::__private::ObjectHeaderVersion;
 use hdf5_pure_format::__private::write;
 use hdf5_pure_space::__private::Extent;
@@ -321,11 +322,12 @@ impl WriteEngine {
                     return None;
                 }
                 attr_info = Some(
-                    AttributeInfoMessage::parse_with_offset_width(
+                    AttributeInfoMessage::decode_prefix(
                         &region[body..body_end],
                         self.widths().offsets,
                     )
-                    .ok()?,
+                    .ok()?
+                    .into_value(),
                 );
             }
             p = body_end;
@@ -670,11 +672,9 @@ impl WriteEngine {
                     return None;
                 }
                 link_info = Some(
-                    LinkInfoMessage::parse_with_offset_width(
-                        &region[body..body_end],
-                        self.widths().offsets,
-                    )
-                    .ok()?,
+                    LinkInfoMessage::decode_prefix(&region[body..body_end], self.widths().offsets)
+                        .ok()?
+                        .into_value(),
                 );
             }
             p = body_end;
@@ -1273,7 +1273,7 @@ impl WriteEngine {
         metadata: &mut Vec<FileRange>,
         child: &mut Option<&mut dyn FnMut(ObjectId)>,
     ) -> Result<bool, Error> {
-        let info = LinkInfoMessage::parse_with_offset_width(data, self.widths().offsets)?;
+        let info = LinkInfoMessage::decode_prefix(data, self.widths().offsets)?.into_value();
         if let Some(heap) = info.fractal_heap_address() {
             let opened = self.opened_source();
             let source = PhysicalSource::new(&opened).stored();
@@ -1325,7 +1325,7 @@ impl WriteEngine {
         data: &[u8],
         metadata: &mut Vec<FileRange>,
     ) -> Result<bool, Error> {
-        let info = AttributeInfoMessage::parse_with_offset_width(data, self.widths().offsets)?;
+        let info = AttributeInfoMessage::decode_prefix(data, self.widths().offsets)?.into_value();
         let Some(heap) = info.fractal_heap_address() else {
             return Ok(true);
         };

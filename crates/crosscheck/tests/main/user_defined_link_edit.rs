@@ -73,12 +73,14 @@ fn root_dataset_creation_rejects_native_user_links_as_unsupported(
     )
     .unwrap();
     assert_eq!(header.version, version);
-    let info = header
-        .messages
-        .iter()
-        .find(|message| message.msg_type == MessageType::LINK_INFO)
+    let (_, info_body) = header
+        .message_bodies()
+        .find(|(message, _)| message.msg_type == MessageType::LINK_INFO)
         .unwrap();
-    let info = LinkInfoMessage::parse(&info.data, superblock.offset_size.get()).unwrap();
+    let info = info_body
+        .decode::<LinkInfoMessage>(superblock.offset_size)
+        .unwrap()
+        .into_value();
     assert_eq!(info.fractal_heap_address().is_some(), dense);
     session
         .root()

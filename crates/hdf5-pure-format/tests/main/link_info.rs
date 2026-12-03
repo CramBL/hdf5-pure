@@ -29,7 +29,7 @@ use test_util::widths::Widths;
 #[case::indexed_without_body(&[0, 0x06], 0x06)]
 fn reserved_link_info_flags_are_rejected(#[case] bytes: &[u8], #[case] flags: u8) {
     assert_eq!(
-        LinkInfoMessage::parse(bytes, 2).unwrap_err(),
+        LinkInfoMessage::decode_prefix(bytes, OffsetWidth::Two).unwrap_err(),
         FormatError::InvalidLinkInfoFlags(flags),
     );
 }
@@ -71,7 +71,7 @@ fn link_info_fields_agree_with_independent_bytes(
         creation_order_index,
     )
     .unwrap();
-    let decoded = LinkInfoMessage::parse_with_offset_width(&expected, offset_width).unwrap();
+    let decoded = LinkInfoMessage::decode_frame(&expected, offset_width).unwrap();
     assert_eq!(decoded, message);
     assert_eq!(decoded.offset_width(), offset_width);
     assert_eq!(decoded.max_creation_order(), maximum);
@@ -96,7 +96,7 @@ fn compact_link_info_agrees_with_independent_bytes(
         .unwrap()
         .build();
     let message = LinkInfoMessage::compact(offset_width, None, false);
-    let decoded = LinkInfoMessage::parse_with_offset_width(&expected, offset_width).unwrap();
+    let decoded = LinkInfoMessage::decode_frame(&expected, offset_width).unwrap();
 
     assert_eq!(decoded, message);
     assert_eq!(decoded.offset_width(), offset_width);
@@ -119,7 +119,7 @@ fn truncated_link_info_prefix_precedes_version(
     #[case] available: usize,
 ) {
     assert_eq!(
-        LinkInfoMessage::parse(bytes, 2).unwrap_err(),
+        LinkInfoMessage::decode_prefix(bytes, OffsetWidth::Two).unwrap_err(),
         FormatError::UnexpectedEof {
             expected,
             available
@@ -130,16 +130,8 @@ fn truncated_link_info_prefix_precedes_version(
 #[test]
 fn invalid_link_info_version_precedes_flags_and_body() {
     assert_eq!(
-        LinkInfoMessage::parse(&[1, 0xff], 2).unwrap_err(),
+        LinkInfoMessage::decode_prefix(&[1, 0xff], OffsetWidth::Two).unwrap_err(),
         FormatError::InvalidLinkInfoVersion(1),
-    );
-}
-
-#[test]
-fn invalid_link_info_offset_width_precedes_framing() {
-    assert_eq!(
-        LinkInfoMessage::parse(&[1, 0xff], 3).unwrap_err(),
-        FormatError::InvalidOffsetSize(3),
     );
 }
 
@@ -160,7 +152,7 @@ fn truncated_link_info_body_reports_the_complete_extent(#[case] available: usize
     .build();
     assert_eq!(expected.len(), 22);
     assert_eq!(
-        LinkInfoMessage::parse(&expected[..available], 4).unwrap_err(),
+        LinkInfoMessage::decode_prefix(&expected[..available], OffsetWidth::Four).unwrap_err(),
         FormatError::UnexpectedEof {
             expected: 22,
             available
@@ -175,7 +167,9 @@ fn link_info_decoding_leaves_trailing_bytes_outside_the_body() {
         .build();
     let mut padded = expected.clone();
     padded.extend_from_slice(&[0x80, 0xff, 0x55]);
-    let info = LinkInfoMessage::parse(&padded, 2).unwrap();
+    let info = LinkInfoMessage::decode_prefix(&padded, OffsetWidth::Two)
+        .unwrap()
+        .into_value();
     assert_eq!(info.encoded_size(), expected.len());
     assert_eq!(info.to_bytes(), expected);
 }
@@ -514,7 +508,10 @@ fn removing_a_link_info_maximum_preserves_index_field_presence() {
         .unwrap()
         .build();
     assert_eq!(info.to_bytes(), expected);
-    assert_eq!(info, LinkInfoMessage::parse(&expected, 2).unwrap());
+    assert_eq!(
+        info,
+        LinkInfoMessage::decode_frame(&expected, OffsetWidth::Two).unwrap()
+    );
 }
 
 #[rstest]

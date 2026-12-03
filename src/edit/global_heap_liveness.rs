@@ -461,7 +461,7 @@ impl WriteEngine {
         data: &[u8],
         referenced: &mut impl HeapReferenceSink,
     ) -> Result<bool, FormatError> {
-        let info = AttributeInfoMessage::parse_with_offset_width(data, self.widths().offsets)?;
+        let info = AttributeInfoMessage::decode_prefix(data, self.widths().offsets)?.into_value();
         let Some(heap) = info.fractal_heap_address() else {
             return Ok(true);
         };

@@ -37,7 +37,9 @@ fn symbol_table_messages_preserve_fields_and_unaligned_buffer_suffixes(
     input.0[1..1 + expected.len()].copy_from_slice(&expected);
     assert_eq!(input.0[1..].as_ptr().addr() % 8, 1);
     assert_eq!(
-        SymbolTableMessage::parse_with_offset_width(&input.0[1..], width).unwrap(),
+        SymbolTableMessage::decode_prefix(&input.0[1..], width)
+            .unwrap()
+            .into_value(),
         message,
     );
     let mut output = Aligned([0xab; 32]);
@@ -70,7 +72,7 @@ fn symbol_table_messages_require_complete_input_and_output(#[case] width: Offset
             available,
         };
         assert_eq!(
-            SymbolTableMessage::parse_with_offset_width(&[0; 16][..available], width).unwrap_err(),
+            SymbolTableMessage::decode_prefix(&[0; 16][..available], width).unwrap_err(),
             error,
         );
         let mut output = [0xab; 18];
@@ -82,18 +84,6 @@ fn symbol_table_messages_require_complete_input_and_output(#[case] width: Offset
         );
         assert_eq!(output, [0xab; 18]);
     }
-}
-
-#[test]
-fn raw_symbol_table_width_uses_the_typed_parser() {
-    let body = [0x34, 0x12, 0x78, 0x56, 0xaa];
-    assert_eq!(
-        SymbolTableMessage::parse(&body, 2).unwrap(),
-        SymbolTableMessage {
-            btree_address: StoredAddress::new(0x1234),
-            local_heap_address: StoredAddress::new(0x5678),
-        }
-    );
 }
 
 #[rstest]
@@ -129,19 +119,6 @@ fn symbol_table_address_errors_precede_capacity_errors_and_preserve_output(
         },
     );
     assert_eq!(output, [0xab; 18]);
-}
-
-#[rstest]
-#[case::zero(0)]
-#[case::one(1)]
-#[case::three(3)]
-#[case::sixteen(16)]
-#[case::maximum(u8::MAX)]
-fn invalid_symbol_table_address_widths_precede_input_errors(#[case] width: u8) {
-    assert_eq!(
-        SymbolTableMessage::parse(&[], width).unwrap_err(),
-        FormatError::InvalidOffsetSize(width),
-    );
 }
 
 #[rstest]

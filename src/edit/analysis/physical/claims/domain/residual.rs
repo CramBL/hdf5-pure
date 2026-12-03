@@ -7,7 +7,7 @@ use std::sync::Arc;
 use hdf5_pure_core::__private::{FileRange, FileRegion};
 use hdf5_pure_core::PhysicalAddress;
 use hdf5_pure_format::__private::{
-    GroupInfo, LinkInfoMessage, MetadataSource, ObjectHeaderVersion,
+    DecodeFrame, DecodePrefix, GroupInfo, LinkInfoMessage, MetadataSource, ObjectHeaderVersion,
 };
 
 use super::{DomainUnavailable, OwnerDomain};
@@ -288,11 +288,10 @@ impl ResidualSource<'_> {
                     });
                 }
                 MessageType::LINK_INFO => {
-                    let info = LinkInfoMessage::parse_with_offset_width(
-                        &message.data,
-                        engine.widths().offsets,
-                    )
-                    .ok()?;
+                    let info =
+                        LinkInfoMessage::decode_prefix(&message.data, engine.widths().offsets)
+                            .ok()?
+                            .into_value();
                     if info.fractal_heap_address().is_some()
                         || info.btree_name_index_address().is_some()
                         || info.creation_order_index().defined_address().is_some()
@@ -302,7 +301,7 @@ impl ResidualSource<'_> {
                     group = true;
                 }
                 MessageType::GROUP_INFO => {
-                    GroupInfo::parse(&message.data).ok()?;
+                    GroupInfo::decode_frame(&message.data, ()).ok()?;
                     group = true;
                 }
                 _ => return None,

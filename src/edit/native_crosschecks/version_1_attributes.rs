@@ -461,12 +461,14 @@ fn write_fixture(path: &Path, storage: Storage) {
         return;
     }
     assert_eq!(header.version, ObjectHeaderVersion::Two);
-    let info = header
-        .messages
-        .iter()
-        .find(|message| message.msg_type == crate::MessageType::ATTRIBUTE_INFO)
+    let (_, info_body) = header
+        .message_bodies()
+        .find(|(message, _)| message.msg_type == crate::MessageType::ATTRIBUTE_INFO)
         .unwrap();
-    let info = AttributeInfoMessage::parse_with_offset_width(&info.data, widths.offsets).unwrap();
+    let info = info_body
+        .decode::<AttributeInfoMessage>(widths.offsets)
+        .unwrap()
+        .into_value();
     assert_eq!(info.max_creation_index(), Some(1));
     assert!(info.fractal_heap_address().is_some());
     assert!(info.btree_name_index_address().is_some());

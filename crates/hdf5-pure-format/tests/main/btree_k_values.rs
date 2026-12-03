@@ -19,7 +19,7 @@ fn parses_independent_bodies(
     #[case] group_leaf: u16,
 ) {
     let fixture = k_values(indexed_storage, group_internal, group_leaf);
-    let parsed = BTreeKValues::parse(&fixture.build()).unwrap();
+    let parsed = BTreeKValues::decode_frame(&fixture.build(), ()).unwrap();
     assert_eq!(parsed, message(fixture));
     assert_eq!(
         parsed.indexed_storage_internal_node_k(),
@@ -53,7 +53,9 @@ fn ignores_input_after_the_body(distinct_values: btree_k_values::BTreeKValues) {
     let mut input = distinct_values.build().to_vec();
     input.extend_from_slice(&[0xff, 0x5a]);
     assert_eq!(
-        BTreeKValues::parse(&input).unwrap(),
+        BTreeKValues::decode_prefix(&input, ())
+            .unwrap()
+            .into_value(),
         message(distinct_values),
     );
 }
@@ -73,7 +75,7 @@ fn reports_the_required_extent_for_truncation(
 ) {
     let input = distinct_values.build();
     assert_eq!(
-        BTreeKValues::parse(&input[..available]).unwrap_err(),
+        BTreeKValues::decode_prefix(&input[..available], ()).unwrap_err(),
         FormatError::UnexpectedEof {
             expected,
             available,
@@ -91,7 +93,7 @@ fn rejects_unsupported_versions_before_reading_the_body(
     let mut input = distinct_values.build();
     input[0] = 0xfe;
     assert_eq!(
-        BTreeKValues::parse(&input[..available]).unwrap_err(),
+        BTreeKValues::decode_prefix(&input[..available], ()).unwrap_err(),
         FormatError::InvalidBTreeKValuesVersion(0xfe),
     );
 }
@@ -101,7 +103,7 @@ fn acquires_all_k_values_before_rejecting_zero(distinct_values: btree_k_values::
     let mut input = distinct_values.build();
     bytes::set_u16_at(&mut input, 1, 0);
     assert_eq!(
-        BTreeKValues::parse(&input[..6]).unwrap_err(),
+        BTreeKValues::decode_prefix(&input[..6], ()).unwrap_err(),
         FormatError::UnexpectedEof {
             expected: 7,
             available: 6,
@@ -120,7 +122,7 @@ fn rejects_zero_k_values(
     let mut input = distinct_values.build();
     bytes::set_u16_at(&mut input, field_offset, 0);
     assert_eq!(
-        BTreeKValues::parse(&input).unwrap_err(),
+        BTreeKValues::decode_prefix(&input, ()).unwrap_err(),
         FormatError::ZeroBTreeKValue { field_offset },
     );
 }
@@ -137,7 +139,7 @@ fn reports_the_first_zero_in_wire_order(
     bytes::set_u16_at(&mut input, first, 0);
     bytes::set_u16_at(&mut input, second, 0);
     assert_eq!(
-        BTreeKValues::parse(&input).unwrap_err(),
+        BTreeKValues::decode_prefix(&input, ()).unwrap_err(),
         FormatError::ZeroBTreeKValue {
             field_offset: first,
         },

@@ -66,12 +66,11 @@ fn libhdf5_link_messages_preserve_targets_encodings_and_creation_policy(
     )
     .unwrap();
     drop(file);
-    let message = header
-        .messages
-        .iter()
-        .find(|message| message.msg_type == MessageType::LINK_INFO)
+    let (message, body) = header
+        .message_bodies()
+        .find(|(message, _)| message.msg_type == MessageType::LINK_INFO)
         .unwrap();
-    let info = LinkInfoMessage::parse_with_offset_width(&message.data, width).unwrap();
+    let info = body.decode::<LinkInfoMessage>(width).unwrap().into_value();
     let links = header
         .messages
         .iter()

@@ -12,12 +12,14 @@ use hdf5_pure_core::PhysicalAddress;
 use hdf5_pure_format::__private::BorrowedBody;
 use hdf5_pure_format::__private::DataLayoutBody;
 use hdf5_pure_format::__private::DataspaceRecord;
+use hdf5_pure_format::__private::DecodeFrame;
 use hdf5_pure_format::__private::DecodePrefix;
 use hdf5_pure_format::__private::GroupInfo;
 use hdf5_pure_format::__private::GroupLinkStorage;
 use hdf5_pure_format::__private::LinkStorageError;
 use hdf5_pure_format::__private::ObjectHeaderVersion;
 use hdf5_pure_format::__private::OwnedLink;
+use hdf5_pure_format::__private::Parsed;
 use hdf5_pure_format::__private::read;
 
 use hdf5_pure_core::__private::FileRange;
@@ -2246,10 +2248,11 @@ impl FileInner {
                     "a group mixes symbol-table storage with modern link storage".into(),
                 ));
             }
-            let symbol_table = SymbolTableMessage::parse_with_offset_width(
-                self.message_body(entry)?.as_body().bytes(),
-                widths.offsets,
-            )?;
+            let symbol_table = self
+                .message_body(entry)?
+                .as_body()
+                .decode::<SymbolTableMessage>(widths.offsets)?
+                .into_value();
             let links = self
                 .with_opened_source(|source| {
                     let physical = PhysicalSource::new(source);
@@ -2281,13 +2284,18 @@ impl FileInner {
                     }
                     let body = self.message_body(entry)?;
                     let bytes = body.as_body().bytes();
-                    let info = LinkInfoMessage::parse_with_offset_width(bytes, widths.offsets)
-                        .map_err(|error| repack_link_error(error.into()))?;
-                    if header.version != ObjectHeaderVersion::One
-                        && info.encoded_size() != bytes.len()
-                    {
-                        return Err(repack_link_error(LinkStorageError::TrailingBytes));
+                    let info = if header.version == ObjectHeaderVersion::One {
+                        LinkInfoMessage::decode_prefix(bytes, widths.offsets)
+                            .map(Parsed::into_value)
+                    } else {
+                        LinkInfoMessage::decode_frame(bytes, widths.offsets)
                     }
+                    .map_err(|error| match error {
+                        FormatError::TrailingMetadataBytes { .. } => {
+                            repack_link_error(LinkStorageError::TrailingBytes)
+                        }
+                        error => repack_link_error(error.into()),
+                    })?;
                     storage = Some(GroupLinkStorage::from_info(&info).map_err(repack_link_error)?);
                 }
                 MessageType::LINK => {

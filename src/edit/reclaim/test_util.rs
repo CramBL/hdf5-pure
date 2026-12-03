@@ -6,7 +6,7 @@
 
 use std::collections::BTreeSet;
 
-use hdf5_pure_format::__private::{AttributeContext, BorrowedBody};
+use hdf5_pure_format::__private::{AttributeContext, BorrowedBody, DecodePrefix};
 
 use test_util::bytes;
 use test_util::global_heap;
@@ -260,11 +260,9 @@ impl FixtureStorage<'_> {
                     }
                 }
                 MessageType::LINK_INFO => {
-                    let info = LinkInfoMessage::parse_with_offset_width(
-                        &message.data,
-                        self.widths.offsets,
-                    )
-                    .unwrap();
+                    let info = LinkInfoMessage::decode_prefix(&message.data, self.widths.offsets)
+                        .unwrap()
+                        .into_value();
                     if let Some(heap) = info.fractal_heap_address() {
                         let index = group::v2::collect_dense_group_index_storage_extents(
                             &self.source,
@@ -281,11 +279,10 @@ impl FixtureStorage<'_> {
                     }
                 }
                 MessageType::ATTRIBUTE_INFO => {
-                    let info = AttributeInfoMessage::parse_with_offset_width(
-                        &message.data,
-                        self.widths.offsets,
-                    )
-                    .unwrap();
+                    let info =
+                        AttributeInfoMessage::decode_prefix(&message.data, self.widths.offsets)
+                            .unwrap()
+                            .into_value();
                     if let Some(heap) = info.fractal_heap_address() {
                         let index = attribute::collect_dense_attribute_index_storage_extents(
                             &self.source,

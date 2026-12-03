@@ -60,10 +60,11 @@ impl GroupLinkStorage {
         links: Vec<OwnedLink>,
         offset_width: OffsetWidth,
     ) -> Result<Self, LinkStorageError> {
-        let info = LinkInfoMessage::parse_with_offset_width(data, offset_width)?;
-        if info.encoded_size() != data.len() {
-            return Err(LinkStorageError::TrailingBytes);
-        }
+        let info =
+            LinkInfoMessage::decode_frame(data, offset_width).map_err(|error| match error {
+                FormatError::TrailingMetadataBytes { .. } => LinkStorageError::TrailingBytes,
+                error => LinkStorageError::from(error),
+            })?;
         Self::new(&info, links)
     }
 

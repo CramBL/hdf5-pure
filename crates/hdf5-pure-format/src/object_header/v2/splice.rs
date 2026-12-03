@@ -144,7 +144,10 @@ impl<'a> RecordSplice<'a> {
     /// let mut output = Vec::new();
     /// splice.replace_typed_body_into(&mut output, &info)?;
     /// let record = layout.next_message(&output, 0)?.unwrap();
-    /// let updated = AttributeInfoMessage::parse_with_offset_width(record.body(), OffsetWidth::Two)?;
+    /// let updated = record
+    ///     .body_with_origin()
+    ///     .decode::<AttributeInfoMessage>(OffsetWidth::Two)?
+    ///     .into_value();
     /// assert_eq!(updated, info);
     /// # Ok::<(), FormatError>(())
     /// ```
