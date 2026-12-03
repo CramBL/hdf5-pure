@@ -109,7 +109,11 @@ impl Superblock {
         // The root group's symbol-table entry: its name's heap offset, its
         // object header's address, a cache type, reserved bytes and the
         // scratch pad the cache type interprets.
-        bytes::push_uint(&mut superblock, self.root_link_name_offset, offset);
+        bytes::push_uint(
+            &mut superblock,
+            self.root_link_name_offset,
+            self.widths.length,
+        );
         bytes::push_uint(&mut superblock, self.root_header_address, offset);
         superblock.extend_from_slice(&0u32.to_le_bytes());
         superblock.extend_from_slice(&0u32.to_le_bytes());
@@ -157,14 +161,15 @@ impl Fields {
                 other => panic!("superblock version {other} at {at:#x} is not version 0 or 1"),
             };
         let offset = widths.offset;
+        let root_header_address_at = addresses_at + 4 * offset + widths.length;
         // The base, free-space, end-of-file and driver-information addresses, then the root
         // group's symbol-table entry: its link name offset, then its object header's address.
         Self {
             widths,
             base_address: bytes::uint_at(file, addresses_at, offset),
             eof_address_at: addresses_at + 2 * offset,
-            root_header_address: bytes::uint_at(file, addresses_at + 5 * offset, offset),
-            root_header_address_at: addresses_at + 5 * offset,
+            root_header_address: bytes::uint_at(file, root_header_address_at, offset),
+            root_header_address_at,
         }
     }
 }
@@ -201,5 +206,31 @@ mod tests {
         assert_eq!(fields.root_header_address, 96);
         assert_eq!(bytes::u64_at(&file, fields.root_header_address_at), 96);
         assert_eq!(bytes::u64_at(&file, fields.eof_address_at), 4096);
+    }
+
+    #[rstest]
+    #[case::version_0(false)]
+    #[case::version_1(true)]
+    fn reads_back_root_header_address_with_independent_widths(
+        #[case] version_1: bool,
+        #[values(2, 4, 8)] offset: usize,
+        #[values(2, 4, 8)] length: usize,
+    ) {
+        let widths = Widths::new(offset, length);
+        let builder = Superblock::new(widths).eof_address(4096).root_group(0, 96);
+        let file = if version_1 {
+            builder.version_1()
+        } else {
+            builder
+        }
+        .build();
+
+        let fields = Fields::read(&file, 0);
+        assert_eq!(fields.widths, widths);
+        assert_eq!(fields.root_header_address, 96);
+        assert_eq!(
+            bytes::uint_at(&file, fields.root_header_address_at, offset),
+            96
+        );
     }
 }
