@@ -269,10 +269,9 @@ pub(crate) fn rewrite_extension_region_bytes(
     region: &OhRegion,
     info: &FileSpaceInfo,
 ) -> Result<OhRegion, Error> {
-    let new_body =
-        hdf5_pure_format::__private::serialize_file_space_info_v1(region.widths(), info)?;
+    let replacement = write::FileSpaceInfo::new(region.widths(), info)?;
     HeaderRewrite::parse(region)?
-        .replace_bodies(MessageType::FILE_SPACE_INFO, &new_body)?
+        .replace_bodies(&replacement)?
         .ok_or(Error::EditUnsupported(
             "a persisting file's superblock extension has no File Space Info message",
         ))
@@ -406,33 +405,29 @@ impl<'a> HeaderRewrite<'a> {
         Ok(Self { region })
     }
 
-    /// Replaces every body of `msg_type`, preserving record metadata and unrelated bytes.
+    /// Replaces every body of `B::MESSAGE_TYPE`, preserving record metadata and unrelated bytes.
     ///
-    /// Returns `None` if the region contains no record of `msg_type`.
+    /// Returns `None` if the region contains no record of `B::MESSAGE_TYPE`.
     ///
     /// # Errors
     ///
     /// Returns [`Error::Format`] if `body` exceeds the message size limit.
-    fn replace_bodies(
-        &self,
-        msg_type: MessageType,
-        body: &[u8],
-    ) -> Result<Option<OhRegion>, Error> {
+    fn replace_bodies<B: MessageBody>(&self, body: &B) -> Result<Option<OhRegion>, Error> {
         let region = self.region;
         let mut out = Vec::with_capacity(region.len());
         let mut msg_start = 0;
         let mut replaced = false;
         while let Some((record_type, _, body_end)) = region.next_message(msg_start)? {
             let bytes = &region[msg_start..body_end];
-            if record_type == msg_type {
-                let splice = RecordSplice::first(region.layout(), bytes, msg_type)
+            if record_type == B::MESSAGE_TYPE {
+                let splice = RecordSplice::first(region.layout(), bytes, B::MESSAGE_TYPE)
                     .map_err(record_error)?
                     .ok_or_else(|| {
                         Error::Format(FormatError::Internal(
                             "a parsed message record is absent from its source region".into(),
                         ))
                     })?;
-                splice.replace_body_into(&mut out, body)?;
+                splice.replace_typed_body_into(&mut out, body)?;
                 replaced = true;
             } else {
                 out.extend_from_slice(bytes);
@@ -1158,8 +1153,7 @@ mod tests {
             ByteLength::new(7),
             FileSpacePageSize::DEFAULT,
         );
-        let body =
-            hdf5_pure_format::__private::serialize_file_space_info_v1(WIDTHS, &info).unwrap();
+        let body = write::FileSpaceInfo::new(WIDTHS, &info).unwrap().to_bytes();
         let props = ObjectHeaderPrefix {
             layout,
             times: Some(ObjectTimes {
@@ -1347,9 +1341,8 @@ mod tests {
             rewrite_extension_region_bytes(&source, &info).unwrap()
         });
 
-        assert_eq!(measured.blocks, 3, "{measured}");
-        let new_body =
-            hdf5_pure_format::__private::serialize_file_space_info_v1(WIDTHS, &info).unwrap();
+        assert_eq!(measured.blocks, 2, "{measured}");
+        let new_body = write::FileSpaceInfo::new(WIDTHS, &info).unwrap().to_bytes();
         assert_eq!(
             &rewritten[..],
             &[
