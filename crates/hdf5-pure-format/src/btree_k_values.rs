@@ -33,22 +33,6 @@ impl BTreeKValues {
         }
     }
 
-    /// Parses the seven-byte message body at the start of `input`.
-    ///
-    /// Ignores trailing bytes, including any enclosing object header padding.
-    ///
-    /// # Errors
-    ///
-    /// Returns [`FormatError::UnexpectedEof`] with a required length of one byte if
-    /// `input` is empty. After reading the version byte, returns
-    /// [`FormatError::InvalidBTreeKValuesVersion`] for a version other than 0, or
-    /// [`FormatError::UnexpectedEof`] with a required length of seven bytes if the
-    /// version 0 body is incomplete. Once the complete body is available, returns
-    /// [`FormatError::ZeroBTreeKValue`] for the first zero K value in stored order.
-    pub fn parse(input: &[u8]) -> Result<Self, FormatError> {
-        Self::decode_prefix(input, ()).map(Parsed::into_value)
-    }
-
     /// Returns half the maximum entry count for an indexed storage internal node.
     pub const fn indexed_storage_internal_node_k(&self) -> NonZeroU16 {
         self.indexed_storage_internal_node_k
