@@ -625,7 +625,9 @@ impl Fixture {
         }
         block.superblock_extension_address = Some(StoredAddress::new(8_192));
         block.eof_address = u64::try_from(end).unwrap();
-        let header = hdf5_pure_format::__private::serialize_superblock(&block).unwrap();
+        let header = hdf5_pure_format::__private::write::Superblock::new(&block)
+            .unwrap()
+            .to_bytes();
         bytes[..header.len()].copy_from_slice(&header);
         Self {
             bytes,

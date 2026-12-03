@@ -4075,8 +4075,9 @@ mod tests {
             self.superblock_patches
                 .set(self.superblock_patches.get() + 1);
             self.superblock.eof_address = self.data.len() as u64;
-            let bytes =
-                hdf5_pure_format::__private::serialize_superblock(&self.superblock).unwrap();
+            let bytes = hdf5_pure_format::__private::write::Superblock::new(&self.superblock)
+                .unwrap()
+                .to_bytes();
             let off = self.sb_sig_off;
             self.data[off..off + bytes.len()].copy_from_slice(&bytes);
             Ok(())

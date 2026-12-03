@@ -367,9 +367,9 @@ fn assert_page_recovery_state(file: &File, additional: &[(&str, u8)]) {
 /// Checks that the original bytes following the superblock are preserved.
 fn assert_preserved_page_bytes(before: &[u8], after: &[u8]) {
     let file = File::from_bytes(before.to_vec()).unwrap();
-    let superblock_len = hdf5_pure_format::__private::serialize_superblock(file.superblock())
+    let superblock_len = hdf5_pure_format::__private::write::Superblock::new(file.superblock())
         .unwrap()
-        .len();
+        .encoded_size();
     publication_bytes::assert_preserved_bytes(before, after, 0, superblock_len);
 }
 

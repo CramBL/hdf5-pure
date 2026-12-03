@@ -131,7 +131,9 @@ fn attribute_plans_preserve_native_values_at_independent_widths(
     let mut block = located.superblock;
     block.root_group_address = addresses.relative(PhysicalAddress::new(start)).unwrap();
     block.eof_address = u64::try_from(bytes.len()).unwrap();
-    let encoded = hdf5_pure_format::__private::serialize_superblock(&block).unwrap();
+    let encoded = hdf5_pure_format::__private::write::Superblock::new(&block)
+        .unwrap()
+        .to_bytes();
     bytes[512..512 + encoded.len()].copy_from_slice(&encoded);
     std::fs::write(&path, &bytes).unwrap();
     {

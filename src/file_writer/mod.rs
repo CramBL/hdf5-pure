@@ -176,11 +176,11 @@ fn superblock_status(libver: LibVer) -> SuperblockStatus {
     }
 }
 
-/// Writes the complete prepared superblock to the sink using a stack buffer.
+/// Writes `superblock` to `sink` using a stack buffer.
 ///
 /// # Errors
 ///
-/// Propagates the sink's write error as [`EmissionError::Sink`].
+/// Returns [`EmissionError::Sink`] if `sink` fails to write the bytes.
 fn put_superblock<S: ByteSink>(
     sink: &mut S,
     superblock: &write::Superblock,
@@ -2372,7 +2372,8 @@ impl FileWriter {
             };
             debug_assert_eq!(ByteLength::new(real_ext_oh.len().to_u64()), ext_len);
 
-            let superblock = superblock_layout.prepare(
+            let superblock = write::Superblock::from_fields(
+                superblock_layout,
                 superblock_status(libver),
                 base,
                 Some(ext_addr),
@@ -2665,7 +2666,8 @@ impl FileWriter {
         let base = BaseAddress::new(ub as u64);
         let eof_addr2 = base.resolve(cursor2)?;
 
-        let superblock = superblock_layout.prepare(
+        let superblock = write::Superblock::from_fields(
+            superblock_layout,
             superblock_status(libver),
             base,
             ext_addr,

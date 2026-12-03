@@ -104,7 +104,9 @@ fn legacy_extension_allocation_errors_preserve_recovery_policy(
     bytes[address..address + header.len()].copy_from_slice(&header);
     superblock.superblock_extension_address =
         Some(StoredAddress::new(u64::try_from(address).unwrap()));
-    let block = hdf5_pure_format::__private::serialize_superblock(&superblock).unwrap();
+    let block = hdf5_pure_format::__private::write::Superblock::new(&superblock)
+        .unwrap()
+        .to_bytes();
     bytes[..block.len()].copy_from_slice(&block);
     std::fs::write(&path, &bytes).unwrap();
     let opened = WriteEngine::open_rw_with_strategy(

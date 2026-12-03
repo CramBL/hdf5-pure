@@ -193,7 +193,9 @@ impl PersistedImage {
         assert_eq!(payload.len(), original_info.len());
         bytes[offset..offset + payload.len()].copy_from_slice(&payload);
         test_util::checksum::restamp(&mut bytes, at, length);
-        let encoded = format::serialize_superblock(&superblock).unwrap();
+        let encoded = format::write::Superblock::new(&superblock)
+            .unwrap()
+            .to_bytes();
         bytes[..encoded.len()].copy_from_slice(&encoded);
         std::fs::write(path, &bytes).unwrap();
         bytes

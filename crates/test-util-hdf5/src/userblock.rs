@@ -55,7 +55,9 @@ pub fn prepend(path: &Path, userblock: &[u8]) {
     let size = u64::try_from(userblock.len()).unwrap();
     superblock.base_address = BaseAddress::new(size);
     superblock.eof_address = superblock.eof_address.checked_add(size).unwrap();
-    let encoded = format::serialize_superblock(&superblock).unwrap();
+    let encoded = format::write::Superblock::new(&superblock)
+        .unwrap()
+        .to_bytes();
     let mut bytes = Vec::with_capacity(userblock.len().checked_add(file.as_bytes().len()).unwrap());
     bytes.extend_from_slice(userblock);
     bytes.extend_from_slice(file.as_bytes());

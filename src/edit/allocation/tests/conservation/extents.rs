@@ -314,7 +314,9 @@ fn complete_page_capacity_requires_both_file_bounds(#[case] boundary: ExtentBoun
                 .unwrap()
                 .superblock;
             superblock.eof_address = boundary_at;
-            let encoded = format::serialize_superblock(&superblock).unwrap();
+            let encoded = format::write::Superblock::new(&superblock)
+                .unwrap()
+                .to_bytes();
             damaged[..encoded.len()].copy_from_slice(&encoded);
             let before = File::from_bytes(bytes.clone())
                 .unwrap()
@@ -435,7 +437,9 @@ fn complete_manager_capacity_requires_both_file_bounds(#[case] boundary: ExtentB
                 .unwrap()
                 .superblock;
             superblock.eof_address = boundary_at;
-            let encoded = format::serialize_superblock(&superblock).unwrap();
+            let encoded = format::write::Superblock::new(&superblock)
+                .unwrap()
+                .to_bytes();
             damaged[..encoded.len()].copy_from_slice(&encoded);
         }
         ExtentBoundary::Physical => damaged.truncate(usize::try_from(boundary_at).unwrap()),
@@ -726,7 +730,9 @@ pub(super) fn padded_manager(original: &[u8]) -> Vec<u8> {
     bytes.resize(bytes.len() + usize::try_from(MANAGER_SPARE).unwrap(), 0);
     let mut superblock = context.superblock().clone();
     superblock.eof_address = u64::try_from(bytes.len()).unwrap();
-    let encoded = format::serialize_superblock(&superblock).unwrap();
+    let encoded = format::write::Superblock::new(&superblock)
+        .unwrap()
+        .to_bytes();
     bytes[..encoded.len()].copy_from_slice(&encoded);
     bytes
 }

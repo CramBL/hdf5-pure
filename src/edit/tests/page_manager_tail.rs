@@ -1057,7 +1057,9 @@ fn fragmented_page_file_with_page(path: &Path, scale: FragmentedSections, page: 
     fixture.info.eoa_pre_fsm = Some(DecodedStoredAddress::Defined(StoredAddress::new(eof)));
     let mut image = fixture.write(path);
     superblock.eof_address = eof;
-    let encoded = hdf5_pure_format::__private::serialize_superblock(&superblock).unwrap();
+    let encoded = hdf5_pure_format::__private::write::Superblock::new(&superblock)
+        .unwrap()
+        .to_bytes();
     image[..encoded.len()].copy_from_slice(&encoded);
     fs::write(path, image).unwrap();
     drop(sections);

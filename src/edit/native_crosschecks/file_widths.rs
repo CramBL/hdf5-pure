@@ -136,7 +136,9 @@ fn native_header_reconstruction_preserves_independent_widths(
     block.superblock.root_group_address = addresses.relative(allocation.start()).unwrap();
     block.superblock.eof_address = allocation.end().get();
     bytes.extend(encoded);
-    let encoded = hdf5_pure_format::__private::serialize_superblock(&block.superblock).unwrap();
+    let encoded = hdf5_pure_format::__private::write::Superblock::new(&block.superblock)
+        .unwrap()
+        .to_bytes();
     let signature = usize::try_from(base).unwrap();
     bytes[signature..signature + encoded.len()].copy_from_slice(&encoded);
     std::fs::write(&path, bytes).unwrap();

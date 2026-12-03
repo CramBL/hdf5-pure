@@ -149,7 +149,9 @@ fn libhdf5_reads_independently_placed_dense_attributes(
     superblock.root_group_address = StoredAddress::new(bytes.len() as u64 - userblock);
     bytes.extend(header.serialize().unwrap());
     superblock.eof_address = bytes.len() as u64;
-    let encoded = hdf5_pure_format::__private::serialize_superblock(&superblock).unwrap();
+    let encoded = hdf5_pure_format::__private::write::Superblock::new(&superblock)
+        .unwrap()
+        .to_bytes();
     let at = usize::try_from(userblock).unwrap();
     bytes[at..at + encoded.len()].copy_from_slice(&encoded);
     std::fs::write(&path, bytes).unwrap();

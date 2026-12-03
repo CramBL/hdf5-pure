@@ -266,7 +266,9 @@ fn a_repack_rejects_a_root_that_is_not_a_group() {
     } = crate::superblock::read(bytes.as_slice()).unwrap();
     assert!(superblock.base_address.is_zero());
     superblock.root_group_address = StoredAddress::new(dataset);
-    let rewritten = hdf5_pure_format::__private::serialize_superblock(&superblock).unwrap();
+    let rewritten = hdf5_pure_format::__private::write::Superblock::new(&superblock)
+        .unwrap()
+        .to_bytes();
     let at = usize::try_from(address.get()).unwrap();
     bytes[at..at + rewritten.len()].copy_from_slice(&rewritten);
 

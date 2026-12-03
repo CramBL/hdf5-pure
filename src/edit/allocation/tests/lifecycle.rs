@@ -180,9 +180,9 @@ fn uncertain_reference_io_discards_pending_writes(#[case] barrier: bool) {
         .unwrap();
     let signature = engine.context.signature().get();
     let original = engine.disk_bytes().unwrap();
-    let length = hdf5_pure_format::__private::serialize_superblock(engine.superblock())
+    let length = hdf5_pure_format::__private::write::Superblock::new(engine.superblock())
         .unwrap()
-        .len();
+        .encoded_size();
     let bytes = original[..length].to_vec();
     if barrier {
         engine.store().write_at(signature, &bytes).unwrap();

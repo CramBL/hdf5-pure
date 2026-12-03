@@ -415,7 +415,7 @@ impl Wire {
     /// [spec]: https://support.hdfgroup.org/documentation/hdf5/latest/_f_m_t4.html#subsubsec_fmt4_dataobject_hdr_msg_simple
     fn observe(case: Case, file: &File) -> Result<Self, Error> {
         let superblock_bytes =
-            u64::try_from(format::serialize_superblock(file.superblock())?.len())
+            u64::try_from(format::write::Superblock::new(file.superblock())?.encoded_size())
                 .map_err(|_error| Error::EditUnsupported("superblock length exceeds u64"))?;
         let mut dataset_dataspace_bytes = 0_u64;
         for group_name in ["metadata", "data", "holes"] {

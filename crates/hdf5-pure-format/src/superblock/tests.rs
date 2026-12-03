@@ -455,8 +455,8 @@ fn modern_status_flags_round_trip_every_observed_bit(
             "{version:?} status byte {bits:#04x}",
         );
         assert_eq!(
-            serialize_superblock(&parsed).as_ref(),
-            Ok(&data),
+            write::Superblock::new(&parsed).map(|encoder| encoder.to_bytes()),
+            Ok(data.clone()),
             "{version:?} status byte {bits:#04x}",
         );
         let mut updated = parsed.clone();
@@ -497,8 +497,8 @@ fn modern_status_flags_round_trip_every_observed_bit(
         );
         assert_eq!(updated, parsed, "{version:?} status byte {bits:#04x}");
         assert_eq!(
-            serialize_superblock(&updated).as_ref(),
-            Ok(&data),
+            write::Superblock::new(&updated).map(|encoder| encoder.to_bytes()),
+            Ok(data),
             "{version:?} status byte {bits:#04x}",
         );
     }
@@ -561,7 +561,7 @@ fn assert_parses_at(
                 parsed.checksum,
                 Some(u32::from_le_bytes(*encoded.last_chunk().unwrap()))
             );
-            assert_eq!(serialize_superblock(&parsed).unwrap(), encoded);
+            assert_eq!(write::Superblock::new(&parsed).unwrap().to_bytes(), encoded);
         }
     }
 }

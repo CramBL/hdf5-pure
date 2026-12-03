@@ -543,7 +543,7 @@ mod tests {
         );
         sb.set_version(version).unwrap();
         sb.set_consistency_flags(flags).unwrap();
-        let patched = hdf5_pure_format::__private::serialize_superblock(&sb).unwrap();
+        let patched = write::Superblock::new(&sb).unwrap().to_bytes();
         bytes[off..off + patched.len()].copy_from_slice(&patched);
         std::fs::write(path, &bytes).unwrap();
     }

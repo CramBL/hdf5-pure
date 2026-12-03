@@ -47,7 +47,7 @@ pub fn file_metadata_extents(file: &File, bytes: &[u8]) -> Vec<AddressRange<Phys
     extents.push(
         AddressRange::new(
             file.resolve_address(StoredAddress::ZERO).unwrap(),
-            u64::try_from(format::serialize_superblock(sb).unwrap().len()).unwrap(),
+            u64::try_from(format::write::Superblock::new(sb).unwrap().encoded_size()).unwrap(),
         )
         .unwrap(),
     );

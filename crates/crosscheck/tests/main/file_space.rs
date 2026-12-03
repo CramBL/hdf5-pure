@@ -1635,9 +1635,9 @@ fn assert_pure_page_edit(
             .chain(&file_space::raw_extents(&file, "second"))
             .all(|extent| extent.start >= boundary)
     );
-    let sb_len = hdf5_pure_format::__private::serialize_superblock(file.superblock())
+    let sb_len = hdf5_pure_format::__private::write::Superblock::new(file.superblock())
         .unwrap()
-        .len();
+        .encoded_size();
     drop(file);
     assert_eq!(
         &after[..userblock as usize],
@@ -3172,7 +3172,9 @@ fn enlarged_section_list_file(path: &Path, userblock: u64) -> (PersistedFreeSect
     .unwrap();
     test_util::checksum::restamp(&mut bytes, header_at, header_len);
     superblock.eof_address = u64::try_from(bytes.len()).unwrap();
-    let encoded = hdf5_pure_format::__private::serialize_superblock(&superblock).unwrap();
+    let encoded = hdf5_pure_format::__private::write::Superblock::new(&superblock)
+        .unwrap()
+        .to_bytes();
     let at = usize::try_from(userblock).unwrap();
     bytes[at..at + encoded.len()].copy_from_slice(&encoded);
     std::fs::write(path, &bytes).unwrap();

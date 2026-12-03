@@ -490,9 +490,9 @@ fn sync_completes_pending_page_publication_and_refreshes_handles(
         &original,
         &file.page_publication_snapshot().unwrap(),
         usize::try_from(userblock).unwrap(),
-        hdf5_pure_format::__private::serialize_superblock(file.superblock())
+        hdf5_pure_format::__private::write::Superblock::new(file.superblock())
             .unwrap()
-            .len(),
+            .encoded_size(),
     );
     file.close().unwrap();
 }
@@ -1643,7 +1643,9 @@ fn a_root_that_is_not_a_group_reports_an_empty_path() {
             .unwrap(),
         ))
         .unwrap();
-    let rewritten = hdf5_pure_format::__private::serialize_superblock(&sb).unwrap();
+    let rewritten = hdf5_pure_format::__private::write::Superblock::new(&sb)
+        .unwrap()
+        .to_bytes();
     bytes[sig..sig + rewritten.len()].copy_from_slice(&rewritten);
 
     let file = File::from_bytes(bytes).unwrap();
@@ -3226,7 +3228,9 @@ fn a_page_buffer_is_rejected_where_it_cannot_be_honored() {
             "the fixture must start at the newer format"
         );
         sb.set_version(SuperblockVersion::Two).unwrap();
-        let rewritten = hdf5_pure_format::__private::serialize_superblock(&sb).unwrap();
+        let rewritten = hdf5_pure_format::__private::write::Superblock::new(&sb)
+            .unwrap()
+            .to_bytes();
         bytes[sig..sig + rewritten.len()].copy_from_slice(&rewritten);
         std::fs::write(&old_format, &bytes).unwrap();
     }
