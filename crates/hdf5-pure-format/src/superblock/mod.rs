@@ -21,7 +21,7 @@ pub use self::parse::{
     SuperblockCandidate, SuperblockCandidateRead, SuperblockLocator, SuperblockRef,
     SuperblockSignature,
 };
-pub use self::write::{ModernSuperblockLayout, serialize_superblock};
+pub use self::write::ModernSuperblockLayout;
 
 #[cfg(test)]
 mod tests;
