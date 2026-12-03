@@ -166,30 +166,15 @@ impl GroupInfo {
     /// Returns the unpadded body, including each stored pair of fields.
     pub fn serialize(&self) -> Vec<u8> {
         let mut bytes = vec![0; self.encoded_len()];
-        self.write_body(&mut bytes);
+        assert!(
+            self.encode_into(&mut bytes).is_ok(),
+            "allocated buffer matches encoded_len"
+        );
         bytes
     }
 
     const fn prefix(&self) -> [u8; GROUP_INFO_PREFIX_LENGTH] {
         [GROUP_INFO_VERSION, self.flags]
-    }
-
-    /// Writes the body into a slice of exactly [`Self::encoded_size`] bytes.
-    fn write_body(&self, body: &mut [u8]) {
-        let (prefix, fields) = body.split_at_mut(GROUP_INFO_PREFIX_LENGTH);
-        prefix.copy_from_slice(&self.prefix());
-        let (pairs, _) = fields.as_chunks_mut::<GROUP_INFO_PAIR_LENGTH>();
-        let values = [
-            self.stored_phase_change()
-                .map(|phase_change| [phase_change.max_compact(), phase_change.min_dense()]),
-            self.estimates()
-                .map(|estimates| [estimates.entries, estimates.name_length]),
-        ];
-        for (pair, [first, second]) in pairs.iter_mut().zip(values.into_iter().flatten()) {
-            let [a, b] = first.to_le_bytes();
-            let [c, d] = second.to_le_bytes();
-            *pair = [a, b, c, d];
-        }
     }
 
     /// A message with both optional pairs omitted.
@@ -261,7 +246,20 @@ impl Encode for GroupInfo {
             required,
             available,
         })?;
-        self.write_body(body);
+        let (prefix, fields) = body.split_at_mut(GROUP_INFO_PREFIX_LENGTH);
+        prefix.copy_from_slice(&self.prefix());
+        let (pairs, _) = fields.as_chunks_mut::<GROUP_INFO_PAIR_LENGTH>();
+        let values = [
+            self.stored_phase_change()
+                .map(|phase_change| [phase_change.max_compact(), phase_change.min_dense()]),
+            self.estimates()
+                .map(|estimates| [estimates.entries, estimates.name_length]),
+        ];
+        for (pair, [first, second]) in pairs.iter_mut().zip(values.into_iter().flatten()) {
+            let [a, b] = first.to_le_bytes();
+            let [c, d] = second.to_le_bytes();
+            *pair = [a, b, c, d];
+        }
         Ok(required)
     }
 }

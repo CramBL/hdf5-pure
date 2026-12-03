@@ -1,5 +1,6 @@
 //! The version 0 Attribute Info message (type 0x0015).
 
+use alloc::vec;
 use alloc::vec::Vec;
 use core::fmt;
 
@@ -205,8 +206,11 @@ impl AttributeInfoMessage {
 
     /// Returns the version 0 body without object header padding.
     pub fn to_bytes(&self) -> Vec<u8> {
-        let mut bytes = Vec::with_capacity(self.encoded_size());
-        bytes.extend(self.encoded_pairs().flatten());
+        let mut bytes = vec![0; self.encoded_len()];
+        assert!(
+            self.encode_into(&mut bytes).is_ok(),
+            "allocated buffer matches encoded_len"
+        );
         bytes
     }
 
@@ -290,10 +294,9 @@ impl DecodePrefix<'_> for AttributeInfoMessage {
 
         let tracked = flags & TRACK_CREATION_ORDER != 0;
         let indexed = flags & INDEX_CREATION_ORDER != 0;
-        let address_start = PREFIX_SIZE + usize::from(tracked) * MAXIMUM_INDEX_SIZE;
-        let address_count = REQUIRED_ADDRESS_COUNT + usize::from(indexed);
+        let address_start = address_start(flags);
         let address_size = usize::from(offset_width.get());
-        let body_size = address_start + address_count * address_size;
+        let body_size = body_size(flags, offset_width);
         let incomplete = |error: bytes::UnexpectedEof| {
             incomplete_body(
                 bytes::UnexpectedEof::new(body_size, error.available),
@@ -343,9 +346,7 @@ impl Encode for AttributeInfoMessage {
     type Error = AttributeInfoOutputTooSmall;
 
     fn encoded_len(&self) -> usize {
-        PREFIX_SIZE
-            + MAXIMUM_INDEX_SIZE * usize::from(self.tracks_creation_order())
-            + usize::from(self.offset_width.get()) * self.address_count()
+        body_size(self.flags, self.offset_width)
     }
 
     fn encode_into(&self, output: &mut [u8]) -> Result<usize, Self::Error> {
@@ -364,6 +365,15 @@ impl Encode for AttributeInfoMessage {
 }
 
 impl Sealed for AttributeInfoMessage {}
+
+fn address_start(flags: u8) -> usize {
+    PREFIX_SIZE + usize::from(flags & TRACK_CREATION_ORDER != 0) * MAXIMUM_INDEX_SIZE
+}
+
+fn body_size(flags: u8, offset_width: OffsetWidth) -> usize {
+    let address_count = REQUIRED_ADDRESS_COUNT + usize::from(flags & INDEX_CREATION_ORDER != 0);
+    address_start(flags) + address_count * usize::from(offset_width.get())
+}
 
 /// Reports the missing version or flags byte in a truncated prefix.
 #[cold]

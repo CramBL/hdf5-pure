@@ -226,8 +226,11 @@ impl LinkInfoMessage {
 
     /// Returns the encoded body in an owned buffer, excluding object header padding.
     pub fn to_bytes(&self) -> Vec<u8> {
-        let mut body = vec![0; self.encoded_size()];
-        self.write_body(&mut body);
+        let mut body = vec![0; self.encoded_len()];
+        assert!(
+            self.encode_into(&mut body).is_ok(),
+            "allocated buffer matches encoded_len"
+        );
         body
     }
 
@@ -260,27 +263,6 @@ impl LinkInfoMessage {
     /// Returns the encoded body length for the message record's length field.
     fn body_size(&self) -> u8 {
         body_size(self.flags, self.offset_width)
-    }
-
-    /// Writes the body into a slice of exactly [`Self::encoded_size`] bytes.
-    fn write_body(&self, output: &mut [u8]) {
-        let (prefix, body) = output.split_at_mut(usize::from(PREFIX_SIZE));
-        prefix.copy_from_slice(&[LINK_INFO_VERSION, self.flags]);
-        let addresses = if let Some(maximum) = self.max_creation_order() {
-            let (field, addresses) = body.split_at_mut(usize::from(MAXIMUM_SIZE));
-            field.copy_from_slice(&maximum.to_le_bytes());
-            addresses
-        } else {
-            body
-        };
-        let width = usize::from(self.offset_width.get());
-        for (field, address) in addresses.chunks_exact_mut(width).zip([
-            self.fractal_heap_address,
-            self.btree_name_index_address,
-            self.creation_order_index,
-        ]) {
-            field.copy_from_slice(&address.get().to_le_bytes()[..width]);
-        }
     }
 }
 
@@ -365,7 +347,23 @@ impl Encode for LinkInfoMessage {
         let body = output
             .get_mut(..len)
             .ok_or_else(|| UnexpectedEof::new(len, available))?;
-        self.write_body(body);
+        let (prefix, rest) = body.split_at_mut(usize::from(PREFIX_SIZE));
+        prefix.copy_from_slice(&[LINK_INFO_VERSION, self.flags]);
+        let addresses = if let Some(maximum) = self.max_creation_order() {
+            let (field, addresses) = rest.split_at_mut(usize::from(MAXIMUM_SIZE));
+            field.copy_from_slice(&maximum.to_le_bytes());
+            addresses
+        } else {
+            rest
+        };
+        let width = usize::from(self.offset_width.get());
+        for (field, address) in addresses.chunks_exact_mut(width).zip([
+            self.fractal_heap_address,
+            self.btree_name_index_address,
+            self.creation_order_index,
+        ]) {
+            field.copy_from_slice(&address.get().to_le_bytes()[..width]);
+        }
         Ok(len)
     }
 }
