@@ -36,39 +36,6 @@ impl ModernSuperblockLayout {
         Self { widths }
     }
 
-    /// Checks the fields needed to write a version 2 or 3 superblock.
-    ///
-    /// Preserves the version and all eight consistency flag bits. The base and end-of-file
-    /// addresses are absolute file addresses. The root and extension addresses are stored
-    /// relative to `base`.
-    /// For `extension`, [`None`], the offset width's undefined marker, and [`u64::MAX`]
-    /// all represent an absent extension.
-    ///
-    /// Checks the version first, then the base, extension, end-of-file, and root addresses
-    /// in their stored order.
-    ///
-    /// # Errors
-    ///
-    /// Returns [`FormatError::UnsupportedVersion`] for version 0 or 1,
-    /// [`FormatError::AddressTooLarge`] if a required address or defined extension exceeds the
-    /// offset width, or [`FormatError::DefinedAddressIsUndefined`] if the base, end-of-file, or
-    /// root address equals that width's undefined marker.
-    ///
-    /// # Examples
-    ///
-    /// See [`Superblock::write_into`] for an example with independent widths and a
-    /// nonzero base address.
-    pub fn prepare(
-        self,
-        status: SuperblockStatus,
-        base: BaseAddress,
-        extension: Option<StoredAddress>,
-        eof: PhysicalAddress,
-        root: StoredAddress,
-    ) -> Result<Superblock, FormatError> {
-        Superblock::from_fields(self, status, base, extension, eof, root)
-    }
-
     /// Returns the complete encoded length including the checksum.
     ///
     /// The signature, version, widths, flags, and checksum occupy 16 bytes. Each of the four
@@ -266,15 +233,6 @@ impl Encode for Superblock {
 }
 
 impl Sealed for Superblock {}
-
-/// Encodes a version 2 or 3 superblock into an owned buffer, including its checksum.
-///
-/// # Errors
-///
-/// Propagates version and address errors from [`Superblock::new`].
-pub fn serialize_superblock(superblock: &CoreSuperblock) -> Result<Vec<u8>, FormatError> {
-    Ok(Superblock::new(superblock)?.to_bytes())
-}
 
 // Section `subsec_fmt4_boot_super`, version 4.0, specifies four offset-width addresses.
 pub(super) const fn modern_superblock_size(offsets: OffsetWidth) -> usize {
