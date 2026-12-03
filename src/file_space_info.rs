@@ -148,6 +148,7 @@ pub(crate) fn persistent_managers(
 #[cfg(test)]
 mod tests {
     use hdf5_pure_core::__private::ByteLength;
+    use hdf5_pure_format::__private::{DecodeFrame, write};
     use rstest::rstest;
 
     use super::*;
@@ -166,10 +167,9 @@ mod tests {
             ByteLength::new(1),
             FileSpacePageSize::DEFAULT,
         );
-        let bytes =
-            hdf5_pure_format::__private::serialize_file_space_info_v1(WIDTHS, &info).unwrap();
+        let bytes = write::FileSpaceInfo::new(WIDTHS, &info).unwrap().to_bytes();
         assert_eq!(bytes.len(), 29, "non-persistent message is 29 bytes");
-        let parsed = hdf5_pure_format::__private::parse_file_space_info(WIDTHS, &bytes).unwrap();
+        let parsed = FileSpaceInfo::decode_frame(&bytes, WIDTHS).unwrap();
         assert_eq!(parsed, info);
         assert_eq!(parsed.eoa_pre_fsm, Some(DecodedStoredAddress::Undefined));
         assert!(parsed.manager_addrs.is_empty());
@@ -193,7 +193,7 @@ mod tests {
             FileSpacePageSize::DEFAULT,
         );
         assert_eq!(
-            hdf5_pure_format::__private::serialize_file_space_info_v1(WIDTHS, &info).unwrap(),
+            write::FileSpaceInfo::new(WIDTHS, &info).unwrap().to_bytes(),
             expected
         );
     }
@@ -224,11 +224,10 @@ mod tests {
             info.eoa_pre_fsm,
             Some(DecodedStoredAddress::Defined(StoredAddress::new(65536)))
         );
-        let bytes =
-            hdf5_pure_format::__private::serialize_file_space_info_v1(WIDTHS, &info).unwrap();
+        let bytes = write::FileSpaceInfo::new(WIDTHS, &info).unwrap().to_bytes();
         // 29-byte head + 12 * 8 manager slots.
         assert_eq!(bytes.len(), 29 + NUM_FILE_FSM_MANAGERS * 8);
-        let parsed = hdf5_pure_format::__private::parse_file_space_info(WIDTHS, &bytes).unwrap();
+        let parsed = FileSpaceInfo::decode_frame(&bytes, WIDTHS).unwrap();
         assert_eq!(parsed, info);
         assert_eq!(
             parsed.manager_addrs[0],

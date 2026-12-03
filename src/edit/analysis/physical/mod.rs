@@ -8,6 +8,7 @@ use std::sync::Arc;
 
 use hdf5_pure_core::__private::FileRange;
 use hdf5_pure_core::PhysicalAddress;
+use hdf5_pure_format::__private::TypedBody;
 use hdf5_pure_space::__private::{AllocationClass, Extent, FreeClass, RetainedKind};
 
 use super::AnalysisPhase;
@@ -199,17 +200,17 @@ impl PhysicalStorage {
             }
         };
         let mut info = None;
-        for message in header.messages {
+        for (message, body) in header.message_bodies() {
             if message.flags.is_shared() {
                 self.complete = false;
                 continue;
             }
             match message.msg_type {
                 MessageType::FILE_SPACE_INFO if info.is_none() => {
-                    info = Some(hdf5_pure_format::__private::parse_file_space_info(
-                        engine.widths(),
-                        &message.data,
-                    ));
+                    info = Some(
+                        body.decode::<FileSpaceInfo>(engine.widths())
+                            .map(TypedBody::into_value),
+                    );
                 }
                 MessageType::NIL
                 | MessageType::OBJECT_HEADER_CONTINUATION

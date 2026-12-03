@@ -2537,7 +2537,9 @@ fn the_serializer_writes_the_message_libhdf5_writes_at_the_widths_of_its_file(
             .any(|&addr| matches!(addr, hdf5_pure::DecodedStoredAddress::Defined(_))),
         "libhdf5 records a manager for the deleted dataset's space"
     );
-    let encoded = hdf5_pure_format::__private::serialize_file_space_info_v1(widths, &info).unwrap();
+    let encoded = hdf5_pure_format::__private::write::FileSpaceInfo::new(widths, &info)
+        .unwrap()
+        .to_bytes();
     // The version, strategy and persist bytes, the 2-byte page-end threshold, two lengths, the end
     // of allocation, and twelve manager addresses.
     assert_eq!(

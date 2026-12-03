@@ -1797,14 +1797,14 @@ impl FileInner {
         }
         let abs = self.addresses().resolve(rel)?.get();
         let header = self.parse_header(abs)?;
-        let Some(msg) = header
-            .messages
-            .iter()
-            .find(|m| m.msg_type == MessageType::FILE_SPACE_INFO)
+        let Some((_, body)) = header
+            .message_bodies()
+            .find(|(msg, _)| msg.msg_type == MessageType::FILE_SPACE_INFO)
         else {
             return Ok(None);
         };
-        hdf5_pure_format::__private::parse_file_space_info(self.widths, &msg.data).map(Some)
+        body.decode::<FileSpaceInfo>(self.widths)
+            .map(|decoded| Some(decoded.into_value()))
     }
 
     /// Reads the shared-message master table declared in the superblock extension.

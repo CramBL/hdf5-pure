@@ -1298,7 +1298,9 @@ fn replace_free_sections(original: &[u8], coverage: &Coverage) -> Vec<u8> {
     bytes.extend(list);
     info.manager_addrs.fill(DecodedStoredAddress::Undefined);
     info.manager_addrs[0] = DecodedStoredAddress::Defined(StoredAddress::new(header_at));
-    let encoded = format::serialize_file_space_info_v1(context.widths(), &info).unwrap();
+    let encoded = format::write::FileSpaceInfo::new(context.widths(), &info)
+        .unwrap()
+        .to_bytes();
     extents::replace_space_info(&mut bytes, &context, extension, &encoded);
     superblock.eof_address = u64::try_from(bytes.len()).unwrap();
     let encoded = format::serialize_superblock(&superblock).unwrap();

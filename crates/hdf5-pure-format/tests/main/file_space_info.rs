@@ -45,7 +45,6 @@ fn decode_prefix_reports_exact_consumed_count_and_leaves_trailing_bytes(
     let parsed = FileSpaceInfo::decode_prefix(&input, widths).unwrap();
     assert_eq!(parsed.consumed(), encoded.len());
     assert_eq!(parsed.into_value(), expected);
-    assert_eq!(format::parse_file_space_info(widths, &input), Ok(expected));
 }
 
 #[rstest]
@@ -182,10 +181,6 @@ fn write_file_space_info_encodes_exact_bytes_and_round_trips(
     let body = write::FileSpaceInfo::new(widths, &info).unwrap();
     assert_eq!(body.encoded_len(), expected_bytes.len());
     assert_eq!(body.to_bytes(), expected_bytes);
-    assert_eq!(
-        format::serialize_file_space_info_v1(widths, &info),
-        Ok(expected_bytes.clone())
-    );
 
     let mut output = vec![0x5a; expected_bytes.len() + 2];
     assert_eq!(body.encode_into(&mut output), Ok(expected_bytes.len()));

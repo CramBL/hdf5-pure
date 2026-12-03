@@ -14,6 +14,7 @@ use hdf5_pure::StoredAddress;
 use hdf5_pure_core::__private::BaseAddressExt;
 use hdf5_pure_core::__private::FileSpaceInfoFields;
 use hdf5_pure_format::__private::FormatWidths;
+use hdf5_pure_format::__private::write;
 use rstest::rstest;
 
 use test_util::file_space_info;
@@ -149,11 +150,9 @@ fn persisted_free_space_is_not_reused_under_a_strategy_without_a_free_space_mana
     file_space_info::replace_message(
         &path,
         extension,
-        &hdf5_pure_format::__private::serialize_file_space_info_v1(
-            FormatWidths::from_sizes(8, 8).unwrap(),
-            &relabeled,
-        )
-        .unwrap(),
+        &write::FileSpaceInfo::new(FormatWidths::from_sizes(8, 8).unwrap(), &relabeled)
+            .unwrap()
+            .to_bytes(),
     );
 
     let placed = {
