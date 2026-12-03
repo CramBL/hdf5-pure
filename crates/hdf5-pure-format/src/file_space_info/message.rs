@@ -5,7 +5,6 @@ use hdf5_pure_core::FileSpaceInfo;
 use hdf5_pure_core::FileSpacePageSize;
 use hdf5_pure_core::FileSpaceStrategy;
 
-use super::write;
 use crate::address::DecodedStoredAddress;
 use crate::address::StoredAddress;
 use crate::address::StoredAddressExt;
@@ -15,30 +14,6 @@ use crate::error::FormatError;
 use crate::width;
 use crate::width::FormatWidths;
 use crate::width::OffsetWidth;
-
-/// Serializes the body of a version 1 File Space Info message, without the object header message
-/// prefix.
-///
-/// Writes the threshold and the page size at the length width of `widths` and every address at its
-/// offset width, and writes the free-space manager addresses only if [`persist`] is set.
-///
-/// # Errors
-///
-/// Returns [`FormatError::UnsupportedFileSpaceInfoVersion`] if `info.eoa_pre_fsm` is `None`
-/// (version 0 state that has not been normalized), [`FormatError::InvalidFreeSpaceManager`] if
-/// `info.persist` is set and `info.manager_addrs.len() != NUM_FILE_FSM_MANAGERS`,
-/// [`FormatError::LengthTooLarge`] if the threshold or page size does not fit the length width,
-/// [`FormatError::AddressTooLarge`] if an address does not fit the offset width, or
-/// [`FormatError::DefinedAddressIsUndefined`] if a defined
-/// address equals the undefined sentinel value at the offset width.
-///
-/// [`persist`]: FileSpaceInfo::persist
-pub fn serialize_file_space_info_v1(
-    widths: FormatWidths,
-    info: &FileSpaceInfo,
-) -> Result<Vec<u8>, FormatError> {
-    Ok(write::FileSpaceInfo::new(widths, info)?.to_bytes())
-}
 
 /// Normalizes a parsed or constructed [`FileSpaceInfo`] into version 1 format.
 ///
@@ -69,31 +44,6 @@ pub fn normalize_file_space_info_to_v1(info: &FileSpaceInfo, eoa: StoredAddress)
         manager_addrs,
     }
     .build()
-}
-
-/// Parses the body of a version 0 or 1 File Space Info message.
-///
-/// Reads every length at the length width of `widths` and every address at its offset width.
-///
-/// A version 0 message stores a strategy, a threshold, and, if it persists free space, six
-/// free-space manager addresses. The parser returns it with `eoa_pre_fsm: None`.
-///
-/// A version 1 message stores an end-of-allocation address and, if it persists free space, twelve
-/// manager addresses. The parser returns each address decoded into a [`DecodedStoredAddress`].
-///
-/// # Errors
-///
-/// Returns [`FormatError::UnexpectedEof`] if the message is incomplete,
-/// [`FormatError::UnsupportedFileSpaceInfoVersion`] if the version is not 0 or 1,
-/// [`FormatError::InvalidFileSpaceStrategy`] if the version does not define the strategy code, and
-/// [`FormatError::InvalidFileSpacePageSize`] if a version 1 page size is outside 512 bytes to 1 GiB.
-/// EOF extents are relative to the start of `data`.
-#[inline]
-pub fn parse_file_space_info(
-    widths: FormatWidths,
-    data: &[u8],
-) -> Result<FileSpaceInfo, FormatError> {
-    FileSpaceInfo::decode_prefix(data, widths).map(Parsed::into_value)
 }
 
 impl DecodePrefix<'_> for FileSpaceInfo {

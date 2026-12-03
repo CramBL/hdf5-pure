@@ -14,7 +14,6 @@ pub(crate) mod write;
 
 pub use self::message::{
     DEFAULT_THRESHOLD, NUM_FILE_FSM_MANAGERS, normalize_file_space_info_to_v1,
-    parse_file_space_info, serialize_file_space_info_v1,
 };
 
 #[cfg(test)]
