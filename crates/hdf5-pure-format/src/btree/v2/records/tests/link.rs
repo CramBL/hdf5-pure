@@ -8,9 +8,9 @@ use super::*;
 use crate::btree::v2::BTREE_V2_ATTRIBUTE_NAME;
 use crate::btree::v2::BTreeV2Header;
 use crate::btree::v2::BTreeV2Record;
-use crate::codec::DecodePrefix;
+use crate::codec::{DecodeFrame, DecodePrefix};
 use crate::error::FormatError;
-use crate::width::OffsetWidth;
+use crate::width::{FormatWidths, LengthWidth, OffsetWidth};
 
 #[rstest]
 #[case::short_hash(3, 7)]
@@ -21,7 +21,7 @@ fn link_name_indexes_reject_invalid_record_widths(
     #[case] heap_id_length: u16,
 ) {
     let bytes = btree_v2::Header::new(BTREE_V2_LINK_NAME, record_size, 256, 1).build(Widths::EIGHT);
-    let header = BTreeV2Header::parse(&bytes, 0, 8, 8).unwrap();
+    let header = BTreeV2Header::decode_frame(&bytes, EIGHT_BYTE_WIDTHS).unwrap();
     let Err(error) = BTreeV2LinkNameIndex::new(&header, OffsetWidth::Eight, heap_id_length) else {
         panic!("expected invalid name-index record width");
     };
@@ -33,7 +33,7 @@ fn link_name_indexes_reject_invalid_record_widths(
 #[case::extended(15)]
 fn link_name_records_borrow_the_heap_id(#[case] record_size: u16) {
     let bytes = btree_v2::Header::new(BTREE_V2_LINK_NAME, record_size, 256, 1).build(Widths::EIGHT);
-    let header = BTreeV2Header::parse(&bytes, 0, 8, 8).unwrap();
+    let header = BTreeV2Header::decode_frame(&bytes, EIGHT_BYTE_WIDTHS).unwrap();
     let index = BTreeV2LinkNameIndex::new(&header, OffsetWidth::Eight, 7).unwrap();
     let record = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 0, 0, 0, 0];
     let (hash, id) = index.record(&record[..usize::from(record_size)]).unwrap();
@@ -180,3 +180,8 @@ fn link_record_decode_prefix_reports_key_and_heap_id_extent(
         FormatError::InvalidBTreeV2Signature
     );
 }
+
+const EIGHT_BYTE_WIDTHS: FormatWidths = FormatWidths {
+    offsets: OffsetWidth::Eight,
+    lengths: LengthWidth::Eight,
+};

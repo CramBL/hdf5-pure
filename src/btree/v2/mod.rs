@@ -24,7 +24,11 @@ use hdf5_pure_format::__private::BTreeV2CollectionRoot;
 pub use hdf5_pure_format::__private::BTreeV2Header;
 use hdf5_pure_format::__private::BTreeV2Layout;
 use hdf5_pure_format::__private::BTreeV2Node;
+use hdf5_pure_format::__private::BTreeV2NodeView;
 pub use hdf5_pure_format::__private::BTreeV2Record;
+use hdf5_pure_format::__private::DecodeFrame;
+#[cfg(test)]
+use hdf5_pure_format::__private::DecodePrefix;
 use hdf5_pure_format::__private::MetadataSource;
 use hdf5_pure_space::__private::Extent;
 
@@ -155,7 +159,7 @@ fn search_nodes<'layout, 'reader>(
             return Err(FormatError::InvalidBTreeV2Signature);
         }
         let bytes = read_node(node)?;
-        let view = node.parse(&bytes)?;
+        let view = BTreeV2NodeView::decode_frame(&bytes, node)?;
         let mut left = 0;
         let mut right = view.record_count();
         while left < right {
@@ -193,7 +197,7 @@ pub(crate) fn collect_btree_v2_storage_extents(
         hdf5_pure_format::__private::btree_v2_header_size(widths.offsets, widths.lengths);
     let header_extent = extent_in_source(source, header_address, header_len.to_u64())?;
     let header_bytes = source.read_metadata(header_address, header_len)?;
-    let header = BTreeV2Header::parse_with_widths(&header_bytes, 0, widths)?;
+    let header = BTreeV2Header::decode_frame(&header_bytes, widths)?;
     // BTIN and BTLF both have a 6-byte signature/version/type prefix and a 4-byte checksum.
     if header.node_size < 10 {
         return Err(FormatError::UnexpectedEof {
@@ -387,7 +391,9 @@ mod tests {
         #[case] reads: usize,
     ) {
         let tree = depth_3_tree();
-        let header = BTreeV2Header::parse(&tree.file, 0, OFFSET_SIZE, LENGTH_SIZE).unwrap();
+        let header = BTreeV2Header::decode_prefix(&tree.file, FORMAT_WIDTHS)
+            .unwrap()
+            .into_value();
         let layout = BTreeV2Layout::new(&header, OffsetWidth::Eight).unwrap();
         let source = CountingSource {
             bytes: &tree.file,
@@ -423,7 +429,7 @@ mod tests {
     #[test]
     fn indexed_search_of_an_empty_tree_returns_none_with_zero_reads() {
         let bytes = btree_v2::Header::new(BTREE_V2_LINK_NAME, 11, u64::MAX, 0).build(WIDTHS);
-        let header = BTreeV2Header::parse(&bytes, 0, OFFSET_SIZE, LENGTH_SIZE).unwrap();
+        let header = BTreeV2Header::decode_frame(&bytes, FORMAT_WIDTHS).unwrap();
         let layout = BTreeV2Layout::new(&header, OffsetWidth::Eight).unwrap();
         let source = CountingSource {
             bytes: &bytes,
@@ -475,7 +481,9 @@ mod tests {
         let mut bytes = image.header;
         bytes.resize(64, 0);
         bytes.extend_from_slice(&image.nodes);
-        let header = BTreeV2Header::parse(&bytes, 0, OFFSET_SIZE, LENGTH_SIZE).unwrap();
+        let header = BTreeV2Header::decode_prefix(&bytes, FORMAT_WIDTHS)
+            .unwrap()
+            .into_value();
         let layout = BTreeV2Layout::new(&header, OffsetWidth::Eight).unwrap();
         let mut comparisons = 0;
         let result = search_btree_v2(
@@ -548,13 +556,9 @@ mod tests {
         };
         let stored = PhysicalSource::for_test(&source, addresses).stored();
         let resident = PhysicalBytes::for_test(&bytes, addresses).stored().unwrap();
-        let header = BTreeV2Header::parse(
-            resident.metadata_frame().bytes(),
-            0,
-            OFFSET_SIZE,
-            LENGTH_SIZE,
-        )
-        .unwrap();
+        let header = BTreeV2Header::decode_prefix(resident.metadata_frame().bytes(), FORMAT_WIDTHS)
+            .unwrap()
+            .into_value();
         assert_eq!(header.depth == 0, count == 1);
         let expected: Vec<_> = data
             .chunks_exact(usize::from(record_size))
@@ -627,7 +631,9 @@ mod tests {
     #[case::maximum_declared_depth(u16::MAX)]
     fn full_walks_traverse_deep_zero_record_branches(#[case] depth: u16) {
         let tree = btree_v2::Chain::new(depth.try_into().unwrap());
-        let header = BTreeV2Header::parse(&tree.bytes, 0, OFFSET_SIZE, LENGTH_SIZE).unwrap();
+        let header = BTreeV2Header::decode_prefix(&tree.bytes, FORMAT_WIDTHS)
+            .unwrap()
+            .into_value();
         assert_eq!(header.depth, depth);
         let expected = vec![BTreeV2Record {
             data: vec![42; usize::from(btree_v2::LINK_NAME_RECORD_SIZE)],
@@ -686,7 +692,9 @@ mod tests {
         #[values(V2WalkKind::Records, V2WalkKind::Storage)] kind: V2WalkKind,
     ) {
         let tree = btree_v2::Chain::new(1.try_into().unwrap());
-        let header = BTreeV2Header::parse(&tree.bytes, 0, OFFSET_SIZE, LENGTH_SIZE).unwrap();
+        let header = BTreeV2Header::decode_prefix(&tree.bytes, FORMAT_WIDTHS)
+            .unwrap()
+            .into_value();
         let layout = BTreeV2Layout::for_collection(&header, OFFSET_WIDTH).unwrap();
         let root = layout.root().unwrap();
         let reads = Cell::new(0);
@@ -773,7 +781,7 @@ mod tests {
         #[case] metadata_reads: usize,
     ) {
         let bytes = btree_v2::Header::new(BTREE_V2_LINK_NAME, 11, root, 1).build(WIDTHS);
-        let header = BTreeV2Header::parse(&bytes, 0, OFFSET_SIZE, LENGTH_SIZE).unwrap();
+        let header = BTreeV2Header::decode_frame(&bytes, FORMAT_WIDTHS).unwrap();
         let layout = BTreeV2Layout::new(&header, OFFSET_WIDTH).unwrap();
         let source = FailingMetadataSource {
             reads: Cell::new(0),
@@ -814,7 +822,9 @@ mod tests {
         use crate::source::{MetadataCacheConfig, MetadataCachingSource};
 
         let tree = depth_3_tree();
-        let header = BTreeV2Header::parse(&tree.file, 0, OFFSET_SIZE, LENGTH_SIZE).unwrap();
+        let header = BTreeV2Header::decode_prefix(&tree.file, FORMAT_WIDTHS)
+            .unwrap()
+            .into_value();
         let layout = BTreeV2Layout::new(&header, OffsetWidth::Eight).unwrap();
         let source = MetadataCachingSource::new(
             BytesSource::new(&tree.file),
@@ -858,7 +868,9 @@ mod tests {
         #[values(false, true)] resident: bool,
     ) {
         let tree = depth_3_tree();
-        let header = BTreeV2Header::parse(&tree.file, 0, OFFSET_SIZE, LENGTH_SIZE).unwrap();
+        let header = BTreeV2Header::decode_prefix(&tree.file, FORMAT_WIDTHS)
+            .unwrap()
+            .into_value();
         let layout = BTreeV2Layout::new(&header, OffsetWidth::Eight).unwrap();
         let header_len = btree_v2::Header::new(BTREE_V2_LINK_NAME, 11, 0, 0)
             .build(WIDTHS)
@@ -957,7 +969,9 @@ mod tests {
         let checksum_at = root + 17 + 2 * 11;
         let checksum = hdf5_pure_format::__private::jenkins_lookup3(&tree.file[root..checksum_at]);
         tree.file[checksum_at..checksum_at + 4].copy_from_slice(&checksum.to_le_bytes());
-        let header = BTreeV2Header::parse(&tree.file, 0, OFFSET_SIZE, LENGTH_SIZE).unwrap();
+        let header = BTreeV2Header::decode_prefix(&tree.file, FORMAT_WIDTHS)
+            .unwrap()
+            .into_value();
         let layout = BTreeV2Layout::new(&header, OffsetWidth::Eight).unwrap();
         let addresses = AddressContext::from_effective_base(BaseAddress::ZERO);
         assert_eq!(
@@ -987,7 +1001,9 @@ mod tests {
     #[test]
     fn indexed_search_reports_a_truncated_visited_node() {
         let tree = depth_3_tree();
-        let header = BTreeV2Header::parse(&tree.file, 0, OFFSET_SIZE, LENGTH_SIZE).unwrap();
+        let header = BTreeV2Header::decode_prefix(&tree.file, FORMAT_WIDTHS)
+            .unwrap()
+            .into_value();
         let layout = BTreeV2Layout::new(&header, OffsetWidth::Eight).unwrap();
         let expected = tree.nodes[14] + layout.root().unwrap().encoded_len().unwrap() as u64;
         let bytes = &tree.file[..usize::try_from(expected - 1).unwrap()];
@@ -1026,7 +1042,9 @@ mod tests {
         let checksum_at = root + 17 + 2 * 11;
         let checksum = hdf5_pure_format::__private::jenkins_lookup3(&tree.file[root..checksum_at]);
         tree.file[checksum_at..checksum_at + 4].copy_from_slice(&checksum.to_le_bytes());
-        let header = BTreeV2Header::parse(&tree.file, 0, OFFSET_SIZE, LENGTH_SIZE).unwrap();
+        let header = BTreeV2Header::decode_prefix(&tree.file, FORMAT_WIDTHS)
+            .unwrap()
+            .into_value();
         let layout = BTreeV2Layout::new(&header, OffsetWidth::Eight).unwrap();
         let addresses = AddressContext::from_effective_base(BaseAddress::ZERO);
         assert_eq!(
@@ -1187,7 +1205,9 @@ mod tests {
     #[test]
     fn reads_depth_3_btree() {
         let tree = depth_3_tree();
-        let header = BTreeV2Header::parse(&tree.file, 0, OFFSET_SIZE, LENGTH_SIZE).unwrap();
+        let header = BTreeV2Header::decode_prefix(&tree.file, FORMAT_WIDTHS)
+            .unwrap()
+            .into_value();
         let expected: Vec<_> = (0..15).map(|id| BTreeV2Record { data: rec(id) }).collect();
         assert_eq!(
             collect_btree_v2_records(
@@ -1224,7 +1244,9 @@ mod tests {
     #[test]
     fn record_walks_preserve_legacy_subtree_count_compatibility() {
         let tree = depth_3_tree();
-        let mut header = BTreeV2Header::parse(&tree.file, 0, OFFSET_SIZE, LENGTH_SIZE).unwrap();
+        let mut header = BTreeV2Header::decode_prefix(&tree.file, FORMAT_WIDTHS)
+            .unwrap()
+            .into_value();
         header.total_records = 1;
         let expected: Vec<_> = (0..15).map(|id| BTreeV2Record { data: rec(id) }).collect();
         assert_eq!(
@@ -1569,7 +1591,9 @@ mod tests {
             .build(WIDTHS);
         image.place(0, &header);
         let file = image.build();
-        let parsed = BTreeV2Header::parse(&file, 0, OFFSET_SIZE, LENGTH_SIZE).unwrap();
+        let parsed = BTreeV2Header::decode_prefix(&file, FORMAT_WIDTHS)
+            .unwrap()
+            .into_value();
         assert_eq!(
             collect_btree_v2_records(crate::source::zero_base_bytes(&file), &parsed, OFFSET_WIDTH)
                 .unwrap_err(),
@@ -1812,7 +1836,9 @@ mod tests {
         file_data[..header.len()].copy_from_slice(&header);
         file_data[leaf_offset..leaf_offset + leaf.len()].copy_from_slice(&leaf);
 
-        let hdr = BTreeV2Header::parse(&file_data, 0, 8, 8).unwrap();
+        let hdr = BTreeV2Header::decode_prefix(&file_data, FORMAT_WIDTHS)
+            .unwrap()
+            .into_value();
         let records = collect_btree_v2_records(
             crate::source::zero_base_bytes(&file_data),
             &hdr,
@@ -1877,7 +1903,7 @@ mod tests {
     #[test]
     fn empty_tree() {
         let header = btree_v2::Header::new(5, 11, 0, 0).build(WIDTHS);
-        let hdr = BTreeV2Header::parse(&header, 0, 8, 8).unwrap();
+        let hdr = BTreeV2Header::decode_frame(&header, FORMAT_WIDTHS).unwrap();
         let records = collect_btree_v2_records(
             crate::source::zero_base_bytes(&header),
             &hdr,
@@ -1918,7 +1944,9 @@ mod tests {
         if restamp {
             test_util::checksum::restamp(&mut image, start, encoded_len);
         }
-        let header = BTreeV2Header::parse(&image, 0, OFFSET_SIZE, LENGTH_SIZE).unwrap();
+        let header = BTreeV2Header::decode_prefix(&image, FORMAT_WIDTHS)
+            .unwrap()
+            .into_value();
         assert_eq!(
             collect_btree_v2_records(
                 crate::source::zero_base_bytes(&image),
@@ -1994,7 +2022,9 @@ mod tests {
     fn record_walks_require_the_complete_checksum_field(#[case] missing: usize) {
         let (mut image, start, encoded_len) = NodePosition::RootLeaf.image();
         image.truncate(start + encoded_len - missing);
-        let header = BTreeV2Header::parse(&image, 0, OFFSET_SIZE, LENGTH_SIZE).unwrap();
+        let header = BTreeV2Header::decode_prefix(&image, FORMAT_WIDTHS)
+            .unwrap()
+            .into_value();
         let expected = FormatError::UnexpectedEof {
             expected: encoded_len,
             available: encoded_len - missing,
@@ -2031,7 +2061,9 @@ mod tests {
         file_data[..header.len()].copy_from_slice(&header);
         file_data[leaf_offset..leaf_offset + leaf.len()].copy_from_slice(&leaf);
 
-        let hdr = BTreeV2Header::parse(&file_data, 0, 8, 8).unwrap();
+        let hdr = BTreeV2Header::decode_prefix(&file_data, FORMAT_WIDTHS)
+            .unwrap()
+            .into_value();
         let buffered: Vec<_> = collect_btree_v2_records(
             crate::source::zero_base_bytes(&file_data),
             &hdr,
@@ -2126,7 +2158,9 @@ mod tests {
         let mut file = image.header.clone();
         file.extend_from_slice(&image.nodes);
 
-        let header = BTreeV2Header::parse(&file, 0, OFFSET_SIZE, LENGTH_SIZE).expect("header");
+        let header = BTreeV2Header::decode_prefix(&file, FORMAT_WIDTHS)
+            .expect("header")
+            .into_value();
         assert_eq!(header.node_size, BTREE_V2_NODE_SIZE);
         assert_eq!(header.total_records, count as u64);
         let read = collect_btree_v2_records(

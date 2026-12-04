@@ -91,13 +91,20 @@ impl BTreeV2Layout {
     ///
     /// ```
     /// # use hdf5_pure_format::__private::{
-    /// #     BTreeV2CollectionRoot, BTreeV2Header, BTreeV2Layout, BTREE_V2_LINK_NAME, OffsetWidth,
+    /// #     BTreeV2CollectionRoot, BTreeV2Header, BTreeV2Layout, BTREE_V2_LINK_NAME, DecodeFrame,
+    /// #     FormatWidths, LengthWidth, OffsetWidth,
     /// # };
     /// # use hdf5_pure_format::FormatError;
     /// # use test_util::{btree::v2 as btree_v2, widths::Widths};
     /// # let header_bytes = btree_v2::Header::new(BTREE_V2_LINK_NAME, 11, 512, 0)
     /// #     .build(Widths::EIGHT);
-    /// # let header = BTreeV2Header::parse(&header_bytes, 0, 8, 8)?;
+    /// # let header = BTreeV2Header::decode_frame(
+    /// #     &header_bytes,
+    /// #     FormatWidths {
+    /// #         offsets: OffsetWidth::Eight,
+    /// #         lengths: LengthWidth::Eight,
+    /// #     },
+    /// # )?;
     /// # let node_bytes = btree_v2::leaf(BTREE_V2_LINK_NAME, &[]);
     /// let layout = BTreeV2Layout::for_collection(&header, OffsetWidth::Eight)?;
     /// assert!(matches!(layout.collection_root(), BTreeV2CollectionRoot::LegacyEmpty));
@@ -274,13 +281,20 @@ impl<'a> BTreeV2Node<'a> {
     ///
     /// ```
     /// # use hdf5_pure_format::__private::{
-    /// #     BTreeV2Header, BTreeV2Layout, BTREE_V2_ATTRIBUTE_NAME, OffsetWidth,
+    /// #     BTreeV2Header, BTreeV2Layout, BTREE_V2_ATTRIBUTE_NAME, DecodeFrame, FormatWidths,
+    /// #     LengthWidth, OffsetWidth,
     /// # };
     /// # use hdf5_pure_format::FormatError;
     /// # use test_util::{btree::v2 as btree_v2, widths::Widths};
     /// # let header_bytes = btree_v2::Header::new(BTREE_V2_ATTRIBUTE_NAME, 17, 512, 1)
     /// #     .build(Widths::EIGHT);
-    /// # let header = BTreeV2Header::parse(&header_bytes, 0, 8, 8)?;
+    /// # let header = BTreeV2Header::decode_frame(
+    /// #     &header_bytes,
+    /// #     FormatWidths {
+    /// #         offsets: OffsetWidth::Eight,
+    /// #         lengths: LengthWidth::Eight,
+    /// #     },
+    /// # )?;
     /// # let node_bytes = btree_v2::leaf(BTREE_V2_ATTRIBUTE_NAME, &[vec![0; 17]]);
     /// let layout = BTreeV2Layout::new(&header, OffsetWidth::Eight)?;
     /// let root = layout.root().unwrap();

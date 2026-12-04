@@ -10,6 +10,8 @@ use hdf5_pure_format::__private::BTreeV2Layout;
 use hdf5_pure_format::__private::BTreeV2Node;
 use hdf5_pure_format::__private::BTreeV2Plan;
 use hdf5_pure_format::__private::BTreeV2WriteDialect;
+use hdf5_pure_format::__private::DecodeFrame;
+use hdf5_pure_format::__private::FormatWidths;
 use rstest::rstest;
 
 #[rstest]
@@ -61,7 +63,14 @@ fn independently_placed_nodes_preserve_records_and_checksums(
         .map(Result::unwrap)
         .collect();
     let header = placement.serialize_header(LengthWidth::Eight).unwrap();
-    let header = BTreeV2Header::parse(&header, 0, width.get(), 8).unwrap();
+    let header = BTreeV2Header::decode_frame(
+        &header,
+        FormatWidths {
+            offsets: width,
+            lengths: LengthWidth::Eight,
+        },
+    )
+    .unwrap();
     assert_eq!(header.total_records, count as u64);
     assert_eq!(
         header.root_node_address,
@@ -294,7 +303,14 @@ fn minimum_node_geometry_preserves_a_complete_record(#[case] offsets: OffsetWidt
         )
         .unwrap();
     assert_eq!(image.nodes.len(), 21);
-    let header = BTreeV2Header::parse(&image.header, 0, offsets.get(), 8).unwrap();
+    let header = BTreeV2Header::decode_frame(
+        &image.header,
+        FormatWidths {
+            offsets,
+            lengths: LengthWidth::Eight,
+        },
+    )
+    .unwrap();
     assert_eq!(header.total_records, 1);
     let layout = BTreeV2Layout::new(&header, offsets).unwrap();
     let node = layout.root().unwrap().parse(&image.nodes).unwrap();
@@ -317,7 +333,8 @@ fn contiguous_nodes_at_the_address_limit_preserve_order_and_checksums(
     let image = plan
         .serialize(&records, StoredAddress::new(base), offsets, lengths)
         .unwrap();
-    let header = BTreeV2Header::parse(&image.header, 0, offsets.get(), lengths.get()).unwrap();
+    let header =
+        BTreeV2Header::decode_frame(&image.header, FormatWidths { offsets, lengths }).unwrap();
     assert_eq!(
         header.root_node_address.get(),
         StoredAddress::undefined(offsets).get() - 512
@@ -352,7 +369,14 @@ fn contiguous_serialization_checks_the_total_before_encoding(
         );
     } else {
         let image = result.unwrap();
-        let header = BTreeV2Header::parse(&image.header, 0, 8, lengths.get()).unwrap();
+        let header = BTreeV2Header::decode_frame(
+            &image.header,
+            FormatWidths {
+                offsets: OffsetWidth::Eight,
+                lengths,
+            },
+        )
+        .unwrap();
         assert_eq!(header.total_records, count as u64);
         assert_eq!(image.nodes.len() as u64, plan.nodes_size());
     }
