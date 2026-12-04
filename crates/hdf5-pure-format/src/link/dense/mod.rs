@@ -14,5 +14,5 @@ mod tests;
 pub use error::DenseLinkPlanError;
 #[cfg(test)]
 pub(crate) use index::NAME_RECORD_LEN;
-pub use placement::DenseLinkPlacement;
+pub use placement::{DenseLinkBlockEncoding, DenseLinkPlacement};
 pub use plan::{DenseLinkImage, DenseLinkPlan};

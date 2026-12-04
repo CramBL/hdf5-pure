@@ -1,3 +1,4 @@
+use alloc::vec;
 use alloc::vec::Vec;
 
 use super::error::DenseLinkPlanError;
@@ -10,12 +11,14 @@ use crate::address::StoredAddressExt;
 use crate::btree::v2 as btree_v2;
 use crate::btree::v2::BTREE_V2_LINK_CREATION_ORDER;
 use crate::btree::v2::BTREE_V2_LINK_NAME;
+use crate::codec::Encode;
 use crate::convert::Narrow;
 use crate::error::FormatError;
 use crate::fractal_heap::FRACTAL_HEAP_DIRECT_BLOCKS_CHECKSUMMED;
 use crate::fractal_heap::FractalHeapFiltering;
 use crate::fractal_heap::FractalHeapHeader;
 use crate::fractal_heap::FractalHeapIdLayout;
+use crate::fractal_heap::ManagedHeapIdEncoding;
 use crate::fractal_heap::write::GROUP_HEAP_MAX_DIRECT_BLOCK_SIZE;
 use crate::fractal_heap::write::GROUP_HEAP_MAX_HEAP_SIZE_BITS;
 use crate::fractal_heap::write::GROUP_HEAP_MAX_MANAGED_OBJECT;
@@ -142,7 +145,12 @@ impl DenseLinkPlan {
         let ids = sizes
             .iter()
             .enumerate()
-            .map(|(index, &size)| header.encode_managed_id(heap.heap_offset(index), size))
+            .map(|(index, &size)| {
+                let encoding = ManagedHeapIdEncoding::new(&header, heap.heap_offset(index), size)?;
+                let mut id = [0u8; HEAP_ID_LEN as usize];
+                encoding.encode_into(&mut id)?;
+                Ok::<_, FormatError>(id)
+            })
             .collect::<Result<Vec<_>, _>>()?;
         let entries = LinkIndexEntries::new(storage.links(), &id_layout, &ids)?;
         let name_records = entries.name_records()?;
@@ -280,45 +288,24 @@ impl DenseLinkPlan {
     /// differs from the planned layout.
     pub fn serialize(&self, base: StoredAddress) -> Result<DenseLinkImage, DenseLinkPlanError> {
         let info = self.link_info(base)?;
-        let Self {
-            offset_width,
-            length_width,
-            creation: _,
-            serialized: _,
-            header,
-            heap,
-            name,
-            creation_index,
-            heap_offset,
-            total_len,
-        } = self;
-        let mut header = header.clone();
-        let heap_address = self.address(base, *heap_offset)?;
-        header.root_block_address = heap.root_address(heap_address)?;
-        let mut bytes = Vec::with_capacity(total_len.to_usize()?);
-        bytes.extend(header.serialize(*offset_width, *length_width)?);
-        let objects = self.objects();
-        Self::append(
-            &mut bytes,
-            *heap_offset,
-            &heap.serialize(&objects, heap_address, base)?,
-        )?;
-        for index in core::iter::once(name).chain(creation_index.iter()) {
-            let nodes_address = if index.records().is_empty() {
-                StoredAddress::undefined(*offset_width)
-            } else {
-                self.address(base, index.nodes_offset())?
-            };
-            let image = index.tree().serialize(
-                index.records(),
-                nodes_address,
-                *offset_width,
-                *length_width,
-            )?;
-            Self::append(&mut bytes, index.offset(), &image.header)?;
-            Self::append(&mut bytes, index.nodes_offset(), &image.nodes)?;
+        let mut cursor = base.get();
+        let addresses: Vec<StoredAddress> = self
+            .block_lengths()
+            .map(|length| {
+                let address = StoredAddress::new(cursor);
+                cursor += length;
+                address
+            })
+            .collect();
+        let placement = self.place(&addresses)?;
+        let mut bytes = vec![0; self.total_len.to_usize()?];
+        let mut offset = 0;
+        for (_, block) in placement.block_encodings()? {
+            offset += block
+                .encode_into(&mut bytes[offset..])
+                .map_err(FormatError::from)?;
         }
-        if bytes.len().to_u64() != *total_len {
+        if offset.to_u64() != self.total_len {
             return Err(FormatError::Internal(
                 "dense link emission length differs from its plan".into(),
             )
@@ -485,17 +472,6 @@ impl DenseLinkPlan {
             });
         }
         Ok(address)
-    }
-
-    fn append(bytes: &mut Vec<u8>, expected: u64, part: &[u8]) -> Result<(), DenseLinkPlanError> {
-        if bytes.len().to_u64() != expected {
-            return Err(FormatError::Internal(
-                "dense link metadata offset differs from its plan".into(),
-            )
-            .into());
-        }
-        bytes.extend_from_slice(part);
-        Ok(())
     }
 }
 

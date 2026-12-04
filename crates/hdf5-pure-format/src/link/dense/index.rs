@@ -1,10 +1,13 @@
+use alloc::vec;
 use alloc::vec::Vec;
 
 use super::error::DenseLinkPlanError;
 use crate::btree::v2 as btree_v2;
+use crate::btree::v2::LinkIndexRecord;
 use crate::btree::v2::write::BTreeV2Plan;
 use crate::btree::v2::write::BTreeV2WriteDialect;
 use crate::checksum;
+use crate::codec::Encode;
 use crate::convert::Narrow;
 use crate::error::FormatError;
 use crate::fractal_heap::FractalHeapIdLayout;
@@ -13,14 +16,12 @@ use crate::link::storage::LinkStorageError;
 use crate::link::storage::OwnedLink;
 use crate::width::FormatWidths;
 
-/// Sorted index records, their B-tree layout, and the offsets of the header and nodes.
+/// Sorted index records, their B-tree layout, and the offset of the header.
 pub(super) struct PlannedIndex {
     plan: BTreeV2Plan,
     records: Vec<u8>,
     /// The header offset from the start of the dense-link allocation.
     offset: u64,
-    /// The first node offset from the start of the dense-link allocation.
-    nodes_offset: u64,
 }
 
 impl PlannedIndex {
@@ -34,10 +35,6 @@ impl PlannedIndex {
 
     pub(super) fn offset(&self) -> u64 {
         self.offset
-    }
-
-    pub(super) fn nodes_offset(&self) -> u64 {
-        self.nodes_offset
     }
 
     /// Plans an index with its header at the byte offset in `cursor`.
@@ -96,7 +93,6 @@ impl PlannedIndex {
             plan,
             records,
             offset,
-            nodes_offset,
         })
     }
 }
@@ -105,14 +101,14 @@ impl PlannedIndex {
 pub(super) struct LinkIndexEntries<'a> {
     links: &'a [OwnedLink],
     layout: &'a FractalHeapIdLayout,
-    ids: &'a [Vec<u8>],
+    ids: &'a [[u8; HEAP_ID_LEN as usize]],
 }
 
 impl<'a> LinkIndexEntries<'a> {
     pub(super) fn new(
         links: &'a [OwnedLink],
         layout: &'a FractalHeapIdLayout,
-        ids: &'a [Vec<u8>],
+        ids: &'a [[u8; HEAP_ID_LEN as usize]],
     ) -> Result<Self, FormatError> {
         if links.len() != ids.len() {
             return Err(FormatError::Internal(
@@ -140,11 +136,16 @@ impl<'a> LinkIndexEntries<'a> {
             })
             .collect::<Result<Vec<_>, _>>()?;
         order.sort_unstable_by_key(|&(creation, _)| creation);
-        let mut records = Vec::new();
+        let mut records = vec![0; order.len() * usize::from(CREATION_RECORD_LEN)];
+        let mut offset = 0;
         for (creation, index) in order {
             let id = HeapId::new(self.layout, &self.ids[index])?;
-            btree_v2::LinkIndexKey::CreationOrder(creation).append_record(&mut records, id)?;
+            let record = LinkIndexRecord::creation_order(creation, id.bytes())?;
+            offset += record
+                .encode_into(&mut records[offset..])
+                .map_err(FormatError::from)?;
         }
+        debug_assert_eq!(offset, records.len());
         Ok(records)
     }
 
@@ -165,11 +166,16 @@ impl<'a> LinkIndexEntries<'a> {
                 .cmp(&hash_b)
                 .then_with(|| self.links[index_a].name().cmp(self.links[index_b].name()))
         });
-        let mut name_records = Vec::new();
+        let mut name_records = vec![0; order.len() * usize::from(NAME_RECORD_LEN)];
+        let mut offset = 0;
         for (hash, index) in order {
             let id = HeapId::new(self.layout, &self.ids[index])?;
-            btree_v2::LinkIndexKey::NameHash(hash).append_record(&mut name_records, id)?;
+            let record = LinkIndexRecord::name(hash, id.bytes())?;
+            offset += record
+                .encode_into(&mut name_records[offset..])
+                .map_err(FormatError::from)?;
         }
+        debug_assert_eq!(offset, name_records.len());
         Ok(name_records)
     }
 }
