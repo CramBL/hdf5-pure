@@ -1,23 +1,20 @@
 use alloc::format;
+use alloc::vec;
 use alloc::vec::Vec;
 use core::iter;
 
 use hdf5_pure_core::AddressRange;
 
 use crate::address::StoredAddress;
-use crate::bytes;
-use crate::checksum;
+use crate::codec::Encode;
 use crate::convert::Narrow;
 use crate::error::FormatError;
-use crate::message_flags::MessageFlags;
-use crate::message_type::MessageType;
 use crate::object_header::v2::ObjectHeaderPrefix;
-use crate::object_header::v2::continuation::OCHK_SIGNATURE;
-use crate::object_header::v2::prepared_record::RecordPrefix;
 use crate::object_header::v2::worklist;
 use crate::width::{self, FormatWidths, UintWidth};
 
-use super::chunk::{ChunkPadding, ChunkSpace};
+use super::chunk::ChunkSpace;
+use super::encode::{ContinuationTarget, ObjectHeaderChunkEncoding};
 use super::geometry::ObjectHeaderAllocationGeometry;
 
 /// Holds checked chunk geometry and stored addresses for a version 2 object header.
@@ -26,7 +23,8 @@ use super::geometry::ObjectHeaderAllocationGeometry;
 /// geometry. Non-NIL records remain in chunk 0. Additional chunks contain padding, continuation
 /// records, or both. The chunks are disjoint and ordered by their continuation links.
 ///
-/// [`Self::encode_chunks`] serializes one complete chunk per iteration. [`Self::encode`]
+/// [`Self::chunk_encodings`] yields a bounded encoder for each chunk in continuation order.
+/// [`Self::encode_chunks`] serializes one complete chunk per iteration, and [`Self::encode`]
 /// concatenates those encodings in continuation order.
 ///
 /// # Examples
@@ -102,13 +100,15 @@ impl<'a> ObjectHeaderAllocation<'a> {
     /// Each chunk contains at most one NIL record. Nonempty padding shorter than a record prefix
     /// is a trailing gap. Checksums are emitted regardless of the reader's checksum feature.
     pub fn encode(&self) -> Vec<u8> {
-        let mut out = Vec::with_capacity(self.allocation_len);
-        for (index, chunk) in self.chunks.iter().enumerate() {
-            self.encode_chunk(index, chunk, &mut out);
+        let mut out = vec![0; self.allocation_len];
+        let mut offset = 0;
+        for (_, encoding) in self.chunk_encodings() {
+            let len = encoding.encoded_len();
+            encoding.write_into_exact(&mut out[offset..offset + len]);
+            offset += len;
         }
         assert_eq!(
-            out.len(),
-            self.allocation_len,
+            offset, self.allocation_len,
             "header chunks cover the complete allocation"
         );
         out
@@ -120,10 +120,69 @@ impl<'a> ObjectHeaderAllocation<'a> {
     /// materializes one complete chunk, including padding and a checksum. The caller writes each
     /// buffer at its returned stored address.
     pub fn encode_chunks(&self) -> impl ExactSizeIterator<Item = (StoredAddress, Vec<u8>)> + '_ {
+        self.chunk_encodings().map(|(address, encoding)| {
+            let mut out = vec![0; encoding.encoded_len()];
+            encoding.write_into_exact(&mut out);
+            (address, out)
+        })
+    }
+
+    /// Returns each stored chunk address with a bounded encoder for its complete chunk.
+    ///
+    /// Yields chunks in continuation order, beginning with chunk 0. Each
+    /// [`ObjectHeaderChunkEncoding`] implements [`Encode`] and writes one complete chunk,
+    /// including its prefix or `OCHK` signature, padding, continuation record, and checksum.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use hdf5_pure_core::__private::StoredAddressExt;
+    /// use hdf5_pure_core::StoredAddress;
+    /// use hdf5_pure_format::__private::{
+    ///     Encode, FormatWidths, ObjectHeaderAllocation, ObjectHeaderPrefix,
+    /// };
+    ///
+    /// let address = StoredAddress::new(128);
+    /// let plan = ObjectHeaderAllocation::new(
+    ///     ObjectHeaderPrefix::PLAIN,
+    ///     FormatWidths::from_sizes(8, 8)?,
+    ///     address,
+    ///     64,
+    ///     &[],
+    /// )?;
+    /// for (chunk_address, encoding) in plan.chunk_encodings() {
+    ///     let mut bytes = vec![0; encoding.encoded_len()];
+    ///     assert_eq!(encoding.encode_into(&mut bytes)?, 64);
+    ///     assert_eq!(chunk_address, address);
+    /// }
+    /// # Ok::<(), hdf5_pure_core::FormatError>(())
+    /// ```
+    pub fn chunk_encodings(
+        &self,
+    ) -> impl ExactSizeIterator<Item = (StoredAddress, ObjectHeaderChunkEncoding<'_>)> + '_ {
         self.chunks.iter().enumerate().map(|(index, chunk)| {
-            let mut out = Vec::with_capacity(chunk.len());
-            self.encode_chunk(index, chunk, &mut out);
-            (chunk.address, out)
+            let next = chunk.next.map(|(address, len)| ContinuationTarget {
+                address,
+                len,
+                widths: self.geometry.widths(),
+            });
+            let encoding = if index == 0 {
+                ObjectHeaderChunkEncoding::allocation_root(
+                    &self.geometry,
+                    self.root_width,
+                    chunk.len(),
+                    chunk.space.padding(),
+                    next,
+                )
+            } else {
+                ObjectHeaderChunkEncoding::continuation(
+                    self.geometry.prefix().layout,
+                    chunk.len(),
+                    chunk.space.padding(),
+                    next,
+                )
+            };
+            (chunk.address, encoding)
         })
     }
 
@@ -135,68 +194,6 @@ impl<'a> ObjectHeaderAllocation<'a> {
         self.chunks
             .iter()
             .map(|chunk| (chunk.address, chunk.len().to_u64()))
-    }
-
-    /// Appends one complete chunk encoding and its checksum to `out`.
-    fn encode_chunk(&self, index: usize, chunk: &Chunk, out: &mut Vec<u8>) {
-        let start = out.len();
-        if index == 0 {
-            let fixed = self.geometry.root_fixed(self.root_width);
-            self.geometry
-                .prefix()
-                .write_prefix(out, self.root_width, chunk.len() - fixed);
-            self.geometry.append_records(out);
-        } else {
-            out.extend_from_slice(&OCHK_SIGNATURE);
-        }
-        let trailing_gap =
-            chunk.next.is_some() && matches!(chunk.space.padding(), ChunkPadding::Gap(_));
-        if !trailing_gap {
-            self.write_padding(out, chunk.space.padding());
-        }
-        if let Some((address, len)) = chunk.next {
-            RecordPrefix::from_fields(
-                self.geometry.prefix().layout,
-                const { RecordPrefix::type_byte(MessageType::OBJECT_HEADER_CONTINUATION) },
-                MessageFlags::NONE,
-                0,
-                u16::from(self.geometry.widths().offsets.get())
-                    + u16::from(self.geometry.widths().lengths.get()),
-            )
-            .append(out);
-            bytes::write_offset(out, address.get(), self.geometry.widths().offsets);
-            bytes::write_length(out, len.to_u64(), self.geometry.widths().lengths);
-        }
-        if trailing_gap {
-            self.write_padding(out, chunk.space.padding());
-        }
-        let checksum = checksum::jenkins_lookup3(&out[start..]);
-        out.extend_from_slice(&checksum.to_le_bytes());
-        assert_eq!(
-            out.len() - start,
-            chunk.len(),
-            "a planned header chunk has its exact owned length"
-        );
-    }
-
-    // H5O__chunk_deserialize in H5Ocache.c, HDF5 2.2.0, rejects gaps after NIL
-    // records and coalesces adjacent NIL records on read-write opening within each chunk.
-    fn write_padding(&self, out: &mut Vec<u8>, padding: ChunkPadding) {
-        let len = match padding {
-            ChunkPadding::Gap(len) => len,
-            ChunkPadding::Nil(body) => {
-                RecordPrefix::from_fields(
-                    self.geometry.prefix().layout,
-                    const { RecordPrefix::type_byte(MessageType::NIL) },
-                    MessageFlags::NONE,
-                    0,
-                    body,
-                )
-                .append(out);
-                body
-            }
-        };
-        out.resize(out.len() + usize::from(len), 0);
     }
 }
 

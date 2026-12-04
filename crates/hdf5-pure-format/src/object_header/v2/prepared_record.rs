@@ -505,13 +505,6 @@ impl RecordPrefix {
         ))
     }
 
-    /// Appends the prefix for a body that the caller writes separately.
-    pub(super) fn append(&self, output: &mut Vec<u8>) {
-        let start = output.len();
-        output.resize(start + self.layout.prefix_len(), 0);
-        self.write_into(&mut output[start..]);
-    }
-
     fn require_inline(&self) -> Result<(), FormatError> {
         if self.flags.is_shared() {
             return Err(FormatError::SharedFlagForInlineMessage {
@@ -564,7 +557,7 @@ impl RecordPrefix {
         Ok(start)
     }
 
-    fn write_into(&self, output: &mut [u8]) {
+    pub(super) fn write_into(&self, output: &mut [u8]) {
         let [size_low, size_high] = self.body_len.to_le_bytes();
         let fields = [self.message_type, size_low, size_high, self.flags.get()];
         let (prefix, creation_index) = output.split_at_mut(fields.len());
