@@ -152,7 +152,7 @@ fn a_c_written_filtered_huge_object_has_a_type_two_record(
         offsets: OffsetWidth::Eight,
         lengths: LengthWidth::Eight,
     };
-    let tree = BTreeV2Header::parse_with_widths(
+    let tree = BTreeV2Header::parse_at(
         &image,
         usize::try_from(heap.btree_huge_objects_address.get()).unwrap(),
         widths,
@@ -197,7 +197,7 @@ fn a_c_written_filtered_huge_object_has_a_type_two_record(
             if signature != BTREE_SIGNATURE {
                 return None;
             }
-            BTreeV2Header::parse_with_widths(&image, offset, widths)
+            BTreeV2Header::parse_at(&image, offset, widths)
                 .ok()
                 .filter(|header| header.tree_type == BTREE_V2_LINK_NAME)
         })

@@ -176,7 +176,7 @@ pub fn assert_representation(file: &File, bytes: &[u8], fixture: Fixture) {
                 )
                 .unwrap();
                 assert_eq!(heap.managed_objects_count, 20);
-                let index = BTreeV2Header::parse_with_widths(
+                let index = BTreeV2Header::parse_at(
                     bytes,
                     usize::try_from(info.btree_name_index_address().unwrap().get()).unwrap(),
                     widths,

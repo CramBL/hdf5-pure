@@ -1225,8 +1225,7 @@ mod tests {
             let header = BTreeV2Header::parse_from_source(
                 &StoredMetadata(&crate::source::zero_base_source(&source)),
                 0,
-                OFFSET_SIZE,
-                LENGTH_SIZE,
+                FORMAT_WIDTHS,
             )
             .unwrap();
             assert_eq!(
@@ -2078,8 +2077,7 @@ mod tests {
         let hdr_mem = BTreeV2Header::parse_from_source(
             &StoredMetadata(&crate::source::zero_base_source(&mem)),
             0,
-            8,
-            8,
+            FORMAT_WIDTHS,
         )
         .unwrap();
         assert_eq!(hdr_mem.root_node_address, hdr.root_node_address);
@@ -2097,8 +2095,7 @@ mod tests {
         let hdr_seek = BTreeV2Header::parse_from_source(
             &StoredMetadata(&crate::source::zero_base_source(&seek)),
             0,
-            8,
-            8,
+            FORMAT_WIDTHS,
         )
         .unwrap();
         let from_seek: Vec<_> = collect_btree_v2_records_from_source(

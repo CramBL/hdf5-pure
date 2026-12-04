@@ -78,11 +78,8 @@ pub(crate) fn read_dense(
     let name_address = info
         .btree_name_index_address()
         .ok_or(Error::EditUnsupported("a dense group has no name index"))?;
-    let name_header = BTreeV2Header::parse_from_source_with_widths(
-        &StoredMetadata(source),
-        name_address.get(),
-        widths,
-    )?;
+    let name_header =
+        BTreeV2Header::parse_from_source(&StoredMetadata(source), name_address.get(), widths)?;
     let index = BTreeV2LinkNameIndex::new(&name_header, widths.offsets, header.heap_id_length)?;
     if name_header.record_size != NAME_RECORD_SIZE || header.heap_id_length != LINK_HEAP_ID_LENGTH {
         return Err(Error::EditUnsupported(
@@ -165,11 +162,7 @@ fn read_creation_index(
     address: StoredAddress,
     mut creation: BTreeMap<u64, Vec<u8>>,
 ) -> Result<(), Error> {
-    let header = BTreeV2Header::parse_from_source_with_widths(
-        &StoredMetadata(source),
-        address.get(),
-        widths,
-    )?;
+    let header = BTreeV2Header::parse_from_source(&StoredMetadata(source), address.get(), widths)?;
     if header.tree_type != BTREE_V2_LINK_CREATION_ORDER
         || header.record_size != CREATION_RECORD_SIZE
     {

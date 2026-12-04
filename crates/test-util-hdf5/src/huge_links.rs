@@ -140,7 +140,7 @@ pub fn assert_storage(file: &File, image: &[u8]) {
     assert_eq!(heap.allocated_managed_space, 0);
     assert!(heap.root_block_address.is_undefined(widths.offsets));
     assert!(!heap.huge_ids_direct(widths.offsets.get(), widths.lengths.get()));
-    let huge_index = BTreeV2Header::parse_with_widths(
+    let huge_index = BTreeV2Header::parse_at(
         image,
         usize::try_from(heap.btree_huge_objects_address.get()).unwrap(),
         widths,
@@ -170,7 +170,7 @@ pub fn assert_storage(file: &File, image: &[u8]) {
         assert!(names.insert(id, link.name).is_none());
     }
     assert_eq!(heap.huge_objects_size, huge_bytes);
-    let name_index = BTreeV2Header::parse_with_widths(
+    let name_index = BTreeV2Header::parse_at(
         image,
         usize::try_from(info.btree_name_index_address().unwrap().get()).unwrap(),
         widths,

@@ -319,8 +319,15 @@ impl<'a> Heap<'a> {
             assert_eq!(self.header.huge_objects_count, 0);
             return;
         }
-        let tree =
-            BTreeV2Header::parse(bytes, usize::try_from(address.get()).unwrap(), 8, 8).unwrap();
+        let tree = BTreeV2Header::parse_at(
+            bytes,
+            usize::try_from(address.get()).unwrap(),
+            FormatWidths {
+                offsets: OffsetWidth::Eight,
+                lengths: LengthWidth::Eight,
+            },
+        )
+        .unwrap();
         let layout = HugeRecordLayout::new(self.header, &tree);
         self.push(
             bytes,

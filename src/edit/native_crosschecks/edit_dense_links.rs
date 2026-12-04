@@ -86,11 +86,10 @@ fn dense_link_mutation_preserves_multilevel_indexes_collisions_and_symbolic_targ
     assert_eq!(actual, expected);
     let bytes = std::fs::read(&path).unwrap();
     let info = after.links.info();
-    let index = BTreeV2Header::parse(
+    let index = BTreeV2Header::parse_at(
         &bytes,
         usize::try_from(info.btree_name_index_address().unwrap().get()).unwrap(),
-        8,
-        8,
+        crate::file_writer::WIDTHS,
     )
     .unwrap();
     assert!(index.depth >= 2, "{index:?}");

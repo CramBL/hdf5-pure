@@ -645,7 +645,7 @@ fn find_noncompact_link(
     let index = info
         .btree_name_index_address()
         .ok_or_else(|| FormatError::PathNotFound(String::from("no B-tree v2 name index")))?;
-    let btree = BTreeV2Header::parse_with_widths(file_data, index.get().to_usize()?, widths)?;
+    let btree = BTreeV2Header::parse_at(file_data, index.get().to_usize()?, widths)?;
     let index = BTreeV2LinkNameIndex::new(&btree, widths.offsets, heap_header.heap_id_length)?;
     let layout = FractalHeapIdLayout::new(&heap_header, widths.offsets, widths.lengths);
     let mut heap =
@@ -711,11 +711,8 @@ fn find_noncompact_link_from_source(
     let index = info
         .btree_name_index_address()
         .ok_or_else(|| FormatError::PathNotFound(String::from("no B-tree v2 name index")))?;
-    let btree = BTreeV2Header::parse_from_source_with_widths(
-        &BTreeV2Source::new(&stored),
-        index.get(),
-        widths,
-    )?;
+    let btree =
+        BTreeV2Header::parse_from_source(&BTreeV2Source::new(&stored), index.get(), widths)?;
     let index = BTreeV2LinkNameIndex::new(&btree, widths.offsets, heap_header.heap_id_length)?;
     let layout = FractalHeapIdLayout::new(&heap_header, widths.offsets, widths.lengths);
     let mut heap =
@@ -808,8 +805,7 @@ fn resolve_dense_entries(
     let btree_addr = link_info
         .btree_name_index_address()
         .ok_or_else(|| FormatError::PathNotFound(String::from("no B-tree v2 name index")))?;
-    let btree_hdr =
-        BTreeV2Header::parse_with_widths(file_data, btree_addr.get().to_usize()?, widths)?;
+    let btree_hdr = BTreeV2Header::parse_at(file_data, btree_addr.get().to_usize()?, widths)?;
     let context = BTreeV2LinkRecordContext::for_name_index(&btree_hdr, fh.heap_id_length)?;
     let records = btree_v2::collect_btree_v2_records(source, &btree_hdr, widths.offsets)?;
 
@@ -1084,11 +1080,8 @@ pub(crate) fn resolve_dense_entries_from_source(
     let btree_addr = link_info
         .btree_name_index_address()
         .ok_or_else(|| FormatError::PathNotFound(String::from("no B-tree v2 name index")))?;
-    let btree_hdr = BTreeV2Header::parse_from_source_with_widths(
-        &BTreeV2Source::new(source),
-        btree_addr.get(),
-        widths,
-    )?;
+    let btree_hdr =
+        BTreeV2Header::parse_from_source(&BTreeV2Source::new(source), btree_addr.get(), widths)?;
     let context = BTreeV2LinkRecordContext::for_name_index(&btree_hdr, fh.heap_id_length)?;
     let records = btree_v2::collect_btree_v2_records_from_source(
         &BTreeV2Source::new(source),

@@ -288,7 +288,7 @@ fn dense_link_tree_anchor_spans(path: &Path) -> Vec<(u8, u64, u64)> {
         if bytes.get(at..at + 4) != Some(b"BTHD") || !matches!(bytes[at + 5], 5 | 6) {
             continue;
         }
-        let header = hdf5_pure_format::__private::BTreeV2Header::parse_with_widths(
+        let header = hdf5_pure_format::__private::BTreeV2Header::parse_at(
             &bytes,
             at,
             FormatWidths {

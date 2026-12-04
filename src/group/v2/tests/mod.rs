@@ -1,4 +1,5 @@
 use hdf5_pure_core::__private::ByteLength;
+use hdf5_pure_format::__private::DecodeFrame;
 use hdf5_pure_format::__private::LinkCreationOrderIndex;
 use hdf5_pure_format::__private::ObjectHeaderPrefix;
 use hdf5_pure_format::__private::ObjectHeaderVersion;
@@ -23,6 +24,7 @@ use crate::reader::OpenedSource;
 use crate::source;
 use crate::source::BytesSource;
 use crate::source::PhysicalBytes;
+use crate::width::LengthWidth;
 #[cfg(feature = "std")]
 use crate::writer::FileBuilder;
 
@@ -82,7 +84,7 @@ fn indexed_hash_collisions_compare_names_before_link_targets(#[case] present: bo
         })
         .collect();
     let node = btree_v2::leaf(BTREE_V2_LINK_NAME, &records);
-    let header = BTreeV2Header::parse(
+    let header = BTreeV2Header::decode_frame(
         &btree_v2::Header::new(
             BTREE_V2_LINK_NAME,
             5,
@@ -90,9 +92,10 @@ fn indexed_hash_collisions_compare_names_before_link_targets(#[case] present: bo
             u16::try_from(records.len()).unwrap(),
         )
         .build(Widths::EIGHT),
-        0,
-        8,
-        8,
+        FormatWidths {
+            offsets: OffsetWidth::Eight,
+            lengths: LengthWidth::Eight,
+        },
     )
     .unwrap();
     let index = BTreeV2LinkNameIndex::new(&header, OffsetWidth::Eight, 1).unwrap();

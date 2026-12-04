@@ -1643,8 +1643,7 @@ fn collect_btree_v2_chunks(
         .ok_or(FormatError::InvalidChunkGeometry(
             "version 2 B-tree chunks must have a non-zero logical size",
         ))?;
-    let header =
-        BTreeV2Header::parse_from_source_with_widths(source, header_address.get(), widths)?;
+    let header = BTreeV2Header::parse_from_source(source, header_address.get(), widths)?;
     if u64::from(header.num_records_in_root) > header.total_records {
         return Err(FormatError::ChunkedReadError(
             "version 2 B-tree root record count exceeds the total record count".into(),

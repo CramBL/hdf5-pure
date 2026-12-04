@@ -334,7 +334,7 @@ fn dense_inspection_preserves_node_range_errors(#[case] overflow: bool, #[case] 
         .unwrap()
         .into_value();
     let at = usize::try_from(base + info.btree_name_index_address().unwrap().get()).unwrap();
-    let header = BTreeV2Header::parse(&physical, at, 8, 8).unwrap();
+    let header = BTreeV2Header::parse_at(&physical, at, widths()).unwrap();
     assert_eq!(header.depth, 0);
     assert_eq!(header.num_records_in_root, 1);
     let physical_start = if overflow {
@@ -429,7 +429,7 @@ fn dense_inspection_rejects_unsupported_heap_configurations(
 }, Some("a group's link uses a non-managed heap ID"))]
 #[case::creation_id(1, |bytes: &mut Vec<u8>, info: &LinkInfoMessage| {
     let address = info.creation_order_index().defined_address().unwrap();
-    let header = BTreeV2Header::parse(bytes, 512 + usize::try_from(address.get()).unwrap(), 8, 8).unwrap();
+    let header = BTreeV2Header::parse_at(bytes, 512 + usize::try_from(address.get()).unwrap(), widths()).unwrap();
     let at = 512 + usize::try_from(header.root_node_address.get()).unwrap();
     bytes[at + 14] ^= 1;
     update_checksum(bytes, at, 15);
@@ -671,11 +671,10 @@ struct RootChildFields {
 
 impl RootChildFields {
     fn parse(bytes: &[u8], info: &LinkInfoMessage) -> Self {
-        let header = BTreeV2Header::parse(
+        let header = BTreeV2Header::parse_at(
             bytes,
             512 + usize::try_from(info.btree_name_index_address().unwrap().get()).unwrap(),
-            8,
-            8,
+            widths(),
         )
         .unwrap();
         assert_eq!(header.depth, 2);
@@ -756,11 +755,10 @@ fn widths() -> FormatWidths {
 }
 
 fn name_leaf(bytes: &[u8], info: &LinkInfoMessage) -> usize {
-    let header = BTreeV2Header::parse(
+    let header = BTreeV2Header::parse_at(
         bytes,
         512 + usize::try_from(info.btree_name_index_address().unwrap().get()).unwrap(),
-        8,
-        8,
+        widths(),
     )
     .unwrap();
     assert_eq!(header.depth, 0);

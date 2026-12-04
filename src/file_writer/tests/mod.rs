@@ -1304,7 +1304,7 @@ fn group_link_representation_matches_child_count(
         assert_eq!(heap.managed_objects_count, count.to_u64());
     }
     if count == 2_000 {
-        let index = BTreeV2Header::parse_with_widths(
+        let index = BTreeV2Header::parse_at(
             &bytes,
             (info.btree_name_index_address().unwrap().get() + userblock)
                 .to_usize()

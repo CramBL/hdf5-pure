@@ -405,18 +405,20 @@ fn tracked_multilevel_indexes_preserve_symbolic_links_and_creation_order(
     );
     let bytes = std::fs::read(&path).unwrap();
     let info = after.links.info();
-    let name_index = BTreeV2Header::parse(
+    let name_index = BTreeV2Header::parse_at(
         &bytes,
         512 + usize::try_from(info.btree_name_index_address().unwrap().get()).unwrap(),
-        8,
-        8,
+        crate::file_writer::WIDTHS,
     )
     .unwrap();
     assert!(name_index.depth >= 2, "{name_index:?}");
     if let Some(address) = info.creation_order_index().defined_address() {
-        let index =
-            BTreeV2Header::parse(&bytes, 512 + usize::try_from(address.get()).unwrap(), 8, 8)
-                .unwrap();
+        let index = BTreeV2Header::parse_at(
+            &bytes,
+            512 + usize::try_from(address.get()).unwrap(),
+            crate::file_writer::WIDTHS,
+        )
+        .unwrap();
         assert_eq!(index.tree_type, BTREE_V2_LINK_CREATION_ORDER);
         assert!(index.depth > 0, "{index:?}");
         assert_eq!(index.total_records, 2000);

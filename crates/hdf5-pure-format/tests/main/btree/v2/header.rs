@@ -40,7 +40,6 @@ fn rejects_every_truncation_before_interpreting_the_header(
         };
         let input = &file[..available];
         assert_eq!(parser.parse(input, offset).unwrap_err(), error);
-        assert_eq!(parser.parse_with_widths(input, offset).unwrap_err(), error);
     }
 }
 
@@ -56,10 +55,6 @@ fn rejects_invalid_signature_or_version_in_a_complete_header(
     let mut file = file_with_header();
     file[PREFIX_LEN + index] = value;
     assert_eq!(parser.parse(&file, PREFIX_LEN).unwrap_err(), error);
-    assert_eq!(
-        parser.parse_with_widths(&file, PREFIX_LEN).unwrap_err(),
-        error
-    );
 }
 
 #[rstest]
@@ -69,10 +64,6 @@ fn parses_retained_header_fields_with_unequal_widths(
     let mut file = file_with_header();
     file.extend_from_slice(&[0xA5; 64]);
     assert_eq!(parser.parse(&file, PREFIX_LEN).unwrap(), expected_header());
-    assert_eq!(
-        parser.parse_with_widths(&file, PREFIX_LEN).unwrap(),
-        expected_header()
-    );
 }
 
 #[rstest]
@@ -92,7 +83,6 @@ fn compares_the_complete_checksum_only_when_enabled(
         Ok(expected_header())
     };
     assert_eq!(parser.parse(&file, PREFIX_LEN), result);
-    assert_eq!(parser.parse_with_widths(&file, PREFIX_LEN), result);
 }
 
 #[test]
@@ -101,7 +91,7 @@ fn reads_only_the_header_from_the_source() {
     file.extend_from_slice(&[0xA5; 64]);
     let source = RecordingSource::new(&file);
     let address = u64::try_from(PREFIX_LEN).unwrap();
-    let header = BTreeV2Header::parse_from_source_with_widths(&source, address, widths()).unwrap();
+    let header = BTreeV2Header::parse_from_source(&source, address, widths()).unwrap();
     assert_eq!(header, expected_header());
     assert_eq!(*source.requests.borrow(), [(address, HEADER_LEN)]);
 }
@@ -112,31 +102,11 @@ fn rejects_an_overflowing_source_extent_before_reading() {
     let length = u64::try_from(HEADER_LEN).unwrap();
     let address = u64::MAX - length + 1;
     assert_eq!(
-        BTreeV2Header::parse_from_source_with_widths(&source, address, widths()).unwrap_err(),
+        BTreeV2Header::parse_from_source(&source, address, widths()).unwrap_err(),
         FormatError::OffsetOverflow {
             offset: address,
             length,
         }
-    );
-    assert!(source.requests.borrow().is_empty());
-}
-
-#[rstest]
-#[case::offset(3, LENGTH_SIZE, FormatError::InvalidOffsetSize(3))]
-#[case::length(OFFSET_SIZE, 3, FormatError::InvalidLengthSize(3))]
-fn rejects_invalid_widths_before_acquiring_the_header(
-    #[case] offset_size: u8,
-    #[case] length_size: u8,
-    #[case] error: FormatError,
-) {
-    let source = RecordingSource::new(&[]);
-    assert_eq!(
-        BTreeV2Header::parse(&[], 0, offset_size, length_size).unwrap_err(),
-        error
-    );
-    assert_eq!(
-        BTreeV2Header::parse_from_source(&source, 0, offset_size, length_size).unwrap_err(),
-        error
     );
     assert!(source.requests.borrow().is_empty());
 }
@@ -289,24 +259,10 @@ enum Parser {
 impl Parser {
     fn parse(self, file: &[u8], offset: usize) -> Result<BTreeV2Header, FormatError> {
         match self {
-            Self::Buffered => BTreeV2Header::parse(file, offset, OFFSET_SIZE, LENGTH_SIZE),
-            Self::Source => BTreeV2Header::parse_from_source(
-                file,
-                u64::try_from(offset).unwrap(),
-                OFFSET_SIZE,
-                LENGTH_SIZE,
-            ),
-        }
-    }
-
-    fn parse_with_widths(self, file: &[u8], offset: usize) -> Result<BTreeV2Header, FormatError> {
-        match self {
-            Self::Buffered => BTreeV2Header::parse_with_widths(file, offset, widths()),
-            Self::Source => BTreeV2Header::parse_from_source_with_widths(
-                file,
-                u64::try_from(offset).unwrap(),
-                widths(),
-            ),
+            Self::Buffered => BTreeV2Header::parse_at(file, offset, widths()),
+            Self::Source => {
+                BTreeV2Header::parse_from_source(file, u64::try_from(offset).unwrap(), widths())
+            }
         }
     }
 }

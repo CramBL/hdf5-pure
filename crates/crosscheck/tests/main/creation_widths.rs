@@ -875,11 +875,10 @@ fn dense_huge_attributes_select_the_heap_id_and_tracker_geometry(
         heap.huge_ids_direct_with_widths(FormatWidths { offsets, lengths }),
         direct
     );
-    let tracker = BTreeV2Header::parse(
+    let tracker = BTreeV2Header::parse_at(
         &bytes,
         usize::try_from(heap.btree_huge_objects_address.get()).unwrap(),
-        offsets.get(),
-        lengths.get(),
+        FormatWidths { offsets, lengths },
     )
     .unwrap();
     assert_eq!(
