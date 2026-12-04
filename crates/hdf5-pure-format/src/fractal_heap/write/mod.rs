@@ -8,6 +8,9 @@ mod parameters;
 mod placement;
 mod plan;
 
+pub use encode::{
+    ManagedHeapBlockEncoding, ManagedHeapDirectBlockEncoding, ManagedHeapIndirectBlockEncoding,
+};
 pub use parameters::{
     ATTRIBUTE_HEAP_BLOCK_OFFSET_BYTES, ATTRIBUTE_HEAP_MAX_DIRECT_BLOCK_SIZE,
     ATTRIBUTE_HEAP_MAX_HEAP_SIZE_BITS, ATTRIBUTE_HEAP_MAX_HEAP_SPACE,
