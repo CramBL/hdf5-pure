@@ -5,6 +5,9 @@ use hdf5_pure_core::__private::FileRegion;
 use hdf5_pure_core::FormatError;
 use hdf5_pure_core::LengthWidth;
 use hdf5_pure_core::PhysicalAddress;
+use hdf5_pure_format::__private::DecodeFrame;
+use hdf5_pure_format::__private::Encode;
+use hdf5_pure_format::__private::GlobalHeapCollection;
 use hdf5_pure_format::__private::GlobalHeapCollectionLocator;
 use hdf5_pure_format::__private::GlobalHeapMember;
 use hdf5_pure_format::__private::write;
@@ -210,6 +213,34 @@ fn prepared_global_heap_accepts_the_complete_nonzero_index_domain() {
     );
 }
 
+#[rstest]
+#[case::full(global_heap::MIN_COLLECTION_SIZE - 2 * HEADER_SIZE)]
+#[case::implied(global_heap::MIN_COLLECTION_SIZE - 2 * HEADER_SIZE - ALIGNMENT)]
+#[case::explicit(global_heap::MIN_COLLECTION_SIZE - 3 * HEADER_SIZE)]
+fn global_heap_encode_rejects_short_buffers_without_modifying_output(
+    #[case] payload_size: usize,
+    #[values(LengthWidth::Two, LengthWidth::Four, LengthWidth::Eight)] lengths: LengthWidth,
+    #[values(0, HEADER_SIZE, global_heap::MIN_COLLECTION_SIZE - 1)] available: usize,
+) {
+    let payload = vec![0x3c; payload_size];
+    let members = [GlobalHeapMember::new(NonZeroU16::MIN, 2, &payload)];
+    let capacity = global_heap::MIN_COLLECTION_SIZE;
+    let collection =
+        write::GlobalHeapCollection::new(lengths, u64::try_from(capacity).unwrap(), &members)
+            .unwrap();
+    assert_eq!(collection.encoded_len(), capacity);
+    let mut output = vec![0x5a; available];
+    let error = collection.encode_into(&mut output).unwrap_err();
+    assert_eq!(
+        FormatError::from(error),
+        FormatError::UnexpectedEof {
+            expected: capacity,
+            available,
+        }
+    );
+    assert!(output.iter().all(|&byte| byte == 0x5a));
+}
+
 fn assert_encoding(lengths: LengthWidth, capacity: usize, objects: &[global_heap::Object<'_>]) {
     let members: Vec<_> = objects
         .iter()
@@ -235,22 +266,40 @@ fn assert_encoding(lengths: LengthWidth, capacity: usize, objects: &[global_heap
             .map(|object| (object.index, object.reference_count, object.data))
             .collect::<Vec<_>>(),
     );
-    let prepared =
+    let collection =
         write::GlobalHeapCollection::new(lengths, u64::try_from(capacity).unwrap(), &members)
             .unwrap();
-    assert_eq!(prepared.length_width(), lengths);
-    assert_eq!(prepared.encoded_size(), capacity);
-    assert_eq!(prepared.member_count(), objects.len());
+    assert_eq!(collection.length_width(), lengths);
+    assert_eq!(collection.encoded_len(), capacity);
+    assert_eq!(collection.encoded_size(), capacity);
+    assert_eq!(collection.member_count(), objects.len());
     let expected = global_heap::collection_of_size(
         objects,
         Widths::new(Widths::EIGHT.offset, usize::from(lengths.get())),
         capacity,
     );
-    let encoded = prepared.serialize().unwrap();
+    let encoded = collection.serialize().unwrap();
     assert_eq!(encoded, expected);
-    assert_eq!(prepared.serialize().unwrap(), encoded);
+    assert_eq!(collection.serialize().unwrap(), encoded);
+
+    let mut framed = vec![0xa5; capacity + 7];
+    assert_eq!(collection.encode_into(&mut framed).unwrap(), capacity);
+    assert_eq!(&framed[..capacity], encoded.as_slice());
+    assert_eq!(&framed[capacity..], &[0xa5; 7]);
+
+    let mut short = vec![0xa5; capacity - 1];
+    let error = collection.encode_into(&mut short).unwrap_err();
     assert_eq!(
-        decoded(lengths, &encoded),
+        FormatError::from(error),
+        FormatError::UnexpectedEof {
+            expected: capacity,
+            available: capacity - 1,
+        }
+    );
+    assert!(short.iter().all(|&byte| byte == 0xa5));
+
+    assert_eq!(
+        decoded(lengths, &framed[..capacity]),
         objects
             .iter()
             .map(|object| (object.index, object.reference_count, object.data.to_vec()))
@@ -266,10 +315,8 @@ fn decoded(lengths: LengthWidth, bytes: &[u8]) -> Vec<(u16, u16, Vec<u8>)> {
     )
     .unwrap();
     let locator = GlobalHeapCollectionLocator::new(base, lengths);
-    let mut walk = locator
-        .parse(region.subregion(locator.parse_range().unwrap()).unwrap())
-        .unwrap()
-        .walk();
+    let header = GlobalHeapCollection::decode_frame(&bytes[..HEADER_SIZE], locator).unwrap();
+    let mut walk = header.walk();
     let mut objects = Vec::new();
     while let Some(range) = walk.parse_range() {
         if let Some(object) = walk.parse(region.subregion(range).unwrap()).unwrap() {
