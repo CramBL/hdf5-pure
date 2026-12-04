@@ -12,14 +12,17 @@ use crate::object_header::v2::HeaderMessage;
 use crate::object_header::v2::MessageBody;
 use crate::object_header::v2::MessageRecord;
 use crate::object_header::v2::MessageRecordLayout;
+use crate::object_header::v2::MessageRecords;
 
 /// The first message record of one type in the message region of a version 2 object header, with
 /// the bytes before and after it.
 ///
-/// [`first`](Self::first) selects the record. [`replace_body`](Self::replace_body) and
+/// [`first`](Self::first) selects the record. [`replace_typed_body`](Self::replace_typed_body),
+/// [`replace_typed_record`](Self::replace_typed_record), [`replace_body`](Self::replace_body), and
 /// [`replace_record`](Self::replace_record) return a copy of the region in which that record is
-/// rewritten and every other byte is unchanged, a later record of the same type and a gap at the
-/// end of the region included.
+/// rewritten and every other byte is unchanged, including any later record of the same type and
+/// any trailing gap. [`replace_typed_body_into`](Self::replace_typed_body_into) appends that copy
+/// to an existing buffer.
 ///
 /// The message records are defined in "Version 2 Data Object Header Prefix" of the [format
 /// specification, version 4.0][spec].
@@ -46,13 +49,14 @@ impl<'a> RecordSplice<'a> {
         region: &'a [u8],
         msg_type: MessageType,
     ) -> Result<Option<Self>, FormatError> {
-        let mut msg_start = 0;
-        while let Some(record) = layout.next_message(region, msg_start)? {
+        for entry in MessageRecords::new(layout, region, 0) {
+            let Some(record) = entry?.record() else {
+                break;
+            };
             if record.msg_type() == msg_type {
-                let (Some(head), Some(tail)) = (
-                    region.get(..msg_start),
-                    region.get(record.body_range().end..),
-                ) else {
+                let range = record.range();
+                let (Some(head), Some(tail)) = (region.get(..range.start), region.get(range.end..))
+                else {
                     return Err(FormatError::Internal(
                         "a message record read from the region lies outside it".to_owned(),
                     ));
@@ -64,7 +68,6 @@ impl<'a> RecordSplice<'a> {
                     tail,
                 }));
             }
-            msg_start = record.body_range().end;
         }
         Ok(None)
     }
@@ -88,24 +91,21 @@ impl<'a> RecordSplice<'a> {
         )
     }
 
-    /// Appends a copy of the source region with `body` in the selected record to `region`.
+    /// Returns a copy of the region in which the selected record has the typed `body` and keeps
+    /// its flags and creation index.
     ///
-    /// Preserves the record's flags and creation index, unrelated source bytes, and the
-    /// existing contents of `region`.
+    /// The replacement body must have the selected record's message type.
     ///
     /// # Errors
     ///
-    /// Returns [`FormatError::ObjectHeaderMessageTooLarge`] if `body` exceeds
-    /// [`crate::error::OBJECT_HEADER_MESSAGE_MAX`], or [`FormatError::AllocationFailed`] if
-    /// reserving space fails. Leaves the existing contents and length of `region` unchanged
-    /// on error.
-    pub fn replace_body_into(&self, region: &mut Vec<u8>, body: &[u8]) -> Result<(), FormatError> {
-        let record = self.raw_record(
+    /// Propagates message-type, message-size, encoding, and allocation errors from
+    /// [`Self::replace_typed_record`].
+    pub fn replace_typed_body(&self, body: impl MessageBody) -> Result<Vec<u8>, FormatError> {
+        self.replace_typed_record(
             self.record.flags(),
             self.record.creation_index().unwrap_or(0),
             body,
-        )?;
-        self.append_replacement(region, &record)
+        )
     }
 
     /// Appends a copy of the source region with a replacement inline body.
@@ -262,7 +262,7 @@ impl<'a> RecordSplice<'a> {
         record: &HeaderMessage<B>,
     ) -> Result<(), FormatError> {
         let original_len = region.len();
-        let replacement = self.prepare_replacement(region, record.encoded_size())?;
+        let replacement = self.reserve_replacement(region, record.encoded_size())?;
         let result = record.write_into(&mut region[replacement]).map(|_| ());
         self.finish_replacement(region, original_len, result.is_ok());
         result
@@ -276,7 +276,7 @@ impl<'a> RecordSplice<'a> {
     ///
     /// Returns [`FormatError::AllocationFailed`] if reserving the splice extent fails, leaving
     /// `region` unchanged.
-    fn prepare_replacement(
+    fn reserve_replacement(
         &self,
         region: &mut Vec<u8>,
         record_len: usize,
@@ -456,7 +456,7 @@ mod tests {
     #[case::empty_body(Vec::new())]
     #[case::short_body(vec![0x77; 6])]
     #[case::largest_body(vec![0x77; OBJECT_HEADER_MESSAGE_MAX])]
-    fn a_replacement_can_be_appended_to_an_existing_buffer(
+    fn replace_body_rewrites_empty_short_and_maximum_size_bodies(
         #[values(MessageRecordLayout::PLAIN, TRACKED)] layout: MessageRecordLayout,
         #[case] body: Vec<u8>,
     ) {
@@ -464,12 +464,10 @@ mod tests {
         let splice = RecordSplice::first(layout, &region, MessageType::DATA_LAYOUT)
             .unwrap()
             .unwrap();
-        let mut out = vec![0x99; 5];
 
-        splice.replace_body_into(&mut out, &body).unwrap();
+        let out = splice.replace_body(&body).unwrap();
 
-        let mut expected = vec![0x99; 5];
-        expected.extend_from_slice(&records_around(
+        let expected = records_around(
             layout,
             fixture_record(
                 layout,
@@ -478,28 +476,8 @@ mod tests {
                 7,
                 &body,
             ),
-        ));
-        assert_eq!(out, expected);
-    }
-
-    #[rstest]
-    fn an_oversized_replacement_leaves_the_output_buffer_unchanged(
-        #[values(MessageRecordLayout::PLAIN, TRACKED)] layout: MessageRecordLayout,
-    ) {
-        let region = records_around(layout, first_data_layout_record(layout));
-        let splice = RecordSplice::first(layout, &region, MessageType::DATA_LAYOUT)
-            .unwrap()
-            .unwrap();
-        let mut out = vec![0x99; 5];
-
-        assert_eq!(
-            splice.replace_body_into(&mut out, &vec![0; OBJECT_HEADER_MESSAGE_MAX + 1]),
-            Err(FormatError::ObjectHeaderMessageTooLarge {
-                message_type: MessageType::DATA_LAYOUT.to_u16(),
-                size: OBJECT_HEADER_MESSAGE_MAX + 1,
-            })
         );
-        assert_eq!(out, vec![0x99; 5]);
+        assert_eq!(out, expected);
     }
 
     #[rstest]
