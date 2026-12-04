@@ -6,8 +6,10 @@ use hdf5_pure_core::PhysicalAddress;
 use super::block::{self, Owner};
 use super::elements::ExtensibleArrayElements;
 use super::geometry::DataBlock;
+use crate::checksum;
+use crate::chunk_record::{self, ChunkRecord};
+use crate::codec::{DecodeFrame, Sealed};
 use crate::error::FormatError;
-use crate::{checksum, chunk_record};
 
 /// The pages of a paged Extensible Array data block, and the bits of its super block's page-init
 /// bitmap that mark them.
@@ -97,18 +99,10 @@ impl ExtensibleArrayPageRef {
         &self,
         region: FileRegion<'a>,
     ) -> Result<ExtensibleArrayElements<'a>, FormatError> {
-        let Self {
-            owner,
-            range,
-            first_slot,
-        } = *self;
-        let bytes = region.subregion(range)?.bytes();
-        checksum::verify_trailing(bytes)?;
-        Ok(ExtensibleArrayElements::below_max_index_set(
-            owner,
-            block::body(bytes, 0)?,
-            first_slot,
-        ))
+        Ok(
+            ExtensibleArrayPage::decode_frame(region.subregion(self.range)?.bytes(), *self)?
+                .elements(),
+        )
     }
 
     /// Returns the range a caller reads for [`parse`](Self::parse), the page's elements and its
@@ -129,6 +123,72 @@ impl ExtensibleArrayPageRef {
         Ok(self.first_slot..end)
     }
 }
+
+/// A parsed page of a paged Extensible Array data block.
+///
+/// Callers decode a page through [`DecodeFrame::decode_frame`] with an [`ExtensibleArrayPageRef`]
+/// context. The page contains the borrowed element bytes for slots below the header's
+/// "Max Index Set".
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct ExtensibleArrayPage<'a> {
+    elements: ExtensibleArrayElements<'a>,
+}
+
+impl<'a> ExtensibleArrayPage<'a> {
+    /// Returns a view of the page's borrowed element bytes below the header's "Max Index Set".
+    pub const fn elements(&self) -> ExtensibleArrayElements<'a> {
+        self.elements
+    }
+
+    /// Returns the slot and the record of each element in the page that stores a chunk address.
+    ///
+    /// Delegates to [`ExtensibleArrayElements::records`].
+    pub fn records(
+        &self,
+        chunk_byte_size: u64,
+    ) -> impl Iterator<Item = Result<(u64, ChunkRecord), FormatError>> + 'a {
+        self.elements.records(chunk_byte_size)
+    }
+}
+
+impl<'a> DecodeFrame<'a> for ExtensibleArrayPage<'a> {
+    type Context = ExtensibleArrayPageRef;
+    type Error = FormatError;
+
+    /// Decodes an Extensible Array page from an exact-length `frame`.
+    ///
+    /// `frame` must match [`ExtensibleArrayPageRef::parse_range`], covering all physical element
+    /// slots of the page and its four-byte trailing checksum. With the `checksum` feature,
+    /// verifies the trailing checksum over the entire page before borrowing the element slice
+    /// trimmed to slots below the header's "Max Index Set". Individual chunk records are decoded
+    /// by [`Self::records`] or [`ExtensibleArrayElements::records`].
+    ///
+    /// # Errors
+    ///
+    /// Returns [`FormatError::ValueTooLargeForPlatform`] if the page length exceeds
+    /// [`usize::MAX`], [`FormatError::UnexpectedEof`] if `frame` is shorter than
+    /// [`ExtensibleArrayPageRef::parse_range`], or [`FormatError::TrailingMetadataBytes`] if
+    /// bytes follow the four-byte checksum in `frame`. With the `checksum` feature, returns
+    /// [`FormatError::ChecksumMismatch`] if verification fails.
+    fn decode_frame(frame: &'a [u8], page: ExtensibleArrayPageRef) -> Result<Self, FormatError> {
+        let ExtensibleArrayPageRef {
+            owner,
+            range,
+            first_slot,
+        } = page;
+        block::require_frame_len(frame, range.length())?;
+        checksum::verify_trailing(frame)?;
+        Ok(Self {
+            elements: ExtensibleArrayElements::below_max_index_set(
+                owner,
+                block::body(frame, 0)?,
+                first_slot,
+            ),
+        })
+    }
+}
+
+impl Sealed for ExtensibleArrayPage<'_> {}
 
 // The bits of the data blocks of a super block form one sequence, and page `p` of data block `k`
 // is bit `k * pages + p`, as `H5EA__lookup_elmt` indexes it (`H5EA.c`, HDF5 2.2.0).
