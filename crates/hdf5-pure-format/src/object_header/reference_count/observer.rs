@@ -21,16 +21,15 @@ use crate::object_header::{ObjectHeader, ObjectHeaderChunk, ObjectHeaderVersion}
 /// ```
 /// use hdf5_pure_core::__private::{BaseAddressExt, FileRegion};
 /// use hdf5_pure_core::PhysicalAddress;
-/// use hdf5_pure_format::{BaseAddress, FormatError, MessageType};
+/// use hdf5_pure_format::{BaseAddress, FormatError};
 /// use hdf5_pure_format::__private::{
-///     AccessMode, FormatWidths, MessageFilter, ObjectHeader, ObjectHeaderWriter,
+///     AccessMode, FormatWidths, MessageFilter, MessageFlags, ObjectHeader, ObjectHeaderWriter,
 ///     ObjectReferenceCount, ObjectReferenceCountMessage, ObjectReferenceCountObserver,
 /// };
 ///
 /// let header_bytes = |count| {
 ///     let mut writer = ObjectHeaderWriter::new();
-///     let body = ObjectReferenceCountMessage::new(count).encode();
-///     writer.append_raw_message(MessageType::OBJECT_REFERENCE_COUNT, &body)?;
+///     writer.append_message(ObjectReferenceCountMessage::new(count), MessageFlags::NONE, 0)?;
 ///     writer.serialize()
 /// };
 /// let bytes = header_bytes(2)?;

@@ -371,16 +371,13 @@ pub(crate) fn build_committed_datatype_oh(
         0,
         datatype,
     )?;
-    let count = (references > 1).then(|| ObjectReferenceCountMessage::new(references).encode());
-    let count = count
-        .as_ref()
-        .map(|body| {
-            HeaderMessage::raw(
+    let count = (references > 1)
+        .then(|| {
+            HeaderMessage::new(
                 prefix.layout,
                 MessageFlags::FORBID_SHARING,
                 0,
-                MessageType::OBJECT_REFERENCE_COUNT,
-                body,
+                ObjectReferenceCountMessage::new(references),
             )
         })
         .transpose()?;

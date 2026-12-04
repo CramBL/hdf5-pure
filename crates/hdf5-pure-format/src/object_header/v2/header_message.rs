@@ -25,6 +25,7 @@ use crate::link;
 use crate::link::info::LinkInfoMessage;
 use crate::message_flags::MessageFlags;
 use crate::message_type::MessageType;
+use crate::object_header::reference_count::ObjectReferenceCountMessage;
 use crate::object_header::v2::MessageRecordLayout;
 use crate::shared_message;
 
@@ -87,6 +88,10 @@ impl MessageBody for BTreeKValues {
 
 impl MessageBody for file_space_info::write::FileSpaceInfo<'_> {
     const MESSAGE_TYPE: MessageType = MessageType::FILE_SPACE_INFO;
+}
+
+impl MessageBody for ObjectReferenceCountMessage {
+    const MESSAGE_TYPE: MessageType = MessageType::OBJECT_REFERENCE_COUNT;
 }
 
 /// A message type whose record may hold a shared message reference in place of the message.

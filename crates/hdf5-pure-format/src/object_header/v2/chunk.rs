@@ -14,7 +14,7 @@ use hdf5_pure_core::__private::FileRange;
 use hdf5_pure_core::__private::FileRegion;
 
 use crate::bytes::ByteCursor;
-use crate::checksum;
+use crate::checksum::{self, JenkinsLookup3};
 use crate::codec::{DecodeFrame, DecodePrefix, Parsed, Sealed};
 use crate::convert::Narrow;
 use crate::error::FormatError;
@@ -175,6 +175,45 @@ impl<'a> ObjectHeaderChunkFrame<'a> {
         layout: MessageRecordLayout,
     ) -> Result<Self, FormatError> {
         Self::decode_frame(block, layout)
+    }
+
+    /// Computes the trailing checksum for `current` with `replacement` in place of `patch`, and
+    /// returns the checksum's physical range and little-endian bytes.
+    ///
+    /// Verifies the stored checksum of `current` when the `checksum` feature is enabled.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`FormatError::UnexpectedEof`] if `current` is shorter than four bytes,
+    /// [`FormatError::InsufficientRegion`] if `patch` lies outside the bytes before the checksum,
+    /// [`FormatError::ChecksumMismatch`] if the `checksum` feature is enabled and the stored
+    /// checksum does not match, or [`FormatError::Internal`] if `replacement` has a length
+    /// different from `patch`. Propagates range errors from [`FileRange::new`] and
+    /// [`FileRegion::new`].
+    pub(in crate::object_header) fn repair_checksum(
+        current: FileRegion<'_>,
+        patch: FileRange,
+        replacement: &[u8],
+    ) -> Result<(FileRange, [u8; CHECKSUM_LEN]), FormatError> {
+        let chunk = current.range();
+        let Some((body, _)) = current.bytes().split_last_chunk::<CHECKSUM_LEN>() else {
+            return Err(FormatError::UnexpectedEof {
+                expected: CHECKSUM_LEN,
+                available: current.bytes().len(),
+            });
+        };
+        let body_range = FileRange::new(chunk.start(), body.len().to_u64())?;
+        let body = FileRegion::new(body_range, body)?;
+        body.subregion(patch)?;
+        checksum::verify_trailing(current.bytes())?;
+        let before = FileRange::new(chunk.start(), patch.start().get() - chunk.start().get())?;
+        let after = FileRange::new(patch.end(), body_range.end().get() - patch.end().get())?;
+        let mut checksum = JenkinsLookup3::new(body_range.length());
+        checksum.update(body.subregion(before)?.bytes())?;
+        checksum.update(replacement)?;
+        checksum.update(body.subregion(after)?.bytes())?;
+        let at = FileRange::new(body_range.end(), CHECKSUM_LEN.to_u64())?;
+        Ok((at, checksum.finish()?.to_le_bytes()))
     }
 
     /// Splits `chunk` into the bytes before the checksum and the stored checksum, with the first

@@ -22,11 +22,11 @@ pub use allocation::{
 pub(super) use chunk::CHECKSUM_LEN;
 pub use chunk::{ObjectHeaderChunkFrame, ObjectHeaderRootChunk};
 pub use continuation::ObjectHeaderContinuation;
+pub use header_message::{HeaderMessage, HeaderMessageRef, MessageBody, ShareableMessageType};
 pub use prefix::{
     AttributePhaseChange, OBJECT_HEADER_PREFIX_MAX_LEN, ObjectHeaderPrefix, ObjectTimes,
     ParsedObjectHeaderPrefix,
 };
-pub use header_message::{HeaderMessage, HeaderMessageRef, MessageBody, ShareableMessageType};
 pub use record::{
     MessageRecord, MessageRecordEntry, MessageRecordLayout, MessageRecords, ObjectHeaderGap,
 };

@@ -2,12 +2,10 @@ use hdf5_pure_core::__private::FileRange;
 use hdf5_pure_core::__private::FileRegion;
 use hdf5_pure_core::PhysicalAddress;
 
-use super::super::v2::CHECKSUM_LEN;
-use super::ObjectReferenceCountField;
-use super::count::COUNT_LENGTH;
-use crate::checksum;
-use crate::checksum::JenkinsLookup3;
-use crate::convert::Narrow;
+use super::super::v2::{CHECKSUM_LEN, ObjectHeaderChunkFrame};
+use super::count::{COUNT_LENGTH, MESSAGE_COUNT_OFFSET, MESSAGE_LENGTH};
+use super::{ObjectReferenceCountField, ObjectReferenceCountMessage};
+use crate::codec::Encode;
 use crate::error::FormatError;
 
 impl ObjectReferenceCountField {
@@ -61,29 +59,24 @@ impl ObjectReferenceCountField {
                 actual: observed,
             });
         }
-        let bytes = count.to_le_bytes();
-        let checksum = if flags.is_some() {
-            let Some((body, _)) = current.bytes().split_last_chunk::<CHECKSUM_LEN>() else {
-                return Err(FormatError::UnexpectedEof {
-                    expected: CHECKSUM_LEN,
-                    available: current.bytes().len(),
-                }
-                .into());
-            };
-            let body_range = FileRange::new(chunk.start(), body.len().to_u64())?;
-            let body = FileRegion::new(body_range, body)?;
-            body.subregion(range)?;
-            checksum::verify_trailing(current.bytes())?;
-            let before = FileRange::new(chunk.start(), range.start().get() - chunk.start().get())?;
-            let after = FileRange::new(range.end(), body_range.end().get() - range.end().get())?;
-            let mut checksum = JenkinsLookup3::new(body_range.length());
-            checksum.update(body.subregion(before)?.bytes())?;
-            checksum.update(&bytes)?;
-            checksum.update(body.subregion(after)?.bytes())?;
-            let at = FileRange::new(body_range.end(), CHECKSUM_LEN.to_u64())?;
-            Some((at, checksum.finish()?.to_le_bytes()))
+        let (bytes, checksum) = if flags.is_some() {
+            let mut message = [0; MESSAGE_LENGTH];
+            ObjectReferenceCountMessage::new(count)
+                .encode_into(&mut message)
+                .map_err(FormatError::from)?;
+            let bytes: [u8; COUNT_LENGTH] =
+                message[MESSAGE_COUNT_OFFSET..]
+                    .try_into()
+                    .map_err(|_error| {
+                        FormatError::Internal(
+                            "an encoded reference-count message does not contain a four-byte count"
+                                .into(),
+                        )
+                    })?;
+            let checksum = ObjectHeaderChunkFrame::repair_checksum(current, range, &bytes)?;
+            (bytes, Some(checksum))
         } else {
-            None
+            (count.to_le_bytes(), None)
         };
         Ok(ObjectReferenceCountUpdate {
             count: (range, bytes),
