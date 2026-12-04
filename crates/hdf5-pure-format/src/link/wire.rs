@@ -7,7 +7,7 @@ use super::name::{LinkName, LinkTargetV1};
 use super::source::StoredLink;
 use super::view::{LinkMessageView, LinkTargetView};
 use super::write;
-use crate::codec::{DecodeFrame, DecodePrefix};
+use crate::codec::{DecodeFrame, DecodePrefix, Parsed, Sealed};
 use crate::datatype::CharacterSet;
 use crate::width::{OffsetWidth, UintWidth};
 
@@ -54,10 +54,7 @@ impl LinkMessageV1 {
     /// Returns the errors of [`Self::parse_prefix`], or [`LinkWireError::TrailingBytes`] if bytes
     /// follow the target.
     pub fn parse(data: &[u8], offset_width: OffsetWidth) -> Result<Self, LinkWireError> {
-        Ok(Self::from_view(&LinkMessageView::decode_frame(
-            data,
-            offset_width,
-        )?))
+        Self::decode_frame(data, offset_width)
     }
 
     /// Parses the message at the start of `data` and returns it with the number of bytes read.
@@ -73,9 +70,7 @@ impl LinkMessageV1 {
         data: &[u8],
         offset_width: OffsetWidth,
     ) -> Result<(Self, usize), LinkWireError> {
-        Ok(LinkMessageView::decode_prefix(data, offset_width)?
-            .map(|view| Self::from_view(&view))
-            .into_parts())
+        Ok(Self::decode_prefix(data, offset_width)?.into_parts())
     }
 
     /// Creates a message from checked name bytes and a target.
@@ -134,7 +129,7 @@ impl LinkMessageV1 {
     /// Returns [`LinkWireError::Format`] if a hard-link address does not fit `offset_width`
     /// or is undefined at that width, or the body length exceeds [`usize::MAX`].
     pub fn encoded_len(&self, offset_width: OffsetWidth) -> Result<usize, LinkWireError> {
-        Ok(self.prepare(offset_width)?.encoded_size())
+        Ok(self.encoding(offset_width)?.encoded_size())
     }
 
     /// Serializes the body with the retained optional fields and name-length width.
@@ -145,15 +140,16 @@ impl LinkMessageV1 {
     ///
     /// Returns the errors of [`Self::encoded_len`].
     pub fn serialize(&self, offset_width: OffsetWidth) -> Result<Vec<u8>, LinkWireError> {
-        Ok(self.prepare(offset_width)?.to_bytes())
+        Ok(self.encoding(offset_width)?.to_bytes())
     }
 
-    /// Prepares a body with borrowed bytes and its retained field choices.
+    /// Builds an encoding of this message at `offset_width` with borrowed bytes and its retained
+    /// field choices.
     ///
     /// # Errors
     ///
     /// Returns the address and body length errors of [`Self::encoded_len`].
-    pub fn prepare(&self, offset_width: OffsetWidth) -> Result<write::Link<'_>, LinkWireError> {
+    pub fn encoding(&self, offset_width: OffsetWidth) -> Result<write::Link<'_>, LinkWireError> {
         write::Link::for_stored(self, offset_width)
     }
 
@@ -186,6 +182,44 @@ impl LinkMessageV1 {
         (target, creation_order, charset, name, target_value_len)
     }
 }
+
+impl DecodePrefix<'_> for LinkMessageV1 {
+    type Context = OffsetWidth;
+    type Error = LinkWireError;
+
+    /// Decodes a version 1 Link message at the start of `input` and copies its name and target
+    /// bytes.
+    ///
+    /// Returns the decoded message with its unpadded byte length at `offset_width` and ignores
+    /// trailing bytes.
+    ///
+    /// # Errors
+    ///
+    /// Returns the errors of [`Self::parse_prefix`].
+    fn decode_prefix(input: &[u8], offset_width: OffsetWidth) -> Result<Parsed<Self>, Self::Error> {
+        Ok(LinkMessageView::decode_prefix(input, offset_width)?.map(|view| Self::from_view(&view)))
+    }
+}
+
+impl DecodeFrame<'_> for LinkMessageV1 {
+    type Context = OffsetWidth;
+    type Error = LinkWireError;
+
+    /// Decodes a version 1 Link message that occupies all of `frame` and copies its name and
+    /// target bytes.
+    ///
+    /// # Errors
+    ///
+    /// Returns the errors of [`Self::parse`].
+    fn decode_frame(frame: &[u8], offset_width: OffsetWidth) -> Result<Self, Self::Error> {
+        Ok(Self::from_view(&LinkMessageView::decode_frame(
+            frame,
+            offset_width,
+        )?))
+    }
+}
+
+impl Sealed for LinkMessageV1 {}
 
 impl StoredLink for LinkMessageV1 {
     fn name_field(&self) -> (&[u8], UintWidth) {

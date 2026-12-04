@@ -89,13 +89,14 @@ impl<'a> LinkMessageView<'a> {
         Ok(Self::decode_prefix(data, offset_width)?.into_value())
     }
 
-    /// Prepares a body at `offset_width` using the borrowed fields and retained encoding choices.
+    /// Builds an encoding of this message at `offset_width` with borrowed fields and retained
+    /// encoding choices.
     ///
     /// # Errors
     ///
     /// Returns [`LinkWireError::Format`] if the hard address is undefined at `offset_width`,
     /// exceeds that width, or the body length exceeds [`usize::MAX`].
-    pub fn prepare(&self, offset_width: OffsetWidth) -> Result<write::Link<'a>, LinkWireError> {
+    pub fn encoding(&self, offset_width: OffsetWidth) -> Result<write::Link<'a>, LinkWireError> {
         write::Link::for_view(self, offset_width)
     }
 

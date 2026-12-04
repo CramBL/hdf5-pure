@@ -14,7 +14,7 @@ use core::fmt;
 
 use super::creation_order::LinkCreationPolicy;
 use crate::address::StoredAddress;
-use crate::codec::{DecodeFrame, DecodePrefix};
+use crate::codec::{DecodeFrame, DecodePrefix, Parsed, Sealed};
 use crate::convert::Narrow;
 use crate::datatype::CharacterSet;
 use crate::error::FormatError;
@@ -315,8 +315,7 @@ impl OwnedLink {
     /// [`FormatError::InvalidLinkType`] wrapped in [`LinkStorageError::Format`] for reserved
     /// or user-defined kinds.
     pub fn parse(data: &[u8], offset_width: OffsetWidth) -> Result<Self, LinkStorageError> {
-        let link = LinkMessageView::decode_frame(data, offset_width)?;
-        Self::try_from(&link).map_err(LinkStorageError::from)
+        Self::decode_frame(data, offset_width)
     }
 
     /// Parses the version 1 Link message at the start of `data` and returns it with the number
@@ -333,10 +332,7 @@ impl OwnedLink {
         data: &[u8],
         offset_width: OffsetWidth,
     ) -> Result<(Self, usize), LinkStorageError> {
-        Ok(LinkMessageView::decode_prefix(data, offset_width)
-            .map_err(LinkWireError::from)?
-            .try_map(|view| Self::try_from(&view))?
-            .into_parts())
+        Ok(Self::decode_prefix(data, offset_width)?.into_parts())
     }
 
     /// Creates an owned link from encoded name and target bytes and an optional creation index.
@@ -372,21 +368,21 @@ impl OwnedLink {
         })
     }
 
-    /// Copies a text link's name and target using the canonical choices of [`LinkMessage::prepare`].
+    /// Copies a text link's name and target using the canonical choices of [`LinkMessage::encoding`].
     ///
     /// # Errors
     ///
-    /// Returns the errors of [`LinkMessage::prepare`].
+    /// Returns the errors of [`LinkMessage::encoding`].
     pub fn from_text(link: &LinkMessage, offset_width: OffsetWidth) -> Result<Self, FormatError> {
-        let prepared = link.prepare(offset_width)?;
-        let (target, explicit_type) = OwnedLinkTarget::copy_from_view(prepared.target())
+        let encoded = link.encoding(offset_width)?;
+        let (target, explicit_type) = OwnedLinkTarget::copy_from_view(encoded.target())
             .map_err(|kind| FormatError::InvalidLinkType(kind.get()))?;
         Ok(Self::from_fields(
-            prepared.creation_order(),
-            prepared.charset(),
-            LinkName::from_prepared(&prepared),
+            encoded.creation_order(),
+            encoded.charset(),
+            LinkName::from_encoding(&encoded),
             target,
-            prepared.target_value_len(),
+            encoded.target_value_len(),
             explicit_type,
         ))
     }
@@ -446,7 +442,7 @@ impl OwnedLink {
     /// [`LinkStorageError::Format`] for a hard target that does not fit `offset_width`, and
     /// [`LinkStorageError::LengthOverflow`] if the complete length exceeds [`usize::MAX`].
     pub fn encoded_len(&self, offset_width: OffsetWidth) -> Result<usize, LinkStorageError> {
-        Ok(self.prepare(offset_width)?.encoded_size())
+        Ok(self.encoding(offset_width)?.encoded_size())
     }
 
     /// Encodes a Link message with its retained name-length width and optional fields.
@@ -459,15 +455,17 @@ impl OwnedLink {
     /// Returns the errors of [`Self::encoded_len`] if the message cannot be encoded at
     /// `offset_width`.
     pub fn serialize(&self, offset_width: OffsetWidth) -> Result<Vec<u8>, LinkStorageError> {
-        Ok(self.prepare(offset_width)?.to_bytes())
+        Ok(self.encoding(offset_width)?.to_bytes())
     }
 
-    /// Prepares a body with borrowed name and target bytes and retained field choices.
+    /// Builds an encoding of this link at `offset_width` with borrowed name and target bytes.
+    ///
+    /// Retains the stored name-length width and optional-field choices.
     ///
     /// # Errors
     ///
     /// Returns the address and body length errors of [`Self::encoded_len`].
-    pub fn prepare(&self, offset_width: OffsetWidth) -> Result<write::Link<'_>, LinkStorageError> {
+    pub fn encoding(&self, offset_width: OffsetWidth) -> Result<write::Link<'_>, LinkStorageError> {
         Ok(write::Link::for_stored(self, offset_width)?)
     }
 
@@ -490,6 +488,44 @@ impl OwnedLink {
         }
     }
 }
+
+impl DecodePrefix<'_> for OwnedLink {
+    type Context = OffsetWidth;
+    type Error = LinkStorageError;
+
+    /// Decodes a version 1 Link message at the start of `input` and copies its name and
+    /// symbolic-target bytes.
+    ///
+    /// Returns the decoded link with its unpadded byte length at `offset_width` and ignores
+    /// trailing bytes.
+    ///
+    /// # Errors
+    ///
+    /// Returns the errors of [`Self::parse_prefix`].
+    fn decode_prefix(input: &[u8], offset_width: OffsetWidth) -> Result<Parsed<Self>, Self::Error> {
+        LinkMessageView::decode_prefix(input, offset_width)
+            .map_err(LinkWireError::from)?
+            .try_map(|view| Self::try_from(&view).map_err(LinkStorageError::from))
+    }
+}
+
+impl DecodeFrame<'_> for OwnedLink {
+    type Context = OffsetWidth;
+    type Error = LinkStorageError;
+
+    /// Decodes a version 1 Link message that occupies all of `frame` and copies its name and
+    /// symbolic-target bytes.
+    ///
+    /// # Errors
+    ///
+    /// Returns the errors of [`Self::parse`].
+    fn decode_frame(frame: &[u8], offset_width: OffsetWidth) -> Result<Self, Self::Error> {
+        let link = LinkMessageView::decode_frame(frame, offset_width)?;
+        Self::try_from(&link).map_err(LinkStorageError::from)
+    }
+}
+
+impl Sealed for OwnedLink {}
 
 impl StoredLink for OwnedLink {
     fn name_field(&self) -> (&[u8], UintWidth) {

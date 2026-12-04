@@ -312,6 +312,46 @@ fn reserved_link_info_flags_and_trailing_bytes_are_rejected() {
     );
 }
 
+#[rstest]
+#[case::truncated(vec![0, 0, 0xff], LinkStorageError::Format(FormatError::UnexpectedEof { expected: 18, available: 3 }))]
+#[case::invalid_version(
+    {
+        let mut bytes = info(LinkCreationPolicy::Untracked, false).to_bytes();
+        bytes[0] = 1;
+        bytes
+    },
+    LinkStorageError::Format(FormatError::InvalidLinkInfoVersion(1))
+)]
+#[case::reserved_flags(
+    {
+        let mut bytes = info(LinkCreationPolicy::Untracked, false).to_bytes();
+        bytes[1] = 0x80;
+        bytes
+    },
+    LinkStorageError::Flags(0x80)
+)]
+#[case::trailing_bytes(
+    {
+        let mut bytes = info(LinkCreationPolicy::Untracked, false).to_bytes();
+        bytes.push(0xaa);
+        bytes
+    },
+    LinkStorageError::TrailingBytes
+)]
+fn link_info_frame_errors_precede_link_set_validation(
+    #[case] bytes: Vec<u8>,
+    #[case] expected: LinkStorageError,
+) {
+    let duplicate_links = vec![
+        support::hard_link(b"a".to_vec(), None),
+        support::hard_link(b"a".to_vec(), None),
+    ];
+    assert_eq!(
+        GroupLinkStorage::parse(&bytes, duplicate_links, OffsetWidth::Eight).unwrap_err(),
+        expected
+    );
+}
+
 fn counter(next: u64) -> LinkCreationCounter {
     LinkCreationCounter::new(next).unwrap()
 }

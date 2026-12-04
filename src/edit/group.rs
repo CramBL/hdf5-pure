@@ -214,7 +214,7 @@ impl WriteEngine {
         let mut region = fresh_group_region(widths)?;
         for link in links {
             let link = link
-                .prepare(widths.offsets)
+                .encoding(widths.offsets)
                 .map_err(group_links::storage_error)?;
             region
                 .push_message(link, MessageFlags::NONE, 0)
@@ -267,7 +267,7 @@ impl GroupInfo {
             region.replace_link_info(&links.info())?;
             for link in links.links() {
                 let link = link
-                    .prepare(region.widths().offsets)
+                    .encoding(region.widths().offsets)
                     .map_err(group_links::storage_error)?;
                 region.push_message(link, MessageFlags::NONE, 0)?;
             }

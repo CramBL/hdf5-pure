@@ -21,11 +21,11 @@ use crate::datatype::CharacterSet;
 use crate::error::FormatError;
 use crate::width::{OffsetWidth, UintWidth};
 
-/// A version 1 Link body ready to write at a checked offset width.
+/// A checked version 1 Link message encoding ready to write at a file's offset width.
 ///
-/// The preparation borrows the name and any symbolic or user-defined target bytes. It holds
-/// the exact body length and the encoding choices selected by the source message.
-/// "The Link Message" of the [format specification, version 4.0][spec] defines the fields.
+/// Borrows the name and any symbolic or user-defined target bytes, and stores the exact body
+/// length and encoding choices selected by the source message. "The Link Message" of the
+/// [format specification, version 4.0][spec] defines the fields.
 ///
 /// [spec]: https://support.hdfgroup.org/documentation/hdf5/latest/_f_m_t4.html#subsubsec_fmt4_dataobject_hdr_msg_link
 #[derive(Debug)]
@@ -106,7 +106,8 @@ impl<'a> Link<'a> {
         )
     }
 
-    /// Prepares a hard Link body from a borrowed name and a defined target address.
+    /// Builds an encoding of a hard Link message from a borrowed name and a defined target
+    /// address.
     ///
     /// Uses the smallest name-length width, omits the hard-link type field, and omits the
     /// character-set field for [`CharacterSet::Ascii`].
@@ -352,7 +353,7 @@ impl Encode for Link<'_> {
 
 impl Sealed for Link<'_> {}
 
-/// The destination is shorter than the prepared Link message body.
+/// The destination is shorter than the encoded Link message body.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct LinkOutputTooSmall {
     /// The length of the body in bytes.

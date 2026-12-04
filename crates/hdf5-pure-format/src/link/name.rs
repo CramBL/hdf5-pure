@@ -75,7 +75,7 @@ impl LinkName {
         }
     }
 
-    pub(crate) fn from_prepared(link: &write::Link<'_>) -> Self {
+    pub(crate) fn from_encoding(link: &write::Link<'_>) -> Self {
         Self {
             width: link.name_width(),
             bytes: link.name_bytes().to_vec(),

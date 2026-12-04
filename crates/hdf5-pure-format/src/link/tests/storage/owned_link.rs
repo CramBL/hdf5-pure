@@ -5,6 +5,8 @@ use rstest::rstest;
 
 use super::support;
 use crate::address::{StoredAddress, StoredAddressExt};
+use crate::bytes::ByteCursor;
+use crate::codec::{DecodeFrame, DecodePrefix};
 use crate::datatype::CharacterSet;
 use crate::error::FormatError;
 use crate::link::storage::{LinkStorageError, OwnedLink, OwnedLinkTarget};
@@ -30,10 +32,16 @@ fn a_link_prefix_ends_before_the_object_header_padding(
     let expected = OwnedLink::new(b"l".to_vec(), CharacterSet::Ascii, target, None).unwrap();
     assert_eq!(
         OwnedLink::parse_prefix(bytes, OffsetWidth::Eight),
-        Ok((expected, len))
+        Ok((expected.clone(), len))
     );
+    let parsed = OwnedLink::decode_prefix(bytes, OffsetWidth::Eight).unwrap();
+    assert_eq!(parsed.into_parts(), (expected, len));
     assert_eq!(
         OwnedLink::parse(bytes, OffsetWidth::Eight),
+        Err(LinkStorageError::TrailingBytes)
+    );
+    assert_eq!(
+        OwnedLink::decode_frame(bytes, OffsetWidth::Eight),
         Err(LinkStorageError::TrailingBytes)
     );
 }
@@ -331,4 +339,32 @@ fn a_symbolic_link_cannot_be_retargeted_as_a_hard_link() {
         LinkStorageError::NotHardLink
     );
     assert_eq!(link, original);
+}
+
+#[test]
+fn transactional_cursor_retains_position_when_owned_link_conversion_fails() {
+    fn decode_from_cursor(
+        cursor: &mut ByteCursor<'_>,
+        width: OffsetWidth,
+    ) -> Result<OwnedLink, LinkStorageError> {
+        let parsed = OwnedLink::decode_prefix(cursor.remaining(), width)?;
+        let consumed = parsed.consumed();
+        cursor.take(consumed).map_err(FormatError::from)?;
+        Ok(parsed.into_value())
+    }
+
+    let bytes = b"\xaa\xbb\x01\x08\x41\x01u\x02\x00\x11\x22\x01\x00\x01h\x34\x12\x99";
+    let mut cursor = ByteCursor::with_position(bytes, 2).unwrap();
+    let error = decode_from_cursor(&mut cursor, OffsetWidth::Two).unwrap_err();
+    assert_eq!(
+        error,
+        LinkStorageError::Format(FormatError::InvalidLinkType(65))
+    );
+    assert_eq!(cursor.position(), 2);
+
+    let mut supported = ByteCursor::with_position(bytes, 11).unwrap();
+    let link = decode_from_cursor(&mut supported, OffsetWidth::Two).unwrap();
+    assert_eq!(supported.position(), 17);
+    assert_eq!(supported.remaining(), b"\x99");
+    assert_eq!(link.name(), b"h");
 }

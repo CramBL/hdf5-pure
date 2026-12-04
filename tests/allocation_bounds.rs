@@ -2842,7 +2842,7 @@ fn borrowed_external_link_encoding_allocates_nothing() {
     drop(control);
     let mut output = vec![0; bytes.len()];
     let (written, measured) = allocation::measure("borrowed_link_encode", || {
-        view.prepare(OffsetWidth::Eight)
+        view.encoding(OffsetWidth::Eight)
             .unwrap()
             .write_into(&mut output)
             .unwrap()
