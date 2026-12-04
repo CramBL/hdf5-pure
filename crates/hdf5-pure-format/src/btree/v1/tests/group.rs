@@ -5,8 +5,9 @@ use test_util::widths::Widths;
 use crate::address::{StoredAddress, StoredAddressExt};
 use crate::btree::v1::BTreeV1Node;
 use crate::btree::v1::header;
+use crate::codec::DecodeFrame;
 use crate::error::FormatError;
-use crate::width::FormatWidths;
+use crate::width::{FormatWidths, LengthWidth, OffsetWidth};
 
 #[test]
 fn parse_leaf_node() {
@@ -17,7 +18,7 @@ fn parse_leaf_node() {
         &[0x100, 0x200],
         WIDTHS,
     );
-    let node = BTreeV1Node::parse(&data, 0, 8, 8).unwrap();
+    let node = BTreeV1Node::decode_frame(&data, FORMAT_WIDTHS).unwrap();
     assert_eq!(node.node_level, 0);
     assert_eq!(node.entries_used, 2);
     assert_eq!(node.keys, vec![0, 5, 10]);
@@ -33,7 +34,7 @@ fn parse_leaf_node() {
 fn parse_with_siblings_none() {
     let data =
         btree_v1::node_with_group_keys(btree_v1::NodeType::GROUP, 0, &[0, 8], &[0x300], WIDTHS);
-    let node = BTreeV1Node::parse(&data, 0, 8, 8).unwrap();
+    let node = BTreeV1Node::decode_frame(&data, FORMAT_WIDTHS).unwrap();
     assert_eq!(node.left_sibling, None);
     assert_eq!(node.right_sibling, None);
 }
@@ -47,7 +48,14 @@ fn parse_leaf_node_differing_offset_and_length_sizes() {
         &[0x300],
         Widths::new(4, 8),
     );
-    let node = BTreeV1Node::parse(&data, 0, 4, 8).unwrap();
+    let node = BTreeV1Node::decode_frame(
+        &data,
+        FormatWidths {
+            offsets: OffsetWidth::Four,
+            lengths: LengthWidth::Eight,
+        },
+    )
+    .unwrap();
     assert_eq!(node.entries_used, 1);
     assert_eq!(node.keys, vec![0x10, 0x20]);
     assert_eq!(node.children, vec![StoredAddress::new(0x300)]);
@@ -58,7 +66,7 @@ fn invalid_signature() {
     let mut data =
         btree_v1::node_with_group_keys(btree_v1::NodeType::GROUP, 0, &[0, 1], &[0x100], WIDTHS);
     data[0] = b'X';
-    let err = BTreeV1Node::parse(&data, 0, 8, 8).unwrap_err();
+    let err = BTreeV1Node::decode_frame(&data, FORMAT_WIDTHS).unwrap_err();
     assert_eq!(err, FormatError::InvalidBTreeSignature);
 }
 
@@ -71,12 +79,23 @@ fn parse_4byte_offsets() {
         &[0x50],
         Widths::new(4, 4),
     );
-    let node = BTreeV1Node::parse(&data, 0, 4, 4).unwrap();
+    let node = BTreeV1Node::decode_frame(
+        &data,
+        FormatWidths {
+            offsets: OffsetWidth::Four,
+            lengths: LengthWidth::Four,
+        },
+    )
+    .unwrap();
     assert_eq!(node.entries_used, 1);
     assert_eq!(node.children, vec![StoredAddress::new(0x50)]);
 }
 
 const WIDTHS: Widths = Widths::EIGHT;
+const FORMAT_WIDTHS: FormatWidths = FormatWidths {
+    offsets: OffsetWidth::Eight,
+    lengths: LengthWidth::Eight,
+};
 
 #[test]
 fn a_group_node_parses_from_bytes_and_from_a_source() {
