@@ -4,9 +4,10 @@ use hdf5_pure_core::__private::{FileRange, FileRegion};
 use hdf5_pure_core::PhysicalAddress;
 
 use super::compaction::GlobalHeapMemberCollector;
-use super::object::{GlobalHeapObjectHeader, GlobalHeapSpan};
+use super::object::{GlobalHeapMemberHeaderContext, GlobalHeapSpan};
 use super::read::{GlobalHeapLookup, GlobalHeapWalk};
 use crate::bytes;
+use crate::codec::{self, DecodeFrame, DecodePrefix, Parsed, Sealed};
 use crate::convert::Narrow;
 use crate::error::FormatError;
 use crate::width::LengthWidth;
@@ -75,35 +76,8 @@ impl GlobalHeapCollectionLocator {
     /// and [`FormatError::OffsetOverflow`] if the collection header or the collection ends past
     /// [`u64::MAX`].
     pub fn parse(&self, region: FileRegion<'_>) -> Result<GlobalHeapCollection, FormatError> {
-        let Self { address, lengths } = *self;
-        let mut cursor = bytes::ByteCursor::new(region.subregion(self.parse_range()?)?.bytes());
-        if cursor.array::<{ GCOL_SIGNATURE.len() }>()? != GCOL_SIGNATURE {
-            return Err(FormatError::InvalidGlobalHeapSignature);
-        }
-        let version = cursor.u8()?;
-        if version != GCOL_VERSION {
-            return Err(FormatError::InvalidGlobalHeapVersion(version));
-        }
-        cursor.array::<GCOL_RESERVED_LEN>()?;
-        let size = cursor.length(lengths)?;
-        if size < GLOBAL_HEAP_MIN_COLLECTION_SIZE as u64 {
-            return Err(FormatError::GlobalHeapCollectionTooSmall {
-                collection_address: address.get(),
-                size,
-            });
-        }
-        if !size.is_multiple_of(ALIGNMENT as u64) {
-            return Err(FormatError::UnalignedGlobalHeapCollection {
-                collection_address: address.get(),
-                size,
-            });
-        }
-        let header_len = header_len(lengths);
-        Ok(GlobalHeapCollection {
-            range: FileRange::new(address, size)?,
-            lengths,
-            first: GlobalHeapObjectHeader::at(address.checked_add(header_len)?, lengths)?,
-        })
+        let range = self.parse_range()?;
+        GlobalHeapCollection::decode_frame(region.subregion(range)?.bytes(), *self)
     }
 
     /// Returns the range of the collection header: the signature, the version and the collection
@@ -129,7 +103,7 @@ impl GlobalHeapCollectionLocator {
 pub struct GlobalHeapCollection {
     range: FileRange,
     lengths: LengthWidth,
-    first: GlobalHeapObjectHeader,
+    first_header: FileRange,
 }
 
 impl GlobalHeapCollection {
@@ -155,16 +129,18 @@ impl GlobalHeapCollection {
         self.range
     }
 
-    pub(super) const fn first_header(&self) -> GlobalHeapObjectHeader {
-        self.first
+    /// Returns the address of the first member header, immediately after the collection header.
+    pub const fn members_start(&self) -> PhysicalAddress {
+        self.first_header.start()
     }
 
-    pub(super) const fn members_start(&self) -> PhysicalAddress {
-        self.first.range().start()
-    }
-
-    pub(super) const fn lengths(&self) -> LengthWidth {
+    /// Returns the width of the collection's length fields.
+    pub const fn lengths(&self) -> LengthWidth {
         self.lengths
+    }
+
+    pub(super) const fn first_header(&self) -> GlobalHeapMemberHeaderContext {
+        GlobalHeapMemberHeaderContext::from_checked(*self, self.first_header)
     }
 
     /// Classifies the span at `start` from the declared collection boundary.
@@ -184,7 +160,7 @@ impl GlobalHeapCollection {
         } else if remaining < header_len(self.lengths) {
             GlobalHeapSpan::ImpliedFree(FileRange::new(start, remaining)?)
         } else {
-            GlobalHeapSpan::Header(GlobalHeapObjectHeader::at(start, self.lengths)?)
+            GlobalHeapSpan::Header(GlobalHeapMemberHeaderContext::new(*self, start)?)
         })
     }
 
@@ -206,11 +182,93 @@ impl GlobalHeapCollection {
     }
 }
 
+impl DecodePrefix<'_> for GlobalHeapCollection {
+    type Context = GlobalHeapCollectionLocator;
+    type Error = FormatError;
+
+    /// Decodes a version 1 global heap collection header at the start of `input`.
+    ///
+    /// Reads the signature, version, three ignored reserved bytes, and collection size at the
+    /// width in `locator`, padded to a multiple of 8 bytes, and ignores trailing bytes.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`FormatError::UnexpectedEof`] if `input` is shorter than the padded collection
+    /// header, [`FormatError::InvalidGlobalHeapSignature`] if the header does not begin with
+    /// `GCOL`, [`FormatError::InvalidGlobalHeapVersion`] if the version is not 1,
+    /// [`FormatError::GlobalHeapCollectionTooSmall`] if the declared size is below
+    /// [`GLOBAL_HEAP_MIN_COLLECTION_SIZE`], [`FormatError::UnalignedGlobalHeapCollection`] if the
+    /// size is not a multiple of 8, and [`FormatError::OffsetOverflow`] if the collection header
+    /// or the collection ends past [`u64::MAX`].
+    fn decode_prefix(
+        input: &[u8],
+        locator: GlobalHeapCollectionLocator,
+    ) -> Result<Parsed<Self>, Self::Error> {
+        let GlobalHeapCollectionLocator { address, lengths } = locator;
+        let header = bytes::ByteCursor::new(input).take(header_len_usize(lengths))?;
+        let mut cursor = bytes::ByteCursor::new(header);
+        if cursor.array::<{ GCOL_SIGNATURE.len() }>()? != GCOL_SIGNATURE {
+            return Err(FormatError::InvalidGlobalHeapSignature);
+        }
+        let version = cursor.u8()?;
+        if version != GCOL_VERSION {
+            return Err(FormatError::InvalidGlobalHeapVersion(version));
+        }
+        cursor.array::<GCOL_RESERVED_LEN>()?;
+        let size = cursor.length(lengths)?;
+        if size < GLOBAL_HEAP_MIN_COLLECTION_SIZE as u64 {
+            return Err(FormatError::GlobalHeapCollectionTooSmall {
+                collection_address: address.get(),
+                size,
+            });
+        }
+        if !size.is_multiple_of(ALIGNMENT as u64) {
+            return Err(FormatError::UnalignedGlobalHeapCollection {
+                collection_address: address.get(),
+                size,
+            });
+        }
+        let header_len = header_len(lengths);
+        Ok(Parsed::from_prefix(
+            Self {
+                range: FileRange::new(address, size)?,
+                lengths,
+                first_header: FileRange::new(address.checked_add(header_len)?, header_len)?,
+            },
+            header,
+        ))
+    }
+}
+
+impl DecodeFrame<'_> for GlobalHeapCollection {
+    type Context = GlobalHeapCollectionLocator;
+    type Error = FormatError;
+
+    /// Decodes a version 1 global heap collection header that occupies all of `frame`.
+    ///
+    /// # Errors
+    ///
+    /// Returns the errors of [`Self::decode_prefix`], or [`FormatError::TrailingMetadataBytes`]
+    /// if bytes follow the padded collection header in `frame`.
+    fn decode_frame(
+        frame: &[u8],
+        locator: GlobalHeapCollectionLocator,
+    ) -> Result<Self, Self::Error> {
+        Ok(codec::decode_exact::<Self>(frame, locator)?)
+    }
+}
+
+impl Sealed for GlobalHeapCollection {}
+
 // libhdf5 pads the collection header and each object header to a multiple of 8 bytes at
 // every length width, in `H5HG_SIZEOF_HDR` and `H5HG_SIZEOF_OBJHDR` (`H5HGpkg.h`, HDF5 1.8.23 to
 // 2.2.0).
+pub(super) const fn header_len_usize(lengths: LengthWidth) -> usize {
+    (FIXED_HEADER_LEN_USIZE + lengths.get() as usize).next_multiple_of(ALIGNMENT)
+}
+
 pub(super) fn header_len(lengths: LengthWidth) -> u64 {
-    (FIXED_HEADER_LEN + u64::from(lengths.get())).next_multiple_of(ALIGNMENT as u64)
+    header_len_usize(lengths).to_u64()
 }
 
 /// Rounds a collection size up to the global heap's alignment.
@@ -249,6 +307,8 @@ pub(super) const GCOL_RESERVED_LEN: usize = 3;
 
 /// The number of bytes before the length field of a collection header and of an object header.
 pub(super) const FIXED_HEADER_LEN: u64 = 8;
+
+const FIXED_HEADER_LEN_USIZE: usize = 8;
 
 // The collection header, each object header and each object's data are padded to a multiple of
 // this many bytes, `H5HG_ALIGNMENT` in the C library (`H5HGpkg.h`, HDF5 2.2.0).

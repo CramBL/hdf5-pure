@@ -28,7 +28,9 @@ pub use compaction::GlobalHeapMembers;
 pub use compaction::GlobalHeapMove;
 pub use error::GlobalHeapCollectionError;
 pub use index::GLOBAL_HEAP_MAX_OBJECTS;
-pub use object::{GlobalHeapObject, GlobalHeapPayloadRef};
+pub use object::{
+    GlobalHeapMemberHeader, GlobalHeapMemberHeaderContext, GlobalHeapObject, GlobalHeapPayloadRef,
+};
 pub use read::{GlobalHeapLookup, GlobalHeapWalk};
 pub use write::{GlobalHeapMember, encode_global_heap_collection};
 

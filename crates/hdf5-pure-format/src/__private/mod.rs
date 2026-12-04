@@ -308,6 +308,8 @@ pub use crate::global_heap::GlobalHeapFreeSpace;
 pub use crate::global_heap::GlobalHeapLookup;
 pub use crate::global_heap::GlobalHeapMember;
 pub use crate::global_heap::GlobalHeapMemberCollector;
+pub use crate::global_heap::GlobalHeapMemberHeader;
+pub use crate::global_heap::GlobalHeapMemberHeaderContext;
 pub use crate::global_heap::GlobalHeapMembers;
 pub use crate::global_heap::GlobalHeapMove;
 pub use crate::global_heap::GlobalHeapObject;
