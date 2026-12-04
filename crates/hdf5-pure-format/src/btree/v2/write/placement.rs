@@ -30,14 +30,22 @@ impl BTreeV2Plan {
     /// ```
     /// use hdf5_pure_core::__private::StoredAddressExt;
     /// use hdf5_pure_core::{FormatError, LengthWidth, OffsetWidth, StoredAddress};
-    /// use hdf5_pure_format::__private::{BTreeV2Header, BTreeV2Plan, BTREE_V2_LINK_NAME};
+    /// use hdf5_pure_format::__private::{
+    ///     BTreeV2Header, BTreeV2Plan, BTREE_V2_LINK_NAME, DecodeFrame, FormatWidths,
+    /// };
     ///
     /// let plan = BTreeV2Plan::new(BTREE_V2_LINK_NAME, 50, 11, 512, OffsetWidth::Two).unwrap();
     /// assert_eq!(plan.block_lengths().collect::<Vec<_>>(), [512; 3]);
     /// let addresses = [4096, 1024, 8192].map(StoredAddress::new);
     /// let placement = plan.place(&addresses)?;
     /// let header = placement.serialize_header(LengthWidth::Eight)?;
-    /// let header = BTreeV2Header::parse(&header, 0, 2, 8)?;
+    /// let header = BTreeV2Header::decode_frame(
+    ///     &header,
+    ///     FormatWidths {
+    ///         offsets: OffsetWidth::Two,
+    ///         lengths: LengthWidth::Eight,
+    ///     },
+    /// )?;
     /// assert_eq!(header.root_node_address, addresses[2]);
     /// let records = [0; 550];
     /// for ((address, length), encoded) in placement.blocks().zip(placement.serialize_nodes(&records)?) {

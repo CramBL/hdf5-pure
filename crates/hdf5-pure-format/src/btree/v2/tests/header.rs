@@ -5,7 +5,7 @@ use super::*;
 use crate::address::StoredAddress;
 use crate::address::StoredAddressExt;
 use crate::error::FormatError;
-use crate::width::{LengthWidth, OffsetWidth};
+use crate::width::{FormatWidths, LengthWidth, OffsetWidth};
 
 #[test]
 fn header_size_follows_file_widths() {
@@ -26,7 +26,7 @@ fn header_size_follows_file_widths() {
 #[test]
 fn a_header_parses_to_its_fields() {
     let data = btree_v2::Header::new(5, 11, 0x1000, 3).build(Widths::EIGHT);
-    let hdr = BTreeV2Header::parse(&data, 0, 8, 8).unwrap();
+    let hdr = BTreeV2Header::decode_frame(&data, EIGHT_BYTE_WIDTHS).unwrap();
     assert_eq!(hdr.tree_type, 5);
     assert_eq!(hdr.node_size, 512);
     assert_eq!(hdr.record_size, 11);
@@ -40,7 +40,7 @@ fn a_header_parses_to_its_fields() {
 fn a_header_without_bthd_is_an_invalid_signature() {
     let mut data = btree_v2::Header::new(5, 11, 0, 0).build(Widths::EIGHT);
     data[0] = b'X';
-    let err = BTreeV2Header::parse(&data, 0, 8, 8).unwrap_err();
+    let err = BTreeV2Header::decode_frame(&data, EIGHT_BYTE_WIDTHS).unwrap_err();
     assert_eq!(err, FormatError::InvalidBTreeV2Signature);
 }
 
@@ -48,6 +48,11 @@ fn a_header_without_bthd_is_an_invalid_signature() {
 fn a_header_of_version_1_is_an_invalid_version() {
     let mut data = btree_v2::Header::new(5, 11, 0, 0).build(Widths::EIGHT);
     data[4] = 1;
-    let err = BTreeV2Header::parse(&data, 0, 8, 8).unwrap_err();
+    let err = BTreeV2Header::decode_frame(&data, EIGHT_BYTE_WIDTHS).unwrap_err();
     assert_eq!(err, FormatError::InvalidBTreeV2Version(1));
 }
+
+const EIGHT_BYTE_WIDTHS: FormatWidths = FormatWidths {
+    offsets: OffsetWidth::Eight,
+    lengths: LengthWidth::Eight,
+};

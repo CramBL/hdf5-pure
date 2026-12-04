@@ -7,6 +7,7 @@ use hdf5_pure_core::OffsetWidth;
 use hdf5_pure_core::StoredAddress;
 use hdf5_pure_format::__private::BTreeV2Header;
 use hdf5_pure_format::__private::BTreeV2Layout;
+use hdf5_pure_format::__private::DecodeFrame;
 use hdf5_pure_format::__private::FractalHeapHeader;
 use hdf5_pure_format::__private::HugeObjectRecordContext;
 use hdf5_pure_format::__private::HugeObjectTrackerRecord;
@@ -439,8 +440,7 @@ fn direct_huge_tracker_records_follow_addresses_in_an_independent_placement() {
         .iter()
         .find(|(address, _)| *address == heap.btree_huge_objects_address)
         .unwrap();
-    let tracker =
-        BTreeV2Header::parse(&header.1, 0, widths.offsets.get(), widths.lengths.get()).unwrap();
+    let tracker = BTreeV2Header::decode_frame(&header.1, widths).unwrap();
     let decoder = HugeObjectRecordContext::new(&heap, widths)
         .unwrap()
         .resolve(&tracker)
