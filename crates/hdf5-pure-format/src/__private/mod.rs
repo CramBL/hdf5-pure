@@ -337,6 +337,7 @@ pub use crate::link::LinkOutputTooSmall;
 pub use crate::link::LinkTarget;
 pub use crate::link::SymbolicLinkTarget;
 pub use crate::link::creation_order::{LinkCreationCounter, LinkCreationPolicy};
+pub use crate::link::dense::DenseLinkBlockEncoding;
 pub use crate::link::dense::DenseLinkImage;
 pub use crate::link::dense::DenseLinkPlacement;
 pub use crate::link::dense::DenseLinkPlan;

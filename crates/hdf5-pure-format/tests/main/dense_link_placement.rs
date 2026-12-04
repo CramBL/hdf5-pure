@@ -3,7 +3,9 @@ use hdf5_pure_core::FormatError;
 use hdf5_pure_core::LengthWidth;
 use hdf5_pure_core::OffsetWidth;
 use hdf5_pure_core::StoredAddress;
+use hdf5_pure_format::__private::DenseLinkBlockEncoding;
 use hdf5_pure_format::__private::DenseLinkPlan;
+use hdf5_pure_format::__private::Encode;
 use hdf5_pure_format::__private::GroupLinkStorage;
 use hdf5_pure_format::__private::LinkInfoMessage;
 use hdf5_pure_format::__private::OwnedLink;
@@ -108,6 +110,81 @@ fn placement_rejects_an_overflowing_component_end() {
             length: 512,
         }
     );
+}
+
+#[rstest]
+#[case::empty(0)]
+#[case::leaf(2)]
+#[case::internal(200)]
+fn dense_link_block_encodings_match_serialize_blocks_and_respect_bounds(
+    #[case] count: usize,
+    #[values(OffsetWidth::Two, OffsetWidth::Four, OffsetWidth::Eight)] width: OffsetWidth,
+    #[values(false, true)] indexed: bool,
+) {
+    let plan = plan(count, width, indexed);
+    let mut cursor = 1024u64;
+    let addresses: Vec<_> = plan
+        .block_lengths()
+        .map(|length| {
+            let address = StoredAddress::new(cursor);
+            cursor += length + 64;
+            address
+        })
+        .collect();
+    let placement = plan.place(&addresses).unwrap();
+    let encodings = placement.block_encodings().unwrap();
+    let serialized = placement.serialize_blocks().unwrap();
+    assert_eq!(encodings.len(), placement.blocks().len());
+    assert_eq!(serialized.len(), placement.blocks().len());
+
+    let mut saw_heap_header = false;
+    let mut saw_heap_block = false;
+    let mut saw_btree_header = false;
+    let mut saw_btree_node = false;
+    let mut oversized = Vec::new();
+    let mut short = Vec::new();
+
+    for (((expected_address, expected_len), (address, block)), serialized_item) in
+        placement.blocks().zip(encodings).zip(serialized)
+    {
+        let (serialized_address, expected_bytes) = serialized_item.unwrap();
+        assert_eq!(address, expected_address);
+        assert_eq!(address, serialized_address);
+        assert_eq!(block.encoded_len() as u64, expected_len);
+        assert_eq!(block.encoded_len(), expected_bytes.len());
+
+        match block {
+            DenseLinkBlockEncoding::HeapHeader(_) => saw_heap_header = true,
+            DenseLinkBlockEncoding::HeapBlock(_) => saw_heap_block = true,
+            DenseLinkBlockEncoding::BTreeHeader(_) => saw_btree_header = true,
+            DenseLinkBlockEncoding::BTreeNode(_) => saw_btree_node = true,
+        }
+
+        let len = block.encoded_len();
+        oversized.clear();
+        oversized.resize(len + 13, 0xA5);
+        let written = block.encode_into(&mut oversized).unwrap();
+        assert_eq!(written, len);
+        assert_eq!(&oversized[..len], expected_bytes.as_slice());
+        assert_eq!(&oversized[len..], &[0xA5; 13]);
+
+        short.clear();
+        short.resize(len - 1, 0x5A);
+        let error = block.encode_into(&mut short).unwrap_err();
+        assert_eq!(
+            FormatError::from(error),
+            FormatError::UnexpectedEof {
+                expected: len,
+                available: len - 1,
+            }
+        );
+        assert!(short.iter().all(|&byte| byte == 0x5A));
+    }
+
+    assert!(saw_heap_header);
+    assert!(saw_heap_block);
+    assert!(saw_btree_header);
+    assert_eq!(saw_btree_node, count > 0);
 }
 
 fn plan(count: usize, width: OffsetWidth, indexed: bool) -> DenseLinkPlan {

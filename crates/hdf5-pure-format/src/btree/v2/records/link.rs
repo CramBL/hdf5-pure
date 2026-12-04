@@ -1,40 +1,19 @@
-use alloc::vec::Vec;
-
 use super::raw::NAME_HASH_LEN;
 use crate::btree::v2::BTreeV2Header;
 use crate::btree::v2::BTreeV2Layout;
 use crate::bytes;
 use crate::codec::{DecodePrefix, Encode, Parsed, Sealed};
 use crate::error::FormatError;
-use crate::fractal_heap::id::write::HeapId;
 use crate::width::OffsetWidth;
 
 /// The creation order or name hash preceding the heap ID in a dense link index record.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub(crate) enum LinkIndexKey {
+enum LinkIndexKey {
     CreationOrder(u64),
     NameHash(u32),
 }
 
 impl LinkIndexKey {
-    /// Appends the little-endian key followed by the original encoded heap ID.
-    ///
-    /// # Errors
-    ///
-    /// Returns [`FormatError::InvalidBTreeV2Signature`] if `id` is empty or the key and heap ID
-    /// together exceed [`u16::MAX`] bytes, leaving `output` unchanged.
-    pub(crate) fn append_record(
-        self,
-        output: &mut Vec<u8>,
-        id: HeapId<'_>,
-    ) -> Result<(), FormatError> {
-        let record = LinkIndexRecord::from_key(self, id)?;
-        let start = output.len();
-        output.resize(start + record.encoded_len(), 0);
-        record.encode_into(&mut output[start..])?;
-        Ok(())
-    }
-
     const fn encoded_len(self) -> usize {
         match self {
             Self::CreationOrder(_) => LINK_CREATION_ORDER_LEN,
@@ -87,13 +66,6 @@ impl<'a> LinkIndexRecord<'a> {
             key: LinkIndexKey::CreationOrder(creation_order),
             heap_id,
         })
-    }
-
-    pub(crate) fn from_key(key: LinkIndexKey, id: HeapId<'a>) -> Result<Self, FormatError> {
-        match key {
-            LinkIndexKey::CreationOrder(order) => Self::creation_order(order, id.bytes()),
-            LinkIndexKey::NameHash(hash) => Self::name(hash, id.bytes()),
-        }
     }
 }
 
