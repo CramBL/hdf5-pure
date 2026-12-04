@@ -8,8 +8,8 @@ mod allocation;
 mod chunk;
 mod collector;
 mod continuation;
+mod header_message;
 mod prefix;
-mod prepared_record;
 mod record;
 mod splice;
 mod traversal;
@@ -26,7 +26,7 @@ pub use prefix::{
     AttributePhaseChange, OBJECT_HEADER_PREFIX_MAX_LEN, ObjectHeaderPrefix, ObjectTimes,
     ParsedObjectHeaderPrefix,
 };
-pub use prepared_record::{HeaderMessage, HeaderMessageRef, MessageBody, ShareableMessageType};
+pub use header_message::{HeaderMessage, HeaderMessageRef, MessageBody, ShareableMessageType};
 pub use record::{
     MessageRecord, MessageRecordEntry, MessageRecordLayout, MessageRecords, ObjectHeaderGap,
 };
