@@ -157,6 +157,78 @@ fn huge_trackers_require_their_complete_header(#[values(0, 1)] missing: usize) {
 }
 
 #[rstest]
+fn huge_trackers_reject_mismatched_tree_type_or_record_size(
+    #[values(false, true)] filtered: bool,
+    #[values(false, true)] direct: bool,
+) {
+    let fixture = Fixture::new(filtered, direct, 0, 512, EIGHT_WIDTHS);
+    let expected_type = match (filtered, direct) {
+        (false, false) => hdf5_pure_format::__private::BTREE_V2_HUGE_OBJECT,
+        (true, false) => hdf5_pure_format::__private::BTREE_V2_FILTERED_HUGE_OBJECT,
+        (false, true) => hdf5_pure_format::__private::BTREE_V2_HUGE_OBJECT_DIRECT,
+        (true, true) => hdf5_pure_format::__private::BTREE_V2_FILTERED_HUGE_OBJECT_DIRECT,
+    };
+    let wrong_type = if expected_type == hdf5_pure_format::__private::BTREE_V2_HUGE_OBJECT {
+        hdf5_pure_format::__private::BTREE_V2_HUGE_OBJECT_DIRECT
+    } else {
+        hdf5_pure_format::__private::BTREE_V2_HUGE_OBJECT
+    };
+    let required = fixture.record.len();
+
+    let wrong_type_tracker =
+        test_util::btree::v2::Header::new(wrong_type, u16::try_from(required).unwrap(), 512, 1)
+            .build(Widths::EIGHT);
+    let region = FileRegion::new(fixture.layout.tracker_range(), &wrong_type_tracker).unwrap();
+    assert_eq!(
+        fixture.layout.parse_tracker(region).unwrap_err(),
+        FormatError::UnexpectedHugeObjectBTree {
+            tree_type: wrong_type,
+            record_size: required,
+            required,
+        }
+    );
+
+    let wrong_size = required + 1;
+    let wrong_size_tracker = test_util::btree::v2::Header::new(
+        expected_type,
+        u16::try_from(wrong_size).unwrap(),
+        512,
+        1,
+    )
+    .build(Widths::EIGHT);
+    let region = FileRegion::new(fixture.layout.tracker_range(), &wrong_size_tracker).unwrap();
+    assert_eq!(
+        fixture.layout.parse_tracker(region).unwrap_err(),
+        FormatError::UnexpectedHugeObjectBTree {
+            tree_type: expected_type,
+            record_size: wrong_size,
+            required,
+        }
+    );
+
+    let tracker = fixture.tracker();
+    let short_record = &fixture.record[..required - 1];
+    assert_eq!(
+        tracker.parse_record(short_record).unwrap_err(),
+        FormatError::UnexpectedHugeObjectBTree {
+            tree_type: expected_type,
+            record_size: required - 1,
+            required,
+        }
+    );
+    let mut long_record = fixture.record.clone();
+    long_record.push(0);
+    assert_eq!(
+        tracker.parse_record(&long_record).unwrap_err(),
+        FormatError::UnexpectedHugeObjectBTree {
+            tree_type: expected_type,
+            record_size: required + 1,
+            required,
+        }
+    );
+}
+
+#[rstest]
 #[case::short(8)]
 #[case::long(10)]
 fn huge_decoded_payloads_require_the_declared_size(#[case] length: usize) {
