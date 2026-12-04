@@ -8,7 +8,7 @@ use hdf5_pure_format::__private::AttributeInspection;
 use hdf5_pure_format::__private::write::HeaderMessage;
 use hdf5_pure_format::__private::{AttributeContext, BorrowedBody, DecodePrefix};
 use hdf5_pure_format::__private::{
-    DenseAttrBlockKind, DenseAttrFixup, DenseAttrPlan, MessageRecordLayout, write,
+    DenseAttrBlockKind, DenseAttrFixup, DenseAttrPlan, Encode, MessageRecordLayout, write,
 };
 use hdf5_pure_space::__private::{AllocationClass, ReservationRequest};
 
@@ -219,8 +219,15 @@ impl WriteEngine {
             .map(|reservation| base.relative(reservation.range().start()))
             .collect::<Result<Vec<_>, _>>()?;
         let placement = plan.place(&addresses)?;
-        for block in placement.serialize_blocks()? {
-            reservations.write_next(&block?.bytes)?;
+        let mut buffer = Vec::new();
+        for (_, block) in placement.block_encodings()? {
+            if let Some(bytes) = block.borrowed_bytes() {
+                reservations.write_next(bytes)?;
+            } else {
+                buffer.resize(block.encoded_len(), 0);
+                let written = block.encode_into(&mut buffer).map_err(FormatError::from)?;
+                reservations.write_next(&buffer[..written])?;
+            }
         }
         reservations.finish()?;
         Ok(*placement.attribute_info())
