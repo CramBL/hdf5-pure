@@ -13,9 +13,10 @@ use super::data_block::FixedArrayEntryWindow;
 use super::emit;
 use super::framing;
 use super::framing::CHECKSUM_LEN;
+use super::framing::CHECKSUM_LEN_USIZE;
 use super::geometry;
 use super::geometry::Paging;
-use crate::bytes;
+use crate::bytes::UnexpectedEof;
 use crate::checksum;
 use crate::checksum::JenkinsLookup3;
 use crate::chunk_record;
@@ -231,6 +232,62 @@ impl FixedArrayPageRef {
         write(&checksum.finish()?.to_le_bytes())
     }
 
+    /// Prepares a bounded encoder for a page of unallocated elements and its trailing checksum.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`FormatError::ValueTooLargeForPlatform`] if the page length exceeds
+    /// [`usize::MAX`], or [`FormatError::InvalidFixedArrayGeometry`] if the page is shorter than
+    /// its checksum.
+    pub fn empty_encoding(&self) -> Result<FixedArrayPageEncoding<'static>, FormatError> {
+        let length = self.range.length().to_usize()?;
+        length
+            .checked_sub(CHECKSUM_LEN_USIZE)
+            .ok_or(FormatError::InvalidFixedArrayGeometry)?;
+        Ok(FixedArrayPageEncoding {
+            encoding: self.encoding,
+            elements: PageElements::Empty,
+            length,
+        })
+    }
+
+    /// Prepares a bounded encoder for a complete page of optional chunk records and its trailing
+    /// checksum.
+    ///
+    /// `None` encodes the undefined address and, for filtered entries, zero size and filter mask.
+    /// Unfiltered entries omit size and filter mask. The caller publishes the page before setting
+    /// its initialization bit.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`FormatError::InvalidFixedArrayGeometry`] if the page geometry is invalid,
+    /// [`FormatError::FixedArrayEntryCount`] if the record count differs from the page's slot
+    /// count, [`FormatError::DefinedAddressIsUndefined`] if a chunk address equals the undefined
+    /// marker, [`FormatError::AddressTooLarge`] if a chunk address exceeds the offset width, or
+    /// [`FormatError::LengthTooLarge`] if a filtered chunk's stored size exceeds its field width.
+    /// Returns [`FormatError::ValueTooLargeForPlatform`] if the page length exceeds
+    /// [`usize::MAX`].
+    pub fn records_encoding<'a>(
+        &self,
+        records: &'a [Option<ChunkRecord>],
+    ) -> Result<FixedArrayPageEncoding<'a>, FormatError> {
+        let slots = self.slots()?;
+        let expected = slots.end - slots.start;
+        let actual = records.len().to_u64();
+        if actual != expected {
+            return Err(FormatError::FixedArrayEntryCount { expected, actual });
+        }
+        for record in records.iter().flatten() {
+            self.encoding.require_record_fits(record)?;
+        }
+        let length = self.range.length().to_usize()?;
+        Ok(FixedArrayPageEncoding {
+            encoding: self.encoding,
+            elements: PageElements::Records(records),
+            length,
+        })
+    }
+
     /// Encodes unallocated elements and their checksum into `output`.
     ///
     /// Returns the encoded page length, preserving trailing bytes. The caller sets the page's
@@ -243,23 +300,7 @@ impl FixedArrayPageRef {
     /// [`FormatError::ValueTooLargeForPlatform`] if the page length exceeds [`usize::MAX`].
     /// Preserves `output` on error.
     pub fn encode_empty(&self, output: &mut [u8]) -> Result<usize, FormatError> {
-        let Self {
-            range,
-            first_slot: _,
-            encoding,
-        } = *self;
-        let length = range.length().to_usize()?;
-        bytes::ensure_len(output, 0, length)?;
-        let body = length
-            .checked_sub(CHECKSUM_LEN.to_usize()?)
-            .ok_or(FormatError::InvalidFixedArrayGeometry)?;
-        let element = encoding.prepare(ChunkElement::Unallocated)?;
-        for field in output[..body].chunks_exact_mut(element.encoded_len()) {
-            element.encode_into(field)?;
-        }
-        let checksum = checksum::jenkins_lookup3(&output[..body]);
-        output[body..length].copy_from_slice(&checksum.to_le_bytes());
-        Ok(length)
+        Ok(self.empty_encoding()?.encode_into(output)?)
     }
 
     /// Returns at most `maximum` entries beginning at the array-wide slot `first`.
@@ -395,6 +436,77 @@ impl<'a> DecodeFrame<'a> for FixedArrayPage<'a> {
 }
 
 impl Sealed for FixedArrayPage<'_> {}
+
+/// A Fixed Array data-block page prepared for bounded encoding.
+///
+/// Created by [`FixedArrayPageRef::empty_encoding`] or [`FixedArrayPageRef::records_encoding`].
+/// Its [`Encode`] implementation writes the page's elements and its trailing Jenkins lookup3
+/// checksum regardless of the `checksum` feature.
+///
+/// The page layout of a version 0 array is defined in "The Fixed Array Index" of the [format
+/// specification, version 4.0][spec].
+///
+/// [spec]: https://support.hdfgroup.org/documentation/hdf5/latest/_f_m_t4.html#subsec_fmt4_appendixc_fixedarr
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct FixedArrayPageEncoding<'a> {
+    encoding: ChunkElementEncoding,
+    elements: PageElements<'a>,
+    length: usize,
+}
+
+impl Encode for FixedArrayPageEncoding<'_> {
+    type Error = UnexpectedEof;
+
+    /// Returns the exact encoded length of the page in bytes, including its checksum.
+    fn encoded_len(&self) -> usize {
+        self.length
+    }
+
+    /// Writes the page elements and their trailing checksum at the start of `output`, returning
+    /// the byte count.
+    ///
+    /// Preserves any bytes in `output` after the page.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`UnexpectedEof`] if `output` is shorter than [`Self::encoded_len`], leaving
+    /// `output` unchanged.
+    fn encode_into(&self, output: &mut [u8]) -> Result<usize, Self::Error> {
+        let Self {
+            encoding,
+            elements,
+            length,
+        } = *self;
+        let available = output.len();
+        let frame = output
+            .get_mut(..length)
+            .ok_or_else(|| UnexpectedEof::new(length, available))?;
+        let (body, checksum_field) = frame.split_at_mut(length - CHECKSUM_LEN_USIZE);
+        let stride = encoding.element_size();
+        match elements {
+            PageElements::Empty => {
+                for field in body.chunks_exact_mut(stride) {
+                    encoding.write_checked_element(field, ChunkElement::Unallocated);
+                }
+            }
+            PageElements::Records(records) => {
+                for (field, &record) in body.chunks_exact_mut(stride).zip(records) {
+                    encoding.write_checked_element(field, ChunkElement::from_record(record));
+                }
+            }
+        }
+        checksum_field.copy_from_slice(&checksum::jenkins_lookup3(body).to_le_bytes());
+        Ok(length)
+    }
+}
+
+impl Sealed for FixedArrayPageEncoding<'_> {}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+enum PageElements<'a> {
+    Empty,
+    Records(&'a [Option<ChunkRecord>]),
+}
 
 /// A data block with the page geometry derived from its header.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
