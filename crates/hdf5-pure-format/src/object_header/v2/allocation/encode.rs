@@ -6,7 +6,7 @@ use crate::convert::Narrow;
 use crate::message_flags::MessageFlags;
 use crate::message_type::MessageType;
 use crate::object_header::v2::continuation::OCHK_SIGNATURE;
-use crate::object_header::v2::prepared_record::RecordPrefix;
+use crate::object_header::v2::header_message::RecordPrefix;
 use crate::object_header::v2::{CHECKSUM_LEN, MessageRecordLayout, ObjectHeaderPrefix};
 use crate::width::{FormatWidths, UintWidth};
 

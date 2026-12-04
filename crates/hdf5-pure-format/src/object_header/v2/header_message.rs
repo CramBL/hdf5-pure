@@ -602,5 +602,5 @@ fn finish_append(
 }
 
 #[cfg(test)]
-#[path = "tests/prepared_record.rs"]
+#[path = "tests/header_message.rs"]
 mod tests;

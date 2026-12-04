@@ -63,7 +63,7 @@ and [TESTING.md][testing].
 [codec]: src/codec.rs
 [source]: src/metadata_source.rs
 [private]: src/__private/mod.rs
-[message-body]: src/object_header/v2/prepared_record.rs
+[message-body]: src/object_header/v2/header_message.rs
 [architecture]: ../../ARCHITECTURE.md
 [style]: ../../CODE_STYLE.md
 [testing]: ../../TESTING.md
