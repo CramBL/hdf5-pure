@@ -845,11 +845,7 @@ impl WriteEngine {
                 let splice = region.splice_first(MessageType::DATA_LAYOUT)?.ok_or(
                     Error::EditUnsupported("contiguous dataset header has no data layout"),
                 )?;
-                let region = region.with_bytes(splice.replace_typed_record(
-                    splice.record().flags(),
-                    splice.record().creation_index().unwrap_or(0),
-                    layout,
-                )?);
+                let region = region.with_bytes(splice.replace_typed_body(layout)?);
                 let oh = super::object_header::build_v2_object_header(&region)?;
                 self.place_object_header(&oh)
             }

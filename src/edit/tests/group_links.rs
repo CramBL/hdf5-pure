@@ -987,7 +987,7 @@ fn track_dense_root(path: &Path, indexed: bool) {
         .splice_first(MessageType::LINK_INFO)
         .unwrap()
         .unwrap();
-    let region = region.with_bytes(splice.replace_body(&image.info.to_bytes()).unwrap());
+    let region = region.with_bytes(splice.replace_typed_body(image.info).unwrap());
     let header = crate::edit::object_header::build_v2_object_header(&region).unwrap();
     superblock.root_group_address = StoredAddress::new(u64::try_from(bytes.len()).unwrap());
     bytes.extend_from_slice(&header);

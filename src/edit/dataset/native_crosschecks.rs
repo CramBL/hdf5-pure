@@ -252,7 +252,7 @@ fn append_native_dataset(widths: FormatWidths, index_case: IndexCase, filtered: 
         root.splice_first(MessageType::LINK)
             .unwrap()
             .unwrap()
-            .replace_body(&link.serialize(widths.offsets).unwrap())
+            .replace_typed_body(link.prepare(widths.offsets).unwrap())
             .unwrap(),
     );
     let header = object_header::build_v2_object_header(&root).unwrap();

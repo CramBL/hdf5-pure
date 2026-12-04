@@ -9,6 +9,7 @@ use std::collections::BTreeMap;
 use hdf5_pure_core::__private::ByteLength;
 use hdf5_pure_core::__private::FileRange;
 use hdf5_pure_core::PhysicalAddress;
+use hdf5_pure_format::__private::Encode;
 use hdf5_pure_format::__private::ObjectHeaderAllocation;
 use hdf5_pure_format::__private::write;
 use hdf5_pure_space::__private as free_space;
@@ -1074,8 +1075,8 @@ impl WriteEngine {
             base,
             self.context.widths(),
         )?;
-        let prepared = object_header::PreparedHeader::new(&predecessor.rewrite(&placeholder)?)?;
-        let geometry = prepared.geometry()?;
+        let header = object_header::NormalizedHeader::new(&predecessor.rewrite(&placeholder)?)?;
+        let geometry = header.geometry()?;
 
         let current_eoa = self.end_of_allocation()?;
         let Some(plan) = paged_persistence::PagedPersistencePlan::new(
@@ -1120,7 +1121,7 @@ impl WriteEngine {
                 final_eoa,
             )
         };
-        let final_header = object_header::PreparedHeader::new(&predecessor.rewrite(&info)?)?;
+        let final_header = object_header::NormalizedHeader::new(&predecessor.rewrite(&info)?)?;
         let final_geometry = final_header.geometry()?;
         let ext_oh = final_geometry
             .into_placed_allocation(extension.iter().map(|allocation| allocation.range()))?;
@@ -1208,7 +1209,8 @@ impl WriteEngine {
             .collect::<Vec<_>>();
         blocks.sort_unstable_by_key(|(address, _)| *address);
         let mut blocks = blocks.into_iter().peekable();
-        let mut extension = extension.encode_chunks().peekable();
+        let mut extension = extension.chunk_encodings().peekable();
+        let mut chunk_buffer = Vec::new();
         let mut cursor = reservation.start();
         loop {
             let next_extension = extension.peek().map(|(address, _)| *address);
@@ -1229,11 +1231,15 @@ impl WriteEngine {
                 )?)?;
             }
             if next_extension == Some(address) {
-                let (address, bytes) = extension.next().ok_or_else(|| {
+                let (address, encoding) = extension.next().ok_or_else(|| {
                     FormatError::Internal("a PAGE extension chunk is missing".into())
                 })?;
-                self.write_tail_block(reservation, address, &bytes)?;
-                cursor = address.checked_add(bytes.len() as u64)?;
+                chunk_buffer.resize(encoding.encoded_len(), 0);
+                encoding
+                    .encode_into(&mut chunk_buffer)
+                    .map_err(FormatError::from)?;
+                self.write_tail_block(reservation, address, &chunk_buffer)?;
+                cursor = address.checked_add(chunk_buffer.len() as u64)?;
             } else {
                 let (address, bytes) = blocks.next().ok_or_else(|| {
                     FormatError::Internal("a PAGE manager block is missing".into())

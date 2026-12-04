@@ -146,12 +146,12 @@ impl<'a, S: Source + ?Sized> ExtensionReconstruction<'a, S> {
 }
 
 /// Owned normalized records, their file widths, and a stamped prefix for allocation planning.
-pub(super) struct PreparedHeader {
+pub(super) struct NormalizedHeader {
     prefix: ObjectHeaderPrefix,
     records: OhRegion,
 }
 
-impl PreparedHeader {
+impl NormalizedHeader {
     /// Normalizes attribute information and stamps existing modification and change times.
     ///
     /// Preserves the region's file widths for allocation sizing and serialization.
@@ -249,11 +249,7 @@ pub(super) fn rebuild_compact_layout_region(
         ));
     };
     let layout = write::DataLayout::compact(LayoutVersion::try_from(version)?, raw)?;
-    Ok(region.with_bytes(splice.replace_typed_record(
-        splice.record().flags(),
-        splice.record().creation_index().unwrap_or(0),
-        layout,
-    )?))
+    Ok(region.with_bytes(splice.replace_typed_body(layout)?))
 }
 
 /// Replaces every File Space Info body with a persistent version 1 encoding of `info`.
@@ -414,25 +410,28 @@ impl<'a> HeaderRewrite<'a> {
     /// Returns [`Error::Format`] if `body` exceeds the message size limit.
     fn replace_bodies<B: MessageBody>(&self, body: &B) -> Result<Option<OhRegion>, Error> {
         let region = self.region;
+        let layout = region.layout();
         let mut out = Vec::with_capacity(region.len());
         let mut msg_start = 0;
         let mut replaced = false;
-        while let Some((record_type, _, body_end)) = region.next_message(msg_start)? {
-            let bytes = &region[msg_start..body_end];
-            if record_type == B::MESSAGE_TYPE {
-                let splice = RecordSplice::first(region.layout(), bytes, B::MESSAGE_TYPE)
-                    .map_err(record_error)?
-                    .ok_or_else(|| {
-                        Error::Format(FormatError::Internal(
-                            "a parsed message record is absent from its source region".into(),
-                        ))
-                    })?;
-                splice.replace_typed_body_into(&mut out, body)?;
+        while let Some(record) = layout
+            .next_message(region, msg_start)
+            .map_err(record_error)?
+        {
+            let range = record.range();
+            if record.msg_type() == B::MESSAGE_TYPE {
+                HeaderMessage::new(
+                    layout,
+                    record.flags(),
+                    record.creation_index().unwrap_or(0),
+                    body,
+                )?
+                .append_to(&mut out)?;
                 replaced = true;
             } else {
-                out.extend_from_slice(bytes);
+                out.extend_from_slice(&region[range.clone()]);
             }
-            msg_start = body_end;
+            msg_start = range.end;
         }
         out.extend_from_slice(&region[msg_start..]);
         Ok(replaced.then(|| region.with_bytes(out)))
@@ -1211,8 +1210,8 @@ mod tests {
         assert_eq!(&rewritten[..], &region_bytes(&body));
 
         let allocation = Extent::new(StoredAddress::new(1_024), ByteLength::new(131_123)).unwrap();
-        let prepared = PreparedHeader::new(&rewritten).unwrap();
-        let encoded = prepared
+        let header = NormalizedHeader::new(&rewritten).unwrap();
+        let encoded = header
             .geometry()
             .unwrap()
             .into_allocation(allocation.start(), allocation.len().get())
@@ -1283,8 +1282,8 @@ mod tests {
             crate::file_writer::WIDTHS,
         )
         .unwrap();
-        let prepared = PreparedHeader::new(&region).unwrap();
-        let bytes = prepared
+        let header = NormalizedHeader::new(&region).unwrap();
+        let bytes = header
             .geometry()
             .unwrap()
             .into_allocation(StoredAddress::ZERO, 8_192)

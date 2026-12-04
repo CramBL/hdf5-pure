@@ -795,9 +795,7 @@ impl OhRegion {
             )
             .into());
         }
-        let mut bytes = Vec::new();
-        splice.replace_typed_body_into(&mut bytes, info)?;
-        *self = self.with_bytes(bytes);
+        *self = self.with_bytes(splice.replace_typed_body(info)?);
         Ok(())
     }
 }
