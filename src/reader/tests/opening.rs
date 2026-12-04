@@ -10,6 +10,8 @@ use std::sync::Arc;
 use std::sync::atomic::AtomicU64;
 use std::sync::atomic::Ordering;
 
+#[cfg(any(target_arch = "x86_64", target_arch = "aarch64"))]
+use hdf5_pure_format::__private::DecodePrefix;
 use hdf5_pure_format::__private::SohmIndexKind;
 use hdf5_pure_format::__private::write;
 
@@ -436,9 +438,9 @@ impl PreviousOpening {
                 .messages
                 .iter()
                 .find(|message| message.msg_type == MessageType::SHARED_MESSAGE_TABLE)?;
-            let message =
-                SharedMessageTableMessage::parse_with_offset_width(&body.data, file.widths.offsets)
-                    .ok()?;
+            let message = SharedMessageTableMessage::decode_prefix(&body.data, file.widths.offsets)
+                .ok()?
+                .into_value();
             file.with_opened_source(|source| {
                 OpeningMetadata::from_message(source, Ok(Some(message)), file.widths).into_table()
             })
