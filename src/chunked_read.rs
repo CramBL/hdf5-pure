@@ -12,6 +12,7 @@ use alloc::{borrow::Cow, format, vec, vec::Vec};
 #[cfg(feature = "std")]
 use std::borrow::Cow;
 
+use alloc::boxed::Box;
 use alloc::sync::Arc;
 
 use core::mem::MaybeUninit;
@@ -52,7 +53,7 @@ use crate::chunk_grid::ChunkGrid;
 use crate::chunk_grid::ChunkGridSlot;
 use crate::chunk_grid::GridOrder;
 use crate::chunk_span::ChunkSpanReader;
-use crate::chunk_window::ChunkWindow;
+use crate::chunk_window::{ChunkWindow, ChunkWindowError};
 use crate::convert::Narrow;
 #[cfg(any(feature = "std", test))]
 use crate::data_layout::DataLayout;
@@ -490,10 +491,10 @@ pub fn collect_chunk_info_from_source<S: StoredRead + ?Sized>(
 ///
 /// Key `i` of an internal node is the offset of the first chunk under child `i`, so child `i`
 /// holds the chunks from key `i` up to key `i + 1`, and the last child up to the bound its own
-/// node was reached with. The descent reads only the children whose range meets `window`, where
-/// [`collect_chunk_info_from_source`] reads every node. Leaves are kept whole, so the result may
-/// hold chunks outside `window`, which [`ParsedChunkIndex::select`] clips. `ndims` is the dataset
-/// rank plus one. The node and its keys are defined in "Version 1 B-trees" of the [format
+/// node was reached with. The descent reads only the children whose range intersects `window`,
+/// where [`collect_chunk_info_from_source`] reads every node. Leaves are kept whole, so the result
+/// may hold chunks outside `window`, which [`ParsedChunkIndex::select`] clips. `ndims` is the
+/// dataset rank plus one. The node and its keys are defined in "Version 1 B-trees" of the [format
 /// specification, version 4.0][spec].
 ///
 /// `H5B_find` in libhdf5 descends the same keys to find one chunk.
@@ -513,67 +514,110 @@ pub(crate) fn collect_chunk_info_in_window_from_source<S: StoredRead + ?Sized>(
     window: &ChunkWindow,
 ) -> Result<Vec<ChunkInfo>, FormatError> {
     let metadata = StoredMetadata(source);
-    collect_pruned_chunk_tree(
-        |address| {
-            BTreeV1ChunkNodeBytes::read_from_source_with_offset_width(
-                &metadata,
-                address.get(),
-                offset_width,
-                ndims,
-            )
-            .map(ChunkNodeBytes::Source)
-        },
-        |_, node, chunks| {
-            if let CheckedChunkNode::Leaf(node) = node {
-                ChunkInfo::append_leaf_chunks(chunks, *node)?;
+    let mut visits =
+        V1TreeVisitState::with_root_state(btree_address, RangeEnd::default(), offset_width);
+    let mut chunks = Vec::new();
+    let mut prev_key = Vec::with_capacity(ndims);
+    let mut curr_key = Vec::with_capacity(ndims);
+    while let Some(admitted) = visits.next()? {
+        let (admitted, end) = admitted.into_parts();
+        let address = admitted.address();
+        let bytes = BTreeV1ChunkNodeBytes::read_from_source_with_offset_width(
+            &metadata,
+            address.get(),
+            offset_width,
+            ndims,
+        )?;
+        match CheckedChunkNode::parse(bytes.node(), admitted)? {
+            CheckedChunkNode::Leaf(node) => ChunkInfo::append_leaf_chunks(&mut chunks, node)?,
+            CheckedChunkNode::Internal { level, node } => {
+                let children =
+                    children_in_window(address, &node, end, window, &mut prev_key, &mut curr_key);
+                visits.push_children_with(level, children)?;
             }
-            Ok(())
-        },
-        |address, node, end| children_in_window(address, node, end, window),
-        RangeEnd::default(),
-        offset_width,
-        btree_address,
-    )
+        }
+    }
+    Ok(chunks)
 }
 
 /// The key that ends a range of chunk offsets in a version 1 B-tree, absent for a range without
 /// an end (the root's, and the last child's of every node on its right edge).
 #[derive(Debug, Default)]
-struct RangeEnd(Option<Vec<u64>>);
+struct RangeEnd(Option<Box<[u64]>>);
 
-/// Returns the children of the internal `node` at `address` whose key ranges can hold a chunk in
+impl RangeEnd {
+    fn as_deref(&self) -> Option<&[u64]> {
+        self.0.as_deref()
+    }
+}
+
+/// Streams the children of the internal `node` at `address` whose key ranges can hold a chunk in
 /// `window`, each with the key that ends its range: the next child's key, or `end`, the end of
 /// the node's own range, for the last child.
 ///
+/// Reuses `prev_key` and `curr_key` across entries so pruned children allocate nothing.
+///
 /// # Errors
 ///
-/// Returns [`FormatError::BTreeV1ChunkKeyOrder`] if the keys decrease, and the entry-decoding
+/// Yields [`FormatError::BTreeV1ChunkKeyOrder`] if the keys decrease, and the entry-decoding
 /// errors of [`BTreeV1ChunkNode::entries`].
-fn children_in_window(
+fn children_in_window<'a>(
     address: StoredAddress,
-    node: BTreeV1ChunkNode<'_>,
+    node: &'a BTreeV1ChunkNode<'a>,
     end: RangeEnd,
-    window: &ChunkWindow,
-) -> Result<Vec<(StoredAddress, RangeEnd)>, FormatError> {
-    let entries = node
-        .entries()
-        .map(|entry| entry.map(|(key, child)| (key.offsets().collect::<Vec<_>>(), child)))
-        .collect::<Result<Vec<_>, _>>()?;
-    if entries.windows(2).any(|pair| pair[0].0 > pair[1].0) {
-        return Err(FormatError::BTreeV1ChunkKeyOrder {
-            address: address.get(),
-        });
-    }
-    Ok(entries
-        .iter()
-        .enumerate()
-        .filter_map(|(i, (lower, child))| {
-            let next = entries.get(i + 1).map(|(key, _)| key.as_slice());
-            let child_end = next.or(end.0.as_deref());
-            let kept = window.meets(lower, child_end);
-            kept.then(|| (*child, RangeEnd(child_end.map(<[u64]>::to_vec))))
-        })
-        .collect())
+    window: &'a ChunkWindow,
+    prev_key: &'a mut Vec<u64>,
+    curr_key: &'a mut Vec<u64>,
+) -> impl Iterator<Item = Result<(StoredAddress, RangeEnd), FormatError>> + 'a {
+    let mut entries = node.entries();
+    let mut prev_child: Option<StoredAddress> = None;
+    let mut end = Some(end);
+    let mut done = false;
+
+    core::iter::from_fn(move || {
+        if done {
+            return None;
+        }
+        loop {
+            match entries.next() {
+                Some(Err(err)) => {
+                    done = true;
+                    return Some(Err(err));
+                }
+                Some(Ok((key, child))) => {
+                    curr_key.clear();
+                    curr_key.extend(key.offsets());
+                    let Some(previous) = prev_child else {
+                        core::mem::swap(prev_key, curr_key);
+                        prev_child = Some(child);
+                        continue;
+                    };
+                    if prev_key.as_slice() > curr_key.as_slice() {
+                        done = true;
+                        return Some(Err(FormatError::BTreeV1ChunkKeyOrder {
+                            address: address.get(),
+                        }));
+                    }
+                    let kept = window.intersects_key_range(prev_key, Some(curr_key));
+                    let child_end = kept.then(|| RangeEnd(Some(curr_key.as_slice().into())));
+                    core::mem::swap(prev_key, curr_key);
+                    prev_child = Some(child);
+                    if let Some(child_end) = child_end {
+                        return Some(Ok((previous, child_end)));
+                    }
+                }
+                None => {
+                    done = true;
+                    let last = prev_child?;
+                    let trailing = end.take()?;
+                    if window.intersects_key_range(prev_key, trailing.as_deref()) {
+                        return Some(Ok((last, trailing)));
+                    }
+                    return None;
+                }
+            }
+        }
+    })
 }
 
 fn collect_chunk_records<'a>(
@@ -602,67 +646,24 @@ fn collect_chunk_records<'a>(
 ///
 /// Returns admission, node-reading, level-checking, or consumer errors.
 fn collect_chunk_tree<'a, T>(
-    read: impl FnMut(StoredAddress) -> Result<ChunkNodeBytes<'a>, FormatError>,
-    consume: impl FnMut(StoredAddress, &CheckedChunkNode<'_>, &mut Vec<T>) -> Result<(), FormatError>,
-    width: OffsetWidth,
-    root: StoredAddress,
-) -> Result<Vec<T>, FormatError> {
-    collect_pruned_chunk_tree(
-        read,
-        consume,
-        |_, node, ()| {
-            node.children()
-                .map(|child| child.map(|address| (address, ())))
-                .collect()
-        },
-        (),
-        width,
-        root,
-    )
-}
-
-/// Collects results from an admitted traversal that queues only the children `select` returns.
-///
-/// Each child comes with a value that `select` receives when the child is visited, and the root
-/// is visited with `root_value`. Calls `consume` for every decoded node before selecting its
-/// children.
-///
-/// # Errors
-///
-/// Returns admission, node-reading, level-checking, selection, or consumer errors.
-fn collect_pruned_chunk_tree<'a, T, V>(
     mut read: impl FnMut(StoredAddress) -> Result<ChunkNodeBytes<'a>, FormatError>,
     mut consume: impl FnMut(
         StoredAddress,
         &CheckedChunkNode<'_>,
         &mut Vec<T>,
     ) -> Result<(), FormatError>,
-    mut select: impl FnMut(
-        StoredAddress,
-        BTreeV1ChunkNode<'_>,
-        V,
-    ) -> Result<Vec<(StoredAddress, V)>, FormatError>,
-    root_value: V,
     width: OffsetWidth,
     root: StoredAddress,
 ) -> Result<Vec<T>, FormatError> {
     let mut visits = V1TreeVisitState::new(root, width);
-    // The value of each pending node, pushed and popped in step with `visits`.
-    let mut values = vec![root_value];
     let mut result = Vec::new();
     while let Some(admitted) = visits.next()? {
-        let value = values
-            .pop()
-            .ok_or_else(|| FormatError::Internal("a queued chunk node has no value".into()))?;
         let address = admitted.address();
         let bytes = read(address)?;
         let node = CheckedChunkNode::parse(bytes.node(), admitted)?;
         consume(address, &node, &mut result)?;
         if let CheckedChunkNode::Internal { level, node } = node {
-            let children = select(address, node, value)?;
-            visits.push_children(level, children.iter().map(|(child, _)| Ok(*child)))?;
-            // `push_children` reverses its children so that the first is visited first.
-            values.extend(children.into_iter().rev().map(|(_, value)| value));
+            visits.push_children(level, node.children())?;
         }
     }
     Ok(result)
@@ -1022,7 +1023,7 @@ pub(crate) fn read_chunked_region_from_source(
     cache: &ChunkCache,
     pass: CachePass,
 ) -> Result<Vec<u8>, FormatError> {
-    ChunkRead::new(region.spec(), widths, cache, pass).read_region(source, region)
+    ChunkRead::new(region.spec(), widths, cache, pass).read_one_shot(source, region)
 }
 
 /// A chunked dataset reader with one parsed index shared across its row windows.
@@ -1071,10 +1072,26 @@ impl<'spec, 'cache> ChunkRead<'spec, 'cache> {
         count: u64,
     ) -> Result<Vec<u8>, FormatError> {
         let region = ReadRegion::rows(self.spec, start, count)?;
-        self.read_region(source, &region)
+        self.read_region(source, &region, IndexMode::RetainFull)
     }
 
-    /// Reads a region using this reader's parsed chunk index.
+    /// Reads a single region, pruning a version 1 B-tree when index caching is disabled and the
+    /// selection does not span the whole dataset.
+    fn read_one_shot(
+        &mut self,
+        source: &(impl StoredRead + ?Sized),
+        region: &ReadRegion<'_>,
+    ) -> Result<Vec<u8>, FormatError> {
+        let mode = if region.is_whole() {
+            IndexMode::RetainFull
+        } else {
+            IndexMode::PruneBTreeV1
+        };
+        self.read_region(source, region, mode)
+    }
+
+    /// Reads a region using this reader's parsed chunk index, or a pruned version 1 B-tree
+    /// descent when `mode` is [`IndexMode::PruneBTreeV1`] and index caching is disabled.
     ///
     /// # Errors
     ///
@@ -1090,6 +1107,7 @@ impl<'spec, 'cache> ChunkRead<'spec, 'cache> {
         &mut self,
         source: &(impl StoredRead + ?Sized),
         region: &ReadRegion<'_>,
+        mode: IndexMode,
     ) -> Result<Vec<u8>, FormatError> {
         let Self {
             spec,
@@ -1125,21 +1143,33 @@ impl<'spec, 'cache> ChunkRead<'spec, 'cache> {
             return fill.buffer(region.byte_len());
         }
         let chunk_dims_u64 = chunk_dims;
-        // Without index caching, a version 1 B-tree is descended to the region's chunks on each
-        // read instead of walked whole: the whole tree is spread through the file where chunks
-        // are many and small. With caching, the whole index is parsed once and retained. The
-        // pruned index lists only this region's chunks, so this reader does not retain it.
-        let window = match index {
+        // Without index caching, a one-shot sub-region read on a version 1 B-tree descends only
+        // the intersecting branches instead of walking the whole tree. With index caching, the
+        // full index is parsed once and retained in `ChunkCache` so repeated region reads make no
+        // further index reads. Multi-window sweeps (`read_rows`) and whole-dataset reads always
+        // load the full index once and retain it for the sweep.
+        let pruned_root = match index {
             ChunkIndexLayout::BTreeV1 {
                 address: Some(root),
-            } if parsed_index.is_none() && !cache.retains_index() => {
-                let axes = region.axes().map(|axis| (axis.start(), axis.end()));
-                ChunkWindow::new(axes, chunk_dims_u64).map(|window| (root, window))
+            } if mode == IndexMode::PruneBTreeV1
+                && parsed_index.is_none()
+                && !cache.retains_index() =>
+            {
+                Some(root)
             }
             _ => None,
         };
         let windowed;
-        let parsed_index: &ParsedChunkIndex = if let Some((root, window)) = window {
+        let parsed_index: &ParsedChunkIndex = if let Some(root) = pruned_root {
+            let window =
+                ChunkWindow::from_region(region, chunk_dims_u64).map_err(|err| match err {
+                    ChunkWindowError::ZeroChunkDim { .. } => {
+                        FormatError::InvalidChunkGeometry("chunk dimensions must all be non-zero")
+                    }
+                    ChunkWindowError::EmptyRegion | ChunkWindowError::RankMismatch { .. } => {
+                        FormatError::Internal(format!("unexpected chunk window error: {err:?}"))
+                    }
+                })?;
             windowed = ParsedChunkIndex::new(
                 collect_chunk_info_in_window_from_source(
                     source,
@@ -1214,6 +1244,16 @@ impl<'spec, 'cache> ChunkRead<'spec, 'cache> {
 
         assembly.finish()
     }
+}
+
+/// How [`ChunkRead::read_region`] loads a chunk index when none is already held.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+enum IndexMode {
+    /// Descend only the intersecting branches of a version 1 B-tree without retaining a full
+    /// index.
+    PruneBTreeV1,
+    /// Load and retain the full chunk index for reuse across windows or subsequent reads.
+    RetainFull,
 }
 
 /// Output for a chunk selection, completed in descriptor order.
@@ -5068,7 +5108,7 @@ mod tests {
             if y0 >= y1 || x0 >= x1 || y1 > 24 || x1 > 20 {
                 continue;
             }
-            let window = ChunkWindow::new([(y0, y1), (x0, x1)], &[2, 2]).unwrap();
+            let window = ChunkWindow::from_bounds(&[(y0, y1), (x0, x1)], &[2, 2]).unwrap();
             let found = collect_chunk_info_in_window_from_source(
                 &source::zero_base_source(&bytes),
                 root,
@@ -5108,16 +5148,52 @@ mod tests {
         };
         let (all, whole_walk) = read(None);
         // One chunk: the root, one level-1 node and one leaf.
-        let one = ChunkWindow::new([(10, 11), (6, 7)], &[2, 2]);
+        let one = ChunkWindow::from_bounds(&[(10, 11), (6, 7)], &[2, 2]).ok();
         let (found, one_walk) = read(one);
         assert_eq!((all, found), (120, 4), "one leaf of four chunks");
         assert!(
             one_walk * 10 < whole_walk,
             "{one_walk} of {whole_walk} bytes"
         );
+        // Same chunk queried with unaligned region end (`11..12, 7..8`): must visit the exact
+        // same single leaf (4 chunks), not leaf 14 (8 chunks).
+        let unaligned = ChunkWindow::from_bounds(&[(11, 12), (7, 8)], &[2, 2]).ok();
+        assert_eq!(read(unaligned), (4, one_walk));
         // A window over the whole dataset reads every node, as the whole walk does.
-        let every = ChunkWindow::new([(0, 24), (0, 20)], &[2, 2]);
+        let every = ChunkWindow::from_bounds(&[(0, 24), (0, 20)], &[2, 2]).ok();
         assert_eq!(read(every), (120, whole_walk));
+    }
+
+    #[test]
+    fn row_sweep_loads_btree_v1_index_only_once_without_index_cache() {
+        let (file, layout, dataspace) = indexed_grid_file(GridIndex::BTreeV1);
+        let datatype = make_f32_type();
+        let spec = RawReadSpec::plain(&layout, &dataspace, &datatype);
+        let cache = ChunkCache::with_config(ChunkCacheConfig::disabled());
+        let pass = cache.begin_pass();
+        let mut reader = ChunkRead::new(spec, FORMAT_WIDTHS, &cache, pass);
+
+        let counting_first = CountingSource::from_bytes(file.clone());
+        let first = reader
+            .read_rows(&source::zero_base_source(&counting_first), 0, 2)
+            .unwrap();
+        assert_eq!(first, grid_bytes(0..2, 0..5));
+        let first_bytes = counting_first.bytes_read.get();
+
+        // Subsequent row windows reuse `ChunkRead`'s parsed index and read only chunk payloads,
+        // never re-reading the B-tree root at offset 0.
+        let counting_second = CountingSource::from_bytes(file);
+        let second = reader
+            .read_rows(&source::zero_base_source(&counting_second), 2, 2)
+            .unwrap();
+        assert_eq!(second, grid_bytes(2..4, 0..5));
+        assert!(
+            counting_second.bytes_read.get() < first_bytes,
+            "second row window should not re-read the B-tree ({} vs {})",
+            counting_second.bytes_read.get(),
+            first_bytes
+        );
+        assert!(!cache.stats().index_loaded());
     }
 
     #[test]
@@ -5132,7 +5208,7 @@ mod tests {
         let node = btree_v1::node(btree_v1::NodeType::CHUNK, 2, &keys, &addresses, WIDTHS);
         let at = usize::try_from(root.get()).unwrap();
         file[at..at + node.len()].copy_from_slice(&node);
-        let window = ChunkWindow::new([(0, 24), (0, 20)], &[2, 2]).unwrap();
+        let window = ChunkWindow::from_bounds(&[(0, 24), (0, 20)], &[2, 2]).unwrap();
         let err = collect_chunk_info_in_window_from_source(
             &source::zero_base_source(&BytesSource::new(&file)),
             root,
