@@ -9,7 +9,7 @@ use hdf5_pure_format::__private::DataLayoutInspection;
 use hdf5_pure_format::__private::OwnedLink;
 use hdf5_pure_format::__private::OwnedLinkTarget;
 use hdf5_pure_format::__private::read;
-use hdf5_pure_format::__private::{AttributeContext, DecodePrefix};
+use hdf5_pure_format::__private::{AttributeContext, DecodeFrame, DecodePrefix};
 use hdf5_pure_space::__private::AllocationClass;
 
 use crate::access_mode::AccessMode;
@@ -235,13 +235,14 @@ impl WriteEngine {
                 }
                 MessageType::LINK => {
                     has_links = true;
-                    let link = OwnedLink::parse(&region[body..body_end], widths.offsets)
+                    let link = OwnedLink::decode_frame(&region[body..body_end], widths.offsets)
                         .map_err(group_links::storage_error)?;
                     if let OwnedLinkTarget::Hard {
                         object_header_address,
                     } = *link.target()
                     {
-                        // `OwnedLink::parse` rejects trailing bytes, so the address ends the body.
+                        // `OwnedLink::decode_frame` rejects trailing bytes, so the address ends
+                        // the body.
                         let address = body_end - usize::from(widths.offsets.get());
                         links.push(CopyLink {
                             addr_off: kept.len() + (address - p),

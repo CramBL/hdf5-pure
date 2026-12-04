@@ -507,14 +507,14 @@ fn unpadded_body(message: &HeaderMessage, offset_width: OffsetWidth) -> Result<&
             .map_err(group_links::group_info_error)?
             .consumed(),
         MessageType::LINK => {
-            let link = LinkMessageView::parse_prefix(data, offset_width)
+            let parsed = LinkMessageView::decode_prefix(data, offset_width)
                 .map_err(|error| group_links::storage_error(LinkWireError::from(error)))?;
-            if let LinkTargetView::UserDefined { kind, .. } = link.target() {
+            if let LinkTargetView::UserDefined { kind, .. } = parsed.value().target() {
                 return Err(group_links::storage_error(
                     LinkProjectionError::UnsupportedKind(kind),
                 ));
             }
-            link.consumed()
+            parsed.consumed()
         }
         _ => {
             return Err(FormatError::Internal(

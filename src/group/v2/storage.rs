@@ -10,6 +10,7 @@ use hdf5_pure_format::__private::BTreeV2Header;
 use hdf5_pure_format::__private::BTreeV2Layout;
 use hdf5_pure_format::__private::BTreeV2LinkNameIndex;
 use hdf5_pure_format::__private::BTreeV2Node;
+use hdf5_pure_format::__private::DecodeFrame;
 use hdf5_pure_format::__private::FRACTAL_HEAP_DIRECT_BLOCKS_CHECKSUMMED;
 use hdf5_pure_format::__private::FractalHeapIdKind;
 use hdf5_pure_format::__private::FractalHeapIdLayout;
@@ -106,7 +107,7 @@ pub(crate) fn read_dense(
             ));
         }
         let bytes = heap.read(view)?;
-        let wire = LinkMessageView::parse(&bytes, widths.offsets).map_err(storage_error)?;
+        let wire = LinkMessageView::decode_frame(&bytes, widths.offsets).map_err(storage_error)?;
         let link = OwnedLink::try_from(&wire).map_err(storage_error)?;
         if wire.consumed() > GROUP_HEAP_MAX_MANAGED_OBJECT.to_usize()? {
             return Err(Error::EditUnsupported(

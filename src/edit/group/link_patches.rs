@@ -2,7 +2,7 @@ use core::cmp::Ordering;
 use core::ops::Range;
 use std::vec;
 
-use hdf5_pure_format::__private::{LinkMessageView, LinkTargetView};
+use hdf5_pure_format::__private::{DecodePrefix, LinkMessageView, LinkTargetView};
 
 use crate::address::StoredAddress;
 use crate::edit::object_header::OhRegion;
@@ -91,10 +91,11 @@ impl<'a> LinkPatches<'a> {
                 }
             };
             if kind == MessageType::LINK
-                && let Ok(link) =
-                    LinkMessageView::parse_prefix(&region[body..end], region.widths().offsets)
-                && !matches!(link.target(), LinkTargetView::UserDefined { .. })
+                && let Ok(parsed) =
+                    LinkMessageView::decode_prefix(&region[body..end], region.widths().offsets)
+                && !matches!(parsed.value().target(), LinkTargetView::UserDefined { .. })
             {
+                let link = parsed.value();
                 let name = LossyName(link.name_bytes());
                 let first = requests.partition_point(|request| request.0 < name);
                 let last = requests.partition_point(|request| request.0 <= name);
