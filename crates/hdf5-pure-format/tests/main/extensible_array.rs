@@ -48,7 +48,7 @@ fn header_decode_prefix_and_frame_across_widths_and_clients(
         header,
     );
     assert_eq!(
-        ExtensibleArrayHeader::parse_with_widths(&with_trailing, 0, widths).unwrap(),
+        ExtensibleArrayHeader::parse_at(&with_trailing, 0, widths).unwrap(),
         header,
     );
 
@@ -100,7 +100,7 @@ fn header_decode_prefix_and_frame_reject_truncated_input(
 
     let padded = [vec![0u8; 4], header_bytes[..expected_len - 1].to_vec()].concat();
     assert_eq!(
-        ExtensibleArrayHeader::parse_with_widths(&padded, 4, widths).unwrap_err(),
+        ExtensibleArrayHeader::parse_at(&padded, 4, widths).unwrap_err(),
         FormatError::UnexpectedEof {
             expected: 4 + expected_len,
             available: padded.len(),

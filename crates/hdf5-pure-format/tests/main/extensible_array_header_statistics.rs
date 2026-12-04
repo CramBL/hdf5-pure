@@ -34,8 +34,7 @@ fn both_read_paths_retain_stored_statistics(
     let image = surrounded(&body, &[0x93; 9]);
     let widths = FormatWidths::from_sizes(offsets.get(), lengths.get()).unwrap();
 
-    let contiguous =
-        ExtensibleArrayHeader::parse(&image, HEADER_OFFSET, offsets.get(), lengths.get()).unwrap();
+    let contiguous = ExtensibleArrayHeader::parse_at(&image, HEADER_OFFSET, widths).unwrap();
     let array = parse_region(&image, widths).unwrap();
     assert_eq!(array.header(), &contiguous);
     assert_eq!(
@@ -85,7 +84,7 @@ fn an_incomplete_header_reports_the_whole_required_extent(#[case] available: usi
     let (body, widths) = header_with_short_lengths();
     let image = surrounded(&body[..available], &[]);
     assert_eq!(
-        ExtensibleArrayHeader::parse_with_widths(&image, HEADER_OFFSET, widths).unwrap_err(),
+        ExtensibleArrayHeader::parse_at(&image, HEADER_OFFSET, widths).unwrap_err(),
         FormatError::UnexpectedEof {
             expected: HEADER_OFFSET + body.len(),
             available: HEADER_OFFSET + available,
@@ -106,7 +105,7 @@ fn an_incomplete_header_reports_the_whole_required_extent(#[case] available: usi
 fn a_start_past_the_input_reports_the_required_end() {
     let (body, widths) = header_with_short_lengths();
     assert_eq!(
-        ExtensibleArrayHeader::parse_with_widths(&[], HEADER_OFFSET, widths).unwrap_err(),
+        ExtensibleArrayHeader::parse_at(&[], HEADER_OFFSET, widths).unwrap_err(),
         FormatError::UnexpectedEof {
             expected: HEADER_OFFSET + body.len(),
             available: 0,
@@ -220,7 +219,7 @@ fn parse_region(image: &[u8], widths: FormatWidths) -> Result<ExtensibleArray, F
 
 fn assert_both_errors(image: &[u8], widths: FormatWidths, expected: FormatError) {
     assert_eq!(
-        ExtensibleArrayHeader::parse_with_widths(image, HEADER_OFFSET, widths).unwrap_err(),
+        ExtensibleArrayHeader::parse_at(image, HEADER_OFFSET, widths).unwrap_err(),
         expected,
     );
     assert_eq!(parse_region(image, widths).unwrap_err(), expected);

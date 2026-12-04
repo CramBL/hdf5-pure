@@ -143,7 +143,7 @@ impl ExtensibleArray {
 /// The maximum element bit count is in `1..=64`, and the page exponent is at most that count
 /// and at most 63. The page element count fits a [`u64`], and the block offset is 1 to 8 bytes
 /// wide. Callers decode a header through [`DecodePrefix::decode_prefix`],
-/// [`DecodeFrame::decode_frame`], [`Self::parse`], [`Self::parse_with_widths`], or
+/// [`DecodeFrame::decode_frame`], [`Self::parse_at`], or
 /// [`ExtensibleArrayHeaderLocator::parse`].
 ///
 /// "The Extensible Array Index" of the [format specification, version 4.0][spec]
@@ -160,29 +160,7 @@ pub struct ExtensibleArrayHeader {
 }
 
 impl ExtensibleArrayHeader {
-    /// Parses the Extensible Array header at `offset` in `file_data`.
-    ///
-    /// # Errors
-    ///
-    /// Returns [`FormatError::InvalidOffsetSize`] for an unsupported `offset_size` or
-    /// [`FormatError::InvalidLengthSize`] for an unsupported `length_size`. The supported
-    /// widths are 2, 4, and 8 bytes. Checks the offset width before the length width and
-    /// checks both before reading the header. See [`Self::parse_with_widths`] for errors
-    /// from the header bytes.
-    pub fn parse(
-        file_data: &[u8],
-        offset: usize,
-        offset_size: u8,
-        length_size: u8,
-    ) -> Result<Self, FormatError> {
-        Self::parse_with_widths(
-            file_data,
-            offset,
-            FormatWidths::from_sizes(offset_size, length_size)?,
-        )
-    }
-
-    /// Parses the complete header at `offset` and ignores bytes after its checksum.
+    /// Parses the complete header at `offset` in `file_data` and ignores bytes after its checksum.
     ///
     /// Reads the signature and version before checking the checksum. With the `checksum`
     /// feature, verifies the four-byte Jenkins checksum over all preceding header bytes.
@@ -201,7 +179,7 @@ impl ExtensibleArrayHeader {
     /// Returns [`FormatError::InvalidExtensibleArrayClient`] for a client ID other than 0 or 1,
     /// or [`FormatError::InvalidExtensibleArrayGeometry`] for an unsupported filtered element
     /// size or creation parameter.
-    pub fn parse_with_widths(
+    pub fn parse_at(
         file_data: &[u8],
         offset: usize,
         widths: FormatWidths,
@@ -284,7 +262,7 @@ impl ExtensibleArrayHeader {
     /// Reads and re-encodes the statistics of a header with two-byte lengths and four-byte addresses.
     ///
     /// ```
-    /// use hdf5_pure_format::__private::{ExtensibleArrayHeader, FormatWidths};
+    /// use hdf5_pure_format::__private::{DecodeFrame, ExtensibleArrayHeader, FormatWidths};
     ///
     /// let bytes = [
     ///     b'E', b'A', b'H', b'D', 0, 0, 4, 32, 4, 16, 4, 10,
@@ -292,7 +270,7 @@ impl ExtensibleArrayHeader {
     ///     0, 0x10, 0, 0, 0x73, 0x63, 0xec, 0x2b,
     /// ];
     /// let widths = FormatWidths::from_sizes(4, 2)?;
-    /// let header = ExtensibleArrayHeader::parse_with_widths(&bytes, 0, widths)?;
+    /// let header = ExtensibleArrayHeader::decode_frame(&bytes, widths)?;
     /// let stats = header.stored_statistics();
     /// assert_eq!(stats.max_idx_set, 5);
     /// assert_eq!(stats.nelmts, 6);
