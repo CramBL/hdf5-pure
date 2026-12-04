@@ -6,6 +6,7 @@ use hdf5_pure_core::__private::NonZeroByteLength;
 use hdf5_pure_format::__private::DecodePrefix;
 use hdf5_pure_format::__private::DenseLinkPlan;
 use hdf5_pure_format::__private::DenseLinkPlanError;
+use hdf5_pure_format::__private::Encode;
 use hdf5_pure_format::__private::GroupInfo as GroupInfoMessage;
 use hdf5_pure_format::__private::GroupLinkStorage;
 use hdf5_pure_format::__private::GroupPhaseChange;
@@ -377,9 +378,11 @@ impl WriteEngine {
                 .map(|reservation| base.relative(reservation.range().start()))
                 .collect::<Result<Vec<_>, _>>()?;
             let placement = plan.place(&addresses)?;
-            for block in placement.serialize_blocks()? {
-                let (_, bytes) = block?;
-                reservations.write_next(&bytes)?;
+            let mut buffer = Vec::new();
+            for (_, block) in placement.block_encodings()? {
+                buffer.resize(block.encoded_len(), 0);
+                let written = block.encode_into(&mut buffer).map_err(FormatError::from)?;
+                reservations.write_next(&buffer[..written])?;
             }
             reservations.finish()?;
             *placement.link_info()
