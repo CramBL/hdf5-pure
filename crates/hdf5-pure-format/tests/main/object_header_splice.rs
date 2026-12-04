@@ -103,6 +103,53 @@ fn splice_writer_preserves_shared_record_metadata_during_raw_replacement() {
     assert_eq!(splice.replace_body(b"after").unwrap(), record(b"after"));
 }
 
+#[rstest]
+#[case::plain(HeaderFlags::default())]
+#[case::tracked(HeaderFlags::TRACKS_CREATION_ORDER)]
+fn typed_replacement_omits_source_allocated_tail_while_preserving_opaque_neighbors(
+    #[case] flags: HeaderFlags,
+) {
+    let mut padded_original =
+        AttributeInfo::new(Width::Two, None, None, None, CreationOrderIndex::Absent).build();
+    let source_tail = [0xde, 0xad, 0xbe, 0xef];
+    padded_original.extend_from_slice(&source_tail);
+    let updated_body = AttributeInfo::new(
+        Width::Two,
+        Some(13),
+        None,
+        None,
+        CreationOrderIndex::Undefined,
+    )
+    .build();
+    let source = records(&padded_original, flags);
+    let layout = MessageRecordLayout::from_header_flags(flags.0);
+    let splice = RecordSplice::first(layout, &source, MessageType::ATTRIBUTE_INFO)
+        .unwrap()
+        .unwrap();
+
+    let decoded = splice
+        .record()
+        .body_with_origin()
+        .decode::<AttributeInfoMessage>(OffsetWidth::Two)
+        .unwrap();
+    assert_eq!(decoded.tail(), &source_tail);
+
+    let replacement = AttributeInfoMessage::compact(OffsetWidth::Two, Some(13), true);
+    let replaced = splice.replace_typed_body(replacement).unwrap();
+    assert_eq!(replaced, records(&updated_body, flags));
+
+    let replaced_splice = RecordSplice::first(layout, &replaced, MessageType::ATTRIBUTE_INFO)
+        .unwrap()
+        .unwrap();
+    let replaced_decoded = replaced_splice
+        .record()
+        .body_with_origin()
+        .decode::<AttributeInfoMessage>(OffsetWidth::Two)
+        .unwrap();
+    assert!(replaced_decoded.tail().is_empty());
+    assert_eq!(replaced_decoded.into_value(), replacement);
+}
+
 fn records(body: &[u8], flags: HeaderFlags) -> Vec<u8> {
     let mut region = v2::message_records(
         &[
