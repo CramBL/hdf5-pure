@@ -117,9 +117,6 @@ enum GroupNode {
 
 impl GroupNode {
     fn parse(node: BTreeV1Node, admitted: AdmittedV1Node) -> Result<Self, FormatError> {
-        if node.node_type != GROUP_NODE_TYPE {
-            return Err(FormatError::InvalidBTreeNodeType(node.node_type));
-        }
         if node.children.len() != usize::from(node.entries_used)
             || node.keys.len() != usize::from(node.entries_used) + 1
         {
@@ -134,12 +131,6 @@ impl GroupNode {
         })
     }
 }
-
-/// The node type for group B-trees, defined in "Version 1 B-trees" of the
-/// [format specification, version 4.0][spec].
-///
-/// [spec]: https://support.hdfgroup.org/documentation/hdf5/latest/_f_m_t4.html#subsubsec_fmt4_infra_btrees_v1
-const GROUP_NODE_TYPE: u8 = 0;
 
 #[cfg(test)]
 mod tests {
@@ -435,8 +426,8 @@ mod tests {
 
     #[rstest]
     #[case::short_header(7, 24, btree_v1::NodeType::GROUP)]
+    #[case::short_header_before_node_type(7, 24, btree_v1::NodeType::CHUNK)]
     #[case::short_body(47, 48, btree_v1::NodeType::GROUP)]
-    #[case::short_body_before_node_type(47, 48, btree_v1::NodeType::CHUNK)]
     fn collect_preserves_physical_eof_coordinates(
         #[case] available: usize,
         #[case] required: usize,

@@ -18,7 +18,6 @@ fn parse_leaf_node() {
         WIDTHS,
     );
     let node = BTreeV1Node::parse(&data, 0, 8, 8).unwrap();
-    assert_eq!(node.node_type, 0);
     assert_eq!(node.node_level, 0);
     assert_eq!(node.entries_used, 2);
     assert_eq!(node.keys, vec![0, 5, 10]);
@@ -88,7 +87,6 @@ fn a_group_node_parses_from_bytes_and_from_a_source() {
     ];
     let node = btree_v1::node(btree_v1::NodeType::GROUP, 0, &keys, &[0x300], widths);
     let expected = BTreeV1Node {
-        node_type: 0,
         node_level: 0,
         entries_used: 1,
         left_sibling: None,
@@ -159,7 +157,6 @@ fn group_nodes_preserve_header_and_signature_error_precedence(
         }
         GroupNodeOutcome::Parsed => {
             let expected = BTreeV1Node {
-                node_type: btree_v1::NodeType::GROUP.0,
                 node_level: 0,
                 entries_used: 1,
                 left_sibling: None,
