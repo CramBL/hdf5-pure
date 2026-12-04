@@ -41,6 +41,7 @@ pub use data_block::FixedArrayEntryWindow;
 pub use data_block::FixedArrayUnpaged;
 pub use header::FixedArrayHeader;
 pub use header::FixedArrayHeaderLocator;
+pub use page::FixedArrayPage;
 pub use page::FixedArrayPageBitmap;
 pub use page::FixedArrayPageRef;
 pub use placement::FixedArrayPlacement;

@@ -201,6 +201,7 @@ pub use crate::fixed_array::FixedArrayElements;
 pub use crate::fixed_array::FixedArrayEntryWindow;
 pub use crate::fixed_array::FixedArrayHeader;
 pub use crate::fixed_array::FixedArrayHeaderLocator;
+pub use crate::fixed_array::FixedArrayPage;
 pub use crate::fixed_array::FixedArrayPageBitmap;
 pub use crate::fixed_array::FixedArrayPageRef;
 pub use crate::fixed_array::FixedArrayPlacement;
