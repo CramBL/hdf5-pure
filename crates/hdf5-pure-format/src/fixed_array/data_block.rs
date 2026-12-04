@@ -18,6 +18,7 @@ use super::page::PagedBlock;
 use crate::address::BaseAddress;
 use crate::address::BaseAddressExt;
 use crate::bytes;
+use crate::bytes::UnexpectedEof;
 use crate::checksum;
 use crate::chunk_record::ChunkElement;
 use crate::chunk_record::ChunkElementEncoding;
@@ -396,6 +397,46 @@ impl FixedArrayEntryWindow {
     pub const fn end_slot(&self) -> u64 {
         self.end_slot
     }
+
+    /// Prepares a bounded encoder for one optional chunk record per window entry.
+    ///
+    /// `None` encodes the undefined address and, for filtered entries, zero size and filter mask.
+    /// Unfiltered entries omit size and filter mask. The encoded bytes exclude any containing
+    /// block's or page's checksum.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`FormatError::FixedArrayEntryCount`] if the record count differs from the
+    /// window's, [`FormatError::DefinedAddressIsUndefined`] if a chunk address equals the
+    /// undefined marker, [`FormatError::AddressTooLarge`] if a chunk address exceeds the offset
+    /// width, or [`FormatError::LengthTooLarge`] if a filtered chunk's stored size exceeds its
+    /// field width. Returns [`FormatError::ValueTooLargeForPlatform`] if the window length exceeds
+    /// [`usize::MAX`].
+    pub fn records_encoding<'a>(
+        &self,
+        records: &'a [Option<ChunkRecord>],
+    ) -> Result<FixedArrayEntryWindowEncoding<'a>, FormatError> {
+        let Self {
+            range, encoding, ..
+        } = *self;
+        let entries = self.entries();
+        if records.len().to_u64() != entries {
+            return Err(FormatError::FixedArrayEntryCount {
+                expected: entries,
+                actual: records.len().to_u64(),
+            });
+        }
+        for record in records.iter().flatten() {
+            encoding.require_record_fits(record)?;
+        }
+        let length = range.length().to_usize()?;
+        Ok(FixedArrayEntryWindowEncoding {
+            encoding,
+            records,
+            length,
+        })
+    }
+
     /// Encodes one optional chunk record per window entry into `output`.
     ///
     /// Encodes `None` as the undefined address and, for filtered entries, zero size and mask.
@@ -471,32 +512,63 @@ impl FixedArrayEntryWindow {
         output: &mut [u8],
         records: &[Option<ChunkRecord>],
     ) -> Result<usize, FormatError> {
+        Ok(self.records_encoding(records)?.encode_into(output)?)
+    }
+}
+
+/// A slice of Fixed Array entry slots prepared for bounded encoding.
+///
+/// Created by [`FixedArrayEntryWindow::records_encoding`]. Its [`Encode`] implementation writes
+/// only the window's element bytes, without any containing block's or page's checksum.
+///
+/// The element layouts of a version 0 array are defined in "The Fixed Array Index" of the
+/// [format specification, version 4.0][spec].
+///
+/// [spec]: https://support.hdfgroup.org/documentation/hdf5/latest/_f_m_t4.html#subsec_fmt4_appendixc_fixedarr
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct FixedArrayEntryWindowEncoding<'a> {
+    encoding: ChunkElementEncoding,
+    records: &'a [Option<ChunkRecord>],
+    length: usize,
+}
+
+impl Encode for FixedArrayEntryWindowEncoding<'_> {
+    type Error = UnexpectedEof;
+
+    /// Returns the exact encoded length of the window's elements in bytes.
+    fn encoded_len(&self) -> usize {
+        self.length
+    }
+
+    /// Writes the window's element bytes at the start of `output`, returning the byte count.
+    ///
+    /// Preserves any bytes in `output` after the window.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`UnexpectedEof`] if `output` is shorter than [`Self::encoded_len`], leaving
+    /// `output` unchanged.
+    fn encode_into(&self, output: &mut [u8]) -> Result<usize, Self::Error> {
         let Self {
-            range, encoding, ..
+            encoding,
+            records,
+            length,
         } = *self;
-        let entries = self.entries();
-        if records.len().to_u64() != entries {
-            return Err(FormatError::FixedArrayEntryCount {
-                expected: entries,
-                actual: records.len().to_u64(),
-            });
-        }
-        for record in records.iter().flatten() {
-            encoding.require_record_fits(record)?;
-        }
-        let length = range.length().to_usize()?;
-        bytes::ensure_len(output, 0, length)?;
-        for (field, &record) in output[..length]
+        let available = output.len();
+        let window = output
+            .get_mut(..length)
+            .ok_or_else(|| UnexpectedEof::new(length, available))?;
+        for (field, &record) in window
             .chunks_exact_mut(encoding.element_size())
             .zip(records)
         {
-            encoding
-                .prepare(ChunkElement::from_record(record))?
-                .encode_into(field)?;
+            encoding.write_checked_element(field, ChunkElement::from_record(record));
         }
         Ok(length)
     }
 }
+
+impl Sealed for FixedArrayEntryWindowEncoding<'_> {}
 
 /// A parsed Fixed Array data block.
 ///
