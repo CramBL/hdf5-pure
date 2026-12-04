@@ -158,6 +158,7 @@ pub use crate::extensible_array::ExtensibleArrayIndexBlock;
 pub use crate::extensible_array::ExtensibleArrayIndexBlockRef;
 pub use crate::extensible_array::ExtensibleArrayInitialization;
 pub use crate::extensible_array::ExtensibleArrayLayout;
+pub use crate::extensible_array::ExtensibleArrayPage;
 pub use crate::extensible_array::ExtensibleArrayPageRef;
 pub use crate::extensible_array::ExtensibleArrayPages;
 pub use crate::extensible_array::ExtensibleArrayStats;
