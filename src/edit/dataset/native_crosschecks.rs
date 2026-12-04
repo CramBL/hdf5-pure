@@ -252,7 +252,7 @@ fn append_native_dataset(widths: FormatWidths, index_case: IndexCase, filtered: 
         root.splice_first(MessageType::LINK)
             .unwrap()
             .unwrap()
-            .replace_typed_body(link.prepare(widths.offsets).unwrap())
+            .replace_typed_body(link.encoding(widths.offsets).unwrap())
             .unwrap(),
     );
     let header = object_header::build_v2_object_header(&root).unwrap();
@@ -512,7 +512,7 @@ fn staged_variable_length_storage_is_native_readable_at_independent_widths(
     let dataset_addr = append_checked(&mut bytes, widths, addresses, &header);
     root.push_message(
         &file_writer::make_link("values", dataset_addr)
-            .prepare(offsets)
+            .encoding(offsets)
             .unwrap(),
         MessageFlags::NONE,
         0,

@@ -252,16 +252,16 @@ impl LinkMessage {
             .map(|(_, range)| range))
     }
 
-    /// Serializes this message using the canonical field choices of [`Self::prepare`].
+    /// Serializes this message using the canonical field choices of [`Self::encoding`].
     ///
     /// # Errors
     ///
-    /// Returns the errors of [`Self::prepare`].
+    /// Returns the errors of [`Self::encoding`].
     pub fn serialize(&self, offset_width: OffsetWidth) -> Result<Vec<u8>, FormatError> {
-        Ok(self.prepare(offset_width)?.to_bytes())
+        Ok(self.encoding(offset_width)?.to_bytes())
     }
 
-    /// Prepares a Link body from the borrowed name and supported target.
+    /// Builds an encoding of this message at `offset_width` from the borrowed name and target.
     ///
     /// Uses the smallest name-length width and omits the hard-link type field and the ASCII
     /// character-set field. Preserves any creation-order field.
@@ -272,7 +272,7 @@ impl LinkMessage {
     /// Returns [`FormatError::InvalidLinkTarget`] for an empty path or one containing a NUL,
     /// or [`FormatError::LengthTooLarge`] if a symbolic target exceeds its two-byte length field.
     /// The external target size includes its version and flags byte and both NUL terminators.
-    pub fn prepare(&self, offset_width: OffsetWidth) -> Result<write::Link<'_>, FormatError> {
+    pub fn encoding(&self, offset_width: OffsetWidth) -> Result<write::Link<'_>, FormatError> {
         write::Link::from_text_fields(
             offset_width,
             &self.name,

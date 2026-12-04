@@ -403,8 +403,8 @@ pub(crate) fn build_committed_datatype_oh(
 /// Returns [`FormatError::AttributeFieldTooLong`] if a compact attribute field exceeds its
 /// encoding, [`FormatError::ObjectHeaderMessageTooLarge`] if a message exceeds the
 /// object-header message size limit, or [`FormatError::Internal`] if the Link Info offset
-/// width differs from the file's. Propagates inline link preparation errors from
-/// [`LinkMessage::prepare`] and header errors from [`ObjectHeaderWriter::for_group`] and
+/// width differs from the file's. Propagates inline link encoding errors from
+/// [`LinkMessage::encoding`] and header errors from [`ObjectHeaderWriter::for_group`] and
 /// [`ObjectHeaderWriter::serialize`].
 pub(crate) fn build_group_oh(
     widths: FormatWidths,
@@ -415,7 +415,7 @@ pub(crate) fn build_group_oh(
     group_info: GroupInfo,
 ) -> Result<Vec<u8>, FormatError> {
     group_header(
-        links.iter().map(|link| link.prepare(widths.offsets)),
+        links.iter().map(|link| link.encoding(widths.offsets)),
         attrs,
         attr_info,
         link_info.unwrap_or(&compact_link_info(widths.offsets)),

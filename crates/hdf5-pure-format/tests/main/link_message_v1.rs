@@ -40,9 +40,9 @@ fn borrowed_hard_link_preserves_raw_fields_and_the_target_range(
     assert_eq!(view.charset(), Some(CharacterSet::Ascii));
     assert_eq!(view.consumed(), end);
     assert_eq!(view.hard_link_address_range(), Some(15..end));
-    assert_bounded(&view.prepare(width).unwrap(), &bytes[..end]);
+    assert_bounded(&view.encoding(width).unwrap(), &bytes[..end]);
     let owned = OwnedLink::try_from(&view).unwrap();
-    assert_bounded(&owned.prepare(width).unwrap(), &bytes[..end]);
+    assert_bounded(&owned.encoding(width).unwrap(), &bytes[..end]);
 
     assert_eq!(
         view.target(),
@@ -105,9 +105,9 @@ fn a_borrowed_soft_link_preserves_bytes_until_text_projection() {
     };
     assert_eq!(target_path, b"\xff/target");
     assert!(core::ptr::eq(target_path, &bytes[7..]));
-    assert_bounded(&view.prepare(OffsetWidth::Two).unwrap(), &bytes);
+    assert_bounded(&view.encoding(OffsetWidth::Two).unwrap(), &bytes);
     let owned = OwnedLink::try_from(&view).unwrap();
-    assert_bounded(&owned.prepare(OffsetWidth::Two).unwrap(), &bytes);
+    assert_bounded(&owned.encoding(OffsetWidth::Two).unwrap(), &bytes);
 
     let utf8_error = String::from_utf8(b"\xff/target".to_vec())
         .unwrap_err()
@@ -139,9 +139,9 @@ fn a_borrowed_external_link_retains_both_paths_without_text_conversion() {
     assert_eq!(object_path, b"/\xfe");
     assert!(core::ptr::eq(filename, &bytes[8..12]));
     assert!(core::ptr::eq(object_path, &bytes[13..15]));
-    assert_bounded(&view.prepare(OffsetWidth::Two).unwrap(), &bytes);
+    assert_bounded(&view.encoding(OffsetWidth::Two).unwrap(), &bytes);
     let owned = OwnedLink::try_from(&view).unwrap();
-    assert_bounded(&owned.prepare(OffsetWidth::Two).unwrap(), &bytes);
+    assert_bounded(&owned.encoding(OffsetWidth::Two).unwrap(), &bytes);
 
     assert_eq!(view.hard_link_address_range(), None);
     assert_eq!(view.consumed(), bytes.len());
@@ -166,7 +166,7 @@ fn a_borrowed_user_link_retains_opaque_bytes_and_rejects_text_conversion() {
     assert_eq!(kind.get(), 65);
     assert_eq!(value, b"\x00\xff");
     assert!(core::ptr::eq(value, &bytes[7..]));
-    assert_bounded(&view.prepare(OffsetWidth::Eight).unwrap(), &bytes);
+    assert_bounded(&view.encoding(OffsetWidth::Eight).unwrap(), &bytes);
 
     assert_eq!(
         view.to_text().unwrap_err(),
@@ -361,7 +361,7 @@ fn wire_links_preserve_name_width_and_target(
     assert_eq!(link.charset(), None);
     assert_eq!(link.creation_order(), None);
     assert_eq!(link.encoded_len(OffsetWidth::Two).unwrap(), bytes.len());
-    assert_bounded(&link.prepare(OffsetWidth::Two).unwrap(), bytes);
+    assert_bounded(&link.encoding(OffsetWidth::Two).unwrap(), bytes);
     assert_eq!(link.serialize(OffsetWidth::Two).unwrap(), bytes);
     let constructed = LinkMessageV1::new(
         LinkName::with_width(b"x".to_vec(), width).unwrap(),
@@ -655,13 +655,13 @@ fn canonical_text_preparation_and_direct_conversion_match_independent_bytes(
         charset,
     };
     let offset_width = OffsetWidth::Two;
-    let prepared = link.prepare(offset_width).unwrap();
-    assert_bounded(&prepared, &bytes);
+    let encoded = link.encoding(offset_width).unwrap();
+    assert_bounded(&encoded, &bytes);
     assert_eq!(link.serialize(offset_width).unwrap(), bytes);
 
     let owned = OwnedLink::from_text(&link, offset_width).unwrap();
     assert_eq!(owned, OwnedLink::parse(&bytes, offset_width).unwrap());
-    assert_bounded(&owned.prepare(offset_width).unwrap(), &bytes);
+    assert_bounded(&owned.encoding(offset_width).unwrap(), &bytes);
 }
 
 #[rstest]
@@ -682,7 +682,7 @@ fn canonical_preparation_and_direct_conversion_return_the_same_errors(
         creation_order: None,
         charset: CharacterSet::Ascii,
     };
-    assert_eq!(link.prepare(OffsetWidth::Two).unwrap_err(), expected);
+    assert_eq!(link.encoding(OffsetWidth::Two).unwrap_err(), expected);
     assert_eq!(
         OwnedLink::from_text(&link, OffsetWidth::Two).unwrap_err(),
         expected
@@ -698,12 +698,12 @@ fn hard_link_preparation_uses_the_new_width_and_preserves_optional_fields() {
     let input = fixture.build(Widths::FOUR);
     let view = LinkMessageView::parse_prefix(&input, OffsetWidth::Four).unwrap();
     let expected = fixture.build(Widths::new(2, 8));
-    let prepared = view.prepare(OffsetWidth::Two).unwrap();
+    let encoded = view.encoding(OffsetWidth::Two).unwrap();
     assert_eq!(
-        prepared.hard_link_address_range(),
+        encoded.hard_link_address_range(),
         Some(expected.len() - 2..expected.len())
     );
-    assert_bounded(&prepared, &expected);
+    assert_bounded(&encoded, &expected);
 }
 
 #[test]
@@ -711,7 +711,7 @@ fn prepared_link_records_reject_bodies_larger_than_the_record_size_field() {
     let value = vec![0xff; 65_535];
     let bytes = UserDefinedLink::new(b"x", 65, &value).unwrap().build();
     let view = LinkMessageView::parse_prefix(&bytes, OffsetWidth::Two).unwrap();
-    let link = view.prepare(OffsetWidth::Two).unwrap();
+    let link = view.encoding(OffsetWidth::Two).unwrap();
     assert_eq!(
         HeaderMessage::new(MessageRecordLayout::PLAIN, RecordFlags::NONE, 0, link).unwrap_err(),
         FormatError::ObjectHeaderMessageTooLarge {
@@ -732,7 +732,7 @@ fn prepared_link_records_append_after_existing_bytes(#[case] flags: HeaderFlags)
         layout,
         RecordFlags::NONE,
         0,
-        link.prepare(OffsetWidth::Two).unwrap(),
+        link.encoding(OffsetWidth::Two).unwrap(),
     )
     .unwrap();
     let mut output = vec![0x3e; 7];
