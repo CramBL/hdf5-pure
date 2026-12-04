@@ -5,12 +5,13 @@ use crate::btree::v2::BTreeV2Header;
 use crate::btree::v2::BTreeV2Layout;
 use crate::btree::v2::BTreeV2Record;
 use crate::bytes;
-use crate::codec::{DecodePrefix, Parsed, Sealed};
+use crate::codec::{DecodePrefix, Encode, Parsed, Sealed};
 use crate::error::FormatError;
 use crate::fractal_heap::id::write::HeapId;
 use crate::width::OffsetWidth;
 
 /// The creation order or name hash preceding the heap ID in a dense link index record.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub(crate) enum LinkIndexKey {
     CreationOrder(u64),
     NameHash(u32),
@@ -18,14 +19,119 @@ pub(crate) enum LinkIndexKey {
 
 impl LinkIndexKey {
     /// Appends the little-endian key followed by the original encoded heap ID.
-    pub(crate) fn append_record(self, output: &mut Vec<u8>, id: HeapId<'_>) {
+    ///
+    /// # Errors
+    ///
+    /// Returns [`FormatError::InvalidBTreeV2Signature`] if `id` is empty or the key and heap ID
+    /// together exceed [`u16::MAX`] bytes, leaving `output` unchanged.
+    pub(crate) fn append_record(
+        self,
+        output: &mut Vec<u8>,
+        id: HeapId<'_>,
+    ) -> Result<(), FormatError> {
+        let record = LinkIndexRecord::from_key(self, id)?;
+        let start = output.len();
+        output.resize(start + record.encoded_len(), 0);
+        record.encode_into(&mut output[start..])?;
+        Ok(())
+    }
+
+    const fn encoded_len(self) -> usize {
         match self {
-            Self::NameHash(hash) => output.extend_from_slice(&hash.to_le_bytes()),
-            Self::CreationOrder(order) => output.extend_from_slice(&order.to_le_bytes()),
+            Self::CreationOrder(_) => LINK_CREATION_ORDER_LEN,
+            Self::NameHash(_) => NAME_HASH_LEN as usize,
         }
-        output.extend_from_slice(id.bytes());
     }
 }
+
+/// A checked type 5 or type 6 dense link-index record prepared for bounded encoding.
+///
+/// Stores a four-byte name hash (type 5) or an eight-byte creation order (type 6) followed by a
+/// nonempty fractal-heap ID whose combined encoded length fits in [`u16::MAX`] bytes. Defined in
+/// "Version 2 B-trees" of the [format specification, version 4.0][spec].
+///
+/// [spec]: https://support.hdfgroup.org/documentation/hdf5/latest/_f_m_t4.html#subsubsec_fmt4_infra_btrees_v2
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct LinkIndexRecord<'a> {
+    key: LinkIndexKey,
+    heap_id: &'a [u8],
+}
+
+impl<'a> LinkIndexRecord<'a> {
+    /// Creates a type 5 link name-index record after checking the heap ID length.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`FormatError::InvalidBTreeV2Signature`] if `heap_id` is empty or the name hash
+    /// and heap ID together exceed [`u16::MAX`] bytes.
+    pub fn name(name_hash: u32, heap_id: &'a [u8]) -> Result<Self, FormatError> {
+        let heap_id_length =
+            u16::try_from(heap_id.len()).map_err(|_error| FormatError::InvalidBTreeV2Signature)?;
+        BTreeV2LinkRecordContext::new(BTREE_V2_LINK_NAME, heap_id_length)?;
+        Ok(Self {
+            key: LinkIndexKey::NameHash(name_hash),
+            heap_id,
+        })
+    }
+
+    /// Creates a type 6 link creation-order record after checking the heap ID length.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`FormatError::InvalidBTreeV2Signature`] if `heap_id` is empty or the creation
+    /// order and heap ID together exceed [`u16::MAX`] bytes.
+    pub fn creation_order(creation_order: u64, heap_id: &'a [u8]) -> Result<Self, FormatError> {
+        let heap_id_length =
+            u16::try_from(heap_id.len()).map_err(|_error| FormatError::InvalidBTreeV2Signature)?;
+        BTreeV2LinkRecordContext::new(BTREE_V2_LINK_CREATION_ORDER, heap_id_length)?;
+        Ok(Self {
+            key: LinkIndexKey::CreationOrder(creation_order),
+            heap_id,
+        })
+    }
+
+    pub(crate) fn from_key(key: LinkIndexKey, id: HeapId<'a>) -> Result<Self, FormatError> {
+        match key {
+            LinkIndexKey::CreationOrder(order) => Self::creation_order(order, id.bytes()),
+            LinkIndexKey::NameHash(hash) => Self::name(hash, id.bytes()),
+        }
+    }
+}
+
+impl Encode for LinkIndexRecord<'_> {
+    type Error = bytes::UnexpectedEof;
+
+    /// Returns the exact encoded length of the link-index record in bytes.
+    fn encoded_len(&self) -> usize {
+        self.key.encoded_len() + self.heap_id.len()
+    }
+
+    /// Writes the little-endian key followed by the heap ID at the start of `output`, returning
+    /// the byte count.
+    ///
+    /// Preserves any bytes in `output` after the record.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`bytes::UnexpectedEof`] if `output` is shorter than [`Self::encoded_len`],
+    /// leaving `output` unchanged.
+    fn encode_into(&self, output: &mut [u8]) -> Result<usize, Self::Error> {
+        let required = self.encoded_len();
+        let available = output.len();
+        let record = output
+            .get_mut(..required)
+            .ok_or_else(|| bytes::UnexpectedEof::new(required, available))?;
+        let (key, heap_id) = record.split_at_mut(self.key.encoded_len());
+        match self.key {
+            LinkIndexKey::CreationOrder(order) => key.copy_from_slice(&order.to_le_bytes()),
+            LinkIndexKey::NameHash(hash) => key.copy_from_slice(&hash.to_le_bytes()),
+        }
+        heap_id.copy_from_slice(self.heap_id);
+        Ok(required)
+    }
+}
+
+impl Sealed for LinkIndexRecord<'_> {}
 
 impl BTreeV2Record {
     /// Returns a borrowed heap ID after checking the link-index type and complete record prefix.

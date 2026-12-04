@@ -320,7 +320,7 @@ impl<'a> AttributeIndexRecords<'a> {
         let mut records = Vec::with_capacity(order.len() * usize::from(DENSE_ATTR_BTREE_RECORD));
         for &(hash, position) in order {
             self.record(position)?
-                .encode_name_record(&mut records, hash);
+                .encode_name_record(&mut records, hash)?;
         }
         Ok(records)
     }
@@ -336,7 +336,7 @@ impl<'a> AttributeIndexRecords<'a> {
             Vec::with_capacity(order.len() * usize::from(DENSE_ATTR_CORDER_BTREE_RECORD));
         for &position in order {
             self.record(position)?
-                .encode_creation_order_record(&mut records);
+                .encode_creation_order_record(&mut records)?;
         }
         Ok(records)
     }
