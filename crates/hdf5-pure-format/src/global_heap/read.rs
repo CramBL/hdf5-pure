@@ -4,7 +4,8 @@ use hdf5_pure_core::__private::{FileRange, FileRegion};
 
 use super::collection::GlobalHeapCollection;
 use super::index::IndexSet;
-use super::object::{GlobalHeapObject, GlobalHeapSpan};
+use super::object::{GlobalHeapMemberHeader, GlobalHeapObject, GlobalHeapSpan};
+use crate::codec::DecodeFrame;
 use crate::error::FormatError;
 
 /// A lookup of the object at one index of a global heap collection.
@@ -138,7 +139,15 @@ impl GlobalHeapWalk {
     ) -> Result<Option<GlobalHeapObject>, FormatError> {
         let object = match self.next {
             GlobalHeapSpan::End => return Ok(None),
-            GlobalHeapSpan::Header(header) => header.parse(self.collection, region)?,
+            GlobalHeapSpan::Header(context) => {
+                match GlobalHeapMemberHeader::decode_frame(
+                    region.subregion(context.range())?.bytes(),
+                    context,
+                )? {
+                    GlobalHeapMemberHeader::FreeSpace(_) => None,
+                    GlobalHeapMemberHeader::Object(object) => Some(object),
+                }
+            }
             GlobalHeapSpan::ImpliedFree(range) => {
                 region.subregion(range)?;
                 None
