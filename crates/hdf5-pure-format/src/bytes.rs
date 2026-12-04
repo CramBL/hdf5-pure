@@ -18,7 +18,7 @@ use crate::width::UintWidth;
 
 /// A byte span that cannot be acquired in full.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub(crate) struct UnexpectedEof {
+pub struct UnexpectedEof {
     /// The span's end in the original buffer, saturated at [`usize::MAX`].
     pub(crate) expected: usize,
     /// The length of the original buffer.
@@ -128,6 +128,7 @@ pub(crate) fn read_length(data: &[u8], pos: usize, length_size: u8) -> Result<u6
 ///
 /// Returns [`FormatError::UnexpectedEof`] if fewer than `width` bytes remain at `pos`.
 #[inline]
+#[cfg(test)]
 pub(crate) fn read_length_width(
     data: &[u8],
     pos: usize,
@@ -217,18 +218,29 @@ pub(crate) fn read_optional_offset_width(
 ///
 /// Returns [`FormatError::AddressTooLarge`] if `val` does not fit `width` and is not `u64::MAX`,
 /// and leaves `buf` unchanged.
+#[cfg(test)]
 pub(crate) fn try_write_offset(
     buf: &mut Vec<u8>,
     val: u64,
     width: OffsetWidth,
 ) -> Result<(), FormatError> {
+    require_offset(val, width)?;
+    write_offset(buf, val, width);
+    Ok(())
+}
+
+/// Checks whether `val` fits a `width`-byte address field or is `u64::MAX`.
+///
+/// # Errors
+///
+/// Returns [`FormatError::AddressTooLarge`] if `val` does not fit `width` and is not `u64::MAX`.
+pub(crate) fn require_offset(val: u64, width: OffsetWidth) -> Result<(), FormatError> {
     if !width::offset_width_holds(width, val) {
         return Err(FormatError::AddressTooLarge {
             address: val,
             offset_size: width.get(),
         });
     }
-    write_offset(buf, val, width);
     Ok(())
 }
 
@@ -336,23 +348,6 @@ pub(crate) fn require_defined_offset(val: u64, width: OffsetWidth) -> Result<(),
     DecodedStoredAddress::Defined(StoredAddress::new(val))
         .to_stored(width)
         .map(|_| ())
-}
-
-/// Appends the length `val` to `buf` as a little-endian field of `width` bytes, as
-/// [`write_length`] does, and returns an error where [`write_length`] panics.
-///
-/// # Errors
-///
-/// Returns [`FormatError::LengthTooLarge`] if `val` does not fit in `width` bytes, and leaves `buf`
-/// unchanged.
-pub(crate) fn try_write_length(
-    buf: &mut Vec<u8>,
-    val: u64,
-    width: LengthWidth,
-) -> Result<(), FormatError> {
-    require_length(val, width)?;
-    write_length(buf, val, width);
-    Ok(())
 }
 
 /// Checks whether `val` fits a `width`-byte length field.

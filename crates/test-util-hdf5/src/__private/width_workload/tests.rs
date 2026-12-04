@@ -295,26 +295,24 @@ fn assert_dense_storage(path: &Path) {
         file.superblock().length_size.get(),
     )
     .unwrap();
-    let links = header
-        .messages
-        .iter()
-        .find(|message| message.msg_type == MessageType::LINK_INFO)
+    let (_, links_body) = header
+        .message_bodies()
+        .find(|(message, _)| message.msg_type == MessageType::LINK_INFO)
         .unwrap();
-    let links =
-        LinkInfoMessage::parse_with_offset_width(&links.data, file.superblock().offset_size)
-            .unwrap();
+    let links = links_body
+        .decode::<LinkInfoMessage>(file.superblock().offset_size)
+        .unwrap()
+        .into_value();
     assert!(links.fractal_heap_address().is_some());
     assert!(links.btree_name_index_address().is_some());
-    let attributes = header
-        .messages
-        .iter()
-        .find(|message| message.msg_type == MessageType::ATTRIBUTE_INFO)
+    let (_, attributes_body) = header
+        .message_bodies()
+        .find(|(message, _)| message.msg_type == MessageType::ATTRIBUTE_INFO)
         .unwrap();
-    let attributes = AttributeInfoMessage::parse_with_offset_width(
-        &attributes.data,
-        file.superblock().offset_size,
-    )
-    .unwrap();
+    let attributes = attributes_body
+        .decode::<AttributeInfoMessage>(file.superblock().offset_size)
+        .unwrap()
+        .into_value();
     assert!(attributes.fractal_heap_address().is_some());
     assert!(attributes.btree_name_index_address().is_some());
     assert!(

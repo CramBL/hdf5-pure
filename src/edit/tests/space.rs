@@ -8,8 +8,12 @@ use hdf5_pure_core::__private::NonZeroByteLength;
 use hdf5_pure_format::__private as format;
 #[cfg(feature = "deflate")]
 use hdf5_pure_format::__private::BTreeV2Layout;
+#[cfg(feature = "deflate")]
+use hdf5_pure_format::__private::DecodeFrame;
 use hdf5_pure_format::__private::FractalHeapHeader;
 use hdf5_pure_format::__private::FreeSpaceManagerHeader;
+#[cfg(feature = "deflate")]
+use hdf5_pure_format::__private::HugeObjectRecord;
 #[cfg(feature = "deflate")]
 use hdf5_pure_format::__private::HugeObjectRecordContext;
 use hdf5_pure_space::__private::AGGREGATE_BLOCK_SIZE;
@@ -107,7 +111,9 @@ fn strict_persisted_recovery_retains_complete_metadata_allocations() {
     bytes[header_at + header_length - 12..header_at + header_length - 4]
         .copy_from_slice(&capacity.to_le_bytes());
     test_util::checksum::restamp(&mut bytes, header_at, header_length);
-    let encoded = format::serialize_superblock(&superblock).unwrap();
+    let encoded = format::write::Superblock::new(&superblock)
+        .unwrap()
+        .to_bytes();
     bytes[..encoded.len()].copy_from_slice(&encoded);
     std::fs::write(&path, &bytes).unwrap();
     let mut expected: Vec<_> = edit::object_header::read_oh_chunks(
@@ -647,30 +653,20 @@ fn deleting_a_filtered_heap_with_huge_objects_reclaims_its_encoded_allocations(
     };
     let mut bytes = std::fs::read(&path).unwrap();
     filter_attribute_heap(&mut bytes, userblock, heap_address, true);
-    let header = FractalHeapHeader::parse(
-        &bytes,
-        heap_address.to_usize().unwrap(),
-        OFFSET_SIZE,
-        LENGTH_SIZE,
-    )
-    .unwrap();
     let widths = crate::file_writer::WIDTHS;
+    let header =
+        FractalHeapHeader::parse_at(&bytes, heap_address.to_usize().unwrap(), widths).unwrap();
     let tree_at = (header.btree_huge_objects_address.get() + userblock)
         .to_usize()
         .unwrap();
-    let tree = crate::btree::v2::BTreeV2Header::parse_with_widths(&bytes, tree_at, widths).unwrap();
+    let tree = crate::btree::v2::BTreeV2Header::parse_at(&bytes, tree_at, widths).unwrap();
     assert_eq!(tree.depth, 0);
     let layout = BTreeV2Layout::new(&tree, widths.offsets).unwrap();
     let root = layout.root().unwrap();
     let node_at = (root.address().get() + userblock).to_usize().unwrap();
     let node = root.parse(&bytes[node_at..]).unwrap();
     let records: Vec<_> = (0..node.record_count())
-        .map(|index| {
-            let record = crate::btree::v2::BTreeV2Record {
-                data: node.record(index).unwrap().to_vec(),
-            };
-            record.huge_object(widths.offsets, widths.lengths).unwrap()
-        })
+        .map(|index| HugeObjectRecord::decode_frame(node.record(index).unwrap(), widths).unwrap())
         .collect();
     let pipeline = crate::test_data::deflate_pipeline();
     let records: Vec<_> = records
@@ -2531,7 +2527,9 @@ fn prepend_userblock(path: &Path, len: u64) {
         .superblock;
     superblock.base_address = BaseAddress::new(len);
     superblock.eof_address += len;
-    let rewritten = format::serialize_superblock(&superblock).unwrap();
+    let rewritten = format::write::Superblock::new(&superblock)
+        .unwrap()
+        .to_bytes();
     let prefix = usize::try_from(len).unwrap();
     let mut bytes = vec![0; prefix];
     bytes.extend_from_slice(&original);
@@ -2582,7 +2580,8 @@ fn write_rejected_heap_owner(
 
     let mut bytes = std::fs::read(path).unwrap();
     let heap_at = usize::try_from(heap_address).unwrap();
-    let mut header = FractalHeapHeader::parse(&bytes, heap_at, OFFSET_SIZE, LENGTH_SIZE).unwrap();
+    let mut header =
+        FractalHeapHeader::parse_at(&bytes, heap_at, crate::file_writer::WIDTHS).unwrap();
     let rejections = match damage {
         HeapDamage::DirectBlockOwner => {
             assert_eq!(header.current_rows_in_root_indirect_block, 0);
@@ -2681,7 +2680,7 @@ fn filter_attribute_heap(
     encode: bool,
 ) -> Vec<(u64, u64)> {
     let heap_at = usize::try_from(heap_address).unwrap();
-    let header = FractalHeapHeader::parse(bytes, heap_at, OFFSET_SIZE, LENGTH_SIZE).unwrap();
+    let header = FractalHeapHeader::parse_at(bytes, heap_at, crate::file_writer::WIDTHS).unwrap();
     assert_eq!(header.current_rows_in_root_indirect_block, 0);
     let root_at = usize::try_from(header.root_block_address.get() + base).unwrap();
     let block_len = usize::try_from(header.starting_block_size).unwrap();

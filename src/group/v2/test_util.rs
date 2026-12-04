@@ -29,12 +29,8 @@ pub(super) fn assert_dense_walk(bytes: Vec<u8>, region: &str) {
     const COUNT: usize = 12;
     let (link_info, fh_addr, widths) = dense_link_info(&bytes);
 
-    let heap = FractalHeapHeader::parse_bytes(
-        &bytes[fh_addr.get().to_usize().unwrap()..],
-        widths.offsets,
-        widths.lengths,
-    )
-    .unwrap();
+    let heap =
+        FractalHeapHeader::parse_at(&bytes, fh_addr.get().to_usize().unwrap(), widths).unwrap();
     assert_eq!(heap.huge_objects_count, COUNT as u64);
 
     let walk_resident = || {

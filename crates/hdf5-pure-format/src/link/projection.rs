@@ -7,10 +7,10 @@ use core::error::Error;
 use core::fmt;
 use core::ops::Range;
 
-use super::encode::PreparedLink;
 use super::name::{LinkTargetV1, UserLinkKind};
 use super::view::{LinkMessageView, LinkPrefix, LinkTargetView};
 use super::wire::LinkMessageV1;
+use super::write;
 use crate::address::StoredAddress;
 use crate::codec::DecodePrefix;
 use crate::datatype::CharacterSet;
@@ -268,12 +268,12 @@ impl LinkMessage {
     ///
     /// # Errors
     ///
-    /// Returns the name, address, and length-overflow errors of [`PreparedLink::hard`].
+    /// Returns the name, address, and length-overflow errors of [`write::Link::hard`].
     /// Returns [`FormatError::InvalidLinkTarget`] for an empty path or one containing a NUL,
     /// or [`FormatError::LengthTooLarge`] if a symbolic target exceeds its two-byte length field.
     /// The external target size includes its version and flags byte and both NUL terminators.
-    pub fn prepare(&self, offset_width: OffsetWidth) -> Result<PreparedLink<'_>, FormatError> {
-        PreparedLink::from_text_fields(
+    pub fn prepare(&self, offset_width: OffsetWidth) -> Result<write::Link<'_>, FormatError> {
+        write::Link::from_text_fields(
             offset_width,
             &self.name,
             self.creation_order,

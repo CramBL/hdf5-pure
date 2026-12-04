@@ -14,6 +14,7 @@ use crate::btree::v2::{
     self as btree_v2, BTreeV2Header, HugeObjectRecordContext, HugeObjectRecordDecoder,
     HugeObjectTrackerRecord,
 };
+use crate::codec::DecodeFrame;
 use crate::error::FormatError;
 use crate::filter_pipeline::FilterPipeline;
 use crate::fractal_heap::{
@@ -21,7 +22,7 @@ use crate::fractal_heap::{
     FractalHeapIdLayout, FractalHeapIdView, HugeIndirectKey, HugeIndirectKeyEncoding,
     HugeObjectReference,
 };
-use crate::width::FormatWidths;
+use crate::width::{self, FormatWidths};
 
 /// The address base, field widths, and filter context of a heap's huge objects.
 ///
@@ -96,17 +97,15 @@ impl FractalHeapHugeObjectLayout {
     /// # use hdf5_pure_core::PhysicalAddress;
     /// # use hdf5_pure_format::FormatError;
     /// # use hdf5_pure_format::__private::{
-    /// #     FormatWidths, FractalHeapHeader, FractalHeapHugeObjectId, FractalHeapHugeObjectLayout,
-    /// #     HugeIndirectKeyEncoding, LengthWidth, OffsetWidth,
+    /// #     DecodeFrame, FormatWidths, FractalHeapHeader, FractalHeapHugeObjectId,
+    /// #     FractalHeapHugeObjectLayout, HugeIndirectKeyEncoding, LengthWidth, OffsetWidth,
     /// # };
     /// # use test_util::{fractal_heap, widths::Widths};
+    /// # let widths = FormatWidths { offsets: OffsetWidth::Eight, lengths: LengthWidth::Eight };
     /// # let encoded = fractal_heap::Header::new(u64::MAX).build(Widths::EIGHT);
-    /// # let mut header = FractalHeapHeader::parse_bytes(
-    /// #     &encoded, OffsetWidth::Eight, LengthWidth::Eight,
-    /// # )?;
+    /// # let mut header = FractalHeapHeader::decode_frame(&encoded, widths)?;
     /// # header.heap_id_length = 17;
     /// # header.btree_huge_objects_address = hdf5_pure_core::StoredAddress::new(256);
-    /// # let widths = FormatWidths { offsets: OffsetWidth::Eight, lengths: LengthWidth::Eight };
     /// let objects = FractalHeapHugeObjectLayout::new(
     ///     &header, widths, BaseAddress::new(512), HugeIndirectKeyEncoding::Libhdf5,
     /// )?;
@@ -147,17 +146,16 @@ impl FractalHeapHugeObjectLayout {
     /// # use hdf5_pure_core::__private::{BaseAddressExt, StoredAddressExt};
     /// # use hdf5_pure_format::FormatError;
     /// # use hdf5_pure_format::__private::{
-    /// #     FormatWidths, FractalHeapHeader, FractalHeapHugeObjectId, FractalHeapHugeObjectLayout,
-    /// #     FractalHeapIdLayout, HugeIndirectKeyEncoding, LengthWidth, OffsetWidth,
+    /// #     DecodeFrame, FormatWidths, FractalHeapHeader, FractalHeapHugeObjectId,
+    /// #     FractalHeapHugeObjectLayout, FractalHeapIdLayout, HugeIndirectKeyEncoding, LengthWidth,
+    /// #     OffsetWidth,
     /// # };
     /// # use test_util::{fractal_heap, widths::Widths};
+    /// # let widths = FormatWidths { offsets: OffsetWidth::Eight, lengths: LengthWidth::Eight };
     /// # let encoded = fractal_heap::Header::new(u64::MAX).build(Widths::EIGHT);
-    /// # let mut header = FractalHeapHeader::parse_bytes(
-    /// #     &encoded, OffsetWidth::Eight, LengthWidth::Eight,
-    /// # )?;
+    /// # let mut header = FractalHeapHeader::decode_frame(&encoded, widths)?;
     /// # header.heap_id_length = 17;
     /// # header.btree_huge_objects_address = hdf5_pure_core::StoredAddress::new(256);
-    /// # let widths = FormatWidths { offsets: OffsetWidth::Eight, lengths: LengthWidth::Eight };
     /// # let objects = FractalHeapHugeObjectLayout::new(
     /// #     &header, widths, BaseAddress::new(512), HugeIndirectKeyEncoding::Libhdf5,
     /// # )?;
@@ -225,8 +223,7 @@ impl FractalHeapHugeObjectLayout {
             FractalHeapIdKind::Huge(
                 HugeObjectReference::Indexed(key) | HugeObjectReference::FilteredIndexed(key),
             ) => {
-                let bits = u32::from(self.context.widths.lengths.get()) * 8;
-                if key.value().checked_shr(bits).is_some_and(|high| high != 0) {
+                if !width::length_width_holds(self.context.widths.lengths, key.value()) {
                     return Err(FormatError::ValueTooLargeForRepresentation {
                         value: key.value(),
                         target: "huge-object tracker key",
@@ -251,16 +248,15 @@ impl FractalHeapHugeObjectLayout {
     ///
     /// Returns [`FormatError::InsufficientRegion`] if `region` does not contain
     /// [`tracker_range`](Self::tracker_range), the header errors of
-    /// [`BTreeV2Header::parse_with_widths`] for malformed header bytes, or
+    /// [`BTreeV2Header::decode_frame`] for malformed header bytes, or
     /// [`FormatError::UnexpectedHugeObjectBTree`] if the record type or size differs from the
     /// heap's required encoding.
     pub fn parse_tracker(
         &self,
         region: FileRegion<'_>,
     ) -> Result<FractalHeapHugeObjectTracker, FormatError> {
-        let header = BTreeV2Header::parse_with_widths(
+        let header = BTreeV2Header::decode_frame(
             region.subregion(self.tracker_range())?.bytes(),
-            0,
             self.context.widths,
         )?;
         let decoder = self.context.records.resolve(&header)?;
@@ -289,17 +285,16 @@ impl FractalHeapHugeObjectLayout {
     /// # use hdf5_pure_core::__private::{BaseAddressExt, FileRegion, StoredAddressExt};
     /// # use hdf5_pure_format::FormatError;
     /// # use hdf5_pure_format::__private::{
-    /// #     BTREE_V2_HUGE_OBJECT, FormatWidths, FractalHeapHeader, FractalHeapHugeObjectId,
-    /// #     FractalHeapHugeObjectLayout, HugeIndirectKeyEncoding, LengthWidth, OffsetWidth,
+    /// #     BTREE_V2_HUGE_OBJECT, DecodeFrame, FormatWidths, FractalHeapHeader,
+    /// #     FractalHeapHugeObjectId, FractalHeapHugeObjectLayout, HugeIndirectKeyEncoding,
+    /// #     LengthWidth, OffsetWidth,
     /// # };
     /// # use test_util::{btree::v2 as btree_v2, fractal_heap, widths::Widths};
+    /// # let widths = FormatWidths { offsets: OffsetWidth::Eight, lengths: LengthWidth::Eight };
     /// # let encoded = fractal_heap::Header::new(u64::MAX).build(Widths::EIGHT);
-    /// # let mut header = FractalHeapHeader::parse_bytes(
-    /// #     &encoded, OffsetWidth::Eight, LengthWidth::Eight,
-    /// # )?;
+    /// # let mut header = FractalHeapHeader::decode_frame(&encoded, widths)?;
     /// # header.heap_id_length = 2;
     /// # header.btree_huge_objects_address = hdf5_pure_core::StoredAddress::new(256);
-    /// # let widths = FormatWidths { offsets: OffsetWidth::Eight, lengths: LengthWidth::Eight };
     /// # let objects = FractalHeapHugeObjectLayout::new(
     /// #     &header, widths, BaseAddress::ZERO, HugeIndirectKeyEncoding::Libhdf5,
     /// # )?;
@@ -349,22 +344,20 @@ impl FractalHeapHugeObjectLayout {
     /// # use hdf5_pure_core::__private::{BaseAddressExt, StoredAddressExt};
     /// # use hdf5_pure_format::FormatError;
     /// # use hdf5_pure_format::__private::{
-    /// #     FILTER_PIPELINE_VERSION_TWO, FilterPipeline, FormatWidths, FractalHeapFiltering,
-    /// #     FractalHeapHeader, FractalHeapHugeObjectId, FractalHeapHugeObjectLayout,
-    /// #     HugeIndirectKeyEncoding, LengthWidth, OffsetWidth,
+    /// #     DecodeFrame, FILTER_PIPELINE_VERSION_TWO, FilterPipeline, FormatWidths,
+    /// #     FractalHeapFiltering, FractalHeapHeader, FractalHeapHugeObjectId,
+    /// #     FractalHeapHugeObjectLayout, HugeIndirectKeyEncoding, LengthWidth, OffsetWidth,
     /// # };
     /// # use test_util::{fractal_heap, widths::Widths};
+    /// # let widths = FormatWidths { offsets: OffsetWidth::Eight, lengths: LengthWidth::Eight };
     /// # let encoded = fractal_heap::Header::new(u64::MAX).build(Widths::EIGHT);
-    /// # let mut header = FractalHeapHeader::parse_bytes(
-    /// #     &encoded, OffsetWidth::Eight, LengthWidth::Eight,
-    /// # )?;
+    /// # let mut header = FractalHeapHeader::decode_frame(&encoded, widths)?;
     /// # header.heap_id_length = 29;
     /// # header.btree_huge_objects_address = hdf5_pure_core::StoredAddress::new(256);
     /// # header.filtering = FractalHeapFiltering::Filtered {
     /// #     root_direct_block_size: 0, root_filter_mask: 0,
     /// #     pipeline: FilterPipeline::new(FILTER_PIPELINE_VERSION_TWO, Vec::new())?,
     /// # };
-    /// # let widths = FormatWidths { offsets: OffsetWidth::Eight, lengths: LengthWidth::Eight };
     /// # let objects = FractalHeapHugeObjectLayout::new(
     /// #     &header, widths, BaseAddress::ZERO, HugeIndirectKeyEncoding::Libhdf5,
     /// # )?;
@@ -406,12 +399,7 @@ impl FractalHeapHugeObjectLayout {
         &self,
         location: FilteredHugeObjectLocation,
     ) -> Result<FractalHeapHugeObjectRef, FormatError> {
-        let bits = u32::from(self.context.widths.lengths.get()) * 8;
-        if location
-            .decoded_size()
-            .checked_shr(bits)
-            .is_some_and(|high| high != 0)
-        {
+        if !width::length_width_holds(self.context.widths.lengths, location.decoded_size()) {
             return Err(FormatError::ValueTooLargeForRepresentation {
                 value: location.decoded_size(),
                 target: "huge-object decoded size",
@@ -435,8 +423,7 @@ impl FractalHeapHugeObjectLayout {
         {
             return Err(FormatError::InvalidFractalHeapGeometry);
         }
-        let bits = u32::from(self.context.widths.lengths.get()) * 8;
-        if length.checked_shr(bits).is_some_and(|high| high != 0) {
+        if !width::length_width_holds(self.context.widths.lengths, length) {
             return Err(FormatError::ValueTooLargeForRepresentation {
                 value: length,
                 target: "huge-object encoded size",

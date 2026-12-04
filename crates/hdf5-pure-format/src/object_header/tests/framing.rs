@@ -15,13 +15,14 @@ use crate::error::FormatError;
 use crate::message_flags::MessageFlags;
 use crate::message_type::MessageType;
 use crate::metadata_source::MetadataSource;
+use crate::object_header::ObjectHeaderVersion;
 use crate::object_header::{MessageFilter, ObjectHeader};
 
 #[test]
 fn parse_v1_zero_messages() {
     let header = support::parse(&v1_bytes::Header::new().build()).unwrap();
 
-    assert_eq!(header.version, 1);
+    assert_eq!(header.version, ObjectHeaderVersion::One);
     assert!(header.messages.is_empty());
     assert_eq!(header.reference_count, Some(1));
     assert_eq!(header.flags, 0);
@@ -72,17 +73,13 @@ fn truncated_version_1_header_prefixes_preserve_source_diagnostics(
 ) {
     let mut data = v1_bytes::Header::new().build();
     data.truncate(length);
-    let error = match driver {
-        Driver::Buffered => FormatError::UnexpectedEof {
-            expected,
-            available: length,
-        },
-        Driver::Source => FormatError::UnexpectedSourceEof {
+    assert_eq!(
+        driver.parse(&data, MessageFilter::All).unwrap_err(),
+        FormatError::UnexpectedSourceEof {
             expected: expected as u64,
             available: length as u64,
-        },
-    };
-    assert_eq!(driver.parse(&data, MessageFilter::All).unwrap_err(), error);
+        }
+    );
 }
 
 #[test]
@@ -118,7 +115,7 @@ fn parse_v2_no_timestamps_one_message() {
         .build();
     let header = support::parse(&data).unwrap();
 
-    assert_eq!(header.version, 2);
+    assert_eq!(header.version, ObjectHeaderVersion::Two);
     assert_eq!(header.flags, 0);
     assert_eq!(header.messages.len(), 1);
     support::assert_message(&header.messages[0], MessageType::DATASPACE, &[10, 20]);
@@ -209,12 +206,12 @@ fn parse_v2_chunk_size_widths(#[case] flags: u8) {
 #[rstest]
 #[case::version_1(&[1, 0], 4)]
 #[case::version_2(&[b'O', b'H', b'D', b'R', 2], 6)]
-fn truncated_headers_are_rejected(#[case] data: &[u8], #[case] expected: usize) {
+fn truncated_headers_are_rejected(#[case] data: &[u8], #[case] expected: u64) {
     assert_eq!(
         support::parse(data).unwrap_err(),
-        FormatError::UnexpectedEof {
+        FormatError::UnexpectedSourceEof {
             expected,
-            available: data.len(),
+            available: data.len() as u64,
         }
     );
 }

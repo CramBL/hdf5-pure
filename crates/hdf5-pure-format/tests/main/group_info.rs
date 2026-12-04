@@ -1,10 +1,12 @@
 use hdf5_pure_format::__private::{
-    GroupEstimates, GroupInfo, GroupInfoOutputTooSmall, GroupPhaseChange,
+    AccessMode, BodyOrigin, BorrowedBody, DecodeFrame, DecodePrefix, Encode, GroupEstimates,
+    GroupInfo, GroupInfoOutputTooSmall, GroupPhaseChange, ObjectHeader, ObjectHeaderVersion,
 };
-use hdf5_pure_format::FormatError;
+use hdf5_pure_format::{FormatError, MessageType};
 use rstest::rstest;
 use test_util::group_info::{self, Estimates, PhaseChange};
 use test_util::object_header::v1::MESSAGE_ALIGNMENT;
+use test_util::object_header::{Message, MessageType as FixtureMessageType, v1, v2};
 
 #[rstest]
 #[case::omitted(None)]
@@ -23,7 +25,7 @@ fn parses_stored_fields_and_effective_thresholds(
 ) {
     let fixture = fixture(phase_change, estimates);
     let (stored, estimates) = fields(fixture);
-    let info = GroupInfo::parse(&fixture.build()).unwrap();
+    let info = GroupInfo::decode_frame(&fixture.build(), ()).unwrap();
     assert_eq!(info, GroupInfo::new(stored, estimates));
     assert_eq!(info.stored_phase_change(), stored);
     assert_eq!(info.estimates(), estimates);
@@ -105,8 +107,8 @@ fn reports_the_required_extent_of_a_truncation(
     let bytes = fixture(phase_change, estimates).build();
     let body = &bytes[..actual];
     let error = FormatError::InvalidGroupInfoLength { expected, actual };
-    assert_eq!(GroupInfo::unpadded_body_len(body).unwrap_err(), error);
-    assert_eq!(GroupInfo::parse(body).unwrap_err(), error);
+    assert_eq!(GroupInfo::decode_prefix(body, ()).unwrap_err(), error);
+    assert_eq!(GroupInfo::decode_frame(body, ()).unwrap_err(), error);
 }
 
 #[rstest]
@@ -117,8 +119,8 @@ fn checks_prefix_length_version_and_flags_before_body(
     #[case] bytes: &[u8],
     #[case] error: FormatError,
 ) {
-    assert_eq!(GroupInfo::unpadded_body_len(bytes).unwrap_err(), error);
-    assert_eq!(GroupInfo::parse(bytes).unwrap_err(), error);
+    assert_eq!(GroupInfo::decode_prefix(bytes, ()).unwrap_err(), error);
+    assert_eq!(GroupInfo::decode_frame(bytes, ()).unwrap_err(), error);
 }
 
 #[rstest]
@@ -135,48 +137,30 @@ fn accepts_padding_for_prefix_reads_and_rejects_it_for_exact_reads(
     let (stored, estimates) = fields(fixture);
     let mut body = fixture.build();
     body.resize(body.len().next_multiple_of(MESSAGE_ALIGNMENT), 0);
-    assert_eq!(GroupInfo::unpadded_body_len(&body).unwrap(), expected);
     assert_eq!(
-        GroupInfo::parse_padded(&body).unwrap(),
-        GroupInfo::new(stored, estimates)
+        GroupInfo::decode_prefix(&body, ()).unwrap().into_parts(),
+        (GroupInfo::new(stored, estimates), expected)
     );
     assert_eq!(
-        GroupInfo::parse(&body).unwrap_err(),
-        FormatError::InvalidGroupInfoLength {
-            expected,
-            actual: body.len()
-        },
-    );
-}
-
-#[rstest]
-#[case::truncated_estimates(9)]
-#[case::trailing_byte(11)]
-fn length_errors_precede_inverted_thresholds(#[case] actual: usize) {
-    let mut body = fixture(Some((8, 6)), Some((4, 8))).build();
-    body[4] = 9;
-    body.resize(actual, 0);
-    assert_eq!(
-        GroupInfo::parse(&body).unwrap_err(),
-        FormatError::InvalidGroupInfoLength {
-            expected: 10,
-            actual
+        GroupInfo::decode_frame(&body, ()).unwrap_err(),
+        FormatError::TrailingMetadataBytes {
+            consumed: expected,
+            frame_len: body.len()
         },
     );
 }
 
 #[test]
-fn prefix_discovery_leaves_threshold_ordering_to_decoding() {
+fn decode_prefix_and_decode_frame_reject_inverted_thresholds() {
     let mut body = fixture(Some((8, 6)), None).build();
     body[4] = 9;
-    assert_eq!(GroupInfo::unpadded_body_len(&body).unwrap(), 6);
     let error = FormatError::InvalidGroupInfoThresholds {
         max_compact: 8,
         min_dense: 9,
     };
-    assert_eq!(GroupInfo::parse(&body).unwrap_err(), error);
+    assert_eq!(GroupInfo::decode_frame(&body, ()).unwrap_err(), error);
     body.extend_from_slice(&[0, 0]);
-    assert_eq!(GroupInfo::parse_padded(&body).unwrap_err(), error);
+    assert_eq!(GroupInfo::decode_prefix(&body, ()).unwrap_err(), error);
 }
 
 #[rstest]
@@ -189,6 +173,146 @@ fn rejects_inverted_thresholds_at_construction(#[case] max_compact: u16, #[case]
             max_compact,
             min_dense
         },
+    );
+}
+
+#[rstest]
+#[case::neither(None, None, 2)]
+#[case::phase_change(Some((8, 6)), None, 6)]
+#[case::estimates(None, Some((4, 8)), 6)]
+#[case::both(Some((8, 6)), Some((4, 8)), 10)]
+fn decode_prefix_reports_exact_consumed_length_and_decode_frame_rejects_trailing_bytes(
+    #[case] phase_change: Option<(u16, u16)>,
+    #[case] estimates: Option<(u16, u16)>,
+    #[case] expected_len: usize,
+) {
+    let fixture = fixture(phase_change, estimates);
+    let (stored, estimates) = fields(fixture);
+    let expected = GroupInfo::new(stored, estimates);
+    let encoded = fixture.build();
+    assert_eq!(encoded.len(), expected_len);
+
+    let mut output = vec![0; expected.encoded_len()];
+    let written = expected.encode_into(&mut output).unwrap();
+    assert_eq!(written, expected_len);
+    assert_eq!(GroupInfo::decode_frame(&output, ()).unwrap(), expected);
+
+    let with_tail = [encoded.as_slice(), &[0xaa, 0xbb]].concat();
+    let (decoded, consumed) = GroupInfo::decode_prefix(&with_tail, ())
+        .unwrap()
+        .into_parts();
+    assert_eq!(decoded, expected);
+    assert_eq!(consumed, expected_len);
+
+    assert_eq!(
+        GroupInfo::decode_frame(&with_tail, ()).unwrap_err(),
+        FormatError::TrailingMetadataBytes {
+            consumed: expected_len,
+            frame_len: with_tail.len(),
+        },
+    );
+}
+
+#[rstest]
+#[case::phase_change_only(Some((8, 6)), None, 6, 7)]
+#[case::both_pairs(Some((8, 6)), Some((4, 8)), 10, 11)]
+fn decode_frame_rejects_trailing_bytes_before_invalid_thresholds(
+    #[case] phase_change: Option<(u16, u16)>,
+    #[case] estimates: Option<(u16, u16)>,
+    #[case] consumed: usize,
+    #[case] frame_len: usize,
+) {
+    let mut body = fixture(phase_change, estimates).build();
+    body[4] = 9;
+    body.resize(frame_len, 0);
+    assert_eq!(
+        GroupInfo::decode_frame(&body, ()).unwrap_err(),
+        FormatError::TrailingMetadataBytes {
+            consumed,
+            frame_len,
+        },
+    );
+}
+
+#[test]
+fn decode_frame_rejects_truncated_estimates_before_invalid_thresholds() {
+    let mut body = fixture(Some((8, 6)), Some((4, 8))).build();
+    body[4] = 9;
+    body.truncate(9);
+    assert_eq!(
+        GroupInfo::decode_frame(&body, ()).unwrap_err(),
+        FormatError::InvalidGroupInfoLength {
+            expected: 10,
+            actual: 9,
+        },
+    );
+}
+
+#[rstest]
+#[case::v1_neither(ObjectHeaderVersion::One, None, None, &[0; 6])]
+#[case::v1_phase_change(ObjectHeaderVersion::One, Some((8, 6)), None, &[0; 2])]
+#[case::v1_estimates(ObjectHeaderVersion::One, None, Some((4, 8)), &[0xaa, 0xbb])]
+#[case::v2_both(ObjectHeaderVersion::Two, Some((8, 6)), Some((4, 8)), &[0xee, 0xff, 0x11])]
+fn borrowed_body_decode_retains_tail_for_object_header_record(
+    #[case] version: ObjectHeaderVersion,
+    #[case] phase_change: Option<(u16, u16)>,
+    #[case] estimates: Option<(u16, u16)>,
+    #[case] tail: &[u8],
+) {
+    let fixture = fixture(phase_change, estimates);
+    let (stored, estimates) = fields(fixture);
+    let expected = GroupInfo::new(stored, estimates);
+    let encoded = fixture.build();
+    let allocated = [encoded.as_slice(), tail].concat();
+    let header_bytes = match version {
+        ObjectHeaderVersion::One => v1::Header::new()
+            .message(Message::new(FixtureMessageType::GROUP_INFO, &allocated))
+            .build(),
+        ObjectHeaderVersion::Two => v2::Header::new()
+            .message(Message::new(FixtureMessageType::GROUP_INFO, &allocated))
+            .build(),
+    };
+    let header = ObjectHeader::parse(&header_bytes, AccessMode::ReadOnly, 0, 8, 8).unwrap();
+    let (_, body) = header
+        .message_bodies()
+        .find(|(msg, _)| msg.msg_type == MessageType::GROUP_INFO)
+        .unwrap();
+    assert_eq!(body.origin(), BodyOrigin::ObjectHeaderRecord { version });
+
+    let decoded = body.decode::<GroupInfo>(()).unwrap();
+    assert_eq!(*decoded.value(), expected);
+    assert_eq!(decoded.consumed(), encoded.len());
+    assert_eq!(decoded.tail(), tail);
+    assert_eq!(decoded.tail_range(), encoded.len()..allocated.len());
+}
+
+#[rstest]
+#[case::neither(None, None)]
+#[case::phase_change(Some((8, 6)), None)]
+#[case::estimates(None, Some((4, 8)))]
+#[case::both(Some((8, 6)), Some((4, 8)))]
+fn borrowed_body_decode_enforces_exact_framing_for_exact_object(
+    #[case] phase_change: Option<(u16, u16)>,
+    #[case] estimates: Option<(u16, u16)>,
+) {
+    let fixture = fixture(phase_change, estimates);
+    let (stored, estimates) = fields(fixture);
+    let expected = GroupInfo::new(stored, estimates);
+    let encoded = fixture.build();
+    let exact = BorrowedBody::exact_object(&encoded)
+        .decode::<GroupInfo>(())
+        .unwrap();
+    assert_eq!(*exact.value(), expected);
+    assert_eq!(exact.consumed(), encoded.len());
+    assert_eq!(exact.tail(), &[]);
+
+    let with_tail = [encoded.as_slice(), &[0xa5]].concat();
+    assert_eq!(
+        BorrowedBody::exact_object(&with_tail).decode::<GroupInfo>(()),
+        Err(FormatError::TrailingMetadataBytes {
+            consumed: encoded.len(),
+            frame_len: with_tail.len(),
+        }),
     );
 }
 

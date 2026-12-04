@@ -1,8 +1,9 @@
 use core::ops::Deref;
 
-use super::header::{self, NodePrefix};
+use super::header::{self, BTreeV1NodeHeader, BTreeV1NodeType};
 use crate::address::{StoredAddress, StoredAddressExt};
 use crate::bytes;
+use crate::codec::{self, DecodeFrame, DecodePrefix, Parsed, Sealed};
 use crate::convert::Narrow;
 use crate::error::FormatError;
 use crate::metadata_source::MetadataSource;
@@ -23,32 +24,11 @@ pub struct BTreeV1ChunkNodeBytes<B> {
 impl<B: Deref<Target = [u8]>> BTreeV1ChunkNodeBytes<B> {
     /// Reads the chunk node at `address` in `source`.
     ///
-    /// Acquires the complete header and body as described in
-    /// [`Self::read_from_source_with_offset_width`].
-    ///
-    /// # Errors
-    ///
-    /// Returns [`FormatError::InvalidOffsetSize`] if `offset_size` is not 2, 4, or 8. Propagates
-    /// the errors from [`Self::read_from_source_with_offset_width`].
-    pub fn read_from_source<'a>(
-        source: &'a (impl MetadataSource<Bytes<'a> = B> + ?Sized),
-        address: u64,
-        offset_size: u8,
-        ndims: usize,
-    ) -> Result<Self, FormatError> {
-        Self::read_from_source_with_offset_width(
-            source,
-            address,
-            OffsetWidth::try_from(offset_size)?,
-            ndims,
-        )
-    }
-
-    /// Reads the chunk node at `address` in `source` using a validated address width.
-    ///
-    /// Reads the complete header, including both sibling addresses, before checking the
-    /// signature and node type. Then reads through the key after the last child and retains
-    /// the body bytes returned by [`MetadataSource::read_metadata`].
+    /// Checks the key and entry sizes for `ndims` and `offset_width` with
+    /// [`BTreeV1ChunkNodeContext::new`], reads the complete header including both sibling
+    /// addresses before checking the signature and node type, and then reads through the key
+    /// after the last child and retains the body bytes returned by
+    /// [`MetadataSource::read_metadata`].
     ///
     /// `ndims` is the dataset rank plus one, including the offset within the datatype.
     ///
@@ -57,21 +37,21 @@ impl<B: Deref<Target = [u8]>> BTreeV1ChunkNodeBytes<B> {
     /// Propagates the source's read errors, including [`FormatError::UnexpectedSourceEof`]
     /// when the source reports truncation. Returns [`FormatError::UnexpectedEof`] if a
     /// successful read supplies fewer bytes than requested, with extents from the start of
-    /// the node. Returns the header and length errors of [`BTreeV1ChunkNode::parse_with_offset_width`]
-    /// and [`FormatError::OffsetOverflow`] if the body address exceeds [`u64::MAX`].
-    pub fn read_from_source_with_offset_width<'a>(
+    /// the node, or [`FormatError::TrailingMetadataBytes`] if the header read supplies more
+    /// bytes than the header length. Returns the header and length errors of
+    /// [`BTreeV1ChunkNode::parse_at`], and [`FormatError::OffsetOverflow`] if the
+    /// body address exceeds [`u64::MAX`].
+    pub fn read_from_source<'a>(
         source: &'a (impl MetadataSource<Bytes<'a> = B> + ?Sized),
         address: u64,
         offset_width: OffsetWidth,
         ndims: usize,
     ) -> Result<Self, FormatError> {
-        let header = source.read_metadata(
-            address,
-            header::btree_v1_node_header_size(offset_width.get()),
-        )?;
-        let layout =
-            ChunkNodeLayout::parse(&mut bytes::ByteCursor::new(&header), offset_width, ndims)?;
-        let header_len = layout.header_len();
+        let context = BTreeV1ChunkNodeContext::new(offset_width, ndims)?;
+        let header_len = BTreeV1NodeHeader::encoded_len(offset_width);
+        let header_bytes = source.read_metadata(address, header_len)?;
+        let header = BTreeV1NodeHeader::decode_frame(&header_bytes, offset_width)?;
+        let layout = ChunkNodeLayout::from_header(header, context)?;
         let body_address =
             address
                 .checked_add(header_len.to_u64())
@@ -108,73 +88,47 @@ impl<B: Deref<Target = [u8]>> BTreeV1ChunkNodeBytes<B> {
 /// The node is defined in "Version 1 B-trees" of the [format specification, version 4.0][spec].
 ///
 /// [spec]: https://support.hdfgroup.org/documentation/hdf5/latest/_f_m_t4.html#subsubsec_fmt4_infra_btrees_v1
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct BTreeV1ChunkNode<'a> {
     layout: ChunkNodeLayout,
     entries: &'a [u8],
 }
 
 impl<'a> BTreeV1ChunkNode<'a> {
-    /// Parses the chunk node at `offset` in `file_data`, whose keys hold `ndims` offsets each.
-    ///
-    /// `ndims` is the rank of the dataset plus one, for the offset in the datatype that each key
-    /// stores after the chunk's offsets. See [`Self::parse_with_offset_width`] for the acquisition
-    /// order.
-    ///
-    /// # Errors
-    ///
-    /// Returns [`FormatError::InvalidOffsetSize`] if `offset_size` is not 2, 4, or 8. Propagates
-    /// the errors from [`Self::parse_with_offset_width`].
-    pub fn parse(
-        file_data: &'a [u8],
-        offset: usize,
-        offset_size: u8,
-        ndims: usize,
-    ) -> Result<Self, FormatError> {
-        Self::parse_with_offset_width(
-            file_data,
-            offset,
-            OffsetWidth::try_from(offset_size)?,
-            ndims,
-        )
-    }
-
-    /// Parses the chunk node at `offset` in `file_data` using a validated address width.
+    /// Parses the chunk node at `offset` in `file_data`.
     ///
     /// `ndims` is the rank of the dataset plus one, for the offset in the datatype that each key
     /// stores after the chunk's offsets.
     ///
-    /// Acquires the complete header, including both sibling addresses, before checking the
-    /// signature and node type. Then acquires the entries in use and the key after the last
-    /// child. Ignores unused node capacity.
+    /// Checks the key and entry sizes with [`BTreeV1ChunkNodeContext::new`], then acquires the
+    /// complete header, including both sibling addresses, before checking the signature and node
+    /// type. Acquires the entries in use and the key after the last child, and ignores unused
+    /// node capacity.
     ///
     /// # Errors
     ///
-    /// Returns [`FormatError::UnexpectedEof`] if the header or the body runs past the end of
-    /// `file_data`, with extents from the start of `file_data`. After acquiring the header,
-    /// returns [`FormatError::InvalidBTreeSignature`] if it does not begin with `TREE`, or
-    /// [`FormatError::InvalidBTreeNodeType`] if its node type is not 1. Returns
-    /// [`FormatError::OffsetOverflow`] if the length of the node does not fit [`usize`].
-    pub fn parse_with_offset_width(
+    /// Returns [`FormatError::OffsetOverflow`] if the key, entry, or node length does not fit
+    /// `usize`. Returns [`FormatError::UnexpectedEof`] if the header or the body runs past the
+    /// end of `file_data`, with extents from the start of `file_data`. After acquiring the
+    /// header, returns [`FormatError::InvalidBTreeSignature`] if it does not begin with `TREE`,
+    /// or [`FormatError::InvalidBTreeNodeType`] if its node type is not 1.
+    pub fn parse_at(
         file_data: &'a [u8],
         offset: usize,
         offset_width: OffsetWidth,
         ndims: usize,
     ) -> Result<Self, FormatError> {
-        let mut cursor = bytes::ByteCursor::with_position(file_data, offset).map_err(|error| {
-            bytes::UnexpectedEof::new(
-                error
-                    .expected
-                    .saturating_add(header::btree_v1_node_header_size(offset_width.get())),
-                error.available,
-            )
-        })?;
-        let layout = ChunkNodeLayout::parse(&mut cursor, offset_width, ndims)?;
-        let body = cursor.take(layout.body_len())?;
-        Ok(Self {
-            layout,
-            entries: &body[..layout.entries_len()],
-        })
+        let context = BTreeV1ChunkNodeContext::new(offset_width, ndims)?;
+        let header_len = BTreeV1NodeHeader::encoded_len(offset_width);
+        let Some(slice) = file_data.get(offset..) else {
+            return Err(FormatError::UnexpectedEof {
+                expected: offset.saturating_add(header_len),
+                available: file_data.len(),
+            });
+        };
+        Self::decode_prefix(slice, context)
+            .map(Parsed::into_value)
+            .map_err(|error| header::remap_eof_offset(error, offset, file_data.len()))
     }
 
     /// Returns the level of the node in the tree, 0 for a leaf.
@@ -199,8 +153,8 @@ impl<'a> BTreeV1ChunkNode<'a> {
     /// returned.
     ///
     /// An item is an error only where its entry is shorter than a key and an address, which
-    /// [`parse`](Self::parse) and [`BTreeV1ChunkNodeBytes::read_from_source`] rule out when they
-    /// check the length of the node.
+    /// [`decode_prefix`](Self::decode_prefix) and [`BTreeV1ChunkNodeBytes::read_from_source`] rule
+    /// out when they check the length of the node.
     pub fn entries(
         &self,
     ) -> impl ExactSizeIterator<Item = Result<(BTreeV1ChunkKey<'a>, StoredAddress), FormatError>> + 'a
@@ -221,8 +175,110 @@ impl<'a> BTreeV1ChunkNode<'a> {
     }
 }
 
+impl<'a> DecodePrefix<'a> for BTreeV1ChunkNode<'a> {
+    type Context = BTreeV1ChunkNodeContext;
+    type Error = FormatError;
+
+    /// Decodes a version 1 B-tree chunk node at the start of `input`.
+    ///
+    /// Decodes the complete header with [`BTreeV1NodeHeader::decode_prefix`], checks that the
+    /// node type is [`BTreeV1NodeType::Chunk`], and retains the entries in use while consuming
+    /// through the key after the last child. Returns the borrowed node with its consumed byte
+    /// count and ignores trailing bytes, including unused node capacity.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`FormatError::UnexpectedEof`] if the header or the body runs past the end of
+    /// `input`, [`FormatError::InvalidBTreeSignature`] if the header does not begin with `TREE`,
+    /// [`FormatError::InvalidBTreeNodeType`] if the node type is not 1, or
+    /// [`FormatError::OffsetOverflow`] if the node length does not fit `usize`.
+    fn decode_prefix(input: &'a [u8], context: Self::Context) -> Result<Parsed<Self>, Self::Error> {
+        let mut cursor = bytes::ByteCursor::new(input);
+        let (header, header_len) =
+            BTreeV1NodeHeader::decode_prefix(cursor.remaining(), context.offset_width)?
+                .into_parts();
+        cursor.take(header_len)?;
+        let layout = ChunkNodeLayout::from_header(header, context)?;
+        let body = cursor.take(layout.body_len())?;
+        Ok(Parsed::from_cursor(
+            Self {
+                layout,
+                entries: &body[..layout.entries_len()],
+            },
+            &cursor,
+        ))
+    }
+}
+
+impl<'a> DecodeFrame<'a> for BTreeV1ChunkNode<'a> {
+    type Context = BTreeV1ChunkNodeContext;
+    type Error = FormatError;
+
+    /// Decodes a version 1 B-tree chunk node that occupies all of `frame`.
+    ///
+    /// # Errors
+    ///
+    /// Returns the errors of [`Self::decode_prefix`], or [`FormatError::TrailingMetadataBytes`]
+    /// if bytes follow the key after the last child in `frame`.
+    fn decode_frame(frame: &'a [u8], context: Self::Context) -> Result<Self, Self::Error> {
+        Ok(codec::decode_exact::<Self>(frame, context)?)
+    }
+}
+
+impl Sealed for BTreeV1ChunkNode<'_> {}
+
+/// Decoding context for a version 1 B-tree chunk node: the address width and key offset count.
+///
+/// [`BTreeV1ChunkNode::decode_prefix`] and [`BTreeV1ChunkNode::decode_frame`] take this context
+/// after [`Self::new`] checks that one key and one key-child entry fit in `usize`.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct BTreeV1ChunkNodeContext {
+    offset_width: OffsetWidth,
+    ndims: usize,
+    key_size: usize,
+    entry_len: usize,
+}
+
+impl BTreeV1ChunkNodeContext {
+    /// Creates a decoding context for a chunk node with `offset_width` addresses and `ndims`
+    /// 64-bit offsets per key.
+    ///
+    /// `ndims` is the dataset rank plus one, including the offset within the datatype.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`FormatError::OffsetOverflow`] if the byte length of one key or one key-child
+    /// entry does not fit `usize`.
+    pub fn new(offset_width: OffsetWidth, ndims: usize) -> Result<Self, FormatError> {
+        let key_size = chunk_key_size(ndims)?;
+        let child_len = usize::from(offset_width.get());
+        let entry_len = key_size
+            .checked_add(child_len)
+            .ok_or(FormatError::OffsetOverflow {
+                offset: key_size.to_u64(),
+                length: child_len.to_u64(),
+            })?;
+        Ok(Self {
+            offset_width,
+            ndims,
+            key_size,
+            entry_len,
+        })
+    }
+
+    /// Returns the address width used for sibling and child addresses.
+    pub const fn offset_width(&self) -> OffsetWidth {
+        self.offset_width
+    }
+
+    /// Returns the number of 64-bit offsets in each key, the dataset rank plus one.
+    pub const fn ndims(&self) -> usize {
+        self.ndims
+    }
+}
+
 /// A chunk node's level, entry count, and checked lengths.
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
 struct ChunkNodeLayout {
     node_level: u8,
     entries_used: u16,
@@ -234,57 +290,37 @@ struct ChunkNodeLayout {
 }
 
 impl ChunkNodeLayout {
-    /// Acquires the complete header and derives the body length for keys of `ndims` offsets.
-    ///
-    /// # Errors
-    ///
-    /// Returns [`FormatError::UnexpectedEof`] if the cursor cannot supply the complete header.
-    /// Returns [`FormatError::InvalidBTreeSignature`] if the header does not begin with `TREE`,
-    /// [`FormatError::InvalidBTreeNodeType`] if its node type is not 1, or
-    /// [`FormatError::OffsetOverflow`] if the length of the node does not fit [`usize`].
-    fn parse(
-        cursor: &mut bytes::ByteCursor<'_>,
-        offset_width: OffsetWidth,
-        ndims: usize,
+    fn from_header(
+        header: BTreeV1NodeHeader,
+        context: BTreeV1ChunkNodeContext,
     ) -> Result<Self, FormatError> {
-        let header_len = header::btree_v1_node_header_size(offset_width.get());
-        let header = cursor.take(header_len)?;
-        let NodePrefix {
-            node_type,
-            node_level,
-            entries_used,
-        } = NodePrefix::parse(header)?;
-        if node_type != BTREE_V1_CHUNK_NODE_TYPE {
-            return Err(FormatError::InvalidBTreeNodeType(node_type));
+        if header.node_type() != BTreeV1NodeType::Chunk {
+            return Err(FormatError::InvalidBTreeNodeType(u8::from(
+                header.node_type(),
+            )));
         }
-        let key_size = chunk_key_size(ndims)?;
-        let child_len = usize::from(offset_width.get());
-        let entry_len = key_size
-            .checked_add(child_len)
-            .ok_or(FormatError::OffsetOverflow {
-                offset: key_size.to_u64(),
-                length: child_len.to_u64(),
-            })?;
+        let header_len = BTreeV1NodeHeader::encoded_len(context.offset_width);
+        let entries_used = header.entries_used();
         let node_len = usize::from(entries_used)
-            .checked_mul(entry_len)
-            .and_then(|entries| entries.checked_add(key_size))
+            .checked_mul(context.entry_len)
+            .and_then(|entries| entries.checked_add(context.key_size))
             .and_then(|body| body.checked_add(header_len))
             .ok_or(FormatError::OffsetOverflow {
                 offset: u64::from(entries_used),
-                length: entry_len.to_u64(),
+                length: context.entry_len.to_u64(),
             })?;
         Ok(Self {
-            node_level,
+            node_level: header.node_level(),
             entries_used,
-            key_size,
-            entry_len,
-            offset_width,
+            key_size: context.key_size,
+            entry_len: context.entry_len,
+            offset_width: context.offset_width,
             node_len,
         })
     }
 
     fn header_len(&self) -> usize {
-        header::btree_v1_node_header_size(self.offset_width.get())
+        BTreeV1NodeHeader::encoded_len(self.offset_width)
     }
 
     fn body_len(&self) -> usize {
@@ -361,9 +397,6 @@ fn chunk_key_size(ndims: usize) -> Result<usize, FormatError> {
             length: 8,
         })
 }
-
-/// The node type of a version 1 B-tree that indexes the chunks of a dataset.
-const BTREE_V1_CHUNK_NODE_TYPE: u8 = 1;
 
 #[cfg(test)]
 #[path = "tests/chunk.rs"]

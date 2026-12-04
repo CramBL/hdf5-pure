@@ -3,6 +3,7 @@
 use std::collections::BTreeSet;
 
 use hdf5_pure_core::__private::NonZeroByteLength;
+use hdf5_pure_format::__private::DecodePrefix;
 use hdf5_pure_format::__private::DenseLinkPlan;
 use hdf5_pure_format::__private::DenseLinkPlanError;
 use hdf5_pure_format::__private::GroupInfo as GroupInfoMessage;
@@ -11,6 +12,7 @@ use hdf5_pure_format::__private::GroupPhaseChange;
 use hdf5_pure_format::__private::LinkCreationPolicy;
 use hdf5_pure_format::__private::ObjectHeaderPrefix;
 use hdf5_pure_format::__private::ObjectReferenceCountMessage;
+use hdf5_pure_format::__private::ShareableMessageType;
 use hdf5_pure_format::__private::{
     LinkMessageView, LinkProjectionError, LinkTargetView, LinkWireError,
 };
@@ -23,7 +25,7 @@ use crate::address::StoredAddress;
 use crate::error::Error;
 use crate::error::FormatError;
 use crate::error::OBJECT_HEADER_MESSAGE_MAX;
-use crate::filter_pipeline;
+use crate::filter_pipeline::FilterPipeline;
 use crate::group::v1 as group_v1;
 use crate::group::v2 as group_v2;
 use crate::link_info::LinkInfoMessage;
@@ -107,11 +109,10 @@ impl WriteEngine {
             ));
         }
         let mut region = match oh
-            .messages
-            .iter()
-            .find(|m| m.msg_type == MessageType::SYMBOL_TABLE)
+            .message_bodies()
+            .find(|(m, _)| m.msg_type == MessageType::SYMBOL_TABLE)
         {
-            Some(message) => {
+            Some((_, body)) => {
                 if oh
                     .messages
                     .iter()
@@ -121,10 +122,11 @@ impl WriteEngine {
                         "a group mixes symbol-table storage with modern link storage",
                     ));
                 }
-                self.symbol_table_region(&SymbolTableMessage::parse_with_offset_width(
-                    &message.data,
-                    self.context.widths().offsets,
-                )?)?
+                self.symbol_table_region(
+                    &body
+                        .decode::<SymbolTableMessage>(self.context.widths().offsets)?
+                        .into_value(),
+                )?
             }
             None => link_message_region(&oh, self.context.widths())?,
         };
@@ -144,11 +146,11 @@ impl WriteEngine {
                 }
                 if m.flags.is_shared() {
                     // Re-encode the reference for the version 2 header before writing its record.
-                    region.push_raw_record(
-                        MessageType::ATTRIBUTE,
-                        MessageFlags::SHARED,
+                    region.push_shared_record(
+                        ShareableMessageType::Attribute,
+                        MessageFlags::NONE,
                         0,
-                        &object_header::modernize_shared_reference(&m.data, self.context.widths())?,
+                        object_header::modernize_shared_reference(&m.data, self.context.widths())?,
                     )?;
                     continue;
                 }
@@ -295,19 +297,22 @@ impl WriteEngine {
         let mut thresholds = GroupPhaseChange::DEFAULT;
         let mut filtered = false;
         while let Some(record) = region.layout().next_message(region, pos)? {
-            match record.msg_type {
+            match record.msg_type() {
                 MessageType::GROUP_INFO => {
-                    thresholds = group_links::phase_change(record.body)?;
+                    thresholds = group_links::phase_change(record.body())?;
                 }
                 MessageType::FILTER_PIPELINE => {
-                    filtered |= record.flags.is_shared()
-                        || !filter_pipeline::parse_filter_pipeline(record.body)?
+                    filtered |= record.flags().is_shared()
+                        || !record
+                            .body_with_origin()
+                            .decode::<FilterPipeline>(())?
+                            .into_value()
                             .filters()
                             .is_empty();
                 }
                 _ => {}
             }
-            pos = record.body_range.end;
+            pos = record.body_range().end;
         }
         let count = links.links().len();
         let dense = if was_dense {
@@ -454,10 +459,9 @@ pub(super) fn link_message_region(
     widths: FormatWidths,
 ) -> Result<OhRegion, Error> {
     let mut region = OhRegion::empty(widths, ObjectHeaderPrefix::PLAIN);
-    for message in object_header
-        .messages
-        .iter()
-        .filter(|m| is_link_storage_message(m.msg_type))
+    for (message, body) in object_header
+        .message_bodies()
+        .filter(|(m, _)| is_link_storage_message(m.msg_type))
     {
         if !message.flags.difference(MessageFlags::CONSTANT).is_empty() {
             return Err(Error::EditUnsupported(
@@ -465,7 +469,7 @@ pub(super) fn link_message_region(
             ));
         }
         if message.msg_type == MessageType::FILTER_PIPELINE {
-            let pipeline = filter_pipeline::parse_filter_pipeline(&message.data)?;
+            let pipeline = body.decode::<FilterPipeline>(())?.into_value();
             region.push_message(pipeline.prepare(), message.flags, 0)?;
             continue;
         }
@@ -495,12 +499,10 @@ pub(super) fn link_message_region(
 fn unpadded_body(message: &HeaderMessage, offset_width: OffsetWidth) -> Result<&[u8], Error> {
     let data = message.data.as_slice();
     let len = match message.msg_type {
-        MessageType::LINK_INFO => {
-            LinkInfoMessage::parse_with_offset_width(data, offset_width)?.encoded_size()
-        }
-        MessageType::GROUP_INFO => {
-            GroupInfoMessage::unpadded_body_len(data).map_err(group_links::group_info_error)?
-        }
+        MessageType::LINK_INFO => LinkInfoMessage::decode_prefix(data, offset_width)?.consumed(),
+        MessageType::GROUP_INFO => GroupInfoMessage::decode_prefix(data, ())
+            .map_err(group_links::group_info_error)?
+            .consumed(),
         MessageType::LINK => {
             let link = LinkMessageView::parse_prefix(data, offset_width)
                 .map_err(|error| group_links::storage_error(LinkWireError::from(error)))?;
@@ -655,17 +657,16 @@ impl LinkCreationOrder {
 /// # Errors
 ///
 /// Returns [`Error::EditUnsupported`] if a message body extends past the region, and propagates
-/// errors from [`LinkInfoMessage::parse_with_offset_width`].
+/// errors from decoding [`LinkInfoMessage`].
 pub(super) fn find_link_info(
     region: &OhRegion,
 ) -> Result<Option<(usize, core::ops::Range<usize>, LinkInfoMessage)>, Error> {
     let mut p = 0;
     while let Some((msg_type, body, body_end)) = region.next_message(p)? {
         if msg_type == MessageType::LINK_INFO {
-            let info = LinkInfoMessage::parse_with_offset_width(
-                &region[body..body_end],
-                region.widths().offsets,
-            )?;
+            let info =
+                LinkInfoMessage::decode_prefix(&region[body..body_end], region.widths().offsets)?
+                    .into_value();
             return Ok(Some((p, body..body_end, info)));
         }
         p = body_end;
@@ -879,12 +880,12 @@ mod tests {
         let replacement = LinkInfoMessage::compact(widths.offsets, Some(3), true);
         region.replace_link_info(&replacement).unwrap();
         let record = layout.next_message(&region, before).unwrap().unwrap();
-        assert_eq!(record.msg_type, MessageType::LINK_INFO);
-        assert_eq!(record.flags, MessageFlags::FORBID_SHARING);
-        assert_eq!(record.creation_index, Some(7));
-        assert_eq!(record.body, expected);
+        assert_eq!(record.msg_type(), MessageType::LINK_INFO);
+        assert_eq!(record.flags(), MessageFlags::FORBID_SHARING);
+        assert_eq!(record.creation_index(), Some(7));
+        assert_eq!(record.body(), expected);
         assert_eq!(&region[..before], &original[..before]);
-        assert_eq!(&region[record.body_range.end..], &original[after..]);
+        assert_eq!(&region[record.body_range().end..], &original[after..]);
     }
 
     #[rstest]

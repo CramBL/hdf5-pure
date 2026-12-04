@@ -2,9 +2,9 @@
 
 use core::ops::Range;
 
-use hdf5_pure_format::__private::MessageRecord;
 use hdf5_pure_format::__private::ObjectReferenceCountIssue;
 use hdf5_pure_format::__private::ObjectReferenceCountMessage;
+use hdf5_pure_format::__private::write::HeaderMessage;
 
 use crate::error::FormatError;
 use crate::message_flags::MessageFlags;
@@ -29,24 +29,17 @@ impl OhRegion {
         let mut found = None;
         let mut position = 0;
         while let Some(record) = self.layout().next_message(self, position)? {
-            let MessageRecord {
-                msg_type,
-                flags,
-                creation_index: _,
-                body,
-                body_range,
-            } = record;
-            position = body_range.end;
-            if msg_type != MessageType::OBJECT_REFERENCE_COUNT {
+            position = record.range().end;
+            if record.msg_type() != MessageType::OBJECT_REFERENCE_COUNT {
                 continue;
             }
-            let observed = if flags.is_shared() {
+            let observed = if record.flags().is_shared() {
                 Err(HeaderCountError::Unsupported(
                     ObjectReferenceCountIssue::Shared,
                 ))
             } else {
-                ObjectReferenceCountMessage::parse(body)
-                    .map(|message| (message, CountPlace::Record(body_range)))
+                ObjectReferenceCountMessage::parse_prefix(record.body())
+                    .map(|(message, _)| (message, CountPlace::Record(record.body_range())))
                     .map_err(HeaderCountError::Unsupported)
             };
             if found.replace(observed).is_some() {
@@ -105,15 +98,14 @@ impl HeaderCount<'_> {
                     )
                     .into());
                 }
-                let record = region
-                    .layout()
-                    .prepare_raw_record(
-                        MessageType::OBJECT_REFERENCE_COUNT,
-                        MessageFlags::NONE,
-                        0,
-                        &body,
-                    )?
-                    .to_bytes()?;
+                let record = HeaderMessage::raw(
+                    region.layout(),
+                    MessageFlags::NONE,
+                    0,
+                    MessageType::OBJECT_REFERENCE_COUNT,
+                    &body,
+                )?
+                .to_bytes()?;
                 region.bytes.splice(position..position, record);
             }
             CountPlace::Record(range) => {

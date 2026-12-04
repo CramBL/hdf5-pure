@@ -6,6 +6,7 @@ use core::num::{NonZeroU32, NonZeroUsize};
 
 use hdf5_pure_core::__private::ByteLength;
 use hdf5_pure_format::__private::IndexSlots;
+use hdf5_pure_format::__private::write;
 
 use crate::FillTime;
 use crate::address::BaseAddress;
@@ -21,6 +22,7 @@ use crate::chunked_write::ChunkArrayKind;
 use crate::chunked_write::ChunkOptions;
 use crate::chunked_write::ChunkProvider;
 use crate::chunked_write::ChunkedHeader;
+use crate::chunked_write::ChunkedLayout;
 use crate::chunked_write::ChunkedMeasure;
 use crate::chunked_write::CompressedChunkSet;
 use crate::chunked_write::EmptyChunkIndex;
@@ -294,14 +296,11 @@ impl PreparedDataset {
                 )?;
                 (
                     DataMeasure::new(ByteLength::new(0), DataKind::Chunked),
-                    Some((header.layout_message, header.pipeline_message)),
+                    Some((header.layout, header.pipeline_message)),
                 )
             } else {
                 let (measured, data) = self.measure_chunked_storage(data_address, chunk_set)?;
-                (
-                    data,
-                    Some((measured.layout_message, measured.pipeline_message)),
-                )
+                (data, Some((measured.layout, measured.pipeline_message)))
             }
         } else {
             (
@@ -312,7 +311,9 @@ impl PreparedDataset {
         self.measure_prepared(
             data_address,
             data,
-            messages,
+            messages
+                .as_ref()
+                .map(|(layout, pipeline)| (layout.as_prepared(), pipeline.as_deref())),
             dense_attr_info,
             libver,
             header,
@@ -349,7 +350,10 @@ impl PreparedDataset {
         let measured = self.measure_prepared(
             data_address,
             data,
-            Some((messages.layout_message, messages.pipeline_message)),
+            Some((
+                messages.layout.as_prepared(),
+                messages.pipeline_message.as_deref(),
+            )),
             dense_attr_info,
             libver,
             header,
@@ -366,19 +370,13 @@ impl PreparedDataset {
         &self,
         data_address: StoredAddress,
         data: DataMeasure,
-        messages: Option<(Vec<u8>, Option<Vec<u8>>)>,
+        messages: Option<(write::DataLayout<'_>, Option<&[u8]>)>,
         dense_attr_info: Option<&AttributeInfoMessage>,
         libver: LibVer,
         header: HeaderOptions<'_>,
     ) -> Result<DatasetMeasure, FormatError> {
         let header_len = self
-            .build_header(
-                data_address,
-                messages.as_ref(),
-                dense_attr_info,
-                libver,
-                header,
-            )?
+            .build_header(data_address, messages, dense_attr_info, libver, header)?
             .len();
         Ok(DatasetMeasure { header_len, data })
     }
@@ -397,7 +395,7 @@ impl PreparedDataset {
     pub(super) fn build_header(
         &self,
         data_address: StoredAddress,
-        chunked_messages: Option<&(Vec<u8>, Option<Vec<u8>>)>,
+        chunked_messages: Option<(write::DataLayout<'_>, Option<&[u8]>)>,
         dense_attr_info: Option<&AttributeInfoMessage>,
         libver: LibVer,
         header: HeaderOptions<'_>,
@@ -408,7 +406,7 @@ impl PreparedDataset {
                 &self.dt_location,
                 &self.ds,
                 layout,
-                pipeline.as_deref(),
+                pipeline,
                 &self.attrs,
                 dense_attr_info,
                 self.fill_time,
@@ -511,15 +509,14 @@ impl PreparedDataset {
                 self.maxshape.as_deref(),
             )?;
             let array = ArrayEmission::new(measure, prepared.array_kind(), array_address)?;
-            let layout_message = prepared.layout_message(
-                array_address.unwrap_or(data_address.checked_add(prepared.payload_len())?),
-            )?;
-            let payload = prepared.into_payload();
+            let index_address =
+                array_address.unwrap_or(data_address.checked_add(prepared.payload_len())?);
+            let (payload, layout) = prepared.into_payload_and_layout(index_address)?;
             if ByteLength::new(payload.len()) != measure.payload_length() {
                 return Err(inconsistent_chunk_measurement());
             }
             Ok(ChunkedBuilt {
-                layout_message,
+                layout,
                 pipeline_message: rc
                     .pipeline_message
                     .as_ref()
@@ -544,11 +541,11 @@ impl PreparedDataset {
                 return Err(inconsistent_chunk_measurement());
             }
             let ChunkedHeader {
-                layout_message,
+                layout,
                 pipeline_message,
             } = chunks.header_at(data_address, array_address.unwrap_or(payload_end))?;
             Ok(ChunkedBuilt {
-                layout_message,
+                layout,
                 pipeline_message,
                 data: DsData::Encoded {
                     chunks,
@@ -568,15 +565,15 @@ impl PreparedDataset {
     ///
     /// Returns [`FormatError::Internal`] if encoded chunks are required and `chunk_set` is
     /// absent. Propagates errors from planning verbatim chunks or measuring encoded chunks.
-    pub(super) fn measure_chunked(
+    pub(super) fn measure_chunked<'a>(
         &self,
         data_address: StoredAddress,
-        chunk_set: Option<&CompressedChunkSet>,
-    ) -> Result<ChunkedMeasure, FormatError> {
+        chunk_set: Option<&'a CompressedChunkSet>,
+    ) -> Result<ChunkedMeasure<'a>, FormatError> {
         if let Some(rc) = self.storage.chunks() {
             let VerbatimLayout {
                 plan,
-                layout_message,
+                layout,
                 pipeline_message,
             } = chunked_write::plan_chunked_data_verbatim(
                 self.widths,
@@ -593,7 +590,7 @@ impl PreparedDataset {
             )?;
             Ok(ChunkedMeasure {
                 data_len: plan.total_len,
-                layout_message,
+                layout,
                 pipeline_message,
             })
         } else {
@@ -614,12 +611,12 @@ impl PreparedDataset {
     /// Returns [`FormatError::OffsetOverflow`] if the region extends past [`u64::MAX`], or
     /// [`FormatError::Internal`] if encoded chunks are required and `chunk_set` is absent.
     /// Propagates verbatim chunk preparation, array planning, and layout serialization errors.
-    pub(super) fn measure_chunked_storage(
-        &self,
+    pub(super) fn measure_chunked_storage<'a>(
+        &'a self,
         data_address: StoredAddress,
-        chunk_set: Option<&CompressedChunkSet>,
-    ) -> Result<(ChunkedHeader, DataMeasure), FormatError> {
-        self.prepare_chunks(data_address, chunk_set)?.measure()
+        chunk_set: Option<&'a CompressedChunkSet>,
+    ) -> Result<(ChunkedHeader<'a>, DataMeasure), FormatError> {
+        self.prepare_chunks(data_address, chunk_set)?.into_measure()
     }
 
     /// Prepares provider metadata or borrows a retained encoded chunk set.
@@ -675,7 +672,7 @@ struct PreparedChunks<'a> {
     storage: PreparedChunkStorage<'a>,
 }
 
-impl PreparedChunks<'_> {
+impl<'a> PreparedChunks<'a> {
     /// Measures storage and prepares layout and pipeline messages.
     ///
     /// Provider-backed measurement checks the complete payload and array end before constructing
@@ -686,7 +683,8 @@ impl PreparedChunks<'_> {
     ///
     /// Returns [`FormatError::OffsetOverflow`] if the payload or array end exceeds [`u64::MAX`].
     /// Propagates array planning and layout serialization errors.
-    fn measure(&self) -> Result<(ChunkedHeader, DataMeasure), FormatError> {
+    #[cfg(feature = "std")]
+    fn measure(&self) -> Result<(ChunkedHeader<'_>, DataMeasure), FormatError> {
         let Self {
             data_address,
             storage,
@@ -707,8 +705,40 @@ impl PreparedChunks<'_> {
                 data_address.checked_add(data.length()?.get())?;
                 (
                     ChunkedHeader {
-                        layout_message: chunks
-                            .layout_message(data_address.checked_add(chunks.payload_len())?)?,
+                        layout: chunks
+                            .build_layout(data_address.checked_add(chunks.payload_len())?)?,
+                        pipeline_message: pipeline.map(<[u8]>::to_vec),
+                    },
+                    data,
+                )
+            }
+        })
+    }
+
+    fn into_measure(self) -> Result<(ChunkedHeader<'a>, DataMeasure), FormatError> {
+        let Self {
+            data_address,
+            storage,
+        } = self;
+        Ok(match storage {
+            PreparedChunkStorage::Encoded(chunks) => {
+                let (raw_length, header) = chunks.measure_payload_at(data_address)?;
+                let data =
+                    DataMeasure::chunked(ByteLength::new(raw_length), chunks.array_geometry())?;
+                data_address.checked_add(data.length()?.get())?;
+                (header, data)
+            }
+            PreparedChunkStorage::Verbatim { chunks, pipeline } => {
+                let data = DataMeasure::chunked(
+                    ByteLength::new(chunks.payload_len()),
+                    chunks.array_geometry(),
+                )?;
+                data_address.checked_add(data.length()?.get())?;
+                let index_address = data_address.checked_add(chunks.payload_len())?;
+                let (_, layout) = chunks.into_payload_and_layout(index_address)?;
+                (
+                    ChunkedHeader {
+                        layout,
                         pipeline_message: pipeline.map(<[u8]>::to_vec),
                     },
                     data,
@@ -1261,7 +1291,7 @@ fn emit_produced_data<Sk: ByteSink>(
 
 /// A chunked dataset's object-header messages and planned data region.
 pub(super) struct ChunkedBuilt<'a> {
-    pub(super) layout_message: Vec<u8>,
+    pub(super) layout: ChunkedLayout<'a>,
     pub(super) pipeline_message: Option<Vec<u8>>,
     pub(super) data: DsData<'a>,
 }
@@ -1413,7 +1443,6 @@ pub(crate) fn prepare_attribute_widths(
 
 #[cfg(test)]
 mod tests {
-    use alloc::borrow::Cow;
     use alloc::string::ToString;
     use alloc::sync::Arc;
     use alloc::vec;
@@ -1429,6 +1458,7 @@ mod tests {
     use hdf5_pure_format::__private::ChunkRecord;
     use hdf5_pure_format::__private::DataLayout;
     use hdf5_pure_format::__private::IndexSlots;
+    use hdf5_pure_format::__private::OwnedBody;
     use rstest::rstest;
 
     use super::PreparedAttributes;
@@ -1452,6 +1482,7 @@ mod tests {
     use crate::filter_pipeline::RetainedFilterPipeline;
     use crate::libver::LibVer;
     use crate::shared_message::DatatypeLocation;
+    use crate::shared_message::ResolvedBody;
     use crate::type_builders::DatasetBuilder;
     use crate::type_builders::SharedHeapCollections;
     use crate::width::FormatWidths;
@@ -1730,7 +1761,7 @@ mod tests {
                 filter_mask: 0,
             },
         ];
-        let header = chunks.header(&records, array_address).unwrap();
+        let header = chunks.header(&records, Some(array_address)).unwrap();
         let dataset = if verbatim {
             let mut builder = DatasetBuilder::new("values");
             builder.with_raw_chunks_lazy(
@@ -1740,10 +1771,13 @@ mod tests {
                 &[2],
                 NonZeroUsize::new(4).unwrap(),
                 ChunkedLayoutFlags::NONE,
-                header
-                    .pipeline_message
-                    .clone()
-                    .map(|body| RetainedFilterPipeline::parse(Cow::Owned(body)).unwrap().1),
+                header.pipeline_message.clone().map(|body| {
+                    RetainedFilterPipeline::from_resolved(ResolvedBody::Shared(
+                        OwnedBody::exact_object(body),
+                    ))
+                    .unwrap()
+                    .1
+                }),
                 records
                     .iter()
                     .map(|record| ChunkMeta {
@@ -1767,7 +1801,9 @@ mod tests {
         let built = dataset
             .build_chunked(address, encoded, &measured, Some(array_address))
             .unwrap();
-        let parsed = DataLayout::parse(&built.layout_message, 8, 8).unwrap();
+        let parsed = DataLayout::decode_frame(&built.layout.to_bytes(), super::super::WIDTHS)
+            .unwrap()
+            .into_layout();
         let DataLayout::Chunked { index, .. } = parsed else {
             panic!("expected chunked storage, got {parsed:?}");
         };
@@ -1849,7 +1885,7 @@ mod tests {
             .unwrap();
         let legacy = chunked_write::assemble_chunked_at(&chunks, address).unwrap();
         assert_eq!(emitted, legacy.data_bytes);
-        assert_eq!(consecutive.layout_message, legacy.layout_message);
+        assert_eq!(consecutive.layout.to_bytes(), legacy.layout_message);
         assert_eq!(consecutive.pipeline_message, legacy.pipeline_message);
         assert_eq!(reads.load(Ordering::Relaxed), if verbatim { 2 } else { 0 });
     }
@@ -1895,8 +1931,7 @@ mod tests {
                 .build_chunked(StoredAddress::ZERO, Some(&chunks), &measured, index_address)
                 .unwrap()
         });
-        let retained = built.layout_message.capacity()
-            + built.pipeline_message.as_ref().map_or(0, Vec::capacity);
+        let retained = built.pipeline_message.as_ref().map_or(0, Vec::capacity);
         let records = count * mem::size_of::<ChunkRecord>();
         assert!(planned.peak_bytes >= retained as u64, "{planned}");
         assert!(planned.peak_bytes <= retained as u64 + 1_024, "{planned}");
@@ -1949,9 +1984,11 @@ mod tests {
 
         let reads = Arc::new(AtomicUsize::new(0));
         let pipeline = filtered.then(|| {
-            RetainedFilterPipeline::parse(Cow::Owned(test_util::filter_pipeline::user_filter(true)))
-                .unwrap()
-                .1
+            RetainedFilterPipeline::from_resolved(ResolvedBody::Shared(OwnedBody::exact_object(
+                test_util::filter_pipeline::user_filter(true),
+            )))
+            .unwrap()
+            .1
         });
         let mut builder = DatasetBuilder::new("values");
         builder.with_raw_chunks_lazy(

@@ -118,17 +118,18 @@ pub fn assert_storage(file: &File, image: &[u8]) {
             .iter()
             .any(|message| message.msg_type == MessageType::LINK)
     );
-    let message = header
-        .messages
-        .iter()
-        .find(|message| message.msg_type == MessageType::LINK_INFO)
+    let (_, body) = header
+        .message_bodies()
+        .find(|(message, _)| message.msg_type == MessageType::LINK_INFO)
         .unwrap();
-    let info = LinkInfoMessage::parse_with_offset_width(&message.data, widths.offsets).unwrap();
-    let heap = FractalHeapHeader::parse(
+    let info = body
+        .decode::<LinkInfoMessage>(widths.offsets)
+        .unwrap()
+        .into_value();
+    let heap = FractalHeapHeader::parse_at(
         image,
         usize::try_from(info.fractal_heap_address().unwrap().get()).unwrap(),
-        widths.offsets.get(),
-        widths.lengths.get(),
+        widths,
     )
     .unwrap();
     assert_eq!(heap.heap_id_length, GROUP_HEAP_ID_LENGTH);
@@ -137,8 +138,8 @@ pub fn assert_storage(file: &File, image: &[u8]) {
     assert_eq!(heap.tiny_objects_count, 0);
     assert_eq!(heap.allocated_managed_space, 0);
     assert!(heap.root_block_address.is_undefined(widths.offsets));
-    assert!(!heap.huge_ids_direct(widths.offsets.get(), widths.lengths.get()));
-    let huge_index = BTreeV2Header::parse_with_widths(
+    assert!(!heap.huge_ids_direct_with_widths(widths));
+    let huge_index = BTreeV2Header::parse_at(
         image,
         usize::try_from(heap.btree_huge_objects_address.get()).unwrap(),
         widths,
@@ -168,7 +169,7 @@ pub fn assert_storage(file: &File, image: &[u8]) {
         assert!(names.insert(id, link.name).is_none());
     }
     assert_eq!(heap.huge_objects_size, huge_bytes);
-    let name_index = BTreeV2Header::parse_with_widths(
+    let name_index = BTreeV2Header::parse_at(
         image,
         usize::try_from(info.btree_name_index_address().unwrap().get()).unwrap(),
         widths,

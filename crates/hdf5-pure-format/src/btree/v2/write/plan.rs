@@ -246,7 +246,7 @@ impl BTreeV2Plan {
         &self.info
     }
 
-    pub(super) fn prepare_records<'a>(
+    pub(super) fn check_records<'a>(
         &self,
         records: &'a [u8],
     ) -> Result<CheckedRecords<'a>, FormatError> {
@@ -266,6 +266,7 @@ impl BTreeV2Plan {
 }
 
 /// Record bytes whose length matches the plan's checked count and nonzero record width.
+#[derive(Clone, Copy)]
 pub(super) struct CheckedRecords<'a> {
     bytes: &'a [u8],
 }

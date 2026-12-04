@@ -3,10 +3,12 @@ use core::num::NonZeroU64;
 
 use crate::address::StoredAddress;
 use crate::bytes;
+use crate::codec::{Encode, Sealed};
 use crate::error::FormatError;
 use crate::width::{FormatWidths, LengthWidth, OffsetWidth};
 
 /// A huge object's address and length at the field widths used to encode them.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub(crate) struct HugeObjectLocationEncoding {
     address: StoredAddress,
     length: u64,
@@ -46,6 +48,39 @@ impl HugeObjectLocationEncoding {
         bytes::write_length(buf, length, widths.lengths);
     }
 }
+
+impl Encode for HugeObjectLocationEncoding {
+    type Error = bytes::UnexpectedEof;
+
+    /// Returns the combined address and length width in bytes.
+    fn encoded_len(&self) -> usize {
+        usize::from(self.widths.offsets.get()) + usize::from(self.widths.lengths.get())
+    }
+
+    /// Writes the address followed by the length in little-endian order at the start of `output`.
+    ///
+    /// Returns the number of bytes written and leaves any output suffix unchanged.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`bytes::UnexpectedEof`] if `output` is shorter than [`Self::encoded_len`],
+    /// leaving `output` unchanged.
+    fn encode_into(&self, output: &mut [u8]) -> Result<usize, Self::Error> {
+        let required = self.encoded_len();
+        let available = output.len();
+        let dst = output
+            .get_mut(..required)
+            .ok_or_else(|| bytes::UnexpectedEof::new(required, available))?;
+        let offset_len = usize::from(self.widths.offsets.get());
+        let (addr_dst, len_dst) = dst.split_at_mut(offset_len);
+        addr_dst.copy_from_slice(&self.address.get().to_le_bytes()[..offset_len]);
+        len_dst
+            .copy_from_slice(&self.length.to_le_bytes()[..usize::from(self.widths.lengths.get())]);
+        Ok(required)
+    }
+}
+
+impl Sealed for HugeObjectLocationEncoding {}
 
 /// Reads the address and positive byte length of an unfiltered huge object.
 ///
@@ -92,18 +127,16 @@ pub struct FilteredHugeObjectLocation {
 }
 
 impl FilteredHugeObjectLocation {
-    pub(crate) fn parse(
-        bytes: &[u8],
-        offsets: OffsetWidth,
-        lengths: LengthWidth,
+    pub(crate) fn read(
+        cursor: &mut bytes::ByteCursor<'_>,
+        widths: FormatWidths,
         filter_count: usize,
     ) -> Result<Self, FormatError> {
-        let mut cursor = bytes::ByteCursor::new(bytes);
-        let address = cursor.address(offsets)?;
-        let encoded_size = cursor.length(lengths)?;
+        let address = cursor.address(widths.offsets)?;
+        let encoded_size = cursor.length(widths.lengths)?;
         let filter_mask = cursor.u32()?;
-        let decoded_size = cursor.length(lengths)?;
-        if address.get() >= StoredAddress::undefined(offsets).get()
+        let decoded_size = cursor.length(widths.lengths)?;
+        if address.get() >= StoredAddress::undefined(widths.offsets).get()
             || filter_count > u32::BITS as usize
             || (filter_count < u32::BITS as usize && filter_mask >> filter_count != 0)
         {
@@ -130,6 +163,19 @@ impl FilteredHugeObjectLocation {
             filter_mask,
             decoded_size,
         })
+    }
+
+    pub(crate) fn parse(
+        bytes: &[u8],
+        offsets: OffsetWidth,
+        lengths: LengthWidth,
+        filter_count: usize,
+    ) -> Result<Self, FormatError> {
+        Self::read(
+            &mut bytes::ByteCursor::new(bytes),
+            FormatWidths { offsets, lengths },
+            filter_count,
+        )
     }
 
     /// Returns the base-relative address of the encoded payload.

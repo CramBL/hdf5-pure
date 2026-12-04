@@ -556,12 +556,11 @@ fn read_group_info(path: &Path, group_path: &str) -> GroupInfo {
         superblock.length_size.get(),
     )
     .unwrap();
-    let message = header
-        .messages
-        .iter()
-        .find(|message| message.msg_type == hdf5_pure::MessageType::GROUP_INFO)
+    let (_, body) = header
+        .message_bodies()
+        .find(|(message, _)| message.msg_type == hdf5_pure::MessageType::GROUP_INFO)
         .unwrap();
-    let info = GroupInfo::parse(&message.data).unwrap();
+    let info = body.decode::<GroupInfo>(()).unwrap().into_value();
     drop(group);
     file.close().unwrap();
     info

@@ -3,12 +3,17 @@ use alloc::vec;
 use crate::address::{StoredAddress, StoredAddressExt};
 use crate::btree::v2::write::{BTREE_V2_NODE_SIZE, BTreeV2Plan, BTreeV2WriteDialect};
 use crate::btree::v2::{self as btree_v2, BTreeV2Header};
+use crate::codec::DecodePrefix;
 use crate::error::FormatError;
 use crate::link::dense::NAME_RECORD_LEN;
-use crate::width::{LengthWidth, OffsetWidth};
+use crate::width::{FormatWidths, LengthWidth, OffsetWidth};
 
 const OFFSET_WIDTH: OffsetWidth = OffsetWidth::Eight;
 const LENGTH_WIDTH: LengthWidth = LengthWidth::Eight;
+const WIDTHS: FormatWidths = FormatWidths {
+    offsets: OFFSET_WIDTH,
+    lengths: LENGTH_WIDTH,
+};
 
 #[test]
 fn internal_child_record_counts_use_the_leaf_capacity_width() {
@@ -32,7 +37,9 @@ fn internal_child_record_counts_use_the_leaf_capacity_width() {
         .serialize(&records, nodes_address, OFFSET_WIDTH, LENGTH_WIDTH)
         .unwrap();
     let bytes = [image.header, image.nodes].concat();
-    let header = BTreeV2Header::parse(&bytes, 0, 8, 8).unwrap();
+    let header = BTreeV2Header::decode_prefix(&bytes, WIDTHS)
+        .unwrap()
+        .into_value();
     let layout = btree_v2::BTreeV2Layout::new(&header, OFFSET_WIDTH).unwrap();
     let mut pending = vec![layout.root().unwrap()];
     let mut count = 0;
@@ -104,7 +111,7 @@ fn record_preparation_rejects_an_overflowing_byte_length() {
     )
     .unwrap();
     plan.total_records = u64::MAX / 17 + 1;
-    let error = plan.prepare_records(&[]).err().unwrap();
+    let error = plan.check_records(&[]).err().unwrap();
     assert_eq!(
         error,
         FormatError::Internal("planned record buffer length exceeds u64::MAX".into())

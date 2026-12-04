@@ -223,18 +223,18 @@ fn append_native_dataset(widths: FormatWidths, index_case: IndexCase, filtered: 
     append_checked(&mut bytes, widths, addresses, &encoded);
     let layout = index
         .kind
-        .layout_message(
+        .prepare_layout(
             widths,
             flags,
             &chunk_dims_u32,
             element_size,
             &kept_chunks,
-            index_address,
+            Some(index_address),
             has_filters,
         )
         .unwrap();
     let region = super::replace_dataspace_message(&region, &new_dataspace_body).unwrap();
-    let region = super::replace_layout_message(&region, &layout).unwrap();
+    let region = super::replace_layout_message(&region, layout).unwrap();
     let (dataspace, layout) = dataset_layout(&region);
     assert_eq!(
         dataspace.dimensions(),
@@ -259,7 +259,9 @@ fn append_native_dataset(widths: FormatWidths, index_case: IndexCase, filtered: 
     let mut block = located.superblock;
     block.root_group_address = append_checked(&mut bytes, widths, addresses, &header);
     block.eof_address = u64::try_from(bytes.len()).unwrap();
-    let encoded = hdf5_pure_format::__private::serialize_superblock(&block).unwrap();
+    let encoded = hdf5_pure_format::__private::write::Superblock::new(&block)
+        .unwrap()
+        .to_bytes();
     bytes[512..512 + encoded.len()].copy_from_slice(&encoded);
     std::fs::write(&path, &bytes).unwrap();
     {
@@ -336,8 +338,12 @@ fn dataset_layout(region: &super::OhRegion) -> (Dataspace, DataLayout) {
             dataspace =
                 Some(Dataspace::from_record(&region[start..end], region.widths().lengths).unwrap());
         } else if kind == MessageType::DATA_LAYOUT {
-            layout =
-                Some(DataLayout::parse_with_widths(&region[start..end], region.widths()).unwrap());
+            layout = Some(
+                DataLayout::decode_prefix(&region[start..end], region.widths())
+                    .unwrap()
+                    .into_value()
+                    .into_layout(),
+            );
         }
         position = end;
     }
@@ -516,7 +522,9 @@ fn staged_variable_length_storage_is_native_readable_at_independent_widths(
     let mut block = located.superblock;
     block.root_group_address = append_checked(&mut bytes, widths, addresses, &root_header);
     block.eof_address = u64::try_from(bytes.len()).unwrap();
-    let encoded = hdf5_pure_format::__private::serialize_superblock(&block).unwrap();
+    let encoded = hdf5_pure_format::__private::write::Superblock::new(&block)
+        .unwrap()
+        .to_bytes();
     bytes[512..512 + encoded.len()].copy_from_slice(&encoded);
     std::fs::write(&path, &bytes).unwrap();
     assert_eq!(

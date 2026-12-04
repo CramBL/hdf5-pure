@@ -42,9 +42,10 @@ use hdf5_pure_core::__private::BaseAddressExt;
 use hdf5_pure_core::__private::StoredAddressExt;
 use hdf5_pure_core::BaseAddress;
 use hdf5_pure_format::__private::AccessMode;
-use hdf5_pure_format::__private::AttributeMessage;
+use hdf5_pure_format::__private::AttributeContext;
 use hdf5_pure_format::__private::FormatWidths;
 use hdf5_pure_format::__private::ObjectHeader;
+use hdf5_pure_format::__private::read;
 
 use crate::symbol_table;
 
@@ -327,16 +328,19 @@ impl<'a> Observation<'a> {
     /// Checks attribute datatypes, dimensions, and fixed-size value bytes.
     fn attributes(&self, path: &str, expected: &HashMap<String, AttrValue>) {
         let header = self.header(path);
+        let superblock = self.file.superblock();
+        let widths = FormatWidths {
+            offsets: superblock.offset_size,
+            lengths: superblock.length_size,
+        };
         let attrs = header
-            .messages
-            .iter()
-            .filter(|message| message.msg_type == MessageType::ATTRIBUTE)
-            .map(|message| {
-                AttributeMessage::parse_with_length_width(
-                    &message.data,
-                    self.file.superblock().length_size,
-                )
-                .unwrap()
+            .message_bodies()
+            .filter(|(message, _)| message.msg_type == MessageType::ATTRIBUTE)
+            .map(|(_, body)| {
+                body.decode::<read::Attribute>(AttributeContext::without_resolver(widths))
+                    .unwrap()
+                    .into_value()
+                    .into_message()
             })
             .map(|attr| (attr.name.clone(), attr))
             .collect::<BTreeMap<_, _>>();

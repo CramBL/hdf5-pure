@@ -2,8 +2,8 @@ use hdf5_pure::DatatypeMemberName;
 use hdf5_pure::{
     CompoundTypeBuilder, Datatype, Error, File, FileBuilder, FormatError, OffsetWidth,
 };
-use hdf5_pure_format::__private::DecodedDatatype;
-use hdf5_pure_format::__private::PreparedDatatype;
+use hdf5_pure_format::__private::read;
+use hdf5_pure_format::__private::write;
 use rstest::rstest;
 use test_util::datatype;
 use test_util::datatype::VariableLengthSequence;
@@ -29,7 +29,7 @@ fn writer_rejects_invalid_datatype_geometry_before_output(
     #[values(true, false)] committed: bool,
 ) {
     assert_eq!(
-        PreparedDatatype::new(&datatype, OffsetWidth::Eight).unwrap_err(),
+        write::Datatype::new(&datatype, OffsetWidth::Eight).unwrap_err(),
         expected
     );
     let mut builder = FileBuilder::new();
@@ -65,7 +65,7 @@ fn writer_preserves_padded_compound_enumeration_at_the_source_width() {
 }
 
 fn decoded_enumeration_with_padded_compound_base() -> Datatype {
-    DecodedDatatype::from_record(&datatype::enum_with_padded_sequence_parent(Version::Three))
+    read::Datatype::from_record(&datatype::enum_with_padded_sequence_parent(Version::Three))
         .unwrap()
         .into_datatype()
 }
@@ -84,7 +84,7 @@ fn decoded_narrow_enumeration() -> Datatype {
             value: &[0; 12],
         }],
     );
-    let (decoded, consumed) = DecodedDatatype::parse_prefix(&bytes).unwrap();
+    let (decoded, consumed) = read::Datatype::parse_prefix(&bytes).unwrap();
     let datatype = decoded.into_datatype();
     assert_eq!(consumed, bytes.len());
     datatype

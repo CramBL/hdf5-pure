@@ -504,8 +504,8 @@ pub(crate) const SYMBOLIC_LINK: u32 = 2;
 
 #[cfg(test)]
 mod tests {
-    use hdf5_pure_format::__private as format;
-    use hdf5_pure_format::__private::DecodedDatatype;
+    use hdf5_pure_format::__private::BTreeV1NodeHeader;
+    use hdf5_pure_format::__private::read;
     use rstest::rstest;
     use test_util::btree::v1 as btree_v1;
     use test_util::image::Image;
@@ -646,7 +646,9 @@ mod tests {
                 *data_segment,
                 (
                     *btree_at,
-                    format::btree_v1_node_header_size(widths.offset.try_into().unwrap()),
+                    BTreeV1NodeHeader::encoded_len(
+                        OffsetWidth::try_from(u8::try_from(widths.offset).unwrap()).unwrap(),
+                    ),
                 ),
                 (*btree_at, *btree_len),
             ]
@@ -1414,11 +1416,14 @@ mod tests {
             .find(|m| m.msg_type == MessageType::DATA_LAYOUT)
             .unwrap()
             .data;
-        let dt = DecodedDatatype::from_record(dt_data)
+        let dt = read::Datatype::from_record(dt_data)
             .unwrap()
             .into_datatype();
         let ds = crate::dataspace::Dataspace::from_record(ds_data, widths.lengths).unwrap();
-        let dl = crate::data_layout::DataLayout::parse_with_widths(dl_data, widths).unwrap();
+        let dl = crate::data_layout::DataLayout::decode_prefix(dl_data, widths)
+            .unwrap()
+            .into_value()
+            .into_layout();
         (dt, ds, dl)
     }
 
@@ -1441,12 +1446,13 @@ mod tests {
             },
         )
         .unwrap();
-        let sym_msg = root_header
-            .messages
-            .iter()
-            .find(|m| m.msg_type == MessageType::SYMBOL_TABLE)
+        let (_, body) = root_header
+            .message_bodies()
+            .find(|(m, _)| m.msg_type == MessageType::SYMBOL_TABLE)
             .unwrap();
-        SymbolTableMessage::parse_with_offset_width(&sym_msg.data, sb.offset_size).unwrap()
+        body.decode::<SymbolTableMessage>(sb.offset_size)
+            .unwrap()
+            .into_value()
     }
 
     // Integration tests with real HDF5 files

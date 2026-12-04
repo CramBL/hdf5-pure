@@ -5,6 +5,7 @@ use hdf5_pure::MessageType;
 use hdf5_pure_format::__private::AccessMode;
 use hdf5_pure_format::__private::ChunkIndexLayout;
 use hdf5_pure_format::__private::DataLayout;
+use hdf5_pure_format::__private::FormatWidths;
 use hdf5_pure_format::__private::ObjectHeader;
 use test_util::object_header::MessageType as FixtureMessage;
 use test_util::object_header::v2;
@@ -83,7 +84,13 @@ pub fn clear_index_header(image: &mut [u8]) {
     let start = layout.len() - usize::from(widths.0);
     layout[start..].fill(u8::MAX);
     assert!(matches!(
-        DataLayout::parse(&layout, widths.0, widths.1).unwrap(),
+        DataLayout::decode_prefix(
+            &layout,
+            FormatWidths::from_sizes(widths.0, widths.1).unwrap()
+        )
+        .unwrap()
+        .into_value()
+        .into_layout(),
         DataLayout::Chunked {
             index: ChunkIndexLayout::ExtensibleArray { address: None, .. },
             ..

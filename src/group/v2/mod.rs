@@ -13,6 +13,7 @@ use core::num::NonZeroU16;
 use hdf5_pure_core::PhysicalAddress;
 use hdf5_pure_format::__private::BTreeV2LinkNameIndex;
 use hdf5_pure_format::__private::BTreeV2LinkRecordContext;
+use hdf5_pure_format::__private::BorrowedBody;
 use hdf5_pure_format::__private::FractalHeapIdLayout;
 use hdf5_pure_format::__private::{BTREE_V2_LINK_CREATION_ORDER, BTREE_V2_LINK_NAME};
 use hdf5_pure_space::__private::Extent;
@@ -533,13 +534,13 @@ pub(crate) fn find_child_target_from_source(
 fn wanted_link_only<'a>(
     name: LinkName<'a>,
     saw_link: &'a mut bool,
-) -> impl FnMut(MessageType, &[u8]) -> bool + 'a {
+) -> impl FnMut(MessageType, BorrowedBody<'_>) -> bool + 'a {
     move |ty, body| {
         if ty != MessageType::LINK {
             return true;
         }
         *saw_link = true;
-        link_message::link_is_named(body, name.as_str())
+        link_message::link_is_named(body.bytes(), name.as_str())
     }
 }
 
@@ -623,12 +624,13 @@ fn find_noncompact_link(
     group_leaf_node_k: Option<NonZeroU16>,
     name: LinkName<'_>,
 ) -> Result<Option<LinkTarget>, FormatError> {
-    if let Some(message) = header
-        .messages
-        .iter()
-        .find(|m| m.msg_type == MessageType::SYMBOL_TABLE)
+    if let Some((_, body)) = header
+        .message_bodies()
+        .find(|(m, _)| m.msg_type == MessageType::SYMBOL_TABLE)
     {
-        let table = SymbolTableMessage::parse_with_offset_width(&message.data, widths.offsets)?;
+        let table = body
+            .decode::<SymbolTableMessage>(widths.offsets)?
+            .into_value();
         return group_v1::find_link(physical, &table, widths, group_leaf_node_k, name);
     }
     let info = find_link_info(header, widths.offsets)?;
@@ -643,7 +645,7 @@ fn find_noncompact_link(
     let index = info
         .btree_name_index_address()
         .ok_or_else(|| FormatError::PathNotFound(String::from("no B-tree v2 name index")))?;
-    let btree = BTreeV2Header::parse_with_widths(file_data, index.get().to_usize()?, widths)?;
+    let btree = BTreeV2Header::parse_at(file_data, index.get().to_usize()?, widths)?;
     let index = BTreeV2LinkNameIndex::new(&btree, widths.offsets, heap_header.heap_id_length)?;
     let layout = FractalHeapIdLayout::new(&heap_header, widths.offsets, widths.lengths);
     let mut heap =
@@ -683,12 +685,13 @@ fn find_noncompact_link_from_source(
     group_leaf_node_k: Option<NonZeroU16>,
     name: LinkName<'_>,
 ) -> Result<Option<LinkTarget>, FormatError> {
-    if let Some(message) = header
-        .messages
-        .iter()
-        .find(|m| m.msg_type == MessageType::SYMBOL_TABLE)
+    if let Some((_, body)) = header
+        .message_bodies()
+        .find(|(m, _)| m.msg_type == MessageType::SYMBOL_TABLE)
     {
-        let table = SymbolTableMessage::parse_with_offset_width(&message.data, widths.offsets)?;
+        let table = body
+            .decode::<SymbolTableMessage>(widths.offsets)?
+            .into_value();
         return group_v1::find_link_from_source(
             PhysicalSource::new(source),
             &table,
@@ -708,11 +711,8 @@ fn find_noncompact_link_from_source(
     let index = info
         .btree_name_index_address()
         .ok_or_else(|| FormatError::PathNotFound(String::from("no B-tree v2 name index")))?;
-    let btree = BTreeV2Header::parse_from_source_with_widths(
-        &BTreeV2Source::new(&stored),
-        index.get(),
-        widths,
-    )?;
+    let btree =
+        BTreeV2Header::parse_from_source(&BTreeV2Source::new(&stored), index.get(), widths)?;
     let index = BTreeV2LinkNameIndex::new(&btree, widths.offsets, heap_header.heap_id_length)?;
     let layout = FractalHeapIdLayout::new(&heap_header, widths.offsets, widths.lengths);
     let mut heap =
@@ -805,8 +805,7 @@ fn resolve_dense_entries(
     let btree_addr = link_info
         .btree_name_index_address()
         .ok_or_else(|| FormatError::PathNotFound(String::from("no B-tree v2 name index")))?;
-    let btree_hdr =
-        BTreeV2Header::parse_with_widths(file_data, btree_addr.get().to_usize()?, widths)?;
+    let btree_hdr = BTreeV2Header::parse_at(file_data, btree_addr.get().to_usize()?, widths)?;
     let context = BTreeV2LinkRecordContext::for_name_index(&btree_hdr, fh.heap_id_length)?;
     let records = btree_v2::collect_btree_v2_records(source, &btree_hdr, widths.offsets)?;
 
@@ -830,14 +829,14 @@ fn resolve_dense_entries(
 ///
 /// # Errors
 ///
-/// Returns errors from [`LinkInfoMessage::parse_with_offset_width`].
+/// Returns errors from decoding [`LinkInfoMessage`].
 fn find_link_info(
     object_header: &ObjectHeader,
     offset_width: OffsetWidth,
 ) -> Result<LinkInfoMessage, FormatError> {
-    for msg in &object_header.messages {
+    for (msg, body) in object_header.message_bodies() {
         if msg.msg_type == MessageType::LINK_INFO {
-            return LinkInfoMessage::parse_with_offset_width(&msg.data, offset_width);
+            return Ok(body.decode::<LinkInfoMessage>(offset_width)?.into_value());
         }
     }
     Ok(LinkInfoMessage::compact(offset_width, None, false))
@@ -927,12 +926,13 @@ pub(crate) fn resolve_group_entries(
     projection: GroupEntryProjection,
 ) -> Result<Vec<GroupEntry>, FormatError> {
     if is_v1_group(object_header) {
-        let sym_msg = object_header
-            .messages
-            .iter()
-            .find(|m| m.msg_type == MessageType::SYMBOL_TABLE)
+        let (_, body) = object_header
+            .message_bodies()
+            .find(|(m, _)| m.msg_type == MessageType::SYMBOL_TABLE)
             .ok_or_else(|| FormatError::PathNotFound(String::from("no symbol table message")))?;
-        let stm = SymbolTableMessage::parse_with_offset_width(&sym_msg.data, widths.offsets)?;
+        let stm = body
+            .decode::<SymbolTableMessage>(widths.offsets)?
+            .into_value();
         group_v1::resolve_v1_group_entries(physical, &stm, widths, group_leaf_node_k)
     } else if is_v2_group(object_header) {
         resolve_v2_group_entries(physical, access_mode, object_header, widths, projection)
@@ -1003,12 +1003,13 @@ pub(crate) fn resolve_group_entries_from_source(
     projection: GroupEntryProjection,
 ) -> Result<Vec<GroupEntry>, FormatError> {
     if is_v1_group(object_header) {
-        let sym_msg = object_header
-            .messages
-            .iter()
-            .find(|m| m.msg_type == MessageType::SYMBOL_TABLE)
+        let (_, body) = object_header
+            .message_bodies()
+            .find(|(m, _)| m.msg_type == MessageType::SYMBOL_TABLE)
             .ok_or_else(|| FormatError::PathNotFound(String::from("no symbol table message")))?;
-        let stm = SymbolTableMessage::parse_with_offset_width(&sym_msg.data, widths.offsets)?;
+        let stm = body
+            .decode::<SymbolTableMessage>(widths.offsets)?
+            .into_value();
         group_v1::resolve_v1_group_entries_from_source(
             PhysicalSource::new(source),
             &stm,
@@ -1079,11 +1080,8 @@ pub(crate) fn resolve_dense_entries_from_source(
     let btree_addr = link_info
         .btree_name_index_address()
         .ok_or_else(|| FormatError::PathNotFound(String::from("no B-tree v2 name index")))?;
-    let btree_hdr = BTreeV2Header::parse_from_source_with_widths(
-        &BTreeV2Source::new(source),
-        btree_addr.get(),
-        widths,
-    )?;
+    let btree_hdr =
+        BTreeV2Header::parse_from_source(&BTreeV2Source::new(source), btree_addr.get(), widths)?;
     let context = BTreeV2LinkRecordContext::for_name_index(&btree_hdr, fh.heap_id_length)?;
     let records = btree_v2::collect_btree_v2_records_from_source(
         &BTreeV2Source::new(source),

@@ -286,13 +286,15 @@ fn assert_index(path: &Path, index: FiniteChunkIndex, allocated: bool) {
             .next_message(&region, position)
             .unwrap()
             .expect("finite fixture has a layout");
-        if record.msg_type == MessageType::DATA_LAYOUT {
-            break record.body;
+        if record.msg_type() == MessageType::DATA_LAYOUT {
+            break record.body();
         }
-        position = record.body_range.end;
+        position = record.body_range().end;
     };
-    let DataLayout::Chunked { index: actual, .. } =
-        DataLayout::parse_with_widths(message, widths).unwrap()
+    let DataLayout::Chunked { index: actual, .. } = DataLayout::decode_prefix(message, widths)
+        .unwrap()
+        .into_value()
+        .into_layout()
     else {
         panic!("expected a chunked layout")
     };

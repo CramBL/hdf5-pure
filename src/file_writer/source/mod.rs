@@ -27,8 +27,7 @@ use hdf5_pure_format::__private::LinkCreationPolicy;
 use hdf5_pure_format::__private::ModernSuperblockLayout;
 use hdf5_pure_format::__private::OwnedLink;
 use hdf5_pure_format::__private::OwnedLinkTarget;
-use hdf5_pure_format::__private::PreparedDatatype;
-use hdf5_pure_format::__private::PreparedDenseAttrs;
+use hdf5_pure_format::__private::write;
 use hdf5_pure_space::__private::AllocationClass;
 
 use super::layout;
@@ -282,7 +281,7 @@ impl Object {
             let Kind::Committed(committed) = source.load(index)?.kind else {
                 return Err(inconsistent().into());
             };
-            let committed = PreparedDatatype::new(&committed, super::OFFSET_WIDTH)?;
+            let committed = write::Datatype::new(&committed, super::OFFSET_WIDTH)?;
             if !committed.matches_datatype(datatype)? {
                 return Err(FormatError::CommittedDatatypeMismatch {
                     path: target.to_string(),
@@ -571,7 +570,7 @@ impl Object {
     /// # Errors
     ///
     /// Propagates attribute sizing and dense storage preparation errors.
-    fn dense(&self) -> Result<Option<PreparedDenseAttrs>, FormatError> {
+    fn dense(&self) -> Result<Option<write::DenseAttrs>, FormatError> {
         let attributes = self.attributes();
         let dense = match &self.inherited {
             Some(inherited) => {
@@ -604,7 +603,7 @@ impl Object {
                             .then_some(DenseAttrFixup::CommittedDatatype { attribute })
                     }),
             );
-        PreparedDenseAttrs::new(
+        write::DenseAttrs::new(
             attributes,
             self.inherited
                 .as_ref()
@@ -806,7 +805,8 @@ impl<S: ObjectSource> Plan<S> {
             end,
         } = &self;
         let eof = BaseAddress::ZERO.resolve(*end)?;
-        let superblock = SUPERBLOCK_LAYOUT.prepare(
+        let superblock = write::Superblock::from_fields(
+            SUPERBLOCK_LAYOUT,
             super::superblock_status(*libver),
             BaseAddress::ZERO,
             extension.as_ref().map(|(span, _)| span.address),
@@ -1122,7 +1122,7 @@ impl<S: ObjectSource> Plan<S> {
                             )?;
                             Ok(ChunkedMeasure {
                                 data_len: built.data.len(),
-                                layout_message: built.layout_message,
+                                layout: built.layout,
                                 pipeline_message: built.pipeline_message,
                             })
                         } else {
@@ -1135,11 +1135,14 @@ impl<S: ObjectSource> Plan<S> {
                         return Err(inconsistent().into());
                     }
                 }
-                let messages =
-                    measured.map(|measured| (measured.layout_message, measured.pipeline_message));
                 dataset.build_header(
                     address,
-                    messages.as_ref(),
+                    measured.as_ref().map(|measured| {
+                        (
+                            measured.layout.as_prepared(),
+                            measured.pipeline_message.as_deref(),
+                        )
+                    }),
                     info.as_ref(),
                     self.libver,
                     object.header_options(),
@@ -1169,7 +1172,7 @@ impl<S: ObjectSource> Plan<S> {
                 )?
             }
             Kind::Committed(datatype) => {
-                let datatype = PreparedDatatype::new(datatype, super::OFFSET_WIDTH)?;
+                let datatype = write::Datatype::new(datatype, super::OFFSET_WIDTH)?;
                 super::build_committed_datatype_oh(datatype, record.references)?
             }
         })
@@ -1541,7 +1544,7 @@ fn reserve_metadata(
             let Kind::Committed(datatype) = source.load(index)?.kind else {
                 return Err(inconsistent().into());
             };
-            let datatype = PreparedDatatype::new(&datatype, super::OFFSET_WIDTH)?;
+            let datatype = write::Datatype::new(&datatype, super::OFFSET_WIDTH)?;
             record.metadata.header.length = ByteLength::new(
                 super::build_committed_datatype_oh(datatype, record.references)?
                     .len()

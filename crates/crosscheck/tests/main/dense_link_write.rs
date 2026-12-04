@@ -20,7 +20,9 @@ use hdf5_pure_format::__private::BTreeV2Layout;
 use hdf5_pure_format::__private::BTreeV2Node;
 use hdf5_pure_format::__private::BTreeV2Plan;
 use hdf5_pure_format::__private::BTreeV2WriteDialect;
+use hdf5_pure_format::__private::DecodeFrame;
 use hdf5_pure_format::__private::DenseLinkPlan;
+use hdf5_pure_format::__private::FormatWidths;
 use hdf5_pure_format::__private::FractalHeapBlock;
 use hdf5_pure_format::__private::FractalHeapBlockLayout;
 use hdf5_pure_format::__private::FractalHeapHeader;
@@ -162,7 +164,9 @@ fn libhdf5_reads_planned_dense_links_and_creation_indexes(
     bytes.extend_from_slice(&writer.serialize().unwrap());
     superblock.root_group_address = StoredAddress::new(new_root);
     superblock.eof_address = bytes.len() as u64;
-    let encoded = format::serialize_superblock(&superblock).unwrap();
+    let encoded = format::write::Superblock::new(&superblock)
+        .unwrap()
+        .to_bytes();
     let at = usize::try_from(userblock).unwrap();
     bytes[at..at + encoded.len()].copy_from_slice(&encoded);
     std::fs::write(&path, bytes).unwrap();
@@ -278,12 +282,14 @@ fn rebuilt_libhdf5_dense_links_preserve_metadata_and_creation_policy(
     drop(pure);
     let lengths = superblock.length_size;
     let header = root_header(&bytes, &superblock);
-    let info = header
-        .messages
-        .iter()
-        .find(|message| message.msg_type == MessageType::LINK_INFO)
+    let (_, info_body) = header
+        .message_bodies()
+        .find(|(message, _)| message.msg_type == MessageType::LINK_INFO)
         .unwrap();
-    let info = LinkInfoMessage::parse_with_offset_width(&info.data, offsets).unwrap();
+    let info = info_body
+        .decode::<LinkInfoMessage>(offsets)
+        .unwrap()
+        .into_value();
     assert!(info.fractal_heap_address().is_some());
     let links = dense_links(&bytes, &info, offsets, lengths);
     let storage = GroupLinkStorage::new(&info, links.clone()).unwrap();
@@ -360,21 +366,20 @@ fn libhdf5_reads_independently_placed_btree_nodes(
     drop(pure);
     let mut bytes = std::fs::read(&path).unwrap();
     let root = root_header(&bytes, &superblock);
-    let info = root
-        .messages
-        .iter()
-        .find(|message| message.msg_type == MessageType::LINK_INFO)
+    let (_, info_body) = root
+        .message_bodies()
+        .find(|(message, _)| message.msg_type == MessageType::LINK_INFO)
         .unwrap();
-    let info =
-        LinkInfoMessage::parse_with_offset_width(&info.data, superblock.offset_size).unwrap();
+    let info = info_body
+        .decode::<LinkInfoMessage>(superblock.offset_size)
+        .unwrap()
+        .into_value();
     let at = usize::try_from(info.btree_name_index_address().unwrap().get() + userblock).unwrap();
-    let header = BTreeV2Header::parse(
-        &bytes,
-        at,
-        superblock.offset_size.get(),
-        superblock.length_size.get(),
-    )
-    .unwrap();
+    let widths = FormatWidths {
+        offsets: superblock.offset_size,
+        lengths: superblock.length_size,
+    };
+    let header = BTreeV2Header::parse_at(&bytes, at, widths).unwrap();
     let layout = BTreeV2Layout::new(&header, superblock.offset_size).unwrap();
     let records = ordered_btree_records(
         &bytes[usize::try_from(userblock).unwrap()..],
@@ -396,13 +401,7 @@ fn libhdf5_reads_independently_placed_btree_nodes(
         .collect();
     let placement = plan.place(&addresses).unwrap();
     let emitted_header = placement.serialize_header(superblock.length_size).unwrap();
-    let rebuilt = BTreeV2Header::parse(
-        &emitted_header,
-        0,
-        superblock.offset_size.get(),
-        superblock.length_size.get(),
-    )
-    .unwrap();
+    let rebuilt = BTreeV2Header::decode_frame(&emitted_header, widths).unwrap();
     assert_eq!(
         rebuilt.depth,
         match count {
@@ -420,7 +419,9 @@ fn libhdf5_reads_independently_placed_btree_nodes(
     }
     bytes[at..at + emitted_header.len()].copy_from_slice(&emitted_header);
     superblock.eof_address = bytes.len() as u64;
-    let encoded = format::serialize_superblock(&superblock).unwrap();
+    let encoded = format::write::Superblock::new(&superblock)
+        .unwrap()
+        .to_bytes();
     let start = usize::try_from(userblock).unwrap();
     bytes[start..start + encoded.len()].copy_from_slice(&encoded);
     std::fs::write(&path, bytes).unwrap();
@@ -572,11 +573,10 @@ fn dense_links(
     lengths: LengthWidth,
 ) -> Vec<OwnedLink> {
     let owner = info.fractal_heap_address().unwrap();
-    let header = FractalHeapHeader::parse(
+    let header = FractalHeapHeader::parse_at(
         bytes,
         usize::try_from(owner.get()).unwrap(),
-        offsets.get(),
-        lengths.get(),
+        FormatWidths { offsets, lengths },
     )
     .unwrap();
     let heap = FractalHeapBlockLayout::new(&header, offsets, lengths, owner).unwrap();
@@ -611,11 +611,10 @@ fn dense_links(
             }
         }
     }
-    let index = BTreeV2Header::parse(
+    let index = BTreeV2Header::parse_at(
         bytes,
         usize::try_from(info.btree_name_index_address().unwrap().get()).unwrap(),
-        offsets.get(),
-        lengths.get(),
+        FormatWidths { offsets, lengths },
     )
     .unwrap();
     assert_eq!(index.depth, 0);

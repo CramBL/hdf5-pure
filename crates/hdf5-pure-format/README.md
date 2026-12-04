@@ -17,10 +17,24 @@ Choose the interface by the input or output boundary and the result the caller n
 | Acquire a scalar or an array, or interpret a width or an address | [Byte helpers][bytes], [widths][widths], and [addresses][addresses] |
 | Inspect fields, convert values, resolve references, traverse a file, place blocks, or edit bytes in place | Concrete operations, reading any file bytes through [`MetadataSource`][source] |
 
-The [codec traits][codec] are crate-private. Expose concrete checked operations through
-[`__private`][private] for workspace callers. Use `Decode` only for existing implementations
-awaiting migration. Remove it with its last implementation. See [`src/codec.rs`][codec] for
-the prefix, frame, and encoding contracts.
+[`__private`][private] exports `DecodePrefix`, `DecodeFrame`, `Encode`, and `Parsed` to
+workspace callers, and the three traits are sealed. Implement each codec in its trait methods.
+A concrete entry point only delegates to them or selects a context. Use `Decode` only for
+existing implementations awaiting migration. Remove it with its last implementation. See
+[`src/codec.rs`][codec] for the prefix, frame, and encoding contracts.
+
+## Naming conventions
+
+Name codec types by their role and ownership, using exact HDF5 specification names in
+`__private::read` and `__private::write`.
+
+| Form | Role |
+| --- | --- |
+| Plain names (such as `DataLayout`, `Datatype`, `Dataspace`) | Owned semantic domain types |
+| `*View<'a>` (such as `LinkMessageView<'a>`, `FillValueView<'a>`) | Borrowed zero-copy views over wire bytes |
+| `__private::read::*` | Owned wire-faithful decoded types that retain wire details omitted by the semantic type |
+| `__private::write::*` | Checked, pre-sized values implementing `Encode` (and `MessageBody` for object header message bodies), such as `write::HeaderMessage` |
+| `*Bytes` | Fixed-size stack buffers of serialized bytes, such as in-place field patches |
 
 ## Checked state and bounded output
 
@@ -48,7 +62,7 @@ and [TESTING.md][testing].
 [addresses]: src/address.rs
 [codec]: src/codec.rs
 [source]: src/metadata_source.rs
-[private]: src/__private.rs
+[private]: src/__private/mod.rs
 [message-body]: src/object_header/v2/prepared_record.rs
 [architecture]: ../../ARCHITECTURE.md
 [style]: ../../CODE_STYLE.md

@@ -3,10 +3,10 @@ use super::geometry;
 use super::geometry::Geometry;
 use super::header;
 use crate::address::StoredAddress;
-use crate::bytes;
-use crate::chunk_record;
+use crate::chunk_record::ChunkElement;
+use crate::chunk_record::ChunkElementEncoding;
 use crate::chunk_record::ChunkRecord;
-use crate::convert::Narrow;
+use crate::codec::Encode;
 use crate::error::FormatError;
 use crate::width;
 use crate::width::FormatWidths;
@@ -67,12 +67,7 @@ impl FixedArrayPlan {
         widths: FormatWidths,
         has_filters: bool,
     ) -> Result<Self, FormatError> {
-        let encoding =
-            chunk_record::chunk_element_encoding(chunk_bytes, widths.offsets, has_filters);
-        let entry_size = encoding
-            .elem_size
-            .narrow_or_else(|| FormatError::InvalidFixedArrayGeometry)?;
-        let elements = geometry::element_encoding(widths.offsets, encoding.client_id, entry_size)?;
+        let elements = ChunkElementEncoding::for_chunks(chunk_bytes, widths.offsets, has_filters);
         let geometry = Geometry::new(elements, entries, FIXED_ARRAY_PAGE_BITS)?;
         Self::from_geometry(widths.lengths, geometry)
     }
@@ -159,11 +154,11 @@ impl FixedArrayPlan {
         output: &mut [u8],
         record: Option<ChunkRecord>,
     ) -> Result<usize, FormatError> {
-        let element = self.geometry.encoding().encode(record)?;
-        let bytes = element.as_bytes();
-        bytes::ensure_len(output, 0, bytes.len())?;
-        output[..bytes.len()].copy_from_slice(bytes);
-        Ok(bytes.len())
+        let element = self
+            .geometry
+            .encoding()
+            .prepare(ChunkElement::from_record(record))?;
+        Ok(element.encode_into(output)?)
     }
 
     /// Returns the base 2 logarithm of the maximum entries per page.
@@ -222,4 +217,4 @@ impl FixedArrayPlan {
 ///
 /// The version 4 data layout writer and [`FixedArrayPlan::new`] use this default.
 /// libhdf5 calls it `H5D_FARRAY_MAX_DBLK_PAGE_NELMTS_BITS`.
-pub(crate) const FIXED_ARRAY_PAGE_BITS: u8 = 10;
+pub const FIXED_ARRAY_PAGE_BITS: u8 = 10;

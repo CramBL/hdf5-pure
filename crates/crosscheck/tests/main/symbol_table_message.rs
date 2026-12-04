@@ -8,6 +8,7 @@ use hdf5_pure_core::StoredAddress;
 use hdf5_pure_format::__private::AccessMode;
 use hdf5_pure_format::__private::FormatWidths;
 use hdf5_pure_format::__private::ObjectHeader;
+use hdf5_pure_format::__private::ObjectHeaderVersion;
 use hdf5_pure_format::__private::SymbolTableMessage;
 use libhdf5::plist::file_create::Sizeof;
 use libhdf5::plist::file_create::SizeofInfo;
@@ -63,15 +64,17 @@ fn symbol_table_messages_preserve_native_addresses_and_bytes(
         pure.superblock().base_address,
     )
     .unwrap();
-    assert_eq!(header.version, 1);
-    let body = &header
-        .messages
-        .iter()
-        .find(|message| message.msg_type == MessageType::SYMBOL_TABLE)
-        .unwrap()
-        .data;
+    assert_eq!(header.version, ObjectHeaderVersion::One);
+    let (_, body_view) = header
+        .message_bodies()
+        .find(|(message, _)| message.msg_type == MessageType::SYMBOL_TABLE)
+        .unwrap();
+    let body = body_view.bytes();
     let field_size = usize::from(width.get());
-    let message = SymbolTableMessage::parse_with_offset_width(body, width).unwrap();
+    let message = body_view
+        .decode::<SymbolTableMessage>(width)
+        .unwrap()
+        .into_value();
     assert_eq!(
         message,
         SymbolTableMessage {
@@ -79,7 +82,7 @@ fn symbol_table_messages_preserve_native_addresses_and_bytes(
             local_heap_address: StoredAddress::new(bytes::uint_at(body, field_size, field_size)),
         },
     );
-    let mut output = body.clone();
+    let mut output = body.to_vec();
     for byte in &mut output[..2 * field_size] {
         *byte ^= 0xff;
     }

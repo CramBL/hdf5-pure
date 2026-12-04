@@ -16,9 +16,11 @@ use hdf5_pure::FormatError;
 use hdf5_pure::MessageType;
 use hdf5_pure::StoredAddress;
 use hdf5_pure_core::__private::StoredAddressExt;
+use hdf5_pure_core::LengthWidth;
 use hdf5_pure_core::OffsetWidth;
 use hdf5_pure_format::__private::AccessMode;
 use hdf5_pure_format::__private::AttributeInfoMessage;
+use hdf5_pure_format::__private::DecodePrefix;
 use hdf5_pure_format::__private::FormatWidths;
 use hdf5_pure_format::__private::FractalHeapFiltering;
 use hdf5_pure_format::__private::FractalHeapHeader;
@@ -287,7 +289,7 @@ fn dense_link_tree_anchor_spans(path: &Path) -> Vec<(u8, u64, u64)> {
         if bytes.get(at..at + 4) != Some(b"BTHD") || !matches!(bytes[at + 5], 5 | 6) {
             continue;
         }
-        let header = hdf5_pure_format::__private::BTreeV2Header::parse_with_widths(
+        let header = hdf5_pure_format::__private::BTreeV2Header::parse_at(
             &bytes,
             at,
             FormatWidths {
@@ -723,13 +725,17 @@ fn dense_heaps(path: &Path) -> Vec<DenseHeap> {
                 .map(move |message| (owner.clone(), message))
         })
         .filter_map(|(owner, message)| match message.msg_type {
-            MessageType::LINK_INFO => LinkInfoMessage::parse(&message.data, 8)
-                .unwrap()
-                .fractal_heap_address()
-                .map(|address| (owner, address)),
-            MessageType::ATTRIBUTE_INFO => {
-                AttributeInfoMessage::parse_with_offset_width(&message.data, OffsetWidth::Eight)
+            MessageType::LINK_INFO => {
+                LinkInfoMessage::decode_prefix(&message.data, OffsetWidth::Eight)
                     .unwrap()
+                    .value()
+                    .fractal_heap_address()
+                    .map(|address| (owner, address))
+            }
+            MessageType::ATTRIBUTE_INFO => {
+                AttributeInfoMessage::decode_prefix(&message.data, OffsetWidth::Eight)
+                    .unwrap()
+                    .value()
                     .fractal_heap_address()
                     .map(|address| (owner, address))
             }
@@ -738,8 +744,15 @@ fn dense_heaps(path: &Path) -> Vec<DenseHeap> {
         .map(|(owner, address)| DenseHeap {
             owner,
             address: address.get(),
-            header: FractalHeapHeader::parse(&bytes, usize::try_from(address.get()).unwrap(), 8, 8)
-                .unwrap(),
+            header: FractalHeapHeader::parse_at(
+                &bytes,
+                usize::try_from(address.get()).unwrap(),
+                FormatWidths {
+                    offsets: OffsetWidth::Eight,
+                    lengths: LengthWidth::Eight,
+                },
+            )
+            .unwrap(),
         })
         .collect();
     heaps.sort_unstable_by_key(|heap| heap.address);

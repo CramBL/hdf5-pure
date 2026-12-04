@@ -6,7 +6,8 @@ use hdf5_pure_core::FixedPointType;
 use hdf5_pure_core::FormatError;
 use hdf5_pure_core::ReferenceType;
 use hdf5_pure_format::__private as format;
-use hdf5_pure_format::__private::DecodedDatatype;
+use hdf5_pure_format::__private::DecodePrefix;
+use hdf5_pure_format::__private::read;
 use rstest::rstest;
 use test_util::dataspace;
 use test_util::datatype;
@@ -71,7 +72,7 @@ fn nested_reference_slots_preserve_member_and_array_order() {
     );
     let inner = datatype::array(3, [0; 3], 48, 1, &[2], &pair);
     let outer = datatype::array(3, [0; 3], 96, 1, &[2], &inner);
-    let (decoded, consumed) = DecodedDatatype::parse_prefix(&outer).unwrap();
+    let (decoded, consumed) = read::Datatype::parse_prefix(&outer).unwrap();
     let datatype = decoded.into_datatype();
     assert_eq!(consumed, outer.len());
 
@@ -165,7 +166,13 @@ fn inline_nested_datatype_preserves_attribute_bytes(
     expected.extend_from_slice(&[7, 9]);
     let encoded = serialize(&attribute, version).unwrap();
     assert_eq!(encoded, expected);
-    let parsed = format::AttributeMessage::parse(&encoded, 8).unwrap();
+    let parsed = format::read::Attribute::decode_prefix(
+        &encoded,
+        format::AttributeContext::without_resolver(WIDTHS),
+    )
+    .unwrap()
+    .into_value()
+    .into_message();
     assert_eq!(parsed, attribute);
 }
 
@@ -233,10 +240,11 @@ fn nested_datatype_retains_attribute_field_length_checks(#[case] count: usize) {
 
 fn serialize(attribute: &format::AttributeMessage, version: u8) -> Result<Vec<u8>, FormatError> {
     if version == 3 {
-        attribute.serialize_v3(format::OffsetWidth::Eight, 8)
+        attribute.prepare_v3(WIDTHS)
     } else {
-        attribute.serialize(format::OffsetWidth::Eight, 8)
+        attribute.prepare(WIDTHS)
     }
+    .map(|prepared| prepared.to_bytes())
 }
 
 fn attribute(datatype: Datatype) -> format::AttributeMessage {
@@ -248,3 +256,8 @@ fn attribute(datatype: Datatype) -> format::AttributeMessage {
         datatype_location: format::DatatypeLocation::Inline,
     }
 }
+
+const WIDTHS: format::FormatWidths = format::FormatWidths {
+    offsets: format::OffsetWidth::Eight,
+    lengths: format::LengthWidth::Eight,
+};

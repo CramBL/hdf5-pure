@@ -1,11 +1,11 @@
 use hdf5_pure_format::__private::ObjectHeaderPrefix;
+use hdf5_pure_format::__private::{AttributeContext, BorrowedBody};
 use rstest::rstest;
 use test_util::allocation;
 
 use super::super::AttrOp;
 use super::super::EditedAttrs;
 use super::super::test_util::encode_attr_body;
-use crate::attribute::AttributeMessage;
 use crate::edit::object_header::OhRegion;
 use crate::edit::test_util as edit_test_util;
 use crate::message_type::MessageType;
@@ -61,15 +61,19 @@ fn compact_batches_copy_unrelated_records_a_bounded_number_of_times(
         .unwrap()
         .map(|record| {
             (
-                record.msg_type,
-                record.body_range.start,
-                record.body_range.end,
+                record.msg_type(),
+                record.body_range().start,
+                record.body_range().end,
             )
         })
         .unwrap();
     assert_eq!(kind, MessageType::ATTRIBUTE);
     assert_eq!(end, compact.records.len());
-    let attribute = AttributeMessage::parse(&compact.records[body..end], 8).unwrap();
+    let attribute = crate::attribute::decode_attribute(
+        BorrowedBody::exact_object(&compact.records[body..end]),
+        AttributeContext::without_resolver(crate::file_writer::WIDTHS),
+    )
+    .unwrap();
     assert_eq!(attribute.name, "changed");
     assert_eq!(
         attribute.raw_data,

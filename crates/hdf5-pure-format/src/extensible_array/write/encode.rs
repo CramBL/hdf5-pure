@@ -8,7 +8,7 @@ use super::{ExtensibleArrayBlock, ExtensibleArrayPlacement};
 use crate::address::StoredAddress;
 use crate::bytes::UnexpectedEof;
 use crate::chunk_record::IndexSlots;
-use crate::codec::Encode;
+use crate::codec::{Encode, Sealed};
 use crate::convert::Narrow;
 use crate::error::FormatError;
 
@@ -279,6 +279,8 @@ impl Encode for ExtensibleArrayEmission<'_> {
         Ok(length)
     }
 }
+
+impl Sealed for ExtensibleArrayEmission<'_> {}
 
 /// The parent and child descriptor indices and the encoded pointer slot between them.
 pub(super) struct Pointer {

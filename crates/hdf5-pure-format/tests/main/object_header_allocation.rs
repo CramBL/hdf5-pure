@@ -3,6 +3,7 @@ use hdf5_pure_core::StoredAddress;
 use hdf5_pure_format::__private::{
     AccessMode, AttributePhaseChange, FormatWidths, MessageFlags, MessageRecordLayout,
     ObjectHeader, ObjectHeaderAllocationGeometry, ObjectHeaderPrefix, ObjectTimes,
+    ParsedObjectHeaderPrefix,
 };
 use rstest::rstest;
 use test_util::object_header::v2::{self, HeaderFlags};
@@ -57,7 +58,12 @@ fn chosen_page_chunks_preserve_prefix_properties(#[case] layout: MessageRecordLa
         ]
     );
     let bytes = plan.encode();
-    assert_eq!(ObjectHeaderPrefix::parse(&bytes).unwrap().prefix, prefix);
+    assert_eq!(
+        ParsedObjectHeaderPrefix::parse_prefix(&bytes)
+            .unwrap()
+            .prefix(),
+        prefix
+    );
     let mut image = vec![0; 128];
     image.extend(bytes);
     let parsed = ObjectHeader::parse(&image, AccessMode::ReadOnly, 128, 8, 8).unwrap();

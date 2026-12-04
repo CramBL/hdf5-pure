@@ -9,28 +9,29 @@ use alloc::vec::Vec;
 use core::ops::Range;
 
 use crate::attribute_info::AttributeInfoMessage;
-use crate::attribute_message::PreparedAttributeBody;
+use crate::attribute_message;
+use crate::btree_k_values::BTreeKValues;
 use crate::bytes::UnexpectedEof;
-use crate::codec::Encode;
-use crate::dataspace::PreparedDataspace;
-use crate::datatype::message::PreparedDatatype;
+use crate::codec::{Encode, Sealed};
+use crate::data_layout;
+use crate::dataspace;
+use crate::datatype;
 use crate::error::FormatError;
-use crate::filter_pipeline::PreparedFilterPipeline;
+use crate::file_space_info;
+use crate::fill_value;
+use crate::filter_pipeline;
 use crate::group_info::GroupInfo;
-use crate::link::PreparedLink;
+use crate::link;
 use crate::link::info::LinkInfoMessage;
 use crate::message_flags::MessageFlags;
 use crate::message_type::MessageType;
 use crate::object_header::v2::MessageRecordLayout;
+use crate::shared_message;
 
 /// An inline body whose type determines the object header message type.
 ///
 /// This trait is sealed. A caller can pass a supported body by value or by reference to
-/// [`MessageRecordLayout::prepare_record`].
-#[expect(
-    private_bounds,
-    reason = "the private encoding contract seals the workspace-facing message identity"
-)]
+/// [`HeaderMessage::new`].
 pub trait MessageBody: Encode<Error: Into<FormatError>> {
     /// The message type to write in the record prefix.
     const MESSAGE_TYPE: MessageType;
@@ -44,7 +45,7 @@ impl MessageBody for LinkInfoMessage {
     const MESSAGE_TYPE: MessageType = MessageType::LINK_INFO;
 }
 
-impl MessageBody for PreparedLink<'_> {
+impl MessageBody for link::write::Link<'_> {
     const MESSAGE_TYPE: MessageType = MessageType::LINK;
 }
 
@@ -52,7 +53,11 @@ impl MessageBody for GroupInfo {
     const MESSAGE_TYPE: MessageType = MessageType::GROUP_INFO;
 }
 
-impl MessageBody for PreparedFilterPipeline<'_> {
+impl MessageBody for fill_value::write::FillValue<'_> {
+    const MESSAGE_TYPE: MessageType = MessageType::FILL_VALUE;
+}
+
+impl MessageBody for filter_pipeline::write::FilterPipeline<'_> {
     const MESSAGE_TYPE: MessageType = MessageType::FILTER_PIPELINE;
 }
 
@@ -60,23 +65,71 @@ impl MessageBody for AttributeInfoMessage {
     const MESSAGE_TYPE: MessageType = MessageType::ATTRIBUTE_INFO;
 }
 
-impl MessageBody for PreparedAttributeBody<'_> {
+impl MessageBody for attribute_message::write::AttributeBody<'_> {
     const MESSAGE_TYPE: MessageType = MessageType::ATTRIBUTE;
 }
 
-impl MessageBody for PreparedDataspace<'_> {
+impl MessageBody for dataspace::write::Dataspace<'_> {
     const MESSAGE_TYPE: MessageType = MessageType::DATASPACE;
 }
 
-impl MessageBody for PreparedDatatype<'_> {
+impl MessageBody for datatype::write::Datatype<'_> {
     const MESSAGE_TYPE: MessageType = MessageType::DATATYPE;
 }
 
-impl MessageRecordLayout {
-    /// Prepares an inline record whose type comes from its body.
+impl MessageBody for data_layout::write::DataLayout<'_> {
+    const MESSAGE_TYPE: MessageType = MessageType::DATA_LAYOUT;
+}
+
+impl MessageBody for BTreeKValues {
+    const MESSAGE_TYPE: MessageType = MessageType::B_TREE_K_VALUES;
+}
+
+impl MessageBody for file_space_info::write::FileSpaceInfo<'_> {
+    const MESSAGE_TYPE: MessageType = MessageType::FILE_SPACE_INFO;
+}
+
+/// A message type whose record may hold a shared message reference in place of the message.
+// libhdf5 marks these message classes `H5O_SHARE_IS_SHARABLE` (`H5Osdspace.c`, `H5Odtype.c`,
+// `H5Ofill.c`, `H5Opline.c` and `H5Oattr.c`), and `H5O__chunk_deserialize` in `H5Ocache.c` rejects
+// the shared flag on any other class, HDF5 2.2.0.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum ShareableMessageType {
+    Dataspace,
+    Datatype,
+    FillValueOld,
+    FillValue,
+    FilterPipeline,
+    Attribute,
+}
+
+impl ShareableMessageType {
+    const fn type_byte(self) -> u8 {
+        match self {
+            Self::Dataspace => const { RecordPrefix::type_byte(MessageType::DATASPACE) },
+            Self::Datatype => const { RecordPrefix::type_byte(MessageType::DATATYPE) },
+            Self::FillValueOld => const { RecordPrefix::type_byte(MessageType::FILL_VALUE_OLD) },
+            Self::FillValue => const { RecordPrefix::type_byte(MessageType::FILL_VALUE) },
+            Self::FilterPipeline => const { RecordPrefix::type_byte(MessageType::FILTER_PIPELINE) },
+            Self::Attribute => const { RecordPrefix::type_byte(MessageType::ATTRIBUTE) },
+        }
+    }
+}
+
+/// A version 2 object header message with a checked prefix and body length.
+///
+/// Constructed by [`HeaderMessage::new`], [`HeaderMessage::raw`], or [`HeaderMessage::shared`].
+/// Retains the selected prefix layout for sizing and writing.
+#[derive(Debug)]
+pub struct HeaderMessage<B> {
+    prefix: RecordPrefix,
+    body: B,
+}
+
+impl<B: MessageBody> HeaderMessage<B> {
+    /// Prepares an inline header message whose type comes from its body.
     ///
-    /// The writer retains `flags` and includes `creation_index` when the layout tracks creation
-    /// order.
+    /// Retains `flags` and includes `creation_index` when `layout` tracks creation order.
     ///
     /// # Errors
     ///
@@ -86,13 +139,15 @@ impl MessageRecordLayout {
     ///
     /// # Examples
     ///
-    /// Writes a Group Info record into a slice with room for one extra byte.
+    /// Writes a Group Info header message into a slice with room for one extra byte.
     ///
     /// ```
+    /// use hdf5_pure_format::__private::write::HeaderMessage;
     /// use hdf5_pure_format::__private::{GroupInfo, MessageFlags, MessageRecordLayout};
     /// use hdf5_pure_format::FormatError;
     ///
-    /// let record = MessageRecordLayout::PLAIN.prepare_record(
+    /// let record = HeaderMessage::new(
+    ///     MessageRecordLayout::PLAIN,
     ///     MessageFlags::CONSTANT,
     ///     0,
     ///     GroupInfo::DEFAULT,
@@ -102,29 +157,30 @@ impl MessageRecordLayout {
     /// assert_eq!(output, [0x0a, 2, 0, 0x01, 0, 0, 0xa5]);
     /// # Ok::<(), FormatError>(())
     /// ```
-    pub fn prepare_record<B: MessageBody>(
-        self,
+    pub fn new(
+        layout: MessageRecordLayout,
         flags: MessageFlags,
         creation_index: u16,
         body: B,
-    ) -> Result<PreparedMessageRecord<B>, FormatError> {
+    ) -> Result<Self, FormatError> {
         let message_type = const { RecordPrefix::type_byte(B::MESSAGE_TYPE) };
         let prefix = RecordPrefix::new(
-            self,
+            layout,
             message_type,
             flags,
             creation_index,
             body.encoded_len(),
         )?;
         prefix.require_inline()?;
-        Ok(PreparedMessageRecord { prefix, body })
+        Ok(Self { prefix, body })
     }
+}
 
-    /// Prepares a record that borrows its already encoded body bytes.
+impl<'a> HeaderMessage<&'a [u8]> {
+    /// Prepares a header message that borrows its already encoded body bytes.
     ///
-    /// The writer retains the supplied message type, flags, and body, including unknown types
-    /// and shared message references. It includes the creation index when the layout tracks
-    /// creation order.
+    /// Retains `message_type`, `flags`, and `body`, including unknown types and shared message
+    /// references. Includes `creation_index` when `layout` tracks creation order.
     ///
     /// # Errors
     ///
@@ -134,17 +190,19 @@ impl MessageRecordLayout {
     ///
     /// # Examples
     ///
-    /// Appends an existing record with an unknown message type.
+    /// Appends an existing header message with an unknown message type.
     ///
     /// ```
+    /// use hdf5_pure_format::__private::write::HeaderMessage;
     /// use hdf5_pure_format::__private::{MessageFlags, MessageRecordLayout};
     /// use hdf5_pure_format::{FormatError, MessageType};
     ///
     /// let body = [0xaa, 0xbb];
-    /// let record = MessageRecordLayout::PLAIN.prepare_raw_record(
-    ///     MessageType::from_u16(0xff),
+    /// let record = HeaderMessage::raw(
+    ///     MessageRecordLayout::PLAIN,
     ///     MessageFlags::MARK_IF_UNKNOWN | MessageFlags::WAS_UNKNOWN,
     ///     0,
+    ///     MessageType::from_u16(0xff),
     ///     &body,
     /// )?;
     /// let mut output = vec![0xa5];
@@ -152,53 +210,104 @@ impl MessageRecordLayout {
     /// assert_eq!(output, [0xa5, 0xff, 2, 0, 0x30, 0xaa, 0xbb]);
     /// # Ok::<(), FormatError>(())
     /// ```
-    pub fn prepare_raw_record(
-        self,
-        message_type: MessageType,
+    pub fn raw(
+        layout: MessageRecordLayout,
         flags: MessageFlags,
         creation_index: u16,
-        body: &[u8],
-    ) -> Result<PreparedMessageRecord<&[u8]>, FormatError> {
-        let type_code = message_type.to_u16();
-        let type_byte = u8::try_from(type_code)
-            .map_err(|_error| FormatError::ObjectHeaderMessageTypeTooLarge(type_code))?;
-        let prefix = RecordPrefix::new(self, type_byte, flags, creation_index, body.len())?;
-        Ok(PreparedMessageRecord { prefix, body })
+        message_type: MessageType,
+        body: &'a [u8],
+    ) -> Result<Self, FormatError> {
+        let prefix = RecordPrefix::new(
+            layout,
+            RecordPrefix::checked_type_byte(message_type)?,
+            flags,
+            creation_index,
+            body.len(),
+        )?;
+        Ok(Self { prefix, body })
     }
 }
 
-/// A version 2 object header record with a checked prefix and body length.
-///
-/// Constructed by [`MessageRecordLayout::prepare_record`] or
-/// [`MessageRecordLayout::prepare_raw_record`]. The record retains the selected prefix layout
-/// for sizing and writing.
-#[derive(Debug)]
-pub struct PreparedMessageRecord<B> {
-    prefix: RecordPrefix,
-    body: B,
+impl HeaderMessage<shared_message::write::SharedReference> {
+    /// Prepares a header message that holds `reference` in place of a message of type
+    /// `message_type`.
+    ///
+    /// Adds [`MessageFlags::SHARED`] to `flags`, and includes `creation_index` when `layout` tracks
+    /// creation order.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`FormatError::SharedMessageForbidsSharing`] if `flags` contains
+    /// [`MessageFlags::FORBID_SHARING`]. `H5O__chunk_deserialize` makes the same check
+    /// (`H5Ocache.c`, HDF5 2.2.0).
+    ///
+    /// # Examples
+    ///
+    /// Places a reference to a committed datatype in a header message with the constant flag.
+    ///
+    /// ```
+    /// use hdf5_pure_core::__private::StoredAddressExt;
+    /// use hdf5_pure_core::{FormatError, OffsetWidth, StoredAddress};
+    /// use hdf5_pure_format::__private::write::{self, HeaderMessage};
+    /// use hdf5_pure_format::__private::{MessageFlags, MessageRecordLayout, ShareableMessageType};
+    ///
+    /// let reference =
+    ///     write::SharedReference::object_header(OffsetWidth::Two, StoredAddress::new(0x1234))?;
+    /// let record = HeaderMessage::shared(
+    ///     MessageRecordLayout::PLAIN,
+    ///     MessageFlags::CONSTANT,
+    ///     0,
+    ///     ShareableMessageType::Datatype,
+    ///     reference,
+    /// )?;
+    /// assert_eq!(record.to_bytes()?, [0x03, 4, 0, 0x03, 2, 2, 0x34, 0x12]);
+    /// # Ok::<(), FormatError>(())
+    /// ```
+    pub fn shared(
+        layout: MessageRecordLayout,
+        flags: MessageFlags,
+        creation_index: u16,
+        message_type: ShareableMessageType,
+        reference: shared_message::write::SharedReference,
+    ) -> Result<Self, FormatError> {
+        let type_byte = message_type.type_byte();
+        if flags.contains(MessageFlags::FORBID_SHARING) {
+            return Err(FormatError::SharedMessageForbidsSharing {
+                message_type: u16::from(type_byte),
+                flags: flags.get(),
+            });
+        }
+        let prefix = RecordPrefix::new(
+            layout,
+            type_byte,
+            flags | MessageFlags::SHARED,
+            creation_index,
+            reference.encoded_len(),
+        )?;
+        Ok(Self {
+            prefix,
+            body: reference,
+        })
+    }
 }
 
-impl<B> PreparedMessageRecord<B> {
-    /// Returns the exact byte count of the selected record prefix and body.
+impl<B> HeaderMessage<B> {
+    /// Returns the exact byte count of the selected message prefix and body.
     pub fn encoded_size(&self) -> usize {
         self.prefix.encoded_size()
     }
 }
 
-#[expect(
-    private_bounds,
-    reason = "the record dispatches through the private encoding contract of its admitted body"
-)]
-impl<B: Encode<Error: Into<FormatError>>> PreparedMessageRecord<B> {
-    /// Borrows the record for a batch containing different body types.
-    pub fn as_record(&self) -> PreparedRecordRef<'_> {
-        PreparedRecordRef {
+impl<B: Encode<Error: Into<FormatError>>> HeaderMessage<B> {
+    /// Borrows the header message for a batch containing different body types.
+    pub fn as_record(&self) -> HeaderMessageRef<'_> {
+        HeaderMessageRef {
             prefix: &self.prefix,
             encoding: self,
         }
     }
 
-    /// Encodes the complete record into an owned buffer.
+    /// Encodes the complete header message into an owned buffer.
     ///
     /// # Errors
     ///
@@ -210,9 +319,9 @@ impl<B: Encode<Error: Into<FormatError>>> PreparedMessageRecord<B> {
         Ok(bytes)
     }
 
-    /// Writes the record at the start of `output` and returns the number of bytes written.
+    /// Writes the header message at the start of `output` and returns the number of bytes written.
     ///
-    /// Leaves bytes after the record unchanged.
+    /// Leaves bytes after the message unchanged.
     ///
     /// # Errors
     ///
@@ -223,7 +332,7 @@ impl<B: Encode<Error: Into<FormatError>>> PreparedMessageRecord<B> {
         self.encode_into(output)
     }
 
-    /// Appends the record prefix and body to `output`.
+    /// Appends the message prefix and body to `output`.
     ///
     /// # Errors
     ///
@@ -252,10 +361,10 @@ impl<B: Encode<Error: Into<FormatError>>> PreparedMessageRecord<B> {
     }
 }
 
-impl PreparedMessageRecord<PreparedLink<'_>> {
-    /// Returns the hard-link address range relative to the start of the record.
+impl HeaderMessage<link::write::Link<'_>> {
+    /// Returns the hard-link address range relative to the start of the header message.
     ///
-    /// The address offset includes the retained record prefix length. Returns [`None`] for a
+    /// The address offset includes the retained prefix length. Returns [`None`] for a
     /// symbolic or user-defined target.
     pub fn hard_link_address_range(&self) -> Option<Range<usize>> {
         let prefix = self.prefix.layout.prefix_len();
@@ -265,7 +374,17 @@ impl PreparedMessageRecord<PreparedLink<'_>> {
     }
 }
 
-impl<B: Encode<Error: Into<FormatError>>> Encode for PreparedMessageRecord<B> {
+impl HeaderMessage<attribute_message::write::AttributeBody<'_>> {
+    /// Returns the range of the attribute's element bytes relative to the start of the header
+    /// message.
+    pub fn value_range(&self) -> Range<usize> {
+        let prefix = self.prefix.layout.prefix_len();
+        let values = self.body.fields().values();
+        prefix + values.start..prefix + values.end
+    }
+}
+
+impl<B: Encode<Error: Into<FormatError>>> Encode for HeaderMessage<B> {
     type Error = FormatError;
 
     fn encoded_len(&self) -> usize {
@@ -279,19 +398,21 @@ impl<B: Encode<Error: Into<FormatError>>> Encode for PreparedMessageRecord<B> {
     }
 }
 
-/// A borrowed version 2 record with its checked prefix and body length.
+impl<B> Sealed for HeaderMessage<B> {}
+
+/// A borrowed version 2 object header message with its checked prefix and body length.
 ///
-/// Obtain one through [`PreparedMessageRecord::as_record`] and pass it to
+/// Obtain one through [`HeaderMessage::as_record`] and pass it to
 /// [`ObjectHeaderWriter::with_prepared_records`][batch].
 ///
 /// [batch]: crate::object_header::ObjectHeaderWriter::with_prepared_records
-pub struct PreparedRecordRef<'a> {
+pub struct HeaderMessageRef<'a> {
     prefix: &'a RecordPrefix,
     encoding: &'a dyn Encode<Error = FormatError>,
 }
 
-impl PreparedRecordRef<'_> {
-    /// Checks whether the record and header agree on including a creation index.
+impl HeaderMessageRef<'_> {
+    /// Checks whether the message and header agree on including a creation index.
     ///
     /// # Errors
     ///
@@ -313,7 +434,7 @@ impl PreparedRecordRef<'_> {
     ///
     /// # Errors
     ///
-    /// Returns [`FormatError::UnexpectedEof`] if the complete record exceeds `output.len()`
+    /// Returns [`FormatError::UnexpectedEof`] if the complete message exceeds `output.len()`
     /// and propagates body encoding errors. Leaves `output` unchanged on error.
     pub(crate) fn write_into(&self, output: &mut [u8]) -> Result<usize, FormatError> {
         self.encoding.encode_into(output)
@@ -339,6 +460,12 @@ impl RecordPrefix {
         let [low, high] = message_type.to_u16().to_le_bytes();
         assert!(high == 0);
         low
+    }
+
+    fn checked_type_byte(message_type: MessageType) -> Result<u8, FormatError> {
+        let type_code = message_type.to_u16();
+        u8::try_from(type_code)
+            .map_err(|_error| FormatError::ObjectHeaderMessageTypeTooLarge(type_code))
     }
 
     pub(super) const fn from_fields(
@@ -460,6 +587,8 @@ impl Encode for [u8] {
         Ok(self.len())
     }
 }
+
+impl Sealed for [u8] {}
 
 fn destination(output: &mut [u8], len: usize) -> Result<&mut [u8], UnexpectedEof> {
     let available = output.len();

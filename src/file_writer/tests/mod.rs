@@ -1,7 +1,9 @@
 use hdf5_pure_core::PhysicalAddress;
 use hdf5_pure_format::__private as dense_attribute_write;
-use hdf5_pure_format::__private::DecodedDatatype;
-use hdf5_pure_format::__private::{BTreeV2Header, MessageRecordLayout};
+use hdf5_pure_format::__private::ObjectHeaderVersion;
+use hdf5_pure_format::__private::read;
+use hdf5_pure_format::__private::write;
+use hdf5_pure_format::__private::{BTreeV2Header, DecodeFrame, DecodePrefix, MessageRecordLayout};
 use rstest::rstest;
 use test_util::attribute::{UnpaddedAttribute, UnpaddedVersion};
 use test_util::dataspace::VersionTwo;
@@ -262,9 +264,15 @@ fn attribute_names_retain_encoding_across_staging_forms(
             .find(|message| message.name == name)
             .unwrap();
         let encoded = if dense {
-            message.serialize_v3(OFFSET_WIDTH, LENGTH_SIZE).unwrap()
+            message
+                .prepare_v3(crate::file_writer::WIDTHS)
+                .unwrap()
+                .to_bytes()
         } else {
-            message.serialize(OFFSET_WIDTH, LENGTH_SIZE).unwrap()
+            message
+                .prepare(crate::file_writer::WIDTHS)
+                .unwrap()
+                .to_bytes()
         };
         assert_eq!(
             encoded[0],
@@ -783,7 +791,7 @@ fn expected_dataset_header(location: &DatatypeLocation) -> Vec<u8> {
 #[case::four_references(4)]
 fn committed_datatype_header_matches_independent_bytes(#[case] references: u32) {
     let datatype = type_builders::make_u8_type();
-    let datatype = PreparedDatatype::new(&datatype, WIDTHS.offsets).unwrap();
+    let datatype = write::Datatype::new(&datatype, WIDTHS.offsets).unwrap();
     let bytes = build_committed_datatype_oh(datatype, references).unwrap();
     assert_eq!(bytes, expected_committed_datatype_header(references));
 }
@@ -967,8 +975,9 @@ fn a_dataset_naming_a_committed_type_stores_a_reference_to_it() {
     );
     assert_eq!(
         msg.data,
-        crate::shared_message::encode_committed_ref(StoredAddress::new(type_addr), OFFSET_WIDTH)
-            .unwrap(),
+        write::SharedReference::object_header(OFFSET_WIDTH, StoredAddress::new(type_addr))
+            .unwrap()
+            .to_bytes(),
         "the reference must name the object the link resolves to"
     );
 }
@@ -1009,7 +1018,9 @@ fn root_attribute_body(
         .iter()
         .find(|message| message.msg_type == MessageType::ATTRIBUTE_INFO)
         .unwrap();
-    let info = AttributeInfoMessage::parse_with_offset_width(&info.data, widths.offsets).unwrap();
+    let info = AttributeInfoMessage::decode_prefix(&info.data, widths.offsets)
+        .unwrap()
+        .into_value();
     match storage {
         AttributeStorage::Compact => {
             assert_eq!(info.fractal_heap_address(), None);
@@ -1017,7 +1028,9 @@ fn root_attribute_body(
                 .messages
                 .into_iter()
                 .filter(|message| message.msg_type == MessageType::ATTRIBUTE)
-                .find(|message| AttributeMessage::parse_name(&message.data).unwrap() == name)
+                .find(|message| {
+                    AttributeMessage::parse_name(&message.data).unwrap().value() == name
+                })
                 .unwrap();
             assert_eq!(record.flags, MessageFlags::NONE);
             record.data
@@ -1039,7 +1052,7 @@ fn root_attribute_body(
                 None,
                 |_| true,
                 |bytes, _| {
-                    if AttributeMessage::parse_name(bytes)? == name {
+                    if AttributeMessage::parse_name(bytes)?.value() == name {
                         assert!(body.replace(bytes.to_vec()).is_none());
                     }
                     Ok(())
@@ -1089,18 +1102,20 @@ fn read_dataset_f64(bytes: &[u8], path: &str) -> Vec<f64> {
         .find(|m| m.msg_type == MessageType::DATA_LAYOUT)
         .unwrap()
         .data;
-    let dt = DecodedDatatype::from_record(dt_data)
+    let dt = read::Datatype::from_record(dt_data)
         .unwrap()
         .into_datatype();
     let ds = Dataspace::from_record(ds_data, sb.length_size).unwrap();
-    let dl = crate::data_layout::DataLayout::parse_with_widths(
+    let dl = crate::data_layout::DataLayout::decode_prefix(
         dl_data,
         FormatWidths {
             offsets: sb.offset_size,
             lengths: sb.length_size,
         },
     )
-    .unwrap();
+    .unwrap()
+    .into_value()
+    .into_layout();
     let raw = crate::data_read::read_raw_data(bytes, &dl, &ds, &dt).unwrap();
     crate::data_read::read_as_f64(&raw, &dt).unwrap()
 }
@@ -1111,7 +1126,7 @@ fn empty_file_root_group_only() {
     let bytes = fw.finish().unwrap();
     let (sb, oh) = parse_file(&bytes);
     assert_eq!(sb.version(), SuperblockVersion::Three);
-    assert_eq!(oh.version, 2);
+    assert_eq!(oh.version, ObjectHeaderVersion::Two);
 }
 
 #[test]
@@ -1143,7 +1158,7 @@ fn file_with_dataset_attrs() {
         },
     )
     .unwrap();
-    let attrs = crate::attribute::extract_attributes(&hdr, LENGTH_WIDTH).unwrap();
+    let attrs = crate::attribute::extract_attributes(&hdr, WIDTHS).unwrap();
     assert_eq!(attrs.len(), 1);
     assert_eq!(attrs[0].name, "scale");
 }
@@ -1245,16 +1260,14 @@ fn group_link_representation_matches_child_count(
         WIDTHS,
     )
     .unwrap();
-    let info = LinkInfoMessage::parse_with_offset_width(
-        &header
-            .messages
-            .iter()
-            .find(|message| message.msg_type == MessageType::LINK_INFO)
-            .unwrap()
-            .data,
-        OFFSET_WIDTH,
-    )
-    .unwrap();
+    let info = header
+        .message_bodies()
+        .find(|(message, _)| message.msg_type == MessageType::LINK_INFO)
+        .unwrap()
+        .1
+        .decode::<LinkInfoMessage>(OFFSET_WIDTH)
+        .unwrap()
+        .into_value();
     let dense = count > MAX_COMPACT_LINKS;
     assert_eq!(info.fractal_heap_address().is_some(), dense);
     assert_eq!(info.btree_name_index_address().is_some(), dense);
@@ -1278,20 +1291,19 @@ fn group_link_representation_matches_child_count(
         DEFAULT_GROUP_INFO
     );
     if count >= 100 {
-        let heap = FractalHeapHeader::parse(
+        let heap = FractalHeapHeader::parse_at(
             &bytes,
             (info.fractal_heap_address().unwrap().get() + userblock)
                 .to_usize()
                 .unwrap(),
-            OFFSET_SIZE,
-            LENGTH_SIZE,
+            WIDTHS,
         )
         .unwrap();
         assert!(heap.current_rows_in_root_indirect_block > 0);
         assert_eq!(heap.managed_objects_count, count.to_u64());
     }
     if count == 2_000 {
-        let index = BTreeV2Header::parse_with_widths(
+        let index = BTreeV2Header::parse_at(
             &bytes,
             (info.btree_name_index_address().unwrap().get() + userblock)
                 .to_usize()
@@ -1337,7 +1349,7 @@ fn dense_link_addresses_exceed_four_gibibytes(#[case] nested: bool) {
         .iter()
         .find(|(_, bytes)| bytes.starts_with(FRACTAL_HEAP_SIGNATURE))
         .unwrap();
-    let heap = FractalHeapHeader::parse_bytes(bytes, OFFSET_WIDTH, LENGTH_WIDTH).unwrap();
+    let heap = FractalHeapHeader::parse_at(bytes, 0, WIDTHS).unwrap();
     assert!(heap.root_block_address.get() > u64::from(u32::MAX));
     assert_eq!(heap.managed_objects_count, 9);
     assert!(
@@ -1396,7 +1408,7 @@ fn file_with_root_attr() {
     fw.set_root_attr("version", AttrValue::I64(42));
     let bytes = fw.finish().unwrap();
     let (_sb, oh) = parse_file(&bytes);
-    let attrs = crate::attribute::extract_attributes(&oh, LENGTH_WIDTH).unwrap();
+    let attrs = crate::attribute::extract_attributes(&oh, WIDTHS).unwrap();
     assert_eq!(attrs[0].name, "version");
 }
 
@@ -1519,20 +1531,17 @@ fn inline_attrs_below_threshold() {
     .unwrap();
     // Compact attributes have undefined heap and index addresses.
     let info = hdr
-        .messages
-        .iter()
-        .find(|m| m.msg_type == MessageType::ATTRIBUTE_INFO)
-        .map(|m| {
-            crate::attribute_info::AttributeInfoMessage::parse_with_offset_width(
-                &m.data,
-                sb.offset_size,
-            )
-            .unwrap()
+        .message_bodies()
+        .find(|(m, _)| m.msg_type == MessageType::ATTRIBUTE_INFO)
+        .map(|(_, body)| {
+            body.decode::<crate::attribute_info::AttributeInfoMessage>(sb.offset_size)
+                .unwrap()
+                .into_value()
         })
         .expect("a compact attribute set still carries an Attribute Info message");
     assert_eq!(info.fractal_heap_address(), None);
     assert_eq!(info.btree_name_index_address(), None);
-    let attrs = crate::attribute::extract_attributes(&hdr, LENGTH_WIDTH).unwrap();
+    let attrs = crate::attribute::extract_attributes(&hdr, WIDTHS).unwrap();
     assert_eq!(attrs.len(), 5);
 }
 
@@ -1541,14 +1550,20 @@ fn dense_attr_of_size(name: &str, size: usize) -> AttributeMessage {
     // An empty fixed string includes padding, so measure overhead with a one-byte value.
     let probe =
         type_builders::build_attr_message(name, &AttrValue::AsciiString("y".to_string())).unwrap();
-    let overhead = probe.serialize_v3(OFFSET_WIDTH, LENGTH_SIZE).unwrap().len() - 1;
+    let overhead = probe
+        .prepare_v3(crate::file_writer::WIDTHS)
+        .unwrap()
+        .encoded_size()
+        - 1;
     let attr = type_builders::build_attr_message(
         name,
         &AttrValue::AsciiString("y".repeat(size - overhead)),
     )
     .unwrap();
     assert_eq!(
-        attr.serialize_v3(OFFSET_WIDTH, LENGTH_SIZE).unwrap().len(),
+        attr.prepare_v3(crate::file_writer::WIDTHS)
+            .unwrap()
+            .encoded_size(),
         size
     );
     attr
@@ -1561,19 +1576,23 @@ fn dense_attribute_preparation_accepts_managed_and_huge_messages() {
         .collect();
     let total: usize = many
         .iter()
-        .map(|a| a.serialize_v3(OFFSET_WIDTH, LENGTH_SIZE).unwrap().len())
+        .map(|a| {
+            a.prepare_v3(crate::file_writer::WIDTHS)
+                .unwrap()
+                .encoded_size()
+        })
         .sum();
     assert!(total > 2_000_000, "expected a multi-megabyte set");
-    PreparedDenseAttrs::new(&many, DenseAttrCreationOrder::Untracked, []).unwrap();
+    write::DenseAttrs::new(&many, DenseAttrCreationOrder::Untracked, []).unwrap();
 
     let at_limit = vec![dense_attr_of_size("edge", DENSE_ATTR_MAX_MANAGED_OBJECT)];
-    PreparedDenseAttrs::new(&at_limit, DenseAttrCreationOrder::Untracked, []).unwrap();
+    write::DenseAttrs::new(&at_limit, DenseAttrCreationOrder::Untracked, []).unwrap();
 
     let past = vec![dense_attr_of_size(
         "edge",
         DENSE_ATTR_MAX_MANAGED_OBJECT + 1,
     )];
-    PreparedDenseAttrs::new(&past, DenseAttrCreationOrder::Untracked, []).unwrap();
+    write::DenseAttrs::new(&past, DenseAttrCreationOrder::Untracked, []).unwrap();
     assert_eq!(
         huge_object_count(
             &dense_attribute_write::build_dense_attrs(
@@ -1792,7 +1811,7 @@ fn an_indexed_dense_set_emits_a_creation_order_btree() {
     let heap_address = StoredAddress::new(0x4000);
     let built = dense_attribute_write::build_dense_attrs(&attrs, creation, heap_address).unwrap();
 
-    let info = crate::attribute_info::AttributeInfoMessage::parse_with_offset_width(
+    let info = crate::attribute_info::AttributeInfoMessage::decode_frame(
         &built.attribute_info.to_bytes(),
         OFFSET_WIDTH,
     )
@@ -1857,7 +1876,7 @@ fn an_untracked_dense_set_emits_no_creation_order_btree() {
         StoredAddress::new(0x4000),
     )
     .unwrap();
-    let info = crate::attribute_info::AttributeInfoMessage::parse_with_offset_width(
+    let info = crate::attribute_info::AttributeInfoMessage::decode_frame(
         &built.attribute_info.to_bytes(),
         OFFSET_WIDTH,
     )
@@ -2027,7 +2046,11 @@ fn attributes_survive_a_heap_with_nested_indirect_blocks() {
 fn largest_fitting_i64_attr_elements() -> usize {
     let one =
         type_builders::build_attr_message("boundary", &AttrValue::I64Array(vec![0i64; 1])).unwrap();
-    let overhead = one.serialize(OFFSET_WIDTH, LENGTH_SIZE).unwrap().len() - 8;
+    let overhead = one
+        .prepare(crate::file_writer::WIDTHS)
+        .unwrap()
+        .encoded_size()
+        - 8;
     (OBJECT_HEADER_MESSAGE_MAX - overhead) / 8
 }
 
@@ -2038,7 +2061,10 @@ fn compact_attr_at_the_message_size_limit_is_written() {
         type_builders::build_attr_message("boundary", &AttrValue::I64Array(vec![7i64; n])).unwrap();
     // Pin the probe to the boundary itself: one more element must not fit,
     // or this test would still pass while exercising a tiny attribute.
-    let size = attr.serialize(OFFSET_WIDTH, LENGTH_SIZE).unwrap().len();
+    let size = attr
+        .prepare(crate::file_writer::WIDTHS)
+        .unwrap()
+        .encoded_size();
     assert!(size <= OBJECT_HEADER_MESSAGE_MAX);
     assert!(
         size + 8 > OBJECT_HEADER_MESSAGE_MAX,
@@ -2063,7 +2089,11 @@ fn an_attr_past_the_message_size_limit_moves_to_dense_storage() {
         type_builders::build_attr_message("boundary", &AttrValue::I64Array(vec![0i64; n])).unwrap(),
     ];
     assert!(
-        attrs[0].serialize(OFFSET_WIDTH, LENGTH_SIZE).unwrap().len() > OBJECT_HEADER_MESSAGE_MAX
+        attrs[0]
+            .prepare(crate::file_writer::WIDTHS)
+            .unwrap()
+            .encoded_size()
+            > OBJECT_HEADER_MESSAGE_MAX
     );
     assert!(
         needs_dense_attrs(&attrs).unwrap(),

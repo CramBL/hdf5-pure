@@ -196,7 +196,12 @@ fn empty_page_creation_reserves_only_defined_index_storage(
         .iter()
         .find(|message| message.msg_type == MessageType::DATA_LAYOUT)
         .unwrap();
-    let DataLayout::Chunked { index, .. } = DataLayout::parse(&layout.data, 8, 8).unwrap() else {
+    let DataLayout::Chunked { index, .. } =
+        DataLayout::decode_prefix(&layout.data, crate::file_writer::WIDTHS)
+            .unwrap()
+            .into_value()
+            .into_layout()
+    else {
         panic!("expected chunked storage");
     };
     let address = match index {
@@ -447,7 +452,7 @@ fn page_creation_emits_retained_chunks_without_an_aggregate_payload_buffer(#[cas
         "{measured:?}, payload={}",
         raw.len()
     );
-    assert!(!header.layout_message.is_empty());
+    assert!(header.layout.encoded_size() > 0);
     let issued = disk_log::take_write_ranges();
     let payload = &issued[..count];
     let start = payload[0].0;

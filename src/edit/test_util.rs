@@ -7,7 +7,7 @@ use std::sync::atomic::AtomicU64;
 
 use hdf5_pure_core::__private::ByteLength;
 use hdf5_pure_core::__private::FileRange;
-use hdf5_pure_format::__private as format;
+use hdf5_pure_format::__private::{self as format, DecodePrefix};
 use hdf5_pure_space::__private::Extent as FreeExtent;
 use hdf5_pure_space::__private::FreeClass;
 use hdf5_pure_space::__private::PageType;
@@ -22,6 +22,7 @@ use crate::DatatypeByteOrder;
 use crate::FileAccessProperties;
 use crate::FileBuilder;
 use crate::FileLocking;
+use crate::FileSpaceInfo;
 use crate::FileSpacePageSize;
 use crate::FileSpaceSettings;
 use crate::FileSpaceStrategy;
@@ -479,11 +480,12 @@ pub(in crate::edit) fn assert_huge_subtree_reclaimed(path: &Path) {
     )
     .unwrap();
     let link_info = header
-        .messages
-        .iter()
-        .find(|message| message.msg_type == MessageType::LINK_INFO)
-        .map(|message| {
-            LinkInfoMessage::parse_with_offset_width(&message.data, OFFSET_WIDTH).unwrap()
+        .message_bodies()
+        .find(|(message, _)| message.msg_type == MessageType::LINK_INFO)
+        .map(|(_, body)| {
+            body.decode::<LinkInfoMessage>(OFFSET_WIDTH)
+                .unwrap()
+                .into_value()
         })
         .expect("a dense group has a Link Info message");
     let heap_address = link_info
@@ -902,9 +904,9 @@ pub(in crate::edit) fn assert_extension_records(source: &impl Source) {
         .splice_first(MessageType::FILE_SPACE_INFO)
         .unwrap()
         .unwrap();
-    let info =
-        hdf5_pure_format::__private::parse_file_space_info(located.widths, splice.record().body)
-            .unwrap();
+    let info = FileSpaceInfo::decode_prefix(splice.record().body(), located.widths)
+        .unwrap()
+        .into_value();
 
     let rewritten = object_header::rewrite_extension_region_bytes(&region, &info).unwrap();
 

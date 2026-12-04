@@ -9,11 +9,13 @@ use core::num::NonZeroUsize;
 
 use hdf5_pure_core::__private::ByteLength;
 use hdf5_pure_format::__private::ChunkedGeometry;
-use hdf5_pure_format::__private::DecodedDatatype;
+use hdf5_pure_format::__private::DecodePrefix;
 use hdf5_pure_format::__private::ExtensibleArrayInitialization;
 use hdf5_pure_format::__private::FixedArrayHeader;
 use hdf5_pure_format::__private::FixedArrayPlan;
 use hdf5_pure_format::__private::IndexSlots;
+use hdf5_pure_format::__private::Parsed;
+use hdf5_pure_format::__private::read;
 
 use hdf5_pure_space::__private::AllocationClass;
 use hdf5_pure_space::__private::ReservationRequest;
@@ -764,13 +766,15 @@ impl WriteEngine {
         else {
             return false;
         };
-        let Ok(pipeline) = crate::filter_pipeline::parse_filter_pipeline(&region[fb..fe]) else {
+        let Ok(pipeline) =
+            FilterPipeline::decode_prefix(&region[fb..fe], ()).map(Parsed::into_value)
+        else {
             return false;
         };
         if super::pipeline_lossless(&pipeline) {
             return false;
         }
-        let Ok(disk_dt) = DecodedDatatype::from_record(&region[dt_b..dt_e]) else {
+        let Ok(disk_dt) = read::Datatype::from_record(&region[dt_b..dt_e]) else {
             return false;
         };
         let disk_dt = disk_dt.into_datatype();
@@ -779,9 +783,10 @@ impl WriteEngine {
         else {
             return false;
         };
-        let Ok(dl) = DataLayout::parse_with_widths(&region[lb..le], self.context.widths()) else {
+        let Ok(parsed) = DataLayout::decode_prefix(&region[lb..le], self.context.widths()) else {
             return false;
         };
+        let dl = parsed.into_value().into_layout();
         if matches!(&dl, DataLayout::Chunked { flags, .. } if flags.partial_edge_chunks_stored_raw())
         {
             return false;
@@ -1406,7 +1411,9 @@ pub(crate) fn locate_dataset_state<F: Store>(
     let pipeline = match result.spans.filter {
         Some((fb, fsize)) => {
             let fp_bytes = file.read_metadata_at(fb, fsize)?;
-            let parsed = crate::filter_pipeline::parse_filter_pipeline(&fp_bytes)?;
+            let parsed = FilterPipeline::decode_prefix(&fp_bytes, ())
+                .map_err(FormatError::from)?
+                .into_value();
             if !super::pipeline_reencodable(&parsed) {
                 return Err(Error::AppendInPlaceUnsupported(
                     "dataset uses a filter this engine cannot re-encode",

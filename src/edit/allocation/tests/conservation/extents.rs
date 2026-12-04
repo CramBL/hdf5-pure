@@ -7,6 +7,7 @@ use hdf5_pure_core::__private::FileRange;
 use hdf5_pure_core::__private::FileRegion;
 use hdf5_pure_core::PhysicalAddress;
 use hdf5_pure_format::__private as format;
+use hdf5_pure_format::__private::ChunkIndexFields;
 use hdf5_pure_format::__private::ExtensibleArrayCreationParameters;
 use hdf5_pure_format::__private::ExtensibleArrayDataBlock;
 use hdf5_pure_format::__private::ExtensibleArrayDataBlockRef;
@@ -313,7 +314,9 @@ fn complete_page_capacity_requires_both_file_bounds(#[case] boundary: ExtentBoun
                 .unwrap()
                 .superblock;
             superblock.eof_address = boundary_at;
-            let encoded = format::serialize_superblock(&superblock).unwrap();
+            let encoded = format::write::Superblock::new(&superblock)
+                .unwrap()
+                .to_bytes();
             damaged[..encoded.len()].copy_from_slice(&encoded);
             let before = File::from_bytes(bytes.clone())
                 .unwrap()
@@ -434,7 +437,9 @@ fn complete_manager_capacity_requires_both_file_bounds(#[case] boundary: ExtentB
                 .unwrap()
                 .superblock;
             superblock.eof_address = boundary_at;
-            let encoded = format::serialize_superblock(&superblock).unwrap();
+            let encoded = format::write::Superblock::new(&superblock)
+                .unwrap()
+                .to_bytes();
             damaged[..encoded.len()].copy_from_slice(&encoded);
         }
         ExtentBoundary::Physical => damaged.truncate(usize::try_from(boundary_at).unwrap()),
@@ -662,17 +667,27 @@ pub(super) fn compact_geometry(path: &Path) {
                 .find(|message| {
                     message.msg_type == MessageType::DATA_LAYOUT
                         && matches!(
-                            DataLayout::parse(&message.data, 8, 8).unwrap(),
+                            DataLayout::decode_prefix(
+                                &message.data,
+                                FormatWidths::from_sizes(8, 8).unwrap(),
+                            )
+                            .unwrap()
+                            .into_value()
+                            .into_layout(),
                             DataLayout::Chunked { .. }
                         )
                 })
                 .map(|message| (at, message.data))
         })
         .unwrap();
-    let (_, pointer) =
-        DataLayout::parse_with_ea_address(&layout, FormatWidths::from_sizes(8, 8).unwrap())
-            .unwrap();
-    let pointer = pointer.unwrap();
+    let (_, fields) = DataLayout::decode_prefix(&layout, FormatWidths::from_sizes(8, 8).unwrap())
+        .unwrap()
+        .into_value()
+        .into_parts();
+    let Some(ChunkIndexFields::ExtensibleArray(field)) = fields else {
+        panic!("expected Extensible Array address field");
+    };
+    let pointer = field.range();
     let file = File::from_bytes(bytes.clone()).unwrap();
     assert_eq!(file.dataset("d").unwrap().shape().unwrap(), [0]);
     layout[pointer.clone()].fill(u8::MAX);
@@ -715,7 +730,9 @@ pub(super) fn padded_manager(original: &[u8]) -> Vec<u8> {
     bytes.resize(bytes.len() + usize::try_from(MANAGER_SPARE).unwrap(), 0);
     let mut superblock = context.superblock().clone();
     superblock.eof_address = u64::try_from(bytes.len()).unwrap();
-    let encoded = format::serialize_superblock(&superblock).unwrap();
+    let encoded = format::write::Superblock::new(&superblock)
+        .unwrap()
+        .to_bytes();
     bytes[..encoded.len()].copy_from_slice(&encoded);
     bytes
 }

@@ -34,11 +34,8 @@ use hdf5_pure_format::__private::ModernSuperblockLayout;
 use hdf5_pure_format::__private::ObjectHeaderPrefix;
 use hdf5_pure_format::__private::ObjectReferenceCountMessage;
 use hdf5_pure_format::__private::OwnedLink;
-use hdf5_pure_format::__private::PreparedDataspace;
-use hdf5_pure_format::__private::PreparedDatatype;
-use hdf5_pure_format::__private::PreparedMessageRecord;
-use hdf5_pure_format::__private::PreparedSuperblock;
-use hdf5_pure_format::__private::{PreparedDenseAttrs, PreparedLink};
+use hdf5_pure_format::__private::ShareableMessageType;
+use hdf5_pure_format::__private::write::{self, HeaderMessage};
 use hdf5_pure_space::__private::AllocationClass;
 
 use self::preparation::{DsData, PreparedAttributes, PreparedDataset, VlPatch};
@@ -65,9 +62,9 @@ use crate::attribute_info::AttributeInfoMessage;
 use crate::attribute_policy::AttributePolicy;
 use crate::attribute_policy::AttributeStorage;
 use crate::chunked_write::ByteSink;
+use crate::chunked_write::ChunkedLayout;
 use crate::chunked_write::CompressedChunkSet;
 use crate::convert::Narrow;
-use crate::data_layout::DataLayout;
 use crate::dataspace::Dataspace;
 #[cfg(test)]
 use crate::dataspace::MaxExtent;
@@ -138,7 +135,7 @@ pub(crate) fn compact_link_info(offset_width: OffsetWidth) -> LinkInfoMessage {
 
 // ---- OH builders ----
 
-/// Builds a chunked dataset's object header with its supplied layout and filter messages.
+/// Builds a chunked dataset's object header with `layout` and an optional filter pipeline.
 ///
 /// # Errors
 ///
@@ -149,7 +146,7 @@ pub(crate) fn build_chunked_dataset_oh(
     dt: &Datatype,
     dt_location: &DatatypeLocation,
     ds: &Dataspace,
-    layout_message: &[u8],
+    layout: write::DataLayout<'_>,
     pipeline_message: Option<&[u8]>,
     attrs: &[AttributeMessage],
     attr_info: Option<&AttributeInfoMessage>,
@@ -158,7 +155,7 @@ pub(crate) fn build_chunked_dataset_oh(
     header: HeaderOptions<'_>,
 ) -> Result<Vec<u8>, FormatError> {
     let mut w = DatasetHeaderRecords::new(dt, dt_location, ds, fill_time, fill, header.widths)?
-        .into_writer(header.prefix, layout_message, pipeline_message)?;
+        .into_writer(header.prefix, layout, pipeline_message)?;
     add_attributes(&mut w, attrs, attr_info, header)?;
     w.serialize()
 }
@@ -179,16 +176,16 @@ fn superblock_status(libver: LibVer) -> SuperblockStatus {
     }
 }
 
-/// Writes the complete prepared superblock to the sink using a stack buffer.
+/// Writes `superblock` to `sink` using a stack buffer.
 ///
 /// # Errors
 ///
-/// Propagates the sink's write error as [`EmissionError::Sink`].
+/// Returns [`EmissionError::Sink`] if `sink` fails to write the bytes.
 fn put_superblock<S: ByteSink>(
     sink: &mut S,
-    superblock: &PreparedSuperblock,
+    superblock: &write::Superblock,
 ) -> Result<(), EmissionError<S::Error>> {
-    let mut bytes = [0; PreparedSuperblock::MAX_ENCODED_SIZE];
+    let mut bytes = [0; write::Superblock::MAX_ENCODED_SIZE];
     let len = superblock.write_into(&mut bytes)?;
     sink.put(&bytes[..len]).map_err(EmissionError::Sink)
 }
@@ -228,14 +225,15 @@ pub(crate) fn build_dataset_oh(
     header: HeaderOptions<'_>,
 ) -> Result<Vec<u8>, FormatError> {
     let records = DatasetHeaderRecords::new(dt, dt_location, ds, fill_time, fill, header.widths)?;
-    let layout = DataLayout::encode_contiguous(
+    let address = (data_addr != UNDEF_ADDRESS && !data_addr.is_undefined(header.widths.offsets))
+        .then_some(data_addr);
+    let layout = write::DataLayout::contiguous(
         contiguous_layout_version(libver),
-        data_addr,
+        address,
         data_size,
-        header.widths.offsets,
-        header.widths.lengths,
+        header.widths,
     )?;
-    let mut w = records.into_writer(header.prefix, &layout, None)?;
+    let mut w = records.into_writer(header.prefix, layout, None)?;
     add_attributes(&mut w, attrs, attr_info, header)?;
     w.serialize()
 }
@@ -243,41 +241,45 @@ pub(crate) fn build_dataset_oh(
 /// Prepared bodies for a dataset's datatype, dataspace, and fill value records.
 struct DatasetHeaderRecords<'a> {
     datatype: DatasetDatatype<'a>,
-    dataspace: PreparedDataspace<'a>,
-    fill_value: Vec<u8>,
+    dataspace: write::Dataspace<'a>,
+    fill_value: write::FillValue<'a>,
 }
 
-/// A dataset's inline type or its encoded reference to a committed datatype.
+/// A dataset's inline type or its prepared reference to a committed datatype.
 enum DatasetDatatype<'a> {
-    Committed(Vec<u8>),
-    Inline(PreparedDatatype<'a>),
+    Committed(write::SharedReference),
+    Inline(write::Datatype<'a>),
 }
 
 impl<'a> DatasetHeaderRecords<'a> {
-    /// Prepares the datatype and dataspace and encodes the fill value.
+    /// Prepares the datatype, dataspace, and fill value bodies.
     ///
     /// Uses the offset width for the datatype or its committed reference and the length width
     /// for the dataspace.
     ///
     /// # Errors
     ///
-    /// Propagates errors preparing the inline bodies or encoding the reference and fill value.
+    /// Propagates errors preparing the datatype, dataspace, or fill value.
     fn new(
         dt: &'a Datatype,
         location: &DatatypeLocation,
         ds: &'a Dataspace,
         fill_time: FillTime,
-        fill: Option<&[u8]>,
+        fill: Option<&'a [u8]>,
         widths: FormatWidths,
     ) -> Result<Self, FormatError> {
-        let datatype = match location.reference_bytes(widths.offsets)? {
-            Some(reference) => DatasetDatatype::Committed(reference),
-            None => DatasetDatatype::Inline(PreparedDatatype::new(dt, widths.offsets)?),
+        let datatype = match location {
+            DatatypeLocation::Committed(address) => DatasetDatatype::Committed(
+                write::SharedReference::object_header(widths.offsets, *address)?,
+            ),
+            DatatypeLocation::Inline => {
+                DatasetDatatype::Inline(write::Datatype::new(dt, widths.offsets)?)
+            }
         };
         Ok(Self {
             datatype,
             dataspace: ds.prepare(widths.lengths)?,
-            fill_value: crate::fill_value::serialize_fill_value_message_v3(fill_time, fill)?,
+            fill_value: write::FillValue::new(fill_time, fill)?,
         })
     }
 
@@ -288,12 +290,12 @@ impl<'a> DatasetHeaderRecords<'a> {
     ///
     /// # Errors
     ///
-    /// Propagates record preparation errors and errors from
+    /// Propagates header message preparation errors and errors from
     /// [`ObjectHeaderWriter::with_prepared_records`].
     fn into_writer(
         self,
         prefix: ObjectHeaderPrefix,
-        layout: &[u8],
+        layout: write::DataLayout<'_>,
         pipeline: Option<&[u8]>,
     ) -> Result<ObjectHeaderWriter, FormatError> {
         let Self {
@@ -306,38 +308,30 @@ impl<'a> DatasetHeaderRecords<'a> {
         let inline;
         let datatype = match &datatype {
             DatasetDatatype::Committed(reference) => {
-                committed = record_layout.prepare_raw_record(
-                    MessageType::DATATYPE,
-                    MessageFlags::CONSTANT | MessageFlags::SHARED,
+                committed = HeaderMessage::shared(
+                    record_layout,
+                    MessageFlags::CONSTANT,
                     0,
-                    reference,
+                    ShareableMessageType::Datatype,
+                    *reference,
                 )?;
                 committed.as_record()
             }
             DatasetDatatype::Inline(datatype) => {
-                inline = record_layout.prepare_record(MessageFlags::CONSTANT, 0, datatype)?;
+                inline = HeaderMessage::new(record_layout, MessageFlags::CONSTANT, 0, datatype)?;
                 inline.as_record()
             }
         };
-        let dataspace = record_layout.prepare_record(MessageFlags::NONE, 0, dataspace)?;
-        let fill = record_layout.prepare_raw_record(
-            MessageType::FILL_VALUE,
-            MessageFlags::CONSTANT,
-            0,
-            &fill_value,
-        )?;
-        let layout = record_layout.prepare_raw_record(
-            MessageType::DATA_LAYOUT,
-            MessageFlags::NONE,
-            0,
-            layout,
-        )?;
+        let dataspace = HeaderMessage::new(record_layout, MessageFlags::NONE, 0, dataspace)?;
+        let fill = HeaderMessage::new(record_layout, MessageFlags::CONSTANT, 0, fill_value)?;
+        let layout = HeaderMessage::new(record_layout, MessageFlags::NONE, 0, layout)?;
         let pipeline = pipeline
             .map(|body| {
-                record_layout.prepare_raw_record(
-                    MessageType::FILTER_PIPELINE,
+                HeaderMessage::raw(
+                    record_layout,
                     MessageFlags::NONE,
                     0,
+                    MessageType::FILTER_PIPELINE,
                     body,
                 )
             })
@@ -349,7 +343,7 @@ impl<'a> DatasetHeaderRecords<'a> {
                 Some(dataspace.as_record()),
                 Some(fill.as_record()),
                 Some(layout.as_record()),
-                pipeline.as_ref().map(PreparedMessageRecord::as_record),
+                pipeline.as_ref().map(HeaderMessage::as_record),
             ],
         )
     }
@@ -367,11 +361,12 @@ impl<'a> DatasetHeaderRecords<'a> {
 /// object-header message size limit, or [`FormatError::AllocationFailed`] if reserving output
 /// space fails.
 pub(crate) fn build_committed_datatype_oh(
-    datatype: PreparedDatatype<'_>,
+    datatype: write::Datatype<'_>,
     references: u32,
 ) -> Result<Vec<u8>, FormatError> {
     let prefix = ObjectHeaderPrefix::PLAIN;
-    let datatype = prefix.layout.prepare_record(
+    let datatype = HeaderMessage::new(
+        prefix.layout,
         MessageFlags::CONSTANT | MessageFlags::FORBID_SHARING,
         0,
         datatype,
@@ -380,10 +375,11 @@ pub(crate) fn build_committed_datatype_oh(
     let count = count
         .as_ref()
         .map(|body| {
-            prefix.layout.prepare_raw_record(
-                MessageType::OBJECT_REFERENCE_COUNT,
+            HeaderMessage::raw(
+                prefix.layout,
                 MessageFlags::FORBID_SHARING,
                 0,
+                MessageType::OBJECT_REFERENCE_COUNT,
                 body,
             )
         })
@@ -392,7 +388,7 @@ pub(crate) fn build_committed_datatype_oh(
         prefix,
         &[
             Some(datatype.as_record()),
-            count.as_ref().map(PreparedMessageRecord::as_record),
+            count.as_ref().map(HeaderMessage::as_record),
         ],
     )?
     .serialize()
@@ -432,7 +428,7 @@ pub(crate) fn build_group_oh(
 }
 
 fn group_header<'a>(
-    links: impl ExactSizeIterator<Item = Result<PreparedLink<'a>, FormatError>>,
+    links: impl ExactSizeIterator<Item = Result<write::Link<'a>, FormatError>>,
     attrs: &[AttributeMessage],
     attr_info: Option<&AttributeInfoMessage>,
     link_info: &LinkInfoMessage,
@@ -652,9 +648,9 @@ pub(crate) fn make_link(name: &str, addr: StoredAddress) -> LinkMessage {
 ///
 /// Returns [`FormatError::Internal`] if a prepared attribute is absent, a committed datatype is
 /// inline, or a payload changes length. Propagates address and reference-read errors from
-/// [`PreparedDenseAttrs::finalize`].
+/// [`write::DenseAttrs::finalize`].
 pub(crate) fn finalize_dense_attrs(
-    prepared: PreparedDenseAttrs,
+    prepared: write::DenseAttrs,
     attrs: &[AttributeMessage],
 ) -> Result<DenseAttrPlan, FormatError> {
     let attribute = |index: usize| {
@@ -678,7 +674,7 @@ pub(crate) fn finalize_dense_attrs(
 /// Selects dense storage when the attribute count exceeds
 /// [`DEFAULT_MAX_COMPACT`](crate::attribute_policy::DEFAULT_MAX_COMPACT) or a compact message
 /// exceeds [`OBJECT_HEADER_MESSAGE_MAX`] bytes. Measures compact messages through
-/// [`AttributeMessage::serialize`], including the character-set byte for non-ASCII names.
+/// [`AttributeMessage::prepare`], including the character-set byte for non-ASCII names.
 ///
 /// # Errors
 ///
@@ -735,7 +731,7 @@ fn select_attribute_storage(
 
 /// The provisional heap address used to size object headers.
 ///
-/// The writer sizes headers with [`PreparedDenseAttrs::attribute_info_for_heap`] before reserving
+/// The writer sizes headers with [`write::DenseAttrs::attribute_info_for_heap`] before reserving
 /// their space. The message length is independent of the chosen heap address.
 const DUMMY_DENSE_BASE: StoredAddress = StoredAddress::ZERO;
 
@@ -1399,7 +1395,7 @@ impl FileWriter {
         /// Calls `user` for the name in the mismatch error. Propagates path resolution and
         /// datatype preparation errors.
         fn register_committed_use(
-            committed: &mut [(PreparedDatatype<'_>, u32)],
+            committed: &mut [(write::Datatype<'_>, u32)],
             by_path: &HashMap<ObjectPathBuf, usize>,
             target: &ObjectTarget,
             dt: &Datatype,
@@ -1424,7 +1420,7 @@ impl FileWriter {
             .iter()
             .map(|ct| {
                 preparation::require_reference_width(widths, &ct.dt)?;
-                Ok((PreparedDatatype::new(&ct.dt, widths.offsets)?, 1))
+                Ok((write::Datatype::new(&ct.dt, widths.offsets)?, 1))
             })
             .collect::<Result<Vec<_>, FormatError>>()?;
 
@@ -1553,14 +1549,14 @@ impl FileWriter {
         ///
         /// # Errors
         ///
-        /// Propagates errors from [`PreparedDenseAttrs::with_widths`].
+        /// Propagates errors from [`write::DenseAttrs::with_widths`].
         fn prepare_dense(
             widths: FormatWidths,
             attrs: &[AttributeMessage],
             dense: bool,
             patches: &[VlPatch],
             payload: Option<usize>,
-        ) -> Result<Option<PreparedDenseAttrs>, FormatError> {
+        ) -> Result<Option<write::DenseAttrs>, FormatError> {
             if !dense {
                 return Ok(None);
             }
@@ -1575,13 +1571,8 @@ impl FileWriter {
                         .then_some(DenseAttrFixup::CommittedDatatype { attribute })
                 }))
                 .chain(payload.map(|attribute| DenseAttrFixup::Payload { attribute }));
-            PreparedDenseAttrs::with_widths(
-                widths,
-                attrs,
-                DenseAttrCreationOrder::Untracked,
-                fixups,
-            )
-            .map(Some)
+            write::DenseAttrs::with_widths(widths, attrs, DenseAttrCreationOrder::Untracked, fixups)
+                .map(Some)
         }
         let root_dense_plan = prepare_dense(widths, &root_attrs, root_dense, &vl_root, None)?;
         let group_dense_plans = groups
@@ -1735,9 +1726,9 @@ impl FileWriter {
 
         /// Prepared dense storage paired with its reserved file address for each object.
         struct DenseReservations {
-            root: Option<(StoredAddress, PreparedDenseAttrs)>,
-            groups: Vec<Option<(StoredAddress, PreparedDenseAttrs)>>,
-            datasets: Vec<Option<(StoredAddress, PreparedDenseAttrs)>>,
+            root: Option<(StoredAddress, write::DenseAttrs)>,
+            groups: Vec<Option<(StoredAddress, write::DenseAttrs)>>,
+            datasets: Vec<Option<(StoredAddress, write::DenseAttrs)>>,
         }
 
         /// File addresses of the emitted dense heaps, in object order.
@@ -1787,7 +1778,7 @@ impl FileWriter {
                 }
                 fn one(
                     attrs: &[AttributeMessage],
-                    span: Option<(StoredAddress, PreparedDenseAttrs)>,
+                    span: Option<(StoredAddress, write::DenseAttrs)>,
                 ) -> Result<Option<DenseEmission>, FormatError> {
                     match span {
                         Some((address, prepared)) => {
@@ -1970,7 +1961,7 @@ impl FileWriter {
         }
         let reserve = |allocation: &mut FileAllocation,
                        header: ByteLength,
-                       dense: Option<PreparedDenseAttrs>,
+                       dense: Option<write::DenseAttrs>,
                        links: Option<ByteLength>|
          -> Result<_, FormatError> {
             let layout::ObjectAllocation {
@@ -2191,7 +2182,7 @@ impl FileWriter {
         struct DsLayout<'a> {
             data: DsData<'a>,
             data_addr: StoredAddress,
-            chunked_msgs: Option<(Vec<u8>, Option<Vec<u8>>)>,
+            chunked_msgs: Option<(ChunkedLayout<'a>, Option<Vec<u8>>)>,
         }
 
         /// Build every dataset's object header from its final layout.
@@ -2213,7 +2204,10 @@ impl FileWriter {
                 let layout = &ds_layouts[i];
                 let oh = d.build_header(
                     layout.data_addr,
-                    layout.chunked_msgs.as_ref(),
+                    layout
+                        .chunked_msgs
+                        .as_ref()
+                        .map(|(chunked, pipeline)| (chunked.as_prepared(), pipeline.as_deref())),
                     ds_dense_blobs[i].as_ref().map(|blob| &blob.attribute_info),
                     libver,
                     HeaderOptions::PLAIN.with_widths(widths),
@@ -2332,7 +2326,7 @@ impl FileWriter {
                         Ok(DsLayout {
                             data: built.data,
                             data_addr: address,
-                            chunked_msgs: Some((built.layout_message, built.pipeline_message)),
+                            chunked_msgs: Some((built.layout, built.pipeline_message)),
                         })
                     } else {
                         Ok(DsLayout {
@@ -2378,7 +2372,8 @@ impl FileWriter {
             };
             debug_assert_eq!(ByteLength::new(real_ext_oh.len().to_u64()), ext_len);
 
-            let superblock = superblock_layout.prepare(
+            let superblock = write::Superblock::from_fields(
+                superblock_layout,
                 superblock_status(libver),
                 base,
                 Some(ext_addr),
@@ -2534,7 +2529,7 @@ impl FileWriter {
             return Ok(());
         }
 
-        let mut ds_layouts: Vec<DsLayout<'_>> = Vec::new();
+        let mut ds_layouts: Vec<DsLayout<'_>> = Vec::with_capacity(all_ds.len());
         for (i, d) in all_ds.iter_mut().enumerate() {
             if is_chunked[i] {
                 let span = ds_data_measures[i]
@@ -2558,7 +2553,7 @@ impl FileWriter {
                 ds_layouts.push(DsLayout {
                     data: built.data,
                     data_addr: data_address,
-                    chunked_msgs: Some((built.layout_message, built.pipeline_message)),
+                    chunked_msgs: Some((built.layout, built.pipeline_message)),
                 });
             } else {
                 let data = d.contiguous_data();
@@ -2671,7 +2666,8 @@ impl FileWriter {
         let base = BaseAddress::new(ub as u64);
         let eof_addr2 = base.resolve(cursor2)?;
 
-        let superblock = superblock_layout.prepare(
+        let superblock = write::Superblock::from_fields(
+            superblock_layout,
             superblock_status(libver),
             base,
             ext_addr,
@@ -3050,10 +3046,10 @@ fn file_space_extension_oh(
     // The flags libhdf5 writes for this message (`H5Fsuper.c`,
     // HDF5 2.2.0). Neither must-understand bit is among them, so an older reader
     // still opens the file.
-    oh.append_raw_message_with_flags(
-        MessageType::FILE_SPACE_INFO,
-        &hdf5_pure_format::__private::serialize_file_space_info_v1(widths, info)?,
+    oh.append_message(
+        write::FileSpaceInfo::new(widths, info)?,
         MessageFlags::FORBID_SHARING | MessageFlags::MARK_IF_UNKNOWN,
+        0,
     )?;
     oh.serialize()
 }

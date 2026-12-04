@@ -1,3 +1,4 @@
+use core::cmp::Ordering;
 use core::num::NonZeroU8;
 use core::num::NonZeroUsize;
 
@@ -17,9 +18,14 @@ use super::page::PagedBlock;
 use crate::address::BaseAddress;
 use crate::address::BaseAddressExt;
 use crate::bytes;
+use crate::bytes::UnexpectedEof;
 use crate::checksum;
+use crate::chunk_record::ChunkElement;
+use crate::chunk_record::ChunkElementEncoding;
 use crate::chunk_record::ChunkRecord;
-use crate::chunk_record::ElementEncoding;
+use crate::codec::DecodeFrame;
+use crate::codec::Encode;
+use crate::codec::Sealed;
 use crate::convert::Narrow;
 use crate::error::FormatError;
 use crate::width::OffsetWidth;
@@ -59,22 +65,7 @@ impl FixedArrayDataBlockRef {
         &self,
         region: FileRegion<'a>,
     ) -> Result<FixedArrayDataBlock<'a>, FormatError> {
-        let geometry = self.geometry;
-        let bytes = region.subregion(self.parse_range()?)?.bytes();
-        self.parse_prefix(region)?;
-        checksum::verify_trailing(bytes)?;
-
-        let body = framing::without_checksum(bytes)?
-            .get(data_block_prefix_len(geometry.encoding().offsets()).to_usize()?..)
-            .ok_or_else(|| {
-                FormatError::Internal("a Fixed Array data block ends inside its prefix".into())
-            })?;
-        Ok(match PagedBlock::new(self) {
-            Some(block) => FixedArrayDataBlock::PageBitmap(block.bitmap(body)),
-            None => {
-                FixedArrayDataBlock::Elements(FixedArrayElements::new(body, 0, geometry.encoding()))
-            }
-        })
+        FixedArrayDataBlock::decode_frame(region.subregion(self.parse_range()?)?.bytes(), *self)
     }
 
     /// Returns the range a caller reads for [`parse`](Self::parse).
@@ -84,16 +75,7 @@ impl FixedArrayDataBlockRef {
     /// Returns [`FormatError::InvalidFixedArrayGeometry`] or [`FormatError::OffsetOverflow`] if
     /// the range ends past [`u64::MAX`].
     pub fn parse_range(&self) -> Result<FileRange, FormatError> {
-        let Self {
-            range, geometry, ..
-        } = *self;
-        match geometry.paging() {
-            Some(paging) => FileRange::new(
-                range.start(),
-                paging.pages_offset(geometry.encoding().offsets())?,
-            ),
-            None => Ok(range),
-        }
+        FileRange::new(self.range.start(), self.parse_len()?)
     }
 
     /// Returns the physical range of the whole data block, the pages of a paged one included.
@@ -172,40 +154,7 @@ impl FixedArrayDataBlockRef {
     /// [`FormatError::InvalidFixedArrayBlockOwner`] for a different owner. Propagates range and
     /// address-conversion errors.
     pub fn parse_prefix(&self, region: FileRegion<'_>) -> Result<(), FormatError> {
-        let Self {
-            base,
-            header,
-            geometry,
-            ..
-        } = *self;
-        let mut cursor = bytes::ByteCursor::new(region.subregion(self.prefix_range()?)?.bytes());
-        if cursor.array::<{ DATA_BLOCK_SIGNATURE.len() }>()? != DATA_BLOCK_SIGNATURE {
-            return Err(FormatError::InvalidFixedArraySignature);
-        }
-        let version = cursor.u8()?;
-        if version != VERSION {
-            return Err(FormatError::InvalidFixedArrayVersion(version));
-        }
-        let client_id = cursor.u8()?;
-        let expected_client = geometry.encoding().client().id();
-        if client_id != expected_client {
-            return Err(FormatError::InvalidFixedArrayBlockClient {
-                expected: expected_client,
-                actual: client_id,
-            });
-        }
-        let owner = base.resolve(cursor.address(geometry.encoding().offsets())?)?;
-        if owner != header {
-            return Err(FormatError::InvalidFixedArrayBlockOwner {
-                expected: header.get(),
-                actual: owner.get(),
-            });
-        }
-        Ok(())
-    }
-
-    pub(super) const fn geometry(&self) -> Geometry {
-        self.geometry
+        self.parse_prefix_bytes(region.subregion(self.prefix_range()?)?.bytes())
     }
 
     /// Returns the data-block bytes covered by its checksum, excluding the checksum field.
@@ -266,6 +215,53 @@ impl FixedArrayDataBlockRef {
             Some(block) => block.bitmap_byte(slot),
             None => Ok(None),
         }
+    }
+
+    pub(super) const fn geometry(&self) -> Geometry {
+        self.geometry
+    }
+
+    fn parse_len(&self) -> Result<u64, FormatError> {
+        let Self {
+            range, geometry, ..
+        } = *self;
+        match geometry.paging() {
+            Some(paging) => paging.pages_offset(geometry.encoding().offsets()),
+            None => Ok(range.length()),
+        }
+    }
+
+    fn parse_prefix_bytes(&self, bytes: &[u8]) -> Result<(), FormatError> {
+        let Self {
+            base,
+            header,
+            geometry,
+            ..
+        } = *self;
+        let mut cursor = bytes::ByteCursor::new(bytes);
+        if cursor.array::<{ DATA_BLOCK_SIGNATURE.len() }>()? != DATA_BLOCK_SIGNATURE {
+            return Err(FormatError::InvalidFixedArraySignature);
+        }
+        let version = cursor.u8()?;
+        if version != VERSION {
+            return Err(FormatError::InvalidFixedArrayVersion(version));
+        }
+        let client_id = cursor.u8()?;
+        let expected_client = geometry.encoding().client().id();
+        if client_id != expected_client {
+            return Err(FormatError::InvalidFixedArrayBlockClient {
+                expected: expected_client,
+                actual: client_id,
+            });
+        }
+        let owner = base.resolve(cursor.address(geometry.encoding().offsets())?)?;
+        if owner != header {
+            return Err(FormatError::InvalidFixedArrayBlockOwner {
+                expected: header.get(),
+                actual: owner.get(),
+            });
+        }
+        Ok(())
     }
 }
 
@@ -341,7 +337,7 @@ pub struct FixedArrayEntryWindow {
     range: FileRange,
     first_slot: u64,
     end_slot: u64,
-    encoding: ElementEncoding,
+    encoding: ChunkElementEncoding,
 }
 
 impl FixedArrayEntryWindow {
@@ -355,7 +351,7 @@ impl FixedArrayEntryWindow {
         address: PhysicalAddress,
         first_slot: u64,
         entries: u64,
-        encoding: ElementEncoding,
+        encoding: ChunkElementEncoding,
     ) -> Result<Self, FormatError> {
         Ok(Self {
             range: FileRange::new(
@@ -401,6 +397,46 @@ impl FixedArrayEntryWindow {
     pub const fn end_slot(&self) -> u64 {
         self.end_slot
     }
+
+    /// Prepares a bounded encoder for one optional chunk record per window entry.
+    ///
+    /// `None` encodes the undefined address and, for filtered entries, zero size and filter mask.
+    /// Unfiltered entries omit size and filter mask. The encoded bytes exclude any containing
+    /// block's or page's checksum.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`FormatError::FixedArrayEntryCount`] if the record count differs from the
+    /// window's, [`FormatError::DefinedAddressIsUndefined`] if a chunk address equals the
+    /// undefined marker, [`FormatError::AddressTooLarge`] if a chunk address exceeds the offset
+    /// width, or [`FormatError::LengthTooLarge`] if a filtered chunk's stored size exceeds its
+    /// field width. Returns [`FormatError::ValueTooLargeForPlatform`] if the window length exceeds
+    /// [`usize::MAX`].
+    pub fn records_encoding<'a>(
+        &self,
+        records: &'a [Option<ChunkRecord>],
+    ) -> Result<FixedArrayEntryWindowEncoding<'a>, FormatError> {
+        let Self {
+            range, encoding, ..
+        } = *self;
+        let entries = self.entries();
+        if records.len().to_u64() != entries {
+            return Err(FormatError::FixedArrayEntryCount {
+                expected: entries,
+                actual: records.len().to_u64(),
+            });
+        }
+        for record in records.iter().flatten() {
+            encoding.require_record_fits(record)?;
+        }
+        let length = range.length().to_usize()?;
+        Ok(FixedArrayEntryWindowEncoding {
+            encoding,
+            records,
+            length,
+        })
+    }
+
     /// Encodes one optional chunk record per window entry into `output`.
     ///
     /// Encodes `None` as the undefined address and, for filtered entries, zero size and mask.
@@ -476,32 +512,67 @@ impl FixedArrayEntryWindow {
         output: &mut [u8],
         records: &[Option<ChunkRecord>],
     ) -> Result<usize, FormatError> {
+        Ok(self.records_encoding(records)?.encode_into(output)?)
+    }
+}
+
+/// A slice of Fixed Array entry slots prepared for bounded encoding.
+///
+/// Created by [`FixedArrayEntryWindow::records_encoding`]. Its [`Encode`] implementation writes
+/// only the window's element bytes, without any containing block's or page's checksum.
+///
+/// The element layouts of a version 0 array are defined in "The Fixed Array Index" of the
+/// [format specification, version 4.0][spec].
+///
+/// [spec]: https://support.hdfgroup.org/documentation/hdf5/latest/_f_m_t4.html#subsec_fmt4_appendixc_fixedarr
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct FixedArrayEntryWindowEncoding<'a> {
+    encoding: ChunkElementEncoding,
+    records: &'a [Option<ChunkRecord>],
+    length: usize,
+}
+
+impl Encode for FixedArrayEntryWindowEncoding<'_> {
+    type Error = UnexpectedEof;
+
+    /// Returns the exact encoded length of the window's elements in bytes.
+    fn encoded_len(&self) -> usize {
+        self.length
+    }
+
+    /// Writes the window's element bytes at the start of `output`, returning the byte count.
+    ///
+    /// Preserves any bytes in `output` after the window.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`UnexpectedEof`] if `output` is shorter than [`Self::encoded_len`], leaving
+    /// `output` unchanged.
+    fn encode_into(&self, output: &mut [u8]) -> Result<usize, Self::Error> {
         let Self {
-            range, encoding, ..
+            encoding,
+            records,
+            length,
         } = *self;
-        let entries = self.entries();
-        if records.len().to_u64() != entries {
-            return Err(FormatError::FixedArrayEntryCount {
-                expected: entries,
-                actual: records.len().to_u64(),
-            });
-        }
-        for &record in records {
-            encoding.encode(record)?;
-        }
-        let length = range.length().to_usize()?;
-        bytes::ensure_len(output, 0, length)?;
-        for (field, &record) in output[..length]
-            .chunks_exact_mut(usize::from(encoding.stride().get()))
+        let available = output.len();
+        let window = output
+            .get_mut(..length)
+            .ok_or_else(|| UnexpectedEof::new(length, available))?;
+        for (field, &record) in window
+            .chunks_exact_mut(encoding.element_size())
             .zip(records)
         {
-            field.copy_from_slice(encoding.encode(record)?.as_bytes());
+            encoding.write_checked_element(field, ChunkElement::from_record(record));
         }
         Ok(length)
     }
 }
 
-/// A parsed Fixed Array data block, from [`FixedArrayDataBlockRef::parse`].
+impl Sealed for FixedArrayEntryWindowEncoding<'_> {}
+
+/// A parsed Fixed Array data block.
+///
+/// Decoded through [`FixedArrayDataBlockRef::parse`] or [`DecodeFrame::decode_frame`].
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum FixedArrayDataBlock<'a> {
     /// The elements of an unpaged data block.
@@ -510,16 +581,83 @@ pub enum FixedArrayDataBlock<'a> {
     PageBitmap(FixedArrayPageBitmap<'a>),
 }
 
+impl<'a> DecodeFrame<'a> for FixedArrayDataBlock<'a> {
+    type Context = FixedArrayDataBlockRef;
+    type Error = FormatError;
+
+    /// Decodes a version 0 Fixed Array data block from an exact-length `frame`.
+    ///
+    /// `frame` must match [`FixedArrayDataBlockRef::parse_range`]: the whole block when unpaged,
+    /// or the prefix, page-init bitmap, and four-byte trailing checksum when paged. Checks the
+    /// `FADB` signature, version 0, client ID, and owner header address, then borrows the
+    /// elements or page-init bitmap. Individual chunk records are decoded by
+    /// [`FixedArrayElements::records`], and pages of a paged block are decoded separately through
+    /// [`FixedArrayPage::decode_frame`](super::FixedArrayPage::decode_frame) or
+    /// [`FixedArrayPageRef::parse`]. With the `checksum` feature, verifies the trailing checksum
+    /// after checking the prefix fields.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`FormatError::InvalidFixedArrayGeometry`] if the block geometry overflows,
+    /// [`FormatError::ValueTooLargeForPlatform`] if the expected frame length exceeds
+    /// [`usize::MAX`], [`FormatError::UnexpectedEof`] if `frame` is shorter than
+    /// [`FixedArrayDataBlockRef::parse_range`], [`FormatError::TrailingMetadataBytes`] if bytes
+    /// follow the four-byte checksum in `frame`, [`FormatError::InvalidFixedArraySignature`] if
+    /// the bytes do not start with `FADB`, [`FormatError::InvalidFixedArrayVersion`] if the
+    /// version is not 0, [`FormatError::InvalidFixedArrayBlockClient`] if the client ID differs
+    /// from the header's, or [`FormatError::InvalidFixedArrayBlockOwner`] if the header address
+    /// differs from the header's own. Returns [`FormatError::OffsetOverflow`] if the base address
+    /// plus the header address is past [`u64::MAX`], and, with the `checksum` feature,
+    /// [`FormatError::ChecksumMismatch`] if verification fails.
+    fn decode_frame(frame: &'a [u8], block: FixedArrayDataBlockRef) -> Result<Self, FormatError> {
+        let geometry = block.geometry;
+        let expected_len = block.parse_len()?.to_usize()?;
+        match frame.len().cmp(&expected_len) {
+            Ordering::Less => {
+                return Err(FormatError::UnexpectedEof {
+                    expected: expected_len,
+                    available: frame.len(),
+                });
+            }
+            Ordering::Greater => {
+                return Err(FormatError::TrailingMetadataBytes {
+                    consumed: expected_len,
+                    frame_len: frame.len(),
+                });
+            }
+            Ordering::Equal => {}
+        }
+        block.parse_prefix_bytes(frame)?;
+        checksum::verify_trailing(frame)?;
+
+        let body = framing::without_checksum(frame)?
+            .get(data_block_prefix_len(geometry.encoding().offsets()).to_usize()?..)
+            .ok_or_else(|| {
+                FormatError::Internal("a Fixed Array data block ends inside its prefix".into())
+            })?;
+        Ok(match PagedBlock::new(&block) {
+            Some(paged) => Self::PageBitmap(paged.bitmap(body)),
+            None => Self::Elements(FixedArrayElements::new(body, 0, geometry.encoding())),
+        })
+    }
+}
+
+impl Sealed for FixedArrayDataBlock<'_> {}
+
 /// The elements of an unpaged Fixed Array data block, an entry window, or one page.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct FixedArrayElements<'a> {
     bytes: &'a [u8],
     first_slot: u64,
-    encoding: ElementEncoding,
+    encoding: ChunkElementEncoding,
 }
 
 impl<'a> FixedArrayElements<'a> {
-    pub(super) const fn new(bytes: &'a [u8], first_slot: u64, encoding: ElementEncoding) -> Self {
+    pub(super) const fn new(
+        bytes: &'a [u8],
+        first_slot: u64,
+        encoding: ChunkElementEncoding,
+    ) -> Self {
         Self {
             bytes,
             first_slot,
@@ -592,6 +730,11 @@ pub(super) fn data_block_prefix_len(offsets: OffsetWidth) -> u64 {
     SIGNATURE_LEN + DATA_BLOCK_BYTE_FIELDS + u64::from(offsets.get())
 }
 
+pub(super) fn data_block_prefix_len_usize(offsets: OffsetWidth) -> usize {
+    DATA_BLOCK_SIGNATURE.len() + DATA_BLOCK_BYTE_FIELDS_USIZE + usize::from(offsets.get())
+}
+
 pub(super) const DATA_BLOCK_SIGNATURE: [u8; 4] = *b"FADB";
 /// The version and client ID bytes of a data block.
 const DATA_BLOCK_BYTE_FIELDS: u64 = 2;
+const DATA_BLOCK_BYTE_FIELDS_USIZE: usize = 2;

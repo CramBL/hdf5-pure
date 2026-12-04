@@ -89,8 +89,12 @@ fn dense_attribute_preparation_preserves_index_gaps_and_counter(#[case] indexed:
         attrs
             .iter()
             .map(|a| a
-                .serialize_v3(DENSE_ATTR_OFFSET_WIDTH, DENSE_ATTR_LENGTH_WIDTH.get())
-                .unwrap())
+                .prepare_v3(FormatWidths {
+                    offsets: DENSE_ATTR_OFFSET_WIDTH,
+                    lengths: DENSE_ATTR_LENGTH_WIDTH,
+                })
+                .unwrap()
+                .to_bytes())
             .collect::<Vec<_>>()
     );
     assert_eq!(

@@ -10,7 +10,9 @@ use core::num::NonZeroU64;
 use hdf5_pure_core::__private::ElementCount;
 use hdf5_pure_core::__private::FileRange;
 
-use hdf5_pure_format::__private::DecodedDatatype;
+use hdf5_pure_format::__private::DataLayoutInspection;
+use hdf5_pure_format::__private::read;
+use hdf5_pure_format::__private::{AttributeContext, BorrowedBody, DecodePrefix, Parsed};
 
 use crate::access_mode::AccessMode;
 use crate::address::StoredAddress;
@@ -24,6 +26,7 @@ use crate::error::Error;
 use crate::error::FormatError;
 use crate::fill_value::FillPattern;
 use crate::fill_value::FillValueView;
+use crate::filter_pipeline::FilterPipeline;
 use crate::message_type::MessageType;
 use crate::object_graph::ObjectId;
 use crate::object_header::HeaderMessage;
@@ -130,12 +133,15 @@ impl WriteEngine {
         values: Option<&mut Option<ObjectReferences>>,
     ) -> Result<bool, HeapReferenceError> {
         let mut complete = true;
-        for HeaderMessage {
-            msg_type,
-            flags,
-            data,
-            ..
-        } in &header.messages
+        for (
+            HeaderMessage {
+                msg_type,
+                flags,
+                data,
+                ..
+            },
+            body,
+        ) in header.message_bodies()
         {
             if flags.is_shared() {
                 complete = false;
@@ -143,7 +149,7 @@ impl WriteEngine {
             }
             match *msg_type {
                 MessageType::ATTRIBUTE => {
-                    complete &= self.collect_attribute_collections(data, referenced)?;
+                    complete &= self.collect_attribute_collections(body, referenced)?;
                 }
                 MessageType::ATTRIBUTE_INFO => {
                     complete &= self.collect_dense_attribute_collections(data, referenced)?;
@@ -248,11 +254,11 @@ impl WriteEngine {
         if pipeline.is_some_and(|m| m.flags.is_shared()) {
             return Ok(false);
         }
-        let layout = DataLayout::parse_with_widths(&layout.data, self.widths())?;
-        let datatype = DecodedDatatype::from_record(&datatype.data)?.into_datatype();
-        if matches!(layout, DataLayout::Virtual) {
-            return Ok(false);
-        }
+        let layout = match DataLayout::inspect_prefix(&layout.data, self.widths())? {
+            DataLayoutInspection::Complete(parsed) => parsed.into_value().into_layout(),
+            DataLayoutInspection::VirtualHeader(_) => return Ok(false),
+        };
+        let datatype = read::Datatype::from_record(&datatype.data)?.into_datatype();
         let slots = match HeapReferences::of(&datatype, self.widths().offsets)? {
             HeapReferences::Absent => return Ok(true),
             HeapReferences::Located(slots) => slots,
@@ -263,7 +269,11 @@ impl WriteEngine {
         }
         let dataspace = Dataspace::from_record(&dataspace.data, self.widths().lengths)?;
         let pipeline = pipeline
-            .map(|m| crate::filter_pipeline::parse_filter_pipeline(&m.data))
+            .map(|m| {
+                FilterPipeline::decode_prefix(&m.data, ())
+                    .map(Parsed::into_value)
+                    .map_err(FormatError::from)
+            })
             .transpose()?;
         let spec = RawReadSpec::parse_with_offset_width(
             &layout,
@@ -353,7 +363,10 @@ impl WriteEngine {
             {
                 continue;
             }
-            if let Some(value) = FillValueView::parse(*msg_type, data)?.value() {
+            if let Some(value) = FillValueView::decode_prefix(data, *msg_type)?
+                .into_value()
+                .value()
+            {
                 self.collect_element_collections(value, ElementCount::new(1), slots, referenced)?;
             }
         }
@@ -448,7 +461,7 @@ impl WriteEngine {
         data: &[u8],
         referenced: &mut impl HeapReferenceSink,
     ) -> Result<bool, FormatError> {
-        let info = AttributeInfoMessage::parse_with_offset_width(data, self.widths().offsets)?;
+        let info = AttributeInfoMessage::decode_prefix(data, self.widths().offsets)?.into_value();
         let Some(heap) = info.fractal_heap_address() else {
             return Ok(true);
         };
@@ -468,7 +481,8 @@ impl WriteEngine {
                 !flags.is_shared()
             },
             |data, _creation_index| {
-                complete &= self.collect_attribute_collections(data, referenced)?;
+                complete &= self
+                    .collect_attribute_collections(BorrowedBody::exact_object(data), referenced)?;
                 Ok(())
             },
         )?;
@@ -486,10 +500,13 @@ impl WriteEngine {
     /// is malformed.
     fn collect_attribute_collections(
         &self,
-        data: &[u8],
+        body: BorrowedBody<'_>,
         referenced: &mut impl HeapReferenceSink,
     ) -> Result<bool, FormatError> {
-        let attribute = match AttributeMessage::parse_with_widths(data, self.widths()) {
+        let attribute = match crate::attribute::decode_attribute(
+            body,
+            AttributeContext::without_resolver(self.widths()),
+        ) {
             Ok(attribute) => attribute,
             Err(FormatError::UnresolvedSharedMessage(_)) => return Ok(false),
             Err(error) => return Err(error),

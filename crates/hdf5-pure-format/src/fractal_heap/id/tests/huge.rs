@@ -4,9 +4,11 @@ use test_util::widths::Widths;
 
 use super::*;
 use crate::address::StoredAddressExt;
+use crate::codec::DecodeFrame;
 use crate::fractal_heap::{
     FractalHeapIdKind, FractalHeapIdLayout, FractalHeapIdView, test_support,
 };
+use crate::width::FormatWidths;
 
 #[rstest]
 #[case::filtered(true, FormatError::InvalidFractalHeapGeometry)]
@@ -231,8 +233,14 @@ fn filtered_huge_ids_accept_an_empty_pipeline(#[values(false, true)] direct: boo
     let encoded = fractal_heap::Header::new(u64::MAX)
         .filtering(0, 0, vec![test_support::PIPELINE_VERSION_TWO, 0])
         .build(Widths::EIGHT);
-    let mut header =
-        FractalHeapHeader::parse_bytes(&encoded, OffsetWidth::Eight, LengthWidth::Eight).unwrap();
+    let mut header = FractalHeapHeader::decode_frame(
+        &encoded,
+        FormatWidths {
+            offsets: OffsetWidth::Eight,
+            lengths: LengthWidth::Eight,
+        },
+    )
+    .unwrap();
     header.heap_id_length = if direct { 29 } else { 8 };
     header.btree_huge_objects_address = StoredAddress::new(0x800);
     let id = if direct {
@@ -285,16 +293,20 @@ fn filtered_huge_location(
 
 #[test]
 fn a_direct_huge_id_requires_room_for_the_full_location() {
+    let widths = FormatWidths {
+        offsets: OffsetWidth::Eight,
+        lengths: LengthWidth::Eight,
+    };
     // Unfiltered: direct when `(id_len - 1) >= offset_size + length_size`.
     let mut h = test_support::dtable_header(512, 65536, 4);
     h.heap_id_length = 7; // 6 payload bytes < 8 + 8 -> indirect (B-tree)
-    assert!(!h.huge_ids_direct(8, 8));
+    assert!(!h.huge_ids_direct_with_widths(widths));
     h.heap_id_length = 17; // 16 payload bytes == 8 + 8 -> direct
-    assert!(h.huge_ids_direct(8, 8));
+    assert!(h.huge_ids_direct_with_widths(widths));
     // A filtered heap needs room for the address, the length, the filter mask (4), and the
     // filtered length, so 17 bytes are too few.
     h.filtering = test_support::filtered_heap();
-    assert!(!h.huge_ids_direct(8, 8));
+    assert!(!h.huge_ids_direct_with_widths(widths));
 }
 
 #[test]

@@ -70,11 +70,8 @@ pub fn read_index_records_from_source(
             )
         }
         SohmIndexKind::BTree => {
-            let header = BTreeV2Header::parse_from_source_with_widths(
-                &StoredMetadata(source),
-                address.get(),
-                widths,
-            )?;
+            let header =
+                BTreeV2Header::parse_from_source(&StoredMetadata(source), address.get(), widths)?;
             SohmBTreeIndex::new(header, widths.offsets)?.read_records(source)
         }
     }
@@ -825,11 +822,13 @@ mod tests {
     }
 
     fn shared_message(streaming: bool, declared: u16) -> Result<Vec<u8>, FormatError> {
-        let mut header = FractalHeapHeader::parse(
+        let mut header = FractalHeapHeader::parse_at(
             &fractal_heap::Header::new(256).build(Widths::EIGHT),
             0,
-            8,
-            8,
+            FormatWidths {
+                offsets: OffsetWidth::Eight,
+                lengths: LengthWidth::Eight,
+            },
         )
         .unwrap();
         header.heap_id_length = declared;

@@ -3,11 +3,16 @@ use hdf5_pure_core::{
     AttributeInfoField, DecodedStoredAddress, FormatError, OffsetWidth, StoredAddress,
 };
 use hdf5_pure_format::__private::{
-    AttributeCreationOrderIndex, AttributeInfoMessage, AttributeInfoOutputTooSmall,
+    AccessMode, AttributeCreationOrderIndex, AttributeInfoMessage, AttributeInfoOutputTooSmall,
+    BodyOrigin, BorrowedBody, DecodeFrame, DecodePrefix, Encode, ObjectHeader, ObjectHeaderVersion,
 };
+use hdf5_pure_format::MessageType;
 use rstest::rstest;
 use test_util::attribute_info::{AttributeInfo, CreationOrderIndex, Width};
-use test_util::object_header::v1::MESSAGE_ALIGNMENT;
+use test_util::object_header::Message;
+use test_util::object_header::MessageType as FixtureMessageType;
+use test_util::object_header::v1::{self, MESSAGE_ALIGNMENT};
+use test_util::object_header::v2;
 
 #[rstest]
 #[case::untracked(None, false)]
@@ -35,8 +40,7 @@ fn attribute_info_parses_tracking_and_indexing_combinations(
 ) {
     let fixture = defined_addresses(offsets, maximum, indexed);
     assert_eq!(
-        AttributeInfoMessage::parse_with_offset_width(&fixture.build(), offset_width(fixture))
-            .unwrap(),
+        AttributeInfoMessage::decode_frame(&fixture.build(), offset_width(fixture)).unwrap(),
         message(fixture)
     );
 }
@@ -61,8 +65,7 @@ fn attribute_info_parses_undefined_addresses(
 ) {
     let fixture = AttributeInfo::new(offsets, None, None, None, creation);
     assert_eq!(
-        AttributeInfoMessage::parse_with_offset_width(&fixture.build(), offset_width(fixture))
-            .unwrap(),
+        AttributeInfoMessage::decode_frame(&fixture.build(), offset_width(fixture)).unwrap(),
         message(fixture)
     );
 }
@@ -108,7 +111,7 @@ fn attribute_info_reports_framing_errors_in_acquisition_order(
     #[case] expected: FormatError,
 ) {
     assert_eq!(
-        AttributeInfoMessage::parse_with_offset_width(input, OffsetWidth::Four).unwrap_err(),
+        AttributeInfoMessage::decode_prefix(input, OffsetWidth::Four).unwrap_err(),
         expected
     );
 }
@@ -156,7 +159,7 @@ fn attribute_info_truncation_offsets_are_relative_to_the_supplied_body() {
     let mut buffer = vec![0xa5; 3];
     buffer.extend(body);
     assert_eq!(
-        AttributeInfoMessage::parse_with_offset_width(&buffer[3..], OffsetWidth::Four).unwrap_err(),
+        AttributeInfoMessage::decode_prefix(&buffer[3..], OffsetWidth::Four).unwrap_err(),
         FormatError::IncompleteAttributeInfo {
             expected: 16,
             available: 14,
@@ -174,7 +177,7 @@ fn attribute_info_rejects_an_unsupported_version() {
     let mut body = fixture.build();
     body[0] = 1;
     assert_eq!(
-        AttributeInfoMessage::parse_with_offset_width(&body, offset_width(fixture)).unwrap_err(),
+        AttributeInfoMessage::decode_prefix(&body, offset_width(fixture)).unwrap_err(),
         FormatError::InvalidAttributeInfoVersion(1)
     );
 }
@@ -192,7 +195,7 @@ fn attribute_info_rejects_reserved_flags(#[case] reserved: u8) {
     let mut body = fixture.build();
     body[1] |= reserved;
     assert_eq!(
-        AttributeInfoMessage::parse_with_offset_width(&body, offset_width(fixture)).unwrap_err(),
+        AttributeInfoMessage::decode_prefix(&body, offset_width(fixture)).unwrap_err(),
         FormatError::InvalidAttributeInfoFlags(body[1])
     );
 }
@@ -203,7 +206,9 @@ fn attribute_info_accepts_version_one_object_header_padding() {
     let mut body = fixture.build();
     body.resize(body.len().next_multiple_of(MESSAGE_ALIGNMENT), 0);
     assert_eq!(
-        AttributeInfoMessage::parse_with_offset_width(&body, offset_width(fixture)).unwrap(),
+        AttributeInfoMessage::decode_prefix(&body, offset_width(fixture))
+            .unwrap()
+            .into_value(),
         message(fixture)
     );
 }
@@ -221,7 +226,7 @@ fn attribute_info_round_trips_a_present_undefined_creation_order_index() {
     let width = offset_width(fixture);
     let body = info.to_bytes();
     assert_eq!(
-        AttributeInfoMessage::parse_with_offset_width(&body, width).unwrap(),
+        AttributeInfoMessage::decode_frame(&body, width).unwrap(),
         info
     );
 }
@@ -318,8 +323,7 @@ fn narrower_undefined_markers_are_defined_at_the_selected_width(
         CreationOrderIndex::Absent,
     );
     let body = fixture.build();
-    let decoded =
-        AttributeInfoMessage::parse_with_offset_width(&body, offset_width(fixture)).unwrap();
+    let decoded = AttributeInfoMessage::decode_frame(&body, offset_width(fixture)).unwrap();
     assert_eq!(
         decoded.fractal_heap_address(),
         Some(StoredAddress::new(address))
@@ -418,6 +422,150 @@ fn attribute_info_preserves_the_destination_and_can_be_reused_after_capacity_fai
     }
 }
 
+#[rstest]
+#[case::untracked(None, false)]
+#[case::tracked(Some(0), false)]
+#[case::indexed(None, true)]
+#[case::tracked_and_indexed(Some(u16::MAX), true)]
+fn decode_prefix_reports_exact_consumed_count_and_leaves_trailing_bytes(
+    #[case] maximum: Option<u16>,
+    #[case] indexed: bool,
+    #[values(Width::Two, Width::Four, Width::Eight)] offsets: Width,
+) {
+    let fixture = defined_addresses(offsets, maximum, indexed);
+    let expected = message(fixture);
+    let encoded = fixture.build();
+    let with_tail = [encoded.as_slice(), &[0xaa, 0xbb]].concat();
+    let (decoded, consumed) =
+        AttributeInfoMessage::decode_prefix(&with_tail, offset_width(fixture))
+            .unwrap()
+            .into_parts();
+    assert_eq!(decoded, expected);
+    assert_eq!(consumed, encoded.len());
+}
+
+#[rstest]
+#[case::untracked(None, false)]
+#[case::tracked(Some(0), false)]
+#[case::indexed(None, true)]
+#[case::tracked_and_indexed(Some(u16::MAX), true)]
+fn decode_frame_round_trips_with_encode_and_rejects_trailing_bytes(
+    #[case] maximum: Option<u16>,
+    #[case] indexed: bool,
+    #[values(Width::Two, Width::Four, Width::Eight)] offsets: Width,
+) {
+    let fixture = defined_addresses(offsets, maximum, indexed);
+    let expected = message(fixture);
+    let independent = fixture.build();
+    let width = offset_width(fixture);
+
+    let mut encoded = vec![0; expected.encoded_len()];
+    let written = expected.encode_into(&mut encoded).unwrap();
+    assert_eq!(written, independent.len());
+    assert_eq!(encoded, independent);
+    assert_eq!(
+        AttributeInfoMessage::decode_frame(&encoded, width).unwrap(),
+        expected,
+    );
+
+    for tail in [&[0u8][..], &[0xaa, 0xbb][..]] {
+        let with_tail = [encoded.as_slice(), tail].concat();
+        assert_eq!(
+            AttributeInfoMessage::decode_frame(&with_tail, width).unwrap_err(),
+            FormatError::TrailingMetadataBytes {
+                consumed: encoded.len(),
+                frame_len: with_tail.len(),
+            },
+        );
+    }
+}
+
+#[rstest]
+#[case::v1_untracked_two(ObjectHeaderVersion::One, Width::Two, None, false, &[0x00, 0x00])]
+#[case::v1_tracked_four(ObjectHeaderVersion::One, Width::Four, Some(17), false, &[0x00; 4])]
+#[case::v1_tracked_and_indexed_eight(
+    ObjectHeaderVersion::One,
+    Width::Eight,
+    Some(u16::MAX),
+    true,
+    &[0xaa, 0xbb, 0xcc, 0xdd],
+)]
+#[case::v2_indexed_two(ObjectHeaderVersion::Two, Width::Two, None, true, &[0xee, 0xff])]
+#[case::v2_tracked_and_indexed_four(
+    ObjectHeaderVersion::Two,
+    Width::Four,
+    Some(7),
+    true,
+    &[0xa5],
+)]
+fn borrowed_body_decode_retains_tail_for_object_header_record(
+    #[case] version: ObjectHeaderVersion,
+    #[case] offsets: Width,
+    #[case] maximum: Option<u16>,
+    #[case] indexed: bool,
+    #[case] tail: &[u8],
+) {
+    let fixture = defined_addresses(offsets, maximum, indexed);
+    let expected = message(fixture);
+    let encoded = fixture.build();
+    let width = offset_width(fixture);
+    let allocated = [encoded.as_slice(), tail].concat();
+    let header_bytes = match version {
+        ObjectHeaderVersion::One => v1::Header::new()
+            .message(Message::new(FixtureMessageType::ATTRIBUTE_INFO, &allocated))
+            .build(),
+        ObjectHeaderVersion::Two => v2::Header::new()
+            .message(Message::new(FixtureMessageType::ATTRIBUTE_INFO, &allocated))
+            .build(),
+    };
+    let header =
+        ObjectHeader::parse(&header_bytes, AccessMode::ReadOnly, 0, width.get(), 8).unwrap();
+    let (_, body) = header
+        .message_bodies()
+        .find(|(msg, _)| msg.msg_type == MessageType::ATTRIBUTE_INFO)
+        .unwrap();
+    assert_eq!(body.origin(), BodyOrigin::ObjectHeaderRecord { version });
+
+    let decoded = body.decode::<AttributeInfoMessage>(width).unwrap();
+    assert_eq!(*decoded.value(), expected);
+    assert_eq!(decoded.consumed(), encoded.len());
+    assert_eq!(decoded.tail(), tail);
+    assert_eq!(decoded.tail_range(), encoded.len()..allocated.len());
+}
+
+#[rstest]
+#[case::untracked(None, false)]
+#[case::tracked(Some(0), false)]
+#[case::indexed(None, true)]
+#[case::tracked_and_indexed(Some(u16::MAX), true)]
+fn borrowed_body_decode_enforces_exact_framing_for_exact_object(
+    #[case] maximum: Option<u16>,
+    #[case] indexed: bool,
+    #[values(Width::Two, Width::Four, Width::Eight)] offsets: Width,
+) {
+    let fixture = defined_addresses(offsets, maximum, indexed);
+    let expected = message(fixture);
+    let encoded = fixture.build();
+    let width = offset_width(fixture);
+    let exact = BorrowedBody::exact_object(&encoded)
+        .decode::<AttributeInfoMessage>(width)
+        .unwrap();
+    assert_eq!(*exact.value(), expected);
+    assert_eq!(exact.consumed(), encoded.len());
+    assert_eq!(exact.tail(), &[]);
+
+    for tail in [&[0u8][..], &[0xa5][..]] {
+        let with_tail = [encoded.as_slice(), tail].concat();
+        assert_eq!(
+            BorrowedBody::exact_object(&with_tail).decode::<AttributeInfoMessage>(width),
+            Err(FormatError::TrailingMetadataBytes {
+                consumed: encoded.len(),
+                frame_len: with_tail.len(),
+            }),
+        );
+    }
+}
+
 fn defined_addresses(offsets: Width, maximum: Option<u16>, indexed: bool) -> AttributeInfo {
     let [heap, name, creation] = match offsets {
         Width::Two => [0x1234, 0x5678, 0xfffe],
@@ -479,7 +627,7 @@ fn assert_incomplete_field(
     let expected = body.len();
     body.truncate(available);
     assert_eq!(
-        AttributeInfoMessage::parse_with_offset_width(&body, offset_width(fixture)).unwrap_err(),
+        AttributeInfoMessage::decode_prefix(&body, offset_width(fixture)).unwrap_err(),
         FormatError::IncompleteAttributeInfo {
             expected,
             available,

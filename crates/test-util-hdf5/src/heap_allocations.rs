@@ -319,8 +319,15 @@ impl<'a> Heap<'a> {
             assert_eq!(self.header.huge_objects_count, 0);
             return;
         }
-        let tree =
-            BTreeV2Header::parse(bytes, usize::try_from(address.get()).unwrap(), 8, 8).unwrap();
+        let tree = BTreeV2Header::parse_at(
+            bytes,
+            usize::try_from(address.get()).unwrap(),
+            FormatWidths {
+                offsets: OffsetWidth::Eight,
+                lengths: LengthWidth::Eight,
+            },
+        )
+        .unwrap();
         let layout = HugeRecordLayout::new(self.header, &tree);
         self.push(
             bytes,
@@ -576,7 +583,15 @@ pub enum AllocationClass {
 ///
 /// Panics if the header cannot be parsed or [`Heap::new`] fails a fixture assertion.
 pub fn allocations(bytes: &[u8], address: u64) -> Vec<Allocation> {
-    let header = FractalHeapHeader::parse(bytes, usize::try_from(address).unwrap(), 8, 8).unwrap();
+    let header = FractalHeapHeader::parse_at(
+        bytes,
+        usize::try_from(address).unwrap(),
+        FormatWidths {
+            offsets: OffsetWidth::Eight,
+            lengths: LengthWidth::Eight,
+        },
+    )
+    .unwrap();
     Heap::new(bytes, address, &header).allocations
 }
 

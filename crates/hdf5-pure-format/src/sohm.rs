@@ -4,7 +4,7 @@
 //! A file created with `H5Pset_shared_mesg_nindexes` and `H5Pset_shared_mesg_index` stores one
 //! copy of each message it shares, in the fractal heap of the index that covers the message type.
 //! An object that uses the message holds an 8-byte heap ID in place of its body, which
-//! [`parse_shared_ref_with_widths`](crate::shared_message::parse_shared_ref_with_widths) reads
+//! [`SharedMessageRef`](crate::shared_message::SharedMessageRef) decodes
 //! into a [`SharedLocation::SohmHeap`]. Three structures lead from the superblock to the heap:
 //!
 //! - the Shared Message Table message (type 0x000F) in the superblock extension, with the address

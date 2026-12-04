@@ -42,7 +42,7 @@ pub use elements::ExtensibleArrayElements;
 pub use geometry::{DataBlockGeometry, ExtensibleArrayGeometry, SuperBlockGeometry};
 pub use header::{ExtensibleArray, ExtensibleArrayHeader, ExtensibleArrayHeaderLocator};
 pub use index_block::{ExtensibleArrayIndexBlock, ExtensibleArrayIndexBlockRef};
-pub use page::{ExtensibleArrayPageRef, ExtensibleArrayPages};
+pub use page::{ExtensibleArrayPage, ExtensibleArrayPageRef, ExtensibleArrayPages};
 pub use secondary_block::{ExtensibleArraySuperBlock, ExtensibleArraySuperBlockRef};
 pub use statistics::ExtensibleArrayStats;
 pub use write::{

@@ -32,8 +32,7 @@ fn dense_preparation_retains_both_file_widths(
     let attribute = test_support::canonical_attribute("label", 3);
     let attrs = [attribute];
     let dense =
-        PreparedDenseAttrs::with_widths(widths, &attrs, DenseAttrCreationOrder::Untracked, [])
-            .unwrap();
+        DenseAttrs::with_widths(widths, &attrs, DenseAttrCreationOrder::Untracked, []).unwrap();
     assert_eq!(dense.widths(), widths);
 }
 
@@ -54,8 +53,7 @@ fn dense_storage_emits_the_version_three_attribute_body_once(#[case] name: &str,
         &attribute.raw_data,
     )
     .build();
-    let prepared =
-        PreparedDenseAttrs::new(&[attribute], DenseAttrCreationOrder::Untracked, []).unwrap();
+    let prepared = DenseAttrs::new(&[attribute], DenseAttrCreationOrder::Untracked, []).unwrap();
     let body = prepared.plan.attributes()[0].bytes();
     assert_eq!(body, &expected);
     let actual = prepared
@@ -82,7 +80,7 @@ fn dense_storage_emits_the_version_three_attribute_body_once(#[case] name: &str,
 fn prepared_clones_retain_shared_geometry_through_finalization(#[case] len: u32) {
     let attr = test_support::canonical_attribute("label", len);
     let replacement = vec![b'b'; usize::try_from(len).unwrap()];
-    let prepared = PreparedDenseAttrs::new(
+    let prepared = DenseAttrs::new(
         &[attr],
         DenseAttrCreationOrder::Untracked,
         [DenseAttrFixup::Payload { attribute: 0 }],
@@ -116,7 +114,7 @@ fn finalization_retains_geometry_and_encodes_resolved_references(#[case] referen
     ];
     attrs[0].datatype_location = DatatypeLocation::Committed(StoredAddress::ZERO);
     let payload = 123i64.to_le_bytes();
-    let prepared = PreparedDenseAttrs::new(
+    let prepared = DenseAttrs::new(
         &attrs,
         DenseAttrCreationOrder::Tracked {
             indices: vec![7, 2],
@@ -181,7 +179,14 @@ fn finalization_retains_geometry_and_encodes_resolved_references(#[case] referen
             .collect::<Vec<_>>(),
         attrs
             .iter()
-            .map(|a| a.serialize_v3(OffsetWidth::Eight, 8).unwrap())
+            .map(|a| {
+                a.prepare_v3(FormatWidths {
+                    offsets: OffsetWidth::Eight,
+                    lengths: LengthWidth::Eight,
+                })
+                .unwrap()
+                .to_bytes()
+            })
             .collect::<Vec<_>>()
     );
     let direct = dense_attrs_plan(
@@ -211,14 +216,14 @@ fn finalization_retains_geometry_and_encodes_resolved_references(#[case] referen
 #[case::inline_datatype(DenseAttrFixup::CommittedDatatype { attribute: 0 },
     "a committed datatype fixup requires a committed attribute datatype")]
 #[case::fixed_data(DenseAttrFixup::GlobalHeap { attribute: 0 },
-    "a global heap fixup requires whole variable-length attribute references")]
+    "a global heap fixup requires variable-length attribute references")]
 fn preparation_rejects_fixups_for_other_attribute_shapes(
     #[case] fixup: DenseAttrFixup,
     #[case] expected: &str,
 ) {
     let attrs = [test_support::metadata_attribute("a", 0)];
     assert_eq!(
-        PreparedDenseAttrs::new(&attrs, DenseAttrCreationOrder::Untracked, [fixup])
+        DenseAttrs::new(&attrs, DenseAttrCreationOrder::Untracked, [fixup])
             .err()
             .unwrap(),
         FormatError::Internal(expected.into())
@@ -230,7 +235,7 @@ fn preparation_rejects_fixups_for_other_attribute_shapes(
 #[case::object_reference(reference_attribute())]
 fn preparation_rejects_payload_fixups_with_file_addresses(#[case] attr: AttributeMessage) {
     assert_eq!(
-        PreparedDenseAttrs::new(
+        DenseAttrs::new(
             &[attr],
             DenseAttrCreationOrder::Untracked,
             [DenseAttrFixup::Payload { attribute: 0 }]
@@ -248,7 +253,7 @@ fn preparation_rejects_payload_fixups_with_file_addresses(#[case] attr: Attribut
 #[case::overlapping_payload([DenseAttrFixup::Payload { attribute: 0 }, DenseAttrFixup::GlobalHeap { attribute: 0 }])]
 fn preparation_rejects_overlapping_fixups(#[case] fixups: [DenseAttrFixup; 2]) {
     assert_eq!(
-        PreparedDenseAttrs::new(
+        DenseAttrs::new(
             &[test_support::metadata_attribute("a", 0)],
             DenseAttrCreationOrder::Untracked,
             fixups
@@ -264,16 +269,17 @@ fn preparation_rejects_partial_global_heap_references() {
     let mut attr = variable_attribute("a", 1);
     attr.raw_data.pop().unwrap();
     assert_eq!(
-        PreparedDenseAttrs::new(
+        DenseAttrs::new(
             &[attr],
             DenseAttrCreationOrder::Untracked,
             [DenseAttrFixup::GlobalHeap { attribute: 0 }]
         )
         .err()
         .unwrap(),
-        FormatError::Internal(
-            "a global heap fixup requires whole variable-length attribute references".into()
-        )
+        FormatError::DataSizeMismatch {
+            expected: 16,
+            actual: 15
+        }
     );
 }
 
@@ -282,7 +288,7 @@ fn finalization_rejects_global_heap_length_changes() {
     let attr = variable_attribute("a", 1);
     let mut longer = attr.raw_data.clone();
     longer.extend_from_slice(&attr.raw_data);
-    let prepared = PreparedDenseAttrs::new(
+    let prepared = DenseAttrs::new(
         &[attr],
         DenseAttrCreationOrder::Untracked,
         [DenseAttrFixup::GlobalHeap { attribute: 0 }],
@@ -304,7 +310,7 @@ fn finalization_rejects_global_heap_length_changes() {
 #[case::short(7)]
 #[case::long(9)]
 fn finalization_rejects_payload_length_changes(#[case] len: usize) {
-    let prepared = PreparedDenseAttrs::new(
+    let prepared = DenseAttrs::new(
         &[test_support::metadata_attribute("a", 0)],
         DenseAttrCreationOrder::Untracked,
         [DenseAttrFixup::Payload { attribute: 0 }],
@@ -331,8 +337,7 @@ fn finalization_rejects_undefined_reference_addresses(#[case] fixup: DenseAttrFi
     attr.datatype_location = DatatypeLocation::Committed(StoredAddress::ZERO);
     let mut undefined = attr.raw_data.clone();
     undefined[4..12].copy_from_slice(&u64::MAX.to_le_bytes());
-    let prepared =
-        PreparedDenseAttrs::new(&[attr], DenseAttrCreationOrder::Untracked, [fixup]).unwrap();
+    let prepared = DenseAttrs::new(&[attr], DenseAttrCreationOrder::Untracked, [fixup]).unwrap();
     assert_eq!(
         prepared
             .finalize(
@@ -357,8 +362,7 @@ fn finalization_propagates_resolution_errors(
 ) {
     let mut attr = test_support::metadata_attribute("a", 0);
     attr.datatype_location = DatatypeLocation::Committed(StoredAddress::ZERO);
-    let prepared =
-        PreparedDenseAttrs::new(&[attr], DenseAttrCreationOrder::Untracked, [fixup]).unwrap();
+    let prepared = DenseAttrs::new(&[attr], DenseAttrCreationOrder::Untracked, [fixup]).unwrap();
     assert_eq!(
         prepared
             .finalize(|_| Err(expected.clone()), |_| Err(expected.clone()))

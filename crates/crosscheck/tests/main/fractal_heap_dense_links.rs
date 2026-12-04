@@ -28,7 +28,7 @@ use hdf5_pure_core::PhysicalAddress;
 use hdf5_pure_core::{BaseAddress, StoredAddress};
 use hdf5_pure_format::__private::{
     BTREE_V2_ATTRIBUTE_NAME, BTREE_V2_LINK_CREATION_ORDER, BTREE_V2_LINK_NAME, BTreeV2Header,
-    BTreeV2Layout, FractalHeapBlock, FractalHeapBlockLayout, FractalHeapGeometry,
+    BTreeV2Layout, FormatWidths, FractalHeapBlock, FractalHeapBlockLayout, FractalHeapGeometry,
     FractalHeapHeader, FractalHeapHeaderLocator, FractalHeapIdKind, FractalHeapIdLayout,
     FractalHeapLayout, LengthWidth, LinkMessage, ManagedHeapPlan, OffsetWidth,
 };
@@ -107,7 +107,15 @@ fn borrowed_nodes_search_c_written_name_indexes(
     let mut bytes = vec![0; base];
     bytes.extend_from_slice(&original);
     let at = test_util::bytes::sole_signature(&bytes, test_util::btree::v2::SIGNATURE);
-    let header = BTreeV2Header::parse(&bytes, at, 8, 8).unwrap();
+    let header = BTreeV2Header::parse_at(
+        &bytes,
+        at,
+        FormatWidths {
+            offsets: OffsetWidth::Eight,
+            lengths: LengthWidth::Eight,
+        },
+    )
+    .unwrap();
     assert_eq!(header.tree_type, BTREE_V2_LINK_NAME);
     assert_eq!(header.total_records, count as u64);
     assert_eq!(header.depth == 0, count == 16);
@@ -658,7 +666,18 @@ fn repair_direct_heap_checksum(bytes: &mut [u8]) {
 
 fn dense_index(bytes: &[u8]) -> (usize, BTreeV2Header) {
     let at = test_util::bytes::sole_signature(bytes, test_util::btree::v2::SIGNATURE);
-    (at, BTreeV2Header::parse(bytes, at, 8, 8).unwrap())
+    (
+        at,
+        BTreeV2Header::parse_at(
+            bytes,
+            at,
+            FormatWidths {
+                offsets: OffsetWidth::Eight,
+                lengths: LengthWidth::Eight,
+            },
+        )
+        .unwrap(),
+    )
 }
 
 #[derive(Clone, Copy)]
@@ -1002,7 +1021,15 @@ fn c_written_managed_ids_use_the_shared_geometry_and_field_encoding(
     file.close().unwrap();
     let bytes = std::fs::read(&path).unwrap();
     let heap_at = test_util::bytes::sole_signature(&bytes, test_util::fractal_heap::SIGNATURE);
-    let header = FractalHeapHeader::parse(&bytes, heap_at, 8, 8).unwrap();
+    let header = FractalHeapHeader::parse_at(
+        &bytes,
+        heap_at,
+        FormatWidths {
+            offsets: OffsetWidth::Eight,
+            lengths: LengthWidth::Eight,
+        },
+    )
+    .unwrap();
     assert_eq!(header.starting_block_size, starting_block_size);
     assert_eq!(header.max_heap_size, heap_bits);
     assert_eq!(header.heap_id_length, id_length);
@@ -1018,7 +1045,15 @@ fn c_written_managed_ids_use_the_shared_geometry_and_field_encoding(
     assert_eq!(geometry.block_size_for_row(0), Ok(starting_block_size));
     assert_eq!(geometry.row_offset(1), Ok(starting_block_size * 4));
     let index_at = test_util::bytes::sole_signature(&bytes, test_util::btree::v2::SIGNATURE);
-    let tree_header = BTreeV2Header::parse(&bytes, index_at, 8, 8).unwrap();
+    let tree_header = BTreeV2Header::parse_at(
+        &bytes,
+        index_at,
+        FormatWidths {
+            offsets: OffsetWidth::Eight,
+            lengths: LengthWidth::Eight,
+        },
+    )
+    .unwrap();
     assert_eq!(
         tree_header.tree_type,
         if attributes {
@@ -1214,12 +1249,28 @@ fn c_written_tiny_ids_borrow_their_inline_objects(#[values(false, true)] streami
 
     let image = std::fs::read(&path).unwrap();
     let heap_at = test_util::bytes::sole_signature(&image, test_util::fractal_heap::SIGNATURE);
-    let header = FractalHeapHeader::parse(&image, heap_at, 2, 8).unwrap();
+    let header = FractalHeapHeader::parse_at(
+        &image,
+        heap_at,
+        FormatWidths {
+            offsets: OffsetWidth::Two,
+            lengths: LengthWidth::Eight,
+        },
+    )
+    .unwrap();
     assert_eq!(header.heap_id_length, 7);
     assert_eq!(header.tiny_objects_count, 16);
     assert_eq!(header.managed_objects_count, 0);
     let index_at = test_util::bytes::sole_signature(&image, test_util::btree::v2::SIGNATURE);
-    let tree_header = BTreeV2Header::parse(&image, index_at, 2, 8).unwrap();
+    let tree_header = BTreeV2Header::parse_at(
+        &image,
+        index_at,
+        FormatWidths {
+            offsets: OffsetWidth::Two,
+            lengths: LengthWidth::Eight,
+        },
+    )
+    .unwrap();
     assert_eq!(tree_header.tree_type, BTREE_V2_LINK_NAME);
     assert_eq!(tree_header.depth, 0);
     let tree_layout = BTreeV2Layout::new(&tree_header, OffsetWidth::Two).unwrap();

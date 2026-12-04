@@ -8,9 +8,12 @@ use hdf5_pure_core::__private::FileRange;
 use hdf5_pure_core::CompoundMember;
 use hdf5_pure_core::DatatypeMemberName;
 use hdf5_pure_format::__private::AttributePhaseChange;
+use hdf5_pure_format::__private::LayoutVersion;
 use hdf5_pure_format::__private::MessageRecordLayout;
 use hdf5_pure_format::__private::ObjectHeaderPrefix;
+use hdf5_pure_format::__private::ObjectHeaderVersion;
 use hdf5_pure_format::__private::ObjectTimes;
+use hdf5_pure_format::__private::write;
 use rstest::rstest;
 use test_util::data_layout as layout_bytes;
 use test_util::dataspace as dataspace_bytes;
@@ -73,7 +76,6 @@ use crate::error::OBJECT_HEADER_MESSAGE_MAX;
 use crate::file_lock::FileLocking;
 use crate::file_writer;
 use crate::file_writer::DenseAttrCreationOrder;
-use crate::file_writer::LENGTH_SIZE;
 use crate::file_writer::OFFSET_WIDTH;
 use crate::link_message::LinkMessage;
 use crate::message_flags::MessageFlags;
@@ -144,8 +146,9 @@ fn editor_reports_a_missing_continuation_length_before_an_undefined_address() {
 fn shared_attribute_detection_uses_attribute_message_flags() {
     let body = crate::type_builders::build_attr_message("a", &AttrValue::I64(1))
         .unwrap()
-        .serialize(crate::file_writer::OFFSET_WIDTH, LENGTH_SIZE)
-        .unwrap();
+        .prepare(crate::file_writer::WIDTHS)
+        .unwrap()
+        .to_bytes();
     let private = message_record(MessageType::ATTRIBUTE, &body);
     assert!(!edit::attributes::region_has_shared_attr(&plain_region(private.clone())).unwrap());
 
@@ -249,11 +252,12 @@ fn a_copy_whose_committed_datatype_cannot_be_read_reports_the_read_failure() {
     };
     let mut bytes = message_record(
         MessageType::DATATYPE,
-        &crate::shared_message::encode_committed_ref(
-            StoredAddress::new(248),
+        &write::SharedReference::object_header(
             crate::file_writer::OFFSET_WIDTH,
+            StoredAddress::new(248),
         )
-        .unwrap(),
+        .unwrap()
+        .to_bytes(),
     );
     bytes[3] = MessageFlags::SHARED.get();
     let tree = verbatim_copy(plain_region(bytes), DenseAttrSet::default());
@@ -736,8 +740,8 @@ fn converting_version_1_group_messages_removes_body_padding() {
     let mut records = Vec::new();
     let mut pos = 0;
     while let Some(record) = region.layout().next_message(&region, pos).unwrap() {
-        records.push((record.msg_type, record.flags, record.body.to_vec()));
-        pos = record.body_range.end;
+        records.push((record.msg_type(), record.flags(), record.body().to_vec()));
+        pos = record.body_range().end;
     }
     assert_eq!(
         records,
@@ -807,7 +811,7 @@ fn converting_version_1_link_messages_rejects_a_truncated_body(
 
 fn version_1_header(messages: Vec<(MessageType, MessageFlags, Vec<u8>)>) -> ObjectHeader {
     ObjectHeader {
-        version: 1,
+        version: ObjectHeaderVersion::One,
         prefix: None,
         messages: messages
             .into_iter()
@@ -1026,14 +1030,13 @@ fn a_version_1_reference_is_rewrapped_as_the_modern_committed_form() {
     v1.extend_from_slice(&0x1111u64.to_le_bytes()); // name offset in the local heap
     v1.extend_from_slice(&0x5678u64.to_le_bytes()); // object header address
 
-    let modern =
-        edit::object_header::modernize_shared_reference(&v1, crate::file_writer::WIDTHS).unwrap();
-    assert_eq!(modern[0], 2, "the version this crate writes");
     assert_eq!(
-        crate::shared_message::parse_shared_ref_with_widths(&modern, crate::file_writer::WIDTHS,)
-            .unwrap()
-            .location,
-        crate::shared_message::SharedLocation::ObjectHeader(StoredAddress::new(0x5678))
+        edit::object_header::modernize_shared_reference(&v1, crate::file_writer::WIDTHS).unwrap(),
+        write::SharedReference::object_header(
+            crate::file_writer::WIDTHS.offsets,
+            StoredAddress::new(0x5678)
+        )
+        .unwrap()
     );
 }
 
@@ -1042,9 +1045,10 @@ fn a_heap_reference_is_rewrapped_as_a_heap_reference() {
     let mut v3 = vec![3u8, 1];
     v3.extend_from_slice(&[9, 8, 7, 6, 5, 4, 3, 2]);
 
-    let modern =
-        edit::object_header::modernize_shared_reference(&v3, crate::file_writer::WIDTHS).unwrap();
-    assert_eq!(modern, v3);
+    assert_eq!(
+        edit::object_header::modernize_shared_reference(&v3, crate::file_writer::WIDTHS).unwrap(),
+        write::SharedReference::heap([9, 8, 7, 6, 5, 4, 3, 2])
+    );
 }
 
 #[test]
@@ -1604,9 +1608,16 @@ fn replace_layout_message_replaces_only_the_first_layout_record(
             compact_layout_record(record_layout, &[1, 2, 3, 4]),
         ),
     );
+    let layout = write::DataLayout::contiguous(
+        LayoutVersion::Three,
+        Some(StoredAddress::new(0x900)),
+        16,
+        region.widths(),
+    )
+    .unwrap();
     let body = layout_bytes::contiguous(0x900, 16);
 
-    let out = edit::dataset::replace_layout_message(&region, &body).unwrap();
+    let out = edit::dataset::replace_layout_message(&region, layout).unwrap();
 
     let expected = records_around(
         record_layout,
@@ -1641,7 +1652,7 @@ fn replace_dataspace_message_replaces_only_the_first_dataspace_record(
 }
 
 #[rstest]
-#[case::replace_layout_message(edit::dataset::replace_layout_message)]
+#[case::replace_layout_message(replace_compact_layout)]
 #[case::replace_dataspace_message(edit::dataset::replace_dataspace_message)]
 #[case::rebuild_compact_layout_region(edit::object_header::rebuild_compact_layout_region)]
 fn a_region_rewrite_rejects_a_record_past_the_region(
@@ -1658,11 +1669,17 @@ fn a_region_rewrite_rejects_a_record_past_the_region(
     assert_eq!(reason, "malformed object header message");
 }
 
+fn replace_compact_layout(region: &OhRegion, raw: &[u8]) -> Result<OhRegion, Error> {
+    let layout = write::DataLayout::compact(LayoutVersion::Four, raw)?;
+    edit::dataset::replace_layout_message(region, layout)
+}
+
 #[test]
 fn replace_layout_message_rejects_a_header_without_a_layout() {
     let region = plain_region(message_record(MessageType::DATASPACE, &[0; 8]));
+    let layout = write::DataLayout::compact(LayoutVersion::Four, &[1, 2]).unwrap();
 
-    let err = edit::dataset::replace_layout_message(&region, &[1, 2]).unwrap_err();
+    let err = edit::dataset::replace_layout_message(&region, layout).unwrap_err();
 
     let Error::EditUnsupported(reason) = err else {
         panic!("expected EditUnsupported, got {err:?}");
@@ -1714,7 +1731,9 @@ fn edit_session_reports_root_address_overflow_when_resolving_a_path() {
         "userblock file must have base == UB"
     );
     sb.root_group_address = StoredAddress::new(u64::MAX - 1);
-    let bytes = hdf5_pure_format::__private::serialize_superblock(&sb).unwrap();
+    let bytes = hdf5_pure_format::__private::write::Superblock::new(&sb)
+        .unwrap()
+        .to_bytes();
     data[off..off + bytes.len()].copy_from_slice(&bytes);
     std::fs::write(&path, &data).unwrap();
 
@@ -2084,8 +2103,9 @@ fn inline_attr_region(attr: &crate::attribute::AttributeMessage) -> OhRegion {
     plain_region(message_record(
         MessageType::ATTRIBUTE,
         &attr
-            .serialize_v3(crate::file_writer::OFFSET_WIDTH, LENGTH_SIZE)
-            .unwrap(),
+            .prepare_v3(crate::file_writer::WIDTHS)
+            .unwrap()
+            .to_bytes(),
     ))
 }
 
@@ -2175,8 +2195,9 @@ const TRACKED: MessageRecordLayout = MessageRecordLayout::from_header_flags(0x0C
 fn attr_body(name: &str, value: i64) -> Vec<u8> {
     crate::type_builders::build_attr_message(name, &AttrValue::I64(value))
         .unwrap()
-        .serialize(crate::file_writer::OFFSET_WIDTH, LENGTH_SIZE)
+        .prepare(crate::file_writer::WIDTHS)
         .unwrap()
+        .to_bytes()
 }
 
 fn attr_region(layout: MessageRecordLayout, attrs: &[(&str, u16)], max: u16) -> OhRegion {

@@ -9,9 +9,9 @@
 use alloc::vec;
 use alloc::vec::Vec;
 
-use crate::address::{DecodedStoredAddress, StoredAddress, StoredAddressExt};
+use crate::address::{DecodedStoredAddress, StoredAddress};
 use crate::bytes::{ByteCursor, UnexpectedEof};
-use crate::codec::{Decode, Encode};
+use crate::codec::{self, DecodeFrame, DecodePrefix, Encode, Parsed, Sealed};
 use crate::error::FormatError;
 use crate::width::OffsetWidth;
 
@@ -92,35 +92,6 @@ impl LinkInfoMessage {
             undefined,
             indexed.then_some(undefined),
         )
-    }
-
-    /// Reads the message at the start of `data` after checking the raw address width.
-    ///
-    /// # Errors
-    ///
-    /// Returns [`FormatError::InvalidOffsetSize`] if `offset_size` is outside the supported
-    /// widths of 2, 4, and 8 bytes. See [`Self::parse_with_offset_width`] for body errors.
-    pub fn parse(data: &[u8], offset_size: u8) -> Result<Self, FormatError> {
-        Self::parse_with_offset_width(data, OffsetWidth::try_from(offset_size)?)
-    }
-
-    /// Parses the version 0 body at the start of `data` using the file's offset width.
-    ///
-    /// Ignores bytes after the selected fields, including object header padding.
-    ///
-    /// # Errors
-    ///
-    /// Returns [`FormatError::UnexpectedEof`] with a required length of two bytes if the
-    /// prefix is incomplete. After reading the prefix, checks the version and flags in order,
-    /// returning [`FormatError::InvalidLinkInfoVersion`] for a version other than 0 or
-    /// [`FormatError::InvalidLinkInfoFlags`] for reserved flag bits. If a selected field is
-    /// incomplete, returns [`FormatError::UnexpectedEof`] with the complete body length and
-    /// the original input length.
-    pub fn parse_with_offset_width(
-        data: &[u8],
-        offset_width: OffsetWidth,
-    ) -> Result<Self, FormatError> {
-        Self::decode(data, offset_width)
     }
 
     /// Sets the tracking field to `maximum`, or omits it if `maximum` is [`None`].
@@ -210,14 +181,14 @@ impl LinkInfoMessage {
     /// Writes a Link Info body with an undefined creation-order index address.
     ///
     /// ```
-    /// use hdf5_pure_format::__private::LinkInfoMessage;
+    /// use hdf5_pure_format::__private::{DecodePrefix, LinkInfoMessage};
     /// use hdf5_pure_format::OffsetWidth;
     ///
     /// let info = LinkInfoMessage::compact(OffsetWidth::Two, None, true);
     /// let mut output = [0xa5; 9];
     /// assert_eq!(info.write_into(&mut output)?, 8);
     /// assert_eq!(output, [0, 2, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xa5]);
-    /// assert_eq!(LinkInfoMessage::parse_with_offset_width(&output, OffsetWidth::Two)?, info);
+    /// assert_eq!(LinkInfoMessage::decode_prefix(&output, OffsetWidth::Two)?.into_value(), info);
     /// # Ok::<(), hdf5_pure_format::FormatError>(())
     /// ```
     pub fn write_into(&self, output: &mut [u8]) -> Result<usize, FormatError> {
@@ -226,8 +197,11 @@ impl LinkInfoMessage {
 
     /// Returns the encoded body in an owned buffer, excluding object header padding.
     pub fn to_bytes(&self) -> Vec<u8> {
-        let mut body = vec![0; self.encoded_size()];
-        self.write_body(&mut body);
+        let mut body = vec![0; self.encoded_len()];
+        assert!(
+            self.encode_into(&mut body).is_ok(),
+            "allocated buffer matches encoded_len"
+        );
         body
     }
 
@@ -261,34 +235,26 @@ impl LinkInfoMessage {
     fn body_size(&self) -> u8 {
         body_size(self.flags, self.offset_width)
     }
-
-    /// Writes the body into a slice of exactly [`Self::encoded_size`] bytes.
-    fn write_body(&self, output: &mut [u8]) {
-        let (prefix, body) = output.split_at_mut(usize::from(PREFIX_SIZE));
-        prefix.copy_from_slice(&[LINK_INFO_VERSION, self.flags]);
-        let addresses = if let Some(maximum) = self.max_creation_order() {
-            let (field, addresses) = body.split_at_mut(usize::from(MAXIMUM_SIZE));
-            field.copy_from_slice(&maximum.to_le_bytes());
-            addresses
-        } else {
-            body
-        };
-        let width = usize::from(self.offset_width.get());
-        for (field, address) in addresses.chunks_exact_mut(width).zip([
-            self.fractal_heap_address,
-            self.btree_name_index_address,
-            self.creation_order_index,
-        ]) {
-            field.copy_from_slice(&address.get().to_le_bytes()[..width]);
-        }
-    }
 }
 
-impl<'input> Decode<'input> for LinkInfoMessage {
+impl DecodePrefix<'_> for LinkInfoMessage {
     type Context = OffsetWidth;
     type Error = FormatError;
 
-    fn decode(input: &'input [u8], offset_width: OffsetWidth) -> Result<Self, Self::Error> {
+    /// Decodes a version 0 Link Info body at the start of `input`.
+    ///
+    /// Returns the decoded message with its unpadded byte length at `offset_width` and ignores
+    /// trailing bytes.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`FormatError::UnexpectedEof`] with a required length of two bytes if the prefix
+    /// is incomplete. After reading the prefix, checks the version and flags in order, returning
+    /// [`FormatError::InvalidLinkInfoVersion`] for a version other than 0 or
+    /// [`FormatError::InvalidLinkInfoFlags`] for reserved flag bits. If a selected field is
+    /// incomplete, returns [`FormatError::UnexpectedEof`] with the complete body length and the
+    /// original input length.
+    fn decode_prefix(input: &[u8], offset_width: OffsetWidth) -> Result<Parsed<Self>, Self::Error> {
         let mut cursor = ByteCursor::new(input);
         let [version, flags] = cursor.array::<{ PREFIX_SIZE as usize }>()?;
         if version != LINK_INFO_VERSION {
@@ -298,31 +264,44 @@ impl<'input> Decode<'input> for LinkInfoMessage {
             return Err(FormatError::InvalidLinkInfoFlags(flags));
         }
 
-        let incomplete =
-            |available| UnexpectedEof::new(usize::from(body_size(flags, offset_width)), available);
-        let maximum_bytes = (flags & TRACKS_CREATION_ORDER != 0)
-            .then(|| cursor.take_array::<{ MAXIMUM_SIZE as usize }>())
+        let incomplete = |error: UnexpectedEof| {
+            UnexpectedEof::new(usize::from(body_size(flags, offset_width)), error.available)
+        };
+        let max_creation_order = (flags & TRACKS_CREATION_ORDER != 0)
+            .then(|| cursor.u64())
             .transpose()
-            .map_err(|error| incomplete(error.available))?;
-        let address_bytes = cursor.remaining();
-        let indexed = flags & INDEXES_CREATION_ORDER != 0;
-        let (heap, name_index, creation_index) = match offset_width {
-            OffsetWidth::Two => read_addresses(address_bytes, indexed, |bytes| {
-                u64::from(u16::from_le_bytes(bytes))
-            }),
-            OffsetWidth::Four => read_addresses(address_bytes, indexed, |bytes| {
-                u64::from(u32::from_le_bytes(bytes))
-            }),
-            OffsetWidth::Eight => read_addresses(address_bytes, indexed, u64::from_le_bytes),
-        }
-        .ok_or_else(|| incomplete(input.len()))?;
-        Ok(Self::from_stored(
-            offset_width,
-            maximum_bytes.copied().map(u64::from_le_bytes),
-            heap,
-            name_index,
-            creation_index,
+            .map_err(incomplete)?;
+        let heap = cursor.address(offset_width).map_err(incomplete)?;
+        let name_index = cursor.address(offset_width).map_err(incomplete)?;
+        let creation_index = (flags & INDEXES_CREATION_ORDER != 0)
+            .then(|| cursor.address(offset_width))
+            .transpose()
+            .map_err(incomplete)?;
+        Ok(Parsed::from_cursor(
+            Self::from_stored(
+                offset_width,
+                max_creation_order,
+                heap,
+                name_index,
+                creation_index,
+            ),
+            &cursor,
         ))
+    }
+}
+
+impl DecodeFrame<'_> for LinkInfoMessage {
+    type Context = OffsetWidth;
+    type Error = FormatError;
+
+    /// Decodes a version 0 Link Info body that occupies all of `frame`.
+    ///
+    /// # Errors
+    ///
+    /// Returns the errors of [`Self::decode_prefix`], or [`FormatError::TrailingMetadataBytes`]
+    /// if bytes follow the selected fields in `frame`.
+    fn decode_frame(frame: &[u8], offset_width: OffsetWidth) -> Result<Self, Self::Error> {
+        Ok(codec::decode_exact::<Self>(frame, offset_width)?)
     }
 }
 
@@ -339,10 +318,28 @@ impl Encode for LinkInfoMessage {
         let body = output
             .get_mut(..len)
             .ok_or_else(|| UnexpectedEof::new(len, available))?;
-        self.write_body(body);
+        let (prefix, rest) = body.split_at_mut(usize::from(PREFIX_SIZE));
+        prefix.copy_from_slice(&[LINK_INFO_VERSION, self.flags]);
+        let addresses = if let Some(maximum) = self.max_creation_order() {
+            let (field, addresses) = rest.split_at_mut(usize::from(MAXIMUM_SIZE));
+            field.copy_from_slice(&maximum.to_le_bytes());
+            addresses
+        } else {
+            rest
+        };
+        let width = usize::from(self.offset_width.get());
+        for (field, address) in addresses.chunks_exact_mut(width).zip([
+            self.fractal_heap_address,
+            self.btree_name_index_address,
+            self.creation_order_index,
+        ]) {
+            field.copy_from_slice(&address.get().to_le_bytes()[..width]);
+        }
         Ok(len)
     }
 }
+
+impl Sealed for LinkInfoMessage {}
 
 /// The presence and stored address of the optional creation-order index field.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -380,25 +377,6 @@ fn body_size(flags: u8, offset_width: OffsetWidth) -> u8 {
 
 fn address_count(flags: u8) -> u8 {
     REQUIRED_ADDRESSES + u8::from(flags & INDEXES_CREATION_ORDER != 0)
-}
-
-fn read_addresses<const N: usize>(
-    input: &[u8],
-    indexed: bool,
-    decode: impl Fn([u8; N]) -> u64,
-) -> Option<(StoredAddress, StoredAddress, Option<StoredAddress>)> {
-    const { assert!(N > 0) };
-    let (fields, _) = input.as_chunks::<N>();
-    let (heap, name_index, creation_index) = if indexed {
-        let [heap, name_index, creation_index] =
-            fields.first_chunk::<{ REQUIRED_ADDRESSES as usize + 1 }>()?;
-        (heap, name_index, Some(creation_index))
-    } else {
-        let [heap, name_index] = fields.first_chunk::<{ REQUIRED_ADDRESSES as usize }>()?;
-        (heap, name_index, None)
-    };
-    let read = |bytes: &[u8; N]| StoredAddress::new(decode(*bytes));
-    Some((read(heap), read(name_index), creation_index.map(read)))
 }
 
 // "The Link Info Message" of the format specification, version 4.0, defines these fields.

@@ -18,7 +18,7 @@ use hdf5_pure::{
     AttrValue, Error, File, FileAccessProperties, FileBuilder, FormatError, MaxExtent, ScaleOffset,
     SyncPolicy,
 };
-use hdf5_pure_format::__private::ExtensibleArrayHeader;
+use hdf5_pure_format::__private::{ExtensibleArrayHeader, FormatWidths};
 use rstest::rstest;
 
 use test_util::checksum;
@@ -233,7 +233,9 @@ fn append_to_malformed_ea_bit_geometry_returns_a_format_error_and_preserves_the_
         .position(|signature| signature == EA_HEADER_SIGNATURE)
         .unwrap();
     let header_len = ExtensibleArrayHeader::serialized_size(8, 8);
-    let header = ExtensibleArrayHeader::parse(&bytes, at, 8, 8).unwrap();
+    let header =
+        ExtensibleArrayHeader::parse_at(&bytes, at, FormatWidths::from_sizes(8, 8).unwrap())
+            .unwrap();
     assert_eq!(header.stored_statistics().max_idx_set, 1);
     bytes[at + byte] = value;
     checksum::restamp(&mut bytes, at, header_len);

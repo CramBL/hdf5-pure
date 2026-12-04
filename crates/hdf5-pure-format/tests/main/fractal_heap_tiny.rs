@@ -2,8 +2,8 @@ use core::ptr;
 
 use hdf5_pure_core::FormatError;
 use hdf5_pure_format::__private::{
-    FractalHeapHeader, FractalHeapIdKind, FractalHeapIdLayout, LengthWidth, OffsetWidth,
-    TinyHeapIdEncoding,
+    DecodeFrame, FormatWidths, FractalHeapHeader, FractalHeapIdKind, FractalHeapIdLayout,
+    LengthWidth, OffsetWidth, TinyHeapIdEncoding,
 };
 use rstest::rstest;
 use test_util::fractal_heap::{Header, TinyId};
@@ -169,8 +169,14 @@ fn payload(length: usize) -> Vec<u8> {
 
 fn layout(width: u16) -> FractalHeapIdLayout {
     let bytes = Header::new(512).heap_id_length(width).build(Widths::EIGHT);
-    let header =
-        FractalHeapHeader::parse_bytes(&bytes, OffsetWidth::Eight, LengthWidth::Eight).unwrap();
+    let header = FractalHeapHeader::decode_frame(
+        &bytes,
+        FormatWidths {
+            offsets: OffsetWidth::Eight,
+            lengths: LengthWidth::Eight,
+        },
+    )
+    .unwrap();
     FractalHeapIdLayout::new(&header, OffsetWidth::Eight, LengthWidth::Eight)
 }
 

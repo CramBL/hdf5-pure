@@ -1,3 +1,5 @@
+use core::cmp::Ordering;
+
 use hdf5_pure_core::__private::{FileRange, FileRegion};
 use hdf5_pure_core::PhysicalAddress;
 
@@ -7,6 +9,7 @@ use super::header::ExtensibleArrayHeader;
 use super::secondary_block::{ExtensibleArraySuperBlockRef, SUPER_BLOCK_SIGNATURE};
 use crate::address::{BaseAddress, BaseAddressExt, DecodedStoredAddress, StoredAddress};
 use crate::bytes;
+use crate::convert::Narrow;
 use crate::error::FormatError;
 
 /// The expected prefix fields and physical ranges of a version 0 secondary or data block.
@@ -220,6 +223,21 @@ impl Owner {
             return Err(FormatError::InvalidExtensibleArrayBlockOffset { expected, actual });
         }
         Ok(())
+    }
+}
+
+pub(super) fn require_frame_len(frame: &[u8], expected: u64) -> Result<(), FormatError> {
+    let expected = expected.to_usize()?;
+    match frame.len().cmp(&expected) {
+        Ordering::Less => Err(FormatError::UnexpectedEof {
+            expected,
+            available: frame.len(),
+        }),
+        Ordering::Greater => Err(FormatError::TrailingMetadataBytes {
+            consumed: expected,
+            frame_len: frame.len(),
+        }),
+        Ordering::Equal => Ok(()),
     }
 }
 

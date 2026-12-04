@@ -8,6 +8,7 @@ use test_util::fractal_heap;
 use test_util::widths::Widths;
 
 use crate::address::{StoredAddress, StoredAddressExt};
+use crate::codec::DecodeFrame;
 use crate::error::FormatError;
 use crate::fractal_heap::block::{CHECKSUM_LEN, FractalHeapBlock, FractalHeapBlockLayout};
 use crate::fractal_heap::write::ManagedHeapPlan;
@@ -15,12 +16,17 @@ use crate::fractal_heap::{
     FRACTAL_HEAP_DIRECT_BLOCKS_CHECKSUMMED, FractalHeapGeometry, FractalHeapHeader,
     FractalHeapIdKind, FractalHeapIdLayout,
 };
-use crate::width::{LengthWidth, OffsetWidth};
+use crate::width::{FormatWidths, LengthWidth, OffsetWidth};
 
 fn header(plan: &ManagedHeapPlan, region_address: StoredAddress) -> FractalHeapHeader {
-    let mut header =
-        FractalHeapHeader::parse(&fractal_heap::Header::new(0).build(Widths::EIGHT), 0, 8, 8)
-            .unwrap();
+    let mut header = FractalHeapHeader::decode_frame(
+        &fractal_heap::Header::new(0).build(Widths::EIGHT),
+        FormatWidths {
+            offsets: OffsetWidth::Eight,
+            lengths: LengthWidth::Eight,
+        },
+    )
+    .unwrap();
     header.flags = FRACTAL_HEAP_DIRECT_BLOCKS_CHECKSUMMED;
     header.btree_huge_objects_address = StoredAddress::undefined(plan.offset_width);
     header.managed_block_free_space_manager_address = StoredAddress::undefined(plan.offset_width);
@@ -75,7 +81,14 @@ fn planned_blocks_and_objects_conform_to_the_format_parser(
     assert_eq!(emitted.len() as u64, plan.region_size());
     let header = header(&plan, region_address);
     let header_bytes = header.serialize(width, LengthWidth::Eight).unwrap();
-    let parsed_header = FractalHeapHeader::parse(&header_bytes, 0, width.get(), 8).unwrap();
+    let parsed_header = FractalHeapHeader::decode_frame(
+        &header_bytes,
+        FormatWidths {
+            offsets: width,
+            lengths: LengthWidth::Eight,
+        },
+    )
+    .unwrap();
     assert_eq!(parsed_header, header);
     let layout =
         FractalHeapBlockLayout::new(&parsed_header, width, LengthWidth::Eight, owner).unwrap();

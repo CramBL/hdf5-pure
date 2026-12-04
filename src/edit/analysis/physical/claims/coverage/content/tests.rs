@@ -4,6 +4,7 @@ use std::sync::atomic::{AtomicU64, Ordering};
 
 use hdf5_pure_core::__private::FileRange;
 use hdf5_pure_core::PhysicalAddress;
+use hdf5_pure_format::__private::ObjectHeaderVersion;
 use rstest::rstest;
 use test_util::object_header::v1::Header as HeaderV1;
 use test_util::object_header::v2::Header as HeaderV2;
@@ -69,11 +70,11 @@ fn failed_reads_leave_later_intervals_independent() {
 }
 
 #[rstest]
-#[case::version_one(HeaderV1::new().build(), OBJECT_HEADER_VERSION_ONE)]
-#[case::version_two(HeaderV2::new().build(), OBJECT_HEADER_VERSION_TWO)]
+#[case::version_one(HeaderV1::new().build(), ObjectHeaderVersion::One)]
+#[case::version_two(HeaderV2::new().build(), ObjectHeaderVersion::Two)]
 fn supported_headers_at_unaligned_and_buffer_boundaries_remain_nonzero(
     #[case] header: Vec<u8>,
-    #[case] version: u8,
+    #[case] version: ObjectHeaderVersion,
     #[values(1, 8_191)] at: usize,
 ) {
     let mut bytes = vec![0; at + header.len() + 3];
@@ -283,14 +284,3 @@ impl Source for SyntheticSource {
         Ok(())
     }
 }
-
-/// Expected version byte in "Version 1 Data Object Header Prefix" of the
-/// [format specification, version 4.0][spec].
-///
-/// [spec]: https://support.hdfgroup.org/documentation/hdf5/latest/_f_m_t4.html#subsubsec_fmt4_dataobject_hdr_prefix_one
-const OBJECT_HEADER_VERSION_ONE: u8 = 1;
-/// Expected version byte in "Version 2 Data Object Header Prefix" of the
-/// [format specification, version 4.0][spec].
-///
-/// [spec]: https://support.hdfgroup.org/documentation/hdf5/latest/_f_m_t4.html#subsubsec_fmt4_dataobject_hdr_prefix_two
-const OBJECT_HEADER_VERSION_TWO: u8 = 2;

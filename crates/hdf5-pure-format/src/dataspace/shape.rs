@@ -1,19 +1,15 @@
-use alloc::vec;
 use alloc::vec::Vec;
 
 use hdf5_pure_core::__private::{ByteLength, ElementCount, ElementSize};
 
 use crate::bytes;
-use crate::codec::DecodeFrame;
-use crate::codec::Encode;
+use crate::codec::{DecodeFrame, DecodePrefix};
 use crate::error::FormatError;
 use crate::width;
 use crate::width::LengthWidth;
 
-use super::stored::{
-    MAX_DIMENSIONS_FLAG, StoredDataspace, TYPE_NULL, TYPE_SCALAR, TYPE_SIMPLE, V2_HEADER_SIZE,
-    VERSION_TWO,
-};
+use super::stored::{StoredDataspace, TYPE_NULL, TYPE_SCALAR, TYPE_SIMPLE};
+use super::write;
 
 /// Type of dataspace.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -27,7 +23,7 @@ pub enum DataspaceType {
 }
 
 impl DataspaceType {
-    fn type_byte(self) -> u8 {
+    pub(super) fn type_byte(self) -> u8 {
         match self {
             DataspaceType::Scalar => TYPE_SCALAR,
             DataspaceType::Simple => TYPE_SIMPLE,
@@ -202,7 +198,8 @@ impl Dataspace {
     /// Parses one complete dataspace using the file's length width.
     ///
     /// Reads each declared dimension list, including version 1 permutation indices.
-    /// Use [`Self::from_record`] to read a dataspace from an allocated object header record.
+    /// Use [`DataspaceRecord::decode`](super::record::DataspaceRecord::decode) to read a dataspace
+    /// from an allocated object header record.
     ///
     /// # Errors
     ///
@@ -219,14 +216,16 @@ impl Dataspace {
 
     /// Reads the shape from the start of an object header record body.
     ///
-    /// Use [`DataspaceRecord::parse`](super::record::DataspaceRecord::parse) to retain the
+    /// Use [`DataspaceRecord::decode`](super::record::DataspaceRecord::decode) to retain the
     /// dimension range and the remaining record bytes.
     ///
     /// # Errors
     ///
     /// Returns the header, dimension list, and shape errors of [`Self::parse`].
     pub fn from_record(data: &[u8], width: LengthWidth) -> Result<Self, FormatError> {
-        Ok(super::record::DataspaceRecord::parse(data, width)?.into_shape())
+        StoredDataspace::decode_prefix(data, width)?
+            .into_value()
+            .into_dataspace()
     }
 
     /// Borrows the dataspace for version 2 encoding at the file's length width.
@@ -240,14 +239,8 @@ impl Dataspace {
     ///
     /// Returns [`FormatError::LengthTooLarge`] for the first dimension or maximum that
     /// exceeds `length_width`. Checks current dimensions first, then maximum dimensions.
-    pub fn prepare(&self, length_width: LengthWidth) -> Result<PreparedDataspace<'_>, FormatError> {
-        for length in self.lengths() {
-            bytes::require_length(length, length_width)?;
-        }
-        Ok(PreparedDataspace {
-            dataspace: self,
-            length_width,
-        })
+    pub fn prepare(&self, length_width: LengthWidth) -> Result<write::Dataspace<'_>, FormatError> {
+        write::Dataspace::new(self, length_width)
     }
 
     /// Returns the number of elements in the dataspace.
@@ -336,11 +329,11 @@ impl Dataspace {
         clippy::cast_possible_truncation,
         reason = "construction bounds the number of dimensions to one byte and resizing preserves it"
     )]
-    fn rank(&self) -> u8 {
+    pub(super) fn rank(&self) -> u8 {
         self.dimensions.len() as u8
     }
 
-    fn lengths(&self) -> impl Iterator<Item = u64> + '_ {
+    pub(super) fn lengths(&self) -> impl Iterator<Item = u64> + '_ {
         self.dimensions.iter().copied().chain(
             self.max_dimensions
                 .as_deref()
@@ -349,114 +342,6 @@ impl Dataspace {
                 .copied()
                 .map(max_extent_to_length),
         )
-    }
-}
-
-/// A version 2 dataspace body ready to write at the selected length width.
-///
-/// [`Dataspace::prepare`] checks that each current and maximum dimension fits the selected
-/// width. The writer can write the same body to multiple destinations.
-#[derive(Debug)]
-pub struct PreparedDataspace<'a> {
-    dataspace: &'a Dataspace,
-    length_width: LengthWidth,
-}
-
-impl PreparedDataspace<'_> {
-    /// Returns the exact body size in bytes, including the four-byte version 2 prefix.
-    pub fn encoded_size(&self) -> usize {
-        self.encoded_len()
-    }
-
-    /// Writes the body to the start of `output` and returns the number of bytes written.
-    ///
-    /// Leaves bytes after the body untouched.
-    ///
-    /// # Errors
-    ///
-    /// Returns [`FormatError::UnexpectedEof`] if `output` is shorter than [`Self::encoded_size`],
-    /// leaving the entire slice untouched.
-    ///
-    /// # Examples
-    ///
-    /// ```
-    /// use hdf5_pure_format::{__private as format, FormatError, LengthWidth, MaxExtent};
-    ///
-    /// let dataspace = format::Dataspace::simple(vec![258], Some(vec![MaxExtent::Fixed(513)]))?;
-    /// let prepared = dataspace.prepare(LengthWidth::Two)?;
-    /// let mut output = [0xff; 9];
-    /// let written = prepared.write_into(&mut output)?;
-    ///
-    /// assert_eq!(written, prepared.encoded_size());
-    /// assert_eq!(output, [2, 1, 1, 1, 2, 1, 1, 2, 0xff]);
-    /// # Ok::<(), FormatError>(())
-    /// ```
-    pub fn write_into(&self, output: &mut [u8]) -> Result<usize, FormatError> {
-        Ok(self.encode_into(output)?)
-    }
-
-    /// Writes the body to a newly allocated vector of [`Self::encoded_size`] bytes.
-    pub fn to_bytes(&self) -> Vec<u8> {
-        let mut output = vec![0; self.encoded_len()];
-        self.write_body(&mut output);
-        output
-    }
-
-    /// Writes the dataspace into the first [`Self::encoded_size`] bytes of `body`.
-    ///
-    /// # Panics
-    ///
-    /// Panics if `body` is shorter than [`Self::encoded_size`].
-    pub(crate) fn write_body(&self, body: &mut [u8]) {
-        assert!(
-            self.encode_into(body).is_ok(),
-            "caller reserves the prepared dataspace size"
-        );
-    }
-
-    fn write_lengths<const N: usize>(&self, fields: &mut [u8]) {
-        const { assert!(N > 0 && N <= size_of::<u64>()) };
-        let (fields, _) = fields.as_chunks_mut::<N>();
-        for (field, length) in fields.iter_mut().zip(self.dataspace.lengths()) {
-            field.copy_from_slice(&length.to_le_bytes()[..N]);
-        }
-    }
-}
-
-impl Encode for PreparedDataspace<'_> {
-    type Error = bytes::UnexpectedEof;
-
-    fn encoded_len(&self) -> usize {
-        V2_HEADER_SIZE
-            + usize::from(self.length_width.get())
-                * usize::from(self.dataspace.rank())
-                * (1 + usize::from(self.dataspace.max_dimensions.is_some()))
-    }
-
-    fn encode_into(&self, output: &mut [u8]) -> Result<usize, Self::Error> {
-        let expected = self.encoded_len();
-        let available = output.len();
-        let body = output
-            .get_mut(..expected)
-            .ok_or_else(|| bytes::UnexpectedEof::new(expected, available))?;
-        let (header, fields) = body.split_at_mut(V2_HEADER_SIZE);
-        let flags = if self.dataspace.max_dimensions.is_some() {
-            MAX_DIMENSIONS_FLAG
-        } else {
-            0
-        };
-        header.copy_from_slice(&[
-            VERSION_TWO,
-            self.dataspace.rank(),
-            flags,
-            self.dataspace.space_type.type_byte(),
-        ]);
-        match self.length_width {
-            LengthWidth::Two => self.write_lengths::<2>(fields),
-            LengthWidth::Four => self.write_lengths::<4>(fields),
-            LengthWidth::Eight => self.write_lengths::<8>(fields),
-        }
-        Ok(expected)
     }
 }
 
@@ -540,10 +425,12 @@ fn max_extent_to_length(max: MaxExtent) -> u64 {
 #[cfg(test)]
 mod tests {
     use test_util::dataspace;
+    use test_util::object_header::v2::{self, HeaderFlags};
+    use test_util::object_header::{Message, MessageType as RecordType};
 
     use super::*;
-    use crate::codec::DecodePrefix;
     use crate::dataspace::DataspaceRecord;
+    use crate::object_header::{BorrowedBody, MessageRecordLayout};
 
     #[rstest::rstest]
     #[case::empty(&[])]
@@ -584,15 +471,16 @@ mod tests {
         .unwrap();
         let range = version.header_size()
             ..version.header_size() + dimensions.len() * usize::from(width.get());
-        let record = DataspaceRecord::parse(&raw, width).unwrap();
+        let record = DataspaceRecord::decode(BorrowedBody::exact_object(&raw), width).unwrap();
         assert_eq!(record.shape(), &expected);
         assert_eq!(record.dimension_fields(), range);
-        assert!(record.tail().is_empty());
+        assert!(record.body().tail().is_empty());
         let end = raw.len();
         raw.extend_from_slice(&[0xef, 0xbe, 0xad, 0xde]);
-        let record = DataspaceRecord::parse(&raw, width).unwrap();
+        let bytes = record_bytes(&raw);
+        let record = decode_record(&bytes, width);
         assert_eq!(record.dimension_fields(), range);
-        assert_eq!(record.tail(), &raw[end..]);
+        assert_eq!(record.body().tail(), &raw[end..]);
         assert_eq!(record.into_shape(), expected);
     }
 
@@ -767,7 +655,8 @@ mod tests {
                 widths,
             )
         };
-        let record = DataspaceRecord::parse(&encoded, lengths).unwrap();
+        let record =
+            DataspaceRecord::decode(BorrowedBody::exact_object(&encoded), lengths).unwrap();
         let fields = record.dimension_fields();
         let parsed = record.into_shape();
         assert_eq!(parsed.dimensions, [3, 5]);
@@ -780,6 +669,21 @@ mod tests {
         let changed = Dataspace::parse(&encoded, lengths).unwrap();
         assert_eq!(changed.dimensions, [6, 5]);
         assert_eq!(changed.max_dimensions, parsed.max_dimensions);
+    }
+
+    fn record_bytes(body: &[u8]) -> Vec<u8> {
+        v2::message_record(
+            &Message::new(RecordType::DATASPACE, body),
+            HeaderFlags::default(),
+        )
+    }
+
+    fn decode_record(record: &[u8], width: LengthWidth) -> DataspaceRecord<'_> {
+        let message = MessageRecordLayout::PLAIN
+            .next_message(record, 0)
+            .unwrap()
+            .unwrap();
+        DataspaceRecord::decode(message.body_with_origin(), width).unwrap()
     }
 
     fn build_v1_dataspace(rank: u8, flags: u8, dims: &[u64], max_dims: Option<&[u64]>) -> Vec<u8> {

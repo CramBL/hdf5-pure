@@ -2,6 +2,12 @@ use alloc::vec;
 use core::cell::Cell;
 
 use super::*;
+use crate::address::{StoredAddress, StoredAddressExt};
+use crate::codec::DecodeFrame;
+use crate::data_layout::{
+    ChunkIndexV4, ChunkedLayoutFlags, FilteredSingleChunk, LayoutVersion, read, write,
+};
+use crate::width::FormatWidths;
 
 #[test]
 fn a_short_destination_keeps_the_encoder_from_writing() {
@@ -39,11 +45,83 @@ fn a_body_error_restores_the_original_append_length_and_bytes() {
     assert_eq!(output, [0x5a, 0x4b, 0x3c]);
 }
 
-fn failing_record(seen_len: &Cell<Option<usize>>) -> PreparedMessageRecord<FailingBody<'_>> {
+#[test]
+fn message_writes_prepared_data_layout_into_bounded_slice() {
+    let widths = FormatWidths::from_sizes(4, 2).unwrap();
+    let layouts = [
+        write::DataLayout::compact(LayoutVersion::Four, &[0x11, 0x22, 0x33]).unwrap(),
+        write::DataLayout::contiguous(
+            LayoutVersion::Three,
+            Some(StoredAddress::new(0x1000)),
+            256,
+            widths,
+        )
+        .unwrap(),
+        write::DataLayout::chunked(
+            ChunkedLayoutFlags::NONE,
+            &[8, 16],
+            4,
+            ChunkIndexV4::SingleChunk {
+                filtered: Some(FilteredSingleChunk {
+                    filtered_size: 128,
+                    filter_mask: 1,
+                }),
+                address: Some(StoredAddress::new(0x2000)),
+            },
+            widths,
+        )
+        .unwrap(),
+    ];
+    let record_layout = MessageRecordLayout::PLAIN;
+    for layout in layouts {
+        let by_ref = HeaderMessage::new(record_layout, MessageFlags::CONSTANT, 0, &layout).unwrap();
+        let expected_len = by_ref.encoded_size();
+        assert_eq!(
+            expected_len,
+            record_layout.prefix_len() + layout.encoded_len()
+        );
+
+        let mut short = vec![0xa5; expected_len - 1];
+        assert_eq!(
+            by_ref.write_into(&mut short),
+            Err(FormatError::UnexpectedEof {
+                expected: expected_len,
+                available: expected_len - 1,
+            })
+        );
+        assert!(short.iter().all(|&byte| byte == 0xa5));
+
+        let mut output = vec![0x5a; expected_len + 1];
+        assert_eq!(by_ref.write_into(&mut output), Ok(expected_len));
+        assert_eq!(output[expected_len], 0x5a);
+
+        let parsed = record_layout
+            .next_message(&output[..expected_len], 0)
+            .unwrap()
+            .unwrap();
+        assert_eq!(parsed.msg_type(), MessageType::DATA_LAYOUT);
+        assert_eq!(parsed.flags(), MessageFlags::CONSTANT);
+        assert_eq!(parsed.body(), layout.to_bytes().as_slice());
+        assert_eq!(
+            read::DataLayout::decode_frame(parsed.body(), widths).unwrap(),
+            read::DataLayout::decode_frame(&layout.to_bytes(), widths).unwrap()
+        );
+
+        let by_value =
+            HeaderMessage::new(record_layout, MessageFlags::CONSTANT, 0, layout).unwrap();
+        assert_eq!(by_value.to_bytes().unwrap(), &output[..expected_len]);
+    }
+}
+
+fn failing_record(seen_len: &Cell<Option<usize>>) -> HeaderMessage<FailingBody<'_>> {
     let layout = MessageRecordLayout::from_header_flags(TRACKED);
-    layout
-        .prepare_record(MessageFlags::CONSTANT, 0x1234, FailingBody(seen_len))
-        .unwrap()
+    HeaderMessage::new(
+        layout,
+        MessageFlags::CONSTANT,
+        0x1234,
+        FailingBody(seen_len),
+    )
+    .unwrap()
 }
 
 struct FailingBody<'a>(&'a Cell<Option<usize>>);
@@ -64,6 +142,8 @@ impl Encode for FailingBody<'_> {
         Err(INJECTED_ERROR)
     }
 }
+
+impl Sealed for FailingBody<'_> {}
 
 const TRACKED: u8 = test_util::object_header::v2::HeaderFlags::TRACKS_CREATION_ORDER.0;
 const INJECTED_ERROR: FormatError = FormatError::InvalidGroupInfoVersion(u8::MAX);

@@ -8,14 +8,14 @@
 use core::num::{NonZeroU32, NonZeroUsize};
 
 use crate::convert::Narrow;
-use crate::data_layout::DataLayout;
+use crate::data_layout::{DataLayout, read};
 use crate::dataspace::{Dataspace, DataspaceType};
-use crate::datatype;
+use crate::datatype::{self, read as datatype_read};
 use crate::width::OffsetWidth;
 use crate::{Datatype, FormatError, MaxExtent};
 
 /// The chunk dimensions and byte sizes derived from dataset metadata.
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct ChunkedGeometry<'a> {
     /// The chunk dimensions in elements, one per dataspace dimension.
     pub spatial: &'a [u64],
@@ -92,8 +92,59 @@ impl<'a> ChunkedGeometry<'a> {
         dataspace: &'a Dataspace,
         layout: &'a DataLayout,
     ) -> Result<Self, FormatError> {
-        Self::parse(dataspace, layout, || {
+        let DataLayout::Chunked {
+            chunk_dimensions, ..
+        } = layout
+        else {
+            return Err(FormatError::InvalidChunkGeometry("dataset is not chunked"));
+        };
+        Self::from_chunk_dimensions(chunk_dimensions, dataspace, || {
             datatype::stored_element_size_usize(datatype, offsets)
+        })
+    }
+
+    /// Borrows chunk dimensions and computes byte sizes from decoded dataset metadata.
+    ///
+    /// Uses `datatype`'s stored element size at `offsets` and checks that `layout` is chunked
+    /// with a matching final dimension.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`FormatError::InvalidChunkGeometry`] if `layout` is not chunked, or returns the
+    /// geometry and element-size errors of [`Self::from_chunked`].
+    pub fn from_decoded(
+        offsets: OffsetWidth,
+        datatype: &datatype_read::Datatype,
+        dataspace: &'a Dataspace,
+        layout: &'a read::DataLayout,
+    ) -> Result<Self, FormatError> {
+        let chunked = layout
+            .chunked()
+            .ok_or(FormatError::InvalidChunkGeometry("dataset is not chunked"))?;
+        Self::from_chunked(offsets, datatype, dataspace, chunked)
+    }
+
+    /// Borrows chunk dimensions and computes byte sizes from a decoded chunked layout.
+    ///
+    /// Uses `datatype`'s stored element size at `offsets` and checks that `layout`'s final
+    /// dimension matches it.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`FormatError::InvalidChunkGeometry`] if `dataspace` is not simple with a
+    /// consistent nonzero rank, the chunk dimensions have the wrong rank or include zero,
+    /// `layout`'s element size differs from `datatype`'s stored size at `offsets`, or the chunk
+    /// byte count exceeds [`u64::MAX`]. Returns [`FormatError::ValueTooLargeForPlatform`] if the
+    /// element size exceeds [`usize::MAX`], and propagates [`FormatError::LengthTooLarge`] from
+    /// [`datatype_read::Datatype::element_size_at`].
+    pub fn from_chunked(
+        offsets: OffsetWidth,
+        datatype: &datatype_read::Datatype,
+        dataspace: &'a Dataspace,
+        layout: &'a read::ChunkedLayout,
+    ) -> Result<Self, FormatError> {
+        Self::from_chunk_dimensions(layout.chunk_dimensions(), dataspace, || {
+            datatype.element_size_at(offsets)?.narrow()
         })
     }
 
@@ -109,20 +160,20 @@ impl<'a> ChunkedGeometry<'a> {
         dataspace: &'a Dataspace,
         layout: &'a DataLayout,
     ) -> Result<Self, FormatError> {
-        Self::parse(dataspace, layout, || element_size.narrow())
-    }
-
-    fn parse(
-        dataspace: &'a Dataspace,
-        layout: &'a DataLayout,
-        element_size: impl FnOnce() -> Result<NonZeroUsize, FormatError>,
-    ) -> Result<Self, FormatError> {
         let DataLayout::Chunked {
             chunk_dimensions, ..
         } = layout
         else {
             return Err(FormatError::InvalidChunkGeometry("dataset is not chunked"));
         };
+        Self::from_chunk_dimensions(chunk_dimensions, dataspace, || element_size.narrow())
+    }
+
+    fn from_chunk_dimensions(
+        chunk_dimensions: &'a [u64],
+        dataspace: &'a Dataspace,
+        element_size: impl FnOnce() -> Result<NonZeroUsize, FormatError>,
+    ) -> Result<Self, FormatError> {
         let rank = dataspace.dimensions().len();
         if dataspace.space_type() != DataspaceType::Simple {
             return Err(FormatError::InvalidChunkGeometry(
@@ -177,7 +228,10 @@ mod tests {
 
     use super::*;
     use crate::VariableLengthType;
-    use crate::data_layout::{ChunkIndexLayout, ChunkedLayoutFlags};
+    use crate::address::{StoredAddress, StoredAddressExt};
+    use crate::codec::DecodeFrame;
+    use crate::data_layout::{ChunkIndexLayout, ChunkedLayoutFlags, LayoutVersion, write};
+    use crate::width::{FormatWidths, LengthWidth};
 
     #[rstest]
     #[case::fixed(None, None)]
@@ -355,5 +409,199 @@ mod tests {
             chunk_dimensions,
             index: ChunkIndexLayout::FixedArray { address: None },
         }
+    }
+
+    fn decoded_datatype(datatype: &Datatype, offsets: OffsetWidth) -> datatype_read::Datatype {
+        let bytes = datatype::serialize_datatype_with_offset_width(datatype, offsets).unwrap();
+        datatype_read::Datatype::decode_frame(&bytes, ()).unwrap()
+    }
+
+    fn decoded_chunked_layout(dimensions: &[u64], widths: FormatWidths) -> read::DataLayout {
+        let mut bytes = vec![4, 2, 0, u8::try_from(dimensions.len()).unwrap(), 8];
+        for &dimension in dimensions {
+            bytes.extend_from_slice(&dimension.to_le_bytes());
+        }
+        bytes.push(3);
+        bytes.push(10);
+        bytes.extend_from_slice(&vec![0xff; usize::from(widths.offsets.get())]);
+        read::DataLayout::decode_frame(&bytes, widths).unwrap()
+    }
+
+    #[rstest]
+    #[case::fixed(None, None)]
+    #[case::fixed_at_current(Some(vec![MaxExtent::Fixed(6), MaxExtent::Fixed(8)]), None)]
+    #[case::finite_maximum(
+        Some(vec![MaxExtent::Fixed(12), MaxExtent::Fixed(8)]),
+        Some(vec![MaxExtent::Fixed(12), MaxExtent::Fixed(8)]),
+    )]
+    #[case::unlimited(
+        Some(vec![MaxExtent::Unlimited, MaxExtent::Fixed(8)]),
+        Some(vec![MaxExtent::Unlimited, MaxExtent::Fixed(8)]),
+    )]
+    fn from_decoded_borrows_spatial_and_extensible_maximum_dimensions(
+        #[case] maximum: Option<Vec<MaxExtent>>,
+        #[case] expected: Option<Vec<MaxExtent>>,
+    ) {
+        let widths = FormatWidths {
+            offsets: OffsetWidth::Eight,
+            lengths: LengthWidth::Eight,
+        };
+        let dataspace = Dataspace::simple(vec![6, 8], maximum).unwrap();
+        let decoded_dt = decoded_datatype(&datatype(8), widths.offsets);
+        let decoded_layout = decoded_chunked_layout(&[3, 4, 8], widths);
+
+        let geometry =
+            ChunkedGeometry::from_decoded(widths.offsets, &decoded_dt, &dataspace, &decoded_layout)
+                .unwrap();
+        assert_eq!(
+            geometry,
+            ChunkedGeometry::from_chunked(
+                widths.offsets,
+                &decoded_dt,
+                &dataspace,
+                decoded_layout.chunked().unwrap(),
+            )
+            .unwrap()
+        );
+        assert_eq!(geometry.spatial, &[3, 4]);
+        assert_eq!(geometry.element_size.get(), 8);
+        assert_eq!(geometry.raw_size, 96);
+        assert_eq!(geometry.maxshape, expected.as_deref());
+        assert_eq!(
+            geometry.spatial.as_ptr(),
+            decoded_layout
+                .chunked()
+                .unwrap()
+                .chunk_dimensions()
+                .as_ptr()
+        );
+        assert_eq!(
+            geometry.maxshape.map(<[MaxExtent]>::as_ptr),
+            expected
+                .as_ref()
+                .map(|_| dataspace.max_dimensions().unwrap().as_ptr()),
+        );
+    }
+
+    #[rstest]
+    #[case::two(OffsetWidth::Two, 10)]
+    #[case::four(OffsetWidth::Four, 12)]
+    #[case::eight(OffsetWidth::Eight, 16)]
+    fn from_decoded_variable_length_geometry_uses_stored_element_width(
+        #[case] offsets: OffsetWidth,
+        #[case] stored_size: u64,
+    ) {
+        let widths = FormatWidths {
+            offsets,
+            lengths: LengthWidth::Eight,
+        };
+        let vlen = Datatype::VariableLength(VariableLengthType::sequence(datatype(1)));
+        let decoded_dt = decoded_datatype(&vlen, offsets);
+        let dataspace = dataspace();
+        let decoded_layout = decoded_chunked_layout(&[2, 4, stored_size], widths);
+
+        let geometry =
+            ChunkedGeometry::from_decoded(offsets, &decoded_dt, &dataspace, &decoded_layout)
+                .unwrap();
+        assert_eq!(geometry.element_size.get() as u64, stored_size);
+        assert_eq!(geometry.raw_size, 8 * stored_size);
+    }
+
+    #[rstest]
+    #[case::compact(
+        write::DataLayout::compact(LayoutVersion::Four, &[1, 2, 3])
+            .unwrap()
+            .to_bytes()
+    )]
+    #[case::contiguous(
+        write::DataLayout::contiguous(
+            LayoutVersion::Four,
+            Some(StoredAddress::new(0x1000)),
+            64,
+            FormatWidths {
+                offsets: OffsetWidth::Eight,
+                lengths: LengthWidth::Eight,
+            },
+        )
+        .unwrap()
+        .to_bytes()
+    )]
+    fn from_decoded_rejects_non_chunked_layouts(#[case] encoded: Vec<u8>) {
+        let widths = FormatWidths {
+            offsets: OffsetWidth::Eight,
+            lengths: LengthWidth::Eight,
+        };
+        let decoded_dt = decoded_datatype(&datatype(8), widths.offsets);
+        let decoded_layout = read::DataLayout::decode_frame(&encoded, widths).unwrap();
+        let err = ChunkedGeometry::from_decoded(
+            widths.offsets,
+            &decoded_dt,
+            &dataspace(),
+            &decoded_layout,
+        )
+        .unwrap_err();
+        assert_eq!(
+            err,
+            FormatError::InvalidChunkGeometry("dataset is not chunked")
+        );
+    }
+
+    #[rstest]
+    #[case::scalar(DataspaceType::Scalar)]
+    #[case::null(DataspaceType::Null)]
+    fn from_decoded_rejects_non_simple_dataspaces(#[case] space_type: DataspaceType) {
+        let widths = FormatWidths {
+            offsets: OffsetWidth::Eight,
+            lengths: LengthWidth::Eight,
+        };
+        let decoded_dt = decoded_datatype(&datatype(8), widths.offsets);
+        let decoded_layout = decoded_chunked_layout(&[2, 4, 8], widths);
+        let space = Dataspace::new(space_type, vec![], None).unwrap();
+        let err =
+            ChunkedGeometry::from_decoded(widths.offsets, &decoded_dt, &space, &decoded_layout)
+                .unwrap_err();
+        assert_eq!(
+            err,
+            FormatError::InvalidChunkGeometry(
+                "chunking requires a simple dataspace of nonzero rank",
+            )
+        );
+    }
+
+    #[rstest]
+    #[case::no_dimensions(vec![], 8, "chunked layout has malformed dimensions")]
+    #[case::missing_element_dimension(vec![2, 8], 8, "chunked layout has malformed dimensions")]
+    #[case::extra_dimensions(vec![2, 3, 4, 8], 8, "chunked layout has malformed dimensions")]
+    #[case::zero_dimension(vec![0, 4, 8], 8, "chunk dimensions must be nonzero")]
+    #[case::mismatched_element_size(vec![2, 4, 4], 8, "chunk element size differs from the datatype size")]
+    #[case::dimension_product_overflow(
+        vec![u64::MAX, 2, 1],
+        1,
+        "chunk logical byte size exceeds the addressable range",
+    )]
+    #[case::byte_count_overflow(
+        vec![u64::MAX / 2 + 1, 1, 2],
+        2,
+        "chunk logical byte size exceeds the addressable range",
+    )]
+    fn from_decoded_rejects_invalid_rank_dimensions_element_size_and_overflow(
+        #[case] dimensions: Vec<u64>,
+        #[case] size: u32,
+        #[case] reason: &'static str,
+    ) {
+        let widths = FormatWidths {
+            offsets: OffsetWidth::Eight,
+            lengths: LengthWidth::Eight,
+        };
+        let decoded_dt = decoded_datatype(&datatype(size), widths.offsets);
+        let decoded_layout = decoded_chunked_layout(&dimensions, widths);
+        let err = ChunkedGeometry::from_decoded(
+            widths.offsets,
+            &decoded_dt,
+            &dataspace(),
+            &decoded_layout,
+        )
+        .unwrap_err();
+        assert_eq!(err, FormatError::InvalidChunkGeometry(reason));
     }
 }

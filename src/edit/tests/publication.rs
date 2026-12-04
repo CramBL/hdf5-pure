@@ -803,7 +803,9 @@ fn open_rejection_precedes_image_construction() {
         } = crate::superblock::read(data.as_slice()).unwrap();
         let off = usize::try_from(address.get()).unwrap();
         sb.set_consistency_flags(flags).unwrap();
-        let mut bytes = hdf5_pure_format::__private::serialize_superblock(&sb).unwrap();
+        let mut bytes = hdf5_pure_format::__private::write::Superblock::new(&sb)
+            .unwrap()
+            .to_bytes();
         bytes[hdf5_pure_format::__private::HDF5_SIGNATURE.len()] = version;
         data[off..off + bytes.len()].copy_from_slice(&bytes);
         std::fs::write(path, &data).unwrap();
@@ -857,7 +859,9 @@ fn a_stale_consistency_flag_is_rejected_then_cleared_by_a_commit() {
         );
         sb.set_consistency_flags(SuperblockStatusFlags::swmr_write_marked())
             .unwrap();
-        let bytes = hdf5_pure_format::__private::serialize_superblock(&sb).unwrap();
+        let bytes = hdf5_pure_format::__private::write::Superblock::new(&sb)
+            .unwrap()
+            .to_bytes();
         data[off..off + bytes.len()].copy_from_slice(&bytes);
         std::fs::write(&path, &data).unwrap();
         assert_eq!(
@@ -890,7 +894,9 @@ fn a_stale_consistency_flag_is_rejected_then_cleared_by_a_commit() {
         sb.set_version(SuperblockVersion::Two).unwrap();
         sb.set_consistency_flags(SuperblockStatusFlags::write_marked())
             .unwrap();
-        let bytes = hdf5_pure_format::__private::serialize_superblock(&sb).unwrap();
+        let bytes = hdf5_pure_format::__private::write::Superblock::new(&sb)
+            .unwrap()
+            .to_bytes();
         data[off..off + bytes.len()].copy_from_slice(&bytes);
         std::fs::write(&path, &data).unwrap();
     }

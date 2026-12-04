@@ -2,9 +2,10 @@ use hdf5_pure_core::__private::{BaseAddressExt, FileRange, FileRegion, StoredAdd
 use hdf5_pure_core::PhysicalAddress;
 use hdf5_pure_core::{BaseAddress, FormatError, StoredAddress};
 use hdf5_pure_format::__private::{
-    ChunkIndexLayout, DataLayout, ExtensibleArrayCreationParameters, ExtensibleArrayHeaderLocator,
-    ExtensibleArrayHeaderWithoutIndexBlock, ExtensibleArrayInitialization, ExtensibleArrayPlan,
-    FormatWidths, IndexSlots, LengthWidth, OffsetWidth, SlotOccupancy,
+    ChunkIndexLayout, DataLayout, Encode, ExtensibleArrayCreationParameters,
+    ExtensibleArrayHeaderLocator, ExtensibleArrayHeaderWithoutIndexBlock,
+    ExtensibleArrayInitialization, ExtensibleArrayPlan, FormatWidths, IndexSlots, LengthWidth,
+    OffsetWidth, SlotOccupancy,
 };
 use rstest::rstest;
 use test_util::data_layout;
@@ -40,11 +41,18 @@ fn standalone_header_encodes_absent_index_storage(
     let expected = fixture.build();
     let length = fixture.encoded_len();
     assert_eq!(header.encoded_size(), length);
+    assert_eq!(Encode::encoded_len(&header), length);
     let mut output = vec![0xa5; 1 + length + suffix];
     assert_eq!(header.write_into(&mut output[1..]).unwrap(), length);
     let mut guarded = vec![0xa5; output.len()];
     guarded[1..1 + length].copy_from_slice(&expected);
     assert_eq!(output, guarded);
+    let mut trait_output = vec![0xa5; 1 + length + suffix];
+    assert_eq!(
+        Encode::encode_into(&header, &mut trait_output[1..]).unwrap(),
+        length
+    );
+    assert_eq!(trait_output, guarded);
 
     let body = &output[1..1 + length];
     let statistics_start = extensible_array::PREFIX_LEN;
@@ -101,6 +109,16 @@ fn standalone_header_rejects_short_destinations_without_writing(
             header
                 .write_into(&mut output[1..1 + available])
                 .unwrap_err(),
+            FormatError::UnexpectedEof {
+                expected,
+                available
+            },
+        );
+        assert_eq!(output, vec![0xa5; expected + 2]);
+        assert_eq!(
+            FormatError::from(
+                Encode::encode_into(&header, &mut output[1..1 + available]).unwrap_err()
+            ),
             FormatError::UnexpectedEof {
                 expected,
                 available
@@ -323,7 +341,9 @@ fn undefined_layout_index_retains_nondefault_creation_geometry(#[case] dimension
         index,
         chunk_dimensions,
         ..
-    } = DataLayout::parse(&bytes, 4, 8).unwrap()
+    } = DataLayout::decode_frame(&bytes, FormatWidths::from_sizes(4, 8).unwrap())
+        .unwrap()
+        .into_layout()
     else {
         panic!("expected chunked layout");
     };

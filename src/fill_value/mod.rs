@@ -9,6 +9,7 @@ use alloc::vec::Vec;
 use core::num::NonZeroUsize;
 
 use hdf5_pure_core::FillTime;
+use hdf5_pure_format::__private::DecodePrefix;
 pub(crate) use hdf5_pure_format::__private::FillValueMessage;
 pub(crate) use hdf5_pure_format::__private::FillValueView;
 
@@ -187,8 +188,8 @@ impl PaddingFill {
     /// takes for reads — with the write-time question asked first, since a
     /// value the file says is never written is not written here either.
     pub(crate) fn from_message(msg_type: MessageType, body: &[u8]) -> Self {
-        match FillValueView::parse(msg_type, body) {
-            Ok(view) => Self::from_view(&view),
+        match FillValueView::decode_prefix(body, msg_type) {
+            Ok(parsed) => Self::from_view(parsed.value()),
             Err(_) => Self::Unknown,
         }
     }
@@ -213,19 +214,6 @@ impl PaddingFill {
             Self::Unknown => FillPattern::UNKNOWN,
         }
     }
-}
-
-/// Writes the fill time policy and any fill bytes as a version 3 message.
-///
-/// # Errors
-///
-/// Returns [`FormatError::LengthTooLarge`] if the fill value length exceeds [`u32::MAX`].
-pub(crate) fn serialize_fill_value_message_v3(
-    fill_time: FillTime,
-    fill: Option<&[u8]>,
-) -> Result<Vec<u8>, FormatError> {
-    hdf5_pure_format::__private::serialize_fill_value_message_v3(fill_time, fill)
-        .map_err(FormatError::from)
 }
 
 #[cfg(test)]

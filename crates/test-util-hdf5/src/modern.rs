@@ -50,6 +50,7 @@ use hdf5_pure_format::__private::LinkInfoMessage;
 use hdf5_pure_format::__private::LinkMessage;
 use hdf5_pure_format::__private::LinkTarget;
 use hdf5_pure_format::__private::ObjectHeader;
+use hdf5_pure_format::__private::ObjectHeaderVersion;
 use test_util::modern::Fixture;
 
 /// Checks the hierarchy, dataset metadata, byte order, and values of a group fixture.
@@ -125,7 +126,7 @@ pub fn assert_representation(file: &File, bytes: &[u8], fixture: Fixture) {
             widths,
         )
         .unwrap();
-        assert_eq!(header.version, OBJECT_HEADER_VERSION);
+        assert_eq!(header.version, ObjectHeaderVersion::Two);
         assert!(
             !header
                 .messages
@@ -133,13 +134,15 @@ pub fn assert_representation(file: &File, bytes: &[u8], fixture: Fixture) {
                 .any(|message| message.msg_type == MessageType::SYMBOL_TABLE)
         );
         let infos: Vec<_> = header
-            .messages
-            .iter()
-            .filter(|message| message.msg_type == MessageType::LINK_INFO)
+            .message_bodies()
+            .filter(|(message, _)| message.msg_type == MessageType::LINK_INFO)
             .collect();
         assert_eq!(infos.len(), 1);
-        let info =
-            LinkInfoMessage::parse_with_offset_width(&infos[0].data, widths.offsets).unwrap();
+        let info = infos[0]
+            .1
+            .decode::<LinkInfoMessage>(widths.offsets)
+            .unwrap()
+            .into_value();
         let links: Vec<_> = header
             .messages
             .iter()
@@ -165,15 +168,14 @@ pub fn assert_representation(file: &File, bytes: &[u8], fixture: Fixture) {
             }
             Fixture::ManyLinks => {
                 assert!(links.is_empty());
-                let heap = FractalHeapHeader::parse(
+                let heap = FractalHeapHeader::parse_at(
                     bytes,
                     usize::try_from(info.fractal_heap_address().unwrap().get()).unwrap(),
-                    widths.offsets.get(),
-                    widths.lengths.get(),
+                    widths,
                 )
                 .unwrap();
                 assert_eq!(heap.managed_objects_count, 20);
-                let index = BTreeV2Header::parse_with_widths(
+                let index = BTreeV2Header::parse_at(
                     bytes,
                     usize::try_from(info.btree_name_index_address().unwrap().get()).unwrap(),
                     widths,
@@ -326,6 +328,3 @@ fn dataset_names() -> Vec<String> {
 // index type and its four-byte hash followed by a seven-byte heap ID.
 const LINK_NAME_INDEX: u8 = 5;
 const LINK_RECORD_SIZE: u16 = 11;
-
-// Section `subsubsec_fmt4_dataobject_hdr_prefix_two`, version 4.0.
-const OBJECT_HEADER_VERSION: u8 = 2;

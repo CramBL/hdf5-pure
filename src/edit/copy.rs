@@ -4,9 +4,12 @@ use core::num::NonZeroU32;
 
 use hdf5_pure_core::{AddressRange, PhysicalAddress};
 use hdf5_pure_format::__private::ChunkedGeometry;
-use hdf5_pure_format::__private::DecodedDatatype;
+use hdf5_pure_format::__private::DataLayoutBody;
+use hdf5_pure_format::__private::DataLayoutInspection;
 use hdf5_pure_format::__private::OwnedLink;
 use hdf5_pure_format::__private::OwnedLinkTarget;
+use hdf5_pure_format::__private::read;
+use hdf5_pure_format::__private::{AttributeContext, DecodePrefix};
 use hdf5_pure_space::__private::AllocationClass;
 
 use crate::access_mode::AccessMode;
@@ -171,10 +174,11 @@ impl WriteEngine {
         let mut p = 0;
         while let Some((msg_type, body, body_end)) = region.next_message(p)? {
             if msg_type == MessageType::ATTRIBUTE_INFO {
-                let ai = crate::attribute_info::AttributeInfoMessage::parse_with_offset_width(
+                let ai = crate::attribute_info::AttributeInfoMessage::decode_prefix(
                     &region[body..body_end],
                     widths.offsets,
-                )?;
+                )?
+                .into_value();
                 if ai.fractal_heap_address().is_some() {
                     dense = true;
                 }
@@ -220,10 +224,9 @@ impl WriteEngine {
                 }
                 MessageType::LINK_INFO => {
                     has_link_info = true;
-                    let info = LinkInfoMessage::parse_with_offset_width(
-                        &region[body..body_end],
-                        widths.offsets,
-                    )?;
+                    let info =
+                        LinkInfoMessage::decode_prefix(&region[body..body_end], widths.offsets)?
+                            .into_value();
                     if info.fractal_heap_address().is_some() {
                         return Err(Error::EditUnsupported(
                             "a group uses dense (fractal-heap) link storage (not supported in place yet)",
@@ -280,8 +283,9 @@ impl WriteEngine {
                     dense_attrs,
                 }),
                 1 => {
-                    let layout =
-                        DataLayout::parse_with_widths(&kept[lbody..lbody + lsize], widths)?;
+                    let layout = DataLayout::decode_prefix(&kept[lbody..lbody + lsize], widths)?
+                        .into_value()
+                        .into_layout();
                     let DataLayout::Contiguous {
                         address,
                         size: data_size,
@@ -448,32 +452,40 @@ impl CopyTree {
                 .next_message(region, position)
                 .map_err(super::object_header::record_error)?
             {
-                match record.msg_type {
+                match record.msg_type() {
                     MessageType::DATATYPE => {
                         let resolved;
-                        let encoded = if record.flags.is_shared() {
-                            resolved = resolver.resolve(record.body, MessageType::DATATYPE)?;
-                            resolved.as_slice()
+                        let body = if record.flags().is_shared() {
+                            resolved = resolver.resolve_body(
+                                record.body_with_origin(),
+                                region.widths(),
+                                MessageType::DATATYPE,
+                            )?;
+                            resolved.as_body()
                         } else {
-                            record.body
+                            record.body_with_origin()
                         };
-                        let datatype = DecodedDatatype::from_record(encoded)?.into_datatype();
+                        let datatype = body
+                            .decode::<read::Datatype>(())?
+                            .into_value()
+                            .into_datatype();
                         target.with_datatypes([&datatype])?;
                     }
                     MessageType::ATTRIBUTE => {
-                        if record.flags.is_shared() {
+                        if record.flags().is_shared() {
                             return Err(FormatError::UnsupportedSohmReference.into());
                         }
                         let datatype =
                             crate::attribute::AttributeMessage::parse_datatype_resolving(
-                                record.body,
+                                record.body(),
+                                region.widths(),
                                 &resolver,
                             )?;
-                        target.with_datatypes([&datatype])?;
+                        target.with_datatypes([datatype.value()])?;
                     }
                     _ => {}
                 }
-                position = record.body_range.end;
+                position = record.body_range().end;
             }
             for attribute in node.dense_attrs().attrs() {
                 target.with_datatypes([&attribute.datatype])?;
@@ -770,7 +782,7 @@ impl CopyNode {
                         chunks: chunk_bytes,
                     },
                 )?;
-                dataset::replace_layout_message(self.region(), &layout)?
+                dataset::replace_layout_message(self.region(), layout.as_prepared())?
             }
             Self::Group { links, .. } => {
                 let mut region = self.region().clone();
@@ -856,30 +868,33 @@ impl CopyNode {
         let mut element_dt: Option<Datatype> = None;
         let mut compact: Option<Vec<u8>> = None;
         let mut p = 0;
-        while let Some((msg_type, body, body_end)) = region.next_message(p)? {
-            // The parsed record has a complete prefix, including the flags byte.
-            let shared = MessageFlags::new(region[p + 3]).is_shared();
-            match msg_type {
+        while let Some(record) = region.next_record(p)? {
+            let shared = record.flags().is_shared();
+            match record.msg_type() {
                 MessageType::DATATYPE => {
                     // Resolve a committed datatype before parsing its encoding.
                     let committed;
-                    let encoded = if shared {
+                    let body = if shared {
                         committed = resolver
-                            .resolve(&region[body..body_end], MessageType::DATATYPE)
+                            .resolve_body(record.body_with_origin(), widths, MessageType::DATATYPE)
                             .map_err(|source| Error::CopyScreenUnreadable {
                                 message: MessageType::DATATYPE,
                                 source,
                             })?;
-                        &committed[..]
+                        committed.as_body()
                     } else {
-                        &region[body..body_end]
+                        record.body_with_origin()
                     };
-                    let dt = DecodedDatatype::from_record(encoded)?.into_datatype();
+                    let dt = body
+                        .decode::<read::Datatype>(())?
+                        .into_value()
+                        .into_datatype();
                     element_dt = Some(dt);
                 }
                 MessageType::DATA_LAYOUT => {
-                    if let Ok(DataLayout::Compact { data }) =
-                        DataLayout::parse_with_widths(&region[body..body_end], widths)
+                    if let Ok(DataLayoutBody::Complete(decoded)) =
+                        DataLayout::inspect_body(record.body_with_origin(), widths)
+                        && let DataLayout::Compact { data } = decoded.into_value().into_layout()
                     {
                         compact = Some(data);
                     }
@@ -894,10 +909,9 @@ impl CopyNode {
                         ));
                     }
                     // Resolve the attribute's shared datatype and dataspace fields before screening.
-                    let attr = crate::attribute::AttributeMessage::parse_resolving_with_widths(
-                        &region[body..body_end],
-                        widths,
-                        resolver,
+                    let attr = crate::attribute::decode_attribute(
+                        record.body_with_origin(),
+                        AttributeContext::new(widths, resolver),
                     )
                     .map_err(|source| Error::CopyScreenUnreadable {
                         message: MessageType::ATTRIBUTE,
@@ -907,7 +921,7 @@ impl CopyNode {
                 }
                 _ => {}
             }
-            p = body_end;
+            p = record.body_range().end;
         }
 
         match self {
@@ -1353,9 +1367,14 @@ fn parse_chunked_header(
     let (ds_b, ds_e) =
         dataspace.ok_or(Error::EditUnsupported("dataset header has no dataspace"))?;
     let (lb, le) = layout.ok_or(Error::EditUnsupported("dataset header has no data layout"))?;
-    let dt = DecodedDatatype::from_record(&region[dt_b..dt_e])?.into_datatype();
+    let dt = read::Datatype::from_record(&region[dt_b..dt_e])?.into_datatype();
     let ds = Dataspace::from_record(&region[ds_b..ds_e], widths.lengths)?;
-    let dl = DataLayout::parse_with_widths(&region[lb..le], widths)?;
+    let dl = match DataLayout::inspect_prefix(&region[lb..le], widths)? {
+        DataLayoutInspection::Complete(parsed) => parsed.into_value().into_layout(),
+        DataLayoutInspection::VirtualHeader(_) => {
+            return Err(Error::EditUnsupported("dataset is not chunked"));
+        }
+    };
     if !matches!(dl, DataLayout::Chunked { .. }) {
         return Err(Error::EditUnsupported("dataset is not chunked"));
     }
@@ -1407,31 +1426,39 @@ fn require_copy_reference_widths(
         .next_message(region, position)
         .map_err(super::object_header::record_error)?
     {
-        match record.msg_type {
+        match record.msg_type() {
             MessageType::DATATYPE => {
                 let resolved;
-                let encoded = if record.flags.is_shared() {
-                    resolved = resolver.resolve(record.body, MessageType::DATATYPE)?;
-                    resolved.as_slice()
+                let body = if record.flags().is_shared() {
+                    resolved = resolver.resolve_body(
+                        record.body_with_origin(),
+                        widths,
+                        MessageType::DATATYPE,
+                    )?;
+                    resolved.as_body()
                 } else {
-                    record.body
+                    record.body_with_origin()
                 };
-                let datatype = DecodedDatatype::from_record(encoded)?.into_datatype();
+                let datatype = body
+                    .decode::<read::Datatype>(())?
+                    .into_value()
+                    .into_datatype();
                 file_writer::require_reference_width(widths, &datatype)?;
             }
             MessageType::ATTRIBUTE => {
-                if record.flags.is_shared() {
+                if record.flags().is_shared() {
                     return Err(FormatError::UnsupportedSohmReference.into());
                 }
                 let datatype = crate::attribute::AttributeMessage::parse_datatype_resolving(
-                    record.body,
+                    record.body(),
+                    widths,
                     &resolver,
                 )?;
-                file_writer::require_reference_width(widths, &datatype)?;
+                file_writer::require_reference_width(widths, datatype.value())?;
             }
             _ => {}
         }
-        position = record.body_range.end;
+        position = record.body_range().end;
     }
     Ok(())
 }
@@ -1486,7 +1513,7 @@ pub(super) fn reject_foreign_addresses(region: &OhRegion) -> Result<(), Error> {
         }
         match msg_type {
             MessageType::DATATYPE => {
-                let dt = DecodedDatatype::from_record(&region[body..body_end])?.into_datatype();
+                let dt = read::Datatype::from_record(&region[body..body_end])?.into_datatype();
                 if datatype::datatype_holds_file_address(&dt) {
                     return Err(Error::EditUnsupported(
                         "variable-length or reference datasets cannot be copied to another file yet",
@@ -1500,10 +1527,12 @@ pub(super) fn reject_foreign_addresses(region: &OhRegion) -> Result<(), Error> {
                         "an attribute with a committed (shared) datatype cannot be copied to another file yet",
                     ));
                 }
-                let attr = crate::attribute::AttributeMessage::parse_with_widths(
+                let attr = read::Attribute::decode_prefix(
                     &region[body..body_end],
-                    region.widths(),
-                )?;
+                    AttributeContext::without_resolver(region.widths()),
+                )?
+                .into_value()
+                .into_message();
                 if datatype::datatype_holds_file_address(&attr.datatype) {
                     return Err(Error::EditUnsupported(
                         "variable-length or reference attributes cannot be copied to another file yet",

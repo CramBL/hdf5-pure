@@ -7,9 +7,9 @@ use hdf5_pure_format::__private::BTreeV2Header;
 use hdf5_pure_format::__private::GROUP_HEAP_MAX_MANAGED_OBJECT;
 use hdf5_pure_format::__private::GroupLinkStorage;
 use hdf5_pure_format::__private::LinkInfoMessage;
-use hdf5_pure_format::__private::ObjectHeaderPrefix;
 use hdf5_pure_format::__private::OffsetWidth;
 use hdf5_pure_format::__private::OwnedLinkTarget;
+use hdf5_pure_format::__private::ParsedObjectHeaderPrefix;
 use rstest::rstest;
 use test_util_hdf5::creation_order;
 use test_util_hdf5::creation_order::Indexing;
@@ -405,18 +405,20 @@ fn tracked_multilevel_indexes_preserve_symbolic_links_and_creation_order(
     );
     let bytes = std::fs::read(&path).unwrap();
     let info = after.links.info();
-    let name_index = BTreeV2Header::parse(
+    let name_index = BTreeV2Header::parse_at(
         &bytes,
         512 + usize::try_from(info.btree_name_index_address().unwrap().get()).unwrap(),
-        8,
-        8,
+        crate::file_writer::WIDTHS,
     )
     .unwrap();
     assert!(name_index.depth >= 2, "{name_index:?}");
     if let Some(address) = info.creation_order_index().defined_address() {
-        let index =
-            BTreeV2Header::parse(&bytes, 512 + usize::try_from(address.get()).unwrap(), 8, 8)
-                .unwrap();
+        let index = BTreeV2Header::parse_at(
+            &bytes,
+            512 + usize::try_from(address.get()).unwrap(),
+            crate::file_writer::WIDTHS,
+        )
+        .unwrap();
         assert_eq!(index.tree_type, BTREE_V2_LINK_CREATION_ORDER);
         assert!(index.depth > 0, "{index:?}");
         assert_eq!(index.total_records, 2000);
@@ -435,27 +437,30 @@ fn exhausted_dense_creation_counters_reject_the_batch_before_writing(
     let inspection = group_inspection::inspect_group_links(&path, "/", source_only).unwrap();
     let mut bytes = std::fs::read(&path).unwrap();
     let root = 512 + usize::try_from(inspection.object_header_address.get()).unwrap();
-    let prefix = ObjectHeaderPrefix::parse(&bytes[root..]).unwrap();
-    let end = root + prefix.len + usize::try_from(prefix.chunk0_size).unwrap();
-    let mut pos = root + prefix.len;
+    let prefix = ParsedObjectHeaderPrefix::parse_prefix(&bytes[root..]).unwrap();
+    let end = root + prefix.consumed() + usize::try_from(prefix.chunk0_size()).unwrap();
+    let mut pos = root + prefix.consumed();
     let mut replaced = false;
     while let Some(record) = prefix
-        .prefix
+        .prefix()
         .layout
         .next_message(&bytes[..end], pos)
         .unwrap()
     {
-        if record.msg_type == MessageType::LINK_INFO {
-            let mut info =
-                LinkInfoMessage::parse_with_offset_width(record.body, OffsetWidth::Eight).unwrap();
+        if record.msg_type() == MessageType::LINK_INFO {
+            let mut info = record
+                .body_with_origin()
+                .decode::<LinkInfoMessage>(OffsetWidth::Eight)
+                .unwrap()
+                .into_value();
             info.set_max_creation_order(Some(u64::try_from(i64::MAX).unwrap()));
             let serialized = info.to_bytes();
-            let range = record.body_range;
+            let range = record.body_range();
             bytes[range].copy_from_slice(&serialized);
             replaced = true;
             break;
         }
-        pos = record.body_range.end;
+        pos = record.body_range().end;
     }
     assert!(replaced);
     test_util::checksum::restamp(&mut bytes, root, end + test_util::checksum::CHECKSUM - root);

@@ -163,9 +163,9 @@ fn fresh_page_placement_and_root_publication_preserve_old_allocations(
     engine.finalize_persist().unwrap();
     let operations = disk_log::take();
     let superblock_len =
-        hdf5_pure_format::__private::serialize_superblock(engine.context.superblock())
+        hdf5_pure_format::__private::write::Superblock::new(engine.context.superblock())
             .unwrap()
-            .len();
+            .encoded_size();
     assert_publication_prefixes(&original, &operations, userblock, superblock_len);
     drop(engine);
 
@@ -384,9 +384,9 @@ fn staged_commits_preserve_preexisting_bytes_outside_the_superblock(
     engine.finalize_persist().unwrap();
     let operations = disk_log::take();
     let superblock_len =
-        hdf5_pure_format::__private::serialize_superblock(engine.context.superblock())
+        hdf5_pure_format::__private::write::Superblock::new(engine.context.superblock())
             .unwrap()
-            .len();
+            .encoded_size();
     let owned = engine.storage_snapshot();
     let boundary = original.len() as u64 - userblock;
     let raw_pages = owned
@@ -721,7 +721,9 @@ fn publication_write_errors_require_verified_session_bytes(
     control.stage_page_edits();
     control.commit().unwrap();
     let expected =
-        hdf5_pure_format::__private::serialize_superblock(control.context.superblock()).unwrap();
+        hdf5_pure_format::__private::write::Superblock::new(control.context.superblock())
+            .unwrap()
+            .to_bytes();
     drop(control);
     let barriers = Arc::new(Mutex::new(Vec::new()));
     let mut engine = WriteEngine::open_with_page_failure(
@@ -1071,9 +1073,9 @@ impl WriteEngine {
         write_boundary: u64,
         failure: Failure,
     ) {
-        let sb_len = hdf5_pure_format::__private::serialize_superblock(self.context.superblock())
+        let sb_len = hdf5_pure_format::__private::write::Superblock::new(self.context.superblock())
             .unwrap()
-            .len();
+            .encoded_size();
         let accepted = self
             .image
             .read_exact_at(self.context.signature().get(), sb_len)
@@ -1134,9 +1136,9 @@ fn assert_interrupted_reopen(path: &Path, interrupted: &[u8], sync: SyncPolicy, 
     stage_byte_dataset(&mut engine, "reopened", 23);
     disk_log::start();
     engine.commit().unwrap();
-    let sb_len = hdf5_pure_format::__private::serialize_superblock(engine.context.superblock())
+    let sb_len = hdf5_pure_format::__private::write::Superblock::new(engine.context.superblock())
         .unwrap()
-        .len();
+        .encoded_size();
     for operation in disk_log::take() {
         match operation {
             DiskOp::Write { offset, .. } => {
@@ -1269,7 +1271,9 @@ fn invalid_page_eoa_is_rejected_before_mutation(#[case] eoa: u64) {
         u64::try_from(header_at + size_at + width + message_size + CHECKSUM).unwrap();
     let mut sb = superblock::read(bytes.as_slice()).unwrap().superblock;
     sb.eof_address = eoa;
-    let encoded = hdf5_pure_format::__private::serialize_superblock(&sb).unwrap();
+    let encoded = hdf5_pure_format::__private::write::Superblock::new(&sb)
+        .unwrap()
+        .to_bytes();
     bytes[..encoded.len()].copy_from_slice(&encoded);
     fs::write(&path, &bytes).unwrap();
     let error = File::open_rw(&path).unwrap_err();

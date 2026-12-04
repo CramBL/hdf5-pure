@@ -7,8 +7,10 @@ use super::placement;
 use crate::address::{DecodedStoredAddress, StoredAddress};
 use crate::bytes::UnexpectedEof;
 use crate::checksum;
-use crate::chunk_record::{self, ArrayClient, ElementEncoding, IndexSlots, InvalidElementEncoding};
-use crate::codec::Encode;
+use crate::chunk_record::{
+    self, ArrayClient, ChunkElement, ChunkElementEncoding, IndexSlots, InvalidElementEncoding,
+};
+use crate::codec::{Encode, Sealed};
 use crate::convert::Narrow;
 use crate::error::FormatError;
 use crate::extensible_array::geometry::{self, DataBlock, Layout, SuperBlock};
@@ -48,11 +50,15 @@ impl ExtensibleArrayBlockWriter {
         owner: StoredAddress,
     ) -> Result<Self, FormatError> {
         let encoding =
-            ElementEncoding::new(offsets, client, element_size).map_err(|error| match error {
-                InvalidElementEncoding::Client(client) => {
-                    FormatError::InvalidExtensibleArrayClient(client)
+            ChunkElementEncoding::from_header(offsets, client, element_size).map_err(|error| {
+                match error {
+                    InvalidElementEncoding::Client(client) => {
+                        FormatError::InvalidExtensibleArrayClient(client)
+                    }
+                    InvalidElementEncoding::EntrySize => {
+                        FormatError::InvalidExtensibleArrayGeometry
+                    }
                 }
-                InvalidElementEncoding::EntrySize => FormatError::InvalidExtensibleArrayGeometry,
             })?;
         if element_size != encoding.stride().get()
             || matches!(
@@ -105,13 +111,13 @@ impl ExtensibleArrayBlockWriter {
     ///     4,
     ///     StoredAddress::new(1_024),
     /// )?;
-    /// let block = writer.prepare_secondary_block(0, None, None)?;
+    /// let block = writer.secondary_block(0, None, None)?;
     /// let mut bytes = vec![0; block.encoded_size()];
     /// assert_eq!(block.write_into(&mut bytes)?, bytes.len());
     /// assert_eq!(&bytes[..4], b"EASB");
     /// # Ok::<(), hdf5_pure_core::FormatError>(())
     /// ```
-    pub fn prepare_secondary_block<'a>(
+    pub fn secondary_block<'a>(
         self,
         index: u32,
         bitmap: Option<&'a [u8]>,
@@ -187,13 +193,13 @@ impl ExtensibleArrayBlockWriter {
     ///     StoredAddress::new(1_024),
     /// )?;
     /// let slots = IndexSlots::dense(&[]);
-    /// let block = writer.prepare_data_block(0, &slots)?;
+    /// let block = writer.data_block(0, &slots)?;
     /// let mut bytes = vec![0; block.encoded_size()];
     /// assert_eq!(block.write_into(&mut bytes)?, bytes.len());
     /// assert_eq!(&bytes[..4], b"EADB");
     /// # Ok::<(), hdf5_pure_core::FormatError>(())
     /// ```
-    pub fn prepare_data_block<'a>(
+    pub fn data_block<'a>(
         self,
         offset: u64,
         slots: &'a IndexSlots<'a>,
@@ -370,10 +376,11 @@ impl ExtensibleArrayBlockWriter {
     }
 }
 
-/// A complete version 0 index, secondary, or data block prepared for encoding.
+/// A complete version 0 index, secondary, or data block prepared for bounded encoding.
 ///
-/// Borrows any chunk records, child addresses, and bitmap bytes from preparation. A paged data
-/// block includes its prefix and all pages. The caller provides storage for the encoding.
+/// Callers encode it into supplied storage through [`Encode`] or [`Self::write_into`]. Borrows
+/// any chunk records, child addresses, and bitmap bytes from preparation. A paged data block
+/// includes its prefix and all pages.
 pub struct ExtensibleArrayBlockEncoding<'a> {
     writer: ExtensibleArrayBlockWriter,
     length: usize,
@@ -492,15 +499,27 @@ impl<'a> ExtensibleArrayBlockEncoding<'a> {
 impl Encode for ExtensibleArrayBlockEncoding<'_> {
     type Error = UnexpectedEof;
 
+    /// Returns the exact encoded length of the block in bytes, including every checksum.
     fn encoded_len(&self) -> usize {
         self.length
     }
 
+    /// Writes the complete block and its checksums at the start of `output`, returning the
+    /// byte count.
+    ///
+    /// Writes checksums regardless of the `checksum` feature and preserves any output suffix.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`UnexpectedEof`] if `output` is shorter than [`Self::encoded_len`], leaving
+    /// `output` unchanged.
     fn encode_into(&self, output: &mut [u8]) -> Result<usize, Self::Error> {
         self.write_block(destination(output, self.length)?);
         Ok(self.length)
     }
 }
+
+impl Sealed for ExtensibleArrayBlockEncoding<'_> {}
 
 /// A data block page with borrowed chunk records and a checked encoded size.
 #[derive(Clone, Copy)]
@@ -549,6 +568,8 @@ impl Encode for ExtensibleArrayPageEncoding<'_> {
     }
 }
 
+impl Sealed for ExtensibleArrayPageEncoding<'_> {}
+
 enum Body<'a> {
     Data {
         offset: u64,
@@ -590,18 +611,20 @@ impl<'a> Pages<'a> {
 #[derive(Clone, Copy)]
 struct Elements<'a> {
     slots: &'a IndexSlots<'a>,
-    encoding: ElementEncoding,
+    encoding: ChunkElementEncoding,
     first: u64,
 }
 
 impl Elements<'_> {
     fn write(self, output: &mut [u8]) {
-        let stride = usize::from(self.encoding.stride().get());
+        let stride = self.encoding.element_size();
         for (element, slot) in output.chunks_exact_mut(stride).zip(self.first..) {
             let record = usize::try_from(slot)
                 .ok()
-                .and_then(|slot| self.slots.at(slot));
-            self.encoding.write_element(element, record);
+                .and_then(|slot| self.slots.at(slot))
+                .copied();
+            self.encoding
+                .write_checked_element(element, ChunkElement::from_record(record));
         }
     }
 }
@@ -904,7 +927,7 @@ mod tests {
         .unwrap();
         let children = [Some(addresses[3]), None];
         let block = writer
-            .prepare_secondary_block(1, Some(&[0x40, 0]), Some(&children))
+            .secondary_block(1, Some(&[0x40, 0]), Some(&children))
             .unwrap();
         assert_encoding(
             &block,
@@ -912,7 +935,7 @@ mod tests {
             |output| block.write_into(output),
             &secondary_bytes,
         );
-        let block = writer.prepare_data_block(7, &slots).unwrap();
+        let block = writer.data_block(7, &slots).unwrap();
         assert_encoding(
             &block,
             block.encoded_size(),
@@ -973,7 +996,7 @@ mod tests {
         #[case] supplied_bitmap: Option<&[u8]>,
     ) {
         let block = filtered_writer()
-            .prepare_secondary_block(index, supplied_bitmap, None)
+            .secondary_block(index, supplied_bitmap, None)
             .unwrap();
         let client = fixture::Client::Filtered(fixture::Width::Two);
         let expected = fixture_block(SECONDARY_SIGNATURE, client, 128, 2, Some(offset), |bytes| {
@@ -1011,10 +1034,7 @@ mod tests {
             },
         ];
         let slots = IndexSlots::new(&records, &[9, 12], 13).unwrap();
-        assert_eq!(
-            filtered_writer().prepare_data_block(7, &slots).err(),
-            Some(error)
-        );
+        assert_eq!(filtered_writer().data_block(7, &slots).err(), Some(error));
     }
 
     #[rstest]
@@ -1030,7 +1050,7 @@ mod tests {
     ) {
         assert_eq!(
             filtered_writer()
-                .prepare_secondary_block(1, bitmap, addresses)
+                .secondary_block(1, bitmap, addresses)
                 .err(),
             Some(error)
         );
@@ -1043,7 +1063,7 @@ mod tests {
             .copy_from_slice(&[Some(StoredAddress::new(512)), Some(StoredAddress::new(768))]);
         assert_eq!(
             filtered_writer()
-                .prepare_secondary_block(6, None, Some(&children))
+                .secondary_block(6, None, Some(&children))
                 .err(),
             Some(FormatError::ValueTooLargeForRepresentation {
                 value: 271,
@@ -1065,9 +1085,7 @@ mod tests {
         .unwrap();
         let children = [Some(StoredAddress::new(65_534)), None];
         assert_eq!(
-            writer
-                .prepare_secondary_block(1, None, Some(&children))
-                .err(),
+            writer.secondary_block(1, None, Some(&children)).err(),
             Some(FormatError::AddressTooLarge {
                 address: 65_563,
                 offset_size: 2,

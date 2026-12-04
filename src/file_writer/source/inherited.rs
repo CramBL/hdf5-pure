@@ -4,6 +4,7 @@ use std::collections::BTreeSet;
 
 use hdf5_pure_format::__private::DenseAttrCreationOrder;
 use hdf5_pure_format::__private::ObjectHeaderPrefix;
+use hdf5_pure_format::__private::TypedBody;
 
 use crate::attribute::{AttributeMessage, StoredAttribute};
 use crate::attribute_info::AttributeInfoMessage;
@@ -46,10 +47,12 @@ impl AttributeReconstruction {
         let prefix = header.prefix.unwrap_or(ObjectHeaderPrefix::PLAIN);
         let policy = AttributePolicy::from_prefix(prefix.attribute_phase_change)?;
         let info = header
-            .messages
-            .iter()
-            .find(|message| message.msg_type == MessageType::ATTRIBUTE_INFO)
-            .map(|message| AttributeInfoMessage::parse_with_offset_width(&message.data, width))
+            .message_bodies()
+            .find(|(message, _)| message.msg_type == MessageType::ATTRIBUTE_INFO)
+            .map(|(_, body)| {
+                body.decode::<AttributeInfoMessage>(width)
+                    .map(TypedBody::into_value)
+            })
             .transpose()?;
         if (prefix.layout.indexes_creation_order() && !prefix.layout.tracks_creation_order())
             || info.as_ref().is_some_and(|info| {
@@ -274,7 +277,10 @@ mod tests {
                 writer
                     .append_raw_record(
                         MessageType::ATTRIBUTE,
-                        &message.serialize(OffsetWidth::Eight, 8).unwrap(),
+                        &message
+                            .prepare(crate::file_writer::WIDTHS)
+                            .unwrap()
+                            .to_bytes(),
                         MessageFlags::NONE,
                         index,
                     )

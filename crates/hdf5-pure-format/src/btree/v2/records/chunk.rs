@@ -1,12 +1,12 @@
 use alloc::vec::Vec;
 use core::num::NonZeroU64;
 
+use crate::address::DecodedStoredAddress;
 use crate::address::StoredAddress;
-use crate::address::StoredAddressExt;
 use crate::btree::v2::BTreeV2Record;
-use crate::btree::v2::integer;
 use crate::bytes;
-use crate::chunk_record;
+use crate::chunk_record::ChunkElementEncoding;
+use crate::codec::{self, DecodeFrame, DecodePrefix, Parsed, Sealed};
 use crate::data_layout::LayoutVersion;
 use crate::error::FormatError;
 use crate::width::OffsetWidth;
@@ -56,8 +56,10 @@ impl BTreeV2ChunkRecordContext {
         }
 
         let stored_size_width = if tree_type == BTREE_V2_FILTERED_CHUNK {
-            chunk_record::chunk_element_encoding(fixed_chunk_size.get(), offset_width, true)
-                .chunk_size_bytes
+            usize::from(
+                ChunkElementEncoding::for_chunks(fixed_chunk_size.get(), offset_width, true)
+                    .chunk_size_len(),
+            )
         } else {
             0
         };
@@ -130,46 +132,7 @@ impl BTreeV2ChunkRecordContext {
                 actual: record.data.len(),
             });
         }
-
-        let address = bytes::read_optional_offset_width(&record.data, 0, self.offset_width)?
-            .ok_or_else(|| {
-                FormatError::ChunkedReadError(
-                    "version 2 B-tree chunk record has an undefined chunk address".into(),
-                )
-            })?;
-        let mut pos = usize::from(self.offset_width.get());
-        let (stored_size, filter_mask) = if self.tree_type == BTREE_V2_FILTERED_CHUNK {
-            let stored_size = integer::read_var_uint(&record.data, pos, self.stored_size_width)?;
-            if stored_size == 0 {
-                return Err(FormatError::InvalidChunkGeometry(
-                    "filtered version 2 B-tree chunk record has zero stored size",
-                ));
-            }
-            pos += self.stored_size_width;
-            let mut cursor = bytes::ByteCursor::with_position(&record.data, pos)?;
-            let filter_mask = cursor.u32()?;
-            pos = cursor.position();
-            (stored_size, filter_mask)
-        } else {
-            (self.fixed_chunk_size.get(), 0)
-        };
-
-        let mut scaled_offsets = Vec::with_capacity(self.rank);
-        for _ in 0..self.rank {
-            scaled_offsets.push(integer::read_var_uint(
-                &record.data,
-                pos,
-                CHUNK_COORDINATE_LEN,
-            )?);
-            pos += CHUNK_COORDINATE_LEN;
-        }
-
-        Ok(BTreeV2ChunkRecord {
-            address: StoredAddress::new(address),
-            stored_size,
-            filter_mask,
-            scaled_offsets,
-        })
+        BTreeV2ChunkRecord::decode_frame(&record.data, self)
     }
 }
 
@@ -189,6 +152,88 @@ pub struct BTreeV2ChunkRecord {
     /// The chunk coordinates, in units of whole chunks, for each dataset dimension.
     pub scaled_offsets: Vec<u64>,
 }
+
+impl DecodePrefix<'_> for BTreeV2ChunkRecord {
+    type Context = BTreeV2ChunkRecordContext;
+    type Error = FormatError;
+
+    /// Decodes a type 10 or type 11 chunk record at the start of `input`.
+    ///
+    /// Reads `context.record_size()` bytes and ignores trailing bytes. For a type 10 record,
+    /// sets [`stored_size`](Self::stored_size) to the context's fixed logical chunk size and
+    /// [`filter_mask`](Self::filter_mask) to `0`.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`FormatError::UnexpectedEof`] if `input` is shorter than
+    /// `context.record_size()` bytes, [`FormatError::ChunkedReadError`] if the chunk address is
+    /// undefined, or [`FormatError::InvalidChunkGeometry`] if a type 11 record has a zero stored
+    /// size.
+    fn decode_prefix(
+        input: &[u8],
+        context: BTreeV2ChunkRecordContext,
+    ) -> Result<Parsed<Self>, FormatError> {
+        let record = input
+            .get(..context.record_size)
+            .ok_or(FormatError::UnexpectedEof {
+                expected: context.record_size,
+                available: input.len(),
+            })?;
+        let mut cursor = bytes::ByteCursor::new(record);
+        let address = match cursor.decoded_address(context.offset_width)? {
+            DecodedStoredAddress::Defined(address) => address,
+            DecodedStoredAddress::Undefined => {
+                return Err(FormatError::ChunkedReadError(
+                    "version 2 B-tree chunk record has an undefined chunk address".into(),
+                ));
+            }
+        };
+        let (stored_size, filter_mask) = if context.tree_type == BTREE_V2_FILTERED_CHUNK {
+            let stored_size = cursor.uint(context.stored_size_width)?;
+            if stored_size == 0 {
+                return Err(FormatError::InvalidChunkGeometry(
+                    "filtered version 2 B-tree chunk record has zero stored size",
+                ));
+            }
+            let filter_mask = cursor.u32()?;
+            (stored_size, filter_mask)
+        } else {
+            (context.fixed_chunk_size.get(), 0)
+        };
+
+        let mut scaled_offsets = Vec::with_capacity(context.rank);
+        for _ in 0..context.rank {
+            scaled_offsets.push(cursor.u64()?);
+        }
+
+        Ok(Parsed::from_cursor(
+            Self {
+                address,
+                stored_size,
+                filter_mask,
+                scaled_offsets,
+            },
+            &cursor,
+        ))
+    }
+}
+
+impl DecodeFrame<'_> for BTreeV2ChunkRecord {
+    type Context = BTreeV2ChunkRecordContext;
+    type Error = FormatError;
+
+    /// Decodes a type 10 or type 11 chunk record that occupies all of `frame`.
+    ///
+    /// # Errors
+    ///
+    /// Returns the errors of [`Self::decode_prefix`], or [`FormatError::TrailingMetadataBytes`]
+    /// if bytes follow the record in `frame`.
+    fn decode_frame(frame: &[u8], context: BTreeV2ChunkRecordContext) -> Result<Self, FormatError> {
+        codec::decode_exact(frame, context).map_err(FormatError::from)
+    }
+}
+
+impl Sealed for BTreeV2ChunkRecord {}
 
 /// The type of a version 2 B-tree that indexes unfiltered dataset chunks, from the same table as
 /// [`BTREE_V2_HUGE_OBJECT`](super::BTREE_V2_HUGE_OBJECT).

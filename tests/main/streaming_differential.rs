@@ -352,12 +352,11 @@ fn matching_internal_errors_fail_the_comparison() {
 }
 
 #[rstest]
-#[case::past_extent(1024, 1028, FormatError::UnexpectedSourceEof { expected: 1028, available: 48 })]
-#[cfg_attr(target_pointer_width = "64", case::overflowing_range(u64::MAX - 1, usize::MAX, FormatError::OffsetOverflow { offset: u64::MAX - 1, length: 4 }))]
-fn root_header_range_rejections_preserve_backend_diagnostics(
+#[case::past_extent(1024, FormatError::UnexpectedSourceEof { expected: 1028, available: 48 })]
+#[cfg_attr(target_pointer_width = "64", case::overflowing_range(u64::MAX - 1, FormatError::OffsetOverflow { offset: u64::MAX - 1, length: 4 }))]
+fn buffered_and_streaming_files_reject_a_root_header_past_the_end_alike(
     #[case] address: u64,
-    #[case] buffered_expected: usize,
-    #[case] streaming_error: FormatError,
+    #[case] expected: FormatError,
 ) {
     let header = Superblock::new(Widths::EIGHT).root_header_address(address);
     let image = header.eof_address(header.build().len() as u64).build();
@@ -367,15 +366,12 @@ fn root_header_range_rejections_preserve_backend_diagnostics(
     let streaming = File::open_streaming(&path).unwrap();
     let left = buffered.root().attrs().unwrap_err();
     let right = streaming.root().attrs().unwrap_err();
-    assert!(
-        matches!(&left, Error::Format(FormatError::UnexpectedEof { expected, available })
-            if *expected == buffered_expected && *available == image.len()),
-        "{left:?}",
-    );
-    let Error::Format(actual) = &right else {
-        panic!("expected a format error, got {right:?}");
-    };
-    assert_eq!(actual, &streaming_error);
+    for error in [&left, &right] {
+        let Error::Format(actual) = error else {
+            panic!("expected a format error, got {error:?}");
+        };
+        assert_eq!(actual, &expected);
+    }
     assert_eq!(
         oracle::matched::<()>(Operation::GroupAttributes, Err(left), Err(right)),
         None,

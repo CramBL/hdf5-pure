@@ -5,26 +5,34 @@ use std::collections::VecDeque;
 use hdf5_pure_core::__private::FileRange;
 use hdf5_pure_core::__private::NonZeroByteLength;
 use hdf5_pure_core::PhysicalAddress;
+use hdf5_pure_format::__private::BorrowedBody;
+use hdf5_pure_format::__private::DecodePrefix;
 use hdf5_pure_format::__private::LayoutVersion;
 use hdf5_pure_format::__private::MessageBody;
+use hdf5_pure_format::__private::MessageRecord;
 use hdf5_pure_format::__private::MessageRecordLayout;
 use hdf5_pure_format::__private::OBJECT_HEADER_PREFIX_MAX_LEN;
 use hdf5_pure_format::__private::ObjectHeaderAllocationGeometry;
 use hdf5_pure_format::__private::ObjectHeaderChunk;
+use hdf5_pure_format::__private::ObjectHeaderChunkFrame;
 use hdf5_pure_format::__private::ObjectHeaderContinuation;
-use hdf5_pure_format::__private::ObjectHeaderPrefix;
+use hdf5_pure_format::__private::ObjectHeaderRootChunk;
 use hdf5_pure_format::__private::RecordSplice;
+use hdf5_pure_format::__private::ShareableMessageType;
+use hdf5_pure_format::__private::write::{self, HeaderMessage};
+use hdf5_pure_format::__private::{ObjectHeaderPrefix, ParsedObjectHeaderPrefix};
 use hdf5_pure_space::__private::AllocationClass;
 use hdf5_pure_space::__private::ReservationRequest;
 
 use crate::address::AddressContext;
 use crate::convert::Narrow;
-use crate::data_layout::{COMPACT_DATA_OFFSET, DataLayout, LAYOUT_CLASS_COMPACT};
+use crate::data_layout::{COMPACT_DATA_OFFSET, LAYOUT_CLASS_COMPACT};
 use crate::error::{Error, FormatError, OBJECT_HEADER_MESSAGE_MAX};
 use crate::file_space_info::FileSpaceInfo;
 use crate::message_flags::MessageFlags;
 use crate::message_type::MessageType;
 use crate::object_graph::ObjectId;
+use crate::shared_message::{SharedLocation, SharedMessageRef};
 use crate::source::Source;
 use crate::width::FormatWidths;
 
@@ -220,7 +228,7 @@ pub(super) fn rebuild_compact_layout_region(
     region: &OhRegion,
     raw: &[u8],
 ) -> Result<OhRegion, Error> {
-    // This guard applies the bound of `encode_compact` to the whole message body
+    // This guard applies the compact layout bound to the whole message body
     // the layout becomes (version, class, the 2-byte inline size and the data),
     // and rejects a body that does not fit with `EditUnsupported`.
     if raw.len() > OBJECT_HEADER_MESSAGE_MAX - COMPACT_DATA_OFFSET {
@@ -235,13 +243,17 @@ pub(super) fn rebuild_compact_layout_region(
         .ok_or(Error::EditUnsupported(
             "compact dataset header has no data-layout message",
         ))?;
-    let &[version, LAYOUT_CLASS_COMPACT, ..] = splice.record().body else {
+    let &[version, LAYOUT_CLASS_COMPACT, ..] = splice.record().body() else {
         return Err(Error::EditUnsupported(
             "compact-layout overwrite found a non-compact data layout",
         ));
     };
-    let layout = DataLayout::encode_compact(LayoutVersion::try_from(version)?, raw)?;
-    Ok(region.with_bytes(splice.replace_body(&layout)?))
+    let layout = write::DataLayout::compact(LayoutVersion::try_from(version)?, raw)?;
+    Ok(region.with_bytes(splice.replace_typed_record(
+        splice.record().flags(),
+        splice.record().creation_index().unwrap_or(0),
+        layout,
+    )?))
 }
 
 /// Replaces every File Space Info body with a persistent version 1 encoding of `info`.
@@ -257,51 +269,38 @@ pub(crate) fn rewrite_extension_region_bytes(
     region: &OhRegion,
     info: &FileSpaceInfo,
 ) -> Result<OhRegion, Error> {
-    let new_body =
-        hdf5_pure_format::__private::serialize_file_space_info_v1(region.widths(), info)?;
+    let replacement = write::FileSpaceInfo::new(region.widths(), info)?;
     HeaderRewrite::parse(region)?
-        .replace_bodies(MessageType::FILE_SPACE_INFO, &new_body)?
+        .replace_bodies(&replacement)?
         .ok_or(Error::EditUnsupported(
             "a persisting file's superblock extension has no File Space Info message",
         ))
 }
 
-/// Extension chunk geometry collected under the editor's record and traversal rules.
+/// The physical ranges of the chunks of a version 2 superblock extension header, in the order the
+/// source parser reads them.
 ///
 /// Retains the first error while the source parser completes the header. The caller must finish
-/// that parse before calling [`finish`](Self::finish). Recorded ranges use physical coordinates.
+/// that parse before calling [`finish`](Self::finish).
 pub(super) struct ExtensionAllocations {
-    widths: FormatWidths,
     ranges: ExtensionRanges,
-    count: usize,
     error: Option<Error>,
 }
 
 impl ExtensionAllocations {
-    /// Creates an empty collector with the root counted toward the traversal budget.
-    ///
-    /// Parses continuation fields at `widths` when checking observed records.
-    pub(super) fn new(widths: FormatWidths) -> Self {
+    pub(super) fn new() -> Self {
         Self {
-            widths,
             ranges: ExtensionRanges::Empty,
-            count: 1,
             error: None,
         }
     }
 
     /// Records a chunk's complete physical range or the first geometry error.
     ///
-    /// Later observations are ignored after an error. Stored continuation addresses are resolved
-    /// through `base`, with their complete allocations bounded by `file_len`.
-    pub(super) fn observe(
-        &mut self,
-        chunk: ObjectHeaderChunk<'_>,
-        base: AddressContext,
-        file_len: u64,
-    ) {
+    /// Later observations are ignored after an error.
+    pub(super) fn observe(&mut self, chunk: ObjectHeaderChunk<'_>) {
         if self.error.is_none() {
-            self.error = self.ingest(chunk, base, file_len).err();
+            self.error = self.ingest(chunk).err();
         }
     }
 
@@ -317,35 +316,17 @@ impl ExtensionAllocations {
         Ok(self.ranges.to_vec())
     }
 
-    /// Checks one observed chunk and appends its complete range on success.
+    /// Appends one observed chunk's complete range.
     ///
     /// # Errors
     ///
-    /// Returns [`Error::EditUnsupported`] for a version 1 header or an exhausted chunk budget.
-    /// Returns errors from [`next_record`], [`ContinuationChunk::parse_span`], and
+    /// Returns [`Error::EditUnsupported`] for a version 1 header. Returns errors from
     /// [`ExtensionRanges::push`].
-    fn ingest(
-        &mut self,
-        chunk: ObjectHeaderChunk<'_>,
-        base: AddressContext,
-        file_len: u64,
-    ) -> Result<(), Error> {
-        let layout = chunk.v2_layout().ok_or(Error::EditUnsupported(
-            "an object does not use a version 2 object header",
-        ))?;
-        let region = chunk.records().bytes();
-        let mut start = 0;
-        while let Some((kind, body, end)) = next_record(layout, region, start)? {
-            if kind == MessageType::OBJECT_HEADER_CONTINUATION {
-                ContinuationChunk::parse_span(&region[body..end], base, self.widths, file_len)?;
-                self.count += 1;
-                if self.count > MAX_OH_CHUNKS {
-                    return Err(Error::EditUnsupported(
-                        "object header has too many continuation chunks",
-                    ));
-                }
-            }
-            start = end;
+    fn ingest(&mut self, chunk: ObjectHeaderChunk<'_>) -> Result<(), Error> {
+        if chunk.v2_frame().is_none() {
+            return Err(Error::EditUnsupported(
+                "an object does not use a version 2 object header",
+            ));
         }
         self.ranges.push(chunk.allocation())
     }
@@ -424,33 +405,29 @@ impl<'a> HeaderRewrite<'a> {
         Ok(Self { region })
     }
 
-    /// Replaces every body of `msg_type`, preserving record metadata and unrelated bytes.
+    /// Replaces every body of `B::MESSAGE_TYPE`, preserving record metadata and unrelated bytes.
     ///
-    /// Returns `None` if the region contains no record of `msg_type`.
+    /// Returns `None` if the region contains no record of `B::MESSAGE_TYPE`.
     ///
     /// # Errors
     ///
     /// Returns [`Error::Format`] if `body` exceeds the message size limit.
-    fn replace_bodies(
-        &self,
-        msg_type: MessageType,
-        body: &[u8],
-    ) -> Result<Option<OhRegion>, Error> {
+    fn replace_bodies<B: MessageBody>(&self, body: &B) -> Result<Option<OhRegion>, Error> {
         let region = self.region;
         let mut out = Vec::with_capacity(region.len());
         let mut msg_start = 0;
         let mut replaced = false;
         while let Some((record_type, _, body_end)) = region.next_message(msg_start)? {
             let bytes = &region[msg_start..body_end];
-            if record_type == msg_type {
-                let splice = RecordSplice::first(region.layout(), bytes, msg_type)
+            if record_type == B::MESSAGE_TYPE {
+                let splice = RecordSplice::first(region.layout(), bytes, B::MESSAGE_TYPE)
                     .map_err(record_error)?
                     .ok_or_else(|| {
                         Error::Format(FormatError::Internal(
                             "a parsed message record is absent from its source region".into(),
                         ))
                     })?;
-                splice.replace_body_into(&mut out, body)?;
+                splice.replace_typed_body_into(&mut out, body)?;
                 replaced = true;
             } else {
                 out.extend_from_slice(bytes);
@@ -484,7 +461,7 @@ pub(super) fn oh_region_at(
 ) -> Result<(FileRange, ObjectHeaderPrefix), Error> {
     let addr = addr.get();
     let file_len = file_end.get();
-    let parsed = ObjectHeaderPrefix::parse(prefix).map_err(|err| match err {
+    let parsed = ParsedObjectHeaderPrefix::parse_prefix(prefix).map_err(|err| match err {
         FormatError::InvalidObjectHeaderSignature | FormatError::InvalidObjectHeaderVersion(_) => {
             Error::EditUnsupported(VERSION_TWO_REQUIRED)
         }
@@ -492,11 +469,11 @@ pub(super) fn oh_region_at(
         err => Error::Format(err),
     })?;
     let region_start = addr
-        .checked_add(parsed.len.to_u64())
+        .checked_add(parsed.consumed().to_u64())
         .ok_or(Error::EditUnsupported("truncated object header"))?;
     // The region is followed by a 4-byte checksum, which must also be present.
     let region_end = region_start
-        .checked_add(parsed.chunk0_size)
+        .checked_add(parsed.chunk0_size())
         .filter(|e| {
             e.checked_add(OBJECT_HEADER_CHECKSUM_SIZE.to_u64())
                 .is_some_and(|end| end <= file_len)
@@ -507,7 +484,7 @@ pub(super) fn oh_region_at(
             PhysicalAddress::new(region_start),
             region_end - region_start,
         )?,
-        parsed.prefix,
+        parsed.prefix(),
     ))
 }
 
@@ -542,6 +519,19 @@ impl OhChunk {
     pub(crate) fn props(&self) -> ObjectHeaderPrefix {
         self.props
     }
+
+    /// Returns the record at `msg_start` in the message region, or `None` where fewer bytes remain
+    /// than a record prefix.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`Error::EditUnsupported`] if the record extends past the region.
+    pub(crate) fn next_record(&self, msg_start: usize) -> Result<Option<MessageRecord<'_>>, Error> {
+        self.props
+            .layout
+            .next_message(&self.buf, msg_start)
+            .map_err(record_error)
+    }
 }
 
 /// Reads chunk 0 with its checksum excluded from the message buffer.
@@ -561,19 +551,20 @@ fn read_oh_chunk0<S: Source + ?Sized>(src: &S, addr: PhysicalAddress) -> Result<
         .to_usize()?;
     let prefix = src.read_metadata_at(addr.get(), window)?;
     let (region, props) = oh_region_at(&prefix, addr, PhysicalAddress::new(file_len))?;
-    let rs = region.start().get();
-    let re = region.end().get();
-    // `re >= rs > addr`, so both differences are non-negative, and `oh_region_at`
-    // has checked that the 4-byte checksum past `re` is present.
-    let len = (re - addr.get()).to_usize()?;
-    let span = FileRange::new(addr, re - addr.get() + OBJECT_HEADER_CHECKSUM_SIZE.to_u64())?;
+    // `region` ends after `addr`, and `oh_region_at` has checked that the 4-byte
+    // checksum past its end is present.
+    let span = FileRange::new(
+        addr,
+        region.end().get() - addr.get() + OBJECT_HEADER_CHECKSUM_SIZE.to_u64(),
+    )?;
     let mut buf = src.read_metadata_at(addr.get(), span.length().to_usize()?)?;
-    hdf5_pure_format::__private::verify_trailing(&buf)?;
-    buf.truncate(len);
+    let (root, _) = ObjectHeaderRootChunk::parse_prefix(&buf)?;
+    let records = root.frame().records_range();
+    buf.truncate(records.end);
     Ok(OhChunk {
         span,
         buf,
-        messages_start: (rs - addr.get()).to_usize()?,
+        messages_start: records.start,
         props,
     })
 }
@@ -628,10 +619,11 @@ fn visit_oh_chunks<S: Source + ?Sized>(
         let props = chunk.props();
         let layout = props.layout;
         let (region, mut p) = chunk.message_region();
-        while let Some((msg_type, body, body_end)) = next_record(layout, region, p)? {
-            if msg_type == MessageType::OBJECT_HEADER_CONTINUATION {
+        while let Some(record) = layout.next_message(region, p).map_err(record_error)? {
+            p = record.range().end;
+            if record.msg_type() == MessageType::OBJECT_HEADER_CONTINUATION {
                 pending.push_back(ContinuationChunk::parse(
-                    &region[body..body_end],
+                    record.body_with_origin(),
                     base,
                     widths,
                     props,
@@ -644,7 +636,6 @@ fn visit_oh_chunks<S: Source + ?Sized>(
                     ));
                 }
             }
-            p = body_end;
         }
         visit(chunk)?;
         let Some(next) = pending.pop_front() else {
@@ -674,7 +665,7 @@ impl ContinuationChunk {
     /// Returns [`Error::EditUnsupported`] if `body` is truncated or the block is out of bounds.
     /// Returns [`Error::Format`] for an undefined address or address-conversion overflow.
     fn parse(
-        body: &[u8],
+        body: BorrowedBody<'_>,
         base: AddressContext,
         widths: FormatWidths,
         props: ObjectHeaderPrefix,
@@ -693,20 +684,18 @@ impl ContinuationChunk {
     /// Returns [`Error::EditUnsupported`] if `body` is truncated or the block is out of bounds.
     /// Returns [`Error::Format`] for an undefined address or address-conversion overflow.
     fn parse_span(
-        body: &[u8],
+        body: BorrowedBody<'_>,
         base: AddressContext,
         widths: FormatWidths,
         file_len: u64,
     ) -> Result<FileRange, Error> {
-        let continuation =
-            match ObjectHeaderContinuation::parse(body, widths.offsets.get(), widths.lengths.get())
-            {
-                Ok(continuation) => continuation,
-                Err(FormatError::UnexpectedEof { .. }) => {
-                    return Err(Error::EditUnsupported("malformed continuation message"));
-                }
-                Err(err) => return Err(Error::Format(err)),
-            };
+        let continuation = match ObjectHeaderContinuation::decode(body, widths) {
+            Ok(continuation) => continuation.into_value(),
+            Err(FormatError::UnexpectedEof { .. }) => {
+                return Err(Error::EditUnsupported("malformed continuation message"));
+            }
+            Err(err) => return Err(Error::Format(err)),
+        };
         let len = continuation.length();
         let off = base.resolve(continuation.address())?;
         off.get()
@@ -728,8 +717,8 @@ impl ContinuationChunk {
     fn read<S: Source + ?Sized>(self, src: &S) -> Result<OhChunk, Error> {
         let mut buf =
             src.read_metadata_at(self.span.start().get(), self.span.length().to_usize()?)?;
-        let messages = match hdf5_pure_format::__private::continuation_block_messages(&buf) {
-            Ok(messages) => messages,
+        let messages = match ObjectHeaderChunkFrame::parse_continuation(&buf, self.props.layout) {
+            Ok(frame) => frame.records_range(),
             Err(FormatError::InvalidObjectHeaderSignature) => {
                 return Err(Error::EditUnsupported(
                     "invalid continuation block signature",
@@ -737,7 +726,6 @@ impl ContinuationChunk {
             }
             Err(err) => return Err(Error::Format(err)),
         };
-        hdf5_pure_format::__private::verify_trailing(&buf)?;
         buf.truncate(messages.end);
         Ok(OhChunk {
             span: self.span,
@@ -764,11 +752,8 @@ pub(crate) fn next_record(
         .next_message(region, msg_start)
         .map_err(record_error)?
         .map(|record| {
-            (
-                record.msg_type,
-                record.body_range.start,
-                record.body_range.end,
-            )
+            let body = record.body_range();
+            (record.msg_type(), body.start, body.end)
         }))
 }
 
@@ -843,6 +828,18 @@ impl OhRegion {
         next_record(self.props.layout, &self.bytes, msg_start)
     }
 
+    /// Returns the record at `msg_start`, or `None` where fewer bytes remain than a record prefix.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`Error::EditUnsupported`] if the record extends past the region.
+    pub(crate) fn next_record(&self, msg_start: usize) -> Result<Option<MessageRecord<'_>>, Error> {
+        self.props
+            .layout
+            .next_message(&self.bytes, msg_start)
+            .map_err(record_error)
+    }
+
     /// Selects the first record of `msg_type` for replacement, or returns `None` if absent.
     ///
     /// # Errors
@@ -872,18 +869,14 @@ impl OhRegion {
     ///
     /// # Errors
     ///
-    /// Propagates errors from [`MessageRecordLayout::prepare_record`] and [the record writer].
-    ///
-    /// [the record writer]: hdf5_pure_format::__private::PreparedMessageRecord::append_to
+    /// Propagates errors from [`HeaderMessage::new`] and [`HeaderMessage::append_to`].
     pub(super) fn push_message<B: MessageBody>(
         &mut self,
         body: B,
         flags: MessageFlags,
         creation_index: u16,
     ) -> Result<(), FormatError> {
-        self.layout()
-            .prepare_record(flags, creation_index, body)?
-            .append_to(&mut self.bytes)
+        HeaderMessage::new(self.layout(), flags, creation_index, body)?.append_to(&mut self.bytes)
     }
 
     /// Appends an encoded body with the supplied message type and flags.
@@ -892,10 +885,8 @@ impl OhRegion {
     ///
     /// # Errors
     ///
-    /// Propagates record preparation and append errors from
-    /// [`MessageRecordLayout::prepare_raw_record`] and [the record writer].
-    ///
-    /// [the record writer]: hdf5_pure_format::__private::PreparedMessageRecord::append_to
+    /// Propagates preparation and append errors from [`HeaderMessage::raw`] and
+    /// [`HeaderMessage::append_to`].
     pub(super) fn push_raw_record(
         &mut self,
         msg_type: MessageType,
@@ -903,9 +894,34 @@ impl OhRegion {
         creation_index: u16,
         body: &[u8],
     ) -> Result<(), FormatError> {
-        self.layout()
-            .prepare_raw_record(msg_type, flags, creation_index, body)?
+        HeaderMessage::raw(self.layout(), flags, creation_index, msg_type, body)?
             .append_to(&mut self.bytes)
+    }
+
+    /// Appends a record that holds `reference` in place of a message of type `message_type`.
+    ///
+    /// Adds [`MessageFlags::SHARED`] to `flags`, and writes the creation index when the layout
+    /// tracks creation order.
+    ///
+    /// # Errors
+    ///
+    /// Propagates preparation and append errors from [`HeaderMessage::shared`] and
+    /// [`HeaderMessage::append_to`].
+    pub(super) fn push_shared_record(
+        &mut self,
+        message_type: ShareableMessageType,
+        flags: MessageFlags,
+        creation_index: u16,
+        reference: write::SharedReference,
+    ) -> Result<(), FormatError> {
+        HeaderMessage::shared(
+            self.layout(),
+            flags,
+            creation_index,
+            message_type,
+            reference,
+        )?
+        .append_to(&mut self.bytes)
     }
 
     /// Appends `source` with the first record of the body's message type replaced.
@@ -949,7 +965,7 @@ impl core::ops::Deref for OhRegion {
     }
 }
 
-/// Re-encodes a shared-message reference for a version 2 object header.
+/// Prepares the shared-message reference in `body` for a version 2 object header.
 ///
 /// Preserves the referenced object address or shared-message heap ID.
 ///
@@ -959,16 +975,18 @@ impl core::ops::Deref for OhRegion {
 pub(super) fn modernize_shared_reference(
     body: &[u8],
     widths: FormatWidths,
-) -> Result<Vec<u8>, Error> {
-    let reference = crate::shared_message::parse_shared_ref_with_widths(body, widths)?;
-    Ok(match reference.location {
-        crate::shared_message::SharedLocation::ObjectHeader(addr) => {
-            crate::shared_message::encode_committed_ref(addr, widths.offsets)?
-        }
-        crate::shared_message::SharedLocation::SohmHeap(id) => {
-            crate::shared_message::encode_sohm_ref(&id)
-        }
-    })
+) -> Result<write::SharedReference, Error> {
+    Ok(
+        match SharedMessageRef::decode_prefix(body, widths)?
+            .into_value()
+            .location
+        {
+            SharedLocation::ObjectHeader(addr) => {
+                write::SharedReference::object_header(widths.offsets, addr)?
+            }
+            SharedLocation::SohmHeap(id) => write::SharedReference::heap(id),
+        },
+    )
 }
 
 /// Builds a single-chunk version 2 header with normalized attribute information.
@@ -1135,8 +1153,7 @@ mod tests {
             ByteLength::new(7),
             FileSpacePageSize::DEFAULT,
         );
-        let body =
-            hdf5_pure_format::__private::serialize_file_space_info_v1(WIDTHS, &info).unwrap();
+        let body = write::FileSpaceInfo::new(WIDTHS, &info).unwrap().to_bytes();
         let props = ObjectHeaderPrefix {
             layout,
             times: Some(ObjectTimes {
@@ -1237,8 +1254,9 @@ mod tests {
             .unwrap()
             .build_value(&AttrValue::U32(7))
             .unwrap()
-            .serialize(WIDTHS.offsets, WIDTHS.lengths.get())
-            .unwrap();
+            .prepare(WIDTHS)
+            .unwrap()
+            .to_bytes();
         let region = OhRegion::new(
             crate::file_writer::WIDTHS,
             edit_test_util::fixture_record(
@@ -1323,9 +1341,8 @@ mod tests {
             rewrite_extension_region_bytes(&source, &info).unwrap()
         });
 
-        assert_eq!(measured.blocks, 3, "{measured}");
-        let new_body =
-            hdf5_pure_format::__private::serialize_file_space_info_v1(WIDTHS, &info).unwrap();
+        assert_eq!(measured.blocks, 2, "{measured}");
+        let new_body = write::FileSpaceInfo::new(WIDTHS, &info).unwrap().to_bytes();
         assert_eq!(
             &rewritten[..],
             &[

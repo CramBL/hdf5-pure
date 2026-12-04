@@ -308,21 +308,24 @@ fn a_chunk_that_cannot_be_read_or_decoded_is_incomplete(
         }],
     )
     .unwrap();
-    let layout = format::DataLayout::encode_chunked(
+    let layout = format::write::DataLayout::chunked(
         format::ChunkedLayoutFlags::NONE,
         &[2],
         global_heap_fixture::REFERENCE_SIZE as u32,
-        format::ChunkIndexInfo::SingleChunk {
+        format::ChunkIndexV4::SingleChunk {
             filtered: Some(format::FilteredSingleChunk {
                 filtered_size,
                 filter_mask: 0,
             }),
+            address: Some(StoredAddress::new(chunk)),
         },
-        StoredAddress::new(chunk),
-        format::OffsetWidth::Eight,
-        format::LengthWidth::Eight,
+        format::FormatWidths {
+            offsets: format::OffsetWidth::Eight,
+            lengths: format::LengthWidth::Eight,
+        },
     )
-    .unwrap();
+    .unwrap()
+    .to_bytes();
     let space = dataspace::v2(
         1,
         dataspace::Flags::NONE,
@@ -558,7 +561,7 @@ fn incomplete() -> GlobalHeapLiveness {
 }
 
 fn shared_message() -> Vec<u8> {
-    format::encode_sohm_ref(&[0; format::FHEAP_ID_LEN])
+    format::write::SharedReference::heap([0; format::FHEAP_ID_LEN]).to_bytes()
 }
 
 const FILTER_PIPELINE_VERSION: u8 = 2;

@@ -191,10 +191,13 @@ fn data_block(engine: &WriteEngine) -> FileRange {
             .next_message(&region, position)
             .unwrap()
             .unwrap();
-        if record.msg_type == MessageType::DATA_LAYOUT {
-            break DataLayout::parse_with_widths(record.body, widths).unwrap();
+        if record.msg_type() == MessageType::DATA_LAYOUT {
+            break DataLayout::decode_prefix(record.body(), widths)
+                .unwrap()
+                .into_value()
+                .into_layout();
         }
-        position = record.body_range.end;
+        position = record.body_range().end;
     };
     let DataLayout::Chunked {
         index: ChunkIndexLayout::FixedArray {

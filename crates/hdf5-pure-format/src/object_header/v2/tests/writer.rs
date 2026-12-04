@@ -10,6 +10,7 @@ use crate::error::OBJECT_HEADER_MESSAGE_MAX;
 use crate::object_header::AttributePhaseChange;
 use crate::object_header::MessageRecordLayout;
 use crate::object_header::ObjectHeader;
+use crate::object_header::ObjectHeaderVersion;
 use crate::object_header::ObjectTimes;
 
 #[rstest]
@@ -56,14 +57,22 @@ fn supplied_prefix_and_record_metadata_match_independent_bytes(
         )
         .message(Message::new(FixtureType::ATTRIBUTE, &[19]).with_creation_order(31))
         .build();
-    let first = prefix
-        .layout
-        .prepare_raw_record(MessageType::ATTRIBUTE, MessageFlags::CONSTANT, 17, &[7, 11])
-        .unwrap();
-    let second = prefix
-        .layout
-        .prepare_raw_record(MessageType::ATTRIBUTE, MessageFlags::NONE, 31, &[19])
-        .unwrap();
+    let first = HeaderMessage::raw(
+        prefix.layout,
+        MessageFlags::CONSTANT,
+        17,
+        MessageType::ATTRIBUTE,
+        &[7, 11],
+    )
+    .unwrap();
+    let second = HeaderMessage::raw(
+        prefix.layout,
+        MessageFlags::NONE,
+        31,
+        MessageType::ATTRIBUTE,
+        &[19],
+    )
+    .unwrap();
     let writer = ObjectHeaderWriter::with_prepared_records(
         prefix,
         &[Some(first.as_record()), None, Some(second.as_record())],
@@ -92,10 +101,14 @@ fn prepared_records_reject_different_creation_index_presence() {
         ),
         ..ObjectHeaderPrefix::PLAIN
     };
-    let record = tracked
-        .layout
-        .prepare_raw_record(MessageType::ATTRIBUTE, MessageFlags::NONE, 1, &[7])
-        .unwrap();
+    let record = HeaderMessage::raw(
+        tracked.layout,
+        MessageFlags::NONE,
+        1,
+        MessageType::ATTRIBUTE,
+        &[7],
+    )
+    .unwrap();
     let error = ObjectHeaderWriter::with_prepared_records(
         ObjectHeaderPrefix::PLAIN,
         &[Some(record.as_record())],
@@ -114,7 +127,7 @@ fn empty_header_roundtrip() {
     let writer = ObjectHeaderWriter::new();
     let bytes = writer.serialize().unwrap();
     let hdr = ObjectHeader::parse(&bytes, AccessMode::ReadOnly, 0, 8, 8).unwrap();
-    assert_eq!(hdr.version, 2);
+    assert_eq!(hdr.version, ObjectHeaderVersion::Two);
     assert_eq!(hdr.messages.len(), 0);
 }
 

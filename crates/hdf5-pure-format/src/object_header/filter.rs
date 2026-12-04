@@ -1,3 +1,4 @@
+use super::BorrowedBody;
 use crate::message_type::MessageType;
 
 /// Selects the message bodies to copy into the parsed object header.
@@ -6,16 +7,21 @@ use crate::message_type::MessageType;
 pub enum MessageFilter<'f> {
     /// Keeps every message offered to the filter.
     All,
-    /// Keeps a message when the predicate returns true for its type and body.
-    Only(&'f mut dyn FnMut(MessageType, &[u8]) -> bool),
+    /// Keeps a message when the predicate returns `true` for its type and body.
+    ///
+    /// The predicate receives each body as a [`BodyOrigin::ObjectHeaderRecord`] of the header's
+    /// version, with any bytes the record allocates after the message.
+    ///
+    /// [`BodyOrigin::ObjectHeaderRecord`]: super::BodyOrigin::ObjectHeaderRecord
+    Only(&'f mut dyn FnMut(MessageType, BorrowedBody<'_>) -> bool),
 }
 
 impl MessageFilter<'_> {
     /// Returns whether to retain this message.
-    pub(super) fn keeps(&mut self, msg_type: MessageType, data: &[u8]) -> bool {
+    pub(super) fn keeps(&mut self, msg_type: MessageType, body: BorrowedBody<'_>) -> bool {
         match self {
             MessageFilter::All => true,
-            MessageFilter::Only(f) => f(msg_type, data),
+            MessageFilter::Only(f) => f(msg_type, body),
         }
     }
 

@@ -19,10 +19,9 @@ use crate::convert::Narrow;
 use crate::datatype::CharacterSet;
 use crate::error::FormatError;
 use crate::link::LinkMessage;
-use crate::link::PreparedLink;
 use crate::link::StoredLink;
-use crate::link::encode;
 use crate::link::info::{LinkCreationOrderIndex, LinkInfoMessage};
+use crate::link::write;
 use crate::link::{
     LinkMessageV1, LinkName, LinkProjectionError, LinkTargetV1, LinkWireError, UserLinkKind,
 };
@@ -61,10 +60,11 @@ impl GroupLinkStorage {
         links: Vec<OwnedLink>,
         offset_width: OffsetWidth,
     ) -> Result<Self, LinkStorageError> {
-        let info = LinkInfoMessage::parse_with_offset_width(data, offset_width)?;
-        if info.encoded_size() != data.len() {
-            return Err(LinkStorageError::TrailingBytes);
-        }
+        let info =
+            LinkInfoMessage::decode_frame(data, offset_width).map_err(|error| match error {
+                FormatError::TrailingMetadataBytes { .. } => LinkStorageError::TrailingBytes,
+                error => LinkStorageError::from(error),
+            })?;
         Self::new(&info, links)
     }
 
@@ -359,7 +359,7 @@ impl OwnedLink {
     ) -> Result<Self, LinkStorageError> {
         let name = LinkName::new(name).map_err(LinkStorageError::from)?;
         let explicit_type = !matches!(target, OwnedLinkTarget::Hard { .. });
-        let target_value_len = encode::initial_value_len(target.as_view(explicit_type))?;
+        let target_value_len = write::initial_value_len(target.as_view(explicit_type))?;
         let explicit_charset = charset != CharacterSet::Ascii;
         Ok(Self {
             creation_order,
@@ -467,8 +467,8 @@ impl OwnedLink {
     /// # Errors
     ///
     /// Returns the address and body length errors of [`Self::encoded_len`].
-    pub fn prepare(&self, offset_width: OffsetWidth) -> Result<PreparedLink<'_>, LinkStorageError> {
-        Ok(PreparedLink::for_stored(self, offset_width)?)
+    pub fn prepare(&self, offset_width: OffsetWidth) -> Result<write::Link<'_>, LinkStorageError> {
+        Ok(write::Link::for_stored(self, offset_width)?)
     }
 
     fn from_fields(

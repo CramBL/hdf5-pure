@@ -23,3 +23,4 @@ pub(super) fn checksum_ranges(range: FileRange) -> Result<(FileRange, FileRange)
 pub(super) const VERSION: u8 = 0;
 pub(super) const SIGNATURE_LEN: u64 = 4;
 pub(super) const CHECKSUM_LEN: u64 = 4;
+pub(super) const CHECKSUM_LEN_USIZE: usize = size_of::<u32>();

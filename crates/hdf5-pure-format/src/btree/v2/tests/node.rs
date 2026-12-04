@@ -13,7 +13,7 @@ use crate::btree::v2::BTREE_V2_FILTERED_CHUNK;
 use crate::btree::v2::BTREE_V2_LINK_NAME;
 use crate::btree::v2::BTreeV2Header;
 use crate::error::FormatError;
-use crate::width::OffsetWidth;
+use crate::width::{FormatWidths, LengthWidth, OffsetWidth};
 
 #[rstest]
 #[case::two_byte_address(OffsetWidth::Two, 0x1_0000)]
@@ -22,11 +22,9 @@ fn layouts_reject_roots_outside_the_address_width(
     #[case] width: OffsetWidth,
     #[case] address: u64,
 ) {
-    let mut header = BTreeV2Header::parse(
+    let mut header = BTreeV2Header::decode_frame(
         &btree_v2::Header::new(BTREE_V2_LINK_NAME, 11, 256, 1).build(Widths::EIGHT),
-        0,
-        8,
-        8,
+        EIGHT_BYTE_WIDTHS,
     )
     .unwrap();
     header.root_node_address = StoredAddress::new(address);
@@ -51,14 +49,12 @@ fn indexed_child_rejects_invalid_selected_pointer(
     #[case] records: u16,
     #[case] total: u64,
 ) {
-    let header = BTreeV2Header::parse(
+    let header = BTreeV2Header::decode_frame(
         &btree_v2::Header::new(BTREE_V2_LINK_NAME, 11, 256, 1)
             .depth(2)
             .total_records(7)
             .build(Widths::EIGHT),
-        0,
-        8,
-        8,
+        EIGHT_BYTE_WIDTHS,
     )
     .unwrap();
     let layout = BTreeV2Layout::new(&header, OffsetWidth::Eight).unwrap();
@@ -103,7 +99,14 @@ fn indexed_node_uses_the_layout_count_and_address_widths(
         .depth(2)
         .total_records(7)
         .build(widths);
-    let header = BTreeV2Header::parse(&bytes, 0, offset_width.get(), 8).unwrap();
+    let header = BTreeV2Header::decode_frame(
+        &bytes,
+        FormatWidths {
+            offsets: offset_width,
+            lengths: LengthWidth::Eight,
+        },
+    )
+    .unwrap();
     let layout = BTreeV2Layout::new(&header, offset_width).unwrap();
     let children = [512, 1024].map(|address| btree_v2::Child {
         address,
@@ -284,7 +287,7 @@ fn collection_layout_accepts_maximum_declared_depth_with_bounded_geometry() {
 #[case::undefined_root(|header: &mut BTreeV2Header| header.root_node_address = StoredAddress::new(u64::MAX))]
 fn indexed_layout_rejects_invalid_header_geometry(#[case] change: fn(&mut BTreeV2Header)) {
     let bytes = btree_v2::Header::new(BTREE_V2_LINK_NAME, 11, 256, 1).build(Widths::EIGHT);
-    let mut header = BTreeV2Header::parse(&bytes, 0, 8, 8).unwrap();
+    let mut header = BTreeV2Header::decode_frame(&bytes, EIGHT_BYTE_WIDTHS).unwrap();
     change(&mut header);
     let Err(error) = BTreeV2Layout::new(&header, OffsetWidth::Eight) else {
         panic!("expected invalid geometry");
@@ -307,7 +310,7 @@ fn indexed_empty_layout_requires_consistent_root_fields(
         .depth(depth)
         .total_records(0)
         .build(Widths::EIGHT);
-    let header = BTreeV2Header::parse(&bytes, 0, 8, 8).unwrap();
+    let header = BTreeV2Header::decode_frame(&bytes, EIGHT_BYTE_WIDTHS).unwrap();
     match BTreeV2Layout::new(&header, OffsetWidth::Eight) {
         Ok(layout) => {
             assert!(valid);
@@ -440,14 +443,12 @@ impl NodeFixture {
             Self::Internal => (1, 3),
             Self::Leaf => (0, 1),
         };
-        BTreeV2Header::parse(
+        BTreeV2Header::decode_frame(
             &btree_v2::Header::new(BTREE_V2_LINK_NAME, 11, 256, 1)
                 .depth(depth)
                 .total_records(total)
                 .build(Widths::EIGHT),
-            0,
-            8,
-            8,
+            EIGHT_BYTE_WIDTHS,
         )
         .unwrap()
     }
@@ -474,11 +475,9 @@ impl NodeFixture {
 #[cfg(feature = "checksum")]
 #[test]
 fn indexed_node_reports_checksum_mismatch() {
-    let header = BTreeV2Header::parse(
+    let header = BTreeV2Header::decode_frame(
         &btree_v2::Header::new(BTREE_V2_LINK_NAME, 11, 256, 1).build(Widths::EIGHT),
-        0,
-        8,
-        8,
+        EIGHT_BYTE_WIDTHS,
     )
     .unwrap();
     let layout = BTreeV2Layout::new(&header, OffsetWidth::Eight).unwrap();
@@ -518,9 +517,16 @@ fn nodes_with_4_byte_addresses_parse_to_their_fields() {
         total_records: 3,
     };
 
-    assert_eq!(BTreeV2Header::parse(&header, 0, 4, 8), Ok(expected.clone()));
+    let format_widths = FormatWidths {
+        offsets: OffsetWidth::Four,
+        lengths: LengthWidth::Eight,
+    };
     assert_eq!(
-        BTreeV2Header::parse_from_source(header.as_slice(), 0, 4, 8),
+        BTreeV2Header::decode_frame(&header, format_widths),
+        Ok(expected.clone())
+    );
+    assert_eq!(
+        BTreeV2Header::parse_from_source(header.as_slice(), 0, format_widths),
         Ok(expected.clone())
     );
     let layout = BTreeV2Layout::new(&expected, OffsetWidth::Four).unwrap();
@@ -545,3 +551,8 @@ fn nodes_with_4_byte_addresses_parse_to_their_fields() {
     assert_eq!(view.record(0).unwrap(), &[1; 11]);
     assert_eq!(view.record(1).unwrap(), &[2; 11]);
 }
+
+const EIGHT_BYTE_WIDTHS: FormatWidths = FormatWidths {
+    offsets: OffsetWidth::Eight,
+    lengths: LengthWidth::Eight,
+};

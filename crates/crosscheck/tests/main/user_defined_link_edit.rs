@@ -3,21 +3,41 @@
 use std::path::Path;
 
 use hdf5_pure::{Error, File, MessageType};
-use hdf5_pure_format::__private::{AccessMode, LinkInfoMessage, ObjectHeader};
+use hdf5_pure_format::__private::{AccessMode, LinkInfoMessage, ObjectHeader, ObjectHeaderVersion};
 use libhdf5::GroupStorageType;
 use rstest::rstest;
 use test_util_hdf5::{file, user_defined_link};
 
 #[rstest]
-#[case::version_1_compact_empty(file::libhdf5_create_earliest, 1, false, b"")]
-#[case::version_1_compact_binary(file::libhdf5_create_earliest, 1, false, b"\x00\xff\x80\x00")]
-#[case::version_2_compact_empty(file::libhdf5_create_v18, 2, false, b"")]
-#[case::version_2_compact_binary(file::libhdf5_create_v18, 2, false, b"\x00\xff\x80\x00")]
-#[case::version_2_dense_empty(file::libhdf5_create_v18, 2, true, b"")]
-#[case::version_2_dense_binary(file::libhdf5_create_v18, 2, true, b"\x00\xff\x80\x00")]
+#[case::version_1_compact_empty(
+    file::libhdf5_create_earliest,
+    ObjectHeaderVersion::One,
+    false,
+    b""
+)]
+#[case::version_1_compact_binary(
+    file::libhdf5_create_earliest,
+    ObjectHeaderVersion::One,
+    false,
+    b"\x00\xff\x80\x00"
+)]
+#[case::version_2_compact_empty(file::libhdf5_create_v18, ObjectHeaderVersion::Two, false, b"")]
+#[case::version_2_compact_binary(
+    file::libhdf5_create_v18,
+    ObjectHeaderVersion::Two,
+    false,
+    b"\x00\xff\x80\x00"
+)]
+#[case::version_2_dense_empty(file::libhdf5_create_v18, ObjectHeaderVersion::Two, true, b"")]
+#[case::version_2_dense_binary(
+    file::libhdf5_create_v18,
+    ObjectHeaderVersion::Two,
+    true,
+    b"\x00\xff\x80\x00"
+)]
 fn root_dataset_creation_rejects_native_user_links_as_unsupported(
     #[case] create: fn(&Path) -> libhdf5::File,
-    #[case] version: u8,
+    #[case] version: ObjectHeaderVersion,
     #[case] dense: bool,
     #[case] value: &[u8],
 ) {
@@ -53,12 +73,14 @@ fn root_dataset_creation_rejects_native_user_links_as_unsupported(
     )
     .unwrap();
     assert_eq!(header.version, version);
-    let info = header
-        .messages
-        .iter()
-        .find(|message| message.msg_type == MessageType::LINK_INFO)
+    let (_, info_body) = header
+        .message_bodies()
+        .find(|(message, _)| message.msg_type == MessageType::LINK_INFO)
         .unwrap();
-    let info = LinkInfoMessage::parse(&info.data, superblock.offset_size.get()).unwrap();
+    let info = info_body
+        .decode::<LinkInfoMessage>(superblock.offset_size)
+        .unwrap()
+        .into_value();
     assert_eq!(info.fractal_heap_address().is_some(), dense);
     session
         .root()

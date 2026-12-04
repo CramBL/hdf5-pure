@@ -88,8 +88,8 @@ fn native_header_reconstruction_preserves_independent_widths(
         let mut attributes = 0;
         let mut retained = Vec::new();
         while let Some(record) = region.layout().next_message(&region, position).unwrap() {
-            if record.msg_type == MessageType::LINK {
-                let link = LinkMessage::parse_with_offset_width(record.body, offsets).unwrap();
+            if record.msg_type() == MessageType::LINK {
+                let link = LinkMessage::parse_with_offset_width(record.body(), offsets).unwrap();
                 if link.name == "data" {
                     let LinkTarget::Hard {
                         object_header_address,
@@ -100,9 +100,12 @@ fn native_header_reconstruction_preserves_independent_widths(
                     data = Some(object_header_address);
                 }
             }
-            if record.msg_type == MessageType::ATTRIBUTE_INFO {
-                let info =
-                    AttributeInfoMessage::parse_with_offset_width(record.body, offsets).unwrap();
+            if record.msg_type() == MessageType::ATTRIBUTE_INFO {
+                let info = record
+                    .body_with_origin()
+                    .decode::<AttributeInfoMessage>(offsets)
+                    .unwrap()
+                    .into_value();
                 assert_eq!(info.fractal_heap_address(), None);
                 assert_eq!(info.btree_name_index_address(), None);
                 assert_eq!(
@@ -110,10 +113,10 @@ fn native_header_reconstruction_preserves_independent_widths(
                     AttributeCreationOrderIndex::Absent
                 );
             } else {
-                retained.extend_from_slice(&region[position..record.body_range.end]);
+                retained.extend_from_slice(&region[position..record.body_range().end]);
             }
-            attributes += usize::from(record.msg_type == MessageType::ATTRIBUTE);
-            position = record.body_range.end;
+            attributes += usize::from(record.msg_type() == MessageType::ATTRIBUTE);
+            position = record.body_range().end;
         }
         assert_eq!(attributes, 7);
         region = region.with_bytes(retained);
@@ -133,7 +136,9 @@ fn native_header_reconstruction_preserves_independent_widths(
     block.superblock.root_group_address = addresses.relative(allocation.start()).unwrap();
     block.superblock.eof_address = allocation.end().get();
     bytes.extend(encoded);
-    let encoded = hdf5_pure_format::__private::serialize_superblock(&block.superblock).unwrap();
+    let encoded = hdf5_pure_format::__private::write::Superblock::new(&block.superblock)
+        .unwrap()
+        .to_bytes();
     let signature = usize::try_from(base).unwrap();
     bytes[signature..signature + encoded.len()].copy_from_slice(&encoded);
     std::fs::write(&path, bytes).unwrap();

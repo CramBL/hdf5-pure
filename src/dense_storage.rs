@@ -54,11 +54,8 @@ pub(crate) fn collect_dense_index_storage_extents_from_source(
             address,
             expected_tree_type,
         } = index;
-        let header = BTreeV2Header::parse_from_source_with_widths(
-            &StoredMetadata(source),
-            address.get(),
-            widths,
-        )?;
+        let header =
+            BTreeV2Header::parse_from_source(&StoredMetadata(source), address.get(), widths)?;
         if header.tree_type != expected_tree_type {
             return Err(FormatError::InvalidBTreeNodeType(header.tree_type));
         }

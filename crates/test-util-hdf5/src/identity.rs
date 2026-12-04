@@ -31,8 +31,10 @@ use hdf5_pure_core::BaseAddress;
 use hdf5_pure_core::StoredAddress;
 use hdf5_pure_format::__private as format;
 use hdf5_pure_format::__private::AccessMode;
+use hdf5_pure_format::__private::DecodePrefix;
 use hdf5_pure_format::__private::FormatWidths;
 use hdf5_pure_format::__private::ObjectHeader;
+use hdf5_pure_format::__private::ObjectHeaderVersion;
 use hdf5_pure_format::__private::SharedLocation;
 use test_util::identity::Fixture;
 
@@ -111,7 +113,7 @@ pub fn assert_storage(file: &File, bytes: &[u8], fixture: Fixture) {
             );
             let address = links[1].1.get();
             let committed = header(file, bytes, address);
-            assert_eq!(committed.version, HEADER_VERSION_ONE);
+            assert_eq!(committed.version, ObjectHeaderVersion::One);
             assert_eq!(committed.reference_count, Some(3));
             assert_eq!(
                 committed
@@ -131,7 +133,9 @@ pub fn assert_storage(file: &File, bytes: &[u8], fixture: Fixture) {
                     .unwrap();
                 assert!(message.flags.is_shared());
                 let reference =
-                    format::parse_shared_ref_with_widths(&message.data, widths(file)).unwrap();
+                    format::SharedMessageRef::decode_prefix(&message.data, widths(file))
+                        .unwrap()
+                        .into_value();
                 assert_eq!(reference.location, SharedLocation::ObjectHeader(links[1].1));
             }
         }
@@ -192,7 +196,4 @@ fn widths(file: &File) -> FormatWidths {
     }
 }
 
-// Sections `subsubsec_fmt4_dataobject_hdr_prefix_one` and
-// `subsubsec_fmt4_dataobject_hdr_msg_refcount`, version 4.0.
-const HEADER_VERSION_ONE: u8 = 1;
 const REFERENCE_COUNT_VERSION: u8 = 0;

@@ -3,7 +3,7 @@ use std::io::ErrorKind;
 use std::path::Path;
 
 use hdf5_pure_core::LengthWidth;
-use hdf5_pure_format::__private::{ExtensibleArrayHeader, ExtensibleArrayStats};
+use hdf5_pure_format::__private::{ExtensibleArrayHeader, ExtensibleArrayStats, FormatWidths};
 use rstest::rstest;
 use test_util::disk_log::{self, DiskOp, FailurePoint, IoEvent, IoOutcome};
 
@@ -120,9 +120,13 @@ fn retry_records_all_referenced_ea_blocks(
 
         let [secondary, secondary_bytes, data, capacity] = expected;
         let bytes = fs::read(&path).unwrap();
-        let element_size = ExtensibleArrayHeader::parse(&bytes, header, 8, 8)
-            .unwrap()
-            .element_size();
+        let element_size = ExtensibleArrayHeader::parse_at(
+            &bytes,
+            header,
+            FormatWidths::from_sizes(8, 8).unwrap(),
+        )
+        .unwrap()
+        .element_size();
         assert_eq!(
             ea_stats(&bytes, header),
             [
@@ -144,7 +148,7 @@ fn retry_records_all_referenced_ea_blocks(
 }
 
 fn ea_stats(bytes: &[u8], at: usize) -> [u64; 6] {
-    ExtensibleArrayHeader::parse(bytes, at, 8, 8).unwrap();
+    ExtensibleArrayHeader::parse_at(bytes, at, FormatWidths::from_sizes(8, 8).unwrap()).unwrap();
     let fields = ExtensibleArrayStats::fields_range(LengthWidth::Eight);
     let start = at + usize::try_from(fields.start).unwrap();
     std::array::from_fn(|field| {

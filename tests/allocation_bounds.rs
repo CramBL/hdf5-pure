@@ -49,9 +49,9 @@ use hdf5_pure::{
 use hdf5_pure_core::__private::{BaseAddressExt, StoredAddressExt};
 use hdf5_pure_core::{BaseAddress, PhysicalAddress, SuperblockStatus};
 use hdf5_pure_format::__private::AccessMode;
+use hdf5_pure_format::__private::ChunkIndexFields;
 use hdf5_pure_format::__private::ChunkIndexLayout;
 use hdf5_pure_format::__private::DataLayout;
-use hdf5_pure_format::__private::DecodedDatatype;
 use hdf5_pure_format::__private::FormatWidths;
 use hdf5_pure_format::__private::GroupLinkStorage;
 use hdf5_pure_format::__private::LinkInfoMessage;
@@ -59,7 +59,8 @@ use hdf5_pure_format::__private::ModernSuperblockLayout;
 use hdf5_pure_format::__private::ObjectHeader;
 use hdf5_pure_format::__private::OwnedLink;
 use hdf5_pure_format::__private::OwnedLinkTarget;
-use hdf5_pure_format::__private::PreparedSuperblock;
+use hdf5_pure_format::__private::read;
+use hdf5_pure_format::__private::write;
 use hdf5_pure_format::__private::{
     LinkMessage, LinkMessageV1, LinkMessageView, LinkStorageError, LinkTargetView, LinkWireError,
 };
@@ -97,17 +98,17 @@ fn superblock_preparation_and_stack_encoding_allocate_nothing() {
     let widths = FormatWidths::from_sizes(2, 8).unwrap();
     let ((bytes, written), measured) = allocation::measure("superblock_stack_encoding", || {
         let layout = ModernSuperblockLayout::new(widths);
-        let prepared = layout
-            .prepare(
-                SuperblockStatus::Three(0x80),
-                BaseAddress::new(512),
-                Some(StoredAddress::new(64)),
-                PhysicalAddress::new(4096),
-                StoredAddress::new(96),
-            )
-            .unwrap();
-        let mut bytes = [0xa5; PreparedSuperblock::MAX_ENCODED_SIZE];
-        let written = prepared.write_into(&mut bytes).unwrap();
+        let superblock = write::Superblock::from_fields(
+            layout,
+            SuperblockStatus::Three(0x80),
+            BaseAddress::new(512),
+            Some(StoredAddress::new(64)),
+            PhysicalAddress::new(4096),
+            StoredAddress::new(96),
+        )
+        .unwrap();
+        let mut bytes = [0xa5; write::Superblock::MAX_ENCODED_SIZE];
+        let written = superblock.write_into(&mut bytes).unwrap();
         (bytes, written)
     });
     assert_eq!(measured.blocks, 0, "{measured}");
@@ -533,7 +534,10 @@ fn assert_resource_index_unallocated(path: &Path) {
             .find(|message| {
                 message.msg_type == ParsedMessageType::DATA_LAYOUT
                     && matches!(
-                        DataLayout::parse_with_widths(&message.data, widths).unwrap(),
+                        DataLayout::decode_prefix(&message.data, widths)
+                            .unwrap()
+                            .into_value()
+                            .into_layout(),
                         DataLayout::Chunked {
                             index: ChunkIndexLayout::ExtensibleArray { .. },
                             ..
@@ -545,7 +549,10 @@ fn assert_resource_index_unallocated(path: &Path) {
         .collect::<Vec<_>>();
     assert_eq!(candidates.len(), 1);
     let (_, layout) = candidates.pop().unwrap();
-    let (original, pointer) = DataLayout::parse_with_ea_address(&layout, widths).unwrap();
+    let (original, fields) = DataLayout::decode_prefix(&layout, widths)
+        .unwrap()
+        .into_value()
+        .into_parts();
     assert!(matches!(
         original,
         DataLayout::Chunked {
@@ -553,7 +560,10 @@ fn assert_resource_index_unallocated(path: &Path) {
             ..
         }
     ));
-    assert_eq!(&layout[pointer.unwrap()], &[u8::MAX; 8]);
+    let Some(ChunkIndexFields::ExtensibleArray(field)) = fields else {
+        panic!("expected Extensible Array address field");
+    };
+    assert_eq!(&layout[field.range()], &[u8::MAX; 8]);
 }
 
 #[rstest]
@@ -2618,7 +2628,7 @@ fn prepared_attribute_body_allocates_only_for_owned_output(
     let dimensions = [1024];
     let raw_data = vec![0x17; usize::try_from(dimensions[0]).unwrap() * 4];
     let datatype_bytes = Leaf::LittleInteger.bytes(Version::One);
-    let datatype = DecodedDatatype::from_record(&datatype_bytes)
+    let datatype = read::Datatype::from_record(&datatype_bytes)
         .unwrap()
         .into_datatype();
     let message = AttributeMessage {
@@ -2656,9 +2666,7 @@ fn prepared_attribute_body_allocates_only_for_owned_output(
     .build();
 
     let (owned, measured) = allocation::measure(&format!("{region}_owned"), || {
-        message
-            .serialize(widths.offsets, widths.lengths.get())
-            .unwrap()
+        message.prepare(widths).unwrap().to_bytes()
     });
     assert_eq!(measured.blocks, 1, "{measured}");
     assert_eq!(
@@ -2847,8 +2855,6 @@ fn borrowed_external_link_encoding_allocates_nothing() {
 
 #[test]
 fn filter_pipeline_preparation_and_bounded_encoding_allocate_nothing() {
-    use hdf5_pure_format::__private::PreparedFilterPipeline;
-
     let (version, filters, expected) = named_filter_pipeline();
     let (control, measured) = allocation::measure("filter_pipeline_bounded_control", || {
         std::hint::black_box(expected.clone())
@@ -2863,7 +2869,7 @@ fn filter_pipeline_preparation_and_bounded_encoding_allocate_nothing() {
 
     let mut output = vec![0xa5; expected.len()];
     let (written, measured) = allocation::measure("filter_pipeline_bounded", || {
-        PreparedFilterPipeline::new(version, &filters)
+        write::FilterPipeline::new(version, &filters)
             .unwrap()
             .write_into(&mut output)
             .unwrap()
@@ -3162,7 +3168,9 @@ fn pad_page_extension(path: &Path, chunks: usize) -> u64 {
         .flags(flags)
         .message(Message::new(
             MessageType::FILE_SPACE_INFO,
-            &hdf5_pure_format::__private::serialize_file_space_info_v1(widths, &info).unwrap(),
+            &hdf5_pure_format::__private::write::FileSpaceInfo::new(widths, &info)
+                .unwrap()
+                .to_bytes(),
         ))
         .message(
             Message::new(MessageType::UNKNOWN, &[0xA5; 13])
@@ -3185,7 +3193,9 @@ fn pad_page_extension(path: &Path, chunks: usize) -> u64 {
         .flags(flags)
         .message(Message::new(
             MessageType::FILE_SPACE_INFO,
-            &hdf5_pure_format::__private::serialize_file_space_info_v1(widths, &info).unwrap(),
+            &hdf5_pure_format::__private::write::FileSpaceInfo::new(widths, &info)
+                .unwrap()
+                .to_bytes(),
         ))
         .message(
             Message::new(MessageType::UNKNOWN, &[0xA5; 13])
@@ -3202,7 +3212,7 @@ fn pad_page_extension(path: &Path, chunks: usize) -> u64 {
         bytes.extend_from_slice(&piece);
     }
     bytes.resize(end, 0);
-    let encoded = hdf5_pure_format::__private::serialize_superblock(&superblock).unwrap();
+    let encoded = write::Superblock::new(&superblock).unwrap().to_bytes();
     bytes[..encoded.len()].copy_from_slice(&encoded);
     std::fs::write(path, bytes).unwrap();
     u64::try_from(capacity).unwrap()

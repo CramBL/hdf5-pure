@@ -1,3 +1,4 @@
+use hdf5_pure_format::__private::DecodeFrame;
 use rstest::rstest;
 
 use super::*;
@@ -330,7 +331,10 @@ fn chunk_index_storage_matches_the_requested_allocation(
     let plan = plan_chunked_at(&set, StoredAddress::new(512)).unwrap();
     assert_eq!(length, plan.data_len);
     assert_eq!(plan.index.len() as u64, length);
-    let layout = DataLayout::parse(&plan.layout_message, 8, 8).unwrap();
+    let layout_message = plan.layout.to_bytes();
+    let layout = DataLayout::decode_frame(&layout_message, crate::file_writer::WIDTHS)
+        .unwrap()
+        .into_layout();
     let DataLayout::Chunked { index, .. } = layout else {
         panic!("expected chunked storage, got {layout:?}");
     };
@@ -338,10 +342,7 @@ fn chunk_index_storage_matches_the_requested_allocation(
         assert_eq!(length, 0);
         assert!(set.empty_index().is_none());
         assert!(plan.index.is_empty());
-        assert_eq!(
-            &plan.layout_message[plan.layout_message.len() - 8..],
-            &[u8::MAX; 8]
-        );
+        assert_eq!(&layout_message[layout_message.len() - 8..], &[u8::MAX; 8]);
     } else {
         assert!(length > 0);
         assert!(set.empty_index().is_some());
@@ -777,7 +778,7 @@ fn header_lengths_and_filter_parameters_match_geometry(
     .unwrap();
     let measured = measure_chunked_at(&chunks, StoredAddress::new(0x1234)).unwrap();
     assert_eq!(
-        header.layout_message.len(),
+        header.layout.encoded_size(),
         match allocation {
             StorageAllocation::Allocated => allocated_lengths[usize::from(filtered)],
             StorageAllocation::Unallocated => unallocated_length,
@@ -785,7 +786,7 @@ fn header_lengths_and_filter_parameters_match_geometry(
     );
     assert_eq!(
         header.pipeline_message.as_ref().map(|message| {
-            FilterPipeline::parse(message)
+            FilterPipeline::decode_frame(message, ())
                 .unwrap()
                 .into_filters()
                 .into_iter()
@@ -794,7 +795,7 @@ fn header_lengths_and_filter_parameters_match_geometry(
         }),
         filtered.then_some(vec![(FILTER_SHUFFLE, vec![8]), (FILTER_DEFLATE, vec![6])])
     );
-    assert_eq!(header.layout_message.len(), measured.layout_message.len());
+    assert_eq!(header.layout.encoded_size(), measured.layout.encoded_size());
     assert_eq!(header.pipeline_message, measured.pipeline_message);
 }
 
@@ -842,7 +843,7 @@ fn measuring_a_chunked_region_agrees_with_assembling_it() {
                 base.get()
             );
             assert_eq!(
-                measured.layout_message,
+                measured.layout.to_bytes(),
                 assembled.layout_message,
                 "measured and assembled layout messages differ for shape \
                  {shape:?} in chunks {chunk_dims:?} at {:#x}",
@@ -877,14 +878,16 @@ fn roundtrip_chunked(
     let mut file_data = vec![0u8; file_size];
     file_data[data_address.get() as usize..].copy_from_slice(&result.data_bytes);
 
-    let layout = DataLayout::parse(&result.layout_message, 8, 8).unwrap();
+    let layout = DataLayout::decode_frame(&result.layout_message, crate::file_writer::WIDTHS)
+        .unwrap()
+        .into_layout();
     let dataspace = Dataspace::simple(shape.to_vec(), None).unwrap();
     let datatype = make_f64_type();
 
     let pipeline = result
         .pipeline_message
         .as_ref()
-        .map(|pm| crate::filter_pipeline::FilterPipeline::parse(pm).unwrap());
+        .map(|pm| FilterPipeline::decode_frame(pm, ()).unwrap());
 
     let output = chunked_read::read_chunked_data_cached(
         source::zero_base_bytes(&file_data),
@@ -1243,7 +1246,9 @@ fn a_verbatim_plan_stores_the_partial_edge_chunk_flag_it_is_given(
     )
     .unwrap();
     let DataLayout::Chunked { flags, .. } =
-        DataLayout::parse(&layout.layout_message, 8, 8).unwrap()
+        DataLayout::decode_frame(&layout.layout.to_bytes(), crate::file_writer::WIDTHS)
+            .unwrap()
+            .into_layout()
     else {
         panic!("a verbatim plan stores a chunked layout");
     };
@@ -1529,7 +1534,9 @@ fn roundtrip_ea(
     let mut file_data = vec![0u8; file_size];
     file_data[data_address.get() as usize..].copy_from_slice(&result.data_bytes);
 
-    let layout = DataLayout::parse(&result.layout_message, 8, 8).unwrap();
+    let layout = DataLayout::decode_frame(&result.layout_message, crate::file_writer::WIDTHS)
+        .unwrap()
+        .into_layout();
     assert!(
         matches!(
             &layout,
@@ -1691,8 +1698,8 @@ fn direct_emission_uses_retained_chunks_and_matches_assembly(
     assert_eq!(sink.bytes, assembled.data_bytes);
     assert_eq!(measured.data_len, plan.data_len);
     assert_eq!(plan.data_len, sink.position().get());
-    assert_eq!(plan.layout_message, assembled.layout_message);
-    assert_eq!(plan.layout_message, measured.layout_message);
+    assert_eq!(plan.layout.to_bytes(), assembled.layout_message);
+    assert_eq!(plan.layout, measured.layout);
     assert_eq!(plan.pipeline_message, assembled.pipeline_message);
     assert_eq!(plan.pipeline_message, measured.pipeline_message);
     let expected: Vec<_> = set

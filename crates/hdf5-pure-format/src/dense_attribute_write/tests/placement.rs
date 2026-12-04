@@ -5,7 +5,8 @@ use rstest::rstest;
 use crate::address::{StoredAddress, StoredAddressExt};
 use crate::attribute_info::AttributeInfoMessage;
 use crate::attribute_message::AttributeMessage;
-use crate::dense_attribute_write::{DenseAttrCreationOrder, PreparedDenseAttrs, test_support};
+use crate::codec::DecodeFrame;
+use crate::dense_attribute_write::{DenseAttrCreationOrder, DenseAttrs, test_support};
 use crate::error::FormatError;
 use crate::width::{FormatWidths, LengthWidth, OffsetWidth};
 
@@ -26,14 +27,13 @@ fn dense_attribute_plan_rejects_invalid_extent(
     } else {
         test_support::metadata_attribute("a", 1)
     }];
-    let plan =
-        PreparedDenseAttrs::with_widths(widths, &attrs, DenseAttrCreationOrder::Untracked, [])
-            .unwrap()
-            .finalize(
-                |reference| panic!("unexpected reference {reference:?}"),
-                |attribute| panic!("unexpected payload {attribute}"),
-            )
-            .unwrap();
+    let plan = DenseAttrs::with_widths(widths, &attrs, DenseAttrCreationOrder::Untracked, [])
+        .unwrap()
+        .finalize(
+            |reference| panic!("unexpected reference {reference:?}"),
+            |attribute| panic!("unexpected payload {attribute}"),
+        )
+        .unwrap();
     let maximum = StoredAddress::undefined(offsets).get();
     let base = if undefined {
         maximum
@@ -101,14 +101,13 @@ fn dense_attribute_plan_fills_a_two_byte_extent_at_the_address_limit(
 }
 
 fn assert_valid_extent(widths: FormatWidths, attrs: &[AttributeMessage]) {
-    let plan =
-        PreparedDenseAttrs::with_widths(widths, attrs, DenseAttrCreationOrder::Untracked, [])
-            .unwrap()
-            .finalize(
-                |reference| panic!("unexpected reference {reference:?}"),
-                |attribute| panic!("unexpected payload {attribute}"),
-            )
-            .unwrap();
+    let plan = DenseAttrs::with_widths(widths, attrs, DenseAttrCreationOrder::Untracked, [])
+        .unwrap()
+        .finalize(
+            |reference| panic!("unexpected reference {reference:?}"),
+            |attribute| panic!("unexpected payload {attribute}"),
+        )
+        .unwrap();
     let maximum = StoredAddress::undefined(widths.offsets).get();
     let base = StoredAddress::new(maximum - plan.blob_len());
     let built = plan.build(base).unwrap();
@@ -117,11 +116,8 @@ fn assert_valid_extent(widths: FormatWidths, attrs: &[AttributeMessage]) {
         built.attribute_info,
         plan.attribute_info_for_heap(base).unwrap()
     );
-    let info = AttributeInfoMessage::parse_with_offset_width(
-        &built.attribute_info.to_bytes(),
-        widths.offsets,
-    )
-    .unwrap();
+    let info = AttributeInfoMessage::decode_frame(&built.attribute_info.to_bytes(), widths.offsets)
+        .unwrap();
     assert_eq!(info.fractal_heap_address(), Some(base));
     assert!(info.btree_name_index_address().unwrap().get() < maximum);
 }

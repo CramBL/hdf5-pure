@@ -4,10 +4,10 @@ use hdf5_pure_core::{
 };
 use hdf5_pure_format::__private as format;
 use hdf5_pure_format::__private::{
-    ChunkIndexInfo, ChunkedLayoutFlags, DataLayout, Dataspace, DataspaceRecord, DataspaceType,
-    DatatypeLocation, EA_CLIENT_ID_UNFILTERED, ExtensibleArrayBlockWriter,
+    BorrowedBody, ChunkIndexV4, ChunkedLayoutFlags, DataLayout, Dataspace, DataspaceRecord,
+    DataspaceType, DecodeFrame, EA_CLIENT_ID_UNFILTERED, ExtensibleArrayBlockWriter,
     ExtensibleArrayCreationParameters, FilteredSingleChunk, FormatWidths, FractalHeapHeader,
-    LayoutVersion, LinkMessage, LinkTarget,
+    LayoutVersion, LinkMessage, LinkTarget, MessageRecordLayout,
 };
 use rstest::rstest;
 use test_util::bytes::push_uint;
@@ -16,6 +16,8 @@ use test_util::data_layout;
 use test_util::dataspace;
 use test_util::fixed_array;
 use test_util::fractal_heap;
+use test_util::object_header::v2::{self, HeaderFlags};
+use test_util::object_header::{Message, MessageType as RecordType};
 use test_util::widths::Widths;
 
 #[rstest]
@@ -221,15 +223,24 @@ fn resizing_a_version_one_dataspace_preserves_other_fields_and_the_record_tail(
         body
     };
     let body = description(2);
-    let record = DataspaceRecord::parse(&body, width).unwrap();
-    assert_eq!(record.tail(), &[0xaa, 0, 0xbb]);
+    let record = v2::message_record(
+        &Message::new(RecordType::DATASPACE, &body),
+        HeaderFlags::default(),
+    );
+    let message = MessageRecordLayout::PLAIN
+        .next_message(&record, 0)
+        .unwrap()
+        .unwrap();
+    let record = DataspaceRecord::decode(message.body_with_origin(), width).unwrap();
+    assert_eq!(record.body().tail(), &[0xaa, 0, 0xbb]);
     assert_eq!(record.with_first_dimension(6).unwrap(), description(6));
 }
 
 #[test]
 fn a_dataspace_record_without_maxima_cannot_grow() {
     let body = dataspace::VersionTwo::simple(Widths::EIGHT, &[2], None).build();
-    let record = DataspaceRecord::parse(&body, LengthWidth::Eight).unwrap();
+    let record =
+        DataspaceRecord::decode(BorrowedBody::exact_object(&body), LengthWidth::Eight).unwrap();
     assert_eq!(
         record.with_first_dimension(3).unwrap_err(),
         FormatError::DataspaceMaximumTooSmall {
@@ -444,19 +455,22 @@ fn contiguous_layout_fields_use_independent_widths(
     let mut expected = vec![data_layout::VERSION_FOUR, data_layout::CONTIGUOUS_CLASS];
     expected.extend_from_slice(&address.to_le_bytes()[..usize::from(offsets.get())]);
     expected.extend_from_slice(&size.to_le_bytes()[..usize::from(lengths.get())]);
+    let widths = FormatWidths { offsets, lengths };
     assert_eq!(
-        DataLayout::encode_contiguous(
+        format::write::DataLayout::contiguous(
             LayoutVersion::Four,
-            StoredAddress::new(address),
+            Some(StoredAddress::new(address)),
             size,
-            offsets,
-            lengths
+            widths,
         )
-        .unwrap(),
+        .unwrap()
+        .to_bytes(),
         expected,
     );
     assert_eq!(
-        DataLayout::parse_with_widths(&expected, FormatWidths { offsets, lengths }).unwrap(),
+        DataLayout::decode_frame(&expected, widths)
+            .unwrap()
+            .into_layout(),
         DataLayout::Contiguous {
             address: Some(StoredAddress::new(address)),
             size
@@ -477,12 +491,11 @@ fn contiguous_layout_rejects_unrepresentable_fields(
     #[case] expected: FormatError,
 ) {
     assert_eq!(
-        DataLayout::encode_contiguous(
+        format::write::DataLayout::contiguous(
             LayoutVersion::Four,
-            StoredAddress::new(address),
+            Some(StoredAddress::new(address)),
             size,
-            offsets,
-            lengths
+            FormatWidths { offsets, lengths },
         )
         .unwrap_err(),
         expected,
@@ -500,19 +513,17 @@ fn unallocated_contiguous_layouts_encode_the_selected_undefined_address(
     let mut expected = vec![data_layout::VERSION_FOUR, data_layout::CONTIGUOUS_CLASS];
     expected.resize(2 + usize::from(offsets.get()), 0xff);
     expected.resize(expected.len() + usize::from(lengths.get()), 0);
+    let widths = FormatWidths { offsets, lengths };
     assert_eq!(
-        DataLayout::encode_contiguous(
-            LayoutVersion::Four,
-            StoredAddress::new(u64::MAX),
-            0,
-            offsets,
-            lengths
-        )
-        .unwrap(),
+        format::write::DataLayout::contiguous(LayoutVersion::Four, None, 0, widths)
+            .unwrap()
+            .to_bytes(),
         expected,
     );
     assert_eq!(
-        DataLayout::parse_with_widths(&expected, FormatWidths { offsets, lengths }).unwrap(),
+        DataLayout::decode_frame(&expected, widths)
+            .unwrap()
+            .into_layout(),
         DataLayout::Contiguous {
             address: None,
             size: 0
@@ -528,19 +539,21 @@ fn filtered_single_chunk_layouts_reject_unrepresentable_sizes(
     #[case] filtered_size: u64,
 ) {
     assert_eq!(
-        DataLayout::encode_chunked(
+        format::write::DataLayout::chunked(
             ChunkedLayoutFlags::NONE,
             &[4],
             4,
-            ChunkIndexInfo::SingleChunk {
+            ChunkIndexV4::SingleChunk {
                 filtered: Some(FilteredSingleChunk {
                     filtered_size,
                     filter_mask: 0
-                })
+                }),
+                address: Some(StoredAddress::new(32)),
             },
-            StoredAddress::new(32),
-            OffsetWidth::Eight,
-            lengths,
+            FormatWidths {
+                offsets: OffsetWidth::Eight,
+                lengths,
+            },
         )
         .unwrap_err(),
         FormatError::LengthTooLarge {
@@ -563,12 +576,7 @@ fn committed_references_and_hard_links_reject_undefined_targets(
         offset_size: width.get(),
     };
     assert_eq!(
-        format::encode_committed_ref(StoredAddress::new(address), width).unwrap_err(),
-        expected
-    );
-    assert_eq!(
-        DatatypeLocation::Committed(StoredAddress::new(address))
-            .reference_bytes(width)
+        format::write::SharedReference::object_header(width, StoredAddress::new(address))
             .unwrap_err(),
         expected
     );
@@ -600,7 +608,7 @@ fn metadata_addresses_outside_the_selected_width_are_rejected(
     };
     let address = StoredAddress::new(address);
     assert_eq!(
-        format::encode_committed_ref(address, width).unwrap_err(),
+        format::write::SharedReference::object_header(width, address).unwrap_err(),
         expected
     );
 }
@@ -622,7 +630,14 @@ fn fractal_heap_length_fields_reject_unrepresentable_values(
     #[case] change: fn(&mut FractalHeapHeader),
 ) {
     let source = fractal_heap::Header::new(128).build(Widths::EIGHT);
-    let mut header = FractalHeapHeader::parse(&source, 0, 8, 8).unwrap();
+    let mut header = FractalHeapHeader::decode_frame(
+        &source,
+        FormatWidths {
+            offsets: OffsetWidth::Eight,
+            lengths: LengthWidth::Eight,
+        },
+    )
+    .unwrap();
     header.max_direct_block_size = 512;
     change(&mut header);
     assert_eq!(
@@ -644,7 +659,14 @@ fn fractal_heap_addresses_outside_the_selected_width_are_rejected(
     #[case] change: fn(&mut FractalHeapHeader),
 ) {
     let source = fractal_heap::Header::new(128).build(Widths::EIGHT);
-    let mut header = FractalHeapHeader::parse(&source, 0, 8, 8).unwrap();
+    let mut header = FractalHeapHeader::decode_frame(
+        &source,
+        FormatWidths {
+            offsets: OffsetWidth::Eight,
+            lengths: LengthWidth::Eight,
+        },
+    )
+    .unwrap();
     change(&mut header);
     assert_eq!(
         header

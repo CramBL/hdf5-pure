@@ -2,6 +2,7 @@ use std::collections::BTreeMap;
 use std::path::Path;
 
 use hdf5_pure_format::__private::BTreeV2Header;
+use hdf5_pure_format::__private::DecodeFrame;
 use hdf5_pure_format::__private::FractalHeapHeader;
 use hdf5_pure_format::__private::GroupInfo;
 use hdf5_pure_format::__private::LinkInfoMessage;
@@ -158,17 +159,23 @@ fn filtered_group_metadata(path: &Path) -> (Vec<u8>, Option<bool>) {
         .unwrap()
         .data
         .clone();
-    let info = header
-        .messages
-        .iter()
-        .find(|message| message.msg_type == MessageType::LINK_INFO)
+    let (_, info_body) = header
+        .message_bodies()
+        .find(|(message, _)| message.msg_type == MessageType::LINK_INFO)
         .unwrap();
-    let info = LinkInfoMessage::parse_with_offset_width(&info.data, OffsetWidth::Eight).unwrap();
+    let info = info_body
+        .decode::<LinkInfoMessage>(OffsetWidth::Eight)
+        .unwrap()
+        .into_value();
     let filtered = info.fractal_heap_address().map(|address| {
-        FractalHeapHeader::parse(&bytes, usize::try_from(address.get()).unwrap(), 8, 8)
-            .unwrap()
-            .filtering
-            .is_filtered()
+        FractalHeapHeader::parse_at(
+            &bytes,
+            usize::try_from(address.get()).unwrap(),
+            crate::file_writer::WIDTHS,
+        )
+        .unwrap()
+        .filtering
+        .is_filtered()
     });
     (pipeline, filtered)
 }
@@ -304,24 +311,24 @@ fn libhdf5_groups_retain_links_policy_and_thresholds(
     assert_eq!(links[b"k69209".as_slice()].target(), hard.target());
     assert_eq!(links[b"k155448".as_slice()].target(), hard.target());
     assert_eq!(info.group_info, [0, 1, 12, 0, 4, 0]);
-    let thresholds = GroupInfo::parse(&info.group_info).unwrap().phase_change();
+    let thresholds = GroupInfo::decode_frame(&info.group_info, ())
+        .unwrap()
+        .phase_change();
     assert_eq!(thresholds.max_compact(), 12);
     assert_eq!(thresholds.min_dense(), 4);
     if form.0 == "dense" {
         let bytes = std::fs::read(&path).unwrap();
-        let header = BTreeV2Header::parse(
+        let header = BTreeV2Header::parse_at(
             &bytes,
             512 + usize::try_from(metadata.btree_name_index_address().unwrap().get()).unwrap(),
-            8,
-            8,
+            crate::file_writer::WIDTHS,
         )
         .unwrap();
         assert!(header.depth >= 2, "{header:?}");
-        let heap = FractalHeapHeader::parse(
+        let heap = FractalHeapHeader::parse_at(
             &bytes,
             512 + usize::try_from(metadata.fractal_heap_address().unwrap().get()).unwrap(),
-            8,
-            8,
+            crate::file_writer::WIDTHS,
         )
         .unwrap();
         assert!(heap.current_rows_in_root_indirect_block > 0, "{heap:?}");

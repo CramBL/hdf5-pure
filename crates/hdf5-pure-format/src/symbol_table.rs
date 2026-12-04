@@ -8,7 +8,9 @@
 //! [`SymbolTableNodeLocator`] parses a node's prefix from the region of the file the caller reads,
 //! and the [`SymbolTableEntriesRef`] it returns parses the entries in use from a second region.
 
+use alloc::format;
 use alloc::vec::Vec;
+use core::cmp::Ordering;
 use core::num::NonZeroU16;
 
 use hdf5_pure_core::__private::FileRange;
@@ -20,8 +22,8 @@ use crate::address::StoredAddress;
 use crate::address::StoredAddressExt;
 use crate::bytes;
 use crate::bytes::UnexpectedEof;
-use crate::codec::Decode;
-use crate::codec::Encode;
+use crate::codec::{self, DecodeFrame, DecodePrefix, Encode, Parsed, Sealed};
+use crate::convert::Narrow;
 use crate::error::FormatError;
 use crate::width::{FormatWidths, OffsetWidth};
 
@@ -41,29 +43,6 @@ pub struct SymbolTableMessage {
 }
 
 impl SymbolTableMessage {
-    /// Parses a symbol table message from its body, `data`.
-    ///
-    /// # Errors
-    ///
-    /// Returns [`FormatError::UnexpectedEof`] if `data` is shorter than two addresses, and
-    /// [`FormatError::InvalidOffsetSize`] if `offset_size` is not 2, 4, or 8.
-    pub fn parse(data: &[u8], offset_size: u8) -> Result<SymbolTableMessage, FormatError> {
-        Self::parse_with_offset_width(data, OffsetWidth::try_from(offset_size)?)
-    }
-
-    /// Returns the symbol table message in `data` using a validated address width.
-    ///
-    /// # Errors
-    ///
-    /// Returns [`FormatError::UnexpectedEof`] if `data` is shorter than two addresses.
-    #[inline]
-    pub fn parse_with_offset_width(
-        data: &[u8],
-        offset_width: OffsetWidth,
-    ) -> Result<SymbolTableMessage, FormatError> {
-        Self::decode(data, offset_width)
-    }
-
     /// Writes both addresses as little-endian integers and returns the number of bytes written.
     ///
     /// Each address occupies `offset_width` bytes. Preserves stored address bits, including
@@ -99,7 +78,7 @@ impl SymbolTableMessage {
         output: &mut [u8],
         offset_width: OffsetWidth,
     ) -> Result<usize, FormatError> {
-        Ok(PreparedSymbolTable::new(self, offset_width)?.encode_into(output)?)
+        Ok(SymbolTableEncoder::new(self, offset_width)?.encode_into(output)?)
     }
 
     /// Reads the B-tree and local heap addresses in wire order.
@@ -135,37 +114,56 @@ impl SymbolTableMessage {
     }
 }
 
-impl<'input> Decode<'input> for SymbolTableMessage {
+impl DecodePrefix<'_> for SymbolTableMessage {
     type Context = OffsetWidth;
     type Error = FormatError;
 
-    /// Reads the B-tree and local heap addresses from one complete little-endian record.
+    /// Decodes the B-tree and local heap addresses at the start of `input`.
     ///
-    /// Reads two addresses at `offsets` bytes each. Leaves any input suffix unexamined.
+    /// Reads two little-endian addresses of `offsets` bytes each, returns the decoded message
+    /// with a consumed count of twice `offsets`, and ignores trailing bytes.
     ///
     /// # Errors
     ///
-    /// Returns [`FormatError::UnexpectedEof`] if the record is incomplete, relative to `input`.
-    fn decode(input: &'input [u8], offsets: OffsetWidth) -> Result<Self, Self::Error> {
+    /// Returns [`FormatError::UnexpectedEof`] if `input` is shorter than two addresses.
+    fn decode_prefix(input: &[u8], offsets: OffsetWidth) -> Result<Parsed<Self>, Self::Error> {
         let mut cursor = bytes::ByteCursor::new(input);
-        Ok(match offsets {
+        let value = match offsets {
             OffsetWidth::Two => Self::read_fields(cursor.take_array::<4>()?, offsets)?,
             OffsetWidth::Four => Self::read_fields(cursor.take_array::<8>()?, offsets)?,
             OffsetWidth::Eight => Self::read_fields(cursor.take_array::<16>()?, offsets)?,
-        })
+        };
+        Ok(Parsed::from_cursor(value, &cursor))
     }
 }
 
-/// A borrowed message whose stored addresses fit the selected width.
+impl DecodeFrame<'_> for SymbolTableMessage {
+    type Context = OffsetWidth;
+    type Error = FormatError;
+
+    /// Decodes a symbol table message that occupies all of `frame`.
+    ///
+    /// # Errors
+    ///
+    /// Returns the errors of [`Self::decode_prefix`], or [`FormatError::TrailingMetadataBytes`]
+    /// if bytes follow the two addresses in `frame`.
+    fn decode_frame(frame: &[u8], offsets: OffsetWidth) -> Result<Self, Self::Error> {
+        Ok(codec::decode_exact::<Self>(frame, offsets)?)
+    }
+}
+
+impl Sealed for SymbolTableMessage {}
+
+/// An encoder for a borrowed [`SymbolTableMessage`] whose stored addresses fit the selected width.
 ///
 /// The encoder reads the checked addresses through an immutable borrow.
 /// A caller can encode the borrowed message repeatedly.
-struct PreparedSymbolTable<'a> {
+struct SymbolTableEncoder<'a> {
     message: &'a SymbolTableMessage,
     offsets: OffsetWidth,
 }
 
-impl<'a> PreparedSymbolTable<'a> {
+impl<'a> SymbolTableEncoder<'a> {
     /// Borrows a message after checking both addresses against `offsets`.
     ///
     /// # Errors
@@ -190,7 +188,7 @@ impl<'a> PreparedSymbolTable<'a> {
     }
 }
 
-impl Encode for PreparedSymbolTable<'_> {
+impl Encode for SymbolTableEncoder<'_> {
     type Error = UnexpectedEof;
 
     /// Returns twice the retained address width.
@@ -216,7 +214,7 @@ impl Encode for PreparedSymbolTable<'_> {
         } = *message;
         #[expect(
             clippy::cast_possible_truncation,
-            reason = "both addresses fit the width retained by the prepared message"
+            reason = "both addresses fit the width retained by the encoder"
         )]
         match offsets {
             OffsetWidth::Two => {
@@ -247,6 +245,8 @@ impl Encode for PreparedSymbolTable<'_> {
         Ok(self.encoded_len())
     }
 }
+
+impl Sealed for SymbolTableEncoder<'_> {}
 
 /// The address of a symbol table node, from a leaf of a group's version 1 B-tree.
 ///
@@ -332,25 +332,17 @@ impl SymbolTableNodeLocator {
             group_leaf_node_k,
         } = *self;
         let range = self.parse_range()?;
-        let mut cursor = bytes::ByteCursor::new(region.subregion(range)?.bytes());
-        if cursor.array::<{ NODE_SIGNATURE.len() }>()? != NODE_SIGNATURE {
-            return Err(FormatError::InvalidSymbolTableNodeSignature);
-        }
-        let version = cursor.u8()?;
-        if version != NODE_VERSION {
-            return Err(FormatError::InvalidSymbolTableNodeVersion(version));
-        }
-        cursor.u8()?;
-        let symbols = cursor.u16()?;
-        if let Some(capacity) = group_leaf_node_k.map(|k| 2 * u32::from(k.get()))
-            && u32::from(symbols) > capacity
-        {
-            return Err(FormatError::InvalidSymbolTableNodeSymbolCount { symbols, capacity });
-        }
+        let prefix = SymbolTableNodePrefix::decode_frame(
+            region.subregion(range)?.bytes(),
+            group_leaf_node_k,
+        )?;
         Ok(SymbolTableEntriesRef {
-            range: FileRange::new(range.end(), u64::from(symbols) * entry_len(widths))?,
+            range: FileRange::new(
+                range.end(),
+                u64::from(prefix.symbol_count()) * entry_len(widths),
+            )?,
             widths,
-            symbols,
+            prefix,
         })
     }
 
@@ -382,7 +374,7 @@ impl SymbolTableNodeLocator {
 pub struct SymbolTableEntriesRef {
     range: FileRange,
     widths: FormatWidths,
-    symbols: u16,
+    prefix: SymbolTableNodePrefix,
 }
 
 impl SymbolTableEntriesRef {
@@ -396,29 +388,122 @@ impl SymbolTableEntriesRef {
         let Self {
             range,
             widths,
-            symbols,
+            prefix,
         } = *self;
-        let mut cursor = bytes::ByteCursor::new(region.subregion(range)?.bytes());
-        let mut entries = Vec::with_capacity(usize::from(symbols));
-        for _ in 0..symbols {
-            let link_name_offset = cursor.length(widths.lengths)?;
-            let object_header_address = cursor.address(widths.offsets)?;
-            let cache_type = cursor.u32()?;
-            cursor.array::<ENTRY_RESERVED_LEN>()?;
-            let scratch_pad = cursor.array::<SCRATCH_PAD_LEN>()?;
-            entries.push(SymbolTableEntry {
-                link_name_offset,
-                object_header_address,
-                cache_type,
-                scratch_pad,
-            });
-        }
-        Ok(SymbolTableNode { entries })
+        SymbolTableNode::decode_frame(
+            region.subregion(range)?.bytes(),
+            SymbolTableNodeContext::new(widths, prefix),
+        )
     }
 
     /// Returns the range a caller reads for [`parse`](Self::parse), the entries in use.
     pub const fn parse_range(&self) -> FileRange {
         self.range
+    }
+}
+
+/// The decoded 8-byte prefix of a version 1 symbol table node.
+///
+/// The prefix holds the signature, version, reserved byte, and number of symbols in use, as
+/// defined in "Group Symbol Table Nodes" of the [format specification, version 4.0][spec].
+///
+/// [spec]: https://support.hdfgroup.org/documentation/hdf5/latest/_f_m_t4.html#subsec_fmt4_infra_symboltable
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct SymbolTableNodePrefix {
+    symbol_count: u16,
+}
+
+impl SymbolTableNodePrefix {
+    /// Returns the number of entries in use, from the node's "Number of Symbols" field.
+    pub const fn symbol_count(&self) -> u16 {
+        self.symbol_count
+    }
+}
+
+impl DecodePrefix<'_> for SymbolTableNodePrefix {
+    type Context = Option<NonZeroU16>;
+    type Error = FormatError;
+
+    /// Decodes a version 1 symbol table node prefix at the start of `input`.
+    ///
+    /// Reads the 8-byte prefix, ignoring the reserved byte, and returns the decoded prefix with a
+    /// consumed count of 8 while ignoring trailing bytes. When `group_leaf_node_k` is `Some`,
+    /// checks that the symbol count is at most twice its value.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`FormatError::UnexpectedEof`] if `input` is shorter than 8 bytes,
+    /// [`FormatError::InvalidSymbolTableNodeSignature`] if the bytes do not start with `SNOD`,
+    /// [`FormatError::InvalidSymbolTableNodeVersion`] if the version is not 1, and
+    /// [`FormatError::InvalidSymbolTableNodeSymbolCount`] if `group_leaf_node_k` is `Some` and
+    /// the node stores more than twice its value.
+    fn decode_prefix(
+        input: &[u8],
+        group_leaf_node_k: Option<NonZeroU16>,
+    ) -> Result<Parsed<Self>, Self::Error> {
+        let mut cursor = bytes::ByteCursor::new(input);
+        if cursor.array::<{ NODE_SIGNATURE.len() }>()? != NODE_SIGNATURE {
+            return Err(FormatError::InvalidSymbolTableNodeSignature);
+        }
+        let version = cursor.u8()?;
+        if version != NODE_VERSION {
+            return Err(FormatError::InvalidSymbolTableNodeVersion(version));
+        }
+        cursor.u8()?;
+        let symbol_count = cursor.u16()?;
+        if let Some(capacity) = group_leaf_node_k.map(|k| 2 * u32::from(k.get()))
+            && u32::from(symbol_count) > capacity
+        {
+            return Err(FormatError::InvalidSymbolTableNodeSymbolCount {
+                symbols: symbol_count,
+                capacity,
+            });
+        }
+        Ok(Parsed::from_cursor(Self { symbol_count }, &cursor))
+    }
+}
+
+impl DecodeFrame<'_> for SymbolTableNodePrefix {
+    type Context = Option<NonZeroU16>;
+    type Error = FormatError;
+
+    /// Decodes a version 1 symbol table node prefix that occupies all of `frame`.
+    ///
+    /// # Errors
+    ///
+    /// Returns the errors of [`Self::decode_prefix`], or [`FormatError::TrailingMetadataBytes`]
+    /// if bytes follow the 8-byte prefix in `frame`.
+    fn decode_frame(
+        frame: &[u8],
+        group_leaf_node_k: Option<NonZeroU16>,
+    ) -> Result<Self, Self::Error> {
+        Ok(codec::decode_exact::<Self>(frame, group_leaf_node_k)?)
+    }
+}
+
+impl Sealed for SymbolTableNodePrefix {}
+
+/// The widths and decoded prefix required to decode the entries of a [`SymbolTableNode`].
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct SymbolTableNodeContext {
+    widths: FormatWidths,
+    prefix: SymbolTableNodePrefix,
+}
+
+impl SymbolTableNodeContext {
+    /// Creates a decoding context from the file's `widths` and a decoded node `prefix`.
+    pub const fn new(widths: FormatWidths, prefix: SymbolTableNodePrefix) -> Self {
+        Self { widths, prefix }
+    }
+
+    /// Returns the offset and length widths used to decode each entry.
+    pub const fn widths(&self) -> FormatWidths {
+        self.widths
+    }
+
+    /// Returns the decoded node prefix supplying the entry count.
+    pub const fn prefix(&self) -> SymbolTableNodePrefix {
+        self.prefix
     }
 }
 
@@ -434,12 +519,66 @@ pub struct SymbolTableNode {
     pub entries: Vec<SymbolTableEntry>,
 }
 
+impl DecodeFrame<'_> for SymbolTableNode {
+    type Context = SymbolTableNodeContext;
+    type Error = FormatError;
+
+    /// Decodes the entries in use of a symbol table node from `frame`.
+    ///
+    /// Decodes `context.prefix().symbol_count()` packed entries sequentially with
+    /// [`SymbolTableEntry::decode_prefix`] at `context.widths()`. `frame` covers only the entries
+    /// in use after the 8-byte prefix, excluding unused capacity slots.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`FormatError::UnexpectedEof`] if `frame` is shorter than the byte length of the
+    /// counted entries, or [`FormatError::TrailingMetadataBytes`] if bytes follow those entries
+    /// in `frame`.
+    fn decode_frame(frame: &[u8], context: Self::Context) -> Result<Self, Self::Error> {
+        let SymbolTableNodeContext { widths, prefix } = context;
+        let symbol_count = usize::from(prefix.symbol_count());
+        let expected_len = symbol_count
+            .checked_mul(entry_len_usize(widths))
+            .ok_or_else(|| bytes::UnexpectedEof::new(usize::MAX, frame.len()))?;
+        match frame.len().cmp(&expected_len) {
+            Ordering::Less => {
+                return Err(bytes::UnexpectedEof::new(expected_len, frame.len()).into());
+            }
+            Ordering::Greater => {
+                return Err(FormatError::TrailingMetadataBytes {
+                    consumed: expected_len,
+                    frame_len: frame.len(),
+                });
+            }
+            Ordering::Equal => {}
+        }
+        let mut cursor = bytes::ByteCursor::new(frame);
+        let mut entries = Vec::with_capacity(symbol_count);
+        for _ in 0..symbol_count {
+            let (entry, consumed) =
+                SymbolTableEntry::decode_prefix(cursor.remaining(), widths)?.into_parts();
+            cursor.take(consumed)?;
+            entries.push(entry);
+        }
+        if cursor.position() != frame.len() {
+            return Err(FormatError::Internal(format!(
+                "the symbol table node reader consumed {} of its {} bytes",
+                cursor.position(),
+                frame.len()
+            )));
+        }
+        Ok(Self { entries })
+    }
+}
+
+impl Sealed for SymbolTableNode {}
+
 /// One entry of a symbol table node: the offset of a link name, the address of the object the
 /// link points to, and what the entry caches.
 ///
 /// The entry is defined in "Symbol Table Entry" of the [format specification, version 4.0][spec].
 /// The specification gives the link name offset the width of an address, and
-/// [`SymbolTableEntriesRef::parse`] reads it at the width of a length. `H5G_ent_decode` reads it
+/// [`Self::decode_prefix`] reads it at the width of a length. `H5G_ent_decode` reads it
 /// the same way (`H5Gent.c`, HDF5 2.2.0).
 ///
 /// [spec]: https://support.hdfgroup.org/documentation/hdf5/latest/_f_m_t4.html#subsec_fmt4_infra_symboltableentry
@@ -457,8 +596,64 @@ pub struct SymbolTableEntry {
     pub scratch_pad: [u8; 16],
 }
 
-fn entry_len(FormatWidths { offsets, lengths }: FormatWidths) -> u64 {
-    u64::from(lengths.get()) + u64::from(offsets.get()) + ENTRY_FIXED_LEN
+impl DecodePrefix<'_> for SymbolTableEntry {
+    type Context = FormatWidths;
+    type Error = FormatError;
+
+    /// Decodes one symbol table entry at the start of `input`.
+    ///
+    /// Reads the link name offset at `widths.lengths`, the raw object header address at
+    /// `widths.offsets`, the 4-byte cache type, four ignored reserved bytes, and the 16-byte
+    /// scratch-pad space, returning the entry with its consumed byte count and ignoring trailing
+    /// bytes. Preserves undefined addresses and uninterpreted scratch-pad bytes.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`FormatError::UnexpectedEof`] if `input` is shorter than one entry for `widths`.
+    fn decode_prefix(input: &[u8], widths: FormatWidths) -> Result<Parsed<Self>, Self::Error> {
+        let mut cursor = bytes::ByteCursor::new(input);
+        // The specification lists the link name offset at offset width, while H5G_ent_decode
+        // (H5Gent.c, HDF5 2.2.0) reads it at length width.
+        let link_name_offset = cursor.length(widths.lengths)?;
+        let object_header_address = cursor.address(widths.offsets)?;
+        let cache_type = cursor.u32()?;
+        cursor.array::<ENTRY_RESERVED_LEN>()?;
+        let scratch_pad = cursor.array::<SCRATCH_PAD_LEN>()?;
+        Ok(Parsed::from_cursor(
+            Self {
+                link_name_offset,
+                object_header_address,
+                cache_type,
+                scratch_pad,
+            },
+            &cursor,
+        ))
+    }
+}
+
+impl DecodeFrame<'_> for SymbolTableEntry {
+    type Context = FormatWidths;
+    type Error = FormatError;
+
+    /// Decodes one symbol table entry that occupies all of `frame`.
+    ///
+    /// # Errors
+    ///
+    /// Returns the errors of [`Self::decode_prefix`], or [`FormatError::TrailingMetadataBytes`]
+    /// if bytes follow the entry in `frame`.
+    fn decode_frame(frame: &[u8], widths: FormatWidths) -> Result<Self, Self::Error> {
+        Ok(codec::decode_exact::<Self>(frame, widths)?)
+    }
+}
+
+impl Sealed for SymbolTableEntry {}
+
+fn entry_len(widths: FormatWidths) -> u64 {
+    entry_len_usize(widths).to_u64()
+}
+
+fn entry_len_usize(FormatWidths { offsets, lengths }: FormatWidths) -> usize {
+    usize::from(lengths.get()) + usize::from(offsets.get()) + ENTRY_FIXED_LEN
 }
 
 const NODE_SIGNATURE: [u8; 4] = *b"SNOD";
@@ -471,7 +666,7 @@ const ENTRY_RESERVED_LEN: usize = 4;
 
 const SCRATCH_PAD_LEN: usize = 16;
 
-const ENTRY_FIXED_LEN: u64 = (4 + ENTRY_RESERVED_LEN + SCRATCH_PAD_LEN) as u64;
+const ENTRY_FIXED_LEN: usize = 4 + ENTRY_RESERVED_LEN + SCRATCH_PAD_LEN;
 
 #[cfg(test)]
 mod tests {
@@ -487,7 +682,7 @@ mod tests {
     #[case::two(OffsetWidth::Two, &[0x34, 0x12, 0xff, 0xff])]
     #[case::four(OffsetWidth::Four, &[0x34, 0x12, 0, 0, 0xff, 0xff, 0xff, 0xff])]
     #[case::eight(OffsetWidth::Eight, &[0x34, 0x12, 0, 0, 0, 0, 0, 0, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff])]
-    fn prepared_symbol_tables_encode_after_failure_and_repeated_success(
+    fn symbol_table_encoder_encodes_after_failure_and_repeated_success(
         #[case] offsets: OffsetWidth,
         #[case] expected: &[u8],
     ) {
@@ -495,12 +690,12 @@ mod tests {
             btree_address: StoredAddress::new(0x1234),
             local_heap_address: StoredAddress::undefined(offsets),
         };
-        let prepared = PreparedSymbolTable::new(&message, offsets).unwrap();
-        let length = prepared.encoded_len();
+        let encoder = SymbolTableEncoder::new(&message, offsets).unwrap();
+        let length = encoder.encoded_len();
         assert_eq!(length, expected.len());
         let mut output = [0xab; 18];
         assert_eq!(
-            prepared.encode_into(&mut output[1..length]).unwrap_err(),
+            encoder.encode_into(&mut output[1..length]).unwrap_err(),
             UnexpectedEof {
                 expected: expected.len(),
                 available: length - 1,
@@ -508,7 +703,7 @@ mod tests {
         );
         assert_eq!(output, [0xab; 18]);
         assert_eq!(
-            prepared.encode_into(&mut output[1..]).unwrap(),
+            encoder.encode_into(&mut output[1..]).unwrap(),
             expected.len()
         );
         let mut expected_output = [0xab; 18];
@@ -516,7 +711,7 @@ mod tests {
         assert_eq!(output, expected_output);
         let mut repeated_output = [0xcd; 18];
         assert_eq!(
-            prepared.encode_into(&mut repeated_output[1..]).unwrap(),
+            encoder.encode_into(&mut repeated_output[1..]).unwrap(),
             expected.len(),
         );
         let mut repeated_expected = [0xcd; 18];

@@ -41,11 +41,14 @@ use hdf5_pure::MessageType;
 use hdf5_pure::SuperblockVersion;
 use hdf5_pure_format::__private::AccessMode;
 use hdf5_pure_format::__private::BTreeV1ChunkNode;
+use hdf5_pure_format::__private::BTreeV1ChunkNodeContext;
 use hdf5_pure_format::__private::ChunkIndexLayout;
 use hdf5_pure_format::__private::DataLayout;
+use hdf5_pure_format::__private::DecodePrefix;
 use hdf5_pure_format::__private::FormatWidths;
 use hdf5_pure_format::__private::LayoutVersion;
 use hdf5_pure_format::__private::ObjectHeader;
+use hdf5_pure_format::__private::ObjectHeaderVersion;
 
 use crate::symbol_table;
 
@@ -125,7 +128,7 @@ pub fn assert_source_storage(file: &File, image: &[u8]) {
         widths,
     )
     .unwrap();
-    assert_eq!(header.version, OBJECT_HEADER_VERSION);
+    assert_eq!(header.version, ObjectHeaderVersion::One);
     let layout = header
         .messages
         .iter()
@@ -138,18 +141,20 @@ pub fn assert_source_storage(file: &File, image: &[u8]) {
             address: Some(address),
         },
         ..
-    } = DataLayout::parse_with_widths(&layout.data, widths).unwrap()
+    } = DataLayout::decode_prefix(&layout.data, widths)
+        .unwrap()
+        .into_value()
+        .into_layout()
     else {
         panic!("expected an allocated version 1 chunk index")
     };
     assert_eq!(chunk_dimensions, [20, 8]);
-    let node = BTreeV1ChunkNode::parse_with_offset_width(
-        image,
-        usize::try_from(address.get()).unwrap(),
-        widths.offsets,
-        2,
+    let node = BTreeV1ChunkNode::decode_prefix(
+        &image[usize::try_from(address.get()).unwrap()..],
+        BTreeV1ChunkNodeContext::new(widths.offsets, 2).unwrap(),
     )
-    .unwrap();
+    .unwrap()
+    .into_value();
     assert_eq!(node.node_level(), 0);
     assert_eq!(node.entries_used(), 5);
     assert_eq!(
@@ -221,6 +226,3 @@ pub fn assert_libhdf5_contents(path: &Path, byte_order: ByteOrder) {
     drop(dataset);
     file.close().unwrap();
 }
-
-// Section `subsubsec_fmt4_dataobject_hdr_prefix_one`, version 4.0.
-const OBJECT_HEADER_VERSION: u8 = 1;

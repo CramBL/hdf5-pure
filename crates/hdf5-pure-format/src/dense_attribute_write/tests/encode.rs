@@ -4,7 +4,7 @@ use alloc::vec;
 use rstest::rstest;
 
 use crate::address::{StoredAddress, StoredAddressExt};
-use crate::dense_attribute_write::{DenseAttrCreationOrder, PreparedDenseAttrs, test_support};
+use crate::dense_attribute_write::{DenseAttrCreationOrder, DenseAttrs, test_support};
 
 #[rstest]
 #[case::managed(
@@ -50,7 +50,7 @@ fn prepared_dense_output_matches_baseline_bytes(
         },
         CanonicalShape::Managed | CanonicalShape::Mixed => DenseAttrCreationOrder::Untracked,
     };
-    let prepared = PreparedDenseAttrs::new(&attrs, creation, []).unwrap();
+    let prepared = DenseAttrs::new(&attrs, creation, []).unwrap();
     let ready = prepared
         .finalize(
             |reference| panic!("unexpected reference {reference:?}"),

@@ -7,8 +7,8 @@ use super::*;
 use crate::address::StoredAddress;
 use crate::address::StoredAddressExt;
 use crate::btree::v2::BTreeV2Header;
-use crate::btree::v2::BTreeV2Record;
 use crate::bytes;
+use crate::codec::{DecodeFrame, DecodePrefix};
 use crate::error::FormatError;
 use crate::fractal_heap::FractalHeapHeader;
 use crate::width::{FormatWidths, LengthWidth, OffsetWidth};
@@ -27,10 +27,12 @@ fn huge_tracker_records_select_the_heap_encoding(
     #[case] direct: bool,
     #[case] filter_count: usize,
 ) {
-    let mut header = FractalHeapHeader::parse_bytes(
+    let mut header = FractalHeapHeader::decode_frame(
         &test_util::fractal_heap::Header::new(256).build(test_util::widths::Widths::EIGHT),
-        OffsetWidth::Eight,
-        LengthWidth::Eight,
+        FormatWidths {
+            offsets: OffsetWidth::Eight,
+            lengths: LengthWidth::Eight,
+        },
     )
     .unwrap();
     header.btree_huge_objects_address = StoredAddress::new(0x200);
@@ -168,20 +170,21 @@ fn filtered_huge_records_require_the_exact_record_bytes(
     #[case] direct: bool,
     #[case] length: usize,
 ) {
-    let actual = if direct {
-        FilteredHugeObjectDirectRecord::parse(
-            &vec![0; length],
-            OffsetWidth::Eight,
-            LengthWidth::Eight,
-            1,
-        )
-        .unwrap_err()
-    } else {
-        FilteredHugeObjectRecord::parse(&vec![0; length], OffsetWidth::Eight, LengthWidth::Eight, 1)
-            .unwrap_err()
+    let decoder = HugeObjectRecordDecoder {
+        layout: HugeObjectRecordContext {
+            widths: FormatWidths {
+                offsets: OffsetWidth::Eight,
+                lengths: LengthWidth::Eight,
+            },
+            encoding: if direct {
+                HugeObjectRecordEncoding::FilteredDirect { filter_count: 1 }
+            } else {
+                HugeObjectRecordEncoding::FilteredIndirect { filter_count: 1 }
+            },
+        },
     };
     assert_eq!(
-        actual,
+        decoder.parse(&vec![0; length]).unwrap_err(),
         FormatError::UnexpectedHugeObjectBTree {
             tree_type: if direct {
                 BTREE_V2_FILTERED_HUGE_OBJECT_DIRECT
@@ -219,7 +222,13 @@ fn an_encoded_huge_object_record_decodes_to_its_fields(
     expected.extend_from_slice(&3u64.to_le_bytes()[..ls]);
     assert_eq!(data, expected);
     assert_eq!(
-        BTreeV2Record { data }.huge_object(offset_width, length_width),
+        HugeObjectRecord::decode_frame(
+            &data,
+            FormatWidths {
+                offsets: offset_width,
+                lengths: length_width,
+            },
+        ),
         Ok(record)
     );
 }
@@ -238,7 +247,13 @@ fn a_direct_huge_object_record_decodes_to_its_fields(
         usize::from(HugeObjectDirectRecord::size(offset_width, length_width))
     );
     assert_eq!(
-        BTreeV2Record { data }.huge_object_direct(offset_width, length_width),
+        HugeObjectDirectRecord::decode_frame(
+            &data,
+            FormatWidths {
+                offsets: offset_width,
+                lengths: length_width,
+            },
+        ),
         Ok(HugeObjectDirectRecord {
             address: StoredAddress::new(0x1234),
             length: 700,
@@ -270,13 +285,175 @@ fn direct_huge_record_fields_are_checked_before_appending(
 
 #[test]
 fn a_huge_object_record_shorter_than_its_fields_is_unexpected_eof() {
-    let record = BTreeV2Record { data: vec![0; 20] };
     assert_eq!(
-        record.huge_object(OffsetWidth::Eight, LengthWidth::Eight),
+        HugeObjectRecord::decode_frame(
+            &[0; 20],
+            FormatWidths {
+                offsets: OffsetWidth::Eight,
+                lengths: LengthWidth::Eight,
+            },
+        ),
         Err(FormatError::UnexpectedEof {
             expected: 24,
             available: 20,
         })
+    );
+}
+
+#[rstest]
+#[case::unfiltered_indirect(HugeObjectRecordEncoding::Indirect)]
+#[case::filtered_indirect(HugeObjectRecordEncoding::FilteredIndirect { filter_count: 1 })]
+#[case::unfiltered_direct(HugeObjectRecordEncoding::Direct)]
+#[case::filtered_direct(HugeObjectRecordEncoding::FilteredDirect { filter_count: 1 })]
+fn huge_tracker_record_codecs_enforce_consumed_length_trailing_bytes_and_truncation(
+    #[case] encoding: HugeObjectRecordEncoding,
+) {
+    let widths = FormatWidths {
+        offsets: OffsetWidth::Four,
+        lengths: LengthWidth::Two,
+    };
+    let context = HugeObjectRecordContext { widths, encoding };
+    let filtered = matches!(
+        encoding,
+        HugeObjectRecordEncoding::FilteredIndirect { .. }
+            | HugeObjectRecordEncoding::FilteredDirect { .. }
+    );
+    let direct = matches!(
+        encoding,
+        HugeObjectRecordEncoding::Direct | HugeObjectRecordEncoding::FilteredDirect { .. }
+    );
+    let mut bytes = Vec::new();
+    bytes::write_offset(&mut bytes, 0x1234, widths.offsets);
+    bytes::write_length(&mut bytes, 17, widths.lengths);
+    if filtered {
+        bytes.extend_from_slice(&0u32.to_le_bytes());
+        bytes::write_length(&mut bytes, 1024, widths.lengths);
+    }
+    if !direct {
+        bytes::write_length(&mut bytes, 261, widths.lengths);
+    }
+
+    let expected_len = usize::from(context.record_size());
+    assert_eq!(bytes.len(), expected_len);
+
+    let exact_prefix = HugeObjectTrackerRecord::decode_prefix(&bytes, context).unwrap();
+    assert_eq!(exact_prefix.consumed(), expected_len);
+    let expected = exact_prefix.into_value();
+    assert_eq!(
+        HugeObjectTrackerRecord::decode_frame(&bytes, context).unwrap(),
+        expected
+    );
+
+    let mut with_trailing = bytes.clone();
+    with_trailing.extend_from_slice(&[0xA5, 0x5A]);
+    let trailing_prefix = HugeObjectTrackerRecord::decode_prefix(&with_trailing, context).unwrap();
+    assert_eq!(trailing_prefix.consumed(), expected_len);
+    assert_eq!(trailing_prefix.into_value(), expected);
+    assert_eq!(
+        HugeObjectTrackerRecord::decode_frame(&with_trailing, context).unwrap_err(),
+        FormatError::TrailingMetadataBytes {
+            consumed: expected_len,
+            frame_len: with_trailing.len(),
+        }
+    );
+
+    let truncated = &bytes[..expected_len - 1];
+    let expected_eof = FormatError::UnexpectedEof {
+        expected: expected_len,
+        available: truncated.len(),
+    };
+    assert_eq!(
+        HugeObjectTrackerRecord::decode_prefix(truncated, context).unwrap_err(),
+        expected_eof
+    );
+    assert_eq!(
+        HugeObjectTrackerRecord::decode_frame(truncated, context).unwrap_err(),
+        expected_eof
+    );
+}
+
+#[test]
+fn unfiltered_huge_record_codecs_enforce_consumed_length_trailing_bytes_and_truncation() {
+    let widths = FormatWidths {
+        offsets: OffsetWidth::Four,
+        lengths: LengthWidth::Two,
+    };
+
+    let indirect_expected = HugeObjectRecord {
+        address: StoredAddress::new(0x1234),
+        length: 17,
+        id: 261,
+    };
+    let mut indirect_bytes = Vec::new();
+    indirect_expected
+        .encode(&mut indirect_bytes, widths.offsets, widths.lengths)
+        .unwrap();
+    let indirect_len = usize::from(HugeObjectRecord::size(widths.offsets, widths.lengths));
+
+    let exact_indirect = HugeObjectRecord::decode_prefix(&indirect_bytes, widths).unwrap();
+    assert_eq!(exact_indirect.consumed(), indirect_len);
+    assert_eq!(exact_indirect.into_value(), indirect_expected);
+    assert_eq!(
+        HugeObjectRecord::decode_frame(&indirect_bytes, widths).unwrap(),
+        indirect_expected
+    );
+
+    let mut indirect_trailing = indirect_bytes.clone();
+    indirect_trailing.push(0x99);
+    let parsed_indirect = HugeObjectRecord::decode_prefix(&indirect_trailing, widths).unwrap();
+    assert_eq!(parsed_indirect.consumed(), indirect_len);
+    assert_eq!(parsed_indirect.into_value(), indirect_expected);
+    assert_eq!(
+        HugeObjectRecord::decode_frame(&indirect_trailing, widths).unwrap_err(),
+        FormatError::TrailingMetadataBytes {
+            consumed: indirect_len,
+            frame_len: indirect_trailing.len(),
+        }
+    );
+    assert_eq!(
+        HugeObjectRecord::decode_frame(&indirect_bytes[..indirect_len - 1], widths).unwrap_err(),
+        FormatError::UnexpectedEof {
+            expected: indirect_len,
+            available: indirect_len - 1,
+        }
+    );
+
+    let direct_expected = HugeObjectDirectRecord {
+        address: StoredAddress::new(0x1234),
+        length: 17,
+    };
+    let mut direct_bytes = Vec::new();
+    direct_expected
+        .encode(&mut direct_bytes, widths.offsets, widths.lengths)
+        .unwrap();
+    let direct_len = usize::from(HugeObjectDirectRecord::size(widths.offsets, widths.lengths));
+
+    let exact_direct = HugeObjectDirectRecord::decode_prefix(&direct_bytes, widths).unwrap();
+    assert_eq!(exact_direct.consumed(), direct_len);
+    assert_eq!(exact_direct.into_value(), direct_expected);
+    assert_eq!(
+        HugeObjectDirectRecord::decode_frame(&direct_bytes, widths).unwrap(),
+        direct_expected
+    );
+
+    let mut direct_trailing = direct_bytes.clone();
+    direct_trailing.push(0x99);
+    let parsed_direct = HugeObjectDirectRecord::decode_prefix(&direct_trailing, widths).unwrap();
+    assert_eq!(parsed_direct.consumed(), direct_len);
+    assert_eq!(parsed_direct.into_value(), direct_expected);
+    assert_eq!(
+        HugeObjectDirectRecord::decode_frame(&direct_trailing, widths).unwrap_err(),
+        FormatError::TrailingMetadataBytes {
+            consumed: direct_len,
+            frame_len: direct_trailing.len(),
+        }
+    );
+    assert_eq!(
+        HugeObjectDirectRecord::decode_frame(&direct_bytes[..direct_len - 1], widths).unwrap_err(),
+        FormatError::UnexpectedEof {
+            expected: direct_len,
+            available: direct_len - 1,
+        }
     );
 }
 /// The deflate filter identifier from "The Data Storage - Filter Pipeline Message" of the

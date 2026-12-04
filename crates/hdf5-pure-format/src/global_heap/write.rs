@@ -10,7 +10,8 @@ use super::collection::{
 use super::error::GlobalHeapCollectionError;
 use super::index::{GLOBAL_HEAP_MAX_OBJECTS, IndexSet};
 use super::object::OBJECT_RESERVED_LEN;
-use crate::bytes;
+use crate::bytes::UnexpectedEof;
+use crate::codec::{Encode, Sealed};
 use crate::convert::Narrow;
 use crate::error::FormatError;
 use crate::width;
@@ -40,14 +41,14 @@ pub fn encode_global_heap_collection(
     length_width: LengthWidth,
     objects: &[&[u8]],
 ) -> Result<Vec<u8>, GlobalHeapCollectionError> {
-    PreparedGlobalHeapCollection::from_objects(length_width, objects)?
+    GlobalHeapCollection::from_objects(length_width, objects)?
         .serialize()
         .map_err(GlobalHeapCollectionError::from)
 }
 
 /// A nonzero member index, reference count, and borrowed payload for a version 1 collection.
 ///
-/// The index identifies the member within a collection. [`PreparedGlobalHeapCollection::new`]
+/// The index identifies the member within a collection. [`GlobalHeapCollection::new`]
 /// checks that the supplied indices are unique. The encoder preserves the supplied count and
 /// payload, including a zero count or an empty payload.
 ///
@@ -103,8 +104,9 @@ impl<'a> GlobalHeapMember<'a> {
 /// The encoder writes an index-zero free-space header when the remaining extent can hold it,
 /// including that header in the stored free-space size. A shorter terminal span has an implied
 /// header, and a full collection has no free-space record. Padding and terminal free bytes are
-/// zeroed. The collection is defined in "Global Heap" of the [format specification,
-/// version 4.0][spec].
+/// zeroed. Use [`Encode::encode_into`] to write into an existing slice or [`Self::serialize`] to
+/// allocate an owned buffer. The collection is defined in "Global Heap" of the [format
+/// specification, version 4.0][spec].
 ///
 /// # Examples
 ///
@@ -112,19 +114,19 @@ impl<'a> GlobalHeapMember<'a> {
 ///
 /// ```
 /// use core::num::NonZeroU16;
-/// use hdf5_pure_format::__private::{GlobalHeapMember, PreparedGlobalHeapCollection};
+/// use hdf5_pure_format::__private::{Encode, GlobalHeapMember, write};
 /// use hdf5_pure_format::{FormatError, LengthWidth};
 ///
 /// let members = [
 ///     GlobalHeapMember::new(NonZeroU16::new(400).unwrap(), 0, b"alpha"),
 ///     GlobalHeapMember::new(NonZeroU16::new(7).unwrap(), 9, b""),
 /// ];
-/// let prepared = PreparedGlobalHeapCollection::new(LengthWidth::Two, 4096, &members)?;
-/// assert_eq!(prepared.member_count(), 2);
-/// assert_eq!(prepared.length_width(), LengthWidth::Two);
-/// assert_eq!(prepared.encoded_size(), 4096);
-/// let bytes = prepared.serialize()?;
-/// assert_eq!(bytes.len(), 4096);
+/// let collection = write::GlobalHeapCollection::new(LengthWidth::Two, 4096, &members)?;
+/// assert_eq!(collection.member_count(), 2);
+/// assert_eq!(collection.length_width(), LengthWidth::Two);
+/// assert_eq!(collection.encoded_len(), 4096);
+/// let mut bytes = vec![0; collection.encoded_len()];
+/// assert_eq!(collection.encode_into(&mut bytes)?, 4096);
 /// assert_eq!(&bytes[16..20], &[0x90, 1, 0, 0]);
 /// assert_eq!(&bytes[32..37], b"alpha");
 /// assert_eq!(&bytes[40..44], &[7, 0, 9, 0]);
@@ -133,7 +135,7 @@ impl<'a> GlobalHeapMember<'a> {
 ///
 /// [spec]: https://support.hdfgroup.org/documentation/hdf5/latest/_f_m_t4.html#subsec_fmt4_infra_globalheap
 #[derive(Debug)]
-pub struct PreparedGlobalHeapCollection<'a> {
+pub struct GlobalHeapCollection<'a> {
     lengths: LengthWidth,
     capacity: usize,
     header_size: usize,
@@ -141,7 +143,7 @@ pub struct PreparedGlobalHeapCollection<'a> {
     free: FreeTail,
 }
 
-impl<'a> PreparedGlobalHeapCollection<'a> {
+impl<'a> GlobalHeapCollection<'a> {
     /// Prepares members in supplied order within an exact `capacity` in bytes.
     ///
     /// `capacity` must be at least 4096, a multiple of eight, and representable both as a length
@@ -165,12 +167,13 @@ impl<'a> PreparedGlobalHeapCollection<'a> {
     ///
     /// ```
     /// use core::num::NonZeroU16;
-    /// use hdf5_pure_format::__private::{GlobalHeapMember, PreparedGlobalHeapCollection};
+    /// use hdf5_pure_format::__private::GlobalHeapMember;
+    /// use hdf5_pure_format::__private::write;
     /// use hdf5_pure_format::{FormatError, LengthWidth};
     ///
     /// let member = GlobalHeapMember::new(NonZeroU16::MIN, 0, b"alpha");
     /// assert_eq!(
-    ///     PreparedGlobalHeapCollection::new(LengthWidth::Eight, 4096, &[member, member])
+    ///     write::GlobalHeapCollection::new(LengthWidth::Eight, 4096, &[member, member])
     ///         .unwrap_err(),
     ///     FormatError::DuplicateGlobalHeapMemberIndex { index: 1 },
     /// );
@@ -180,7 +183,7 @@ impl<'a> PreparedGlobalHeapCollection<'a> {
         capacity: u64,
         members: &'a [GlobalHeapMember<'a>],
     ) -> Result<Self, FormatError> {
-        Self::prepare(
+        Self::from_members(
             lengths,
             Members::supplied(members)?,
             Capacity::Exact(capacity),
@@ -206,26 +209,25 @@ impl<'a> PreparedGlobalHeapCollection<'a> {
                 count: objects.len(),
             });
         }
-        Self::prepare(lengths, Members::Consecutive(objects), Capacity::Derived).map_err(|error| {
-            match error {
+        Self::from_members(lengths, Members::Consecutive(objects), Capacity::Derived).map_err(
+            |error| match error {
                 FormatError::LengthTooLarge { length, .. } => GlobalHeapCollectionError::TooLarge {
                     size: length,
                     length_width: lengths,
                 },
                 error => GlobalHeapCollectionError::Format(error),
-            }
-        })
+            },
+        )
     }
 
     /// Encodes the complete collection into one owned buffer.
     ///
     /// Writes the supplied indices, counts, and payloads in physical order at the prepared length
-    /// width. The returned buffer has exactly [`Self::encoded_size`] bytes.
+    /// width. The returned buffer has [`Encode::encoded_len`] bytes.
     ///
     /// # Errors
     ///
     /// Returns [`FormatError::AllocationFailed`] if reserving the output buffer fails.
-    /// Returns [`FormatError::Internal`] if the encoded members differ from the prepared extent.
     ///
     /// # Examples
     ///
@@ -234,13 +236,14 @@ impl<'a> PreparedGlobalHeapCollection<'a> {
     ///
     /// ```
     /// use core::num::NonZeroU16;
-    /// use hdf5_pure_format::__private::{GlobalHeapMember, PreparedGlobalHeapCollection};
+    /// use hdf5_pure_format::__private::GlobalHeapMember;
+    /// use hdf5_pure_format::__private::write;
     /// use hdf5_pure_format::{FormatError, LengthWidth};
     ///
     /// for payload_size in [4064, 4056, 4048] {
     ///     let payload = vec![0xAB; payload_size];
     ///     let members = [GlobalHeapMember::new(NonZeroU16::MIN, 0, &payload)];
-    ///     let bytes = PreparedGlobalHeapCollection::new(LengthWidth::Eight, 4096, &members)?
+    ///     let bytes = write::GlobalHeapCollection::new(LengthWidth::Eight, 4096, &members)?
     ///         .serialize()?;
     ///     let end = 32 + payload_size;
     ///     assert_eq!(bytes.len(), 4096);
@@ -255,52 +258,17 @@ impl<'a> PreparedGlobalHeapCollection<'a> {
     /// # Ok::<(), FormatError>(())
     /// ```
     pub fn serialize(&self) -> Result<Vec<u8>, FormatError> {
-        let Self {
-            lengths,
-            capacity,
-            header_size,
-            members,
-            free,
-        } = self;
+        let len = self.encoded_len();
         let mut output = Vec::new();
         output
-            .try_reserve_exact(*capacity)
+            .try_reserve_exact(len)
             .map_err(|source| FormatError::AllocationFailed {
-                values: *capacity,
+                values: len,
                 source,
             })?;
-        output.extend_from_slice(&GCOL_SIGNATURE);
-        output.push(GCOL_VERSION);
-        output.extend_from_slice(&[0; GCOL_RESERVED_LEN]);
-        bytes::write_length(&mut output, capacity.to_u64(), *lengths);
-        output.resize(*header_size, 0);
-        for GlobalHeapMember {
-            index,
-            reference_count,
-            payload,
-        } in members.iter()
-        {
-            let start = output.len();
-            output.extend_from_slice(&index.get().to_le_bytes());
-            output.extend_from_slice(&reference_count.to_le_bytes());
-            output.extend_from_slice(&[0; OBJECT_RESERVED_LEN]);
-            bytes::write_length(&mut output, payload.len().to_u64(), *lengths);
-            output.resize(start + *header_size, 0);
-            output.extend_from_slice(payload);
-            output.resize(output.len().next_multiple_of(ALIGNMENT), 0);
-        }
-        if output.len() != *capacity - free.size() {
-            return Err(FormatError::Internal(
-                "global heap records do not match their prepared extent".into(),
-            ));
-        }
-        if let FreeTail::Explicit(size) = free {
-            output.extend_from_slice(&FREE_SPACE_INDEX.to_le_bytes());
-            output.extend_from_slice(&FREE_SPACE_REFERENCE_COUNT.to_le_bytes());
-            output.extend_from_slice(&[0; OBJECT_RESERVED_LEN]);
-            bytes::write_length(&mut output, size.to_u64(), *lengths);
-        }
-        output.resize(*capacity, 0);
+        output.resize(len, 0);
+        let written = self.encode_into(&mut output)?;
+        debug_assert_eq!(written, len);
         Ok(output)
     }
 
@@ -310,8 +278,8 @@ impl<'a> PreparedGlobalHeapCollection<'a> {
     }
 
     /// Returns the checked allocation size, including headers, padding, and free space.
-    pub const fn encoded_size(&self) -> usize {
-        self.capacity
+    pub fn encoded_size(&self) -> usize {
+        self.encoded_len()
     }
 
     /// Returns the number of supplied members, excluding the terminal free-space record.
@@ -319,7 +287,7 @@ impl<'a> PreparedGlobalHeapCollection<'a> {
         self.members.len()
     }
 
-    fn prepare(
+    fn from_members(
         lengths: LengthWidth,
         members: Members<'a>,
         capacity: Capacity,
@@ -379,6 +347,120 @@ impl<'a> PreparedGlobalHeapCollection<'a> {
             free,
         })
     }
+}
+
+impl Encode for GlobalHeapCollection<'_> {
+    type Error = UnexpectedEof;
+
+    /// Returns the checked collection capacity in bytes, including headers, padding, and free
+    /// space.
+    fn encoded_len(&self) -> usize {
+        self.capacity
+    }
+
+    /// Writes the collection header, members, padding, and terminal free space at the start of
+    /// `output`.
+    ///
+    /// Returns [`Self::encoded_len`] and preserves any bytes after the collection.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`UnexpectedEof`] if `output` is shorter than [`Self::encoded_len`], leaving
+    /// `output` unchanged.
+    fn encode_into(&self, output: &mut [u8]) -> Result<usize, Self::Error> {
+        let Self {
+            lengths,
+            capacity,
+            header_size,
+            members,
+            free,
+        } = self;
+        let available = output.len();
+        let mut remaining = output
+            .get_mut(..*capacity)
+            .ok_or_else(|| UnexpectedEof::new(*capacity, available))?;
+
+        let (header, rest) = remaining.split_at_mut(*header_size);
+        write_collection_header(header, *capacity, *lengths);
+        remaining = rest;
+
+        for GlobalHeapMember {
+            index,
+            reference_count,
+            payload,
+        } in members.iter()
+        {
+            let (member_header, rest) = remaining.split_at_mut(*header_size);
+            write_object_header(
+                member_header,
+                index.get(),
+                reference_count,
+                payload.len(),
+                *lengths,
+            );
+            let (payload_slot, rest) = rest.split_at_mut(payload.len());
+            payload_slot.copy_from_slice(payload);
+            let padding_len = payload.len().next_multiple_of(ALIGNMENT) - payload.len();
+            let (padding, rest) = rest.split_at_mut(padding_len);
+            padding.fill(0);
+            remaining = rest;
+        }
+
+        debug_assert_eq!(remaining.len(), free.size());
+        match free {
+            FreeTail::Explicit(size) => {
+                let (free_header, tail) = remaining.split_at_mut(*header_size);
+                write_object_header(
+                    free_header,
+                    FREE_SPACE_INDEX,
+                    FREE_SPACE_REFERENCE_COUNT,
+                    *size,
+                    *lengths,
+                );
+                tail.fill(0);
+            }
+            FreeTail::Implied(_) => remaining.fill(0),
+            FreeTail::Full => {}
+        }
+
+        Ok(*capacity)
+    }
+}
+
+impl Sealed for GlobalHeapCollection<'_> {}
+
+fn write_collection_header(header: &mut [u8], capacity: usize, lengths: LengthWidth) {
+    let (signature, rest) = header.split_at_mut(GCOL_SIGNATURE.len());
+    let (version, rest) = rest.split_at_mut(1);
+    let (reserved, length_slot) = rest.split_at_mut(GCOL_RESERVED_LEN);
+    signature.copy_from_slice(&GCOL_SIGNATURE);
+    version.copy_from_slice(&[GCOL_VERSION]);
+    reserved.fill(0);
+    write_length_padded(length_slot, capacity.to_u64(), lengths);
+}
+
+fn write_object_header(
+    header: &mut [u8],
+    index: u16,
+    reference_count: u16,
+    size: usize,
+    lengths: LengthWidth,
+) {
+    let (index_slot, rest) = header.split_at_mut(2);
+    let (count_slot, rest) = rest.split_at_mut(2);
+    let (reserved, length_slot) = rest.split_at_mut(OBJECT_RESERVED_LEN);
+    index_slot.copy_from_slice(&index.to_le_bytes());
+    count_slot.copy_from_slice(&reference_count.to_le_bytes());
+    reserved.fill(0);
+    write_length_padded(length_slot, size.to_u64(), lengths);
+}
+
+fn write_length_padded(slot: &mut [u8], value: u64, width: LengthWidth) {
+    debug_assert!(width::length_width_holds(width, value));
+    let length_bytes = usize::from(width.get());
+    let (field, padding) = slot.split_at_mut(length_bytes);
+    field.copy_from_slice(&value.to_le_bytes()[..length_bytes]);
+    padding.fill(0);
 }
 
 /// Borrowed input with either checked supplied indices or bounded consecutive indices.

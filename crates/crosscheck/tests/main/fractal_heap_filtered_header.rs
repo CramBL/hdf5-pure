@@ -59,7 +59,15 @@ fn a_c_written_filtered_link_heap_is_parsed_and_its_links_are_listed(
         .windows(FRACTAL_HEAP_SIGNATURE.len())
         .position(|window| window == FRACTAL_HEAP_SIGNATURE)
         .unwrap();
-    let header = FractalHeapHeader::parse(&bytes, header_offset, 8, 8).unwrap();
+    let header = FractalHeapHeader::parse_at(
+        &bytes,
+        header_offset,
+        FormatWidths {
+            offsets: OffsetWidth::Eight,
+            lengths: LengthWidth::Eight,
+        },
+    )
+    .unwrap();
     let FractalHeapFiltering::Filtered {
         root_direct_block_size,
         root_filter_mask,
@@ -146,13 +154,13 @@ fn a_c_written_filtered_huge_object_has_a_type_two_record(
     file.close().unwrap();
     let image = fs::read(&path).unwrap();
     let header_offset = test_util::fractal_heap::header_offsets(&image)[0];
-    let heap = FractalHeapHeader::parse(&image, header_offset, 8, 8).unwrap();
-    assert_eq!(heap.huge_objects_count, 1);
     let widths = FormatWidths {
         offsets: OffsetWidth::Eight,
         lengths: LengthWidth::Eight,
     };
-    let tree = BTreeV2Header::parse_with_widths(
+    let heap = FractalHeapHeader::parse_at(&image, header_offset, widths).unwrap();
+    assert_eq!(heap.huge_objects_count, 1);
+    let tree = BTreeV2Header::parse_at(
         &image,
         usize::try_from(heap.btree_huge_objects_address.get()).unwrap(),
         widths,
@@ -197,7 +205,7 @@ fn a_c_written_filtered_huge_object_has_a_type_two_record(
             if signature != BTREE_SIGNATURE {
                 return None;
             }
-            BTreeV2Header::parse_with_widths(&image, offset, widths)
+            BTreeV2Header::parse_at(&image, offset, widths)
                 .ok()
                 .filter(|header| header.tree_type == BTREE_V2_LINK_NAME)
         })
@@ -277,14 +285,15 @@ fn c_written_filtered_huge_fixtures_expose_both_record_representations(#[case] d
     );
     file.close().unwrap();
     let image = fs::read(&path).unwrap();
-    let heap = FractalHeapHeader::parse(&image, usize::try_from(c_address).unwrap(), 8, 8).unwrap();
-    assert_eq!(heap.huge_objects_count, 1);
-    assert_eq!(heap.huge_objects_size, 12_000);
-    assert_eq!(heap.root_block_address.get(), u64::MAX);
     let widths = FormatWidths {
         offsets: OffsetWidth::Eight,
         lengths: LengthWidth::Eight,
     };
+    let heap =
+        FractalHeapHeader::parse_at(&image, usize::try_from(c_address).unwrap(), widths).unwrap();
+    assert_eq!(heap.huge_objects_count, 1);
+    assert_eq!(heap.huge_objects_size, 12_000);
+    assert_eq!(heap.root_block_address.get(), u64::MAX);
     assert_eq!(heap.huge_ids_direct_with_widths(widths), direct);
     let objects = FractalHeapHugeObjectLayout::new(
         &heap,

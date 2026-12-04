@@ -36,7 +36,7 @@ pub(crate) mod visit;
 /// entry counts, or an incorrect child level, and [`FormatError::ResourceLimit`] if the traversal
 /// exceeds its work limit.
 /// Returns [`FormatError::AddressTooLarge`] if a node address exceeds the offset width.
-/// Returns errors from address resolution and [`BTreeV1Node::parse_with_widths`].
+/// Returns errors from address resolution and [`BTreeV1Node::parse_at`].
 pub fn collect_symbol_table_nodes(
     physical: PhysicalBytes<'_>,
     btree_address: StoredAddress,
@@ -44,7 +44,7 @@ pub fn collect_symbol_table_nodes(
 ) -> Result<Vec<StoredAddress>, FormatError> {
     collect_group_nodes(
         |address| {
-            BTreeV1Node::parse_with_widths(
+            BTreeV1Node::parse_at(
                 physical.bytes(),
                 physical.addresses().resolve(address)?.get().to_usize()?,
                 widths,
@@ -75,13 +75,7 @@ pub fn collect_symbol_table_nodes_from_source(
     widths: FormatWidths,
 ) -> Result<Vec<StoredAddress>, FormatError> {
     collect_group_nodes(
-        |address| {
-            BTreeV1Node::parse_from_source_with_widths(
-                &StoredMetadata(source),
-                address.get(),
-                widths,
-            )
-        },
+        |address| BTreeV1Node::parse_from_source(&StoredMetadata(source), address.get(), widths),
         widths,
         btree_address,
     )
@@ -117,9 +111,6 @@ enum GroupNode {
 
 impl GroupNode {
     fn parse(node: BTreeV1Node, admitted: AdmittedV1Node) -> Result<Self, FormatError> {
-        if node.node_type != GROUP_NODE_TYPE {
-            return Err(FormatError::InvalidBTreeNodeType(node.node_type));
-        }
         if node.children.len() != usize::from(node.entries_used)
             || node.keys.len() != usize::from(node.entries_used) + 1
         {
@@ -135,15 +126,9 @@ impl GroupNode {
     }
 }
 
-/// The node type for group B-trees, defined in "Version 1 B-trees" of the
-/// [format specification, version 4.0][spec].
-///
-/// [spec]: https://support.hdfgroup.org/documentation/hdf5/latest/_f_m_t4.html#subsubsec_fmt4_infra_btrees_v1
-const GROUP_NODE_TYPE: u8 = 0;
-
 #[cfg(test)]
 mod tests {
-    use hdf5_pure_format::__private as format;
+    use hdf5_pure_format::__private::BTreeV1NodeHeader;
     use rstest::rstest;
     use test_util::btree::v1 as btree_v1;
     use test_util::btree::v1::{TraversalShape, TraversalTree};
@@ -153,6 +138,7 @@ mod tests {
     use crate::placed_source::PlacedSource;
     use crate::source::BytesSource;
     use crate::source::PhysicalSource;
+    use crate::width::OffsetWidth;
 
     #[rstest]
     #[case::zero_base(0)]
@@ -190,18 +176,19 @@ mod tests {
         file[leaf2_offset..leaf2_offset + leaf2.len()].copy_from_slice(&leaf2);
         file[internal_offset..internal_offset + internal.len()].copy_from_slice(&internal);
 
+        let format_widths = FormatWidths::from_sizes(os, ls).unwrap();
         let source = PlacedSource::new(base, file.clone());
         let expected = vec![StoredAddress::new(0xA00), StoredAddress::new(0xB00)];
         assert_eq!(
             collect_symbol_table_nodes_from_source(
                 &source.framed(),
                 StoredAddress::new(internal_offset as u64),
-                FormatWidths::from_sizes(os, ls).unwrap(),
+                format_widths,
             )
             .unwrap(),
             expected,
         );
-        let header_size = format::btree_v1_node_header_size(os);
+        let header_size = BTreeV1NodeHeader::encoded_len(format_widths.offsets);
         assert_eq!(
             source.reads.into_inner(),
             vec![
@@ -412,7 +399,13 @@ mod tests {
             .0
             .iter()
             .map(|pair| {
-                assert_eq!(pair[0], (pair[1].0, format::btree_v1_node_header_size(8)));
+                assert_eq!(
+                    pair[0],
+                    (
+                        pair[1].0,
+                        BTreeV1NodeHeader::encoded_len(OffsetWidth::Eight)
+                    )
+                );
                 (pair[1].0 - base, pair[1].1)
             })
             .collect::<Vec<_>>();
@@ -435,8 +428,8 @@ mod tests {
 
     #[rstest]
     #[case::short_header(7, 24, btree_v1::NodeType::GROUP)]
+    #[case::short_header_before_node_type(7, 24, btree_v1::NodeType::CHUNK)]
     #[case::short_body(47, 48, btree_v1::NodeType::GROUP)]
-    #[case::short_body_before_node_type(47, 48, btree_v1::NodeType::CHUNK)]
     fn collect_preserves_physical_eof_coordinates(
         #[case] available: usize,
         #[case] required: usize,

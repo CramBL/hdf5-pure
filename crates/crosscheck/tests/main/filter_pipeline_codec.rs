@@ -3,7 +3,9 @@
 use std::path::Path;
 
 use hdf5_pure::{File, FilterId, MessageType};
-use hdf5_pure_format::__private::{AccessMode, FilterDescription, FilterPipeline, ObjectHeader};
+use hdf5_pure_format::__private::{
+    AccessMode, FilterDescription, FilterPipeline, ObjectHeader, OwnedBody,
+};
 use libhdf5::filters::Filter as NativeFilter;
 use libhdf5::plist::DatasetCreate;
 use libhdf5_sys::h5p;
@@ -47,9 +49,11 @@ fn pipeline_decoding_preserves_native_filter_definition_flags(
         .unwrap();
     let expected = fixture.build();
     let body = native_pipeline_body(&path);
-    assert_eq!(&body[..expected.len()], expected);
+    assert_eq!(&body.as_body().bytes()[..expected.len()], expected);
+    let decoded = body.as_body().decode::<FilterPipeline>(()).unwrap();
+    assert_eq!(decoded.consumed(), expected.len());
     assert_eq!(
-        FilterPipeline::parse(&body).unwrap(),
+        *decoded.value(),
         FilterPipeline::new(
             version.byte(),
             vec![FilterDescription {
@@ -96,7 +100,7 @@ fn native_version_two_custom_filter_names_are_unpadded() {
     let properties = DatasetCreate::build().chunk([1]).lzf().finish().unwrap();
     write_dataset(file::libhdf5_create_v18(&path), &properties);
 
-    let body = native_pipeline_body(&path);
+    let body = native_pipeline_body(&path).into_bytes();
     assert_eq!(&body[..2], [2, 1]);
     assert_eq!(u16::from_le_bytes(body[4..6].try_into().unwrap()), 4);
     assert_eq!(&body[10..14], b"lzf\0");
@@ -127,7 +131,7 @@ fn write_dataset(file: libhdf5::File, properties: &DatasetCreate) {
     file.close().unwrap();
 }
 
-fn native_pipeline_body(path: &Path) -> Vec<u8> {
+fn native_pipeline_body(path: &Path) -> OwnedBody {
     let native = libhdf5::File::open(path).unwrap();
     let at = usize::try_from(c_object::header_address(&native, "filtered")).unwrap();
     native.close().unwrap();
@@ -144,12 +148,11 @@ fn native_pipeline_body(path: &Path) -> Vec<u8> {
     .unwrap();
     pure.close().unwrap();
     let mut messages = header
-        .messages
-        .into_iter()
-        .filter(|message| message.msg_type == MessageType::FILTER_PIPELINE);
-    let message = messages.next().unwrap();
+        .message_bodies()
+        .filter(|(message, _)| message.msg_type == MessageType::FILTER_PIPELINE);
+    let (_, body) = messages.next().unwrap();
     assert!(messages.next().is_none());
-    message.data
+    body.to_owned_body()
 }
 
 const VALUE: u32 = 0x1234_5678;

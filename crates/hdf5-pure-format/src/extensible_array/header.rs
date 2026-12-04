@@ -11,8 +11,8 @@ use super::statistics::ExtensibleArrayStats;
 use crate::address::{BaseAddress, BaseAddressExt, StoredAddress};
 use crate::bytes;
 use crate::checksum;
-use crate::chunk_record::{ArrayClient, ElementEncoding, InvalidElementEncoding};
-use crate::codec::Decode;
+use crate::chunk_record::{ArrayClient, ChunkElementEncoding, InvalidElementEncoding};
+use crate::codec::{self, DecodeFrame, DecodePrefix, Parsed, Sealed};
 use crate::convert::Narrow;
 use crate::error::FormatError;
 use crate::width::FormatWidths;
@@ -41,22 +41,22 @@ impl ExtensibleArrayHeaderLocator {
 
     /// Parses the complete header from [`Self::parse_range`] within `region`.
     ///
-    /// Uses the same framing and checksum policy as [`ExtensibleArrayHeader::parse_with_widths`].
-    /// Resolves a defined index-block address against the base and derives the block's range
-    /// from the checked creation parameters and element encoding.
+    /// Delegates header decoding to [`ExtensibleArrayHeader::decode_frame`] over the exact
+    /// [`Self::parse_range`] subregion. Resolves a defined index-block address against the base
+    /// and derives the block's range from the checked creation parameters and element encoding.
     ///
     /// # Errors
     ///
     /// Returns [`FormatError::OffsetOverflow`] if the header address or end exceeds [`u64::MAX`],
     /// or [`FormatError::InsufficientRegion`] if `region` omits any part of the header range.
-    /// Within that range, reports the header field and checksum errors documented by
-    /// [`ExtensibleArrayHeader::parse_with_widths`]. After decoding a header with a defined
+    /// Within that range, returns the header field and checksum errors documented by
+    /// [`ExtensibleArrayHeader::decode_prefix`]. After decoding a header with a defined
     /// index-block address, returns [`FormatError::OffsetOverflow`] if the resolved index-block
     /// address or end exceeds [`u64::MAX`].
     pub fn parse(&self, region: FileRegion<'_>) -> Result<ExtensibleArray, FormatError> {
         let range = self.parse_range()?;
         let bytes = region.subregion(range)?.bytes();
-        let header = ExtensibleArrayHeader::decode(bytes, self.widths)?;
+        let header = ExtensibleArrayHeader::decode_frame(bytes, self.widths)?;
         let index_block_address = header.index_block_address();
         let index_block = if index_block_address.is_undefined(header.encoding.offsets()) {
             None
@@ -142,7 +142,9 @@ impl ExtensibleArray {
 ///
 /// The maximum element bit count is in `1..=64`, and the page exponent is at most that count
 /// and at most 63. The page element count fits a [`u64`], and the block offset is 1 to 8 bytes
-/// wide.
+/// wide. Callers decode a header through [`DecodePrefix::decode_prefix`],
+/// [`DecodeFrame::decode_frame`], [`Self::parse_at`], or
+/// [`ExtensibleArrayHeaderLocator::parse`].
 ///
 /// "The Extensible Array Index" of the [format specification, version 4.0][spec]
 /// defines the header.
@@ -150,7 +152,7 @@ impl ExtensibleArray {
 /// [spec]: https://support.hdfgroup.org/documentation/hdf5/latest/_f_m_t4.html#subsec_fmt4_appendixc_extarr
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct ExtensibleArrayHeader {
-    encoding: ElementEncoding,
+    encoding: ChunkElementEncoding,
     element_size: u8,
     creation: ExtensibleArrayCreationParameters,
     stored_statistics: ExtensibleArrayStats,
@@ -158,29 +160,7 @@ pub struct ExtensibleArrayHeader {
 }
 
 impl ExtensibleArrayHeader {
-    /// Parses the Extensible Array header at `offset` in `file_data`.
-    ///
-    /// # Errors
-    ///
-    /// Returns [`FormatError::InvalidOffsetSize`] for an unsupported `offset_size` or
-    /// [`FormatError::InvalidLengthSize`] for an unsupported `length_size`. The supported
-    /// widths are 2, 4, and 8 bytes. Checks the offset width before the length width and
-    /// checks both before reading the header. See [`Self::parse_with_widths`] for errors
-    /// from the header bytes.
-    pub fn parse(
-        file_data: &[u8],
-        offset: usize,
-        offset_size: u8,
-        length_size: u8,
-    ) -> Result<Self, FormatError> {
-        Self::parse_with_widths(
-            file_data,
-            offset,
-            FormatWidths::from_sizes(offset_size, length_size)?,
-        )
-    }
-
-    /// Parses the complete header at `offset` and ignores bytes after its checksum.
+    /// Parses the complete header at `offset` in `file_data` and ignores bytes after its checksum.
     ///
     /// Reads the signature and version before checking the checksum. With the `checksum`
     /// feature, verifies the four-byte Jenkins checksum over all preceding header bytes.
@@ -199,7 +179,7 @@ impl ExtensibleArrayHeader {
     /// Returns [`FormatError::InvalidExtensibleArrayClient`] for a client ID other than 0 or 1,
     /// or [`FormatError::InvalidExtensibleArrayGeometry`] for an unsupported filtered element
     /// size or creation parameter.
-    pub fn parse_with_widths(
+    pub fn parse_at(
         file_data: &[u8],
         offset: usize,
         widths: FormatWidths,
@@ -210,13 +190,15 @@ impl ExtensibleArrayHeader {
                 expected: offset.saturating_add(Self::serialized_size_with_widths(widths)),
                 available: file_data.len(),
             })?;
-        Self::decode(input, widths).map_err(|error| match error {
-            FormatError::UnexpectedEof { expected, .. } => FormatError::UnexpectedEof {
-                expected: offset.saturating_add(expected),
-                available: file_data.len(),
-            },
-            error => error,
-        })
+        Self::decode_prefix(input, widths)
+            .map(Parsed::into_value)
+            .map_err(|error| match error {
+                FormatError::UnexpectedEof { expected, .. } => FormatError::UnexpectedEof {
+                    expected: offset.saturating_add(expected),
+                    available: file_data.len(),
+                },
+                error => error,
+            })
     }
 
     /// Returns the length in bytes of a header with `offset_size`-byte addresses and
@@ -280,7 +262,7 @@ impl ExtensibleArrayHeader {
     /// Reads and re-encodes the statistics of a header with two-byte lengths and four-byte addresses.
     ///
     /// ```
-    /// use hdf5_pure_format::__private::{ExtensibleArrayHeader, FormatWidths};
+    /// use hdf5_pure_format::__private::{DecodeFrame, ExtensibleArrayHeader, FormatWidths};
     ///
     /// let bytes = [
     ///     b'E', b'A', b'H', b'D', 0, 0, 4, 32, 4, 16, 4, 10,
@@ -288,7 +270,7 @@ impl ExtensibleArrayHeader {
     ///     0, 0x10, 0, 0, 0x73, 0x63, 0xec, 0x2b,
     /// ];
     /// let widths = FormatWidths::from_sizes(4, 2)?;
-    /// let header = ExtensibleArrayHeader::parse_with_widths(&bytes, 0, widths)?;
+    /// let header = ExtensibleArrayHeader::decode_frame(&bytes, widths)?;
     /// let stats = header.stored_statistics();
     /// assert_eq!(stats.max_idx_set, 5);
     /// assert_eq!(stats.nelmts, 6);
@@ -312,11 +294,27 @@ impl ExtensibleArrayHeader {
     }
 }
 
-impl<'input> Decode<'input> for ExtensibleArrayHeader {
+impl DecodePrefix<'_> for ExtensibleArrayHeader {
     type Context = FormatWidths;
     type Error = FormatError;
 
-    fn decode(input: &'input [u8], widths: FormatWidths) -> Result<Self, Self::Error> {
+    /// Decodes a version 0 Extensible Array header at the start of `input`.
+    ///
+    /// Reads the `EAHD` header and its four-byte trailing checksum at `widths`, ignoring trailing
+    /// bytes. Checks the signature and version before verifying the checksum under the `checksum`
+    /// feature, then checks the client ID, the element size for filtered chunks, and the creation
+    /// parameters in that order.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`FormatError::UnexpectedEof`] if `input` is shorter than
+    /// [`Self::serialized_size_with_widths`], [`FormatError::InvalidExtensibleArraySignature`] if
+    /// the bytes do not start with `EAHD`, [`FormatError::InvalidExtensibleArrayVersion`] if the
+    /// version is not 0, or, with the `checksum` feature, [`FormatError::ChecksumMismatch`] if
+    /// verification fails. Returns [`FormatError::InvalidExtensibleArrayClient`] for a client ID
+    /// other than 0 or 1, or [`FormatError::InvalidExtensibleArrayGeometry`] for an unsupported
+    /// filtered element size or creation parameter.
+    fn decode_prefix(input: &[u8], widths: FormatWidths) -> Result<Parsed<Self>, Self::Error> {
         let header =
             bytes::ByteCursor::new(input).take(Self::serialized_size_with_widths(widths))?;
         let mut cursor = bytes::ByteCursor::new(header);
@@ -338,17 +336,11 @@ impl<'input> Decode<'input> for ExtensibleArrayHeader {
         }
         checksum::verify_trailing(header)?;
 
-        let encoding =
-            ElementEncoding::new(widths.offsets, client_id, element_size).map_err(|error| {
-                match error {
-                    InvalidElementEncoding::Client(id) => {
-                        FormatError::InvalidExtensibleArrayClient(id)
-                    }
-                    InvalidElementEncoding::EntrySize => {
-                        FormatError::InvalidExtensibleArrayGeometry
-                    }
-                }
-            })?;
+        let encoding = ChunkElementEncoding::from_header(widths.offsets, client_id, element_size)
+            .map_err(|error| match error {
+            InvalidElementEncoding::Client(id) => FormatError::InvalidExtensibleArrayClient(id),
+            InvalidElementEncoding::EntrySize => FormatError::InvalidExtensibleArrayGeometry,
+        })?;
         let creation = ExtensibleArrayCreationParameters::from_fields([
             max_index_bits,
             inline_elements,
@@ -359,15 +351,35 @@ impl<'input> Decode<'input> for ExtensibleArrayHeader {
         .ok_or(FormatError::InvalidExtensibleArrayGeometry)?;
         let stored_statistics = ExtensibleArrayStats::decode_fields(&mut cursor, widths.lengths)?;
         let index_block_address = cursor.address(widths.offsets)?;
-        Ok(Self {
-            encoding,
-            element_size,
-            creation,
-            stored_statistics,
-            index_block_address,
-        })
+        Ok(Parsed::from_prefix(
+            Self {
+                encoding,
+                element_size,
+                creation,
+                stored_statistics,
+                index_block_address,
+            },
+            header,
+        ))
     }
 }
+
+impl DecodeFrame<'_> for ExtensibleArrayHeader {
+    type Context = FormatWidths;
+    type Error = FormatError;
+
+    /// Decodes a version 0 Extensible Array header that occupies all of `frame`.
+    ///
+    /// # Errors
+    ///
+    /// Returns the errors of [`Self::decode_prefix`], or [`FormatError::TrailingMetadataBytes`]
+    /// if bytes follow the four-byte checksum in `frame`.
+    fn decode_frame(frame: &[u8], widths: FormatWidths) -> Result<Self, Self::Error> {
+        codec::decode_exact(frame, widths).map_err(FormatError::from)
+    }
+}
+
+impl Sealed for ExtensibleArrayHeader {}
 
 pub(super) fn header_len(widths: FormatWidths) -> u64 {
     ExtensibleArrayHeader::serialized_size_with_widths(widths).to_u64()

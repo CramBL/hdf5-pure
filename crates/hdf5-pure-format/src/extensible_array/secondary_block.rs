@@ -8,6 +8,7 @@ use super::data_block::ExtensibleArrayDataBlockRef;
 use super::geometry::SuperBlock;
 use super::page::PageBitmap;
 use crate::checksum;
+use crate::codec::{DecodeFrame, Sealed};
 use crate::convert::Narrow;
 use crate::error::FormatError;
 
@@ -85,24 +86,7 @@ impl ExtensibleArraySuperBlockRef {
         &self,
         region: FileRegion<'a>,
     ) -> Result<ExtensibleArraySuperBlock<'a>, FormatError> {
-        let Self {
-            owner,
-            range,
-            super_block,
-        } = *self;
-        let bytes = region.subregion(range)?.bytes();
-        let mut cursor = owner.parse_prefix(bytes, SUPER_BLOCK_SIGNATURE)?;
-        owner.parse_block_offset(&mut cursor, super_block.offset(), None)?;
-        checksum::verify_trailing(bytes)?;
-        let (bitmap, data_blocks) = block::body(bytes, cursor.position())?
-            .split_at_checked(owner.layout().bitmap_len(super_block)?.to_usize()?)
-            .ok_or_else(|| block::internal("super block ends inside its page-init bitmap"))?;
-        Ok(ExtensibleArraySuperBlock {
-            owner,
-            super_block,
-            bitmap,
-            data_blocks,
-        })
+        ExtensibleArraySuperBlock::decode_frame(region.subregion(self.range)?.bytes(), *self)
     }
 
     /// Returns the range a caller reads for [`parse`](Self::parse), the whole super block.
@@ -137,7 +121,10 @@ impl ExtensibleArraySuperBlockRef {
     }
 }
 
-/// A parsed Extensible Array super block, from [`ExtensibleArraySuperBlockRef::parse`].
+/// A parsed Extensible Array super block.
+///
+/// Callers decode one through [`ExtensibleArraySuperBlockRef::parse`] or
+/// [`DecodeFrame::decode_frame`].
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct ExtensibleArraySuperBlock<'a> {
     owner: Owner,
@@ -177,5 +164,58 @@ impl<'a> ExtensibleArraySuperBlock<'a> {
             })
     }
 }
+
+impl<'a> DecodeFrame<'a> for ExtensibleArraySuperBlock<'a> {
+    type Context = ExtensibleArraySuperBlockRef;
+    type Error = FormatError;
+
+    /// Decodes a version 0 Extensible Array super block from an exact-length `frame`.
+    ///
+    /// `frame` must match [`ExtensibleArraySuperBlockRef::parse_range`]. Checks the `EASB`
+    /// signature, version 0, client ID, owner header address, and block offset, verifies the
+    /// trailing four-byte checksum under the `checksum` feature, and borrows the page-init bitmap
+    /// and data-block address table. Data-block addresses are decoded by [`Self::data_blocks`].
+    ///
+    /// # Errors
+    ///
+    /// Returns [`FormatError::ValueTooLargeForPlatform`] if the expected frame length exceeds
+    /// [`usize::MAX`], [`FormatError::UnexpectedEof`] if `frame` is shorter than
+    /// [`ExtensibleArraySuperBlockRef::parse_range`], or [`FormatError::TrailingMetadataBytes`] if
+    /// bytes follow the four-byte checksum in `frame`. Returns
+    /// [`FormatError::InvalidExtensibleArraySignature`] if the bytes do not start with `EASB`,
+    /// [`FormatError::InvalidExtensibleArrayVersion`] if the version is not 0,
+    /// [`FormatError::InvalidExtensibleArrayBlockClient`] if the client ID differs from the
+    /// header's, [`FormatError::OffsetOverflow`] if the base address plus the stored header
+    /// address exceeds [`u64::MAX`], [`FormatError::InvalidExtensibleArrayBlockOwner`] if the
+    /// resolved header address differs from the header's own, or
+    /// [`FormatError::InvalidExtensibleArrayBlockOffset`] if the block offset differs from the
+    /// super block's position in the array. With the `checksum` feature, returns
+    /// [`FormatError::ChecksumMismatch`] if verification fails.
+    fn decode_frame(
+        frame: &'a [u8],
+        block: ExtensibleArraySuperBlockRef,
+    ) -> Result<Self, FormatError> {
+        let ExtensibleArraySuperBlockRef {
+            owner,
+            range,
+            super_block,
+        } = block;
+        block::require_frame_len(frame, range.length())?;
+        let mut cursor = owner.parse_prefix(frame, SUPER_BLOCK_SIGNATURE)?;
+        owner.parse_block_offset(&mut cursor, super_block.offset(), None)?;
+        checksum::verify_trailing(frame)?;
+        let (bitmap, data_blocks) = block::body(frame, cursor.position())?
+            .split_at_checked(owner.layout().bitmap_len(super_block)?.to_usize()?)
+            .ok_or_else(|| block::internal("super block ends inside its page-init bitmap"))?;
+        Ok(Self {
+            owner,
+            super_block,
+            bitmap,
+            data_blocks,
+        })
+    }
+}
+
+impl Sealed for ExtensibleArraySuperBlock<'_> {}
 
 pub(super) const SUPER_BLOCK_SIGNATURE: [u8; 4] = *b"EASB";

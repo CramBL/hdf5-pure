@@ -17,6 +17,8 @@ use crate::address::StoredAddress;
 use crate::bytes;
 use crate::checksum;
 use crate::chunk_record::ArrayClient;
+use crate::codec::{self, DecodeFrame, DecodePrefix, Parsed, Sealed};
+use crate::convert::Narrow;
 use crate::error::FormatError;
 use crate::width::FormatWidths;
 
@@ -58,43 +60,8 @@ impl FixedArrayHeaderLocator {
     /// is past [`u64::MAX`], and, under the `checksum` feature, [`FormatError::ChecksumMismatch`]
     /// if the checksum does not match the header's bytes.
     pub fn parse(&self, region: FileRegion<'_>) -> Result<FixedArrayHeader, FormatError> {
-        let Self {
-            widths,
-            base,
-            address: _,
-        } = *self;
         let range = self.parse_range()?;
-        let bytes = region.subregion(range)?.bytes();
-        let mut cursor = bytes::ByteCursor::new(bytes);
-        if cursor.array::<{ HEADER_SIGNATURE.len() }>()? != HEADER_SIGNATURE {
-            return Err(FormatError::InvalidFixedArraySignature);
-        }
-        let version = cursor.u8()?;
-        if version != VERSION {
-            return Err(FormatError::InvalidFixedArrayVersion(version));
-        }
-        let client_id = cursor.u8()?;
-        let entry_size = cursor.u8()?;
-        let page_bits = cursor.u8()?;
-        let entries = cursor.length(widths.lengths)?;
-        let data_block = cursor.decoded_address(widths.offsets)?;
-        checksum::verify_trailing(bytes)?;
-
-        let encoding = geometry::element_encoding(widths.offsets, client_id, entry_size)?;
-        if entry_size != encoding.stride().get() {
-            return Err(FormatError::InvalidFixedArrayGeometry);
-        }
-        let geometry = Geometry::new(encoding, entries, page_bits)?;
-        let address = match data_block {
-            DecodedStoredAddress::Defined(address) => Some(base.resolve(address)?),
-            DecodedStoredAddress::Undefined => None,
-        };
-        Ok(FixedArrayHeader {
-            range,
-            widths,
-            base,
-            storage: BlockStorage::new(geometry, address)?,
-        })
+        FixedArrayHeader::decode_frame(region.subregion(range)?.bytes(), *self)
     }
 
     /// Returns the range a caller reads for [`parse`](Self::parse), the whole header.
@@ -113,11 +80,12 @@ impl FixedArrayHeaderLocator {
     }
 }
 
-/// A version 0 Fixed Array header, from [`FixedArrayHeaderLocator::parse`].
+/// A version 0 Fixed Array header.
 ///
-/// Retains the recorded widths, base, entry encoding, and page geometry, including when the
-/// data-block address is undefined. A writer can prepare empty storage with
-/// [`initialization_at`](Self::initialization_at).
+/// Decoded through [`FixedArrayHeaderLocator::parse`], [`DecodeFrame::decode_frame`], or
+/// [`DecodePrefix::decode_prefix`]. Retains the recorded widths, base, entry encoding, and page
+/// geometry, including when the data-block address is undefined. A writer can prepare empty
+/// storage with [`initialization_at`](Self::initialization_at).
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct FixedArrayHeader {
     range: FileRange,
@@ -218,6 +186,94 @@ impl FixedArrayHeader {
     }
 }
 
+impl DecodePrefix<'_> for FixedArrayHeader {
+    type Context = FixedArrayHeaderLocator;
+    type Error = FormatError;
+
+    /// Decodes a version 0 Fixed Array header at the start of `input`.
+    ///
+    /// Reads the `FAHD` header and its four-byte trailing checksum at the widths in `locator`,
+    /// ignoring trailing bytes. With the `checksum` feature, verifies the checksum after checking
+    /// the signature and version.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`FormatError::UnexpectedEof`] if `input` is shorter than the header,
+    /// [`FormatError::InvalidFixedArraySignature`] if the bytes do not start with `FAHD`,
+    /// [`FormatError::InvalidFixedArrayVersion`] if the version is not 0,
+    /// [`FormatError::InvalidFixedArrayClient`] if the client ID is 2 or more, or
+    /// [`FormatError::InvalidFixedArrayGeometry`] if the page bits, entry size, or entry count is
+    /// out of range. Returns [`FormatError::OffsetOverflow`] if the header or data-block address
+    /// or range overflows [`u64::MAX`], and, with the `checksum` feature,
+    /// [`FormatError::ChecksumMismatch`] if verification fails.
+    fn decode_prefix(
+        input: &[u8],
+        locator: FixedArrayHeaderLocator,
+    ) -> Result<Parsed<Self>, FormatError> {
+        let FixedArrayHeaderLocator {
+            widths,
+            base,
+            address: _,
+        } = locator;
+        let size = header_len(widths).to_usize()?;
+        let header = input.get(..size).ok_or(FormatError::UnexpectedEof {
+            expected: size,
+            available: input.len(),
+        })?;
+        let mut cursor = bytes::ByteCursor::new(header);
+        if cursor.array::<{ HEADER_SIGNATURE.len() }>()? != HEADER_SIGNATURE {
+            return Err(FormatError::InvalidFixedArraySignature);
+        }
+        let version = cursor.u8()?;
+        if version != VERSION {
+            return Err(FormatError::InvalidFixedArrayVersion(version));
+        }
+        let client_id = cursor.u8()?;
+        let entry_size = cursor.u8()?;
+        let page_bits = cursor.u8()?;
+        let entries = cursor.length(widths.lengths)?;
+        let data_block = cursor.decoded_address(widths.offsets)?;
+        checksum::verify_trailing(header)?;
+
+        let encoding = geometry::element_encoding(widths.offsets, client_id, entry_size)?;
+        if entry_size != encoding.stride().get() {
+            return Err(FormatError::InvalidFixedArrayGeometry);
+        }
+        let geometry = Geometry::new(encoding, entries, page_bits)?;
+        let range = locator.parse_range()?;
+        let address = match data_block {
+            DecodedStoredAddress::Defined(address) => Some(base.resolve(address)?),
+            DecodedStoredAddress::Undefined => None,
+        };
+        Ok(Parsed::from_prefix(
+            Self {
+                range,
+                widths,
+                base,
+                storage: BlockStorage::new(geometry, address)?,
+            },
+            header,
+        ))
+    }
+}
+
+impl DecodeFrame<'_> for FixedArrayHeader {
+    type Context = FixedArrayHeaderLocator;
+    type Error = FormatError;
+
+    /// Decodes a version 0 Fixed Array header that occupies all of `frame`.
+    ///
+    /// # Errors
+    ///
+    /// Returns the errors of [`Self::decode_prefix`], or [`FormatError::TrailingMetadataBytes`]
+    /// if bytes follow the four-byte checksum in `frame`.
+    fn decode_frame(frame: &[u8], locator: FixedArrayHeaderLocator) -> Result<Self, FormatError> {
+        codec::decode_exact(frame, locator).map_err(FormatError::from)
+    }
+}
+
+impl Sealed for FixedArrayHeader {}
+
 /// Returns the length in bytes of a Fixed Array header in a file with the address and length
 /// widths `widths`.
 pub(super) fn header_len(FormatWidths { offsets, lengths }: FormatWidths) -> u64 {
@@ -228,6 +284,15 @@ pub(super) fn header_len(FormatWidths { offsets, lengths }: FormatWidths) -> u64
         + CHECKSUM_LEN
 }
 
+pub(super) fn header_len_usize(FormatWidths { offsets, lengths }: FormatWidths) -> usize {
+    HEADER_SIGNATURE.len()
+        + HEADER_BYTE_FIELDS_USIZE
+        + usize::from(lengths.get())
+        + usize::from(offsets.get())
+        + size_of::<u32>()
+}
+
 pub(super) const HEADER_SIGNATURE: [u8; 4] = *b"FAHD";
 /// The version, client ID, entry size, and page bits bytes of a header.
 const HEADER_BYTE_FIELDS: u64 = 4;
+const HEADER_BYTE_FIELDS_USIZE: usize = 4;

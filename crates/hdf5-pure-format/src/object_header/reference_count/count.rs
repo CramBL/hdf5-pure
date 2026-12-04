@@ -1,8 +1,11 @@
 use hdf5_pure_core::__private::FileRange;
 
+use crate::bytes::{ByteCursor, UnexpectedEof};
+use crate::codec::{DecodePrefix, Parsed, Sealed};
 use crate::convert::Narrow;
 use crate::error::FormatError;
 use crate::message_flags::MessageFlags;
+use crate::object_header::v1;
 use crate::object_header::{MessageRecord, ObjectHeaderChunk};
 
 /// An observed object-reference-count encoding, including implicit and unusable forms.
@@ -39,7 +42,7 @@ impl ObjectReferenceCount {
             ));
         };
         let range = FileRange::new(
-            chunk.start().checked_add(V1_COUNT_OFFSET)?,
+            chunk.start().checked_add(v1::REFERENCE_COUNT_OFFSET)?,
             COUNT_LENGTH.to_u64(),
         )?;
         if !chunk.contains(range) {
@@ -57,28 +60,21 @@ impl ObjectReferenceCount {
         chunk: ObjectHeaderChunk<'_>,
         record: MessageRecord<'_>,
     ) -> Result<Self, FormatError> {
-        let MessageRecord {
-            msg_type: _,
-            flags,
-            creation_index: _,
-            body,
-            body_range,
-        } = record;
+        let flags = record.flags();
         if flags.is_shared() {
             return Ok(Self::Unsupported(ObjectReferenceCountIssue::Shared));
         }
-        let message = match ObjectReferenceCountMessage::parse(body) {
-            Ok(message) => message,
+        let message = match ObjectReferenceCountMessage::decode_prefix(record.body(), ()) {
+            Ok(message) => message.into_value(),
             Err(issue) => return Ok(Self::Unsupported(issue)),
         };
-        let records = chunk.records();
-        let start = records
-            .range()
+        let start = chunk
+            .allocation()
             .start()
-            .checked_add(body_range.start.to_u64())?
+            .checked_add(record.body_range().start.to_u64())?
             .checked_add(MESSAGE_COUNT_OFFSET)?;
         let range = FileRange::new(start, COUNT_LENGTH.to_u64())?;
-        records.subregion(range)?;
+        chunk.records().subregion(range)?;
         Ok(Self::Version2(ObjectReferenceCountField {
             value: message.count(),
             range,
@@ -105,8 +101,9 @@ impl ObjectReferenceCount {
 /// assert_eq!(bytes, [0, 0x78, 0x56, 0x34, 0x12]);
 /// let mut padded = bytes.to_vec();
 /// padded.extend_from_slice(&[0xA5, 0x5A]);
-/// let parsed = ObjectReferenceCountMessage::parse(&padded).unwrap();
+/// let (parsed, consumed) = ObjectReferenceCountMessage::parse_prefix(&padded).unwrap();
 /// assert_eq!(parsed, message);
+/// assert_eq!(consumed, bytes.len());
 /// assert_eq!(parsed.encode(), bytes);
 /// ```
 ///
@@ -122,27 +119,18 @@ impl ObjectReferenceCountMessage {
         Self { count }
     }
 
-    /// Parses the version byte and count, ignoring any trailing body bytes.
+    /// Parses the version byte and count at the start of `body` and returns the message with the
+    /// number of bytes read, which is 5.
+    ///
+    /// Ignores any bytes after the count field.
     ///
     /// # Errors
     ///
     /// Returns [`ObjectReferenceCountIssue::BodyLength`] if `body` is empty or a version 0 body
     /// is shorter than five bytes. Returns [`ObjectReferenceCountIssue::MessageVersion`] if the
     /// first byte is not zero.
-    pub fn parse(body: &[u8]) -> Result<Self, ObjectReferenceCountIssue> {
-        let Some((&version, rest)) = body.split_first() else {
-            return Err(ObjectReferenceCountIssue::BodyLength(0));
-        };
-        if version != MESSAGE_VERSION {
-            return Err(ObjectReferenceCountIssue::MessageVersion(version));
-        }
-        let Some(&count) = rest.first_chunk::<COUNT_LENGTH>() else {
-            return Err(ObjectReferenceCountIssue::BodyLength(
-                body.len()
-                    .narrow_or_else(|| ObjectReferenceCountIssue::BodyLength(u16::MAX))?,
-            ));
-        };
-        Ok(Self::new(u32::from_le_bytes(count)))
+    pub fn parse_prefix(body: &[u8]) -> Result<(Self, usize), ObjectReferenceCountIssue> {
+        Ok(Self::decode_prefix(body, ())?.into_parts())
     }
 
     /// Returns the unsigned count independently of any physical field association.
@@ -159,6 +147,28 @@ impl ObjectReferenceCountMessage {
     /// The count assumed for a version 2 object header without a count message.
     pub const IMPLICIT_ONE: Self = Self::new(1);
 }
+
+impl DecodePrefix<'_> for ObjectReferenceCountMessage {
+    type Context = ();
+    type Error = ObjectReferenceCountIssue;
+
+    fn decode_prefix(body: &[u8], (): ()) -> Result<Parsed<Self>, ObjectReferenceCountIssue> {
+        let truncated = |error: UnexpectedEof| {
+            ObjectReferenceCountIssue::BodyLength(
+                u16::try_from(error.available).unwrap_or(u16::MAX),
+            )
+        };
+        let mut cursor = ByteCursor::new(body);
+        let version = cursor.u8().map_err(truncated)?;
+        if version != MESSAGE_VERSION {
+            return Err(ObjectReferenceCountIssue::MessageVersion(version));
+        }
+        let count = cursor.u32().map_err(truncated)?;
+        Ok(Parsed::from_cursor(Self::new(count), &cursor))
+    }
+}
+
+impl Sealed for ObjectReferenceCountMessage {}
 
 /// A decoded count and its four-byte physical field within a complete header chunk.
 ///
@@ -199,8 +209,6 @@ impl ObjectReferenceCountField {
 pub enum ObjectReferenceCountIssue {
     /// A count-message body shorter than five bytes, with its observed length.
     BodyLength(u16),
-    /// An object-header version other than 1 or 2.
-    HeaderVersion(u8),
     /// A missing or mismatched initial chunk, or one too short for the version 1 count.
     InitialChunk,
     /// A count-message version other than 0.
@@ -217,10 +225,6 @@ const MESSAGE_VERSION: u8 = 0;
 const MESSAGE_LENGTH: usize = 5;
 const MESSAGE_COUNT_OFFSET: u64 = 1;
 pub(super) const COUNT_LENGTH: usize = 4;
-
-// "Version 1 Data Object Header Prefix" of the format specification, version 4.0, places the
-// unsigned 32-bit reference count after four prefix bytes.
-const V1_COUNT_OFFSET: u64 = 4;
 
 #[cfg(test)]
 #[path = "tests/update.rs"]

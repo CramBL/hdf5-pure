@@ -6,7 +6,7 @@ use hdf5_pure_core::PhysicalAddress;
 use super::{ObjectReferenceCount, ObjectReferenceCountIssue};
 use crate::error::FormatError;
 use crate::message_type::MessageType;
-use crate::object_header::{ObjectHeader, ObjectHeaderChunk};
+use crate::object_header::{ObjectHeader, ObjectHeaderChunk, ObjectHeaderVersion};
 
 /// Provisional count observations from one object-header parse.
 ///
@@ -100,21 +100,22 @@ impl ObjectReferenceCountObserver {
     ///
     /// # Errors
     ///
-    /// Returns [`FormatError::UnexpectedEof`] if a record body exceeds the borrowed message
-    /// region, [`FormatError::OffsetOverflow`] if field-address calculations overflow, or
-    /// [`FormatError::InsufficientRegion`] if a field lies outside that region.
+    /// Returns [`FormatError::UnexpectedEof`], with positions from the start of the chunk, if a
+    /// record body extends into the checksum of the chunk, [`FormatError::OffsetOverflow`] if
+    /// field-address calculations overflow, or [`FormatError::InsufficientRegion`] if a field lies
+    /// outside the borrowed message region.
     pub fn observe(&self, chunk: ObjectHeaderChunk<'_>) -> Result<(), FormatError> {
         if self.initial.get().is_none() {
             self.initial.set(Some(chunk.allocation()));
         }
-        let Some(layout) = chunk.v2_layout() else {
+        let Some(frame) = chunk.v2_frame() else {
             return Ok(());
         };
-        let records = chunk.records();
-        let mut position = 0;
-        while let Some(record) = layout.next_message(records.bytes(), position)? {
-            position = record.body_range.end;
-            if record.msg_type != MessageType::OBJECT_REFERENCE_COUNT {
+        for entry in frame.records() {
+            let Some(record) = entry?.record() else {
+                continue;
+            };
+            if record.msg_type() != MessageType::OBJECT_REFERENCE_COUNT {
                 continue;
             }
             let observed = if self.explicit.get().is_some() {
@@ -160,17 +161,11 @@ impl ObjectReferenceCountObserver {
             ));
         };
         Ok(match header.version {
-            V1_HEADER_VERSION if count_message.get() => ObjectReferenceCount::Ambiguous,
-            V1_HEADER_VERSION => ObjectReferenceCount::from_prefix(chunk, header.reference_count)?,
-            V2_HEADER_VERSION => explicit.get().unwrap_or(ObjectReferenceCount::ImplicitOne),
-            version => {
-                ObjectReferenceCount::Unsupported(ObjectReferenceCountIssue::HeaderVersion(version))
+            ObjectHeaderVersion::One if count_message.get() => ObjectReferenceCount::Ambiguous,
+            ObjectHeaderVersion::One => {
+                ObjectReferenceCount::from_prefix(chunk, header.reference_count)?
             }
+            ObjectHeaderVersion::Two => explicit.get().unwrap_or(ObjectReferenceCount::ImplicitOne),
         })
     }
 }
-const V1_HEADER_VERSION: u8 = 1;
-
-// "Version 2 Data Object Header Prefix" of the format specification, version 4.0, defines
-// version 2 object headers.
-const V2_HEADER_VERSION: u8 = 2;

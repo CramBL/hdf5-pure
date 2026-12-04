@@ -4,9 +4,10 @@ use hdf5_pure_core::PhysicalAddress;
 use crate::address::StoredAddress;
 use crate::bytes;
 use crate::checksum;
+use crate::codec::{DecodeFrame, Sealed};
 use crate::error::FormatError;
 
-use super::layout::FILTER_MASK_LEN;
+use super::layout::{self, FILTER_MASK_LEN};
 use super::{FractalHeapBlock, FractalHeapBlockLayout, INDIRECT_SIGNATURE};
 
 /// Describes an indirect block's stored address, heap offset, and row count.
@@ -92,14 +93,7 @@ impl<'heap> FractalHeapIndirectBlockRef<'heap> {
         region: FileRegion<'bytes>,
     ) -> Result<FractalHeapIndirectBlockView<'heap, 'bytes>, FormatError> {
         let bytes = region.subregion(self.range)?.bytes();
-        self.block
-            .heap
-            .parse_prefix(bytes, &INDIRECT_SIGNATURE, self.block.heap_offset)?;
-        checksum::verify_trailing(bytes)?;
-        Ok(FractalHeapIndirectBlockView {
-            block: self.block,
-            bytes,
-        })
+        FractalHeapIndirectBlockView::decode_frame(bytes, self.block)
     }
 
     /// Returns the complete physical allocation, including the trailing checksum.
@@ -221,6 +215,53 @@ impl<'heap, 'bytes> FractalHeapIndirectBlockView<'heap, 'bytes> {
         self.bytes
     }
 }
+
+impl<'heap, 'bytes> DecodeFrame<'bytes> for FractalHeapIndirectBlockView<'heap, 'bytes> {
+    type Context = FractalHeapIndirectBlock<'heap>;
+    type Error = FormatError;
+
+    /// Decodes a version 0 fractal-heap indirect block from an exact-length `frame`.
+    ///
+    /// `frame` must cover the block prefix, all child-entry slots for
+    /// [`FractalHeapIndirectBlock::rows`], and the four-byte trailing checksum. Checks the `FHIB`
+    /// signature, version 0, heap header address, and block offset, then verifies the trailing
+    /// checksum when the `checksum` feature is enabled. Child entries are decoded and validated by
+    /// [`Self::child`] or while iterating [`Self::children`].
+    ///
+    /// # Errors
+    ///
+    /// Returns [`FormatError::InvalidFractalHeapGeometry`] if the expected block size cannot be
+    /// derived, [`FormatError::ValueTooLargeForPlatform`] if that size exceeds [`usize::MAX`],
+    /// [`FormatError::UnexpectedEof`] if `frame` is shorter than the block, or
+    /// [`FormatError::TrailingMetadataBytes`] if bytes follow the checksum in `frame`. Returns
+    /// [`FormatError::InvalidFractalHeapSignature`] if `frame` does not start with `FHIB`,
+    /// [`FormatError::InvalidFractalHeapVersion`] if the version is not 0,
+    /// [`FormatError::InvalidFractalHeapBlockOwner`] if the stored heap header address differs
+    /// from the heap's, or [`FormatError::InvalidFractalHeapBlockOffset`] if the stored block
+    /// offset differs from `block.heap_offset()`. With the `checksum` feature, returns
+    /// [`FormatError::ChecksumMismatch`] if verification fails.
+    fn decode_frame(
+        frame: &'bytes [u8],
+        block: FractalHeapIndirectBlock<'heap>,
+    ) -> Result<Self, FormatError> {
+        let expected_len = block
+            .heap
+            .layout()
+            .indirect_block_size(block.rows)
+            .map_err(|_error| FormatError::InvalidFractalHeapGeometry)?;
+        layout::require_frame_len(frame, expected_len)?;
+        block
+            .heap
+            .parse_prefix(frame, &INDIRECT_SIGNATURE, block.heap_offset)?;
+        checksum::verify_trailing(frame)?;
+        Ok(Self {
+            block,
+            bytes: frame,
+        })
+    }
+}
+
+impl Sealed for FractalHeapIndirectBlockView<'_, '_> {}
 
 impl FractalHeapBlockLayout {
     pub(super) fn indirect(

@@ -1,6 +1,7 @@
 #![cfg(feature = "libhdf5")]
 
 use hdf5_pure::{File, MessageType, OffsetWidth};
+use hdf5_pure_format::__private::write::HeaderMessage;
 use hdf5_pure_format::__private::{
     AccessMode, GroupInfo, GroupPhaseChange, LinkInfoMessage, MessageFlags, MessageRecordLayout,
     ObjectHeader, ObjectHeaderPrefix,
@@ -26,18 +27,15 @@ fn native_reader_accepts_typed_and_raw_group_records(#[case] flags: HeaderFlags)
     let link = SymbolicLink::soft("alias", "/missing").build();
 
     let mut records = Vec::new();
-    layout
-        .prepare_record(MessageFlags::NONE, 0, link_info)
+    HeaderMessage::new(layout, MessageFlags::NONE, 0, link_info)
         .unwrap()
         .append_to(&mut records)
         .unwrap();
-    layout
-        .prepare_record(MessageFlags::NONE, 0, group_info)
+    HeaderMessage::new(layout, MessageFlags::NONE, 0, group_info)
         .unwrap()
         .append_to(&mut records)
         .unwrap();
-    layout
-        .prepare_raw_record(MessageType::LINK, MessageFlags::NONE, 0, &link)
+    HeaderMessage::raw(layout, MessageFlags::NONE, 0, MessageType::LINK, &link)
         .unwrap()
         .append_to(&mut records)
         .unwrap();
@@ -112,12 +110,11 @@ fn encoded_group_info_agrees_with_native_group_messages(
         superblock.length_size.get(),
     )
     .unwrap();
-    let message = header
-        .messages
-        .iter()
-        .find(|message| message.msg_type == MessageType::GROUP_INFO)
+    let (message, body) = header
+        .message_bodies()
+        .find(|(message, _)| message.msg_type == MessageType::GROUP_INFO)
         .unwrap();
-    let info = GroupInfo::parse(&message.data).unwrap();
+    let info = body.decode::<GroupInfo>(()).unwrap().into_value();
     assert_eq!(
         info.phase_change(),
         GroupPhaseChange::new(max_compact, min_dense).unwrap()

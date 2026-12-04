@@ -5,6 +5,7 @@
 //! addresses before writing.
 
 use core::num::{NonZeroU32, NonZeroUsize};
+use core::ops::Range;
 
 use hdf5_pure_core::__private::ByteLength;
 use hdf5_pure_core::__private::FileRange;
@@ -12,13 +13,16 @@ use hdf5_pure_core::__private::NonZeroByteLength;
 use hdf5_pure_core::AddressRange;
 use hdf5_pure_format::__private::ChunkRecord;
 use hdf5_pure_format::__private::ChunkedGeometry;
+use hdf5_pure_format::__private::DataLayoutInspection;
 use hdf5_pure_format::__private::DataspaceRecord;
-use hdf5_pure_format::__private::DecodedDatatype;
+use hdf5_pure_format::__private::DecodePrefix;
+use hdf5_pure_format::__private::DenseAttrFixup;
 use hdf5_pure_format::__private::IndexSlots;
 use hdf5_pure_format::__private::LayoutVersion;
-use hdf5_pure_format::__private::PreparedLink;
+use hdf5_pure_format::__private::Parsed;
 use hdf5_pure_format::__private::SlotOccupancy;
-use hdf5_pure_format::__private::{DenseAttrFixup, PreparedDenseAttrs};
+use hdf5_pure_format::__private::read;
+use hdf5_pure_format::__private::write;
 use hdf5_pure_space::__private::AllocationClass;
 use hdf5_pure_space::__private::PageType;
 use hdf5_pure_space::__private::ReservationRequest;
@@ -34,6 +38,7 @@ use crate::chunked_read;
 use crate::chunked_read::ChunkDecoding;
 use crate::chunked_write::ChunkArrayGeometry;
 use crate::chunked_write::ChunkedHeader;
+use crate::chunked_write::ChunkedLayout;
 use crate::chunked_write::CompressedChunkSet;
 #[cfg(doc)]
 use crate::chunked_write::PartialEdgeFiltering;
@@ -313,7 +318,7 @@ impl WriteEngine {
             dataspace.ok_or(Error::EditUnsupported("dataset header has no dataspace"))?;
         let (lb, le) = layout.ok_or(Error::EditUnsupported("dataset header has no data layout"))?;
 
-        let disk_dt = DecodedDatatype::from_record(&region[dt_b..dt_e])?.into_datatype();
+        let disk_dt = read::Datatype::from_record(&region[dt_b..dt_e])?.into_datatype();
         if !overwrite_datatypes_match(&disk_dt, &fd.dt) {
             return Err(Error::EditUnsupported(
                 "write_dataset datatype does not match the on-disk dataset (overwrite, not retype)",
@@ -342,11 +347,11 @@ impl WriteEngine {
                 bytes: source,
             })),
             1 => {
-                let layout = match DataLayout::parse_with_widths(&region[lb..le], widths) {
+                let layout = match DataLayout::decode_prefix(&region[lb..le], widths) {
                     Err(FormatError::UnexpectedEof { .. }) => {
                         return Err(Error::EditUnsupported("malformed contiguous data layout"));
                     }
-                    result => result?,
+                    result => result?.into_value().into_layout(),
                 };
                 let DataLayout::Contiguous {
                     address: data_addr,
@@ -394,7 +399,9 @@ impl WriteEngine {
                 }))
             }
             2 => {
-                let dl = DataLayout::parse_with_widths(&region[lb..le], widths)?;
+                let dl = DataLayout::decode_prefix(&region[lb..le], widths)?
+                    .into_value()
+                    .into_layout();
                 let DataLayout::Chunked { index, flags, .. } = dl else {
                     return Err(Error::EditUnsupported("dataset is not chunked"));
                 };
@@ -417,7 +424,11 @@ impl WriteEngine {
 
                 let pipeline = pipeline_message
                     .as_deref()
-                    .map(crate::filter_pipeline::parse_filter_pipeline)
+                    .map(|body| {
+                        FilterPipeline::decode_prefix(body, ())
+                            .map(Parsed::into_value)
+                            .map_err(FormatError::from)
+                    })
                     .transpose()?;
                 if pipeline
                     .as_ref()
@@ -514,16 +525,21 @@ impl WriteEngine {
         let region = Self::gather_oh_messages(src, addr.header_address(), base, widths)?;
 
         let mut datatype: Option<(usize, usize)> = None;
-        let mut dataspace: Option<(usize, usize)> = None;
+        let mut dataspace = None;
         let mut layout: Option<(usize, usize)> = None;
         let mut filter: Option<(usize, usize)> = None;
         let mut fill_msg: Option<(MessageType, usize, usize)> = None;
         let mut has_link = false;
         let mut p = 0;
-        while let Some((msg_type, body, body_end)) = region.next_message(p)? {
+        while let Some(record) = region.next_record(p)? {
+            let msg_type = record.msg_type();
+            let Range {
+                start: body,
+                end: body_end,
+            } = record.body_range();
             match msg_type {
                 MessageType::DATATYPE => datatype = Some((body, body_end)),
-                MessageType::DATASPACE => dataspace = Some((body, body_end)),
+                MessageType::DATASPACE => dataspace = Some(record),
                 MessageType::DATA_LAYOUT => layout = Some((body, body_end)),
                 MessageType::FILTER_PIPELINE => filter = Some((body, body_end)),
                 // Prefer the versioned fill message, then the first message of that type.
@@ -549,16 +565,23 @@ impl WriteEngine {
         }
         let (dt_b, dt_e) =
             datatype.ok_or(Error::AppendUnsupported("dataset header has no datatype"))?;
-        let (ds_b, ds_e) =
+        let dataspace =
             dataspace.ok_or(Error::AppendUnsupported("dataset header has no dataspace"))?;
         let (lb, le) = layout.ok_or(Error::AppendUnsupported(
             "dataset header has no data layout",
         ))?;
 
-        let decoded = DecodedDatatype::from_record(&region[dt_b..dt_e])?;
-        let record = DataspaceRecord::parse(&region[ds_b..ds_e], widths.lengths)?;
+        let decoded = read::Datatype::from_record(&region[dt_b..dt_e])?;
+        let record = DataspaceRecord::decode(dataspace.body_with_origin(), widths.lengths)?;
         let disk_ds = record.shape();
-        let dl = DataLayout::parse_with_widths(&region[lb..le], widths)?;
+        let dl = match DataLayout::inspect_prefix(&region[lb..le], widths)? {
+            DataLayoutInspection::Complete(parsed) => parsed.into_value().into_layout(),
+            DataLayoutInspection::VirtualHeader(_) => {
+                return Err(Error::AppendUnsupported(
+                    "append requires a chunked dataset",
+                ));
+            }
+        };
 
         let DataLayout::Chunked { index, flags, .. } = &dl else {
             return Err(Error::AppendUnsupported(
@@ -637,7 +660,9 @@ impl WriteEngine {
         let has_filters = pipeline_message.is_some();
         let pipeline = match &pipeline_message {
             Some(pm) => {
-                let parsed = crate::filter_pipeline::parse_filter_pipeline(pm)?;
+                let parsed = FilterPipeline::decode_prefix(pm, ())
+                    .map_err(FormatError::from)?
+                    .into_value();
                 if !super::pipeline_reencodable(&parsed) {
                     return Err(Error::AppendUnsupported(
                         "dataset uses a filter this engine cannot re-encode",
@@ -811,17 +836,20 @@ impl WriteEngine {
             } => {
                 let raw = self.resolve_overwrite_bytes(overwrites.take(bytes))?;
                 let new_data_addr = self.alloc_or_append_typed(&raw, AllocationClass::Raw)?;
-                let body = DataLayout::encode_contiguous(
+                let layout = write::DataLayout::contiguous(
                     version,
-                    base.relative(PhysicalAddress::new(new_data_addr))?,
+                    Some(base.relative(PhysicalAddress::new(new_data_addr))?),
                     raw.len() as u64,
-                    region.widths().offsets,
-                    region.widths().lengths,
+                    region.widths(),
                 )?;
                 let splice = region.splice_first(MessageType::DATA_LAYOUT)?.ok_or(
                     Error::EditUnsupported("contiguous dataset header has no data layout"),
                 )?;
-                let region = region.with_bytes(splice.replace_body(&body)?);
+                let region = region.with_bytes(splice.replace_typed_record(
+                    splice.record().flags(),
+                    splice.record().creation_index().unwrap_or(0),
+                    layout,
+                )?);
                 let oh = super::object_header::build_v2_object_header(&region)?;
                 self.place_object_header(&oh)
             }
@@ -999,17 +1027,17 @@ impl WriteEngine {
             (combined, index_stored)
         };
 
-        let layout_body = index.kind.layout_message(
+        let layout = index.kind.prepare_layout(
             widths,
             flags,
             chunk_dims_u32,
             element_size,
             &combined,
-            index_stored,
+            Some(index_stored),
             has_filters,
         )?;
         let region = replace_dataspace_message(region, new_dataspace_body)?;
-        let region = replace_layout_message(&region, &layout_body)?;
+        let region = replace_layout_message(&region, layout)?;
         let oh = super::object_header::build_v2_object_header(&region)?;
         self.place_object_header(&oh)
     }
@@ -1178,7 +1206,7 @@ impl WriteEngine {
             None
         };
         let ChunkedHeader {
-            layout_message,
+            layout,
             pipeline_message,
         } = if let Some(header) = unallocated {
             header
@@ -1192,7 +1220,7 @@ impl WriteEngine {
             &fd.dt,
             &DatatypeLocation::Inline,
             &fd.ds,
-            &layout_message,
+            layout.as_prepared(),
             pipeline_message.as_deref(),
             &fd.attrs,
             attr_info.as_ref(),
@@ -1225,10 +1253,10 @@ impl WriteEngine {
     /// Returns [`Error::Format`] for chunk or index geometry, address conversion, encoding, or
     /// reservation length errors. Returns [`Error::Io`] if content or padding writes fail, or
     /// [`Error::AllocationPublicationUncertain`] if allocation publication is uncertain.
-    fn write_contiguous_chunk_set(
+    fn write_contiguous_chunk_set<'a>(
         &mut self,
-        set: &CompressedChunkSet,
-    ) -> Result<ChunkedHeader, Error> {
+        set: &'a CompressedChunkSet,
+    ) -> Result<ChunkedHeader<'a>, Error> {
         let length = chunked_write::chunked_data_len(set)?;
         let Some(size) = NonZeroByteLength::new(length) else {
             let placement = self.reserve(0, AllocationClass::Raw)?;
@@ -1285,11 +1313,11 @@ impl WriteEngine {
     /// Returns [`Error::Format`] for invalid geometry, addresses, slot records, or header encoding.
     /// Returns [`Error::Io`] if writing payload, metadata, or padding fails, or
     /// [`Error::AllocationPublicationUncertain`] if allocation publication is uncertain.
-    fn write_array_chunk_set(
+    fn write_array_chunk_set<'a>(
         &mut self,
-        set: &CompressedChunkSet,
+        set: &'a CompressedChunkSet,
         geometry: ChunkArrayGeometry<'_>,
-    ) -> Result<ChunkedHeader, Error> {
+    ) -> Result<ChunkedHeader<'a>, Error> {
         let ChunkArrayGeometry {
             widths,
             kind,
@@ -1375,7 +1403,7 @@ impl WriteEngine {
         let slots = set.index_slots(&records)?;
         let address = index.write(&slots, &mut reservations)?;
         reservations.finish()?;
-        Ok(set.header(&records, address)?)
+        Ok(set.header(&records, Some(address))?)
     }
 
     /// Reserves a compound payload or separate chunks with complete array index capacity.
@@ -1522,15 +1550,14 @@ impl WriteEngine {
         chunks: &dyn ChunkProvider,
         dense_attrs: DenseAttrSet,
     ) -> Result<ObjectId, Error> {
-        let layout_message =
-            self.place_verbatim_chunks(geometry, flags, pipeline_message, meta, chunks)?;
-        let mut new_region = replace_layout_message(region, &layout_message)?;
+        let layout = self.place_verbatim_chunks(geometry, flags, pipeline_message, meta, chunks)?;
+        let mut new_region = replace_layout_message(region, layout.as_prepared())?;
         self.append_dense_attrs(&mut new_region, dense_attrs)?;
         let oh = super::object_header::build_v2_object_header(&new_region)?;
         self.place_object_header(&oh)
     }
 
-    /// Places stored chunk bytes and their rebuilt index and returns the replacement layout body.
+    /// Places stored chunk bytes and their rebuilt index and returns the replacement layout.
     ///
     /// Uses the retained geometry for sizing and emission at the session's widths. Preserves
     /// encoded chunk payloads, sizes, and filter masks.
@@ -1546,7 +1573,7 @@ impl WriteEngine {
         pipeline_message: Option<&[u8]>,
         meta: &[ChunkMeta],
         chunks: &dyn ChunkProvider,
-    ) -> Result<Vec<u8>, Error> {
+    ) -> Result<ChunkedLayout<'static>, Error> {
         let widths = self.context.widths();
         let prepared = geometry.prepare_verbatim(
             widths,
@@ -1559,7 +1586,7 @@ impl WriteEngine {
             return self.write_paged_verbatim_chunks(prepared, chunks);
         }
         let sizing = prepared.into_layout()?;
-        let (_, layout_message) =
+        let (_, layout) =
             self.place_relocatable(sizing.plan.total_len, AllocationClass::Raw, |stored_base| {
                 let layout =
                     geometry.plan_verbatim(widths, flags, pipeline_message, meta, stored_base)?;
@@ -1567,12 +1594,12 @@ impl WriteEngine {
                     Vec::with_capacity(usize::try_from(layout.plan.total_len).unwrap_or(0));
                 chunked_write::emit_chunked_data_verbatim(&mut buf, &layout.plan, chunks)
                     .map_err(EmissionError::into_format)?;
-                Ok((buf, layout.layout_message))
+                Ok((buf, layout.layout))
             })?;
-        Ok(layout_message)
+        Ok(layout)
     }
 
-    /// Writes a PAGE provider payload and complete metadata index, returning its layout message.
+    /// Writes a PAGE provider payload and complete metadata index, returning its checked layout.
     ///
     /// The prepared records must describe an array and a nonempty payload. The writer reserves one
     /// contiguous raw allocation and separate complete metadata blocks through [`ArrayIndexPlan`].
@@ -1597,7 +1624,7 @@ impl WriteEngine {
         &mut self,
         mut prepared: VerbatimChunks<'_>,
         provider: &dyn ChunkProvider,
-    ) -> Result<Vec<u8>, Error> {
+    ) -> Result<ChunkedLayout<'static>, Error> {
         let ChunkArrayGeometry {
             widths,
             kind,
@@ -1640,7 +1667,7 @@ impl WriteEngine {
         })?;
         let address = index.write(&prepared.index_slots()?, &mut reservations)?;
         reservations.finish()?;
-        Ok(prepared.layout_message(address)?)
+        Ok(prepared.into_payload_and_layout(address)?.1)
     }
 
     /// Adds elements to the prepared bytes and leading dimension of a staged creation.
@@ -2065,7 +2092,7 @@ pub(super) struct FlatDataset {
     /// Prepared dense storage, or `None` for inline attributes or after placement.
     ///
     /// Reference patching and digest updates preserve serialized lengths.
-    pub(super) dense_attrs: Option<PreparedDenseAttrs>,
+    pub(super) dense_attrs: Option<write::DenseAttrs>,
     /// One fill element checked against the dataset datatype, or `None` for the default.
     pub(super) fill: Option<PreparedFill>,
     /// The fill policy after default normalization.
@@ -2177,15 +2204,14 @@ pub(super) fn flatten_dataset(
     }
 
     if !chunk_options.is_chunked() && maxshape.is_none() {
-        DataLayout::encode_contiguous(
+        write::DataLayout::contiguous(
             LayoutVersion::Three,
-            StoredAddress::new(0),
+            Some(StoredAddress::new(0)),
             extent,
-            widths.offsets,
-            widths.lengths,
+            widths,
         )?;
     }
-    let link = PreparedLink::hard(
+    let link = write::Link::hard(
         widths.offsets,
         name.as_str(),
         StoredAddress::new(0),
@@ -2219,7 +2245,7 @@ pub(super) fn flatten_dataset(
         let fixups = fixups.chain(provenance.iter().map(|prov| DenseAttrFixup::Payload {
             attribute: prov.attrs_start,
         }));
-        Some(PreparedDenseAttrs::with_widths(
+        Some(write::DenseAttrs::with_widths(
             widths,
             &attrs,
             DenseAttrCreationOrder::Untracked,
@@ -2247,7 +2273,7 @@ pub(super) fn flatten_dataset(
     })
 }
 
-/// Returns a copy of `region` whose first Data Layout message has `new_layout_body` as its body.
+/// Returns a copy of `region` with `layout` encoded as its first Data Layout message.
 ///
 /// The rewritten record has no flag set and, where the region tracks creation order, a creation
 /// index of 0. Every other record is copied unchanged, a later Data Layout message included.
@@ -2255,18 +2281,18 @@ pub(super) fn flatten_dataset(
 /// # Errors
 ///
 /// Returns [`Error::EditUnsupported`] if `region` lacks a Data Layout message or if the body of a
-/// record it reads runs past the end of `region`. Returns [`Error::Format`] if `new_layout_body`
-/// is longer than [`OBJECT_HEADER_MESSAGE_MAX`].
+/// record it reads runs past the end of `region`. Returns [`Error::Format`] if preparing or
+/// encoding the replacement record fails.
 pub(super) fn replace_layout_message(
     region: &OhRegion,
-    new_layout_body: &[u8],
+    layout: write::DataLayout<'_>,
 ) -> Result<OhRegion, Error> {
     let splice = region
         .splice_first(MessageType::DATA_LAYOUT)?
         .ok_or(Error::EditUnsupported(
             "chunked dataset header has no data-layout message to relocate",
         ))?;
-    Ok(region.with_bytes(splice.replace_record(MessageFlags::NONE, 0, new_layout_body)?))
+    Ok(region.with_bytes(splice.replace_typed_record(MessageFlags::NONE, 0, layout)?))
 }
 
 /// Returns a copy of `region` whose first Dataspace message has `new_dataspace_body` as its body.

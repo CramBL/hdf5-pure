@@ -16,7 +16,7 @@ use super::representation::{
 };
 use super::version::DatatypeVersion;
 use crate::bytes::ByteCursor;
-use crate::codec::{self, DecodeFrame, DecodePrefix, Parsed};
+use crate::codec::{self, DecodeFrame, DecodePrefix, Parsed, Sealed};
 use crate::datatype::header::{
     ARRAY_CLASS, COMPOUND_CLASS, Context, ENUMERATION_CLASS, Header, REFERENCE_CLASS,
 };
@@ -316,6 +316,8 @@ impl DecodeFrame<'_> for DatatypeMessage {
         Ok(codec::decode_exact(frame, ())?)
     }
 }
+
+impl Sealed for DatatypeMessage {}
 
 /// A retained description and the stored layout used to decode its enclosing datatype.
 struct DecodedMessage {

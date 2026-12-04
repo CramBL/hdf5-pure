@@ -2,13 +2,13 @@
 
 use core::ops::Range;
 
-use super::encode::PreparedLink;
 use super::error::LinkWireError;
 use super::name::{self, LinkName, USER_LINK_MIN, UserLinkKind};
 use super::wire::{EXTERNAL_LINK, HARD_LINK, SOFT_LINK};
+use super::write;
 use crate::address::{DecodedStoredAddress, StoredAddress};
 use crate::bytes::{ByteCursor, UnexpectedEof};
-use crate::codec::{self, DecodeFrame, DecodePrefix, Parsed};
+use crate::codec::{self, DecodeFrame, DecodePrefix, Parsed, Sealed};
 use crate::convert::Narrow;
 use crate::datatype::CharacterSet;
 use crate::error::FormatError;
@@ -95,8 +95,8 @@ impl<'a> LinkMessageView<'a> {
     ///
     /// Returns [`LinkWireError::Format`] if the hard address is undefined at `offset_width`,
     /// exceeds that width, or the body length exceeds [`usize::MAX`].
-    pub fn prepare(&self, offset_width: OffsetWidth) -> Result<PreparedLink<'a>, LinkWireError> {
-        PreparedLink::for_view(self, offset_width)
+    pub fn prepare(&self, offset_width: OffsetWidth) -> Result<write::Link<'a>, LinkWireError> {
+        write::Link::for_view(self, offset_width)
     }
 
     /// Returns the stored target value length, or zero for a hard link.
@@ -181,6 +181,8 @@ impl<'a> DecodeFrame<'a> for LinkMessageView<'a> {
         codec::decode_exact(frame, width).map_err(LinkWireError::from)
     }
 }
+
+impl Sealed for LinkMessageView<'_> {}
 
 /// The target of a decoded Link message, with variable-length data borrowed from its body.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]

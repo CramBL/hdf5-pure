@@ -7,25 +7,26 @@ use test_util::widths::Widths;
 
 use super::*;
 use crate::btree::v2::BTREE_V2_LINK_NAME;
-use crate::btree::v2::BTreeV2Record;
+use crate::codec::{DecodeFrame, DecodePrefix};
 use crate::error::FormatError;
 use crate::fractal_heap::FractalHeapHeader;
 use crate::fractal_heap::FractalHeapIdKind;
 use crate::fractal_heap::FractalHeapIdLayout;
 use crate::message_flags::MessageFlags;
 use crate::shared_message::FHEAP_ID_LEN;
-use crate::width::{LengthWidth, OffsetWidth};
+use crate::width::{FormatWidths, LengthWidth, OffsetWidth};
 
 // "Fractal Heap" of the format specification, version 4.0, defines tiny heap ID type 2
 // in bits 4 and 5. Zero length bits encode a one-byte object.
 const TINY_ID_TAG: u8 = 0x20;
 
 fn attribute_id_layout() -> FractalHeapIdLayout {
-    let mut header = FractalHeapHeader::parse(
+    let mut header = FractalHeapHeader::decode_frame(
         &test_util::fractal_heap::Header::new(256).build(Widths::EIGHT),
-        0,
-        8,
-        8,
+        FormatWidths {
+            offsets: OffsetWidth::Eight,
+            lengths: LengthWidth::Eight,
+        },
     )
     .unwrap();
     header.heap_id_length = 8;
@@ -147,7 +148,8 @@ fn an_attribute_name_record_holds_its_heap_id_flags_creation_order_and_hash() {
         flags: MessageFlags::CONSTANT,
         creation_order: 0x0A0B,
     }
-    .encode_name_record(&mut data, 0x1122_3344);
+    .encode_name_record(&mut data, 0x1122_3344)
+    .unwrap();
 
     assert_eq!(
         data,
@@ -159,12 +161,11 @@ fn an_attribute_name_record_holds_its_heap_id_flags_creation_order_and_hash() {
         data.len(),
         usize::from(AttributeRecord::name_record_size(8))
     );
-    let record = BTreeV2Record { data };
-    assert_eq!(
-        record.attribute_heap_id(8),
-        Some(&[1, 2, 3, 4, 5, 6, 7, 8][..])
-    );
-    assert_eq!(record.attribute_creation_order(8), Some(0x0A0B));
+    let context = DenseAttributeRecordContext::new(BTREE_V2_ATTRIBUTE_NAME, 8).unwrap();
+    let record = DenseAttributeRecord::decode_frame(&data, context).unwrap();
+    assert_eq!(record.flags(), MessageFlags::CONSTANT);
+    assert_eq!(record.creation_order(), 0x0A0B);
+    assert_eq!(record.heap_id, &[1, 2, 3, 4, 5, 6, 7, 8]);
 }
 
 #[test]
@@ -175,24 +176,123 @@ fn an_attribute_creation_order_record_omits_the_hash() {
         flags: MessageFlags::NONE,
         creation_order: 7,
     }
-    .encode_creation_order_record(&mut data);
+    .encode_creation_order_record(&mut data)
+    .unwrap();
 
     assert_eq!(data, [9, 9, 9, 9, 9, 9, 9, 9, 0, 7, 0, 0, 0]);
     assert_eq!(
         data.len(),
         usize::from(AttributeRecord::creation_order_record_size(8))
     );
+    let context = DenseAttributeRecordContext::new(BTREE_V2_ATTRIBUTE_CREATION_ORDER, 8).unwrap();
+    let record = DenseAttributeRecord::decode_frame(&data, context).unwrap();
+    assert_eq!(record.flags(), MessageFlags::NONE);
+    assert_eq!(record.creation_order(), 7);
+    assert_eq!(record.heap_id, &[9; 8]);
 }
 
 #[rstest]
-#[case::without_a_creation_order(vec![1, 2, 3, 4, 5, 6, 7, 8, 0], Some(&[1, 2, 3, 4, 5, 6, 7, 8][..]), None)]
-#[case::shorter_than_a_heap_id(vec![1, 2, 3], None, None)]
-fn a_short_attribute_record_yields_the_fields_it_holds(
-    #[case] data: Vec<u8>,
-    #[case] heap_id: Option<&[u8]>,
-    #[case] creation_order: Option<u32>,
+#[case::unknown_client(0xFF, 8, FormatError::InvalidBTreeNodeType(0xFF))]
+#[case::link_client(
+    BTREE_V2_LINK_NAME,
+    8,
+    FormatError::InvalidBTreeNodeType(BTREE_V2_LINK_NAME)
+)]
+#[case::zero_heap_id_name(BTREE_V2_ATTRIBUTE_NAME, 0, FormatError::InvalidBTreeV2Signature)]
+#[case::zero_heap_id_creation_order(
+    BTREE_V2_ATTRIBUTE_CREATION_ORDER,
+    0,
+    FormatError::InvalidBTreeV2Signature
+)]
+#[case::unrepresentable_name_record(
+    BTREE_V2_ATTRIBUTE_NAME,
+    u16::MAX,
+    FormatError::InvalidBTreeV2Signature
+)]
+#[case::unrepresentable_creation_order_record(
+    BTREE_V2_ATTRIBUTE_CREATION_ORDER,
+    u16::MAX,
+    FormatError::InvalidBTreeV2Signature
+)]
+fn dense_attribute_record_context_rejects_invalid_types_and_heap_id_lengths(
+    #[case] tree_type: u8,
+    #[case] heap_id_length: u16,
+    #[case] expected: FormatError,
 ) {
-    let record = BTreeV2Record { data };
-    assert_eq!(record.attribute_heap_id(8), heap_id);
-    assert_eq!(record.attribute_creation_order(8), creation_order);
+    assert_eq!(
+        DenseAttributeRecordContext::new(tree_type, heap_id_length).unwrap_err(),
+        expected
+    );
+}
+
+#[rstest]
+#[case::name(BTREE_V2_ATTRIBUTE_NAME, 9)]
+#[case::creation_order(BTREE_V2_ATTRIBUTE_CREATION_ORDER, 5)]
+fn dense_attribute_record_context_accepts_the_largest_representable_record(
+    #[case] tree_type: u8,
+    #[case] fixed_len: u16,
+) {
+    let max_heap_id_length = u16::MAX - fixed_len;
+    let context = DenseAttributeRecordContext::new(tree_type, max_heap_id_length).unwrap();
+    assert_eq!(context.tree_type(), tree_type);
+    assert_eq!(context.heap_id_length(), max_heap_id_length);
+    assert_eq!(context.record_size(), usize::from(u16::MAX));
+    assert_eq!(
+        DenseAttributeRecordContext::new(tree_type, max_heap_id_length + 1).unwrap_err(),
+        FormatError::InvalidBTreeV2Signature
+    );
+}
+
+#[rstest]
+#[case::name(BTREE_V2_ATTRIBUTE_NAME, 17)]
+#[case::creation_order(BTREE_V2_ATTRIBUTE_CREATION_ORDER, 13)]
+fn dense_attribute_record_codecs_enforce_consumed_length_trailing_bytes_and_truncation(
+    #[case] tree_type: u8,
+    #[case] expected_len: usize,
+) {
+    let context = DenseAttributeRecordContext::new(tree_type, 8).unwrap();
+    assert_eq!(context.record_size(), expected_len);
+
+    let id = [0x11, 0x22, 0x33, 0x44, 0x55, 0x66, 0x77, 0x88];
+    let mut bytes = btree_v2::attribute_name_record(&id, MessageFlags::SHARED.get(), 42, 0x9988);
+    if tree_type == BTREE_V2_ATTRIBUTE_CREATION_ORDER {
+        bytes.truncate(expected_len);
+    }
+
+    let exact_prefix = DenseAttributeRecord::decode_prefix(&bytes, context).unwrap();
+    assert_eq!(exact_prefix.consumed(), expected_len);
+    let expected = exact_prefix.into_value();
+    assert_eq!(expected.flags(), MessageFlags::SHARED);
+    assert_eq!(expected.creation_order(), 42);
+    assert_eq!(
+        DenseAttributeRecord::decode_frame(&bytes, context).unwrap(),
+        expected
+    );
+
+    let mut with_trailing = bytes.clone();
+    with_trailing.extend_from_slice(&[0xA5, 0x5A, 0xCC]);
+    let trailing_prefix = DenseAttributeRecord::decode_prefix(&with_trailing, context).unwrap();
+    assert_eq!(trailing_prefix.consumed(), expected_len);
+    assert_eq!(trailing_prefix.into_value(), expected);
+    assert_eq!(
+        DenseAttributeRecord::decode_frame(&with_trailing, context).unwrap_err(),
+        FormatError::TrailingMetadataBytes {
+            consumed: expected_len,
+            frame_len: with_trailing.len(),
+        }
+    );
+
+    let truncated = &bytes[..expected_len - 1];
+    let expected_eof = FormatError::UnexpectedEof {
+        expected: expected_len,
+        available: truncated.len(),
+    };
+    assert_eq!(
+        DenseAttributeRecord::decode_prefix(truncated, context).unwrap_err(),
+        expected_eof
+    );
+    assert_eq!(
+        DenseAttributeRecord::decode_frame(truncated, context).unwrap_err(),
+        expected_eof
+    );
 }

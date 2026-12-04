@@ -3,7 +3,7 @@ use core::num::NonZeroU64;
 use crate::address::StoredAddress;
 use crate::bytes::UnexpectedEof;
 use crate::checksum;
-use crate::codec::Encode;
+use crate::codec::{Encode, Sealed};
 use crate::convert::Narrow;
 use crate::error::FormatError;
 use crate::free_space_manager::address_space::AddressSpaceBits;
@@ -16,7 +16,7 @@ use crate::free_space_manager::section_list::{FSSE_SIGNATURE, FSSE_VERSION};
 use crate::width::{FormatWidths, LengthWidth, OffsetWidth};
 
 use super::placement::Placement;
-use super::prepared::PreparedFreeSpaceManager;
+use super::prepared::FreeSpaceManager;
 
 /// A file free-space manager with checked block addresses and section-list allocation.
 ///
@@ -143,12 +143,14 @@ impl Encode for FreeSpaceManagerHeaderEncoding {
     }
 }
 
+impl Sealed for FreeSpaceManagerHeaderEncoding {}
+
 /// A version 0 file free-space section list prepared for encoding.
 ///
-/// Borrows the groups of sections from a [`PreparedFreeSpaceManager`].
+/// Borrows the groups of sections from a [`FreeSpaceManager`].
 #[derive(Clone, Copy, Debug)]
 pub struct FreeSpaceManagerSectionListEncoding<'a> {
-    plan: &'a PreparedFreeSpaceManager,
+    plan: &'a FreeSpaceManager,
     header_address: StoredAddress,
     allocation_len: usize,
 }
@@ -210,6 +212,8 @@ impl Encode for FreeSpaceManagerSectionListEncoding<'_> {
         write_checksummed(output, self.encoded_len(), |body| self.write_body(body))
     }
 }
+
+impl Sealed for FreeSpaceManagerSectionListEncoding<'_> {}
 
 /// Writes a block of `length` bytes at the start of `output` and returns that length.
 ///

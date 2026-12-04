@@ -4,11 +4,11 @@ use crate::convert::Narrow;
 use crate::error::FormatError;
 use crate::width::{FormatWidths, OffsetWidth};
 
-use super::prepared::{self, PreparedFreeSpaceManager};
+use super::prepared::{self, FreeSpaceManager};
 
 use super::encode::FreeSpaceManagerEncoding;
 
-impl PreparedFreeSpaceManager {
+impl FreeSpaceManager {
     /// Prepares each block to store the other block's address.
     ///
     /// Pass the two addresses relative to the file's base address. A nonempty manager requires
@@ -25,14 +25,15 @@ impl PreparedFreeSpaceManager {
     /// ```
     /// use hdf5_pure_core::__private::StoredAddressExt;
     /// use hdf5_pure_core::StoredAddress;
+    /// use hdf5_pure_format::__private::write;
     /// use hdf5_pure_format::__private::{
-    ///     FormatWidths, FreeSection, FreeSpaceManagerHeader, PreparedFreeSpaceManager,
-    ///     SECTION_CLASS_SIMPLE, parse_section_info,
+    ///     FormatWidths, FreeSection, FreeSpaceManagerHeader, SECTION_CLASS_SIMPLE,
+    ///     parse_section_info,
     /// };
     ///
     /// let widths = FormatWidths::from_sizes(8, 4)?;
     /// let sections = [FreeSection { addr: StoredAddress::new(256), size: 32 }];
-    /// let plan = PreparedFreeSpaceManager::new(widths, sections, SECTION_CLASS_SIMPLE)?;
+    /// let plan = write::FreeSpaceManager::new(widths, sections, SECTION_CLASS_SIMPLE)?;
     /// let header_address = StoredAddress::new(512);
     /// let list_address = StoredAddress::new(1024);
     /// let allocation = plan.section_list_len() as u64 + 16;
@@ -106,14 +107,14 @@ impl PreparedFreeSpaceManager {
 
 /// The block addresses and section-list allocation checked for one prepared manager.
 pub(super) struct Placement<'a> {
-    plan: &'a PreparedFreeSpaceManager,
+    plan: &'a FreeSpaceManager,
     header_address: StoredAddress,
     section_list_address: StoredAddress,
     allocation_len: usize,
 }
 
 impl<'a> Placement<'a> {
-    pub(super) fn plan(&self) -> &'a PreparedFreeSpaceManager {
+    pub(super) fn plan(&self) -> &'a FreeSpaceManager {
         self.plan
     }
 

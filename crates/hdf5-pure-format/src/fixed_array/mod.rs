@@ -38,13 +38,18 @@ pub use data_block::FixedArrayDataBlock;
 pub use data_block::FixedArrayDataBlockRef;
 pub use data_block::FixedArrayElements;
 pub use data_block::FixedArrayEntryWindow;
+pub use data_block::FixedArrayEntryWindowEncoding;
 pub use data_block::FixedArrayUnpaged;
+pub use encode::FixedArrayDataBlockEncoding;
+pub use encode::FixedArrayHeaderEncoding;
 pub use header::FixedArrayHeader;
 pub use header::FixedArrayHeaderLocator;
+pub use page::FixedArrayPage;
 pub use page::FixedArrayPageBitmap;
+pub use page::FixedArrayPageEncoding;
 pub use page::FixedArrayPageRef;
 pub use placement::FixedArrayPlacement;
-pub(crate) use plan::FIXED_ARRAY_PAGE_BITS;
+pub use plan::FIXED_ARRAY_PAGE_BITS;
 pub use plan::FixedArrayPlan;
 
 #[cfg(test)]

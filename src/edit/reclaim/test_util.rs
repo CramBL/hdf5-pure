@@ -6,6 +6,8 @@
 
 use std::collections::BTreeSet;
 
+use hdf5_pure_format::__private::{AttributeContext, BorrowedBody, DecodePrefix};
+
 use test_util::bytes;
 use test_util::global_heap;
 use test_util_hdf5::reader::{ImageFile, ReadBackend};
@@ -236,10 +238,13 @@ impl FixtureStorage<'_> {
             self.file.base_address(),
         )
         .unwrap();
-        for message in &header.messages {
+        for (message, body) in header.message_bodies() {
             match message.msg_type {
                 MessageType::DATA_LAYOUT => {
-                    let layout = DataLayout::parse_with_widths(&message.data, self.widths).unwrap();
+                    let layout = DataLayout::decode_prefix(&message.data, self.widths)
+                        .unwrap()
+                        .into_value()
+                        .into_layout();
                     if matches!(layout, DataLayout::Chunked { .. }) {
                         let index = crate::chunked_read::chunk_index_spans_from_source(
                             &self.source,
@@ -255,11 +260,9 @@ impl FixtureStorage<'_> {
                     }
                 }
                 MessageType::LINK_INFO => {
-                    let info = LinkInfoMessage::parse_with_offset_width(
-                        &message.data,
-                        self.widths.offsets,
-                    )
-                    .unwrap();
+                    let info = LinkInfoMessage::decode_prefix(&message.data, self.widths.offsets)
+                        .unwrap()
+                        .into_value();
                     if let Some(heap) = info.fractal_heap_address() {
                         let index = group::v2::collect_dense_group_index_storage_extents(
                             &self.source,
@@ -276,11 +279,10 @@ impl FixtureStorage<'_> {
                     }
                 }
                 MessageType::ATTRIBUTE_INFO => {
-                    let info = AttributeInfoMessage::parse_with_offset_width(
-                        &message.data,
-                        self.widths.offsets,
-                    )
-                    .unwrap();
+                    let info =
+                        AttributeInfoMessage::decode_prefix(&message.data, self.widths.offsets)
+                            .unwrap()
+                            .into_value();
                     if let Some(heap) = info.fractal_heap_address() {
                         let index = attribute::collect_dense_attribute_index_storage_extents(
                             &self.source,
@@ -304,8 +306,10 @@ impl FixtureStorage<'_> {
                             None,
                             |_| true,
                             |data, _| {
-                                messages
-                                    .push(AttributeMessage::parse_with_widths(data, self.widths)?);
+                                messages.push(crate::attribute::decode_attribute(
+                                    BorrowedBody::exact_object(data),
+                                    AttributeContext::without_resolver(self.widths),
+                                )?);
                                 Ok(())
                             },
                         )
@@ -316,7 +320,11 @@ impl FixtureStorage<'_> {
                     }
                 }
                 MessageType::ATTRIBUTE => self.attribute(
-                    AttributeMessage::parse_with_widths(&message.data, self.widths).unwrap(),
+                    crate::attribute::decode_attribute(
+                        body,
+                        AttributeContext::without_resolver(self.widths),
+                    )
+                    .unwrap(),
                 ),
                 _ => {}
             }

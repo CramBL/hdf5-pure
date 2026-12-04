@@ -7,7 +7,7 @@ use core::fmt;
 use core::num::NonZeroU16;
 
 use crate::bytes::{ByteCursor, UnexpectedEof};
-use crate::codec::{Decode, Encode};
+use crate::codec::{DecodeFrame, DecodePrefix, Encode, Parsed, Sealed};
 use crate::error::FormatError;
 
 /// The optional link thresholds and entry estimates of a version 0 Group Info message.
@@ -24,14 +24,14 @@ use crate::error::FormatError;
 /// Stores the default link thresholds explicitly alongside the entry estimates.
 ///
 /// ```
-/// use hdf5_pure_format::__private::{GroupEstimates, GroupInfo, GroupPhaseChange};
+/// use hdf5_pure_format::__private::{DecodeFrame, GroupEstimates, GroupInfo, GroupPhaseChange};
 ///
 /// let thresholds = GroupPhaseChange::DEFAULT;
 /// let estimates = GroupEstimates { entries: 7, name_length: 20 };
 /// let info = GroupInfo::new(Some(thresholds), Some(estimates));
 /// let bytes = info.serialize();
 /// assert_eq!(bytes, [0, 3, 8, 0, 6, 0, 7, 0, 20, 0]);
-/// let parsed = GroupInfo::parse(&bytes)?;
+/// let parsed = GroupInfo::decode_frame(&bytes, ())?;
 /// assert_eq!(parsed.stored_phase_change(), Some(thresholds));
 /// assert_eq!(parsed.estimates(), Some(estimates));
 /// # Ok::<(), hdf5_pure_format::FormatError>(())
@@ -72,46 +72,6 @@ impl GroupInfo {
             phase_change,
             estimates,
         }
-    }
-
-    /// Parses one complete, unpadded Group Info body.
-    ///
-    /// # Errors
-    ///
-    /// Returns [`FormatError::InvalidGroupInfoLength`] if the prefix is incomplete.
-    /// For a complete prefix, checks the version and flags before the body length,
-    /// returning [`FormatError::InvalidGroupInfoVersion`] for a version other than 0,
-    /// [`FormatError::InvalidGroupInfoFlags`] for reserved flag bits, or
-    /// [`FormatError::InvalidGroupInfoLength`] for a truncated body or extra bytes.
-    /// After checking the length, returns [`FormatError::InvalidGroupInfoThresholds`]
-    /// if the stored minimum dense count exceeds the maximum compact count.
-    pub fn parse(bytes: &[u8]) -> Result<Self, FormatError> {
-        Self::decode(bytes, ())
-    }
-
-    /// Parses a Group Info body at the start of a slice that may include object header padding.
-    ///
-    /// Ignores all bytes after the fields selected by the flags.
-    ///
-    /// # Errors
-    ///
-    /// Returns the errors documented by [`Self::parse`] for malformed or incomplete fields.
-    pub fn parse_padded(bytes: &[u8]) -> Result<Self, FormatError> {
-        GroupInfoBody::read(bytes)?.decode()
-    }
-
-    /// Reads the length of the Group Info body at the start of `bytes`.
-    ///
-    /// Checks the prefix and presence of all selected fields. Leaves the field values
-    /// uninterpreted and ignores any bytes beyond the body.
-    ///
-    /// # Errors
-    ///
-    /// Returns [`FormatError::InvalidGroupInfoVersion`] for a version other than 0,
-    /// [`FormatError::InvalidGroupInfoFlags`] for reserved flag bits, or
-    /// [`FormatError::InvalidGroupInfoLength`] if the prefix or body is incomplete.
-    pub fn unpadded_body_len(bytes: &[u8]) -> Result<usize, FormatError> {
-        Ok(GroupInfoBody::read(bytes)?.encoded_len())
     }
 
     /// Returns the stored thresholds, or [`None`] when the message omits them.
@@ -157,30 +117,15 @@ impl GroupInfo {
     /// Returns the unpadded body, including each stored pair of fields.
     pub fn serialize(&self) -> Vec<u8> {
         let mut bytes = vec![0; self.encoded_len()];
-        self.write_body(&mut bytes);
+        assert!(
+            self.encode_into(&mut bytes).is_ok(),
+            "allocated buffer matches encoded_len"
+        );
         bytes
     }
 
     const fn prefix(&self) -> [u8; GROUP_INFO_PREFIX_LENGTH] {
         [GROUP_INFO_VERSION, self.flags]
-    }
-
-    /// Writes the body into a slice of exactly [`Self::encoded_size`] bytes.
-    fn write_body(&self, body: &mut [u8]) {
-        let (prefix, fields) = body.split_at_mut(GROUP_INFO_PREFIX_LENGTH);
-        prefix.copy_from_slice(&self.prefix());
-        let (pairs, _) = fields.as_chunks_mut::<GROUP_INFO_PAIR_LENGTH>();
-        let values = [
-            self.stored_phase_change()
-                .map(|phase_change| [phase_change.max_compact(), phase_change.min_dense()]),
-            self.estimates()
-                .map(|estimates| [estimates.entries, estimates.name_length]),
-        ];
-        for (pair, [first, second]) in pairs.iter_mut().zip(values.into_iter().flatten()) {
-            let [a, b] = first.to_le_bytes();
-            let [c, d] = second.to_le_bytes();
-            *pair = [a, b, c, d];
-        }
     }
 
     /// A message with both optional pairs omitted.
@@ -189,20 +134,52 @@ impl GroupInfo {
     pub const DEFAULT_BODY: [u8; GROUP_INFO_PREFIX_LENGTH] = Self::DEFAULT.prefix();
 }
 
-impl<'input> Decode<'input> for GroupInfo {
+impl DecodePrefix<'_> for GroupInfo {
     type Context = ();
     type Error = FormatError;
 
-    fn decode(input: &'input [u8], (): ()) -> Result<Self, Self::Error> {
-        let body = GroupInfoBody::read(input)?;
-        let expected = body.encoded_len();
-        if input.len() != expected {
-            return Err(FormatError::InvalidGroupInfoLength {
-                expected,
-                actual: input.len(),
+    /// Decodes a Group Info message body at the start of `input`.
+    ///
+    /// Returns the decoded message with its unpadded byte length and ignores trailing bytes.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`FormatError::InvalidGroupInfoLength`] if the prefix or a selected field pair is
+    /// incomplete, [`FormatError::InvalidGroupInfoVersion`] for a version other than 0,
+    /// [`FormatError::InvalidGroupInfoFlags`] for reserved flag bits, or
+    /// [`FormatError::InvalidGroupInfoThresholds`] if the stored minimum dense count exceeds the
+    /// maximum compact count.
+    fn decode_prefix(input: &[u8], (): ()) -> Result<Parsed<Self>, Self::Error> {
+        GroupInfoBody::read(input)?.try_map(GroupInfoBody::decode)
+    }
+}
+
+impl DecodeFrame<'_> for GroupInfo {
+    type Context = ();
+    type Error = FormatError;
+
+    /// Decodes a Group Info message body that occupies all of `frame`.
+    ///
+    /// Checks the prefix, flags, and exact frame length before checking threshold ordering.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`FormatError::InvalidGroupInfoLength`] if the prefix or a selected field pair is
+    /// incomplete, [`FormatError::InvalidGroupInfoVersion`] for a version other than 0,
+    /// [`FormatError::InvalidGroupInfoFlags`] for reserved flag bits,
+    /// [`FormatError::TrailingMetadataBytes`] if bytes follow the selected fields in `frame`, or
+    /// [`FormatError::InvalidGroupInfoThresholds`] if the stored minimum dense count exceeds the
+    /// maximum compact count.
+    fn decode_frame(frame: &[u8], (): ()) -> Result<Self, Self::Error> {
+        let parsed = GroupInfoBody::read(frame)?;
+        let consumed = parsed.consumed();
+        if consumed != frame.len() {
+            return Err(FormatError::TrailingMetadataBytes {
+                consumed,
+                frame_len: frame.len(),
             });
         }
-        body.decode()
+        parsed.into_value().decode()
     }
 }
 
@@ -220,10 +197,25 @@ impl Encode for GroupInfo {
             required,
             available,
         })?;
-        self.write_body(body);
+        let (prefix, fields) = body.split_at_mut(GROUP_INFO_PREFIX_LENGTH);
+        prefix.copy_from_slice(&self.prefix());
+        let (pairs, _) = fields.as_chunks_mut::<GROUP_INFO_PAIR_LENGTH>();
+        let values = [
+            self.stored_phase_change()
+                .map(|phase_change| [phase_change.max_compact(), phase_change.min_dense()]),
+            self.estimates()
+                .map(|estimates| [estimates.entries, estimates.name_length]),
+        ];
+        for (pair, [first, second]) in pairs.iter_mut().zip(values.into_iter().flatten()) {
+            let [a, b] = first.to_le_bytes();
+            let [c, d] = second.to_le_bytes();
+            *pair = [a, b, c, d];
+        }
         Ok(required)
     }
 }
+
+impl Sealed for GroupInfo {}
 
 /// The entry count and link name length estimates for sizing a group's object header.
 ///
@@ -397,7 +389,7 @@ enum GroupInfoBody<'a> {
 }
 
 impl<'a> GroupInfoBody<'a> {
-    fn read(bytes: &'a [u8]) -> Result<Self, FormatError> {
+    fn read(bytes: &'a [u8]) -> Result<Parsed<Self>, FormatError> {
         let mut cursor = ByteCursor::new(bytes);
         let [version, flags] = cursor
             .array::<GROUP_INFO_PREFIX_LENGTH>()
@@ -412,16 +404,7 @@ impl<'a> GroupInfoBody<'a> {
             STORES_BOTH => Self::Both(cursor.take_array().map_err(invalid_length)?),
             _ => return Err(FormatError::InvalidGroupInfoFlags(flags)),
         };
-        Ok(body)
-    }
-
-    fn encoded_len(&self) -> usize {
-        GROUP_INFO_PREFIX_LENGTH
-            + match self {
-                Self::Neither => 0,
-                Self::Estimates(pair) | Self::PhaseChange(pair) => pair.len(),
-                Self::Both(pairs) => pairs.len(),
-            }
+        Ok(Parsed::from_cursor(body, &cursor))
     }
 
     fn decode(self) -> Result<GroupInfo, FormatError> {

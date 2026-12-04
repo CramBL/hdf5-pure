@@ -6,12 +6,17 @@ use rstest::rstest;
 use crate::address::{StoredAddress, StoredAddressExt};
 use crate::btree::v2::write::{BTREE_V2_NODE_SIZE, BTreeV2Plan, BTreeV2WriteDialect};
 use crate::btree::v2::{self as btree_v2, BTreeV2Header};
+use crate::codec::DecodeFrame;
 use crate::error::FormatError;
 use crate::link::dense::NAME_RECORD_LEN;
-use crate::width::{LengthWidth, OffsetWidth};
+use crate::width::{FormatWidths, LengthWidth, OffsetWidth};
 
 const OFFSET_WIDTH: OffsetWidth = OffsetWidth::Eight;
 const LENGTH_WIDTH: LengthWidth = LengthWidth::Eight;
+const WIDTHS: FormatWidths = FormatWidths {
+    offsets: OFFSET_WIDTH,
+    lengths: LENGTH_WIDTH,
+};
 
 #[test]
 fn empty_tree_constructors_use_distinct_root_representations() {
@@ -43,8 +48,8 @@ fn empty_tree_constructors_use_distinct_root_representations() {
             LENGTH_WIDTH,
         )
         .unwrap();
-    let legacy_header = BTreeV2Header::parse(&legacy.header, 0, 8, 8).unwrap();
-    let canonical_header = BTreeV2Header::parse(&canonical.header, 0, 8, 8).unwrap();
+    let legacy_header = BTreeV2Header::decode_frame(&legacy.header, WIDTHS).unwrap();
+    let canonical_header = BTreeV2Header::decode_frame(&canonical.header, WIDTHS).unwrap();
     assert_eq!(legacy_header.root_node_address, StoredAddress::new(1024));
     assert_eq!(legacy.nodes.len(), BTREE_V2_NODE_SIZE as usize);
     assert_eq!(
@@ -96,7 +101,7 @@ fn a_planned_tree_parses_back_to_its_header_and_records() {
         .unwrap();
 
     assert_eq!(
-        BTreeV2Header::parse(&image.header, 0, 8, 8),
+        BTreeV2Header::decode_frame(&image.header, WIDTHS),
         Ok(BTreeV2Header {
             tree_type: 8,
             node_size: BTREE_V2_NODE_SIZE,
@@ -108,7 +113,7 @@ fn a_planned_tree_parses_back_to_its_header_and_records() {
         })
     );
     assert_eq!(image.nodes.len(), BTREE_V2_NODE_SIZE as usize);
-    let header = BTreeV2Header::parse(&image.header, 0, 8, 8).unwrap();
+    let header = BTreeV2Header::decode_frame(&image.header, WIDTHS).unwrap();
     let layout = btree_v2::BTreeV2Layout::new(&header, OFFSET_WIDTH).unwrap();
     let view = layout.root().unwrap().parse(&image.nodes).unwrap();
     assert_eq!(view.record_count(), 2);
@@ -128,7 +133,7 @@ fn serialization_preserves_representable_node_ranges(#[case] start: u64) {
             LENGTH_WIDTH,
         )
         .unwrap();
-    let header = BTreeV2Header::parse(&image.header, 0, 8, 8).unwrap();
+    let header = BTreeV2Header::decode_frame(&image.header, WIDTHS).unwrap();
     assert_eq!(header.root_node_address, StoredAddress::new(start));
     assert_eq!(header.total_records, 2);
     assert_eq!(image.nodes.len(), 512);

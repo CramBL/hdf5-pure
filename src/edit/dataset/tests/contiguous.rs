@@ -78,7 +78,7 @@ fn creation_preserves_consecutive_bytes_and_complete_placement(
         .set_write_buffering(WriteBuffering::Unbuffered)
         .unwrap();
     let ChunkedHeader {
-        layout_message,
+        layout,
         pipeline_message,
     } = direct.write_contiguous_chunk_set(&set).unwrap();
     let (_, expected) = assembled
@@ -95,7 +95,7 @@ fn creation_preserves_consecutive_bytes_and_complete_placement(
             },
         )
         .unwrap();
-    assert_eq!(layout_message, expected.0);
+    assert_eq!(layout.to_bytes(), expected.0);
     assert_eq!(pipeline_message, expected.1);
     assert_eq!(
         direct
@@ -278,11 +278,15 @@ fn creation_bounds_temporary_storage_and_gathers_adjacent_writes(
             header
         });
     let ChunkedHeader {
-        layout_message,
+        layout,
         pipeline_message,
     } = header;
+    let layout_message = layout.to_bytes();
     assert!(measured.blocks > 0, "{measured}");
-    let DataLayout::Chunked { index, .. } = DataLayout::parse(&layout_message, 8, 8).unwrap()
+    let DataLayout::Chunked { index, .. } =
+        DataLayout::decode_frame(&layout_message, crate::file_writer::WIDTHS)
+            .unwrap()
+            .into_layout()
     else {
         panic!("expected chunked layout");
     };

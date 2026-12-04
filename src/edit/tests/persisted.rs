@@ -1,6 +1,7 @@
 use std::path::Path;
 
 use hdf5_pure_core::__private::ByteLength;
+use hdf5_pure_format::__private::write;
 use hdf5_pure_space::__private::Extent;
 use rstest::rstest;
 use test_util::object_header::Message as WireMessage;
@@ -89,8 +90,9 @@ fn legacy_extension_allocation_errors_preserve_recovery_policy(
     let mut bytes = fixture.write(&path);
     let located = crate::superblock::read(&bytes[..]).unwrap();
     let mut superblock = located.superblock;
-    let mut body =
-        hdf5_pure_format::__private::serialize_file_space_info_v1(located.widths, &info).unwrap();
+    let mut body = write::FileSpaceInfo::new(located.widths, &info)
+        .unwrap()
+        .to_bytes();
     body.resize(
         body.len().div_ceil(v1::MESSAGE_ALIGNMENT) * v1::MESSAGE_ALIGNMENT,
         0,
@@ -102,7 +104,9 @@ fn legacy_extension_allocation_errors_preserve_recovery_policy(
     bytes[address..address + header.len()].copy_from_slice(&header);
     superblock.superblock_extension_address =
         Some(StoredAddress::new(u64::try_from(address).unwrap()));
-    let block = hdf5_pure_format::__private::serialize_superblock(&superblock).unwrap();
+    let block = hdf5_pure_format::__private::write::Superblock::new(&superblock)
+        .unwrap()
+        .to_bytes();
     bytes[..block.len()].copy_from_slice(&block);
     std::fs::write(&path, &bytes).unwrap();
     let opened = WriteEngine::open_rw_with_strategy(

@@ -389,7 +389,7 @@ impl StoredChunkSize {
 /// Returns [`FormatError::InvalidBTreeSignature`] for a repeated or undefined node address or
 /// an incorrect child level, [`FormatError::ResourceLimit`] if the traversal exceeds its work
 /// limit, and [`FormatError::AddressTooLarge`] if a node address exceeds the offset width.
-/// Returns errors from [`BTreeV1ChunkNode::parse_with_offset_width`] and entry decoding.
+/// Returns errors from [`BTreeV1ChunkNode::parse_at`] and entry decoding.
 pub fn collect_chunk_info(
     file_data: &[u8],
     btree_address: StoredAddress,
@@ -398,13 +398,8 @@ pub fn collect_chunk_info(
 ) -> Result<Vec<ChunkInfo>, FormatError> {
     collect_chunk_records(
         |address| {
-            BTreeV1ChunkNode::parse_with_offset_width(
-                file_data,
-                address.get().to_usize()?,
-                offset_width,
-                ndims,
-            )
-            .map(ChunkNodeBytes::Borrowed)
+            BTreeV1ChunkNode::parse_at(file_data, address.get().to_usize()?, offset_width, ndims)
+                .map(ChunkNodeBytes::Borrowed)
         },
         offset_width,
         btree_address,
@@ -434,13 +429,8 @@ pub(crate) fn collect_chunk_btree_node_spans<S: StoredRead + ?Sized>(
     let metadata = StoredMetadata(source);
     collect_chunk_tree(
         |address| {
-            BTreeV1ChunkNodeBytes::read_from_source_with_offset_width(
-                &metadata,
-                address.get(),
-                offset_width,
-                ndims,
-            )
-            .map(ChunkNodeBytes::Source)
+            BTreeV1ChunkNodeBytes::read_from_source(&metadata, address.get(), offset_width, ndims)
+                .map(ChunkNodeBytes::Source)
         },
         |address, node, spans| {
             spans.push(AddressRange::new(
@@ -473,13 +463,8 @@ pub fn collect_chunk_info_from_source<S: StoredRead + ?Sized>(
     let metadata = StoredMetadata(source);
     collect_chunk_records(
         |address| {
-            BTreeV1ChunkNodeBytes::read_from_source_with_offset_width(
-                &metadata,
-                address.get(),
-                offset_width,
-                ndims,
-            )
-            .map(ChunkNodeBytes::Source)
+            BTreeV1ChunkNodeBytes::read_from_source(&metadata, address.get(), offset_width, ndims)
+                .map(ChunkNodeBytes::Source)
         },
         offset_width,
         btree_address,
@@ -1862,8 +1847,7 @@ fn collect_btree_v2_chunks(
         .ok_or(FormatError::InvalidChunkGeometry(
             "version 2 B-tree chunks must have a non-zero logical size",
         ))?;
-    let header =
-        BTreeV2Header::parse_from_source_with_widths(source, header_address.get(), widths)?;
+    let header = BTreeV2Header::parse_from_source(source, header_address.get(), widths)?;
     if u64::from(header.num_records_in_root) > header.total_records {
         return Err(FormatError::ChunkedReadError(
             "version 2 B-tree root record count exceeds the total record count".into(),
@@ -3124,6 +3108,7 @@ mod tests {
     use hdf5_pure_core::__private::MetadataBytesExt;
     #[cfg(feature = "std")]
     use hdf5_pure_core::MetadataBytes;
+    use hdf5_pure_format::__private::DecodeFrame;
     #[cfg(feature = "std")]
     use hdf5_pure_format::__private::FilteredSingleChunk;
     use rstest::rstest;
@@ -5284,13 +5269,8 @@ mod tests {
         )
         .stored();
         let metadata = StoredMetadata(&framed);
-        let parent = BTreeV1ChunkNodeBytes::read_from_source_with_offset_width(
-            &metadata,
-            0x100,
-            offset_width,
-            2,
-        )
-        .unwrap();
+        let parent =
+            BTreeV1ChunkNodeBytes::read_from_source(&metadata, 0x100, offset_width, 2).unwrap();
         let node = parent.node();
         let mut children = node.children();
         assert_eq!(children.next().unwrap().unwrap(), StoredAddress::new(0x200));
@@ -5714,7 +5694,7 @@ mod tests {
         );
         let metadata = SourceMetadata(&source);
         let (cold, admission) = test_util::allocation::measure(cold_region, || {
-            BTreeV1ChunkNodeBytes::read_from_source(&metadata, 0, 8, 2).unwrap()
+            BTreeV1ChunkNodeBytes::read_from_source(&metadata, 0, OffsetWidth::Eight, 2).unwrap()
         });
         assert_eq!(
             source
@@ -5724,7 +5704,7 @@ mod tests {
             pointer
         );
         let (warm, measured) = test_util::allocation::measure(warm_region, || {
-            BTreeV1ChunkNodeBytes::read_from_source(&metadata, 0, 8, 2).unwrap()
+            BTreeV1ChunkNodeBytes::read_from_source(&metadata, 0, OffsetWidth::Eight, 2).unwrap()
         });
         assert_eq!(
             source
@@ -6042,7 +6022,9 @@ mod tests {
         .unwrap();
         let mut file_data = vec![0u8; 0x1000];
         file_data.extend_from_slice(&built.data_bytes);
-        let layout = DataLayout::parse(&built.layout_message, 8, 8).unwrap();
+        let layout = DataLayout::decode_frame(&built.layout_message, crate::file_writer::WIDTHS)
+            .unwrap()
+            .into_layout();
         let dataspace = Dataspace::simple(vec![elements], maxshape).unwrap();
         assert_eq!(
             assert_chunked_streams_match(&file_data, &layout, &dataspace, &make_f64_type(), None),
@@ -6600,7 +6582,10 @@ mod tests {
         let mut file_data = vec![0u8; base + written.data_bytes.len()];
         file_data[base..].copy_from_slice(&written.data_bytes);
 
-        let written_layout = DataLayout::parse(&written.layout_message, 8, 8).unwrap();
+        let written_layout =
+            DataLayout::decode_frame(&written.layout_message, crate::file_writer::WIDTHS)
+                .unwrap()
+                .into_layout();
         let DataLayout::Chunked {
             chunk_dimensions,
             index,
@@ -6642,7 +6627,8 @@ mod tests {
             chunk_dimensions,
             index,
         };
-        let pipeline = FilterPipeline::parse(&written.pipeline_message.unwrap()).unwrap();
+        let pipeline =
+            FilterPipeline::decode_frame(&written.pipeline_message.unwrap(), ()).unwrap();
         (file_data, layout, dataspace, pipeline)
     }
 

@@ -9,7 +9,8 @@ use hdf5_pure::FileBuilder;
 use hdf5_pure_format::__private::AttributeMessage;
 use hdf5_pure_format::__private::Dataspace;
 use hdf5_pure_format::__private::DatatypeLocation;
-use hdf5_pure_format::OffsetWidth;
+use hdf5_pure_format::__private::FormatWidths;
+use hdf5_pure_format::{LengthWidth, OffsetWidth};
 use libhdf5::Location;
 use libhdf5::plist::attribute_create::CharEncoding;
 use libhdf5::types::VarLenUnicode;
@@ -250,7 +251,14 @@ fn c_reads_attributes_at_the_utf8_compact_storage_boundary(
         raw_data: vec![7],
         datatype_location: DatatypeLocation::Inline,
     };
-    let overhead = probe.serialize(OffsetWidth::Eight, 8).unwrap().len() - 1;
+    let overhead = probe
+        .prepare(FormatWidths {
+            offsets: OffsetWidth::Eight,
+            lengths: LengthWidth::Eight,
+        })
+        .unwrap()
+        .encoded_size()
+        - 1;
     let values = vec![7; usize::from(u16::MAX) - overhead - trim];
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("boundary.h5");

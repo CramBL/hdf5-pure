@@ -1,3 +1,4 @@
+use hdf5_pure_format::__private::AttributeContext;
 use hdf5_pure_format::__private::AttributeInfoMessage;
 use hdf5_pure_format::__private::MessageRecordLayout;
 use hdf5_pure_format::__private::ObjectHeaderPrefix;
@@ -10,7 +11,6 @@ use test_util::{dataspace, datatype};
 
 use super::super::AttrOp;
 use super::super::test_util::encode_attr_body;
-use crate::attribute::AttributeMessage;
 use crate::edit::object_header::OhRegion;
 use crate::edit::test_util as edit_test_util;
 use crate::error::Error;
@@ -19,6 +19,71 @@ use crate::message_flags::MessageFlags;
 use crate::message_type::MessageType;
 use crate::type_builders::AttrValue;
 use crate::width::{FormatWidths, OffsetWidth};
+
+#[test]
+fn a_compact_edit_keeps_unchanged_record_tails_and_replans_the_changed_record() {
+    let allocated = |name: &str, value: &[u8]| {
+        let mut body = UnpaddedAttribute::inline(
+            UnpaddedVersion::Two,
+            name,
+            &datatype::fixed_string(3),
+            &dataspace::VersionTwo::scalar().build(),
+            value,
+        )
+        .build();
+        body.extend_from_slice(&[0xa5; 5]);
+        Message::new(object_header::MessageType::ATTRIBUTE, &body)
+    };
+    let kept = allocated("kept", b"old");
+    let region = OhRegion::new(
+        crate::file_writer::WIDTHS,
+        v2::message_records(
+            &[kept.clone(), allocated("changed", b"abc")],
+            HeaderFlags::default(),
+        ),
+        ObjectHeaderPrefix::PLAIN,
+    );
+    let mut batch = super::super::CompactBatch::parse(&region).unwrap();
+    batch
+        .apply(
+            &AttrOp::Set {
+                name: "changed".into(),
+                value: AttrValue::AsciiString("new".into()),
+            },
+            0,
+        )
+        .unwrap();
+
+    let result = batch
+        .into_compact(super::super::AttributePredecessors::default())
+        .unwrap();
+
+    assert_eq!(
+        &*result.region,
+        v2::message_records(&[kept], HeaderFlags::default())
+    );
+    let super::super::EditedAttrs::RebuildCompact(compact) = result.attrs else {
+        panic!("expected compact storage");
+    };
+    let replanned = UnpaddedAttribute::inline(
+        UnpaddedVersion::Two,
+        "changed",
+        &datatype::fixed_string(3),
+        &dataspace::VersionTwo::scalar().build(),
+        b"new",
+    )
+    .build();
+    assert_eq!(
+        compact.records,
+        v2::message_records(
+            &[Message::new(
+                object_header::MessageType::ATTRIBUTE,
+                &replanned
+            )],
+            HeaderFlags::default()
+        )
+    );
+}
 
 #[rstest]
 #[case::two_byte_offsets(Width::Two)]
@@ -81,13 +146,13 @@ fn compact_edits_preserve_the_attribute_info_record_metadata(#[case] width: Widt
     assert_eq!(result.region.widths(), widths);
     let first = layout.next_message(&result.region, 0).unwrap().unwrap();
     let rewritten = layout
-        .next_message(&result.region, first.body_range.end)
+        .next_message(&result.region, first.body_range().end)
         .unwrap()
         .unwrap();
-    assert_eq!(rewritten.msg_type, MessageType::ATTRIBUTE_INFO);
-    assert_eq!(rewritten.flags, MessageFlags::FORBID_SHARING);
-    assert_eq!(rewritten.creation_index, Some(3));
-    assert_eq!(rewritten.body, expected_info);
+    assert_eq!(rewritten.msg_type(), MessageType::ATTRIBUTE_INFO);
+    assert_eq!(rewritten.flags(), MessageFlags::FORBID_SHARING);
+    assert_eq!(rewritten.creation_index(), Some(3));
+    assert_eq!(rewritten.body(), expected_info);
     let super::super::EditedAttrs::RebuildCompact(compact) = result.attrs else {
         panic!("expected compact storage");
     };
@@ -165,9 +230,13 @@ fn compact_batches_assign_creation_indices_in_operation_order(#[case] variable: 
     let mut actual = Vec::new();
     let mut position = 0;
     while let Some(record) = layout.next_message(&compact.records, position).unwrap() {
-        let attribute = AttributeMessage::parse(record.body, 8).unwrap();
-        actual.push((attribute.name, record.creation_index, attribute.raw_data));
-        position = record.body_range.end;
+        let attribute = crate::attribute::decode_attribute(
+            record.body_with_origin(),
+            AttributeContext::without_resolver(crate::file_writer::WIDTHS),
+        )
+        .unwrap();
+        actual.push((attribute.name, record.creation_index(), attribute.raw_data));
+        position = record.body_range().end;
     }
     assert_eq!(actual.len(), 2);
     assert_eq!((&*actual[0].0, actual[0].1), ("first", Some(4)));
@@ -271,9 +340,14 @@ fn compact_batch_checks_creation_exhaustion_only_for_new_names(#[case] new_name:
             panic!("expected compact storage");
         };
         let record = layout.next_message(&compact.records, 0).unwrap().unwrap();
-        assert_eq!(record.creation_index, Some(u16::MAX));
+        assert_eq!(record.creation_index(), Some(u16::MAX));
         assert_eq!(
-            AttributeMessage::parse(record.body, 8).unwrap().raw_data,
+            crate::attribute::decode_attribute(
+                record.body_with_origin(),
+                AttributeContext::without_resolver(crate::file_writer::WIDTHS),
+            )
+            .unwrap()
+            .raw_data,
             2i64.to_le_bytes()
         );
     }

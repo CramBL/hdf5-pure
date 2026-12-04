@@ -3,7 +3,7 @@ heapscope-baseline 1
 mode heap
 currBytes 0
 currBlocks 0
-maxBytes 25350758
-maxBlocks 2102
-totalBytes 34744248
-totalBlocks 4709
+maxBytes 25334070
+maxBlocks 2099
+totalBytes 34694285
+totalBlocks 4684

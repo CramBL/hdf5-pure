@@ -2,11 +2,12 @@ use core::error::Error;
 
 use hdf5_pure_core::__private::StoredAddressExt;
 use hdf5_pure_core::{CharacterSet, FormatError, OffsetWidth, StoredAddress};
+use hdf5_pure_format::__private::write::{self, HeaderMessage};
 use hdf5_pure_format::__private::{
     LinkMessage, LinkMessageV1, LinkMessageView, LinkName, LinkOutputTooSmall, LinkProjectionError,
     LinkStorageError, LinkTarget, LinkTargetV1, LinkTargetView, LinkWireError,
-    MessageFlags as RecordFlags, MessageRecordLayout, OwnedLink, PreparedLink, UintWidth,
-    UserLinkKind, UserLinkValue,
+    MessageFlags as RecordFlags, MessageRecordLayout, OwnedLink, UintWidth, UserLinkKind,
+    UserLinkValue,
 };
 use rstest::rstest;
 use test_util::link_message::{HardLink, SymbolicLink, UserDefinedLink};
@@ -712,9 +713,7 @@ fn prepared_link_records_reject_bodies_larger_than_the_record_size_field() {
     let view = LinkMessageView::parse_prefix(&bytes, OffsetWidth::Two).unwrap();
     let link = view.prepare(OffsetWidth::Two).unwrap();
     assert_eq!(
-        MessageRecordLayout::PLAIN
-            .prepare_record(RecordFlags::NONE, 0, link)
-            .unwrap_err(),
+        HeaderMessage::new(MessageRecordLayout::PLAIN, RecordFlags::NONE, 0, link).unwrap_err(),
         FormatError::ObjectHeaderMessageTooLarge {
             message_type: 0x0006,
             size: 65_542,
@@ -729,13 +728,13 @@ fn prepared_link_records_append_after_existing_bytes(#[case] flags: HeaderFlags)
     let body = HardLink::new("child", 0x1234).build(Widths::new(2, 8));
     let link = LinkMessageView::parse(&body, OffsetWidth::Two).unwrap();
     let layout = MessageRecordLayout::from_header_flags(flags.0);
-    let record = layout
-        .prepare_record(
-            RecordFlags::NONE,
-            0,
-            link.prepare(OffsetWidth::Two).unwrap(),
-        )
-        .unwrap();
+    let record = HeaderMessage::new(
+        layout,
+        RecordFlags::NONE,
+        0,
+        link.prepare(OffsetWidth::Two).unwrap(),
+    )
+    .unwrap();
     let mut output = vec![0x3e; 7];
     record.append_to(&mut output).unwrap();
 
@@ -747,7 +746,7 @@ fn prepared_link_records_append_after_existing_bytes(#[case] flags: HeaderFlags)
     assert_eq!(output, expected);
 }
 
-fn assert_bounded(link: &PreparedLink<'_>, expected: &[u8]) {
+fn assert_bounded(link: &write::Link<'_>, expected: &[u8]) {
     let len = expected.len();
     assert_eq!(link.encoded_size(), len);
     let mut output = vec![0xa5; len + 3];

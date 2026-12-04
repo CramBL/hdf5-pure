@@ -3,8 +3,8 @@ use super::block;
 use super::plan::INDEX_BLOCK;
 use crate::address::StoredAddress;
 use crate::bytes::UnexpectedEof;
-use crate::chunk_record::{ArrayClient, ElementEncoding, InvalidElementEncoding};
-use crate::codec::Encode;
+use crate::chunk_record::{ArrayClient, ChunkElementEncoding, InvalidElementEncoding};
+use crate::codec::{Encode, Sealed};
 use crate::error::FormatError;
 use crate::extensible_array::block::VERSION;
 use crate::extensible_array::header::{HEADER_BYTE_FIELDS, HEADER_PREFIX_LEN, HEADER_SIGNATURE};
@@ -13,12 +13,14 @@ use crate::extensible_array::{
 };
 use crate::width::{FormatWidths, LengthWidth, OffsetWidth};
 
-/// A prepared version 0 Extensible Array header with an undefined index-block address.
+/// A version 0 Extensible Array header (`EAHD`) prepared for bounded encoding with an undefined
+/// index-block address.
 ///
-/// The writer preserves the supplied creation fields and writes six zero statistics, even
-/// when the creation parameters reserve inline entries for an index block.
-/// "The Extensible Array Index" of the [format specification, version 4.0][spec]
-/// defines the header fields.
+/// Callers encode it through [`Encode`] or [`Self::write_into`]. The writer preserves the supplied
+/// creation fields and writes six zero statistics, an all-ones index-block address, and the
+/// trailing Jenkins checksum regardless of the `checksum` feature, even when the creation
+/// parameters reserve inline entries for an index block. "The Extensible Array Index" of the
+/// [format specification, version 4.0][spec] defines the header fields.
 ///
 /// [spec]: https://support.hdfgroup.org/documentation/hdf5/latest/_f_m_t4.html#subsec_fmt4_appendixc_extarr
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -57,7 +59,7 @@ impl ExtensibleArrayHeaderWithoutIndexBlock {
     ///
     /// The length is 16 bytes plus six times the length width and one address width.
     pub fn encoded_size(&self) -> usize {
-        self.fields.encoded_size()
+        Encode::encoded_len(self)
     }
 
     /// Writes the complete Extensible Array header to `output` and returns its byte count.
@@ -93,13 +95,37 @@ impl ExtensibleArrayHeaderWithoutIndexBlock {
     /// # Ok::<(), hdf5_pure_format::FormatError>(())
     /// ```
     pub fn write_into(&self, output: &mut [u8]) -> Result<usize, FormatError> {
-        Ok(HeaderEncoding {
+        Ok(Encode::encode_into(self, output)?)
+    }
+}
+
+impl Encode for ExtensibleArrayHeaderWithoutIndexBlock {
+    type Error = UnexpectedEof;
+
+    /// Returns the exact header length in bytes, including the checksum.
+    fn encoded_len(&self) -> usize {
+        self.fields.encoded_size()
+    }
+
+    /// Writes the complete version 0 header and its checksum at the start of `output`,
+    /// returning the byte count.
+    ///
+    /// Preserves bytes in `output` after the header.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`UnexpectedEof`] if `output` is shorter than [`Self::encoded_len`], leaving
+    /// `output` unchanged.
+    fn encode_into(&self, output: &mut [u8]) -> Result<usize, Self::Error> {
+        HeaderEncoding {
             fields: self.fields,
             index_block: None,
         }
-        .encode_into(output)?)
+        .encode_into(output)
     }
 }
+
+impl Sealed for ExtensibleArrayHeaderWithoutIndexBlock {}
 
 impl ExtensibleArrayPlacement<'_> {
     /// Prepares the header using the placed index address and a borrow of the checked statistics.
@@ -122,7 +148,7 @@ impl ExtensibleArrayPlacement<'_> {
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 struct HeaderFields {
-    elements: ElementEncoding,
+    elements: ChunkElementEncoding,
     creation: ExtensibleArrayCreationParameters,
     lengths: LengthWidth,
 }
@@ -203,6 +229,8 @@ impl Encode for HeaderEncoding<'_> {
     }
 }
 
+impl Sealed for HeaderEncoding<'_> {}
+
 struct AllocatedIndexBlock<'a> {
     stats: &'a ExtensibleArrayStats,
     address: StoredAddress,
@@ -218,13 +246,15 @@ pub(super) fn check_elements(
     offsets: OffsetWidth,
     client_id: u8,
     element_size: u8,
-) -> Result<ElementEncoding, FormatError> {
+) -> Result<ChunkElementEncoding, FormatError> {
     let elements =
-        ElementEncoding::new(offsets, client_id, element_size).map_err(|error| match error {
-            InvalidElementEncoding::Client(client) => {
-                FormatError::InvalidExtensibleArrayClient(client)
+        ChunkElementEncoding::from_header(offsets, client_id, element_size).map_err(|error| {
+            match error {
+                InvalidElementEncoding::Client(client) => {
+                    FormatError::InvalidExtensibleArrayClient(client)
+                }
+                InvalidElementEncoding::EntrySize => FormatError::InvalidExtensibleArrayGeometry,
             }
-            InvalidElementEncoding::EntrySize => FormatError::InvalidExtensibleArrayGeometry,
         })?;
     let size_is_valid = match elements.client() {
         ArrayClient::Chunks => elements.stride().get() == element_size,

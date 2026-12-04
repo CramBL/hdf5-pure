@@ -62,8 +62,8 @@ mod tests {
     }
 
     #[rstest]
-    #[case::message_overrunning_chunk_0(Truncation::MessageOverrunningChunk0, 24, 16)]
-    #[case::partial_prefix_in_a_continuation(Truncation::PartialPrefixInContinuation, 8, 1)]
+    #[case::message_overrunning_chunk_0(Truncation::MessageOverrunningChunk0, 40, 32)]
+    #[case::partial_prefix_in_a_continuation(Truncation::PartialPrefixInContinuation, 24, 17)]
     fn a_truncated_header_read_through_a_source_returns_unexpected_eof(
         #[values(Backend::Memory, Backend::Seek)] backend: Backend,
         #[case] truncation: Truncation,

@@ -35,13 +35,16 @@ use test_util_hdf5::reader::ReadBackend;
 enum Malformation {
     /// A declared message body extending beyond its containing chunk.
     BodyOverrun {
-        /// The bytes needed for the prefix and declared body.
+        /// The end of the declared body, from the start of the chunk.
         expected: usize,
-        /// The bytes from the record prefix to the chunk's end.
+        /// The length of the chunk.
         available: usize,
     },
-    /// A continuation ending with one byte of a message prefix.
-    PartialPrefix,
+    /// A chunk ending with one byte of a message prefix.
+    PartialPrefix {
+        /// The offset of that byte from the start of the chunk.
+        records_end: usize,
+    },
     /// A continuation message whose eight-byte body contains only its address.
     #[cfg(feature = "__libhdf5-1.14")]
     ShortContinuation,
@@ -79,7 +82,7 @@ impl Malformation {
                 chunk_decoder,
                 "corrupt object header",
             ),
-            Self::PartialPrefix => (
+            Self::PartialPrefix { .. } => (
                 MinorErrorCode::BadMessage,
                 chunk_decoder,
                 "gap found in early version of file format",
@@ -133,9 +136,9 @@ impl Malformation {
                     expected,
                     available,
                 },
-                Self::PartialPrefix => FormatError::UnexpectedEof {
-                    expected: v1::RECORD_PREFIX,
-                    available: 1,
+                Self::PartialPrefix { records_end } => FormatError::UnexpectedEof {
+                    expected: records_end + v1::RECORD_PREFIX,
+                    available: records_end + 1,
                 },
                 #[cfg(feature = "__libhdf5-1.14")]
                 Self::ShortContinuation => FormatError::UnexpectedEof {
@@ -275,7 +278,8 @@ fn write_earliest_file_with_continuation(path: &Path) {
 /// The continuation message is repointed to the copy and its declared length is
 /// increased by one. The copied records themselves remain unchanged, leaving a
 /// single byte after the last complete version 1 message prefix and body.
-fn add_trailing_byte_to_root_continuation(bytes: &mut Vec<u8>) {
+/// Returns the [`Malformation::PartialPrefix`] of the copy.
+fn add_trailing_byte_to_root_continuation(bytes: &mut Vec<u8>) -> Malformation {
     let superblock = v0::Fields::read(bytes, 0);
     let offset_width = superblock.widths.offset;
     let chunks = v1::root_group_chunks(bytes);
@@ -321,6 +325,54 @@ fn add_trailing_byte_to_root_continuation(bytes: &mut Vec<u8>) {
         .set(bytes, original_chunk.len() as u64 + 1);
     let declared_eof = bytes.len() as u64;
     bytes::set_uint_at(bytes, superblock.eof_address_at, offset_width, declared_eof);
+    Malformation::PartialPrefix {
+        records_end: original_chunk.len(),
+    }
+}
+
+/// Copies the root group's object header to EOF and adds one trailing byte.
+///
+/// The superblock's root group entry is repointed to the copy and its Object
+/// Header Size field is increased by one, leaving a single byte after the last
+/// message record of the root chunk. Returns the [`Malformation::PartialPrefix`]
+/// of the copy.
+fn add_trailing_byte_to_root_chunk(bytes: &mut Vec<u8>) -> Malformation {
+    let superblock = v0::Fields::read(bytes, 0);
+    let offset_width = superblock.widths.offset;
+    let root = v1::root_group_chunks(bytes).swap_remove(0);
+    let header_at = usize::try_from(superblock.root_header_address).unwrap();
+    assert_eq!(
+        root.records
+            .last()
+            .expect("generated root chunk contains no object-header messages")
+            .body
+            .end,
+        root.range.end,
+    );
+    let original_header = bytes[header_at..root.range.end].to_vec();
+
+    bytes.resize(bytes.len().next_multiple_of(8), 0);
+    let replacement_at = bytes.len();
+    bytes.extend_from_slice(&original_header);
+    bytes.push(0);
+
+    bytes::set_uint_at(
+        bytes,
+        replacement_at + root.length_field.at - header_at,
+        root.length_field.width,
+        root.range.len() as u64 + 1,
+    );
+    bytes::set_uint_at(
+        bytes,
+        superblock.root_header_address_at,
+        offset_width,
+        replacement_at as u64,
+    );
+    let declared_eof = bytes.len() as u64;
+    bytes::set_uint_at(bytes, superblock.eof_address_at, offset_width, declared_eof);
+    Malformation::PartialPrefix {
+        records_end: original_header.len(),
+    }
 }
 
 /// Walks version 1 object-header chunks and locates the root attribute.
@@ -381,6 +433,11 @@ fn find_root_attribute(bytes: &[u8]) -> AlignmentTarget {
 /// be represented by the two-byte field.
 fn corrupt_root_attribute_message(bytes: &mut [u8]) -> (usize, Malformation) {
     let AlignmentTarget { chunk, record } = find_root_attribute(bytes);
+    let origin = if v1::root_group_chunks(bytes)[0].range == chunk.range {
+        chunk.range.start - v1::PREFIX
+    } else {
+        chunk.range.start
+    };
 
     let malformed_body_size = u16::try_from(chunk.range.end - record.body.start + 8)
         .expect("malformed Attribute size exceeds u16");
@@ -393,8 +450,8 @@ fn corrupt_root_attribute_message(bytes: &mut [u8]) -> (usize, Malformation) {
     (
         record.size_at(),
         Malformation::BodyOverrun {
-            expected: v1::RECORD_PREFIX + usize::from(malformed_body_size),
-            available: chunk.range.end - record.at,
+            expected: record.at - origin + v1::RECORD_PREFIX + usize::from(malformed_body_size),
+            available: chunk.range.end - origin,
         },
     )
 }
@@ -594,7 +651,7 @@ fn a_v1_continuation_with_a_trailing_partial_prefix_has_versioned_libhdf5_behavi
     );
 
     let mut malformed = fs::read(&valid_path).unwrap();
-    add_trailing_byte_to_root_continuation(&mut malformed);
+    let malformation = add_trailing_byte_to_root_continuation(&mut malformed);
     fs::write(&malformed_path, malformed).unwrap();
 
     let version = libhdf5::library_version();
@@ -608,13 +665,46 @@ fn a_v1_continuation_with_a_trailing_partial_prefix_has_versioned_libhdf5_behavi
              ending with a partial message prefix"
         );
     } else {
-        Malformation::PartialPrefix.assert_native_rejection(c_result.unwrap_err());
+        malformation.assert_native_rejection(c_result.unwrap_err());
     }
 
     // hdf5-pure deliberately follows the stricter behavior of libhdf5 1.14
     // and later for continuation boundaries.
-    Malformation::PartialPrefix
-        .assert_pure_rejection(read_with_pure(&malformed_path, backend).unwrap_err());
+    malformation.assert_pure_rejection(read_with_pure(&malformed_path, backend).unwrap_err());
+}
+
+#[rstest]
+#[case::buffered(ReadBackend::Buffered)]
+#[case::streaming(ReadBackend::Streaming)]
+fn a_v1_root_chunk_with_a_trailing_partial_prefix_has_versioned_libhdf5_behavior(
+    #[case] backend: ReadBackend,
+) {
+    libhdf5::silence_errors(true);
+
+    let dir = tempfile::tempdir().unwrap();
+    let valid_path = dir.path().join("valid.h5");
+    let malformed_path = dir.path().join("malformed.h5");
+
+    write_earliest_file_with_continuation(&valid_path);
+    assert_eq!(read_with_c(&valid_path).unwrap(), vec![42]);
+    assert_eq!(read_with_pure(&valid_path, backend).unwrap(), vec![42]);
+
+    let mut malformed = fs::read(&valid_path).unwrap();
+    let malformation = add_trailing_byte_to_root_chunk(&mut malformed);
+    fs::write(&malformed_path, malformed).unwrap();
+
+    let version = libhdf5::library_version();
+    let c_result = read_with_c(&malformed_path);
+    if version < (1, 14, 0) {
+        assert_eq!(
+            c_result.unwrap(),
+            vec![42],
+            "libhdf5 {version:?} rejected the v1 root chunk ending with a partial message prefix"
+        );
+    } else {
+        malformation.assert_native_rejection(c_result.unwrap_err());
+    }
+    malformation.assert_pure_rejection(read_with_pure(&malformed_path, backend).unwrap_err());
 }
 
 #[cfg(feature = "__libhdf5-1.14")]
@@ -673,11 +763,11 @@ fn a_v1_continuation_partial_prefix_rejection_is_independent_of_libver_bounds(
     write_earliest_file_with_continuation(&valid_path);
 
     let mut malformed = fs::read(&valid_path).unwrap();
-    add_trailing_byte_to_root_continuation(&mut malformed);
+    let malformation = add_trailing_byte_to_root_continuation(&mut malformed);
     fs::write(&malformed_path, malformed).unwrap();
 
     assert_eq!(bounds.read(&valid_path).unwrap(), [42]);
-    Malformation::PartialPrefix.assert_native_rejection(bounds.read(&malformed_path).unwrap_err());
+    malformation.assert_native_rejection(bounds.read(&malformed_path).unwrap_err());
 }
 
 #[rstest]

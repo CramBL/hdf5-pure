@@ -1,0 +1,339 @@
+//! Parsing of semantic datatype descriptions.
+
+use alloc::boxed::Box;
+use alloc::vec::Vec;
+use core::num::NonZeroU32;
+
+use hdf5_pure_core::__private;
+use hdf5_pure_core::{
+    CompoundMember, DatatypeMemberName, VariableLengthStringType, VariableLengthType,
+};
+
+use super::header::{Context, Header};
+use super::message::atomic::AtomicReservedFlagPolicy;
+use super::message::compound_layout::CompoundLayout;
+use super::message::decode::{self, Layout, Member, Projection};
+use super::nesting::MessageDepth;
+use super::variable_length::VariableLengthMetadata;
+use super::{references, stored_size};
+use crate::bytes::ByteCursor;
+use crate::codec::{self, DecodeFrame, DecodePrefix, Parsed, Sealed};
+use crate::error::FormatError;
+use crate::width::OffsetWidth;
+
+/// A semantic datatype with its stored element size and inferred descriptor widths.
+#[derive(Debug)]
+pub struct Datatype {
+    datatype: hdf5_pure_core::Datatype,
+    /// The size in bytes of one stored element.
+    stored_size: NonZeroU32,
+    /// The offset widths inferred from variable-length descriptors in the description.
+    offsets: __private::DatatypeOffsets,
+}
+
+impl Datatype {
+    /// Parses the first datatype description in `data` and returns it with the number of bytes read.
+    ///
+    /// Reads each complete eight-byte header before checking its version or class. Checks version
+    /// before class, except in a complex datatype's parent, where it checks class first.
+    /// Reads fixed-size atomic property blocks in full before checking class flags. Ignores
+    /// reserved class bits in fixed-point, time, string, and bitfield descriptions.
+    ///
+    /// Accepts legacy object and dataset-region reference kinds at every supported message
+    /// version and preserves their declared element sizes.
+    ///
+    /// Reads version 1 and 2 compounds and enumerations, and version 2 arrays. Preserves compound
+    /// and enumeration member name bytes. Acquires the full array dimension list and any version 2
+    /// permutation indices before reading the base datatype.
+    /// Checks the enumeration size against its base size before reading the member names, then
+    /// acquires the complete value list.
+    ///
+    /// Checks compound member bounds and overlaps using the sizes stored in the member
+    /// descriptions. For a version 1 implicit array member, multiplies the base size by its extents.
+    /// Reserves member capacity after reading a member's nested datatype and checking its byte range.
+    /// Checks each array message's declared size against the stored base size multiplied by
+    /// the dimension extents.
+    /// Variable-length descriptors occupy 10, 12, or 16 bytes for heap address widths of 2, 4, or
+    /// 8 bytes, respectively.
+    ///
+    /// The nesting limit is 64 descriptions along one path, including the outer description and
+    /// any complex datatype's floating-point parent.
+    ///
+    /// Reads an opaque tag's complete recorded property and copies its logical bytes into
+    /// [`hdf5_pure_core::Datatype::Opaque`]. Reads a zero-length property as an absent tag and strips the first NUL
+    /// and its zero padding from a tagged property. Also accepts aligned properties filled entirely
+    /// by tag bytes. `H5O__dtype_encode_helper` writes that form for tags whose logical length is a
+    /// multiple of eight (`H5Odtype.c`, HDF5 2.2.0).
+    ///
+    /// Parses floating-point message versions and byte-order bits together through
+    /// [`crate::datatype::message::FloatingPointByteOrder::parse`], including nested descriptions in legacy containers.
+    /// Accepts little- and big-endian order at versions 1 through 5 and VAX order at versions
+    /// 3 through 5, subject to the numeric layout checks.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`FormatError::UnexpectedEof`] if a required field is incomplete. EOF byte counts
+    /// are relative to the start of `data`, including for nested descriptions. Returns
+    /// [`FormatError::InvalidDatatypeMessageVersion`] for a version outside `1..=5`, except in a
+    /// complex datatype's parent, or [`FormatError::InvalidDatatypeClass`] for an unsupported class.
+    /// Returns [`FormatError::NestingDepthExceeded`] if a nested description exceeds the limit.
+    /// Returns [`FormatError::InvalidDatatypeVersion`] for a version unsupported by an array,
+    /// complex datatype, or its parent. Returns
+    /// [`FormatError::InvalidReferenceType`] for an unknown reference kind,
+    /// [`FormatError::InvalidStringPadding`] for an unknown string padding code, or
+    /// [`FormatError::InvalidCharacterSet`] for an unknown character set code. Returns
+    /// [`FormatError::ZeroSizedDatatype`] if the parsed type has no element bytes.
+    /// Returns [`FormatError::LengthTooLarge`] if the computed array size exceeds the size field, or
+    /// [`FormatError::InvalidDatatypeSize`] if the declared array size differs from the computed size.
+    /// Returns [`FormatError::InvalidFixedPointRange`], [`FormatError::InvalidFloatingPointRange`], or
+    /// [`FormatError::InvalidNumericBitRange`] if a numeric bit range is empty or exceeds its element
+    /// size. Returns [`FormatError::InvalidFloatingPointField`] if a floating-point field is empty or
+    /// outside that range, [`FormatError::OverlappingFloatingPointFields`] if fields overlap, or
+    /// [`FormatError::InvalidMantissaNormalization`] if the normalization code is reserved.
+    ///
+    /// For a floating-point description outside a complex parent, returns
+    /// [`FormatError::InvalidByteOrder`] for masked order bits `0x40`,
+    /// [`FormatError::InvalidDatatypeVersion`] for VAX order in versions 1 or 2, or
+    /// [`FormatError::InvalidDatatypeFlags`] for reserved class bits.
+    ///
+    /// Returns [`FormatError::InvalidOpaqueReservedBits`] if an opaque datatype has nonzero reserved
+    /// bits, [`FormatError::InvalidOpaqueTagLength`] if its property length is not a multiple of
+    /// eight, or [`FormatError::InvalidOpaqueTagPadding`] if a byte after the first NUL is nonzero.
+    ///
+    /// Returns [`FormatError::InvalidVariableLengthSubtype`] if a variable-length subtype is
+    /// neither sequence nor string, [`FormatError::InvalidVariableLengthReservedBits`] if its
+    /// class bit field has reserved bits set, or
+    /// [`FormatError::InvalidVariableLengthSequenceMetadata`] if a sequence has nonzero string
+    /// padding or character-set metadata. Returns [`FormatError::InvalidVariableLengthSize`] for an
+    /// unsupported descriptor size.
+    ///
+    /// Returns [`FormatError::InvalidCompoundV1Rank`] if a version 1 compound member declares more
+    /// than four dimensions, [`FormatError::InvalidCompoundV1Extent`] if an active dimension is
+    /// zero, or [`FormatError::UnsupportedCompoundV1Permutation`] if its permutation field is nonzero.
+    /// Returns [`FormatError::CompoundArraySizeOverflow`] if a version 1 member's implicit array
+    /// size exceeds [`u32::MAX`]. Returns [`FormatError::CompoundFieldOutOfBounds`] if a member
+    /// extends past the compound's declared size or [`FormatError::CompoundFieldOverlap`] if member
+    /// byte ranges overlap.
+    ///
+    /// Returns [`FormatError::EnumBaseSizeMismatch`] if the enumeration and its base datatype
+    /// declare different sizes, or [`FormatError::AllocationFailed`] if a compound or enumeration
+    /// member list reservation fails.
+    ///
+    /// Returns [`FormatError::InvalidComplexFlags`] if a complex class bit field has reserved bits,
+    /// [`FormatError::UnsupportedComplexForm`] if the complex form is not homogeneous rectangular,
+    /// or [`FormatError::InvalidComplexParent`] if its parent is not floating point. Returns
+    /// [`FormatError::InvalidComplexParentFlags`] if the parent has reserved bits, the reserved
+    /// order pattern, or VAX order in versions 1 or 2. Returns
+    /// [`FormatError::ComplexSizeOverflow`] if twice its size exceeds [`u32::MAX`], or
+    /// [`FormatError::InvalidComplexSize`] if the declared complex size differs from that product.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use hdf5_pure_format::__private::read;
+    /// use hdf5_pure_format::{FormatError, OffsetWidth};
+    ///
+    /// let record = [0x15, 0, 0, 0, 3, 0, 0, 0, 0xaa];
+    /// let (decoded, consumed) = read::Datatype::parse_prefix(&record)?;
+    /// assert_eq!(decoded.element_size_at(OffsetWidth::Four)?.get(), 3);
+    /// assert_eq!(&record[consumed..], &[0xaa]);
+    /// # Ok::<(), FormatError>(())
+    /// ```
+    pub fn parse_prefix(data: &[u8]) -> Result<(Self, usize), FormatError> {
+        Ok(Self::decode_prefix(data, ())?.into_parts())
+    }
+
+    /// Reads the datatype at the start of an object header record body.
+    ///
+    /// Leaves any bytes after the description uninterpreted. Use [`Self::parse_prefix`] to
+    /// locate those bytes.
+    ///
+    /// # Errors
+    ///
+    /// Returns the errors of [`Self::parse_prefix`].
+    pub fn from_record(body: &[u8]) -> Result<Self, FormatError> {
+        Ok(Self::parse_prefix(body)?.0)
+    }
+
+    /// Borrows the semantic datatype for inspection.
+    pub fn datatype(&self) -> &hdf5_pure_core::Datatype {
+        &self.datatype
+    }
+
+    /// Returns the size of one stored element in bytes at `offset_width`.
+    ///
+    /// Uses the decoded element size unless a different address width changes the size of a
+    /// variable-length descriptor or an array of such descriptors.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`FormatError::LengthTooLarge`] if the array size at `offset_width`
+    /// exceeds the four-byte datatype size field.
+    pub fn element_size_at(&self, offset_width: OffsetWidth) -> Result<NonZeroU32, FormatError> {
+        match self.offsets.element_width() {
+            Some(width) if width != offset_width => {
+                stored_size::stored_element_size(&self.datatype, offset_width)
+            }
+            _ => Ok(self.stored_size),
+        }
+    }
+
+    /// Returns the semantic datatype, discarding the separate stored layout.
+    pub fn into_datatype(self) -> hdf5_pure_core::Datatype {
+        self.datatype
+    }
+}
+
+impl DecodePrefix<'_> for Datatype {
+    type Context = ();
+    type Error = FormatError;
+
+    fn decode_prefix(input: &[u8], (): ()) -> Result<Parsed<Self>, FormatError> {
+        let mut cursor = ByteCursor::new(input);
+        let decoded = parse_datatype_at(&mut cursor, MessageDepth::ROOT)?;
+        Ok(Parsed::from_cursor(decoded, &cursor))
+    }
+}
+
+impl DecodeFrame<'_> for Datatype {
+    type Context = ();
+    type Error = FormatError;
+
+    fn decode_frame(frame: &[u8], (): ()) -> Result<Self, FormatError> {
+        Ok(codec::decode_exact(frame, ())?)
+    }
+}
+
+impl Sealed for Datatype {}
+
+/// Parses the next datatype and retains its stored element size.
+///
+/// # Errors
+///
+/// Returns the errors of [`Datatype::parse_prefix`].
+fn parse_datatype_at(
+    cursor: &mut ByteCursor<'_>,
+    depth: MessageDepth,
+) -> Result<Datatype, FormatError> {
+    let header = Header::parse(cursor, Context::Description)?;
+    let size = header.size;
+    let mut offsets = __private::DatatypeOffsets::default();
+    let datatype = match Layout::from_header(&header, Projection::Semantic)? {
+        Layout::Atomic(class) => class
+            .decode(
+                cursor,
+                header.fields(),
+                Context::Description,
+                AtomicReservedFlagPolicy::Ignore,
+            )?
+            .into_datatype(),
+        Layout::Compound(compound) => {
+            let count = compound.member_count();
+            let mut members: Vec<CompoundMember> = Vec::new();
+            let mut layout = CompoundLayout::new(size);
+            for _ in 0..count {
+                let Member {
+                    name,
+                    offset,
+                    shape,
+                } = compound.member(cursor)?;
+                let Datatype {
+                    datatype,
+                    stored_size,
+                    offsets: field_offsets,
+                } = parse_nested_datatype(cursor, depth)?;
+                let stored_size = match &shape {
+                    Some(shape) => shape.stored_size(stored_size)?,
+                    None => stored_size,
+                };
+                let index = members.len();
+                layout.insert(offset, stored_size, index, |member_index| {
+                    if member_index == index {
+                        Some(DatatypeMemberName::from(name))
+                    } else {
+                        members.get(member_index).map(|member| member.name.clone())
+                    }
+                })?;
+                let datatype = match shape {
+                    Some(shape) => shape.into_datatype(datatype),
+                    None => datatype,
+                };
+                decode::push_member(
+                    &mut members,
+                    count,
+                    CompoundMember::new(DatatypeMemberName::from(name), offset, datatype),
+                )?;
+                offsets.include_field(field_offsets);
+            }
+            hdf5_pure_core::Datatype::Compound { size, members }
+        }
+        Layout::Reference => references::decode_reference(&header)?,
+        Layout::Enumeration(enumeration) => {
+            let Datatype {
+                datatype: base_type,
+                stored_size: base_size,
+                offsets: base_offsets,
+            } = parse_nested_datatype(cursor, depth)?;
+            let members = enumeration.members(cursor, size, base_size)?;
+            offsets = base_offsets.in_enumeration();
+            hdf5_pure_core::Datatype::Enumeration(__private::enumeration_from_stored_parts(
+                base_type,
+                base_size,
+                base_offsets,
+                members,
+            )?)
+        }
+        Layout::VariableLength(metadata, width) => {
+            let base = parse_nested_datatype(cursor, depth)?;
+            offsets = __private::DatatypeOffsets::descriptor(width, base.offsets);
+            let kind = match metadata {
+                VariableLengthMetadata::Sequence => VariableLengthType::sequence(base.datatype),
+                VariableLengthMetadata::String { padding, charset } => VariableLengthType::String(
+                    VariableLengthStringType::with_base_type(padding, charset, base.datatype)?,
+                ),
+            };
+            hdf5_pure_core::Datatype::VariableLength(kind)
+        }
+        Layout::Array(array) => {
+            let dimensions = array.dimensions(cursor)?;
+            let base = parse_nested_datatype(cursor, depth)?;
+            let stored_size = decode::array_size(size, base.stored_size, &dimensions)?;
+            return Ok(Datatype {
+                datatype: hdf5_pure_core::Datatype::Array {
+                    base_type: Box::new(base.datatype),
+                    dimensions,
+                },
+                stored_size,
+                offsets: base.offsets,
+            });
+        }
+        Layout::Complex(complex) => {
+            let (datatype, _) = complex.component(cursor, depth)?;
+            hdf5_pure_core::Datatype::Complex(datatype)
+        }
+    };
+    Ok(Datatype {
+        datatype,
+        stored_size: stored_size::positive_size(header.class.code(), size)?,
+        offsets,
+    })
+}
+
+/// Parses the next description from the bytes remaining at the cursor.
+///
+/// Checks the nesting limit before reading the child. Uses byte offsets relative to the original
+/// input when reading the child. Advances the outer cursor by the consumed length on success.
+///
+/// # Errors
+///
+/// Returns the errors of [`Datatype::parse_prefix`].
+fn parse_nested_datatype(
+    cursor: &mut ByteCursor<'_>,
+    parent_depth: MessageDepth,
+) -> Result<Datatype, FormatError> {
+    let depth = parent_depth.child()?;
+    let mut nested = *cursor;
+    let decoded = parse_datatype_at(&mut nested, depth)?;
+    *cursor = nested;
+    Ok(decoded)
+}

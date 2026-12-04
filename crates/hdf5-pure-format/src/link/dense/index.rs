@@ -8,7 +8,7 @@ use crate::checksum;
 use crate::convert::Narrow;
 use crate::error::FormatError;
 use crate::fractal_heap::FractalHeapIdLayout;
-use crate::fractal_heap::PreparedHeapId;
+use crate::fractal_heap::id::write::HeapId;
 use crate::link::storage::LinkStorageError;
 use crate::link::storage::OwnedLink;
 use crate::width::FormatWidths;
@@ -142,8 +142,8 @@ impl<'a> LinkIndexEntries<'a> {
         order.sort_unstable_by_key(|&(creation, _)| creation);
         let mut records = Vec::new();
         for (creation, index) in order {
-            let id = PreparedHeapId::new(self.layout, &self.ids[index])?;
-            btree_v2::LinkIndexKey::CreationOrder(creation).append_record(&mut records, id);
+            let id = HeapId::new(self.layout, &self.ids[index])?;
+            btree_v2::LinkIndexKey::CreationOrder(creation).append_record(&mut records, id)?;
         }
         Ok(records)
     }
@@ -167,8 +167,8 @@ impl<'a> LinkIndexEntries<'a> {
         });
         let mut name_records = Vec::new();
         for (hash, index) in order {
-            let id = PreparedHeapId::new(self.layout, &self.ids[index])?;
-            btree_v2::LinkIndexKey::NameHash(hash).append_record(&mut name_records, id);
+            let id = HeapId::new(self.layout, &self.ids[index])?;
+            btree_v2::LinkIndexKey::NameHash(hash).append_record(&mut name_records, id)?;
         }
         Ok(name_records)
     }

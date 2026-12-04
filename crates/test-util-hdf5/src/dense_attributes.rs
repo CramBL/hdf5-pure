@@ -48,11 +48,12 @@ use hdf5_pure_core::__private::FileRange;
 use hdf5_pure_core::__private::FileRegion;
 use hdf5_pure_core::PhysicalAddress;
 use hdf5_pure_format::__private::AccessMode;
+use hdf5_pure_format::__private::AttributeContext;
 use hdf5_pure_format::__private::AttributeInfoMessage;
-use hdf5_pure_format::__private::AttributeMessage;
 use hdf5_pure_format::__private::BTREE_V2_ATTRIBUTE_NAME;
 use hdf5_pure_format::__private::BTreeV2Header;
 use hdf5_pure_format::__private::BTreeV2Layout;
+use hdf5_pure_format::__private::BorrowedBody;
 use hdf5_pure_format::__private::DataspaceType;
 use hdf5_pure_format::__private::FormatWidths;
 use hdf5_pure_format::__private::FractalHeapBlock;
@@ -63,6 +64,8 @@ use hdf5_pure_format::__private::FractalHeapIdLayout;
 use hdf5_pure_format::__private::LinkMessage;
 use hdf5_pure_format::__private::LinkTarget;
 use hdf5_pure_format::__private::ObjectHeader;
+use hdf5_pure_format::__private::ObjectHeaderVersion;
+use hdf5_pure_format::__private::read;
 use test_util::bytes;
 use test_util::checksum;
 use test_util::dense_attributes::Fixture;
@@ -144,7 +147,7 @@ pub fn assert_storage(file: &File, image: &[u8], fixture: Fixture, byte_order: D
         widths,
     )
     .unwrap();
-    assert_eq!(root.version, OBJECT_HEADER_VERSION);
+    assert_eq!(root.version, ObjectHeaderVersion::Two);
     let links: Vec<_> = root
         .messages
         .iter()
@@ -172,7 +175,7 @@ pub fn assert_storage(file: &File, image: &[u8], fixture: Fixture, byte_order: D
         widths,
     )
     .unwrap();
-    assert_eq!(dataset.version, OBJECT_HEADER_VERSION);
+    assert_eq!(dataset.version, ObjectHeaderVersion::Two);
     let owner = match fixture {
         Fixture::Dataset => &dataset,
         Fixture::Root => &root,
@@ -184,28 +187,26 @@ pub fn assert_storage(file: &File, image: &[u8], fixture: Fixture, byte_order: D
             .any(|message| message.msg_type == MessageType::ATTRIBUTE)
     );
     let infos: Vec<_> = owner
-        .messages
-        .iter()
-        .filter(|message| message.msg_type == MessageType::ATTRIBUTE_INFO)
+        .message_bodies()
+        .filter(|(message, _)| message.msg_type == MessageType::ATTRIBUTE_INFO)
         .collect();
     assert_eq!(infos.len(), 1);
-    let info =
-        AttributeInfoMessage::parse_with_offset_width(&infos[0].data, widths.offsets).unwrap();
+    let info = infos[0]
+        .1
+        .decode::<AttributeInfoMessage>(widths.offsets)
+        .unwrap()
+        .into_value();
     let heap_address = info.fractal_heap_address().unwrap();
-    let heap = FractalHeapHeader::parse(
-        image,
-        usize::try_from(heap_address.get()).unwrap(),
-        widths.offsets.get(),
-        widths.lengths.get(),
-    )
-    .unwrap();
+    let heap =
+        FractalHeapHeader::parse_at(image, usize::try_from(heap_address.get()).unwrap(), widths)
+            .unwrap();
     assert_eq!(
         heap.managed_objects_count,
         u64::from(fixture.attribute_count())
     );
     assert_eq!(heap.huge_objects_count, 0);
     assert_eq!(heap.tiny_objects_count, 0);
-    let header = BTreeV2Header::parse_with_widths(
+    let header = BTreeV2Header::parse_at(
         image,
         usize::try_from(info.btree_name_index_address().unwrap().get()).unwrap(),
         widths,
@@ -274,8 +275,11 @@ pub fn assert_storage(file: &File, image: &[u8], fixture: Fixture, byte_order: D
                 .unwrap();
             let start = usize::try_from(heap_offset - offset).unwrap();
             let end = start + usize::try_from(object_length).unwrap();
-            let attribute =
-                AttributeMessage::parse(&block[start..end], widths.lengths.get()).unwrap();
+            let attribute = BorrowedBody::exact_object(&block[start..end])
+                .decode::<read::Attribute>(AttributeContext::without_resolver(widths))
+                .unwrap()
+                .into_value()
+                .into_message();
             assert_eq!(attribute.dataspace.space_type(), DataspaceType::Scalar);
             assert_eq!(attribute.dataspace.dimensions().len(), 0);
             assert!(attribute.dataspace.dimensions().is_empty());
@@ -417,9 +421,6 @@ fn assert_native_dataset<T: H5Type + Debug + PartialEq>(
 fn f64_datatype(byte_order: DatatypeByteOrder) -> Datatype {
     Datatype::FloatingPoint(FloatingPointType::ieee754_binary64(byte_order))
 }
-
-// Section `subsubsec_fmt4_dataobject_hdr_prefix_two`, version 4.0.
-const OBJECT_HEADER_VERSION: u8 = 2;
 
 // Section `subsubsec_fmt4_infra_btrees_v2`, version 4.0, defines the type 8
 // record's eight-byte heap ID, flag byte, creation order and name hash.

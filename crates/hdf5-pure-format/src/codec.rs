@@ -17,7 +17,9 @@ use crate::bytes::ByteCursor;
 /// A consuming caller checks the count and advances its cursor after decoding and any fallible
 /// projection succeed. A caller reading a declared field with a known end can use
 /// [`DecodeFrame`] to check the whole field.
-pub(crate) trait DecodePrefix<'input>: Sized {
+///
+/// This trait is sealed. Only this crate implements it.
+pub trait DecodePrefix<'input>: Sized + Sealed {
     /// The field widths or other information required to interpret the input.
     type Context;
 
@@ -43,9 +45,11 @@ pub(crate) trait DecodePrefix<'input>: Sized {
 /// require a subsequent operation. The value may borrow from the frame or a layout supplied
 /// through [`Self::Context`].
 ///
-/// Implement this trait independently of [`DecodePrefix`]. Use [`decode_exact`] when the
+/// Implement this trait independently of [`DecodePrefix`]. Use `decode_exact` when the
 /// frame consists of one prefix and trailing bytes are checked after prefix decoding.
-pub(crate) trait DecodeFrame<'input>: Sized {
+///
+/// This trait is sealed. Only this crate implements it.
+pub trait DecodeFrame<'input>: Sized + Sealed {
     /// The field widths or other information required to interpret the input.
     type Context;
 
@@ -98,10 +102,10 @@ pub(crate) enum ExactError<E> {
     TrailingBytes { consumed: usize, frame_len: usize },
 }
 
-impl From<ExactError<FormatError>> for FormatError {
-    fn from(error: ExactError<FormatError>) -> Self {
+impl<E: Into<FormatError>> From<ExactError<E>> for FormatError {
+    fn from(error: ExactError<E>) -> Self {
         match error {
-            ExactError::Decode(error) => error,
+            ExactError::Decode(error) => error.into(),
             ExactError::TrailingBytes {
                 consumed,
                 frame_len,
@@ -109,10 +113,7 @@ impl From<ExactError<FormatError>> for FormatError {
                 consumed,
                 frame_len,
             },
-            ExactError::InvalidConsumption(error) => Self::Internal(format!(
-                "metadata decoder consumed {} bytes from a {}-byte frame",
-                error.reported, error.available
-            )),
+            ExactError::InvalidConsumption(error) => error.into(),
         }
     }
 }
@@ -124,16 +125,24 @@ pub(crate) struct InvalidConsumption {
     pub(crate) available: usize,
 }
 
+impl From<InvalidConsumption> for FormatError {
+    fn from(error: InvalidConsumption) -> Self {
+        Self::Internal(format!(
+            "metadata decoder consumed {} bytes from a {}-byte frame",
+            error.reported, error.available
+        ))
+    }
+}
+
 /// A value and the number of bytes consumed from the original input.
 ///
-/// Construct this from the value and the slice consumed by its decoder, or use
-/// [`Self::from_cursor`] for a cursor positioned at the end of the value. The decoder constructs
-/// it after reading the whole value, from a cursor or slice over its own input. [`Self::map`]
-/// and [`Self::try_map`] preserve the input count through conversion, even if the new value has
-/// a different encoded length.
+/// A decoder in this crate constructs one after reading the whole value, with `Self::from_prefix`
+/// from the slice it read or with `Self::from_cursor` from a cursor positioned at the end of the
+/// value. [`Self::map`] and [`Self::try_map`] preserve the input count through conversion, even
+/// if the new value has a different encoded length.
 #[must_use]
 #[derive(Debug, Eq, PartialEq)]
-pub(crate) struct Parsed<T> {
+pub struct Parsed<T> {
     value: T,
     consumed: usize,
 }
@@ -149,24 +158,37 @@ impl<T> Parsed<T> {
         }
     }
 
-    pub(crate) fn value(&self) -> &T {
+    /// Pairs `value` with the length of `prefix`, the slice its decoder read from the start of
+    /// its input.
+    pub(crate) fn from_prefix(value: T, prefix: &[u8]) -> Self {
+        Self {
+            value,
+            consumed: prefix.len(),
+        }
+    }
+
+    /// Returns a reference to the decoded value.
+    pub fn value(&self) -> &T {
         &self.value
     }
 
-    pub(crate) fn consumed(&self) -> usize {
+    /// Returns the number of bytes the decoder read from the start of its input.
+    pub fn consumed(&self) -> usize {
         self.consumed
     }
 
-    pub(crate) fn into_value(self) -> T {
+    /// Returns the decoded value and discards the byte count.
+    pub fn into_value(self) -> T {
         self.value
     }
 
-    pub(crate) fn into_parts(self) -> (T, usize) {
+    /// Returns the decoded value and the number of bytes the decoder read.
+    pub fn into_parts(self) -> (T, usize) {
         (self.value, self.consumed)
     }
 
     /// Applies `project` to the value and preserves the consumed byte count.
-    pub(crate) fn map<U>(self, project: impl FnOnce(T) -> U) -> Parsed<U> {
+    pub fn map<U>(self, project: impl FnOnce(T) -> U) -> Parsed<U> {
         let (value, consumed) = self.into_parts();
         Parsed {
             value: project(value),
@@ -179,53 +201,13 @@ impl<T> Parsed<T> {
     /// # Errors
     ///
     /// Returns the error from `project` if the conversion fails.
-    pub(crate) fn try_map<U, E>(
-        self,
-        project: impl FnOnce(T) -> Result<U, E>,
-    ) -> Result<Parsed<U>, E> {
+    pub fn try_map<U, E>(self, project: impl FnOnce(T) -> Result<U, E>) -> Result<Parsed<U>, E> {
         let (value, consumed) = self.into_parts();
         Ok(Parsed {
             value: project(value)?,
             consumed,
         })
     }
-}
-
-impl<T> From<(T, &[u8])> for Parsed<T> {
-    fn from((value, prefix): (T, &[u8])) -> Self {
-        Self {
-            value,
-            consumed: prefix.len(),
-        }
-    }
-}
-
-/// Interprets a byte region according to the decoded type's framing policy.
-///
-/// Each implementation defines framing, byte order, alignment requirements, and trailing-byte
-/// handling. Successful decoding can leave input bytes unexamined. The caller receives the decoded
-/// value without a separate byte count. A decoded value can contain references with the input
-/// lifetime `'input`.
-///
-/// See the implementations for [`SymbolTableMessage`], [`Dataspace`], and [`FileSpaceInfo`] for
-/// message framing policies.
-///
-/// [`SymbolTableMessage`]: crate::symbol_table::SymbolTableMessage
-/// [`Dataspace`]: crate::dataspace::Dataspace
-/// [`FileSpaceInfo`]: crate::FileSpaceInfo
-pub(crate) trait Decode<'input>: Sized {
-    /// The field widths or other information required to interpret the input.
-    type Context;
-
-    /// The error returned when decoding fails.
-    type Error;
-
-    /// Applies the type's framing policy to `input` with `context`.
-    ///
-    /// # Errors
-    ///
-    /// Returns [`Self::Error`] if the input cannot be decoded with the supplied context.
-    fn decode(input: &'input [u8], context: Self::Context) -> Result<Self, Self::Error>;
 }
 
 /// Writes complete encodings into bounded byte slices.
@@ -238,9 +220,11 @@ pub(crate) trait Decode<'input>: Sized {
 /// See [`VariableLengthDescriptor`] and [`SymbolTableMessage::write_into`] for encoding at checked
 /// field widths.
 ///
+/// This trait is sealed. Only this crate implements it.
+///
 /// [`VariableLengthDescriptor`]: crate::variable_length_descriptor::VariableLengthDescriptor
 /// [`SymbolTableMessage::write_into`]: crate::symbol_table::SymbolTableMessage::write_into
-pub(crate) trait Encode {
+pub trait Encode: Sealed {
     /// The error returned when encoding fails.
     type Error;
 
@@ -272,11 +256,21 @@ impl<T: Encode + ?Sized> Encode for &T {
     }
 }
 
+/// Restricts the implementations of [`DecodePrefix`], [`DecodeFrame`], and [`Encode`] to this
+/// crate.
+#[expect(
+    unnameable_types,
+    reason = "the supertrait that seals the codec traits has no path outside the crate, so no other crate implements them"
+)]
+pub trait Sealed {}
+
+impl<T: Sealed + ?Sized> Sealed for &T {}
+
 #[cfg(test)]
 mod tests {
     use core::convert::Infallible;
 
-    use super::{DecodePrefix, ExactError, InvalidConsumption, Parsed};
+    use super::{DecodePrefix, ExactError, InvalidConsumption, Parsed, Sealed};
     use crate::link::LinkMessageView;
     use crate::width::OffsetWidth;
 
@@ -302,7 +296,7 @@ mod tests {
     #[test]
     fn projecting_a_value_preserves_the_acquired_prefix_extent() {
         let prefix = b"\x01x";
-        let parsed = Parsed::from((&prefix[1..], prefix.as_slice()));
+        let parsed = Parsed::from_prefix(&prefix[1..], prefix);
         let text = parsed.try_map(core::str::from_utf8).unwrap();
         assert_eq!(text.into_parts(), ("x", 2));
     }
@@ -317,9 +311,11 @@ mod tests {
             type Error = Infallible;
 
             fn decode_prefix(_input: &[u8], (): ()) -> Result<Parsed<Self>, Self::Error> {
-                Ok(Parsed::from((Self, b"other".as_slice())))
+                Ok(Parsed::from_prefix(Self, b"other"))
             }
         }
+
+        impl Sealed for Overclaim {}
 
         assert_eq!(
             super::decode_exact::<Overclaim>(b"ab", ()).unwrap_err(),

@@ -11,8 +11,9 @@ mod indirect;
 mod layout;
 
 pub use direct::{
-    FractalHeapBlockFilters, FractalHeapDirectBlock, FractalHeapDirectBlockRef,
-    FractalHeapDirectBlockView, FractalHeapObjectRef,
+    FractalHeapBlockFilters, FractalHeapChecksumPolicy, FractalHeapDirectBlock,
+    FractalHeapDirectBlockContext, FractalHeapDirectBlockRef, FractalHeapDirectBlockView,
+    FractalHeapObjectRef,
 };
 pub use indirect::{
     FractalHeapIndirectBlock, FractalHeapIndirectBlockRef, FractalHeapIndirectBlockView,

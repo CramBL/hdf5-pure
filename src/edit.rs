@@ -288,7 +288,7 @@ use hdf5_pure_core::__private::NonZeroByteLength;
 use hdf5_pure_core::PhysicalAddress;
 use hdf5_pure_format::__private::FreeSpaceManagerHeader;
 use hdf5_pure_format::__private::ObjectHeaderChunk;
-use hdf5_pure_format::__private::PreparedSuperblock;
+use hdf5_pure_format::__private::write;
 use hdf5_pure_space::__private as free_space;
 use hdf5_pure_space::__private::AllocationClass;
 #[cfg(doc)]
@@ -1088,13 +1088,11 @@ impl OpeningExtension {
     /// Returns errors from [`WriteEngine::extension_summary`] and the first File Space Info
     /// decoding outcome. Allocation and Shared Message Table errors remain in the result.
     fn read(source: &(impl Source + ?Sized), context: &FileContext) -> Result<Self, FormatError> {
-        let mut allocations = self::object_header::ExtensionAllocations::new(context.widths());
+        let mut allocations = self::object_header::ExtensionAllocations::new();
         let summary = WriteEngine::extension_summary(
             source,
             context,
-            Some(&mut |chunk| {
-                allocations.observe(chunk, context.addresses(), source.len());
-            }),
+            Some(&mut |chunk| allocations.observe(chunk)),
         )?;
         let ExtensionMessages {
             file_space: info,
@@ -1800,7 +1798,7 @@ impl WriteEngine {
             && !info.persist
         {
             let stored_eoa = addresses.relative(PhysicalAddress::new(superblock.eof_address))?;
-            let superblock_len = PreparedSuperblock::new(superblock)?.encoded_size().to_u64();
+            let superblock_len = write::Superblock::new(superblock)?.encoded_size().to_u64();
             let superblock_end =
                 sb_sig_off
                     .checked_add(superblock_len)

@@ -5,12 +5,14 @@ use core::num::NonZeroU64;
 use std::collections::BTreeMap;
 use std::collections::btree_map::Entry;
 
+use hdf5_pure_format::__private::DecodePrefix;
+
 use crate::address::StoredAddress;
 use crate::attribute::AttributeMessage;
 use crate::edit::object_header;
 use crate::error::{Error, FormatError};
 use crate::message_type::MessageType;
-use crate::shared_message::{self, DatatypeLocation};
+use crate::shared_message::{DatatypeLocation, SharedMessageRef};
 use crate::width::FormatWidths;
 
 use super::CopyTree;
@@ -56,17 +58,21 @@ impl CopyTree {
                 .next_message(region, pos)
                 .map_err(object_header::record_error)?
             {
-                if !record.msg_type.is_known() {
+                if !record.msg_type().is_known() {
                     return Ok(None);
                 }
-                let reference = match record.msg_type {
-                    MessageType::DATATYPE if record.flags.is_shared() => Some(record.body),
-                    MessageType::ATTRIBUTE if record.flags.is_shared() => return Ok(None),
-                    MessageType::ATTRIBUTE => {
-                        AttributeMessage::shared_datatype_reference(record.body)?
+                let reference = match record.msg_type() {
+                    MessageType::DATATYPE if record.flags().is_shared() => {
+                        Some(SharedMessageRef::decode_prefix(record.body(), widths)?.into_value())
                     }
-                    _ if record.flags.is_shared() => {
-                        if shared_message::committed_address_in_with_widths(record.body, widths)?
+                    MessageType::ATTRIBUTE if record.flags().is_shared() => return Ok(None),
+                    MessageType::ATTRIBUTE => {
+                        AttributeMessage::shared_datatype_reference(record.body(), widths)?
+                    }
+                    _ if record.flags().is_shared() => {
+                        if SharedMessageRef::decode_prefix(record.body(), widths)?
+                            .into_value()
+                            .object_header_address()
                             .is_some()
                         {
                             return Ok(None);
@@ -75,16 +81,16 @@ impl CopyTree {
                     }
                     _ => None,
                 };
-                if let Some(reference) = reference
-                    && let Some(address) =
-                        shared_message::committed_address_in_with_widths(reference, widths)?
+                if let Some(address) = reference
+                    .as_ref()
+                    .and_then(SharedMessageRef::object_header_address)
                 {
                     if address.is_undefined(widths.offsets) {
                         return Ok(None);
                     }
                     add_user(&mut users, address)?;
                 }
-                pos = record.body_range.end;
+                pos = record.body_range().end;
             }
         }
         Ok(Some(CopiedDatatypeUsers {

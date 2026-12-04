@@ -25,6 +25,7 @@ pub fn fixture_with_recorded_extent(filename: &str) -> Vec<u8> {
         base_address,
         eof_address_at,
         root_header_address: _,
+        root_header_address_at: _,
     } = Fields::read(&image, 0);
     assert_eq!(base_address, 0);
     let stored_eof = bytes::uint_at(&image, eof_address_at, widths.offset);
@@ -74,6 +75,7 @@ pub fn repeated_group_btree_leaf() -> Vec<u8> {
         base_address: _,
         eof_address_at,
         root_header_address,
+        root_header_address_at: _,
     } = Fields::read(&image, 0);
     let table = v1::root_group_chunks(&image)
         .into_iter()

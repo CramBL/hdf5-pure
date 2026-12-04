@@ -43,13 +43,13 @@ impl<'a> ObjectHeaderAllocationGeometry<'a> {
         let mut records_len = 0;
         let mut start = 0;
         while let Some(record) = prefix.layout.next_message(messages, start)? {
-            let end = record.body_range.end;
-            if record.msg_type == MessageType::OBJECT_HEADER_CONTINUATION {
+            let end = record.body_range().end;
+            if record.msg_type() == MessageType::OBJECT_HEADER_CONTINUATION {
                 return Err(FormatError::Internal(
                     "an object-header allocation requires flattened message records".into(),
                 ));
             }
-            if record.msg_type != MessageType::NIL {
+            if record.msg_type() != MessageType::NIL {
                 records.push(start..end);
                 records_len += end - start;
             }

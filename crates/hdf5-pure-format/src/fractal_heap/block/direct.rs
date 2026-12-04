@@ -4,11 +4,14 @@ use hdf5_pure_core::PhysicalAddress;
 use crate::address::StoredAddress;
 use crate::bytes;
 use crate::checksum;
+use crate::codec::{DecodeFrame, Sealed};
 use crate::convert::{self, Narrow};
 use crate::error::FormatError;
 use crate::filter_pipeline::FilterPipeline;
 use crate::fractal_heap::FractalHeapFiltering;
+use crate::width::OffsetWidth;
 
+use super::layout;
 use super::{CHECKSUM_LEN, DIRECT_SIGNATURE, FractalHeapBlockLayout};
 
 /// Describes a direct block's stored address, heap offset, and encoded and decoded sizes.
@@ -74,6 +77,30 @@ impl<'a> FractalHeapDirectBlock<'a> {
             mask: self.filter_mask?,
         })
     }
+
+    /// Builds the decoding context for this block with `checksum_policy`.
+    ///
+    /// Pass the returned context to [`FractalHeapDirectBlockView::decode_frame`] to decode the
+    /// block's bytes.
+    pub fn context(
+        &self,
+        checksum_policy: FractalHeapChecksumPolicy,
+    ) -> FractalHeapDirectBlockContext {
+        #[expect(
+            clippy::cast_possible_truncation,
+            reason = "FractalHeapLayout derives block_offset_size from max_heap_size in 1..=64, so it lies in 1..=8"
+        )]
+        let block_offset_width = self.heap.layout().block_offset_size() as u8;
+        FractalHeapDirectBlockContext {
+            owner: self.heap.owner(),
+            offset_width: self.heap.layout().offset_width(),
+            block_offset_width,
+            heap_offset: self.heap_offset,
+            decoded_size: self.decoded_size,
+            checksummed: self.heap.checksummed(),
+            checksum_policy,
+        }
+    }
 }
 
 /// Describes the filter pipeline and the filter mask of one direct block of a filtered heap.
@@ -123,7 +150,7 @@ impl FractalHeapDirectBlockRef<'_> {
         &self,
         region: FileRegion<'bytes>,
     ) -> Result<FractalHeapDirectBlockView<'bytes>, FormatError> {
-        self.parse_block(region, false)
+        self.parse_unfiltered(region, FractalHeapChecksumPolicy::FeatureControlled)
     }
 
     /// Parses a complete unfiltered block with mandatory checksum validation.
@@ -144,7 +171,7 @@ impl FractalHeapDirectBlockRef<'_> {
         &self,
         region: FileRegion<'bytes>,
     ) -> Result<FractalHeapDirectBlockView<'bytes>, FormatError> {
-        self.parse_block(region, true)
+        self.parse_unfiltered(region, FractalHeapChecksumPolicy::Required)
     }
 
     /// Validates a managed object's bounds from an unfiltered block prefix.
@@ -172,6 +199,8 @@ impl FractalHeapDirectBlockRef<'_> {
     /// # use hdf5_pure_core::__private::FileRegion;
     /// # use hdf5_pure_core::PhysicalAddress;
     /// # use hdf5_pure_core::BaseAddress;
+    /// # use hdf5_pure_format::__private::DecodeFrame;
+    /// # use hdf5_pure_format::__private::FormatWidths;
     /// # use hdf5_pure_format::__private::FRACTAL_HEAP_DIRECT_BLOCKS_CHECKSUMMED;
     /// # use hdf5_pure_format::__private::FractalHeapBlock;
     /// # use hdf5_pure_format::__private::FractalHeapBlockLayout;
@@ -185,7 +214,10 @@ impl FractalHeapDirectBlockRef<'_> {
     /// # use test_util::widths::Widths;
     /// # let fixture = fractal_heap::Header::new(256);
     /// # let encoded = fixture.build(Widths::EIGHT);
-    /// # let mut header = FractalHeapHeader::parse_bytes(&encoded, OffsetWidth::Eight, LengthWidth::Eight)?;
+    /// # let mut header = FractalHeapHeader::decode_frame(
+    /// #     &encoded,
+    /// #     FormatWidths { offsets: OffsetWidth::Eight, lengths: LengthWidth::Eight },
+    /// # )?;
     /// # header.flags = FRACTAL_HEAP_DIRECT_BLOCKS_CHECKSUMMED;
     /// # let base = BaseAddress::new(512);
     /// # let blocks = FractalHeapBlockLayout::new(
@@ -266,7 +298,10 @@ impl FractalHeapDirectBlockRef<'_> {
         decoded: &'bytes [u8],
     ) -> Result<FractalHeapDirectBlockView<'bytes>, FormatError> {
         self.check_decoded_len(decoded)?;
-        self.parse_block_bytes(decoded, true)
+        FractalHeapDirectBlockView::decode_frame(
+            decoded,
+            self.block.context(FractalHeapChecksumPolicy::Required),
+        )
     }
 
     /// Validates a managed object's bounds in a block's decoded bytes and borrows the object.
@@ -291,14 +326,14 @@ impl FractalHeapDirectBlockRef<'_> {
         length: u64,
     ) -> Result<&'bytes [u8], FormatError> {
         self.check_decoded_len(decoded)?;
-        self.block
-            .heap
-            .parse_prefix(decoded, &DIRECT_SIGNATURE, self.block.heap_offset)?;
-        decoded
-            .get(convert::slice_range(
-                self.object_offset(heap_offset, length)?,
-                length,
-            )?)
+        let context = self.block.context(FractalHeapChecksumPolicy::Skip);
+        let view = FractalHeapDirectBlockView::decode_frame(decoded, context)?;
+        let data_offset = self
+            .object_offset(heap_offset, length)?
+            .checked_sub(context.data_offset().to_u64())
+            .ok_or(FormatError::InvalidFractalHeapGeometry)?;
+        view.data()
+            .get(convert::slice_range(data_offset, length)?)
             .ok_or(FormatError::InvalidFractalHeapGeometry)
     }
 
@@ -369,40 +404,27 @@ impl FractalHeapDirectBlockRef<'_> {
         }
         FileRange::new(self.range.start(), self.block.heap.prefix_len() as u64)
     }
-    fn parse_block<'bytes>(
+
+    /// Builds the decoding context for this block with `checksum_policy`.
+    ///
+    /// Equivalent to [`FractalHeapDirectBlock::context`].
+    pub fn context(
+        &self,
+        checksum_policy: FractalHeapChecksumPolicy,
+    ) -> FractalHeapDirectBlockContext {
+        self.block.context(checksum_policy)
+    }
+
+    fn parse_unfiltered<'bytes>(
         &self,
         region: FileRegion<'bytes>,
-        require_checksum: bool,
+        checksum_policy: FractalHeapChecksumPolicy,
     ) -> Result<FractalHeapDirectBlockView<'bytes>, FormatError> {
         if self.block.filter_mask.is_some() {
             return Err(FormatError::UnsupportedFilteredHeapObject);
         }
-        self.parse_block_bytes(region.subregion(self.range)?.bytes(), require_checksum)
-    }
-
-    fn parse_block_bytes<'bytes>(
-        &self,
-        block: &'bytes [u8],
-        require_checksum: bool,
-    ) -> Result<FractalHeapDirectBlockView<'bytes>, FormatError> {
-        self.block
-            .heap
-            .parse_prefix(block, &DIRECT_SIGNATURE, self.block.heap_offset)?;
-        let prefix_len = self.block.heap.prefix_len();
-        let data_at = if self.block.heap.checksummed() {
-            if require_checksum {
-                checksum::verify_zeroed_required(block, prefix_len)?;
-            } else {
-                checksum::verify_zeroed(block, prefix_len)?;
-            }
-            prefix_len + CHECKSUM_LEN
-        } else {
-            prefix_len
-        };
-        let data = block
-            .get(data_at..)
-            .ok_or(FormatError::InvalidFractalHeapGeometry)?;
-        Ok(FractalHeapDirectBlockView { bytes: block, data })
+        let bytes = region.subregion(self.range)?.bytes();
+        FractalHeapDirectBlockView::decode_frame(bytes, self.block.context(checksum_policy))
     }
 
     fn check_decoded_len(&self, decoded: &[u8]) -> Result<(), FormatError> {
@@ -496,6 +518,208 @@ impl<'a> FractalHeapDirectBlockView<'a> {
     /// This area includes any free space between managed objects.
     pub const fn data(&self) -> &'a [u8] {
         self.data
+    }
+}
+
+impl<'a> DecodeFrame<'a> for FractalHeapDirectBlockView<'a> {
+    type Context = FractalHeapDirectBlockContext;
+    type Error = FormatError;
+
+    /// Decodes a version 0 fractal-heap direct block from an exact-length `frame`.
+    ///
+    /// `frame` holds the complete block with any filters reversed and must be
+    /// [`FractalHeapDirectBlockContext::decoded_size`] bytes long. Checks the `FHDB` signature,
+    /// version 0, heap header address, and block offset. When `context.checksummed()` is `true`,
+    /// verifies the embedded four-byte checksum according to `context.checksum_policy()` and
+    /// borrows the object-data slice after that field. Otherwise, borrows the slice immediately
+    /// after the prefix.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`FormatError::ValueTooLargeForPlatform`] if `context.decoded_size()` exceeds
+    /// [`usize::MAX`], [`FormatError::UnexpectedEof`] if `frame` is shorter than
+    /// `context.decoded_size()`, or [`FormatError::TrailingMetadataBytes`] if bytes follow the
+    /// block in `frame`. Returns [`FormatError::InvalidFractalHeapSignature`] if `frame` does not
+    /// start with `FHDB`, [`FormatError::InvalidFractalHeapVersion`] if the version is not 0,
+    /// [`FormatError::InvalidFractalHeapBlockOwner`] if the stored heap header address differs
+    /// from `context.owner()`, or [`FormatError::InvalidFractalHeapBlockOffset`] if the stored
+    /// block offset differs from `context.heap_offset()`. Returns
+    /// [`FormatError::ChecksumMismatch`] if `context.checksummed()` is `true` and verification
+    /// fails under `context.checksum_policy()`.
+    fn decode_frame(
+        frame: &'a [u8],
+        context: FractalHeapDirectBlockContext,
+    ) -> Result<Self, FormatError> {
+        layout::require_frame_len(frame, context.decoded_size)?;
+        layout::parse_block_prefix(
+            frame,
+            &DIRECT_SIGNATURE,
+            context.owner,
+            context.offset_width,
+            context.block_offset_width(),
+            context.heap_offset,
+        )?;
+        let prefix_len = context.prefix_len();
+        let data_at = if context.checksummed {
+            match context.checksum_policy {
+                FractalHeapChecksumPolicy::FeatureControlled => {
+                    checksum::verify_zeroed(frame, prefix_len)?;
+                }
+                FractalHeapChecksumPolicy::Required => {
+                    checksum::verify_zeroed_required(frame, prefix_len)?;
+                }
+                FractalHeapChecksumPolicy::Skip => {}
+            }
+            prefix_len + CHECKSUM_LEN
+        } else {
+            prefix_len
+        };
+        let data = frame
+            .get(data_at..)
+            .ok_or(FormatError::InvalidFractalHeapGeometry)?;
+        Ok(Self { bytes: frame, data })
+    }
+}
+
+impl Sealed for FractalHeapDirectBlockView<'_> {}
+
+/// Controls checksum verification when decoding a checksummed fractal-heap direct block.
+///
+/// Has no effect when [`FractalHeapDirectBlockContext::checksummed`] is `false`.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum FractalHeapChecksumPolicy {
+    /// Verifies the checksum when the `checksum` feature is enabled.
+    FeatureControlled,
+    /// Verifies the checksum regardless of the `checksum` feature.
+    Required,
+    /// Skips checksum verification while still advancing past the four-byte checksum field.
+    Skip,
+}
+
+/// Checked structural parameters for decoding a version 0 fractal-heap direct block.
+///
+/// Constructed by [`FractalHeapDirectBlock::context`], [`FractalHeapDirectBlockRef::context`],
+/// or [`FractalHeapDirectBlockContext::new`], and passed to
+/// [`FractalHeapDirectBlockView::decode_frame`]. The direct-block fields are defined in
+/// "Fractal Heap" of the [format specification, version 4.0][spec].
+///
+/// [spec]: https://support.hdfgroup.org/documentation/hdf5/latest/_f_m_t4.html#subsec_fmt4_infra_fractalheap
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct FractalHeapDirectBlockContext {
+    owner: StoredAddress,
+    offset_width: OffsetWidth,
+    block_offset_width: u8,
+    heap_offset: u64,
+    decoded_size: u64,
+    checksummed: bool,
+    checksum_policy: FractalHeapChecksumPolicy,
+}
+
+impl FractalHeapDirectBlockContext {
+    /// Validates direct-block geometry and constructs a decoding context.
+    ///
+    /// `owner` is the heap header's base-relative address, `block_offset_width` is the encoded
+    /// width of the block-offset field in bytes, and `decoded_size` is the complete block length
+    /// before any filter encoding. `checksummed` is `true` when the heap header enables
+    /// direct-block checksums.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`FormatError::InvalidFractalHeapGeometry`] if `owner` is undefined or does not
+    /// fit `offset_width`, `block_offset_width` is outside `1..=8`, `heap_offset` does not fit
+    /// `block_offset_width` bytes, `heap_offset + decoded_size` exceeds [`u64::MAX`], or
+    /// `decoded_size` is smaller than the block prefix and optional checksum.
+    pub fn new(
+        owner: StoredAddress,
+        offset_width: OffsetWidth,
+        block_offset_width: usize,
+        heap_offset: u64,
+        decoded_size: u64,
+        checksummed: bool,
+        checksum_policy: FractalHeapChecksumPolicy,
+    ) -> Result<Self, FormatError> {
+        let Ok(block_offset_width_u8) = u8::try_from(block_offset_width) else {
+            return Err(FormatError::InvalidFractalHeapGeometry);
+        };
+        if owner.get() >= StoredAddress::undefined(offset_width).get()
+            || !(1..=8).contains(&block_offset_width_u8)
+        {
+            return Err(FormatError::InvalidFractalHeapGeometry);
+        }
+        if block_offset_width < 8 && heap_offset >> (block_offset_width * 8) != 0 {
+            return Err(FormatError::InvalidFractalHeapGeometry);
+        }
+        if heap_offset.checked_add(decoded_size).is_none() {
+            return Err(FormatError::InvalidFractalHeapGeometry);
+        }
+        let prefix_len = layout::prefix_len(offset_width, block_offset_width);
+        let overhead = prefix_len + if checksummed { CHECKSUM_LEN } else { 0 };
+        if decoded_size < overhead.to_u64() {
+            return Err(FormatError::InvalidFractalHeapGeometry);
+        }
+        Ok(Self {
+            owner,
+            offset_width,
+            block_offset_width: block_offset_width_u8,
+            heap_offset,
+            decoded_size,
+            checksummed,
+            checksum_policy,
+        })
+    }
+
+    /// Returns a copy of this context with `checksum_policy`.
+    pub const fn with_checksum_policy(
+        mut self,
+        checksum_policy: FractalHeapChecksumPolicy,
+    ) -> Self {
+        self.checksum_policy = checksum_policy;
+        self
+    }
+
+    /// Returns the owning heap header's base-relative address.
+    pub const fn owner(&self) -> StoredAddress {
+        self.owner
+    }
+
+    /// Returns the file's address width, used for the stored heap-header address.
+    pub const fn offset_width(&self) -> OffsetWidth {
+        self.offset_width
+    }
+
+    /// Returns the width of the block's "Block Offset" field in bytes.
+    pub const fn block_offset_width(&self) -> usize {
+        self.block_offset_width as usize
+    }
+
+    /// Returns the block's expected offset in the heap's managed address space, in bytes.
+    pub const fn heap_offset(&self) -> u64 {
+        self.heap_offset
+    }
+
+    /// Returns the expected length of the decoded block in bytes.
+    pub const fn decoded_size(&self) -> u64 {
+        self.decoded_size
+    }
+
+    /// Returns `true` if the block contains the four-byte checksum field after its prefix.
+    pub const fn checksummed(&self) -> bool {
+        self.checksummed
+    }
+
+    /// Returns the checksum verification policy applied when [`Self::checksummed`] is `true`.
+    pub const fn checksum_policy(&self) -> FractalHeapChecksumPolicy {
+        self.checksum_policy
+    }
+
+    /// Returns the byte length of the structural prefix before the optional checksum.
+    pub const fn prefix_len(&self) -> usize {
+        layout::prefix_len(self.offset_width, self.block_offset_width as usize)
+    }
+
+    /// Returns the byte offset where object data begins, after the prefix and optional checksum.
+    pub const fn data_offset(&self) -> usize {
+        self.prefix_len() + if self.checksummed { CHECKSUM_LEN } else { 0 }
     }
 }
 

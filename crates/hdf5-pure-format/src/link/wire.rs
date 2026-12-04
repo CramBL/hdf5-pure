@@ -2,11 +2,11 @@
 
 use alloc::vec::Vec;
 
-use super::encode::{self, PreparedLink};
 use super::error::LinkWireError;
 use super::name::{LinkName, LinkTargetV1};
 use super::source::StoredLink;
 use super::view::{LinkMessageView, LinkTargetView};
+use super::write;
 use crate::codec::{DecodeFrame, DecodePrefix};
 use crate::datatype::CharacterSet;
 use crate::width::{OffsetWidth, UintWidth};
@@ -97,7 +97,7 @@ impl LinkMessageV1 {
         creation_order: Option<u64>,
         charset: Option<CharacterSet>,
     ) -> Result<Self, LinkWireError> {
-        let target_value_len = encode::initial_value_len(target.as_view())?;
+        let target_value_len = write::initial_value_len(target.as_view())?;
         Ok(Self {
             target,
             target_value_len,
@@ -153,8 +153,8 @@ impl LinkMessageV1 {
     /// # Errors
     ///
     /// Returns the address and body length errors of [`Self::encoded_len`].
-    pub fn prepare(&self, offset_width: OffsetWidth) -> Result<PreparedLink<'_>, LinkWireError> {
-        PreparedLink::for_stored(self, offset_width)
+    pub fn prepare(&self, offset_width: OffsetWidth) -> Result<write::Link<'_>, LinkWireError> {
+        write::Link::for_stored(self, offset_width)
     }
 
     fn from_view(link: &LinkMessageView<'_>) -> Self {

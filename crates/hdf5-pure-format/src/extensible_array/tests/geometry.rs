@@ -69,7 +69,7 @@ fn shared_geometry_agrees_on_block_page_and_bitmap_lengths(
         EA_MAX_DBLK_NELMTS_BITS,
     ])
     .unwrap();
-    let encoding = ElementEncoding::new(offsets, client_id, element_size).unwrap();
+    let encoding = ChunkElementEncoding::from_header(offsets, client_id, element_size).unwrap();
     let layout = creation.layout(encoding);
     let geometry = ExtensibleArrayGeometry::from_layout(layout).unwrap();
     assert_eq!(
@@ -127,7 +127,7 @@ fn reader_and_writer_geometry_agree_on_pointer_counts(
     #[case] index_bytes: usize,
 ) {
     let layout = layout_from_fields(
-        ElementEncoding::new(OffsetWidth::Eight, 0, 8).unwrap(),
+        ChunkElementEncoding::from_header(OffsetWidth::Eight, 0, 8).unwrap(),
         [
             EA_MAX_NELMTS_BITS,
             EA_IDX_BLK_ELMTS,
@@ -191,7 +191,7 @@ fn the_index_block_holds_the_data_blocks_before_the_first_super_block(
     #[case] direct_blocks: &[(u64, u64)],
     #[case] first_super_block: u32,
 ) {
-    let encoding = ElementEncoding::new(OffsetWidth::Eight, 0, 8).unwrap();
+    let encoding = ChunkElementEncoding::from_header(OffsetWidth::Eight, 0, 8).unwrap();
     let layout = layout_from_fields(encoding, [32, 4, min_data_blocks, 16, 10]);
     assert_eq!(layout.first_super_block(), first_super_block);
     assert_eq!(
@@ -230,7 +230,7 @@ fn a_data_block_has_the_length_of_its_fields(
     #[case] elements: u64,
     #[case] expected: u64,
 ) {
-    let encoding = ElementEncoding::new(offsets, client_id, element_size).unwrap();
+    let encoding = ChunkElementEncoding::from_header(offsets, client_id, element_size).unwrap();
     let layout = layout_from_fields(encoding, [max_index_bits, 4, 2, 4, 10]);
     assert_eq!(
         layout
@@ -251,14 +251,14 @@ fn a_data_block_has_the_length_of_its_fields(
 #[case::four_bytes(32, 4)]
 #[case::eight_bytes(64, 8)]
 fn the_block_offset_is_the_index_bits_in_whole_bytes(#[case] bits: u8, #[case] len: u8) {
-    let encoding = ElementEncoding::new(OffsetWidth::Eight, 0, 8).unwrap();
+    let encoding = ChunkElementEncoding::from_header(OffsetWidth::Eight, 0, 8).unwrap();
     assert_eq!(
         layout_from_fields(encoding, [bits, 0, 2, 1, 1]).block_offset_len(),
         len
     );
 }
 
-fn layout_from_fields(encoding: ElementEncoding, fields: [u8; 5]) -> Layout {
+fn layout_from_fields(encoding: ChunkElementEncoding, fields: [u8; 5]) -> Layout {
     ExtensibleArrayCreationParameters::parse(&fields)
         .unwrap()
         .layout(encoding)

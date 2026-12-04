@@ -11,7 +11,7 @@ use hdf5_pure_format::__private::MessageFilter;
 use hdf5_pure_format::__private::MessageRecordLayout;
 use hdf5_pure_format::__private::ObjectHeader;
 use hdf5_pure_format::__private::ObjectHeaderContinuation;
-use hdf5_pure_format::__private::ObjectHeaderPrefix;
+use hdf5_pure_format::__private::ParsedObjectHeaderPrefix;
 use libhdf5::File as NativeFile;
 use libhdf5::{IndexType, IterationOrder, MajorErrorCode, MinorErrorCode};
 use rstest::rstest;
@@ -102,8 +102,8 @@ fn extend_last_record_past_chunk(path: &Path, image: &mut [u8], continuation: bo
         .resolve(superblock.root_group_address)
         .unwrap();
     let root_at = usize::try_from(root.get()).unwrap();
-    let prefix = ObjectHeaderPrefix::parse(&image[root_at..]).unwrap();
-    let layout = prefix.prefix.layout;
+    let prefix = ParsedObjectHeaderPrefix::parse_prefix(&image[root_at..]).unwrap();
+    let layout = prefix.prefix().layout;
     let (at, len, records_start) = if continuation {
         let extents = storage::header_extents(&file, image, root);
         let block = extents
@@ -112,13 +112,15 @@ fn extend_last_record_past_chunk(path: &Path, image: &mut [u8], continuation: bo
             .expect("the root header refers to a continuation block");
         let at = usize::try_from(block.start().get()).unwrap();
         let len = usize::try_from(block.length()).unwrap();
-        let records = __private::continuation_block_messages(&image[at..at + len]).unwrap();
-        (at, len, records.start)
+        let frame =
+            __private::ObjectHeaderChunkFrame::parse_continuation(&image[at..at + len], layout)
+                .unwrap();
+        (at, len, frame.records_range().start)
     } else {
         (
             root_at,
-            prefix.len + usize::try_from(prefix.chunk0_size).unwrap() + checksum::CHECKSUM,
-            prefix.len,
+            prefix.consumed() + usize::try_from(prefix.chunk0_size()).unwrap() + checksum::CHECKSUM,
+            prefix.consumed(),
         )
     };
     file.close().unwrap();
@@ -128,7 +130,7 @@ fn extend_last_record_past_chunk(path: &Path, image: &mut [u8], continuation: bo
     let mut last_start = None;
     while let Some(record) = layout.next_message(region, record_start).unwrap() {
         last_start = Some(record_start);
-        record_start = record.body_range.end;
+        record_start = record.body_range().end;
     }
     assert_eq!(record_start, region.len());
     let last_start = last_start.expect("the target chunk contains an object-header record");
@@ -248,7 +250,7 @@ fn chunk_observations_match_native_written_header_storage(#[case] version: Heade
             matches!(kind, MessageType::LINK | MessageType::SYMBOL_TABLE)
         }),
         &mut |chunk| {
-            assert_eq!(chunk.v2_layout().is_some(), modern);
+            assert_eq!(chunk.v2_frame().is_some(), modern);
             assert!(chunk.allocation().contains(chunk.records().range()));
             let start = usize::try_from(chunk.records().range().start().get()).unwrap();
             let end = usize::try_from(chunk.records().range().end().get()).unwrap();
@@ -316,9 +318,9 @@ fn assert_root_refers_to_nested_continuation_blocks(path: &Path, file: &File) {
             .get(),
     )
     .unwrap();
-    let prefix = ObjectHeaderPrefix::parse(&bytes[root_at..]).unwrap();
-    let layout = prefix.prefix.layout;
-    let chunk0_end = root_at + prefix.len + usize::try_from(prefix.chunk0_size).unwrap();
+    let prefix = ParsedObjectHeaderPrefix::parse_prefix(&bytes[root_at..]).unwrap();
+    let layout = prefix.prefix().layout;
+    let chunk0_end = root_at + prefix.consumed() + usize::try_from(prefix.chunk0_size()).unwrap();
     let referenced = |region: &[u8], records_start: usize| {
         referenced_blocks(
             region,
@@ -331,13 +333,15 @@ fn assert_root_refers_to_nested_continuation_blocks(path: &Path, file: &File) {
         )
     };
 
-    let root_blocks = referenced(&bytes[..chunk0_end], root_at + prefix.len);
+    let root_blocks = referenced(&bytes[..chunk0_end], root_at + prefix.consumed());
     let nested_blocks = root_blocks
         .iter()
         .flat_map(|continuation| {
             let at = usize::try_from(continuation.address().get()).unwrap();
             let block = &bytes[at..at + usize::try_from(continuation.length()).unwrap()];
-            let records = __private::continuation_block_messages(block).unwrap();
+            let records = __private::ObjectHeaderChunkFrame::parse_continuation(block, layout)
+                .unwrap()
+                .records_range();
             referenced(&block[..records.end], records.start)
         })
         .collect::<Vec<_>>();
@@ -357,10 +361,18 @@ fn referenced_blocks(
 ) -> Vec<ObjectHeaderContinuation> {
     std::iter::successors(
         layout.next_message(region, records_start).unwrap(),
-        |record| layout.next_message(region, record.body_range.end).unwrap(),
+        |record| {
+            layout
+                .next_message(region, record.body_range().end)
+                .unwrap()
+        },
     )
-    .filter(|record| record.msg_type == MessageType::OBJECT_HEADER_CONTINUATION)
-    .map(|record| ObjectHeaderContinuation::parse_with_widths(record.body, widths).unwrap())
+    .filter(|record| record.msg_type() == MessageType::OBJECT_HEADER_CONTINUATION)
+    .map(|record| {
+        ObjectHeaderContinuation::decode(record.body_with_origin(), widths)
+            .unwrap()
+            .into_value()
+    })
     .collect()
 }
 

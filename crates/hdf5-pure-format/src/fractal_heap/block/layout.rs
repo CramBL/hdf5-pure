@@ -1,7 +1,10 @@
+use core::cmp::Ordering;
+
 use hdf5_pure_core::__private::DecodedStoredAddress;
 
 use crate::address::StoredAddress;
 use crate::bytes;
+use crate::convert::Narrow;
 use crate::error::FormatError;
 use crate::fractal_heap::{
     FRACTAL_HEAP_DIRECT_BLOCKS_CHECKSUMMED, FractalHeapFiltering, FractalHeapHeader,
@@ -24,12 +27,15 @@ use super::indirect::FractalHeapIndirectBlock;
 /// # use hdf5_pure_core::__private::{BaseAddressExt, FileRange, FileRegion};
 /// # use hdf5_pure_core::PhysicalAddress;
 /// # use hdf5_pure_core::BaseAddress;
-/// # use hdf5_pure_format::__private::{FractalHeapBlock, FractalHeapBlockLayout, FractalHeapHeader, LengthWidth, OffsetWidth};
+/// # use hdf5_pure_format::__private::{DecodeFrame, FormatWidths, FractalHeapBlock, FractalHeapBlockLayout, FractalHeapHeader, LengthWidth, OffsetWidth};
 /// # use hdf5_pure_format::FormatError;
 /// # use test_util::{fractal_heap, widths::Widths};
 /// # let fixture = fractal_heap::Header::new(256);
 /// # let encoded = fixture.build(Widths::EIGHT);
-/// # let header = FractalHeapHeader::parse_bytes(&encoded, OffsetWidth::Eight, LengthWidth::Eight)?;
+/// # let header = FractalHeapHeader::decode_frame(
+/// #     &encoded,
+/// #     FormatWidths { offsets: OffsetWidth::Eight, lengths: LengthWidth::Eight },
+/// # )?;
 /// # let bytes = fixture.direct_block(96, &[7; 113], Widths::EIGHT);
 /// # let image = FileRegion::new(FileRange::new(PhysicalAddress::new(768), 128)?, &bytes)?;
 /// let base = BaseAddress::new(512);
@@ -155,6 +161,10 @@ impl FractalHeapBlockLayout {
         &self.layout
     }
 
+    pub(super) const fn owner(&self) -> StoredAddress {
+        self.owner
+    }
+
     pub(super) fn checksummed(&self) -> bool {
         self.checksummed
     }
@@ -179,40 +189,74 @@ impl FractalHeapBlockLayout {
         signature: &[u8; 4],
         heap_offset: u64,
     ) -> Result<(), FormatError> {
-        let mut cursor = bytes::ByteCursor::new(block);
-        if cursor.array::<4>()? != *signature {
-            return Err(FormatError::InvalidFractalHeapSignature);
-        }
-        let version = cursor.u8()?;
-        if version != VERSION {
-            return Err(FormatError::InvalidFractalHeapVersion(version));
-        }
-        let owner = cursor.address(self.layout.offset_width())?;
-        if owner != self.owner {
-            return Err(FormatError::InvalidFractalHeapBlockOwner {
-                expected: self.owner.get(),
-                actual: owner.get(),
-            });
-        }
-        let mut offset = 0u64;
-        for shift in 0..self.layout.block_offset_size() {
-            offset |= u64::from(cursor.u8()?) << (shift * 8);
-        }
-        if offset != heap_offset {
-            return Err(FormatError::InvalidFractalHeapBlockOffset {
-                expected: heap_offset,
-                actual: offset,
-            });
-        }
-        Ok(())
+        parse_block_prefix(
+            block,
+            signature,
+            self.owner,
+            self.layout.offset_width(),
+            self.layout.block_offset_size(),
+            heap_offset,
+        )
     }
 
     pub(super) fn prefix_len(&self) -> usize {
-        SIGNATURE_LEN
-            + 1
-            + usize::from(self.layout.offset_width().get())
-            + self.layout.block_offset_size()
+        prefix_len(self.layout.offset_width(), self.layout.block_offset_size())
     }
+}
+
+pub(super) fn parse_block_prefix(
+    block: &[u8],
+    signature: &[u8; 4],
+    owner: StoredAddress,
+    offset_width: OffsetWidth,
+    block_offset_width: usize,
+    heap_offset: u64,
+) -> Result<(), FormatError> {
+    let mut cursor = bytes::ByteCursor::new(block);
+    if cursor.array::<4>()? != *signature {
+        return Err(FormatError::InvalidFractalHeapSignature);
+    }
+    let version = cursor.u8()?;
+    if version != VERSION {
+        return Err(FormatError::InvalidFractalHeapVersion(version));
+    }
+    let stored_owner = cursor.address(offset_width)?;
+    if stored_owner != owner {
+        return Err(FormatError::InvalidFractalHeapBlockOwner {
+            expected: owner.get(),
+            actual: stored_owner.get(),
+        });
+    }
+    let mut offset = 0u64;
+    for shift in 0..block_offset_width {
+        offset |= u64::from(cursor.u8()?) << (shift * 8);
+    }
+    if offset != heap_offset {
+        return Err(FormatError::InvalidFractalHeapBlockOffset {
+            expected: heap_offset,
+            actual: offset,
+        });
+    }
+    Ok(())
+}
+
+pub(super) fn require_frame_len(frame: &[u8], expected: u64) -> Result<(), FormatError> {
+    let expected = expected.to_usize()?;
+    match frame.len().cmp(&expected) {
+        Ordering::Less => Err(FormatError::UnexpectedEof {
+            expected,
+            available: frame.len(),
+        }),
+        Ordering::Greater => Err(FormatError::TrailingMetadataBytes {
+            consumed: expected,
+            frame_len: frame.len(),
+        }),
+        Ordering::Equal => Ok(()),
+    }
+}
+
+pub(super) const fn prefix_len(offset_width: OffsetWidth, block_offset_width: usize) -> usize {
+    SIGNATURE_LEN + 1 + offset_width.get() as usize + block_offset_width
 }
 
 /// Describes a managed block at a stored address in the heap's doubling table.

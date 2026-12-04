@@ -7,9 +7,9 @@ use test_util::widths::Widths;
 use super::*;
 use crate::btree::v2::BTREE_V2_ATTRIBUTE_NAME;
 use crate::btree::v2::BTreeV2Header;
-use crate::btree::v2::BTreeV2Record;
+use crate::codec::{DecodeFrame, DecodePrefix};
 use crate::error::FormatError;
-use crate::width::OffsetWidth;
+use crate::width::{FormatWidths, LengthWidth, OffsetWidth};
 
 #[rstest]
 #[case::short_hash(3, 7)]
@@ -20,7 +20,7 @@ fn link_name_indexes_reject_invalid_record_widths(
     #[case] heap_id_length: u16,
 ) {
     let bytes = btree_v2::Header::new(BTREE_V2_LINK_NAME, record_size, 256, 1).build(Widths::EIGHT);
-    let header = BTreeV2Header::parse(&bytes, 0, 8, 8).unwrap();
+    let header = BTreeV2Header::decode_frame(&bytes, EIGHT_BYTE_WIDTHS).unwrap();
     let Err(error) = BTreeV2LinkNameIndex::new(&header, OffsetWidth::Eight, heap_id_length) else {
         panic!("expected invalid name-index record width");
     };
@@ -32,7 +32,7 @@ fn link_name_indexes_reject_invalid_record_widths(
 #[case::extended(15)]
 fn link_name_records_borrow_the_heap_id(#[case] record_size: u16) {
     let bytes = btree_v2::Header::new(BTREE_V2_LINK_NAME, record_size, 256, 1).build(Widths::EIGHT);
-    let header = BTreeV2Header::parse(&bytes, 0, 8, 8).unwrap();
+    let header = BTreeV2Header::decode_frame(&bytes, EIGHT_BYTE_WIDTHS).unwrap();
     let index = BTreeV2LinkNameIndex::new(&header, OffsetWidth::Eight, 7).unwrap();
     let record = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 0, 0, 0, 0];
     let (hash, id) = index.record(&record[..usize::from(record_size)]).unwrap();
@@ -136,14 +136,55 @@ fn a_link_record_yields_the_heap_id_past_its_key(
     #[case] data: &[u8],
     #[case] heap_id: Option<&[u8]>,
 ) {
-    let record = BTreeV2Record {
-        data: data.to_vec(),
-    };
+    let context = BTreeV2LinkRecordContext::new(tree_type, 7).unwrap();
     match heap_id {
-        Some(expected) => assert_eq!(record.link_heap_id(tree_type, 7).unwrap(), expected),
+        Some(expected) => assert_eq!(
+            BTreeV2LinkRecord::decode_prefix(data, context)
+                .unwrap()
+                .into_value()
+                .heap_id(),
+            expected
+        ),
         None => assert_eq!(
-            record.link_heap_id(tree_type, 7).unwrap_err(),
+            BTreeV2LinkRecord::decode_prefix(data, context).unwrap_err(),
             FormatError::InvalidBTreeV2Signature
         ),
     }
 }
+
+#[rstest]
+#[case::name(BTREE_V2_LINK_NAME, usize::from(NAME_HASH_LEN))]
+#[case::creation_order(BTREE_V2_LINK_CREATION_ORDER, LINK_CREATION_ORDER_LEN)]
+fn link_record_decode_prefix_reports_key_and_heap_id_extent(
+    #[case] tree_type: u8,
+    #[case] key_len: usize,
+) {
+    let context = BTreeV2LinkRecordContext::new(tree_type, 7).unwrap();
+    let id = [1, 2, 3, 4, 5, 6, 7];
+    let mut bytes = vec![0xAA; key_len];
+    bytes.extend_from_slice(&id);
+
+    let exact = BTreeV2LinkRecord::decode_prefix(&bytes, context).unwrap();
+    assert_eq!(exact.consumed(), key_len + id.len());
+    assert_eq!(exact.into_value().heap_id(), id);
+
+    let mut with_trailing = bytes.clone();
+    with_trailing.extend_from_slice(&[0xDE, 0xAD]);
+    let trailing = BTreeV2LinkRecord::decode_prefix(&with_trailing, context).unwrap();
+    assert_eq!(trailing.consumed(), key_len + id.len());
+    assert_eq!(trailing.value().heap_id(), id);
+    assert_eq!(
+        trailing.into_value().heap_id().as_ptr(),
+        with_trailing[key_len..].as_ptr()
+    );
+
+    assert_eq!(
+        BTreeV2LinkRecord::decode_prefix(&bytes[..key_len + id.len() - 1], context).unwrap_err(),
+        FormatError::InvalidBTreeV2Signature
+    );
+}
+
+const EIGHT_BYTE_WIDTHS: FormatWidths = FormatWidths {
+    offsets: OffsetWidth::Eight,
+    lengths: LengthWidth::Eight,
+};

@@ -482,11 +482,8 @@ fn collect_huge_storage(
         }
         return Ok(());
     }
-    let header = BTreeV2Header::parse_from_source_with_widths(
-        &StoredMetadata(source),
-        tree_address.get(),
-        widths,
-    )?;
+    let header =
+        BTreeV2Header::parse_from_source(&StoredMetadata(source), tree_address.get(), widths)?;
     let decoder = HugeObjectRecordContext::new(heap, widths)?
         .resolve(&header)
         .map_err(|_error| FractalHeapStorageError::InvalidStorage)?;
@@ -1014,8 +1011,15 @@ mod tests {
     ) {
         const DIRECT: u64 = 0x500;
         let (mut image, used) = managed_fsm_image(64);
-        let mut header =
-            FractalHeapHeader::parse(&image, STORAGE_HEAP_AT.to_usize().unwrap(), 8, 8).unwrap();
+        let mut header = FractalHeapHeader::parse_at(
+            &image,
+            STORAGE_HEAP_AT.to_usize().unwrap(),
+            FormatWidths {
+                offsets: OffsetWidth::Eight,
+                lengths: LengthWidth::Eight,
+            },
+        )
+        .unwrap();
         header.current_rows_in_root_indirect_block = 2;
         header.managed_space = 1024;
         place_storage_header(&mut image, &header);
@@ -1433,7 +1437,15 @@ mod tests {
         let heaps = fractal_heap::header_offsets(&file);
         assert_eq!(heaps.len(), 1);
         let address = u64::try_from(heaps[0]).unwrap();
-        let header = FractalHeapHeader::parse(&file, heaps[0], 8, 8).unwrap();
+        let header = FractalHeapHeader::parse_at(
+            &file,
+            heaps[0],
+            FormatWidths {
+                offsets: OffsetWidth::Eight,
+                lengths: LengthWidth::Eight,
+            },
+        )
+        .unwrap();
         assert!(header.managed_objects_count > 0);
         assert_eq!(header.huge_objects_count, 0);
         assert_eq!(
@@ -1802,10 +1814,13 @@ mod tests {
     #[test]
     fn a_filtered_heap_owns_its_managed_free_space_manager() {
         let (mut file, used) = managed_fsm_image(64);
-        let unfiltered = FractalHeapHeader::parse_bytes(
-            &file[usize::try_from(STORAGE_HEAP_AT).unwrap()..],
-            OffsetWidth::Eight,
-            LengthWidth::Eight,
+        let unfiltered = FractalHeapHeader::parse_at(
+            &file,
+            usize::try_from(STORAGE_HEAP_AT).unwrap(),
+            FormatWidths {
+                offsets: OffsetWidth::Eight,
+                lengths: LengthWidth::Eight,
+            },
         )
         .unwrap();
         let encoded =
@@ -2754,10 +2769,13 @@ mod tests {
             );
             return;
         }
-        let mut header = FractalHeapHeader::parse_bytes(
-            &file[usize::try_from(STORAGE_HEAP_AT).unwrap()..],
-            OffsetWidth::Eight,
-            LengthWidth::Eight,
+        let mut header = FractalHeapHeader::parse_at(
+            &file,
+            usize::try_from(STORAGE_HEAP_AT).unwrap(),
+            FormatWidths {
+                offsets: OffsetWidth::Eight,
+                lengths: LengthWidth::Eight,
+            },
         )
         .unwrap();
         header.root_block_address = StoredAddress::new(MANAGED_FSSE_AT + used);
@@ -3033,9 +3051,15 @@ mod tests {
         const PAYLOAD_LEN: u64 = 37;
         const NODE_SIZE: usize = 128;
         let (mut file, used) = managed_fsm_image(spare);
-        let mut header =
-            FractalHeapHeader::parse(&file, usize::try_from(STORAGE_HEAP_AT).unwrap(), 8, 8)
-                .unwrap();
+        let mut header = FractalHeapHeader::parse_at(
+            &file,
+            usize::try_from(STORAGE_HEAP_AT).unwrap(),
+            FormatWidths {
+                offsets: OffsetWidth::Eight,
+                lengths: LengthWidth::Eight,
+            },
+        )
+        .unwrap();
         header.btree_huge_objects_address = StoredAddress::new(TREE);
         header.huge_objects_count = 1;
         header.huge_objects_size = PAYLOAD_LEN;

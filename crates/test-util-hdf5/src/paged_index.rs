@@ -136,7 +136,10 @@ pub fn assert_storage(file: &File, image: &[u8]) {
                 creation: _,
             },
         ..
-    } = DataLayout::parse_with_widths(&layout.data, widths).unwrap()
+    } = DataLayout::decode_prefix(&layout.data, widths)
+        .unwrap()
+        .into_value()
+        .into_layout()
     else {
         panic!("expected an allocated extensible array")
     };

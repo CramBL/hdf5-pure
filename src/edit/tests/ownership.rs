@@ -99,9 +99,9 @@ fn default_creation_leaves_only_unused_metadata_spare_unclassified(
         ownership.unclassified_space,
         [(metadata_end, data.start - metadata_end)]
     );
-    let superblock_len = format::serialize_superblock(engine.superblock())
+    let superblock_len = format::write::Superblock::new(engine.superblock())
         .unwrap()
-        .len() as u64;
+        .encoded_size() as u64;
     assert_eq!(
         data.start,
         userblock + superblock_len + AGGREGATE_BLOCK_SIZE
@@ -187,8 +187,8 @@ fn a_malformed_live_collection_is_an_error() {
 
 #[rstest]
 #[case::unknown_message(vec![Message::new(MessageType(0x7f), &[])])]
-#[case::shared_dataspace(vec![Message::new(MessageType::DATASPACE, &format::encode_sohm_ref(&[0; format::FHEAP_ID_LEN])).with_flags(MessageFlags::SHARED)])]
-#[case::shared_attribute(vec![Message::new(MessageType::ATTRIBUTE, &format::encode_sohm_ref(&[0; format::FHEAP_ID_LEN])).with_flags(MessageFlags::SHARED)])]
+#[case::shared_dataspace(vec![Message::new(MessageType::DATASPACE, &format::write::SharedReference::heap([0; format::FHEAP_ID_LEN]).to_bytes()).with_flags(MessageFlags::SHARED)])]
+#[case::shared_attribute(vec![Message::new(MessageType::ATTRIBUTE, &format::write::SharedReference::heap([0; format::FHEAP_ID_LEN]).to_bytes()).with_flags(MessageFlags::SHARED)])]
 #[case::object_reference_dataset(object_reference_dataset())]
 #[case::object_reference_attribute(vec![Message::new(
     MessageType::ATTRIBUTE,
@@ -382,8 +382,8 @@ fn a_version_one_header_has_incomplete_ownership() {
 
 #[rstest]
 #[case::unknown_message(Message::new(MessageType(0x7f), &[]))]
-#[case::shared_dataspace(Message::new(MessageType::DATASPACE, &format::encode_sohm_ref(&[0; format::FHEAP_ID_LEN])).with_flags(MessageFlags::SHARED))]
-#[case::shared_attribute(Message::new(MessageType::ATTRIBUTE, &format::encode_sohm_ref(&[0; format::FHEAP_ID_LEN])).with_flags(MessageFlags::SHARED))]
+#[case::shared_dataspace(Message::new(MessageType::DATASPACE, &format::write::SharedReference::heap([0; format::FHEAP_ID_LEN]).to_bytes()).with_flags(MessageFlags::SHARED))]
+#[case::shared_attribute(Message::new(MessageType::ATTRIBUTE, &format::write::SharedReference::heap([0; format::FHEAP_ID_LEN]).to_bytes()).with_flags(MessageFlags::SHARED))]
 fn incomplete_coverage_still_returns_later_parser_errors(#[case] unsupported: Message) {
     let path = temp::temp_path("incomplete_malformed_ownership.h5");
     let bytes = ownership_chain(

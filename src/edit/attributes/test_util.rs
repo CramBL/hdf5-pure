@@ -79,10 +79,8 @@ pub(super) fn encode_attr_body(name: &str, value: &AttrValue) -> Result<Vec<u8>,
     );
     let body = AttributeName::try_from(name)?
         .build_value(value)?
-        .serialize(
-            crate::file_writer::OFFSET_WIDTH,
-            crate::file_writer::LENGTH_SIZE,
-        )?;
+        .prepare(crate::file_writer::WIDTHS)?
+        .to_bytes();
     if body.len() > OBJECT_HEADER_MESSAGE_MAX {
         return Err(Error::EditUnsupported(
             "group attribute is too large to encode in place",

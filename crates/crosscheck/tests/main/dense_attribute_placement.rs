@@ -5,7 +5,7 @@ use hdf5_pure_core::__private::StoredAddressExt;
 use hdf5_pure_core::StoredAddress;
 use hdf5_pure_format::__private::{
     AttributeMessage, Dataspace, DatatypeLocation, DenseAttrCreationOrder, GroupInfo,
-    LinkInfoMessage, MessageFlags, ObjectHeaderPrefix, ObjectHeaderWriter, PreparedDenseAttrs,
+    LinkInfoMessage, MessageFlags, ObjectHeaderWriter, ParsedObjectHeaderPrefix, write,
 };
 use libhdf5::file::LibraryVersion;
 use libhdf5::plist::group_create::AttrCreationOrder;
@@ -89,7 +89,7 @@ fn libhdf5_reads_independently_placed_dense_attributes(
     } else {
         DenseAttrCreationOrder::Untracked
     };
-    let prepared = PreparedDenseAttrs::new(&attrs, creation, []).unwrap();
+    let prepared = write::DenseAttrs::new(&attrs, creation, []).unwrap();
     let plan = prepared
         .finalize(
             |reference| panic!("unexpected reference {reference:?}"),
@@ -133,7 +133,9 @@ fn libhdf5_reads_independently_placed_dense_attributes(
         tracked.then_some(attrs.len() as u16 * 3 + 9)
     );
     let root_at = usize::try_from(superblock.root_group_address.get() + userblock).unwrap();
-    let prefix = ObjectHeaderPrefix::parse(&bytes[root_at..]).unwrap().prefix;
+    let prefix = ParsedObjectHeaderPrefix::parse_prefix(&bytes[root_at..])
+        .unwrap()
+        .prefix();
     let mut header = ObjectHeaderWriter::for_group(
         prefix,
         &LinkInfoMessage::compact(superblock.offset_size, None, false),
@@ -147,7 +149,9 @@ fn libhdf5_reads_independently_placed_dense_attributes(
     superblock.root_group_address = StoredAddress::new(bytes.len() as u64 - userblock);
     bytes.extend(header.serialize().unwrap());
     superblock.eof_address = bytes.len() as u64;
-    let encoded = hdf5_pure_format::__private::serialize_superblock(&superblock).unwrap();
+    let encoded = hdf5_pure_format::__private::write::Superblock::new(&superblock)
+        .unwrap()
+        .to_bytes();
     let at = usize::try_from(userblock).unwrap();
     bytes[at..at + encoded.len()].copy_from_slice(&encoded);
     std::fs::write(&path, bytes).unwrap();

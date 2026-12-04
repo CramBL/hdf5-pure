@@ -11,7 +11,7 @@ use hdf5_pure_core::AddressRange;
 use hdf5_pure_core::StoredAddress;
 use hdf5_pure_format::__private::{
     FormatWidths, MessageRecordLayout, ObjectHeaderAllocation, ObjectHeaderAllocationGeometry,
-    ObjectHeaderPrefix,
+    ObjectHeaderPrefix, ParsedObjectHeaderPrefix,
 };
 use libhdf5::plist::group_create::AttrCreationOrder;
 use rstest::rstest;
@@ -146,14 +146,14 @@ fn a_native_header_preserves_its_records_in_a_bounded_allocation(
     };
     pure.close().unwrap();
     let source_bytes = fs::read(&source).unwrap();
-    let parsed = ObjectHeaderPrefix::parse(&source_bytes[root..]).unwrap();
+    let parsed = ParsedObjectHeaderPrefix::parse_prefix(&source_bytes[root..]).unwrap();
     assert_eq!(
-        parsed.prefix.layout.prefix_len(),
+        parsed.prefix().layout.prefix_len(),
         if tracked { 6 } else { 4 }
     );
-    let messages = &source_bytes
-        [root + parsed.len..root + parsed.len + usize::try_from(parsed.chunk0_size).unwrap()];
-    let geometry = ObjectHeaderAllocationGeometry::new(parsed.prefix, widths, messages).unwrap();
+    let messages = &source_bytes[root + parsed.consumed()
+        ..root + parsed.consumed() + usize::try_from(parsed.chunk0_size()).unwrap()];
+    let geometry = ObjectHeaderAllocationGeometry::new(parsed.prefix(), widths, messages).unwrap();
     let lengths = match chunks {
         NativeChunkGeometry::Automatic => Vec::new(),
         NativeChunkGeometry::Pages => vec![3_968, 4_096, 4_096, 128],

@@ -115,7 +115,9 @@ impl PersistedImage {
             offsets: superblock.offset_size,
             lengths: superblock.length_size,
         };
-        let original_info = format::serialize_file_space_info_v1(widths, &info).unwrap();
+        let original_info = format::write::FileSpaceInfo::new(widths, &info)
+            .unwrap()
+            .to_bytes();
         let chunks = storage::header_extents(
             &file,
             &bytes,
@@ -180,7 +182,9 @@ impl PersistedImage {
             offsets: superblock.offset_size,
             lengths: superblock.length_size,
         };
-        let payload = format::serialize_file_space_info_v1(widths, &info).unwrap();
+        let payload = format::write::FileSpaceInfo::new(widths, &info)
+            .unwrap()
+            .to_bytes();
         let offset = bytes[at..at + length]
             .windows(original_info.len())
             .position(|window| window == original_info)
@@ -189,7 +193,9 @@ impl PersistedImage {
         assert_eq!(payload.len(), original_info.len());
         bytes[offset..offset + payload.len()].copy_from_slice(&payload);
         test_util::checksum::restamp(&mut bytes, at, length);
-        let encoded = format::serialize_superblock(&superblock).unwrap();
+        let encoded = format::write::Superblock::new(&superblock)
+            .unwrap()
+            .to_bytes();
         bytes[..encoded.len()].copy_from_slice(&encoded);
         std::fs::write(path, &bytes).unwrap();
         bytes

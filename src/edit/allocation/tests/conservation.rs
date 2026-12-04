@@ -871,9 +871,9 @@ impl Observation {
             AllocationKind::Index,
             0,
             u64::try_from(
-                format::serialize_superblock(context.superblock())
+                format::write::Superblock::new(context.superblock())
                     .unwrap()
-                    .len(),
+                    .encoded_size(),
             )
             .unwrap(),
         ));
@@ -911,7 +911,8 @@ impl Observation {
                 .iter()
                 .filter(|message| message.msg_type == MessageType::DATA_LAYOUT)
             {
-                match DataLayout::parse(&message.data, widths.offsets.get(), widths.lengths.get())
+                match DataLayout::decode_prefix(&message.data, widths)
+                    .map(|parsed| parsed.into_value().into_layout())
                     .unwrap()
                 {
                     DataLayout::Contiguous {
@@ -1297,10 +1298,14 @@ fn replace_free_sections(original: &[u8], coverage: &Coverage) -> Vec<u8> {
     bytes.extend(list);
     info.manager_addrs.fill(DecodedStoredAddress::Undefined);
     info.manager_addrs[0] = DecodedStoredAddress::Defined(StoredAddress::new(header_at));
-    let encoded = format::serialize_file_space_info_v1(context.widths(), &info).unwrap();
+    let encoded = format::write::FileSpaceInfo::new(context.widths(), &info)
+        .unwrap()
+        .to_bytes();
     extents::replace_space_info(&mut bytes, &context, extension, &encoded);
     superblock.eof_address = u64::try_from(bytes.len()).unwrap();
-    let encoded = format::serialize_superblock(&superblock).unwrap();
+    let encoded = format::write::Superblock::new(&superblock)
+        .unwrap()
+        .to_bytes();
     bytes[..encoded.len()].copy_from_slice(&encoded);
     bytes
 }

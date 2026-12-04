@@ -3,16 +3,15 @@
 use alloc::boxed::Box;
 use alloc::vec::Vec;
 
-use byteorder::ByteOrder;
-use byteorder::LittleEndian;
-
 use hdf5_pure_core::__private::StoredAddressExt;
 use hdf5_pure_core::Datatype;
 use hdf5_pure_core::StoredAddress;
 
 use crate::bytes;
+use crate::codec::{DecodeFrame, Encode};
 use crate::convert::Narrow;
 use crate::error::FormatError;
+use crate::variable_length_descriptor::VariableLengthDescriptor;
 use crate::width::OffsetWidth;
 
 /// Compacts variable-length references in `raw` to `offset_width`-byte heap addresses.
@@ -169,8 +168,8 @@ impl ElementLayout {
     fn new(datatype: &Datatype, offsets: OffsetWidth) -> Result<Self, FormatError> {
         let (source_size, target_size, kind) = match datatype {
             Datatype::VariableLength(_) => (
-                REFERENCE_BYTES,
-                SEQUENCE_LENGTH_BYTES + usize::from(offsets.get()) + OBJECT_INDEX_BYTES,
+                VariableLengthDescriptor::serialized_size(OffsetWidth::Eight),
+                VariableLengthDescriptor::serialized_size(offsets),
                 ElementKind::Reference,
             ),
             Datatype::Array {
@@ -266,16 +265,18 @@ impl ElementLayout {
     ) -> Result<(), FormatError> {
         match &self.kind {
             ElementKind::Reference => {
-                bytes::ensure_len(raw, source, REFERENCE_BYTES)?;
-                let count = LittleEndian::read_u32(&raw[source..source + SEQUENCE_LENGTH_BYTES]);
-                let address = bytes::read_offset_width(
-                    raw,
-                    source + SEQUENCE_LENGTH_BYTES,
-                    OffsetWidth::Eight,
-                )?;
-                let index = LittleEndian::read_u32(
-                    &raw[source + REFERENCE_BYTES - OBJECT_INDEX_BYTES..source + REFERENCE_BYTES],
-                );
+                let source_slice = source
+                    .checked_add(self.source_size)
+                    .and_then(|end| raw.get(source..end))
+                    .ok_or(FormatError::UnexpectedEof {
+                        expected: source.saturating_add(self.source_size),
+                        available: raw.len(),
+                    })?;
+                let descriptor =
+                    VariableLengthDescriptor::decode_frame(source_slice, OffsetWidth::Eight)?;
+                let count = descriptor.element_count();
+                let address = descriptor.collection_address().get();
+                let index = descriptor.object_index();
                 let address = if let Some(patches) = patches {
                     if address == 0 {
                         if count != 0 || index != 0 {
@@ -303,16 +304,24 @@ impl ElementLayout {
                 } else {
                     address
                 };
-                bytes::ensure_len(raw, target, self.target_size)?;
-                raw[target..target + SEQUENCE_LENGTH_BYTES].copy_from_slice(&count.to_le_bytes());
-                bytes::write_defined_stored_address_at(
-                    raw,
-                    target + SEQUENCE_LENGTH_BYTES,
-                    StoredAddress::new(address),
-                    offsets,
-                )?;
-                let index_at = target + self.target_size - OBJECT_INDEX_BYTES;
-                raw[index_at..index_at + OBJECT_INDEX_BYTES].copy_from_slice(&index.to_le_bytes());
+                let narrowed_address = StoredAddress::new(address);
+                let narrowed =
+                    VariableLengthDescriptor::new(offsets, count, narrowed_address, index)?;
+                if narrowed_address.is_undefined(offsets) {
+                    return Err(FormatError::DefinedAddressIsUndefined {
+                        address,
+                        offset_size: offsets.get(),
+                    });
+                }
+                let available = raw.len();
+                let target_slice = target
+                    .checked_add(self.target_size)
+                    .and_then(|end| raw.get_mut(target..end))
+                    .ok_or(FormatError::UnexpectedEof {
+                        expected: target.saturating_add(self.target_size),
+                        available,
+                    })?;
+                narrowed.encode_into(target_slice)?;
             }
             ElementKind::Array { count, base } => {
                 for element in 0..*count {
@@ -369,13 +378,6 @@ enum ElementKind {
 /// The four-byte count written before the heap ID by `H5T__vlen_disk_write`
 /// (`H5Tvlen.c`, HDF5 2.2.0).
 const SEQUENCE_LENGTH_BYTES: usize = 4;
-/// The four-byte object index in "Global Heap" of the [format specification, version 4.0][spec].
-///
-/// [spec]: https://support.hdfgroup.org/documentation/hdf5/latest/_f_m_t4.html#subsec_fmt4_infra_globalheap
-const OBJECT_INDEX_BYTES: usize = 4;
-/// The canonical reference length: [`SEQUENCE_LENGTH_BYTES`], an eight-byte heap address, and
-/// [`OBJECT_INDEX_BYTES`].
-const REFERENCE_BYTES: usize = SEQUENCE_LENGTH_BYTES + 8 + OBJECT_INDEX_BYTES;
 /// The four-byte Size field in "The Datatype Message" of the [format specification, version
 /// 4.0][spec].
 ///

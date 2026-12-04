@@ -1,5 +1,6 @@
 //! Reads compact and dense group links with their encoded names, targets, and creation order.
 
+use hdf5_pure_format::__private::DecodeFrame;
 use hdf5_pure_format::__private::GroupInfo;
 use hdf5_pure_format::__private::GroupLinkStorage;
 use hdf5_pure_format::__private::GroupPhaseChange;
@@ -42,16 +43,16 @@ pub(super) fn inspect(
     let mut links = Vec::new();
     let mut pos = 0;
     while let Some(record) = region.layout().next_message(region, pos)? {
-        match record.msg_type {
+        match record.msg_type() {
             MessageType::LINK_INFO | MessageType::GROUP_INFO | MessageType::LINK
-                if !record.flags.difference(MessageFlags::CONSTANT).is_empty() =>
+                if !record.flags().difference(MessageFlags::CONSTANT).is_empty() =>
             {
                 return Err(Error::EditUnsupported(
                     "a group's link metadata has object-header flags this editor cannot reproduce",
                 ));
             }
             MessageType::LINK_INFO => {
-                if info.replace(record.body).is_some() {
+                if info.replace(record.body()).is_some() {
                     return Err(Error::EditUnsupported(
                         "a group has repeated link-info messages",
                     ));
@@ -63,11 +64,11 @@ pub(super) fn inspect(
                         "a group has repeated group-info messages",
                     ));
                 }
-                phase_change(record.body)?;
+                phase_change(record.body())?;
                 group_info = true;
             }
             MessageType::LINK => {
-                let wire = LinkMessageView::parse(record.body, widths.offsets)
+                let wire = LinkMessageView::parse(record.body(), widths.offsets)
                     .map_err(storage::storage_error)?;
                 links.push(OwnedLink::try_from(&wire).map_err(storage::storage_error)?);
             }
@@ -83,7 +84,7 @@ pub(super) fn inspect(
             }
             _ => {}
         }
-        pos = record.body_range.end;
+        pos = record.body_range().end;
     }
     let info_bytes = info.ok_or(Error::EditUnsupported(
         "a target group's object header has no link-info message",
@@ -109,7 +110,7 @@ pub(super) fn inspect(
 /// Returns [`Error::EditUnsupported`] if the message has an unsupported encoding or its
 /// minimum dense threshold exceeds its maximum compact threshold.
 pub(super) fn phase_change(bytes: &[u8]) -> Result<GroupPhaseChange, Error> {
-    GroupInfo::parse(bytes)
+    GroupInfo::decode_frame(bytes, ())
         .map(|info| info.phase_change())
         .map_err(group_info_error)
 }
@@ -124,7 +125,8 @@ pub(super) fn group_info_error(error: FormatError) -> Error {
         ),
         FormatError::InvalidGroupInfoFlags(_)
         | FormatError::InvalidGroupInfoVersion(_)
-        | FormatError::InvalidGroupInfoLength { .. } => {
+        | FormatError::InvalidGroupInfoLength { .. }
+        | FormatError::TrailingMetadataBytes { .. } => {
             Error::EditUnsupported("a group's group-info message uses an unsupported encoding")
         }
         error => error.into(),

@@ -16,6 +16,8 @@ use crate::convert::Narrow;
 use crate::error::FormatError;
 use crate::message_type::MessageType;
 use crate::metadata_source::MetadataSource;
+use crate::object_header::BorrowedBody;
+use crate::object_header::ObjectHeaderVersion;
 use crate::object_header::{MessageFilter, ObjectHeader};
 use crate::width::FormatWidths;
 
@@ -26,7 +28,7 @@ fn exponential_version_1_fanout_exhausts_the_shared_allowance(
 ) {
     let data = fanout();
     assert_eq!(data.len(), 656);
-    let mut drop_all = |_: MessageType, _: &[u8]| false;
+    let mut drop_all = |_: MessageType, _: BorrowedBody<'_>| false;
     let filter = if filtered {
         MessageFilter::Only(&mut drop_all)
     } else {
@@ -49,7 +51,7 @@ fn version_1_accepts_256_visits_and_preserves_every_record(
     #[values(false, true)] filtered: bool,
 ) {
     let (data, expected) = shape.image(256);
-    let mut drop_all = |_: MessageType, _: &[u8]| false;
+    let mut drop_all = |_: MessageType, _: BorrowedBody<'_>| false;
     let filter = if filtered {
         MessageFilter::Only(&mut drop_all)
     } else {
@@ -75,7 +77,7 @@ fn version_1_rejects_visit_257_across_the_whole_header(
     #[values(false, true)] filtered: bool,
 ) {
     let (data, _) = shape.image(257);
-    let mut drop_all = |_: MessageType, _: &[u8]| false;
+    let mut drop_all = |_: MessageType, _: BorrowedBody<'_>| false;
     let filter = if filtered {
         MessageFilter::Only(&mut drop_all)
     } else {
@@ -129,7 +131,7 @@ fn a_version_1_source_never_fetches_or_observes_visit_257(#[case] exponential: b
     };
     let source = CountedSource::new(&data);
     let mut observed = Vec::new();
-    let mut drop_all = |_: MessageType, _: &[u8]| false;
+    let mut drop_all = |_: MessageType, _: BorrowedBody<'_>| false;
     let error = ObjectHeader::parse_from_source_with_chunk_observer(
         &source,
         AccessMode::ReadOnly,
@@ -138,7 +140,7 @@ fn a_version_1_source_never_fetches_or_observes_visit_257(#[case] exponential: b
         BaseAddress::ZERO,
         MessageFilter::Only(&mut drop_all),
         &mut |chunk| {
-            assert_eq!(chunk.v2_layout(), None);
+            assert_eq!(chunk.v2_frame(), None);
             observed.push((chunk.allocation(), chunk.records().range()));
         },
     )
@@ -148,10 +150,11 @@ fn a_version_1_source_never_fetches_or_observes_visit_257(#[case] exponential: b
     assert_eq!(reads.len(), 3 + 256);
     assert_eq!(reads[0], (0, 4));
     assert_eq!(reads[1], (0, 12));
-    assert_eq!(reads[2].0, 16);
+    assert_eq!(reads[2].0, 0);
     assert_eq!(observed.len(), 1 + 256);
     assert_eq!(observed[0].0.start().get(), 0);
-    assert_eq!(observed[0].0.length(), 16 + reads[2].1.to_u64());
+    assert_eq!(observed[0].0.length(), reads[2].1.to_u64());
+    assert_eq!(observed[0].1.start().get(), 16);
     for ((allocation, records), &(address, length)) in observed.iter().skip(1).zip(&reads[3..]) {
         assert_eq!(allocation, records);
         assert_eq!(allocation.start().get(), address);
@@ -171,7 +174,7 @@ fn successful_observed_version_1_parses_charge_each_follow_and_reset_per_parse(
     let (data, _) = shape.image(256);
     let source = CountedSource::new(&data);
     let mut visits = 0;
-    let mut drop_all = |_: MessageType, _: &[u8]| false;
+    let mut drop_all = |_: MessageType, _: BorrowedBody<'_>| false;
     let parse = |visits: &mut usize| {
         ObjectHeader::parse_from_source_with_chunk_observer(
             &source,
@@ -286,7 +289,7 @@ fn version_1_without_continuations_retains_its_messages(
     #[values(Driver::Buffered, Driver::Source)] driver: Driver,
 ) {
     let header = driver.parse(&data, MessageFilter::All).unwrap();
-    assert_eq!(header.version, 1);
+    assert_eq!(header.version, ObjectHeaderVersion::One);
     assert_eq!(header.reference_count, Some(1));
     assert_eq!(header.messages.len(), count);
     if count == 1 {
@@ -336,19 +339,12 @@ fn version_1_continuation_truncation_preserves_the_backend_error(
     let data = v1::Header::new()
         .message(Message::continuation(128, 16, Widths::EIGHT))
         .build();
-    let expected = match driver {
-        Driver::Buffered => FormatError::UnexpectedEof {
-            expected: 144,
-            available: data.len(),
-        },
-        Driver::Source => FormatError::UnexpectedSourceEof {
-            expected: 144,
-            available: data.len().to_u64(),
-        },
-    };
     assert_eq!(
         driver.parse(&data, MessageFilter::All).unwrap_err(),
-        expected
+        FormatError::UnexpectedSourceEof {
+            expected: 144,
+            available: data.len().to_u64(),
+        }
     );
 }
 
@@ -371,7 +367,7 @@ fn version_1_continuation_requires_complete_fields(
     let expected = widths.offset + widths.length;
     for available in (0..expected).step_by(v1::MESSAGE_ALIGNMENT) {
         let image = location.short_continuation(widths, available);
-        let mut discard = |_: MessageType, _: &[u8]| false;
+        let mut discard = |_: MessageType, _: BorrowedBody<'_>| false;
         assert_eq!(
             driver
                 .parse_v1(&image, 0, widths, MessageFilter::Only(&mut discard))
@@ -429,7 +425,7 @@ fn filtered_version_1_nested_records_preserve_access_mode(
     );
     image.place(128, &child);
     let mut filtered_unknown = false;
-    let mut filter = |kind: MessageType, _: &[u8]| {
+    let mut filter = |kind: MessageType, _: BorrowedBody<'_>| {
         filtered_unknown |= kind.unknown_id().is_some();
         false
     };
@@ -481,15 +477,9 @@ fn a_version_1_continuation_length_is_narrowed_only_for_materialization(
             target: "usize",
         }
     } else {
-        match driver {
-            Driver::Buffered => FormatError::UnexpectedEof {
-                expected: usize::try_from(128 + length).unwrap(),
-                available: data.len(),
-            },
-            Driver::Source => FormatError::UnexpectedSourceEof {
-                expected: 128 + length,
-                available: data.len().to_u64(),
-            },
+        FormatError::UnexpectedSourceEof {
+            expected: 128 + length,
+            available: data.len().to_u64(),
         }
     };
     assert_eq!(

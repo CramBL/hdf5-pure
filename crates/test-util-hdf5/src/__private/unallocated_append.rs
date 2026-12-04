@@ -51,7 +51,10 @@ pub fn inspect_initialized_index(path: &Path, header: usize, parameters: [u8; 5]
                 creation,
             },
         ..
-    } = DataLayout::parse(&layout.data, 8, 8).unwrap()
+    } = DataLayout::decode_prefix(&layout.data, FormatWidths::from_sizes(8, 8).unwrap())
+        .unwrap()
+        .into_value()
+        .into_layout()
     else {
         panic!("expected allocated EA layout");
     };
@@ -419,7 +422,10 @@ pub fn assert_unallocated_layout(image: &[u8], header: usize, parameters: [u8; 5
     let DataLayout::Chunked {
         index: ChunkIndexLayout::ExtensibleArray { address, creation },
         ..
-    } = DataLayout::parse(&layout.data, 8, 8).unwrap()
+    } = DataLayout::decode_prefix(&layout.data, FormatWidths::from_sizes(8, 8).unwrap())
+        .unwrap()
+        .into_value()
+        .into_layout()
     else {
         panic!("expected an extensible-array layout");
     };

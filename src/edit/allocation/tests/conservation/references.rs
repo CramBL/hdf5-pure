@@ -10,6 +10,8 @@ use std::path::Path;
 
 use hdf5_pure_core::__private::FileRange;
 use hdf5_pure_core::__private::FileRegion;
+use hdf5_pure_format::__private::ChunkIndexFields;
+use hdf5_pure_format::__private::DecodeFrame;
 use hdf5_pure_format::__private::ExtensibleArrayHeader;
 use rstest::rstest;
 use test_util::allocation_oracle;
@@ -627,9 +629,11 @@ impl Roles {
                     );
                 }
                 if kind == MessageType::DATA_LAYOUT {
-                    let (layout, pointer) =
-                        DataLayout::parse_with_ea_address(&region[body..end], located.widths)
-                            .unwrap();
+                    let (layout, fields) =
+                        DataLayout::decode_prefix(&region[body..end], located.widths)
+                            .unwrap()
+                            .into_value()
+                            .into_parts();
                     assert!(matches!(
                         layout,
                         DataLayout::Chunked {
@@ -642,7 +646,10 @@ impl Roles {
                     ));
                     object_frame =
                         Some(Interval::new(chunk.span.start().get(), chunk.span.length()).unwrap());
-                    let pointer = pointer.unwrap();
+                    let Some(ChunkIndexFields::ExtensibleArray(field)) = fields else {
+                        panic!("expected Extensible Array address field");
+                    };
+                    let pointer = field.range();
                     layout_field = Some(
                         Interval::new(
                             chunk.span.start().get() + u64::try_from(body + pointer.start).unwrap(),
@@ -681,8 +688,7 @@ impl Roles {
             (
                 header.range,
                 vec![workload.prepared_index(ea.range(), |region| {
-                    ExtensibleArrayHeader::parse_with_widths(region.bytes(), 0, located.widths)
-                        .map(|_| ())
+                    ExtensibleArrayHeader::decode_frame(region.bytes(), located.widths).map(|_| ())
                 })],
                 layout,
             ),
@@ -839,12 +845,10 @@ impl Roles {
                 usize::try_from(header.parsed.start()).unwrap()
                     ..usize::try_from(header.parsed.end()).unwrap(),
             ) {
-                if ExtensibleArrayHeader::parse_with_widths(stored, 0, located.widths).is_ok_and(
-                    |parsed| {
-                        parsed.stored_statistics().max_idx_set
-                            == u64::try_from(extents::ROUNDS).unwrap()
-                    },
-                ) {
+                if ExtensibleArrayHeader::decode_frame(stored, located.widths).is_ok_and(|parsed| {
+                    parsed.stored_statistics().max_idx_set
+                        == u64::try_from(extents::ROUNDS).unwrap()
+                }) {
                     count.get_or_insert(operation);
                 }
             }
@@ -1406,7 +1410,7 @@ fn assert_torn(image: &[u8], workload: &Workload, target: WriteTarget, range: In
             located.widths.lengths.get(),
         )
         .map(|_| ()),
-        WriteTarget::Count => ExtensibleArrayHeader::parse_with_widths(
+        WriteTarget::Count => ExtensibleArrayHeader::parse_at(
             image,
             usize::try_from(range.start()).unwrap(),
             located.widths,

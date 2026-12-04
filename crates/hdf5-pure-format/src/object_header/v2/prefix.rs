@@ -1,12 +1,14 @@
 use alloc::vec::Vec;
 
 use super::{CHECKSUM_LEN, MessageRecordLayout};
-use crate::bytes;
+use crate::bytes::{self, ByteCursor};
 use crate::checksum;
+use crate::codec::{DecodePrefix, Parsed, Sealed};
 use crate::convert::Narrow;
 use crate::error::FormatError;
 use crate::object_header::HeaderMessage;
 use crate::object_header::ObjectHeader;
+use crate::object_header::ObjectHeaderVersion;
 use crate::object_header::header::OHDR_SIGNATURE;
 use crate::width::UintWidth;
 
@@ -21,35 +23,124 @@ use crate::width::UintWidth;
 /// [spec]: https://support.hdfgroup.org/documentation/hdf5/latest/_f_m_t4.html#subsubsec_fmt4_dataobject_hdr_prefix_two
 pub const OBJECT_HEADER_PREFIX_MAX_LEN: usize = 34;
 
-/// A version 2 object header prefix as [`ObjectHeaderPrefix::parse`] reads it.
+/// A version 2 object header prefix as [`parse_prefix`](Self::parse_prefix) reads it.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct ParsedObjectHeaderPrefix {
-    /// The record layout and the optional blocks the prefix declares.
-    pub prefix: ObjectHeaderPrefix,
-    /// The flags byte, with every bit as the header stores it.
-    pub flags: u8,
-    /// The Size of Chunk #0 field: the length in bytes of chunk 0 from the end of the prefix to
-    /// its checksum.
-    pub chunk0_size: u64,
-    /// The length of the prefix in bytes, from the signature to the end of the Size of Chunk #0
-    /// field.
-    pub len: usize,
+    prefix: ObjectHeaderPrefix,
+    flags: u8,
+    chunk0_size: u64,
+    consumed: usize,
 }
 
 impl ParsedObjectHeaderPrefix {
+    /// Parses the prefix at the start of `data`, from the `OHDR` signature to the end of the Size
+    /// of Chunk #0 field.
+    ///
+    /// [`consumed`](Self::consumed) returns the length of the prefix. Ignores any bytes after
+    /// the Size of Chunk #0 field.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`FormatError::UnexpectedEof`] if `data` ends inside the prefix,
+    /// [`FormatError::InvalidObjectHeaderSignature`] if `data` does not begin with `OHDR`, and
+    /// [`FormatError::InvalidObjectHeaderVersion`] if the version is not 2.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use hdf5_pure_format::__private::{ObjectHeaderPrefix, ParsedObjectHeaderPrefix};
+    ///
+    /// // A Nil message record with a 4-byte body.
+    /// let records = [0, 4, 0, 0, 0, 0, 0, 0];
+    /// let header = ObjectHeaderPrefix::PLAIN.encode_header(&records);
+    /// let parsed = ParsedObjectHeaderPrefix::parse_prefix(&header)?;
+    /// assert_eq!(parsed.prefix(), ObjectHeaderPrefix::PLAIN);
+    /// assert_eq!(parsed.chunk0_size(), 8);
+    /// assert!(header[parsed.consumed()..].starts_with(&records));
+    /// # Ok::<(), hdf5_pure_format::FormatError>(())
+    /// ```
+    pub fn parse_prefix(data: &[u8]) -> Result<Self, FormatError> {
+        Ok(Self::decode_prefix(data, ())?.into_value())
+    }
+
+    /// Parses the prefix at the position of `cursor` and moves `cursor` past it.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`FormatError::UnexpectedEof`], with positions from the start of the buffer of
+    /// `cursor`, if the buffer ends inside the prefix,
+    /// [`FormatError::InvalidObjectHeaderSignature`] if the prefix does not begin with `OHDR`, and
+    /// [`FormatError::InvalidObjectHeaderVersion`] if the version is not 2.
+    pub(super) fn read(cursor: &mut ByteCursor<'_>) -> Result<Self, FormatError> {
+        let start = cursor.position();
+        let [signature @ .., version, flags] = cursor.array::<FIXED_LEN>()?;
+        if signature != OHDR_SIGNATURE {
+            return Err(FormatError::InvalidObjectHeaderSignature);
+        }
+        if version != OBJECT_HEADER_VERSION {
+            return Err(FormatError::InvalidObjectHeaderVersion(version));
+        }
+        let times = (flags & OH_FLAG_STORE_TIMES != 0)
+            .then(|| cursor.array())
+            .transpose()?
+            .map(ObjectTimes::parse);
+        let attribute_phase_change = (flags & OH_FLAG_ATTRIBUTE_PHASE_CHANGE != 0)
+            .then(|| cursor.array())
+            .transpose()?
+            .map(AttributePhaseChange::parse);
+        let size_width = UintWidth::from_flags(flags);
+        let chunk0_size =
+            bytes::read_uint_width(cursor.take(usize::from(size_width.get()))?, 0, size_width)?;
+        Ok(Self {
+            prefix: ObjectHeaderPrefix {
+                layout: MessageRecordLayout::from_header_flags(flags),
+                times,
+                attribute_phase_change,
+            },
+            flags,
+            chunk0_size,
+            // A cursor only advances, so its position is at least `start`.
+            consumed: cursor.position() - start,
+        })
+    }
+
+    /// Returns the record layout and the optional blocks the prefix declares.
+    pub fn prefix(self) -> ObjectHeaderPrefix {
+        self.prefix
+    }
+
+    /// Returns the flags byte, with every bit as the header stores it.
+    pub fn flags(self) -> u8 {
+        self.flags
+    }
+
+    /// Returns the Size of Chunk #0 field: the length in bytes of chunk 0 from the end of the
+    /// prefix to its checksum.
+    pub fn chunk0_size(self) -> u64 {
+        self.chunk0_size
+    }
+
+    /// Returns the length of the prefix in bytes, from the signature to the end of the Size of
+    /// Chunk #0 field.
+    ///
+    /// The first message record of chunk 0 starts at this offset from the signature.
+    pub fn consumed(self) -> usize {
+        self.consumed
+    }
+
     /// Returns the length in bytes of chunk 0, from the signature to the end of its checksum.
     ///
     /// # Errors
     ///
     /// Returns [`FormatError::OffsetOverflow`] if the length exceeds `u64`, and
     /// [`FormatError::ValueTooLargeForPlatform`] if it exceeds `usize` on this host.
-    pub(super) fn chunk0_len(&self) -> Result<usize, FormatError> {
-        self.len
+    pub fn chunk0_len(&self) -> Result<usize, FormatError> {
+        self.consumed
             .to_u64()
             .checked_add(self.chunk0_size)
             .and_then(|len| len.checked_add(CHECKSUM_LEN.to_u64()))
             .ok_or(FormatError::OffsetOverflow {
-                offset: self.len.to_u64(),
+                offset: self.consumed.to_u64(),
                 length: self.chunk0_size,
             })?
             .to_usize()
@@ -58,7 +149,7 @@ impl ParsedObjectHeaderPrefix {
     pub(super) fn object_header(&self, messages: Vec<HeaderMessage>) -> ObjectHeader {
         let times = self.prefix.times;
         ObjectHeader {
-            version: OBJECT_HEADER_VERSION,
+            version: ObjectHeaderVersion::Two,
             prefix: Some(self.prefix),
             messages,
             reference_count: None,
@@ -70,6 +161,19 @@ impl ParsedObjectHeaderPrefix {
         }
     }
 }
+
+impl DecodePrefix<'_> for ParsedObjectHeaderPrefix {
+    type Context = ();
+    type Error = FormatError;
+
+    fn decode_prefix(input: &[u8], (): ()) -> Result<Parsed<Self>, FormatError> {
+        let mut cursor = ByteCursor::new(input);
+        let prefix = Self::read(&mut cursor)?;
+        Ok(Parsed::from_cursor(prefix, &cursor))
+    }
+}
+
+impl Sealed for ParsedObjectHeaderPrefix {}
 
 /// Bit 4 of the flags, set where the prefix stores the attribute phase change values, from the
 /// same section as [`MessageRecordLayout`]. libhdf5 calls it
@@ -178,7 +282,7 @@ impl AttributePhaseChange {
 /// records, the four times, and the attribute phase change values.
 ///
 /// The message records do not store them, so a caller that rewrites a header keeps them beside
-/// its messages. [`parse`](Self::parse) reads them from a header, and
+/// its messages. [`ParsedObjectHeaderPrefix::parse_prefix`] reads them from a header, and
 /// [`encode_header`](Self::encode_header) writes them back.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct ObjectHeaderPrefix {
@@ -202,43 +306,6 @@ impl ObjectHeaderPrefix {
             times: None,
             attribute_phase_change: None,
         }
-    }
-
-    /// Parses the prefix at the start of `data`, from the `OHDR` signature to the end of the Size
-    /// of Chunk #0 field.
-    ///
-    /// # Errors
-    ///
-    /// Returns [`FormatError::InvalidObjectHeaderSignature`] if `data` does not begin with
-    /// `OHDR`, [`FormatError::InvalidObjectHeaderVersion`] if the version is not 2, and
-    /// [`FormatError::UnexpectedEof`] if `data` ends inside the prefix.
-    pub fn parse(data: &[u8]) -> Result<ParsedObjectHeaderPrefix, FormatError> {
-        bytes::ensure_len(data, 0, 6)?;
-        if data[..4] != OHDR_SIGNATURE {
-            return Err(FormatError::InvalidObjectHeaderSignature);
-        }
-        if data[4] != OBJECT_HEADER_VERSION {
-            return Err(FormatError::InvalidObjectHeaderVersion(data[4]));
-        }
-        let flags = data[5];
-        let mut pos = 6;
-        let times = optional_block(data, &mut pos, flags & OH_FLAG_STORE_TIMES != 0)?
-            .map(ObjectTimes::parse);
-        let attribute_phase_change =
-            optional_block(data, &mut pos, flags & OH_FLAG_ATTRIBUTE_PHASE_CHANGE != 0)?
-                .map(AttributePhaseChange::parse);
-        let size_width = UintWidth::from_flags(flags);
-        let chunk0_size = bytes::read_uint_width(data, pos, size_width)?;
-        Ok(ParsedObjectHeaderPrefix {
-            prefix: Self {
-                layout: MessageRecordLayout::from_header_flags(flags),
-                times,
-                attribute_phase_change,
-            },
-            flags,
-            chunk0_size,
-            len: pos + usize::from(size_width.get()),
-        })
     }
 
     /// Returns a version 2 object header of one chunk: this prefix, the message records
@@ -300,7 +367,7 @@ impl ObjectHeaderPrefix {
     }
 
     fn prefix_len(self, width: UintWidth) -> usize {
-        OHDR_SIGNATURE.len() + 2 + self.optional_len() + usize::from(width.get())
+        FIXED_LEN + self.optional_len() + usize::from(width.get())
     }
 
     /// Appends the signature, flags, optional fields, and chunk-size field.
@@ -379,31 +446,13 @@ fn append_checksum(buf: &mut Vec<u8>) {
     buf.extend_from_slice(&checksum.to_le_bytes());
 }
 
-/// Returns the `N` bytes at `*pos` and moves `pos` past them where `present`, and `None`
-/// otherwise.
-fn optional_block<const N: usize>(
-    data: &[u8],
-    pos: &mut usize,
-    present: bool,
-) -> Result<Option<[u8; N]>, FormatError> {
-    if !present {
-        return Ok(None);
-    }
-    let block = data
-        .get(*pos..)
-        .and_then(|rest| rest.first_chunk::<N>())
-        .copied()
-        .ok_or(FormatError::UnexpectedEof {
-            expected: pos.saturating_add(N),
-            available: data.len(),
-        })?;
-    *pos += N;
-    Ok(Some(block))
-}
-
 /// The version of a version 2 object header, from the same section as
 /// [`MessageRecordLayout`].
 const OBJECT_HEADER_VERSION: u8 = 2;
+
+// "Version 2 Data Object Header Prefix" of the format specification, version 4.0, places the
+// signature, the version and the flags before every optional field.
+const FIXED_LEN: usize = OHDR_SIGNATURE.len() + 2;
 
 #[cfg(test)]
 #[path = "tests/prefix.rs"]

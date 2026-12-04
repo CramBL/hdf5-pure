@@ -1,3 +1,4 @@
+use alloc::vec;
 use alloc::vec::Vec;
 
 use hdf5_pure_core::__private::FileRange;
@@ -5,23 +6,22 @@ use hdf5_pure_core::__private::FileRegion;
 use hdf5_pure_core::PhysicalAddress;
 
 use crate::address::StoredAddress;
-use crate::bytes;
+use crate::bytes::{self, UnexpectedEof};
 use crate::checksum;
+use crate::codec::{self, DecodeFrame, DecodePrefix, Encode, Parsed, Sealed};
 use crate::convert::Narrow;
 use crate::error::FormatError;
 use crate::filter_pipeline::FilterPipeline;
-use crate::width::FormatWidths;
-use crate::width::LengthWidth;
-use crate::width::OffsetWidth;
+use crate::width::{FormatWidths, LengthWidth, OffsetWidth};
 
 /// A fractal heap header, signature `FRHP`: the parameters of the heap's doubling table, the
 /// address of its root block, and the count of its managed objects.
 ///
 /// A group in dense storage keeps its links in a fractal heap, an object in dense storage keeps
 /// its attributes in one, and a file that shares messages keeps the messages of each index in one.
-/// [`parse`](Self::parse) accepts version 0 and retains the optional root filter fields and filter
-/// pipeline. [`serialize`](Self::serialize) writes headers with
-/// [`FractalHeapFiltering::Unfiltered`].
+/// [`DecodePrefix`], [`DecodeFrame`], and [`parse_at`](Self::parse_at) accept version 0 and retain
+/// the optional root filter fields and filter pipeline. [`FractalHeapHeaderEncoding`] and
+/// [`serialize`](Self::serialize) write headers with [`FractalHeapFiltering::Unfiltered`].
 ///
 /// The header is defined in "Fractal Heap" of the [format specification, version 4.0][spec].
 ///
@@ -90,67 +90,25 @@ pub struct FractalHeapHeader {
 }
 
 impl FractalHeapHeader {
-    /// Parses the fractal heap header at `offset` in `file_data`.
+    /// Parses the version 0 fractal heap header at `offset` in `file_data`.
     ///
-    /// `offset_size` and `length_size` are the superblock's "Size of Offsets" and "Size of
-    /// Lengths" bytes. Parses the complete header using [`parse_bytes`](Self::parse_bytes).
+    /// Decodes the prefix starting at `offset` with [`Self::decode_prefix`] and ignores bytes
+    /// after the checksum.
     ///
     /// # Errors
     ///
-    /// Returns [`FormatError::InvalidOffsetSize`] or [`FormatError::InvalidLengthSize`] if a width
-    /// is not 2, 4, or 8, [`FormatError::UnexpectedEof`] if `offset` is beyond the end of
-    /// `file_data`, and the errors [`parse_bytes`](Self::parse_bytes) returns.
-    pub fn parse(
+    /// Returns [`FormatError::UnexpectedEof`] if `offset` exceeds `file_data.len()`, and
+    /// propagates the errors of [`Self::decode_prefix`].
+    pub fn parse_at(
         file_data: &[u8],
         offset: usize,
-        offset_size: u8,
-        length_size: u8,
-    ) -> Result<FractalHeapHeader, FormatError> {
-        let offsets = OffsetWidth::try_from(offset_size)?;
-        let lengths = LengthWidth::try_from(length_size)?;
-        let bytes = file_data.get(offset..).ok_or(FormatError::UnexpectedEof {
+        widths: FormatWidths,
+    ) -> Result<Self, FormatError> {
+        let input = file_data.get(offset..).ok_or(FormatError::UnexpectedEof {
             expected: offset,
             available: file_data.len(),
         })?;
-        Self::parse_bytes(bytes, offsets, lengths)
-    }
-
-    /// Parses the complete version 0 header at the start of `data`.
-    ///
-    /// `offsets` and `lengths` are the file's address and length widths. The parser acquires the
-    /// complete fixed prefix before checking the signature and version. It uses the prefix to
-    /// determine the complete header length and ignores bytes after the checksum.
-    ///
-    /// With the `checksum` feature, the parser verifies the checksum over all preceding header
-    /// bytes before decoding any body fields, including the optional root filter fields and
-    /// filter pipeline.
-    ///
-    /// # Errors
-    ///
-    /// Returns [`FormatError::UnexpectedEof`] if `data` is shorter than the fixed prefix or the
-    /// complete header length derived from it. Propagates the other errors of
-    /// [`FractalHeapHeaderFrame::parse`].
-    ///
-    /// With the `checksum` feature, returns [`FormatError::ChecksumMismatch`] if the stored
-    /// checksum differs from the computed one.
-    ///
-    /// Returns [`FormatError::InvalidFilterPipelineVersion`] if the filter pipeline version is
-    /// not 1 or 2, [`FormatError::InvalidFilterPipelineField`] if a pipeline field exceeds its
-    /// format limit, and [`FormatError::InvalidFilterName`] if a stored filter name is malformed.
-    /// Returns [`FormatError::UnexpectedEof`] if a field within the encoded pipeline is incomplete.
-    pub fn parse_bytes(
-        data: &[u8],
-        offsets: OffsetWidth,
-        lengths: LengthWidth,
-    ) -> Result<Self, FormatError> {
-        let prefix = FractalHeapHeaderPrefix::parse(data, offsets, lengths)?;
-        let data = data
-            .get(..prefix.frame.encoded_len())
-            .ok_or(FormatError::UnexpectedEof {
-                expected: prefix.frame.encoded_len(),
-                available: data.len(),
-            })?;
-        Self::parse_framed(data, prefix)
+        Self::decode_prefix(input, widths).map(Parsed::into_value)
     }
 
     /// Decodes the header body at the field widths used to frame it.
@@ -201,6 +159,7 @@ impl FractalHeapHeader {
         let root_block_address = cursor.address(offsets)?;
         let current_rows_in_root_indirect_block = cursor.u16()?;
         let filtering = FractalHeapFiltering::parse(&mut cursor, lengths, filter_encoded_len)?;
+        debug_assert!(cursor.remaining().is_empty());
 
         Ok(FractalHeapHeader {
             heap_id_length,
@@ -251,7 +210,119 @@ impl FractalHeapHeader {
         offset_width: OffsetWidth,
         length_width: LengthWidth,
     ) -> Result<Vec<u8>, FormatError> {
-        let Self {
+        let encoding = FractalHeapHeaderEncoding::new(
+            self,
+            FormatWidths {
+                offsets: offset_width,
+                lengths: length_width,
+            },
+        )?;
+        let mut buf = vec![0; encoding.encoded_len()];
+        encoding.encode_into(&mut buf)?;
+        Ok(buf)
+    }
+}
+
+impl DecodePrefix<'_> for FractalHeapHeader {
+    type Context = FormatWidths;
+    type Error = FormatError;
+
+    /// Decodes a version 0 fractal heap header at the start of `input`.
+    ///
+    /// Reads the fixed prefix at `context` before checking the signature and version, derives the
+    /// complete header length from the prefix, and ignores bytes after the checksum. With the
+    /// `checksum` feature, verifies the checksum over all preceding header bytes before decoding
+    /// the body, including the optional root filter fields and filter pipeline.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`FormatError::UnexpectedEof`] if `input` is shorter than
+    /// [`FractalHeapHeaderFrame::PREFIX_LEN`] or the complete header length derived from the
+    /// prefix, and propagates the other errors of [`FractalHeapHeaderFrame::parse`].
+    ///
+    /// With the `checksum` feature, returns [`FormatError::ChecksumMismatch`] if the stored
+    /// checksum differs from the computed one.
+    ///
+    /// For a filtered header, propagates the errors of [`FilterPipeline::decode_frame`] converted
+    /// to [`FormatError`], including [`FormatError::TrailingMetadataBytes`] if bytes follow the
+    /// pipeline within its declared length.
+    fn decode_prefix(input: &[u8], context: Self::Context) -> Result<Parsed<Self>, Self::Error> {
+        let prefix = FractalHeapHeaderPrefix::parse(input, context.offsets, context.lengths)?;
+        let header_bytes =
+            input
+                .get(..prefix.frame.encoded_len())
+                .ok_or(FormatError::UnexpectedEof {
+                    expected: prefix.frame.encoded_len(),
+                    available: input.len(),
+                })?;
+        let header = Self::parse_framed(header_bytes, prefix)?;
+        Ok(Parsed::from_prefix(header, header_bytes))
+    }
+}
+
+impl DecodeFrame<'_> for FractalHeapHeader {
+    type Context = FormatWidths;
+    type Error = FormatError;
+
+    /// Decodes a version 0 fractal heap header that occupies all of `frame`.
+    ///
+    /// # Errors
+    ///
+    /// Returns the errors of [`Self::decode_prefix`], or [`FormatError::TrailingMetadataBytes`]
+    /// if bytes follow the checksum in `frame`.
+    fn decode_frame(frame: &[u8], context: Self::Context) -> Result<Self, Self::Error> {
+        Ok(codec::decode_exact::<Self>(frame, context)?)
+    }
+}
+
+impl Sealed for FractalHeapHeader {}
+
+/// A version 0 unfiltered fractal heap header with checked field widths.
+///
+/// Created by [`FractalHeapHeaderEncoding::new`]. Its [`Encode`] implementation writes the `FRHP`
+/// header and its trailing Jenkins lookup3 checksum.
+///
+/// The header layout is defined in "Fractal Heap" of the [format specification, version 4.0][spec].
+///
+/// [spec]: https://support.hdfgroup.org/documentation/hdf5/latest/_f_m_t4.html#subsec_fmt4_infra_fractalheap
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct FractalHeapHeaderEncoding {
+    widths: FormatWidths,
+    heap_id_length: u16,
+    flags: u8,
+    max_managed_object_size: u32,
+    next_huge_object_id: u64,
+    btree_huge_objects_address: StoredAddress,
+    free_space_in_managed_blocks: u64,
+    managed_block_free_space_manager_address: StoredAddress,
+    managed_space: u64,
+    allocated_managed_space: u64,
+    direct_block_allocation_iterator_offset: u64,
+    managed_objects_count: u64,
+    huge_objects_size: u64,
+    huge_objects_count: u64,
+    tiny_objects_size: u64,
+    tiny_objects_count: u64,
+    table_width: u16,
+    starting_block_size: u64,
+    max_direct_block_size: u64,
+    max_heap_size: u16,
+    start_root_rows: u16,
+    root_block_address: StoredAddress,
+    current_rows_in_root_indirect_block: u16,
+}
+
+impl FractalHeapHeaderEncoding {
+    /// Checks that `header` is unfiltered and that its address and length fields fit `widths`.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`FormatError::UnsupportedFilteredHeapObject`] if `header` has
+    /// [`FractalHeapFiltering::Filtered`], [`FormatError::AddressTooLarge`] if an address exceeds
+    /// `widths.offsets` and is not [`u64::MAX`], or [`FormatError::LengthTooLarge`] if a length
+    /// field exceeds `widths.lengths`.
+    pub fn new(header: &FractalHeapHeader, widths: FormatWidths) -> Result<Self, FormatError> {
+        let FractalHeapHeader {
             heap_id_length,
             ref filtering,
             flags,
@@ -275,25 +346,15 @@ impl FractalHeapHeader {
             start_root_rows,
             root_block_address,
             current_rows_in_root_indirect_block,
-        } = *self;
+        } = *header;
         if filtering.is_filtered() {
             return Err(FormatError::UnsupportedFilteredHeapObject);
         }
-        let mut buf = Vec::with_capacity(Self::serialized_size(offset_width, length_width));
-        buf.extend_from_slice(&FRACTAL_HEAP_SIGNATURE);
-        buf.push(FRACTAL_HEAP_VERSION);
-        buf.extend_from_slice(&heap_id_length.to_le_bytes());
-        buf.extend_from_slice(&0u16.to_le_bytes());
-        buf.push(flags);
-        buf.extend_from_slice(&max_managed_object_size.to_le_bytes());
-        bytes::try_write_length(&mut buf, next_huge_object_id, length_width)?;
-        bytes::try_write_offset(&mut buf, btree_huge_objects_address.get(), offset_width)?;
-        bytes::try_write_length(&mut buf, free_space_in_managed_blocks, length_width)?;
-        bytes::try_write_offset(
-            &mut buf,
-            managed_block_free_space_manager_address.get(),
-            offset_width,
-        )?;
+        let FormatWidths { offsets, lengths } = widths;
+        bytes::require_length(next_huge_object_id, lengths)?;
+        bytes::require_offset(btree_huge_objects_address.get(), offsets)?;
+        bytes::require_length(free_space_in_managed_blocks, lengths)?;
+        bytes::require_offset(managed_block_free_space_manager_address.get(), offsets)?;
         for length in [
             managed_space,
             allocated_managed_space,
@@ -304,20 +365,127 @@ impl FractalHeapHeader {
             tiny_objects_size,
             tiny_objects_count,
         ] {
-            bytes::try_write_length(&mut buf, length, length_width)?;
+            bytes::require_length(length, lengths)?;
         }
-        buf.extend_from_slice(&table_width.to_le_bytes());
-        bytes::try_write_length(&mut buf, starting_block_size, length_width)?;
-        bytes::try_write_length(&mut buf, max_direct_block_size, length_width)?;
-        buf.extend_from_slice(&max_heap_size.to_le_bytes());
-        buf.extend_from_slice(&start_root_rows.to_le_bytes());
-        bytes::try_write_offset(&mut buf, root_block_address.get(), offset_width)?;
-        buf.extend_from_slice(&current_rows_in_root_indirect_block.to_le_bytes());
-        let checksum = crate::checksum::jenkins_lookup3(&buf);
-        buf.extend_from_slice(&checksum.to_le_bytes());
-        Ok(buf)
+        bytes::require_length(starting_block_size, lengths)?;
+        bytes::require_length(max_direct_block_size, lengths)?;
+        bytes::require_offset(root_block_address.get(), offsets)?;
+        Ok(Self {
+            widths,
+            heap_id_length,
+            flags,
+            max_managed_object_size,
+            next_huge_object_id,
+            btree_huge_objects_address,
+            free_space_in_managed_blocks,
+            managed_block_free_space_manager_address,
+            managed_space,
+            allocated_managed_space,
+            direct_block_allocation_iterator_offset,
+            managed_objects_count,
+            huge_objects_size,
+            huge_objects_count,
+            tiny_objects_size,
+            tiny_objects_count,
+            table_width,
+            starting_block_size,
+            max_direct_block_size,
+            max_heap_size,
+            start_root_rows,
+            root_block_address,
+            current_rows_in_root_indirect_block,
+        })
     }
 }
+
+impl Encode for FractalHeapHeaderEncoding {
+    type Error = UnexpectedEof;
+
+    /// Returns the exact encoded length of the header in bytes, including its checksum.
+    fn encoded_len(&self) -> usize {
+        FractalHeapHeader::serialized_size(self.widths.offsets, self.widths.lengths)
+    }
+
+    /// Writes the version 0 header and its checksum at the start of `output`, returning the byte
+    /// count.
+    ///
+    /// Preserves any bytes in `output` after the header.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`UnexpectedEof`] if `output` is shorter than [`Self::encoded_len`], leaving
+    /// `output` unchanged.
+    fn encode_into(&self, output: &mut [u8]) -> Result<usize, Self::Error> {
+        let required = self.encoded_len();
+        let available = output.len();
+        let header = output
+            .get_mut(..required)
+            .ok_or_else(|| UnexpectedEof::new(required, available))?;
+        let (body, checksum_field) = header.split_at_mut(required - FRACTAL_HEAP_CHECKSUM_LEN);
+        let Self {
+            widths: FormatWidths { offsets, lengths },
+            heap_id_length,
+            flags,
+            max_managed_object_size,
+            next_huge_object_id,
+            btree_huge_objects_address,
+            free_space_in_managed_blocks,
+            managed_block_free_space_manager_address,
+            managed_space,
+            allocated_managed_space,
+            direct_block_allocation_iterator_offset,
+            managed_objects_count,
+            huge_objects_size,
+            huge_objects_count,
+            tiny_objects_size,
+            tiny_objects_count,
+            table_width,
+            starting_block_size,
+            max_direct_block_size,
+            max_heap_size,
+            start_root_rows,
+            root_block_address,
+            current_rows_in_root_indirect_block,
+        } = *self;
+        let offset_width = usize::from(offsets.get());
+        let length_width = usize::from(lengths.get());
+        let mut writer = SliceWriter::new(body);
+        writer.write_bytes(&FRACTAL_HEAP_SIGNATURE);
+        writer.write_byte(FRACTAL_HEAP_VERSION);
+        writer.write_bytes(&heap_id_length.to_le_bytes());
+        writer.write_bytes(&0u16.to_le_bytes());
+        writer.write_byte(flags);
+        writer.write_bytes(&max_managed_object_size.to_le_bytes());
+        writer.write_uint_le(next_huge_object_id, length_width);
+        writer.write_uint_le(btree_huge_objects_address.get(), offset_width);
+        writer.write_uint_le(free_space_in_managed_blocks, length_width);
+        writer.write_uint_le(managed_block_free_space_manager_address.get(), offset_width);
+        for length in [
+            managed_space,
+            allocated_managed_space,
+            direct_block_allocation_iterator_offset,
+            managed_objects_count,
+            huge_objects_size,
+            huge_objects_count,
+            tiny_objects_size,
+            tiny_objects_count,
+        ] {
+            writer.write_uint_le(length, length_width);
+        }
+        writer.write_bytes(&table_width.to_le_bytes());
+        writer.write_uint_le(starting_block_size, length_width);
+        writer.write_uint_le(max_direct_block_size, length_width);
+        writer.write_bytes(&max_heap_size.to_le_bytes());
+        writer.write_bytes(&start_root_rows.to_le_bytes());
+        writer.write_uint_le(root_block_address.get(), offset_width);
+        writer.write_bytes(&current_rows_in_root_indirect_block.to_le_bytes());
+        debug_assert!(writer.remaining.is_empty());
+        checksum_field.copy_from_slice(&checksum::jenkins_lookup3(body).to_le_bytes());
+        Ok(required)
+    }
+}
+
+impl Sealed for FractalHeapHeaderEncoding {}
 
 /// The optional filter information of a fractal heap header.
 ///
@@ -349,7 +517,9 @@ impl FractalHeapFiltering {
     /// # Errors
     ///
     /// Returns [`FormatError::UnexpectedEof`] if the root filter fields or declared pipeline
-    /// body are incomplete. Converts errors from [`FilterPipeline::parse`] to [`FormatError`].
+    /// body are incomplete. Converts errors from [`FilterPipeline::decode_frame`] to
+    /// [`FormatError`], including [`FormatError::TrailingMetadataBytes`] if bytes follow the
+    /// pipeline within `encoded_len`.
     fn parse(
         cursor: &mut bytes::ByteCursor<'_>,
         lengths: LengthWidth,
@@ -364,7 +534,7 @@ impl FractalHeapFiltering {
         Ok(Self::Filtered {
             root_direct_block_size,
             root_filter_mask,
-            pipeline: FilterPipeline::parse(pipeline_bytes)?,
+            pipeline: FilterPipeline::decode_frame(pipeline_bytes, ())?,
         })
     }
 
@@ -499,7 +669,7 @@ impl FractalHeapHeaderRef {
     /// or [`parse_range`](Self::parse_range), or if the length derived from the prefix exceeds
     /// that range. Returns [`FormatError::OffsetOverflow`] if the derived range end exceeds
     /// [`u64::MAX`]. Propagates the framing, checksum, and body errors of
-    /// [`FractalHeapHeader::parse_bytes`].
+    /// [`FractalHeapHeader::decode_frame`].
     pub fn parse(&self, region: FileRegion<'_>) -> Result<FractalHeapHeader, FormatError> {
         let Self {
             range,
@@ -507,14 +677,14 @@ impl FractalHeapHeaderRef {
             lengths,
         } = *self;
         let prefix_range = FractalHeapHeaderFrame::prefix_range(range.start())?;
-        let prefix = FractalHeapHeaderPrefix::parse(
+        let frame = FractalHeapHeaderFrame::parse(
             region.subregion(prefix_range)?.bytes(),
             offsets,
             lengths,
         )?;
-        let required = FileRange::new(range.start(), prefix.frame.encoded_len() as u64)?;
+        let required = FileRange::new(range.start(), frame.encoded_len() as u64)?;
         let bytes = region.subregion(range)?.subregion(required)?.bytes();
-        FractalHeapHeader::parse_framed(bytes, prefix)
+        FractalHeapHeader::decode_frame(bytes, FormatWidths { offsets, lengths })
     }
 
     /// Returns the complete physical header range derived from the prefix.
@@ -645,6 +815,30 @@ impl FractalHeapHeaderPrefix {
             frame: FractalHeapHeaderFrame::new(offsets, lengths, filter_encoded_len)?,
             widths: FormatWidths { offsets, lengths },
         })
+    }
+}
+
+struct SliceWriter<'a> {
+    remaining: &'a mut [u8],
+}
+
+impl<'a> SliceWriter<'a> {
+    fn new(remaining: &'a mut [u8]) -> Self {
+        Self { remaining }
+    }
+
+    fn write_byte(&mut self, value: u8) {
+        self.write_bytes(&[value]);
+    }
+
+    fn write_bytes(&mut self, bytes: &[u8]) {
+        let (head, tail) = core::mem::take(&mut self.remaining).split_at_mut(bytes.len());
+        head.copy_from_slice(bytes);
+        self.remaining = tail;
+    }
+
+    fn write_uint_le(&mut self, value: u64, width: usize) {
+        self.write_bytes(&value.to_le_bytes()[..width]);
     }
 }
 

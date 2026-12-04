@@ -3,7 +3,7 @@ use core::fmt;
 use core::num::NonZeroU16;
 
 use crate::bytes::ByteCursor;
-use crate::codec::{Decode, Encode};
+use crate::codec::{self, DecodeFrame, DecodePrefix, Encode, Parsed, Sealed};
 use crate::error::FormatError;
 
 /// The version 0 superblock extension message for version 1 B-tree K values.
@@ -31,22 +31,6 @@ impl BTreeKValues {
             group_internal_node_k,
             group_leaf_node_k,
         }
-    }
-
-    /// Parses the seven-byte message body at the start of `input`.
-    ///
-    /// Ignores trailing bytes, including any enclosing object header padding.
-    ///
-    /// # Errors
-    ///
-    /// Returns [`FormatError::UnexpectedEof`] with a required length of one byte if
-    /// `input` is empty. After reading the version byte, returns
-    /// [`FormatError::InvalidBTreeKValuesVersion`] for a version other than 0, or
-    /// [`FormatError::UnexpectedEof`] with a required length of seven bytes if the
-    /// version 0 body is incomplete. Once the complete body is available, returns
-    /// [`FormatError::ZeroBTreeKValue`] for the first zero K value in stored order.
-    pub fn parse(input: &[u8]) -> Result<Self, FormatError> {
-        Self::decode(input, ())
     }
 
     /// Returns half the maximum entry count for an indexed storage internal node.
@@ -83,10 +67,10 @@ impl BTreeKValues {
     /// Reads a message and writes its body while preserving the output suffix.
     ///
     /// ```
-    /// use hdf5_pure_format::__private::BTreeKValues;
+    /// use hdf5_pure_format::__private::{BTreeKValues, DecodeFrame};
     ///
     /// let body = [0, 0x34, 0x12, 0x78, 0x56, 0xbc, 0x9a];
-    /// let message = BTreeKValues::parse(&body)?;
+    /// let message = BTreeKValues::decode_frame(&body, ())?;
     /// assert_eq!(message.group_internal_node_k().get(), 0x5678);
     ///
     /// let mut output = [0xff; 8];
@@ -99,11 +83,23 @@ impl BTreeKValues {
     }
 }
 
-impl<'input> Decode<'input> for BTreeKValues {
+impl DecodePrefix<'_> for BTreeKValues {
     type Context = ();
     type Error = FormatError;
 
-    fn decode(input: &'input [u8], (): ()) -> Result<Self, Self::Error> {
+    /// Decodes the seven-byte message body at the start of `input`.
+    ///
+    /// Returns the decoded message with a consumed count of seven bytes and ignores trailing
+    /// bytes.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`FormatError::UnexpectedEof`] with a required length of one byte if `input` is
+    /// empty. After reading the version byte, returns [`FormatError::InvalidBTreeKValuesVersion`]
+    /// for a version other than 0, or [`FormatError::UnexpectedEof`] with a required length of
+    /// seven bytes if the version 0 body is incomplete. Once the complete body is available,
+    /// returns [`FormatError::ZeroBTreeKValue`] for the first zero K value in stored order.
+    fn decode_prefix(input: &[u8], (): ()) -> Result<Parsed<Self>, Self::Error> {
         let mut cursor = ByteCursor::new(input);
         let version = cursor.u8()?;
         if version != VERSION {
@@ -118,7 +114,7 @@ impl<'input> Decode<'input> for BTreeKValues {
             group_leaf_low,
             group_leaf_high,
         ] = cursor.take_array::<K_VALUES_SIZE>()?;
-        Ok(Self::new(
+        let value = Self::new(
             read_k(
                 [indexed_storage_low, indexed_storage_high],
                 INDEXED_STORAGE_INTERNAL_NODE_K_OFFSET,
@@ -128,7 +124,23 @@ impl<'input> Decode<'input> for BTreeKValues {
                 GROUP_INTERNAL_NODE_K_OFFSET,
             )?,
             read_k([group_leaf_low, group_leaf_high], GROUP_LEAF_NODE_K_OFFSET)?,
-        ))
+        );
+        Ok(Parsed::from_cursor(value, &cursor))
+    }
+}
+
+impl DecodeFrame<'_> for BTreeKValues {
+    type Context = ();
+    type Error = FormatError;
+
+    /// Decodes a seven-byte message body that occupies all of `frame`.
+    ///
+    /// # Errors
+    ///
+    /// Returns the errors of [`Self::decode_prefix`], or [`FormatError::TrailingMetadataBytes`]
+    /// if bytes follow the message in `frame`.
+    fn decode_frame(frame: &[u8], (): ()) -> Result<Self, Self::Error> {
+        Ok(codec::decode_exact::<Self>(frame, ())?)
     }
 }
 
@@ -170,6 +182,8 @@ impl Encode for BTreeKValues {
     }
 }
 
+impl Sealed for BTreeKValues {}
+
 /// The output is too short to write a complete B-tree K Values message.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct BTreeKValuesOutputTooSmall {
@@ -190,6 +204,16 @@ impl fmt::Display for BTreeKValuesOutputTooSmall {
 }
 
 impl Error for BTreeKValuesOutputTooSmall {}
+
+impl From<BTreeKValuesOutputTooSmall> for FormatError {
+    /// Reports a short destination as [`FormatError::UnexpectedEof`], preserving both lengths.
+    fn from(error: BTreeKValuesOutputTooSmall) -> Self {
+        Self::UnexpectedEof {
+            expected: error.required,
+            available: error.available,
+        }
+    }
+}
 
 fn read_k(bytes: [u8; 2], field_offset: usize) -> Result<NonZeroU16, FormatError> {
     let Some(value) = NonZeroU16::new(u16::from_le_bytes(bytes)) else {

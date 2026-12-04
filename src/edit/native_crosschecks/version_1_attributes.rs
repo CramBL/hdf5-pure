@@ -1,6 +1,7 @@
 use std::collections::HashMap;
 use std::path::Path;
 
+use hdf5_pure_format::__private::ObjectHeaderVersion;
 use rstest::rstest;
 use test_util::attribute;
 use test_util::bytes;
@@ -438,7 +439,7 @@ fn write_fixture(path: &Path, storage: Storage) {
     let widths = reader.widths();
     reader.close().unwrap();
     if matches!(storage, Storage::Inline) {
-        assert_eq!(header.version, HEADER_VERSION_ONE);
+        assert_eq!(header.version, ObjectHeaderVersion::One);
         assert!(
             header
                 .messages
@@ -459,13 +460,15 @@ fn write_fixture(path: &Path, storage: Storage) {
         );
         return;
     }
-    assert_eq!(header.version, HEADER_VERSION_TWO);
-    let info = header
-        .messages
-        .iter()
-        .find(|message| message.msg_type == crate::MessageType::ATTRIBUTE_INFO)
+    assert_eq!(header.version, ObjectHeaderVersion::Two);
+    let (_, info_body) = header
+        .message_bodies()
+        .find(|(message, _)| message.msg_type == crate::MessageType::ATTRIBUTE_INFO)
         .unwrap();
-    let info = AttributeInfoMessage::parse_with_offset_width(&info.data, widths.offsets).unwrap();
+    let info = info_body
+        .decode::<AttributeInfoMessage>(widths.offsets)
+        .unwrap()
+        .into_value();
     assert_eq!(info.max_creation_index(), Some(1));
     assert!(info.fractal_heap_address().is_some());
     assert!(info.btree_name_index_address().is_some());
@@ -518,15 +521,3 @@ fn write_fixture(path: &Path, storage: Storage) {
     bytes::set_uint_at(&mut image, superblock.eof_address_at, widths.offset, eof);
     std::fs::write(path, image).unwrap();
 }
-
-/// The object-header version defined in "Version 1 Data Object Header Prefix" of the
-/// [format specification, version 4.0][spec].
-///
-/// [spec]: https://support.hdfgroup.org/documentation/hdf5/latest/_f_m_t4.html#subsubsec_fmt4_dataobject_hdr_prefix_one
-const HEADER_VERSION_ONE: u8 = 1;
-
-/// The object-header version defined in "Version 2 Data Object Header Prefix" of the
-/// [format specification, version 4.0][spec].
-///
-/// [spec]: https://support.hdfgroup.org/documentation/hdf5/latest/_f_m_t4.html#subsubsec_fmt4_dataobject_hdr_prefix_two
-const HEADER_VERSION_TWO: u8 = 2;

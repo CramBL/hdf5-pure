@@ -16,7 +16,7 @@
 use std::fs::{File, TryLockError};
 use std::path::Path;
 
-use hdf5_pure_format::__private::PreparedSuperblock;
+use hdf5_pure_format::__private::write;
 
 use crate::SuperblockStatusFlag;
 use crate::SuperblockStatusFlags;
@@ -384,7 +384,7 @@ pub(crate) fn clear_status_flags_at(path: &Path) -> Result<(), Error> {
         sb.version(),
         SuperblockVersion::Zero | SuperblockVersion::One
     ) {
-        // `check_status_flags` ignores the flags in versions 0 and 1. `PreparedSuperblock`
+        // `check_status_flags` ignores the flags in versions 0 and 1. `write::Superblock`
         // writes versions 2 and 3.
         return Ok(());
     }
@@ -392,8 +392,8 @@ pub(crate) fn clear_status_flags_at(path: &Path) -> Result<(), Error> {
         return Ok(());
     }
     sb.set_consistency_flags(SuperblockStatusFlags::new())?;
-    let mut bytes = [0; PreparedSuperblock::MAX_ENCODED_SIZE];
-    let len = PreparedSuperblock::new(&sb)?.write_into(&mut bytes)?;
+    let mut bytes = [0; write::Superblock::MAX_ENCODED_SIZE];
+    let len = write::Superblock::new(&sb)?.write_into(&mut bytes)?;
     w.seek(SeekFrom::Start(address.get())).map_err(Error::Io)?;
     w.write_all(&bytes[..len]).map_err(Error::Io)?;
     w.sync_data().map_err(Error::Io)?;
@@ -543,7 +543,7 @@ mod tests {
         );
         sb.set_version(version).unwrap();
         sb.set_consistency_flags(flags).unwrap();
-        let patched = hdf5_pure_format::__private::serialize_superblock(&sb).unwrap();
+        let patched = write::Superblock::new(&sb).unwrap().to_bytes();
         bytes[off..off + patched.len()].copy_from_slice(&patched);
         std::fs::write(path, &bytes).unwrap();
     }

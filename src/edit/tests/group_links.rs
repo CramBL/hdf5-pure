@@ -3,13 +3,14 @@ use core::ops::Range;
 use std::path::Path;
 
 use hdf5_pure_format::__private::BTreeV2Layout;
+use hdf5_pure_format::__private::DecodePrefix;
 use hdf5_pure_format::__private::DenseLinkPlan;
 use hdf5_pure_format::__private::FractalHeapHeader;
 use hdf5_pure_format::__private::GroupLinkStorage;
 use hdf5_pure_format::__private::LinkInfoMessage;
-use hdf5_pure_format::__private::ObjectHeaderPrefix;
 use hdf5_pure_format::__private::OwnedLink;
 use hdf5_pure_format::__private::OwnedLinkTarget;
+use hdf5_pure_format::__private::{ObjectHeaderPrefix, ParsedObjectHeaderPrefix};
 use rstest::rstest;
 use test_util::btree::v2 as btree_v2;
 use test_util::widths::Widths;
@@ -329,9 +330,11 @@ fn dense_inspection_preserves_node_range_errors(#[case] overflow: bool, #[case] 
     let mut physical = vec![0xAC; usize::try_from(base).unwrap()];
     physical.extend_from_slice(&image[512..]);
     let (_, start, end) = find_message(&region, MessageType::LINK_INFO);
-    let info = LinkInfoMessage::parse(&region[start..end], widths().offsets.get()).unwrap();
+    let info = LinkInfoMessage::decode_prefix(&region[start..end], widths().offsets)
+        .unwrap()
+        .into_value();
     let at = usize::try_from(base + info.btree_name_index_address().unwrap().get()).unwrap();
-    let header = BTreeV2Header::parse(&physical, at, 8, 8).unwrap();
+    let header = BTreeV2Header::parse_at(&physical, at, widths()).unwrap();
     assert_eq!(header.depth, 0);
     assert_eq!(header.num_records_in_root, 1);
     let physical_start = if overflow {
@@ -389,7 +392,7 @@ fn dense_inspection_rejects_unsupported_heap_configurations(
     #[case] reason: &str,
 ) {
     let (mut bytes, region) = fixture(one_link_storage(), true);
-    let mut header = FractalHeapHeader::parse(&bytes, 512, 8, 8).unwrap();
+    let mut header = FractalHeapHeader::parse_at(&bytes, 512, widths()).unwrap();
     change(&mut header);
     let encoded = header
         .serialize(OffsetWidth::Eight, LengthWidth::Eight)
@@ -409,7 +412,7 @@ fn dense_inspection_rejects_unsupported_heap_configurations(
 
 #[rstest]
 #[case::heap_count(1, |bytes: &mut Vec<u8>, _info: &LinkInfoMessage| {
-    let mut header = FractalHeapHeader::parse(bytes, 512, 8, 8).unwrap();
+    let mut header = FractalHeapHeader::parse_at(bytes, 512, widths()).unwrap();
     header.managed_objects_count += 1;
     let encoded = header.serialize(OffsetWidth::Eight, LengthWidth::Eight).unwrap();
     bytes[512..512 + encoded.len()].copy_from_slice(&encoded);
@@ -426,7 +429,7 @@ fn dense_inspection_rejects_unsupported_heap_configurations(
 }, Some("a group's link uses a non-managed heap ID"))]
 #[case::creation_id(1, |bytes: &mut Vec<u8>, info: &LinkInfoMessage| {
     let address = info.creation_order_index().defined_address().unwrap();
-    let header = BTreeV2Header::parse(bytes, 512 + usize::try_from(address.get()).unwrap(), 8, 8).unwrap();
+    let header = BTreeV2Header::parse_at(bytes, 512 + usize::try_from(address.get()).unwrap(), widths()).unwrap();
     let at = 512 + usize::try_from(header.root_node_address.get()).unwrap();
     bytes[at + 14] ^= 1;
     update_checksum(bytes, at, 15);
@@ -459,7 +462,9 @@ fn dense_inspection_rejects_inconsistent_index_metadata(
         true,
     );
     let (_, start, end) = find_message(&region, MessageType::LINK_INFO);
-    let info = LinkInfoMessage::parse(&region[start..end], 8).unwrap();
+    let info = LinkInfoMessage::decode_prefix(&region[start..end], OffsetWidth::Eight)
+        .unwrap()
+        .into_value();
     change(&mut bytes, &info);
     let error = group_links::inspect(
         &OpenedSource::for_test(&BytesSource::new(bytes), addresses()),
@@ -483,7 +488,9 @@ fn dense_inspection_rejects_inconsistent_index_metadata(
 fn dense_group_inspector_reports_reserved_bits_in_managed_heap_ids() {
     let (mut bytes, region) = fixture(one_link_storage(), true);
     let (_, start, end) = find_message(&region, MessageType::LINK_INFO);
-    let info = LinkInfoMessage::parse(&region[start..end], 8).unwrap();
+    let info = LinkInfoMessage::decode_prefix(&region[start..end], OffsetWidth::Eight)
+        .unwrap()
+        .into_value();
     let at = name_leaf(&bytes, &info);
     bytes[at + btree_v2::NODE_PREFIX + size_of::<u32>()] |= RESERVED_HEAP_ID_BIT;
     update_checksum(&mut bytes, at, usize::from(btree_v2::LINK_NAME_RECORD_SIZE));
@@ -608,32 +615,32 @@ fn deleting_a_replacement_character_name_rejects_invalid_utf8_before_writing() {
     let root = usize::try_from(file.superblock().root_group_address.get()).unwrap();
     drop(file);
     let mut original = std::fs::read(&path).unwrap();
-    let prefix = ObjectHeaderPrefix::parse(&original[root..]).unwrap();
-    let end = root + prefix.len + usize::try_from(prefix.chunk0_size).unwrap();
-    let mut pos = root + prefix.len;
+    let prefix = ParsedObjectHeaderPrefix::parse_prefix(&original[root..]).unwrap();
+    let end = root + prefix.consumed() + usize::try_from(prefix.chunk0_size()).unwrap();
+    let mut pos = root + prefix.consumed();
     let mut replaced = false;
     while let Some(record) = prefix
-        .prefix
+        .prefix()
         .layout
         .next_message(&original[..end], pos)
         .unwrap()
     {
-        if record.msg_type == MessageType::LINK
-            && OwnedLink::parse(record.body, OffsetWidth::Eight)
+        if record.msg_type() == MessageType::LINK
+            && OwnedLink::parse(record.body(), OffsetWidth::Eight)
                 .unwrap()
                 .name()
                 == b"a"
         {
-            let target = LinkMessage::hard_link_address_range(record.body, OffsetWidth::Eight)
+            let target = LinkMessage::hard_link_address_range(record.body(), OffsetWidth::Eight)
                 .unwrap()
                 .unwrap();
-            let at = record.body_range.start + target.start - 1;
+            let at = record.body_range().start + target.start - 1;
             assert_eq!(original[at], b'a');
             original[at] = 0xFF;
             replaced = true;
             break;
         }
-        pos = record.body_range.end;
+        pos = record.body_range().end;
     }
     assert!(replaced);
     let checksum = crate::checksum::jenkins_lookup3(&original[root..end]);
@@ -664,11 +671,10 @@ struct RootChildFields {
 
 impl RootChildFields {
     fn parse(bytes: &[u8], info: &LinkInfoMessage) -> Self {
-        let header = BTreeV2Header::parse(
+        let header = BTreeV2Header::parse_at(
             bytes,
             512 + usize::try_from(info.btree_name_index_address().unwrap().get()).unwrap(),
-            8,
-            8,
+            widths(),
         )
         .unwrap();
         assert_eq!(header.depth, 2);
@@ -749,11 +755,10 @@ fn widths() -> FormatWidths {
 }
 
 fn name_leaf(bytes: &[u8], info: &LinkInfoMessage) -> usize {
-    let header = BTreeV2Header::parse(
+    let header = BTreeV2Header::parse_at(
         bytes,
         512 + usize::try_from(info.btree_name_index_address().unwrap().get()).unwrap(),
-        8,
-        8,
+        widths(),
     )
     .unwrap();
     assert_eq!(header.depth, 0);
@@ -987,7 +992,9 @@ fn track_dense_root(path: &Path, indexed: bool) {
     superblock.root_group_address = StoredAddress::new(u64::try_from(bytes.len()).unwrap());
     bytes.extend_from_slice(&header);
     superblock.eof_address = u64::try_from(bytes.len()).unwrap();
-    let header = hdf5_pure_format::__private::serialize_superblock(&superblock).unwrap();
+    let header = hdf5_pure_format::__private::write::Superblock::new(&superblock)
+        .unwrap()
+        .to_bytes();
     bytes[..header.len()].copy_from_slice(&header);
     std::fs::write(path, bytes).unwrap();
 }

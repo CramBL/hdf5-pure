@@ -12,8 +12,8 @@ use hdf5_pure_format::__private::GlobalHeapCollection;
 use hdf5_pure_format::__private::GlobalHeapCollectionLocator;
 use hdf5_pure_format::__private::GlobalHeapMember;
 use hdf5_pure_format::__private::GlobalHeapObject;
-use hdf5_pure_format::__private::PreparedGlobalHeapCollection;
 use hdf5_pure_format::__private::VariableLengthDescriptor;
+use hdf5_pure_format::__private::write;
 use libhdf5::plist::file_create::Sizeof;
 use libhdf5::types::VarLenUnicode;
 use rstest::rstest;
@@ -54,7 +54,7 @@ fn prepared_global_heap_reproduces_native_terminal_forms(
         object.payload().parse(region).unwrap(),
     )];
     let prepared =
-        PreparedGlobalHeapCollection::new(lengths, collection.range().length(), &members).unwrap();
+        write::GlobalHeapCollection::new(lengths, collection.range().length(), &members).unwrap();
     let encoded = prepared.serialize().unwrap();
     let start = usize::try_from(collection.range().start().get()).unwrap();
     let end = start + global_heap::MIN_COLLECTION_SIZE;
@@ -102,7 +102,7 @@ fn native_reader_reads_sparse_members_in_supplied_physical_order(
         GlobalHeapMember::new(NonZeroU16::new(400).unwrap(), 9, values[1].as_bytes()),
     ];
     let prepared =
-        PreparedGlobalHeapCollection::new(lengths, collection.range().length(), &members).unwrap();
+        write::GlobalHeapCollection::new(lengths, collection.range().length(), &members).unwrap();
     let encoded = prepared.serialize().unwrap();
     let start = usize::try_from(collection.range().start().get()).unwrap();
     image[start..start + encoded.len()].copy_from_slice(&encoded);

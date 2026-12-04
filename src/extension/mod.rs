@@ -1,7 +1,9 @@
 //! Decoded superblock-extension facts within an unchanged source phase.
 
 use hdf5_pure_core::PhysicalAddress;
+use hdf5_pure_format::__private::BorrowedBody;
 use hdf5_pure_format::__private::ObjectHeaderChunk;
+use hdf5_pure_format::__private::TypedBody;
 
 use crate::access_mode::AccessMode;
 use crate::address::AddressContext;
@@ -78,14 +80,15 @@ impl<'a, S: Source + ?Sized> ExtensionSummary<'a, S> {
     ) -> Result<Self, FormatError> {
         let mut file_space = None;
         let mut shared_table = SharedTableSummary { first: None };
-        let mut capture = |kind, body: &[u8]| {
+        let mut capture = |kind, body: BorrowedBody<'_>| {
             if kind == MessageType::FILE_SPACE_INFO
                 && file_space_read == FileSpaceRead::Decode
                 && file_space.is_none()
             {
-                file_space = Some(hdf5_pure_format::__private::parse_file_space_info(
-                    widths, body,
-                ));
+                file_space = Some(
+                    body.decode::<FileSpaceInfo>(widths)
+                        .map(TypedBody::into_value),
+                );
             }
             shared_table.observe(widths, kind, body);
             false
@@ -242,7 +245,7 @@ impl SharedTableSummary {
             return Self::read(source, mode, address, widths, source.addresses());
         };
         let mut summary = Self { first: None };
-        let mut capture = |kind, body: &[u8]| {
+        let mut capture = |kind, body: BorrowedBody<'_>| {
             summary.observe(widths, kind, body);
             false
         };
@@ -294,10 +297,10 @@ impl SharedTableSummary {
     }
 
     /// Records the first Shared Message Table decoding outcome.
-    fn observe(&mut self, widths: FormatWidths, kind: MessageType, body: &[u8]) {
+    fn observe(&mut self, widths: FormatWidths, kind: MessageType, body: BorrowedBody<'_>) {
         if kind == MessageType::SHARED_MESSAGE_TABLE && self.first.is_none() {
             self.first = Some(SharedMessageTableMessage::parse_with_offset_width(
-                body,
+                body.bytes(),
                 widths.offsets,
             ));
         }
@@ -324,7 +327,7 @@ fn read_header(
     widths: FormatWidths,
     addresses: AddressContext,
     observer: Option<&mut dyn FnMut(ObjectHeaderChunk<'_>)>,
-    capture: &mut dyn FnMut(MessageType, &[u8]) -> bool,
+    capture: &mut dyn FnMut(MessageType, BorrowedBody<'_>) -> bool,
 ) -> Result<(), FormatError> {
     match observer {
         Some(observer) => ObjectHeader::parse_from_source_with_chunk_observer(

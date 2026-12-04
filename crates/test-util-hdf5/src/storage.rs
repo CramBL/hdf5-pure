@@ -25,8 +25,9 @@ use hdf5_pure_format::__private::FreeSpaceManagerHeaderFrame;
 use hdf5_pure_format::__private::LinkMessage;
 use hdf5_pure_format::__private::LinkTarget;
 use hdf5_pure_format::__private::ObjectHeader;
+use hdf5_pure_format::__private::ObjectHeaderChunkFrame;
 use hdf5_pure_format::__private::ObjectHeaderContinuation;
-use hdf5_pure_format::__private::ObjectHeaderPrefix;
+use hdf5_pure_format::__private::ParsedObjectHeaderPrefix;
 use test_util::bytes;
 use test_util::checksum;
 use test_util::object_header;
@@ -46,7 +47,7 @@ pub fn file_metadata_extents(file: &File, bytes: &[u8]) -> Vec<AddressRange<Phys
     extents.push(
         AddressRange::new(
             file.resolve_address(StoredAddress::ZERO).unwrap(),
-            u64::try_from(format::serialize_superblock(sb).unwrap().len()).unwrap(),
+            u64::try_from(format::write::Superblock::new(sb).unwrap().encoded_size()).unwrap(),
         )
         .unwrap(),
     );
@@ -161,8 +162,8 @@ pub fn header_extents(
         lengths: superblock.length_size,
     };
     let at = usize::try_from(address.get()).unwrap();
-    let prefix = ObjectHeaderPrefix::parse(&bytes[at..]).unwrap();
-    let chunk0_end = at + prefix.len + usize::try_from(prefix.chunk0_size).unwrap();
+    let prefix = ParsedObjectHeaderPrefix::parse_prefix(&bytes[at..]).unwrap();
+    let chunk0_end = at + prefix.consumed() + usize::try_from(prefix.chunk0_size()).unwrap();
     let mut extents = vec![
         AddressRange::new(
             address,
@@ -170,24 +171,30 @@ pub fn header_extents(
         )
         .unwrap(),
     ];
-    let mut regions = std::iter::once(at + prefix.len..chunk0_end).collect::<Vec<_>>();
+    let mut regions = std::iter::once(at + prefix.consumed()..chunk0_end).collect::<Vec<_>>();
     let mut seen = BTreeSet::from([address]);
     while let Some(region) = regions.pop() {
         let records = &bytes[region];
         let mut pos = 0;
-        while let Some(record) = prefix.prefix.layout.next_message(records, pos).unwrap() {
-            pos = record.body_range.end;
-            if record.msg_type != MessageType::OBJECT_HEADER_CONTINUATION {
+        while let Some(record) = prefix.prefix().layout.next_message(records, pos).unwrap() {
+            pos = record.body_range().end;
+            if record.msg_type() != MessageType::OBJECT_HEADER_CONTINUATION {
                 continue;
             }
-            let continuation =
-                ObjectHeaderContinuation::parse_with_widths(record.body, widths).unwrap();
+            let continuation = ObjectHeaderContinuation::decode(record.body_with_origin(), widths)
+                .unwrap()
+                .into_value();
             let at = file.resolve_address(continuation.address()).unwrap();
             assert!(seen.insert(at), "header continuation cycle at {at:?}");
             let len = continuation.length();
             let start = usize::try_from(at.get()).unwrap();
             let end = start + usize::try_from(len).unwrap();
-            let messages = format::continuation_block_messages(&bytes[start..end]).unwrap();
+            let messages = ObjectHeaderChunkFrame::parse_continuation(
+                &bytes[start..end],
+                prefix.prefix().layout,
+            )
+            .unwrap()
+            .records_range();
             regions.push(start + messages.start..start + messages.end);
             extents.push(AddressRange::new(at, len).unwrap());
         }
@@ -258,8 +265,12 @@ pub fn empty_extensible_array_extents(
                 .messages
         })
         .filter(|message| message.msg_type == MessageType::DATA_LAYOUT)
-        .filter_map(
-            |message| match DataLayout::parse_with_widths(&message.data, widths).unwrap() {
+        .filter_map(|message| {
+            match DataLayout::decode_prefix(&message.data, widths)
+                .unwrap()
+                .into_value()
+                .into_layout()
+            {
                 DataLayout::Chunked {
                     index:
                         ChunkIndexLayout::ExtensibleArray {
@@ -269,8 +280,8 @@ pub fn empty_extensible_array_extents(
                     ..
                 } => Some(address),
                 _ => None,
-            },
-        )
+            }
+        })
         .collect();
     assert_eq!(addresses.len(), 1);
     let locator = ExtensibleArrayHeaderLocator::new(widths, base, addresses[0]);

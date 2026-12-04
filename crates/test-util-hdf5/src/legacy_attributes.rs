@@ -57,9 +57,12 @@ use hdf5_pure::VariableLengthType;
 use hdf5_pure_core::__private::FileRange;
 use hdf5_pure_core::__private::FileRegion;
 use hdf5_pure_core::PhysicalAddress;
-use hdf5_pure_format::__private::AttributeMessage;
+use hdf5_pure_format::__private::AttributeContext;
 use hdf5_pure_format::__private::DataspaceType;
+use hdf5_pure_format::__private::DecodePrefix;
+use hdf5_pure_format::__private::FormatWidths;
 use hdf5_pure_format::__private::GlobalHeapCollectionLocator;
+use hdf5_pure_format::__private::read;
 use test_util::bytes;
 use test_util::legacy_attributes::Fixture;
 use test_util::object_header::MessageType;
@@ -397,7 +400,13 @@ fn assert_header(image: &[u8], address: u64, fixture: Fixture, path: &str) {
         .iter()
         .filter(|record| record.msg_type == MessageType::ATTRIBUTE)
     {
-        let attribute = AttributeMessage::parse(&image[record.body.clone()], 8).unwrap();
+        let attribute = read::Attribute::decode_prefix(
+            &image[record.body.clone()],
+            AttributeContext::without_resolver(FormatWidths::from_sizes(8, 8).unwrap()),
+        )
+        .unwrap()
+        .into_value()
+        .into_message();
         let (_, value) = attributes(fixture, path)
             .iter()
             .find(|(name, _)| *name == attribute.name)

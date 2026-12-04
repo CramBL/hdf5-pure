@@ -1,4 +1,7 @@
-use hdf5_pure_format::__private::{AttributePhaseChange, MessageRecordLayout, ObjectHeaderPrefix};
+use hdf5_pure_format::__private::{
+    AttributeContext, AttributePhaseChange, BorrowedBody, MessageRecordLayout, ObjectHeaderPrefix,
+    ParsedObjectHeaderPrefix,
+};
 use rstest::rstest;
 use test_util::attribute_info::{AttributeInfo, CreationOrderIndex, Width};
 #[cfg(feature = "checksum")]
@@ -8,7 +11,6 @@ use test_util::object_header::v2::HeaderFlags;
 use super::test_util::encode_attr_body;
 use super::{AttrOp, EditedAttrs};
 use crate::AttributeInfoField;
-use crate::attribute::AttributeMessage;
 #[cfg(feature = "checksum")]
 use crate::edit::WriteEngine;
 use crate::edit::object_header::OhRegion;
@@ -112,7 +114,11 @@ fn compact_overwrite_preserves_storage_above_the_stored_maximum() {
     assert_eq!(&result_region[..kept.len()], kept);
     let (kind, body, end) = result_region.next_message(kept.len()).unwrap().unwrap();
     assert_eq!(kind, MessageType::ATTRIBUTE);
-    let changed = AttributeMessage::parse(&result_region[body..end], 8).unwrap();
+    let changed = crate::attribute::decode_attribute(
+        BorrowedBody::exact_object(&result_region[body..end]),
+        AttributeContext::without_resolver(crate::file_writer::WIDTHS),
+    )
+    .unwrap();
     assert_eq!(changed.name, "changed");
     assert_eq!(changed.raw_data, 9i64.to_le_bytes());
     assert_eq!(result_region.props(), region.props());
@@ -183,18 +189,12 @@ fn compact_rebuild_rejects_invalid_creation_metadata(
                 &AttrValue::I64(7),
             )
             .unwrap();
-            let body = msg
-                .serialize(
-                    crate::file_writer::OFFSET_WIDTH,
-                    crate::file_writer::LENGTH_SIZE,
-                )
-                .unwrap();
+            let body = msg.prepare(crate::file_writer::WIDTHS).unwrap().to_bytes();
             (
                 msg.name.clone(),
                 super::AttributeSlot {
                     attribute: super::SlotAttribute::Stored { message: msg, body },
                     creation_index: Some(index),
-                    collections: None,
                 },
             )
         })
@@ -261,8 +261,8 @@ fn root_attribute_edit_rejects_a_corrupted_header_checksum(
     .unwrap();
     drop(file);
     let mut bytes = std::fs::read(&path).unwrap();
-    let prefix = ObjectHeaderPrefix::parse(&bytes[root..]).unwrap();
-    let checksum_at = root + prefix.len + usize::try_from(prefix.chunk0_size).unwrap();
+    let prefix = ParsedObjectHeaderPrefix::parse_prefix(&bytes[root..]).unwrap();
+    let checksum_at = root + prefix.consumed() + usize::try_from(prefix.chunk0_size()).unwrap();
     let end = checksum_at + checksum::CHECKSUM;
     let computed = checksum::lookup3(&bytes[root..checksum_at]);
     assert_eq!(&bytes[checksum_at..end], computed.to_le_bytes());

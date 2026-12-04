@@ -2,6 +2,7 @@ use std::cell::RefCell;
 use std::fs;
 use std::path::Path;
 
+use hdf5_pure_format::__private::DecodePrefix;
 use rstest::rstest;
 use test_util_hdf5::numeric::ByteOrder;
 use test_util_hdf5::object_copy::{self, ReferenceSite};
@@ -233,11 +234,11 @@ fn assert_copy_geometry(path: &Path, group: &str, widths: FormatWidths, fixture:
     let mut position = 0;
     while let Some((kind, body, end)) = header.next_message(position).unwrap() {
         if kind == MessageType::ATTRIBUTE_INFO {
-            dense |=
-                AttributeInfoMessage::parse_with_offset_width(&header[body..end], widths.offsets)
-                    .unwrap()
-                    .fractal_heap_address()
-                    .is_some();
+            dense |= AttributeInfoMessage::decode_prefix(&header[body..end], widths.offsets)
+                .unwrap()
+                .value()
+                .fractal_heap_address()
+                .is_some();
         }
         position = end;
     }
@@ -509,11 +510,11 @@ fn screen_native_legacy_reference(widths: FormatWidths, site: ReferenceSite) {
     let mut position = 0;
     while let Some((kind, body, end)) = root.next_message(position).unwrap() {
         if kind == MessageType::ATTRIBUTE_INFO {
-            dense |=
-                AttributeInfoMessage::parse_with_offset_width(&root[body..end], widths.offsets)
-                    .unwrap()
-                    .fractal_heap_address()
-                    .is_some();
+            dense |= AttributeInfoMessage::decode_prefix(&root[body..end], widths.offsets)
+                .unwrap()
+                .value()
+                .fractal_heap_address()
+                .is_some();
         }
         position = end;
     }

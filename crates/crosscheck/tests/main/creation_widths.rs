@@ -867,7 +867,8 @@ fn dense_huge_attributes_select_the_heap_id_and_tracker_geometry(
         })
         .collect::<Vec<_>>();
     assert_eq!(heaps.len(), 1);
-    let heap = FractalHeapHeader::parse_bytes(&bytes[heaps[0]..], offsets, lengths).unwrap();
+    let heap =
+        FractalHeapHeader::parse_at(&bytes, heaps[0], FormatWidths { offsets, lengths }).unwrap();
     assert_eq!(heap.huge_objects_count, huge_count as u64);
     assert!(heap.huge_objects_size > u64::from(heap.max_managed_object_size));
     let direct = matches!(storage, HugeStorage::Direct);
@@ -875,11 +876,10 @@ fn dense_huge_attributes_select_the_heap_id_and_tracker_geometry(
         heap.huge_ids_direct_with_widths(FormatWidths { offsets, lengths }),
         direct
     );
-    let tracker = BTreeV2Header::parse(
+    let tracker = BTreeV2Header::parse_at(
         &bytes,
         usize::try_from(heap.btree_huge_objects_address.get()).unwrap(),
-        offsets.get(),
-        lengths.get(),
+        FormatWidths { offsets, lengths },
     )
     .unwrap();
     assert_eq!(

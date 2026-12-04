@@ -7,12 +7,13 @@ use hdf5_pure_core::OffsetWidth;
 use hdf5_pure_core::StoredAddress;
 use hdf5_pure_format::__private::BTreeV2Header;
 use hdf5_pure_format::__private::BTreeV2Layout;
+use hdf5_pure_format::__private::DecodeFrame;
 use hdf5_pure_format::__private::FractalHeapHeader;
 use hdf5_pure_format::__private::HugeObjectRecordContext;
 use hdf5_pure_format::__private::HugeObjectTrackerRecord;
 use hdf5_pure_format::__private::{
     AttributeMessage, Dataspace, DatatypeLocation, DenseAttrBlockKind, DenseAttrCreationOrder,
-    DenseAttrFixup, DenseAttrPlan, FormatWidths, PreparedDenseAttrs,
+    DenseAttrFixup, DenseAttrPlan, FormatWidths, write,
 };
 use hdf5_pure_format::{CharacterSet, Datatype, StringPadding};
 use rstest::rstest;
@@ -153,9 +154,9 @@ fn dense_attribute_geometry_classifies_and_borrows_huge_payloads(
         .filter(|(_, size)| **size >= 70_000)
         .map(|(index, size)| {
             attribute(index, *size)
-                .serialize_v3(hdf5_pure_core::OffsetWidth::Eight, 8)
+                .prepare_v3(WIDTHS)
                 .unwrap()
-                .len()
+                .encoded_size()
         })
         .collect::<Vec<_>>();
     assert_eq!(huge, expected);
@@ -341,7 +342,7 @@ fn dense_attribute_placement_accepts_the_maximum_exclusive_end(
 #[case::managed(8)]
 #[case::huge(70_000)]
 fn finalized_payloads_use_the_prepared_placement(#[case] size: u32) {
-    let prepared = PreparedDenseAttrs::new(
+    let prepared = write::DenseAttrs::new(
         &[attribute(0, size)],
         DenseAttrCreationOrder::Untracked,
         [DenseAttrFixup::Payload { attribute: 0 }],
@@ -366,8 +367,9 @@ fn finalized_payloads_use_the_prepared_placement(#[case] size: u32) {
         raw_data: payload,
         ..attribute(0, size)
     }
-    .serialize_v3(hdf5_pure_core::OffsetWidth::Eight, 8)
-    .unwrap();
+    .prepare_v3(WIDTHS)
+    .unwrap()
+    .to_bytes();
     let blocks = placement
         .serialize_blocks()
         .unwrap()
@@ -430,16 +432,14 @@ fn direct_huge_tracker_records_follow_addresses_in_an_independent_placement() {
             .iter()
             .any(|(_, bytes)| matches!(bytes, Cow::Owned(_)))
     );
-    let heap =
-        FractalHeapHeader::parse_bytes(&blocks[0].1, widths.offsets, widths.lengths).unwrap();
+    let heap = FractalHeapHeader::decode_frame(&blocks[0].1, widths).unwrap();
     assert_eq!(heap.huge_objects_count, 2);
     assert!(heap.huge_ids_direct_with_widths(widths));
     let header = blocks
         .iter()
         .find(|(address, _)| *address == heap.btree_huge_objects_address)
         .unwrap();
-    let tracker =
-        BTreeV2Header::parse(&header.1, 0, widths.offsets.get(), widths.lengths.get()).unwrap();
+    let tracker = BTreeV2Header::decode_frame(&header.1, widths).unwrap();
     let decoder = HugeObjectRecordContext::new(&heap, widths)
         .unwrap()
         .resolve(&tracker)
@@ -470,7 +470,7 @@ fn direct_huge_tracker_records_follow_addresses_in_an_independent_placement() {
     );
 }
 
-fn prepared(sizes: &[u32], creation: Option<bool>) -> PreparedDenseAttrs {
+fn prepared(sizes: &[u32], creation: Option<bool>) -> write::DenseAttrs {
     prepared_with_widths(
         FormatWidths {
             offsets: OffsetWidth::Eight,
@@ -485,8 +485,8 @@ fn prepared_with_widths(
     widths: FormatWidths,
     sizes: &[u32],
     creation: Option<bool>,
-) -> PreparedDenseAttrs {
-    PreparedDenseAttrs::with_widths(
+) -> write::DenseAttrs {
+    write::DenseAttrs::with_widths(
         widths,
         &sizes
             .iter()
@@ -506,7 +506,7 @@ fn prepared_with_widths(
     .unwrap()
 }
 
-fn finalize(prepared: PreparedDenseAttrs) -> DenseAttrPlan {
+fn finalize(prepared: write::DenseAttrs) -> DenseAttrPlan {
     prepared
         .finalize(
             |reference| panic!("unexpected reference {reference:?}"),
@@ -528,3 +528,8 @@ fn attribute(index: usize, size: u32) -> AttributeMessage {
         datatype_location: DatatypeLocation::Inline,
     }
 }
+
+const WIDTHS: FormatWidths = FormatWidths {
+    offsets: OffsetWidth::Eight,
+    lengths: LengthWidth::Eight,
+};

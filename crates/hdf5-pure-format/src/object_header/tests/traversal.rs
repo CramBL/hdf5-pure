@@ -201,7 +201,7 @@ fn version_1_message_overrunning_chunk0_is_rejected() {
     );
     image.place(CONTINUATION_OFFSET, &continuation);
 
-    support::assert_unexpected_eof_all_parse_paths(image.as_bytes(), 24, 16);
+    support::assert_unexpected_eof_all_parse_paths(image.as_bytes(), 40, 32);
 }
 
 #[test]
@@ -218,7 +218,7 @@ fn version_1_continuation_with_partial_message_prefix_is_rejected() {
     );
     image.place(CONTINUATION_OFFSET, &continuation);
 
-    support::assert_unexpected_eof_all_parse_paths(image.as_bytes(), 8, 1);
+    support::assert_unexpected_eof_all_parse_paths(image.as_bytes(), 24, 17);
 }
 
 #[test]

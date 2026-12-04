@@ -11,10 +11,9 @@ use hdf5_pure_core::__private::StoredAddressExt;
 use hdf5_pure_core::__private::{BaseAddressExt, FileRange, FileRegion};
 use hdf5_pure_core::PhysicalAddress;
 use hdf5_pure_format::__private::{
-    AccessMode, BTreeV1Node, FormatWidths, LocalHeapDataSegment, LocalHeapLocator, ObjectHeader,
-    SymbolTableMessage, SymbolTableNode, SymbolTableNodeLocator,
+    AccessMode, BTreeV1Node, DecodePrefix, FormatWidths, LocalHeapDataSegment, LocalHeapLocator,
+    ObjectHeader, SymbolTableMessage, SymbolTableNode, SymbolTableNodeLocator,
 };
-use test_util::btree::v1 as btree_v1;
 
 /// A complete file image and format parameters for symbol-table group fixtures.
 pub struct Fixture<'a> {
@@ -78,13 +77,12 @@ impl<'a> Fixture<'a> {
                 "repeated B-tree node at {:?}",
                 address.encoded
             );
-            let node = BTreeV1Node::parse_with_widths(
-                self.region.bytes(),
-                usize::try_from(address.physical.get()).unwrap(),
+            let node = BTreeV1Node::decode_prefix(
+                &self.region.bytes()[usize::try_from(address.physical.get()).unwrap()..],
                 self.widths,
             )
-            .unwrap();
-            assert_eq!(node.node_type, btree_v1::NodeType::GROUP.0);
+            .unwrap()
+            .into_value();
             if let Some(level) = level {
                 assert_eq!(node.node_level, level);
             }
@@ -135,17 +133,18 @@ impl<'a> Fixture<'a> {
         )
         .unwrap();
         let mut messages = header
-            .messages
-            .iter()
-            .filter(|message| message.msg_type == MessageType::SYMBOL_TABLE);
-        let message = messages
+            .message_bodies()
+            .filter(|(message, _)| message.msg_type == MessageType::SYMBOL_TABLE);
+        let (_, body) = messages
             .next()
             .expect("fixture group has a Symbol Table message");
         assert!(
             messages.next().is_none(),
             "fixture group has one Symbol Table message"
         );
-        SymbolTableMessage::parse_with_offset_width(&message.data, self.widths.offsets).unwrap()
+        body.decode::<SymbolTableMessage>(self.widths.offsets)
+            .unwrap()
+            .into_value()
     }
 
     fn names(&self, heap_address: Address) -> LocalHeapDataSegment<'a> {

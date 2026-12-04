@@ -3,6 +3,7 @@
 use alloc::vec::Vec;
 
 use crate::address::BaseAddressExt;
+use crate::codec::DecodeFrame;
 use crate::error::FormatError;
 use crate::object_header::HeaderMessage;
 use crate::object_header::MessageFilter;
@@ -10,10 +11,10 @@ use crate::object_header::ObjectHeader;
 use crate::object_header::context::ParseContext;
 use crate::object_header::v2::MessageRecord;
 use crate::object_header::v2::MessageRecordLayout;
+use crate::object_header::v2::ObjectHeaderChunkFrame;
+use crate::object_header::v2::ObjectHeaderRootChunk;
 use crate::object_header::v2::ParsedObjectHeaderPrefix;
 use crate::object_header::v2::chunk::ChunkRecord;
-use crate::object_header::v2::chunk::HeaderChunk;
-use crate::object_header::v2::chunk::RootChunk;
 use crate::object_header::v2::worklist::ContinuationWorklist;
 
 /// The messages of a version 2 object header that a parse keeps, chunk by chunk.
@@ -40,16 +41,16 @@ impl<'f> HeaderCollector<'f> {
     pub(super) fn new(
         context: ParseContext,
         filter: MessageFilter<'f>,
-        RootChunk { prefix, chunk }: RootChunk<'_>,
+        root: ObjectHeaderRootChunk<'_>,
     ) -> Result<Self, FormatError> {
         let mut collector = Self {
             context,
             filter,
-            prefix,
+            prefix: root.prefix(),
             messages: Vec::new(),
             worklist: ContinuationWorklist::new(),
         };
-        collector.ingest(chunk)?;
+        collector.ingest(root.frame())?;
         Ok(collector)
     }
 
@@ -58,10 +59,10 @@ impl<'f> HeaderCollector<'f> {
     ///
     /// # Errors
     ///
-    /// Returns the errors [`HeaderChunk::records`] yields, and the errors
+    /// Returns the errors [`ObjectHeaderChunkFrame::classified_records`] yields, and the errors
     /// [`ContinuationWorklist::discover`] returns.
-    pub(super) fn ingest(&mut self, chunk: HeaderChunk<'_>) -> Result<(), FormatError> {
-        for record in chunk.records(self.context) {
+    pub(super) fn ingest(&mut self, chunk: ObjectHeaderChunkFrame<'_>) -> Result<(), FormatError> {
+        for record in chunk.classified_records(self.context) {
             match record? {
                 ChunkRecord::Continuation(continuation) => self.worklist.discover(continuation)?,
                 ChunkRecord::Message(message) => self.keep_if_the_filter_keeps(message),
@@ -88,7 +89,7 @@ impl<'f> HeaderCollector<'f> {
                 .resolve(continuation.address())?
                 .get(),
             length: continuation.length(),
-            layout: self.prefix.prefix.layout,
+            layout: self.prefix.prefix().layout,
         }))
     }
 
@@ -97,22 +98,17 @@ impl<'f> HeaderCollector<'f> {
         self.prefix.object_header(self.messages)
     }
 
-    fn keep_if_the_filter_keeps(
-        &mut self,
-        MessageRecord {
-            msg_type,
-            flags,
-            creation_index,
-            body,
-            body_range: _,
-        }: MessageRecord<'_>,
-    ) {
-        if self.filter.keeps(msg_type, body) {
+    fn keep_if_the_filter_keeps(&mut self, record: MessageRecord<'_>) {
+        let body = record.body();
+        if self
+            .filter
+            .keeps(record.msg_type(), record.body_with_origin())
+        {
             self.messages.push(HeaderMessage {
-                msg_type,
+                msg_type: record.msg_type(),
                 size: body.len(),
-                flags,
-                creation_order: creation_index,
+                flags: record.flags(),
+                creation_order: record.creation_index(),
                 data: body.to_vec(),
             });
         }
@@ -131,8 +127,11 @@ impl ContinuationBlock {
     ///
     /// # Errors
     ///
-    /// Returns the errors [`HeaderChunk::continuation`] returns.
-    pub(super) fn parse<'a>(&self, block: &'a [u8]) -> Result<HeaderChunk<'a>, FormatError> {
-        HeaderChunk::continuation(self.layout, block)
+    /// Returns the errors [`ObjectHeaderChunkFrame::parse_continuation`] returns.
+    pub(super) fn parse<'a>(
+        &self,
+        block: &'a [u8],
+    ) -> Result<ObjectHeaderChunkFrame<'a>, FormatError> {
+        ObjectHeaderChunkFrame::decode_frame(block, self.layout)
     }
 }

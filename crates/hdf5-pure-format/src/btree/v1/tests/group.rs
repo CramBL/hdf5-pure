@@ -3,10 +3,10 @@ use test_util::btree::v1 as btree_v1;
 use test_util::widths::Widths;
 
 use crate::address::{StoredAddress, StoredAddressExt};
-use crate::btree::v1::BTreeV1Node;
-use crate::btree::v1::header;
+use crate::btree::v1::{BTreeV1Node, BTreeV1NodeHeader};
+use crate::codec::DecodeFrame;
 use crate::error::FormatError;
-use crate::width::FormatWidths;
+use crate::width::{FormatWidths, LengthWidth, OffsetWidth};
 
 #[test]
 fn parse_leaf_node() {
@@ -17,8 +17,7 @@ fn parse_leaf_node() {
         &[0x100, 0x200],
         WIDTHS,
     );
-    let node = BTreeV1Node::parse(&data, 0, 8, 8).unwrap();
-    assert_eq!(node.node_type, 0);
+    let node = BTreeV1Node::decode_frame(&data, FORMAT_WIDTHS).unwrap();
     assert_eq!(node.node_level, 0);
     assert_eq!(node.entries_used, 2);
     assert_eq!(node.keys, vec![0, 5, 10]);
@@ -34,7 +33,7 @@ fn parse_leaf_node() {
 fn parse_with_siblings_none() {
     let data =
         btree_v1::node_with_group_keys(btree_v1::NodeType::GROUP, 0, &[0, 8], &[0x300], WIDTHS);
-    let node = BTreeV1Node::parse(&data, 0, 8, 8).unwrap();
+    let node = BTreeV1Node::decode_frame(&data, FORMAT_WIDTHS).unwrap();
     assert_eq!(node.left_sibling, None);
     assert_eq!(node.right_sibling, None);
 }
@@ -48,7 +47,14 @@ fn parse_leaf_node_differing_offset_and_length_sizes() {
         &[0x300],
         Widths::new(4, 8),
     );
-    let node = BTreeV1Node::parse(&data, 0, 4, 8).unwrap();
+    let node = BTreeV1Node::decode_frame(
+        &data,
+        FormatWidths {
+            offsets: OffsetWidth::Four,
+            lengths: LengthWidth::Eight,
+        },
+    )
+    .unwrap();
     assert_eq!(node.entries_used, 1);
     assert_eq!(node.keys, vec![0x10, 0x20]);
     assert_eq!(node.children, vec![StoredAddress::new(0x300)]);
@@ -59,7 +65,7 @@ fn invalid_signature() {
     let mut data =
         btree_v1::node_with_group_keys(btree_v1::NodeType::GROUP, 0, &[0, 1], &[0x100], WIDTHS);
     data[0] = b'X';
-    let err = BTreeV1Node::parse(&data, 0, 8, 8).unwrap_err();
+    let err = BTreeV1Node::decode_frame(&data, FORMAT_WIDTHS).unwrap_err();
     assert_eq!(err, FormatError::InvalidBTreeSignature);
 }
 
@@ -72,12 +78,23 @@ fn parse_4byte_offsets() {
         &[0x50],
         Widths::new(4, 4),
     );
-    let node = BTreeV1Node::parse(&data, 0, 4, 4).unwrap();
+    let node = BTreeV1Node::decode_frame(
+        &data,
+        FormatWidths {
+            offsets: OffsetWidth::Four,
+            lengths: LengthWidth::Four,
+        },
+    )
+    .unwrap();
     assert_eq!(node.entries_used, 1);
     assert_eq!(node.children, vec![StoredAddress::new(0x50)]);
 }
 
 const WIDTHS: Widths = Widths::EIGHT;
+const FORMAT_WIDTHS: FormatWidths = FormatWidths {
+    offsets: OffsetWidth::Eight,
+    lengths: LengthWidth::Eight,
+};
 
 #[test]
 fn a_group_node_parses_from_bytes_and_from_a_source() {
@@ -88,7 +105,6 @@ fn a_group_node_parses_from_bytes_and_from_a_source() {
     ];
     let node = btree_v1::node(btree_v1::NodeType::GROUP, 0, &keys, &[0x300], widths);
     let expected = BTreeV1Node {
-        node_type: 0,
         node_level: 0,
         entries_used: 1,
         left_sibling: None,
@@ -97,10 +113,17 @@ fn a_group_node_parses_from_bytes_and_from_a_source() {
         children: vec![StoredAddress::new(0x300)],
     };
 
-    assert_eq!(header::btree_v1_node_header_size(4), 16);
-    assert_eq!(BTreeV1Node::parse(&node, 0, 4, 8), Ok(expected.clone()));
+    let formats = FormatWidths {
+        offsets: OffsetWidth::Four,
+        lengths: LengthWidth::Eight,
+    };
+    assert_eq!(BTreeV1NodeHeader::encoded_len(OffsetWidth::Four), 16);
     assert_eq!(
-        BTreeV1Node::parse_from_source(node.as_slice(), 0, 4, 8),
+        BTreeV1Node::parse_at(&node, 0, formats),
+        Ok(expected.clone())
+    );
+    assert_eq!(
+        BTreeV1Node::parse_from_source(node.as_slice(), 0, formats),
         Ok(expected)
     );
 }
@@ -135,7 +158,12 @@ fn group_nodes_preserve_header_and_signature_error_precedence(
     if !signature {
         node[..4].copy_from_slice(&[0xf0, 0x3f, 0, 0]);
     }
-    let header_size = header::btree_v1_node_header_size(widths.offset.try_into().unwrap());
+    let formats = FormatWidths::from_sizes(
+        widths.offset.try_into().unwrap(),
+        widths.length.try_into().unwrap(),
+    )
+    .unwrap();
+    let header_size = BTreeV1NodeHeader::encoded_len(formats.offsets);
     let available = match extent {
         GroupNodeExtent::Complete => node.len(),
         GroupNodeExtent::Header => header_size,
@@ -144,14 +172,8 @@ fn group_nodes_preserve_header_and_signature_error_precedence(
     };
     let mut bytes = vec![0; offset];
     bytes.extend_from_slice(&node[..available]);
-    let formats = FormatWidths::from_sizes(
-        widths.offset.try_into().unwrap(),
-        widths.length.try_into().unwrap(),
-    )
-    .unwrap();
-    let buffered = BTreeV1Node::parse_with_widths(&bytes, offset, formats);
-    let streamed =
-        BTreeV1Node::parse_from_source_with_widths(bytes.as_slice(), offset as u64, formats);
+    let buffered = BTreeV1Node::parse_at(&bytes, offset, formats);
+    let streamed = BTreeV1Node::parse_from_source(bytes.as_slice(), offset as u64, formats);
     match outcome {
         GroupNodeOutcome::InvalidSignature => {
             assert_eq!(buffered, Err(FormatError::InvalidBTreeSignature));
@@ -159,7 +181,6 @@ fn group_nodes_preserve_header_and_signature_error_precedence(
         }
         GroupNodeOutcome::Parsed => {
             let expected = BTreeV1Node {
-                node_type: btree_v1::NodeType::GROUP.0,
                 node_level: 0,
                 entries_used: 1,
                 left_sibling: None,

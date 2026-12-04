@@ -52,6 +52,7 @@ pub mod process;
 pub mod publication;
 pub mod publication_order;
 pub mod range;
+pub mod shared_message;
 pub mod snapshot;
 pub mod sohm;
 pub mod superblock;

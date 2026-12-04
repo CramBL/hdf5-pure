@@ -68,6 +68,8 @@ pub(super) const MAX_CONTINUATIONS: usize = 256;
 mod tests {
     use super::*;
     use crate::convert::Narrow;
+    use crate::object_header::BorrowedBody;
+    use crate::width::FormatWidths;
 
     #[test]
     fn a_continuation_found_while_visiting_comes_after_those_found_before_it() {
@@ -101,6 +103,11 @@ mod tests {
         let mut body = [0; 16];
         body[..8].copy_from_slice(&address.to_le_bytes());
         body[8..].copy_from_slice(&16_u64.to_le_bytes());
-        ObjectHeaderContinuation::parse(&body, 8, 8).unwrap()
+        ObjectHeaderContinuation::decode(
+            BorrowedBody::exact_object(&body),
+            FormatWidths::from_sizes(8, 8).unwrap(),
+        )
+        .unwrap()
+        .into_value()
     }
 }

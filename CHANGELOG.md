@@ -10,6 +10,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 - `FormatError::BTreeV1ChunkKeyOrder` reports a version 1 chunk B-tree node whose keys decrease,
   which a read that descends the tree cannot trust.
+- `FormatError::InvalidAttributePadding` reports a nonzero padding byte between the fields of a
+  version 1 attribute message ([#1435](https://github.com/CramBL/hdf5-pure/pull/1435)).
 - `File::commit` reclaims obsolete global-heap members while preserving live member identities,
   payloads and parent capacity. Checked allocation envelopes preserve damaged collections while
   allowing reclamation in healthy neighbors ([#1259](https://github.com/CramBL/hdf5-pure/pull/1259)).
@@ -26,7 +28,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
   in the superblock extension, preserving all three positive K values ([#1319](https://github.com/CramBL/hdf5-pure/pull/1319)).
 - `DecodedStoredAddress::to_stored` in `hdf5-pure-core` converts decoded addresses to stored bits at a selected address width, rejecting oversized defined addresses and collisions with the undefined marker ([#1236](https://github.com/CramBL/hdf5-pure/pull/1236)).
 - `SymbolTableMessage::write_into` in `hdf5-pure-format` encodes group symbol-table addresses at each supported width, preserving stored address bits and leaving the destination unchanged on error ([#1236](https://github.com/CramBL/hdf5-pure/pull/1236)).
-- `PreparedGlobalHeapCollection` in `hdf5-pure-format` encodes version 1 collections at a checked capacity and length width, preserving supplied member indices, reference counts, physical order, and payloads. It supports explicit free-space records, implied free tails, and full collections ([#1233](https://github.com/CramBL/hdf5-pure/pull/1233)).
+- `write::GlobalHeapCollection` in `hdf5-pure-format` encodes version 1 collections at a checked capacity and length width, preserving supplied member indices, reference counts, physical order, and payloads. It supports explicit free-space records, implied free tails, and full collections ([#1233](https://github.com/CramBL/hdf5-pure/pull/1233)).
 - `VariableLengthDescriptor` in `hdf5-pure-format` parses and encodes variable-length value records at each supported address width, preserving the element count, stored collection address, and full object index ([#1232](https://github.com/CramBL/hdf5-pure/pull/1232)).
 - `DatatypeMessage` in `hdf5-pure-format` parses and encodes atomic, compound, enumeration,
   variable-length, array, and complex descriptions with retained versions at every node and
@@ -54,8 +56,24 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Fixed
 
+- Fixed `Dataset::fill_time` and related reads accepting trailing bytes after a fill value or
+  filter pipeline stored in the shared-message heap ([#1439](https://github.com/CramBL/hdf5-pure/pull/1439)).
+- Fixed `Group::datasets` and related metadata reads accepting trailing bytes inside a fractal
+  heap header's encoded filter pipeline ([#1439](https://github.com/CramBL/hdf5-pure/pull/1439)).
 - Fixed `mat::from_file` and related deserialization failing on a file that holds an anonymous
   function, which also made its other variables unreadable ([#1291](https://github.com/CramBL/hdf5-pure/pull/1291)).
+- Fixed `Dataset::shape` and related reads accepting trailing bytes after a dataspace or datatype
+  stored in the shared-message heap ([#1435](https://github.com/CramBL/hdf5-pure/pull/1435)).
+- Fixed `Group::attrs` and related attribute reads accepting nonzero padding between the fields
+  of a version 1 attribute message, bytes after a shared datatype or dataspace reference, and
+  bytes after a dense attribute or an attribute stored in the shared-message heap ([#1435](https://github.com/CramBL/hdf5-pure/pull/1435)).
+- Fixed `File::dataset` and related metadata reads on a file held in memory reporting a
+  truncated object header, or a header past the end of the file, with a different error than
+  on a streaming file ([#1434](https://github.com/CramBL/hdf5-pure/pull/1434)).
+- Fixed `File::dataset` and related reads ignoring a partial message prefix at the end of the
+  first chunk of a version 1 object header before its declared message count is reached ([#1434](https://github.com/CramBL/hdf5-pure/pull/1434)).
+- Fixed `Dataset::append` ignoring a damaged checksum in the first chunk or a continuation
+  block of an object header when the `checksum` feature is enabled ([#1434](https://github.com/CramBL/hdf5-pure/pull/1434)).
 - Fixed `Dataset::append` replacing a version 1 dataspace with version 2 and dropping trailing
   record bytes when relocating a chunked dataset ([#1432](https://github.com/CramBL/hdf5-pure/pull/1432)).
 - Fixed `Dataset::shape` and related reads accepting a rank inconsistent with the dataspace

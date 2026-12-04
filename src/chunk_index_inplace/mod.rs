@@ -19,8 +19,8 @@ use hdf5_pure_format::__private::ChunkIndexFields;
 use hdf5_pure_format::__private::ChunkRecord;
 use hdf5_pure_format::__private::ChunkedGeometry;
 use hdf5_pure_format::__private::DataBlockGeometry;
+use hdf5_pure_format::__private::DataLayoutInspection;
 use hdf5_pure_format::__private::DataspaceRecord;
-use hdf5_pure_format::__private::DecodedDatatype;
 use hdf5_pure_format::__private::EA_CLIENT_ID_UNFILTERED;
 use hdf5_pure_format::__private::ExtensibleArray;
 use hdf5_pure_format::__private::ExtensibleArrayBitGeometry;
@@ -33,13 +33,15 @@ use hdf5_pure_format::__private::ExtensibleArrayStats;
 use hdf5_pure_format::__private::FixedArrayHeader;
 use hdf5_pure_format::__private::FixedArrayPlan;
 use hdf5_pure_format::__private::IndexSlots;
-use hdf5_pure_format::__private::MessageRecord;
 use hdf5_pure_format::__private::MessageRecordLayout;
 use hdf5_pure_format::__private::OBJECT_HEADER_PREFIX_MAX_LEN;
+use hdf5_pure_format::__private::ObjectHeaderChunkFrame;
 use hdf5_pure_format::__private::ObjectHeaderContinuation;
-use hdf5_pure_format::__private::ObjectHeaderPrefix;
+use hdf5_pure_format::__private::ObjectHeaderRootChunk;
 use hdf5_pure_format::__private::PageElementCount;
+use hdf5_pure_format::__private::ParsedObjectHeaderPrefix;
 use hdf5_pure_format::__private::SuperBlockGeometry;
+use hdf5_pure_format::__private::read;
 use hdf5_pure_space::__private::{AllocationClass, Extent, FreeClass};
 
 #[cfg(test)]
@@ -750,8 +752,18 @@ impl Located {
         }
 
         // Read the rank-one current and maximum extents before selecting the index writer.
-        let ds_bytes = file.read_metadata_at(dataspace_msg.data_off, dataspace_msg.size)?;
-        let record = DataspaceRecord::parse(&ds_bytes, widths.lengths)?;
+        let prefix_len = walk.layout.prefix_len();
+        let record_off = dataspace_msg
+            .data_off
+            .checked_sub(prefix_len.to_u64())
+            .ok_or_else(|| {
+                FormatError::Internal("a walked body starts inside its prefix".into())
+            })?;
+        let ds_bytes = file.read_metadata_at(record_off, prefix_len + dataspace_msg.size)?;
+        let ds_record = walk.layout.next_message(&ds_bytes, 0)?.ok_or_else(|| {
+            FormatError::Internal("a walked dataspace record reads as empty".into())
+        })?;
+        let record = DataspaceRecord::decode(ds_record.body_with_origin(), widths.lengths)?;
         let dimension_fields = record.dimension_fields();
         let dataspace = record.into_shape();
         if dataspace.dimensions().len() != 1 {
@@ -765,7 +777,10 @@ impl Located {
         metadata::require_range(file, dimension.chunk)?;
 
         let layout_bytes = file.read_metadata_at(layout_msg.data_off, layout_msg.size)?;
-        let (layout, fields) = DataLayout::parse_with_index_fields(&layout_bytes, widths)?;
+        let (layout, fields) = match DataLayout::inspect_prefix(&layout_bytes, widths)? {
+            DataLayoutInspection::Complete(parsed) => parsed.into_value().into_parts(),
+            DataLayoutInspection::VirtualHeader(_) => (DataLayout::Virtual, None),
+        };
         match &fields {
             Some(ChunkIndexFields::SingleChunk(_) | ChunkIndexFields::FixedArray { .. }) => {}
             Some(ChunkIndexFields::ExtensibleArray(_)) => {
@@ -782,7 +797,7 @@ impl Located {
             }
         }
         let dt_bytes = file.read_metadata_at(datatype_msg.data_off, datatype_msg.size)?;
-        let decoded = DecodedDatatype::from_record(&dt_bytes)?;
+        let decoded = read::Datatype::from_record(&dt_bytes)?;
         crate::file_writer::require_reference_width(widths, decoded.datatype())?;
         let element_size = decoded.element_size_at(widths.offsets)?;
         let datatype = decoded.into_datatype();
@@ -1375,7 +1390,7 @@ impl Located {
 
         let block = self
             .block_writer()?
-            .prepare_secondary_block(sblk_j.narrow()?, None, None)?;
+            .secondary_block(sblk_j.narrow()?, None, None)?;
         bytes::resize_buffer(block_bytes, block.encoded_size())?;
         let written = block.write_into(block_bytes)?;
         let allocation = file.allocate(&block_bytes[..written], AllocationClass::Metadata)?;
@@ -1405,7 +1420,7 @@ impl Located {
     ///
     /// # Errors
     ///
-    /// Propagates block preparation errors from [`ExtensibleArrayBlockWriter::prepare_data_block`],
+    /// Propagates block construction errors from [`ExtensibleArrayBlockWriter::data_block`],
     /// buffer and encoding errors, and errors from [`Store::allocate`].
     fn alloc_undef_data_block<F: Store>(
         &self,
@@ -1414,9 +1429,7 @@ impl Located {
         block_bytes: &mut Vec<u8>,
     ) -> Result<ProvisionalAllocation, Error> {
         let slots = IndexSlots::dense(&[]);
-        let block = self
-            .block_writer()?
-            .prepare_data_block(block_offset_rel, &slots)?;
+        let block = self.block_writer()?.data_block(block_offset_rel, &slots)?;
         bytes::resize_buffer(block_bytes, block.encoded_size())?;
         let written = block.write_into(block_bytes)?;
         file.allocate(&block_bytes[..written], AllocationClass::Metadata)
@@ -2307,7 +2320,7 @@ pub(crate) fn plan_initial_ea_append(
     let stats = IndexPlanningGeometry {
         geom: &geometry,
         idx_blk_elmts: u64::from(index.creation.inline_elements()),
-        ea_elem_size: encoding.elem_size,
+        ea_elem_size: encoding.element_size(),
         ea_bits: index.creation.bit_geometry(),
         offset_width: widths.offsets,
     }
@@ -2883,6 +2896,8 @@ struct WalkedMessage {
 }
 
 struct Walk {
+    /// The record layout from the header's flags.
+    layout: MessageRecordLayout,
     messages: Vec<WalkedMessage>,
 }
 
@@ -2892,17 +2907,20 @@ struct Walk {
 ///
 /// The walk works over a store with no whole-file mirror. It reads the first
 /// [`OBJECT_HEADER_PREFIX_MAX_LEN`] bytes of the header, or fewer where the file
-/// ends sooner, then the message region of chunk 0, then one window per
-/// continuation block.
+/// ends sooner, then chunk 0 from its signature to its checksum, then one
+/// window per continuation block. It verifies the checksum of every chunk
+/// where the `checksum` feature is enabled.
 ///
 /// # Errors
 ///
 /// Returns [`Error::Format`] if the header ends inside its prefix or does not
 /// begin with its signature, if the version is not 2, if a continuation block
-/// lacks its signature or is too short for it and its checksum, if a chunk runs
-/// past the end of `source`, if the body of a message record runs past the end
-/// of its chunk, if a continuation message ends inside its fields or stores the
-/// undefined address, or if the header has more than 255 continuation blocks.
+/// lacks its signature or is too short for it and its checksum, if the
+/// `checksum` feature is enabled and the checksum of a chunk does not match
+/// its bytes, if a chunk runs past the end of `source`, if the body
+/// of a message record runs past the end of its chunk, if a continuation
+/// message ends inside its fields or stores the undefined address, or if the
+/// header has more than 255 continuation blocks.
 fn walk_v2_object_header<S: Source + ?Sized>(
     source: &S,
     offset: PhysicalAddress,
@@ -2915,18 +2933,15 @@ fn walk_v2_object_header<S: Source + ?Sized>(
         .min(OBJECT_HEADER_PREFIX_MAX_LEN.to_u64())
         .to_usize()?;
     let head = source.read_metadata_at(offset, head_len)?;
-    let prefix = ObjectHeaderPrefix::parse(&head)?;
-    let chunk0_msg_start = offset + prefix.len.to_u64();
-    let chunk0 = source.read_metadata_at(chunk0_msg_start, prefix.chunk0_size.to_usize()?)?;
-    let layout = prefix.prefix.layout;
+    let chunk0_len = ParsedObjectHeaderPrefix::parse_prefix(&head)?.chunk0_len()?;
+    let chunk0 = source.read_metadata_at(offset, chunk0_len)?;
+    let (root, _) = ObjectHeaderRootChunk::parse_prefix(&chunk0)?;
+    let layout = root.prefix().prefix().layout;
     let mut messages = Vec::new();
     let mut continuations: Vec<(u64, usize)> = Vec::new();
     walk_messages(
-        &chunk0,
-        chunk0_msg_start,
+        root.frame(),
         offset,
-        chunk0_msg_start + chunk0.len().to_u64(),
-        layout,
         widths,
         &mut messages,
         &mut continuations,
@@ -2939,80 +2954,58 @@ fn walk_v2_object_header<S: Source + ?Sized>(
             return Err(Error::Format(FormatError::NestingDepthExceeded));
         }
         let block = source.read_metadata_at(cont_off, cont_len)?;
-        let messages_range = hdf5_pure_format::__private::continuation_block_messages(&block)
-            .map_err(|err| {
-                Error::Format(match err {
-                    FormatError::UnexpectedEof { .. } => FormatError::InvalidObjectHeaderSignature,
-                    err => err,
-                })
-            })?;
-        let region = block.get(messages_range.clone()).ok_or_else(|| {
-            FormatError::Internal("a continuation block's messages lie outside the block".into())
+        let frame = ObjectHeaderChunkFrame::parse_continuation(&block, layout).map_err(|err| {
+            Error::Format(match err {
+                FormatError::UnexpectedEof { .. } => FormatError::InvalidObjectHeaderSignature,
+                err => err,
+            })
         })?;
-        walk_messages(
-            region,
-            cont_off + messages_range.start.to_u64(),
-            cont_off,
-            cont_off + messages_range.end.to_u64(),
-            layout,
-            widths,
-            &mut messages,
-            &mut continuations,
-        )?;
+        walk_messages(frame, cont_off, widths, &mut messages, &mut continuations)?;
     }
 
-    Ok(Walk { messages })
+    Ok(Walk { layout, messages })
 }
 
 /// Appends each message of one object header chunk to `messages`, except a
 /// continuation message, whose block location it appends to `continuations`.
 ///
-/// `chunk` holds the message region of the chunk, whose records are in
-/// `layout`, and `base` is the absolute file offset of `chunk[0]`, so recorded
-/// message offsets are absolute.
+/// `chunk_start` is the absolute file offset of the first byte of `frame`, so
+/// recorded message offsets are absolute.
 ///
 /// # Errors
 ///
 /// Returns [`Error::Format`] if the body of a record runs past the end of
-/// `chunk`, or if a continuation message ends inside its fields or stores the
+/// `frame`, or if a continuation message ends inside its fields or stores the
 /// undefined address.
-#[allow(clippy::too_many_arguments)]
 fn walk_messages(
-    chunk: &[u8],
-    base: u64,
+    frame: ObjectHeaderChunkFrame<'_>,
     chunk_start: u64,
-    chunk_msg_end: u64,
-    layout: MessageRecordLayout,
     widths: FormatWidths,
     messages: &mut Vec<WalkedMessage>,
     continuations: &mut Vec<(u64, usize)>,
 ) -> Result<(), Error> {
-    let mut msg_start = 0;
-    while let Some(record) = layout.next_message(chunk, msg_start)? {
-        let MessageRecord {
-            msg_type,
-            flags,
-            body,
-            body_range,
-            ..
-        } = record;
-        if msg_type == MessageType::OBJECT_HEADER_CONTINUATION {
-            let continuation = ObjectHeaderContinuation::parse_with_widths(body, widths)?;
+    let chunk_msg_end = chunk_start + frame.records_range().end.to_u64();
+    for entry in frame.records() {
+        let Some(record) = entry?.record() else {
+            continue;
+        };
+        if record.msg_type() == MessageType::OBJECT_HEADER_CONTINUATION {
+            let continuation =
+                ObjectHeaderContinuation::decode(record.body_with_origin(), widths)?.into_value();
             continuations.push((
                 continuation.address().get(),
                 continuation.length().to_usize()?,
             ));
         } else {
             messages.push(WalkedMessage {
-                msg_type,
-                flags,
-                data_off: base + body_range.start.to_u64(),
-                size: body.len(),
+                msg_type: record.msg_type(),
+                flags: record.flags(),
+                data_off: chunk_start + record.body_range().start.to_u64(),
+                size: record.body().len(),
                 chunk_start,
                 chunk_msg_end,
             });
         }
-        msg_start = body_range.end;
     }
     Ok(())
 }
@@ -3040,6 +3033,7 @@ mod tests {
     use hdf5_pure_core::__private::FileRange;
     use hdf5_pure_core::__private::FileRegion;
     use hdf5_pure_core::PhysicalAddress;
+    use hdf5_pure_format::__private::DecodeFrame;
     use hdf5_pure_format::__private::LAYOUT_PROPERTIES_OFFSET;
     use hdf5_pure_format::__private::LayoutVersion;
     use rstest::rstest;
@@ -3910,7 +3904,8 @@ mod tests {
         bytes.resize(ExtensibleArrayHeader::serialized_size(8, 8), 0);
         let len = bytes.len();
         checksum::stamp_trailing(&mut bytes, 0, len);
-        ExtensibleArrayHeader::parse(&bytes, 0, 8, 8).unwrap()
+        ExtensibleArrayHeader::decode_frame(&bytes, FormatWidths::from_sizes(8, 8).unwrap())
+            .unwrap()
     }
 
     #[rstest]
@@ -4080,8 +4075,9 @@ mod tests {
             self.superblock_patches
                 .set(self.superblock_patches.get() + 1);
             self.superblock.eof_address = self.data.len() as u64;
-            let bytes =
-                hdf5_pure_format::__private::serialize_superblock(&self.superblock).unwrap();
+            let bytes = hdf5_pure_format::__private::write::Superblock::new(&self.superblock)
+                .unwrap()
+                .to_bytes();
             let off = self.sb_sig_off;
             self.data[off..off + bytes.len()].copy_from_slice(&bytes);
             Ok(())
@@ -4356,7 +4352,7 @@ mod tests {
     }
 
     #[test]
-    fn the_header_walk_reads_the_prefix_window_then_the_chunk_0_messages() {
+    fn the_header_walk_reads_the_prefix_window_then_the_whole_chunk_0() {
         let store = WindowProbeStore::open(build_unlimited(4, 1));
         let oh_addr = group_v2::resolve_path_any(
             PhysicalBytes::for_test(
@@ -4375,10 +4371,17 @@ mod tests {
             walk_v2_object_header(&store, PhysicalAddress::new(oh_addr), store.widths).unwrap();
 
         let reads = store.reads.borrow().clone();
-        let [(head_at, head_len), (messages_at, messages_len)] = reads[..] else {
-            panic!("expected the prefix window and the chunk 0 messages, got {reads:?}");
+        let [(head_at, head_len), (chunk_at, chunk_len)] = reads[..] else {
+            panic!("expected the prefix window and chunk 0, got {reads:?}");
         };
         assert_eq!((head_at, head_len), (oh_addr, OBJECT_HEADER_PREFIX_MAX_LEN));
+        assert_eq!(chunk_at, oh_addr);
+        let prefix =
+            ParsedObjectHeaderPrefix::parse_prefix(&store.data[oh_addr.to_usize().unwrap()..])
+                .unwrap();
+        assert_eq!(chunk_len, prefix.chunk0_len().unwrap());
+        let messages_at = oh_addr + prefix.consumed().to_u64();
+        let messages_end = oh_addr + chunk_len.to_u64() - test_util::checksum::CHECKSUM.to_u64();
         let record_prefix = MessageRecordLayout::PLAIN.prefix_len().to_u64();
         assert_eq!(
             walk.messages
@@ -4391,7 +4394,7 @@ mod tests {
                 MessageType::FILL_VALUE,
                 MessageType::DATA_LAYOUT,
             ]
-            .map(|msg_type| (msg_type, messages_at + messages_len.to_u64()))
+            .map(|msg_type| (msg_type, messages_end))
         );
         assert_eq!(walk.messages[0].data_off, messages_at + record_prefix);
     }
@@ -4405,6 +4408,10 @@ mod tests {
     #[case::a_continuation_to_the_undefined_address(continuation_message_to_the_undefined_address())]
     #[case::a_short_continuation_block(continuation_block_shorter_than_its_signature_and_checksum())]
     #[case::a_continuation_block_without_its_signature(continuation_block_without_its_signature())]
+    #[cfg_attr(
+        feature = "checksum",
+        case::a_chunk_0_with_a_damaged_checksum(chunk_0_with_a_damaged_checksum())
+    )]
     fn a_damaged_header_fails_the_walk(#[case] (bytes, expected): (Vec<u8>, FormatError)) {
         let Err(err) = walk_v2_object_header(
             &BytesSource::new(&bytes),
@@ -4423,6 +4430,16 @@ mod tests {
         let mut header = one_message_header().build();
         header[4] = 1;
         (header, FormatError::InvalidObjectHeaderVersion(1))
+    }
+
+    #[cfg(feature = "checksum")]
+    fn chunk_0_with_a_damaged_checksum() -> (Vec<u8>, FormatError) {
+        let mut header = one_message_header().build();
+        let checksum_at = header.len() - test_util::checksum::CHECKSUM;
+        let computed = test_util::checksum::lookup3(&header[..checksum_at]);
+        header[checksum_at] ^= 0x5A;
+        let expected = u32::from_le_bytes(header[checksum_at..].try_into().unwrap());
+        (header, FormatError::ChecksumMismatch { expected, computed })
     }
 
     fn header_cut_inside_its_prefix() -> (Vec<u8>, FormatError) {
@@ -4445,7 +4462,7 @@ mod tests {
         (
             header,
             FormatError::UnexpectedSourceEof {
-                expected: 14 + (1 << 31),
+                expected: 14 + (1 << 31) + test_util::checksum::CHECKSUM.to_u64(),
                 available: available.to_u64(),
             },
         )
@@ -4454,11 +4471,14 @@ mod tests {
     fn record_past_the_end_of_chunk_0() -> (Vec<u8>, FormatError) {
         let mut header = one_message_header().build();
         header[8] = 0xFF;
+        let len = header.len();
+        test_util::checksum::restamp(&mut header, 0, len);
+        let prefix = 7;
         (
             header,
             FormatError::UnexpectedEof {
-                expected: 4 + 0xFF,
-                available: 8,
+                expected: prefix + 4 + 0xFF,
+                available: prefix + 8,
             },
         )
     }
@@ -4500,6 +4520,38 @@ mod tests {
             image_with_continuation_block(&[v2_bytes::SIGNATURE.as_slice(), &[0; 4]].concat()),
             FormatError::InvalidObjectHeaderSignature,
         )
+    }
+
+    #[cfg(feature = "checksum")]
+    #[test]
+    fn a_continuation_block_with_a_damaged_checksum_fails_the_walk() {
+        let mut block = v2_bytes::continuation_chunk(
+            &[Message::new(RecordType::DATASPACE, &[1, 2, 3, 4])],
+            v2_bytes::HeaderFlags::default(),
+        );
+        let checksum_at = block.len() - test_util::checksum::CHECKSUM;
+        let computed = test_util::checksum::lookup3(&block[..checksum_at]);
+        block[checksum_at] ^= 0x5A;
+        let stored = u32::from_le_bytes(block[checksum_at..].try_into().unwrap());
+        let bytes = image_with_continuation_block(&block);
+
+        let Err(err) = walk_v2_object_header(
+            &BytesSource::new(&bytes),
+            PhysicalAddress::new(0),
+            crate::file_writer::WIDTHS,
+        ) else {
+            panic!("expected the walk to fail with a checksum mismatch");
+        };
+        let Error::Format(format_error) = err else {
+            panic!("expected a format error, got {err:?}");
+        };
+        assert_eq!(
+            format_error,
+            FormatError::ChecksumMismatch {
+                expected: stored,
+                computed,
+            }
+        );
     }
 
     fn one_message_header() -> v2_bytes::Header {

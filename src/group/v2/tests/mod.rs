@@ -1,7 +1,9 @@
 use hdf5_pure_core::__private::ByteLength;
-use hdf5_pure_format::__private::DecodedDatatype;
+use hdf5_pure_format::__private::DecodeFrame;
 use hdf5_pure_format::__private::LinkCreationOrderIndex;
 use hdf5_pure_format::__private::ObjectHeaderPrefix;
+use hdf5_pure_format::__private::ObjectHeaderVersion;
+use hdf5_pure_format::__private::read;
 
 use ::test_util;
 use test_util::btree::v2 as btree_v2;
@@ -22,6 +24,7 @@ use crate::reader::OpenedSource;
 use crate::source;
 use crate::source::BytesSource;
 use crate::source::PhysicalBytes;
+use crate::width::LengthWidth;
 #[cfg(feature = "std")]
 use crate::writer::FileBuilder;
 
@@ -81,7 +84,7 @@ fn indexed_hash_collisions_compare_names_before_link_targets(#[case] present: bo
         })
         .collect();
     let node = btree_v2::leaf(BTREE_V2_LINK_NAME, &records);
-    let header = BTreeV2Header::parse(
+    let header = BTreeV2Header::decode_frame(
         &btree_v2::Header::new(
             BTREE_V2_LINK_NAME,
             5,
@@ -89,9 +92,10 @@ fn indexed_hash_collisions_compare_names_before_link_targets(#[case] present: bo
             u16::try_from(records.len()).unwrap(),
         )
         .build(Widths::EIGHT),
-        0,
-        8,
-        8,
+        FormatWidths {
+            offsets: OffsetWidth::Eight,
+            lengths: LengthWidth::Eight,
+        },
     )
     .unwrap();
     let index = BTreeV2LinkNameIndex::new(&header, OffsetWidth::Eight, 1).unwrap();
@@ -384,11 +388,14 @@ fn extract_dataset(
         .find(|m| m.msg_type == MessageType::DATA_LAYOUT)
         .unwrap()
         .data;
-    let dt = DecodedDatatype::from_record(dt_data)
+    let dt = read::Datatype::from_record(dt_data)
         .unwrap()
         .into_datatype();
     let ds = Dataspace::from_record(ds_data, widths.lengths).unwrap();
-    let dl = DataLayout::parse_with_widths(dl_data, widths).unwrap();
+    let dl = DataLayout::decode_prefix(dl_data, widths)
+        .unwrap()
+        .into_value()
+        .into_layout();
     (dt, ds, dl)
 }
 
@@ -406,7 +413,7 @@ fn compact_storage_link_messages() {
     };
 
     let oh = ObjectHeader {
-        version: 2,
+        version: ObjectHeaderVersion::Two,
         prefix: Some(ObjectHeaderPrefix::PLAIN),
         messages: vec![
             crate::object_header::HeaderMessage {
@@ -458,7 +465,7 @@ fn compact_storage_link_messages() {
 /// Builds a version 2 header from filtered messages.
 fn header_of(messages: Vec<(MessageType, Vec<u8>)>) -> ObjectHeader {
     ObjectHeader {
-        version: 2,
+        version: ObjectHeaderVersion::Two,
         prefix: Some(ObjectHeaderPrefix::PLAIN),
         messages: messages
             .into_iter()

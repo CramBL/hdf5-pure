@@ -5,6 +5,7 @@ use alloc::vec::Vec;
 use super::frame::FractalHeapIdType;
 use crate::address::StoredAddress;
 use crate::bytes;
+use crate::codec::{Encode, Sealed};
 use crate::error::FormatError;
 use crate::fractal_heap::location::{self, FilteredHugeObjectLocation, HugeObjectLocationEncoding};
 use crate::fractal_heap::{FractalHeapFiltering, FractalHeapHeader};
@@ -68,6 +69,169 @@ impl HugeIndirectKey {
     }
 }
 
+/// A checked version 0 unfiltered huge fractal-heap ID encoding.
+///
+/// An indirect ID stores a little-endian numeric key for the huge-object B-tree after the
+/// version-and-type prefix byte. A direct ID stores the object's address and length at the
+/// file's widths. Both forms fill any remaining bytes of the ID slot with zeros.
+///
+/// The ID layouts are defined in "Fractal Heap" of the [format specification, version 4.0][spec].
+///
+/// [spec]: https://support.hdfgroup.org/documentation/hdf5/latest/_f_m_t4.html#subsec_fmt4_infra_fractalheap
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct HugeHeapIdEncoding {
+    encoded_len: usize,
+    payload: HugeHeapIdPayload,
+}
+
+impl HugeHeapIdEncoding {
+    /// Prepares an indirect huge-object heap ID storing the B-tree key `huge_id`.
+    ///
+    /// An unfiltered heap uses indirect IDs when an address and length at `widths` exceed the
+    /// space after the prefix byte. The key occupies the smaller of the payload length and eight
+    /// bytes. `H5HF__huge_init` applies this rule in `H5HFhuge.c` (HDF5 2.2.0).
+    ///
+    /// # Errors
+    ///
+    /// Returns [`FormatError::UnsupportedFilteredHeapObject`] if `header` filters its objects,
+    /// [`FormatError::InvalidFractalHeapGeometry`] if the ID has no payload bytes after its
+    /// prefix, [`FormatError::LengthTooLarge`] if `huge_id` exceeds `widths.lengths`, or
+    /// [`FormatError::Internal`] if the heap uses direct huge IDs, its declared ID width is zero,
+    /// or `huge_id` does not fit the ID payload.
+    pub fn indirect(
+        header: &FractalHeapHeader,
+        widths: FormatWidths,
+        huge_id: u64,
+    ) -> Result<Self, FormatError> {
+        if header.filtering.is_filtered() {
+            return Err(FormatError::UnsupportedFilteredHeapObject);
+        }
+        if header.huge_ids_direct_with_widths(widths) {
+            return Err(FormatError::Internal(
+                "a key was encoded into a heap ID that holds its object's address".into(),
+            ));
+        }
+        let encoded_len = usize::from(header.heap_id_length);
+        let payload_len = encoded_len
+            .checked_sub(HEAP_ID_PREFIX_BYTES)
+            .ok_or_else(|| {
+                FormatError::Internal("a heap ID was encoded for a heap whose IDs are empty".into())
+            })?;
+        if payload_len == 0 {
+            return Err(FormatError::InvalidFractalHeapGeometry);
+        }
+        bytes::require_length(huge_id, widths.lengths)?;
+        let key_bytes = payload_len.min(size_of::<u64>());
+        if key_bytes < size_of::<u64>() && (huge_id >> (key_bytes * 8)) != 0 {
+            return Err(FormatError::Internal(format!(
+                "a huge object key does not fit a {}-byte heap ID",
+                header.heap_id_length
+            )));
+        }
+        Ok(Self {
+            encoded_len,
+            payload: HugeHeapIdPayload::Indirect {
+                key: huge_id,
+                key_bytes,
+            },
+        })
+    }
+
+    /// Prepares a direct huge-object heap ID storing `address` and `length` at `widths`.
+    ///
+    /// An unfiltered heap uses direct IDs when an address and length at `widths` fit after the
+    /// prefix byte.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`FormatError::UnsupportedFilteredHeapObject`] if `header` filters its objects,
+    /// [`FormatError::Internal`] if the heap uses indirect huge IDs,
+    /// [`FormatError::AddressTooLarge`] if `address` exceeds `widths.offsets`,
+    /// [`FormatError::DefinedAddressIsUndefined`] if `address` is the undefined address at
+    /// `widths.offsets`, [`FormatError::LengthTooLarge`] if `length` exceeds `widths.lengths`,
+    /// [`FormatError::InvalidFractalHeapGeometry`] if `length` is zero, or
+    /// [`FormatError::OffsetOverflow`] if the object's end exceeds [`u64::MAX`].
+    pub fn direct(
+        header: &FractalHeapHeader,
+        widths: FormatWidths,
+        address: StoredAddress,
+        length: u64,
+    ) -> Result<Self, FormatError> {
+        if header.filtering.is_filtered() {
+            return Err(FormatError::UnsupportedFilteredHeapObject);
+        }
+        if !header.huge_ids_direct_with_widths(widths) {
+            return Err(FormatError::Internal(
+                "an address was encoded into a heap ID that holds a B-tree key".into(),
+            ));
+        }
+        let location = HugeObjectLocationEncoding::new(widths, address, length)?;
+        if length == 0 {
+            return Err(FormatError::InvalidFractalHeapGeometry);
+        }
+        address
+            .get()
+            .checked_add(length)
+            .ok_or(FormatError::OffsetOverflow {
+                offset: address.get(),
+                length,
+            })?;
+        Ok(Self {
+            encoded_len: usize::from(header.heap_id_length),
+            payload: HugeHeapIdPayload::Direct(location),
+        })
+    }
+}
+
+impl Encode for HugeHeapIdEncoding {
+    type Error = bytes::UnexpectedEof;
+
+    /// Returns the heap's declared ID length in bytes.
+    fn encoded_len(&self) -> usize {
+        self.encoded_len
+    }
+
+    /// Writes one complete huge heap ID at the start of `output` and returns its byte count.
+    ///
+    /// Writes zeros after the key or location through the declared ID width and leaves any output
+    /// suffix unchanged.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`bytes::UnexpectedEof`] if `output` is shorter than the declared ID width,
+    /// leaving `output` unchanged.
+    fn encode_into(&self, output: &mut [u8]) -> Result<usize, Self::Error> {
+        let width = self.encoded_len;
+        let available = output.len();
+        let id = output
+            .get_mut(..width)
+            .ok_or_else(|| bytes::UnexpectedEof::new(width, available))?;
+        let (first, rest) = id.split_at_mut(HEAP_ID_PREFIX_BYTES);
+        first[0] = FractalHeapIdType::Huge.first_byte();
+        match self.payload {
+            HugeHeapIdPayload::Direct(location) => {
+                let (body, padding) = rest.split_at_mut(location.encoded_len());
+                location.encode_into(body)?;
+                padding.fill(0);
+            }
+            HugeHeapIdPayload::Indirect { key, key_bytes } => {
+                let (body, padding) = rest.split_at_mut(key_bytes);
+                body.copy_from_slice(&key.to_le_bytes()[..key_bytes]);
+                padding.fill(0);
+            }
+        }
+        Ok(width)
+    }
+}
+
+impl Sealed for HugeHeapIdEncoding {}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+enum HugeHeapIdPayload {
+    Direct(HugeObjectLocationEncoding),
+    Indirect { key: u64, key_bytes: usize },
+}
+
 impl FractalHeapHeader {
     /// Returns the heap ID of the huge object whose key in the huge-object B-tree is `huge_id`.
     ///
@@ -77,26 +241,27 @@ impl FractalHeapHeader {
     /// # Errors
     ///
     /// Returns [`FormatError::UnsupportedFilteredHeapObject`] if the heap filters its objects,
-    /// and [`FormatError::Internal`] if the huge IDs of the heap store an address and a length, or
-    /// if `huge_id` does not fit the ID.
+    /// [`FormatError::InvalidFractalHeapGeometry`] if the ID has no payload bytes after its
+    /// prefix, [`FormatError::LengthTooLarge`] if `huge_id` exceeds `length_width`, or
+    /// [`FormatError::Internal`] if the heap's huge IDs store an address and a length, its
+    /// declared ID width is zero, or `huge_id` does not fit the ID payload.
     pub fn encode_huge_id(
         &self,
         huge_id: u64,
         offset_width: OffsetWidth,
         length_width: LengthWidth,
     ) -> Result<Vec<u8>, FormatError> {
-        if self.filtering.is_filtered() {
-            return Err(FormatError::UnsupportedFilteredHeapObject);
-        }
-        if self.huge_ids_direct_with_widths(FormatWidths {
-            offsets: offset_width,
-            lengths: length_width,
-        }) {
-            return Err(FormatError::Internal(
-                "a key was encoded into a heap ID that holds its object's address".into(),
-            ));
-        }
-        self.encode_id(FractalHeapIdType::Huge, Some(huge_id), "huge object key")
+        let encoding = HugeHeapIdEncoding::indirect(
+            self,
+            FormatWidths {
+                offsets: offset_width,
+                lengths: length_width,
+            },
+            huge_id,
+        )?;
+        let mut id = vec![0; encoding.encoded_len()];
+        encoding.encode_into(&mut id)?;
+        Ok(id)
     }
 
     /// Encodes an unfiltered huge object's address and length directly into its heap ID.
@@ -105,8 +270,10 @@ impl FractalHeapHeader {
     ///
     /// # Errors
     ///
-    /// Returns [`FormatError::UnsupportedFilteredHeapObject`] for a filtered heap, or
-    /// [`FormatError::Internal`] if the ID cannot hold a direct address and length. Propagates
+    /// Returns [`FormatError::UnsupportedFilteredHeapObject`] for a filtered heap,
+    /// [`FormatError::Internal`] if the ID cannot hold a direct address and length,
+    /// [`FormatError::InvalidFractalHeapGeometry`] if `length` is zero, or
+    /// [`FormatError::OffsetOverflow`] if the object's end exceeds [`u64::MAX`]. Propagates
     /// defined-address and length errors from [`HugeObjectLocationEncoding::new`].
     ///
     /// [spec]: https://support.hdfgroup.org/documentation/hdf5/latest/_f_m_t4.html#subsec_fmt4_infra_fractalheap
@@ -116,64 +283,10 @@ impl FractalHeapHeader {
         length: u64,
         widths: FormatWidths,
     ) -> Result<Vec<u8>, FormatError> {
-        if self.filtering.is_filtered() {
-            return Err(FormatError::UnsupportedFilteredHeapObject);
-        }
-        if !self.huge_ids_direct_with_widths(widths) {
-            return Err(FormatError::Internal(
-                "an address was encoded into a heap ID that holds a B-tree key".into(),
-            ));
-        }
-        let mut id = Vec::with_capacity(usize::from(self.heap_id_length));
-        id.push(FractalHeapIdType::Huge.first_byte());
-        HugeObjectLocationEncoding::new(widths, address, length)?.append(&mut id);
-        id.resize(usize::from(self.heap_id_length), 0);
+        let encoding = HugeHeapIdEncoding::direct(self, widths, address, length)?;
+        let mut id = vec![0; encoding.encoded_len()];
+        encoding.encode_into(&mut id)?;
         Ok(id)
-    }
-
-    /// Returns a heap ID of `id_type` whose bytes after the first store `payload` little-endian.
-    ///
-    /// A `payload` of `None` is one too wide for the ID, and the error names it as `what`.
-    fn encode_id(
-        &self,
-        id_type: FractalHeapIdType,
-        payload: Option<u64>,
-        what: &str,
-    ) -> Result<Vec<u8>, FormatError> {
-        let mut id = vec![0; usize::from(self.heap_id_length)];
-        let Some((first, rest)) = id.split_first_mut() else {
-            return Err(FormatError::Internal(
-                "a heap ID was encoded for a heap whose IDs are empty".into(),
-            ));
-        };
-        let too_wide = || {
-            FormatError::Internal(format!(
-                "a {what} does not fit a {}-byte heap ID",
-                self.heap_id_length
-            ))
-        };
-        let payload = payload.ok_or_else(too_wide)?.to_le_bytes();
-        let (low, high) = payload.split_at(rest.len().min(payload.len()));
-        if high.iter().any(|&byte| byte != 0) {
-            return Err(too_wide());
-        }
-        *first = id_type.first_byte();
-        for (byte, &value) in rest.iter_mut().zip(low) {
-            *byte = value;
-        }
-        Ok(id)
-    }
-
-    /// Returns `true` if a huge object ID has room for the object's location after its prefix.
-    ///
-    /// An unfiltered location requires an address and a length. A filtered location also
-    /// includes a four-byte filter mask and the decoded length. Returns `false` if the
-    /// location does not fit or either field width is unsupported.
-    pub fn huge_ids_direct(&self, offset_size: u8, length_size: u8) -> bool {
-        let Ok(widths) = FormatWidths::from_sizes(offset_size, length_size) else {
-            return false;
-        };
-        self.huge_ids_direct_with_widths(widths)
     }
 
     /// Returns whether huge heap IDs store object addresses and lengths at `widths`.

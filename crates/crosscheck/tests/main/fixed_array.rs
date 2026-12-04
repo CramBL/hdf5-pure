@@ -219,7 +219,9 @@ fn native_reads_independently_placed_complete_fixed_array_blocks(
         assert_eq!(u64::try_from(bytes.len()).unwrap(), range.length());
         image[start..usize::try_from(range.end().get()).unwrap()].copy_from_slice(&bytes);
     }
-    let superblock = format::serialize_superblock(&superblock).unwrap();
+    let superblock = format::write::Superblock::new(&superblock)
+        .unwrap()
+        .to_bytes();
     let start = usize::try_from(userblock).unwrap();
     image[start..start + superblock.len()].copy_from_slice(&superblock);
     fs::write(&path, &image).unwrap();

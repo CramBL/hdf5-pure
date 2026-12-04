@@ -1,6 +1,6 @@
 use std::path::Path;
 
-use hdf5_pure_format::__private::ExtensibleArrayHeader;
+use hdf5_pure_format::__private::{ExtensibleArrayHeader, FormatWidths};
 use rstest::rstest;
 
 use crate::{
@@ -157,7 +157,7 @@ fn interrupted_append_can_be_reopened_with_different_values(
         panic!("expected one Extensible Array header");
     };
     let max_index = |bytes: &[u8]| {
-        ExtensibleArrayHeader::parse(bytes, header, 8, 8)
+        ExtensibleArrayHeader::parse_at(bytes, header, FormatWidths::from_sizes(8, 8).unwrap())
             .unwrap()
             .stored_statistics()
             .max_idx_set

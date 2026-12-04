@@ -4,8 +4,11 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::ops::Range;
 
 use hdf5_pure_core::__private::NonZeroByteLength;
+use hdf5_pure_format::__private::AttributeInspection;
+use hdf5_pure_format::__private::write::HeaderMessage;
+use hdf5_pure_format::__private::{AttributeContext, BorrowedBody, DecodePrefix};
 use hdf5_pure_format::__private::{
-    DenseAttrBlockKind, DenseAttrFixup, DenseAttrPlan, MessageRecordLayout, PreparedDenseAttrs,
+    DenseAttrBlockKind, DenseAttrFixup, DenseAttrPlan, MessageRecordLayout, write,
 };
 use hdf5_pure_space::__private::{AllocationClass, ReservationRequest};
 
@@ -337,19 +340,18 @@ impl AttributePredecessors {
         let mut predecessors = Self::default();
         let mut position = 0;
         while let Ok(Some(record)) = region.layout().next_message(region, position) {
-            if record.msg_type == MessageType::ATTRIBUTE
-                && !record.flags.is_shared()
-                && let Ok(name) = AttributeMessage::parse_name(record.body)
-                && names.contains(name.as_str())
-                && let Ok(attribute) = AttributeMessage::parse_resolving_with_widths(
-                    record.body,
-                    region.widths(),
-                    &resolver,
+            if record.msg_type() == MessageType::ATTRIBUTE
+                && !record.flags().is_shared()
+                && let Ok(name) = AttributeMessage::parse_name(record.body())
+                && names.contains(name.value().as_str())
+                && let Ok(attribute) = crate::attribute::decode_attribute(
+                    record.body_with_origin(),
+                    AttributeContext::new(region.widths(), &resolver),
                 )
             {
                 predecessors.push(attribute);
             }
-            position = record.body_range.end;
+            position = record.body_range().end;
         }
         predecessors
     }
@@ -418,7 +420,7 @@ impl Default for EditedAttrs {
 pub(super) struct DenseAttrSet {
     attrs: Vec<AttributeMessage>,
     /// Prepared storage, absent for the default empty set.
-    prepared: Option<PreparedDenseAttrs>,
+    prepared: Option<write::DenseAttrs>,
 }
 
 impl DenseAttrSet {
@@ -426,7 +428,7 @@ impl DenseAttrSet {
     ///
     /// # Errors
     ///
-    /// Returns the encoding, metadata, and update errors of [`PreparedDenseAttrs::with_widths`].
+    /// Returns the encoding, metadata, and update errors of [`write::DenseAttrs::with_widths`].
     pub(super) fn new(
         widths: FormatWidths,
         attrs: Vec<AttributeMessage>,
@@ -434,7 +436,7 @@ impl DenseAttrSet {
         fixups: impl IntoIterator<Item = DenseAttrFixup>,
     ) -> Result<Self, FormatError> {
         Ok(Self {
-            prepared: Some(PreparedDenseAttrs::with_widths(
+            prepared: Some(write::DenseAttrs::with_widths(
                 widths, &attrs, creation, fixups,
             )?),
             attrs,
@@ -573,7 +575,10 @@ pub(super) fn plan_attr_ops_with_target(
                     attribute,
                     collections,
                 } = prepare_attribute_value(region.widths(), name, value, target)?;
-                let attribute = SlotAttribute::Prepared(attribute);
+                let attribute = SlotAttribute::Prepared {
+                    attribute,
+                    collections,
+                };
                 match set.get_mut(name) {
                     // Preserve the existing creation index on replacement.
                     Some(slot) => {
@@ -581,7 +586,6 @@ pub(super) fn plan_attr_ops_with_target(
                         if first_edit {
                             predecessors.push(original.into_message());
                         }
-                        slot.collections = collections;
                     }
                     None => {
                         let creation_index = tracked.then_some(next_index);
@@ -592,7 +596,6 @@ pub(super) fn plan_attr_ops_with_target(
                             name.clone(),
                             AttributeSlot {
                                 attribute,
-                                collections,
                                 creation_index,
                             },
                         );
@@ -673,7 +676,7 @@ fn prepare_attribute_value(
 ///
 /// # Errors
 ///
-/// Returns the metadata, geometry, and update errors of [`PreparedDenseAttrs::with_widths`].
+/// Returns the metadata, geometry, and update errors of [`write::DenseAttrs::with_widths`].
 /// Propagates record parsing and attribute encoding errors.
 fn prepare_dense_attrs(
     original: &OhRegion,
@@ -688,9 +691,6 @@ fn prepare_dense_attrs(
     let mut indices = Vec::with_capacity(set.len());
     let mut vl = Vec::new();
     for (i, slot) in set.into_values().enumerate() {
-        if let Some(collections) = slot.collections {
-            vl.push((i, collections));
-        }
         // Every tracked slot has a creation index read from storage or assigned during editing.
         // The untracked result omits `indices`.
         debug_assert!(
@@ -698,7 +698,11 @@ fn prepare_dense_attrs(
             "a tracked object's attribute must carry a creation index"
         );
         indices.push(slot.creation_index.unwrap_or_default());
-        attrs.push(slot.attribute.into_message());
+        let (message, collections) = slot.attribute.into_parts();
+        if let Some(collections) = collections {
+            vl.push((i, collections));
+        }
+        attrs.push(message);
     }
     let creation = if tracked {
         DenseAttrCreationOrder::Tracked {
@@ -981,11 +985,12 @@ impl<'a> CompactBatch<'a> {
             }
             if kind == MessageType::ATTRIBUTE_INFO
                 && assigned
-                && let Ok(mut info) = AttributeInfoMessage::parse_with_offset_width(
+                && let Ok(parsed) = AttributeInfoMessage::decode_prefix(
                     &original[body..range.end],
                     original.widths().offsets,
                 )
             {
+                let mut info = parsed.into_value();
                 info.set_max_creation_index(counter);
                 if layout.indexes_creation_order() && !info.indexes_creation_order() {
                     info.set_creation_order_index(AttributeCreationOrderIndex::Undefined)?;
@@ -1014,16 +1019,14 @@ impl<'a> CompactBatch<'a> {
                 )
                 .into());
             };
-            attribute.append_record(
+            let values = attribute.append_record(
                 &mut records,
                 layout,
                 slot.indices.first().copied().unwrap_or(0),
             )?;
             if let Some(collections) = collections {
-                let end = records.len();
-                let start = end - attribute.message.raw_data.len();
                 fixups.push(CompactAttrFixup {
-                    range: start..end,
+                    range: values,
                     collections,
                 });
             }
@@ -1073,8 +1076,10 @@ impl<'a> CompactBatch<'a> {
                     attribute,
                     collections,
                 } => AttributeSlot {
-                    attribute: SlotAttribute::Prepared(*attribute),
-                    collections,
+                    attribute: SlotAttribute::Prepared {
+                        attribute: *attribute,
+                        collections,
+                    },
                     creation_index: slot.indices.first().copied(),
                 },
                 CompactValue::Removed => continue,
@@ -1140,18 +1145,21 @@ enum CompactValue {
     Removed,
 }
 
-/// One attribute, its creation index, and any global heap collections awaiting placement.
+/// One attribute and its creation index.
 struct AttributeSlot {
     attribute: SlotAttribute,
-    /// Global heap collections to place for a new variable-length value.
-    collections: Option<Vec<Vec<u8>>>,
     /// The attribute's creation index, or `None` for an untracked object.
     creation_index: Option<u16>,
 }
 
-/// An attribute with its stored body or its measured compact body length.
+/// An attribute with its stored body, or with its measured compact body length and any global
+/// heap collections awaiting placement.
 enum SlotAttribute {
-    Prepared(MeasuredAttribute),
+    Prepared {
+        attribute: MeasuredAttribute,
+        /// Global heap collections to place for a new variable-length value.
+        collections: Option<Vec<Vec<u8>>>,
+    },
     Stored {
         message: AttributeMessage,
         body: Vec<u8>,
@@ -1161,47 +1169,31 @@ enum SlotAttribute {
 impl SlotAttribute {
     fn message(&self) -> &AttributeMessage {
         match self {
-            Self::Prepared(attribute) => &attribute.message,
+            Self::Prepared { attribute, .. } => &attribute.message,
             Self::Stored { message, .. } => message,
         }
     }
 
     fn encoded_size(&self) -> usize {
         match self {
-            Self::Prepared(attribute) => attribute.encoded_size,
+            Self::Prepared { attribute, .. } => attribute.encoded_size,
             Self::Stored { body, .. } => body.len(),
         }
     }
 
     fn into_message(self) -> AttributeMessage {
-        match self {
-            Self::Prepared(attribute) => attribute.message,
-            Self::Stored { message, .. } => message,
-        }
+        self.into_parts().0
     }
 
-    /// Appends the record, copying a stored body byte for byte.
-    ///
-    /// # Errors
-    ///
-    /// Returns [`FormatError::ObjectHeaderMessageTooLarge`] if the body exceeds the record's
-    /// size field, or [`FormatError::AllocationFailed`] if reserving space for the record fails.
-    fn append_record(
-        &self,
-        records: &mut Vec<u8>,
-        layout: MessageRecordLayout,
-        creation_index: u16,
-    ) -> Result<(), FormatError> {
+    /// Returns the message and, for a prepared attribute, its global heap collections awaiting
+    /// placement.
+    fn into_parts(self) -> (AttributeMessage, Option<Vec<Vec<u8>>>) {
         match self {
-            Self::Prepared(attribute) => attribute.append_record(records, layout, creation_index),
-            Self::Stored { body, .. } => layout
-                .prepare_raw_record(
-                    MessageType::ATTRIBUTE,
-                    MessageFlags::NONE,
-                    creation_index,
-                    body,
-                )?
-                .append_to(records),
+            Self::Prepared {
+                attribute,
+                collections,
+            } => (attribute.message, collections),
+            Self::Stored { message, .. } => (message, None),
         }
     }
 }
@@ -1228,7 +1220,8 @@ impl MeasuredAttribute {
         })
     }
 
-    /// Encodes the attribute directly into an appended object header record.
+    /// Encodes the attribute directly into an appended object header record, and returns the
+    /// range of its element bytes in `records`.
     ///
     /// # Errors
     ///
@@ -1239,19 +1232,22 @@ impl MeasuredAttribute {
         records: &mut Vec<u8>,
         layout: MessageRecordLayout,
         creation_index: u16,
-    ) -> Result<(), FormatError> {
+    ) -> Result<Range<usize>, FormatError> {
         let Self {
             message,
             encoded_size: _,
             widths,
         } = self;
-        layout
-            .prepare_record(
-                MessageFlags::NONE,
-                creation_index,
-                message.prepare(*widths)?,
-            )?
-            .append_to(records)
+        let record = HeaderMessage::new(
+            layout,
+            MessageFlags::NONE,
+            creation_index,
+            message.prepare(*widths)?,
+        )?;
+        let start = records.len();
+        let values = record.value_range();
+        record.append_to(records)?;
+        Ok(start + values.start..start + values.end)
     }
 }
 
@@ -1272,16 +1268,15 @@ fn read_attr_slots(
     let resolver = SourceResolver::new(src, AccessMode::ReadWrite, region.widths(), None);
     let mut stored = Vec::new();
     let mut bodies = Vec::new();
-    let mut visit = |body: &[u8], creation_index| {
+    let mut visit = |body: BorrowedBody<'_>, creation_index| {
         stored.push(StoredAttribute {
-            message: AttributeMessage::parse_resolving_with_widths(
+            message: crate::attribute::decode_attribute(
                 body,
-                region.widths(),
-                &resolver,
+                AttributeContext::new(region.widths(), &resolver),
             )?,
             creation_index,
         });
-        bodies.push(body.to_vec());
+        bodies.push(body.bytes().to_vec());
         Ok(())
     };
     let mut position = 0;
@@ -1291,22 +1286,24 @@ fn read_attr_slots(
         .next_message(region, position)
         .map_err(object_header::record_error)?
     {
-        if let Some(id) = record.msg_type.unknown_id()
-            && record.flags.must_be_understood(AccessMode::ReadWrite)
+        if let Some(id) = record.msg_type().unknown_id()
+            && record.flags().must_be_understood(AccessMode::ReadWrite)
         {
             return Err(FormatError::UnsupportedMessage(id).into());
         }
-        match record.msg_type {
-            MessageType::ATTRIBUTE => visit(record.body, record.creation_index)?,
+        match record.msg_type() {
+            MessageType::ATTRIBUTE => visit(record.body_with_origin(), record.creation_index())?,
             MessageType::ATTRIBUTE_INFO if info.is_none() => {
-                info = Some(AttributeInfoMessage::parse_with_offset_width(
-                    record.body,
-                    region.widths().offsets,
-                )?);
+                info = Some(
+                    record
+                        .body_with_origin()
+                        .decode::<AttributeInfoMessage>(region.widths().offsets)?
+                        .into_value(),
+                );
             }
             _ => {}
         }
-        position = record.body_range.end;
+        position = record.body_range().end;
     }
     if let Some(info) = info
         && let Some(heap) = info.fractal_heap_address()
@@ -1319,7 +1316,7 @@ fn read_attr_slots(
             region.widths(),
             None,
             |_| true,
-            &mut visit,
+            |data, creation_index| visit(BorrowedBody::exact_object(data), creation_index),
         )?;
     }
     let existing = dense_attr_set(region, stored)?;
@@ -1331,7 +1328,6 @@ fn read_attr_slots(
     for (index, (msg, body)) in existing.attrs.into_iter().zip(bodies).enumerate() {
         let slot = AttributeSlot {
             attribute: SlotAttribute::Stored { message: msg, body },
-            collections: None,
             creation_index: existing.creation.index_at(index),
         };
         if let Some(previous) = slots.insert(slot.attribute.message().name.clone(), slot) {
@@ -1346,9 +1342,10 @@ fn read_attr_slots(
 
 /// Prepares inline records and Attribute Info metadata for the complete set.
 ///
-/// Uses the prepared bodies and creation indexes, preserving the header's prefix properties
-/// and unrelated records. Stores undefined heap and index addresses in Attribute Info and
-/// preserves its record metadata. Defers new global heap references until placement.
+/// Encodes each prepared attribute and copies each stored body byte for byte, with its creation
+/// index, preserving the header's prefix properties and unrelated records. Stores undefined heap
+/// and index addresses in Attribute Info and preserves its record metadata. Defers new global
+/// heap references until placement.
 ///
 /// # Errors
 ///
@@ -1387,19 +1384,24 @@ fn prepare_compact_attrs(
         } else {
             0
         };
-        slot.attribute
-            .append_record(&mut records, layout, creation_index)?;
-        if let Some(collections) = slot.collections {
-            let end = records.len();
-            let start = end
-                .checked_sub(slot.attribute.message().raw_data.len())
-                .ok_or_else(|| {
-                    FormatError::Internal("a compact attribute payload exceeds its record".into())
-                })?;
-            fixups.push(CompactAttrFixup {
-                range: start..end,
+        match slot.attribute {
+            SlotAttribute::Prepared {
+                attribute,
                 collections,
-            });
+            } => {
+                let range = attribute.append_record(&mut records, layout, creation_index)?;
+                if let Some(collections) = collections {
+                    fixups.push(CompactAttrFixup { range, collections });
+                }
+            }
+            SlotAttribute::Stored { body, .. } => HeaderMessage::raw(
+                layout,
+                MessageFlags::NONE,
+                creation_index,
+                MessageType::ATTRIBUTE,
+                &body,
+            )?
+            .append_to(&mut records)?,
         }
     }
     let info = AttributeInfoMessage::compact(
@@ -1602,8 +1604,8 @@ fn bump_creation_index(index: u16) -> Result<u16, Error> {
 ///
 /// [spec]: https://support.hdfgroup.org/documentation/hdf5/latest/_f_m_t4.html#subsubsec_fmt4_dataobject_hdr_msg_attrinfo
 pub(crate) fn attribute_info_is_dense(offsets: OffsetWidth, body: &[u8]) -> bool {
-    match crate::attribute_info::AttributeInfoMessage::parse_with_offset_width(body, offsets) {
-        Ok(ai) => ai.fractal_heap_address().is_some(),
+    match crate::attribute_info::AttributeInfoMessage::decode_prefix(body, offsets) {
+        Ok(ai) => ai.value().fractal_heap_address().is_some(),
         Err(_) => true,
     }
 }
@@ -1657,12 +1659,12 @@ pub(super) fn find_attribute_info(
     let mut p = 0;
     while let Some((msg_type, body, body_end)) = region.next_message(p)? {
         if msg_type == MessageType::ATTRIBUTE_INFO
-            && let Ok(info) = AttributeInfoMessage::parse_with_offset_width(
+            && let Ok(parsed) = AttributeInfoMessage::decode_prefix(
                 &region[body..body_end],
                 region.widths().offsets,
             )
         {
-            return Ok(Some((p, body..body_end, info)));
+            return Ok(Some((p, body..body_end, parsed.into_value())));
         }
         p = body_end;
     }
@@ -1733,7 +1735,9 @@ pub(super) fn parse_compact_attr_name(
         return Err(Error::EditUnsupported(SHARED_ATTRIBUTE_MESSAGE));
     }
     // Parse the name without resolving committed datatype or dataspace fields.
-    crate::attribute::AttributeMessage::parse_name(&region[body..body_end]).map_err(Error::Format)
+    crate::attribute::AttributeMessage::parse_name(&region[body..body_end])
+        .map(AttributeInspection::into_value)
+        .map_err(Error::Format)
 }
 
 /// The error text for an Attribute record whose message flags prevent editing.

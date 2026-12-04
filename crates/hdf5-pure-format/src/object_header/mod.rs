@@ -1,15 +1,18 @@
-//! Object header parsing, message retention, and reference count observations for versions 1 and 2.
+//! Object header parsing, message retention, message bodies with their origin, and reference count
+//! observations for versions 1 and 2.
 
+mod body;
 mod context;
 mod filter;
 mod header;
 mod observation;
 mod reference_count;
 mod v1;
-mod v2;
+pub(crate) mod v2;
 
+pub use body::{BodyOrigin, BorrowedBody, OwnedBody, TypedBody};
 pub use filter::MessageFilter;
-pub use header::{HeaderMessage, ObjectHeader};
+pub use header::{HeaderMessage, ObjectHeader, ObjectHeaderVersion};
 pub use observation::ObjectHeaderChunk;
 pub use reference_count::ObjectReferenceCount;
 pub use reference_count::ObjectReferenceCountField;
@@ -22,19 +25,22 @@ pub use reference_count::ObjectReferenceCountUpdateError;
 pub use v2::AttributePhaseChange;
 pub use v2::MessageBody;
 pub use v2::MessageRecord;
+pub use v2::MessageRecordEntry;
 pub use v2::MessageRecordLayout;
+pub use v2::MessageRecords;
 pub use v2::OBJECT_HEADER_PREFIX_MAX_LEN;
 pub use v2::ObjectHeaderAllocation;
 pub use v2::ObjectHeaderAllocationGeometry;
+pub use v2::ObjectHeaderChunkFrame;
 pub use v2::ObjectHeaderContinuation;
+pub use v2::ObjectHeaderGap;
 pub use v2::ObjectHeaderPrefix;
+pub use v2::ObjectHeaderRootChunk;
 pub use v2::ObjectHeaderWriter;
 pub use v2::ObjectTimes;
 pub use v2::ParsedObjectHeaderPrefix;
-pub use v2::PreparedMessageRecord;
-pub use v2::PreparedRecordRef;
 pub use v2::RecordSplice;
-pub use v2::continuation_block_messages;
+pub use v2::ShareableMessageType;
 
 #[cfg(test)]
 mod tests;

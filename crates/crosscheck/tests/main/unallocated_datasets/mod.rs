@@ -11,6 +11,7 @@ use hdf5_pure::MessageType;
 use hdf5_pure_format::__private::AccessMode;
 use hdf5_pure_format::__private::ChunkIndexLayout;
 use hdf5_pure_format::__private::DataLayout;
+use hdf5_pure_format::__private::FormatWidths;
 use hdf5_pure_format::__private::ObjectHeader;
 use libhdf5::Extent;
 use libhdf5::datatype::ByteOrder as CByteOrder;
@@ -220,7 +221,10 @@ pub(super) fn assert_deferred_layout(path: &Path, name: &str) {
         .data;
     assert_eq!(&layout[layout.len() - 8..], &[u8::MAX; 8]);
     assert!(matches!(
-        DataLayout::parse(&layout, 8, 8).unwrap(),
+        DataLayout::decode_prefix(&layout, FormatWidths::from_sizes(8, 8).unwrap())
+            .unwrap()
+            .into_value()
+            .into_layout(),
         DataLayout::Chunked {
             index: ChunkIndexLayout::ExtensibleArray { address: None, .. },
             ..

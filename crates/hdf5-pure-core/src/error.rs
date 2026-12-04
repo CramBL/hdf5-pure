@@ -63,6 +63,18 @@ pub enum FormatError {
         /// The attribute message's serialized size in bytes.
         size: usize,
     },
+    /// An attribute needs a later Attribute message version than the one selected.
+    ///
+    /// Version 1 has no flags to mark a shared datatype or dataspace, and only version 3 stores
+    /// the character set of a non-ASCII name.
+    AttributeVersionTooOld {
+        /// The attribute's name.
+        name: String,
+        /// The selected message version.
+        version: u8,
+        /// The earliest message version that stores the attribute.
+        required: u8,
+    },
     /// Attributes prepared for one dense set have different address or length widths.
     AttributeWidthsMismatch {
         /// The first prepared attribute's address width in bytes.
@@ -607,6 +619,14 @@ pub enum FormatError {
     InvalidAttributeName {
         /// The attribute name.
         name: String,
+    },
+    /// A version 1 attribute message has a nonzero byte in the padding after its name, datatype,
+    /// or dataspace field.
+    InvalidAttributePadding {
+        /// The offset of the byte from the start of the message.
+        offset: usize,
+        /// The nonzero byte.
+        byte: u8,
     },
     /// An object's minimum dense attribute count exceeds its maximum compact count.
     InvalidAttributePhaseChange {
@@ -1542,6 +1562,13 @@ pub enum FormatError {
         /// The inline body's message type.
         message_type: u16,
         /// The complete record flags byte.
+        flags: u8,
+    },
+    /// A record that holds a shared message reference sets the flag that forbids sharing.
+    SharedMessageForbidsSharing {
+        /// The record's message type.
+        message_type: u16,
+        /// The flags the caller passed for the record.
         flags: u8,
     },
     /// A shared message reference identifies an object header without a message
@@ -2846,6 +2873,16 @@ impl fmt::Display for FormatError {
                     "object header at {object_header_address} holds no message of type {message_type:#06x} for a shared reference to it"
                 )
             }
+            Self::SharedMessageForbidsSharing {
+                message_type,
+                flags,
+            } => {
+                write!(
+                    f,
+                    "shared object header message {message_type:#06x} has flags {flags:#04x}, \
+                     which forbid sharing it"
+                )
+            }
             Self::UnresolvedSharedMessage(t) => {
                 write!(
                     f,
@@ -3313,6 +3350,17 @@ impl fmt::Display for FormatError {
                      the attribute message's {field} size field"
                 )
             }
+            Self::AttributeVersionTooOld {
+                name,
+                version,
+                required,
+            } => {
+                write!(
+                    f,
+                    "attribute {name:?} needs attribute message version {required} or later, not \
+                     version {version}"
+                )
+            }
             Self::DenseAttributeBlockCount { expected, actual } => {
                 write!(
                     f,
@@ -3358,6 +3406,12 @@ impl fmt::Display for FormatError {
                 write!(
                     f,
                     "attribute creation index {index} is not below the next index {next}"
+                )
+            }
+            Self::InvalidAttributePadding { offset, byte } => {
+                write!(
+                    f,
+                    "attribute field padding has nonzero byte {byte:#04x} at offset {offset}"
                 )
             }
             Self::InvalidAttributePhaseChange {
