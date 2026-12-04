@@ -4,7 +4,7 @@ use crate::convert::Narrow;
 use crate::error::FormatError;
 use crate::width::{FormatWidths, OffsetWidth};
 
-use super::prepared::{self, FreeSpaceManager};
+use super::manager::{self, FreeSpaceManager};
 
 use super::encode::FreeSpaceManagerEncoding;
 
@@ -82,7 +82,7 @@ impl FreeSpaceManager {
                 allocated,
             });
         }
-        let allocation_len = prepared::slice_len(allocated, lengths)?;
+        let allocation_len = manager::slice_len(allocated, lengths)?;
         Ok(FreeSpaceManagerEncoding::new(Placement {
             plan: self,
             header_address,

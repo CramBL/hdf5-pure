@@ -7,7 +7,7 @@ use crate::error::FormatError;
 use crate::free_space_manager::FreeSection;
 use crate::width::FormatWidths;
 
-use super::prepared::FreeSpaceManager;
+use super::manager::FreeSpaceManager;
 
 /// Serializes the header, for `fshd_addr`, and the section list, for `fsse_addr`, of a file
 /// free-space manager that holds `sections`.
