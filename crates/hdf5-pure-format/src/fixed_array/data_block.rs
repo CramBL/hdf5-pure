@@ -1,3 +1,4 @@
+use core::cmp::Ordering;
 use core::num::NonZeroU8;
 use core::num::NonZeroUsize;
 
@@ -21,7 +22,9 @@ use crate::checksum;
 use crate::chunk_record::ChunkElement;
 use crate::chunk_record::ChunkElementEncoding;
 use crate::chunk_record::ChunkRecord;
+use crate::codec::DecodeFrame;
 use crate::codec::Encode;
+use crate::codec::Sealed;
 use crate::convert::Narrow;
 use crate::error::FormatError;
 use crate::width::OffsetWidth;
@@ -61,22 +64,7 @@ impl FixedArrayDataBlockRef {
         &self,
         region: FileRegion<'a>,
     ) -> Result<FixedArrayDataBlock<'a>, FormatError> {
-        let geometry = self.geometry;
-        let bytes = region.subregion(self.parse_range()?)?.bytes();
-        self.parse_prefix(region)?;
-        checksum::verify_trailing(bytes)?;
-
-        let body = framing::without_checksum(bytes)?
-            .get(data_block_prefix_len(geometry.encoding().offsets()).to_usize()?..)
-            .ok_or_else(|| {
-                FormatError::Internal("a Fixed Array data block ends inside its prefix".into())
-            })?;
-        Ok(match PagedBlock::new(self) {
-            Some(block) => FixedArrayDataBlock::PageBitmap(block.bitmap(body)),
-            None => {
-                FixedArrayDataBlock::Elements(FixedArrayElements::new(body, 0, geometry.encoding()))
-            }
-        })
+        FixedArrayDataBlock::decode_frame(region.subregion(self.parse_range()?)?.bytes(), *self)
     }
 
     /// Returns the range a caller reads for [`parse`](Self::parse).
@@ -86,16 +74,7 @@ impl FixedArrayDataBlockRef {
     /// Returns [`FormatError::InvalidFixedArrayGeometry`] or [`FormatError::OffsetOverflow`] if
     /// the range ends past [`u64::MAX`].
     pub fn parse_range(&self) -> Result<FileRange, FormatError> {
-        let Self {
-            range, geometry, ..
-        } = *self;
-        match geometry.paging() {
-            Some(paging) => FileRange::new(
-                range.start(),
-                paging.pages_offset(geometry.encoding().offsets())?,
-            ),
-            None => Ok(range),
-        }
+        FileRange::new(self.range.start(), self.parse_len()?)
     }
 
     /// Returns the physical range of the whole data block, the pages of a paged one included.
@@ -174,40 +153,7 @@ impl FixedArrayDataBlockRef {
     /// [`FormatError::InvalidFixedArrayBlockOwner`] for a different owner. Propagates range and
     /// address-conversion errors.
     pub fn parse_prefix(&self, region: FileRegion<'_>) -> Result<(), FormatError> {
-        let Self {
-            base,
-            header,
-            geometry,
-            ..
-        } = *self;
-        let mut cursor = bytes::ByteCursor::new(region.subregion(self.prefix_range()?)?.bytes());
-        if cursor.array::<{ DATA_BLOCK_SIGNATURE.len() }>()? != DATA_BLOCK_SIGNATURE {
-            return Err(FormatError::InvalidFixedArraySignature);
-        }
-        let version = cursor.u8()?;
-        if version != VERSION {
-            return Err(FormatError::InvalidFixedArrayVersion(version));
-        }
-        let client_id = cursor.u8()?;
-        let expected_client = geometry.encoding().client().id();
-        if client_id != expected_client {
-            return Err(FormatError::InvalidFixedArrayBlockClient {
-                expected: expected_client,
-                actual: client_id,
-            });
-        }
-        let owner = base.resolve(cursor.address(geometry.encoding().offsets())?)?;
-        if owner != header {
-            return Err(FormatError::InvalidFixedArrayBlockOwner {
-                expected: header.get(),
-                actual: owner.get(),
-            });
-        }
-        Ok(())
-    }
-
-    pub(super) const fn geometry(&self) -> Geometry {
-        self.geometry
+        self.parse_prefix_bytes(region.subregion(self.prefix_range()?)?.bytes())
     }
 
     /// Returns the data-block bytes covered by its checksum, excluding the checksum field.
@@ -268,6 +214,53 @@ impl FixedArrayDataBlockRef {
             Some(block) => block.bitmap_byte(slot),
             None => Ok(None),
         }
+    }
+
+    pub(super) const fn geometry(&self) -> Geometry {
+        self.geometry
+    }
+
+    fn parse_len(&self) -> Result<u64, FormatError> {
+        let Self {
+            range, geometry, ..
+        } = *self;
+        match geometry.paging() {
+            Some(paging) => paging.pages_offset(geometry.encoding().offsets()),
+            None => Ok(range.length()),
+        }
+    }
+
+    fn parse_prefix_bytes(&self, bytes: &[u8]) -> Result<(), FormatError> {
+        let Self {
+            base,
+            header,
+            geometry,
+            ..
+        } = *self;
+        let mut cursor = bytes::ByteCursor::new(bytes);
+        if cursor.array::<{ DATA_BLOCK_SIGNATURE.len() }>()? != DATA_BLOCK_SIGNATURE {
+            return Err(FormatError::InvalidFixedArraySignature);
+        }
+        let version = cursor.u8()?;
+        if version != VERSION {
+            return Err(FormatError::InvalidFixedArrayVersion(version));
+        }
+        let client_id = cursor.u8()?;
+        let expected_client = geometry.encoding().client().id();
+        if client_id != expected_client {
+            return Err(FormatError::InvalidFixedArrayBlockClient {
+                expected: expected_client,
+                actual: client_id,
+            });
+        }
+        let owner = base.resolve(cursor.address(geometry.encoding().offsets())?)?;
+        if owner != header {
+            return Err(FormatError::InvalidFixedArrayBlockOwner {
+                expected: header.get(),
+                actual: owner.get(),
+            });
+        }
+        Ok(())
     }
 }
 
@@ -505,7 +498,9 @@ impl FixedArrayEntryWindow {
     }
 }
 
-/// A parsed Fixed Array data block, from [`FixedArrayDataBlockRef::parse`].
+/// A parsed Fixed Array data block.
+///
+/// Decoded through [`FixedArrayDataBlockRef::parse`] or [`DecodeFrame::decode_frame`].
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum FixedArrayDataBlock<'a> {
     /// The elements of an unpaged data block.
@@ -513,6 +508,69 @@ pub enum FixedArrayDataBlock<'a> {
     /// The page-init bitmap of a paged data block.
     PageBitmap(FixedArrayPageBitmap<'a>),
 }
+
+impl<'a> DecodeFrame<'a> for FixedArrayDataBlock<'a> {
+    type Context = FixedArrayDataBlockRef;
+    type Error = FormatError;
+
+    /// Decodes a version 0 Fixed Array data block from an exact-length `frame`.
+    ///
+    /// `frame` must match [`FixedArrayDataBlockRef::parse_range`]: the whole block when unpaged,
+    /// or the prefix, page-init bitmap, and four-byte trailing checksum when paged. Checks the
+    /// `FADB` signature, version 0, client ID, and owner header address, then borrows the
+    /// elements or page-init bitmap. Individual chunk records are decoded by
+    /// [`FixedArrayElements::records`], and pages of a paged block are decoded separately through
+    /// [`FixedArrayPage::decode_frame`](super::FixedArrayPage::decode_frame) or
+    /// [`FixedArrayPageRef::parse`]. With the `checksum` feature, verifies the trailing checksum
+    /// after checking the prefix fields.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`FormatError::InvalidFixedArrayGeometry`] if the block geometry overflows,
+    /// [`FormatError::ValueTooLargeForPlatform`] if the expected frame length exceeds
+    /// [`usize::MAX`], [`FormatError::UnexpectedEof`] if `frame` is shorter than
+    /// [`FixedArrayDataBlockRef::parse_range`], [`FormatError::TrailingMetadataBytes`] if bytes
+    /// follow the four-byte checksum in `frame`, [`FormatError::InvalidFixedArraySignature`] if
+    /// the bytes do not start with `FADB`, [`FormatError::InvalidFixedArrayVersion`] if the
+    /// version is not 0, [`FormatError::InvalidFixedArrayBlockClient`] if the client ID differs
+    /// from the header's, or [`FormatError::InvalidFixedArrayBlockOwner`] if the header address
+    /// differs from the header's own. Returns [`FormatError::OffsetOverflow`] if the base address
+    /// plus the header address is past [`u64::MAX`], and, with the `checksum` feature,
+    /// [`FormatError::ChecksumMismatch`] if verification fails.
+    fn decode_frame(frame: &'a [u8], block: FixedArrayDataBlockRef) -> Result<Self, FormatError> {
+        let geometry = block.geometry;
+        let expected_len = block.parse_len()?.to_usize()?;
+        match frame.len().cmp(&expected_len) {
+            Ordering::Less => {
+                return Err(FormatError::UnexpectedEof {
+                    expected: expected_len,
+                    available: frame.len(),
+                });
+            }
+            Ordering::Greater => {
+                return Err(FormatError::TrailingMetadataBytes {
+                    consumed: expected_len,
+                    frame_len: frame.len(),
+                });
+            }
+            Ordering::Equal => {}
+        }
+        block.parse_prefix_bytes(frame)?;
+        checksum::verify_trailing(frame)?;
+
+        let body = framing::without_checksum(frame)?
+            .get(data_block_prefix_len(geometry.encoding().offsets()).to_usize()?..)
+            .ok_or_else(|| {
+                FormatError::Internal("a Fixed Array data block ends inside its prefix".into())
+            })?;
+        Ok(match PagedBlock::new(&block) {
+            Some(paged) => Self::PageBitmap(paged.bitmap(body)),
+            None => Self::Elements(FixedArrayElements::new(body, 0, geometry.encoding())),
+        })
+    }
+}
+
+impl Sealed for FixedArrayDataBlock<'_> {}
 
 /// The elements of an unpaged Fixed Array data block, an entry window, or one page.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]

@@ -1,3 +1,4 @@
+use core::cmp::Ordering;
 use core::num::NonZeroU8;
 use core::num::NonZeroUsize;
 use core::ops::Range;
@@ -21,7 +22,9 @@ use crate::chunk_record;
 use crate::chunk_record::ChunkElement;
 use crate::chunk_record::ChunkElementEncoding;
 use crate::chunk_record::ChunkRecord;
+use crate::codec::DecodeFrame;
 use crate::codec::Encode;
+use crate::codec::Sealed;
 use crate::convert::Narrow;
 use crate::error::FormatError;
 
@@ -95,18 +98,7 @@ impl FixedArrayPageRef {
     /// [`parse_range`](Self::parse_range), and, under the `checksum` feature,
     /// [`FormatError::ChecksumMismatch`] if the checksum does not match the page's bytes.
     pub fn parse<'a>(&self, region: FileRegion<'a>) -> Result<FixedArrayElements<'a>, FormatError> {
-        let Self {
-            range,
-            first_slot,
-            encoding,
-        } = *self;
-        let bytes = region.subregion(range)?.bytes();
-        checksum::verify_trailing(bytes)?;
-        Ok(FixedArrayElements::new(
-            framing::without_checksum(bytes)?,
-            first_slot,
-            encoding,
-        ))
+        Ok(FixedArrayPage::decode_frame(region.subregion(self.range)?.bytes(), *self)?.elements())
     }
 
     /// Returns the range a caller reads for [`parse`](Self::parse), the page's elements and its
@@ -323,6 +315,86 @@ impl FixedArrayPageRef {
         Ok(first_slot..geometry::sum([first_slot, entries])?)
     }
 }
+
+/// A parsed page of a paged Fixed Array data block.
+///
+/// Decoded through [`DecodeFrame::decode_frame`] with a [`FixedArrayPageRef`] context. Borrows
+/// the page's element bytes after verifying its trailing checksum when the `checksum` feature is
+/// enabled.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct FixedArrayPage<'a> {
+    elements: FixedArrayElements<'a>,
+}
+
+impl<'a> FixedArrayPage<'a> {
+    /// Returns a view of the page's borrowed element bytes.
+    pub const fn elements(&self) -> FixedArrayElements<'a> {
+        self.elements
+    }
+
+    /// Returns the slot and the record of each element in the page that stores a chunk address.
+    ///
+    /// Delegates to [`FixedArrayElements::records`].
+    pub fn records(
+        &self,
+        chunk_byte_size: u64,
+    ) -> impl Iterator<Item = Result<(u64, ChunkRecord), FormatError>> + 'a {
+        self.elements.records(chunk_byte_size)
+    }
+}
+
+impl<'a> DecodeFrame<'a> for FixedArrayPage<'a> {
+    type Context = FixedArrayPageRef;
+    type Error = FormatError;
+
+    /// Decodes a Fixed Array page from an exact-length `frame`.
+    ///
+    /// `frame` must match [`FixedArrayPageRef::parse_range`], covering the page's elements and
+    /// four-byte trailing checksum. With the `checksum` feature, verifies the trailing checksum
+    /// before borrowing the element slice. Individual chunk records are decoded by
+    /// [`Self::records`] or [`FixedArrayElements::records`].
+    ///
+    /// # Errors
+    ///
+    /// Returns [`FormatError::ValueTooLargeForPlatform`] if the page length exceeds
+    /// [`usize::MAX`], [`FormatError::UnexpectedEof`] if `frame` is shorter than
+    /// [`FixedArrayPageRef::parse_range`], or [`FormatError::TrailingMetadataBytes`] if bytes
+    /// follow the four-byte checksum in `frame`. With the `checksum` feature, returns
+    /// [`FormatError::ChecksumMismatch`] if verification fails.
+    fn decode_frame(frame: &'a [u8], page: FixedArrayPageRef) -> Result<Self, FormatError> {
+        let FixedArrayPageRef {
+            range,
+            first_slot,
+            encoding,
+        } = page;
+        let expected_len = range.length().to_usize()?;
+        match frame.len().cmp(&expected_len) {
+            Ordering::Less => {
+                return Err(FormatError::UnexpectedEof {
+                    expected: expected_len,
+                    available: frame.len(),
+                });
+            }
+            Ordering::Greater => {
+                return Err(FormatError::TrailingMetadataBytes {
+                    consumed: expected_len,
+                    frame_len: frame.len(),
+                });
+            }
+            Ordering::Equal => {}
+        }
+        checksum::verify_trailing(frame)?;
+        Ok(Self {
+            elements: FixedArrayElements::new(
+                framing::without_checksum(frame)?,
+                first_slot,
+                encoding,
+            ),
+        })
+    }
+}
+
+impl Sealed for FixedArrayPage<'_> {}
 
 /// A data block with the page geometry derived from its header.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]

@@ -24,6 +24,7 @@ mod extensible_array_header_statistics;
 mod file_space_info;
 mod fill_value;
 mod filter_pipeline;
+mod fixed_array;
 mod fractal_heap_huge;
 mod fractal_heap_placement;
 mod fractal_heap_tiny;
