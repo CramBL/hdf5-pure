@@ -30,6 +30,7 @@ use crate::convert::Narrow;
 use crate::error::FormatError;
 use crate::free_space_manager::FreeSpaceManagerHeaderFrame;
 use crate::free_space_manager::FreeSpaceManagerSectionListRef;
+use crate::free_space_manager::FreeSpaceManagerSectionListView;
 
 /// A section class in the fractal heap's managed address space.
 ///
@@ -341,8 +342,27 @@ impl<'a> FractalHeapFreeSpaceManager<'a> {
         })
     }
 
-    fn decode(&self, records: &[u8]) -> Result<FractalHeapFreeSpace, FormatError> {
-        let mut reader = RecordFields::new(records);
+    /// Decodes serialized heap sections from a framing-checked section-list `view`.
+    ///
+    /// Reads the [`Single`](FractalHeapSectionClass::Single) and
+    /// [`FirstRow`](FractalHeapSectionClass::FirstRow) records in `view`, rejects nonzero
+    /// trailing bytes after the records, checks that logical managed-space spans do not overlap,
+    /// and verifies that the reconstructed section count and total space match the header.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`FormatError::UnsupportedSerializedSectionClass`] for serialized classes other
+    /// than single and first row. Returns [`FormatError::InvalidFreeSpaceManager`] for truncated
+    /// or malformed records, nonzero trailing bytes, overlapping logical sections, or
+    /// inconsistent reconstructed totals. Returns [`FormatError::InvalidFractalHeapGeometry`] if
+    /// doubling-table geometry is invalid, [`FormatError::OffsetOverflow`] if a derived heap
+    /// offset overflows, or [`FormatError::ValueTooLargeForPlatform`] if a derived index exceeds
+    /// [`usize::MAX`].
+    pub fn decode_section_list(
+        &self,
+        view: FreeSpaceManagerSectionListView<'_>,
+    ) -> Result<FractalHeapFreeSpace, FormatError> {
+        let mut reader = RecordFields::new(view.records());
         let count_width = encoded_size(self.frame.serialized_sections());
         let size_width = encoded_size(self.frame.max_section_size());
         let mut sections = Vec::new();
@@ -721,7 +741,8 @@ impl FractalHeapFreeSpaceSectionListRef<'_, '_> {
     /// Geometry, arithmetic, and checksum failures use their corresponding [`FormatError`]
     /// variants.
     pub fn parse(&self, region: FileRegion<'_>) -> Result<FractalHeapFreeSpace, FormatError> {
-        self.manager.decode(self.reference.parse(region)?.records())
+        self.manager
+            .decode_section_list(self.reference.parse(region)?)
     }
 
     /// Parses sections with reconstructed geometry and mandatory checksum validation.
@@ -738,7 +759,7 @@ impl FractalHeapFreeSpaceSectionListRef<'_, '_> {
         region: FileRegion<'_>,
     ) -> Result<FractalHeapFreeSpace, FormatError> {
         self.manager
-            .decode(self.reference.parse_checked(region)?.records())
+            .decode_section_list(self.reference.parse_checked(region)?)
     }
 
     /// Returns the complete physical allocation, including reserved capacity.

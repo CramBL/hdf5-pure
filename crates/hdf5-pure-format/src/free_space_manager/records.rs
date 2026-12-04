@@ -4,6 +4,7 @@ use core::num::NonZeroU64;
 
 use crate::address::{StoredAddress, StoredAddressExt};
 use crate::bytes;
+use crate::codec::DecodeFrame;
 use crate::convert::Narrow;
 use crate::error::FormatError;
 use crate::width::FormatWidths;
@@ -11,8 +12,8 @@ use crate::width::FormatWidths;
 use super::file_header::FreeSpaceManagerHeader;
 use super::file_section::{FILE_FSM_NUM_CLASSES, FreeSection};
 use super::geometry::SectionFields;
-use super::header::CHECKSUM_LEN;
-use super::section_list;
+use super::header::FreeSpaceManagerChecksumPolicy;
+use super::section_list::{FreeSpaceManagerSectionListContext, FreeSpaceManagerSectionListView};
 
 /// Parses the section list of the manager `header` describes, at the start of `data`, into its free
 /// sections.
@@ -29,14 +30,16 @@ use super::section_list;
 ///
 /// # Errors
 ///
-/// Returns [`FormatError::UnexpectedEof`] if the used list, its prefix and checksum, or a group
-/// is incomplete. For group truncation, the expected end is relative to the start of the list
-/// and the available length excludes the checksum.
+/// Returns [`FormatError::UnexpectedEof`] if `data` is shorter than the used length or a group is
+/// incomplete. For group truncation, the expected end is relative to the start of the list and
+/// the available length excludes the checksum.
 ///
-/// Returns [`FormatError::ChecksumMismatch`] if the checksum does not match and the `checksum`
-/// feature is enabled, [`FormatError::UnsupportedVersion`] if the version is not 0, or
-/// [`FormatError::InvalidFreeSpaceManager`] if the signature is not `FSSE` or the stored header
-/// address differs from `header_addr`.
+/// Returns [`FormatError::AddressTooLarge`] if `header_addr` exceeds `widths.offsets`. Returns
+/// [`FormatError::ChecksumMismatch`] if the checksum does not match and the `checksum` feature is
+/// enabled, [`FormatError::UnsupportedVersion`] if the version is not 0, or
+/// [`FormatError::InvalidFreeSpaceManager`] if `header_addr` is undefined at `widths.offsets`,
+/// the used length is shorter than the prefix and checksum, the signature is not `FSSE`, or the
+/// stored header address differs from `header_addr`.
 ///
 /// Returns [`FormatError::InvalidFreeSpaceSectionGroupCount`] if a group declares zero sections or
 /// more sections than remain in the header's count, [`FormatError::InvalidFreeSpaceSectionGroupSize`]
@@ -95,7 +98,8 @@ impl<'a> SectionInfo<'a> {
     ///
     /// Returns [`FormatError::ValueTooLargeForPlatform`] if the used length or section count
     /// exceeds [`usize::MAX`], [`FormatError::UnexpectedEof`] if `data` is shorter than the used
-    /// length, or the framing errors of [`section_list::parse_section_list_prefix`].
+    /// length, or the context and framing errors of [`FreeSpaceManagerSectionListContext::new`]
+    /// and [`FreeSpaceManagerSectionListView::decode_frame`].
     fn parse(
         widths: FormatWidths,
         data: &'a [u8],
@@ -107,10 +111,19 @@ impl<'a> SectionInfo<'a> {
             expected: used,
             available: data.len(),
         })?;
-        let start = section_list::section_list_prefix_len(widths.offsets);
-        section_list::parse_section_list_prefix(widths.offsets, list, header_addr)?;
+        let context = FreeSpaceManagerSectionListContext::new(
+            widths,
+            header_addr,
+            header.section_list_used(),
+            FreeSpaceManagerChecksumPolicy::FeatureControlled,
+        )?;
+        let view = FreeSpaceManagerSectionListView::decode_frame(list, context)?;
+        let start = context.prefix_len();
+        let without_checksum = list.get(..start + view.records().len()).ok_or_else(|| {
+            FormatError::Internal("a parsed section list exceeds its input slice".into())
+        })?;
         Ok(Self {
-            cursor: bytes::ByteCursor::with_position(&list[..list.len() - CHECKSUM_LEN], start)?,
+            cursor: bytes::ByteCursor::with_position(without_checksum, start)?,
             fields: header.section_fields(widths.lengths),
             total: header.total_sections().to_usize()?,
             space: header.total_space(),

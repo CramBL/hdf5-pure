@@ -4,6 +4,7 @@ use test_util::free_space;
 use super::*;
 #[cfg(feature = "checksum")]
 use crate::checksum;
+use crate::free_space_manager::header::CHECKSUM_LEN;
 use crate::free_space_manager::{self, SECTION_CLASS_SIMPLE, test_support};
 
 #[test]

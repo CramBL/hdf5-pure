@@ -29,10 +29,14 @@ pub use geometry::{
     SectionInfoCounts, free_space_manager_len, section_info_capacity, section_info_len,
 };
 pub use header::{
-    FreeSpaceManagerHeaderFrame, FreeSpaceManagerHeaderRef, free_space_manager_header_len,
+    FreeSpaceManagerChecksumPolicy, FreeSpaceManagerHeaderContext, FreeSpaceManagerHeaderFrame,
+    FreeSpaceManagerHeaderRef, free_space_manager_header_len,
 };
 pub use records::{parse_section_info, visit_section_info};
-pub use section_list::{FreeSpaceManagerSectionListRef, FreeSpaceManagerSectionListView};
+pub use section_list::{
+    FreeSpaceManagerSectionListContext, FreeSpaceManagerSectionListRef,
+    FreeSpaceManagerSectionListView,
+};
 pub use write::{
     FreeSpaceManagerEncoding, FreeSpaceManagerHeaderEncoding, FreeSpaceManagerSectionListEncoding,
     serialize_free_space_manager, serialize_free_space_manager_with_allocation,
