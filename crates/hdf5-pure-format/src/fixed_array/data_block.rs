@@ -658,6 +658,11 @@ pub(super) fn data_block_prefix_len(offsets: OffsetWidth) -> u64 {
     SIGNATURE_LEN + DATA_BLOCK_BYTE_FIELDS + u64::from(offsets.get())
 }
 
+pub(super) fn data_block_prefix_len_usize(offsets: OffsetWidth) -> usize {
+    DATA_BLOCK_SIGNATURE.len() + DATA_BLOCK_BYTE_FIELDS_USIZE + usize::from(offsets.get())
+}
+
 pub(super) const DATA_BLOCK_SIGNATURE: [u8; 4] = *b"FADB";
 /// The version and client ID bytes of a data block.
 const DATA_BLOCK_BYTE_FIELDS: u64 = 2;
+const DATA_BLOCK_BYTE_FIELDS_USIZE: usize = 2;

@@ -24,6 +24,15 @@ pub(super) fn output_buffer(length: u64) -> Result<Vec<u8>, FormatError> {
     Ok(bytes)
 }
 
+pub(super) fn zeroed_output_buffer(values: usize) -> Result<Vec<u8>, FormatError> {
+    let mut bytes = Vec::new();
+    bytes
+        .try_reserve_exact(values)
+        .map_err(|source| FormatError::AllocationFailed { values, source })?;
+    bytes.resize(values, 0);
+    Ok(bytes)
+}
+
 pub(super) fn emit_records<E: From<FormatError>>(
     write: &mut impl FnMut(&[u8]) -> Result<(), E>,
     checksum: &mut JenkinsLookup3,
