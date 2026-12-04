@@ -2,6 +2,7 @@ use alloc::vec;
 use alloc::vec::Vec;
 use core::num::NonZeroU64;
 
+use rstest::rstest;
 use test_util::bytes as test_bytes;
 
 use super::*;
@@ -9,6 +10,7 @@ use crate::address::StoredAddress;
 use crate::address::StoredAddressExt;
 use crate::btree::v2::BTREE_V2_ATTRIBUTE_NAME;
 use crate::btree::v2::BTreeV2Record;
+use crate::codec::{DecodeFrame, DecodePrefix};
 use crate::data_layout::LayoutVersion;
 use crate::error::FormatError;
 use crate::width::OffsetWidth;
@@ -170,5 +172,101 @@ fn chunk_record_context_rejects_non_chunk_tree_types() {
         )
         .unwrap_err(),
         FormatError::InvalidBTreeNodeType(BTREE_V2_ATTRIBUTE_NAME)
+    );
+}
+
+#[rstest]
+#[case::unfiltered(BTREE_V2_CHUNK)]
+#[case::filtered(BTREE_V2_FILTERED_CHUNK)]
+fn chunk_record_codecs_enforce_consumed_length_trailing_bytes_and_truncation(
+    #[case] tree_type: u8,
+) {
+    let context = BTreeV2ChunkRecordContext::new(
+        tree_type,
+        OffsetWidth::Four,
+        2,
+        NonZeroU64::new(80).unwrap(),
+        LayoutVersion::Four,
+    )
+    .unwrap();
+    let mut bytes = Vec::new();
+    test_bytes::push_address(&mut bytes, Some(0x1234), 4);
+    if tree_type == BTREE_V2_FILTERED_CHUNK {
+        test_bytes::push_uint(&mut bytes, 57, 2);
+        bytes.extend_from_slice(&0x0000_0005u32.to_le_bytes());
+    }
+    test_bytes::push_uint(&mut bytes, 3, 8);
+    test_bytes::push_uint(&mut bytes, 4, 8);
+
+    let expected = BTreeV2ChunkRecord {
+        address: StoredAddress::new(0x1234),
+        stored_size: if tree_type == BTREE_V2_FILTERED_CHUNK {
+            57
+        } else {
+            80
+        },
+        filter_mask: if tree_type == BTREE_V2_FILTERED_CHUNK {
+            5
+        } else {
+            0
+        },
+        scaled_offsets: vec![3, 4],
+    };
+
+    let exact_prefix = BTreeV2ChunkRecord::decode_prefix(&bytes, context).unwrap();
+    assert_eq!(exact_prefix.consumed(), context.record_size());
+    assert_eq!(exact_prefix.into_value(), expected);
+    assert_eq!(
+        BTreeV2ChunkRecord::decode_frame(&bytes, context).unwrap(),
+        expected
+    );
+
+    let mut with_trailing = bytes.clone();
+    with_trailing.extend_from_slice(&[0xA5, 0x5A]);
+    let trailing_prefix = BTreeV2ChunkRecord::decode_prefix(&with_trailing, context).unwrap();
+    assert_eq!(trailing_prefix.consumed(), context.record_size());
+    assert_eq!(trailing_prefix.into_value(), expected);
+    assert_eq!(
+        BTreeV2ChunkRecord::decode_frame(&with_trailing, context).unwrap_err(),
+        FormatError::TrailingMetadataBytes {
+            consumed: context.record_size(),
+            frame_len: with_trailing.len(),
+        }
+    );
+    assert_eq!(
+        context
+            .decode(&BTreeV2Record {
+                data: with_trailing.clone(),
+            })
+            .unwrap_err(),
+        FormatError::DataSizeMismatch {
+            expected: context.record_size(),
+            actual: with_trailing.len(),
+        }
+    );
+
+    let truncated = &bytes[..context.record_size() - 1];
+    let expected_eof = FormatError::UnexpectedEof {
+        expected: context.record_size(),
+        available: truncated.len(),
+    };
+    assert_eq!(
+        BTreeV2ChunkRecord::decode_prefix(truncated, context).unwrap_err(),
+        expected_eof
+    );
+    assert_eq!(
+        BTreeV2ChunkRecord::decode_frame(truncated, context).unwrap_err(),
+        expected_eof
+    );
+    assert_eq!(
+        context
+            .decode(&BTreeV2Record {
+                data: truncated.to_vec(),
+            })
+            .unwrap_err(),
+        FormatError::DataSizeMismatch {
+            expected: context.record_size(),
+            actual: truncated.len(),
+        }
     );
 }

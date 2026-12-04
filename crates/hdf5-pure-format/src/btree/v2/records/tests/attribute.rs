@@ -8,6 +8,7 @@ use test_util::widths::Widths;
 use super::*;
 use crate::btree::v2::BTREE_V2_LINK_NAME;
 use crate::btree::v2::BTreeV2Record;
+use crate::codec::{DecodeFrame, DecodePrefix};
 use crate::error::FormatError;
 use crate::fractal_heap::FractalHeapHeader;
 use crate::fractal_heap::FractalHeapIdKind;
@@ -195,4 +196,110 @@ fn a_short_attribute_record_yields_the_fields_it_holds(
     let record = BTreeV2Record { data };
     assert_eq!(record.attribute_heap_id(8), heap_id);
     assert_eq!(record.attribute_creation_order(8), creation_order);
+}
+
+#[rstest]
+#[case::unknown_client(0xFF, 8, FormatError::InvalidBTreeNodeType(0xFF))]
+#[case::link_client(
+    BTREE_V2_LINK_NAME,
+    8,
+    FormatError::InvalidBTreeNodeType(BTREE_V2_LINK_NAME)
+)]
+#[case::zero_heap_id_name(BTREE_V2_ATTRIBUTE_NAME, 0, FormatError::InvalidBTreeV2Signature)]
+#[case::zero_heap_id_creation_order(
+    BTREE_V2_ATTRIBUTE_CREATION_ORDER,
+    0,
+    FormatError::InvalidBTreeV2Signature
+)]
+#[case::unrepresentable_name_record(
+    BTREE_V2_ATTRIBUTE_NAME,
+    u16::MAX,
+    FormatError::InvalidBTreeV2Signature
+)]
+#[case::unrepresentable_creation_order_record(
+    BTREE_V2_ATTRIBUTE_CREATION_ORDER,
+    u16::MAX,
+    FormatError::InvalidBTreeV2Signature
+)]
+fn dense_attribute_record_context_rejects_invalid_types_and_heap_id_lengths(
+    #[case] tree_type: u8,
+    #[case] heap_id_length: u16,
+    #[case] expected: FormatError,
+) {
+    assert_eq!(
+        DenseAttributeRecordContext::new(tree_type, heap_id_length).unwrap_err(),
+        expected
+    );
+}
+
+#[rstest]
+#[case::name(BTREE_V2_ATTRIBUTE_NAME, 9)]
+#[case::creation_order(BTREE_V2_ATTRIBUTE_CREATION_ORDER, 5)]
+fn dense_attribute_record_context_accepts_the_largest_representable_record(
+    #[case] tree_type: u8,
+    #[case] fixed_len: u16,
+) {
+    let max_heap_id_length = u16::MAX - fixed_len;
+    let context = DenseAttributeRecordContext::new(tree_type, max_heap_id_length).unwrap();
+    assert_eq!(context.tree_type(), tree_type);
+    assert_eq!(context.heap_id_length(), max_heap_id_length);
+    assert_eq!(context.record_size(), usize::from(u16::MAX));
+    assert_eq!(
+        DenseAttributeRecordContext::new(tree_type, max_heap_id_length + 1).unwrap_err(),
+        FormatError::InvalidBTreeV2Signature
+    );
+}
+
+#[rstest]
+#[case::name(BTREE_V2_ATTRIBUTE_NAME, 17)]
+#[case::creation_order(BTREE_V2_ATTRIBUTE_CREATION_ORDER, 13)]
+fn dense_attribute_record_codecs_enforce_consumed_length_trailing_bytes_and_truncation(
+    #[case] tree_type: u8,
+    #[case] expected_len: usize,
+) {
+    let context = DenseAttributeRecordContext::new(tree_type, 8).unwrap();
+    assert_eq!(context.record_size(), expected_len);
+
+    let id = [0x11, 0x22, 0x33, 0x44, 0x55, 0x66, 0x77, 0x88];
+    let mut bytes = btree_v2::attribute_name_record(&id, MessageFlags::SHARED.get(), 42, 0x9988);
+    if tree_type == BTREE_V2_ATTRIBUTE_CREATION_ORDER {
+        bytes.truncate(expected_len);
+    }
+
+    let exact_prefix = DenseAttributeRecord::decode_prefix(&bytes, context).unwrap();
+    assert_eq!(exact_prefix.consumed(), expected_len);
+    let expected = exact_prefix.into_value();
+    assert_eq!(expected.flags(), MessageFlags::SHARED);
+    assert_eq!(expected.creation_order(), 42);
+    assert_eq!(
+        DenseAttributeRecord::decode_frame(&bytes, context).unwrap(),
+        expected
+    );
+
+    let mut with_trailing = bytes.clone();
+    with_trailing.extend_from_slice(&[0xA5, 0x5A, 0xCC]);
+    let trailing_prefix = DenseAttributeRecord::decode_prefix(&with_trailing, context).unwrap();
+    assert_eq!(trailing_prefix.consumed(), expected_len);
+    assert_eq!(trailing_prefix.into_value(), expected);
+    assert_eq!(
+        DenseAttributeRecord::decode_frame(&with_trailing, context).unwrap_err(),
+        FormatError::TrailingMetadataBytes {
+            consumed: expected_len,
+            frame_len: with_trailing.len(),
+        }
+    );
+
+    let truncated = &bytes[..expected_len - 1];
+    let expected_eof = FormatError::UnexpectedEof {
+        expected: expected_len,
+        available: truncated.len(),
+    };
+    assert_eq!(
+        DenseAttributeRecord::decode_prefix(truncated, context).unwrap_err(),
+        expected_eof
+    );
+    assert_eq!(
+        DenseAttributeRecord::decode_frame(truncated, context).unwrap_err(),
+        expected_eof
+    );
 }

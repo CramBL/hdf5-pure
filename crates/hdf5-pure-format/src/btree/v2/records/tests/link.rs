@@ -8,6 +8,7 @@ use super::*;
 use crate::btree::v2::BTREE_V2_ATTRIBUTE_NAME;
 use crate::btree::v2::BTreeV2Header;
 use crate::btree::v2::BTreeV2Record;
+use crate::codec::DecodePrefix;
 use crate::error::FormatError;
 use crate::width::OffsetWidth;
 
@@ -146,4 +147,36 @@ fn a_link_record_yields_the_heap_id_past_its_key(
             FormatError::InvalidBTreeV2Signature
         ),
     }
+}
+
+#[rstest]
+#[case::name(BTREE_V2_LINK_NAME, usize::from(NAME_HASH_LEN))]
+#[case::creation_order(BTREE_V2_LINK_CREATION_ORDER, LINK_CREATION_ORDER_LEN)]
+fn link_record_decode_prefix_reports_key_and_heap_id_extent(
+    #[case] tree_type: u8,
+    #[case] key_len: usize,
+) {
+    let context = BTreeV2LinkRecordContext::new(tree_type, 7).unwrap();
+    let id = [1, 2, 3, 4, 5, 6, 7];
+    let mut bytes = vec![0xAA; key_len];
+    bytes.extend_from_slice(&id);
+
+    let exact = BTreeV2LinkRecord::decode_prefix(&bytes, context).unwrap();
+    assert_eq!(exact.consumed(), key_len + id.len());
+    assert_eq!(exact.into_value().heap_id(), id);
+
+    let mut with_trailing = bytes.clone();
+    with_trailing.extend_from_slice(&[0xDE, 0xAD]);
+    let trailing = BTreeV2LinkRecord::decode_prefix(&with_trailing, context).unwrap();
+    assert_eq!(trailing.consumed(), key_len + id.len());
+    assert_eq!(trailing.value().heap_id(), id);
+    assert_eq!(
+        trailing.into_value().heap_id().as_ptr(),
+        with_trailing[key_len..].as_ptr()
+    );
+
+    assert_eq!(
+        BTreeV2LinkRecord::decode_prefix(&bytes[..key_len + id.len() - 1], context).unwrap_err(),
+        FormatError::InvalidBTreeV2Signature
+    );
 }

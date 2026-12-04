@@ -1,8 +1,10 @@
 use alloc::vec::Vec;
+use core::num::NonZeroU16;
 
 use super::raw::NAME_HASH_LEN;
 use crate::btree::v2::BTreeV2Record;
 use crate::bytes;
+use crate::codec::{self, DecodeFrame, DecodePrefix, Parsed, Sealed};
 use crate::error::FormatError;
 use crate::fractal_heap::{FractalHeapIdLayout, FractalHeapIdView};
 use crate::message_flags::MessageFlags;
@@ -73,6 +75,81 @@ impl AttributeRecord<'_> {
     }
 }
 
+/// The index type and record size needed to decode a [`DenseAttributeRecord`].
+///
+/// Types 8 and 9 store a nonempty fractal-heap ID, message flags, and a creation order, and type 8
+/// also stores a four-byte name hash. The complete record fits in at most [`u16::MAX`] bytes.
+///
+/// The record layouts are defined in "Version 2 B-trees" of the [format specification, version
+/// 4.0][spec].
+///
+/// [spec]: https://support.hdfgroup.org/documentation/hdf5/latest/_f_m_t4.html#subsubsec_fmt4_infra_btrees_v2
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct DenseAttributeRecordContext {
+    kind: DenseAttributeIndexKind,
+    heap_id_length: NonZeroU16,
+    record_size: u16,
+}
+
+impl DenseAttributeRecordContext {
+    /// Creates a context for a type 8 or type 9 dense attribute index.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`FormatError::InvalidBTreeNodeType`] if `tree_type` is not 8 or 9, and
+    /// [`FormatError::InvalidBTreeV2Signature`] if `heap_id_length` is zero or the complete
+    /// record size exceeds [`u16::MAX`].
+    pub fn new(tree_type: u8, heap_id_length: u16) -> Result<Self, FormatError> {
+        let kind = match tree_type {
+            BTREE_V2_ATTRIBUTE_NAME => DenseAttributeIndexKind::Name,
+            BTREE_V2_ATTRIBUTE_CREATION_ORDER => DenseAttributeIndexKind::CreationOrder,
+            other => return Err(FormatError::InvalidBTreeNodeType(other)),
+        };
+        let heap_id_length =
+            NonZeroU16::new(heap_id_length).ok_or(FormatError::InvalidBTreeV2Signature)?;
+        let suffix = match kind {
+            DenseAttributeIndexKind::Name => NAME_HASH_LEN,
+            DenseAttributeIndexKind::CreationOrder => 0,
+        };
+        let record_size = heap_id_length
+            .get()
+            .checked_add(MESSAGE_FLAGS_LEN)
+            .and_then(|size| size.checked_add(ATTRIBUTE_CREATION_ORDER_LEN))
+            .and_then(|size| size.checked_add(suffix))
+            .ok_or(FormatError::InvalidBTreeV2Signature)?;
+        Ok(Self {
+            kind,
+            heap_id_length,
+            record_size,
+        })
+    }
+
+    /// Returns the B-tree client type, [`BTREE_V2_ATTRIBUTE_NAME`] or
+    /// [`BTREE_V2_ATTRIBUTE_CREATION_ORDER`].
+    pub const fn tree_type(self) -> u8 {
+        match self.kind {
+            DenseAttributeIndexKind::Name => BTREE_V2_ATTRIBUTE_NAME,
+            DenseAttributeIndexKind::CreationOrder => BTREE_V2_ATTRIBUTE_CREATION_ORDER,
+        }
+    }
+
+    /// Returns the length of the fractal-heap ID in bytes.
+    pub const fn heap_id_length(self) -> u16 {
+        self.heap_id_length.get()
+    }
+
+    /// Returns the exact encoded size of one record in bytes.
+    pub const fn record_size(self) -> usize {
+        self.record_size as usize
+    }
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+enum DenseAttributeIndexKind {
+    Name,
+    CreationOrder,
+}
+
 /// The common fields of a dense attribute name or creation-order record.
 ///
 /// The record borrows the heap ID bytes. Call [`target`](Self::target) to select the
@@ -130,30 +207,13 @@ impl<'a> DenseAttributeRecord<'a> {
     ///
     /// # Errors
     ///
-    /// Returns [`FormatError::InvalidBTreeNodeType`] if `tree_type` is not 8 or 9, and
-    /// [`FormatError::UnexpectedEof`] if the record is truncated.
+    /// Returns [`FormatError::InvalidBTreeNodeType`] if `tree_type` is not 8 or 9,
+    /// [`FormatError::InvalidBTreeV2Signature`] if `heap_id_length` is zero or the complete
+    /// record size exceeds [`u16::MAX`], and [`FormatError::UnexpectedEof`] if the record is
+    /// truncated.
     pub fn parse(data: &'a [u8], tree_type: u8, heap_id_length: u16) -> Result<Self, FormatError> {
-        let suffix = match tree_type {
-            BTREE_V2_ATTRIBUTE_NAME => usize::from(NAME_HASH_LEN),
-            BTREE_V2_ATTRIBUTE_CREATION_ORDER => 0,
-            other => return Err(FormatError::InvalidBTreeNodeType(other)),
-        };
-        let id_len = usize::from(heap_id_length);
-        let required = id_len
-            + usize::from(MESSAGE_FLAGS_LEN)
-            + usize::from(ATTRIBUTE_CREATION_ORDER_LEN)
-            + suffix;
-        bytes::ensure_len(data, 0, required)?;
-        let heap_id = data.get(..id_len).ok_or(FormatError::UnexpectedEof {
-            expected: id_len,
-            available: data.len(),
-        })?;
-        let mut cursor = bytes::ByteCursor::with_position(data, id_len)?;
-        Ok(Self {
-            heap_id,
-            flags: MessageFlags::new(cursor.u8()?),
-            creation_order: cursor.u32()?,
-        })
+        let context = DenseAttributeRecordContext::new(tree_type, heap_id_length)?;
+        Self::decode_prefix(data, context).map(Parsed::into_value)
     }
 
     /// Returns the Attribute message flags used to select its heap.
@@ -196,6 +256,66 @@ impl<'a> DenseAttributeRecord<'a> {
         })
     }
 }
+
+impl<'input> DecodePrefix<'input> for DenseAttributeRecord<'input> {
+    type Context = DenseAttributeRecordContext;
+    type Error = FormatError;
+
+    /// Decodes a type 8 or type 9 dense attribute record at the start of `input`.
+    ///
+    /// Reads `context.record_size()` bytes, including the four-byte trailing name hash for a type
+    /// 8 record, omits the name hash from the returned value, and ignores trailing bytes.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`FormatError::UnexpectedEof`] if `input` is shorter than
+    /// `context.record_size()` bytes.
+    fn decode_prefix(
+        input: &'input [u8],
+        context: DenseAttributeRecordContext,
+    ) -> Result<Parsed<Self>, FormatError> {
+        let required = context.record_size();
+        let record = input.get(..required).ok_or(FormatError::UnexpectedEof {
+            expected: required,
+            available: input.len(),
+        })?;
+        let mut cursor = bytes::ByteCursor::new(record);
+        let heap_id = cursor.take(usize::from(context.heap_id_length()))?;
+        let flags = MessageFlags::new(cursor.u8()?);
+        let creation_order = cursor.u32()?;
+        if context.kind == DenseAttributeIndexKind::Name {
+            let _name_hash = cursor.u32()?;
+        }
+        Ok(Parsed::from_cursor(
+            Self {
+                heap_id,
+                flags,
+                creation_order,
+            },
+            &cursor,
+        ))
+    }
+}
+
+impl<'input> DecodeFrame<'input> for DenseAttributeRecord<'input> {
+    type Context = DenseAttributeRecordContext;
+    type Error = FormatError;
+
+    /// Decodes a dense attribute record that occupies all of `frame`.
+    ///
+    /// # Errors
+    ///
+    /// Returns the errors of [`Self::decode_prefix`], or [`FormatError::TrailingMetadataBytes`]
+    /// if bytes follow the record in `frame`.
+    fn decode_frame(
+        frame: &'input [u8],
+        context: DenseAttributeRecordContext,
+    ) -> Result<Self, FormatError> {
+        codec::decode_exact(frame, context).map_err(FormatError::from)
+    }
+}
+
+impl Sealed for DenseAttributeRecord<'_> {}
 
 /// A parsed private attribute ID or the eight bytes of a shared attribute ID.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]

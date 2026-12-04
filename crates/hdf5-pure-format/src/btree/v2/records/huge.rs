@@ -1,10 +1,10 @@
 use alloc::vec::Vec;
 
 use crate::address::StoredAddress;
-use crate::address::StoredAddressExt;
 use crate::btree::v2::BTreeV2Header;
 use crate::btree::v2::BTreeV2Record;
 use crate::bytes;
+use crate::codec::{self, DecodeFrame, DecodePrefix, Parsed, Sealed};
 use crate::error::FormatError;
 use crate::fractal_heap::location::{self, HugeObjectLocationEncoding};
 use crate::fractal_heap::{FilteredHugeObjectLocation, FractalHeapFiltering, FractalHeapHeader};
@@ -21,13 +21,14 @@ impl BTreeV2Record {
         offset_width: OffsetWidth,
         length_width: LengthWidth,
     ) -> Result<HugeObjectRecord, FormatError> {
-        let os = usize::from(offset_width.get());
-        let ls = usize::from(length_width.get());
-        Ok(HugeObjectRecord {
-            address: StoredAddress::new(bytes::read_offset_width(&self.data, 0, offset_width)?),
-            length: bytes::read_length_width(&self.data, os, length_width)?,
-            id: bytes::read_length_width(&self.data, os + ls, length_width)?,
-        })
+        HugeObjectRecord::decode_prefix(
+            &self.data,
+            FormatWidths {
+                offsets: offset_width,
+                lengths: length_width,
+            },
+        )
+        .map(Parsed::into_value)
     }
 
     /// Parses the record as a record of the huge-object index of a fractal heap, type 3.
@@ -44,11 +45,14 @@ impl BTreeV2Record {
         offset_width: OffsetWidth,
         length_width: LengthWidth,
     ) -> Result<HugeObjectDirectRecord, FormatError> {
-        let os = usize::from(offset_width.get());
-        Ok(HugeObjectDirectRecord {
-            address: StoredAddress::new(bytes::read_offset_width(&self.data, 0, offset_width)?),
-            length: bytes::read_length_width(&self.data, os, length_width)?,
-        })
+        HugeObjectDirectRecord::decode_prefix(
+            &self.data,
+            FormatWidths {
+                offsets: offset_width,
+                lengths: length_width,
+            },
+        )
+        .map(Parsed::into_value)
     }
 }
 
@@ -113,6 +117,48 @@ impl HugeObjectDirectRecord {
     }
 }
 
+impl DecodePrefix<'_> for HugeObjectDirectRecord {
+    type Context = FormatWidths;
+    type Error = FormatError;
+
+    /// Decodes a type 3 huge-object record at the start of `input`.
+    ///
+    /// Reads the object address and length at `widths` and ignores trailing bytes.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`FormatError::UnexpectedEof`] if `input` is shorter than [`Self::size`] bytes at
+    /// `widths`.
+    fn decode_prefix(input: &[u8], widths: FormatWidths) -> Result<Parsed<Self>, FormatError> {
+        let required = usize::from(Self::size(widths.offsets, widths.lengths));
+        let record = input.get(..required).ok_or(FormatError::UnexpectedEof {
+            expected: required,
+            available: input.len(),
+        })?;
+        let mut cursor = bytes::ByteCursor::new(record);
+        let address = cursor.address(widths.offsets)?;
+        let length = cursor.length(widths.lengths)?;
+        Ok(Parsed::from_cursor(Self { address, length }, &cursor))
+    }
+}
+
+impl DecodeFrame<'_> for HugeObjectDirectRecord {
+    type Context = FormatWidths;
+    type Error = FormatError;
+
+    /// Decodes a type 3 huge-object record that occupies all of `frame`.
+    ///
+    /// # Errors
+    ///
+    /// Returns the errors of [`Self::decode_prefix`], or [`FormatError::TrailingMetadataBytes`]
+    /// if bytes follow the record in `frame`.
+    fn decode_frame(frame: &[u8], widths: FormatWidths) -> Result<Self, FormatError> {
+        codec::decode_exact(frame, widths).map_err(FormatError::from)
+    }
+}
+
+impl Sealed for HugeObjectDirectRecord {}
+
 impl HugeObjectRecord {
     /// Returns the length in bytes of a record whose address is `offset_width` bytes wide and
     /// whose length and key are `length_width` bytes wide each.
@@ -174,10 +220,61 @@ impl HugeObjectRecord {
     }
 }
 
+impl DecodePrefix<'_> for HugeObjectRecord {
+    type Context = FormatWidths;
+    type Error = FormatError;
+
+    /// Decodes a type 1 huge-object record at the start of `input`.
+    ///
+    /// Reads the object address, length, and key at `widths` and ignores trailing bytes.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`FormatError::UnexpectedEof`] if `input` is shorter than [`Self::size`] bytes at
+    /// `widths`.
+    fn decode_prefix(input: &[u8], widths: FormatWidths) -> Result<Parsed<Self>, FormatError> {
+        let required = usize::from(Self::size(widths.offsets, widths.lengths));
+        let record = input.get(..required).ok_or(FormatError::UnexpectedEof {
+            expected: required,
+            available: input.len(),
+        })?;
+        let mut cursor = bytes::ByteCursor::new(record);
+        let address = cursor.address(widths.offsets)?;
+        let length = cursor.length(widths.lengths)?;
+        let id = cursor.length(widths.lengths)?;
+        Ok(Parsed::from_cursor(
+            Self {
+                address,
+                length,
+                id,
+            },
+            &cursor,
+        ))
+    }
+}
+
+impl DecodeFrame<'_> for HugeObjectRecord {
+    type Context = FormatWidths;
+    type Error = FormatError;
+
+    /// Decodes a type 1 huge-object record that occupies all of `frame`.
+    ///
+    /// # Errors
+    ///
+    /// Returns the errors of [`Self::decode_prefix`], or [`FormatError::TrailingMetadataBytes`]
+    /// if bytes follow the record in `frame`.
+    fn decode_frame(frame: &[u8], widths: FormatWidths) -> Result<Self, FormatError> {
+        codec::decode_exact(frame, widths).map_err(FormatError::from)
+    }
+}
+
+impl Sealed for HugeObjectRecord {}
+
 /// A type-2 tracker record for an indirectly accessed, filtered huge object.
 ///
 /// The record stores the encoded object's address and length, its filter mask and decoded size,
-/// and its numeric ID, in that order. Obtained from [`HugeObjectRecordDecoder::parse`].
+/// and its numeric ID, in that order. Obtained from [`HugeObjectRecordDecoder::parse`] or through
+/// [`HugeObjectTrackerRecord`].
 ///
 /// The record is defined in "Version 2 B-trees" of the [format specification, version 4.0][spec].
 ///
@@ -194,26 +291,6 @@ impl FilteredHugeObjectRecord {
         offsets.get() as u16 + 3 * lengths.get() as u16 + HUGE_OBJECT_FILTER_MASK_LEN
     }
 
-    fn parse(
-        data: &[u8],
-        offsets: OffsetWidth,
-        lengths: LengthWidth,
-        filter_count: usize,
-    ) -> Result<Self, FormatError> {
-        let required = usize::from(Self::size(offsets, lengths));
-        if data.len() != required {
-            return Err(FormatError::UnexpectedHugeObjectBTree {
-                tree_type: BTREE_V2_FILTERED_HUGE_OBJECT,
-                record_size: data.len(),
-                required,
-            });
-        }
-        Ok(Self {
-            location: FilteredHugeObjectLocation::parse(data, offsets, lengths, filter_count)?,
-            id: bytes::read_length_width(data, required - usize::from(lengths.get()), lengths)?,
-        })
-    }
-
     /// Returns the encoded payload's location and filter metadata.
     pub const fn location(self) -> FilteredHugeObjectLocation {
         self.location
@@ -227,7 +304,8 @@ impl FilteredHugeObjectRecord {
 /// A type-4 tracker record for a directly accessed, filtered huge object.
 ///
 /// The record stores the encoded object's address and length, its filter mask, and its decoded
-/// size, in that order. Obtained from [`HugeObjectRecordDecoder::parse`].
+/// size, in that order. Obtained from [`HugeObjectRecordDecoder::parse`] or through
+/// [`HugeObjectTrackerRecord`].
 ///
 /// The record is defined in "Version 2 B-trees" of the [format specification, version 4.0][spec].
 ///
@@ -241,25 +319,6 @@ impl FilteredHugeObjectDirectRecord {
     /// Returns the record length: one address, two lengths, and a four-byte filter mask.
     pub const fn size(offsets: OffsetWidth, lengths: LengthWidth) -> u16 {
         offsets.get() as u16 + 2 * lengths.get() as u16 + HUGE_OBJECT_FILTER_MASK_LEN
-    }
-
-    fn parse(
-        data: &[u8],
-        offsets: OffsetWidth,
-        lengths: LengthWidth,
-        filter_count: usize,
-    ) -> Result<Self, FormatError> {
-        let required = usize::from(Self::size(offsets, lengths));
-        if data.len() != required {
-            return Err(FormatError::UnexpectedHugeObjectBTree {
-                tree_type: BTREE_V2_FILTERED_HUGE_OBJECT_DIRECT,
-                record_size: data.len(),
-                required,
-            });
-        }
-        Ok(Self {
-            location: FilteredHugeObjectLocation::parse(data, offsets, lengths, filter_count)?,
-        })
     }
 
     /// Returns the encoded payload's location and filter metadata.
@@ -280,6 +339,83 @@ pub enum HugeObjectTrackerRecord {
     /// A type-4 record for a filtered object whose location is stored in its heap ID.
     FilteredDirect(FilteredHugeObjectDirectRecord),
 }
+
+impl DecodePrefix<'_> for HugeObjectTrackerRecord {
+    type Context = HugeObjectRecordContext;
+    type Error = FormatError;
+
+    /// Decodes one huge-object tracker record at the start of `input`.
+    ///
+    /// Reads `context.record_size()` bytes for the type 1, 2, 3, or 4 layout selected by
+    /// `context`, checks the address, lengths, filter mask, and range end, and ignores trailing
+    /// bytes.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`FormatError::UnexpectedEof`] if `input` is shorter than
+    /// `context.record_size()` bytes. Returns [`FormatError::InvalidFractalHeapGeometry`] if the
+    /// address is undefined, a length or size is zero, the filter mask has bits outside the
+    /// pipeline, or the encoded and decoded sizes differ with all filters skipped. Returns
+    /// [`FormatError::OffsetOverflow`] if the object's range end exceeds [`u64::MAX`].
+    fn decode_prefix(
+        input: &[u8],
+        context: HugeObjectRecordContext,
+    ) -> Result<Parsed<Self>, FormatError> {
+        let required = usize::from(context.record_size());
+        let record = input.get(..required).ok_or(FormatError::UnexpectedEof {
+            expected: required,
+            available: input.len(),
+        })?;
+        let mut cursor = bytes::ByteCursor::new(record);
+        let value = match context.encoding {
+            HugeObjectRecordEncoding::Indirect => {
+                let (address, length) = location::read_unfiltered(&mut cursor, context.widths)?;
+                let id = cursor.length(context.widths.lengths)?;
+                Self::Indirect(HugeObjectRecord {
+                    address,
+                    length: length.get(),
+                    id,
+                })
+            }
+            HugeObjectRecordEncoding::FilteredIndirect { filter_count } => {
+                let location =
+                    FilteredHugeObjectLocation::read(&mut cursor, context.widths, filter_count)?;
+                let id = cursor.length(context.widths.lengths)?;
+                Self::FilteredIndirect(FilteredHugeObjectRecord { location, id })
+            }
+            HugeObjectRecordEncoding::Direct => {
+                let (address, length) = location::read_unfiltered(&mut cursor, context.widths)?;
+                Self::Direct(HugeObjectDirectRecord {
+                    address,
+                    length: length.get(),
+                })
+            }
+            HugeObjectRecordEncoding::FilteredDirect { filter_count } => {
+                let location =
+                    FilteredHugeObjectLocation::read(&mut cursor, context.widths, filter_count)?;
+                Self::FilteredDirect(FilteredHugeObjectDirectRecord { location })
+            }
+        };
+        Ok(Parsed::from_cursor(value, &cursor))
+    }
+}
+
+impl DecodeFrame<'_> for HugeObjectTrackerRecord {
+    type Context = HugeObjectRecordContext;
+    type Error = FormatError;
+
+    /// Decodes one huge-object tracker record that occupies all of `frame`.
+    ///
+    /// # Errors
+    ///
+    /// Returns the errors of [`Self::decode_prefix`], or [`FormatError::TrailingMetadataBytes`]
+    /// if bytes follow the record in `frame`.
+    fn decode_frame(frame: &[u8], context: HugeObjectRecordContext) -> Result<Self, FormatError> {
+        codec::decode_exact(frame, context).map_err(FormatError::from)
+    }
+}
+
+impl Sealed for HugeObjectTrackerRecord {}
 
 /// The huge-object tracker encoding required by a fractal heap.
 ///
@@ -431,48 +567,15 @@ impl HugeObjectRecordDecoder {
     /// [`FormatError::OffsetOverflow`] if the encoded object's range end exceeds [`u64::MAX`].
     pub fn parse(self, data: &[u8]) -> Result<HugeObjectTrackerRecord, FormatError> {
         let Self { layout } = self;
-        if data.len() != usize::from(layout.record_size()) {
+        let required = usize::from(layout.record_size());
+        if data.len() != required {
             return Err(FormatError::UnexpectedHugeObjectBTree {
                 tree_type: layout.tree_type(),
                 record_size: data.len(),
-                required: usize::from(layout.record_size()),
+                required,
             });
         }
-        let FormatWidths { offsets, lengths } = layout.widths;
-        Ok(match layout.encoding {
-            HugeObjectRecordEncoding::FilteredIndirect { filter_count } => {
-                HugeObjectTrackerRecord::FilteredIndirect(FilteredHugeObjectRecord::parse(
-                    data,
-                    offsets,
-                    lengths,
-                    filter_count,
-                )?)
-            }
-            HugeObjectRecordEncoding::FilteredDirect { filter_count } => {
-                HugeObjectTrackerRecord::FilteredDirect(FilteredHugeObjectDirectRecord::parse(
-                    data,
-                    offsets,
-                    lengths,
-                    filter_count,
-                )?)
-            }
-            HugeObjectRecordEncoding::Indirect | HugeObjectRecordEncoding::Direct => {
-                let mut cursor = bytes::ByteCursor::new(data);
-                let (address, length) = location::read_unfiltered(&mut cursor, layout.widths)?;
-                if layout.encoding == HugeObjectRecordEncoding::Indirect {
-                    HugeObjectTrackerRecord::Indirect(HugeObjectRecord {
-                        address,
-                        length: length.get(),
-                        id: cursor.length(lengths)?,
-                    })
-                } else {
-                    HugeObjectTrackerRecord::Direct(HugeObjectDirectRecord {
-                        address,
-                        length: length.get(),
-                    })
-                }
-            }
-        })
+        HugeObjectTrackerRecord::decode_frame(data, layout)
     }
 }
 

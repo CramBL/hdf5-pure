@@ -1,10 +1,11 @@
 use alloc::vec::Vec;
-use core::ops::Range;
 
 use super::raw::NAME_HASH_LEN;
 use crate::btree::v2::BTreeV2Header;
 use crate::btree::v2::BTreeV2Layout;
 use crate::btree::v2::BTreeV2Record;
+use crate::bytes;
+use crate::codec::{DecodePrefix, Parsed, Sealed};
 use crate::error::FormatError;
 use crate::fractal_heap::id::write::HeapId;
 use crate::width::OffsetWidth;
@@ -66,9 +67,10 @@ impl BTreeV2Record {
 /// ```
 ///
 /// [spec]: https://support.hdfgroup.org/documentation/hdf5/latest/_f_m_t4.html#subsubsec_fmt4_infra_btrees_v2
-#[derive(Debug)]
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct BTreeV2LinkRecordContext {
-    heap_id: Range<usize>,
+    key_len: usize,
+    heap_id_len: usize,
 }
 
 impl BTreeV2LinkRecordContext {
@@ -88,16 +90,18 @@ impl BTreeV2LinkRecordContext {
         if heap_id_length == 0 {
             return Err(FormatError::InvalidBTreeV2Signature);
         }
-        let start = match kind {
+        let key_len = match kind {
             LinkIndexKind::Name => usize::from(NAME_HASH_LEN),
             LinkIndexKind::CreationOrder => LINK_CREATION_ORDER_LEN,
         };
-        let end = start
-            .checked_add(usize::from(heap_id_length))
+        let heap_id_len = usize::from(heap_id_length);
+        key_len
+            .checked_add(heap_id_len)
             .filter(|&end| end <= usize::from(u16::MAX))
             .ok_or(FormatError::InvalidBTreeV2Signature)?;
         Ok(Self {
-            heap_id: start..end,
+            key_len,
+            heap_id_len,
         })
     }
 
@@ -128,7 +132,7 @@ impl BTreeV2LinkRecordContext {
     ///
     /// Returns [`FormatError::InvalidBTreeV2Signature`] if `record_size` is too small.
     pub fn require_record_size(&self, record_size: u16) -> Result<(), FormatError> {
-        if usize::from(record_size) < self.heap_id.end {
+        if usize::from(record_size) < self.prefix_len() {
             return Err(FormatError::InvalidBTreeV2Signature);
         }
         Ok(())
@@ -142,10 +146,11 @@ impl BTreeV2LinkRecordContext {
     ///
     /// Returns [`FormatError::InvalidBTreeV2Signature`] if `bytes` ends before the heap ID.
     pub fn record<'a>(&self, bytes: &'a [u8]) -> Result<BTreeV2LinkRecord<'a>, FormatError> {
-        let heap_id = bytes
-            .get(self.heap_id.clone())
-            .ok_or(FormatError::InvalidBTreeV2Signature)?;
-        Ok(BTreeV2LinkRecord { heap_id })
+        BTreeV2LinkRecord::decode_prefix(bytes, *self).map(Parsed::into_value)
+    }
+
+    const fn prefix_len(self) -> usize {
+        self.key_len + self.heap_id_len
     }
 }
 
@@ -157,9 +162,9 @@ enum LinkIndexKind {
 
 /// A borrowed view of a link-index record's complete heap ID.
 ///
-/// Obtained from [`BTreeV2LinkRecordContext::record`]. The caller parses the ID for the
-/// owning fractal heap.
-#[derive(Clone, Copy, Debug)]
+/// Obtained from [`BTreeV2LinkRecordContext::record`] or [`DecodePrefix::decode_prefix`]. The
+/// caller parses the ID for the owning fractal heap.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct BTreeV2LinkRecord<'a> {
     heap_id: &'a [u8],
 }
@@ -170,6 +175,37 @@ impl<'a> BTreeV2LinkRecord<'a> {
         self.heap_id
     }
 }
+
+impl<'input> DecodePrefix<'input> for BTreeV2LinkRecord<'input> {
+    type Context = BTreeV2LinkRecordContext;
+    type Error = FormatError;
+
+    /// Decodes the key and heap-ID prefix of a type 5 or type 6 link-index record at the start of
+    /// `input`.
+    ///
+    /// Reads the key and heap ID, omits the key from the returned view, and ignores trailing
+    /// bytes.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`FormatError::InvalidBTreeV2Signature`] if `input` ends before the complete key
+    /// and heap ID.
+    fn decode_prefix(
+        input: &'input [u8],
+        context: BTreeV2LinkRecordContext,
+    ) -> Result<Parsed<Self>, FormatError> {
+        let mut cursor = bytes::ByteCursor::new(input);
+        let _key = cursor
+            .take(context.key_len)
+            .map_err(|_eof| FormatError::InvalidBTreeV2Signature)?;
+        let heap_id = cursor
+            .take(context.heap_id_len)
+            .map_err(|_eof| FormatError::InvalidBTreeV2Signature)?;
+        Ok(Parsed::from_cursor(Self { heap_id }, &cursor))
+    }
+}
+
+impl Sealed for BTreeV2LinkRecord<'_> {}
 
 /// The validated node geometry and record fields of a type 5 link-name index.
 ///
