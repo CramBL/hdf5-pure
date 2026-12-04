@@ -138,7 +138,7 @@ pub fn assert_storage(file: &File, image: &[u8]) {
     assert_eq!(heap.tiny_objects_count, 0);
     assert_eq!(heap.allocated_managed_space, 0);
     assert!(heap.root_block_address.is_undefined(widths.offsets));
-    assert!(!heap.huge_ids_direct(widths.offsets.get(), widths.lengths.get()));
+    assert!(!heap.huge_ids_direct_with_widths(widths));
     let huge_index = BTreeV2Header::parse_at(
         image,
         usize::try_from(heap.btree_huge_objects_address.get()).unwrap(),
