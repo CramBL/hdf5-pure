@@ -12,9 +12,12 @@ use core::slice;
 use core::num::{NonZeroU16, NonZeroU32, NonZeroUsize};
 
 use hdf5_pure_core::FillTime;
+use hdf5_pure_format::__private::DecodeFrame;
+use hdf5_pure_format::__private::Encode;
 use hdf5_pure_format::__private::GLOBAL_HEAP_MAX_OBJECTS;
 use hdf5_pure_format::__private::GLOBAL_HEAP_MIN_COLLECTION_SIZE;
 use hdf5_pure_format::__private::GlobalHeapCollectionWriter;
+use hdf5_pure_format::__private::VariableLengthDescriptor;
 
 use crate::DeflateLevel;
 use crate::LinkPhaseChange;
@@ -1062,14 +1065,20 @@ fn vlen_string_array_attr(
 /// Returns [`FormatError::ValueTooLargeForRepresentation`] if a string exceeds [`u32::MAX`] bytes.
 pub(crate) fn vl_string_reference_bytes(strings: &[String]) -> Result<Vec<u8>, FormatError> {
     let mut raw = Vec::with_capacity(strings.len() * VL_REF_SIZE);
+    let mut encoded = [0; VL_REF_SIZE];
     for (i, s) in strings.iter().enumerate() {
-        raw.extend_from_slice(&vl_element_count(s.len() as u64)?.to_le_bytes());
-        raw.extend_from_slice(&0u64.to_le_bytes()); // patched later
         #[expect(
             clippy::cast_possible_truncation,
-            reason = "1-based heap object index is written into the 4-byte object-index field of the variable-length reference"
+            reason = "1-based heap object index is bounded by GLOBAL_HEAP_MAX_OBJECTS (u16::MAX)"
         )]
-        raw.extend_from_slice(&((i % GLOBAL_HEAP_MAX_OBJECTS + 1) as u32).to_le_bytes());
+        let descriptor = VariableLengthDescriptor::new(
+            OffsetWidth::Eight,
+            vl_element_count(s.len().to_u64())?,
+            StoredAddress::new(0),
+            (i % GLOBAL_HEAP_MAX_OBJECTS + 1) as u32,
+        )?;
+        let written = descriptor.encode_into(&mut encoded)?;
+        raw.extend_from_slice(&encoded[..written]);
     }
     Ok(raw)
 }
@@ -1262,34 +1271,33 @@ pub(crate) fn stage_vl_payloads_with_widths<'a>(
             source,
         })?;
     let mut patch_offsets = Vec::with_capacity(count);
+    let mut encoded = [0; VL_REF_SIZE];
     for element in payloads {
-        match element {
+        let descriptor = match element {
             None => {
-                // A null VL reference: HDF5 marks "no heap object" with a zero
-                // heap address (`H5T__vlen_disk_isnull` tests addr == 0), not the
-                // all-ones "undefined address" value. libhdf5
-                // rejects the latter as a bad heap index when reading.
-                refs.extend_from_slice(&0u32.to_le_bytes()); // length 0
-                refs.resize(refs.len() + usize::from(widths.offsets.get()), 0);
-                refs.extend_from_slice(&0u32.to_le_bytes()); // object index 0
+                // `H5VL__native_blob_specific` (`H5VLnative_blob.c`, HDF5 2.2.0) tests `addr == 0`
+                // for `H5VL_BLOB_ISNULL`, not the all-ones undefined address.
+                VariableLengthDescriptor::new(widths.offsets, 0, StoredAddress::new(0), 0)?
             }
             Some(bytes) => {
                 patch_offsets.push(refs.len());
-                refs.extend_from_slice(
-                    &vl_element_count((bytes.len() / element_size) as u64)?.to_le_bytes(),
-                );
-                refs.resize(refs.len() + usize::from(widths.offsets.get()), 0);
-                // 1-based index within this object's own collection.
                 let index = objects.len() % GLOBAL_HEAP_MAX_OBJECTS + 1;
                 #[expect(
                     clippy::cast_possible_truncation,
-                    reason = "1-based heap object index is written into the 4-byte object-index \
-                              field of the variable-length reference"
+                    reason = "1-based heap object index is bounded by GLOBAL_HEAP_MAX_OBJECTS (u16::MAX)"
                 )]
-                refs.extend_from_slice(&(index as u32).to_le_bytes());
+                let descriptor = VariableLengthDescriptor::new(
+                    widths.offsets,
+                    vl_element_count((bytes.len() / element_size).to_u64())?,
+                    StoredAddress::new(0),
+                    index as u32,
+                )?;
                 objects.push(bytes);
+                descriptor
             }
-        }
+        };
+        let written = descriptor.encode_into(&mut encoded)?;
+        refs.extend_from_slice(&encoded[..written]);
     }
     // A dataset of only null elements (or an empty dataset) references no heap
     // object, so it gets no collection at all — there is nothing to patch and a
@@ -1343,24 +1351,29 @@ pub(crate) fn stage_embedded_vl_elements(
     let mut patch_offsets = Vec::with_capacity(elements.len());
     for (&offset, element) in offsets.iter().zip(elements) {
         let slot = &mut raw[offset..offset + VL_REF_SIZE];
-        match element {
-            VlStringElement::Null => slot.fill(0),
+        let descriptor = match element {
+            VlStringElement::Null => {
+                VariableLengthDescriptor::new(OffsetWidth::Eight, 0, StoredAddress::new(0), 0)?
+            }
             VlStringElement::Bytes(bytes) => {
                 patch_offsets.push(offset);
-                // Leave the source's element-count `length` in bytes 0..4 alone,
-                // and blank the address so an unpatched reference is visibly null
-                // rather than a stale source address.
-                slot[4..12].fill(0);
+                let source = VariableLengthDescriptor::decode_frame(slot, OffsetWidth::Eight)?;
                 let index = objects.len() % GLOBAL_HEAP_MAX_OBJECTS + 1;
                 #[expect(
                     clippy::cast_possible_truncation,
-                    reason = "1-based heap object index is written into the 4-byte object-index \
-                              field of the variable-length reference"
+                    reason = "1-based heap object index is bounded by GLOBAL_HEAP_MAX_OBJECTS (u16::MAX)"
                 )]
-                slot[12..16].copy_from_slice(&(index as u32).to_le_bytes());
+                let descriptor = VariableLengthDescriptor::new(
+                    OffsetWidth::Eight,
+                    source.element_count(),
+                    StoredAddress::new(0),
+                    index as u32,
+                )?;
                 objects.push(bytes);
+                descriptor
             }
-        }
+        };
+        descriptor.encode_into(slot)?;
     }
     Ok((
         raw,
@@ -1552,9 +1565,10 @@ impl SharedHeapCollections {
 ///
 /// # Errors
 ///
-/// Returns [`FormatError::DataSizeMismatch`] if `raw` does not hold one reference per location, or
-/// [`FormatError::Internal`] if a collection address is absent. Propagates defined-address and
-/// buffer-range errors. Earlier patches remain written if a later patch fails.
+/// Returns [`FormatError::DataSizeMismatch`] if `raw` does not hold one reference per location,
+/// [`FormatError::Internal`] if a collection address is absent, [`FormatError::AddressTooLarge`]
+/// if an address does not fit `offsets`, or [`FormatError::DefinedAddressIsUndefined`] if an
+/// address is the undefined address. Earlier patches remain written if a later patch fails.
 pub(crate) fn patch_vl_refs_at(
     offsets: OffsetWidth,
     raw: &mut [u8],
@@ -1573,14 +1587,21 @@ pub(crate) fn patch_vl_refs_at(
         let address = addresses.get(location.collection).ok_or_else(|| {
             FormatError::Internal("a variable-length collection address is absent".into())
         })?;
-        hdf5_pure_format::__private::write_defined_stored_address_at(
-            reference,
-            VL_COUNT_SIZE,
-            StoredAddress::new(*address),
+        let stored_address = StoredAddress::new(*address);
+        let existing = VariableLengthDescriptor::decode_frame(reference, offsets)?;
+        let updated = VariableLengthDescriptor::new(
             offsets,
+            existing.element_count(),
+            stored_address,
+            u32::from(location.index.get()),
         )?;
-        let index_at = VL_COUNT_SIZE + usize::from(offsets.get());
-        reference[index_at..].copy_from_slice(&u32::from(location.index.get()).to_le_bytes());
+        if stored_address.is_undefined(offsets) {
+            return Err(FormatError::DefinedAddressIsUndefined {
+                address: *address,
+                offset_size: offsets.get(),
+            });
+        }
+        updated.encode_into(reference)?;
     }
     Ok(())
 }
