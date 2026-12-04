@@ -39,6 +39,8 @@ pub use data_block::FixedArrayDataBlockRef;
 pub use data_block::FixedArrayElements;
 pub use data_block::FixedArrayEntryWindow;
 pub use data_block::FixedArrayUnpaged;
+pub use encode::FixedArrayDataBlockEncoding;
+pub use encode::FixedArrayHeaderEncoding;
 pub use header::FixedArrayHeader;
 pub use header::FixedArrayHeaderLocator;
 pub use page::FixedArrayPage;

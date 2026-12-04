@@ -6,7 +6,7 @@ use hdf5_pure_core::{
 };
 use hdf5_pure_format::__private as format;
 use hdf5_pure_format::__private::{
-    ChunkRecord, DecodeFrame, DecodePrefix, FixedArrayDataBlock, FixedArrayHeader,
+    ChunkRecord, DecodeFrame, DecodePrefix, Encode, FixedArrayDataBlock, FixedArrayHeader,
     FixedArrayHeaderLocator, FixedArrayPage, FixedArrayPlan, FormatWidths, IndexSlots,
 };
 use rstest::rstest;
@@ -665,6 +665,218 @@ fn prefix_inspectors_and_entry_window_read_without_block_or_page_checksum() {
             .collect::<Result<Vec<_>, _>>()
             .unwrap(),
         vec![(9, records[2])],
+    );
+}
+
+#[rstest]
+fn header_encoding_roundtrips_and_preserves_trailing_bytes(
+    #[values(OffsetWidth::Two, OffsetWidth::Four, OffsetWidth::Eight)] offsets: OffsetWidth,
+    #[values(LengthWidth::Two, LengthWidth::Four, LengthWidth::Eight)] lengths: LengthWidth,
+    #[values(false, true)] filtered: bool,
+) {
+    let widths = FormatWidths { offsets, lengths };
+    let placement = FixedArrayPlan::new(9, CHUNK_BYTES, widths, filtered)
+        .unwrap()
+        .with_page_bits(2)
+        .unwrap()
+        .place(
+            StoredAddress::new(HEADER_ADDR),
+            StoredAddress::new(DATA_BLOCK_ADDR),
+        )
+        .unwrap();
+    let encoding = placement.header_encoding();
+    let expected = placement.serialize_header().unwrap();
+    assert_eq!(encoding.encoded_len(), expected.len());
+
+    let mut buffer = vec![0xcc; encoding.encoded_len() + 3];
+    let written = encoding.encode_into(&mut buffer).unwrap();
+    assert_eq!(written, expected.len());
+    assert_eq!(&buffer[..written], expected.as_slice());
+    assert_eq!(&buffer[written..], &[0xcc; 3]);
+
+    let locator =
+        FixedArrayHeaderLocator::new(widths, BaseAddress::ZERO, StoredAddress::new(HEADER_ADDR));
+    let header = FixedArrayHeader::decode_frame(&buffer[..written], locator).unwrap();
+    assert_eq!(header.entries(), 9);
+    assert_eq!(header.page_bits(), 2);
+    assert_eq!(header.is_filtered(), filtered);
+    assert_eq!(
+        header.data_block().unwrap().range().start(),
+        PhysicalAddress::new(DATA_BLOCK_ADDR),
+    );
+
+    let short_len = encoding.encoded_len() - 1;
+    let mut short = vec![0xcc; short_len];
+    let err = FormatError::from(encoding.encode_into(&mut short).unwrap_err());
+    assert_eq!(
+        err,
+        FormatError::UnexpectedEof {
+            expected: encoding.encoded_len(),
+            available: short_len,
+        },
+    );
+    assert_eq!(short, vec![0xcc; short_len]);
+}
+
+#[rstest]
+fn data_block_encoding_roundtrips_unpaged_and_paged_and_preserves_trailing_bytes(
+    #[values(0, 4, 5, 10, 33)] entries: u64,
+    #[values(OffsetWidth::Two, OffsetWidth::Four, OffsetWidth::Eight)] offsets: OffsetWidth,
+    #[values(false, true)] filtered: bool,
+) {
+    let widths = FormatWidths {
+        offsets,
+        lengths: LengthWidth::Four,
+    };
+    let occupied: Vec<u64> = match entries {
+        0 => Vec::new(),
+        1..=4 => vec![0, entries - 1],
+        5 => vec![0, 3, 4],
+        _ => vec![0, 3, 4, entries - 1],
+    };
+    let records = sample_records(occupied.len(), filtered);
+    let slots = IndexSlots::new(&records, &occupied, entries).unwrap();
+    let placement = FixedArrayPlan::new(entries, CHUNK_BYTES, widths, filtered)
+        .unwrap()
+        .with_page_bits(2)
+        .unwrap()
+        .place(
+            StoredAddress::new(HEADER_ADDR),
+            StoredAddress::new(DATA_BLOCK_ADDR),
+        )
+        .unwrap();
+
+    let header_encoding = placement.header_encoding();
+    let block_encoding = placement.data_block_encoding(&slots).unwrap();
+    let [(_, expected_header), (_, expected_block)] = placement.serialize_blocks(&slots).unwrap();
+    assert_eq!(block_encoding.encoded_len(), expected_block.len());
+
+    let mut header_buf = vec![0; header_encoding.encoded_len()];
+    assert_eq!(
+        header_encoding.encode_into(&mut header_buf).unwrap(),
+        expected_header.len()
+    );
+    assert_eq!(header_buf, expected_header);
+
+    let mut block_buf = vec![0xaa; block_encoding.encoded_len() + 4];
+    let written = block_encoding.encode_into(&mut block_buf).unwrap();
+    assert_eq!(written, expected_block.len());
+    assert_eq!(&block_buf[..written], expected_block.as_slice());
+    assert_eq!(&block_buf[written..], &[0xaa; 4]);
+
+    let locator =
+        FixedArrayHeaderLocator::new(widths, BaseAddress::ZERO, StoredAddress::new(HEADER_ADDR));
+    let header = FixedArrayHeader::decode_frame(&header_buf, locator).unwrap();
+    let block_ref = header.data_block().unwrap();
+    let parse_len = usize::try_from(block_ref.parse_range().unwrap().length()).unwrap();
+    let mut actual = Vec::new();
+    match FixedArrayDataBlock::decode_frame(&block_buf[..parse_len], block_ref).unwrap() {
+        FixedArrayDataBlock::Elements(elements) => {
+            actual.extend(
+                elements
+                    .records(CHUNK_BYTES)
+                    .collect::<Result<Vec<_>, _>>()
+                    .unwrap(),
+            );
+        }
+        FixedArrayDataBlock::PageBitmap(bitmap) => {
+            for page in bitmap.pages() {
+                let page = page.unwrap();
+                let range = page.parse_range();
+                let start =
+                    usize::try_from(range.start().get() - block_ref.range().start().get()).unwrap();
+                let len = usize::try_from(range.length()).unwrap();
+                let decoded_page =
+                    FixedArrayPage::decode_frame(&block_buf[start..start + len], page).unwrap();
+                actual.extend(
+                    decoded_page
+                        .records(CHUNK_BYTES)
+                        .collect::<Result<Vec<_>, _>>()
+                        .unwrap(),
+                );
+            }
+        }
+    }
+    let expected_records: Vec<_> = occupied
+        .iter()
+        .copied()
+        .zip(records.iter().copied())
+        .collect();
+    assert_eq!(actual, expected_records);
+
+    let short_len = block_encoding.encoded_len() - 1;
+    let mut short = vec![0xaa; short_len];
+    let err = FormatError::from(block_encoding.encode_into(&mut short).unwrap_err());
+    assert_eq!(
+        err,
+        FormatError::UnexpectedEof {
+            expected: block_encoding.encoded_len(),
+            available: short_len,
+        },
+    );
+    assert_eq!(short, vec![0xaa; short_len]);
+}
+
+#[test]
+fn data_block_encoding_rejects_invalid_slot_count_and_records() {
+    let widths = FormatWidths::from_sizes(2, 4).unwrap();
+    let placement = FixedArrayPlan::new(2, CHUNK_BYTES, widths, true)
+        .unwrap()
+        .place(
+            StoredAddress::new(HEADER_ADDR),
+            StoredAddress::new(DATA_BLOCK_ADDR),
+        )
+        .unwrap();
+
+    let empty = IndexSlots::dense(&[]);
+    assert_eq!(
+        placement.data_block_encoding(&empty).err(),
+        Some(FormatError::FixedArrayEntryCount {
+            expected: 2,
+            actual: 0,
+        }),
+    );
+
+    let undefined_record = [ChunkRecord {
+        address: StoredAddress::new(0xffff),
+        stored_size: 8,
+        filter_mask: 0,
+    }];
+    let undefined_slots = IndexSlots::new(&undefined_record, &[0], 2).unwrap();
+    assert_eq!(
+        placement.data_block_encoding(&undefined_slots).err(),
+        Some(FormatError::DefinedAddressIsUndefined {
+            address: 0xffff,
+            offset_size: 2,
+        }),
+    );
+
+    let wide_record = [ChunkRecord {
+        address: StoredAddress::new(0x1_0000),
+        stored_size: 8,
+        filter_mask: 0,
+    }];
+    let wide_slots = IndexSlots::new(&wide_record, &[1], 2).unwrap();
+    assert_eq!(
+        placement.data_block_encoding(&wide_slots).err(),
+        Some(FormatError::AddressTooLarge {
+            address: 0x1_0000,
+            offset_size: 2,
+        }),
+    );
+
+    let oversized_chunk = [ChunkRecord {
+        address: StoredAddress::new(0x1000),
+        stored_size: 0x1_0000,
+        filter_mask: 0,
+    }];
+    let oversized_slots = IndexSlots::new(&oversized_chunk, &[0], 2).unwrap();
+    assert_eq!(
+        placement.data_block_encoding(&oversized_slots).err(),
+        Some(FormatError::LengthTooLarge {
+            length: 0x1_0000,
+            length_size: 2,
+        }),
     );
 }
 

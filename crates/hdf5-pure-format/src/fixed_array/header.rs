@@ -284,6 +284,15 @@ pub(super) fn header_len(FormatWidths { offsets, lengths }: FormatWidths) -> u64
         + CHECKSUM_LEN
 }
 
+pub(super) fn header_len_usize(FormatWidths { offsets, lengths }: FormatWidths) -> usize {
+    HEADER_SIGNATURE.len()
+        + HEADER_BYTE_FIELDS_USIZE
+        + usize::from(lengths.get())
+        + usize::from(offsets.get())
+        + size_of::<u32>()
+}
+
 pub(super) const HEADER_SIGNATURE: [u8; 4] = *b"FAHD";
 /// The version, client ID, entry size, and page bits bytes of a header.
 const HEADER_BYTE_FIELDS: u64 = 4;
+const HEADER_BYTE_FIELDS_USIZE: usize = 4;
