@@ -73,7 +73,7 @@ fn supplied_prefix_and_record_metadata_match_independent_bytes(
         &[19],
     )
     .unwrap();
-    let writer = ObjectHeaderWriter::with_prepared_records(
+    let writer = ObjectHeaderWriter::with_records(
         prefix,
         &[Some(first.as_record()), None, Some(second.as_record())],
     )
@@ -94,7 +94,7 @@ fn supplied_prefix_and_record_metadata_match_independent_bytes(
 }
 
 #[test]
-fn prepared_records_reject_different_creation_index_presence() {
+fn record_batch_rejects_different_creation_index_presence() {
     let tracked = ObjectHeaderPrefix {
         layout: MessageRecordLayout::from_header_flags(
             v2_bytes::HeaderFlags::TRACKS_CREATION_ORDER.0,
@@ -109,11 +109,9 @@ fn prepared_records_reject_different_creation_index_presence() {
         &[7],
     )
     .unwrap();
-    let error = ObjectHeaderWriter::with_prepared_records(
-        ObjectHeaderPrefix::PLAIN,
-        &[Some(record.as_record())],
-    )
-    .unwrap_err();
+    let error =
+        ObjectHeaderWriter::with_records(ObjectHeaderPrefix::PLAIN, &[Some(record.as_record())])
+            .unwrap_err();
     assert_eq!(
         error,
         FormatError::Internal(
@@ -238,4 +236,72 @@ fn writer_preserves_existing_records_after_a_failed_append(
         .message(Message::new(FixtureType::NIL, &pad))
         .build();
     assert_eq!(writer.serialize().unwrap(), expected);
+}
+
+#[rstest]
+#[case::empty(&[])]
+#[case::one_byte_chunk_size(&[12])]
+#[case::two_byte_chunk_size_growth(&[12, 300])]
+fn finalized_writer_encode_matches_serialize_and_checks_output_bounds(
+    #[case] payload_lens: &[usize],
+    #[values(false, true)] with_optional_fields: bool,
+) {
+    let prefix = if with_optional_fields {
+        ObjectHeaderPrefix {
+            layout: MessageRecordLayout::from_header_flags(
+                v2_bytes::HeaderFlags::TRACKS_CREATION_ORDER.0,
+            ),
+            times: Some(ObjectTimes {
+                access: 10,
+                modification: 20,
+                change: 30,
+                birth: 40,
+            }),
+            attribute_phase_change: Some(AttributePhaseChange {
+                max_compact: 16,
+                min_dense: 8,
+            }),
+        }
+    } else {
+        ObjectHeaderPrefix::PLAIN
+    };
+    let build = || {
+        let mut writer = ObjectHeaderWriter::with_prefix(prefix);
+        for (index, &payload_len) in payload_lens.iter().enumerate() {
+            writer
+                .append_raw_record(
+                    MessageType::DATATYPE,
+                    &vec![0x3c; payload_len],
+                    MessageFlags::CONSTANT,
+                    u16::try_from(index + 7).unwrap(),
+                )
+                .unwrap();
+        }
+        writer
+    };
+
+    let expected = build().serialize().unwrap();
+    let encoding = build().finish();
+    let len = encoding.encoded_len();
+    assert_eq!(len, expected.len());
+
+    for short_len in [0, len - 1] {
+        let mut short = vec![0xa5; short_len];
+        let err = FormatError::from(encoding.encode_into(&mut short).unwrap_err());
+        assert_eq!(
+            err,
+            FormatError::UnexpectedEof {
+                expected: len,
+                available: short_len,
+            }
+        );
+        assert!(short.iter().all(|&byte| byte == 0xa5));
+    }
+
+    let mut oversized = vec![0xa5; len + 5];
+    assert_eq!(encoding.encode_into(&mut oversized).unwrap(), len);
+    assert_eq!(&oversized[..len], expected.as_slice());
+    assert!(oversized[len..].iter().all(|&byte| byte == 0xa5));
+
+    assert_eq!(encoding.into_bytes().unwrap(), expected);
 }

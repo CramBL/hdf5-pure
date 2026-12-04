@@ -3,7 +3,9 @@
 use alloc::vec::Vec;
 
 use crate::address::StoredAddress;
-use crate::codec::Encode;
+use crate::bytes::UnexpectedEof;
+use crate::checksum;
+use crate::codec::{Encode, Sealed};
 use crate::convert::Narrow;
 use crate::error::FormatError;
 use crate::group_info::GroupInfo;
@@ -11,8 +13,11 @@ use crate::link;
 use crate::link::info::LinkInfoMessage;
 use crate::message_flags::MessageFlags;
 use crate::message_type::MessageType;
-use crate::object_header::v2::{HeaderMessage, HeaderMessageRef, MessageBody, ObjectHeaderPrefix};
-use crate::width::OffsetWidth;
+use crate::object_header::v2::{
+    CHECKSUM_LEN, HeaderMessage, HeaderMessageRef, MessageBody, ObjectHeaderChunkEncoding,
+    ObjectHeaderPrefix,
+};
+use crate::width::{OffsetWidth, UintWidth};
 
 /// A writer for checksummed version 2 object headers.
 ///
@@ -102,7 +107,7 @@ impl ObjectHeaderWriter {
     ///     &count_body,
     /// )?;
     /// let records = [Some(group_info.as_record()), None, Some(count.as_record())];
-    /// let bytes = ObjectHeaderWriter::with_prepared_records(prefix, &records)?.serialize()?;
+    /// let bytes = ObjectHeaderWriter::with_records(prefix, &records)?.serialize()?;
     /// let header = ObjectHeader::parse(&bytes, AccessMode::ReadOnly, 0, 8, 8)?;
     /// assert_eq!(header.messages.len(), 2);
     /// assert_eq!(header.messages[0].msg_type, MessageType::GROUP_INFO);
@@ -111,7 +116,7 @@ impl ObjectHeaderWriter {
     /// assert_eq!(header.messages[1].data, count_body);
     /// # Ok::<(), FormatError>(())
     /// ```
-    pub fn with_prepared_records(
+    pub fn with_records(
         prefix: ObjectHeaderPrefix,
         records: &[Option<HeaderMessageRef<'_>>],
     ) -> Result<Self, FormatError> {
@@ -255,7 +260,7 @@ impl ObjectHeaderWriter {
             message_type,
             body,
         )?;
-        self.append_prepared(&record)
+        self.append_record(&record)
     }
 
     /// Encodes a typed inline body into the header with its associated message type.
@@ -278,7 +283,27 @@ impl ObjectHeaderWriter {
     ) -> Result<(), FormatError> {
         self.check_message_type(B::MESSAGE_TYPE)?;
         let record = HeaderMessage::new(self.prefix.layout, flags, creation_index, body)?;
-        self.append_prepared(&record)
+        self.append_record(&record)
+    }
+
+    /// Finalizes the single-chunk header into a bounded encoder.
+    ///
+    /// Selects the smallest Size of Chunk #0 width that represents the byte length of the appended
+    /// message records. Call [`Encode::encode_into`] to write the complete header into a
+    /// caller-supplied slice, or [`ObjectHeaderEncoding::into_bytes`] to finish it into an owned
+    /// buffer.
+    pub fn finish(self) -> ObjectHeaderEncoding {
+        debug_assert!(self.buffer.is_empty() || self.buffer.len() >= self.messages_start);
+        let messages_len = self.buffer.len().saturating_sub(self.messages_start);
+        let width = UintWidth::smallest_for_len(messages_len);
+        let encoded_len = self.prefix.prefix_len(width) + messages_len + CHECKSUM_LEN;
+        ObjectHeaderEncoding {
+            prefix: self.prefix,
+            width,
+            buffer: self.buffer,
+            messages_start: self.messages_start,
+            encoded_len,
+        }
     }
 
     /// Finishes the single-chunk header with its prefix and checksum.
@@ -288,9 +313,8 @@ impl ObjectHeaderWriter {
     /// # Errors
     ///
     /// Returns [`FormatError::AllocationFailed`] if reserving final output space fails.
-    pub fn serialize(mut self) -> Result<Vec<u8>, FormatError> {
-        self.reserve_prefix_for(0)?;
-        self.prefix.finish_header(self.buffer, self.messages_start)
+    pub fn serialize(self) -> Result<Vec<u8>, FormatError> {
+        self.finish().into_bytes()
     }
 
     /// Reserves space for Link Info, Group Info, and `link_count` Link record prefixes.
@@ -317,8 +341,8 @@ impl ObjectHeaderWriter {
             link_info_record.encoded_size() + group_info_record.encoded_size(),
             link_prefixes,
         )?)?;
-        writer.append_prepared(&link_info_record)?;
-        writer.append_prepared(&group_info_record)?;
+        writer.append_record(&link_info_record)?;
+        writer.append_record(&group_info_record)?;
         Ok(writer)
     }
 
@@ -343,10 +367,10 @@ impl ObjectHeaderWriter {
                 link_width: link_width.get(),
             });
         }
-        self.append_prepared(&record)
+        self.append_record(&record)
     }
 
-    fn append_prepared<B: Encode<Error: Into<FormatError>>>(
+    fn append_record<B: Encode<Error: Into<FormatError>>>(
         &mut self,
         record: &HeaderMessage<B>,
     ) -> Result<(), FormatError> {
@@ -397,6 +421,130 @@ impl Default for ObjectHeaderWriter {
         Self::new()
     }
 }
+
+/// A finalized single-chunk version 2 object header prepared for bounded encoding.
+///
+/// Created by [`ObjectHeaderWriter::finish`]. Its [`Encode`] implementation writes the `OHDR`
+/// prefix, the appended message records, and the trailing Jenkins lookup3 checksum regardless of
+/// the `checksum` feature. Call [`Self::into_bytes`] to finish the header into an owned buffer,
+/// reusing the writer's backing storage when possible.
+///
+/// The header layout is defined in "Version 2 Data Object Header Prefix" of the
+/// [format specification, version 4.0][spec].
+///
+/// # Examples
+///
+/// ```
+/// use hdf5_pure_format::__private::{
+///     Encode, ObjectHeaderPrefix, ObjectHeaderWriter, ParsedObjectHeaderPrefix,
+/// };
+/// use hdf5_pure_format::MessageType;
+///
+/// let mut writer = ObjectHeaderWriter::new();
+/// writer.append_raw_message(MessageType::DATATYPE, &[5, 6])?;
+/// let encoding = writer.finish();
+/// let mut bytes = vec![0; encoding.encoded_len()];
+/// assert_eq!(encoding.encode_into(&mut bytes)?, bytes.len());
+/// assert_eq!(
+///     ParsedObjectHeaderPrefix::parse_prefix(&bytes)?.prefix(),
+///     ObjectHeaderPrefix::PLAIN
+/// );
+/// # Ok::<(), hdf5_pure_format::FormatError>(())
+/// ```
+///
+/// [spec]: https://support.hdfgroup.org/documentation/hdf5/latest/_f_m_t4.html#subsubsec_fmt4_dataobject_hdr_prefix_two
+#[derive(Debug)]
+pub struct ObjectHeaderEncoding {
+    prefix: ObjectHeaderPrefix,
+    width: UintWidth,
+    buffer: Vec<u8>,
+    messages_start: usize,
+    encoded_len: usize,
+}
+
+impl ObjectHeaderEncoding {
+    /// Finishes the header into an owned buffer, reusing the writer's backing storage when
+    /// possible.
+    ///
+    /// Writes the prefix and trailing Jenkins lookup3 checksum around the appended message
+    /// records, shifting the records if the final prefix length differs from the reserved prefix
+    /// length.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`FormatError::AllocationFailed`] if reserving space for the final header fails.
+    pub fn into_bytes(self) -> Result<Vec<u8>, FormatError> {
+        if self.buffer.is_empty() {
+            let mut out = Vec::new();
+            out.try_reserve_exact(self.encoded_len).map_err(|source| {
+                FormatError::AllocationFailed {
+                    values: self.encoded_len,
+                    source,
+                }
+            })?;
+            out.resize(self.encoded_len, 0);
+            self.encode_into(&mut out)?;
+            return Ok(out);
+        }
+        let mut buf = self.buffer;
+        let end = buf.len();
+        debug_assert!(end >= self.messages_start);
+        let messages_len = end - self.messages_start;
+        let prefix_len = self.prefix.prefix_len(self.width);
+        let header_len = prefix_len + messages_len;
+        let additional = self.encoded_len.saturating_sub(end);
+        buf.try_reserve_exact(additional)
+            .map_err(|source| FormatError::AllocationFailed {
+                values: additional,
+                source,
+            })?;
+        if prefix_len != self.messages_start {
+            buf.resize(end.max(header_len), 0);
+            buf.copy_within(self.messages_start..end, prefix_len);
+        }
+        buf.resize(self.encoded_len, 0);
+        let (body, stored) = buf.split_at_mut(header_len);
+        self.prefix
+            .write_prefix_into(&mut body[..prefix_len], self.width, messages_len);
+        stored.copy_from_slice(&checksum::jenkins_lookup3(body).to_le_bytes());
+        buf.shrink_to_fit();
+        Ok(buf)
+    }
+
+    fn records(&self) -> &[u8] {
+        self.buffer.get(self.messages_start..).unwrap_or(&[])
+    }
+}
+
+impl Encode for ObjectHeaderEncoding {
+    type Error = UnexpectedEof;
+
+    /// Returns the exact encoded length of the header in bytes, including its checksum.
+    fn encoded_len(&self) -> usize {
+        self.encoded_len
+    }
+
+    /// Writes the complete header and its checksum at the start of `output`, returning the byte
+    /// count.
+    ///
+    /// Preserves any bytes in `output` after the header.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`UnexpectedEof`] if `output` is shorter than [`Self::encoded_len`], leaving
+    /// `output` unchanged.
+    fn encode_into(&self, output: &mut [u8]) -> Result<usize, Self::Error> {
+        ObjectHeaderChunkEncoding::root_slice(
+            self.prefix,
+            self.width,
+            self.records(),
+            self.encoded_len,
+        )
+        .encode_into(output)
+    }
+}
+
+impl Sealed for ObjectHeaderEncoding {}
 
 #[derive(Debug)]
 enum RecordSet {

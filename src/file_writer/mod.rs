@@ -291,7 +291,7 @@ impl<'a> DatasetHeaderRecords<'a> {
     /// # Errors
     ///
     /// Propagates header message preparation errors and errors from
-    /// [`ObjectHeaderWriter::with_prepared_records`].
+    /// [`ObjectHeaderWriter::with_records`].
     fn into_writer(
         self,
         prefix: ObjectHeaderPrefix,
@@ -336,7 +336,7 @@ impl<'a> DatasetHeaderRecords<'a> {
                 )
             })
             .transpose()?;
-        ObjectHeaderWriter::with_prepared_records(
+        ObjectHeaderWriter::with_records(
             prefix,
             &[
                 Some(datatype),
@@ -384,7 +384,7 @@ pub(crate) fn build_committed_datatype_oh(
             )
         })
         .transpose()?;
-    ObjectHeaderWriter::with_prepared_records(
+    ObjectHeaderWriter::with_records(
         prefix,
         &[
             Some(datatype.as_record()),

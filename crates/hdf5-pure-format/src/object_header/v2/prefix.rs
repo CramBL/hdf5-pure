@@ -3,7 +3,6 @@ use alloc::vec::Vec;
 
 use super::{CHECKSUM_LEN, MessageRecordLayout, ObjectHeaderChunkEncoding};
 use crate::bytes::{self, ByteCursor};
-use crate::checksum;
 use crate::codec::{DecodePrefix, Encode, Parsed, Sealed};
 use crate::convert::Narrow;
 use crate::error::FormatError;
@@ -328,45 +327,6 @@ impl ObjectHeaderPrefix {
         self.prefix_len(UintWidth::smallest_for_len(messages_len))
     }
 
-    /// Finishes a header whose messages start after `start` bytes.
-    ///
-    /// Chooses the smallest chunk length width, shifts the messages to that prefix length,
-    /// and writes the prefix and checksum.
-    ///
-    /// # Errors
-    ///
-    /// Returns [`FormatError::Internal`] if `start` exceeds the buffer length, or
-    /// [`FormatError::AllocationFailed`] if reserving space for the final prefix and checksum
-    /// fails.
-    pub(crate) fn finish_header(
-        self,
-        mut buf: Vec<u8>,
-        start: usize,
-    ) -> Result<Vec<u8>, FormatError> {
-        let end = buf.len();
-        let messages_len = end.checked_sub(start).ok_or_else(|| {
-            FormatError::Internal("object header buffer lacks its prefix reservation".into())
-        })?;
-        let width = UintWidth::smallest_for_len(messages_len);
-        let prefix_len = self.prefix_len(width);
-        let header_len = prefix_len + messages_len;
-        let additional = (header_len + CHECKSUM_LEN).saturating_sub(end);
-        buf.try_reserve_exact(additional)
-            .map_err(|source| FormatError::AllocationFailed {
-                values: additional,
-                source,
-            })?;
-        if prefix_len != start {
-            buf.resize(end.max(header_len), 0);
-            buf.copy_within(start..end, prefix_len);
-        }
-        buf.truncate(header_len);
-        self.write_prefix_into(&mut buf[..prefix_len], width, messages_len);
-        append_checksum(&mut buf);
-        buf.shrink_to_fit();
-        Ok(buf)
-    }
-
     pub(super) fn prefix_len(self, width: UintWidth) -> usize {
         FIXED_LEN + self.optional_len() + usize::from(width.get())
     }
@@ -428,11 +388,6 @@ impl ObjectHeaderPrefix {
         };
         times + phase
     }
-}
-
-fn append_checksum(buf: &mut Vec<u8>) {
-    let checksum = checksum::jenkins_lookup3(buf);
-    buf.extend_from_slice(&checksum.to_le_bytes());
 }
 
 /// The version of a version 2 object header, from the same section as

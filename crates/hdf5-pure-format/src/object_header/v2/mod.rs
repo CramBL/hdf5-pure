@@ -31,4 +31,4 @@ pub use record::{
     MessageRecord, MessageRecordEntry, MessageRecordLayout, MessageRecords, ObjectHeaderGap,
 };
 pub use splice::RecordSplice;
-pub use writer::ObjectHeaderWriter;
+pub use writer::{ObjectHeaderEncoding, ObjectHeaderWriter};

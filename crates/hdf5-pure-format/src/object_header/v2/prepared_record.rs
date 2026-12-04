@@ -403,9 +403,9 @@ impl<B> Sealed for HeaderMessage<B> {}
 /// A borrowed version 2 object header message with its checked prefix and body length.
 ///
 /// Obtain one through [`HeaderMessage::as_record`] and pass it to
-/// [`ObjectHeaderWriter::with_prepared_records`][batch].
+/// [`ObjectHeaderWriter::with_records`][batch].
 ///
-/// [batch]: crate::object_header::ObjectHeaderWriter::with_prepared_records
+/// [batch]: crate::object_header::ObjectHeaderWriter::with_records
 pub struct HeaderMessageRef<'a> {
     prefix: &'a RecordPrefix,
     encoding: &'a dyn Encode<Error = FormatError>,
