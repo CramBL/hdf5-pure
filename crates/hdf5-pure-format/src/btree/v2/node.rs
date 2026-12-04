@@ -1,3 +1,4 @@
+use core::cmp::Ordering;
 use core::num::NonZeroU16;
 
 use super::geometry::{self, BTreeV2CollectionInfo, BTreeV2Geometry};
@@ -7,6 +8,8 @@ use crate::btree::v2::BTreeV2Header;
 use crate::btree::v2::BTreeV2NodeInfo;
 use crate::btree::v2::integer;
 use crate::bytes;
+use crate::checksum;
+use crate::codec::{DecodeFrame, Sealed};
 use crate::convert::Narrow;
 use crate::error::FormatError;
 use crate::width::OffsetWidth;
@@ -296,30 +299,12 @@ impl<'a> BTreeV2Node<'a> {
     /// [`FormatError::UnexpectedEof`] for truncated node contents. With the `checksum` feature,
     /// returns [`FormatError::ChecksumMismatch`] if verification fails.
     pub fn parse<'b>(self, bytes: &'b [u8]) -> Result<BTreeV2NodeView<'a, 'b>, FormatError> {
-        let (records_end, children_end) = self.layout.node_geometry(self.frame)?;
-        let encoded_len = children_end
-            .checked_add(NODE_CHECKSUM_LEN)
-            .ok_or(FormatError::InvalidBTreeV2Signature)?;
-        bytes::ensure_len(bytes, 0, encoded_len)?;
-        let signature = match self.frame.kind {
-            BTreeV2NodeKind::Leaf => LEAF_SIGNATURE,
-            BTreeV2NodeKind::Internal(_) => INTERNAL_SIGNATURE,
-        };
-        if bytes.get(..SIGNATURE_LEN) != Some(signature.as_slice()) {
-            return Err(FormatError::InvalidBTreeV2Signature);
-        }
-        if bytes[SIGNATURE_LEN] != NODE_VERSION {
-            return Err(FormatError::InvalidBTreeV2Version(bytes[SIGNATURE_LEN]));
-        }
-        if bytes[SIGNATURE_LEN + 1] != self.layout.tree_type {
-            return Err(FormatError::InvalidBTreeNodeType(bytes[SIGNATURE_LEN + 1]));
-        }
-        crate::checksum::verify_trailing(&bytes[..encoded_len])?;
-        Ok(BTreeV2NodeView {
-            node: self,
-            records: &bytes[NODE_PREFIX_LEN..records_end],
-            children: &bytes[records_end..children_end],
-        })
+        let encoded_len = self.encoded_len()?;
+        let frame = bytes.get(..encoded_len).ok_or(FormatError::UnexpectedEof {
+            expected: encoded_len,
+            available: bytes.len(),
+        })?;
+        BTreeV2NodeView::decode_frame(frame, self)
     }
 
     /// Returns the length through the node's checksum, excluding unused allocation bytes.
@@ -362,9 +347,10 @@ impl core::fmt::Debug for BTreeV2Node<'_> {
 
 /// The borrowed records and child-pointer bytes of a validated version 2 B-tree node.
 ///
-/// Obtained from [`BTreeV2Node::parse`]. The signature, version, owner type, and complete encoded
-/// extent have been checked. [`record`](Self::record) returns slices of the supplied node bytes.
-/// [`child`](Self::child) decodes and validates one selected pointer using the same owner.
+/// Obtained from [`BTreeV2Node::parse`] or [`DecodeFrame::decode_frame`]. The signature, version,
+/// owner type, and complete encoded extent have been checked. [`record`](Self::record) returns
+/// slices of the supplied node bytes. [`child`](Self::child) decodes and validates one selected
+/// pointer using the same owner.
 pub struct BTreeV2NodeView<'a, 'b> {
     node: BTreeV2Node<'a>,
     records: &'b [u8],
@@ -457,6 +443,77 @@ impl<'a, 'b> BTreeV2NodeView<'a, 'b> {
     }
 }
 
+impl<'layout, 'input> DecodeFrame<'input> for BTreeV2NodeView<'layout, 'input> {
+    type Context = BTreeV2Node<'layout>;
+    type Error = FormatError;
+
+    /// Decodes a version 2 B-tree leaf or internal node from an exact-length `frame`.
+    ///
+    /// `frame` must match [`BTreeV2Node::encoded_len`], covering the six-byte prefix, records,
+    /// child-pointer fields, and four-byte checksum, without trailing unused allocation bytes.
+    /// Checks the node geometry, `BTLF` or `BTIN` signature, version 0, and tree type, then
+    /// borrows the record and child-pointer slices. Individual child pointers are decoded and
+    /// validated by [`Self::child`]. With the `checksum` feature, verifies the trailing checksum
+    /// after checking the prefix fields.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`FormatError::InvalidBTreeV2Signature`] if the node geometry is inconsistent with
+    /// the layout or the signature does not match the node kind, [`FormatError::UnexpectedEof`]
+    /// if `frame` is shorter than [`BTreeV2Node::encoded_len`],
+    /// [`FormatError::TrailingMetadataBytes`] if bytes follow the checksum in `frame`,
+    /// [`FormatError::InvalidBTreeV2Version`] if the node version is not 0, or
+    /// [`FormatError::InvalidBTreeNodeType`] if the tree type differs from the header. With the
+    /// `checksum` feature, returns [`FormatError::ChecksumMismatch`] if verification fails.
+    fn decode_frame(frame: &'input [u8], node: BTreeV2Node<'layout>) -> Result<Self, FormatError> {
+        let (records_end, children_end) = node.layout.node_geometry(node.frame)?;
+        let encoded_len = children_end
+            .checked_add(NODE_CHECKSUM_LEN)
+            .ok_or(FormatError::InvalidBTreeV2Signature)?;
+        match frame.len().cmp(&encoded_len) {
+            Ordering::Less => {
+                return Err(FormatError::UnexpectedEof {
+                    expected: encoded_len,
+                    available: frame.len(),
+                });
+            }
+            Ordering::Greater => {
+                return Err(FormatError::TrailingMetadataBytes {
+                    consumed: encoded_len,
+                    frame_len: frame.len(),
+                });
+            }
+            Ordering::Equal => {}
+        }
+        let signature = match node.frame.kind {
+            BTreeV2NodeKind::Leaf => LEAF_SIGNATURE,
+            BTreeV2NodeKind::Internal(_) => INTERNAL_SIGNATURE,
+        };
+        let mut cursor = bytes::ByteCursor::new(frame);
+        if cursor.take_array()? != signature {
+            return Err(FormatError::InvalidBTreeV2Signature);
+        }
+        let version = cursor.u8()?;
+        if version != NODE_VERSION {
+            return Err(FormatError::InvalidBTreeV2Version(version));
+        }
+        let tree_type = cursor.u8()?;
+        if tree_type != node.layout.tree_type {
+            return Err(FormatError::InvalidBTreeNodeType(tree_type));
+        }
+        let records = cursor.take(records_end - NODE_PREFIX_LEN)?;
+        let children = cursor.take(children_end - records_end)?;
+        checksum::verify_trailing(frame)?;
+        Ok(Self {
+            node,
+            records,
+            children,
+        })
+    }
+}
+
+impl Sealed for BTreeV2NodeView<'_, '_> {}
+
 /// Header root fields checked for address width and agreement on zero counts.
 #[derive(Clone, Copy)]
 enum BTreeV2RootState {
@@ -548,7 +605,6 @@ impl BTreeV2NodeKind {
 
 // "Version 2 B-trees" in the format specification, version 4.0, defines the version 0 node
 // signatures, six-byte prefix, and four-byte trailing checksum.
-const SIGNATURE_LEN: usize = 4;
 pub(super) const NODE_PREFIX_LEN: usize = 6;
 pub(super) const NODE_CHECKSUM_LEN: usize = 4;
 pub(super) const NODE_OVERHEAD: u32 = 10;

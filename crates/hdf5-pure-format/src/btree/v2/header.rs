@@ -1,6 +1,7 @@
 use crate::address::StoredAddress;
 use crate::bytes;
 use crate::checksum;
+use crate::codec::{self, DecodeFrame, DecodePrefix, Parsed, Sealed};
 use crate::convert::Narrow;
 use crate::error::FormatError;
 use crate::metadata_source::MetadataSource;
@@ -99,7 +100,7 @@ impl BTreeV2Header {
                 expected: offset.saturating_add(size),
                 available: file_data.len(),
             })?;
-        Self::parse_header(header, widths)
+        Self::decode_frame(header, widths)
     }
 
     /// Reads a version 2 B-tree header using the width bytes from the superblock.
@@ -180,16 +181,33 @@ impl BTreeV2Header {
                 expected: end,
                 available: address + acquired.len().to_u64(),
             })?;
-        Self::parse_header(header, widths)
+        Self::decode_frame(header, widths)
     }
+}
 
-    /// Parses a header from an exact-length slice that includes the checksum field.
+impl DecodePrefix<'_> for BTreeV2Header {
+    type Context = FormatWidths;
+    type Error = FormatError;
+
+    /// Decodes a version 2 B-tree header at the start of `input`.
+    ///
+    /// Reads the version 0 `BTHD` header at `widths`, including its four-byte trailing checksum,
+    /// skips the split and merge percentages, and ignores trailing bytes. With the `checksum`
+    /// feature, verifies the checksum after checking the signature and version.
     ///
     /// # Errors
     ///
-    /// Returns the signature, version, and checksum errors of
-    /// [`parse_with_widths`](Self::parse_with_widths).
-    fn parse_header(header: &[u8], widths: FormatWidths) -> Result<Self, FormatError> {
+    /// Returns [`FormatError::UnexpectedEof`] if `input` is shorter than
+    /// [`btree_v2_header_size`], [`FormatError::InvalidBTreeV2Signature`] if the bytes do not
+    /// start with `BTHD`, or [`FormatError::InvalidBTreeV2Version`] if the header version is not
+    /// 0. With the `checksum` feature, returns [`FormatError::ChecksumMismatch`] if verification
+    /// fails.
+    fn decode_prefix(input: &[u8], widths: FormatWidths) -> Result<Parsed<Self>, FormatError> {
+        let size = btree_v2_header_size(widths.offsets, widths.lengths);
+        let header = input.get(..size).ok_or(FormatError::UnexpectedEof {
+            expected: size,
+            available: input.len(),
+        })?;
         let mut cursor = bytes::ByteCursor::new(header);
         if cursor.take_array()? != HEADER_SIGNATURE {
             return Err(FormatError::InvalidBTreeV2Signature);
@@ -210,17 +228,37 @@ impl BTreeV2Header {
         let total_records = cursor.length(widths.lengths)?;
         checksum::verify_trailing(header)?;
 
-        Ok(Self {
-            tree_type,
-            node_size,
-            record_size,
-            depth,
-            root_node_address,
-            num_records_in_root,
-            total_records,
-        })
+        Ok(Parsed::from_prefix(
+            Self {
+                tree_type,
+                node_size,
+                record_size,
+                depth,
+                root_node_address,
+                num_records_in_root,
+                total_records,
+            },
+            header,
+        ))
     }
 }
+
+impl DecodeFrame<'_> for BTreeV2Header {
+    type Context = FormatWidths;
+    type Error = FormatError;
+
+    /// Decodes a version 2 B-tree header that occupies all of `frame`.
+    ///
+    /// # Errors
+    ///
+    /// Returns the errors of [`Self::decode_prefix`], or [`FormatError::TrailingMetadataBytes`]
+    /// if bytes follow the four-byte checksum in `frame`.
+    fn decode_frame(frame: &[u8], widths: FormatWidths) -> Result<Self, FormatError> {
+        codec::decode_exact(frame, widths).map_err(FormatError::from)
+    }
+}
+
+impl Sealed for BTreeV2Header {}
 
 // The fixed-width fields of the version 0 header, including its checksum, are defined in
 // "Version 2 B-trees" of the format specification, version 4.0.

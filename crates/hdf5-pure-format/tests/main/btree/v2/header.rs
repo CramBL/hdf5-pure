@@ -1,10 +1,14 @@
 use std::cell::RefCell;
 
 use hdf5_pure_core::__private::StoredAddressExt;
-use hdf5_pure_core::{FormatError, StoredAddress};
-use hdf5_pure_format::__private::{BTreeV2Header, FormatWidths, MetadataSource};
+use hdf5_pure_core::{FormatError, LengthWidth, OffsetWidth, StoredAddress};
+use hdf5_pure_format::__private::{
+    self as format, BTreeV2Header, DecodeFrame, DecodePrefix, FormatWidths, MetadataSource,
+};
 use rstest::rstest;
+use test_util::btree::v2 as btree_v2;
 use test_util::checksum;
+use test_util::widths::Widths;
 
 #[rstest]
 #[case::valid(None)]
@@ -135,6 +139,145 @@ fn rejects_invalid_widths_before_acquiring_the_header(
         error
     );
     assert!(source.requests.borrow().is_empty());
+}
+
+#[rstest]
+fn decode_prefix_and_frame_read_header_across_independent_widths(
+    #[values(OffsetWidth::Two, OffsetWidth::Four, OffsetWidth::Eight)] offsets: OffsetWidth,
+    #[values(LengthWidth::Two, LengthWidth::Four, LengthWidth::Eight)] lengths: LengthWidth,
+) {
+    let wire_widths = Widths::new(usize::from(offsets.get()), usize::from(lengths.get()));
+    let format_widths = FormatWidths { offsets, lengths };
+    let root_address = match offsets {
+        OffsetWidth::Two => 0x4321,
+        OffsetWidth::Four => 0x5423_6712,
+        OffsetWidth::Eight => 0x1020_3040_5060_7080,
+    };
+    let total_records = match lengths {
+        LengthWidth::Two => 0x1234,
+        LengthWidth::Four => 0x1234_5678,
+        LengthWidth::Eight => 0x0000_0001_9876_5432,
+    };
+    let bytes = btree_v2::Header::new(5, 0x0115, root_address, 7)
+        .node_size(0x1123)
+        .depth(10)
+        .total_records(total_records)
+        .build(wire_widths);
+    let expected_len = format::btree_v2_header_size(offsets, lengths);
+    assert_eq!(bytes.len(), expected_len);
+    let expected = BTreeV2Header {
+        tree_type: 5,
+        node_size: 0x1123,
+        record_size: 0x0115,
+        depth: 10,
+        root_node_address: StoredAddress::new(root_address),
+        num_records_in_root: 7,
+        total_records,
+    };
+
+    let mut with_trailing = bytes.clone();
+    with_trailing.extend_from_slice(&[0xde, 0xad, 0xbe, 0xef]);
+
+    let parsed = BTreeV2Header::decode_prefix(&with_trailing, format_widths).unwrap();
+    assert_eq!(parsed.consumed(), expected_len);
+    assert_eq!(parsed.into_value(), expected);
+
+    assert_eq!(
+        BTreeV2Header::decode_frame(&bytes, format_widths).unwrap(),
+        expected
+    );
+    assert_eq!(
+        BTreeV2Header::decode_frame(&with_trailing, format_widths).unwrap_err(),
+        FormatError::TrailingMetadataBytes {
+            consumed: expected_len,
+            frame_len: expected_len + 4,
+        }
+    );
+}
+
+#[rstest]
+#[case::valid(None)]
+#[case::invalid_signature(Some((0, b'X')))]
+#[case::invalid_version(Some((4, 1)))]
+fn decode_prefix_and_frame_reject_truncated_headers(
+    #[case] changed_byte: Option<(usize, u8)>,
+    #[values(OffsetWidth::Two, OffsetWidth::Four, OffsetWidth::Eight)] offsets: OffsetWidth,
+    #[values(LengthWidth::Two, LengthWidth::Four, LengthWidth::Eight)] lengths: LengthWidth,
+) {
+    let wire_widths = Widths::new(usize::from(offsets.get()), usize::from(lengths.get()));
+    let format_widths = FormatWidths { offsets, lengths };
+    let mut bytes = btree_v2::Header::new(5, 11, 0x100, 1).build(wire_widths);
+    if let Some((index, value)) = changed_byte {
+        bytes[index] = value;
+    }
+    let expected_len = format::btree_v2_header_size(offsets, lengths);
+    assert_eq!(bytes.len(), expected_len);
+
+    for available in 0..expected_len {
+        let error = FormatError::UnexpectedEof {
+            expected: expected_len,
+            available,
+        };
+        assert_eq!(
+            BTreeV2Header::decode_prefix(&bytes[..available], format_widths).unwrap_err(),
+            error
+        );
+        assert_eq!(
+            BTreeV2Header::decode_frame(&bytes[..available], format_widths).unwrap_err(),
+            error
+        );
+    }
+}
+
+#[rstest]
+#[case::invalid_signature(0, b'X', FormatError::InvalidBTreeV2Signature)]
+#[case::invalid_version(4, 1, FormatError::InvalidBTreeV2Version(1))]
+fn decode_prefix_and_frame_reject_invalid_signature_or_version(
+    #[case] index: usize,
+    #[case] value: u8,
+    #[case] error: FormatError,
+) {
+    let mut bytes = header_bytes();
+    bytes[index] = value;
+    assert_eq!(
+        BTreeV2Header::decode_prefix(&bytes, widths()).unwrap_err(),
+        error
+    );
+    assert_eq!(
+        BTreeV2Header::decode_frame(&bytes, widths()).unwrap_err(),
+        error
+    );
+}
+
+#[test]
+fn decode_prefix_and_frame_check_header_checksum_only_when_enabled() {
+    let mut bytes = header_bytes();
+    let computed = checksum::lookup3(HEADER_BODY);
+    let stored = !computed;
+    bytes[HEADER_BODY.len()..].copy_from_slice(&stored.to_le_bytes());
+
+    let mut with_trailing = bytes.clone();
+    with_trailing.extend_from_slice(&[0xde, 0xad, 0xbe, 0xef]);
+
+    let expected_result = if cfg!(feature = "checksum") {
+        Err(FormatError::ChecksumMismatch {
+            expected: stored,
+            computed,
+        })
+    } else {
+        Ok(expected_header())
+    };
+    assert_eq!(
+        BTreeV2Header::decode_prefix(&with_trailing, widths()).map(|parsed| {
+            assert_eq!(parsed.consumed(), HEADER_LEN);
+            parsed.into_value()
+        }),
+        expected_result
+    );
+    assert_eq!(
+        BTreeV2Header::decode_frame(&bytes, widths()),
+        expected_result
+    );
 }
 
 #[derive(Clone, Copy)]
