@@ -128,10 +128,10 @@ impl EncodedDenseAttrs {
                 }
                 None => position,
             };
-            let prepared = attribute.prepare_v3(widths)?;
+            let encoding = attribute.prepare_v3(widths)?;
             attributes.push(EncodedDenseAttribute {
-                bytes: prepared.to_bytes(),
-                fields: prepared.fields(),
+                bytes: encoding.to_bytes(),
+                fields: encoding.fields(),
                 creation_index,
             });
             order.push((

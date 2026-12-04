@@ -8,6 +8,8 @@ use hdf5_pure_core::StoredAddress;
 use hdf5_pure_format::__private::BTreeV2Header;
 use hdf5_pure_format::__private::BTreeV2Layout;
 use hdf5_pure_format::__private::DecodeFrame;
+use hdf5_pure_format::__private::DenseAttrBlockEncoding;
+use hdf5_pure_format::__private::Encode;
 use hdf5_pure_format::__private::FractalHeapHeader;
 use hdf5_pure_format::__private::HugeObjectRecordContext;
 use hdf5_pure_format::__private::HugeObjectTrackerRecord;
@@ -467,6 +469,116 @@ fn direct_huge_tracker_records_follow_addresses_in_an_independent_placement() {
             (addresses[last], lengths[last]),
             (addresses[last - 1], lengths[last - 1])
         ]
+    );
+}
+
+#[rstest]
+#[case::empty(vec![], WIDTHS)]
+#[case::managed(vec![8; 80], WIDTHS)]
+#[case::huge_indirect(vec![70_000], WIDTHS)]
+#[case::mixed(vec![8, 70_000, 16, 80_000], WIDTHS)]
+#[case::huge_direct(
+    vec![8, 33_000],
+    FormatWidths { offsets: OffsetWidth::Two, lengths: LengthWidth::Two }
+)]
+fn dense_attribute_block_encodings_match_serialize_blocks_and_respect_bounds(
+    #[case] sizes: Vec<u32>,
+    #[case] widths: FormatWidths,
+    #[values(None, Some(false), Some(true))] creation: Option<bool>,
+) {
+    let plan = finalize(prepared_with_widths(widths, &sizes, creation));
+    let kinds: Vec<_> = plan.block_kinds().collect();
+    let mut cursor = 512u64;
+    let addresses: Vec<_> = plan
+        .block_lengths()
+        .map(|length| {
+            let address = StoredAddress::new(cursor);
+            cursor += length + 64;
+            address
+        })
+        .collect();
+    let placed = plan.place(&addresses).unwrap();
+    let encodings = placed.block_encodings().unwrap();
+    let serialized = placed.serialize_blocks().unwrap();
+    assert_eq!(encodings.len(), placed.blocks().len());
+    assert_eq!(serialized.len(), placed.blocks().len());
+
+    let mut saw_heap_header = false;
+    let mut saw_heap_block = false;
+    let mut saw_btree_header = false;
+    let mut saw_btree_node = false;
+    let mut saw_huge_object = false;
+    let mut oversized = Vec::new();
+    let mut short = Vec::new();
+
+    for ((((expected_address, expected_len), kind), (address, block)), serialized_item) in
+        placed.blocks().zip(&kinds).zip(encodings).zip(serialized)
+    {
+        let serialized_block = serialized_item.unwrap();
+        assert_eq!(address, expected_address);
+        assert_eq!(address, serialized_block.address);
+        assert_eq!(block.encoded_len() as u64, expected_len);
+        assert_eq!(block.encoded_len(), serialized_block.bytes.len());
+
+        match (kind, block) {
+            (DenseAttrBlockKind::HugeObject, DenseAttrBlockEncoding::HugeObject(bytes)) => {
+                saw_huge_object = true;
+                assert_eq!(
+                    block.borrowed_bytes().map(<[u8]>::as_ptr),
+                    Some(bytes.as_ptr())
+                );
+                let Cow::Borrowed(serialized_bytes) = serialized_block.bytes else {
+                    panic!("expected borrowed huge-object bytes from serialize_blocks");
+                };
+                assert_eq!(bytes.as_ptr(), serialized_bytes.as_ptr());
+            }
+            (DenseAttrBlockKind::Metadata, DenseAttrBlockEncoding::HeapHeader(_)) => {
+                saw_heap_header = true;
+                assert!(block.borrowed_bytes().is_none());
+            }
+            (DenseAttrBlockKind::Metadata, DenseAttrBlockEncoding::HeapBlock(_)) => {
+                saw_heap_block = true;
+                assert!(block.borrowed_bytes().is_none());
+            }
+            (DenseAttrBlockKind::Metadata, DenseAttrBlockEncoding::BTreeHeader(_)) => {
+                saw_btree_header = true;
+                assert!(block.borrowed_bytes().is_none());
+            }
+            (DenseAttrBlockKind::Metadata, DenseAttrBlockEncoding::BTreeNode(_)) => {
+                saw_btree_node = true;
+                assert!(block.borrowed_bytes().is_none());
+            }
+            (kind, _) => panic!("unexpected block encoding variant for {kind:?}"),
+        }
+
+        let len = block.encoded_len();
+        oversized.clear();
+        oversized.resize(len + 13, 0xA5);
+        let written = block.encode_into(&mut oversized).unwrap();
+        assert_eq!(written, len);
+        assert_eq!(&oversized[..len], serialized_block.bytes.as_ref());
+        assert_eq!(&oversized[len..], &[0xA5; 13]);
+
+        short.clear();
+        short.resize(len - 1, 0x5A);
+        let error = block.encode_into(&mut short).unwrap_err();
+        assert_eq!(
+            FormatError::from(error),
+            FormatError::UnexpectedEof {
+                expected: len,
+                available: len - 1,
+            }
+        );
+        assert!(short.iter().all(|&byte| byte == 0x5A));
+    }
+
+    assert!(saw_heap_header);
+    assert!(saw_heap_block);
+    assert!(saw_btree_header);
+    assert!(saw_btree_node);
+    assert_eq!(
+        saw_huge_object,
+        kinds.contains(&DenseAttrBlockKind::HugeObject)
     );
 }
 
