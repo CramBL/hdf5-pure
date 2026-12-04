@@ -56,13 +56,19 @@ pub(super) struct DenseAttrGeometry {
 
 /// Byte offsets from the heap header for a contiguous allocation, with its total length.
 pub(super) struct DenseAttrOffsets {
+    #[cfg(test)]
     pub(super) managed_off: u64,
     pub(super) btree_off: u64,
+    #[cfg(test)]
     pub(super) name_nodes_off: u64,
     pub(super) corder_bthd_off: u64,
+    #[cfg(test)]
     pub(super) corder_nodes_off: u64,
+    #[cfg(test)]
     pub(super) huge_bthd_off: u64,
+    #[cfg(test)]
     pub(super) huge_nodes_off: u64,
+    #[cfg(test)]
     pub(super) huge_data_off: u64,
     pub(super) total_len: u64,
 }
@@ -75,7 +81,7 @@ impl DenseAttrGeometry {
     /// Returns [`FormatError::LengthTooLarge`] if the huge-object count or the total encoded
     /// length of the huge objects exceeds the file's length width. Returns the other geometry
     /// errors documented by [`dense_attrs_plan`](super::dense_attrs_plan).
-    pub(super) fn prepare(
+    pub(super) fn new(
         encoded: EncodedDenseAttrs,
     ) -> Result<(Self, Vec<EncodedDenseAttribute>), FormatError> {
         let (widths, attributes, indexes) = encoded.into_parts();
@@ -241,13 +247,19 @@ impl DenseAttrGeometry {
                 huge_plan,
                 indexes,
                 offsets: DenseAttrOffsets {
+                    #[cfg(test)]
                     managed_off,
                     btree_off,
+                    #[cfg(test)]
                     name_nodes_off,
                     corder_bthd_off,
+                    #[cfg(test)]
                     corder_nodes_off,
+                    #[cfg(test)]
                     huge_bthd_off,
+                    #[cfg(test)]
                     huge_nodes_off,
+                    #[cfg(test)]
                     huge_data_off,
                     total_len,
                 },

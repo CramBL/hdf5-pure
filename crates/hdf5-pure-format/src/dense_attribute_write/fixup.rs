@@ -30,7 +30,7 @@ use super::plan::{
 #[derive(Clone)]
 pub struct DenseAttrs {
     plan: DenseAttrPlan,
-    fixups: Vec<PreparedAttrFixup>,
+    fixups: Vec<BoundAttrFixup>,
 }
 
 impl DenseAttrs {
@@ -99,7 +99,7 @@ impl DenseAttrs {
         plan: DenseAttrPlan,
         fixups: impl IntoIterator<Item = DenseAttrFixup>,
     ) -> Result<Self, FormatError> {
-        let mut prepared = Vec::new();
+        let mut bound = Vec::new();
         let mut seen = BTreeSet::new();
         for fixup in fixups {
             let (attribute, kind) = match fixup {
@@ -120,7 +120,7 @@ impl DenseAttrs {
                 ));
             }
             let fields = plan.attributes()[attribute].fields();
-            prepared.push(match fixup {
+            bound.push(match fixup {
                 DenseAttrFixup::CommittedDatatype { .. } => {
                     if !attr.datatype_location.is_committed() {
                         return Err(FormatError::Internal(
@@ -128,7 +128,7 @@ impl DenseAttrs {
                                 .into(),
                         ));
                     }
-                    PreparedAttrFixup::CommittedDatatype(FixupRange {
+                    BoundAttrFixup::CommittedDatatype(FixupRange {
                         attribute,
                         bytes: fields.datatype(),
                     })
@@ -140,7 +140,7 @@ impl DenseAttrs {
                                 .into(),
                         ));
                     }
-                    PreparedAttrFixup::GlobalHeap(FixupRange {
+                    BoundAttrFixup::GlobalHeap(FixupRange {
                         attribute,
                         bytes: fields.values(),
                     })
@@ -151,7 +151,7 @@ impl DenseAttrs {
                             "a dense attribute payload fixup cannot replace file references".into(),
                         ));
                     }
-                    PreparedAttrFixup::Payload(FixupRange {
+                    BoundAttrFixup::Payload(FixupRange {
                         attribute,
                         bytes: fields.values(),
                     })
@@ -160,7 +160,7 @@ impl DenseAttrs {
         }
         Ok(Self {
             plan,
-            fixups: prepared,
+            fixups: bound,
         })
     }
 
@@ -233,7 +233,7 @@ impl DenseAttrs {
             + core::mem::size_of::<u32>();
         for fixup in fixups {
             match fixup {
-                PreparedAttrFixup::CommittedDatatype(ref field) => {
+                BoundAttrFixup::CommittedDatatype(ref field) => {
                     let reference = shared_message::write::SharedReference::object_header(
                         widths.offsets,
                         address(field.attribute)?,
@@ -247,8 +247,7 @@ impl DenseAttrs {
                     }
                     reference.encode_into(target)?;
                 }
-                PreparedAttrFixup::GlobalHeap(ref field)
-                | PreparedAttrFixup::Payload(ref field) => {
+                BoundAttrFixup::GlobalHeap(ref field) | BoundAttrFixup::Payload(ref field) => {
                     let resolved = payload(field.attribute)?;
                     let target = plan.fixup_bytes_mut(field)?;
                     if target.len() != resolved.len() {
@@ -256,7 +255,7 @@ impl DenseAttrs {
                             "a dense attribute fixup changes its prepared length".into(),
                         ));
                     }
-                    if matches!(fixup, PreparedAttrFixup::GlobalHeap(_)) {
+                    if matches!(fixup, BoundAttrFixup::GlobalHeap(_)) {
                         for reference in resolved.chunks_exact(reference_size) {
                             defined_dense_attr_reference(
                                 widths,
@@ -363,7 +362,7 @@ enum FixupTarget {
 
 /// A declared fixup with its offset in the encoded attribute message.
 #[derive(Clone, Debug)]
-enum PreparedAttrFixup {
+enum BoundAttrFixup {
     CommittedDatatype(FixupRange),
     GlobalHeap(FixupRange),
     Payload(FixupRange),

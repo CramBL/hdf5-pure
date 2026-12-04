@@ -264,31 +264,6 @@ impl FractalHeapHeader {
         Ok(id)
     }
 
-    /// Encodes an unfiltered huge object's address and length directly into its heap ID.
-    ///
-    /// Direct IDs are defined in "Fractal Heap" of the [format specification, version 4.0][spec].
-    ///
-    /// # Errors
-    ///
-    /// Returns [`FormatError::UnsupportedFilteredHeapObject`] for a filtered heap,
-    /// [`FormatError::Internal`] if the ID cannot hold a direct address and length,
-    /// [`FormatError::InvalidFractalHeapGeometry`] if `length` is zero, or
-    /// [`FormatError::OffsetOverflow`] if the object's end exceeds [`u64::MAX`]. Propagates
-    /// defined-address and length errors from [`HugeObjectLocationEncoding::new`].
-    ///
-    /// [spec]: https://support.hdfgroup.org/documentation/hdf5/latest/_f_m_t4.html#subsec_fmt4_infra_fractalheap
-    pub(crate) fn encode_huge_direct_id(
-        &self,
-        address: StoredAddress,
-        length: u64,
-        widths: FormatWidths,
-    ) -> Result<Vec<u8>, FormatError> {
-        let encoding = HugeHeapIdEncoding::direct(self, widths, address, length)?;
-        let mut id = vec![0; encoding.encoded_len()];
-        encoding.encode_into(&mut id)?;
-        Ok(id)
-    }
-
     /// Returns whether huge heap IDs store object addresses and lengths at `widths`.
     pub fn huge_ids_direct_with_widths(&self, widths: FormatWidths) -> bool {
         if self.filtering.is_filtered() {

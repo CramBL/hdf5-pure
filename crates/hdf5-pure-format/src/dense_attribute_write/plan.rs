@@ -77,7 +77,7 @@ pub fn dense_attrs_plan(
 
 impl DenseAttrPlan {
     pub(super) fn new(encoded: EncodedDenseAttrs) -> Result<Self, FormatError> {
-        let (geometry, attributes) = DenseAttrGeometry::prepare(encoded)?;
+        let (geometry, attributes) = DenseAttrGeometry::new(encoded)?;
         Ok(Self {
             attributes,
             geometry: Arc::new(geometry),
@@ -265,6 +265,7 @@ pub enum DenseAttrBlockKind {
 }
 
 /// Returns the minimum nonzero byte width needed to encode `value`.
+#[cfg(test)]
 pub(super) fn encoded_size_width(value: u64) -> usize {
     (64 - value.leading_zeros() as usize).div_ceil(8).max(1)
 }

@@ -134,6 +134,7 @@ pub use crate::datatype::stored_type_size;
 pub use crate::dense_attribute_write::DENSE_ATTR_MAX_MANAGED_OBJECT;
 pub use crate::dense_attribute_write::DenseAttrBlob;
 pub use crate::dense_attribute_write::DenseAttrBlock;
+pub use crate::dense_attribute_write::DenseAttrBlockEncoding;
 pub use crate::dense_attribute_write::DenseAttrBlockKind;
 pub use crate::dense_attribute_write::DenseAttrCreationOrder;
 pub use crate::dense_attribute_write::DenseAttrFixup;
