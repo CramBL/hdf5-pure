@@ -53,6 +53,7 @@ mod opaque_tags;
 mod prepared_global_heap;
 mod record_body;
 mod shared_reference;
+mod sohm;
 mod superblock;
 mod symbol_table_message;
 mod symbol_table_node;

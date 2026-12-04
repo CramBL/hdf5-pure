@@ -22,10 +22,11 @@
 
 use alloc::vec::Vec;
 
+use crate::address::DecodedStoredAddress;
 use crate::address::StoredAddress;
-use crate::address::StoredAddressExt;
 use crate::bytes;
 use crate::checksum;
+use crate::codec::{self, DecodeFrame, DecodePrefix, Parsed, Sealed};
 use crate::convert::Narrow;
 use crate::error::FormatError;
 use crate::message_type::MessageType;
@@ -92,6 +93,14 @@ pub struct SharedMessageTableMessage {
 }
 
 impl SharedMessageTableMessage {
+    /// Returns the encoded size of a Shared Message Table message body in bytes.
+    ///
+    /// The body consists of the version byte, the master table address of `offset_width` bytes,
+    /// and the index-count byte.
+    pub const fn encoded_len(offset_width: OffsetWidth) -> usize {
+        1 + offset_width.get() as usize + 1
+    }
+
     /// Parses the body of a Shared Message Table message.
     ///
     /// `offset_size` is the superblock's "Size of Offsets" byte.
@@ -117,24 +126,61 @@ impl SharedMessageTableMessage {
         data: &[u8],
         offset_width: OffsetWidth,
     ) -> Result<Self, FormatError> {
-        bytes::ensure_len(data, 0, 1)?;
-        let version = data[0];
+        Ok(Self::decode_prefix(data, offset_width)?.into_value())
+    }
+}
+
+impl DecodePrefix<'_> for SharedMessageTableMessage {
+    type Context = OffsetWidth;
+    type Error = FormatError;
+
+    /// Decodes a Shared Message Table message body at the start of `input`.
+    ///
+    /// Reads the version byte, master table address, and index count, returning the message with a
+    /// consumed count of [`Self::encoded_len`] and ignoring trailing bytes.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`FormatError::UnexpectedEof`] if `input` is shorter than a complete message body,
+    /// [`FormatError::InvalidSohmTableVersion`] if the version is not 0, or
+    /// [`FormatError::InvalidSohmIndexCount`] if the index count is 0 or above 8.
+    fn decode_prefix(input: &[u8], offset_width: OffsetWidth) -> Result<Parsed<Self>, FormatError> {
+        let mut cursor = bytes::ByteCursor::new(input);
+        let version = cursor.u8()?;
         if version != SOHM_VERSION {
             return Err(FormatError::InvalidSohmTableVersion(version));
         }
-        let table_address = StoredAddress::new(bytes::read_offset_width(data, 1, offset_width)?);
-        let pos = 1 + usize::from(offset_width.get());
-        bytes::ensure_len(data, pos, 1)?;
-        let index_count = data[pos];
+        let table_address = cursor.address(offset_width)?;
+        let index_count = cursor.u8()?;
         if index_count == 0 || index_count > MAX_INDEXES {
             return Err(FormatError::InvalidSohmIndexCount(index_count));
         }
-        Ok(Self {
-            table_address,
-            index_count,
-        })
+        Ok(Parsed::from_cursor(
+            Self {
+                table_address,
+                index_count,
+            },
+            &cursor,
+        ))
     }
 }
+
+impl DecodeFrame<'_> for SharedMessageTableMessage {
+    type Context = OffsetWidth;
+    type Error = FormatError;
+
+    /// Decodes a Shared Message Table message body that occupies all of `frame`.
+    ///
+    /// # Errors
+    ///
+    /// Returns the errors of [`Self::decode_prefix`], or [`FormatError::TrailingMetadataBytes`] if
+    /// bytes follow the message body in `frame`.
+    fn decode_frame(frame: &[u8], offset_width: OffsetWidth) -> Result<Self, FormatError> {
+        Ok(codec::decode_exact::<Self>(frame, offset_width)?)
+    }
+}
+
+impl Sealed for SharedMessageTableMessage {}
 
 /// The way an index stores its records.
 ///
@@ -206,16 +252,6 @@ pub struct SohmTable {
     pub indexes: Vec<SohmIndexHeader>,
 }
 
-/// Returns the size in bytes of one index header.
-fn index_header_len(offset_width: OffsetWidth) -> usize {
-    INDEX_HEADER_FIXED_LEN + 2 * usize::from(offset_width.get())
-}
-
-/// Returns the size in bytes of a master table of `index_count` indexes.
-fn table_len(index_count: u8, offset_width: OffsetWidth) -> usize {
-    TABLE_FIXED_LEN + index_count as usize * index_header_len(offset_width)
-}
-
 impl SohmTable {
     /// Parses the master table at the start of `image`.
     ///
@@ -247,59 +283,8 @@ impl SohmTable {
         index_count: u8,
         offset_width: OffsetWidth,
     ) -> Result<Self, FormatError> {
-        if index_count == 0 || index_count > MAX_INDEXES {
-            return Err(FormatError::InvalidSohmIndexCount(index_count));
-        }
-        let expected = table_len(index_count, offset_width);
-        bytes::ensure_len(image, 0, expected)?;
-        let image = &image[..expected];
-        if &image[..4] != TABLE_SIGNATURE {
-            return Err(FormatError::InvalidSohmTableSignature);
-        }
-        checksum::verify_trailing(image)?;
-
-        let mut indexes = Vec::with_capacity(index_count as usize);
-        let mut pos = 4;
-        for _ in 0..index_count {
-            let version = image[pos];
-            if version != SOHM_VERSION {
-                return Err(FormatError::InvalidSohmTableVersion(version));
-            }
-            let kind = match image[pos + 1] {
-                0 => SohmIndexKind::List,
-                1 => SohmIndexKind::BTree,
-                other => return Err(FormatError::InvalidSohmIndexKind(other)),
-            };
-            let message_type_flags = u16::from_le_bytes([image[pos + 2], image[pos + 3]]);
-            let min_message_size = u32::from_le_bytes([
-                image[pos + 4],
-                image[pos + 5],
-                image[pos + 6],
-                image[pos + 7],
-            ]);
-            let list_max = u16::from_le_bytes([image[pos + 8], image[pos + 9]]);
-            let btree_min = u16::from_le_bytes([image[pos + 10], image[pos + 11]]);
-            let message_count = u16::from_le_bytes([image[pos + 12], image[pos + 13]]);
-            let mut at = pos + INDEX_HEADER_FIXED_LEN;
-            let index_address =
-                bytes::read_optional_offset_width(image, at, offset_width)?.map(StoredAddress::new);
-            at += usize::from(offset_width.get());
-            let heap_address =
-                bytes::read_optional_offset_width(image, at, offset_width)?.map(StoredAddress::new);
-            pos = at + usize::from(offset_width.get());
-
-            indexes.push(SohmIndexHeader {
-                message_type_flags,
-                min_message_size,
-                list_max,
-                btree_min,
-                message_count,
-                kind,
-                index_address,
-                heap_address,
-            });
-        }
-        Ok(Self { indexes })
+        let context = SohmTableContext::new(index_count, offset_width)?;
+        Ok(Self::decode_prefix(image, context)?.into_value())
     }
 
     /// Parses the master table at the address `message` holds, in `file_data`.
@@ -329,10 +314,18 @@ impl SohmTable {
         message: &SharedMessageTableMessage,
         offset_width: OffsetWidth,
     ) -> Result<Self, FormatError> {
+        let context = SohmTableContext::new(message.index_count, offset_width)?;
         let at = message.table_address.get().to_usize()?;
-        let len = table_len(message.index_count, offset_width);
-        bytes::ensure_len(file_data, at, len)?;
-        Self::parse_with_offset_width(&file_data[at..at + len], message.index_count, offset_width)
+        let len = context.encoded_len();
+        let end = at.checked_add(len).ok_or(FormatError::UnexpectedEof {
+            expected: usize::MAX,
+            available: file_data.len(),
+        })?;
+        let frame = file_data.get(at..end).ok_or(FormatError::UnexpectedEof {
+            expected: end,
+            available: file_data.len(),
+        })?;
+        Self::decode_frame(frame, context)
     }
 
     /// Parses the master table at the address `message` holds, in `source`.
@@ -364,9 +357,9 @@ impl SohmTable {
         message: &SharedMessageTableMessage,
         offset_width: OffsetWidth,
     ) -> Result<Self, FormatError> {
-        let len = table_len(message.index_count, offset_width);
-        let image = source.read_metadata(message.table_address.get(), len)?;
-        Self::parse_with_offset_width(&image, message.index_count, offset_width)
+        let context = SohmTableContext::new(message.index_count, offset_width)?;
+        let image = source.read_metadata(message.table_address.get(), context.encoded_len())?;
+        Self::decode_frame(&image, context)
     }
 
     /// Returns the index that covers `message_type`, or `None` if no index covers it.
@@ -376,6 +369,144 @@ impl SohmTable {
     pub fn index_for(&self, message_type: MessageType) -> Option<&SohmIndexHeader> {
         self.indexes.iter().find(|index| index.covers(message_type))
     }
+}
+
+impl DecodePrefix<'_> for SohmTable {
+    type Context = SohmTableContext;
+    type Error = FormatError;
+
+    /// Decodes a master table at the start of `input`.
+    ///
+    /// Reads the `SMTB` signature, `context.index_count()` index headers, and the trailing
+    /// checksum, returning the table with a consumed count of [`SohmTableContext::encoded_len`]
+    /// and ignoring trailing bytes. With the `checksum` feature, verifies the checksum before
+    /// decoding the index headers.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`FormatError::UnexpectedEof`] if `input` is shorter than the table,
+    /// [`FormatError::InvalidSohmTableSignature`] if the bytes do not start with `SMTB`,
+    /// [`FormatError::ChecksumMismatch`] with the `checksum` feature if the stored checksum
+    /// differs from the computed one, [`FormatError::InvalidSohmTableVersion`] if the version of
+    /// an index is not 0, or [`FormatError::InvalidSohmIndexKind`] if an index type is not 0 or 1.
+    fn decode_prefix(input: &[u8], context: SohmTableContext) -> Result<Parsed<Self>, FormatError> {
+        let expected = context.encoded_len();
+        let frame = input.get(..expected).ok_or(FormatError::UnexpectedEof {
+            expected,
+            available: input.len(),
+        })?;
+        let mut cursor = bytes::ByteCursor::new(frame);
+        let signature = cursor.array::<{ TABLE_SIGNATURE.len() }>()?;
+        if &signature != TABLE_SIGNATURE {
+            return Err(FormatError::InvalidSohmTableSignature);
+        }
+        checksum::verify_trailing(frame)?;
+
+        let offset_width = context.offset_width();
+        let index_count = usize::from(context.index_count());
+        let mut indexes = Vec::with_capacity(index_count);
+        for _ in 0..index_count {
+            let version = cursor.u8()?;
+            if version != SOHM_VERSION {
+                return Err(FormatError::InvalidSohmTableVersion(version));
+            }
+            let kind = match cursor.u8()? {
+                0 => SohmIndexKind::List,
+                1 => SohmIndexKind::BTree,
+                other => return Err(FormatError::InvalidSohmIndexKind(other)),
+            };
+            let message_type_flags = cursor.u16()?;
+            let min_message_size = cursor.u32()?;
+            let list_max = cursor.u16()?;
+            let btree_min = cursor.u16()?;
+            let message_count = cursor.u16()?;
+            let index_address = match cursor.decoded_address(offset_width)? {
+                DecodedStoredAddress::Defined(address) => Some(address),
+                DecodedStoredAddress::Undefined => None,
+            };
+            let heap_address = match cursor.decoded_address(offset_width)? {
+                DecodedStoredAddress::Defined(address) => Some(address),
+                DecodedStoredAddress::Undefined => None,
+            };
+            indexes.push(SohmIndexHeader {
+                message_type_flags,
+                min_message_size,
+                list_max,
+                btree_min,
+                message_count,
+                kind,
+                index_address,
+                heap_address,
+            });
+        }
+        Ok(Parsed::from_prefix(Self { indexes }, frame))
+    }
+}
+
+impl DecodeFrame<'_> for SohmTable {
+    type Context = SohmTableContext;
+    type Error = FormatError;
+
+    /// Decodes a master table that occupies all of `frame`.
+    ///
+    /// # Errors
+    ///
+    /// Returns the errors of [`Self::decode_prefix`], or [`FormatError::TrailingMetadataBytes`] if
+    /// bytes follow the table in `frame`.
+    fn decode_frame(frame: &[u8], context: SohmTableContext) -> Result<Self, FormatError> {
+        Ok(codec::decode_exact::<Self>(frame, context)?)
+    }
+}
+
+impl Sealed for SohmTable {}
+
+/// The validated index count and address width required to decode a [`SohmTable`].
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct SohmTableContext {
+    index_count: u8,
+    offset_width: OffsetWidth,
+}
+
+impl SohmTableContext {
+    /// Creates a decoding context from `index_count` and `offset_width`.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`FormatError::InvalidSohmIndexCount`] if `index_count` is 0 or above 8.
+    pub fn new(index_count: u8, offset_width: OffsetWidth) -> Result<Self, FormatError> {
+        if index_count == 0 || index_count > MAX_INDEXES {
+            return Err(FormatError::InvalidSohmIndexCount(index_count));
+        }
+        Ok(Self {
+            index_count,
+            offset_width,
+        })
+    }
+
+    /// Returns the number of indexes in the master table.
+    pub const fn index_count(self) -> u8 {
+        self.index_count
+    }
+
+    /// Returns the address width used to decode each index header.
+    pub const fn offset_width(self) -> OffsetWidth {
+        self.offset_width
+    }
+
+    /// Returns the encoded size of the master table in bytes, signature and checksum included.
+    pub const fn encoded_len(self) -> usize {
+        table_len(self.index_count, self.offset_width)
+    }
+}
+
+/// Returns the size in bytes of a master table of `index_count` indexes.
+const fn table_len(index_count: u8, offset_width: OffsetWidth) -> usize {
+    TABLE_FIXED_LEN + index_count as usize * index_header_len(offset_width)
+}
+
+/// Returns the size in bytes of one index header.
+const fn index_header_len(offset_width: OffsetWidth) -> usize {
+    INDEX_HEADER_FIXED_LEN + 2 * offset_width.get() as usize
 }
 
 /// The location of a shared message, as a record of its index gives it.
@@ -422,9 +553,14 @@ impl SohmRecord {
     /// The size includes the location byte, hash, and the larger of the two location bodies.
     /// `H5SM_SOHM_ENTRY_SIZE` in `H5SMpkg.h` (HDF5 1.14.6) uses the same calculation. The size
     /// is 17 bytes at all supported address widths.
-    pub fn encoded_len(offset_width: OffsetWidth) -> usize {
-        let object_header_location = 1 + 1 + 2 + usize::from(offset_width.get());
-        RECORD_PREFIX_LEN + HEAP_LOCATION_LEN.max(object_header_location)
+    pub const fn encoded_len(offset_width: OffsetWidth) -> usize {
+        let object_header_location = 1 + 1 + 2 + offset_width.get() as usize;
+        let location_len = if HEAP_LOCATION_LEN > object_header_location {
+            HEAP_LOCATION_LEN
+        } else {
+            object_header_location
+        };
+        RECORD_PREFIX_LEN + location_len
     }
 
     /// Parses the record at the start of `data`.
@@ -454,25 +590,47 @@ impl SohmRecord {
         data: &[u8],
         offset_width: OffsetWidth,
     ) -> Result<Self, FormatError> {
-        bytes::ensure_len(data, 0, Self::encoded_len(offset_width))?;
-        let hash = u32::from_le_bytes([data[1], data[2], data[3], data[4]]);
-        let at = RECORD_PREFIX_LEN;
-        let location = match data[0] {
+        Ok(Self::decode_prefix(data, offset_width)?.into_value())
+    }
+}
+
+impl DecodePrefix<'_> for SohmRecord {
+    type Context = OffsetWidth;
+    type Error = FormatError;
+
+    /// Decodes a shared-message index record at the start of `input`.
+    ///
+    /// Reads a complete fixed-size slot of [`Self::encoded_len`] bytes before inspecting the
+    /// location byte, returning the record with that consumed count and ignoring any padding after
+    /// an object-header address and any bytes after the slot.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`FormatError::UnexpectedEof`] if `input` is shorter than a complete record, or
+    /// [`FormatError::InvalidSohmRecordLocation`] if the location byte is not 0 or 1.
+    fn decode_prefix(input: &[u8], offset_width: OffsetWidth) -> Result<Parsed<Self>, FormatError> {
+        let slot_len = Self::encoded_len(offset_width);
+        let slot = input.get(..slot_len).ok_or(FormatError::UnexpectedEof {
+            expected: slot_len,
+            available: input.len(),
+        })?;
+        let mut cursor = bytes::ByteCursor::new(slot);
+        let location_tag = cursor.u8()?;
+        let hash = cursor.u32()?;
+        let location = match location_tag {
             LOCATION_HEAP => {
-                let reference_count =
-                    u32::from_le_bytes([data[at], data[at + 1], data[at + 2], data[at + 3]]);
-                let mut heap_id = [0u8; FHEAP_ID_LEN];
-                heap_id.copy_from_slice(&data[at + 4..at + 4 + FHEAP_ID_LEN]);
+                let reference_count = cursor.u32()?;
+                let heap_id = cursor.array::<FHEAP_ID_LEN>()?;
                 SohmLocation::Heap {
                     reference_count,
                     heap_id,
                 }
             }
             LOCATION_OBJECT_HEADER => {
-                let message_type = data[at + 1];
-                let creation_index = u16::from_le_bytes([data[at + 2], data[at + 3]]);
-                let address =
-                    StoredAddress::new(bytes::read_offset_width(data, at + 4, offset_width)?);
+                let _reserved = cursor.u8()?;
+                let message_type = cursor.u8()?;
+                let creation_index = cursor.u16()?;
+                let address = cursor.address(offset_width)?;
                 SohmLocation::ObjectHeader {
                     message_type,
                     creation_index,
@@ -481,7 +639,129 @@ impl SohmRecord {
             }
             other => return Err(FormatError::InvalidSohmRecordLocation(other)),
         };
-        Ok(Self { hash, location })
+        Ok(Parsed::from_prefix(Self { hash, location }, slot))
+    }
+}
+
+impl DecodeFrame<'_> for SohmRecord {
+    type Context = OffsetWidth;
+    type Error = FormatError;
+
+    /// Decodes a shared-message index record that occupies all of `frame`.
+    ///
+    /// # Errors
+    ///
+    /// Returns the errors of [`Self::decode_prefix`], or [`FormatError::TrailingMetadataBytes`] if
+    /// bytes follow the fixed-size record slot in `frame`.
+    fn decode_frame(frame: &[u8], offset_width: OffsetWidth) -> Result<Self, FormatError> {
+        Ok(codec::decode_exact::<Self>(frame, offset_width)?)
+    }
+}
+
+impl Sealed for SohmRecord {}
+
+/// A shared-message list index, signature `SMLI`.
+///
+/// A file allocates a list for [`list_max`](SohmIndexHeader::list_max) records, and the checksum
+/// follows the records in use. The list is defined in "Shared Object Header Message Table" of the
+/// [format specification, version 4.0][spec].
+///
+/// [spec]: https://support.hdfgroup.org/documentation/hdf5/latest/_f_m_t4.html#subsec_fmt4_infra_sohm
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct SohmList {
+    /// The records in use, in the order the list stores them.
+    pub records: Vec<SohmRecord>,
+}
+
+impl DecodePrefix<'_> for SohmList {
+    type Context = SohmListContext;
+    type Error = FormatError;
+
+    /// Decodes a shared-message list index at the start of `input`.
+    ///
+    /// Reads the `SMLI` signature, `context.message_count()` fixed-size records, and the trailing
+    /// checksum, returning the list with a consumed count of [`SohmListContext::encoded_len`] and
+    /// ignoring any unused capacity or trailing bytes. With the `checksum` feature, verifies the
+    /// checksum before decoding the records.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`FormatError::UnexpectedEof`] if `input` is shorter than the list,
+    /// [`FormatError::InvalidSohmListSignature`] if the bytes do not start with `SMLI`,
+    /// [`FormatError::ChecksumMismatch`] with the `checksum` feature if the stored checksum
+    /// differs from the computed one, or [`FormatError::InvalidSohmRecordLocation`] if a record
+    /// has a location byte other than 0 or 1.
+    fn decode_prefix(input: &[u8], context: SohmListContext) -> Result<Parsed<Self>, FormatError> {
+        let expected = context.encoded_len();
+        let frame = input.get(..expected).ok_or(FormatError::UnexpectedEof {
+            expected,
+            available: input.len(),
+        })?;
+        let mut cursor = bytes::ByteCursor::new(frame);
+        let signature = cursor.array::<{ LIST_SIGNATURE.len() }>()?;
+        if &signature != LIST_SIGNATURE {
+            return Err(FormatError::InvalidSohmListSignature);
+        }
+        checksum::verify_trailing(frame)?;
+
+        let offset_width = context.offset_width();
+        let stride = SohmRecord::encoded_len(offset_width);
+        let message_count = usize::from(context.message_count());
+        let mut records = Vec::with_capacity(message_count);
+        for _ in 0..message_count {
+            let record_bytes = cursor.take(stride)?;
+            records.push(SohmRecord::decode_frame(record_bytes, offset_width)?);
+        }
+        Ok(Parsed::from_prefix(Self { records }, frame))
+    }
+}
+
+impl DecodeFrame<'_> for SohmList {
+    type Context = SohmListContext;
+    type Error = FormatError;
+
+    /// Decodes a shared-message list index that occupies all of `frame`.
+    ///
+    /// # Errors
+    ///
+    /// Returns the errors of [`Self::decode_prefix`], or [`FormatError::TrailingMetadataBytes`] if
+    /// bytes follow the list's trailing checksum in `frame`.
+    fn decode_frame(frame: &[u8], context: SohmListContext) -> Result<Self, FormatError> {
+        Ok(codec::decode_exact::<Self>(frame, context)?)
+    }
+}
+
+impl Sealed for SohmList {}
+
+/// The record count and address width required to decode a [`SohmList`].
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct SohmListContext {
+    message_count: u16,
+    offset_width: OffsetWidth,
+}
+
+impl SohmListContext {
+    /// Creates a decoding context from `message_count` and `offset_width`.
+    pub const fn new(message_count: u16, offset_width: OffsetWidth) -> Self {
+        Self {
+            message_count,
+            offset_width,
+        }
+    }
+
+    /// Returns the number of records in use in the list.
+    pub const fn message_count(self) -> u16 {
+        self.message_count
+    }
+
+    /// Returns the address width used to decode each record.
+    pub const fn offset_width(self) -> OffsetWidth {
+        self.offset_width
+    }
+
+    /// Returns the encoded size of the list in bytes, signature and checksum included.
+    pub const fn encoded_len(self) -> usize {
+        sohm_list_len(self.message_count, self.offset_width)
     }
 }
 
@@ -527,30 +807,16 @@ pub fn parse_sohm_list_with_offset_width(
     message_count: u16,
     offset_width: OffsetWidth,
 ) -> Result<Vec<SohmRecord>, FormatError> {
-    let stride = SohmRecord::encoded_len(offset_width);
-    let expected = sohm_list_len(message_count, offset_width);
-    bytes::ensure_len(image, 0, expected)?;
-    let image = &image[..expected];
-    if &image[..4] != LIST_SIGNATURE {
-        return Err(FormatError::InvalidSohmListSignature);
-    }
-    checksum::verify_trailing(image)?;
-
-    let mut records = Vec::with_capacity(message_count as usize);
-    for i in 0..message_count as usize {
-        let at = 4 + i * stride;
-        records.push(SohmRecord::parse_with_offset_width(
-            &image[at..at + stride],
-            offset_width,
-        )?);
-    }
-    Ok(records)
+    let context = SohmListContext::new(message_count, offset_width);
+    Ok(SohmList::decode_prefix(image, context)?
+        .into_value()
+        .records)
 }
 
 /// Returns the size in bytes of a list index of `message_count` records using a validated address
 /// width, its signature and checksum included.
-pub fn sohm_list_len(message_count: u16, offset_width: OffsetWidth) -> usize {
-    LIST_FIXED_LEN + usize::from(message_count) * SohmRecord::encoded_len(offset_width)
+pub const fn sohm_list_len(message_count: u16, offset_width: OffsetWidth) -> usize {
+    LIST_FIXED_LEN + message_count as usize * SohmRecord::encoded_len(offset_width)
 }
 
 #[cfg(test)]
@@ -563,6 +829,7 @@ mod tests {
     use test_util::widths::Widths;
 
     use super::*;
+    use crate::address::StoredAddressExt;
 
     /// Returns a master table with one header per index of `indexes`, checksum included.
     fn table_image(indexes: &[SohmIndexHeader]) -> Vec<u8> {
