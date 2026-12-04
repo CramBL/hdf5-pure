@@ -10,6 +10,7 @@ pub use attribute::AttributeRecord;
 pub use attribute::BTREE_V2_ATTRIBUTE_CREATION_ORDER;
 pub use attribute::BTREE_V2_ATTRIBUTE_NAME;
 pub use attribute::DenseAttributeRecord;
+pub use attribute::DenseAttributeRecordContext;
 pub use attribute::DenseAttributeTarget;
 pub use attribute::PrivateAttributeId;
 pub use attribute::SharedAttributeId;

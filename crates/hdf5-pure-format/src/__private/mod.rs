@@ -43,6 +43,7 @@ pub use crate::btree::v2::BTreeV2NodeInfo;
 pub use crate::btree::v2::BTreeV2NodeView;
 pub use crate::btree::v2::BTreeV2Record;
 pub use crate::btree::v2::DenseAttributeRecord;
+pub use crate::btree::v2::DenseAttributeRecordContext;
 pub use crate::btree::v2::DenseAttributeTarget;
 pub use crate::btree::v2::FilteredHugeObjectDirectRecord;
 pub use crate::btree::v2::FilteredHugeObjectRecord;

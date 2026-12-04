@@ -128,6 +128,7 @@ pub(crate) fn read_length(data: &[u8], pos: usize, length_size: u8) -> Result<u6
 ///
 /// Returns [`FormatError::UnexpectedEof`] if fewer than `width` bytes remain at `pos`.
 #[inline]
+#[cfg(test)]
 pub(crate) fn read_length_width(
     data: &[u8],
     pos: usize,

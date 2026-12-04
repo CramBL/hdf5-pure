@@ -44,6 +44,7 @@ pub use records::BTreeV2LinkRecord;
 pub use records::BTreeV2LinkRecordContext;
 pub use records::BTreeV2Record;
 pub use records::DenseAttributeRecord;
+pub use records::DenseAttributeRecordContext;
 pub use records::DenseAttributeTarget;
 pub use records::FilteredHugeObjectDirectRecord;
 pub use records::FilteredHugeObjectRecord;
