@@ -219,6 +219,7 @@ pub use crate::fractal_heap::FilteredHugeObjectLocation;
 pub use crate::fractal_heap::FractalHeapChild;
 pub use crate::fractal_heap::FractalHeapFiltering;
 pub use crate::fractal_heap::FractalHeapHeader;
+pub use crate::fractal_heap::FractalHeapHeaderEncoding;
 pub use crate::fractal_heap::FractalHeapHeaderFrame;
 pub use crate::fractal_heap::FractalHeapHeaderLocator;
 pub use crate::fractal_heap::FractalHeapHeaderRef;
