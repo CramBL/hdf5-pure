@@ -1390,7 +1390,7 @@ impl Located {
 
         let block = self
             .block_writer()?
-            .prepare_secondary_block(sblk_j.narrow()?, None, None)?;
+            .secondary_block(sblk_j.narrow()?, None, None)?;
         bytes::resize_buffer(block_bytes, block.encoded_size())?;
         let written = block.write_into(block_bytes)?;
         let allocation = file.allocate(&block_bytes[..written], AllocationClass::Metadata)?;
@@ -1420,7 +1420,7 @@ impl Located {
     ///
     /// # Errors
     ///
-    /// Propagates block preparation errors from [`ExtensibleArrayBlockWriter::prepare_data_block`],
+    /// Propagates block construction errors from [`ExtensibleArrayBlockWriter::data_block`],
     /// buffer and encoding errors, and errors from [`Store::allocate`].
     fn alloc_undef_data_block<F: Store>(
         &self,
@@ -1429,9 +1429,7 @@ impl Located {
         block_bytes: &mut Vec<u8>,
     ) -> Result<ProvisionalAllocation, Error> {
         let slots = IndexSlots::dense(&[]);
-        let block = self
-            .block_writer()?
-            .prepare_data_block(block_offset_rel, &slots)?;
+        let block = self.block_writer()?.data_block(block_offset_rel, &slots)?;
         bytes::resize_buffer(block_bytes, block.encoded_size())?;
         let written = block.write_into(block_bytes)?;
         file.allocate(&block_bytes[..written], AllocationClass::Metadata)
