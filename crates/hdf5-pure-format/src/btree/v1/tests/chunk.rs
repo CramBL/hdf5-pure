@@ -10,6 +10,7 @@ use crate::btree::v1::{BTreeV1ChunkNode, BTreeV1ChunkNodeBytes};
 use crate::convert::Narrow;
 use crate::error::FormatError;
 use crate::metadata_source::MetadataSource;
+use crate::width::OffsetWidth;
 
 #[path = "fixture.rs"]
 mod fixture;
@@ -80,13 +81,13 @@ fn chunk_readers_decode_leaf_and_internal_nodes(
         &[0x1000, 0x2000],
         widths,
     );
-    let offset_size = u8::try_from(widths.offset).unwrap();
+    let offset_width = OffsetWidth::try_from(u8::try_from(widths.offset).unwrap()).unwrap();
     let expected = vec![
         (160, 0, vec![0, 0], StoredAddress::new(0x1000)),
         (96, 2, vec![20, 0], StoredAddress::new(0x2000)),
     ];
 
-    let parsed = BTreeV1ChunkNode::parse(&node, 0, offset_size, 2).unwrap();
+    let parsed = BTreeV1ChunkNode::parse_at(&node, 0, offset_width, 2).unwrap();
     assert_eq!(
         (
             parsed.node_level(),
@@ -106,7 +107,7 @@ fn chunk_readers_decode_leaf_and_internal_nodes(
         reads: RefCell::new(Vec::new()),
     };
     let header_len = fixture::header_len(widths);
-    let read = BTreeV1ChunkNodeBytes::read_from_source(&source, 0, offset_size, 2).unwrap();
+    let read = BTreeV1ChunkNodeBytes::read_from_source(&source, 0, offset_width, 2).unwrap();
     assert_eq!(read.body.as_ptr(), node[header_len..].as_ptr());
     let read = read.node();
     assert_eq!(read.entries.as_ptr(), node[header_len..].as_ptr());
@@ -139,7 +140,7 @@ fn chunk_readers_reject_a_complete_invalid_header_without_a_body(
     #[values(0, 7)] offset: usize,
 ) {
     let header_len = fixture::header_len(widths);
-    let offset_size = u8::try_from(widths.offset).unwrap();
+    let offset_width = OffsetWidth::try_from(u8::try_from(widths.offset).unwrap()).unwrap();
     let mut data = vec![0; offset];
     let mut node = fixture::node(widths, 0);
     node[field] = byte;
@@ -149,11 +150,11 @@ fn chunk_readers_reject_a_complete_invalid_header_without_a_body(
         reads: RefCell::new(Vec::new()),
     };
     assert_eq!(
-        BTreeV1ChunkNode::parse(&data, offset, offset_size, 2).unwrap_err(),
+        BTreeV1ChunkNode::parse_at(&data, offset, offset_width, 2).unwrap_err(),
         expected
     );
     assert_eq!(
-        BTreeV1ChunkNodeBytes::read_from_source(&source, offset.to_u64(), offset_size, 2)
+        BTreeV1ChunkNodeBytes::read_from_source(&source, offset.to_u64(), offset_width, 2)
             .unwrap_err(),
         expected
     );
@@ -195,16 +196,17 @@ fn chunk_readers_require_the_selected_entries_and_trailing_key(
 }
 
 fn assert_chunk_eof(data: &[u8], offset: usize, widths: Widths, expected: usize) {
-    let offset_size = u8::try_from(widths.offset).unwrap();
+    let offset_width = OffsetWidth::try_from(u8::try_from(widths.offset).unwrap()).unwrap();
     assert_eq!(
-        BTreeV1ChunkNode::parse(data, offset, offset_size, 2).unwrap_err(),
+        BTreeV1ChunkNode::parse_at(data, offset, offset_width, 2).unwrap_err(),
         FormatError::UnexpectedEof {
             expected,
             available: data.len(),
         }
     );
     assert_eq!(
-        BTreeV1ChunkNodeBytes::read_from_source(data, offset.to_u64(), offset_size, 2).unwrap_err(),
+        BTreeV1ChunkNodeBytes::read_from_source(data, offset.to_u64(), offset_width, 2)
+            .unwrap_err(),
         FormatError::UnexpectedSourceEof {
             expected: expected.to_u64(),
             available: data.len().to_u64(),
@@ -257,7 +259,7 @@ fn chunk_reader_reports_short_metadata_as_eof(#[case] available: usize, #[case] 
         address: 0,
     };
     assert_eq!(
-        BTreeV1ChunkNodeBytes::read_from_source(&source, 0, 8, 2).unwrap_err(),
+        BTreeV1ChunkNodeBytes::read_from_source(&source, 0, OffsetWidth::Eight, 2).unwrap_err(),
         FormatError::UnexpectedEof {
             expected,
             available
@@ -320,8 +322,9 @@ fn chunk_reader_shares_the_source_body_allocation() {
         header: MetadataBytes::from_vec(0, node).unwrap(),
         body: MetadataBytes::from_vec(header_len.to_u64(), body).unwrap(),
     };
-    let first = BTreeV1ChunkNodeBytes::read_from_source(&source, 0, 8, 2).unwrap();
-    let second = BTreeV1ChunkNodeBytes::read_from_source(&source, 0, 8, 2).unwrap();
+    let first = BTreeV1ChunkNodeBytes::read_from_source(&source, 0, OffsetWidth::Eight, 2).unwrap();
+    let second =
+        BTreeV1ChunkNodeBytes::read_from_source(&source, 0, OffsetWidth::Eight, 2).unwrap();
     assert_eq!(first.body.as_ptr(), pointer);
     assert_eq!(second.body.as_ptr(), pointer);
     assert_eq!(first.node().stored_len(), 80);
@@ -354,7 +357,8 @@ fn chunk_reader_reports_address_and_size_overflow(
         address,
     };
     assert_eq!(
-        BTreeV1ChunkNodeBytes::read_from_source(&source, address, 8, ndims).unwrap_err(),
+        BTreeV1ChunkNodeBytes::read_from_source(&source, address, OffsetWidth::Eight, ndims)
+            .unwrap_err(),
         FormatError::OffsetOverflow { offset, length }
     );
 }

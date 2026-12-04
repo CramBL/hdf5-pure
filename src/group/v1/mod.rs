@@ -504,7 +504,7 @@ pub(crate) const SYMBOLIC_LINK: u32 = 2;
 
 #[cfg(test)]
 mod tests {
-    use hdf5_pure_format::__private as format;
+    use hdf5_pure_format::__private::BTreeV1NodeHeader;
     use hdf5_pure_format::__private::read;
     use rstest::rstest;
     use test_util::btree::v1 as btree_v1;
@@ -646,7 +646,9 @@ mod tests {
                 *data_segment,
                 (
                     *btree_at,
-                    format::btree_v1_node_header_size(widths.offset.try_into().unwrap()),
+                    BTreeV1NodeHeader::encoded_len(
+                        OffsetWidth::try_from(u8::try_from(widths.offset).unwrap()).unwrap(),
+                    ),
                 ),
                 (*btree_at, *btree_len),
             ]

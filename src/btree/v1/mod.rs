@@ -36,7 +36,7 @@ pub(crate) mod visit;
 /// entry counts, or an incorrect child level, and [`FormatError::ResourceLimit`] if the traversal
 /// exceeds its work limit.
 /// Returns [`FormatError::AddressTooLarge`] if a node address exceeds the offset width.
-/// Returns errors from address resolution and [`BTreeV1Node::parse_with_widths`].
+/// Returns errors from address resolution and [`BTreeV1Node::parse_at`].
 pub fn collect_symbol_table_nodes(
     physical: PhysicalBytes<'_>,
     btree_address: StoredAddress,
@@ -44,7 +44,7 @@ pub fn collect_symbol_table_nodes(
 ) -> Result<Vec<StoredAddress>, FormatError> {
     collect_group_nodes(
         |address| {
-            BTreeV1Node::parse_with_widths(
+            BTreeV1Node::parse_at(
                 physical.bytes(),
                 physical.addresses().resolve(address)?.get().to_usize()?,
                 widths,
@@ -75,13 +75,7 @@ pub fn collect_symbol_table_nodes_from_source(
     widths: FormatWidths,
 ) -> Result<Vec<StoredAddress>, FormatError> {
     collect_group_nodes(
-        |address| {
-            BTreeV1Node::parse_from_source_with_widths(
-                &StoredMetadata(source),
-                address.get(),
-                widths,
-            )
-        },
+        |address| BTreeV1Node::parse_from_source(&StoredMetadata(source), address.get(), widths),
         widths,
         btree_address,
     )
@@ -134,7 +128,7 @@ impl GroupNode {
 
 #[cfg(test)]
 mod tests {
-    use hdf5_pure_format::__private as format;
+    use hdf5_pure_format::__private::BTreeV1NodeHeader;
     use rstest::rstest;
     use test_util::btree::v1 as btree_v1;
     use test_util::btree::v1::{TraversalShape, TraversalTree};
@@ -144,6 +138,7 @@ mod tests {
     use crate::placed_source::PlacedSource;
     use crate::source::BytesSource;
     use crate::source::PhysicalSource;
+    use crate::width::OffsetWidth;
 
     #[rstest]
     #[case::zero_base(0)]
@@ -181,18 +176,19 @@ mod tests {
         file[leaf2_offset..leaf2_offset + leaf2.len()].copy_from_slice(&leaf2);
         file[internal_offset..internal_offset + internal.len()].copy_from_slice(&internal);
 
+        let format_widths = FormatWidths::from_sizes(os, ls).unwrap();
         let source = PlacedSource::new(base, file.clone());
         let expected = vec![StoredAddress::new(0xA00), StoredAddress::new(0xB00)];
         assert_eq!(
             collect_symbol_table_nodes_from_source(
                 &source.framed(),
                 StoredAddress::new(internal_offset as u64),
-                FormatWidths::from_sizes(os, ls).unwrap(),
+                format_widths,
             )
             .unwrap(),
             expected,
         );
-        let header_size = format::btree_v1_node_header_size(os);
+        let header_size = BTreeV1NodeHeader::encoded_len(format_widths.offsets);
         assert_eq!(
             source.reads.into_inner(),
             vec![
@@ -403,7 +399,13 @@ mod tests {
             .0
             .iter()
             .map(|pair| {
-                assert_eq!(pair[0], (pair[1].0, format::btree_v1_node_header_size(8)));
+                assert_eq!(
+                    pair[0],
+                    (
+                        pair[1].0,
+                        BTreeV1NodeHeader::encoded_len(OffsetWidth::Eight)
+                    )
+                );
                 (pair[1].0 - base, pair[1].1)
             })
             .collect::<Vec<_>>();

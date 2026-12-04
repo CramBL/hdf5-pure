@@ -1,8 +1,8 @@
 use hdf5_pure_core::__private::StoredAddressExt;
 use hdf5_pure_core::{FormatError, LengthWidth, OffsetWidth, StoredAddress};
 use hdf5_pure_format::__private::{
-    self as format, BTreeV1ChunkNode, BTreeV1ChunkNodeContext, BTreeV1Node, BTreeV1NodeHeader,
-    BTreeV1NodeType, DecodeFrame, DecodePrefix, FormatWidths, Narrow,
+    BTreeV1ChunkNode, BTreeV1ChunkNodeContext, BTreeV1Node, BTreeV1NodeHeader, BTreeV1NodeType,
+    DecodeFrame, DecodePrefix, FormatWidths, Narrow,
 };
 use rstest::rstest;
 use test_util::btree::v1 as btree_v1;
@@ -35,7 +35,7 @@ fn header_bytes(
     right_sibling: Option<StoredAddress>,
     offset_width: OffsetWidth,
 ) -> Vec<u8> {
-    let mut out = Vec::with_capacity(format::btree_v1_node_header_size(offset_width.get()));
+    let mut out = Vec::with_capacity(BTreeV1NodeHeader::encoded_len(offset_width));
     out.extend_from_slice(btree_v1::SIGNATURE);
     out.push(node_type);
     out.push(node_level);
@@ -68,7 +68,7 @@ fn header_decodes_prefix_and_frame_across_widths_and_siblings(
     #[values(OffsetWidth::Two, OffsetWidth::Four, OffsetWidth::Eight)] offset_width: OffsetWidth,
 ) {
     let (left, right) = sample_siblings(offset_width);
-    let expected_len = format::btree_v1_node_header_size(offset_width.get());
+    let expected_len = BTreeV1NodeHeader::encoded_len(offset_width);
 
     for (left_sibling, right_sibling) in [(Some(left), Some(right)), (None, None)] {
         let bytes = header_bytes(raw_type, 2, 7, left_sibling, right_sibling, offset_width);
@@ -109,7 +109,7 @@ fn header_acquires_full_header_before_checking_signature_and_node_type(
     #[case] full_error: Option<FormatError>,
     #[values(OffsetWidth::Two, OffsetWidth::Four, OffsetWidth::Eight)] offset_width: OffsetWidth,
 ) {
-    let expected_len = format::btree_v1_node_header_size(offset_width.get());
+    let expected_len = BTreeV1NodeHeader::encoded_len(offset_width);
     let mut bytes = header_bytes(raw_type, 0, 1, None, None, offset_width);
     if corrupt_signature {
         bytes[0] = b'X';
@@ -154,7 +154,7 @@ fn group_node_decodes_prefix_and_frame_across_widths_with_trailing_bytes(
     #[case] length_width: LengthWidth,
 ) {
     let (raw_widths, format_widths) = widths(offset_width, length_width);
-    let header_len = format::btree_v1_node_header_size(offset_width.get());
+    let header_len = BTreeV1NodeHeader::encoded_len(offset_width);
     let key_len = usize::from(length_width.get());
     let child_len = usize::from(offset_width.get());
 
@@ -236,12 +236,11 @@ fn group_node_rejects_wrong_and_unknown_node_type_before_reading_keys(
         expected,
     );
     assert_eq!(
-        BTreeV1Node::parse_with_widths(&header_only, 0, format_widths).unwrap_err(),
+        BTreeV1Node::parse_at(&header_only, 0, format_widths).unwrap_err(),
         expected,
     );
     assert_eq!(
-        BTreeV1Node::parse_from_source_with_widths(header_only.as_slice(), 0, format_widths)
-            .unwrap_err(),
+        BTreeV1Node::parse_from_source(header_only.as_slice(), 0, format_widths).unwrap_err(),
         expected,
     );
 }
@@ -255,7 +254,7 @@ fn group_node_rejects_truncated_header_and_body(
     #[case] length_width: LengthWidth,
 ) {
     let (raw_widths, format_widths) = widths(offset_width, length_width);
-    let header_len = format::btree_v1_node_header_size(offset_width.get());
+    let header_len = BTreeV1NodeHeader::encoded_len(offset_width);
     let node_bytes = btree_v1::node_with_group_keys(
         btree_v1::NodeType::GROUP,
         0,
@@ -386,7 +385,7 @@ fn chunk_node_rejects_truncated_header_and_body(
     #[values(OffsetWidth::Two, OffsetWidth::Four, OffsetWidth::Eight)] offset_width: OffsetWidth,
 ) {
     let (raw_widths, _) = widths(offset_width, LengthWidth::Eight);
-    let header_len = format::btree_v1_node_header_size(offset_width.get());
+    let header_len = BTreeV1NodeHeader::encoded_len(offset_width);
     let context = BTreeV1ChunkNodeContext::new(offset_width, 2).unwrap();
     let node_bytes = btree_v1::node(
         btree_v1::NodeType::CHUNK,

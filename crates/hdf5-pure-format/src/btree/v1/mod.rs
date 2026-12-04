@@ -8,4 +8,4 @@ pub use chunk::{
     BTreeV1ChunkKey, BTreeV1ChunkNode, BTreeV1ChunkNodeBytes, BTreeV1ChunkNodeContext,
 };
 pub use group::BTreeV1Node;
-pub use header::{BTreeV1NodeHeader, BTreeV1NodeType, btree_v1_node_header_size};
+pub use header::{BTreeV1NodeHeader, BTreeV1NodeType};
