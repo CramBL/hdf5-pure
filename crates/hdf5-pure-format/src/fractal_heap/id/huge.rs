@@ -289,18 +289,6 @@ impl FractalHeapHeader {
         Ok(id)
     }
 
-    /// Returns `true` if a huge object ID has room for the object's location after its prefix.
-    ///
-    /// An unfiltered location requires an address and a length. A filtered location also
-    /// includes a four-byte filter mask and the decoded length. Returns `false` if the
-    /// location does not fit or either field width is unsupported.
-    pub fn huge_ids_direct(&self, offset_size: u8, length_size: u8) -> bool {
-        let Ok(widths) = FormatWidths::from_sizes(offset_size, length_size) else {
-            return false;
-        };
-        self.huge_ids_direct_with_widths(widths)
-    }
-
     /// Returns whether huge heap IDs store object addresses and lengths at `widths`.
     pub fn huge_ids_direct_with_widths(&self, widths: FormatWidths) -> bool {
         if self.filtering.is_filtered() {
