@@ -2,7 +2,9 @@
 
 use std::collections::BTreeMap;
 
-use hdf5_pure_format::__private::{BTreeV1ChunkNode, BTreeV1Node};
+use hdf5_pure_format::__private::{
+    BTreeV1ChunkNode, BTreeV1ChunkNodeContext, BTreeV1Node, DecodePrefix,
+};
 use rstest::rstest;
 use test_util::btree::v1 as btree_v1;
 use test_util::temp;
@@ -207,12 +209,12 @@ fn native_multilevel_group_and_chunk_trees_preserve_values(#[case] backend: Read
         .decode::<SymbolTableMessage>(widths.offsets)
         .unwrap()
         .into_value();
-    let group_node = BTreeV1Node::parse_with_widths(
-        &bytes,
-        usize::try_from(addresses.resolve(table.btree_address).unwrap().get()).unwrap(),
+    let group_node = BTreeV1Node::decode_prefix(
+        &bytes[usize::try_from(addresses.resolve(table.btree_address).unwrap().get()).unwrap()..],
         widths,
     )
-    .unwrap();
+    .unwrap()
+    .into_value();
     assert!(group_node.node_level > 0);
     let dataset_header = ObjectHeader::parse_with_widths(
         &bytes,
@@ -240,13 +242,12 @@ fn native_multilevel_group_and_chunk_trees_preserve_values(#[case] backend: Read
     else {
         panic!("expected a version 1 chunk B-tree, got {layout:?}");
     };
-    let chunk_node = BTreeV1ChunkNode::parse_with_offset_width(
-        &bytes,
-        usize::try_from(addresses.resolve(index).unwrap().get()).unwrap(),
-        widths.offsets,
-        chunk_dimensions.len(),
+    let chunk_node = BTreeV1ChunkNode::decode_prefix(
+        &bytes[usize::try_from(addresses.resolve(index).unwrap().get()).unwrap()..],
+        BTreeV1ChunkNodeContext::new(widths.offsets, chunk_dimensions.len()).unwrap(),
     )
-    .unwrap();
+    .unwrap()
+    .into_value();
     assert!(chunk_node.node_level() > 0);
 
     let source = PlacedSource::new(0, bytes.clone());

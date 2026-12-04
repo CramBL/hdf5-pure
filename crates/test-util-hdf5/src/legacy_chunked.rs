@@ -41,8 +41,10 @@ use hdf5_pure::MessageType;
 use hdf5_pure::SuperblockVersion;
 use hdf5_pure_format::__private::AccessMode;
 use hdf5_pure_format::__private::BTreeV1ChunkNode;
+use hdf5_pure_format::__private::BTreeV1ChunkNodeContext;
 use hdf5_pure_format::__private::ChunkIndexLayout;
 use hdf5_pure_format::__private::DataLayout;
+use hdf5_pure_format::__private::DecodePrefix;
 use hdf5_pure_format::__private::FormatWidths;
 use hdf5_pure_format::__private::LayoutVersion;
 use hdf5_pure_format::__private::ObjectHeader;
@@ -147,13 +149,12 @@ pub fn assert_source_storage(file: &File, image: &[u8]) {
         panic!("expected an allocated version 1 chunk index")
     };
     assert_eq!(chunk_dimensions, [20, 8]);
-    let node = BTreeV1ChunkNode::parse_with_offset_width(
-        image,
-        usize::try_from(address.get()).unwrap(),
-        widths.offsets,
-        2,
+    let node = BTreeV1ChunkNode::decode_prefix(
+        &image[usize::try_from(address.get()).unwrap()..],
+        BTreeV1ChunkNodeContext::new(widths.offsets, 2).unwrap(),
     )
-    .unwrap();
+    .unwrap()
+    .into_value();
     assert_eq!(node.node_level(), 0);
     assert_eq!(node.entries_used(), 5);
     assert_eq!(
