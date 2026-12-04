@@ -89,7 +89,7 @@ fn continuation_reconstruction_retains_both_widths(
         .unwrap()
         .into_value();
     assert_eq!(decoded, placeholder);
-    let header = PreparedHeader::new(&replacement).unwrap();
+    let header = NormalizedHeader::new(&replacement).unwrap();
     assert_eq!(header.geometry().unwrap().widths(), widths);
     let chunks = read_oh_chunks(&source, PhysicalAddress::new(1_024), addresses, widths).unwrap();
     assert_eq!(chunks.len(), 2);
@@ -214,7 +214,7 @@ fn compact_reconstruction_preserves_records_and_optional_prefixes(
     assert_eq!(&replacement[..], &expected_records(&final_body));
     assert_eq!(replacement.props(), fixture.props);
     let allocation = Extent::new(StoredAddress::new(1_024), ByteLength::new(262_144)).unwrap();
-    let header = PreparedHeader::new(&replacement).unwrap();
+    let header = NormalizedHeader::new(&replacement).unwrap();
     let encoded = header
         .geometry()
         .unwrap()
