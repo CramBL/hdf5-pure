@@ -6,6 +6,8 @@ mod huge;
 mod link;
 mod raw;
 
+pub use attribute::AttributeCreationOrderRecord;
+pub use attribute::AttributeNameRecord;
 pub use attribute::AttributeRecord;
 pub use attribute::BTREE_V2_ATTRIBUTE_CREATION_ORDER;
 pub use attribute::BTREE_V2_ATTRIBUTE_NAME;
@@ -35,4 +37,5 @@ pub use link::BTreeV2LinkNameIndex;
 pub use link::BTreeV2LinkRecord;
 pub use link::BTreeV2LinkRecordContext;
 pub(crate) use link::LinkIndexKey;
+pub use link::LinkIndexRecord;
 pub use raw::BTreeV2Record;

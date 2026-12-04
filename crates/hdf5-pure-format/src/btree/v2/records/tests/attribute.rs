@@ -148,7 +148,8 @@ fn an_attribute_name_record_holds_its_heap_id_flags_creation_order_and_hash() {
         flags: MessageFlags::CONSTANT,
         creation_order: 0x0A0B,
     }
-    .encode_name_record(&mut data, 0x1122_3344);
+    .encode_name_record(&mut data, 0x1122_3344)
+    .unwrap();
 
     assert_eq!(
         data,
@@ -176,7 +177,8 @@ fn an_attribute_creation_order_record_omits_the_hash() {
         flags: MessageFlags::NONE,
         creation_order: 7,
     }
-    .encode_creation_order_record(&mut data);
+    .encode_creation_order_record(&mut data)
+    .unwrap();
 
     assert_eq!(data, [9, 9, 9, 9, 9, 9, 9, 9, 0, 7, 0, 0, 0]);
     assert_eq!(

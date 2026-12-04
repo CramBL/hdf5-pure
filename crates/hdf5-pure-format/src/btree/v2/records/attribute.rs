@@ -4,7 +4,7 @@ use core::num::NonZeroU16;
 use super::raw::NAME_HASH_LEN;
 use crate::btree::v2::BTreeV2Record;
 use crate::bytes;
-use crate::codec::{self, DecodeFrame, DecodePrefix, Parsed, Sealed};
+use crate::codec::{self, DecodeFrame, DecodePrefix, Encode, Parsed, Sealed};
 use crate::error::FormatError;
 use crate::fractal_heap::{FractalHeapIdLayout, FractalHeapIdView};
 use crate::message_flags::MessageFlags;
@@ -47,7 +47,7 @@ pub struct AttributeRecord<'a> {
     pub creation_order: u32,
 }
 
-impl AttributeRecord<'_> {
+impl<'a> AttributeRecord<'a> {
     /// Returns the length in bytes of a type 8 record whose heap ID is `heap_id_length` bytes
     /// long.
     pub const fn name_record_size(heap_id_length: u16) -> u16 {
@@ -60,19 +60,212 @@ impl AttributeRecord<'_> {
         heap_id_length + MESSAGE_FLAGS_LEN + ATTRIBUTE_CREATION_ORDER_LEN
     }
 
+    /// Returns a bounded [`Encode`] value for the type 8 record of the attribute, with `name_hash`
+    /// as the hash of its name.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`FormatError::InvalidBTreeV2Signature`] if [`heap_id`](Self::heap_id) is empty or
+    /// the complete type 8 record exceeds [`u16::MAX`] bytes.
+    pub fn name_record(&self, name_hash: u32) -> Result<AttributeNameRecord<'a>, FormatError> {
+        AttributeNameRecord::new(self.heap_id, self.flags, self.creation_order, name_hash)
+    }
+
+    /// Returns a bounded [`Encode`] value for the type 9 record of the attribute.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`FormatError::InvalidBTreeV2Signature`] if [`heap_id`](Self::heap_id) is empty or
+    /// the complete type 9 record exceeds [`u16::MAX`] bytes.
+    pub fn creation_order_record(&self) -> Result<AttributeCreationOrderRecord<'a>, FormatError> {
+        AttributeCreationOrderRecord::new(self.heap_id, self.flags, self.creation_order)
+    }
+
     /// Appends the type 8 record of the attribute to `buf`, with `name_hash` as the hash of its
     /// name.
-    pub fn encode_name_record(&self, buf: &mut Vec<u8>, name_hash: u32) {
-        self.encode_creation_order_record(buf);
-        buf.extend_from_slice(&name_hash.to_le_bytes());
+    ///
+    /// # Errors
+    ///
+    /// Returns [`FormatError::InvalidBTreeV2Signature`] if [`heap_id`](Self::heap_id) is empty or
+    /// the complete type 8 record exceeds [`u16::MAX`] bytes, leaving `buf` unchanged.
+    pub fn encode_name_record(&self, buf: &mut Vec<u8>, name_hash: u32) -> Result<(), FormatError> {
+        let record = self.name_record(name_hash)?;
+        append_encoded(buf, &record)
     }
 
     /// Appends the type 9 record of the attribute to `buf`.
-    pub fn encode_creation_order_record(&self, buf: &mut Vec<u8>) {
-        buf.extend_from_slice(self.heap_id);
-        buf.push(self.flags.get());
-        buf.extend_from_slice(&self.creation_order.to_le_bytes());
+    ///
+    /// # Errors
+    ///
+    /// Returns [`FormatError::InvalidBTreeV2Signature`] if [`heap_id`](Self::heap_id) is empty or
+    /// the complete type 9 record exceeds [`u16::MAX`] bytes, leaving `buf` unchanged.
+    pub fn encode_creation_order_record(&self, buf: &mut Vec<u8>) -> Result<(), FormatError> {
+        let record = self.creation_order_record()?;
+        append_encoded(buf, &record)
     }
+}
+
+/// A checked type 8 dense attribute name-index record prepared for bounded encoding.
+///
+/// Stores a nonempty fractal-heap ID, message flags, creation order, and four-byte name hash whose
+/// combined encoded length fits in [`u16::MAX`] bytes. Defined in "Version 2 B-trees" of the
+/// [format specification, version 4.0][spec].
+///
+/// [spec]: https://support.hdfgroup.org/documentation/hdf5/latest/_f_m_t4.html#subsubsec_fmt4_infra_btrees_v2
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct AttributeNameRecord<'a> {
+    heap_id: &'a [u8],
+    flags: MessageFlags,
+    creation_order: u32,
+    name_hash: u32,
+}
+
+impl<'a> AttributeNameRecord<'a> {
+    /// Creates a type 8 attribute name-index record after checking the heap ID length.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`FormatError::InvalidBTreeV2Signature`] if `heap_id` is empty or the complete
+    /// record exceeds [`u16::MAX`] bytes.
+    pub fn new(
+        heap_id: &'a [u8],
+        flags: MessageFlags,
+        creation_order: u32,
+        name_hash: u32,
+    ) -> Result<Self, FormatError> {
+        let heap_id_length =
+            u16::try_from(heap_id.len()).map_err(|_error| FormatError::InvalidBTreeV2Signature)?;
+        DenseAttributeRecordContext::new(BTREE_V2_ATTRIBUTE_NAME, heap_id_length)?;
+        Ok(Self {
+            heap_id,
+            flags,
+            creation_order,
+            name_hash,
+        })
+    }
+}
+
+impl Encode for AttributeNameRecord<'_> {
+    type Error = bytes::UnexpectedEof;
+
+    /// Returns the exact encoded length of the type 8 record in bytes.
+    fn encoded_len(&self) -> usize {
+        self.heap_id.len()
+            + usize::from(MESSAGE_FLAGS_LEN)
+            + usize::from(ATTRIBUTE_CREATION_ORDER_LEN)
+            + usize::from(NAME_HASH_LEN)
+    }
+
+    /// Writes the heap ID, message flags, little-endian creation order, and little-endian name
+    /// hash at the start of `output`, returning the byte count.
+    ///
+    /// Preserves any bytes in `output` after the record.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`bytes::UnexpectedEof`] if `output` is shorter than [`Self::encoded_len`],
+    /// leaving `output` unchanged.
+    fn encode_into(&self, output: &mut [u8]) -> Result<usize, Self::Error> {
+        let required = self.encoded_len();
+        let available = output.len();
+        let record = output
+            .get_mut(..required)
+            .ok_or_else(|| bytes::UnexpectedEof::new(required, available))?;
+        let (heap_id, rest) = record.split_at_mut(self.heap_id.len());
+        heap_id.copy_from_slice(self.heap_id);
+        let (flags, rest) = rest.split_at_mut(usize::from(MESSAGE_FLAGS_LEN));
+        flags[0] = self.flags.get();
+        let (creation_order, name_hash) =
+            rest.split_at_mut(usize::from(ATTRIBUTE_CREATION_ORDER_LEN));
+        creation_order.copy_from_slice(&self.creation_order.to_le_bytes());
+        name_hash.copy_from_slice(&self.name_hash.to_le_bytes());
+        Ok(required)
+    }
+}
+
+impl Sealed for AttributeNameRecord<'_> {}
+
+/// A checked type 9 dense attribute creation-order record prepared for bounded encoding.
+///
+/// Stores a nonempty fractal-heap ID, message flags, and creation order whose combined encoded
+/// length fits in [`u16::MAX`] bytes. Defined in "Version 2 B-trees" of the [format specification,
+/// version 4.0][spec].
+///
+/// [spec]: https://support.hdfgroup.org/documentation/hdf5/latest/_f_m_t4.html#subsubsec_fmt4_infra_btrees_v2
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct AttributeCreationOrderRecord<'a> {
+    heap_id: &'a [u8],
+    flags: MessageFlags,
+    creation_order: u32,
+}
+
+impl<'a> AttributeCreationOrderRecord<'a> {
+    /// Creates a type 9 attribute creation-order record after checking the heap ID length.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`FormatError::InvalidBTreeV2Signature`] if `heap_id` is empty or the complete
+    /// record exceeds [`u16::MAX`] bytes.
+    pub fn new(
+        heap_id: &'a [u8],
+        flags: MessageFlags,
+        creation_order: u32,
+    ) -> Result<Self, FormatError> {
+        let heap_id_length =
+            u16::try_from(heap_id.len()).map_err(|_error| FormatError::InvalidBTreeV2Signature)?;
+        DenseAttributeRecordContext::new(BTREE_V2_ATTRIBUTE_CREATION_ORDER, heap_id_length)?;
+        Ok(Self {
+            heap_id,
+            flags,
+            creation_order,
+        })
+    }
+}
+
+impl Encode for AttributeCreationOrderRecord<'_> {
+    type Error = bytes::UnexpectedEof;
+
+    /// Returns the exact encoded length of the type 9 record in bytes.
+    fn encoded_len(&self) -> usize {
+        self.heap_id.len()
+            + usize::from(MESSAGE_FLAGS_LEN)
+            + usize::from(ATTRIBUTE_CREATION_ORDER_LEN)
+    }
+
+    /// Writes the heap ID, message flags, and little-endian creation order at the start of
+    /// `output`, returning the byte count.
+    ///
+    /// Preserves any bytes in `output` after the record.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`bytes::UnexpectedEof`] if `output` is shorter than [`Self::encoded_len`],
+    /// leaving `output` unchanged.
+    fn encode_into(&self, output: &mut [u8]) -> Result<usize, Self::Error> {
+        let required = self.encoded_len();
+        let available = output.len();
+        let record = output
+            .get_mut(..required)
+            .ok_or_else(|| bytes::UnexpectedEof::new(required, available))?;
+        let (heap_id, rest) = record.split_at_mut(self.heap_id.len());
+        heap_id.copy_from_slice(self.heap_id);
+        let (flags, creation_order) = rest.split_at_mut(usize::from(MESSAGE_FLAGS_LEN));
+        flags[0] = self.flags.get();
+        creation_order.copy_from_slice(&self.creation_order.to_le_bytes());
+        Ok(required)
+    }
+}
+
+impl Sealed for AttributeCreationOrderRecord<'_> {}
+
+fn append_encoded(
+    buf: &mut Vec<u8>,
+    record: &impl Encode<Error = bytes::UnexpectedEof>,
+) -> Result<(), FormatError> {
+    let start = buf.len();
+    buf.resize(start + record.encoded_len(), 0);
+    record.encode_into(&mut buf[start..])?;
+    Ok(())
 }
 
 /// The index type and record size needed to decode a [`DenseAttributeRecord`].
@@ -181,7 +374,7 @@ enum DenseAttributeIndexKind {
 ///     flags: MessageFlags::SHARED,
 ///     creation_order: 42,
 /// }
-/// .encode_name_record(&mut bytes, 0);
+/// .encode_name_record(&mut bytes, 0)?;
 /// let record = DenseAttributeRecord::parse(&bytes, BTREE_V2_ATTRIBUTE_NAME, 8)?;
 /// assert_eq!(record.flags(), MessageFlags::SHARED);
 /// let DenseAttributeTarget::Shared(target) = record.target(&layout)? else {

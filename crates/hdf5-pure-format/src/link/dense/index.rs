@@ -143,7 +143,7 @@ impl<'a> LinkIndexEntries<'a> {
         let mut records = Vec::new();
         for (creation, index) in order {
             let id = HeapId::new(self.layout, &self.ids[index])?;
-            btree_v2::LinkIndexKey::CreationOrder(creation).append_record(&mut records, id);
+            btree_v2::LinkIndexKey::CreationOrder(creation).append_record(&mut records, id)?;
         }
         Ok(records)
     }
@@ -168,7 +168,7 @@ impl<'a> LinkIndexEntries<'a> {
         let mut name_records = Vec::new();
         for (hash, index) in order {
             let id = HeapId::new(self.layout, &self.ids[index])?;
-            btree_v2::LinkIndexKey::NameHash(hash).append_record(&mut name_records, id);
+            btree_v2::LinkIndexKey::NameHash(hash).append_record(&mut name_records, id)?;
         }
         Ok(name_records)
     }
