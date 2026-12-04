@@ -15,8 +15,8 @@ use crate::free_space_manager::header::{self, CHECKSUM_LEN, FSHD_SIGNATURE, FSHD
 use crate::free_space_manager::section_list::{FSSE_SIGNATURE, FSSE_VERSION};
 use crate::width::{FormatWidths, LengthWidth, OffsetWidth};
 
+use super::manager::FreeSpaceManager;
 use super::placement::Placement;
-use super::prepared::FreeSpaceManager;
 
 /// A file free-space manager with checked block addresses and section-list allocation.
 ///
