@@ -14,7 +14,7 @@ use hdf5_pure_core::__private::ElementSize;
 pub(crate) use hdf5_pure_format::__private::EmbeddedVlenSlots;
 #[cfg(any(feature = "std", test))]
 pub(crate) use hdf5_pure_format::__private::embedded_vlen_slots as embedded_vlen_slots_with_offset_width;
-use hdf5_pure_format::__private::{self as format, VariableLengthDescriptor};
+use hdf5_pure_format::__private::{self as format, DecodePrefix, VariableLengthDescriptor};
 
 #[cfg(test)]
 use crate::FixedPointType;
@@ -113,7 +113,7 @@ impl VlElement {
     ///
     /// [spec]: https://support.hdfgroup.org/documentation/hdf5/latest/_f_m_t4.html#subsec_fmt4_infra_globalheap
     pub(crate) fn parse(raw: &[u8], offset_width: OffsetWidth) -> Result<Self, FormatError> {
-        let (descriptor, _) = VariableLengthDescriptor::parse(offset_width, raw)?;
+        let descriptor = VariableLengthDescriptor::decode_prefix(raw, offset_width)?.into_value();
         Ok(Self {
             length: descriptor.element_count(),
             collection_address: descriptor.collection_address(),
