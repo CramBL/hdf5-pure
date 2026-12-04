@@ -2,8 +2,10 @@ use test_util::fractal_heap;
 use test_util::widths::Widths;
 
 use super::*;
+use crate::codec::DecodeFrame;
 use crate::fractal_heap::FractalHeapFiltering;
 use crate::fractal_heap::test_support;
+use crate::width::FormatWidths;
 
 #[test]
 fn the_indirect_block_walk_of_a_filtered_heap_is_unsupported() {
@@ -56,11 +58,12 @@ fn layout_derives_child_indirect_rows_from_the_slot_size() {
 
 #[test]
 fn an_indirect_block_locates_the_child_that_holds_an_offset() {
-    let header = FractalHeapHeader::parse(
+    let header = FractalHeapHeader::decode_frame(
         &fractal_heap::Header::new(0x100).build(Widths::EIGHT),
-        0,
-        8,
-        8,
+        FormatWidths {
+            offsets: OffsetWidth::Eight,
+            lengths: LengthWidth::Eight,
+        },
     )
     .unwrap();
     let mut block = fractal_heap::INDIRECT_BLOCK_SIGNATURE.to_vec();

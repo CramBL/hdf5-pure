@@ -2,10 +2,11 @@ use hdf5_pure_core::__private::{BaseAddressExt, FileRange, FileRegion, StoredAdd
 use hdf5_pure_core::PhysicalAddress;
 use hdf5_pure_core::{BaseAddress, FormatError, StoredAddress};
 use hdf5_pure_format::__private::{
-    FILTER_PIPELINE_VERSION_TWO as VERSION_TWO, FilterDescription, FilterPipeline, FormatWidths,
-    FractalHeapFiltering, FractalHeapHeader, FractalHeapHugeObjectFilters, FractalHeapHugeObjectId,
-    FractalHeapHugeObjectLayout, FractalHeapHugeObjectRef, FractalHeapHugeObjectTracker,
-    FractalHeapIdLayout, HugeIndirectKeyEncoding, LengthWidth, OffsetWidth,
+    DecodeFrame, FILTER_PIPELINE_VERSION_TWO as VERSION_TWO, FilterDescription, FilterPipeline,
+    FormatWidths, FractalHeapFiltering, FractalHeapHeader, FractalHeapHugeObjectFilters,
+    FractalHeapHugeObjectId, FractalHeapHugeObjectLayout, FractalHeapHugeObjectRef,
+    FractalHeapHugeObjectTracker, FractalHeapIdLayout, HugeIndirectKeyEncoding, LengthWidth,
+    OffsetWidth,
 };
 use rstest::rstest;
 use test_util::widths::Widths;
@@ -453,10 +454,12 @@ struct Fixture {
 
 impl Fixture {
     fn new(filtered: bool, direct: bool, base: u64, address: u64, widths: FormatWidths) -> Self {
-        let mut header = FractalHeapHeader::parse_bytes(
+        let mut header = FractalHeapHeader::decode_frame(
             &test_util::fractal_heap::Header::new(u64::MAX).build(Widths::EIGHT),
-            OffsetWidth::Eight,
-            LengthWidth::Eight,
+            FormatWidths {
+                offsets: OffsetWidth::Eight,
+                lengths: LengthWidth::Eight,
+            },
         )
         .unwrap();
         header.root_block_address = StoredAddress::undefined(widths.offsets);

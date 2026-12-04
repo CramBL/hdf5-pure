@@ -172,6 +172,8 @@ impl FractalHeapDirectBlockRef<'_> {
     /// # use hdf5_pure_core::__private::FileRegion;
     /// # use hdf5_pure_core::PhysicalAddress;
     /// # use hdf5_pure_core::BaseAddress;
+    /// # use hdf5_pure_format::__private::DecodeFrame;
+    /// # use hdf5_pure_format::__private::FormatWidths;
     /// # use hdf5_pure_format::__private::FRACTAL_HEAP_DIRECT_BLOCKS_CHECKSUMMED;
     /// # use hdf5_pure_format::__private::FractalHeapBlock;
     /// # use hdf5_pure_format::__private::FractalHeapBlockLayout;
@@ -185,7 +187,10 @@ impl FractalHeapDirectBlockRef<'_> {
     /// # use test_util::widths::Widths;
     /// # let fixture = fractal_heap::Header::new(256);
     /// # let encoded = fixture.build(Widths::EIGHT);
-    /// # let mut header = FractalHeapHeader::parse_bytes(&encoded, OffsetWidth::Eight, LengthWidth::Eight)?;
+    /// # let mut header = FractalHeapHeader::decode_frame(
+    /// #     &encoded,
+    /// #     FormatWidths { offsets: OffsetWidth::Eight, lengths: LengthWidth::Eight },
+    /// # )?;
     /// # header.flags = FRACTAL_HEAP_DIRECT_BLOCKS_CHECKSUMMED;
     /// # let base = BaseAddress::new(512);
     /// # let blocks = FractalHeapBlockLayout::new(

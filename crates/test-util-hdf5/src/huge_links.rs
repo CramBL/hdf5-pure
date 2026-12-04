@@ -126,11 +126,10 @@ pub fn assert_storage(file: &File, image: &[u8]) {
         .decode::<LinkInfoMessage>(widths.offsets)
         .unwrap()
         .into_value();
-    let heap = FractalHeapHeader::parse(
+    let heap = FractalHeapHeader::parse_at(
         image,
         usize::try_from(info.fractal_heap_address().unwrap().get()).unwrap(),
-        widths.offsets.get(),
-        widths.lengths.get(),
+        widths,
     )
     .unwrap();
     assert_eq!(heap.heap_id_length, GROUP_HEAP_ID_LENGTH);

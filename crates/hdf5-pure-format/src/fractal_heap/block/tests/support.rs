@@ -10,6 +10,7 @@ use super::super::SIGNATURE_LEN;
 use crate::address::StoredAddress;
 use crate::address::StoredAddressExt;
 use crate::checksum;
+use crate::codec::DecodeFrame;
 use crate::filter_pipeline::{FilterDescription, FilterPipeline, VERSION_TWO};
 use crate::fractal_heap::block::{
     CHECKSUM_LEN, DIRECT_SIGNATURE, FractalHeapBlock, FractalHeapBlockLayout,
@@ -18,7 +19,7 @@ use crate::fractal_heap::block::{
 use crate::fractal_heap::{
     FRACTAL_HEAP_DIRECT_BLOCKS_CHECKSUMMED, FractalHeapFiltering, FractalHeapHeader,
 };
-use crate::width::{LengthWidth, OffsetWidth};
+use crate::width::{FormatWidths, LengthWidth, OffsetWidth};
 
 pub(super) fn heap(
     offsets: OffsetWidth,
@@ -27,8 +28,14 @@ pub(super) fn heap(
     filtered: bool,
 ) -> FractalHeapBlockLayout {
     let encoded = fractal_heap::Header::new(256).build(Widths::EIGHT);
-    let mut header =
-        FractalHeapHeader::parse_bytes(&encoded, OffsetWidth::Eight, LengthWidth::Eight).unwrap();
+    let mut header = FractalHeapHeader::decode_frame(
+        &encoded,
+        FormatWidths {
+            offsets: OffsetWidth::Eight,
+            lengths: LengthWidth::Eight,
+        },
+    )
+    .unwrap();
     header.current_rows_in_root_indirect_block = rows;
     header.flags = if checksummed {
         FRACTAL_HEAP_DIRECT_BLOCKS_CHECKSUMMED

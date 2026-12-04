@@ -4,8 +4,9 @@ use test_util::widths::Widths;
 
 use super::*;
 use crate::address::{StoredAddress, StoredAddressExt};
+use crate::codec::DecodeFrame;
 use crate::fractal_heap::FractalHeapHeader;
-use crate::width::{LengthWidth, OffsetWidth};
+use crate::width::{FormatWidths, LengthWidth, OffsetWidth};
 
 #[rstest]
 #[case::short_link(7, 6)]
@@ -52,10 +53,12 @@ fn heap_id_preparation_borrows_complete_generated_ids(
 }
 
 fn heap_id_header(heap_id_length: u16) -> FractalHeapHeader {
-    let mut header = FractalHeapHeader::parse_bytes(
+    let mut header = FractalHeapHeader::decode_frame(
         &fractal_heap::Header::new(256).build(Widths::EIGHT),
-        OFFSET_WIDTH,
-        LENGTH_WIDTH,
+        FormatWidths {
+            offsets: OFFSET_WIDTH,
+            lengths: LENGTH_WIDTH,
+        },
     )
     .unwrap();
     header.heap_id_length = heap_id_length;

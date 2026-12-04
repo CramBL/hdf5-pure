@@ -653,14 +653,9 @@ fn deleting_a_filtered_heap_with_huge_objects_reclaims_its_encoded_allocations(
     };
     let mut bytes = std::fs::read(&path).unwrap();
     filter_attribute_heap(&mut bytes, userblock, heap_address, true);
-    let header = FractalHeapHeader::parse(
-        &bytes,
-        heap_address.to_usize().unwrap(),
-        OFFSET_SIZE,
-        LENGTH_SIZE,
-    )
-    .unwrap();
     let widths = crate::file_writer::WIDTHS;
+    let header =
+        FractalHeapHeader::parse_at(&bytes, heap_address.to_usize().unwrap(), widths).unwrap();
     let tree_at = (header.btree_huge_objects_address.get() + userblock)
         .to_usize()
         .unwrap();
@@ -2585,7 +2580,8 @@ fn write_rejected_heap_owner(
 
     let mut bytes = std::fs::read(path).unwrap();
     let heap_at = usize::try_from(heap_address).unwrap();
-    let mut header = FractalHeapHeader::parse(&bytes, heap_at, OFFSET_SIZE, LENGTH_SIZE).unwrap();
+    let mut header =
+        FractalHeapHeader::parse_at(&bytes, heap_at, crate::file_writer::WIDTHS).unwrap();
     let rejections = match damage {
         HeapDamage::DirectBlockOwner => {
             assert_eq!(header.current_rows_in_root_indirect_block, 0);
@@ -2684,7 +2680,7 @@ fn filter_attribute_heap(
     encode: bool,
 ) -> Vec<(u64, u64)> {
     let heap_at = usize::try_from(heap_address).unwrap();
-    let header = FractalHeapHeader::parse(bytes, heap_at, OFFSET_SIZE, LENGTH_SIZE).unwrap();
+    let header = FractalHeapHeader::parse_at(bytes, heap_at, crate::file_writer::WIDTHS).unwrap();
     assert_eq!(header.current_rows_in_root_indirect_block, 0);
     let root_at = usize::try_from(header.root_block_address.get() + base).unwrap();
     let block_len = usize::try_from(header.starting_block_size).unwrap();

@@ -1,8 +1,9 @@
 use hdf5_pure_core::__private::{FileRange, FileRegion, StoredAddressExt};
 use hdf5_pure_core::{FormatError, PhysicalAddress, StoredAddress};
 use hdf5_pure_format::__private::{
-    FRACTAL_HEAP_DIRECT_BLOCKS_CHECKSUMMED, FractalHeapBlock, FractalHeapBlockLayout,
-    FractalHeapGeometry, FractalHeapHeader, LengthWidth, ManagedHeapPlan, OffsetWidth,
+    DecodeFrame, FRACTAL_HEAP_DIRECT_BLOCKS_CHECKSUMMED, FormatWidths, FractalHeapBlock,
+    FractalHeapBlockLayout, FractalHeapGeometry, FractalHeapHeader, LengthWidth, ManagedHeapPlan,
+    OffsetWidth,
 };
 use rstest::rstest;
 use test_util::fractal_heap;
@@ -56,9 +57,14 @@ fn independently_placed_blocks_preserve_objects_and_checksums(
         plan.region_size()
     );
     let owner = StoredAddress::new(128);
-    let mut header =
-        FractalHeapHeader::parse(&fractal_heap::Header::new(0).build(Widths::EIGHT), 0, 8, 8)
-            .unwrap();
+    let mut header = FractalHeapHeader::decode_frame(
+        &fractal_heap::Header::new(0).build(Widths::EIGHT),
+        FormatWidths {
+            offsets: OffsetWidth::Eight,
+            lengths: LengthWidth::Eight,
+        },
+    )
+    .unwrap();
     header.flags = FRACTAL_HEAP_DIRECT_BLOCKS_CHECKSUMMED;
     header.table_width = 4;
     header.starting_block_size = start;

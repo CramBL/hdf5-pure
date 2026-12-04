@@ -382,16 +382,15 @@ impl Sealed for HugeObjectTrackerRecord {}
 /// # use hdf5_pure_core::StoredAddress;
 /// # use hdf5_pure_core::__private::StoredAddressExt;
 /// # use hdf5_pure_format::__private::{
-/// #     BTreeV2Header, FilterPipeline, FILTER_PIPELINE_VERSION_TWO, FormatWidths,
+/// #     BTreeV2Header, DecodeFrame, FilterPipeline, FILTER_PIPELINE_VERSION_TWO, FormatWidths,
 /// #     FractalHeapFiltering, FractalHeapHeader, HugeObjectRecordContext,
 /// #     HugeObjectTrackerRecord, LengthWidth, OffsetWidth,
 /// # };
 /// # use hdf5_pure_format::FormatError;
 /// # use test_util::{fractal_heap, widths::Widths};
-/// # let mut heap = FractalHeapHeader::parse_bytes(
+/// # let mut heap = FractalHeapHeader::decode_frame(
 /// #     &fractal_heap::Header::new(256).build(Widths::EIGHT),
-/// #     OffsetWidth::Eight,
-/// #     LengthWidth::Eight,
+/// #     FormatWidths { offsets: OffsetWidth::Eight, lengths: LengthWidth::Eight },
 /// # )?;
 /// # heap.btree_huge_objects_address = StoredAddress::new(512);
 /// # heap.filtering = FractalHeapFiltering::Filtered {

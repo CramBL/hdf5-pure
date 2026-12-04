@@ -96,17 +96,15 @@ impl FractalHeapHugeObjectLayout {
     /// # use hdf5_pure_core::PhysicalAddress;
     /// # use hdf5_pure_format::FormatError;
     /// # use hdf5_pure_format::__private::{
-    /// #     FormatWidths, FractalHeapHeader, FractalHeapHugeObjectId, FractalHeapHugeObjectLayout,
-    /// #     HugeIndirectKeyEncoding, LengthWidth, OffsetWidth,
+    /// #     DecodeFrame, FormatWidths, FractalHeapHeader, FractalHeapHugeObjectId,
+    /// #     FractalHeapHugeObjectLayout, HugeIndirectKeyEncoding, LengthWidth, OffsetWidth,
     /// # };
     /// # use test_util::{fractal_heap, widths::Widths};
+    /// # let widths = FormatWidths { offsets: OffsetWidth::Eight, lengths: LengthWidth::Eight };
     /// # let encoded = fractal_heap::Header::new(u64::MAX).build(Widths::EIGHT);
-    /// # let mut header = FractalHeapHeader::parse_bytes(
-    /// #     &encoded, OffsetWidth::Eight, LengthWidth::Eight,
-    /// # )?;
+    /// # let mut header = FractalHeapHeader::decode_frame(&encoded, widths)?;
     /// # header.heap_id_length = 17;
     /// # header.btree_huge_objects_address = hdf5_pure_core::StoredAddress::new(256);
-    /// # let widths = FormatWidths { offsets: OffsetWidth::Eight, lengths: LengthWidth::Eight };
     /// let objects = FractalHeapHugeObjectLayout::new(
     ///     &header, widths, BaseAddress::new(512), HugeIndirectKeyEncoding::Libhdf5,
     /// )?;
@@ -147,17 +145,16 @@ impl FractalHeapHugeObjectLayout {
     /// # use hdf5_pure_core::__private::{BaseAddressExt, StoredAddressExt};
     /// # use hdf5_pure_format::FormatError;
     /// # use hdf5_pure_format::__private::{
-    /// #     FormatWidths, FractalHeapHeader, FractalHeapHugeObjectId, FractalHeapHugeObjectLayout,
-    /// #     FractalHeapIdLayout, HugeIndirectKeyEncoding, LengthWidth, OffsetWidth,
+    /// #     DecodeFrame, FormatWidths, FractalHeapHeader, FractalHeapHugeObjectId,
+    /// #     FractalHeapHugeObjectLayout, FractalHeapIdLayout, HugeIndirectKeyEncoding, LengthWidth,
+    /// #     OffsetWidth,
     /// # };
     /// # use test_util::{fractal_heap, widths::Widths};
+    /// # let widths = FormatWidths { offsets: OffsetWidth::Eight, lengths: LengthWidth::Eight };
     /// # let encoded = fractal_heap::Header::new(u64::MAX).build(Widths::EIGHT);
-    /// # let mut header = FractalHeapHeader::parse_bytes(
-    /// #     &encoded, OffsetWidth::Eight, LengthWidth::Eight,
-    /// # )?;
+    /// # let mut header = FractalHeapHeader::decode_frame(&encoded, widths)?;
     /// # header.heap_id_length = 17;
     /// # header.btree_huge_objects_address = hdf5_pure_core::StoredAddress::new(256);
-    /// # let widths = FormatWidths { offsets: OffsetWidth::Eight, lengths: LengthWidth::Eight };
     /// # let objects = FractalHeapHugeObjectLayout::new(
     /// #     &header, widths, BaseAddress::new(512), HugeIndirectKeyEncoding::Libhdf5,
     /// # )?;
@@ -289,17 +286,16 @@ impl FractalHeapHugeObjectLayout {
     /// # use hdf5_pure_core::__private::{BaseAddressExt, FileRegion, StoredAddressExt};
     /// # use hdf5_pure_format::FormatError;
     /// # use hdf5_pure_format::__private::{
-    /// #     BTREE_V2_HUGE_OBJECT, FormatWidths, FractalHeapHeader, FractalHeapHugeObjectId,
-    /// #     FractalHeapHugeObjectLayout, HugeIndirectKeyEncoding, LengthWidth, OffsetWidth,
+    /// #     BTREE_V2_HUGE_OBJECT, DecodeFrame, FormatWidths, FractalHeapHeader,
+    /// #     FractalHeapHugeObjectId, FractalHeapHugeObjectLayout, HugeIndirectKeyEncoding,
+    /// #     LengthWidth, OffsetWidth,
     /// # };
     /// # use test_util::{btree::v2 as btree_v2, fractal_heap, widths::Widths};
+    /// # let widths = FormatWidths { offsets: OffsetWidth::Eight, lengths: LengthWidth::Eight };
     /// # let encoded = fractal_heap::Header::new(u64::MAX).build(Widths::EIGHT);
-    /// # let mut header = FractalHeapHeader::parse_bytes(
-    /// #     &encoded, OffsetWidth::Eight, LengthWidth::Eight,
-    /// # )?;
+    /// # let mut header = FractalHeapHeader::decode_frame(&encoded, widths)?;
     /// # header.heap_id_length = 2;
     /// # header.btree_huge_objects_address = hdf5_pure_core::StoredAddress::new(256);
-    /// # let widths = FormatWidths { offsets: OffsetWidth::Eight, lengths: LengthWidth::Eight };
     /// # let objects = FractalHeapHugeObjectLayout::new(
     /// #     &header, widths, BaseAddress::ZERO, HugeIndirectKeyEncoding::Libhdf5,
     /// # )?;
@@ -349,22 +345,20 @@ impl FractalHeapHugeObjectLayout {
     /// # use hdf5_pure_core::__private::{BaseAddressExt, StoredAddressExt};
     /// # use hdf5_pure_format::FormatError;
     /// # use hdf5_pure_format::__private::{
-    /// #     FILTER_PIPELINE_VERSION_TWO, FilterPipeline, FormatWidths, FractalHeapFiltering,
-    /// #     FractalHeapHeader, FractalHeapHugeObjectId, FractalHeapHugeObjectLayout,
-    /// #     HugeIndirectKeyEncoding, LengthWidth, OffsetWidth,
+    /// #     DecodeFrame, FILTER_PIPELINE_VERSION_TWO, FilterPipeline, FormatWidths,
+    /// #     FractalHeapFiltering, FractalHeapHeader, FractalHeapHugeObjectId,
+    /// #     FractalHeapHugeObjectLayout, HugeIndirectKeyEncoding, LengthWidth, OffsetWidth,
     /// # };
     /// # use test_util::{fractal_heap, widths::Widths};
+    /// # let widths = FormatWidths { offsets: OffsetWidth::Eight, lengths: LengthWidth::Eight };
     /// # let encoded = fractal_heap::Header::new(u64::MAX).build(Widths::EIGHT);
-    /// # let mut header = FractalHeapHeader::parse_bytes(
-    /// #     &encoded, OffsetWidth::Eight, LengthWidth::Eight,
-    /// # )?;
+    /// # let mut header = FractalHeapHeader::decode_frame(&encoded, widths)?;
     /// # header.heap_id_length = 29;
     /// # header.btree_huge_objects_address = hdf5_pure_core::StoredAddress::new(256);
     /// # header.filtering = FractalHeapFiltering::Filtered {
     /// #     root_direct_block_size: 0, root_filter_mask: 0,
     /// #     pipeline: FilterPipeline::new(FILTER_PIPELINE_VERSION_TWO, Vec::new())?,
     /// # };
-    /// # let widths = FormatWidths { offsets: OffsetWidth::Eight, lengths: LengthWidth::Eight };
     /// # let objects = FractalHeapHugeObjectLayout::new(
     /// #     &header, widths, BaseAddress::ZERO, HugeIndirectKeyEncoding::Libhdf5,
     /// # )?;

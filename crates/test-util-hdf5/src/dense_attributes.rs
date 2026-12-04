@@ -197,13 +197,9 @@ pub fn assert_storage(file: &File, image: &[u8], fixture: Fixture, byte_order: D
         .unwrap()
         .into_value();
     let heap_address = info.fractal_heap_address().unwrap();
-    let heap = FractalHeapHeader::parse(
-        image,
-        usize::try_from(heap_address.get()).unwrap(),
-        widths.offsets.get(),
-        widths.lengths.get(),
-    )
-    .unwrap();
+    let heap =
+        FractalHeapHeader::parse_at(image, usize::try_from(heap_address.get()).unwrap(), widths)
+            .unwrap();
     assert_eq!(
         heap.managed_objects_count,
         u64::from(fixture.attribute_count())

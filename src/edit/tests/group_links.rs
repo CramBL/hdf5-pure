@@ -392,7 +392,7 @@ fn dense_inspection_rejects_unsupported_heap_configurations(
     #[case] reason: &str,
 ) {
     let (mut bytes, region) = fixture(one_link_storage(), true);
-    let mut header = FractalHeapHeader::parse(&bytes, 512, 8, 8).unwrap();
+    let mut header = FractalHeapHeader::parse_at(&bytes, 512, widths()).unwrap();
     change(&mut header);
     let encoded = header
         .serialize(OffsetWidth::Eight, LengthWidth::Eight)
@@ -412,7 +412,7 @@ fn dense_inspection_rejects_unsupported_heap_configurations(
 
 #[rstest]
 #[case::heap_count(1, |bytes: &mut Vec<u8>, _info: &LinkInfoMessage| {
-    let mut header = FractalHeapHeader::parse(bytes, 512, 8, 8).unwrap();
+    let mut header = FractalHeapHeader::parse_at(bytes, 512, widths()).unwrap();
     header.managed_objects_count += 1;
     let encoded = header.serialize(OffsetWidth::Eight, LengthWidth::Eight).unwrap();
     bytes[512..512 + encoded.len()].copy_from_slice(&encoded);

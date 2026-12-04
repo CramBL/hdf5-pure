@@ -8,10 +8,11 @@ use test_util::widths::Widths;
 use super::super::FILTER_MASK_LEN;
 use super::support;
 use crate::checksum;
+use crate::codec::DecodeFrame;
 use crate::error::FormatError;
 use crate::fractal_heap::block::{CHECKSUM_LEN, FractalHeapBlock};
 use crate::fractal_heap::{FractalHeapHeader, FractalHeapLayout};
-use crate::width::{LengthWidth, OffsetWidth};
+use crate::width::{FormatWidths, LengthWidth, OffsetWidth};
 
 #[rstest]
 #[case::two(OffsetWidth::Two, false)]
@@ -138,8 +139,14 @@ fn absent_filtered_children_accept_unused_mask_bits() {
 fn filtered_entry_lengths_use_the_superblock_width(#[case] lengths: LengthWidth) {
     let mut heap = support::heap(OffsetWidth::Four, 2, false, true);
     let encoded = fractal_heap::Header::new(256).build(Widths::EIGHT);
-    let mut header =
-        FractalHeapHeader::parse_bytes(&encoded, OffsetWidth::Eight, LengthWidth::Eight).unwrap();
+    let mut header = FractalHeapHeader::decode_frame(
+        &encoded,
+        FormatWidths {
+            offsets: OffsetWidth::Eight,
+            lengths: LengthWidth::Eight,
+        },
+    )
+    .unwrap();
     header.filtering = heap.filtering.clone();
     heap.layout = FractalHeapLayout::new(&header, OffsetWidth::Four, lengths).unwrap();
     let bytes = support::indirect_bytes(&heap, &[(1, 2, 700)]);

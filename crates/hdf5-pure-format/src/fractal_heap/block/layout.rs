@@ -24,12 +24,15 @@ use super::indirect::FractalHeapIndirectBlock;
 /// # use hdf5_pure_core::__private::{BaseAddressExt, FileRange, FileRegion};
 /// # use hdf5_pure_core::PhysicalAddress;
 /// # use hdf5_pure_core::BaseAddress;
-/// # use hdf5_pure_format::__private::{FractalHeapBlock, FractalHeapBlockLayout, FractalHeapHeader, LengthWidth, OffsetWidth};
+/// # use hdf5_pure_format::__private::{DecodeFrame, FormatWidths, FractalHeapBlock, FractalHeapBlockLayout, FractalHeapHeader, LengthWidth, OffsetWidth};
 /// # use hdf5_pure_format::FormatError;
 /// # use test_util::{fractal_heap, widths::Widths};
 /// # let fixture = fractal_heap::Header::new(256);
 /// # let encoded = fixture.build(Widths::EIGHT);
-/// # let header = FractalHeapHeader::parse_bytes(&encoded, OffsetWidth::Eight, LengthWidth::Eight)?;
+/// # let header = FractalHeapHeader::decode_frame(
+/// #     &encoded,
+/// #     FormatWidths { offsets: OffsetWidth::Eight, lengths: LengthWidth::Eight },
+/// # )?;
 /// # let bytes = fixture.direct_block(96, &[7; 113], Widths::EIGHT);
 /// # let image = FileRegion::new(FileRange::new(PhysicalAddress::new(768), 128)?, &bytes)?;
 /// let base = BaseAddress::new(512);

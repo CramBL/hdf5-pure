@@ -15,6 +15,7 @@ use crate::btree::v2::BTreeV2Header;
 use crate::btree::v2::BTreeV2Layout;
 use crate::btree::v2::BTreeV2Node;
 use crate::checksum;
+use crate::codec::DecodePrefix;
 use crate::datatype::CharacterSet;
 use crate::error::FormatError;
 use crate::fractal_heap::FractalHeapHeader;
@@ -110,9 +111,15 @@ fn heap_blocks_indexes_and_statistics_conform_to_the_parser(
             assert_eq!(header.num_records_in_root, 0);
         }
     }
-    let heap_header =
-        FractalHeapHeader::parse_bytes(&image.bytes, OffsetWidth::Eight, LengthWidth::Eight)
-            .unwrap();
+    let heap_header = FractalHeapHeader::decode_prefix(
+        &image.bytes,
+        FormatWidths {
+            offsets: OffsetWidth::Eight,
+            lengths: LengthWidth::Eight,
+        },
+    )
+    .unwrap()
+    .into_value();
     assert_eq!(heap_header.heap_id_length, HEAP_ID_LEN);
     assert_eq!(heap_header.table_width, GROUP_HEAP_TABLE_WIDTH);
     assert_eq!(
@@ -226,7 +233,15 @@ fn group_heap_direct_block_sizes_fit_the_length_width(
 ) {
     let plan = DenseLinkPlan::new(storage(0, 0, OffsetWidth::Eight, 0), lengths).unwrap();
     let image = plan.serialize(StoredAddress::new(0)).unwrap();
-    let header = FractalHeapHeader::parse_bytes(&image.bytes, OffsetWidth::Eight, lengths).unwrap();
+    let header = FractalHeapHeader::decode_prefix(
+        &image.bytes,
+        FormatWidths {
+            offsets: OffsetWidth::Eight,
+            lengths,
+        },
+    )
+    .unwrap()
+    .into_value();
     assert_eq!(header.max_direct_block_size, maximum);
     assert_eq!(image.bytes.len() as u64, plan.serialized_len());
 }
@@ -459,7 +474,9 @@ fn parse(
     offsets: OffsetWidth,
     lengths: LengthWidth,
 ) -> (Vec<OwnedLink>, usize, usize) {
-    let header = FractalHeapHeader::parse_bytes(&image.bytes, offsets, lengths).unwrap();
+    let header = FractalHeapHeader::decode_prefix(&image.bytes, FormatWidths { offsets, lengths })
+        .unwrap()
+        .into_value();
     let heap = FractalHeapBlockLayout::new(&header, offsets, lengths, base).unwrap();
     let region = FileRegion::new(
         FileRange::new(

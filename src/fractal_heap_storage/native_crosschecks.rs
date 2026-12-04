@@ -34,11 +34,11 @@ fn c_written_filtered_huge_objects_have_exact_storage_and_contents(
     let address = file.dataset("heap_address").unwrap().read_u64().unwrap()[0];
     let id = file.dataset("heap_id").unwrap().read_u8().unwrap();
     let image = &bytes[base..];
-    let header = FractalHeapHeader::parse(image, address.to_usize().unwrap(), 8, 8).unwrap();
     let widths = FormatWidths {
         offsets: OffsetWidth::Eight,
         lengths: LengthWidth::Eight,
     };
+    let header = FractalHeapHeader::parse_at(image, address.to_usize().unwrap(), widths).unwrap();
     let inspected = Heap::new(image, address, &header);
     let expected: Vec<_> = inspected
         .allocations

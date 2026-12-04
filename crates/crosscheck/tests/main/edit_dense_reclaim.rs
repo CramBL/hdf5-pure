@@ -16,6 +16,7 @@ use hdf5_pure::FormatError;
 use hdf5_pure::MessageType;
 use hdf5_pure::StoredAddress;
 use hdf5_pure_core::__private::StoredAddressExt;
+use hdf5_pure_core::LengthWidth;
 use hdf5_pure_core::OffsetWidth;
 use hdf5_pure_format::__private::AccessMode;
 use hdf5_pure_format::__private::AttributeInfoMessage;
@@ -743,8 +744,15 @@ fn dense_heaps(path: &Path) -> Vec<DenseHeap> {
         .map(|(owner, address)| DenseHeap {
             owner,
             address: address.get(),
-            header: FractalHeapHeader::parse(&bytes, usize::try_from(address.get()).unwrap(), 8, 8)
-                .unwrap(),
+            header: FractalHeapHeader::parse_at(
+                &bytes,
+                usize::try_from(address.get()).unwrap(),
+                FormatWidths {
+                    offsets: OffsetWidth::Eight,
+                    lengths: LengthWidth::Eight,
+                },
+            )
+            .unwrap(),
         })
         .collect();
     heaps.sort_unstable_by_key(|heap| heap.address);

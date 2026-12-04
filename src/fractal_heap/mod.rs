@@ -512,10 +512,10 @@ mod tests {
         #[values(false, true)] resident: bool,
         #[values(0, 37)] origin: u64,
     ) {
-        let mut header = FractalHeapHeader::parse_bytes(
+        let mut header = FractalHeapHeader::parse_at(
             &fractal_heap::Header::new(256).build(Widths::EIGHT),
-            OffsetWidth::Eight,
-            LengthWidth::Eight,
+            0,
+            FORMAT_WIDTHS,
         )
         .unwrap();
         header.current_rows_in_root_indirect_block = root_rows;
@@ -605,10 +605,10 @@ mod tests {
 
     #[test]
     fn tiny_objects_do_not_require_a_representable_physical_origin() {
-        let header = FractalHeapHeader::parse_bytes(
+        let header = FractalHeapHeader::parse_at(
             &fractal_heap::Header::new(256).build(Widths::EIGHT),
-            OffsetWidth::Eight,
-            LengthWidth::Eight,
+            0,
+            FORMAT_WIDTHS,
         )
         .unwrap();
         let source = OriginSource {
@@ -641,10 +641,10 @@ mod tests {
 
     #[test]
     fn a_missing_managed_block_precedes_physical_origin_overflow() {
-        let header = FractalHeapHeader::parse_bytes(
+        let header = FractalHeapHeader::parse_at(
             &fractal_heap::Header::new(u64::MAX).build(Widths::EIGHT),
-            OffsetWidth::Eight,
-            LengthWidth::Eight,
+            0,
+            FORMAT_WIDTHS,
         )
         .unwrap();
         let source = OriginSource {
@@ -707,7 +707,7 @@ mod tests {
         #[values(false, true)] resident: bool,
     ) {
         let mut image = fractal_heap::heap_with_one_object(b"abc", Widths::EIGHT);
-        let mut header = FractalHeapHeader::parse(&image, 0, 8, 8).unwrap();
+        let mut header = FractalHeapHeader::parse_at(&image, 0, FORMAT_WIDTHS).unwrap();
         header.flags = hdf5_pure_format::__private::FRACTAL_HEAP_DIRECT_BLOCKS_CHECKSUMMED;
         let at = header.root_block_address.get() as usize;
         image.resize(at + 128, 0);
@@ -764,7 +764,7 @@ mod tests {
     #[test]
     fn short_source_reads_and_short_supplied_object_prefixes_are_distinct() {
         let image = fractal_heap::heap_with_one_object(b"abc", Widths::EIGHT);
-        let header = FractalHeapHeader::parse(&image, 0, 8, 8).unwrap();
+        let header = FractalHeapHeader::parse_at(&image, 0, FORMAT_WIDTHS).unwrap();
         let blocks = FractalHeapBlockLayout::new(
             &header,
             OffsetWidth::Eight,
@@ -826,11 +826,10 @@ mod tests {
         #[case] expected: &[u8],
         #[values(false, true)] streaming: bool,
     ) {
-        let mut header = FractalHeapHeader::parse(
+        let mut header = FractalHeapHeader::parse_at(
             &fractal_heap::Header::new(256).build(Widths::EIGHT),
             0,
-            8,
-            8,
+            FORMAT_WIDTHS,
         )
         .unwrap();
         header.heap_id_length = u16::try_from(bytes.len()).unwrap();
@@ -887,7 +886,7 @@ mod tests {
     #[test]
     fn read_managed_object_from_direct_block() {
         let file_data = fractal_heap::heap_with_one_object(b"Hello, World!", Widths::EIGHT);
-        let hdr = FractalHeapHeader::parse(&file_data, 0, 8, 8).unwrap();
+        let hdr = FractalHeapHeader::parse_at(&file_data, 0, FORMAT_WIDTHS).unwrap();
 
         // Build heap ID for the test data written in build_simple_heap.
         // The test data "Hello, World!" is at the data area of the direct block.
@@ -970,7 +969,7 @@ mod tests {
         let file_data = fractal_heap::heap_with_one_object(b"Hello, World!", Widths::EIGHT);
 
         // Same heap ID as `read_managed_object_from_direct_block`.
-        let hdr = FractalHeapHeader::parse(&file_data, 0, 8, 8).unwrap();
+        let hdr = FractalHeapHeader::parse_at(&file_data, 0, FORMAT_WIDTHS).unwrap();
         let dblock_header_size = 5 + 8 + (hdr.max_heap_size as usize).div_ceil(8);
         let payload = (dblock_header_size as u64) | (13u64 << hdr.max_heap_size);
         let mut id = vec![0u8; 7];
@@ -1287,11 +1286,10 @@ mod tests {
                     root_filter_mask: 0,
                     pipeline,
                 },
-                ..FractalHeapHeader::parse(
+                ..FractalHeapHeader::parse_at(
                     &fractal_heap::Header::new(0).build(Widths::EIGHT),
                     0,
-                    8,
-                    8,
+                    FORMAT_WIDTHS,
                 )
                 .unwrap()
             };
@@ -1346,7 +1344,7 @@ mod tests {
             .windows(4)
             .position(|w| w == b"FRHP")
             .expect("dense storage writes a fractal heap");
-        let heap = FractalHeapHeader::parse(&bytes, frhp, 8, 8).unwrap();
+        let heap = FractalHeapHeader::parse_at(&bytes, frhp, FORMAT_WIDTHS).unwrap();
 
         // A huge heap ID: type 1 in bits 4-5 of byte 0, then the object's id,
         // little-endian, across the rest of the ID. The writer's own encoding,
@@ -2215,10 +2213,10 @@ mod tests {
         fn new(direct: bool, filters: Option<HugeFilters>, base: u64) -> Self {
             let filtered = filters.is_some();
             let decoded = b"filtered huge object bytes".repeat(400);
-            let mut header = FractalHeapHeader::parse_bytes(
+            let mut header = FractalHeapHeader::parse_at(
                 &fractal_heap::Header::new(u64::MAX).build(Widths::EIGHT),
-                OffsetWidth::Eight,
-                LengthWidth::Eight,
+                0,
+                FORMAT_WIDTHS,
             )
             .unwrap();
             header.heap_id_length = if direct {
