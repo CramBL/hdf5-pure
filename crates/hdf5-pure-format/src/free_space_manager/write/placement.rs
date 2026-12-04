@@ -9,7 +9,7 @@ use super::manager::{self, FreeSpaceManager};
 use super::encode::FreeSpaceManagerEncoding;
 
 impl FreeSpaceManager {
-    /// Prepares each block to store the other block's address.
+    /// Checks the block addresses and section-list allocation for encoding.
     ///
     /// Pass the two addresses relative to the file's base address. A nonempty manager requires
     /// two defined addresses. For an empty manager, either address may be the undefined address
@@ -27,7 +27,7 @@ impl FreeSpaceManager {
     /// use hdf5_pure_core::StoredAddress;
     /// use hdf5_pure_format::__private::write;
     /// use hdf5_pure_format::__private::{
-    ///     FormatWidths, FreeSection, FreeSpaceManagerHeader, SECTION_CLASS_SIMPLE,
+    ///     Encode, FormatWidths, FreeSection, FreeSpaceManagerHeader, SECTION_CLASS_SIMPLE,
     ///     parse_section_info,
     /// };
     ///
@@ -40,12 +40,12 @@ impl FreeSpaceManager {
     /// let manager = plan.place(header_address, list_address, Some(allocation))?;
     ///
     /// let header = manager.header();
-    /// let mut header_bytes = vec![0; header.encoded_size()];
-    /// assert_eq!(header.write_into(&mut header_bytes)?, header_bytes.len());
+    /// let mut header_bytes = vec![0; header.encoded_len()];
+    /// assert_eq!(header.encode_into(&mut header_bytes)?, header_bytes.len());
     ///
     /// let list = manager.section_list();
-    /// let mut list_bytes = vec![0; list.encoded_size()];
-    /// assert_eq!(list.write_into(&mut list_bytes)?, list_bytes.len());
+    /// let mut list_bytes = vec![0; list.encoded_len()];
+    /// assert_eq!(list.encode_into(&mut list_bytes)?, list_bytes.len());
     /// assert_eq!(list_bytes.len() as u64, allocation);
     ///
     /// let header = FreeSpaceManagerHeader::parse(widths, &header_bytes)?;
@@ -105,7 +105,7 @@ impl FreeSpaceManager {
     }
 }
 
-/// The block addresses and section-list allocation checked for one prepared manager.
+/// The checked block addresses and section-list allocation for one [`FreeSpaceManager`].
 pub(super) struct Placement<'a> {
     plan: &'a FreeSpaceManager,
     header_address: StoredAddress,

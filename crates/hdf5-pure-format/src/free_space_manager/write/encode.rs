@@ -5,7 +5,6 @@ use crate::bytes::UnexpectedEof;
 use crate::checksum;
 use crate::codec::{Encode, Sealed};
 use crate::convert::Narrow;
-use crate::error::FormatError;
 use crate::free_space_manager::address_space::AddressSpaceBits;
 use crate::free_space_manager::file_header::{
     FILE_FSM_CLIENT_ID, FILE_FSM_EXPAND_PCT, FILE_FSM_SHRINK_PCT,
@@ -62,7 +61,10 @@ impl<'a> FreeSpaceManagerEncoding<'a> {
     }
 }
 
-/// A version 0 file free-space manager header prepared for encoding.
+/// A version 0 file free-space manager header (`FSHD`) with checked block placement.
+///
+/// Returned by [`FreeSpaceManagerEncoding::header`]. Implements [`Encode`] to write the header
+/// fields and trailing checksum.
 #[derive(Clone, Copy, Debug)]
 pub struct FreeSpaceManagerHeaderEncoding {
     widths: FormatWidths,
@@ -75,23 +77,6 @@ pub struct FreeSpaceManagerHeaderEncoding {
 }
 
 impl FreeSpaceManagerHeaderEncoding {
-    /// Returns the number of bytes needed for the header and its checksum.
-    pub fn encoded_size(&self) -> usize {
-        Encode::encoded_len(self)
-    }
-
-    /// Writes the header and its checksum to the beginning of `output`.
-    ///
-    /// Returns the number of bytes written. Leaves any trailing bytes unchanged.
-    ///
-    /// # Errors
-    ///
-    /// Returns [`FormatError::UnexpectedEof`] and leaves `output` unchanged if it is shorter
-    /// than [`Self::encoded_size`].
-    pub fn write_into(&self, output: &mut [u8]) -> Result<usize, FormatError> {
-        Ok(self.encode_into(output)?)
-    }
-
     fn write_body(&self, body: &mut [u8]) {
         let Self {
             widths: FormatWidths { offsets, lengths },
@@ -134,10 +119,19 @@ impl FreeSpaceManagerHeaderEncoding {
 impl Encode for FreeSpaceManagerHeaderEncoding {
     type Error = UnexpectedEof;
 
+    /// Returns the length of the header and its checksum in bytes.
     fn encoded_len(&self) -> usize {
         header::header_len(self.widths)
     }
 
+    /// Writes the header and its checksum at the start of `output`.
+    ///
+    /// Returns the number of bytes written and leaves any trailing bytes unchanged.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`UnexpectedEof`] and leaves `output` unchanged if `output` is shorter than
+    /// [`Self::encoded_len`].
     fn encode_into(&self, output: &mut [u8]) -> Result<usize, Self::Error> {
         write_checksummed(output, self.encoded_len(), |body| self.write_body(body))
     }
@@ -145,9 +139,11 @@ impl Encode for FreeSpaceManagerHeaderEncoding {
 
 impl Sealed for FreeSpaceManagerHeaderEncoding {}
 
-/// A version 0 file free-space section list prepared for encoding.
+/// A version 0 file free-space section list (`FSSE`) with checked block placement.
 ///
-/// Borrows the groups of sections from a [`FreeSpaceManager`].
+/// Returned by [`FreeSpaceManagerEncoding::section_list`]. Borrows the section groups from a
+/// [`FreeSpaceManager`] and implements [`Encode`] to write the section records, zero padding,
+/// and trailing checksum.
 #[derive(Clone, Copy, Debug)]
 pub struct FreeSpaceManagerSectionListEncoding<'a> {
     plan: &'a FreeSpaceManager,
@@ -156,23 +152,6 @@ pub struct FreeSpaceManagerSectionListEncoding<'a> {
 }
 
 impl FreeSpaceManagerSectionListEncoding<'_> {
-    /// Returns the number of bytes needed for the section list, padding, and checksum.
-    pub fn encoded_size(&self) -> usize {
-        Encode::encoded_len(self)
-    }
-
-    /// Writes the section list, padding, and checksum to the beginning of `output`.
-    ///
-    /// Returns the number of bytes written. Leaves any trailing bytes unchanged.
-    ///
-    /// # Errors
-    ///
-    /// Returns [`FormatError::UnexpectedEof`] and leaves `output` unchanged if it is shorter
-    /// than [`Self::encoded_size`].
-    pub fn write_into(&self, output: &mut [u8]) -> Result<usize, FormatError> {
-        Ok(self.encode_into(output)?)
-    }
-
     fn write_body(&self, body: &mut [u8]) {
         let Self {
             plan,
@@ -204,10 +183,19 @@ impl FreeSpaceManagerSectionListEncoding<'_> {
 impl Encode for FreeSpaceManagerSectionListEncoding<'_> {
     type Error = UnexpectedEof;
 
+    /// Returns the length of the section list, padding, and checksum in bytes.
     fn encoded_len(&self) -> usize {
         self.allocation_len
     }
 
+    /// Writes the section list, padding, and checksum at the start of `output`.
+    ///
+    /// Returns the number of bytes written and leaves any trailing bytes unchanged.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`UnexpectedEof`] and leaves `output` unchanged if `output` is shorter than
+    /// [`Self::encoded_len`].
     fn encode_into(&self, output: &mut [u8]) -> Result<usize, Self::Error> {
         write_checksummed(output, self.encoded_len(), |body| self.write_body(body))
     }

@@ -17,6 +17,7 @@ use core::borrow::Borrow;
 
 use hdf5_pure_core::__private::ByteLength;
 use hdf5_pure_core::__private::FileRange;
+use hdf5_pure_format::__private::Encode;
 use hdf5_pure_format::__private::FreeSection;
 use hdf5_pure_format::__private::FreeSpaceManagerHeader;
 use hdf5_pure_format::__private::FreeSpaceManagerHeaderEncoding;
@@ -250,7 +251,7 @@ pub(crate) struct ManagerBlock {
     kind: ManagerKind,
     header: Extent,
     section_list: Extent,
-    prepared: write::FreeSpaceManager,
+    manager: write::FreeSpaceManager,
 }
 
 impl ManagerBlock {
@@ -306,10 +307,10 @@ impl ManagerPlan {
                 kind,
                 header,
                 section_list,
-                prepared,
+                manager,
             } = block;
-            if header.len() != ByteLength::new(prepared.header_len().to_u64())
-                || section_list.len() < ByteLength::new(prepared.section_list_len().to_u64())
+            if header.len() != ByteLength::new(manager.header_len().to_u64())
+                || section_list.len() < ByteLength::new(manager.section_list_len().to_u64())
             {
                 return Err(FormatError::Internal(
                     "manager allocations differ from their measured lengths".into(),
@@ -334,8 +335,8 @@ impl ManagerPlan {
                         offset_size: widths.offsets.get(),
                     });
                 }
-                if blocks.iter().any(|manager| {
-                    manager.prepared.sections().any(|section| {
+                if blocks.iter().any(|block| {
+                    block.manager.sections().any(|section| {
                         extent.start().get() < section.addr.get().saturating_add(section.size)
                             && section.addr < extent.end()
                     })
@@ -463,10 +464,10 @@ impl ManagerPlan {
                 kind: _,
                 header,
                 section_list,
-                prepared,
+                manager,
             } = block;
             EncodedManager::new(
-                &prepared,
+                &manager,
                 header.start(),
                 section_list.start(),
                 Some(section_list.len().get()),
@@ -489,7 +490,7 @@ pub(crate) struct EncodedManager {
 }
 
 impl EncodedManager {
-    /// Serializes both blocks of a prepared manager at their stored addresses.
+    /// Serializes both blocks of `manager` at their stored addresses.
     ///
     /// Pass `None` for the shortest section list. Pass `Some` with the complete section-list length
     /// in bytes, including any padding and the checksum.
@@ -499,12 +500,12 @@ impl EncodedManager {
     /// Returns the placement errors of [`write::FreeSpaceManager::place`] or
     /// [`FormatError::AllocationFailed`] if the section-list buffer cannot be allocated.
     pub(crate) fn new(
-        prepared: &write::FreeSpaceManager,
+        manager: &write::FreeSpaceManager,
         header_address: StoredAddress,
         section_list_address: StoredAddress,
         section_list_allocation: Option<u64>,
     ) -> Result<Self, FormatError> {
-        let encoding = prepared.place(
+        let encoding = manager.place(
             header_address,
             section_list_address,
             section_list_allocation,
@@ -512,10 +513,10 @@ impl EncodedManager {
         let header = encoding.header();
         let section_list = encoding.section_list();
         let mut header_bytes = [0; FreeSpaceManagerHeaderEncoding::MAX_ENCODED_SIZE];
-        let header_len = header.write_into(&mut header_bytes)?;
+        let header_len = header.encode_into(&mut header_bytes)?;
         let mut section_list_bytes = Vec::new();
-        crate::bytes::resize_buffer(&mut section_list_bytes, section_list.encoded_size())?;
-        section_list.write_into(&mut section_list_bytes)?;
+        crate::bytes::resize_buffer(&mut section_list_bytes, section_list.encoded_len())?;
+        section_list.encode_into(&mut section_list_bytes)?;
         Ok(Self {
             header_address,
             section_list_address,
@@ -560,9 +561,10 @@ pub(crate) struct ManagerProjection {
 impl ManagerProjection {
     /// Projects admitted sections and measures their manager encodings at `widths`.
     ///
-    /// Retains checked section groups for placement and encoding. When preparation fails, keeps
-    /// the error and measures the section list from counts. The caller can use that measurement
-    /// to select a reservation that changes the available sections before the final projection.
+    /// Retains checked section groups for placement and encoding. If a manager's sections cannot
+    /// be encoded at `widths`, retains the error and measures the section list from counts. The
+    /// caller can use that measurement to select a reservation that changes the available sections
+    /// before the final projection.
     ///
     /// # Errors
     ///
@@ -693,7 +695,8 @@ impl ManagerProjection {
     /// list is too short, or allocations overlap each other or projected free sections, or
     /// [`FormatError::DefinedAddressIsUndefined`], [`FormatError::AddressTooLarge`], or
     /// [`FormatError::LengthTooLarge`] if an allocation cannot be encoded at the file's widths.
-    /// Returns a retained preparation error before calling `place` for the affected manager.
+    /// Returns a retained error from [`write::FreeSpaceManager::new`] before calling `place` for
+    /// the affected manager.
     pub(crate) fn place(
         self,
         mut place: impl FnMut([u64; 2]) -> Result<[Extent; 2], FormatError>,
@@ -720,8 +723,8 @@ impl ManagerProjection {
         let blocks = blocks
             .into_iter()
             .map(|block| {
-                let prepared = match block.encoding {
-                    ProjectedEncoding::Prepared(prepared) => prepared,
+                let manager = match block.encoding {
+                    ProjectedEncoding::Encodable(manager) => manager,
                     ProjectedEncoding::Unencodable { error, .. } => return Err(error),
                 };
                 let [header, section_list] = place(block.kind, block.lengths)?;
@@ -729,7 +732,7 @@ impl ManagerProjection {
                     kind: block.kind,
                     header,
                     section_list,
-                    prepared,
+                    manager,
                 })
             })
             .collect::<Result<Vec<_>, FormatError>>()?;
@@ -761,18 +764,19 @@ struct ProjectedManager {
 impl ProjectedManager {
     /// Measures one manager at `widths` and records its File Space Info slot.
     ///
-    /// Retains the result of section preparation. If preparation fails, measures the section-list
-    /// length from the section count and the number of distinct sizes.
+    /// Checks the sections with [`write::FreeSpaceManager::new`]. If that check fails, retains the
+    /// error and measures the section-list length from the section count and the number of
+    /// distinct sizes.
     ///
     /// # Errors
     ///
     /// Returns errors from [`SectionInfoCounts::new`] or [`SectionInfoCounts::encoded_len`] when
-    /// measuring a section list after a preparation failure.
+    /// measuring the section list of a manager that fails [`write::FreeSpaceManager::new`].
     fn new(manager: &ManagerSections, widths: FormatWidths) -> Result<Self, FormatError> {
         let kind = manager.kind();
         let (slot, class) = manager_wire(kind);
         let section_count = manager.sections().len().to_u64();
-        let prepared = write::FreeSpaceManager::new(
+        let checked_manager = write::FreeSpaceManager::new(
             widths,
             manager.sections().iter().map(|extent| FreeSection {
                 addr: extent.start(),
@@ -780,10 +784,10 @@ impl ProjectedManager {
             }),
             class,
         );
-        let (encoding, list_len) = match prepared {
-            Ok(prepared) => {
-                let length = prepared.section_list_len().to_u64();
-                (ProjectedEncoding::Prepared(prepared), length)
+        let (encoding, list_len) = match checked_manager {
+            Ok(manager) => {
+                let length = manager.section_list_len().to_u64();
+                (ProjectedEncoding::Encodable(manager), length)
             }
             Err(error) => {
                 // A reservation can consume part of a section before the final projection.
@@ -810,9 +814,9 @@ impl ProjectedManager {
     }
 }
 
-/// The result of preparing a manager, with size-group information for measurement.
+/// The encoding state of a projected manager, with size-group information for measurement.
 enum ProjectedEncoding {
-    Prepared(write::FreeSpaceManager),
+    Encodable(write::FreeSpaceManager),
     Unencodable {
         sizes: BTreeSet<u64>,
         error: FormatError,
@@ -827,7 +831,7 @@ impl ManagerSectionSizes<'_> {
     pub(crate) fn count(&self) -> u64 {
         match self.0 {
             None => 0,
-            Some(ProjectedEncoding::Prepared(prepared)) => prepared.distinct_size_count().to_u64(),
+            Some(ProjectedEncoding::Encodable(manager)) => manager.distinct_size_count().to_u64(),
             Some(ProjectedEncoding::Unencodable { sizes, .. }) => sizes.len().to_u64(),
         }
     }
@@ -836,7 +840,7 @@ impl ManagerSectionSizes<'_> {
     pub(crate) fn contains(&self, size: u64) -> bool {
         match self.0 {
             None => false,
-            Some(ProjectedEncoding::Prepared(prepared)) => prepared.contains_section_size(size),
+            Some(ProjectedEncoding::Encodable(manager)) => manager.contains_section_size(size),
             Some(ProjectedEncoding::Unencodable { sizes, .. }) => sizes.contains(&size),
         }
     }
@@ -1385,15 +1389,15 @@ mod tests {
         assert_eq!(plan.blocks[1].kind, ManagerKind::PagedSmallRaw);
         assert_eq!(plan.blocks[2].kind, ManagerKind::PagedLargeGeneric);
         assert_eq!(
-            plan.blocks[0].prepared.sections().collect::<Vec<_>>(),
+            plan.blocks[0].manager.sections().collect::<Vec<_>>(),
             [section(100, 200)]
         );
         assert_eq!(
-            plan.blocks[1].prepared.sections().collect::<Vec<_>>(),
+            plan.blocks[1].manager.sections().collect::<Vec<_>>(),
             [section(5000, 200)]
         );
         assert_eq!(
-            plan.blocks[2].prepared.sections().collect::<Vec<_>>(),
+            plan.blocks[2].manager.sections().collect::<Vec<_>>(),
             [section(8192, page_size.get())]
         );
         assert!(
