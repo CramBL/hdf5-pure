@@ -1,7 +1,8 @@
 use rstest::rstest;
 use test_util::object_header::Message;
 
-use crate::codec::{self, ExactError};
+use crate::bytes::UnexpectedEof;
+use crate::codec::{self, Encode, ExactError};
 use crate::object_header::{ObjectReferenceCountIssue, ObjectReferenceCountMessage};
 
 #[rstest]
@@ -10,7 +11,12 @@ use crate::object_header::{ObjectReferenceCountIssue, ObjectReferenceCountMessag
 #[case::ordinary(0x1234_5678, [0, 0x78, 0x56, 0x34, 0x12])]
 #[case::maximum(u32::MAX, [0, 0xFF, 0xFF, 0xFF, 0xFF])]
 fn count_message_framing_matches_known_bytes(#[case] count: u32, #[case] bytes: [u8; 5]) {
-    assert_eq!(ObjectReferenceCountMessage::new(count).encode(), bytes);
+    let message = ObjectReferenceCountMessage::new(count);
+    let mut encoded = [0xA5; 6];
+    assert_eq!(message.encoded_len(), bytes.len());
+    assert_eq!(message.encode_into(&mut encoded).unwrap(), bytes.len());
+    assert_eq!(&encoded[..5], &bytes);
+    assert_eq!(encoded[5], 0xA5);
     assert_eq!(Message::reference_count(count).data, bytes);
     assert_eq!(
         codec::decode_exact::<ObjectReferenceCountMessage>(&bytes, ())
@@ -18,6 +24,18 @@ fn count_message_framing_matches_known_bytes(#[case] count: u32, #[case] bytes: 
             .count(),
         count
     );
+}
+
+#[rstest]
+#[case::empty(0)]
+#[case::short(4)]
+fn count_message_encode_rejects_short_buffer(#[case] len: usize) {
+    let mut output = vec![0xA5; len];
+    assert_eq!(
+        ObjectReferenceCountMessage::new(7).encode_into(&mut output),
+        Err(UnexpectedEof::new(5, len))
+    );
+    assert_eq!(output, vec![0xA5; len]);
 }
 
 #[rstest]

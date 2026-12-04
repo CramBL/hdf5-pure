@@ -11,8 +11,10 @@ use test_util::widths::Widths;
 
 use super::super::ObjectReferenceCount;
 use super::super::ObjectReferenceCountField;
+use super::super::ObjectReferenceCountMessage;
 use super::super::ObjectReferenceCountUpdate;
 use super::super::ObjectReferenceCountUpdateError;
+use crate::codec::Encode;
 use crate::error::FormatError;
 
 #[rstest]
@@ -63,7 +65,18 @@ fn update_emits_only_the_count_and_its_matching_chunk_checksum(
             )
         );
     }
-    assert_eq!(apply(field, &current, &update), expected);
+    let applied = apply(field, &current, &update);
+    assert_eq!(applied, expected);
+    if field.flags().is_some() {
+        let mut expected_message = [0; 5];
+        assert_eq!(
+            ObjectReferenceCountMessage::new(count)
+                .encode_into(&mut expected_message)
+                .unwrap(),
+            5
+        );
+        assert_eq!(&applied[at - 1..at + 4], &expected_message);
+    }
 }
 
 #[rstest]

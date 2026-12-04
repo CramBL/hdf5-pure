@@ -86,7 +86,7 @@ impl ObjectHeaderWriter {
     ///
     /// # Examples
     ///
-    /// Writes a typed Group Info record and an already encoded Object Reference Count record.
+    /// Writes typed Group Info and Object Reference Count records.
     ///
     /// ```
     /// use hdf5_pure_format::__private::write::HeaderMessage;
@@ -98,13 +98,11 @@ impl ObjectHeaderWriter {
     ///
     /// let prefix = ObjectHeaderPrefix::PLAIN;
     /// let group_info = HeaderMessage::new(prefix.layout, MessageFlags::NONE, 0, GroupInfo::DEFAULT)?;
-    /// let count_body = ObjectReferenceCountMessage::new(2).encode();
-    /// let count = HeaderMessage::raw(
+    /// let count = HeaderMessage::new(
     ///     prefix.layout,
     ///     MessageFlags::FORBID_SHARING,
     ///     0,
-    ///     MessageType::OBJECT_REFERENCE_COUNT,
-    ///     &count_body,
+    ///     ObjectReferenceCountMessage::new(2),
     /// )?;
     /// let records = [Some(group_info.as_record()), None, Some(count.as_record())];
     /// let bytes = ObjectHeaderWriter::with_records(prefix, &records)?.serialize()?;
@@ -113,7 +111,7 @@ impl ObjectHeaderWriter {
     /// assert_eq!(header.messages[0].msg_type, MessageType::GROUP_INFO);
     /// assert_eq!(header.messages[0].data, [0, 0]);
     /// assert_eq!(header.messages[1].msg_type, MessageType::OBJECT_REFERENCE_COUNT);
-    /// assert_eq!(header.messages[1].data, count_body);
+    /// assert_eq!(header.messages[1].data, [0, 2, 0, 0, 0]);
     /// # Ok::<(), FormatError>(())
     /// ```
     pub fn with_records(

@@ -1,7 +1,7 @@
 use hdf5_pure_core::__private::FileRange;
 
 use crate::bytes::{ByteCursor, UnexpectedEof};
-use crate::codec::{DecodePrefix, Parsed, Sealed};
+use crate::codec::{DecodePrefix, Encode, Parsed, Sealed};
 use crate::convert::Narrow;
 use crate::error::FormatError;
 use crate::message_flags::MessageFlags;
@@ -72,7 +72,7 @@ impl ObjectReferenceCount {
             .allocation()
             .start()
             .checked_add(record.body_range().start.to_u64())?
-            .checked_add(MESSAGE_COUNT_OFFSET)?;
+            .checked_add(MESSAGE_COUNT_OFFSET.to_u64())?;
         let range = FileRange::new(start, COUNT_LENGTH.to_u64())?;
         chunk.records().subregion(range)?;
         Ok(Self::Version2(ObjectReferenceCountField {
@@ -94,17 +94,17 @@ impl ObjectReferenceCount {
 /// # Examples
 ///
 /// ```
-/// use hdf5_pure_format::__private::ObjectReferenceCountMessage;
+/// use hdf5_pure_format::__private::{Encode, ObjectReferenceCountMessage};
 ///
 /// let message = ObjectReferenceCountMessage::new(0x1234_5678);
-/// let bytes = message.encode();
+/// let mut bytes = [0; 5];
+/// assert_eq!(message.encode_into(&mut bytes).unwrap(), 5);
 /// assert_eq!(bytes, [0, 0x78, 0x56, 0x34, 0x12]);
 /// let mut padded = bytes.to_vec();
 /// padded.extend_from_slice(&[0xA5, 0x5A]);
 /// let (parsed, consumed) = ObjectReferenceCountMessage::parse_prefix(&padded).unwrap();
 /// assert_eq!(parsed, message);
-/// assert_eq!(consumed, bytes.len());
-/// assert_eq!(parsed.encode(), bytes);
+/// assert_eq!(consumed, message.encoded_len());
 /// ```
 ///
 /// [spec]: https://support.hdfgroup.org/documentation/hdf5/latest/_f_m_t4.html#subsubsec_fmt4_dataobject_hdr_msg_refcount
@@ -138,14 +138,35 @@ impl ObjectReferenceCountMessage {
         self.count
     }
 
-    /// Serializes the version byte and little-endian count into a five-byte body.
-    pub const fn encode(self) -> [u8; MESSAGE_LENGTH] {
-        let count = self.count.to_le_bytes();
-        [MESSAGE_VERSION, count[0], count[1], count[2], count[3]]
-    }
-
     /// The count assumed for a version 2 object header without a count message.
     pub const IMPLICIT_ONE: Self = Self::new(1);
+}
+
+impl Encode for ObjectReferenceCountMessage {
+    type Error = UnexpectedEof;
+
+    /// Returns the five-byte encoded length of a version 0 count message.
+    fn encoded_len(&self) -> usize {
+        MESSAGE_LENGTH
+    }
+
+    /// Writes the version byte and little-endian count at the start of `output`, returning 5.
+    ///
+    /// Preserves any bytes in `output` after the message.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`UnexpectedEof`] if `output` is shorter than five bytes, leaving `output`
+    /// unchanged.
+    fn encode_into(&self, output: &mut [u8]) -> Result<usize, UnexpectedEof> {
+        let available = output.len();
+        let destination = output
+            .get_mut(..MESSAGE_LENGTH)
+            .ok_or_else(|| UnexpectedEof::new(MESSAGE_LENGTH, available))?;
+        let [count_0, count_1, count_2, count_3] = self.count.to_le_bytes();
+        destination.copy_from_slice(&[MESSAGE_VERSION, count_0, count_1, count_2, count_3]);
+        Ok(MESSAGE_LENGTH)
+    }
 }
 
 impl DecodePrefix<'_> for ObjectReferenceCountMessage {
@@ -222,8 +243,8 @@ pub enum ObjectReferenceCountIssue {
 // "The Object Reference Count Message" of the format specification, version 4.0, defines a
 // version byte of 0 followed by an unsigned 32-bit reference count.
 const MESSAGE_VERSION: u8 = 0;
-const MESSAGE_LENGTH: usize = 5;
-const MESSAGE_COUNT_OFFSET: u64 = 1;
+pub(super) const MESSAGE_LENGTH: usize = 5;
+pub(super) const MESSAGE_COUNT_OFFSET: usize = 1;
 pub(super) const COUNT_LENGTH: usize = 4;
 
 #[cfg(test)]

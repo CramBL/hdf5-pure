@@ -2,6 +2,7 @@
 
 use core::ops::Range;
 
+use hdf5_pure_format::__private::Encode;
 use hdf5_pure_format::__private::ObjectReferenceCountIssue;
 use hdf5_pure_format::__private::ObjectReferenceCountMessage;
 use hdf5_pure_format::__private::write::HeaderMessage;
@@ -89,7 +90,7 @@ impl HeaderCount<'_> {
         if count == message.count() {
             return Ok(());
         }
-        let body = ObjectReferenceCountMessage::new(count).encode();
+        let replacement = ObjectReferenceCountMessage::new(count);
         match place {
             CountPlace::Missing(position) => {
                 if region.get(..position).is_none() {
@@ -98,27 +99,22 @@ impl HeaderCount<'_> {
                     )
                     .into());
                 }
-                let record = HeaderMessage::raw(
-                    region.layout(),
-                    MessageFlags::NONE,
-                    0,
-                    MessageType::OBJECT_REFERENCE_COUNT,
-                    &body,
-                )?
-                .to_bytes()?;
+                let record =
+                    HeaderMessage::new(region.layout(), MessageFlags::NONE, 0, replacement)?
+                        .to_bytes()?;
                 region.bytes.splice(position..position, record);
             }
             CountPlace::Record(range) => {
-                region
-                    .bytes
-                    .get_mut(range)
-                    .and_then(|record| record.get_mut(..body.len()))
-                    .ok_or_else(|| {
-                        FormatError::Internal(
-                            "an owned count field lies outside its record body".into(),
-                        )
-                    })?
-                    .copy_from_slice(&body);
+                let destination = region.bytes.get_mut(range).ok_or_else(|| {
+                    FormatError::Internal(
+                        "an owned count field lies outside its record body".into(),
+                    )
+                })?;
+                replacement.encode_into(destination).map_err(|_error| {
+                    FormatError::Internal(
+                        "an owned count field lies outside its record body".into(),
+                    )
+                })?;
             }
         }
         Ok(())
