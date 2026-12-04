@@ -20,7 +20,9 @@ use hdf5_pure_format::__private::BTreeV2Layout;
 use hdf5_pure_format::__private::BTreeV2Node;
 use hdf5_pure_format::__private::BTreeV2Plan;
 use hdf5_pure_format::__private::BTreeV2WriteDialect;
+use hdf5_pure_format::__private::DecodeFrame;
 use hdf5_pure_format::__private::DenseLinkPlan;
+use hdf5_pure_format::__private::FormatWidths;
 use hdf5_pure_format::__private::FractalHeapBlock;
 use hdf5_pure_format::__private::FractalHeapBlockLayout;
 use hdf5_pure_format::__private::FractalHeapHeader;
@@ -373,13 +375,11 @@ fn libhdf5_reads_independently_placed_btree_nodes(
         .unwrap()
         .into_value();
     let at = usize::try_from(info.btree_name_index_address().unwrap().get() + userblock).unwrap();
-    let header = BTreeV2Header::parse(
-        &bytes,
-        at,
-        superblock.offset_size.get(),
-        superblock.length_size.get(),
-    )
-    .unwrap();
+    let widths = FormatWidths {
+        offsets: superblock.offset_size,
+        lengths: superblock.length_size,
+    };
+    let header = BTreeV2Header::parse_at(&bytes, at, widths).unwrap();
     let layout = BTreeV2Layout::new(&header, superblock.offset_size).unwrap();
     let records = ordered_btree_records(
         &bytes[usize::try_from(userblock).unwrap()..],
@@ -401,13 +401,7 @@ fn libhdf5_reads_independently_placed_btree_nodes(
         .collect();
     let placement = plan.place(&addresses).unwrap();
     let emitted_header = placement.serialize_header(superblock.length_size).unwrap();
-    let rebuilt = BTreeV2Header::parse(
-        &emitted_header,
-        0,
-        superblock.offset_size.get(),
-        superblock.length_size.get(),
-    )
-    .unwrap();
+    let rebuilt = BTreeV2Header::decode_frame(&emitted_header, widths).unwrap();
     assert_eq!(
         rebuilt.depth,
         match count {
@@ -618,11 +612,10 @@ fn dense_links(
             }
         }
     }
-    let index = BTreeV2Header::parse(
+    let index = BTreeV2Header::parse_at(
         bytes,
         usize::try_from(info.btree_name_index_address().unwrap().get()).unwrap(),
-        offsets.get(),
-        lengths.get(),
+        FormatWidths { offsets, lengths },
     )
     .unwrap();
     assert_eq!(index.depth, 0);

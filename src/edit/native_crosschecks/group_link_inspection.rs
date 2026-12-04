@@ -314,11 +314,10 @@ fn libhdf5_groups_retain_links_policy_and_thresholds(
     assert_eq!(thresholds.min_dense(), 4);
     if form.0 == "dense" {
         let bytes = std::fs::read(&path).unwrap();
-        let header = BTreeV2Header::parse(
+        let header = BTreeV2Header::parse_at(
             &bytes,
             512 + usize::try_from(metadata.btree_name_index_address().unwrap().get()).unwrap(),
-            8,
-            8,
+            crate::file_writer::WIDTHS,
         )
         .unwrap();
         assert!(header.depth >= 2, "{header:?}");

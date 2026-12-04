@@ -210,7 +210,7 @@ pub fn assert_storage(file: &File, image: &[u8], fixture: Fixture, byte_order: D
     );
     assert_eq!(heap.huge_objects_count, 0);
     assert_eq!(heap.tiny_objects_count, 0);
-    let header = BTreeV2Header::parse_with_widths(
+    let header = BTreeV2Header::parse_at(
         image,
         usize::try_from(info.btree_name_index_address().unwrap().get()).unwrap(),
         widths,

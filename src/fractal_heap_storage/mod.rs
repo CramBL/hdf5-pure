@@ -482,11 +482,8 @@ fn collect_huge_storage(
         }
         return Ok(());
     }
-    let header = BTreeV2Header::parse_from_source_with_widths(
-        &StoredMetadata(source),
-        tree_address.get(),
-        widths,
-    )?;
+    let header =
+        BTreeV2Header::parse_from_source(&StoredMetadata(source), tree_address.get(), widths)?;
     let decoder = HugeObjectRecordContext::new(heap, widths)?
         .resolve(&header)
         .map_err(|_error| FractalHeapStorageError::InvalidStorage)?;

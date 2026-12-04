@@ -91,11 +91,13 @@ fn heap_blocks_indexes_and_statistics_conform_to_the_parser(
         image.info.btree_name_index_address().unwrap(),
         image.info.creation_order_index().defined_address().unwrap(),
     ] {
-        let header = BTreeV2Header::parse(
+        let header = BTreeV2Header::parse_at(
             &image.bytes,
             usize::try_from(address.get() - base.get()).unwrap(),
-            8,
-            8,
+            FormatWidths {
+                offsets: OffsetWidth::Eight,
+                lengths: LengthWidth::Eight,
+            },
         )
         .unwrap();
         assert!(header.depth >= minimum_depth);
@@ -552,11 +554,10 @@ fn records(
     offsets: OffsetWidth,
     lengths: LengthWidth,
 ) -> Vec<Vec<u8>> {
-    let header = BTreeV2Header::parse(
+    let header = BTreeV2Header::parse_at(
         bytes,
         usize::try_from(address.get() - base.get()).unwrap(),
-        offsets.get(),
-        lengths.get(),
+        FormatWidths { offsets, lengths },
     )
     .unwrap();
     let layout = BTreeV2Layout::new(&header, offsets).unwrap();

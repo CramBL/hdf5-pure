@@ -70,11 +70,8 @@ pub fn read_index_records_from_source(
             )
         }
         SohmIndexKind::BTree => {
-            let header = BTreeV2Header::parse_from_source_with_widths(
-                &StoredMetadata(source),
-                address.get(),
-                widths,
-            )?;
+            let header =
+                BTreeV2Header::parse_from_source(&StoredMetadata(source), address.get(), widths)?;
             SohmBTreeIndex::new(header, widths.offsets)?.read_records(source)
         }
     }

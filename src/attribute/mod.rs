@@ -364,7 +364,7 @@ fn extract_dense_attributes(
             expected: 1,
             available: 0,
         })?;
-    let btree_hdr = BTreeV2Header::parse_with_widths(
+    let btree_hdr = BTreeV2Header::parse_at(
         source.metadata_frame().bytes(),
         btree_addr.get().to_usize()?,
         widths,
@@ -488,11 +488,8 @@ pub(crate) fn visit_dense_attribute_messages_from_source(
             expected: 1,
             available: 0,
         })?;
-    let btree_hdr = BTreeV2Header::parse_from_source_with_widths(
-        &StoredMetadata(source),
-        btree_addr.get(),
-        widths,
-    )?;
+    let btree_hdr =
+        BTreeV2Header::parse_from_source(&StoredMetadata(source), btree_addr.get(), widths)?;
     if btree_hdr.tree_type != BTREE_V2_ATTRIBUTE_NAME {
         return Err(FormatError::InvalidBTreeNodeType(btree_hdr.tree_type));
     }

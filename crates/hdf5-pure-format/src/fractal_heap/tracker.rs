@@ -251,14 +251,14 @@ impl FractalHeapHugeObjectLayout {
     ///
     /// Returns [`FormatError::InsufficientRegion`] if `region` does not contain
     /// [`tracker_range`](Self::tracker_range), the header errors of
-    /// [`BTreeV2Header::parse_with_widths`] for malformed header bytes, or
+    /// [`BTreeV2Header::parse_at`] for malformed header bytes, or
     /// [`FormatError::UnexpectedHugeObjectBTree`] if the record type or size differs from the
     /// heap's required encoding.
     pub fn parse_tracker(
         &self,
         region: FileRegion<'_>,
     ) -> Result<FractalHeapHugeObjectTracker, FormatError> {
-        let header = BTreeV2Header::parse_with_widths(
+        let header = BTreeV2Header::parse_at(
             region.subregion(self.tracker_range())?.bytes(),
             0,
             self.context.widths,
