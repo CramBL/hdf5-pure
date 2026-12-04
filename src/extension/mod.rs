@@ -299,10 +299,10 @@ impl SharedTableSummary {
     /// Records the first Shared Message Table decoding outcome.
     fn observe(&mut self, widths: FormatWidths, kind: MessageType, body: BorrowedBody<'_>) {
         if kind == MessageType::SHARED_MESSAGE_TABLE && self.first.is_none() {
-            self.first = Some(SharedMessageTableMessage::parse_with_offset_width(
-                body.bytes(),
-                widths.offsets,
-            ));
+            self.first = Some(
+                body.decode::<SharedMessageTableMessage>(widths.offsets)
+                    .map(TypedBody::into_value),
+            );
         }
     }
 }

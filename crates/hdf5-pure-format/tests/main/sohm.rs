@@ -307,16 +307,12 @@ fn table_read_from_source_validates_index_count_before_reading() {
             index_count: invalid_count,
         };
         assert_eq!(
-            SohmTable::read_from_source_with_offset_width(
-                &UnreachableSource,
-                &message,
-                OffsetWidth::Eight,
-            )
-            .unwrap_err(),
+            SohmTable::read_from_source(&UnreachableSource, &message, OffsetWidth::Eight)
+                .unwrap_err(),
             FormatError::InvalidSohmIndexCount(invalid_count),
         );
         assert_eq!(
-            SohmTable::read_with_offset_width(&[], &message, OffsetWidth::Eight).unwrap_err(),
+            SohmTable::read(&[], &message, OffsetWidth::Eight).unwrap_err(),
             FormatError::InvalidSohmIndexCount(invalid_count),
         );
     }

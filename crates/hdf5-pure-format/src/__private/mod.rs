@@ -404,7 +404,6 @@ pub use crate::sohm::SohmLocation;
 pub use crate::sohm::SohmRecord;
 pub use crate::sohm::SohmTable;
 pub use crate::sohm::SohmTableContext;
-pub use crate::sohm::parse_sohm_list_with_offset_width;
 pub use crate::sohm::sohm_list_len;
 pub use crate::superblock::ModernSuperblockLayout;
 pub use crate::superblock::SuperblockCandidate;

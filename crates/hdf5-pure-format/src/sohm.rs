@@ -100,34 +100,6 @@ impl SharedMessageTableMessage {
     pub const fn encoded_len(offset_width: OffsetWidth) -> usize {
         1 + offset_width.get() as usize + 1
     }
-
-    /// Parses the body of a Shared Message Table message.
-    ///
-    /// `offset_size` is the superblock's "Size of Offsets" byte.
-    ///
-    /// # Errors
-    ///
-    /// Returns [`FormatError::InvalidSohmTableVersion`] if the version is not 0,
-    /// [`FormatError::UnexpectedEof`] if the body ends before the number of indexes,
-    /// [`FormatError::InvalidOffsetSize`] if `offset_size` is not 2, 4, or 8, and
-    /// [`FormatError::InvalidSohmIndexCount`] if the number of indexes is 0 or above 8.
-    pub fn parse(data: &[u8], offset_size: u8) -> Result<Self, FormatError> {
-        Self::parse_with_offset_width(data, OffsetWidth::try_from(offset_size)?)
-    }
-
-    /// Parses the body of a Shared Message Table message using a validated address width.
-    ///
-    /// # Errors
-    ///
-    /// Returns [`FormatError::InvalidSohmTableVersion`] if the version is not 0,
-    /// [`FormatError::UnexpectedEof`] if the body ends before the number of indexes, and
-    /// [`FormatError::InvalidSohmIndexCount`] if the number of indexes is 0 or above 8.
-    pub fn parse_with_offset_width(
-        data: &[u8],
-        offset_width: OffsetWidth,
-    ) -> Result<Self, FormatError> {
-        Ok(Self::decode_prefix(data, offset_width)?.into_value())
-    }
 }
 
 impl DecodePrefix<'_> for SharedMessageTableMessage {
@@ -241,8 +213,8 @@ impl SohmIndexHeader {
 
 /// The master table of the shared message indexes of a file, signature `SMTB`.
 ///
-/// [`parse`](Self::parse) reads the fields in the order of `H5SM__cache_table_deserialize` in
-/// `H5SMcache.c` (HDF5 2.2.0). The table is defined in "Shared Object Header Message Table" of the
+/// [`DecodePrefix::decode_prefix`] reads the fields in the order of `H5SM__cache_table_deserialize`
+/// in `H5SMcache.c` (HDF5 2.2.0). The table is defined in "Shared Object Header Message Table" of the
 /// [format specification, version 4.0][spec].
 ///
 /// [spec]: https://support.hdfgroup.org/documentation/hdf5/latest/_f_m_t4.html#subsec_fmt4_infra_sohm
@@ -253,63 +225,17 @@ pub struct SohmTable {
 }
 
 impl SohmTable {
-    /// Parses the master table at the start of `image`.
+    /// Reads the master table at `message.table_address` from `file_data`.
     ///
-    /// `index_count` is the [`index_count`](SharedMessageTableMessage::index_count) of the Shared
-    /// Message Table message. `offset_size` is the superblock's "Size of Offsets" byte. With the
-    /// `checksum` feature, `parse` also verifies the table's checksum.
+    /// `file_data` starts at the file's base address.
     ///
     /// # Errors
     ///
-    /// Returns [`FormatError::InvalidSohmIndexCount`] if `index_count` is 0 or above 8,
-    /// [`FormatError::UnexpectedEof`] if `image` is shorter than the table,
-    /// [`FormatError::InvalidSohmTableSignature`] if the table does not begin with `SMTB`,
-    /// [`FormatError::InvalidSohmTableVersion`] if the version of an index is not 0,
-    /// [`FormatError::InvalidSohmIndexKind`] if its index type is not 0 or 1,
-    /// [`FormatError::InvalidOffsetSize`] if `offset_size` is not 2, 4, or 8, and, with the
-    /// `checksum` feature, [`FormatError::ChecksumMismatch`] if the stored checksum differs from
-    /// the computed one.
-    pub fn parse(image: &[u8], index_count: u8, offset_size: u8) -> Result<Self, FormatError> {
-        Self::parse_with_offset_width(image, index_count, OffsetWidth::try_from(offset_size)?)
-    }
-
-    /// Parses the master table using a validated address width.
-    ///
-    /// # Errors
-    ///
-    /// Returns the structural and checksum errors of [`Self::parse`].
-    pub fn parse_with_offset_width(
-        image: &[u8],
-        index_count: u8,
-        offset_width: OffsetWidth,
-    ) -> Result<Self, FormatError> {
-        let context = SohmTableContext::new(index_count, offset_width)?;
-        Ok(Self::decode_prefix(image, context)?.into_value())
-    }
-
-    /// Parses the master table at the address `message` holds, in `file_data`.
-    ///
-    /// `file_data` holds the file from its base address on.
-    ///
-    /// # Errors
-    ///
-    /// Returns the errors [`parse`](Self::parse) returns, and
-    /// [`FormatError::ValueTooLargeForPlatform`] if the address exceeds `usize::MAX`.
+    /// Returns [`FormatError::InvalidSohmIndexCount`] if `message.index_count` is 0 or above 8,
+    /// [`FormatError::ValueTooLargeForPlatform`] if `message.table_address` exceeds `usize::MAX`,
+    /// [`FormatError::UnexpectedEof`] if `file_data` ends before the table, and the errors of
+    /// [`Self::decode_frame`].
     pub fn read(
-        file_data: &[u8],
-        message: &SharedMessageTableMessage,
-        offset_size: u8,
-    ) -> Result<Self, FormatError> {
-        Self::read_with_offset_width(file_data, message, OffsetWidth::try_from(offset_size)?)
-    }
-
-    /// Parses the master table at `message` using a validated address width.
-    ///
-    /// # Errors
-    ///
-    /// Returns the errors [`Self::parse_with_offset_width`] returns, and
-    /// [`FormatError::ValueTooLargeForPlatform`] if the address exceeds `usize::MAX`.
-    pub fn read_with_offset_width(
         file_data: &[u8],
         message: &SharedMessageTableMessage,
         offset_width: OffsetWidth,
@@ -328,31 +254,16 @@ impl SohmTable {
         Self::decode_frame(frame, context)
     }
 
-    /// Parses the master table at the address `message` holds, in `source`.
+    /// Reads the master table at `message.table_address` from `source`.
+    ///
+    /// Validates `message.index_count` through [`SohmTableContext::new`] before reading from
+    /// `source`.
     ///
     /// # Errors
     ///
-    /// Returns the errors [`parse`](Self::parse) returns, and the error `source` returns if a read
-    /// fails.
+    /// Returns [`FormatError::InvalidSohmIndexCount`] if `message.index_count` is 0 or above 8,
+    /// any error from [`MetadataSource::read_metadata`], and the errors of [`Self::decode_frame`].
     pub fn read_from_source(
-        source: &(impl MetadataSource + ?Sized),
-        message: &SharedMessageTableMessage,
-        offset_size: u8,
-    ) -> Result<Self, FormatError> {
-        Self::read_from_source_with_offset_width(
-            source,
-            message,
-            OffsetWidth::try_from(offset_size)?,
-        )
-    }
-
-    /// Parses the master table from `source` using a validated address width.
-    ///
-    /// # Errors
-    ///
-    /// Returns the errors [`Self::parse_with_offset_width`] returns, and the error `source`
-    /// returns if a read fails.
-    pub fn read_from_source_with_offset_width(
         source: &(impl MetadataSource + ?Sized),
         message: &SharedMessageTableMessage,
         offset_width: OffsetWidth,
@@ -562,36 +473,6 @@ impl SohmRecord {
         };
         RECORD_PREFIX_LEN + location_len
     }
-
-    /// Parses the record at the start of `data`.
-    ///
-    /// `offset_size` is the superblock's "Size of Offsets" byte. See
-    /// [`Self::parse_with_offset_width`] for the record framing.
-    ///
-    /// # Errors
-    ///
-    /// Returns [`FormatError::InvalidOffsetSize`] if `offset_size` is not 2, 4, or 8. Propagates
-    /// the record errors of [`Self::parse_with_offset_width`].
-    pub fn parse(data: &[u8], offset_size: u8) -> Result<Self, FormatError> {
-        Self::parse_with_offset_width(data, OffsetWidth::try_from(offset_size)?)
-    }
-
-    /// Parses a shared-message index record using a validated address width.
-    ///
-    /// Acquires [`Self::encoded_len`] bytes before reading the location byte. Ignores any padding
-    /// after an object-header address and any bytes after the record.
-    ///
-    /// # Errors
-    ///
-    /// Returns [`FormatError::UnexpectedEof`] if `data` is shorter than a complete record, or
-    /// [`FormatError::InvalidSohmRecordLocation`] if a complete record has a location byte other
-    /// than 0 or 1.
-    pub fn parse_with_offset_width(
-        data: &[u8],
-        offset_width: OffsetWidth,
-    ) -> Result<Self, FormatError> {
-        Ok(Self::decode_prefix(data, offset_width)?.into_value())
-    }
 }
 
 impl DecodePrefix<'_> for SohmRecord {
@@ -765,54 +646,6 @@ impl SohmListContext {
     }
 }
 
-/// Parses the list index at the start of `image`: the signature, `message_count` records, and the
-/// checksum after them.
-///
-/// A file allocates a list for [`list_max`](SohmIndexHeader::list_max) records, and the checksum
-/// follows the records in use, so the function finds the end of the list from `message_count`.
-/// `offset_size` is the superblock's "Size of Offsets" byte. With the `checksum` feature, the
-/// function also verifies the list's checksum. The list is defined in "Shared Object Header
-/// Message Table" of the [format specification, version 4.0][spec].
-///
-/// # Errors
-///
-/// Returns [`FormatError::UnexpectedEof`] if `image` is shorter than the list,
-/// [`FormatError::InvalidSohmListSignature`] if the list does not begin with `SMLI`, the errors
-/// [`SohmRecord::parse`] returns for a record, and, with the `checksum` feature,
-/// [`FormatError::ChecksumMismatch`] if the stored checksum differs from the computed one.
-///
-/// [spec]: https://support.hdfgroup.org/documentation/hdf5/latest/_f_m_t4.html#subsec_fmt4_infra_sohm
-#[cfg(test)]
-pub(crate) fn parse_sohm_list(
-    image: &[u8],
-    message_count: u16,
-    offset_size: u8,
-) -> Result<Vec<SohmRecord>, FormatError> {
-    parse_sohm_list_with_offset_width(image, message_count, OffsetWidth::try_from(offset_size)?)
-}
-
-/// Parses a shared-message list index using a validated address width.
-///
-/// Acquires the signature, `message_count` fixed-size records, and the checksum. When checksum
-/// verification is enabled, checks the checksum before decoding any record.
-///
-/// # Errors
-///
-/// Returns [`FormatError::UnexpectedEof`] if `image` is shorter than the list, or
-/// [`FormatError::InvalidSohmListSignature`] if the list does not begin with `SMLI`. With the
-/// `checksum` feature, returns [`FormatError::ChecksumMismatch`] if the stored checksum differs
-/// from the computed one. Propagates the record errors of [`SohmRecord::parse_with_offset_width`].
-pub fn parse_sohm_list_with_offset_width(
-    image: &[u8],
-    message_count: u16,
-    offset_width: OffsetWidth,
-) -> Result<Vec<SohmRecord>, FormatError> {
-    let context = SohmListContext::new(message_count, offset_width);
-    Ok(SohmList::decode_prefix(image, context)?
-        .into_value()
-        .records)
-}
-
 /// Returns the size in bytes of a list index of `message_count` records using a validated address
 /// width, its signature and checksum included.
 pub const fn sohm_list_len(message_count: u16, offset_width: OffsetWidth) -> usize {
@@ -880,7 +713,7 @@ mod tests {
         data.extend_from_slice(&0x400u64.to_le_bytes());
         data.push(3);
 
-        let message = SharedMessageTableMessage::parse(&data, 8).unwrap();
+        let message = SharedMessageTableMessage::decode_frame(&data, OffsetWidth::Eight).unwrap();
         assert_eq!(message.table_address, StoredAddress::new(0x400));
         assert_eq!(message.index_count, 3);
     }
@@ -892,7 +725,7 @@ mod tests {
         data.push(0);
 
         assert_eq!(
-            SharedMessageTableMessage::parse(&data, 8).unwrap_err(),
+            SharedMessageTableMessage::decode_frame(&data, OffsetWidth::Eight).unwrap_err(),
             FormatError::InvalidSohmIndexCount(0)
         );
     }
@@ -904,7 +737,7 @@ mod tests {
         data.push(MAX_INDEXES + 1);
 
         assert_eq!(
-            SharedMessageTableMessage::parse(&data, 8).unwrap_err(),
+            SharedMessageTableMessage::decode_frame(&data, OffsetWidth::Eight).unwrap_err(),
             FormatError::InvalidSohmIndexCount(MAX_INDEXES + 1)
         );
     }
@@ -916,7 +749,7 @@ mod tests {
         data.push(1);
 
         assert_eq!(
-            SharedMessageTableMessage::parse(&data, 8).unwrap_err(),
+            SharedMessageTableMessage::decode_frame(&data, OffsetWidth::Eight).unwrap_err(),
             FormatError::InvalidSohmTableVersion(1)
         );
     }
@@ -924,7 +757,9 @@ mod tests {
     #[test]
     fn an_index_header_round_trips_through_its_image() {
         let index = sample_index();
-        let table = SohmTable::parse(&table_image(core::slice::from_ref(&index)), 1, 8).unwrap();
+        let context = SohmTableContext::new(1, OffsetWidth::Eight).unwrap();
+        let table =
+            SohmTable::decode_frame(&table_image(core::slice::from_ref(&index)), context).unwrap();
         assert_eq!(table.indexes, vec![index]);
     }
 
@@ -935,11 +770,12 @@ mod tests {
         let mut index = sample_index();
         index.kind = SohmIndexKind::BTree;
         let image = table_image(&[index]);
+        let context = SohmTableContext::new(1, OffsetWidth::Eight).unwrap();
 
         assert_eq!(image[4], SOHM_VERSION);
         assert_eq!(image[5], 1);
         assert_eq!(
-            SohmTable::parse(&image, 1, 8).unwrap().indexes[0].kind,
+            SohmTable::decode_frame(&image, context).unwrap().indexes[0].kind,
             SohmIndexKind::BTree
         );
     }
@@ -949,7 +785,8 @@ mod tests {
         let mut index = sample_index();
         index.index_address = None;
         index.heap_address = None;
-        let table = SohmTable::parse(&table_image(&[index]), 1, 8).unwrap();
+        let context = SohmTableContext::new(1, OffsetWidth::Eight).unwrap();
+        let table = SohmTable::decode_frame(&table_image(&[index]), context).unwrap();
         assert_eq!(table.indexes[0].index_address, None);
         assert_eq!(table.indexes[0].heap_address, None);
     }
@@ -958,8 +795,9 @@ mod tests {
     fn a_table_with_a_bad_signature_is_an_invalid_signature() {
         let mut image = table_image(&[sample_index()]);
         image[0] = b'X';
+        let context = SohmTableContext::new(1, OffsetWidth::Eight).unwrap();
         assert_eq!(
-            SohmTable::parse(&image, 1, 8).unwrap_err(),
+            SohmTable::decode_frame(&image, context).unwrap_err(),
             FormatError::InvalidSohmTableSignature
         );
     }
@@ -971,8 +809,9 @@ mod tests {
         // Flip a bit in the list maximum, which no other field repeats.
         image[12] ^= 0x01;
         let (body, stored) = image.split_last_chunk::<CHECKSUM>().unwrap();
+        let context = SohmTableContext::new(1, OffsetWidth::Eight).unwrap();
         assert_eq!(
-            SohmTable::parse(&image, 1, 8).unwrap_err(),
+            SohmTable::decode_frame(&image, context).unwrap_err(),
             FormatError::ChecksumMismatch {
                 expected: u32::from_le_bytes(*stored),
                 computed: test_util::checksum::lookup3(body),
@@ -985,8 +824,9 @@ mod tests {
         let mut image = table_image(&[sample_index()]);
         image[5] = 2;
         reseal(&mut image);
+        let context = SohmTableContext::new(1, OffsetWidth::Eight).unwrap();
         assert_eq!(
-            SohmTable::parse(&image, 1, 8).unwrap_err(),
+            SohmTable::decode_frame(&image, context).unwrap_err(),
             FormatError::InvalidSohmIndexKind(2)
         );
     }
@@ -994,8 +834,9 @@ mod tests {
     #[test]
     fn a_table_shorter_than_its_index_count_is_an_unexpected_eof() {
         let image = table_image(&[sample_index()]);
+        let context = SohmTableContext::new(2, OffsetWidth::Eight).unwrap();
         assert_eq!(
-            SohmTable::parse(&image, 2, 8).unwrap_err(),
+            SohmTable::decode_frame(&image, context).unwrap_err(),
             FormatError::UnexpectedEof {
                 expected: 68,
                 available: 38
@@ -1051,24 +892,24 @@ mod tests {
     }
 
     #[rstest]
-    #[case::two(Widths { offset: 2, length: 8 })]
-    #[case::four(Widths { offset: 4, length: 8 })]
-    #[case::eight(Widths::EIGHT)]
+    #[case::two(OffsetWidth::Two)]
+    #[case::four(OffsetWidth::Four)]
+    #[case::eight(OffsetWidth::Eight)]
     fn record_parser_requires_the_complete_stride_before_reading_the_location(
-        #[case] widths: Widths,
+        #[case] offset_width: OffsetWidth,
     ) {
+        let widths = Widths::new(usize::from(offset_width.get()), 8);
         let heap_record = sohm::heap_record(7, 3, [1; FHEAP_ID_LEN], widths);
         let message_type = u8::try_from(MessageType::ATTRIBUTE.to_u16()).unwrap();
         let object_header_record = sohm::object_header_record(8, message_type, 2, 64, widths);
         let mut invalid_location = heap_record.clone();
         invalid_location[0] = 9;
-        let offset_size = u8::try_from(widths.offset).unwrap();
         let expected = usize::from(sohm::RECORD_SIZE);
         for record in [heap_record, object_header_record, invalid_location] {
             assert_eq!(record.len(), expected);
             for available in 0..record.len() {
                 assert_eq!(
-                    SohmRecord::parse(&record[..available], offset_size),
+                    SohmRecord::decode_frame(&record[..available], offset_width),
                     Err(FormatError::UnexpectedEof {
                         expected,
                         available
@@ -1081,8 +922,11 @@ mod tests {
     #[test]
     fn a_heap_record_parses_to_its_reference_count_and_heap_id() {
         let id = [1, 2, 3, 4, 5, 6, 7, 8];
-        let record =
-            SohmRecord::parse(&sohm::heap_record(0xDEAD_BEEF, 3, id, Widths::EIGHT), 8).unwrap();
+        let record = SohmRecord::decode_frame(
+            &sohm::heap_record(0xDEAD_BEEF, 3, id, Widths::EIGHT),
+            OffsetWidth::Eight,
+        )
+        .unwrap();
         assert_eq!(record.hash, 0xDEADBEEF);
         assert_eq!(
             record.location,
@@ -1104,7 +948,7 @@ mod tests {
         data.extend_from_slice(&4u16.to_le_bytes());
         data.extend_from_slice(&0x2000u64.to_le_bytes());
 
-        let record = SohmRecord::parse(&data, 8).unwrap();
+        let record = SohmRecord::decode_frame(&data, OffsetWidth::Eight).unwrap();
         assert_eq!(record.hash, 7);
         assert_eq!(
             record.location,
@@ -1121,7 +965,7 @@ mod tests {
         let mut data = vec![9u8];
         data.extend_from_slice(&[0u8; 16]);
         assert_eq!(
-            SohmRecord::parse(&data, 8).unwrap_err(),
+            SohmRecord::decode_frame(&data, OffsetWidth::Eight).unwrap_err(),
             FormatError::InvalidSohmRecordLocation(9)
         );
     }
@@ -1132,7 +976,8 @@ mod tests {
         let second = sohm::heap_record(0xDEAD_BEEF, 2, [2, 0, 0, 0, 0, 0, 0, 0], Widths::EIGHT);
         let image = sohm::list(&[first, second]);
 
-        let records = parse_sohm_list(&image, 2, 8).unwrap();
+        let context = SohmListContext::new(2, OffsetWidth::Eight);
+        let records = SohmList::decode_frame(&image, context).unwrap().records;
         assert_eq!(sohm_list_len(2, OffsetWidth::Eight), image.len());
         assert_eq!(records.len(), 2);
         assert_eq!(
@@ -1153,15 +998,19 @@ mod tests {
         // The unused end of the block, zeroed.
         image.extend_from_slice(&vec![0u8; 4 * SohmRecord::encoded_len(OffsetWidth::Eight)]);
 
-        assert_eq!(parse_sohm_list(&image, 1, 8).unwrap().len(), 1);
+        let context = SohmListContext::new(1, OffsetWidth::Eight);
+        let parsed = SohmList::decode_prefix(&image, context).unwrap();
+        assert_eq!(parsed.consumed(), context.encoded_len());
+        assert_eq!(parsed.into_value().records.len(), 1);
     }
 
     #[test]
     fn a_list_with_a_bad_signature_is_an_invalid_signature() {
         let mut image = sohm::list(&[sohm::heap_record(0xDEAD_BEEF, 1, [0; 8], Widths::EIGHT)]);
         image[0] = b'X';
+        let context = SohmListContext::new(1, OffsetWidth::Eight);
         assert_eq!(
-            parse_sohm_list(&image, 1, 8).unwrap_err(),
+            SohmList::decode_frame(&image, context).unwrap_err(),
             FormatError::InvalidSohmListSignature
         );
     }
@@ -1172,8 +1021,9 @@ mod tests {
         let mut image = sohm::list(&[sohm::heap_record(0xDEAD_BEEF, 1, [0; 8], Widths::EIGHT)]);
         image[6] ^= 0x01;
         let (body, stored) = image.split_last_chunk::<CHECKSUM>().unwrap();
+        let context = SohmListContext::new(1, OffsetWidth::Eight);
         assert_eq!(
-            parse_sohm_list(&image, 1, 8).unwrap_err(),
+            SohmList::decode_frame(&image, context).unwrap_err(),
             FormatError::ChecksumMismatch {
                 expected: u32::from_le_bytes(*stored),
                 computed: test_util::checksum::lookup3(body),
@@ -1184,8 +1034,9 @@ mod tests {
     #[test]
     fn a_list_shorter_than_its_record_count_is_an_unexpected_eof() {
         let image = sohm::list(&[sohm::heap_record(0xDEAD_BEEF, 1, [0; 8], Widths::EIGHT)]);
+        let context = SohmListContext::new(4, OffsetWidth::Eight);
         assert_eq!(
-            parse_sohm_list(&image, 4, 8).unwrap_err(),
+            SohmList::decode_frame(&image, context).unwrap_err(),
             FormatError::UnexpectedEof {
                 expected: 76,
                 available: 25
@@ -1229,11 +1080,11 @@ mod tests {
         };
 
         assert_eq!(
-            SohmTable::read(&file, &table_message, 8),
+            SohmTable::read(&file, &table_message, OffsetWidth::Eight),
             Ok(expected_table.clone())
         );
         assert_eq!(
-            SohmTable::read_from_source(file.as_slice(), &table_message, 8),
+            SohmTable::read_from_source(file.as_slice(), &table_message, OffsetWidth::Eight),
             Ok(expected_table)
         );
     }

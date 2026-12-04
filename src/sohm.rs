@@ -3,10 +3,13 @@
 #[cfg(not(feature = "std"))]
 use alloc::vec::Vec;
 
+use hdf5_pure_format::__private::DecodeFrame;
 use hdf5_pure_format::__private::FractalHeapIdLayout;
 pub use hdf5_pure_format::__private::SharedMessageTableMessage;
 pub use hdf5_pure_format::__private::SohmIndexHeader;
 use hdf5_pure_format::__private::SohmIndexKind;
+use hdf5_pure_format::__private::SohmList;
+use hdf5_pure_format::__private::SohmListContext;
 #[cfg(any(feature = "std", test))]
 pub use hdf5_pure_format::__private::SohmLocation;
 pub use hdf5_pure_format::__private::SohmRecord;
@@ -60,14 +63,9 @@ pub fn read_index_records_from_source(
     };
     match index.kind {
         SohmIndexKind::List => {
-            let len =
-                hdf5_pure_format::__private::sohm_list_len(index.message_count, widths.offsets);
-            let image = source.read_metadata(address, len)?;
-            hdf5_pure_format::__private::parse_sohm_list_with_offset_width(
-                &image,
-                index.message_count,
-                widths.offsets,
-            )
+            let context = SohmListContext::new(index.message_count, widths.offsets);
+            let image = source.read_metadata(address, context.encoded_len())?;
+            Ok(SohmList::decode_frame(&image, context)?.records)
         }
         SohmIndexKind::BTree => {
             let header =
@@ -81,26 +79,26 @@ pub fn read_index_records_from_source(
 ///
 /// # Errors
 ///
-/// Returns errors from [`SohmTable::read_with_offset_width`].
+/// Returns errors from [`SohmTable::read`].
 pub(crate) fn read_table(
     source: StoredBytes<'_>,
     message: &SharedMessageTableMessage,
     offset_width: OffsetWidth,
 ) -> Result<SohmTable, FormatError> {
-    SohmTable::read_with_offset_width(source.metadata_frame().bytes(), message, offset_width)
+    SohmTable::read(source.metadata_frame().bytes(), message, offset_width)
 }
 
 /// Reads the master table named by `message` through stored-address metadata reads.
 ///
 /// # Errors
 ///
-/// Returns errors from [`SohmTable::read_from_source_with_offset_width`].
+/// Returns errors from [`SohmTable::read_from_source`].
 pub(crate) fn read_table_from_source(
     source: &(impl StoredRead + ?Sized),
     message: &SharedMessageTableMessage,
     offset_width: OffsetWidth,
 ) -> Result<SohmTable, FormatError> {
-    SohmTable::read_from_source_with_offset_width(&StoredMetadata(source), message, offset_width)
+    SohmTable::read_from_source(&StoredMetadata(source), message, offset_width)
 }
 
 /// Reads a message body from the shared-message heap for `message_type`.
@@ -206,7 +204,7 @@ impl SohmBTreeIndex {
     /// # Errors
     ///
     /// Propagates errors from [`btree_v2::collect_btree_v2_records_from_source`] and
-    /// [`SohmRecord::parse_with_offset_width`].
+    /// [`SohmRecord::decode_frame`].
     fn read_records(
         &self,
         source: &(impl StoredRead + ?Sized),
@@ -222,7 +220,7 @@ impl SohmBTreeIndex {
         )?;
         records
             .iter()
-            .map(|record| SohmRecord::parse_with_offset_width(&record.data, *offset_width))
+            .map(|record| SohmRecord::decode_frame(&record.data, *offset_width))
             .collect()
     }
 }
@@ -438,6 +436,16 @@ mod tests {
         ];
         assert_index_records(
             &sohm::list(&records),
+            SohmIndexKind::List,
+            2,
+            offsets,
+            Ok(expected.clone()),
+        );
+        let mut list_with_reserved_capacity = sohm::list(&records);
+        list_with_reserved_capacity
+            .extend_from_slice(&vec![0xA5; 3 * usize::from(sohm::RECORD_SIZE)]);
+        assert_index_records(
+            &list_with_reserved_capacity,
             SohmIndexKind::List,
             2,
             offsets,
