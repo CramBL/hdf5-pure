@@ -5,6 +5,7 @@ use hdf5_pure_core::AddressRange;
 use super::plan::ExtensibleArrayPlan;
 use crate::address::{DecodedStoredAddress, StoredAddress};
 use crate::chunk_record::IndexSlots;
+use crate::codec::Encode;
 use crate::convert::Narrow;
 use crate::error::FormatError;
 use crate::width::OffsetWidth;
@@ -98,7 +99,7 @@ impl ExtensibleArrayPlan {
         output.resize(length, 0);
         let mut remainder = output.as_mut_slice();
         for block in encoding.blocks() {
-            let written = block.write_into(remainder)?;
+            let written = Encode::encode_into(&block, remainder)?;
             remainder = &mut remainder[written..];
         }
         if cursor != whole.end() || !remainder.is_empty() {
