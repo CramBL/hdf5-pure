@@ -68,7 +68,7 @@ pub(super) fn inspect(
                 group_info = true;
             }
             MessageType::LINK => {
-                let wire = LinkMessageView::parse(record.body(), widths.offsets)
+                let wire = LinkMessageView::decode_frame(record.body(), widths.offsets)
                     .map_err(storage::storage_error)?;
                 links.push(OwnedLink::try_from(&wire).map_err(storage::storage_error)?);
             }

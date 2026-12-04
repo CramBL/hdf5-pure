@@ -2302,9 +2302,9 @@ impl FileInner {
                     let body = self.message_body(entry)?;
                     let bytes = body.as_body().bytes();
                     let link = if header.version == ObjectHeaderVersion::One {
-                        OwnedLink::parse_prefix(bytes, widths.offsets).map(|(link, _)| link)
+                        OwnedLink::decode_prefix(bytes, widths.offsets).map(Parsed::into_value)
                     } else {
-                        OwnedLink::parse(bytes, widths.offsets)
+                        OwnedLink::decode_frame(bytes, widths.offsets)
                     }
                     .map_err(repack_link_error)?;
                     links.push(link);
