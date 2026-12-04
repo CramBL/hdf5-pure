@@ -8,7 +8,6 @@ use crate::fractal_heap::FractalHeapGeometry;
 use crate::fractal_heap::block::{CHECKSUM_LEN, DIRECT_SIGNATURE, INDIRECT_SIGNATURE};
 use crate::width::{FormatWidths, LengthWidth, OffsetWidth};
 
-use super::encode::BlockPrefix;
 use super::parameters::{
     self, ATTRIBUTE_HEAP_MAX_DIRECT_BLOCK_SIZE, ATTRIBUTE_HEAP_MAX_HEAP_SIZE_BITS,
     ATTRIBUTE_HEAP_STARTING_BLOCK_SIZE, ATTRIBUTE_HEAP_TABLE_WIDTH,
@@ -39,26 +38,28 @@ pub enum ManagedHeapPlanError {
 
 /// An index into one of a plan's block lists.
 #[derive(Clone, Copy)]
-enum Child {
+pub(super) enum Child {
     Direct(usize),
     Indirect(usize),
 }
 
 /// A direct block's managed offset, serialized offset, and object indices.
-struct PlannedDirect {
-    heap_offset: u64,
-    size: u64,
-    region_offset: u64,
-    objects: Vec<usize>,
+pub(super) struct PlannedDirect {
+    pub(super) heap_offset: u64,
+    pub(super) size: u64,
+    pub(super) encoded_len: usize,
+    pub(super) region_offset: u64,
+    pub(super) objects: Vec<usize>,
 }
 
 /// An indirect block's managed offset, serialized offset, and child-block indices.
-struct PlannedIndirect {
-    heap_offset: u64,
-    nrows: u16,
-    size: u64,
-    region_offset: u64,
-    entries: Vec<Option<Child>>,
+pub(super) struct PlannedIndirect {
+    pub(super) heap_offset: u64,
+    pub(super) nrows: u16,
+    pub(super) size: u64,
+    pub(super) encoded_len: usize,
+    pub(super) region_offset: u64,
+    pub(super) entries: Vec<Option<Child>>,
 }
 
 /// A relocatable layout of unfiltered version 0 managed fractal-heap blocks.
@@ -363,55 +364,35 @@ impl ManagedHeapPlan {
         }
     }
 
+    pub(super) fn offset_width(&self) -> OffsetWidth {
+        self.offset_width
+    }
+
+    pub(super) fn block_offset_bytes(&self) -> usize {
+        self.block_offset_bytes
+    }
+
+    pub(super) fn direct_header_size(&self) -> u64 {
+        self.direct_header_size
+    }
+
+    pub(super) fn indirect_count(&self) -> usize {
+        self.indirects.len()
+    }
+
+    pub(super) fn direct_block(&self, index: usize) -> &PlannedDirect {
+        &self.directs[index]
+    }
+
+    pub(super) fn indirect_block(&self, index: usize) -> &PlannedIndirect {
+        &self.indirects[index]
+    }
+
     pub(super) fn block_offset(&self, index: usize) -> u64 {
         if let Some(block) = self.indirects.get(index) {
             block.region_offset
         } else {
             self.directs[index - self.indirects.len()].region_offset
-        }
-    }
-
-    pub(super) fn encode_block(
-        &self,
-        index: usize,
-        objects: &[&[u8]],
-        owner: StoredAddress,
-        address: impl Fn(usize) -> Result<StoredAddress, FormatError>,
-    ) -> Result<Vec<u8>, FormatError> {
-        if let Some(block) = self.indirects.get(index) {
-            let prefix = self.block_prefix(owner, block.heap_offset);
-            prefix.encode_indirect(
-                block.size,
-                block.entries.iter().map(|entry| match entry {
-                    Some(Child::Direct(index)) => address(self.indirects.len() + index).map(Some),
-                    Some(Child::Indirect(index)) => address(*index).map(Some),
-                    None => Ok(None),
-                }),
-            )
-        } else {
-            let block = &self.directs[index - self.indirects.len()];
-            self.block_prefix(owner, block.heap_offset).encode_direct(
-                block.size,
-                self.direct_header_size,
-                |data| {
-                    for &index in &block.objects {
-                        debug_assert_eq!(
-                            block.heap_offset.checked_add(data.len() as u64),
-                            Some(self.offsets[index])
-                        );
-                        data.extend_from_slice(objects[index]);
-                    }
-                },
-            )
-        }
-    }
-
-    fn block_prefix(&self, owner: StoredAddress, heap_offset: u64) -> BlockPrefix {
-        BlockPrefix {
-            owner,
-            offset_width: self.offset_width,
-            heap_offset,
-            block_offset_bytes: self.block_offset_bytes,
         }
     }
 
@@ -464,6 +445,7 @@ impl ManagedHeapPlan {
                     self.directs.push(PlannedDirect {
                         heap_offset,
                         size: block_size,
+                        encoded_len: 0,
                         region_offset: 0,
                         objects: Vec::new(),
                     });
@@ -475,6 +457,7 @@ impl ManagedHeapPlan {
             self.directs.push(PlannedDirect {
                 heap_offset: 0,
                 size: self.geometry.starting_block_size(),
+                encoded_len: 0,
                 region_offset: 0,
                 objects: Vec::new(),
             });
@@ -549,6 +532,18 @@ impl ManagedHeapPlan {
                 bytes: self.region_size,
             });
         }
+        for block in &mut self.indirects {
+            block.encoded_len =
+                usize::try_from(block.size).map_err(|_error| ManagedHeapPlanError::Host {
+                    bytes: self.region_size,
+                })?;
+        }
+        for block in &mut self.directs {
+            block.encoded_len =
+                usize::try_from(block.size).map_err(|_error| ManagedHeapPlanError::Host {
+                    bytes: self.region_size,
+                })?;
+        }
         Ok(())
     }
 
@@ -613,6 +608,7 @@ impl ManagedHeapPlan {
             heap_offset: base,
             nrows,
             size: self.indirect_block_size(nrows)?,
+            encoded_len: 0,
             region_offset: 0,
             entries,
         });

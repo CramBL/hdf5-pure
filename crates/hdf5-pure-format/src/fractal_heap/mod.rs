@@ -48,3 +48,6 @@ pub use tracker::FractalHeapHugeObjectRecord;
 pub use tracker::FractalHeapHugeObjectRef;
 pub use tracker::FractalHeapHugeObjectTracker;
 pub use tracker::FractalHeapHugeObjectView;
+pub use write::ManagedHeapBlockEncoding;
+pub use write::ManagedHeapDirectBlockEncoding;
+pub use write::ManagedHeapIndirectBlockEncoding;

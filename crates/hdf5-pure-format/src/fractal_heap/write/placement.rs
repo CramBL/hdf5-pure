@@ -2,9 +2,11 @@ use alloc::vec;
 use alloc::vec::Vec;
 
 use crate::address::StoredAddress;
-use crate::convert::{self, Narrow};
+use crate::codec::Encode;
+use crate::convert::Narrow;
 use crate::error::FormatError;
 
+use super::encode::{CheckedBlockAddresses, ManagedHeapBlockEncoding};
 use super::plan::ManagedHeapPlan;
 
 impl ManagedHeapPlan {
@@ -75,6 +77,60 @@ impl ManagedHeapPlan {
         })
     }
 
+    /// Returns a bounded [`Encode`] value for each block placed contiguously from
+    /// `region_address`.
+    ///
+    /// Each item pairs the block's stored address with a [`ManagedHeapBlockEncoding`] in the order
+    /// returned by [`Self::block_lengths`], with each block's owner set to `heap_header_address`.
+    /// Unused direct-block data bytes are zeroed, and each block includes its checksum. The caller
+    /// sets the heap header's direct-block checksum flag.
+    ///
+    /// Pass objects in the plan's input order, with their planned lengths. Object lengths and
+    /// addresses are checked before the iterator is returned.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`FormatError::Internal`] if the object count differs from the plan and
+    /// [`FormatError::DataSizeMismatch`] if an object's length differs from its planned size.
+    /// Returns [`FormatError::OffsetOverflow`] if the region end overflows `u64`,
+    /// [`FormatError::AddressTooLarge`] if `region_address`, `heap_header_address`, or the region
+    /// end exceeds the encoded file-address width, and [`FormatError::DefinedAddressIsUndefined`]
+    /// if `region_address` or `heap_header_address` equals that width's undefined value.
+    pub fn block_encodings<'a>(
+        &'a self,
+        objects: &'a [&'a [u8]],
+        region_address: StoredAddress,
+        heap_header_address: StoredAddress,
+    ) -> Result<
+        impl ExactSizeIterator<Item = (StoredAddress, ManagedHeapBlockEncoding<'a>)> + 'a,
+        FormatError,
+    > {
+        self.check_objects(objects)?;
+        self.address_at(region_address, 0)?;
+        self.address_at(heap_header_address, 0)?;
+        let end = region_address.get().checked_add(self.region_size()).ok_or(
+            FormatError::OffsetOverflow {
+                offset: region_address.get(),
+                length: self.region_size(),
+            },
+        )?;
+        self.require_end(end)?;
+        let addresses = CheckedBlockAddresses::Contiguous(region_address);
+        Ok((0..self.block_lengths().len()).map(move |index| {
+            let address = addresses.address(self, index);
+            (
+                address,
+                ManagedHeapBlockEncoding::from_checked(
+                    self,
+                    index,
+                    objects,
+                    heap_header_address,
+                    addresses,
+                ),
+            )
+        }))
+    }
+
     /// Serializes the blocks at `region_address` with their owner set to `heap_header_address`.
     ///
     /// Both addresses are stored file addresses. The returned buffer has
@@ -96,23 +152,14 @@ impl ManagedHeapPlan {
         region_address: StoredAddress,
         heap_header_address: StoredAddress,
     ) -> Result<Vec<u8>, FormatError> {
-        self.check_objects(objects)?;
-        self.address_at(region_address, 0)?;
-        self.address_at(heap_header_address, 0)?;
-        let end = region_address.get().checked_add(self.region_size()).ok_or(
-            FormatError::OffsetOverflow {
-                offset: region_address.get(),
-                length: self.region_size(),
-            },
-        )?;
-        self.require_end(end)?;
+        let blocks = self.block_encodings(objects, region_address, heap_header_address)?;
         let mut region = vec![0; self.region_size().to_usize()?];
-        for index in 0..self.block_lengths().len() {
-            let data = self.encode_block(index, objects, heap_header_address, |child| {
-                self.address_at(region_address, self.block_offset(child))
-            })?;
-            place(&mut region, self.block_offset(index), &data)?;
+        let mut offset = 0;
+        for (_, block) in blocks {
+            let written = block.encode_into(&mut region[offset..])?;
+            offset += written;
         }
+        debug_assert_eq!(offset, region.len());
         Ok(region)
     }
 }
@@ -142,6 +189,76 @@ impl ManagedHeapPlacement<'_> {
             .copied()
             .enumerate()
             .map(|(index, address)| (address, self.plan.block_length(index)))
+    }
+
+    /// Returns a bounded [`Encode`] value for each block with its owner set to
+    /// `heap_header_address`.
+    ///
+    /// Each item pairs the block's stored address with a [`ManagedHeapBlockEncoding`] in the order
+    /// returned by [`Self::blocks`]. Unused direct-block data bytes are zeroed, and each block
+    /// includes its checksum. The caller sets the heap header's direct-block checksum flag.
+    ///
+    /// Pass objects in the plan's input order, with their planned lengths. Object lengths and the
+    /// heap header address are checked before the iterator is returned.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`FormatError::Internal`] if the object count differs from the plan and
+    /// [`FormatError::DataSizeMismatch`] if an object's length differs from its planned size.
+    /// Returns [`FormatError::AddressTooLarge`] if `heap_header_address` exceeds the encoded
+    /// file-address width, and [`FormatError::DefinedAddressIsUndefined`] if it equals that
+    /// width's undefined value.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use hdf5_pure_core::__private::StoredAddressExt;
+    /// use hdf5_pure_core::StoredAddress;
+    /// use hdf5_pure_format::__private::{Encode, ManagedHeapPlan, OffsetWidth};
+    ///
+    /// let plan = ManagedHeapPlan::group_links(&[491, 1], OffsetWidth::Eight).unwrap();
+    /// let addresses = [128, 1024, 2048].map(StoredAddress::new);
+    /// let placement = plan.place(&addresses).unwrap();
+    /// let objects: &[&[u8]] = &[&[7; 491], &[9]];
+    /// let encodings = placement
+    ///     .block_encodings(objects, StoredAddress::new(64))
+    ///     .unwrap();
+    /// let mut buffer = Vec::new();
+    /// for ((expected_address, expected_len), (address, block)) in placement.blocks().zip(encodings) {
+    ///     assert_eq!(address, expected_address);
+    ///     buffer.resize(block.encoded_len(), 0);
+    ///     let written = block.encode_into(&mut buffer).unwrap();
+    ///     assert_eq!(written as u64, expected_len);
+    /// }
+    /// ```
+    pub fn block_encodings<'b>(
+        &'b self,
+        objects: &'b [&'b [u8]],
+        heap_header_address: StoredAddress,
+    ) -> Result<
+        impl ExactSizeIterator<Item = (StoredAddress, ManagedHeapBlockEncoding<'b>)> + 'b,
+        FormatError,
+    > {
+        self.plan.check_objects(objects)?;
+        self.plan.address_at(heap_header_address, 0)?;
+        let addresses = CheckedBlockAddresses::Placed(&self.addresses);
+        Ok(self
+            .addresses
+            .iter()
+            .copied()
+            .enumerate()
+            .map(move |(index, address)| {
+                (
+                    address,
+                    ManagedHeapBlockEncoding::from_checked(
+                        self.plan,
+                        index,
+                        objects,
+                        heap_header_address,
+                        addresses,
+                    ),
+                )
+            }))
     }
 
     /// Serializes each block separately with its owner set to `heap_header_address`.
@@ -188,32 +305,8 @@ impl ManagedHeapPlacement<'_> {
         impl ExactSizeIterator<Item = Result<(StoredAddress, Vec<u8>), FormatError>> + 'b,
         FormatError,
     > {
-        self.plan.check_objects(objects)?;
-        self.plan.address_at(heap_header_address, 0)?;
         Ok(self
-            .addresses
-            .iter()
-            .copied()
-            .enumerate()
-            .map(move |(index, address)| {
-                self.plan
-                    .encode_block(index, objects, heap_header_address, |child| {
-                        Ok(self.addresses[child])
-                    })
-                    .map(|data| (address, data))
-            }))
+            .block_encodings(objects, heap_header_address)?
+            .map(|(address, block)| Ok((address, block.to_bytes()))))
     }
-}
-
-fn place(region: &mut [u8], offset: u64, data: &[u8]) -> Result<(), FormatError> {
-    let range = convert::slice_range(offset, data.len() as u64)?;
-    let available = region.len();
-    region
-        .get_mut(range)
-        .ok_or(FormatError::UnexpectedEof {
-            expected: offset.to_usize()?,
-            available,
-        })?
-        .copy_from_slice(data);
-    Ok(())
 }
