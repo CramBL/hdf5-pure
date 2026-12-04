@@ -24,6 +24,7 @@ pub use geometry::FractalHeapLayoutError;
 pub use header::FRACTAL_HEAP_DIRECT_BLOCKS_CHECKSUMMED;
 pub use header::FractalHeapFiltering;
 pub use header::FractalHeapHeader;
+pub use header::FractalHeapHeaderEncoding;
 pub use header::FractalHeapHeaderFrame;
 pub use header::FractalHeapHeaderLocator;
 pub use header::FractalHeapHeaderRef;
