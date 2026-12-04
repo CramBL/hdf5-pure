@@ -7,7 +7,6 @@ use test_util::widths::Widths;
 
 use super::*;
 use crate::btree::v2::BTREE_V2_LINK_NAME;
-use crate::btree::v2::BTreeV2Record;
 use crate::codec::{DecodeFrame, DecodePrefix};
 use crate::error::FormatError;
 use crate::fractal_heap::FractalHeapHeader;
@@ -161,12 +160,11 @@ fn an_attribute_name_record_holds_its_heap_id_flags_creation_order_and_hash() {
         data.len(),
         usize::from(AttributeRecord::name_record_size(8))
     );
-    let record = BTreeV2Record { data };
-    assert_eq!(
-        record.attribute_heap_id(8),
-        Some(&[1, 2, 3, 4, 5, 6, 7, 8][..])
-    );
-    assert_eq!(record.attribute_creation_order(8), Some(0x0A0B));
+    let context = DenseAttributeRecordContext::new(BTREE_V2_ATTRIBUTE_NAME, 8).unwrap();
+    let record = DenseAttributeRecord::decode_frame(&data, context).unwrap();
+    assert_eq!(record.flags(), MessageFlags::CONSTANT);
+    assert_eq!(record.creation_order(), 0x0A0B);
+    assert_eq!(record.heap_id, &[1, 2, 3, 4, 5, 6, 7, 8]);
 }
 
 #[test]
@@ -185,19 +183,11 @@ fn an_attribute_creation_order_record_omits_the_hash() {
         data.len(),
         usize::from(AttributeRecord::creation_order_record_size(8))
     );
-}
-
-#[rstest]
-#[case::without_a_creation_order(vec![1, 2, 3, 4, 5, 6, 7, 8, 0], Some(&[1, 2, 3, 4, 5, 6, 7, 8][..]), None)]
-#[case::shorter_than_a_heap_id(vec![1, 2, 3], None, None)]
-fn a_short_attribute_record_yields_the_fields_it_holds(
-    #[case] data: Vec<u8>,
-    #[case] heap_id: Option<&[u8]>,
-    #[case] creation_order: Option<u32>,
-) {
-    let record = BTreeV2Record { data };
-    assert_eq!(record.attribute_heap_id(8), heap_id);
-    assert_eq!(record.attribute_creation_order(8), creation_order);
+    let context = DenseAttributeRecordContext::new(BTREE_V2_ATTRIBUTE_CREATION_ORDER, 8).unwrap();
+    let record = DenseAttributeRecord::decode_frame(&data, context).unwrap();
+    assert_eq!(record.flags(), MessageFlags::NONE);
+    assert_eq!(record.creation_order(), 7);
+    assert_eq!(record.heap_id, &[9; 8]);
 }
 
 #[rstest]

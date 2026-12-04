@@ -12,12 +12,12 @@ use hdf5_pure_format::__private::BTREE_V2_LINK_CREATION_ORDER;
 use hdf5_pure_format::__private::BTREE_V2_LINK_NAME;
 use hdf5_pure_format::__private::BTreeV2LinkRecord;
 use hdf5_pure_format::__private::BTreeV2LinkRecordContext;
-use hdf5_pure_format::__private::BTreeV2Record;
 use hdf5_pure_format::__private::DecodeFrame;
 use hdf5_pure_format::__private::DecodePrefix;
 use hdf5_pure_format::__private::DenseAttributeRecord;
 use hdf5_pure_format::__private::DenseAttributeRecordContext;
 use hdf5_pure_format::__private::Encode;
+use hdf5_pure_format::__private::FormatWidths;
 use hdf5_pure_format::__private::HugeObjectRecord;
 use hdf5_pure_format::__private::LinkIndexRecord;
 use hdf5_pure_format::__private::MessageFlags;
@@ -80,11 +80,7 @@ fn huge_records_preserve_each_representable_field(
     expected.extend_from_slice(&record.id.to_le_bytes()[..usize::from(lengths.get())]);
     assert_eq!(bytes, expected);
     assert_eq!(
-        BTreeV2Record {
-            data: bytes[2..].to_vec()
-        }
-        .huge_object(offsets, lengths)
-        .unwrap(),
+        HugeObjectRecord::decode_frame(&bytes[2..], FormatWidths { offsets, lengths }).unwrap(),
         record
     );
 }

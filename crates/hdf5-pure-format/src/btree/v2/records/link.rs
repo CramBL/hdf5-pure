@@ -3,7 +3,6 @@ use alloc::vec::Vec;
 use super::raw::NAME_HASH_LEN;
 use crate::btree::v2::BTreeV2Header;
 use crate::btree::v2::BTreeV2Layout;
-use crate::btree::v2::BTreeV2Record;
 use crate::bytes;
 use crate::codec::{DecodePrefix, Encode, Parsed, Sealed};
 use crate::error::FormatError;
@@ -132,24 +131,6 @@ impl Encode for LinkIndexRecord<'_> {
 }
 
 impl Sealed for LinkIndexRecord<'_> {}
-
-impl BTreeV2Record {
-    /// Returns a borrowed heap ID after checking the link-index type and complete record prefix.
-    ///
-    /// The heap ID follows the four-byte name hash in a type 5 record and the eight-byte creation
-    /// order in a type 6 record. Bytes after the heap ID are ignored.
-    ///
-    /// # Errors
-    ///
-    /// Returns [`FormatError::InvalidBTreeNodeType`] if `tree_type` is neither 5 nor 6, and
-    /// [`FormatError::InvalidBTreeV2Signature`] if the heap ID length is zero, the combined key and
-    /// ID length exceeds [`u16::MAX`], or the record ends before the complete heap ID.
-    pub fn link_heap_id(&self, tree_type: u8, heap_id_length: u16) -> Result<&[u8], FormatError> {
-        BTreeV2LinkRecordContext::new(tree_type, heap_id_length)?
-            .record(&self.data)
-            .map(|record| record.heap_id)
-    }
-}
 
 /// A checked heap-ID range for type 5 and type 6 link-index records.
 ///

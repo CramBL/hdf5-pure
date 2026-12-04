@@ -2,59 +2,12 @@ use alloc::vec::Vec;
 
 use crate::address::StoredAddress;
 use crate::btree::v2::BTreeV2Header;
-use crate::btree::v2::BTreeV2Record;
 use crate::bytes;
 use crate::codec::{self, DecodeFrame, DecodePrefix, Parsed, Sealed};
 use crate::error::FormatError;
 use crate::fractal_heap::location::{self, HugeObjectLocationEncoding};
 use crate::fractal_heap::{FilteredHugeObjectLocation, FractalHeapFiltering, FractalHeapHeader};
 use crate::width::{FormatWidths, LengthWidth, OffsetWidth};
-
-impl BTreeV2Record {
-    /// Parses the record as a record of the huge-object index of a fractal heap, type 1.
-    ///
-    /// # Errors
-    ///
-    /// Returns [`FormatError::UnexpectedEof`] if the record ends before its three fields.
-    pub fn huge_object(
-        &self,
-        offset_width: OffsetWidth,
-        length_width: LengthWidth,
-    ) -> Result<HugeObjectRecord, FormatError> {
-        HugeObjectRecord::decode_prefix(
-            &self.data,
-            FormatWidths {
-                offsets: offset_width,
-                lengths: length_width,
-            },
-        )
-        .map(Parsed::into_value)
-    }
-
-    /// Parses the record as a record of the huge-object index of a fractal heap, type 3.
-    ///
-    /// Type 3 is the non-filtered layout used when heap IDs hold the huge object's address and
-    /// length directly. The B-tree still tracks every huge object so the heap can enumerate and
-    /// delete all of them.
-    ///
-    /// # Errors
-    ///
-    /// Returns [`FormatError::UnexpectedEof`] if the record ends before its two fields.
-    pub fn huge_object_direct(
-        &self,
-        offset_width: OffsetWidth,
-        length_width: LengthWidth,
-    ) -> Result<HugeObjectDirectRecord, FormatError> {
-        HugeObjectDirectRecord::decode_prefix(
-            &self.data,
-            FormatWidths {
-                offsets: offset_width,
-                lengths: length_width,
-            },
-        )
-        .map(Parsed::into_value)
-    }
-}
 
 /// A record of the version 2 B-tree that indexes the huge objects of a fractal heap, type 1: the
 /// objects the heap does not filter and whose heap IDs store the key of their record.

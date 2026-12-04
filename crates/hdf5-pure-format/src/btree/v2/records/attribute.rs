@@ -2,31 +2,12 @@ use alloc::vec::Vec;
 use core::num::NonZeroU16;
 
 use super::raw::NAME_HASH_LEN;
-use crate::btree::v2::BTreeV2Record;
 use crate::bytes;
 use crate::codec::{self, DecodeFrame, DecodePrefix, Encode, Parsed, Sealed};
 use crate::error::FormatError;
 use crate::fractal_heap::{FractalHeapIdLayout, FractalHeapIdView};
 use crate::message_flags::MessageFlags;
 use crate::shared_message::FHEAP_ID_LEN;
-
-impl BTreeV2Record {
-    /// Returns the heap ID that opens a type 8 or type 9 record of an attribute index, or `None`
-    /// if the record is shorter than `heap_id_length` bytes.
-    pub fn attribute_heap_id(&self, heap_id_length: u16) -> Option<&[u8]> {
-        self.data.get(..usize::from(heap_id_length))
-    }
-
-    /// Returns the creation order in a type 8 or type 9 record of an attribute index, past a heap
-    /// ID of `heap_id_length` bytes and the message flags, or `None` if the record ends before it.
-    pub fn attribute_creation_order(&self, heap_id_length: u16) -> Option<u32> {
-        let at = usize::from(heap_id_length) + usize::from(MESSAGE_FLAGS_LEN);
-        self.data
-            .get(at..)
-            .and_then(|rest| rest.first_chunk())
-            .map(|&bytes| u32::from_le_bytes(bytes))
-    }
-}
 
 /// A record of a version 2 B-tree that indexes the attributes of an object in dense storage, type
 /// 8 in the name index and type 9 in the creation-order index.
