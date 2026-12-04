@@ -7,7 +7,6 @@ use super::*;
 use crate::address::StoredAddress;
 use crate::address::StoredAddressExt;
 use crate::btree::v2::BTreeV2Header;
-use crate::btree::v2::BTreeV2Record;
 use crate::bytes;
 use crate::codec::{DecodeFrame, DecodePrefix};
 use crate::error::FormatError;
@@ -221,7 +220,13 @@ fn an_encoded_huge_object_record_decodes_to_its_fields(
     expected.extend_from_slice(&3u64.to_le_bytes()[..ls]);
     assert_eq!(data, expected);
     assert_eq!(
-        BTreeV2Record { data }.huge_object(offset_width, length_width),
+        HugeObjectRecord::decode_frame(
+            &data,
+            FormatWidths {
+                offsets: offset_width,
+                lengths: length_width,
+            },
+        ),
         Ok(record)
     );
 }
@@ -240,7 +245,13 @@ fn a_direct_huge_object_record_decodes_to_its_fields(
         usize::from(HugeObjectDirectRecord::size(offset_width, length_width))
     );
     assert_eq!(
-        BTreeV2Record { data }.huge_object_direct(offset_width, length_width),
+        HugeObjectDirectRecord::decode_frame(
+            &data,
+            FormatWidths {
+                offsets: offset_width,
+                lengths: length_width,
+            },
+        ),
         Ok(HugeObjectDirectRecord {
             address: StoredAddress::new(0x1234),
             length: 700,
@@ -272,9 +283,14 @@ fn direct_huge_record_fields_are_checked_before_appending(
 
 #[test]
 fn a_huge_object_record_shorter_than_its_fields_is_unexpected_eof() {
-    let record = BTreeV2Record { data: vec![0; 20] };
     assert_eq!(
-        record.huge_object(OffsetWidth::Eight, LengthWidth::Eight),
+        HugeObjectRecord::decode_frame(
+            &[0; 20],
+            FormatWidths {
+                offsets: OffsetWidth::Eight,
+                lengths: LengthWidth::Eight,
+            },
+        ),
         Err(FormatError::UnexpectedEof {
             expected: 24,
             available: 20,

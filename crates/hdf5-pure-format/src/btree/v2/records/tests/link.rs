@@ -7,7 +7,6 @@ use test_util::widths::Widths;
 use super::*;
 use crate::btree::v2::BTREE_V2_ATTRIBUTE_NAME;
 use crate::btree::v2::BTreeV2Header;
-use crate::btree::v2::BTreeV2Record;
 use crate::codec::{DecodeFrame, DecodePrefix};
 use crate::error::FormatError;
 use crate::width::{FormatWidths, LengthWidth, OffsetWidth};
@@ -137,13 +136,17 @@ fn a_link_record_yields_the_heap_id_past_its_key(
     #[case] data: &[u8],
     #[case] heap_id: Option<&[u8]>,
 ) {
-    let record = BTreeV2Record {
-        data: data.to_vec(),
-    };
+    let context = BTreeV2LinkRecordContext::new(tree_type, 7).unwrap();
     match heap_id {
-        Some(expected) => assert_eq!(record.link_heap_id(tree_type, 7).unwrap(), expected),
+        Some(expected) => assert_eq!(
+            BTreeV2LinkRecord::decode_prefix(data, context)
+                .unwrap()
+                .into_value()
+                .heap_id(),
+            expected
+        ),
         None => assert_eq!(
-            record.link_heap_id(tree_type, 7).unwrap_err(),
+            BTreeV2LinkRecord::decode_prefix(data, context).unwrap_err(),
             FormatError::InvalidBTreeV2Signature
         ),
     }

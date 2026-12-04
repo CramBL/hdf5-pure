@@ -8,8 +8,12 @@ use hdf5_pure_core::__private::NonZeroByteLength;
 use hdf5_pure_format::__private as format;
 #[cfg(feature = "deflate")]
 use hdf5_pure_format::__private::BTreeV2Layout;
+#[cfg(feature = "deflate")]
+use hdf5_pure_format::__private::DecodeFrame;
 use hdf5_pure_format::__private::FractalHeapHeader;
 use hdf5_pure_format::__private::FreeSpaceManagerHeader;
+#[cfg(feature = "deflate")]
+use hdf5_pure_format::__private::HugeObjectRecord;
 #[cfg(feature = "deflate")]
 use hdf5_pure_format::__private::HugeObjectRecordContext;
 use hdf5_pure_space::__private::AGGREGATE_BLOCK_SIZE;
@@ -667,12 +671,7 @@ fn deleting_a_filtered_heap_with_huge_objects_reclaims_its_encoded_allocations(
     let node_at = (root.address().get() + userblock).to_usize().unwrap();
     let node = root.parse(&bytes[node_at..]).unwrap();
     let records: Vec<_> = (0..node.record_count())
-        .map(|index| {
-            let record = crate::btree::v2::BTreeV2Record {
-                data: node.record(index).unwrap().to_vec(),
-            };
-            record.huge_object(widths.offsets, widths.lengths).unwrap()
-        })
+        .map(|index| HugeObjectRecord::decode_frame(node.record(index).unwrap(), widths).unwrap())
         .collect();
     let pipeline = crate::test_data::deflate_pipeline();
     let records: Vec<_> = records
