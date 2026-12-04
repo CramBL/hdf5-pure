@@ -14,7 +14,6 @@ use hdf5_pure_format::__private::{
     AccessMode, BTreeV1Node, FormatWidths, LocalHeapDataSegment, LocalHeapLocator, ObjectHeader,
     SymbolTableMessage, SymbolTableNode, SymbolTableNodeLocator,
 };
-use test_util::btree::v1 as btree_v1;
 
 /// A complete file image and format parameters for symbol-table group fixtures.
 pub struct Fixture<'a> {
@@ -84,7 +83,6 @@ impl<'a> Fixture<'a> {
                 self.widths,
             )
             .unwrap();
-            assert_eq!(node.node_type, btree_v1::NodeType::GROUP.0);
             if let Some(level) = level {
                 assert_eq!(node.node_level, level);
             }

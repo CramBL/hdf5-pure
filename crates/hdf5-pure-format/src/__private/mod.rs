@@ -15,7 +15,10 @@ pub use crate::attribute_message::{
 pub use crate::btree::v1::BTreeV1ChunkKey;
 pub use crate::btree::v1::BTreeV1ChunkNode;
 pub use crate::btree::v1::BTreeV1ChunkNodeBytes;
+pub use crate::btree::v1::BTreeV1ChunkNodeContext;
 pub use crate::btree::v1::BTreeV1Node;
+pub use crate::btree::v1::BTreeV1NodeHeader;
+pub use crate::btree::v1::BTreeV1NodeType;
 pub use crate::btree::v1::btree_v1_node_header_size;
 pub use crate::btree::v2::AttributeRecord;
 pub use crate::btree::v2::BTREE_V2_ATTRIBUTE_CREATION_ORDER;

@@ -213,7 +213,6 @@ fn native_multilevel_group_and_chunk_trees_preserve_values(#[case] backend: Read
         widths,
     )
     .unwrap();
-    assert_eq!(group_node.node_type, btree_v1::NodeType::GROUP.0);
     assert!(group_node.node_level > 0);
     let dataset_header = ObjectHeader::parse_with_widths(
         &bytes,

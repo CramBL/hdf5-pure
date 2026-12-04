@@ -3,6 +3,7 @@ mod attribute_info;
 mod attribute_message;
 mod btree;
 mod btree_k_values;
+mod btree_v1;
 mod chunk_element;
 mod codec_traits;
 mod datatype_array_complex_codec;
