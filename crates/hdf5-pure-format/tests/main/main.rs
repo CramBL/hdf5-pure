@@ -28,6 +28,7 @@ mod filter_pipeline;
 mod fixed_array;
 mod fractal_heap_header;
 mod fractal_heap_huge;
+mod fractal_heap_id;
 mod fractal_heap_placement;
 mod fractal_heap_tiny;
 mod free_space_manager;

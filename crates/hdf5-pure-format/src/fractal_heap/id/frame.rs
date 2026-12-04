@@ -2,6 +2,7 @@ use super::huge::{HugeIdLayout, HugeIndirectKeyEncoding, HugeObjectReference};
 use super::managed::ManagedHeapIdLayout;
 use super::tiny::TinyIdForm;
 use crate::bytes;
+use crate::codec::{self, DecodeFrame, DecodePrefix, Parsed, Sealed};
 use crate::error::FormatError;
 use crate::fractal_heap::FractalHeapHeader;
 use crate::width::{LengthWidth, OffsetWidth};
@@ -14,7 +15,7 @@ use crate::width::{LengthWidth, OffsetWidth};
 /// [format specification, version 4.0][spec].
 ///
 /// [spec]: https://support.hdfgroup.org/documentation/hdf5/latest/_f_m_t4.html#subsec_fmt4_infra_fractalheap
-#[derive(Clone, Debug)]
+#[derive(Clone, Copy, Debug)]
 pub struct FractalHeapIdLayout {
     encoded_len: usize,
     managed: Option<ManagedHeapIdLayout>,
@@ -126,22 +127,7 @@ impl FractalHeapIdLayout {
                 actual: bytes.len(),
             });
         }
-        let mut cursor = bytes::ByteCursor::new(bytes);
-        let first = cursor.u8()?;
-        Ok(FractalHeapIdView {
-            kind: match FractalHeapIdType::from_first_byte(first)? {
-                FractalHeapIdType::Managed => self
-                    .managed
-                    .ok_or(FormatError::InvalidFractalHeapGeometry)?
-                    .parse(cursor.remaining())?,
-                FractalHeapIdType::Huge => {
-                    FractalHeapIdKind::Huge(self.huge.parse(cursor.remaining())?)
-                }
-                FractalHeapIdType::Tiny => FractalHeapIdKind::Tiny {
-                    bytes: TinyIdForm::for_width(self.encoded_len).parse(first, &mut cursor)?,
-                },
-            },
-        })
+        FractalHeapIdView::decode_frame(bytes, *self)
     }
 
     /// Returns the exact ID length in bytes declared by the heap header.
@@ -165,6 +151,66 @@ impl<'a> FractalHeapIdView<'a> {
         self.kind
     }
 }
+
+impl<'input> DecodePrefix<'input> for FractalHeapIdView<'input> {
+    type Context = FractalHeapIdLayout;
+    type Error = FormatError;
+
+    /// Decodes one version 0 heap ID at the start of `input`.
+    ///
+    /// Consumes `layout.encoded_len()` bytes and ignores trailing bytes. Borrows a tiny object's
+    /// bytes from `input`.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`FormatError::UnexpectedEof`] if `input` is shorter than `layout.encoded_len()`,
+    /// if `layout.encoded_len()` is zero, or if a tiny object's length extends past the ID slot.
+    /// Returns the errors of [`FractalHeapIdLayout::parse`], other than
+    /// [`FormatError::InvalidFractalHeapIdLength`], for malformed ID fields.
+    fn decode_prefix(
+        input: &'input [u8],
+        layout: FractalHeapIdLayout,
+    ) -> Result<Parsed<Self>, FormatError> {
+        let slot = input
+            .get(..layout.encoded_len)
+            .ok_or(FormatError::UnexpectedEof {
+                expected: layout.encoded_len,
+                available: input.len(),
+            })?;
+        let mut cursor = bytes::ByteCursor::new(slot);
+        let first = cursor.u8()?;
+        let kind = match FractalHeapIdType::from_first_byte(first)? {
+            FractalHeapIdType::Managed => layout
+                .managed
+                .ok_or(FormatError::InvalidFractalHeapGeometry)?
+                .parse(cursor.remaining())?,
+            FractalHeapIdType::Huge => {
+                FractalHeapIdKind::Huge(layout.huge.parse(cursor.remaining())?)
+            }
+            FractalHeapIdType::Tiny => FractalHeapIdKind::Tiny {
+                bytes: TinyIdForm::for_width(layout.encoded_len).parse(first, &mut cursor)?,
+            },
+        };
+        Ok(Parsed::from_prefix(Self { kind }, slot))
+    }
+}
+
+impl<'input> DecodeFrame<'input> for FractalHeapIdView<'input> {
+    type Context = FractalHeapIdLayout;
+    type Error = FormatError;
+
+    /// Decodes one version 0 heap ID that occupies all of `frame`.
+    ///
+    /// # Errors
+    ///
+    /// Returns the errors of [`Self::decode_prefix`], or [`FormatError::TrailingMetadataBytes`]
+    /// if bytes follow the `layout.encoded_len()`-byte ID slot in `frame`.
+    fn decode_frame(frame: &'input [u8], layout: FractalHeapIdLayout) -> Result<Self, FormatError> {
+        codec::decode_exact::<Self>(frame, layout).map_err(FormatError::from)
+    }
+}
+
+impl Sealed for FractalHeapIdView<'_> {}
 
 /// The decoded fields of a heap ID, returned by [`FractalHeapIdView::kind`].
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
