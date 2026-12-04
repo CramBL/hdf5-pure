@@ -7,5 +7,6 @@ mod tiny;
 pub(crate) mod write;
 
 pub use frame::{FractalHeapIdKind, FractalHeapIdLayout, FractalHeapIdView};
-pub use huge::{HugeIndirectKey, HugeIndirectKeyEncoding, HugeObjectReference};
+pub use huge::{HugeHeapIdEncoding, HugeIndirectKey, HugeIndirectKeyEncoding, HugeObjectReference};
+pub use managed::ManagedHeapIdEncoding;
 pub use tiny::TinyHeapIdEncoding;
