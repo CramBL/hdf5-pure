@@ -8,6 +8,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Added
 
+- `FormatError::BTreeV1ChunkKeyOrder` reports a version 1 chunk B-tree node whose keys decrease,
+  which a read that descends the tree cannot trust.
 - `FormatError::InvalidAttributePadding` reports a nonzero padding byte between the fields of a
   version 1 attribute message ([#1435](https://github.com/CramBL/hdf5-pure/pull/1435)).
 - `File::commit` reclaims obsolete global-heap members while preserving live member identities,
@@ -37,6 +39,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Changed
 
+- A read of a chunked dataset indexed by a version 1 B-tree, with the index cache disabled
+  (`ChunkCacheConfig::with_index_cache(false)`), descends the tree to the chunks of its region
+  instead of walking every node. On a file with many small chunks, whose index is spread through
+  it, the first read of one region reads a few nodes instead of the whole file.
 - **Breaking:** `CompoundMember::name` and related compound name fields replace `String` with
   checked byte strings ([#1393](https://github.com/CramBL/hdf5-pure/pull/1393)).
 - **Breaking:** `EnumMember::name` and related enumeration name fields replace `String` with

@@ -19,6 +19,8 @@ use crate::address::{BaseAddress, BaseAddressExt};
 use crate::error::FormatError;
 
 mod backend;
+#[cfg(test)]
+pub(crate) mod counting;
 mod original;
 mod view;
 
