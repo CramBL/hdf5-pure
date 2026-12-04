@@ -64,10 +64,10 @@ impl<'a> ObjectHeaderAllocationGeometry<'a> {
         })
     }
 
-    pub(super) fn append_records(&self, out: &mut Vec<u8>) {
-        for record in &self.records {
-            out.extend_from_slice(&self.messages[record.clone()]);
-        }
+    pub(super) fn record_slices(&self) -> impl Iterator<Item = &'a [u8]> + '_ {
+        self.records
+            .iter()
+            .map(|record| &self.messages[record.clone()])
     }
 
     pub(super) fn prefix(&self) -> ObjectHeaderPrefix {

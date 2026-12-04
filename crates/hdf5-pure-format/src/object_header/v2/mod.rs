@@ -16,7 +16,9 @@ mod traversal;
 mod worklist;
 mod writer;
 
-pub use allocation::{ObjectHeaderAllocation, ObjectHeaderAllocationGeometry};
+pub use allocation::{
+    ObjectHeaderAllocation, ObjectHeaderAllocationGeometry, ObjectHeaderChunkEncoding,
+};
 pub(super) use chunk::CHECKSUM_LEN;
 pub use chunk::{ObjectHeaderChunkFrame, ObjectHeaderRootChunk};
 pub use continuation::ObjectHeaderContinuation;

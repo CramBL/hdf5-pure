@@ -1,9 +1,10 @@
+use alloc::vec;
 use alloc::vec::Vec;
 
-use super::{CHECKSUM_LEN, MessageRecordLayout};
+use super::{CHECKSUM_LEN, MessageRecordLayout, ObjectHeaderChunkEncoding};
 use crate::bytes::{self, ByteCursor};
 use crate::checksum;
-use crate::codec::{DecodePrefix, Parsed, Sealed};
+use crate::codec::{DecodePrefix, Encode, Parsed, Sealed};
 use crate::convert::Narrow;
 use crate::error::FormatError;
 use crate::object_header::HeaderMessage;
@@ -315,10 +316,10 @@ impl ObjectHeaderPrefix {
     pub fn encode_header(self, messages: &[u8]) -> Vec<u8> {
         let messages_len = messages.len();
         let width = UintWidth::smallest_for_len(messages_len);
-        let mut buf = Vec::with_capacity(self.prefix_len(width) + messages_len + CHECKSUM_LEN);
-        self.write_prefix(&mut buf, width, messages_len);
-        buf.extend_from_slice(messages);
-        append_checksum(&mut buf);
+        let len = self.prefix_len(width) + messages_len + CHECKSUM_LEN;
+        let encoding = ObjectHeaderChunkEncoding::root_slice(self, width, messages, len);
+        let mut buf = vec![0; encoding.encoded_len()];
+        encoding.write_into_exact(&mut buf);
         buf
     }
 
@@ -366,20 +367,8 @@ impl ObjectHeaderPrefix {
         Ok(buf)
     }
 
-    fn prefix_len(self, width: UintWidth) -> usize {
+    pub(super) fn prefix_len(self, width: UintWidth) -> usize {
         FIXED_LEN + self.optional_len() + usize::from(width.get())
-    }
-
-    /// Appends the signature, flags, optional fields, and chunk-size field.
-    ///
-    /// The fields are defined in "Version 2 Data Object Header Prefix" of the
-    /// [format specification, version 4.0][spec].
-    ///
-    /// [spec]: https://support.hdfgroup.org/documentation/hdf5/latest/_f_m_t4.html#subsubsec_fmt4_dataobject_hdr_prefix_two
-    pub(super) fn write_prefix(self, buf: &mut Vec<u8>, width: UintWidth, messages_len: usize) {
-        let start = buf.len();
-        buf.resize(start + self.prefix_len(width), 0);
-        self.write_prefix_into(&mut buf[start..], width, messages_len);
     }
 
     /// Writes the signature, version, flags, optional fields, and chunk size into `buf`.
@@ -388,7 +377,7 @@ impl ObjectHeaderPrefix {
     ///
     /// Panics if `buf.len()` differs from [`Self::prefix_len`] for `width`, or if
     /// `messages_len` exceeds the largest value representable at `width`.
-    fn write_prefix_into(self, buf: &mut [u8], width: UintWidth, messages_len: usize) {
+    pub(super) fn write_prefix_into(self, buf: &mut [u8], width: UintWidth, messages_len: usize) {
         let (signature, buf) = buf.split_at_mut(OHDR_SIGNATURE.len());
         signature.copy_from_slice(&OHDR_SIGNATURE);
         let (version_flags, mut buf) = buf.split_at_mut(2);

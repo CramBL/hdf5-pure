@@ -31,6 +31,7 @@ pub use v2::MessageRecords;
 pub use v2::OBJECT_HEADER_PREFIX_MAX_LEN;
 pub use v2::ObjectHeaderAllocation;
 pub use v2::ObjectHeaderAllocationGeometry;
+pub use v2::ObjectHeaderChunkEncoding;
 pub use v2::ObjectHeaderChunkFrame;
 pub use v2::ObjectHeaderContinuation;
 pub use v2::ObjectHeaderGap;
