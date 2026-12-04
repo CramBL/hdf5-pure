@@ -507,7 +507,7 @@ pub(crate) fn collect_chunk_info_in_window_from_source<S: StoredRead + ?Sized>(
     while let Some(admitted) = visits.next()? {
         let (admitted, end) = admitted.into_parts();
         let address = admitted.address();
-        let bytes = BTreeV1ChunkNodeBytes::read_from_source_with_offset_width(
+        let bytes = BTreeV1ChunkNodeBytes::read_from_source(
             &metadata,
             address.get(),
             offset_width,
