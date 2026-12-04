@@ -175,7 +175,7 @@ fn encoding_a_placed_manager_allocates_one_section_list_buffer() {
 #[rstest]
 #[case::address(65_536, 1, FormatError::AddressTooLarge { address: 65_536, offset_size: 2 })]
 #[case::size(1, 32_768, FormatError::InvalidFreeSpaceSectionSize { size: 32_768, maximum: 32_767 })]
-fn projection_measures_sections_that_fail_preparation_and_rejects_placement(
+fn projection_measures_unencodable_sections_and_rejects_placement(
     #[case] address: u64,
     #[case] size: u64,
     #[case] expected: FormatError,
@@ -201,7 +201,7 @@ fn planning_complete_capacity_retains_u64_lengths(#[case] length: u64) {
     assert_eq!(plan.end().get(), (1 << 35) + length);
     assert_eq!(plan.blocks[0].header, extent(512, 82));
     assert_eq!(plan.blocks[0].section_list, extent(1 << 35, length));
-    assert_eq!(plan.blocks[0].prepared.section_list_len(), 35);
+    assert_eq!(plan.blocks[0].manager.section_list_len(), 35);
 }
 
 #[rstest]

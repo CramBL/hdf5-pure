@@ -5,7 +5,7 @@ use hdf5_pure_core::FileSpaceStrategy;
 use hdf5_pure_core::StoredAddress;
 use hdf5_pure_format::__private as format;
 use hdf5_pure_format::__private::write;
-use hdf5_pure_format::__private::{FormatWidths, FreeSection};
+use hdf5_pure_format::__private::{Encode, FormatWidths, FreeSection};
 use hdf5_pure_space::__private::Extent;
 use hdf5_pure_space::__private::FreeClass;
 use hdf5_pure_space::__private::ManagerKind;
@@ -65,7 +65,7 @@ fn extent(start: u64, length: u64) -> Extent {
 }
 
 #[test]
-fn prepared_manager_placement_and_writes_use_only_caller_buffers() {
+fn manager_placement_and_encoding_use_only_caller_buffers() {
     let widths = FormatWidths::from_sizes(8, 4).unwrap();
     let sections = (0..4096u64)
         .map(|index| FreeSection {
@@ -97,13 +97,13 @@ fn prepared_manager_placement_and_writes_use_only_caller_buffers() {
     let ((header_len, list_len), measured) =
         allocation::measure("bounded_file_manager_writer", || {
             let first = plan.place(first_header, first_list, None).unwrap();
-            first.header().write_into(&mut header).unwrap();
-            first.section_list().write_into(&mut list).unwrap();
+            first.header().encode_into(&mut header).unwrap();
+            first.section_list().encode_into(&mut list).unwrap();
 
             let second = plan.place(second_header, second_list, None).unwrap();
             (
-                second.header().write_into(&mut header).unwrap(),
-                second.section_list().write_into(&mut list).unwrap(),
+                second.header().encode_into(&mut header).unwrap(),
+                second.section_list().encode_into(&mut list).unwrap(),
             )
         });
     assert_eq!(measured.blocks, 0, "{measured}");
@@ -159,7 +159,7 @@ fn allocating_manager_writer_bounds_peak_for_equal_sizes_at_two_byte_widths() {
 }
 
 #[test]
-fn preparing_distinct_section_sizes_keeps_allocations_below_the_group_count() {
+fn grouping_distinct_section_sizes_keeps_allocations_below_the_group_count() {
     const SECTION_COUNT: u64 = 4096;
     let widths = FormatWidths::from_sizes(8, 8).unwrap();
     let sections = (1..=SECTION_COUNT)

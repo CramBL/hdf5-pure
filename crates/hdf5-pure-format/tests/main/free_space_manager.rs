@@ -2,10 +2,11 @@ use hdf5_pure_core::__private::StoredAddressExt;
 use hdf5_pure_core::StoredAddress;
 use hdf5_pure_format::__private as format;
 use hdf5_pure_format::__private::{
-    DecodeFrame, DecodePrefix, FormatWidths, FractalHeapFreeSection, FractalHeapFreeSpaceManager,
-    FractalHeapHeader, FractalHeapSectionClass, FreeSection, FreeSpaceManagerChecksumPolicy,
-    FreeSpaceManagerHeader, FreeSpaceManagerHeaderContext, FreeSpaceManagerHeaderFrame,
-    FreeSpaceManagerSectionListContext, FreeSpaceManagerSectionListView,
+    DecodeFrame, DecodePrefix, Encode, FormatWidths, FractalHeapFreeSection,
+    FractalHeapFreeSpaceManager, FractalHeapHeader, FractalHeapSectionClass, FreeSection,
+    FreeSpaceManagerChecksumPolicy, FreeSpaceManagerHeader, FreeSpaceManagerHeaderContext,
+    FreeSpaceManagerHeaderFrame, FreeSpaceManagerSectionListContext,
+    FreeSpaceManagerSectionListView, UnexpectedEof,
 };
 use hdf5_pure_format::FormatError;
 use rstest::rstest;
@@ -135,7 +136,7 @@ fn section(addr: u64, size: u64) -> FreeSection {
 #[case::simple(0, 0)]
 #[case::small(1, 5)]
 #[case::large(2, 9)]
-fn prepared_manager_blocks_match_independent_bytes(#[case] class: u8, #[case] padding: usize) {
+fn placed_manager_blocks_match_independent_bytes(#[case] class: u8, #[case] padding: usize) {
     let widths = FormatWidths::from_sizes(4, 2).unwrap();
     let plan = format::write::FreeSpaceManager::new(
         widths,
@@ -180,25 +181,41 @@ fn prepared_manager_blocks_match_independent_bytes(#[case] class: u8, #[case] pa
     let header = placed.header();
     let list = placed.section_list();
 
-    let mut header_output = vec![0xA5; header.encoded_size() + 7];
+    let mut header_output = vec![0xA5; header.encoded_len() + 7];
     assert_eq!(
-        header.write_into(&mut header_output).unwrap(),
+        header.encode_into(&mut header_output).unwrap(),
         expected_header.len()
     );
-    assert_eq!(&header_output[..header.encoded_size()], &expected_header);
-    assert_eq!(&header_output[header.encoded_size()..], &[0xA5; 7]);
+    assert_eq!(&header_output[..header.encoded_len()], &expected_header);
+    assert_eq!(&header_output[header.encoded_len()..], &[0xA5; 7]);
 
-    let mut list_output = vec![0x5A; list.encoded_size() + 5];
+    let mut list_output = vec![0x5A; list.encoded_len() + 5];
     assert_eq!(
-        list.write_into(&mut list_output).unwrap(),
+        list.encode_into(&mut list_output).unwrap(),
         expected_list.len()
     );
-    assert_eq!(&list_output[..list.encoded_size()], &expected_list);
-    assert_eq!(&list_output[list.encoded_size()..], &[0x5A; 5]);
+    assert_eq!(&list_output[..list.encoded_len()], &expected_list);
+    assert_eq!(&list_output[list.encoded_len()..], &[0x5A; 5]);
 }
 
 #[test]
 fn short_manager_block_outputs_stay_unchanged() {
+    fn check(block: impl Encode<Error = UnexpectedEof>) {
+        let length = block.encoded_len();
+        for available in 0..length {
+            let mut output = vec![0xA5; length];
+            let err = block.encode_into(&mut output[..available]).unwrap_err();
+            assert_eq!(
+                FormatError::from(err),
+                FormatError::UnexpectedEof {
+                    expected: length,
+                    available,
+                }
+            );
+            assert_eq!(output, vec![0xA5; length]);
+        }
+    }
+
     let widths = FormatWidths::from_sizes(2, 4).unwrap();
     let plan = format::write::FreeSpaceManager::new(widths, vec![section(0x200, 5)], 0).unwrap();
     let placed = plan
@@ -208,23 +225,8 @@ fn short_manager_block_outputs_stay_unchanged() {
             Some(32),
         )
         .unwrap();
-    let header = placed.header();
-    let list = placed.section_list();
-    let check = |length, write: &dyn Fn(&mut [u8]) -> Result<usize, FormatError>| {
-        for available in 0..length {
-            let mut output = vec![0xA5; length];
-            assert_eq!(
-                write(&mut output[..available]),
-                Err(FormatError::UnexpectedEof {
-                    expected: length,
-                    available,
-                })
-            );
-            assert_eq!(output, vec![0xA5; length]);
-        }
-    };
-    check(header.encoded_size(), &|output| header.write_into(output));
-    check(list.encoded_size(), &|output| list.write_into(output));
+    check(placed.header());
+    check(placed.section_list());
 }
 
 #[rstest]
@@ -248,7 +250,7 @@ fn short_manager_block_outputs_stay_unchanged() {
     section(0xFFFF, 64), 0,
     FormatError::DefinedAddressIsUndefined { address: 0xFFFF, offset_size: 2 }
 )]
-fn manager_preparation_rejects_invalid_fields(
+fn free_space_manager_rejects_invalid_fields(
     #[case] second: FreeSection,
     #[case] class: u8,
     #[case] expected: FormatError,
