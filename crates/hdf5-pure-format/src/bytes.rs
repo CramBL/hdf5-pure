@@ -198,6 +198,7 @@ pub(crate) fn read_optional_offset(
 ///
 /// Returns [`FormatError::UnexpectedEof`] if fewer than `width` bytes remain at `pos`.
 #[inline]
+#[cfg(test)]
 pub(crate) fn read_optional_offset_width(
     data: &[u8],
     pos: usize,
