@@ -372,6 +372,7 @@ pub use crate::object_header::ObjectHeaderChunk;
 pub use crate::object_header::ObjectHeaderChunkEncoding;
 pub use crate::object_header::ObjectHeaderChunkFrame;
 pub use crate::object_header::ObjectHeaderContinuation;
+pub use crate::object_header::ObjectHeaderEncoding;
 pub use crate::object_header::ObjectHeaderGap;
 pub use crate::object_header::ObjectHeaderPrefix;
 pub use crate::object_header::ObjectHeaderRootChunk;

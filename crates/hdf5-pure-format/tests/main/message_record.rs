@@ -223,7 +223,7 @@ fn header_message_refs_batch_typed_and_raw_messages() {
     .unwrap();
     let records: [Option<HeaderMessageRef<'_>>; 3] =
         [Some(typed.as_record()), None, Some(raw.as_record())];
-    let bytes = ObjectHeaderWriter::with_prepared_records(prefix, &records)
+    let bytes = ObjectHeaderWriter::with_records(prefix, &records)
         .unwrap()
         .serialize()
         .unwrap();
