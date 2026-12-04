@@ -2,12 +2,14 @@ use hdf5_pure_core::__private::StoredAddressExt;
 use hdf5_pure_core::FormatError;
 use hdf5_pure_core::OffsetWidth;
 use hdf5_pure_core::StoredAddress;
-use hdf5_pure_format::__private::VariableLengthDescriptor;
+use hdf5_pure_format::__private::{DecodeFrame, DecodePrefix, VariableLengthDescriptor};
 use rstest::rstest;
 use test_util::variable_length_descriptor::Address;
 
 #[rstest]
 #[case::zero_count_heap_reference(0, Address::Two(0x1234), 7)]
+#[case::zero_count_zero_address(0, Address::Four(0), 0)]
+#[case::zero_count_undefined_with_wide_index(0, Address::Eight(u64::MAX), u32::MAX)]
 #[case::full_fields(u32::MAX, Address::Four(0x1234_5678), u32::MAX)]
 #[case::two_zero_address(3, Address::Two(0), 0)]
 #[case::four_zero_address(3, Address::Four(0), 0)]
@@ -60,6 +62,14 @@ fn variable_length_descriptor_requires_complete_input_and_output(#[case] address
             VariableLengthDescriptor::parse(offsets, &expected[..available]).unwrap_err(),
             error
         );
+        assert_eq!(
+            VariableLengthDescriptor::decode_prefix(&expected[..available], offsets).unwrap_err(),
+            error
+        );
+        assert_eq!(
+            VariableLengthDescriptor::decode_frame(&expected[..available], offsets).unwrap_err(),
+            error
+        );
         let mut output = vec![0xab; available];
         assert_eq!(descriptor.write_into(&mut output).unwrap_err(), error);
         assert_eq!(output, vec![0xab; available]);
@@ -91,6 +101,20 @@ fn assert_descriptor(count: u32, address: Address, index: u32) {
     let (parsed, consumed) = VariableLengthDescriptor::parse(offsets, &output).unwrap();
     assert_eq!(consumed, expected.len());
     assert_eq!(parsed, descriptor);
+    let prefix = VariableLengthDescriptor::decode_prefix(&output, offsets).unwrap();
+    assert_eq!(prefix.consumed(), expected.len());
+    assert_eq!(prefix.into_value(), descriptor);
+    assert_eq!(
+        VariableLengthDescriptor::decode_frame(&expected, offsets).unwrap(),
+        descriptor
+    );
+    assert_eq!(
+        VariableLengthDescriptor::decode_frame(&output, offsets).unwrap_err(),
+        FormatError::TrailingMetadataBytes {
+            consumed: expected.len(),
+            frame_len: output.len(),
+        }
+    );
     let mut parsed_output = vec![0xcd; expected.len()];
     assert_eq!(
         parsed.write_into(&mut parsed_output).unwrap(),

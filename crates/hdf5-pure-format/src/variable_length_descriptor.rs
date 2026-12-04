@@ -6,7 +6,7 @@ use crate::address::StoredAddressExt;
 use crate::bytes;
 use crate::bytes::ByteCursor;
 use crate::bytes::UnexpectedEof;
-use crate::codec::{Encode, Sealed};
+use crate::codec::{self, DecodeFrame, DecodePrefix, Encode, Parsed, Sealed};
 use crate::error::FormatError;
 use crate::width::OffsetWidth;
 
@@ -81,13 +81,7 @@ impl VariableLengthDescriptor {
     /// # Ok::<(), FormatError>(())
     /// ```
     pub fn parse(offsets: OffsetWidth, raw: &[u8]) -> Result<(Self, usize), FormatError> {
-        let mut cursor = ByteCursor::new(raw);
-        let descriptor = match offsets {
-            OffsetWidth::Two => Self::read_fields(cursor.take_array::<10>()?, offsets)?,
-            OffsetWidth::Four => Self::read_fields(cursor.take_array::<12>()?, offsets)?,
-            OffsetWidth::Eight => Self::read_fields(cursor.take_array::<16>()?, offsets)?,
-        };
-        Ok((descriptor, cursor.position()))
+        Ok(Self::decode_prefix(raw, offsets)?.into_parts())
     }
 
     /// Reads the count, stored address, and index in wire order.
@@ -204,6 +198,46 @@ impl VariableLengthDescriptor {
     /// Returns the descriptor's size at its stored address width.
     pub fn encoded_size(&self) -> usize {
         self.encoded_len()
+    }
+}
+
+impl DecodePrefix<'_> for VariableLengthDescriptor {
+    type Context = OffsetWidth;
+    type Error = FormatError;
+
+    /// Decodes one variable-length descriptor at the start of `input`.
+    ///
+    /// Reads the four-byte element count, `offsets`-byte collection address, and four-byte object
+    /// index as little-endian integers, preserving zero and undefined addresses and ignoring
+    /// trailing bytes.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`FormatError::UnexpectedEof`] if `input` is shorter than
+    /// [`Self::serialized_size`] for `offsets`.
+    fn decode_prefix(input: &[u8], offsets: OffsetWidth) -> Result<Parsed<Self>, Self::Error> {
+        let mut cursor = ByteCursor::new(input);
+        let descriptor = match offsets {
+            OffsetWidth::Two => Self::read_fields(cursor.take_array::<10>()?, offsets)?,
+            OffsetWidth::Four => Self::read_fields(cursor.take_array::<12>()?, offsets)?,
+            OffsetWidth::Eight => Self::read_fields(cursor.take_array::<16>()?, offsets)?,
+        };
+        Ok(Parsed::from_cursor(descriptor, &cursor))
+    }
+}
+
+impl DecodeFrame<'_> for VariableLengthDescriptor {
+    type Context = OffsetWidth;
+    type Error = FormatError;
+
+    /// Decodes one variable-length descriptor that occupies all of `frame`.
+    ///
+    /// # Errors
+    ///
+    /// Returns the errors of [`Self::decode_prefix`], or [`FormatError::TrailingMetadataBytes`]
+    /// if bytes follow the descriptor in `frame`.
+    fn decode_frame(frame: &[u8], offsets: OffsetWidth) -> Result<Self, Self::Error> {
+        Ok(codec::decode_exact::<Self>(frame, offsets)?)
     }
 }
 
