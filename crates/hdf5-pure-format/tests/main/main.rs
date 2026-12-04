@@ -26,6 +26,7 @@ mod file_space_info;
 mod fill_value;
 mod filter_pipeline;
 mod fixed_array;
+mod fractal_heap_block;
 mod fractal_heap_header;
 mod fractal_heap_huge;
 mod fractal_heap_id;
