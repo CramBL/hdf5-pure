@@ -126,9 +126,12 @@ fn pure_initialization_supports_native_first_writes(
     assert_eq!(dataset.read_i32().unwrap(), [3, 4, 5]);
     assert_eq!(dataset.chunks().unwrap().len(), 3);
     let image = std::fs::read(&path).unwrap();
-    let header =
-        ExtensibleArrayHeader::parse(&image, usize::try_from(address.get()).unwrap(), 8, 8)
-            .unwrap();
+    let header = ExtensibleArrayHeader::parse_at(
+        &image,
+        usize::try_from(address.get()).unwrap(),
+        FormatWidths::from_sizes(8, 8).unwrap(),
+    )
+    .unwrap();
     assert_eq!(header.max_index_bits().get(), parameters[0]);
     assert_eq!(
         header.creation_parameters().inline_elements(),
@@ -214,7 +217,9 @@ fn c_header_statistics_are_retained(#[case] count: usize) {
     let expected = extensible_array::header_stats(&path);
     let image = std::fs::read(&path).unwrap();
     let at = bytes::sole_signature(&image, extensible_array::SIGNATURE);
-    let header = ExtensibleArrayHeader::parse(&image, at, 8, 8).unwrap();
+    let header =
+        ExtensibleArrayHeader::parse_at(&image, at, FormatWidths::from_sizes(8, 8).unwrap())
+            .unwrap();
     assert_eq!(
         *header.stored_statistics(),
         ExtensibleArrayStats {

@@ -7,7 +7,7 @@
 use hdf5_pure::FileBuilder;
 use hdf5_pure::UserblockSize;
 use hdf5_pure::{Chunk, Error, File, FileAccessProperties, MemoryStrategy, SyncPolicy};
-use hdf5_pure_format::__private::ExtensibleArrayHeader;
+use hdf5_pure_format::__private::{ExtensibleArrayHeader, FormatWidths};
 use libhdf5::Extent;
 use libhdf5::datatype::ByteOrder as NativeByteOrder;
 use libhdf5::file::LibraryVersion;
@@ -381,7 +381,9 @@ fn immediate_replacement_reclaims_native_tail_at_each_record_location(
     file.close().unwrap();
     let bytes = std::fs::read(&path).unwrap();
     let header_at = test_util::bytes::sole_signature(&bytes, EA_HEADER_SIGNATURE);
-    let header = ExtensibleArrayHeader::parse(&bytes, header_at, 8, 8).unwrap();
+    let header =
+        ExtensibleArrayHeader::parse_at(&bytes, header_at, FormatWidths::from_sizes(8, 8).unwrap())
+            .unwrap();
     assert_eq!(
         (
             header.creation_parameters().inline_elements(),

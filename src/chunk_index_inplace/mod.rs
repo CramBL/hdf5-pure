@@ -3033,6 +3033,7 @@ mod tests {
     use hdf5_pure_core::__private::FileRange;
     use hdf5_pure_core::__private::FileRegion;
     use hdf5_pure_core::PhysicalAddress;
+    use hdf5_pure_format::__private::DecodeFrame;
     use hdf5_pure_format::__private::LAYOUT_PROPERTIES_OFFSET;
     use hdf5_pure_format::__private::LayoutVersion;
     use rstest::rstest;
@@ -3903,7 +3904,8 @@ mod tests {
         bytes.resize(ExtensibleArrayHeader::serialized_size(8, 8), 0);
         let len = bytes.len();
         checksum::stamp_trailing(&mut bytes, 0, len);
-        ExtensibleArrayHeader::parse(&bytes, 0, 8, 8).unwrap()
+        ExtensibleArrayHeader::decode_frame(&bytes, FormatWidths::from_sizes(8, 8).unwrap())
+            .unwrap()
     }
 
     #[rstest]
