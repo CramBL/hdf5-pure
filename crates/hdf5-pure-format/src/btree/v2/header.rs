@@ -263,8 +263,8 @@ impl Sealed for BTreeV2Header {}
 // The fixed-width fields of the version 0 header, including its checksum, are defined in
 // "Version 2 B-trees" of the format specification, version 4.0.
 const HEADER_FIXED_LEN: usize = 22;
-const HEADER_SIGNATURE: &[u8; 4] = b"BTHD";
-const HEADER_VERSION: u8 = 0;
+pub(super) const HEADER_SIGNATURE: &[u8; 4] = b"BTHD";
+pub(super) const HEADER_VERSION: u8 = 0;
 
 #[cfg(test)]
 #[path = "tests/header.rs"]

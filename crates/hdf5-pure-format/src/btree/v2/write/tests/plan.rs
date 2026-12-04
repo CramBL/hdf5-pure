@@ -104,7 +104,7 @@ fn record_preparation_rejects_an_overflowing_byte_length() {
     )
     .unwrap();
     plan.total_records = u64::MAX / 17 + 1;
-    let error = plan.prepare_records(&[]).err().unwrap();
+    let error = plan.check_records(&[]).err().unwrap();
     assert_eq!(
         error,
         FormatError::Internal("planned record buffer length exceeds u64::MAX".into())

@@ -608,9 +608,9 @@ impl BTreeV2NodeKind {
 pub(super) const NODE_PREFIX_LEN: usize = 6;
 pub(super) const NODE_CHECKSUM_LEN: usize = 4;
 pub(super) const NODE_OVERHEAD: u32 = 10;
-const NODE_VERSION: u8 = 0;
-const LEAF_SIGNATURE: &[u8; 4] = b"BTLF";
-const INTERNAL_SIGNATURE: &[u8; 4] = b"BTIN";
+pub(super) const NODE_VERSION: u8 = 0;
+pub(super) const LEAF_SIGNATURE: &[u8; 4] = b"BTLF";
+pub(super) const INTERNAL_SIGNATURE: &[u8; 4] = b"BTIN";
 
 #[cfg(test)]
 #[path = "tests/node.rs"]

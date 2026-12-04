@@ -11,6 +11,7 @@ use crate::error::FormatError;
 /// Each child count fits its field in the parent. The root total equals the tree's record count.
 pub(super) struct CheckedNodeEncoding<'a> {
     plan: &'a BTreeV2Plan,
+    node_size: usize,
     subtree_total: Vec<u64>,
     root_records: u16,
 }
@@ -18,6 +19,10 @@ pub(super) struct CheckedNodeEncoding<'a> {
 impl<'a> CheckedNodeEncoding<'a> {
     pub(super) fn root_records(&self) -> u16 {
         self.root_records
+    }
+
+    pub(super) fn node_size(&self) -> usize {
+        self.node_size
     }
 
     pub(super) fn subtree_total(&self, index: usize) -> u64 {
@@ -78,6 +83,7 @@ impl<'a> CheckedNodeEncoding<'a> {
         .map_err(|_error| FormatError::Internal("B-tree root count exceeds u16::MAX".into()))?;
         Ok(Self {
             plan,
+            node_size,
             subtree_total,
             root_records,
         })

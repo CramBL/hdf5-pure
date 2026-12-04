@@ -3,8 +3,8 @@ use alloc::vec::Vec;
 use crate::address::StoredAddress;
 use crate::error::FormatError;
 
+use super::checked::CheckedNodeEncoding;
 use super::plan::BTreeV2Plan;
-use super::prepared::CheckedNodeEncoding;
 
 impl BTreeV2Plan {
     /// Assigns independently selected stored addresses to the planned nodes.
