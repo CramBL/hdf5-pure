@@ -168,11 +168,10 @@ pub fn assert_representation(file: &File, bytes: &[u8], fixture: Fixture) {
             }
             Fixture::ManyLinks => {
                 assert!(links.is_empty());
-                let heap = FractalHeapHeader::parse(
+                let heap = FractalHeapHeader::parse_at(
                     bytes,
                     usize::try_from(info.fractal_heap_address().unwrap().get()).unwrap(),
-                    widths.offsets.get(),
-                    widths.lengths.get(),
+                    widths,
                 )
                 .unwrap();
                 assert_eq!(heap.managed_objects_count, 20);

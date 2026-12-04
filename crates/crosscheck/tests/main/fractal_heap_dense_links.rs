@@ -1021,7 +1021,15 @@ fn c_written_managed_ids_use_the_shared_geometry_and_field_encoding(
     file.close().unwrap();
     let bytes = std::fs::read(&path).unwrap();
     let heap_at = test_util::bytes::sole_signature(&bytes, test_util::fractal_heap::SIGNATURE);
-    let header = FractalHeapHeader::parse(&bytes, heap_at, 8, 8).unwrap();
+    let header = FractalHeapHeader::parse_at(
+        &bytes,
+        heap_at,
+        FormatWidths {
+            offsets: OffsetWidth::Eight,
+            lengths: LengthWidth::Eight,
+        },
+    )
+    .unwrap();
     assert_eq!(header.starting_block_size, starting_block_size);
     assert_eq!(header.max_heap_size, heap_bits);
     assert_eq!(header.heap_id_length, id_length);
@@ -1241,7 +1249,15 @@ fn c_written_tiny_ids_borrow_their_inline_objects(#[values(false, true)] streami
 
     let image = std::fs::read(&path).unwrap();
     let heap_at = test_util::bytes::sole_signature(&image, test_util::fractal_heap::SIGNATURE);
-    let header = FractalHeapHeader::parse(&image, heap_at, 2, 8).unwrap();
+    let header = FractalHeapHeader::parse_at(
+        &image,
+        heap_at,
+        FormatWidths {
+            offsets: OffsetWidth::Two,
+            lengths: LengthWidth::Eight,
+        },
+    )
+    .unwrap();
     assert_eq!(header.heap_id_length, 7);
     assert_eq!(header.tiny_objects_count, 16);
     assert_eq!(header.managed_objects_count, 0);

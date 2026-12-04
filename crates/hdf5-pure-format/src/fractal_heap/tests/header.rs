@@ -157,7 +157,17 @@ fn header_parsers_acquire_the_complete_prefix_before_interpreting_it(
         FractalHeapHeaderFrame::parse(prefix, OffsetWidth::Eight, LengthWidth::Eight),
         Err(error.clone())
     );
-    assert_eq!(FractalHeapHeader::parse(prefix, 0, 8, 8), Err(error));
+    assert_eq!(
+        FractalHeapHeader::parse_at(
+            prefix,
+            0,
+            FormatWidths {
+                offsets: OffsetWidth::Eight,
+                lengths: LengthWidth::Eight,
+            },
+        ),
+        Err(error)
+    );
     let error = FormatError::InsufficientRegion {
         required_start: 0,
         required_length: FractalHeapHeaderFrame::PREFIX_LEN as u64,
@@ -197,7 +207,7 @@ fn header_parsers_reject_invalid_framing_before_acquiring_the_body(
         Err(error.clone())
     );
     assert_eq!(
-        FractalHeapHeader::parse(prefix, 0, 8, 8),
+        FractalHeapHeader::parse_at(prefix, 0, FormatWidths { offsets, lengths }),
         Err(error.clone())
     );
     assert_eq!(
@@ -271,7 +281,8 @@ fn complete_headers_retain_filter_metadata_with_two_and_eight_byte_fields(
     if client_count == 80 {
         assert!(bytes.len() > 256);
     }
-    let parsed = FractalHeapHeader::parse_bytes(&bytes, offsets, lengths).unwrap();
+    let parsed =
+        FractalHeapHeader::decode_frame(&bytes, FormatWidths { offsets, lengths }).unwrap();
     assert_eq!(parsed.filtering, filtering);
     assert_eq!(parsed.managed_objects_count, 3);
     let locator = FractalHeapHeaderLocator::new(PhysicalAddress::new(0), offsets, lengths);
@@ -287,7 +298,7 @@ fn complete_headers_retain_filter_metadata_with_two_and_eight_byte_fields(
     file.extend_from_slice(&bytes);
     file.extend_from_slice(&[0xFF; 7]);
     assert_eq!(
-        FractalHeapHeader::parse(&file, 13, offsets.get(), lengths.get()),
+        FractalHeapHeader::parse_at(&file, 13, FormatWidths { offsets, lengths }),
         Ok(parsed.clone())
     );
     assert_eq!(
@@ -394,7 +405,14 @@ fn an_incomplete_header_requires_its_complete_framed_extent(
         available,
     };
     assert_eq!(
-        FractalHeapHeader::parse(&bytes, 0, 8, 8),
+        FractalHeapHeader::parse_at(
+            &bytes,
+            0,
+            FormatWidths {
+                offsets: OffsetWidth::Eight,
+                lengths: LengthWidth::Eight,
+            },
+        ),
         Err(error.clone())
     );
     assert_eq!(
@@ -421,7 +439,14 @@ fn malformed_filter_information_returns_its_pipeline_error(
         .filtering(91, 1, pipeline)
         .build(Widths::EIGHT);
     assert_eq!(
-        FractalHeapHeader::parse(&bytes, 0, 8, 8),
+        FractalHeapHeader::parse_at(
+            &bytes,
+            0,
+            FormatWidths {
+                offsets: OffsetWidth::Eight,
+                lengths: LengthWidth::Eight,
+            },
+        ),
         Err(error.clone())
     );
     assert_eq!(
@@ -456,7 +481,13 @@ fn embedded_filter_pipeline_rejects_trailing_bytes(
         frame_len: with_tail.len(),
     };
     assert_eq!(
-        FractalHeapHeader::parse(&bytes, 0, 8, 8),
+        FractalHeapHeader::decode_frame(
+            &bytes,
+            FormatWidths {
+                offsets: OffsetWidth::Eight,
+                lengths: LengthWidth::Eight,
+            },
+        ),
         Err(expected.clone())
     );
     assert_eq!(
@@ -485,7 +516,14 @@ fn header_accepts_exact_zero_filter_embedded_pipeline(
         pipeline,
     };
 
-    let parsed = FractalHeapHeader::parse(&bytes, 0, 8, 8).unwrap();
+    let parsed = FractalHeapHeader::decode_frame(
+        &bytes,
+        FormatWidths {
+            offsets: OffsetWidth::Eight,
+            lengths: LengthWidth::Eight,
+        },
+    )
+    .unwrap();
     assert_eq!(parsed.filtering, expected);
     assert_eq!(
         parse_header_region(&bytes, OffsetWidth::Eight, LengthWidth::Eight)
@@ -519,14 +557,14 @@ fn header_parsers_apply_checksum_policy_before_decoding_the_filter_pipeline(
         invalid_pipeline.clone()
     };
     assert_eq!(
-        FractalHeapHeader::parse_bytes(&bytes, offsets, lengths),
+        FractalHeapHeader::decode_frame(&bytes, FormatWidths { offsets, lengths }),
         Err(error.clone())
     );
     assert_eq!(parse_header_region(&bytes, offsets, lengths), Err(error));
 
     test_util::checksum::restamp(&mut bytes, 0, extent);
     assert_eq!(
-        FractalHeapHeader::parse_bytes(&bytes, offsets, lengths),
+        FractalHeapHeader::decode_frame(&bytes, FormatWidths { offsets, lengths }),
         Err(invalid_pipeline.clone())
     );
     assert_eq!(
@@ -555,7 +593,14 @@ fn a_header_checksum_error_reports_the_final_checksum(#[case] filtered: bool) {
     bytes[checksum_pos..].copy_from_slice(&expected.to_le_bytes());
     let error = FormatError::ChecksumMismatch { expected, computed };
     assert_eq!(
-        FractalHeapHeader::parse(&bytes, 0, 8, 8),
+        FractalHeapHeader::parse_at(
+            &bytes,
+            0,
+            FormatWidths {
+                offsets: OffsetWidth::Eight,
+                lengths: LengthWidth::Eight,
+            },
+        ),
         Err(error.clone())
     );
     assert_eq!(
@@ -594,7 +639,14 @@ fn a_header_parses_to_its_fields() {
     };
 
     assert_eq!(
-        FractalHeapHeader::parse(&file_data, 0, 8, 8),
+        FractalHeapHeader::parse_at(
+            &file_data,
+            0,
+            FormatWidths {
+                offsets: OffsetWidth::Eight,
+                lengths: LengthWidth::Eight,
+            },
+        ),
         Ok(expected.clone())
     );
     assert_eq!(
@@ -614,7 +666,14 @@ fn a_parsed_header_serializes_to_the_bytes_it_was_parsed_from(
     let bytes = fractal_heap::Header::new(0x100)
         .managed_object_count(3)
         .build(widths);
-    let header = FractalHeapHeader::parse_bytes(&bytes, offset_width, length_width).unwrap();
+    let header = FractalHeapHeader::decode_frame(
+        &bytes,
+        FormatWidths {
+            offsets: offset_width,
+            lengths: length_width,
+        },
+    )
+    .unwrap();
 
     assert_eq!(
         header.serialize(offset_width, length_width),

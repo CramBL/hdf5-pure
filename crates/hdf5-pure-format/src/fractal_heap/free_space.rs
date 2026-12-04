@@ -97,12 +97,13 @@ impl<'a> FractalHeapFreeSpaceManager<'a> {
     /// use hdf5_pure_format::__private::FractalHeapFreeSection;
     /// use hdf5_pure_format::__private::FractalHeapFreeSpaceManager;
     /// use hdf5_pure_format::__private::FractalHeapSectionClass;
+    /// # use hdf5_pure_format::__private::DecodeFrame;
     /// # use hdf5_pure_format::__private::FractalHeapHeader;
     /// # use hdf5_pure_format::FormatError;
     /// # use test_util::fractal_heap;
     /// # let widths = FormatWidths::from_sizes(8, 8)?;
     /// # let heap_bytes = fractal_heap::Header::new(256).build(test_util::widths::Widths::EIGHT);
-    /// # let mut heap = FractalHeapHeader::parse_bytes(&heap_bytes, widths.offsets, widths.lengths)?;
+    /// # let mut heap = FractalHeapHeader::decode_frame(&heap_bytes, widths)?;
     /// # heap.current_rows_in_root_indirect_block = 6;
     /// # heap.managed_space = 16384;
     /// # let header_bytes = [

@@ -432,8 +432,7 @@ fn direct_huge_tracker_records_follow_addresses_in_an_independent_placement() {
             .iter()
             .any(|(_, bytes)| matches!(bytes, Cow::Owned(_)))
     );
-    let heap =
-        FractalHeapHeader::parse_bytes(&blocks[0].1, widths.offsets, widths.lengths).unwrap();
+    let heap = FractalHeapHeader::decode_frame(&blocks[0].1, widths).unwrap();
     assert_eq!(heap.huge_objects_count, 2);
     assert!(heap.huge_ids_direct_with_widths(widths));
     let header = blocks

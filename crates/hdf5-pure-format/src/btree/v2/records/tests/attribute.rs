@@ -14,18 +14,19 @@ use crate::fractal_heap::FractalHeapIdKind;
 use crate::fractal_heap::FractalHeapIdLayout;
 use crate::message_flags::MessageFlags;
 use crate::shared_message::FHEAP_ID_LEN;
-use crate::width::{LengthWidth, OffsetWidth};
+use crate::width::{FormatWidths, LengthWidth, OffsetWidth};
 
 // "Fractal Heap" of the format specification, version 4.0, defines tiny heap ID type 2
 // in bits 4 and 5. Zero length bits encode a one-byte object.
 const TINY_ID_TAG: u8 = 0x20;
 
 fn attribute_id_layout() -> FractalHeapIdLayout {
-    let mut header = FractalHeapHeader::parse(
+    let mut header = FractalHeapHeader::decode_frame(
         &test_util::fractal_heap::Header::new(256).build(Widths::EIGHT),
-        0,
-        8,
-        8,
+        FormatWidths {
+            offsets: OffsetWidth::Eight,
+            lengths: LengthWidth::Eight,
+        },
     )
     .unwrap();
     header.heap_id_length = 8;

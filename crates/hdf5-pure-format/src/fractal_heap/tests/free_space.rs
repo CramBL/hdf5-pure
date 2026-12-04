@@ -4,6 +4,7 @@ use test_util::fractal_heap;
 use test_util::widths::Widths;
 
 use crate::checksum;
+use crate::codec::DecodeFrame;
 use crate::free_space_manager::FreeSpaceManagerHeader;
 use crate::free_space_manager::FreeSpaceManagerHeaderRef;
 use crate::width::FormatWidths;
@@ -13,12 +14,9 @@ use super::*;
 #[test]
 fn parses_c_written_single_and_first_row_sections_with_reconstructed_ghost_counts() {
     let widths = FormatWidths::from_sizes(8, 8).unwrap();
-    let heap = FractalHeapHeader::parse_bytes(
-        &fractal_heap::dense_link_free_space_header(),
-        widths.offsets,
-        widths.lengths,
-    )
-    .unwrap();
+    let heap =
+        FractalHeapHeader::decode_frame(&fractal_heap::dense_link_free_space_header(), widths)
+            .unwrap();
     let header_bytes = fractal_heap::dense_link_free_space_manager();
     let header_ref = FreeSpaceManagerHeaderRef::new(widths, PhysicalAddress::new(1403)).unwrap();
     let frame = header_ref
@@ -712,13 +710,12 @@ fn distinguishes_heap_and_file_client_header_validation() {
 }
 
 fn heap(widths: FormatWidths) -> FractalHeapHeader {
-    let mut heap = FractalHeapHeader::parse_bytes(
+    let mut heap = FractalHeapHeader::decode_frame(
         &fractal_heap::Header::new(256).build(Widths {
             offset: usize::from(widths.offsets.get()),
             length: usize::from(widths.lengths.get()),
         }),
-        widths.offsets,
-        widths.lengths,
+        widths,
     )
     .unwrap();
     heap.managed_space = 4096;

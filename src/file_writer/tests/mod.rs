@@ -1291,13 +1291,12 @@ fn group_link_representation_matches_child_count(
         DEFAULT_GROUP_INFO
     );
     if count >= 100 {
-        let heap = FractalHeapHeader::parse(
+        let heap = FractalHeapHeader::parse_at(
             &bytes,
             (info.fractal_heap_address().unwrap().get() + userblock)
                 .to_usize()
                 .unwrap(),
-            OFFSET_SIZE,
-            LENGTH_SIZE,
+            WIDTHS,
         )
         .unwrap();
         assert!(heap.current_rows_in_root_indirect_block > 0);
@@ -1350,7 +1349,7 @@ fn dense_link_addresses_exceed_four_gibibytes(#[case] nested: bool) {
         .iter()
         .find(|(_, bytes)| bytes.starts_with(FRACTAL_HEAP_SIGNATURE))
         .unwrap();
-    let heap = FractalHeapHeader::parse_bytes(bytes, OFFSET_WIDTH, LENGTH_WIDTH).unwrap();
+    let heap = FractalHeapHeader::parse_at(bytes, 0, WIDTHS).unwrap();
     assert!(heap.root_block_address.get() > u64::from(u32::MAX));
     assert_eq!(heap.managed_objects_count, 9);
     assert!(

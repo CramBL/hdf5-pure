@@ -27,10 +27,12 @@ fn huge_tracker_records_select_the_heap_encoding(
     #[case] direct: bool,
     #[case] filter_count: usize,
 ) {
-    let mut header = FractalHeapHeader::parse_bytes(
+    let mut header = FractalHeapHeader::decode_frame(
         &test_util::fractal_heap::Header::new(256).build(test_util::widths::Widths::EIGHT),
-        OffsetWidth::Eight,
-        LengthWidth::Eight,
+        FormatWidths {
+            offsets: OffsetWidth::Eight,
+            lengths: LengthWidth::Eight,
+        },
     )
     .unwrap();
     header.btree_huge_objects_address = StoredAddress::new(0x200);

@@ -1156,12 +1156,8 @@ mod tests {
         const COUNT: usize = 6;
         let bytes = file_with_huge_attributes(COUNT);
         let (info, fh_addr, widths) = dense_attribute_info(&bytes);
-        let heap = FractalHeapHeader::parse_bytes(
-            &bytes[fh_addr.get().to_usize().unwrap()..],
-            widths.offsets,
-            widths.lengths,
-        )
-        .unwrap();
+        let heap =
+            FractalHeapHeader::parse_at(&bytes, fh_addr.get().to_usize().unwrap(), widths).unwrap();
         assert_eq!(heap.huge_objects_count, COUNT as u64);
         let source = ObservedSource::new(&bytes);
         let streamed = extract_dense_attributes_from_source(
@@ -1216,8 +1212,7 @@ mod tests {
         let mut bytes = file_with_managed_attributes(COUNT);
         let (info, fh_addr, widths) = dense_attribute_info(&bytes);
         let at = fh_addr.get().to_usize().unwrap();
-        let mut heap =
-            FractalHeapHeader::parse_bytes(&bytes[at..], widths.offsets, widths.lengths).unwrap();
+        let mut heap = FractalHeapHeader::parse_at(&bytes, at, widths).unwrap();
         assert_eq!(heap.huge_objects_count, 0);
         let tracker = bytes.len() as u64;
         bytes.extend_from_slice(&[0; 64]);

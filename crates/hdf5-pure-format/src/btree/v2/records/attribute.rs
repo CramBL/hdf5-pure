@@ -337,15 +337,15 @@ enum DenseAttributeIndexKind {
 ///
 /// ```
 /// # use hdf5_pure_format::__private::{
-/// #     AttributeRecord, BTREE_V2_ATTRIBUTE_NAME, DenseAttributeRecord, DenseAttributeTarget,
-/// #     FractalHeapHeader, FractalHeapIdLayout, LengthWidth, MessageFlags, OffsetWidth,
+/// #     AttributeRecord, BTREE_V2_ATTRIBUTE_NAME, DecodeFrame, DenseAttributeRecord,
+/// #     DenseAttributeTarget, FormatWidths, FractalHeapHeader, FractalHeapIdLayout, LengthWidth,
+/// #     MessageFlags, OffsetWidth,
 /// # };
 /// # use hdf5_pure_format::FormatError;
 /// # use test_util::{fractal_heap, widths::Widths};
-/// # let mut heap = FractalHeapHeader::parse_bytes(
+/// # let mut heap = FractalHeapHeader::decode_frame(
 /// #     &fractal_heap::Header::new(256).build(Widths::EIGHT),
-/// #     OffsetWidth::Eight,
-/// #     LengthWidth::Eight,
+/// #     FormatWidths { offsets: OffsetWidth::Eight, lengths: LengthWidth::Eight },
 /// # )?;
 /// # heap.heap_id_length = 8;
 /// # let layout = FractalHeapIdLayout::new(&heap, OffsetWidth::Eight, LengthWidth::Eight);

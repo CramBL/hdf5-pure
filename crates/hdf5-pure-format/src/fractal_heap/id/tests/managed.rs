@@ -6,12 +6,20 @@ use crate::error::FormatError;
 use crate::fractal_heap::{
     FractalHeapHeader, FractalHeapIdKind, FractalHeapIdLayout, test_support,
 };
-use crate::width::{LengthWidth, OffsetWidth};
+use crate::width::{FormatWidths, LengthWidth, OffsetWidth};
 
 #[test]
 fn a_managed_id_decodes_to_its_offset_and_length() {
     let file_data = fractal_heap::heap_with_one_object(b"Hello, World!", Widths::EIGHT);
-    let hdr = FractalHeapHeader::parse(&file_data, 0, 8, 8).unwrap();
+    let hdr = FractalHeapHeader::parse_at(
+        &file_data,
+        0,
+        FormatWidths {
+            offsets: OffsetWidth::Eight,
+            lengths: LengthWidth::Eight,
+        },
+    )
+    .unwrap();
 
     // Byte 0 holds version 0 in bits 6-7 and type 0 in bits 4-5. Bytes 1-6 hold the offset in
     // `max_heap_size` (16) bits, then the length: offset 0 and length 13 pack to 0x000D_0000.

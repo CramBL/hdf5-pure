@@ -4,9 +4,11 @@ use test_util::widths::Widths;
 
 use super::*;
 use crate::address::StoredAddressExt;
+use crate::codec::DecodeFrame;
 use crate::fractal_heap::{
     FractalHeapIdKind, FractalHeapIdLayout, FractalHeapIdView, test_support,
 };
+use crate::width::FormatWidths;
 
 #[rstest]
 #[case::filtered(true, FormatError::InvalidFractalHeapGeometry)]
@@ -231,8 +233,14 @@ fn filtered_huge_ids_accept_an_empty_pipeline(#[values(false, true)] direct: boo
     let encoded = fractal_heap::Header::new(u64::MAX)
         .filtering(0, 0, vec![test_support::PIPELINE_VERSION_TWO, 0])
         .build(Widths::EIGHT);
-    let mut header =
-        FractalHeapHeader::parse_bytes(&encoded, OffsetWidth::Eight, LengthWidth::Eight).unwrap();
+    let mut header = FractalHeapHeader::decode_frame(
+        &encoded,
+        FormatWidths {
+            offsets: OffsetWidth::Eight,
+            lengths: LengthWidth::Eight,
+        },
+    )
+    .unwrap();
     header.heap_id_length = if direct { 29 } else { 8 };
     header.btree_huge_objects_address = StoredAddress::new(0x800);
     let id = if direct {

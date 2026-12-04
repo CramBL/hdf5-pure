@@ -9,7 +9,8 @@ use std::path::Path;
 
 use hdf5_pure::{AttrValue, File};
 use hdf5_pure_core::__private::DecodedStoredAddress;
-use hdf5_pure_format::__private::FractalHeapHeader;
+use hdf5_pure_core::{LengthWidth, OffsetWidth};
+use hdf5_pure_format::__private::{FormatWidths, FractalHeapHeader};
 
 use test_util::fractal_heap;
 use test_util_hdf5::heap_interop;
@@ -54,7 +55,15 @@ fn assert_huge_only_storage_unavailable(path: &Path) -> u16 {
         "fixture should contain one fractal heap"
     );
     let heap_at = heap_headers[0];
-    let heap = FractalHeapHeader::parse(&bytes, heap_at, 8, 8).unwrap();
+    let heap = FractalHeapHeader::parse_at(
+        &bytes,
+        heap_at,
+        FormatWidths {
+            offsets: OffsetWidth::Eight,
+            lengths: LengthWidth::Eight,
+        },
+    )
+    .unwrap();
     assert_eq!(heap.managed_objects_count, 0);
     assert_eq!(heap.allocated_managed_space, 0);
     assert_eq!(heap.root_block_address.get(), u64::MAX);
@@ -240,7 +249,15 @@ fn c_written_internal_heap_manager_storage_stays_unavailable() {
     let heap_headers = fractal_heap::header_offsets(&bytes);
     assert_eq!(heap_headers.len(), 1);
     let heap_at = heap_headers[0];
-    let heap = FractalHeapHeader::parse(&bytes, heap_at, 8, 8).unwrap();
+    let heap = FractalHeapHeader::parse_at(
+        &bytes,
+        heap_at,
+        FormatWidths {
+            offsets: OffsetWidth::Eight,
+            lengths: LengthWidth::Eight,
+        },
+    )
+    .unwrap();
     assert!(heap.managed_objects_count > 0);
     assert_ne!(
         heap.managed_block_free_space_manager_address.get(),

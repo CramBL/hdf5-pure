@@ -42,15 +42,14 @@ impl FractalHeapIdLayout {
     /// # use hdf5_pure_core::StoredAddress;
     /// # use hdf5_pure_core::__private::StoredAddressExt;
     /// # use hdf5_pure_format::__private::{
-    /// #     FractalHeapHeader, FractalHeapIdKind, FractalHeapIdLayout, HugeIndirectKeyEncoding,
-    /// #     HugeObjectReference, LengthWidth, OffsetWidth,
+    /// #     DecodeFrame, FormatWidths, FractalHeapHeader, FractalHeapIdKind, FractalHeapIdLayout,
+    /// #     HugeIndirectKeyEncoding, HugeObjectReference, LengthWidth, OffsetWidth,
     /// # };
     /// # use hdf5_pure_format::FormatError;
     /// # use test_util::{fractal_heap, widths::Widths};
-    /// # let mut heap = FractalHeapHeader::parse_bytes(
+    /// # let mut heap = FractalHeapHeader::decode_frame(
     /// #     &fractal_heap::Header::new(256).build(Widths::new(8, 2)),
-    /// #     OffsetWidth::Eight,
-    /// #     LengthWidth::Two,
+    /// #     FormatWidths { offsets: OffsetWidth::Eight, lengths: LengthWidth::Two },
     /// # )?;
     /// # heap.btree_huge_objects_address = StoredAddress::new(512);
     /// let ids = FractalHeapIdLayout::with_huge_key_encoding(

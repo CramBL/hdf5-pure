@@ -583,7 +583,15 @@ pub enum AllocationClass {
 ///
 /// Panics if the header cannot be parsed or [`Heap::new`] fails a fixture assertion.
 pub fn allocations(bytes: &[u8], address: u64) -> Vec<Allocation> {
-    let header = FractalHeapHeader::parse(bytes, usize::try_from(address).unwrap(), 8, 8).unwrap();
+    let header = FractalHeapHeader::parse_at(
+        bytes,
+        usize::try_from(address).unwrap(),
+        FormatWidths {
+            offsets: OffsetWidth::Eight,
+            lengths: LengthWidth::Eight,
+        },
+    )
+    .unwrap();
     Heap::new(bytes, address, &header).allocations
 }
 

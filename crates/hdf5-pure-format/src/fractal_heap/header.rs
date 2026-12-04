@@ -19,9 +19,9 @@ use crate::width::{FormatWidths, LengthWidth, OffsetWidth};
 ///
 /// A group in dense storage keeps its links in a fractal heap, an object in dense storage keeps
 /// its attributes in one, and a file that shares messages keeps the messages of each index in one.
-/// [`parse`](Self::parse) accepts version 0 and retains the optional root filter fields and filter
-/// pipeline. [`serialize`](Self::serialize) writes headers with
-/// [`FractalHeapFiltering::Unfiltered`].
+/// [`DecodePrefix`], [`DecodeFrame`], and [`parse_at`](Self::parse_at) accept version 0 and retain
+/// the optional root filter fields and filter pipeline. [`FractalHeapHeaderEncoding`] and
+/// [`serialize`](Self::serialize) write headers with [`FractalHeapFiltering::Unfiltered`].
 ///
 /// The header is defined in "Fractal Heap" of the [format specification, version 4.0][spec].
 ///
@@ -109,59 +109,6 @@ impl FractalHeapHeader {
             available: file_data.len(),
         })?;
         Self::decode_prefix(input, widths).map(Parsed::into_value)
-    }
-
-    /// Parses the fractal heap header at `offset` in `file_data`.
-    ///
-    /// `offset_size` and `length_size` are the superblock's "Size of Offsets" and "Size of
-    /// Lengths" bytes. Parses the complete header using [`parse_bytes`](Self::parse_bytes).
-    ///
-    /// # Errors
-    ///
-    /// Returns [`FormatError::InvalidOffsetSize`] or [`FormatError::InvalidLengthSize`] if a width
-    /// is not 2, 4, or 8, [`FormatError::UnexpectedEof`] if `offset` is beyond the end of
-    /// `file_data`, and the errors [`parse_bytes`](Self::parse_bytes) returns.
-    pub fn parse(
-        file_data: &[u8],
-        offset: usize,
-        offset_size: u8,
-        length_size: u8,
-    ) -> Result<FractalHeapHeader, FormatError> {
-        let widths = FormatWidths::from_sizes(offset_size, length_size)?;
-        Self::parse_at(file_data, offset, widths)
-    }
-
-    /// Parses the complete version 0 header at the start of `data`.
-    ///
-    /// `offsets` and `lengths` are the file's address and length widths. The parser acquires the
-    /// complete fixed prefix before checking the signature and version. It uses the prefix to
-    /// determine the complete header length and ignores bytes after the checksum.
-    ///
-    /// With the `checksum` feature, the parser verifies the checksum over all preceding header
-    /// bytes before decoding any body fields, including the optional root filter fields and
-    /// filter pipeline.
-    ///
-    /// # Errors
-    ///
-    /// Returns [`FormatError::UnexpectedEof`] if `data` is shorter than the fixed prefix or the
-    /// complete header length derived from it. Propagates the other errors of
-    /// [`FractalHeapHeaderFrame::parse`].
-    ///
-    /// With the `checksum` feature, returns [`FormatError::ChecksumMismatch`] if the stored
-    /// checksum differs from the computed one.
-    ///
-    /// Returns [`FormatError::InvalidFilterPipelineVersion`] if the filter pipeline version is
-    /// not 1 or 2, [`FormatError::InvalidFilterPipelineField`] if a pipeline field exceeds its
-    /// format limit, and [`FormatError::InvalidFilterName`] if a stored filter name is malformed.
-    /// Returns [`FormatError::UnexpectedEof`] if a field within the encoded pipeline is
-    /// incomplete, or [`FormatError::TrailingMetadataBytes`] if bytes follow the pipeline within
-    /// its declared length.
-    pub fn parse_bytes(
-        data: &[u8],
-        offsets: OffsetWidth,
-        lengths: LengthWidth,
-    ) -> Result<Self, FormatError> {
-        Self::decode_prefix(data, FormatWidths { offsets, lengths }).map(Parsed::into_value)
     }
 
     /// Decodes the header body at the field widths used to frame it.
@@ -722,7 +669,7 @@ impl FractalHeapHeaderRef {
     /// or [`parse_range`](Self::parse_range), or if the length derived from the prefix exceeds
     /// that range. Returns [`FormatError::OffsetOverflow`] if the derived range end exceeds
     /// [`u64::MAX`]. Propagates the framing, checksum, and body errors of
-    /// [`FractalHeapHeader::parse_bytes`].
+    /// [`FractalHeapHeader::decode_frame`].
     pub fn parse(&self, region: FileRegion<'_>) -> Result<FractalHeapHeader, FormatError> {
         let Self {
             range,

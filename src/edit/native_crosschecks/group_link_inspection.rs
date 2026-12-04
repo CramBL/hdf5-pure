@@ -168,10 +168,14 @@ fn filtered_group_metadata(path: &Path) -> (Vec<u8>, Option<bool>) {
         .unwrap()
         .into_value();
     let filtered = info.fractal_heap_address().map(|address| {
-        FractalHeapHeader::parse(&bytes, usize::try_from(address.get()).unwrap(), 8, 8)
-            .unwrap()
-            .filtering
-            .is_filtered()
+        FractalHeapHeader::parse_at(
+            &bytes,
+            usize::try_from(address.get()).unwrap(),
+            crate::file_writer::WIDTHS,
+        )
+        .unwrap()
+        .filtering
+        .is_filtered()
     });
     (pipeline, filtered)
 }
@@ -321,11 +325,10 @@ fn libhdf5_groups_retain_links_policy_and_thresholds(
         )
         .unwrap();
         assert!(header.depth >= 2, "{header:?}");
-        let heap = FractalHeapHeader::parse(
+        let heap = FractalHeapHeader::parse_at(
             &bytes,
             512 + usize::try_from(metadata.fractal_heap_address().unwrap().get()).unwrap(),
-            8,
-            8,
+            crate::file_writer::WIDTHS,
         )
         .unwrap();
         assert!(heap.current_rows_in_root_indirect_block > 0, "{heap:?}");

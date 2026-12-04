@@ -5,7 +5,7 @@ use hdf5_pure_core::{
 use hdf5_pure_format::__private as format;
 use hdf5_pure_format::__private::{
     BorrowedBody, ChunkIndexV4, ChunkedLayoutFlags, DataLayout, Dataspace, DataspaceRecord,
-    DataspaceType, EA_CLIENT_ID_UNFILTERED, ExtensibleArrayBlockWriter,
+    DataspaceType, DecodeFrame, EA_CLIENT_ID_UNFILTERED, ExtensibleArrayBlockWriter,
     ExtensibleArrayCreationParameters, FilteredSingleChunk, FormatWidths, FractalHeapHeader,
     LayoutVersion, LinkMessage, LinkTarget, MessageRecordLayout,
 };
@@ -630,7 +630,14 @@ fn fractal_heap_length_fields_reject_unrepresentable_values(
     #[case] change: fn(&mut FractalHeapHeader),
 ) {
     let source = fractal_heap::Header::new(128).build(Widths::EIGHT);
-    let mut header = FractalHeapHeader::parse(&source, 0, 8, 8).unwrap();
+    let mut header = FractalHeapHeader::decode_frame(
+        &source,
+        FormatWidths {
+            offsets: OffsetWidth::Eight,
+            lengths: LengthWidth::Eight,
+        },
+    )
+    .unwrap();
     header.max_direct_block_size = 512;
     change(&mut header);
     assert_eq!(
@@ -652,7 +659,14 @@ fn fractal_heap_addresses_outside_the_selected_width_are_rejected(
     #[case] change: fn(&mut FractalHeapHeader),
 ) {
     let source = fractal_heap::Header::new(128).build(Widths::EIGHT);
-    let mut header = FractalHeapHeader::parse(&source, 0, 8, 8).unwrap();
+    let mut header = FractalHeapHeader::decode_frame(
+        &source,
+        FormatWidths {
+            offsets: OffsetWidth::Eight,
+            lengths: LengthWidth::Eight,
+        },
+    )
+    .unwrap();
     change(&mut header);
     assert_eq!(
         header

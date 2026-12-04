@@ -573,11 +573,10 @@ fn dense_links(
     lengths: LengthWidth,
 ) -> Vec<OwnedLink> {
     let owner = info.fractal_heap_address().unwrap();
-    let header = FractalHeapHeader::parse(
+    let header = FractalHeapHeader::parse_at(
         bytes,
         usize::try_from(owner.get()).unwrap(),
-        offsets.get(),
-        lengths.get(),
+        FormatWidths { offsets, lengths },
     )
     .unwrap();
     let heap = FractalHeapBlockLayout::new(&header, offsets, lengths, owner).unwrap();

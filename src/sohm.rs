@@ -822,11 +822,13 @@ mod tests {
     }
 
     fn shared_message(streaming: bool, declared: u16) -> Result<Vec<u8>, FormatError> {
-        let mut header = FractalHeapHeader::parse(
+        let mut header = FractalHeapHeader::parse_at(
             &fractal_heap::Header::new(256).build(Widths::EIGHT),
             0,
-            8,
-            8,
+            FormatWidths {
+                offsets: OffsetWidth::Eight,
+                lengths: LengthWidth::Eight,
+            },
         )
         .unwrap();
         header.heap_id_length = declared;

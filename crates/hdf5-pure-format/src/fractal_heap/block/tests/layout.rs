@@ -10,11 +10,12 @@ use crate::address::StoredAddress;
 use crate::address::StoredAddressExt;
 #[cfg(feature = "checksum")]
 use crate::checksum;
+use crate::codec::DecodeFrame;
 use crate::error::FormatError;
 use crate::filter_pipeline::{FilterDescription, FilterPipeline, VERSION_TWO};
 use crate::fractal_heap::block::{DIRECT_SIGNATURE, FractalHeapBlockLayout};
 use crate::fractal_heap::{FractalHeapFiltering, FractalHeapHeader};
-use crate::width::{LengthWidth, OffsetWidth};
+use crate::width::{FormatWidths, LengthWidth, OffsetWidth};
 
 #[rstest]
 #[case::direct(false)]
@@ -175,8 +176,14 @@ fn complete_block_views_reject_bad_checksums(#[case] indirect: bool) {
 #[case::eight(OffsetWidth::Eight)]
 fn empty_managed_heaps_can_still_contain_huge_objects(#[case] offsets: OffsetWidth) {
     let encoded = fractal_heap::Header::new(256).build(Widths::EIGHT);
-    let mut header =
-        FractalHeapHeader::parse_bytes(&encoded, OffsetWidth::Eight, LengthWidth::Eight).unwrap();
+    let mut header = FractalHeapHeader::decode_frame(
+        &encoded,
+        FormatWidths {
+            offsets: OffsetWidth::Eight,
+            lengths: LengthWidth::Eight,
+        },
+    )
+    .unwrap();
     header.root_block_address = StoredAddress::undefined(offsets);
     header.huge_objects_count = 3;
     header.huge_objects_size = 300_000;
@@ -197,8 +204,14 @@ fn empty_managed_heaps_can_still_contain_huge_objects(#[case] offsets: OffsetWid
 #[case::small_direct_root(6, 96)]
 fn block_layout_rejects_invalid_header_geometry(#[case] mutation: u8, #[case] owner: u64) {
     let encoded = fractal_heap::Header::new(256).build(Widths::EIGHT);
-    let mut header =
-        FractalHeapHeader::parse_bytes(&encoded, OffsetWidth::Eight, LengthWidth::Eight).unwrap();
+    let mut header = FractalHeapHeader::decode_frame(
+        &encoded,
+        FormatWidths {
+            offsets: OffsetWidth::Eight,
+            lengths: LengthWidth::Eight,
+        },
+    )
+    .unwrap();
     match mutation {
         0 => {}
         1 => header.root_block_address = StoredAddress::new(0x1_0000),
