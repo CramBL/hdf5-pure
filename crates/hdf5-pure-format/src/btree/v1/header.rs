@@ -19,6 +19,14 @@ pub struct BTreeV1NodeHeader {
 }
 
 impl BTreeV1NodeHeader {
+    /// Returns the size in bytes of a version 1 B-tree node header, the offset of the node's first
+    /// key.
+    ///
+    /// The header is the 8-byte prefix and the left and right sibling addresses at `offset_width`.
+    pub const fn encoded_len(offset_width: OffsetWidth) -> usize {
+        BTREE_V1_NODE_PREFIX_LEN + (offset_width.get() as usize) * 2
+    }
+
     /// Returns the node type, selecting group symbol table keys or dataset chunk keys.
     pub const fn node_type(&self) -> BTreeV1NodeType {
         self.node_type
@@ -61,7 +69,7 @@ impl DecodePrefix<'_> for BTreeV1NodeHeader {
     /// `offset_width`, [`FormatError::InvalidBTreeSignature`] if the header does not begin with
     /// `TREE`, or [`FormatError::InvalidBTreeNodeType`] if the node type is not 0 or 1.
     fn decode_prefix(input: &[u8], offset_width: OffsetWidth) -> Result<Parsed<Self>, Self::Error> {
-        let header_len = btree_v1_node_header_size(offset_width.get());
+        let header_len = Self::encoded_len(offset_width);
         let mut cursor = bytes::ByteCursor::new(input);
         let header_bytes = cursor.take(header_len)?;
         let mut header = bytes::ByteCursor::new(header_bytes);
@@ -138,14 +146,6 @@ impl From<BTreeV1NodeType> for u8 {
     }
 }
 
-/// Returns the size in bytes of a version 1 B-tree node header, the offset of the node's first key.
-///
-/// The header is the 8-byte prefix and the left and right sibling addresses, `offset_size` bytes
-/// each.
-pub const fn btree_v1_node_header_size(offset_size: u8) -> usize {
-    BTREE_V1_NODE_PREFIX_LEN + (offset_size as usize) * 2
-}
-
 pub(super) fn remap_eof_offset(error: FormatError, offset: usize, available: usize) -> FormatError {
     match error {
         FormatError::UnexpectedEof { expected, .. } => FormatError::UnexpectedEof {
@@ -165,8 +165,8 @@ fn optional_address(decoded: DecodedStoredAddress) -> Option<StoredAddress> {
 
 /// The size in bytes of the prefix of a version 1 B-tree node that does not depend on the
 /// offset width: the signature (4), the node type (1), the node level (1), and the entries
-/// used (2). The two sibling addresses that follow are each `offset_size` bytes wide, see
-/// [`btree_v1_node_header_size`]. The node is defined in "Version 1 B-trees" of the
+/// used (2). The two sibling addresses that follow each have width [`OffsetWidth`]. See
+/// [`BTreeV1NodeHeader::encoded_len`]. The node is defined in "Version 1 B-trees" of the
 /// [format specification, version 4.0][spec].
 ///
 /// [spec]: https://support.hdfgroup.org/documentation/hdf5/latest/_f_m_t4.html#subsubsec_fmt4_infra_btrees_v1

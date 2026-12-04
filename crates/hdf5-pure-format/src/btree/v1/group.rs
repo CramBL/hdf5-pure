@@ -37,43 +37,21 @@ pub struct BTreeV1Node {
 }
 
 impl BTreeV1Node {
-    /// Parses the version 1 B-tree node at `offset` in `file_data`.
-    ///
-    /// Reads each key as a type 0 key, a length of `length_size` bytes.
+    /// Parses the version 1 B-tree group node at `offset` in `file_data`.
     ///
     /// # Errors
     ///
     /// Returns [`FormatError::UnexpectedEof`] if the node header or the keys and children in use
-    /// run past the end of `file_data`, [`FormatError::InvalidBTreeSignature`] if the node does
-    /// not begin with `TREE`, [`FormatError::InvalidBTreeNodeType`] if the node type is not 0,
-    /// and [`FormatError::InvalidOffsetSize`] or [`FormatError::InvalidLengthSize`] if a width is
-    /// not 2, 4, or 8.
-    pub fn parse(
-        file_data: &[u8],
-        offset: usize,
-        offset_size: u8,
-        length_size: u8,
-    ) -> Result<BTreeV1Node, FormatError> {
-        Self::parse_with_widths(
-            file_data,
-            offset,
-            FormatWidths::from_sizes(offset_size, length_size)?,
-        )
-    }
-
-    /// Parses the version 1 B-tree node at `offset` with validated file widths.
-    ///
-    /// # Errors
-    ///
-    /// Returns [`FormatError::UnexpectedEof`] if the node header or the keys and children in use
-    /// run past the end of `file_data`, [`FormatError::InvalidBTreeSignature`] if the node does
-    /// not begin with `TREE`, or [`FormatError::InvalidBTreeNodeType`] if the node type is not 0.
-    pub fn parse_with_widths(
+    /// run past the end of `file_data`, with extents from the start of `file_data`. Also returns
+    /// [`FormatError::InvalidBTreeSignature`] if the node does not begin with `TREE`,
+    /// [`FormatError::InvalidBTreeNodeType`] if the node type is not 0, or
+    /// [`FormatError::OffsetOverflow`] if the body length does not fit `usize`.
+    pub fn parse_at(
         file_data: &[u8],
         offset: usize,
         widths: FormatWidths,
     ) -> Result<BTreeV1Node, FormatError> {
-        let header_len = header::btree_v1_node_header_size(widths.offsets.get());
+        let header_len = BTreeV1NodeHeader::encoded_len(widths.offsets);
         let Some(slice) = file_data.get(offset..) else {
             return Err(FormatError::UnexpectedEof {
                 expected: offset.saturating_add(header_len),
@@ -85,31 +63,7 @@ impl BTreeV1Node {
             .map_err(|error| header::remap_eof_offset(error, offset, file_data.len()))
     }
 
-    /// Parses the version 1 B-tree node at `address` in `source`.
-    ///
-    /// Reads the complete header, including both sibling addresses, before checking the signature
-    /// and node type. Then reads the node through its last key in use and decodes it as an exact
-    /// frame.
-    ///
-    /// # Errors
-    ///
-    /// Returns [`FormatError::InvalidOffsetSize`] or [`FormatError::InvalidLengthSize`] if a
-    /// width is not 2, 4, or 8, and propagates the errors of
-    /// [`parse_from_source_with_widths`](Self::parse_from_source_with_widths).
-    pub fn parse_from_source(
-        source: &(impl MetadataSource + ?Sized),
-        address: u64,
-        offset_size: u8,
-        length_size: u8,
-    ) -> Result<BTreeV1Node, FormatError> {
-        Self::parse_from_source_with_widths(
-            source,
-            address,
-            FormatWidths::from_sizes(offset_size, length_size)?,
-        )
-    }
-
-    /// Parses the version 1 B-tree node at `address` with validated file widths.
+    /// Parses the version 1 B-tree group node at `address` in `source`.
     ///
     /// Reads the complete header before checking the signature and node type, then reads the node
     /// through its last key in use and decodes it with [`Self::decode_frame`].
@@ -118,12 +72,12 @@ impl BTreeV1Node {
     ///
     /// Returns the errors [`Self::decode_frame`] returns, [`FormatError::OffsetOverflow`] if the
     /// node length does not fit `usize`, and the error `source` returns if a read fails.
-    pub fn parse_from_source_with_widths(
+    pub fn parse_from_source(
         source: &(impl MetadataSource + ?Sized),
         address: u64,
         widths: FormatWidths,
     ) -> Result<BTreeV1Node, FormatError> {
-        let header_size = header::btree_v1_node_header_size(widths.offsets.get());
+        let header_size = BTreeV1NodeHeader::encoded_len(widths.offsets);
         let header_bytes = source.read_metadata(address, header_size)?;
         let header = BTreeV1NodeHeader::decode_frame(&header_bytes, widths.offsets)?;
         if header.node_type() != BTreeV1NodeType::Group {
@@ -213,7 +167,7 @@ impl DecodeFrame<'_> for BTreeV1Node {
 impl Sealed for BTreeV1Node {}
 
 fn group_node_len(entries_used: u16, widths: FormatWidths) -> Result<usize, FormatError> {
-    let header_len = header::btree_v1_node_header_size(widths.offsets.get());
+    let header_len = BTreeV1NodeHeader::encoded_len(widths.offsets);
     let body_len = group_body_len(entries_used, widths)?;
     header_len
         .checked_add(body_len)

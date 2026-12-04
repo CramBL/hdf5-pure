@@ -16,7 +16,7 @@ use std::io::Cursor;
 use criterion::{BenchmarkId, Criterion, Throughput};
 use hdf5_pure_core as error;
 use hdf5_pure_core::__private::StoredAddressExt;
-use hdf5_pure_core::{FormatError, MetadataBytes, StoredAddress};
+use hdf5_pure_core::{FormatError, MetadataBytes, OffsetWidth, StoredAddress};
 use hdf5_pure_format::__private::{
     self as convert, BTreeV1ChunkNode, BTreeV1ChunkNodeBytes, Narrow,
 };
@@ -136,7 +136,7 @@ impl Fixture {
                             BTreeV1ChunkNodeBytes::read_from_source(
                                 &metadata,
                                 hint::black_box(offset),
-                                8,
+                                OffsetWidth::Eight,
                                 2,
                             )
                             .unwrap(),
@@ -173,7 +173,7 @@ impl Fixture {
         let metadata = SourceMetadata(&traced);
         let (holder, measured) = allocation::measure(&name, || {
             // Construction checked the complete node at offset zero before measurement.
-            BTreeV1ChunkNodeBytes::read_from_source(&metadata, 0, 8, 2).unwrap()
+            BTreeV1ChunkNodeBytes::read_from_source(&metadata, 0, OffsetWidth::Eight, 2).unwrap()
         });
         self.check_node(holder.node());
         println!(
@@ -191,7 +191,9 @@ impl Fixture {
     fn check_read(&self, source: &impl Source, offset: u64) {
         let metadata = SourceMetadata(source);
         // The independent fixture builder places a complete node at each supplied offset.
-        let holder = BTreeV1ChunkNodeBytes::read_from_source(&metadata, offset, 8, 2).unwrap();
+        let holder =
+            BTreeV1ChunkNodeBytes::read_from_source(&metadata, offset, OffsetWidth::Eight, 2)
+                .unwrap();
         self.check_node(holder.node());
     }
 
