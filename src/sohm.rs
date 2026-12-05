@@ -73,19 +73,6 @@ pub fn read_index_records_from_source(
     }
 }
 
-/// Reads the master table named by `message` from resident file bytes.
-///
-/// # Errors
-///
-/// Returns errors from [`SohmTable::read`].
-pub(crate) fn read_table(
-    source: StoredBytes<'_>,
-    message: &SharedMessageTableMessage,
-    offset_width: OffsetWidth,
-) -> Result<SohmTable, FormatError> {
-    SohmTable::read(source.metadata_frame().bytes(), message, offset_width)
-}
-
 /// Reads the master table named by `message` through stored-address metadata reads.
 ///
 /// # Errors
