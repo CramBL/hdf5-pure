@@ -19,7 +19,7 @@ access, and crash-safe publication.
 | `hdf5-pure-space` | Semantic file-space allocation policy, reusable-space state, PAGE rules, and semantic free-space manager planning |
 | `hdf5-pure-format` | Checked byte reads, checksums, message flags, object headers and the version 2 object header writer, the Link Info message parser, and parsers and encoders for the superblock, for datatype, dataspace, layout, fill-value, filter-pipeline, link, attribute info, and File Space Info messages, and for shared message references |
 | `hdf5-pure-filter` | Filter algorithms and execution primitives |
-| `hdf5-pure-metadata` | Portable HDF5 metadata interpretation, traversal, resolution, and pure structural planning |
+| `hdf5-pure-metadata` | Address interpretation, object paths, object-graph traversal, and attribute storage policy |
 | `hdf5-pure-data` | Portable HDF5 stored-value encoding, decoding, selection, chunk planning, and output assembly |
 | `hdf5-pure` | File access, object navigation, chunk lookup, editing, caching, free-space manager I/O and durability, the public file API, and MATLAB v7.3 support |
 
@@ -32,6 +32,10 @@ locking, synchronization, or durability protocol.
 `hdf5-pure-format` parses bytes supplied by its caller and encodes HDF5 binary structures. It owns
 the FSHD and FSSE byte representation, including structural parsing, field widths, and checksums.
 It does not decide allocation policy.
+
+`hdf5-pure-metadata` builds on `hdf5-pure-core` and `hdf5-pure-format` with `no_std` and `alloc`
+and performs no file I/O. It owns address interpretation, object path parsing, object-graph
+discovery and pruning, and compact and dense attribute storage selection.
 
 `hdf5-pure` bridges those layers. It obtains bytes from storage, converts persisted manager data to
 semantic space state, assigns manager slots and block addresses, passes manager blocks to

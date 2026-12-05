@@ -54,6 +54,7 @@
 extern crate alloc;
 
 mod address;
+mod attribute_policy;
 mod object_graph;
 mod object_path;
 
