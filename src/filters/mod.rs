@@ -120,6 +120,7 @@ impl<'a> ChunkContext<'a> {
 /// Returns [`Error::UnsupportedFilter`](hdf5_pure_filter::__private::Error::UnsupportedFilter)
 /// if an active filter has no decoder. Malformed filter data and output beyond a decoder's size
 /// bound produce a filter-specific [`Error`](hdf5_pure_filter::__private::Error).
+#[cfg(test)]
 pub(crate) fn decompress_chunk(
     compressed: &[u8],
     pipeline: &FilterPipeline,

@@ -5,13 +5,13 @@
 use alloc::collections::BTreeSet;
 #[cfg(not(feature = "std"))]
 use alloc::vec::Vec;
-use core::num::NonZeroU32;
 
 use hdf5_pure_core::__private::{FileRange, FileRegion};
 use hdf5_pure_core::MetadataBytes;
 #[cfg(all(test, feature = "deflate"))]
 use hdf5_pure_core::PhysicalAddress;
 use hdf5_pure_filter::__private::Error as FilterError;
+use hdf5_pure_filter::__private::MetadataFilterContext;
 pub use hdf5_pure_format::__private::FractalHeapHeader;
 #[cfg(test)]
 use hdf5_pure_format::__private::FractalHeapIdKind;
@@ -31,9 +31,10 @@ use crate::address::StoredAddress;
 use crate::address::StoredAddressExt;
 use crate::convert::Narrow;
 use crate::error::FormatError;
-use crate::filter_pipeline::{FILTER_SHUFFLE, FilterPipeline};
-use crate::filters;
-use crate::filters::ChunkContext;
+#[cfg(test)]
+use crate::filter_pipeline::FILTER_SHUFFLE;
+use crate::filter_pipeline::FilterPipeline;
+use crate::filter_pipeline::FilterStepsRef;
 #[cfg(test)]
 use crate::source;
 #[cfg(test)]
@@ -52,14 +53,16 @@ pub(crate) use stored::read_header_and_range_from_source;
 
 /// Reverses the active filters on a direct block's encoded bytes.
 ///
-/// The block is decoded as one chunk of `decoded_size` one-byte elements.
+/// The block is decoded as a metadata payload of `decoded_size` bytes.
 ///
 /// # Errors
 ///
-/// Returns [`FormatError::UnsupportedFilter`] if an active filter has no decoder or an active
-/// shuffle filter has an element width other than one byte,
-/// [`FormatError::DataSizeMismatch`] if the decoded block is not `decoded_size` bytes long, and a
-/// filter-specific [`FormatError`] if the encoded bytes are malformed.
+/// Returns [`FormatError::UnsupportedFilter`] if an active filter has no metadata decoder,
+/// including dataset-typed filters and an active shuffle filter whose client data is not `[1]`.
+/// Returns [`FormatError::DataSizeMismatch`] if a representable, nonzero `decoded_size` differs
+/// from the decoded length.
+/// Returns a filter-specific [`FormatError`] if the pipeline or encoded bytes are malformed or
+/// exceed a decoder's size bound.
 pub(crate) fn decode_direct_block(
     encoded: &[u8],
     filters: FractalHeapBlockFilters<'_>,
@@ -69,44 +72,21 @@ pub(crate) fn decode_direct_block(
         .map_err(FormatError::from)
 }
 
-/// Reverses heap filters using a one-byte element context.
+/// Reverses heap filters on an encoded metadata payload.
 ///
 /// # Errors
 ///
-/// Returns the errors of [`filters::decompress_chunk`], or [`FilterError::UnsupportedFilter`]
-/// for an active shuffle whose element width differs from one byte.
+/// Returns the errors of [`hdf5_pure_filter::__private::decompress_metadata`].
 fn decode_heap_payload(
     encoded: &[u8],
     pipeline: &FilterPipeline,
     mask: u32,
     decoded_size: u64,
 ) -> Result<Vec<u8>, FilterError> {
-    // `H5Z__filter_shuffle` in `H5Zshuffle.c`, HDF5 2.2.0, shuffles at the width in its first
-    // client value. `filters::decompress_chunk` reverses a shuffle at the element size of its
-    // context, one byte here, so an active shuffle filter of another width is rejected.
-    let wide_shuffle = pipeline
-        .filters()
-        .iter()
-        .enumerate()
-        .any(|(index, filter)| {
-            let skipped = u32::try_from(index)
-                .ok()
-                .and_then(|bit| mask.checked_shr(bit))
-                .is_some_and(|mask| mask & 1 == 1);
-            filter.filter_id == FILTER_SHUFFLE && !skipped && filter.client_data != [1]
-        });
-    if wide_shuffle {
-        return Err(FilterError::UnsupportedFilter(FILTER_SHUFFLE));
-    }
-    filters::decompress_chunk(
+    hdf5_pure_filter::__private::decompress_metadata(
         encoded,
-        pipeline,
-        ChunkContext {
-            chunk_dims: &[decoded_size],
-            element_size: NonZeroU32::MIN,
-            element_type: None,
-            scale_offset_type: None,
-        },
+        &FilterStepsRef::new(pipeline),
+        MetadataFilterContext { decoded_size },
         mask,
     )
 }
@@ -2385,6 +2365,82 @@ mod tests {
         FractalHeapIdLayout::new(header, OffsetWidth::Eight, LengthWidth::Eight)
             .parse(bytes)
             .unwrap()
+    }
+
+    #[test]
+    fn direct_block_decoding_uses_metadata_filters_for_lzf_shuffle_and_masks() {
+        let payload = b"direct block metadata bytes repeated direct block metadata bytes";
+        let encoded = hdf5_pure_filter::__private::compress_lzf(payload);
+        let pipeline = test_data::filter_pipeline(vec![
+            test_data::shuffle(1),
+            FilterDescription {
+                filter_id: crate::filter_pipeline::FILTER_LZF,
+                name: None,
+                flags: 0,
+                client_data: vec![],
+            },
+        ]);
+        assert_eq!(
+            decode_direct_block(
+                &encoded,
+                FractalHeapBlockFilters {
+                    pipeline: &pipeline,
+                    mask: 0,
+                },
+                payload.len().to_u64(),
+            )
+            .unwrap(),
+            payload
+        );
+        assert_eq!(
+            decode_direct_block(
+                &encoded,
+                FractalHeapBlockFilters {
+                    pipeline: &pipeline,
+                    mask: 0,
+                },
+                (payload.len() + 1).to_u64(),
+            )
+            .unwrap_err(),
+            FormatError::DataSizeMismatch {
+                expected: payload.len() + 1,
+                actual: payload.len(),
+            }
+        );
+
+        let wide_shuffle = test_data::filter_pipeline(vec![
+            test_data::shuffle(4),
+            FilterDescription {
+                filter_id: crate::filter_pipeline::FILTER_LZF,
+                name: None,
+                flags: 0,
+                client_data: vec![],
+            },
+        ]);
+        assert_eq!(
+            decode_direct_block(
+                &encoded,
+                FractalHeapBlockFilters {
+                    pipeline: &wide_shuffle,
+                    mask: 0,
+                },
+                payload.len().to_u64(),
+            )
+            .unwrap_err(),
+            FormatError::UnsupportedFilter(FILTER_SHUFFLE)
+        );
+        assert_eq!(
+            decode_direct_block(
+                &encoded,
+                FractalHeapBlockFilters {
+                    pipeline: &wide_shuffle,
+                    mask: 1,
+                },
+                payload.len().to_u64(),
+            )
+            .unwrap(),
+            payload
+        );
     }
 
     const FILTERED_ROOT_AT: u64 = 0x100;
