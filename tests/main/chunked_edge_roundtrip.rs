@@ -13,39 +13,36 @@ use test_util::chunk_offsets::MalformedChunk;
 use test_util_hdf5::reader::ReadBackend;
 
 #[rstest]
-#[case::rank_two(MalformedChunk::RankTwo, &[0, 11, 12, 0, 14, 15, 0, 0, 0])]
-#[case::rank_three_inner(
-    MalformedChunk::RankThreeInner,
-    &[0, 11, 12, 0, 14, 15, 0, 17, 18, 0, 20, 21, 0, 0, 0, 0, 0, 0]
-)]
-#[case::rank_three_middle(
-    MalformedChunk::RankThreeMiddle,
-    &[0, 0, 0, 11, 12, 13, 0, 0, 0, 17, 18, 19, 0, 0, 0, 0, 0, 0]
-)]
-fn row_bands_clip_chunks_with_nonzero_trailing_offsets(
+#[case::rank_two(MalformedChunk::RankTwo)]
+#[case::rank_three_inner(MalformedChunk::RankThreeInner)]
+#[case::rank_three_middle(MalformedChunk::RankThreeMiddle)]
+fn v1_btree_rejects_misaligned_chunk_offsets(
     #[case] case: MalformedChunk,
-    #[case] expected: &[i32],
     #[values(ReadBackend::Buffered, ReadBackend::Streaming)] backend: ReadBackend,
 ) {
     let chunks = case.chunk_shape();
     let shape = case.shape();
-    let offsets = case.offsets();
     let path = test_util::temp::temp_path("trailing_offsets.h5");
     std::fs::write(&path, case.build()).unwrap();
     let file = backend.open(&path).unwrap();
     let dataset = file.dataset("data").unwrap();
     assert_eq!(dataset.shape().unwrap(), shape);
     assert_eq!(dataset.chunk_shape().unwrap(), Some(chunks.to_vec()));
-    let descriptors = dataset.chunks().unwrap();
-    assert_eq!(descriptors.len(), 1);
-    assert_eq!(&descriptors[0].offset[..shape.len()], offsets);
-    assert_eq!(dataset.read_i32().unwrap(), expected);
-    assert_eq!(dataset.read_i32_rows(0, shape[0]).unwrap(), expected);
-    let row_elements = usize::try_from(shape[1..].iter().product::<u64>()).unwrap();
-    assert_eq!(
-        dataset.read_i32_rows(1, 1).unwrap(),
-        expected[row_elements..2 * row_elements]
-    );
+    let assert_misaligned = |err: Error| {
+        let Error::Format(format_err) = err else {
+            panic!("expected FormatError::InvalidChunkGeometry, got {err:?}");
+        };
+        assert_eq!(
+            format_err,
+            FormatError::InvalidChunkGeometry(
+                "chunk offset is not a multiple of the chunk dimension"
+            )
+        );
+    };
+    assert_misaligned(dataset.chunks().unwrap_err());
+    assert_misaligned(dataset.read_i32().unwrap_err());
+    assert_misaligned(dataset.read_i32_rows(0, shape[0]).unwrap_err());
+    assert_misaligned(dataset.read_i32_rows(1, 1).unwrap_err());
     drop(dataset);
     file.close().unwrap();
 }

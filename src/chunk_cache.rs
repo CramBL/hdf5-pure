@@ -493,6 +493,11 @@ impl<L: CacheLock<CacheInner>> ChunkCache<L> {
 
     // ----- Index operations -----
 
+    /// Returns `true` if the cache retains parsed chunk indexes between reads.
+    pub(crate) fn index_cache_enabled(&self) -> bool {
+        self.lock().cache_index
+    }
+
     /// Returns the retained parsed chunk index, or loads one with `load` and retains it if the
     /// configuration enables the index cache.
     ///
