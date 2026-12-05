@@ -40,6 +40,10 @@ impl PhysicalAddress {
     }
 
     /// Returns the absolute byte offset.
+    #[expect(
+        clippy::same_name_method,
+        reason = "the public const inherent method returns the same value as the sealed Address supertrait's get method"
+    )]
     pub const fn get(self) -> u64 {
         self.0
     }
@@ -292,6 +296,10 @@ impl StoredAddress {
     }
 
     /// Returns the encoded base-relative value.
+    #[expect(
+        clippy::same_name_method,
+        reason = "the public const inherent method returns the same value as the sealed Address supertrait's get method"
+    )]
     pub const fn get(self) -> u64 {
         self.0
     }
@@ -412,21 +420,21 @@ pub trait Address: sealed::AddressRepresentation {
 
 impl<T: sealed::AddressRepresentation> Address for T {
     fn checked_add(self, length: u64) -> Result<Self, FormatError> {
-        self.value()
+        self.get()
             .checked_add(length)
             .map(Self::from_u64)
             .ok_or(FormatError::OffsetOverflow {
-                offset: self.value(),
+                offset: self.get(),
                 length,
             })
     }
 
     fn checked_sub(self, length: u64) -> Option<Self> {
-        self.value().checked_sub(length).map(Self::from_u64)
+        self.get().checked_sub(length).map(Self::from_u64)
     }
 
     fn distance_from(self, earlier: Self) -> Option<u64> {
-        self.value().checked_sub(earlier.value())
+        self.get().checked_sub(earlier.get())
     }
 }
 
@@ -441,15 +449,15 @@ mod sealed {
     )]
     pub trait AddressRepresentation: Copy + Ord {
         /// Returns the byte position in this address's coordinate system.
-        fn value(self) -> u64;
+        fn get(self) -> u64;
 
         /// Creates an address whose represented byte position equals `value`.
         fn from_u64(value: u64) -> Self;
     }
 
     impl AddressRepresentation for super::StoredAddress {
-        fn value(self) -> u64 {
-            self.get()
+        fn get(self) -> u64 {
+            self.0
         }
 
         fn from_u64(value: u64) -> Self {
@@ -458,8 +466,8 @@ mod sealed {
     }
 
     impl AddressRepresentation for super::PhysicalAddress {
-        fn value(self) -> u64 {
-            self.get()
+        fn get(self) -> u64 {
+            self.0
         }
 
         fn from_u64(value: u64) -> Self {

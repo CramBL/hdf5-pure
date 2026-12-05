@@ -92,7 +92,7 @@ impl<A> AddressRange<A> {
         A: Address,
     {
         // Construction and intersection preserve endpoint order.
-        self.end.value() - self.start.value()
+        self.end.get() - self.start.get()
     }
 
     /// Returns `true` if the endpoints are equal.
@@ -225,7 +225,7 @@ impl<A> NonEmptyRange<A> {
         A: Address,
     {
         // Construction bounds the sum of the stored start and length.
-        A::from_u64(self.start.value() + self.length.get())
+        A::from_u64(self.start.get() + self.length.get())
     }
 
     /// Returns the positive number of bytes between the endpoints.
