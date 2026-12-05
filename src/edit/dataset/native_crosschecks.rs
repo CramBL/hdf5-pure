@@ -160,7 +160,7 @@ fn append_native_dataset(widths: FormatWidths, index_case: IndexCase, filtered: 
             panic!("the native dataset must use chunks");
         };
         assert!(index_case.matches(index), "{index:?}");
-        let chunks = crate::chunked_read::enumerate_chunks_from_source(
+        let chunks = crate::chunk_index::enumerate_chunks_from_source(
             &PhysicalSource::new(&opened).stored(),
             &layout,
             &dataspace,

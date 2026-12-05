@@ -6,7 +6,7 @@ use hdf5_pure_core::PhysicalAddress;
 use hdf5_pure_space::__private::{Extent, FreeClass, PageType, ReturnedExtents};
 
 use crate::address::AddressContext;
-use crate::chunked_read::ChunkInfo;
+use crate::chunk_index::ChunkInfo;
 use crate::error::FormatError;
 
 /// A complete, nonempty chunk allocation captured from its index metadata.
@@ -253,7 +253,7 @@ mod tests {
     use crate::address::{
         AddressContext, BaseAddress, BaseAddressExt, StoredAddress, StoredAddressExt,
     };
-    use crate::chunked_read::{ChunkInfo, StoredChunkSize};
+    use crate::chunk_index::{ChunkInfo, StoredChunkSize};
     use crate::edit::dataset::MovingWrite;
     use crate::edit::test_util as edit_test_util;
     use crate::edit::{AppendTarget, WriteEngine};

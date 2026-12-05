@@ -5,7 +5,7 @@ use alloc::format;
 #[cfg(not(feature = "std"))]
 use alloc::vec::Vec;
 
-use crate::chunked_read::ChunkInfo;
+use crate::chunk_index::ChunkInfo;
 use crate::chunked_read::DenseCoverage;
 use crate::error::FormatError;
 use crate::read_region::ReadRegion;
@@ -389,7 +389,7 @@ mod tests {
     use super::*;
     use crate::address::StoredAddress;
     use crate::address::StoredAddressExt;
-    use crate::chunked_read::StoredChunkSize;
+    use crate::chunk_index::StoredChunkSize;
     use crate::data_layout::DataLayout;
     use crate::dataspace::Dataspace;
     use crate::fill_value::FillPattern;

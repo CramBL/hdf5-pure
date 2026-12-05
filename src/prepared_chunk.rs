@@ -10,9 +10,9 @@ use alloc::vec::Vec;
 
 use hdf5_pure_core::__private::PipelineFilterMask;
 
+use crate::chunk_index::ChunkFiltering;
 use crate::chunked_read;
 use crate::chunked_read::ChunkDecoding;
-use crate::chunked_read::ChunkFiltering;
 use crate::chunked_write::ChunkTraversal;
 use crate::convert::Narrow;
 use crate::data_layout::ChunkedLayoutFlags;

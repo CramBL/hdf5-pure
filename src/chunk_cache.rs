@@ -830,8 +830,8 @@ mod tests {
     use super::*;
     use crate::address::StoredAddress;
     use crate::address::StoredAddressExt;
-    use crate::chunked_read::ChunkInfo;
-    use crate::chunked_read::StoredChunkSize;
+    use crate::chunk_index::ChunkInfo;
+    use crate::chunk_index::StoredChunkSize;
     use crate::nosync;
 
     fn one_chunk_index() -> Result<ParsedChunkIndex, FormatError> {
