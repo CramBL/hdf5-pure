@@ -1,3 +1,5 @@
+#![cfg(test)]
+
 use std::path::Path;
 
 use hdf5_pure_core::__private::FileRange;

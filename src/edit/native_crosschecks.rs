@@ -1,5 +1,6 @@
 //! Editing and append crosschecks against libhdf5.
 
+#![cfg(test)]
 mod append_inspection;
 mod array_blocks;
 mod attribute_storage;

@@ -1,3 +1,5 @@
+#![cfg(test)]
+
 use hdf5_pure_format::__private::{AttributeContext, DecodePrefix, ObjectHeaderVersion, read};
 use rstest::rstest;
 use test_util::object_header::v1;

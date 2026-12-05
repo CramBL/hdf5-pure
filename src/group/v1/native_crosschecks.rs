@@ -1,5 +1,6 @@
 //! Version 1 group and chunk trees in files written by libhdf5.
 
+#![cfg(test)]
 use std::collections::BTreeMap;
 
 use hdf5_pure_format::__private::{

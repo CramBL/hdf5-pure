@@ -27,10 +27,9 @@ use crate::image::{CountingImage, HandleImage, WriteBuffering};
 use crate::source::MetadataCacheConfig;
 use crate::width::{FormatWidths, LengthWidth, OffsetWidth};
 
+#[test_util_hdf5::hdf5_1_10_tests]
 #[cfg(test)]
-test_util_hdf5::hdf5_1_10_tests! {
-    mod native_crosschecks;
-}
+mod native_crosschecks;
 
 #[rstest]
 #[case::two_eight(OffsetWidth::Two, LengthWidth::Eight)]

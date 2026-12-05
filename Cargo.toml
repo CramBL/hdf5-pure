@@ -61,6 +61,7 @@ hdf5-pure-format = { path = "crates/hdf5-pure-format", version = "=0.48.0", defa
 hdf5-pure-space = { path = "crates/hdf5-pure-space", version = "=0.48.0", default-features = false }
 test-util = { path = "crates/test-util" }
 test-util-hdf5 = { path = "crates/test-util-hdf5" }
+test-util-macros = { path = "crates/test-util-macros" }
 byteorder = { version = "1", default-features = false }
 libhdf5 = { package = "hdf5-metno", git = "https://github.com/CramBL/hdf5-rust", rev = "87bbee754bbc4b04d07c842bdc2e7f0528bba3b9", features = [
     "zlib",

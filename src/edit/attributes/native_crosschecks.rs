@@ -1,3 +1,5 @@
+#![cfg(test)]
+
 use hdf5_pure_core::__private::FileRange;
 use hdf5_pure_core::PhysicalAddress;
 use hdf5_pure_format::__private::Encode;

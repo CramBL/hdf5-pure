@@ -17,10 +17,9 @@ use crate::source::RangeReader;
 use crate::source::Source;
 use crate::width::FormatWidths;
 
+#[test_util_hdf5::hdf5_1_10_tests]
 #[cfg(all(test, feature = "std"))]
-test_util_hdf5::hdf5_1_10_tests! {
-    mod native_crosschecks;
-}
+mod native_crosschecks;
 
 pub use hdf5_pure_core::Superblock;
 

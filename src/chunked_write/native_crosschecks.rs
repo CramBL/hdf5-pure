@@ -1,5 +1,6 @@
 //! Native observations of private chunked-writer output.
 
+#![cfg(test)]
 use test_util::temp;
 use test_util_hdf5::file;
 use test_util_hdf5::fixed_string;

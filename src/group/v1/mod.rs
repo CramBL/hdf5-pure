@@ -37,11 +37,9 @@ use crate::symbol_table::SymbolTableMessage;
 use crate::width::FormatWidths;
 use crate::width::OffsetWidth;
 
+#[test_util_hdf5::hdf5_1_10_tests]
 #[cfg(test)]
-test_util_hdf5::hdf5_1_10_tests! {
-    #[cfg(test)]
-    mod native_crosschecks;
-}
+mod native_crosschecks;
 
 /// A resolved group entry (child name + object header address).
 #[derive(Debug, Clone)]

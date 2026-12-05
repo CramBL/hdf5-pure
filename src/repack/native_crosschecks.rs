@@ -1,5 +1,6 @@
 //! Native observations of link metadata, attributes, and PAGE chunk arrays.
 
+#![cfg(test)]
 use core::num::NonZeroUsize;
 use std::path::Path;
 

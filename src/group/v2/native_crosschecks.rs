@@ -1,5 +1,6 @@
 //! Dense-link index parsing in files written by libhdf5.
 
+#![cfg(test)]
 use test_util::temp;
 use test_util_hdf5::native_fixtures;
 
