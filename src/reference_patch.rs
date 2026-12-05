@@ -27,8 +27,9 @@ use crate::address::BaseAddress;
 use crate::address::BaseAddressExt;
 use crate::address::StoredAddressExt;
 use crate::address::{AddressMap, StoredAddress};
-use crate::attribute::AttributeMessage;
+use crate::attribute::{self, AttributeMessage};
 use crate::attribute_info::AttributeInfoMessage;
+use crate::attribute_policy::AttributeStorage;
 use crate::checksum;
 use crate::convert::Narrow;
 use crate::data_layout::{COMPACT_DATA_OFFSET, DataLayout};
@@ -665,9 +666,9 @@ fn scan_object<S: OriginalSource + ?Sized>(
                 MessageType::ATTRIBUTE_INFO => {
                     if widths.offsets != OffsetWidth::Eight {
                         require_dense_reference_widths(src, record.body(), widths, &resolver)?;
-                    } else if crate::edit::attributes::attribute_info_is_dense(
-                        widths.offsets,
-                        record.body(),
+                    } else if !matches!(
+                        attribute::inspect_attribute_info_storage(widths.offsets, record.body()),
+                        Ok(AttributeStorage::Compact)
                     ) {
                         out.fully_read = false;
                     }
