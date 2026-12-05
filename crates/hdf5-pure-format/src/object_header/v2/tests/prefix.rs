@@ -6,7 +6,7 @@ use test_util::object_header::v2 as v2_bytes;
 use super::*;
 use crate::address::BaseAddress;
 use crate::address::BaseAddressExt;
-use crate::object_header::MessageFilter;
+use crate::object_header::{MessageFilter, ObjectHeaderRootChunk};
 
 #[test]
 fn a_prefix_parses_to_the_fields_its_flags_select() {
@@ -152,6 +152,44 @@ fn an_optional_block_sets_its_own_flag_bit(
 ) {
     let header = prefix.encode_header(&[]);
     assert_eq!((header[5], header.len()), (flags, header_len));
+}
+
+#[test]
+fn root_chunk_with_prefix_validates_chunk_length_and_signature() {
+    let records = v2_bytes::message_record(
+        &Message::new(RecordType::DATASPACE, &[1, 2, 3]),
+        v2_bytes::HeaderFlags::default(),
+    );
+    let header = ObjectHeaderPrefix::PLAIN.encode_header(&records);
+    let prefix = ParsedObjectHeaderPrefix::parse_prefix(&header).unwrap();
+
+    let root = ObjectHeaderRootChunk::with_prefix(prefix, &header).unwrap();
+    assert_eq!(root.frame().records_region(), records.as_slice());
+
+    assert_eq!(
+        ObjectHeaderRootChunk::with_prefix(prefix, &header[..header.len() - 1]).unwrap_err(),
+        FormatError::UnexpectedEof {
+            expected: header.len(),
+            available: header.len() - 1,
+        }
+    );
+
+    let mut extended = header.clone();
+    extended.push(0);
+    assert_eq!(
+        ObjectHeaderRootChunk::with_prefix(prefix, &extended).unwrap_err(),
+        FormatError::TrailingMetadataBytes {
+            consumed: header.len(),
+            frame_len: extended.len(),
+        }
+    );
+
+    let mut bad_sig = header;
+    bad_sig[0] = b'X';
+    assert_eq!(
+        ObjectHeaderRootChunk::with_prefix(prefix, &bad_sig).unwrap_err(),
+        FormatError::InvalidObjectHeaderSignature
+    );
 }
 
 const TRACKED: MessageRecordLayout = MessageRecordLayout::from_header_flags(

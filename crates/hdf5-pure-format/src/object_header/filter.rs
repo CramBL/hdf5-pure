@@ -17,16 +17,16 @@ pub enum MessageFilter<'f> {
 }
 
 impl MessageFilter<'_> {
-    /// Returns whether to retain this message.
-    pub(super) fn keeps(&mut self, msg_type: MessageType, body: BorrowedBody<'_>) -> bool {
+    /// Returns `true` if this filter keeps a message with `msg_type` and `body`.
+    pub fn keeps(&mut self, msg_type: MessageType, body: BorrowedBody<'_>) -> bool {
         match self {
             MessageFilter::All => true,
             MessageFilter::Only(f) => f(msg_type, body),
         }
     }
 
-    /// Returns whether the parser can reserve space for every message in a chunk.
-    pub(super) fn keeps_all(&self) -> bool {
+    /// Returns `true` if this filter is [`MessageFilter::All`].
+    pub fn keeps_all(&self) -> bool {
         matches!(self, MessageFilter::All)
     }
 }

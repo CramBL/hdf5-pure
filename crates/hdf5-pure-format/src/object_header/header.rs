@@ -15,8 +15,8 @@ use crate::message_flags::MessageFlags;
 use crate::message_type::MessageType;
 use crate::width::FormatWidths;
 
-/// OHDR signature for v2 object headers.
-pub(super) const OHDR_SIGNATURE: [u8; 4] = *b"OHDR";
+/// The four-byte signature that opens a version 2 object header.
+pub const OHDR_SIGNATURE: [u8; 4] = *b"OHDR";
 
 /// A single parsed header message.
 ///

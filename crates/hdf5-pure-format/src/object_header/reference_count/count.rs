@@ -1,12 +1,13 @@
 use hdf5_pure_core::__private::FileRange;
+use hdf5_pure_core::__private::FileRegion;
 
 use crate::bytes::{ByteCursor, UnexpectedEof};
 use crate::codec::{DecodePrefix, Encode, Parsed, Sealed};
 use crate::convert::Narrow;
 use crate::error::FormatError;
 use crate::message_flags::MessageFlags;
+use crate::object_header::MessageRecord;
 use crate::object_header::v1;
-use crate::object_header::{MessageRecord, ObjectHeaderChunk};
 
 /// An observed object-reference-count encoding, including implicit and unusable forms.
 ///
@@ -35,14 +36,16 @@ impl ObjectReferenceCount {
     ///
     /// Returns [`FormatError::OffsetOverflow`] if the field address or its end exceeds
     /// [`u64::MAX`].
-    pub(super) fn from_prefix(chunk: FileRange, count: Option<u32>) -> Result<Self, FormatError> {
+    pub fn from_prefix(chunk: FileRange, count: Option<u32>) -> Result<Self, FormatError> {
         let Some(value) = count else {
             return Ok(Self::Unsupported(
                 ObjectReferenceCountIssue::MissingPrefixCount,
             ));
         };
         let range = FileRange::new(
-            chunk.start().checked_add(v1::REFERENCE_COUNT_OFFSET)?,
+            chunk
+                .start()
+                .checked_add(v1::OBJECT_HEADER_V1_REFERENCE_COUNT_OFFSET)?,
             COUNT_LENGTH.to_u64(),
         )?;
         if !chunk.contains(range) {
@@ -56,8 +59,19 @@ impl ObjectReferenceCount {
         }))
     }
 
-    pub(super) fn from_record(
-        chunk: ObjectHeaderChunk<'_>,
+    /// Associates a version 2 reference-count record with its four-byte field in `chunk`.
+    ///
+    /// Returns [`Self::Unsupported`] if `record` is shared or its body is not a valid version 0
+    /// count message.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`FormatError::OffsetOverflow`] if the field address or its end exceeds
+    /// [`u64::MAX`], or [`FormatError::InsufficientRegion`] if the count field lies outside
+    /// `records`.
+    pub fn from_record(
+        chunk: FileRange,
+        records: FileRegion<'_>,
         record: MessageRecord<'_>,
     ) -> Result<Self, FormatError> {
         let flags = record.flags();
@@ -69,16 +83,15 @@ impl ObjectReferenceCount {
             Err(issue) => return Ok(Self::Unsupported(issue)),
         };
         let start = chunk
-            .allocation()
             .start()
             .checked_add(record.body_range().start.to_u64())?
             .checked_add(MESSAGE_COUNT_OFFSET.to_u64())?;
         let range = FileRange::new(start, COUNT_LENGTH.to_u64())?;
-        chunk.records().subregion(range)?;
+        records.subregion(range)?;
         Ok(Self::Version2(ObjectReferenceCountField {
             value: message.count(),
             range,
-            chunk: chunk.allocation(),
+            chunk,
             flags: Some(flags),
         }))
     }

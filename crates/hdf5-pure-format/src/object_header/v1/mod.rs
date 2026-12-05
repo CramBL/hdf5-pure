@@ -12,17 +12,22 @@ use super::ObjectHeaderVersion;
 use super::context::ParseContext;
 use crate::address::BaseAddress;
 use crate::address::BaseAddressExt;
-use crate::codec::{self, DecodeFrame};
+use crate::codec::DecodeFrame;
 use crate::convert::Narrow;
 use crate::error::FormatError;
 use crate::message_type::MessageType;
-use chunk::{ChunkFrame, MESSAGE_PREFIX_LEN, MessageRecord, RootChunk};
-use prefix::LengthProbe;
 
 mod chunk;
 mod prefix;
 
-pub(super) use prefix::REFERENCE_COUNT_OFFSET;
+pub use chunk::{
+    OBJECT_HEADER_V1_MESSAGE_PREFIX_LEN, ObjectHeaderV1ChunkFrame, ObjectHeaderV1MessageRecord,
+    ObjectHeaderV1MessageRecords, ObjectHeaderV1RootChunk,
+};
+pub use prefix::{
+    OBJECT_HEADER_V1_PROBE_LEN, OBJECT_HEADER_V1_REFERENCE_COUNT_OFFSET, ObjectHeaderV1LengthProbe,
+    ObjectHeaderV1Prefix,
+};
 
 /// The parser resource limit on continuation hops after the root chunk.
 const MAX_V1_CONTINUATION_DEPTH: u16 = 32;
@@ -50,13 +55,13 @@ impl ObjectHeader {
         filter: &mut MessageFilter<'_>,
         observer: &mut Option<&mut dyn FnMut(ObjectHeaderChunk<'_>)>,
     ) -> Result<ObjectHeader, FormatError> {
-        let probe = codec::decode_exact::<LengthProbe>(
-            &source.read_metadata(address, prefix::PROBE_LEN)?,
+        let probe = ObjectHeaderV1LengthProbe::decode_frame(
+            &source.read_metadata(address, OBJECT_HEADER_V1_PROBE_LEN)?,
             (),
         )?;
         let allocation = FileRange::new(address, probe.chunk_len())?;
         let image = source.read_metadata(address, allocation.length().to_usize()?)?;
-        let root = codec::decode_exact::<RootChunk>(&image, ())?;
+        let root = ObjectHeaderV1RootChunk::decode_frame(&image, ())?;
         let region = root.frame().records_region();
         let records = FileRange::new(
             allocation
@@ -100,7 +105,7 @@ fn root_messages(
     filter: &MessageFilter<'_>,
 ) -> Vec<HeaderMessage> {
     Vec::with_capacity(if filter.keeps_all() {
-        usize::from(num_messages).min(records.len() / MESSAGE_PREFIX_LEN)
+        usize::from(num_messages).min(records.len() / OBJECT_HEADER_V1_MESSAGE_PREFIX_LEN)
     } else {
         0
     })
@@ -131,7 +136,7 @@ impl HeaderCollector<'_, '_> {
     fn collect<S: ReadAt<PhysicalAddress> + ?Sized>(
         &mut self,
         source: &S,
-        chunk: ChunkFrame<'_>,
+        chunk: ObjectHeaderV1ChunkFrame<'_>,
         max_messages: Option<u16>,
         depth: u16,
         observer: &mut Option<&mut dyn FnMut(ObjectHeaderChunk<'_>)>,
@@ -156,7 +161,7 @@ impl HeaderCollector<'_, '_> {
         let ContinuationVisit { range, depth } = permit;
         let region = source.read_metadata(range.start(), range.length().to_usize()?)?;
         observe_chunk(&region, range, range, observer)?;
-        let chunk = ChunkFrame::decode_frame(&region, ())?;
+        let chunk = ObjectHeaderV1ChunkFrame::decode_frame(&region, ())?;
         self.collect(source, chunk, None, depth, observer)
     }
 
@@ -171,7 +176,7 @@ impl HeaderCollector<'_, '_> {
     /// the errors [`ObjectHeaderContinuation::decode`] and [`Traversal::admit`] return.
     fn ingest(
         &mut self,
-        record: MessageRecord<'_>,
+        record: ObjectHeaderV1MessageRecord<'_>,
         depth: u16,
     ) -> Result<Option<ContinuationVisit>, FormatError> {
         if let Some(id) = record.msg_type().unknown_id()
@@ -196,7 +201,7 @@ impl HeaderCollector<'_, '_> {
             .transpose()
     }
 
-    fn keep(&mut self, record: MessageRecord<'_>) {
+    fn keep(&mut self, record: ObjectHeaderV1MessageRecord<'_>) {
         let body = record.body();
         if record.msg_type() != MessageType::NIL
             && self

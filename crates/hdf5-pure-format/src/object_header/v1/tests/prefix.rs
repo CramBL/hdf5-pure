@@ -14,7 +14,7 @@ fn a_version_1_prefix_ends_where_its_first_record_starts(#[case] messages: &[Mes
         .messages(messages.to_vec())
         .build();
 
-    let (prefix, consumed) = HeaderPrefix::decode_prefix(&header, ())
+    let (prefix, consumed) = ObjectHeaderV1Prefix::decode_prefix(&header, ())
         .unwrap()
         .into_parts();
 
@@ -31,13 +31,16 @@ fn a_length_probe_consumes_the_fields_before_the_alignment_padding() {
         .message(Message::new(MessageType::DATATYPE, &[0x42; 8]))
         .build();
 
-    let (probe, consumed) = LengthProbe::decode_prefix(&header, ())
+    let (probe, consumed) = ObjectHeaderV1LengthProbe::decode_prefix(&header, ())
         .unwrap()
         .into_parts();
 
-    assert_eq!(consumed, PROBE_LEN);
+    assert_eq!(consumed, OBJECT_HEADER_V1_PROBE_LEN);
     assert_eq!(probe.chunk_len(), header.len().to_u64());
     assert_eq!(header.len() - records.len(), PREFIX_LEN);
+    let exact =
+        ObjectHeaderV1LengthProbe::decode_frame(&header[..OBJECT_HEADER_V1_PROBE_LEN], ()).unwrap();
+    assert_eq!(exact.chunk_len(), header.len().to_u64());
 }
 
 #[rstest]
@@ -47,13 +50,13 @@ fn a_length_probe_succeeds_where_the_complete_prefix_is_truncated(#[case] availa
     let header = v1_bytes::Header::new().build();
 
     assert_eq!(
-        LengthProbe::decode_prefix(&header[..available], ())
+        ObjectHeaderV1LengthProbe::decode_prefix(&header[..available], ())
             .unwrap()
             .consumed(),
-        PROBE_LEN
+        OBJECT_HEADER_V1_PROBE_LEN
     );
     assert_eq!(
-        HeaderPrefix::decode_prefix(&header[..available], ()).unwrap_err(),
+        ObjectHeaderV1Prefix::decode_prefix(&header[..available], ()).unwrap_err(),
         FormatError::UnexpectedEof {
             expected: PREFIX_LEN,
             available,
@@ -71,16 +74,16 @@ fn a_length_probe_succeeds_where_the_complete_prefix_is_truncated(#[case] availa
 fn a_version_1_prefix_truncated_before_its_padding_is_unexpected_eof(#[case] available: usize) {
     let header = v1_bytes::Header::new().build();
     let expected = FormatError::UnexpectedEof {
-        expected: PROBE_LEN,
+        expected: OBJECT_HEADER_V1_PROBE_LEN,
         available,
     };
 
     assert_eq!(
-        LengthProbe::decode_prefix(&header[..available], ()).unwrap_err(),
+        ObjectHeaderV1LengthProbe::decode_prefix(&header[..available], ()).unwrap_err(),
         expected
     );
     assert_eq!(
-        HeaderPrefix::decode_prefix(&header[..available], ()).unwrap_err(),
+        ObjectHeaderV1Prefix::decode_prefix(&header[..available], ()).unwrap_err(),
         expected
     );
 }
@@ -91,7 +94,7 @@ fn a_version_1_prefix_rejects_another_version_before_its_padding() {
     header[0] = 2;
 
     assert_eq!(
-        HeaderPrefix::decode_prefix(&header[..PROBE_LEN], ()).unwrap_err(),
+        ObjectHeaderV1Prefix::decode_prefix(&header[..OBJECT_HEADER_V1_PROBE_LEN], ()).unwrap_err(),
         FormatError::InvalidObjectHeaderVersion(2)
     );
 }

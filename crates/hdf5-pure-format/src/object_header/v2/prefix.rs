@@ -146,7 +146,8 @@ impl ParsedObjectHeaderPrefix {
             .to_usize()
     }
 
-    pub(super) fn object_header(&self, messages: Vec<HeaderMessage>) -> ObjectHeader {
+    /// Builds a version 2 [`ObjectHeader`] from this prefix and `messages`.
+    pub fn object_header(&self, messages: Vec<HeaderMessage>) -> ObjectHeader {
         let times = self.prefix.times;
         ObjectHeader {
             version: ObjectHeaderVersion::Two,
