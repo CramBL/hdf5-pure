@@ -555,6 +555,7 @@ version = "0.0.0"
 dependencies = [
  "hdf5-pure-core",
  "hdf5-pure-format",
+ "heapscope",
  "rstest",
  "test-util",
 ]

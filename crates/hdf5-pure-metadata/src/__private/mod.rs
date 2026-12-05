@@ -3,6 +3,7 @@
 //! This module sits outside the crate's compatibility guarantee and may change in any release.
 
 pub mod object_header;
+pub mod superblock;
 
 pub use crate::address::AddressMap;
 pub use crate::address::ImageBounds;
@@ -30,6 +31,7 @@ pub use crate::object_path::LinkNameBuf;
 pub use crate::object_path::ObjectPath;
 pub use crate::object_path::ObjectPathBuf;
 pub use crate::object_path::SoftLinkPath;
+pub use crate::superblock::LocatedSuperblock;
 pub use crate::view::PhysicalBytes;
 pub use crate::view::PhysicalView;
 pub use crate::view::RangeReader;
