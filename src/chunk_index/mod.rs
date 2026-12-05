@@ -4,6 +4,8 @@
 //! producing [`ChunkInfo`] descriptors and checked storage spans.
 
 mod descriptors;
+#[cfg(test)]
+mod tests;
 mod traversal;
 
 #[cfg(any(feature = "std", test))]
