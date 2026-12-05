@@ -286,7 +286,7 @@ impl WriteEngine {
             )
             .is_ok(),
             None => crate::group::v2::resolve_path_any_from_source(
-                &source,
+                physical,
                 AccessMode::ReadWrite,
                 self.context.superblock(),
                 self.context.widths(),

@@ -33,6 +33,7 @@ use crate::FormatError;
 use crate::MaxExtent;
 use crate::access_mode::AccessMode;
 use crate::address::DecodedStoredAddress;
+use crate::address::MetadataContext;
 use crate::data_layout::ChunkIndexLayout;
 use crate::data_layout::DataLayout;
 use crate::edit::WriteEngine;
@@ -462,9 +463,8 @@ fn complete_manager_capacity_requires_both_file_bounds(#[case] boundary: ExtentB
     )
     .unwrap();
     let error = PersistedFreeSections::read(
-        &BytesSource::new(&damaged),
-        context.widths(),
-        context.superblock().base_address,
+        damaged.as_slice(),
+        MetadataContext::new(context.widths(), context.addresses()),
         context.superblock().eof_address,
         &info,
     )

@@ -22,6 +22,7 @@ use hdf5_pure_space::__private::PageType;
 
 use crate::access_mode::AccessMode;
 use crate::address::AddressContext;
+use crate::address::MetadataContext;
 use crate::address::StoredAddress;
 #[cfg(test)]
 use crate::address::StoredAddressExt;
@@ -45,7 +46,7 @@ use crate::object_graph::{ObjectId, ObjectTraversal, TraversalBudget};
 use crate::object_header::HeaderMessage;
 use crate::object_header::ObjectHeader;
 use crate::source::PhysicalSource;
-use crate::source::{Source, SourceMetadata};
+use crate::source::{Source, SourceAcquisition, SourceMetadata};
 
 use super::GlobalHeapLiveness;
 #[cfg(doc)]
@@ -216,9 +217,8 @@ impl WriteEngine {
             if info.persist {
                 let widths = self.widths();
                 let (_, blocks) = crate::free_space_manager::read_persisted_sections_source(
-                    &self.image(),
-                    widths,
-                    self.context.addresses().effective_base(),
+                    &SourceAcquisition::new(self.image()),
+                    MetadataContext::new(widths, self.context.addresses()),
                     &info.manager_addrs,
                 )?;
                 free_space_manager_space.extend(blocks);
@@ -269,7 +269,7 @@ impl WriteEngine {
     /// Returns the errors of [`global_heap::walk_collection`].
     pub(super) fn collection_span(&self, address: u64) -> Result<FileRange, FormatError> {
         global_heap::walk_collection(
-            self.image(),
+            &SourceAcquisition::new(self.image()),
             self.widths().lengths,
             PhysicalAddress::new(address),
             |_| {},

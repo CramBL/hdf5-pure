@@ -337,7 +337,12 @@ impl AttributePredecessors {
     /// Skips shared records and attributes that cannot be parsed. Retains the parsed prefix
     /// if record traversal fails.
     fn compact(src: &(impl OriginalSource + ?Sized), region: &OhRegion, ops: &[&AttrOp]) -> Self {
-        let resolver = SourceResolver::new(src, AccessMode::ReadWrite, region.widths(), None);
+        let resolver = SourceResolver::new(
+            PhysicalSource::new(src),
+            AccessMode::ReadWrite,
+            region.widths(),
+            None,
+        );
         let names: BTreeSet<&str> = ops
             .iter()
             .map(|op| match op {
@@ -1272,7 +1277,12 @@ fn read_attr_slots(
     src: &(impl OriginalSource + ?Sized),
     region: &OhRegion,
 ) -> Result<(BTreeMap<String, AttributeSlot>, u16), Error> {
-    let resolver = SourceResolver::new(src, AccessMode::ReadWrite, region.widths(), None);
+    let resolver = SourceResolver::new(
+        PhysicalSource::new(src),
+        AccessMode::ReadWrite,
+        region.widths(),
+        None,
+    );
     let mut stored = Vec::new();
     let mut bodies = Vec::new();
     let mut visit = |body: BorrowedBody<'_>, creation_index| {
@@ -1525,7 +1535,7 @@ pub(super) fn read_object_attrs(
         ));
     }
     crate::attribute::extract_stored_attributes_with(
-        src,
+        PhysicalSource::new(src),
         access_mode,
         &header,
         widths,

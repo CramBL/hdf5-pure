@@ -20,7 +20,6 @@ use crate::message_flags::MessageFlags;
 #[cfg(feature = "std")]
 use crate::reader::File;
 #[cfg(feature = "std")]
-use crate::reader::OpenedSource;
 use crate::source;
 use crate::source::BytesSource;
 use crate::source::PhysicalBytes;
@@ -246,7 +245,7 @@ fn path_navigation_uses_the_opened_image_context(#[case] source_backed: bool) {
 
     let object_at = if source_backed {
         resolve_path_any_from_source(
-            &OpenedSource::for_test(&BytesSource::new(&bytes[..]), addresses),
+            PhysicalSource::from_acquisition(&bytes[..], addresses),
             AccessMode::ReadOnly,
             &superblock,
             test_widths(&superblock),

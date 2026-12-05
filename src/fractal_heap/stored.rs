@@ -308,13 +308,13 @@ mod tests {
             assert_eq!(first.as_ptr(), second.as_ptr());
         }
         if cache {
-            let stats = stored.metadata_cache_stats().unwrap();
+            let stats = cached.metadata_cache_stats().unwrap();
             assert_eq!(
                 (stats.hits(), stats.misses(), stats.entries(), stats.bytes()),
                 if owned { (1, 1, 1, 3) } else { (0, 2, 0, 0) },
             );
         } else {
-            assert_eq!(stored.metadata_cache_stats(), None);
+            assert_eq!(cached.metadata_cache_stats(), None);
         }
         let retained = first.shared();
         drop(first);

@@ -29,6 +29,9 @@ use source::{
 #[path = "../src/address.rs"]
 mod address;
 #[expect(dead_code, reason = "the benchmark only reads the metadata cache")]
+#[path = "../src/metadata_acquisition.rs"]
+mod metadata_acquisition;
+#[expect(dead_code, reason = "the benchmark only reads the metadata cache")]
 #[allow(
     unfulfilled_lint_expectations,
     reason = "the source module's public API lints do not apply inside a private benchmark module"

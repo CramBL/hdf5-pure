@@ -10,17 +10,16 @@ use hdf5_pure_space::__private::SessionSpace;
 use rstest::rstest;
 use test_util::free_space;
 
-use crate::address::BaseAddress;
 use crate::address::BaseAddressExt;
 use crate::address::DecodedStoredAddress;
 use crate::address::StoredAddress;
 use crate::address::StoredAddressExt;
+use crate::address::{AddressContext, BaseAddress, MetadataContext};
 use crate::error::FormatError;
 use crate::file_space_info::FileSpacePageSize;
 use crate::file_space_info::FileSpaceStrategy;
 use crate::free_space_manager;
 use crate::free_space_manager::ManagerProjection;
-use crate::source::BytesSource;
 use crate::width::FormatWidths;
 
 #[rstest]
@@ -283,9 +282,11 @@ fn independent_allocations_retain_complete_capacity_and_manager_identity(
     let managers =
         [512, 1024, 1536].map(|address| DecodedStoredAddress::Defined(StoredAddress::new(address)));
     let (sections, ranges) = free_space_manager::read_persisted_sections_source(
-        &BytesSource::new(&bytes),
-        widths,
-        BaseAddress::new(base),
+        bytes.as_slice(),
+        MetadataContext::new(
+            widths,
+            AddressContext::from_effective_base(BaseAddress::new(base)),
+        ),
         &managers,
     )
     .unwrap();

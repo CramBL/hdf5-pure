@@ -43,6 +43,8 @@ use crate::page_publication_failure::{
 use crate::reader::File;
 use crate::shared_message::DatatypeLocation;
 use crate::source::MetadataCacheConfig;
+use crate::source::PhysicalSource;
+use crate::source::SourceAcquisition;
 use crate::superblock;
 use crate::type_builders::{AttrValue, DatasetBuilder};
 use crate::writer::FileBuilder;
@@ -399,7 +401,7 @@ fn staged_commits_preserve_preexisting_bytes_outside_the_superblock(
         })
         .collect::<BTreeSet<_>>();
     let chunks_addr = crate::group::v2::resolve_path_any_from_source(
-        &engine.opened_source(),
+        PhysicalSource::new(&engine.opened_source()),
         AccessMode::ReadWrite,
         engine.context.superblock(),
         engine.context.widths(),
@@ -967,7 +969,9 @@ impl WriteEngine {
     ) -> Self {
         let mut engine = Self::open_imaged(path, Some(FileLocking::Enabled), |handle, _| {
             let inner = WriteEngine::read_mirror(handle)?;
-            let publication_offset = superblock::read(&inner)?.address.get();
+            let publication_offset = superblock::read(&SourceAcquisition::new(&inner))?
+                .address
+                .get();
             Ok(Box::new(PublicationFailureImage::with_barriers(
                 inner,
                 publication_offset,

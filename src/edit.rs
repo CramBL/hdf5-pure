@@ -305,6 +305,7 @@ use crate::access_mode::AccessMode;
 use crate::address::AddressContext;
 use crate::address::BaseAddressExt;
 use crate::address::DecodedStoredAddress;
+use crate::address::MetadataContext;
 use crate::address::StoredAddress;
 use crate::address::StoredAddressExt;
 use crate::convert::Narrow;
@@ -338,6 +339,7 @@ use crate::sohm::SharedMessageTableMessage;
 use crate::source::MetadataCacheConfig;
 use crate::source::PhysicalSource;
 use crate::source::Source;
+use crate::source::SourceAcquisition;
 use crate::superblock;
 use crate::superblock::Superblock;
 #[cfg(doc)]
@@ -1169,7 +1171,7 @@ impl OpeningSession {
         self.session.set_page_buffer_size(page_buffer)?;
         let metadata = self.shared_table.map(|message| {
             OpeningMetadata::from_message(
-                &self.session.opened_source(),
+                PhysicalSource::new(&self.session.opened_source()),
                 message,
                 self.session.widths(),
             )
@@ -1207,8 +1209,7 @@ impl PersistedRecovery {
             addresses.relative(PhysicalAddress::new(context.superblock().eof_address))?;
         let managers = PersistedManagerSet::read(
             &source.manager_source(),
-            context.widths(),
-            addresses.effective_base(),
+            MetadataContext::new(context.widths(), addresses),
             stored_eof.get(),
             info,
         )?;
@@ -1292,7 +1293,9 @@ impl WriteEngine {
     ) -> Result<Self, Error> {
         let mut session = Self::open_imaged(path, Some(FileLocking::Enabled), |handle, _| {
             let inner = Self::read_mirror(handle)?;
-            let publication_offset = superblock::read(&inner)?.address.get();
+            let publication_offset = superblock::read(&SourceAcquisition::new(&inner))?
+                .address
+                .get();
             Ok(Box::new(PublicationFailureImage::new(
                 inner,
                 publication_offset,
@@ -1751,8 +1754,12 @@ impl WriteEngine {
         // which is why the mirror positions the handle before reading it whole.
         let probe = crate::image::BorrowedHandle::new(&handle, len);
         let located = match policy {
-            PersistedFreeSpacePolicy::Strict => probe.finish(superblock::read(&probe)),
-            PersistedFreeSpacePolicy::Tolerant => superblock::read(&probe).map_err(Error::from),
+            PersistedFreeSpacePolicy::Strict => {
+                probe.finish(superblock::read(&SourceAcquisition::new(&probe)))
+            }
+            PersistedFreeSpacePolicy::Tolerant => {
+                superblock::read(&SourceAcquisition::new(&probe)).map_err(Error::from)
+            }
         }?;
         file_lock::check_status_flags(
             &located.superblock,
@@ -2076,9 +2083,8 @@ impl WriteEngine {
             })
             .map(|(slot, addr)| {
                 let read = free_space_manager::read_persisted_sections_source(
-                    &self.image(),
-                    widths,
-                    self.context.addresses().effective_base(),
+                    &SourceAcquisition::new(self.image()),
+                    MetadataContext::new(widths, self.context.addresses()),
                     &[DecodedStoredAddress::Defined(addr)],
                 );
                 (
@@ -2352,7 +2358,7 @@ impl WriteEngine {
         source: &'a S,
         context: &FileContext,
         observer: Option<&mut dyn FnMut(ObjectHeaderChunk<'_>)>,
-    ) -> Result<Option<ExtensionSummary<'a, S>>, FormatError> {
+    ) -> Result<Option<ExtensionSummary<SourceAcquisition<'a, S>>>, FormatError> {
         let superblock = context.superblock();
         let widths = context.widths();
         let base = context.addresses();
@@ -2373,11 +2379,10 @@ impl WriteEngine {
         // userblock as well, so the address is resolved here for both.
         let ext_addr = base.resolve(ext_rel)?.get();
         ExtensionSummary::read(
-            source,
+            SourceAcquisition::new(source),
             AccessMode::ReadWrite,
             PhysicalAddress::new(ext_addr),
-            widths,
-            base,
+            MetadataContext::new(widths, base),
             observer,
         )
         .map(Some)
@@ -2557,11 +2562,10 @@ impl WriteEngine {
             return Ok(None);
         };
         let Ok(summary) = SharedTableSummary::read(
-            self.image(),
+            &SourceAcquisition::new(self.image()),
             AccessMode::ReadWrite,
             PhysicalAddress::new(abs),
-            widths,
-            base,
+            MetadataContext::new(widths, base),
         ) else {
             return Ok(None);
         };

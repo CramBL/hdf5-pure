@@ -1,15 +1,22 @@
 use alloc::vec;
 use core::cell::Cell;
 
+use hdf5_pure_core::__private::MetadataBytesExt;
 use hdf5_pure_core::__private::MetadataFrame;
+use hdf5_pure_format::__private::MetadataSource;
 
 use rstest::rstest;
 
 use super::*;
-use crate::address::{BaseAddress, BaseAddressExt, OpenedImageContext, StoredAddressExt};
-use crate::source::{BaseOffsetSource, BytesSource};
+use crate::address::{
+    BaseAddress, BaseAddressExt, MetadataContext, OpenedImageContext, StoredAddressExt,
+};
+use crate::source::{BaseOffsetSource, BytesSource, OriginalSource, Source, SourceAcquisition};
 #[cfg(feature = "std")]
-use crate::source::{MetadataCacheConfig, MetadataCachingSource, ReadSeekSource};
+use crate::source::{
+    MetadataCacheConfig, MetadataCacheStats, MetadataCachingSource, ReadSeekSource,
+};
+use crate::width::FormatWidths;
 
 #[rstest]
 #[case::zero_base(0, 0)]
@@ -67,7 +74,7 @@ fn streaming_metadata_keeps_its_owner_and_cache(#[case] base: u64) {
     assert_eq!(first.as_ref(), &data[base as usize + 4..base as usize + 7]);
     assert_eq!(first.as_ptr(), second.as_ptr());
     assert!(first.shared().is_some());
-    let stats = stored.metadata_cache_stats().unwrap();
+    let stats = source.metadata_cache_stats().unwrap();
     assert_eq!(
         (stats.hits(), stats.misses(), stats.entries(), stats.bytes()),
         (1, 1, 1, 3)
@@ -79,9 +86,9 @@ fn streaming_metadata_keeps_its_owner_and_cache(#[case] base: u64) {
     let mut buffer = [0; 3];
     stored.read_at(StoredAddress::new(4), &mut buffer).unwrap();
     assert_eq!(buffer, first.as_ref());
-    assert_eq!(stored.metadata_cache_stats().unwrap(), stats);
-    stored.reset_metadata_cache_stats();
-    let stats = stored.metadata_cache_stats().unwrap();
+    assert_eq!(source.metadata_cache_stats().unwrap(), stats);
+    source.reset_metadata_cache_stats();
+    let stats = source.metadata_cache_stats().unwrap();
     assert_eq!(
         (stats.hits(), stats.misses(), stats.entries(), stats.bytes()),
         (0, 0, 1, 3)
@@ -217,7 +224,7 @@ fn stored_metadata_borrows_without_copying_or_cache_admission() {
     let addresses = AddressContext::from_effective_base(BaseAddress::new(512));
     let stored = PhysicalSource::for_test(&source, addresses).stored();
     assert_eq!(
-        stored.metadata_cache_stats().unwrap(),
+        source.metadata_cache_stats().unwrap(),
         MetadataCacheStats::default()
     );
     let range = AddressRange::new(StoredAddress::new(0), 1_048_576).unwrap();
@@ -246,7 +253,7 @@ fn stored_metadata_borrows_without_copying_or_cache_admission() {
     assert_eq!(measured.bytes, 0, "{measured}");
     assert_eq!(measured.peak_bytes, 0, "{measured}");
     assert_eq!(measured.live_bytes, 0, "{measured}");
-    let stats = stored.metadata_cache_stats().unwrap();
+    let stats = source.metadata_cache_stats().unwrap();
     assert_eq!(
         (stats.hits(), stats.misses(), stats.entries(), stats.bytes()),
         (0, 2, 0, 0)
@@ -262,8 +269,11 @@ fn typed_views_do_not_implement_the_unframed_source_interface() {
     impl<T: ?Sized> AmbiguousIfSource<()> for T {}
     impl<T: Source + ?Sized> AmbiguousIfSource<ImplementsSource> for T {}
 
-    let _ = <StoredSource<'_, BytesSource<[u8; 0]>> as AmbiguousIfSource<_>>::marker;
-    let _ = <PhysicalSource<'_, BytesSource<[u8; 0]>> as AmbiguousIfSource<_>>::marker;
+    let _ =
+        <StoredSource<SourceAcquisition<'_, BytesSource<[u8; 0]>>> as AmbiguousIfSource<_>>::marker;
+    let _ = <PhysicalSource<SourceAcquisition<'_, BytesSource<[u8; 0]>>> as AmbiguousIfSource<_>>::marker;
+    let _ = <StoredSource<&[u8]> as AmbiguousIfSource<_>>::marker;
+    let _ = <PhysicalSource<&[u8]> as AmbiguousIfSource<_>>::marker;
 }
 
 #[rstest]
@@ -362,7 +372,11 @@ fn unframed_sources_do_not_implement_stored_range_reads() {
     }
 
     let _ = <BytesSource<[u8; 0]> as AmbiguousIfStoredReader<_>>::marker;
-    let _ = <PhysicalSource<'_, BytesSource<[u8; 0]>> as AmbiguousIfStoredReader<_>>::marker;
+    let _ =
+        <PhysicalSource<SourceAcquisition<'_, BytesSource<[u8; 0]>>> as AmbiguousIfStoredReader<
+            _,
+        >>::marker;
+    let _ = <PhysicalSource<&[u8]> as AmbiguousIfStoredReader<_>>::marker;
 }
 
 #[rstest]
@@ -542,7 +556,8 @@ fn only_stored_views_implement_typed_payload_reads() {
     impl<T: ?Sized> AmbiguousIfStoredRead<()> for T {}
     impl<T: StoredRead + ?Sized> AmbiguousIfStoredRead<ImplementsStoredRead> for T {}
     let _ = <BytesSource<[u8; 0]> as AmbiguousIfStoredRead<_>>::marker;
-    let _ = <PhysicalSource<'_, BytesSource<[u8; 0]>> as AmbiguousIfStoredRead<_>>::marker;
+    let _ = <PhysicalSource<SourceAcquisition<'_, BytesSource<[u8; 0]>>> as AmbiguousIfStoredRead<_>>::marker;
+    let _ = <PhysicalSource<&[u8]> as AmbiguousIfStoredRead<_>>::marker;
 }
 
 #[cfg(all(feature = "std", any(target_arch = "x86_64", target_arch = "aarch64")))]
@@ -592,9 +607,492 @@ fn raw_and_framed_readers_do_not_provide_original_backend_coordinates() {
     let _ = <BytesSource<&[u8]> as AmbiguousIfOriginalSource<_>>::marker;
     let _ = <BaseOffsetSource<'_, BytesSource<&[u8]>> as AmbiguousIfOriginalSource<_>>::marker;
     let _ = <MetadataFrame<'_> as AmbiguousIfOriginalSource<_>>::marker;
-    let _ = <StoredSource<'_, BytesSource<&[u8]>> as AmbiguousIfOriginalSource<_>>::marker;
+    let _ = <StoredSource<SourceAcquisition<'_, BytesSource<&[u8]>>> as AmbiguousIfOriginalSource<_>>::marker;
+    let _ = <StoredSource<&[u8]> as AmbiguousIfOriginalSource<_>>::marker;
     let _ = <StoredBytes<'_> as AmbiguousIfOriginalSource<_>>::marker;
     let _ = <PhysicalBytes<'_> as AmbiguousIfOriginalSource<_>>::marker;
-    let _ = <PhysicalSource<'_, BytesSource<&[u8]>> as AmbiguousIfOriginalSource<_>>::marker;
+    let _ =
+        <PhysicalSource<SourceAcquisition<'_, BytesSource<&[u8]>>> as AmbiguousIfOriginalSource<
+            _,
+        >>::marker;
+    let _ = <PhysicalSource<&[u8]> as AmbiguousIfOriginalSource<_>>::marker;
     let _ = <&[u8] as AmbiguousIfOriginalSource<_>>::marker;
+}
+
+struct PortableAcquisition {
+    bytes: Vec<u8>,
+    origin: PhysicalAddress,
+    expose_resident: bool,
+    short_metadata_by: usize,
+}
+
+impl ByteAcquisition for PortableAcquisition {
+    fn len(&self) -> u64 {
+        self.bytes.len() as u64
+    }
+
+    fn read_at(&self, address: PhysicalAddress, buffer: &mut [u8]) -> Result<(), FormatError> {
+        ByteAcquisition::read_at(self.bytes.as_slice(), address, buffer)
+    }
+
+    fn read_metadata_at(
+        &self,
+        address: PhysicalAddress,
+        length: usize,
+    ) -> Result<Vec<u8>, FormatError> {
+        let mut bytes = self.read_exact_at(address, length)?;
+        bytes.truncate(length.saturating_sub(self.short_metadata_by));
+        Ok(bytes)
+    }
+
+    fn metadata_origin(&self) -> Result<PhysicalAddress, FormatError> {
+        Ok(self.origin)
+    }
+
+    fn resident_bytes(&self) -> Option<&[u8]> {
+        self.expose_resident.then_some(self.bytes.as_slice())
+    }
+}
+
+#[rstest]
+#[case::zero_base(0, 0)]
+#[case::userblock(512, 512)]
+#[case::forward_relocated(0, 512)]
+#[case::backward_relocated(512, 0)]
+fn portable_non_source_acquisition_matches_resident_views_across_stored_interfaces(
+    #[case] encoded_base: u64,
+    #[case] effective_base: u64,
+) {
+    let mut image = vec![0u8; usize::try_from(effective_base).unwrap()];
+    image.extend(0..64u8);
+    let widths = FormatWidths::from_sizes(4, 4).unwrap();
+    let addresses = OpenedImageContext::reconcile(
+        BaseAddress::new(encoded_base),
+        encoded_base + 64,
+        effective_base,
+    )
+    .unwrap()
+    .addresses();
+    let context = MetadataContext::new(widths, addresses);
+
+    let custom = PortableAcquisition {
+        bytes: image.clone(),
+        origin: PhysicalAddress::new(0),
+        expose_resident: false,
+        short_metadata_by: 0,
+    };
+    let custom_physical = PhysicalSource::with_context(&custom, context);
+    assert!(custom_physical.resident().is_none());
+    let custom_stored = custom_physical.stored();
+
+    let borrowed_physical = PhysicalSource::with_context(image.as_slice(), context);
+    let resident_from_physical = borrowed_physical.resident().unwrap().stored().unwrap();
+    let resident_direct = PhysicalBytes::with_context(&image, context)
+        .stored()
+        .unwrap();
+
+    let address = StoredAddress::new(8);
+    let range = AddressRange::new(address, 5).unwrap();
+    let expected_bytes = &[8u8, 9, 10, 11, 12];
+    let expected_range = context.resolve_range(range).unwrap();
+
+    let views: [&dyn StoredRead; 3] = [&custom_stored, &resident_from_physical, &resident_direct];
+    for view in views {
+        assert_eq!(view.len(), 64);
+        assert_eq!(
+            view.metadata_origin().unwrap(),
+            PhysicalAddress::new(effective_base)
+        );
+        assert_eq!(
+            view.source_address(address).unwrap(),
+            context.resolve(address).unwrap()
+        );
+
+        let mut buffer = [0u8; 5];
+        view.read_at(address, &mut buffer).unwrap();
+        assert_eq!(&buffer, expected_bytes);
+        assert_eq!(view.read_exact_at(address, 5).unwrap(), expected_bytes);
+        assert_eq!(view.read_metadata_at(address, 5).unwrap(), expected_bytes);
+
+        let metadata = view.read_range(range).unwrap();
+        assert_eq!(metadata.as_ref(), expected_bytes);
+        assert_eq!(metadata.range(), expected_range);
+
+        let adapted = StoredMetadata(view);
+        assert_eq!(MetadataSource::len(&adapted), 64);
+        let mut adapted_buffer = [0u8; 5];
+        MetadataSource::read_at(&adapted, address.get(), &mut adapted_buffer).unwrap();
+        assert_eq!(&adapted_buffer, expected_bytes);
+        assert_eq!(
+            MetadataSource::read_metadata_at(&adapted, address.get(), 5).unwrap(),
+            expected_bytes
+        );
+        let adapted_metadata = MetadataSource::read_metadata(&adapted, address.get(), 5).unwrap();
+        assert_eq!(adapted_metadata.as_ref(), expected_bytes);
+        assert_eq!(adapted_metadata.range(), expected_range);
+    }
+
+    let custom_metadata = custom_stored.read_metadata(address, 5).unwrap();
+    assert!(custom_metadata.shared().is_some());
+    assert_ne!(
+        custom_metadata.as_ptr(),
+        custom.bytes[usize::try_from(effective_base + 8).unwrap()..].as_ptr()
+    );
+    let resident_metadata = resident_from_physical.read_metadata(address, 5).unwrap();
+    assert!(resident_metadata.shared().is_none());
+    assert_eq!(
+        resident_metadata.as_ptr(),
+        image[usize::try_from(effective_base + 8).unwrap()..].as_ptr()
+    );
+}
+
+#[test]
+fn portable_acquisition_propagates_typed_errors_and_physical_origin() {
+    let custom = PortableAcquisition {
+        bytes: vec![1, 2, 3, 4, 5, 6, 7, 8],
+        origin: PhysicalAddress::new(32),
+        expose_resident: true,
+        short_metadata_by: 1,
+    };
+    let addresses = AddressContext::from_effective_base(BaseAddress::new(4));
+    let physical = PhysicalSource::from_acquisition(&custom, addresses);
+    assert_eq!(
+        physical.resident().unwrap().bytes().as_ptr(),
+        custom.bytes.as_ptr()
+    );
+    let stored = physical.stored();
+    assert_eq!(stored.metadata_origin().unwrap(), PhysicalAddress::new(36));
+    assert_eq!(
+        stored.read_metadata(StoredAddress::new(1), 3).unwrap_err(),
+        FormatError::FileRegionLengthMismatch {
+            range_length: 3,
+            bytes_length: 2,
+        }
+    );
+    assert_eq!(
+        stored.read_exact_at(StoredAddress::new(3), 2).unwrap_err(),
+        FormatError::UnexpectedSourceEof {
+            expected: 5,
+            available: 4,
+        }
+    );
+    assert_eq!(
+        stored
+            .read_metadata(StoredAddress::new(u64::MAX), 1)
+            .unwrap_err(),
+        FormatError::OffsetOverflow {
+            offset: u64::MAX,
+            length: 4,
+        }
+    );
+}
+
+#[cfg(feature = "std")]
+#[rstest]
+#[case::zero_base(0)]
+#[case::userblock(512)]
+fn metadata_readers_match_across_slice_custom_and_session_acquisitions(#[case] base: u64) {
+    use hdf5_pure_format::__private::ObjectHeaderChunk;
+
+    use crate::access_mode::AccessMode;
+    use crate::address::MetadataContext;
+    use crate::attribute;
+    use crate::extension::{ExtensionSummary, OpeningMetadata};
+    use crate::file_space_info::FileSpaceStrategy;
+    use crate::free_sections::PersistedFreeSections;
+    use crate::free_space_manager;
+    use crate::group::v2 as group_v2;
+    use crate::metadata_acquisition::AcquisitionMetadata;
+    use crate::object_header::ObjectHeader;
+    use crate::object_path::ObjectPath;
+    use crate::reader::File;
+    use crate::superblock;
+    use crate::{AttrValue, FileBuilder, FileSpaceSettings, UserblockSize};
+
+    let settings = FileSpaceSettings::new(FileSpaceStrategy::FsmAggr).with_persistence(true);
+    let mut builder = FileBuilder::new();
+    builder.with_file_space_settings(settings);
+    builder.with_userblock(UserblockSize::try_from(base).unwrap());
+    builder.set_attr("root_attr", AttrValue::I64(42));
+    let mut nested = builder.create_group("nested");
+    nested.create_dataset("values").with_i32_data(&[1, 2, 3]);
+    builder.add_group(nested.finish());
+    let image = builder.finish().unwrap();
+
+    let custom = PortableAcquisition {
+        bytes: image.clone(),
+        origin: PhysicalAddress::new(0),
+        expose_resident: false,
+        short_metadata_by: 0,
+    };
+    let bytes_source = BytesSource::new(image.as_slice());
+    let session_source = SourceAcquisition::new(&bytes_source);
+
+    let (slice_sb, slice_sb_range) = superblock::read_with_range(image.as_slice()).unwrap();
+    let (custom_sb, custom_sb_range) = superblock::read_with_range(&custom).unwrap();
+    let (session_sb, session_sb_range) = superblock::read_with_range(&session_source).unwrap();
+    assert_eq!((&slice_sb, slice_sb_range), (&custom_sb, custom_sb_range));
+    assert_eq!((&slice_sb, slice_sb_range), (&session_sb, session_sb_range));
+
+    let addresses = AddressContext::from_effective_base(slice_sb.superblock.base_address);
+    let context = MetadataContext::new(slice_sb.widths, addresses);
+    let widths = slice_sb.widths;
+
+    let slice_physical = PhysicalSource::with_context(image.as_slice(), context);
+    let custom_physical = PhysicalSource::with_context(&custom, context);
+
+    let file = File::from_bytes(image.clone()).unwrap();
+    file.with_opened_source(|opened| {
+        let session_physical = PhysicalSource::new(opened);
+
+        let ext_rel = slice_sb
+            .superblock
+            .superblock_extension_address
+            .filter(|addr| !addr.is_undefined(widths.offsets))
+            .expect("persistent file-space settings require a superblock extension");
+        let ext_phys = context.resolve(ext_rel).unwrap();
+        let mut slice_chunks = Vec::new();
+        let slice_ext = ExtensionSummary::read(
+            image.as_slice(),
+            AccessMode::ReadOnly,
+            ext_phys,
+            context,
+            Some(&mut |chunk: ObjectHeaderChunk<'_>| slice_chunks.push(chunk.allocation())),
+        )
+        .unwrap()
+        .into_file_space_info()
+        .unwrap();
+        let mut custom_chunks = Vec::new();
+        let custom_ext = ExtensionSummary::read(
+            &custom,
+            AccessMode::ReadOnly,
+            ext_phys,
+            context,
+            Some(&mut |chunk: ObjectHeaderChunk<'_>| custom_chunks.push(chunk.allocation())),
+        )
+        .unwrap()
+        .into_file_space_info()
+        .unwrap();
+        let mut session_chunks = Vec::new();
+        let session_ext = ExtensionSummary::read(
+            SourceAcquisition::new(opened),
+            AccessMode::ReadOnly,
+            ext_phys,
+            context,
+            Some(&mut |chunk: ObjectHeaderChunk<'_>| session_chunks.push(chunk.allocation())),
+        )
+        .unwrap()
+        .into_file_space_info()
+        .unwrap();
+        assert_eq!(slice_ext, custom_ext);
+        assert_eq!(slice_ext, session_ext);
+        assert_eq!(slice_chunks, custom_chunks);
+        assert_eq!(slice_chunks, session_chunks);
+
+        let (_, info) = slice_ext.expect("persistent file-space settings require File Space Info");
+        let stored_eof = slice_sb.superblock.eof_address - base;
+        let slice_free =
+            PersistedFreeSections::read(image.as_slice(), context, stored_eof, &info).unwrap();
+        let custom_free = PersistedFreeSections::read(&custom, context, stored_eof, &info).unwrap();
+        let session_free =
+            PersistedFreeSections::read(&session_source, context, stored_eof, &info).unwrap();
+        assert_eq!(slice_free, custom_free);
+        assert_eq!(slice_free, session_free);
+
+        let slice_mgr = free_space_manager::read_persisted_sections_source(
+            image.as_slice(),
+            context,
+            &info.manager_addrs,
+        )
+        .unwrap();
+        let custom_mgr = free_space_manager::read_persisted_sections_source(
+            &custom,
+            context,
+            &info.manager_addrs,
+        )
+        .unwrap();
+        let session_mgr = free_space_manager::read_persisted_sections_source(
+            &session_source,
+            context,
+            &info.manager_addrs,
+        )
+        .unwrap();
+        assert_eq!(slice_mgr, custom_mgr);
+        assert_eq!(slice_mgr, session_mgr);
+
+        let slice_table = OpeningMetadata::read(
+            slice_physical,
+            AccessMode::ReadOnly,
+            &slice_sb.superblock,
+            widths,
+        )
+        .into_table();
+        let custom_table = OpeningMetadata::read(
+            custom_physical,
+            AccessMode::ReadOnly,
+            &slice_sb.superblock,
+            widths,
+        )
+        .into_table();
+        let session_table = OpeningMetadata::read(
+            session_physical,
+            AccessMode::ReadOnly,
+            &slice_sb.superblock,
+            widths,
+        )
+        .into_table();
+        assert_eq!(slice_table.is_some(), custom_table.is_some());
+        assert_eq!(slice_table.is_some(), session_table.is_some());
+
+        let path = ObjectPath::parse("nested/values");
+        let slice_target = group_v2::resolve_read_path_any_from_source(
+            slice_physical,
+            AccessMode::ReadOnly,
+            &slice_sb.superblock,
+            widths,
+            &path,
+        )
+        .unwrap();
+        let custom_target = group_v2::resolve_read_path_any_from_source(
+            custom_physical,
+            AccessMode::ReadOnly,
+            &slice_sb.superblock,
+            widths,
+            &path,
+        )
+        .unwrap();
+        let session_target = group_v2::resolve_read_path_any_from_source(
+            session_physical,
+            AccessMode::ReadOnly,
+            &slice_sb.superblock,
+            widths,
+            &path,
+        )
+        .unwrap();
+        assert_eq!(slice_target, custom_target);
+        assert_eq!(slice_target, session_target);
+
+        let root_phys = context
+            .resolve(slice_sb.superblock.root_group_address)
+            .unwrap();
+        let root_header = ObjectHeader::parse_from_source(
+            &AcquisitionMetadata(&custom),
+            AccessMode::ReadOnly,
+            root_phys.get(),
+            widths,
+            addresses.effective_base(),
+        )
+        .unwrap();
+        let slice_entries: Vec<_> = group_v2::resolve_group_entries_from_source(
+            slice_physical,
+            AccessMode::ReadOnly,
+            &root_header,
+            widths,
+            None,
+            group_v2::GroupEntryProjection::Text,
+        )
+        .unwrap()
+        .into_iter()
+        .map(|entry| (entry.name, entry.object_header_address))
+        .collect();
+        let custom_entries: Vec<_> = group_v2::resolve_group_entries_from_source(
+            custom_physical,
+            AccessMode::ReadOnly,
+            &root_header,
+            widths,
+            None,
+            group_v2::GroupEntryProjection::Text,
+        )
+        .unwrap()
+        .into_iter()
+        .map(|entry| (entry.name, entry.object_header_address))
+        .collect();
+        let session_entries: Vec<_> = group_v2::resolve_group_entries_from_source(
+            session_physical,
+            AccessMode::ReadOnly,
+            &root_header,
+            widths,
+            None,
+            group_v2::GroupEntryProjection::Text,
+        )
+        .unwrap()
+        .into_iter()
+        .map(|entry| (entry.name, entry.object_header_address))
+        .collect();
+        assert_eq!(slice_entries, custom_entries);
+        assert_eq!(slice_entries, session_entries);
+
+        let slice_attrs = attribute::extract_attributes_full_from_source(
+            slice_physical,
+            AccessMode::ReadOnly,
+            &root_header,
+            widths,
+            slice_table.as_deref(),
+        )
+        .unwrap();
+        let custom_attrs = attribute::extract_attributes_full_from_source(
+            custom_physical,
+            AccessMode::ReadOnly,
+            &root_header,
+            widths,
+            custom_table.as_deref(),
+        )
+        .unwrap();
+        let session_attrs = attribute::extract_attributes_full_from_source(
+            session_physical,
+            AccessMode::ReadOnly,
+            &root_header,
+            widths,
+            session_table.as_deref(),
+        )
+        .unwrap();
+        assert_eq!(slice_attrs, custom_attrs);
+        assert_eq!(slice_attrs, session_attrs);
+    });
+    file.close().unwrap();
+}
+
+#[test]
+fn global_heap_walk_matches_across_slice_custom_and_session_acquisitions() {
+    use test_util::global_heap as test_global_heap;
+    use test_util::widths::Widths;
+
+    use crate::global_heap;
+    use crate::width::LengthWidth;
+
+    let collection = test_global_heap::collection(
+        &[test_global_heap::Object::new(1, b"portable")],
+        Widths::EIGHT,
+    );
+    let heap_custom = PortableAcquisition {
+        bytes: collection.clone(),
+        origin: PhysicalAddress::new(0),
+        expose_resident: false,
+        short_metadata_by: 0,
+    };
+    let heap_source = BytesSource::new(collection.as_slice());
+    let heap_session = SourceAcquisition::new(&heap_source);
+    let slice_range = global_heap::walk_collection(
+        collection.as_slice(),
+        LengthWidth::Eight,
+        PhysicalAddress::new(0),
+        |_| {},
+    )
+    .unwrap();
+    let custom_range = global_heap::walk_collection(
+        &heap_custom,
+        LengthWidth::Eight,
+        PhysicalAddress::new(0),
+        |_| {},
+    )
+    .unwrap();
+    let session_range = global_heap::walk_collection(
+        &heap_session,
+        LengthWidth::Eight,
+        PhysicalAddress::new(0),
+        |_| {},
+    )
+    .unwrap();
+    assert_eq!(slice_range, custom_range);
+    assert_eq!(slice_range, session_range);
 }

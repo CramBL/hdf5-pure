@@ -37,6 +37,7 @@ use crate::address::AddressContext;
 use crate::address::BaseAddress;
 use crate::address::BaseAddressExt;
 use crate::address::DecodedStoredAddress;
+use crate::address::MetadataContext;
 use crate::address::StoredAddress;
 use crate::address::StoredAddressExt;
 use crate::edit::EditBacking;
@@ -68,6 +69,7 @@ use crate::source::MetadataCacheConfig;
 use crate::source::PhysicalBytes;
 use crate::source::PhysicalSource;
 use crate::source::Source;
+use crate::source::SourceAcquisition;
 use crate::source::SourceMetadata;
 use crate::superblock;
 use crate::type_builders::DatasetBuilder;
@@ -461,7 +463,7 @@ pub(in crate::edit) fn assert_huge_subtree_reclaimed(path: &Path) {
     let mut session = WriteEngine::open_with_locking(path, FileLocking::Enabled).unwrap();
     let resolve = |object_path: &ObjectPathBuf| {
         crate::group::v2::resolve_path_any_from_source(
-            &session.opened_source(),
+            PhysicalSource::new(&session.opened_source()),
             AccessMode::ReadWrite,
             session.superblock(),
             session.widths(),
@@ -732,7 +734,6 @@ pub(in crate::edit) fn assert_generic_large_sections(
     drop(opened);
     assert_eq!(info.page_size.get(), PAGE);
     let bytes = std::fs::read(path).unwrap();
-    let src = crate::source::BytesSource::new(bytes.as_slice());
     let slot6 = info.manager_addrs[6];
     assert_ne!(
         slot6,
@@ -740,9 +741,11 @@ pub(in crate::edit) fn assert_generic_large_sections(
         "the large manager is populated"
     );
     let (sections, _) = free_space_manager::read_persisted_sections_source(
-        &src,
-        crate::file_writer::WIDTHS,
-        BaseAddress::ZERO,
+        bytes.as_slice(),
+        MetadataContext::new(
+            crate::file_writer::WIDTHS,
+            AddressContext::from_effective_base(BaseAddress::ZERO),
+        ),
         &[slot6],
     )
     .unwrap();
@@ -887,7 +890,7 @@ pub(in crate::edit) fn assert_index_reclamation(path: &Path, order: DatatypeByte
 /// Panics if the extension or record cannot be read or rewritten, or the rewritten
 /// bytes or header properties differ.
 pub(in crate::edit) fn assert_extension_records(source: &impl Source) {
-    let located = superblock::read(source).unwrap();
+    let located = superblock::read(&SourceAcquisition::new(source)).unwrap();
     let addresses = AddressContext::from_effective_base(located.superblock.base_address);
     let extension = addresses
         .resolve(located.superblock.superblock_extension_address.unwrap())

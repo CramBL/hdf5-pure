@@ -29,16 +29,19 @@ use hdf5_pure_format::__private::write;
 use hdf5_pure_space::__private::Extent;
 use hdf5_pure_space::__private::{AdmittedFreeSnapshot, ManagerKind, ManagerSections};
 
+#[cfg(test)]
 use crate::address::BaseAddress;
+#[cfg(test)]
 use crate::address::BaseAddressExt;
 use crate::address::DecodedStoredAddress;
+use crate::address::MetadataContext;
 use crate::address::StoredAddress;
 use crate::address::StoredAddressExt;
 use crate::convert::Narrow;
 use crate::error::FormatError;
 use crate::file_space_info::FileSpaceStrategy;
 use crate::file_space_info::NUM_FILE_FSM_MANAGERS;
-use crate::source::Source;
+use crate::metadata_acquisition::ByteAcquisition;
 use crate::width::FormatWidths;
 
 /// Reads the free sections of the managers at `manager_addrs` from the file `data`.
@@ -113,9 +116,9 @@ fn read_persisted_sections(
 pub(crate) type PersistedSections = (Vec<FreeSection>, Vec<FileRange>);
 
 /// Recovers free sections and complete manager allocations through a random-access
-/// [`Source`].
+/// [`ByteAcquisition`].
 ///
-/// Adds `base` to stored addresses and skips undefined manager or section list addresses.
+/// Resolves stored addresses with `context` and skips undefined manager or section-list addresses.
 /// Reads each section list's used bytes and records its allocated length for reclamation.
 ///
 /// # Errors
@@ -125,25 +128,20 @@ pub(crate) type PersistedSections = (Vec<FreeSection>, Vec<FileRange>);
 /// length, and [`FormatError::ValueTooLargeForPlatform`] if a required read length exceeds
 /// [`usize::MAX`]. Returns source read errors and the errors of [`FreeSpaceManagerHeader::parse`]
 /// and [`parse_section_info`](hdf5_pure_format::__private::parse_section_info) for each block.
-pub(crate) fn read_persisted_sections_source<S: Source>(
-    src: &S,
-    widths: FormatWidths,
-    base: BaseAddress,
+pub(crate) fn read_persisted_sections_source(
+    src: &(impl ByteAcquisition + ?Sized),
+    context: MetadataContext,
     manager_addrs: &[DecodedStoredAddress],
 ) -> Result<PersistedSections, FormatError> {
+    let widths = context.widths();
     let mut sections = Vec::new();
-    let blocks = read_persisted_with_sections(
-        src,
-        widths,
-        base,
-        manager_addrs,
-        |address, header, bytes| {
+    let blocks =
+        read_persisted_with_sections(src, context, manager_addrs, |address, header, bytes| {
             sections.extend(hdf5_pure_format::__private::parse_section_info(
                 widths, bytes, address, header,
             )?);
             Ok(())
-        },
-    )?;
+        })?;
     Ok((sections, blocks))
 }
 
@@ -158,26 +156,20 @@ pub(crate) fn read_persisted_sections_source<S: Source>(
 /// Returns the address-conversion, source-read, and parsing errors of
 /// [`read_persisted_sections_source`].
 pub(crate) fn read_persisted_allocations_source(
-    src: &impl Source,
-    widths: FormatWidths,
-    base: BaseAddress,
+    src: &(impl ByteAcquisition + ?Sized),
+    context: MetadataContext,
     manager_addrs: &[DecodedStoredAddress],
 ) -> Result<Vec<FileRange>, FormatError> {
-    read_persisted_with_sections(
-        src,
-        widths,
-        base,
-        manager_addrs,
-        |address, header, bytes| {
-            hdf5_pure_format::__private::visit_section_info(
-                widths,
-                bytes,
-                address,
-                header,
-                |_section| {},
-            )
-        },
-    )
+    let widths = context.widths();
+    read_persisted_with_sections(src, context, manager_addrs, |address, header, bytes| {
+        hdf5_pure_format::__private::visit_section_info(
+            widths,
+            bytes,
+            address,
+            header,
+            |_section| {},
+        )
+    })
 }
 
 /// Reads manager headers and used section-list bytes while recording complete physical ranges.
@@ -190,9 +182,8 @@ pub(crate) fn read_persisted_allocations_source(
 /// Returns the callback's error or the address-conversion, source-read, and header-parsing errors
 /// of [`read_persisted_sections_source`].
 fn read_persisted_with_sections(
-    src: &impl Source,
-    widths: FormatWidths,
-    base: BaseAddress,
+    src: &(impl ByteAcquisition + ?Sized),
+    context: MetadataContext,
     manager_addrs: &[DecodedStoredAddress],
     mut read_sections: impl FnMut(
         StoredAddress,
@@ -200,20 +191,21 @@ fn read_persisted_with_sections(
         &[u8],
     ) -> Result<(), FormatError>,
 ) -> Result<Vec<FileRange>, FormatError> {
+    let widths = context.widths();
     let mut blocks = Vec::new();
     let hdr_len = hdf5_pure_format::__private::free_space_manager_header_len(widths);
     for &addr in manager_addrs {
         let DecodedStoredAddress::Defined(addr) = addr else {
             continue;
         };
-        let a = base.resolve(addr)?;
-        let fshd = src.read_exact_at(a.get(), hdr_len.to_usize()?)?;
+        let a = context.resolve(addr)?;
+        let fshd = src.read_exact_at(a, hdr_len.to_usize()?)?;
         let header = FreeSpaceManagerHeader::parse(widths, &fshd)?;
         blocks.push(FileRange::new(a, hdr_len)?);
         if header.section_list_addr().is_undefined(widths.offsets) {
             continue;
         }
-        let fa = base.resolve(header.section_list_addr())?;
+        let fa = context.resolve(header.section_list_addr())?;
         let used = header.section_list_used();
         let allocated = header.section_list_allocated();
         let range = FileRange::new(fa, allocated)?;
@@ -225,7 +217,7 @@ fn read_persisted_with_sections(
                 src.len()
             )));
         }
-        let block = src.read_exact_at(fa.get(), used.to_usize()?)?;
+        let block = src.read_exact_at(fa, used.to_usize()?)?;
         read_sections(addr, &header, &block)?;
         blocks.push(range);
     }
@@ -908,6 +900,7 @@ mod tests {
     use rstest::rstest;
     use test_util::free_space;
 
+    use crate::address::AddressContext;
     use crate::address::StoredAddressExt;
     use crate::file_space_info::FileSpacePageSize;
     use crate::width::OffsetWidth;
@@ -978,8 +971,10 @@ mod tests {
         let source = manager_source(base, allocated, base + 701 + allocated);
         let (sections, blocks) = read_persisted_sections_source(
             &source,
-            widths(8, 8),
-            BaseAddress::new(base),
+            MetadataContext::new(
+                widths(8, 8),
+                AddressContext::from_effective_base(BaseAddress::new(base)),
+            ),
             &[DecodedStoredAddress::Defined(StoredAddress::new(619))],
         )
         .unwrap();
@@ -1023,8 +1018,10 @@ mod tests {
         assert_eq!(
             read_persisted_sections_source(
                 &source,
-                widths(8, 8),
-                BaseAddress::new(base),
+                MetadataContext::new(
+                    widths(8, 8),
+                    AddressContext::from_effective_base(BaseAddress::new(base)),
+                ),
                 &[DecodedStoredAddress::Defined(StoredAddress::new(619))],
             )
             .unwrap_err(),
@@ -1063,9 +1060,11 @@ mod tests {
         );
         assert_eq!(
             read_persisted_sections_source(
-                &crate::source::BytesSource::new(&file),
-                widths(8, 8),
-                BaseAddress::ZERO,
+                file.as_slice(),
+                MetadataContext::new(
+                    widths(8, 8),
+                    AddressContext::from_effective_base(BaseAddress::ZERO),
+                ),
                 &managers,
             ),
             Ok((
@@ -1152,9 +1151,11 @@ mod tests {
         );
 
         let (sections, blocks) = read_persisted_sections_source(
-            &crate::source::BytesSource::new(&fshd),
-            widths(4, 8),
-            BaseAddress::ZERO,
+            fshd.as_slice(),
+            MetadataContext::new(
+                widths(4, 8),
+                AddressContext::from_effective_base(BaseAddress::ZERO),
+            ),
             &[DecodedStoredAddress::Defined(StoredAddress::new(0))],
         )
         .unwrap();
@@ -1312,8 +1313,10 @@ mod tests {
         assert_eq!(
             read_persisted_sections_source(
                 &source,
-                widths(8, 8),
-                BaseAddress::ZERO,
+                MetadataContext::new(
+                    widths(8, 8),
+                    AddressContext::from_effective_base(BaseAddress::ZERO),
+                ),
                 &[DecodedStoredAddress::Defined(StoredAddress::new(619))],
             )
             .unwrap_err(),
@@ -1467,12 +1470,13 @@ mod tests {
         reads: RefCell<Vec<(u64, usize)>>,
     }
 
-    impl Source for ManagerSource {
+    impl ByteAcquisition for ManagerSource {
         fn len(&self) -> u64 {
             self.file_len
         }
 
-        fn read_at(&self, offset: u64, buf: &mut [u8]) -> Result<(), FormatError> {
+        fn read_at(&self, address: PhysicalAddress, buf: &mut [u8]) -> Result<(), FormatError> {
+            let offset = address.get();
             self.reads.borrow_mut().push((offset, buf.len()));
             let data = match offset.checked_sub(self.base) {
                 Some(619) => &self.header,

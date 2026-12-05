@@ -12,6 +12,7 @@ use crate::object_header::ObjectHeader;
 use crate::reader::OpenedSource;
 use crate::shared_message::SourceResolver;
 use crate::source::BytesSource;
+use crate::source::PhysicalSource;
 use crate::superblock;
 
 // Each case lists the first two bytes of every attribute message libhdf5 writes: the version, and
@@ -46,7 +47,7 @@ fn native_attributes_end_at_their_values(
     let native = attribute_versions::write(&path, storage);
     let image = std::fs::read(&path).unwrap();
     let bytes = BytesSource::new(image.as_slice());
-    let located = superblock::read(&bytes).unwrap();
+    let located = superblock::read(image.as_slice()).unwrap();
     let widths = located.widths;
     let addresses = AddressContext::from_effective_base(located.superblock.base_address);
     let source = OpenedSource::for_test(&bytes, addresses);
@@ -62,9 +63,19 @@ fn native_attributes_end_at_their_values(
     )
     .unwrap();
     assert_eq!(header.version, header_version);
-    let table = OpeningMetadata::read(&source, AccessMode::ReadOnly, &located.superblock, widths)
-        .into_table();
-    let resolver = SourceResolver::new(&source, AccessMode::ReadOnly, widths, table.as_deref());
+    let table = OpeningMetadata::read(
+        PhysicalSource::new(&source),
+        AccessMode::ReadOnly,
+        &located.superblock,
+        widths,
+    )
+    .into_table();
+    let resolver = SourceResolver::new(
+        PhysicalSource::new(&source),
+        AccessMode::ReadOnly,
+        widths,
+        table.as_deref(),
+    );
 
     let mut observed = Vec::new();
     for message in header

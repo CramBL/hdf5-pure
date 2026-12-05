@@ -10,12 +10,14 @@ use crate::File;
 use crate::FileLocking;
 use crate::MemoryStrategy;
 use crate::PersistedFreeSpacePolicy;
+use crate::address::MetadataContext;
 use crate::edit::WriteEngine;
 use crate::edit::object_header;
 use crate::free_space_manager;
 use crate::object_path::ObjectPathBuf;
 use crate::source::MetadataCacheConfig;
 use crate::source::Source;
+use crate::source::SourceAcquisition;
 
 #[rstest]
 #[case::small(page_managers::Geometry::Small, MemoryStrategy::Bounded)]
@@ -93,9 +95,8 @@ pub(super) fn inspect(engine: &WriteEngine, page: u64) -> (u64, Vec<(u64, u64)>)
     )
     .unwrap();
     let (sections, mut allocations) = free_space_manager::read_persisted_sections_source(
-        &engine.image(),
-        engine.context.widths(),
-        engine.context.addresses().effective_base(),
+        &SourceAcquisition::new(engine.image()),
+        MetadataContext::new(engine.context.widths(), engine.context.addresses()),
         &info.manager_addrs,
     )
     .unwrap();

@@ -16,6 +16,7 @@ use crate::group::v2 as group_v2;
 use crate::message_type::MessageType;
 use crate::object_graph::ObjectId;
 use crate::object_path::ObjectPath;
+use crate::source::PhysicalSource;
 
 /// A group's stored address, link metadata, and Group Info message body.
 pub(super) struct GroupLinkInspection {
@@ -50,7 +51,7 @@ pub(super) fn inspect_group_links(
         WriteEngine::open_with_locking(path, FileLocking::Enabled)?
     };
     let address = group_v2::resolve_path_any_from_source(
-        &engine.opened_source(),
+        PhysicalSource::new(&engine.opened_source()),
         AccessMode::ReadWrite,
         engine.superblock(),
         engine.widths(),

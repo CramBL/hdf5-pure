@@ -252,7 +252,7 @@ fn native_multilevel_group_and_chunk_trees_preserve_values(#[case] backend: Read
 
     let source = PlacedSource::new(0, bytes.clone());
     let entries = resolve_v1_group_entries_from_source(
-        PhysicalSource::for_test(&source, addresses),
+        source.physical(),
         &table,
         widths,
         group_leaf_node_k(&superblock),

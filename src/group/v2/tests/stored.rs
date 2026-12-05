@@ -62,7 +62,7 @@ fn dense_group_lookup_and_listing_use_the_captured_frame(
         )
     } else {
         group_v2::resolve_group_entries_from_source(
-            &opened,
+            PhysicalSource::new(&opened),
             AccessMode::ReadOnly,
             &header,
             widths,
@@ -95,7 +95,7 @@ fn dense_group_lookup_and_listing_use_the_captured_frame(
         )
     } else {
         group_v2::find_noncompact_link_from_source(
-            &opened,
+            PhysicalSource::new(&opened),
             AccessMode::ReadOnly,
             &header,
             widths,

@@ -23,7 +23,7 @@ use crate::FileSpacePageSize;
 use crate::FileSpaceSettings;
 use crate::FormatError;
 use crate::UserblockSize;
-use crate::address::{DecodedStoredAddress, StoredAddress, StoredAddressExt};
+use crate::address::{DecodedStoredAddress, MetadataContext, StoredAddress, StoredAddressExt};
 use crate::chunk_index_inplace::Store;
 use crate::edit::commit::PublicationPurpose;
 use crate::edit::object_header as edit_header;
@@ -32,6 +32,7 @@ use crate::edit::{TailPlacement, WriteEngine};
 use crate::image::{CountingImage, FileImage, HandleImage, WriteBuffering};
 use crate::object_path::ObjectPathBuf;
 use crate::source::MetadataCacheConfig;
+use crate::source::SourceAcquisition;
 use crate::type_builders::DatasetBuilder;
 use crate::{AttrValue, Error, File, FileBuilder, FileLocking, FileSpaceStrategy, SyncPolicy};
 use crate::{MemoryStrategy, PersistedFreeSpacePolicy};
@@ -999,9 +1000,8 @@ fn persistence_allocations(engine: &WriteEngine) -> (Vec<Extent>, Vec<Extent>) {
     let file = File::from_bytes(issued_bytes(engine)).unwrap();
     let info = file.file_space_info().unwrap().unwrap();
     let (_, managers) = crate::free_space_manager::read_persisted_sections_source(
-        &engine.image(),
-        engine.context.widths(),
-        engine.context.addresses().effective_base(),
+        &SourceAcquisition::new(engine.image()),
+        MetadataContext::new(engine.context.widths(), engine.context.addresses()),
         &info.manager_addrs,
     )
     .unwrap();

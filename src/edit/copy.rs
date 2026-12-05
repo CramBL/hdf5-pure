@@ -442,7 +442,7 @@ impl CopyTree {
         for node in core::iter::once(&self.root).chain(&self.descendants) {
             let region = node.region();
             let resolver = crate::shared_message::SourceResolver::new(
-                source,
+                PhysicalSource::new(source),
                 AccessMode::ReadWrite,
                 region.widths(),
                 None,
@@ -1419,8 +1419,12 @@ fn require_copy_reference_widths(
     if widths.offsets == OffsetWidth::Eight {
         return Ok(());
     }
-    let resolver =
-        crate::shared_message::SourceResolver::new(source, AccessMode::ReadWrite, widths, None);
+    let resolver = crate::shared_message::SourceResolver::new(
+        PhysicalSource::new(source),
+        AccessMode::ReadWrite,
+        widths,
+        None,
+    );
     let mut position = 0;
     while let Some(record) = region
         .layout()
@@ -1595,8 +1599,12 @@ pub(super) fn screen_copied_references(
         return Ok(());
     }
     // The resolver supports committed object headers without a shared-message table.
-    let resolver =
-        crate::shared_message::SourceResolver::new(src, AccessMode::ReadWrite, widths, None);
+    let resolver = crate::shared_message::SourceResolver::new(
+        PhysicalSource::new(src),
+        AccessMode::ReadWrite,
+        widths,
+        None,
+    );
     tree.preorder()
         .try_for_each(|node| node.screen_references(&resolver, widths, invalidated))
 }

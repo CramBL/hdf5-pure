@@ -48,7 +48,7 @@ fn attribute_plans_preserve_native_values_at_independent_widths(
             .unwrap();
     }
     let mut bytes = std::fs::read(&path).unwrap();
-    let located = superblock::read(&BytesSource::new(bytes.as_slice())).unwrap();
+    let located = superblock::read(bytes.as_slice()).unwrap();
     let widths = located.widths;
     let addresses = AddressContext::from_effective_base(located.superblock.base_address);
     let root = addresses

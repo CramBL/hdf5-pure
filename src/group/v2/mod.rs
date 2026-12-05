@@ -42,12 +42,11 @@ use crate::group::v1::GroupEntry;
 use crate::link_info::LinkInfoMessage;
 use crate::link_message::{self, LinkMessage, LinkTarget, SymbolicLinkTarget};
 use crate::message_type::MessageType;
+use crate::metadata_acquisition::ByteAcquisition;
 use crate::object_header::{MessageFilter, ObjectHeader};
 use crate::object_path::{LinkName, ObjectPath, ObjectPathBuf, SoftLinkPath};
-use crate::source::OriginalSource;
 use crate::source::PhysicalBytes;
 use crate::source::PhysicalSource;
-use crate::source::SourceMetadata;
 use crate::source::StoredBytes;
 use crate::source::StoredRead;
 use crate::superblock::Superblock;
@@ -96,15 +95,15 @@ pub(crate) fn resolve_read_path_any(
 
 /// Returns the physical object-header position reached through hard and soft links in `source`.
 ///
-/// Resolves `path` from the root using the opened backend's address context. Reads metadata
-/// through the original source's metadata operation.
+/// Resolves `path` from the root using the address context captured in `source` and reads
+/// metadata through its [`ByteAcquisition`].
 ///
 /// # Errors
 ///
 /// Returns errors from address resolution, [`resolve_link_path`], group metadata parsing, and
 /// source metadata reads.
 pub(crate) fn resolve_read_path_any_from_source(
-    source: &(impl OriginalSource + ?Sized),
+    source: PhysicalSource<impl ByteAcquisition + Copy>,
     access_mode: AccessMode,
     superblock: &Superblock,
     widths: FormatWidths,
@@ -471,17 +470,17 @@ pub(crate) fn find_child_target(
     )
 }
 
-/// Returns the parsed target of the child named `name` through the opened source.
+/// Returns the parsed target of the child named `name` through `source`.
 ///
-/// `group_address` is relative to the original source's start. Resolves hard targets using the
-/// source's captured address context and reads metadata through its metadata operation.
+/// `group_address` is relative to the start of `source`. Resolves hard targets using the
+/// address context captured in `source` and reads metadata through its [`ByteAcquisition`].
 ///
 /// # Errors
 ///
 /// Returns errors from address resolution, source metadata reads, group metadata parsing, or
 /// link target parsing.
 pub(crate) fn find_child_target_from_source(
-    source: &(impl OriginalSource + ?Sized),
+    source: PhysicalSource<impl ByteAcquisition + Copy>,
     access_mode: AccessMode,
     group_address: u64,
     widths: FormatWidths,
@@ -493,7 +492,7 @@ pub(crate) fn find_child_target_from_source(
     let header = {
         let mut wanted = wanted_link_only(name, &mut saw_link);
         ObjectHeader::parse_from_source_filtered(
-            &SourceMetadata(source),
+            &source.metadata(),
             access_mode,
             group_address,
             widths,
@@ -669,16 +668,16 @@ fn find_noncompact_link(
     Ok(found)
 }
 
-/// Looks up a link in a version 1 symbol table or dense storage through the opened source.
+/// Looks up a link in a version 1 symbol table or dense storage through `source`.
 ///
 /// Searches the same storage as [`find_noncompact_link`]. Reads metadata through the
-/// original source's metadata operation, preserving its ownership, physical ranges, and cache.
+/// [`ByteAcquisition`] of `source`, preserving its ownership, physical ranges, and cache.
 ///
 /// # Errors
 ///
 /// Returns the errors of [`find_noncompact_link`] and source metadata reads.
 fn find_noncompact_link_from_source(
-    source: &(impl OriginalSource + ?Sized),
+    source: PhysicalSource<impl ByteAcquisition + Copy>,
     access_mode: AccessMode,
     header: &ObjectHeader,
     widths: FormatWidths,
@@ -692,19 +691,13 @@ fn find_noncompact_link_from_source(
         let table = body
             .decode::<SymbolTableMessage>(widths.offsets)?
             .into_value();
-        return group_v1::find_link_from_source(
-            PhysicalSource::new(source),
-            &table,
-            widths,
-            group_leaf_node_k,
-            name,
-        );
+        return group_v1::find_link_from_source(source, &table, widths, group_leaf_node_k, name);
     }
     let info = find_link_info(header, widths.offsets)?;
     let Some(heap_address) = info.fractal_heap_address() else {
         return Ok(None);
     };
-    let stored = PhysicalSource::new(source).stored();
+    let stored = source.stored();
     let heap_source = HeapSource::new(&stored);
     let (heap_header, _) =
         fractal_heap::read_header_and_range_from_source(&heap_source, heap_address, widths)?;
@@ -945,15 +938,16 @@ pub(crate) fn resolve_group_entries(
 
 /// Returns the physical object-header position reached through hard links in `source`.
 ///
-/// Resolves `path` from the root using the opened backend's address context and reads metadata
-/// through its metadata operation. Reports soft and external links as missing components.
+/// Resolves `path` from the root using the address context captured in `source` and reads
+/// metadata through its [`ByteAcquisition`]. Reports soft and external links as missing
+/// components.
 ///
 /// # Errors
 ///
 /// Returns the errors of [`resolve_path_any`], and the error `source` reports if a structure
 /// cannot be read.
 pub fn resolve_path_any_from_source(
-    source: &(impl OriginalSource + ?Sized),
+    source: PhysicalSource<impl ByteAcquisition + Copy>,
     access_mode: AccessMode,
     superblock: &Superblock,
     widths: FormatWidths,
@@ -984,18 +978,18 @@ pub fn resolve_path_any_from_source(
     Ok(current_addr)
 }
 
-/// Returns one entry per hard link through the opened source.
+/// Returns one entry per hard link through `source`.
 ///
-/// Selects storage as [`resolve_group_entries`] does. Resolves stored addresses with the source's
-/// captured context and reads metadata through its metadata operation. Each entry holds the child's
-/// stored object-header address.
+/// Selects storage as [`resolve_group_entries`] does. Resolves stored addresses with the
+/// address context captured in `source` and reads metadata through its [`ByteAcquisition`].
+/// Each entry holds the child's stored object-header address.
 ///
 /// # Errors
 ///
 /// Returns the errors of [`resolve_group_entries`], and the error `source` reports for
 /// a structure it cannot read.
 pub(crate) fn resolve_group_entries_from_source(
-    source: &(impl OriginalSource + ?Sized),
+    source: PhysicalSource<impl ByteAcquisition + Copy>,
     access_mode: AccessMode,
     object_header: &ObjectHeader,
     widths: FormatWidths,
@@ -1010,12 +1004,7 @@ pub(crate) fn resolve_group_entries_from_source(
         let stm = body
             .decode::<SymbolTableMessage>(widths.offsets)?
             .into_value();
-        group_v1::resolve_v1_group_entries_from_source(
-            PhysicalSource::new(source),
-            &stm,
-            widths,
-            group_leaf_node_k,
-        )
+        group_v1::resolve_v1_group_entries_from_source(source, &stm, widths, group_leaf_node_k)
     } else if is_v2_group(object_header) {
         resolve_v2_group_entries_from_source(source, access_mode, object_header, widths, projection)
     } else {
@@ -1027,7 +1016,7 @@ pub(crate) fn resolve_group_entries_from_source(
 
 /// Returns one entry per hard link of the version 2 group in `object_header`.
 ///
-/// Reads dense metadata through the original source's metadata operation using its captured
+/// Reads dense metadata through the [`ByteAcquisition`] of `source` using its captured
 /// effective base. Parses compact links directly from `object_header`.
 ///
 /// # Errors
@@ -1035,7 +1024,7 @@ pub(crate) fn resolve_group_entries_from_source(
 /// Returns [`FormatError::PathNotFound`] if a dense group has no B-tree name index address, and
 /// the [`FormatError`] of the first structure that does not parse or cannot be read from `source`.
 fn resolve_v2_group_entries_from_source(
-    source: &(impl OriginalSource + ?Sized),
+    source: PhysicalSource<impl ByteAcquisition + Copy>,
     access_mode: AccessMode,
     object_header: &ObjectHeader,
     widths: FormatWidths,
@@ -1043,7 +1032,7 @@ fn resolve_v2_group_entries_from_source(
 ) -> Result<Vec<GroupEntry>, FormatError> {
     let link_info = find_link_info(object_header, widths.offsets)?;
     if let Some(fh_addr) = link_info.fractal_heap_address() {
-        let stored = PhysicalSource::new(source).stored();
+        let stored = source.stored();
         resolve_dense_entries_from_source(
             &stored,
             access_mode,

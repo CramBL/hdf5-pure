@@ -3,9 +3,11 @@ use test_util_hdf5::file;
 use test_util_hdf5::file_space_oracle;
 use test_util_hdf5::page_managers::{self, Geometry};
 
+use crate::address::MetadataContext;
 use crate::edit::WriteEngine;
 use crate::edit::test_util as edit_test_util;
 use crate::free_space_manager;
+use crate::source::SourceAcquisition;
 
 #[rstest]
 #[case::page(Geometry::Small)]
@@ -20,18 +22,18 @@ fn native_manager_allocation_visiting_matches_independent_capacity(#[case] geome
     let (_, info) = WriteEngine::extension_fsinfo(&engine.image, &engine.context)
         .unwrap()
         .unwrap();
+    let context = MetadataContext::new(engine.widths(), engine.addresses());
+    let acquisition = SourceAcquisition::new(engine.image());
     let (sections, owned) = free_space_manager::read_persisted_sections_source(
-        &engine.image,
-        engine.widths(),
-        engine.addresses().effective_base(),
+        &acquisition,
+        context,
         &info.manager_addrs,
     )
     .unwrap();
     assert!(!sections.is_empty());
     let visited = free_space_manager::read_persisted_allocations_source(
-        &engine.image,
-        engine.widths(),
-        engine.addresses().effective_base(),
+        &acquisition,
+        context,
         &info.manager_addrs,
     )
     .unwrap();

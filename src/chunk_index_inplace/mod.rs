@@ -75,15 +75,13 @@ use crate::filters::ChunkContext;
 use crate::filters::FilterScratch;
 use crate::message_flags::MessageFlags;
 use crate::message_type::MessageType;
+use crate::metadata_acquisition::ByteAcquisition;
 use crate::object_graph::ObjectId;
 use crate::prepared_chunk::ChunkEncoding;
 use crate::prepared_chunk::PreparedChunk;
-use crate::reader::OpenedSource;
-#[cfg(test)]
-use crate::source;
 #[cfg(test)]
 use crate::source::PhysicalBytes;
-use crate::source::{PhysicalSource, Source};
+use crate::source::PhysicalSource;
 use crate::width::{FormatWidths, LengthWidth, OffsetWidth};
 
 mod fixed;
@@ -120,12 +118,9 @@ impl ElemRecord {
 /// Allocation publication and I/O for the shared immediate-append writers.
 ///
 /// The edit engine supplies this interface for a whole-file mirror or a bounded handle image.
-/// Writers read through [`Source`] and confirm provisional allocation ownership before
+/// Writers read through [`ByteAcquisition`] and confirm provisional allocation ownership before
 /// publishing references.
-pub(crate) trait Store: Source {
-    /// Borrows the session's original image with its effective address context.
-    fn opened_source(&self) -> OpenedSource<'_>;
-
+pub(crate) trait Store: ByteAcquisition {
     /// This file's validated address and length field widths.
     fn widths(&self) -> FormatWidths;
 
@@ -311,7 +306,7 @@ pub(crate) trait Store: Source {
     fn read_addr_at(&self, offset: u64) -> Result<StoredAddress, Error> {
         let mut buf = [0u8; 8];
         let width = usize::from(self.widths().offsets.get());
-        self.read_at(offset, &mut buf[..width])?;
+        self.read_at(PhysicalAddress::new(offset), &mut buf[..width])?;
         Ok(StoredAddress::new(u64::from_le_bytes(buf)))
     }
 
@@ -368,7 +363,7 @@ pub(crate) trait Store: Source {
             .ok_or(Error::AppendUnsupported(
                 "a checksummed structure was patched outside itself",
             ))?;
-        let mut bytes = self.read_exact_at(start, span)?;
+        let mut bytes = self.read_exact_at(PhysicalAddress::new(start), span)?;
         bytes[from..from + value.len()].copy_from_slice(value);
         let (body, cks_field) = bytes.split_at_mut(body_length);
         cks_field.copy_from_slice(&checksum::jenkins_lookup3(body).to_le_bytes());
@@ -684,7 +679,7 @@ impl Located {
     /// defined secondary block, including their checksums regardless of the `checksum` feature.
     /// It checks complete index and data block allocations against the published EOF and physical
     /// source, computes allocation statistics, and leaves file storage unchanged. Reads use bounded
-    /// [`Source`] windows.
+    /// [`ByteAcquisition`] windows.
     ///
     /// # Errors
     ///
@@ -759,7 +754,10 @@ impl Located {
             .ok_or_else(|| {
                 FormatError::Internal("a walked body starts inside its prefix".into())
             })?;
-        let ds_bytes = file.read_metadata_at(record_off, prefix_len + dataspace_msg.size)?;
+        let ds_bytes = file.read_metadata_at(
+            PhysicalAddress::new(record_off),
+            prefix_len + dataspace_msg.size,
+        )?;
         let ds_record = walk.layout.next_message(&ds_bytes, 0)?.ok_or_else(|| {
             FormatError::Internal("a walked dataspace record reads as empty".into())
         })?;
@@ -776,7 +774,8 @@ impl Located {
         let dimension = ObjectHeaderField::new(dataspace_msg, dimension_fields)?;
         metadata::require_range(file, dimension.chunk)?;
 
-        let layout_bytes = file.read_metadata_at(layout_msg.data_off, layout_msg.size)?;
+        let layout_bytes =
+            file.read_metadata_at(PhysicalAddress::new(layout_msg.data_off), layout_msg.size)?;
         let (layout, fields) = match DataLayout::inspect_prefix(&layout_bytes, widths)? {
             DataLayoutInspection::Complete(parsed) => parsed.into_value().into_parts(),
             DataLayoutInspection::VirtualHeader(_) => (DataLayout::Virtual, None),
@@ -796,7 +795,10 @@ impl Located {
                 ));
             }
         }
-        let dt_bytes = file.read_metadata_at(datatype_msg.data_off, datatype_msg.size)?;
+        let dt_bytes = file.read_metadata_at(
+            PhysicalAddress::new(datatype_msg.data_off),
+            datatype_msg.size,
+        )?;
         let decoded = read::Datatype::from_record(&dt_bytes)?;
         crate::file_writer::require_reference_width(widths, decoded.datatype())?;
         let element_size = decoded.element_size_at(widths.offsets)?;
@@ -1056,7 +1058,7 @@ impl Located {
         let chunk = self.chunk_info(rec);
         let allocation = ChunkAllocation::capture(file.addresses(), &chunk)?;
         let live = chunk.read_live_elements(
-            &PhysicalSource::new(&file.opened_source()).stored(),
+            &PhysicalSource::from_acquisition(file, file.addresses()).stored(),
             scratch,
             self.flags,
             pipeline,
@@ -1100,7 +1102,7 @@ impl Located {
             return Ok(ElemRecord::addr_only(file.read_addr_at(off)?));
         }
         // One bounded read of the whole fixed-width element record.
-        let elem = file.read_exact_at(off, usize::from(self.ea_elem_size))?;
+        let elem = file.read_exact_at(PhysicalAddress::new(off), usize::from(self.ea_elem_size))?;
         let addr_w = os;
         let mut a = [0u8; 8];
         a[..addr_w].copy_from_slice(&elem[..addr_w]);
@@ -1764,7 +1766,7 @@ impl Located {
     /// Returns [`FormatError::InvalidExtensibleArrayGeometry`] if a pointer offset exceeds
     /// [`u64::MAX`], [`Error::InvalidSpaceOwnershipExtent`] if an allocation ends past the
     /// published EOF, or [`FormatError::UnexpectedSourceEof`] if it ends past the physical source.
-    /// Propagates address resolution, range overflow, and [`Source::read_at`] errors.
+    /// Propagates address resolution, range overflow, and [`ByteAcquisition::read_at`] errors.
     fn allocated_pointers(
         &self,
         file: &impl Store,
@@ -1778,7 +1780,7 @@ impl Located {
         while count > 0 {
             let take = count.min((bytes.len() / os).to_u64()).to_usize()?;
             let span = take * os;
-            file.read_at(offset, &mut bytes[..span])?;
+            file.read_at(PhysicalAddress::new(offset), &mut bytes[..span])?;
             for pointer in bytes[..span].chunks_exact(os) {
                 let mut addr = [0u8; 8];
                 addr[..os].copy_from_slice(pointer);
@@ -2745,7 +2747,7 @@ fn sb_page_bit<F: Store>(
     let bitmap_start = sblk_addr.get() + (4 + 1 + 1 + os + blk_off.bytes()) as u64;
     let byte = bitmap_start + global_page / 8;
     let mut v = [0u8; 1];
-    file.read_at(byte, &mut v)?;
+    file.read_at(PhysicalAddress::new(byte), &mut v)?;
     Ok((byte, v[0] | (0x80u8 >> (global_page % 8))))
 }
 
@@ -2921,15 +2923,14 @@ struct Walk {
 /// of a message record runs past the end of its chunk, if a continuation
 /// message ends inside its fields or stores the undefined address, or if the
 /// header has more than 255 continuation blocks.
-fn walk_v2_object_header<S: Source + ?Sized>(
-    source: &S,
+fn walk_v2_object_header<A: ByteAcquisition + ?Sized>(
+    source: &A,
     offset: PhysicalAddress,
     widths: FormatWidths,
 ) -> Result<Walk, Error> {
-    let offset = offset.get();
     let head_len = source
         .len()
-        .saturating_sub(offset)
+        .saturating_sub(offset.get())
         .min(OBJECT_HEADER_PREFIX_MAX_LEN.to_u64())
         .to_usize()?;
     let head = source.read_metadata_at(offset, head_len)?;
@@ -2941,7 +2942,7 @@ fn walk_v2_object_header<S: Source + ?Sized>(
     let mut continuations: Vec<(u64, usize)> = Vec::new();
     walk_messages(
         root.frame(),
-        offset,
+        offset.get(),
         widths,
         &mut messages,
         &mut continuations,
@@ -2953,7 +2954,7 @@ fn walk_v2_object_header<S: Source + ?Sized>(
         if guard == 0 {
             return Err(Error::Format(FormatError::NestingDepthExceeded));
         }
-        let block = source.read_metadata_at(cont_off, cont_len)?;
+        let block = source.read_metadata_at(PhysicalAddress::new(cont_off), cont_len)?;
         let frame = ObjectHeaderChunkFrame::parse_continuation(&block, layout).map_err(|err| {
             Error::Format(match err {
                 FormatError::UnexpectedEof { .. } => FormatError::InvalidObjectHeaderSignature,
@@ -3056,7 +3057,6 @@ mod tests {
     use crate::filters;
     use crate::group::v2 as group_v2;
     use crate::object_path::ObjectPath;
-    use crate::source::BytesSource;
     use crate::superblock::LocatedSuperblock;
     use crate::superblock::Superblock;
     use crate::writer::FileBuilder;
@@ -3104,7 +3104,9 @@ mod tests {
                     Some(&[u64::MAX]),
                 )
             } else {
-                store.read_exact_at(message.data_off, message.size).unwrap()
+                store
+                    .read_exact_at(PhysicalAddress::new(message.data_off), message.size)
+                    .unwrap()
             };
             header = header.message(Message::new(RecordType(message.msg_type.to_u16()), &body));
         }
@@ -3734,7 +3736,10 @@ mod tests {
 
     fn stored_stats(store: &WindowProbeStore, loc: &Located) -> [u64; EA_STAT_FIELDS] {
         store
-            .read_exact_at(loc.ea_addr.get() + EA_STATS_OFFSET, EA_STAT_FIELDS * 8)
+            .read_exact_at(
+                PhysicalAddress::new(loc.ea_addr.get() + EA_STATS_OFFSET),
+                EA_STAT_FIELDS * 8,
+            )
             .unwrap()
             .as_chunks::<8>()
             .0
@@ -4100,22 +4105,19 @@ mod tests {
         }
     }
 
-    impl Source for WindowProbeStore {
+    impl ByteAcquisition for WindowProbeStore {
         fn len(&self) -> u64 {
             self.data.len() as u64
         }
-        fn read_at(&self, offset: u64, buf: &mut [u8]) -> Result<(), FormatError> {
+        fn read_at(&self, address: PhysicalAddress, buf: &mut [u8]) -> Result<(), FormatError> {
             self.max_read.set(self.max_read.get().max(buf.len()));
             self.total_read.set(self.total_read.get() + buf.len());
-            self.reads.borrow_mut().push((offset, buf.len()));
-            BytesSource::new(&self.data).read_at(offset, buf)
+            self.reads.borrow_mut().push((address.get(), buf.len()));
+            self.data.as_slice().read_at(address, buf)
         }
     }
 
     impl Store for WindowProbeStore {
-        fn opened_source(&self) -> OpenedSource<'_> {
-            OpenedSource::for_test(self, self.addresses())
-        }
         fn widths(&self) -> FormatWidths {
             self.widths
         }
@@ -4298,7 +4300,9 @@ mod tests {
         let mut out = Vec::new();
         for e in 0..loc.num_chunks {
             let rec = loc.read_element(store, e).unwrap().expect("indexed chunk");
-            let bytes = store.read_exact_at(rec.addr.get(), width).unwrap();
+            let bytes = store
+                .read_exact_at(PhysicalAddress::new(rec.addr.get()), width)
+                .unwrap();
             out.extend(
                 bytes
                     .as_chunks::<4>()
@@ -4419,7 +4423,7 @@ mod tests {
     )]
     fn a_damaged_header_fails_the_walk(#[case] (bytes, expected): (Vec<u8>, FormatError)) {
         let Err(err) = walk_v2_object_header(
-            &BytesSource::new(&bytes),
+            bytes.as_slice(),
             PhysicalAddress::new(0),
             crate::file_writer::WIDTHS,
         ) else {
@@ -4541,7 +4545,7 @@ mod tests {
         let bytes = image_with_continuation_block(&block);
 
         let Err(err) = walk_v2_object_header(
-            &BytesSource::new(&bytes),
+            bytes.as_slice(),
             PhysicalAddress::new(0),
             crate::file_writer::WIDTHS,
         ) else {
@@ -4680,7 +4684,7 @@ mod tests {
             ExtensibleArrayHeader::serialized_size(store.widths),
         );
         let array = crate::extensible_array::read_header(
-            &source::zero_base_source(&store),
+            &PhysicalSource::from_acquisition(&store, store.addresses()).stored(),
             store.widths,
             StoredAddress::new(header.to_u64()),
         )
@@ -4724,7 +4728,7 @@ mod tests {
                 .find(|msg| msg.msg_type == msg_type)
                 .unwrap();
             let mut body = store
-                .read_metadata_at(message.data_off, message.size)
+                .read_metadata_at(PhysicalAddress::new(message.data_off), message.size)
                 .unwrap();
             if msg_type == MessageType::DATA_LAYOUT {
                 let dimensions = body[V4_DIMENSION_COUNT_OFFSET] as usize;
@@ -4865,7 +4869,9 @@ mod tests {
         assert_eq!(bytes.as_ptr(), buffer);
         assert_eq!(bytes, expected);
         assert_eq!(
-            store.read_exact_at(address.get(), expected.len()).unwrap(),
+            store
+                .read_exact_at(store.addresses().resolve(address).unwrap(), expected.len())
+                .unwrap(),
             expected
         );
         assert_eq!(located.super_block_addr(&store, 9).unwrap(), address);

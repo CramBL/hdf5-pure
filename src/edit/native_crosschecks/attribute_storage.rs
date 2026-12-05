@@ -51,7 +51,7 @@ fn dense_reversion_preserves_encoded_records_and_prefix() {
     file.close().unwrap();
     let mut engine = test_util::open_engine(&path);
     let address = crate::group::v2::resolve_path_any_from_source(
-        &engine.opened_source(),
+        PhysicalSource::new(&engine.opened_source()),
         AccessMode::ReadWrite,
         engine.superblock(),
         engine.widths(),

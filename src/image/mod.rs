@@ -1813,6 +1813,7 @@ mod tests {
     use rstest::rstest;
 
     use super::*;
+    use crate::address::{AddressContext, MetadataContext};
 
     #[rstest::rstest]
     #[case::actual_short_read(4, 4)]
@@ -1941,8 +1942,10 @@ mod tests {
         .build();
         let error = PersistedManagerSet::read(
             &source.manager_source(),
-            widths,
-            BaseAddress::ZERO,
+            MetadataContext::new(
+                widths,
+                AddressContext::from_effective_base(BaseAddress::ZERO),
+            ),
             1024,
             &info,
         )

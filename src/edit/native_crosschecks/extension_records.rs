@@ -41,8 +41,9 @@ fn native_extension_opening_facts_retain_complete_allocations(#[case] fixture: F
         ByteOrder::LittleEndian
     };
     fixture.assert_native(&path, order);
-    let source = BytesSource::new(std::fs::read(&path).unwrap());
-    let context = FileContext::new(superblock::read(&source).unwrap()).unwrap();
+    let bytes = std::fs::read(&path).unwrap();
+    let source = BytesSource::new(bytes.as_slice());
+    let context = FileContext::new(superblock::read(bytes.as_slice()).unwrap()).unwrap();
     let facts = OpeningExtension::read(&source, &context).unwrap();
     let (address, info) = facts.info.unwrap();
     assert!(info.persist);

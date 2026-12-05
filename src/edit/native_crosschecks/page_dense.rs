@@ -85,7 +85,7 @@ fn allocations(
 ) -> Vec<Extent> {
     let engine = test_util::open_engine(path);
     let address = crate::group::v2::resolve_path_any_from_source(
-        &engine.opened_source(),
+        PhysicalSource::new(&engine.opened_source()),
         AccessMode::ReadWrite,
         engine.superblock(),
         engine.widths(),
