@@ -9,15 +9,14 @@ use test_util::widths::Widths;
 
 use super::super::{ObjectHeaderAllocation, ObjectHeaderAllocationGeometry};
 use super::support::{
-    EmptyRecords, FOUR_BYTE_CHUNK_SIZE, TRACKED, TRACKED_FLAGS, TWO_BYTE_CHUNK_SIZE,
+    self, EmptyRecords, FOUR_BYTE_CHUNK_SIZE, TRACKED, TRACKED_FLAGS, TWO_BYTE_CHUNK_SIZE,
 };
-use crate::access_mode::AccessMode;
 use crate::address::{StoredAddress, StoredAddressExt};
 use crate::convert::Narrow;
 use crate::error::OBJECT_HEADER_MESSAGE_MAX;
 use crate::message_flags::MessageFlags;
 use crate::object_header::v2::{CHECKSUM_LEN, ObjectHeaderPrefix, ParsedObjectHeaderPrefix};
-use crate::object_header::{AttributePhaseChange, MessageRecordLayout, ObjectHeader, ObjectTimes};
+use crate::object_header::{AttributePhaseChange, MessageRecordLayout, ObjectTimes};
 use crate::width::{FormatWidths, UintWidth};
 
 #[rstest]
@@ -151,8 +150,7 @@ fn continued_padding_matches_independent_bytes(
     assert_eq!(actual, expected);
     let mut image = vec![0; 128];
     image.extend_from_slice(&actual);
-    let parsed =
-        ObjectHeader::parse(&image, AccessMode::ReadOnly, 128, FormatWidths::EIGHT).unwrap();
+    let parsed = support::decode_v2_chain(&image, 128, FormatWidths::EIGHT);
     assert_eq!(parsed.messages.len(), 1);
     assert_eq!(parsed.messages[0].data, [5, 6]);
 }
@@ -249,8 +247,7 @@ fn padding_keeps_optional_fields_and_discards_old_nil_records(
         let start = address.get().to_usize().unwrap();
         image[start..start + bytes.len()].copy_from_slice(&bytes);
     }
-    let parsed =
-        ObjectHeader::parse(&image, AccessMode::ReadOnly, 128, FormatWidths::EIGHT).unwrap();
+    let parsed = support::decode_v2_chain(&image, 128, FormatWidths::EIGHT);
     assert_eq!(parsed.messages.len(), 1);
     assert_eq!(parsed.messages[0].data, [5, 6]);
     assert_eq!(parsed.messages[0].flags, MessageFlags::CONSTANT);
@@ -546,13 +543,8 @@ fn chosen_chunks_match_independent_bytes(
                 .all(|&byte| byte == 0xa5)
         );
     }
-    let header = ObjectHeader::parse(
-        &image,
-        AccessMode::ReadOnly,
-        128,
-        FormatWidths::from_sizes(width, width).unwrap(),
-    )
-    .unwrap();
+    let header =
+        support::decode_v2_chain(&image, 128, FormatWidths::from_sizes(width, width).unwrap());
     assert_eq!(header.messages.len(), 1);
     assert_eq!(header.messages[0].data, [5, 6]);
     assert_eq!(header.messages[0].flags, MessageFlags::CONSTANT);

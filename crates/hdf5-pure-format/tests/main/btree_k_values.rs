@@ -2,9 +2,8 @@ use core::num::NonZeroU16;
 
 use hdf5_pure_format::__private::write::HeaderMessage;
 use hdf5_pure_format::__private::{
-    AccessMode, BTreeKValues, BTreeKValuesOutputTooSmall, BodyOrigin, BorrowedBody, DecodeFrame,
-    DecodePrefix, Encode, FormatWidths, MessageFlags, MessageRecordLayout, ObjectHeader,
-    ObjectHeaderVersion,
+    BTreeKValues, BTreeKValuesOutputTooSmall, BodyOrigin, BorrowedBody, DecodeFrame, DecodePrefix,
+    Encode, MessageFlags, MessageRecordLayout, ObjectHeaderVersion,
 };
 use hdf5_pure_format::{FormatError, MessageType};
 use rstest::{fixture, rstest};
@@ -232,8 +231,7 @@ fn borrowed_body_decode_retains_tail_for_object_header_record(
             .message(Message::new(FixtureMessageType::BTREE_K_VALUES, &allocated))
             .build(),
     };
-    let header =
-        ObjectHeader::parse(&header_bytes, AccessMode::ReadOnly, 0, FormatWidths::EIGHT).unwrap();
+    let header = crate::object_header_support::decode_single_chunk(&header_bytes);
     let (_, body) = header
         .message_bodies()
         .find(|(msg, _)| msg.msg_type == MessageType::B_TREE_K_VALUES)

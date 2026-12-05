@@ -1,7 +1,7 @@
 use hdf5_pure_format::__private::write::{self, HeaderMessage};
 use hdf5_pure_format::__private::{
-    AccessMode, BodyOrigin, BorrowedBody, DecodeFrame, DecodePrefix, Encode, FillValueView,
-    FormatWidths, MessageFlags, MessageRecordLayout, ObjectHeader, ObjectHeaderVersion,
+    BodyOrigin, BorrowedBody, DecodeFrame, DecodePrefix, Encode, FillValueView, MessageFlags,
+    MessageRecordLayout, ObjectHeaderVersion,
 };
 use hdf5_pure_format::{FillTime, FormatError, MessageType};
 use rstest::rstest;
@@ -193,8 +193,7 @@ fn borrowed_body_decode_retains_tail_for_object_header_record(
             .message(Message::new(record_type, &allocated))
             .build(),
     };
-    let header =
-        ObjectHeader::parse(&header_bytes, AccessMode::ReadOnly, 0, FormatWidths::EIGHT).unwrap();
+    let header = crate::object_header_support::decode_single_chunk(&header_bytes);
     let (_, body) = header
         .message_bodies()
         .find(|(message, _)| message.msg_type == msg_type)

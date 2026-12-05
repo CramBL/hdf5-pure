@@ -91,7 +91,7 @@ impl ObjectHeaderWriter {
     /// ```
     /// use hdf5_pure_format::__private::write::HeaderMessage;
     /// use hdf5_pure_format::__private::{
-    ///     AccessMode, FormatWidths, GroupInfo, MessageFlags, ObjectHeader, ObjectHeaderPrefix,
+    ///     DecodePrefix, GroupInfo, MessageFlags, ObjectHeaderPrefix, ObjectHeaderRootChunk,
     ///     ObjectHeaderWriter, ObjectReferenceCountMessage,
     /// };
     /// use hdf5_pure_format::{FormatError, MessageType};
@@ -106,12 +106,20 @@ impl ObjectHeaderWriter {
     /// )?;
     /// let records = [Some(group_info.as_record()), None, Some(count.as_record())];
     /// let bytes = ObjectHeaderWriter::with_records(prefix, &records)?.serialize()?;
-    /// let header = ObjectHeader::parse(&bytes, AccessMode::ReadOnly, 0, FormatWidths::EIGHT)?;
-    /// assert_eq!(header.messages.len(), 2);
-    /// assert_eq!(header.messages[0].msg_type, MessageType::GROUP_INFO);
-    /// assert_eq!(header.messages[0].data, [0, 0]);
-    /// assert_eq!(header.messages[1].msg_type, MessageType::OBJECT_REFERENCE_COUNT);
-    /// assert_eq!(header.messages[1].data, [0, 2, 0, 0, 0]);
+    /// let root = ObjectHeaderRootChunk::decode_prefix(&bytes, ())?.into_value();
+    /// let records: Vec<_> = root
+    ///     .frame()
+    ///     .records()
+    ///     .map(|entry| entry.map(|entry| entry.record()))
+    ///     .collect::<Result<Vec<_>, _>>()?
+    ///     .into_iter()
+    ///     .flatten()
+    ///     .collect();
+    /// assert_eq!(records.len(), 2);
+    /// assert_eq!(records[0].msg_type(), MessageType::GROUP_INFO);
+    /// assert_eq!(records[0].body(), [0, 0]);
+    /// assert_eq!(records[1].msg_type(), MessageType::OBJECT_REFERENCE_COUNT);
+    /// assert_eq!(records[1].body(), [0, 2, 0, 0, 0]);
     /// # Ok::<(), FormatError>(())
     /// ```
     pub fn with_records(
@@ -163,10 +171,10 @@ impl ObjectHeaderWriter {
     /// use hdf5_pure_core::StoredAddress;
     /// use hdf5_pure_format::__private::write;
     /// use hdf5_pure_format::__private::{
-    ///     AccessMode, FormatWidths, GroupInfo, LinkInfoMessage, ObjectHeader, ObjectHeaderPrefix,
+    ///     DecodePrefix, GroupInfo, LinkInfoMessage, ObjectHeaderPrefix, ObjectHeaderRootChunk,
     ///     ObjectHeaderWriter,
     /// };
-    /// use hdf5_pure_format::{CharacterSet, LengthWidth, MessageType, OffsetWidth};
+    /// use hdf5_pure_format::{CharacterSet, MessageType, OffsetWidth};
     ///
     /// let info = LinkInfoMessage::compact(OffsetWidth::Two, None, false);
     /// let link = write::Link::hard(
@@ -183,13 +191,17 @@ impl ObjectHeaderWriter {
     ///     core::iter::once(Ok(link)),
     /// )?;
     /// let bytes = writer.serialize()?;
-    /// let widths = FormatWidths {
-    ///     offsets: OffsetWidth::Two,
-    ///     lengths: LengthWidth::Two,
-    /// };
-    /// let header = ObjectHeader::parse(&bytes, AccessMode::ReadOnly, 0, widths)?;
-    /// assert_eq!(header.messages[2].msg_type, MessageType::LINK);
-    /// assert_eq!(header.messages[2].data, b"\x01\x00\x05alias\x34\x12");
+    /// let root = ObjectHeaderRootChunk::decode_prefix(&bytes, ())?.into_value();
+    /// let records: Vec<_> = root
+    ///     .frame()
+    ///     .records()
+    ///     .map(|entry| entry.map(|entry| entry.record()))
+    ///     .collect::<Result<Vec<_>, _>>()?
+    ///     .into_iter()
+    ///     .flatten()
+    ///     .collect();
+    /// assert_eq!(records[2].msg_type(), MessageType::LINK);
+    /// assert_eq!(records[2].body(), b"\x01\x00\x05alias\x34\x12");
     /// # Ok::<(), hdf5_pure_format::FormatError>(())
     /// ```
     pub fn for_group<'a>(

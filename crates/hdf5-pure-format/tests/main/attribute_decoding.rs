@@ -4,9 +4,8 @@ use core::ops::Range;
 use hdf5_pure_core::__private::StoredAddressExt;
 use hdf5_pure_core::{FormatError, LengthWidth, OffsetWidth, StoredAddress};
 use hdf5_pure_format::__private::{
-    AccessMode, AttributeContext, AttributeMessage, BorrowedBody, DatatypeLocation, DecodeFrame,
-    DecodePrefix, FormatWidths, ObjectHeader, OwnedBody, Parsed, SharedLocation, SharedMessageRef,
-    SharedResolver, read,
+    AttributeContext, AttributeMessage, BorrowedBody, DatatypeLocation, DecodeFrame, DecodePrefix,
+    FormatWidths, OwnedBody, Parsed, SharedLocation, SharedMessageRef, SharedResolver, read,
 };
 use hdf5_pure_format::{Datatype, MessageType};
 use rstest::rstest;
@@ -109,7 +108,7 @@ fn the_attribute_version_selects_the_field_padding(
             .message(Message::new(FixtureType::ATTRIBUTE, &attribute))
             .build(),
     };
-    let parsed = ObjectHeader::parse(&image, AccessMode::ReadOnly, 0, WIDTHS).unwrap();
+    let parsed = crate::object_header_support::decode_single_chunk(&image);
     let [record] = parsed.messages.as_slice() else {
         panic!("expected one message, got {:?}", parsed.messages);
     };
