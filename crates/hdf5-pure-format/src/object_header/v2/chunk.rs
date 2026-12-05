@@ -356,7 +356,7 @@ impl<'a> ChunkRecord<'a> {
             MessageType::NIL => Self::Nil,
             MessageType::OBJECT_HEADER_CONTINUATION => {
                 // The address is not narrowed here, so that a parse through a
-                // `MetadataSource` can read a continuation block past 4 GiB on a
+                // `ReadAt` reader can read a continuation block past 4 GiB on a
                 // 32-bit host.
                 Self::Continuation(
                     ObjectHeaderContinuation::decode(record.body_with_origin(), context.widths)?

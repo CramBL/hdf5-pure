@@ -1,7 +1,6 @@
 use alloc::vec::Vec;
 
-use hdf5_pure_core::__private::FileRange;
-use hdf5_pure_core::__private::FileRegion;
+use hdf5_pure_core::__private::{FileRange, FileRegion, ReadAt};
 use hdf5_pure_core::PhysicalAddress;
 
 use super::HeaderMessage;
@@ -17,7 +16,6 @@ use crate::codec::{self, DecodeFrame};
 use crate::convert::Narrow;
 use crate::error::FormatError;
 use crate::message_type::MessageType;
-use crate::metadata_source::MetadataSource;
 use chunk::{ChunkFrame, MESSAGE_PREFIX_LEN, MessageRecord, RootChunk};
 use prefix::LengthProbe;
 
@@ -45,10 +43,10 @@ impl ObjectHeader {
     /// [`FormatError::UndefinedContinuationAddress`] if its address is undefined. Propagates
     /// record, address-conversion, and source-read errors. The parser rejects an over-budget
     /// continuation before reading or observing its target.
-    pub(super) fn parse_v1_from_source<S: MetadataSource + ?Sized>(
+    pub(super) fn parse_v1_from_source<S: ReadAt<PhysicalAddress> + ?Sized>(
         source: &S,
         context: ParseContext,
-        address: u64,
+        address: PhysicalAddress,
         filter: &mut MessageFilter<'_>,
         observer: &mut Option<&mut dyn FnMut(ObjectHeaderChunk<'_>)>,
     ) -> Result<ObjectHeader, FormatError> {
@@ -56,7 +54,7 @@ impl ObjectHeader {
             &source.read_metadata(address, prefix::PROBE_LEN)?,
             (),
         )?;
-        let allocation = FileRange::new(PhysicalAddress::new(address), probe.chunk_len())?;
+        let allocation = FileRange::new(address, probe.chunk_len())?;
         let image = source.read_metadata(address, allocation.length().to_usize()?)?;
         let root = codec::decode_exact::<RootChunk>(&image, ())?;
         let region = root.frame().records_region();
@@ -130,7 +128,7 @@ impl HeaderCollector<'_, '_> {
     /// Returns [`FormatError::UnexpectedEof`], with positions from the start of the chunk, if a
     /// chunk ends inside a record. Propagates record, continuation, address-conversion, and
     /// source-read errors.
-    fn collect<S: MetadataSource + ?Sized>(
+    fn collect<S: ReadAt<PhysicalAddress> + ?Sized>(
         &mut self,
         source: &S,
         chunk: ChunkFrame<'_>,
@@ -149,14 +147,14 @@ impl HeaderCollector<'_, '_> {
         Ok(())
     }
 
-    fn follow<S: MetadataSource + ?Sized>(
+    fn follow<S: ReadAt<PhysicalAddress> + ?Sized>(
         &mut self,
         source: &S,
         permit: ContinuationVisit,
         observer: &mut Option<&mut dyn FnMut(ObjectHeaderChunk<'_>)>,
     ) -> Result<(), FormatError> {
         let ContinuationVisit { range, depth } = permit;
-        let region = source.read_metadata(range.start().get(), range.length().to_usize()?)?;
+        let region = source.read_metadata(range.start(), range.length().to_usize()?)?;
         observe_chunk(&region, range, range, observer)?;
         let chunk = ChunkFrame::decode_frame(&region, ())?;
         self.collect(source, chunk, None, depth, observer)

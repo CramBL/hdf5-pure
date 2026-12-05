@@ -56,7 +56,7 @@ impl<'a> FreeSpaceSnapshot<'a> {
 
     /// Returns reusable physical ranges, including unused aggregate space.
     ///
-    /// Resolves stored addresses through the session's address context.
+    /// Resolves stored addresses through the session's address map.
     ///
     /// # Errors
     ///
@@ -91,7 +91,7 @@ impl<'a> FreeSpaceSnapshot<'a> {
             )
             .map(|extent| {
                 FileRange::new(
-                    engine.context.addresses().resolve(extent.start())?,
+                    engine.context.address_map().to_physical(extent.start())?,
                     extent.len().get(),
                 )
             })

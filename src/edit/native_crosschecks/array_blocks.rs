@@ -827,10 +827,10 @@ impl WriteEngine {
             .chunked_storage_spans(ObjectId::new(PhysicalAddress::new(dataset)))
             .unwrap();
         let page = self.space.page_size().unwrap().get();
-        let addresses = self.context.addresses();
+        let addresses = self.context.address_map();
         assert!(index.len() >= 2);
         for allocation in &index {
-            let start = addresses.relative(allocation.start()).unwrap().get();
+            let start = addresses.to_stored(allocation.start()).unwrap().get();
             let last = start + allocation.length() - 1;
             if allocation.length() < page {
                 assert_eq!(start / page, last / page);
@@ -838,7 +838,7 @@ impl WriteEngine {
                 assert_eq!(start % page, 0);
             }
             for &(raw, _) in spans.iter().filter(|(range, _)| !index.contains(range)) {
-                let raw_start = addresses.relative(raw.start()).unwrap().get();
+                let raw_start = addresses.to_stored(raw.start()).unwrap().get();
                 let raw_last = raw_start + raw.length() - 1;
                 assert!(last / page < raw_start / page || raw_last / page < start / page);
             }

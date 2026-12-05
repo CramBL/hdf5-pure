@@ -19,9 +19,7 @@ use crate::FileLocking;
 use crate::MemoryStrategy;
 #[cfg(any(target_arch = "x86_64", target_arch = "aarch64"))]
 use crate::PersistedFreeSpacePolicy;
-use crate::address::{
-    AddressContext, BaseAddress, BaseAddressExt, StoredAddress, StoredAddressExt,
-};
+use crate::address::{AddressMap, BaseAddress, BaseAddressExt, StoredAddress, StoredAddressExt};
 use crate::edit::WriteEngine;
 use crate::edit::test_util as edit_test_util;
 use crate::error::{Error, FormatError};
@@ -56,7 +54,7 @@ fn narrow_block_reservations_check_page_capacity_beyond_encoded_bytes(
     let start = undefined - (2 * page_size.get() - 1);
     let mut cursor = AppendCursor {
         offsets,
-        addresses: AddressContext::from_effective_base(BaseAddress::new(base)),
+        addresses: AddressMap::from_effective_base(BaseAddress::new(base)),
         cursor: StoredAddress::new(start),
         page_size: Some(page_size),
         tail_type: Some(PageType::Meta),
@@ -94,7 +92,7 @@ fn narrow_append_cursor_checks_complete_capacity_before_advancing(
 ) {
     let mut cursor = AppendCursor {
         offsets: OffsetWidth::Two,
-        addresses: AddressContext::from_effective_base(BaseAddress::new(base)),
+        addresses: AddressMap::from_effective_base(BaseAddress::new(base)),
         cursor: StoredAddress::new(start),
         page_size,
         tail_type: Some(PageType::Raw),
@@ -400,7 +398,7 @@ fn provisional_geometry_above_32bit_addresses_uses_only_local_lengths(#[values(0
     let start = (1u64 << 40) + 16;
     let mut cursor = AppendCursor {
         offsets: OffsetWidth::Eight,
-        addresses: AddressContext::from_effective_base(BaseAddress::new(base)),
+        addresses: AddressMap::from_effective_base(BaseAddress::new(base)),
         cursor: StoredAddress::new(start),
         page_size: Some(FileSpacePageSize::DEFAULT),
         tail_type: Some(PageType::Raw),
@@ -1063,9 +1061,9 @@ fn single_block_plans_preserve_complete_geometry_and_ordered_gaps(
 ) {
     let (_directory, mut engine) = engine(FileSpaceStrategy::Page, userblock);
     let physical = engine.image.len();
-    let addresses = engine.context.addresses();
+    let addresses = engine.context.address_map();
     let stored = addresses
-        .relative(PhysicalAddress::new(physical))
+        .to_stored(PhysicalAddress::new(physical))
         .unwrap()
         .get();
     assert_eq!(stored % 4096, 0);
@@ -1167,7 +1165,7 @@ fn failed_block_geometry_preserves_the_append_cursor(
 ) {
     let mut cursor = AppendCursor {
         offsets: OffsetWidth::Eight,
-        addresses: AddressContext::from_effective_base(BaseAddress::new(base)),
+        addresses: AddressMap::from_effective_base(BaseAddress::new(base)),
         cursor: StoredAddress::new(start),
         page_size: Some(FileSpacePageSize::DEFAULT),
         tail_type: Some(PageType::Meta),

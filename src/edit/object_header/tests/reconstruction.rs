@@ -21,7 +21,7 @@ use crate::object_header::ObjectHeader;
 #[cfg(any(target_arch = "x86_64", target_arch = "aarch64"))]
 use crate::source::ReadSeekSource;
 #[cfg(any(target_arch = "x86_64", target_arch = "aarch64"))]
-use crate::source::SourceMetadata;
+use crate::source::SourceReader;
 use crate::superblock;
 
 use super::*;
@@ -65,7 +65,7 @@ fn continuation_reconstruction_retains_both_widths(
     bytes[1_024..1_024 + root.len()].copy_from_slice(&root);
     bytes[2_048..].copy_from_slice(&continuation);
     let source = CountedSource::new(&bytes);
-    let addresses = AddressContext::from_effective_base(BaseAddress::new(512));
+    let addresses = AddressMap::from_effective_base(BaseAddress::new(512));
     let prepared =
         ExtensionReconstruction::read(&source, PhysicalAddress::new(1_024), addresses, widths)
             .unwrap();
@@ -595,16 +595,16 @@ impl OpeningFixture {
 #[cfg(any(target_arch = "x86_64", target_arch = "aarch64"))]
 fn previous_opening_extension(source: &impl Source, context: &FileContext) -> OpeningExtension {
     let address = context
-        .addresses()
-        .resolve(context.superblock().superblock_extension_address.unwrap())
+        .address_map()
+        .to_physical(context.superblock().superblock_extension_address.unwrap())
         .unwrap()
         .get();
     let header = ObjectHeader::parse_from_source(
-        &SourceMetadata(source),
+        &SourceReader::new(source),
         AccessMode::ReadWrite,
         address,
         context.widths(),
-        context.addresses().effective_base(),
+        context.address_map().effective_base(),
     )
     .unwrap();
     let info = header
@@ -620,7 +620,7 @@ fn previous_opening_extension(source: &impl Source, context: &FileContext) -> Op
         read_oh_chunks(
             source,
             PhysicalAddress::new(address),
-            context.addresses(),
+            context.address_map(),
             context.widths(),
         )
         .map(|chunks| chunks.into_iter().map(|chunk| chunk.span).collect())
@@ -658,7 +658,7 @@ impl Source for CountedDisk {
 struct Predecessor {
     bytes: Vec<u8>,
     root: u64,
-    addresses: AddressContext,
+    addresses: AddressMap,
     records: Vec<u8>,
     props: ObjectHeaderPrefix,
     read_bytes: u64,
@@ -743,7 +743,7 @@ impl Predecessor {
         Self {
             bytes,
             root: u64::try_from(root).unwrap(),
-            addresses: AddressContext::from_effective_base(BaseAddress::new(
+            addresses: AddressMap::from_effective_base(BaseAddress::new(
                 u64::try_from(base).unwrap(),
             )),
             records,

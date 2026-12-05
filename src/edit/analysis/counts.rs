@@ -9,8 +9,8 @@ use std::collections::BTreeMap;
 use std::sync::Arc;
 
 use hdf5_pure_core::__private::FileRange;
+use hdf5_pure_core::__private::ReadAt;
 use hdf5_pure_core::PhysicalAddress;
-use hdf5_pure_format::__private::MetadataSource;
 use hdf5_pure_format::__private::ObjectReferenceCount;
 use hdf5_pure_format::__private::ObjectReferenceCountField;
 use hdf5_pure_format::__private::ObjectReferenceCountObserver;
@@ -24,7 +24,7 @@ use crate::object_graph::ObjectId;
 use crate::object_graph::ObjectIndex;
 use crate::object_header::MessageFilter;
 use crate::object_header::ObjectHeader;
-use crate::source::SourceMetadata;
+use crate::source::SourceReader;
 use crate::width::FormatWidths;
 
 use super::AnalysisPhase;
@@ -434,10 +434,10 @@ impl CountObservation {
     /// Returns the errors described by [`Self::read_source`].
     fn read(engine: &WriteEngine, object: ObjectId) -> Result<Self, FormatError> {
         Self::read_source(
-            &SourceMetadata(&engine.image()),
+            &SourceReader::new(&engine.image()),
             object,
             engine.widths(),
-            engine.addresses().effective_base(),
+            engine.address_map().effective_base(),
         )
     }
 
@@ -452,7 +452,7 @@ impl CountObservation {
     /// Returns errors from [`ObjectHeader::parse_from_source_with_chunk_observer`],
     /// [`ObjectReferenceCountObserver::observe`], or [`ObjectReferenceCountObserver::finish`].
     pub(super) fn read_source(
-        source: &(impl MetadataSource + ?Sized),
+        source: &(impl ReadAt<PhysicalAddress> + ?Sized),
         object: ObjectId,
         widths: FormatWidths,
         base: BaseAddress,

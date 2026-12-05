@@ -1,15 +1,19 @@
 use alloc::vec;
 use core::cell::Cell;
 
+use hdf5_pure_core::__private::MetadataBytesExt;
 use hdf5_pure_core::__private::MetadataFrame;
 
 use rstest::rstest;
 
 use super::*;
-use crate::address::{BaseAddress, BaseAddressExt, OpenedImageContext, StoredAddressExt};
-use crate::source::{BaseOffsetSource, BytesSource};
+use crate::address::{BaseAddress, BaseAddressExt, ImageBounds, ImageFormat, StoredAddressExt};
+use crate::source::{BaseOffsetSource, BytesSource, OriginalSource, Source, SourceReader};
 #[cfg(feature = "std")]
-use crate::source::{MetadataCacheConfig, MetadataCachingSource, ReadSeekSource};
+use crate::source::{
+    MetadataCacheConfig, MetadataCacheStats, MetadataCachingSource, ReadSeekSource,
+};
+use crate::width::FormatWidths;
 
 #[rstest]
 #[case::zero_base(0, 0)]
@@ -23,20 +27,20 @@ fn stored_reads_apply_the_effective_base_once(
     let mut data = vec![0; 1024];
     data[effective_base as usize + 4..effective_base as usize + 7].copy_from_slice(&[9, 8, 7]);
     let source = BytesSource::new(&data);
-    let image = OpenedImageContext::reconcile(BaseAddress::new(encoded_base), 1024, effective_base)
-        .unwrap();
-    let stored = PhysicalSource::for_test(&source, image.addresses()).stored();
+    let image =
+        ImageBounds::reconcile(BaseAddress::new(encoded_base), 1024, effective_base).unwrap();
+    let stored = StoredView::for_test(&source, image.address_map());
     assert_eq!(stored.len(), 1024 - effective_base);
     assert_eq!(
-        StoredRead::metadata_origin(&stored).unwrap(),
+        ReadAt::metadata_origin(&stored).unwrap(),
         PhysicalAddress::new(effective_base)
     );
     let address = StoredAddress::new(4);
     let mut buffer = [0; 3];
-    stored.read_at(address, &mut buffer).unwrap();
+    stored.read_into(address, &mut buffer).unwrap();
     assert_eq!(buffer, [9, 8, 7]);
-    assert_eq!(stored.read_exact_at(address, 3).unwrap(), [9, 8, 7]);
-    assert_eq!(stored.read_metadata_at(address, 3).unwrap(), [9, 8, 7]);
+    assert_eq!(stored.read_bytes(address, 3).unwrap(), [9, 8, 7]);
+    assert_eq!(stored.read_metadata_bytes(address, 3).unwrap(), [9, 8, 7]);
     let bytes = stored.read_metadata(address, 3).unwrap();
     assert_eq!(bytes.as_ref(), &[9, 8, 7]);
     assert_eq!(bytes.offset(), effective_base + 4);
@@ -59,29 +63,31 @@ fn streaming_metadata_keeps_its_owner_and_cache(#[case] base: u64) {
         ReadSeekSource::new(std::io::Cursor::new(&data)).unwrap(),
         MetadataCacheConfig::new(128),
     );
-    let context = OpenedImageContext::reconcile(BaseAddress::new(base), 1024, base).unwrap();
-    let stored = PhysicalSource::for_test(&source, context.addresses()).stored();
+    let context = ImageBounds::reconcile(BaseAddress::new(base), 1024, base).unwrap();
+    let stored = StoredView::for_test(&source, context.address_map());
     let first = stored.read_metadata(StoredAddress::new(4), 3).unwrap();
     let second = stored.read_metadata(StoredAddress::new(4), 3).unwrap();
     assert_eq!(first.offset(), base + 4);
     assert_eq!(first.as_ref(), &data[base as usize + 4..base as usize + 7]);
     assert_eq!(first.as_ptr(), second.as_ptr());
     assert!(first.shared().is_some());
-    let stats = stored.metadata_cache_stats().unwrap();
+    let stats = source.metadata_cache_stats().unwrap();
     assert_eq!(
         (stats.hits(), stats.misses(), stats.entries(), stats.bytes()),
         (1, 1, 1, 3)
     );
     assert_eq!(
-        stored.read_exact_at(StoredAddress::new(4), 3).unwrap(),
+        stored.read_bytes(StoredAddress::new(4), 3).unwrap(),
         first.as_ref()
     );
     let mut buffer = [0; 3];
-    stored.read_at(StoredAddress::new(4), &mut buffer).unwrap();
+    stored
+        .read_into(StoredAddress::new(4), &mut buffer)
+        .unwrap();
     assert_eq!(buffer, first.as_ref());
-    assert_eq!(stored.metadata_cache_stats().unwrap(), stats);
-    stored.reset_metadata_cache_stats();
-    let stats = stored.metadata_cache_stats().unwrap();
+    assert_eq!(source.metadata_cache_stats().unwrap(), stats);
+    source.reset_metadata_cache_stats();
+    let stats = source.metadata_cache_stats().unwrap();
     assert_eq!(
         (stats.hits(), stats.misses(), stats.entries(), stats.bytes()),
         (0, 0, 1, 3)
@@ -123,18 +129,18 @@ fn metadata_retains_the_original_source_origin(
         length: u64::MAX,
         last_read: Cell::new(None),
     };
-    let addresses = AddressContext::from_effective_base(BaseAddress::new(base));
-    let stored = PhysicalSource::for_test(&source, addresses).stored();
+    let addresses = AddressMap::from_effective_base(BaseAddress::new(base));
+    let stored = StoredView::for_test(&source, addresses);
     let metadata = stored.read_metadata(StoredAddress::new(offset), 3).unwrap();
     assert_eq!(metadata.as_ref(), &[42; 3]);
     assert_eq!(metadata.offset(), origin + base + offset);
     assert_eq!(source.last_read.get(), Some((base + offset, 3)));
     assert_eq!(
-        StoredRead::metadata_origin(&stored).unwrap(),
+        ReadAt::metadata_origin(&stored).unwrap(),
         PhysicalAddress::new(origin + base)
     );
     assert_eq!(
-        stored.read_exact_at(StoredAddress::new(offset), 3).unwrap(),
+        stored.read_bytes(StoredAddress::new(offset), 3).unwrap(),
         [42; 3]
     );
     assert_eq!(source.last_read.get(), Some((base + offset, 3)));
@@ -150,9 +156,9 @@ fn exact_reads_check_the_stored_extent(
     #[case] error: Option<FormatError>,
 ) {
     let source = BytesSource::new([0; 8]);
-    let addresses = AddressContext::from_effective_base(BaseAddress::new(4));
-    let stored = PhysicalSource::for_test(&source, addresses).stored();
-    let result = stored.read_exact_at(StoredAddress::new(offset), length);
+    let addresses = AddressMap::from_effective_base(BaseAddress::new(4));
+    let stored = StoredView::for_test(&source, addresses);
+    let result = stored.read_bytes(StoredAddress::new(offset), length);
     if let Some(error) = error {
         assert_eq!(result.unwrap_err(), error);
     } else {
@@ -176,8 +182,8 @@ fn metadata_reads_reject_coordinate_overflow(
         length: u64::MAX,
         last_read: Cell::new(None),
     };
-    let addresses = AddressContext::from_effective_base(BaseAddress::new(base));
-    let stored = PhysicalSource::for_test(&source, addresses).stored();
+    let addresses = AddressMap::from_effective_base(BaseAddress::new(base));
+    let stored = StoredView::for_test(&source, addresses);
     let range = AddressRange::new(StoredAddress::new(offset), length).unwrap();
     assert_eq!(stored.read_range(range).unwrap_err(), error);
 }
@@ -185,17 +191,20 @@ fn metadata_reads_reject_coordinate_overflow(
 #[test]
 fn physical_reads_use_source_positions() {
     let source = BytesSource::new([1, 2, 3]);
-    let physical = PhysicalSource::for_test(
+    let physical = PhysicalView::for_test(
         &source,
-        AddressContext::from_effective_base(BaseAddress::ZERO),
+        ImageFormat::new(
+            crate::width::FormatWidths::EIGHT,
+            AddressMap::from_effective_base(BaseAddress::ZERO),
+        ),
     );
     let mut buffer = [0; 2];
     physical
-        .read_at(PhysicalAddress::new(1), &mut buffer)
+        .read_into(PhysicalAddress::new(1), &mut buffer)
         .unwrap();
     assert_eq!(buffer, [2, 3]);
     assert_eq!(
-        physical.read_exact_at(PhysicalAddress::new(1), 2).unwrap(),
+        physical.read_bytes(PhysicalAddress::new(1), 2).unwrap(),
         [2, 3]
     );
     let bytes = physical
@@ -214,10 +223,10 @@ fn stored_metadata_borrows_without_copying_or_cache_admission() {
         BytesSource::new(&data),
         MetadataCacheConfig::new(data.len()).with_max_entry_bytes(data.len()),
     );
-    let addresses = AddressContext::from_effective_base(BaseAddress::new(512));
-    let stored = PhysicalSource::for_test(&source, addresses).stored();
+    let addresses = AddressMap::from_effective_base(BaseAddress::new(512));
+    let stored = StoredView::for_test(&source, addresses);
     assert_eq!(
-        stored.metadata_cache_stats().unwrap(),
+        source.metadata_cache_stats().unwrap(),
         MetadataCacheStats::default()
     );
     let range = AddressRange::new(StoredAddress::new(0), 1_048_576).unwrap();
@@ -246,7 +255,7 @@ fn stored_metadata_borrows_without_copying_or_cache_admission() {
     assert_eq!(measured.bytes, 0, "{measured}");
     assert_eq!(measured.peak_bytes, 0, "{measured}");
     assert_eq!(measured.live_bytes, 0, "{measured}");
-    let stats = stored.metadata_cache_stats().unwrap();
+    let stats = source.metadata_cache_stats().unwrap();
     assert_eq!(
         (stats.hits(), stats.misses(), stats.entries(), stats.bytes()),
         (0, 2, 0, 0)
@@ -262,8 +271,10 @@ fn typed_views_do_not_implement_the_unframed_source_interface() {
     impl<T: ?Sized> AmbiguousIfSource<()> for T {}
     impl<T: Source + ?Sized> AmbiguousIfSource<ImplementsSource> for T {}
 
-    let _ = <StoredSource<'_, BytesSource<[u8; 0]>> as AmbiguousIfSource<_>>::marker;
-    let _ = <PhysicalSource<'_, BytesSource<[u8; 0]>> as AmbiguousIfSource<_>>::marker;
+    let _ = <StoredView<SourceReader<'_, BytesSource<[u8; 0]>>> as AmbiguousIfSource<_>>::marker;
+    let _ = <PhysicalView<SourceReader<'_, BytesSource<[u8; 0]>>> as AmbiguousIfSource<_>>::marker;
+    let _ = <StoredView<&[u8]> as AmbiguousIfSource<_>>::marker;
+    let _ = <PhysicalView<&[u8]> as AmbiguousIfSource<_>>::marker;
 }
 
 #[rstest]
@@ -271,13 +282,13 @@ fn typed_views_do_not_implement_the_unframed_source_interface() {
 #[case::metadata(true)]
 fn stored_reads_report_the_backends_physical_bounds(#[case] metadata: bool) {
     let source = BytesSource::new([0; 8]);
-    let addresses = AddressContext::from_effective_base(BaseAddress::new(4));
-    let stored = PhysicalSource::for_test(&source, addresses).stored();
+    let addresses = AddressMap::from_effective_base(BaseAddress::new(4));
+    let stored = StoredView::for_test(&source, addresses);
     let error = if metadata {
         stored.read_metadata(StoredAddress::new(3), 2).unwrap_err()
     } else {
         stored
-            .read_at(StoredAddress::new(3), &mut [0; 2])
+            .read_into(StoredAddress::new(3), &mut [0; 2])
             .unwrap_err()
     };
     assert_eq!(
@@ -330,8 +341,7 @@ fn metadata_reads_preserve_backend_overflow_errors(
         MetadataOverflowSource::Frame => &frame,
     };
     let base = BaseAddress::new(512);
-    let stored =
-        PhysicalSource::for_test(source, AddressContext::from_effective_base(base)).stored();
+    let stored = StoredView::for_test(source, AddressMap::from_effective_base(base));
     assert_eq!(
         stored
             .read_metadata(StoredAddress::new(offset), length)
@@ -362,7 +372,11 @@ fn unframed_sources_do_not_implement_stored_range_reads() {
     }
 
     let _ = <BytesSource<[u8; 0]> as AmbiguousIfStoredReader<_>>::marker;
-    let _ = <PhysicalSource<'_, BytesSource<[u8; 0]>> as AmbiguousIfStoredReader<_>>::marker;
+    let _ =
+        <PhysicalView<SourceReader<'_, BytesSource<[u8; 0]>>> as AmbiguousIfStoredReader<
+            _,
+        >>::marker;
+    let _ = <PhysicalView<&[u8]> as AmbiguousIfStoredReader<_>>::marker;
 }
 
 #[rstest]
@@ -377,19 +391,19 @@ fn resident_views_apply_the_effective_base_and_borrow_the_original_bytes(
     let mut image = vec![0; usize::try_from(effective).unwrap()];
     image.extend(0..32u8);
     let context =
-        OpenedImageContext::reconcile(BaseAddress::new(encoded), encoded + 32, effective).unwrap();
-    let view = PhysicalBytes::for_test(&image, context.addresses())
+        ImageBounds::reconcile(BaseAddress::new(encoded), encoded + 32, effective).unwrap();
+    let view = PhysicalBytes::for_test(&image, context.address_map())
         .stored()
         .unwrap();
     let mut buffer = [0; 3];
-    view.read_at(StoredAddress::new(4), &mut buffer).unwrap();
+    view.read_into(StoredAddress::new(4), &mut buffer).unwrap();
     assert_eq!(buffer, [4, 5, 6]);
     assert_eq!(
-        view.read_exact_at(StoredAddress::new(4), 3).unwrap(),
+        view.read_bytes(StoredAddress::new(4), 3).unwrap(),
         [4, 5, 6]
     );
     assert_eq!(
-        view.read_metadata_at(StoredAddress::new(4), 3).unwrap(),
+        view.read_metadata_bytes(StoredAddress::new(4), 3).unwrap(),
         [4, 5, 6]
     );
     let range = AddressRange::new(StoredAddress::new(4), 3).unwrap();
@@ -426,7 +440,7 @@ fn resident_borrowed_ranges_use_stored_slice_positions(
     image.extend(0..32u8);
     let view = PhysicalBytes::for_test(
         &image,
-        AddressContext::from_effective_base(BaseAddress::new(512)),
+        AddressMap::from_effective_base(BaseAddress::new(512)),
     )
     .stored()
     .unwrap();
@@ -453,7 +467,7 @@ fn resident_borrowed_ranges_report_stored_bounds(
     let image = [0; 544];
     let view = PhysicalBytes::for_test(
         &image,
-        AddressContext::from_effective_base(BaseAddress::new(512)),
+        AddressMap::from_effective_base(BaseAddress::new(512)),
     )
     .stored()
     .unwrap();
@@ -500,16 +514,16 @@ fn resident_read_errors_match_reads_of_the_original_source(
     operation: ResidentRead,
 ) {
     let image = [0; 544];
-    let context = AddressContext::from_effective_base(BaseAddress::new(512));
+    let context = AddressMap::from_effective_base(BaseAddress::new(512));
     let resident = PhysicalBytes::for_test(&image, context).stored().unwrap();
     let physical = BytesSource::new(image);
-    let reference = PhysicalSource::for_test(&physical, context).stored();
+    let reference = StoredView::for_test(&physical, context);
     let address = StoredAddress::new(start);
-    let read = |source: &dyn StoredRead| match operation {
-        ResidentRead::Buffer => source.read_at(address, &mut vec![0; length]),
-        ResidentRead::Exact => source.read_exact_at(address, length).map(drop),
+    let read = |source: &dyn ReadAt<StoredAddress>| match operation {
+        ResidentRead::Buffer => source.read_into(address, &mut vec![0; length]),
+        ResidentRead::Exact => source.read_bytes(address, length).map(drop),
         ResidentRead::Metadata => source.read_metadata(address, length).map(drop),
-        ResidentRead::MetadataVector => source.read_metadata_at(address, length).map(drop),
+        ResidentRead::MetadataVector => source.read_metadata_bytes(address, length).map(drop),
     };
     let expected = match operation {
         ResidentRead::Exact => exact_expected,
@@ -521,7 +535,7 @@ fn resident_read_errors_match_reads_of_the_original_source(
 
 #[test]
 fn resident_view_rejects_a_base_beyond_its_source() {
-    let context = AddressContext::from_effective_base(BaseAddress::new(4));
+    let context = AddressMap::from_effective_base(BaseAddress::new(4));
     assert_eq!(
         PhysicalBytes::for_test(&[0; 3], context)
             .stored()
@@ -540,9 +554,11 @@ fn only_stored_views_implement_typed_payload_reads() {
     }
     struct ImplementsStoredRead;
     impl<T: ?Sized> AmbiguousIfStoredRead<()> for T {}
-    impl<T: StoredRead + ?Sized> AmbiguousIfStoredRead<ImplementsStoredRead> for T {}
+    impl<T: ReadAt<StoredAddress> + ?Sized> AmbiguousIfStoredRead<ImplementsStoredRead> for T {}
     let _ = <BytesSource<[u8; 0]> as AmbiguousIfStoredRead<_>>::marker;
-    let _ = <PhysicalSource<'_, BytesSource<[u8; 0]>> as AmbiguousIfStoredRead<_>>::marker;
+    let _ =
+        <PhysicalView<SourceReader<'_, BytesSource<[u8; 0]>>> as AmbiguousIfStoredRead<_>>::marker;
+    let _ = <PhysicalView<&[u8]> as AmbiguousIfStoredRead<_>>::marker;
 }
 
 #[cfg(all(feature = "std", any(target_arch = "x86_64", target_arch = "aarch64")))]
@@ -551,7 +567,7 @@ fn resident_range_reads_borrow_without_allocating() {
     let data = vec![17; 1_048_576 + 512];
     let view = PhysicalBytes::for_test(
         &data,
-        AddressContext::from_effective_base(BaseAddress::new(512)),
+        AddressMap::from_effective_base(BaseAddress::new(512)),
     )
     .stored()
     .unwrap();
@@ -592,9 +608,448 @@ fn raw_and_framed_readers_do_not_provide_original_backend_coordinates() {
     let _ = <BytesSource<&[u8]> as AmbiguousIfOriginalSource<_>>::marker;
     let _ = <BaseOffsetSource<'_, BytesSource<&[u8]>> as AmbiguousIfOriginalSource<_>>::marker;
     let _ = <MetadataFrame<'_> as AmbiguousIfOriginalSource<_>>::marker;
-    let _ = <StoredSource<'_, BytesSource<&[u8]>> as AmbiguousIfOriginalSource<_>>::marker;
+    let _ =
+        <StoredView<SourceReader<'_, BytesSource<&[u8]>>> as AmbiguousIfOriginalSource<_>>::marker;
+    let _ = <StoredView<&[u8]> as AmbiguousIfOriginalSource<_>>::marker;
     let _ = <StoredBytes<'_> as AmbiguousIfOriginalSource<_>>::marker;
     let _ = <PhysicalBytes<'_> as AmbiguousIfOriginalSource<_>>::marker;
-    let _ = <PhysicalSource<'_, BytesSource<&[u8]>> as AmbiguousIfOriginalSource<_>>::marker;
+    let _ =
+        <PhysicalView<SourceReader<'_, BytesSource<&[u8]>>> as AmbiguousIfOriginalSource<
+            _,
+        >>::marker;
+    let _ = <PhysicalView<&[u8]> as AmbiguousIfOriginalSource<_>>::marker;
     let _ = <&[u8] as AmbiguousIfOriginalSource<_>>::marker;
+}
+
+struct PortableAcquisition {
+    bytes: Vec<u8>,
+    origin: PhysicalAddress,
+    expose_resident: bool,
+    short_metadata_by: usize,
+}
+
+impl ReadAt<PhysicalAddress> for PortableAcquisition {
+    fn len(&self) -> u64 {
+        self.bytes.len() as u64
+    }
+
+    fn read_into(&self, address: PhysicalAddress, buffer: &mut [u8]) -> Result<(), FormatError> {
+        ReadAt::read_into(self.bytes.as_slice(), address, buffer)
+    }
+
+    fn read_metadata_bytes(
+        &self,
+        address: PhysicalAddress,
+        length: usize,
+    ) -> Result<Vec<u8>, FormatError> {
+        let mut bytes = self.read_bytes(address, length)?;
+        bytes.truncate(length.saturating_sub(self.short_metadata_by));
+        Ok(bytes)
+    }
+
+    fn metadata_origin(&self) -> Result<PhysicalAddress, FormatError> {
+        Ok(self.origin)
+    }
+
+    fn resident_bytes(&self) -> Option<&[u8]> {
+        self.expose_resident.then_some(self.bytes.as_slice())
+    }
+}
+
+#[rstest]
+#[case::zero_base(0, 0)]
+#[case::userblock(512, 512)]
+#[case::forward_relocated(0, 512)]
+#[case::backward_relocated(512, 0)]
+fn portable_non_source_acquisition_matches_resident_views_across_stored_interfaces(
+    #[case] encoded_base: u64,
+    #[case] effective_base: u64,
+) {
+    let mut image = vec![0u8; usize::try_from(effective_base).unwrap()];
+    image.extend(0..64u8);
+    let widths = FormatWidths::from_sizes(4, 4).unwrap();
+    let addresses = ImageBounds::reconcile(
+        BaseAddress::new(encoded_base),
+        encoded_base + 64,
+        effective_base,
+    )
+    .unwrap()
+    .address_map();
+    let context = ImageFormat::new(widths, addresses);
+
+    let custom = PortableAcquisition {
+        bytes: image.clone(),
+        origin: PhysicalAddress::new(0),
+        expose_resident: false,
+        short_metadata_by: 0,
+    };
+    let custom_physical = PhysicalView::with_format(&custom, context);
+    assert!(custom_physical.resident().is_none());
+    let custom_stored = custom_physical.stored();
+
+    let borrowed_physical = PhysicalView::with_format(image.as_slice(), context);
+    let resident_from_physical = borrowed_physical.resident().unwrap().stored().unwrap();
+    let resident_direct = PhysicalBytes::for_test(&image, context.address_map())
+        .stored()
+        .unwrap();
+
+    let address = StoredAddress::new(8);
+    let range = AddressRange::new(address, 5).unwrap();
+    let expected_bytes = &[8u8, 9, 10, 11, 12];
+    let expected_range = context.address_map().to_physical_range(range).unwrap();
+
+    let views: [&dyn ReadAt<StoredAddress>; 3] =
+        [&custom_stored, &resident_from_physical, &resident_direct];
+    for view in views {
+        assert_eq!(view.len(), 64);
+        assert_eq!(
+            view.metadata_origin().unwrap(),
+            PhysicalAddress::new(effective_base)
+        );
+
+        let mut buffer = [0u8; 5];
+        view.read_into(address, &mut buffer).unwrap();
+        assert_eq!(&buffer, expected_bytes);
+        assert_eq!(view.read_bytes(address, 5).unwrap(), expected_bytes);
+        assert_eq!(
+            view.read_metadata_bytes(address, 5).unwrap(),
+            expected_bytes
+        );
+
+        let metadata = view.read_metadata(address, 5).unwrap();
+        assert_eq!(metadata.as_ref(), expected_bytes);
+        assert_eq!(metadata.range(), expected_range);
+    }
+
+    let custom_metadata = custom_stored.read_metadata(address, 5).unwrap();
+    assert!(custom_metadata.shared().is_some());
+    assert_ne!(
+        custom_metadata.as_ptr(),
+        custom.bytes[usize::try_from(effective_base + 8).unwrap()..].as_ptr()
+    );
+    let resident_metadata = resident_from_physical.read_metadata(address, 5).unwrap();
+    assert!(resident_metadata.shared().is_none());
+    assert_eq!(
+        resident_metadata.as_ptr(),
+        image[usize::try_from(effective_base + 8).unwrap()..].as_ptr()
+    );
+}
+
+#[test]
+fn portable_acquisition_propagates_typed_errors_and_physical_origin() {
+    let custom = PortableAcquisition {
+        bytes: vec![1, 2, 3, 4, 5, 6, 7, 8],
+        origin: PhysicalAddress::new(32),
+        expose_resident: true,
+        short_metadata_by: 1,
+    };
+    let addresses = AddressMap::from_effective_base(BaseAddress::new(4));
+    let physical = PhysicalView::with_format(
+        &custom,
+        ImageFormat::new(crate::width::FormatWidths::EIGHT, addresses),
+    );
+    assert_eq!(
+        physical.resident().unwrap().bytes().as_ptr(),
+        custom.bytes.as_ptr()
+    );
+    let stored = physical.stored();
+    assert_eq!(stored.metadata_origin().unwrap(), PhysicalAddress::new(36));
+    assert_eq!(
+        stored.read_metadata(StoredAddress::new(1), 3).unwrap_err(),
+        FormatError::FileRegionLengthMismatch {
+            range_length: 3,
+            bytes_length: 2,
+        }
+    );
+    assert_eq!(
+        stored.read_bytes(StoredAddress::new(3), 2).unwrap_err(),
+        FormatError::UnexpectedSourceEof {
+            expected: 5,
+            available: 4,
+        }
+    );
+    assert_eq!(
+        stored
+            .read_metadata(StoredAddress::new(u64::MAX), 1)
+            .unwrap_err(),
+        FormatError::OffsetOverflow {
+            offset: u64::MAX,
+            length: 4,
+        }
+    );
+}
+
+#[cfg(feature = "std")]
+#[rstest]
+#[case::zero_base(0)]
+#[case::userblock(512)]
+fn metadata_readers_match_across_slice_custom_and_session_acquisitions(#[case] base: u64) {
+    use hdf5_pure_format::__private::ObjectHeaderChunk;
+
+    use crate::access_mode::AccessMode;
+    use crate::address::ImageFormat;
+    use crate::attribute;
+    use crate::extension::{ExtensionSummary, OpeningMetadata};
+    use crate::file_space_info::FileSpaceStrategy;
+    use crate::free_sections::PersistedFreeSections;
+    use crate::free_space_manager;
+    use crate::group::v2 as group_v2;
+    use crate::object_header::ObjectHeader;
+    use crate::object_path::ObjectPath;
+    use crate::reader::File;
+    use crate::superblock;
+    use crate::{AttrValue, FileBuilder, FileSpaceSettings, UserblockSize};
+
+    let settings = FileSpaceSettings::new(FileSpaceStrategy::FsmAggr).with_persistence(true);
+    let mut builder = FileBuilder::new();
+    builder.with_file_space_settings(settings);
+    builder.with_userblock(UserblockSize::try_from(base).unwrap());
+    builder.set_attr("root_attr", AttrValue::I64(42));
+    let mut nested = builder.create_group("nested");
+    nested.create_dataset("values").with_i32_data(&[1, 2, 3]);
+    builder.add_group(nested.finish());
+    let image = builder.finish().unwrap();
+
+    let custom = PortableAcquisition {
+        bytes: image.clone(),
+        origin: PhysicalAddress::new(0),
+        expose_resident: false,
+        short_metadata_by: 0,
+    };
+    let bytes_source = BytesSource::new(image.as_slice());
+    let session_source = SourceReader::new(&bytes_source);
+
+    let (slice_sb, slice_sb_range) = superblock::read_with_range(image.as_slice()).unwrap();
+    let (custom_sb, custom_sb_range) = superblock::read_with_range(&custom).unwrap();
+    let (session_sb, session_sb_range) = superblock::read_with_range(&session_source).unwrap();
+    assert_eq!((&slice_sb, slice_sb_range), (&custom_sb, custom_sb_range));
+    assert_eq!((&slice_sb, slice_sb_range), (&session_sb, session_sb_range));
+
+    let addresses = AddressMap::from_effective_base(slice_sb.superblock.base_address);
+    let context = ImageFormat::new(slice_sb.widths, addresses);
+    let widths = slice_sb.widths;
+
+    let slice_physical = PhysicalView::with_format(image.as_slice(), context);
+    let custom_physical = PhysicalView::with_format(&custom, context);
+
+    let file = File::from_bytes(image.clone()).unwrap();
+    file.with_opened_source(|opened| {
+        let session_physical = PhysicalView::new(opened);
+
+        let ext_rel = slice_sb
+            .superblock
+            .superblock_extension_address
+            .filter(|addr| !addr.is_undefined(widths.offsets))
+            .expect("persistent file-space settings require a superblock extension");
+        let ext_phys = context.to_physical(ext_rel).unwrap();
+        let mut slice_chunks = Vec::new();
+        let slice_ext = ExtensionSummary::read(
+            slice_physical,
+            AccessMode::ReadOnly,
+            ext_phys,
+            Some(&mut |chunk: ObjectHeaderChunk<'_>| slice_chunks.push(chunk.allocation())),
+        )
+        .unwrap()
+        .into_file_space_info()
+        .unwrap();
+        let mut custom_chunks = Vec::new();
+        let custom_ext = ExtensionSummary::read(
+            custom_physical,
+            AccessMode::ReadOnly,
+            ext_phys,
+            Some(&mut |chunk: ObjectHeaderChunk<'_>| custom_chunks.push(chunk.allocation())),
+        )
+        .unwrap()
+        .into_file_space_info()
+        .unwrap();
+        let mut session_chunks = Vec::new();
+        let session_ext = ExtensionSummary::read(
+            session_physical,
+            AccessMode::ReadOnly,
+            ext_phys,
+            Some(&mut |chunk: ObjectHeaderChunk<'_>| session_chunks.push(chunk.allocation())),
+        )
+        .unwrap()
+        .into_file_space_info()
+        .unwrap();
+        assert_eq!(slice_ext, custom_ext);
+        assert_eq!(slice_ext, session_ext);
+        assert_eq!(slice_chunks, custom_chunks);
+        assert_eq!(slice_chunks, session_chunks);
+
+        let (_, info) = slice_ext.expect("persistent file-space settings require File Space Info");
+        let stored_eof = slice_sb.superblock.eof_address - base;
+        let slice_free = PersistedFreeSections::read(slice_physical, stored_eof, &info).unwrap();
+        let custom_free = PersistedFreeSections::read(custom_physical, stored_eof, &info).unwrap();
+        let session_free =
+            PersistedFreeSections::read(session_physical, stored_eof, &info).unwrap();
+        assert_eq!(slice_free, custom_free);
+        assert_eq!(slice_free, session_free);
+
+        let slice_mgr =
+            free_space_manager::read_persisted_sections(slice_physical, &info.manager_addrs)
+                .unwrap();
+        let custom_mgr =
+            free_space_manager::read_persisted_sections(custom_physical, &info.manager_addrs)
+                .unwrap();
+        let session_mgr =
+            free_space_manager::read_persisted_sections(session_physical, &info.manager_addrs)
+                .unwrap();
+        assert_eq!(slice_mgr, custom_mgr);
+        assert_eq!(slice_mgr, session_mgr);
+
+        let slice_table =
+            OpeningMetadata::read(slice_physical, AccessMode::ReadOnly, &slice_sb.superblock)
+                .into_table();
+        let custom_table =
+            OpeningMetadata::read(custom_physical, AccessMode::ReadOnly, &slice_sb.superblock)
+                .into_table();
+        let session_table =
+            OpeningMetadata::read(session_physical, AccessMode::ReadOnly, &slice_sb.superblock)
+                .into_table();
+        assert_eq!(slice_table.is_some(), custom_table.is_some());
+        assert_eq!(slice_table.is_some(), session_table.is_some());
+
+        let path = ObjectPath::parse("nested/values");
+        let slice_target = group_v2::resolve_read_path_any(
+            slice_physical,
+            AccessMode::ReadOnly,
+            &slice_sb.superblock,
+            &path,
+        )
+        .unwrap();
+        let custom_target = group_v2::resolve_read_path_any(
+            custom_physical,
+            AccessMode::ReadOnly,
+            &slice_sb.superblock,
+            &path,
+        )
+        .unwrap();
+        let session_target = group_v2::resolve_read_path_any(
+            session_physical,
+            AccessMode::ReadOnly,
+            &slice_sb.superblock,
+            &path,
+        )
+        .unwrap();
+        assert_eq!(slice_target, custom_target);
+        assert_eq!(slice_target, session_target);
+
+        let root_phys = context
+            .to_physical(slice_sb.superblock.root_group_address)
+            .unwrap();
+        let root_header = ObjectHeader::parse_from_source(
+            &custom,
+            AccessMode::ReadOnly,
+            root_phys.get(),
+            widths,
+            addresses.effective_base(),
+        )
+        .unwrap();
+        let slice_entries: Vec<_> = group_v2::resolve_group_entries(
+            slice_physical,
+            AccessMode::ReadOnly,
+            &root_header,
+            None,
+            group_v2::GroupEntryProjection::Text,
+        )
+        .unwrap()
+        .into_iter()
+        .map(|entry| (entry.name, entry.object_header_address))
+        .collect();
+        let custom_entries: Vec<_> = group_v2::resolve_group_entries(
+            custom_physical,
+            AccessMode::ReadOnly,
+            &root_header,
+            None,
+            group_v2::GroupEntryProjection::Text,
+        )
+        .unwrap()
+        .into_iter()
+        .map(|entry| (entry.name, entry.object_header_address))
+        .collect();
+        let session_entries: Vec<_> = group_v2::resolve_group_entries(
+            session_physical,
+            AccessMode::ReadOnly,
+            &root_header,
+            None,
+            group_v2::GroupEntryProjection::Text,
+        )
+        .unwrap()
+        .into_iter()
+        .map(|entry| (entry.name, entry.object_header_address))
+        .collect();
+        assert_eq!(slice_entries, custom_entries);
+        assert_eq!(slice_entries, session_entries);
+
+        let slice_attrs = attribute::extract_attributes_full(
+            slice_physical,
+            AccessMode::ReadOnly,
+            &root_header,
+            slice_table.as_deref(),
+        )
+        .unwrap();
+        let custom_attrs = attribute::extract_attributes_full(
+            custom_physical,
+            AccessMode::ReadOnly,
+            &root_header,
+            custom_table.as_deref(),
+        )
+        .unwrap();
+        let session_attrs = attribute::extract_attributes_full(
+            session_physical,
+            AccessMode::ReadOnly,
+            &root_header,
+            session_table.as_deref(),
+        )
+        .unwrap();
+        assert_eq!(slice_attrs, custom_attrs);
+        assert_eq!(slice_attrs, session_attrs);
+    });
+    file.close().unwrap();
+}
+
+#[test]
+fn global_heap_walk_matches_across_slice_custom_and_session_acquisitions() {
+    use test_util::global_heap as test_global_heap;
+    use test_util::widths::Widths;
+
+    use crate::global_heap;
+    use crate::width::LengthWidth;
+
+    let collection = test_global_heap::collection(
+        &[test_global_heap::Object::new(1, b"portable")],
+        Widths::EIGHT,
+    );
+    let heap_custom = PortableAcquisition {
+        bytes: collection.clone(),
+        origin: PhysicalAddress::new(0),
+        expose_resident: false,
+        short_metadata_by: 0,
+    };
+    let heap_source = BytesSource::new(collection.as_slice());
+    let heap_session = SourceReader::new(&heap_source);
+    let slice_range = global_heap::walk_collection(
+        collection.as_slice(),
+        LengthWidth::Eight,
+        PhysicalAddress::new(0),
+        |_| {},
+    )
+    .unwrap();
+    let custom_range = global_heap::walk_collection(
+        &heap_custom,
+        LengthWidth::Eight,
+        PhysicalAddress::new(0),
+        |_| {},
+    )
+    .unwrap();
+    let session_range = global_heap::walk_collection(
+        &heap_session,
+        LengthWidth::Eight,
+        PhysicalAddress::new(0),
+        |_| {},
+    )
+    .unwrap();
+    assert_eq!(slice_range, custom_range);
+    assert_eq!(slice_range, session_range);
 }

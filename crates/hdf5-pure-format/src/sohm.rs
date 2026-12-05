@@ -22,6 +22,8 @@
 
 use alloc::vec::Vec;
 
+use hdf5_pure_core::__private::ReadAt;
+
 use crate::address::DecodedStoredAddress;
 use crate::address::StoredAddress;
 use crate::bytes;
@@ -30,7 +32,6 @@ use crate::codec::{self, DecodeFrame, DecodePrefix, Parsed, Sealed};
 use crate::convert::Narrow;
 use crate::error::FormatError;
 use crate::message_type::MessageType;
-use crate::metadata_source::MetadataSource;
 use crate::shared_message::FHEAP_ID_LEN;
 use crate::width::OffsetWidth;
 
@@ -262,14 +263,14 @@ impl SohmTable {
     /// # Errors
     ///
     /// Returns [`FormatError::InvalidSohmIndexCount`] if `message.index_count` is 0 or above 8,
-    /// any error from [`MetadataSource::read_metadata`], and the errors of [`Self::decode_frame`].
+    /// any error from [`ReadAt::read_metadata`], and the errors of [`Self::decode_frame`].
     pub fn read_from_source(
-        source: &(impl MetadataSource + ?Sized),
+        source: &(impl ReadAt<StoredAddress> + ?Sized),
         message: &SharedMessageTableMessage,
         offset_width: OffsetWidth,
     ) -> Result<Self, FormatError> {
         let context = SohmTableContext::new(message.index_count, offset_width)?;
-        let image = source.read_metadata(message.table_address.get(), context.encoded_len())?;
+        let image = source.read_metadata(message.table_address, context.encoded_len())?;
         Self::decode_frame(&image, context)
     }
 
@@ -1046,6 +1047,19 @@ mod tests {
 
     #[test]
     fn a_table_is_read_from_the_address_its_message_stores() {
+        struct StoredSlice<'a>(&'a [u8]);
+
+        impl ReadAt<StoredAddress> for StoredSlice<'_> {
+            fn len(&self) -> u64 {
+                ReadAt::len(self.0)
+            }
+
+            fn read_into(&self, address: StoredAddress, buf: &mut [u8]) -> Result<(), FormatError> {
+                self.0
+                    .read_into(hdf5_pure_core::PhysicalAddress::new(address.get()), buf)
+            }
+        }
+
         let table = sohm::table(
             &[sohm::Index {
                 kind: sohm::Kind::LIST,
@@ -1084,7 +1098,7 @@ mod tests {
             Ok(expected_table.clone())
         );
         assert_eq!(
-            SohmTable::read_from_source(file.as_slice(), &table_message, OffsetWidth::Eight),
+            SohmTable::read_from_source(&StoredSlice(&file), &table_message, OffsetWidth::Eight),
             Ok(expected_table)
         );
     }

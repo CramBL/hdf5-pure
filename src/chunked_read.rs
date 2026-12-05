@@ -1,8 +1,8 @@
 //! Chunked dataset index traversal, chunk decoding, and dense-output assembly.
 //!
 //! Payload and index reads use stored-coordinate views constructed from the opened image's
-//! effective address context. Resident payloads are borrowed through [`StoredBytes`], and
-//! source-backed reads use [`StoredRead`].
+//! effective address map. Resident payloads are borrowed through [`StoredBytes`], and
+//! source-backed reads use [`ReadAt`].
 
 #[cfg(not(feature = "std"))]
 extern crate alloc;
@@ -25,12 +25,12 @@ use hdf5_pure_core::__private::FileRange;
 #[cfg(test)]
 use hdf5_pure_core::__private::MetadataFrame;
 use hdf5_pure_core::AddressRange;
-use hdf5_pure_core::MetadataBytes;
 #[cfg(test)]
 use hdf5_pure_core::PhysicalAddress;
 #[cfg(test)]
 use hdf5_pure_format::__private::ExtensibleArrayCreationParameters;
 
+use hdf5_pure_core::__private::ReadAt;
 use hdf5_pure_format::__private::BTreeV1ChunkKey;
 use hdf5_pure_format::__private::BTreeV1ChunkNode;
 use hdf5_pure_format::__private::BTreeV1ChunkNodeBytes;
@@ -38,7 +38,6 @@ use hdf5_pure_format::__private::BTreeV2ChunkRecordContext;
 use hdf5_pure_format::__private::BTreeV2Header;
 use hdf5_pure_format::__private::ChunkRecord;
 use hdf5_pure_format::__private::LayoutVersion;
-use hdf5_pure_format::__private::MetadataSource;
 #[cfg(feature = "std")]
 use hdf5_pure_space::__private::Extent;
 
@@ -83,10 +82,8 @@ use crate::source::Source;
     feature = "std",
     any(target_arch = "x86_64", target_arch = "aarch64")
 ))]
-use crate::source::SourceMetadata;
+use crate::source::SourceReader;
 use crate::source::StoredBytes;
-use crate::source::StoredMetadata;
-use crate::source::StoredRead;
 use crate::width::{FormatWidths, OffsetWidth};
 #[cfg(test)]
 use crate::{FixedPointType, FloatingPointType};
@@ -98,7 +95,7 @@ use crate::{FixedPointType, FloatingPointType};
 /// Returns [`FormatError::ValueTooLargeForPlatform`] if the stored size of `chunk` exceeds
 /// [`usize::MAX`], the error `source` returns for the read, and the errors of [`decode_chunk`].
 pub(crate) fn read_decoded_chunk(
-    source: &(impl StoredRead + ?Sized),
+    source: &(impl ReadAt<StoredAddress> + ?Sized),
     scratch: &mut FilterScratch,
     flags: ChunkedLayoutFlags,
     chunk_dims: &[u64],
@@ -107,7 +104,7 @@ pub(crate) fn read_decoded_chunk(
     ctx: ChunkContext<'_>,
     chunk: &ChunkInfo,
 ) -> Result<Vec<u8>, FormatError> {
-    let raw_chunk = source.read_exact_at(chunk.address, chunk.chunk_size.to_usize()?)?;
+    let raw_chunk = source.read_bytes(chunk.address, chunk.chunk_size.to_usize()?)?;
     let filtering = ChunkFiltering::for_chunk(flags, chunk_dims, ds_dims, chunk);
     Ok(decode_chunk(scratch, Cow::Owned(raw_chunk), pipeline, ctx, filtering)?.into_owned())
 }
@@ -332,7 +329,7 @@ impl ChunkInfo {
     #[cfg(feature = "std")]
     pub(crate) fn read_live_elements(
         &self,
-        source: &(impl StoredRead + ?Sized),
+        source: &(impl ReadAt<StoredAddress> + ?Sized),
         scratch: &mut FilterScratch,
         flags: ChunkedLayoutFlags,
         pipeline: Option<&FilterPipeline>,
@@ -452,16 +449,15 @@ pub fn collect_chunk_info(
 /// Returns [`FormatError::OffsetOverflow`] if a node's exclusive end exceeds [`u64::MAX`].
 /// Returns admission, key-order, node-reading, and parsing errors as in
 /// [`collect_chunk_info_from_source`].
-pub(crate) fn collect_chunk_btree_node_spans<S: StoredRead + ?Sized>(
+pub(crate) fn collect_chunk_btree_node_spans<S: ReadAt<StoredAddress> + ?Sized>(
     source: &S,
     btree_address: StoredAddress,
     ndims: usize,
     offset_width: OffsetWidth,
 ) -> Result<Vec<AddressRange<StoredAddress>>, FormatError> {
-    let metadata = StoredMetadata(source);
     collect_chunk_tree(
         |address| {
-            BTreeV1ChunkNodeBytes::read_from_source(&metadata, address.get(), offset_width, ndims)
+            BTreeV1ChunkNodeBytes::read_from_source(source, address, offset_width, ndims)
                 .map(ChunkNodeBytes::Source)
         },
         |address, node, spans| {
@@ -480,7 +476,7 @@ pub(crate) fn collect_chunk_btree_node_spans<S: StoredRead + ?Sized>(
 /// Returns chunk records through stored-coordinate metadata reads in traversal order.
 ///
 /// The source-backed counterpart of [`collect_chunk_info`]. Reads each node's complete header
-/// before interpreting it, then reads its body through [`StoredRead::read_metadata`]. Retains
+/// before interpreting it, then reads its body through [`ReadAt::read_metadata`]. Retains
 /// the body's metadata owner while consuming the node and queuing its children.
 ///
 /// # Errors
@@ -488,16 +484,15 @@ pub(crate) fn collect_chunk_btree_node_spans<S: StoredRead + ?Sized>(
 /// Returns the admission and key-order errors of [`collect_chunk_info`], and errors from source
 /// reads, node parsing, or entry decoding.
 #[cfg(any(doc, test))]
-pub fn collect_chunk_info_from_source<S: StoredRead + ?Sized>(
+pub fn collect_chunk_info_from_source<S: ReadAt<StoredAddress> + ?Sized>(
     source: &S,
     btree_address: StoredAddress,
     ndims: usize,
     offset_width: OffsetWidth,
 ) -> Result<Vec<ChunkInfo>, FormatError> {
-    let metadata = StoredMetadata(source);
     collect_chunk_records(
         |address| {
-            BTreeV1ChunkNodeBytes::read_from_source(&metadata, address.get(), offset_width, ndims)
+            BTreeV1ChunkNodeBytes::read_from_source(source, address, offset_width, ndims)
                 .map(ChunkNodeBytes::Source)
         },
         offset_width,
@@ -506,7 +501,7 @@ pub fn collect_chunk_info_from_source<S: StoredRead + ?Sized>(
 }
 
 fn collect_btree_v1_chunks_from_source(
-    source: &(impl StoredRead + ?Sized),
+    source: &(impl ReadAt<StoredAddress> + ?Sized),
     btree_address: StoredAddress,
     chunk_dimensions: &[u64],
     dataspace: &Dataspace,
@@ -514,10 +509,9 @@ fn collect_btree_v1_chunks_from_source(
     window: Option<&ChunkWindow>,
 ) -> Result<Vec<ChunkInfo>, FormatError> {
     let ndims = chunk_dimensions.len();
-    let metadata = StoredMetadata(source);
     collect_btree_v1_chunks(
         |address| {
-            BTreeV1ChunkNodeBytes::read_from_source(&metadata, address.get(), offset_width, ndims)
+            BTreeV1ChunkNodeBytes::read_from_source(source, address, offset_width, ndims)
                 .map(ChunkNodeBytes::Source)
         },
         btree_address,
@@ -671,7 +665,7 @@ fn collect_chunk_tree<'a, T>(
 /// A borrowed resident node or a source-backed metadata owner.
 enum ChunkNodeBytes<'a> {
     Borrowed(BTreeV1ChunkNode<'a>),
-    Source(BTreeV1ChunkNodeBytes<MetadataBytes<'a>>),
+    Source(BTreeV1ChunkNodeBytes<'a>),
 }
 
 impl ChunkNodeBytes<'_> {
@@ -828,7 +822,7 @@ pub(crate) fn bounded_chunk_len(
 /// chunk decodes to a byte length other than its full logical size, and
 /// [`FormatError::OffsetOverflow`] if output size or placement arithmetic overflows.
 pub fn read_chunked_data_from_source(
-    source: &(impl StoredRead + ?Sized),
+    source: &(impl ReadAt<StoredAddress> + ?Sized),
     spec: RawReadSpec<'_>,
     widths: FormatWidths,
 ) -> Result<Vec<u8>, FormatError> {
@@ -891,7 +885,7 @@ impl<'a> ChunkedPlan<'a> {
     /// a chunk exceeds the reader's single-chunk allocation limit, and the errors of a malformed
     /// chunk index.
     fn new(
-        source: &(impl StoredRead + ?Sized),
+        source: &(impl ReadAt<StoredAddress> + ?Sized),
         spec: RawReadSpec<'a>,
         widths: FormatWidths,
     ) -> Result<Option<Self>, FormatError> {
@@ -982,7 +976,7 @@ fn plan_chunk_spans<'a>(
 /// full logical size.
 #[cfg(test)]
 pub(crate) fn read_chunked_rows_from_source(
-    source: &(impl StoredRead + ?Sized),
+    source: &(impl ReadAt<StoredAddress> + ?Sized),
     spec: RawReadSpec<'_>,
     widths: FormatWidths,
     cache: &ChunkCache,
@@ -1023,7 +1017,7 @@ pub(crate) fn read_chunked_rows_from_source(
 /// full logical size, [`FormatError::UnreadableFillValue`] if fill is required and unreadable,
 /// and errors from reading the chunk index, filters, or payloads.
 pub(crate) fn read_chunked_region_from_source(
-    source: &(impl StoredRead + ?Sized),
+    source: &(impl ReadAt<StoredAddress> + ?Sized),
     region: &ReadRegion<'_>,
     widths: FormatWidths,
     cache: &ChunkCache,
@@ -1131,7 +1125,7 @@ impl<'spec, 'cache> ChunkRead<'spec, 'cache> {
     /// [`Self::read_region`].
     pub(crate) fn read_rows(
         &mut self,
-        source: &(impl StoredRead + ?Sized),
+        source: &(impl ReadAt<StoredAddress> + ?Sized),
         start: u64,
         count: u64,
     ) -> Result<Vec<u8>, FormatError> {
@@ -1153,7 +1147,7 @@ impl<'spec, 'cache> ChunkRead<'spec, 'cache> {
     /// reading the datatype, chunk index, filters, or payloads, or planning the selection.
     fn read_region(
         &mut self,
-        source: &(impl StoredRead + ?Sized),
+        source: &(impl ReadAt<StoredAddress> + ?Sized),
         region: &ReadRegion<'_>,
     ) -> Result<Vec<u8>, FormatError> {
         let Self {
@@ -1245,7 +1239,7 @@ fn prepare_chunked_region<'a>(
 }
 
 fn load_parsed_index(
-    source: &(impl StoredRead + ?Sized),
+    source: &(impl ReadAt<StoredAddress> + ?Sized),
     cache: &ChunkCache,
     index: ChunkIndexLayout,
     chunk_dimensions: &[u64],
@@ -1271,7 +1265,7 @@ fn load_parsed_index(
 }
 
 fn read_selected_region(
-    source: &(impl StoredRead + ?Sized),
+    source: &(impl ReadAt<StoredAddress> + ?Sized),
     parsed_index: &ParsedChunkIndex,
     region: &ReadRegion<'_>,
     flags: ChunkedLayoutFlags,
@@ -1310,7 +1304,7 @@ fn read_selected_region(
         let len = chunk.chunk_size.to_usize()?;
         let stored = match spans.as_mut() {
             Some(sp) => Cow::Borrowed(sp.chunk_bytes(source, chunk.address, len)?),
-            None => Cow::Owned(source.read_exact_at(chunk.address, len)?),
+            None => Cow::Owned(source.read_bytes(chunk.address, len)?),
         };
         let filtering = ChunkFiltering::for_chunk(flags, chunk_dims, dataspace.dimensions(), chunk);
         let dec = decode_chunk(&mut scratch, stored, pipeline, ctx, filtering)?;
@@ -1708,7 +1702,7 @@ fn row_major_strides(dims: &[usize]) -> Result<Vec<usize>, FormatError> {
 /// chunk decodes to a byte length other than its full logical size, and
 /// [`FormatError::OffsetOverflow`] if output size or placement arithmetic overflows.
 pub fn read_chunked_data_cached_from_source(
-    source: &(impl StoredRead + ?Sized),
+    source: &(impl ReadAt<StoredAddress> + ?Sized),
     spec: RawReadSpec<'_>,
     widths: FormatWidths,
     cache: &ChunkCache,
@@ -1780,7 +1774,7 @@ pub fn read_chunked_data_cached_from_source(
         let len = chunk_info.chunk_size.to_usize()?;
         let stored = match spans.as_mut() {
             Some(sp) => Cow::Borrowed(sp.chunk_bytes(source, chunk_info.address, len)?),
-            None => Cow::Owned(source.read_exact_at(chunk_info.address, len)?),
+            None => Cow::Owned(source.read_bytes(chunk_info.address, len)?),
         };
         // A chunk that skipped the pipeline keeps its stored bytes: read on its
         // own it moves into the cache, and borrowed from a coalesced span it is
@@ -1833,7 +1827,7 @@ fn index_grid(
 /// child's left key greater than or equal to its right key, and propagates what the index
 /// walkers report for malformed structures.
 pub(crate) fn collect_chunks_for_layout_from_source(
-    source: &(impl StoredRead + ?Sized),
+    source: &(impl ReadAt<StoredAddress> + ?Sized),
     index: ChunkIndexLayout,
     chunk_dimensions: &[u64],
     dataspace: &Dataspace,
@@ -1920,7 +1914,7 @@ pub(crate) fn collect_chunks_for_layout_from_source(
 
 /// Decodes every allocated chunk record in a version 2 B-tree.
 fn collect_btree_v2_chunks(
-    source: &BTreeV2Source<'_, impl StoredRead + ?Sized>,
+    source: &BTreeV2Source<'_, impl ReadAt<StoredAddress> + ?Sized>,
     header_address: StoredAddress,
     chunk_dims: &[u64],
     dataspace: &Dataspace,
@@ -1939,7 +1933,7 @@ fn collect_btree_v2_chunks(
         .ok_or(FormatError::InvalidChunkGeometry(
             "version 2 B-tree chunks must have a non-zero logical size",
         ))?;
-    let header = BTreeV2Header::parse_from_source(source, header_address.get(), widths)?;
+    let header = BTreeV2Header::parse_from_source(source, header_address, widths)?;
     if u64::from(header.num_records_in_root) > header.total_records {
         return Err(FormatError::ChunkedReadError(
             "version 2 B-tree root record count exceeds the total record count".into(),
@@ -2007,7 +2001,7 @@ fn collect_btree_v2_chunks(
 /// empty, or its element size is zero, and errors from [`collect_chunks_for_layout_from_source`].
 #[cfg(feature = "std")]
 pub(crate) fn enumerate_chunks_from_source(
-    source: &(impl StoredRead + ?Sized),
+    source: &(impl ReadAt<StoredAddress> + ?Sized),
     layout: &DataLayout,
     dataspace: &Dataspace,
     widths: FormatWidths,
@@ -2055,7 +2049,7 @@ pub(crate) fn enumerate_chunks_from_source(
 /// Returns the errors of [`ChunkedPlan::new`], and the first error `visit` returns.
 #[cfg(feature = "std")]
 pub(crate) fn visit_decoded_chunks_from_source(
-    source: &(impl StoredRead + ?Sized),
+    source: &(impl ReadAt<StoredAddress> + ?Sized),
     spec: RawReadSpec<'_>,
     widths: FormatWidths,
     mut visit: impl FnMut(Result<&[u8], &FormatError>) -> Result<(), FormatError>,
@@ -2262,7 +2256,7 @@ pub(crate) fn plan_dense_grid(
 /// [`u64::MAX`]. Propagates index walker errors.
 #[cfg(feature = "std")]
 pub(crate) fn collect_chunked_storage_spans(
-    source: &(impl StoredRead + ?Sized),
+    source: &(impl ReadAt<StoredAddress> + ?Sized),
     layout: &DataLayout,
     dataspace: &Dataspace,
     widths: FormatWidths,
@@ -2370,7 +2364,7 @@ pub(crate) struct ChunkedStorageSpans {
 /// Propagates errors from the selected index walker.
 #[cfg(feature = "std")]
 fn collect_chunk_index_spans(
-    source: &(impl StoredRead + ?Sized),
+    source: &(impl ReadAt<StoredAddress> + ?Sized),
     index: ChunkIndexLayout,
     ndims: usize,
     widths: FormatWidths,
@@ -2408,7 +2402,7 @@ fn collect_chunk_index_spans(
 /// [`collect_chunk_index_spans`].
 #[cfg(feature = "std")]
 pub(crate) fn chunk_index_spans_from_source(
-    source: &(impl StoredRead + ?Sized),
+    source: &(impl ReadAt<StoredAddress> + ?Sized),
     layout: &DataLayout,
     widths: FormatWidths,
 ) -> Result<Vec<AddressRange<StoredAddress>>, FormatError> {
@@ -2554,7 +2548,7 @@ pub(crate) fn read_chunked_data_cached_framed(
 ///
 /// Returns an empty vector if the index address is undefined, as it is before the dataset's
 /// storage is allocated. [`collect_chunks_for_layout_from_source`] walks an index the same way
-/// through [`StoredRead`].
+/// through [`ReadAt`].
 ///
 /// # Errors
 ///
@@ -3225,11 +3219,12 @@ mod tests {
 
     use super::*;
     use crate::FillTime;
-    use crate::address::AddressContext;
+    use crate::address::AddressMap;
     use crate::address::BaseAddress;
     use crate::address::BaseAddressExt;
     #[cfg(feature = "std")]
-    use crate::address::OpenedImageContext;
+    use crate::address::ImageBounds;
+    use crate::address::ImageFormat;
     use crate::chunked_write::ChunkArrayKind;
     use crate::convert;
     use crate::data_layout::DONT_FILTER_PARTIAL_BOUND_CHUNKS;
@@ -4498,7 +4493,7 @@ mod tests {
         }
         let mut image = vec![0; 512];
         image.extend_from_slice(&stored);
-        let addresses = AddressContext::from_effective_base(BaseAddress::new(512));
+        let addresses = AddressMap::from_effective_base(BaseAddress::new(512));
         assert_eq!(
             collect_chunks_for_layout(
                 PhysicalBytes::for_test(&image, addresses).stored().unwrap(),
@@ -5190,14 +5185,17 @@ mod tests {
         } else {
             Box::new(BytesSource::new(file))
         };
-        let framed = source::PhysicalSource::for_test(
+        let framed = source::StoredView::for_test(
             source.as_ref(),
-            AddressContext::from_effective_base(BaseAddress::new(base.to_u64())),
+            AddressMap::from_effective_base(BaseAddress::new(base.to_u64())),
+        );
+        let parent = BTreeV1ChunkNodeBytes::read_from_source(
+            &framed,
+            StoredAddress::new(0x100),
+            offset_width,
+            2,
         )
-        .stored();
-        let metadata = StoredMetadata(&framed);
-        let parent =
-            BTreeV1ChunkNodeBytes::read_from_source(&metadata, 0x100, offset_width, 2).unwrap();
+        .unwrap();
         let node = parent.node();
         let mut children = node.children();
         assert_eq!(children.next().unwrap().unwrap(), StoredAddress::new(0x200));
@@ -5619,9 +5617,15 @@ mod tests {
             },
             MetadataCacheConfig::new(node_len * 2).with_max_entry_bytes(body_len),
         );
-        let metadata = SourceMetadata(&source);
+        let metadata = SourceReader::new(&source);
         let (cold, admission) = test_util::allocation::measure(cold_region, || {
-            BTreeV1ChunkNodeBytes::read_from_source(&metadata, 0, OffsetWidth::Eight, 2).unwrap()
+            BTreeV1ChunkNodeBytes::read_from_source(
+                &metadata,
+                hdf5_pure_core::PhysicalAddress::new(0),
+                OffsetWidth::Eight,
+                2,
+            )
+            .unwrap()
         });
         assert_eq!(
             source
@@ -5631,7 +5635,13 @@ mod tests {
             pointer
         );
         let (warm, measured) = test_util::allocation::measure(warm_region, || {
-            BTreeV1ChunkNodeBytes::read_from_source(&metadata, 0, OffsetWidth::Eight, 2).unwrap()
+            BTreeV1ChunkNodeBytes::read_from_source(
+                &metadata,
+                hdf5_pure_core::PhysicalAddress::new(0),
+                OffsetWidth::Eight,
+                2,
+            )
+            .unwrap()
         });
         assert_eq!(
             source
@@ -6071,7 +6081,7 @@ mod tests {
             ArrayMetadataBackend::CachedOwned => (&owned, 0),
         };
         let cache = MetadataCachingSource::new(physical, MetadataCacheConfig::new(4096));
-        let context = OpenedImageContext::reconcile(
+        let context = ImageBounds::reconcile(
             BaseAddress::new(encoded_base),
             encoded_base + array.len().to_u64(),
             effective_base,
@@ -6081,7 +6091,7 @@ mod tests {
             inner: &cache,
             requests: RefCell::new(Vec::new()),
         };
-        let stored = source::PhysicalSource::for_test(&observed, context.addresses()).stored();
+        let stored = source::StoredView::for_test(&observed, context.address_map());
         let dataspace = Dataspace::simple(
             vec![2],
             Some(vec![match kind {
@@ -8390,9 +8400,12 @@ mod tests {
         let spec = RawReadSpec::parse(&layout, &dataspace, &datatype, None, fill).unwrap();
 
         let recording = RecordingBytesSource::new(&tree.image);
-        let stored = source::PhysicalSource::for_test(
+        let stored = source::PhysicalView::for_test(
             &recording,
-            AddressContext::from_effective_base(BaseAddress::new(base_offset as u64)),
+            ImageFormat::new(
+                FORMAT_WIDTHS,
+                AddressMap::from_effective_base(BaseAddress::new(base_offset as u64)),
+            ),
         )
         .stored();
 

@@ -28,7 +28,7 @@ pub(super) fn v2_continuation(data: &[u8]) -> Vec<u8> {
 }
 
 /// The two entry points of the parser: a buffer that holds the whole file, and a
-/// [`MetadataSource`](crate::metadata_source::MetadataSource).
+/// [`ReadAt`](hdf5_pure_core::__private::ReadAt) reader.
 #[derive(Clone, Copy, Debug)]
 pub(super) enum Driver {
     Buffered,

@@ -4,9 +4,10 @@ use std::path::Path;
 
 use hdf5_pure::File;
 use hdf5_pure_core::__private::BaseAddressExt;
+use hdf5_pure_core::__private::ReadAt;
 use hdf5_pure_core::{BaseAddress, PhysicalAddress};
 use hdf5_pure_format::__private::{
-    AccessMode, FormatWidths, MessageFilter, MetadataSource, ObjectHeader, ObjectHeaderVersion,
+    AccessMode, FormatWidths, MessageFilter, ObjectHeader, ObjectHeaderVersion,
 };
 use hdf5_pure_format::{FormatError, MessageType};
 use rstest::rstest;
@@ -159,7 +160,7 @@ impl Space {
 }
 
 fn traverse(
-    source: &(impl MetadataSource + ?Sized),
+    source: &(impl ReadAt<PhysicalAddress> + ?Sized),
     address: PhysicalAddress,
     widths: FormatWidths,
     base: BaseAddress,
@@ -221,23 +222,21 @@ fn write_continued_root(path: &Path, version: ObjectHeaderVersion) {
 
 struct CopyingSource(Vec<u8>);
 
-impl MetadataSource for CopyingSource {
-    type Bytes<'a> = Vec<u8>;
-
-    fn read_metadata(&self, offset: u64, len: usize) -> Result<Self::Bytes<'_>, FormatError> {
-        self.read_metadata_at(offset, len)
-    }
-
+impl ReadAt<PhysicalAddress> for CopyingSource {
     fn len(&self) -> u64 {
-        MetadataSource::len(self.0.as_slice())
+        ReadAt::len(self.0.as_slice())
     }
 
-    fn read_at(&self, offset: u64, buf: &mut [u8]) -> Result<(), FormatError> {
-        self.0.as_slice().read_at(offset, buf)
+    fn read_into(&self, address: PhysicalAddress, buf: &mut [u8]) -> Result<(), FormatError> {
+        self.0.as_slice().read_into(address, buf)
     }
 
-    fn read_metadata_at(&self, offset: u64, len: usize) -> Result<Vec<u8>, FormatError> {
-        self.0.as_slice().read_metadata_at(offset, len)
+    fn read_metadata_bytes(
+        &self,
+        address: PhysicalAddress,
+        len: usize,
+    ) -> Result<Vec<u8>, FormatError> {
+        self.0.as_slice().read_metadata_bytes(address, len)
     }
 }
 

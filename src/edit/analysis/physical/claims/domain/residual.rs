@@ -4,10 +4,11 @@ use core::cell::Cell;
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
 
-use hdf5_pure_core::__private::{FileRange, FileRegion};
+use hdf5_pure_core::__private::{FileRange, FileRegion, MetadataBytesExt, ReadAt};
+use hdf5_pure_core::MetadataBytes;
 use hdf5_pure_core::PhysicalAddress;
 use hdf5_pure_format::__private::{
-    DecodeFrame, DecodePrefix, GroupInfo, LinkInfoMessage, MetadataSource, ObjectHeaderVersion,
+    DecodeFrame, DecodePrefix, GroupInfo, LinkInfoMessage, ObjectHeaderVersion,
 };
 
 use super::{DomainUnavailable, OwnerDomain};
@@ -247,7 +248,7 @@ impl ResidualSource<'_> {
             AccessMode::ReadWrite,
             address,
             engine.widths(),
-            engine.addresses().effective_base(),
+            engine.address_map().effective_base(),
             MessageFilter::All,
             &mut |chunk| allocations.push(chunk.allocation()),
         )
@@ -279,7 +280,7 @@ impl ResidualSource<'_> {
                     };
                     links.push(HardLink {
                         label: link.name,
-                        target: ObjectId::resolve(engine.addresses(), object_header_address)
+                        target: ObjectId::resolve(engine.address_map(), object_header_address)
                             .ok()?,
                     });
                 }
@@ -316,20 +317,31 @@ impl ResidualSource<'_> {
     }
 }
 
-impl MetadataSource for ResidualSource<'_> {
-    type Bytes<'a>
-        = &'a [u8]
-    where
-        Self: 'a;
+impl ReadAt<PhysicalAddress> for ResidualSource<'_> {
+    fn len(&self) -> u64 {
+        self.region.range().end().get()
+    }
 
-    fn read_metadata(&self, offset: u64, length: usize) -> Result<Self::Bytes<'_>, FormatError> {
+    fn read_into(&self, address: PhysicalAddress, bytes: &mut [u8]) -> Result<(), FormatError> {
+        bytes.copy_from_slice(&self.read_metadata(address, bytes.len())?);
+        Ok(())
+    }
+
+    fn read_metadata_bytes(
+        &self,
+        address: PhysicalAddress,
+        length: usize,
+    ) -> Result<Vec<u8>, FormatError> {
+        Ok(self.read_metadata(address, length)?.into_vec())
+    }
+
+    fn read_metadata(
+        &self,
+        address: PhysicalAddress,
+        length: usize,
+    ) -> Result<MetadataBytes<'_>, FormatError> {
         let Self { region, remaining } = self;
-        let bytes = region
-            .subregion(FileRange::new(
-                PhysicalAddress::new(offset),
-                length.to_u64(),
-            )?)?
-            .bytes();
+        let selected = region.subregion(FileRange::new(address, length.to_u64())?)?;
         let available = remaining.get();
         let unused = available
             .checked_sub(length)
@@ -340,20 +352,7 @@ impl MetadataSource for ResidualSource<'_> {
                     .saturating_add(length.to_u64()),
             })?;
         remaining.set(unused);
-        Ok(bytes)
-    }
-
-    fn len(&self) -> u64 {
-        self.region.range().end().get()
-    }
-
-    fn read_at(&self, offset: u64, bytes: &mut [u8]) -> Result<(), FormatError> {
-        bytes.copy_from_slice(self.read_metadata(offset, bytes.len())?);
-        Ok(())
-    }
-
-    fn read_metadata_at(&self, offset: u64, length: usize) -> Result<Vec<u8>, FormatError> {
-        Ok(self.read_metadata(offset, length)?.to_vec())
+        Ok(MetadataBytes::from_region(selected))
     }
 }
 

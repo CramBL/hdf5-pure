@@ -339,7 +339,7 @@ impl OriginalStorage {
     ) -> Result<(), StorageConflict> {
         let resolve = |extent: Extent| {
             FileRange::new(
-                engine.addresses().resolve(extent.start())?,
+                engine.address_map().to_physical(extent.start())?,
                 extent.len().get(),
             )
             .map_err(Error::from)
@@ -453,7 +453,7 @@ impl PreparedEditInventory {
             .source
             .as_ref()
             .map(ReconstructionSource::object)
-            != ObjectId::resolve(engine.addresses(), engine.superblock().root_group_address).ok()
+            != ObjectId::resolve(engine.address_map(), engine.superblock().root_group_address).ok()
         {
             return Err(FormatError::Internal(
                 "incompatible prepared storage association: Root".into(),
@@ -584,7 +584,7 @@ impl<'a> PendingEditInventory<'a> {
             Some(counts) => {
                 let end = engine
                     .end_of_allocation()
-                    .and_then(|end| engine.addresses().resolve(end))
+                    .and_then(|end| engine.address_map().to_physical(end))
                     .map_err(Error::from);
                 match end.and_then(|end| counts.before_publication(engine, pending)?.at_end(end)) {
                     Ok(bounds) => {

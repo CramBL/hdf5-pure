@@ -11,6 +11,8 @@
 #[cfg(not(feature = "std"))]
 use alloc::vec::Vec;
 
+use hdf5_pure_core::__private::ReadAt;
+use hdf5_pure_core::PhysicalAddress;
 pub use hdf5_pure_format::__private::AttributeMessage;
 use hdf5_pure_format::__private::BorrowedBody;
 use hdf5_pure_format::__private::{AttributeContext, read};
@@ -44,13 +46,10 @@ use crate::shared_message::SharedResolver;
 use crate::shared_message::SourceResolver;
 use crate::shared_message::StoredResolver;
 use crate::sohm::{self, SohmTable};
-use crate::source::OriginalSource;
-use crate::source::PhysicalSource;
-#[cfg(doc)]
-use crate::source::Source;
+use crate::source::PhysicalView;
 use crate::source::StoredBytes;
-use crate::source::StoredMetadata;
-use crate::source::StoredRead;
+#[cfg(test)]
+use crate::source::StoredView;
 use crate::width::{FormatWidths, OffsetWidth};
 
 #[test_util_hdf5::hdf5_1_10_tests]
@@ -77,7 +76,7 @@ mod native_crosschecks;
 ///
 /// [spec]: https://support.hdfgroup.org/documentation/hdf5/latest/_f_m_t4.html#subsubsec_fmt4_dataobject_hdr_msg_attrinfo
 pub(crate) fn collect_dense_attribute_index_storage_extents(
-    source: &(impl StoredRead + ?Sized),
+    source: &(impl ReadAt<StoredAddress> + ?Sized),
     attr_info: &AttributeInfoMessage,
     widths: FormatWidths,
 ) -> Result<Vec<Extent>, FormatError> {
@@ -103,7 +102,7 @@ pub(crate) fn collect_dense_attribute_index_storage_extents(
 
 /// Extract all (compact) attribute messages from an object header.
 ///
-/// Only used by tests; the reader uses [`extract_attributes_full`] (which also
+/// Only used by tests. The reader uses [`extract_attributes_full_from_bytes`] (which also
 /// handles dense storage). Gated so it is not shipped as dead code.
 #[cfg(test)]
 pub fn extract_attributes(
@@ -130,7 +129,7 @@ pub fn extract_attributes(
 /// # Errors
 ///
 /// Returns the attribute, index, heap, and shared-message parsing errors as [`FormatError`].
-pub fn extract_attributes_full(
+pub fn extract_attributes_full_from_bytes(
     source: StoredBytes<'_>,
     access_mode: AccessMode,
     header: &ObjectHeader,
@@ -159,29 +158,28 @@ pub fn extract_attributes_full(
         && let Some(fh_addr) = info.fractal_heap_address()
     {
         let dense_attrs =
-            extract_dense_attributes(source, access_mode, &info, fh_addr, widths, sohm)?;
+            extract_dense_attributes_from_bytes(source, access_mode, &info, fh_addr, widths, sohm)?;
         attrs.extend(dense_attrs);
     }
 
     Ok(attrs)
 }
 
-/// Reads compact and dense attributes through the opened source.
+/// Reads compact and dense attributes through `source`.
 ///
-/// Resolves heap and shared-message addresses using the source's effective address context.
+/// Resolves heap and shared-message addresses using the address map of `source`.
 ///
 /// # Errors
 ///
-/// Returns the errors of [`extract_stored_attributes_from_source`].
-pub fn extract_attributes_full_from_source(
-    source: &(impl OriginalSource + ?Sized),
+/// Returns the errors of [`extract_stored_attributes`].
+pub fn extract_attributes_full(
+    source: PhysicalView<impl ReadAt<PhysicalAddress> + Copy>,
     access_mode: AccessMode,
     header: &ObjectHeader,
-    widths: FormatWidths,
     sohm: Option<&SohmTable>,
 ) -> Result<Vec<AttributeMessage>, FormatError> {
     Ok(
-        extract_stored_attributes_from_source(source, access_mode, header, widths, sohm)?
+        extract_stored_attributes(source, access_mode, header, sohm)?
             .into_iter()
             .map(|a| a.message)
             .collect(),
@@ -200,9 +198,9 @@ pub struct StoredAttribute {
     pub creation_index: Option<u16>,
 }
 
-/// Reads attributes and their creation indexes through the opened source.
+/// Reads attributes and their creation indexes through `source`.
 ///
-/// Resolves heap and shared-message addresses using the source's effective address context.
+/// Resolves heap and shared-message addresses using the address map of `source`.
 /// Object-header records store creation indexes for compact attributes, and B-tree records
 /// for dense attributes. Checks complete datatype and dataspace fields before decoding the
 /// datatype. [`extract_stored_attributes_with`] supports earlier datatype inspection.
@@ -211,21 +209,16 @@ pub struct StoredAttribute {
 ///
 /// Returns the parser error if an attribute message, a shared reference, or dense storage is
 /// malformed, and the source error if a read fails.
-pub fn extract_stored_attributes_from_source(
-    source: &(impl OriginalSource + ?Sized),
+pub fn extract_stored_attributes(
+    source: PhysicalView<impl ReadAt<PhysicalAddress> + Copy>,
     access_mode: AccessMode,
     header: &ObjectHeader,
-    widths: FormatWidths,
     sohm: Option<&SohmTable>,
 ) -> Result<Vec<StoredAttribute>, FormatError> {
-    extract_stored_attributes_parsing(
-        source,
-        access_mode,
-        header,
-        widths,
-        sohm,
-        |body, resolver| decode_attribute(body, AttributeContext::new(widths, resolver)),
-    )
+    let widths = source.widths();
+    extract_stored_attributes_parsing(source, access_mode, header, sohm, |body, resolver| {
+        decode_attribute(body, AttributeContext::new(widths, resolver))
+    })
 }
 
 /// Reads stored attributes after inspecting each resolved datatype.
@@ -236,28 +229,21 @@ pub fn extract_stored_attributes_from_source(
 /// # Errors
 ///
 /// Returns the error from `inspect`, or the source and parsing errors of
-/// [`extract_stored_attributes_from_source`].
+/// [`extract_stored_attributes`].
 pub(crate) fn extract_stored_attributes_with(
-    source: &(impl OriginalSource + ?Sized),
+    source: PhysicalView<impl ReadAt<PhysicalAddress> + Copy>,
     access_mode: AccessMode,
     header: &ObjectHeader,
-    widths: FormatWidths,
     sohm: Option<&SohmTable>,
     mut inspect: impl FnMut(&Datatype) -> Result<(), FormatError>,
 ) -> Result<Vec<StoredAttribute>, FormatError> {
-    extract_stored_attributes_parsing(
-        source,
-        access_mode,
-        header,
-        widths,
-        sohm,
-        |body, resolver| {
-            decode_attribute(
-                body,
-                AttributeContext::new(widths, resolver).screening_datatype(&mut inspect),
-            )
-        },
-    )
+    let widths = source.widths();
+    extract_stored_attributes_parsing(source, access_mode, header, sohm, |body, resolver| {
+        decode_attribute(
+            body,
+            AttributeContext::new(widths, resolver).screening_datatype(&mut inspect),
+        )
+    })
 }
 
 /// Reads compact and dense storage through one attribute parser.
@@ -270,17 +256,17 @@ pub(crate) fn extract_stored_attributes_with(
 ///
 /// Returns source-read or metadata errors, or the error from `parse`.
 fn extract_stored_attributes_parsing(
-    source: &(impl OriginalSource + ?Sized),
+    source: PhysicalView<impl ReadAt<PhysicalAddress> + Copy>,
     access_mode: AccessMode,
     header: &ObjectHeader,
-    widths: FormatWidths,
     sohm: Option<&SohmTable>,
     mut parse: impl FnMut(
         BorrowedBody<'_>,
         &dyn SharedResolver,
     ) -> Result<AttributeMessage, FormatError>,
 ) -> Result<Vec<StoredAttribute>, FormatError> {
-    let resolver = SourceResolver::new(source, access_mode, widths, sohm);
+    let widths = source.widths();
+    let resolver = SourceResolver::new(source, access_mode, sohm);
     let mut attrs = Vec::new();
 
     for (msg, body) in header.message_bodies() {
@@ -302,15 +288,8 @@ fn extract_stored_attributes_parsing(
     if let Some(info) = attr_info
         && let Some(fh_addr) = info.fractal_heap_address()
     {
-        let dense_attrs = extract_dense_attributes_from_source(
-            source,
-            access_mode,
-            &info,
-            fh_addr,
-            widths,
-            sohm,
-            &mut parse,
-        )?;
+        let dense_attrs =
+            extract_dense_attributes(source, access_mode, &info, fh_addr, sohm, &mut parse)?;
         attrs.extend(dense_attrs);
     }
 
@@ -346,7 +325,7 @@ fn find_attribute_info(
 /// and [`FormatError::SohmIndexMissing`] if its Attribute index or heap is absent. Returns the
 /// parser error if a record, heap, or Attribute message is malformed, and
 /// [`FormatError::TrailingMetadataBytes`] if bytes follow an Attribute message in its heap object.
-fn extract_dense_attributes(
+fn extract_dense_attributes_from_bytes(
     source: StoredBytes<'_>,
     access_mode: AccessMode,
     attr_info: &AttributeInfoMessage,
@@ -403,30 +382,30 @@ fn extract_dense_attributes(
     Ok(attrs)
 }
 
-/// Reads dense attributes and creation indexes through the opened source.
+/// Reads dense attributes and creation indexes through `source`.
 ///
 /// Calls `parse` with each heap object as a standalone body and a resolver for embedded datatype
-/// and dataspace references through the original [`Source`]. Retains creation indexes from the
+/// and dataspace references through the [`ReadAt`]. Retains creation indexes from the
 /// name-index record.
 ///
 /// # Errors
 ///
 /// Returns errors from [`visit_dense_attribute_messages_from_source`] or `parse`.
-fn extract_dense_attributes_from_source(
-    source: &(impl OriginalSource + ?Sized),
+fn extract_dense_attributes(
+    source: PhysicalView<impl ReadAt<PhysicalAddress> + Copy>,
     access_mode: AccessMode,
     attr_info: &AttributeInfoMessage,
     fh_addr: StoredAddress,
-    widths: FormatWidths,
     sohm: Option<&SohmTable>,
     parse: &mut impl FnMut(
         BorrowedBody<'_>,
         &dyn SharedResolver,
     ) -> Result<AttributeMessage, FormatError>,
 ) -> Result<Vec<StoredAttribute>, FormatError> {
-    let resolver = SourceResolver::new(source, access_mode, widths, sohm);
+    let widths = source.widths();
+    let resolver = SourceResolver::new(source, access_mode, sohm);
     let mut attrs = Vec::new();
-    let stored = PhysicalSource::new(source).stored();
+    let stored = source.stored();
     visit_dense_attribute_messages_from_source(
         &stored,
         access_mode,
@@ -456,7 +435,7 @@ fn extract_dense_attributes_from_source(
 /// messages are read through `sohm`. The reader decodes IDs and reads heap objects only for
 /// selected records.
 ///
-/// Reads heap and index metadata through [`StoredRead::read_metadata`].
+/// Reads heap and index metadata through [`ReadAt::read_metadata`].
 ///
 /// # Errors
 ///
@@ -469,7 +448,7 @@ fn extract_dense_attributes_from_source(
 ///
 /// [spec]: https://support.hdfgroup.org/documentation/hdf5/latest/_f_m_t4.html#subsubsec_fmt4_infra_btrees_v2
 pub(crate) fn visit_dense_attribute_messages_from_source(
-    source: &dyn StoredRead,
+    source: &dyn ReadAt<StoredAddress>,
     access_mode: AccessMode,
     attr_info: &AttributeInfoMessage,
     fh_addr: StoredAddress,
@@ -487,8 +466,7 @@ pub(crate) fn visit_dense_attribute_messages_from_source(
             expected: 1,
             available: 0,
         })?;
-    let btree_hdr =
-        BTreeV2Header::parse_from_source(&StoredMetadata(source), btree_addr.get(), widths)?;
+    let btree_hdr = BTreeV2Header::parse_from_source(source, btree_addr, widths)?;
     if btree_hdr.tree_type != BTREE_V2_ATTRIBUTE_NAME {
         return Err(FormatError::InvalidBTreeNodeType(btree_hdr.tree_type));
     }
@@ -562,14 +540,14 @@ mod tests {
     use test_util::widths::Widths;
 
     use super::*;
-    use crate::address::AddressContext;
+    use crate::address::AddressMap;
     use crate::address::BaseAddress;
     use crate::address::BaseAddressExt;
     use crate::address::DecodedStoredAddress;
+    use crate::address::ImageFormat;
     use crate::data_read;
     use crate::fractal_heap::test_source::ObservedSource;
     use crate::message_flags::MessageFlags;
-    use crate::reader::OpenedSource;
     use crate::source;
     use crate::source::BytesSource;
     #[cfg(feature = "std")]
@@ -641,17 +619,15 @@ mod tests {
         let (mut image, info, widths) = shared_dense_record_fixture();
         let index = btree_v2::Header::new(tree_type, NAME_RECORD_SIZE, 0x300, 1).build(WIDTHS);
         image[0x200..0x200 + index.len()].copy_from_slice(&index);
-        let source = BytesSource::new(&image);
         let error = if streaming {
-            extract_dense_attributes_from_source(
-                &OpenedSource::for_test(
-                    &source,
-                    AddressContext::from_effective_base(BaseAddress::ZERO),
+            extract_dense_attributes(
+                PhysicalView::with_format(
+                    image.as_slice(),
+                    ImageFormat::new(widths, AddressMap::from_effective_base(BaseAddress::ZERO)),
                 ),
                 AccessMode::ReadOnly,
                 &info,
                 StoredAddress::ZERO,
-                widths,
                 None,
                 &mut |body, resolver| {
                     decode_attribute(body, AttributeContext::new(widths, resolver))
@@ -659,7 +635,7 @@ mod tests {
             )
             .unwrap_err()
         } else {
-            extract_dense_attributes(
+            extract_dense_attributes_from_bytes(
                 source::zero_base_bytes(&image),
                 AccessMode::ReadOnly,
                 &info,
@@ -692,14 +668,13 @@ mod tests {
         } else {
             FormatError::UnsupportedSohmReference
         };
-        let addresses = AddressContext::from_effective_base(BaseAddress::new(base as u64));
+        let addresses = AddressMap::from_effective_base(BaseAddress::new(base as u64));
         let error = if streaming {
-            extract_dense_attributes_from_source(
-                &OpenedSource::for_test(&BytesSource::new(&physical), addresses),
+            extract_dense_attributes(
+                PhysicalView::with_format(physical.as_slice(), ImageFormat::new(widths, addresses)),
                 AccessMode::ReadOnly,
                 &info,
                 StoredAddress::new(0),
-                widths,
                 table.as_ref(),
                 &mut |body, resolver| {
                     decode_attribute(body, AttributeContext::new(widths, resolver))
@@ -707,7 +682,7 @@ mod tests {
             )
             .unwrap_err()
         } else {
-            extract_dense_attributes(
+            extract_dense_attributes_from_bytes(
                 PhysicalBytes::for_test(&physical, addresses)
                     .stored()
                     .unwrap(),
@@ -730,10 +705,10 @@ mod tests {
         let mut physical = vec![0; base];
         physical.extend_from_slice(&image);
         let source = CountingSource::new(physical);
-        let addresses = AddressContext::from_effective_base(BaseAddress::new(base as u64));
+        let addresses = AddressMap::from_effective_base(BaseAddress::new(base as u64));
         let mut selected = Vec::new();
         visit_dense_attribute_messages_from_source(
-            &PhysicalSource::for_test(&source, addresses).stored(),
+            &StoredView::for_test(&source, addresses),
             AccessMode::ReadWrite,
             &info,
             StoredAddress::new(0),
@@ -774,8 +749,8 @@ mod tests {
         allocating.origin = 37;
         let source: &dyn Source = if owned { &allocating } else { &borrowed };
         let cached = MetadataCachingSource::new(source, MetadataCacheConfig::new(4096));
-        let addresses = AddressContext::from_effective_base(BaseAddress::new(base as u64));
-        let stored = PhysicalSource::for_test(&cached, addresses).stored();
+        let addresses = AddressMap::from_effective_base(BaseAddress::new(base as u64));
+        let stored = StoredView::for_test(&cached, addresses);
         let table = attribute_shared_table(Some(StoredAddress::new(0)));
         let mut observed = Vec::new();
         let mut visit = || {
@@ -851,11 +826,11 @@ mod tests {
         }
         let mut physical = vec![0; base];
         physical.extend_from_slice(&image);
-        let addresses = AddressContext::from_effective_base(BaseAddress::new(base as u64));
+        let addresses = AddressMap::from_effective_base(BaseAddress::new(base as u64));
         let source = BytesSource::new(&physical);
         assert_eq!(
             visit_dense_attribute_messages_from_source(
-                &PhysicalSource::for_test(&source, addresses).stored(),
+                &StoredView::for_test(&source, addresses),
                 AccessMode::ReadOnly,
                 &info,
                 StoredAddress::new(0),
@@ -868,7 +843,7 @@ mod tests {
             expected
         );
         assert_eq!(
-            extract_dense_attributes(
+            extract_dense_attributes_from_bytes(
                 PhysicalBytes::for_test(&physical, addresses)
                     .stored()
                     .unwrap(),
@@ -937,15 +912,14 @@ mod tests {
             }),
         };
         let read = if streaming {
-            extract_dense_attributes_from_source(
-                &OpenedSource::for_test(
-                    &BytesSource::new(&image),
-                    AddressContext::from_effective_base(BaseAddress::ZERO),
+            extract_dense_attributes(
+                PhysicalView::with_format(
+                    image.as_slice(),
+                    ImageFormat::new(widths, AddressMap::from_effective_base(BaseAddress::ZERO)),
                 ),
                 AccessMode::ReadOnly,
                 &info,
                 StoredAddress::ZERO,
-                widths,
                 None,
                 &mut |body, resolver| {
                     decode_attribute(body, AttributeContext::new(widths, resolver))
@@ -953,7 +927,7 @@ mod tests {
             )
             .map(|attrs| attrs.into_iter().map(|attr| attr.message).collect())
         } else {
-            extract_dense_attributes(
+            extract_dense_attributes_from_bytes(
                 source::zero_base_bytes(&image),
                 AccessMode::ReadOnly,
                 &info,
@@ -1052,10 +1026,10 @@ mod tests {
 
         let mut physical = vec![0; base];
         physical.extend_from_slice(&file);
-        let addresses = AddressContext::from_effective_base(BaseAddress::new(base as u64));
+        let addresses = AddressMap::from_effective_base(BaseAddress::new(base as u64));
         let source = BytesSource::new(physical);
         let extents = collect_dense_attribute_index_storage_extents(
-            &PhysicalSource::for_test(&source, addresses).stored(),
+            &StoredView::for_test(&source, addresses),
             &info,
             FormatWidths::from_sizes(8, 8).unwrap(),
         )
@@ -1132,8 +1106,8 @@ mod tests {
         let root = ObjectHeader::parse(
             bytes,
             AccessMode::ReadOnly,
-            AddressContext::from_effective_base(superblock.base_address)
-                .resolve(superblock.root_group_address)
+            AddressMap::from_effective_base(superblock.base_address)
+                .to_physical(superblock.root_group_address)
                 .unwrap()
                 .get()
                 .to_usize()
@@ -1159,21 +1133,20 @@ mod tests {
             FractalHeapHeader::parse_at(&bytes, fh_addr.get().to_usize().unwrap(), widths).unwrap();
         assert_eq!(heap.huge_objects_count, COUNT as u64);
         let source = ObservedSource::new(&bytes);
-        let streamed = extract_dense_attributes_from_source(
-            &OpenedSource::for_test(
+        let streamed = extract_dense_attributes(
+            PhysicalView::for_test(
                 &source,
-                AddressContext::from_effective_base(BaseAddress::ZERO),
+                ImageFormat::new(widths, AddressMap::from_effective_base(BaseAddress::ZERO)),
             ),
             AccessMode::ReadOnly,
             &info,
             fh_addr,
-            widths,
             None,
             &mut |body, resolver| decode_attribute(body, AttributeContext::new(widths, resolver)),
         )
         .unwrap();
         let walk_resident = || {
-            extract_dense_attributes(
+            extract_dense_attributes_from_bytes(
                 source::zero_base_bytes(&bytes),
                 AccessMode::ReadOnly,
                 &info,
@@ -1219,7 +1192,7 @@ mod tests {
         let header = heap.serialize(widths.offsets, widths.lengths).unwrap();
         bytes[at..at + header.len()].copy_from_slice(&header);
 
-        let buffered = extract_dense_attributes(
+        let buffered = extract_dense_attributes_from_bytes(
             source::zero_base_bytes(&bytes),
             AccessMode::ReadOnly,
             &info,
@@ -1229,15 +1202,14 @@ mod tests {
         )
         .unwrap();
         let source = ObservedSource::new(&bytes);
-        let streamed = extract_dense_attributes_from_source(
-            &OpenedSource::for_test(
+        let streamed = extract_dense_attributes(
+            PhysicalView::for_test(
                 &source,
-                AddressContext::from_effective_base(BaseAddress::ZERO),
+                ImageFormat::new(widths, AddressMap::from_effective_base(BaseAddress::ZERO)),
             ),
             AccessMode::ReadOnly,
             &info,
             fh_addr,
-            widths,
             None,
             &mut |body, resolver| decode_attribute(body, AttributeContext::new(widths, resolver)),
         )

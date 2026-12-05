@@ -80,7 +80,7 @@ pub(crate) fn storage_snapshot(
     metadata.retain(|range| !managers.contains(range));
 
     let mut fixture = FixtureStorage {
-        source: PhysicalBytes::for_test(bytes, file.addresses())
+        source: PhysicalBytes::for_test(bytes, file.address_map())
             .stored()
             .unwrap(),
         image: &image,

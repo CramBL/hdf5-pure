@@ -44,7 +44,7 @@ use crate::PersistedFreeSpacePolicy;
 use crate::PhysicalAddress;
 use crate::UserblockSize;
 use crate::access_mode::AccessMode;
-use crate::address::AddressContext;
+use crate::address::AddressMap;
 use crate::address::BaseAddress;
 use crate::address::BaseAddressExt;
 use crate::address::StoredAddress;
@@ -82,7 +82,8 @@ use crate::object_path::ObjectPath;
 use crate::object_path::ObjectPathBuf;
 use crate::source::BytesSource;
 use crate::source::MetadataCacheConfig;
-use crate::source::PhysicalSource;
+use crate::source::PhysicalView;
+use crate::source::StoredView;
 use crate::type_builders::AttrValue;
 use crate::width::FormatWidths;
 use crate::width::LengthWidth;
@@ -120,7 +121,7 @@ fn strict_persisted_recovery_retains_complete_metadata_allocations() {
     let mut expected: Vec<_> = edit::object_header::read_oh_chunks(
         &BytesSource::new(&bytes),
         PhysicalAddress::new(extension),
-        AddressContext::from_effective_base(BaseAddress::ZERO),
+        AddressMap::from_effective_base(BaseAddress::ZERO),
         crate::file_writer::WIDTHS,
     )
     .unwrap()
@@ -153,7 +154,7 @@ fn strict_persisted_recovery_retains_complete_metadata_allocations() {
         .into_iter()
         .map(|range| {
             (
-                engine.addresses().relative(range.start()).unwrap(),
+                engine.address_map().to_stored(range.start()).unwrap(),
                 range.length(),
             )
         })
@@ -233,7 +234,7 @@ fn reusable_space_stats_check_aggregate_byte_sums() {
     let mut aggregation = AggregateSpace::new(session.end_of_allocation().unwrap());
     aggregation
         .reserve(
-            session.context.addresses(),
+            session.context.address_map(),
             &mut session.space,
             NonZeroByteLength::new(1).unwrap(),
             AllocationClass::Raw,
@@ -289,7 +290,14 @@ fn array_store_allocations_reuse_partial_pages_of_the_requested_class(
     };
     let extent = selected
         .iter()
-        .find(|extent| engine.addresses().resolve(extent.start()).unwrap().get() == at)
+        .find(|extent| {
+            engine
+                .address_map()
+                .to_physical(extent.start())
+                .unwrap()
+                .get()
+                == at
+        })
         .unwrap();
     assert!(extent.len() >= ByteLength::new(8));
     let expected: Vec<_> = selected
@@ -544,7 +552,7 @@ fn reclamation_retains_storage_after_heap_validation_fails(
             !reusable_overlaps(
                 &session,
                 FileRange::new(
-                    session.addresses().resolve(extent.start()).unwrap(),
+                    session.address_map().to_physical(extent.start()).unwrap(),
                     extent.len().get()
                 )
                 .unwrap()
@@ -700,11 +708,10 @@ fn deleting_a_filtered_heap_with_huge_objects_reclaims_its_encoded_allocations(
     assert!(encoded_node.len() <= tree.node_size as usize);
     bytes[node_at..node_at + encoded_node.len()].copy_from_slice(&encoded_node);
     let heap = crate::fractal_heap_storage::collect_fractal_heap_storage_from_source(
-        &PhysicalSource::for_test(
+        &StoredView::for_test(
             &BytesSource::new(&bytes),
-            AddressContext::from_effective_base(BaseAddress::new(userblock)),
-        )
-        .stored(),
+            AddressMap::from_effective_base(BaseAddress::new(userblock)),
+        ),
         StoredAddress::new(heap_address - userblock),
         widths,
     )
@@ -735,7 +742,7 @@ fn deleting_a_filtered_heap_with_huge_objects_reclaims_its_encoded_allocations(
             reusable_covers(
                 &session,
                 FileRange::new(
-                    session.addresses().resolve(extent.start()).unwrap(),
+                    session.address_map().to_physical(extent.start()).unwrap(),
                     extent.len().get()
                 )
                 .unwrap()
@@ -788,11 +795,10 @@ fn deleting_a_compact_group_with_symbolic_links_reclaims_its_hard_linked_subtree
 
     let mut session = WriteEngine::open_with_locking(&path, FileLocking::Enabled).unwrap();
     let header_spans = |object_path: &str| {
-        let addr = crate::group::v2::resolve_path_any_from_source(
-            &session.opened_source(),
+        let addr = crate::group::v2::resolve_path_any(
+            PhysicalView::new(&session.opened_source()),
             AccessMode::ReadWrite,
             session.superblock(),
-            session.widths(),
             &ObjectPathBuf::parse(object_path).as_path(),
         )
         .unwrap();
@@ -1453,8 +1459,8 @@ fn a_reuse_only_tail_rewrite_that_cannot_place_itself_writes_nothing() {
     );
     let root = s
         .context
-        .addresses()
-        .resolve(s.context.superblock().root_group_address)
+        .address_map()
+        .to_physical(s.context.superblock().root_group_address)
         .unwrap();
     let len_before = s.image.len();
     let ext_before = s.context.superblock().superblock_extension_address;
@@ -2089,11 +2095,10 @@ fn inplace_appends_keep_new_index_allocations_in_metadata_pages() {
 
     let mut engine = WriteEngine::open_with_locking(&p, FileLocking::Enabled).unwrap();
     let before = engine.image().len();
-    let addr = crate::group::v2::resolve_path_any_from_source(
-        &engine.opened_source(),
+    let addr = crate::group::v2::resolve_path_any(
+        PhysicalView::new(&engine.opened_source()),
         AccessMode::ReadWrite,
         engine.superblock(),
-        engine.widths(),
         &ObjectPath::parse("d"),
     )
     .unwrap();
@@ -2177,7 +2182,11 @@ fn inplace_appends_keep_new_index_allocations_in_metadata_pages() {
             assert_eq!(class, FreeClass::Page(PageType::Raw));
         }
         for free in engine.space.reusable_sections() {
-            let start = engine.addresses().resolve(free.start()).unwrap().get();
+            let start = engine
+                .address_map()
+                .to_physical(free.start())
+                .unwrap()
+                .get();
             assert!(
                 allocation.end().get() <= start
                     || start + free.len().get() <= allocation.start().get()
@@ -2430,11 +2439,10 @@ struct DenseAttributeOwner {
 }
 
 fn dense_attribute_owner(session: &WriteEngine, object: &ObjectPathBuf) -> DenseAttributeOwner {
-    let addr = crate::group::v2::resolve_path_any_from_source(
-        &session.opened_source(),
+    let addr = crate::group::v2::resolve_path_any(
+        PhysicalView::new(&session.opened_source()),
         AccessMode::ReadWrite,
         session.superblock(),
-        session.widths(),
         &object.as_path(),
     )
     .unwrap();
@@ -2454,7 +2462,7 @@ fn header_region(session: &WriteEngine, addr: u64) -> OhRegion {
     WriteEngine::gather_oh_messages(
         &session.image(),
         PhysicalAddress::new(addr),
-        session.addresses(),
+        session.address_map(),
         crate::file_writer::WIDTHS,
     )
     .unwrap()
@@ -2466,8 +2474,8 @@ fn attribute_heap_address(session: &WriteEngine, addr: u64) -> u64 {
         .expect("a dense object has Attribute Info")
         .2;
     session
-        .addresses()
-        .resolve(
+        .address_map()
+        .to_physical(
             info.fractal_heap_address()
                 .expect("the heap address is defined"),
         )
@@ -2493,7 +2501,7 @@ fn reusable_overlaps(session: &WriteEngine, range: FileRange) -> bool {
 
 fn stored_range(session: &WriteEngine, range: FileRange) -> AddressRange<StoredAddress> {
     AddressRange::new(
-        session.addresses().relative(range.start()).unwrap(),
+        session.address_map().to_stored(range.start()).unwrap(),
         range.length(),
     )
     .unwrap()
@@ -2572,7 +2580,7 @@ fn write_rejected_heap_owner(
         } = dense_attribute_owner(&session, object);
         let heap_address = attribute_heap_address(&session, addr);
         let heap = crate::fractal_heap_storage::collect_fractal_heap_storage_from_source(
-            &PhysicalSource::new(&session.opened_source()).stored(),
+            &PhysicalView::new(&session.opened_source()).stored(),
             StoredAddress::new(heap_address),
             crate::file_writer::WIDTHS,
         )
@@ -2625,11 +2633,10 @@ fn write_rejected_heap_owner(
         }
     };
     let err = crate::fractal_heap_storage::collect_fractal_heap_storage_from_source(
-        &PhysicalSource::for_test(
+        &StoredView::for_test(
             &BytesSource::new(bytes.as_slice()),
-            AddressContext::from_effective_base(BaseAddress::ZERO),
-        )
-        .stored(),
+            AddressMap::from_effective_base(BaseAddress::ZERO),
+        ),
         StoredAddress::new(heap_address),
         crate::file_writer::WIDTHS,
     )
@@ -2644,7 +2651,7 @@ fn write_rejected_heap_owner(
             heap.allocations().iter().all(|(extent, _)| {
                 (extent.start(), extent.len().get())
                     != (
-                        session.addresses().relative(range.start()).unwrap(),
+                        session.address_map().to_stored(range.start()).unwrap(),
                         range.length(),
                     )
             })

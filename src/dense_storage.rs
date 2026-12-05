@@ -3,6 +3,7 @@
 #[cfg(not(feature = "std"))]
 use alloc::vec::Vec;
 
+use hdf5_pure_core::__private::ReadAt;
 use hdf5_pure_space::__private::Extent;
 
 use crate::address::StoredAddress;
@@ -10,8 +11,6 @@ use crate::address::StoredAddress;
 use crate::address::StoredAddressExt;
 use crate::btree::v2::{self as btree_v2, BTreeV2Header};
 use crate::error::FormatError;
-use crate::source::StoredMetadata;
-use crate::source::StoredRead;
 use crate::width::FormatWidths;
 #[cfg(test)]
 use crate::width::{LengthWidth, OffsetWidth};
@@ -35,7 +34,7 @@ impl DenseIndex {
 
 /// Returns disjoint index allocations in stored-address order.
 ///
-/// Reads each index through [`StoredRead::read_metadata`] and checks its client type.
+/// Reads each index through [`ReadAt::read_metadata`] and checks its client type.
 /// Rejects allocations that contain `heap_header`.
 ///
 /// # Errors
@@ -44,7 +43,7 @@ impl DenseIndex {
 /// [`FormatError::InvalidBTreeV2Signature`] if allocations overlap or contain `heap_header`.
 /// Returns errors from metadata reads, allocation bounds, or B-tree parsing.
 pub(crate) fn collect_dense_index_storage_extents_from_source(
-    source: &(impl StoredRead + ?Sized),
+    source: &(impl ReadAt<StoredAddress> + ?Sized),
     heap_header: StoredAddress,
     indexes: impl IntoIterator<Item = DenseIndex>,
     widths: FormatWidths,
@@ -54,8 +53,7 @@ pub(crate) fn collect_dense_index_storage_extents_from_source(
             address,
             expected_tree_type,
         } = index;
-        let header =
-            BTreeV2Header::parse_from_source(&StoredMetadata(source), address.get(), widths)?;
+        let header = BTreeV2Header::parse_from_source(source, address, widths)?;
         if header.tree_type != expected_tree_type {
             return Err(FormatError::InvalidBTreeNodeType(header.tree_type));
         }

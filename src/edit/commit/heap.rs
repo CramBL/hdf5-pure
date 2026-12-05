@@ -47,8 +47,8 @@ fn published_batch<'plan>(
     for (completed, plan) in plans.into_iter().enumerate() {
         let result = match engine.context.allocations.before_reference() {
             Ok(()) => {
-                if plan.range().end().get() > end {
-                    Err(crate::source::unexpected_eof(plan.range(), end).into())
+                if let Err(error) = plan.range().require_within(end) {
+                    Err(error.into())
                 } else {
                     JournalScope::run_issued(engine, |journal| apply(journal, plan))
                 }
@@ -114,9 +114,7 @@ pub(in crate::edit) enum HeapMutationState {
 
 fn apply(journal: &mut JournalScope<'_>, plan: &GlobalHeapCompaction) -> Result<(), Error> {
     let parent = plan.range();
-    if parent.end().get() > journal.length() {
-        return Err(crate::source::unexpected_eof(parent, journal.length()).into());
-    }
+    parent.require_within(journal.length())?;
     let Some(free) = plan.free_space() else {
         return Ok(());
     };

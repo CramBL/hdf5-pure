@@ -28,7 +28,7 @@ use crate::filters::FilterScratch;
 use crate::object_graph::ObjectId;
 use crate::prepared_chunk::ChunkEncoding;
 use crate::prepared_chunk::PreparedChunk;
-use crate::source::PhysicalSource;
+use crate::source::PhysicalView;
 use crate::width::FormatWidths;
 
 use super::ConfirmedChunk;
@@ -180,7 +180,7 @@ impl SingleIndex {
         let mut scratch = FilterScratch::new();
         let mut logical = match self.record.filter(|_| current_dim > 0) {
             Some(record) => self.chunk(record).read_live_elements(
-                &PhysicalSource::new(&file.opened_source()).stored(),
+                &PhysicalView::with_format(file, file.format()).stored(),
                 &mut scratch,
                 flags,
                 pipeline,
@@ -246,7 +246,7 @@ impl SingleIndex {
         Ok(SingleAppend {
             widths,
             reference: self.reference.field,
-            base: file.addresses().effective_base(),
+            base: file.address_map().effective_base(),
             current_dim,
             bytes: self.bytes,
             dimension,
@@ -284,7 +284,7 @@ impl SingleIndex {
                 "append field widths changed after planning",
             ));
         }
-        if reference != self.reference.field || base != file.addresses().effective_base() {
+        if reference != self.reference.field || base != file.address_map().effective_base() {
             return Err(Error::AppendUnsupported(
                 "append plan refers to a different chunk index",
             ));
@@ -371,7 +371,7 @@ impl SingleIndex {
         metadata::require_range(file, self.reference.chunk)?;
         metadata::require_range(file, self.geometry.dimension.chunk)?;
         let mut bytes = self.bytes;
-        file.read_at(self.reference.field.start().get(), bytes.as_mut_slice()?)?;
+        file.read_into(self.reference.field.start(), bytes.as_mut_slice()?)?;
         if bytes != self.bytes {
             return Err(Error::AppendUnsupported(
                 "chunk reference changed after append planning",
@@ -386,10 +386,7 @@ impl SingleIndex {
         )?;
         let mut actual = [0; 8];
         let length = usize::from(self.geometry.widths.lengths.get());
-        file.read_at(
-            self.geometry.dimension.field.start().get(),
-            &mut actual[..length],
-        )?;
+        file.read_into(self.geometry.dimension.field.start(), &mut actual[..length])?;
         if actual != expected {
             return Err(Error::AppendUnsupported(
                 "dataspace extent changed after append planning",
@@ -407,7 +404,7 @@ impl SingleIndex {
     /// Returns [`Error::AppendUnsupported`] if the range overlaps either metadata chunk.
     /// Propagates address-conversion and range errors.
     fn capture(&self, file: &impl Store, record: ChunkRecord) -> Result<ChunkAllocation, Error> {
-        let allocation = ChunkAllocation::capture(file.addresses(), &self.chunk(record))?;
+        let allocation = ChunkAllocation::capture(file.address_map(), &self.chunk(record))?;
         metadata::require_range(file, allocation.range())?;
         if allocation.range().overlaps(self.reference.chunk)
             || allocation.range().overlaps(self.geometry.dimension.chunk)

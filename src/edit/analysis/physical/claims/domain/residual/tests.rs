@@ -1,8 +1,7 @@
 use core::cell::Cell;
 
-use hdf5_pure_core::__private::{FileRange, FileRegion};
+use hdf5_pure_core::__private::{FileRange, FileRegion, ReadAt};
 use hdf5_pure_core::PhysicalAddress;
-use hdf5_pure_format::__private::MetadataSource;
 
 use super::{MAX_METADATA_BYTES, ResidualSource};
 use crate::error::FormatError;
@@ -16,10 +15,23 @@ fn residual_group_metadata_preserves_physical_bounds_and_read_budget() {
         region: FileRegion::new(range, &[1, 2, 3, 4]).unwrap(),
         remaining: &budget,
     };
-    assert_eq!(source.read_metadata(start.get() + 1, 2).unwrap(), [2, 3]);
-    assert_eq!(source.read_metadata_at(start.get() + 3, 1).unwrap(), [4]);
+    assert_eq!(
+        source
+            .read_metadata(PhysicalAddress::new(start.get() + 1), 2)
+            .unwrap()
+            .as_ref(),
+        [2, 3]
+    );
+    assert_eq!(
+        source
+            .read_metadata_bytes(PhysicalAddress::new(start.get() + 3), 1)
+            .unwrap(),
+        [4]
+    );
     assert_eq!(budget.get(), MAX_METADATA_BYTES - 3);
-    let error = source.read_metadata(start.get() - 1, 1).unwrap_err();
+    let error = source
+        .read_metadata(PhysicalAddress::new(start.get() - 1), 1)
+        .unwrap_err();
     assert_eq!(
         error,
         FormatError::InsufficientRegion {
@@ -30,7 +42,7 @@ fn residual_group_metadata_preserves_physical_bounds_and_read_budget() {
         }
     );
     budget.set(2);
-    let error = source.read_metadata(start.get(), 4).unwrap_err();
+    let error = source.read_metadata(start, 4).unwrap_err();
     assert_eq!(
         error,
         FormatError::ResourceLimit {
@@ -50,11 +62,14 @@ fn residual_group_metadata_accepts_the_remaining_budget_before_rejecting_another
         remaining: &budget,
     };
     for _ in 0..MAX_METADATA_BYTES / 4 {
-        assert_eq!(source.read_metadata(start.get(), 4).unwrap(), [1, 2, 3, 4]);
+        assert_eq!(
+            source.read_metadata(start, 4).unwrap().as_ref(),
+            [1, 2, 3, 4]
+        );
     }
     assert_eq!(budget.get(), 0);
     assert_eq!(
-        source.read_metadata(start.get(), 1).unwrap_err(),
+        source.read_metadata(start, 1).unwrap_err(),
         FormatError::ResourceLimit {
             limit: u64::try_from(MAX_METADATA_BYTES).unwrap(),
             required: u64::try_from(MAX_METADATA_BYTES + 1).unwrap(),

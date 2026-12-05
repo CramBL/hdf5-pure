@@ -13,6 +13,7 @@ use crate::SuperblockVersion;
 use crate::address::BaseAddress;
 use crate::address::BaseAddressExt;
 use crate::source::ReadSeekSource;
+use crate::source::SourceReader;
 use crate::superblock;
 use crate::width::FormatWidths;
 
@@ -38,7 +39,7 @@ fn native_legacy_superblock_framing_preserves_independent_widths(
     native.close().unwrap();
     let bytes = fs::read(&path).unwrap();
     let source = ReadSeekSource::new(fs::File::open(&path).unwrap()).unwrap();
-    let (located, range) = superblock::read_with_range(&source).unwrap();
+    let (located, range) = superblock::read_with_range(&SourceReader::new(&source)).unwrap();
     assert_eq!(located.address, PhysicalAddress::new(base));
     assert_eq!(located.superblock.version(), SuperblockVersion::Zero);
     assert_eq!(located.superblock.base_address, BaseAddress::new(base));

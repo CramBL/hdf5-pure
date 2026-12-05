@@ -1,8 +1,8 @@
-//! Original backend reads paired with the opened image's effective address context.
+//! Original backend reads paired with the opened image's format and address map.
 
 use hdf5_pure_core::MetadataBytes;
 
-use crate::address::AddressContext;
+use crate::address::ImageFormat;
 use crate::edit::WriteEngine;
 use crate::error::FormatError;
 use crate::image::FileImage;
@@ -10,18 +10,18 @@ use crate::source::{BytesSource, MetadataCacheStats, OriginalSource, Source};
 
 use super::{Backend, FileInner};
 
-/// A borrowed original backend and the effective address context of its owning image.
+/// A borrowed original backend paired with the format and address map of its owning image.
 ///
 /// Reader dispatch and the write engine construct this value from the backend they own.
 /// Reads preserve the backend's metadata ownership, physical ranges, and cache behavior.
 #[derive(Clone, Copy)]
 pub(crate) struct OpenedSource<'a> {
     backing: Backing<'a>,
-    addresses: AddressContext,
+    format: ImageFormat,
 }
 
 impl<'a> OpenedSource<'a> {
-    /// Calls `f` with the file's original backend and effective address context.
+    /// Calls `f` with the file's original backend and image format.
     ///
     /// For an editable backend, holds the engine lock during the callback. The callback uses
     /// the supplied source for accesses to this backend.
@@ -29,11 +29,11 @@ impl<'a> OpenedSource<'a> {
         match &file.backend {
             Backend::InMemory(bytes) => f(&OpenedSource {
                 backing: Backing::Bytes(BytesSource::new(bytes)),
-                addresses: file.addresses(),
+                format: ImageFormat::new(file.widths, file.address_map()),
             }),
             Backend::Streaming(source) => f(&OpenedSource {
                 backing: Backing::Source(source.as_ref()),
-                addresses: file.addresses(),
+                format: ImageFormat::new(file.widths, file.address_map()),
             }),
             Backend::Edit(engine) => {
                 let engine = engine
@@ -44,20 +44,20 @@ impl<'a> OpenedSource<'a> {
         }
     }
 
-    /// Borrows the write engine's image with its effective address context.
+    /// Borrows the write engine's image with its format widths and effective address map.
     pub(crate) fn from_engine(engine: &'a WriteEngine) -> Self {
         Self {
             backing: Backing::Image(engine.file_image()),
-            addresses: engine.addresses(),
+            format: ImageFormat::new(engine.widths(), engine.address_map()),
         }
     }
 
-    /// Associates a test backend with the supplied effective address context.
+    /// Associates a test backend with the supplied image format.
     #[cfg(test)]
-    pub(crate) fn for_test(source: &'a dyn Source, addresses: AddressContext) -> Self {
+    pub(crate) fn for_test(source: &'a dyn Source, format: ImageFormat) -> Self {
         Self {
             backing: Backing::Source(source),
-            addresses,
+            format,
         }
     }
 
@@ -71,8 +71,8 @@ impl<'a> OpenedSource<'a> {
 }
 
 impl OriginalSource for OpenedSource<'_> {
-    fn addresses(&self) -> AddressContext {
-        self.addresses
+    fn format(&self) -> ImageFormat {
+        self.format
     }
 
     fn resident_bytes(&self) -> Option<&[u8]> {
@@ -120,6 +120,7 @@ enum Backing<'a> {
 
 #[cfg(test)]
 mod tests {
+    use hdf5_pure_core::__private::ReadAt;
     use hdf5_pure_core::AddressRange;
     use hdf5_pure_format::__private::HDF5_SIGNATURE;
     use rstest::rstest;
@@ -131,7 +132,7 @@ mod tests {
     use crate::reader::{File, FileAccessProperties};
     #[cfg(all(feature = "std", any(target_arch = "x86_64", target_arch = "aarch64")))]
     use crate::source::{BytesSource, MetadataCacheConfig};
-    use crate::source::{PhysicalSource, RangeReader};
+    use crate::source::{PhysicalView, RangeReader};
     use crate::{FileBuilder, MemoryStrategy, UserblockSize};
 
     #[rstest]
@@ -245,7 +246,7 @@ mod tests {
         file.with_opened_source(|source| {
             let ((stored, resident), construction) =
                 test_util::allocation::measure(&construction_region, || {
-                    let physical = PhysicalSource::new(source);
+                    let physical = PhysicalView::new(source);
                     let resident = physical.resident().map(|resident| resident.stored());
                     (physical.stored(), resident)
                 });
@@ -305,8 +306,11 @@ mod tests {
         expected: &[u8],
         resident: bool,
     ) {
-        assert_eq!(source.addresses().effective_base().get(), signature as u64);
-        let physical = PhysicalSource::new(source);
+        assert_eq!(
+            source.address_map().effective_base().get(),
+            signature as u64
+        );
+        let physical = PhysicalView::new(source);
         let bytes = physical.resident();
         assert_eq!(bytes.is_some(), resident);
         let stored = physical.stored();

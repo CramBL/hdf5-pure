@@ -1,7 +1,8 @@
 use alloc::vec::Vec;
 use core::cell::RefCell;
 
-use hdf5_pure_core::PhysicalAddress;
+use hdf5_pure_core::__private::ReadAt;
+use hdf5_pure_core::{MetadataBytes, PhysicalAddress};
 use rstest::rstest;
 use test_util::image::Image;
 use test_util::object_header::v1;
@@ -15,7 +16,6 @@ use crate::address::BaseAddressExt;
 use crate::convert::Narrow;
 use crate::error::FormatError;
 use crate::message_type::MessageType;
-use crate::metadata_source::MetadataSource;
 use crate::object_header::BorrowedBody;
 use crate::object_header::ObjectHeaderVersion;
 use crate::object_header::{MessageFilter, ObjectHeader};
@@ -678,28 +678,23 @@ impl<'a> CountedSource<'a> {
     }
 }
 
-impl MetadataSource for CountedSource<'_> {
-    type Bytes<'a>
-        = &'a [u8]
-    where
-        Self: 'a;
-
-    fn read_metadata(&self, offset: u64, len: usize) -> Result<Self::Bytes<'_>, FormatError> {
-        self.reads.borrow_mut().push((offset, len));
-        self.data.read_metadata(offset, len)
-    }
-
+impl ReadAt<PhysicalAddress> for CountedSource<'_> {
     fn len(&self) -> u64 {
         self.data.len().to_u64()
     }
 
-    fn read_at(&self, offset: u64, buf: &mut [u8]) -> Result<(), FormatError> {
-        buf.copy_from_slice(self.read_metadata(offset, buf.len())?);
+    fn read_into(&self, address: PhysicalAddress, buf: &mut [u8]) -> Result<(), FormatError> {
+        buf.copy_from_slice(&self.read_metadata(address, buf.len())?);
         Ok(())
     }
 
-    fn read_metadata_at(&self, offset: u64, len: usize) -> Result<Vec<u8>, FormatError> {
-        Ok(self.read_metadata(offset, len)?.to_vec())
+    fn read_metadata(
+        &self,
+        address: PhysicalAddress,
+        len: usize,
+    ) -> Result<MetadataBytes<'_>, FormatError> {
+        self.reads.borrow_mut().push((address.get(), len));
+        self.data.read_metadata(address, len)
     }
 }
 

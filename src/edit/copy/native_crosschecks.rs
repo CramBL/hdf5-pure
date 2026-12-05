@@ -11,7 +11,7 @@ use test_util_hdf5::object_copy::{self, ReferenceSite};
 use test_util_hdf5::{attr, dataset, file};
 
 use crate::access_mode::AccessMode;
-use crate::address::AddressContext;
+use crate::address::{AddressMap, ImageFormat};
 use crate::attribute_info::AttributeInfoMessage;
 use crate::error::{Error, FormatError};
 use crate::group::v2 as group_v2;
@@ -20,7 +20,7 @@ use crate::object_graph::ObjectId;
 use crate::object_path::ObjectPathBuf;
 use crate::reader::OpenedSource;
 use crate::reference_patch;
-use crate::source::{BytesSource, Source};
+use crate::source::{BytesSource, PhysicalView, Source, SourceReader};
 use crate::superblock;
 use crate::width::{FormatWidths, LengthWidth, OffsetWidth};
 use crate::{
@@ -219,13 +219,12 @@ fn assert_copy_geometry(path: &Path, group: &str, widths: FormatWidths, fixture:
 
     let bytes = fs::read(path).unwrap();
     let source = BytesSource::new(&bytes);
-    let located = superblock::read(&source).unwrap();
-    let addresses = AddressContext::from_effective_base(located.superblock.base_address);
-    let address = group_v2::resolve_path_any_from_source(
-        &OpenedSource::for_test(&source, addresses),
+    let located = superblock::read(bytes.as_slice()).unwrap();
+    let addresses = AddressMap::from_effective_base(located.superblock.base_address);
+    let address = group_v2::resolve_path_any(
+        PhysicalView::with_format(bytes.as_slice(), ImageFormat::new(widths, addresses)),
         AccessMode::ReadOnly,
         &located.superblock,
-        widths,
         &ObjectPathBuf::parse(group).as_path(),
     )
     .unwrap();
@@ -494,15 +493,15 @@ fn screen_native_legacy_reference(widths: FormatWidths, site: ReferenceSite) {
     object_copy::assert_legacy_reference(&path, site, 7);
     let bytes = std::fs::read(&path).unwrap();
     let source = BytesSource::new(bytes.as_slice());
-    let located = superblock::read(&source).unwrap();
+    let located = superblock::read(bytes.as_slice()).unwrap();
     assert_eq!(located.superblock.offset_size.get(), widths.offsets.get());
     assert_eq!(located.superblock.length_size.get(), widths.lengths.get());
-    let addresses = AddressContext::from_effective_base(located.superblock.base_address);
-    let opened = OpenedSource::for_test(&source, addresses);
+    let addresses = AddressMap::from_effective_base(located.superblock.base_address);
+    let opened = OpenedSource::for_test(&source, ImageFormat::new(widths, addresses));
     let root = WriteEngine::gather_oh_messages(
         &source,
         addresses
-            .resolve(located.superblock.root_group_address)
+            .to_physical(located.superblock.root_group_address)
             .unwrap(),
         addresses,
         widths,
@@ -530,7 +529,7 @@ fn screen_native_legacy_reference(widths: FormatWidths, site: ReferenceSite) {
             AccessMode::ReadOnly,
             ObjectId::new(
                 addresses
-                    .resolve(located.superblock.root_group_address)
+                    .to_physical(located.superblock.root_group_address)
                     .unwrap(),
             ),
             false,
@@ -552,7 +551,7 @@ fn screen_native_legacy_reference(widths: FormatWidths, site: ReferenceSite) {
             AccessMode::ReadOnly,
             ObjectId::new(
                 addresses
-                    .resolve(located.superblock.root_group_address)
+                    .to_physical(located.superblock.root_group_address)
                     .unwrap(),
             ),
             false,
@@ -699,14 +698,13 @@ fn reference_inspection_skips_dataset_values(
     create_source(&path, widths, fixture);
     let bytes = std::fs::read(&path).unwrap();
     let source = BytesSource::new(bytes.as_slice());
-    let located = superblock::read(&source).unwrap();
-    let addresses = AddressContext::from_effective_base(located.superblock.base_address);
-    let opened = OpenedSource::for_test(&source, addresses);
-    let dataset = group_v2::resolve_path_any_from_source(
-        &opened,
+    let located = superblock::read(&SourceReader::new(&source)).unwrap();
+    let addresses = AddressMap::from_effective_base(located.superblock.base_address);
+    let opened = OpenedSource::for_test(&source, ImageFormat::new(widths, addresses));
+    let dataset = group_v2::resolve_path_any(
+        PhysicalView::new(&opened),
         AccessMode::ReadOnly,
         &located.superblock,
-        widths,
         &ObjectPathBuf::parse("tree/values").as_path(),
     )
     .unwrap();
@@ -725,13 +723,13 @@ fn reference_inspection_skips_dataset_values(
         panic!("the source must have contiguous values");
     };
     assert_eq!(data_size, 24);
-    let data_start = addresses.resolve(data_addr).unwrap().get();
+    let data_start = addresses.to_physical(data_addr).unwrap().get();
     let audit = ReadAudit {
         source,
         reads: RefCell::new(Vec::new()),
         failure: None,
     };
-    let opened = OpenedSource::for_test(&audit, addresses);
+    let opened = OpenedSource::for_test(&audit, ImageFormat::new(widths, addresses));
     let proof = if offsets == OffsetWidth::Eight {
         reference_patch::prove_free_of_references(&opened, &located.superblock, widths, 1000)
             .unwrap()
@@ -818,20 +816,20 @@ fn narrow_reference_inspection_preserves_source_failures(
     create_source(&path, widths, Fixture::Native);
     let bytes = std::fs::read(&path).unwrap();
     let source = BytesSource::new(bytes.as_slice());
-    let located = superblock::read(&source).unwrap();
-    let addresses = AddressContext::from_effective_base(located.superblock.base_address);
+    let located = superblock::read(bytes.as_slice()).unwrap();
+    let addresses = AddressMap::from_effective_base(located.superblock.base_address);
     let audit = ReadAudit {
         source,
         reads: RefCell::new(Vec::new()),
         failure: matches!(failure, InspectionFailure::Source).then(|| {
             addresses
-                .resolve(located.superblock.root_group_address)
+                .to_physical(located.superblock.root_group_address)
                 .unwrap()
                 .get()
         }),
     };
     let error = reference_patch::preflight_narrow_references(
-        &OpenedSource::for_test(&audit, addresses),
+        &OpenedSource::for_test(&audit, ImageFormat::new(widths, addresses)),
         &located.superblock,
         widths,
         1,

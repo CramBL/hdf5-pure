@@ -1,11 +1,10 @@
-use hdf5_pure_core::__private::FileRange;
+use hdf5_pure_core::__private::{FileRange, ReadAt};
 use hdf5_pure_core::PhysicalAddress;
 
 use super::{OBJECT_HEADER_PREFIX_MAX_LEN, ParsedObjectHeaderPrefix};
 use crate::codec::{DecodePrefix, Parsed};
 use crate::convert::Narrow;
 use crate::error::FormatError;
-use crate::metadata_source::MetadataSource;
 use crate::object_header::MessageFilter;
 use crate::object_header::ObjectHeader;
 use crate::object_header::ObjectHeaderChunk;
@@ -22,10 +21,10 @@ impl ObjectHeader {
     /// # Errors
     ///
     /// Returns framing, message-compatibility, address-conversion, and source-read errors.
-    pub(in crate::object_header) fn parse_v2_from_source<S: MetadataSource + ?Sized>(
+    pub(in crate::object_header) fn parse_v2_from_source<S: ReadAt<PhysicalAddress> + ?Sized>(
         source: &S,
         context: ParseContext,
-        address: u64,
+        address: PhysicalAddress,
         filter: MessageFilter<'_>,
         observer: &mut Option<&mut dyn FnMut(ObjectHeaderChunk<'_>)>,
     ) -> Result<ObjectHeader, FormatError> {
@@ -33,20 +32,18 @@ impl ObjectHeader {
         let image = source.read_metadata(address, prefix.chunk0_len()?)?;
         let root = ObjectHeaderRootChunk::with_prefix(prefix, &image)?;
         if let Some(observer) = observer.as_deref_mut() {
-            observer(root.frame().observation(FileRange::new(
-                PhysicalAddress::new(address),
-                image.len().to_u64(),
-            )?)?);
+            observer(
+                root.frame()
+                    .observation(FileRange::new(address, image.len().to_u64())?)?,
+            );
         }
         let mut collector = HeaderCollector::new(context, filter, root)?;
         while let Some(block) = collector.next_continuation()? {
-            let bytes = source.read_metadata(block.address, block.length.to_usize()?)?;
+            let block_address = PhysicalAddress::new(block.address);
+            let bytes = source.read_metadata(block_address, block.length.to_usize()?)?;
             let chunk = block.parse(&bytes)?;
             if let Some(observer) = observer.as_deref_mut() {
-                observer(chunk.observation(FileRange::new(
-                    PhysicalAddress::new(block.address),
-                    block.length,
-                )?)?);
+                observer(chunk.observation(FileRange::new(block_address, block.length)?)?);
             }
             collector.ingest(chunk)?;
         }
@@ -62,13 +59,13 @@ impl ObjectHeader {
 /// Returns [`FormatError::UnexpectedSourceEof`], with positions in `source`, if `source` ends
 /// inside the prefix, [`FormatError::OffsetOverflow`] if the end of the prefix exceeds
 /// [`u64::MAX`], and the other errors of [`ParsedObjectHeaderPrefix::decode_prefix`].
-fn read_prefix<S: MetadataSource + ?Sized>(
+fn read_prefix<S: ReadAt<PhysicalAddress> + ?Sized>(
     source: &S,
-    address: u64,
+    address: PhysicalAddress,
 ) -> Result<ParsedObjectHeaderPrefix, FormatError> {
     let head_len = OBJECT_HEADER_PREFIX_MAX_LEN
         .to_u64()
-        .min(source.len().saturating_sub(address))
+        .min(source.len().saturating_sub(address.get()))
         .to_usize()?;
     let head = source.read_metadata(address, head_len)?;
     ParsedObjectHeaderPrefix::decode_prefix(&head, ())
@@ -76,9 +73,9 @@ fn read_prefix<S: MetadataSource + ?Sized>(
         .map_err(|error| {
             // The head holds the longest prefix unless the source ends before it.
             if let FormatError::UnexpectedEof { expected, .. } = error {
-                address.checked_add(expected.to_u64()).map_or(
+                address.get().checked_add(expected.to_u64()).map_or(
                     FormatError::OffsetOverflow {
-                        offset: address,
+                        offset: address.get(),
                         length: expected.to_u64(),
                     },
                     |expected| FormatError::UnexpectedSourceEof {

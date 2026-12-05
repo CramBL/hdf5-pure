@@ -1,10 +1,12 @@
+use hdf5_pure_core::__private::{Address, AddressRangeExt, ReadAt};
+use hdf5_pure_core::AddressRange;
+
 use crate::address::StoredAddress;
 use crate::bytes;
 use crate::checksum;
 use crate::codec::{self, DecodeFrame, DecodePrefix, Parsed, Sealed};
 use crate::convert::Narrow;
 use crate::error::FormatError;
-use crate::metadata_source::MetadataSource;
 use crate::width::{FormatWidths, LengthWidth, OffsetWidth};
 
 /// A version 2 B-tree header, signature `BTHD`: the geometry every node of the tree shares, and
@@ -13,7 +15,7 @@ use crate::width::{FormatWidths, LengthWidth, OffsetWidth};
 /// [`DecodePrefix::decode_prefix`] accepts version 0, the one version the specification defines,
 /// and keeps the fields from the type to the total number of records, except the split and merge
 /// percentages. Call [`parse_at`](Self::parse_at) to decode at an offset in a file buffer, or
-/// [`parse_from_source`](Self::parse_from_source) to read the header from a [`MetadataSource`].
+/// [`parse_from_source`](Self::parse_from_source) to read the header from a [`ReadAt`] reader.
 ///
 /// The header is defined in "Version 2 B-trees" of the [format specification, version 4.0][spec].
 ///
@@ -91,12 +93,13 @@ impl BTreeV2Header {
     /// # Examples
     ///
     /// ```
+    /// # use hdf5_pure_core::PhysicalAddress;
     /// # use hdf5_pure_format::__private::{BTreeV2Header, FormatWidths};
     /// # use hdf5_pure_format::FormatError;
     /// let file = b"\0\0BTHD";
     /// let widths = FormatWidths::from_sizes(4, 8)?;
     /// assert_eq!(
-    ///     BTreeV2Header::parse_from_source(file.as_slice(), 2, widths),
+    ///     BTreeV2Header::parse_from_source(file.as_slice(), PhysicalAddress::new(2), widths),
     ///     Err(FormatError::UnexpectedSourceEof {
     ///         expected: 36,
     ///         available: 6,
@@ -114,31 +117,20 @@ impl BTreeV2Header {
     ///
     /// Returns errors from the source if a read fails, or the signature, version, and checksum
     /// errors of [`parse_at`](Self::parse_at) if parsing fails.
-    pub fn parse_from_source(
-        source: &(impl MetadataSource + ?Sized),
-        address: u64,
+    pub fn parse_from_source<A: Address>(
+        source: &(impl ReadAt<A> + ?Sized),
+        address: A,
         widths: FormatWidths,
     ) -> Result<BTreeV2Header, FormatError> {
         let size = btree_v2_header_size(widths.offsets, widths.lengths);
-        let end = address
-            .checked_add(size.to_u64())
-            .ok_or(FormatError::OffsetOverflow {
-                offset: address,
-                length: size.to_u64(),
-            })?;
-        let available = source.len();
-        if end > available {
-            return Err(FormatError::UnexpectedSourceEof {
-                expected: end,
-                available,
-            });
-        }
+        let range = AddressRange::new(address, size.to_u64())?;
+        range.require_within(source.len())?;
         let acquired = source.read_metadata(address, size)?;
         let header = acquired
             .get(..size)
             .ok_or_else(|| FormatError::UnexpectedSourceEof {
-                expected: end,
-                available: address + acquired.len().to_u64(),
+                expected: range.end().get(),
+                available: address.get() + acquired.len().to_u64(),
             })?;
         Self::decode_frame(header, widths)
     }

@@ -3,6 +3,7 @@
 #[cfg(not(feature = "std"))]
 use alloc::vec::Vec;
 
+use hdf5_pure_core::__private::ReadAt;
 use hdf5_pure_format::__private::DecodeFrame;
 use hdf5_pure_format::__private::FractalHeapIdLayout;
 pub use hdf5_pure_format::__private::SharedMessageTableMessage;
@@ -17,7 +18,7 @@ pub use hdf5_pure_format::__private::SohmTable;
 
 use crate::access_mode::AccessMode;
 #[cfg(test)]
-use crate::address::AddressContext;
+use crate::address::AddressMap;
 use crate::address::StoredAddress;
 #[cfg(test)]
 use crate::address::StoredAddressExt;
@@ -34,8 +35,6 @@ use crate::shared_message::FHEAP_ID_LEN;
 #[cfg(test)]
 use crate::source::Source;
 use crate::source::StoredBytes;
-use crate::source::StoredMetadata;
-use crate::source::StoredRead;
 use crate::width::FormatWidths;
 use crate::width::OffsetWidth;
 
@@ -45,7 +44,7 @@ const BTREE_SOHM_INDEX_TYPE: u8 = 7;
 /// Reads every record of a shared-message list or B-tree index.
 ///
 /// Returns an empty vector if `index` has no allocated address. Metadata reads use stored
-/// addresses through [`StoredRead::read_metadata`]. For a B-tree, checks the client type and
+/// addresses through [`ReadAt::read_metadata`]. For a B-tree, checks the client type and
 /// record size after parsing the header and before reading the nodes.
 ///
 /// # Errors
@@ -54,7 +53,7 @@ const BTREE_SOHM_INDEX_TYPE: u8 = 7;
 /// [`FormatError::DataSizeMismatch`] if its record size differs from [`SohmRecord::encoded_len`].
 /// Propagates source and parser errors while reading the index and its records.
 pub fn read_index_records_from_source(
-    source: &(impl StoredRead + ?Sized),
+    source: &(impl ReadAt<StoredAddress> + ?Sized),
     index: &SohmIndexHeader,
     widths: FormatWidths,
 ) -> Result<Vec<SohmRecord>, FormatError> {
@@ -68,8 +67,7 @@ pub fn read_index_records_from_source(
             Ok(SohmList::decode_frame(&image, context)?.records)
         }
         SohmIndexKind::BTree => {
-            let header =
-                BTreeV2Header::parse_from_source(&StoredMetadata(source), address.get(), widths)?;
+            let header = BTreeV2Header::parse_from_source(source, address, widths)?;
             SohmBTreeIndex::new(header, widths.offsets)?.read_records(source)
         }
     }
@@ -94,11 +92,11 @@ pub(crate) fn read_table(
 ///
 /// Returns errors from [`SohmTable::read_from_source`].
 pub(crate) fn read_table_from_source(
-    source: &(impl StoredRead + ?Sized),
+    source: &(impl ReadAt<StoredAddress> + ?Sized),
     message: &SharedMessageTableMessage,
     offset_width: OffsetWidth,
 ) -> Result<SohmTable, FormatError> {
-    SohmTable::read_from_source(&StoredMetadata(source), message, offset_width)
+    SohmTable::read_from_source(source, message, offset_width)
 }
 
 /// Reads a message body from the shared-message heap for `message_type`.
@@ -138,7 +136,7 @@ pub(crate) fn read_heap_message(
 ///
 /// Returns the errors of [`read_heap_message`], and source errors if a read fails.
 pub(crate) fn read_heap_message_from_source(
-    source: &dyn StoredRead,
+    source: &dyn ReadAt<StoredAddress>,
     access_mode: AccessMode,
     table: &SohmTable,
     message_type: MessageType,
@@ -207,7 +205,7 @@ impl SohmBTreeIndex {
     /// [`SohmRecord::decode_frame`].
     fn read_records(
         &self,
-        source: &(impl StoredRead + ?Sized),
+        source: &(impl ReadAt<StoredAddress> + ?Sized),
     ) -> Result<Vec<SohmRecord>, FormatError> {
         let Self {
             header,
@@ -261,7 +259,7 @@ mod tests {
     use crate::source::MetadataCacheConfig;
     #[cfg(feature = "std")]
     use crate::source::MetadataCachingSource;
-    use crate::source::PhysicalSource;
+    use crate::source::StoredView;
     use crate::width::{LengthWidth, OffsetWidth};
 
     use super::*;
@@ -341,11 +339,10 @@ mod tests {
         let mut image = vec![0; base + 64];
         image.extend_from_slice(&encoded);
         let source = BytesSource::new(image);
-        let stored = PhysicalSource::for_test(
+        let stored = StoredView::for_test(
             &source,
-            AddressContext::from_effective_base(BaseAddress::new(base as u64)),
-        )
-        .stored();
+            AddressMap::from_effective_base(BaseAddress::new(base as u64)),
+        );
         let index = SohmIndexHeader {
             message_type_flags: 1 << MessageType::DATATYPE.to_u16(),
             min_message_size: 0,
@@ -629,8 +626,8 @@ mod tests {
         };
         let source: &dyn Source = if owned { &allocating } else { &borrowed };
         let cached = MetadataCachingSource::new(source, MetadataCacheConfig::new(1024));
-        let addresses = AddressContext::from_effective_base(BaseAddress::new(base as u64));
-        let stored = PhysicalSource::for_test(&cached, addresses).stored();
+        let addresses = AddressMap::from_effective_base(BaseAddress::new(base as u64));
+        let stored = StoredView::for_test(&cached, addresses);
         let message = SharedMessageTableMessage {
             table_address: StoredAddress::new(64),
             index_count: 1,

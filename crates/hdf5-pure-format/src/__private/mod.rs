@@ -358,7 +358,6 @@ pub use crate::local_heap::LocalHeapDataSegment;
 pub use crate::local_heap::LocalHeapHeader;
 pub use crate::local_heap::LocalHeapLocator;
 pub use crate::message_flags::MessageFlags;
-pub use crate::metadata_source::MetadataSource;
 pub use crate::object_header::AttributePhaseChange;
 pub use crate::object_header::BodyOrigin;
 pub use crate::object_header::BorrowedBody;

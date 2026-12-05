@@ -196,7 +196,7 @@ fn decode_raw(datatype: Datatype, raw_data: Vec<u8>, dimensions: Vec<u64>) -> Op
             offsets: crate::width::OffsetWidth::Eight,
             lengths: crate::width::LengthWidth::Eight,
         },
-        AddressContext::from_effective_base(BaseAddress::ZERO),
+        AddressMap::from_effective_base(BaseAddress::ZERO),
     )
     .unwrap()
     {

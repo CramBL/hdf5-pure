@@ -4,6 +4,7 @@ use core::mem;
 
 use hdf5_pure_core::__private::FileRange;
 use hdf5_pure_core::__private::FileRegion;
+use hdf5_pure_core::PhysicalAddress;
 use hdf5_pure_format::__private::ExtensibleArray;
 use hdf5_pure_format::__private::ExtensibleArrayBlockFraming;
 use hdf5_pure_format::__private::ExtensibleArrayHeaderLocator;
@@ -42,7 +43,7 @@ pub(super) fn read_header(
     let bytes = bytes
         .get_mut(..range.length().to_usize()?)
         .ok_or(FormatError::InvalidExtensibleArrayGeometry)?;
-    file.read_at(range.start().get(), bytes)?;
+    file.read_into(range.start(), bytes)?;
     verify_bytes(bytes)?;
     Ok(locator.parse(FileRegion::new(range, bytes)?)?)
 }
@@ -97,7 +98,7 @@ impl IndexBlockBytes {
         let supplied = bytes.get_mut(..length).ok_or_else(|| {
             FormatError::Internal("the checked index block exceeds its read buffer".into())
         })?;
-        file.read_at(range.start().get(), supplied)?;
+        file.read_into(range.start(), supplied)?;
         verify_bytes(supplied)?;
         Ok(Self {
             reference,
@@ -178,7 +179,7 @@ impl Located {
                         if !address.is_undefined(self.offset_width) {
                             found = Some(reference.data_block_framing(
                                 dblk_local.to_u64(),
-                                file.addresses().resolve(address)?,
+                                file.address_map().to_physical(address)?,
                             )?);
                         }
                         break;
@@ -213,7 +214,7 @@ impl Located {
                         let bitmap =
                             super::ea_sum([secondary.get(), self.block_prefix_size(), bit / 8])?;
                         let mut byte = [0];
-                        file.read_at(bitmap, &mut byte)?;
+                        file.read_into(PhysicalAddress::new(bitmap), &mut byte)?;
                         if byte[0] & (0x80 >> (bit % 8)) != 0 {
                             let range = FileRange::new(
                                 framing
@@ -252,7 +253,7 @@ pub(super) fn check_block(
     let bytes = bytes
         .get_mut(..prefix.length().to_usize()?)
         .ok_or(FormatError::InvalidExtensibleArrayGeometry)?;
-    file.read_at(prefix.start().get(), bytes)?;
+    file.read_into(prefix.start(), bytes)?;
     framing.parse_prefix(FileRegion::new(prefix, bytes)?)?;
     verify_range(file, framing.parse_range())
 }
@@ -269,12 +270,12 @@ pub(super) fn verify_range(file: &impl Store, range: FileRange) -> Result<(), Er
     let end = range.start().checked_add(content)?.get();
     while position < end {
         let take = (end - position).min(bytes.len().to_u64()).to_usize()?;
-        file.read_at(position, &mut bytes[..take])?;
+        file.read_into(PhysicalAddress::new(position), &mut bytes[..take])?;
         checksum.update(&bytes[..take])?;
         position = super::ea_sum([position, take.to_u64()])?;
     }
     let mut stored = [0u8; CHECKSUM_BYTES];
-    file.read_at(end, &mut stored)?;
+    file.read_into(PhysicalAddress::new(end), &mut stored)?;
     compare_checksum(u32::from_le_bytes(stored), checksum.finish()?)
 }
 

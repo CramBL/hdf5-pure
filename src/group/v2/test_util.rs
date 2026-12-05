@@ -2,7 +2,7 @@
 use alloc::vec::Vec;
 
 use crate::access_mode::AccessMode;
-use crate::address::AddressContext;
+use crate::address::AddressMap;
 use crate::address::BaseAddress;
 use crate::address::BaseAddressExt;
 use crate::address::StoredAddress;
@@ -14,7 +14,7 @@ use crate::link_info::LinkInfoMessage;
 use crate::object_header::ObjectHeader;
 use crate::object_path::ObjectPath;
 use crate::source::PhysicalBytes;
-use crate::source::PhysicalSource;
+use crate::source::StoredView;
 use crate::superblock::Superblock;
 use crate::width::FormatWidths;
 
@@ -35,12 +35,9 @@ pub(super) fn assert_dense_walk(bytes: Vec<u8>, region: &str) {
 
     let walk_resident = || {
         group_v2::resolve_dense_entries(
-            PhysicalBytes::for_test(
-                &bytes,
-                AddressContext::from_effective_base(BaseAddress::new(0)),
-            )
-            .stored()
-            .unwrap(),
+            PhysicalBytes::for_test(&bytes, AddressMap::from_effective_base(BaseAddress::new(0)))
+                .stored()
+                .unwrap(),
             AccessMode::ReadOnly,
             &link_info,
             fh_addr,
@@ -65,11 +62,10 @@ pub(super) fn assert_dense_walk(bytes: Vec<u8>, region: &str) {
     assert_eq!(buffered.len(), COUNT, "the walk must still read every link");
     let source = ObservedSource::new(&bytes);
     let streamed = group_v2::resolve_dense_entries_from_source(
-        &PhysicalSource::for_test(
+        &StoredView::for_test(
             &source,
-            AddressContext::from_effective_base(BaseAddress::new(0)),
-        )
-        .stored(),
+            AddressMap::from_effective_base(BaseAddress::new(0)),
+        ),
         AccessMode::ReadOnly,
         &link_info,
         fh_addr,
@@ -101,10 +97,10 @@ pub(super) fn assert_dense_walk(bytes: Vec<u8>, region: &str) {
 fn dense_link_info(bytes: &[u8]) -> (LinkInfoMessage, StoredAddress, FormatWidths) {
     let superblock = crate::superblock::read(bytes).unwrap().superblock;
     let widths = test_widths(&superblock);
-    let group_addr = group_v2::resolve_path_any(
+    let group_addr = group_v2::resolve_path_any_from_bytes(
         PhysicalBytes::for_test(
             bytes,
-            AddressContext::from_effective_base(superblock.base_address),
+            AddressMap::from_effective_base(superblock.base_address),
         ),
         AccessMode::ReadOnly,
         &superblock,

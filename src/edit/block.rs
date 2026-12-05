@@ -6,7 +6,7 @@ use hdf5_pure_core::__private::FileRegion;
 use hdf5_pure_core::AddressRange;
 use hdf5_pure_space::__private::{Extent, ReservationPlacement, ReservationRequest};
 
-use crate::address::{AddressContext, StoredAddress};
+use crate::address::{AddressMap, StoredAddress};
 use crate::error::FormatError;
 
 /// A complete physical allocation and the contained range used for its encoding.
@@ -46,7 +46,7 @@ impl PlannedBlock {
     /// reservation request, or [`FormatError::OffsetOverflow`] if physical range arithmetic
     /// overflows.
     pub(super) fn placed(
-        addresses: AddressContext,
+        addresses: AddressMap,
         placement: ReservationPlacement,
         request: BlockRequest,
     ) -> Result<Self, FormatError> {
@@ -58,7 +58,7 @@ impl PlannedBlock {
         let allocation = placement.extent();
         Self::new(
             FileRange::new(
-                addresses.resolve(allocation.start())?,
+                addresses.to_physical(allocation.start())?,
                 allocation.len().get(),
             )?,
             request,
@@ -67,7 +67,7 @@ impl PlannedBlock {
 
     /// Places an encoding inside a complete stored-address allocation.
     ///
-    /// Resolves both ranges through the supplied address context.
+    /// Resolves both ranges through the supplied address map.
     ///
     /// # Errors
     ///
@@ -75,7 +75,7 @@ impl PlannedBlock {
     /// [`FormatError::Internal`] if the allocation length differs from the request, or
     /// [`FormatError::OffsetOverflow`] if stored or physical range arithmetic overflows.
     pub(super) fn within(
-        addresses: AddressContext,
+        addresses: AddressMap,
         allocation: Extent,
         address: StoredAddress,
         request: BlockRequest,
@@ -92,13 +92,15 @@ impl PlannedBlock {
         }
         let mut block = Self::new(
             FileRange::new(
-                addresses.resolve(allocation.start())?,
+                addresses.to_physical(allocation.start())?,
                 allocation.len().get(),
             )?,
             request,
         )?;
-        block.encoding =
-            FileRange::new(addresses.resolve(address)?, request.encoded_length().get())?;
+        block.encoding = FileRange::new(
+            addresses.to_physical(address)?,
+            request.encoded_length().get(),
+        )?;
         Ok(block)
     }
 

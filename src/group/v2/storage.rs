@@ -3,8 +3,7 @@
 use std::collections::BTreeMap;
 use std::collections::BTreeSet;
 
-use hdf5_pure_core::__private::FileRange;
-use hdf5_pure_core::AddressRange;
+use hdf5_pure_core::__private::{FileRange, ReadAt};
 use hdf5_pure_format::__private::BTREE_V2_LINK_CREATION_ORDER;
 use hdf5_pure_format::__private::BTreeV2Header;
 use hdf5_pure_format::__private::BTreeV2Layout;
@@ -24,7 +23,7 @@ use hdf5_pure_format::__private::LinkWireError;
 use hdf5_pure_format::__private::OwnedLink;
 
 use crate::access_mode::AccessMode;
-use crate::address::StoredAddress;
+use crate::address::{BaseAddress, BaseAddressExt, StoredAddress};
 use crate::checksum;
 use crate::convert::Narrow;
 use crate::error::Error;
@@ -32,13 +31,11 @@ use crate::error::FormatError;
 use crate::fractal_heap;
 use crate::fractal_heap::HeapObjectReader;
 use crate::fractal_heap::HeapSource;
-use crate::source::StoredMetadata;
-use crate::source::StoredRead;
 use crate::width::FormatWidths;
 
 /// Returns dense links after checking heap and index consistency.
 ///
-/// Reads heap and index metadata through [`StoredRead::read_metadata`]. Checks name hashes,
+/// Reads heap and index metadata through [`ReadAt::read_metadata`]. Checks name hashes,
 /// name-index order, the managed-object count, and any creation-order index. Parses each link's
 /// heap ID before checking that it refers to a managed object.
 ///
@@ -48,7 +45,7 @@ use crate::width::FormatWidths;
 /// counts, or links the editor cannot reproduce, including user-defined links. Returns errors
 /// from address resolution, metadata reads, heap and link parsing, or index traversal.
 pub(crate) fn read_dense(
-    source: &dyn StoredRead,
+    source: &dyn ReadAt<StoredAddress>,
     widths: FormatWidths,
     info: &LinkInfoMessage,
     heap_address: StoredAddress,
@@ -79,8 +76,7 @@ pub(crate) fn read_dense(
     let name_address = info
         .btree_name_index_address()
         .ok_or(Error::EditUnsupported("a dense group has no name index"))?;
-    let name_header =
-        BTreeV2Header::parse_from_source(&StoredMetadata(source), name_address.get(), widths)?;
+    let name_header = BTreeV2Header::parse_from_source(source, name_address, widths)?;
     let index = BTreeV2LinkNameIndex::new(&name_header, widths.offsets, header.heap_id_length)?;
     if name_header.record_size != NAME_RECORD_SIZE || header.heap_id_length != LINK_HEAP_ID_LENGTH {
         return Err(Error::EditUnsupported(
@@ -158,12 +154,12 @@ pub(crate) fn read_dense(
 /// or heap IDs, or omitted links. Returns errors from address resolution, metadata reads,
 /// or B-tree parsing.
 fn read_creation_index(
-    source: &(impl StoredRead + ?Sized),
+    source: &(impl ReadAt<StoredAddress> + ?Sized),
     widths: FormatWidths,
     address: StoredAddress,
     mut creation: BTreeMap<u64, Vec<u8>>,
 ) -> Result<(), Error> {
-    let header = BTreeV2Header::parse_from_source(&StoredMetadata(source), address.get(), widths)?;
+    let header = BTreeV2Header::parse_from_source(source, address, widths)?;
     if header.tree_type != BTREE_V2_LINK_CREATION_ORDER
         || header.record_size != CREATION_RECORD_SIZE
     {
@@ -198,13 +194,13 @@ fn read_creation_index(
 
 /// Calls `read_record` with each index record, traversing children between records.
 ///
-/// Reads nodes in stored coordinates through [`StoredRead::read_metadata`].
+/// Reads nodes in stored coordinates through [`ReadAt::read_metadata`].
 ///
 /// # Errors
 ///
 /// Returns the errors of [`IndexReader::walk`].
 fn walk_index(
-    source: &(impl StoredRead + ?Sized),
+    source: &(impl ReadAt<StoredAddress> + ?Sized),
     layout: &BTreeV2Layout,
     mut read_record: impl FnMut(&[u8]) -> Result<(), Error>,
 ) -> Result<(), Error> {
@@ -220,14 +216,14 @@ fn walk_index(
 
 /// Reads one index while retaining the stored addresses of visited nodes.
 ///
-/// Reads metadata through [`StoredRead::read_metadata`]. Retains visited addresses across
+/// Reads metadata through [`ReadAt::read_metadata`]. Retains visited addresses across
 /// recursive calls.
-struct IndexReader<'a, S: StoredRead + ?Sized> {
+struct IndexReader<'a, S: ReadAt<StoredAddress> + ?Sized> {
     source: &'a S,
     visited: BTreeSet<StoredAddress>,
 }
 
-impl<S: StoredRead + ?Sized> IndexReader<'_, S> {
+impl<S: ReadAt<StoredAddress> + ?Sized> IndexReader<'_, S> {
     /// Returns the subtree's record count after visiting its records.
     ///
     /// Checks physical endpoint arithmetic before reading at the node's stored address.
@@ -246,9 +242,10 @@ impl<S: StoredRead + ?Sized> IndexReader<'_, S> {
         if !visited.insert(node.address()) {
             return Err(FormatError::InvalidBTreeV2Signature.into());
         }
-        let length = node.encoded_len()?.to_u64();
-        FileRange::new(source.source_address(node.address())?, length)?;
-        let bytes = source.read_range(AddressRange::new(node.address(), length)?)?;
+        let length = node.encoded_len()?;
+        let start = BaseAddress::new(source.metadata_origin()?.get()).resolve(node.address())?;
+        FileRange::new(start, length.to_u64())?;
+        let bytes = source.read_metadata(node.address(), length)?;
         let view = node.parse(&bytes)?;
         let mut count = 0u64;
         for record in 0..view.record_count() {

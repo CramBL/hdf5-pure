@@ -167,7 +167,7 @@ impl WriteEngine {
             None => self.prepare_reclamation(&groups, deleted_free)?,
         };
         let mut tail_allocations = Vec::new();
-        let base = self.context.addresses();
+        let base = self.context.address_map();
         let mut path_addr: BTreeMap<ObjectPathBuf, ObjectId> = BTreeMap::new();
         let mut relocations: BTreeMap<ObjectId, ObjectId> = BTreeMap::new();
         for key in &order {
@@ -196,7 +196,7 @@ impl WriteEngine {
             for (leaf, tree) in copies {
                 let mut record = additions.take(&leaf)?;
                 let root = self.write_copy_subtree(&tree)?;
-                record.patch_target(base.relative(root.header_address())?)?;
+                record.patch_target(base.to_stored(root.header_address())?)?;
                 region.push_bytes(record.as_bytes());
             }
 
@@ -217,7 +217,7 @@ impl WriteEngine {
                     {
                         let address = match target {
                             ReferenceTarget::Existing(address) => address,
-                            ReferenceTarget::Placed(path) => base.relative(
+                            ReferenceTarget::Placed(path) => base.to_stored(
                                 path_addr
                                     .get(&path)
                                     .ok_or_else(|| {
@@ -237,7 +237,7 @@ impl WriteEngine {
                     }
                 }
                 let oh_addr = self.write_dataset(&mut fd)?;
-                record.patch_target(base.relative(oh_addr.header_address())?)?;
+                record.patch_target(base.to_stored(oh_addr.header_address())?)?;
                 region.push_bytes(record.as_bytes());
                 path_addr.insert(dataset_path, oh_addr);
             }
@@ -271,7 +271,7 @@ impl WriteEngine {
                 };
                 let new_header = self.write_moving(overwrites, write)?;
                 tail_allocations.extend(tail_allocation);
-                patches.patch_next(base.relative(new_header.header_address())?)?;
+                patches.patch_next(base.to_stored(new_header.header_address())?)?;
                 if let Some(dispositions) = dispositions.as_mut() {
                     dispositions.record(&key.join(&link), Some(old_header), new_header);
                 }
@@ -282,11 +282,11 @@ impl WriteEngine {
                 match child {
                     ChildLink::Insert { path, leaf } => {
                         let mut record = additions.take(&leaf)?;
-                        record.patch_target(base.relative(path_addr[&path].header_address())?)?;
+                        record.patch_target(base.to_stored(path_addr[&path].header_address())?)?;
                         patches.push_bytes(record.as_bytes());
                     }
                     ChildLink::Replace { path, leaf: _ } => {
-                        patches.patch_next(base.relative(path_addr[&path].header_address())?)?;
+                        patches.patch_next(base.to_stored(path_addr[&path].header_address())?)?;
                     }
                 }
             }
@@ -365,7 +365,7 @@ impl WriteEngine {
         groups: &BTreeMap<ObjectPathBuf, Node>,
         deleted_free: Vec<(FileRange, FreeClass)>,
     ) -> Result<Vec<(FileRange, FreeClass)>, Error> {
-        let base = self.context.addresses();
+        let base = self.context.address_map();
         let mut to_free: Vec<(FileRange, FreeClass)> = deleted_free;
 
         for node in groups.values() {
@@ -422,7 +422,7 @@ impl WriteEngine {
                             let data: Vec<FileRange> = kept_chunks
                                 .iter()
                                 .filter_map(|c| {
-                                    FileRange::new(base.resolve(c.address).ok()?, c.stored_size)
+                                    FileRange::new(base.to_physical(c.address).ok()?, c.stored_size)
                                         .ok()
                                 })
                                 .chain(old_tail_allocation.iter().map(|allocation| {
@@ -451,7 +451,7 @@ impl WriteEngine {
                     ) && let Ok(region) = Self::gather_oh_messages(
                         &self.image(),
                         old_oh,
-                        self.context.addresses(),
+                        self.context.address_map(),
                         self.context.widths(),
                     ) && let Some(storage) = self.dense_attribute_storage_spans(&region, &spans)
                     {

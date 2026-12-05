@@ -1,8 +1,9 @@
-use hdf5_pure_core::__private::StoredAddressExt;
+use hdf5_pure_core::__private::{ReadAt, StoredAddressExt};
+use hdf5_pure_core::MetadataBytes;
 use hdf5_pure_core::{FormatError, OffsetWidth, StoredAddress};
 use hdf5_pure_format::__private::{
-    self, DecodeFrame, DecodePrefix, FHEAP_ID_LEN, MetadataSource, SharedMessageTableMessage,
-    SohmIndexHeader, SohmIndexKind, SohmList, SohmListContext, SohmLocation, SohmRecord, SohmTable,
+    self, DecodeFrame, DecodePrefix, FHEAP_ID_LEN, SharedMessageTableMessage, SohmIndexHeader,
+    SohmIndexKind, SohmList, SohmListContext, SohmLocation, SohmRecord, SohmTable,
     SohmTableContext,
 };
 use rstest::rstest;
@@ -271,30 +272,32 @@ fn table_codec_rejects_checksum_mismatch() {
 fn table_read_from_source_validates_index_count_before_reading() {
     struct UnreachableSource;
 
-    impl MetadataSource for UnreachableSource {
-        type Bytes<'a> = &'a [u8];
-
-        fn read_metadata(
-            &self,
-            _address: u64,
-            _len: usize,
-        ) -> Result<Self::Bytes<'_>, FormatError> {
-            Err(FormatError::Internal(
-                "source read ran for an invalid index count".into(),
-            ))
-        }
-
+    impl ReadAt<StoredAddress> for UnreachableSource {
         fn len(&self) -> u64 {
             0
         }
 
-        fn read_at(&self, _offset: u64, _buf: &mut [u8]) -> Result<(), FormatError> {
+        fn read_into(&self, _address: StoredAddress, _buf: &mut [u8]) -> Result<(), FormatError> {
             Err(FormatError::Internal(
                 "source read ran for an invalid index count".into(),
             ))
         }
 
-        fn read_metadata_at(&self, _offset: u64, _len: usize) -> Result<Vec<u8>, FormatError> {
+        fn read_metadata_bytes(
+            &self,
+            _address: StoredAddress,
+            _len: usize,
+        ) -> Result<Vec<u8>, FormatError> {
+            Err(FormatError::Internal(
+                "source read ran for an invalid index count".into(),
+            ))
+        }
+
+        fn read_metadata(
+            &self,
+            _address: StoredAddress,
+            _len: usize,
+        ) -> Result<MetadataBytes<'_>, FormatError> {
             Err(FormatError::Internal(
                 "source read ran for an invalid index count".into(),
             ))

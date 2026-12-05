@@ -15,6 +15,7 @@ use crate::edit::object_header;
 use crate::free_space_manager;
 use crate::object_path::ObjectPathBuf;
 use crate::source::MetadataCacheConfig;
+use crate::source::PhysicalView;
 use crate::source::Source;
 
 #[rstest]
@@ -87,15 +88,13 @@ pub(super) fn inspect(engine: &WriteEngine, page: u64) -> (u64, Vec<(u64, u64)>)
         .unwrap();
     let chunks = object_header::read_oh_chunks(
         engine.image(),
-        engine.context.addresses().resolve(stored).unwrap(),
-        engine.context.addresses(),
+        engine.context.address_map().to_physical(stored).unwrap(),
+        engine.context.address_map(),
         engine.context.widths(),
     )
     .unwrap();
-    let (sections, mut allocations) = free_space_manager::read_persisted_sections_source(
-        &engine.image(),
-        engine.context.widths(),
-        engine.context.addresses().effective_base(),
+    let (sections, mut allocations) = free_space_manager::read_persisted_sections(
+        PhysicalView::new(&engine.opened_source()),
         &info.manager_addrs,
     )
     .unwrap();
@@ -104,7 +103,11 @@ pub(super) fn inspect(engine: &WriteEngine, page: u64) -> (u64, Vec<(u64, u64)>)
         .into_iter()
         .map(|range| {
             Extent::new(
-                engine.context.addresses().relative(range.start()).unwrap(),
+                engine
+                    .context
+                    .address_map()
+                    .to_stored(range.start())
+                    .unwrap(),
                 ByteLength::new(range.length()),
             )
             .unwrap()

@@ -14,8 +14,7 @@ use crate::error::FormatError;
 use crate::object_graph::ObjectId;
 use crate::object_header::MessageFilter;
 use crate::object_header::ObjectHeader;
-use crate::source;
-use crate::source::SourceMetadata;
+use crate::source::SourceReader;
 
 impl AnalysisPhase<'_> {
     /// Returns cached local allocation facts for the object associated with `source`.
@@ -165,11 +164,11 @@ impl ObjectAllocation {
     ) -> Result<(ObjectHeader, Vec<Self>), Error> {
         let mut allocations = Vec::new();
         let header = ObjectHeader::parse_from_source_with_chunk_observer(
-            &SourceMetadata(&engine.image()),
+            &SourceReader::new(&engine.image()),
             AccessMode::ReadWrite,
             object.header_address(),
             engine.widths(),
-            engine.addresses().effective_base(),
+            engine.address_map().effective_base(),
             MessageFilter::All,
             &mut |chunk| {
                 allocations.push(Self {
@@ -200,9 +199,7 @@ impl ObjectAllocation {
         let mut previous_end = PhysicalAddress::new(0);
         for allocation in ordered {
             let range = allocation.range;
-            if range.end() > PhysicalAddress::new(length) {
-                return Err(source::unexpected_eof(range, length).into());
-            }
+            range.require_within(length)?;
             if range.length() == 0 || range.start() < previous_end {
                 return Err(Error::InvalidSpaceOwnershipExtent {
                     address: range.start().get(),

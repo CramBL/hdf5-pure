@@ -20,6 +20,7 @@ use crate::global_heap;
 use crate::global_heap::GlobalHeapId;
 use crate::message_type::MessageType;
 use crate::object_graph::ObjectId;
+use crate::source::SourceReader;
 
 pub(in crate::edit) mod associations;
 pub(in crate::edit) mod qualification;
@@ -261,7 +262,7 @@ impl CollectionContents {
         observe: impl FnOnce(FileRange),
     ) -> Result<Self, FormatError> {
         let framing = global_heap::collect_members(
-            engine.image(),
+            &SourceReader::new(engine.image()),
             engine.widths().lengths,
             address,
             observe,

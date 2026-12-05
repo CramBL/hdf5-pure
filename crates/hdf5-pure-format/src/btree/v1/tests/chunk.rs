@@ -1,6 +1,7 @@
 use core::cell::RefCell;
 
-use hdf5_pure_core::MetadataBytes;
+use hdf5_pure_core::__private::ReadAt;
+use hdf5_pure_core::{MetadataBytes, PhysicalAddress};
 use rstest::rstest;
 use test_util::btree::v1 as btree_v1;
 use test_util::widths::Widths;
@@ -9,7 +10,6 @@ use crate::address::{StoredAddress, StoredAddressExt};
 use crate::btree::v1::{BTreeV1ChunkNode, BTreeV1ChunkNodeBytes};
 use crate::convert::Narrow;
 use crate::error::FormatError;
-use crate::metadata_source::MetadataSource;
 use crate::width::OffsetWidth;
 
 #[path = "fixture.rs"]
@@ -37,28 +37,31 @@ struct RecordingSource<'a> {
     reads: RefCell<Vec<(u64, usize)>>,
 }
 
-impl MetadataSource for RecordingSource<'_> {
-    type Bytes<'a>
-        = &'a [u8]
-    where
-        Self: 'a;
-
-    fn read_metadata(&self, offset: u64, len: usize) -> Result<Self::Bytes<'_>, FormatError> {
-        self.reads.borrow_mut().push((offset, len));
-        self.bytes.read_metadata(offset, len)
-    }
-
+impl ReadAt<PhysicalAddress> for RecordingSource<'_> {
     fn len(&self) -> u64 {
-        MetadataSource::len(self.bytes)
+        ReadAt::len(self.bytes)
     }
 
-    fn read_at(&self, offset: u64, buf: &mut [u8]) -> Result<(), FormatError> {
-        self.reads.borrow_mut().push((offset, buf.len()));
-        self.bytes.read_at(offset, buf)
+    fn read_into(&self, address: PhysicalAddress, buf: &mut [u8]) -> Result<(), FormatError> {
+        self.reads.borrow_mut().push((address.get(), buf.len()));
+        self.bytes.read_into(address, buf)
     }
 
-    fn read_metadata_at(&self, _offset: u64, _len: usize) -> Result<Vec<u8>, FormatError> {
+    fn read_metadata_bytes(
+        &self,
+        _address: PhysicalAddress,
+        _len: usize,
+    ) -> Result<Vec<u8>, FormatError> {
         Err(FormatError::Source("unexpected vector read".into()))
+    }
+
+    fn read_metadata(
+        &self,
+        address: PhysicalAddress,
+        len: usize,
+    ) -> Result<MetadataBytes<'_>, FormatError> {
+        self.reads.borrow_mut().push((address.get(), len));
+        self.bytes.read_metadata(address, len)
     }
 }
 
@@ -107,7 +110,9 @@ fn chunk_readers_decode_leaf_and_internal_nodes(
         reads: RefCell::new(Vec::new()),
     };
     let header_len = fixture::header_len(widths);
-    let read = BTreeV1ChunkNodeBytes::read_from_source(&source, 0, offset_width, 2).unwrap();
+    let read =
+        BTreeV1ChunkNodeBytes::read_from_source(&source, PhysicalAddress::new(0), offset_width, 2)
+            .unwrap();
     assert_eq!(read.body.as_ptr(), node[header_len..].as_ptr());
     let read = read.node();
     assert_eq!(read.body.as_ptr(), node[header_len..].as_ptr());
@@ -154,8 +159,13 @@ fn chunk_readers_reject_a_complete_invalid_header_without_a_body(
         expected
     );
     assert_eq!(
-        BTreeV1ChunkNodeBytes::read_from_source(&source, offset.to_u64(), offset_width, 2)
-            .unwrap_err(),
+        BTreeV1ChunkNodeBytes::read_from_source(
+            &source,
+            PhysicalAddress::new(offset.to_u64()),
+            offset_width,
+            2,
+        )
+        .unwrap_err(),
         expected
     );
     assert_eq!(source.reads.into_inner(), [(offset.to_u64(), header_len)]);
@@ -205,8 +215,13 @@ fn assert_chunk_eof(data: &[u8], offset: usize, widths: Widths, expected: usize)
         }
     );
     assert_eq!(
-        BTreeV1ChunkNodeBytes::read_from_source(data, offset.to_u64(), offset_width, 2)
-            .unwrap_err(),
+        BTreeV1ChunkNodeBytes::read_from_source(
+            data,
+            PhysicalAddress::new(offset.to_u64()),
+            offset_width,
+            2,
+        )
+        .unwrap_err(),
         FormatError::UnexpectedSourceEof {
             expected: expected.to_u64(),
             available: data.len().to_u64(),
@@ -219,28 +234,31 @@ struct PartialSource<'a> {
     address: u64,
 }
 
-impl MetadataSource for PartialSource<'_> {
-    type Bytes<'a>
-        = &'a [u8]
-    where
-        Self: 'a;
-
-    fn read_metadata(&self, offset: u64, len: usize) -> Result<Self::Bytes<'_>, FormatError> {
-        let start = usize::try_from(offset.checked_sub(self.address).unwrap()).unwrap();
-        let rest = self.bytes.get(start..).unwrap_or_default();
-        Ok(&rest[..rest.len().min(len)])
-    }
-
+impl ReadAt<PhysicalAddress> for PartialSource<'_> {
     fn len(&self) -> u64 {
         self.bytes.len().to_u64()
     }
 
-    fn read_at(&self, _offset: u64, _buf: &mut [u8]) -> Result<(), FormatError> {
+    fn read_into(&self, _address: PhysicalAddress, _buf: &mut [u8]) -> Result<(), FormatError> {
         Err(FormatError::Source("unexpected payload read".into()))
     }
 
-    fn read_metadata_at(&self, _offset: u64, _len: usize) -> Result<Vec<u8>, FormatError> {
+    fn read_metadata_bytes(
+        &self,
+        _address: PhysicalAddress,
+        _len: usize,
+    ) -> Result<Vec<u8>, FormatError> {
         Err(FormatError::Source("unexpected vector read".into()))
+    }
+
+    fn read_metadata(
+        &self,
+        address: PhysicalAddress,
+        len: usize,
+    ) -> Result<MetadataBytes<'_>, FormatError> {
+        let start = usize::try_from(address.get().checked_sub(self.address).unwrap()).unwrap();
+        let rest = self.bytes.get(start..).unwrap_or_default();
+        MetadataBytes::from_slice(address.get(), &rest[..rest.len().min(len)])
     }
 }
 
@@ -259,7 +277,13 @@ fn chunk_reader_reports_short_metadata_as_eof(#[case] available: usize, #[case] 
         address: 0,
     };
     assert_eq!(
-        BTreeV1ChunkNodeBytes::read_from_source(&source, 0, OffsetWidth::Eight, 2).unwrap_err(),
+        BTreeV1ChunkNodeBytes::read_from_source(
+            &source,
+            PhysicalAddress::new(0),
+            OffsetWidth::Eight,
+            2,
+        )
+        .unwrap_err(),
         FormatError::UnexpectedEof {
             expected,
             available
@@ -274,11 +298,29 @@ fn chunk_reader_shares_the_source_body_allocation() {
         body: MetadataBytes<'static>,
     }
 
-    impl MetadataSource for SharedSource {
-        type Bytes<'a> = MetadataBytes<'a>;
+    impl ReadAt<PhysicalAddress> for SharedSource {
+        fn len(&self) -> u64 {
+            self.body.offset() + self.body.len().to_u64()
+        }
 
-        fn read_metadata(&self, offset: u64, len: usize) -> Result<Self::Bytes<'_>, FormatError> {
-            let bytes = match offset {
+        fn read_into(&self, _address: PhysicalAddress, _buf: &mut [u8]) -> Result<(), FormatError> {
+            Err(FormatError::Source("unexpected payload read".into()))
+        }
+
+        fn read_metadata_bytes(
+            &self,
+            _address: PhysicalAddress,
+            _len: usize,
+        ) -> Result<Vec<u8>, FormatError> {
+            Err(FormatError::Source("unexpected vector read".into()))
+        }
+
+        fn read_metadata(
+            &self,
+            address: PhysicalAddress,
+            len: usize,
+        ) -> Result<MetadataBytes<'_>, FormatError> {
+            let bytes = match address.get() {
                 0 => &self.header,
                 offset if offset == self.body.offset() => &self.body,
                 _ => return Err(FormatError::Source("unexpected metadata offset".into())),
@@ -290,18 +332,6 @@ fn chunk_reader_shares_the_source_body_allocation() {
                 });
             }
             Ok(bytes.clone())
-        }
-
-        fn len(&self) -> u64 {
-            self.body.offset() + self.body.len().to_u64()
-        }
-
-        fn read_at(&self, _offset: u64, _buf: &mut [u8]) -> Result<(), FormatError> {
-            Err(FormatError::Source("unexpected payload read".into()))
-        }
-
-        fn read_metadata_at(&self, _offset: u64, _len: usize) -> Result<Vec<u8>, FormatError> {
-            Err(FormatError::Source("unexpected vector read".into()))
         }
     }
 
@@ -322,9 +352,20 @@ fn chunk_reader_shares_the_source_body_allocation() {
         header: MetadataBytes::from_vec(0, node).unwrap(),
         body: MetadataBytes::from_vec(header_len.to_u64(), body).unwrap(),
     };
-    let first = BTreeV1ChunkNodeBytes::read_from_source(&source, 0, OffsetWidth::Eight, 2).unwrap();
-    let second =
-        BTreeV1ChunkNodeBytes::read_from_source(&source, 0, OffsetWidth::Eight, 2).unwrap();
+    let first = BTreeV1ChunkNodeBytes::read_from_source(
+        &source,
+        PhysicalAddress::new(0),
+        OffsetWidth::Eight,
+        2,
+    )
+    .unwrap();
+    let second = BTreeV1ChunkNodeBytes::read_from_source(
+        &source,
+        PhysicalAddress::new(0),
+        OffsetWidth::Eight,
+        2,
+    )
+    .unwrap();
     assert_eq!(first.body.as_ptr(), pointer);
     assert_eq!(second.body.as_ptr(), pointer);
     assert_eq!(first.node().stored_len(), 80);
@@ -357,8 +398,13 @@ fn chunk_reader_reports_address_and_size_overflow(
         address,
     };
     assert_eq!(
-        BTreeV1ChunkNodeBytes::read_from_source(&source, address, OffsetWidth::Eight, ndims)
-            .unwrap_err(),
+        BTreeV1ChunkNodeBytes::read_from_source(
+            &source,
+            PhysicalAddress::new(address),
+            OffsetWidth::Eight,
+            ndims,
+        )
+        .unwrap_err(),
         FormatError::OffsetOverflow { offset, length }
     );
 }
@@ -384,8 +430,13 @@ fn chunk_node_exposes_trailing_key_and_child_ranges(
     );
     let offset_width = OffsetWidth::try_from(u8::try_from(widths.offset).unwrap()).unwrap();
     let parsed = BTreeV1ChunkNode::parse_at(&node_bytes, 0, offset_width, 3).unwrap();
-    let from_source =
-        BTreeV1ChunkNodeBytes::read_from_source(node_bytes.as_slice(), 0, offset_width, 3).unwrap();
+    let from_source = BTreeV1ChunkNodeBytes::read_from_source(
+        node_bytes.as_slice(),
+        PhysicalAddress::new(0),
+        offset_width,
+        3,
+    )
+    .unwrap();
 
     for node in [parsed, from_source.node()] {
         let trailing = node.trailing_key().unwrap();

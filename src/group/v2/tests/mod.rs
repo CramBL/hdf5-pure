@@ -12,6 +12,8 @@ use test_util::widths::Widths;
 use super::*;
 use crate::PhysicalAddress;
 use crate::SuperblockVersion;
+#[cfg(feature = "std")]
+use crate::address::ImageFormat;
 use crate::data_layout::DataLayout;
 use crate::data_read;
 use crate::dataspace::Dataspace;
@@ -20,7 +22,6 @@ use crate::message_flags::MessageFlags;
 #[cfg(feature = "std")]
 use crate::reader::File;
 #[cfg(feature = "std")]
-use crate::reader::OpenedSource;
 use crate::source;
 use crate::source::BytesSource;
 use crate::source::PhysicalBytes;
@@ -240,20 +241,22 @@ fn path_navigation_uses_the_opened_image_context(#[case] source_backed: bool) {
     let bytes = builder.finish().unwrap();
     let file = File::from_bytes(bytes.clone()).unwrap();
     let mut superblock = file.superblock().clone();
-    let addresses = AddressContext::from_effective_base(superblock.base_address);
+    let addresses = AddressMap::from_effective_base(superblock.base_address);
     superblock.base_address = BaseAddress::new(2048);
     let path = ObjectPath::parse("group/data");
 
     let object_at = if source_backed {
-        resolve_path_any_from_source(
-            &OpenedSource::for_test(&BytesSource::new(&bytes[..]), addresses),
+        resolve_path_any(
+            PhysicalView::with_format(
+                &bytes[..],
+                ImageFormat::new(test_widths(&superblock), addresses),
+            ),
             AccessMode::ReadOnly,
             &superblock,
-            test_widths(&superblock),
             &path,
         )
     } else {
-        resolve_path_any(
+        resolve_path_any_from_bytes(
             PhysicalBytes::for_test(&bytes, addresses),
             AccessMode::ReadOnly,
             &superblock,
@@ -446,11 +449,8 @@ fn compact_storage_link_messages() {
         birth_time: None,
     };
 
-    let entries = resolve_v2_group_entries(
-        PhysicalBytes::for_test(
-            &[],
-            AddressContext::from_effective_base(BaseAddress::new(0)),
-        ),
+    let entries = resolve_v2_group_entries_from_bytes(
+        PhysicalBytes::for_test(&[], AddressMap::from_effective_base(BaseAddress::new(0))),
         AccessMode::ReadOnly,
         &oh,
         FormatWidths::from_sizes(8, 8).unwrap(),
@@ -583,11 +583,8 @@ fn integration_v2_groups_temperature() {
         SuperblockVersion::Two | SuperblockVersion::Three
     ));
 
-    let addr = resolve_path_any(
-        PhysicalBytes::for_test(
-            file_data,
-            AddressContext::from_effective_base(sb.base_address),
-        ),
+    let addr = resolve_path_any_from_bytes(
+        PhysicalBytes::for_test(file_data, AddressMap::from_effective_base(sb.base_address)),
         AccessMode::ReadOnly,
         &sb,
         test_widths(&sb),
@@ -623,11 +620,8 @@ fn integration_v2_groups_humidity() {
     let file_data = bytes.as_slice();
     let sb = crate::superblock::read(file_data).unwrap().superblock;
 
-    let addr = resolve_path_any(
-        PhysicalBytes::for_test(
-            file_data,
-            AddressContext::from_effective_base(sb.base_address),
-        ),
+    let addr = resolve_path_any_from_bytes(
+        PhysicalBytes::for_test(file_data, AddressMap::from_effective_base(sb.base_address)),
         AccessMode::ReadOnly,
         &sb,
         test_widths(&sb),
@@ -663,11 +657,8 @@ fn integration_v2_many_links() {
     let file_data = bytes.as_slice();
     let sb = crate::superblock::read(file_data).unwrap().superblock;
 
-    let addr = resolve_path_any(
-        PhysicalBytes::for_test(
-            file_data,
-            AddressContext::from_effective_base(sb.base_address),
-        ),
+    let addr = resolve_path_any_from_bytes(
+        PhysicalBytes::for_test(file_data, AddressMap::from_effective_base(sb.base_address)),
         AccessMode::ReadOnly,
         &sb,
         test_widths(&sb),
@@ -703,11 +694,8 @@ fn integration_resolve_path_any_v1() {
     let file_data = bytes.as_slice();
     let sb = crate::superblock::read(file_data).unwrap().superblock;
 
-    let addr = resolve_path_any(
-        PhysicalBytes::for_test(
-            file_data,
-            AddressContext::from_effective_base(sb.base_address),
-        ),
+    let addr = resolve_path_any_from_bytes(
+        PhysicalBytes::for_test(file_data, AddressMap::from_effective_base(sb.base_address)),
         AccessMode::ReadOnly,
         &sb,
         test_widths(&sb),
@@ -743,11 +731,8 @@ fn integration_resolve_path_any_v2() {
     let file_data = bytes.as_slice();
     let sb = crate::superblock::read(file_data).unwrap().superblock;
 
-    let addr = resolve_path_any(
-        PhysicalBytes::for_test(
-            file_data,
-            AddressContext::from_effective_base(sb.base_address),
-        ),
+    let addr = resolve_path_any_from_bytes(
+        PhysicalBytes::for_test(file_data, AddressMap::from_effective_base(sb.base_address)),
         AccessMode::ReadOnly,
         &sb,
         test_widths(&sb),
@@ -783,11 +768,8 @@ fn path_not_found_v2() {
     let file_data = bytes.as_slice();
     let sb = crate::superblock::read(file_data).unwrap().superblock;
 
-    let err = resolve_path_any(
-        PhysicalBytes::for_test(
-            file_data,
-            AddressContext::from_effective_base(sb.base_address),
-        ),
+    let err = resolve_path_any_from_bytes(
+        PhysicalBytes::for_test(file_data, AddressMap::from_effective_base(sb.base_address)),
         AccessMode::ReadOnly,
         &sb,
         test_widths(&sb),
@@ -854,7 +836,7 @@ fn a_link_target_that_overflows_the_base_address_is_refused() {
     let chunk = crate::edit::object_header::read_oh_chunks(
         &crate::source::BytesSource::new(&bytes[..]),
         PhysicalAddress::new(root_oh as u64),
-        AddressContext::from_effective_base(BaseAddress::new(0)),
+        AddressMap::from_effective_base(BaseAddress::new(0)),
         crate::file_writer::WIDTHS,
     )
     .expect("the root header is readable")[0]
@@ -867,7 +849,7 @@ fn a_link_target_that_overflows_the_base_address_is_refused() {
     std::fs::write(&path, &bytes).unwrap();
 
     // Each backend reaches `ChildLookup::of` through its own lookup
-    // (`find_child_target` and `find_child_target_from_source`), so both
+    // (`find_child_target_from_bytes` and `find_child_target`), so both
     // are asserted.
     for (backend, file) in [
         ("buffered", crate::reader::File::from_bytes(bytes).unwrap()),

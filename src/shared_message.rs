@@ -5,6 +5,8 @@
 
 use alloc::borrow::Cow;
 
+use hdf5_pure_core::__private::{ReadAt, ResidentReadAt};
+use hdf5_pure_core::PhysicalAddress;
 use hdf5_pure_format::__private::BorrowedBody;
 pub use hdf5_pure_format::__private::DatatypeLocation;
 pub use hdf5_pure_format::__private::FHEAP_ID_LEN;
@@ -15,7 +17,7 @@ pub use hdf5_pure_format::__private::SharedResolver;
 
 use crate::access_mode::AccessMode;
 #[cfg(test)]
-use crate::address::AddressContext;
+use crate::address::AddressMap;
 #[cfg(test)]
 use crate::address::BaseAddress;
 #[cfg(test)]
@@ -25,9 +27,7 @@ use crate::error::FormatError;
 use crate::message_type::MessageType;
 use crate::object_header::ObjectHeader;
 use crate::sohm::SohmTable;
-use crate::source::OriginalSource;
-use crate::source::PhysicalSource;
-use crate::source::SourceMetadata;
+use crate::source::PhysicalView;
 use crate::source::StoredBytes;
 use crate::width::FormatWidths;
 
@@ -124,78 +124,75 @@ impl SharedResolver for StoredResolver<'_> {
     }
 }
 
-/// Resolves shared messages using the opened source's effective address context.
+/// Resolves shared messages through a [`PhysicalView`] and its image format.
 ///
-/// Reads object headers and heap objects from the original backend. Heap
+/// Reads object headers and heap objects through the underlying [`ReadAt`]. Heap
 /// references require a [`SohmTable`]. Read-write access requires complete validation of
 /// checksummed direct blocks for managed heap objects.
-pub(crate) struct SourceResolver<'a, S: OriginalSource + ?Sized> {
-    source: &'a S,
+pub(crate) struct SourceResolver<'a, R: ReadAt<PhysicalAddress> + Copy> {
+    physical: PhysicalView<R>,
     resident: Option<StoredBytes<'a>>,
     access_mode: AccessMode,
-    widths: FormatWidths,
     sohm: Option<&'a SohmTable>,
 }
 
-impl<'a, S: OriginalSource + ?Sized> SourceResolver<'a, S> {
-    /// Creates a resolver that reads through the original source's metadata interface.
+impl<'a, R: ReadAt<PhysicalAddress> + Copy> SourceResolver<'a, R> {
+    /// Creates a resolver that reads metadata through `physical`.
     pub(crate) fn new(
-        source: &'a S,
+        physical: PhysicalView<R>,
         access_mode: AccessMode,
-        widths: FormatWidths,
         sohm: Option<&'a SohmTable>,
     ) -> Self {
         Self {
-            source,
+            physical,
             resident: None,
             access_mode,
-            widths,
             sohm,
         }
     }
+}
 
-    /// Creates a resolver that borrows resident bytes when the backend provides them.
+impl<'a, R: ResidentReadAt<'a>> SourceResolver<'a, R> {
+    /// Creates a resolver that borrows resident bytes when `physical` exposes them.
     ///
-    /// Reads through the original source's metadata interface when resident bytes are unavailable.
+    /// Reads through `physical` when resident bytes are unavailable.
     ///
     /// # Errors
     ///
     /// Returns [`FormatError::UnexpectedSourceEof`] if the effective base exceeds the resident
     /// image's byte length.
     pub(crate) fn with_resident(
-        source: &'a S,
+        physical: PhysicalView<R>,
         access_mode: AccessMode,
-        widths: FormatWidths,
         sohm: Option<&'a SohmTable>,
     ) -> Result<Self, FormatError> {
         Ok(Self {
-            resident: PhysicalSource::new(source)
+            resident: physical
                 .resident()
                 .map(|bytes| bytes.stored())
                 .transpose()?,
-            ..Self::new(source, access_mode, widths, sohm)
+            ..Self::new(physical, access_mode, sohm)
         })
     }
 }
 
-impl<S: OriginalSource + ?Sized> SharedResolver for SourceResolver<'_, S> {
+impl<R: ReadAt<PhysicalAddress> + Copy> SharedResolver for SourceResolver<'_, R> {
     fn resolve(
         &self,
         reference: &SharedMessageRef,
         target: MessageType,
     ) -> Result<OwnedBody, FormatError> {
         let Self {
-            source,
+            physical,
             resident,
             access_mode,
-            widths,
             sohm,
         } = *self;
+        let widths = physical.widths();
         if let Some(resident) = resident {
             return StoredResolver::new(resident, access_mode, widths, sohm)
                 .resolve(reference, target);
         }
-        let physical = PhysicalSource::new(source);
         let address = match reference.location {
             SharedLocation::SohmHeap(id) => {
                 let table = sohm.ok_or(FormatError::UnsupportedSohmReference)?;
@@ -211,11 +208,11 @@ impl<S: OriginalSource + ?Sized> SharedResolver for SourceResolver<'_, S> {
             }
             SharedLocation::ObjectHeader(address) => address,
         };
-        let addresses = source.addresses();
+        let addresses = physical.address_map();
         let header = ObjectHeader::parse_from_source(
-            &SourceMetadata(source),
+            &physical,
             access_mode,
-            addresses.resolve(address)?.get(),
+            addresses.to_physical(address)?.get(),
             widths,
             addresses.effective_base(),
         )?;
@@ -286,6 +283,8 @@ mod tests {
     use crate::UserblockSize;
     #[cfg(feature = "std")]
     use crate::address::BaseAddressExt;
+    #[cfg(feature = "std")]
+    use crate::address::ImageFormat;
     #[cfg(feature = "std")]
     use crate::address::StoredAddressExt;
     #[cfg(feature = "std")]
@@ -371,9 +370,12 @@ mod tests {
         let source = BytesSource::new(image);
         let opened = OpenedSource::for_test(
             &source,
-            AddressContext::from_effective_base(BaseAddress::new(base as u64)),
+            ImageFormat::new(
+                widths,
+                AddressMap::from_effective_base(BaseAddress::new(base as u64)),
+            ),
         );
-        let resolver = SourceResolver::new(&opened, AccessMode::ReadOnly, widths, None);
+        let resolver = SourceResolver::new(PhysicalView::new(&opened), AccessMode::ReadOnly, None);
         assert_eq!(
             resolver
                 .resolve_body(
@@ -423,7 +425,7 @@ mod tests {
         let widths = FormatWidths::from_sizes(8, 8).unwrap();
         let reference = test_util::datatype::committed_reference(address);
         let error = file.with_opened_source(|source| {
-            SourceResolver::with_resident(source, AccessMode::ReadOnly, widths, None)
+            SourceResolver::with_resident(PhysicalView::new(source), AccessMode::ReadOnly, None)
                 .unwrap()
                 .resolve_body(
                     BorrowedBody::exact_object(&reference),
@@ -717,9 +719,9 @@ mod tests {
         let source = BytesSource::new(image);
         let opened = OpenedSource::for_test(
             &source,
-            AddressContext::from_effective_base(BaseAddress::new(0)),
+            ImageFormat::new(WIDTHS, AddressMap::from_effective_base(BaseAddress::new(0))),
         );
-        SourceResolver::new(&opened, AccessMode::ReadOnly, WIDTHS, sohm).resolve_body(
+        SourceResolver::new(PhysicalView::new(&opened), AccessMode::ReadOnly, sohm).resolve_body(
             BorrowedBody::exact_object(reference),
             WIDTHS,
             MessageType::DATASPACE,
@@ -739,7 +741,7 @@ mod tests {
             reference.to_bytes()?,
         )]);
         if !streaming {
-            return crate::attribute::extract_attributes_full(
+            return crate::attribute::extract_attributes_full_from_bytes(
                 source::zero_base_bytes(image),
                 AccessMode::ReadOnly,
                 &header,
@@ -750,13 +752,12 @@ mod tests {
         let source = BytesSource::new(image);
         let opened = OpenedSource::for_test(
             &source,
-            AddressContext::from_effective_base(BaseAddress::new(0)),
+            ImageFormat::new(WIDTHS, AddressMap::from_effective_base(BaseAddress::new(0))),
         );
-        crate::attribute::extract_attributes_full_from_source(
-            &opened,
+        crate::attribute::extract_attributes_full(
+            PhysicalView::new(&opened),
             AccessMode::ReadOnly,
             &header,
-            WIDTHS,
             sohm,
         )
     }

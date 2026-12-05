@@ -123,7 +123,11 @@ fn a_group_node_parses_from_bytes_and_from_a_source() {
         Ok(expected.clone())
     );
     assert_eq!(
-        BTreeV1Node::parse_from_source(node.as_slice(), 0, formats),
+        BTreeV1Node::parse_from_source(
+            node.as_slice(),
+            hdf5_pure_core::PhysicalAddress::new(0),
+            formats,
+        ),
         Ok(expected)
     );
 }
@@ -173,7 +177,11 @@ fn group_nodes_preserve_header_and_signature_error_precedence(
     let mut bytes = vec![0; offset];
     bytes.extend_from_slice(&node[..available]);
     let buffered = BTreeV1Node::parse_at(&bytes, offset, formats);
-    let streamed = BTreeV1Node::parse_from_source(bytes.as_slice(), offset as u64, formats);
+    let streamed = BTreeV1Node::parse_from_source(
+        bytes.as_slice(),
+        hdf5_pure_core::PhysicalAddress::new(offset as u64),
+        formats,
+    );
     match outcome {
         GroupNodeOutcome::InvalidSignature => {
             assert_eq!(buffered, Err(FormatError::InvalidBTreeSignature));
