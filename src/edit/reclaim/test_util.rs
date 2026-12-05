@@ -271,9 +271,9 @@ impl FixtureStorage<'_> {
                         )
                         .unwrap();
                         self.metadata.extend(
-                            index
-                                .iter()
-                                .map(|range| resolve(self.file, range.start(), range.len().get())),
+                            index.iter().map(|range| {
+                                resolve(self.file, range.start(), range.length().get())
+                            }),
                         );
                         self.heap(heap);
                     }
@@ -291,9 +291,9 @@ impl FixtureStorage<'_> {
                         )
                         .unwrap();
                         self.metadata.extend(
-                            index
-                                .iter()
-                                .map(|range| resolve(self.file, range.start(), range.len().get())),
+                            index.iter().map(|range| {
+                                resolve(self.file, range.start(), range.length().get())
+                            }),
                         );
                         self.heap(heap);
                         let mut messages = Vec::new();
@@ -341,7 +341,7 @@ impl FixtureStorage<'_> {
         self.metadata.extend(
             heap.allocations()
                 .iter()
-                .map(|(range, _)| resolve(self.file, range.start(), range.len().get())),
+                .map(|(range, _)| resolve(self.file, range.start(), range.length().get())),
         );
     }
 

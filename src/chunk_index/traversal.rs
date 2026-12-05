@@ -4,7 +4,7 @@ use alloc::vec::Vec;
 use core::cmp::Ordering;
 use core::num::NonZeroU64;
 
-use hdf5_pure_core::__private::ReadAt;
+use hdf5_pure_core::__private::{NonEmptyRange, ReadAt};
 use hdf5_pure_core::AddressRange;
 use hdf5_pure_format::__private::BTreeV1ChunkKey;
 use hdf5_pure_format::__private::BTreeV1ChunkNode;
@@ -13,7 +13,6 @@ use hdf5_pure_format::__private::BTreeV2ChunkRecordContext;
 use hdf5_pure_format::__private::BTreeV2Header;
 use hdf5_pure_format::__private::FilteredSingleChunk;
 use hdf5_pure_format::__private::LayoutVersion;
-use hdf5_pure_space::__private::Extent;
 
 use crate::address::StoredAddress;
 use crate::btree::v1::visit::{AdmittedV1Node, V1InternalNode, V1NodeLevel, V1TreeVisitState};
@@ -835,7 +834,7 @@ fn collect_chunk_index_spans(
         }
         ChunkIndexLayout::BTreeV2 { .. } => {
             btree_v2::collect_btree_v2_storage_extents(source, index_addr, widths)
-                .map(|extents| extents.into_iter().map(Extent::range).collect())
+                .map(|extents| extents.into_iter().map(NonEmptyRange::range).collect())
         }
     }
 }

@@ -512,10 +512,10 @@ pub(in crate::edit) fn assert_huge_subtree_reclaimed(path: &Path) {
         let span = (
             FileRange::new(
                 session.address_map().to_physical(extent.start()).unwrap(),
-                extent.len().get(),
+                extent.length().get(),
             )
             .unwrap(),
-            FreeClass::Page(kind.allocation_class().into()),
+            FreeClass::Page(reclaim::fractal_heap_allocation_class(kind).into()),
         );
         assert!(
             link_storage.contains(&span),

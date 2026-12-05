@@ -12,7 +12,7 @@ use alloc::collections::BTreeSet;
 #[cfg(not(feature = "std"))]
 use alloc::vec::Vec;
 
-use hdf5_pure_core::__private::ReadAt;
+use hdf5_pure_core::__private::{NonEmptyRange, ReadAt};
 use hdf5_pure_core::PhysicalAddress;
 pub use hdf5_pure_format::__private::AttributeMessage;
 use hdf5_pure_format::__private::BorrowedBody;
@@ -24,7 +24,6 @@ use hdf5_pure_format::__private::{BTREE_V2_ATTRIBUTE_CREATION_ORDER, BTREE_V2_AT
 use hdf5_pure_format::__private::{
     DenseAttributeRecord, DenseAttributeTarget, FractalHeapIdLayout,
 };
-use hdf5_pure_space::__private::Extent;
 
 use crate::access_mode::AccessMode;
 use crate::address::StoredAddress;
@@ -235,7 +234,7 @@ pub(crate) fn collect_dense_attribute_index_storage_extents(
     source: &(impl ReadAt<StoredAddress> + ?Sized),
     attr_info: &AttributeInfoMessage,
     widths: FormatWidths,
-) -> Result<Vec<Extent>, FormatError> {
+) -> Result<Vec<NonEmptyRange<StoredAddress>>, FormatError> {
     let Some(fractal_heap_address) = attr_info.fractal_heap_address() else {
         return Ok(Vec::new());
     };
@@ -681,8 +680,8 @@ pub(crate) fn decode_attribute<'a>(
 #[cfg(test)]
 mod tests {
     use core::cell::RefCell;
+    use core::num::NonZeroU64;
 
-    use hdf5_pure_core::__private::ByteLength;
     use hdf5_pure_format::__private::AttributeRecord;
     use hdf5_pure_format::__private::Encode;
     use hdf5_pure_format::__private::ObjectHeaderPrefix;
@@ -1133,7 +1132,7 @@ mod tests {
         file: &mut [u8],
         header_at: usize,
         root_at: usize,
-    ) -> Vec<Extent> {
+    ) -> Vec<NonEmptyRange<StoredAddress>> {
         let record = vec![0; usize::from(NAME_RECORD_SIZE)];
         let leaf = btree_v2::leaf(BTREE_V2_ATTRIBUTE_NAME, &[record]);
         let header = btree_v2::Header::new(
@@ -1146,14 +1145,14 @@ mod tests {
         file[header_at..header_at + header.len()].copy_from_slice(&header);
         file[root_at..root_at + leaf.len()].copy_from_slice(&leaf);
         vec![
-            Extent::new(
+            NonEmptyRange::new(
                 StoredAddress::new(u64::try_from(header_at).unwrap()),
-                ByteLength::new(u64::try_from(header.len()).unwrap()),
+                NonZeroU64::new(u64::try_from(header.len()).unwrap()).unwrap(),
             )
             .unwrap(),
-            Extent::new(
+            NonEmptyRange::new(
                 StoredAddress::new(u64::try_from(root_at).unwrap()),
-                ByteLength::new(NODE_SIZE),
+                NonZeroU64::new(NODE_SIZE).unwrap(),
             )
             .unwrap(),
         ]

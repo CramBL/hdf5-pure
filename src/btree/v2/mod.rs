@@ -11,14 +11,15 @@
 //! [spec]: https://support.hdfgroup.org/documentation/hdf5/latest/_f_m_t4.html#subsubsec_fmt4_infra_btrees_v2
 
 use core::cmp::Ordering;
+use core::num::NonZeroU64;
 
 use alloc::collections::BTreeSet;
 #[cfg(not(feature = "std"))]
 use alloc::vec::Vec;
 
-use hdf5_pure_core::__private::ByteLength;
 use hdf5_pure_core::__private::FileRange;
 use hdf5_pure_core::__private::MetadataFrame;
+use hdf5_pure_core::__private::NonEmptyRange;
 use hdf5_pure_core::__private::ReadAt;
 use hdf5_pure_core::MetadataBytes;
 use hdf5_pure_core::PhysicalAddress;
@@ -31,7 +32,6 @@ pub use hdf5_pure_format::__private::BTreeV2Record;
 use hdf5_pure_format::__private::DecodeFrame;
 #[cfg(test)]
 use hdf5_pure_format::__private::DecodePrefix;
-use hdf5_pure_space::__private::Extent;
 
 #[cfg(any(test, doc))]
 use crate::address::AddressMap;
@@ -208,7 +208,7 @@ pub(crate) fn collect_btree_v2_storage_extents(
     source: &(impl ReadAt<StoredAddress> + ?Sized),
     header_address: StoredAddress,
     widths: FormatWidths,
-) -> Result<Vec<Extent>, FormatError> {
+) -> Result<Vec<NonEmptyRange<StoredAddress>>, FormatError> {
     // "Node Size" applies to BTIN and BTLF nodes. BTHD has its own layout and encoded length.
     let header_len =
         hdf5_pure_format::__private::btree_v2_header_size(widths.offsets, widths.lengths);
@@ -277,13 +277,13 @@ fn extent_in_source(
     source: &(impl ReadAt<StoredAddress> + ?Sized),
     address: StoredAddress,
     length: u64,
-) -> Result<Extent, FormatError> {
+) -> Result<NonEmptyRange<StoredAddress>, FormatError> {
     debug_assert!(length > 0, "storage extents are non-empty");
-    let extent =
-        Extent::new(address, ByteLength::new(length)).ok_or(FormatError::OffsetOverflow {
-            offset: address.get(),
-            length,
-        })?;
+    let positive_length = NonZeroU64::new(length).ok_or(FormatError::OffsetOverflow {
+        offset: address.get(),
+        length,
+    })?;
+    let extent = NonEmptyRange::new(address, positive_length)?;
     if extent.end() > StoredAddress::new(source.len()) {
         return Err(FormatError::UnexpectedSourceEof {
             expected: extent.end().get(),
@@ -379,7 +379,6 @@ mod tests {
     #[cfg(feature = "std")]
     use std::io::Cursor;
 
-    use hdf5_pure_core::__private::ByteLength;
     use hdf5_pure_format::__private::BTreeV2Plan;
     use hdf5_pure_format::__private::{BTREE_V2_LINK_NAME, BTREE_V2_NODE_SIZE};
     use test_util::btree::v2 as btree_v2;
@@ -610,11 +609,17 @@ mod tests {
         assert_eq!(records, expected);
         let header_bytes = HEADER_LENGTH.to_u64();
         let node_bytes = u64::from(BTREE_V2_NODE_SIZE);
-        let mut expected_extents =
-            vec![Extent::new(StoredAddress::ZERO, ByteLength::new(header_bytes)).unwrap()];
+        let mut expected_extents = vec![
+            NonEmptyRange::new(StoredAddress::ZERO, NonZeroU64::new(header_bytes).unwrap())
+                .unwrap(),
+        ];
         expected_extents.extend((0..node_count).map(|index| {
             let start = header_bytes + index.to_u64() * node_bytes;
-            Extent::new(StoredAddress::new(start), ByteLength::new(node_bytes)).unwrap()
+            NonEmptyRange::new(
+                StoredAddress::new(start),
+                NonZeroU64::new(node_bytes).unwrap(),
+            )
+            .unwrap()
         }));
         assert_eq!(extents, expected_extents);
         assert_eq!(
@@ -681,12 +686,16 @@ mod tests {
             collect_btree_v2_storage_extents(&stored, StoredAddress::ZERO, FORMAT_WIDTHS).unwrap();
         assert_eq!(source.reads.get(), tree.nodes + 1);
         let mut expected_extents = vec![
-            Extent::new(StoredAddress::ZERO, ByteLength::new(HEADER_LENGTH.to_u64())).unwrap(),
+            NonEmptyRange::new(
+                StoredAddress::ZERO,
+                NonZeroU64::new(HEADER_LENGTH.to_u64()).unwrap(),
+            )
+            .unwrap(),
         ];
         expected_extents.extend((1..=tree.nodes).map(|index| {
-            Extent::new(
+            NonEmptyRange::new(
                 StoredAddress::new((index * 64).to_u64()),
-                ByteLength::new(64),
+                NonZeroU64::new(64).unwrap(),
             )
             .unwrap()
         }));
@@ -926,15 +935,20 @@ mod tests {
             .nodes
             .iter()
             .map(|address| {
-                Extent::new(
+                NonEmptyRange::new(
                     StoredAddress::new(*address),
-                    ByteLength::new(u64::from(BTREE_V2_NODE_SIZE)),
+                    NonZeroU64::new(u64::from(BTREE_V2_NODE_SIZE)).unwrap(),
                 )
                 .unwrap()
             })
             .collect::<Vec<_>>();
-        expected
-            .push(Extent::new(StoredAddress::ZERO, ByteLength::new(header_len.to_u64())).unwrap());
+        expected.push(
+            NonEmptyRange::new(
+                StoredAddress::ZERO,
+                NonZeroU64::new(header_len.to_u64()).unwrap(),
+            )
+            .unwrap(),
+        );
         expected.sort_unstable();
         assert_eq!(
             collect_btree_v2_storage_extents(reader, StoredAddress::ZERO, FORMAT_WIDTHS).unwrap(),
@@ -1304,10 +1318,11 @@ mod tests {
         assert_eq!(
             extents,
             vec![
-                Extent::new(StoredAddress::new(0), ByteLength::new(header_len)).unwrap(),
-                Extent::new(
+                NonEmptyRange::new(StoredAddress::new(0), NonZeroU64::new(header_len).unwrap())
+                    .unwrap(),
+                NonEmptyRange::new(
                     StoredAddress::new(root),
-                    ByteLength::new(u64::from(BTREE_V2_NODE_SIZE))
+                    NonZeroU64::new(u64::from(BTREE_V2_NODE_SIZE)).unwrap(),
                 )
                 .unwrap(),
             ]
@@ -1341,7 +1356,7 @@ mod tests {
         assert!(
             extents[1..]
                 .iter()
-                .all(|extent| extent.len() == ByteLength::new(u64::from(BTREE_V2_NODE_SIZE)))
+                .all(|extent| extent.length().get() == u64::from(BTREE_V2_NODE_SIZE))
         );
         assert!(
             extents
@@ -1363,9 +1378,9 @@ mod tests {
         .unwrap();
         assert_eq!(
             extents,
-            [Extent::new(
+            [NonEmptyRange::new(
                 StoredAddress::new(0),
-                ByteLength::new(header.len().to_u64())
+                NonZeroU64::new(header.len().to_u64()).unwrap(),
             )
             .unwrap()]
         );
@@ -1744,20 +1759,21 @@ mod tests {
             assert_eq!(
                 extents,
                 [
-                    Extent::new(
+                    NonEmptyRange::new(
                         StoredAddress::new(0),
-                        ByteLength::new(
+                        NonZeroU64::new(
                             hdf5_pure_format::__private::btree_v2_header_size(
                                 offset_width,
                                 length_width,
                             )
-                            .to_u64()
-                        ),
+                            .to_u64(),
+                        )
+                        .unwrap(),
                     )
                     .unwrap(),
-                    Extent::new(
+                    NonEmptyRange::new(
                         StoredAddress::new(root),
-                        ByteLength::new(u64::from(BTREE_V2_NODE_SIZE))
+                        NonZeroU64::new(u64::from(BTREE_V2_NODE_SIZE)).unwrap(),
                     )
                     .unwrap(),
                 ]

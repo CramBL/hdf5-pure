@@ -1,12 +1,13 @@
 use std::path::Path;
 
-use hdf5_pure_space::__private::Extent;
+use hdf5_pure_core::__private::NonEmptyRange;
 use rstest::rstest;
 use test_util_hdf5::creation_order::Indexing;
 use test_util_hdf5::page_dense::{self, Contents};
 
 use crate::PhysicalAddress;
 use crate::access_mode::AccessMode;
+use crate::address::StoredAddress;
 use crate::edit::WriteEngine;
 use crate::edit::attributes;
 use crate::edit::group_links;
@@ -82,7 +83,7 @@ fn allocations(
     contents: Contents,
     indexing: Indexing,
     initial_eof: u64,
-) -> Vec<Extent> {
+) -> Vec<NonEmptyRange<StoredAddress>> {
     let engine = test_util::open_engine(path);
     let address = crate::group::v2::resolve_path_any(
         PhysicalView::new(&engine.opened_source()),
@@ -190,8 +191,8 @@ fn allocations(
     for extent in &allocations {
         let offset = extent.start().get() % page;
         assert!(
-            if extent.len().get() < page {
-                offset + extent.len().get() <= page
+            if extent.length().get() < page {
+                offset + extent.length().get() <= page
             } else {
                 offset == 0
             },

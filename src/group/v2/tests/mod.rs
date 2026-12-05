@@ -1,4 +1,5 @@
-use hdf5_pure_core::__private::ByteLength;
+use core::num::NonZeroU64;
+
 use hdf5_pure_format::__private::DecodeFrame;
 use hdf5_pure_format::__private::LinkCreationOrderIndex;
 use hdf5_pure_format::__private::ObjectHeaderPrefix;
@@ -296,7 +297,11 @@ const WIDTHS: Widths = Widths::EIGHT;
 const NODE_SIZE: u64 = 512;
 const RECORD_SIZE: u16 = 16;
 
-fn place_link_name_index(file: &mut [u8], header_at: usize, root_at: usize) -> Vec<Extent> {
+fn place_link_name_index(
+    file: &mut [u8],
+    header_at: usize,
+    root_at: usize,
+) -> Vec<NonEmptyRange<StoredAddress>> {
     let record = vec![0; usize::from(RECORD_SIZE)];
     let leaf = btree_v2::leaf(BTREE_V2_LINK_NAME, &[record]);
     let header = btree_v2::Header::new(
@@ -309,14 +314,14 @@ fn place_link_name_index(file: &mut [u8], header_at: usize, root_at: usize) -> V
     file[header_at..header_at + header.len()].copy_from_slice(&header);
     file[root_at..root_at + leaf.len()].copy_from_slice(&leaf);
     vec![
-        Extent::new(
+        NonEmptyRange::new(
             StoredAddress::new(u64::try_from(header_at).unwrap()),
-            ByteLength::new(u64::try_from(header.len()).unwrap()),
+            NonZeroU64::new(u64::try_from(header.len()).unwrap()).unwrap(),
         )
         .unwrap(),
-        Extent::new(
+        NonEmptyRange::new(
             StoredAddress::new(u64::try_from(root_at).unwrap()),
-            ByteLength::new(NODE_SIZE),
+            NonZeroU64::new(NODE_SIZE).unwrap(),
         )
         .unwrap(),
     ]
