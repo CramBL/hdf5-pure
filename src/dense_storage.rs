@@ -3,8 +3,7 @@
 #[cfg(not(feature = "std"))]
 use alloc::vec::Vec;
 
-use hdf5_pure_core::__private::ReadAt;
-use hdf5_pure_space::__private::Extent;
+use hdf5_pure_core::__private::{NonEmptyRange, ReadAt};
 
 use crate::address::StoredAddress;
 #[cfg(test)]
@@ -47,7 +46,7 @@ pub(crate) fn collect_dense_index_storage_extents_from_source(
     heap_header: StoredAddress,
     indexes: impl IntoIterator<Item = DenseIndex>,
     widths: FormatWidths,
-) -> Result<Vec<Extent>, FormatError> {
+) -> Result<Vec<NonEmptyRange<StoredAddress>>, FormatError> {
     collect_index_storage(heap_header, indexes, |index| {
         let DenseIndex {
             address,
@@ -72,8 +71,8 @@ pub(crate) fn collect_dense_index_storage_extents_from_source(
 fn collect_index_storage(
     heap_header: StoredAddress,
     indexes: impl IntoIterator<Item = DenseIndex>,
-    mut collect: impl FnMut(DenseIndex) -> Result<Vec<Extent>, FormatError>,
-) -> Result<Vec<Extent>, FormatError> {
+    mut collect: impl FnMut(DenseIndex) -> Result<Vec<NonEmptyRange<StoredAddress>>, FormatError>,
+) -> Result<Vec<NonEmptyRange<StoredAddress>>, FormatError> {
     let mut extents = Vec::new();
     for index in indexes {
         extents.extend(collect(index)?);
@@ -94,7 +93,8 @@ fn collect_index_storage(
 
 #[cfg(test)]
 mod tests {
-    use hdf5_pure_core::__private::ByteLength;
+    use core::num::NonZeroU64;
+
     use hdf5_pure_format::__private::{BTREE_V2_LINK_CREATION_ORDER, BTREE_V2_LINK_NAME};
     use test_util::btree::v2 as btree_v2;
     use test_util::widths::Widths;
@@ -116,7 +116,7 @@ mod tests {
         header_at: usize,
         root_at: usize,
         tree_type: u8,
-    ) -> Vec<Extent> {
+    ) -> Vec<NonEmptyRange<StoredAddress>> {
         let record = vec![0; usize::from(RECORD_SIZE)];
         let leaf = btree_v2::leaf(tree_type, &[record]);
         let header =
@@ -125,14 +125,14 @@ mod tests {
         file[header_at..header_at + header.len()].copy_from_slice(&header);
         file[root_at..root_at + leaf.len()].copy_from_slice(&leaf);
         vec![
-            Extent::new(
+            NonEmptyRange::new(
                 StoredAddress::new(u64::try_from(header_at).unwrap()),
-                ByteLength::new(u64::try_from(header.len()).unwrap()),
+                NonZeroU64::new(u64::try_from(header.len()).unwrap()).unwrap(),
             )
             .unwrap(),
-            Extent::new(
+            NonEmptyRange::new(
                 StoredAddress::new(u64::try_from(root_at).unwrap()),
-                ByteLength::new(NODE_SIZE),
+                NonZeroU64::new(NODE_SIZE).unwrap(),
             )
             .unwrap(),
         ]

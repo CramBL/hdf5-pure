@@ -10,11 +10,13 @@ use std::collections::BTreeSet;
 
 use hdf5_pure_core::__private::ByteLength;
 use hdf5_pure_core::__private::FileRange;
+use hdf5_pure_core::__private::NonEmptyRange;
 use hdf5_pure_core::{AddressRange, PhysicalAddress};
 use hdf5_pure_format::__private::DataLayoutInspection;
 use hdf5_pure_format::__private::DecodePrefix;
 use hdf5_pure_format::__private::ObjectHeaderVersion;
 use hdf5_pure_format::__private::write;
+use hdf5_pure_space::__private::AllocationClass;
 use hdf5_pure_space::__private::Extent;
 use hdf5_pure_space::__private::FreeClass;
 use hdf5_pure_space::__private::PageClassEvidence;
@@ -397,14 +399,18 @@ impl WriteEngine {
         &self,
         owned: &[FileRange],
         heap_address: StoredAddress,
-        index: &[Extent],
+        index: &[NonEmptyRange<StoredAddress>],
     ) -> Option<Vec<(FileRange, FreeClass)>> {
         let base = self.context.address_map();
         let eof = self.image.len();
         let index_spans = index
             .iter()
             .map(|extent| {
-                FileRange::new(base.to_physical(extent.start()).ok()?, extent.len().get()).ok()
+                FileRange::new(
+                    base.to_physical(extent.start()).ok()?,
+                    extent.length().get(),
+                )
+                .ok()
             })
             .collect::<Option<Vec<_>>>()?;
         let mut proven = owned.to_vec();
@@ -446,7 +452,7 @@ impl WriteEngine {
         let allocations: Vec<_> = storage
             .allocations()
             .iter()
-            .map(|&(extent, kind)| (extent.start(), extent.len(), kind))
+            .map(|&(extent, kind)| (extent.start(), ByteLength::new(extent.length().get()), kind))
             .collect();
         fractal_heap_free_spans(self.space.page_size(), &allocations)
             .into_iter()
@@ -1278,7 +1284,9 @@ impl WriteEngine {
             )?;
             metadata.extend(
                 self.absolute_owned_spans(
-                    index.iter().map(|extent| (extent.start(), extent.len())),
+                    index
+                        .iter()
+                        .map(|extent| (extent.start(), ByteLength::new(extent.length().get()))),
                 )?,
             );
             if !self.collect_owned_heap(heap, metadata)? {
@@ -1331,7 +1339,11 @@ impl WriteEngine {
             self.widths(),
         )?;
         metadata.extend(
-            self.absolute_owned_spans(index.iter().map(|extent| (extent.start(), extent.len())))?,
+            self.absolute_owned_spans(
+                index
+                    .iter()
+                    .map(|extent| (extent.start(), ByteLength::new(extent.length().get()))),
+            )?,
         );
         if !self.collect_owned_heap(heap, metadata)? {
             return Ok(false);
@@ -1399,7 +1411,7 @@ impl WriteEngine {
         for &(extent, _) in storage.allocations() {
             metadata.push(FileRange::new(
                 self.context.address_map().to_physical(extent.start())?,
-                extent.len().get(),
+                extent.length().get(),
             )?);
         }
         Ok(true)
@@ -1606,11 +1618,36 @@ pub(super) fn touches_page_zero(
         .any(|(addr, len)| !len.is_zero() && addr.get() < page_size.get())
 }
 
+/// Returns the allocation class for a separately allocated fractal heap structure.
+///
+/// Paged reclamation also checks surrounding allocations through [`fractal_heap_free_spans`]
+/// when a huge payload occupies a metadata page.
+// libhdf5 2.2.0 allocates the header and indirect blocks as `H5FD_MEM_OHDR`, direct blocks
+// as `H5FD_MEM_LHEAP`, and huge objects as `H5FD_MEM_DRAW` (the `H5FD_MEM_FHEAP_*` aliases in
+// `H5FDdevelop.h`), and the huge-object B-tree as `H5FD_MEM_BTREE` (`H5B2hdr.c`,
+// `H5B2internal.c`, `H5B2leaf.c`). The sec2 driver's `H5FD_FLMAP_DICHOTOMY` map
+// (`H5FDsec2.c`) puts an `H5FD_MEM_DRAW` allocation smaller than a page in raw-data pages and
+// the other types in metadata pages. `H5MF__alloc_to_fs_type` (`H5MF.c`) gives a larger
+// allocation the generic large-page type. `H5FS_create` and `H5FS_alloc_sect` (`H5FS.c`,
+// HDF5 2.2.0) allocate `FSHD` and `FSSE` with the metadata aliases `H5FD_MEM_FSPACE_HDR` and
+// `H5FD_MEM_FSPACE_SINFO`.
+pub(super) fn fractal_heap_allocation_class(kind: FractalHeapAllocation) -> AllocationClass {
+    match kind {
+        FractalHeapAllocation::Header
+        | FractalHeapAllocation::DirectBlock
+        | FractalHeapAllocation::IndirectBlock
+        | FractalHeapAllocation::HugeObjectIndex
+        | FractalHeapAllocation::ManagedFsmHeader
+        | FractalHeapAllocation::ManagedFsmSectionList => AllocationClass::Metadata,
+        FractalHeapAllocation::HugeObject => AllocationClass::Raw,
+    }
+}
+
 /// Tags each fractal heap allocation with the free class of the page it occupies.
 ///
 /// `allocations` holds stored addresses sorted by address, as [`FractalHeapStorage::allocations`]
 /// returns them. Without `page_size`, each allocation takes
-/// [`FractalHeapAllocation::allocation_class`]. On a paged file an allocation of a page or more that
+/// [`fractal_heap_allocation_class`]. On a paged file an allocation of a page or more that
 /// begins on a page boundary is dead, since the C library allocates it as whole pages of neither
 /// type. Of the rest, the header, the managed blocks, and the huge-object index are metadata, and
 /// a huge object takes the class [`huge_object_free_class`] gives the run of adjoining allocations
@@ -1624,7 +1661,13 @@ fn fractal_heap_free_spans(
     let Some(page_size) = page_size else {
         return allocations
             .iter()
-            .map(|&(addr, len, kind)| (addr, len, FreeClass::Page(kind.allocation_class().into())))
+            .map(|&(addr, len, kind)| {
+                (
+                    addr,
+                    len,
+                    FreeClass::Page(fractal_heap_allocation_class(kind).into()),
+                )
+            })
             .collect();
     };
     allocations
@@ -1648,7 +1691,7 @@ fn fractal_heap_free_spans(
                     | FractalHeapAllocation::HugeObjectIndex
                     | FractalHeapAllocation::ManagedFsmHeader
                     | FractalHeapAllocation::ManagedFsmSectionList => {
-                        FreeClass::Page(kind.allocation_class().into())
+                        FreeClass::Page(fractal_heap_allocation_class(kind).into())
                     }
                     FractalHeapAllocation::HugeObject => huge_object_class,
                 };
@@ -1677,7 +1720,7 @@ fn huge_object_free_class(
         return if touches_page_zero(page_size, run.iter().map(|&(addr, len, _)| (addr, len))) {
             FreeClass::Dead
         } else {
-            FreeClass::Page(FractalHeapAllocation::HugeObject.allocation_class().into())
+            FreeClass::Page(fractal_heap_allocation_class(FractalHeapAllocation::HugeObject).into())
         };
     }
     // `H5MF__alloc_pagefs` (`H5MF.c`, libhdf5 2.2.0) keeps small raw-data and metadata
@@ -1803,6 +1846,24 @@ mod tests {
             collection_free_class(page_size, StoredAddress::new(stored), len),
             expected
         );
+    }
+
+    #[rstest]
+    #[case::header(FractalHeapAllocation::Header, AllocationClass::Metadata)]
+    #[case::direct(FractalHeapAllocation::DirectBlock, AllocationClass::Metadata)]
+    #[case::indirect(FractalHeapAllocation::IndirectBlock, AllocationClass::Metadata)]
+    #[case::huge_index(FractalHeapAllocation::HugeObjectIndex, AllocationClass::Metadata)]
+    #[case::manager_header(FractalHeapAllocation::ManagedFsmHeader, AllocationClass::Metadata)]
+    #[case::manager_sections(
+        FractalHeapAllocation::ManagedFsmSectionList,
+        AllocationClass::Metadata
+    )]
+    #[case::huge_payload(FractalHeapAllocation::HugeObject, AllocationClass::Raw)]
+    fn heap_metadata_and_huge_payloads_have_distinct_allocation_classes(
+        #[case] kind: FractalHeapAllocation,
+        #[case] class: AllocationClass,
+    ) {
+        assert_eq!(fractal_heap_allocation_class(kind), class);
     }
 
     const HEADER: FractalHeapAllocation = FractalHeapAllocation::Header;

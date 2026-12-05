@@ -9,10 +9,11 @@
 use alloc::collections::BTreeSet;
 use alloc::vec;
 use alloc::vec::Vec;
+use core::num::NonZeroU64;
 
-use hdf5_pure_core::__private::ByteLength;
 use hdf5_pure_core::__private::DecodedStoredAddress;
 use hdf5_pure_core::__private::MetadataBytesExt;
+use hdf5_pure_core::__private::NonEmptyRange;
 use hdf5_pure_core::__private::ReadAt;
 #[cfg(test)]
 use hdf5_pure_format::__private::BTREE_V2_HUGE_OBJECT;
@@ -36,9 +37,6 @@ use hdf5_pure_format::__private::HugeObjectRecord;
 use hdf5_pure_format::__private::HugeObjectRecordContext;
 use hdf5_pure_format::__private::HugeObjectRecordDecoder;
 use hdf5_pure_format::__private::HugeObjectTrackerRecord;
-
-use hdf5_pure_space::__private::AllocationClass;
-use hdf5_pure_space::__private::Extent;
 
 #[cfg(test)]
 use crate::address::AddressMap;
@@ -116,12 +114,12 @@ impl From<FractalHeapLayoutError> for FractalHeapStorageError {
 /// [manager]: https://support.hdfgroup.org/documentation/hdf5/latest/_f_m_t4.html#subsec_fmt4_infra_freespaceindex
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub(crate) struct FractalHeapStorage {
-    allocations: Vec<(Extent, FractalHeapAllocation)>,
+    allocations: Vec<(NonEmptyRange<StoredAddress>, FractalHeapAllocation)>,
 }
 
 impl FractalHeapStorage {
     /// Returns the proven owned allocations, each with its kind, in file-address order.
-    pub(crate) fn allocations(&self) -> &[(Extent, FractalHeapAllocation)] {
+    pub(crate) fn allocations(&self) -> &[(NonEmptyRange<StoredAddress>, FractalHeapAllocation)] {
         &self.allocations
     }
 }
@@ -150,33 +148,6 @@ pub(crate) enum FractalHeapAllocation {
     ManagedFsmHeader,
     /// The complete `FSSE` allocation, including reserved capacity.
     ManagedFsmSectionList,
-}
-
-impl FractalHeapAllocation {
-    /// Returns the allocation class for a separately allocated heap structure.
-    ///
-    /// PAGE reclamation also considers the surrounding allocations when a huge payload occupies
-    /// a metadata page.
-    // libhdf5 2.2.0 allocates the header and indirect blocks as `H5FD_MEM_OHDR`, direct blocks
-    // as `H5FD_MEM_LHEAP` and huge objects as `H5FD_MEM_DRAW` (the `H5FD_MEM_FHEAP_*` aliases in
-    // `H5FDdevelop.h`), and the huge-object B-tree as `H5FD_MEM_BTREE` (`H5B2hdr.c`,
-    // `H5B2internal.c`, `H5B2leaf.c`). The sec2 driver's `H5FD_FLMAP_DICHOTOMY` map
-    // (`H5FDsec2.c`) puts an `H5FD_MEM_DRAW` allocation smaller than a page in raw-data pages and
-    // the other types in metadata pages. `H5MF__alloc_to_fs_type` (`H5MF.c`) gives a larger
-    // allocation the generic large-page type.
-    // `H5FS_create` and `H5FS_alloc_sect` in H5FS.c, HDF5 2.2.0, allocate FSHD and FSSE
-    // with the metadata aliases `H5FD_MEM_FSPACE_HDR` and `H5FD_MEM_FSPACE_SINFO`.
-    pub(crate) fn allocation_class(self) -> AllocationClass {
-        match self {
-            Self::Header
-            | Self::DirectBlock
-            | Self::IndirectBlock
-            | Self::HugeObjectIndex
-            | Self::ManagedFsmHeader
-            | Self::ManagedFsmSectionList => AllocationClass::Metadata,
-            Self::HugeObject => AllocationClass::Raw,
-        }
-    }
 }
 
 /// Returns the complete allocation set for the heap at `heap_header_address`.
@@ -261,7 +232,7 @@ struct ManagedStorageWalk<'a, 'e> {
     header: &'a FractalHeapHeader,
     blocks: &'a FractalHeapBlockLayout,
     visited: BTreeSet<StoredAddress>,
-    allocations: &'e mut Vec<(Extent, FractalHeapAllocation)>,
+    allocations: &'e mut Vec<(NonEmptyRange<StoredAddress>, FractalHeapAllocation)>,
     allocated_direct_space: u64,
 }
 
@@ -270,7 +241,7 @@ impl<'a, 'e> ManagedStorageWalk<'a, 'e> {
         source: &'a dyn ReadAt<StoredAddress>,
         header: &'a FractalHeapHeader,
         blocks: &'a FractalHeapBlockLayout,
-        allocations: &'e mut Vec<(Extent, FractalHeapAllocation)>,
+        allocations: &'e mut Vec<(NonEmptyRange<StoredAddress>, FractalHeapAllocation)>,
     ) -> Self {
         Self {
             source,
@@ -425,7 +396,7 @@ fn collect_managed_fsm_storage(
     source: &dyn ReadAt<StoredAddress>,
     heap: &FractalHeapHeader,
     widths: FormatWidths,
-    allocations: &mut Vec<(Extent, FractalHeapAllocation)>,
+    allocations: &mut Vec<(NonEmptyRange<StoredAddress>, FractalHeapAllocation)>,
 ) -> Result<(), FractalHeapStorageError> {
     let address = heap.managed_block_free_space_manager_address;
     if address.is_undefined(widths.offsets) {
@@ -470,7 +441,7 @@ fn collect_huge_storage(
     source: &dyn ReadAt<StoredAddress>,
     heap: &FractalHeapHeader,
     widths: FormatWidths,
-    allocations: &mut Vec<(Extent, FractalHeapAllocation)>,
+    allocations: &mut Vec<(NonEmptyRange<StoredAddress>, FractalHeapAllocation)>,
 ) -> Result<(), FractalHeapStorageError> {
     let tree_address = heap.btree_huge_objects_address;
     if tree_address.is_undefined(widths.offsets) {
@@ -512,7 +483,7 @@ fn collect_huge_storage(
 struct HugeStorageWalk<'a, 'e> {
     source: &'a dyn ReadAt<StoredAddress>,
     decoder: HugeObjectRecordDecoder,
-    allocations: &'e mut Vec<(Extent, FractalHeapAllocation)>,
+    allocations: &'e mut Vec<(NonEmptyRange<StoredAddress>, FractalHeapAllocation)>,
     keys: BTreeSet<u64>,
     /// The sum of decoded object sizes from the tracker records.
     payload_bytes: u64,
@@ -548,7 +519,8 @@ impl HugeStorageWalk<'_, '_> {
             } = &mut self;
             let allocation =
                 extent_in_source(*source, node.address(), u64::from(header.node_size))?;
-            let bytes = source.read_metadata(allocation.start(), allocation.len().to_usize()?)?;
+            let bytes =
+                source.read_metadata(allocation.start(), allocation.length().get().to_usize()?)?;
             let view = node.parse(&bytes)?;
             allocations.push((allocation, FractalHeapAllocation::HugeObjectIndex));
             *count = count
@@ -646,12 +618,12 @@ fn extent_in_source(
     source: &dyn ReadAt<StoredAddress>,
     address: StoredAddress,
     length: u64,
-) -> Result<Extent, FractalHeapStorageError> {
-    let extent =
-        Extent::new(address, ByteLength::new(length)).ok_or(FormatError::OffsetOverflow {
-            offset: address.get(),
-            length,
-        })?;
+) -> Result<NonEmptyRange<StoredAddress>, FractalHeapStorageError> {
+    let positive_length = NonZeroU64::new(length).ok_or(FormatError::OffsetOverflow {
+        offset: address.get(),
+        length,
+    })?;
+    let extent = NonEmptyRange::new(address, positive_length)?;
     if extent.end().get() > source.len() {
         return Err(FormatError::UnexpectedSourceEof {
             expected: extent.end().get(),
@@ -668,7 +640,6 @@ mod tests {
     use alloc::string::ToString;
     use core::cell::RefCell;
 
-    use hdf5_pure_core::__private::ByteLength;
     use hdf5_pure_core::MetadataBytes;
     use hdf5_pure_core::PhysicalAddress;
     use hdf5_pure_format::__private;
@@ -795,33 +766,15 @@ mod tests {
         start: u64,
         len: u64,
         kind: FractalHeapAllocation,
-    ) -> (Extent, FractalHeapAllocation) {
+    ) -> (NonEmptyRange<StoredAddress>, FractalHeapAllocation) {
         (
-            Extent::new(StoredAddress::new(start), ByteLength::new(len)).unwrap(),
+            NonEmptyRange::new(StoredAddress::new(start), NonZeroU64::new(len).unwrap()).unwrap(),
             kind,
         )
     }
 
     fn collect_storage(file: &[u8]) -> Result<FractalHeapStorage, FractalHeapStorageError> {
         collect_fractal_heap_storage(file, StoredAddress::new(STORAGE_HEAP_AT))
-    }
-
-    #[rstest::rstest]
-    #[case::header(FractalHeapAllocation::Header, AllocationClass::Metadata)]
-    #[case::direct(FractalHeapAllocation::DirectBlock, AllocationClass::Metadata)]
-    #[case::indirect(FractalHeapAllocation::IndirectBlock, AllocationClass::Metadata)]
-    #[case::huge_index(FractalHeapAllocation::HugeObjectIndex, AllocationClass::Metadata)]
-    #[case::manager_header(FractalHeapAllocation::ManagedFsmHeader, AllocationClass::Metadata)]
-    #[case::manager_sections(
-        FractalHeapAllocation::ManagedFsmSectionList,
-        AllocationClass::Metadata
-    )]
-    #[case::huge_payload(FractalHeapAllocation::HugeObject, AllocationClass::Raw)]
-    fn heap_metadata_and_huge_payloads_have_distinct_allocation_classes(
-        #[case] kind: FractalHeapAllocation,
-        #[case] class: AllocationClass,
-    ) {
-        assert_eq!(kind.allocation_class(), class);
     }
 
     #[rstest::rstest]
@@ -2622,14 +2575,6 @@ mod tests {
                     FractalHeapAllocation::ManagedFsmSectionList
                 ),
             ]
-        );
-        assert_eq!(
-            FractalHeapAllocation::ManagedFsmHeader.allocation_class(),
-            AllocationClass::Metadata
-        );
-        assert_eq!(
-            FractalHeapAllocation::ManagedFsmSectionList.allocation_class(),
-            AllocationClass::Metadata
         );
     }
 

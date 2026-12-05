@@ -10,14 +10,13 @@ use alloc::vec::Vec;
 use core::cmp::Ordering;
 use core::num::NonZeroU16;
 
-use hdf5_pure_core::__private::ReadAt;
+use hdf5_pure_core::__private::{NonEmptyRange, ReadAt};
 use hdf5_pure_core::PhysicalAddress;
 use hdf5_pure_format::__private::BTreeV2LinkNameIndex;
 use hdf5_pure_format::__private::BTreeV2LinkRecordContext;
 use hdf5_pure_format::__private::BorrowedBody;
 use hdf5_pure_format::__private::FractalHeapIdLayout;
 use hdf5_pure_format::__private::{BTREE_V2_LINK_CREATION_ORDER, BTREE_V2_LINK_NAME};
-use hdf5_pure_space::__private::Extent;
 
 #[cfg(test)]
 use crate::UserblockSize;
@@ -240,7 +239,7 @@ pub(crate) fn collect_dense_group_index_storage_extents(
     source: &(impl ReadAt<StoredAddress> + ?Sized),
     link_info: &LinkInfoMessage,
     widths: FormatWidths,
-) -> Result<Vec<Extent>, FormatError> {
+) -> Result<Vec<NonEmptyRange<StoredAddress>>, FormatError> {
     let Some(fractal_heap_address) = link_info.fractal_heap_address() else {
         return Ok(Vec::new());
     };

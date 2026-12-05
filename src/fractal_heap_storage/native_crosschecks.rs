@@ -1,9 +1,11 @@
 //! Huge-object ownership and read crosschecks against libhdf5.
 
 #![cfg(test)]
-use hdf5_pure_core::__private::ByteLength;
+
+use core::num::NonZeroU64;
+
+use hdf5_pure_core::__private::NonEmptyRange;
 use hdf5_pure_format::__private::{FormatWidths, FractalHeapHeader, FractalHeapIdLayout};
-use hdf5_pure_space::__private::Extent;
 use test_util_hdf5::heap_allocations::{AllocationKind, Heap};
 
 use crate::access_mode::AccessMode;
@@ -53,7 +55,8 @@ fn c_written_filtered_huge_objects_have_exact_storage_and_contents(
                 kind => panic!("unexpected heap allocation: {kind:?}"),
             };
             (
-                Extent::new(StoredAddress::new(at), ByteLength::new(length)).unwrap(),
+                NonEmptyRange::new(StoredAddress::new(at), NonZeroU64::new(length).unwrap())
+                    .unwrap(),
                 kind,
             )
         })

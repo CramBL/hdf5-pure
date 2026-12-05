@@ -553,7 +553,7 @@ fn reclamation_retains_storage_after_heap_validation_fails(
                 &session,
                 FileRange::new(
                     session.address_map().to_physical(extent.start()).unwrap(),
-                    extent.len().get()
+                    extent.length().get(),
                 )
                 .unwrap()
             ),
@@ -743,7 +743,7 @@ fn deleting_a_filtered_heap_with_huge_objects_reclaims_its_encoded_allocations(
                 &session,
                 FileRange::new(
                     session.address_map().to_physical(extent.start()).unwrap(),
-                    extent.len().get()
+                    extent.length().get(),
                 )
                 .unwrap()
             ),
@@ -2649,7 +2649,7 @@ fn write_rejected_heap_owner(
         .into_iter()
         .filter(|&(range, _)| {
             heap.allocations().iter().all(|(extent, _)| {
-                (extent.start(), extent.len().get())
+                (extent.start(), extent.length().get())
                     != (
                         session.address_map().to_stored(range.start()).unwrap(),
                         range.length(),
