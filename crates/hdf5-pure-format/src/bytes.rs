@@ -557,6 +557,58 @@ impl<'a> ByteCursorMut<'a> {
     }
 }
 
+/// A sequential writer into a pre-sized mutable byte slice.
+///
+/// Callers check the output length up front. The writer panics if a write exceeds the remaining
+/// slice.
+pub(crate) struct SliceWriter<'a> {
+    remaining: &'a mut [u8],
+}
+
+impl<'a> SliceWriter<'a> {
+    /// Returns a writer at the start of `output`.
+    pub(crate) fn new(output: &'a mut [u8]) -> Self {
+        Self { remaining: output }
+    }
+
+    /// Writes one byte and advances the writer.
+    pub(crate) fn write_byte(&mut self, byte: u8) {
+        self.write_bytes(&[byte]);
+    }
+
+    /// Copies `bytes` into the remaining slice and advances past them.
+    pub(crate) fn write_bytes(&mut self, bytes: &[u8]) {
+        let (head, tail) = core::mem::take(&mut self.remaining).split_at_mut(bytes.len());
+        head.copy_from_slice(bytes);
+        self.remaining = tail;
+    }
+
+    /// Writes the low `width` little-endian bytes of `value` and advances the writer.
+    ///
+    /// In debug builds, asserts that `width` is at most 8 and that bytes above `width` are zero
+    /// when `width` is nonzero.
+    pub(crate) fn write_uint_le(&mut self, value: u64, width: usize) {
+        debug_assert!(width <= core::mem::size_of::<u64>());
+        debug_assert!(width == 0 || value.to_le_bytes()[width..].iter().all(|&byte| byte == 0));
+        self.write_bytes(&value.to_le_bytes()[..width]);
+    }
+
+    /// Fills the remaining slice with `byte`.
+    pub(crate) fn fill_remaining(self, byte: u8) {
+        self.remaining.fill(byte);
+    }
+
+    /// Returns the number of unwritten bytes remaining in the slice.
+    pub(crate) fn remaining_len(&self) -> usize {
+        self.remaining.len()
+    }
+
+    /// Returns `true` if no unwritten bytes remain in the slice.
+    pub(crate) fn is_empty(&self) -> bool {
+        self.remaining.is_empty()
+    }
+}
+
 /// A byte cursor with little-endian scalar readers.
 ///
 /// Successful reads advance past the acquired bytes. Failed reads leave the cursor unchanged.

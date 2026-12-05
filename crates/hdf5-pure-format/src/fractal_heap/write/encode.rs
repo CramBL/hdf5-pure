@@ -2,7 +2,7 @@ use alloc::vec;
 use alloc::vec::Vec;
 
 use crate::address::{StoredAddress, StoredAddressExt};
-use crate::bytes::UnexpectedEof;
+use crate::bytes::{SliceWriter, UnexpectedEof};
 use crate::checksum;
 use crate::codec::{Encode, Sealed};
 use crate::fractal_heap::block::{CHECKSUM_LEN, DIRECT_SIGNATURE, INDIRECT_SIGNATURE, VERSION};
@@ -152,24 +152,25 @@ impl Encode for ManagedHeapDirectBlockEncoding<'_> {
         let block = self.plan.direct_block(self.direct_index);
         let checksum_at = {
             let mut writer = SliceWriter::new(block_buf);
-            writer.write_prefix(
+            write_block_prefix(
+                &mut writer,
                 &DIRECT_SIGNATURE,
                 self.owner,
                 self.plan.offset_width(),
                 block.heap_offset,
                 self.plan.block_offset_bytes(),
             );
-            let checksum_at = required - writer.remaining.len();
+            let checksum_at = required - writer.remaining_len();
             writer.write_bytes(&[0; CHECKSUM_LEN]);
             debug_assert_eq!(
-                (required - writer.remaining.len()) as u64,
+                (required - writer.remaining_len()) as u64,
                 self.plan.direct_header_size()
             );
             for &object_index in &block.objects {
                 debug_assert_eq!(
                     block
                         .heap_offset
-                        .checked_add((required - writer.remaining.len()) as u64),
+                        .checked_add((required - writer.remaining_len()) as u64),
                     Some(self.plan.heap_offset(object_index))
                 );
                 writer.write_bytes(self.objects[object_index]);
@@ -246,7 +247,8 @@ impl Encode for ManagedHeapIndirectBlockEncoding<'_> {
         let block = self.plan.indirect_block(self.indirect_index);
         let (body, checksum_field) = block_buf.split_at_mut(required - CHECKSUM_LEN);
         let mut writer = SliceWriter::new(body);
-        writer.write_prefix(
+        write_block_prefix(
+            &mut writer,
             &INDIRECT_SIGNATURE,
             self.owner,
             self.plan.offset_width(),
@@ -265,7 +267,7 @@ impl Encode for ManagedHeapIndirectBlockEncoding<'_> {
             };
             writer.write_uint_le(address.get(), offset_width);
         }
-        debug_assert!(writer.remaining.is_empty());
+        debug_assert!(writer.is_empty());
         let checksum = checksum::jenkins_lookup3(body);
         checksum_field.copy_from_slice(&checksum.to_le_bytes());
         Ok(required)
@@ -293,46 +295,16 @@ impl CheckedBlockAddresses<'_> {
     }
 }
 
-struct SliceWriter<'a> {
-    remaining: &'a mut [u8],
-}
-
-impl<'a> SliceWriter<'a> {
-    fn new(output: &'a mut [u8]) -> Self {
-        Self { remaining: output }
-    }
-
-    fn write_prefix(
-        &mut self,
-        signature: &[u8; 4],
-        owner: StoredAddress,
-        offset_width: OffsetWidth,
-        heap_offset: u64,
-        block_offset_bytes: usize,
-    ) {
-        self.write_bytes(signature);
-        self.write_byte(VERSION);
-        self.write_uint_le(owner.get(), usize::from(offset_width.get()));
-        self.write_uint_le(heap_offset, block_offset_bytes);
-    }
-
-    fn write_bytes(&mut self, bytes: &[u8]) {
-        let (head, tail) = core::mem::take(&mut self.remaining).split_at_mut(bytes.len());
-        head.copy_from_slice(bytes);
-        self.remaining = tail;
-    }
-
-    fn write_byte(&mut self, byte: u8) {
-        self.write_bytes(&[byte]);
-    }
-
-    fn write_uint_le(&mut self, value: u64, width: usize) {
-        debug_assert!(width <= core::mem::size_of::<u64>());
-        debug_assert!(value.to_le_bytes()[width..].iter().all(|&byte| byte == 0));
-        self.write_bytes(&value.to_le_bytes()[..width]);
-    }
-
-    fn fill_remaining(self, byte: u8) {
-        self.remaining.fill(byte);
-    }
+fn write_block_prefix(
+    writer: &mut SliceWriter<'_>,
+    signature: &[u8; 4],
+    owner: StoredAddress,
+    offset_width: OffsetWidth,
+    heap_offset: u64,
+    block_offset_bytes: usize,
+) {
+    writer.write_bytes(signature);
+    writer.write_byte(VERSION);
+    writer.write_uint_le(owner.get(), usize::from(offset_width.get()));
+    writer.write_uint_le(heap_offset, block_offset_bytes);
 }

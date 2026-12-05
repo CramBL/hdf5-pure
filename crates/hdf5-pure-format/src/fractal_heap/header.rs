@@ -6,7 +6,7 @@ use hdf5_pure_core::__private::FileRegion;
 use hdf5_pure_core::PhysicalAddress;
 
 use crate::address::StoredAddress;
-use crate::bytes::{self, UnexpectedEof};
+use crate::bytes::{self, SliceWriter, UnexpectedEof};
 use crate::checksum;
 use crate::codec::{self, DecodeFrame, DecodePrefix, Encode, Parsed, Sealed};
 use crate::convert::Narrow;
@@ -479,7 +479,7 @@ impl Encode for FractalHeapHeaderEncoding {
         writer.write_bytes(&start_root_rows.to_le_bytes());
         writer.write_uint_le(root_block_address.get(), offset_width);
         writer.write_bytes(&current_rows_in_root_indirect_block.to_le_bytes());
-        debug_assert!(writer.remaining.is_empty());
+        debug_assert!(writer.is_empty());
         checksum_field.copy_from_slice(&checksum::jenkins_lookup3(body).to_le_bytes());
         Ok(required)
     }
@@ -815,30 +815,6 @@ impl FractalHeapHeaderPrefix {
             frame: FractalHeapHeaderFrame::new(offsets, lengths, filter_encoded_len)?,
             widths: FormatWidths { offsets, lengths },
         })
-    }
-}
-
-struct SliceWriter<'a> {
-    remaining: &'a mut [u8],
-}
-
-impl<'a> SliceWriter<'a> {
-    fn new(remaining: &'a mut [u8]) -> Self {
-        Self { remaining }
-    }
-
-    fn write_byte(&mut self, value: u8) {
-        self.write_bytes(&[value]);
-    }
-
-    fn write_bytes(&mut self, bytes: &[u8]) {
-        let (head, tail) = core::mem::take(&mut self.remaining).split_at_mut(bytes.len());
-        head.copy_from_slice(bytes);
-        self.remaining = tail;
-    }
-
-    fn write_uint_le(&mut self, value: u64, width: usize) {
-        self.write_bytes(&value.to_le_bytes()[..width]);
     }
 }
 

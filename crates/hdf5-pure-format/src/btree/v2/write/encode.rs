@@ -11,7 +11,7 @@ use crate::btree::v2::node::INTERNAL_SIGNATURE;
 use crate::btree::v2::node::LEAF_SIGNATURE;
 use crate::btree::v2::node::NODE_CHECKSUM_LEN;
 use crate::btree::v2::node::NODE_VERSION;
-use crate::bytes::UnexpectedEof;
+use crate::bytes::{SliceWriter, UnexpectedEof};
 use crate::checksum;
 use crate::codec::{Encode, Sealed};
 use crate::convert::Narrow;
@@ -21,7 +21,7 @@ use crate::width::FormatWidths;
 use crate::width::LengthWidth;
 use crate::width::OffsetWidth;
 
-use super::checked::{self, CheckedNodeEncoding};
+use super::checked::CheckedNodeEncoding;
 use super::placement::BTreeV2Placement;
 use super::plan::{BTreeV2Plan, CheckedRecords};
 
@@ -137,7 +137,7 @@ impl Encode for BTreeV2HeaderEncoding {
         );
         writer.write_bytes(&self.root_records.to_le_bytes());
         writer.write_uint_le(self.total_records, usize::from(self.widths.lengths.get()));
-        debug_assert!(writer.remaining.is_empty());
+        debug_assert!(writer.is_empty());
         checksum_field.copy_from_slice(&checksum::jenkins_lookup3(body).to_le_bytes());
         Ok(required)
     }
@@ -229,7 +229,7 @@ impl Encode for BTreeV2NodeEncoding<'_> {
                     plan.info().total_nrec_size(node.depth()),
                 );
             }
-            required - writer.remaining.len()
+            required - writer.remaining_len()
         };
         let (used, tail) = node_buf.split_at_mut(used_len);
         let (checksum_field, padding) = tail.split_at_mut(NODE_CHECKSUM_LEN);
@@ -462,31 +462,6 @@ impl CheckedNodeAddresses<'_> {
             }
             Self::Placed(addresses) => addresses[index],
         }
-    }
-}
-
-struct SliceWriter<'a> {
-    remaining: &'a mut [u8],
-}
-
-impl<'a> SliceWriter<'a> {
-    fn new(output: &'a mut [u8]) -> Self {
-        Self { remaining: output }
-    }
-
-    fn write_bytes(&mut self, bytes: &[u8]) {
-        let (head, tail) = core::mem::take(&mut self.remaining).split_at_mut(bytes.len());
-        head.copy_from_slice(bytes);
-        self.remaining = tail;
-    }
-
-    fn write_byte(&mut self, byte: u8) {
-        self.write_bytes(&[byte]);
-    }
-
-    fn write_uint_le(&mut self, value: u64, width: usize) {
-        debug_assert!(width == 0 || checked::count_fits(value, width));
-        self.write_bytes(&value.to_le_bytes()[..width]);
     }
 }
 
