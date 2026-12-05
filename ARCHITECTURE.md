@@ -6,8 +6,10 @@ The workspace separates HDF5 semantic policy, byte representation, and file exec
 `hdf5-pure-core` owns shared types exposed through the `hdf5-pure` API.
 `hdf5-pure-space` owns pure HDF5 file-space allocation and free-space policy.
 `hdf5-pure-format` defines on-disk structures and their byte encodings.
-`hdf5-pure` depends on those implementation crates and retains the file API, storage access, and
-crash-safe publication.
+`hdf5-pure-metadata` owns portable HDF5 metadata interpretation, traversal, resolution, and pure
+structural planning.
+`hdf5-pure` depends on the active implementation crates and retains the file API, storage
+access, and crash-safe publication.
 
 | Package | Responsibility |
 |---|---|
@@ -15,6 +17,7 @@ crash-safe publication.
 | `hdf5-pure-space` | Semantic file-space allocation policy, reusable-space state, PAGE rules, and semantic free-space manager planning |
 | `hdf5-pure-format` | Checked byte reads, checksums, message flags, object headers and the version 2 object header writer, the Link Info message parser, and parsers and encoders for the superblock, for datatype, dataspace, layout, fill-value, filter-pipeline, link, attribute info, and File Space Info messages, and for shared message references |
 | `hdf5-pure-filter` | Filter algorithms and execution primitives |
+| `hdf5-pure-metadata` | Portable HDF5 metadata interpretation, traversal, resolution, and pure structural planning |
 | `hdf5-pure` | File access, object navigation, chunk lookup, editing, caching, free-space manager I/O and durability, the public file API, and MATLAB v7.3 support |
 
 `hdf5-pure-space` depends only on `hdf5-pure-core`. It decides which ranges are reusable, which
@@ -43,12 +46,12 @@ paths.
 |---|---|
 | `hdf5-pure` | The primary stable public facade |
 | `hdf5-pure-core` | Stable: a small portable crate that owns the canonical shared public types |
-| `hdf5-pure-format`, `hdf5-pure-filter`, and `hdf5-pure-space` | No independent compatibility guarantee at this time |
+| `hdf5-pure-format`, `hdf5-pure-filter`, `hdf5-pure-metadata`, and `hdf5-pure-space` | No independent compatibility guarantee at this time |
 
-`hdf5-pure-format`, `hdf5-pure-filter`, and `hdf5-pure-space` export their implementation surfaces
-to the other workspace crates through a hidden `__private` module each. Besides that module, the
-format crate's root exports only `hdf5-pure-core` items, and the filter and space crate roots export
-nothing.
+`hdf5-pure-format`, `hdf5-pure-filter`, `hdf5-pure-metadata`, and `hdf5-pure-space` export their
+implementation surfaces to the other workspace crates through a hidden `__private` module each.
+Besides that module, the format crate's root exports only `hdf5-pure-core` items, and the filter,
+metadata, and space crate roots export nothing.
 
 Public API exposed by `hdf5-pure` does not use types canonically owned by an
 implementation crate. A shared type that needs a stable identity across crate
