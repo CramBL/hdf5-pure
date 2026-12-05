@@ -60,6 +60,7 @@ use crate::source;
 use crate::source::BytesSource;
 use crate::source::MetadataCacheConfig;
 use crate::source::RangeReader;
+use crate::source::SourceReader;
 
 use super::CHUNK;
 use super::Observation;
@@ -1592,7 +1593,7 @@ fn assert_malformed_pointer(
         (stored, parse_length)
     );
     assert_eq!(
-        source.read_range(range).unwrap_err(),
+        SourceReader::new(&source).read_range(range).unwrap_err(),
         FormatError::UnexpectedSourceEof {
             expected: stored.checked_add(parse_length).unwrap(),
             available: u64::try_from(image.len()).unwrap()

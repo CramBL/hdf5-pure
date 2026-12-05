@@ -8,7 +8,6 @@ use hdf5_pure_core::{AddressRange, MetadataBytes, PhysicalAddress, StoredAddress
 use crate::address::{AddressMap, ImageFormat};
 use crate::convert::Narrow;
 use crate::error::FormatError;
-use crate::source::RangeReader;
 use crate::width::FormatWidths;
 
 mod bytes;
@@ -112,8 +111,35 @@ impl<'a, R: ResidentReadAt<'a>> ResidentReadAt<'a> for PhysicalView<R> {
     }
 }
 
-impl<R: ReadAt<PhysicalAddress>> RangeReader for PhysicalView<R> {
+/// Metadata reads with requests in the coordinate system of `R`.
+///
+/// Returned [`MetadataBytes`] retain their physical ranges. Readers implementing
+/// [`ReadAt<PhysicalAddress>`] use [`FileRange`]. Readers implementing [`ReadAt<StoredAddress>`]
+/// require a checked stored-coordinate range.
+pub(crate) trait RangeReader<R = FileRange> {
+    /// Returns the bytes of `range`, borrowed from a byte slice or read through a [`ReadAt`]
+    /// reader.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`FormatError::UnexpectedSourceEof`] if the source ends inside `range`,
+    /// [`FormatError::ValueTooLargeForPlatform`] if the range length exceeds [`usize::MAX`],
+    /// [`FormatError::OffsetOverflow`] if resolving a stored start or physical range exceeds
+    /// [`u64::MAX`], and errors from reading the source.
+    fn read_range(&self, range: R) -> Result<MetadataBytes<'_>, FormatError>;
+}
+
+impl<R: ReadAt<PhysicalAddress> + ?Sized> RangeReader<FileRange> for R {
     fn read_range(&self, range: FileRange) -> Result<MetadataBytes<'_>, FormatError> {
+        self.read_metadata(range.start(), range.length().to_usize()?)
+    }
+}
+
+impl<R: ReadAt<StoredAddress> + ?Sized> RangeReader<AddressRange<StoredAddress>> for R {
+    fn read_range(
+        &self,
+        range: AddressRange<StoredAddress>,
+    ) -> Result<MetadataBytes<'_>, FormatError> {
         self.read_metadata(range.start(), range.length().to_usize()?)
     }
 }
@@ -211,15 +237,6 @@ impl<R: ReadAt<PhysicalAddress>> ReadAt<StoredAddress> for StoredView<R> {
         self.physical
             .metadata_origin()?
             .checked_add(self.physical.address_map().effective_base().get())
-    }
-}
-
-impl<R: ReadAt<PhysicalAddress>> RangeReader<AddressRange<StoredAddress>> for StoredView<R> {
-    fn read_range(
-        &self,
-        range: AddressRange<StoredAddress>,
-    ) -> Result<MetadataBytes<'_>, FormatError> {
-        self.read_metadata(range.start(), range.length().to_usize()?)
     }
 }
 

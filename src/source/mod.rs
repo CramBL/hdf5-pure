@@ -14,6 +14,7 @@ mod view;
 
 pub(crate) use view::PhysicalBytes;
 pub(crate) use view::PhysicalView;
+pub(crate) use view::RangeReader;
 pub(crate) use view::StoredBytes;
 #[cfg(any(test, doc))]
 pub(crate) use view::StoredView;
@@ -22,7 +23,6 @@ pub(crate) use view::StoredView;
 pub(crate) use backend::BaseOffsetSource;
 #[cfg(any(feature = "std", test, doc))]
 pub(crate) use backend::BytesSource;
-pub(crate) use backend::RangeReader;
 pub(crate) use backend::SourceReader;
 pub use backend::{MetadataCacheConfig, MetadataCacheStats, Source};
 #[cfg(feature = "std")]
