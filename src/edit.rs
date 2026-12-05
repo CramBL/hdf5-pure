@@ -1171,7 +1171,7 @@ impl OpeningSession {
         self.session.set_page_buffer_size(page_buffer)?;
         let metadata = self.shared_table.map(|message| {
             OpeningMetadata::from_message(
-                &self.session.opened_source(),
+                PhysicalSource::new(&self.session.opened_source()),
                 message,
                 self.session.widths(),
             )
@@ -2358,7 +2358,7 @@ impl WriteEngine {
         source: &'a S,
         context: &FileContext,
         observer: Option<&mut dyn FnMut(ObjectHeaderChunk<'_>)>,
-    ) -> Result<Option<ExtensionSummary<'a, S>>, FormatError> {
+    ) -> Result<Option<ExtensionSummary<SourceAcquisition<'a, S>>>, FormatError> {
         let superblock = context.superblock();
         let widths = context.widths();
         let base = context.addresses();
@@ -2379,11 +2379,10 @@ impl WriteEngine {
         // userblock as well, so the address is resolved here for both.
         let ext_addr = base.resolve(ext_rel)?.get();
         ExtensionSummary::read(
-            source,
+            SourceAcquisition::new(source),
             AccessMode::ReadWrite,
             PhysicalAddress::new(ext_addr),
-            widths,
-            base,
+            MetadataContext::new(widths, base),
             observer,
         )
         .map(Some)
@@ -2563,11 +2562,10 @@ impl WriteEngine {
             return Ok(None);
         };
         let Ok(summary) = SharedTableSummary::read(
-            self.image(),
+            &SourceAcquisition::new(self.image()),
             AccessMode::ReadWrite,
             PhysicalAddress::new(abs),
-            widths,
-            base,
+            MetadataContext::new(widths, base),
         ) else {
             return Ok(None);
         };

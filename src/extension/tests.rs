@@ -16,13 +16,13 @@ use crate::address::AddressContext;
 use crate::address::BaseAddress;
 use crate::address::BaseAddressExt;
 use crate::address::DecodedStoredAddress;
+use crate::address::MetadataContext;
 use crate::address::StoredAddress;
 use crate::address::StoredAddressExt;
 use crate::error::FormatError;
 use crate::extension::ExtensionSummary;
 use crate::extension::SharedTableSummary;
 use crate::file_space_info::FileSpaceStrategy;
-use crate::source::BytesSource;
 use crate::width::FormatWidths;
 use crate::width::LengthWidth;
 use crate::width::OffsetWidth;
@@ -78,16 +78,17 @@ fn extension_facts_preserve_independent_message_results(
             }))
             .build(),
     };
-    let source = BytesSource::new(bytes);
     let facts = ExtensionSummary::read(
-        &source,
+        bytes.as_slice(),
         AccessMode::ReadWrite,
         PhysicalAddress::new(0),
-        FormatWidths {
-            offsets: OffsetWidth::Eight,
-            lengths: LengthWidth::Eight,
-        },
-        AddressContext::from_effective_base(BaseAddress::ZERO),
+        MetadataContext::new(
+            FormatWidths {
+                offsets: OffsetWidth::Eight,
+                lengths: LengthWidth::Eight,
+            },
+            AddressContext::from_effective_base(BaseAddress::ZERO),
+        ),
         None,
     )
     .unwrap();
@@ -139,32 +140,31 @@ fn extension_facts_preserve_independent_message_results(
 #[case::combined(false)]
 #[case::shared_table_only(true)]
 fn a_later_header_error_precedes_a_pending_message_error(#[case] shared_only: bool) {
-    let source = BytesSource::new(
-        v2::Header::new()
-            .message(Message::new(MessageType::FILE_SPACE_INFO, &[99]))
-            .message(
-                Message::new(MessageType::UNKNOWN, &[0xA5])
-                    .with_flags(MessageFlags::FAIL_IF_UNKNOWN_ALWAYS),
-            )
-            .build(),
-    );
+    let bytes = v2::Header::new()
+        .message(Message::new(MessageType::FILE_SPACE_INFO, &[99]))
+        .message(
+            Message::new(MessageType::UNKNOWN, &[0xA5])
+                .with_flags(MessageFlags::FAIL_IF_UNKNOWN_ALWAYS),
+        )
+        .build();
     let address = PhysicalAddress::new(0);
-    let widths = FormatWidths {
-        offsets: OffsetWidth::Eight,
-        lengths: LengthWidth::Eight,
-    };
-    let addresses = AddressContext::from_effective_base(BaseAddress::ZERO);
+    let context = MetadataContext::new(
+        FormatWidths {
+            offsets: OffsetWidth::Eight,
+            lengths: LengthWidth::Eight,
+        },
+        AddressContext::from_effective_base(BaseAddress::ZERO),
+    );
     let error = if shared_only {
-        SharedTableSummary::read(&source, AccessMode::ReadWrite, address, widths, addresses)
+        SharedTableSummary::read(bytes.as_slice(), AccessMode::ReadWrite, address, context)
             .err()
             .unwrap()
     } else {
         ExtensionSummary::read(
-            &source,
+            bytes.as_slice(),
             AccessMode::ReadWrite,
             address,
-            widths,
-            addresses,
+            context,
             None,
         )
         .err()
@@ -179,41 +179,39 @@ fn a_later_header_error_precedes_a_pending_message_error(#[case] shared_only: bo
 #[cfg(any(target_arch = "x86_64", target_arch = "aarch64"))]
 #[test]
 fn a_shared_table_query_skips_file_space_decoding_and_allocation() {
-    let source = BytesSource::new(
-        v2::Header::new()
-            .message(Message::new(
-                MessageType::FILE_SPACE_INFO,
-                &file_space_info::version_0(
-                    Widths::EIGHT,
-                    file_space_info::ALL_PERSIST,
-                    7,
-                    &[u64::MAX; file_space_info::VERSION_0_MANAGERS],
-                ),
-            ))
-            .message(Message::new(
-                MessageType::SHARED_MESSAGE_TABLE,
-                &sohm::table_message(8_192, 2, Widths::EIGHT),
-            ))
-            .message(Message::new(MessageType::SHARED_MESSAGE_TABLE, &[99]))
-            .build(),
-    );
+    let bytes = v2::Header::new()
+        .message(Message::new(
+            MessageType::FILE_SPACE_INFO,
+            &file_space_info::version_0(
+                Widths::EIGHT,
+                file_space_info::ALL_PERSIST,
+                7,
+                &[u64::MAX; file_space_info::VERSION_0_MANAGERS],
+            ),
+        ))
+        .message(Message::new(
+            MessageType::SHARED_MESSAGE_TABLE,
+            &sohm::table_message(8_192, 2, Widths::EIGHT),
+        ))
+        .message(Message::new(MessageType::SHARED_MESSAGE_TABLE, &[99]))
+        .build();
     let address = PhysicalAddress::new(0);
-    let widths = FormatWidths {
-        offsets: OffsetWidth::Eight,
-        lengths: LengthWidth::Eight,
-    };
-    let addresses = AddressContext::from_effective_base(BaseAddress::ZERO);
+    let context = MetadataContext::new(
+        FormatWidths {
+            offsets: OffsetWidth::Eight,
+            lengths: LengthWidth::Eight,
+        },
+        AddressContext::from_effective_base(BaseAddress::ZERO),
+    );
     let (selected, measured) = allocation::measure("shared_table_only", || {
-        SharedTableSummary::read(&source, AccessMode::ReadWrite, address, widths, addresses)
-            .unwrap()
+        SharedTableSummary::read(bytes.as_slice(), AccessMode::ReadWrite, address, context).unwrap()
     });
     let (combined, control) = allocation::measure("shared_table_combined_control", || {
         ExtensionSummary::read(
-            &source,
+            bytes.as_slice(),
             AccessMode::ReadWrite,
             address,
-            widths,
-            addresses,
+            context,
             None,
         )
         .unwrap()
@@ -241,21 +239,21 @@ fn a_shared_table_query_skips_file_space_decoding_and_allocation() {
 
 #[test]
 fn a_shared_table_query_preserves_readable_message_errors() {
-    let source = BytesSource::new(
-        v2::Header::new()
-            .message(Message::new(MessageType::FILE_SPACE_INFO, &[98]))
-            .message(Message::new(MessageType::SHARED_MESSAGE_TABLE, &[99]))
-            .build(),
-    );
+    let bytes = v2::Header::new()
+        .message(Message::new(MessageType::FILE_SPACE_INFO, &[98]))
+        .message(Message::new(MessageType::SHARED_MESSAGE_TABLE, &[99]))
+        .build();
     let summary = SharedTableSummary::read(
-        &source,
+        bytes.as_slice(),
         AccessMode::ReadWrite,
         PhysicalAddress::new(0),
-        FormatWidths {
-            offsets: OffsetWidth::Eight,
-            lengths: LengthWidth::Eight,
-        },
-        AddressContext::from_effective_base(BaseAddress::ZERO),
+        MetadataContext::new(
+            FormatWidths {
+                offsets: OffsetWidth::Eight,
+                lengths: LengthWidth::Eight,
+            },
+            AddressContext::from_effective_base(BaseAddress::ZERO),
+        ),
     )
     .unwrap();
     let error = summary.into_message().unwrap_err();

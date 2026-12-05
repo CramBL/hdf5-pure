@@ -181,7 +181,7 @@ fn a_complete_source_open_reads_the_extension_once(
             )
             .unwrap();
             let empty = OpeningMetadata::from_message(
-                &OpenedSource::for_test(source.as_ref(), opened.addresses()),
+                PhysicalSource::new(&OpenedSource::for_test(source.as_ref(), opened.addresses())),
                 Ok(None),
                 widths,
             );
@@ -290,7 +290,11 @@ fn a_complete_writable_open_reuses_prepared_extension_facts(
                 session.addresses().effective_base().get(),
             )
             .unwrap();
-            let empty = OpeningMetadata::from_message(&session.opened_source(), Ok(None), widths);
+            let empty = OpeningMetadata::from_message(
+                PhysicalSource::new(&session.opened_source()),
+                Ok(None),
+                widths,
+            );
             PreviousOpening::new(FileInner::from_parts(
                 Backend::Edit(Box::new(Mutex::new(session))),
                 AccessMode::ReadWrite,
@@ -413,7 +417,7 @@ impl PreviousOpening {
             .require_complete(u64::try_from(data.len()).unwrap())
             .unwrap();
         let empty = OpeningMetadata::from_message(
-            &OpenedSource::for_test(&BytesSource::new(&data), opened.addresses()),
+            PhysicalSource::from_acquisition(data.as_slice(), opened.addresses()),
             Ok(None),
             widths,
         );
@@ -445,7 +449,12 @@ impl PreviousOpening {
                 .ok()?
                 .into_value();
             file.with_opened_source(|source| {
-                OpeningMetadata::from_message(source, Ok(Some(message)), file.widths).into_table()
+                OpeningMetadata::from_message(
+                    PhysicalSource::new(source),
+                    Ok(Some(message)),
+                    file.widths,
+                )
+                .into_table()
             })
         })();
         Arc::new(Self { file, cached_info })

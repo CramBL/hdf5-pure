@@ -281,7 +281,7 @@ fn extract_stored_attributes_parsing(
         &dyn SharedResolver,
     ) -> Result<AttributeMessage, FormatError>,
 ) -> Result<Vec<StoredAttribute>, FormatError> {
-    let resolver = SourceResolver::new(source, access_mode, widths, sohm);
+    let resolver = SourceResolver::new(PhysicalSource::new(source), access_mode, widths, sohm);
     let mut attrs = Vec::new();
 
     for (msg, body) in header.message_bodies() {
@@ -425,7 +425,7 @@ fn extract_dense_attributes_from_source(
         &dyn SharedResolver,
     ) -> Result<AttributeMessage, FormatError>,
 ) -> Result<Vec<StoredAttribute>, FormatError> {
-    let resolver = SourceResolver::new(source, access_mode, widths, sohm);
+    let resolver = SourceResolver::new(PhysicalSource::new(source), access_mode, widths, sohm);
     let mut attrs = Vec::new();
     let stored = PhysicalSource::new(source).stored();
     visit_dense_attribute_messages_from_source(

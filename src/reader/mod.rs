@@ -1818,8 +1818,13 @@ impl FileInner {
     /// objects with inline metadata when the shared-message table is unavailable.
     fn read_sohm_table(&self) -> Option<Box<crate::sohm::SohmTable>> {
         self.with_opened_source(|source| {
-            OpeningMetadata::read(source, self.access_mode, &self.superblock, self.widths)
-                .into_table()
+            OpeningMetadata::read(
+                PhysicalSource::new(source),
+                self.access_mode,
+                &self.superblock,
+                self.widths,
+            )
+            .into_table()
         })
     }
 
@@ -2439,7 +2444,7 @@ impl FileInner {
         let reference = body.decode::<SharedMessageRef>(self.widths)?;
         let resolved = self.with_opened_source(|source| {
             SourceResolver::with_resident(
-                source,
+                PhysicalSource::new(source),
                 self.access_mode(),
                 self.widths,
                 self.sohm_table.as_deref(),

@@ -11,6 +11,7 @@ use hdf5_pure_core::__private::MetadataBytesExt;
 use hdf5_pure_core::__private::{FileRange, MetadataFrame};
 use hdf5_pure_core::MetadataBytes;
 use hdf5_pure_core::PhysicalAddress;
+use hdf5_pure_format::__private::MetadataSource;
 
 use crate::address::{BaseAddress, BaseAddressExt};
 use crate::convert;
@@ -212,7 +213,7 @@ impl ByteAcquisition for MetadataFrame<'_> {
     }
 
     fn read_at(&self, address: PhysicalAddress, buffer: &mut [u8]) -> Result<(), FormatError> {
-        self.bytes().read_at(address, buffer)
+        ByteAcquisition::read_at(self.bytes(), address, buffer)
     }
 
     fn metadata_origin(&self) -> Result<PhysicalAddress, FormatError> {
@@ -251,6 +252,36 @@ pub(crate) trait RangeReader<R = FileRange> {
 impl RangeReader for [u8] {
     fn read_range(&self, range: FileRange) -> Result<MetadataBytes<'_>, FormatError> {
         MetadataBytes::borrowed(range, bytes_in(self, range)?)
+    }
+}
+
+/// Adapts a [`ByteAcquisition`] to the [`MetadataSource`] trait that format parsers take.
+///
+/// Interprets each `u64` offset as a [`PhysicalAddress`] and forwards reads to the wrapped
+/// acquisition.
+pub(crate) struct AcquisitionMetadata<'a, A: ByteAcquisition + ?Sized>(pub(crate) &'a A);
+
+impl<A: ByteAcquisition + ?Sized> MetadataSource for AcquisitionMetadata<'_, A> {
+    type Bytes<'a>
+        = MetadataBytes<'a>
+    where
+        Self: 'a;
+
+    fn read_metadata(&self, offset: u64, length: usize) -> Result<Self::Bytes<'_>, FormatError> {
+        self.0.read_metadata(PhysicalAddress::new(offset), length)
+    }
+
+    fn len(&self) -> u64 {
+        self.0.len()
+    }
+
+    fn read_at(&self, offset: u64, buffer: &mut [u8]) -> Result<(), FormatError> {
+        self.0.read_at(PhysicalAddress::new(offset), buffer)
+    }
+
+    fn read_metadata_at(&self, offset: u64, length: usize) -> Result<Vec<u8>, FormatError> {
+        self.0
+            .read_metadata_at(PhysicalAddress::new(offset), length)
     }
 }
 

@@ -8,7 +8,9 @@ use hdf5_pure_core::{AddressRange, MetadataBytes, PhysicalAddress, StoredAddress
 use crate::address::{AddressContext, MetadataContext};
 use crate::convert::Narrow;
 use crate::error::FormatError;
-use crate::metadata_acquisition::{BorrowedAcquisition, ByteAcquisition, RangeReader};
+use crate::metadata_acquisition::{
+    AcquisitionMetadata, BorrowedAcquisition, ByteAcquisition, RangeReader,
+};
 
 mod bytes;
 mod read;
@@ -56,6 +58,18 @@ impl<A: ByteAcquisition> PhysicalSource<A> {
     /// Returns the captured effective address context.
     pub(crate) const fn addresses(&self) -> AddressContext {
         self.addresses
+    }
+
+    /// Borrows the wrapped [`ByteAcquisition`].
+    pub(crate) const fn acquisition(&self) -> &A {
+        &self.inner
+    }
+
+    /// Adapts the wrapped acquisition to [`MetadataSource`].
+    ///
+    /// [`MetadataSource`]: hdf5_pure_format::__private::MetadataSource
+    pub(crate) const fn metadata(&self) -> AcquisitionMetadata<'_, A> {
+        AcquisitionMetadata(&self.inner)
     }
 
     /// Returns the total readable byte length of the acquisition.

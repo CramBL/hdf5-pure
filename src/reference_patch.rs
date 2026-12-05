@@ -383,8 +383,12 @@ fn scan_parsed_header<S: OriginalSource + ?Sized>(
     plan: &mut Plan,
 ) -> Result<bool, Error> {
     let base = src.addresses();
-    let resolver =
-        crate::shared_message::SourceResolver::new(src, AccessMode::ReadWrite, widths, None);
+    let resolver = crate::shared_message::SourceResolver::new(
+        PhysicalSource::new(src),
+        AccessMode::ReadWrite,
+        widths,
+        None,
+    );
     let mut element_dt = None;
     let mut layout = None;
     for (message, body) in header.message_bodies() {
@@ -399,7 +403,7 @@ fn scan_parsed_header<S: OriginalSource + ?Sized>(
                 let resolved;
                 let body = if message.flags.is_shared() {
                     let resolver = crate::shared_message::SourceResolver::new(
-                        src,
+                        PhysicalSource::new(src),
                         AccessMode::ReadWrite,
                         widths,
                         // No shared-message table: a heap-stored datatype is not
@@ -559,7 +563,7 @@ fn scan_object<S: OriginalSource + ?Sized>(
     };
     // Resolve committed datatype addresses through the opened source's effective base.
     let resolver = crate::shared_message::SourceResolver::new(
-        src,
+        PhysicalSource::new(src),
         AccessMode::ReadWrite,
         widths,
         // No shared-message table; see the note on the other resolver in this

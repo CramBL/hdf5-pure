@@ -23,11 +23,10 @@ use crate::address::StoredAddress;
 use crate::convert::Narrow;
 use crate::error::FormatError;
 use crate::message_type::MessageType;
+use crate::metadata_acquisition::BorrowedAcquisition;
 use crate::object_header::ObjectHeader;
 use crate::sohm::SohmTable;
-use crate::source::OriginalSource;
 use crate::source::PhysicalSource;
-use crate::source::SourceMetadata;
 use crate::source::StoredBytes;
 use crate::width::FormatWidths;
 
@@ -129,24 +128,24 @@ impl SharedResolver for StoredResolver<'_> {
 /// Reads object headers and heap objects from the original backend. Heap
 /// references require a [`SohmTable`]. Read-write access requires complete validation of
 /// checksummed direct blocks for managed heap objects.
-pub(crate) struct SourceResolver<'a, S: OriginalSource + ?Sized> {
-    source: &'a S,
+pub(crate) struct SourceResolver<'a, A: BorrowedAcquisition<'a>> {
+    physical: PhysicalSource<A>,
     resident: Option<StoredBytes<'a>>,
     access_mode: AccessMode,
     widths: FormatWidths,
     sohm: Option<&'a SohmTable>,
 }
 
-impl<'a, S: OriginalSource + ?Sized> SourceResolver<'a, S> {
+impl<'a, A: BorrowedAcquisition<'a>> SourceResolver<'a, A> {
     /// Creates a resolver that reads through the original source's metadata interface.
     pub(crate) fn new(
-        source: &'a S,
+        physical: PhysicalSource<A>,
         access_mode: AccessMode,
         widths: FormatWidths,
         sohm: Option<&'a SohmTable>,
     ) -> Self {
         Self {
-            source,
+            physical,
             resident: None,
             access_mode,
             widths,
@@ -163,29 +162,29 @@ impl<'a, S: OriginalSource + ?Sized> SourceResolver<'a, S> {
     /// Returns [`FormatError::UnexpectedSourceEof`] if the effective base exceeds the resident
     /// image's byte length.
     pub(crate) fn with_resident(
-        source: &'a S,
+        physical: PhysicalSource<A>,
         access_mode: AccessMode,
         widths: FormatWidths,
         sohm: Option<&'a SohmTable>,
     ) -> Result<Self, FormatError> {
         Ok(Self {
-            resident: PhysicalSource::new(source)
+            resident: physical
                 .resident()
                 .map(|bytes| bytes.stored())
                 .transpose()?,
-            ..Self::new(source, access_mode, widths, sohm)
+            ..Self::new(physical, access_mode, widths, sohm)
         })
     }
 }
 
-impl<S: OriginalSource + ?Sized> SharedResolver for SourceResolver<'_, S> {
+impl<'a, A: BorrowedAcquisition<'a>> SharedResolver for SourceResolver<'a, A> {
     fn resolve(
         &self,
         reference: &SharedMessageRef,
         target: MessageType,
     ) -> Result<OwnedBody, FormatError> {
         let Self {
-            source,
+            physical,
             resident,
             access_mode,
             widths,
@@ -195,7 +194,6 @@ impl<S: OriginalSource + ?Sized> SharedResolver for SourceResolver<'_, S> {
             return StoredResolver::new(resident, access_mode, widths, sohm)
                 .resolve(reference, target);
         }
-        let physical = PhysicalSource::new(source);
         let address = match reference.location {
             SharedLocation::SohmHeap(id) => {
                 let table = sohm.ok_or(FormatError::UnsupportedSohmReference)?;
@@ -211,9 +209,9 @@ impl<S: OriginalSource + ?Sized> SharedResolver for SourceResolver<'_, S> {
             }
             SharedLocation::ObjectHeader(address) => address,
         };
-        let addresses = source.addresses();
+        let addresses = physical.addresses();
         let header = ObjectHeader::parse_from_source(
-            &SourceMetadata(source),
+            &physical.metadata(),
             access_mode,
             addresses.resolve(address)?.get(),
             widths,
@@ -373,7 +371,12 @@ mod tests {
             &source,
             AddressContext::from_effective_base(BaseAddress::new(base as u64)),
         );
-        let resolver = SourceResolver::new(&opened, AccessMode::ReadOnly, widths, None);
+        let resolver = SourceResolver::new(
+            PhysicalSource::new(&opened),
+            AccessMode::ReadOnly,
+            widths,
+            None,
+        );
         assert_eq!(
             resolver
                 .resolve_body(
@@ -423,14 +426,19 @@ mod tests {
         let widths = FormatWidths::from_sizes(8, 8).unwrap();
         let reference = test_util::datatype::committed_reference(address);
         let error = file.with_opened_source(|source| {
-            SourceResolver::with_resident(source, AccessMode::ReadOnly, widths, None)
-                .unwrap()
-                .resolve_body(
-                    BorrowedBody::exact_object(&reference),
-                    widths,
-                    MessageType::DATATYPE,
-                )
-                .unwrap_err()
+            SourceResolver::with_resident(
+                PhysicalSource::new(source),
+                AccessMode::ReadOnly,
+                widths,
+                None,
+            )
+            .unwrap()
+            .resolve_body(
+                BorrowedBody::exact_object(&reference),
+                widths,
+                MessageType::DATATYPE,
+            )
+            .unwrap_err()
         });
         assert_eq!(error, expected);
         file.close().unwrap();
@@ -719,7 +727,13 @@ mod tests {
             &source,
             AddressContext::from_effective_base(BaseAddress::new(0)),
         );
-        SourceResolver::new(&opened, AccessMode::ReadOnly, WIDTHS, sohm).resolve_body(
+        SourceResolver::new(
+            PhysicalSource::new(&opened),
+            AccessMode::ReadOnly,
+            WIDTHS,
+            sohm,
+        )
+        .resolve_body(
             BorrowedBody::exact_object(reference),
             WIDTHS,
             MessageType::DATASPACE,
