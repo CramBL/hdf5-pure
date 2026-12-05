@@ -982,7 +982,7 @@ impl WriteEngine {
     ///
     /// This is the index-only counterpart of
     /// [`chunked_storage_spans`](Self::chunked_storage_spans), delegating to
-    /// [`chunked_read::chunk_index_spans_from_source`], which enumerates the index structure's
+    /// [`chunked_read::chunk_index_spans`], which enumerates the index structure's
     /// own blocks (B-tree v1/v2 nodes, or fixed- / extensible-array header, index,
     /// super, and data blocks) and never a chunk data address, so the shared
     /// kept chunk data is never freed. Base-aware and validated
@@ -1019,7 +1019,7 @@ impl WriteEngine {
             return None;
         }
         let base = self.context.address_map();
-        let stored = chunked_read::chunk_index_spans_from_source(
+        let stored = chunked_read::chunk_index_spans(
             &PhysicalView::new(&self.opened_source()).stored(),
             &layout,
             self.widths(),

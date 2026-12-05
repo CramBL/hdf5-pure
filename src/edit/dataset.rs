@@ -700,7 +700,7 @@ impl WriteEngine {
             ));
         }
 
-        let infos = chunked_read::enumerate_chunks_from_source(&indexes, &dl, disk_ds, widths)?;
+        let infos = chunked_read::enumerate_chunks(&indexes, &dl, disk_ds, widths)?;
         let grid = chunked_read::plan_dense_grid(infos, disk_ds.dimensions(), spatial).ok_or(
             Error::AppendUnsupported(
                 "dataset has a sparse or inconsistent chunk grid; cannot append",
@@ -738,12 +738,13 @@ impl WriteEngine {
         let (mut tail_raw, old_tail_allocation) = if has_partial {
             let partial = &grid_order[n_full];
             let allocation = ChunkAllocation::capture(base, partial)?;
-            let live = partial.read_live_elements(
+            let live = chunked_read::read_live_chunk_elements(
                 &indexes,
                 &mut scratch,
                 *flags,
                 pipeline.as_ref(),
                 ctx,
+                partial,
                 current_dim0,
             )?;
             (live, Some(allocation))
@@ -2530,7 +2531,7 @@ fn try_inplace_chunk_writes(
     geometry: &ChunkGeometry,
     new_chunks: &[PreparedChunk],
 ) -> Option<Vec<(StoredAddress, Vec<u8>)>> {
-    let infos = chunked_read::enumerate_chunks_from_source(src, layout, ds, widths).ok()?;
+    let infos = chunked_read::enumerate_chunks(src, layout, ds, widths).ok()?;
     let grid = chunked_read::plan_dense_grid(infos, &geometry.shape, &geometry.spatial)?;
     if grid.grid_order.len() != new_chunks.len() {
         return None;
@@ -2656,7 +2657,7 @@ fn try_rebuild_index_in_place(
     };
 
     // Require the original index allocation to be contiguous and exactly the rebuilt length.
-    let mut spans = crate::chunked_read::chunk_index_spans_from_source(src, layout, widths).ok()?;
+    let mut spans = crate::chunked_read::chunk_index_spans(src, layout, widths).ok()?;
     if spans.is_empty() {
         return None;
     }
