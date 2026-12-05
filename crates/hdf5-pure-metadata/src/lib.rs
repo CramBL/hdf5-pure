@@ -53,5 +53,7 @@
 
 extern crate alloc;
 
+mod address;
+
 #[doc(hidden)]
 pub mod __private;
