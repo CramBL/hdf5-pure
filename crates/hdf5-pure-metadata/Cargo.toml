@@ -19,6 +19,7 @@ hdf5-pure-core.workspace = true
 hdf5-pure-format.workspace = true
 
 [dev-dependencies]
+heapscope.workspace = true
 rstest.workspace = true
 test-util.workspace = true
 

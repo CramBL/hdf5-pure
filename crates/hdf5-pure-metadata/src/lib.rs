@@ -58,6 +58,9 @@ mod attribute_policy;
 mod object_graph;
 mod object_header;
 mod object_path;
+mod superblock;
+#[cfg(all(test, any(target_arch = "x86_64", target_arch = "aarch64")))]
+mod test_util;
 mod view;
 
 #[doc(hidden)]
