@@ -18,8 +18,10 @@ fn allocation_only_recovery_preserves_reads_and_complete_ranges(
     let source = manager_source(base, allocated, base + 701 + allocated);
     let ranges = read_persisted_allocations_source(
         &source,
-        widths(8, 8),
-        BaseAddress::new(base),
+        MetadataContext::new(
+            widths(8, 8),
+            AddressContext::from_effective_base(BaseAddress::new(base)),
+        ),
         &[DecodedStoredAddress::Defined(StoredAddress::new(619))],
     )
     .unwrap();
@@ -41,8 +43,10 @@ fn allocation_only_recovery_retains_the_full_allocation_source_policy() {
     let source = manager_source(0, 51, 736);
     let error = read_persisted_allocations_source(
         &source,
-        widths(8, 8),
-        BaseAddress::ZERO,
+        MetadataContext::new(
+            widths(8, 8),
+            AddressContext::from_effective_base(BaseAddress::ZERO),
+        ),
         &[DecodedStoredAddress::Defined(StoredAddress::new(619))],
     )
     .unwrap_err();
@@ -75,12 +79,16 @@ fn collecting_and_visiting_source_sections_report_incomplete_record_groups() {
         available: 21,
     };
 
+    let context = MetadataContext::new(
+        widths,
+        AddressContext::from_effective_base(BaseAddress::ZERO),
+    );
     assert_eq!(
-        read_persisted_sections_source(&source, widths, BaseAddress::ZERO, &managers),
+        read_persisted_sections_source(&source, context, &managers),
         Err(expected.clone())
     );
     assert_eq!(
-        read_persisted_allocations_source(&source, widths, BaseAddress::ZERO, &managers),
+        read_persisted_allocations_source(&source, context, &managers),
         Err(expected)
     );
     assert_eq!(
@@ -144,8 +152,15 @@ fn semantic_visiting_avoids_owned_records_and_preserves_sparse_addresses(#[case]
     };
     let managers = [DecodedStoredAddress::Defined(StoredAddress::new(619))];
     let (ranges, source_cost) = allocation::measure(&format!("manager_source_{count}"), || {
-        read_persisted_allocations_source(&source, widths(8, 8), BaseAddress::ZERO, &managers)
-            .unwrap()
+        read_persisted_allocations_source(
+            &source,
+            MetadataContext::new(
+                widths(8, 8),
+                AddressContext::from_effective_base(BaseAddress::ZERO),
+            ),
+            &managers,
+        )
+        .unwrap()
     });
     assert_eq!(
         ranges,
@@ -179,8 +194,10 @@ fn absent_manager_allocations_need_no_source_reads_or_record_storage() {
     let (ranges, cost) = allocation::measure("manager_source_empty", || {
         read_persisted_allocations_source(
             &source,
-            widths(8, 8),
-            BaseAddress::ZERO,
+            MetadataContext::new(
+                widths(8, 8),
+                AddressContext::from_effective_base(BaseAddress::ZERO),
+            ),
             &[DecodedStoredAddress::Undefined],
         )
         .unwrap()

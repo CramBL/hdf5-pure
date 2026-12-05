@@ -305,6 +305,7 @@ use crate::access_mode::AccessMode;
 use crate::address::AddressContext;
 use crate::address::BaseAddressExt;
 use crate::address::DecodedStoredAddress;
+use crate::address::MetadataContext;
 use crate::address::StoredAddress;
 use crate::address::StoredAddressExt;
 use crate::convert::Narrow;
@@ -1208,8 +1209,7 @@ impl PersistedRecovery {
             addresses.relative(PhysicalAddress::new(context.superblock().eof_address))?;
         let managers = PersistedManagerSet::read(
             &source.manager_source(),
-            context.widths(),
-            addresses.effective_base(),
+            MetadataContext::new(context.widths(), addresses),
             stored_eof.get(),
             info,
         )?;
@@ -2083,9 +2083,8 @@ impl WriteEngine {
             })
             .map(|(slot, addr)| {
                 let read = free_space_manager::read_persisted_sections_source(
-                    &self.image(),
-                    widths,
-                    self.context.addresses().effective_base(),
+                    &SourceAcquisition::new(self.image()),
+                    MetadataContext::new(widths, self.context.addresses()),
                     &[DecodedStoredAddress::Defined(addr)],
                 );
                 (

@@ -38,6 +38,7 @@ use crate::PhysicalAddress;
 use crate::SyncPolicy;
 use crate::access_mode::AccessMode;
 use crate::address::DecodedStoredAddress;
+use crate::address::MetadataContext;
 use crate::address::StoredAddress;
 use crate::address::StoredAddressExt;
 use crate::chunk_index_inplace::Store;
@@ -750,9 +751,8 @@ impl Observation {
         assert!(info.persist);
         assert_eq!(info.threshold, threshold);
         let (report, metadata) = PersistedManagerSet::read(
-            &source,
-            widths,
-            addresses.effective_base(),
+            bytes,
+            MetadataContext::new(widths, addresses),
             context.superblock().eof_address,
             &info,
         )

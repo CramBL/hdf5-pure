@@ -14,6 +14,7 @@ use hdf5_pure_space::__private::{AllocationClass, Extent, FreeClass, RetainedKin
 use super::AnalysisPhase;
 use super::ReconstructionSource;
 use crate::access_mode::AccessMode;
+use crate::address::MetadataContext;
 use crate::edit::WriteEngine;
 use crate::error::FormatError;
 use crate::file_space_info::FileSpaceInfo;
@@ -234,9 +235,8 @@ impl PhysicalStorage {
             return;
         }
         match free_space_manager::read_persisted_allocations_source(
-            &engine.image(),
-            engine.widths(),
-            engine.addresses().effective_base(),
+            &SourceAcquisition::new(engine.image()),
+            MetadataContext::new(engine.widths(), engine.addresses()),
             &info.manager_addrs,
         ) {
             Ok(ranges) => self

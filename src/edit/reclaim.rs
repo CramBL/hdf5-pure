@@ -22,6 +22,7 @@ use hdf5_pure_space::__private::PageType;
 
 use crate::access_mode::AccessMode;
 use crate::address::AddressContext;
+use crate::address::MetadataContext;
 use crate::address::StoredAddress;
 #[cfg(test)]
 use crate::address::StoredAddressExt;
@@ -216,9 +217,8 @@ impl WriteEngine {
             if info.persist {
                 let widths = self.widths();
                 let (_, blocks) = crate::free_space_manager::read_persisted_sections_source(
-                    &self.image(),
-                    widths,
-                    self.context.addresses().effective_base(),
+                    &SourceAcquisition::new(self.image()),
+                    MetadataContext::new(widths, self.context.addresses()),
                     &info.manager_addrs,
                 )?;
                 free_space_manager_space.extend(blocks);

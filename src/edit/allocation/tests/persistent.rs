@@ -7,7 +7,7 @@ use hdf5_pure_format::__private::{self as format, FreeSpaceManagerHeader};
 use hdf5_pure_space::__private::AllocationClass;
 use rstest::rstest;
 
-use crate::address::{StoredAddress, StoredAddressExt};
+use crate::address::{MetadataContext, StoredAddress, StoredAddressExt};
 use crate::chunk_index_inplace::Store;
 use crate::data_layout::DataLayout;
 use crate::edit::context::FileContext;
@@ -556,9 +556,8 @@ fn observe(bytes: &[u8]) -> OwnershipObservation {
         .relative(PhysicalAddress::new(context.superblock().eof_address))
         .unwrap();
     let (report, metadata) = PersistedManagerSet::read(
-        &source,
-        context.widths(),
-        context.addresses().effective_base(),
+        bytes,
+        MetadataContext::new(context.widths(), context.addresses()),
         eof.get(),
         &info,
     )

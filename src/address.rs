@@ -87,26 +87,12 @@ impl OpenedImageContext {
 ///
 /// Pairs [`FormatWidths`] with an [`AddressContext`] so metadata parsers can decode addresses and
 /// lengths and convert between stored and physical coordinates without a file session.
-#[cfg_attr(
-    all(feature = "std", not(test)),
-    expect(
-        dead_code,
-        reason = "portable metadata context surface currently exercised only in unit tests"
-    )
-)]
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub(crate) struct MetadataContext {
     widths: FormatWidths,
     addresses: AddressContext,
 }
 
-#[cfg_attr(
-    all(feature = "std", not(test)),
-    expect(
-        dead_code,
-        reason = "portable metadata context surface currently exercised only in unit tests"
-    )
-)]
 impl MetadataContext {
     /// Creates a metadata context from format widths and an address mapping.
     pub(crate) const fn new(widths: FormatWidths, addresses: AddressContext) -> Self {
@@ -124,6 +110,13 @@ impl MetadataContext {
     }
 
     /// Returns the effective base used to interpret stored addresses.
+    #[cfg_attr(
+        all(feature = "std", not(test)),
+        expect(
+            dead_code,
+            reason = "effective_base accessor currently exercised only in unit tests"
+        )
+    )]
     pub(crate) const fn effective_base(self) -> BaseAddress {
         self.addresses.effective_base()
     }
@@ -142,6 +135,13 @@ impl MetadataContext {
     /// # Errors
     ///
     /// Returns [`FormatError::AddressBelowBase`] if `physical` is below the effective base.
+    #[cfg_attr(
+        all(feature = "std", not(test)),
+        expect(
+            dead_code,
+            reason = "relative address conversion currently exercised only in unit tests"
+        )
+    )]
     pub(crate) fn relative(self, physical: PhysicalAddress) -> Result<StoredAddress, FormatError> {
         self.addresses.relative(physical)
     }
@@ -151,6 +151,13 @@ impl MetadataContext {
     /// # Errors
     ///
     /// Returns [`FormatError::OffsetOverflow`] if the resolved start or end exceeds [`u64::MAX`].
+    #[cfg_attr(
+        all(feature = "std", not(test)),
+        expect(
+            dead_code,
+            reason = "stored range resolution currently exercised only in unit tests"
+        )
+    )]
     pub(crate) fn resolve_range(
         self,
         range: AddressRange<StoredAddress>,
@@ -163,6 +170,13 @@ impl MetadataContext {
     /// # Errors
     ///
     /// Returns [`FormatError::AddressBelowBase`] if the range start is below the effective base.
+    #[cfg_attr(
+        all(feature = "std", not(test)),
+        expect(
+            dead_code,
+            reason = "relative range conversion currently exercised only in unit tests"
+        )
+    )]
     pub(crate) fn relative_range(
         self,
         range: FileRange,

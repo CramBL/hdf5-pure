@@ -20,7 +20,7 @@ use crate::File;
 use crate::FileSpaceInfo;
 use crate::access_mode::AccessMode;
 use crate::address::DecodedStoredAddress;
-use crate::address::{AddressContext, BaseAddress, BaseAddressExt};
+use crate::address::{AddressContext, BaseAddress, BaseAddressExt, MetadataContext};
 use crate::data_layout::ChunkIndexLayout;
 use crate::data_layout::DataLayout;
 use crate::edit::object_header;
@@ -416,9 +416,11 @@ impl Ownership {
             return ownership;
         }
         let (report, metadata) = PersistedManagerSet::read(
-            &source,
-            widths,
-            superblock.base_address,
+            bytes,
+            MetadataContext::new(
+                widths,
+                AddressContext::from_effective_base(superblock.base_address),
+            ),
             superblock.eof_address,
             &info,
         )

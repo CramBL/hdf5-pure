@@ -22,6 +22,7 @@ use crate::FileAccessProperties;
 use crate::FormatError;
 use crate::MemoryStrategy;
 use crate::PersistedFreeSpacePolicy;
+use crate::address::MetadataContext;
 use crate::address::StoredAddressExt;
 use crate::edit::WriteEngine;
 use crate::edit::context::FileContext;
@@ -256,8 +257,7 @@ fn authoritative_manager_reads_preserve_resource_and_source_failures(
     };
     let error = PersistedManagerSet::read(
         &source,
-        context.widths(),
-        context.addresses().effective_base(),
+        MetadataContext::new(context.widths(), context.addresses()),
         context.superblock().eof_address,
         &info,
     )

@@ -13,7 +13,9 @@ use super::{SyncPolicy, TailPlacement, WriteEngine};
 use crate::free_sections::PersistedManagerSet;
 use crate::source::Source;
 
+use crate::address::MetadataContext;
 use crate::error::{Error, FormatError};
+use crate::source::SourceAcquisition;
 
 /// The allocation publication state of one editing session.
 ///
@@ -554,9 +556,8 @@ impl WriteEngine {
         let eof =
             addresses.relative(PhysicalAddress::new(self.context.superblock().eof_address))?;
         let (report, mut allocations) = PersistedManagerSet::read(
-            &self.image(),
-            self.context.widths(),
-            addresses.effective_base(),
+            &SourceAcquisition::new(self.image()),
+            MetadataContext::new(self.context.widths(), addresses),
             eof.get(),
             &info,
         )?

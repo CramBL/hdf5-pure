@@ -16,16 +16,20 @@ use hdf5_pure_core::PhysicalAddress;
 use hdf5_pure_format::__private::{self as format, FreeSpaceManagerHeaderRef};
 use hdf5_pure_space::__private::ManagerKind;
 
+#[cfg(test)]
 use crate::address::AddressContext;
+#[cfg(test)]
 use crate::address::BaseAddress;
 use crate::address::DecodedStoredAddress;
+use crate::address::MetadataContext;
 use crate::address::StoredAddress;
 use crate::address::StoredAddressExt;
 use crate::convert::Narrow;
 use crate::error::FormatError;
 use crate::file_space_info::FileSpaceInfo;
 use crate::free_space_manager;
-use crate::source::Source;
+use crate::metadata_acquisition::ByteAcquisition;
+#[cfg(test)]
 use crate::width::FormatWidths;
 
 /// A snapshot of a writable session's logical size and reusable free bytes.
@@ -136,13 +140,12 @@ impl PersistedFreeSections {
     /// read failures, duplicate manager addresses, overlapping metadata allocations, sections
     /// beyond the logical end of file, or arithmetic overflow.
     pub(crate) fn read(
-        source: &impl Source,
-        widths: FormatWidths,
-        base: BaseAddress,
+        source: &(impl ByteAcquisition + ?Sized),
+        context: MetadataContext,
         stored_eof: u64,
         info: &FileSpaceInfo,
     ) -> Result<Self, FreeSectionsError> {
-        Ok(PersistedManagerSet::read(source, widths, base, stored_eof, info)?.into_report())
+        Ok(PersistedManagerSet::read(source, context, stored_eof, info)?.into_report())
     }
 
     /// Returns the defined managers in ascending slot order.
@@ -200,19 +203,16 @@ impl PersistedManagerSet {
     /// Returns an error if a manager cannot be read or parsed, manager addresses repeat,
     /// sections or metadata allocations overlap, or an extent exceeds the logical end of file
     /// or the available source. An address, end, or byte total above [`u64::MAX`] is also an error.
-    pub(crate) fn read<S: PersistedManagerSource>(
+    pub(crate) fn read<S: PersistedManagerSource + ?Sized>(
         source: &S,
-        widths: FormatWidths,
-        base: BaseAddress,
+        context: MetadataContext,
         stored_eof: u64,
         info: &FileSpaceInfo,
     ) -> Result<Self, S::Error> {
-        let addresses = AddressContext::from_effective_base(base);
-        let logical_eof = addresses.resolve(StoredAddress::new(stored_eof))?;
+        let logical_eof = context.resolve(StoredAddress::new(stored_eof))?;
         let reader = PersistedManagerReader {
             source,
-            widths,
-            addresses,
+            context,
             stored_eof,
             logical_eof: logical_eof.get(),
         };
@@ -327,15 +327,14 @@ impl PersistedManagerSet {
     }
 }
 
-struct PersistedManagerReader<'a, S> {
+struct PersistedManagerReader<'a, S: ?Sized> {
     source: &'a S,
-    widths: FormatWidths,
-    addresses: AddressContext,
+    context: MetadataContext,
     stored_eof: u64,
     logical_eof: u64,
 }
 
-impl<S: PersistedManagerSource> PersistedManagerReader<'_, S> {
+impl<S: PersistedManagerSource + ?Sized> PersistedManagerReader<'_, S> {
     fn read(
         &self,
         context: &mut PersistedManagerContext,
@@ -345,11 +344,12 @@ impl<S: PersistedManagerSource> PersistedManagerReader<'_, S> {
     ) -> Result<FreeSpaceManagerSections, S::Error> {
         let Self {
             source,
-            widths,
-            addresses,
+            context: metadata,
             stored_eof,
             logical_eof,
         } = *self;
+        let widths = metadata.widths();
+        let addresses = metadata.addresses();
         let slot = context.slot;
         let address = context.header_address;
         let header_ref = FreeSpaceManagerHeaderRef::new(widths, addresses.resolve(address)?)?;
@@ -465,15 +465,15 @@ pub(crate) trait PersistedManagerSource {
     fn contextual_error(context: PersistedManagerContext, error: Self::Error) -> Self::Error;
 }
 
-impl<S: Source> PersistedManagerSource for S {
+impl<A: ByteAcquisition + ?Sized> PersistedManagerSource for A {
     type Error = FreeSectionsError;
 
     fn len(&self) -> u64 {
-        Source::len(self)
+        ByteAcquisition::len(self)
     }
 
     fn read(&self, range: FileRange) -> Result<Vec<u8>, Self::Error> {
-        Ok(self.read_exact_at(range.start().get(), range.length().to_usize()?)?)
+        Ok(self.read_exact_at(range.start(), range.length().to_usize()?)?)
     }
 
     fn contextual_error(_context: PersistedManagerContext, error: Self::Error) -> Self::Error {
@@ -751,7 +751,6 @@ mod tests {
     use crate::address::BaseAddressExt;
     use crate::file_space_info::FileSpacePageSize;
     use crate::file_space_info::FileSpaceStrategy;
-    use crate::source::BytesSource;
 
     #[rstest]
     #[case::empty(0, 0, "ReusableSpaceStats { logical_size: 0, reusable_free_bytes: 0 }")]
@@ -903,9 +902,11 @@ mod tests {
         info.strategy = strategy;
         info.manager_addrs.swap(0, slot);
         let report = PersistedFreeSections::read(
-            &BytesSource::new(&bytes),
-            widths,
-            BaseAddress::new(base),
+            bytes.as_slice(),
+            MetadataContext::new(
+                widths,
+                AddressContext::from_effective_base(BaseAddress::new(base)),
+            ),
             1024,
             &info,
         )
@@ -951,9 +952,11 @@ mod tests {
         let widths = FormatWidths::from_sizes(8, 8).unwrap();
         let (bytes, info) = manager_file(widths, 0, address, length);
         let error = PersistedFreeSections::read(
-            &BytesSource::new(&bytes),
-            widths,
-            BaseAddress::ZERO,
+            bytes.as_slice(),
+            MetadataContext::new(
+                widths,
+                AddressContext::from_effective_base(BaseAddress::ZERO),
+            ),
             1024,
             &info,
         )
@@ -983,9 +986,11 @@ mod tests {
         let (mut bytes, info) = manager_file(widths, 0, 256, 32);
         bytes.truncate(length);
         let error = PersistedFreeSections::read(
-            &BytesSource::new(&bytes),
-            widths,
-            BaseAddress::ZERO,
+            bytes.as_slice(),
+            MetadataContext::new(
+                widths,
+                AddressContext::from_effective_base(BaseAddress::ZERO),
+            ),
             1024,
             &info,
         )
@@ -1041,9 +1046,11 @@ mod tests {
         crate::checksum::stamp_trailing(&mut bytes, 64, header_length);
         assert_eq!(
             PersistedFreeSections::read(
-                &BytesSource::new(bytes),
-                widths,
-                BaseAddress::ZERO,
+                bytes.as_slice(),
+                MetadataContext::new(
+                    widths,
+                    AddressContext::from_effective_base(BaseAddress::ZERO)
+                ),
                 1024,
                 &info,
             )
@@ -1072,9 +1079,11 @@ mod tests {
         bytes[64..64 + header.len()].copy_from_slice(&header);
         bytes[64 + header.len()..64 + header.len() + list.len()].copy_from_slice(&list);
         let report = PersistedFreeSections::read(
-            &BytesSource::new(bytes),
-            widths,
-            BaseAddress::ZERO,
+            bytes.as_slice(),
+            MetadataContext::new(
+                widths,
+                AddressContext::from_effective_base(BaseAddress::ZERO),
+            ),
             1024,
             &info,
         )
@@ -1110,9 +1119,11 @@ mod tests {
         let (mut bytes, info) = manager_file(widths, 0, 256, 32);
         bytes[64..64 + header_len].copy_from_slice(&header);
         let report = PersistedFreeSections::read(
-            &BytesSource::new(bytes),
-            widths,
-            BaseAddress::ZERO,
+            bytes.as_slice(),
+            MetadataContext::new(
+                widths,
+                AddressContext::from_effective_base(BaseAddress::ZERO),
+            ),
             1024,
             &info,
         )
@@ -1141,9 +1152,11 @@ mod tests {
             .copy_from_slice(&allocated.to_le_bytes()[..length_bytes]);
         crate::checksum::stamp_trailing(&mut bytes, 64, header_len);
         let report = PersistedFreeSections::read(
-            &BytesSource::new(bytes),
-            widths,
-            BaseAddress::ZERO,
+            bytes.as_slice(),
+            MetadataContext::new(
+                widths,
+                AddressContext::from_effective_base(BaseAddress::ZERO),
+            ),
             1024,
             &info,
         )
@@ -1197,9 +1210,11 @@ mod tests {
         bytes[134..142].copy_from_slice(&capacity.to_le_bytes());
         crate::checksum::stamp_trailing(&mut bytes, 64, 82);
         let result = PersistedFreeSections::read(
-            &BytesSource::new(bytes),
-            widths,
-            BaseAddress::ZERO,
+            bytes.as_slice(),
+            MetadataContext::new(
+                widths,
+                AddressContext::from_effective_base(BaseAddress::ZERO),
+            ),
             1024,
             &info,
         );
@@ -1219,9 +1234,11 @@ mod tests {
         let widths = FormatWidths::from_sizes(8, 8).unwrap();
         let (bytes, info) = manager_file(widths, 0, 0, 1);
         let error = PersistedFreeSections::read(
-            &BytesSource::new(bytes),
-            widths,
-            BaseAddress::ZERO,
+            bytes.as_slice(),
+            MetadataContext::new(
+                widths,
+                AddressContext::from_effective_base(BaseAddress::ZERO),
+            ),
             100,
             &info,
         )
@@ -1250,9 +1267,11 @@ mod tests {
         info.manager_addrs[slot] = info.manager_addrs[0];
         assert_eq!(
             PersistedFreeSections::read(
-                &BytesSource::new(bytes),
-                widths,
-                BaseAddress::ZERO,
+                bytes.as_slice(),
+                MetadataContext::new(
+                    widths,
+                    AddressContext::from_effective_base(BaseAddress::ZERO)
+                ),
                 1_024,
                 &info,
             )
@@ -1290,9 +1309,11 @@ mod tests {
         info.strategy = strategy;
         info.manager_addrs[slot] = DecodedStoredAddress::Defined(header_address);
         let report = PersistedFreeSections::read(
-            &BytesSource::new(bytes),
-            widths,
-            BaseAddress::ZERO,
+            bytes.as_slice(),
+            MetadataContext::new(
+                widths,
+                AddressContext::from_effective_base(BaseAddress::ZERO),
+            ),
             1_024,
             &info,
         )
@@ -1334,9 +1355,11 @@ mod tests {
         let checksum_at = if address == 64 { 142 } else { 177 };
         bytes[checksum_at] ^= 1;
         let error = PersistedFreeSections::read(
-            &BytesSource::new(bytes),
-            widths,
-            BaseAddress::ZERO,
+            bytes.as_slice(),
+            MetadataContext::new(
+                widths,
+                AddressContext::from_effective_base(BaseAddress::ZERO),
+            ),
             1024,
             &info,
         )
@@ -1395,9 +1418,11 @@ mod tests {
                 DecodedStoredAddress::Defined(StoredAddress::new(header_address));
         }
         let result = PersistedFreeSections::read(
-            &BytesSource::new(bytes),
-            widths,
-            BaseAddress::ZERO,
+            bytes.as_slice(),
+            MetadataContext::new(
+                widths,
+                AddressContext::from_effective_base(BaseAddress::ZERO),
+            ),
             1024,
             &info,
         );
@@ -1438,8 +1463,10 @@ mod tests {
         let (bytes, info) = manager_file(widths, 0, address, 32);
         let error = PersistedManagerSet::read(
             &Acquisition { bytes, fail_at },
-            widths,
-            BaseAddress::ZERO,
+            MetadataContext::new(
+                widths,
+                AddressContext::from_effective_base(BaseAddress::ZERO),
+            ),
             1024,
             &info,
         )
@@ -1508,8 +1535,10 @@ mod tests {
                 )
                 .into());
             }
-            Ok(BytesSource::new(&self.bytes)
-                .read_exact_at(range.start().get(), range.length().to_usize()?)?)
+            Ok(self
+                .bytes
+                .as_slice()
+                .read_exact_at(range.start(), range.length().to_usize()?)?)
         }
         fn contextual_error(context: PersistedManagerContext, error: Self::Error) -> Self::Error {
             crate::error::Error::PersistedFreeSpace {
@@ -1544,11 +1573,13 @@ mod tests {
         crate::checksum::stamp_trailing(&mut bytes, 146, 35);
         assert_eq!(
             PersistedFreeSections::read(
-                &BytesSource::new(bytes),
-                widths,
-                BaseAddress::ZERO,
+                bytes.as_slice(),
+                MetadataContext::new(
+                    widths,
+                    AddressContext::from_effective_base(BaseAddress::ZERO)
+                ),
                 1024,
-                &info
+                &info,
             )
             .unwrap_err(),
             FreeSectionsError::Format(error)
@@ -1579,8 +1610,10 @@ mod tests {
                 bytes,
                 fail_at: None,
             },
-            widths,
-            BaseAddress::ZERO,
+            MetadataContext::new(
+                widths,
+                AddressContext::from_effective_base(BaseAddress::ZERO),
+            ),
             1024,
             &info,
         )

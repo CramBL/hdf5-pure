@@ -63,6 +63,7 @@ use crate::FileSpaceStrategy;
 use crate::FillTime;
 use crate::LinkPhaseChange;
 use crate::SuperblockVersion;
+use crate::address::MetadataContext;
 use crate::appender::{BufferedAppender, OwnedBufferedAppender};
 use crate::attribute;
 use crate::chunk_cache::{CachePass, ChunkCache, ChunkCacheConfig, ChunkCacheStats};
@@ -4144,9 +4145,8 @@ impl File {
                 )
             })?;
         Ok(Some(PersistedFreeSections::read(
-            &self.inner.source(),
-            self.inner.widths,
-            self.inner.addresses().effective_base(),
+            &SourceAcquisition::new(&self.inner.source()),
+            MetadataContext::new(self.inner.widths, self.inner.addresses()),
             stored_eof,
             &info,
         )?))

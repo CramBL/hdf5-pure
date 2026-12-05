@@ -37,6 +37,7 @@ use crate::address::AddressContext;
 use crate::address::BaseAddress;
 use crate::address::BaseAddressExt;
 use crate::address::DecodedStoredAddress;
+use crate::address::MetadataContext;
 use crate::address::StoredAddress;
 use crate::address::StoredAddressExt;
 use crate::edit::EditBacking;
@@ -733,7 +734,6 @@ pub(in crate::edit) fn assert_generic_large_sections(
     drop(opened);
     assert_eq!(info.page_size.get(), PAGE);
     let bytes = std::fs::read(path).unwrap();
-    let src = crate::source::BytesSource::new(bytes.as_slice());
     let slot6 = info.manager_addrs[6];
     assert_ne!(
         slot6,
@@ -741,9 +741,11 @@ pub(in crate::edit) fn assert_generic_large_sections(
         "the large manager is populated"
     );
     let (sections, _) = free_space_manager::read_persisted_sections_source(
-        &src,
-        crate::file_writer::WIDTHS,
-        BaseAddress::ZERO,
+        bytes.as_slice(),
+        MetadataContext::new(
+            crate::file_writer::WIDTHS,
+            AddressContext::from_effective_base(BaseAddress::ZERO),
+        ),
         &[slot6],
     )
     .unwrap();
