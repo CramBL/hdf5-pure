@@ -1,4 +1,9 @@
-use hdf5_pure_core::PhysicalAddress;
+use hdf5_pure_core::__private::{BaseAddressExt, StoredAddressExt};
+use hdf5_pure_core::{
+    BaseAddress, DecodedStoredAddress, FileSpaceStrategy, FormatError, LengthWidth, OffsetWidth,
+    PhysicalAddress, StoredAddress,
+};
+use hdf5_pure_format::__private::{AccessMode, FormatWidths};
 use rstest::rstest;
 #[cfg(any(target_arch = "x86_64", target_arch = "aarch64"))]
 use test_util::allocation;
@@ -11,22 +16,11 @@ use test_util::object_header::v2;
 use test_util::sohm;
 use test_util::widths::Widths;
 
-use crate::access_mode::AccessMode;
 use crate::address::AddressMap;
-use crate::address::BaseAddress;
-use crate::address::BaseAddressExt;
-use crate::address::DecodedStoredAddress;
 use crate::address::ImageFormat;
-use crate::address::StoredAddress;
-use crate::address::StoredAddressExt;
-use crate::error::FormatError;
 use crate::extension::ExtensionSummary;
 use crate::extension::SharedTableSummary;
-use crate::file_space_info::FileSpaceStrategy;
-use crate::source::PhysicalView;
-use crate::width::FormatWidths;
-use crate::width::LengthWidth;
-use crate::width::OffsetWidth;
+use crate::view::PhysicalView;
 
 #[derive(Clone, Copy)]
 enum BodyError {
