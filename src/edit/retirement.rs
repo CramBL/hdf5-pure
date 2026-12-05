@@ -5,7 +5,7 @@ use hdf5_pure_core::__private::FileRange;
 use hdf5_pure_core::PhysicalAddress;
 use hdf5_pure_space::__private::{Extent, FreeClass, PageType, ReturnedExtents};
 
-use crate::address::AddressContext;
+use crate::address::AddressMap;
 use crate::chunked_read::ChunkInfo;
 use crate::error::FormatError;
 
@@ -27,11 +27,11 @@ impl ChunkAllocation {
     ///
     /// Returns [`FormatError::OffsetOverflow`] if the physical address or allocation end exceeds
     /// [`u64::MAX`], or [`FormatError::InvalidChunkGeometry`] if the allocation is empty.
-    pub(crate) fn capture(
-        addresses: AddressContext,
-        chunk: &ChunkInfo,
-    ) -> Result<Self, FormatError> {
-        let range = FileRange::new(addresses.resolve(chunk.address)?, chunk.chunk_size.get())?;
+    pub(crate) fn capture(addresses: AddressMap, chunk: &ChunkInfo) -> Result<Self, FormatError> {
+        let range = FileRange::new(
+            addresses.to_physical(chunk.address)?,
+            chunk.chunk_size.get(),
+        )?;
         let extent = Extent::new(chunk.address, ByteLength::new(range.length())).ok_or(
             FormatError::InvalidChunkGeometry("chunk allocation is empty"),
         )?;
@@ -180,15 +180,12 @@ impl ProvenRetirementBatch {
     ///
     /// Returns [`FormatError::AddressBelowBase`] if an allocation starts below the effective base,
     /// or [`FormatError::Internal`] if a batch invariant is violated.
-    pub(super) fn into_stored(
-        self,
-        addresses: AddressContext,
-    ) -> Result<ReturnedExtents, FormatError> {
+    pub(super) fn into_stored(self, addresses: AddressMap) -> Result<ReturnedExtents, FormatError> {
         let entries = self
             .spans
             .into_iter()
             .map(|(range, class)| {
-                let start = addresses.relative(range.start())?;
+                let start = addresses.to_stored(range.start())?;
                 let extent =
                     Extent::new(start, ByteLength::new(range.length())).ok_or_else(|| {
                         FormatError::Internal(
@@ -251,7 +248,7 @@ mod tests {
     use super::RootRetirement;
     use crate::access_mode::AccessMode;
     use crate::address::{
-        AddressContext, BaseAddress, BaseAddressExt, StoredAddress, StoredAddressExt,
+        AddressMap, BaseAddress, BaseAddressExt, StoredAddress, StoredAddressExt,
     };
     use crate::chunked_read::{ChunkInfo, StoredChunkSize};
     use crate::edit::dataset::MovingWrite;
@@ -262,6 +259,8 @@ mod tests {
     use crate::image::WriteBuffering;
     use crate::object_graph::ObjectId;
     use crate::object_path::{ObjectPath, ObjectPathBuf};
+    use crate::source::PhysicalView;
+    use crate::source::SourceReader;
     use crate::superblock;
     use crate::{
         AppendBuilder, DeflateLevel, File, FileBuilder, FileSpaceSettings, FileSpaceStrategy,
@@ -321,7 +320,7 @@ mod tests {
     #[case::userblock(512)]
     #[case::high_base(u64::from(u32::MAX) + 512)]
     fn retirement_conversion_preserves_complete_allocations(#[case] base: u64) {
-        let addresses = AddressContext::from_effective_base(BaseAddress::new(base));
+        let addresses = AddressMap::from_effective_base(BaseAddress::new(base));
         let spans = vec![
             (
                 FileRange::new(PhysicalAddress::new(base + 120), 30).unwrap(),
@@ -353,7 +352,7 @@ mod tests {
 
     #[test]
     fn retirement_conversion_rejects_physical_addresses_below_the_base() {
-        let addresses = AddressContext::from_effective_base(BaseAddress::new(512));
+        let addresses = AddressMap::from_effective_base(BaseAddress::new(512));
         let pending = RootRetirement::new(PhysicalAddress::new(520), Vec::new())
             .into_pending_frees(
                 vec![(
@@ -401,7 +400,7 @@ mod tests {
         assert_eq!(
             pending
                 .batch
-                .into_stored(AddressContext::from_effective_base(BaseAddress::new(0)))
+                .into_stored(AddressMap::from_effective_base(BaseAddress::new(0)))
                 .unwrap()
                 .entries(),
             [
@@ -427,7 +426,7 @@ mod tests {
         #[case] stored_size: u64,
         #[case] filter_mask: u32,
     ) {
-        let addresses = AddressContext::from_effective_base(BaseAddress::new(base));
+        let addresses = AddressMap::from_effective_base(BaseAddress::new(base));
         let chunk = ChunkInfo {
             address: StoredAddress::new(64),
             chunk_size: StoredChunkSize::v4(stored_size),
@@ -462,7 +461,7 @@ mod tests {
             filter_mask: 0,
             offsets: vec![0],
         };
-        let addresses = AddressContext::from_effective_base(BaseAddress::new(0));
+        let addresses = AddressMap::from_effective_base(BaseAddress::new(0));
         assert_eq!(
             ChunkAllocation::capture(addresses, &chunk).unwrap_err(),
             expected
@@ -513,11 +512,10 @@ mod tests {
             .set_write_buffering(WriteBuffering::Unbuffered)
             .unwrap();
         let dataset_path = ObjectPathBuf::parse("d");
-        let address = group_v2::resolve_path_any_from_source(
-            &engine.opened_source(),
+        let address = group_v2::resolve_path_any(
+            PhysicalView::new(&engine.opened_source()),
             AccessMode::ReadWrite,
             engine.superblock(),
-            engine.widths(),
             &ObjectPath::parse("d"),
         )
         .unwrap();
@@ -558,12 +556,11 @@ mod tests {
             }
         );
         assert_eq!(engine.publication.attempted(), root);
-        let published = superblock::read(&engine.image()).unwrap();
-        let published_dataset = group_v2::resolve_path_any_from_source(
-            &engine.opened_source(),
+        let published = superblock::read(&SourceReader::new(&engine.image())).unwrap();
+        let published_dataset = group_v2::resolve_path_any(
+            PhysicalView::new(&engine.opened_source()),
             AccessMode::ReadWrite,
             &published.superblock,
-            published.widths,
             &ObjectPath::parse("d"),
         )
         .unwrap();
@@ -584,8 +581,8 @@ mod tests {
             engine
                 .oh_chunk_spans(
                     engine
-                        .addresses()
-                        .resolve(published.superblock.root_group_address)
+                        .address_map()
+                        .to_physical(published.superblock.root_group_address)
                         .unwrap(),
                 )
                 .unwrap(),

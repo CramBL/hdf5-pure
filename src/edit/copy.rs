@@ -2,6 +2,7 @@
 
 use core::num::NonZeroU32;
 
+use hdf5_pure_core::__private::ReadAt;
 use hdf5_pure_core::{AddressRange, PhysicalAddress};
 use hdf5_pure_format::__private::ChunkedGeometry;
 use hdf5_pure_format::__private::DataLayoutBody;
@@ -37,7 +38,7 @@ use crate::object_graph::TraversalBudget;
 use crate::object_path::ObjectPathBuf;
 use crate::reader::OpenedSource;
 use crate::shared_message::SharedResolver;
-use crate::source::{OriginalSource, PhysicalSource, Source};
+use crate::source::{OriginalSource, PhysicalView, Source};
 use crate::width::{FormatWidths, OffsetWidth};
 
 use super::attributes::{self, DenseAttrSet};
@@ -109,11 +110,11 @@ impl WriteEngine {
         }
 
         let tree = source.with_opened_source(|opened| {
-            let physical = PhysicalSource::new(opened);
+            let physical = PhysicalView::new(opened);
             let bytes = physical.resident().ok_or(Error::EditUnsupported(
                 "cross-file copy requires a buffered source file (File::open or File::from_bytes), not a streaming one",
             ))?;
-            let src_addr = crate::group::v2::resolve_path_any(
+            let src_addr = crate::group::v2::resolve_path_any_from_bytes(
                 bytes,
                 source.access_mode(),
                 src_sb,
@@ -163,7 +164,7 @@ impl WriteEngine {
         addr: ObjectId,
         widths: FormatWidths,
     ) -> Result<ObjModel, Error> {
-        let base = src.addresses();
+        let base = src.address_map();
         let region = Self::gather_oh_messages(src, addr.header_address(), base, widths)?;
 
         reject_external_storage(&region)?;
@@ -373,7 +374,7 @@ impl WriteEngine {
     /// [`Self::write_chunked_relocatable`] for chunked copies.
     pub(super) fn write_copy_subtree(&mut self, tree: &CopyTree) -> Result<ObjectId, Error> {
         let root = tree.emit(self)?;
-        Ok(ObjectId::resolve(self.context.addresses(), root)?)
+        Ok(ObjectId::resolve(self.context.address_map(), root)?)
     }
 }
 
@@ -441,9 +442,8 @@ impl CopyTree {
         for node in core::iter::once(&self.root).chain(&self.descendants) {
             let region = node.region();
             let resolver = crate::shared_message::SourceResolver::new(
-                source,
+                PhysicalView::new(source),
                 AccessMode::ReadWrite,
-                region.widths(),
                 None,
             );
             let mut position = 0;
@@ -755,8 +755,8 @@ impl CopyNode {
                 let physical = engine.alloc_or_append_typed(data, AllocationClass::Raw)?;
                 let address = engine
                     .context
-                    .addresses()
-                    .relative(PhysicalAddress::new(physical))?;
+                    .address_map()
+                    .to_stored(PhysicalAddress::new(physical))?;
                 hdf5_pure_format::__private::write_stored_address_at(
                     region.bytes_mut(),
                     *addr_off,
@@ -811,8 +811,8 @@ impl CopyNode {
         let address = engine.place_object_header(&header)?;
         Ok(engine
             .context
-            .addresses()
-            .relative(address.header_address())?)
+            .address_map()
+            .to_stored(address.header_address())?)
     }
 
     /// Returns the header records the copy keeps, without the Attribute Info and Attribute
@@ -976,7 +976,7 @@ pub(super) struct CopyLink<T> {
 
 /// Reads a source subtree into the nodes of a [`CopyTree`].
 ///
-/// Resolves stored addresses with the effective address context of `src`.
+/// Resolves stored addresses with the effective address map of `src`.
 pub(super) struct CopyReader<'a> {
     pub(super) src: OpenedSource<'a>,
     pub(super) access_mode: AccessMode,
@@ -1069,7 +1069,7 @@ impl CopyReader<'_> {
             .map(|CopyLink { addr_off, target }| {
                 Ok(HardLink {
                     label: addr_off,
-                    target: ObjectId::resolve(src.addresses(), target)?,
+                    target: ObjectId::resolve(src.address_map(), target)?,
                 })
             })
             .collect::<Result<_, FormatError>>()?;
@@ -1116,7 +1116,7 @@ impl CopyReader<'_> {
                 let data = if data_addr.is_undefined(widths.offsets) {
                     None
                 } else {
-                    let start = src.addresses().resolve(data_addr)?.get();
+                    let start = src.address_map().to_physical(data_addr)?.get();
                     start
                         .checked_add(data_size)
                         .filter(|&e| e <= src.len())
@@ -1153,7 +1153,7 @@ impl CopyReader<'_> {
                 let geometry =
                     ChunkedGeometry::with_offset_width(widths.offsets, &dt, &ds, &layout)?;
 
-                let source = PhysicalSource::new(&src).stored();
+                let source = PhysicalView::new(&src).stored();
                 let infos =
                     chunked_read::enumerate_chunks_from_source(&source, &layout, &ds, widths)?;
                 let grid = chunked_read::plan_dense_grid(infos, ds.dimensions(), geometry.spatial)
@@ -1174,7 +1174,7 @@ impl CopyReader<'_> {
                         .ok()
                         .filter(|range| range.end().get() <= source.len())
                         .ok_or(Error::EditUnsupported("chunk data is out of bounds"))?;
-                    chunk_bytes.push(source.read_exact_at(ci.address, len)?);
+                    chunk_bytes.push(source.read_bytes(ci.address, len)?);
                     meta.push(ChunkMeta {
                         compressed_size: ci.chunk_size.get(),
                         filter_mask: ci.filter_mask,
@@ -1418,8 +1418,11 @@ fn require_copy_reference_widths(
     if widths.offsets == OffsetWidth::Eight {
         return Ok(());
     }
-    let resolver =
-        crate::shared_message::SourceResolver::new(source, AccessMode::ReadWrite, widths, None);
+    let resolver = crate::shared_message::SourceResolver::new(
+        PhysicalView::new(source),
+        AccessMode::ReadWrite,
+        None,
+    );
     let mut position = 0;
     while let Some(record) = region
         .layout()
@@ -1594,8 +1597,11 @@ pub(super) fn screen_copied_references(
         return Ok(());
     }
     // The resolver supports committed object headers without a shared-message table.
-    let resolver =
-        crate::shared_message::SourceResolver::new(src, AccessMode::ReadWrite, widths, None);
+    let resolver = crate::shared_message::SourceResolver::new(
+        PhysicalView::new(src),
+        AccessMode::ReadWrite,
+        None,
+    );
     tree.preorder()
         .try_for_each(|node| node.screen_references(&resolver, widths, invalidated))
 }

@@ -22,11 +22,12 @@ use crate::FileAccessProperties;
 use crate::FormatError;
 use crate::MemoryStrategy;
 use crate::PersistedFreeSpacePolicy;
+use crate::address::ImageFormat;
 use crate::address::StoredAddressExt;
 use crate::edit::WriteEngine;
 use crate::edit::context::FileContext;
 use crate::free_sections::FreeSectionsError;
-use crate::free_sections::PersistedManagerContext;
+use crate::free_sections::ManagerLocation;
 use crate::free_sections::PersistedManagerSet;
 use crate::free_sections::PersistedManagerSource;
 use crate::source::BytesSource;
@@ -256,8 +257,7 @@ fn authoritative_manager_reads_preserve_resource_and_source_failures(
     };
     let error = PersistedManagerSet::read(
         &source,
-        context.widths(),
-        context.addresses().effective_base(),
+        ImageFormat::new(context.widths(), context.address_map()),
         context.superblock().eof_address,
         &info,
     )
@@ -404,7 +404,7 @@ impl PersistedManagerSource for RestrictedSource<'_> {
         )?)
     }
 
-    fn contextual_error(_: PersistedManagerContext, error: Self::Error) -> Self::Error {
+    fn contextual_error(_: ManagerLocation, error: Self::Error) -> Self::Error {
         error
     }
 }

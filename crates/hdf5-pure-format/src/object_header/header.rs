@@ -1,5 +1,6 @@
 use alloc::vec::Vec;
 
+use hdf5_pure_core::__private::ReadAt;
 use hdf5_pure_core::PhysicalAddress;
 
 use super::body::BorrowedBody;
@@ -12,7 +13,6 @@ use crate::convert::Narrow;
 use crate::error::FormatError;
 use crate::message_flags::MessageFlags;
 use crate::message_type::MessageType;
-use crate::metadata_source::MetadataSource;
 use crate::width::FormatWidths;
 
 /// OHDR signature for v2 object headers.
@@ -152,13 +152,13 @@ impl ObjectHeader {
                 widths,
                 base_address,
             },
-            offset.to_u64(),
+            PhysicalAddress::new(offset.to_u64()),
             filter,
             &mut None,
         )
     }
 
-    /// Parses an object header from a [`MetadataSource`] using bounded reads for each
+    /// Parses an object header from a [`ReadAt`] reader using bounded reads for each
     /// header and continuation chunk.
     ///
     /// Continuation offsets are resolved through `base_address` as in
@@ -170,7 +170,7 @@ impl ObjectHeader {
     ///
     /// Returns the errors [`parse`](Self::parse) returns and the error `source` returns if a read
     /// fails.
-    pub fn parse_from_source<S: MetadataSource + ?Sized>(
+    pub fn parse_from_source<S: ReadAt<PhysicalAddress> + ?Sized>(
         source: &S,
         access_mode: AccessMode,
         address: u64,
@@ -187,7 +187,7 @@ impl ObjectHeader {
         )
     }
 
-    /// Parses an object header from a [`MetadataSource`], keeping only the messages `filter` names.
+    /// Parses an object header from a [`ReadAt`] reader, keeping only the messages `filter` names.
     ///
     /// The streaming counterpart of [`parse_filtered`](Self::parse_filtered).
     ///
@@ -195,7 +195,7 @@ impl ObjectHeader {
     ///
     /// Returns the errors [`parse`](Self::parse) returns and the error `source` returns if a read
     /// fails.
-    pub fn parse_from_source_filtered<S: MetadataSource + ?Sized>(
+    pub fn parse_from_source_filtered<S: ReadAt<PhysicalAddress> + ?Sized>(
         source: &S,
         access_mode: AccessMode,
         address: u64,
@@ -210,7 +210,7 @@ impl ObjectHeader {
                 widths,
                 base_address,
             },
-            address,
+            PhysicalAddress::new(address),
             filter,
             &mut None,
         )
@@ -266,7 +266,7 @@ impl ObjectHeader {
     /// assert_eq!(allocations[0].length(), u64::try_from(bytes.len())?);
     /// # Ok::<(), Box<dyn std::error::Error>>(())
     /// ```
-    pub fn parse_from_source_with_chunk_observer<S: MetadataSource + ?Sized>(
+    pub fn parse_from_source_with_chunk_observer<S: ReadAt<PhysicalAddress> + ?Sized>(
         source: &S,
         access_mode: AccessMode,
         address: PhysicalAddress,
@@ -282,7 +282,7 @@ impl ObjectHeader {
                 widths,
                 base_address,
             },
-            address.get(),
+            address,
             filter,
             &mut Some(observer),
         )
@@ -307,17 +307,17 @@ impl ObjectHeader {
     ///
     /// # Errors
     ///
-    /// Returns source-read errors from [`MetadataSource::read_at`] and the errors from
+    /// Returns source-read errors from [`ReadAt::read_into`] and the errors from
     /// [`Self::parse_v1_from_source`] or [`Self::parse_v2_from_source`].
-    fn parse_from_source_observed<S: MetadataSource + ?Sized>(
+    fn parse_from_source_observed<S: ReadAt<PhysicalAddress> + ?Sized>(
         source: &S,
         context: ParseContext,
-        address: u64,
+        address: PhysicalAddress,
         mut filter: MessageFilter<'_>,
         observer: &mut Option<&mut dyn FnMut(ObjectHeaderChunk<'_>)>,
     ) -> Result<ObjectHeader, FormatError> {
         let mut sig = [0u8; 4];
-        source.read_at(address, &mut sig)?;
+        source.read_into(address, &mut sig)?;
         if sig == OHDR_SIGNATURE {
             Self::parse_v2_from_source(source, context, address, filter, observer)
         } else {

@@ -18,7 +18,7 @@ use hdf5_pure_format::__private::OwnedLink;
 use hdf5_pure_format::__private::OwnedLinkTarget;
 
 use super::headers::HeaderCache;
-use crate::address::AddressContext;
+use crate::address::AddressMap;
 use crate::address::StoredAddress;
 use crate::error::Error;
 use crate::error::FormatError;
@@ -45,8 +45,8 @@ use crate::reader::ParsedHeader;
 /// Stores one record per object and retains each encoded link once. Paths are constructed from
 /// parent links when requested by a caller.
 pub(super) struct SourceObjects {
-    /// The address context of the source, for resolving a stored address to an object.
-    addresses: AddressContext,
+    /// The address map of the source, for resolving a stored address to an object.
+    addresses: AddressMap,
     /// Parsed discovery headers available for one planning load per retained object.
     headers: RefCell<HeaderCache>,
     /// The retained objects in post order, with the root last.
@@ -161,7 +161,7 @@ impl SourceObjects {
         kept.sort_unstable_by_key(|&(id, _)| id);
         headers.retain(|id| kept.binary_search_by_key(&id, |&(id, _)| id).is_ok());
         let objects = Self {
-            addresses: file.addresses(),
+            addresses: file.address_map(),
             headers: RefCell::new(headers),
             objects,
             links,
@@ -502,7 +502,7 @@ fn discover_graph(
     budget: TraversalBudget,
     headers: &mut HeaderCache,
 ) -> Result<ObjectGraph<DiscoveredObject, LinkLabel>, Error> {
-    let addresses = file.addresses();
+    let addresses = file.address_map();
     let root = ObjectId::new(PhysicalAddress::new(file.root().header_address()?));
     Ok(ObjectGraph::discover(budget, root, |id| {
         let (class, storage, header, error, rejected) =
@@ -692,8 +692,8 @@ mod tests {
         assert_eq!(objects.path(0).unwrap(), objects.path(1).unwrap());
         for index in 0..2 {
             let address = source
-                .addresses()
-                .relative(objects.object(index).unwrap().id.header_address())
+                .address_map()
+                .to_stored(objects.object(index).unwrap().id.header_address())
                 .unwrap();
             let Some(Placement::Kept(actual)) = objects.placement(address).unwrap() else {
                 panic!("expected a retained object")
@@ -790,8 +790,8 @@ mod tests {
         }
         assert_eq!(current, ObjectPathBuf::parse(path));
         let stored = source
-            .addresses()
-            .relative(object.id.header_address())
+            .address_map()
+            .to_stored(object.id.header_address())
             .unwrap();
         let Some(Placement::Kept(actual)) = objects.placement(stored).unwrap() else {
             panic!("expected a kept object at {path:?}");

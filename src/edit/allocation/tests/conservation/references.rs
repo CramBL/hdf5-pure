@@ -40,7 +40,7 @@ use crate::PersistedFreeSpacePolicy;
 use crate::PhysicalAddress;
 use crate::SyncPolicy;
 use crate::access_mode::AccessMode;
-use crate::address::AddressContext;
+use crate::address::AddressMap;
 use crate::address::StoredAddress;
 use crate::address::StoredAddressExt;
 use crate::data_layout::ChunkIndexLayout;
@@ -599,7 +599,7 @@ impl Roles {
         .unwrap();
         let ea_index = ea.index_block().unwrap();
         let source = BytesSource::new(&workload.final_bytes);
-        let addresses = AddressContext::from_effective_base(located.superblock.base_address);
+        let addresses = AddressMap::from_effective_base(located.superblock.base_address);
         let dataset = File::from_bytes(workload.final_bytes.clone())
             .unwrap()
             .dataset("d")

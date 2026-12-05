@@ -51,7 +51,7 @@ impl<'source> AnalysisPhase<'source> {
         self.root.map_or_else(
             || {
                 ObjectId::resolve(
-                    self.engine.addresses(),
+                    self.engine.address_map(),
                     self.engine.superblock().root_group_address,
                 )
             },
@@ -110,7 +110,7 @@ impl<'source> CopyUsersUnion<'source> {
             *source = Some(copy_source.clone());
         }
         for (address, count) in copied.users() {
-            let object = ObjectId::resolve(phase.engine.addresses(), address)
+            let object = ObjectId::resolve(phase.engine.address_map(), address)
                 .map_err(CopyUsersError::Address)?;
             add_users(users, object, count)?;
         }

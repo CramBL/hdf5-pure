@@ -3,9 +3,9 @@ use core::cell::RefCell;
 
 use hdf5_pure_core::__private::FileRange;
 use hdf5_pure_core::__private::MetadataBytesExt;
+use hdf5_pure_core::__private::ReadAt;
 use hdf5_pure_core::MetadataBytes;
 use hdf5_pure_core::PhysicalAddress;
-use hdf5_pure_format::__private::MetadataSource;
 use rstest::rstest;
 #[cfg(any(target_arch = "x86_64", target_arch = "aarch64"))]
 use test_util::allocation;
@@ -45,16 +45,21 @@ fn reads_reuse_the_acquired_range_and_delegate_only_uncovered_bytes(
     source.calls.borrow_mut().clear();
     let actual = match mode {
         ReadMode::Metadata => {
-            let bytes = view.read_metadata(bias + start, length).unwrap();
+            let bytes = view
+                .read_metadata(PhysicalAddress::new(bias + start), length)
+                .unwrap();
             assert_eq!(bytes.range(), range(bias + start, length.to_u64()));
             bytes.as_ref().to_vec()
         }
         ReadMode::Buffer => {
             let mut bytes = vec![0; length];
-            view.read_at(bias + start, &mut bytes).unwrap();
+            view.read_into(PhysicalAddress::new(bias + start), &mut bytes)
+                .unwrap();
             bytes
         }
-        ReadMode::Owned => view.read_metadata_at(bias + start, length).unwrap(),
+        ReadMode::Owned => view
+            .read_metadata_bytes(PhysicalAddress::new(bias + start), length)
+            .unwrap(),
     };
     assert_eq!(
         actual,
@@ -97,9 +102,15 @@ fn invalid_requests_fail_before_reading_source_bytes(
     let view = CurrentMetadata::new(&source, range(4, 4)).unwrap();
     source.calls.borrow_mut().clear();
     let error = match mode {
-        ReadMode::Metadata => view.read_metadata(start, length).unwrap_err(),
-        ReadMode::Buffer => view.read_at(start, &mut vec![0; length]).unwrap_err(),
-        ReadMode::Owned => view.read_metadata_at(start, length).unwrap_err(),
+        ReadMode::Metadata => view
+            .read_metadata(PhysicalAddress::new(start), length)
+            .unwrap_err(),
+        ReadMode::Buffer => view
+            .read_into(PhysicalAddress::new(start), &mut vec![0; length])
+            .unwrap_err(),
+        ReadMode::Owned => view
+            .read_metadata_bytes(PhysicalAddress::new(start), length)
+            .unwrap_err(),
     };
     assert_eq!(error, expected);
     assert!(source.calls.borrow().is_empty());
@@ -154,9 +165,13 @@ fn source_errors_from_uncovered_ranges_remain_exact(
     source.calls.borrow_mut().clear();
     source.failure.set(Some(range(start, length)));
     let error = match mode {
-        ReadMode::Metadata => view.read_metadata(2, 8).unwrap_err(),
-        ReadMode::Buffer => view.read_at(2, &mut [0; 8]).unwrap_err(),
-        ReadMode::Owned => view.read_metadata_at(2, 8).unwrap_err(),
+        ReadMode::Metadata => view.read_metadata(PhysicalAddress::new(2), 8).unwrap_err(),
+        ReadMode::Buffer => view
+            .read_into(PhysicalAddress::new(2), &mut [0; 8])
+            .unwrap_err(),
+        ReadMode::Owned => view
+            .read_metadata_bytes(PhysicalAddress::new(2), 8)
+            .unwrap_err(),
     };
     assert_eq!(error, FormatError::Source("injected read".into()));
     let kind = match mode {
@@ -211,8 +226,16 @@ fn delegated_metadata_rejects_wrong_ranges_and_lengths(
             bytes_length: 3,
         },
     };
-    assert_eq!(view.read_metadata(start, length).unwrap_err(), expected);
-    assert_eq!(view.read_metadata_at(start, length).unwrap_err(), expected);
+    assert_eq!(
+        view.read_metadata(PhysicalAddress::new(start), length)
+            .unwrap_err(),
+        expected
+    );
+    assert_eq!(
+        view.read_metadata_bytes(PhysicalAddress::new(start), length)
+            .unwrap_err(),
+        expected
+    );
 }
 
 #[rstest]
@@ -225,12 +248,16 @@ fn contained_views_and_buffered_reads_add_no_payload_allocations(#[case] backing
     let view = CurrentMetadata::new(&source, range(4, 4)).unwrap();
     source.calls.borrow_mut().clear();
     let control_name = format!("current-metadata-copy-control-{backing:?}");
-    let (owned, control) =
-        allocation::measure(&control_name, || view.read_metadata_at(5, 2).unwrap());
+    let (owned, control) = allocation::measure(&control_name, || {
+        view.read_metadata_bytes(PhysicalAddress::new(5), 2)
+            .unwrap()
+    });
     assert_eq!(owned, DATA[5..7]);
     assert!(control.blocks > 0 && control.bytes >= 2, "{control}");
     let name = format!("current-metadata-contained-{backing:?}");
-    let (bytes, measured) = allocation::measure(&name, || view.read_metadata(5, 2).unwrap());
+    let (bytes, measured) = allocation::measure(&name, || {
+        view.read_metadata(PhysicalAddress::new(5), 2).unwrap()
+    });
     assert_eq!(bytes.as_ref(), &DATA[5..7]);
     assert_eq!(bytes.as_ptr(), view.region().bytes()[1..].as_ptr());
     assert_eq!(measured.blocks, 0, "{measured}");
@@ -239,7 +266,10 @@ fn contained_views_and_buffered_reads_add_no_payload_allocations(#[case] backing
     assert!(source.calls.borrow().is_empty());
     let mut buffer = [0; 8];
     let name = format!("current-metadata-buffer-{backing:?}");
-    let ((), measured) = allocation::measure(&name, || view.read_at(2, &mut buffer).unwrap());
+    let ((), measured) = allocation::measure(&name, || {
+        view.read_into(PhysicalAddress::new(2), &mut buffer)
+            .unwrap()
+    });
     assert_eq!(buffer, DATA[2..10]);
     assert_eq!(measured.blocks, 0, "{measured}");
     assert_eq!(
@@ -251,7 +281,9 @@ fn contained_views_and_buffered_reads_add_no_payload_allocations(#[case] backing
     );
     source.calls.borrow_mut().clear();
     let name = format!("current-metadata-joined-{backing:?}");
-    let (bytes, measured) = allocation::measure(&name, || view.read_metadata(2, 8).unwrap());
+    let (bytes, measured) = allocation::measure(&name, || {
+        view.read_metadata(PhysicalAddress::new(2), 8).unwrap()
+    });
     assert_eq!(bytes.as_ref(), &DATA[2..10]);
     assert_eq!(bytes.retained_bytes(), 8);
     assert!(measured.bytes >= 8 && measured.bytes <= 256, "{measured}");
@@ -266,8 +298,8 @@ fn contained_views_and_buffered_reads_add_no_payload_allocations(#[case] backing
     let name = format!("current-metadata-empty-and-eof-{backing:?}");
     let ((empty, error), measured) = allocation::measure(&name, || {
         (
-            view.read_metadata(12, 0).unwrap(),
-            view.read_metadata(11, 2).unwrap_err(),
+            view.read_metadata(PhysicalAddress::new(12), 0).unwrap(),
+            view.read_metadata(PhysicalAddress::new(11), 2).unwrap_err(),
         )
     });
     assert_eq!(empty.range(), range(12, 0));

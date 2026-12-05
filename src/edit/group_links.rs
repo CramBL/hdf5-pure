@@ -13,14 +13,14 @@ pub(super) use crate::group::v2::storage::storage_error;
 use crate::message_flags::MessageFlags;
 use crate::message_type::MessageType;
 use crate::source::OriginalSource;
-use crate::source::PhysicalSource;
+use crate::source::PhysicalView;
 use crate::width::FormatWidths;
 
 use super::object_header::OhRegion;
 
 /// Reads the group's links and checks their storage metadata for editing.
 ///
-/// Derives dense-storage coordinates from the opened source's captured address context.
+/// Derives dense-storage coordinates from the opened source's captured address map.
 /// Reads metadata through the original source's metadata operation, preserving ownership,
 /// physical ranges, and cache behavior.
 ///
@@ -98,7 +98,7 @@ pub(super) fn inspect(
                 "a group mixes compact and dense links",
             ));
         }
-        links = storage::read_dense(&PhysicalSource::new(source).stored(), widths, &info, heap)?;
+        links = storage::read_dense(&PhysicalView::new(source).stored(), widths, &info, heap)?;
     }
     storage.with_links(links).map_err(storage::storage_error)
 }

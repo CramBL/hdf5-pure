@@ -33,7 +33,7 @@ use crate::object_header::HeaderMessage;
 use crate::object_header::ObjectHeader;
 use crate::read_spec::RawReadSpec;
 use crate::read_spec::RawReadStorage;
-use crate::source::PhysicalSource;
+use crate::source::PhysicalView;
 use crate::vl_data;
 use crate::vl_data::EmbeddedVlenSlots;
 use crate::vl_data::VlElement;
@@ -79,7 +79,7 @@ impl WriteEngine {
     /// datatype or dataspace message.
     pub(crate) fn global_heap_liveness(&self) -> Result<GlobalHeapLiveness, Error> {
         self.collections_reachable_from([ObjectId::resolve(
-            self.context.addresses(),
+            self.context.address_map(),
             self.context.superblock().root_group_address,
         )?])
     }
@@ -183,7 +183,7 @@ impl WriteEngine {
     /// Collects global heap references from an attribute's variable-length descriptors.
     ///
     /// Reads descriptor bytes at the file's address width and resolves stored addresses with
-    /// the file's address context. Returns `false` for a datatype whose file addresses the
+    /// the file's address map. Returns `false` for a datatype whose file addresses the
     /// analysis cannot locate, and `true` otherwise.
     ///
     /// # Errors
@@ -380,7 +380,7 @@ impl WriteEngine {
         slots: &ReferenceSlots,
         referenced: &mut impl HeapReferenceSink,
     ) -> Result<(), FormatError> {
-        let start = self.context.addresses().resolve(address)?;
+        let start = self.context.address_map().to_physical(address)?;
         let element_size = NonZeroU64::from(slots.element_size);
         let batch_len = element_size.saturating_mul(ELEMENT_BATCH);
         let source = self.image();
@@ -427,7 +427,7 @@ impl WriteEngine {
         let element_size = u64::from(slots.element_size.get());
         let mut complete = true;
         crate::chunked_read::visit_decoded_chunks_from_source(
-            &PhysicalSource::new(&self.opened_source()).stored(),
+            &PhysicalView::new(&self.opened_source()).stored(),
             spec,
             self.widths(),
             |chunk| {
@@ -468,7 +468,7 @@ impl WriteEngine {
         let mut shared_records = false;
         let mut complete = true;
         let opened = self.opened_source();
-        let stored = PhysicalSource::new(&opened).stored();
+        let stored = PhysicalView::new(&opened).stored();
         crate::attribute::visit_dense_attribute_messages_from_source(
             &stored,
             AccessMode::ReadWrite,
@@ -550,7 +550,7 @@ impl WriteEngine {
         for element in elements.chunks_exact(stride) {
             for (descriptor, _) in vlen_slots.slots_in(element) {
                 if let Some(id) = VlElement::parse(&element[descriptor], self.widths().offsets)?
-                    .heap_id(self.widths().offsets, self.context.addresses())?
+                    .heap_id(self.widths().offsets, self.context.address_map())?
                 {
                     referenced.record(id);
                 }

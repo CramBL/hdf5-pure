@@ -13,7 +13,7 @@ use hdf5_pure_format::__private::FixedArrayPlan;
 use hdf5_pure_format::__private::IndexAddressField;
 use hdf5_pure_space::__private::AllocationClass;
 
-use crate::address::AddressContext;
+use crate::address::AddressMap;
 use crate::address::BaseAddress;
 use crate::address::StoredAddress;
 use crate::address::StoredAddressExt;
@@ -37,7 +37,7 @@ use crate::filters::FilterScratch;
 use crate::object_graph::ObjectId;
 use crate::prepared_chunk::ChunkEncoding;
 use crate::prepared_chunk::PreparedChunk;
-use crate::source::PhysicalSource;
+use crate::source::PhysicalView;
 use crate::width::FormatWidths;
 
 use super::ConfirmedChunk;
@@ -204,7 +204,7 @@ impl FixedIndex {
         let mut scratch = FilterScratch::new();
         let prefix = match tail.filter(|_| partial != 0) {
             Some(record) => chunk_info(record, first_slot, geometry)?.read_live_elements(
-                &PhysicalSource::new(&file.opened_source()).stored(),
+                &PhysicalView::with_format(file, file.format()).stored(),
                 &mut scratch,
                 geometry.flags,
                 pipeline,
@@ -304,7 +304,7 @@ impl FixedIndex {
         Ok(FixedAppend {
             session: self.session.clone(),
             widths: geometry.widths,
-            base: file.addresses().effective_base(),
+            base: file.address_map().effective_base(),
             owner: self.reference.field,
             dimension_owner: geometry.dimension.field,
             current_dimension: geometry.current_dim,
@@ -358,7 +358,7 @@ impl FixedIndex {
                 "append field widths changed after planning",
             ));
         }
-        if base != file.addresses().effective_base()
+        if base != file.address_map().effective_base()
             || owner != self.reference.field
             || dimension_owner != self.geometry.dimension.field
         {
@@ -456,7 +456,7 @@ impl FixedIndex {
         let expected = self.field.encode(self.address)?;
         let mut actual = [0; 8];
         let length = expected.as_bytes().len();
-        file.read_at(self.reference.field.start().get(), &mut actual[..length])?;
+        file.read_into(self.reference.field.start(), &mut actual[..length])?;
         if &actual[..length] != expected.as_bytes() {
             return Err(Error::AppendUnsupported(
                 "chunk reference changed after append planning",
@@ -480,10 +480,7 @@ impl FixedIndex {
             self.geometry.widths.lengths,
         )?;
         let length = usize::from(self.geometry.widths.lengths.get());
-        file.read_at(
-            self.geometry.dimension.field.start().get(),
-            &mut actual[..length],
-        )?;
+        file.read_into(self.geometry.dimension.field.start(), &mut actual[..length])?;
         if actual[..length] != expected[..length] {
             return Err(Error::AppendUnsupported(
                 "dataspace extent changed after append planning",
@@ -538,7 +535,7 @@ impl FixedIndex {
                 .publish(file, self.field.encode(Some(header))?.as_bytes())?;
         } else {
             file.write_at(
-                file.addresses().resolve(header)?.get(),
+                file.address_map().to_physical(header)?.get(),
                 &placement.serialize_header()?,
             )?;
         }
@@ -607,18 +604,18 @@ impl FixedInitialization {
         };
         let length =
             NonZeroByteLength::new(length).ok_or(FormatError::InvalidFixedArrayGeometry)?;
-        let addresses = file.addresses();
+        let addresses = file.address_map();
         let mut placement = None;
         let allocation =
             file.allocate_emitted(length, AllocationClass::Metadata, |address, write| {
                 let placed = match header {
-                    Some(header) => header.initialization_at(addresses.relative(address)?)?,
+                    Some(header) => header.initialization_at(addresses.to_stored(address)?)?,
                     None => {
                         let header_length = plan
                             .block_lengths()
                             .next()
                             .ok_or(FormatError::InvalidFixedArrayGeometry)?;
-                        let header = addresses.relative(address)?;
+                        let header = addresses.to_stored(address)?;
                         plan.place(header, header.checked_add(header_length)?)?
                     }
                 };
@@ -651,7 +648,7 @@ impl FixedInitialization {
     /// Returns [`FormatError::Internal`] if a reservation differs from its placed block.
     /// Propagates placement-range and address-conversion errors.
     pub(crate) fn from_blocks(
-        addresses: AddressContext,
+        addresses: AddressMap,
         placement: FixedArrayPlacement,
         header: Option<ProvisionalAllocation>,
         block: ProvisionalAllocation,
@@ -674,7 +671,7 @@ impl FixedInitialization {
     }
 
     fn ranges(
-        addresses: AddressContext,
+        addresses: AddressMap,
         placement: &FixedArrayPlacement,
     ) -> Result<[FileRange; 2], Error> {
         let mut blocks = placement.blocks();
@@ -685,8 +682,8 @@ impl FixedInitialization {
             .next()
             .ok_or(FormatError::InvalidFixedArrayGeometry)?;
         Ok([
-            FileRange::new(addresses.resolve(header)?, header_length)?,
-            FileRange::new(addresses.resolve(block)?, block_length)?,
+            FileRange::new(addresses.to_physical(header)?, header_length)?,
+            FileRange::new(addresses.to_physical(block)?, block_length)?,
         ])
     }
 
@@ -719,7 +716,7 @@ impl FixedInitialization {
         new_header: bool,
     ) -> Result<FixedArrayPlacement, Error> {
         let Self { placement, storage } = self;
-        let [header_range, block_range] = Self::ranges(file.addresses(), &placement)?;
+        let [header_range, block_range] = Self::ranges(file.address_map(), &placement)?;
         match storage {
             InitializationStorage::Combined(allocation) => {
                 if !new_header || header_range.end() != block_range.start() {
@@ -774,10 +771,10 @@ enum InitializationStorage {
 /// Propagates source, range, checksum, and format errors.
 fn read_header(file: &impl Store, address: StoredAddress) -> Result<FixedArrayHeader, Error> {
     let locator =
-        FixedArrayHeaderLocator::new(file.widths(), file.addresses().effective_base(), address);
+        FixedArrayHeaderLocator::new(file.widths(), file.address_map().effective_base(), address);
     let range = locator.parse_range()?;
     metadata::verify_range(file, range)?;
-    let bytes = file.read_metadata_at(range.start().get(), range.length().to_usize()?)?;
+    let bytes = file.read_metadata_bytes(range.start(), range.length().to_usize()?)?;
     Ok(locator.parse(FileRegion::new(range, &bytes)?)?)
 }
 

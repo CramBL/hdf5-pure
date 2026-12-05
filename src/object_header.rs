@@ -23,7 +23,7 @@ mod tests {
     use crate::source::BytesSource;
     use crate::source::ReadSeekSource;
     use crate::source::Source;
-    use crate::source::SourceMetadata;
+    use crate::source::SourceReader;
 
     #[derive(Clone, Copy, Debug)]
     enum Version {
@@ -144,7 +144,7 @@ mod tests {
 
     fn parse_through(source: &impl Source) -> Result<ObjectHeader, FormatError> {
         ObjectHeader::parse_from_source(
-            &SourceMetadata(source),
+            &SourceReader::new(source),
             AccessMode::ReadOnly,
             0,
             crate::file_writer::WIDTHS,

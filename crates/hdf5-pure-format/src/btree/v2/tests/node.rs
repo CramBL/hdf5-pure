@@ -526,7 +526,11 @@ fn nodes_with_4_byte_addresses_parse_to_their_fields() {
         Ok(expected.clone())
     );
     assert_eq!(
-        BTreeV2Header::parse_from_source(header.as_slice(), 0, format_widths),
+        BTreeV2Header::parse_from_source(
+            header.as_slice(),
+            hdf5_pure_core::PhysicalAddress::new(0),
+            format_widths,
+        ),
         Ok(expected.clone())
     );
     let layout = BTreeV2Layout::new(&expected, OffsetWidth::Four).unwrap();

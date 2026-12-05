@@ -67,11 +67,11 @@ fn empty_index_blocks_use_complete_metadata_allocations(
     if let Some(raw) = raw {
         assert!(engine.space.reusable_sections().any(|extent| extent == raw));
     }
-    let addresses = engine.context.addresses();
+    let addresses = engine.context.address_map();
     let locator = ExtensibleArrayHeaderLocator::new(
         engine.context.widths(),
         addresses.effective_base(),
-        addresses.relative(ranges[0].start()).unwrap(),
+        addresses.to_stored(ranges[0].start()).unwrap(),
     );
     let bytes = engine
         .image

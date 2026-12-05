@@ -302,9 +302,10 @@ use crate::SuperblockStatusFlags;
 use crate::SuperblockVersion;
 use crate::UserblockSize;
 use crate::access_mode::AccessMode;
-use crate::address::AddressContext;
+use crate::address::AddressMap;
 use crate::address::BaseAddressExt;
 use crate::address::DecodedStoredAddress;
+use crate::address::ImageFormat;
 use crate::address::StoredAddress;
 use crate::address::StoredAddressExt;
 use crate::convert::Narrow;
@@ -336,8 +337,9 @@ use crate::page_publication_failure::{PagePublicationFailure, PublicationFailure
 use crate::reader::{FileAccessProperties, OpenedSource, PersistedFreeSpacePolicy};
 use crate::sohm::SharedMessageTableMessage;
 use crate::source::MetadataCacheConfig;
-use crate::source::PhysicalSource;
+use crate::source::PhysicalView;
 use crate::source::Source;
+use crate::source::SourceReader;
 use crate::superblock;
 use crate::superblock::Superblock;
 #[cfg(doc)]
@@ -1168,11 +1170,7 @@ impl OpeningSession {
         }
         self.session.set_page_buffer_size(page_buffer)?;
         let metadata = self.shared_table.map(|message| {
-            OpeningMetadata::from_message(
-                &self.session.opened_source(),
-                message,
-                self.session.widths(),
-            )
+            OpeningMetadata::from_message(PhysicalView::new(&self.session.opened_source()), message)
         });
         Ok((self.session, metadata))
     }
@@ -1202,13 +1200,12 @@ impl PersistedRecovery {
         info: &FileSpaceInfo,
         extension: Result<Vec<FileRange>, Error>,
     ) -> Result<Self, Error> {
-        let addresses = context.addresses();
+        let addresses = context.address_map();
         let stored_eof =
-            addresses.relative(PhysicalAddress::new(context.superblock().eof_address))?;
+            addresses.to_stored(PhysicalAddress::new(context.superblock().eof_address))?;
         let managers = PersistedManagerSet::read(
             &source.manager_source(),
-            context.widths(),
-            addresses.effective_base(),
+            ImageFormat::new(context.widths(), addresses),
             stored_eof.get(),
             info,
         )?;
@@ -1292,7 +1289,7 @@ impl WriteEngine {
     ) -> Result<Self, Error> {
         let mut session = Self::open_imaged(path, Some(FileLocking::Enabled), |handle, _| {
             let inner = Self::read_mirror(handle)?;
-            let publication_offset = superblock::read(&inner)?.address.get();
+            let publication_offset = superblock::read(&SourceReader::new(&inner))?.address.get();
             Ok(Box::new(PublicationFailureImage::new(
                 inner,
                 publication_offset,
@@ -1751,8 +1748,12 @@ impl WriteEngine {
         // which is why the mirror positions the handle before reading it whole.
         let probe = crate::image::BorrowedHandle::new(&handle, len);
         let located = match policy {
-            PersistedFreeSpacePolicy::Strict => probe.finish(superblock::read(&probe)),
-            PersistedFreeSpacePolicy::Tolerant => superblock::read(&probe).map_err(Error::from),
+            PersistedFreeSpacePolicy::Strict => {
+                probe.finish(superblock::read(&SourceReader::new(&probe)))
+            }
+            PersistedFreeSpacePolicy::Tolerant => {
+                superblock::read(&SourceReader::new(&probe)).map_err(Error::from)
+            }
         }?;
         file_lock::check_status_flags(
             &located.superblock,
@@ -1761,7 +1762,7 @@ impl WriteEngine {
         )?;
         let context = FileContext::new(located)?;
         let superblock = context.superblock();
-        let addresses = context.addresses();
+        let addresses = context.address_map();
         let sb_sig_off = context.signature().get();
 
         // `H5Fopen` rejects a page size outside 512 bytes to 1 GiB as well (`H5Ofsinfo.c` and
@@ -1797,7 +1798,7 @@ impl WriteEngine {
             && info.strategy == FileSpaceStrategy::Page
             && !info.persist
         {
-            let stored_eoa = addresses.relative(PhysicalAddress::new(superblock.eof_address))?;
+            let stored_eoa = addresses.to_stored(PhysicalAddress::new(superblock.eof_address))?;
             let superblock_len = write::Superblock::new(superblock)?.encoded_size().to_u64();
             let superblock_end =
                 sb_sig_off
@@ -2075,10 +2076,8 @@ impl WriteEngine {
                 DecodedStoredAddress::Undefined => None,
             })
             .map(|(slot, addr)| {
-                let read = free_space_manager::read_persisted_sections_source(
-                    &self.image(),
-                    widths,
-                    self.context.addresses().effective_base(),
+                let read = free_space_manager::read_persisted_sections(
+                    PhysicalView::new(&self.opened_source()),
                     &[DecodedStoredAddress::Defined(addr)],
                 );
                 (
@@ -2259,7 +2258,7 @@ impl WriteEngine {
         addr: StoredAddress,
     ) -> Option<FreeExtent> {
         let len = hdf5_pure_format::__private::free_space_manager_header_len(widths);
-        let at = self.context.addresses().resolve(addr).ok()?;
+        let at = self.context.address_map().to_physical(addr).ok()?;
         let fshd = self
             .image()
             .read_metadata_at(at.get(), len.to_usize().ok()?)
@@ -2274,7 +2273,7 @@ impl WriteEngine {
     /// Returns `None` if the range is empty or begins below the effective address base.
     fn stored_extent(&self, range: FileRange) -> Option<FreeExtent> {
         FreeExtent::new(
-            self.context.addresses().relative(range.start()).ok()?,
+            self.context.address_map().to_stored(range.start()).ok()?,
             ByteLength::new(range.length()),
         )
     }
@@ -2289,13 +2288,13 @@ impl WriteEngine {
     /// Returns [`FormatError::OffsetOverflow`] if alignment or physical resolution exceeds
     /// [`u64::MAX`].
     fn fresh_page_boundary(
-        addresses: AddressContext,
+        addresses: AddressMap,
         eoa: StoredAddress,
         physical_len: u64,
         page_size: FileSpacePageSize,
     ) -> Result<StoredAddress, FormatError> {
         let start = addresses
-            .relative(PhysicalAddress::new(physical_len))?
+            .to_stored(PhysicalAddress::new(physical_len))?
             .get()
             .max(eoa.get());
         let boundary =
@@ -2306,7 +2305,7 @@ impl WriteEngine {
                     length: page_size.get(),
                 })?;
         let boundary = StoredAddress::new(boundary);
-        addresses.resolve(boundary)?;
+        addresses.to_physical(boundary)?;
         Ok(boundary)
     }
 
@@ -2317,8 +2316,8 @@ impl WriteEngine {
     /// Returns [`FormatError::AddressBelowBase`] if the image ends below the base address.
     fn end_of_allocation(&self) -> Result<StoredAddress, FormatError> {
         self.context
-            .addresses()
-            .relative(PhysicalAddress::new(self.image.len()))
+            .address_map()
+            .to_stored(PhysicalAddress::new(self.image.len()))
     }
 
     /// Reads the File Space Info message from the superblock extension.
@@ -2352,10 +2351,10 @@ impl WriteEngine {
         source: &'a S,
         context: &FileContext,
         observer: Option<&mut dyn FnMut(ObjectHeaderChunk<'_>)>,
-    ) -> Result<Option<ExtensionSummary<'a, S>>, FormatError> {
+    ) -> Result<Option<ExtensionSummary<SourceReader<'a, S>>>, FormatError> {
         let superblock = context.superblock();
         let widths = context.widths();
-        let base = context.addresses();
+        let base = context.address_map();
         if matches!(
             superblock.version(),
             SuperblockVersion::Zero | SuperblockVersion::One
@@ -2371,13 +2370,11 @@ impl WriteEngine {
         // The header is read at the extension's absolute file offset, which is the stored
         // address on a file without a userblock. The caller reads the strategy of a file with a
         // userblock as well, so the address is resolved here for both.
-        let ext_addr = base.resolve(ext_rel)?.get();
+        let ext_addr = base.to_physical(ext_rel)?.get();
         ExtensionSummary::read(
-            source,
+            PhysicalView::with_format(SourceReader::new(source), ImageFormat::new(widths, base)),
             AccessMode::ReadWrite,
             PhysicalAddress::new(ext_addr),
-            widths,
-            base,
             observer,
         )
         .map(Some)
@@ -2486,7 +2483,7 @@ impl WriteEngine {
         self.image.as_ref()
     }
 
-    /// Borrows the session's original image with its effective address context.
+    /// Borrows the session's original image with its format and address map.
     pub(crate) fn opened_source(&self) -> OpenedSource<'_> {
         OpenedSource::from_engine(self)
     }
@@ -2527,8 +2524,8 @@ impl WriteEngine {
     }
 
     /// Returns the mapping between stored addresses and physical positions in this session.
-    pub(crate) const fn addresses(&self) -> AddressContext {
-        self.context.addresses()
+    pub(crate) const fn address_map(&self) -> AddressMap {
+        self.context.address_map()
     }
 
     /// Reads the shared-message master table if the superblock extension is readable.
@@ -2546,31 +2543,29 @@ impl WriteEngine {
             Some(rel) if !rel.is_undefined(widths.offsets) => rel,
             _ => return Ok(None),
         };
-        let base = self.context.addresses();
+        let base = self.context.address_map();
         // Best-effort down to here, and strict past it. A superblock extension
         // this engine cannot parse is one nothing in this crate reads a shared
         // message through either, so it is treated as a file that shares none;
         // once the extension is readable and *says* the file shares messages,
         // failing to read the table is an error, because the screen below is
         // then the difference between a refusal and a corrupted index.
-        let Ok(abs) = base.resolve(rel).map(PhysicalAddress::get) else {
+        let Ok(abs) = base.to_physical(rel).map(PhysicalAddress::get) else {
             return Ok(None);
         };
+        let opened = self.opened_source();
         let Ok(summary) = SharedTableSummary::read(
-            self.image(),
+            PhysicalView::new(&opened),
             AccessMode::ReadWrite,
             PhysicalAddress::new(abs),
-            widths,
-            base,
         ) else {
             return Ok(None);
         };
         let Some(message) = summary.into_message()? else {
             return Ok(None);
         };
-        let opened = self.opened_source();
         Ok(Some(crate::sohm::read_table_from_source(
-            &PhysicalSource::new(&opened).stored(),
+            &PhysicalView::new(&opened).stored(),
             &message,
             widths.offsets,
         )?))
@@ -2592,7 +2587,7 @@ impl WriteEngine {
             return Ok(());
         };
         let opened = self.opened_source();
-        let stored = PhysicalSource::new(&opened).stored();
+        let stored = PhysicalView::new(&opened).stored();
         for index in &table.indexes {
             let records =
                 crate::sohm::read_index_records_from_source(&stored, index, self.context.widths())?;
@@ -2904,7 +2899,7 @@ impl WriteEngine {
             ByteLength::new(bytes.len().to_u64()),
             EncodingDependency::Allocation,
         )?;
-        let block = PlannedBlock::within(self.context.addresses(), region, addr, request)?;
+        let block = PlannedBlock::within(self.context.address_map(), region, addr, request)?;
         self.write_planned_block(&block, bytes)
     }
 
@@ -2941,7 +2936,7 @@ impl WriteEngine {
     /// [`FormatError::OffsetOverflow`] if its physical range exceeds [`u64::MAX`].
     /// Returns padding errors from [`Self::pad_zeros_to`].
     fn pad_page_extent(&mut self, extent: FreeExtent) -> Result<(), Error> {
-        let start = self.context.addresses().resolve(extent.start())?;
+        let start = self.context.address_map().to_physical(extent.start())?;
         if self.image.len() != start.get() {
             return Err(FormatError::Internal(
                 "planned PAGE padding does not begin at the image end".into(),
@@ -3153,8 +3148,8 @@ impl WriteEngine {
         let at = self.reserve(len, class)?;
         let (bytes, extra) = build(
             self.context
-                .addresses()
-                .relative(PhysicalAddress::new(at.address()))?,
+                .address_map()
+                .to_stored(PhysicalAddress::new(at.address()))?,
         )?;
         let addr = self.place(at, &bytes)?;
         Ok((addr, extra))
@@ -3177,8 +3172,8 @@ impl WriteEngine {
                 let addr = self.alloc_or_append_typed(collection, AllocationClass::Raw)?;
                 Ok(self
                     .context
-                    .addresses()
-                    .relative(PhysicalAddress::new(addr))?
+                    .address_map()
+                    .to_stored(PhysicalAddress::new(addr))?
                     .get())
             })
             .collect()

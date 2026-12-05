@@ -98,9 +98,7 @@ fn page_order_controls_reject_readable_completed_files(
             .iter()
             .rposition(|event| matches!(event, IoEvent::Synchronize { .. }))
             .unwrap();
-        let bytes = source::bytes_in(&observed.base, fixture.page.range)
-            .unwrap()
-            .to_vec();
+        let bytes = fixture.page.range.slice(&observed.base).unwrap().to_vec();
         let operation = observed.trace.operations.len();
         let offset = fixture.page.range.start().get();
         let requested = bytes.len();
@@ -299,7 +297,12 @@ fn page_initialization_errors_prevent_later_references_and_reuse(
         && target == gate.reference
         && matches!(fault, Fault::Write(WriteFailure::Partial))
     {
-        let block = source::bytes_in(&interrupted, fixture.page.parent.parse_range()).unwrap();
+        let block = fixture
+            .page
+            .parent
+            .parse_range()
+            .slice(&interrupted)
+            .unwrap();
         let end = block.len() - test_util::checksum::CHECKSUM;
         let expected = u32::from_le_bytes(block[end..].try_into().unwrap());
         let computed = test_util::checksum::lookup3(&block[..end]);
@@ -513,8 +516,8 @@ impl Page {
 
     /// Finds writes of the completed page contents and the page's initialization bit.
     fn discover(&self, base: &[u8], completed: &[u8], trace: &Recording) -> PageGate {
-        let prepared = source::bytes_in(completed, self.range).unwrap();
-        assert_ne!(prepared, source::bytes_in(base, self.range).unwrap());
+        let prepared = self.range.slice(completed).unwrap();
+        assert_ne!(prepared, self.range.slice(base).unwrap());
         assert!(
             Self::in_parent(completed, self.parent)
                 .iter()
@@ -663,5 +666,5 @@ fn compact_geometry(path: &Path) {
 }
 
 fn region(bytes: &[u8], range: FileRange) -> FileRegion<'_> {
-    FileRegion::new(range, source::bytes_in(bytes, range).unwrap()).unwrap()
+    FileRegion::new(range, range.slice(bytes).unwrap()).unwrap()
 }

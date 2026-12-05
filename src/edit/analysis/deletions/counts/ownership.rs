@@ -153,7 +153,7 @@ impl ProtectedCounts {
 
     /// Checks exact reusable, retained PAGE, and aggregate-spare ranges in the engine.
     ///
-    /// Resolves stored allocator coordinates through the engine's address context.
+    /// Resolves stored allocator coordinates through the engine's address map.
     ///
     /// # Errors
     ///
@@ -166,7 +166,7 @@ impl ProtectedCounts {
         }
         let resolve = |extent: Extent| {
             FileRange::new(
-                engine.addresses().resolve(extent.start())?,
+                engine.address_map().to_physical(extent.start())?,
                 extent.len().get(),
             )
         };
@@ -335,8 +335,9 @@ impl CountSource {
         if !session.same(&engine.context.allocations.session()) {
             return Err(CountProtectionError::Session);
         }
-        let actual = ObjectId::resolve(engine.addresses(), engine.superblock().root_group_address)
-            .map_err(CountProtectionError::Source)?;
+        let actual =
+            ObjectId::resolve(engine.address_map(), engine.superblock().root_group_address)
+                .map_err(CountProtectionError::Source)?;
         if actual != *root {
             return Err(CountProtectionError::Root {
                 expected: *root,

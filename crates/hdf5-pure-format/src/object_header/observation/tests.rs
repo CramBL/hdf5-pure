@@ -2,9 +2,9 @@ use alloc::vec;
 use alloc::vec::Vec;
 use core::cell::Cell;
 use core::cell::RefCell;
-use core::ops::Deref;
 
-use hdf5_pure_core::PhysicalAddress;
+use hdf5_pure_core::__private::{FileRange, ReadAt};
+use hdf5_pure_core::{MetadataBytes, PhysicalAddress};
 use rstest::rstest;
 use test_util::checksum;
 use test_util::image::Image;
@@ -22,8 +22,6 @@ use crate::address::BaseAddressExt;
 use crate::convert::Narrow;
 use crate::error::FormatError;
 use crate::message_type::MessageType;
-use crate::metadata_source;
-use crate::metadata_source::MetadataSource;
 use crate::object_header::BorrowedBody;
 use crate::object_header::MessageFilter;
 use crate::object_header::MessageRecordLayout;
@@ -70,24 +68,6 @@ fn chunk_observation_preserves_reads_records_and_complete_geometry(
         reads.iter().map(|(_, len)| *len).sum::<usize>(),
         allocated_bytes + probe_bytes
     );
-    let peak = source.peak.get();
-    assert_eq!(source.live.get(), 0);
-    assert!(
-        peak >= fixture
-            .parts
-            .iter()
-            .map(|part| part.bytes.len())
-            .max()
-            .unwrap()
-    );
-    assert!(
-        peak < fixture
-            .parts
-            .iter()
-            .map(|part| part.bytes.len())
-            .sum::<usize>()
-    );
-    source.peak.set(0);
     let mut seen = Vec::new();
     let observed = ObjectHeader::parse_from_source_with_chunk_observer(
         &source,
@@ -128,8 +108,6 @@ fn chunk_observation_preserves_reads_records_and_complete_geometry(
     )
     .unwrap();
     assert_eq!(source.reads.take(), reads);
-    assert_eq!(source.peak.get(), peak);
-    assert_eq!(source.live.get(), 0);
     assert_eq!(seen.len(), 4);
     assert_eq!(observed.flags, fixture.flags);
     assert_eq!(
@@ -453,8 +431,6 @@ struct CountedSource<'a> {
     bytes: &'a [u8],
     bias: u64,
     reads: RefCell<Vec<(u64, usize)>>,
-    live: Cell<usize>,
-    peak: Cell<usize>,
     pointer: Cell<*const u8>,
 }
 impl<'a> CountedSource<'a> {
@@ -463,8 +439,6 @@ impl<'a> CountedSource<'a> {
             bytes,
             bias,
             reads: RefCell::default(),
-            live: Cell::new(0),
-            peak: Cell::new(0),
             pointer: Cell::new(core::ptr::null()),
         }
     }
@@ -476,48 +450,25 @@ impl<'a> CountedSource<'a> {
                 expected: offset,
                 available: self.len(),
             })?;
-        metadata_source::region(self.bytes, offset, len)
+        FileRange::new(PhysicalAddress::new(offset), len.to_u64())?.slice(self.bytes)
     }
 }
-impl MetadataSource for CountedSource<'_> {
-    type Bytes<'a>
-        = ReadBuffer<'a>
-    where
-        Self: 'a;
+impl ReadAt<PhysicalAddress> for CountedSource<'_> {
     fn len(&self) -> u64 {
         self.bias + self.bytes.len().to_u64()
     }
-    fn read_metadata(&self, offset: u64, len: usize) -> Result<ReadBuffer<'_>, FormatError> {
-        let bytes = self.region(offset, len)?.to_vec();
-        self.live.set(self.live.get() + bytes.len());
-        self.peak.set(self.peak.get().max(self.live.get()));
-        self.pointer.set(bytes.as_ptr());
-        Ok(ReadBuffer {
-            bytes,
-            live: &self.live,
-        })
-    }
-    fn read_at(&self, offset: u64, buf: &mut [u8]) -> Result<(), FormatError> {
-        buf.copy_from_slice(self.region(offset, buf.len())?);
+    fn read_into(&self, address: PhysicalAddress, buf: &mut [u8]) -> Result<(), FormatError> {
+        buf.copy_from_slice(self.region(address.get(), buf.len())?);
         Ok(())
     }
-    fn read_metadata_at(&self, offset: u64, len: usize) -> Result<Vec<u8>, FormatError> {
-        Ok(self.region(offset, len)?.to_vec())
-    }
-}
-struct ReadBuffer<'a> {
-    bytes: Vec<u8>,
-    live: &'a Cell<usize>,
-}
-impl Deref for ReadBuffer<'_> {
-    type Target = [u8];
-    fn deref(&self) -> &[u8] {
-        &self.bytes
-    }
-}
-impl Drop for ReadBuffer<'_> {
-    fn drop(&mut self) {
-        self.live.set(self.live.get() - self.bytes.len());
+    fn read_metadata(
+        &self,
+        address: PhysicalAddress,
+        len: usize,
+    ) -> Result<MetadataBytes<'_>, FormatError> {
+        let bytes = self.region(address.get(), len)?.to_vec();
+        self.pointer.set(bytes.as_ptr());
+        MetadataBytes::from_vec(address.get(), bytes)
     }
 }
 

@@ -36,7 +36,11 @@ fn detached_retained_owners_preserve_shared_heap_collections() {
             .admitted_snapshot()
             .sections()
             .all(|(extent, _)| {
-                let start = engine.addresses().resolve(extent.start()).unwrap().get();
+                let start = engine
+                    .address_map()
+                    .to_physical(extent.start())
+                    .unwrap()
+                    .get();
                 start + extent.len().get() <= parent || start >= parent + 4_096
             })
     );

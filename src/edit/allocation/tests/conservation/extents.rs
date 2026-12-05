@@ -33,6 +33,7 @@ use crate::FormatError;
 use crate::MaxExtent;
 use crate::access_mode::AccessMode;
 use crate::address::DecodedStoredAddress;
+use crate::address::ImageFormat;
 use crate::data_layout::ChunkIndexLayout;
 use crate::data_layout::DataLayout;
 use crate::edit::WriteEngine;
@@ -43,6 +44,7 @@ use crate::message_type::MessageType;
 use crate::object_header::ObjectHeader;
 use crate::source;
 use crate::source::BytesSource;
+use crate::source::PhysicalView;
 use crate::width::FormatWidths;
 
 use super::CHUNK;
@@ -462,9 +464,10 @@ fn complete_manager_capacity_requires_both_file_bounds(#[case] boundary: ExtentB
     )
     .unwrap();
     let error = PersistedFreeSections::read(
-        &BytesSource::new(&damaged),
-        context.widths(),
-        context.superblock().base_address,
+        PhysicalView::with_format(
+            damaged.as_slice(),
+            ImageFormat::new(context.widths(), context.address_map()),
+        ),
         context.superblock().eof_address,
         &info,
     )
@@ -648,10 +651,8 @@ fn interval(range: FileRange) -> Interval {
 ///
 /// Returns [`FormatError::UnexpectedSourceEof`] if `range` exceeds either bound.
 fn read_extent(bytes: &[u8], eof: u64, range: FileRange) -> Result<FileRegion<'_>, FormatError> {
-    let region = source::bytes_in(bytes, range)?;
-    if range.end().get() > eof {
-        return Err(source::unexpected_eof(range, eof));
-    }
+    let region = range.slice(bytes)?;
+    range.require_within(eof)?;
     FileRegion::new(range, region)
 }
 
@@ -793,7 +794,7 @@ pub(super) fn replace_space_info(
     let chunks = crate::edit::object_header::read_oh_chunks(
         &BytesSource::new(&*bytes),
         PhysicalAddress::new(extension),
-        context.addresses(),
+        context.address_map(),
         context.widths(),
     )
     .unwrap();

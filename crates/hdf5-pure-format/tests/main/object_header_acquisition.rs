@@ -3,11 +3,13 @@ use std::ops::Range;
 
 use hdf5_pure_core::__private::BaseAddressExt;
 use hdf5_pure_core::__private::FileRange;
+use hdf5_pure_core::__private::ReadAt;
 use hdf5_pure_core::BaseAddress;
+use hdf5_pure_core::MetadataBytes;
 use hdf5_pure_core::PhysicalAddress;
 use hdf5_pure_format::__private::{
-    AccessMode, BodyOrigin, FormatWidths, MessageFilter, MessageRecordEntry, MetadataSource,
-    ObjectHeader, ObjectHeaderVersion, ObjectReferenceCount, ObjectReferenceCountObserver,
+    AccessMode, BodyOrigin, FormatWidths, MessageFilter, MessageRecordEntry, ObjectHeader,
+    ObjectHeaderVersion, ObjectReferenceCount, ObjectReferenceCountObserver,
 };
 use hdf5_pure_format::{FormatError, MessageType};
 use rstest::rstest;
@@ -429,7 +431,9 @@ struct Traversal {
 }
 
 impl Traversal {
-    fn read(source: &(impl MetadataSource + ?Sized)) -> Result<Self, (FormatError, Vec<Chunk>)> {
+    fn read(
+        source: &(impl ReadAt<PhysicalAddress> + ?Sized),
+    ) -> Result<Self, (FormatError, Vec<Chunk>)> {
         let mut chunks = Vec::new();
         let header = ObjectHeader::parse_from_source_with_chunk_observer(
             source,
@@ -483,51 +487,52 @@ struct RecordingSource<'a> {
     reads: RefCell<Vec<FileRange>>,
 }
 
-impl MetadataSource for RecordingSource<'_> {
-    type Bytes<'a>
-        = &'a [u8]
-    where
-        Self: 'a;
+impl ReadAt<PhysicalAddress> for RecordingSource<'_> {
+    fn len(&self) -> u64 {
+        ReadAt::len(self.bytes)
+    }
 
-    fn read_metadata(&self, offset: u64, len: usize) -> Result<Self::Bytes<'_>, FormatError> {
+    fn read_into(&self, address: PhysicalAddress, buf: &mut [u8]) -> Result<(), FormatError> {
+        self.bytes.read_into(address, buf)
+    }
+
+    fn read_metadata_bytes(
+        &self,
+        _address: PhysicalAddress,
+        _len: usize,
+    ) -> Result<Vec<u8>, FormatError> {
+        Err(FormatError::Source("unexpected vector read".into()))
+    }
+
+    fn read_metadata(
+        &self,
+        address: PhysicalAddress,
+        len: usize,
+    ) -> Result<MetadataBytes<'_>, FormatError> {
         self.reads
             .borrow_mut()
-            .push(FileRange::new(PhysicalAddress::new(offset), len as u64).unwrap());
-        self.bytes.read_metadata(offset, len)
-    }
-
-    fn len(&self) -> u64 {
-        MetadataSource::len(self.bytes)
-    }
-
-    fn read_at(&self, offset: u64, buf: &mut [u8]) -> Result<(), FormatError> {
-        self.bytes.read_at(offset, buf)
-    }
-
-    fn read_metadata_at(&self, _offset: u64, _len: usize) -> Result<Vec<u8>, FormatError> {
-        Err(FormatError::Source("unexpected vector read".into()))
+            .push(FileRange::new(address, len as u64).unwrap());
+        self.bytes.read_metadata(address, len)
     }
 }
 
 struct CopyingSource(Vec<u8>);
 
-impl MetadataSource for CopyingSource {
-    type Bytes<'a> = Vec<u8>;
-
-    fn read_metadata(&self, offset: u64, len: usize) -> Result<Self::Bytes<'_>, FormatError> {
-        self.read_metadata_at(offset, len)
-    }
-
+impl ReadAt<PhysicalAddress> for CopyingSource {
     fn len(&self) -> u64 {
-        MetadataSource::len(self.0.as_slice())
+        ReadAt::len(self.0.as_slice())
     }
 
-    fn read_at(&self, offset: u64, buf: &mut [u8]) -> Result<(), FormatError> {
-        self.0.as_slice().read_at(offset, buf)
+    fn read_into(&self, address: PhysicalAddress, buf: &mut [u8]) -> Result<(), FormatError> {
+        self.0.as_slice().read_into(address, buf)
     }
 
-    fn read_metadata_at(&self, offset: u64, len: usize) -> Result<Vec<u8>, FormatError> {
-        self.0.as_slice().read_metadata_at(offset, len)
+    fn read_metadata_bytes(
+        &self,
+        address: PhysicalAddress,
+        len: usize,
+    ) -> Result<Vec<u8>, FormatError> {
+        self.0.as_slice().read_metadata_bytes(address, len)
     }
 }
 

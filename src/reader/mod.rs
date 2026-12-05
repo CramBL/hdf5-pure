@@ -24,6 +24,7 @@ use hdf5_pure_format::__private::read;
 
 use hdf5_pure_core::__private::FileRange;
 use hdf5_pure_core::__private::MetadataBytesExt;
+use hdf5_pure_core::__private::ReadAt;
 use hdf5_pure_core::MetadataBytes;
 
 #[cfg(test)]
@@ -35,9 +36,9 @@ use crate::FixedPointType;
 use crate::UserblockSize;
 use crate::VariableLengthType;
 use crate::access_mode::AccessMode;
-use crate::address::AddressContext;
+use crate::address::AddressMap;
 use crate::address::BaseAddress;
-use crate::address::OpenedImageContext;
+use crate::address::ImageBounds;
 use crate::address::StoredAddress;
 use crate::address::StoredAddressExt;
 use crate::chunked_read::ChunkDecoding;
@@ -63,6 +64,7 @@ use crate::FileSpaceStrategy;
 use crate::FillTime;
 use crate::LinkPhaseChange;
 use crate::SuperblockVersion;
+use crate::address::ImageFormat;
 use crate::appender::{BufferedAppender, OwnedBufferedAppender};
 use crate::attribute;
 use crate::chunk_cache::{CachePass, ChunkCache, ChunkCacheConfig, ChunkCacheStats};
@@ -106,20 +108,18 @@ use crate::shared_message::ResolvedBody;
 use crate::shared_message::SharedMessageRef;
 use crate::shared_message::SharedResolver;
 use crate::shared_message::SourceResolver;
-use crate::source;
 use crate::source::BytesSource;
 use crate::source::MetadataCacheConfig;
 use crate::source::MetadataCacheStats;
 use crate::source::MetadataCachingSource;
+use crate::source::PhysicalView;
 use crate::source::ReadSeekSource;
 use crate::source::Source;
-use crate::source::SourceMetadata;
+use crate::source::SourceReader;
 use crate::source::ValidatedSource;
-use crate::source::{PhysicalSource, StoredRead};
 use crate::superblock;
 use crate::superblock::LocatedSuperblock;
 use crate::superblock::Superblock;
-use crate::superblock::SuperblockSource;
 use crate::symbol_table::SymbolTableMessage;
 use crate::types::{self, AttrValue, DType};
 use crate::vl_data::{self, VlElement, VlenStringReadOptions};
@@ -265,7 +265,7 @@ pub(crate) enum SourceView<'a> {
 impl Source for SourceView<'_> {
     fn len(&self) -> u64 {
         match self {
-            SourceView::Mem(b) => b.len() as u64,
+            SourceView::Mem(b) => ReadAt::len(*b),
             SourceView::Stream(s) => s.len(),
         }
     }
@@ -294,7 +294,7 @@ impl Source for SourceView<'_> {
         match self {
             SourceView::Mem(bytes) => {
                 let range = FileRange::new(PhysicalAddress::new(offset), len.to_u64())?;
-                MetadataBytes::borrowed(range, source::bytes_in(bytes, range)?)
+                MetadataBytes::borrowed(range, range.slice(bytes)?)
             }
             SourceView::Stream(s) => s.read_metadata(offset, len),
         }
@@ -904,7 +904,7 @@ impl DatasetAccessProperties {
 pub fn is_hdf5<P: AsRef<std::path::Path>>(path: P) -> std::io::Result<bool> {
     let handle = std::fs::File::open(path)?;
     let source = ReadSeekSource::new(handle).map_err(std::io::Error::other)?;
-    superblock::find_signature(&source)
+    superblock::find_signature(&SourceReader::new(&source))
         .map(|address| address.is_some())
         .map_err(std::io::Error::other)
 }
@@ -948,7 +948,7 @@ struct FileInner {
     /// The address and length widths validated while parsing the superblock.
     widths: FormatWidths,
     /// The effective address base and EOF derived from the physical signature position.
-    opened: OpenedImageContext,
+    opened: ImageBounds,
     /// Live file handle, retained only when the file was opened with
     /// [`File::open_swmr`] so [`File::refresh`] can re-read appended data.
     handle: Option<std::fs::File>,
@@ -1157,7 +1157,8 @@ impl FileInner {
         } else {
             Box::new(source)
         };
-        let (superblock, widths, opened) = Self::parse_superblock(source.as_ref())?;
+        let (superblock, widths, opened) =
+            Self::parse_superblock(&SourceReader::new(source.as_ref()))?;
         opened.require_complete(source.len())?;
         file_lock::check_status_flags(
             &superblock,
@@ -1292,7 +1293,7 @@ impl FileInner {
     /// # Errors
     ///
     /// Returns configuration errors from [`OpeningSession::into_reader_parts`] or address
-    /// errors from [`OpenedImageContext::reconcile`].
+    /// errors from [`ImageBounds::reconcile`].
     fn from_opening_session(
         opening: OpeningSession,
         properties: FileAccessProperties,
@@ -1305,10 +1306,10 @@ impl FileInner {
         // Reuse the parsed superblock so the image need not provide a whole-file slice.
         let superblock = session.superblock().clone();
         let widths = session.widths();
-        let opened = OpenedImageContext::reconcile(
+        let opened = ImageBounds::reconcile(
             superblock.base_address,
             superblock.eof_address,
-            session.addresses().effective_base().get(),
+            session.address_map().effective_base().get(),
         )?;
         Ok(Self::from_parts(
             Backend::Edit(Box::new(Mutex::new(session))),
@@ -1686,7 +1687,7 @@ impl FileInner {
         }
     }
 
-    /// Calls `f` with the original backend and the opened image's effective address context.
+    /// Calls `f` with the original backend and the opened image's format and address map.
     ///
     /// Holds the write-engine lock for editable backends during the callback. The callback uses
     /// the supplied source for accesses to this backend.
@@ -1727,14 +1728,14 @@ impl FileInner {
     /// inside the superblock, the superblock does not parse, or the relocated EOF is outside the
     /// [`u64`] range.
     fn parse_superblock(
-        file: &(impl SuperblockSource + ?Sized),
-    ) -> Result<(Superblock, FormatWidths, OpenedImageContext), Error> {
+        file: &(impl ReadAt<PhysicalAddress> + ?Sized),
+    ) -> Result<(Superblock, FormatWidths, ImageBounds), Error> {
         let LocatedSuperblock {
             address,
             superblock,
             widths,
         } = superblock::read(file)?;
-        let opened = OpenedImageContext::reconcile(
+        let opened = ImageBounds::reconcile(
             superblock.base_address,
             superblock.eof_address,
             address.get(),
@@ -1750,7 +1751,7 @@ impl FileInner {
         access_mode: AccessMode,
         superblock: Superblock,
         widths: FormatWidths,
-        opened: OpenedImageContext,
+        opened: ImageBounds,
         opening: ReaderOpening,
         access_properties: FileAccessProperties,
     ) -> Self {
@@ -1795,7 +1796,7 @@ impl FileInner {
         if rel.is_undefined(self.widths.offsets) {
             return Ok(None);
         }
-        let abs = self.addresses().resolve(rel)?.get();
+        let abs = self.address_map().to_physical(rel)?.get();
         let header = self.parse_header(abs)?;
         let Some((_, body)) = header
             .message_bodies()
@@ -1813,8 +1814,12 @@ impl FileInner {
     /// objects with inline metadata when the shared-message table is unavailable.
     fn read_sohm_table(&self) -> Option<Box<crate::sohm::SohmTable>> {
         self.with_opened_source(|source| {
-            OpeningMetadata::read(source, self.access_mode, &self.superblock, self.widths)
-                .into_table()
+            OpeningMetadata::read(
+                PhysicalView::new(source),
+                self.access_mode,
+                &self.superblock,
+            )
+            .into_table()
         })
     }
 
@@ -1900,41 +1905,33 @@ impl FileInner {
             Backend::Edit(m) => {
                 let core = m.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
                 let source = core.opened_source();
-                let physical = PhysicalSource::new(&source);
+                let physical = PhysicalView::new(&source);
                 match physical.resident() {
-                    Some(bytes) => group_v2::resolve_read_path_any(
+                    Some(bytes) => group_v2::resolve_read_path_any_from_bytes(
                         bytes,
                         access,
                         core.superblock(),
                         core.widths(),
                         path,
                     )?,
-                    None => group_v2::resolve_read_path_any_from_source(
-                        &source,
-                        access,
-                        core.superblock(),
-                        core.widths(),
-                        path,
-                    )?,
+                    None => {
+                        group_v2::resolve_read_path_any(physical, access, core.superblock(), path)?
+                    }
                 }
             }
             _ => self.with_opened_source(|source| {
-                let physical = PhysicalSource::new(source);
+                let physical = PhysicalView::new(source);
                 match physical.resident() {
-                    Some(bytes) => group_v2::resolve_read_path_any(
+                    Some(bytes) => group_v2::resolve_read_path_any_from_bytes(
                         bytes,
                         access,
                         &self.superblock,
                         self.widths,
                         path,
                     ),
-                    None => group_v2::resolve_read_path_any_from_source(
-                        source,
-                        access,
-                        &self.superblock,
-                        self.widths,
-                        path,
-                    ),
+                    None => {
+                        group_v2::resolve_read_path_any(physical, access, &self.superblock, path)
+                    }
                 }
             })?,
         })
@@ -1953,12 +1950,12 @@ impl FileInner {
         if let Backend::Edit(m) = &self.backend {
             let core = m.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
             return core
-                .addresses()
-                .resolve(core.superblock().root_group_address)
+                .address_map()
+                .to_physical(core.superblock().root_group_address)
                 .map(PhysicalAddress::get);
         }
-        self.addresses()
-            .resolve(self.superblock.root_group_address)
+        self.address_map()
+            .to_physical(self.superblock.root_group_address)
             .map(PhysicalAddress::get)
     }
 
@@ -1991,18 +1988,12 @@ impl FileInner {
     /// What this file's metadata cache has done, or `None` where the backend
     /// holds none.
     fn metadata_cache_stats(&self) -> Option<MetadataCacheStats> {
-        self.with_opened_source(|source| {
-            PhysicalSource::new(source).stored().metadata_cache_stats()
-        })
+        self.with_opened_source(|source| source.metadata_cache_stats())
     }
 
     /// Zero those counters, keeping the cached entries.
     fn reset_metadata_cache_stats(&self) {
-        self.with_opened_source(|source| {
-            PhysicalSource::new(source)
-                .stored()
-                .reset_metadata_cache_stats()
-        });
+        self.with_opened_source(|source| source.reset_metadata_cache_stats());
     }
 
     /// Returns a reference to the parsed superblock.
@@ -2029,12 +2020,12 @@ impl FileInner {
 
     /// Returns the effective base used to interpret stored addresses in this image.
     pub(crate) fn base_address(&self) -> BaseAddress {
-        self.addresses().effective_base()
+        self.address_map().effective_base()
     }
 
     /// Returns the mapping between stored addresses and physical positions in this image.
-    pub(crate) const fn addresses(&self) -> AddressContext {
-        self.opened.addresses()
+    pub(crate) const fn address_map(&self) -> AddressMap {
+        self.opened.address_map()
     }
 
     /// Returns the mode this file reads under.
@@ -2088,14 +2079,14 @@ impl FileInner {
                 access,
                 address.to_usize()?,
                 self.widths,
-                self.addresses().effective_base(),
+                self.address_map().effective_base(),
             ),
             Backend::Streaming(s) => ObjectHeader::parse_from_source(
-                &SourceMetadata(s.as_ref()),
+                &SourceReader::new(s.as_ref()),
                 access,
                 address,
                 self.widths,
-                self.addresses().effective_base(),
+                self.address_map().effective_base(),
             ),
             Backend::Edit(m) => Self::with_engine(
                 m,
@@ -2105,16 +2096,16 @@ impl FileInner {
                         access,
                         address.to_usize()?,
                         self.widths,
-                        self.addresses().effective_base(),
+                        self.address_map().effective_base(),
                     )
                 },
                 |s| {
                     ObjectHeader::parse_from_source(
-                        &SourceMetadata(s),
+                        &SourceReader::new(s),
                         access,
                         address,
                         self.widths,
-                        self.addresses().effective_base(),
+                        self.address_map().effective_base(),
                     )
                 },
             ),
@@ -2138,8 +2129,8 @@ impl FileInner {
             return Err(FormatError::InvalidObjectReference(rel_addr).into());
         }
         let abs = file
-            .addresses()
-            .resolve(StoredAddress::new(rel_addr))?
+            .address_map()
+            .to_physical(StoredAddress::new(rel_addr))?
             .get();
         let at = revisions.at(abs);
         let hdr = file.parse_header(abs)?;
@@ -2177,9 +2168,9 @@ impl FileInner {
     ) -> Result<Vec<GroupEntry>, Error> {
         let k = group_v1::group_leaf_node_k(&self.superblock);
         self.with_opened_source(|source| {
-            let physical = PhysicalSource::new(source);
+            let physical = PhysicalView::new(source);
             match physical.resident() {
-                Some(bytes) => group_v2::resolve_group_entries(
+                Some(bytes) => group_v2::resolve_group_entries_from_bytes(
                     bytes,
                     self.access_mode,
                     hdr,
@@ -2187,14 +2178,9 @@ impl FileInner {
                     k,
                     projection,
                 ),
-                None => group_v2::resolve_group_entries_from_source(
-                    source,
-                    self.access_mode,
-                    hdr,
-                    self.widths,
-                    k,
-                    projection,
-                ),
+                None => {
+                    group_v2::resolve_group_entries(physical, self.access_mode, hdr, k, projection)
+                }
             }
         })
         .map_err(Error::Format)
@@ -2253,18 +2239,16 @@ impl FileInner {
                 .into_value();
             let links = self
                 .with_opened_source(|source| {
-                    let physical = PhysicalSource::new(source);
+                    let physical = PhysicalView::new(source);
                     let k = group_v1::group_leaf_node_k(&self.superblock);
                     match physical.resident() {
-                        Some(bytes) => {
-                            group_v1::resolve_v1_group_links(bytes, &symbol_table, widths, k)
-                        }
-                        None => group_v1::resolve_v1_group_links_from_source(
-                            physical,
+                        Some(bytes) => group_v1::resolve_v1_group_links_from_bytes(
+                            bytes,
                             &symbol_table,
                             widths,
                             k,
                         ),
+                        None => group_v1::resolve_v1_group_links(physical, &symbol_table, k),
                     }
                 })
                 .map_err(repack_link_error)?;
@@ -2324,7 +2308,7 @@ impl FileInner {
             links = self
                 .with_opened_source(|source| {
                     group_v2::storage::read_dense(
-                        &PhysicalSource::new(source).stored(),
+                        &PhysicalView::new(source).stored(),
                         widths,
                         &info,
                         heap,
@@ -2361,8 +2345,8 @@ impl FileInner {
     /// Returns [`FormatError::OffsetOverflow`] if the base address cannot be added to it, which a
     /// crafted entry naming `HADDR_UNDEF` in a file with a userblock arranges.
     fn entry_address(&self, entry: &GroupEntry) -> Result<u64, FormatError> {
-        self.addresses()
-            .resolve(entry.object_header_address)
+        self.address_map()
+            .to_physical(entry.object_header_address)
             .map(PhysicalAddress::get)
     }
 
@@ -2384,19 +2368,17 @@ impl FileInner {
         let k = group_v1::group_leaf_node_k(&self.superblock);
         let access = self.access_mode();
         self.with_opened_source(|source| {
-            let physical = PhysicalSource::new(source);
+            let physical = PhysicalView::new(source);
             match physical.resident() {
-                Some(bytes) => {
-                    group_v2::find_child_target(bytes, access, group_address, self.widths, k, name)
-                }
-                None => group_v2::find_child_target_from_source(
-                    source,
+                Some(bytes) => group_v2::find_child_target_from_bytes(
+                    bytes,
                     access,
                     group_address,
                     self.widths,
                     k,
                     name,
                 ),
+                None => group_v2::find_child_target(physical, access, group_address, k, name),
             }
         })
     }
@@ -2408,7 +2390,7 @@ impl FileInner {
     /// Returns [`Error::AttributeDecode`] if decoding a supported value fails.
     /// Propagates errors from reading and parsing attribute metadata.
     fn attrs_of(&self, hdr: &ObjectHeader) -> Result<HashMap<String, AttrValue>, Error> {
-        let (widths, base) = (self.widths, self.addresses());
+        let (widths, base) = (self.widths, self.address_map());
         let attr_msgs = self.attr_messages_of(hdr)?;
         match &self.backend {
             Backend::Edit(m) => Self::with_engine(
@@ -2440,9 +2422,8 @@ impl FileInner {
         let reference = body.decode::<SharedMessageRef>(self.widths)?;
         let resolved = self.with_opened_source(|source| {
             SourceResolver::with_resident(
-                source,
+                PhysicalView::new(source),
                 self.access_mode(),
-                self.widths,
                 self.sohm_table.as_deref(),
             )?
             .resolve(reference.value(), msg.msg_type)
@@ -2486,20 +2467,19 @@ impl FileInner {
         hdr: &ObjectHeader,
     ) -> Result<Vec<crate::attribute::AttributeMessage>, Error> {
         self.with_opened_source(|source| {
-            let physical = PhysicalSource::new(source);
+            let physical = PhysicalView::new(source);
             match physical.resident() {
-                Some(bytes) => attribute::extract_attributes_full(
+                Some(bytes) => attribute::extract_attributes_full_from_bytes(
                     bytes.stored()?,
                     self.access_mode(),
                     hdr,
                     self.widths,
                     self.sohm_table.as_deref(),
                 ),
-                None => attribute::extract_attributes_full_from_source(
-                    source,
+                None => attribute::extract_attributes_full(
+                    physical,
                     self.access_mode(),
                     hdr,
-                    self.widths,
                     self.sohm_table.as_deref(),
                 ),
             }
@@ -2517,11 +2497,10 @@ impl FileInner {
         header: &ObjectHeader,
     ) -> Result<AttributeReconstruction, Error> {
         let stored = self.with_opened_source(|source| {
-            attribute::extract_stored_attributes_from_source(
-                source,
+            attribute::extract_stored_attributes(
+                PhysicalView::new(source),
                 self.access_mode(),
                 header,
-                self.widths,
                 self.sohm_table.as_deref(),
             )
         })?;
@@ -2535,7 +2514,7 @@ impl FileInner {
         cache: &ChunkCache,
     ) -> Result<Vec<u8>, FormatError> {
         self.with_opened_source(|source| {
-            let physical = PhysicalSource::new(source);
+            let physical = PhysicalView::new(source);
             match physical.resident() {
                 Some(bytes) => {
                     data_read::read_raw_data_cached(bytes.stored()?, spec, self.widths, cache)
@@ -2560,7 +2539,7 @@ impl FileInner {
             return self.read_dataset_raw(region.spec(), cache);
         }
         self.with_opened_source(|source| {
-            let physical = PhysicalSource::new(source);
+            let physical = PhysicalView::new(source);
             match physical.resident() {
                 Some(bytes) => {
                     read_region_framed(&bytes.stored()?, region, self.widths, cache, pass)
@@ -2580,7 +2559,7 @@ impl FileInner {
 /// Returns errors from reading or placing the selected bytes, applying filters, or reading fill
 /// values for unallocated storage.
 fn read_region_framed(
-    source: &(impl StoredRead + ?Sized),
+    source: &(impl ReadAt<StoredAddress> + ?Sized),
     region: &ReadRegion<'_>,
     widths: FormatWidths,
     cache: &ChunkCache,
@@ -2637,12 +2616,12 @@ fn read_region_framed(
             RawReadStorage::Contiguous { address } => {
                 let offset = address.checked_add(offset)?;
                 if output.is_empty() {
-                    output = source.read_exact_at(offset, length)?;
+                    output = source.read_bytes(offset, length)?;
                     output.reserve_exact(total - length);
                 } else {
                     let start = output.len();
                     output.resize(start + length, 0);
-                    source.read_at(offset, &mut output[start..])?;
+                    source.read_into(offset, &mut output[start..])?;
                 }
             }
             _ => return Err(FormatError::Internal("region storage dispatch".into())),
@@ -3827,7 +3806,7 @@ impl File {
     ///
     /// The address fields hold the encoded values. The base and end-of-file
     /// addresses are absolute. The other metadata addresses are base-relative [`StoredAddress`]
-    /// values, interpreted through the opened image's address context during navigation.
+    /// values, interpreted through the opened image's address map during navigation.
     /// For a relocated image, the effective base and EOF differ from the encoded values.
     pub fn superblock(&self) -> &Superblock {
         self.inner.superblock()
@@ -3866,7 +3845,7 @@ impl File {
                 offset_size: self.superblock().offset_size.get(),
             });
         }
-        self.addresses().resolve(stored)
+        self.address_map().to_physical(stored)
     }
 
     /// Returns the stored address of a physical position using this file's effective address base.
@@ -3908,7 +3887,7 @@ impl File {
         &self,
         physical: PhysicalAddress,
     ) -> Result<StoredAddress, FormatError> {
-        let stored = self.addresses().relative(physical)?;
+        let stored = self.address_map().to_stored(physical)?;
         if stored.is_undefined(self.superblock().offset_size) {
             return Err(FormatError::DefinedAddressIsUndefined {
                 address: stored.get(),
@@ -4144,9 +4123,10 @@ impl File {
                 )
             })?;
         Ok(Some(PersistedFreeSections::read(
-            &self.inner.source(),
-            self.inner.widths,
-            self.inner.addresses().effective_base(),
+            PhysicalView::with_format(
+                SourceReader::new(&self.inner.source()),
+                ImageFormat::new(self.inner.widths, self.inner.address_map()),
+            ),
             stored_eof,
             &info,
         )?))
@@ -4228,7 +4208,7 @@ impl File {
         self.inner.source()
     }
 
-    /// Calls `f` with the original backend and the opened image's effective address context.
+    /// Calls `f` with the original backend and the opened image's format and address map.
     ///
     /// Holds the write-engine lock for editable backends during the callback. The callback uses
     /// the supplied source for accesses to this backend.
@@ -4254,8 +4234,8 @@ impl File {
     }
 
     /// Returns the mapping between stored addresses and physical positions in this image.
-    pub(crate) fn addresses(&self) -> AddressContext {
-        self.inner.addresses()
+    pub(crate) fn address_map(&self) -> AddressMap {
+        self.inner.address_map()
     }
 
     /// Returns the class of the object whose header is at `header`, and the hard links of the
@@ -4344,11 +4324,11 @@ impl File {
         let header = match (parsed, &self.inner.backend) {
             (Some(parsed), _) => parsed,
             (None, Backend::Streaming(source)) => ObjectHeader::parse_from_source_filtered(
-                &SourceMetadata(source.as_ref()),
+                &SourceReader::new(source.as_ref()),
                 self.inner.access_mode(),
                 header.get(),
                 self.inner.widths,
-                self.inner.addresses().effective_base(),
+                self.inner.address_map().effective_base(),
                 MessageFilter::Only(&mut |message_type, _| {
                     matches!(
                         message_type,
@@ -7184,7 +7164,7 @@ the same commit to replace it",
             .into());
         };
         let filters: Arc<[Filter]> = self.filter_pipeline()?.into();
-        let addresses = self.file.addresses();
+        let addresses = self.file.address_map();
         self.raw_chunks()?
             .into_iter()
             .map(|c| {
@@ -7197,7 +7177,7 @@ the same commit to replace it",
                 Ok(Chunk::new(
                     Arc::clone(&filters),
                     c.offsets.into_iter().take(rank).collect(),
-                    addresses.resolve(c.address)?.get(),
+                    addresses.to_physical(c.address)?.get(),
                     c.chunk_size.get(),
                     c.filter_mask,
                     bypassed_raw,
@@ -7243,7 +7223,7 @@ the same commit to replace it",
     /// Returns [`FormatError::OffsetOverflow`] if the sum exceeds `u64`.
     fn absolute_address(&self, address: Option<StoredAddress>) -> Result<Option<u64>, Error> {
         match address {
-            Some(stored) => Ok(Some(self.file.addresses().resolve(stored)?.get())),
+            Some(stored) => Ok(Some(self.file.address_map().to_physical(stored)?.get())),
             None => Ok(None),
         }
     }
@@ -7448,7 +7428,7 @@ the same commit to replace it",
         // chunks reached first. See [`CachePass`].
         let pass = self.chunk_cache.begin_pass();
         self.file.with_opened_source(|source| {
-            let indexes = PhysicalSource::new(source).stored();
+            let indexes = PhysicalView::new(source).stored();
 
             let mut chunks = matches!(spec.storage(), RawReadStorage::Chunked { .. })
                 .then(|| ChunkRead::new(spec, self.file.widths, &self.chunk_cache, pass));
@@ -7628,7 +7608,7 @@ the same commit to replace it",
                 &raw,
                 count,
                 self.file.widths,
-                self.file.addresses(),
+                self.file.address_map(),
                 options,
                 visitor,
             )?)
@@ -7671,7 +7651,7 @@ the same commit to replace it",
                 &raw,
                 count,
                 self.file.widths,
-                self.file.addresses(),
+                self.file.address_map(),
                 1, // VL string references count bytes
                 options,
             )?)
@@ -7733,7 +7713,7 @@ the same commit to replace it",
                 &raw,
                 count,
                 self.file.widths,
-                self.file.addresses(),
+                self.file.address_map(),
                 element_size,
                 options,
             )
@@ -7814,7 +7794,7 @@ the same commit to replace it",
                     &dense,
                     n,
                     self.file.widths,
-                    self.file.addresses(),
+                    self.file.address_map(),
                     element_size,
                     options,
                 )
@@ -8035,7 +8015,7 @@ the same commit to replace it",
         // node, so the walk runs over a view of the file framed at the base. Every address it
         // reports stays in that frame.
         self.file.with_opened_source(|source| {
-            let indexes = PhysicalSource::new(source).stored();
+            let indexes = PhysicalView::new(source).stored();
             Ok(crate::chunked_read::collect_chunks_for_layout_from_source(
                 &indexes,
                 index,
@@ -8602,7 +8582,7 @@ the same commit to replace it",
                 raw,
                 elements,
                 self.file.widths,
-                self.file.addresses(),
+                self.file.address_map(),
                 VlenStringReadOptions::default(),
                 |string| strings.push(String::from(string)),
             )?)

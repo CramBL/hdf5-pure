@@ -7,7 +7,7 @@ use hdf5_pure_space::__private::{
     ReusableReservation,
 };
 
-use crate::address::{AddressContext, StoredAddress};
+use crate::address::{AddressMap, StoredAddress};
 use crate::error::{Error, FormatError};
 use crate::width::OffsetWidth;
 
@@ -65,7 +65,7 @@ impl<'a> ReservationPlan<'a> {
             return Err(Error::AllocationPublicationUncertain);
         }
         if plan.engine.fresh_page_boundary.is_none() {
-            let addresses = plan.engine.context.addresses();
+            let addresses = plan.engine.context.address_map();
             let mut batch = plan.engine.space.reservation_batch(1);
             let reservation = batch.reserve(preferred.reservation());
             batch.finish();
@@ -215,9 +215,9 @@ impl<'a> ReservationPlan<'a> {
         &self.reservations.as_slice()[self.next..]
     }
 
-    /// Returns the address context of the borrowed editing session.
-    pub(super) fn addresses(&self) -> AddressContext {
-        self.engine.context.addresses()
+    /// Returns the address map of the borrowed editing session.
+    pub(super) fn address_map(&self) -> AddressMap {
+        self.engine.context.address_map()
     }
 
     /// Borrows the next reservation after checking publication and write state.
@@ -281,8 +281,8 @@ impl<'a> ReservationPlan<'a> {
         if engine.publication == PublicationState::Uncertain {
             return Err(Error::AllocationPublicationUncertain);
         }
-        let addresses = engine.context.addresses();
-        let mut cursor = addresses.relative(*end)?;
+        let addresses = engine.context.address_map();
+        let mut cursor = addresses.to_stored(*end)?;
         let reuse = engine.fresh_page_boundary.is_none()
             && match mode {
                 ReservationMode::Immediate => engine.immediate_reuse_allowed(),
@@ -295,7 +295,7 @@ impl<'a> ReservationPlan<'a> {
         let mut aggregation = engine.aggregation.filter(|_| aggregate);
         if let Some(aggregation) = aggregation {
             cursor = cursor.max(aggregation.eoa());
-            *end = addresses.resolve(cursor)?;
+            *end = addresses.to_physical(cursor)?;
         }
         let mut page = AppendCursor {
             offsets: engine.context.widths().offsets,
@@ -315,7 +315,7 @@ impl<'a> ReservationPlan<'a> {
         let result = requests.try_for_each(|request| {
             let planned =
                 Self::reserve_one(&mut batch, &mut aggregation, &mut page, request, reuse)?;
-            *end = addresses.resolve(page.cursor)?;
+            *end = addresses.to_physical(page.cursor)?;
             reservations.push(planned);
             Ok(())
         });
@@ -351,7 +351,7 @@ impl<'a> ReservationPlan<'a> {
                 placement,
                 block: PlannedBlock::placed(
                     page.addresses,
-                    request.place_after(page.addresses.relative(range.start())?, None)?,
+                    request.place_after(page.addresses.to_stored(range.start())?, None)?,
                     block_request,
                 )?,
                 transition: None,
@@ -378,7 +378,7 @@ impl<'a> ReservationPlan<'a> {
     /// Returns [`Error::Format`] with placement errors from [`PlannedBlock::placed`] or address
     /// errors from [`super::context::require_range`].
     fn reused(
-        addresses: AddressContext,
+        addresses: AddressMap,
         offsets: OffsetWidth,
         reservation: ReusableReservation,
         request: BlockRequest,
@@ -579,7 +579,7 @@ impl Reservations {
 /// A provisional stored EOA with PAGE alignment and tail-type state.
 struct AppendCursor {
     offsets: OffsetWidth,
-    addresses: AddressContext,
+    addresses: AddressMap,
     cursor: StoredAddress,
     page_size: Option<FileSpacePageSize>,
     tail_type: Option<PageType>,
@@ -634,11 +634,14 @@ impl AppendCursor {
             ));
         }
         let end = placement.extent().end();
-        let range = FileRange::new(addresses.resolve(start)?, request.size().get())?;
+        let range = FileRange::new(addresses.to_physical(start)?, request.size().get())?;
         super::context::require_range(
             *offsets,
             *addresses,
-            FileRange::new(addresses.resolve(start)?, placement.extent().len().get())?,
+            FileRange::new(
+                addresses.to_physical(start)?,
+                placement.extent().len().get(),
+            )?,
         )?;
         *cursor = end;
         if page_size.is_some() {

@@ -8,7 +8,7 @@ use test_util_hdf5::attr;
 use test_util_hdf5::file;
 
 use crate::AttrValue;
-use crate::address::AddressContext;
+use crate::address::{AddressMap, ImageFormat};
 use crate::edit::WriteEngine;
 use crate::edit::context;
 use crate::edit::object_header;
@@ -50,11 +50,11 @@ fn attribute_plans_preserve_native_values_at_independent_widths(
             .unwrap();
     }
     let mut bytes = std::fs::read(&path).unwrap();
-    let located = superblock::read(&BytesSource::new(bytes.as_slice())).unwrap();
+    let located = superblock::read(bytes.as_slice()).unwrap();
     let widths = located.widths;
-    let addresses = AddressContext::from_effective_base(located.superblock.base_address);
+    let addresses = AddressMap::from_effective_base(located.superblock.base_address);
     let root = addresses
-        .resolve(located.superblock.root_group_address)
+        .to_physical(located.superblock.root_group_address)
         .unwrap()
         .get();
     let mut edited = {
@@ -63,7 +63,7 @@ fn attribute_plans_preserve_native_values_at_independent_widths(
             WriteEngine::gather_oh_messages(&source, PhysicalAddress::new(root), addresses, widths)
                 .unwrap();
         assert!(!super::region_uses_dense_attrs(&region).unwrap());
-        let source = OpenedSource::for_test(&source, addresses);
+        let source = OpenedSource::for_test(&source, ImageFormat::new(widths, addresses));
         let slots = super::read_attr_slots(&source, &region).unwrap().0;
         assert_eq!(
             slots["original"].attribute.message().raw_data.len(),
@@ -114,7 +114,7 @@ fn attribute_plans_preserve_native_values_at_independent_widths(
             .unwrap();
             let start = u64::try_from(bytes.len()).unwrap();
             let blob = plan
-                .build(addresses.relative(PhysicalAddress::new(start)).unwrap())
+                .build(addresses.to_stored(PhysicalAddress::new(start)).unwrap())
                 .unwrap();
             append_checked(&mut bytes, widths, addresses, &blob.blob);
             edited
@@ -132,7 +132,7 @@ fn attribute_plans_preserve_native_values_at_independent_widths(
     let start = u64::try_from(bytes.len()).unwrap();
     append_checked(&mut bytes, widths, addresses, &header);
     let mut block = located.superblock;
-    block.root_group_address = addresses.relative(PhysicalAddress::new(start)).unwrap();
+    block.root_group_address = addresses.to_stored(PhysicalAddress::new(start)).unwrap();
     block.eof_address = u64::try_from(bytes.len()).unwrap();
     let encoded = hdf5_pure_format::__private::write::Superblock::new(&block)
         .unwrap()
@@ -180,7 +180,7 @@ fn attribute_plans_preserve_native_values_at_independent_widths(
 fn append_collections(
     bytes: &mut Vec<u8>,
     widths: FormatWidths,
-    addresses: AddressContext,
+    addresses: AddressMap,
     collections: &[Vec<u8>],
 ) -> Vec<u64> {
     collections
@@ -189,7 +189,7 @@ fn append_collections(
             let start = u64::try_from(bytes.len()).unwrap();
             append_checked(bytes, widths, addresses, collection);
             addresses
-                .relative(PhysicalAddress::new(start))
+                .to_stored(PhysicalAddress::new(start))
                 .unwrap()
                 .get()
         })
@@ -199,7 +199,7 @@ fn append_collections(
 fn append_checked(
     bytes: &mut Vec<u8>,
     widths: FormatWidths,
-    addresses: AddressContext,
+    addresses: AddressMap,
     contents: &[u8],
 ) {
     context::require_range(

@@ -10,9 +10,9 @@ use std::collections::BTreeMap;
 use hdf5_pure_core::__private::FileRange;
 use hdf5_pure_core::__private::FileRegion;
 use hdf5_pure_core::__private::MetadataBytesExt;
+use hdf5_pure_core::__private::ReadAt;
 use hdf5_pure_core::MetadataBytes;
 use hdf5_pure_core::PhysicalAddress;
-use hdf5_pure_format::__private::MetadataSource;
 use hdf5_pure_format::__private::ObjectReferenceCount;
 use hdf5_pure_format::__private::ObjectReferenceCountUpdate;
 
@@ -29,7 +29,6 @@ use crate::edit::retirement::PendingRootFrees;
 use crate::error::Error;
 use crate::error::FormatError;
 use crate::object_graph::ObjectId;
-use crate::source;
 use crate::source::Source;
 use crate::width::FormatWidths;
 
@@ -251,7 +250,7 @@ impl ProtectedCounts {
             updates.push(original.prepare_source(
                 engine.image(),
                 engine.widths(),
-                engine.addresses().effective_base(),
+                engine.address_map().effective_base(),
             )?);
         }
         Ok(updates)
@@ -369,11 +368,9 @@ impl<'a, S: Source + ?Sized> CurrentMetadata<'a, S> {
     /// [`CurrentMetadataError::Range`] if the returned metadata has a different physical range.
     fn new(source: &'a S, range: FileRange) -> Result<Self, CurrentMetadataError> {
         let length = source.len();
-        if range.end().get() > length {
-            return Err(CurrentMetadataError::Read(source::unexpected_eof(
-                range, length,
-            )));
-        }
+        range
+            .require_within(length)
+            .map_err(CurrentMetadataError::Read)?;
         let bytes = source
             .read_metadata(
                 range.start().get(),
@@ -409,21 +406,59 @@ impl<'a, S: Source + ?Sized> CurrentMetadata<'a, S> {
 
     fn request(&self, offset: u64, length: usize) -> Result<FileRange, FormatError> {
         let range = FileRange::new(PhysicalAddress::new(offset), length.to_u64())?;
-        if range.end().get() > self.length {
-            return Err(source::unexpected_eof(range, self.length));
-        }
+        range.require_within(self.length)?;
         Ok(range)
     }
 }
 
-impl<S: Source + ?Sized> MetadataSource for CurrentMetadata<'_, S> {
-    type Bytes<'a>
-        = MetadataBytes<'a>
-    where
-        Self: 'a;
+impl<S: Source + ?Sized> ReadAt<PhysicalAddress> for CurrentMetadata<'_, S> {
+    fn len(&self) -> u64 {
+        self.length
+    }
 
-    fn read_metadata(&self, offset: u64, length: usize) -> Result<Self::Bytes<'_>, FormatError> {
-        let request = self.request(offset, length)?;
+    fn read_into(&self, address: PhysicalAddress, buffer: &mut [u8]) -> Result<(), FormatError> {
+        let request = self.request(address.get(), buffer.len())?;
+        let Self {
+            source,
+            bytes,
+            length: _,
+        } = self;
+        if buffer.is_empty() {
+            return Ok(());
+        }
+        let Some(parts) = ReadParts::new(request, bytes.range())? else {
+            return source.read_at(address.get(), buffer);
+        };
+        let ReadParts {
+            prefix,
+            cached,
+            suffix,
+        } = parts;
+        if prefix.length() > 0 {
+            source.read_at(prefix.start().get(), local_mut(buffer, request, prefix)?)?;
+        }
+        local_mut(buffer, request, cached)?
+            .copy_from_slice(bytes.region().subregion(cached)?.bytes());
+        if suffix.length() > 0 {
+            source.read_at(suffix.start().get(), local_mut(buffer, request, suffix)?)?;
+        }
+        Ok(())
+    }
+
+    fn read_metadata_bytes(
+        &self,
+        address: PhysicalAddress,
+        length: usize,
+    ) -> Result<Vec<u8>, FormatError> {
+        Ok(self.read_metadata(address, length)?.into_vec())
+    }
+
+    fn read_metadata(
+        &self,
+        address: PhysicalAddress,
+        length: usize,
+    ) -> Result<MetadataBytes<'_>, FormatError> {
+        let request = self.request(address.get(), length)?;
         let Self {
             source: _,
             bytes,
@@ -456,43 +491,6 @@ impl<S: Source + ?Sized> MetadataSource for CurrentMetadata<'_, S> {
         local_mut(&mut joined, request, cached)?
             .copy_from_slice(bytes.region().subregion(cached)?.bytes());
         MetadataBytes::owned(request, joined)
-    }
-
-    fn len(&self) -> u64 {
-        self.length
-    }
-
-    fn read_at(&self, offset: u64, buffer: &mut [u8]) -> Result<(), FormatError> {
-        let request = self.request(offset, buffer.len())?;
-        let Self {
-            source,
-            bytes,
-            length: _,
-        } = self;
-        if buffer.is_empty() {
-            return Ok(());
-        }
-        let Some(parts) = ReadParts::new(request, bytes.range())? else {
-            return source.read_at(offset, buffer);
-        };
-        let ReadParts {
-            prefix,
-            cached,
-            suffix,
-        } = parts;
-        if prefix.length() > 0 {
-            source.read_at(prefix.start().get(), local_mut(buffer, request, prefix)?)?;
-        }
-        local_mut(buffer, request, cached)?
-            .copy_from_slice(bytes.region().subregion(cached)?.bytes());
-        if suffix.length() > 0 {
-            source.read_at(suffix.start().get(), local_mut(buffer, request, suffix)?)?;
-        }
-        Ok(())
-    }
-
-    fn read_metadata_at(&self, offset: u64, length: usize) -> Result<Vec<u8>, FormatError> {
-        Ok(self.read_metadata(offset, length)?.into_vec())
     }
 }
 

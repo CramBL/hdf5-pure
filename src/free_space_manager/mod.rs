@@ -17,6 +17,8 @@ use core::borrow::Borrow;
 
 use hdf5_pure_core::__private::ByteLength;
 use hdf5_pure_core::__private::FileRange;
+use hdf5_pure_core::__private::ReadAt;
+use hdf5_pure_core::PhysicalAddress;
 use hdf5_pure_format::__private::Encode;
 use hdf5_pure_format::__private::FreeSection;
 use hdf5_pure_format::__private::FreeSpaceManagerHeader;
@@ -29,16 +31,20 @@ use hdf5_pure_format::__private::write;
 use hdf5_pure_space::__private::Extent;
 use hdf5_pure_space::__private::{AdmittedFreeSnapshot, ManagerKind, ManagerSections};
 
+#[cfg(test)]
 use crate::address::BaseAddress;
+#[cfg(test)]
 use crate::address::BaseAddressExt;
 use crate::address::DecodedStoredAddress;
+#[cfg(test)]
+use crate::address::ImageFormat;
 use crate::address::StoredAddress;
 use crate::address::StoredAddressExt;
 use crate::convert::Narrow;
 use crate::error::FormatError;
 use crate::file_space_info::FileSpaceStrategy;
 use crate::file_space_info::NUM_FILE_FSM_MANAGERS;
-use crate::source::Source;
+use crate::source::PhysicalView;
 use crate::width::FormatWidths;
 
 /// Reads the free sections of the managers at `manager_addrs` from the file `data`.
@@ -55,7 +61,7 @@ use crate::width::FormatWidths;
 /// [`FreeSpaceManagerHeader::parse`] and
 /// [`parse_section_info`](hdf5_pure_format::__private::parse_section_info) for each block it reads.
 #[cfg(test)]
-fn read_persisted_sections(
+fn read_persisted_sections_from_slice(
     data: &[u8],
     widths: FormatWidths,
     base: BaseAddress,
@@ -112,11 +118,11 @@ fn read_persisted_sections(
 /// allocations.
 pub(crate) type PersistedSections = (Vec<FreeSection>, Vec<FileRange>);
 
-/// Recovers free sections and complete manager allocations through a random-access
-/// [`Source`].
+/// Recovers free sections and complete manager allocations through a [`PhysicalView`].
 ///
-/// Adds `base` to stored addresses and skips undefined manager or section list addresses.
-/// Reads each section list's used bytes and records its allocated length for reclamation.
+/// Resolves stored addresses using the view's address map and skips undefined manager or
+/// section-list addresses. Reads each section list's used bytes and records its allocated
+/// length for reclamation.
 ///
 /// # Errors
 ///
@@ -125,25 +131,18 @@ pub(crate) type PersistedSections = (Vec<FreeSection>, Vec<FileRange>);
 /// length, and [`FormatError::ValueTooLargeForPlatform`] if a required read length exceeds
 /// [`usize::MAX`]. Returns source read errors and the errors of [`FreeSpaceManagerHeader::parse`]
 /// and [`parse_section_info`](hdf5_pure_format::__private::parse_section_info) for each block.
-pub(crate) fn read_persisted_sections_source<S: Source>(
-    src: &S,
-    widths: FormatWidths,
-    base: BaseAddress,
+pub(crate) fn read_persisted_sections(
+    view: PhysicalView<impl ReadAt<PhysicalAddress> + Copy>,
     manager_addrs: &[DecodedStoredAddress],
 ) -> Result<PersistedSections, FormatError> {
+    let widths = view.widths();
     let mut sections = Vec::new();
-    let blocks = read_persisted_with_sections(
-        src,
-        widths,
-        base,
-        manager_addrs,
-        |address, header, bytes| {
-            sections.extend(hdf5_pure_format::__private::parse_section_info(
-                widths, bytes, address, header,
-            )?);
-            Ok(())
-        },
-    )?;
+    let blocks = read_persisted_with_sections(view, manager_addrs, |address, header, bytes| {
+        sections.extend(hdf5_pure_format::__private::parse_section_info(
+            widths, bytes, address, header,
+        )?);
+        Ok(())
+    })?;
     Ok((sections, blocks))
 }
 
@@ -156,28 +155,21 @@ pub(crate) fn read_persisted_sections_source<S: Source>(
 /// # Errors
 ///
 /// Returns the address-conversion, source-read, and parsing errors of
-/// [`read_persisted_sections_source`].
-pub(crate) fn read_persisted_allocations_source(
-    src: &impl Source,
-    widths: FormatWidths,
-    base: BaseAddress,
+/// [`read_persisted_sections`].
+pub(crate) fn read_persisted_allocations(
+    view: PhysicalView<impl ReadAt<PhysicalAddress> + Copy>,
     manager_addrs: &[DecodedStoredAddress],
 ) -> Result<Vec<FileRange>, FormatError> {
-    read_persisted_with_sections(
-        src,
-        widths,
-        base,
-        manager_addrs,
-        |address, header, bytes| {
-            hdf5_pure_format::__private::visit_section_info(
-                widths,
-                bytes,
-                address,
-                header,
-                |_section| {},
-            )
-        },
-    )
+    let widths = view.widths();
+    read_persisted_with_sections(view, manager_addrs, |address, header, bytes| {
+        hdf5_pure_format::__private::visit_section_info(
+            widths,
+            bytes,
+            address,
+            header,
+            |_section| {},
+        )
+    })
 }
 
 /// Reads manager headers and used section-list bytes while recording complete physical ranges.
@@ -188,11 +180,9 @@ pub(crate) fn read_persisted_allocations_source(
 /// # Errors
 ///
 /// Returns the callback's error or the address-conversion, source-read, and header-parsing errors
-/// of [`read_persisted_sections_source`].
+/// of [`read_persisted_sections`].
 fn read_persisted_with_sections(
-    src: &impl Source,
-    widths: FormatWidths,
-    base: BaseAddress,
+    view: PhysicalView<impl ReadAt<PhysicalAddress> + Copy>,
     manager_addrs: &[DecodedStoredAddress],
     mut read_sections: impl FnMut(
         StoredAddress,
@@ -200,20 +190,23 @@ fn read_persisted_with_sections(
         &[u8],
     ) -> Result<(), FormatError>,
 ) -> Result<Vec<FileRange>, FormatError> {
+    let widths = view.widths();
+    let context = view.format();
+    let src = view.reader();
     let mut blocks = Vec::new();
     let hdr_len = hdf5_pure_format::__private::free_space_manager_header_len(widths);
     for &addr in manager_addrs {
         let DecodedStoredAddress::Defined(addr) = addr else {
             continue;
         };
-        let a = base.resolve(addr)?;
-        let fshd = src.read_exact_at(a.get(), hdr_len.to_usize()?)?;
+        let a = context.to_physical(addr)?;
+        let fshd = src.read_bytes(a, hdr_len.to_usize()?)?;
         let header = FreeSpaceManagerHeader::parse(widths, &fshd)?;
         blocks.push(FileRange::new(a, hdr_len)?);
         if header.section_list_addr().is_undefined(widths.offsets) {
             continue;
         }
-        let fa = base.resolve(header.section_list_addr())?;
+        let fa = context.to_physical(header.section_list_addr())?;
         let used = header.section_list_used();
         let allocated = header.section_list_allocated();
         let range = FileRange::new(fa, allocated)?;
@@ -225,7 +218,7 @@ fn read_persisted_with_sections(
                 src.len()
             )));
         }
-        let block = src.read_exact_at(fa.get(), used.to_usize()?)?;
+        let block = src.read_bytes(fa, used.to_usize()?)?;
         read_sections(addr, &header, &block)?;
         blocks.push(range);
     }
@@ -908,6 +901,7 @@ mod tests {
     use rstest::rstest;
     use test_util::free_space;
 
+    use crate::address::AddressMap;
     use crate::address::StoredAddressExt;
     use crate::file_space_info::FileSpacePageSize;
     use crate::width::OffsetWidth;
@@ -916,18 +910,6 @@ mod tests {
 
     mod placement;
     mod visiting;
-
-    /// A free section at `addr` spanning `size` bytes.
-    fn section(addr: u64, size: u64) -> FreeSection {
-        FreeSection {
-            addr: StoredAddress::new(addr),
-            size,
-        }
-    }
-
-    fn widths(offset_size: u8, length_size: u8) -> FormatWidths {
-        FormatWidths::from_sizes(offset_size, length_size).unwrap()
-    }
 
     #[rstest]
     #[case::header(
@@ -954,9 +936,9 @@ mod tests {
         buf.truncate(file_len);
 
         assert_eq!(
-            read_persisted_sections(
+            read_persisted_sections_from_slice(
                 &buf,
-                widths(8, 8),
+                FormatWidths::from_sizes(8, 8).unwrap(),
                 BaseAddress::ZERO,
                 &[DecodedStoredAddress::Defined(StoredAddress::new(
                     manager_addr
@@ -976,15 +958,25 @@ mod tests {
         #[case] allocated: u64,
     ) {
         let source = manager_source(base, allocated, base + 701 + allocated);
-        let (sections, blocks) = read_persisted_sections_source(
-            &source,
-            widths(8, 8),
-            BaseAddress::new(base),
+        let (sections, blocks) = read_persisted_sections(
+            PhysicalView::with_format(
+                &source,
+                ImageFormat::new(
+                    FormatWidths::from_sizes(8, 8).unwrap(),
+                    AddressMap::from_effective_base(BaseAddress::new(base)),
+                ),
+            ),
             &[DecodedStoredAddress::Defined(StoredAddress::new(619))],
         )
         .unwrap();
 
-        assert_eq!(sections, vec![section(2848, 1600)]);
+        assert_eq!(
+            sections,
+            vec![FreeSection {
+                addr: StoredAddress::new(2848),
+                size: 1600,
+            }]
+        );
         assert_eq!(
             blocks,
             vec![
@@ -1021,10 +1013,14 @@ mod tests {
     ) {
         let source = manager_source(base, allocated, file_len);
         assert_eq!(
-            read_persisted_sections_source(
-                &source,
-                widths(8, 8),
-                BaseAddress::new(base),
+            read_persisted_sections(
+                PhysicalView::with_format(
+                    &source,
+                    ImageFormat::new(
+                        FormatWidths::from_sizes(8, 8).unwrap(),
+                        AddressMap::from_effective_base(BaseAddress::new(base)),
+                    )
+                ),
                 &[DecodedStoredAddress::Defined(StoredAddress::new(619))],
             )
             .unwrap_err(),
@@ -1044,28 +1040,43 @@ mod tests {
         file[48..48 + header.len()].copy_from_slice(&header);
         file[645..].copy_from_slice(&list);
         let managers = [DecodedStoredAddress::Defined(StoredAddress::new(48))];
-        let expected = vec![
-            section(842, 10),
-            section(5375, 10),
-            section(474, 24),
-            section(2444, 27),
-            section(1595, 47),
-            section(130, 74),
-            section(2618, 194),
-            section(3793, 254),
-            section(1122, 326),
-            section(4385, 393),
-        ];
+        let expected = [
+            (842, 10),
+            (5375, 10),
+            (474, 24),
+            (2444, 27),
+            (1595, 47),
+            (130, 74),
+            (2618, 194),
+            (3793, 254),
+            (1122, 326),
+            (4385, 393),
+        ]
+        .into_iter()
+        .map(|(addr, size)| FreeSection {
+            addr: StoredAddress::new(addr),
+            size,
+        })
+        .collect::<Vec<_>>();
 
         assert_eq!(
-            read_persisted_sections(&file, widths(8, 8), BaseAddress::ZERO, &managers),
+            read_persisted_sections_from_slice(
+                &file,
+                FormatWidths::from_sizes(8, 8).unwrap(),
+                BaseAddress::ZERO,
+                &managers
+            ),
             Ok(expected.clone()),
         );
         assert_eq!(
-            read_persisted_sections_source(
-                &crate::source::BytesSource::new(&file),
-                widths(8, 8),
-                BaseAddress::ZERO,
+            read_persisted_sections(
+                PhysicalView::with_format(
+                    file.as_slice(),
+                    ImageFormat::new(
+                        FormatWidths::from_sizes(8, 8).unwrap(),
+                        AddressMap::from_effective_base(BaseAddress::ZERO),
+                    )
+                ),
                 &managers,
             ),
             Ok((
@@ -1088,9 +1099,9 @@ mod tests {
         buf[619..619 + fshd.len()].copy_from_slice(&fshd);
         buf[701..701 + fsse.len()].copy_from_slice(&fsse);
 
-        let got = read_persisted_sections(
+        let got = read_persisted_sections_from_slice(
             &buf,
-            widths(8, 8),
+            FormatWidths::from_sizes(8, 8).unwrap(),
             BaseAddress::ZERO,
             &[
                 DecodedStoredAddress::Defined(StoredAddress::new(619)),
@@ -1099,12 +1110,18 @@ mod tests {
             ],
         )
         .unwrap();
-        assert_eq!(got, vec![section(2848, 1600)]);
+        assert_eq!(
+            got,
+            vec![FreeSection {
+                addr: StoredAddress::new(2848),
+                size: 1600,
+            }]
+        );
         // No defined managers -> no sections.
         assert!(
-            read_persisted_sections(
+            read_persisted_sections_from_slice(
                 &buf,
-                widths(8, 8),
+                FormatWidths::from_sizes(8, 8).unwrap(),
                 BaseAddress::ZERO,
                 &[DecodedStoredAddress::Undefined]
             )
@@ -1116,9 +1133,9 @@ mod tests {
     #[test]
     fn an_undefined_manager_slot_is_skipped_in_a_four_byte_offset_file() {
         assert!(
-            read_persisted_sections(
+            read_persisted_sections_from_slice(
                 &[],
-                widths(4, 8),
+                FormatWidths::from_sizes(4, 8).unwrap(),
                 BaseAddress::ZERO,
                 &[DecodedStoredAddress::Undefined]
             )
@@ -1131,7 +1148,7 @@ mod tests {
     #[test]
     fn a_manager_with_no_section_info_is_skipped_in_a_four_byte_offset_file() {
         let (fshd, _fsse) = hdf5_pure_format::__private::serialize_free_space_manager(
-            widths(4, 8),
+            FormatWidths::from_sizes(4, 8).unwrap(),
             &[],
             StoredAddress::new(0),
             StoredAddress::new(0xFFFF_FFFF),
@@ -1140,9 +1157,9 @@ mod tests {
         .unwrap();
 
         assert!(
-            read_persisted_sections(
+            read_persisted_sections_from_slice(
                 &fshd,
-                widths(4, 8),
+                FormatWidths::from_sizes(4, 8).unwrap(),
                 BaseAddress::ZERO,
                 &[DecodedStoredAddress::Defined(StoredAddress::new(0))]
             )
@@ -1151,10 +1168,14 @@ mod tests {
             "a manager tracking nothing records no section info"
         );
 
-        let (sections, blocks) = read_persisted_sections_source(
-            &crate::source::BytesSource::new(&fshd),
-            widths(4, 8),
-            BaseAddress::ZERO,
+        let (sections, blocks) = read_persisted_sections(
+            PhysicalView::with_format(
+                fshd.as_slice(),
+                ImageFormat::new(
+                    FormatWidths::from_sizes(4, 8).unwrap(),
+                    AddressMap::from_effective_base(BaseAddress::ZERO),
+                ),
+            ),
             &[DecodedStoredAddress::Defined(StoredAddress::new(0))],
         )
         .unwrap();
@@ -1164,7 +1185,9 @@ mod tests {
             vec![
                 FileRange::new(
                     PhysicalAddress::new(0),
-                    hdf5_pure_format::__private::free_space_manager_header_len(widths(4, 8))
+                    hdf5_pure_format::__private::free_space_manager_header_len(
+                        FormatWidths::from_sizes(4, 8).unwrap()
+                    )
                 )
                 .unwrap()
             ],
@@ -1181,8 +1204,11 @@ mod tests {
                 Extent::new(StoredAddress::new(2848), ByteLength::new(1600)).unwrap()
             ])
             .unwrap();
-        let projection =
-            ManagerProjection::new(AdmittedFreeSnapshot::flat(&free), widths(8, 8)).unwrap();
+        let projection = ManagerProjection::new(
+            AdmittedFreeSnapshot::flat(&free),
+            FormatWidths::from_sizes(8, 8).unwrap(),
+        )
+        .unwrap();
         let expected_length = u64::try_from(
             free_space::single_section_header().len() + free_space::single_section_info().len(),
         )
@@ -1204,20 +1230,27 @@ mod tests {
             u64::try_from(encoded[0].section_list().len()).unwrap(),
             35 + padding
         );
-        let header = FreeSpaceManagerHeader::parse(widths(8, 8), encoded[0].header()).unwrap();
+        let header = FreeSpaceManagerHeader::parse(
+            FormatWidths::from_sizes(8, 8).unwrap(),
+            encoded[0].header(),
+        )
+        .unwrap();
         assert_eq!(header.section_list_used(), 35 + padding);
         assert_eq!(header.section_list_allocated(), 35 + padding);
         assert_eq!(header.total_space(), 1600);
         assert_eq!(header.total_sections(), 1);
         assert_eq!(
             hdf5_pure_format::__private::parse_section_info(
-                widths(8, 8),
+                FormatWidths::from_sizes(8, 8).unwrap(),
                 encoded[0].section_list(),
                 StoredAddress::new(619),
                 &header,
             )
             .unwrap(),
-            [section(2848, 1600)]
+            [FreeSection {
+                addr: StoredAddress::new(2848),
+                size: 1600,
+            }]
         );
     }
 
@@ -1228,8 +1261,11 @@ mod tests {
                 Extent::new(StoredAddress::new(2848), ByteLength::new(1600)).unwrap()
             ])
             .unwrap();
-        let projection =
-            ManagerProjection::new(AdmittedFreeSnapshot::flat(&free), widths(8, 8)).unwrap();
+        let projection = ManagerProjection::new(
+            AdmittedFreeSnapshot::flat(&free),
+            FormatWidths::from_sizes(8, 8).unwrap(),
+        )
+        .unwrap();
         let plan = projection.into_plan(StoredAddress::new(619)).unwrap();
         let Err(error) = plan.encode(StoredAddress::new(735)) else {
             panic!("expected insufficient manager capacity");
@@ -1243,19 +1279,29 @@ mod tests {
     #[test]
     fn serialize_roundtrips_through_parse() {
         let sections = [
-            section(4096, 512),
-            section(9000, 512),
-            section(20000, 70000),
+            FreeSection {
+                addr: StoredAddress::new(4096),
+                size: 512,
+            },
+            FreeSection {
+                addr: StoredAddress::new(9000),
+                size: 512,
+            },
+            FreeSection {
+                addr: StoredAddress::new(20000),
+                size: 70000,
+            },
         ];
         let (fshd, _fsse) = hdf5_pure_format::__private::serialize_free_space_manager(
-            widths(8, 8),
+            FormatWidths::from_sizes(8, 8).unwrap(),
             &sections,
             StoredAddress::new(1000),
             StoredAddress::new(1100),
             SECTION_CLASS_SIMPLE,
         )
         .unwrap();
-        let header = FreeSpaceManagerHeader::parse(widths(8, 8), &fshd).unwrap();
+        let header =
+            FreeSpaceManagerHeader::parse(FormatWidths::from_sizes(8, 8).unwrap(), &fshd).unwrap();
         assert_eq!(header.total_sections(), 3);
         assert_eq!(header.total_space(), 512 + 512 + 70000);
         assert_eq!(header.section_list_addr(), StoredAddress::new(1100));
@@ -1263,7 +1309,7 @@ mod tests {
         // Place both blocks in a buffer and read them back through the manager
         // indirection; the recovered sections match (order-independent).
         let (fshd, fsse) = hdf5_pure_format::__private::serialize_free_space_manager(
-            widths(8, 8),
+            FormatWidths::from_sizes(8, 8).unwrap(),
             &sections,
             StoredAddress::new(1000),
             StoredAddress::new(1100),
@@ -1273,9 +1319,9 @@ mod tests {
         let mut buf = vec![0u8; 1100 + fsse.len()];
         buf[1000..1000 + fshd.len()].copy_from_slice(&fshd);
         buf[1100..1100 + fsse.len()].copy_from_slice(&fsse);
-        let mut got = read_persisted_sections(
+        let mut got = read_persisted_sections_from_slice(
             &buf,
-            widths(8, 8),
+            FormatWidths::from_sizes(8, 8).unwrap(),
             BaseAddress::ZERO,
             &[DecodedStoredAddress::Defined(StoredAddress::new(1000))],
         )
@@ -1300,9 +1346,9 @@ mod tests {
         ));
 
         assert_eq!(
-            read_persisted_sections(
+            read_persisted_sections_from_slice(
                 &buf,
-                widths(8, 8),
+                FormatWidths::from_sizes(8, 8).unwrap(),
                 BaseAddress::ZERO,
                 &[DecodedStoredAddress::Defined(StoredAddress::new(619))],
             )
@@ -1310,10 +1356,14 @@ mod tests {
             expected
         );
         assert_eq!(
-            read_persisted_sections_source(
-                &source,
-                widths(8, 8),
-                BaseAddress::ZERO,
+            read_persisted_sections(
+                PhysicalView::with_format(
+                    &source,
+                    ImageFormat::new(
+                        FormatWidths::from_sizes(8, 8).unwrap(),
+                        AddressMap::from_effective_base(BaseAddress::ZERO),
+                    )
+                ),
                 &[DecodedStoredAddress::Defined(StoredAddress::new(619))],
             )
             .unwrap_err(),
@@ -1325,14 +1375,17 @@ mod tests {
     fn class_id_is_emitted_and_ignored_on_read() {
         // The class-id byte is written per section and round-trips (the reader
         // ignores its value, recovering the same offsets/sizes for any class).
-        let sections = [section(2000, 12768)];
+        let sections = [FreeSection {
+            addr: StoredAddress::new(2000),
+            size: 12768,
+        }];
         for class in [
             SECTION_CLASS_SIMPLE,
             SECTION_CLASS_SMALL,
             SECTION_CLASS_LARGE,
         ] {
             let (fshd, fsse) = hdf5_pure_format::__private::serialize_free_space_manager(
-                widths(8, 8),
+                FormatWidths::from_sizes(8, 8).unwrap(),
                 &sections,
                 StoredAddress::new(1000),
                 StoredAddress::new(1100),
@@ -1344,9 +1397,9 @@ mod tests {
             let mut buf = vec![0u8; 1100 + fsse.len()];
             buf[1000..1000 + fshd.len()].copy_from_slice(&fshd);
             buf[1100..1100 + fsse.len()].copy_from_slice(&fsse);
-            let got = read_persisted_sections(
+            let got = read_persisted_sections_from_slice(
                 &buf,
-                widths(8, 8),
+                FormatWidths::from_sizes(8, 8).unwrap(),
                 BaseAddress::ZERO,
                 &[DecodedStoredAddress::Defined(StoredAddress::new(1000))],
             )
@@ -1379,7 +1432,12 @@ mod tests {
             &space.paged_sections().expect("the strategy is PAGE"),
             page_size,
         );
-        let plan = plan_managers(&managers, StoredAddress::new(1000), widths(8, 8)).unwrap();
+        let plan = plan_managers(
+            &managers,
+            StoredAddress::new(1000),
+            FormatWidths::from_sizes(8, 8).unwrap(),
+        )
+        .unwrap();
 
         assert_eq!(plan.blocks.len(), 3);
         assert_eq!(plan.slots[0], plan.blocks[0].header.start());
@@ -1390,15 +1448,24 @@ mod tests {
         assert_eq!(plan.blocks[2].kind, ManagerKind::PagedLargeGeneric);
         assert_eq!(
             plan.blocks[0].manager.sections().collect::<Vec<_>>(),
-            [section(100, 200)]
+            [FreeSection {
+                addr: StoredAddress::new(100),
+                size: 200,
+            }]
         );
         assert_eq!(
             plan.blocks[1].manager.sections().collect::<Vec<_>>(),
-            [section(5000, 200)]
+            [FreeSection {
+                addr: StoredAddress::new(5000),
+                size: 200,
+            }]
         );
         assert_eq!(
             plan.blocks[2].manager.sections().collect::<Vec<_>>(),
-            [section(8192, page_size.get())]
+            [FreeSection {
+                addr: StoredAddress::new(8192),
+                size: page_size.get(),
+            }]
         );
         assert!(
             plan.slots
@@ -1467,12 +1534,13 @@ mod tests {
         reads: RefCell<Vec<(u64, usize)>>,
     }
 
-    impl Source for ManagerSource {
+    impl ReadAt<PhysicalAddress> for ManagerSource {
         fn len(&self) -> u64 {
             self.file_len
         }
 
-        fn read_at(&self, offset: u64, buf: &mut [u8]) -> Result<(), FormatError> {
+        fn read_into(&self, address: PhysicalAddress, buf: &mut [u8]) -> Result<(), FormatError> {
+            let offset = address.get();
             self.reads.borrow_mut().push((offset, buf.len()));
             let data = match offset.checked_sub(self.base) {
                 Some(619) => &self.header,
@@ -1517,9 +1585,13 @@ mod tests {
             ManagerSections::flat([
                 Extent::new(StoredAddress::new(16), ByteLength::new(8)).unwrap()
             ]);
-        let error = plan_managers(&managers, StoredAddress::new(start), widths(8, 8))
-            .map(|_| ())
-            .unwrap_err();
+        let error = plan_managers(
+            &managers,
+            StoredAddress::new(start),
+            FormatWidths::from_sizes(8, 8).unwrap(),
+        )
+        .map(|_| ())
+        .unwrap_err();
         assert_eq!(error, FormatError::OffsetOverflow { offset, length });
     }
 
@@ -1529,9 +1601,11 @@ mod tests {
             ManagerSections::flat([
                 Extent::new(StoredAddress::new(16), ByteLength::new(8)).unwrap()
             ]);
-        let length = manager_blocks_len(&managers, widths(8, 8)).unwrap();
+        let length =
+            manager_blocks_len(&managers, FormatWidths::from_sizes(8, 8).unwrap()).unwrap();
         let start = StoredAddress::new(u64::MAX - length);
-        let plan = plan_managers(&managers, start, widths(8, 8)).unwrap();
+        let plan =
+            plan_managers(&managers, start, FormatWidths::from_sizes(8, 8).unwrap()).unwrap();
         assert_eq!(plan.blocks[0].header.start(), start);
         assert_eq!(
             plan.blocks[0].section_list.start(),

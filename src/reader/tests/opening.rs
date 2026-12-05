@@ -29,11 +29,15 @@ use test_util::temp;
 use test_util::widths::Widths;
 
 use crate::address::DecodedStoredAddress;
+#[cfg(any(target_arch = "x86_64", target_arch = "aarch64"))]
+use crate::address::ImageFormat;
 use crate::address::StoredAddressExt;
 #[cfg(any(target_arch = "x86_64", target_arch = "aarch64"))]
 use crate::sohm::SharedMessageTableMessage;
 use crate::sohm::SohmIndexHeader;
 use crate::sohm::SohmTable;
+#[cfg(any(target_arch = "x86_64", target_arch = "aarch64"))]
+use crate::source::SourceReader;
 #[cfg(any(target_arch = "x86_64", target_arch = "aarch64"))]
 use crate::source::ValidatedSource;
 
@@ -170,7 +174,7 @@ fn a_complete_source_open_reads_the_extension_once(
                 DiskSource::new(&prior_path, Arc::clone(&prior_counts)),
             ));
             let (superblock, widths, opened) =
-                FileInner::parse_superblock(source.as_ref()).unwrap();
+                FileInner::parse_superblock(&SourceReader::new(source.as_ref())).unwrap();
             opened.require_complete(source.len()).unwrap();
             file_lock::check_status_flags(
                 &superblock,
@@ -179,9 +183,11 @@ fn a_complete_source_open_reads_the_extension_once(
             )
             .unwrap();
             let empty = OpeningMetadata::from_message(
-                &OpenedSource::for_test(source.as_ref(), opened.addresses()),
+                PhysicalView::new(&OpenedSource::for_test(
+                    source.as_ref(),
+                    ImageFormat::new(widths, opened.address_map()),
+                )),
                 Ok(None),
-                widths,
             );
             PreviousOpening::new(FileInner::from_parts(
                 Backend::Streaming(source),
@@ -282,13 +288,16 @@ fn a_complete_writable_open_reuses_prepared_extension_facts(
                 .unwrap();
             let superblock = session.superblock().clone();
             let widths = session.widths();
-            let opened = OpenedImageContext::reconcile(
+            let opened = ImageBounds::reconcile(
                 superblock.base_address,
                 superblock.eof_address,
-                session.addresses().effective_base().get(),
+                session.address_map().effective_base().get(),
             )
             .unwrap();
-            let empty = OpeningMetadata::from_message(&session.opened_source(), Ok(None), widths);
+            let empty = OpeningMetadata::from_message(
+                PhysicalView::new(&session.opened_source()),
+                Ok(None),
+            );
             PreviousOpening::new(FileInner::from_parts(
                 Backend::Edit(Box::new(Mutex::new(session))),
                 AccessMode::ReadWrite,
@@ -411,9 +420,11 @@ impl PreviousOpening {
             .require_complete(u64::try_from(data.len()).unwrap())
             .unwrap();
         let empty = OpeningMetadata::from_message(
-            &OpenedSource::for_test(&BytesSource::new(&data), opened.addresses()),
+            PhysicalView::with_format(
+                data.as_slice(),
+                ImageFormat::new(widths, opened.address_map()),
+            ),
             Ok(None),
-            widths,
         );
         Self::new(FileInner::from_parts(
             Backend::InMemory(data),
@@ -433,7 +444,7 @@ impl PreviousOpening {
         let cached_info = file.parse_file_space_info().ok().flatten();
         file.sohm_table = (|| {
             let rel = file.superblock.superblock_extension_address?;
-            let address = file.addresses().resolve(rel).ok()?.get();
+            let address = file.address_map().to_physical(rel).ok()?.get();
             let header = file.parse_header(address).ok()?;
             let body = header
                 .messages
@@ -443,7 +454,8 @@ impl PreviousOpening {
                 .ok()?
                 .into_value();
             file.with_opened_source(|source| {
-                OpeningMetadata::from_message(source, Ok(Some(message)), file.widths).into_table()
+                OpeningMetadata::from_message(PhysicalView::new(source), Ok(Some(message)))
+                    .into_table()
             })
         })();
         Arc::new(Self { file, cached_info })

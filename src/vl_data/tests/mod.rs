@@ -107,7 +107,7 @@ fn read_vl_strings_from_seekable_source() {
         &raw,
         ElementCount::new(2),
         FORMAT_WIDTHS,
-        AddressContext::from_effective_base(BaseAddress::ZERO),
+        AddressMap::from_effective_base(BaseAddress::ZERO),
         VlenStringReadOptions::default(),
     )
     .unwrap();
@@ -344,7 +344,7 @@ fn a_short_source_read_is_a_source_error() {
             &refs,
             ElementCount::new(1),
             FORMAT_WIDTHS,
-            AddressContext::from_effective_base(BaseAddress::ZERO),
+            AddressMap::from_effective_base(BaseAddress::ZERO),
             1,
             VlenStringReadOptions::default(),
         )
@@ -418,7 +418,7 @@ fn a_collection_above_four_gib_is_read_at_its_u64_position() {
             &refs,
             ElementCount::new(2),
             FORMAT_WIDTHS,
-            AddressContext::from_effective_base(BaseAddress::ZERO),
+            AddressMap::from_effective_base(BaseAddress::ZERO),
             1,
             VlenStringReadOptions::default(),
         )
@@ -482,7 +482,7 @@ fn assert_every_reader_returns(
 ) {
     let count = ElementCount::new((refs.len() / VL_REF_BYTES) as u64);
     let widths = format_widths(lengths);
-    let addresses = AddressContext::from_effective_base(base);
+    let addresses = AddressMap::from_effective_base(base);
     let options = VlenStringReadOptions::default();
     let objects = |source: &dyn Source| {
         read_vl_byte_objects_from_source(source, refs, count, widths, addresses, 1, options)

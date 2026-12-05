@@ -11,13 +11,12 @@ use test_util::object_header::v2::Header as HeaderV2;
 
 use super::{READ_BUFFER_LEN, ResidualContents, ResidualOutcome};
 use crate::access_mode::AccessMode;
-use crate::address::{AddressContext, BaseAddress, BaseAddressExt};
 use crate::edit::analysis::AnalysisPhase;
 use crate::edit::test_util as edit_test_util;
 use crate::error::{Error, FormatError};
 use crate::object_graph::ObjectId;
 use crate::object_header::ObjectHeader;
-use crate::source::{BytesSource, PhysicalSource, Source};
+use crate::source::{BytesSource, Source, SourceReader};
 use crate::{File, FileBuilder, UserblockSize};
 
 #[rstest]
@@ -135,7 +134,7 @@ fn phase_content_queries_skip_numeric_payloads_and_reexamine_changed_bytes(#[cas
         edit_test_util::open_counted_engine_with_bytes(&path, Arc::clone(&requested_bytes));
     let mut phase = AnalysisPhase::new(&engine);
     let root =
-        ObjectId::resolve(engine.addresses(), engine.superblock().root_group_address).unwrap();
+        ObjectId::resolve(engine.address_map(), engine.superblock().root_group_address).unwrap();
     let source = phase.reconstruction_source(&engine, root).unwrap();
     let coverage = phase.physical_coverage(&source).unwrap();
     let ranges = coverage.residuals().to_vec();
@@ -227,11 +226,8 @@ fn phase_content_queries_skip_numeric_payloads_and_reexamine_changed_bytes(#[cas
 fn range(start: u64, length: u64) -> FileRange {
     FileRange::new(PhysicalAddress::new(start), length).unwrap()
 }
-fn physical<S: Source + ?Sized>(source: &S) -> PhysicalSource<'_, S> {
-    PhysicalSource::for_test(
-        source,
-        AddressContext::from_effective_base(BaseAddress::ZERO),
-    )
+fn physical<S: Source + ?Sized>(source: &S) -> SourceReader<'_, S> {
+    SourceReader::new(source)
 }
 
 struct SyntheticSource {

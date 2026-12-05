@@ -129,7 +129,7 @@ impl ArrayIndexPlanRef<'_> {
     ///
     /// The pending prefix must match [`Self::requests`] exactly. Previously emitted payload
     /// reservations may precede it, and later reservations remain pending. The reservation plan's
-    /// address context is used for stored references. Chunk records remain borrowed. Each paged
+    /// address map is used for stored references. Chunk records remain borrowed. Each paged
     /// data block and its pages share one reservation.
     ///
     /// On error, the caller retains all reservations through `reservations`, including any partly
@@ -152,7 +152,7 @@ impl ArrayIndexPlanRef<'_> {
         slots: &IndexSlots<'_>,
         reservations: &mut ReservationPlan<'_>,
     ) -> Result<StoredAddress, Error> {
-        let addresses = reservations.addresses();
+        let addresses = reservations.address_map();
         let count = match self {
             Self::Extensible(plan) => plan.block_lengths().len(),
             Self::Fixed(plan) => plan.block_lengths().len(),
@@ -166,7 +166,7 @@ impl ArrayIndexPlanRef<'_> {
         }
         let starts = pending
             .iter()
-            .map(|reservation| addresses.relative(reservation.range().start()))
+            .map(|reservation| addresses.to_stored(reservation.range().start()))
             .collect::<Result<Vec<_>, _>>()?;
         let first = starts.first().copied().ok_or_else(|| {
             FormatError::Internal("an array index has no header reservation".into())

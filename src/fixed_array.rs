@@ -10,10 +10,10 @@ use core::iter;
 
 use core::num::NonZeroUsize;
 
-#[cfg(feature = "checksum")]
-use hdf5_pure_core::__private::FileRange;
+use hdf5_pure_core::__private::{FileRange, ReadAt};
 #[cfg(any(feature = "std", test))]
 use hdf5_pure_core::AddressRange;
+use hdf5_pure_core::MetadataBytes;
 use hdf5_pure_format::__private::ChunkRecord;
 use hdf5_pure_format::__private::FixedArrayDataBlock;
 use hdf5_pure_format::__private::FixedArrayElements;
@@ -26,15 +26,15 @@ use hdf5_pure_format::__private::JenkinsLookup3;
 use crate::address::BaseAddress;
 use crate::address::BaseAddressExt;
 use crate::address::StoredAddress;
+use crate::convert::Narrow;
 use crate::error::FormatError;
 use crate::source;
-use crate::source::StoredRead;
 use crate::width::FormatWidths;
 
 /// Reads the Fixed Array at `address` and calls `visit` with the slot and the record of each
 /// element that stores a chunk address.
 ///
-/// The caller passes a [`StoredRead`] view of the opened image. Returned metadata retains
+/// The caller passes a [`ReadAt`] view of the opened image. Returned metadata retains
 /// the source's physical ranges and ownership while the parsers use base-relative positions.
 ///
 /// A record of an unfiltered chunk has `chunk_byte_size` as its stored size. An array whose header
@@ -55,7 +55,7 @@ use crate::width::FormatWidths;
 ///
 /// [unpaged]: hdf5_pure_format::__private::FixedArrayDataBlockRef::parse_unpaged_prefix
 pub(crate) fn read_chunks(
-    file: &(impl StoredRead + ?Sized),
+    file: &(impl ReadAt<StoredAddress> + ?Sized),
     widths: FormatWidths,
     address: StoredAddress,
     chunk_byte_size: u64,
@@ -71,26 +71,26 @@ pub(crate) fn read_chunks(
         })
     };
     if let Some(range) = block.unpaged_prefix_range()? {
-        let bytes = file.read_range(source::legacy_stored_range(range)?)?;
+        let bytes = read_stored_range(file, range)?;
         let unpaged = block.parse_unpaged_prefix(source::legacy_framed_region(range, &bytes)?)?;
         verify_unpaged(file, unpaged)?;
         let mut first_slot = 0;
         while let Some(window) = unpaged.window(first_slot, ENTRY_WINDOW_ENTRIES)? {
             let range = window.parse_range();
-            let bytes = file.read_range(source::legacy_stored_range(range)?)?;
+            let bytes = read_stored_range(file, range)?;
             visit_elements(window.parse(source::legacy_framed_region(range, &bytes)?)?)?;
             first_slot = window.end_slot();
         }
         return Ok(());
     }
     let range = block.parse_range()?;
-    let bytes = file.read_range(source::legacy_stored_range(range)?)?;
+    let bytes = read_stored_range(file, range)?;
     match block.parse(source::legacy_framed_region(range, &bytes)?)? {
         FixedArrayDataBlock::Elements(elements) => visit_elements(elements),
         FixedArrayDataBlock::PageBitmap(bitmap) => bitmap.pages().try_for_each(|page| {
             let page = page?;
             let range = page.parse_range();
-            let bytes = file.read_range(source::legacy_stored_range(range)?)?;
+            let bytes = read_stored_range(file, range)?;
             visit_elements(page.parse(source::legacy_framed_region(range, &bytes)?)?)
         }),
     }
@@ -111,7 +111,7 @@ pub(crate) fn read_chunks(
 /// [`FixedArrayHeaderLocator::parse`] returns.
 #[cfg(feature = "std")]
 pub(crate) fn index_spans(
-    file: &(impl StoredRead + ?Sized),
+    file: &(impl ReadAt<StoredAddress> + ?Sized),
     widths: FormatWidths,
     address: StoredAddress,
 ) -> Result<Vec<AddressRange<StoredAddress>>, FormatError> {
@@ -131,11 +131,11 @@ pub(crate) fn index_spans(
 /// `checksum` feature, [`FormatError::ChecksumMismatch`] if the checksum differs. Propagates
 /// source read errors.
 fn verify_unpaged(
-    file: &(impl StoredRead + ?Sized),
+    file: &(impl ReadAt<StoredAddress> + ?Sized),
     unpaged: FixedArrayUnpaged,
 ) -> Result<(), FormatError> {
     let range = unpaged.checksum_range()?;
-    let bytes = file.read_range(source::legacy_stored_range(range)?)?;
+    let bytes = read_stored_range(file, range)?;
     #[cfg(feature = "checksum")]
     {
         let expected = u32::from_le_bytes(bytes.as_ref().try_into().map_err(|_error| {
@@ -152,7 +152,7 @@ fn verify_unpaged(
                 .expect("the checksum window starts within the range")
                 .min(CHECKSUM_WINDOW_BYTES);
             let window = FileRange::new(start, length)?;
-            checksum.update(&file.read_range(source::legacy_stored_range(window)?)?)?;
+            checksum.update(&read_stored_range(file, window)?)?;
             start = window.end();
         }
         let computed = checksum.finish()?;
@@ -171,7 +171,7 @@ const ENTRY_WINDOW_ENTRIES: NonZeroUsize = NonZeroUsize::new(256).unwrap();
 const CHECKSUM_WINDOW_BYTES: u64 = 4_096;
 
 pub(crate) fn read_header(
-    file: &(impl StoredRead + ?Sized),
+    file: &(impl ReadAt<StoredAddress> + ?Sized),
     widths: FormatWidths,
     address: StoredAddress,
 ) -> Result<FixedArrayHeader, FormatError> {
@@ -179,8 +179,16 @@ pub(crate) fn read_header(
     let range = locator.parse_range()?;
     locator.parse(source::legacy_framed_region(
         range,
-        &file.read_range(source::legacy_stored_range(range)?)?,
+        &read_stored_range(file, range)?,
     )?)
+}
+
+fn read_stored_range<'a>(
+    file: &'a (impl ReadAt<StoredAddress> + ?Sized),
+    range: FileRange,
+) -> Result<MetadataBytes<'a>, FormatError> {
+    let range = source::legacy_stored_range(range)?;
+    file.read_metadata(range.start(), range.length().to_usize()?)
 }
 
 #[cfg(test)]
@@ -195,7 +203,7 @@ mod tests {
     use test_util::checksum;
 
     use super::*;
-    use crate::address::AddressContext;
+    use crate::address::AddressMap;
     use crate::address::StoredAddressExt;
     use crate::array_test;
     use crate::placed_source::PlacedSource;
@@ -285,11 +293,10 @@ mod tests {
     fn buffered_records(image: &[u8], base: u64) -> Result<Vec<(u64, ChunkRecord)>, FormatError> {
         let mut records = Vec::new();
         read_chunks(
-            &source::PhysicalSource::for_test(
+            &source::StoredView::for_test(
                 &source::BytesSource::new(image),
-                AddressContext::from_effective_base(BaseAddress::new(base)),
-            )
-            .stored(),
+                AddressMap::from_effective_base(BaseAddress::new(base)),
+            ),
             WIDTHS,
             StoredAddress::new(ARRAY_AT),
             8,

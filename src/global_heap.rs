@@ -10,6 +10,7 @@ use core::num::NonZeroU16;
 
 use hdf5_pure_core::__private::FileRange;
 use hdf5_pure_core::__private::FileRegion;
+use hdf5_pure_core::__private::ReadAt;
 use hdf5_pure_core::MetadataBytes;
 use hdf5_pure_core::PhysicalAddress;
 use hdf5_pure_format::__private::GlobalHeapCollection;
@@ -20,7 +21,6 @@ use hdf5_pure_format::__private::GlobalHeapPayloadRef;
 
 use crate::convert::Narrow;
 use crate::error::FormatError;
-use crate::source::Source;
 use crate::width::LengthWidth;
 
 /// A global heap ID, with the address of its collection resolved to a physical position.
@@ -39,17 +39,17 @@ pub(crate) struct GlobalHeapId {
 /// The reader walks a collection at the first read of one of its objects and keeps the range of
 /// the data of each object the caller passed. The walk parses every object header of the
 /// collection, so a read rejects a collection that is malformed past the object it reads.
-pub(crate) struct GlobalHeapReader<'s, S: Source + ?Sized> {
-    source: &'s S,
+pub(crate) struct GlobalHeapReader<'s, A: ReadAt<PhysicalAddress> + ?Sized> {
+    source: &'s A,
     lengths: LengthWidth,
     directories: BTreeMap<PhysicalAddress, Directory>,
 }
 
-impl<'s, S: Source + ?Sized> GlobalHeapReader<'s, S> {
+impl<'s, A: ReadAt<PhysicalAddress> + ?Sized> GlobalHeapReader<'s, A> {
     /// Creates a reader of the objects at `ids` in `source`, in collections whose length fields
     /// are `lengths` wide.
     pub(crate) fn new(
-        source: &'s S,
+        source: &'s A,
         lengths: LengthWidth,
         ids: impl IntoIterator<Item = GlobalHeapId>,
     ) -> Self {
@@ -77,8 +77,9 @@ impl<'s, S: Source + ?Sized> GlobalHeapReader<'s, S> {
 
     /// Reads the first `len` bytes of the data of the object at `id`.
     ///
-    /// The reader reads the object headers through [`Source::read_metadata_at`] and the data
-    /// through [`Source::read_exact_at`], so a metadata cache does not hold the data.
+    /// The reader reads the object headers through [`ReadAt::read_metadata`] and the
+    /// data through [`ReadAt::read_bytes`], so a metadata cache does not hold the
+    /// data.
     ///
     /// # Errors
     ///
@@ -95,8 +96,7 @@ impl<'s, S: Source + ?Sized> GlobalHeapReader<'s, S> {
                 payload.length()
             )));
         }
-        self.source
-            .read_exact_at(payload.start().get(), len.to_usize()?)
+        self.source.read_bytes(payload.start(), len.to_usize()?)
     }
 
     fn payload(
@@ -152,7 +152,7 @@ impl Directory {
     /// the errors [`read`] returns.
     fn walk(
         &mut self,
-        source: &(impl Source + ?Sized),
+        source: &(impl ReadAt<PhysicalAddress> + ?Sized),
         lengths: LengthWidth,
         address: PhysicalAddress,
     ) -> Result<(), FormatError> {
@@ -182,7 +182,7 @@ impl Directory {
 /// [`GlobalHeapWalk::parse`](hdf5_pure_format::__private::GlobalHeapWalk::parse) return, and the
 /// errors [`read`] returns.
 pub(crate) fn walk_collection(
-    source: &(impl Source + ?Sized),
+    source: &(impl ReadAt<PhysicalAddress> + ?Sized),
     lengths: LengthWidth,
     address: PhysicalAddress,
     mut visit: impl FnMut(GlobalHeapObject),
@@ -211,7 +211,7 @@ pub(crate) fn walk_collection(
 /// [`GlobalHeapMemberCollector::parse`](hdf5_pure_format::__private::GlobalHeapMemberCollector::parse).
 /// Returns [`FormatError::Internal`] if collection framing is incomplete after parsing.
 pub(crate) fn collect_members(
-    source: &(impl Source + ?Sized),
+    source: &(impl ReadAt<PhysicalAddress> + ?Sized),
     lengths: LengthWidth,
     address: PhysicalAddress,
     observe: impl FnOnce(FileRange),
@@ -234,7 +234,7 @@ pub(crate) fn collect_members(
 /// Returns [`FormatError::UnexpectedSourceEof`] if the declared allocation exceeds the source
 /// length. Propagates header geometry, parsing, and source errors.
 fn read_collection(
-    source: &(impl Source + ?Sized),
+    source: &(impl ReadAt<PhysicalAddress> + ?Sized),
     lengths: LengthWidth,
     address: PhysicalAddress,
 ) -> Result<GlobalHeapCollection, FormatError> {
@@ -251,7 +251,7 @@ fn read_collection(
 /// Returns [`FormatError::UnexpectedSourceEof`] if the declared allocation exceeds the source
 /// length. Returns header geometry, parsing, and source-read errors.
 fn read_collection_observing(
-    source: &(impl Source + ?Sized),
+    source: &(impl ReadAt<PhysicalAddress> + ?Sized),
     lengths: LengthWidth,
     address: PhysicalAddress,
     observe: impl FnOnce(FileRange),
@@ -303,7 +303,7 @@ impl<'s> HeaderWindow<'s> {
     /// Returns the errors [`read`] returns.
     fn region(
         &mut self,
-        source: &'s (impl Source + ?Sized),
+        source: &'s (impl ReadAt<PhysicalAddress> + ?Sized),
         range: FileRange,
     ) -> Result<FileRegion<'_>, FormatError> {
         if let Some(previous_header) = self.previous_header {
@@ -355,17 +355,17 @@ impl<'s> HeaderWindow<'s> {
     }
 }
 
-/// Reads the bytes of `range` through [`Source::read_metadata_at`].
+/// Reads the bytes of `range` through [`ReadAt::read_metadata`].
 ///
 /// # Errors
 ///
 /// Returns [`FormatError::ValueTooLargeForPlatform`] if the length of `range` is above
 /// [`usize::MAX`], and the error `source` returns if the read fails.
 fn read(
-    source: &(impl Source + ?Sized),
+    source: &(impl ReadAt<PhysicalAddress> + ?Sized),
     range: FileRange,
 ) -> Result<MetadataBytes<'_>, FormatError> {
-    source.read_metadata(range.start().get(), range.length().to_usize()?)
+    source.read_metadata(range.start(), range.length().to_usize()?)
 }
 
 /// The most bytes one read of a walk reads.
@@ -389,7 +389,6 @@ mod tests {
     use test_util::widths::Widths;
 
     use super::*;
-    use crate::source::BytesSource;
 
     #[rstest]
     #[case::two(LengthWidth::Two)]
@@ -568,20 +567,24 @@ mod tests {
         raw_reads: Cell<usize>,
     }
 
-    impl Source for CountingSource {
+    impl ReadAt<PhysicalAddress> for CountingSource {
         fn len(&self) -> u64 {
             self.bytes.len() as u64
         }
 
-        fn read_at(&self, offset: u64, buf: &mut [u8]) -> Result<(), FormatError> {
+        fn read_into(&self, address: PhysicalAddress, buf: &mut [u8]) -> Result<(), FormatError> {
             self.raw_reads.set(self.raw_reads.get() + 1);
-            BytesSource::new(&self.bytes).read_at(offset, buf)
+            self.bytes.as_slice().read_into(address, buf)
         }
 
-        fn read_metadata_at(&self, offset: u64, len: usize) -> Result<Vec<u8>, FormatError> {
+        fn read_metadata_bytes(
+            &self,
+            address: PhysicalAddress,
+            len: usize,
+        ) -> Result<Vec<u8>, FormatError> {
             self.metadata_reads.set(self.metadata_reads.get() + 1);
             self.metadata_bytes.set(self.metadata_bytes.get() + len);
-            BytesSource::new(&self.bytes).read_exact_at(offset, len)
+            self.bytes.as_slice().read_bytes(address, len)
         }
     }
 }

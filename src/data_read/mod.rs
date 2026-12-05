@@ -6,7 +6,8 @@ use alloc::{string::String, vec::Vec};
 use core::marker::PhantomData;
 use core::num::NonZeroUsize;
 
-use hdf5_pure_core::AddressRange;
+use hdf5_pure_core::__private::ReadAt;
+use hdf5_pure_core::{AddressRange, StoredAddress};
 
 #[cfg(test)]
 use crate::VariableLengthStringType;
@@ -34,7 +35,7 @@ use crate::read_spec::{RawReadSpec, RawReadStorage};
 use crate::source;
 #[cfg(doc)]
 use crate::source::Source;
-use crate::source::{StoredBytes, StoredRead};
+use crate::source::StoredBytes;
 use crate::width::FormatWidths;
 #[cfg(test)]
 use crate::{FixedPointType, FloatingPointType};
@@ -132,10 +133,10 @@ pub fn read_raw_data_cached(
 /// # Errors
 ///
 /// Returns [`FormatError::UnsupportedVirtualLayout`] for a nonempty dataset with virtual storage,
-/// and errors from [`RawReadSpec::byte_len`], [`StoredRead::read_exact_at`],
+/// and errors from [`RawReadSpec::byte_len`], [`ReadAt::read_bytes`],
 /// [`crate::fill_value::FillPattern::buffer`], or [`chunked_read::read_chunked_data_from_source`].
 pub fn read_raw_data_full_from_source(
-    source: &(impl StoredRead + ?Sized),
+    source: &(impl ReadAt<StoredAddress> + ?Sized),
     spec: RawReadSpec<'_>,
     widths: FormatWidths,
 ) -> Result<Vec<u8>, FormatError> {
@@ -148,7 +149,7 @@ pub fn read_raw_data_full_from_source(
 
     match spec.storage() {
         RawReadStorage::Compact { data } => Ok(data.to_vec()),
-        RawReadStorage::Contiguous { address } => source.read_exact_at(address, expected_size),
+        RawReadStorage::Contiguous { address } => source.read_bytes(address, expected_size),
         RawReadStorage::ContiguousUnallocated => fill.buffer(expected_size),
         RawReadStorage::Chunked { .. } => {
             chunked_read::read_chunked_data_from_source(source, spec, widths)
@@ -159,7 +160,7 @@ pub fn read_raw_data_full_from_source(
 
 /// Streaming counterpart of [`read_raw_data_cached`].
 pub fn read_raw_data_cached_from_source(
-    source: &(impl StoredRead + ?Sized),
+    source: &(impl ReadAt<StoredAddress> + ?Sized),
     spec: RawReadSpec<'_>,
     widths: FormatWidths,
     cache: &ChunkCache,

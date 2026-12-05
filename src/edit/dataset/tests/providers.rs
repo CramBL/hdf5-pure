@@ -77,8 +77,8 @@ fn failed_provider_output_keeps_all_reserved_capacity_unavailable(
     );
     let address = engine
         .context
-        .addresses()
-        .resolve(original[0].start())
+        .address_map()
+        .to_physical(original[0].start())
         .unwrap();
     assert_eq!(
         engine.image().read_exact_at(address.get(), 16).unwrap(),
@@ -362,21 +362,21 @@ fn engine() -> (tempfile::TempDir, WriteEngine, Vec<Extent>) {
     let raw = engine.append(&[0; 1_024]).unwrap();
     engine.begin_page(PageType::Meta).unwrap();
     let metadata = engine.append(&[0; 512]).unwrap();
-    let addresses = engine.context.addresses();
+    let addresses = engine.context.address_map();
     let original = vec![
         Extent::new(
-            addresses.relative(PhysicalAddress::new(raw)).unwrap(),
+            addresses.to_stored(PhysicalAddress::new(raw)).unwrap(),
             ByteLength::new(640),
         )
         .unwrap(),
         Extent::new(
-            addresses.relative(PhysicalAddress::new(metadata)).unwrap(),
+            addresses.to_stored(PhysicalAddress::new(metadata)).unwrap(),
             ByteLength::new(28),
         )
         .unwrap(),
         Extent::new(
             addresses
-                .relative(PhysicalAddress::new(metadata + 64))
+                .to_stored(PhysicalAddress::new(metadata + 64))
                 .unwrap(),
             ByteLength::new(338),
         )

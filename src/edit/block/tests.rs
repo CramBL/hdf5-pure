@@ -5,9 +5,7 @@ use hdf5_pure_core::PhysicalAddress;
 use hdf5_pure_space::__private::{AllocationClass, Extent, ReservationRequest};
 use rstest::rstest;
 
-use crate::address::{
-    AddressContext, BaseAddress, BaseAddressExt, StoredAddress, StoredAddressExt,
-};
+use crate::address::{AddressMap, BaseAddress, BaseAddressExt, StoredAddress, StoredAddressExt};
 use crate::error::FormatError;
 
 use super::{BlockRequest, EncodingDependency, PlannedBlock};
@@ -21,7 +19,7 @@ fn block_ranges_preserve_complete_owner_and_encoded_subrange(
     #[case] encoded: u64,
     #[values(0, 512, u64::MAX - 1_000)] base: u64,
 ) {
-    let addresses = AddressContext::from_effective_base(BaseAddress::new(base));
+    let addresses = AddressMap::from_effective_base(BaseAddress::new(base));
     let request = BlockRequest::new(
         ReservationRequest::new(
             NonZeroByteLength::new(64).unwrap(),
@@ -72,7 +70,7 @@ fn block_encoding_outside_owned_allocation_is_rejected(#[case] address: u64, #[c
     )
     .unwrap();
     let Err(error) = PlannedBlock::within(
-        AddressContext::from_effective_base(BaseAddress::ZERO),
+        AddressMap::from_effective_base(BaseAddress::ZERO),
         Extent::new(StoredAddress::new(100), ByteLength::new(64)).unwrap(),
         StoredAddress::new(address),
         request,
@@ -115,7 +113,7 @@ fn planned_block_rejects_a_different_placement_request() {
         .unwrap();
     let request = BlockRequest::complete(reservation, EncodingDependency::Allocation);
     let Err(error) = PlannedBlock::placed(
-        AddressContext::from_effective_base(BaseAddress::ZERO),
+        AddressMap::from_effective_base(BaseAddress::ZERO),
         placement,
         request,
     ) else {

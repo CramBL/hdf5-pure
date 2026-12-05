@@ -19,7 +19,8 @@ use test_util_hdf5::soft_link::NativeLink;
 use super::*;
 use crate::PhysicalAddress;
 use crate::access_mode::AccessMode;
-use crate::address::OpenedImageContext;
+use crate::address::ImageBounds;
+use crate::address::ImageFormat;
 use crate::data_layout::{ChunkIndexLayout, DataLayout};
 use crate::message_type::MessageType;
 use crate::object_header::ObjectHeader;
@@ -71,13 +72,13 @@ fn both_readers_read_the_links_libhdf5_writes_in_a_symbol_table_group() {
         superblock,
         widths,
     } = superblock::read(bytes.as_slice()).unwrap();
-    let addresses = OpenedImageContext::reconcile(
+    let addresses = ImageBounds::reconcile(
         superblock.base_address,
         superblock.eof_address,
         address.get(),
     )
     .unwrap()
-    .addresses();
+    .address_map();
     let header = ObjectHeader::parse(
         &bytes,
         AccessMode::ReadOnly,
@@ -96,16 +97,16 @@ fn both_readers_read_the_links_libhdf5_writes_in_a_symbol_table_group() {
     let k = group_leaf_node_k(&superblock);
     let source = ReadSeekSource::new(std::fs::File::open(&path).unwrap()).unwrap();
     let physical = PhysicalBytes::for_test(&bytes, addresses);
-    let source = PhysicalSource::for_test(&source, addresses);
+    let source = PhysicalView::for_test(&source, ImageFormat::new(widths, addresses));
 
     let mut buffered = Vec::new();
-    visit_v1_group_links(physical, &table, widths, k, |link| {
+    visit_v1_group_links_from_bytes(physical, &table, widths, k, |link| {
         buffered.push(native_link(addresses, link));
         Ok::<_, FormatError>(())
     })
     .unwrap();
     let mut streaming = Vec::new();
-    visit_v1_group_links_from_source(source, &table, widths, k, |link| {
+    visit_v1_group_links(source, &table, k, |link| {
         streaming.push(native_link(addresses, link));
         Ok::<_, FormatError>(())
     })
@@ -114,7 +115,7 @@ fn both_readers_read_the_links_libhdf5_writes_in_a_symbol_table_group() {
     assert_eq!(streaming, native);
 
     let value = addresses
-        .relative(PhysicalAddress::new(value_address))
+        .to_stored(PhysicalAddress::new(value_address))
         .unwrap();
     let listed = |entries: Vec<GroupEntry>| -> Vec<(String, StoredAddress)> {
         entries
@@ -124,11 +125,11 @@ fn both_readers_read_the_links_libhdf5_writes_in_a_symbol_table_group() {
     };
     let expected = vec![(String::from("value"), value)];
     assert_eq!(
-        listed(resolve_v1_group_entries(physical, &table, widths, k).unwrap()),
+        listed(resolve_v1_group_entries_from_bytes(physical, &table, widths, k).unwrap()),
         expected
     );
     assert_eq!(
-        listed(resolve_v1_group_entries_from_source(source, &table, widths, k).unwrap()),
+        listed(resolve_v1_group_entries(source, &table, k).unwrap()),
         expected
     );
     for (name, link) in &native {
@@ -143,8 +144,8 @@ fn both_readers_read_the_links_libhdf5_writes_in_a_symbol_table_group() {
             } => LinkTarget::external(filename.clone(), object_path.clone()),
         });
         let name = LinkName::new(name).unwrap();
-        let buffered = find_link(physical, &table, widths, k, name);
-        let streaming = find_link_from_source(source, &table, widths, k, name);
+        let buffered = find_link_from_bytes(physical, &table, widths, k, name);
+        let streaming = find_link(source, &table, k, name);
         assert_eq!([buffered, streaming], [Ok(expected.clone()), Ok(expected)]);
     }
 }
@@ -188,13 +189,13 @@ fn native_multilevel_group_and_chunk_trees_preserve_values(#[case] backend: Read
         superblock,
         widths,
     } = superblock::read(bytes.as_slice()).unwrap();
-    let addresses = OpenedImageContext::reconcile(
+    let addresses = ImageBounds::reconcile(
         superblock.base_address,
         superblock.eof_address,
         address.get(),
     )
     .unwrap()
-    .addresses();
+    .address_map();
     let group_header = ObjectHeader::parse(
         &bytes,
         AccessMode::ReadOnly,
@@ -211,7 +212,8 @@ fn native_multilevel_group_and_chunk_trees_preserve_values(#[case] backend: Read
         .unwrap()
         .into_value();
     let group_node = BTreeV1Node::decode_prefix(
-        &bytes[usize::try_from(addresses.resolve(table.btree_address).unwrap().get()).unwrap()..],
+        &bytes
+            [usize::try_from(addresses.to_physical(table.btree_address).unwrap().get()).unwrap()..],
         widths,
     )
     .unwrap()
@@ -244,7 +246,7 @@ fn native_multilevel_group_and_chunk_trees_preserve_values(#[case] backend: Read
         panic!("expected a version 1 chunk B-tree, got {layout:?}");
     };
     let chunk_node = BTreeV1ChunkNode::decode_prefix(
-        &bytes[usize::try_from(addresses.resolve(index).unwrap().get()).unwrap()..],
+        &bytes[usize::try_from(addresses.to_physical(index).unwrap().get()).unwrap()..],
         BTreeV1ChunkNodeContext::new(widths.offsets, chunk_dimensions.len()).unwrap(),
     )
     .unwrap()
@@ -252,15 +254,14 @@ fn native_multilevel_group_and_chunk_trees_preserve_values(#[case] backend: Read
     assert!(chunk_node.node_level() > 0);
 
     let source = PlacedSource::new(0, bytes.clone());
-    let entries = resolve_v1_group_entries_from_source(
-        PhysicalSource::for_test(&source, addresses),
+    let entries = resolve_v1_group_entries(
+        source.physical(widths),
         &table,
-        widths,
         group_leaf_node_k(&superblock),
     )
     .unwrap();
     let target = addresses
-        .relative(PhysicalAddress::new(dataset_address))
+        .to_stored(PhysicalAddress::new(dataset_address))
         .unwrap();
     assert_eq!(
         entries
@@ -301,12 +302,12 @@ fn native_multilevel_group_and_chunk_trees_preserve_values(#[case] backend: Read
     pure.close().unwrap();
 }
 
-fn native_link(addresses: AddressContext, link: LinkRef<'_>) -> (String, NativeLink) {
+fn native_link(addresses: AddressMap, link: LinkRef<'_>) -> (String, NativeLink) {
     (
         String::from(link.name),
         match link.target {
             TargetRef::Hard(object_header_address) => NativeLink::Hard {
-                address: addresses.resolve(object_header_address).unwrap().get(),
+                address: addresses.to_physical(object_header_address).unwrap().get(),
             },
             TargetRef::Soft(value) => NativeLink::Soft {
                 target: String::from(value.path().unwrap()),

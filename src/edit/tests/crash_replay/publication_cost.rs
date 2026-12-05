@@ -9,7 +9,7 @@ use test_util::checksum;
 use test_util::disk_log::DiskOp;
 
 use crate::File;
-use crate::address::AddressContext;
+use crate::address::AddressMap;
 use crate::edit::object_header;
 use crate::source::BytesSource;
 
@@ -57,7 +57,7 @@ impl PublicationCost {
         let mut chunks = object_header::read_oh_chunks(
             &source,
             PhysicalAddress::new(header),
-            AddressContext::from_effective_base(located.superblock.base_address),
+            AddressMap::from_effective_base(located.superblock.base_address),
             located.widths,
         )
         .unwrap();

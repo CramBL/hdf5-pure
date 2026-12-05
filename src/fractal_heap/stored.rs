@@ -5,6 +5,7 @@ use alloc::vec::Vec;
 use hdf5_pure_core::__private::FileRange;
 use hdf5_pure_core::__private::FileRegion;
 use hdf5_pure_core::__private::MetadataBytesExt;
+use hdf5_pure_core::__private::ReadAt;
 use hdf5_pure_core::AddressRange;
 use hdf5_pure_core::MetadataBytes;
 use hdf5_pure_core::PhysicalAddress;
@@ -19,7 +20,6 @@ use crate::address::StoredAddress;
 use crate::convert::Narrow;
 use crate::error::FormatError;
 use crate::source::StoredBytes;
-use crate::source::StoredRead;
 use crate::width::FormatWidths;
 
 use super::FractalHeapHeader;
@@ -29,14 +29,14 @@ use super::HugeObjectReadLimits;
 /// A source for heap metadata and separately allocated huge-object bytes.
 ///
 /// The reader preserves physical ranges, borrows resident bytes, and retains any shared ownership
-/// returned by [`StoredRead::read_metadata`].
+/// returned by [`ReadAt::read_metadata`].
 pub(crate) struct HeapSource<'a> {
     backing: Backing<'a>,
 }
 
 impl<'a> HeapSource<'a> {
     /// Borrows a stored view and preserves its metadata read operations.
-    pub(crate) fn new(source: &'a dyn StoredRead) -> Self {
+    pub(crate) fn new(source: &'a dyn ReadAt<StoredAddress>) -> Self {
         Self {
             backing: Backing::Stored(source),
         }
@@ -62,7 +62,7 @@ impl<'a> HeapSource<'a> {
     ///
     /// Returns [`FormatError::InsufficientRegion`] if a resident region is incomplete,
     /// [`FormatError::AddressBelowBase`] if a source range starts below its metadata origin,
-    /// and errors from [`StoredRead::metadata_origin`] or [`StoredRead::read_metadata`].
+    /// and errors from [`ReadAt::metadata_origin`] or [`ReadAt::read_metadata`].
     /// Returns [`FormatError::ValueTooLargeForPlatform`] if a source read exceeds [`usize::MAX`].
     pub(crate) fn read_range(&self, range: FileRange) -> Result<MetadataBytes<'_>, FormatError> {
         match self.backing {
@@ -102,7 +102,7 @@ impl<'a> HeapSource<'a> {
 
 enum Backing<'a> {
     Resident(StoredBytes<'a>),
-    Stored(&'a dyn StoredRead),
+    Stored(&'a dyn ReadAt<StoredAddress>),
 }
 
 /// Reads a heap header and returns the physical range of its encoded bytes.
@@ -236,7 +236,7 @@ impl<'a, 'h> HeapObjectReader<'a, 'h> {
 mod tests {
     use rstest::rstest;
 
-    use crate::address::AddressContext;
+    use crate::address::AddressMap;
     use crate::address::StoredAddressExt;
     use crate::source::BytesSource;
     #[cfg(feature = "std")]
@@ -245,8 +245,8 @@ mod tests {
     use crate::source::MetadataCachingSource;
     #[cfg(feature = "std")]
     use crate::source::PhysicalBytes;
-    use crate::source::PhysicalSource;
     use crate::source::Source;
+    use crate::source::StoredView;
     use crate::width::LengthWidth;
     use crate::width::OffsetWidth;
 
@@ -280,8 +280,8 @@ mod tests {
                 MetadataCacheConfig::disabled()
             },
         );
-        let addresses = AddressContext::from_effective_base(BaseAddress::new(base));
-        let stored = PhysicalSource::for_test(&cached, addresses).stored();
+        let addresses = AddressMap::from_effective_base(BaseAddress::new(base));
+        let stored = StoredView::for_test(&cached, addresses);
         let source = if resident {
             HeapSource::resident(PhysicalBytes::for_test(&bytes, addresses).stored().unwrap())
         } else {
@@ -308,13 +308,13 @@ mod tests {
             assert_eq!(first.as_ptr(), second.as_ptr());
         }
         if cache {
-            let stats = stored.metadata_cache_stats().unwrap();
+            let stats = cached.metadata_cache_stats().unwrap();
             assert_eq!(
                 (stats.hits(), stats.misses(), stats.entries(), stats.bytes()),
                 if owned { (1, 1, 1, 3) } else { (0, 2, 0, 0) },
             );
         } else {
-            assert_eq!(stored.metadata_cache_stats(), None);
+            assert_eq!(cached.metadata_cache_stats(), None);
         }
         let retained = first.shared();
         drop(first);
@@ -337,11 +337,10 @@ mod tests {
         #[case] error: FormatError,
     ) {
         let source = AllocatingSource { bytes: &[], origin };
-        let stored = PhysicalSource::for_test(
+        let stored = StoredView::for_test(
             &source,
-            AddressContext::from_effective_base(BaseAddress::new(base)),
-        )
-        .stored();
+            AddressMap::from_effective_base(BaseAddress::new(base)),
+        );
         assert_eq!(
             read_header_and_range_from_source(
                 &HeapSource::new(&stored),

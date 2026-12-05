@@ -1,9 +1,10 @@
-//! The superblock search and read over a byte slice or a [`Source`].
+//! The superblock search and read over a byte slice or a [`ReadAt`].
 
 use alloc::format;
 
 use hdf5_pure_core::__private::FileRange;
 use hdf5_pure_core::__private::FileRegion;
+use hdf5_pure_core::__private::ReadAt;
 use hdf5_pure_core::PhysicalAddress;
 use hdf5_pure_format::__private::SuperblockCandidate;
 use hdf5_pure_format::__private::SuperblockCandidateRead;
@@ -12,9 +13,6 @@ use hdf5_pure_format::__private::SuperblockSignature;
 
 use crate::convert::Narrow;
 use crate::error::FormatError;
-use crate::source;
-use crate::source::RangeReader;
-use crate::source::Source;
 use crate::width::FormatWidths;
 
 #[test_util_hdf5::hdf5_1_10_tests]
@@ -50,7 +48,7 @@ pub(crate) struct LocatedSuperblock {
 /// if the checksum of a version 2 or 3 superblock does not match its bytes. Returns the error of a
 /// failed read of `file`.
 pub(crate) fn read(
-    file: &(impl SuperblockSource + ?Sized),
+    file: &(impl ReadAt<PhysicalAddress> + ?Sized),
 ) -> Result<LocatedSuperblock, FormatError> {
     read_with_range(file).map(|(located, _range)| located)
 }
@@ -64,20 +62,23 @@ pub(crate) fn read(
 ///
 /// Returns the search, read, and parsing errors described by [`read`].
 pub(crate) fn read_with_range(
-    file: &(impl SuperblockSource + ?Sized),
+    file: &(impl ReadAt<PhysicalAddress> + ?Sized),
 ) -> Result<(LocatedSuperblock, FileRange), FormatError> {
     let mut candidate = [0; SuperblockLocator::CANDIDATE_LEN];
     let (signature, held) = search(file, &mut candidate)?.ok_or(FormatError::SignatureNotFound)?;
     let candidate_range = signature.parse_range()?;
     if !held.contains(candidate_range) {
-        return Err(source::unexpected_eof(candidate_range, file.extent()));
+        return Err(FormatError::UnexpectedSourceEof {
+            expected: candidate_range.end().get(),
+            available: file.len(),
+        });
     }
     let held_bytes = candidate
         .get(..held.length().to_usize()?)
         .ok_or_else(|| candidate_overrun(held))?;
     let superblock = signature.parse(FileRegion::new(held, held_bytes)?)?;
     let range = superblock.parse_range();
-    let bytes = file.read_range(range)?;
+    let bytes = file.read_metadata(range.start(), range.length().to_usize()?)?;
     let (superblock, widths) = superblock.parse(FileRegion::new(range, &bytes)?)?;
     Ok((
         LocatedSuperblock {
@@ -99,51 +100,10 @@ pub(crate) fn read_with_range(
 ///
 /// Returns the error of a failed read of `file`.
 pub(crate) fn find_signature(
-    file: &(impl SuperblockSource + ?Sized),
+    file: &(impl ReadAt<PhysicalAddress> + ?Sized),
 ) -> Result<Option<PhysicalAddress>, FormatError> {
     let mut candidate = [0; SuperblockLocator::CANDIDATE_LEN];
     Ok(search(file, &mut candidate)?.map(|(signature, _)| signature.address()))
-}
-
-/// The reads the superblock search makes of a file, a byte slice or a [`Source`].
-///
-/// A [`Source`] reads each candidate through [`Source::read_at`] and the superblock through
-/// [`Source::read_metadata_at`], the read a metadata cache can keep.
-pub(crate) trait SuperblockSource: RangeReader {
-    /// Returns the length of the file in bytes.
-    fn extent(&self) -> u64;
-
-    /// Reads `buf.len()` bytes at `offset` into `buf`.
-    ///
-    /// # Errors
-    ///
-    /// Returns [`FormatError::UnexpectedSourceEof`] if the file ends before `offset + buf.len()`, and
-    /// the error of a failed read of a [`Source`].
-    fn read_candidate(&self, offset: u64, buf: &mut [u8]) -> Result<(), FormatError>;
-}
-
-impl SuperblockSource for [u8] {
-    fn extent(&self) -> u64 {
-        self.len().to_u64()
-    }
-
-    fn read_candidate(&self, offset: u64, buf: &mut [u8]) -> Result<(), FormatError> {
-        buf.copy_from_slice(source::bytes_in(
-            self,
-            FileRange::new(PhysicalAddress::new(offset), buf.len().to_u64())?,
-        )?);
-        Ok(())
-    }
-}
-
-impl<S: Source + ?Sized> SuperblockSource for S {
-    fn extent(&self) -> u64 {
-        self.len()
-    }
-
-    fn read_candidate(&self, offset: u64, buf: &mut [u8]) -> Result<(), FormatError> {
-        self.read_at(offset, buf)
-    }
 }
 
 /// Returns the first signature and the part of its candidate's range inside `file`, or `None` if
@@ -151,10 +111,10 @@ impl<S: Source + ?Sized> SuperblockSource for S {
 ///
 /// On return, `candidate` starts with the bytes of that part.
 fn search(
-    file: &(impl SuperblockSource + ?Sized),
+    file: &(impl ReadAt<PhysicalAddress> + ?Sized),
     candidate: &mut [u8; SuperblockLocator::CANDIDATE_LEN],
 ) -> Result<Option<(SuperblockSignature, FileRange)>, FormatError> {
-    let extent = file.extent();
+    let extent = file.len();
     let mut locator = SuperblockLocator::new();
     loop {
         let range = locator.parse_range()?;
@@ -170,7 +130,7 @@ fn search(
         let read = if held.length() == 0 {
             SuperblockCandidateRead::PastExtent
         } else {
-            file.read_candidate(held.start().get(), held_bytes)?;
+            file.read_into(held.start(), held_bytes)?;
             let region = FileRegion::new(held, held_bytes)?;
             if held == range {
                 SuperblockCandidateRead::Bytes(region)
@@ -210,6 +170,7 @@ mod tests {
     use crate::address::BaseAddressExt;
     use crate::source::BytesSource;
     use crate::source::ReadSeekSource;
+    use crate::source::SourceReader;
 
     #[rstest]
     fn every_reader_locates_the_superblock_at_its_candidate(
@@ -363,7 +324,12 @@ mod tests {
         let ((), control) = allocation::measure(
             &format!("superblock_metadata_acquisition_{version:?}"),
             || {
-                let bytes = acquisition.read_range(expected_range).unwrap();
+                let bytes = acquisition
+                    .read_metadata(
+                        expected_range.start(),
+                        expected_range.length().to_usize().unwrap(),
+                    )
+                    .unwrap();
                 assert_eq!(bytes.as_ref(), encoded.as_slice());
             },
         );
@@ -541,18 +507,20 @@ mod tests {
         fn read(self, image: &[u8]) -> Result<LocatedSuperblock, FormatError> {
             match self {
                 Self::Slice => read(image),
-                Self::Bytes => read(&BytesSource::new(image)),
-                Self::ReadSeek => read(&ReadSeekSource::new(std::io::Cursor::new(image)).unwrap()),
+                Self::Bytes => read(&SourceReader::new(&BytesSource::new(image))),
+                Self::ReadSeek => read(&SourceReader::new(
+                    &ReadSeekSource::new(std::io::Cursor::new(image)).unwrap(),
+                )),
             }
         }
 
         fn find_signature(self, image: &[u8]) -> Result<Option<PhysicalAddress>, FormatError> {
             match self {
                 Self::Slice => find_signature(image),
-                Self::Bytes => find_signature(&BytesSource::new(image)),
-                Self::ReadSeek => {
-                    find_signature(&ReadSeekSource::new(std::io::Cursor::new(image)).unwrap())
-                }
+                Self::Bytes => find_signature(&SourceReader::new(&BytesSource::new(image))),
+                Self::ReadSeek => find_signature(&SourceReader::new(
+                    &ReadSeekSource::new(std::io::Cursor::new(image)).unwrap(),
+                )),
             }
         }
     }
@@ -584,12 +552,13 @@ mod tests {
         }
     }
 
-    impl Source for SparseSource {
+    impl ReadAt<PhysicalAddress> for SparseSource {
         fn len(&self) -> u64 {
             self.len
         }
 
-        fn read_at(&self, offset: u64, buf: &mut [u8]) -> Result<(), FormatError> {
+        fn read_into(&self, address: PhysicalAddress, buf: &mut [u8]) -> Result<(), FormatError> {
+            let offset = address.get();
             self.reads.borrow_mut().push((offset, buf.len()));
             if self.fail_at == Some(offset) {
                 return Err(FormatError::Source("candidate read failed".into()));

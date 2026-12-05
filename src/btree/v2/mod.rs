@@ -19,7 +19,9 @@ use alloc::vec::Vec;
 use hdf5_pure_core::__private::ByteLength;
 use hdf5_pure_core::__private::FileRange;
 use hdf5_pure_core::__private::MetadataFrame;
+use hdf5_pure_core::__private::ReadAt;
 use hdf5_pure_core::MetadataBytes;
+use hdf5_pure_core::PhysicalAddress;
 use hdf5_pure_format::__private::BTreeV2CollectionRoot;
 pub use hdf5_pure_format::__private::BTreeV2Header;
 use hdf5_pure_format::__private::BTreeV2Layout;
@@ -29,19 +31,17 @@ pub use hdf5_pure_format::__private::BTreeV2Record;
 use hdf5_pure_format::__private::DecodeFrame;
 #[cfg(test)]
 use hdf5_pure_format::__private::DecodePrefix;
-use hdf5_pure_format::__private::MetadataSource;
 use hdf5_pure_space::__private::Extent;
 
 #[cfg(any(test, doc))]
-use crate::address::AddressContext;
+use crate::address::AddressMap;
+use crate::address::BaseAddress;
+use crate::address::BaseAddressExt;
 use crate::address::StoredAddress;
 use crate::address::StoredAddressExt;
 use crate::convert::Narrow;
 use crate::error::FormatError;
-use crate::source::Source;
 use crate::source::StoredBytes;
-use crate::source::StoredMetadata;
-use crate::source::StoredRead;
 #[cfg(test)]
 use crate::width::LengthWidth;
 use crate::width::{FormatWidths, OffsetWidth};
@@ -55,15 +55,15 @@ mod visit;
 /// With [`Self::new`], the reader delegates metadata reads to the stored view. With
 /// [`Self::resident`], it borrows the resident image and reports EOF bounds in stored coordinates.
 /// The reader preserves the physical ranges of returned [`MetadataBytes`].
-pub(crate) struct BTreeV2Source<'a, R: StoredRead + ?Sized> {
+pub(crate) struct BTreeV2Source<'a, R: ReadAt<StoredAddress> + ?Sized> {
     backing: BTreeV2Backing<'a, R>,
 }
 
-impl<'a, R: StoredRead + ?Sized> BTreeV2Source<'a, R> {
+impl<'a, R: ReadAt<StoredAddress> + ?Sized> BTreeV2Source<'a, R> {
     /// Borrows a stored view and preserves its metadata read operations.
     pub(crate) fn new(source: &'a R) -> Self {
         Self {
-            backing: BTreeV2Backing::Stored(StoredMetadata(source)),
+            backing: BTreeV2Backing::Stored(source),
         }
     }
 }
@@ -77,44 +77,60 @@ impl<'a> BTreeV2Source<'a, StoredBytes<'a>> {
     }
 }
 
-impl<R: StoredRead + ?Sized> MetadataSource for BTreeV2Source<'_, R> {
-    type Bytes<'a>
-        = MetadataBytes<'a>
-    where
-        Self: 'a;
-
-    fn read_metadata(&self, offset: u64, length: usize) -> Result<Self::Bytes<'_>, FormatError> {
-        match &self.backing {
-            BTreeV2Backing::Stored(source) => source.read_metadata(offset, length),
-            BTreeV2Backing::Resident(frame) => Source::read_metadata(frame, offset, length),
-        }
-    }
-
+impl<R: ReadAt<StoredAddress> + ?Sized> ReadAt<StoredAddress> for BTreeV2Source<'_, R> {
     fn len(&self) -> u64 {
         match &self.backing {
             BTreeV2Backing::Stored(source) => source.len(),
-            BTreeV2Backing::Resident(frame) => frame.len(),
+            BTreeV2Backing::Resident(frame) => ReadAt::len(frame),
         }
     }
 
-    fn read_at(&self, offset: u64, buffer: &mut [u8]) -> Result<(), FormatError> {
+    fn read_into(&self, address: StoredAddress, buffer: &mut [u8]) -> Result<(), FormatError> {
         match &self.backing {
-            BTreeV2Backing::Stored(source) => source.read_at(offset, buffer),
-            BTreeV2Backing::Resident(frame) => frame.read_at(offset, buffer),
+            BTreeV2Backing::Stored(source) => source.read_into(address, buffer),
+            BTreeV2Backing::Resident(frame) => {
+                ReadAt::read_into(frame, PhysicalAddress::new(address.get()), buffer)
+            }
         }
     }
 
-    fn read_metadata_at(&self, offset: u64, length: usize) -> Result<Vec<u8>, FormatError> {
+    fn read_metadata_bytes(
+        &self,
+        address: StoredAddress,
+        length: usize,
+    ) -> Result<Vec<u8>, FormatError> {
         match &self.backing {
-            BTreeV2Backing::Stored(source) => source.read_metadata_at(offset, length),
-            BTreeV2Backing::Resident(frame) => frame.read_metadata_at(offset, length),
+            BTreeV2Backing::Stored(source) => source.read_metadata_bytes(address, length),
+            BTreeV2Backing::Resident(frame) => {
+                ReadAt::read_metadata_bytes(frame, PhysicalAddress::new(address.get()), length)
+            }
+        }
+    }
+
+    fn metadata_origin(&self) -> Result<PhysicalAddress, FormatError> {
+        match &self.backing {
+            BTreeV2Backing::Stored(source) => source.metadata_origin(),
+            BTreeV2Backing::Resident(frame) => ReadAt::metadata_origin(frame),
+        }
+    }
+
+    fn read_metadata(
+        &self,
+        address: StoredAddress,
+        length: usize,
+    ) -> Result<MetadataBytes<'_>, FormatError> {
+        match &self.backing {
+            BTreeV2Backing::Stored(source) => source.read_metadata(address, length),
+            BTreeV2Backing::Resident(frame) => {
+                ReadAt::read_metadata(frame, PhysicalAddress::new(address.get()), length)
+            }
         }
     }
 }
 
-enum BTreeV2Backing<'a, R: StoredRead + ?Sized> {
+enum BTreeV2Backing<'a, R: ReadAt<StoredAddress> + ?Sized> {
     Resident(MetadataFrame<'a>),
-    Stored(StoredMetadata<'a, R>),
+    Stored(&'a R),
 }
 
 /// Returns a copy of the matching record along one binary-search path.
@@ -122,21 +138,22 @@ enum BTreeV2Backing<'a, R: StoredRead + ?Sized> {
 /// `compare` orders each borrowed record relative to the sought key. Records must be ordered
 /// consistently with `compare`. An equal record in an internal node is a match. Returns [`None`]
 /// for an empty tree or an absent key. Reads each visited node through
-/// [`StoredRead::read_metadata`].
+/// [`ReadAt::read_metadata`].
 ///
 /// # Errors
 ///
 /// Returns [`FormatError::InvalidBTreeV2Signature`] for a repeated node address, and errors from
 /// address resolution, metadata reads, node parsing, or `compare`.
 pub(crate) fn search_btree_v2(
-    reader: &(impl StoredRead + ?Sized),
+    reader: &(impl ReadAt<StoredAddress> + ?Sized),
     layout: &BTreeV2Layout,
     compare: impl FnMut(&[u8]) -> Result<Ordering, FormatError>,
 ) -> Result<Option<Vec<u8>>, FormatError> {
     search_nodes(
         layout,
         |node| {
-            let start = reader.source_address(node.address())?;
+            let start =
+                BaseAddress::new(reader.metadata_origin()?.get()).resolve(node.address())?;
             let length = node.encoded_len()?;
             FileRange::new(start, length.to_u64())?;
             reader.read_metadata(node.address(), length)
@@ -179,7 +196,7 @@ fn search_nodes<'layout, 'reader>(
 
 /// Returns the header and full node allocations in stored-address order.
 ///
-/// Reads metadata through [`StoredRead::read_metadata`]. The returned addresses are relative to
+/// Reads metadata through [`ReadAt::read_metadata`]. The returned addresses are relative to
 /// the opened image's effective base.
 ///
 /// # Errors
@@ -188,7 +205,7 @@ fn search_nodes<'layout, 'reader>(
 /// [`FormatError::ResourceLimit`] when the traversal work allowance is exceeded, and errors from
 /// metadata reads, checked allocation bounds, and parsing the header or a node.
 pub(crate) fn collect_btree_v2_storage_extents(
-    source: &(impl StoredRead + ?Sized),
+    source: &(impl ReadAt<StoredAddress> + ?Sized),
     header_address: StoredAddress,
     widths: FormatWidths,
 ) -> Result<Vec<Extent>, FormatError> {
@@ -257,7 +274,7 @@ fn storage_header_has_root(
 
 /// Returns a checked extent after proving its complete byte range lies within `source`.
 fn extent_in_source(
-    source: &(impl StoredRead + ?Sized),
+    source: &(impl ReadAt<StoredAddress> + ?Sized),
     address: StoredAddress,
     length: u64,
 ) -> Result<Extent, FormatError> {
@@ -318,7 +335,7 @@ pub(crate) fn collect_btree_v2_records(
 /// node address, [`FormatError::ResourceLimit`] when the traversal work allowance is exceeded,
 /// and errors from metadata reads or B-tree parsing.
 pub(crate) fn collect_btree_v2_records_from_source(
-    source: &BTreeV2Source<'_, impl StoredRead + ?Sized>,
+    source: &BTreeV2Source<'_, impl ReadAt<StoredAddress> + ?Sized>,
     header: &BTreeV2Header,
     offset_width: OffsetWidth,
 ) -> Result<Vec<BTreeV2Record>, FormatError> {
@@ -336,7 +353,7 @@ pub(crate) fn collect_btree_v2_records_from_source(
                     .unwrap_or(0),
             )
             .to_usize()?;
-        source.read_metadata(address.get(), node_len)
+        source.read_metadata(address, node_len)
     })
 }
 
@@ -370,14 +387,15 @@ mod tests {
     use test_util::widths::Widths;
 
     use super::*;
-    use crate::address::OpenedImageContext;
+    use crate::address::ImageBounds;
     use crate::address::StoredAddressExt;
     use crate::address::{BaseAddress, BaseAddressExt};
     use crate::source::BytesSource;
     use crate::source::PhysicalBytes;
-    use crate::source::PhysicalSource;
     #[cfg(feature = "std")]
     use crate::source::ReadSeekSource;
+    use crate::source::Source;
+    use crate::source::StoredView;
 
     #[rstest::rstest]
     #[case::root(7, Some(7), 1)]
@@ -400,10 +418,10 @@ mod tests {
             reads: core::cell::Cell::new(0),
             read_bytes: Cell::new(0),
         };
-        let addresses = AddressContext::from_effective_base(BaseAddress::ZERO);
+        let addresses = AddressMap::from_effective_base(BaseAddress::ZERO);
         assert_eq!(
             search_btree_v2(
-                &PhysicalSource::for_test(&source, addresses).stored(),
+                &StoredView::for_test(&source, addresses),
                 &layout,
                 |record| Ok(record[0].cmp(&wanted))
             )
@@ -438,11 +456,7 @@ mod tests {
         };
         assert_eq!(
             search_btree_v2(
-                &PhysicalSource::for_test(
-                    &source,
-                    AddressContext::from_effective_base(BaseAddress::ZERO)
-                )
-                .stored(),
+                &StoredView::for_test(&source, AddressMap::from_effective_base(BaseAddress::ZERO)),
                 &layout,
                 |_| { panic!("an empty tree has no record to compare") }
             )
@@ -489,7 +503,7 @@ mod tests {
         let result = search_btree_v2(
             &PhysicalBytes::for_test(
                 bytes.as_slice(),
-                AddressContext::from_effective_base(BaseAddress::ZERO),
+                AddressMap::from_effective_base(BaseAddress::ZERO),
             )
             .stored()
             .unwrap(),
@@ -548,13 +562,13 @@ mod tests {
         let mut bytes = vec![0; base];
         bytes.extend_from_slice(&image.header);
         bytes.extend_from_slice(&image.nodes);
-        let addresses = AddressContext::from_effective_base(BaseAddress::new(base.to_u64()));
+        let addresses = AddressMap::from_effective_base(BaseAddress::new(base.to_u64()));
         let source = CountingSource {
             bytes: &bytes,
             reads: Cell::new(0),
             read_bytes: Cell::new(0),
         };
-        let stored = PhysicalSource::for_test(&source, addresses).stored();
+        let stored = StoredView::for_test(&source, addresses);
         let resident = PhysicalBytes::for_test(&bytes, addresses).stored().unwrap();
         let header = BTreeV2Header::decode_prefix(resident.metadata_frame().bytes(), FORMAT_WIDTHS)
             .unwrap()
@@ -786,10 +800,10 @@ mod tests {
         let source = FailingMetadataSource {
             reads: Cell::new(0),
         };
-        let addresses = AddressContext::from_effective_base(BaseAddress::new(base));
+        let addresses = AddressMap::from_effective_base(BaseAddress::new(base));
         assert_eq!(
             search_btree_v2(
-                &PhysicalSource::for_test(&source, addresses).stored(),
+                &StoredView::for_test(&source, addresses),
                 &layout,
                 |_| panic!("the metadata read fails before comparing records"),
             )
@@ -830,10 +844,10 @@ mod tests {
             BytesSource::new(&tree.file),
             MetadataCacheConfig::default(),
         );
-        let addresses = AddressContext::from_effective_base(BaseAddress::ZERO);
+        let addresses = AddressMap::from_effective_base(BaseAddress::ZERO);
         assert_eq!(
             search_btree_v2(
-                &PhysicalSource::for_test(&source, addresses).stored(),
+                &StoredView::for_test(&source, addresses),
                 &layout,
                 |record| {
                     assert_eq!(
@@ -847,11 +861,9 @@ mod tests {
             Some(rec(0))
         );
         assert_eq!(
-            search_btree_v2(
-                &PhysicalSource::for_test(&source, addresses).stored(),
-                &layout,
-                |_| { Err(FormatError::InvalidLinkType(99)) }
-            )
+            search_btree_v2(&StoredView::for_test(&source, addresses), &layout, |_| {
+                Err(FormatError::InvalidLinkType(99))
+            })
             .unwrap_err(),
             FormatError::InvalidLinkType(99)
         );
@@ -875,22 +887,22 @@ mod tests {
         let header_len = btree_v2::Header::new(BTREE_V2_LINK_NAME, 11, 0, 0)
             .build(WIDTHS)
             .len();
-        let addresses = OpenedImageContext::reconcile(
+        let addresses = ImageBounds::reconcile(
             BaseAddress::new(encoded_base),
             encoded_base + tree.file.len().to_u64(),
             signature,
         )
         .unwrap()
-        .addresses();
+        .address_map();
         let mut bytes = vec![0; signature.to_usize().unwrap()];
         bytes.extend_from_slice(&tree.file);
         let source = OriginSource {
             bytes: &bytes,
             origin: 37,
         };
-        let source_view = PhysicalSource::for_test(&source, addresses).stored();
+        let source_view = StoredView::for_test(&source, addresses);
         let resident_view = PhysicalBytes::for_test(&bytes, addresses).stored().unwrap();
-        let reader: &dyn StoredRead = if resident {
+        let reader: &dyn ReadAt<StoredAddress> = if resident {
             &resident_view
         } else {
             &source_view
@@ -931,11 +943,15 @@ mod tests {
         let origin = signature + if resident { 0 } else { 37 };
         assert_eq!(reader.metadata_origin().unwrap().get(), origin);
         let adapter = BTreeV2Source::new(reader);
-        let metadata = adapter.read_metadata(0, header_len).unwrap();
+        let metadata = adapter
+            .read_metadata(StoredAddress::ZERO, header_len)
+            .unwrap();
         assert_eq!(metadata.offset(), origin);
         assert_eq!(metadata.as_ref(), &tree.file[..header_len]);
         let resident = BTreeV2Source::resident(resident_view);
-        let metadata = resident.read_metadata(0, header_len).unwrap();
+        let metadata = resident
+            .read_metadata(StoredAddress::ZERO, header_len)
+            .unwrap();
         assert_eq!(metadata.offset(), signature);
         assert_eq!(metadata.as_ref(), &tree.file[..header_len]);
         assert_eq!(
@@ -973,7 +989,7 @@ mod tests {
             .unwrap()
             .into_value();
         let layout = BTreeV2Layout::new(&header, OffsetWidth::Eight).unwrap();
-        let addresses = AddressContext::from_effective_base(BaseAddress::ZERO);
+        let addresses = AddressMap::from_effective_base(BaseAddress::ZERO);
         assert_eq!(
             search_btree_v2(
                 &PhysicalBytes::for_test(tree.file.as_slice(), addresses)
@@ -1007,7 +1023,7 @@ mod tests {
         let layout = BTreeV2Layout::new(&header, OffsetWidth::Eight).unwrap();
         let expected = tree.nodes[14] + layout.root().unwrap().encoded_len().unwrap() as u64;
         let bytes = &tree.file[..usize::try_from(expected - 1).unwrap()];
-        let addresses = AddressContext::from_effective_base(BaseAddress::ZERO);
+        let addresses = AddressMap::from_effective_base(BaseAddress::ZERO);
         assert_eq!(
             search_btree_v2(
                 &PhysicalBytes::for_test(bytes, addresses).stored().unwrap(),
@@ -1022,7 +1038,7 @@ mod tests {
         );
         assert_eq!(
             search_btree_v2(
-                &PhysicalSource::for_test(&BytesSource::new(bytes), addresses).stored(),
+                &StoredView::for_test(&BytesSource::new(bytes), addresses),
                 &layout,
                 |_| Ok(Ordering::Equal)
             )
@@ -1046,7 +1062,7 @@ mod tests {
             .unwrap()
             .into_value();
         let layout = BTreeV2Layout::new(&header, OffsetWidth::Eight).unwrap();
-        let addresses = AddressContext::from_effective_base(BaseAddress::ZERO);
+        let addresses = AddressMap::from_effective_base(BaseAddress::ZERO);
         assert_eq!(
             search_btree_v2(
                 &PhysicalBytes::for_test(tree.file.as_slice(), addresses)
@@ -1223,8 +1239,8 @@ mod tests {
         {
             let source = BytesSource::new(&tree.file);
             let header = BTreeV2Header::parse_from_source(
-                &StoredMetadata(&crate::source::zero_base_source(&source)),
-                0,
+                &crate::source::zero_base_source(&source),
+                StoredAddress::ZERO,
                 FORMAT_WIDTHS,
             )
             .unwrap();
@@ -2075,8 +2091,8 @@ mod tests {
 
         let mem = BytesSource::new(&file_data);
         let hdr_mem = BTreeV2Header::parse_from_source(
-            &StoredMetadata(&crate::source::zero_base_source(&mem)),
-            0,
+            &crate::source::zero_base_source(&mem),
+            StoredAddress::ZERO,
             FORMAT_WIDTHS,
         )
         .unwrap();
@@ -2093,8 +2109,8 @@ mod tests {
 
         let seek = ReadSeekSource::new(Cursor::new(file_data)).unwrap();
         let hdr_seek = BTreeV2Header::parse_from_source(
-            &StoredMetadata(&crate::source::zero_base_source(&seek)),
-            0,
+            &crate::source::zero_base_source(&seek),
+            StoredAddress::ZERO,
             FORMAT_WIDTHS,
         )
         .unwrap();

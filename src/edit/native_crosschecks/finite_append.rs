@@ -25,7 +25,7 @@ use crate::MemoryStrategy;
 use crate::PhysicalAddress;
 use crate::SyncPolicy;
 use crate::UserblockSize;
-use crate::address::AddressContext;
+use crate::address::AddressMap;
 use crate::data_layout::ChunkIndexLayout;
 use crate::data_layout::DataLayout;
 use crate::edit::WriteEngine;
@@ -271,7 +271,7 @@ fn assert_index(path: &Path, index: FiniteChunkIndex, allocated: bool) {
     let address = dataset.header_address().unwrap();
     let bytes = fs::read(path).unwrap();
     let source = BytesSource::new(&bytes);
-    let addresses = AddressContext::from_effective_base(file.superblock().base_address);
+    let addresses = AddressMap::from_effective_base(file.superblock().base_address);
     let widths = FormatWidths {
         offsets: file.superblock().offset_size,
         lengths: file.superblock().length_size,

@@ -321,13 +321,14 @@ impl OriginalEdits {
     ) -> Self {
         let counts =
             counts.unwrap_or_else(|| Self::count_inputs(engine, phase, &tree.groups, staged));
-        let source = ObjectId::resolve(engine.addresses(), engine.superblock().root_group_address)
-            .map_err(Error::from)
-            .and_then(|root| {
-                phase
-                    .reconstruction_source(engine, root)
-                    .map_err(Error::from)
-            });
+        let source =
+            ObjectId::resolve(engine.address_map(), engine.superblock().root_group_address)
+                .map_err(Error::from)
+                .and_then(|root| {
+                    phase
+                        .reconstruction_source(engine, root)
+                        .map_err(Error::from)
+                });
         let domain = source
             .as_ref()
             .ok()

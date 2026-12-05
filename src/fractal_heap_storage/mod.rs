@@ -1,6 +1,6 @@
 //! Proves the complete set of file allocations owned by supported fractal heaps.
 //!
-//! The walker reads metadata through [`StoredRead`] and parses managed blocks through the
+//! The walker reads metadata through [`ReadAt`] and parses managed blocks through the
 //! validated [`FractalHeapBlockLayout`]. Checksummed direct blocks require complete checksum
 //! validation before the walker records their ownership.
 //! For huge objects, the walker reads the tracker metadata and accounts for encoded payload
@@ -13,6 +13,7 @@ use alloc::vec::Vec;
 use hdf5_pure_core::__private::ByteLength;
 use hdf5_pure_core::__private::DecodedStoredAddress;
 use hdf5_pure_core::__private::MetadataBytesExt;
+use hdf5_pure_core::__private::ReadAt;
 #[cfg(test)]
 use hdf5_pure_format::__private::BTREE_V2_HUGE_OBJECT;
 #[cfg(test)]
@@ -40,7 +41,7 @@ use hdf5_pure_space::__private::AllocationClass;
 use hdf5_pure_space::__private::Extent;
 
 #[cfg(test)]
-use crate::address::AddressContext;
+use crate::address::AddressMap;
 use crate::address::BaseAddress;
 use crate::address::BaseAddressExt;
 use crate::address::StoredAddress;
@@ -53,12 +54,11 @@ use crate::fractal_heap;
 use crate::fractal_heap::HeapSource;
 #[cfg(test)]
 use crate::source::BytesSource;
-#[cfg(test)]
-use crate::source::PhysicalSource;
 #[cfg(any(test, doc))]
 use crate::source::Source;
-use crate::source::StoredMetadata;
-use crate::source::StoredRead;
+#[cfg(test)]
+#[cfg(test)]
+use crate::source::StoredView;
 #[cfg(test)]
 use crate::width::{LengthWidth, OffsetWidth};
 
@@ -181,7 +181,7 @@ impl FractalHeapAllocation {
 
 /// Returns the complete allocation set for the heap at `heap_header_address`.
 ///
-/// The walker resolves stored addresses against [`StoredRead::metadata_origin`] for parsing.
+/// The walker resolves stored addresses against [`ReadAt::metadata_origin`] for parsing.
 /// It preserves metadata borrowing, shared ownership, and physical ranges. Owned extents use
 /// stored coordinates. The walker bounds every allocation and parses managed blocks through
 /// [`FractalHeapBlockLayout`]. Checksummed direct blocks are read and validated in full,
@@ -206,7 +206,7 @@ impl FractalHeapAllocation {
 /// allocations, invalid checksums, filtered blocks that do not decode, and unsupported serialized
 /// manager section classes.
 pub(crate) fn collect_fractal_heap_storage_from_source(
-    source: &dyn StoredRead,
+    source: &dyn ReadAt<StoredAddress>,
     heap_header_address: StoredAddress,
     widths: FormatWidths,
 ) -> Result<FractalHeapStorage, FractalHeapStorageError> {
@@ -247,18 +247,17 @@ fn collect_fractal_heap_storage(
     heap_header_address: StoredAddress,
 ) -> Result<FractalHeapStorage, FractalHeapStorageError> {
     collect_fractal_heap_storage_from_source(
-        &PhysicalSource::for_test(
+        &StoredView::for_test(
             &BytesSource::new(file_data),
-            AddressContext::from_effective_base(BaseAddress::ZERO),
-        )
-        .stored(),
+            AddressMap::from_effective_base(BaseAddress::ZERO),
+        ),
         heap_header_address,
         FORMAT_WIDTHS,
     )
 }
 
 struct ManagedStorageWalk<'a, 'e> {
-    source: &'a dyn StoredRead,
+    source: &'a dyn ReadAt<StoredAddress>,
     header: &'a FractalHeapHeader,
     blocks: &'a FractalHeapBlockLayout,
     visited: BTreeSet<StoredAddress>,
@@ -268,7 +267,7 @@ struct ManagedStorageWalk<'a, 'e> {
 
 impl<'a, 'e> ManagedStorageWalk<'a, 'e> {
     fn new(
-        source: &'a dyn StoredRead,
+        source: &'a dyn ReadAt<StoredAddress>,
         header: &'a FractalHeapHeader,
         blocks: &'a FractalHeapBlockLayout,
         allocations: &'e mut Vec<(Extent, FractalHeapAllocation)>,
@@ -423,7 +422,7 @@ impl<'a, 'e> ManagedStorageWalk<'a, 'e> {
 /// with nonzero size or space totals. Returns [`FractalHeapStorageError::Format`] for parser,
 /// source, or range failures, including unsupported serialized section classes.
 fn collect_managed_fsm_storage(
-    source: &dyn StoredRead,
+    source: &dyn ReadAt<StoredAddress>,
     heap: &FractalHeapHeader,
     widths: FormatWidths,
     allocations: &mut Vec<(Extent, FractalHeapAllocation)>,
@@ -468,7 +467,7 @@ fn collect_managed_fsm_storage(
 /// disagree, numeric keys repeat, or the tracker encoding differs from the heap's parameters.
 /// Returns [`FractalHeapStorageError::Format`] for parser, source, or extent errors.
 fn collect_huge_storage(
-    source: &dyn StoredRead,
+    source: &dyn ReadAt<StoredAddress>,
     heap: &FractalHeapHeader,
     widths: FormatWidths,
     allocations: &mut Vec<(Extent, FractalHeapAllocation)>,
@@ -480,8 +479,7 @@ fn collect_huge_storage(
         }
         return Ok(());
     }
-    let header =
-        BTreeV2Header::parse_from_source(&StoredMetadata(source), tree_address.get(), widths)?;
+    let header = BTreeV2Header::parse_from_source(source, tree_address, widths)?;
     let decoder = HugeObjectRecordContext::new(heap, widths)?
         .resolve(&header)
         .map_err(|_error| FractalHeapStorageError::InvalidStorage)?;
@@ -512,7 +510,7 @@ fn collect_huge_storage(
 
 /// Accumulates huge-object allocations, numeric keys, and decoded-size totals.
 struct HugeStorageWalk<'a, 'e> {
-    source: &'a dyn StoredRead,
+    source: &'a dyn ReadAt<StoredAddress>,
     decoder: HugeObjectRecordDecoder,
     allocations: &'e mut Vec<(Extent, FractalHeapAllocation)>,
     keys: BTreeSet<u64>,
@@ -643,9 +641,9 @@ impl HugeStorageWalk<'_, '_> {
 ///
 /// Returns [`FractalHeapStorageError::Format`] with [`FormatError::OffsetOverflow`] if `length`
 /// is zero or the end exceeds [`u64::MAX`], or [`FormatError::UnexpectedSourceEof`] if the
-/// allocation exceeds [`StoredRead::len`]. Both errors report stored coordinates.
+/// allocation exceeds [`ReadAt::len`]. Both errors report stored coordinates.
 fn extent_in_source(
-    source: &dyn StoredRead,
+    source: &dyn ReadAt<StoredAddress>,
     address: StoredAddress,
     length: u64,
 ) -> Result<Extent, FractalHeapStorageError> {
@@ -686,7 +684,7 @@ mod tests {
     use test_util_hdf5::heap_allocations::{AllocationKind, Heap};
 
     use crate::access_mode::AccessMode;
-    use crate::address::OpenedImageContext;
+    use crate::address::ImageBounds;
     use crate::fractal_heap::HeapObjectReader;
     #[cfg(feature = "std")]
     use crate::source::MetadataCacheConfig;
@@ -852,11 +850,7 @@ mod tests {
             reads: RefCell::new(Vec::new()),
         };
         let result = collect_fractal_heap_storage_from_source(
-            &PhysicalSource::for_test(
-                &source,
-                AddressContext::from_effective_base(BaseAddress::ZERO),
-            )
-            .stored(),
+            &StoredView::for_test(&source, AddressMap::from_effective_base(BaseAddress::ZERO)),
             StoredAddress::new(STORAGE_HEAP_AT),
             FORMAT_WIDTHS,
         );
@@ -904,11 +898,7 @@ mod tests {
             reads: RefCell::new(Vec::new()),
         };
         let storage = collect_fractal_heap_storage_from_source(
-            &PhysicalSource::for_test(
-                &source,
-                AddressContext::from_effective_base(BaseAddress::ZERO),
-            )
-            .stored(),
+            &StoredView::for_test(&source, AddressMap::from_effective_base(BaseAddress::ZERO)),
             StoredAddress::new(STORAGE_HEAP_AT),
             FORMAT_WIDTHS,
         )
@@ -1064,11 +1054,10 @@ mod tests {
         };
         let retained = {
             let cached = MetadataCachingSource::new(&source, MetadataCacheConfig::new(8192));
-            let stored = PhysicalSource::for_test(
+            let stored = StoredView::for_test(
                 &cached,
-                AddressContext::from_effective_base(BaseAddress::new(base)),
-            )
-            .stored();
+                AddressMap::from_effective_base(BaseAddress::new(base)),
+            );
             let first = collect_fractal_heap_storage_from_source(
                 &stored,
                 StoredAddress::new(STORAGE_HEAP_AT),
@@ -1163,11 +1152,10 @@ mod tests {
             owned: false,
             reads: RefCell::new(Vec::new()),
         };
-        let stored = PhysicalSource::for_test(
+        let stored = StoredView::for_test(
             &source,
-            AddressContext::from_effective_base(BaseAddress::new(base)),
-        )
-        .stored();
+            AddressMap::from_effective_base(BaseAddress::new(base)),
+        );
         let error = collect_fractal_heap_storage_from_source(
             &stored,
             StoredAddress::new(STORAGE_HEAP_AT),
@@ -1244,13 +1232,13 @@ mod tests {
             LengthWidth::Eight,
         );
         let parsed = ids.parse(&id).unwrap();
-        let addresses = OpenedImageContext::reconcile(
+        let addresses = ImageBounds::reconcile(
             BaseAddress::new(512),
             image.len() as u64 + 512,
             effective_base as u64,
         )
         .unwrap()
-        .addresses();
+        .address_map();
         let mut physical = vec![0xFF; effective_base];
         physical.extend_from_slice(&image);
         let buffered = HeapObjectReader::new(
@@ -1267,7 +1255,7 @@ mod tests {
         .read(parsed)
         .unwrap();
         let source = BytesSource::new(&physical);
-        let stored = PhysicalSource::for_test(&source, addresses).stored();
+        let stored = StoredView::for_test(&source, addresses);
         let streamed = HeapObjectReader::new(
             HeapSource::new(&stored),
             &header,
@@ -1383,11 +1371,10 @@ mod tests {
 
         let buffered = collect_storage(&file).unwrap();
         let streamed = collect_fractal_heap_storage_from_source(
-            &PhysicalSource::for_test(
+            &StoredView::for_test(
                 &BytesSource::new(&file),
-                AddressContext::from_effective_base(BaseAddress::ZERO),
-            )
-            .stored(),
+                AddressMap::from_effective_base(BaseAddress::ZERO),
+            ),
             StoredAddress::new(STORAGE_HEAP_AT),
             FORMAT_WIDTHS,
         )
@@ -1689,11 +1676,7 @@ mod tests {
         };
 
         let storage = collect_fractal_heap_storage_from_source(
-            &PhysicalSource::for_test(
-                &source,
-                AddressContext::from_effective_base(BaseAddress::ZERO),
-            )
-            .stored(),
+            &StoredView::for_test(&source, AddressMap::from_effective_base(BaseAddress::ZERO)),
             StoredAddress::new(STORAGE_HEAP_AT),
             FORMAT_WIDTHS,
         )
@@ -1867,9 +1850,9 @@ mod tests {
             owned: false,
             reads: RefCell::new(Vec::new()),
         };
-        let addresses = AddressContext::from_effective_base(BaseAddress::new(base.to_u64()));
+        let addresses = AddressMap::from_effective_base(BaseAddress::new(base.to_u64()));
         let storage = collect_fractal_heap_storage_from_source(
-            &PhysicalSource::for_test(&source, addresses).stored(),
+            &StoredView::for_test(&source, addresses),
             StoredAddress::new(STORAGE_HEAP_AT),
             FORMAT_WIDTHS,
         )
@@ -2611,8 +2594,8 @@ mod tests {
         physical.extend_from_slice(&file);
         let inner = BytesSource::new(&physical);
         let addresses =
-            AddressContext::from_effective_base(BaseAddress::new(u64::try_from(base).unwrap()));
-        let source = PhysicalSource::for_test(&inner, addresses).stored();
+            AddressMap::from_effective_base(BaseAddress::new(u64::try_from(base).unwrap()));
+        let source = StoredView::for_test(&inner, addresses);
         let result = collect_fractal_heap_storage_from_source(
             &source,
             StoredAddress::new(STORAGE_HEAP_AT),
@@ -2658,11 +2641,7 @@ mod tests {
             reads: RefCell::new(Vec::new()),
         };
         let storage = collect_fractal_heap_storage_from_source(
-            &PhysicalSource::for_test(
-                &source,
-                AddressContext::from_effective_base(BaseAddress::ZERO),
-            )
-            .stored(),
+            &StoredView::for_test(&source, AddressMap::from_effective_base(BaseAddress::ZERO)),
             StoredAddress::new(STORAGE_HEAP_AT),
             FORMAT_WIDTHS,
         )

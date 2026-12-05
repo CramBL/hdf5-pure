@@ -53,7 +53,7 @@ use crate::UserblockSize;
 #[cfg(test)]
 use crate::VariableLengthType;
 #[cfg(test)]
-use crate::address::AddressContext;
+use crate::address::AddressMap;
 use crate::address::BaseAddressExt;
 use crate::address::StoredAddressExt;
 use crate::address::{BaseAddress, StoredAddress};

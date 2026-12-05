@@ -1,4 +1,5 @@
-use core::ops::Deref;
+use hdf5_pure_core::__private::{Address, ReadAt};
+use hdf5_pure_core::MetadataBytes;
 
 use super::header::{self, BTreeV1NodeHeader, BTreeV1NodeType};
 use crate::address::{StoredAddress, StoredAddressExt};
@@ -6,29 +7,28 @@ use crate::bytes;
 use crate::codec::{self, DecodeFrame, DecodePrefix, Parsed, Sealed};
 use crate::convert::Narrow;
 use crate::error::FormatError;
-use crate::metadata_source::MetadataSource;
 use crate::width::OffsetWidth;
 
-/// The checked layout and body of a version 1 B-tree chunk node read from a [`MetadataSource`].
+/// The checked layout and body of a version 1 B-tree chunk node read from a [`ReadAt`] reader.
 ///
 /// Retains the source's byte owner, which may borrow resident bytes or share an immutable
 /// allocation. The body begins after the sibling addresses and includes the entries in use and
 /// the key after the last child.
 /// [`node`](Self::node) returns a [`BTreeV1ChunkNode`] that borrows these bytes.
 #[derive(Clone, Debug)]
-pub struct BTreeV1ChunkNodeBytes<B> {
+pub struct BTreeV1ChunkNodeBytes<'a> {
     layout: ChunkNodeLayout,
-    body: B,
+    body: MetadataBytes<'a>,
 }
 
-impl<B: Deref<Target = [u8]>> BTreeV1ChunkNodeBytes<B> {
+impl<'a> BTreeV1ChunkNodeBytes<'a> {
     /// Reads the chunk node at `address` in `source`.
     ///
     /// Checks the key and entry sizes for `ndims` and `offset_width` with
     /// [`BTreeV1ChunkNodeContext::new`], reads the complete header including both sibling
     /// addresses before checking the signature and node type, and then reads through the key
     /// after the last child and retains the body bytes returned by
-    /// [`MetadataSource::read_metadata`].
+    /// [`ReadAt::read_metadata`].
     ///
     /// `ndims` is the dataset rank plus one, including the offset within the datatype.
     ///
@@ -41,9 +41,9 @@ impl<B: Deref<Target = [u8]>> BTreeV1ChunkNodeBytes<B> {
     /// bytes than the header length. Returns the header and length errors of
     /// [`BTreeV1ChunkNode::parse_at`], and [`FormatError::OffsetOverflow`] if the
     /// body address exceeds [`u64::MAX`].
-    pub fn read_from_source<'a>(
-        source: &'a (impl MetadataSource<Bytes<'a> = B> + ?Sized),
-        address: u64,
+    pub fn read_from_source<A: Address>(
+        source: &'a (impl ReadAt<A> + ?Sized),
+        address: A,
         offset_width: OffsetWidth,
         ndims: usize,
     ) -> Result<Self, FormatError> {
@@ -52,13 +52,7 @@ impl<B: Deref<Target = [u8]>> BTreeV1ChunkNodeBytes<B> {
         let header_bytes = source.read_metadata(address, header_len)?;
         let header = BTreeV1NodeHeader::decode_frame(&header_bytes, offset_width)?;
         let layout = ChunkNodeLayout::from_header(header, context)?;
-        let body_address =
-            address
-                .checked_add(header_len.to_u64())
-                .ok_or(FormatError::OffsetOverflow {
-                    offset: address,
-                    length: header_len.to_u64(),
-                })?;
+        let body_address = address.checked_add(header_len.to_u64())?;
         let body = source.read_metadata(body_address, layout.body_len())?;
         if body.len() < layout.body_len() {
             return Err(FormatError::UnexpectedEof {

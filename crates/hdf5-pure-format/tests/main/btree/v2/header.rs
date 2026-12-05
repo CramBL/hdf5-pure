@@ -1,9 +1,11 @@
 use std::cell::RefCell;
 
+use hdf5_pure_core::__private::ReadAt;
 use hdf5_pure_core::__private::StoredAddressExt;
 use hdf5_pure_core::{FormatError, LengthWidth, OffsetWidth, StoredAddress};
+use hdf5_pure_core::{MetadataBytes, PhysicalAddress};
 use hdf5_pure_format::__private::{
-    self as format, BTreeV2Header, DecodeFrame, DecodePrefix, FormatWidths, MetadataSource,
+    self as format, BTreeV2Header, DecodeFrame, DecodePrefix, FormatWidths,
 };
 use rstest::rstest;
 use test_util::btree::v2 as btree_v2;
@@ -91,7 +93,8 @@ fn reads_only_the_header_from_the_source() {
     file.extend_from_slice(&[0xA5; 64]);
     let source = RecordingSource::new(&file);
     let address = u64::try_from(PREFIX_LEN).unwrap();
-    let header = BTreeV2Header::parse_from_source(&source, address, widths()).unwrap();
+    let header =
+        BTreeV2Header::parse_from_source(&source, PhysicalAddress::new(address), widths()).unwrap();
     assert_eq!(header, expected_header());
     assert_eq!(*source.requests.borrow(), [(address, HEADER_LEN)]);
 }
@@ -102,7 +105,8 @@ fn rejects_an_overflowing_source_extent_before_reading() {
     let length = u64::try_from(HEADER_LEN).unwrap();
     let address = u64::MAX - length + 1;
     assert_eq!(
-        BTreeV2Header::parse_from_source(&source, address, widths()).unwrap_err(),
+        BTreeV2Header::parse_from_source(&source, PhysicalAddress::new(address), widths())
+            .unwrap_err(),
         FormatError::OffsetOverflow {
             offset: address,
             length,
@@ -260,9 +264,11 @@ impl Parser {
     fn parse(self, file: &[u8], offset: usize) -> Result<BTreeV2Header, FormatError> {
         match self {
             Self::Buffered => BTreeV2Header::parse_at(file, offset, widths()),
-            Self::Source => {
-                BTreeV2Header::parse_from_source(file, u64::try_from(offset).unwrap(), widths())
-            }
+            Self::Source => BTreeV2Header::parse_from_source(
+                file,
+                PhysicalAddress::new(u64::try_from(offset).unwrap()),
+                widths(),
+            ),
         }
     }
 }
@@ -281,29 +287,32 @@ impl<'a> RecordingSource<'a> {
     }
 }
 
-impl MetadataSource for RecordingSource<'_> {
-    type Bytes<'a>
-        = &'a [u8]
-    where
-        Self: 'a;
-
-    fn read_metadata(&self, offset: u64, len: usize) -> Result<Self::Bytes<'_>, FormatError> {
-        self.requests.borrow_mut().push((offset, len));
-        self.bytes.read_metadata(offset, len)
-    }
-
+impl ReadAt<PhysicalAddress> for RecordingSource<'_> {
     fn len(&self) -> u64 {
-        MetadataSource::len(self.bytes)
+        ReadAt::len(self.bytes)
     }
 
-    fn read_at(&self, _offset: u64, _buf: &mut [u8]) -> Result<(), FormatError> {
+    fn read_into(&self, _address: PhysicalAddress, _buf: &mut [u8]) -> Result<(), FormatError> {
         Err(FormatError::Source(
             "unexpected read into a caller buffer".into(),
         ))
     }
 
-    fn read_metadata_at(&self, _offset: u64, _len: usize) -> Result<Vec<u8>, FormatError> {
+    fn read_metadata_bytes(
+        &self,
+        _address: PhysicalAddress,
+        _len: usize,
+    ) -> Result<Vec<u8>, FormatError> {
         Err(FormatError::Source("unexpected vector read".into()))
+    }
+
+    fn read_metadata(
+        &self,
+        address: PhysicalAddress,
+        len: usize,
+    ) -> Result<MetadataBytes<'_>, FormatError> {
+        self.requests.borrow_mut().push((address.get(), len));
+        self.bytes.read_metadata(address, len)
     }
 }
 

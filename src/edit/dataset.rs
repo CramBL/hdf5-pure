@@ -10,6 +10,7 @@ use core::ops::Range;
 use hdf5_pure_core::__private::ByteLength;
 use hdf5_pure_core::__private::FileRange;
 use hdf5_pure_core::__private::NonZeroByteLength;
+use hdf5_pure_core::__private::ReadAt;
 use hdf5_pure_core::AddressRange;
 use hdf5_pure_format::__private::ChunkRecord;
 use hdf5_pure_format::__private::ChunkedGeometry;
@@ -71,7 +72,7 @@ use crate::prepared_chunk::ChunkEncoding;
 use crate::prepared_chunk::PreparedChunk;
 use crate::reader::OpenedSource;
 use crate::shared_message::DatatypeLocation;
-use crate::source::{OriginalSource, PhysicalSource, Source, StoredRead};
+use crate::source::{OriginalSource, PhysicalView, Source};
 use crate::type_builders::{self, DatasetBuilder, VlStringStaging};
 use crate::width::FormatWidths;
 
@@ -212,7 +213,7 @@ impl WriteEngine {
     /// Returns [`Error::Format`] if chunk encoding, dataset-header encoding, or allocation geometry
     /// is invalid. Returns [`Error::Io`] if writing the dataset or allocation padding fails.
     pub(super) fn write_dataset(&mut self, fd: &mut FlatDataset) -> Result<ObjectId, Error> {
-        let base = self.context.addresses();
+        let base = self.context.address_map();
         let oh = if fd.chunk_options.is_chunked() || fd.maxshape.is_some() {
             self.build_chunked_dataset(fd)?
         } else {
@@ -230,7 +231,7 @@ impl WriteEngine {
             let data_addr = if fd.storage.raw().is_empty() {
                 StoredAddress::new(UNDEF)
             } else {
-                base.relative(PhysicalAddress::new(
+                base.to_stored(PhysicalAddress::new(
                     self.alloc_or_append_typed(fd.storage.raw(), AllocationClass::Raw)?,
                 ))?
             };
@@ -270,7 +271,7 @@ impl WriteEngine {
         source: OverwriteId,
     ) -> Result<WritePlan, Error> {
         let src = &self.image();
-        let base = self.context.addresses();
+        let base = self.context.address_map();
         let widths = self.context.widths();
         let region = Self::gather_oh_messages(src, addr.header_address(), base, widths)?;
 
@@ -372,7 +373,7 @@ impl WriteEngine {
                     && data_size == fd.raw().len() as u64
                 {
                     if let Some(data_addr) = data_addr
-                        && let Ok(start) = base.resolve(data_addr)
+                        && let Ok(start) = base.to_physical(data_addr)
                     {
                         if start
                             .checked_add(data_size)
@@ -388,7 +389,7 @@ impl WriteEngine {
 
                 let old_extent = data_addr
                     .filter(|_| data_size > 0)
-                    .map(|address| FileRange::new(base.resolve(address)?, data_size))
+                    .map(|address| FileRange::new(base.to_physical(address)?, data_size))
                     .transpose()?;
                 Ok(WritePlan::Moving(MovingWrite::Contiguous {
                     region,
@@ -462,7 +463,7 @@ impl WriteEngine {
                 if self.fresh_page_boundary.is_none()
                     && let Some(writes) = try_inplace_chunk_writes(
                         widths,
-                        &PhysicalSource::new(&self.opened_source()).stored(),
+                        &PhysicalView::new(&self.opened_source()).stored(),
                         &dl,
                         &disk_ds,
                         &overwrite.geometry,
@@ -471,7 +472,7 @@ impl WriteEngine {
                 {
                     let writes = writes
                         .into_iter()
-                        .map(|(off, b)| Ok((base.resolve(off)?, b)))
+                        .map(|(off, b)| Ok((base.to_physical(off)?, b)))
                         .collect::<Result<Vec<_>, FormatError>>()?;
                     return Ok(WritePlan::InPlaceChunks { writes, source });
                 }
@@ -513,7 +514,7 @@ impl WriteEngine {
         ab: &AppendBuilder,
         widths: FormatWidths,
     ) -> Result<MovingWrite, Error> {
-        let base = src.addresses();
+        let base = src.address_map();
         if ab.dt_conflict() {
             return Err(Error::AppendUnsupported(
                 "append mixes element types in one builder; use one element type per \
@@ -677,7 +678,7 @@ impl WriteEngine {
                 "userblock base address past end-of-file",
             ));
         }
-        let indexes = PhysicalSource::new(src).stored();
+        let indexes = PhysicalView::new(src).stored();
         // Retained records must use the same element format as the replacement index.
         let filtered_index = match *index {
             ChunkIndexLayout::ExtensibleArray {
@@ -825,7 +826,7 @@ impl WriteEngine {
         overwrites: &mut OverwritePayloads,
         mw: MovingWrite,
     ) -> Result<ObjectId, Error> {
-        let base = self.context.addresses();
+        let base = self.context.address_map();
         match mw {
             MovingWrite::Contiguous {
                 region,
@@ -837,7 +838,7 @@ impl WriteEngine {
                 let new_data_addr = self.alloc_or_append_typed(&raw, AllocationClass::Raw)?;
                 let layout = write::DataLayout::contiguous(
                     version,
-                    Some(base.relative(PhysicalAddress::new(new_data_addr))?),
+                    Some(base.to_stored(PhysicalAddress::new(new_data_addr))?),
                     raw.len() as u64,
                     region.widths(),
                 )?;
@@ -948,7 +949,7 @@ impl WriteEngine {
         new_chunks: &[PreparedChunk],
     ) -> Result<ObjectId, Error> {
         let widths = self.context.widths();
-        let base = self.context.addresses();
+        let base = self.context.address_map();
         let (combined, index_stored) = if self.space.is_paged() && index.kind.array_kind().is_some()
         {
             self.write_paged_appended_chunks(
@@ -995,7 +996,7 @@ impl WriteEngine {
             let mut combined = kept_chunks.to_vec();
             for (chunk, reservation) in new_chunks.iter().zip(plan.reservations()) {
                 combined.push(ChunkRecord {
-                    address: base.relative(reservation.range().start())?,
+                    address: base.to_stored(reservation.range().start())?,
                     stored_size: chunk.stored_size(),
                     filter_mask: chunk.filter_mask(),
                 });
@@ -1011,7 +1012,7 @@ impl WriteEngine {
                     reservation.encoding_dependency(),
                     EncodingDependency::Reservations
                 );
-                let address = base.relative(reservation.range().start())?;
+                let address = base.to_stored(reservation.range().start())?;
                 let bytes = index.build_at(widths, &combined, chunk_bytes, has_filters, address)?;
                 plan.write_next(&bytes)?;
                 address
@@ -1062,7 +1063,7 @@ impl WriteEngine {
         kept_chunks: &[ChunkRecord],
         new_chunks: &[PreparedChunk],
     ) -> Result<(Vec<ChunkRecord>, StoredAddress), Error> {
-        let base = self.context.addresses();
+        let base = self.context.address_map();
         let kind = appended_index.kind.array_kind().ok_or_else(|| {
             FormatError::Internal("a paged array append has no array index".into())
         })?;
@@ -1116,7 +1117,7 @@ impl WriteEngine {
         let mut combined = kept_chunks.to_vec();
         match choice {
             ReservationChoice::Preferred => {
-                let mut address = base.relative(reservations.reservations()[0].range().start())?;
+                let mut address = base.to_stored(reservations.reservations()[0].range().start())?;
                 for chunk in new_chunks {
                     combined.push(ChunkRecord {
                         address,
@@ -1134,7 +1135,7 @@ impl WriteEngine {
             ReservationChoice::Fallback => {
                 for (chunk, reservation) in new_chunks.iter().zip(reservations.reservations()) {
                     combined.push(ChunkRecord {
-                        address: base.relative(reservation.range().start())?,
+                        address: base.to_stored(reservation.range().start())?,
                         stored_size: chunk.stored_size(),
                         filter_mask: chunk.filter_mask(),
                     });
@@ -1257,8 +1258,8 @@ impl WriteEngine {
             let placement = self.reserve(0, AllocationClass::Raw)?;
             let address = self
                 .context
-                .addresses()
-                .relative(PhysicalAddress::new(placement.address()))?;
+                .address_map()
+                .to_stored(PhysicalAddress::new(placement.address()))?;
             let header = set.header_at(address, address)?;
             self.place(placement, &[])?;
             return Ok(header);
@@ -1269,8 +1270,8 @@ impl WriteEngine {
         );
         let mut reservations = self.plan_blocks(core::slice::from_ref(&request))?;
         let address = reservations
-            .addresses()
-            .relative(reservations.reservations()[0].range().start())?;
+            .address_map()
+            .to_stored(reservations.reservations()[0].range().start())?;
         let plan = chunked_write::plan_chunked_at(set, address)?;
         if plan.data_len != length {
             return Err(FormatError::Internal(
@@ -1344,8 +1345,8 @@ impl WriteEngine {
             self.plan_created_array_storage(set, ByteLength::new(length), &metadata)?;
         if !paged && choice == ReservationChoice::Preferred {
             let address = reservations
-                .addresses()
-                .relative(reservations.reservations()[0].range().start())?;
+                .address_map()
+                .to_stored(reservations.reservations()[0].range().start())?;
             let plan = chunked_write::plan_chunked_at(set, address)?;
             if plan.data_len != reservations.reservations()[0].range().length() {
                 return Err(FormatError::Internal(
@@ -1362,8 +1363,8 @@ impl WriteEngine {
             match choice {
                 ReservationChoice::Preferred => {
                     let mut cursor = reservations
-                        .addresses()
-                        .relative(reservations.reservations()[0].range().start())?;
+                        .address_map()
+                        .to_stored(reservations.reservations()[0].range().start())?;
                     for chunk in set.chunks() {
                         records.push(ChunkRecord {
                             address: cursor,
@@ -1383,8 +1384,8 @@ impl WriteEngine {
                     {
                         records.push(ChunkRecord {
                             address: reservations
-                                .addresses()
-                                .relative(reservation.range().start())?,
+                                .address_map()
+                                .to_stored(reservation.range().start())?,
                             stored_size: chunk.stored_size(),
                             filter_mask: chunk.filter_mask(),
                         });
@@ -1599,7 +1600,7 @@ impl WriteEngine {
     /// The prepared records must describe an array and a nonempty payload. The writer reserves one
     /// contiguous raw allocation and separate complete metadata blocks through [`ArrayIndexPlan`].
     /// Payload emission through [`VerbatimChunks::emit_chunks`] precedes index emission, with
-    /// stored references assigned from the reservation plan's address context.
+    /// stored references assigned from the reservation plan's address map.
     ///
     /// Complete reservations remain unavailable after partial emission. The caller is responsible
     /// for allocation rollback and publication within the enclosing commit.
@@ -1649,8 +1650,8 @@ impl WriteEngine {
         requests.extend(index.requests()?);
         let mut reservations = self.plan_blocks(&requests)?;
         let address = reservations
-            .addresses()
-            .relative(reservations.reservations()[0].range().start())?;
+            .address_map()
+            .to_stored(reservations.reservations()[0].range().start())?;
         prepared.assign_data_address(address)?;
         reservations.write_next_with(|writer| {
             prepared
@@ -1831,7 +1832,7 @@ impl WriteEngine {
             .get(&vlen.path)
             .cloned()
             .unwrap_or_default();
-        let base = self.context.addresses();
+        let base = self.context.address_map();
         let addrs = self.place_vl_collections(&staging.collections)?;
         type_builders::patch_vl_refs_masked_with_width(
             self.context.widths().offsets,
@@ -1842,7 +1843,7 @@ impl WriteEngine {
         let placed = addrs
             .iter()
             .zip(&staging.collections)
-            .map(|(&a, c)| FileRange::new(base.resolve(StoredAddress::new(a))?, c.len() as u64))
+            .map(|(&a, c)| FileRange::new(base.to_physical(StoredAddress::new(a))?, c.len() as u64))
             .collect::<Result<Vec<_>, FormatError>>()?;
         self.vl_overwrite_heaps.insert(vlen.path, placed);
         self.superseded_heaps.extend(superseded);
@@ -2523,7 +2524,7 @@ impl ChunkGeometry {
 /// spans.
 fn try_inplace_chunk_writes(
     widths: FormatWidths,
-    src: &(impl StoredRead + ?Sized),
+    src: &(impl ReadAt<StoredAddress> + ?Sized),
     layout: &DataLayout,
     ds: &Dataspace,
     geometry: &ChunkGeometry,
@@ -2591,7 +2592,7 @@ fn try_inplace_chunk_writes(
 /// An in-place index rewrite can tear on a failed write or crash.
 fn try_rebuild_index_in_place(
     widths: FormatWidths,
-    src: &(impl StoredRead + ?Sized),
+    src: &(impl ReadAt<StoredAddress> + ?Sized),
     layout: &DataLayout,
     ds: &Dataspace,
     geometry: &ChunkGeometry,

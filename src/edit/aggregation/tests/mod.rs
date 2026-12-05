@@ -14,9 +14,7 @@ use crate::MaxExtent;
 use crate::MemoryStrategy;
 use crate::PersistedFreeSpacePolicy;
 use crate::UserblockSize;
-use crate::address::{
-    AddressContext, BaseAddress, BaseAddressExt, StoredAddress, StoredAddressExt,
-};
+use crate::address::{AddressMap, BaseAddress, BaseAddressExt, StoredAddress, StoredAddressExt};
 use crate::error::Error;
 use crate::error::FormatError;
 use crate::image::FileImage;
@@ -46,7 +44,7 @@ fn narrow_aggregate_capacity_failure_preserves_state_and_free_space(
     #[values(0, 512)] base: u64,
     #[values(AggregateWindows::Empty, AggregateWindows::Occupied)] windows: AggregateWindows,
 ) {
-    let addresses = AddressContext::from_effective_base(BaseAddress::new(base));
+    let addresses = AddressMap::from_effective_base(BaseAddress::new(base));
     let start = undefined - base - 1024;
     let (mut aggregation, size) = match windows {
         AggregateWindows::Empty => (AggregateSpace::new(StoredAddress::new(start)), 1),
@@ -215,11 +213,19 @@ fn aggregate_tail_release_preserves_committed_data(#[case] backing: MemoryStrate
     engine.finalize_persist().unwrap();
     assert_eq!(
         engine.image.len(),
-        engine.addresses().resolve(tail.start()).unwrap().get()
+        engine
+            .address_map()
+            .to_physical(tail.start())
+            .unwrap()
+            .get()
     );
     assert_eq!(
         engine.context.superblock().eof_address,
-        engine.addresses().resolve(tail.start()).unwrap().get()
+        engine
+            .address_map()
+            .to_physical(tail.start())
+            .unwrap()
+            .get()
     );
     assert!(engine.aggregation.unwrap().unused().next().is_none());
     let order = disk_log::take_write_ranges();
@@ -588,7 +594,7 @@ enum PublicationFailure {
 impl AggregateSpace {
     pub(in crate::edit) fn reserve(
         &mut self,
-        addresses: AddressContext,
+        addresses: AddressMap,
         space: &mut SessionSpace,
         size: NonZeroByteLength,
         class: AllocationClass,
@@ -622,7 +628,7 @@ impl WriteEngine {
             return Ok(None);
         };
         aggregation
-            .reserve(self.context.addresses(), &mut self.space, size, class)
+            .reserve(self.context.address_map(), &mut self.space, size, class)
             .map(Some)
     }
 }

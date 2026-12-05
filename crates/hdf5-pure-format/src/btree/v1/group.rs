@@ -1,12 +1,13 @@
 use alloc::vec::Vec;
 
+use hdf5_pure_core::__private::{Address, ReadAt};
+
 use super::header::{self, BTreeV1NodeHeader, BTreeV1NodeType};
 use crate::address::StoredAddress;
 use crate::bytes;
 use crate::codec::{self, DecodeFrame, DecodePrefix, Parsed, Sealed};
 use crate::convert::Narrow;
 use crate::error::FormatError;
-use crate::metadata_source::MetadataSource;
 use crate::width::FormatWidths;
 
 /// A version 1 B-tree node, parsed with the keys of node type 0.
@@ -72,9 +73,9 @@ impl BTreeV1Node {
     ///
     /// Returns the errors [`Self::decode_frame`] returns, [`FormatError::OffsetOverflow`] if the
     /// node length does not fit `usize`, and the error `source` returns if a read fails.
-    pub fn parse_from_source(
-        source: &(impl MetadataSource + ?Sized),
-        address: u64,
+    pub fn parse_from_source<A: Address>(
+        source: &(impl ReadAt<A> + ?Sized),
+        address: A,
         widths: FormatWidths,
     ) -> Result<BTreeV1Node, FormatError> {
         let header_size = BTreeV1NodeHeader::encoded_len(widths.offsets);

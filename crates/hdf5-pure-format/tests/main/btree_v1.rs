@@ -240,7 +240,12 @@ fn group_node_rejects_wrong_and_unknown_node_type_before_reading_keys(
         expected,
     );
     assert_eq!(
-        BTreeV1Node::parse_from_source(header_only.as_slice(), 0, format_widths).unwrap_err(),
+        BTreeV1Node::parse_from_source(
+            header_only.as_slice(),
+            hdf5_pure_core::PhysicalAddress::new(0),
+            format_widths,
+        )
+        .unwrap_err(),
         expected,
     );
 }

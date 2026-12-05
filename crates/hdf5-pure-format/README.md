@@ -15,7 +15,7 @@ Choose the interface by the input or output boundary and the result the caller n
 | Write a complete encoding into a bounded slice | `Encode` on a checked value or immutable prepared encoding |
 | Write a typed object header message body | [`MessageBody`][message-body] on its checked encoder |
 | Acquire a scalar or an array, or interpret a width or an address | [Byte helpers][bytes], [widths][widths], and [addresses][addresses] |
-| Inspect fields, convert values, resolve references, traverse a file, place blocks, or edit bytes in place | Concrete operations, reading any file bytes through [`MetadataSource`][source] |
+| Inspect fields, convert values, resolve references, traverse a file, place blocks, or edit bytes in place | Concrete operations, reading any file bytes through [`ReadAt`][read-at] |
 
 [`__private`][private] exports `DecodePrefix`, `DecodeFrame`, `Encode`, and `Parsed` to
 workspace callers, and the three traits are sealed. Implement each codec in its trait methods.
@@ -61,7 +61,7 @@ and [TESTING.md][testing].
 [widths]: src/width.rs
 [addresses]: src/address.rs
 [codec]: src/codec.rs
-[source]: src/metadata_source.rs
+[read-at]: ../hdf5-pure-core/src/read_at.rs
 [private]: src/__private/mod.rs
 [message-body]: src/object_header/v2/header_message.rs
 [architecture]: ../../ARCHITECTURE.md

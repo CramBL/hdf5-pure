@@ -95,7 +95,7 @@ impl PhysicalClaims {
     ) -> Result<Self, Error> {
         let engine = phase.engine;
         let root = phase.root.or_else(|| {
-            ObjectId::resolve(engine.addresses(), engine.superblock().root_group_address).ok()
+            ObjectId::resolve(engine.address_map(), engine.superblock().root_group_address).ok()
         });
         let physical = phase.physical_storage(source)?;
         let mut claims = Self {

@@ -10,10 +10,10 @@ use alloc::vec;
 use alloc::vec::Vec;
 use core::iter::Peekable;
 
-use hdf5_pure_core::__private::FileRange;
-use hdf5_pure_core::__private::FileRegion;
+use hdf5_pure_core::__private::{FileRange, FileRegion, ReadAt};
 #[cfg(any(feature = "std", test))]
 use hdf5_pure_core::AddressRange;
+use hdf5_pure_core::MetadataBytes;
 use hdf5_pure_format::__private::ChunkRecord;
 use hdf5_pure_format::__private::ExtensibleArray;
 use hdf5_pure_format::__private::ExtensibleArrayDataBlock;
@@ -29,13 +29,12 @@ use crate::address::StoredAddress;
 use crate::convert::Narrow;
 use crate::error::FormatError;
 use crate::source;
-use crate::source::StoredRead;
 use crate::width::FormatWidths;
 
 /// Reads the Extensible Array at `address` and calls `visit` with the slot and the record of each
 /// element that stores a chunk address.
 ///
-/// The caller passes a [`StoredRead`] view of the opened image. Returned metadata retains
+/// The caller passes a [`ReadAt`] view of the opened image. Returned metadata retains
 /// the source's physical ranges and ownership while the parsers use base-relative positions.
 ///
 /// A record of an unfiltered chunk has `chunk_byte_size` as its stored size. An array whose header
@@ -55,7 +54,7 @@ use crate::width::FormatWidths;
 /// [`ExtensibleArrayDataBlockRef::parse`], and [`ExtensibleArrayPageRef::parse`] return, and the
 /// error `visit` returns.
 pub(crate) fn read_chunks(
-    file: &(impl StoredRead + ?Sized),
+    file: &(impl ReadAt<StoredAddress> + ?Sized),
     widths: FormatWidths,
     address: StoredAddress,
     chunk_byte_size: u64,
@@ -71,7 +70,7 @@ pub(crate) fn read_chunks(
         })
     };
     let range = index_block.parse_range();
-    let bytes = file.read_range(source::legacy_stored_range(range)?)?;
+    let bytes = read_stored_range(file, range)?;
     let index_block = index_block.parse(source::legacy_framed_region(range, &bytes)?)?;
     visit_elements(index_block.elements())?;
     for block in index_block.data_blocks() {
@@ -86,7 +85,7 @@ pub(crate) fn read_chunks(
             continue;
         }
         let range = super_block.parse_range();
-        let bytes = file.read_range(source::legacy_stored_range(range)?)?;
+        let bytes = read_stored_range(file, range)?;
         for block in super_block
             .parse(source::legacy_framed_region(range, &bytes)?)?
             .data_blocks()
@@ -120,7 +119,7 @@ pub(crate) fn read_chunks(
 /// return.
 #[cfg(feature = "std")]
 pub(crate) fn index_spans(
-    file: &(impl StoredRead + ?Sized),
+    file: &(impl ReadAt<StoredAddress> + ?Sized),
     widths: FormatWidths,
     address: StoredAddress,
 ) -> Result<Vec<AddressRange<StoredAddress>>, FormatError> {
@@ -131,7 +130,7 @@ pub(crate) fn index_spans(
     };
     let range = index_block.parse_range();
     spans.push(source::legacy_stored_range(range)?);
-    let bytes = file.read_range(source::legacy_stored_range(range)?)?;
+    let bytes = read_stored_range(file, range)?;
     let index_block = index_block.parse(source::legacy_framed_region(range, &bytes)?)?;
     for block in index_block.data_blocks() {
         spans.push(source::legacy_stored_range(block?.range())?);
@@ -140,7 +139,7 @@ pub(crate) fn index_spans(
         let super_block = super_block?;
         let range = super_block.parse_range();
         spans.push(source::legacy_stored_range(range)?);
-        let bytes = file.read_range(source::legacy_stored_range(range)?)?;
+        let bytes = read_stored_range(file, range)?;
         for block in super_block
             .parse(source::legacy_framed_region(range, &bytes)?)?
             .data_blocks()
@@ -160,7 +159,7 @@ pub(crate) fn index_spans(
 /// failed read of a [`Source`](crate::source::Source), and the errors
 /// [`ExtensibleArrayHeaderLocator::parse`] returns.
 pub(crate) fn read_header(
-    file: &(impl StoredRead + ?Sized),
+    file: &(impl ReadAt<StoredAddress> + ?Sized),
     widths: FormatWidths,
     address: StoredAddress,
 ) -> Result<ExtensibleArray, FormatError> {
@@ -168,7 +167,7 @@ pub(crate) fn read_header(
     let range = locator.parse_range()?;
     locator.parse(source::legacy_framed_region(
         range,
-        &file.read_range(source::legacy_stored_range(range)?)?,
+        &read_stored_range(file, range)?,
     )?)
 }
 
@@ -176,7 +175,7 @@ pub(crate) fn read_header(
 // each later run of adjacent initialized pages, with one read each, while the length of a read
 // fits a `usize`. No uninitialized page is read.
 fn read_data_block(
-    file: &(impl StoredRead + ?Sized),
+    file: &(impl ReadAt<StoredAddress> + ?Sized),
     block: ExtensibleArrayDataBlockRef<'_>,
     visit_elements: &mut impl FnMut(ExtensibleArrayElements<'_>) -> Result<(), FormatError>,
 ) -> Result<(), FormatError> {
@@ -188,7 +187,7 @@ fn read_data_block(
             .flat_map(ExtensibleArrayPages::pages)
             .peekable(),
     );
-    let bytes = file.read_range(source::legacy_stored_range(range)?)?;
+    let bytes = read_stored_range(file, range)?;
     let region = source::legacy_framed_region(range, &bytes)?;
     let pages = match block.parse(region)? {
         ExtensibleArrayDataBlock::Elements(elements) => return visit_elements(elements),
@@ -202,7 +201,7 @@ fn read_data_block(
             return Ok(());
         };
         let (range, len) = extend_run(first.parse_range(), &mut pending);
-        let bytes = file.read_range(source::legacy_stored_range(range)?)?;
+        let bytes = read_stored_range(file, range)?;
         visit_pages(
             source::legacy_framed_region(range, &bytes)?,
             run.take(len + 1),
@@ -252,6 +251,14 @@ fn visit_pages(
 #[cfg(all(test, feature = "std"))]
 pub(crate) mod test_allocations;
 
+fn read_stored_range<'a>(
+    file: &'a (impl ReadAt<StoredAddress> + ?Sized),
+    range: FileRange,
+) -> Result<MetadataBytes<'a>, FormatError> {
+    let range = source::legacy_stored_range(range)?;
+    file.read_metadata(range.start(), range.length().to_usize()?)
+}
+
 #[cfg(test)]
 mod tests {
     use alloc::vec;
@@ -265,7 +272,7 @@ mod tests {
     use test_util::checksum;
 
     use super::*;
-    use crate::address::AddressContext;
+    use crate::address::AddressMap;
     use crate::address::StoredAddressExt;
     use crate::array_test;
     use crate::placed_source::PlacedSource;
@@ -324,11 +331,10 @@ mod tests {
     fn buffered_records(image: &[u8], base: u64) -> Result<Vec<(u64, ChunkRecord)>, FormatError> {
         let mut records = Vec::new();
         read_chunks(
-            &source::PhysicalSource::for_test(
+            &source::StoredView::for_test(
                 &source::BytesSource::new(image),
-                AddressContext::from_effective_base(BaseAddress::new(base)),
-            )
-            .stored(),
+                AddressMap::from_effective_base(BaseAddress::new(base)),
+            ),
             WIDTHS,
             StoredAddress::new(ARRAY_AT),
             8,

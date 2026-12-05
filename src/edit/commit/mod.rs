@@ -289,8 +289,8 @@ impl WriteEngine {
         }
         self.commit_persisting_releasing_reserve(
             self.context
-                .addresses()
-                .resolve(self.context.superblock().root_group_address)?,
+                .address_map()
+                .to_physical(self.context.superblock().root_group_address)?,
             ReturnedExtents::default(),
         )
     }
