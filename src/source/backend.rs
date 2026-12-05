@@ -578,36 +578,6 @@ impl<S: Source + ?Sized> Clone for SourceReader<'_, S> {
 
 impl<S: Source + ?Sized> Copy for SourceReader<'_, S> {}
 
-/// Metadata reads with requests in the coordinate system of `R`.
-///
-/// Returned [`MetadataBytes`] retain their physical ranges. Implementations for byte slices,
-/// [`Source`], and physical source views use [`FileRange`]. A
-/// [`StoredView`](crate::source::StoredView) requires a checked stored-coordinate range.
-pub(crate) trait RangeReader<R = FileRange> {
-    /// Returns the bytes of `range`, borrowed from a byte slice or read through a [`ReadAt`] or
-    /// [`Source`].
-    ///
-    /// # Errors
-    ///
-    /// Returns [`FormatError::UnexpectedSourceEof`] if the source ends inside `range`,
-    /// [`FormatError::ValueTooLargeForPlatform`] if the range length exceeds [`usize::MAX`],
-    /// [`FormatError::OffsetOverflow`] if resolving a stored start or physical range exceeds
-    /// [`u64::MAX`], and errors from reading the source.
-    fn read_range(&self, range: R) -> Result<MetadataBytes<'_>, FormatError>;
-}
-
-impl RangeReader for [u8] {
-    fn read_range(&self, range: FileRange) -> Result<MetadataBytes<'_>, FormatError> {
-        MetadataBytes::borrowed(range, range.slice(self)?)
-    }
-}
-
-impl<S: Source + ?Sized> RangeReader for S {
-    fn read_range(&self, range: FileRange) -> Result<MetadataBytes<'_>, FormatError> {
-        self.read_metadata(range.start().get(), range.length().to_usize()?)
-    }
-}
-
 impl Source for MetadataFrame<'_> {
     fn len(&self) -> u64 {
         self.bytes().len().to_u64()
@@ -1110,6 +1080,7 @@ mod tests {
     use rstest::rstest;
 
     use super::*;
+    use crate::source::RangeReader;
 
     #[test]
     fn metadata_read_preserves_legacy_override_and_vector_allocation() {
@@ -1421,8 +1392,9 @@ mod tests {
             base: BaseAddress::new(4096),
         };
         let range = FileRange::new(PhysicalAddress::new(17), 4).unwrap();
-        let first = inner.read_range(range).unwrap();
-        let second = inner.read_range(range).unwrap();
+        let reader = SourceReader::new(&inner);
+        let first = reader.read_range(range).unwrap();
+        let second = reader.read_range(range).unwrap();
         assert_eq!(first.as_ref(), &[37; 4]);
         assert_eq!(second.as_ref(), first.as_ref());
         assert_eq!(first.offset(), 0x1_0000_1211);

@@ -58,6 +58,7 @@ use crate::source::BytesSource;
 use crate::source::MetadataCacheConfig;
 use crate::source::RangeReader;
 use crate::source::Source;
+use crate::source::SourceReader;
 
 #[test_util_hdf5::hdf5_1_10_tests]
 mod native_crosschecks;
@@ -1363,7 +1364,8 @@ fn index_element_blocks(
     let stride = NonZeroU64::new(u64::from(header.header().element_size())).unwrap();
     let reference = header.index_block().unwrap();
     let range = reference.parse_range();
-    let bytes = source.read_range(range).unwrap();
+    let reader = SourceReader::new(source);
+    let bytes = reader.read_range(range).unwrap();
     let index = reference
         .parse(FileRegion::new(range, &bytes).unwrap())
         .unwrap();
@@ -1379,19 +1381,19 @@ fn index_element_blocks(
     blocks.extend(
         index
             .data_blocks()
-            .flat_map(|block| parse_data_block(source, block.unwrap(), stride)),
+            .flat_map(|block| parse_data_block(&reader, block.unwrap(), stride)),
     );
     for reference in index.super_blocks() {
         let reference = reference.unwrap();
         let range = reference.parse_range();
-        let bytes = source.read_range(range).unwrap();
+        let bytes = reader.read_range(range).unwrap();
         let block = reference
             .parse(FileRegion::new(range, &bytes).unwrap())
             .unwrap();
         blocks.extend(
             block
                 .data_blocks()
-                .flat_map(|block| parse_data_block(source, block.unwrap(), stride)),
+                .flat_map(|block| parse_data_block(&reader, block.unwrap(), stride)),
         );
     }
     blocks

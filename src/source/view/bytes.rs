@@ -14,7 +14,6 @@ use hdf5_pure_core::StoredAddress;
 use crate::address::{BaseAddress, BaseAddressExt};
 use crate::convert::Narrow;
 use crate::error::FormatError;
-use crate::source::RangeReader;
 
 use super::PhysicalBytes;
 
@@ -121,14 +120,5 @@ impl ReadAt<StoredAddress> for StoredBytes<'_> {
         len: usize,
     ) -> Result<Vec<u8>, FormatError> {
         Ok(self.read_metadata(address, len)?.into_vec())
-    }
-}
-
-impl RangeReader<AddressRange<StoredAddress>> for StoredBytes<'_> {
-    fn read_range(
-        &self,
-        range: AddressRange<StoredAddress>,
-    ) -> Result<MetadataBytes<'_>, FormatError> {
-        self.read_metadata(range.start(), range.length().to_usize()?)
     }
 }
