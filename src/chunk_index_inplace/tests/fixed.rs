@@ -141,9 +141,7 @@ fn fixed_array_initializes_page_bits_in_one_bounded_batch(#[case] pages: usize) 
                 .min(scratch.len().to_u64())
                 .to_usize()
                 .unwrap();
-            store
-                .read_at(position.get(), &mut scratch[..length])
-                .unwrap();
+            store.read_into(position, &mut scratch[..length]).unwrap();
             hash.update(&scratch[..length]).unwrap();
             position = position.checked_add(length.to_u64()).unwrap();
         }
@@ -353,7 +351,7 @@ fn hidden_fixed_array_records_require_exclusive_ownership(#[case] overlap: Hidde
     let block = header.data_block().unwrap();
     let prefix = block.prefix_range().unwrap();
     let bytes = store
-        .read_exact_at(prefix.start().get(), prefix.length().to_usize().unwrap())
+        .read_bytes(prefix.start(), prefix.length().to_usize().unwrap())
         .unwrap();
     let window = block
         .parse_unpaged_prefix(FileRegion::new(prefix, &bytes).unwrap())
@@ -363,7 +361,7 @@ fn hidden_fixed_array_records_require_exclusive_ownership(#[case] overlap: Hidde
         .unwrap();
     let range = window.parse_range();
     let bytes = store
-        .read_exact_at(range.start().get(), range.length().to_usize().unwrap())
+        .read_bytes(range.start(), range.length().to_usize().unwrap())
         .unwrap();
     let (_, original) = window
         .parse(FileRegion::new(range, &bytes).unwrap())
@@ -460,7 +458,9 @@ fn header(store: &WindowProbeStore) -> FixedArrayHeader {
         .iter()
         .find(|message| message.msg_type == MessageType::DATA_LAYOUT)
         .unwrap();
-    let bytes = store.read_exact_at(message.data_off, message.size).unwrap();
+    let bytes = store
+        .read_bytes(PhysicalAddress::new(message.data_off), message.size)
+        .unwrap();
     let DataLayout::Chunked {
         index: ChunkIndexLayout::FixedArray {
             address: Some(address),
@@ -473,11 +473,14 @@ fn header(store: &WindowProbeStore) -> FixedArrayHeader {
     else {
         panic!("expected an allocated Fixed Array header")
     };
-    let locator =
-        FixedArrayHeaderLocator::new(store.widths(), store.addresses().effective_base(), address);
+    let locator = FixedArrayHeaderLocator::new(
+        store.widths(),
+        store.address_map().effective_base(),
+        address,
+    );
     let range = locator.parse_range().unwrap();
     let bytes = store
-        .read_exact_at(range.start().get(), range.length().to_usize().unwrap())
+        .read_bytes(range.start(), range.length().to_usize().unwrap())
         .unwrap();
     locator
         .parse(FileRegion::new(range, &bytes).unwrap())
@@ -639,7 +642,7 @@ fn fixed_array_filtered_lengths_fail_before_allocating_payloads() {
     let block = array.data_block().unwrap();
     let prefix = block.prefix_range().unwrap();
     let input = store
-        .read_exact_at(prefix.start().get(), prefix.length().to_usize().unwrap())
+        .read_bytes(prefix.start(), prefix.length().to_usize().unwrap())
         .unwrap();
     let window = block
         .parse_unpaged_prefix(FileRegion::new(prefix, &input).unwrap())
@@ -649,7 +652,7 @@ fn fixed_array_filtered_lengths_fail_before_allocating_payloads() {
         .unwrap();
     let range = window.parse_range();
     let input = store
-        .read_exact_at(range.start().get(), range.length().to_usize().unwrap())
+        .read_bytes(range.start(), range.length().to_usize().unwrap())
         .unwrap();
     let (_, record) = window
         .parse(FileRegion::new(range, &input).unwrap())
@@ -887,7 +890,9 @@ fn fixture_with_geometry(
         let body = match message.msg_type {
             MessageType::DATA_LAYOUT => layout.clone(),
             MessageType::DATASPACE => space.clone(),
-            _ => store.read_exact_at(message.data_off, message.size).unwrap(),
+            _ => store
+                .read_bytes(PhysicalAddress::new(message.data_off), message.size)
+                .unwrap(),
         };
         Message::new(RecordType(message.msg_type.to_u16()), &body)
     });
@@ -903,7 +908,9 @@ fn fixture_with_geometry(
         .into_iter()
         .filter(|message| message.msg_type != MessageType::LINK)
         .map(|message| {
-            let body = store.read_exact_at(message.data_off, message.size).unwrap();
+            let body = store
+                .read_bytes(PhysicalAddress::new(message.data_off), message.size)
+                .unwrap();
             Message::new(RecordType(message.msg_type.to_u16()), &body)
         });
     let root = image.append(

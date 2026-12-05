@@ -34,7 +34,7 @@ use crate::PersistedFreeSpacePolicy;
 use crate::PhysicalAddress;
 use crate::SuperblockVersion;
 use crate::UserblockSize;
-use crate::address::AddressContext;
+use crate::address::AddressMap;
 use crate::attribute_info::AttributeInfoMessage;
 use crate::edit::WriteEngine;
 use crate::link_info::LinkInfoMessage;
@@ -707,7 +707,7 @@ fn assert_reference_attribute_storage(file: &File, bytes: &[u8], site: Reference
     let region = WriteEngine::gather_oh_messages(
         &BytesSource::new(bytes),
         PhysicalAddress::new(file.root().header_address().unwrap()),
-        AddressContext::from_effective_base(file.superblock().base_address),
+        AddressMap::from_effective_base(file.superblock().base_address),
         widths,
     )
     .unwrap();
@@ -848,7 +848,7 @@ fn assert_dense(file: &File, dense: bool) {
     let region = WriteEngine::gather_oh_messages(
         &source,
         PhysicalAddress::new(address),
-        AddressContext::from_effective_base(file.superblock().base_address),
+        AddressMap::from_effective_base(file.superblock().base_address),
         widths,
     )
     .unwrap();

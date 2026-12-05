@@ -81,7 +81,7 @@ use hdf5_pure_core::MetadataBytes;
 
 use crate::convert::Narrow;
 use crate::error::{Error, FormatError};
-use crate::free_sections::{self, PersistedManagerContext};
+use crate::free_sections::{self, ManagerLocation};
 use crate::source::{
     BytesSource, MetadataCacheConfig, MetadataCacheStats, MetadataReadCache, Source,
 };
@@ -1199,8 +1199,8 @@ impl free_sections::PersistedManagerSource for PersistedHandle<'_> {
         Ok(bytes)
     }
 
-    fn contextual_error(context: PersistedManagerContext, error: Error) -> Error {
-        let PersistedManagerContext {
+    fn contextual_error(context: ManagerLocation, error: Error) -> Error {
+        let ManagerLocation {
             slot,
             header_address,
             section_list_address,
@@ -1813,6 +1813,7 @@ mod tests {
     use rstest::rstest;
 
     use super::*;
+    use crate::address::{AddressMap, ImageFormat};
 
     #[rstest::rstest]
     #[case::actual_short_read(4, 4)]
@@ -1941,8 +1942,7 @@ mod tests {
         .build();
         let error = PersistedManagerSet::read(
             &source.manager_source(),
-            widths,
-            BaseAddress::ZERO,
+            ImageFormat::new(widths, AddressMap::from_effective_base(BaseAddress::ZERO)),
             1024,
             &info,
         )

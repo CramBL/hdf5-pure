@@ -19,9 +19,10 @@ use test_util::widths::Widths;
 use crate::AddressRange;
 use crate::File;
 use crate::PhysicalAddress;
-use crate::address::AddressContext;
+use crate::address::AddressMap;
 use crate::address::BaseAddress;
 use crate::address::BaseAddressExt;
+use crate::address::ImageFormat;
 use crate::address::StoredAddress;
 use crate::address::StoredAddressExt;
 use crate::btree::v2::BTreeV2Header;
@@ -41,7 +42,7 @@ use crate::reader::OpenedSource;
 use crate::source::BytesSource;
 use crate::source::MetadataCacheConfig;
 use crate::source::MetadataCachingSource;
-use crate::source::PhysicalSource;
+use crate::source::PhysicalView;
 use crate::source::Source;
 use crate::width::FormatWidths;
 use crate::width::LengthWidth;
@@ -102,7 +103,10 @@ fn link_inspection_classifies_user_links_and_malformed_records(
     let error = group_links::inspect(
         &OpenedSource::for_test(
             &BytesSource::new(bytes),
-            AddressContext::from_effective_base(BaseAddress::new(0)),
+            ImageFormat::new(
+                widths(),
+                AddressMap::from_effective_base(BaseAddress::new(0)),
+            ),
         ),
         widths(),
         &region,
@@ -196,7 +200,10 @@ fn inspection_preserves_encoded_names_and_targets(
     let inspected = group_links::inspect(
         &OpenedSource::for_test(
             &BytesSource::new(&source),
-            AddressContext::from_effective_base(BaseAddress::new(effective_base)),
+            ImageFormat::new(
+                widths,
+                AddressMap::from_effective_base(BaseAddress::new(effective_base)),
+            ),
         ),
         widths,
         &region,
@@ -255,7 +262,10 @@ fn dense_inspection_preserves_metadata_ownership_and_cache_admission(
     let cached = MetadataCachingSource::new(source, MetadataCacheConfig::new(8192));
     let opened = OpenedSource::for_test(
         &cached,
-        AddressContext::from_effective_base(BaseAddress::new(base)),
+        ImageFormat::new(
+            widths(),
+            AddressMap::from_effective_base(BaseAddress::new(base)),
+        ),
     );
     let first = group_links::inspect(&opened, widths(), &region).unwrap();
     let before = cached.metadata_cache_stats().unwrap();
@@ -276,7 +286,7 @@ fn dense_inspection_preserves_metadata_ownership_and_cache_admission(
         assert_eq!((after.hits(), after.entries(), after.bytes()), (0, 0, 0));
         assert_eq!(after.misses(), 2 * before.misses());
     }
-    let stored = PhysicalSource::new(&opened).stored();
+    let stored = PhysicalView::new(&opened).stored();
     let address = first.info().btree_name_index_address().unwrap();
     let metadata = stored
         .read_metadata(address, btree_v2::SIGNATURE.len())
@@ -361,7 +371,10 @@ fn dense_inspection_preserves_node_range_errors(#[case] overflow: bool, #[case] 
     let error = group_links::inspect(
         &OpenedSource::for_test(
             &BytesSource::new(&physical),
-            AddressContext::from_effective_base(BaseAddress::new(base)),
+            ImageFormat::new(
+                widths(),
+                AddressMap::from_effective_base(BaseAddress::new(base)),
+            ),
         ),
         widths(),
         &region,
@@ -402,7 +415,10 @@ fn dense_inspection_rejects_unsupported_heap_configurations(
         .unwrap();
     bytes[512..512 + encoded.len()].copy_from_slice(&encoded);
     let error = group_links::inspect(
-        &OpenedSource::for_test(&BytesSource::new(bytes), addresses()),
+        &OpenedSource::for_test(
+            &BytesSource::new(bytes),
+            ImageFormat::new(widths(), addresses()),
+        ),
         widths(),
         &region,
     )
@@ -470,7 +486,10 @@ fn dense_inspection_rejects_inconsistent_index_metadata(
         .into_value();
     change(&mut bytes, &info);
     let error = group_links::inspect(
-        &OpenedSource::for_test(&BytesSource::new(bytes), addresses()),
+        &OpenedSource::for_test(
+            &BytesSource::new(bytes),
+            ImageFormat::new(widths(), addresses()),
+        ),
         widths(),
         &region,
     )
@@ -498,7 +517,10 @@ fn dense_group_inspector_reports_reserved_bits_in_managed_heap_ids() {
     bytes[at + btree_v2::NODE_PREFIX + size_of::<u32>()] |= RESERVED_HEAP_ID_BIT;
     update_checksum(&mut bytes, at, usize::from(btree_v2::LINK_NAME_RECORD_SIZE));
     let error = group_links::inspect(
-        &OpenedSource::for_test(&BytesSource::new(bytes), addresses()),
+        &OpenedSource::for_test(
+            &BytesSource::new(bytes),
+            ImageFormat::new(widths(), addresses()),
+        ),
         widths(),
         &region,
     )
@@ -545,7 +567,10 @@ fn compact_inspection_rejects_inconsistent_metadata(
     let (bytes, mut region) = fixture(one_link_storage(), false);
     change(&mut region);
     let error = group_links::inspect(
-        &OpenedSource::for_test(&BytesSource::new(bytes), addresses()),
+        &OpenedSource::for_test(
+            &BytesSource::new(bytes),
+            ImageFormat::new(widths(), addresses()),
+        ),
         widths(),
         &region,
     )
@@ -569,8 +594,8 @@ fn bounded_dense_mutation_preserves_existing_children() {
     builder.write(&path).unwrap();
     let mut engine = super::common::open_bounded_session(&path);
     let address = engine
-        .addresses()
-        .resolve(engine.superblock().root_group_address)
+        .address_map()
+        .to_physical(engine.superblock().root_group_address)
         .unwrap()
         .get();
     let info = engine
@@ -580,8 +605,8 @@ fn bounded_dense_mutation_preserves_existing_children() {
     engine.create_group(&ObjectPathBuf::parse("added")).unwrap();
     engine.commit().unwrap();
     let address = engine
-        .addresses()
-        .resolve(engine.superblock().root_group_address)
+        .address_map()
+        .to_physical(engine.superblock().root_group_address)
         .unwrap()
         .get();
     let info = engine
@@ -746,8 +771,8 @@ fn one_link_storage() -> GroupLinkStorage {
     .unwrap()
 }
 
-fn addresses() -> AddressContext {
-    AddressContext::from_effective_base(BaseAddress::new(512))
+fn addresses() -> AddressMap {
+    AddressMap::from_effective_base(BaseAddress::new(512))
 }
 
 fn widths() -> FormatWidths {
@@ -845,8 +870,8 @@ fn replaced_dense_metadata_is_reclaimed_after_publication(
             .unwrap()
     };
     let old_root = engine
-        .addresses()
-        .resolve(engine.superblock().root_group_address)
+        .address_map()
+        .to_physical(engine.superblock().root_group_address)
         .unwrap()
         .get();
     let old = engine
@@ -862,7 +887,7 @@ fn replaced_dense_metadata_is_reclaimed_after_publication(
     engine.create_group(&ObjectPathBuf::parse("added")).unwrap();
     engine.commit().unwrap();
     for &(range, _) in &storage {
-        let stored = engine.addresses().relative(range.start()).unwrap();
+        let stored = engine.address_map().to_stored(range.start()).unwrap();
         let required = AddressRange::new(stored, range.length()).unwrap();
         assert!(
             engine
@@ -950,8 +975,8 @@ fn track_dense_root(path: &Path, indexed: bool) {
     let engine = WriteEngine::open_with_locking(path, FileLocking::Enabled).unwrap();
     let mut superblock = engine.superblock().clone();
     let root = engine
-        .addresses()
-        .resolve(superblock.root_group_address)
+        .address_map()
+        .to_physical(superblock.root_group_address)
         .unwrap()
         .get();
     let inspected = engine

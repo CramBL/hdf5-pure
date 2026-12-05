@@ -166,8 +166,8 @@ fn recovered_metadata_tail_can_hold_a_rebuilt_header() {
     );
     let root = engine
         .context
-        .addresses()
-        .resolve(engine.context.superblock().root_group_address)
+        .address_map()
+        .to_physical(engine.context.superblock().root_group_address)
         .unwrap();
     let before = issued_bytes(&engine);
     disk_log::start();
@@ -282,8 +282,8 @@ fn manager_metadata_failures_preserve_ownership_and_reopen_the_issued_state(
     } else {
         control
             .context
-            .addresses()
-            .resolve(
+            .address_map()
+            .to_physical(
                 control
                     .context
                     .superblock()
@@ -431,8 +431,8 @@ fn large_measured_manager_lists_do_not_require_page_proportional_header_padding(
     );
     let root = engine
         .context
-        .addresses()
-        .resolve(engine.context.superblock().root_group_address)
+        .address_map()
+        .to_physical(engine.context.superblock().root_group_address)
         .unwrap();
     engine
         .commit_persisting(root, ReturnedExtents::default(), TailPlacement::Anywhere)
@@ -476,8 +476,8 @@ fn extension_capacity_is_recovered_and_reclaimed_across_repeated_commits(
     let mut engine = open();
     let initial_extension = engine
         .context
-        .addresses()
-        .resolve(
+        .address_map()
+        .to_physical(
             engine
                 .context
                 .superblock()
@@ -488,7 +488,7 @@ fn extension_capacity_is_recovered_and_reclaimed_across_repeated_commits(
     let initial_region = WriteEngine::gather_oh_messages(
         &engine.image(),
         initial_extension,
-        engine.context.addresses(),
+        engine.context.address_map(),
         engine.context.widths(),
     )
     .unwrap();
@@ -501,8 +501,8 @@ fn extension_capacity_is_recovered_and_reclaimed_across_repeated_commits(
         let previous = engine.persist.as_ref().unwrap().old_blocks.clone();
         let root = engine
             .context
-            .addresses()
-            .resolve(engine.context.superblock().root_group_address)
+            .address_map()
+            .to_physical(engine.context.superblock().root_group_address)
             .unwrap();
         engine
             .commit_persisting(root, ReturnedExtents::default(), TailPlacement::Anywhere)
@@ -511,8 +511,8 @@ fn extension_capacity_is_recovered_and_reclaimed_across_repeated_commits(
         let owned_bytes = owned.iter().map(|block| block.len().get()).sum::<u64>();
         let address = engine
             .context
-            .addresses()
-            .resolve(
+            .address_map()
+            .to_physical(
                 engine
                     .context
                     .superblock()
@@ -523,7 +523,7 @@ fn extension_capacity_is_recovered_and_reclaimed_across_repeated_commits(
         let chunks = edit_header::read_oh_chunks(
             &engine.image(),
             address,
-            engine.context.addresses(),
+            engine.context.address_map(),
             engine.context.widths(),
         )
         .unwrap();
@@ -538,7 +538,7 @@ fn extension_capacity_is_recovered_and_reclaimed_across_repeated_commits(
         let region = WriteEngine::gather_oh_messages(
             &engine.image(),
             address,
-            engine.context.addresses(),
+            engine.context.address_map(),
             engine.context.widths(),
         )
         .unwrap()
@@ -666,8 +666,8 @@ fn a_page_publication_reads_each_protected_extension_chunk_once(#[case] memory: 
         .unwrap();
     let root = engine
         .context
-        .addresses()
-        .resolve(engine.context.superblock().root_group_address)
+        .address_map()
+        .to_physical(engine.context.superblock().root_group_address)
         .unwrap();
     engine
         .commit_persisting_paged(
@@ -679,8 +679,8 @@ fn a_page_publication_reads_each_protected_extension_chunk_once(#[case] memory: 
         .unwrap();
     let extension = engine
         .context
-        .addresses()
-        .resolve(
+        .address_map()
+        .to_physical(
             engine
                 .context
                 .superblock()
@@ -691,7 +691,7 @@ fn a_page_publication_reads_each_protected_extension_chunk_once(#[case] memory: 
     let chunks = edit_header::read_oh_chunks(
         engine.image(),
         extension,
-        engine.context.addresses(),
+        engine.context.address_map(),
         engine.context.widths(),
     )
     .unwrap();
@@ -773,8 +773,8 @@ fn page_manager_emission_orders_large_lists_before_later_continuations(
     let initial_len = engine.image.len();
     let root = engine
         .context
-        .addresses()
-        .resolve(engine.context.superblock().root_group_address)
+        .address_map()
+        .to_physical(engine.context.superblock().root_group_address)
         .unwrap();
     engine
         .commit_persisting(root, ReturnedExtents::default(), TailPlacement::Anywhere)
@@ -967,8 +967,8 @@ fn gapped_page_publication_failures_preserve_predecessor_and_reserved_ownership(
 fn persistence_allocations(engine: &WriteEngine) -> (Vec<Extent>, Vec<Extent>) {
     let address = engine
         .context
-        .addresses()
-        .resolve(
+        .address_map()
+        .to_physical(
             engine
                 .context
                 .superblock()
@@ -979,7 +979,7 @@ fn persistence_allocations(engine: &WriteEngine) -> (Vec<Extent>, Vec<Extent>) {
     let chunks = edit_header::read_oh_chunks(
         engine.image(),
         address,
-        engine.context.addresses(),
+        engine.context.address_map(),
         engine.context.widths(),
     )
     .unwrap()
@@ -988,8 +988,8 @@ fn persistence_allocations(engine: &WriteEngine) -> (Vec<Extent>, Vec<Extent>) {
         Extent::new(
             engine
                 .context
-                .addresses()
-                .relative(chunk.span.start())
+                .address_map()
+                .to_stored(chunk.span.start())
                 .unwrap(),
             ByteLength::new(chunk.span.length()),
         )
@@ -998,17 +998,19 @@ fn persistence_allocations(engine: &WriteEngine) -> (Vec<Extent>, Vec<Extent>) {
     .collect::<Vec<_>>();
     let file = File::from_bytes(issued_bytes(engine)).unwrap();
     let info = file.file_space_info().unwrap().unwrap();
-    let (_, managers) = crate::free_space_manager::read_persisted_sections_source(
-        &engine.image(),
-        engine.context.widths(),
-        engine.context.addresses().effective_base(),
+    let (_, managers) = crate::free_space_manager::read_persisted_sections(
+        crate::source::PhysicalView::new(&engine.opened_source()),
         &info.manager_addrs,
     )
     .unwrap();
     let mut owned = chunks.clone();
     owned.extend(managers.into_iter().map(|range| {
         Extent::new(
-            engine.context.addresses().relative(range.start()).unwrap(),
+            engine
+                .context
+                .address_map()
+                .to_stored(range.start())
+                .unwrap(),
             ByteLength::new(range.length()),
         )
         .unwrap()

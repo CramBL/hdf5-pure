@@ -106,8 +106,8 @@ fn native_persisted_sections_preserve_stored_and_physical_coordinates(
             end,
             session
                 .inner
-                .addresses()
-                .resolve(stored.checked_add(length).unwrap())
+                .address_map()
+                .to_physical(stored.checked_add(length).unwrap())
                 .unwrap()
         );
         assert_eq!(section.length().get(), length);
@@ -123,7 +123,7 @@ fn native_persisted_sections_preserve_stored_and_physical_coordinates(
         u64::try_from(encoded_base).unwrap()
     );
     assert_eq!(
-        reader.inner.addresses().effective_base().get(),
+        reader.inner.address_map().effective_base().get(),
         u64::try_from(signature).unwrap()
     );
     assert_eq!(report, persisted);

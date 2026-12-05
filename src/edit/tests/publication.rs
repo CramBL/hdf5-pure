@@ -363,7 +363,11 @@ fn publication_encodes_the_physical_root_once(
     .unwrap();
     assert_eq!(engine.context.superblock().version(), version);
     let stored_root = engine.context.superblock().root_group_address;
-    let root = engine.context.addresses().resolve(stored_root).unwrap();
+    let root = engine
+        .context
+        .address_map()
+        .to_physical(stored_root)
+        .unwrap();
     assert_eq!(root.get(), userblock as u64 + stored_root.get());
     let eof = engine.image.len();
     engine.publish_nonpersisting(root, None).unwrap();

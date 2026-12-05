@@ -74,7 +74,11 @@ fn persistent_reuse_precedes_aggregates(
     };
     assert_eq!(
         address,
-        engine.addresses().resolve(expected.start()).unwrap().get()
+        engine
+            .address_map()
+            .to_physical(expected.start())
+            .unwrap()
+            .get()
     );
     if !immediate {
         assert_eq!(engine.aggregation, Some(policy));
@@ -619,8 +623,8 @@ fn assert_spare_excluded(engine: &WriteEngine, spare: &[Extent]) {
     for extent in spare {
         let start = engine
             .context
-            .addresses()
-            .resolve(extent.start())
+            .address_map()
+            .to_physical(extent.start())
             .unwrap()
             .get();
         assert!(

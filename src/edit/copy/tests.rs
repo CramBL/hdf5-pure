@@ -12,7 +12,7 @@ use test_util::object_header::v2;
 use test_util::widths::Widths;
 
 use crate::access_mode::AccessMode;
-use crate::address::AddressContext;
+use crate::address::{AddressMap, ImageFormat};
 use crate::error::{Error, FormatError};
 use crate::object_graph::ObjectId;
 use crate::reader::OpenedSource;
@@ -134,14 +134,14 @@ fn dense_copy_inspects_datatypes_before_short_values(
     let path = directory.path().join("short-attribute.h5");
     std::fs::write(&path, &bytes).unwrap();
     let source = BytesSource::new(bytes.as_slice());
-    let located = superblock::read(&source).unwrap();
-    let addresses = AddressContext::from_effective_base(located.superblock.base_address);
+    let located = superblock::read(bytes.as_slice()).unwrap();
+    let addresses = AddressMap::from_effective_base(located.superblock.base_address);
     let object = WriteEngine::read_object(
-        &OpenedSource::for_test(&source, addresses),
+        &OpenedSource::for_test(&source, ImageFormat::new(located.widths, addresses)),
         AccessMode::ReadOnly,
         ObjectId::new(
             addresses
-                .resolve(located.superblock.root_group_address)
+                .to_physical(located.superblock.root_group_address)
                 .unwrap(),
         ),
         located.widths,

@@ -7,7 +7,8 @@ use hdf5_pure_core::__private::FileRange;
 use crate::convert::Narrow;
 use crate::edit::analysis::{AnalysisPhase, ReconstructionSource};
 use crate::error::{Error, FormatError};
-use crate::source::{PhysicalSource, Source};
+use crate::read_at::ReadAt;
+use crate::source::OriginalSourceReader;
 
 impl AnalysisPhase<'_> {
     /// Returns cached content observations for this phase's physical residual intervals.
@@ -35,7 +36,7 @@ impl AnalysisPhase<'_> {
         if coverage.content.is_none() {
             let opened = engine.opened_source();
             let contents =
-                ResidualContents::read(&PhysicalSource::new(&opened), &coverage.residuals)?;
+                ResidualContents::read(&OriginalSourceReader::new(&opened), &coverage.residuals)?;
             return Ok(coverage.content.insert(contents));
         }
         coverage
@@ -66,10 +67,7 @@ impl ResidualContents {
     /// # Errors
     ///
     /// Returns errors from [`ResidualContent::read`].
-    fn read(
-        source: &PhysicalSource<'_, impl Source + ?Sized>,
-        ranges: &[FileRange],
-    ) -> Result<Self, FormatError> {
+    fn read(source: &(impl ReadAt + ?Sized), ranges: &[FileRange]) -> Result<Self, FormatError> {
         let mut scratch = [0_u8; READ_BUFFER_LEN];
         let intervals = ranges
             .iter()
@@ -98,7 +96,7 @@ impl ResidualContent {
     /// Returns [`FormatError::OffsetOverflow`] if a position exceeds [`u64::MAX`], or
     /// [`FormatError::ValueTooLargeForPlatform`] if a read length exceeds [`usize::MAX`].
     fn read(
-        source: &PhysicalSource<'_, impl Source + ?Sized>,
+        source: &(impl ReadAt + ?Sized),
         range: FileRange,
         scratch: &mut [u8; READ_BUFFER_LEN],
     ) -> Result<Self, FormatError> {
@@ -111,7 +109,7 @@ impl ResidualContent {
                 .min(scratch.len().to_u64())
                 .to_usize()?;
             let buffer = &mut scratch[..length];
-            if source.read_at(cursor, buffer).is_err() {
+            if source.read_into(cursor, buffer).is_err() {
                 break ResidualOutcome::ReadFailed;
             }
             if buffer.iter().any(|&byte| byte != 0) {

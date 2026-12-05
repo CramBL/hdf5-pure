@@ -107,8 +107,9 @@ impl PendingEditInventory<'_> {
                 actual: applied.cloned(),
             });
         }
-        let actual = ObjectId::resolve(engine.addresses(), engine.superblock().root_group_address)
-            .map_err(ParentPreparationError::Address)?;
+        let actual =
+            ObjectId::resolve(engine.address_map(), engine.superblock().root_group_address)
+                .map_err(ParentPreparationError::Address)?;
         if source.object() != actual {
             return Err(ParentPreparationError::OriginalRoot {
                 expected: source.object(),

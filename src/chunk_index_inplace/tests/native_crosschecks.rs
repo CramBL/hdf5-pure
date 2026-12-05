@@ -112,7 +112,7 @@ fn ea_publication_preserves_native_values_and_recorded_widths(
             let range = secondary.parse_range();
             metadata_io::require_range(&store, range).unwrap();
             let bytes = store
-                .read_exact_at(range.start().get(), range.length().to_usize().unwrap())
+                .read_bytes(range.start(), range.length().to_usize().unwrap())
                 .unwrap();
             secondary
                 .parse(FileRegion::new(range, &bytes).unwrap())
@@ -192,7 +192,9 @@ fn finite_layout_field_encoders_match_native_storage(
         .iter()
         .find(|message| message.msg_type == MessageType::DATA_LAYOUT)
         .unwrap();
-    let body = store.read_exact_at(message.data_off, message.size).unwrap();
+    let body = store
+        .read_bytes(PhysicalAddress::new(message.data_off), message.size)
+        .unwrap();
     let (layout, fields) = DataLayout::decode_prefix(&body, widths)
         .unwrap()
         .into_value()
@@ -277,7 +279,9 @@ fn native_writes_consume_streamed_empty_fixed_arrays(
         .iter()
         .find(|message| message.msg_type == MessageType::DATA_LAYOUT)
         .unwrap();
-    let body = store.read_exact_at(message.data_off, message.size).unwrap();
+    let body = store
+        .read_bytes(PhysicalAddress::new(message.data_off), message.size)
+        .unwrap();
     let (
         layout,
         Some(ChunkIndexFields::FixedArray {
@@ -301,10 +305,10 @@ fn native_writes_consume_streamed_empty_fixed_arrays(
     let plan = FixedArrayPlan::new(entries.to_u64(), 16, widths, filtered).unwrap();
     assert_eq!(page_bits, plan.page_bits());
     let header_length = plan.block_lengths().next().unwrap();
-    let addresses = store.addresses();
+    let addresses = store.address_map();
     let allocation = store
         .allocate_encoded(plan.total_len(), AllocationClass::Metadata, |at| {
-            let header = addresses.relative(at)?;
+            let header = addresses.to_stored(at)?;
             let placed = plan.place(header, header.checked_add(header_length)?)?;
             let mut output = placed.serialize_header()?;
             placed.emit_empty_data_block::<FormatError>(|bytes| {
@@ -320,7 +324,7 @@ fn native_writes_consume_streamed_empty_fixed_arrays(
         .confirm(allocation)
         .unwrap();
     let range = store.allocation_publication().require(&confirmed).unwrap();
-    let header_address = addresses.relative(range.start()).unwrap();
+    let header_address = addresses.to_stored(range.start()).unwrap();
     let encoded = field.encode(Some(header_address)).unwrap();
     ObjectHeaderField::new(message, field.range())
         .unwrap()
@@ -330,8 +334,8 @@ fn native_writes_consume_streamed_empty_fixed_arrays(
     let locator = FixedArrayHeaderLocator::new(widths, BaseAddress::ZERO, header_address);
     let header_range = locator.parse_range().unwrap();
     let header_bytes = store
-        .read_exact_at(
-            header_range.start().get(),
+        .read_bytes(
+            header_range.start(),
             header_range.length().to_usize().unwrap(),
         )
         .unwrap();
@@ -343,7 +347,7 @@ fn native_writes_consume_streamed_empty_fixed_arrays(
     let block = header.data_block().unwrap();
     let prefix = block.parse_range().unwrap();
     let prefix_bytes = store
-        .read_exact_at(prefix.start().get(), prefix.length().to_usize().unwrap())
+        .read_bytes(prefix.start(), prefix.length().to_usize().unwrap())
         .unwrap();
     match block
         .parse(FileRegion::new(prefix, &prefix_bytes).unwrap())
@@ -388,8 +392,8 @@ fn native_writes_consume_streamed_empty_fixed_arrays(
     reopened.close().unwrap();
     let rewritten = WindowProbeStore::open(fs::read(&path).unwrap());
     let bytes = rewritten
-        .read_exact_at(
-            header_range.start().get(),
+        .read_bytes(
+            header_range.start(),
             header_range.length().to_usize().unwrap(),
         )
         .unwrap();
@@ -452,7 +456,7 @@ fn fixed_array_appends_preserve_native_values_pages_and_widths(
         let block = header.data_block().unwrap();
         let range = block.parse_range().unwrap();
         let bytes = store
-            .read_exact_at(range.start().get(), range.length().to_usize().unwrap())
+            .read_bytes(range.start(), range.length().to_usize().unwrap())
             .unwrap();
         match block
             .parse(FileRegion::new(range, &bytes).unwrap())
@@ -547,7 +551,9 @@ fn fixed_header(store: &WindowProbeStore) -> Option<FixedArrayHeader> {
         .iter()
         .find(|message| message.msg_type == MessageType::DATA_LAYOUT)
         .unwrap();
-    let bytes = store.read_exact_at(message.data_off, message.size).unwrap();
+    let bytes = store
+        .read_bytes(PhysicalAddress::new(message.data_off), message.size)
+        .unwrap();
     let DataLayout::Chunked {
         index: ChunkIndexLayout::FixedArray { address },
         ..
@@ -561,12 +567,12 @@ fn fixed_header(store: &WindowProbeStore) -> Option<FixedArrayHeader> {
     address.map(|address| {
         let locator = FixedArrayHeaderLocator::new(
             store.widths(),
-            store.addresses().effective_base(),
+            store.address_map().effective_base(),
             address,
         );
         let range = locator.parse_range().unwrap();
         let bytes = store
-            .read_exact_at(range.start().get(), range.length().to_usize().unwrap())
+            .read_bytes(range.start(), range.length().to_usize().unwrap())
             .unwrap();
         locator
             .parse(FileRegion::new(range, &bytes).unwrap())
@@ -727,7 +733,9 @@ fn single_chunk_appends_preserve_native_values_and_widths(
         .iter()
         .find(|message| message.msg_type == MessageType::DATA_LAYOUT)
         .unwrap();
-    let body = store.read_exact_at(layout.data_off, layout.size).unwrap();
+    let body = store
+        .read_bytes(PhysicalAddress::new(layout.data_off), layout.size)
+        .unwrap();
     let DataLayout::Chunked {
         index:
             ChunkIndexLayout::SingleChunk {

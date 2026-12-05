@@ -6,7 +6,7 @@ use alloc::vec::Vec;
 use hdf5_pure_format::__private::BTreeV1Node;
 
 #[cfg(test)]
-use crate::address::AddressContext;
+use crate::address::AddressMap;
 use crate::address::StoredAddress;
 #[cfg(test)]
 use crate::address::StoredAddressExt;
@@ -15,7 +15,7 @@ use crate::address::{BaseAddress, BaseAddressExt};
 use crate::convert::Narrow;
 use crate::error::FormatError;
 use crate::source::PhysicalBytes;
-use crate::source::StoredMetadata;
+use crate::source::StoredMetadataAdapter;
 use crate::source::StoredRead;
 use crate::width::FormatWidths;
 
@@ -46,7 +46,11 @@ pub fn collect_symbol_table_nodes(
         |address| {
             BTreeV1Node::parse_at(
                 physical.bytes(),
-                physical.addresses().resolve(address)?.get().to_usize()?,
+                physical
+                    .address_map()
+                    .to_physical(address)?
+                    .get()
+                    .to_usize()?,
                 widths,
             )
         },
@@ -75,7 +79,9 @@ pub fn collect_symbol_table_nodes_from_source(
     widths: FormatWidths,
 ) -> Result<Vec<StoredAddress>, FormatError> {
     collect_group_nodes(
-        |address| BTreeV1Node::parse_from_source(&StoredMetadata(source), address.get(), widths),
+        |address| {
+            BTreeV1Node::parse_from_source(&StoredMetadataAdapter(source), address.get(), widths)
+        },
         widths,
         btree_address,
     )
@@ -137,7 +143,7 @@ mod tests {
     use super::*;
     use crate::placed_source::PlacedSource;
     use crate::source::BytesSource;
-    use crate::source::PhysicalSource;
+    use crate::source::StoredView;
     use crate::width::OffsetWidth;
 
     #[rstest]
@@ -204,7 +210,7 @@ mod tests {
         let snods = collect_symbol_table_nodes(
             PhysicalBytes::for_test(
                 &file,
-                AddressContext::from_effective_base(BaseAddress::new(base)),
+                AddressMap::from_effective_base(BaseAddress::new(base)),
             ),
             StoredAddress::new(internal_offset as u64),
             FormatWidths::from_sizes(os, ls).unwrap(),
@@ -237,7 +243,7 @@ mod tests {
         let err = collect_symbol_table_nodes(
             PhysicalBytes::for_test(
                 &file,
-                AddressContext::from_effective_base(BaseAddress::new(base)),
+                AddressMap::from_effective_base(BaseAddress::new(base)),
             ),
             StoredAddress::new(0),
             FormatWidths::from_sizes(8, 8).unwrap(),
@@ -276,7 +282,7 @@ mod tests {
         let err = collect_symbol_table_nodes(
             PhysicalBytes::for_test(
                 &file,
-                AddressContext::from_effective_base(BaseAddress::new(base)),
+                AddressMap::from_effective_base(BaseAddress::new(base)),
             ),
             StoredAddress::new(0),
             FormatWidths::from_sizes(os, ls).unwrap(),
@@ -347,7 +353,7 @@ mod tests {
             collect_symbol_table_nodes(
                 PhysicalBytes::for_test(
                     &image,
-                    AddressContext::from_effective_base(BaseAddress::new(base))
+                    AddressMap::from_effective_base(BaseAddress::new(base))
                 ),
                 StoredAddress::ZERO,
                 FormatWidths::from_sizes(8, 8).unwrap(),
@@ -417,7 +423,7 @@ mod tests {
             collect_symbol_table_nodes(
                 PhysicalBytes::for_test(
                     &resident,
-                    AddressContext::from_effective_base(BaseAddress::new(base))
+                    AddressMap::from_effective_base(BaseAddress::new(base))
                 ),
                 StoredAddress::ZERO,
                 FormatWidths::from_sizes(8, 8).unwrap(),
@@ -440,7 +446,7 @@ mod tests {
         let node = btree_v1::node_with_group_keys(node_type, 0, &[0, 1], &[0x100], WIDTHS);
         assert_eq!(node.len(), 48);
         image.extend_from_slice(&node[..available]);
-        let addresses = AddressContext::from_effective_base(BaseAddress::new(base.to_u64()));
+        let addresses = AddressMap::from_effective_base(BaseAddress::new(base.to_u64()));
         let widths = FormatWidths::from_sizes(8, 8).unwrap();
         assert_eq!(
             collect_symbol_table_nodes(
@@ -455,7 +461,7 @@ mod tests {
             },
         );
         let source = BytesSource::new(&image);
-        let stored = PhysicalSource::for_test(&source, addresses).stored();
+        let stored = StoredView::for_test(&source, addresses);
         assert_eq!(
             collect_symbol_table_nodes_from_source(&stored, StoredAddress::ZERO, widths)
                 .unwrap_err(),
@@ -468,10 +474,10 @@ mod tests {
 
     #[test]
     fn collect_preserves_address_overflow() {
-        let addresses = AddressContext::from_effective_base(BaseAddress::new(512));
+        let addresses = AddressMap::from_effective_base(BaseAddress::new(512));
         let widths = FormatWidths::from_sizes(8, 8).unwrap();
         let source = BytesSource::new(&[]);
-        let stored = PhysicalSource::for_test(&source, addresses).stored();
+        let stored = StoredView::for_test(&source, addresses);
         let expected = FormatError::OffsetOverflow {
             offset: u64::MAX - 1,
             length: 512,

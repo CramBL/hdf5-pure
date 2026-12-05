@@ -34,8 +34,8 @@ impl<'engine> PublishedTree<'engine> {
     ) -> Result<Self, FormatError> {
         engine
             .context
-            .addresses()
-            .resolve(engine.context.superblock().root_group_address)?;
+            .address_map()
+            .to_physical(engine.context.superblock().root_group_address)?;
         let end = PhysicalAddress::new(engine.context.superblock().eof_address);
         Ok(Self {
             engine,

@@ -5,7 +5,7 @@ use std::fmt;
 
 #[cfg(test)]
 use crate::VariableLengthStringType;
-use crate::address::AddressContext;
+use crate::address::AddressMap;
 use crate::datatype::CharacterSet;
 use crate::datatype::Datatype;
 use crate::error::{Error, FormatError};
@@ -175,7 +175,7 @@ pub(crate) fn attrs_to_map<S: crate::source::Source + ?Sized>(
     attrs: &[crate::attribute::AttributeMessage],
     source: &S,
     widths: FormatWidths,
-    addresses: AddressContext,
+    addresses: AddressMap,
 ) -> Result<HashMap<std::string::String, AttrValue>, Error> {
     let mut map = HashMap::new();
     for attr in attrs {
@@ -238,7 +238,7 @@ fn decode_attr_value<S: crate::source::Source + ?Sized>(
     attr: &crate::attribute::AttributeMessage,
     source: &S,
     widths: FormatWidths,
-    addresses: AddressContext,
+    addresses: AddressMap,
 ) -> Result<DecodedAttrValue, FormatError> {
     use crate::dataspace::DataspaceType;
     use crate::datatype::Datatype;

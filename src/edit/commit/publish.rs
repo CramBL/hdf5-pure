@@ -123,7 +123,7 @@ impl WriteEngine {
             root: new_root,
             batch,
         } = pending;
-        let mut to_free = batch.into_stored(self.context.addresses())?;
+        let mut to_free = batch.into_stored(self.context.address_map())?;
         if let Some(storage) = storage {
             storage.exclude_publication(self, &to_free, TailPlacement::Anywhere)?;
         }
@@ -162,7 +162,7 @@ impl WriteEngine {
         let snapshot = self.snapshot_free();
         let mut trunc_to = self.release_freed(to_free)?;
         if let Some(aggregation) = self.aggregation {
-            let end = self.context.addresses().resolve(aggregation.eoa())?;
+            let end = self.context.address_map().to_physical(aggregation.eoa())?;
             if end.get() < self.image.len() {
                 trunc_to = Some(end);
             }
@@ -415,7 +415,7 @@ impl WriteEngine {
         trunc_to: Option<PhysicalAddress>,
         storage: Option<&OriginalStorage>,
     ) -> Result<(), PublicationError> {
-        let base = self.context.addresses();
+        let base = self.context.address_map();
         let new_eof = trunc_to.unwrap_or_else(|| PhysicalAddress::new(self.image.len()));
         if let Some(storage) = storage {
             storage.exclude_space(self)?;
@@ -428,13 +428,13 @@ impl WriteEngine {
         ) {
             // Adopt the proposed superblock after the publication write and barrier succeed.
             let mut new_sb = self.context.superblock().clone();
-            new_sb.root_group_address = base.relative(new_root)?;
+            new_sb.root_group_address = base.to_stored(new_root)?;
             new_sb.eof_address = new_eof.get();
             // Preserve this session's status flags, including an active crash mark.
             new_sb.set_consistency_flags(self.held_status_flags)?;
             self.publish_superblock(self.context.propose(new_sb)?.encode()?)?;
         } else {
-            let stored_root = base.relative(new_root)?;
+            let stored_root = base.to_stored(new_root)?;
             let mut superblock = self.context.superblock().clone();
             superblock.root_group_address = stored_root;
             superblock.eof_address = new_eof.get();
@@ -477,12 +477,12 @@ impl WriteEngine {
                     &mut self.space,
                     to_free.into_iter().map(|(extent, _)| extent),
                 )?
-                .map(|cut| self.context.addresses().resolve(cut))
+                .map(|cut| self.context.address_map().to_physical(cut))
                 .transpose();
         }
         self.space
             .release_freed(eoa, to_free.into_iter().map(|(extent, _)| extent))
-            .map(|cut| self.context.addresses().resolve(cut))
+            .map(|cut| self.context.address_map().to_physical(cut))
             .transpose()
     }
 
@@ -640,11 +640,11 @@ impl WriteEngine {
         if placement == TailPlacement::Preserve {
             old_blocks.clear();
         }
-        let base = self.context.addresses();
+        let base = self.context.address_map();
 
         // Resolve the stored extension address before reading its object header.
         let old_ext_addr = base
-            .resolve(
+            .to_physical(
                 self.context
                     .superblock()
                     .superblock_extension_address
@@ -715,7 +715,7 @@ impl WriteEngine {
             tail_end <= final_eoa,
             "the tail must end at or below the end-of-allocation it was placed under"
         );
-        let final_eof = self.context.addresses().resolve(final_eoa)?;
+        let final_eof = self.context.address_map().to_physical(final_eoa)?;
         let aggregation = self
             .aggregation
             .map(|state| state.reconcile(final_eoa))
@@ -800,7 +800,7 @@ impl WriteEngine {
         // Complete the content barrier before publishing the root, EOF, and extension.
         self.persistence_barrier(purpose)?;
         let mut new_sb = self.context.superblock().clone();
-        new_sb.root_group_address = self.context.addresses().relative(new_root)?;
+        new_sb.root_group_address = self.context.address_map().to_stored(new_root)?;
         new_sb.eof_address = final_eof.get();
         new_sb.superblock_extension_address = Some(ext_addr);
         // Preserve any status flags held by this session.
@@ -1042,14 +1042,14 @@ impl WriteEngine {
             )
         };
 
-        let base = self.context.addresses();
+        let base = self.context.address_map();
 
         // Record existing tail padding before planning the metadata reservation.
         self.pad_to_page()?;
 
         // Resolve the stored extension address before reading its object header.
         let old_ext_addr = base
-            .resolve(
+            .to_physical(
                 self.context
                     .superblock()
                     .superblock_extension_address
@@ -1125,8 +1125,9 @@ impl WriteEngine {
         let final_geometry = final_header.geometry()?;
         let ext_oh = final_geometry
             .into_placed_allocation(extension.iter().map(|allocation| allocation.range()))?;
-        let physical_region = FileRange::new(base.resolve(region.start())?, region.len().get())?;
-        let final_eof = base.resolve(final_eoa)?;
+        let physical_region =
+            FileRange::new(base.to_physical(region.start())?, region.len().get())?;
+        let final_eof = base.to_physical(final_eoa)?;
         if let Some(storage) = storage {
             storage.exclude_extent(self, region, SpaceClaim::Metadata)?;
             if !reused && let Some(padding) = FreeExtent::between(region.end(), final_eoa) {
@@ -1161,7 +1162,7 @@ impl WriteEngine {
         // Complete the content barrier before publishing the root, EOF, and extension.
         self.persistence_barrier(purpose)?;
         let mut new_sb = self.context.superblock().clone();
-        new_sb.root_group_address = self.context.addresses().relative(new_root)?;
+        new_sb.root_group_address = self.context.address_map().to_stored(new_root)?;
         new_sb.eof_address = final_eof.get();
         new_sb.superblock_extension_address = Some(ext_addr);
         // Preserve the crash mark throughout a page-buffered session.

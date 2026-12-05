@@ -37,7 +37,7 @@ impl AnalysisPhase<'_> {
             return Ok(OwnerDomain::Unavailable(reason));
         }
         let original = ObjectId::resolve(
-            self.engine.addresses(),
+            self.engine.address_map(),
             self.engine.superblock().root_group_address,
         )?;
         let session = self.engine.context.allocations.session();
@@ -84,7 +84,7 @@ impl AnalysisPhase<'_> {
             return Ok(Some(DomainUnavailable::Publication));
         }
         let Ok(original) = ObjectId::resolve(
-            self.engine.addresses(),
+            self.engine.address_map(),
             self.engine.superblock().root_group_address,
         ) else {
             return Ok(Some(DomainUnavailable::Root));

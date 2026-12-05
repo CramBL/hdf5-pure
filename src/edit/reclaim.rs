@@ -21,7 +21,7 @@ use hdf5_pure_space::__private::PageClassEvidence;
 use hdf5_pure_space::__private::PageType;
 
 use crate::access_mode::AccessMode;
-use crate::address::AddressContext;
+use crate::address::AddressMap;
 use crate::address::StoredAddress;
 #[cfg(test)]
 use crate::address::StoredAddressExt;
@@ -44,8 +44,8 @@ use crate::message_type::MessageType;
 use crate::object_graph::{ObjectId, ObjectTraversal, TraversalBudget};
 use crate::object_header::HeaderMessage;
 use crate::object_header::ObjectHeader;
-use crate::source::PhysicalSource;
-use crate::source::{Source, SourceMetadata};
+use crate::source::PhysicalView;
+use crate::source::{Source, SourceMetadataAdapter, SourceReader};
 
 use super::GlobalHeapLiveness;
 #[cfg(doc)]
@@ -154,8 +154,8 @@ impl WriteEngine {
         let mut live_metadata_space = Vec::new();
         let root = self
             .context
-            .addresses()
-            .resolve(self.context.superblock().root_group_address)?;
+            .address_map()
+            .to_physical(self.context.superblock().root_group_address)?;
         let root = ObjectId::new(root);
         let mut liveness = headers.as_ref().map(|_| GlobalHeapLiveness {
             referenced_collections: BTreeSet::new(),
@@ -190,13 +190,13 @@ impl WriteEngine {
         if let Some(extension) = self.context.superblock().superblock_extension_address
             && !extension.is_undefined(self.widths().offsets)
         {
-            let extension = self.context.addresses().resolve(extension)?;
+            let extension = self.context.address_map().to_physical(extension)?;
             let header = ObjectHeader::parse_from_source(
-                &SourceMetadata(&self.image()),
+                &SourceMetadataAdapter(&self.image()),
                 AccessMode::ReadWrite,
                 extension.get(),
                 self.widths(),
-                self.context.addresses().effective_base(),
+                self.context.address_map().effective_base(),
             )?;
             live_metadata_space.extend(self.oh_chunk_spans(extension)?);
             analysis_complete &= header.messages.iter().all(|message| {
@@ -214,11 +214,8 @@ impl WriteEngine {
         let mut free_space_manager_space = Vec::new();
         if let Some((_, info)) = Self::extension_fsinfo(&self.image(), &self.context)? {
             if info.persist {
-                let widths = self.widths();
-                let (_, blocks) = crate::free_space_manager::read_persisted_sections_source(
-                    &self.image(),
-                    widths,
-                    self.context.addresses().effective_base(),
+                let (_, blocks) = crate::free_space_manager::read_persisted_sections(
+                    PhysicalView::new(&self.opened_source()),
                     &info.manager_addrs,
                 )?;
                 free_space_manager_space.extend(blocks);
@@ -269,7 +266,7 @@ impl WriteEngine {
     /// Returns the errors of [`global_heap::walk_collection`].
     pub(super) fn collection_span(&self, address: u64) -> Result<FileRange, FormatError> {
         global_heap::walk_collection(
-            self.image(),
+            &SourceReader::new(self.image()),
             self.widths().lengths,
             PhysicalAddress::new(address),
             |_| {},
@@ -289,7 +286,7 @@ impl WriteEngine {
         Ok(super::object_header::read_oh_chunks(
             &self.image(),
             addr,
-            self.context.addresses(),
+            self.context.address_map(),
             self.context.widths(),
         )?
         .into_iter()
@@ -340,7 +337,7 @@ impl WriteEngine {
         };
 
         let opened = self.opened_source();
-        let stored = PhysicalSource::new(&opened).stored();
+        let stored = PhysicalView::new(&opened).stored();
         let index = crate::attribute::collect_dense_attribute_index_storage_extents(
             &stored,
             &attr_info,
@@ -370,7 +367,7 @@ impl WriteEngine {
             return Some(Vec::new());
         };
         let index = crate::group::v2::collect_dense_group_index_storage_extents(
-            &PhysicalSource::new(&self.opened_source()).stored(),
+            &PhysicalView::new(&self.opened_source()).stored(),
             link_info,
             self.widths(),
         )
@@ -402,12 +399,12 @@ impl WriteEngine {
         heap_address: StoredAddress,
         index: &[Extent],
     ) -> Option<Vec<(FileRange, FreeClass)>> {
-        let base = self.context.addresses();
+        let base = self.context.address_map();
         let eof = self.image.len();
         let index_spans = index
             .iter()
             .map(|extent| {
-                FileRange::new(base.resolve(extent.start()).ok()?, extent.len().get()).ok()
+                FileRange::new(base.to_physical(extent.start()).ok()?, extent.len().get()).ok()
             })
             .collect::<Option<Vec<_>>>()?;
         let mut proven = owned.to_vec();
@@ -439,9 +436,9 @@ impl WriteEngine {
         &self,
         heap_address: StoredAddress,
     ) -> Option<Vec<(FileRange, FreeClass)>> {
-        let base = self.context.addresses();
+        let base = self.context.address_map();
         let storage = fractal_heap_storage::collect_fractal_heap_storage_from_source(
-            &PhysicalSource::new(&self.opened_source()).stored(),
+            &PhysicalView::new(&self.opened_source()).stored(),
             heap_address,
             self.widths(),
         )
@@ -455,7 +452,7 @@ impl WriteEngine {
             .into_iter()
             .map(|(addr, len, class)| {
                 Some((
-                    FileRange::new(base.resolve(addr).ok()?, len.get()).ok()?,
+                    FileRange::new(base.to_physical(addr).ok()?, len.get()).ok()?,
                     class,
                 ))
             })
@@ -464,7 +461,7 @@ impl WriteEngine {
 
     /// Discovers the current root's hard-link topology for incoming-link checks.
     ///
-    /// Enumerates group links through [`group_v2::resolve_group_entries_from_source`]. Returns
+    /// Enumerates group links through [`group_v2::resolve_group_entries`]. Returns
     /// `None` if complete discovery fails. The caller supplies the topology to
     /// [`Self::collect_free_spans`] to require one incoming hard link before reclamation.
     pub(super) fn count_incoming_hard_links(&self) -> Option<CompleteTopology<'_>> {
@@ -526,14 +523,14 @@ impl WriteEngine {
         out: &mut Vec<(FileRange, FreeClass)>,
     ) -> Option<ObjectStorageKind> {
         let addr = object.header_address();
-        let base = self.context.addresses();
+        let base = self.context.address_map();
         let file_len = self.image().len();
         // The header's own chunks. If they cannot be mapped, account for nothing.
         let spans = self.oh_chunk_spans(addr).ok()?;
         let region = Self::gather_oh_messages(
             &self.image(),
             addr,
-            self.context.addresses(),
+            self.context.address_map(),
             self.context.widths(),
         )
         .ok();
@@ -571,7 +568,7 @@ impl WriteEngine {
                 // absolute file offset is what this bounds-checks and records.
                 if !data_addr.is_undefined(self.widths().offsets) && data_size > 0 {
                     if let Ok(range) = base
-                        .resolve(data_addr)
+                        .to_physical(data_addr)
                         .and_then(|address| FileRange::new(address, data_size))
                     {
                         if range.end() <= PhysicalAddress::new(file_len) {
@@ -649,7 +646,7 @@ impl WriteEngine {
         spans
             .iter()
             .map(|&range| {
-                let stored = self.context.addresses().relative(range.start())?;
+                let stored = self.context.address_map().to_stored(range.start())?;
                 Ok((
                     range,
                     self.space
@@ -774,10 +771,10 @@ impl WriteEngine {
             classified.extend(index.into_iter().map(|range| (range, class)));
             return;
         };
-        let addresses = self.context.addresses();
+        let addresses = self.context.address_map();
         let permits = |boundary| {
             addresses
-                .relative(boundary)
+                .to_stored(boundary)
                 .is_ok_and(|stored| !stored.get().is_multiple_of(page_size.get()))
         };
         let borrowed = ChunkDataBoundaries::new(data, false);
@@ -807,7 +804,7 @@ impl WriteEngine {
             .enumerate()
             .map(|(position, &range)| {
                 let class = addresses
-                    .relative(range.start())
+                    .to_stored(range.start())
                     .ok()
                     .and_then(|start| Extent::new(start, ByteLength::new(range.length())))
                     .map_or(PageClassEvidence::Unknown, |extent| {
@@ -857,7 +854,7 @@ impl WriteEngine {
         let region = Self::gather_oh_messages(
             &self.image(),
             addr.header_address(),
-            self.context.addresses(),
+            self.context.address_map(),
             self.context.widths(),
         )
         .ok()?;
@@ -900,9 +897,9 @@ impl WriteEngine {
         // Enumerate stored-coordinate ranges through a view framed at the effective base.
         // Resolve each range for physical ownership checks before converting it to an allocator
         // extent during reclamation.
-        let base = self.context.addresses();
+        let base = self.context.address_map();
         let split = crate::chunked_read::collect_chunked_storage_spans(
-            &PhysicalSource::new(&self.opened_source()).stored(),
+            &PhysicalView::new(&self.opened_source()).stored(),
             &layout,
             &dataspace,
             self.widths(),
@@ -912,9 +909,7 @@ impl WriteEngine {
         // B-tree is metadata by the format's allocation taxonomy. Other index structures are
         // classified through admitted typed fragments or proven adjacency to chunk data. An index
         // with an unproven PAGE type is recorded as dead.
-        let physical = |range: AddressRange<StoredAddress>| {
-            FileRange::new(base.resolve(range.start()).ok()?, range.length()).ok()
-        };
+        let physical = |range: AddressRange<StoredAddress>| base.to_physical_range(range).ok();
         let data = split
             .data
             .into_iter()
@@ -967,8 +962,8 @@ impl WriteEngine {
                     .zip(index.iter().map(|range| range.end()).max());
                 index.iter().all(|range| {
                     self.context
-                        .addresses()
-                        .relative(range.start())
+                        .address_map()
+                        .to_stored(range.start())
                         .is_ok_and(|stored| {
                             !touches_page_zero(
                                 page_size,
@@ -997,7 +992,7 @@ impl WriteEngine {
         let region = Self::gather_oh_messages(
             &self.image(),
             addr.header_address(),
-            self.context.addresses(),
+            self.context.address_map(),
             self.context.widths(),
         )
         .ok()?;
@@ -1023,16 +1018,16 @@ impl WriteEngine {
         if !matches!(layout, DataLayout::Chunked { .. }) {
             return None;
         }
-        let base = self.context.addresses();
+        let base = self.context.address_map();
         let stored = chunked_read::chunk_index_spans_from_source(
-            &PhysicalSource::new(&self.opened_source()).stored(),
+            &PhysicalView::new(&self.opened_source()).stored(),
             &layout,
             self.widths(),
         )
         .ok()?;
         let mut spans = stored
             .into_iter()
-            .map(|range| FileRange::new(base.resolve(range.start()).ok()?, range.length()).ok())
+            .map(|range| base.to_physical_range(range).ok())
             .collect::<Option<Vec<_>>>()?;
         if !physical_ranges_disjoint_in_bounds(&mut spans, self.image.len()) {
             return None;
@@ -1097,11 +1092,11 @@ impl WriteEngine {
         while let Some((id, depth)) = traversal.next() {
             let addr = id.header_address().get();
             let header = ObjectHeader::parse_from_source(
-                &SourceMetadata(&self.image()),
+                &SourceMetadataAdapter(&self.image()),
                 AccessMode::ReadWrite,
                 addr,
                 self.widths(),
-                self.context.addresses().effective_base(),
+                self.context.address_map().effective_base(),
             )?;
             complete &= visit(id, &header, &mut |child| {
                 traversal.push_child(child, depth);
@@ -1156,7 +1151,7 @@ impl WriteEngine {
                         } = link.link_target
                         {
                             child(ObjectId::resolve(
-                                self.context.addresses(),
+                                self.context.address_map(),
                                 object_header_address,
                             )?);
                         }
@@ -1212,7 +1207,7 @@ impl WriteEngine {
                     && *size > 0
                 {
                     raw.push(FileRange::new(
-                        self.context.addresses().resolve(*address)?,
+                        self.context.address_map().to_physical(*address)?,
                         *size,
                     )?);
                 }
@@ -1227,7 +1222,7 @@ impl WriteEngine {
                 }
                 let dataspace = Dataspace::from_record(&space.data, self.widths().lengths)?;
                 let storage = crate::chunked_read::collect_chunked_storage_spans(
-                    &PhysicalSource::new(&self.opened_source()).stored(),
+                    &PhysicalView::new(&self.opened_source()).stored(),
                     &layout,
                     &dataspace,
                     self.widths(),
@@ -1275,7 +1270,7 @@ impl WriteEngine {
         let info = LinkInfoMessage::decode_prefix(data, self.widths().offsets)?.into_value();
         if let Some(heap) = info.fractal_heap_address() {
             let opened = self.opened_source();
-            let source = PhysicalSource::new(&opened).stored();
+            let source = PhysicalView::new(&opened).stored();
             let index = crate::group::v2::collect_dense_group_index_storage_extents(
                 &source,
                 &info,
@@ -1300,7 +1295,7 @@ impl WriteEngine {
                 )?;
                 for entry in entries {
                     child(ObjectId::resolve(
-                        self.context.addresses(),
+                        self.context.address_map(),
                         entry.object_header_address,
                     )?);
                 }
@@ -1329,7 +1324,7 @@ impl WriteEngine {
             return Ok(true);
         };
         let opened = self.opened_source();
-        let source = PhysicalSource::new(&opened).stored();
+        let source = PhysicalView::new(&opened).stored();
         let index = crate::attribute::collect_dense_attribute_index_storage_extents(
             &source,
             &info,
@@ -1366,7 +1361,7 @@ impl WriteEngine {
             .into_iter()
             .map(|(addr, len)| {
                 Ok(FileRange::new(
-                    self.context.addresses().resolve(addr)?,
+                    self.context.address_map().to_physical(addr)?,
                     len.get(),
                 )?)
             })
@@ -1388,7 +1383,7 @@ impl WriteEngine {
         metadata: &mut Vec<FileRange>,
     ) -> Result<bool, Error> {
         let storage = match fractal_heap_storage::collect_fractal_heap_storage_from_source(
-            &PhysicalSource::new(&self.opened_source()).stored(),
+            &PhysicalView::new(&self.opened_source()).stored(),
             heap,
             self.widths(),
         ) {
@@ -1403,7 +1398,7 @@ impl WriteEngine {
         };
         for &(extent, _) in storage.allocations() {
             metadata.push(FileRange::new(
-                self.context.addresses().resolve(extent.start())?,
+                self.context.address_map().to_physical(extent.start())?,
                 extent.len().get(),
             )?);
         }
@@ -1429,17 +1424,13 @@ impl PageAllocation {
     /// Returns `None` for an empty range, a range of at least one page, an address below the
     /// file's base, or endpoints in different pages. Ownership and PAGE class are established
     /// by the caller.
-    fn new(
-        addresses: AddressContext,
-        page_size: FileSpacePageSize,
-        range: FileRange,
-    ) -> Option<Self> {
+    fn new(addresses: AddressMap, page_size: FileSpacePageSize, range: FileRange) -> Option<Self> {
         if range.length() == 0 || range.length() >= page_size.get() {
             return None;
         }
-        let start = addresses.relative(range.start()).ok()?.get();
+        let start = addresses.to_stored(range.start()).ok()?.get();
         let last = addresses
-            .relative(PhysicalAddress::new(range.end().get().checked_sub(1)?))
+            .to_stored(PhysicalAddress::new(range.end().get().checked_sub(1)?))
             .ok()?
             .get();
         let page = start / page_size.get();

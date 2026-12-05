@@ -92,8 +92,8 @@ impl OriginalStorage {
         claim: SpaceClaim,
     ) -> Result<(), StorageConflict> {
         let range = engine
-            .addresses()
-            .resolve(extent.start())
+            .address_map()
+            .to_physical(extent.start())
             .and_then(|start| FileRange::new(start, extent.len().get()))
             .map_err(|error| StorageConflict::Source(error.into()))?;
         self.exclude(range, claim)

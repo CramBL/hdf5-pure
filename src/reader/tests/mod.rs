@@ -421,8 +421,8 @@ fn sync_completes_pending_page_publication_and_refreshes_handles(
     let by_address_dataset = FileInner::object_at_relative(
         &file.inner,
         file.inner.revisions(),
-        file.addresses()
-            .relative(PhysicalAddress::new(
+        file.address_map()
+            .to_stored(PhysicalAddress::new(
                 retained_dataset.header_address().unwrap(),
             ))
             .unwrap()
@@ -435,8 +435,8 @@ fn sync_completes_pending_page_publication_and_refreshes_handles(
     let by_address_group = FileInner::object_at_relative(
         &file.inner,
         file.inner.revisions(),
-        file.addresses()
-            .relative(PhysicalAddress::new(
+        file.address_map()
+            .to_stored(PhysicalAddress::new(
                 retained_group.header_address().unwrap(),
             ))
             .unwrap()
@@ -734,8 +734,8 @@ fn version_zero_file_space_eoa_is_invariant_under_relocation(
     let mut original = builder.finish().unwrap();
     let canonical = File::from_bytes(original.clone()).unwrap();
     let extension_at = canonical
-        .addresses()
-        .resolve(canonical.superblock().superblock_extension_address.unwrap())
+        .address_map()
+        .to_physical(canonical.superblock().superblock_extension_address.unwrap())
         .unwrap()
         .get();
     let body = file_space_info::version_0(
@@ -1625,14 +1625,11 @@ fn a_root_that_is_not_a_group_reports_an_empty_path() {
     } = crate::superblock::read(bytes.as_slice()).unwrap();
     let sig = usize::try_from(address.get()).unwrap();
     assert_eq!(sb.base_address, BaseAddress::ZERO);
-    let addresses = AddressContext::from_effective_base(sb.base_address);
+    let addresses = AddressMap::from_effective_base(sb.base_address);
     sb.root_group_address = addresses
-        .relative(PhysicalAddress::new(
-            group_v2::resolve_read_path_any(
-                PhysicalBytes::for_test(
-                    &bytes,
-                    AddressContext::from_effective_base(sb.base_address),
-                ),
+        .to_stored(PhysicalAddress::new(
+            group_v2::resolve_read_path_any_from_bytes(
+                PhysicalBytes::for_test(&bytes, AddressMap::from_effective_base(sb.base_address)),
                 AccessMode::ReadOnly,
                 &sb,
                 FormatWidths {

@@ -132,7 +132,7 @@ pub fn read_raw_data_cached(
 /// # Errors
 ///
 /// Returns [`FormatError::UnsupportedVirtualLayout`] for a nonempty dataset with virtual storage,
-/// and errors from [`RawReadSpec::byte_len`], [`StoredRead::read_exact_at`],
+/// and errors from [`RawReadSpec::byte_len`], [`StoredRead::read_bytes`],
 /// [`crate::fill_value::FillPattern::buffer`], or [`chunked_read::read_chunked_data_from_source`].
 pub fn read_raw_data_full_from_source(
     source: &(impl StoredRead + ?Sized),
@@ -148,7 +148,7 @@ pub fn read_raw_data_full_from_source(
 
     match spec.storage() {
         RawReadStorage::Compact { data } => Ok(data.to_vec()),
-        RawReadStorage::Contiguous { address } => source.read_exact_at(address, expected_size),
+        RawReadStorage::Contiguous { address } => source.read_bytes(address, expected_size),
         RawReadStorage::ContiguousUnallocated => fill.buffer(expected_size),
         RawReadStorage::Chunked { .. } => {
             chunked_read::read_chunked_data_from_source(source, spec, widths)

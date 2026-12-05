@@ -13,7 +13,7 @@ use hdf5_pure_core::StoredAddress;
 use crate::address::{BaseAddress, BaseAddressExt};
 use crate::convert::{self, Narrow};
 use crate::error::FormatError;
-use crate::source::{self, RangeReader};
+use crate::read_at::{self, RangeReader};
 
 use super::{PhysicalBytes, StoredRead};
 
@@ -35,7 +35,7 @@ impl<'a> StoredBytes<'a> {
     /// and errors from [`MetadataFrame::new`].
     pub(super) fn new(physical: PhysicalBytes<'a>) -> Result<Self, FormatError> {
         Ok(Self {
-            frame: source::framed_metadata(physical.bytes, physical.addresses.effective_base())?,
+            frame: read_at::framed_metadata(physical.bytes, physical.addresses.effective_base())?,
         })
     }
 
@@ -89,42 +89,40 @@ impl StoredRead for StoredBytes<'_> {
     fn source_address(&self, address: StoredAddress) -> Result<PhysicalAddress, FormatError> {
         BaseAddress::new(self.metadata_origin()?.get()).resolve(address)
     }
-    fn read_at(&self, address: StoredAddress, buffer: &mut [u8]) -> Result<(), FormatError> {
-        self.physical_range(address, buffer.len())?;
-        buffer.copy_from_slice(
-            self.borrow_range(AddressRange::new(address, buffer.len().to_u64())?)?,
-        );
+    fn read_into(&self, address: StoredAddress, buf: &mut [u8]) -> Result<(), FormatError> {
+        self.physical_range(address, buf.len())?;
+        buf.copy_from_slice(self.borrow_range(AddressRange::new(address, buf.len().to_u64())?)?);
         Ok(())
     }
-    fn read_exact_at(&self, address: StoredAddress, length: usize) -> Result<Vec<u8>, FormatError> {
-        let range = AddressRange::new(address, length.to_u64())?;
+    fn read_bytes(&self, address: StoredAddress, len: usize) -> Result<Vec<u8>, FormatError> {
+        let range = AddressRange::new(address, len.to_u64())?;
         if range.end().get() > self.len() {
             return Err(FormatError::UnexpectedSourceEof {
                 expected: range.end().get(),
                 available: self.len(),
             });
         }
-        let mut bytes = vec![0; length];
-        self.read_at(address, &mut bytes)?;
+        let mut bytes = vec![0; len];
+        self.read_into(address, &mut bytes)?;
         Ok(bytes)
     }
     fn read_metadata(
         &self,
         address: StoredAddress,
-        length: usize,
+        len: usize,
     ) -> Result<MetadataBytes<'_>, FormatError> {
-        let physical = self.physical_range(address, length)?;
+        let physical = self.physical_range(address, len)?;
         MetadataBytes::borrowed(
             physical,
-            self.borrow_range(AddressRange::new(address, length.to_u64())?)?,
+            self.borrow_range(AddressRange::new(address, len.to_u64())?)?,
         )
     }
-    fn read_metadata_at(
+    fn read_metadata_bytes(
         &self,
         address: StoredAddress,
-        length: usize,
+        len: usize,
     ) -> Result<Vec<u8>, FormatError> {
-        Ok(self.read_metadata(address, length)?.into_vec())
+        Ok(self.read_metadata(address, len)?.into_vec())
     }
 }
 

@@ -15,7 +15,7 @@ use crate::object_graph::ObjectId;
 use crate::object_header::MessageFilter;
 use crate::object_header::ObjectHeader;
 use crate::source;
-use crate::source::SourceMetadata;
+use crate::source::SourceMetadataAdapter;
 
 impl AnalysisPhase<'_> {
     /// Returns cached local allocation facts for the object associated with `source`.
@@ -165,11 +165,11 @@ impl ObjectAllocation {
     ) -> Result<(ObjectHeader, Vec<Self>), Error> {
         let mut allocations = Vec::new();
         let header = ObjectHeader::parse_from_source_with_chunk_observer(
-            &SourceMetadata(&engine.image()),
+            &SourceMetadataAdapter(&engine.image()),
             AccessMode::ReadWrite,
             object.header_address(),
             engine.widths(),
-            engine.addresses().effective_base(),
+            engine.address_map().effective_base(),
             MessageFilter::All,
             &mut |chunk| {
                 allocations.push(Self {

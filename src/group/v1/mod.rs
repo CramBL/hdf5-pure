@@ -1,6 +1,6 @@
 //! Link lookup and hard-link listings for version 1 symbol-table groups.
 //!
-//! Readers resolve stored addresses using the context captured in the physical source or
+//! Readers resolve stored addresses using the address map captured in the physical view or
 //! resident image. Local heaps and symbol table nodes are parsed in physical coordinates.
 
 #[cfg(not(feature = "std"))]
@@ -19,7 +19,7 @@ use hdf5_pure_format::__private::SymbolTableNodeLocator;
 
 #[cfg(test)]
 use crate::address::StoredAddressExt;
-use crate::address::{AddressContext, StoredAddress};
+use crate::address::{AddressMap, StoredAddress};
 #[cfg(test)]
 use crate::address::{BaseAddress, BaseAddressExt};
 use crate::btree::v1 as btree_v1;
@@ -27,10 +27,12 @@ use crate::datatype::CharacterSet;
 use crate::error::FormatError;
 use crate::link_message::LinkTarget;
 use crate::object_path::LinkName;
+use crate::read_at::ReadAt;
 use crate::source;
 use crate::source::PhysicalBytes;
-use crate::source::PhysicalSource;
+use crate::source::PhysicalView;
 use crate::source::RangeReader;
+#[cfg(test)]
 use crate::source::Source;
 use crate::superblock::Superblock;
 use crate::symbol_table::SymbolTableMessage;
@@ -54,7 +56,7 @@ pub struct GroupEntry {
 
 /// Returns one entry per child using validated file widths.
 ///
-/// Reads the group through [`visit_v1_group_links`] using the context captured in `physical`.
+/// Reads the group through [`visit_v1_group_links_from_bytes`] using the address map in `physical`.
 /// A symbolic link ([`SYMBOLIC_LINK`]) identifies no object header in this file and is passed
 /// over once its value parses, as a version 2 group's soft links are. `group_leaf_node_k` is the
 /// value [`group_leaf_node_k`] returns for the file's superblock.
@@ -63,14 +65,14 @@ pub struct GroupEntry {
 ///
 /// Returns [`FormatError::InvalidSymbolTableCacheType`] if an entry's cache type is not 0, 1, or
 /// 2. Returns errors from address resolution, group metadata parsing, and B-tree traversal.
-pub fn resolve_v1_group_entries(
+pub fn resolve_v1_group_entries_from_bytes(
     physical: PhysicalBytes<'_>,
     sym_table_msg: &SymbolTableMessage,
     widths: FormatWidths,
     group_leaf_node_k: Option<NonZeroU16>,
 ) -> Result<Vec<GroupEntry>, FormatError> {
     let mut entries = Vec::new();
-    visit_v1_group_links(physical, sym_table_msg, widths, group_leaf_node_k, |link| {
+    visit_v1_group_links_from_bytes(physical, sym_table_msg, widths, group_leaf_node_k, |link| {
         entries.extend(link.into_group_entry()?);
         Ok(())
     })
@@ -79,21 +81,20 @@ pub fn resolve_v1_group_entries(
 
 /// Returns one entry per child from `source` using validated file widths.
 ///
-/// Reads the group through [`visit_v1_group_links_from_source`] using the source's captured
-/// context. Each entry holds the child's stored object-header address.
+/// Reads the group through [`visit_v1_group_links`] using the view's captured
+/// address map. Each entry holds the child's stored object-header address.
 ///
 /// # Errors
 ///
-/// Returns the errors of [`resolve_v1_group_entries`], and the error `source` reports
+/// Returns the errors of [`resolve_v1_group_entries_from_bytes`], and the error `source` reports
 /// for a structure it cannot read.
-pub fn resolve_v1_group_entries_from_source(
-    source: PhysicalSource<'_, impl Source + ?Sized>,
+pub fn resolve_v1_group_entries(
+    source: PhysicalView<impl ReadAt + Copy>,
     sym_table_msg: &SymbolTableMessage,
-    widths: FormatWidths,
     group_leaf_node_k: Option<NonZeroU16>,
 ) -> Result<Vec<GroupEntry>, FormatError> {
     let mut entries = Vec::new();
-    visit_v1_group_links_from_source(source, sym_table_msg, widths, group_leaf_node_k, |link| {
+    visit_v1_group_links(source, sym_table_msg, group_leaf_node_k, |link| {
         entries.extend(link.into_group_entry()?);
         Ok(())
     })
@@ -102,7 +103,7 @@ pub fn resolve_v1_group_entries_from_source(
 
 /// Returns one link per entry of the version 1 group `sym_table_msg` describes, hard or soft.
 ///
-/// Reads the group through [`visit_v1_group_links`] using the context captured in `physical`.
+/// Reads the group through [`visit_v1_group_links_from_bytes`] using the address map in `physical`.
 /// Each link has the ASCII character set and no creation index. `group_leaf_node_k` is the value
 /// [`group_leaf_node_k`] returns for the file's superblock.
 ///
@@ -111,14 +112,14 @@ pub fn resolve_v1_group_entries_from_source(
 /// Returns [`LinkStorageError::Format`] for address-resolution, group-parsing, or B-tree traversal
 /// errors, [`LinkStorageError::UndefinedAddress`] for a hard link to the undefined address, and
 /// the errors of [`OwnedLink::new`] for a name or a target it rejects.
-pub(crate) fn resolve_v1_group_links(
+pub(crate) fn resolve_v1_group_links_from_bytes(
     physical: PhysicalBytes<'_>,
     sym_table_msg: &SymbolTableMessage,
     widths: FormatWidths,
     group_leaf_node_k: Option<NonZeroU16>,
 ) -> Result<Vec<OwnedLink>, LinkStorageError> {
     let mut links = Vec::new();
-    visit_v1_group_links(physical, sym_table_msg, widths, group_leaf_node_k, |link| {
+    visit_v1_group_links_from_bytes(physical, sym_table_msg, widths, group_leaf_node_k, |link| {
         links.push(link.into_owned_link(widths.offsets)?);
         Ok(())
     })
@@ -128,21 +129,21 @@ pub(crate) fn resolve_v1_group_links(
 /// Returns one link per entry of the version 1 group `sym_table_msg` describes, read from
 /// `source`.
 ///
-/// Reads through [`visit_v1_group_links_from_source`] using the source's captured context.
+/// Reads through [`visit_v1_group_links`] using the view's captured address map.
 /// Each link has the ASCII character set and no creation index.
 ///
 /// # Errors
 ///
-/// Returns the errors of [`resolve_v1_group_links`], and the error `source` reports for a
+/// Returns the errors of [`resolve_v1_group_links_from_bytes`], and the error `source` reports for a
 /// structure it cannot read.
-pub(crate) fn resolve_v1_group_links_from_source(
-    source: PhysicalSource<'_, impl Source + ?Sized>,
+pub(crate) fn resolve_v1_group_links(
+    source: PhysicalView<impl ReadAt + Copy>,
     sym_table_msg: &SymbolTableMessage,
-    widths: FormatWidths,
     group_leaf_node_k: Option<NonZeroU16>,
 ) -> Result<Vec<OwnedLink>, LinkStorageError> {
+    let widths = source.widths();
     let mut links = Vec::new();
-    visit_v1_group_links_from_source(source, sym_table_msg, widths, group_leaf_node_k, |link| {
+    visit_v1_group_links(source, sym_table_msg, group_leaf_node_k, |link| {
         links.push(link.into_owned_link(widths.offsets)?);
         Ok(())
     })
@@ -151,14 +152,14 @@ pub(crate) fn resolve_v1_group_links_from_source(
 
 /// Returns the target of the version 1 group link named `name`, or [`None`] if absent.
 ///
-/// Reads the group using the context captured in `physical`. Parses every entry's name and
+/// Reads the group using the address map in `physical`. Parses every entry's name and
 /// cache type, and parses a symbolic target only for the first matching link.
 ///
 /// # Errors
 ///
-/// Returns the errors of [`visit_v1_group_links`] and, for a matching symbolic link, of
+/// Returns the errors of [`visit_v1_group_links_from_bytes`] and, for a matching symbolic link, of
 /// [`SoftValue::path`].
-pub(crate) fn find_link(
+pub(crate) fn find_link_from_bytes(
     physical: PhysicalBytes<'_>,
     sym_table_msg: &SymbolTableMessage,
     widths: FormatWidths,
@@ -166,7 +167,7 @@ pub(crate) fn find_link(
     name: LinkName<'_>,
 ) -> Result<Option<LinkTarget>, FormatError> {
     let mut found = None;
-    visit_v1_group_links(physical, sym_table_msg, widths, group_leaf_node_k, |link| {
+    visit_v1_group_links_from_bytes(physical, sym_table_msg, widths, group_leaf_node_k, |link| {
         if found.is_none() && link.name == name.as_str() {
             found = Some(link.target.to_link_target()?);
         }
@@ -177,23 +178,22 @@ pub(crate) fn find_link(
 
 /// Returns the target of the version 1 group link named `name` through `source`.
 ///
-/// Returns [`None`] if the link is absent. Reads the group using the source's captured context.
+/// Returns [`None`] if the link is absent. Reads the group using the view's captured address map.
 /// Parses every entry's name and cache type, and parses a symbolic target only for the first
 /// matching link.
 ///
 /// # Errors
 ///
-/// Returns the errors of [`visit_v1_group_links_from_source`] and, for a matching symbolic link,
+/// Returns the errors of [`visit_v1_group_links`] and, for a matching symbolic link,
 /// of [`SoftValue::path`].
-pub(crate) fn find_link_from_source(
-    source: PhysicalSource<'_, impl Source + ?Sized>,
+pub(crate) fn find_link(
+    source: PhysicalView<impl ReadAt + Copy>,
     sym_table_msg: &SymbolTableMessage,
-    widths: FormatWidths,
     group_leaf_node_k: Option<NonZeroU16>,
     name: LinkName<'_>,
 ) -> Result<Option<LinkTarget>, FormatError> {
     let mut found = None;
-    visit_v1_group_links_from_source(source, sym_table_msg, widths, group_leaf_node_k, |link| {
+    visit_v1_group_links(source, sym_table_msg, group_leaf_node_k, |link| {
         if found.is_none() && link.name == name.as_str() {
             found = Some(link.target.to_link_target()?);
         }
@@ -211,14 +211,14 @@ pub(crate) fn group_leaf_node_k(superblock: &Superblock) -> Option<NonZeroU16> {
 
 /// Calls `visit` with each link in a resident version 1 group.
 ///
-/// Resolves B-tree, local-heap, and symbol-table addresses with the context captured in
+/// Resolves B-tree, local-heap, and symbol-table addresses with the address map in
 /// `physical`. Parses B-tree nodes in the complete original image, and the local heap and symbol
 /// table nodes in physical ranges.
 ///
 /// # Errors
 ///
 /// Returns the errors of [`visit_links`] and of [`btree_v1::collect_symbol_table_nodes`].
-fn visit_v1_group_links<E: From<FormatError>>(
+fn visit_v1_group_links_from_bytes<E: From<FormatError>>(
     physical: PhysicalBytes<'_>,
     sym_table_msg: &SymbolTableMessage,
     widths: FormatWidths,
@@ -229,7 +229,7 @@ fn visit_v1_group_links<E: From<FormatError>>(
         physical.bytes(),
         sym_table_msg,
         widths,
-        physical.addresses(),
+        physical.address_map(),
         group_leaf_node_k,
         || btree_v1::collect_symbol_table_nodes(physical, sym_table_msg.btree_address, widths),
         visit,
@@ -239,8 +239,8 @@ fn visit_v1_group_links<E: From<FormatError>>(
 /// Calls `visit` with each link of the version 1 group `sym_table_msg` describes, read from
 /// `source` through the group's B-tree.
 ///
-/// Reads B-tree nodes through the stored view from [`PhysicalSource::stored`] and parses the
-/// local heap and symbol table nodes in physical coordinates. Uses the source's captured context
+/// Reads B-tree nodes through the stored view from [`PhysicalView::stored`] and parses the
+/// local heap and symbol table nodes in physical coordinates. Uses the view's captured address map
 /// for both. Metadata reads preserve the original source's ownership, physical ranges, and cache
 /// behavior.
 ///
@@ -248,18 +248,18 @@ fn visit_v1_group_links<E: From<FormatError>>(
 ///
 /// Returns the errors of [`visit_links`] and of
 /// [`btree_v1::collect_symbol_table_nodes_from_source`].
-fn visit_v1_group_links_from_source<E: From<FormatError>>(
-    source: PhysicalSource<'_, impl Source + ?Sized>,
+fn visit_v1_group_links<E: From<FormatError>>(
+    source: PhysicalView<impl ReadAt + Copy>,
     sym_table_msg: &SymbolTableMessage,
-    widths: FormatWidths,
     group_leaf_node_k: Option<NonZeroU16>,
     visit: impl FnMut(LinkRef<'_>) -> Result<(), E>,
 ) -> Result<(), E> {
+    let widths = source.widths();
     visit_links(
         &source,
         sym_table_msg,
         widths,
-        source.addresses(),
+        source.address_map(),
         group_leaf_node_k,
         || {
             btree_v1::collect_symbol_table_nodes_from_source(
@@ -287,7 +287,7 @@ fn visit_links<E: From<FormatError>>(
     file: &(impl RangeReader + ?Sized),
     sym_table_msg: &SymbolTableMessage,
     widths: FormatWidths,
-    addresses: AddressContext,
+    addresses: AddressMap,
     group_leaf_node_k: Option<NonZeroU16>,
     symbol_table_nodes: impl FnOnce() -> Result<Vec<StoredAddress>, FormatError>,
     mut visit: impl FnMut(LinkRef<'_>) -> Result<(), E>,
@@ -430,7 +430,7 @@ fn read_local_heap(
     file: &(impl RangeReader + ?Sized),
     sym_table_msg: &SymbolTableMessage,
     widths: FormatWidths,
-    addresses: AddressContext,
+    addresses: AddressMap,
 ) -> Result<LocalHeap, FormatError> {
     let locator = LocalHeapLocator::new(
         widths,
@@ -455,7 +455,7 @@ fn read_local_heap(
 fn read_symbol_table_node(
     file: &(impl RangeReader + ?Sized),
     widths: FormatWidths,
-    addresses: AddressContext,
+    addresses: AddressMap,
     group_leaf_node_k: Option<NonZeroU16>,
     address: StoredAddress,
 ) -> Result<SymbolTableNode, FormatError> {
@@ -504,6 +504,7 @@ pub(crate) const SYMBOLIC_LINK: u32 = 2;
 
 #[cfg(test)]
 mod tests {
+    use hdf5_pure_core::PhysicalAddress;
     use hdf5_pure_format::__private::BTreeV1NodeHeader;
     use hdf5_pure_format::__private::read;
     use rstest::rstest;
@@ -515,7 +516,8 @@ mod tests {
 
     use super::*;
     use crate::access_mode::AccessMode;
-    use crate::address::AddressContext;
+    use crate::address::AddressMap;
+    use crate::address::ImageFormat;
     use crate::convert::Narrow;
     use crate::message_type::MessageType;
     use crate::object_header::ObjectHeader;
@@ -741,8 +743,8 @@ mod tests {
         FormatWidths::from_sizes(offset.try_into().unwrap(), length.try_into().unwrap()).unwrap()
     }
 
-    fn addresses(base: u64) -> AddressContext {
-        AddressContext::from_effective_base(BaseAddress::new(base))
+    fn addresses(base: u64) -> AddressMap {
+        AddressMap::from_effective_base(BaseAddress::new(base))
     }
 
     fn k(k: u16) -> Option<NonZeroU16> {
@@ -777,20 +779,16 @@ mod tests {
     ) -> [Result<Vec<(String, StoredAddress)>, FormatError>; 2] {
         let widths = format_widths(widths);
         [
-            resolve_v1_group_entries(
+            resolve_v1_group_entries_from_bytes(
                 PhysicalBytes::for_test(&group.file(base), addresses(base)),
                 &group.message,
                 widths,
                 group_leaf_node_k,
             )
             .map(listed),
-            resolve_v1_group_entries_from_source(
-                PhysicalSource::for_test(
-                    &PlacedSource::new(base, group.bytes.clone()),
-                    addresses(base),
-                ),
+            resolve_v1_group_entries(
+                PlacedSource::new(base, group.bytes.clone()).physical(widths),
                 &group.message,
-                widths,
                 group_leaf_node_k,
             )
             .map(listed),
@@ -806,7 +804,7 @@ mod tests {
         let mut buffered = Vec::new();
         let mut streaming = Vec::new();
         [
-            visit_v1_group_links(
+            visit_v1_group_links_from_bytes(
                 PhysicalBytes::for_test(&group.file(base), addresses(base)),
                 &group.message,
                 widths,
@@ -817,13 +815,9 @@ mod tests {
                 },
             )
             .map(|()| buffered),
-            visit_v1_group_links_from_source(
-                PhysicalSource::for_test(
-                    &PlacedSource::new(base, group.bytes.clone()),
-                    addresses(base),
-                ),
+            visit_v1_group_links(
+                PlacedSource::new(base, group.bytes.clone()).physical(widths),
                 &group.message,
-                widths,
                 k(2),
                 |link| {
                     streaming.push(owned(link)?);
@@ -847,20 +841,16 @@ mod tests {
         let widths = format_widths(widths);
         let name = LinkName::new(name).unwrap();
         [
-            find_link(
+            find_link_from_bytes(
                 PhysicalBytes::for_test(&group.file(base), addresses(base)),
                 &group.message,
                 widths,
                 k(2),
                 name,
             ),
-            find_link_from_source(
-                PhysicalSource::for_test(
-                    &PlacedSource::new(base, group.bytes.clone()),
-                    addresses(base),
-                ),
+            find_link(
+                PlacedSource::new(base, group.bytes.clone()).physical(widths),
                 &group.message,
-                widths,
                 k(2),
                 name,
             ),
@@ -874,19 +864,15 @@ mod tests {
     ) -> [Result<Vec<OwnedLink>, LinkStorageError>; 2] {
         let widths = format_widths(widths);
         [
-            resolve_v1_group_links(
+            resolve_v1_group_links_from_bytes(
                 PhysicalBytes::for_test(&group.file(base), addresses(base)),
                 &group.message,
                 widths,
                 k(2),
             ),
-            resolve_v1_group_links_from_source(
-                PhysicalSource::for_test(
-                    &PlacedSource::new(base, group.bytes.clone()),
-                    addresses(base),
-                ),
+            resolve_v1_group_links(
+                PlacedSource::new(base, group.bytes.clone()).physical(widths),
                 &group.message,
-                widths,
                 k(2),
             ),
         ]
@@ -933,15 +919,13 @@ mod tests {
         };
         let source: &dyn Source = if owned { &allocating } else { &borrowed };
         let cached = MetadataCachingSource::new(source, MetadataCacheConfig::new(8192));
-        let physical = PhysicalSource::for_test(&cached, addresses(base));
         let widths = format_widths(Widths::EIGHT);
-        let first =
-            resolve_v1_group_links_from_source(physical, &group.message, widths, k(2)).unwrap();
+        let physical = PhysicalView::for_test(&cached, ImageFormat::new(widths, addresses(base)));
+        let first = resolve_v1_group_links(physical, &group.message, k(2)).unwrap();
         assert_eq!(first, owned_links(&[CHILDREN]));
         let before = cached.metadata_cache_stats().unwrap();
         let reads = allocating.reads.get();
-        let second =
-            resolve_v1_group_links_from_source(physical, &group.message, widths, k(2)).unwrap();
+        let second = resolve_v1_group_links(physical, &group.message, k(2)).unwrap();
         assert_eq!(second, first);
         let after = cached.metadata_cache_stats().unwrap();
         if owned {
@@ -1212,10 +1196,9 @@ mod tests {
     ) {
         let group = group(THREE_NODES, Widths::EIGHT, data_segment);
         let source = PlacedSource::new(base, group.bytes.clone());
-        let entries = resolve_v1_group_entries_from_source(
-            PhysicalSource::for_test(&source, addresses(base)),
+        let entries = resolve_v1_group_entries(
+            source.physical(format_widths(Widths::EIGHT)),
             &group.message,
-            format_widths(Widths::EIGHT),
             k(2),
         )
         .unwrap();
@@ -1332,10 +1315,12 @@ mod tests {
             failing_read: group.reads(512, Widths::EIGHT)[failing_read],
         };
         assert_eq!(
-            resolve_v1_group_entries_from_source(
-                PhysicalSource::for_test(&source, addresses(512)),
+            resolve_v1_group_entries(
+                PhysicalView::for_test(
+                    &source,
+                    ImageFormat::new(format_widths(Widths::EIGHT), addresses(512)),
+                ),
                 &group.message,
-                format_widths(Widths::EIGHT),
                 k(2),
             )
             .unwrap_err(),
@@ -1354,14 +1339,15 @@ mod tests {
         }
 
         fn read_at(&self, offset: u64, buf: &mut [u8]) -> Result<(), FormatError> {
-            self.inner.read_at(offset, buf)
+            self.inner.read_into(PhysicalAddress::new(offset), buf)
         }
 
         fn read_metadata_at(&self, offset: u64, len: usize) -> Result<Vec<u8>, FormatError> {
             if (offset, len) == self.failing_read {
                 return Err(FormatError::Source(String::from("injected read failure")));
             }
-            self.inner.read_metadata_at(offset, len)
+            self.inner
+                .read_metadata_bytes(PhysicalAddress::new(offset), len)
         }
     }
 
@@ -1434,8 +1420,8 @@ mod tests {
         let root_header = ObjectHeader::parse(
             file_data,
             AccessMode::ReadOnly,
-            AddressContext::from_effective_base(sb.base_address)
-                .resolve(sb.root_group_address)
+            AddressMap::from_effective_base(sb.base_address)
+                .to_physical(sb.root_group_address)
                 .unwrap()
                 .get()
                 .to_usize()
@@ -1464,7 +1450,7 @@ mod tests {
         let sb = crate::superblock::read(file_data).unwrap().superblock;
         let root_sym = get_root_sym_table(file_data, &sb);
 
-        let entries = resolve_v1_group_entries(
+        let entries = resolve_v1_group_entries_from_bytes(
             PhysicalBytes::for_test(file_data, addresses(0)),
             &root_sym,
             FormatWidths {

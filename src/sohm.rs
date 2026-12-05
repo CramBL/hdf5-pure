@@ -17,7 +17,7 @@ pub use hdf5_pure_format::__private::SohmTable;
 
 use crate::access_mode::AccessMode;
 #[cfg(test)]
-use crate::address::AddressContext;
+use crate::address::AddressMap;
 use crate::address::StoredAddress;
 #[cfg(test)]
 use crate::address::StoredAddressExt;
@@ -34,7 +34,7 @@ use crate::shared_message::FHEAP_ID_LEN;
 #[cfg(test)]
 use crate::source::Source;
 use crate::source::StoredBytes;
-use crate::source::StoredMetadata;
+use crate::source::StoredMetadataAdapter;
 use crate::source::StoredRead;
 use crate::width::FormatWidths;
 use crate::width::OffsetWidth;
@@ -68,8 +68,11 @@ pub fn read_index_records_from_source(
             Ok(SohmList::decode_frame(&image, context)?.records)
         }
         SohmIndexKind::BTree => {
-            let header =
-                BTreeV2Header::parse_from_source(&StoredMetadata(source), address.get(), widths)?;
+            let header = BTreeV2Header::parse_from_source(
+                &StoredMetadataAdapter(source),
+                address.get(),
+                widths,
+            )?;
             SohmBTreeIndex::new(header, widths.offsets)?.read_records(source)
         }
     }
@@ -98,7 +101,7 @@ pub(crate) fn read_table_from_source(
     message: &SharedMessageTableMessage,
     offset_width: OffsetWidth,
 ) -> Result<SohmTable, FormatError> {
-    SohmTable::read_from_source(&StoredMetadata(source), message, offset_width)
+    SohmTable::read_from_source(&StoredMetadataAdapter(source), message, offset_width)
 }
 
 /// Reads a message body from the shared-message heap for `message_type`.
@@ -261,7 +264,7 @@ mod tests {
     use crate::source::MetadataCacheConfig;
     #[cfg(feature = "std")]
     use crate::source::MetadataCachingSource;
-    use crate::source::PhysicalSource;
+    use crate::source::StoredView;
     use crate::width::{LengthWidth, OffsetWidth};
 
     use super::*;
@@ -341,11 +344,10 @@ mod tests {
         let mut image = vec![0; base + 64];
         image.extend_from_slice(&encoded);
         let source = BytesSource::new(image);
-        let stored = PhysicalSource::for_test(
+        let stored = StoredView::for_test(
             &source,
-            AddressContext::from_effective_base(BaseAddress::new(base as u64)),
-        )
-        .stored();
+            AddressMap::from_effective_base(BaseAddress::new(base as u64)),
+        );
         let index = SohmIndexHeader {
             message_type_flags: 1 << MessageType::DATATYPE.to_u16(),
             min_message_size: 0,
@@ -629,8 +631,8 @@ mod tests {
         };
         let source: &dyn Source = if owned { &allocating } else { &borrowed };
         let cached = MetadataCachingSource::new(source, MetadataCacheConfig::new(1024));
-        let addresses = AddressContext::from_effective_base(BaseAddress::new(base as u64));
-        let stored = PhysicalSource::for_test(&cached, addresses).stored();
+        let addresses = AddressMap::from_effective_base(BaseAddress::new(base as u64));
+        let stored = StoredView::for_test(&cached, addresses);
         let message = SharedMessageTableMessage {
             table_address: StoredAddress::new(64),
             index_count: 1,

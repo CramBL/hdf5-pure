@@ -150,7 +150,7 @@ impl OriginalReferences {
         topology: Option<&CompleteTopology<'_>>,
         object: ObjectId,
     ) -> Result<Self, ReferencedCountError> {
-        let root = ObjectId::resolve(engine.addresses(), engine.superblock().root_group_address)
+        let root = ObjectId::resolve(engine.address_map(), engine.superblock().root_group_address)
             .map_err(|error| ReferencedCountError::Association(CopyUsersError::Address(error)))?;
         if origin.object() != root {
             return Err(ReferencedCountError::Association(CopyUsersError::Root {

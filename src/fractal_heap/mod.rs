@@ -23,7 +23,7 @@ use hdf5_pure_format::__private::{
 
 use crate::access_mode::AccessMode;
 #[cfg(test)]
-use crate::address::AddressContext;
+use crate::address::AddressMap;
 use crate::address::BaseAddress;
 use crate::address::BaseAddressExt;
 use crate::address::StoredAddress;
@@ -482,10 +482,10 @@ mod tests {
     use test_util::widths::Widths;
     use test_util_hdf5::reader::ReadBackend;
 
-    use crate::address::{BaseAddress, BaseAddressExt, OpenedImageContext};
+    use crate::address::{BaseAddress, BaseAddressExt, ImageBounds};
     use crate::source::BytesSource;
     use crate::source::PhysicalBytes;
-    use crate::source::PhysicalSource;
+    use crate::source::StoredView;
     use crate::test_data;
 
     use super::test_source::ObservedSource;
@@ -532,14 +532,14 @@ mod tests {
             origin,
             reads: RefCell::new(Vec::new()),
         };
-        let addresses = OpenedImageContext::reconcile(
+        let addresses = ImageBounds::reconcile(
             BaseAddress::new(encoded_base),
             encoded_base + header_address + bytes.len() as u64,
             effective_base,
         )
         .unwrap()
-        .addresses();
-        let stored = PhysicalSource::for_test(&source, addresses).stored();
+        .address_map();
+        let stored = StoredView::for_test(&source, addresses);
         let resident_bytes = PhysicalBytes::for_test(&image, addresses).stored().unwrap();
         let source_view = if resident {
             HeapSource::resident(resident_bytes)
@@ -584,11 +584,8 @@ mod tests {
         let mut bytes = fractal_heap::Header::new(256).build(Widths::EIGHT);
         bytes.truncate(available);
         let source = BytesSource::new(&bytes);
-        let stored = PhysicalSource::for_test(
-            &source,
-            AddressContext::from_effective_base(BaseAddress::ZERO),
-        )
-        .stored();
+        let stored =
+            StoredView::for_test(&source, AddressMap::from_effective_base(BaseAddress::ZERO));
         assert_eq!(
             read_header_and_range_from_source(
                 &HeapSource::new(&stored),
@@ -616,11 +613,10 @@ mod tests {
             origin: u64::MAX,
             reads: RefCell::new(vec![]),
         };
-        let stored = PhysicalSource::for_test(
+        let stored = StoredView::for_test(
             &source,
-            AddressContext::from_effective_base(BaseAddress::new(512)),
-        )
-        .stored();
+            AddressMap::from_effective_base(BaseAddress::new(512)),
+        );
         let id = FractalHeapIdLayout::new(&header, OffsetWidth::Eight, LengthWidth::Eight);
         assert_eq!(
             HeapObjectReader::new(
@@ -652,11 +648,10 @@ mod tests {
             origin: u64::MAX,
             reads: RefCell::new(vec![]),
         };
-        let stored = PhysicalSource::for_test(
+        let stored = StoredView::for_test(
             &source,
-            AddressContext::from_effective_base(BaseAddress::new(512)),
-        )
-        .stored();
+            AddressMap::from_effective_base(BaseAddress::new(512)),
+        );
         assert_eq!(
             HeapObjectReader::new(
                 HeapSource::new(&stored),
@@ -723,14 +718,14 @@ mod tests {
             reads: RefCell::new(Vec::new()),
         };
         let id = [0, 19, 0, 3, 0, 0, 0];
-        let addresses = OpenedImageContext::reconcile(
+        let addresses = ImageBounds::reconcile(
             BaseAddress::new(encoded_base),
             encoded_base + image.len().to_u64(),
             base,
         )
         .unwrap()
-        .addresses();
-        let stored = PhysicalSource::for_test(&source, addresses).stored();
+        .address_map();
+        let stored = StoredView::for_test(&source, addresses);
         let bytes = PhysicalBytes::for_test(&relocated, addresses)
             .stored()
             .unwrap();
@@ -776,8 +771,8 @@ mod tests {
             panic!("expected direct root")
         };
         let reference = block
-            .at(AddressContext::from_effective_base(BaseAddress::ZERO)
-                .resolve(block.address())
+            .at(AddressMap::from_effective_base(BaseAddress::ZERO)
+                .to_physical(block.address())
                 .unwrap())
             .unwrap();
         let range = reference.object_prefix_range().unwrap();
@@ -854,8 +849,8 @@ mod tests {
         let mut image = vec![0; 64];
         image[0x20..0x23].copy_from_slice(b"abc");
         let source = ObservedSource::new(&image);
-        let addresses = AddressContext::from_effective_base(BaseAddress::ZERO);
-        let stored = PhysicalSource::for_test(&source, addresses).stored();
+        let addresses = AddressMap::from_effective_base(BaseAddress::ZERO);
+        let stored = StoredView::for_test(&source, addresses);
         let resident = PhysicalBytes::for_test(&image, addresses).stored().unwrap();
         let object = if streaming {
             HeapObjectReader::new(
@@ -1056,8 +1051,8 @@ mod tests {
             reads: RefCell::new(Vec::new()),
         };
         let id = heap.object_id();
-        let addresses = AddressContext::from_effective_base(BaseAddress::new(base));
-        let stored = PhysicalSource::for_test(&source, addresses).stored();
+        let addresses = AddressMap::from_effective_base(BaseAddress::new(base));
+        let stored = StoredView::for_test(&source, addresses);
         let mut reader = HeapObjectReader::new(
             HeapSource::new(&stored),
             &heap.header,
@@ -1769,11 +1764,10 @@ mod tests {
             base,
         );
         let source = ObservedSource::new(&heap.image);
-        let stored = PhysicalSource::for_test(
+        let stored = StoredView::for_test(
             &source,
-            AddressContext::from_effective_base(BaseAddress::new(base)),
-        )
-        .stored();
+            AddressMap::from_effective_base(BaseAddress::new(base)),
+        );
         let mut reader = HeapObjectReader::new(
             HeapSource::new(&stored),
             &heap.header,
@@ -2127,19 +2121,19 @@ mod tests {
             Some(HugeFilters::new(test_data::filter_pipeline(vec![]), 0)),
             signature,
         );
-        let addresses = OpenedImageContext::reconcile(
+        let addresses = ImageBounds::reconcile(
             BaseAddress::new(encoded_base),
             encoded_base + heap.image.len().to_u64() - signature,
             signature,
         )
         .unwrap()
-        .addresses();
+        .address_map();
         let source = OriginSource {
             bytes: &heap.image,
             origin,
             reads: RefCell::new(vec![]),
         };
-        let stored = PhysicalSource::for_test(&source, addresses).stored();
+        let stored = StoredView::for_test(&source, addresses);
         let result = if matches!(backend, ReadBackend::Source | ReadBackend::Streaming) {
             HeapObjectReader::new(
                 HeapSource::new(&stored),
@@ -2314,9 +2308,9 @@ mod tests {
             backend: ReadBackend,
             limits: HugeObjectReadLimits,
         ) -> Result<Vec<u8>, FormatError> {
-            let addresses = AddressContext::from_effective_base(BaseAddress::new(self.base));
+            let addresses = AddressMap::from_effective_base(BaseAddress::new(self.base));
             let source = BytesSource::new(&self.image);
-            let stored = PhysicalSource::for_test(&source, addresses).stored();
+            let stored = StoredView::for_test(&source, addresses);
             let source = if matches!(backend, ReadBackend::Source | ReadBackend::Streaming) {
                 HeapSource::new(&stored)
             } else {

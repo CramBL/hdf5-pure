@@ -1,11 +1,14 @@
 //! Address interpretation for an opened HDF5 image.
 
 pub(crate) use hdf5_pure_core::__private::BaseAddressExt;
+use hdf5_pure_core::__private::FileRange;
 pub(crate) use hdf5_pure_core::__private::StoredAddressExt;
+use hdf5_pure_core::AddressRange;
 pub use hdf5_pure_core::BaseAddress;
 pub use hdf5_pure_core::DecodedStoredAddress;
 use hdf5_pure_core::PhysicalAddress;
 pub use hdf5_pure_core::StoredAddress;
+use hdf5_pure_format::__private::FormatWidths;
 
 use crate::error::FormatError;
 
@@ -14,13 +17,13 @@ use crate::error::FormatError;
 /// The reader derives both positions by applying the displacement from the encoded base to the
 /// physical superblock signature position. The parsed superblock stores the encoded values.
 #[derive(Clone, Copy, Debug)]
-pub(crate) struct OpenedImageContext {
-    addresses: AddressContext,
+pub(crate) struct ImageBounds {
+    address_map: AddressMap,
     /// The physical position of the encoded end-of-file address after relocation.
     effective_eof: u64,
 }
 
-impl OpenedImageContext {
+impl ImageBounds {
     /// Derives the effective base and end-of-file position from the physical signature position.
     ///
     /// The reader applies the same displacement to both encoded positions, as defined in
@@ -51,7 +54,7 @@ impl OpenedImageContext {
                 .ok_or(FormatError::EofRelocationUnderflow { stored_eof, shift })?
         };
         Ok(Self {
-            addresses: AddressContext::from_effective_base(BaseAddress::new(signature_offset)),
+            address_map: AddressMap::from_effective_base(BaseAddress::new(signature_offset)),
             effective_eof,
         })
     }
@@ -75,8 +78,47 @@ impl OpenedImageContext {
     }
 
     /// Returns the stored-address mapping for the reconciled physical base.
-    pub(crate) const fn addresses(self) -> AddressContext {
-        self.addresses
+    pub(crate) const fn address_map(self) -> AddressMap {
+        self.address_map
+    }
+}
+
+/// The format widths and address mapping of an opened HDF5 image.
+///
+/// Pairs [`FormatWidths`] with an [`AddressMap`] so metadata parsers can decode addresses and
+/// lengths and convert between stored and physical coordinates without a file session.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub(crate) struct ImageFormat {
+    widths: FormatWidths,
+    address_map: AddressMap,
+}
+
+impl ImageFormat {
+    /// Creates an image format from format widths and an address mapping.
+    pub(crate) const fn new(widths: FormatWidths, address_map: AddressMap) -> Self {
+        Self {
+            widths,
+            address_map,
+        }
+    }
+
+    /// Returns the file's offset and length widths.
+    pub(crate) const fn widths(self) -> FormatWidths {
+        self.widths
+    }
+
+    /// Returns the mapping between stored addresses and physical positions.
+    pub(crate) const fn address_map(self) -> AddressMap {
+        self.address_map
+    }
+
+    /// Converts a stored address to a physical position using the effective base.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`FormatError::OffsetOverflow`] if the sum exceeds [`u64::MAX`].
+    pub(crate) fn to_physical(self, stored: StoredAddress) -> Result<PhysicalAddress, FormatError> {
+        self.address_map.to_physical(stored)
     }
 }
 
@@ -85,35 +127,59 @@ impl OpenedImageContext {
 /// The reader adds the effective base to a [`StoredAddress`] to locate metadata in the source.
 /// The editor subtracts it when encoding a physical position in metadata.
 /// For a relocated image, the effective base differs from the encoded superblock base.
-#[derive(Clone, Copy, Debug)]
-pub(crate) struct AddressContext {
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub(crate) struct AddressMap {
     /// The physical position corresponding to stored address zero.
     effective_base: BaseAddress,
 }
 
-impl AddressContext {
-    /// Creates an address context with the supplied effective base.
+impl AddressMap {
+    /// Creates an address map with the supplied effective base.
     pub(crate) const fn from_effective_base(effective_base: BaseAddress) -> Self {
         Self { effective_base }
     }
 
-    /// Resolves a stored address using the opened image's effective base.
+    /// Converts a stored address to a physical position using the opened image's effective base.
     ///
     /// # Errors
     ///
     /// Returns [`FormatError::OffsetOverflow`] if the sum exceeds [`u64::MAX`].
-    pub(crate) fn resolve(self, stored: StoredAddress) -> Result<PhysicalAddress, FormatError> {
+    pub(crate) fn to_physical(self, stored: StoredAddress) -> Result<PhysicalAddress, FormatError> {
         self.effective_base.resolve(stored)
     }
 
-    /// Returns the stored address corresponding to a physical position in this image.
+    /// Converts a physical position to a stored address in this image.
     ///
     /// # Errors
     ///
     /// Returns [`FormatError::AddressBelowBase`] if the physical position is below the effective
     /// base.
-    pub(crate) fn relative(self, absolute: PhysicalAddress) -> Result<StoredAddress, FormatError> {
-        self.effective_base.relative(absolute)
+    pub(crate) fn to_stored(self, physical: PhysicalAddress) -> Result<StoredAddress, FormatError> {
+        self.effective_base.relative(physical)
+    }
+
+    /// Converts a stored-coordinate range to a physical file range.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`FormatError::OffsetOverflow`] if the converted start or end exceeds [`u64::MAX`].
+    pub(crate) fn to_physical_range(
+        self,
+        range: AddressRange<StoredAddress>,
+    ) -> Result<FileRange, FormatError> {
+        FileRange::new(self.to_physical(range.start())?, range.length())
+    }
+
+    /// Converts a physical file range to a stored-coordinate range.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`FormatError::AddressBelowBase`] if the range start is below the effective base.
+    pub(crate) fn to_stored_range(
+        self,
+        range: FileRange,
+    ) -> Result<AddressRange<StoredAddress>, FormatError> {
+        AddressRange::new(self.to_stored(range.start())?, range.length())
     }
 
     /// Returns the base used to interpret metadata addresses in this image.
@@ -126,11 +192,16 @@ impl AddressContext {
 mod tests {
     use rstest::rstest;
 
-    use super::AddressContext;
+    use super::AddressMap;
+    use super::AddressRange;
     use super::BaseAddress;
     use super::BaseAddressExt;
+    use super::FileRange;
     use super::FormatError;
-    use super::OpenedImageContext;
+    use super::FormatWidths;
+    use super::ImageBounds;
+    use super::ImageFormat;
+    use super::PhysicalAddress;
     use super::StoredAddress;
     use super::StoredAddressExt;
 
@@ -145,20 +216,21 @@ mod tests {
         #[case] stored: u64,
         #[case] expected: u64,
     ) {
-        let context =
-            OpenedImageContext::reconcile(BaseAddress::new(encoded_base), 4096, signature)
-                .unwrap()
-                .addresses();
-        let physical = context.resolve(StoredAddress::new(stored)).unwrap();
+        let address_map = ImageBounds::reconcile(BaseAddress::new(encoded_base), 4096, signature)
+            .unwrap()
+            .address_map();
+        let physical = address_map.to_physical(StoredAddress::new(stored)).unwrap();
         assert_eq!(physical.get(), expected);
-        assert_eq!(context.relative(physical).unwrap().get(), stored);
+        assert_eq!(address_map.to_stored(physical).unwrap().get(), stored);
     }
 
     #[test]
     fn resolution_rejects_physical_address_overflow() {
-        let context = AddressContext::from_effective_base(BaseAddress::new(512));
+        let address_map = AddressMap::from_effective_base(BaseAddress::new(512));
         assert_eq!(
-            context.resolve(StoredAddress::new(u64::MAX)).unwrap_err(),
+            address_map
+                .to_physical(StoredAddress::new(u64::MAX))
+                .unwrap_err(),
             FormatError::OffsetOverflow {
                 offset: u64::MAX,
                 length: 512
@@ -173,7 +245,7 @@ mod tests {
     #[case::large_short(u64::MAX, u64::MAX - 1)]
     #[case::large_equal(u64::MAX, u64::MAX)]
     fn completeness_uses_physical_u64_length(#[case] expected_eof: u64, #[case] actual_len: u64) {
-        let opened = OpenedImageContext::reconcile(BaseAddress::ZERO, expected_eof, 0).unwrap();
+        let opened = ImageBounds::reconcile(BaseAddress::ZERO, expected_eof, 0).unwrap();
         if actual_len < expected_eof {
             assert_eq!(
                 opened.require_complete(actual_len).unwrap_err(),
@@ -200,18 +272,18 @@ mod tests {
         #[case] stored_eof: u64,
         #[case] effective_eof: u64,
     ) {
-        let opened = OpenedImageContext::reconcile(
-            BaseAddress::new(stored_base),
-            stored_eof,
-            signature_offset,
-        )
-        .unwrap();
-        assert_eq!(opened.addresses().effective_base().get(), signature_offset);
+        let opened =
+            ImageBounds::reconcile(BaseAddress::new(stored_base), stored_eof, signature_offset)
+                .unwrap();
+        assert_eq!(
+            opened.address_map().effective_base().get(),
+            signature_offset
+        );
         assert_eq!(opened.effective_eof, effective_eof);
         assert_eq!(
             opened
-                .addresses()
-                .resolve(StoredAddress::new(16))
+                .address_map()
+                .to_physical(StoredAddress::new(16))
                 .unwrap()
                 .get(),
             signature_offset + 16
@@ -234,13 +306,86 @@ mod tests {
         #[case] expected: FormatError,
     ) {
         assert_eq!(
-            OpenedImageContext::reconcile(
-                BaseAddress::new(stored_base),
-                stored_eof,
-                signature_offset,
-            )
-            .unwrap_err(),
+            ImageBounds::reconcile(BaseAddress::new(stored_base), stored_eof, signature_offset,)
+                .unwrap_err(),
             expected
+        );
+    }
+
+    #[rstest]
+    #[case::plain_2_2(2, 2, 0, 0, 96, 24)]
+    #[case::userblock_4_2(4, 2, 512, 512, 96, 24)]
+    #[case::forward_relocation_8_4(8, 4, 512, 1024, 96, 24)]
+    #[case::backward_relocation_8_8(8, 8, 512, 0, 96, 24)]
+    fn image_format_preserves_widths_and_reconciled_base_across_conversions(
+        #[case] offset_size: u8,
+        #[case] length_size: u8,
+        #[case] encoded_base: u64,
+        #[case] signature: u64,
+        #[case] stored_start: u64,
+        #[case] length: u64,
+    ) {
+        let widths = FormatWidths::from_sizes(offset_size, length_size).unwrap();
+        let address_map = ImageBounds::reconcile(BaseAddress::new(encoded_base), 4096, signature)
+            .unwrap()
+            .address_map();
+        let format = ImageFormat::new(widths, address_map);
+
+        assert_eq!(format.widths(), widths);
+        assert_eq!(format.address_map(), address_map);
+        assert_eq!(
+            format.address_map().effective_base(),
+            BaseAddress::new(signature)
+        );
+
+        let stored = StoredAddress::new(stored_start);
+        let physical = format.to_physical(stored).unwrap();
+        assert_eq!(physical, PhysicalAddress::new(signature + stored_start));
+        assert_eq!(address_map.to_stored(physical).unwrap(), stored);
+
+        let stored_range = AddressRange::new(stored, length).unwrap();
+        let physical_range = address_map.to_physical_range(stored_range).unwrap();
+        assert_eq!(
+            physical_range,
+            FileRange::new(PhysicalAddress::new(signature + stored_start), length).unwrap()
+        );
+        assert_eq!(
+            address_map.to_stored_range(physical_range).unwrap(),
+            stored_range
+        );
+    }
+
+    #[test]
+    fn address_map_rejects_range_overflow_and_positions_below_base() {
+        let address_map = AddressMap::from_effective_base(BaseAddress::new(512));
+
+        let overflowing_start = AddressRange::new(StoredAddress::new(u64::MAX), 0).unwrap();
+        assert_eq!(
+            address_map
+                .to_physical_range(overflowing_start)
+                .unwrap_err(),
+            FormatError::OffsetOverflow {
+                offset: u64::MAX,
+                length: 512,
+            }
+        );
+
+        let overflowing_end = AddressRange::new(StoredAddress::new(u64::MAX - 512), 1).unwrap();
+        assert_eq!(
+            address_map.to_physical_range(overflowing_end).unwrap_err(),
+            FormatError::OffsetOverflow {
+                offset: u64::MAX,
+                length: 1,
+            }
+        );
+
+        let below_base = FileRange::new(PhysicalAddress::new(511), 4).unwrap();
+        assert_eq!(
+            address_map.to_stored_range(below_base).unwrap_err(),
+            FormatError::AddressBelowBase {
+                address: 511,
+                base: 512,
+            }
         );
     }
 }

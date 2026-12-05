@@ -860,10 +860,10 @@ fn writer_places_committed_attribute_bodies_with_resolved_addresses(
     let image = writer.finish().unwrap();
 
     let (superblock, root) = parse_file(&image);
-    let address = group_v2::resolve_path_any(
+    let address = group_v2::resolve_path_any_from_bytes(
         PhysicalBytes::for_test(
             &image,
-            AddressContext::from_effective_base(superblock.base_address),
+            AddressMap::from_effective_base(superblock.base_address),
         ),
         AccessMode::ReadOnly,
         &superblock,
@@ -901,8 +901,8 @@ fn an_unreferenced_committed_type_stores_no_count() {
 /// Reads a committed datatype's reference count, returning `None` for an omitted message.
 fn committed_reference_count(bytes: &[u8], path: &str) -> Option<u32> {
     let sb = crate::superblock::read(bytes).unwrap().superblock;
-    let addr = group_v2::resolve_path_any(
-        PhysicalBytes::for_test(bytes, AddressContext::from_effective_base(sb.base_address)),
+    let addr = group_v2::resolve_path_any_from_bytes(
+        PhysicalBytes::for_test(bytes, AddressMap::from_effective_base(sb.base_address)),
         AccessMode::ReadOnly,
         &sb,
         WIDTHS,
@@ -939,16 +939,16 @@ fn a_dataset_naming_a_committed_type_stores_a_reference_to_it() {
     let sb = crate::superblock::read(bytes.as_slice())
         .unwrap()
         .superblock;
-    let type_addr = group_v2::resolve_path_any(
-        PhysicalBytes::for_test(&bytes, AddressContext::from_effective_base(sb.base_address)),
+    let type_addr = group_v2::resolve_path_any_from_bytes(
+        PhysicalBytes::for_test(&bytes, AddressMap::from_effective_base(sb.base_address)),
         AccessMode::ReadOnly,
         &sb,
         WIDTHS,
         &ObjectPath::parse("mytype"),
     )
     .unwrap();
-    let ds_addr = group_v2::resolve_path_any(
-        PhysicalBytes::for_test(&bytes, AddressContext::from_effective_base(sb.base_address)),
+    let ds_addr = group_v2::resolve_path_any_from_bytes(
+        PhysicalBytes::for_test(&bytes, AddressMap::from_effective_base(sb.base_address)),
         AccessMode::ReadOnly,
         &sb,
         WIDTHS,
@@ -990,8 +990,8 @@ fn parse_file(bytes: &[u8]) -> (Superblock, ObjectHeader) {
     let oh = ObjectHeader::parse(
         bytes,
         AccessMode::ReadOnly,
-        AddressContext::from_effective_base(sb.base_address)
-            .resolve(sb.root_group_address)
+        AddressMap::from_effective_base(sb.base_address)
+            .to_physical(sb.root_group_address)
             .unwrap()
             .get()
             .to_usize()
@@ -1041,7 +1041,7 @@ fn root_attribute_body(
         AttributeStorage::Dense => {
             let source = PhysicalBytes::for_test(
                 bytes,
-                AddressContext::from_effective_base(superblock.base_address),
+                AddressMap::from_effective_base(superblock.base_address),
             )
             .stored()
             .unwrap();
@@ -1069,8 +1069,8 @@ fn root_attribute_body(
 
 fn read_dataset_f64(bytes: &[u8], path: &str) -> Vec<f64> {
     let sb = crate::superblock::read(bytes).unwrap().superblock;
-    let addr = group_v2::resolve_path_any(
-        PhysicalBytes::for_test(bytes, AddressContext::from_effective_base(sb.base_address)),
+    let addr = group_v2::resolve_path_any_from_bytes(
+        PhysicalBytes::for_test(bytes, AddressMap::from_effective_base(sb.base_address)),
         AccessMode::ReadOnly,
         &sb,
         WIDTHS,
@@ -1143,8 +1143,8 @@ fn file_with_dataset_attrs() {
     let sb = crate::superblock::read(bytes.as_slice())
         .unwrap()
         .superblock;
-    let addr = group_v2::resolve_path_any(
-        PhysicalBytes::for_test(&bytes, AddressContext::from_effective_base(sb.base_address)),
+    let addr = group_v2::resolve_path_any_from_bytes(
+        PhysicalBytes::for_test(&bytes, AddressMap::from_effective_base(sb.base_address)),
         AccessMode::ReadOnly,
         &sb,
         WIDTHS,
@@ -1198,8 +1198,8 @@ fn sub_group_carries_no_timestamps() {
     let sb = crate::superblock::read(bytes.as_slice())
         .unwrap()
         .superblock;
-    let addr = group_v2::resolve_path_any(
-        PhysicalBytes::for_test(&bytes, AddressContext::from_effective_base(sb.base_address)),
+    let addr = group_v2::resolve_path_any_from_bytes(
+        PhysicalBytes::for_test(&bytes, AddressMap::from_effective_base(sb.base_address)),
         AccessMode::ReadOnly,
         &sb,
         WIDTHS,
@@ -1248,8 +1248,8 @@ fn group_link_representation_matches_child_count(
         .superblock;
     assert_eq!(sb.eof_address, bytes.len().to_u64());
     let path = if nested { "parent/group" } else { "/" };
-    let address = group_v2::resolve_path_any(
-        PhysicalBytes::for_test(&bytes, AddressContext::from_effective_base(sb.base_address)),
+    let address = group_v2::resolve_path_any_from_bytes(
+        PhysicalBytes::for_test(&bytes, AddressMap::from_effective_base(sb.base_address)),
         AccessMode::ReadOnly,
         &sb,
         WIDTHS,
@@ -1427,8 +1427,8 @@ fn dense_attrs_self_roundtrip() {
     let sb = crate::superblock::read(bytes.as_slice())
         .unwrap()
         .superblock;
-    let addr = group_v2::resolve_path_any(
-        PhysicalBytes::for_test(&bytes, AddressContext::from_effective_base(sb.base_address)),
+    let addr = group_v2::resolve_path_any_from_bytes(
+        PhysicalBytes::for_test(&bytes, AddressMap::from_effective_base(sb.base_address)),
         AccessMode::ReadOnly,
         &sb,
         WIDTHS,
@@ -1445,7 +1445,7 @@ fn dense_attrs_self_roundtrip() {
         },
     )
     .unwrap();
-    let attrs = crate::attribute::extract_attributes_full(
+    let attrs = crate::attribute::extract_attributes_full_from_bytes(
         source::zero_base_bytes(&bytes),
         AccessMode::ReadOnly,
         &hdr,
@@ -1479,8 +1479,8 @@ fn dense_attrs_root_group_self_roundtrip() {
     let oh = ObjectHeader::parse(
         &bytes,
         AccessMode::ReadOnly,
-        AddressContext::from_effective_base(sb.base_address)
-            .resolve(sb.root_group_address)
+        AddressMap::from_effective_base(sb.base_address)
+            .to_physical(sb.root_group_address)
             .unwrap()
             .get()
             .to_usize()
@@ -1491,7 +1491,7 @@ fn dense_attrs_root_group_self_roundtrip() {
         },
     )
     .unwrap();
-    let attrs = crate::attribute::extract_attributes_full(
+    let attrs = crate::attribute::extract_attributes_full_from_bytes(
         source::zero_base_bytes(&bytes),
         AccessMode::ReadOnly,
         &oh,
@@ -1514,8 +1514,8 @@ fn inline_attrs_below_threshold() {
     let sb = crate::superblock::read(bytes.as_slice())
         .unwrap()
         .superblock;
-    let addr = group_v2::resolve_path_any(
-        PhysicalBytes::for_test(&bytes, AddressContext::from_effective_base(sb.base_address)),
+    let addr = group_v2::resolve_path_any_from_bytes(
+        PhysicalBytes::for_test(&bytes, AddressMap::from_effective_base(sb.base_address)),
         AccessMode::ReadOnly,
         &sb,
         WIDTHS,
@@ -2008,8 +2008,8 @@ fn attributes_survive_a_heap_with_nested_indirect_blocks() {
     let sb = crate::superblock::read(bytes.as_slice())
         .unwrap()
         .superblock;
-    let addr = group_v2::resolve_path_any(
-        PhysicalBytes::for_test(&bytes, AddressContext::from_effective_base(sb.base_address)),
+    let addr = group_v2::resolve_path_any_from_bytes(
+        PhysicalBytes::for_test(&bytes, AddressMap::from_effective_base(sb.base_address)),
         AccessMode::ReadOnly,
         &sb,
         WIDTHS,
@@ -2026,7 +2026,7 @@ fn attributes_survive_a_heap_with_nested_indirect_blocks() {
         },
     )
     .unwrap();
-    let attrs = crate::attribute::extract_attributes_full(
+    let attrs = crate::attribute::extract_attributes_full_from_bytes(
         source::zero_base_bytes(&bytes),
         AccessMode::ReadOnly,
         &hdr,
@@ -2468,8 +2468,8 @@ fn write_bounded(bounds: Option<(LibVer, LibVer)>) -> Result<Vec<u8>, FormatErro
 /// Reads a dataset's layout-version byte directly from its object header.
 fn layout_message_version(bytes: &[u8], path: &str) -> u8 {
     let sb = crate::superblock::read(bytes).unwrap().superblock;
-    let addr = group_v2::resolve_path_any(
-        PhysicalBytes::for_test(bytes, AddressContext::from_effective_base(sb.base_address)),
+    let addr = group_v2::resolve_path_any_from_bytes(
+        PhysicalBytes::for_test(bytes, AddressMap::from_effective_base(sb.base_address)),
         AccessMode::ReadOnly,
         &sb,
         WIDTHS,

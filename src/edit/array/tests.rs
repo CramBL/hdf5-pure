@@ -53,7 +53,7 @@ use crate::image::WriteBuffering;
 use crate::object_path::ObjectPathBuf;
 #[cfg(any(target_arch = "x86_64", target_arch = "aarch64"))]
 use crate::source::MetadataCacheConfig;
-use crate::source::PhysicalSource;
+use crate::source::PhysicalView;
 use crate::width::FormatWidths;
 use crate::writer::FileBuilder;
 
@@ -104,7 +104,7 @@ fn array_blocks_follow_complete_metadata_reservations(
             && request.encoded_length() == reservation.size().length()
             && request.dependency() == EncodingDependency::Reservations
     }));
-    let addresses = engine.context.addresses();
+    let addresses = engine.context.address_map();
     let mut reservations = engine
         .plan_blocks(&requests)
         .unwrap_or_else(|error| panic!("{error:?}"));
@@ -113,7 +113,7 @@ fn array_blocks_follow_complete_metadata_reservations(
         .iter()
         .map(|reservation| {
             let range = reservation.range();
-            let start = addresses.relative(range.start()).unwrap();
+            let start = addresses.to_stored(range.start()).unwrap();
             if range.length() < page {
                 assert_eq!(
                     start.get() / page,
@@ -130,7 +130,7 @@ fn array_blocks_follow_complete_metadata_reservations(
     assert_eq!(reservations.pending().len(), 0);
     reservations.finish().unwrap();
     let opened = engine.opened_source();
-    let physical = PhysicalSource::new(&opened);
+    let physical = PhysicalView::new(&opened);
     let source = physical.stored();
     let mut actual = match kind {
         ChunkArrayKind::FixedArray => fixed_array::index_spans(&source, widths, header),
@@ -275,12 +275,12 @@ fn array_emission_follows_preceding_payload_reservations(#[case] kind: ChunkArra
         EncodingDependency::Independent,
     )];
     requests.extend(index.requests().unwrap());
-    let addresses = engine.context.addresses();
+    let addresses = engine.context.address_map();
     let mut reservations = engine
         .plan_blocks(&requests)
         .unwrap_or_else(|error| panic!("{error:?}"));
     let expected = addresses
-        .relative(reservations.reservations()[1].range().start())
+        .to_stored(reservations.reservations()[1].range().start())
         .unwrap();
     reservations.write_next(&[7; 8]).unwrap();
     assert_eq!(index.write(&slots, &mut reservations).unwrap(), expected);
@@ -311,8 +311,8 @@ fn partial_array_emission_keeps_every_reserved_allocation_unavailable() {
         .collect();
     assert_eq!(lengths.len(), 2);
     let start = engine.append(&[13; 512]).unwrap();
-    let addresses = engine.context.addresses();
-    let stored = addresses.relative(PhysicalAddress::new(start)).unwrap();
+    let addresses = engine.context.address_map();
+    let stored = addresses.to_stored(PhysicalAddress::new(start)).unwrap();
     let second = stored.checked_add(lengths[0] + 16).unwrap();
     assert!(lengths[0] + 16 + lengths[1] <= 512);
     let original = [
@@ -356,7 +356,7 @@ fn partial_array_emission_keeps_every_reserved_allocation_unavailable() {
         engine
             .image()
             .read_exact_at(
-                addresses.resolve(second).unwrap().get(),
+                addresses.to_physical(second).unwrap().get(),
                 usize::try_from(lengths[1]).unwrap()
             )
             .unwrap(),
@@ -423,7 +423,7 @@ fn extensible_array_emission_keeps_one_block_buffer(#[case] count: usize) {
         encoded > 3 * largest,
         "encoded={encoded}, largest={largest}"
     );
-    let addresses = engine.context.addresses();
+    let addresses = engine.context.address_map();
     let mut reservations = engine
         .plan_blocks(&requests)
         .unwrap_or_else(|error| panic!("{error:?}"));
@@ -433,7 +433,7 @@ fn extensible_array_emission_keeps_one_block_buffer(#[case] count: usize) {
     assert_eq!(
         header,
         addresses
-            .relative(reservations.reservations()[0].range().start())
+            .to_stored(reservations.reservations()[0].range().start())
             .unwrap()
     );
     reservations.finish().unwrap();

@@ -176,7 +176,7 @@ fn measure(entries: u64, chunks: u32) -> Measured {
 fn data_block(engine: &WriteEngine) -> FileRange {
     let header = *engine.located.keys().next().unwrap();
     let widths = engine.context.widths();
-    let addresses = engine.context.addresses();
+    let addresses = engine.context.address_map();
     let region = WriteEngine::gather_oh_messages(
         &engine.image(),
         header.header_address(),

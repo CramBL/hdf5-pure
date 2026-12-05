@@ -12,7 +12,7 @@ use crate::datatype::Datatype;
 use crate::error::Error;
 use crate::layout_info::FilterId;
 use crate::object_path::{LinkNameBuf, ObjectPathBuf};
-use crate::source::PhysicalSource;
+use crate::source::PhysicalView;
 
 impl WriteEngine {
     /// Rolls back the additions made by `f` if it returns an error.
@@ -275,9 +275,9 @@ impl WriteEngine {
     /// errors are reported as `false`.
     fn path_in_file(&self, path: &ObjectPathBuf) -> bool {
         let source = self.opened_source();
-        let physical = PhysicalSource::new(&source);
+        let physical = PhysicalView::new(&source);
         match physical.resident() {
-            Some(bytes) => crate::group::v2::resolve_path_any(
+            Some(bytes) => crate::group::v2::resolve_path_any_from_bytes(
                 bytes,
                 AccessMode::ReadWrite,
                 self.context.superblock(),
@@ -285,11 +285,10 @@ impl WriteEngine {
                 &path.as_path(),
             )
             .is_ok(),
-            None => crate::group::v2::resolve_path_any_from_source(
-                &source,
+            None => crate::group::v2::resolve_path_any(
+                physical,
                 AccessMode::ReadWrite,
                 self.context.superblock(),
-                self.context.widths(),
                 &path.as_path(),
             )
             .is_ok(),

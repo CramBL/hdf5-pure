@@ -251,7 +251,7 @@ impl ProtectedCounts {
             updates.push(original.prepare_source(
                 engine.image(),
                 engine.widths(),
-                engine.addresses().effective_base(),
+                engine.address_map().effective_base(),
             )?);
         }
         Ok(updates)

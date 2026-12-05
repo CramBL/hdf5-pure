@@ -247,7 +247,7 @@ impl ResidualSource<'_> {
             AccessMode::ReadWrite,
             address,
             engine.widths(),
-            engine.addresses().effective_base(),
+            engine.address_map().effective_base(),
             MessageFilter::All,
             &mut |chunk| allocations.push(chunk.allocation()),
         )
@@ -279,7 +279,7 @@ impl ResidualSource<'_> {
                     };
                     links.push(HardLink {
                         label: link.name,
-                        target: ObjectId::resolve(engine.addresses(), object_header_address)
+                        target: ObjectId::resolve(engine.address_map(), object_header_address)
                             .ok()?,
                     });
                 }

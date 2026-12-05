@@ -69,14 +69,18 @@ fn a_session_reuses_the_free_space_an_earlier_session_persisted(
         let _: PhysicalAddress = physical.address();
         let _: StoredAddress = stored.address();
         assert_eq!(
-            second.inner.addresses().resolve(stored.address()).unwrap(),
+            second
+                .inner
+                .address_map()
+                .to_physical(stored.address())
+                .unwrap(),
             physical.address()
         );
         assert_eq!(
             second
                 .inner
-                .addresses()
-                .resolve(stored.end_address())
+                .address_map()
+                .to_physical(stored.end_address())
                 .unwrap(),
             physical.end_address()
         );

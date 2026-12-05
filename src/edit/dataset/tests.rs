@@ -34,11 +34,11 @@ use crate::PersistedFreeSpacePolicy;
 use crate::PhysicalAddress;
 use crate::SyncPolicy;
 use crate::UserblockSize;
-use crate::address::AddressContext;
 #[cfg(any(target_arch = "x86_64", target_arch = "aarch64"))]
 use crate::address::StoredAddress;
 #[cfg(any(target_arch = "x86_64", target_arch = "aarch64"))]
 use crate::address::StoredAddressExt;
+use crate::address::{AddressMap, ImageFormat};
 #[cfg(any(target_arch = "x86_64", target_arch = "aarch64"))]
 use crate::chunked_write;
 #[cfg(any(target_arch = "x86_64", target_arch = "aarch64"))]
@@ -88,7 +88,7 @@ fn relocating_append_updates_only_the_first_dataspace_dimension() {
     let mut image = builder.finish().unwrap();
     let file = File::from_bytes(image.clone()).unwrap();
     let address = file.dataset("d").unwrap().header_address().unwrap();
-    let addresses = AddressContext::from_effective_base(file.superblock().base_address);
+    let addresses = AddressMap::from_effective_base(file.superblock().base_address);
     let widths = file.widths();
     let region = WriteEngine::gather_oh_messages(
         &BytesSource::new(image.as_slice()),
@@ -107,7 +107,7 @@ fn relocating_append_updates_only_the_first_dataspace_dimension() {
     let mut append = AppendBuilder::new();
     append.append_i32(&[4, 5]);
     let planned = WriteEngine::prepare_append(
-        &OpenedSource::for_test(&source, addresses),
+        &OpenedSource::for_test(&source, ImageFormat::new(widths, addresses)),
         replacement,
         &append,
         widths,
