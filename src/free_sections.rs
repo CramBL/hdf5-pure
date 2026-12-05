@@ -15,7 +15,6 @@ use hdf5_pure_core::__private::ReadAt;
 use hdf5_pure_core::AddressRange;
 use hdf5_pure_core::PhysicalAddress;
 use hdf5_pure_format::__private::{self as format, FreeSpaceManagerHeaderRef};
-use hdf5_pure_space::__private::ManagerKind;
 
 #[cfg(test)]
 use crate::address::AddressMap;
@@ -27,8 +26,7 @@ use crate::address::StoredAddress;
 use crate::address::StoredAddressExt;
 use crate::convert::Narrow;
 use crate::error::FormatError;
-use crate::file_space_info::FileSpaceInfo;
-use crate::free_space_manager;
+use crate::file_space_info::{FileSpaceInfo, FileSpaceStrategy};
 use crate::source::PhysicalView;
 #[cfg(test)]
 use crate::width::FormatWidths;
@@ -69,22 +67,19 @@ impl ReusableSpaceStats {
     ///
     /// Includes tracked regions freed by committed edits and regions recovered from persisted
     /// managers on open. A fresh nonpersistent session does not recover holes from earlier
-    /// sessions. Under [`FileSpaceStrategy::None`](crate::FileSpaceStrategy::None), the total is
-    /// zero.
+    /// sessions. Under [`FileSpaceStrategy::None`], the total is zero.
     /// On paged files, includes the reusable metadata and raw-data lists and excludes dead or
     /// unclassified space.
     ///
-    /// Under [`FileSpaceStrategy::Aggr`](crate::FileSpaceStrategy::Aggr) and
-    /// [`FileSpaceStrategy::FsmAggr`](crate::FileSpaceStrategy::FsmAggr), includes unused metadata
-    /// and raw aggregate reservations, even when the spare is shorter than the free-section
-    /// threshold. During persistent appends, the editor releases unused aggregate spare through
-    /// manager publication and allocates exact extents.
+    /// Under [`FileSpaceStrategy::Aggr`] and [`FileSpaceStrategy::FsmAggr`], includes unused
+    /// metadata and raw aggregate reservations, even when the spare is shorter than the
+    /// free-section threshold. During persistent appends, the editor releases unused aggregate
+    /// spare through manager publication and allocates exact extents.
     ///
-    /// Under [`FileSpaceStrategy::FsmAggr`](crate::FileSpaceStrategy::FsmAggr), the editor admits
-    /// abandoned interior spare under the threshold and adjacency rules for freed extents. A
-    /// shorter region is tracked only when it adjoins tracked free space. Under
-    /// [`FileSpaceStrategy::Aggr`](crate::FileSpaceStrategy::Aggr), the editor discards abandoned
-    /// interior spare.
+    /// Under [`FileSpaceStrategy::FsmAggr`], the editor admits abandoned interior spare under the
+    /// threshold and adjacency rules for freed extents. A shorter region is tracked only when it
+    /// adjoins tracked free space. Under [`FileSpaceStrategy::Aggr`], the editor discards
+    /// abandoned interior spare.
     ///
     /// The total does not guarantee that a particular write fits or predict its growth. A tracked
     /// range can be truncated away when a commit releases free space at the end of the file.
@@ -422,15 +417,20 @@ impl<S: PersistedManagerSource + ?Sized> PersistedManagerReader<'_, S> {
             error
         })?;
         context.section = None;
-        let role = match free_space_manager::manager_kind(info.strategy, slot) {
-            Some(ManagerKind::Flat) if slot < NONPAGED_MANAGER_SLOTS => {
+        let role = match (info.strategy, slot) {
+            (FileSpaceStrategy::FsmAggr, slot) if slot < NONPAGED_MANAGER_SLOTS => {
                 FreeSpaceManagerRole::FsmAggr
             }
-            Some(ManagerKind::Flat) => FreeSpaceManagerRole::Unknown,
-            Some(ManagerKind::PagedSmallMetadata) => FreeSpaceManagerRole::PageSmallMetadata,
-            Some(ManagerKind::PagedSmallRaw) => FreeSpaceManagerRole::PageSmallRawData,
-            Some(ManagerKind::PagedLargeGeneric) => FreeSpaceManagerRole::PageLargeGeneric,
-            None => FreeSpaceManagerRole::Unknown,
+            (FileSpaceStrategy::Page, PAGE_SMALL_METADATA_SLOT) => {
+                FreeSpaceManagerRole::PageSmallMetadata
+            }
+            (FileSpaceStrategy::Page, PAGE_SMALL_RAW_DATA_SLOT) => {
+                FreeSpaceManagerRole::PageSmallRawData
+            }
+            (FileSpaceStrategy::Page, PAGE_LARGE_GENERIC_SLOT) => {
+                FreeSpaceManagerRole::PageLargeGeneric
+            }
+            _ => FreeSpaceManagerRole::Unknown,
         };
         Ok(FreeSpaceManagerSections {
             slot,
@@ -550,16 +550,13 @@ pub enum FreeSpaceManagerRole {
     ///
     /// [`FileSpaceStrategy::FsmAggr`]: crate::FileSpaceStrategy::FsmAggr
     FsmAggr,
-    /// The generic manager for large sections under
-    /// [`FileSpaceStrategy::Page`](crate::FileSpaceStrategy::Page).
+    /// The generic manager for large sections under [`FileSpaceStrategy::Page`].
     ///
     /// This manager can contain space from both metadata and raw-data allocations.
     PageLargeGeneric,
-    /// The manager for small metadata sections under
-    /// [`FileSpaceStrategy::Page`](crate::FileSpaceStrategy::Page).
+    /// The manager for small metadata sections under [`FileSpaceStrategy::Page`].
     PageSmallMetadata,
-    /// The manager for small raw-data sections under
-    /// [`FileSpaceStrategy::Page`](crate::FileSpaceStrategy::Page).
+    /// The manager for small raw-data sections under [`FileSpaceStrategy::Page`].
     PageSmallRawData,
     /// A slot whose role is unrecognized for the recorded strategy.
     ///
@@ -732,6 +729,33 @@ impl<A> FreeSection<A> {
 ///
 /// [spec]: https://support.hdfgroup.org/documentation/hdf5/latest/_f_m_t4.html#subsubsec_fmt4_dataobject_hdr_msg_fsinfo
 const NONPAGED_MANAGER_SLOTS: usize = 6;
+
+/// The zero-based File Space Info slot for the small `H5FD_MEM_SUPER` manager, used for small
+/// metadata under [`FileSpaceStrategy::Page`].
+///
+/// Defined for version 1 in "The File Space Info Message" of the [format specification, version
+/// 4.0][spec].
+///
+/// [spec]: https://support.hdfgroup.org/documentation/hdf5/latest/_f_m_t4.html#subsubsec_fmt4_dataobject_hdr_msg_fsinfo
+const PAGE_SMALL_METADATA_SLOT: usize = 0;
+
+/// The zero-based File Space Info slot for the small `H5FD_MEM_DRAW` manager, used for small raw
+/// data under [`FileSpaceStrategy::Page`].
+///
+/// Defined for version 1 in "The File Space Info Message" of the [format specification, version
+/// 4.0][spec].
+///
+/// [spec]: https://support.hdfgroup.org/documentation/hdf5/latest/_f_m_t4.html#subsubsec_fmt4_dataobject_hdr_msg_fsinfo
+const PAGE_SMALL_RAW_DATA_SLOT: usize = 2;
+
+/// The zero-based File Space Info slot for the large `H5FD_MEM_SUPER` manager, used for large
+/// generic sections under [`FileSpaceStrategy::Page`].
+///
+/// Defined for version 1 in "The File Space Info Message" of the [format specification, version
+/// 4.0][spec].
+///
+/// [spec]: https://support.hdfgroup.org/documentation/hdf5/latest/_f_m_t4.html#subsubsec_fmt4_dataobject_hdr_msg_fsinfo
+const PAGE_LARGE_GENERIC_SLOT: usize = 6;
 
 const _: () = {
     assert!(mem::size_of::<FreeSection<StoredAddress>>() == 16);
