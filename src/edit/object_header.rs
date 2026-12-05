@@ -24,7 +24,7 @@ use hdf5_pure_format::__private::{ObjectHeaderPrefix, ParsedObjectHeaderPrefix};
 use hdf5_pure_space::__private::AllocationClass;
 use hdf5_pure_space::__private::ReservationRequest;
 
-use crate::address::AddressContext;
+use crate::address::AddressMap;
 use crate::convert::Narrow;
 use crate::data_layout::{COMPACT_DATA_OFFSET, LAYOUT_CLASS_COMPACT};
 use crate::error::{Error, FormatError, OBJECT_HEADER_MESSAGE_MAX};
@@ -78,7 +78,7 @@ impl WriteEngine {
     ) -> Result<OhRegion, Error> {
         let widths = self.context.widths();
         let region =
-            Self::gather_oh_messages(&self.image(), ext_addr, self.context.addresses(), widths)?;
+            Self::gather_oh_messages(&self.image(), ext_addr, self.context.address_map(), widths)?;
         rewrite_extension_region_bytes(&region, info)
     }
 
@@ -95,7 +95,7 @@ impl WriteEngine {
     pub(super) fn gather_oh_messages<S: Source + ?Sized>(
         src: &S,
         addr: PhysicalAddress,
-        base: AddressContext,
+        base: AddressMap,
         widths: FormatWidths,
     ) -> Result<OhRegion, Error> {
         gather_records(src, addr, base, widths, HeaderRecords::All)
@@ -124,7 +124,7 @@ impl<'a, S: Source + ?Sized> ExtensionReconstruction<'a, S> {
     pub(crate) fn read(
         src: &'a S,
         addr: PhysicalAddress,
-        base: AddressContext,
+        base: AddressMap,
         widths: FormatWidths,
     ) -> Result<Self, Error> {
         Ok(Self {
@@ -180,7 +180,7 @@ impl NormalizedHeader {
 fn gather_records<S: Source + ?Sized>(
     src: &S,
     addr: PhysicalAddress,
-    base: AddressContext,
+    base: AddressMap,
     widths: FormatWidths,
     records: HeaderRecords,
 ) -> Result<OhRegion, Error> {
@@ -582,7 +582,7 @@ fn read_oh_chunk0<S: Source + ?Sized>(src: &S, addr: PhysicalAddress) -> Result<
 pub(crate) fn read_oh_chunks<S: Source + ?Sized>(
     src: &S,
     addr: PhysicalAddress,
-    base: AddressContext,
+    base: AddressMap,
     widths: FormatWidths,
 ) -> Result<Vec<OhChunk>, Error> {
     let mut chunks = Vec::with_capacity(1);
@@ -607,7 +607,7 @@ pub(crate) fn read_oh_chunks<S: Source + ?Sized>(
 fn visit_oh_chunks<S: Source + ?Sized>(
     src: &S,
     addr: PhysicalAddress,
-    base: AddressContext,
+    base: AddressMap,
     widths: FormatWidths,
     mut visit: impl FnMut(OhChunk) -> Result<(), Error>,
 ) -> Result<(), Error> {
@@ -665,7 +665,7 @@ impl ContinuationChunk {
     /// Returns [`Error::Format`] for an undefined address or address-conversion overflow.
     fn parse(
         body: BorrowedBody<'_>,
-        base: AddressContext,
+        base: AddressMap,
         widths: FormatWidths,
         props: ObjectHeaderPrefix,
         file_len: u64,
@@ -684,7 +684,7 @@ impl ContinuationChunk {
     /// Returns [`Error::Format`] for an undefined address or address-conversion overflow.
     fn parse_span(
         body: BorrowedBody<'_>,
-        base: AddressContext,
+        base: AddressMap,
         widths: FormatWidths,
         file_len: u64,
     ) -> Result<FileRange, Error> {
@@ -696,7 +696,7 @@ impl ContinuationChunk {
             Err(err) => return Err(Error::Format(err)),
         };
         let len = continuation.length();
-        let off = base.resolve(continuation.address())?;
+        let off = base.to_physical(continuation.address())?;
         off.get()
             .checked_add(len)
             .filter(|&end| end <= file_len && len >= 8)
@@ -1222,8 +1222,8 @@ mod tests {
             .unwrap()
             .encode()
             .unwrap();
-        let addresses = AddressContext::from_effective_base(BaseAddress::new(4_096));
-        let physical = addresses.resolve(allocation.start()).unwrap();
+        let addresses = AddressMap::from_effective_base(BaseAddress::new(4_096));
+        let physical = addresses.to_physical(allocation.start()).unwrap();
         let mut image = vec![0; usize::try_from(physical.get()).unwrap()];
         image.extend(encoded);
         let src = BytesSource::new(&image);
@@ -1279,7 +1279,7 @@ mod tests {
                 .unwrap()
                 .is_none()
         );
-        let addresses = AddressContext::from_effective_base(BaseAddress::ZERO);
+        let addresses = AddressMap::from_effective_base(BaseAddress::ZERO);
         let expected = build_v2_object_header(&region).unwrap();
         let expected = WriteEngine::gather_oh_messages(
             &BytesSource::new(expected),

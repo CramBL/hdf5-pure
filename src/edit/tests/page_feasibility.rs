@@ -24,9 +24,7 @@ use crate::FileSpaceSettings;
 use crate::PersistedFreeSpacePolicy;
 use crate::UserblockSize;
 use crate::access_mode::AccessMode;
-use crate::address::{
-    AddressContext, BaseAddress, BaseAddressExt, StoredAddress, StoredAddressExt,
-};
+use crate::address::{AddressMap, BaseAddress, BaseAddressExt, StoredAddress, StoredAddressExt};
 use crate::dataset_request::PreparedFill;
 use crate::edit;
 use crate::edit::WriteEngine;
@@ -43,6 +41,8 @@ use crate::page_publication_failure::{
 use crate::reader::File;
 use crate::shared_message::DatatypeLocation;
 use crate::source::MetadataCacheConfig;
+use crate::source::PhysicalView;
+use crate::source::SourceReader;
 use crate::superblock;
 use crate::type_builders::{AttrValue, DatasetBuilder};
 use crate::writer::FileBuilder;
@@ -96,7 +96,10 @@ fn fresh_page_placement_and_root_publication_preserve_old_allocations(
     let mut engine = WriteEngine::open_with_locking(&path, FileLocking::Enabled).unwrap();
     engine.sync_policy = sync;
     assert_eq!(engine.context.signature().get(), userblock);
-    assert_eq!(engine.context.addresses().effective_base().get(), userblock);
+    assert_eq!(
+        engine.context.address_map().effective_base().get(),
+        userblock
+    );
     assert_eq!(
         engine.context.superblock().eof_address,
         userblock + old_stored_eoa
@@ -122,8 +125,8 @@ fn fresh_page_placement_and_root_publication_preserve_old_allocations(
     assert!(boundary >= old_stored_eoa);
     let old_root = engine
         .context
-        .addresses()
-        .resolve(engine.context.superblock().root_group_address)
+        .address_map()
+        .to_physical(engine.context.superblock().root_group_address)
         .unwrap()
         .get();
     let root_spans = engine
@@ -139,8 +142,8 @@ fn fresh_page_placement_and_root_publication_preserve_old_allocations(
     assert_eq!(engine.end_of_allocation().unwrap().get() % page_size, 0);
     let physical_root = engine
         .context
-        .addresses()
-        .resolve(StoredAddress::new(root))
+        .address_map()
+        .to_physical(StoredAddress::new(root))
         .unwrap();
     let pending = RootRetirement::new(physical_root, Vec::new()).into_pending_frees(
         root_spans
@@ -156,7 +159,7 @@ fn fresh_page_placement_and_root_publication_preserve_old_allocations(
     assert_eq!(pending.root, physical_root);
     let freed = pending
         .batch
-        .into_stored(engine.context.addresses())
+        .into_stored(engine.context.address_map())
         .unwrap();
     assert_eq!(engine.release_freed(freed).unwrap(), None);
     assert!(engine.space.reusable_sections().next().is_none());
@@ -213,8 +216,8 @@ impl WriteEngine {
             &DatatypeLocation::Inline,
             &dataset.ds,
             self.context
-                .addresses()
-                .relative(PhysicalAddress::new(raw))
+                .address_map()
+                .to_stored(PhysicalAddress::new(raw))
                 .unwrap(),
             dataset.storage.raw().len() as u64,
             &dataset.attrs,
@@ -230,14 +233,14 @@ impl WriteEngine {
             .unwrap();
         let old_root = self
             .context
-            .addresses()
-            .resolve(self.context.superblock().root_group_address)
+            .address_map()
+            .to_physical(self.context.superblock().root_group_address)
             .unwrap()
             .get();
         let mut region = WriteEngine::gather_oh_messages(
             &self.image(),
             PhysicalAddress::new(old_root),
-            self.context.addresses(),
+            self.context.address_map(),
             self.context.widths(),
         )
         .unwrap();
@@ -245,8 +248,8 @@ impl WriteEngine {
             .push_link(
                 "added",
                 self.context
-                    .addresses()
-                    .relative(PhysicalAddress::new(header))
+                    .address_map()
+                    .to_stored(PhysicalAddress::new(header))
                     .unwrap(),
                 None,
             )
@@ -259,18 +262,18 @@ impl WriteEngine {
             .unwrap();
         (
             self.context
-                .addresses()
-                .relative(PhysicalAddress::new(raw))
+                .address_map()
+                .to_stored(PhysicalAddress::new(raw))
                 .unwrap()
                 .get(),
             self.context
-                .addresses()
-                .relative(PhysicalAddress::new(header))
+                .address_map()
+                .to_stored(PhysicalAddress::new(header))
                 .unwrap()
                 .get(),
             self.context
-                .addresses()
-                .relative(PhysicalAddress::new(root))
+                .address_map()
+                .to_stored(PhysicalAddress::new(root))
                 .unwrap()
                 .get(),
         )
@@ -398,11 +401,10 @@ fn staged_commits_preserve_preexisting_bytes_outside_the_superblock(
             (at - userblock) / page_size..=(at + len - 1 - userblock) / page_size
         })
         .collect::<BTreeSet<_>>();
-    let chunks_addr = crate::group::v2::resolve_path_any_from_source(
-        &engine.opened_source(),
+    let chunks_addr = crate::group::v2::resolve_path_any(
+        PhysicalView::new(&engine.opened_source()),
         AccessMode::ReadWrite,
         engine.context.superblock(),
-        engine.context.widths(),
         &ObjectPathBuf::parse("chunks").as_path(),
     )
     .unwrap();
@@ -967,7 +969,7 @@ impl WriteEngine {
     ) -> Self {
         let mut engine = Self::open_imaged(path, Some(FileLocking::Enabled), |handle, _| {
             let inner = WriteEngine::read_mirror(handle)?;
-            let publication_offset = superblock::read(&inner)?.address.get();
+            let publication_offset = superblock::read(&SourceReader::new(&inner))?.address.get();
             Ok(Box::new(PublicationFailureImage::with_barriers(
                 inner,
                 publication_offset,
@@ -1332,7 +1334,7 @@ fn overflowing_page_boundary_is_rejected(
     #[case] expected_length: u64,
 ) {
     let error = WriteEngine::fresh_page_boundary(
-        AddressContext::from_effective_base(BaseAddress::new(base)),
+        AddressMap::from_effective_base(BaseAddress::new(base)),
         StoredAddress::new(eoa),
         physical_len,
         FileSpacePageSize::DEFAULT,

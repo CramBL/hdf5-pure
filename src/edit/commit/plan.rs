@@ -13,7 +13,7 @@ use hdf5_pure_space::__private::FreeClass;
 
 use crate::PhysicalAddress;
 use crate::access_mode::AccessMode;
-use crate::address::{AddressContext, StoredAddress, StoredAddressExt};
+use crate::address::{AddressMap, StoredAddress, StoredAddressExt};
 use crate::dataset_request::ValueOverwrite;
 use crate::datatype;
 use crate::edit::analysis::AnalysisPhase;
@@ -36,6 +36,7 @@ use crate::error::FormatError;
 use crate::object_graph::ObjectId;
 use crate::object_path::{LinkNameBuf, ObjectPathBuf};
 use crate::source::OriginalSource;
+use crate::source::PhysicalView;
 use crate::type_builders::ObjectRefTarget;
 
 pub(in crate::edit) use counts::CountProjectionError;
@@ -487,11 +488,10 @@ impl WriteEngine {
                     "the same dataset is overwritten twice in one commit; use separate commits",
                 ));
             }
-            let addr = crate::group::v2::resolve_path_any_from_source(
-                &self.opened_source(),
+            let addr = crate::group::v2::resolve_path_any(
+                PhysicalView::new(&self.opened_source()),
                 AccessMode::ReadWrite,
                 self.context.superblock(),
-                self.context.widths(),
                 &full.as_path(),
             )
             .map(PhysicalAddress::new)
@@ -558,11 +558,10 @@ impl WriteEngine {
                     "the same dataset is edited more than once in one commit; use separate commits",
                 ));
             }
-            let addr = crate::group::v2::resolve_path_any_from_source(
-                &self.opened_source(),
+            let addr = crate::group::v2::resolve_path_any(
+                PhysicalView::new(&self.opened_source()),
                 AccessMode::ReadWrite,
                 self.context.superblock(),
-                self.context.widths(),
                 &full.as_path(),
             )
             .map(PhysicalAddress::new)
@@ -599,7 +598,7 @@ impl WriteEngine {
         edits: &mut DatasetEdits,
         analysis: &mut AnalysisPhase<'_>,
     ) -> Result<(), Error> {
-        let base = self.context.addresses();
+        let base = self.context.address_map();
         if !staged.dataset_attrs().is_empty() {
             let mut order: Vec<ObjectPathBuf> = Vec::new();
             let mut ops_by_path: HashMap<&ObjectPathBuf, Vec<&AttrOp>> = HashMap::new();
@@ -623,11 +622,10 @@ impl WriteEngine {
                          edit plus another edit); use separate commits",
                     ));
                 }
-                let addr = crate::group::v2::resolve_path_any_from_source(
-                    &self.opened_source(),
+                let addr = crate::group::v2::resolve_path_any(
+                    PhysicalView::new(&self.opened_source()),
                     AccessMode::ReadWrite,
                     self.context.superblock(),
-                    self.context.widths(),
                     &full.as_path(),
                 )
                 .map(PhysicalAddress::new)
@@ -727,11 +725,10 @@ impl WriteEngine {
                     "cannot copy an object into itself or its own subtree",
                 ));
             }
-            let src_addr = crate::group::v2::resolve_path_any_from_source(
-                &self.opened_source(),
+            let src_addr = crate::group::v2::resolve_path_any(
+                PhysicalView::new(&self.opened_source()),
                 AccessMode::ReadWrite,
                 self.context.superblock(),
-                self.context.widths(),
                 &src.as_path(),
             )?;
             let tree = Self::read_copy_subtree(
@@ -778,11 +775,10 @@ impl WriteEngine {
                 Some(deletion) => deletion,
                 None => PlannedDeletion::unresolved(
                     leaf,
-                    PhysicalAddress::new(crate::group::v2::resolve_path_any_from_source(
-                        &self.opened_source(),
+                    PhysicalAddress::new(crate::group::v2::resolve_path_any(
+                        PhysicalView::new(&self.opened_source()),
                         AccessMode::ReadWrite,
                         self.context.superblock(),
-                        self.context.widths(),
                         &d.as_path(),
                     )?),
                 ),
@@ -873,11 +869,10 @@ impl WriteEngine {
             if node.is_new {
                 node.prepared.region = group::fresh_group_region(self.context.widths())?;
             } else {
-                let addr = crate::group::v2::resolve_path_any_from_source(
-                    &self.opened_source(),
+                let addr = crate::group::v2::resolve_path_any(
+                    PhysicalView::new(&self.opened_source()),
                     AccessMode::ReadWrite,
                     self.context.superblock(),
-                    self.context.widths(),
                     &key.as_path(),
                 )
                 .map(PhysicalAddress::new)
@@ -1012,7 +1007,7 @@ impl WriteEngine {
         let for_copied = InvalidatedAddresses {
             removed: deleted_free.iter().map(|&(range, _)| range).collect(),
             moved: Vec::new(),
-            base: self.context.addresses(),
+            base: self.context.address_map(),
         };
         {
             let opened = self.opened_source();
@@ -1290,7 +1285,7 @@ impl WriteEngine {
                 .into());
             }
         };
-        let base = src.addresses();
+        let base = src.address_map();
         if prior_paths.contains(path) {
             return Ok(ReferenceTarget::Placed(path.clone()));
         }
@@ -1313,14 +1308,13 @@ impl WriteEngine {
             ));
         }
         Ok(ReferenceTarget::Existing(
-            match crate::group::v2::resolve_path_any_from_source(
-                src,
+            match crate::group::v2::resolve_path_any(
+                PhysicalView::new(src),
                 AccessMode::ReadWrite,
                 context.superblock(),
-                context.widths(),
                 &path.as_path(),
             ) {
-                Ok(addr) => base.relative(PhysicalAddress::new(addr))?,
+                Ok(addr) => base.to_stored(PhysicalAddress::new(addr))?,
                 Err(_) => StoredAddress::new(UNDEF),
             },
         ))
@@ -1464,8 +1458,8 @@ pub(in crate::edit) struct InvalidatedAddresses {
     pub(in crate::edit) removed: Vec<FileRange>,
     /// Superseded object-header addresses from relocating dataset writes and rebuilt groups.
     pub(in crate::edit) moved: Vec<PhysicalAddress>,
-    /// The address context used to compare stored object references with physical positions.
-    pub(in crate::edit) base: AddressContext,
+    /// The address map used to compare stored object references with physical positions.
+    pub(in crate::edit) base: AddressMap,
 }
 
 impl InvalidatedAddresses {
@@ -1481,7 +1475,7 @@ impl InvalidatedAddresses {
         if stored.get() == 0 || stored.get() == UNDEF {
             return None;
         }
-        let abs = self.base.resolve(stored).ok()?;
+        let abs = self.base.to_physical(stored).ok()?;
         if self
             .removed
             .iter()

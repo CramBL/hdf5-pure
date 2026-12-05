@@ -7,7 +7,7 @@ use hdf5_pure_format::__private::{self as format, FreeSpaceManagerHeader};
 use hdf5_pure_space::__private::AllocationClass;
 use rstest::rstest;
 
-use crate::address::{StoredAddress, StoredAddressExt};
+use crate::address::{ImageFormat, StoredAddress, StoredAddressExt};
 use crate::chunk_index_inplace::Store;
 use crate::data_layout::DataLayout;
 use crate::edit::context::FileContext;
@@ -373,7 +373,7 @@ fn malformed_authoritative_managers_reject_allocation_before_mutation(
             let extension = object_header::read_oh_chunks(
                 &BytesSource::new(&bytes),
                 PhysicalAddress::new(extension),
-                context.addresses(),
+                context.address_map(),
                 crate::file_writer::WIDTHS,
             )
             .unwrap()
@@ -552,13 +552,12 @@ fn observe(bytes: &[u8]) -> OwnershipObservation {
         .unwrap()
         .unwrap();
     let eof = context
-        .addresses()
-        .relative(PhysicalAddress::new(context.superblock().eof_address))
+        .address_map()
+        .to_stored(PhysicalAddress::new(context.superblock().eof_address))
         .unwrap();
     let (report, metadata) = PersistedManagerSet::read(
-        &source,
-        context.widths(),
-        context.addresses().effective_base(),
+        bytes,
+        ImageFormat::new(context.widths(), context.address_map()),
         eof.get(),
         &info,
     )
@@ -578,7 +577,7 @@ fn observe(bytes: &[u8]) -> OwnershipObservation {
         object_header::read_oh_chunks(
             &source,
             PhysicalAddress::new(extension),
-            context.addresses(),
+            context.address_map(),
             context.widths(),
         )
         .unwrap()

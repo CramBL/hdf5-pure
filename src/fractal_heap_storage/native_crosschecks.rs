@@ -13,7 +13,7 @@ use crate::fractal_heap;
 use crate::fractal_heap::HeapObjectReader;
 use crate::fractal_heap::HeapSource;
 use crate::fractal_heap_storage::{self, FractalHeapAllocation};
-use crate::source::PhysicalSource;
+use crate::source::PhysicalView;
 use crate::width::{LengthWidth, OffsetWidth};
 
 #[cfg(feature = "deflate")]
@@ -62,7 +62,7 @@ fn c_written_filtered_huge_objects_have_exact_storage_and_contents(
         .map(|index| u8::try_from(index % 251).unwrap())
         .collect();
     file.with_opened_source(|opened| {
-        let physical = PhysicalSource::new(opened);
+        let physical = PhysicalView::new(opened);
         let stored = physical.stored();
         let storage = fractal_heap_storage::collect_fractal_heap_storage_from_source(
             &stored,
@@ -94,7 +94,7 @@ fn c_written_filtered_huge_objects_have_exact_storage_and_contents(
             .unwrap(),
             expected,
         );
-        let resident = PhysicalSource::new(opened)
+        let resident = PhysicalView::new(opened)
             .resident()
             .unwrap()
             .stored()

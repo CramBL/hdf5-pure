@@ -35,9 +35,10 @@ use crate::PhysicalAddress;
 use crate::UserblockSize;
 use crate::VariableLengthType;
 use crate::access_mode::AccessMode;
-use crate::address::AddressContext;
+use crate::address::AddressMap;
 use crate::address::BaseAddress;
 use crate::address::BaseAddressExt;
+use crate::address::ImageFormat;
 use crate::address::StoredAddress;
 use crate::address::StoredAddressExt;
 use crate::attribute::AttributeMessage;
@@ -92,6 +93,7 @@ use crate::object_path::ObjectPathBuf;
 use crate::reader::File;
 use crate::reader::OpenedSource;
 use crate::source::BytesSource;
+use crate::source::PhysicalView;
 use crate::superblock::LocatedSuperblock;
 use crate::type_builders::AttrValue;
 use crate::type_builders::ObjectRefTarget;
@@ -107,7 +109,7 @@ fn a_continuation_to_the_undefined_address_fails_the_chunk_walk() {
     let Err(err) = edit::object_header::read_oh_chunks(
         &BytesSource::new(header.as_slice()),
         PhysicalAddress::new(0),
-        AddressContext::from_effective_base(BaseAddress::ZERO),
+        AddressMap::from_effective_base(BaseAddress::ZERO),
         crate::file_writer::WIDTHS,
     ) else {
         panic!("expected the chunk walk to fail");
@@ -129,7 +131,7 @@ fn editor_reports_a_missing_continuation_length_before_an_undefined_address() {
     let Err(error) = edit::object_header::read_oh_chunks(
         &BytesSource::new(header.as_slice()),
         PhysicalAddress::new(0),
-        AddressContext::from_effective_base(BaseAddress::ZERO),
+        AddressMap::from_effective_base(BaseAddress::ZERO),
         FormatWidths::from_sizes(2, 2).unwrap(),
     ) else {
         panic!("expected the chunk walk to fail");
@@ -195,14 +197,17 @@ fn a_copied_compact_reference_dataset_is_screened(#[case] address: u64, #[case] 
     let invalidated = InvalidatedAddresses {
         removed: physical_ranges(&[(248, 71)]),
         moved: Vec::new(),
-        base: AddressContext::from_effective_base(BaseAddress::ZERO),
+        base: AddressMap::from_effective_base(BaseAddress::ZERO),
     };
     let tree = verbatim_copy(compact_reference_region(address), DenseAttrSet::default());
     let got = copy::screen_copied_references(
         &tree,
         crate::file_writer::WIDTHS,
         &invalidated,
-        &OpenedSource::for_test(&empty, invalidated.base),
+        &OpenedSource::for_test(
+            &empty,
+            ImageFormat::new(crate::file_writer::WIDTHS, invalidated.base),
+        ),
     );
     if rejected {
         common::assert_unsupported(got.unwrap_err(), REFERENCE_INTO_RECLAIMED_SPACE);
@@ -217,7 +222,7 @@ fn a_copied_reference_dataset_without_layout_is_rejected() {
     let invalidated = InvalidatedAddresses {
         removed: physical_ranges(&[(248, 71)]),
         moved: Vec::new(),
-        base: AddressContext::from_effective_base(BaseAddress::ZERO),
+        base: AddressMap::from_effective_base(BaseAddress::ZERO),
     };
     let no_layout = verbatim_copy(
         plain_region(message_record(
@@ -233,7 +238,10 @@ fn a_copied_reference_dataset_without_layout_is_rejected() {
         &no_layout,
         crate::file_writer::WIDTHS,
         &invalidated,
-        &OpenedSource::for_test(&empty, invalidated.base),
+        &OpenedSource::for_test(
+            &empty,
+            ImageFormat::new(crate::file_writer::WIDTHS, invalidated.base),
+        ),
     )
     .unwrap_err();
     common::assert_unsupported(
@@ -249,7 +257,7 @@ fn a_copy_whose_committed_datatype_cannot_be_read_reports_the_read_failure() {
     let invalidated = InvalidatedAddresses {
         removed: physical_ranges(&[(248, 71)]),
         moved: Vec::new(),
-        base: AddressContext::from_effective_base(BaseAddress::ZERO),
+        base: AddressMap::from_effective_base(BaseAddress::ZERO),
     };
     let mut bytes = message_record(
         MessageType::DATATYPE,
@@ -268,7 +276,10 @@ fn a_copy_whose_committed_datatype_cannot_be_read_reports_the_read_failure() {
         &tree,
         crate::file_writer::WIDTHS,
         &invalidated,
-        &OpenedSource::for_test(&empty, invalidated.base),
+        &OpenedSource::for_test(
+            &empty,
+            ImageFormat::new(crate::file_writer::WIDTHS, invalidated.base),
+        ),
     )
     .unwrap_err();
     let Error::CopyScreenUnreadable { message, source } = &err else {
@@ -302,7 +313,7 @@ fn unreadable_reference_slots_are_rejected(
     let invalidated = InvalidatedAddresses {
         removed: physical_ranges(&removed),
         moved: Vec::new(),
-        base: AddressContext::from_effective_base(BaseAddress::ZERO),
+        base: AddressMap::from_effective_base(BaseAddress::ZERO),
     };
     common::assert_unsupported(
         edit::screen_resolved_references(&datatype, &raw, &invalidated).unwrap_err(),
@@ -321,7 +332,7 @@ fn a_variable_length_string_is_screened_without_object_references() {
     let invalidated = InvalidatedAddresses {
         removed: physical_ranges(&[(248, 71)]),
         moved: Vec::new(),
-        base: AddressContext::from_effective_base(BaseAddress::ZERO),
+        base: AddressMap::from_effective_base(BaseAddress::ZERO),
     };
     edit::screen_resolved_references(&datatype, &raw, &invalidated).unwrap();
 }
@@ -348,7 +359,7 @@ fn a_raw_reference_target_is_screened_like_a_path_one() {
             &InvalidatedAddresses {
                 removed: physical_ranges(&removed),
                 moved: moved.into_iter().map(PhysicalAddress::new).collect(),
-                base: AddressContext::from_effective_base(BaseAddress::ZERO),
+                base: AddressMap::from_effective_base(BaseAddress::ZERO),
             },
             &engine.opened_source(),
             &engine.context,
@@ -408,7 +419,7 @@ fn reference_targets_resolve_equivalent_path_spellings(#[case] spelling: &str) {
             &InvalidatedAddresses {
                 removed: Vec::new(),
                 moved: Vec::new(),
-                base: AddressContext::from_effective_base(BaseAddress::ZERO),
+                base: AddressMap::from_effective_base(BaseAddress::ZERO),
             },
             &engine.opened_source(),
             &engine.context,
@@ -454,7 +465,7 @@ fn a_copied_reference_attribute_is_screened_in_both_storages(
     let invalidated = InvalidatedAddresses {
         removed: physical_ranges(&[(248, 71)]),
         moved: Vec::new(),
-        base: AddressContext::from_effective_base(BaseAddress::ZERO),
+        base: AddressMap::from_effective_base(BaseAddress::ZERO),
     };
     let attr = reference_attr("target", address);
     let tree = if dense {
@@ -475,7 +486,10 @@ fn a_copied_reference_attribute_is_screened_in_both_storages(
         &tree,
         crate::file_writer::WIDTHS,
         &invalidated,
-        &OpenedSource::for_test(&empty, invalidated.base),
+        &OpenedSource::for_test(
+            &empty,
+            ImageFormat::new(crate::file_writer::WIDTHS, invalidated.base),
+        ),
     );
     if rejected {
         common::assert_unsupported(result.unwrap_err(), REFERENCE_INTO_RECLAIMED_SPACE);
@@ -496,13 +510,16 @@ fn a_copy_nested_past_the_native_stack_is_screened_written_and_dropped() {
             let invalidated = InvalidatedAddresses {
                 removed: physical_ranges(&[(REMOVED_ADDRESS, 1)]),
                 moved: Vec::new(),
-                base: AddressContext::from_effective_base(BaseAddress::ZERO),
+                base: AddressMap::from_effective_base(BaseAddress::ZERO),
             };
             let err = copy::screen_copied_references(
                 &tree,
                 crate::file_writer::WIDTHS,
                 &invalidated,
-                &OpenedSource::for_test(&BytesSource::new(Vec::new()), invalidated.base),
+                &OpenedSource::for_test(
+                    &BytesSource::new(Vec::new()),
+                    ImageFormat::new(crate::file_writer::WIDTHS, invalidated.base),
+                ),
             )
             .unwrap_err();
             let Error::EditUnsupported(reason) = err else {
@@ -517,7 +534,7 @@ fn a_copy_nested_past_the_native_stack_is_screened_written_and_dropped() {
             let mut addr = engine.write_copy_subtree(&tree).unwrap();
             drop(tree);
 
-            let base = engine.addresses();
+            let base = engine.address_map();
             for _ in 0..DEEP_NESTING {
                 let object = WriteEngine::read_object(
                     &engine.opened_source(),
@@ -689,7 +706,10 @@ fn read_object_with_messages(
     WriteEngine::read_object(
         &OpenedSource::for_test(
             &BytesSource::new(header.as_slice()),
-            AddressContext::from_effective_base(BaseAddress::ZERO),
+            ImageFormat::new(
+                crate::file_writer::WIDTHS,
+                AddressMap::from_effective_base(BaseAddress::ZERO),
+            ),
         ),
         AccessMode::ReadWrite,
         ObjectId::new(PhysicalAddress::new(0)),
@@ -991,7 +1011,7 @@ fn a_commit_that_strands_a_shared_message_record_is_rejected() {
     let moved = InvalidatedAddresses {
         removed: Vec::new(),
         moved: vec![PhysicalAddress::new(0x400)],
-        base: AddressContext::from_effective_base(BaseAddress::ZERO),
+        base: AddressMap::from_effective_base(BaseAddress::ZERO),
     };
     let err =
         edit::screen_shared_message_records(std::slice::from_ref(&named), &moved).unwrap_err();
@@ -1003,7 +1023,7 @@ fn a_commit_that_strands_a_shared_message_record_is_rejected() {
     let elsewhere = InvalidatedAddresses {
         removed: Vec::new(),
         moved: vec![PhysicalAddress::new(0x800)],
-        base: AddressContext::from_effective_base(BaseAddress::ZERO),
+        base: AddressMap::from_effective_base(BaseAddress::ZERO),
     };
     edit::screen_shared_message_records(std::slice::from_ref(&named), &elsewhere).unwrap();
 }
@@ -1020,7 +1040,7 @@ fn a_heap_stored_shared_message_record_is_not_screened_for_addresses() {
     let moved = InvalidatedAddresses {
         removed: Vec::new(),
         moved: vec![PhysicalAddress::new(0x400)],
-        base: AddressContext::from_effective_base(BaseAddress::ZERO),
+        base: AddressMap::from_effective_base(BaseAddress::ZERO),
     };
     edit::screen_shared_message_records(&[heap], &moved).unwrap();
 }
@@ -1747,11 +1767,10 @@ fn edit_session_reports_root_address_overflow_when_resolving_a_path() {
         session.context.superblock().root_group_address,
         StoredAddress::new(u64::MAX - 1)
     );
-    let err = crate::group::v2::resolve_path_any_from_source(
-        &session.opened_source(),
+    let err = crate::group::v2::resolve_path_any(
+        PhysicalView::new(&session.opened_source()),
         AccessMode::ReadWrite,
         session.context.superblock(),
-        session.context.widths(),
         &ObjectPath::parse("d"),
     )
     .map_err(Error::from)
@@ -2008,7 +2027,10 @@ fn chunked_copies_reject_invalid_payload_extents(
     let source = BytesSource::new(&image);
     let source = OpenedSource::for_test(
         &source,
-        AddressContext::from_effective_base(BaseAddress::new(base)),
+        ImageFormat::new(
+            crate::file_writer::WIDTHS,
+            AddressMap::from_effective_base(BaseAddress::new(base)),
+        ),
     );
     let Err(error) = WriteEngine::read_copy_subtree(
         &source,
@@ -2024,7 +2046,13 @@ fn chunked_copies_reject_invalid_payload_extents(
 
 fn copy_reader<'a>(src: &'a BytesSource<&'a [u8]>) -> CopyReader<'a> {
     CopyReader {
-        src: OpenedSource::for_test(src, AddressContext::from_effective_base(BaseAddress::ZERO)),
+        src: OpenedSource::for_test(
+            src,
+            ImageFormat::new(
+                crate::file_writer::WIDTHS,
+                AddressMap::from_effective_base(BaseAddress::ZERO),
+            ),
+        ),
         access_mode: AccessMode::ReadWrite,
         cross_file: true,
         widths: crate::file_writer::WIDTHS,

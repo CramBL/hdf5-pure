@@ -5,9 +5,10 @@ use rstest::rstest;
 use test_util::btree::v2 as btree_v2;
 
 use crate::access_mode::AccessMode;
-use crate::address::AddressContext;
+use crate::address::AddressMap;
 use crate::address::BaseAddress;
 use crate::address::BaseAddressExt;
+use crate::address::ImageFormat;
 use crate::address::StoredAddress;
 use crate::address::StoredAddressExt;
 use crate::convert::Narrow;
@@ -24,7 +25,7 @@ use crate::source::BytesSource;
 use crate::source::MetadataCacheConfig;
 use crate::source::MetadataCachingSource;
 use crate::source::PhysicalBytes;
-use crate::source::PhysicalSource;
+use crate::source::PhysicalView;
 use crate::source::Source;
 use crate::width::FormatWidths;
 
@@ -46,13 +47,13 @@ fn dense_group_lookup_and_listing_use_the_captured_frame(
         image[name_at] = 0xff;
     }
     let heap_address = info.fractal_heap_address().unwrap();
-    let addresses = AddressContext::from_effective_base(BaseAddress::new(base));
+    let addresses = AddressMap::from_effective_base(BaseAddress::new(base));
     let mut physical = vec![0; base.to_usize().unwrap()];
     physical.extend_from_slice(&image);
     let source = BytesSource::new(&physical);
-    let opened = OpenedSource::for_test(&source, addresses);
+    let opened = OpenedSource::for_test(&source, ImageFormat::new(widths, addresses));
     let entries = if resident {
-        group_v2::resolve_group_entries(
+        group_v2::resolve_group_entries_from_bytes(
             PhysicalBytes::for_test(&physical, addresses),
             AccessMode::ReadOnly,
             &header,
@@ -61,11 +62,10 @@ fn dense_group_lookup_and_listing_use_the_captured_frame(
             group_v2::GroupEntryProjection::Text,
         )
     } else {
-        group_v2::resolve_group_entries_from_source(
-            &opened,
+        group_v2::resolve_group_entries(
+            PhysicalView::new(&opened),
             AccessMode::ReadOnly,
             &header,
-            widths,
             None,
             group_v2::GroupEntryProjection::Text,
         )
@@ -85,7 +85,7 @@ fn dense_group_lookup_and_listing_use_the_captured_frame(
     expected.sort_unstable();
     assert_eq!(names, expected);
     let target = if resident {
-        group_v2::find_noncompact_link(
+        group_v2::find_noncompact_link_from_bytes(
             PhysicalBytes::for_test(&physical, addresses),
             AccessMode::ReadOnly,
             &header,
@@ -94,11 +94,10 @@ fn dense_group_lookup_and_listing_use_the_captured_frame(
             LinkName::new(name).unwrap(),
         )
     } else {
-        group_v2::find_noncompact_link_from_source(
-            &opened,
+        group_v2::find_noncompact_link(
+            PhysicalView::new(&opened),
             AccessMode::ReadOnly,
             &header,
-            widths,
             None,
             LinkName::new(name).unwrap(),
         )
@@ -114,11 +113,11 @@ fn dense_group_lookup_and_listing_use_the_captured_frame(
                 .object_header_address,
         })
     );
-    let stored = PhysicalSource::new(&opened).stored();
+    let stored = PhysicalView::new(&opened).stored();
     let heap = HeapSource::new(&stored);
     let (_, range) =
         fractal_heap::read_header_and_range_from_source(&heap, heap_address, widths).unwrap();
-    assert_eq!(range.start(), addresses.resolve(heap_address).unwrap());
+    assert_eq!(range.start(), addresses.to_physical(heap_address).unwrap());
 }
 
 #[rstest]
@@ -160,10 +159,10 @@ fn dense_group_walks_preserve_storage_error_precedence(
     }
     let mut physical = vec![0; base.to_usize().unwrap()];
     physical.extend_from_slice(&image);
-    let addresses = AddressContext::from_effective_base(BaseAddress::new(base));
+    let addresses = AddressMap::from_effective_base(BaseAddress::new(base));
     let source = BytesSource::new(&physical);
-    let opened = OpenedSource::for_test(&source, addresses);
-    let stored = PhysicalSource::new(&opened).stored();
+    let opened = OpenedSource::for_test(&source, ImageFormat::new(widths, addresses));
+    let stored = PhysicalView::new(&opened).stored();
     let error = if resident {
         group_v2::resolve_dense_entries(
             PhysicalBytes::for_test(&physical, addresses)
@@ -208,14 +207,14 @@ fn dense_group_heap_bounds_preserve_reader_errors(
         info.creation_order_index(),
     )
     .unwrap();
-    let addresses = AddressContext::from_effective_base(BaseAddress::new(base));
+    let addresses = AddressMap::from_effective_base(BaseAddress::new(base));
     let mut physical = vec![0; base.to_usize().unwrap()];
     physical.extend_from_slice(&image);
     let source = BytesSource::new(&physical);
-    let opened = OpenedSource::for_test(&source, addresses);
-    let stored = PhysicalSource::new(&opened).stored();
+    let opened = OpenedSource::for_test(&source, ImageFormat::new(widths, addresses));
+    let stored = PhysicalView::new(&opened).stored();
     let prefix = FractalHeapHeaderLocator::new(
-        addresses.resolve(heap_address).unwrap(),
+        addresses.to_physical(heap_address).unwrap(),
         widths.offsets,
         widths.lengths,
     )
@@ -277,9 +276,9 @@ fn dense_group_reads_preserve_metadata_ownership_and_cache_admission(
     };
     let source: &dyn Source = if owned { &allocating } else { &borrowed };
     let cached = MetadataCachingSource::new(source, MetadataCacheConfig::new(8192));
-    let addresses = AddressContext::from_effective_base(BaseAddress::new(base));
-    let opened = OpenedSource::for_test(&cached, addresses);
-    let stored = PhysicalSource::new(&opened).stored();
+    let addresses = AddressMap::from_effective_base(BaseAddress::new(base));
+    let opened = OpenedSource::for_test(&cached, ImageFormat::new(widths, addresses));
+    let stored = PhysicalView::new(&opened).stored();
     let first = group_v2::resolve_dense_entries_from_source(
         &stored,
         AccessMode::ReadOnly,

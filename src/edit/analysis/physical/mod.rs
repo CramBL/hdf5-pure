@@ -21,7 +21,9 @@ use crate::free_space_manager;
 use crate::message_type::MessageType;
 use crate::object_header::MessageFilter;
 use crate::object_header::ObjectHeader;
-use crate::source::SourceMetadata;
+use crate::source::PhysicalView;
+use crate::source::SourceMetadataAdapter;
+use crate::source::SourceReader;
 use crate::superblock;
 
 pub(in crate::edit) mod claims;
@@ -120,13 +122,14 @@ impl PhysicalStorage {
 
     /// Reads framing and manager allocations, retaining earlier ranges on a later failure.
     fn read_file(&mut self, engine: &WriteEngine) {
-        let (located, range) = match superblock::read_with_range(&engine.image()) {
-            Ok(parsed) => parsed,
-            Err(_) => {
-                self.complete = false;
-                return;
-            }
-        };
+        let (located, range) =
+            match superblock::read_with_range(&SourceReader::new(&engine.image())) {
+                Ok(parsed) => parsed,
+                Err(_) => {
+                    self.complete = false;
+                    return;
+                }
+            };
         if located.address.get() > 0 {
             match FileRange::new(PhysicalAddress::new(0), located.address.get()) {
                 Ok(range) => self.file.push(FileStorageRange {
@@ -170,7 +173,7 @@ impl PhysicalStorage {
         else {
             return;
         };
-        let extension = match engine.addresses().resolve(extension) {
+        let extension = match engine.address_map().to_physical(extension) {
             Ok(address) => address,
             Err(_) => {
                 self.complete = false;
@@ -179,11 +182,11 @@ impl PhysicalStorage {
         };
         let mut chunks = Vec::new();
         let parsed = ObjectHeader::parse_from_source_with_chunk_observer(
-            &SourceMetadata(&engine.image()),
+            &SourceMetadataAdapter(&engine.image()),
             AccessMode::ReadWrite,
             extension,
             engine.widths(),
-            engine.addresses().effective_base(),
+            engine.address_map().effective_base(),
             MessageFilter::All,
             &mut |chunk| chunks.push(chunk.allocation()),
         );
@@ -231,10 +234,8 @@ impl PhysicalStorage {
         if !info.persist {
             return;
         }
-        match free_space_manager::read_persisted_allocations_source(
-            &engine.image(),
-            engine.widths(),
-            engine.addresses().effective_base(),
+        match free_space_manager::read_persisted_allocations(
+            PhysicalView::new(&engine.opened_source()),
             &info.manager_addrs,
         ) {
             Ok(ranges) => self
@@ -303,7 +304,7 @@ impl PhysicalStorage {
     /// Returns [`FormatError::OffsetOverflow`] if address conversion or the physical end overflows.
     fn resolve(engine: &WriteEngine, extent: Extent) -> Result<FileRange, FormatError> {
         FileRange::new(
-            engine.addresses().resolve(extent.start())?,
+            engine.address_map().to_physical(extent.start())?,
             extent.len().get(),
         )
     }

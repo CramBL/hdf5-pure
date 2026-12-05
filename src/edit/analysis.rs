@@ -20,7 +20,8 @@ use crate::object_graph::{
 };
 use crate::object_header::ObjectHeader;
 use crate::object_path::ObjectPathBuf;
-use crate::source::SourceMetadata;
+use crate::source::PhysicalView;
+use crate::source::SourceMetadataAdapter;
 
 use self::counts::CountObservation;
 use self::counts::OrdinaryCountSubject;
@@ -185,7 +186,7 @@ impl<'a> AnalysisPhase<'a> {
                     .map_or_else(
                         || {
                             ObjectId::resolve(
-                                engine.addresses(),
+                                engine.address_map(),
                                 engine.superblock().root_group_address,
                             )
                         },
@@ -334,11 +335,10 @@ impl<'a> AnalysisPhase<'a> {
             if !crate::datatype::datatype_holds_file_address(&values.dt) {
                 continue;
             }
-            let object = group_v2::resolve_path_any_from_source(
-                &self.engine.opened_source(),
+            let object = group_v2::resolve_path_any(
+                PhysicalView::new(&self.engine.opened_source()),
                 AccessMode::ReadWrite,
                 self.engine.superblock(),
-                self.engine.widths(),
                 &path.as_path(),
             )
             .map(PhysicalAddress::new)
@@ -349,11 +349,11 @@ impl<'a> AnalysisPhase<'a> {
                 .or_insert_with(|| {
                     let mut references = ObjectReferences::default();
                     let outcome = ObjectHeader::parse_from_source(
-                        &SourceMetadata(&self.engine.image()),
+                        &SourceMetadataAdapter(&self.engine.image()),
                         AccessMode::ReadWrite,
                         object.header_address().get(),
                         self.engine.widths(),
-                        self.engine.addresses().effective_base(),
+                        self.engine.address_map().effective_base(),
                     )
                     .map_err(HeapReferenceError::from)
                     .and_then(|header| {
@@ -409,8 +409,8 @@ impl<'a> AnalysisPhase<'a> {
             range,
             class: self
                 .engine
-                .addresses()
-                .relative(range.start())
+                .address_map()
+                .to_stored(range.start())
                 .ok()
                 .map(|stored| {
                     reclaim::collection_free_class(
@@ -463,7 +463,7 @@ impl<'a> AnalysisPhase<'a> {
             let root = self.root.map_or_else(
                 || {
                     ObjectId::resolve(
-                        self.engine.addresses(),
+                        self.engine.address_map(),
                         self.engine.superblock().root_group_address,
                     )
                 },
@@ -586,11 +586,11 @@ impl<'a> AnalysisPhase<'a> {
             .is_some_and(|facts| facts.error.is_some());
         if !failed && (need_links || !references.contains_key(&object)) {
             match ObjectHeader::parse_from_source(
-                &SourceMetadata(&engine.image()),
+                &SourceMetadataAdapter(&engine.image()),
                 AccessMode::ReadWrite,
                 object.header_address().get(),
                 engine.widths(),
-                engine.addresses().effective_base(),
+                engine.address_map().effective_base(),
             ) {
                 Ok(header) => {
                     if need_links {
@@ -694,7 +694,7 @@ impl<'a> CompleteTopology<'a> {
         engine: &'a WriteEngine,
         budget: TraversalBudget,
     ) -> Result<Self, Error> {
-        let root = ObjectId::resolve(engine.addresses(), engine.superblock().root_group_address)?;
+        let root = ObjectId::resolve(engine.address_map(), engine.superblock().root_group_address)?;
         Self::discover_cached(
             engine,
             root,
@@ -728,11 +728,11 @@ impl<'a> CompleteTopology<'a> {
                 Some(links) => links,
                 None => {
                     let header = ObjectHeader::parse_from_source(
-                        &SourceMetadata(&engine.image()),
+                        &SourceMetadataAdapter(&engine.image()),
                         AccessMode::ReadWrite,
                         id.header_address().get(),
                         engine.widths(),
-                        engine.addresses().effective_base(),
+                        engine.address_map().effective_base(),
                     )?;
                     ObjectLinks::read(engine, &header)?
                 }
@@ -847,11 +847,10 @@ impl ObjectLinks {
         let mut links = Vec::new();
         let mut topology_error = None;
         if group_v2::is_group(header) {
-            for entry in group_v2::resolve_group_entries_from_source(
-                &engine.opened_source(),
+            for entry in group_v2::resolve_group_entries(
+                PhysicalView::new(&engine.opened_source()),
                 AccessMode::ReadWrite,
                 header,
-                engine.widths(),
                 group_v1::group_leaf_node_k(engine.superblock()),
                 group_v2::GroupEntryProjection::Text,
             )? {
@@ -867,7 +866,7 @@ impl ObjectLinks {
                 }
                 links.push(HardLink {
                     label: entry.name,
-                    target: ObjectId::resolve(engine.addresses(), entry.object_header_address)?,
+                    target: ObjectId::resolve(engine.address_map(), entry.object_header_address)?,
                 });
             }
         }

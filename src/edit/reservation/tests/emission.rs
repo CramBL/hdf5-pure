@@ -423,7 +423,7 @@ fn streamed_fixed_arrays_use_bounded_heap(
     let plan = FixedArrayPlan::new(entries, 16, widths, false).unwrap();
     let length = plan.total_len();
     let header_length = plan.block_lengths().next().unwrap();
-    let addresses = engine.context.addresses();
+    let addresses = engine.context.address_map();
     let start = engine.image.len();
     let (control, positive) = allocation::measure(control_region, || {
         std::hint::black_box(vec![0_u8; usize::try_from(length).unwrap()])
@@ -441,7 +441,7 @@ fn streamed_fixed_arrays_use_bounded_heap(
                 AllocationClass::Metadata,
                 |address, emit| {
                     assert_eq!(address.get(), start);
-                    let header = addresses.relative(address)?;
+                    let header = addresses.to_stored(address)?;
                     let placed = plan.place(header, header.checked_add(header_length)?)?;
                     emit(&placed.serialize_header()?)?;
                     placed.emit_empty_data_block::<Error>(emit)
@@ -455,7 +455,7 @@ fn streamed_fixed_arrays_use_bounded_heap(
     assert!(measured.live_bytes < 4_096, "{measured}");
     assert_eq!(allocation.range().start().get(), start);
     assert_eq!(allocation.range().length(), length);
-    let stored = addresses.relative(allocation.range().start()).unwrap();
+    let stored = addresses.to_stored(allocation.range().start()).unwrap();
     let expected_widths = Widths::EIGHT;
     let mut expected = fixture::header(
         expected_widths,

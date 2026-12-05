@@ -1,7 +1,7 @@
 //! Chunked dataset index traversal, chunk decoding, and dense-output assembly.
 //!
 //! Payload and index reads use stored-coordinate views constructed from the opened image's
-//! effective address context. Resident payloads are borrowed through [`StoredBytes`], and
+//! effective address map. Resident payloads are borrowed through [`StoredBytes`], and
 //! source-backed reads use [`StoredRead`].
 
 #[cfg(not(feature = "std"))]
@@ -80,9 +80,9 @@ use crate::source::Source;
     feature = "std",
     any(target_arch = "x86_64", target_arch = "aarch64")
 ))]
-use crate::source::SourceMetadata;
+use crate::source::SourceMetadataAdapter;
 use crate::source::StoredBytes;
-use crate::source::StoredMetadata;
+use crate::source::StoredMetadataAdapter;
 use crate::source::StoredRead;
 use crate::width::{FormatWidths, OffsetWidth};
 #[cfg(test)]
@@ -104,7 +104,7 @@ pub(crate) fn read_decoded_chunk(
     ctx: ChunkContext<'_>,
     chunk: &ChunkInfo,
 ) -> Result<Vec<u8>, FormatError> {
-    let raw_chunk = source.read_exact_at(chunk.address, chunk.chunk_size.to_usize()?)?;
+    let raw_chunk = source.read_bytes(chunk.address, chunk.chunk_size.to_usize()?)?;
     let filtering = ChunkFiltering::for_chunk(flags, chunk_dims, ds_dims, chunk);
     Ok(decode_chunk(scratch, Cow::Owned(raw_chunk), pipeline, ctx, filtering)?.into_owned())
 }
@@ -424,7 +424,7 @@ pub(crate) fn collect_chunk_btree_node_spans<S: StoredRead + ?Sized>(
     ndims: usize,
     offset_width: OffsetWidth,
 ) -> Result<Vec<AddressRange<StoredAddress>>, FormatError> {
-    let metadata = StoredMetadata(source);
+    let metadata = StoredMetadataAdapter(source);
     collect_chunk_tree(
         |address| {
             BTreeV1ChunkNodeBytes::read_from_source(&metadata, address.get(), offset_width, ndims)
@@ -458,7 +458,7 @@ pub fn collect_chunk_info_from_source<S: StoredRead + ?Sized>(
     ndims: usize,
     offset_width: OffsetWidth,
 ) -> Result<Vec<ChunkInfo>, FormatError> {
-    let metadata = StoredMetadata(source);
+    let metadata = StoredMetadataAdapter(source);
     collect_chunk_records(
         |address| {
             BTreeV1ChunkNodeBytes::read_from_source(&metadata, address.get(), offset_width, ndims)
@@ -1021,7 +1021,7 @@ impl<'spec, 'cache> ChunkRead<'spec, 'cache> {
             let len = chunk.chunk_size.to_usize()?;
             let stored = match spans.as_mut() {
                 Some(sp) => Cow::Borrowed(sp.chunk_bytes(source, chunk.address, len)?),
-                None => Cow::Owned(source.read_exact_at(chunk.address, len)?),
+                None => Cow::Owned(source.read_bytes(chunk.address, len)?),
             };
             let filtering =
                 ChunkFiltering::for_chunk(flags, chunk_dims_u64, dataspace.dimensions(), chunk);
@@ -1493,7 +1493,7 @@ pub fn read_chunked_data_cached_from_source(
         let len = chunk_info.chunk_size.to_usize()?;
         let stored = match spans.as_mut() {
             Some(sp) => Cow::Borrowed(sp.chunk_bytes(source, chunk_info.address, len)?),
-            None => Cow::Owned(source.read_exact_at(chunk_info.address, len)?),
+            None => Cow::Owned(source.read_bytes(chunk_info.address, len)?),
         };
         // A chunk that skipped the pipeline keeps its stored bytes: read on its
         // own it moves into the cache, and borrowed from a coalesced span it is
@@ -2916,11 +2916,11 @@ mod tests {
 
     use super::*;
     use crate::FillTime;
-    use crate::address::AddressContext;
+    use crate::address::AddressMap;
     use crate::address::BaseAddress;
     use crate::address::BaseAddressExt;
     #[cfg(feature = "std")]
-    use crate::address::OpenedImageContext;
+    use crate::address::ImageBounds;
     use crate::chunked_write::ChunkArrayKind;
     use crate::convert;
     use crate::dataspace::MaxExtent;
@@ -4187,7 +4187,7 @@ mod tests {
         }
         let mut image = vec![0; 512];
         image.extend_from_slice(&stored);
-        let addresses = AddressContext::from_effective_base(BaseAddress::new(512));
+        let addresses = AddressMap::from_effective_base(BaseAddress::new(512));
         assert_eq!(
             collect_chunks_for_layout(
                 PhysicalBytes::for_test(&image, addresses).stored().unwrap(),
@@ -4875,12 +4875,11 @@ mod tests {
         } else {
             Box::new(BytesSource::new(file))
         };
-        let framed = source::PhysicalSource::for_test(
+        let framed = source::StoredView::for_test(
             source.as_ref(),
-            AddressContext::from_effective_base(BaseAddress::new(base.to_u64())),
-        )
-        .stored();
-        let metadata = StoredMetadata(&framed);
+            AddressMap::from_effective_base(BaseAddress::new(base.to_u64())),
+        );
+        let metadata = StoredMetadataAdapter(&framed);
         let parent =
             BTreeV1ChunkNodeBytes::read_from_source(&metadata, 0x100, offset_width, 2).unwrap();
         let node = parent.node();
@@ -5304,7 +5303,7 @@ mod tests {
             },
             MetadataCacheConfig::new(node_len * 2).with_max_entry_bytes(body_len),
         );
-        let metadata = SourceMetadata(&source);
+        let metadata = SourceMetadataAdapter(&source);
         let (cold, admission) = test_util::allocation::measure(cold_region, || {
             BTreeV1ChunkNodeBytes::read_from_source(&metadata, 0, OffsetWidth::Eight, 2).unwrap()
         });
@@ -5757,7 +5756,7 @@ mod tests {
             ArrayMetadataBackend::CachedOwned => (&owned, 0),
         };
         let cache = MetadataCachingSource::new(physical, MetadataCacheConfig::new(4096));
-        let context = OpenedImageContext::reconcile(
+        let context = ImageBounds::reconcile(
             BaseAddress::new(encoded_base),
             encoded_base + array.len().to_u64(),
             effective_base,
@@ -5767,7 +5766,7 @@ mod tests {
             inner: &cache,
             requests: RefCell::new(Vec::new()),
         };
-        let stored = source::PhysicalSource::for_test(&observed, context.addresses()).stored();
+        let stored = source::StoredView::for_test(&observed, context.address_map());
         let dataspace = Dataspace::simple(
             vec![2],
             Some(vec![match kind {

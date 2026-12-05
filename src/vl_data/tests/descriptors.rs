@@ -188,8 +188,8 @@ fn descriptor_adapter_preserves_complete_frame_errors(
     );
 }
 
-fn context(base: u64) -> AddressContext {
-    AddressContext::from_effective_base(BaseAddress::new(base))
+fn context(base: u64) -> AddressMap {
+    AddressMap::from_effective_base(BaseAddress::new(base))
 }
 
 enum IndexFailure {

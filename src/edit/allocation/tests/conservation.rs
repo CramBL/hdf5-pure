@@ -38,6 +38,7 @@ use crate::PhysicalAddress;
 use crate::SyncPolicy;
 use crate::access_mode::AccessMode;
 use crate::address::DecodedStoredAddress;
+use crate::address::ImageFormat;
 use crate::address::StoredAddress;
 use crate::address::StoredAddressExt;
 use crate::chunk_index_inplace::Store;
@@ -741,7 +742,7 @@ impl Observation {
         assert!(context.superblock().eof_address <= u64::try_from(bytes.len()).unwrap());
         assert_eq!(context.superblock().base_address.get(), 0);
         let source = BytesSource::new(bytes);
-        let addresses = context.addresses();
+        let addresses = context.address_map();
         let widths = context.widths();
         assert_eq!((widths.offsets.get(), widths.lengths.get()), (8, 8));
         let (extension, info) = WriteEngine::extension_fsinfo(&source, &context)
@@ -750,9 +751,8 @@ impl Observation {
         assert!(info.persist);
         assert_eq!(info.threshold, threshold);
         let (report, metadata) = PersistedManagerSet::read(
-            &source,
-            widths,
-            addresses.effective_base(),
+            bytes,
+            ImageFormat::new(widths, addresses),
             context.superblock().eof_address,
             &info,
         )
@@ -806,12 +806,15 @@ impl Observation {
             let DecodedStoredAddress::Defined(address) = address else {
                 continue;
             };
-            let at = usize::try_from(addresses.resolve(*address).unwrap().get()).unwrap();
+            let at = usize::try_from(addresses.to_physical(*address).unwrap().get()).unwrap();
             let length = usize::try_from(format::free_space_manager_header_len(widths)).unwrap();
             let header =
                 format::FreeSpaceManagerHeader::parse(widths, &bytes[at..at + length]).unwrap();
             if !header.section_list_addr().is_undefined(widths.offsets) {
-                let list_at = addresses.resolve(header.section_list_addr()).unwrap().get();
+                let list_at = addresses
+                    .to_physical(header.section_list_addr())
+                    .unwrap()
+                    .get();
                 let allocation = live
                     .iter_mut()
                     .find(|fact| fact.range.start() == list_at)
@@ -838,7 +841,7 @@ impl Observation {
             }),
         );
         let root = addresses
-            .resolve(context.superblock().root_group_address)
+            .to_physical(context.superblock().root_group_address)
             .unwrap()
             .get();
         let root_header = ObjectHeader::parse(
@@ -859,7 +862,7 @@ impl Observation {
                     match link.link_target {
                         format::LinkTarget::Hard {
                             object_header_address,
-                        } => Some(addresses.resolve(object_header_address).unwrap().get()),
+                        } => Some(addresses.to_physical(object_header_address).unwrap().get()),
                         _ => None,
                     }
                 }),
@@ -916,7 +919,7 @@ impl Observation {
                         size,
                     } => live.push(Fact::new(
                         AllocationKind::Payload,
-                        addresses.resolve(address).unwrap().get(),
+                        addresses.to_physical(address).unwrap().get(),
                         size,
                     )),
                     DataLayout::Chunked {

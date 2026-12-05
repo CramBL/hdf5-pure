@@ -13,7 +13,9 @@ use super::{SyncPolicy, TailPlacement, WriteEngine};
 use crate::free_sections::PersistedManagerSet;
 use crate::source::Source;
 
+use crate::address::ImageFormat;
 use crate::error::{Error, FormatError};
+use crate::source::SourceReader;
 
 /// The allocation publication state of one editing session.
 ///
@@ -502,8 +504,8 @@ impl WriteEngine {
         if self.persist.is_some() {
             let root = self
                 .context
-                .addresses()
-                .resolve(self.context.superblock().root_group_address)?;
+                .address_map()
+                .to_physical(self.context.superblock().root_group_address)?;
             return self.publish_persisting(
                 root,
                 ReturnedExtents::default(),
@@ -550,13 +552,12 @@ impl WriteEngine {
         let (_, info) = info.ok_or(Error::EditUnsupported(
             "persistent allocation requires File Space Info",
         ))?;
-        let addresses = self.context.addresses();
+        let addresses = self.context.address_map();
         let eof =
-            addresses.relative(PhysicalAddress::new(self.context.superblock().eof_address))?;
+            addresses.to_stored(PhysicalAddress::new(self.context.superblock().eof_address))?;
         let (report, mut allocations) = PersistedManagerSet::read(
-            &self.image(),
-            self.context.widths(),
-            addresses.effective_base(),
+            &SourceReader::new(self.image()),
+            ImageFormat::new(self.context.widths(), addresses),
             eof.get(),
             &info,
         )?
@@ -564,7 +565,7 @@ impl WriteEngine {
         allocations.extend(extension?);
         for section in report.free_sections().sections() {
             let range = FileRange::new(
-                addresses.resolve(section.address())?,
+                addresses.to_physical(section.address())?,
                 section.length().get(),
             )?;
             if let Some(allocation) = allocations.iter().find(|allocation| {

@@ -20,7 +20,7 @@ use crate::File;
 use crate::FileSpaceInfo;
 use crate::access_mode::AccessMode;
 use crate::address::DecodedStoredAddress;
-use crate::address::{AddressContext, BaseAddress, BaseAddressExt};
+use crate::address::{AddressMap, BaseAddress, BaseAddressExt, ImageFormat};
 use crate::data_layout::ChunkIndexLayout;
 use crate::data_layout::DataLayout;
 use crate::edit::object_header;
@@ -177,7 +177,7 @@ impl DatasetGeometry {
                 })
                 .unwrap();
         let source = BytesSource::new(bytes);
-        let addresses = AddressContext::from_effective_base(located.superblock.base_address);
+        let addresses = AddressMap::from_effective_base(located.superblock.base_address);
         let mut parsed = None;
         for chunk in object_header::read_oh_chunks(
             &source,
@@ -395,9 +395,9 @@ impl Ownership {
         else {
             return ownership;
         };
-        let addresses = AddressContext::from_effective_base(superblock.base_address);
+        let addresses = AddressMap::from_effective_base(superblock.base_address);
         let source = BytesSource::new(bytes);
-        let extension = addresses.resolve(extension).unwrap().get();
+        let extension = addresses.to_physical(extension).unwrap().get();
         let object = ObjectHeader::parse(
             bytes,
             AccessMode::ReadOnly,
@@ -416,9 +416,11 @@ impl Ownership {
             return ownership;
         }
         let (report, metadata) = PersistedManagerSet::read(
-            &source,
-            widths,
-            superblock.base_address,
+            bytes,
+            ImageFormat::new(
+                widths,
+                AddressMap::from_effective_base(superblock.base_address),
+            ),
             superblock.eof_address,
             &info,
         )
@@ -446,7 +448,7 @@ impl Ownership {
             let DecodedStoredAddress::Defined(address) = address else {
                 continue;
             };
-            let at = addresses.resolve(*address).unwrap().get();
+            let at = addresses.to_physical(*address).unwrap().get();
             let header =
                 FreeSpaceManagerHeader::parse(widths, &bytes[usize::try_from(at).unwrap()..])
                     .unwrap();
@@ -459,7 +461,7 @@ impl Ownership {
             if !header.section_list_addr().is_undefined(widths.offsets) {
                 ownership.initialized.push(
                     FileRange::new(
-                        addresses.resolve(header.section_list_addr()).unwrap(),
+                        addresses.to_physical(header.section_list_addr()).unwrap(),
                         header.section_list_used(),
                     )
                     .unwrap(),

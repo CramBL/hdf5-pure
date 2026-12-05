@@ -236,7 +236,7 @@ impl<'a, 'h> HeapObjectReader<'a, 'h> {
 mod tests {
     use rstest::rstest;
 
-    use crate::address::AddressContext;
+    use crate::address::AddressMap;
     use crate::address::StoredAddressExt;
     use crate::source::BytesSource;
     #[cfg(feature = "std")]
@@ -245,8 +245,8 @@ mod tests {
     use crate::source::MetadataCachingSource;
     #[cfg(feature = "std")]
     use crate::source::PhysicalBytes;
-    use crate::source::PhysicalSource;
     use crate::source::Source;
+    use crate::source::StoredView;
     use crate::width::LengthWidth;
     use crate::width::OffsetWidth;
 
@@ -280,8 +280,8 @@ mod tests {
                 MetadataCacheConfig::disabled()
             },
         );
-        let addresses = AddressContext::from_effective_base(BaseAddress::new(base));
-        let stored = PhysicalSource::for_test(&cached, addresses).stored();
+        let addresses = AddressMap::from_effective_base(BaseAddress::new(base));
+        let stored = StoredView::for_test(&cached, addresses);
         let source = if resident {
             HeapSource::resident(PhysicalBytes::for_test(&bytes, addresses).stored().unwrap())
         } else {
@@ -308,13 +308,13 @@ mod tests {
             assert_eq!(first.as_ptr(), second.as_ptr());
         }
         if cache {
-            let stats = stored.metadata_cache_stats().unwrap();
+            let stats = cached.metadata_cache_stats().unwrap();
             assert_eq!(
                 (stats.hits(), stats.misses(), stats.entries(), stats.bytes()),
                 if owned { (1, 1, 1, 3) } else { (0, 2, 0, 0) },
             );
         } else {
-            assert_eq!(stored.metadata_cache_stats(), None);
+            assert_eq!(cached.metadata_cache_stats(), None);
         }
         let retained = first.shared();
         drop(first);
@@ -337,11 +337,10 @@ mod tests {
         #[case] error: FormatError,
     ) {
         let source = AllocatingSource { bytes: &[], origin };
-        let stored = PhysicalSource::for_test(
+        let stored = StoredView::for_test(
             &source,
-            AddressContext::from_effective_base(BaseAddress::new(base)),
-        )
-        .stored();
+            AddressMap::from_effective_base(BaseAddress::new(base)),
+        );
         assert_eq!(
             read_header_and_range_from_source(
                 &HeapSource::new(&stored),

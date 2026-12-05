@@ -195,7 +195,7 @@ mod tests {
     use test_util::checksum;
 
     use super::*;
-    use crate::address::AddressContext;
+    use crate::address::AddressMap;
     use crate::address::StoredAddressExt;
     use crate::array_test;
     use crate::placed_source::PlacedSource;
@@ -285,11 +285,10 @@ mod tests {
     fn buffered_records(image: &[u8], base: u64) -> Result<Vec<(u64, ChunkRecord)>, FormatError> {
         let mut records = Vec::new();
         read_chunks(
-            &source::PhysicalSource::for_test(
+            &source::StoredView::for_test(
                 &source::BytesSource::new(image),
-                AddressContext::from_effective_base(BaseAddress::new(base)),
-            )
-            .stored(),
+                AddressMap::from_effective_base(BaseAddress::new(base)),
+            ),
             WIDTHS,
             StoredAddress::new(ARRAY_AT),
             8,

@@ -10,7 +10,7 @@ use hdf5_pure_space::__private::Extent;
 use hdf5_pure_space::__private::ReturnedExtents;
 use hdf5_pure_space::__private::SessionSpace;
 
-use crate::address::AddressContext;
+use crate::address::AddressMap;
 use crate::address::StoredAddress;
 use crate::convert::Narrow;
 use crate::edit::commit::PublicationState;
@@ -85,7 +85,7 @@ impl AggregateSpace {
     pub(super) fn reserve_with(
         &mut self,
         offsets: OffsetWidth,
-        addresses: AddressContext,
+        addresses: AddressMap,
         size: NonZeroByteLength,
         class: AllocationClass,
         mut release: impl FnMut(StoredAddress, Extent) -> bool,
@@ -104,15 +104,15 @@ impl AggregateSpace {
                     }
                 })?;
         next.eoa = allocation.end_of_allocation();
-        let start = addresses.resolve(allocation.extent().start())?;
-        let physical_end = addresses.resolve(next.eoa)?.get();
+        let start = addresses.to_physical(allocation.extent().start())?;
+        let physical_end = addresses.to_physical(next.eoa)?.get();
         super::context::require_range(
             offsets,
             addresses,
             FileRange::new(start, physical_end - start.get())?,
         )?;
         let placement = Placement::Aggregated {
-            addr: addresses.resolve(allocation.extent().start())?.get(),
+            addr: addresses.to_physical(allocation.extent().start())?.get(),
             len,
             end: physical_end,
         };
@@ -332,8 +332,8 @@ impl WriteEngine {
         }
         let root = self
             .context
-            .addresses()
-            .resolve(self.context.superblock().root_group_address)?;
+            .address_map()
+            .to_physical(self.context.superblock().root_group_address)?;
         let returned = ReturnedExtents::from_sorted(
             spare
                 .into_iter()
@@ -407,12 +407,12 @@ impl WriteEngine {
             aggregation.eoa = post.take_trailing(eoa).unwrap_or(eoa);
             post
         });
-        let end = self.context.addresses().resolve(aggregation.eoa)?;
+        let end = self.context.address_map().to_physical(aggregation.eoa)?;
         if end.get() < self.image.len() {
             let root = self
                 .context
-                .addresses()
-                .resolve(self.context.superblock().root_group_address)?;
+                .address_map()
+                .to_physical(self.context.superblock().root_group_address)?;
             self.publication = PublicationState::Ready;
             let result = self.publish_nonpersisting(root, Some(end));
             if result.is_ok() || self.publication.attempted() {

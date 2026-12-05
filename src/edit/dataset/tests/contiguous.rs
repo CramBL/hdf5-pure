@@ -294,8 +294,8 @@ fn creation_bounds_temporary_storage_and_gathers_adjacent_writes(
     let start = index - u64::try_from(raw.len()).unwrap();
     let physical = engine
         .context
-        .addresses()
-        .resolve(StoredAddress::new(start))
+        .address_map()
+        .to_physical(StoredAddress::new(start))
         .unwrap()
         .get();
     assert_eq!(

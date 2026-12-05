@@ -33,10 +33,11 @@ use crate::MaxExtent;
 use crate::PersistedFreeSpacePolicy;
 use crate::PhysicalAddress;
 use crate::access_mode::AccessMode;
-use crate::address::AddressContext;
+use crate::address::AddressMap;
 use crate::address::BaseAddress;
 use crate::address::BaseAddressExt;
 use crate::address::DecodedStoredAddress;
+use crate::address::ImageFormat;
 use crate::address::StoredAddress;
 use crate::address::StoredAddressExt;
 use crate::edit::EditBacking;
@@ -66,9 +67,10 @@ use crate::object_path::ObjectPathBuf;
 use crate::reader::File;
 use crate::source::MetadataCacheConfig;
 use crate::source::PhysicalBytes;
-use crate::source::PhysicalSource;
+use crate::source::PhysicalView;
 use crate::source::Source;
-use crate::source::SourceMetadata;
+use crate::source::SourceMetadataAdapter;
+use crate::source::SourceReader;
 use crate::superblock;
 use crate::type_builders::DatasetBuilder;
 use crate::width::FormatWidths;
@@ -460,11 +462,10 @@ pub(in crate::edit) fn assert_huge_subtree_reclaimed(path: &Path) {
     let object = ObjectPathBuf::parse("/g");
     let mut session = WriteEngine::open_with_locking(path, FileLocking::Enabled).unwrap();
     let resolve = |object_path: &ObjectPathBuf| {
-        crate::group::v2::resolve_path_any_from_source(
-            &session.opened_source(),
+        crate::group::v2::resolve_path_any(
+            PhysicalView::new(&session.opened_source()),
             AccessMode::ReadWrite,
             session.superblock(),
-            session.widths(),
             &object_path.as_path(),
         )
         .unwrap()
@@ -472,7 +473,7 @@ pub(in crate::edit) fn assert_huge_subtree_reclaimed(path: &Path) {
     let addr = resolve(&object);
     let header_spans = session.oh_chunk_spans(PhysicalAddress::new(addr)).unwrap();
     let header = ObjectHeader::parse_from_source(
-        &SourceMetadata(&session.image()),
+        &SourceMetadataAdapter(&session.image()),
         AccessMode::ReadWrite,
         addr,
         session.widths(),
@@ -496,7 +497,7 @@ pub(in crate::edit) fn assert_huge_subtree_reclaimed(path: &Path) {
         .expect("the dense link storage is structurally complete");
     session.assert_ownership_covers_storage(&link_storage, false);
     let heap = crate::fractal_heap_storage::collect_fractal_heap_storage_from_source(
-        &PhysicalSource::new(&session.opened_source()).stored(),
+        &PhysicalView::new(&session.opened_source()).stored(),
         heap_address,
         crate::file_writer::WIDTHS,
     )
@@ -511,7 +512,7 @@ pub(in crate::edit) fn assert_huge_subtree_reclaimed(path: &Path) {
     for &(extent, kind) in heap.allocations() {
         let span = (
             FileRange::new(
-                session.addresses().resolve(extent.start()).unwrap(),
+                session.address_map().to_physical(extent.start()).unwrap(),
                 extent.len().get(),
             )
             .unwrap(),
@@ -732,17 +733,20 @@ pub(in crate::edit) fn assert_generic_large_sections(
     drop(opened);
     assert_eq!(info.page_size.get(), PAGE);
     let bytes = std::fs::read(path).unwrap();
-    let src = crate::source::BytesSource::new(bytes.as_slice());
     let slot6 = info.manager_addrs[6];
     assert_ne!(
         slot6,
         DecodedStoredAddress::Undefined,
         "the large manager is populated"
     );
-    let (sections, _) = free_space_manager::read_persisted_sections_source(
-        &src,
-        crate::file_writer::WIDTHS,
-        BaseAddress::ZERO,
+    let (sections, _) = free_space_manager::read_persisted_sections(
+        PhysicalView::with_format(
+            bytes.as_slice(),
+            ImageFormat::new(
+                crate::file_writer::WIDTHS,
+                AddressMap::from_effective_base(BaseAddress::ZERO),
+            ),
+        ),
         &[slot6],
     )
     .unwrap();
@@ -804,10 +808,10 @@ pub(in crate::edit) fn assert_index_reclamation(path: &Path, order: DatatypeByte
     let mut s = WriteEngine::open_with_locking(path, FileLocking::Enabled).unwrap();
     let page_size = s.space.page_size().expect("a paged file has a page size");
     assert_eq!(page_size.get(), PAGE);
-    let victim_addr = crate::group::v2::resolve_path_any(
+    let victim_addr = crate::group::v2::resolve_path_any_from_bytes(
         PhysicalBytes::for_test(
             s.image.as_slice().unwrap(),
-            AddressContext::from_effective_base(s.context.superblock().base_address),
+            AddressMap::from_effective_base(s.context.superblock().base_address),
         ),
         AccessMode::ReadWrite,
         s.context.superblock(),
@@ -887,10 +891,10 @@ pub(in crate::edit) fn assert_index_reclamation(path: &Path, order: DatatypeByte
 /// Panics if the extension or record cannot be read or rewritten, or the rewritten
 /// bytes or header properties differ.
 pub(in crate::edit) fn assert_extension_records(source: &impl Source) {
-    let located = superblock::read(source).unwrap();
-    let addresses = AddressContext::from_effective_base(located.superblock.base_address);
+    let located = superblock::read(&SourceReader::new(source)).unwrap();
+    let addresses = AddressMap::from_effective_base(located.superblock.base_address);
     let extension = addresses
-        .resolve(located.superblock.superblock_extension_address.unwrap())
+        .to_physical(located.superblock.superblock_extension_address.unwrap())
         .unwrap()
         .get();
     let region = WriteEngine::gather_oh_messages(

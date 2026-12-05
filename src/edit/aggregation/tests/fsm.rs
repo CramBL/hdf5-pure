@@ -20,7 +20,7 @@ use crate::PersistedFreeSpacePolicy;
 use crate::PhysicalAddress;
 use crate::SyncPolicy;
 use crate::UserblockSize;
-use crate::address::AddressContext;
+use crate::address::AddressMap;
 use crate::address::BaseAddress;
 use crate::address::BaseAddressExt;
 use crate::address::{StoredAddress, StoredAddressExt};
@@ -81,7 +81,11 @@ fn reusable_sections_precede_retained_aggregate_windows(
     };
     assert_eq!(
         address,
-        engine.addresses().resolve(expected.start()).unwrap().get()
+        engine
+            .address_map()
+            .to_physical(expected.start())
+            .unwrap()
+            .get()
     );
     assert_eq!(engine.aggregation, Some(state));
     assert_eq!(engine.image.len(), physical);
@@ -135,13 +139,21 @@ fn abandoned_spare_uses_the_session_threshold(
     if tracked {
         assert_eq!(
             reservation.address(),
-            engine.addresses().resolve(expected.start()).unwrap().get()
+            engine
+                .address_map()
+                .to_physical(expected.start())
+                .unwrap()
+                .get()
         );
         assert_eq!(engine.aggregation, Some(policy));
     } else {
         assert_ne!(
             reservation.address(),
-            engine.addresses().resolve(expected.start()).unwrap().get()
+            engine
+                .address_map()
+                .to_physical(expected.start())
+                .unwrap()
+                .get()
         );
         assert_ne!(engine.aggregation, Some(policy));
     }
@@ -299,7 +311,11 @@ fn teardown_preserves_retained_interior_spare(
     let reservation = engine.reserve(64, AllocationClass::Metadata).unwrap();
     assert_eq!(
         reservation.address(),
-        engine.addresses().resolve(interior.start()).unwrap().get()
+        engine
+            .address_map()
+            .to_physical(interior.start())
+            .unwrap()
+            .get()
     );
     engine.place(reservation, &[29; 64]).unwrap();
 }
@@ -314,7 +330,7 @@ fn stored_aggregate_positions_remain_u64() {
     );
     let placement = aggregate
         .reserve(
-            AddressContext::from_effective_base(BaseAddress::ZERO),
+            AddressMap::from_effective_base(BaseAddress::ZERO),
             &mut space,
             NonZeroByteLength::new(64).unwrap(),
             AllocationClass::Raw,

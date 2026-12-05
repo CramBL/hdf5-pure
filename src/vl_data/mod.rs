@@ -19,7 +19,7 @@ use hdf5_pure_format::__private::{self as format, DecodePrefix, VariableLengthDe
 #[cfg(test)]
 use crate::FixedPointType;
 use crate::VariableLengthType;
-use crate::address::AddressContext;
+use crate::address::AddressMap;
 #[cfg(test)]
 use crate::address::BaseAddress;
 #[cfg(test)]
@@ -35,6 +35,7 @@ use crate::global_heap::GlobalHeapReader;
 #[cfg(test)]
 use crate::source::BytesSource;
 use crate::source::Source;
+use crate::source::SourceReader;
 use crate::width::{FormatWidths, OffsetWidth};
 
 /// Allocation limits for reading variable-length strings.
@@ -135,7 +136,7 @@ impl VlElement {
     pub(crate) fn heap_id(
         &self,
         offset_width: OffsetWidth,
-        addresses: AddressContext,
+        addresses: AddressMap,
     ) -> Result<Option<GlobalHeapId>, FormatError> {
         let undefined = self.collection_address.is_undefined(offset_width);
         if self.length == 0 && (undefined || self.collection_address.get() == 0) {
@@ -146,7 +147,7 @@ impl VlElement {
                 "non-empty VL element has an undefined heap address".into(),
             ));
         }
-        let collection = addresses.resolve(self.collection_address)?;
+        let collection = addresses.to_physical(self.collection_address)?;
         let index: u16 = self.object_index.narrow_or_else(|| {
             FormatError::VlDataError(format!(
                 "global heap object index {} does not fit u16",
@@ -318,7 +319,7 @@ pub fn visit_vl_strings_from_source<S, F>(
     raw_data: &[u8],
     num_elements: ElementCount,
     widths: FormatWidths,
-    addresses: AddressContext,
+    addresses: AddressMap,
     options: VlenStringReadOptions,
     mut visitor: F,
 ) -> Result<(), FormatError>
@@ -345,7 +346,7 @@ pub fn read_vl_strings_from_source<S: Source + ?Sized>(
     raw_data: &[u8],
     num_elements: ElementCount,
     widths: FormatWidths,
-    addresses: AddressContext,
+    addresses: AddressMap,
     options: VlenStringReadOptions,
 ) -> Result<Vec<String>, FormatError> {
     let mut strings = Vec::new();
@@ -388,7 +389,7 @@ pub(crate) fn read_vl_byte_objects_from_source<S: Source + ?Sized>(
     raw_data: &[u8],
     num_elements: ElementCount,
     widths: FormatWidths,
-    addresses: AddressContext,
+    addresses: AddressMap,
     element_size: usize,
     options: VlenStringReadOptions,
 ) -> Result<Vec<VlByteObject>, FormatError> {
@@ -437,12 +438,13 @@ fn visit_vl_objects(
     source: &(impl Source + ?Sized),
     refs: &[VlElement],
     widths: FormatWidths,
-    addresses: AddressContext,
+    addresses: AddressMap,
     element_size: usize,
     mut visitor: impl FnMut(VlByteObject),
 ) -> Result<(), FormatError> {
+    let acquisition = SourceReader::new(source);
     let mut heap = GlobalHeapReader::new(
-        source,
+        &acquisition,
         widths.lengths,
         refs.iter()
             .filter_map(|element| element.heap_id(widths.offsets, addresses).ok().flatten()),
@@ -473,7 +475,7 @@ pub fn read_vl_strings(
         raw_data,
         num_elements,
         widths,
-        AddressContext::from_effective_base(BaseAddress::ZERO),
+        AddressMap::from_effective_base(BaseAddress::ZERO),
         VlenStringReadOptions::default(),
     )
 }

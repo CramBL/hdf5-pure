@@ -29,8 +29,8 @@ use crate::object_header::ObjectHeader;
 use crate::object_path::ObjectPathBuf;
 use crate::shared_message::SourceResolver;
 use crate::source::OriginalSource;
-use crate::source::PhysicalSource;
-use crate::source::SourceMetadata;
+use crate::source::PhysicalView;
+use crate::source::SourceMetadataAdapter;
 use crate::type_builders::{self, AttrValue};
 use crate::width::{FormatWidths, OffsetWidth};
 
@@ -211,12 +211,12 @@ impl WriteEngine {
                     .ok_or_else(|| FormatError::Internal("a dense attribute block is empty".into()))
             })
             .collect::<Result<Vec<_>, _>>()?;
-        let base = self.context.addresses();
+        let base = self.context.address_map();
         let mut reservations = self.plan_blocks(&requests)?;
         let addresses = reservations
             .reservations()
             .iter()
-            .map(|reservation| base.relative(reservation.range().start()))
+            .map(|reservation| base.to_stored(reservation.range().start()))
             .collect::<Result<Vec<_>, _>>()?;
         let placement = plan.place(&addresses)?;
         let mut buffer = Vec::new();
@@ -337,7 +337,7 @@ impl AttributePredecessors {
     /// Skips shared records and attributes that cannot be parsed. Retains the parsed prefix
     /// if record traversal fails.
     fn compact(src: &(impl OriginalSource + ?Sized), region: &OhRegion, ops: &[&AttrOp]) -> Self {
-        let resolver = SourceResolver::new(src, AccessMode::ReadWrite, region.widths(), None);
+        let resolver = SourceResolver::new(PhysicalView::new(src), AccessMode::ReadWrite, None);
         let names: BTreeSet<&str> = ops
             .iter()
             .map(|op| match op {
@@ -1272,7 +1272,7 @@ fn read_attr_slots(
     src: &(impl OriginalSource + ?Sized),
     region: &OhRegion,
 ) -> Result<(BTreeMap<String, AttributeSlot>, u16), Error> {
-    let resolver = SourceResolver::new(src, AccessMode::ReadWrite, region.widths(), None);
+    let resolver = SourceResolver::new(PhysicalView::new(src), AccessMode::ReadWrite, None);
     let mut stored = Vec::new();
     let mut bodies = Vec::new();
     let mut visit = |body: BorrowedBody<'_>, creation_index| {
@@ -1316,7 +1316,7 @@ fn read_attr_slots(
         && let Some(heap) = info.fractal_heap_address()
     {
         crate::attribute::visit_dense_attribute_messages_from_source(
-            &PhysicalSource::new(src).stored(),
+            &PhysicalView::new(src).stored(),
             AccessMode::ReadWrite,
             &info,
             heap,
@@ -1496,7 +1496,7 @@ fn strip_attr_messages(region: &OhRegion) -> Result<OhRegion, Error> {
 
 /// Reads an object's compact or dense attributes into owned messages.
 ///
-/// Resolves heap addresses using the opened source's effective address context. The caller
+/// Resolves heap addresses using the opened source's effective address map. The caller
 /// checks whether the resulting set can be rebuilt after applying any edits. Calls `inspect`
 /// after resolving each datatype and before parsing its dataspace or copying its values.
 ///
@@ -1511,9 +1511,9 @@ pub(super) fn read_object_attrs(
     widths: FormatWidths,
     inspect: impl FnMut(&Datatype) -> Result<(), FormatError>,
 ) -> Result<Vec<crate::attribute::StoredAttribute>, Error> {
-    let base = src.addresses();
+    let base = src.address_map();
     let header = ObjectHeader::parse_from_source(
-        &SourceMetadata(src),
+        &SourceMetadataAdapter(src),
         access_mode,
         addr,
         widths,
@@ -1525,10 +1525,9 @@ pub(super) fn read_object_attrs(
         ));
     }
     crate::attribute::extract_stored_attributes_with(
-        src,
+        PhysicalView::new(src),
         access_mode,
         &header,
-        widths,
         // Read attributes without a shared-message table.
         None,
         inspect,

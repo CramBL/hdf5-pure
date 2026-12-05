@@ -24,7 +24,7 @@ use crate::object_graph::ObjectId;
 use crate::object_graph::ObjectIndex;
 use crate::object_header::MessageFilter;
 use crate::object_header::ObjectHeader;
-use crate::source::SourceMetadata;
+use crate::source::SourceMetadataAdapter;
 use crate::width::FormatWidths;
 
 use super::AnalysisPhase;
@@ -434,10 +434,10 @@ impl CountObservation {
     /// Returns the errors described by [`Self::read_source`].
     fn read(engine: &WriteEngine, object: ObjectId) -> Result<Self, FormatError> {
         Self::read_source(
-            &SourceMetadata(&engine.image()),
+            &SourceMetadataAdapter(&engine.image()),
             object,
             engine.widths(),
-            engine.addresses().effective_base(),
+            engine.address_map().effective_base(),
         )
     }
 

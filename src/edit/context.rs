@@ -4,7 +4,7 @@ use hdf5_pure_core::__private::FileRange;
 use hdf5_pure_core::PhysicalAddress;
 use hdf5_pure_format::__private::write;
 
-use crate::address::{AddressContext, StoredAddress};
+use crate::address::{AddressMap, StoredAddress};
 use crate::error::{Error, FormatError};
 use crate::superblock::{self, LocatedSuperblock, Superblock};
 use crate::width::{FormatWidths, OffsetWidth};
@@ -109,8 +109,8 @@ impl FileContext {
     }
 
     /// Returns the mapping between stored addresses and physical file positions.
-    pub(super) const fn addresses(&self) -> AddressContext {
-        AddressContext::from_effective_base(self.superblock.base_address)
+    pub(super) const fn address_map(&self) -> AddressMap {
+        AddressMap::from_effective_base(self.superblock.base_address)
     }
 
     /// Returns the physical position of the superblock signature.
@@ -127,7 +127,7 @@ impl FileContext {
     ///
     /// Returns the address errors from [`require_range`].
     pub(super) fn require_range(&self, range: FileRange) -> Result<(), FormatError> {
-        require_range(self.widths.offsets, self.addresses(), range)
+        require_range(self.widths.offsets, self.address_map(), range)
     }
 
     fn require_format(&self, superblock: &Superblock) -> Result<(), Error> {
@@ -155,11 +155,11 @@ impl FileContext {
 /// [`FormatError::DefinedAddressIsUndefined`] if either coordinate equals its undefined marker.
 pub(super) fn require_range(
     offsets: OffsetWidth,
-    addresses: AddressContext,
+    addresses: AddressMap,
     range: FileRange,
 ) -> Result<(), FormatError> {
     for physical in [range.start(), range.end()] {
-        require_address(offsets, addresses.relative(physical)?.get())?;
+        require_address(offsets, addresses.to_stored(physical)?.get())?;
         require_address(offsets, physical.get())?;
     }
     Ok(())
@@ -241,7 +241,7 @@ mod tests {
     use test_util::widths::Widths;
 
     use crate::address::{
-        AddressContext, BaseAddress, BaseAddressExt, StoredAddress, StoredAddressExt,
+        AddressMap, BaseAddress, BaseAddressExt, StoredAddress, StoredAddressExt,
     };
     use crate::error::FormatError;
     use crate::superblock;
@@ -259,7 +259,7 @@ mod tests {
         #[case] undefined: u64,
         #[values(0, 512)] base: u64,
     ) {
-        let addresses = AddressContext::from_effective_base(BaseAddress::new(base));
+        let addresses = AddressMap::from_effective_base(BaseAddress::new(base));
         let range = |start, length| FileRange::new(PhysicalAddress::new(start), length).unwrap();
         super::require_range(offsets, addresses, range(undefined - 2, 1)).unwrap();
         assert_eq!(
@@ -299,9 +299,12 @@ mod tests {
         assert_eq!(usize::from(context.widths().offsets.get()), widths.offset);
         assert_eq!(usize::from(context.widths().lengths.get()), widths.length);
         assert_eq!(context.superblock().base_address.get(), base);
-        let physical = context.addresses().resolve(StoredAddress::new(96)).unwrap();
+        let physical = context
+            .address_map()
+            .to_physical(StoredAddress::new(96))
+            .unwrap();
         assert_eq!(physical.get(), base + 96);
-        assert_eq!(context.addresses().relative(physical).unwrap().get(), 96);
+        assert_eq!(context.address_map().to_stored(physical).unwrap().get(), 96);
     }
 
     #[test]
@@ -358,8 +361,8 @@ mod tests {
         context.adopt(proposed).unwrap();
         assert_eq!(
             context
-                .addresses()
-                .resolve(context.superblock().root_group_address)
+                .address_map()
+                .to_physical(context.superblock().root_group_address)
                 .unwrap()
                 .get(),
             640
@@ -367,8 +370,8 @@ mod tests {
         assert_eq!(context.superblock().eof_address, 4096);
         assert_eq!(
             context
-                .addresses()
-                .relative(PhysicalAddress::new(511))
+                .address_map()
+                .to_stored(PhysicalAddress::new(511))
                 .unwrap_err(),
             FormatError::AddressBelowBase {
                 address: 511,
@@ -377,8 +380,8 @@ mod tests {
         );
         assert_eq!(
             context
-                .addresses()
-                .resolve(StoredAddress::new(u64::MAX))
+                .address_map()
+                .to_physical(StoredAddress::new(u64::MAX))
                 .map(PhysicalAddress::get)
                 .unwrap_err(),
             FormatError::OffsetOverflow {
@@ -418,8 +421,8 @@ mod tests {
         assert_eq!(context.superblock(), &proposed);
         assert_eq!(
             context
-                .addresses()
-                .resolve(proposed.root_group_address)
+                .address_map()
+                .to_physical(proposed.root_group_address)
                 .unwrap()
                 .get(),
             704

@@ -704,19 +704,21 @@ fn relocated_sources_preserve_stored_section_coordinates(
         u64::try_from(encoded_base).unwrap()
     );
     assert_eq!(
-        file.inner.addresses().effective_base().get(),
+        file.inner.address_map().effective_base().get(),
         u64::try_from(signature).unwrap()
     );
-    let addresses = file.inner.addresses();
+    let addresses = file.inner.address_map();
     let effective_base = u64::try_from(signature).unwrap();
     if effective_base == 0 {
         assert_eq!(
-            addresses.resolve(StoredAddress::new(u64::MAX)).unwrap(),
+            addresses.to_physical(StoredAddress::new(u64::MAX)).unwrap(),
             PhysicalAddress::new(u64::MAX)
         );
     } else {
         assert_eq!(
-            addresses.resolve(StoredAddress::new(u64::MAX)).unwrap_err(),
+            addresses
+                .to_physical(StoredAddress::new(u64::MAX))
+                .unwrap_err(),
             FormatError::OffsetOverflow {
                 offset: u64::MAX,
                 length: effective_base
@@ -724,7 +726,7 @@ fn relocated_sources_preserve_stored_section_coordinates(
         );
         assert_eq!(
             addresses
-                .relative(PhysicalAddress::new(effective_base - 1))
+                .to_stored(PhysicalAddress::new(effective_base - 1))
                 .unwrap_err(),
             FormatError::AddressBelowBase {
                 address: effective_base - 1,

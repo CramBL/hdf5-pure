@@ -87,7 +87,7 @@ fn foundation_reservations_preserve_capacity_geometry_and_contents(
         request(48, 48, PageType::Meta),
         request(80, 32, PageType::Raw),
     ];
-    let addresses = engine.addresses();
+    let addresses = engine.address_map();
     let mut plan = engine
         .plan_blocks(&requests)
         .unwrap_or_else(|error| panic!("planning failed: {error:?}"));
@@ -99,7 +99,7 @@ fn foundation_reservations_preserve_capacity_geometry_and_contents(
         .map(|(entry, request)| {
             let range = entry.range();
             (
-                addresses.relative(range.start()).unwrap().get(),
+                addresses.to_stored(range.start()).unwrap().get(),
                 range.start().get(),
                 range.length(),
                 request.encoded_length(),
@@ -152,7 +152,7 @@ fn foundation_reservations_preserve_capacity_geometry_and_contents(
     let free = engine.space.admitted_snapshot();
     let projection = ManagerProjection::new(free, widths).unwrap();
     let projected_len = projection.encoded_len();
-    let manager_start = addresses.relative(PhysicalAddress::new(end)).unwrap();
+    let manager_start = addresses.to_stored(PhysicalAddress::new(end)).unwrap();
     let manager_plan = projection.into_plan(manager_start).unwrap();
     let manager_end = manager_plan.end();
     let encoded = manager_plan

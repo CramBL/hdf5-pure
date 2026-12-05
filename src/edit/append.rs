@@ -29,7 +29,7 @@ use hdf5_pure_core::PhysicalAddress;
 use crate::DatatypeByteOrder;
 use crate::SuperblockVersion;
 use crate::access_mode::AccessMode;
-use crate::address::{AddressContext, BaseAddressExt};
+use crate::address::{AddressMap, BaseAddressExt};
 use crate::chunk_index_inplace::FixedInitialization;
 use crate::chunk_index_inplace::{self, AppendIndex, Located, RetiredChunk, Store};
 use crate::convert::Narrow;
@@ -43,7 +43,9 @@ use crate::message_type::MessageType;
 use crate::object_graph::ObjectId;
 use crate::object_path::ObjectPathBuf;
 use crate::primitive_bytes::PrimitiveBytes;
-use crate::reader::OpenedSource;
+use crate::read_at::ReadAt;
+use crate::source::PhysicalView;
+use crate::source::SourceReader;
 use crate::type_builders;
 use crate::width::FormatWidths;
 
@@ -676,11 +678,10 @@ impl WriteEngine {
             AppendTarget::Path(dataset) => match self.resolved.get(dataset) {
                 Some(&addr) => addr,
                 None => {
-                    let addr = crate::group::v2::resolve_path_any_from_source(
-                        &self.opened_source(),
+                    let addr = crate::group::v2::resolve_path_any(
+                        PhysicalView::new(&self.opened_source()),
                         AccessMode::ReadWrite,
                         self.context.superblock(),
-                        self.context.widths(),
                         &dataset.as_path(),
                     )?;
                     let addr = ObjectId::new(PhysicalAddress::new(addr));
@@ -729,11 +730,10 @@ impl WriteEngine {
     ///
     /// Returns `false` if any required metadata cannot be resolved or parsed.
     pub(super) fn appends_onto_a_lossy_partial_tail(&self, path: &ObjectPathBuf) -> bool {
-        let Ok(addr) = crate::group::v2::resolve_path_any_from_source(
-            &self.opened_source(),
+        let Ok(addr) = crate::group::v2::resolve_path_any(
+            PhysicalView::new(&self.opened_source()),
             AccessMode::ReadWrite,
             self.context.superblock(),
-            self.context.widths(),
             &path.as_path(),
         ) else {
             return false;
@@ -741,7 +741,7 @@ impl WriteEngine {
         let Ok(region) = Self::gather_oh_messages(
             &self.image(),
             PhysicalAddress::new(addr),
-            self.context.addresses(),
+            self.context.address_map(),
             self.context.widths(),
         ) else {
             return false;
@@ -960,7 +960,7 @@ impl EditStore<'_> {
                 .get(usize::from(header.is_some())..)
                 .ok_or(FormatError::InvalidFixedArrayGeometry)?;
             let mut reservations = self.engine.plan_immediate_blocks(requests)?;
-            let addresses = reservations.addresses();
+            let addresses = reservations.address_map();
             let (header_range, block_range) = match reservations.reservations() {
                 [block] if header.is_some() => (None, block.range()),
                 [planned_header, block] if header.is_none() => {
@@ -975,15 +975,15 @@ impl EditStore<'_> {
             };
             let placement = match header {
                 Some(header) => {
-                    header.initialization_at(addresses.relative(block_range.start())?)?
+                    header.initialization_at(addresses.to_stored(block_range.start())?)?
                 }
                 None => plan.place(
-                    addresses.relative(
+                    addresses.to_stored(
                         header_range
                             .ok_or(FormatError::InvalidFixedArrayGeometry)?
                             .start(),
                     )?,
-                    addresses.relative(block_range.start())?,
+                    addresses.to_stored(block_range.start())?,
                 )?,
             };
             if header_range.is_some() {
@@ -1020,8 +1020,8 @@ impl EditStore<'_> {
         let eoa = self
             .engine
             .context
-            .addresses()
-            .relative(PhysicalAddress::new(self.engine.image.len()))?;
+            .address_map()
+            .to_stored(PhysicalAddress::new(self.engine.image.len()))?;
         let transition = self.engine.space.plan_transition(eoa, PageType::Raw)?;
         let padding = match transition {
             Some(PageTransition::Pad { extent, .. }) => extent.len(),
@@ -1131,47 +1131,43 @@ impl EditStore<'_> {
     }
 }
 
-impl crate::source::Source for EditStore<'_> {
+impl ReadAt for EditStore<'_> {
     fn len(&self) -> u64 {
-        self.engine.image.len()
+        SourceReader::new(self.engine.image()).len()
     }
 
-    fn read_at(&self, offset: u64, buf: &mut [u8]) -> Result<(), crate::error::FormatError> {
-        self.engine.image.read_at(offset, buf)
+    fn read_into(&self, address: PhysicalAddress, buf: &mut [u8]) -> Result<(), FormatError> {
+        SourceReader::new(self.engine.image()).read_into(address, buf)
     }
 
-    fn read_metadata_at(
+    fn read_metadata_bytes(
         &self,
-        offset: u64,
+        address: PhysicalAddress,
         len: usize,
-    ) -> Result<Vec<u8>, crate::error::FormatError> {
-        self.engine.image.read_metadata_at(offset, len)
+    ) -> Result<Vec<u8>, FormatError> {
+        SourceReader::new(self.engine.image()).read_metadata_bytes(address, len)
     }
 
-    fn read_metadata(&self, offset: u64, len: usize) -> Result<MetadataBytes<'_>, FormatError> {
-        self.engine.image.read_metadata(offset, len)
+    fn read_metadata(
+        &self,
+        address: PhysicalAddress,
+        len: usize,
+    ) -> Result<MetadataBytes<'_>, FormatError> {
+        self.engine.image.read_metadata(address.get(), len)
     }
 
-    fn metadata_cache_stats(&self) -> Option<crate::source::MetadataCacheStats> {
-        self.engine.image.metadata_cache_stats()
-    }
-
-    fn reset_metadata_cache_stats(&self) {
-        self.engine.image.reset_metadata_cache_stats();
+    fn metadata_origin(&self) -> Result<PhysicalAddress, FormatError> {
+        SourceReader::new(self.engine.image()).metadata_origin()
     }
 }
 
 impl Store for EditStore<'_> {
-    fn opened_source(&self) -> OpenedSource<'_> {
-        self.engine.opened_source()
-    }
-
     fn widths(&self) -> FormatWidths {
         self.engine.context.widths()
     }
 
-    fn addresses(&self) -> AddressContext {
-        self.engine.context.addresses()
+    fn address_map(&self) -> AddressMap {
+        self.engine.context.address_map()
     }
 
     fn logical_end(&self) -> u64 {
@@ -1195,8 +1191,8 @@ impl Store for EditStore<'_> {
         let eoa = self
             .engine
             .context
-            .addresses()
-            .relative(PhysicalAddress::new(self.engine.image.len()))
+            .address_map()
+            .to_stored(PhysicalAddress::new(self.engine.image.len()))
             .expect("the image includes its base address");
         self.engine.space.record_freed(eoa, extent, class);
         if self.engine.persist.is_some() {
@@ -1228,13 +1224,13 @@ impl Store for EditStore<'_> {
             let [header, index] = self.allocate_paged_initialization(initialization)?;
             Ok((header, Some(index)))
         } else {
-            let addresses = self.addresses();
+            let addresses = self.address_map();
             self.allocate_encoded(
                 initialization.allocation_len(),
                 AllocationClass::Metadata,
                 |address| {
                     initialization
-                        .encode_at(addresses.relative(address)?)
+                        .encode_at(addresses.to_stored(address)?)
                         .map_err(Error::Format)
                 },
             )
@@ -1410,7 +1406,7 @@ pub(crate) fn locate_dataset_state<F: Store>(
     let element_size = result.located.element_size();
     let pipeline = match result.spans.filter {
         Some((fb, fsize)) => {
-            let fp_bytes = file.read_metadata_at(fb, fsize)?;
+            let fp_bytes = file.read_metadata_bytes(PhysicalAddress::new(fb), fsize)?;
             let parsed = FilterPipeline::decode_prefix(&fp_bytes, ())
                 .map_err(FormatError::from)?
                 .into_value();
@@ -1434,10 +1430,12 @@ pub(crate) fn locate_dataset_state<F: Store>(
     let spatial = vec![result.located.chunk_elems()];
     // Unreadable fill metadata is rejected only when a chunk needs padding.
     let fill = match result.spans.fill {
-        Some((msg_type, off, size)) => match file.read_metadata_at(off, size) {
-            Ok(body) => crate::fill_value::PaddingFill::from_message(msg_type, &body),
-            Err(_) => crate::fill_value::PaddingFill::Unknown,
-        },
+        Some((msg_type, off, size)) => {
+            match file.read_metadata_bytes(PhysicalAddress::new(off), size) {
+                Ok(body) => crate::fill_value::PaddingFill::from_message(msg_type, &body),
+                Err(_) => crate::fill_value::PaddingFill::Unknown,
+            }
+        }
         None => crate::fill_value::PaddingFill::Zero,
     };
     Ok(LocatedState {

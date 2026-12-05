@@ -6,36 +6,33 @@ use hdf5_pure_format::__private::ObjectHeaderChunk;
 use hdf5_pure_format::__private::TypedBody;
 
 use crate::access_mode::AccessMode;
-use crate::address::AddressContext;
 use crate::convert::Narrow;
 use crate::error::FormatError;
 use crate::file_space_info::FileSpaceInfo;
 use crate::message_type::MessageType;
 use crate::object_header::MessageFilter;
 use crate::object_header::ObjectHeader;
+use crate::read_at::{ReadAt, ResidentReadAt};
 use crate::sohm;
 use crate::sohm::SharedMessageTableMessage;
 use crate::sohm::SohmTable;
-use crate::source::OriginalSource;
-use crate::source::PhysicalSource;
-use crate::source::Source;
-use crate::source::SourceMetadata;
+use crate::source::PhysicalView;
 use crate::superblock::Superblock;
 use crate::width::FormatWidths;
 
-/// Independent first-message outcomes under an immutable source borrow.
+/// Independent first-message outcomes from one superblock-extension header parse.
 ///
 /// Header parsing completes before a summary is returned. File Space Info and Shared Message
-/// Table decoding errors are stored independently. The caller keeps the source unchanged while
-/// using the summary.
-pub(crate) struct ExtensionSummary<'a, S: Source + ?Sized> {
-    _source: &'a S,
+/// Table decoding errors are stored independently. Retaining the [`PhysicalView`] keeps the
+/// image unchanged while the summary is in use.
+pub(crate) struct ExtensionSummary<R: ReadAt> {
+    _view: PhysicalView<R>,
     address: PhysicalAddress,
     file_space: Result<Option<FileSpaceInfo>, FormatError>,
     shared_table: Result<Option<SharedMessageTableMessage>, FormatError>,
 }
 
-impl<'a, S: Source + ?Sized> ExtensionSummary<'a, S> {
+impl<R: ReadAt> ExtensionSummary<R> {
     /// Reads the first File Space Info and Shared Message Table bodies during a complete parse.
     ///
     /// Decodes the selected bodies without retaining raw messages. An optional observer receives
@@ -46,22 +43,12 @@ impl<'a, S: Source + ?Sized> ExtensionSummary<'a, S> {
     /// Returns header and source-read errors from [`read_header`]. Message-body errors remain
     /// separate outcomes in the returned summary.
     pub(crate) fn read(
-        source: &'a S,
+        view: PhysicalView<R>,
         mode: AccessMode,
         address: PhysicalAddress,
-        widths: FormatWidths,
-        addresses: AddressContext,
         observer: Option<&mut dyn FnMut(ObjectHeaderChunk<'_>)>,
     ) -> Result<Self, FormatError> {
-        Self::read_selected(
-            source,
-            mode,
-            address,
-            widths,
-            addresses,
-            observer,
-            FileSpaceRead::Decode,
-        )
+        Self::read_selected(view, mode, address, observer, FileSpaceRead::Decode)
     }
 
     /// Selects File Space Info decoding while reading the complete extension header.
@@ -70,14 +57,13 @@ impl<'a, S: Source + ?Sized> ExtensionSummary<'a, S> {
     ///
     /// Returns header and source-read errors from [`read_header`].
     fn read_selected(
-        source: &'a S,
+        view: PhysicalView<R>,
         mode: AccessMode,
         address: PhysicalAddress,
-        widths: FormatWidths,
-        addresses: AddressContext,
         observer: Option<&mut dyn FnMut(ObjectHeaderChunk<'_>)>,
         file_space_read: FileSpaceRead,
     ) -> Result<Self, FormatError> {
+        let widths = view.widths();
         let mut file_space = None;
         let mut shared_table = SharedTableSummary { first: None };
         let mut capture = |kind, body: BorrowedBody<'_>| {
@@ -93,17 +79,9 @@ impl<'a, S: Source + ?Sized> ExtensionSummary<'a, S> {
             shared_table.observe(widths, kind, body);
             false
         };
-        read_header(
-            source,
-            mode,
-            address,
-            widths,
-            addresses,
-            observer,
-            &mut capture,
-        )?;
+        read_header(&view, mode, address, observer, &mut capture)?;
         Ok(Self {
-            _source: source,
+            _view: view,
             address,
             file_space: file_space.transpose(),
             shared_table: shared_table.into_message(),
@@ -167,37 +145,36 @@ pub(crate) struct OpeningMetadata {
 impl OpeningMetadata {
     /// Reads the shared-message table without decoding File Space Info.
     ///
-    /// Uses the resident parser when whole-file bytes are available, and the source parser
-    /// otherwise. The source remains unchanged throughout this opening phase.
-    pub(crate) fn read(
-        source: &impl OriginalSource,
+    /// Uses the resident parser when `physical` exposes resident bytes, and the reader parser
+    /// otherwise. The image remains unchanged throughout this opening phase.
+    pub(crate) fn read<'a>(
+        physical: PhysicalView<impl ResidentReadAt<'a>>,
         mode: AccessMode,
         superblock: &Superblock,
-        widths: FormatWidths,
     ) -> Self {
+        let widths = physical.widths();
         let message = superblock
             .superblock_extension_address
             .filter(|address| !address.is_undefined(widths.offsets))
-            .and_then(|address| source.addresses().resolve(address).ok())
-            .and_then(|address| SharedTableSummary::read_opened(source, mode, address, widths).ok())
+            .and_then(|address| physical.address_map().to_physical(address).ok())
+            .and_then(|address| SharedTableSummary::read_opened(physical, mode, address).ok())
             .and_then(|summary| summary.into_message().ok().flatten());
-        Self::from_message(source, Ok(message), widths)
+        Self::from_message(physical, Ok(message))
     }
 
     /// Reads a table from a message outcome prepared in the same unchanged source phase.
     ///
     /// Skips the table read for an absent or failed message outcome. Represents table-read
     /// errors with an absent table.
-    pub(crate) fn from_message(
-        source: &impl OriginalSource,
+    pub(crate) fn from_message<'a>(
+        physical: PhysicalView<impl ResidentReadAt<'a>>,
         message: Result<Option<SharedMessageTableMessage>, FormatError>,
-        widths: FormatWidths,
     ) -> Self {
+        let widths = physical.widths();
         let table = message
             .ok()
             .flatten()
             .and_then(|message| {
-                let physical = PhysicalSource::new(source);
                 match physical.resident() {
                     Some(bytes) => sohm::read_table(bytes.stored().ok()?, &message, widths.offsets),
                     None => {
@@ -225,7 +202,7 @@ pub(crate) struct SharedTableSummary {
 }
 
 impl SharedTableSummary {
-    /// Reads the shared-table outcome with the opened backend's parser.
+    /// Reads the shared-table outcome using the parser matching `physical`.
     ///
     /// Uses [`ObjectHeader::parse_filtered`] for resident bytes and
     /// [`read`](Self::read) otherwise, preserving their respective continuation-depth limits.
@@ -235,26 +212,26 @@ impl SharedTableSummary {
     /// Returns header or source-read errors from the selected parser, or
     /// [`FormatError::ValueTooLargeForPlatform`] if a resident address exceeds [`usize::MAX`].
     /// Message-body errors remain in the returned summary.
-    fn read_opened(
-        source: &impl OriginalSource,
+    fn read_opened<'a>(
+        physical: PhysicalView<impl ResidentReadAt<'a>>,
         mode: AccessMode,
         address: PhysicalAddress,
-        widths: FormatWidths,
     ) -> Result<Self, FormatError> {
-        let Some(bytes) = source.resident_bytes() else {
-            return Self::read(source, mode, address, widths, source.addresses());
+        let Some(resident) = physical.resident() else {
+            return Self::read(physical, mode, address);
         };
+        let widths = physical.widths();
         let mut summary = Self { first: None };
         let mut capture = |kind, body: BorrowedBody<'_>| {
             summary.observe(widths, kind, body);
             false
         };
         ObjectHeader::parse_filtered(
-            bytes,
+            resident.bytes(),
             mode,
             address.get().to_usize()?,
             widths,
-            source.addresses().effective_base(),
+            resident.address_map().effective_base(),
             MessageFilter::Only(&mut capture),
         )?;
         Ok(summary)
@@ -267,21 +244,12 @@ impl SharedTableSummary {
     /// Returns header and source-read errors from [`read_header`]. A message-body error remains
     /// in the returned summary for [`into_message`](Self::into_message).
     pub(crate) fn read(
-        source: &(impl Source + ?Sized),
+        view: PhysicalView<impl ReadAt + Copy>,
         mode: AccessMode,
         address: PhysicalAddress,
-        widths: FormatWidths,
-        addresses: AddressContext,
     ) -> Result<Self, FormatError> {
-        let summary = ExtensionSummary::read_selected(
-            source,
-            mode,
-            address,
-            widths,
-            addresses,
-            None,
-            FileSpaceRead::Skip,
-        )?;
+        let summary =
+            ExtensionSummary::read_selected(view, mode, address, None, FileSpaceRead::Skip)?;
         Ok(Self {
             first: summary.into_shared_table().transpose(),
         })
@@ -321,30 +289,31 @@ enum FileSpaceRead {
 /// Returns errors from [`ObjectHeader::parse_from_source_with_chunk_observer`] or
 /// [`ObjectHeader::parse_from_source_filtered`].
 fn read_header(
-    source: &(impl Source + ?Sized),
+    view: &PhysicalView<impl ReadAt>,
     mode: AccessMode,
     address: PhysicalAddress,
-    widths: FormatWidths,
-    addresses: AddressContext,
     observer: Option<&mut dyn FnMut(ObjectHeaderChunk<'_>)>,
     capture: &mut dyn FnMut(MessageType, BorrowedBody<'_>) -> bool,
 ) -> Result<(), FormatError> {
+    let widths = view.widths();
+    let effective_base = view.address_map().effective_base();
+    let metadata = view.metadata();
     match observer {
         Some(observer) => ObjectHeader::parse_from_source_with_chunk_observer(
-            &SourceMetadata(source),
+            &metadata,
             mode,
             address,
             widths,
-            addresses.effective_base(),
+            effective_base,
             MessageFilter::Only(capture),
             observer,
         ),
         None => ObjectHeader::parse_from_source_filtered(
-            &SourceMetadata(source),
+            &metadata,
             mode,
             address.get(),
             widths,
-            addresses.effective_base(),
+            effective_base,
             MessageFilter::Only(capture),
         ),
     }

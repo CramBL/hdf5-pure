@@ -121,8 +121,8 @@ fn native_complex_editing_applies_ceilings_to_attribute_metadata(
         assert_eq!(attributes.len(), if dense { 11 } else { 1 });
         let image = std::fs::read(&path).unwrap();
         let file = File::from_bytes(image.clone()).unwrap();
-        let address = crate::group::v2::resolve_path_any(
-            PhysicalBytes::for_test(&image, file.addresses()),
+        let address = crate::group::v2::resolve_path_any_from_bytes(
+            PhysicalBytes::for_test(&image, file.address_map()),
             AccessMode::ReadOnly,
             file.superblock(),
             FormatWidths {

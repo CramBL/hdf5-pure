@@ -10,7 +10,7 @@ use crate::address::StoredAddress;
 use crate::address::StoredAddressExt;
 use crate::btree::v2::{self as btree_v2, BTreeV2Header};
 use crate::error::FormatError;
-use crate::source::StoredMetadata;
+use crate::source::StoredMetadataAdapter;
 use crate::source::StoredRead;
 use crate::width::FormatWidths;
 #[cfg(test)]
@@ -54,8 +54,11 @@ pub(crate) fn collect_dense_index_storage_extents_from_source(
             address,
             expected_tree_type,
         } = index;
-        let header =
-            BTreeV2Header::parse_from_source(&StoredMetadata(source), address.get(), widths)?;
+        let header = BTreeV2Header::parse_from_source(
+            &StoredMetadataAdapter(source),
+            address.get(),
+            widths,
+        )?;
         if header.tree_type != expected_tree_type {
             return Err(FormatError::InvalidBTreeNodeType(header.tree_type));
         }

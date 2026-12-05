@@ -143,7 +143,7 @@ fn ordinary_editor_headers_obey_page_geometry_and_native_reads(
     drop(parent);
     file.close().unwrap();
     let engine = test_util::open_engine(&path);
-    assert_eq!(engine.context.addresses().effective_base().get(), base);
+    assert_eq!(engine.context.address_map().effective_base().get(), base);
     for (index, address) in headers.into_iter().enumerate() {
         let spans = engine
             .oh_chunk_spans(PhysicalAddress::new(address))

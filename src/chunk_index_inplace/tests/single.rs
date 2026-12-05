@@ -162,7 +162,9 @@ fn single_chunk_plans_reject_changed_fields_before_allocating(#[case] stale: Sta
                 .iter()
                 .find(|message| message.msg_type == MessageType::DATA_LAYOUT)
                 .unwrap();
-            let body = store.read_exact_at(message.data_off, message.size).unwrap();
+            let body = store
+                .read_bytes(PhysicalAddress::new(message.data_off), message.size)
+                .unwrap();
             let (_, Some(ChunkIndexFields::SingleChunk(field))) =
                 DataLayout::decode_prefix(&body, store.widths())
                     .unwrap()
@@ -325,7 +327,9 @@ fn single_chunk_storage_overlapping_its_header_is_rejected() {
         .iter()
         .find(|message| message.msg_type == MessageType::DATA_LAYOUT)
         .unwrap();
-    let body = store.read_exact_at(message.data_off, message.size).unwrap();
+    let body = store
+        .read_bytes(PhysicalAddress::new(message.data_off), message.size)
+        .unwrap();
     let (_, Some(ChunkIndexFields::SingleChunk(field))) =
         DataLayout::decode_prefix(&body, store.widths())
             .unwrap()
@@ -402,7 +406,9 @@ fn single_chunk_overlapping_live_storage_is_rejected_before_publication(#[case] 
                 .iter()
                 .find(|message| message.msg_type == MessageType::DATA_LAYOUT)
                 .unwrap();
-            let body = store.read_exact_at(message.data_off, message.size).unwrap();
+            let body = store
+                .read_bytes(PhysicalAddress::new(message.data_off), message.size)
+                .unwrap();
             let DataLayout::Chunked {
                 index:
                     ChunkIndexLayout::SingleChunk {
@@ -430,7 +436,9 @@ fn single_chunk_overlapping_live_storage_is_rejected_before_publication(#[case] 
         .iter()
         .find(|message| message.msg_type == MessageType::DATA_LAYOUT)
         .unwrap();
-    let body = store.read_exact_at(message.data_off, message.size).unwrap();
+    let body = store
+        .read_bytes(PhysicalAddress::new(message.data_off), message.size)
+        .unwrap();
     let (_, Some(ChunkIndexFields::SingleChunk(field))) =
         DataLayout::decode_prefix(&body, store.widths())
             .unwrap()
@@ -496,7 +504,9 @@ fn single_chunk_storage_requires_complete_reachable_ownership(#[case] ownership:
         .messages
         .into_iter()
         .map(|message| {
-            let body = store.read_exact_at(message.data_off, message.size).unwrap();
+            let body = store
+                .read_bytes(PhysicalAddress::new(message.data_off), message.size)
+                .unwrap();
             Message::new(RecordType(message.msg_type.to_u16()), &body)
         })
         .collect::<Vec<_>>();
@@ -691,8 +701,8 @@ fn single_chunk_plans_reject_a_different_dataset_before_allocating() {
         .with_chunks(&[4]);
     let mut store = WindowProbeStore::open(builder.finish().unwrap());
     let mut first = edit::locate_dataset_state(&store, dataset_address(&store)).unwrap();
-    let other = group_v2::resolve_path_any(
-        PhysicalBytes::for_test(&store.data, store.addresses()),
+    let other = group_v2::resolve_path_any_from_bytes(
+        PhysicalBytes::for_test(&store.data, store.address_map()),
         AccessMode::ReadOnly,
         &store.superblock,
         store.widths(),

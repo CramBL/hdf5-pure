@@ -1,6 +1,6 @@
-//! Measures version 1 chunk-node acquisition from borrowed input and a warm metadata cache.
+//! Measures version 1 chunk-node reads from borrowed input and a warm metadata cache.
 //!
-//! Parameters are node-body lengths in bytes. Each timed iteration acquires a fixed population.
+//! Parameters are node-body lengths in bytes. Each timed iteration reads a fixed population.
 //! Fixture construction, cache priming, and decoded-value checks run outside timing.
 //!
 //! Allocation measurements run after timing with positive controls that allocate a node body.
@@ -24,7 +24,7 @@ use test_util::allocation;
 use test_util::btree::v1 as btree_v1;
 use test_util::widths::Widths;
 
-use source::SourceMetadata;
+use source::SourceMetadataAdapter;
 use source::{BytesSource, MetadataCacheConfig, MetadataCachingSource, ReadSeekSource, Source};
 
 #[expect(
@@ -37,6 +37,9 @@ use source::{BytesSource, MetadataCacheConfig, MetadataCachingSource, ReadSeekSo
 )]
 #[path = "../src/address.rs"]
 mod address;
+#[expect(dead_code, reason = "the benchmark only acquires metadata nodes")]
+#[path = "../src/read_at.rs"]
+mod read_at;
 #[expect(dead_code, reason = "the benchmark only acquires metadata nodes")]
 #[allow(
     unfulfilled_lint_expectations,
@@ -60,7 +63,7 @@ fn main() {
     }
 }
 
-/// A population of identical leaf nodes and the sources used to acquire them.
+/// A population of identical leaf nodes and the sources used to read them.
 struct Fixture {
     entries: u16,
     node_len: usize,
@@ -123,7 +126,7 @@ impl Fixture {
             self.check_read(source, *offset);
         }
         self.cached.reset_metadata_cache_stats();
-        let metadata = SourceMetadata(source);
+        let metadata = SourceMetadataAdapter(source);
         let mut group = criterion.benchmark_group(format!("metadata_node_acquisition/{mode}"));
         group.throughput(Throughput::Elements(POPULATION.to_u64()));
         group.bench_function(
@@ -170,7 +173,7 @@ impl Fixture {
             inner: source,
             bytes: Cell::new(0),
         };
-        let metadata = SourceMetadata(&traced);
+        let metadata = SourceMetadataAdapter(&traced);
         let (holder, measured) = allocation::measure(&name, || {
             // Construction checked the complete node at offset zero before measurement.
             BTreeV1ChunkNodeBytes::read_from_source(&metadata, 0, OffsetWidth::Eight, 2).unwrap()
@@ -189,7 +192,7 @@ impl Fixture {
     }
 
     fn check_read(&self, source: &impl Source, offset: u64) {
-        let metadata = SourceMetadata(source);
+        let metadata = SourceMetadataAdapter(source);
         // The independent fixture builder places a complete node at each supplied offset.
         let holder =
             BTreeV1ChunkNodeBytes::read_from_source(&metadata, offset, OffsetWidth::Eight, 2)

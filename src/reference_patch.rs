@@ -26,7 +26,7 @@ use crate::address::BaseAddress;
 #[cfg(test)]
 use crate::address::BaseAddressExt;
 use crate::address::StoredAddressExt;
-use crate::address::{AddressContext, StoredAddress};
+use crate::address::{AddressMap, StoredAddress};
 use crate::attribute::AttributeMessage;
 use crate::attribute_info::AttributeInfoMessage;
 use crate::checksum;
@@ -43,8 +43,8 @@ use crate::object_graph::{ObjectId, ObjectTraversal, TraversalBudget};
 use crate::object_header::ObjectHeader;
 use crate::shared_message::SharedResolver;
 use crate::source::OriginalSource;
-use crate::source::PhysicalSource;
-use crate::source::SourceMetadata;
+use crate::source::PhysicalView;
+use crate::source::SourceMetadataAdapter;
 use crate::superblock::Superblock;
 use crate::width::{FormatWidths, OffsetWidth};
 
@@ -269,7 +269,7 @@ fn walk(
     budget: u32,
 ) -> Result<Plan, Error> {
     let mut plan = Plan::default();
-    let addresses = src.addresses();
+    let addresses = src.address_map();
     let base = addresses;
 
     let mut traversal = ObjectTraversal::new(
@@ -283,7 +283,7 @@ fn walk(
         // One pass over the header serves both needs: it collects the byte edits
         // this object owes, and it reports whether the object is a group. Only a
         // group is parsed a second time, into the form
-        // `resolve_group_entries_from_source` needs. The file's datasets are the
+        // `resolve_group_entries` needs. The file's datasets are the
         // many, and parsing every one of them again only to learn it has no
         // children was most of what this walk cost. Measured on a release build
         // over a file of 8,000 root datasets, timing `plan` alone across five
@@ -300,7 +300,7 @@ fn walk(
         // A group whose header or links cannot be read hides its subtree from
         // the walk; that leaves references below it unpatched, never mispatched.
         let header = match ObjectHeader::parse_from_source(
-            &SourceMetadata(src),
+            &SourceMetadataAdapter(src),
             AccessMode::ReadWrite,
             id.header_address().get(),
             widths,
@@ -332,11 +332,10 @@ fn walk(
         {
             continue;
         }
-        let entries = match group_v2::resolve_group_entries_from_source(
-            src,
+        let entries = match group_v2::resolve_group_entries(
+            PhysicalView::new(src),
             AccessMode::ReadWrite,
             &header,
-            widths,
             group_v1::group_leaf_node_k(superblock),
             group_v2::GroupEntryProjection::Text,
         ) {
@@ -348,7 +347,7 @@ fn walk(
             }
         };
         for entry in entries {
-            match base.resolve(entry.object_header_address) {
+            match base.to_physical(entry.object_header_address) {
                 Ok(child) => traversal.push_child(ObjectId::new(child), depth),
                 Err(error) if widths.offsets != OffsetWidth::Eight => return Err(error.into()),
                 Err(_) => complete = false,
@@ -382,9 +381,12 @@ fn scan_parsed_header<S: OriginalSource + ?Sized>(
     relocations: &BTreeMap<ObjectId, ObjectId>,
     plan: &mut Plan,
 ) -> Result<bool, Error> {
-    let base = src.addresses();
-    let resolver =
-        crate::shared_message::SourceResolver::new(src, AccessMode::ReadWrite, widths, None);
+    let base = src.address_map();
+    let resolver = crate::shared_message::SourceResolver::new(
+        PhysicalView::new(src),
+        AccessMode::ReadWrite,
+        None,
+    );
     let mut element_dt = None;
     let mut layout = None;
     for (message, body) in header.message_bodies() {
@@ -399,9 +401,8 @@ fn scan_parsed_header<S: OriginalSource + ?Sized>(
                 let resolved;
                 let body = if message.flags.is_shared() {
                     let resolver = crate::shared_message::SourceResolver::new(
-                        src,
+                        PhysicalView::new(src),
                         AccessMode::ReadWrite,
-                        widths,
                         // No shared-message table: a heap-stored datatype is not
                         // followed here, and the arm below treats an unresolved
                         // one as a datatype this walk cannot read.
@@ -475,7 +476,7 @@ fn scan_parsed_header<S: OriginalSource + ?Sized>(
     let Some(slots) = element_slots(&dt) else {
         return Ok(holds);
     };
-    let (Ok(at), Ok(want)) = (base.resolve(a), usize::try_from(size)) else {
+    let (Ok(at), Ok(want)) = (base.to_physical(a), usize::try_from(size)) else {
         return Ok(holds);
     };
     if want < slots.element_size() {
@@ -535,7 +536,7 @@ fn scan_object<S: OriginalSource + ?Sized>(
     // is reported as a group so the caller still tries to descend through it:
     // `ObjectHeader::parse_from_source` reads both, so such a group does not
     // hide the objects below it from the walk.
-    let base = src.addresses();
+    let base = src.address_map();
     let chunks = match edit::object_header::read_oh_chunks(src, addr.header_address(), base, widths)
     {
         Ok(chunks) => chunks,
@@ -559,9 +560,8 @@ fn scan_object<S: OriginalSource + ?Sized>(
     };
     // Resolve committed datatype addresses through the opened source's effective base.
     let resolver = crate::shared_message::SourceResolver::new(
-        src,
+        PhysicalView::new(src),
         AccessMode::ReadWrite,
-        widths,
         // No shared-message table; see the note on the other resolver in this
         // module.
         None,
@@ -750,7 +750,7 @@ fn scan_object<S: OriginalSource + ?Sized>(
         } => {
             // A contiguous data block sits outside the header and carries no
             // checksum, so its elements are patched with nothing else to fix.
-            let Ok(at) = base.resolve(a) else {
+            let Ok(at) = base.to_physical(a) else {
                 return Ok(out);
             };
             let Ok(want) = usize::try_from(size) else {
@@ -821,7 +821,7 @@ fn require_dense_reference_widths(
         return Ok(());
     };
     crate::attribute::visit_dense_attribute_messages_from_source(
-        &PhysicalSource::new(source).stored(),
+        &PhysicalView::new(source).stored(),
         AccessMode::ReadWrite,
         &info,
         heap,
@@ -896,7 +896,7 @@ pub(crate) fn attribute_references_are_repointable(dt: &Datatype) -> bool {
 fn collect_slots(
     slots: &datatype::EmbeddedReferenceSlots,
     raw: FileRegion<'_>,
-    base: AddressContext,
+    base: AddressMap,
     relocations: &BTreeMap<ObjectId, ObjectId>,
     out: &mut Vec<(PhysicalAddress, StoredAddress)>,
 ) -> Result<(), FormatError> {
@@ -914,7 +914,7 @@ fn collect_slots(
         let Some(&new) = relocations.get(&abs) else {
             continue;
         };
-        let Ok(value) = base.relative(new.header_address()) else {
+        let Ok(value) = base.to_stored(new.header_address()) else {
             continue;
         };
         out.push((raw.range().start().checked_add(offset.to_u64())?, value));
@@ -937,6 +937,7 @@ mod tests {
     use test_util::widths::Widths;
 
     use super::*;
+    use crate::address::ImageFormat;
     use crate::attribute::AttributeMessage;
     use crate::datatype::ReferenceType;
     use crate::edit;
@@ -1077,7 +1078,13 @@ mod tests {
             })
             .collect();
         let scanned = scan_object(
-            &OpenedSource::for_test(src, AddressContext::from_effective_base(BaseAddress::ZERO)),
+            &OpenedSource::for_test(
+                src,
+                ImageFormat::new(
+                    crate::file_writer::WIDTHS,
+                    AddressMap::from_effective_base(BaseAddress::ZERO),
+                ),
+            ),
             ObjectId::new(PhysicalAddress::new(HEADER_AT)),
             crate::file_writer::WIDTHS,
             &map,
@@ -1106,7 +1113,7 @@ mod tests {
         collect_slots(
             &slots,
             region,
-            AddressContext::from_effective_base(BaseAddress::ZERO),
+            AddressMap::from_effective_base(BaseAddress::ZERO),
             &relocations,
             &mut edits,
         )
@@ -1188,10 +1195,10 @@ mod tests {
         bytes.resize(usize::try_from(continuation_at).unwrap(), 0);
         bytes.extend_from_slice(&continuation);
         let source = BytesSource::new(bytes.as_slice());
-        let addresses = AddressContext::from_effective_base(BaseAddress::new(base));
+        let addresses = AddressMap::from_effective_base(BaseAddress::new(base));
         let mut plan = Plan::default();
         let scanned = scan_object(
-            &OpenedSource::for_test(&source, addresses),
+            &OpenedSource::for_test(&source, ImageFormat::new(widths, addresses)),
             ObjectId::new(PhysicalAddress::new(HEADER_AT)),
             widths,
             &BTreeMap::from([(
@@ -1247,8 +1254,8 @@ mod tests {
             .message(message)
             .build();
         let source = BytesSource::new(header.as_slice());
-        let addresses = AddressContext::from_effective_base(BaseAddress::ZERO);
-        let opened = OpenedSource::for_test(&source, addresses);
+        let addresses = AddressMap::from_effective_base(BaseAddress::ZERO);
+        let opened = OpenedSource::for_test(&source, ImageFormat::new(widths, addresses));
         let mut plan = Plan::default();
         let fallback = scan_object(
             &opened,
@@ -1464,8 +1471,8 @@ mod tests {
     #[test]
     fn a_committed_datatype_is_resolved_through_the_base_address() {
         for base in [
-            AddressContext::from_effective_base(BaseAddress::ZERO),
-            AddressContext::from_effective_base(BaseAddress::new(1024)),
+            AddressMap::from_effective_base(BaseAddress::ZERO),
+            AddressMap::from_effective_base(BaseAddress::new(1024)),
         ] {
             const TYPE_AT: u64 = 2048;
             let committed =
@@ -1484,7 +1491,7 @@ mod tests {
                 MessageType::DATATYPE,
                 &write::SharedReference::object_header(
                     crate::file_writer::OFFSET_WIDTH,
-                    base.relative(PhysicalAddress::new(TYPE_AT)).unwrap(),
+                    base.to_stored(PhysicalAddress::new(TYPE_AT)).unwrap(),
                 )
                 .unwrap()
                 .to_bytes()
@@ -1510,7 +1517,10 @@ mod tests {
                 ObjectId::new(PhysicalAddress::new(900 + base.effective_base().get())),
             )]);
             let scanned = scan_object(
-                &OpenedSource::for_test(&BytesSource::new(bytes.as_slice()), base),
+                &OpenedSource::for_test(
+                    &BytesSource::new(bytes.as_slice()),
+                    ImageFormat::new(crate::file_writer::WIDTHS, base),
+                ),
                 ObjectId::new(PhysicalAddress::new(HEADER_AT)),
                 crate::file_writer::WIDTHS,
                 &map,
@@ -1546,8 +1556,8 @@ mod tests {
 
         let file = crate::File::open(&path).unwrap();
         let superblock = file.superblock().clone();
-        let root = AddressContext::from_effective_base(superblock.base_address)
-            .resolve(superblock.root_group_address)
+        let root = AddressMap::from_effective_base(superblock.base_address)
+            .to_physical(superblock.root_group_address)
             .unwrap()
             .get();
         // What `refs` stores, which is `d`'s header address. The file has no
@@ -1572,21 +1582,18 @@ mod tests {
             ObjectId::new(PhysicalAddress::new(stored)),
             ObjectId::new(PhysicalAddress::new(stored + 4096)),
         )]);
+        let widths = FormatWidths {
+            offsets: superblock.offset_size,
+            lengths: superblock.length_size,
+        };
         let opened = OpenedSource::for_test(
             &source,
-            AddressContext::from_effective_base(superblock.base_address),
+            ImageFormat::new(
+                widths,
+                AddressMap::from_effective_base(superblock.base_address),
+            ),
         );
-        let reached = super::plan(
-            &opened,
-            &superblock,
-            FormatWidths {
-                offsets: superblock.offset_size,
-                lengths: superblock.length_size,
-            },
-            &moved,
-            1 << 20,
-        )
-        .unwrap();
+        let reached = super::plan(&opened, &superblock, widths, &moved, 1 << 20).unwrap();
         let mut target = Recording::new(original.clone());
         reached.apply(&mut target).unwrap();
         assert_eq!(target.writes, [(PhysicalAddress::new(address), 8)]);

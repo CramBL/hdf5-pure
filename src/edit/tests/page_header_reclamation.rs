@@ -67,7 +67,7 @@ fn header_classification_uses_stored_alignment_and_preserves_physical_extents(
     userblock::prepend(&path, &[0xA5; 512]);
 
     let mut engine = WriteEngine::open_with_locking(&path, FileLocking::Enabled).unwrap();
-    assert_eq!(engine.context.addresses().effective_base().get(), 512);
+    assert_eq!(engine.context.address_map().effective_base().get(), 512);
     let physical = stored + 512;
     let spans = engine
         .object_header_free_spans(&[range(physical, length)])
@@ -77,7 +77,7 @@ fn header_classification_uses_stored_alignment_and_preserves_physical_extents(
         RootRetirement::new(PhysicalAddress::new(physical), Vec::new())
             .into_pending_frees(spans, physical + length)
             .batch
-            .into_stored(engine.context.addresses())
+            .into_stored(engine.context.address_map())
             .unwrap()
             .entries()[0]
             .0
@@ -141,7 +141,11 @@ fn deleting_a_small_header_preserves_metadata_reuse(#[values(512, 4_096, 8_192)]
         .iter()
         .map(|extent| {
             (
-                engine.addresses().resolve(extent.start()).unwrap().get(),
+                engine
+                    .address_map()
+                    .to_physical(extent.start())
+                    .unwrap()
+                    .get(),
                 extent.len().get(),
             )
         })

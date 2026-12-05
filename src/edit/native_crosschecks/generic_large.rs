@@ -55,12 +55,12 @@ fn native_generic_large_reclamation_keeps_partial_tails_unavailable() {
     let tail_end = range.end();
     assert!(tail_start < tail_end);
     let tail = Extent::new(
-        engine.addresses().relative(tail_start).unwrap(),
+        engine.address_map().to_stored(tail_start).unwrap(),
         ByteLength::new(tail_end.checked_distance_from(tail_start).unwrap()),
     )
     .unwrap();
     let padding = Extent::new(
-        engine.addresses().relative(tail_end).unwrap(),
+        engine.address_map().to_stored(tail_end).unwrap(),
         ByteLength::new(page - tail_end.get() % page),
     )
     .unwrap();
@@ -88,8 +88,12 @@ impl WriteEngine {
             assert_eq!(
                 test_util::range::covered_len(
                     &owned.unclassified_space,
-                    &(self.addresses().resolve(extent.start()).unwrap().get()
-                        ..self.addresses().resolve(extent.end()).unwrap().get())
+                    &(self
+                        .address_map()
+                        .to_physical(extent.start())
+                        .unwrap()
+                        .get()
+                        ..self.address_map().to_physical(extent.end()).unwrap().get())
                 ),
                 extent.len().get()
             );

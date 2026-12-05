@@ -19,7 +19,7 @@ use core::hash::Hasher;
 
 use hdf5_pure_core::PhysicalAddress;
 
-use crate::address::AddressContext;
+use crate::address::AddressMap;
 use crate::address::StoredAddress;
 use crate::error::FormatError;
 
@@ -356,10 +356,10 @@ impl ObjectId {
     /// Returns [`FormatError::OffsetOverflow`] if `header` and the effective base of `addresses`
     /// sum past [`u64::MAX`].
     pub(crate) fn resolve(
-        addresses: AddressContext,
+        addresses: AddressMap,
         header: StoredAddress,
     ) -> Result<Self, FormatError> {
-        addresses.resolve(header).map(Self)
+        addresses.to_physical(header).map(Self)
     }
 
     pub(crate) const fn header_address(self) -> PhysicalAddress {

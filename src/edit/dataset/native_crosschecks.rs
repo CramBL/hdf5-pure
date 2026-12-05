@@ -8,7 +8,7 @@ use rstest::rstest;
 use test_util_hdf5::numeric::ByteOrder;
 use test_util_hdf5::{attr, dataset, file};
 
-use crate::address::AddressContext;
+use crate::address::{AddressMap, ImageFormat};
 use crate::data_layout::{ChunkIndexLayout, DataLayout};
 use crate::dataset_request::PreparedFill;
 use crate::dataspace::Dataspace;
@@ -25,7 +25,7 @@ use crate::object_graph::ObjectId;
 use crate::object_path::LinkNameBuf;
 use crate::reader::OpenedSource;
 use crate::shared_message::DatatypeLocation;
-use crate::source::{BytesSource, PhysicalSource};
+use crate::source::{BytesSource, PhysicalView, SourceReader};
 use crate::superblock;
 use crate::type_builders;
 use crate::width::{FormatWidths, LengthWidth, OffsetWidth};
@@ -119,13 +119,13 @@ fn append_native_dataset(widths: FormatWidths, index_case: IndexCase, filtered: 
     let path = directory.path().join("append.h5");
     create_native_dataset(&path, widths, 512, index_case, filtered);
     let mut bytes = std::fs::read(&path).unwrap();
-    let located = superblock::read(&BytesSource::new(bytes.as_slice())).unwrap();
+    let located = superblock::read(bytes.as_slice()).unwrap();
     assert_eq!(located.widths, widths);
-    let addresses = AddressContext::from_effective_base(located.superblock.base_address);
+    let addresses = AddressMap::from_effective_base(located.superblock.base_address);
     let root = WriteEngine::gather_oh_messages(
         &BytesSource::new(bytes.as_slice()),
         addresses
-            .resolve(located.superblock.root_group_address)
+            .to_physical(located.superblock.root_group_address)
             .unwrap(),
         addresses,
         widths,
@@ -146,7 +146,7 @@ fn append_native_dataset(widths: FormatWidths, index_case: IndexCase, filtered: 
     );
     let plan = {
         let source = BytesSource::new(bytes.as_slice());
-        let opened = OpenedSource::for_test(&source, addresses);
+        let opened = OpenedSource::for_test(&source, ImageFormat::new(widths, addresses));
         let dataset_addr = ObjectId::resolve(addresses, object_header_address).unwrap();
         let region = WriteEngine::gather_oh_messages(
             &source,
@@ -161,7 +161,7 @@ fn append_native_dataset(widths: FormatWidths, index_case: IndexCase, filtered: 
         };
         assert!(index_case.matches(index), "{index:?}");
         let chunks = crate::chunked_read::enumerate_chunks_from_source(
-            &PhysicalSource::new(&opened).stored(),
+            &PhysicalView::new(&opened).stored(),
             &layout,
             &dataspace,
             widths,
@@ -210,7 +210,7 @@ fn append_native_dataset(widths: FormatWidths, index_case: IndexCase, filtered: 
         });
     }
     let index_address = addresses
-        .relative(PhysicalAddress::new(u64::try_from(bytes.len()).unwrap()))
+        .to_stored(PhysicalAddress::new(u64::try_from(bytes.len()).unwrap()))
         .unwrap();
     let encoded = index
         .build_at(widths, &kept_chunks, raw_size, has_filters, index_address)
@@ -353,7 +353,7 @@ fn dataset_layout(region: &super::OhRegion) -> (Dataspace, DataLayout) {
 fn append_checked(
     bytes: &mut Vec<u8>,
     widths: FormatWidths,
-    addresses: AddressContext,
+    addresses: AddressMap,
     contents: &[u8],
 ) -> StoredAddress {
     let start = PhysicalAddress::new(u64::try_from(bytes.len()).unwrap());
@@ -364,7 +364,7 @@ fn append_checked(
     )
     .unwrap();
     bytes.extend_from_slice(contents);
-    addresses.relative(start).unwrap()
+    addresses.to_stored(start).unwrap()
 }
 
 #[rstest]
@@ -386,13 +386,13 @@ fn finite_append_rejects_growth_beyond_native_maximum(
     let widths = FormatWidths { offsets, lengths };
     create_native_dataset(&path, widths, 512, IndexCase::Single, false);
     let bytes = std::fs::read(&path).unwrap();
-    let located = superblock::read(&BytesSource::new(bytes.as_slice())).unwrap();
-    let addresses = AddressContext::from_effective_base(located.superblock.base_address);
+    let located = superblock::read(bytes.as_slice()).unwrap();
+    let addresses = AddressMap::from_effective_base(located.superblock.base_address);
     let source = BytesSource::new(bytes.as_slice());
     let root = WriteEngine::gather_oh_messages(
         &source,
         addresses
-            .resolve(located.superblock.root_group_address)
+            .to_physical(located.superblock.root_group_address)
             .unwrap(),
         addresses,
         widths,
@@ -407,7 +407,7 @@ fn finite_append_rejects_growth_beyond_native_maximum(
     let mut builder = AppendBuilder::new();
     builder.append(&[4_u32, 5]);
     let error = WriteEngine::prepare_append(
-        &OpenedSource::for_test(&source, addresses),
+        &OpenedSource::for_test(&source, ImageFormat::new(widths, addresses)),
         ObjectId::resolve(addresses, object_header_address).unwrap(),
         &builder,
         widths,
@@ -452,13 +452,13 @@ fn staged_variable_length_storage_is_native_readable_at_independent_widths(
         &path, offsets, lengths, 512,
     ));
     let mut bytes = std::fs::read(&path).unwrap();
-    let located = superblock::read(&BytesSource::new(bytes.as_slice())).unwrap();
+    let located = superblock::read(bytes.as_slice()).unwrap();
     let widths = located.widths;
-    let addresses = AddressContext::from_effective_base(located.superblock.base_address);
+    let addresses = AddressMap::from_effective_base(located.superblock.base_address);
     let mut root = WriteEngine::gather_oh_messages(
         &BytesSource::new(bytes.as_slice()),
         addresses
-            .resolve(located.superblock.root_group_address)
+            .to_physical(located.superblock.root_group_address)
             .unwrap(),
         addresses,
         widths,
@@ -612,7 +612,7 @@ fn finite_staged_commits_preserve_native_values(
     );
     edited.close().unwrap();
     assert!(index.matches(stored_index(&path)));
-    let located = superblock::read(&BytesSource::new(std::fs::read(&path).unwrap())).unwrap();
+    let located = superblock::read(std::fs::read(&path).unwrap().as_slice()).unwrap();
     assert_eq!(located.widths, widths);
     {
         let native = file::libhdf5_open(&path);
@@ -629,12 +629,12 @@ fn finite_staged_commits_preserve_native_values(
 fn stored_index(path: &Path) -> ChunkIndexLayout {
     let bytes = std::fs::read(path).unwrap();
     let source = BytesSource::new(bytes.as_slice());
-    let located = superblock::read(&source).unwrap();
-    let addresses = AddressContext::from_effective_base(located.superblock.base_address);
+    let located = superblock::read(&SourceReader::new(&source)).unwrap();
+    let addresses = AddressMap::from_effective_base(located.superblock.base_address);
     let root = WriteEngine::gather_oh_messages(
         &source,
         addresses
-            .resolve(located.superblock.root_group_address)
+            .to_physical(located.superblock.root_group_address)
             .unwrap(),
         addresses,
         located.widths,
@@ -648,7 +648,7 @@ fn stored_index(path: &Path) -> ChunkIndexLayout {
     };
     let region = WriteEngine::gather_oh_messages(
         &source,
-        addresses.resolve(object_header_address).unwrap(),
+        addresses.to_physical(object_header_address).unwrap(),
         addresses,
         located.widths,
     )

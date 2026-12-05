@@ -14,13 +14,10 @@ use hdf5_pure_format::__private::MetadataSource;
 use crate::address::BaseAddressExt;
 #[cfg(any(test, doc))]
 use crate::address::StoredAddressExt;
-use crate::address::{BaseAddress, StoredAddress};
-use crate::convert;
+use crate::address::{AddressMap, BaseAddress, StoredAddress};
 use crate::convert::Narrow;
 use crate::error::FormatError;
-
-#[cfg(doc)]
-use super::StoredSource;
+use crate::read_at::{self, RangeReader, ReadAt, ResidentReadAt};
 
 /// Default maximum size of one entry admitted to a streaming metadata cache.
 pub const DEFAULT_METADATA_CACHE_MAX_ENTRY_BYTES: usize = 64 * 1024;
@@ -483,29 +480,6 @@ pub(crate) struct BaseOffsetSource<'a, S: Source + ?Sized> {
     pub(crate) base: BaseAddress,
 }
 
-/// Borrows the bytes after `base` so stored addresses index the slice directly.
-///
-/// # Errors
-///
-/// Returns [`FormatError::UnexpectedSourceEof`] if `base` exceeds the length of `bytes`.
-fn frame(bytes: &[u8], base: BaseAddress) -> Result<&[u8], FormatError> {
-    if base.is_zero() {
-        return Ok(bytes);
-    }
-    if base.get() > bytes.len().to_u64() {
-        return Err(FormatError::UnexpectedSourceEof {
-            expected: base.get(),
-            available: bytes.len().to_u64(),
-        });
-    }
-    bytes
-        .get(base.get().to_usize()?..)
-        .ok_or(FormatError::UnexpectedSourceEof {
-            expected: base.get(),
-            available: bytes.len().to_u64(),
-        })
-}
-
 #[cfg(test)]
 impl<S: Source + ?Sized> Source for BaseOffsetSource<'_, S> {
     fn len(&self) -> u64 {
@@ -547,13 +521,71 @@ impl<S: Source + ?Sized> Source for BaseOffsetSource<'_, S> {
     }
 }
 
+/// Adapts a borrowed [`Source`] to [`ReadAt`] and [`ResidentReadAt`].
+///
+/// Each method forwards to the matching [`Source`] method without exposing resident bytes.
+pub(crate) struct SourceReader<'a, S: Source + ?Sized> {
+    inner: &'a S,
+}
+
+impl<'a, S: Source + ?Sized> SourceReader<'a, S> {
+    /// Wraps a borrowed [`Source`] as a [`ReadAt`] reader.
+    pub(crate) const fn new(inner: &'a S) -> Self {
+        Self { inner }
+    }
+}
+
+impl<S: Source + ?Sized> ReadAt for SourceReader<'_, S> {
+    fn len(&self) -> u64 {
+        self.inner.len()
+    }
+
+    fn read_into(&self, address: PhysicalAddress, buf: &mut [u8]) -> Result<(), FormatError> {
+        self.inner.read_at(address.get(), buf)
+    }
+
+    fn read_bytes(&self, address: PhysicalAddress, len: usize) -> Result<Vec<u8>, FormatError> {
+        self.inner.read_exact_at(address.get(), len)
+    }
+
+    fn read_metadata_bytes(
+        &self,
+        address: PhysicalAddress,
+        len: usize,
+    ) -> Result<Vec<u8>, FormatError> {
+        self.inner.read_metadata_at(address.get(), len)
+    }
+
+    fn metadata_origin(&self) -> Result<PhysicalAddress, FormatError> {
+        self.inner.metadata_origin().map(PhysicalAddress::new)
+    }
+
+    fn read_metadata(
+        &self,
+        address: PhysicalAddress,
+        len: usize,
+    ) -> Result<MetadataBytes<'_>, FormatError> {
+        self.inner.read_metadata(address.get(), len)
+    }
+}
+
+impl<'a, S: Source + ?Sized> ResidentReadAt<'a> for SourceReader<'a, S> {}
+
+impl<S: Source + ?Sized> Clone for SourceReader<'_, S> {
+    fn clone(&self) -> Self {
+        *self
+    }
+}
+
+impl<S: Source + ?Sized> Copy for SourceReader<'_, S> {}
+
 /// Adapts a [`Source`] to the [`MetadataSource`] trait that the format crate's parsers take.
 ///
 /// Each method calls the method of the same name on the wrapped source, so the parsers read
 /// metadata through the source's metadata cache, where it has one.
-pub(crate) struct SourceMetadata<'a, S: Source + ?Sized>(pub(crate) &'a S);
+pub(crate) struct SourceMetadataAdapter<'a, S: Source + ?Sized>(pub(crate) &'a S);
 
-impl<S: Source + ?Sized> MetadataSource for SourceMetadata<'_, S> {
+impl<S: Source + ?Sized> MetadataSource for SourceMetadataAdapter<'_, S> {
     type Bytes<'a>
         = MetadataBytes<'a>
     where
@@ -573,28 +605,6 @@ impl<S: Source + ?Sized> MetadataSource for SourceMetadata<'_, S> {
 
     fn read_metadata_at(&self, offset: u64, len: usize) -> Result<Vec<u8>, FormatError> {
         self.0.read_metadata_at(offset, len)
-    }
-}
-
-/// Metadata reads with requests in the coordinate system of `R`.
-///
-/// Returned [`MetadataBytes`] retain their physical ranges. Implementations for byte slices
-/// and [`Source`] use [`FileRange`]. A [`StoredSource`] requires a checked stored-coordinate range.
-pub(crate) trait RangeReader<R = FileRange> {
-    /// Returns the bytes of `range`, borrowed from a byte slice or read from a [`Source`].
-    ///
-    /// # Errors
-    ///
-    /// Returns [`FormatError::UnexpectedSourceEof`] if the file ends inside `range`,
-    /// [`FormatError::ValueTooLargeForPlatform`] if the range length exceeds [`usize::MAX`],
-    /// [`FormatError::OffsetOverflow`] if resolving a stored start exceeds [`u64::MAX`], and
-    /// errors from reading a [`Source`].
-    fn read_range(&self, range: R) -> Result<MetadataBytes<'_>, FormatError>;
-}
-
-impl RangeReader for [u8] {
-    fn read_range(&self, range: FileRange) -> Result<MetadataBytes<'_>, FormatError> {
-        MetadataBytes::borrowed(range, bytes_in(self, range)?)
     }
 }
 
@@ -620,20 +630,8 @@ impl Source for MetadataFrame<'_> {
     fn read_metadata(&self, offset: u64, len: usize) -> Result<MetadataBytes<'_>, FormatError> {
         let physical = metadata_range(self.origin().get(), offset, len)?;
         let local = metadata_range(0, offset, len)?;
-        MetadataBytes::borrowed(physical, bytes_in(self.bytes(), local)?)
+        MetadataBytes::borrowed(physical, read_at::bytes_in(self.bytes(), local)?)
     }
-}
-
-/// Borrows a base-relative slice with its physical origin.
-///
-/// # Errors
-///
-/// Returns the errors of [`frame`] and [`MetadataFrame::new`].
-pub(crate) fn framed_metadata(
-    bytes: &[u8],
-    base: BaseAddress,
-) -> Result<MetadataFrame<'_>, FormatError> {
-    MetadataFrame::new(PhysicalAddress::new(base.get()), frame(bytes, base)?)
 }
 
 /// Interprets a legacy locator's base-relative endpoints as stored positions.
@@ -647,7 +645,7 @@ pub(crate) fn framed_metadata(
 pub(crate) fn legacy_stored_range(
     range: FileRange,
 ) -> Result<AddressRange<StoredAddress>, FormatError> {
-    AddressRange::new(BaseAddress::ZERO.relative(range.start())?, range.length())
+    AddressMap::from_effective_base(BaseAddress::ZERO).to_stored_range(range)
 }
 
 /// Borrows the owner's bytes in the coordinate frame used by a legacy locator.
@@ -680,30 +678,6 @@ fn exact_metadata(offset: u64, len: usize, actual: usize) -> Result<(), FormatEr
         )));
     }
     Ok(())
-}
-
-/// Returns the bytes of `range` in `bytes`, a buffer whose first byte is at address 0.
-///
-/// # Errors
-///
-/// Returns [`FormatError::UnexpectedSourceEof`] if `range` extends past `bytes`.
-pub(crate) fn bytes_in(bytes: &[u8], range: FileRange) -> Result<&[u8], FormatError> {
-    if range.end().get() > bytes.len().to_u64() {
-        return Err(unexpected_eof(range, bytes.len().to_u64()));
-    }
-    bytes
-        .get(convert::slice_range(range.start().get(), range.length())?)
-        .ok_or_else(|| unexpected_eof(range, bytes.len().to_u64()))
-}
-
-/// Reports a request past a source's extent with its original positions.
-///
-/// `range` and `extent` are measured from the same source origin.
-pub(crate) fn unexpected_eof(range: FileRange, extent: u64) -> FormatError {
-    FormatError::UnexpectedSourceEof {
-        expected: range.end().get(),
-        available: extent,
-    }
 }
 
 // ---------------------------------------------------------------------------
@@ -753,7 +727,7 @@ impl<T: AsRef<[u8]>> Source for BytesSource<T> {
     }
     fn read_metadata(&self, offset: u64, len: usize) -> Result<MetadataBytes<'_>, FormatError> {
         let range = metadata_range(0, offset, len)?;
-        MetadataBytes::borrowed(range, bytes_in(self.0.as_ref(), range)?)
+        MetadataBytes::borrowed(range, read_at::bytes_in(self.0.as_ref(), range)?)
     }
 }
 
@@ -1641,7 +1615,7 @@ mod tests {
         assert_eq!(source.read_exact_at(offset, len).unwrap_err(), error);
         assert_eq!(source.reads.get(), 0);
         let range = FileRange::new(PhysicalAddress::new(offset), len.to_u64()).unwrap();
-        assert_eq!(unexpected_eof(range, available), error);
+        assert_eq!(read_at::unexpected_eof(range, available), error);
         assert_eq!(
             error.to_string(),
             alloc::format!(
@@ -1667,7 +1641,7 @@ mod tests {
             expected
         );
         let error = FileRange::new(PhysicalAddress::new(offset), length.to_u64())
-            .and_then(|range| bytes_in(&bytes, range));
+            .and_then(|range| read_at::bytes_in(&bytes, range));
         assert_eq!(error.unwrap_err(), expected);
     }
 

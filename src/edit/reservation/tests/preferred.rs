@@ -10,9 +10,7 @@ use test_util::allocation;
 
 use crate::FileSpacePageSize;
 use crate::FileSpaceStrategy;
-use crate::address::{
-    AddressContext, BaseAddress, BaseAddressExt, StoredAddress, StoredAddressExt,
-};
+use crate::address::{AddressMap, BaseAddress, BaseAddressExt, StoredAddress, StoredAddressExt};
 use crate::edit::block::{BlockRequest, EncodingDependency};
 use crate::edit::reservation::ReservationChoice;
 use crate::error::{Error, FormatError};
@@ -31,7 +29,7 @@ fn preferred_reuse_checks_complete_narrow_capacity_and_retains_ownership(
     let undefined = StoredAddress::undefined(offsets).get();
     let end = undefined - 1 + beyond;
     let stored = end - base - 64;
-    let addresses = AddressContext::from_effective_base(BaseAddress::new(base));
+    let addresses = AddressMap::from_effective_base(BaseAddress::new(base));
     let request = BlockRequest::new(
         super::request(64, PageType::Raw),
         ByteLength::new(16),

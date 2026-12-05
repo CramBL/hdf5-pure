@@ -154,6 +154,6 @@ fn widths() -> FormatWidths {
     }
 }
 
-fn addresses() -> AddressContext {
-    AddressContext::from_effective_base(BaseAddress::ZERO)
+fn addresses() -> AddressMap {
+    AddressMap::from_effective_base(BaseAddress::ZERO)
 }

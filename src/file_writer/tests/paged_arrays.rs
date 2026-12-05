@@ -17,7 +17,7 @@ use crate::UserblockSize;
 use crate::chunked_read;
 use crate::edit::WriteEngine;
 use crate::repack;
-use crate::source::PhysicalSource;
+use crate::source::StoredView;
 use crate::type_builders::DatasetBuilder;
 
 #[rstest]
@@ -63,7 +63,7 @@ fn page_arrays_preserve_complete_allocations_through_reopen_and_edits(
     assert_eq!(dataset.chunk_shape().unwrap(), Some(vec![1]));
     assert_eq!(dataset.read_i32().unwrap(), array.values());
     let source = file.source();
-    let stored = PhysicalSource::for_test(&source, file.addresses()).stored();
+    let stored = StoredView::for_test(&source, file.address_map());
     let spans = chunked_read::collect_chunked_storage_spans(
         &stored,
         &dataset.data_layout().unwrap(),
@@ -132,7 +132,7 @@ fn page_arrays_preserve_complete_allocations_through_reopen_and_edits(
 
 fn assert_recovered_ownership(path: &Path, page: u64) {
     let file = File::open(path).unwrap();
-    let base = file.addresses().effective_base().get();
+    let base = file.address_map().effective_base().get();
     let report = file.persisted_free_sections().unwrap().unwrap();
     let mut unknown = Vec::new();
     for manager in report

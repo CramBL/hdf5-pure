@@ -1,7 +1,7 @@
 //! Coalesced reads of adjacent chunks, for the streaming chunked readers.
 //!
 //! A [`ChunkSpanReader`] merges the chunks that are adjacent in the file into spans, reads each
-//! span in one [`StoredRead::read_at`] call, and serves each chunk's bytes out of the span it holds.
+//! span in one [`StoredRead::read_into`] call, and serves each chunk's bytes out of the span it holds.
 //! A span is at most [`MAX_SPAN_BYTES`] long unless it is a single chunk larger than that, and the
 //! reader holds one span at a time.
 //!
@@ -131,7 +131,7 @@ impl ChunkSpanReader {
             let Some(span) = self.span_containing(required) else {
                 // Not a chunk this reader was planned over. Serve it directly
                 // and leave the held span alone.
-                self.scratch = source.read_exact_at(address, len)?;
+                self.scratch = source.read_bytes(address, len)?;
                 return Ok(&self.scratch);
             };
             // Reuse the buffer rather than replacing it, so peak stays one span
@@ -140,7 +140,7 @@ impl ChunkSpanReader {
             // bytes that belong to no span, and nothing may serve out of it.
             self.held = None;
             self.buf.resize(span.length().to_usize()?, 0);
-            source.read_at(span.start(), &mut self.buf)?;
+            source.read_into(span.start(), &mut self.buf)?;
             self.held = Some(span);
         }
 
@@ -512,27 +512,27 @@ mod tests {
         #[case] encoded_base: u64,
         #[case] effective_base: u64,
     ) {
-        use crate::address::{AddressContext, BaseAddress, BaseAddressExt, OpenedImageContext};
-        use crate::source::{PhysicalSource, ReadSeekSource};
+        use crate::address::{AddressMap, BaseAddress, BaseAddressExt, ImageBounds};
+        use crate::source::{ReadSeekSource, StoredView};
 
         let mut data = vec![0; effective_base as usize + 8];
         data[effective_base as usize..].copy_from_slice(&[9, 8, 7, 6, 5, 4, 3, 2]);
-        let context = OpenedImageContext::reconcile(
+        let context = ImageBounds::reconcile(
             BaseAddress::new(encoded_base),
             encoded_base + 8,
             effective_base,
         )
         .unwrap();
-        let addresses: AddressContext = context.addresses();
+        let addresses: AddressMap = context.address_map();
         assert_span_bytes(
             &crate::source::PhysicalBytes::for_test(&data, addresses)
                 .stored()
                 .unwrap(),
         );
         let raw = BytesSource::new(&data);
-        assert_span_bytes(&PhysicalSource::for_test(&raw, addresses).stored());
+        assert_span_bytes(&StoredView::for_test(&raw, addresses));
         let raw = ReadSeekSource::new(std::io::Cursor::new(&data)).unwrap();
-        assert_span_bytes(&PhysicalSource::for_test(&raw, addresses).stored());
+        assert_span_bytes(&StoredView::for_test(&raw, addresses));
     }
 
     #[cfg(feature = "std")]

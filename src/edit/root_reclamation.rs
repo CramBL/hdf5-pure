@@ -54,8 +54,8 @@ impl WriteEngine {
         }
         let old_root = self
             .context
-            .addresses()
-            .resolve(self.context.superblock().root_group_address)?;
+            .address_map()
+            .to_physical(self.context.superblock().root_group_address)?;
         if old_root >= new_root {
             return Ok(None);
         }
@@ -96,7 +96,7 @@ impl WriteEngine {
         };
         if !self.proved_free_of_references {
             let mut prospective = self.context.superblock().clone();
-            prospective.root_group_address = self.context.addresses().relative(new_root)?;
+            prospective.root_group_address = self.context.address_map().to_stored(new_root)?;
             if !crate::reference_patch::prove_free_of_references(
                 &self.opened_source(),
                 &prospective,
@@ -149,8 +149,12 @@ impl WriteEngine {
             storage.exclude_extent(self, target, SpaceClaim::RootCopy)?;
             storage.exclude_extent(self, source, SpaceClaim::Retirement(FreeClass::Dead))?;
         }
-        let source_addr = self.context.addresses().resolve(source.start())?.get();
-        let target_addr = self.context.addresses().resolve(target.start())?;
+        let source_addr = self
+            .context
+            .address_map()
+            .to_physical(source.start())?
+            .get();
+        let target_addr = self.context.address_map().to_physical(target.start())?;
         let bytes = self
             .image
             .read_exact_at(source_addr, source.len().to_usize()?)?;

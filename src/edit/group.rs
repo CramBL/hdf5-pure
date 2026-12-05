@@ -37,8 +37,8 @@ use crate::object_graph::ObjectId;
 use crate::object_header::HeaderMessage;
 use crate::object_header::ObjectHeader;
 use crate::object_path::LinkNameBuf;
-use crate::source::PhysicalSource;
-use crate::source::SourceMetadata;
+use crate::source::PhysicalView;
+use crate::source::SourceMetadataAdapter;
 use crate::symbol_table::SymbolTableMessage;
 use crate::width::OffsetWidth;
 use crate::width::{FormatWidths, LengthWidth};
@@ -78,9 +78,9 @@ impl WriteEngine {
     /// parsing and source-read errors as reported by the group, object-header, heap, and index
     /// readers.
     pub(super) fn reconstruct_v1_group(&self, addr: ObjectId) -> Result<GroupInfo, Error> {
-        let base = self.context.addresses();
+        let base = self.context.address_map();
         let oh = ObjectHeader::parse_from_source(
-            &SourceMetadata(&self.image()),
+            &SourceMetadataAdapter(&self.image()),
             AccessMode::ReadWrite,
             addr.header_address().get(),
             self.context.widths(),
@@ -186,7 +186,7 @@ impl WriteEngine {
         let mut region = Self::gather_oh_messages(
             &self.image(),
             addr.header_address(),
-            self.context.addresses(),
+            self.context.address_map(),
             self.context.widths(),
         )?;
         let links = group_links::inspect(&self.opened_source(), self.context.widths(), &region)?;
@@ -205,10 +205,12 @@ impl WriteEngine {
         let widths = self.context.widths();
         let k = group_v1::group_leaf_node_k(self.context.superblock());
         let source = self.opened_source();
-        let physical = PhysicalSource::new(&source);
+        let physical = PhysicalView::new(&source);
         let links = match physical.resident() {
-            Some(bytes) => group_v1::resolve_v1_group_links(bytes, symbol_table, widths, k),
-            None => group_v1::resolve_v1_group_links_from_source(physical, symbol_table, widths, k),
+            Some(bytes) => {
+                group_v1::resolve_v1_group_links_from_bytes(bytes, symbol_table, widths, k)
+            }
+            None => group_v1::resolve_v1_group_links(physical, symbol_table, k),
         }
         .map_err(group_links::storage_error)?;
         let mut region = fresh_group_region(widths)?;
@@ -370,12 +372,12 @@ impl WriteEngine {
                         .ok_or_else(|| FormatError::Internal("a dense link block is empty".into()))
                 })
                 .collect::<Result<Vec<_>, _>>()?;
-            let base = self.context.addresses();
+            let base = self.context.address_map();
             let mut reservations = self.plan_blocks(&requests)?;
             let addresses = reservations
                 .reservations()
                 .iter()
-                .map(|reservation| base.relative(reservation.range().start()))
+                .map(|reservation| base.to_stored(reservation.range().start()))
                 .collect::<Result<Vec<_>, _>>()?;
             let placement = plan.place(&addresses)?;
             let mut buffer = Vec::new();
