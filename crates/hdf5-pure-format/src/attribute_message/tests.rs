@@ -179,9 +179,13 @@ fn serialized_name_declares_its_character_set(
         datatype_location: DatatypeLocation::Inline,
     };
     let bytes = if version_three {
-        message.prepare_v3(WIDTHS).unwrap().to_bytes()
+        super::write::AttributeBody::v3(&message, WIDTHS)
+            .unwrap()
+            .to_bytes()
     } else {
-        message.prepare(WIDTHS).unwrap().to_bytes()
+        super::write::AttributeBody::new(&message, WIDTHS)
+            .unwrap()
+            .to_bytes()
     };
     let datatype = crate::datatype::serialize_datatype(&i32_datatype()).unwrap();
     let dataspace = dataspace::scalar();
@@ -497,7 +501,9 @@ fn a_version_3_message_round_trips_with_an_inline_or_committed_datatype(
         raw_data: 7i32.to_le_bytes().to_vec(),
         datatype_location,
     };
-    let bytes = attribute.prepare_v3(WIDTHS).unwrap().to_bytes();
+    let bytes = super::write::AttributeBody::v3(&attribute, WIDTHS)
+        .unwrap()
+        .to_bytes();
 
     assert_eq!(
         bytes,

@@ -1249,11 +1249,11 @@ mod tests {
     #[case::plain(MessageRecordLayout::PLAIN)]
     #[case::tracked(TRACKED)]
     fn allocated_headers_keep_compact_attribute_normalization(#[case] layout: MessageRecordLayout) {
-        let body = AttributeName::try_from("audit_counter")
+        let message = AttributeName::try_from("audit_counter")
             .unwrap()
             .build_value(&AttrValue::U32(7))
-            .unwrap()
-            .prepare(WIDTHS)
+            .unwrap();
+        let body = hdf5_pure_format::__private::write::AttributeBody::new(&message, WIDTHS)
             .unwrap()
             .to_bytes();
         let region = OhRegion::new(

@@ -76,6 +76,15 @@ impl<'a> FilterPipeline<'a> {
         })
     }
 
+    /// Borrows the checked descriptions of `pipeline` for encoding using its retained size.
+    pub fn from_pipeline(pipeline: &'a pipeline::FilterPipeline) -> Self {
+        Self {
+            version: pipeline.version,
+            filters: &pipeline.filters,
+            encoded_len: pipeline.encoded_len,
+        }
+    }
+
     /// Returns the exact message-body size, including name alignment and client data padding.
     pub fn encoded_size(&self) -> usize {
         self.encoded_len()

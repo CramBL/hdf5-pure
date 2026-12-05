@@ -4,7 +4,7 @@ use hdf5_pure_core::{
 use hdf5_pure_format::__private::read;
 use hdf5_pure_format::__private::{
     CompoundV1Member, CompoundV1Shape, DatatypeMessage, DatatypeMessageMember, DatatypeProperties,
-    DatatypeVersion, OffsetWidth,
+    DatatypeVersion, OffsetWidth, write,
 };
 use rstest::rstest;
 use test_util::datatype::containers::{self, CompoundField, MemberOffset};
@@ -564,7 +564,7 @@ fn retained_version_two_compound_encodes_padded_names_and_nested_versions() {
 fn retained_legacy_compound_encoding_preserves_the_output_suffix(#[case] bytes: Vec<u8>) {
     let (message, consumed) = DatatypeMessage::parse_prefix(&bytes).unwrap();
     assert_eq!(consumed, bytes.len());
-    let prepared = message.prepare(OffsetWidth::Eight).unwrap();
+    let prepared = write::Datatype::from_message(&message, OffsetWidth::Eight).unwrap();
     assert_eq!(prepared.encoded_size(), bytes.len());
     let suffix = [0xff, 0xfe];
     let mut output = vec![0xa5; bytes.len()];
@@ -580,7 +580,7 @@ fn retained_legacy_compound_encoding_preserves_the_output_suffix(#[case] bytes: 
 #[case::v2(containers::legacy_compound_v2())]
 fn retained_legacy_compound_encoding_leaves_short_output_unchanged(#[case] bytes: Vec<u8>) {
     let message = DatatypeMessage::parse(&bytes).unwrap();
-    let prepared = message.prepare(OffsetWidth::Eight).unwrap();
+    let prepared = write::Datatype::from_message(&message, OffsetWidth::Eight).unwrap();
     let mut output = vec![0xa5; bytes.len() - 1];
     assert_eq!(
         prepared.write_into(&mut output).unwrap_err(),
@@ -623,7 +623,7 @@ fn retained_inline_array_encoding_checks_bounds_at_selected_width(
     let source = legacy_compound::sequence_member(2, offset, SequenceMemberShape::ImplicitArray);
     let message = DatatypeMessage::parse(&source).unwrap();
     assert_eq!(
-        message.prepare(width).unwrap_err(),
+        write::Datatype::from_message(&message, width).unwrap_err(),
         FormatError::CompoundFieldOutOfBounds {
             name: c"arr".into(),
             offset: u64::from(offset),
@@ -656,7 +656,7 @@ fn retained_inline_array_encoding_checks_overlap_at_selected_width() {
     )
     .unwrap();
     assert_eq!(
-        description.prepare(OffsetWidth::Four).unwrap_err(),
+        write::Datatype::from_message(&description, OffsetWidth::Four).unwrap_err(),
         FormatError::CompoundFieldOverlap {
             first: c"arr".into(),
             second: c"next".into(),
@@ -673,7 +673,7 @@ fn retained_inline_array_encoding_rejects_footprint_overflow_at_selected_width()
     let source = legacy_compound::raw_member(u32::MAX, 0, 1, 0, [extent, 0, 0, 0], &child);
     let message = DatatypeMessage::parse(&source).unwrap();
     assert_eq!(
-        message.prepare(OffsetWidth::Eight).unwrap_err(),
+        write::Datatype::from_message(&message, OffsetWidth::Eight).unwrap_err(),
         FormatError::CompoundArraySizeOverflow { size: 16, extent },
     );
 }

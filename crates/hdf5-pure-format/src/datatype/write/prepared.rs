@@ -11,15 +11,15 @@ use super::source::{Body, Description};
 use crate::codec::Encode;
 use crate::convert::Narrow;
 use crate::datatype::header::DATATYPE_HEADER_SIZE;
+use crate::datatype::message::DatatypeMessage;
 use crate::datatype::nesting::MessageDepth;
 use crate::width::OffsetWidth;
 
 /// A datatype description checked for encoding at one file offset width.
 ///
-/// Use [`Self::new`] for a semantic [`hdf5_pure_core::Datatype`] or
-/// [`DatatypeMessage::prepare`](crate::datatype::message::DatatypeMessage::prepare) for a retained
-/// description. Preparation determines the exact encoded size before writing any bytes. Call
-/// [`Self::write_into`] for each destination slice.
+/// Use [`Self::new`] for a semantic [`hdf5_pure_core::Datatype`] or [`Self::from_message`] for a
+/// retained description. Preparation determines the exact encoded size before writing any bytes.
+/// Call [`Self::write_into`] for each destination slice.
 #[derive(Debug)]
 pub struct Datatype<'a> {
     description: Description<'a>,
@@ -69,6 +69,46 @@ impl<'a> Datatype<'a> {
         offset_width: OffsetWidth,
     ) -> Result<Self, FormatError> {
         Self::prepare(Description::Canonical(datatype), offset_width)
+    }
+
+    /// Returns a bounded encoding with the retained message versions of `message`.
+    ///
+    /// Uses `offset_width` to size variable-length descriptors at every level when checking
+    /// compound member ranges and enumeration bases, without allocating an output buffer.
+    /// Call [`Self::encoded_size`] to size a destination and [`Self::write_into`] to write the
+    /// encoding into a byte slice.
+    ///
+    /// # Errors
+    ///
+    /// Returns the same errors as [`DatatypeMessage::serialize`].
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use hdf5_pure_core::FormatError;
+    /// use hdf5_pure_format::__private::{DatatypeMessage, OffsetWidth, write};
+    ///
+    /// let bytes = [
+    ///     0x18, 1, 0, 0, 1, 0, 0, 0,
+    ///     0x10, 0, 0, 0, 1, 0, 0, 0, 0, 0, 8, 0,
+    ///     b'x', 0xff, 0, 0, 0, 0, 0, 0,
+    ///     7,
+    /// ];
+    /// let message = DatatypeMessage::parse(&bytes)?;
+    /// let encoding = write::Datatype::from_message(&message, OffsetWidth::Eight)?;
+    /// let mut output = [0xff; 30];
+    ///
+    /// assert_eq!(encoding.encoded_size(), bytes.len());
+    /// assert_eq!(encoding.write_into(&mut output)?, bytes.len());
+    /// assert_eq!(output[..bytes.len()], bytes);
+    /// assert_eq!(output[bytes.len()], 0xff);
+    /// # Ok::<(), FormatError>(())
+    /// ```
+    pub fn from_message(
+        message: &'a DatatypeMessage,
+        offset_width: OffsetWidth,
+    ) -> Result<Self, FormatError> {
+        Self::prepare(Description::Preserved(message), offset_width)
     }
 
     /// Records the byte length and the element sizes needed when writing the description.

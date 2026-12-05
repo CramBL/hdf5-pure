@@ -442,7 +442,10 @@ fn writer_uses_the_shortest_aligned_name_field_when_reencoding_version_one() {
     bytes.extend_from_slice(&[0; 8]);
 
     let pipeline = FilterPipeline::decode_frame(&bytes, ()).unwrap();
-    assert_eq!(pipeline.prepare().encoded_size(), expected.len());
+    assert_eq!(
+        write::FilterPipeline::from_pipeline(&pipeline).encoded_size(),
+        expected.len()
+    );
     assert_eq!(pipeline.to_bytes(), expected);
 }
 
@@ -619,7 +622,7 @@ fn record_writer_preserves_the_destination_when_the_pipeline_body_exceeds_its_li
             MessageRecordLayout::PLAIN,
             MessageFlags::NONE,
             0,
-            pipeline.prepare(),
+            write::FilterPipeline::from_pipeline(&pipeline),
         )
         .and_then(|record| record.append_to(&mut destination))
         .unwrap_err(),

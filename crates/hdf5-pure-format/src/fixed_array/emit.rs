@@ -5,6 +5,7 @@ use crate::checksum::JenkinsLookup3;
 use crate::chunk_record::ChunkElement;
 use crate::chunk_record::ChunkElementEncoding;
 use crate::chunk_record::ChunkRecord;
+use crate::chunk_record::write;
 use crate::codec::Encode;
 use crate::convert::Narrow;
 use crate::error::FormatError;
@@ -48,8 +49,7 @@ pub(super) fn emit_records<E: From<FormatError>>(
     for records in records.chunks(maximum) {
         let length = records.len() * stride;
         for (bytes, &record) in scratch[..length].chunks_exact_mut(stride).zip(records) {
-            encoding
-                .prepare(ChunkElement::from_record(record))?
+            write::ChunkElement::new(encoding, ChunkElement::from_record(record))?
                 .encode_into(bytes)
                 .map_err(FormatError::from)?;
         }

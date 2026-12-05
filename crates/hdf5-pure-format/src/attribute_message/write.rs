@@ -13,7 +13,8 @@ use crate::convert::Narrow;
 use crate::dataspace;
 use crate::datatype::{self, CharacterSet};
 use crate::error::FormatError;
-use crate::shared_message;
+use crate::shared_message::{self, DatatypeLocation};
+use crate::width::{FormatWidths, OffsetWidth};
 
 /// An Attribute message borrowed for encoding at the selected file widths.
 ///
@@ -40,8 +41,150 @@ pub struct AttributeBody<'a> {
 }
 
 impl<'a> AttributeBody<'a> {
+    /// Borrows `message` for version 2 encoding with an ASCII name or version 3 with a non-ASCII
+    /// name.
+    ///
+    /// Uses `widths.offsets` for a committed datatype address or for sizing variable-length
+    /// descriptors in an inline datatype. Uses `widths.lengths` for the inline dataspace.
+    /// The caller supplies [`AttributeMessage::raw_data`] in the file's stored representation.
+    /// The writer copies those bytes verbatim.
+    ///
+    /// # Errors
+    ///
+    /// Returns the errors of [`datatype::write::Datatype::new`] for an inline datatype, or
+    /// [`FormatError::AddressTooLarge`] or [`FormatError::DefinedAddressIsUndefined`] for a
+    /// committed datatype address that exceeds the range of the offset width or equals its
+    /// undefined marker.
+    /// Propagates errors from [`dataspace::write::Dataspace::new`] after checking the datatype.
+    ///
+    /// Returns [`FormatError::InvalidAttributeName`] if the name contains a null byte.
+    /// Returns [`FormatError::AttributeFieldTooLong`] if the name with its NUL terminator, the
+    /// datatype field, or the dataspace field exceeds [`u16::MAX`] bytes, checking in that order.
+    /// Returns [`FormatError::OffsetOverflow`] if the complete body exceeds [`isize::MAX`] bytes.
+    ///
+    /// Then checks the values. Propagates the errors of [`stored_element_size`] and of
+    /// [`dataspace::Dataspace::byte_length`], and returns [`FormatError::ValueTooLargeForPlatform`]
+    /// if the expected length of the values exceeds [`usize::MAX`]. Returns
+    /// [`FormatError::DataSizeMismatch`] if [`AttributeMessage::raw_data`] does not hold one
+    /// stored element per dataspace element.
+    ///
+    /// # Examples
+    ///
+    /// Encodes an attribute whose variable-length values use two-byte heap addresses.
+    ///
+    /// ```
+    /// use hdf5_pure_format::{
+    ///     __private as format, Datatype, FormatError, LengthWidth, OffsetWidth, VariableLengthType,
+    /// };
+    /// use format::DecodePrefix;
+    ///
+    /// let widths = format::FormatWidths {
+    ///     offsets: OffsetWidth::Two,
+    ///     lengths: LengthWidth::Four,
+    /// };
+    /// let message = format::AttributeMessage {
+    ///     name: "empty".into(),
+    ///     datatype: Datatype::VariableLength(VariableLengthType::sequence(Datatype::Opaque {
+    ///         size: 1,
+    ///         tag: vec![],
+    ///     })),
+    ///     dataspace: format::Dataspace::scalar(),
+    ///     raw_data: vec![0; 10],
+    ///     datatype_location: format::DatatypeLocation::Inline,
+    /// };
+    /// let body = format::write::AttributeBody::new(&message, widths)?.to_bytes();
+    /// let parsed = format::read::Attribute::decode_prefix(
+    ///     &body,
+    ///     format::AttributeContext::without_resolver(widths),
+    /// )?
+    /// .into_value()
+    /// .into_message();
+    /// assert_eq!(parsed, message);
+    /// assert_eq!(parsed.raw_data.len(), 10);
+    /// # Ok::<(), FormatError>(())
+    /// ```
+    ///
+    /// [`stored_element_size`]: crate::__private::stored_element_size
+    pub fn new(message: &'a AttributeMessage, widths: FormatWidths) -> Result<Self, FormatError> {
+        Self::build_body(
+            message,
+            Self::build_datatype(message, widths.offsets)?,
+            widths,
+            Version::for_name(&message.name),
+        )
+    }
+
+    /// Borrows `message` for version 3 encoding with an ASCII or UTF-8 name declaration.
+    ///
+    /// Uses the same widths and fields as [`Self::new`], with a character-set byte for
+    /// either kind of name.
+    ///
+    /// # Errors
+    ///
+    /// Returns the errors of [`Self::new`] in the same order.
+    pub fn v3(message: &'a AttributeMessage, widths: FormatWidths) -> Result<Self, FormatError> {
+        Self::build_body(
+            message,
+            Self::build_datatype(message, widths.offsets)?,
+            widths,
+            Version::Three,
+        )
+    }
+
+    /// Borrows `message` for version 1 encoding with an ASCII name and an inline datatype.
+    ///
+    /// Pads the name, datatype, and dataspace fields with zeros to multiples of 8 bytes, and uses
+    /// the same widths as [`Self::new`].
+    ///
+    /// # Errors
+    ///
+    /// Returns [`FormatError::AttributeVersionTooOld`] if the name is not ASCII or the datatype is
+    /// committed, since version 1 stores neither a character set nor a shared datatype. Checks the
+    /// name first, and returns the errors of [`Self::new`] after both checks.
+    pub fn v1(message: &'a AttributeMessage, widths: FormatWidths) -> Result<Self, FormatError> {
+        if !message.name.is_ascii() {
+            return Err(message.version_too_old(Version::One, Version::Three));
+        }
+        if message.datatype_location.is_committed() {
+            return Err(message.version_too_old(Version::One, Version::Two));
+        }
+        Self::build_body(
+            message,
+            Self::build_datatype(message, widths.offsets)?,
+            widths,
+            Version::One,
+        )
+    }
+
+    fn build_datatype(
+        message: &'a AttributeMessage,
+        offset_width: OffsetWidth,
+    ) -> Result<PreparedField<datatype::write::Datatype<'a>>, FormatError> {
+        Ok(match message.datatype_location {
+            DatatypeLocation::Inline => PreparedField::Inline(datatype::write::Datatype::new(
+                &message.datatype,
+                offset_width,
+            )?),
+            DatatypeLocation::Committed(address) => PreparedField::Shared(
+                shared_message::write::SharedReference::object_header(offset_width, address)?,
+            ),
+        })
+    }
+
+    fn build_body(
+        message: &'a AttributeMessage,
+        datatype: PreparedField<datatype::write::Datatype<'a>>,
+        widths: FormatWidths,
+        version: Version,
+    ) -> Result<Self, FormatError> {
+        let dataspace = dataspace::write::Dataspace::new(&message.dataspace, widths.lengths)?;
+        let body = Self::from_fields(message, version, datatype, PreparedField::Inline(dataspace))?;
+        message.require_value_extent(widths.offsets)?;
+        Ok(body)
+    }
+
     /// Checks the fields of `message` for `version` and computes the body length.
-    pub(super) fn new(
+    fn from_fields(
         message: &'a AttributeMessage,
         version: Version,
         datatype: PreparedField<datatype::write::Datatype<'a>>,
@@ -109,7 +252,7 @@ impl<'a> AttributeBody<'a> {
         if version == Version::One {
             return Err(message.version_too_old(version, Version::Two));
         }
-        Self::new(message, version, datatype, PreparedField::Shared(reference))
+        Self::from_fields(message, version, datatype, PreparedField::Shared(reference))
     }
 
     /// Returns the exact length of the complete body in bytes.
@@ -164,12 +307,12 @@ impl<'a> AttributeBody<'a> {
     ///     raw_data: vec![7],
     ///     datatype_location: format::DatatypeLocation::Inline,
     /// };
-    /// let prepared = message.prepare(format::FormatWidths {
+    /// let encoded = format::write::AttributeBody::new(&message, format::FormatWidths {
     ///     offsets: OffsetWidth::Two,
     ///     lengths: LengthWidth::Four,
     /// })?;
     /// let mut output = [0xff; 26];
-    /// assert_eq!(prepared.write_into(&mut output)?, prepared.encoded_size());
+    /// assert_eq!(encoded.write_into(&mut output)?, encoded.encoded_size());
     /// assert_eq!(output, [
     ///     3, 0, 3, 0, 8, 0, 4, 0, 1,
     ///     0xc3, 0xa9, 0,

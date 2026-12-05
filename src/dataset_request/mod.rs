@@ -4,6 +4,9 @@
 use alloc::vec::Vec;
 use core::num::NonZeroUsize;
 
+#[cfg(feature = "std")]
+use hdf5_pure_format::__private::write;
+
 use crate::FillTime;
 use crate::attribute_request::PreparedAttributes;
 use crate::chunked_write::{ChunkOptions, StorageAllocation};
@@ -408,11 +411,11 @@ impl ValueOverwrite {
     /// # Errors
     ///
     /// Returns reference-width errors from [`crate::file_writer::require_reference_width`],
-    /// dataspace errors from [`Dataspace::prepare`], or conversion errors from
-    /// [`PreparedBytes::prepare_widths`].
+    /// dataspace errors from [`write::Dataspace::new`], or conversion
+    /// errors from [`PreparedBytes::prepare_widths`].
     pub(crate) fn into_widths(mut self, widths: FormatWidths) -> Result<Self, FormatError> {
         crate::file_writer::require_reference_width(widths, &self.dt)?;
-        self.ds.prepare(widths.lengths)?;
+        write::Dataspace::new(&self.ds, widths.lengths)?;
         self.bytes.prepare_widths(widths, &self.dt)?;
         Ok(self)
     }

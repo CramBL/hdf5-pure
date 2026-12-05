@@ -272,9 +272,9 @@ fn inline_opaque_attributes_propagate_encoding_errors(#[case] version_three: boo
         lengths: format::LengthWidth::Eight,
     };
     let error = if version_three {
-        attribute.prepare_v3(widths)
+        format::write::AttributeBody::v3(&attribute, widths)
     } else {
-        attribute.prepare(widths)
+        format::write::AttributeBody::new(&attribute, widths)
     }
     .unwrap_err();
     assert_eq!(error, FormatError::OpaqueTagTooLong { length: 248 });

@@ -240,9 +240,9 @@ fn nested_datatype_retains_attribute_field_length_checks(#[case] count: usize) {
 
 fn serialize(attribute: &format::AttributeMessage, version: u8) -> Result<Vec<u8>, FormatError> {
     if version == 3 {
-        attribute.prepare_v3(WIDTHS)
+        format::write::AttributeBody::v3(attribute, WIDTHS)
     } else {
-        attribute.prepare(WIDTHS)
+        format::write::AttributeBody::new(attribute, WIDTHS)
     }
     .map(|prepared| prepared.to_bytes())
 }

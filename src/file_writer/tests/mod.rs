@@ -264,13 +264,11 @@ fn attribute_names_retain_encoding_across_staging_forms(
             .find(|message| message.name == name)
             .unwrap();
         let encoded = if dense {
-            message
-                .prepare_v3(crate::file_writer::WIDTHS)
+            write::AttributeBody::v3(message, crate::file_writer::WIDTHS)
                 .unwrap()
                 .to_bytes()
         } else {
-            message
-                .prepare(crate::file_writer::WIDTHS)
+            write::AttributeBody::new(message, crate::file_writer::WIDTHS)
                 .unwrap()
                 .to_bytes()
         };
@@ -1550,8 +1548,7 @@ fn dense_attr_of_size(name: &str, size: usize) -> AttributeMessage {
     // An empty fixed string includes padding, so measure overhead with a one-byte value.
     let probe =
         type_builders::build_attr_message(name, &AttrValue::AsciiString("y".to_string())).unwrap();
-    let overhead = probe
-        .prepare_v3(crate::file_writer::WIDTHS)
+    let overhead = write::AttributeBody::v3(&probe, crate::file_writer::WIDTHS)
         .unwrap()
         .encoded_size()
         - 1;
@@ -1561,7 +1558,7 @@ fn dense_attr_of_size(name: &str, size: usize) -> AttributeMessage {
     )
     .unwrap();
     assert_eq!(
-        attr.prepare_v3(crate::file_writer::WIDTHS)
+        write::AttributeBody::v3(&attr, crate::file_writer::WIDTHS)
             .unwrap()
             .encoded_size(),
         size
@@ -1577,7 +1574,7 @@ fn dense_attribute_preparation_accepts_managed_and_huge_messages() {
     let total: usize = many
         .iter()
         .map(|a| {
-            a.prepare_v3(crate::file_writer::WIDTHS)
+            write::AttributeBody::v3(a, crate::file_writer::WIDTHS)
                 .unwrap()
                 .encoded_size()
         })
@@ -2046,8 +2043,7 @@ fn attributes_survive_a_heap_with_nested_indirect_blocks() {
 fn largest_fitting_i64_attr_elements() -> usize {
     let one =
         type_builders::build_attr_message("boundary", &AttrValue::I64Array(vec![0i64; 1])).unwrap();
-    let overhead = one
-        .prepare(crate::file_writer::WIDTHS)
+    let overhead = write::AttributeBody::new(&one, crate::file_writer::WIDTHS)
         .unwrap()
         .encoded_size()
         - 8;
@@ -2061,8 +2057,7 @@ fn compact_attr_at_the_message_size_limit_is_written() {
         type_builders::build_attr_message("boundary", &AttrValue::I64Array(vec![7i64; n])).unwrap();
     // Pin the probe to the boundary itself: one more element must not fit,
     // or this test would still pass while exercising a tiny attribute.
-    let size = attr
-        .prepare(crate::file_writer::WIDTHS)
+    let size = write::AttributeBody::new(&attr, crate::file_writer::WIDTHS)
         .unwrap()
         .encoded_size();
     assert!(size <= OBJECT_HEADER_MESSAGE_MAX);
@@ -2089,8 +2084,7 @@ fn an_attr_past_the_message_size_limit_moves_to_dense_storage() {
         type_builders::build_attr_message("boundary", &AttrValue::I64Array(vec![0i64; n])).unwrap(),
     ];
     assert!(
-        attrs[0]
-            .prepare(crate::file_writer::WIDTHS)
+        write::AttributeBody::new(&attrs[0], crate::file_writer::WIDTHS)
             .unwrap()
             .encoded_size()
             > OBJECT_HEADER_MESSAGE_MAX

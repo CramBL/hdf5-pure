@@ -128,7 +128,7 @@ impl EncodedDenseAttrs {
                 }
                 None => position,
             };
-            let encoding = attribute.prepare_v3(widths)?;
+            let encoding = crate::attribute_message::write::AttributeBody::v3(attribute, widths)?;
             attributes.push(EncodedDenseAttribute {
                 bytes: encoding.to_bytes(),
                 fields: encoding.fields(),

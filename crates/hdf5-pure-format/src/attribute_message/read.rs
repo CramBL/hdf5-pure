@@ -43,7 +43,7 @@ use crate::error::FormatError;
 ///     raw_data: vec![7, 9],
 ///     datatype_location: format::DatatypeLocation::Inline,
 /// };
-/// let mut input = message.prepare(widths)?.to_bytes();
+/// let mut input = format::write::AttributeBody::new(&message, widths)?.to_bytes();
 /// let end = input.len();
 /// input.push(0xa5);
 ///

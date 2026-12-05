@@ -2660,7 +2660,9 @@ fn prepared_attribute_body_allocates_only_for_owned_output(
     .build();
 
     let (owned, measured) = allocation::measure(&format!("{region}_owned"), || {
-        message.prepare(widths).unwrap().to_bytes()
+        hdf5_pure_format::__private::write::AttributeBody::new(&message, widths)
+            .unwrap()
+            .to_bytes()
     });
     assert_eq!(measured.blocks, 1, "{measured}");
     assert_eq!(
@@ -2673,8 +2675,7 @@ fn prepared_attribute_body_allocates_only_for_owned_output(
 
     let mut output = vec![0xa5; expected.len()];
     let (written, measured) = allocation::measure(&format!("{region}_bounded"), || {
-        message
-            .prepare(widths)
+        hdf5_pure_format::__private::write::AttributeBody::new(&message, widths)
             .unwrap()
             .write_into(&mut output)
             .unwrap()
@@ -2939,7 +2940,9 @@ fn prepared_dataspace_uses_only_the_destination_allocation() {
             .build();
 
     let (owned, measured) = allocation::measure("dataspace_owned", || {
-        dataspace.prepare(LengthWidth::Eight).unwrap().to_bytes()
+        hdf5_pure_format::__private::write::Dataspace::new(&dataspace, LengthWidth::Eight)
+            .unwrap()
+            .to_bytes()
     });
     assert_eq!(measured.blocks, 1, "{measured}");
     assert_eq!(
@@ -2952,8 +2955,7 @@ fn prepared_dataspace_uses_only_the_destination_allocation() {
 
     let mut output = vec![0xa5; expected.len()];
     let (written, measured) = allocation::measure("dataspace_bounded", || {
-        dataspace
-            .prepare(LengthWidth::Eight)
+        hdf5_pure_format::__private::write::Dataspace::new(&dataspace, LengthWidth::Eight)
             .unwrap()
             .write_into(&mut output)
             .unwrap()

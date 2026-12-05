@@ -12,7 +12,7 @@ use crate::width::LengthWidth;
 
 /// A version 2 dataspace body ready to write at the selected length width.
 ///
-/// [`shape::Dataspace::prepare`] checks that each current and maximum dimension fits the selected
+/// [`Self::new`] checks that each current and maximum dimension fits the selected
 /// width. The writer can write the same body to multiple destinations.
 #[derive(Debug)]
 pub struct Dataspace<'a> {
@@ -21,7 +21,18 @@ pub struct Dataspace<'a> {
 }
 
 impl<'a> Dataspace<'a> {
-    pub(super) fn new(
+    /// Borrows `dataspace` for version 2 encoding at the file's length width.
+    ///
+    /// Checks the fields without allocating or writing bytes.
+    ///
+    /// An unlimited maximum requires eight-byte lengths. At two- and four-byte lengths,
+    /// [`shape::stored_max_extent`] converts an unlimited maximum to the largest fixed maximum.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`FormatError::LengthTooLarge`] for the first dimension or maximum that
+    /// exceeds `length_width`. Checks current dimensions first, then maximum dimensions.
+    pub fn new(
         dataspace: &'a shape::Dataspace,
         length_width: LengthWidth,
     ) -> Result<Self, FormatError> {
@@ -54,11 +65,11 @@ impl<'a> Dataspace<'a> {
     /// use hdf5_pure_format::{__private as format, FormatError, LengthWidth, MaxExtent};
     ///
     /// let dataspace = format::Dataspace::simple(vec![258], Some(vec![MaxExtent::Fixed(513)]))?;
-    /// let prepared = dataspace.prepare(LengthWidth::Two)?;
+    /// let encoded = format::write::Dataspace::new(&dataspace, LengthWidth::Two)?;
     /// let mut output = [0xff; 9];
-    /// let written = prepared.write_into(&mut output)?;
+    /// let written = encoded.write_into(&mut output)?;
     ///
-    /// assert_eq!(written, prepared.encoded_size());
+    /// assert_eq!(written, encoded.encoded_size());
     /// assert_eq!(output, [2, 1, 1, 1, 2, 1, 1, 2, 0xff]);
     /// # Ok::<(), FormatError>(())
     /// ```

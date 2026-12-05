@@ -654,7 +654,7 @@ struct PreparedAttributeValue {
 /// Returns attribute-name and value-encoding errors, collection-size errors from
 /// [`crate::file_writer::validate_collections`], width-conversion errors from
 /// [`crate::file_writer::prepare_attribute_widths`], or errors from
-/// [`AttributeMessage::prepare`].
+/// [`write::AttributeBody::new`].
 fn prepare_attribute_value(
     widths: FormatWidths,
     name: &str,
@@ -1217,9 +1217,9 @@ impl MeasuredAttribute {
     ///
     /// # Errors
     ///
-    /// Returns the errors of [`AttributeMessage::prepare`].
+    /// Returns the errors of [`write::AttributeBody::new`].
     fn new(widths: FormatWidths, message: AttributeMessage) -> Result<Self, FormatError> {
-        let encoded_size = message.prepare(widths)?.encoded_size();
+        let encoded_size = write::AttributeBody::new(&message, widths)?.encoded_size();
         Ok(Self {
             message,
             encoded_size,
@@ -1249,7 +1249,7 @@ impl MeasuredAttribute {
             layout,
             MessageFlags::NONE,
             creation_index,
-            message.prepare(*widths)?,
+            write::AttributeBody::new(message, *widths)?,
         )?;
         let start = records.len();
         let values = record.value_range();

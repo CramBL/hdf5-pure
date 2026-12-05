@@ -2,7 +2,6 @@ use alloc::format;
 use alloc::vec::Vec;
 use core::num::NonZeroU8;
 
-use super::write;
 use crate::address::DecodedStoredAddress;
 use crate::address::StoredAddress;
 #[cfg(test)]
@@ -48,7 +47,7 @@ pub struct ChunkRecord {
 /// use hdf5_pure_core::__private::StoredAddressExt;
 /// use hdf5_pure_core::{FormatError, OffsetWidth, StoredAddress};
 /// use hdf5_pure_format::__private::{
-///     ChunkElement, ChunkElementEncoding, ChunkRecord, DecodeFrame, Encode,
+///     ChunkElement, ChunkElementEncoding, ChunkRecord, DecodeFrame, Encode, write,
 /// };
 ///
 /// let encoding = ChunkElementEncoding::filtered(OffsetWidth::Four, 2)?;
@@ -57,9 +56,9 @@ pub struct ChunkRecord {
 ///     stored_size: 512,
 ///     filter_mask: 1,
 /// };
-/// let prepared = encoding.prepare(ChunkElement::Occupied(record))?;
-/// let mut bytes = vec![0; prepared.encoded_len()];
-/// prepared.encode_into(&mut bytes)?;
+/// let encoded = write::ChunkElement::new(encoding, ChunkElement::Occupied(record))?;
+/// let mut bytes = vec![0; encoded.encoded_len()];
+/// encoded.encode_into(&mut bytes)?;
 ///
 /// let decoded = ChunkElement::decode_frame(&bytes, encoding.decode_context(4_096))?;
 /// assert_eq!(decoded, ChunkElement::Occupied(record));
@@ -283,18 +282,6 @@ impl ChunkElementEncoding {
     /// Creates a [`ChunkElementContext`] pairing this encoding with `chunk_byte_size`.
     pub const fn decode_context(self, chunk_byte_size: u64) -> ChunkElementContext {
         ChunkElementContext::new(self, chunk_byte_size)
-    }
-
-    /// Checks `element` against this encoding and prepares its wire bytes.
-    ///
-    /// # Errors
-    ///
-    /// Returns [`FormatError::AddressTooLarge`] if an occupied address exceeds [`Self::offsets`],
-    /// [`FormatError::DefinedAddressIsUndefined`] if it equals the undefined address marker, or
-    /// [`FormatError::LengthTooLarge`] if the encoding is filtered and the chunk's stored size
-    /// exceeds [`Self::chunk_size_len`].
-    pub fn prepare(self, element: ChunkElement) -> Result<write::ChunkElement, FormatError> {
-        write::ChunkElement::new(self, element)
     }
 
     /// Checks that `record` fits the address and chunk size widths of this encoding.

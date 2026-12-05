@@ -14,6 +14,7 @@ use hdf5_pure::MetadataCacheStats;
 use hdf5_pure::OffsetWidth;
 use hdf5_pure_format::__private as format;
 use hdf5_pure_format::__private::Dataspace;
+use hdf5_pure_format::__private::write;
 use serde::Serialize;
 use test_util_hdf5::__private::width_workload::{Case, Index, Observation, Phase};
 use test_util_hdf5::file_space::persisted::PersistedStrategy;
@@ -424,8 +425,10 @@ impl Wire {
                 let dataset = group.dataset(&link_name)?;
                 let dimensions = dataset.shape()?;
                 let dataspace = Dataspace::simple(dimensions, dataset.maxshape()?)?;
-                let length = u64::try_from(dataspace.prepare(case.lengths())?.encoded_size())
-                    .map_err(|_error| Error::EditUnsupported("dataspace length exceeds u64"))?;
+                let length = u64::try_from(
+                    write::Dataspace::new(&dataspace, case.lengths())?.encoded_size(),
+                )
+                .map_err(|_error| Error::EditUnsupported("dataspace length exceeds u64"))?;
                 dataset_dataspace_bytes = dataset_dataspace_bytes
                     .checked_add(length)
                     .ok_or(Error::EditUnsupported("dataspace total exceeds u64"))?;
