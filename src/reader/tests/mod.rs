@@ -2168,9 +2168,10 @@ fn embedded_variable_length_reader_uses_the_file_address_width(
         .with_vlen_strings(&["a", "bc"]);
     let file = File::from_bytes(builder.finish().unwrap()).unwrap();
     let dataset = file.dataset("values").unwrap();
-    let slots = vl_data::embedded_vlen_slots_with_offset_width(&dataset.datatype().unwrap(), width)
-        .unwrap()
-        .unwrap();
+    let slots =
+        hdf5_pure_format::__private::embedded_vlen_slots(&dataset.datatype().unwrap(), width)
+            .unwrap()
+            .unwrap();
     let read = dataset
         .read_embedded_vlen_bytes(&slots, ElementCount::new(2), VlenStringReadOptions::new())
         .unwrap();
@@ -2191,7 +2192,7 @@ fn embedded_variable_length_reader_rejects_a_plan_for_another_width() {
     builder.create_dataset("values").with_vlen_strings(&["a"]);
     let file = File::from_bytes(builder.finish().unwrap()).unwrap();
     let dataset = file.dataset("values").unwrap();
-    let slots = vl_data::embedded_vlen_slots_with_offset_width(
+    let slots = hdf5_pure_format::__private::embedded_vlen_slots(
         &dataset.datatype().unwrap(),
         OffsetWidth::Two,
     )

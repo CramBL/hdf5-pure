@@ -17,9 +17,10 @@ use crate::address::AddressContext;
 use crate::address::BaseAddress;
 use crate::address::StoredAddress;
 use crate::address::StoredAddressExt;
+use crate::chunk_index::ChunkInfo;
+use crate::chunk_index::StoredChunkSize;
+use crate::chunked_read;
 use crate::chunked_read::ChunkDecoding;
-use crate::chunked_read::ChunkInfo;
-use crate::chunked_read::StoredChunkSize;
 use crate::convert::Narrow;
 use crate::datatype::Datatype;
 use crate::edit;
@@ -203,12 +204,13 @@ impl FixedIndex {
         let context = ChunkContext::from_datatype(spatial, datatype)?;
         let mut scratch = FilterScratch::new();
         let prefix = match tail.filter(|_| partial != 0) {
-            Some(record) => chunk_info(record, first_slot, geometry)?.read_live_elements(
+            Some(record) => chunked_read::read_live_chunk_elements(
                 &PhysicalSource::from_acquisition(file, file.addresses()).stored(),
                 &mut scratch,
                 geometry.flags,
                 pipeline,
                 context,
+                &chunk_info(record, first_slot, geometry)?,
                 geometry.current_dim,
             )?,
             None => Vec::new(),

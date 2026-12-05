@@ -5,10 +5,13 @@ use std::fmt;
 
 #[cfg(test)]
 use crate::VariableLengthStringType;
-use crate::address::AddressContext;
+use crate::address::{AddressContext, MetadataContext};
 use crate::datatype::CharacterSet;
 use crate::datatype::Datatype;
 use crate::error::{Error, FormatError};
+use crate::global_heap;
+use crate::source::SourceAcquisition;
+use crate::vl_data::{self, CheckedVlDescriptors, VlenStringReadOptions};
 use crate::{DatatypeMemberName, VariableLengthType};
 #[cfg(test)]
 use crate::{FixedPointType, FloatingPointType, TimeType};
@@ -296,16 +299,22 @@ fn decode_attr_value<S: crate::source::Source + ?Sized>(
                     crate::type_builders::decoded_fixed_string_array(strings, *size, charset)
                 }
             }
-            Datatype::VariableLength(kind)
-                if crate::vl_data::is_vlen_string_datatype(&attr.datatype) =>
-            {
-                let strings = crate::vl_data::read_vl_strings_from_source(
-                    source,
+            Datatype::VariableLength(kind) if vl_data::is_vlen_string_datatype(&attr.datatype) => {
+                let descriptors = CheckedVlDescriptors::parse(
                     &attr.raw_data,
                     attr.dataspace.num_elements()?,
-                    widths,
-                    addresses,
-                    crate::vl_data::VlenStringReadOptions::default(),
+                    widths.offsets,
+                    VlenStringReadOptions::default(),
+                )?;
+                let mut strings = Vec::with_capacity(descriptors.len());
+                global_heap::visit_descriptor_payloads(
+                    &SourceAcquisition::new(source),
+                    MetadataContext::new(widths, addresses),
+                    descriptors.as_slice(),
+                    1,
+                    |payload| {
+                        strings.push(vl_data::decode_vl_string_owned(payload.into_bytes()));
+                    },
                 )?;
                 // Standard variable-length strings retain their representation in scalars and arrays.
                 // The ASCII character-sequence representation has only an array variant.

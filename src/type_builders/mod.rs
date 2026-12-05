@@ -46,7 +46,6 @@ use crate::object_path::ObjectTarget;
 use crate::primitive_bytes::PrimitiveBytes;
 use crate::scaleoffset::ScaleOffset;
 use crate::shared_message::DatatypeLocation;
-use crate::vl_data::VlElement;
 use crate::width::FormatWidths;
 use crate::width::LengthWidth;
 use crate::width::OffsetWidth;
@@ -1257,7 +1256,7 @@ pub(crate) fn stage_vl_payloads_with_widths<'a>(
     // object indices, 1-based within each collection.
     let count = payloads.len();
     let mut objects: Vec<&[u8]> = Vec::new();
-    let reference_size = VlElement::serialized_size(widths.offsets);
+    let reference_size = VariableLengthDescriptor::serialized_size(widths.offsets);
     let capacity = count
         .checked_mul(reference_size)
         .ok_or(FormatError::OffsetOverflow {
@@ -1418,7 +1417,7 @@ pub(crate) fn patch_vl_refs_with_width(
     raw: &mut [u8],
     addresses: &[u64],
 ) -> Result<(), FormatError> {
-    let reference_size = VlElement::serialized_size(offsets);
+    let reference_size = VariableLengthDescriptor::serialized_size(offsets);
     if !raw.len().is_multiple_of(reference_size) {
         return Err(FormatError::DataSizeMismatch {
             expected: reference_size,
@@ -1575,7 +1574,7 @@ pub(crate) fn patch_vl_refs_at(
     addresses: &[u64],
     locations: &[HeapLocation],
 ) -> Result<(), FormatError> {
-    let reference_size = VlElement::serialized_size(offsets);
+    let reference_size = VariableLengthDescriptor::serialized_size(offsets);
     let expected = locations.len() * reference_size;
     if raw.len() != expected {
         return Err(FormatError::DataSizeMismatch {
