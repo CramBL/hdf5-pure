@@ -16,6 +16,7 @@ use hdf5_pure_space::__private::AllocationClass;
 use crate::access_mode::AccessMode;
 use crate::address::BaseAddressExt;
 use crate::address::StoredAddress;
+use crate::chunk_index;
 use crate::chunked_read;
 use crate::chunked_write::{ChunkMeta, ChunkProvider};
 use crate::convert::Narrow;
@@ -1154,7 +1155,7 @@ impl CopyReader<'_> {
                     ChunkedGeometry::with_offset_width(widths.offsets, &dt, &ds, &layout)?;
 
                 let source = PhysicalView::new(&src).stored();
-                let infos = chunked_read::enumerate_chunks(&source, &layout, &ds, widths)?;
+                let infos = chunk_index::enumerate_chunks(&source, &layout, &ds, widths)?;
                 let grid = chunked_read::plan_dense_grid(infos, ds.dimensions(), geometry.spatial)
                     .ok_or(Error::EditUnsupported(
                         "a chunked dataset with unallocated (sparse) chunks cannot be copied in place yet",

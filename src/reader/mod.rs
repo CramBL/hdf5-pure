@@ -7947,7 +7947,7 @@ the same commit to replace it",
         self.data_layout()
     }
 
-    /// Returns one [`ChunkInfo`](crate::chunked_read::ChunkInfo) per allocated chunk of this
+    /// Returns one [`ChunkInfo`](crate::chunk_index::ChunkInfo) per allocated chunk of this
     /// chunked dataset, the records the chunked reader walks before decompressing.
     ///
     /// Every address is in the frame the chunk index stores it in, so a caller reading the
@@ -7958,7 +7958,7 @@ the same commit to replace it",
     /// empty / never-allocated chunked dataset (no index address). Covers every
     /// index type the reader supports (v3 B-tree and all five v4 index types, including the
     /// version 2 B-tree).
-    pub(crate) fn raw_chunks(&self) -> Result<Vec<crate::chunked_read::ChunkInfo>, Error> {
+    pub(crate) fn raw_chunks(&self) -> Result<Vec<crate::chunk_index::ChunkInfo>, Error> {
         let DataLayout::Chunked {
             chunk_dimensions,
             index,
@@ -7980,7 +7980,7 @@ the same commit to replace it",
         // reports stays in that frame.
         self.file.with_opened_source(|source| {
             let indexes = PhysicalView::new(source).stored();
-            Ok(crate::chunked_read::collect_chunks_for_layout(
+            Ok(crate::chunk_index::collect_chunks_for_layout(
                 &indexes,
                 index,
                 &chunk_dimensions,

@@ -1,67 +1,65 @@
-//! Chunked dataset index traversal, chunk decoding, and dense-output assembly.
+//! Chunked dataset payload decoding and dense-output assembly.
 //!
-//! Payload and index reads use stored-coordinate views constructed from the opened image's
-//! effective address map. Resident payloads are borrowed through [`StoredBytes`], and
-//! source-backed reads use [`ReadAt`].
+//! Chunk index lookup lives in [`crate::chunk_index`]. Payload reads use stored-coordinate views
+//! from the opened image's effective address map, borrowing resident bytes through
+//! [`StoredBytes`] and reading stored bytes through [`ReadAt`].
 
 #[cfg(not(feature = "std"))]
 extern crate alloc;
 
 #[cfg(not(feature = "std"))]
-use alloc::{borrow::Cow, format, vec, vec::Vec};
+use alloc::{borrow::Cow, vec, vec::Vec};
 #[cfg(feature = "std")]
 use std::borrow::Cow;
 
 use alloc::sync::Arc;
 
-use core::cmp::Ordering;
 use core::mem::MaybeUninit;
-use core::num::{NonZeroU64, NonZeroUsize};
+#[cfg(test)]
+use core::num::NonZeroU64;
+use core::num::NonZeroUsize;
 
 #[cfg(test)]
 use hdf5_pure_core::__private::FileRange;
 #[cfg(test)]
 use hdf5_pure_core::__private::MetadataFrame;
+use hdf5_pure_core::__private::ReadAt;
+#[cfg(test)]
 use hdf5_pure_core::AddressRange;
 #[cfg(test)]
 use hdf5_pure_core::PhysicalAddress;
 #[cfg(test)]
-use hdf5_pure_format::__private::ExtensibleArrayCreationParameters;
-
-use hdf5_pure_core::__private::ReadAt;
-use hdf5_pure_format::__private::BTreeV1ChunkKey;
-use hdf5_pure_format::__private::BTreeV1ChunkNode;
 use hdf5_pure_format::__private::BTreeV1ChunkNodeBytes;
+#[cfg(test)]
 use hdf5_pure_format::__private::BTreeV2ChunkRecordContext;
-use hdf5_pure_format::__private::BTreeV2Header;
+#[cfg(test)]
 use hdf5_pure_format::__private::ChunkRecord;
-use hdf5_pure_format::__private::FilteredSingleChunk;
+#[cfg(test)]
+use hdf5_pure_format::__private::ExtensibleArrayCreationParameters;
+#[cfg(test)]
 use hdf5_pure_format::__private::LayoutVersion;
-use hdf5_pure_space::__private::Extent;
 
 use crate::address::StoredAddress;
 #[cfg(test)]
 use crate::address::StoredAddressExt;
-use crate::btree::v1::visit::{AdmittedV1Node, V1InternalNode, V1NodeLevel, V1TreeVisitState};
-use crate::btree::v2 as btree_v2;
-use crate::btree::v2::BTreeV2Source;
 use crate::chunk_cache::{CachePass, ChunkCache};
-use crate::chunk_grid;
-use crate::chunk_grid::ChunkGrid;
-use crate::chunk_grid::ChunkGridSlot;
-use crate::chunk_grid::GridOrder;
+#[cfg(test)]
+use crate::chunk_grid::{ChunkGrid, GridOrder};
+use crate::chunk_index;
+#[cfg(test)]
+use crate::chunk_index::StoredChunkSize;
+use crate::chunk_index::{ChunkDimensions, ChunkFiltering, ChunkInfo};
 use crate::chunk_span::ChunkSpanReader;
 use crate::chunk_window::ChunkWindow;
 use crate::convert::Narrow;
+#[cfg(test)]
 use crate::data_layout::DataLayout;
 use crate::data_layout::{ChunkIndexLayout, ChunkedLayoutFlags};
 use crate::dataspace::Dataspace;
 use crate::error::FormatError;
-use crate::extensible_array;
 use crate::fill_value::FillPattern;
 use crate::filter_pipeline::FilterPipeline;
 use crate::filters::{self, ChunkContext, FilterScratch};
-use crate::fixed_array;
 use crate::parsed_chunk_index::ChunkSelection;
 use crate::parsed_chunk_index::ClippedAxis;
 use crate::parsed_chunk_index::IndexedChunk;
@@ -81,7 +79,9 @@ use crate::source::Source;
 ))]
 use crate::source::SourceReader;
 use crate::source::StoredBytes;
-use crate::width::{FormatWidths, OffsetWidth};
+use crate::width::FormatWidths;
+#[cfg(test)]
+use crate::width::OffsetWidth;
 #[cfg(test)]
 use crate::{FixedPointType, FloatingPointType};
 
@@ -182,43 +182,6 @@ fn decode_chunk<'a>(
     Ok(decoded)
 }
 
-/// Whether a read runs a chunk's bytes through the filter pipeline, with the filter mask of a
-/// filtered chunk.
-///
-/// A writer stores the mask in the chunk's index record.
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub(crate) enum ChunkFiltering {
-    /// The pipeline produced the stored bytes, and this mask holds the filters
-    /// it skipped for this chunk.
-    Filtered { filter_mask: u32 },
-    /// The stored bytes are the chunk's data.
-    Raw,
-}
-
-impl ChunkFiltering {
-    /// Returns how `chunk` is stored, from the layout flags and the chunk's
-    /// place in the dataset.
-    ///
-    /// Under [`ChunkedLayoutFlags::partial_edge_chunks_stored_raw`] a chunk
-    /// that extends past the dataset's extent is [`Self::Raw`]. Every other
-    /// chunk is [`Self::Filtered`], with the mask its index record stores.
-    pub(crate) fn for_chunk(
-        flags: ChunkedLayoutFlags,
-        chunk_dims: &[u64],
-        ds_dims: &[u64],
-        chunk: &ChunkInfo,
-    ) -> Self {
-        if flags.partial_edge_chunks_stored_raw()
-            && extends_past_extent(chunk_dims, ds_dims, &chunk.offsets)
-        {
-            return Self::Raw;
-        }
-        Self::Filtered {
-            filter_mask: chunk.filter_mask,
-        }
-    }
-}
-
 /// Whether a reader at a given dataset extent runs a chunk's bytes through the filter pipeline.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub(crate) enum ChunkDecoding {
@@ -240,624 +203,11 @@ impl ChunkDecoding {
         offsets: &[u64],
     ) -> Self {
         if flags.partial_edge_chunks_stored_raw()
-            && extends_past_extent(chunk_dims, ds_dims, offsets)
+            && chunk_index::extends_past_extent(chunk_dims, ds_dims, offsets)
         {
             return Self::Verbatim;
         }
         Self::Pipeline
-    }
-}
-
-/// Returns `true` if the chunk at `offsets` extends past the dataset's extent.
-///
-/// `H5D__chunk_is_partial_edge_chunk` in `H5Dchunk.c` (HDF5 1.14.6) tests the
-/// same condition on the scaled chunk coordinate, against the dataset's current
-/// extent. A version 1 B-tree's offset vector holds a trailing element offset
-/// beyond the dataset's dimensions, so the zip stops at the dataset's rank.
-fn extends_past_extent(chunk_dims: &[u64], ds_dims: &[u64], offsets: &[u64]) -> bool {
-    chunk_dims
-        .iter()
-        .zip(ds_dims)
-        .zip(offsets)
-        .any(|((&chunk_dim, &ds_dim), &offset)| offset.saturating_add(chunk_dim) > ds_dim)
-}
-
-/// Information about a single chunk in a chunked dataset.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub(crate) struct ChunkInfo {
-    /// Size of chunk data in the file (after compression).
-    pub(crate) chunk_size: StoredChunkSize,
-    /// Bitmask of filters that were NOT applied (0 = all applied).
-    pub(crate) filter_mask: u32,
-    /// N-dimensional offset of this chunk in dataset space.
-    pub(crate) offsets: Vec<u64>,
-    /// Address of the chunk data, as the chunk index stores it.
-    ///
-    /// A caller that reads the bytes from a source that is not framed at the base address adds
-    /// the base first.
-    pub(crate) address: StoredAddress,
-}
-
-impl ChunkInfo {
-    /// Appends the chunk records of a version 1 B-tree leaf.
-    ///
-    /// # Errors
-    ///
-    /// Returns errors from [`BTreeV1ChunkNode::entries`].
-    #[cfg(any(doc, test))]
-    fn append_leaf_chunks(
-        chunks: &mut Vec<Self>,
-        node: BTreeV1ChunkNode<'_>,
-    ) -> Result<(), FormatError> {
-        chunks.reserve(usize::from(node.entries_used()));
-        for entry in node.entries() {
-            let (key, address) = entry?;
-            chunks.push(Self {
-                chunk_size: StoredChunkSize::btree_v1(key.chunk_size),
-                filter_mask: key.filter_mask,
-                offsets: key.offsets().collect(),
-                address,
-            });
-        }
-        Ok(())
-    }
-
-    fn append_validated_v1_leaf_chunks(
-        chunks: &mut Vec<Self>,
-        node: BTreeV1ChunkNode<'_>,
-        chunk_dims: &[u64],
-        ds_dims: &[u64],
-        window: Option<&ChunkWindow>,
-    ) -> Result<(), FormatError> {
-        if window.is_none() {
-            chunks.reserve(usize::from(node.entries_used()));
-        }
-        for entry in node.entries() {
-            let (key, address) = entry?;
-            let chunk_size = StoredChunkSize::btree_v1(key.chunk_size);
-            let in_extent = validate_v1_leaf_entry(key.offsets(), chunk_size, chunk_dims, ds_dims)?;
-            if in_extent && window.is_none_or(|window| window.contains_chunk(key.offsets())) {
-                chunks.push(Self {
-                    chunk_size,
-                    filter_mask: key.filter_mask,
-                    offsets: key.offsets().collect(),
-                    address,
-                });
-            }
-        }
-        Ok(())
-    }
-
-    /// Returns the chunk `record` describes at `slot` of `grid`, or `None` where the slot is
-    /// outside the extent of the dataset.
-    ///
-    /// # Errors
-    ///
-    /// Returns [`FormatError::ChunkedReadError`] if `grid` has a dimension of no chunks, or if
-    /// `slot` resolves past the offsets a `u64` holds.
-    fn in_extent(
-        grid: &ChunkGrid,
-        slot: u64,
-        ChunkRecord {
-            address,
-            stored_size,
-            filter_mask,
-        }: ChunkRecord,
-    ) -> Result<Option<Self>, FormatError> {
-        Ok(grid.offsets_in_extent(slot)?.map(|offsets| Self {
-            chunk_size: StoredChunkSize::v4(stored_size),
-            filter_mask,
-            offsets,
-            address,
-        }))
-    }
-
-    pub(crate) fn stored_range(&self) -> Result<AddressRange<StoredAddress>, FormatError> {
-        AddressRange::new(self.address, self.chunk_size.get())
-    }
-
-    pub(crate) fn non_empty_stored_range(
-        &self,
-    ) -> Result<Option<AddressRange<StoredAddress>>, FormatError> {
-        if self.chunk_size.is_zero() {
-            return Ok(None);
-        }
-        self.stored_range().map(Some)
-    }
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(crate) enum StoredChunkSize {
-    /// A version 1 B-tree stores the chunk size in a four-byte field.
-    BTreeV1(u32),
-    /// A version 4 chunk index stores the chunk size in a variable-width field.
-    V4(u64),
-}
-
-impl StoredChunkSize {
-    /// Wraps the stored chunk size from a version 1 B-tree record.
-    pub(crate) const fn btree_v1(size: u32) -> Self {
-        Self::BTreeV1(size)
-    }
-
-    /// Wraps the stored chunk size from a version 4 chunk index.
-    pub(crate) const fn v4(size: u64) -> Self {
-        Self::V4(size)
-    }
-
-    /// Returns the stored chunk size as a `u64`.
-    pub(crate) const fn get(self) -> u64 {
-        match self {
-            Self::BTreeV1(size) => size as u64,
-            Self::V4(size) => size,
-        }
-    }
-
-    /// Returns `true` if the stored chunk size is zero.
-    pub(crate) const fn is_zero(self) -> bool {
-        self.get() == 0
-    }
-
-    /// Converts the stored chunk size to `usize`.
-    ///
-    /// # Errors
-    ///
-    /// Returns [`FormatError::ValueTooLargeForPlatform`] if the size is larger
-    /// than this platform can address.
-    pub(crate) fn to_usize(self) -> Result<usize, FormatError> {
-        self.get().to_usize()
-    }
-}
-
-/// Returns chunk records in version 1 B-tree traversal order.
-///
-/// Reads `file_data` in stored coordinates and acquires each complete node header before
-/// interpreting it. `ndims` is the dataset rank plus one, including each key's trailing
-/// within-element offset.
-///
-/// # Errors
-///
-/// Returns [`FormatError::InvalidBTreeSignature`] for a repeated or undefined node address or
-/// an incorrect child level, [`FormatError::BTreeV1ChunkKeyOrder`] if an internal node stores
-/// a child's left key greater than or equal to its right key, [`FormatError::ResourceLimit`]
-/// if the traversal exceeds its work limit, and [`FormatError::AddressTooLarge`] if a node
-/// address exceeds the offset width. Returns errors from [`BTreeV1ChunkNode::parse_at`] and
-/// entry decoding.
-#[cfg(any(doc, test))]
-pub fn collect_chunk_info_from_slice(
-    file_data: &[u8],
-    btree_address: StoredAddress,
-    ndims: usize,
-    offset_width: OffsetWidth,
-) -> Result<Vec<ChunkInfo>, FormatError> {
-    collect_chunk_records(
-        |address| {
-            BTreeV1ChunkNode::parse_at(file_data, address.get().to_usize()?, offset_width, ndims)
-                .map(ChunkNodeBytes::Borrowed)
-        },
-        offset_width,
-        btree_address,
-    )
-}
-
-/// Returns candidate stored-coordinate ranges for every node in a version 1 chunk B-tree.
-///
-/// Includes internal and leaf nodes. Chunk payloads are enumerated separately by
-/// [`collect_chunk_info_from_slice`]. Each range covers the header, entries in use, and trailing key.
-/// Unused node capacity is excluded. The caller establishes exclusive ownership before
-/// reclaiming these ranges.
-///
-/// Returns ranges only after the complete traversal succeeds. `ndims` is the dataset rank
-/// plus one, including each key's trailing within-element offset.
-///
-/// # Errors
-///
-/// Returns [`FormatError::OffsetOverflow`] if a node's exclusive end exceeds [`u64::MAX`].
-/// Returns admission, key-order, node-reading, and parsing errors as in
-/// [`collect_chunk_info`].
-pub(crate) fn collect_chunk_btree_node_spans<S: ReadAt<StoredAddress> + ?Sized>(
-    source: &S,
-    btree_address: StoredAddress,
-    ndims: usize,
-    offset_width: OffsetWidth,
-) -> Result<Vec<AddressRange<StoredAddress>>, FormatError> {
-    collect_chunk_tree(
-        |address| {
-            BTreeV1ChunkNodeBytes::read_from_source(source, address, offset_width, ndims)
-                .map(ChunkNodeBytes::Source)
-        },
-        |address, node, spans| {
-            spans.push(AddressRange::new(
-                address,
-                node.node().stored_len().to_u64(),
-            )?);
-            Ok(())
-        },
-        |_, _| true,
-        offset_width,
-        btree_address,
-    )
-}
-
-/// Returns chunk records through stored-coordinate metadata reads in traversal order.
-///
-/// The source-backed counterpart of [`collect_chunk_info_from_slice`]. Reads each node's complete
-/// header before interpreting it, then reads its body through [`ReadAt::read_metadata`]. Retains
-/// the body's metadata owner while consuming the node and queuing its children.
-///
-/// # Errors
-///
-/// Returns the admission and key-order errors of [`collect_chunk_info_from_slice`], and errors
-/// from source reads, node parsing, or entry decoding.
-#[cfg(any(doc, test))]
-pub fn collect_chunk_info<S: ReadAt<StoredAddress> + ?Sized>(
-    source: &S,
-    btree_address: StoredAddress,
-    ndims: usize,
-    offset_width: OffsetWidth,
-) -> Result<Vec<ChunkInfo>, FormatError> {
-    collect_chunk_records(
-        |address| {
-            BTreeV1ChunkNodeBytes::read_from_source(source, address, offset_width, ndims)
-                .map(ChunkNodeBytes::Source)
-        },
-        offset_width,
-        btree_address,
-    )
-}
-
-pub(crate) fn collect_btree_v1_chunks(
-    source: &(impl ReadAt<StoredAddress> + ?Sized),
-    btree_address: StoredAddress,
-    chunk_dimensions: &[u64],
-    dataspace: &Dataspace,
-    offset_width: OffsetWidth,
-    window: Option<&ChunkWindow>,
-) -> Result<Vec<ChunkInfo>, FormatError> {
-    let ndims = chunk_dimensions.len();
-    collect_btree_v1_chunks_with(
-        |address| {
-            BTreeV1ChunkNodeBytes::read_from_source(source, address, offset_width, ndims)
-                .map(ChunkNodeBytes::Source)
-        },
-        btree_address,
-        chunk_dimensions,
-        dataspace,
-        offset_width,
-        window,
-    )
-}
-
-fn collect_btree_v1_chunks_with<'a>(
-    read: impl FnMut(StoredAddress) -> Result<ChunkNodeBytes<'a>, FormatError>,
-    btree_address: StoredAddress,
-    chunk_dimensions: &[u64],
-    dataspace: &Dataspace,
-    offset_width: OffsetWidth,
-    window: Option<&ChunkWindow>,
-) -> Result<Vec<ChunkInfo>, FormatError> {
-    let extent = ChunkDimensions::parse(chunk_dimensions)?.match_dataspace(dataspace)?;
-    let chunk_dims = extent.chunk_dims();
-    let ds_dims = extent.dataset_dims();
-    if chunk_dims.contains(&0) {
-        return Err(FormatError::InvalidChunkGeometry(
-            "chunk dimension must be nonzero",
-        ));
-    }
-    collect_chunk_tree(
-        read,
-        |_, node, chunks| {
-            if let CheckedChunkNode::Leaf(node) = node {
-                ChunkInfo::append_validated_v1_leaf_chunks(
-                    chunks, *node, chunk_dims, ds_dims, window,
-                )?;
-            }
-            Ok(())
-        },
-        |left, right| {
-            window.is_none_or(|window| window.intersects_key_range(left.offsets(), right.offsets()))
-        },
-        offset_width,
-        btree_address,
-    )
-}
-
-/// Validates a version 1 B-tree leaf entry and returns `true` if its origin lies within `ds_dims`.
-///
-/// # Errors
-///
-/// Returns [`FormatError::InvalidChunkGeometry`] if `chunk_size` is zero, `offsets` has fewer
-/// coordinates than `chunk_dims`, any chunk dimension is zero, an offset is not a multiple of
-/// its chunk dimension, or any trailing coordinate is nonzero.
-fn validate_v1_leaf_entry(
-    offsets: impl IntoIterator<Item = u64>,
-    chunk_size: StoredChunkSize,
-    chunk_dims: &[u64],
-    ds_dims: &[u64],
-) -> Result<bool, FormatError> {
-    if chunk_size.is_zero() {
-        return Err(FormatError::InvalidChunkGeometry(
-            "chunk stored size must be nonzero",
-        ));
-    }
-    let mut offsets = offsets.into_iter();
-    let mut in_extent = true;
-    for (&chunk_dim, &extent) in chunk_dims.iter().zip(ds_dims) {
-        let Some(offset) = offsets.next() else {
-            return Err(FormatError::InvalidChunkGeometry(
-                "chunk key has fewer offsets than the dataset rank",
-            ));
-        };
-        let chunk_dim = NonZeroU64::new(chunk_dim).ok_or(FormatError::InvalidChunkGeometry(
-            "chunk dimension must be nonzero",
-        ))?;
-        if !offset.is_multiple_of(chunk_dim.get()) {
-            return Err(FormatError::InvalidChunkGeometry(
-                "chunk offset is not a multiple of the chunk dimension",
-            ));
-        }
-        in_extent &= offset < extent;
-    }
-    if offsets.any(|trailing| trailing != 0) {
-        return Err(FormatError::InvalidChunkGeometry(
-            "chunk key trailing element offset must be zero",
-        ));
-    }
-    Ok(in_extent)
-}
-
-#[cfg(any(doc, test))]
-fn collect_chunk_records<'a>(
-    read: impl FnMut(StoredAddress) -> Result<ChunkNodeBytes<'a>, FormatError>,
-    width: OffsetWidth,
-    root: StoredAddress,
-) -> Result<Vec<ChunkInfo>, FormatError> {
-    collect_chunk_tree(
-        read,
-        |_, node, chunks| {
-            if let CheckedChunkNode::Leaf(node) = node {
-                ChunkInfo::append_leaf_chunks(chunks, *node)?;
-            }
-            Ok(())
-        },
-        |_, _| true,
-        width,
-        root,
-    )
-}
-
-/// Collects results from one admitted traversal.
-///
-/// Calls `consume` for every decoded node before queuing internal children that `include_child`
-/// selects.
-///
-/// # Errors
-///
-/// Returns [`FormatError::BTreeV1ChunkKeyOrder`] if an internal node stores a child's left key
-/// greater than or equal to its right key, and admission, node-reading, level-checking, or
-/// consumer errors.
-fn collect_chunk_tree<'a, T>(
-    mut read: impl FnMut(StoredAddress) -> Result<ChunkNodeBytes<'a>, FormatError>,
-    mut consume: impl FnMut(
-        StoredAddress,
-        &CheckedChunkNode<'_>,
-        &mut Vec<T>,
-    ) -> Result<(), FormatError>,
-    mut include_child: impl FnMut(BTreeV1ChunkKey<'_>, BTreeV1ChunkKey<'_>) -> bool,
-    width: OffsetWidth,
-    root: StoredAddress,
-) -> Result<Vec<T>, FormatError> {
-    let mut visits = V1TreeVisitState::new(root, width);
-    let mut result = Vec::new();
-    while let Some(admitted) = visits.next()? {
-        let address = admitted.address();
-        let bytes = read(address)?;
-        let node = CheckedChunkNode::parse(bytes.node(), admitted)?;
-        consume(address, &node, &mut result)?;
-        if let CheckedChunkNode::Internal { level, node } = node {
-            let children = node.child_ranges().filter_map(|range| match range {
-                Ok((left, child, right)) => {
-                    if left.offsets().cmp(right.offsets()) != Ordering::Less {
-                        return Some(Err(FormatError::BTreeV1ChunkKeyOrder));
-                    }
-                    include_child(left, right).then_some(Ok(child))
-                }
-                Err(error) => Some(Err(error)),
-            });
-            visits.push_children(level, children)?;
-        }
-    }
-    Ok(result)
-}
-
-/// A borrowed resident node or a source-backed metadata owner.
-enum ChunkNodeBytes<'a> {
-    Borrowed(BTreeV1ChunkNode<'a>),
-    Source(BTreeV1ChunkNodeBytes<'a>),
-}
-
-impl ChunkNodeBytes<'_> {
-    fn node(&self) -> BTreeV1ChunkNode<'_> {
-        match self {
-            Self::Borrowed(node) => *node,
-            Self::Source(bytes) => bytes.node(),
-        }
-    }
-}
-
-/// A chunk node with a checked level for this traversal.
-enum CheckedChunkNode<'a> {
-    Internal {
-        level: V1InternalNode,
-        node: BTreeV1ChunkNode<'a>,
-    },
-    Leaf(BTreeV1ChunkNode<'a>),
-}
-
-impl<'a> CheckedChunkNode<'a> {
-    fn parse(node: BTreeV1ChunkNode<'a>, admitted: AdmittedV1Node) -> Result<Self, FormatError> {
-        Ok(match admitted.parse_level(node.node_level())? {
-            V1NodeLevel::Internal(level) => Self::Internal { level, node },
-            V1NodeLevel::Leaf => Self::Leaf(node),
-        })
-    }
-
-    fn node(&self) -> BTreeV1ChunkNode<'_> {
-        match self {
-            Self::Internal { node, .. } | Self::Leaf(node) => *node,
-        }
-    }
-}
-
-/// Returns one [`ChunkInfo`] per chunk in the current extent of `grid`, under an Implicit index
-/// whose array of chunks starts at `data_address`.
-///
-/// An Implicit index is an array of chunks in slot order: the chunk at slot `n` of the maximum
-/// chunk grid starts `n` chunk sizes past `data_address`. The index is defined in "The Implicit
-/// Index" of the [format specification, version 4.0][spec], which counts the chunks along each
-/// dimension from
-/// the current extent. libhdf5 counts them from the maximum extent, in
-/// `H5D__none_idx_get_addr` (`H5Dnone.c`, HDF5 2.2.0).
-///
-/// # Errors
-///
-/// Returns [`FormatError::ChunkedReadError`] if the byte size of a chunk, the offset of a chunk in
-/// the array, or the address of a chunk does not fit in a `u64`, and propagates the errors of
-/// [`ChunkGrid::slots_in_extent`].
-///
-/// [spec]: https://support.hdfgroup.org/documentation/hdf5/latest/_f_m_t4.html#subsec_fmt4_appendixc_implicit
-fn generate_implicit_chunks(
-    data_address: StoredAddress,
-    grid: &ChunkGrid,
-    element_size: u64,
-) -> Result<Vec<ChunkInfo>, FormatError> {
-    let chunk_byte_size = grid.chunk_byte_size(element_size)?;
-    let slots = grid.slots_in_extent()?;
-    let mut chunks = Vec::with_capacity(slots.len());
-    for ChunkGridSlot { slot, offsets } in slots {
-        let byte_offset = slot.checked_mul(chunk_byte_size).ok_or_else(|| {
-            FormatError::ChunkedReadError(
-                "implicit chunk slot resolves past the addressable data block".into(),
-            )
-        })?;
-        let address = data_address.checked_add(byte_offset).map_err(|_error| {
-            FormatError::ChunkedReadError(
-                "implicit chunk address resolves past the addressable file".into(),
-            )
-        })?;
-        chunks.push(ChunkInfo {
-            chunk_size: StoredChunkSize::v4(chunk_byte_size),
-            filter_mask: 0,
-            offsets,
-            address,
-        });
-    }
-    Ok(chunks)
-}
-
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub(crate) struct ChunkDimensions<'a> {
-    spatial: &'a [u64],
-    element_size: u64,
-}
-
-impl<'a> ChunkDimensions<'a> {
-    pub(crate) fn parse(chunk_dimensions: &'a [u64]) -> Result<Self, FormatError> {
-        let Some((&element_size, spatial)) = chunk_dimensions.split_last() else {
-            return Err(FormatError::ChunkedReadError(
-                "chunked layout has no dimensions".into(),
-            ));
-        };
-        Ok(Self {
-            spatial,
-            element_size,
-        })
-    }
-
-    pub(crate) const fn ndims(self) -> usize {
-        self.spatial.len() + 1
-    }
-
-    pub(crate) const fn rank(self) -> usize {
-        self.spatial.len()
-    }
-
-    pub(crate) const fn spatial(self) -> &'a [u64] {
-        self.spatial
-    }
-
-    pub(crate) fn nonzero_element_size(self) -> Result<NonZeroU64, FormatError> {
-        NonZeroU64::new(self.element_size).ok_or_else(|| {
-            FormatError::ChunkedReadError("chunked layout has a zero element size".into())
-        })
-    }
-
-    pub(crate) fn match_dataspace(
-        self,
-        dataspace: &'a Dataspace,
-    ) -> Result<ChunkedExtent<'a>, FormatError> {
-        let ds_dims = dataspace.dimensions();
-        if ds_dims.len() != self.rank() {
-            return Err(FormatError::ChunkedReadError(format!(
-                "rank mismatch: dataspace has {} dims, layout has {} chunk dims (rank={})",
-                ds_dims.len(),
-                self.ndims(),
-                self.rank()
-            )));
-        }
-        Ok(ChunkedExtent {
-            chunk_dims: self.spatial,
-            dataset_dims: ds_dims,
-        })
-    }
-}
-
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub(crate) struct ChunkedExtent<'a> {
-    chunk_dims: &'a [u64],
-    dataset_dims: &'a [u64],
-}
-
-impl<'a> ChunkedExtent<'a> {
-    pub(crate) const fn chunk_dims(self) -> &'a [u64] {
-        self.chunk_dims
-    }
-
-    pub(crate) const fn dataset_dims(self) -> &'a [u64] {
-        self.dataset_dims
-    }
-}
-
-#[derive(Clone, Copy, Debug)]
-pub(crate) struct ChunkedLayout<'a> {
-    chunk_dimensions: &'a [u64],
-    index: ChunkIndexLayout,
-}
-
-impl<'a> ChunkedLayout<'a> {
-    pub(crate) fn parse(layout: &'a DataLayout, operation: &str) -> Result<Self, FormatError> {
-        let DataLayout::Chunked {
-            chunk_dimensions,
-            index,
-            ..
-        } = layout
-        else {
-            return Err(FormatError::ChunkedReadError(format!(
-                "{operation} called on a non-chunked layout"
-            )));
-        };
-        Ok(Self {
-            chunk_dimensions,
-            index: *index,
-        })
-    }
-
-    pub(crate) const fn chunk_dimensions(self) -> &'a [u64] {
-        self.chunk_dimensions
-    }
-
-    pub(crate) const fn index(self) -> ChunkIndexLayout {
-        self.index
     }
 }
 
@@ -989,7 +339,7 @@ impl<'a> ChunkedPlan<'a> {
         let elem_size = spec.element_size_usize()?;
         let extent = ChunkDimensions::parse(chunk_dimensions)?.match_dataspace(spec.dataspace())?;
         bounded_chunk_len(extent.chunk_dims(), elem_size)?;
-        let chunks = collect_chunks_for_layout(
+        let chunks = chunk_index::collect_chunks_for_layout(
             source,
             index,
             chunk_dimensions,
@@ -1126,7 +476,7 @@ pub(crate) fn read_chunked_region_from_source(
         } = index
     {
         let window = ChunkWindow::from_region(region, chunk_dims)?;
-        let chunks = collect_btree_v1_chunks(
+        let chunks = chunk_index::collect_btree_v1_chunks(
             source,
             btree_address,
             chunk_dimensions,
@@ -1334,7 +684,7 @@ fn load_parsed_index(
 ) -> Result<Arc<ParsedChunkIndex>, FormatError> {
     cache.parsed_index_or_load(|| {
         ParsedChunkIndex::new(
-            collect_chunks_for_layout(
+            chunk_index::collect_chunks_for_layout(
                 source,
                 index,
                 chunk_dimensions,
@@ -1819,7 +1169,7 @@ pub fn read_chunked_data_cached_from_source(
 
     let parsed_index = cache.parsed_index_or_load(|| {
         ParsedChunkIndex::new(
-            collect_chunks_for_layout(
+            chunk_index::collect_chunks_for_layout(
                 source,
                 index,
                 chunk_dimensions,
@@ -1875,268 +1225,6 @@ pub fn read_chunked_data_cached_from_source(
     }
 
     assembly.finish()
-}
-
-#[allow(clippy::too_many_arguments)]
-/// The chunk grid a dataset's positional index numbers its slots over.
-///
-/// Built from the dataspace's *maximum* extent, falling back to its current
-/// one, because that is what the slot numbering is taken over; `order` says
-/// whether the index rotates an unlimited dimension to the front. See
-/// [`crate::chunk_grid`] for the rule itself.
-fn index_grid(
-    dataspace: &Dataspace,
-    spatial_chunk_dims: &[u64],
-    order: GridOrder,
-) -> Result<ChunkGrid, FormatError> {
-    ChunkGrid::new(
-        spatial_chunk_dims,
-        dataspace.dimensions(),
-        dataspace.max_dimensions(),
-        order,
-    )
-}
-
-/// Walks `index` and reports one [`ChunkInfo`] per chunk the file holds.
-///
-/// Reads the index through `source` in stored coordinates.
-/// Returns an empty vector for an index with no address, which is a dataset
-/// whose storage was never allocated. For a version 1 B-tree index, skips chunks whose origin
-/// lies outside `dataspace` and validates every visited leaf entry.
-///
-/// # Errors
-///
-/// Returns [`FormatError::ChunkedReadError`] for invalid layout rank,
-/// [`FormatError::InvalidChunkGeometry`] for a zero chunk dimension or malformed version 1
-/// leaf entry, [`FormatError::BTreeV1ChunkKeyOrder`] if a version 1 internal node stores a
-/// child's left key greater than or equal to its right key, and propagates what the index
-/// walkers report for malformed structures.
-pub(crate) fn collect_chunks_for_layout(
-    source: &(impl ReadAt<StoredAddress> + ?Sized),
-    index: ChunkIndexLayout,
-    chunk_dimensions: &[u64],
-    dataspace: &Dataspace,
-    elem_size: u64,
-    widths: FormatWidths,
-) -> Result<Vec<ChunkInfo>, FormatError> {
-    let dimensions = ChunkDimensions::parse(chunk_dimensions)?;
-    // An undefined index address means no storage is allocated yet, so there is
-    // no index to walk and no chunk to report.
-    let Some(addr) = index.address() else {
-        return Ok(Vec::new());
-    };
-    match index {
-        ChunkIndexLayout::BTreeV1 { .. } => collect_btree_v1_chunks(
-            source,
-            addr,
-            chunk_dimensions,
-            dataspace,
-            widths.offsets,
-            None,
-        ),
-        ChunkIndexLayout::SingleChunk { filtered, .. } => {
-            collect_single_chunk(addr, filtered, dimensions, elem_size)
-        }
-        ChunkIndexLayout::Implicit { .. } => generate_implicit_chunks(
-            addr,
-            &index_grid(dataspace, dimensions.spatial(), GridOrder::RowMajor)?,
-            elem_size,
-        ),
-        ChunkIndexLayout::FixedArray { .. } => collect_fixed_array_chunks(
-            source,
-            addr,
-            dimensions.spatial(),
-            dataspace,
-            elem_size,
-            widths,
-        ),
-        ChunkIndexLayout::ExtensibleArray { .. } => collect_extensible_array_chunks(
-            source,
-            addr,
-            dimensions.spatial(),
-            dataspace,
-            elem_size,
-            widths,
-        ),
-        ChunkIndexLayout::BTreeV2 { .. } => collect_btree_v2_chunks(
-            &BTreeV2Source::new(source),
-            addr,
-            dimensions.spatial(),
-            dataspace,
-            elem_size,
-            widths,
-        ),
-    }
-}
-
-fn collect_single_chunk(
-    address: StoredAddress,
-    filtered: Option<FilteredSingleChunk>,
-    dimensions: ChunkDimensions<'_>,
-    elem_size: u64,
-) -> Result<Vec<ChunkInfo>, FormatError> {
-    let chunk_byte_size = chunk_grid::chunk_byte_size(dimensions.spatial(), elem_size)?;
-    let (chunk_size, filter_mask) = match filtered {
-        Some(filtered) => (filtered.filtered_size, filtered.filter_mask),
-        None => (chunk_byte_size, 0),
-    };
-    Ok(vec![ChunkInfo {
-        chunk_size: StoredChunkSize::v4(chunk_size),
-        filter_mask,
-        offsets: vec![0u64; dimensions.rank()],
-        address,
-    }])
-}
-
-fn collect_fixed_array_chunks(
-    source: &(impl ReadAt<StoredAddress> + ?Sized),
-    address: StoredAddress,
-    spatial_dims: &[u64],
-    dataspace: &Dataspace,
-    elem_size: u64,
-    widths: FormatWidths,
-) -> Result<Vec<ChunkInfo>, FormatError> {
-    let grid = index_grid(dataspace, spatial_dims, GridOrder::RowMajor)?;
-    let mut chunks = Vec::new();
-    fixed_array::read_chunks(
-        source,
-        widths,
-        address,
-        grid.chunk_byte_size(elem_size)?,
-        |slot, record| {
-            chunks.extend(ChunkInfo::in_extent(&grid, slot, record)?);
-            Ok(())
-        },
-    )?;
-    Ok(chunks)
-}
-
-fn collect_extensible_array_chunks(
-    source: &(impl ReadAt<StoredAddress> + ?Sized),
-    address: StoredAddress,
-    spatial_dims: &[u64],
-    dataspace: &Dataspace,
-    elem_size: u64,
-    widths: FormatWidths,
-) -> Result<Vec<ChunkInfo>, FormatError> {
-    let grid = index_grid(dataspace, spatial_dims, GridOrder::UnlimitedFirst)?;
-    let mut chunks = Vec::new();
-    extensible_array::read_chunks(
-        source,
-        widths,
-        address,
-        grid.chunk_byte_size(elem_size)?,
-        |slot, record| {
-            chunks.extend(ChunkInfo::in_extent(&grid, slot, record)?);
-            Ok(())
-        },
-    )?;
-    Ok(chunks)
-}
-
-/// Decodes every allocated chunk record in a version 2 B-tree.
-fn collect_btree_v2_chunks(
-    source: &BTreeV2Source<'_, impl ReadAt<StoredAddress> + ?Sized>,
-    header_address: StoredAddress,
-    chunk_dims: &[u64],
-    dataspace: &Dataspace,
-    elem_size: u64,
-    widths: FormatWidths,
-) -> Result<Vec<ChunkInfo>, FormatError> {
-    if dataspace.dimensions().len() != chunk_dims.len() {
-        return Err(FormatError::ChunkedReadError(format!(
-            "rank mismatch: dataspace has {} dims, layout has {} chunk dims",
-            dataspace.dimensions().len(),
-            chunk_dims.len()
-        )));
-    }
-
-    let fixed_chunk_size = NonZeroU64::new(chunk_grid::chunk_byte_size(chunk_dims, elem_size)?)
-        .ok_or(FormatError::InvalidChunkGeometry(
-            "version 2 B-tree chunks must have a non-zero logical size",
-        ))?;
-    let header = BTreeV2Header::parse_from_source(source, header_address, widths)?;
-    if u64::from(header.num_records_in_root) > header.total_records {
-        return Err(FormatError::ChunkedReadError(
-            "version 2 B-tree root record count exceeds the total record count".into(),
-        ));
-    }
-    let context = BTreeV2ChunkRecordContext::new(
-        header.tree_type,
-        widths.offsets,
-        chunk_dims.len(),
-        fixed_chunk_size,
-        LayoutVersion::Four,
-    )?;
-    context.require_record_size(header.record_size)?;
-
-    let records = btree_v2::collect_btree_v2_records_from_source(source, &header, widths.offsets)?;
-    let expected_records = header.total_records.to_usize()?;
-    if records.len() != expected_records {
-        return Err(FormatError::ChunkedReadError(format!(
-            "version 2 B-tree header declares {expected_records} records but traversal returned \
-             {}",
-            records.len()
-        )));
-    }
-
-    let mut chunks = Vec::with_capacity(records.len());
-    for raw in records {
-        let record = context.decode(&raw)?;
-        let offsets = chunk_grid::offsets_from_scaled(chunk_dims, &record.scaled_offsets)?;
-        let end = record.address.checked_add(record.stored_size)?;
-        if end.get() > source.len() {
-            return Err(FormatError::ChunkedReadError(format!(
-                "version 2 B-tree chunk at {} with size {} extends past the source length {}",
-                record.address.get(),
-                record.stored_size,
-                source.len()
-            )));
-        }
-        if offsets
-            .iter()
-            .zip(dataspace.dimensions())
-            .any(|(offset, dimension)| offset >= dimension)
-        {
-            continue;
-        }
-        chunks.push(ChunkInfo {
-            chunk_size: StoredChunkSize::v4(record.stored_size),
-            filter_mask: record.filter_mask,
-            offsets,
-            address: record.address,
-        });
-    }
-    Ok(chunks)
-}
-
-/// Reports each allocated chunk's stored address, size, filter mask, and logical offsets.
-///
-/// Reads the index described by `layout` through the stored-coordinate `source` view using
-/// [`collect_chunks_for_layout`].
-///
-/// Returns an empty vector when the index address is undefined.
-///
-/// # Errors
-///
-/// Returns [`FormatError::ChunkedReadError`] if `layout` is not chunked, its chunk dimensions are
-/// empty, or its element size is zero, and errors from [`collect_chunks_for_layout`].
-pub(crate) fn enumerate_chunks(
-    source: &(impl ReadAt<StoredAddress> + ?Sized),
-    layout: &DataLayout,
-    dataspace: &Dataspace,
-    widths: FormatWidths,
-) -> Result<Vec<ChunkInfo>, FormatError> {
-    let chunked = ChunkedLayout::parse(layout, "enumerate_chunks")?;
-    let elem_size = ChunkDimensions::parse(chunked.chunk_dimensions())?.nonzero_element_size()?;
-    collect_chunks_for_layout(
-        source,
-        chunked.index(),
-        chunked.chunk_dimensions(),
-        dataspace,
-        elem_size.get(),
-        widths,
-    )
 }
 
 /// Reads and decodes each allocated chunk of a chunked dataset in address order, and calls
@@ -2339,157 +1427,6 @@ pub(crate) fn plan_dense_grid(
     Some(DenseChunkGrid { grid_order })
 }
 
-/// Returns the stored-coordinate ranges of a chunked dataset's allocated chunks and index blocks.
-///
-/// The in-place editor uses these ranges to reclaim the dataset's storage on delete.
-///
-/// Returns both halves empty when the index address is undefined. The caller checks mutual
-/// overlap and file bounds before reclaiming these ranges.
-///
-/// Chunk data spans come from the same index walkers the reader uses
-/// ([`collect_chunks_for_layout`]); index-structure spans come from
-/// [`collect_chunk_index_spans`]. `widths` are the address and length widths from the
-/// superblock.
-///
-/// # Errors
-///
-/// Returns [`FormatError::ChunkedReadError`] if `layout` is not chunked or its chunk dimensions
-/// are invalid, or [`FormatError::OffsetOverflow`] if a chunk's exclusive end exceeds
-/// [`u64::MAX`]. Propagates index walker errors.
-pub(crate) fn collect_chunked_storage_spans(
-    source: &(impl ReadAt<StoredAddress> + ?Sized),
-    layout: &DataLayout,
-    dataspace: &Dataspace,
-    widths: FormatWidths,
-) -> Result<ChunkedStorageSpans, FormatError> {
-    let chunked = ChunkedLayout::parse(layout, "collect_chunked_storage_spans")?;
-    let chunk_index = chunked.index();
-    let chunk_dimensions = chunked.chunk_dimensions();
-    // An undefined index address means no storage is allocated yet.
-    if chunk_index.address().is_none() {
-        return Ok(ChunkedStorageSpans {
-            data: Vec::new(),
-            index: Vec::new(),
-        });
-    }
-    let dimensions = ChunkDimensions::parse(chunk_dimensions)?;
-    let elem_size = dimensions.nonzero_element_size()?.get();
-
-    let mut data: Vec<AddressRange<StoredAddress>> = Vec::new();
-
-    if let ChunkIndexLayout::FixedArray {
-        address: Some(address),
-    } = chunk_index
-    {
-        let chunk_bytes = chunk_grid::chunk_byte_size(dimensions.spatial(), elem_size)?;
-        fixed_array::read_chunks(source, widths, address, chunk_bytes, |_, record| {
-            if record.stored_size != 0 {
-                data.push(AddressRange::new(record.address, record.stored_size)?);
-            }
-            Ok(())
-        })?;
-        let index = collect_chunk_index_spans(source, chunk_index, dimensions.ndims(), widths)?;
-        return Ok(ChunkedStorageSpans { data, index });
-    }
-
-    // Chunk data blocks (the walkers omit unallocated chunks). Build checked ranges before the
-    // caller can admit any of them to returned-space state.
-    for ci in collect_chunks_for_layout(
-        source,
-        chunk_index,
-        chunk_dimensions,
-        dataspace,
-        elem_size,
-        widths,
-    )? {
-        if let Some(range) = ci.non_empty_stored_range()? {
-            data.push(range);
-        }
-    }
-
-    // The chunk index's own structure blocks.
-    let index = collect_chunk_index_spans(source, chunk_index, dimensions.ndims(), widths)?;
-    Ok(ChunkedStorageSpans { data, index })
-}
-
-/// A chunked dataset's on-disk footprint, split by the two kinds of structure it
-/// occupies: `data` holds the chunk data blocks and `index` holds the chunk
-/// index's own structure blocks. Callers that only need the whole footprint can
-/// concatenate the two.
-///
-/// The split describes storage structure. A caller reclaiming these spans separately establishes
-/// the PAGE class appropriate to each index kind and its proven placement.
-#[derive(Clone, Debug, Eq, PartialEq)]
-pub(crate) struct ChunkedStorageSpans {
-    pub(crate) data: Vec<AddressRange<StoredAddress>>,
-    pub(crate) index: Vec<AddressRange<StoredAddress>>,
-}
-
-/// Returns the stored-coordinate ranges of a chunked dataset's index *structure*
-/// (not its chunk data): the B-tree v1 nodes, fixed-array header and data block,
-/// or extensible-array header, index, super, and data blocks, by index type.
-/// Single-chunk and implicit indexes have no separate structure (their footprint is the chunk
-/// data alone), so they return an empty vector. Version 2 B-trees use the generic storage walker,
-/// which returns the exact `BTHD`, `BTIN`, and `BTLF` allocations.
-///
-/// `ndims` is `chunk_dimensions.len()` (rank + 1), as [`collect_chunk_info_from_slice`]
-/// takes. Shared by [`collect_chunked_storage_spans`]; kept separate so the
-/// per-type dispatch lives next to the chunk-data dispatch it mirrors.
-///
-/// # Errors
-///
-/// Propagates errors from the selected index walker.
-fn collect_chunk_index_spans(
-    source: &(impl ReadAt<StoredAddress> + ?Sized),
-    index: ChunkIndexLayout,
-    ndims: usize,
-    widths: FormatWidths,
-) -> Result<Vec<AddressRange<StoredAddress>>, FormatError> {
-    // An undefined index address means the index structure was never written.
-    let Some(index_addr) = index.address() else {
-        return Ok(Vec::new());
-    };
-    match index {
-        ChunkIndexLayout::BTreeV1 { .. } => {
-            collect_chunk_btree_node_spans(source, index_addr, ndims, widths.offsets)
-        }
-        // Single chunk and implicit indexes have no separate index structure.
-        ChunkIndexLayout::SingleChunk { .. } | ChunkIndexLayout::Implicit { .. } => Ok(Vec::new()),
-        ChunkIndexLayout::FixedArray { .. } => fixed_array::index_spans(source, widths, index_addr),
-        ChunkIndexLayout::ExtensibleArray { .. } => {
-            extensible_array::index_spans(source, widths, index_addr)
-        }
-        ChunkIndexLayout::BTreeV2 { .. } => {
-            crate::btree::v2::collect_btree_v2_storage_extents(source, index_addr, widths)
-                .map(|extents| extents.into_iter().map(Extent::range).collect())
-        }
-    }
-}
-
-/// Returns the stored-coordinate ranges of the index blocks described by `layout`.
-///
-/// The editor uses these ranges to determine whether it can rebuild the index in one contiguous
-/// region. Returns an empty vector for an undefined index address, a single-chunk index, or an
-/// implicit index.
-///
-/// # Errors
-///
-/// Returns [`FormatError::ChunkedReadError`] if `layout` is not chunked. Propagates errors from
-/// [`collect_chunk_index_spans`].
-pub(crate) fn chunk_index_spans(
-    source: &(impl ReadAt<StoredAddress> + ?Sized),
-    layout: &DataLayout,
-    widths: FormatWidths,
-) -> Result<Vec<AddressRange<StoredAddress>>, FormatError> {
-    let chunked = ChunkedLayout::parse(layout, "chunk_index_spans")?;
-    collect_chunk_index_spans(
-        source,
-        chunked.index(),
-        chunked.chunk_dimensions().len(),
-        widths,
-    )
-}
-
 /// Reads a whole chunked dataset from a file buffer with index and decoded-chunk caching.
 ///
 /// Dataset dimensions are converted to host-sized indexes only for a nonempty output.
@@ -2558,7 +1495,7 @@ pub(crate) fn read_chunked_data_cached_framed(
 
     let parsed_index = cache.parsed_index_or_load(|| {
         ParsedChunkIndex::new(
-            collect_resident_chunks_for_layout(
+            chunk_index::collect_resident_chunks_for_layout(
                 source,
                 index,
                 chunk_dimensions,
@@ -2611,81 +1548,6 @@ pub(crate) fn read_chunked_data_cached_framed(
     }
 
     assembly.finish()
-}
-
-/// Walks `index` through the resident `source` view and reports chunks in index order.
-///
-/// Returns an empty vector if the index address is undefined, as it is before the dataset's
-/// storage is allocated. [`collect_chunks_for_layout`] walks an index the same way
-/// through [`ReadAt`].
-///
-/// # Errors
-///
-/// Returns [`FormatError::ChunkedReadError`] if `chunk_dimensions` is empty or the chunk geometry
-/// is invalid, and the errors of reading a malformed index.
-pub(crate) fn collect_resident_chunks_for_layout(
-    source: StoredBytes<'_>,
-    index: ChunkIndexLayout,
-    chunk_dimensions: &[u64],
-    dataspace: &Dataspace,
-    elem_size: u64,
-    widths: FormatWidths,
-) -> Result<Vec<ChunkInfo>, FormatError> {
-    let file_data = source.metadata_frame();
-    let dimensions = ChunkDimensions::parse(chunk_dimensions)?;
-    let Some(addr) = index.address() else {
-        return Ok(Vec::new());
-    };
-    match index {
-        ChunkIndexLayout::BTreeV1 { .. } => collect_btree_v1_chunks_with(
-            |address| {
-                BTreeV1ChunkNode::parse_at(
-                    file_data.bytes(),
-                    address.get().to_usize()?,
-                    widths.offsets,
-                    dimensions.ndims(),
-                )
-                .map(ChunkNodeBytes::Borrowed)
-            },
-            addr,
-            chunk_dimensions,
-            dataspace,
-            widths.offsets,
-            None,
-        ),
-        ChunkIndexLayout::SingleChunk { filtered, .. } => {
-            collect_single_chunk(addr, filtered, dimensions, elem_size)
-        }
-        ChunkIndexLayout::Implicit { .. } => generate_implicit_chunks(
-            addr,
-            &index_grid(dataspace, dimensions.spatial(), GridOrder::RowMajor)?,
-            elem_size,
-        ),
-        ChunkIndexLayout::FixedArray { .. } => collect_fixed_array_chunks(
-            &source,
-            addr,
-            dimensions.spatial(),
-            dataspace,
-            elem_size,
-            widths,
-        ),
-        ChunkIndexLayout::ExtensibleArray { .. } => collect_extensible_array_chunks(
-            &source,
-            addr,
-            dimensions.spatial(),
-            dataspace,
-            elem_size,
-            widths,
-        ),
-        ChunkIndexLayout::BTreeV2 { .. } => collect_btree_v2_chunks(
-            &BTreeV2Source::resident(source),
-            addr,
-            dimensions.spatial(),
-            dataspace,
-            elem_size,
-            widths,
-        ),
-    }
 }
 
 fn materialized_dims(dims: &[u64]) -> Result<Vec<usize>, FormatError> {
@@ -4536,7 +3398,7 @@ mod tests {
         image.extend_from_slice(&stored);
         let addresses = AddressMap::from_effective_base(BaseAddress::new(512));
         assert_eq!(
-            collect_resident_chunks_for_layout(
+            chunk_index::collect_resident_chunks_for_layout(
                 PhysicalBytes::for_test(&image, addresses).stored().unwrap(),
                 ChunkIndexLayout::BTreeV2 {
                     address: Some(StoredAddress::new(if child { 0 } else { invalid_address })),
@@ -4620,7 +3482,7 @@ mod tests {
         let chunk_dimensions = [chunk_dims[0], chunk_dims[1], 4];
         let offset_size = u8::try_from(widths.offset).unwrap();
         let length_size = u8::try_from(widths.length).unwrap();
-        let memory = collect_chunks_for_layout(
+        let memory = chunk_index::collect_chunks_for_layout(
             &source::zero_base_source(&BytesSource::new(&file)),
             index,
             &chunk_dimensions,
@@ -4629,7 +3491,7 @@ mod tests {
             FormatWidths::from_sizes(offset_size, length_size).unwrap(),
         )
         .unwrap();
-        let bounded = collect_chunks_for_layout(
+        let bounded = chunk_index::collect_chunks_for_layout(
             &source::zero_base_source(&ReadSeekSource::new(Cursor::new(&file)).unwrap()),
             index,
             &chunk_dimensions,
@@ -4714,7 +3576,7 @@ mod tests {
             },
         };
 
-        let spans = collect_chunked_storage_spans(
+        let spans = chunk_index::collect_chunked_storage_spans(
             &source::zero_base_source(&BytesSource::new(&file)),
             &layout,
             &btree_v2_dataspace(&[16, 16]),
@@ -4776,7 +3638,7 @@ mod tests {
             },
         };
 
-        let Err(err) = collect_chunked_storage_spans(
+        let Err(err) = chunk_index::collect_chunked_storage_spans(
             &source::zero_base_source(&BytesSource::new(&file)),
             &layout,
             &btree_v2_dataspace(&[2, 2]),
@@ -4833,7 +3695,7 @@ mod tests {
         file[..header.len()].copy_from_slice(&header);
         file[root_at..root_at + leaf.len()].copy_from_slice(&leaf);
 
-        let chunks = collect_chunks_for_layout(
+        let chunks = chunk_index::collect_chunks_for_layout(
             &source::zero_base_source(&BytesSource::new(&file)),
             ChunkIndexLayout::BTreeV2 {
                 address: Some(StoredAddress::new(0)),
@@ -4897,7 +3759,7 @@ mod tests {
             },
         };
 
-        let spans = collect_chunked_storage_spans(
+        let spans = chunk_index::collect_chunked_storage_spans(
             &source::zero_base_source(&BytesSource::new(&file)),
             &layout,
             &btree_v2_dataspace(&[6, 4]),
@@ -4933,7 +3795,7 @@ mod tests {
         let mut file = vec![0u8; 0x400];
         file[..wrong_type.len()].copy_from_slice(&wrong_type);
         assert_eq!(
-            collect_chunks_for_layout(
+            chunk_index::collect_chunks_for_layout(
                 &source::zero_base_source(&BytesSource::new(&file)),
                 index,
                 &[2, 2, 4],
@@ -4950,7 +3812,7 @@ mod tests {
                 .build(widths);
         file[..wrong_size.len()].copy_from_slice(&wrong_size);
         assert_eq!(
-            collect_chunks_for_layout(
+            chunk_index::collect_chunks_for_layout(
                 &source::zero_base_source(&BytesSource::new(&file)),
                 index,
                 &[2, 2, 4],
@@ -4984,7 +3846,7 @@ mod tests {
         file[..header.len()].copy_from_slice(&header);
         file[root_at..root_at + leaf.len()].copy_from_slice(&leaf);
 
-        let err = collect_chunks_for_layout(
+        let err = chunk_index::collect_chunks_for_layout(
             &source::zero_base_source(&BytesSource::new(&file)),
             ChunkIndexLayout::BTreeV2 {
                 address: Some(StoredAddress::new(0)),
@@ -5022,7 +3884,7 @@ mod tests {
         file[root_at..root_at + leaf.len()].copy_from_slice(&leaf);
 
         assert_eq!(
-            collect_chunks_for_layout(
+            chunk_index::collect_chunks_for_layout(
                 &source::zero_base_source(&BytesSource::new(&file)),
                 ChunkIndexLayout::BTreeV2 {
                     address: Some(StoredAddress::new(0)),
@@ -5064,7 +3926,7 @@ mod tests {
         let mut file_data = vec![0u8; 0x3000];
         file_data[..btree.len()].copy_from_slice(&btree);
 
-        let result = collect_chunk_info_from_slice(
+        let result = chunk_index::collect_chunk_info_from_slice(
             &file_data,
             StoredAddress::new(0),
             ndims,
@@ -5123,7 +3985,7 @@ mod tests {
         let mut file_data = vec![0u8; 0x3000];
         file_data[at..at + leaf.len()].copy_from_slice(&leaf);
 
-        let spans = collect_chunk_btree_node_spans(
+        let spans = chunk_index::collect_chunk_btree_node_spans(
             &source::zero_base_source(&BytesSource::new(&file_data)),
             StoredAddress::new(at as u64),
             ndims,
@@ -5155,7 +4017,7 @@ mod tests {
         file[l1..l1 + leaf1.len()].copy_from_slice(&leaf1);
         file[root..root + internal.len()].copy_from_slice(&internal);
 
-        let mut spans = collect_chunk_btree_node_spans(
+        let mut spans = chunk_index::collect_chunk_btree_node_spans(
             &source::zero_base_source(&BytesSource::new(&file)),
             StoredAddress::new(root as u64),
             ndims,
@@ -5215,7 +4077,7 @@ mod tests {
         }
         let file = image.build();
         assert_eq!(
-            collect_chunk_info_from_slice(
+            chunk_index::collect_chunk_info_from_slice(
                 &file[base..],
                 StoredAddress::new(0x100),
                 2,
@@ -5247,19 +4109,26 @@ mod tests {
         let mut children = node.children();
         assert_eq!(children.next().unwrap().unwrap(), StoredAddress::new(0x200));
         assert_eq!(
-            collect_chunk_info(&framed, StoredAddress::new(0x200), 2, offset_width).unwrap(),
+            chunk_index::collect_chunk_info(&framed, StoredAddress::new(0x200), 2, offset_width)
+                .unwrap(),
             chunks[..1]
         );
         assert_eq!(children.next().unwrap().unwrap(), StoredAddress::new(0x300));
         assert!(children.next().is_none());
         assert_eq!(node.stored_len(), nodes[0].1.len());
         assert_eq!(
-            collect_chunk_info(&framed, StoredAddress::new(0x100), 2, offset_width).unwrap(),
+            chunk_index::collect_chunk_info(&framed, StoredAddress::new(0x100), 2, offset_width)
+                .unwrap(),
             chunks
         );
         assert_eq!(
-            collect_chunk_btree_node_spans(&framed, StoredAddress::new(0x100), 2, offset_width)
-                .unwrap(),
+            chunk_index::collect_chunk_btree_node_spans(
+                &framed,
+                StoredAddress::new(0x100),
+                2,
+                offset_width
+            )
+            .unwrap(),
             nodes
                 .iter()
                 .map(|(address, bytes)| AddressRange::new(
@@ -5304,7 +4173,7 @@ mod tests {
         let address = StoredAddress::new(offset.to_u64());
         let width = OffsetWidth::Eight;
         assert_eq!(
-            collect_chunk_info_from_slice(&image, address, 2, width).unwrap_err(),
+            chunk_index::collect_chunk_info_from_slice(&image, address, 2, width).unwrap_err(),
             FormatError::UnexpectedEof {
                 expected: offset + header_len,
                 available: image.len(),
@@ -5316,12 +4185,13 @@ mod tests {
         };
         let source = PlacedSource::new(0, image);
         assert_eq!(
-            collect_chunk_info(&source.framed(), address, 2, width).unwrap_err(),
+            chunk_index::collect_chunk_info(&source.framed(), address, 2, width).unwrap_err(),
             expected,
         );
         assert_eq!(source.reads.take(), [(offset.to_u64(), header_len)]);
         assert_eq!(
-            collect_chunk_btree_node_spans(&source.framed(), address, 2, width).unwrap_err(),
+            chunk_index::collect_chunk_btree_node_spans(&source.framed(), address, 2, width)
+                .unwrap_err(),
             expected,
         );
         assert_eq!(source.reads.take(), [(offset.to_u64(), header_len)]);
@@ -5350,7 +4220,7 @@ mod tests {
         image.place(0x200, &descendant);
         let source = BytesSource::new(image.build());
         assert_eq!(
-            collect_chunk_info(
+            chunk_index::collect_chunk_info(
                 &source::zero_base_source(&source),
                 StoredAddress::new(0),
                 2,
@@ -5360,7 +4230,7 @@ mod tests {
             expected
         );
         assert_eq!(
-            collect_chunk_btree_node_spans(
+            chunk_index::collect_chunk_btree_node_spans(
                 &source::zero_base_source(&source),
                 StoredAddress::new(0),
                 2,
@@ -5436,8 +4306,13 @@ mod tests {
             FormatError::InvalidBTreeSignature
         };
         assert_eq!(
-            collect_chunk_info_from_slice(&image, StoredAddress::new(0x100), 2, offset_width)
-                .unwrap_err(),
+            chunk_index::collect_chunk_info_from_slice(
+                &image,
+                StoredAddress::new(0x100),
+                2,
+                offset_width
+            )
+            .unwrap_err(),
             resident_error,
         );
         let source_error = if truncated {
@@ -5460,13 +4335,18 @@ mod tests {
         }
         let source = PlacedSource::new(base, image);
         assert_eq!(
-            collect_chunk_info(&source.framed(), StoredAddress::new(0x100), 2, offset_width)
-                .unwrap_err(),
+            chunk_index::collect_chunk_info(
+                &source.framed(),
+                StoredAddress::new(0x100),
+                2,
+                offset_width
+            )
+            .unwrap_err(),
             source_error,
         );
         assert_eq!(source.reads.take(), expected_reads);
         assert_eq!(
-            collect_chunk_btree_node_spans(
+            chunk_index::collect_chunk_btree_node_spans(
                 &source.framed(),
                 StoredAddress::new(0x100),
                 2,
@@ -5518,8 +4398,12 @@ mod tests {
             },
         };
         let dataspace = Dataspace::simple(vec![payloads.len().to_u64()], None).unwrap();
-        let actual =
-            collect_chunked_storage_spans(&source.framed(), &layout, &dataspace, FORMAT_WIDTHS);
+        let actual = chunk_index::collect_chunked_storage_spans(
+            &source.framed(),
+            &layout,
+            &dataspace,
+            FORMAT_WIDTHS,
+        );
         let walks = match shape {
             TraversalShape::Binary(_) | TraversalShape::Chain(_) => {
                 let mut spans = actual.unwrap();
@@ -5567,7 +4451,7 @@ mod tests {
         let source = BytesSource::new(bytes);
         let expected = FormatError::InvalidBTreeSignature;
         assert_eq!(
-            collect_chunk_info(
+            chunk_index::collect_chunk_info(
                 &source::zero_base_source(&source),
                 StoredAddress::new(0),
                 2,
@@ -5577,7 +4461,7 @@ mod tests {
             expected
         );
         assert_eq!(
-            collect_chunk_btree_node_spans(
+            chunk_index::collect_chunk_btree_node_spans(
                 &source::zero_base_source(&source),
                 StoredAddress::new(0),
                 2,
@@ -5742,7 +4626,7 @@ mod tests {
         let mut file_data = vec![0u8; 0x1000];
         file_data[..btree.len()].copy_from_slice(&btree);
 
-        let result = collect_chunk_info_from_slice(
+        let result = chunk_index::collect_chunk_info_from_slice(
             &file_data,
             StoredAddress::new(0),
             ndims,
@@ -5763,7 +4647,7 @@ mod tests {
         let mut file_data = vec![0u8; 0x1000];
         file_data[..btree.len()].copy_from_slice(&btree);
 
-        let result = collect_chunk_info_from_slice(
+        let result = chunk_index::collect_chunk_info_from_slice(
             &file_data,
             StoredAddress::new(0),
             ndims,
@@ -5781,7 +4665,7 @@ mod tests {
         let mut file_data = vec![0u8; 0x1000];
         file_data[..node.len()].copy_from_slice(&node);
 
-        let err = collect_chunk_info_from_slice(
+        let err = chunk_index::collect_chunk_info_from_slice(
             &file_data,
             StoredAddress::new(0),
             ndims,
@@ -6152,14 +5036,28 @@ mod tests {
             })
             .collect::<Vec<_>>();
         assert_eq!(
-            collect_chunks_for_layout(&stored, index, &[1, 8], &dataspace, 8, FORMAT_WIDTHS,)
-                .unwrap(),
+            chunk_index::collect_chunks_for_layout(
+                &stored,
+                index,
+                &[1, 8],
+                &dataspace,
+                8,
+                FORMAT_WIDTHS,
+            )
+            .unwrap(),
             expected,
         );
         let first = cache.metadata_cache_stats().unwrap();
         assert_eq!(
-            collect_chunks_for_layout(&stored, index, &[1, 8], &dataspace, 8, FORMAT_WIDTHS,)
-                .unwrap(),
+            chunk_index::collect_chunks_for_layout(
+                &stored,
+                index,
+                &[1, 8],
+                &dataspace,
+                8,
+                FORMAT_WIDTHS,
+            )
+            .unwrap(),
             expected,
         );
         let requests = observed.requests.into_inner();
@@ -6233,7 +5131,7 @@ mod tests {
         let dataspace = Dataspace::simple(dims.to_vec(), Some(max_dims.to_vec())).unwrap();
         let chunk_dimensions: Vec<u64> = chunk_dims.iter().copied().chain([4]).collect();
 
-        let read = collect_chunks_for_layout(
+        let read = chunk_index::collect_chunks_for_layout(
             &source::zero_base_source(&BytesSource::new(&file)),
             index,
             &chunk_dimensions,
@@ -6271,7 +5169,7 @@ mod tests {
         )
         .unwrap();
 
-        let err = collect_chunks_for_layout(
+        let err = chunk_index::collect_chunks_for_layout(
             &source::zero_base_source(&BytesSource::new(&file)),
             index,
             &[2, 2, 4],
@@ -6559,7 +5457,7 @@ mod tests {
         };
         let dataspace = Dataspace::simple(shape.to_vec(), None).unwrap();
 
-        for chunk in collect_chunks_for_layout(
+        for chunk in chunk_index::collect_chunks_for_layout(
             &source::zero_base_source(&BytesSource::new(&file_data)),
             index,
             &chunk_dimensions,
@@ -6806,88 +5704,14 @@ mod tests {
         let mut file_data = vec![0u8; 512];
         file_data[..buf.len()].copy_from_slice(&buf);
 
-        let err =
-            collect_chunk_info_from_slice(&file_data, StoredAddress::new(0), 2, OffsetWidth::Eight)
-                .unwrap_err();
+        let err = chunk_index::collect_chunk_info_from_slice(
+            &file_data,
+            StoredAddress::new(0),
+            2,
+            OffsetWidth::Eight,
+        )
+        .unwrap_err();
         assert_eq!(err, FormatError::InvalidBTreeNodeType(0));
-    }
-
-    // --- Implicit chunk generation tests ---
-
-    #[rstest]
-    #[case::one_dimensional(
-        vec![100],
-        None,
-        vec![20],
-        8,
-        vec![
-            (0x1000, vec![0], 160),
-            (0x10a0, vec![20], 160),
-            (0x1140, vec![40], 160),
-            (0x11e0, vec![60], 160),
-            (0x1280, vec![80], 160),
-        ],
-    )]
-    #[case::two_dimensional(
-        vec![10, 6],
-        None,
-        vec![4, 3],
-        4,
-        vec![
-            (0x1000, vec![0, 0], 48),
-            (0x1030, vec![0, 3], 48),
-            (0x1060, vec![4, 0], 48),
-            (0x1090, vec![4, 3], 48),
-            (0x10c0, vec![8, 0], 48),
-            (0x10f0, vec![8, 3], 48),
-        ],
-    )]
-    #[case::partial_edge(
-        vec![25],
-        None,
-        vec![10],
-        8,
-        vec![
-            (0x1000, vec![0], 80),
-            (0x1050, vec![10], 80),
-            (0x10a0, vec![20], 80),
-        ],
-    )]
-    #[case::large_element_width(
-        vec![1],
-        None,
-        vec![1],
-        u64::from(u32::MAX) + 1,
-        vec![(0x1000, vec![0], u64::from(u32::MAX) + 1)],
-    )]
-    #[case::maximum_extent_stride(
-        vec![4, 4],
-        Some(vec![MaxExtent::Fixed(4), MaxExtent::Fixed(8)]),
-        vec![2, 2],
-        4,
-        vec![
-            (0x1000, vec![0, 0], 16),
-            (0x1010, vec![0, 2], 16),
-            (0x1040, vec![2, 0], 16),
-            (0x1050, vec![2, 2], 16),
-        ],
-    )]
-    fn implicit_chunks_follow_the_index_grid(
-        #[case] dims: Vec<u64>,
-        #[case] max_dims: Option<Vec<MaxExtent>>,
-        #[case] chunk_dims: Vec<u64>,
-        #[case] element_size: u64,
-        #[case] expected: Vec<(u64, Vec<u64>, u64)>,
-    ) {
-        let grid =
-            ChunkGrid::new(&chunk_dims, &dims, max_dims.as_deref(), GridOrder::RowMajor).unwrap();
-        let chunks =
-            generate_implicit_chunks(StoredAddress::new(0x1000), &grid, element_size).unwrap();
-        let actual: Vec<_> = chunks
-            .into_iter()
-            .map(|chunk| (chunk.address.get(), chunk.offsets, chunk.chunk_size.get()))
-            .collect();
-        assert_eq!(actual, expected);
     }
 
     // --- V4 single chunk synthetic test ---
@@ -7051,11 +5875,16 @@ mod tests {
             GridIndex::ExtensibleArray => GridOrder::UnlimitedFirst,
             GridIndex::BTreeV1 | GridIndex::FixedArray | GridIndex::Implicit => GridOrder::RowMajor,
         };
-        let slots: Vec<_> = index_grid(&dataspace, &GRID_CHUNK, order)
-            .unwrap()
-            .slots_in_extent()
-            .unwrap()
-            .collect();
+        let slots: Vec<_> = ChunkGrid::new(
+            &GRID_CHUNK,
+            dataspace.dimensions(),
+            dataspace.max_dimensions(),
+            order,
+        )
+        .unwrap()
+        .slots_in_extent()
+        .unwrap()
+        .collect();
         let address = |position: usize| match kind {
             GridIndex::Implicit => GRID_DATA + position as u64 * GRID_CHUNK_BYTES,
             GridIndex::BTreeV1 | GridIndex::ExtensibleArray | GridIndex::FixedArray => {
@@ -7262,7 +6091,7 @@ mod tests {
             })
             .collect();
 
-        let buffered = collect_resident_chunks_for_layout(
+        let buffered = chunk_index::collect_resident_chunks_for_layout(
             source::zero_base_bytes(&file),
             *index,
             chunk_dimensions,
@@ -7271,7 +6100,7 @@ mod tests {
             FORMAT_WIDTHS,
         )
         .unwrap();
-        let streamed = collect_chunks_for_layout(
+        let streamed = chunk_index::collect_chunks_for_layout(
             &source::zero_base_source(&BytesSource::new(&file)),
             *index,
             chunk_dimensions,
