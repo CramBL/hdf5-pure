@@ -13,11 +13,11 @@ use alloc::vec;
 use alloc::vec::Vec;
 #[cfg(test)]
 use core::borrow::Borrow;
-use core::fmt;
 use core::hash::Hash;
 use core::hash::Hasher;
 
 use hdf5_pure_core::PhysicalAddress;
+use hdf5_pure_core::TraversalLimit;
 
 use crate::address::AddressMap;
 use crate::address::StoredAddress;
@@ -536,36 +536,6 @@ pub(crate) enum TraversalError<E> {
     },
 }
 
-/// The count that bounds a traversal of an object graph, as
-/// [`Error::TraversalLimitExceeded`](crate::Error::TraversalLimitExceeded) reports it.
-///
-/// A copy, made by [`File::copy_from`](crate::File::copy_from) or by the
-/// [`File::commit`](crate::File::commit) that applies a [`File::copy`](crate::File::copy), reads
-/// the objects its source reaches through hard links, up to a limit on the objects and another on
-/// the hard links. A repack, such as [`repack`](crate::repack()), reads the objects of its source
-/// the same way, and also limits how deep it nests the groups it writes.
-#[non_exhaustive]
-#[derive(Clone, Copy, Debug, Eq, Hash, PartialEq)]
-pub enum TraversalLimit {
-    /// The depth of the deepest group a repack writes, in links from the root group.
-    Depth,
-    /// The number of hard links the traversal reads, each link counted.
-    Links,
-    /// The number of objects the traversal reads, each object counted once however many links
-    /// target it.
-    Objects,
-}
-
-impl fmt::Display for TraversalLimit {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.write_str(match self {
-            Self::Depth => "levels of nested groups",
-            Self::Links => "hard links",
-            Self::Objects => "objects",
-        })
-    }
-}
-
 /// The objects a discovery has reached, in the order it reached them, and the expansions of the
 /// first of them.
 struct Worklist<T, L> {
@@ -623,6 +593,7 @@ mod tests {
     use std::thread;
 
     use hdf5_pure_core::PhysicalAddress;
+    use hdf5_pure_core::TraversalLimit;
     use rstest::rstest;
 
     use super::Expansion;
@@ -635,7 +606,6 @@ mod tests {
     use super::ObjectTraversal;
     use super::TraversalBudget;
     use super::TraversalError;
-    use super::TraversalLimit;
 
     #[test]
     fn a_tree_lists_each_object_after_its_targets_in_link_order() {
