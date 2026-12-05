@@ -9,7 +9,7 @@ use hdf5_pure::{AttrValue, File, FileAccessProperties, MetadataCacheConfig, Read
 use libhdf5::Extent;
 use libhdf5::dataset::AllocTime;
 use libhdf5::file::LibraryVersion;
-use ndarray::IxDyn;
+use ndarray::{ArrayD, IxDyn};
 use rstest::rstest;
 use test_util_hdf5::file;
 use test_util_hdf5::reader::ReadBackend;
@@ -163,6 +163,158 @@ fn shared_metadata_reads_preserve_native_values_and_userblock_coordinates(
     assert!(!dataset.chunk_cache_stats().index_loaded());
     drop(dataset);
     file.close().unwrap();
+}
+
+#[rstest]
+#[case::rank_1(
+    &[35],
+    &[3],
+    &[
+        (&[33][..], &[2][..]),
+        (&[34][..], &[1][..]),
+        (&[14][..], &[1][..]),
+        (&[5][..], &[15][..]),
+        (&[0][..], &[35][..]),
+    ],
+)]
+#[case::rank_2(
+    &[13, 14],
+    &[2, 3],
+    &[
+        (&[12, 12][..], &[1, 2][..]),
+        (&[12, 13][..], &[1, 1][..]),
+        (&[5, 4][..], &[3, 5][..]),
+        (&[2, 6][..], &[2, 3][..]),
+        (&[0, 0][..], &[13, 14][..]),
+    ],
+)]
+#[case::rank_3(
+    &[7, 7, 7],
+    &[2, 2, 2],
+    &[
+        (&[6, 6, 6][..], &[1, 1, 1][..]),
+        (&[1, 2, 1][..], &[4, 4, 3][..]),
+        (&[4, 0, 2][..], &[2, 2, 2][..]),
+        (&[0, 0, 0][..], &[7, 7, 7][..]),
+    ],
+)]
+fn multi_level_v1_btree_region_reads_match_libhdf5_with_and_without_index_cache(
+    #[case] shape: &[usize],
+    #[case] chunk: &[usize],
+    #[case] queries: &[(&[usize], &[usize])],
+    #[values(ReadBackend::Buffered, ReadBackend::Streaming)] backend: ReadBackend,
+) {
+    let directory = tempfile::tempdir().unwrap();
+    let path = directory.path().join("multi-level-v1.h5");
+    let expected = create_sparse_multi_level_v1_dataset(&path, shape, chunk, queries);
+
+    let file = backend.open(&path).unwrap();
+    let uncached = file
+        .dataset_with_options(
+            "d",
+            DatasetAccessProperties::new()
+                .with_chunk_cache(ChunkCacheConfig::disabled().with_index_cache(false)),
+        )
+        .unwrap();
+    let cached = file
+        .dataset_with_options(
+            "d",
+            DatasetAccessProperties::new()
+                .with_chunk_cache(ChunkCacheConfig::disabled().with_index_cache(true)),
+        )
+        .unwrap();
+    assert_eq!(uncached.chunk_index().unwrap(), Some(ChunkIndex::BTreeV1));
+    assert_eq!(cached.chunk_index().unwrap(), Some(ChunkIndex::BTreeV1));
+
+    for ((start, count), expected_values) in queries.iter().zip(&expected) {
+        let start_u64: Vec<u64> = start.iter().map(|&v| v as u64).collect();
+        let count_u64: Vec<u64> = count.iter().map(|&v| v as u64).collect();
+        assert_eq!(
+            uncached.read_u32_region(&start_u64, &count_u64).unwrap(),
+            *expected_values,
+            "uncached mismatch for start={start:?}, count={count:?}"
+        );
+        assert_eq!(
+            cached.read_u32_region(&start_u64, &count_u64).unwrap(),
+            *expected_values,
+            "cached mismatch for start={start:?}, count={count:?}"
+        );
+    }
+    assert!(!uncached.chunk_cache_stats().index_loaded());
+    assert!(cached.chunk_cache_stats().index_loaded());
+
+    drop(uncached);
+    drop(cached);
+    file.close().unwrap();
+}
+
+fn create_sparse_multi_level_v1_dataset(
+    path: &Path,
+    shape: &[usize],
+    chunk: &[usize],
+    queries: &[(&[usize], &[usize])],
+) -> Vec<Vec<u32>> {
+    let file = libhdf5::File::with_options()
+        .with_fapl(|properties| {
+            properties.libver_bounds(LibraryVersion::Earliest, LibraryVersion::V18)
+        })
+        .with_fcpl(|properties| properties.istore_k(1))
+        .create(path)
+        .unwrap();
+    let dataset = file
+        .new_dataset::<u32>()
+        .shape(shape)
+        .chunk(chunk)
+        .alloc_time(Some(AllocTime::Incr))
+        .fill_value(0xDEAD_BEEFu32)
+        .create("d")
+        .unwrap();
+
+    let chunk_counts: Vec<usize> = shape
+        .iter()
+        .zip(chunk)
+        .map(|(&s, &c)| s.div_ceil(c))
+        .collect();
+    let total_chunks: usize = chunk_counts.iter().product();
+    let mut chunk_indices: Vec<usize> = (0..total_chunks)
+        .filter(|&ordinal| ordinal == total_chunks - 1 || ordinal % 3 != 1)
+        .collect();
+    chunk_indices.sort_by_key(|&ordinal| (ordinal * 7 + 3) % total_chunks);
+
+    for ordinal in chunk_indices {
+        let mut remaining = ordinal;
+        let mut start = vec![0usize; shape.len()];
+        let mut count = vec![0usize; shape.len()];
+        for axis in (0..shape.len()).rev() {
+            let coord = remaining % chunk_counts[axis];
+            remaining /= chunk_counts[axis];
+            let origin = coord * chunk[axis];
+            start[axis] = origin;
+            count[axis] = chunk[axis].min(shape[axis] - origin);
+        }
+        let len: usize = count.iter().product();
+        let data: Vec<u32> = (0..len)
+            .map(|i| u32::try_from(ordinal * 1000 + i + 1).unwrap())
+            .collect();
+        let array = ArrayD::from_shape_vec(IxDyn(&count), data).unwrap();
+        dataset
+            .write_slice(&array, region::selection(&start, &count))
+            .unwrap();
+    }
+
+    let expected: Vec<Vec<u32>> = queries
+        .iter()
+        .map(|(start, count)| {
+            dataset
+                .read_slice::<u32, _, IxDyn>(region::selection(start, count))
+                .unwrap()
+                .into_raw_vec_and_offset()
+                .0
+        })
+        .collect();
+    drop(dataset);
+    file.close().unwrap();
+    expected
 }
 
 fn libhdf5_create(path: &Path, index: ChunkIndex) {
