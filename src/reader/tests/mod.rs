@@ -1438,7 +1438,7 @@ fn a_committed_datatype_is_a_datatype_that_is_neither_dataset_nor_group() {
             false,
         ),
     ] {
-        assert_eq!(is_named_datatype(&header_of(types)), expected, "{label}");
+        assert_eq!(header_of(types).is_named_datatype(), expected, "{label}");
     }
 }
 

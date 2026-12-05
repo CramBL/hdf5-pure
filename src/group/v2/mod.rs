@@ -511,14 +511,12 @@ pub(crate) fn find_child_target(
     )
 }
 
-/// A message filter that keeps everything except the links this lookup did not
-/// ask for, recording in `saw_link` that the header held links at all.
+/// Returns a message filter that retains non-Link messages and Link messages named `name`.
 ///
-/// That record is what keeps the filter honest: dropping the other links must
-/// not change what the header *is*, and a compact group is recognized partly by
-/// having Link messages ([`is_v2_group`]). So the ones dropped here are still
-/// counted, and [`filtered_is_group`] classifies the header the way an
-/// unfiltered parse would have.
+/// Sets `saw_link` to `true` whenever the filter inspects a Link message, including messages it
+/// drops. Because [`ObjectHeader::is_v2_group`] recognizes a compact group without a Link Info
+/// message from its Link messages, [`filtered_is_group`] combines `saw_link` with
+/// [`ObjectHeader::is_group`] to match an unfiltered parse.
 fn wanted_link_only<'a>(
     name: LinkName<'a>,
     saw_link: &'a mut bool,
@@ -546,24 +544,20 @@ fn holds_compact_links(
     header: &ObjectHeader,
     offset_width: OffsetWidth,
 ) -> Result<bool, FormatError> {
-    Ok(!is_v1_group(header)
+    Ok(!header.is_v1_group()
         && find_link_info(header, offset_width)?
             .fractal_heap_address()
             .is_none())
 }
 
-/// Whether the filtered header a child lookup parsed describes a group at all.
+/// Returns `true` if `header` describes a group, accounting for Link messages dropped by
+/// [`wanted_link_only`].
 ///
-/// [`is_group`] alone is not the question here. [`wanted_link_only`] drops the
-/// Link messages the lookup did not ask for, so a compact group that keeps its
-/// links as Link messages and carries no Link Info message comes back with
-/// nothing left to recognize it by whenever the wanted link is not one of them.
-/// `saw_link` is the record that it had links, and consulting it is what makes
-/// this answer what an unfiltered parse would have: filtering drops only Link
-/// messages, so `saw_link || is_group(filtered)` is exactly `is_group` of the
-/// header before the filter ran.
+/// When [`wanted_link_only`] drops every Link message from a compact group that does not contain a
+/// Link Info message, [`ObjectHeader::is_group`] returns `false` on the filtered header. Combining
+/// `saw_link` with `header.is_group()` matches [`ObjectHeader::is_group`] on an unfiltered header.
 fn filtered_is_group(header: &ObjectHeader, saw_link: bool) -> bool {
-    saw_link || is_group(header)
+    saw_link || header.is_group()
 }
 
 /// Parses the target of the compact link named `name`.
@@ -823,30 +817,6 @@ fn find_link_info(
     Ok(LinkInfoMessage::compact(offset_width, None, false))
 }
 
-/// Returns whether the header contains Link Info or Link messages.
-fn is_v2_group(object_header: &ObjectHeader) -> bool {
-    object_header
-        .messages
-        .iter()
-        .any(|m| m.msg_type == MessageType::LINK_INFO || m.msg_type == MessageType::LINK)
-}
-
-fn is_v1_group(object_header: &ObjectHeader) -> bool {
-    object_header
-        .messages
-        .iter()
-        .any(|m| m.msg_type == MessageType::SYMBOL_TABLE)
-}
-
-/// Returns whether an object header uses either supported group representation.
-///
-/// [`resolve_group_entries_from_bytes`] enumerates every header accepted here. By-name group
-/// lookups ([`crate::File::group`], [`crate::Group::group`]) use the same predicate before opening
-/// a group. Path traversal uses it through [`filtered_is_group`] before descending.
-pub(crate) fn is_group(object_header: &ObjectHeader) -> bool {
-    is_v1_group(object_header) || is_v2_group(object_header)
-}
-
 /// Returns the physical object-header position reached through hard links.
 ///
 /// Resolves `path` from the root using the address map captured in `physical`. Reports
@@ -906,7 +876,7 @@ pub(crate) fn resolve_group_entries_from_bytes(
     group_leaf_node_k: Option<NonZeroU16>,
     projection: GroupEntryProjection,
 ) -> Result<Vec<GroupEntry>, FormatError> {
-    if is_v1_group(object_header) {
+    if object_header.is_v1_group() {
         let (_, body) = object_header
             .message_bodies()
             .find(|(m, _)| m.msg_type == MessageType::SYMBOL_TABLE)
@@ -915,7 +885,7 @@ pub(crate) fn resolve_group_entries_from_bytes(
             .decode::<SymbolTableMessage>(widths.offsets)?
             .into_value();
         group_v1::resolve_v1_group_entries_from_bytes(physical, &stm, widths, group_leaf_node_k)
-    } else if is_v2_group(object_header) {
+    } else if object_header.is_v2_group() {
         resolve_v2_group_entries_from_bytes(
             physical,
             access_mode,
@@ -988,7 +958,7 @@ pub(crate) fn resolve_group_entries(
     projection: GroupEntryProjection,
 ) -> Result<Vec<GroupEntry>, FormatError> {
     let widths = source.widths();
-    if is_v1_group(object_header) {
+    if object_header.is_v1_group() {
         let (_, body) = object_header
             .message_bodies()
             .find(|(m, _)| m.msg_type == MessageType::SYMBOL_TABLE)
@@ -997,7 +967,7 @@ pub(crate) fn resolve_group_entries(
             .decode::<SymbolTableMessage>(widths.offsets)?
             .into_value();
         group_v1::resolve_v1_group_entries(source, &stm, group_leaf_node_k)
-    } else if is_v2_group(object_header) {
+    } else if object_header.is_v2_group() {
         resolve_v2_group_entries(source, access_mode, object_header, projection)
     } else {
         Err(FormatError::PathNotFound(String::from(

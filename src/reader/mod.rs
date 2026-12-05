@@ -95,9 +95,7 @@ use crate::layout_info::{Chunk, ChunkIndex, Filter, FilterId, Layout};
 use crate::libver::LibVer;
 use crate::message_type::MessageType;
 use crate::object_graph::ObjectId;
-use crate::object_header::HeaderMessage;
-use crate::object_header::MessageFilter;
-use crate::object_header::ObjectHeader;
+use crate::object_header::{HeaderMessage, MessageFilter, ObjectClass, ObjectHeader};
 use crate::object_path::{LinkName, LinkNameBuf, ObjectPath, ObjectPathBuf};
 #[cfg(test)]
 use crate::page_publication_failure::PagePublicationFailure;
@@ -2137,7 +2135,7 @@ impl FileInner {
             .get();
         let at = revisions.at(abs);
         let hdr = file.parse_header(abs)?;
-        if has_message(&hdr, MessageType::DATA_LAYOUT) {
+        if hdr.has_message(MessageType::DATA_LAYOUT) {
             let chunk_cache = DatasetAccessProperties::new()
                 .resolved_chunk_cache(file.access_properties.chunk_cache);
             Ok(Object::Dataset(Box::new(Dataset::new(
@@ -2147,7 +2145,7 @@ impl FileInner {
                 chunk_cache,
                 None,
             ))))
-        } else if group_v2::is_group(&hdr) {
+        } else if hdr.is_group() {
             Ok(Object::Group(Group::new(file.clone(), at, None)))
         } else {
             Err(FormatError::InvalidObjectReference(rel_addr).into())
@@ -3554,7 +3552,7 @@ impl File {
         let revisions = self.inner.revisions();
         let addr = self.inner.resolve_path(&path.as_path())?;
         let hdr = self.inner.parse_header(addr)?;
-        if !has_message(&hdr, MessageType::DATA_LAYOUT) {
+        if !hdr.has_message(MessageType::DATA_LAYOUT) {
             return Err(Error::NotADataset(path.to_string()));
         }
         Ok(Dataset::new(
@@ -3594,7 +3592,7 @@ impl File {
         }
         let revisions = self.inner.revisions();
         let addr = self.inner.resolve_path(&path.as_path())?;
-        if !group_v2::is_group(&self.inner.parse_header(addr)?) {
+        if !self.inner.parse_header(addr)?.is_group() {
             // Normalized, so that the same object refused here and refused by a
             // live handle below names itself the same way: a handle knows only
             // the normalized path it memoized.
@@ -4154,7 +4152,7 @@ impl File {
     ) -> Result<(ObjectClass, Vec<GroupEntry>, ParsedHeader), Error> {
         let revision = self.inner.content_revision();
         let parsed = self.inner.parse_header(header.get())?;
-        let class = ObjectClass::of(&parsed);
+        let class = ObjectClass::from(&parsed);
         let links = match class {
             ObjectClass::Group => self
                 .inner
@@ -4184,7 +4182,7 @@ impl File {
     ) -> Result<(ObjectClass, Option<GroupLinkStorage>, ParsedHeader), Error> {
         let revision = self.inner.content_revision();
         let parsed = self.inner.parse_header(header.get())?;
-        let class = ObjectClass::of(&parsed);
+        let class = ObjectClass::from(&parsed);
         let links = if class == ObjectClass::Group {
             Some(self.inner.group_link_storage(&parsed)?)
         } else {
@@ -4271,7 +4269,7 @@ impl File {
         parsed: Option<ParsedHeader>,
     ) -> Result<Dataset, Error> {
         let parsed = self.header_at(header, parsed)?;
-        if ObjectClass::of(&parsed) != ObjectClass::Dataset {
+        if ObjectClass::from(&parsed) != ObjectClass::Dataset {
             return Err(Error::NotADataset(path.to_string()));
         }
         let at = self.inner.revisions().at(header.get());
@@ -4665,7 +4663,7 @@ impl Group {
         // Every other resolution is classified before it is memoized.
         let initial_root =
             memo.is_none() && self.path.as_ref().is_some_and(ObjectPathBuf::is_empty);
-        if !initial_root && !group_v2::is_group(&self.file.parse_header(at.address)?) {
+        if !initial_root && !self.file.parse_header(at.address)?.is_group() {
             // A path-less handle never reaches here: it failed the short-circuit
             // above, and `locate` answers `StaleHandle` for one whose address
             // memo it cannot reuse.
@@ -4707,7 +4705,7 @@ impl Group {
     /// ```
     pub fn link_phase_change(&self) -> Result<LinkPhaseChange, Error> {
         let header = self.file.parse_header(self.header_address()?)?;
-        if !group_v2::is_group(&header) {
+        if !header.is_group() {
             return Err(Error::NotAGroup(reported_path(self.path.as_ref())));
         }
         Ok(LinkPhaseChange::from_group_phase_change(
@@ -4734,7 +4732,7 @@ impl Group {
                 continue;
             }
             let hdr = self.file.parse_header(self.file.entry_address(entry)?)?;
-            if has_message(&hdr, MessageType::DATA_LAYOUT) {
+            if hdr.has_message(MessageType::DATA_LAYOUT) {
                 names.push(entry.name.clone());
             }
         }
@@ -4804,7 +4802,7 @@ impl Group {
             }
             let address = self.file.entry_address(&entry)?;
             let hdr = self.file.parse_header(address)?;
-            if has_message(&hdr, MessageType::DATA_LAYOUT) {
+            if hdr.has_message(MessageType::DATA_LAYOUT) {
                 members.push((entry.name, Some((address, hdr))));
             }
         }
@@ -4848,7 +4846,7 @@ impl Group {
         let mut names = Vec::new();
         for entry in &entries {
             let hdr = self.file.parse_header(self.file.entry_address(entry)?)?;
-            if is_named_datatype(&hdr) {
+            if hdr.is_named_datatype() {
                 names.push(entry.name.clone());
             }
         }
@@ -4921,7 +4919,7 @@ impl Group {
         let relative = ObjectPath::parse(path);
         let address = self.resolve_path(&relative)?;
         let hdr = self.file.parse_header(address)?;
-        if !is_named_datatype(&hdr) {
+        if !hdr.is_named_datatype() {
             return Err(Error::NotANamedDatatype(self.root_relative(&relative)));
         }
         Ok(hdr)
@@ -4944,7 +4942,7 @@ impl Group {
                 continue;
             }
             let hdr = self.file.parse_header(self.file.entry_address(entry)?)?;
-            if group_v2::is_group(&hdr) {
+            if hdr.is_group() {
                 names.push(entry.name.clone());
             }
         }
@@ -4997,7 +4995,7 @@ impl Group {
             // classified this child is dropped here rather than held for the
             // length of the walk.
             let address = self.file.entry_address(&entry)?;
-            if group_v2::is_group(&self.file.parse_header(address)?) {
+            if self.file.parse_header(address)?.is_group() {
                 members.push((entry.name, Some(address)));
             }
         }
@@ -5154,7 +5152,7 @@ impl Group {
         let revisions = self.file.revisions();
         let address = self.resolve_path(&relative)?;
         let hdr = self.file.parse_header(address)?;
-        if !has_message(&hdr, MessageType::DATA_LAYOUT) {
+        if !hdr.has_message(MessageType::DATA_LAYOUT) {
             return Err(Error::NotADataset(self.root_relative(&relative)));
         }
         Ok(Dataset::new(
@@ -5195,7 +5193,7 @@ impl Group {
         }
         let revisions = self.file.revisions();
         let address = self.resolve_path(&relative)?;
-        if !group_v2::is_group(&self.file.parse_header(address)?) {
+        if !self.file.parse_header(address)?.is_group() {
             return Err(Error::NotAGroup(self.root_relative(&relative)));
         }
         Ok(Group::new(self.file.clone(), revisions.at(address), child))
@@ -6009,7 +6007,7 @@ impl Dataset {
         // report `NotADataset` once and then serve the other object's header —
         // which a commit replacing a dataset with a group at the same path
         // (issue #305) makes reachable.
-        if !has_message(&header, MessageType::DATA_LAYOUT) {
+        if !header.has_message(MessageType::DATA_LAYOUT) {
             // Only a path can reach this: an address memo that survived is the
             // address of the dataset this handle already read there.
             return Err(Error::NotADataset(reported_path(self.path.as_ref())));
@@ -8480,59 +8478,6 @@ fn find_message_body(
         .message_bodies()
         .find(|(m, _)| m.msg_type == msg_type)
         .ok_or(Error::MissingMessage(msg_type))
-}
-
-fn has_message(header: &ObjectHeader, msg_type: MessageType) -> bool {
-    header.messages.iter().any(|m| m.msg_type == msg_type)
-}
-
-/// The class of an object, read from the messages of its object header.
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub(crate) enum ObjectClass {
-    Dataset,
-    Group,
-    NamedDatatype,
-    /// An object of none of the other classes.
-    Unknown,
-}
-
-impl ObjectClass {
-    // `H5O__obj_class_real` in `H5Oint.c`, HDF5 2.2.0, tests for a group, then a dataset, then a
-    // datatype.
-    fn of(header: &ObjectHeader) -> Self {
-        if group_v2::is_group(header) {
-            Self::Group
-        } else if has_message(header, MessageType::DATA_LAYOUT) {
-            Self::Dataset
-        } else if is_named_datatype(header) {
-            Self::NamedDatatype
-        } else {
-            Self::Unknown
-        }
-    }
-}
-
-/// Whether an object header describes a committed (`H5Tcommit`) datatype: it
-/// carries a datatype and is neither a dataset nor a group.
-///
-/// A dataset's header carries a datatype message too — its element type — so
-/// "has a datatype message" is not the question, and a lookup that asked only
-/// that answered a dataset's element type where it owed a refusal (issue #364).
-/// The listing and the by-name lookups share this one predicate so they cannot
-/// disagree about the same child.
-///
-/// The conjunction encodes the precedence the reference library gets from its
-/// ordering: `H5O__obj_class_real` walks `H5O_obj_class_g` in reverse, so it
-/// asks group, then dataset, then datatype, and that is what `H5Topen` gates on.
-/// Two terms are read differently here. It calls a header a dataset for a
-/// datatype beside a *dataspace* where this reads a datatype beside a data
-/// layout, and a group for a symbol table or link info where this counts a bare
-/// link message as well. Every object either library writes carries the messages
-/// that make those agree, so the rules part only on a malformed header.
-fn is_named_datatype(header: &ObjectHeader) -> bool {
-    has_message(header, MessageType::DATATYPE)
-        && !has_message(header, MessageType::DATA_LAYOUT)
-        && !group_v2::is_group(header)
 }
 
 /// The root-relative path of a child named `name` under `parent`, or `None` if

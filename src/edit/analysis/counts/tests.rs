@@ -5,7 +5,7 @@ use rstest::rstest;
 use test_util::object_header::Message;
 use test_util_hdf5::global_heap_fixture::Fixture;
 
-use super::{CountObservation, HeaderCountAllocation, IncomingLinks};
+use super::{HeaderCountAllocation, IncomingLinks};
 use crate::edit::test_util as edit_test_util;
 use crate::object_graph::{ObjectId, ObjectIndex};
 
@@ -41,10 +41,10 @@ fn header_allocation_summary_requires_complete_disjoint_bounded_chunks(
     fixture.link("a", address);
     fixture.write(&path);
     let engine = edit_test_util::open_engine(&path);
-    let ObjectReferenceCount::Version2(field) =
-        CountObservation::read(&engine, ObjectId::new(PhysicalAddress::new(address)))
+    let (ObjectReferenceCount::Version2(field), _) =
+        super::read_count_observation(&engine, ObjectId::new(PhysicalAddress::new(address)))
             .unwrap()
-            .count
+            .into_parts()
     else {
         panic!("expected version 2 framing")
     };
@@ -69,7 +69,7 @@ fn header_allocation_summary_requires_complete_disjoint_bounded_chunks(
             FileRange::new(field.chunk().end(), 0).unwrap(),
         ],
     };
-    let owned = HeaderCountAllocation::new(field, &mut allocations, eof);
+    let owned = HeaderCountAllocation::from_declared_chunks(field, &mut allocations, eof);
     assert_eq!(
         owned.map(HeaderCountAllocation::range),
         matches!(geometry, AllocationGeometry::Unordered).then_some(field.chunk())

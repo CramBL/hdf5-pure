@@ -16,7 +16,8 @@ use hdf5_pure_core::PhysicalAddress;
 use hdf5_pure_format::__private::ObjectReferenceCount;
 use hdf5_pure_format::__private::ObjectReferenceCountUpdate;
 
-use crate::address::BaseAddress;
+use crate::access_mode::AccessMode;
+use crate::address::{AddressMap, BaseAddress, ImageFormat};
 use crate::convert;
 use crate::convert::Narrow;
 use crate::edit::WriteEngine;
@@ -279,8 +280,13 @@ impl ProtectedCount {
                     CurrentMetadataError::Read(error) => error.into(),
                 },
             )?;
-        let (observed, allocation) =
-            CountObservation::read_source(&current, self.object(), widths, base)?.into_parts();
+        let (observed, allocation) = CountObservation::read(
+            &current,
+            AccessMode::ReadWrite,
+            self.object().header_address(),
+            ImageFormat::new(widths, AddressMap::from_effective_base(base)),
+        )?
+        .into_parts();
         match observed {
             ObjectReferenceCount::Version1(field) | ObjectReferenceCount::Version2(field)
                 if field.range() == expected.range()

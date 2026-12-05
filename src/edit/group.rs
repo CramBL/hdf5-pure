@@ -28,7 +28,6 @@ use crate::error::FormatError;
 use crate::error::OBJECT_HEADER_MESSAGE_MAX;
 use crate::filter_pipeline::FilterPipeline;
 use crate::group::v1 as group_v1;
-use crate::group::v2 as group_v2;
 use crate::link_info::LinkInfoMessage;
 use crate::link_message::LinkMessage;
 use crate::message_flags::MessageFlags;
@@ -86,25 +85,17 @@ impl WriteEngine {
             self.context.widths(),
             base.effective_base(),
         )?;
-        if oh
-            .messages
-            .iter()
-            .any(|m| m.msg_type == MessageType::DATA_LAYOUT)
-        {
+        if oh.has_message(MessageType::DATA_LAYOUT) {
             return Err(Error::EditUnsupported(
                 "a target path names a dataset, not a group",
             ));
         }
-        if !group_v2::is_group(&oh) {
+        if !oh.is_group() {
             return Err(
                 FormatError::PathNotFound(String::from("object header is not a group")).into(),
             );
         }
-        if oh
-            .messages
-            .iter()
-            .any(|message| message.msg_type == MessageType::ATTRIBUTE_INFO)
-        {
+        if oh.has_message(MessageType::ATTRIBUTE_INFO) {
             return Err(Error::EditUnsupported(
                 "a version 1 group's Attribute Info message cannot be preserved by conversion",
             ));
