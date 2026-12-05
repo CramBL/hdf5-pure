@@ -8,7 +8,7 @@
 use core::fmt;
 
 /// The treatment of unused bytes in a string element.
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Clone, Debug, Eq, PartialEq)]
 pub enum StringPadding {
     /// Terminates a shortened string with a null byte.
     NullTerminate,
@@ -29,7 +29,7 @@ impl fmt::Display for StringPadding {
 }
 
 /// The character encoding of a string element.
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Clone, Debug, Eq, PartialEq)]
 pub enum CharacterSet {
     /// Uses ASCII encoding.
     Ascii,

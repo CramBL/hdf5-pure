@@ -98,8 +98,11 @@ pub(crate) fn write_escaped_name(
     Ok(())
 }
 
-/// The `, … N more` tail of a truncated list, written only when the list was in
-/// fact truncated.
+/// Writes the `, … N more` tail of a truncated list when `elided` is nonzero.
+///
+/// # Errors
+///
+/// Returns [`fmt::Error`] if writing to `f` fails.
 pub fn write_elided(f: &mut fmt::Formatter<'_>, elided: usize) -> fmt::Result {
     if elided > 0 {
         write!(f, ", … {elided} more")?;

@@ -3506,10 +3506,336 @@ impl fmt::Display for FormatError {
 impl Error for FormatError {
     fn source(&self) -> Option<&(dyn Error + 'static)> {
         match self {
-            FormatError::AllocationFailed { source, .. } => Some(source),
-            FormatError::InvalidLocalHeapName { source, .. } => Some(source),
-            FormatError::InvalidSoftLinkEncoding { source } => Some(source),
-            _ => None,
+            Self::AllocationFailed { source, .. } => Some(source),
+            Self::InvalidLocalHeapName { source, .. }
+            | Self::InvalidSoftLinkEncoding { source } => Some(source),
+            Self::AddressBelowBase { .. }
+            | Self::AddressTooLarge { .. }
+            | Self::AttributeFieldTooLong { .. }
+            | Self::AttributeMessageTooLarge { .. }
+            | Self::AttributeVersionTooOld { .. }
+            | Self::AttributeWidthsMismatch { .. }
+            | Self::BTreeV2NodeCount { .. }
+            | Self::BTreeV2NodeOverlap { .. }
+            | Self::ChecksumMismatch { .. }
+            | Self::ChunkElementSizeMismatch { .. }
+            | Self::ChunkedReadError(..)
+            | Self::CommittedDatatypeMismatch { .. }
+            | Self::ComplexSizeOverflow { .. }
+            | Self::CompoundArraySizeOverflow { .. }
+            | Self::CompoundFieldMissing(..)
+            | Self::CompoundFieldOutOfBounds { .. }
+            | Self::CompoundFieldOverlap { .. }
+            | Self::CompoundFieldTypeMismatch(..)
+            | Self::ConflictingDatasetStorage
+            | Self::DanglingSoftLink { .. }
+            | Self::DataSizeMismatch { .. }
+            | Self::DatasetDimensionUnlimited { .. }
+            | Self::DatasetMissingData
+            | Self::DatasetMissingDatatype
+            | Self::DatasetMissingShape
+            | Self::DatasetProvenanceRequiresData
+            | Self::DatasetRankUnsupported { .. }
+            | Self::DatasetSizeOverflow { .. }
+            | Self::DataspaceElementCountOverflow { .. }
+            | Self::DataspaceHasNoDimensions { .. }
+            | Self::DataspaceMaximumTooSmall { .. }
+            | Self::DatatypeChildVersion { .. }
+            | Self::DatatypeMemberNameContainsNul { .. }
+            | Self::DecodedSizeLimitExceeded { .. }
+            | Self::DecodedSizeMismatch { .. }
+            | Self::DefinedAddressIsUndefined { .. }
+            | Self::DenseAttributeBlockCount { .. }
+            | Self::DenseAttributeBlockOverlap { .. }
+            | Self::DenseAttributeHeapTooLarge { .. }
+            | Self::DenseLinkBlockCount { .. }
+            | Self::DenseLinkBlockOverlap { .. }
+            | Self::DenseLinkObjectTooLarge { .. }
+            | Self::DenseLinkStorageTooLarge
+            | Self::DuplicateAttributeCreationIndex(..)
+            | Self::DuplicateAttributeName(..)
+            | Self::DuplicateCompoundField(..)
+            | Self::DuplicateEnumMemberName(..)
+            | Self::DuplicateEnumMemberValue { .. }
+            | Self::DuplicateGlobalHeapMemberIndex { .. }
+            | Self::DuplicateGlobalHeapObjectIndex { .. }
+            | Self::DuplicateGroupInfo
+            | Self::DuplicateLinkName(..)
+            | Self::EmptyCompoundType
+            | Self::EmptyEnumMemberName { .. }
+            | Self::EmptyTinyHeapIdPayload
+            | Self::EnumBaseNotInteger
+            | Self::EnumBaseOffsetWidthMismatch { .. }
+            | Self::EnumBaseSizeMismatch { .. }
+            | Self::EnumMemberValueRange(..)
+            | Self::EnumMemberValueSize(..)
+            | Self::EofRelocationUnderflow { .. }
+            | Self::ExtensibleArrayBlockCount { .. }
+            | Self::ExtensibleArrayBlockOverlap { .. }
+            | Self::ExtensibleArraySlotBounds { .. }
+            | Self::ExtensibleArraySlotCount { .. }
+            | Self::ExtensibleArraySlotOrder { .. }
+            | Self::ExtensibleArrayUnplannedSlot { .. }
+            | Self::ExternalLinkUnsupported { .. }
+            | Self::FileRegionLengthMismatch { .. }
+            | Self::FillValueDatatypeMismatch
+            | Self::FillValueSizeMismatch { .. }
+            | Self::FilterError(..)
+            | Self::FixedArrayBlockOverlap { .. }
+            | Self::FixedArrayEntryCount { .. }
+            | Self::FixedStringTooLong { .. }
+            | Self::Fletcher32Mismatch { .. }
+            | Self::FractalHeapBlockCount { .. }
+            | Self::FractalHeapBlockOverlap { .. }
+            | Self::FreeSpaceSectionListAllocationTooSmall { .. }
+            | Self::FreeSpaceSectionSizeOverflow { .. }
+            | Self::GlobalHeapCapacityExceeded { .. }
+            | Self::GlobalHeapCapacityTooSmall { .. }
+            | Self::GlobalHeapCollectionTooSmall { .. }
+            | Self::GlobalHeapObjectNotFound { .. }
+            | Self::GlobalHeapObjectOutsideCollection { .. }
+            | Self::HugeObjectNotFound(..)
+            | Self::IncompleteAttributeInfo { .. }
+            | Self::InsufficientRegion { .. }
+            | Self::Internal(..)
+            | Self::InvalidAscii { .. }
+            | Self::InvalidAttributeCreationCounter { .. }
+            | Self::InvalidAttributeFlags(..)
+            | Self::InvalidAttributeInfoVersion(..)
+            | Self::InvalidAttributeInfoFlags(..)
+            | Self::InvalidAttributeName { .. }
+            | Self::InvalidAttributePadding { .. }
+            | Self::InvalidAttributePhaseChange { .. }
+            | Self::InvalidAttributeVersion(..)
+            | Self::InvalidBTreeKValuesVersion(..)
+            | Self::InvalidBTreeNodeType(..)
+            | Self::InvalidBTreeSignature
+            | Self::InvalidBTreeV2Signature
+            | Self::InvalidBTreeV2Version(..)
+            | Self::InvalidByteOrder(..)
+            | Self::InvalidCharacterSet(..)
+            | Self::InvalidChunkGeometry(..)
+            | Self::InvalidChunkIndexType(..)
+            | Self::InvalidComplexFlags(..)
+            | Self::InvalidComplexParent { .. }
+            | Self::InvalidComplexParentFlags { .. }
+            | Self::InvalidComplexSize { .. }
+            | Self::InvalidCompoundMemberCount { .. }
+            | Self::InvalidCompoundSize
+            | Self::InvalidCompoundV1Extent { .. }
+            | Self::InvalidCompoundV1Rank(..)
+            | Self::InvalidCompoundV1ReservedByte { .. }
+            | Self::InvalidCustomFilterId { .. }
+            | Self::InvalidDataspaceDimensionCount { .. }
+            | Self::InvalidDataspaceMaximum { .. }
+            | Self::InvalidDataspaceRank { .. }
+            | Self::InvalidDataspaceType(..)
+            | Self::InvalidDataspaceVersion(..)
+            | Self::InvalidDatatypeClass(..)
+            | Self::InvalidDatatypeFlags { .. }
+            | Self::InvalidDatatypeMessageVersion(..)
+            | Self::InvalidDatatypeSize { .. }
+            | Self::InvalidDatatypeVersion { .. }
+            | Self::InvalidDeflateLevel { .. }
+            | Self::InvalidEnumerationMemberCount { .. }
+            | Self::InvalidExtensibleArrayBlockClient { .. }
+            | Self::InvalidExtensibleArrayBlockOffset { .. }
+            | Self::InvalidExtensibleArrayBlockOwner { .. }
+            | Self::InvalidExtensibleArrayClient(..)
+            | Self::InvalidExtensibleArrayGeometry
+            | Self::InvalidExtensibleArraySignature
+            | Self::InvalidExtensibleArrayVersion(..)
+            | Self::InvalidExternalLinkValue
+            | Self::InvalidExternalLinkVersionFlags(..)
+            | Self::InvalidFileSpacePageSize(..)
+            | Self::InvalidFileSpaceStrategy(..)
+            | Self::InvalidFillTime(..)
+            | Self::InvalidFillValueDefined(..)
+            | Self::InvalidFillValueFlags(..)
+            | Self::InvalidFillValueMessageType(..)
+            | Self::InvalidFilterClientDataPadding { .. }
+            | Self::InvalidFilterFlags { .. }
+            | Self::InvalidFilterId { .. }
+            | Self::InvalidFilterName { .. }
+            | Self::InvalidFilterParameterCount { .. }
+            | Self::InvalidFilterPipelineField { .. }
+            | Self::InvalidFilterPipelineReservedBytes(..)
+            | Self::InvalidFilterPipelineVersion(..)
+            | Self::InvalidFixedArrayBlockClient { .. }
+            | Self::InvalidFixedArrayBlockOwner { .. }
+            | Self::InvalidFixedArrayClient(..)
+            | Self::InvalidFixedArrayGeometry
+            | Self::InvalidFixedArraySignature
+            | Self::InvalidFixedArrayVersion(..)
+            | Self::InvalidFixedPointRange { .. }
+            | Self::InvalidFloatingPointField { .. }
+            | Self::InvalidFloatingPointRange { .. }
+            | Self::InvalidFractalHeapBlockOffset { .. }
+            | Self::InvalidFractalHeapBlockOwner { .. }
+            | Self::InvalidFractalHeapGeometry
+            | Self::InvalidFractalHeapIdFlags(..)
+            | Self::InvalidFractalHeapIdLength { .. }
+            | Self::InvalidFractalHeapSignature
+            | Self::InvalidFractalHeapVersion(..)
+            | Self::InvalidFreeSpaceManager(..)
+            | Self::InvalidFreeSpaceSectionClass { .. }
+            | Self::InvalidFreeSpaceSectionCounts { .. }
+            | Self::InvalidFreeSpaceSectionGroupCount { .. }
+            | Self::InvalidFreeSpaceSectionGroupSize { .. }
+            | Self::InvalidFreeSpaceSectionSize { .. }
+            | Self::InvalidFreeSpaceSectionSizeSum { .. }
+            | Self::InvalidGlobalHeapSignature
+            | Self::InvalidGlobalHeapVersion(..)
+            | Self::InvalidGroupInfoFlags(..)
+            | Self::InvalidGroupInfoLength { .. }
+            | Self::InvalidGroupInfoThresholds { .. }
+            | Self::InvalidGroupInfoVersion(..)
+            | Self::InvalidGroupLeafNodeK
+            | Self::InvalidHeapIdType(..)
+            | Self::InlineLinksWithDenseStorage { .. }
+            | Self::InvalidLayoutClass(..)
+            | Self::InvalidLayoutVersion(..)
+            | Self::InvalidLengthSize(..)
+            | Self::InvalidLinkFlags(..)
+            | Self::InvalidLinkInfoFlags(..)
+            | Self::InvalidLinkInfoVersion(..)
+            | Self::InvalidLinkName(..)
+            | Self::InvalidLinkNameBytes(..)
+            | Self::InvalidLinkTarget
+            | Self::InvalidLinkType(..)
+            | Self::InvalidLinkVersion(..)
+            | Self::LinkMessageLengthOverflow
+            | Self::LinkOffsetWidthMismatch { .. }
+            | Self::QueuedGroupLinkMessage(..)
+            | Self::InvalidLocalHeapNameOffset { .. }
+            | Self::InvalidLocalHeapSignature
+            | Self::InvalidLocalHeapVersion(..)
+            | Self::InvalidMantissaNormalization(..)
+            | Self::InvalidNumericBitRange { .. }
+            | Self::InvalidNumericByteOrder { .. }
+            | Self::InvalidObjectHeaderChunkLength { .. }
+            | Self::InvalidObjectHeaderMessageSize(..)
+            | Self::InvalidObjectHeaderSignature
+            | Self::InvalidObjectHeaderVersion(..)
+            | Self::InvalidObjectReference(..)
+            | Self::InvalidOffsetSize(..)
+            | Self::InvalidOpaqueReservedBits { .. }
+            | Self::InvalidOpaqueTagByte { .. }
+            | Self::InvalidOpaqueTagLength { .. }
+            | Self::InvalidOpaqueTagPadding { .. }
+            | Self::InvalidReferenceType(..)
+            | Self::InvalidScaleOffsetByteOrder { .. }
+            | Self::InvalidScaleOffsetElementCount { .. }
+            | Self::InvalidScaleOffsetElementSize { .. }
+            | Self::InvalidScaleOffsetFillAvailability { .. }
+            | Self::InvalidScaleOffsetFloatSize { .. }
+            | Self::InvalidScaleOffsetIntegerPrecision { .. }
+            | Self::InvalidScaleOffsetIntegerSign { .. }
+            | Self::InvalidScaleOffsetMode { .. }
+            | Self::InvalidSharedMessageVersion(..)
+            | Self::InvalidShuffleElementSize { .. }
+            | Self::InvalidSoftLinkTarget(..)
+            | Self::InvalidSohmBTreeType(..)
+            | Self::InvalidSohmIndexCount(..)
+            | Self::InvalidSohmIndexKind(..)
+            | Self::InvalidSohmListSignature
+            | Self::InvalidSohmRecordLocation(..)
+            | Self::InvalidSohmTableSignature
+            | Self::InvalidSohmTableVersion(..)
+            | Self::InvalidSpaceAllocationTime(..)
+            | Self::InvalidStringPadding(..)
+            | Self::InvalidSymbolTableCacheType(..)
+            | Self::InvalidSymbolTableNodeSignature
+            | Self::InvalidSymbolTableNodeSymbolCount { .. }
+            | Self::InvalidSymbolTableNodeVersion(..)
+            | Self::InvalidUserblockSize(..)
+            | Self::InvalidVariableLengthReservedBits(..)
+            | Self::InvalidVariableLengthSequenceMetadata { .. }
+            | Self::InvalidVariableLengthSize { .. }
+            | Self::InvalidVariableLengthSubtype(..)
+            | Self::InvalidZfpBitBudget { .. }
+            | Self::InvalidZfpRate { .. }
+            | Self::InvalidZfpRateForScalar { .. }
+            | Self::LengthTooLarge { .. }
+            | Self::LibverBoundsUnsatisfiable { .. }
+            | Self::LibverTooOldForContent { .. }
+            | Self::LogicalDataSizeMismatch { .. }
+            | Self::LogicalShapeDataMismatch { .. }
+            | Self::MisplacedGlobalHeapFreeSpace { .. }
+            | Self::MissingFractalHeapBlock { .. }
+            | Self::MissingNumericDatatypeProperty { .. }
+            | Self::NestingDepthExceeded
+            | Self::NumericElementTooWide { .. }
+            | Self::ObjectHeaderAllocationLengthMismatch { .. }
+            | Self::ObjectHeaderChunkOverlap { .. }
+            | Self::ObjectHeaderMessageTooLarge { .. }
+            | Self::ObjectHeaderMessageTypeMismatch { .. }
+            | Self::ObjectHeaderMessageTypeTooLarge(..)
+            | Self::OffsetOverflow { .. }
+            | Self::OpaqueTagTooLong { .. }
+            | Self::OverlappingFloatingPointFields { .. }
+            | Self::PartialEdgeSkipRequiresChunking
+            | Self::PathNotFound(..)
+            | Self::ReferenceWidthUnsupported { .. }
+            | Self::RegionOutOfBounds { .. }
+            | Self::RegionRankMismatch { .. }
+            | Self::ResourceLimit { .. }
+            | Self::SerializationError(..)
+            | Self::ShapeDataMismatch { .. }
+            | Self::SharedFlagForInlineMessage { .. }
+            | Self::SharedMessageForbidsSharing { .. }
+            | Self::SharedMessageMissing { .. }
+            | Self::SignatureNotFound
+            | Self::SoftLinkTraversalLimit { .. }
+            | Self::SohmIndexMissing(..)
+            | Self::Source(..)
+            | Self::SuperblockStatusFlagsTooWide { .. }
+            | Self::TinyHeapIdPayloadExceedsCapacity { .. }
+            | Self::TinyHeapIdPayloadLengthTooLarge { .. }
+            | Self::TinyHeapIdWidthTooSmall(..)
+            | Self::TrailingMetadataBytes { .. }
+            | Self::TruncatedFile { .. }
+            | Self::TypeMismatch { .. }
+            | Self::UnalignedGlobalHeapCapacity { .. }
+            | Self::UnalignedGlobalHeapCollection { .. }
+            | Self::UndefinedContinuationAddress
+            | Self::UndefinedLocalHeapDataSegment
+            | Self::UnexpectedEof { .. }
+            | Self::UnexpectedHugeObjectBTree { .. }
+            | Self::UnexpectedSourceEof { .. }
+            | Self::UnknownCommittedDatatype(..)
+            | Self::UnreadableFillValue
+            | Self::UnresolvedSharedMessage(..)
+            | Self::UnsupportedComplexForm { .. }
+            | Self::UnsupportedCompoundV1Permutation(..)
+            | Self::UnsupportedDataspacePermutation { .. }
+            | Self::UnsupportedExternalStorage
+            | Self::UnsupportedFileSpaceInfoVersion(..)
+            | Self::UnsupportedFillValueVersion(..)
+            | Self::UnsupportedFilter(..)
+            | Self::UnsupportedFilteredHeapObject
+            | Self::UnsupportedFloatingPointLayout { .. }
+            | Self::UnsupportedFractalHeapIdVersion(..)
+            | Self::UnsupportedMessage(..)
+            | Self::UnsupportedSerializedSectionClass { .. }
+            | Self::UnsupportedSohmReference
+            | Self::UnsupportedVaxByteOrder
+            | Self::UnsupportedVersion(..)
+            | Self::UnsupportedVirtualLayout
+            | Self::UnsupportedZfp(..)
+            | Self::UnterminatedLocalHeapName { .. }
+            | Self::UserblockContentTooLarge { .. }
+            | Self::UserblockNotPageAligned(..)
+            | Self::ValueTooLargeForPlatform { .. }
+            | Self::ValueTooLargeForRepresentation { .. }
+            | Self::VariableLengthByteLimitExceeded { .. }
+            | Self::VariableLengthElementLimitExceeded { .. }
+            | Self::VariableLengthProviderUnsupported { .. }
+            | Self::VlDataError(..)
+            | Self::WrongLayout
+            | Self::ZeroBTreeKValue { .. }
+            | Self::ZeroFixedStringWidth
+            | Self::ZeroSizedDatatype { .. } => None,
         }
     }
 }

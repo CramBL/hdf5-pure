@@ -72,7 +72,7 @@ macro_rules! message_types {
 
         // Duplicate discriminants are rejected by the compiler, so this enum validates that every
         // recognized message in the registry has a distinct raw identifier.
-        #[allow(dead_code)]
+        #[expect(dead_code, reason = "compile-time discriminant uniqueness check")]
         #[repr(u16)]
         enum KnownMessageTypeDiscriminant {
             $(
@@ -80,7 +80,10 @@ macro_rules! message_types {
             )+
         }
 
-        #[allow(non_upper_case_globals)]
+        #[expect(
+            non_upper_case_globals,
+            reason = "deprecated CamelCase aliases preserved for compatibility"
+        )]
         impl MessageType {
             $(
                 #[doc(hidden)]
@@ -226,7 +229,10 @@ impl MessageType {
     /// equivalent to [`Self::from_u16`].
     #[doc(hidden)]
     #[deprecated(note = "use MessageType::from_u16")]
-    #[allow(non_snake_case)]
+    #[expect(
+        non_snake_case,
+        reason = "deprecated PascalCase constructor preserved for compatibility"
+    )]
     #[inline]
     pub const fn Unknown(value: u16) -> Self {
         Self(value)
