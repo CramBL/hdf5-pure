@@ -25,7 +25,7 @@ mod tests {
         #[case] required_bits: u32,
     ) {
         let expected = if usize::BITS >= required_bits {
-            Ok(value as usize)
+            Ok(usize::try_from(value).unwrap())
         } else {
             Err(FormatError::ValueTooLargeForPlatform {
                 value,

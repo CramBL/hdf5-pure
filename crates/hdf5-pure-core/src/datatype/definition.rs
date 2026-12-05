@@ -96,11 +96,11 @@ impl Datatype {
             Datatype::FixedPoint(datatype) => datatype.size().get(),
             Datatype::FloatingPoint(datatype) => datatype.size().get(),
             Datatype::Time(datatype) => datatype.size().get(),
-            Datatype::String { size, .. } => *size,
             Datatype::BitField(datatype) => datatype.size().get(),
-            Datatype::Opaque { size, .. } => *size,
-            Datatype::Compound { size, .. } => *size,
-            Datatype::Reference { size, .. } => *size,
+            Datatype::String { size, .. }
+            | Datatype::Opaque { size, .. }
+            | Datatype::Compound { size, .. }
+            | Datatype::Reference { size, .. } => *size,
             Datatype::Enumeration(datatype) => datatype.size().get(),
             Datatype::VariableLength(_) => 16,
             Datatype::Complex(datatype) => datatype.size().get(),
@@ -108,10 +108,7 @@ impl Datatype {
                 base_type,
                 dimensions,
             } => {
-                let elem_count: u32 = dimensions
-                    .iter()
-                    .copied()
-                    .fold(1u32, |a, b| a.saturating_mul(b));
+                let elem_count: u32 = dimensions.iter().copied().fold(1u32, u32::saturating_mul);
                 base_type.type_size().saturating_mul(elem_count)
             }
         }
@@ -153,9 +150,16 @@ impl Datatype {
             Self::BitField(datatype) => Ok(datatype.size()),
             Self::Enumeration(datatype) => Ok(datatype.size()),
             Self::Complex(datatype) => Ok(datatype.size()),
-            _ => NonZeroU32::new(self.type_size()).ok_or(FormatError::ZeroSizedDatatype {
-                class: self.class_code(),
-            }),
+            Self::String { .. }
+            | Self::Opaque { .. }
+            | Self::Compound { .. }
+            | Self::Reference { .. }
+            | Self::VariableLength(_)
+            | Self::Array { .. } => {
+                NonZeroU32::new(self.type_size()).ok_or(FormatError::ZeroSizedDatatype {
+                    class: self.class_code(),
+                })
+            }
         }
     }
 }

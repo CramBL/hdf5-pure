@@ -113,7 +113,16 @@ fn stored_type_size_with_offsets(
             stored_type_size_with_offsets(base_type, offset_width)?,
             dimensions,
         ),
-        _ => Ok(datatype.type_size()),
+        Datatype::FixedPoint(_)
+        | Datatype::FloatingPoint(_)
+        | Datatype::Time(_)
+        | Datatype::String { .. }
+        | Datatype::BitField(_)
+        | Datatype::Opaque { .. }
+        | Datatype::Compound { .. }
+        | Datatype::Reference { .. }
+        | Datatype::Enumeration(_)
+        | Datatype::Complex(_) => Ok(datatype.type_size()),
     }
 }
 

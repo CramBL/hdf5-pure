@@ -14,6 +14,38 @@
     clippy::expect_used,
     clippy::panic
 )]
+#![warn(
+    unreachable_pub,
+    clippy::allow_attributes,
+    clippy::allow_attributes_without_reason,
+    clippy::cast_lossless,
+    clippy::cast_possible_truncation,
+    clippy::cast_possible_wrap,
+    clippy::cast_sign_loss,
+    clippy::checked_conversions,
+    clippy::collapsible_if,
+    clippy::derive_partial_eq_without_eq,
+    clippy::doc_markdown,
+    clippy::explicit_iter_loop,
+    clippy::get_unwrap,
+    clippy::indexing_slicing,
+    clippy::items_after_statements,
+    clippy::iter_over_hash_type,
+    clippy::let_underscore_must_use,
+    clippy::manual_is_multiple_of,
+    clippy::manual_let_else,
+    clippy::match_same_arms,
+    clippy::missing_errors_doc,
+    clippy::missing_fields_in_debug,
+    clippy::missing_panics_doc,
+    clippy::redundant_closure_for_method_calls,
+    clippy::same_item_push,
+    clippy::str_to_string,
+    clippy::string_slice,
+    clippy::uninlined_format_args,
+    clippy::unwrap_in_result,
+    clippy::wildcard_enum_match_arm
+)]
 extern crate alloc;
 
 mod address;
