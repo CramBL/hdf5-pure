@@ -89,174 +89,68 @@ pub mod symbol_table;
 pub mod user_defined_link;
 pub mod userblock;
 
-/// Includes the supplied items when the helper's HDF5 1.10 capability is enabled.
+/// Includes the annotated item when the helper's HDF5 1.10 capability is enabled.
 ///
-/// The helper's `__libhdf5-1.10` feature is enabled for HDF5 1.10 or later. Items are omitted
-/// when it is disabled. The invoking crate can use this macro without defining an HDF5
+/// The helper's `__libhdf5-1.10` feature is enabled for HDF5 1.10 or later. The item is omitted
+/// when it is disabled. The invoking crate can use this attribute without defining an HDF5
 /// release feature of its own.
 ///
 /// # Examples
 ///
 /// ```test_harness
-/// test_util_hdf5::hdf5_1_10_tests! {
-///     #[test]
-///     fn tracked_group_fixture_has_expected_label() {
-///         assert_eq!(test_util_hdf5::dense_links::GroupOrder::Tracked.label(), "tracked");
-///     }
+/// #[test_util_hdf5::hdf5_1_10_tests]
+/// #[test]
+/// fn tracked_group_fixture_has_expected_label() {
+///     assert_eq!(test_util_hdf5::dense_links::GroupOrder::Tracked.label(), "tracked");
 /// }
 /// ```
-#[cfg(feature = "__libhdf5-1.10")]
-#[macro_export]
-macro_rules! hdf5_1_10_tests {
-    ($($item:item)*) => { $($item)* };
-}
+pub use test_util_macros::hdf5_1_10_tests;
 
-/// Includes the supplied items when the helper's HDF5 1.10 capability is enabled.
+/// Includes the annotated item when only the helper's HDF5 1.10 release tier is enabled.
 ///
-/// The helper's `__libhdf5-1.10` feature is enabled for HDF5 1.10 or later. Items are omitted
-/// when it is disabled. The invoking crate can use this macro without defining an HDF5
+/// The item is included when `__libhdf5-1.10` is enabled and `__libhdf5-1.12` is disabled.
+/// The invoking crate can use this attribute without defining a release feature of its own.
+///
+/// # Examples
+///
+/// ```test_harness
+/// #[test_util_hdf5::hdf5_1_10_series_tests]
+/// #[test]
+/// fn linked_library_is_in_the_1_10_series() {
+///     let (major, minor, _) = libhdf5::library_version();
+///     assert_eq!((major, minor), (1, 10));
+/// }
+/// ```
+pub use test_util_macros::hdf5_1_10_series_tests;
+
+/// Includes the annotated item when the helper's HDF5 1.12 capability is enabled.
+///
+/// The helper's `__libhdf5-1.12` feature is enabled for HDF5 1.12 or later. The item is omitted
+/// when it is disabled. The invoking crate can use this attribute without defining an HDF5
 /// release feature of its own.
 ///
 /// # Examples
 ///
 /// ```test_harness
-/// test_util_hdf5::hdf5_1_10_tests! {
-///     #[test]
-///     fn tracked_group_fixture_has_expected_label() {
-///         assert_eq!(test_util_hdf5::dense_links::GroupOrder::Tracked.label(), "tracked");
-///     }
+/// #[test_util_hdf5::hdf5_1_12_tests]
+/// #[test]
+/// fn linked_library_is_at_least_1_12() {
+///     assert!(libhdf5::library_version() >= (1, 12, 0));
 /// }
 /// ```
-#[cfg(not(feature = "__libhdf5-1.10"))]
-#[macro_export]
-macro_rules! hdf5_1_10_tests {
-    ($($item:item)*) => {};
-}
+pub use test_util_macros::hdf5_1_12_tests;
 
-/// Includes the supplied items when only the helper's HDF5 1.10 release tier is enabled.
+/// Includes the annotated item when the helper's `__libhdf5-bundled` feature is enabled.
 ///
-/// Items are included when `__libhdf5-1.10` is enabled and `__libhdf5-1.12` is disabled.
-/// The invoking crate can use this macro without defining a release feature of its own.
+/// The invoking crate can use this attribute without defining a matching feature of its own.
 ///
 /// # Examples
 ///
 /// ```test_harness
-/// test_util_hdf5::hdf5_1_10_series_tests! {
-///     #[test]
-///     fn linked_library_is_in_the_1_10_series() {
-///         let (major, minor, _) = libhdf5::library_version();
-///         assert_eq!((major, minor), (1, 10));
-///     }
+/// #[test_util_hdf5::hdf5_bundled_tests]
+/// #[test]
+/// fn bundled_library_has_the_expected_version() {
+///     assert_eq!(libhdf5::library_version(), (2, 2, 0));
 /// }
 /// ```
-#[cfg(all(feature = "__libhdf5-1.10", not(feature = "__libhdf5-1.12")))]
-#[macro_export]
-macro_rules! hdf5_1_10_series_tests {
-    ($($item:item)*) => { $($item)* };
-}
-
-/// Includes the supplied items when only the helper's HDF5 1.10 release tier is enabled.
-///
-/// Items are included when `__libhdf5-1.10` is enabled and `__libhdf5-1.12` is disabled.
-/// The invoking crate can use this macro without defining a release feature of its own.
-///
-/// # Examples
-///
-/// ```test_harness
-/// test_util_hdf5::hdf5_1_10_series_tests! {
-///     #[test]
-///     fn linked_library_is_in_the_1_10_series() {
-///         let (major, minor, _) = libhdf5::library_version();
-///         assert_eq!((major, minor), (1, 10));
-///     }
-/// }
-/// ```
-#[cfg(not(all(feature = "__libhdf5-1.10", not(feature = "__libhdf5-1.12"))))]
-#[macro_export]
-macro_rules! hdf5_1_10_series_tests {
-    ($($item:item)*) => {};
-}
-
-/// Includes the supplied items when the helper's HDF5 1.12 capability is enabled.
-///
-/// The helper's `__libhdf5-1.12` feature is enabled for HDF5 1.12 or later. Items are omitted
-/// when it is disabled. The invoking crate can use this macro without defining an HDF5
-/// release feature of its own.
-///
-/// # Examples
-///
-/// ```test_harness
-/// test_util_hdf5::hdf5_1_12_tests! {
-///     #[test]
-///     fn linked_library_is_at_least_1_12() {
-///         assert!(libhdf5::library_version() >= (1, 12, 0));
-///     }
-/// }
-/// ```
-#[cfg(feature = "__libhdf5-1.12")]
-#[macro_export]
-macro_rules! hdf5_1_12_tests {
-    ($($item:item)*) => { $($item)* };
-}
-
-/// Includes the supplied items when the helper's HDF5 1.12 capability is enabled.
-///
-/// The helper's `__libhdf5-1.12` feature is enabled for HDF5 1.12 or later. Items are omitted
-/// when it is disabled. The invoking crate can use this macro without defining an HDF5
-/// release feature of its own.
-///
-/// # Examples
-///
-/// ```test_harness
-/// test_util_hdf5::hdf5_1_12_tests! {
-///     #[test]
-///     fn linked_library_is_at_least_1_12() {
-///         assert!(libhdf5::library_version() >= (1, 12, 0));
-///     }
-/// }
-/// ```
-#[cfg(not(feature = "__libhdf5-1.12"))]
-#[macro_export]
-macro_rules! hdf5_1_12_tests {
-    ($($item:item)*) => {};
-}
-
-/// Includes the supplied items when the helper's `__libhdf5-bundled` feature is enabled.
-///
-/// The invoking crate can use this macro without defining a matching feature of its own.
-///
-/// # Examples
-///
-/// ```test_harness
-/// test_util_hdf5::hdf5_bundled_tests! {
-///     #[test]
-///     fn bundled_library_has_the_expected_version() {
-///         assert_eq!(libhdf5::library_version(), (2, 2, 0));
-///     }
-/// }
-/// ```
-#[cfg(feature = "__libhdf5-bundled")]
-#[macro_export]
-macro_rules! hdf5_bundled_tests {
-    ($($item:item)*) => { $($item)* };
-}
-
-/// Includes the supplied items when the helper's `__libhdf5-bundled` feature is enabled.
-///
-/// The invoking crate can use this macro without defining a matching feature of its own.
-///
-/// # Examples
-///
-/// ```test_harness
-/// test_util_hdf5::hdf5_bundled_tests! {
-///     #[test]
-///     fn bundled_library_has_the_expected_version() {
-///         assert_eq!(libhdf5::library_version(), (2, 2, 0));
-///     }
-/// }
-/// ```
-#[cfg(not(feature = "__libhdf5-bundled"))]
-#[macro_export]
-macro_rules! hdf5_bundled_tests {
-    ($($item:item)*) => {};
-}
+pub use test_util_macros::hdf5_bundled_tests;

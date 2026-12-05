@@ -93,9 +93,8 @@ use super::{AppendBuilder, LOSSY_TAIL_REFUSAL, OhRegion, UNDEF, WriteEngine};
 pub(in crate::edit) mod test_util;
 
 #[cfg(test)]
-test_util_hdf5::hdf5_1_10_tests! {
-    mod native_crosschecks;
-}
+#[test_util_hdf5::hdf5_1_10_tests]
+mod native_crosschecks;
 
 impl WriteEngine {
     /// Stages a prepared dataset for creation at `path` on the next [`commit`](Self::commit).

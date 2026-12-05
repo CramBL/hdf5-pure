@@ -44,9 +44,8 @@ use super::staging::StagedOp;
 pub(super) mod test_util;
 
 #[cfg(test)]
-test_util_hdf5::hdf5_1_10_tests! {
-    mod native_crosschecks;
-}
+#[test_util_hdf5::hdf5_1_10_tests]
+mod native_crosschecks;
 
 impl WriteEngine {
     /// Stages an attribute addition or replacement for the next [`commit`](Self::commit).

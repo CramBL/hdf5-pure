@@ -52,9 +52,8 @@ use super::{InvalidatedAddresses, WriteEngine};
 pub(super) mod datatype_users;
 
 #[cfg(test)]
-test_util_hdf5::hdf5_1_10_tests! {
-    mod native_crosschecks;
-}
+#[test_util_hdf5::hdf5_1_10_tests]
+mod native_crosschecks;
 
 impl WriteEngine {
     /// Stages a deep copy of a committed object for the next [`commit`](Self::commit).

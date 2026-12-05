@@ -176,12 +176,10 @@ use crate::writer::FileBuilder;
 use crate::{FixedPointType, TimeType};
 
 mod headers;
-mod objects;
 #[cfg(test)]
-test_util_hdf5::hdf5_1_10_tests! {
-    #[cfg(test)]
-    mod native_crosschecks;
-}
+#[test_util_hdf5::hdf5_1_10_tests]
+mod native_crosschecks;
+mod objects;
 #[cfg(test)]
 mod test_util;
 

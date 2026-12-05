@@ -79,57 +79,59 @@ fn native_observations_cover_complete_secondary_and_paged_storage(
     assert_eq!(fs::read(&replay).unwrap(), before);
 }
 
-test_util_hdf5::hdf5_1_10_series_tests! {
-    #[rstest]
-    #[case::existing(false)]
-    #[case::deferred(true)]
-    fn native_observations_preserve_unused_section_list_capacity(#[case] deferred: bool) {
-        use test_util::allocation_oracle::AllocationKind;
+#[test_util_hdf5::hdf5_1_10_series_tests]
+#[rstest]
+#[case::existing(false)]
+#[case::deferred(true)]
+fn native_observations_preserve_unused_section_list_capacity(#[case] deferred: bool) {
+    use test_util::allocation_oracle::AllocationKind;
 
-        let directory = tempfile::tempdir().unwrap();
-        let path = directory.path().join("padded-native.h5");
-        let (start, length) = allocation_publication::write_fixture(&path, false, true, false);
-        extents::compact_geometry(&path);
-        if !deferred {
-            allocation_publication::append(&path);
-        }
-        let padded = extents::padded_manager(&fs::read(&path).unwrap());
-        fs::write(&path, &padded).unwrap();
-        let initial = Observation::read(&padded);
-        assert!(initial.live.iter().any(|fact| fact.kind
-            == AllocationKind::Manager
-            && fact.range.length() > fact.parsed.length()));
-        let native = allocation_publication::Observation::read(&path);
-        assert_eq!(native.values, initial.values);
-        assert_eq!(
-            Coverage::new(
-                native
-                    .free
-                    .into_iter()
-                    .map(|(start, length)| Interval::new(start, length).unwrap())
-            ),
-            initial.free
-        );
-        let hole = Coverage::new([Interval::new(start, length).unwrap()]).intersection(&initial.free);
-        let workload = Workload::record(&path, WritePath::Immediate, extents::ROUNDS);
-        workload.replay(
-            &directory.path().join("prefix.h5"),
-            &hole,
-            |_, observation, _| {
-                let native =
-                    allocation_publication::Observation::read(&directory.path().join("prefix.h5"));
-                assert_eq!(observation.values, native.values);
-                assert_eq!(
-                    observation.free,
-                    Coverage::new(
-                        native
-                            .free
-                            .into_iter()
-                            .map(|(start, length)| Interval::new(start, length).unwrap())
-                    )
-                );
-            },
-        );
+    let directory = tempfile::tempdir().unwrap();
+    let path = directory.path().join("padded-native.h5");
+    let (start, length) = allocation_publication::write_fixture(&path, false, true, false);
+    extents::compact_geometry(&path);
+    if !deferred {
+        allocation_publication::append(&path);
     }
-
+    let padded = extents::padded_manager(&fs::read(&path).unwrap());
+    fs::write(&path, &padded).unwrap();
+    let initial = Observation::read(&padded);
+    assert!(
+        initial
+            .live
+            .iter()
+            .any(|fact| fact.kind == AllocationKind::Manager
+                && fact.range.length() > fact.parsed.length())
+    );
+    let native = allocation_publication::Observation::read(&path);
+    assert_eq!(native.values, initial.values);
+    assert_eq!(
+        Coverage::new(
+            native
+                .free
+                .into_iter()
+                .map(|(start, length)| Interval::new(start, length).unwrap())
+        ),
+        initial.free
+    );
+    let hole = Coverage::new([Interval::new(start, length).unwrap()]).intersection(&initial.free);
+    let workload = Workload::record(&path, WritePath::Immediate, extents::ROUNDS);
+    workload.replay(
+        &directory.path().join("prefix.h5"),
+        &hole,
+        |_, observation, _| {
+            let native =
+                allocation_publication::Observation::read(&directory.path().join("prefix.h5"));
+            assert_eq!(observation.values, native.values);
+            assert_eq!(
+                observation.free,
+                Coverage::new(
+                    native
+                        .free
+                        .into_iter()
+                        .map(|(start, length)| Interval::new(start, length).unwrap())
+                )
+            );
+        },
+    );
 }

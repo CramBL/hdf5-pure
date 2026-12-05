@@ -13,9 +13,8 @@ use crate::{AttrValue, File, FileAccessProperties, FileLocking, MemoryStrategy};
 
 mod batch;
 mod continuation;
-test_util_hdf5::hdf5_1_10_tests! {
-    mod native_crosschecks;
-}
+#[test_util_hdf5::hdf5_1_10_tests]
+mod native_crosschecks;
 mod page;
 mod postpublication;
 mod prepublication;

@@ -38,10 +38,8 @@ use crate::width::FormatWidths;
 use crate::width::OffsetWidth;
 
 #[cfg(test)]
-test_util_hdf5::hdf5_1_10_tests! {
-    #[cfg(test)]
-    mod native_crosschecks;
-}
+#[test_util_hdf5::hdf5_1_10_tests]
+mod native_crosschecks;
 
 /// A resolved group entry (child name + object header address).
 #[derive(Debug, Clone)]

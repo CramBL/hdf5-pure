@@ -18,9 +18,8 @@ use crate::source::Source;
 use crate::width::FormatWidths;
 
 #[cfg(all(test, feature = "std"))]
-test_util_hdf5::hdf5_1_10_tests! {
-    mod native_crosschecks;
-}
+#[test_util_hdf5::hdf5_1_10_tests]
+mod native_crosschecks;
 
 pub use hdf5_pure_core::Superblock;
 

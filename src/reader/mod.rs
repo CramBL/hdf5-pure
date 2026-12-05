@@ -133,10 +133,8 @@ pub(crate) use opened_source::OpenedSource;
 pub(crate) mod test_util;
 
 #[cfg(test)]
-test_util_hdf5::hdf5_1_10_tests! {
-    #[cfg(test)]
-    mod native_crosschecks;
-}
+#[test_util_hdf5::hdf5_1_10_tests]
+mod native_crosschecks;
 
 // ---------------------------------------------------------------------------
 // File
@@ -3083,8 +3081,6 @@ impl File {
         })
     }
 
-    #[cfg(test)]
-    test_util_hdf5::hdf5_1_10_tests! {
     /// Reads the editing session's complete image, including buffered changes.
     ///
     /// # Errors
@@ -3092,6 +3088,8 @@ impl File {
     /// Returns [`Error::ReadOnly`] if the file has no editing session, [`Error::FileClosed`]
     /// if it is closed, or [`Error::Format`] if the image length exceeds [`usize::MAX`] or the
     /// source read fails.
+    #[cfg(test)]
+    #[test_util_hdf5::hdf5_1_10_tests]
     pub(crate) fn group_inspection_snapshot(&self) -> Result<Vec<u8>, Error> {
         self.with_mirror_session(Change::Nothing, |session| {
             let image = session.image();
@@ -3099,8 +3097,6 @@ impl File {
                 .read_metadata_at(0, image.len().to_usize()?)
                 .map_err(Error::from)
         })
-    }
-
     }
 
     /// Opens a complete file mirror for editing through the source read interface.

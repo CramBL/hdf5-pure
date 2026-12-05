@@ -25,10 +25,9 @@ mod progress;
 #[path = "heap_compaction/restoration.rs"]
 mod restoration;
 
-test_util_hdf5::hdf5_1_10_tests! {
-    #[path = "heap_compaction/native_crosschecks.rs"]
-    mod native_crosschecks;
-}
+#[test_util_hdf5::hdf5_1_10_tests]
+#[path = "heap_compaction/native_crosschecks.rs"]
+mod native_crosschecks;
 
 const HEADER: usize = 16;
 const RECORD: usize = 24;

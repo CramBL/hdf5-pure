@@ -1301,7 +1301,12 @@ dependencies = [
  "rstest",
  "tempfile",
  "test-util",
+ "test-util-macros",
 ]
+
+[[package]]
+name = "test-util-macros"
+version = "0.0.0"
 
 [[package]]
 name = "tinytemplate"

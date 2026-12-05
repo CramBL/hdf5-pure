@@ -60,10 +60,8 @@ mod gathering;
 mod zfp;
 
 #[cfg(all(test, feature = "std"))]
-test_util_hdf5::hdf5_1_10_tests! {
-    #[cfg(test)]
-    mod native_crosschecks;
-}
+#[test_util_hdf5::hdf5_1_10_tests]
+mod native_crosschecks;
 
 /// Which filter, and the parameters that are the caller's to choose.
 ///
