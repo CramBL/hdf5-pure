@@ -1,11 +1,9 @@
-//! Object header parsing, message retention, message bodies with their origin, and reference count
-//! observations for versions 1 and 2.
+//! Object header types, message retention, message bodies with their origin, byte encodings, and
+//! reference-count updates for versions 1 and 2.
 
 mod body;
-mod context;
 mod filter;
 mod header;
-mod observation;
 mod reference_count;
 mod v1;
 pub(crate) mod v2;
@@ -13,12 +11,10 @@ pub(crate) mod v2;
 pub use body::{BodyOrigin, BorrowedBody, OwnedBody, TypedBody};
 pub use filter::MessageFilter;
 pub use header::{HeaderMessage, OHDR_SIGNATURE, ObjectHeader, ObjectHeaderVersion};
-pub use observation::ObjectHeaderChunk;
 pub use reference_count::ObjectReferenceCount;
 pub use reference_count::ObjectReferenceCountField;
 pub use reference_count::ObjectReferenceCountIssue;
 pub use reference_count::ObjectReferenceCountMessage;
-pub use reference_count::ObjectReferenceCountObserver;
 pub use reference_count::ObjectReferenceCountUpdate;
 pub use reference_count::ObjectReferenceCountUpdateError;
 
@@ -33,6 +29,7 @@ pub use v1::ObjectHeaderV1Prefix;
 pub use v1::ObjectHeaderV1RootChunk;
 
 pub use v2::AttributePhaseChange;
+pub use v2::MAX_OBJECT_HEADER_V2_CONTINUATIONS;
 pub use v2::MessageBody;
 pub use v2::MessageRecord;
 pub use v2::MessageRecordEntry;
@@ -53,6 +50,3 @@ pub use v2::ObjectTimes;
 pub use v2::ParsedObjectHeaderPrefix;
 pub use v2::RecordSplice;
 pub use v2::ShareableMessageType;
-
-#[cfg(test)]
-mod tests;

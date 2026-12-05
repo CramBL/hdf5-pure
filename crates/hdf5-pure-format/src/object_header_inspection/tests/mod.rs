@@ -1,4 +1,6 @@
 mod framing;
+mod observation;
+mod reference_count;
 mod retention;
 mod support;
 mod traversal;

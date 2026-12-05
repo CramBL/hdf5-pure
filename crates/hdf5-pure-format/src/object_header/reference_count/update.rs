@@ -30,7 +30,7 @@ impl ObjectReferenceCountField {
     ///
     /// # Examples
     ///
-    /// See [`ObjectReferenceCountObserver`](super::ObjectReferenceCountObserver) for observing a
+    /// See [`ObjectReferenceCountObserver`](crate::object_header_inspection::ObjectReferenceCountObserver) for observing a
     /// field and preparing its count and checksum writes.
     pub fn update(
         self,

@@ -18,15 +18,9 @@ use crate::checksum::{self, JenkinsLookup3};
 use crate::codec::{DecodeFrame, DecodePrefix, Parsed, Sealed};
 use crate::convert::Narrow;
 use crate::error::FormatError;
-use crate::message_type::MessageType;
 use crate::object_header::OHDR_SIGNATURE;
-use crate::object_header::ObjectHeaderChunk;
-use crate::object_header::context::ParseContext;
-use crate::object_header::v2::MessageRecord;
-use crate::object_header::v2::MessageRecordEntry;
 use crate::object_header::v2::MessageRecordLayout;
 use crate::object_header::v2::MessageRecords;
-use crate::object_header::v2::ObjectHeaderContinuation;
 use crate::object_header::v2::ParsedObjectHeaderPrefix;
 use crate::object_header::v2::continuation::OCHK_SIGNATURE;
 
@@ -294,49 +288,6 @@ impl<'a> ObjectHeaderChunkFrame<'a> {
     pub fn layout(&self) -> MessageRecordLayout {
         self.layout
     }
-
-    /// Associates the message bytes with the complete physical chunk `allocation`.
-    ///
-    /// `allocation` includes the prefix or signature and the trailing checksum.
-    ///
-    /// # Errors
-    ///
-    /// Returns [`FormatError::UnexpectedEof`] if the message start is outside the chunk.
-    /// Returns range errors from [`FileRange::new`] and [`FileRegion::new`].
-    pub(super) fn observation(
-        self,
-        allocation: FileRange,
-    ) -> Result<ObjectHeaderChunk<'a>, FormatError> {
-        let records = self
-            .covered
-            .get(self.records_start..)
-            .ok_or(FormatError::UnexpectedEof {
-                expected: self.records_start,
-                available: self.covered.len(),
-            })?;
-        let start = allocation
-            .start()
-            .checked_add(self.records_start.to_u64())?;
-        Ok(ObjectHeaderChunk::new(
-            allocation,
-            FileRegion::new(FileRange::new(start, records.len().to_u64())?, records)?,
-            Some(self),
-        ))
-    }
-
-    /// Classifies the chunk's message records under `context`.
-    ///
-    /// Yields errors from [`records`](Self::records) and [`ChunkRecord::classify`].
-    pub(super) fn classified_records(
-        self,
-        context: ParseContext,
-    ) -> impl Iterator<Item = Result<ChunkRecord<'a>, FormatError>> {
-        self.records().filter_map(move |entry| match entry {
-            Ok(MessageRecordEntry::Gap(_)) => None,
-            Ok(MessageRecordEntry::Record(record)) => Some(ChunkRecord::classify(context, record)),
-            Err(error) => Some(Err(error)),
-        })
-    }
 }
 
 impl<'a> DecodeFrame<'a> for ObjectHeaderChunkFrame<'a> {
@@ -354,46 +305,6 @@ impl<'a> DecodeFrame<'a> for ObjectHeaderChunkFrame<'a> {
 }
 
 impl Sealed for ObjectHeaderChunkFrame<'_> {}
-
-/// A message record of a chunk, by what a parse does with it.
-pub(super) enum ChunkRecord<'a> {
-    /// An Object Header Continuation message, which refers to a continuation block to read.
-    Continuation(ObjectHeaderContinuation),
-    /// A message of any other type, which a filter may keep.
-    Message(MessageRecord<'a>),
-    /// A Nil message, which a parse skips.
-    Nil,
-}
-
-impl<'a> ChunkRecord<'a> {
-    /// Classifies `record` by its type, and parses the body of a continuation message.
-    ///
-    /// # Errors
-    ///
-    /// Returns [`FormatError::UnsupportedMessage`] if `record` is of a type this crate does not
-    /// recognize and its flags mark it as one to reject under `context.access_mode`, and the errors
-    /// [`ObjectHeaderContinuation::decode`] returns for a continuation message.
-    fn classify(context: ParseContext, record: MessageRecord<'a>) -> Result<Self, FormatError> {
-        if let Some(id) = record.msg_type().unknown_id()
-            && record.flags().must_be_understood(context.access_mode)
-        {
-            return Err(FormatError::UnsupportedMessage(id));
-        }
-        Ok(match record.msg_type() {
-            MessageType::NIL => Self::Nil,
-            MessageType::OBJECT_HEADER_CONTINUATION => {
-                // The address is not narrowed here, so that a parse through a
-                // `ReadAt` reader can read a continuation block past 4 GiB on a
-                // 32-bit host.
-                Self::Continuation(
-                    ObjectHeaderContinuation::decode(record.body_with_origin(), context.widths)?
-                        .into_value(),
-                )
-            }
-            _ => Self::Message(record),
-        })
-    }
-}
 
 /// The length in bytes of the checksum that ends a chunk.
 pub(in crate::object_header) const CHECKSUM_LEN: usize = 4;

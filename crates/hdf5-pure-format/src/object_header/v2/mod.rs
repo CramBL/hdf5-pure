@@ -6,14 +6,11 @@
 
 mod allocation;
 mod chunk;
-mod collector;
 mod continuation;
 mod header_message;
 mod prefix;
 mod record;
 mod splice;
-mod traversal;
-mod worklist;
 mod writer;
 
 pub use allocation::{
@@ -21,7 +18,7 @@ pub use allocation::{
 };
 pub(super) use chunk::CHECKSUM_LEN;
 pub use chunk::{ObjectHeaderChunkFrame, ObjectHeaderRootChunk};
-pub use continuation::ObjectHeaderContinuation;
+pub use continuation::{MAX_OBJECT_HEADER_V2_CONTINUATIONS, ObjectHeaderContinuation};
 pub use header_message::{HeaderMessage, HeaderMessageRef, MessageBody, ShareableMessageType};
 pub use prefix::{
     AttributePhaseChange, OBJECT_HEADER_PREFIX_MAX_LEN, ObjectHeaderPrefix, ObjectTimes,

@@ -3,17 +3,15 @@ use hdf5_pure_core::__private::FileRegion;
 use hdf5_pure_core::PhysicalAddress;
 use test_util::image::Image;
 
+use super::{ObjectHeaderChunk, ObjectReferenceCountObserver};
 use crate::access_mode::AccessMode;
 use crate::address::BaseAddress;
 use crate::address::BaseAddressExt;
 use crate::error::FormatError;
-use crate::object_header::MessageFilter;
-use crate::object_header::{
-    ObjectHeader, ObjectHeaderChunk, ObjectReferenceCount, ObjectReferenceCountObserver,
-};
+use crate::object_header::{MessageFilter, ObjectHeader, ObjectReferenceCount};
 use crate::width::FormatWidths;
 
-pub(super) fn observe(
+pub(crate) fn observe(
     root: &[u8],
     child: Option<&[u8]>,
     bias: u64,

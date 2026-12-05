@@ -14,9 +14,9 @@ use crate::access_mode::AccessMode;
 use crate::error::FormatError;
 use crate::message_flags::MessageFlags;
 use crate::object_header::{
-    ObjectHeader, ObjectHeaderChunk, ObjectReferenceCount, ObjectReferenceCountField,
-    ObjectReferenceCountIssue, ObjectReferenceCountObserver,
+    ObjectHeader, ObjectReferenceCount, ObjectReferenceCountField, ObjectReferenceCountIssue,
 };
+use crate::object_header_inspection::{ObjectHeaderChunk, ObjectReferenceCountObserver};
 use crate::width::FormatWidths;
 
 #[rstest]

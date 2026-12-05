@@ -117,6 +117,10 @@ impl Sealed for ObjectHeaderContinuation {}
 /// OCHK signature for v2 continuation chunks.
 pub(super) const OCHK_SIGNATURE: [u8; 4] = *b"OCHK";
 
+/// The maximum number of continuation messages accepted in one version 2 object header, across
+/// chunk 0 and its continuation blocks.
+pub const MAX_OBJECT_HEADER_V2_CONTINUATIONS: usize = 256;
+
 #[cfg(test)]
 #[path = "tests/continuation.rs"]
 mod tests;

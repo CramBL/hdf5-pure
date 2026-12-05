@@ -224,7 +224,9 @@ fn fixture(form: Form, bias: u64) -> (ObjectReferenceCountField, Vec<u8>) {
     } else {
         v2::Header::new().flags(flags).messages(records).build()
     };
-    let observed = super::super::test_support::observe(&root, child.as_deref(), bias, 8).unwrap();
+    let observed =
+        crate::object_header_inspection::test_support::observe(&root, child.as_deref(), bias, 8)
+            .unwrap();
     let field = match observed {
         ObjectReferenceCount::Version1(field) | ObjectReferenceCount::Version2(field) => field,
         other => panic!("expected an explicit count field, got {other:?}"),
