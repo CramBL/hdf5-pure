@@ -377,12 +377,12 @@ mod dataset;
 mod free_snapshot;
 mod global_heap_liveness;
 mod group;
-#[cfg(test)]
 #[test_util_hdf5::hdf5_1_10_tests]
+#[cfg(test)]
 mod group_inspection;
 mod group_links;
-#[cfg(test)]
 #[test_util_hdf5::hdf5_1_10_tests]
+#[cfg(test)]
 mod native_crosschecks;
 pub(crate) mod object_header;
 #[cfg(test)]

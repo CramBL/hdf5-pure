@@ -51,8 +51,8 @@ use super::{InvalidatedAddresses, WriteEngine};
 
 pub(super) mod datatype_users;
 
-#[cfg(test)]
 #[test_util_hdf5::hdf5_1_10_tests]
+#[cfg(test)]
 mod native_crosschecks;
 
 impl WriteEngine {
