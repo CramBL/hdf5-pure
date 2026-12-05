@@ -601,9 +601,9 @@ impl<A> FreeSections<A> {
             let [previous, section] = pair else { continue };
             if section.range().overlaps(previous.range()) {
                 return Err(FreeSectionsError::Overlap {
-                    address: section.address().value(),
+                    address: section.address().get(),
                     length: section.length().get(),
-                    previous_address: previous.address().value(),
+                    previous_address: previous.address().get(),
                     previous_length: previous.length().get(),
                 });
             }
