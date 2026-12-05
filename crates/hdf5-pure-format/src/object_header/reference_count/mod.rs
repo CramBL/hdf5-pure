@@ -10,18 +10,14 @@
 //! [count]: https://support.hdfgroup.org/documentation/hdf5/latest/_f_m_t4.html#subsubsec_fmt4_dataobject_hdr_msg_refcount
 
 mod count;
-mod observer;
 mod update;
 
 pub use count::{
     ObjectReferenceCount, ObjectReferenceCountField, ObjectReferenceCountIssue,
     ObjectReferenceCountMessage,
 };
-pub use observer::ObjectReferenceCountObserver;
 pub use update::ObjectReferenceCountUpdate;
 pub use update::ObjectReferenceCountUpdateError;
 
-#[cfg(test)]
-mod test_support;
 #[cfg(test)]
 mod tests;

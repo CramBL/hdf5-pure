@@ -4,7 +4,7 @@
 use alloc::vec::Vec;
 
 use crate::error::FormatError;
-use crate::object_header::v2::ObjectHeaderContinuation;
+use crate::object_header::ObjectHeaderContinuation;
 
 /// The continuation messages a parse has found, in the order the parse reads their blocks.
 ///
@@ -62,7 +62,8 @@ impl ContinuationWorklist {
 ///
 /// [`ContinuationWorklist::discover`] rejects the next one, which ends the parse of a header whose
 /// blocks refer to each other in a cycle.
-pub(super) const MAX_CONTINUATIONS: usize = 256;
+pub(super) const MAX_CONTINUATIONS: usize =
+    crate::object_header::MAX_OBJECT_HEADER_V2_CONTINUATIONS;
 
 #[cfg(test)]
 mod tests {

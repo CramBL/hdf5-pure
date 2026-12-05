@@ -2,20 +2,21 @@
 
 use alloc::vec::Vec;
 
+use super::worklist::ContinuationWorklist;
 use crate::address::BaseAddressExt;
 use crate::codec::DecodeFrame;
 use crate::error::FormatError;
+use crate::message_type::MessageType;
 use crate::object_header::HeaderMessage;
 use crate::object_header::MessageFilter;
+use crate::object_header::MessageRecord;
+use crate::object_header::MessageRecordLayout;
 use crate::object_header::ObjectHeader;
-use crate::object_header::context::ParseContext;
-use crate::object_header::v2::MessageRecord;
-use crate::object_header::v2::MessageRecordLayout;
-use crate::object_header::v2::ObjectHeaderChunkFrame;
-use crate::object_header::v2::ObjectHeaderRootChunk;
-use crate::object_header::v2::ParsedObjectHeaderPrefix;
-use crate::object_header::v2::chunk::ChunkRecord;
-use crate::object_header::v2::worklist::ContinuationWorklist;
+use crate::object_header::ObjectHeaderChunkFrame;
+use crate::object_header::ObjectHeaderContinuation;
+use crate::object_header::ObjectHeaderRootChunk;
+use crate::object_header::ParsedObjectHeaderPrefix;
+use crate::object_header_inspection::context::ParseContext;
 
 /// The messages of a version 2 object header that a parse keeps, chunk by chunk.
 ///
@@ -59,11 +60,14 @@ impl<'f> HeaderCollector<'f> {
     ///
     /// # Errors
     ///
-    /// Returns the errors [`ObjectHeaderChunkFrame::classified_records`] yields, and the errors
-    /// [`ContinuationWorklist::discover`] returns.
+    /// Returns the errors [`ObjectHeaderChunkFrame::records`] yields, and the errors
+    /// [`ChunkRecord::classify`] and [`ContinuationWorklist::discover`] return.
     pub(super) fn ingest(&mut self, chunk: ObjectHeaderChunkFrame<'_>) -> Result<(), FormatError> {
-        for record in chunk.classified_records(self.context) {
-            match record? {
+        for entry in chunk.records() {
+            let Some(record) = entry?.record() else {
+                continue;
+            };
+            match ChunkRecord::classify(self.context, record)? {
                 ChunkRecord::Continuation(continuation) => self.worklist.discover(continuation)?,
                 ChunkRecord::Message(message) => self.keep_if_the_filter_keeps(message),
                 ChunkRecord::Nil => {}
@@ -133,5 +137,45 @@ impl ContinuationBlock {
         block: &'a [u8],
     ) -> Result<ObjectHeaderChunkFrame<'a>, FormatError> {
         ObjectHeaderChunkFrame::decode_frame(block, self.layout)
+    }
+}
+
+/// A message record of a chunk, by what a parse does with it.
+enum ChunkRecord<'a> {
+    /// An Object Header Continuation message, which refers to a continuation block to read.
+    Continuation(ObjectHeaderContinuation),
+    /// A message of any other type, which a filter may keep.
+    Message(MessageRecord<'a>),
+    /// A Nil message, which a parse skips.
+    Nil,
+}
+
+impl<'a> ChunkRecord<'a> {
+    /// Classifies `record` by its type, and parses the body of a continuation message.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`FormatError::UnsupportedMessage`] if `record` is of a type this crate does not
+    /// recognize and its flags mark it as one to reject under `context.access_mode`, and the errors
+    /// [`ObjectHeaderContinuation::decode`] returns for a continuation message.
+    fn classify(context: ParseContext, record: MessageRecord<'a>) -> Result<Self, FormatError> {
+        if let Some(id) = record.msg_type().unknown_id()
+            && record.flags().must_be_understood(context.access_mode)
+        {
+            return Err(FormatError::UnsupportedMessage(id));
+        }
+        Ok(match record.msg_type() {
+            MessageType::NIL => Self::Nil,
+            MessageType::OBJECT_HEADER_CONTINUATION => {
+                // The address is not narrowed here, so that a parse through a
+                // `ReadAt` reader can read a continuation block past 4 GiB on a
+                // 32-bit host.
+                Self::Continuation(
+                    ObjectHeaderContinuation::decode(record.body_with_origin(), context.widths)?
+                        .into_value(),
+                )
+            }
+            _ => Self::Message(record),
+        })
     }
 }

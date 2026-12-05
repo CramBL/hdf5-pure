@@ -9,8 +9,8 @@ use crate::address::StoredAddress;
 use crate::codec::Encode;
 use crate::convert::Narrow;
 use crate::error::FormatError;
+use crate::object_header::v2::MAX_OBJECT_HEADER_V2_CONTINUATIONS;
 use crate::object_header::v2::ObjectHeaderPrefix;
-use crate::object_header::v2::worklist;
 use crate::width::{self, FormatWidths, UintWidth};
 
 use super::chunk::ChunkSpace;
@@ -298,7 +298,7 @@ impl<'a> ObjectHeaderAllocationGeometry<'a> {
         lengths: &[u64],
     ) -> Result<ObjectHeaderAllocation<'a>, FormatError> {
         let allocation_len = Self::allocation_len(self.widths(), address, allocation_len)?;
-        if lengths.len() > worklist::MAX_CONTINUATIONS {
+        if lengths.len() > MAX_OBJECT_HEADER_V2_CONTINUATIONS {
             return Err(FormatError::NestingDepthExceeded);
         }
         let actual = lengths.iter().try_fold(0_u64, |total, &length| {
@@ -408,7 +408,7 @@ impl<'a> ObjectHeaderAllocationGeometry<'a> {
         mut allocations: impl ExactSizeIterator<Item = AddressRange<StoredAddress>>,
     ) -> Result<ObjectHeaderAllocation<'a>, FormatError> {
         let count = allocations.len();
-        if count > worklist::MAX_CONTINUATIONS {
+        if count > MAX_OBJECT_HEADER_V2_CONTINUATIONS {
             return Err(FormatError::NestingDepthExceeded);
         }
         let first = allocations
@@ -553,7 +553,7 @@ impl<'a> ObjectHeaderAllocationGeometry<'a> {
                 next: None,
             };
             while let Some(remaining) = chunk.space.remaining() {
-                if chunks.len() + 1 >= worklist::MAX_CONTINUATIONS {
+                if chunks.len() + 1 >= MAX_OBJECT_HEADER_V2_CONTINUATIONS {
                     return Err(FormatError::NestingDepthExceeded);
                 }
                 let next_address = chunk.address.checked_add(chunk.len().to_u64())?;

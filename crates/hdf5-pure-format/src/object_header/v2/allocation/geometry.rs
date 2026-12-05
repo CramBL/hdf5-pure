@@ -5,8 +5,8 @@ use crate::convert::Narrow;
 use crate::error::{FormatError, OBJECT_HEADER_MESSAGE_MAX};
 use crate::message_type::MessageType;
 use crate::object_header::header::OHDR_SIGNATURE;
+use crate::object_header::v2::MAX_OBJECT_HEADER_V2_CONTINUATIONS;
 use crate::object_header::v2::continuation::OCHK_SIGNATURE;
-use crate::object_header::v2::worklist;
 use crate::object_header::v2::{CHECKSUM_LEN, ObjectHeaderPrefix};
 use crate::width::{self, FormatWidths, UintWidth};
 
@@ -173,5 +173,5 @@ impl<'a> ObjectHeaderAllocationGeometry<'a> {
     }
 
     /// The maximum number of complete chunks in one allocation, including chunk 0.
-    pub const MAX_CHUNKS: usize = worklist::MAX_CONTINUATIONS;
+    pub const MAX_CHUNKS: usize = MAX_OBJECT_HEADER_V2_CONTINUATIONS;
 }

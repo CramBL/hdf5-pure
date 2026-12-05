@@ -3,10 +3,12 @@ use core::cell::Cell;
 use hdf5_pure_core::__private::FileRange;
 use hdf5_pure_core::PhysicalAddress;
 
-use super::{ObjectReferenceCount, ObjectReferenceCountIssue};
+use super::ObjectHeaderChunk;
 use crate::error::FormatError;
 use crate::message_type::MessageType;
-use crate::object_header::{ObjectHeader, ObjectHeaderChunk, ObjectHeaderVersion};
+use crate::object_header::{
+    ObjectHeader, ObjectHeaderVersion, ObjectReferenceCount, ObjectReferenceCountIssue,
+};
 
 /// Provisional count observations from one object-header parse.
 ///
