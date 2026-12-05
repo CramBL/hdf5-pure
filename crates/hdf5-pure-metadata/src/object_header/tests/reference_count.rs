@@ -1,6 +1,13 @@
 use hdf5_pure_core::__private::FileRange;
 use hdf5_pure_core::__private::FileRegion;
+use hdf5_pure_core::FormatError;
 use hdf5_pure_core::PhysicalAddress;
+use hdf5_pure_format::__private::AccessMode;
+use hdf5_pure_format::__private::FormatWidths;
+use hdf5_pure_format::__private::MessageFlags;
+use hdf5_pure_format::__private::{
+    ObjectReferenceCount, ObjectReferenceCountField, ObjectReferenceCountIssue,
+};
 use rstest::rstest;
 use test_util::object_header::Message;
 use test_util::object_header::MessageFlags as WireFlags;
@@ -10,14 +17,7 @@ use test_util::object_header::v2;
 use test_util::widths::Widths;
 
 use super::super::test_support;
-use crate::access_mode::AccessMode;
-use crate::error::FormatError;
-use crate::message_flags::MessageFlags;
-use crate::object_header::{
-    ObjectReferenceCount, ObjectReferenceCountField, ObjectReferenceCountIssue,
-};
-use crate::object_header_inspection::{ObjectHeaderChunk, ObjectReferenceCountObserver};
-use crate::width::FormatWidths;
+use super::super::{ObjectHeaderChunk, ObjectReferenceCountObserver};
 
 #[rstest]
 #[case::zero(0)]
@@ -178,13 +178,8 @@ fn prefix_locations_require_the_initial_containing_chunk(
     #[case] expected: Result<ObjectReferenceCount, FormatError>,
 ) {
     let bytes = v1::Header::new().message(Message::nil(16)).build();
-    let header = crate::object_header_inspection::parse(
-        &bytes,
-        AccessMode::ReadWrite,
-        0,
-        FormatWidths::EIGHT,
-    )
-    .unwrap();
+    let header =
+        crate::object_header::parse(&bytes, AccessMode::ReadWrite, 0, FormatWidths::EIGHT).unwrap();
     let observer = ObjectReferenceCountObserver::new(PhysicalAddress::new(address));
     if let Some((start, length)) = initial {
         let start = PhysicalAddress::new(start);
@@ -202,13 +197,8 @@ fn prefix_locations_require_the_initial_containing_chunk(
 #[test]
 fn incomplete_header_facts_do_not_supply_a_count() {
     let bytes = v1::Header::new().message(Message::nil(16)).build();
-    let mut header = crate::object_header_inspection::parse(
-        &bytes,
-        AccessMode::ReadWrite,
-        0,
-        FormatWidths::EIGHT,
-    )
-    .unwrap();
+    let mut header =
+        crate::object_header::parse(&bytes, AccessMode::ReadWrite, 0, FormatWidths::EIGHT).unwrap();
     header.reference_count = None;
     let observer = ObjectReferenceCountObserver::new(PhysicalAddress::new(0));
     observer

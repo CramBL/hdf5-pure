@@ -1,17 +1,17 @@
+use hdf5_pure_core::__private::BaseAddressExt;
 use hdf5_pure_core::__private::ReadAt;
+use hdf5_pure_core::BaseAddress;
+use hdf5_pure_core::FormatError;
 use hdf5_pure_core::PhysicalAddress;
+use hdf5_pure_format::__private::AccessMode;
+use hdf5_pure_format::__private::FormatWidths;
+use hdf5_pure_format::__private::Narrow;
+use hdf5_pure_format::__private::{MessageFilter, OHDR_SIGNATURE, ObjectHeader};
 
 use super::ObjectHeaderChunk;
 use super::context::ParseContext;
 use super::v1;
 use super::v2;
-use crate::access_mode::AccessMode;
-use crate::address::BaseAddress;
-use crate::address::BaseAddressExt;
-use crate::convert::Narrow;
-use crate::error::FormatError;
-use crate::object_header::{MessageFilter, OHDR_SIGNATURE, ObjectHeader};
-use crate::width::FormatWidths;
 
 /// Parses the object header at `offset` in `data`.
 ///
@@ -41,7 +41,7 @@ use crate::width::FormatWidths;
 /// exceeds 256 discovered continuation references. The parser counts repeated and zero-length
 /// targets separately, including when filtering removes every message.
 ///
-/// [`MessageFlags::must_be_understood`]: crate::message_flags::MessageFlags::must_be_understood
+/// [`MessageFlags::must_be_understood`]: hdf5_pure_format::__private::MessageFlags::must_be_understood
 pub fn parse(
     data: &[u8],
     access_mode: AccessMode,
@@ -79,10 +79,9 @@ pub fn parse_with_base(
 
 /// Parses an object header, keeping only the messages `filter` names.
 ///
-/// The header uses the same validation, checksum checks, and continuation
-/// traversal as [`parse_with_base`]. The result differs
-/// only in which messages it carries. See [`MessageFilter`] for targeted
-/// parsing.
+/// Uses the same validation, checksum checks, and continuation traversal as
+/// [`parse_with_base`], retaining only the messages `filter` selects. See
+/// [`MessageFilter`] for targeted parsing.
 ///
 /// # Errors
 ///
@@ -191,8 +190,8 @@ pub fn parse_from_source_filtered<S: ReadAt<PhysicalAddress> + ?Sized>(
 /// use hdf5_pure_format::BaseAddress;
 /// use hdf5_pure_format::__private::{
 ///     AccessMode, FormatWidths, MessageFilter, ObjectHeaderPrefix, ObjectHeaderVersion,
-///     object_header,
 /// };
+/// use hdf5_pure_metadata::__private::object_header;
 ///
 /// let bytes = ObjectHeaderPrefix::PLAIN.encode_header(&[]);
 /// let mut allocations = Vec::new();

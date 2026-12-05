@@ -1,9 +1,8 @@
 use hdf5_pure_core::__private::FileRange;
 use hdf5_pure_core::__private::FileRegion;
-
-use crate::convert::Narrow;
-use crate::error::FormatError;
-use crate::object_header::ObjectHeaderChunkFrame;
+use hdf5_pure_core::FormatError;
+use hdf5_pure_format::__private::Narrow;
+use hdf5_pure_format::__private::ObjectHeaderChunkFrame;
 
 /// A borrowed message region and its complete physical chunk range.
 ///
@@ -20,7 +19,7 @@ pub struct ObjectHeaderChunk<'a> {
 
 impl<'a> ObjectHeaderChunk<'a> {
     /// Associates a borrowed message region with its checked chunk allocation.
-    pub(in crate::object_header_inspection) fn new(
+    pub(in crate::object_header) fn new(
         allocation: FileRange,
         records: FileRegion<'a>,
         v2_frame: Option<ObjectHeaderChunkFrame<'a>>,
@@ -33,7 +32,7 @@ impl<'a> ObjectHeaderChunk<'a> {
         }
     }
 
-    pub(in crate::object_header_inspection) fn from_v2_frame(
+    pub(in crate::object_header) fn from_v2_frame(
         frame: ObjectHeaderChunkFrame<'a>,
         allocation: FileRange,
     ) -> Result<Self, FormatError> {

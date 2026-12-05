@@ -120,7 +120,7 @@ pub fn assert_source_storage(file: &File, image: &[u8]) {
         offsets: file.superblock().offset_size,
         lengths: file.superblock().length_size,
     };
-    let header = hdf5_pure_format::__private::object_header::parse(
+    let header = hdf5_pure_metadata::__private::object_header::parse(
         image,
         AccessMode::ReadOnly,
         usize::try_from(links[0].1.get()).unwrap(),

@@ -210,7 +210,7 @@ pub fn header_extents(
 /// `link_name` does not identify a compact hard link.
 pub fn root_object_address(file: &File, bytes: &[u8], link_name: &str) -> PhysicalAddress {
     let sb = file.superblock();
-    let root = hdf5_pure_format::__private::object_header::parse_with_base(
+    let root = hdf5_pure_metadata::__private::object_header::parse_with_base(
         bytes,
         AccessMode::ReadOnly,
         usize::try_from(file.resolve_address(sb.root_group_address).unwrap().get()).unwrap(),
@@ -259,7 +259,7 @@ pub fn empty_extensible_array_extents(
     let addresses: Vec<_> = bytes::signature_offsets(bytes, object_header::v2::SIGNATURE)
         .into_iter()
         .flat_map(|at| {
-            hdf5_pure_format::__private::object_header::parse_with_base(
+            hdf5_pure_metadata::__private::object_header::parse_with_base(
                 bytes,
                 AccessMode::ReadOnly,
                 at,

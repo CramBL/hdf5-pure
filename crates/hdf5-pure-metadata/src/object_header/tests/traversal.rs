@@ -1,3 +1,12 @@
+use hdf5_pure_core::__private::BaseAddressExt;
+use hdf5_pure_core::BaseAddress;
+use hdf5_pure_core::FormatError;
+use hdf5_pure_core::LengthWidth;
+use hdf5_pure_core::MessageType;
+use hdf5_pure_core::OffsetWidth;
+use hdf5_pure_format::__private::AccessMode;
+use hdf5_pure_format::__private::FormatWidths;
+use hdf5_pure_format::__private::MessageFilter;
 use rstest::rstest;
 use test_util::image::Image;
 use test_util::object_header::v1 as v1_bytes;
@@ -9,15 +18,6 @@ use super::support;
 use super::support::{
     BLOCK_PAST_THE_HEADER, CONTINUATION_OFFSET, ContinuationTree, Driver, LENGTH_SIZE, WIDTHS,
 };
-use crate::access_mode::AccessMode;
-use crate::address::BaseAddress;
-use crate::address::BaseAddressExt;
-use crate::error::FormatError;
-use crate::message_type::MessageType;
-use crate::object_header::MessageFilter;
-use crate::width::FormatWidths;
-use crate::width::LengthWidth;
-use crate::width::OffsetWidth;
 
 #[rstest]
 #[case::eight_byte_widths(OffsetWidth::Eight, LengthWidth::Eight)]
@@ -40,10 +40,9 @@ fn parse_v2_continuation(#[case] offset_width: OffsetWidth, #[case] length_width
     );
     image.place(CONTINUATION_OFFSET, &continuation);
     let data = image.build();
-    let header =
-        crate::object_header_inspection::parse(&data, AccessMode::ReadOnly, 0, widths).unwrap();
+    let header = crate::object_header::parse(&data, AccessMode::ReadOnly, 0, widths).unwrap();
 
-    let streamed = crate::object_header_inspection::parse_from_source(
+    let streamed = crate::object_header::parse_from_source(
         data.as_slice(),
         AccessMode::ReadOnly,
         0,
@@ -91,12 +90,11 @@ fn a_v2_continuation_to_the_undefined_address_is_rejected(#[case] offset_size: u
 
     let format_widths = FormatWidths::from_sizes(offset_size, LENGTH_SIZE).unwrap();
     assert_eq!(
-        crate::object_header_inspection::parse(&data, AccessMode::ReadOnly, 0, format_widths)
-            .unwrap_err(),
+        crate::object_header::parse(&data, AccessMode::ReadOnly, 0, format_widths).unwrap_err(),
         FormatError::UndefinedContinuationAddress
     );
     assert_eq!(
-        crate::object_header_inspection::parse_from_source(
+        crate::object_header::parse_from_source(
             &data[..],
             AccessMode::ReadOnly,
             0,

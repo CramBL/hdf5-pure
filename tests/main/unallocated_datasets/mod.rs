@@ -175,7 +175,7 @@ fn assert_deferred_layout(image: &[u8]) {
     let layout = test_util::bytes::signature_offsets(image, v2::SIGNATURE)
         .into_iter()
         .find_map(|at| {
-            hdf5_pure_format::__private::object_header::parse(
+            hdf5_pure_metadata::__private::object_header::parse(
                 image,
                 AccessMode::ReadOnly,
                 at,
@@ -222,7 +222,7 @@ fn first_append_rejects_unreadable_padding_before_initialization(#[case] filtere
     let (header, fill) = test_util::bytes::signature_offsets(&image, v2::SIGNATURE)
         .into_iter()
         .find_map(|at| {
-            hdf5_pure_format::__private::object_header::parse(
+            hdf5_pure_metadata::__private::object_header::parse(
                 &image,
                 AccessMode::ReadOnly,
                 at,

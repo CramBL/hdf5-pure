@@ -28,6 +28,7 @@ __matio = []
 hdf5-pure = { workspace = true, features = ["std"] }
 hdf5-pure-core.workspace = true
 hdf5-pure-format.workspace = true
+hdf5-pure-metadata.workspace = true
 libhdf5 = { workspace = true, optional = true, features = ["lzf"] }
 # The C bindings used by fixture writers.
 libhdf5-sys = { workspace = true, optional = true }

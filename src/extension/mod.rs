@@ -3,8 +3,8 @@
 use hdf5_pure_core::__private::{ReadAt, ResidentReadAt};
 use hdf5_pure_core::PhysicalAddress;
 use hdf5_pure_format::__private::BorrowedBody;
-use hdf5_pure_format::__private::ObjectHeaderChunk;
 use hdf5_pure_format::__private::TypedBody;
+use hdf5_pure_metadata::__private::ObjectHeaderChunk;
 
 use crate::access_mode::AccessMode;
 use crate::convert::Narrow;

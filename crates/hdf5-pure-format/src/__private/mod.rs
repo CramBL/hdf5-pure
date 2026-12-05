@@ -2,7 +2,6 @@
 //!
 //! This module may change in any release.
 
-pub mod object_header;
 pub mod read;
 pub mod write;
 
@@ -407,8 +406,6 @@ pub use crate::object_header::ParsedObjectHeaderPrefix;
 pub use crate::object_header::RecordSplice;
 pub use crate::object_header::ShareableMessageType;
 pub use crate::object_header::TypedBody;
-pub use crate::object_header_inspection::ObjectHeaderChunk;
-pub use crate::object_header_inspection::ObjectReferenceCountObserver;
 pub use crate::shared_message::DatatypeLocation;
 pub use crate::shared_message::FHEAP_ID_LEN;
 pub use crate::shared_message::SharedLocation;

@@ -1,5 +1,13 @@
+use hdf5_pure_core::__private::BaseAddressExt;
 use hdf5_pure_core::__private::ReadAt;
+use hdf5_pure_core::BaseAddress;
+use hdf5_pure_core::FormatError;
+use hdf5_pure_core::MessageType;
 use hdf5_pure_core::{MetadataBytes, PhysicalAddress};
+use hdf5_pure_format::__private::AccessMode;
+use hdf5_pure_format::__private::MessageFilter;
+use hdf5_pure_format::__private::MessageFlags;
+use hdf5_pure_format::__private::ObjectHeaderVersion;
 use rstest::rstest;
 use test_util::checksum::CHECKSUM;
 use test_util::object_header::v1 as v1_bytes;
@@ -8,14 +16,6 @@ use test_util::object_header::{Message, MessageType as RecordType};
 
 use super::support;
 use super::support::Driver;
-use crate::access_mode::AccessMode;
-use crate::address::BaseAddress;
-use crate::address::BaseAddressExt;
-use crate::error::FormatError;
-use crate::message_flags::MessageFlags;
-use crate::message_type::MessageType;
-use crate::object_header::MessageFilter;
-use crate::object_header::ObjectHeaderVersion;
 
 #[test]
 fn parse_v1_zero_messages() {
@@ -89,11 +89,11 @@ fn version_1_header_padding_rejects_an_overflowing_source_address() {
         bytes: &data[..12],
         address,
     };
-    let error = crate::object_header_inspection::parse_from_source(
+    let error = crate::object_header::parse_from_source(
         &source,
         AccessMode::ReadOnly,
         address,
-        crate::width::FormatWidths::EIGHT,
+        hdf5_pure_format::__private::FormatWidths::EIGHT,
         BaseAddress::ZERO,
     )
     .unwrap_err();

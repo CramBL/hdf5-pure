@@ -139,7 +139,7 @@ pub fn assert_storage(file: &File, image: &[u8], fixture: Fixture, byte_order: D
         offsets: superblock.offset_size,
         lengths: superblock.length_size,
     };
-    let root = hdf5_pure_format::__private::object_header::parse(
+    let root = hdf5_pure_metadata::__private::object_header::parse(
         image,
         AccessMode::ReadOnly,
         usize::try_from(superblock.root_group_address.get()).unwrap(),
@@ -167,7 +167,7 @@ pub fn assert_storage(file: &File, image: &[u8], fixture: Fixture, byte_order: D
     else {
         panic!("expected a hard link")
     };
-    let dataset = hdf5_pure_format::__private::object_header::parse(
+    let dataset = hdf5_pure_metadata::__private::object_header::parse(
         image,
         AccessMode::ReadOnly,
         usize::try_from(object_header_address.get()).unwrap(),

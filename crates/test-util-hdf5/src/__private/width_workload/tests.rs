@@ -287,7 +287,7 @@ fn assert_dense_storage(path: &Path) {
     let bytes = std::fs::read(path).unwrap();
     let file = File::open_streaming(path).unwrap();
     let address = storage::root_object_address(&file, &bytes, "metadata");
-    let header = hdf5_pure_format::__private::object_header::parse(
+    let header = hdf5_pure_metadata::__private::object_header::parse(
         &bytes,
         AccessMode::ReadOnly,
         usize::try_from(address.get()).unwrap(),

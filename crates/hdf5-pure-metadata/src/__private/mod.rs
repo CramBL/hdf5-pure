@@ -2,6 +2,8 @@
 //!
 //! This module sits outside the crate's compatibility guarantee and may change in any release.
 
+pub mod object_header;
+
 pub use crate::address::AddressMap;
 pub use crate::address::ImageBounds;
 pub use crate::address::ImageFormat;
@@ -19,6 +21,10 @@ pub use crate::object_graph::ObjectTraversal;
 pub use crate::object_graph::ObjectTree;
 pub use crate::object_graph::TraversalBudget;
 pub use crate::object_graph::TraversalError;
+pub use crate::object_header::CountObservation;
+pub use crate::object_header::HeaderCountAllocation;
+pub use crate::object_header::ObjectHeaderChunk;
+pub use crate::object_header::ObjectReferenceCountObserver;
 pub use crate::object_path::LinkName;
 pub use crate::object_path::LinkNameBuf;
 pub use crate::object_path::ObjectPath;

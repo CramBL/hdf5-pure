@@ -42,7 +42,7 @@ fn buffered_and_streaming_traversals_report_the_header_libhdf5_reports(
     let base = superblock.base_address;
     pure.close().unwrap();
 
-    let buffered = hdf5_pure_format::__private::object_header::parse_with_base(
+    let buffered = hdf5_pure_metadata::__private::object_header::parse_with_base(
         &bytes,
         AccessMode::ReadOnly,
         usize::try_from(address.get()).unwrap(),
@@ -166,7 +166,7 @@ fn traverse(
     base: BaseAddress,
     push: &mut dyn FnMut(Observed),
 ) -> ObjectHeader {
-    hdf5_pure_format::__private::object_header::parse_from_source_with_chunk_observer(
+    hdf5_pure_metadata::__private::object_header::parse_from_source_with_chunk_observer(
         source,
         AccessMode::ReadOnly,
         address,

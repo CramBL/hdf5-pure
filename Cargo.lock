@@ -509,6 +509,7 @@ dependencies = [
  "hdf5-pure",
  "hdf5-pure-core",
  "hdf5-pure-format",
+ "hdf5-pure-metadata",
  "hdf5-pure-space",
  "insta",
  "ndarray",
@@ -555,6 +556,7 @@ dependencies = [
  "hdf5-pure-core",
  "hdf5-pure-format",
  "rstest",
+ "test-util",
 ]
 
 [[package]]
@@ -1303,6 +1305,7 @@ dependencies = [
  "hdf5-pure",
  "hdf5-pure-core",
  "hdf5-pure-format",
+ "hdf5-pure-metadata",
  "ndarray",
  "rstest",
  "tempfile",

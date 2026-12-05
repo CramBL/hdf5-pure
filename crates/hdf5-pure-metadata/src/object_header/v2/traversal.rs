@@ -1,16 +1,16 @@
 use hdf5_pure_core::__private::{FileRange, ReadAt};
+use hdf5_pure_core::FormatError;
 use hdf5_pure_core::PhysicalAddress;
-
-use super::collector::HeaderCollector;
-use crate::codec::{DecodePrefix, Parsed};
-use crate::convert::Narrow;
-use crate::error::FormatError;
-use crate::object_header::{
+use hdf5_pure_format::__private::Narrow;
+use hdf5_pure_format::__private::{DecodePrefix, Parsed};
+use hdf5_pure_format::__private::{
     MessageFilter, OBJECT_HEADER_PREFIX_MAX_LEN, ObjectHeader, ObjectHeaderRootChunk,
     ParsedObjectHeaderPrefix,
 };
-use crate::object_header_inspection::ObjectHeaderChunk;
-use crate::object_header_inspection::context::ParseContext;
+
+use super::collector::HeaderCollector;
+use crate::object_header::ObjectHeaderChunk;
+use crate::object_header::context::ParseContext;
 
 /// Parses a version 2 header and observes each chunk after checking its framing.
 ///
@@ -20,9 +20,7 @@ use crate::object_header_inspection::context::ParseContext;
 /// # Errors
 ///
 /// Returns framing, message-compatibility, address-conversion, and source-read errors.
-pub(in crate::object_header_inspection) fn parse_from_source<
-    S: ReadAt<PhysicalAddress> + ?Sized,
->(
+pub(in crate::object_header) fn parse_from_source<S: ReadAt<PhysicalAddress> + ?Sized>(
     source: &S,
     context: ParseContext,
     address: PhysicalAddress,

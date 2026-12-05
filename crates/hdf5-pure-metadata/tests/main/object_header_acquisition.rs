@@ -9,9 +9,10 @@ use hdf5_pure_core::MetadataBytes;
 use hdf5_pure_core::PhysicalAddress;
 use hdf5_pure_format::__private::{
     AccessMode, BodyOrigin, FormatWidths, MessageFilter, MessageRecordEntry, ObjectHeader,
-    ObjectHeaderVersion, ObjectReferenceCount, ObjectReferenceCountObserver,
+    ObjectHeaderVersion, ObjectReferenceCount,
 };
 use hdf5_pure_format::{FormatError, MessageType};
+use hdf5_pure_metadata::__private::ObjectReferenceCountObserver;
 use rstest::rstest;
 use test_util::checksum;
 use test_util::image::Image;
@@ -31,7 +32,7 @@ fn a_buffer_and_a_streaming_source_read_the_same_header(#[case] fixture: Fixture
     assert_eq!(streamed, buffered);
     assert_eq!(
         messages(
-            &hdf5_pure_format::__private::object_header::parse(
+            &hdf5_pure_metadata::__private::object_header::parse(
                 &image,
                 AccessMode::ReadOnly,
                 0,
@@ -51,7 +52,7 @@ fn a_buffer_and_a_streaming_source_read_the_same_header(#[case] fixture: Fixture
 #[case::version_2_with_a_gap(Fixture::Version2WithGap)]
 fn a_filter_is_offered_the_bodies_a_full_traversal_retains(#[case] fixture: Fixture) {
     let image = fixture.image();
-    let header = hdf5_pure_format::__private::object_header::parse(
+    let header = hdf5_pure_metadata::__private::object_header::parse(
         &image,
         AccessMode::ReadOnly,
         0,
@@ -60,7 +61,7 @@ fn a_filter_is_offered_the_bodies_a_full_traversal_retains(#[case] fixture: Fixt
     .unwrap();
     let mut offered = Vec::new();
 
-    let filtered = hdf5_pure_format::__private::object_header::parse_filtered(
+    let filtered = hdf5_pure_metadata::__private::object_header::parse_filtered(
         &image,
         AccessMode::ReadOnly,
         0,
@@ -106,7 +107,7 @@ fn each_chunk_observation_covers_the_bytes_its_decoder_reads(#[case] fixture: Fi
     };
     let mut observed = Vec::new();
 
-    hdf5_pure_format::__private::object_header::parse_from_source_with_chunk_observer(
+    hdf5_pure_metadata::__private::object_header::parse_from_source_with_chunk_observer(
         &source,
         AccessMode::ReadOnly,
         PhysicalAddress::new(0),
@@ -140,7 +141,7 @@ fn a_version_2_chunk_observation_reads_its_gap_through_the_frame() {
     let image = Fixture::Version2WithGap.image();
     let mut entries = Vec::new();
 
-    hdf5_pure_format::__private::object_header::parse_from_source_with_chunk_observer(
+    hdf5_pure_metadata::__private::object_header::parse_from_source_with_chunk_observer(
         image.as_slice(),
         AccessMode::ReadOnly,
         PhysicalAddress::new(0),
@@ -195,20 +196,21 @@ fn a_reference_count_observation_reads_the_record_a_full_traversal_retains() {
     let observer = ObjectReferenceCountObserver::new(PhysicalAddress::new(0));
     let mut error = None;
 
-    let header = hdf5_pure_format::__private::object_header::parse_from_source_with_chunk_observer(
-        image.as_slice(),
-        AccessMode::ReadOnly,
-        PhysicalAddress::new(0),
-        widths(),
-        BaseAddress::ZERO,
-        MessageFilter::All,
-        &mut |chunk| {
-            if error.is_none() {
-                error = observer.observe(chunk).err();
-            }
-        },
-    )
-    .unwrap();
+    let header =
+        hdf5_pure_metadata::__private::object_header::parse_from_source_with_chunk_observer(
+            image.as_slice(),
+            AccessMode::ReadOnly,
+            PhysicalAddress::new(0),
+            widths(),
+            BaseAddress::ZERO,
+            MessageFilter::All,
+            &mut |chunk| {
+                if error.is_none() {
+                    error = observer.observe(chunk).err();
+                }
+            },
+        )
+        .unwrap();
 
     assert_eq!(error, None);
     let ObjectReferenceCount::Version2(field) = observer.finish(&header).unwrap() else {
@@ -260,7 +262,7 @@ fn a_buffer_and_a_streaming_source_reject_a_damaged_continuation_alike(#[case] d
     assert_eq!(buffered.0, expected);
     assert_eq!(buffered.1.len(), damage.observed_chunks());
     assert_eq!(
-        hdf5_pure_format::__private::object_header::parse(
+        hdf5_pure_metadata::__private::object_header::parse(
             &image,
             AccessMode::ReadOnly,
             0,
@@ -456,7 +458,7 @@ impl Traversal {
     ) -> Result<Self, (FormatError, Vec<Chunk>)> {
         let mut chunks = Vec::new();
         let header =
-            hdf5_pure_format::__private::object_header::parse_from_source_with_chunk_observer(
+            hdf5_pure_metadata::__private::object_header::parse_from_source_with_chunk_observer(
                 source,
                 AccessMode::ReadOnly,
                 PhysicalAddress::new(0),

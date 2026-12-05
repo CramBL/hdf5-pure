@@ -334,7 +334,7 @@ impl ReadAt<PhysicalAddress> for PortableAcquisition {
 #[case::zero_base(0)]
 #[case::userblock(512)]
 fn metadata_readers_match_across_slice_custom_and_session_acquisitions(#[case] base: u64) {
-    use hdf5_pure_format::__private::ObjectHeaderChunk;
+    use hdf5_pure_metadata::__private::ObjectHeaderChunk;
 
     use crate::access_mode::AccessMode;
     use crate::address::ImageFormat;

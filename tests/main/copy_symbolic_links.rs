@@ -198,7 +198,7 @@ fn reachable_objects(path: &Path) -> BTreeSet<u64> {
 }
 
 fn link_messages(image: &[u8], address: u64) -> Vec<Vec<u8>> {
-    hdf5_pure_format::__private::object_header::parse(
+    hdf5_pure_metadata::__private::object_header::parse(
         image,
         AccessMode::ReadOnly,
         usize::try_from(address).unwrap(),

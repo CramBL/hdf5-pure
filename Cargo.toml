@@ -356,7 +356,7 @@ unescaped_backticks = "deny"
 [features]
 default = ["std", "checksum", "deflate"]
 std = ["hdf5-pure-filter/std"]
-checksum = ["hdf5-pure-format/checksum"]
+checksum = ["hdf5-pure-format/checksum", "hdf5-pure-metadata/checksum"]
 deflate = ["hdf5-pure-filter/deflate"]
 fast-deflate = ["deflate", "hdf5-pure-filter/fast-deflate"]
 provenance = ["dep:sha2"]

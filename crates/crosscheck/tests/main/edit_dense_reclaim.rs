@@ -695,7 +695,7 @@ struct DenseHeap {
 fn dense_heaps(path: &Path) -> Vec<DenseHeap> {
     let bytes = framed_bytes(path);
     let object_header = |addr: u64| {
-        hdf5_pure_format::__private::object_header::parse(
+        hdf5_pure_metadata::__private::object_header::parse(
             &bytes,
             AccessMode::ReadOnly,
             usize::try_from(addr).unwrap(),

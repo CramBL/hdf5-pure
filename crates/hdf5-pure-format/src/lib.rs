@@ -92,7 +92,6 @@ mod local_heap;
 mod message_flags;
 mod message_type;
 mod object_header;
-mod object_header_inspection;
 mod shared_message;
 mod signature;
 mod sohm;

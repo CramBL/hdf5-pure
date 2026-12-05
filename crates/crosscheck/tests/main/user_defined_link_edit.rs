@@ -64,7 +64,7 @@ fn root_dataset_creation_rejects_native_user_links_as_unsupported(
     let original = std::fs::read(&path).unwrap();
     let session = File::open_rw(&path).unwrap();
     let superblock = session.superblock();
-    let header = hdf5_pure_format::__private::object_header::parse(
+    let header = hdf5_pure_metadata::__private::object_header::parse(
         &original,
         AccessMode::ReadOnly,
         usize::try_from(superblock.root_group_address.get()).unwrap(),

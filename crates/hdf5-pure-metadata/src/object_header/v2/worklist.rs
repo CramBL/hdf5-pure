@@ -3,8 +3,8 @@
 
 use alloc::vec::Vec;
 
-use crate::error::FormatError;
-use crate::object_header::ObjectHeaderContinuation;
+use hdf5_pure_core::FormatError;
+use hdf5_pure_format::__private::ObjectHeaderContinuation;
 
 /// The continuation messages a parse has found, in the order the parse reads their blocks.
 ///
@@ -63,14 +63,15 @@ impl ContinuationWorklist {
 /// [`ContinuationWorklist::discover`] rejects the next one, which ends the parse of a header whose
 /// blocks refer to each other in a cycle.
 pub(super) const MAX_CONTINUATIONS: usize =
-    crate::object_header::MAX_OBJECT_HEADER_V2_CONTINUATIONS;
+    hdf5_pure_format::__private::MAX_OBJECT_HEADER_V2_CONTINUATIONS;
 
 #[cfg(test)]
 mod tests {
+    use hdf5_pure_format::__private::BorrowedBody;
+    use hdf5_pure_format::__private::FormatWidths;
+    use hdf5_pure_format::__private::Narrow;
+
     use super::*;
-    use crate::convert::Narrow;
-    use crate::object_header::BorrowedBody;
-    use crate::width::FormatWidths;
 
     #[test]
     fn a_continuation_found_while_visiting_comes_after_those_found_before_it() {

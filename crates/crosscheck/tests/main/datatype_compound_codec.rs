@@ -97,7 +97,7 @@ fn assert_native(
     let pure = File::from_bytes(image.clone()).unwrap();
     let superblock = pure.superblock();
     assert_eq!(superblock.offset_size, width);
-    let header = hdf5_pure_format::__private::object_header::parse_with_base(
+    let header = hdf5_pure_metadata::__private::object_header::parse_with_base(
         &image,
         AccessMode::ReadOnly,
         usize::try_from(storage::root_object_address(&pure, &image, "values").get()).unwrap(),

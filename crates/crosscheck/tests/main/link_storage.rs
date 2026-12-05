@@ -58,7 +58,7 @@ fn libhdf5_link_messages_preserve_targets_encodings_and_creation_policy(
     let file = File::open(&path).unwrap();
     let superblock = file.superblock();
     let width = superblock.offset_size;
-    let header = hdf5_pure_format::__private::object_header::parse(
+    let header = hdf5_pure_metadata::__private::object_header::parse(
         &bytes,
         AccessMode::ReadOnly,
         usize::try_from(superblock.root_group_address.get()).unwrap(),

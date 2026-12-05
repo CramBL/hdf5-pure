@@ -493,7 +493,7 @@ impl LayoutRecord {
         let mut candidates: Vec<_> = bytes::signature_offsets(image, v2::SIGNATURE)
             .into_iter()
             .filter_map(|header| {
-                hdf5_pure_format::__private::object_header::parse(
+                hdf5_pure_metadata::__private::object_header::parse(
                     image,
                     AccessMode::ReadOnly,
                     header,

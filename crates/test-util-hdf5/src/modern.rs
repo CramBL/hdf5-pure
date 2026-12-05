@@ -118,7 +118,7 @@ pub fn assert_representation(file: &File, bytes: &[u8], fixture: Fixture) {
     let mut pending = vec![superblock.root_group_address.get()];
     let mut observed = 0;
     while let Some(address) = pending.pop() {
-        let header = hdf5_pure_format::__private::object_header::parse(
+        let header = hdf5_pure_metadata::__private::object_header::parse(
             bytes,
             AccessMode::ReadOnly,
             usize::try_from(address).unwrap(),

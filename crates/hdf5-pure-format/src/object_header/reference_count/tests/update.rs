@@ -224,9 +224,81 @@ fn fixture(form: Form, bias: u64) -> (ObjectReferenceCountField, Vec<u8>) {
     } else {
         v2::Header::new().flags(flags).messages(records).build()
     };
-    let observed =
-        crate::object_header_inspection::test_support::observe(&root, child.as_deref(), bias, 8)
+    let observed = if matches!(form, Form::Version1) {
+        let range = FileRange::new(
+            hdf5_pure_core::PhysicalAddress::new(bias + 512),
+            u64::try_from(root.len()).unwrap(),
+        )
+        .unwrap();
+        ObjectReferenceCount::from_prefix(range, Some(2)).unwrap()
+    } else if let Some(child) = &child {
+        let layout = crate::object_header::MessageRecordLayout::from_header_flags(flags.0);
+        let frame =
+            <crate::object_header::ObjectHeaderChunkFrame<'_> as crate::codec::DecodeFrame<'_>>::decode_frame(
+                child, layout,
+            )
             .unwrap();
+        let allocation = FileRange::new(
+            hdf5_pure_core::PhysicalAddress::new(bias + 1_024),
+            u64::try_from(child.len()).unwrap(),
+        )
+        .unwrap();
+        let records_start = allocation
+            .start()
+            .checked_add(u64::try_from(frame.records_range().start).unwrap())
+            .unwrap();
+        let records = FileRegion::new(
+            FileRange::new(
+                records_start,
+                u64::try_from(frame.records_region().len()).unwrap(),
+            )
+            .unwrap(),
+            frame.records_region(),
+        )
+        .unwrap();
+        let record = frame
+            .records()
+            .filter_map(|entry| entry.unwrap().record())
+            .find(|record| {
+                record.msg_type() == crate::message_type::MessageType::OBJECT_REFERENCE_COUNT
+            })
+            .unwrap();
+        ObjectReferenceCount::from_record(allocation, records, record).unwrap()
+    } else {
+        let parsed =
+            <crate::object_header::ObjectHeaderRootChunk<'_> as crate::codec::DecodePrefix<'_>>::decode_prefix(
+                &root, (),
+            )
+            .unwrap()
+            .into_value();
+        let frame = parsed.frame();
+        let allocation = FileRange::new(
+            hdf5_pure_core::PhysicalAddress::new(bias + 512),
+            u64::try_from(root.len()).unwrap(),
+        )
+        .unwrap();
+        let records_start = allocation
+            .start()
+            .checked_add(u64::try_from(frame.records_range().start).unwrap())
+            .unwrap();
+        let records = FileRegion::new(
+            FileRange::new(
+                records_start,
+                u64::try_from(frame.records_region().len()).unwrap(),
+            )
+            .unwrap(),
+            frame.records_region(),
+        )
+        .unwrap();
+        let record = frame
+            .records()
+            .filter_map(|entry| entry.unwrap().record())
+            .find(|record| {
+                record.msg_type() == crate::message_type::MessageType::OBJECT_REFERENCE_COUNT
+            })
+            .unwrap();
+        ObjectReferenceCount::from_record(allocation, records, record).unwrap()
+    };
     let field = match observed {
         ObjectReferenceCount::Version1(field) | ObjectReferenceCount::Version2(field) => field,
         other => panic!("expected an explicit count field, got {other:?}"),

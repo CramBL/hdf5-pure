@@ -219,7 +219,7 @@ fn chunk_dimensions_written_by_libhdf5_are_readable_by_pure(
 fn chunk_dimension_encoding_length(file: &libhdf5::File, path: &Path, name: &str) -> u8 {
     let header = c_object::header_address(file, name);
     let image = std::fs::read(path).unwrap();
-    let parsed = hdf5_pure_format::__private::object_header::parse(
+    let parsed = hdf5_pure_metadata::__private::object_header::parse(
         &image,
         AccessMode::ReadOnly,
         usize::try_from(header).unwrap(),

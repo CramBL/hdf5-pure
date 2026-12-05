@@ -1,14 +1,10 @@
-use hdf5_pure_core::__private::BaseAddressExt;
-use hdf5_pure_core::BaseAddress;
 use hdf5_pure_format::__private::write::HeaderMessage;
 use hdf5_pure_format::__private::{
-    AccessMode, BorrowedBody, Encode, FormatWidths, MessageFlags, MessageRecordLayout,
-    ObjectHeaderContinuation,
+    BorrowedBody, Encode, FormatWidths, MessageFlags, MessageRecordLayout, ObjectHeaderContinuation,
 };
 use hdf5_pure_format::{FormatError, MessageType};
 use rstest::rstest;
 use test_util::object_header::Message;
-use test_util::object_header::v2::Header;
 use test_util::widths::Widths;
 
 #[rstest]
@@ -26,9 +22,8 @@ fn parser_reports_continuation_truncation_before_checking_the_address(#[case] av
 
     assert_eq!(
         ObjectHeaderContinuation::decode(BorrowedBody::exact_object(&message.data), widths),
-        Err(expected.clone())
+        Err(expected)
     );
-    assert_header_error(message, widths, expected);
 }
 
 #[test]
@@ -39,7 +34,6 @@ fn a_complete_continuation_with_an_undefined_address_is_rejected() {
         ObjectHeaderContinuation::decode(BorrowedBody::exact_object(&message.data), widths),
         Err(FormatError::UndefinedContinuationAddress)
     );
-    assert_header_error(message, widths, FormatError::UndefinedContinuationAddress);
 }
 
 #[rstest]
@@ -108,25 +102,5 @@ fn an_exact_continuation_rejects_the_bytes_after_it() {
             consumed: 6,
             frame_len: 9,
         })
-    );
-}
-
-fn assert_header_error(message: Message, widths: FormatWidths, expected: FormatError) {
-    let header = Header::new().message(message).build();
-    assert_eq!(
-        hdf5_pure_format::__private::object_header::parse(&header, AccessMode::ReadOnly, 0, widths)
-            .unwrap_err(),
-        expected
-    );
-    assert_eq!(
-        hdf5_pure_format::__private::object_header::parse_from_source(
-            header.as_slice(),
-            AccessMode::ReadOnly,
-            0,
-            widths,
-            BaseAddress::ZERO,
-        )
-        .unwrap_err(),
-        expected
     );
 }

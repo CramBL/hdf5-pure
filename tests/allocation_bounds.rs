@@ -523,7 +523,7 @@ fn assert_resource_index_unallocated(path: &Path) {
     let mut candidates = test_util::bytes::signature_offsets(&bytes, v2::SIGNATURE)
         .into_iter()
         .filter_map(|header_at| {
-            hdf5_pure_format::__private::object_header::parse(
+            hdf5_pure_metadata::__private::object_header::parse(
                 &bytes,
                 AccessMode::ReadOnly,
                 header_at,
@@ -2724,7 +2724,7 @@ fn writing_a_large_referenced_datatype_has_bounded_allocations() {
 
     let address = storage::root_object_address(&file, &image, "schema");
     let superblock = file.superblock();
-    let header = hdf5_pure_format::__private::object_header::parse(
+    let header = hdf5_pure_metadata::__private::object_header::parse(
         &image,
         AccessMode::ReadOnly,
         usize::try_from(address.get()).unwrap(),

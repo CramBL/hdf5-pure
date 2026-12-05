@@ -3,8 +3,11 @@ use alloc::vec::Vec;
 use core::cell::Cell;
 use core::cell::RefCell;
 
-use hdf5_pure_core::__private::{FileRange, ReadAt};
-use hdf5_pure_core::{MetadataBytes, PhysicalAddress};
+use hdf5_pure_core::__private::{BaseAddressExt, FileRange, ReadAt};
+use hdf5_pure_core::{BaseAddress, FormatError, MessageType, MetadataBytes, PhysicalAddress};
+use hdf5_pure_format::__private::{
+    AccessMode, BorrowedBody, FormatWidths, MessageFilter, MessageRecordLayout, Narrow,
+};
 use rstest::rstest;
 use test_util::checksum;
 use test_util::image::Image;
@@ -15,17 +18,6 @@ use test_util::object_header::v1;
 use test_util::object_header::v2;
 use test_util::object_header::v2::Timestamps;
 use test_util::widths::Widths;
-
-use crate::access_mode::AccessMode;
-use crate::address::BaseAddress;
-use crate::address::BaseAddressExt;
-use crate::convert::Narrow;
-use crate::error::FormatError;
-use crate::message_type::MessageType;
-use crate::object_header::BorrowedBody;
-use crate::object_header::MessageFilter;
-use crate::object_header::MessageRecordLayout;
-use crate::width::FormatWidths;
 
 #[rstest]
 #[case::version_1(Version::One)]
@@ -42,7 +34,7 @@ fn chunk_observation_preserves_reads_records_and_complete_geometry(
     let base = BaseAddress::new(bias + BASE);
     let widths = FormatWidths::from_sizes(width, width).unwrap();
     let keep = |kind, _: BorrowedBody<'_>| kind == MessageType::DATATYPE;
-    let ordinary = crate::object_header_inspection::parse_from_source_filtered(
+    let ordinary = crate::object_header::parse_from_source_filtered(
         &source,
         AccessMode::ReadWrite,
         address.get(),
@@ -61,14 +53,16 @@ fn chunk_observation_preserves_reads_records_and_complete_geometry(
     let probe_bytes = v2::SIGNATURE.len()
         + match version {
             Version::One => V1_LENGTH_PROBE,
-            Version::Plain | Version::Tracked => crate::object_header::OBJECT_HEADER_PREFIX_MAX_LEN,
+            Version::Plain | Version::Tracked => {
+                hdf5_pure_format::__private::OBJECT_HEADER_PREFIX_MAX_LEN
+            }
         };
     assert_eq!(
         reads.iter().map(|(_, len)| *len).sum::<usize>(),
         allocated_bytes + probe_bytes
     );
     let mut seen = Vec::new();
-    let observed = crate::object_header_inspection::parse_from_source_with_chunk_observer(
+    let observed = crate::object_header::parse_from_source_with_chunk_observer(
         &source,
         AccessMode::ReadWrite,
         address,
@@ -160,7 +154,7 @@ fn chunk_observation_preserves_rejection_after_an_earlier_chunk(#[case] mode: Ac
     image.place(FIRST as usize, &child);
     let bytes = image.build();
     let mut observed = Vec::new();
-    let err = crate::object_header_inspection::parse_from_source_with_chunk_observer(
+    let err = crate::object_header::parse_from_source_with_chunk_observer(
         bytes.as_slice(),
         mode,
         PhysicalAddress::new(0),
@@ -189,7 +183,7 @@ fn a_source_failure_preserves_only_preceding_chunk_observations(#[case] version:
     let expected_end = fixture.bytes.len().to_u64();
     fixture.bytes.pop();
     let mut observed = Vec::new();
-    let error = crate::object_header_inspection::parse_from_source_with_chunk_observer(
+    let error = crate::object_header::parse_from_source_with_chunk_observer(
         fixture.bytes.as_slice(),
         AccessMode::ReadOnly,
         PhysicalAddress::new(ROOT),
@@ -225,7 +219,7 @@ fn chunk_observation_preserves_checksum_feature_policy() {
     image.place(FIRST as usize, &child);
     let bytes = image.build();
     let mut count = 0;
-    let result = crate::object_header_inspection::parse_from_source_with_chunk_observer(
+    let result = crate::object_header::parse_from_source_with_chunk_observer(
         bytes.as_slice(),
         AccessMode::ReadOnly,
         PhysicalAddress::new(0),

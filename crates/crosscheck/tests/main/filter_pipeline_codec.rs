@@ -138,7 +138,7 @@ fn native_pipeline_body(path: &Path) -> OwnedBody {
     let pure = File::open(path).unwrap();
     let superblock = pure.superblock();
     let bytes = std::fs::read(path).unwrap();
-    let header = hdf5_pure_format::__private::object_header::parse(
+    let header = hdf5_pure_metadata::__private::object_header::parse(
         &bytes,
         AccessMode::ReadOnly,
         at,
