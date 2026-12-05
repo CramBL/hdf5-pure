@@ -84,6 +84,7 @@ use crate::free_space_manager::EncodedManager;
 use crate::libver::{LibVer, WritableTarget};
 use crate::link_info::LinkInfoMessage;
 use crate::link_message::{LinkMessage, LinkTarget};
+use crate::link_phase_change::LinkStorage;
 use crate::message_flags::MessageFlags;
 use crate::message_type::MessageType;
 use crate::object_header_writer::ObjectHeaderWriter;
@@ -490,7 +491,9 @@ fn dense_links_plan(
     links: &[LinkMessage],
     phase_change: GroupPhaseChange,
 ) -> Result<Option<DenseLinkPlan>, FormatError> {
-    if links.len() <= usize::from(phase_change.max_compact()) {
+    if LinkPhaseChange::from_group_phase_change(phase_change).select_initial(links.len())
+        == LinkStorage::Compact
+    {
         return Ok(None);
     }
     let links = links

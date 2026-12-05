@@ -2,20 +2,17 @@
 
 use core::num::NonZeroU16;
 
-#[cfg(any(feature = "std", test))]
 use hdf5_pure_format::__private::DecodeFrame;
-#[cfg(feature = "std")]
 use hdf5_pure_format::__private::DecodePrefix;
 use hdf5_pure_format::__private::GroupInfo;
 use hdf5_pure_format::__private::GroupPhaseChange;
 use hdf5_pure_format::__private::GroupThresholds;
-#[cfg(feature = "std")]
+pub(crate) use hdf5_pure_format::__private::LinkStorage;
 use hdf5_pure_format::__private::ObjectHeaderVersion;
-#[cfg(feature = "std")]
 use hdf5_pure_format::__private::Parsed;
 
-#[cfg(feature = "std")]
-use crate::{FormatError, MessageType, OBJECT_HEADER_MESSAGE_MAX};
+use crate::error::{FormatError, OBJECT_HEADER_MESSAGE_MAX};
+use crate::message_type::MessageType;
 
 /// The thresholds for transitions between compact and dense group link storage.
 ///
@@ -76,7 +73,6 @@ impl LinkPhaseChange {
     /// [`FormatError::InvalidGroupInfoLength`], or [`FormatError::InvalidGroupInfoThresholds`]
     /// for malformed metadata. Returns [`FormatError::ObjectHeaderMessageTooLarge`] if `bytes`
     /// exceeds the message length range.
-    #[cfg(feature = "std")]
     pub(crate) fn stored_group_info(
         bytes: &[u8],
         header_version: ObjectHeaderVersion,
@@ -131,6 +127,22 @@ impl LinkPhaseChange {
     /// Returns zero for [`Self::AlwaysDense`] as well.
     pub const fn min_dense(self) -> u16 {
         self.group_phase_change().min_dense()
+    }
+
+    /// Selects compact or dense storage for a group with `current` storage and `count` links.
+    ///
+    /// A compact group transitions to [`LinkStorage::Dense`] when `count` exceeds
+    /// [`Self::max_compact`]. A dense group stays in [`LinkStorage::Dense`] while `count` is at
+    /// least [`Self::min_dense`], and reverts to [`LinkStorage::Compact`] below it.
+    pub(crate) fn select(self, current: LinkStorage, count: usize) -> LinkStorage {
+        self.group_phase_change().select(current, count)
+    }
+
+    /// Selects the initial storage representation for a new group with `count` links.
+    ///
+    /// Equivalent to calling [`Self::select`] with [`LinkStorage::Compact`].
+    pub(crate) fn select_initial(self, count: usize) -> LinkStorage {
+        self.group_phase_change().select_initial(count)
     }
 
     /// The default maximum compact count of eight and minimum dense count of six.
@@ -307,17 +319,92 @@ mod tests {
 
     use super::*;
 
-    #[cfg(feature = "std")]
     #[test]
     fn oversized_group_info_reports_the_object_message_limit() {
         assert_eq!(
-            LinkPhaseChange::stored_group_info(&vec![0; 65_536], ObjectHeaderVersion::Two)
+            LinkPhaseChange::stored_group_info(&alloc::vec![0; 65_536], ObjectHeaderVersion::Two)
                 .unwrap_err(),
             FormatError::ObjectHeaderMessageTooLarge {
                 message_type: MessageType::GROUP_INFO.to_u16(),
                 size: 65_536,
             }
         );
+    }
+
+    #[rstest]
+    #[case::default_compact_at_max(
+        LinkPhaseChange::default(),
+        LinkStorage::Compact,
+        8,
+        LinkStorage::Compact
+    )]
+    #[case::default_dense_above_max(
+        LinkPhaseChange::default(),
+        LinkStorage::Compact,
+        9,
+        LinkStorage::Dense
+    )]
+    #[case::default_dense_at_min(
+        LinkPhaseChange::default(),
+        LinkStorage::Dense,
+        6,
+        LinkStorage::Dense
+    )]
+    #[case::default_compact_below_min(
+        LinkPhaseChange::default(),
+        LinkStorage::Dense,
+        5,
+        LinkStorage::Compact
+    )]
+    #[case::always_dense_empty_compact(
+        LinkPhaseChange::AlwaysDense,
+        LinkStorage::Compact,
+        0,
+        LinkStorage::Compact
+    )]
+    #[case::always_dense_nonempty(
+        LinkPhaseChange::AlwaysDense,
+        LinkStorage::Compact,
+        1,
+        LinkStorage::Dense
+    )]
+    #[case::always_dense_stays_dense(
+        LinkPhaseChange::AlwaysDense,
+        LinkStorage::Dense,
+        0,
+        LinkStorage::Dense
+    )]
+    #[case::one_way_keeps_dense(
+        LinkPhaseChange::builder().max_compact::<12>().disable_compact_reversion().build(),
+        LinkStorage::Dense,
+        0,
+        LinkStorage::Dense
+    )]
+    #[case::one_way_compact_at_max(
+        LinkPhaseChange::builder().max_compact::<12>().disable_compact_reversion().build(),
+        LinkStorage::Compact,
+        12,
+        LinkStorage::Compact
+    )]
+    #[case::one_way_dense_above_max(
+        LinkPhaseChange::builder().max_compact::<12>().disable_compact_reversion().build(),
+        LinkStorage::Compact,
+        13,
+        LinkStorage::Dense
+    )]
+    fn link_storage_selection_follows_phase_change_thresholds(
+        #[case] policy: LinkPhaseChange,
+        #[case] current: LinkStorage,
+        #[case] count: usize,
+        #[case] expected: LinkStorage,
+    ) {
+        let group_phase_change = policy.group_phase_change();
+        assert_eq!(policy.select(current, count), expected);
+        assert_eq!(group_phase_change.select(current, count), expected);
+        if current == LinkStorage::Compact {
+            assert_eq!(policy.select_initial(count), expected);
+            assert_eq!(group_phase_change.select_initial(count), expected);
+        }
     }
 
     #[rstest]
