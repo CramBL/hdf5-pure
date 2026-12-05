@@ -497,6 +497,7 @@ pub(crate) mod link_message;
 mod link_phase_change;
 pub(crate) mod message_flags;
 pub(crate) mod message_type;
+#[cfg(feature = "std")]
 pub(crate) mod object_graph;
 pub(crate) mod object_header;
 pub(crate) mod object_header_writer;
