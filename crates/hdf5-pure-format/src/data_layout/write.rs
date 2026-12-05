@@ -13,7 +13,7 @@ use super::layout::{
     LAYOUT_PROPERTIES_OFFSET, LayoutVersion, MAX_INDEX_REFERENCE_LEN, SingleChunkField,
 };
 use crate::address::{DecodedStoredAddress, StoredAddress};
-use crate::bytes::{self, UnexpectedEof};
+use crate::bytes::{self, SliceWriter, UnexpectedEof};
 use crate::codec::{Encode, Sealed};
 use crate::convert::Narrow;
 use crate::error::{FormatError, OBJECT_HEADER_MESSAGE_MAX};
@@ -398,8 +398,8 @@ impl Encode for DataLayout<'_> {
                 widths,
             } => {
                 writer.write_byte(LAYOUT_CLASS_CONTIGUOUS);
-                writer.write_width(address.get(), usize::from(widths.offsets.get()));
-                writer.write_width(*size, usize::from(widths.lengths.get()));
+                writer.write_uint_le(address.get(), usize::from(widths.offsets.get()));
+                writer.write_uint_le(*size, usize::from(widths.lengths.get()));
             }
             LayoutStorage::ChunkedV4 {
                 flags,
@@ -574,7 +574,7 @@ impl ChunkDimensions<'_> {
         match self {
             Self::Dimensions(dims) => {
                 for &dim in dims {
-                    writer.write_width(dim, dim_width);
+                    writer.write_uint_le(dim, dim_width);
                 }
             }
             Self::SpatialAndElement {
@@ -582,9 +582,9 @@ impl ChunkDimensions<'_> {
                 element_size,
             } => {
                 for &dim in spatial {
-                    writer.write_width(u64::from(dim), dim_width);
+                    writer.write_uint_le(u64::from(dim), dim_width);
                 }
-                writer.write_width(u64::from(element_size), dim_width);
+                writer.write_uint_le(u64::from(element_size), dim_width);
             }
         }
     }
@@ -623,7 +623,7 @@ impl CheckedChunkIndexV4 {
                     filter_mask,
                 }) = filtered
                 {
-                    writer.write_width(filtered_size, usize::from(widths.lengths.get()));
+                    writer.write_uint_le(filtered_size, usize::from(widths.lengths.get()));
                     writer.write_bytes(&filter_mask.to_le_bytes());
                 }
                 address
@@ -658,7 +658,7 @@ impl CheckedChunkIndexV4 {
                 address
             }
         };
-        writer.write_width(address.get(), usize::from(widths.offsets.get()));
+        writer.write_uint_le(address.get(), usize::from(widths.offsets.get()));
     }
 }
 
@@ -671,33 +671,4 @@ fn check_optional_address(
         None => DecodedStoredAddress::Undefined,
     }
     .to_stored(offsets)
-}
-
-struct SliceWriter<'a> {
-    remaining: &'a mut [u8],
-}
-
-impl<'a> SliceWriter<'a> {
-    fn new(remaining: &'a mut [u8]) -> Self {
-        Self { remaining }
-    }
-
-    fn write_byte(&mut self, byte: u8) {
-        self.write_bytes(&[byte]);
-    }
-
-    fn write_bytes(&mut self, bytes: &[u8]) {
-        let remaining = core::mem::take(&mut self.remaining);
-        let (head, tail) = remaining.split_at_mut(bytes.len());
-        head.copy_from_slice(bytes);
-        self.remaining = tail;
-    }
-
-    fn write_width(&mut self, value: u64, width: usize) {
-        self.write_bytes(&value.to_le_bytes()[..width]);
-    }
-
-    fn is_empty(&self) -> bool {
-        self.remaining.is_empty()
-    }
 }

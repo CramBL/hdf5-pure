@@ -1,5 +1,4 @@
 use alloc::vec::Vec;
-use core::mem;
 
 use super::FixedArrayPlacement;
 use super::data_block;
@@ -11,7 +10,7 @@ use super::geometry::Geometry;
 use super::header;
 use super::header::HEADER_SIGNATURE;
 use crate::address::StoredAddress;
-use crate::bytes::UnexpectedEof;
+use crate::bytes::{SliceWriter, UnexpectedEof};
 use crate::checksum;
 use crate::chunk_record::ChunkElement;
 use crate::chunk_record::IndexSlots;
@@ -78,7 +77,7 @@ impl Encode for FixedArrayHeaderEncoding {
         writer.write_byte(geometry.page_bits());
         writer.write_uint_le(geometry.entries(), usize::from(widths.lengths.get()));
         writer.write_uint_le(data_block.get(), usize::from(widths.offsets.get()));
-        debug_assert!(writer.remaining.is_empty());
+        debug_assert!(writer.is_empty());
         checksum_field.copy_from_slice(&checksum::jenkins_lookup3(body).to_le_bytes());
         Ok(length)
     }
@@ -329,31 +328,7 @@ fn write_data_block_prefix(
     writer.write_byte(VERSION);
     writer.write_byte(client_id);
     writer.write_uint_le(header.get(), usize::from(offsets.get()));
-    debug_assert!(writer.remaining.is_empty());
-}
-
-struct SliceWriter<'a> {
-    remaining: &'a mut [u8],
-}
-
-impl<'a> SliceWriter<'a> {
-    fn new(output: &'a mut [u8]) -> Self {
-        Self { remaining: output }
-    }
-
-    fn write_byte(&mut self, byte: u8) {
-        self.write_bytes(&[byte]);
-    }
-
-    fn write_bytes(&mut self, bytes: &[u8]) {
-        let (head, tail) = mem::take(&mut self.remaining).split_at_mut(bytes.len());
-        head.copy_from_slice(bytes);
-        self.remaining = tail;
-    }
-
-    fn write_uint_le(&mut self, value: u64, width: usize) {
-        self.write_bytes(&value.to_le_bytes()[..width]);
-    }
+    debug_assert!(writer.is_empty());
 }
 
 const BITS_PER_BYTE: usize = u8::BITS as usize;
