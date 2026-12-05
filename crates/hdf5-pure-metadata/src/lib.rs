@@ -55,6 +55,7 @@ extern crate alloc;
 
 mod address;
 mod object_graph;
+mod object_path;
 
 #[doc(hidden)]
 pub mod __private;
