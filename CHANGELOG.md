@@ -8,6 +8,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Added
 
+- `FormatError::BTreeV1ChunkKeyOrder` reports a version 1 chunk B-tree node with a child whose
+  left key exceeds its right key ([#1460](https://github.com/CramBL/hdf5-pure/pull/1460)).
 - `CharacterSet` and `StringPadding` implement `Eq`
   ([#1454](https://github.com/CramBL/hdf5-pure/pull/1454)).
 - `FormatError::InvalidAttributePadding` reports a nonzero padding byte between the fields of a
@@ -48,6 +50,9 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
   with a checked `EnumerationType` payload ([#1375](https://github.com/CramBL/hdf5-pure/pull/1375)).
 - **Breaking:** Removed the `std` Cargo feature from `hdf5-pure-core`. Its error types, including
   `FormatError`, implement `core::error::Error` in every configuration ([#1316](https://github.com/CramBL/hdf5-pure/pull/1316)).
+- `Dataset::read_raw_region` and related region reads prune version 1 chunk B-tree traversal to
+  intersecting subtrees when chunk index caching is disabled
+  ([#1460](https://github.com/CramBL/hdf5-pure/pull/1460)).
 - `FileBuilder` stores the strings of variable-length string attributes in global heap collections shared across the file, and `repack` in collections shared across each object. Each starts another 4096-byte collection once a string does not fit the newest one ([#881](https://github.com/CramBL/hdf5-pure/pull/881)).
 
 ### Fixed
