@@ -251,6 +251,16 @@ impl<'a> ChunkContext<'a> {
     }
 }
 
+/// Describes the unfiltered size of a metadata block.
+///
+/// The pipeline uses [`Self::decoded_size`] to check the decoded length and bound decompression
+/// when its nonzero value fits in `usize`.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct MetadataFilterContext {
+    /// Expected length of the unfiltered metadata block in bytes.
+    pub decoded_size: u64,
+}
+
 /// Retains codec state, initialized intermediate bytes, and resolved ZFP settings between chunks.
 ///
 /// The spare's initialized extent is tracked separately from its capacity. Returned chunk buffers
@@ -376,41 +386,131 @@ pub fn decompress_chunk_with(
     ctx: ChunkContext<'_>,
     filter_mask: u32,
 ) -> Result<Vec<u8>, Error> {
+    decompress_with(
+        scratch,
+        compressed,
+        filters,
+        DecodeTarget::Chunk(ctx),
+        filter_mask,
+    )
+}
+
+/// Reverses the active filters on one stored metadata block.
+///
+/// The decoder applies filters in reverse pipeline order. Bit `i` of `filter_mask` skips the
+/// filter at index `i` in forward order. Bits outside the pipeline are ignored. The decoded
+/// length is checked when `ctx.decoded_size` is nonzero and fits in `usize`.
+///
+/// # Errors
+///
+/// Returns [`Error::UnsupportedFilter`] if an active filter has no metadata decoder, including
+/// dataset-typed filters and an active shuffle filter whose client data is not `[1]`.
+/// Returns [`Error::DataSizeMismatch`] if a representable, nonzero `ctx.decoded_size` differs
+/// from the decoded length.
+/// Returns [`Error::Pipeline`] if the pipeline contains more than 32 filters.
+/// Returns [`Error::DeflateSizeExceeded`] or [`Error::LzfSizeExceeded`] if a decoder exceeds
+/// the output bound derived from `ctx.decoded_size` and the preceding filters.
+/// A decoder may return another [`Error`] for malformed input or invalid parameters.
+pub fn decompress_metadata(
+    compressed: &[u8],
+    filters: &(impl FilterSteps + ?Sized),
+    ctx: MetadataFilterContext,
+    filter_mask: u32,
+) -> Result<Vec<u8>, Error> {
+    decompress_metadata_with(
+        &mut FilterScratch::new(),
+        compressed,
+        filters,
+        ctx,
+        filter_mask,
+    )
+}
+
+/// Reverses the active filters on one stored metadata block using reusable scratch state.
+///
+/// Bit `i` of `filter_mask` skips the filter at index `i` in forward order. Bits outside the
+/// pipeline are ignored.
+/// The returned vector owns its storage independently of subsequent scratch use.
+///
+/// # Errors
+///
+/// Returns [`Error::UnsupportedFilter`] if an active filter has no metadata decoder, including
+/// dataset-typed filters and an active shuffle filter whose client data is not `[1]`.
+/// Returns [`Error::DataSizeMismatch`] if a representable, nonzero `ctx.decoded_size` differs
+/// from the decoded length.
+/// Returns [`Error::Pipeline`] if the pipeline contains more than 32 filters.
+/// Returns [`Error::DeflateSizeExceeded`] or [`Error::LzfSizeExceeded`] if a decoder exceeds
+/// the output bound derived from `ctx.decoded_size` and the preceding filters.
+/// A decoder may return another [`Error`] for malformed input or invalid parameters.
+pub fn decompress_metadata_with(
+    scratch: &mut FilterScratch,
+    compressed: &[u8],
+    filters: &(impl FilterSteps + ?Sized),
+    ctx: MetadataFilterContext,
+    filter_mask: u32,
+) -> Result<Vec<u8>, Error> {
+    decompress_with(
+        scratch,
+        compressed,
+        filters,
+        DecodeTarget::Metadata(ctx),
+        filter_mask,
+    )
+}
+
+fn decompress_with(
+    scratch: &mut FilterScratch,
+    compressed: &[u8],
+    filters: &(impl FilterSteps + ?Sized),
+    target: DecodeTarget<'_>,
+    filter_mask: u32,
+) -> Result<Vec<u8>, Error> {
     let pipeline = MaskedFilters::new(filters, filter_mask)?;
-    // Even an edge chunk is stored at full chunk size. The size bounds decompression
-    // and checks the decoded length when its nonzero byte count fits in usize.
-    let expected = expected_chunk_len(&ctx);
+    // For a chunk, even an edge chunk is stored at full chunk size. The expected byte count
+    // bounds decompression and checks the decoded length when it is nonzero and fits in usize.
+    let expected = target.expected_len();
 
     let mut current = FilterBuffer::borrowed(compressed);
     // Filters are listed in application order. Decoding reverses them.
     // `i` is the filter's forward index and its bit position in `filter_mask`.
-    // A set bit means the filter was skipped for this chunk.
+    // A set bit means the filter was skipped for this block.
     for (i, skipped) in pipeline.mask.positions().rev() {
         if skipped {
             continue;
         }
         current = match filters.id(i) {
-            FILTER_SHUFFLE => {
-                if ctx.element_size.get() == 1 {
-                    current
-                } else {
-                    current.overwrite(&mut scratch.spare, |input, output| {
-                        output.resize(input.len());
-                        shuffle_decompress_into(
-                            input,
-                            ctx.element_size.get() as usize,
-                            output.as_mut_slice(),
-                        );
-                        Ok(input.len())
-                    })?
+            FILTER_SHUFFLE => match target {
+                DecodeTarget::Chunk(ctx) => {
+                    if ctx.element_size.get() == 1 {
+                        current
+                    } else {
+                        current.overwrite(&mut scratch.spare, |input, output| {
+                            output.resize(input.len());
+                            shuffle_decompress_into(
+                                input,
+                                ctx.element_size.get() as usize,
+                                output.as_mut_slice(),
+                            );
+                            Ok(input.len())
+                        })?
+                    }
                 }
-            }
+                DecodeTarget::Metadata(_) => {
+                    // `H5Z__filter_shuffle` in `H5Zshuffle.c`, HDF5 2.2.0, shuffles at the width
+                    // in its first client value. Metadata blocks are untyped byte sequences, so an
+                    // active shuffle filter of any width other than one byte is rejected.
+                    if filters.client_data(i) != [1] {
+                        return Err(Error::UnsupportedFilter(FILTER_SHUFFLE));
+                    }
+                    current
+                }
+            },
             FILTER_DEFLATE => {
-                let cap = pipeline.inner_output_cap(scratch, expected, i, ctx)?;
+                let cap = pipeline.inner_output_cap(scratch, expected, i, target)?;
                 scratch.deflate_decompress(current, cap)?
             }
             FILTER_LZF => {
-                let cap = pipeline.inner_output_cap(scratch, expected, i, ctx)?;
+                let cap = pipeline.inner_output_cap(scratch, expected, i, target)?;
                 current.materialize(&mut scratch.spare, |input, output| {
                     lzf::decompress_into(input, cap, output)
                 })?
@@ -419,17 +519,32 @@ pub fn decompress_chunk_with(
                 let len = fletcher32_verify(current.as_slice())?.len();
                 current.narrow(0..len)?
             }
-            FILTER_SCALEOFFSET => {
-                let cap = pipeline.inner_output_cap(scratch, expected, i, ctx)?;
-                scaleoffset::decompress(current, filters.client_data(i), cap, &mut scratch.spare)?
-            }
+            FILTER_SCALEOFFSET => match target {
+                DecodeTarget::Chunk(_) => {
+                    let cap = pipeline.inner_output_cap(scratch, expected, i, target)?;
+                    scaleoffset::decompress(
+                        current,
+                        filters.client_data(i),
+                        cap,
+                        &mut scratch.spare,
+                    )?
+                }
+                DecodeTarget::Metadata(_) => {
+                    return Err(Error::UnsupportedFilter(FILTER_SCALEOFFSET));
+                }
+            },
             #[cfg(feature = "zfp")]
-            FILTER_ZFP => {
-                let output = scratch
-                    .zfp_settings(ctx, filters.client_data(i), i)?
-                    .decompress(current.as_slice())?;
-                current.replace(&mut scratch.spare, output)
-            }
+            FILTER_ZFP => match target {
+                DecodeTarget::Chunk(ctx) => {
+                    let output = scratch
+                        .zfp_settings(ctx, filters.client_data(i), i)?
+                        .decompress(current.as_slice())?;
+                    current.replace(&mut scratch.spare, output)
+                }
+                DecodeTarget::Metadata(_) => {
+                    return Err(Error::UnsupportedFilter(FILTER_ZFP));
+                }
+            },
             other => return Err(Error::UnsupportedFilter(other)),
         };
     }
@@ -446,6 +561,21 @@ pub fn decompress_chunk_with(
         }
     }
     Ok(current.into_owned())
+}
+
+#[derive(Clone, Copy)]
+enum DecodeTarget<'a> {
+    Chunk(ChunkContext<'a>),
+    Metadata(MetadataFilterContext),
+}
+
+impl DecodeTarget<'_> {
+    fn expected_len(self) -> Option<usize> {
+        match self {
+            Self::Chunk(ctx) => expected_chunk_len(&ctx),
+            Self::Metadata(ctx) => usize::try_from(ctx.decoded_size).ok().filter(|&n| n != 0),
+        }
+    }
 }
 
 fn expected_chunk_len(ctx: &ChunkContext<'_>) -> Option<usize> {
@@ -476,14 +606,14 @@ impl<'a, F: FilterSteps + ?Sized> MaskedFilters<'a, F> {
         scratch: &mut FilterScratch,
         expected: Option<usize>,
         filter_index: usize,
-        ctx: ChunkContext<'_>,
+        target: DecodeTarget<'_>,
     ) -> Result<Option<usize>, Error> {
         let Some(mut size) = expected else {
             return Ok(None);
         };
         for (index, skipped) in self.mask.positions().take(filter_index) {
             if !skipped {
-                size = self.max_forward_output(scratch, index, size, ctx)?;
+                size = self.max_forward_output(scratch, index, size, target)?;
             }
         }
         Ok(Some(size))
@@ -494,10 +624,10 @@ impl<'a, F: FilterSteps + ?Sized> MaskedFilters<'a, F> {
         scratch: &mut FilterScratch,
         index: usize,
         in_size: usize,
-        ctx: ChunkContext<'_>,
+        target: DecodeTarget<'_>,
     ) -> Result<usize, Error> {
         #[cfg(not(feature = "zfp"))]
-        let _ = (scratch, ctx);
+        let _ = scratch;
 
         Ok(match self.filters.id(index) {
             // Fletcher32 appends a 4-byte checksum.
@@ -509,15 +639,23 @@ impl<'a, F: FilterSteps + ?Sized> MaskedFilters<'a, F> {
             FILTER_LZF => in_size.saturating_mul(2),
             // Scale-offset writes a fixed header before the payload and, when the data does not pack
             // smaller, stores it verbatim after that header.
-            FILTER_SCALEOFFSET => in_size.saturating_add(scaleoffset::HEADER_LEN),
+            FILTER_SCALEOFFSET => match target {
+                DecodeTarget::Chunk(_) => in_size.saturating_add(scaleoffset::HEADER_LEN),
+                DecodeTarget::Metadata(_) => {
+                    return Err(Error::UnsupportedFilter(FILTER_SCALEOFFSET));
+                }
+            },
             // Deflate can slightly expand incompressible input (zlib "stored" blocks
             // plus framing). The bound exceeds zlib's worst case.
             FILTER_DEFLATE => in_size.saturating_add(in_size / 16).saturating_add(64),
             #[cfg(feature = "zfp")]
             // ZFP encodes full blocks even when the chunk ends with a partial block.
-            FILTER_ZFP => scratch
-                .zfp_settings(ctx, self.filters.client_data(index), index)?
-                .encoded_bytes(),
+            FILTER_ZFP => match target {
+                DecodeTarget::Chunk(ctx) => scratch
+                    .zfp_settings(ctx, self.filters.client_data(index), index)?
+                    .encoded_bytes(),
+                DecodeTarget::Metadata(_) => return Err(Error::UnsupportedFilter(FILTER_ZFP)),
+            },
             _ => in_size,
         })
     }
@@ -2732,5 +2870,282 @@ mod tests {
         }];
         assert!(!filters_reencodable(&unknown_pipeline));
         assert!(!filters_lossless(&unknown_pipeline));
+    }
+
+    #[test]
+    fn decompress_metadata_decodes_shuffle_one_lzf_and_fletcher32() {
+        let payload = b"metadata block payload repeated payload repeated payload";
+        let lzf_encoded = lzf::compress(payload);
+        let checksum = fletcher32_compute(&lzf_encoded);
+        let mut combined = lzf_encoded.clone();
+        combined.extend_from_slice(&checksum.to_le_bytes());
+
+        let steps = [
+            Step {
+                id: FILTER_SHUFFLE,
+                flags: 0,
+                data: vec![1],
+            },
+            Step {
+                id: FILTER_LZF,
+                flags: 0,
+                data: Vec::new(),
+            },
+            Step {
+                id: FILTER_FLETCHER32,
+                flags: 0,
+                data: Vec::new(),
+            },
+        ];
+        let ctx = MetadataFilterContext {
+            decoded_size: payload.len() as u64,
+        };
+        assert_eq!(
+            decompress_metadata(&combined, &steps, ctx, 0).unwrap(),
+            payload
+        );
+
+        let mut scratch = FilterScratch::new();
+        assert_eq!(
+            decompress_metadata_with(&mut scratch, &lzf_encoded, &steps[..2], ctx, 0).unwrap(),
+            payload
+        );
+        assert_eq!(
+            decompress_metadata_with(&mut scratch, payload, &steps[..1], ctx, 0).unwrap(),
+            payload
+        );
+
+        let mut bad_checksum = combined;
+        let last = bad_checksum.len() - 1;
+        bad_checksum[last] ^= 0xff;
+        assert_eq!(
+            decompress_metadata(&bad_checksum, &steps, ctx, 0),
+            Err(Error::Fletcher32Mismatch {
+                expected: checksum ^ 0xff00_0000,
+                computed: checksum,
+            })
+        );
+    }
+
+    #[cfg(feature = "deflate")]
+    #[test]
+    fn decompress_metadata_decodes_deflate_with_shuffle_one_and_fletcher32() {
+        use std::io::Write;
+
+        let payload = b"fractal heap direct block bytes repeated repeated repeated";
+        let mut encoder = flate2::write::ZlibEncoder::new(Vec::new(), flate2::Compression::new(6));
+        encoder.write_all(payload).unwrap();
+        let deflated = encoder.finish().unwrap();
+        let checksum = fletcher32_compute(&deflated);
+        let mut encoded = deflated;
+        encoded.extend_from_slice(&checksum.to_le_bytes());
+
+        let steps = [
+            Step {
+                id: FILTER_SHUFFLE,
+                flags: 0,
+                data: vec![1],
+            },
+            Step {
+                id: FILTER_DEFLATE,
+                flags: 0,
+                data: vec![6],
+            },
+            Step {
+                id: FILTER_FLETCHER32,
+                flags: 0,
+                data: Vec::new(),
+            },
+        ];
+        let ctx = MetadataFilterContext {
+            decoded_size: payload.len() as u64,
+        };
+        assert_eq!(
+            decompress_metadata(&encoded, &steps, ctx, 0).unwrap(),
+            payload
+        );
+    }
+
+    #[rstest]
+    #[case::empty(&[])]
+    #[case::zero(&[0])]
+    #[case::four(&[4])]
+    #[case::extra_parameter(&[1, 0])]
+    fn decompress_metadata_rejects_active_shuffle_width_other_than_one(
+        #[case] client_data: &[u32],
+    ) {
+        let steps = [Step {
+            id: FILTER_SHUFFLE,
+            flags: 0,
+            data: client_data.to_vec(),
+        }];
+        let ctx = MetadataFilterContext { decoded_size: 8 };
+        assert_eq!(
+            decompress_metadata(&[1, 2, 3, 4, 5, 6, 7, 8], &steps, ctx, 0),
+            Err(Error::UnsupportedFilter(FILTER_SHUFFLE))
+        );
+    }
+
+    #[test]
+    fn decompress_metadata_skips_masked_filters_and_enforces_active_optional_filters() {
+        let payload = b"skipped filter payload";
+        let lzf_encoded = lzf::compress(payload);
+        let steps = [
+            Step {
+                id: 40000,
+                flags: H5Z_FLAG_OPTIONAL,
+                data: Vec::new(),
+            },
+            Step {
+                id: FILTER_SHUFFLE,
+                flags: 0,
+                data: vec![4],
+            },
+            Step {
+                id: FILTER_LZF,
+                flags: 0,
+                data: Vec::new(),
+            },
+        ];
+        let ctx = MetadataFilterContext {
+            decoded_size: payload.len() as u64,
+        };
+        assert_eq!(
+            decompress_metadata(&lzf_encoded, &steps, ctx, 0b011).unwrap(),
+            payload
+        );
+        assert_eq!(
+            decompress_metadata(payload, &steps, ctx, 0b111).unwrap(),
+            payload
+        );
+        assert_eq!(
+            decompress_metadata(&lzf_encoded, &steps, ctx, 0b010),
+            Err(Error::UnsupportedFilter(40000))
+        );
+    }
+
+    #[test]
+    fn decompress_metadata_rejects_size_mismatch_and_overlong_lzf() {
+        let encoded = [2, b'a', b'b', b'c', 2, b'd', b'e', b'f'];
+        let steps = [Step {
+            id: FILTER_LZF,
+            flags: 0,
+            data: Vec::new(),
+        }];
+        assert_eq!(
+            decompress_metadata(
+                &encoded,
+                &steps,
+                MetadataFilterContext { decoded_size: 7 },
+                0
+            ),
+            Err(Error::DataSizeMismatch {
+                expected: 7,
+                actual: 6,
+            })
+        );
+        assert_eq!(
+            decompress_metadata(
+                &encoded,
+                &steps,
+                MetadataFilterContext { decoded_size: 5 },
+                0
+            ),
+            Err(Error::LzfSizeExceeded {
+                limit: 5,
+                required: 6,
+            })
+        );
+    }
+
+    #[cfg(feature = "deflate")]
+    #[test]
+    fn decompress_metadata_rejects_overlong_deflate() {
+        use std::io::Write;
+
+        let mut encoder = flate2::write::ZlibEncoder::new(Vec::new(), flate2::Compression::new(6));
+        encoder.write_all(b"abcdef").unwrap();
+        let encoded = encoder.finish().unwrap();
+        let steps = [Step {
+            id: FILTER_DEFLATE,
+            flags: 0,
+            data: vec![6],
+        }];
+        assert_eq!(
+            decompress_metadata(
+                &encoded,
+                &steps,
+                MetadataFilterContext { decoded_size: 5 },
+                0
+            ),
+            Err(Error::DeflateSizeExceeded {
+                limit: 5,
+                required: 6,
+            })
+        );
+    }
+
+    #[test]
+    fn decompress_metadata_rejects_dataset_typed_filters() {
+        let payload = [0u8; 8];
+        let lzf_encoded = lzf::compress(&payload);
+        let ctx = MetadataFilterContext { decoded_size: 8 };
+
+        let scale_offset_only = [Step {
+            id: FILTER_SCALEOFFSET,
+            flags: 0,
+            data: Vec::new(),
+        }];
+        assert_eq!(
+            decompress_metadata(&payload, &scale_offset_only, ctx, 0),
+            Err(Error::UnsupportedFilter(FILTER_SCALEOFFSET))
+        );
+
+        let scale_offset_then_lzf = [
+            Step {
+                id: FILTER_SCALEOFFSET,
+                flags: 0,
+                data: Vec::new(),
+            },
+            Step {
+                id: FILTER_LZF,
+                flags: 0,
+                data: Vec::new(),
+            },
+        ];
+        assert_eq!(
+            decompress_metadata(&lzf_encoded, &scale_offset_then_lzf, ctx, 0),
+            Err(Error::UnsupportedFilter(FILTER_SCALEOFFSET))
+        );
+
+        #[cfg(feature = "zfp")]
+        {
+            let zfp_only = [Step {
+                id: FILTER_ZFP,
+                flags: 0,
+                data: Vec::new(),
+            }];
+            assert_eq!(
+                decompress_metadata(&payload, &zfp_only, ctx, 0),
+                Err(Error::UnsupportedFilter(FILTER_ZFP))
+            );
+
+            let zfp_then_lzf = [
+                Step {
+                    id: FILTER_ZFP,
+                    flags: 0,
+                    data: Vec::new(),
+                },
+                Step {
+                    id: FILTER_LZF,
+                    flags: 0,
+                    data: Vec::new(),
+                },
+            ];
+            assert_eq!(
+                decompress_metadata(&lzf_encoded, &zfp_then_lzf, ctx, 0),
+                Err(Error::UnsupportedFilter(FILTER_ZFP))
+            );
+        }
     }
 }
