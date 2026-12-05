@@ -136,7 +136,7 @@ use crate::address::BaseAddressExt;
 use crate::address::StoredAddress;
 use crate::address::StoredAddressExt;
 use crate::attribute::AttributeMessage;
-use crate::chunked_read::ChunkInfo;
+use crate::chunk_index::ChunkInfo;
 use crate::chunked_write::PartialEdgeFiltering;
 use crate::chunked_write::{ChunkMeta, ChunkProvider, FilterKind, FilterSpec};
 use crate::convert::Narrow;

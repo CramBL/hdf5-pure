@@ -1721,10 +1721,9 @@ fn unused_index_error(
 
 /// The chunk grid a written dataset's index numbers its slots over.
 ///
-/// The read side builds the same grid from the dataspace it parsed
-/// (`chunked_read::index_grid`); this is the writer's half of the same rule, and
-/// the two pick the same [`GridOrder`] from the same fact — whether the maximum
-/// shape names an unlimited dimension.
+/// The read side builds the same grid from the dataspace it parsed in `chunk_index::traversal`.
+/// This is the writer's half of the same rule, picking the same [`GridOrder`] from whether the
+/// maximum shape includes an unlimited dimension.
 fn index_grid(
     shape: &[u64],
     chunk_dims: &[u64],

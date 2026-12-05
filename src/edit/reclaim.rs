@@ -26,7 +26,7 @@ use crate::address::StoredAddress;
 #[cfg(test)]
 use crate::address::StoredAddressExt;
 use crate::attribute_info::AttributeInfoMessage;
-use crate::chunked_read;
+use crate::chunk_index;
 use crate::data_layout::{ChunkIndexLayout, DataLayout};
 use crate::dataspace::Dataspace;
 use crate::error::{Error, FormatError};
@@ -701,7 +701,7 @@ impl WriteEngine {
     /// Chunk data addresses and sizes come from the same index walkers the
     /// reader uses, so they match the bytes the writer laid down exactly. The
     /// per-layout enumeration lives in
-    /// [`chunked_read::collect_chunked_storage_spans`].
+    /// [`chunk_index::collect_chunked_storage_spans`].
     /// This method only locates the layout and dataspace messages and validates
     /// the result. The global heap collections that the chunks refer to are
     /// excluded, as in [`collect_free_spans`](Self::collect_free_spans).
@@ -898,7 +898,7 @@ impl WriteEngine {
         // Resolve each range for physical ownership checks before converting it to an allocator
         // extent during reclamation.
         let base = self.context.address_map();
-        let split = crate::chunked_read::collect_chunked_storage_spans(
+        let split = crate::chunk_index::collect_chunked_storage_spans(
             &PhysicalView::new(&self.opened_source()).stored(),
             &layout,
             &dataspace,
@@ -982,7 +982,7 @@ impl WriteEngine {
     ///
     /// This is the index-only counterpart of
     /// [`chunked_storage_spans`](Self::chunked_storage_spans), delegating to
-    /// [`chunked_read::chunk_index_spans`], which enumerates the index structure's
+    /// [`chunk_index::chunk_index_spans`], which enumerates the index structure's
     /// own blocks (B-tree v1/v2 nodes, or fixed- / extensible-array header, index,
     /// super, and data blocks) and never a chunk data address, so the shared
     /// kept chunk data is never freed. Base-aware and validated
@@ -1019,7 +1019,7 @@ impl WriteEngine {
             return None;
         }
         let base = self.context.address_map();
-        let stored = chunked_read::chunk_index_spans(
+        let stored = chunk_index::chunk_index_spans(
             &PhysicalView::new(&self.opened_source()).stored(),
             &layout,
             self.widths(),
@@ -1221,7 +1221,7 @@ impl WriteEngine {
                     return Ok(false);
                 }
                 let dataspace = Dataspace::from_record(&space.data, self.widths().lengths)?;
-                let storage = crate::chunked_read::collect_chunked_storage_spans(
+                let storage = crate::chunk_index::collect_chunked_storage_spans(
                     &PhysicalView::new(&self.opened_source()).stored(),
                     &layout,
                     &dataspace,

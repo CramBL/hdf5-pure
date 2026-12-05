@@ -35,6 +35,7 @@ use crate::address::StoredAddress;
 use crate::address::StoredAddressExt;
 use crate::attribute_info::AttributeInfoMessage;
 use crate::attribute_request::PreparedAttributes;
+use crate::chunk_index;
 use crate::chunked_read;
 use crate::chunked_read::ChunkDecoding;
 use crate::chunked_write::ChunkArrayGeometry;
@@ -700,7 +701,7 @@ impl WriteEngine {
             ));
         }
 
-        let infos = chunked_read::enumerate_chunks(&indexes, &dl, disk_ds, widths)?;
+        let infos = chunk_index::enumerate_chunks(&indexes, &dl, disk_ds, widths)?;
         let grid = chunked_read::plan_dense_grid(infos, disk_ds.dimensions(), spatial).ok_or(
             Error::AppendUnsupported(
                 "dataset has a sparse or inconsistent chunk grid; cannot append",
@@ -2531,7 +2532,7 @@ fn try_inplace_chunk_writes(
     geometry: &ChunkGeometry,
     new_chunks: &[PreparedChunk],
 ) -> Option<Vec<(StoredAddress, Vec<u8>)>> {
-    let infos = chunked_read::enumerate_chunks(src, layout, ds, widths).ok()?;
+    let infos = chunk_index::enumerate_chunks(src, layout, ds, widths).ok()?;
     let grid = chunked_read::plan_dense_grid(infos, &geometry.shape, &geometry.spatial)?;
     if grid.grid_order.len() != new_chunks.len() {
         return None;
@@ -2597,7 +2598,7 @@ fn try_rebuild_index_in_place(
     layout: &DataLayout,
     ds: &Dataspace,
     geometry: &ChunkGeometry,
-    grid_order: &[crate::chunked_read::ChunkInfo],
+    grid_order: &[crate::chunk_index::ChunkInfo],
     new_chunks: &[PreparedChunk],
 ) -> Option<(StoredAddress, Vec<u8>)> {
     let ChunkGeometry {
@@ -2657,7 +2658,7 @@ fn try_rebuild_index_in_place(
     };
 
     // Require the original index allocation to be contiguous and exactly the rebuilt length.
-    let mut spans = crate::chunked_read::chunk_index_spans(src, layout, widths).ok()?;
+    let mut spans = chunk_index::chunk_index_spans(src, layout, widths).ok()?;
     if spans.is_empty() {
         return None;
     }

@@ -246,7 +246,7 @@ impl FixtureStorage<'_> {
                         .into_value()
                         .into_layout();
                     if matches!(layout, DataLayout::Chunked { .. }) {
-                        let index = crate::chunked_read::chunk_index_spans(
+                        let index = crate::chunk_index::chunk_index_spans(
                             &self.source,
                             &layout,
                             self.widths,

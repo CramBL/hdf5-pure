@@ -14,7 +14,7 @@ use crate::MaxExtent;
 use crate::PersistedFreeSpacePolicy;
 use crate::RepackOptions;
 use crate::UserblockSize;
-use crate::chunked_read;
+use crate::chunk_index;
 use crate::edit::WriteEngine;
 use crate::repack;
 use crate::source::StoredView;
@@ -64,7 +64,7 @@ fn page_arrays_preserve_complete_allocations_through_reopen_and_edits(
     assert_eq!(dataset.read_i32().unwrap(), array.values());
     let source = file.source();
     let stored = StoredView::for_test(&source, file.address_map());
-    let spans = chunked_read::collect_chunked_storage_spans(
+    let spans = chunk_index::collect_chunked_storage_spans(
         &stored,
         &dataset.data_layout().unwrap(),
         &dataset.dataspace().unwrap(),
