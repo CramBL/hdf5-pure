@@ -16,3 +16,8 @@ pub use crate::object_graph::ObjectTraversal;
 pub use crate::object_graph::ObjectTree;
 pub use crate::object_graph::TraversalBudget;
 pub use crate::object_graph::TraversalError;
+pub use crate::object_path::LinkName;
+pub use crate::object_path::LinkNameBuf;
+pub use crate::object_path::ObjectPath;
+pub use crate::object_path::ObjectPathBuf;
+pub use crate::object_path::SoftLinkPath;
