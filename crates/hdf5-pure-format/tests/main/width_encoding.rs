@@ -261,7 +261,7 @@ fn a_dataspace_record_without_maxima_cannot_grow() {
 #[rstest]
 #[case::scalar(DataspaceType::Scalar, dataspace::VersionTwo::scalar())]
 #[case::null(DataspaceType::Null, dataspace::VersionTwo::null())]
-fn prepared_scalar_and_null_dataspaces_encode_their_type_codes(
+fn scalar_and_null_dataspaces_encode_their_type_codes(
     #[case] space_type: DataspaceType,
     #[case] fixture: dataspace::VersionTwo<'_>,
     #[values(LengthWidth::Two, LengthWidth::Four, LengthWidth::Eight)] width: LengthWidth,
@@ -293,8 +293,8 @@ fn bounded_dataspace_encoding_checks_capacity_before_writing(
         store_maxima.then_some(maxima.as_slice()),
     )
     .build();
-    let prepared = format::write::Dataspace::new(&dataspace, width).unwrap();
-    assert_eq!(prepared.encoded_size(), expected.len());
+    let encoded = format::write::Dataspace::new(&dataspace, width).unwrap();
+    assert_eq!(encoded.encoded_size(), expected.len());
 
     const MAX_BODY_WITH_GUARDS: usize = dataspace::V2_HEADER_LEN + 4 * 8 + 3;
     #[repr(C, align(8))]
@@ -305,7 +305,7 @@ fn bounded_dataspace_encoding_checks_capacity_before_writing(
     let output = &mut storage.0[..expected.len() + 3];
     for available in [0, expected.len() - 1] {
         assert_eq!(
-            prepared
+            encoded
                 .write_into(&mut output[1..1 + available])
                 .unwrap_err(),
             FormatError::UnexpectedEof {
@@ -316,7 +316,7 @@ fn bounded_dataspace_encoding_checks_capacity_before_writing(
         assert_eq!(output, &[guard; MAX_BODY_WITH_GUARDS][..expected.len() + 3]);
     }
     assert_eq!(
-        prepared.write_into(&mut output[1..]).unwrap(),
+        encoded.write_into(&mut output[1..]).unwrap(),
         expected.len()
     );
     assert_eq!(output[0], guard);

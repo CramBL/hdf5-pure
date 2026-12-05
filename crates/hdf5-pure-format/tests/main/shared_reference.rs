@@ -123,13 +123,13 @@ fn a_truncated_version_1_reference_reports_its_whole_extent(#[case] available: u
 }
 
 #[rstest]
-fn a_prepared_version_1_reference_matches_independent_bytes(
+fn version_1_reference_matches_independent_bytes(
     #[values(OffsetWidth::Two, OffsetWidth::Four, OffsetWidth::Eight)] offsets: OffsetWidth,
     #[values(LengthWidth::Two, LengthWidth::Four, LengthWidth::Eight)] lengths: LengthWidth,
 ) {
     let widths = FormatWidths { offsets, lengths };
     let name_offset = u64::MAX >> (64 - 8 * u32::from(lengths.get()));
-    let prepared = write::SharedReference::symbol_table_entry(
+    let reference = write::SharedReference::symbol_table_entry(
         widths,
         name_offset,
         StoredAddress::new(ADDRESS),
@@ -141,8 +141,8 @@ fn a_prepared_version_1_reference_matches_independent_bytes(
         address: ADDRESS,
     }
     .build(fixture_widths(widths));
-    assert_prepared_reference(
-        &prepared,
+    assert_encoded_reference(
+        &reference,
         &expected,
         widths,
         &SharedMessageRef {
@@ -157,7 +157,7 @@ fn a_prepared_version_1_reference_matches_independent_bytes(
 #[case::two_bytes(OffsetWidth::Two, 0xfffe)]
 #[case::four_bytes(OffsetWidth::Four, 0xffff_fffe)]
 #[case::eight_bytes(OffsetWidth::Eight, u64::MAX - 1)]
-fn a_prepared_version_2_reference_matches_independent_bytes(
+fn version_2_reference_matches_independent_bytes(
     #[case] offsets: OffsetWidth,
     #[case] address: u64,
 ) {
@@ -165,7 +165,7 @@ fn a_prepared_version_2_reference_matches_independent_bytes(
         offsets,
         lengths: LengthWidth::Four,
     };
-    let prepared =
+    let reference =
         write::SharedReference::object_header(offsets, StoredAddress::new(address)).unwrap();
     let expected = Reference::ObjectHeader {
         version: 2,
@@ -173,8 +173,8 @@ fn a_prepared_version_2_reference_matches_independent_bytes(
         address,
     }
     .build(fixture_widths(widths));
-    assert_prepared_reference(
-        &prepared,
+    assert_encoded_reference(
+        &reference,
         &expected,
         widths,
         &SharedMessageRef {
@@ -186,7 +186,7 @@ fn a_prepared_version_2_reference_matches_independent_bytes(
 }
 
 #[rstest]
-fn a_prepared_version_3_reference_matches_independent_bytes(
+fn version_3_reference_matches_independent_bytes(
     #[values(OffsetWidth::Two, OffsetWidth::Eight)] offsets: OffsetWidth,
 ) {
     let widths = FormatWidths {
@@ -199,7 +199,7 @@ fn a_prepared_version_3_reference_matches_independent_bytes(
         heap_id: HEAP_ID,
     }
     .build(fixture_widths(widths));
-    assert_prepared_reference(
+    assert_encoded_reference(
         &write::SharedReference::heap(HEAP_ID),
         &expected,
         widths,
@@ -236,11 +236,11 @@ fn a_prepared_version_3_reference_matches_independent_bytes(
     ),
     FormatError::DefinedAddressIsUndefined { address: 0xffff, offset_size: 2 }
 )]
-fn reference_preparation_rejects_out_of_range_and_undefined_values(
-    #[case] prepared: Result<write::SharedReference, FormatError>,
+fn reference_constructor_rejects_out_of_range_and_undefined_values(
+    #[case] result: Result<write::SharedReference, FormatError>,
     #[case] expected: FormatError,
 ) {
-    assert_eq!(prepared.unwrap_err(), expected);
+    assert_eq!(result.unwrap_err(), expected);
 }
 
 #[rstest]
@@ -311,7 +311,7 @@ fn a_placed_reference_keeps_its_message_type_and_shared_flag(
 }
 
 #[test]
-fn shared_record_preparation_rejects_flags_that_forbid_sharing() {
+fn shared_record_rejects_flags_that_forbid_sharing() {
     let Err(error) = HeaderMessage::shared(
         MessageRecordLayout::PLAIN,
         MessageFlags::CONSTANT | MessageFlags::FORBID_SHARING,
@@ -330,19 +330,19 @@ fn shared_record_preparation_rejects_flags_that_forbid_sharing() {
     );
 }
 
-fn assert_prepared_reference(
-    prepared: &write::SharedReference,
+fn assert_encoded_reference(
+    reference: &write::SharedReference,
     expected: &[u8],
     widths: FormatWidths,
     decoded: &SharedMessageRef,
 ) {
     let len = expected.len();
-    assert_eq!(prepared.encoded_len(), len);
-    assert_eq!(prepared.to_bytes().unwrap(), expected);
+    assert_eq!(reference.encoded_len(), len);
+    assert_eq!(reference.to_bytes().unwrap(), expected);
     let mut output = vec![0xa5; len + 2];
     for available in [0, len - 1] {
         assert_eq!(
-            prepared
+            reference
                 .encode_into(&mut output[1..1 + available])
                 .map_err(FormatError::from),
             Err(FormatError::UnexpectedEof {
@@ -352,13 +352,13 @@ fn assert_prepared_reference(
         );
         assert_eq!(output, vec![0xa5; len + 2]);
     }
-    assert_eq!(prepared.encode_into(&mut output[1..]).unwrap(), len);
+    assert_eq!(reference.encode_into(&mut output[1..]).unwrap(), len);
     assert_eq!(output[0], 0xa5);
     assert_eq!(&output[1..=len], expected);
     assert_eq!(output[len + 1], 0xa5);
     assert_eq!(
-        decode_before_tail(&prepared.to_bytes().unwrap(), widths),
-        (decoded.clone(), prepared.encoded_len())
+        decode_before_tail(&reference.to_bytes().unwrap(), widths),
+        (decoded.clone(), reference.encoded_len())
     );
 }
 

@@ -1,10 +1,10 @@
-//! Field positions and common headers for writing a prepared datatype.
+//! Field positions and common headers for writing a checked datatype.
 
 use core::slice;
 
 use hdf5_pure_core::__private;
 
-use super::prepared::Datatype;
+use super::encoder::Datatype;
 use super::source::{Body, Description};
 use crate::bytes;
 use crate::codec::{Encode, Sealed};
@@ -49,7 +49,7 @@ impl Description<'_> {
                 reason = "the immutable source has a supported encoding"
             )]
             Body::Unsupported(_) => {
-                // Preparation rejects unsupported descriptions before retaining the source.
+                // `Description::plan_encoding` rejects unsupported descriptions before retaining the source.
                 unreachable!("a prepared datatype has a supported description")
             }
         };
@@ -95,7 +95,7 @@ impl NodeHeader {
     }
 }
 
-/// The field writer, current byte position, and sizes selected during preparation.
+/// The field writer, current byte position, and sizes computed during planning.
 pub(in crate::datatype) struct Output<'a, WriteField> {
     write_field: WriteField,
     position: usize,
@@ -105,8 +105,8 @@ pub(in crate::datatype) struct Output<'a, WriteField> {
 
 impl<WriteField: FnMut(usize, &[u8])> Output<'_, WriteField> {
     /// Passes each field and its byte position to `write_field`, with headers after their properties.
-    pub(super) fn emit(prepared: &Datatype<'_>, write_field: WriteField) {
-        let (description, offset_width, computed_sizes) = prepared.emission_parts();
+    pub(super) fn emit(datatype: &Datatype<'_>, write_field: WriteField) {
+        let (description, offset_width, computed_sizes) = datatype.emission_parts();
         let mut output = Output {
             write_field,
             position: 0,
@@ -114,7 +114,7 @@ impl<WriteField: FnMut(usize, &[u8])> Output<'_, WriteField> {
             computed_sizes: computed_sizes.iter(),
         };
         description.write(&mut output);
-        debug_assert_eq!(output.position, prepared.encoded_size());
+        debug_assert_eq!(output.position, datatype.encoded_size());
         debug_assert!(output.computed_sizes.as_slice().is_empty());
     }
 
@@ -135,11 +135,11 @@ impl<WriteField: FnMut(usize, &[u8])> Output<'_, WriteField> {
         position
     }
 
-    /// Returns the next prepared element size in child-before-parent order.
+    /// Returns the next computed element size in child-before-parent order.
     ///
     /// # Panics
     ///
-    /// Panics if the writer has consumed every prepared size.
+    /// Panics if the writer has consumed every computed size.
     #[expect(
         clippy::expect_used,
         reason = "preparation records computed sizes in the same child-before-parent order"

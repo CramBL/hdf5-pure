@@ -980,7 +980,7 @@ fn a_compact_layout_is_an_error_only_past_the_message_size_field(
 ) {
     assert_eq!(
         write::DataLayout::compact(LayoutVersion::Four, &vec![0; data_len])
-            .map(|prepared| prepared.encoded_size()),
+            .map(|layout| layout.encoded_size()),
         expected
     );
 }
@@ -1353,37 +1353,34 @@ fn object_header_record_layout_body_retains_allocated_tail_while_exact_object_re
 #[case::v3_nonempty(LayoutVersion::Three, &[0x11, 0x22, 0x33])]
 #[case::v4_empty(LayoutVersion::Four, &[])]
 #[case::v4_nonempty(LayoutVersion::Four, &[0xaa, 0xbb, 0xcc, 0xdd])]
-fn prepared_compact_layout_encodes_into_bounded_slice_and_round_trips(
+fn compact_layout_encodes_into_bounded_slice_and_round_trips(
     #[case] version: LayoutVersion,
     #[case] payload: &[u8],
 ) {
-    let prepared = write::DataLayout::compact(version, payload).unwrap();
-    let len = prepared.encoded_len();
+    let layout = write::DataLayout::compact(version, payload).unwrap();
+    let len = layout.encoded_len();
     assert_eq!(len, COMPACT_DATA_OFFSET + payload.len());
-    assert_eq!(prepared.encoded_size(), len);
-    assert_eq!(prepared.version(), version);
-    assert_eq!(
-        prepared.compact_data_range(),
-        Some(COMPACT_DATA_OFFSET..len)
-    );
-    assert_eq!(prepared.index_fields(), None);
+    assert_eq!(layout.encoded_size(), len);
+    assert_eq!(layout.version(), version);
+    assert_eq!(layout.compact_data_range(), Some(COMPACT_DATA_OFFSET..len));
+    assert_eq!(layout.index_fields(), None);
 
     let mut short = vec![0xa5; len - 1];
     assert_eq!(
-        prepared.encode_into(&mut short),
+        layout.encode_into(&mut short),
         Err(UnexpectedEof::new(len, len - 1))
     );
     assert!(short.iter().all(|&byte| byte == 0xa5));
 
     let mut output = vec![0x5a; len + 1];
-    assert_eq!(prepared.encode_into(&mut output), Ok(len));
+    assert_eq!(layout.encode_into(&mut output), Ok(len));
     assert_eq!(output[len], 0x5a);
-    assert_eq!(&output[..len], prepared.to_bytes().unwrap().as_slice());
+    assert_eq!(&output[..len], layout.to_bytes().unwrap().as_slice());
 
     let widths = FormatWidths::from_sizes(8, 8).unwrap();
     let decoded = read::DataLayout::decode_frame(&output[..len], widths).unwrap();
     assert_eq!(decoded.version(), version);
-    assert_eq!(decoded.compact_data_range(), prepared.compact_data_range());
+    assert_eq!(decoded.compact_data_range(), layout.compact_data_range());
     assert_eq!(
         decoded.into_layout(),
         DataLayout::Compact {
@@ -1404,7 +1401,7 @@ fn prepared_compact_layout_encodes_into_bounded_slice_and_round_trips(
         size: OBJECT_HEADER_MESSAGE_MAX + 1,
     })
 )]
-fn prepared_compact_layout_rejects_payloads_past_message_limit(
+fn compact_layout_rejects_payloads_past_message_limit(
     #[case] data_len: usize,
     #[case] expected: Result<usize, FormatError>,
 ) {
@@ -1417,7 +1414,7 @@ fn prepared_compact_layout_rejects_payloads_past_message_limit(
 }
 
 #[rstest]
-fn prepared_contiguous_layout_encodes_into_bounded_slice_and_round_trips(
+fn contiguous_layout_encodes_into_bounded_slice_and_round_trips(
     #[values(LayoutVersion::Three, LayoutVersion::Four)] version: LayoutVersion,
     #[values(OffsetWidth::Two, OffsetWidth::Four, OffsetWidth::Eight)] offsets: OffsetWidth,
     #[values(LengthWidth::Two, LengthWidth::Four, LengthWidth::Eight)] lengths: LengthWidth,
@@ -1425,27 +1422,27 @@ fn prepared_contiguous_layout_encodes_into_bounded_slice_and_round_trips(
 ) {
     let widths = FormatWidths { offsets, lengths };
     let size = if address.is_some() { 0x0456 } else { 0 };
-    let prepared = write::DataLayout::contiguous(version, address, size, widths).unwrap();
-    let len = prepared.encoded_len();
+    let layout = write::DataLayout::contiguous(version, address, size, widths).unwrap();
+    let len = layout.encoded_len();
     assert_eq!(
         len,
         LAYOUT_PROPERTIES_OFFSET + usize::from(offsets.get()) + usize::from(lengths.get())
     );
-    assert_eq!(prepared.version(), version);
-    assert_eq!(prepared.compact_data_range(), None);
-    assert_eq!(prepared.index_fields(), None);
+    assert_eq!(layout.version(), version);
+    assert_eq!(layout.compact_data_range(), None);
+    assert_eq!(layout.index_fields(), None);
 
     let mut short = vec![0xa5; len - 1];
     assert_eq!(
-        prepared.encode_into(&mut short),
+        layout.encode_into(&mut short),
         Err(UnexpectedEof::new(len, len - 1))
     );
     assert!(short.iter().all(|&byte| byte == 0xa5));
 
     let mut output = vec![0x5a; len + 1];
-    assert_eq!(prepared.encode_into(&mut output), Ok(len));
+    assert_eq!(layout.encode_into(&mut output), Ok(len));
     assert_eq!(output[len], 0x5a);
-    assert_eq!(&output[..len], prepared.to_bytes().unwrap().as_slice());
+    assert_eq!(&output[..len], layout.to_bytes().unwrap().as_slice());
 
     let decoded = read::DataLayout::decode_frame(&output[..len], widths).unwrap();
     assert_eq!(decoded.version(), version);
@@ -1505,7 +1502,7 @@ fn prepared_contiguous_layout_encodes_into_bounded_slice_and_round_trips(
     0x1_0000_0000,
     FormatError::LengthTooLarge { length: 0x1_0000_0000, length_size: 4 }
 )]
-fn prepared_contiguous_layout_rejects_unrepresentable_addresses_and_lengths(
+fn contiguous_layout_rejects_unrepresentable_addresses_and_lengths(
     #[case] offsets: OffsetWidth,
     #[case] lengths: LengthWidth,
     #[case] address: Option<StoredAddress>,
@@ -1557,7 +1554,7 @@ fn prepared_contiguous_layout_rejects_unrepresentable_addresses_and_lengths(
     },
     address: Some(StoredAddress::new(0x2400)),
 })]
-fn prepared_chunked_v4_layout_round_trips_across_index_types_and_widths(
+fn chunked_v4_layout_round_trips_across_index_types_and_widths(
     #[case] index: ChunkIndexV4,
     #[values(OffsetWidth::Two, OffsetWidth::Four, OffsetWidth::Eight)] offsets: OffsetWidth,
     #[values(LengthWidth::Two, LengthWidth::Four, LengthWidth::Eight)] lengths: LengthWidth,
@@ -1567,7 +1564,7 @@ fn prepared_chunked_v4_layout_round_trips_across_index_types_and_widths(
     let dim_width = ChunkDimensionWidth::try_from(raw_dim_width).unwrap();
     let largest = 1_u64 << (8 * (usize::from(raw_dim_width) - 1));
     let dims = [largest, 8];
-    let prepared = write::DataLayout::chunked_v4(
+    let layout = write::DataLayout::chunked_v4(
         ChunkedLayoutFlags::new(DONT_FILTER_PARTIAL_BOUND_CHUNKS),
         &dims,
         Some(dim_width),
@@ -1575,26 +1572,26 @@ fn prepared_chunked_v4_layout_round_trips_across_index_types_and_widths(
         widths,
     )
     .unwrap();
-    let len = prepared.encoded_len();
+    let len = layout.encoded_len();
 
     let mut short = vec![0xa5; len - 1];
     assert_eq!(
-        prepared.encode_into(&mut short),
+        layout.encode_into(&mut short),
         Err(UnexpectedEof::new(len, len - 1))
     );
     assert!(short.iter().all(|&byte| byte == 0xa5));
 
     let mut output = vec![0x5a; len + 1];
-    assert_eq!(prepared.encode_into(&mut output), Ok(len));
+    assert_eq!(layout.encode_into(&mut output), Ok(len));
     assert_eq!(output[len], 0x5a);
-    assert_eq!(&output[..len], prepared.to_bytes().unwrap().as_slice());
+    assert_eq!(&output[..len], layout.to_bytes().unwrap().as_slice());
 
     let decoded = read::DataLayout::decode_frame(&output[..len], widths).unwrap();
     assert_eq!(decoded.version(), LayoutVersion::Four);
     let chunked = decoded.chunked().unwrap();
     assert_eq!(chunked.dimension_width(), dim_width);
     assert_eq!(chunked.chunk_dimensions(), &dims);
-    assert_eq!(prepared.index_fields().as_ref(), chunked.index_fields());
+    assert_eq!(layout.index_fields().as_ref(), chunked.index_fields());
 
     match index {
         ChunkIndexV4::SingleChunk { filtered, address } => {
@@ -1645,7 +1642,7 @@ fn prepared_chunked_v4_layout_round_trips_across_index_types_and_widths(
 }
 
 #[test]
-fn prepared_chunked_layout_rejects_invalid_dimensions_parameters_and_addresses() {
+fn chunked_layout_rejects_invalid_dimensions_parameters_and_addresses() {
     let widths = FormatWidths::from_sizes(2, 2).unwrap();
     let implicit = ChunkIndexV4::Implicit { address: None };
 
@@ -1835,10 +1832,10 @@ fn encoded_index_field_writes_bounded_bytes_and_leaves_short_buffer_unchanged(
     #[values(LengthWidth::Two, LengthWidth::Four, LengthWidth::Eight)] lengths: LengthWidth,
 ) {
     let widths = FormatWidths { offsets, lengths };
-    let prepared =
+    let layout =
         write::DataLayout::chunked(ChunkedLayoutFlags::NONE, &[8], 4, index, widths).unwrap();
-    let mut body = prepared.to_bytes().unwrap();
-    let fields = prepared.index_fields().unwrap();
+    let mut body = layout.to_bytes().unwrap();
+    let fields = layout.index_fields().unwrap();
     let new_address = StoredAddress::new(0x2345);
 
     let (range, encoded) = match fields {

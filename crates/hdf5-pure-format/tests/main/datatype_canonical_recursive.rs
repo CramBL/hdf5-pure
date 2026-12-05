@@ -51,7 +51,7 @@ fn datatype_canonical_recursive_preserves_properties_and_minimal_versions(
 }
 
 #[rstest]
-fn prepared_atomic_datatype_checks_capacity_before_writing(
+fn atomic_datatype_checks_capacity_before_writing(
     #[values(OffsetWidth::Two, OffsetWidth::Four, OffsetWidth::Eight)] width: OffsetWidth,
 ) {
     let leaf = Leaf::Integer;
@@ -60,11 +60,11 @@ fn prepared_atomic_datatype_checks_capacity_before_writing(
         .unwrap()
         .to_datatype()
         .unwrap();
-    assert_prepared_capacity(&datatype, width, &leaf.bytes(Version::One));
+    assert_encoded_capacity(&datatype, width, &leaf.bytes(Version::One));
 }
 
 #[rstest]
-fn prepared_nested_datatype_checks_capacity_before_writing(
+fn nested_datatype_checks_capacity_before_writing(
     #[values(OffsetWidth::Two, OffsetWidth::Four, OffsetWidth::Eight)] width: OffsetWidth,
 ) {
     let parent = Parent::Sequence;
@@ -80,11 +80,11 @@ fn prepared_nested_datatype_checks_capacity_before_writing(
         parent.size(width),
         parent.version(false),
     );
-    assert_prepared_capacity(&wrapper.wrap(semantic), width, &expected);
+    assert_encoded_capacity(&wrapper.wrap(semantic), width, &expected);
 }
 
 #[rstest]
-fn prepared_nested_array_datatype_checks_capacity_before_writing(
+fn nested_array_datatype_checks_capacity_before_writing(
     #[values(OffsetWidth::Two, OffsetWidth::Four, OffsetWidth::Eight)] width: OffsetWidth,
 ) {
     let parent = Parent::Sequence;
@@ -101,13 +101,13 @@ fn prepared_nested_array_datatype_checks_capacity_before_writing(
     );
     let expected = Wrapper::Array.bytes(width, &array, parent.size(width) * 6, Version::Three);
     let datatype = Wrapper::Array.wrap(Wrapper::Array.wrap(semantic));
-    assert_prepared_capacity(&datatype, width, &expected);
+    assert_encoded_capacity(&datatype, width, &expected);
 }
 
-fn assert_prepared_capacity(datatype: &Datatype, width: OffsetWidth, expected: &[u8]) {
-    let prepared = format::write::Datatype::new(datatype, width).unwrap();
-    assert_eq!(prepared.encoded_size(), expected.len());
-    assert_eq!(prepared.to_bytes(), expected);
+fn assert_encoded_capacity(datatype: &Datatype, width: OffsetWidth, expected: &[u8]) {
+    let encoded = format::write::Datatype::new(datatype, width).unwrap();
+    assert_eq!(encoded.encoded_size(), expected.len());
+    assert_eq!(encoded.to_bytes(), expected);
 
     #[repr(C, align(8))]
     struct Aligned([u8; 128]);
@@ -117,7 +117,7 @@ fn assert_prepared_capacity(datatype: &Datatype, width: OffsetWidth, expected: &
     let output = &mut storage.0[..expected.len() + 3];
     for available in 0..expected.len() {
         assert_eq!(
-            prepared
+            encoded
                 .write_into(&mut output[1..1 + available])
                 .unwrap_err(),
             FormatError::UnexpectedEof {
@@ -128,7 +128,7 @@ fn assert_prepared_capacity(datatype: &Datatype, width: OffsetWidth, expected: &
         assert_eq!(output, &[guard; 128][..expected.len() + 3]);
     }
     assert_eq!(
-        prepared.write_into(&mut output[1..]).unwrap(),
+        encoded.write_into(&mut output[1..]).unwrap(),
         expected.len()
     );
     assert_eq!(output[0], guard);
@@ -309,7 +309,7 @@ fn datatype_canonical_enumeration_preserves_integer_properties_and_raw_values(
             },
         ],
     );
-    assert_prepared_capacity(&datatype, width, &expected);
+    assert_encoded_capacity(&datatype, width, &expected);
     assert_eq!(
         DatatypeMessage::parse(&expected)
             .unwrap()
@@ -368,7 +368,7 @@ fn enumeration_values_keep_the_width_of_the_decoded_parent(
 
     if source == destination {
         assert_eq!(retained.stored_size(destination).unwrap(), size);
-        assert_prepared_capacity(&datatype, source, &bytes);
+        assert_encoded_capacity(&datatype, source, &bytes);
         assert_eq!(retained.serialize(source).unwrap(), bytes);
     } else {
         let base_size = sequence.size(destination) * if array_parent { 2 } else { 1 };
@@ -475,7 +475,7 @@ fn enumeration_preserves_padded_compound_values_at_the_source_width() {
     assert_eq!(descriptor.object_index(), 1);
     assert_eq!(retained.stored_size(OffsetWidth::Four).unwrap(), 16);
     assert_eq!(retained.serialize(OffsetWidth::Four).unwrap(), source);
-    assert_prepared_capacity(&datatype, OffsetWidth::Four, &canonical);
+    assert_encoded_capacity(&datatype, OffsetWidth::Four, &canonical);
 }
 
 #[rstest]
@@ -584,7 +584,7 @@ fn a_compound_enumeration_without_descriptors_accepts_every_offset_width(
     let (datatype, retained) = parse_enumeration(&bytes);
     assert_eq!(retained.stored_size(width).unwrap(), 4);
     assert_eq!(retained.serialize(width).unwrap(), bytes);
-    assert_prepared_capacity(&datatype, width, &bytes);
+    assert_encoded_capacity(&datatype, width, &bytes);
 }
 
 #[test]
@@ -598,7 +598,7 @@ fn an_array_of_compounds_can_change_descriptor_width_outside_an_enumeration() {
     assert_eq!(consumed, source.len());
     assert_eq!(retained.stored_size(OffsetWidth::Eight).unwrap(), 64);
     assert_eq!(retained.serialize(OffsetWidth::Eight).unwrap(), expected);
-    assert_prepared_capacity(&datatype, OffsetWidth::Eight, &expected);
+    assert_encoded_capacity(&datatype, OffsetWidth::Eight, &expected);
 }
 
 fn array_of_sequence_compounds(first_offsets: usize, second_offsets: usize) -> Vec<u8> {

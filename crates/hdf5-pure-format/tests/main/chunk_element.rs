@@ -43,13 +43,13 @@ fn unfiltered_elements_round_trip_through_encode_prefix_and_frame(#[case] offset
     };
 
     for element in [ChunkElement::Occupied(record), ChunkElement::Unallocated] {
-        let prepared = write::ChunkElement::new(encoding, element).unwrap();
-        assert_eq!(prepared.encoded_len(), encoding.element_size());
-        assert_eq!(prepared.as_bytes().len(), encoding.element_size());
+        let encoded = write::ChunkElement::new(encoding, element).unwrap();
+        assert_eq!(encoded.encoded_len(), encoding.element_size());
+        assert_eq!(encoded.as_bytes().len(), encoding.element_size());
 
         let mut output = vec![0xa5; encoding.element_size() + 3];
         assert_eq!(
-            prepared.encode_into(&mut output),
+            encoded.encode_into(&mut output),
             Ok(encoding.element_size())
         );
         assert_eq!(&output[encoding.element_size()..], &[0xa5; 3]);
@@ -105,11 +105,11 @@ fn filtered_elements_round_trip_across_all_offset_and_size_widths(
     };
 
     for element in [ChunkElement::Occupied(record), ChunkElement::Unallocated] {
-        let prepared = write::ChunkElement::new(encoding, element).unwrap();
-        assert_eq!(prepared.encoded_len(), expected_stride);
+        let encoded = write::ChunkElement::new(encoding, element).unwrap();
+        assert_eq!(encoded.encoded_len(), expected_stride);
 
         let mut output = vec![0x5c; expected_stride + 2];
-        assert_eq!(prepared.encode_into(&mut output), Ok(expected_stride));
+        assert_eq!(encoded.encode_into(&mut output), Ok(expected_stride));
         assert_eq!(&output[expected_stride..], &[0x5c; 2]);
 
         let mut expected_bytes = Vec::with_capacity(expected_stride);
@@ -255,7 +255,7 @@ fn for_chunks_selects_expected_filtered_size_width(
     u64::MAX,
     FormatError::DefinedAddressIsUndefined { address: u64::MAX, offset_size: 8 }
 )]
-fn checked_preparation_rejects_invalid_addresses(
+fn checked_chunk_element_rejects_invalid_addresses(
     #[case] offsets: OffsetWidth,
     #[case] address: u64,
     #[case] expected: FormatError,
@@ -284,7 +284,7 @@ fn checked_preparation_rejects_invalid_addresses(
 #[case::five_byte_overflow(5, 1 << 40)]
 #[case::six_byte_overflow(6, 1 << 48)]
 #[case::seven_byte_overflow(7, 1 << 56)]
-fn checked_preparation_rejects_filtered_stored_size_overflow(
+fn checked_chunk_element_rejects_filtered_stored_size_overflow(
     #[case] chunk_size_len: u8,
     #[case] stored_size: u64,
 ) {
@@ -313,17 +313,17 @@ fn encoding_into_a_short_buffer_leaves_output_unchanged(#[case] encoding: ChunkE
         filter_mask: 7,
     };
     for element in [ChunkElement::Occupied(record), ChunkElement::Unallocated] {
-        let prepared = write::ChunkElement::new(encoding, element).unwrap();
-        let mut output = vec![0xa5; prepared.encoded_len() - 1];
-        let err = prepared.encode_into(&mut output).unwrap_err();
+        let encoded = write::ChunkElement::new(encoding, element).unwrap();
+        let mut output = vec![0xa5; encoded.encoded_len() - 1];
+        let err = encoded.encode_into(&mut output).unwrap_err();
         assert_eq!(
             FormatError::from(err),
             FormatError::UnexpectedEof {
-                expected: prepared.encoded_len(),
-                available: prepared.encoded_len() - 1,
+                expected: encoded.encoded_len(),
+                available: encoded.encoded_len() - 1,
             }
         );
-        assert_eq!(output, vec![0xa5; prepared.encoded_len() - 1]);
+        assert_eq!(output, vec![0xa5; encoded.encoded_len() - 1]);
     }
 }
 

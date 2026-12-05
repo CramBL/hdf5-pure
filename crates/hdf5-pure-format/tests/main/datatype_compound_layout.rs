@@ -229,12 +229,12 @@ fn compound_layout_rejects_width_dependent_and_nested_overlap(
     assert_eq!(message.serialize(OffsetWidth::Eight).unwrap_err(), expected);
     let semantic = message.to_datatype().unwrap();
     for (width, bytes) in [(OffsetWidth::Two, &low), (OffsetWidth::Four, &middle)] {
-        let prepared = format::write::Datatype::new(&semantic, width).unwrap();
-        assert_eq!(prepared.encoded_size(), bytes.len());
-        assert_eq!(&prepared.to_bytes(), bytes);
+        let datatype = format::write::Datatype::new(&semantic, width).unwrap();
+        assert_eq!(datatype.encoded_size(), bytes.len());
+        assert_eq!(&datatype.to_bytes(), bytes);
         let mut short = vec![0xff; bytes.len() - 1];
         assert_eq!(
-            prepared.write_into(&mut short).unwrap_err(),
+            datatype.write_into(&mut short).unwrap_err(),
             FormatError::UnexpectedEof {
                 expected: bytes.len(),
                 available: short.len(),
@@ -242,7 +242,7 @@ fn compound_layout_rejects_width_dependent_and_nested_overlap(
         );
         assert_eq!(short, vec![0xff; bytes.len() - 1]);
         let mut output = vec![0xff; bytes.len() + 2];
-        assert_eq!(prepared.write_into(&mut output).unwrap(), bytes.len());
+        assert_eq!(datatype.write_into(&mut output).unwrap(), bytes.len());
         assert_eq!(&output[..bytes.len()], bytes);
         assert_eq!(&output[bytes.len()..], &[0xff; 2]);
     }

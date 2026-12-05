@@ -46,7 +46,7 @@ fn a_body_error_restores_the_original_append_length_and_bytes() {
 }
 
 #[test]
-fn message_writes_prepared_data_layout_into_bounded_slice() {
+fn message_writes_data_layout_into_bounded_slice() {
     let widths = FormatWidths::from_sizes(4, 2).unwrap();
     let layouts = [
         write::DataLayout::compact(LayoutVersion::Four, &[0x11, 0x22, 0x33]).unwrap(),

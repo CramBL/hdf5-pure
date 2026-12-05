@@ -303,7 +303,7 @@ impl AtomicProperties<'_> {
     ///
     /// Returns [`FormatError::ZeroSizedDatatype`] if the type has no element bytes. Propagates
     /// errors from checking an opaque tag or a floating-point order at the supplied version.
-    pub(in crate::datatype) fn prepare(
+    pub(in crate::datatype) fn plan_encoding(
         &self,
         version: Option<DatatypeVersion>,
     ) -> Result<(u32, usize), FormatError> {

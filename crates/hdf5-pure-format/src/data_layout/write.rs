@@ -38,16 +38,16 @@ use crate::width::{FormatWidths, OffsetWidth};
 /// use hdf5_pure_format::{__private as format, FormatError};
 ///
 /// let widths = format::FormatWidths::from_sizes(4, 2)?;
-/// let prepared = format::write::DataLayout::contiguous(
+/// let layout = format::write::DataLayout::contiguous(
 ///     format::LayoutVersion::Four,
 ///     Some(StoredAddress::new(0x1000)),
 ///     256,
 ///     widths,
 /// )?;
 /// let mut output = [0xff; 9];
-/// let written = prepared.write_into(&mut output)?;
+/// let written = layout.write_into(&mut output)?;
 ///
-/// assert_eq!(written, prepared.encoded_size());
+/// assert_eq!(written, layout.encoded_size());
 /// assert_eq!(output, [4, 1, 0x00, 0x10, 0x00, 0x00, 0x00, 0x01, 0xff]);
 /// # Ok::<(), FormatError>(())
 /// ```
@@ -62,7 +62,7 @@ pub struct DataLayout<'a> {
 }
 
 impl<'a> DataLayout<'a> {
-    /// Prepares a compact data layout message that borrows `data` as its inline payload.
+    /// Builds a compact data layout message that borrows `data` as its inline payload.
     ///
     /// # Errors
     ///
@@ -89,7 +89,7 @@ impl<'a> DataLayout<'a> {
         })
     }
 
-    /// Prepares a contiguous data layout message for `size` bytes at `address`.
+    /// Builds a contiguous data layout message for `size` bytes at `address`.
     ///
     /// An `address` of `None` encodes the undefined address for `widths.offsets`.
     ///
@@ -121,7 +121,7 @@ impl<'a> DataLayout<'a> {
         })
     }
 
-    /// Prepares a version 4 chunked data layout message for `chunk_dims` elements of
+    /// Builds a version 4 chunked data layout message for `chunk_dims` elements of
     /// `element_size` bytes.
     ///
     /// Encodes every chunk dimension and `element_size` in the narrowest [`ChunkDimensionWidth`]
@@ -171,7 +171,7 @@ impl<'a> DataLayout<'a> {
         }
         let max_dim = chunk_dims.iter().copied().fold(element_size, u32::max);
         let dimension_width = ChunkDimensionWidth::smallest_for(u64::from(max_dim));
-        Self::prepare_chunked_v4(
+        Self::build_chunked_v4(
             flags,
             dimensionality,
             dimension_width,
@@ -184,7 +184,7 @@ impl<'a> DataLayout<'a> {
         )
     }
 
-    /// Prepares a version 4 chunked data layout message from `chunk_dimensions`, which ends with
+    /// Builds a version 4 chunked data layout message from `chunk_dimensions`, which ends with
     /// the element size in bytes.
     ///
     /// Encodes each entry in `dimension_width`, or in the narrowest [`ChunkDimensionWidth`] that
@@ -237,7 +237,7 @@ impl<'a> DataLayout<'a> {
             }
             None => ChunkDimensionWidth::smallest_for(max_dim),
         };
-        Self::prepare_chunked_v4(
+        Self::build_chunked_v4(
             flags,
             dimensionality,
             dimension_width,
@@ -324,7 +324,7 @@ impl<'a> DataLayout<'a> {
         Ok(self.encode_into(output)?)
     }
 
-    fn prepare_chunked_v4(
+    fn build_chunked_v4(
         flags: ChunkedLayoutFlags,
         dimensionality: u8,
         dimension_width: ChunkDimensionWidth,
@@ -338,7 +338,7 @@ impl<'a> DataLayout<'a> {
             assert!(max_len <= OBJECT_HEADER_MESSAGE_MAX);
         };
         let stored_flags = flags.stored_with_v4(index);
-        let (prepared_index, index_info_len) = index.prepare(widths)?;
+        let (checked_index, index_info_len) = index.into_checked(widths)?;
         let len = CHUNKED_V4_HEADER_LEN
             + usize::from(dimensionality) * dimension_width.as_usize()
             + 1
@@ -351,7 +351,7 @@ impl<'a> DataLayout<'a> {
                 dimensionality,
                 dimension_width,
                 dimensions,
-                index: prepared_index,
+                index: checked_index,
                 widths,
             },
             len,
@@ -457,7 +457,10 @@ pub enum ChunkIndexV4 {
 }
 
 impl ChunkIndexV4 {
-    fn prepare(self, widths: FormatWidths) -> Result<(CheckedChunkIndexV4, usize), FormatError> {
+    fn into_checked(
+        self,
+        widths: FormatWidths,
+    ) -> Result<(CheckedChunkIndexV4, usize), FormatError> {
         match self {
             Self::SingleChunk { filtered, address } => {
                 let info_len = if let Some(FilteredSingleChunk { filtered_size, .. }) = filtered {

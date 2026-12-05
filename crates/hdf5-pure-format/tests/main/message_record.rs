@@ -120,7 +120,7 @@ fn writer_preserves_an_unknown_type_and_boundary_body_size(
         size: MAX_RECORD_BODY_SIZE + 1,
     },
 )]
-fn raw_preparation_checks_the_type_and_body_size(
+fn raw_message_record_checks_the_type_and_body_size(
     #[case] type_code: u16,
     #[case] size: usize,
     #[case] expected: FormatError,
@@ -140,7 +140,7 @@ fn raw_preparation_checks_the_type_and_body_size(
 }
 
 #[test]
-fn typed_preparation_checks_the_body_size() {
+fn typed_message_record_checks_the_body_size() {
     let filters = [FilterDescription {
         filter_id: CUSTOM_FILTER_ID,
         name: None,
@@ -161,7 +161,7 @@ fn typed_preparation_checks_the_body_size() {
 }
 
 #[test]
-fn typed_preparation_rejects_shared_flags() {
+fn typed_message_record_rejects_shared_flags() {
     let flags = MessageFlags::SHARED | MessageFlags::CONSTANT;
     assert_eq!(
         HeaderMessage::new(MessageRecordLayout::PLAIN, flags, 0, GroupInfo::DEFAULT).unwrap_err(),

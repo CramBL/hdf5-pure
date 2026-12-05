@@ -12,16 +12,16 @@ use crate::error::FormatError;
 use crate::variable_length_descriptor::VariableLengthDescriptor;
 use crate::width::OffsetWidth;
 
-/// Prepares to read the eight-byte object references in elements of `datatype`.
+/// Plans the positions of eight-byte object references in elements of `datatype`.
 ///
-/// The preparation uses each array's base type, stride, and repetition count to represent its
+/// The plan uses each array's base type, stride, and repetition count to represent its
 /// slots. The caller supplies element bytes to [`EmbeddedReferenceSlots::stored_references`].
 ///
 /// Returns `None` for unsupported references, such as dataset region references or object
 /// references inside a variable-length sequence, or if the element size or slot geometry exceeds
 /// the bounds of the datatype or the platform. A successful plan with zero slots is empty.
 pub fn embedded_reference_slots(datatype: &Datatype) -> Option<EmbeddedReferenceSlots> {
-    SlotPlan::prepare(datatype, OffsetWidth::Eight, SlotKind::Object)
+    SlotPlan::from_datatype(datatype, OffsetWidth::Eight, SlotKind::Object)
         .ok()
         .flatten()
         .map(|plan| EmbeddedReferenceSlots { plan })
@@ -51,7 +51,7 @@ impl EmbeddedReferenceSlots {
 
     /// Yields each reference's byte offset from the start of `raw` and its stored address.
     ///
-    /// Pass bytes encoded with the datatype used to prepare the slots. For each complete
+    /// Pass bytes encoded with the datatype used to build the slots. For each complete
     /// element, the iterator visits compound members in declaration order and array entries in
     /// element order. It skips a trailing partial element.
     ///
@@ -98,7 +98,7 @@ fn reference_slot_outside_element() -> FormatError {
     FormatError::Internal("an object reference slot extends past its element".into())
 }
 
-/// Prepares to read variable-length descriptors sized for `offset_width`.
+/// Plans the positions of variable-length descriptors sized for `offset_width`.
 ///
 /// Returns `Ok(None)` if the descriptor positions or count exceed the bounds of the datatype or
 /// the platform. A variable-length sequence has a slot for the sequence's own descriptor. Read its
@@ -112,7 +112,7 @@ pub fn embedded_vlen_slots(
     datatype: &Datatype,
     offset_width: OffsetWidth,
 ) -> Result<Option<EmbeddedVlenSlots>, FormatError> {
-    SlotPlan::prepare(datatype, offset_width, SlotKind::VariableLength)
+    SlotPlan::from_datatype(datatype, offset_width, SlotKind::VariableLength)
         .map(|plan| plan.map(|plan| EmbeddedVlenSlots { plan, offset_width }))
 }
 
@@ -185,12 +185,12 @@ struct SlotPlan {
 }
 
 impl SlotPlan {
-    fn prepare(
+    fn from_datatype(
         datatype: &Datatype,
         offset_width: OffsetWidth,
         kind: SlotKind,
     ) -> Result<Option<Self>, FormatError> {
-        let Some(geometry) = DatatypeSlots::prepare(datatype, offset_width, kind)? else {
+        let Some(geometry) = DatatypeSlots::from_datatype(datatype, offset_width, kind)? else {
             return Ok(None);
         };
         let element_size: usize = geometry.size.narrow()?;
@@ -241,7 +241,7 @@ struct DatatypeSlots {
 }
 
 impl DatatypeSlots {
-    fn prepare(
+    fn from_datatype(
         datatype: &Datatype,
         offset_width: OffsetWidth,
         kind: SlotKind,
@@ -272,7 +272,7 @@ impl DatatypeSlots {
                     let Ok(offset) = usize::try_from(member.byte_offset) else {
                         return Ok(None);
                     };
-                    let Some(geometry) = Self::prepare(&member.datatype, offset_width, kind)?
+                    let Some(geometry) = Self::from_datatype(&member.datatype, offset_width, kind)?
                     else {
                         return Ok(None);
                     };
@@ -309,7 +309,7 @@ impl DatatypeSlots {
                 base_type,
                 dimensions,
             } => {
-                let Some(base) = Self::prepare(base_type, offset_width, kind)? else {
+                let Some(base) = Self::from_datatype(base_type, offset_width, kind)? else {
                     return Ok(None);
                 };
                 if base.slots.is_none() && matches!(kind, SlotKind::Object) {

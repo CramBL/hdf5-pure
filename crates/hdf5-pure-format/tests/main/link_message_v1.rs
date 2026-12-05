@@ -638,7 +638,7 @@ fn hard_targets_use_the_supplied_address_width(#[case] bytes: &[u8], #[case] wid
         .character_set(test_util::link_message::CharacterSet::UTF8)
         .build(Widths::new(2, 8)),
 )]
-fn canonical_text_preparation_and_direct_conversion_match_independent_bytes(
+fn canonical_text_encoder_and_direct_conversion_match_independent_bytes(
     #[case] name: &str,
     #[case] link_target: LinkTarget,
     #[case] creation_order: Option<u64>,
@@ -668,7 +668,7 @@ fn canonical_text_preparation_and_direct_conversion_match_independent_bytes(
 #[case::long_soft("x", LinkTarget::soft("x".repeat(65_536)), FormatError::LengthTooLarge { length: 65_536, length_size: 2 })]
 #[case::width("x", LinkTarget::Hard { object_header_address: StoredAddress::new(0x1_0000) }, FormatError::AddressTooLarge { address: 0x1_0000, offset_size: 2 })]
 #[case::undefined("x", LinkTarget::Hard { object_header_address: StoredAddress::new(0xffff) }, FormatError::DefinedAddressIsUndefined { address: 0xffff, offset_size: 2 })]
-fn canonical_preparation_and_direct_conversion_return_the_same_errors(
+fn canonical_encoder_and_direct_conversion_return_the_same_errors(
     #[case] name: &str,
     #[case] link_target: LinkTarget,
     #[case] expected: FormatError,
@@ -687,7 +687,7 @@ fn canonical_preparation_and_direct_conversion_return_the_same_errors(
 }
 
 #[test]
-fn hard_link_preparation_uses_the_new_width_and_preserves_optional_fields() {
+fn hard_link_encoder_uses_the_new_width_and_preserves_optional_fields() {
     let fixture = HardLink::new("x", 0x1234)
         .name_size_width(4)
         .creation_order(17)
@@ -704,7 +704,7 @@ fn hard_link_preparation_uses_the_new_width_and_preserves_optional_fields() {
 }
 
 #[test]
-fn prepared_link_records_reject_bodies_larger_than_the_record_size_field() {
+fn link_records_reject_bodies_larger_than_the_record_size_field() {
     let value = vec![0xff; 65_535];
     let bytes = UserDefinedLink::new(b"x", 65, &value).unwrap().build();
     let view = LinkMessageView::parse_prefix(&bytes, OffsetWidth::Two).unwrap();
@@ -721,7 +721,7 @@ fn prepared_link_records_reject_bodies_larger_than_the_record_size_field() {
 #[rstest]
 #[case::plain(HeaderFlags(0))]
 #[case::tracked(HeaderFlags::TRACKS_CREATION_ORDER)]
-fn prepared_link_records_append_after_existing_bytes(#[case] flags: HeaderFlags) {
+fn link_records_append_after_existing_bytes(#[case] flags: HeaderFlags) {
     let body = HardLink::new("child", 0x1234).build(Widths::new(2, 8));
     let link = LinkMessageView::parse(&body, OffsetWidth::Two).unwrap();
     let layout = MessageRecordLayout::from_header_flags(flags.0);

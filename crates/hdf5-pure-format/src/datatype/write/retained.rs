@@ -4,7 +4,7 @@ use alloc::vec::Vec;
 
 use hdf5_pure_core::FormatError;
 
-use super::prepared::Datatype;
+use super::encoder::Datatype;
 use crate::datatype::message::DatatypeMessage;
 use crate::width::OffsetWidth;
 

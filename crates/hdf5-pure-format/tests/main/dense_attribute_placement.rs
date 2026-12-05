@@ -32,9 +32,9 @@ fn contiguous_dense_attribute_placement_preserves_bytes(
     #[case] sizes: Vec<u32>,
     #[values(None, Some(false), Some(true))] creation: Option<bool>,
 ) {
-    let prepared = prepared(&sizes, creation);
-    let lengths: Vec<_> = prepared.block_lengths().collect();
-    assert_eq!(lengths.iter().sum::<u64>(), prepared.blob_len());
+    let attrs = dense_attrs(&sizes, creation);
+    let lengths: Vec<_> = attrs.block_lengths().collect();
+    assert_eq!(lengths.iter().sum::<u64>(), attrs.blob_len());
     let base = StoredAddress::new(0x8000);
     let mut cursor = base.get();
     let addresses: Vec<_> = lengths
@@ -45,8 +45,8 @@ fn contiguous_dense_attribute_placement_preserves_bytes(
             address
         })
         .collect();
-    let info = prepared.attribute_info(&addresses).unwrap();
-    let plan = finalize(prepared);
+    let info = attrs.attribute_info(&addresses).unwrap();
+    let plan = finalize(attrs);
     assert_eq!(plan.block_lengths().collect::<Vec<_>>(), lengths);
     let placed = plan.place(&addresses).unwrap();
     assert_eq!(placed.attribute_info(), &info);
@@ -77,10 +77,10 @@ fn dense_attribute_geometry_classifies_and_borrows_huge_payloads(
     #[case] sizes: Vec<u32>,
     #[case] huge_count: usize,
 ) {
-    let prepared = prepared(&sizes, Some(true));
-    let kinds: Vec<_> = prepared.block_kinds().collect();
-    assert_eq!(kinds.len(), prepared.block_lengths().len());
-    let plan = finalize(prepared);
+    let attrs = dense_attrs(&sizes, Some(true));
+    let kinds: Vec<_> = attrs.block_kinds().collect();
+    assert_eq!(kinds.len(), attrs.block_lengths().len());
+    let plan = finalize(attrs);
     assert_eq!(plan.block_kinds().collect::<Vec<_>>(), kinds);
     let mut cursor = 512u64;
     let mut addresses = vec![StoredAddress::ZERO; plan.block_lengths().len()];
@@ -179,7 +179,7 @@ fn dense_attribute_placement_rejects_incomplete_or_overlapping_ranges(
     #[case] addresses: Vec<u64>,
     #[case] expected: FormatError,
 ) {
-    let pending = prepared(&[8, 70_000, 80_000], Some(true));
+    let pending = dense_attrs(&[8, 70_000, 80_000], Some(true));
     let addresses: Vec<_> = addresses.into_iter().map(StoredAddress::new).collect();
     assert_eq!(pending.attribute_info(&addresses).unwrap_err(), expected);
     let plan = finalize(pending);
@@ -224,7 +224,7 @@ fn dense_attribute_two_byte_placement_rejects_invalid_extents(
 }
 
 fn assert_invalid_extent(widths: FormatWidths, sizes: &[u32], component: usize, undefined: bool) {
-    let pending = prepared_with_widths(widths, sizes, Some(true));
+    let pending = dense_attrs_with_widths(widths, sizes, Some(true));
     let plan = finalize(pending.clone());
     let mut cursor = 0;
     let mut addresses = plan
@@ -270,7 +270,7 @@ fn dense_attribute_placement_rejects_unrepresentable_starts(
         offsets,
         lengths: LengthWidth::Two,
     };
-    let pending = prepared_with_widths(widths, &[8, 33_000], Some(true));
+    let pending = dense_attrs_with_widths(widths, &[8, 33_000], Some(true));
     let plan = finalize(pending.clone());
     let mut cursor = 0;
     let mut addresses = plan
@@ -310,7 +310,7 @@ fn dense_attribute_placement_accepts_the_maximum_exclusive_end(
     } else {
         (LengthWidth::Eight, 70_000)
     };
-    let plan = finalize(prepared_with_widths(
+    let plan = finalize(dense_attrs_with_widths(
         FormatWidths { offsets, lengths },
         &[8, huge],
         Some(true),
@@ -345,21 +345,21 @@ fn dense_attribute_placement_accepts_the_maximum_exclusive_end(
 #[rstest]
 #[case::managed(8)]
 #[case::huge(70_000)]
-fn finalized_payloads_use_the_prepared_placement(#[case] size: u32) {
-    let prepared = write::DenseAttrs::new(
+fn finalized_payloads_use_the_planned_placement(#[case] size: u32) {
+    let attrs = write::DenseAttrs::new(
         &[attribute(0, size)],
         DenseAttrCreationOrder::Untracked,
         [DenseAttrFixup::Payload { attribute: 0 }],
     )
     .unwrap();
-    let addresses = prepared
+    let addresses = attrs
         .block_lengths()
         .enumerate()
         .map(|(index, _)| StoredAddress::new(index as u64 * 100_000))
         .collect::<Vec<_>>();
-    let metadata = prepared.attribute_info(&addresses).unwrap();
+    let metadata = attrs.attribute_info(&addresses).unwrap();
     let payload = vec![b'z'; size as usize];
-    let plan = prepared
+    let plan = attrs
         .finalize(
             |reference| panic!("unexpected reference {reference:?}"),
             |_| Ok(&payload),
@@ -398,7 +398,11 @@ fn direct_huge_tracker_records_follow_addresses_in_an_independent_placement() {
         offsets: OffsetWidth::Four,
         lengths: LengthWidth::Two,
     };
-    let plan = finalize(prepared_with_widths(widths, &[32_723, 32_723], Some(true)));
+    let plan = finalize(dense_attrs_with_widths(
+        widths,
+        &[32_723, 32_723],
+        Some(true),
+    ));
     assert_eq!(
         plan.block_kinds()
             .filter(|kind| *kind == DenseAttrBlockKind::HugeObject)
@@ -491,7 +495,7 @@ fn dense_attribute_block_encodings_match_serialize_blocks_and_respect_bounds(
     #[case] widths: FormatWidths,
     #[values(None, Some(false), Some(true))] creation: Option<bool>,
 ) {
-    let plan = finalize(prepared_with_widths(widths, &sizes, creation));
+    let plan = finalize(dense_attrs_with_widths(widths, &sizes, creation));
     let kinds: Vec<_> = plan.block_kinds().collect();
     let mut cursor = 512u64;
     let addresses: Vec<_> = plan
@@ -587,8 +591,8 @@ fn dense_attribute_block_encodings_match_serialize_blocks_and_respect_bounds(
     );
 }
 
-fn prepared(sizes: &[u32], creation: Option<bool>) -> write::DenseAttrs {
-    prepared_with_widths(
+fn dense_attrs(sizes: &[u32], creation: Option<bool>) -> write::DenseAttrs {
+    dense_attrs_with_widths(
         FormatWidths {
             offsets: OffsetWidth::Eight,
             lengths: LengthWidth::Eight,
@@ -598,7 +602,7 @@ fn prepared(sizes: &[u32], creation: Option<bool>) -> write::DenseAttrs {
     )
 }
 
-fn prepared_with_widths(
+fn dense_attrs_with_widths(
     widths: FormatWidths,
     sizes: &[u32],
     creation: Option<bool>,
@@ -623,8 +627,8 @@ fn prepared_with_widths(
     .unwrap()
 }
 
-fn finalize(prepared: write::DenseAttrs) -> DenseAttrPlan {
-    prepared
+fn finalize(attrs: write::DenseAttrs) -> DenseAttrPlan {
+    attrs
         .finalize(
             |reference| panic!("unexpected reference {reference:?}"),
             |attribute| panic!("unexpected payload {attribute}"),

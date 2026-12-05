@@ -509,19 +509,19 @@ fn assert_encoding(bytes: &[u8], expected: DatatypeMessage) {
 }
 
 fn assert_bounded_encoding(message: &DatatypeMessage, width: OffsetWidth, bytes: &[u8]) {
-    let prepared = write::Datatype::from_message(message, width).unwrap();
-    assert_eq!(prepared.encoded_size(), bytes.len());
+    let datatype = write::Datatype::from_message(message, width).unwrap();
+    assert_eq!(datatype.encoded_size(), bytes.len());
     let mut output = vec![0xff; bytes.len() + 1];
     let available = bytes.len() - 1;
     assert_eq!(
-        prepared.write_into(&mut output[..available]).unwrap_err(),
+        datatype.write_into(&mut output[..available]).unwrap_err(),
         FormatError::UnexpectedEof {
             expected: bytes.len(),
             available,
         }
     );
     assert_eq!(output, vec![0xff; bytes.len() + 1]);
-    assert_eq!(prepared.write_into(&mut output).unwrap(), bytes.len());
+    assert_eq!(datatype.write_into(&mut output).unwrap(), bytes.len());
     assert_eq!(output[..bytes.len()], *bytes);
     assert_eq!(output[bytes.len()..], [0xff]);
 }
