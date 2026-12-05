@@ -3,16 +3,12 @@
 //! [`read_chunks`] reads unpaged entry windows or initialized pages. With the `checksum` feature,
 //! the reader verifies the entire unpaged block in bounded reads before visiting any records.
 
-#[cfg(feature = "std")]
 use alloc::vec::Vec;
-#[cfg(feature = "std")]
 use core::iter;
-
 use core::num::NonZeroUsize;
 
 #[cfg(feature = "checksum")]
 use hdf5_pure_core::__private::FileRange;
-#[cfg(any(feature = "std", test))]
 use hdf5_pure_core::AddressRange;
 use hdf5_pure_format::__private::ChunkRecord;
 use hdf5_pure_format::__private::FixedArrayDataBlock;
@@ -106,10 +102,8 @@ pub(crate) fn read_chunks(
 /// # Errors
 ///
 /// Returns [`FormatError::OffsetOverflow`] if resolving a stored position exceeds [`u64::MAX`].
-/// Returns [`FormatError::UnexpectedSourceEof`] if the file ends inside the header, the error of a
-/// failed read of a [`Source`](crate::source::Source), and the errors
-/// [`FixedArrayHeaderLocator::parse`] returns.
-#[cfg(feature = "std")]
+/// Returns [`FormatError::UnexpectedSourceEof`] if the file ends inside the header, read errors
+/// from [`StoredRead`], and the errors [`FixedArrayHeaderLocator::parse`] returns.
 pub(crate) fn index_spans(
     file: &(impl StoredRead + ?Sized),
     widths: FormatWidths,

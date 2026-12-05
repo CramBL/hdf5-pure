@@ -17,8 +17,6 @@ use alloc::sync::Arc;
 use core::mem::MaybeUninit;
 use core::num::{NonZeroU64, NonZeroUsize};
 
-#[cfg(feature = "std")]
-use hdf5_pure_core::__private::ByteLength;
 #[cfg(test)]
 use hdf5_pure_core::__private::FileRange;
 #[cfg(test)]
@@ -35,9 +33,9 @@ use hdf5_pure_format::__private::BTreeV1ChunkNodeBytes;
 use hdf5_pure_format::__private::BTreeV2ChunkRecordContext;
 use hdf5_pure_format::__private::BTreeV2Header;
 use hdf5_pure_format::__private::ChunkRecord;
+use hdf5_pure_format::__private::FilteredSingleChunk;
 use hdf5_pure_format::__private::LayoutVersion;
 use hdf5_pure_format::__private::MetadataSource;
-#[cfg(feature = "std")]
 use hdf5_pure_space::__private::Extent;
 
 use crate::address::StoredAddress;
@@ -53,7 +51,6 @@ use crate::chunk_grid::ChunkGridSlot;
 use crate::chunk_grid::GridOrder;
 use crate::chunk_span::ChunkSpanReader;
 use crate::convert::Narrow;
-#[cfg(any(feature = "std", test))]
 use crate::data_layout::DataLayout;
 use crate::data_layout::{ChunkIndexLayout, ChunkedLayoutFlags};
 use crate::dataspace::Dataspace;
@@ -107,6 +104,45 @@ pub(crate) fn read_decoded_chunk(
     let raw_chunk = source.read_exact_at(chunk.address, chunk.chunk_size.to_usize()?)?;
     let filtering = ChunkFiltering::for_chunk(flags, chunk_dims, ds_dims, chunk);
     Ok(decode_chunk(scratch, Cow::Owned(raw_chunk), pipeline, ctx, filtering)?.into_owned())
+}
+
+/// Reads and decodes a rank-1 `chunk` from `source`, truncating it to the elements within `extent`.
+///
+/// # Errors
+///
+/// Returns [`FormatError::Internal`] if `chunk` or `ctx` is not rank 1, and propagates errors from
+/// [`read_decoded_chunk`] and [`bounded_chunk_len`].
+#[cfg(feature = "std")]
+pub(crate) fn read_live_chunk_elements(
+    source: &(impl StoredRead + ?Sized),
+    scratch: &mut FilterScratch,
+    flags: ChunkedLayoutFlags,
+    pipeline: Option<&FilterPipeline>,
+    ctx: ChunkContext<'_>,
+    chunk: &ChunkInfo,
+    extent: u64,
+) -> Result<Vec<u8>, FormatError> {
+    let (&[offset], &[chunk_len]) = (chunk.offsets.as_slice(), ctx.chunk_dims) else {
+        return Err(FormatError::Internal(format!(
+            "a chunk's live elements are read at rank 1, not for {} chunk dimensions and {} \
+             offsets",
+            ctx.chunk_dims.len(),
+            chunk.offsets.len()
+        )));
+    };
+    let mut logical = read_decoded_chunk(
+        source,
+        scratch,
+        flags,
+        ctx.chunk_dims,
+        &[extent],
+        pipeline,
+        ctx,
+        chunk,
+    )?;
+    let live = extent.saturating_sub(offset).min(chunk_len);
+    logical.truncate(bounded_chunk_len(&[live], ctx.element_size.narrow()?)?);
+    Ok(logical)
 }
 
 /// Decodes one stored chunk to its full logical byte size.
@@ -166,17 +202,19 @@ impl ChunkFiltering {
     /// Under [`ChunkedLayoutFlags::partial_edge_chunks_stored_raw`] a chunk
     /// that extends past the dataset's extent is [`Self::Raw`]. Every other
     /// chunk is [`Self::Filtered`], with the mask its index record stores.
-    fn for_chunk(
+    pub(crate) fn for_chunk(
         flags: ChunkedLayoutFlags,
         chunk_dims: &[u64],
         ds_dims: &[u64],
         chunk: &ChunkInfo,
     ) -> Self {
-        match ChunkDecoding::at_extent(flags, chunk_dims, ds_dims, &chunk.offsets) {
-            ChunkDecoding::Pipeline => Self::Filtered {
-                filter_mask: chunk.filter_mask,
-            },
-            ChunkDecoding::Verbatim => Self::Raw,
+        if flags.partial_edge_chunks_stored_raw()
+            && extends_past_extent(chunk_dims, ds_dims, &chunk.offsets)
+        {
+            return Self::Raw;
+        }
+        Self::Filtered {
+            filter_mask: chunk.filter_mask,
         }
     }
 }
@@ -287,49 +325,17 @@ impl ChunkInfo {
         }))
     }
 
-    /// Reads this chunk of a rank-1 dataset of length `extent` and returns the decoded bytes of
-    /// its elements below `extent`.
-    ///
-    /// The chunk is decoded as a reader at `extent` decodes it, so under
-    /// [`ChunkedLayoutFlags::partial_edge_chunks_stored_raw`] a chunk that extends past `extent`
-    /// is read as it is stored.
-    ///
-    /// # Errors
-    ///
-    /// Returns [`FormatError::Internal`] if the chunk's offsets or the chunk dimensions of `ctx`
-    /// are not of rank 1. Returns the errors of [`read_decoded_chunk`], and of
-    /// [`bounded_chunk_len`] for the elements below `extent`.
-    #[cfg(feature = "std")]
-    pub(crate) fn read_live_elements(
+    pub(crate) fn stored_range(&self) -> Result<AddressRange<StoredAddress>, FormatError> {
+        AddressRange::new(self.address, self.chunk_size.get())
+    }
+
+    pub(crate) fn non_empty_stored_range(
         &self,
-        source: &(impl StoredRead + ?Sized),
-        scratch: &mut FilterScratch,
-        flags: ChunkedLayoutFlags,
-        pipeline: Option<&FilterPipeline>,
-        ctx: ChunkContext<'_>,
-        extent: u64,
-    ) -> Result<Vec<u8>, FormatError> {
-        let (&[offset], &[chunk_len]) = (self.offsets.as_slice(), ctx.chunk_dims) else {
-            return Err(FormatError::Internal(format!(
-                "a chunk's live elements are read at rank 1, not for {} chunk dimensions and {} \
-                 offsets",
-                ctx.chunk_dims.len(),
-                self.offsets.len()
-            )));
-        };
-        let mut logical = read_decoded_chunk(
-            source,
-            scratch,
-            flags,
-            ctx.chunk_dims,
-            &[extent],
-            pipeline,
-            ctx,
-            self,
-        )?;
-        let live = extent.saturating_sub(offset).min(chunk_len);
-        logical.truncate(bounded_chunk_len(&[live], ctx.element_size.narrow()?)?);
-        Ok(logical)
+    ) -> Result<Option<AddressRange<StoredAddress>>, FormatError> {
+        if self.chunk_size.is_zero() {
+            return Ok(None);
+        }
+        self.stored_range().map(Some)
     }
 }
 
@@ -603,34 +609,110 @@ fn generate_implicit_chunks(
     Ok(chunks)
 }
 
-/// Returns the data rank and borrows the chunk and dataset dimensions.
-///
-/// Both dimension slices hold file-width extents. The chunk dimensions exclude the layout's
-/// trailing element-size dimension.
-///
-/// # Errors
-///
-/// Returns [`FormatError::ChunkedReadError`] if the layout has no dimensions or its rank
-/// differs from the dataspace rank.
-fn chunked_dims<'a>(
-    chunk_dimensions: &'a [u64],
-    dataspace: &'a Dataspace,
-) -> Result<(usize, &'a [u64], &'a [u64]), FormatError> {
-    let rank = chunk_dimensions
-        .len()
-        .checked_sub(1)
-        .ok_or_else(|| FormatError::ChunkedReadError("chunked layout has no dimensions".into()))?;
-    let chunk_dims = &chunk_dimensions[..rank];
-    let ds_dims = dataspace.dimensions();
-    if ds_dims.len() != rank {
-        return Err(FormatError::ChunkedReadError(format!(
-            "rank mismatch: dataspace has {} dims, layout has {} chunk dims (rank={})",
-            ds_dims.len(),
-            chunk_dimensions.len(),
-            rank
-        )));
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub(crate) struct ChunkDimensions<'a> {
+    spatial: &'a [u64],
+    element_size: u64,
+}
+
+impl<'a> ChunkDimensions<'a> {
+    pub(crate) fn parse(chunk_dimensions: &'a [u64]) -> Result<Self, FormatError> {
+        let Some((&element_size, spatial)) = chunk_dimensions.split_last() else {
+            return Err(FormatError::ChunkedReadError(
+                "chunked layout has no dimensions".into(),
+            ));
+        };
+        Ok(Self {
+            spatial,
+            element_size,
+        })
     }
-    Ok((rank, chunk_dims, ds_dims))
+
+    pub(crate) const fn ndims(self) -> usize {
+        self.spatial.len() + 1
+    }
+
+    pub(crate) const fn rank(self) -> usize {
+        self.spatial.len()
+    }
+
+    pub(crate) const fn spatial(self) -> &'a [u64] {
+        self.spatial
+    }
+
+    pub(crate) fn nonzero_element_size(self) -> Result<NonZeroU64, FormatError> {
+        NonZeroU64::new(self.element_size).ok_or_else(|| {
+            FormatError::ChunkedReadError("chunked layout has a zero element size".into())
+        })
+    }
+
+    pub(crate) fn match_dataspace(
+        self,
+        dataspace: &'a Dataspace,
+    ) -> Result<ChunkedExtent<'a>, FormatError> {
+        let ds_dims = dataspace.dimensions();
+        if ds_dims.len() != self.rank() {
+            return Err(FormatError::ChunkedReadError(format!(
+                "rank mismatch: dataspace has {} dims, layout has {} chunk dims (rank={})",
+                ds_dims.len(),
+                self.ndims(),
+                self.rank()
+            )));
+        }
+        Ok(ChunkedExtent {
+            chunk_dims: self.spatial,
+            dataset_dims: ds_dims,
+        })
+    }
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub(crate) struct ChunkedExtent<'a> {
+    chunk_dims: &'a [u64],
+    dataset_dims: &'a [u64],
+}
+
+impl<'a> ChunkedExtent<'a> {
+    pub(crate) const fn chunk_dims(self) -> &'a [u64] {
+        self.chunk_dims
+    }
+
+    pub(crate) const fn dataset_dims(self) -> &'a [u64] {
+        self.dataset_dims
+    }
+}
+
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct ChunkedLayout<'a> {
+    chunk_dimensions: &'a [u64],
+    index: ChunkIndexLayout,
+}
+
+impl<'a> ChunkedLayout<'a> {
+    pub(crate) fn parse(layout: &'a DataLayout, operation: &str) -> Result<Self, FormatError> {
+        let DataLayout::Chunked {
+            chunk_dimensions,
+            index,
+            ..
+        } = layout
+        else {
+            return Err(FormatError::ChunkedReadError(format!(
+                "{operation} called on a non-chunked layout"
+            )));
+        };
+        Ok(Self {
+            chunk_dimensions,
+            index: *index,
+        })
+    }
+
+    pub(crate) const fn chunk_dimensions(self) -> &'a [u64] {
+        self.chunk_dimensions
+    }
+
+    pub(crate) const fn index(self) -> ChunkIndexLayout {
+        self.index
+    }
 }
 
 const MAX_CHUNK_ALLOCATION_BYTES: u64 = u32::MAX as u64;
@@ -759,8 +841,8 @@ impl<'a> ChunkedPlan<'a> {
             return Ok(None);
         }
         let elem_size = spec.element_size_usize()?;
-        let (_, chunk_dims, ds_dims) = chunked_dims(chunk_dimensions, spec.dataspace())?;
-        bounded_chunk_len(chunk_dims, elem_size)?;
+        let extent = ChunkDimensions::parse(chunk_dimensions)?.match_dataspace(spec.dataspace())?;
+        bounded_chunk_len(extent.chunk_dims(), elem_size)?;
         let chunks = collect_chunks_for_layout_from_source(
             source,
             index,
@@ -769,11 +851,10 @@ impl<'a> ChunkedPlan<'a> {
             elem_size.get() as u64,
             widths,
         )?;
-        let chunk_dims_u64 = chunk_dims;
         Ok(Some(Self {
             flags,
-            ds_dims,
-            chunk_dims_u64,
+            ds_dims: extent.dataset_dims(),
+            chunk_dims_u64: extent.chunk_dims(),
             elem_size,
             chunks,
         }))
@@ -965,7 +1046,8 @@ impl<'spec, 'cache> ChunkRead<'spec, 'cache> {
         };
 
         let elem_size = spec.element_size_usize()?;
-        let (_, chunk_dims, _) = chunked_dims(chunk_dimensions, dataspace)?;
+        let extent = ChunkDimensions::parse(chunk_dimensions)?.match_dataspace(dataspace)?;
+        let chunk_dims = extent.chunk_dims();
         bounded_chunk_len(chunk_dims, elem_size)?;
 
         if region.is_empty() {
@@ -1443,7 +1525,8 @@ pub fn read_chunked_data_cached_from_source(
     }
 
     let elem_size = spec.element_size_usize()?;
-    let (_, chunk_dims, ds_dims) = chunked_dims(chunk_dimensions, dataspace)?;
+    let extent = ChunkDimensions::parse(chunk_dimensions)?.match_dataspace(dataspace)?;
+    let (chunk_dims, ds_dims) = (extent.chunk_dims(), extent.dataset_dims());
     bounded_chunk_len(chunk_dims, elem_size)?;
     let total_bytes = spec.byte_len()?;
     if total_bytes == 0 {
@@ -1549,77 +1632,114 @@ pub(crate) fn collect_chunks_for_layout_from_source(
     elem_size: u64,
     widths: FormatWidths,
 ) -> Result<Vec<ChunkInfo>, FormatError> {
-    let ndims = chunk_dimensions.len();
-    let rank = ndims
-        .checked_sub(1)
-        .ok_or_else(|| FormatError::ChunkedReadError("chunked layout has no dimensions".into()))?;
+    let dimensions = ChunkDimensions::parse(chunk_dimensions)?;
     // An undefined index address means no storage is allocated yet, so there is
     // no index to walk and no chunk to report.
     let Some(addr) = index.address() else {
         return Ok(Vec::new());
     };
-    let spatial_dims = &chunk_dimensions[..rank];
     match index {
         ChunkIndexLayout::BTreeV1 { .. } => {
-            collect_chunk_info_from_source(source, addr, ndims, widths.offsets)
+            collect_chunk_info_from_source(source, addr, dimensions.ndims(), widths.offsets)
         }
         ChunkIndexLayout::SingleChunk { filtered, .. } => {
-            let chunk_byte_size = chunk_grid::chunk_byte_size(spatial_dims, elem_size)?;
-            let (chunk_size, filter_mask) = match filtered {
-                Some(filtered) => (filtered.filtered_size, filtered.filter_mask),
-                None => (chunk_byte_size, 0),
-            };
-            Ok(vec![ChunkInfo {
-                chunk_size: StoredChunkSize::v4(chunk_size),
-                filter_mask,
-                offsets: vec![0u64; rank],
-                address: addr,
-            }])
+            collect_single_chunk(addr, filtered, dimensions, elem_size)
         }
-        ChunkIndexLayout::Implicit { .. } => Ok(generate_implicit_chunks(
+        ChunkIndexLayout::Implicit { .. } => generate_implicit_chunks(
             addr,
-            &index_grid(dataspace, spatial_dims, GridOrder::RowMajor)?,
+            &index_grid(dataspace, dimensions.spatial(), GridOrder::RowMajor)?,
             elem_size,
-        )?),
-        ChunkIndexLayout::FixedArray { .. } => {
-            let grid = index_grid(dataspace, spatial_dims, GridOrder::RowMajor)?;
-            let mut chunks = Vec::new();
-            fixed_array::read_chunks(
-                source,
-                widths,
-                addr,
-                grid.chunk_byte_size(elem_size)?,
-                |slot, record| {
-                    chunks.extend(ChunkInfo::in_extent(&grid, slot, record)?);
-                    Ok(())
-                },
-            )?;
-            Ok(chunks)
-        }
-        ChunkIndexLayout::ExtensibleArray { .. } => {
-            let grid = index_grid(dataspace, spatial_dims, GridOrder::UnlimitedFirst)?;
-            let mut chunks = Vec::new();
-            extensible_array::read_chunks(
-                source,
-                widths,
-                addr,
-                grid.chunk_byte_size(elem_size)?,
-                |slot, record| {
-                    chunks.extend(ChunkInfo::in_extent(&grid, slot, record)?);
-                    Ok(())
-                },
-            )?;
-            Ok(chunks)
-        }
+        ),
+        ChunkIndexLayout::FixedArray { .. } => collect_fixed_array_chunks(
+            source,
+            addr,
+            dimensions.spatial(),
+            dataspace,
+            elem_size,
+            widths,
+        ),
+        ChunkIndexLayout::ExtensibleArray { .. } => collect_extensible_array_chunks(
+            source,
+            addr,
+            dimensions.spatial(),
+            dataspace,
+            elem_size,
+            widths,
+        ),
         ChunkIndexLayout::BTreeV2 { .. } => collect_btree_v2_chunks(
             &BTreeV2Source::new(source),
             addr,
-            spatial_dims,
+            dimensions.spatial(),
             dataspace,
             elem_size,
             widths,
         ),
     }
+}
+
+fn collect_single_chunk(
+    address: StoredAddress,
+    filtered: Option<FilteredSingleChunk>,
+    dimensions: ChunkDimensions<'_>,
+    elem_size: u64,
+) -> Result<Vec<ChunkInfo>, FormatError> {
+    let chunk_byte_size = chunk_grid::chunk_byte_size(dimensions.spatial(), elem_size)?;
+    let (chunk_size, filter_mask) = match filtered {
+        Some(filtered) => (filtered.filtered_size, filtered.filter_mask),
+        None => (chunk_byte_size, 0),
+    };
+    Ok(vec![ChunkInfo {
+        chunk_size: StoredChunkSize::v4(chunk_size),
+        filter_mask,
+        offsets: vec![0u64; dimensions.rank()],
+        address,
+    }])
+}
+
+fn collect_fixed_array_chunks(
+    source: &(impl StoredRead + ?Sized),
+    address: StoredAddress,
+    spatial_dims: &[u64],
+    dataspace: &Dataspace,
+    elem_size: u64,
+    widths: FormatWidths,
+) -> Result<Vec<ChunkInfo>, FormatError> {
+    let grid = index_grid(dataspace, spatial_dims, GridOrder::RowMajor)?;
+    let mut chunks = Vec::new();
+    fixed_array::read_chunks(
+        source,
+        widths,
+        address,
+        grid.chunk_byte_size(elem_size)?,
+        |slot, record| {
+            chunks.extend(ChunkInfo::in_extent(&grid, slot, record)?);
+            Ok(())
+        },
+    )?;
+    Ok(chunks)
+}
+
+fn collect_extensible_array_chunks(
+    source: &(impl StoredRead + ?Sized),
+    address: StoredAddress,
+    spatial_dims: &[u64],
+    dataspace: &Dataspace,
+    elem_size: u64,
+    widths: FormatWidths,
+) -> Result<Vec<ChunkInfo>, FormatError> {
+    let grid = index_grid(dataspace, spatial_dims, GridOrder::UnlimitedFirst)?;
+    let mut chunks = Vec::new();
+    extensible_array::read_chunks(
+        source,
+        widths,
+        address,
+        grid.chunk_byte_size(elem_size)?,
+        |slot, record| {
+            chunks.extend(ChunkInfo::in_extent(&grid, slot, record)?);
+            Ok(())
+        },
+    )?;
+    Ok(chunks)
 }
 
 /// Decodes every allocated chunk record in a version 2 B-tree.
@@ -1709,40 +1829,20 @@ fn collect_btree_v2_chunks(
 ///
 /// Returns [`FormatError::ChunkedReadError`] if `layout` is not chunked, its chunk dimensions are
 /// empty, or its element size is zero, and errors from [`collect_chunks_for_layout_from_source`].
-#[cfg(feature = "std")]
 pub(crate) fn enumerate_chunks_from_source(
     source: &(impl StoredRead + ?Sized),
     layout: &DataLayout,
     dataspace: &Dataspace,
     widths: FormatWidths,
 ) -> Result<Vec<ChunkInfo>, FormatError> {
-    let DataLayout::Chunked {
-        chunk_dimensions,
-        index,
-        ..
-    } = layout
-    else {
-        return Err(FormatError::ChunkedReadError(
-            "enumerate_chunks_from_source called on a non-chunked layout".into(),
-        ));
-    };
-    // `chunk_dimensions` is rank + 1 entries; the last is the element size.
-    let rank = chunk_dimensions
-        .len()
-        .checked_sub(1)
-        .ok_or_else(|| FormatError::ChunkedReadError("chunked layout has no dimensions".into()))?;
-    let elem_size = chunk_dimensions[rank];
-    if elem_size == 0 {
-        return Err(FormatError::ChunkedReadError(
-            "chunked layout has a zero element size".into(),
-        ));
-    }
+    let chunked = ChunkedLayout::parse(layout, "enumerate_chunks_from_source")?;
+    let elem_size = ChunkDimensions::parse(chunked.chunk_dimensions())?.nonzero_element_size()?;
     collect_chunks_for_layout_from_source(
         source,
-        *index,
-        chunk_dimensions,
+        chunked.index(),
+        chunked.chunk_dimensions(),
         dataspace,
-        elem_size,
+        elem_size.get(),
         widths,
     )
 }
@@ -1964,23 +2064,15 @@ pub(crate) fn plan_dense_grid(
 /// Returns [`FormatError::ChunkedReadError`] if `layout` is not chunked or its chunk dimensions
 /// are invalid, or [`FormatError::OffsetOverflow`] if a chunk's exclusive end exceeds
 /// [`u64::MAX`]. Propagates index walker errors.
-#[cfg(feature = "std")]
 pub(crate) fn collect_chunked_storage_spans(
     source: &(impl StoredRead + ?Sized),
     layout: &DataLayout,
     dataspace: &Dataspace,
     widths: FormatWidths,
 ) -> Result<ChunkedStorageSpans, FormatError> {
-    let DataLayout::Chunked {
-        chunk_dimensions,
-        index: chunk_index,
-        ..
-    } = layout
-    else {
-        return Err(FormatError::ChunkedReadError(
-            "collect_chunked_storage_spans called on a non-chunked layout".into(),
-        ));
-    };
+    let chunked = ChunkedLayout::parse(layout, "collect_chunked_storage_spans")?;
+    let chunk_index = chunked.index();
+    let chunk_dimensions = chunked.chunk_dimensions();
     // An undefined index address means no storage is allocated yet.
     if chunk_index.address().is_none() {
         return Ok(ChunkedStorageSpans {
@@ -1988,17 +2080,8 @@ pub(crate) fn collect_chunked_storage_spans(
             index: Vec::new(),
         });
     }
-    // `chunk_dimensions` is rank + 1 entries; the last is the element size.
-    let rank = chunk_dimensions
-        .len()
-        .checked_sub(1)
-        .ok_or_else(|| FormatError::ChunkedReadError("chunked layout has no dimensions".into()))?;
-    let elem_size = chunk_dimensions[rank];
-    if elem_size == 0 {
-        return Err(FormatError::ChunkedReadError(
-            "chunked layout has a zero element size".into(),
-        ));
-    }
+    let dimensions = ChunkDimensions::parse(chunk_dimensions)?;
+    let elem_size = dimensions.nonzero_element_size()?.get();
 
     let mut data: Vec<AddressRange<StoredAddress>> = Vec::new();
 
@@ -2006,42 +2089,34 @@ pub(crate) fn collect_chunked_storage_spans(
         address: Some(address),
     } = chunk_index
     {
-        let chunk_bytes = chunk_grid::chunk_byte_size(&chunk_dimensions[..rank], elem_size)?;
-        fixed_array::read_chunks(source, widths, *address, chunk_bytes, |_, record| {
+        let chunk_bytes = chunk_grid::chunk_byte_size(dimensions.spatial(), elem_size)?;
+        fixed_array::read_chunks(source, widths, address, chunk_bytes, |_, record| {
             if record.stored_size != 0 {
                 data.push(AddressRange::new(record.address, record.stored_size)?);
             }
             Ok(())
         })?;
-        let index =
-            collect_chunk_index_spans(source, *chunk_index, chunk_dimensions.len(), widths)?;
+        let index = collect_chunk_index_spans(source, chunk_index, dimensions.ndims(), widths)?;
         return Ok(ChunkedStorageSpans { data, index });
     }
 
-    // Chunk data blocks (the walkers omit unallocated chunks). Build checked extents before the
+    // Chunk data blocks (the walkers omit unallocated chunks). Build checked ranges before the
     // caller can admit any of them to returned-space state.
     for ci in collect_chunks_for_layout_from_source(
         source,
-        *chunk_index,
+        chunk_index,
         chunk_dimensions,
         dataspace,
         elem_size,
         widths,
     )? {
-        if ci.chunk_size.is_zero() {
-            continue;
+        if let Some(range) = ci.non_empty_stored_range()? {
+            data.push(range);
         }
-        let extent = Extent::new(ci.address, ByteLength::new(ci.chunk_size.get())).ok_or(
-            FormatError::OffsetOverflow {
-                offset: ci.address.get(),
-                length: ci.chunk_size.get(),
-            },
-        )?;
-        data.push(extent.range());
     }
 
     // The chunk index's own structure blocks.
-    let index = collect_chunk_index_spans(source, *chunk_index, chunk_dimensions.len(), widths)?;
+    let index = collect_chunk_index_spans(source, chunk_index, dimensions.ndims(), widths)?;
     Ok(ChunkedStorageSpans { data, index })
 }
 
@@ -2052,7 +2127,7 @@ pub(crate) fn collect_chunked_storage_spans(
 ///
 /// The split describes storage structure. A caller reclaiming these spans separately establishes
 /// the PAGE class appropriate to each index kind and its proven placement.
-#[cfg(feature = "std")]
+#[derive(Clone, Debug, Eq, PartialEq)]
 pub(crate) struct ChunkedStorageSpans {
     pub(crate) data: Vec<AddressRange<StoredAddress>>,
     pub(crate) index: Vec<AddressRange<StoredAddress>>,
@@ -2072,7 +2147,6 @@ pub(crate) struct ChunkedStorageSpans {
 /// # Errors
 ///
 /// Propagates errors from the selected index walker.
-#[cfg(feature = "std")]
 fn collect_chunk_index_spans(
     source: &(impl StoredRead + ?Sized),
     index: ChunkIndexLayout,
@@ -2110,23 +2184,18 @@ fn collect_chunk_index_spans(
 ///
 /// Returns [`FormatError::ChunkedReadError`] if `layout` is not chunked. Propagates errors from
 /// [`collect_chunk_index_spans`].
-#[cfg(feature = "std")]
 pub(crate) fn chunk_index_spans_from_source(
     source: &(impl StoredRead + ?Sized),
     layout: &DataLayout,
     widths: FormatWidths,
 ) -> Result<Vec<AddressRange<StoredAddress>>, FormatError> {
-    let DataLayout::Chunked {
-        chunk_dimensions,
-        index,
-        ..
-    } = layout
-    else {
-        return Err(FormatError::ChunkedReadError(
-            "chunk_index_spans_from_source called on a non-chunked layout".into(),
-        ));
-    };
-    collect_chunk_index_spans(source, *index, chunk_dimensions.len(), widths)
+    let chunked = ChunkedLayout::parse(layout, "chunk_index_spans_from_source")?;
+    collect_chunk_index_spans(
+        source,
+        chunked.index(),
+        chunked.chunk_dimensions().len(),
+        widths,
+    )
 }
 
 /// Reads a whole chunked dataset from a file buffer with index and decoded-chunk caching.
@@ -2186,7 +2255,8 @@ pub(crate) fn read_chunked_data_cached_framed(
     // Taken once as a proven-non-zero width; see the buffered reader above.
     let elem_width = spec.element_size()?;
     let elem_size = elem_width.narrow::<NonZeroUsize>()?;
-    let (_, chunk_dims, ds_dims) = chunked_dims(chunk_dimensions, dataspace)?;
+    let extent = ChunkDimensions::parse(chunk_dimensions)?.match_dataspace(dataspace)?;
+    let (chunk_dims, ds_dims) = (extent.chunk_dims(), extent.dataset_dims());
     bounded_chunk_len(chunk_dims, elem_size)?;
     let total_bytes = spec.byte_len()?;
     if total_bytes == 0 {
@@ -2229,10 +2299,7 @@ pub(crate) fn read_chunked_data_cached_framed(
         }
 
         // Cache miss: read the chunk's bytes from the file.
-        let raw_chunk = source.borrow_range(AddressRange::new(
-            chunk_info.address,
-            chunk_info.chunk_size.get(),
-        )?)?;
+        let raw_chunk = source.borrow_range(chunk_info.stored_range()?)?;
         let filtering =
             ChunkFiltering::for_chunk(flags, chunk_dims_u64, dataspace.dimensions(), chunk_info);
         // A chunk that skipped the pipeline scatters straight from the file
@@ -2264,7 +2331,7 @@ pub(crate) fn read_chunked_data_cached_framed(
 ///
 /// Returns [`FormatError::ChunkedReadError`] if `chunk_dimensions` is empty or the chunk geometry
 /// is invalid, and the errors of reading a malformed index.
-fn collect_chunks_for_layout(
+pub(crate) fn collect_chunks_for_layout(
     source: StoredBytes<'_>,
     index: ChunkIndexLayout,
     chunk_dimensions: &[u64],
@@ -2273,75 +2340,47 @@ fn collect_chunks_for_layout(
     widths: FormatWidths,
 ) -> Result<Vec<ChunkInfo>, FormatError> {
     let file_data = source.metadata_frame();
-    let ndims = chunk_dimensions.len();
-    let rank = ndims
-        .checked_sub(1)
-        .ok_or_else(|| FormatError::ChunkedReadError("chunked layout has no dimensions".into()))?;
+    let dimensions = ChunkDimensions::parse(chunk_dimensions)?;
     let Some(addr) = index.address() else {
         return Ok(Vec::new());
     };
-    let spatial_dims = &chunk_dimensions[..rank];
-    Ok(match index {
+    match index {
         ChunkIndexLayout::BTreeV1 { .. } => {
-            collect_chunk_info(file_data.bytes(), addr, ndims, widths.offsets)?
+            collect_chunk_info(file_data.bytes(), addr, dimensions.ndims(), widths.offsets)
         }
         ChunkIndexLayout::SingleChunk { filtered, .. } => {
-            let chunk_byte_size = chunk_grid::chunk_byte_size(spatial_dims, elem_size)?;
-            let (chunk_size, filter_mask) = match filtered {
-                Some(filtered) => (filtered.filtered_size, filtered.filter_mask),
-                None => (chunk_byte_size, 0),
-            };
-            vec![ChunkInfo {
-                chunk_size: StoredChunkSize::v4(chunk_size),
-                filter_mask,
-                offsets: vec![0u64; rank],
-                address: addr,
-            }]
+            collect_single_chunk(addr, filtered, dimensions, elem_size)
         }
         ChunkIndexLayout::Implicit { .. } => generate_implicit_chunks(
             addr,
-            &index_grid(dataspace, spatial_dims, GridOrder::RowMajor)?,
+            &index_grid(dataspace, dimensions.spatial(), GridOrder::RowMajor)?,
             elem_size,
-        )?,
-        ChunkIndexLayout::FixedArray { .. } => {
-            let grid = index_grid(dataspace, spatial_dims, GridOrder::RowMajor)?;
-            let mut chunks = Vec::new();
-            fixed_array::read_chunks(
-                &source,
-                widths,
-                addr,
-                grid.chunk_byte_size(elem_size)?,
-                |slot, record| {
-                    chunks.extend(ChunkInfo::in_extent(&grid, slot, record)?);
-                    Ok(())
-                },
-            )?;
-            chunks
-        }
-        ChunkIndexLayout::ExtensibleArray { .. } => {
-            let grid = index_grid(dataspace, spatial_dims, GridOrder::UnlimitedFirst)?;
-            let mut chunks = Vec::new();
-            extensible_array::read_chunks(
-                &source,
-                widths,
-                addr,
-                grid.chunk_byte_size(elem_size)?,
-                |slot, record| {
-                    chunks.extend(ChunkInfo::in_extent(&grid, slot, record)?);
-                    Ok(())
-                },
-            )?;
-            chunks
-        }
-        ChunkIndexLayout::BTreeV2 { .. } => collect_btree_v2_chunks(
-            &BTreeV2Source::resident(source),
+        ),
+        ChunkIndexLayout::FixedArray { .. } => collect_fixed_array_chunks(
+            &source,
             addr,
-            spatial_dims,
+            dimensions.spatial(),
             dataspace,
             elem_size,
             widths,
-        )?,
-    })
+        ),
+        ChunkIndexLayout::ExtensibleArray { .. } => collect_extensible_array_chunks(
+            &source,
+            addr,
+            dimensions.spatial(),
+            dataspace,
+            elem_size,
+            widths,
+        ),
+        ChunkIndexLayout::BTreeV2 { .. } => collect_btree_v2_chunks(
+            &BTreeV2Source::resident(source),
+            addr,
+            dimensions.spatial(),
+            dataspace,
+            elem_size,
+            widths,
+        ),
+    }
 }
 
 fn materialized_dims(dims: &[u64]) -> Result<Vec<usize>, FormatError> {

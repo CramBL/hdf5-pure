@@ -738,12 +738,13 @@ impl WriteEngine {
         let (mut tail_raw, old_tail_allocation) = if has_partial {
             let partial = &grid_order[n_full];
             let allocation = ChunkAllocation::capture(base, partial)?;
-            let live = partial.read_live_elements(
+            let live = chunked_read::read_live_chunk_elements(
                 &indexes,
                 &mut scratch,
                 *flags,
                 pipeline.as_ref(),
                 ctx,
+                partial,
                 current_dim0,
             )?;
             (live, Some(allocation))

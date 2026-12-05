@@ -10,6 +10,7 @@ use hdf5_pure_space::__private::AllocationClass;
 use crate::address::BaseAddress;
 use crate::address::StoredAddress;
 use crate::address::StoredAddressExt;
+use crate::chunked_read;
 use crate::chunked_read::ChunkDecoding;
 use crate::chunked_read::ChunkInfo;
 use crate::chunked_read::StoredChunkSize;
@@ -179,12 +180,13 @@ impl SingleIndex {
         let context = ChunkContext::from_datatype(spatial, datatype)?;
         let mut scratch = FilterScratch::new();
         let mut logical = match self.record.filter(|_| current_dim > 0) {
-            Some(record) => self.chunk(record).read_live_elements(
+            Some(record) => chunked_read::read_live_chunk_elements(
                 &PhysicalSource::from_acquisition(file, file.addresses()).stored(),
                 &mut scratch,
                 flags,
                 pipeline,
                 context,
+                &self.chunk(record),
                 current_dim,
             )?,
             None => Vec::new(),

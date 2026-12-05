@@ -1042,7 +1042,7 @@ impl Located {
     ///
     /// Returns [`Error::AppendUnsupported`] if the index has no record for the chunk. Propagates
     /// errors from reading the record, capturing its allocation, or
-    /// [`ChunkInfo::read_live_elements`].
+    /// [`chunked_read::read_live_chunk_elements`].
     fn read_live_tail<F: Store>(
         &self,
         file: &F,
@@ -1057,12 +1057,13 @@ impl Located {
             ))?;
         let chunk = self.chunk_info(rec);
         let allocation = ChunkAllocation::capture(file.addresses(), &chunk)?;
-        let live = chunk.read_live_elements(
+        let live = chunked_read::read_live_chunk_elements(
             &PhysicalSource::from_acquisition(file, file.addresses()).stored(),
             scratch,
             self.flags,
             pipeline,
             ctx,
+            &chunk,
             self.current_dim,
         )?;
         Ok((
