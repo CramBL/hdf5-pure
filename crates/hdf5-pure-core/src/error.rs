@@ -86,6 +86,9 @@ pub enum FormatError {
         /// The conflicting attribute's length width in bytes.
         actual_length_size: u8,
     },
+    /// A version 1 chunk B-tree node stores a child's left key greater than or equal to its right
+    /// key.
+    BTreeV1ChunkKeyOrder,
     /// The number of supplied node addresses differs from the version 2 B-tree plan.
     BTreeV2NodeCount {
         /// The number of nodes in the plan.
@@ -2658,6 +2661,9 @@ impl fmt::Display for FormatError {
             Self::InvalidFixedArrayVersion(v) => {
                 write!(f, "invalid fixed array version: {v}")
             }
+            Self::BTreeV1ChunkKeyOrder => {
+                write!(f, "version 1 chunk B-tree keys are not in ascending order")
+            }
             Self::BTreeV2NodeCount { expected, actual } => {
                 write!(
                     f,
@@ -3515,6 +3521,7 @@ impl Error for FormatError {
             | Self::AttributeMessageTooLarge { .. }
             | Self::AttributeVersionTooOld { .. }
             | Self::AttributeWidthsMismatch { .. }
+            | Self::BTreeV1ChunkKeyOrder
             | Self::BTreeV2NodeCount { .. }
             | Self::BTreeV2NodeOverlap { .. }
             | Self::ChecksumMismatch { .. }

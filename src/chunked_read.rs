@@ -14,6 +14,7 @@ use std::borrow::Cow;
 
 use alloc::sync::Arc;
 
+use core::cmp::Ordering;
 use core::mem::MaybeUninit;
 use core::num::{NonZeroU64, NonZeroUsize};
 
@@ -30,6 +31,7 @@ use hdf5_pure_core::PhysicalAddress;
 #[cfg(test)]
 use hdf5_pure_format::__private::ExtensibleArrayCreationParameters;
 
+use hdf5_pure_format::__private::BTreeV1ChunkKey;
 use hdf5_pure_format::__private::BTreeV1ChunkNode;
 use hdf5_pure_format::__private::BTreeV1ChunkNodeBytes;
 use hdf5_pure_format::__private::BTreeV2ChunkRecordContext;
@@ -52,6 +54,7 @@ use crate::chunk_grid::ChunkGrid;
 use crate::chunk_grid::ChunkGridSlot;
 use crate::chunk_grid::GridOrder;
 use crate::chunk_span::ChunkSpanReader;
+use crate::chunk_window::ChunkWindow;
 use crate::convert::Narrow;
 #[cfg(any(feature = "std", test))]
 use crate::data_layout::DataLayout;
@@ -246,6 +249,7 @@ impl ChunkInfo {
     /// # Errors
     ///
     /// Returns errors from [`BTreeV1ChunkNode::entries`].
+    #[cfg(any(doc, test))]
     fn append_leaf_chunks(
         chunks: &mut Vec<Self>,
         node: BTreeV1ChunkNode<'_>,
@@ -259,6 +263,32 @@ impl ChunkInfo {
                 offsets: key.offsets().collect(),
                 address,
             });
+        }
+        Ok(())
+    }
+
+    fn append_validated_v1_leaf_chunks(
+        chunks: &mut Vec<Self>,
+        node: BTreeV1ChunkNode<'_>,
+        chunk_dims: &[u64],
+        ds_dims: &[u64],
+        window: Option<&ChunkWindow>,
+    ) -> Result<(), FormatError> {
+        if window.is_none() {
+            chunks.reserve(usize::from(node.entries_used()));
+        }
+        for entry in node.entries() {
+            let (key, address) = entry?;
+            let chunk_size = StoredChunkSize::btree_v1(key.chunk_size);
+            let in_extent = validate_v1_leaf_entry(key.offsets(), chunk_size, chunk_dims, ds_dims)?;
+            if in_extent && window.is_none_or(|window| window.contains_chunk(key.offsets())) {
+                chunks.push(Self {
+                    chunk_size,
+                    filter_mask: key.filter_mask,
+                    offsets: key.offsets().collect(),
+                    address,
+                });
+            }
         }
         Ok(())
     }
@@ -385,9 +415,12 @@ impl StoredChunkSize {
 /// # Errors
 ///
 /// Returns [`FormatError::InvalidBTreeSignature`] for a repeated or undefined node address or
-/// an incorrect child level, [`FormatError::ResourceLimit`] if the traversal exceeds its work
-/// limit, and [`FormatError::AddressTooLarge`] if a node address exceeds the offset width.
-/// Returns errors from [`BTreeV1ChunkNode::parse_at`] and entry decoding.
+/// an incorrect child level, [`FormatError::BTreeV1ChunkKeyOrder`] if an internal node stores
+/// a child's left key greater than or equal to its right key, [`FormatError::ResourceLimit`]
+/// if the traversal exceeds its work limit, and [`FormatError::AddressTooLarge`] if a node
+/// address exceeds the offset width. Returns errors from [`BTreeV1ChunkNode::parse_at`] and
+/// entry decoding.
+#[cfg(any(doc, test))]
 pub fn collect_chunk_info(
     file_data: &[u8],
     btree_address: StoredAddress,
@@ -417,7 +450,8 @@ pub fn collect_chunk_info(
 /// # Errors
 ///
 /// Returns [`FormatError::OffsetOverflow`] if a node's exclusive end exceeds [`u64::MAX`].
-/// Returns admission, node-reading, and parsing errors as in [`collect_chunk_info_from_source`].
+/// Returns admission, key-order, node-reading, and parsing errors as in
+/// [`collect_chunk_info_from_source`].
 pub(crate) fn collect_chunk_btree_node_spans<S: StoredRead + ?Sized>(
     source: &S,
     btree_address: StoredAddress,
@@ -437,6 +471,7 @@ pub(crate) fn collect_chunk_btree_node_spans<S: StoredRead + ?Sized>(
             )?);
             Ok(())
         },
+        |_, _| true,
         offset_width,
         btree_address,
     )
@@ -450,8 +485,9 @@ pub(crate) fn collect_chunk_btree_node_spans<S: StoredRead + ?Sized>(
 ///
 /// # Errors
 ///
-/// Returns the admission errors of [`collect_chunk_info`], and errors from source reads,
-/// node parsing, or entry decoding.
+/// Returns the admission and key-order errors of [`collect_chunk_info`], and errors from source
+/// reads, node parsing, or entry decoding.
+#[cfg(any(doc, test))]
 pub fn collect_chunk_info_from_source<S: StoredRead + ?Sized>(
     source: &S,
     btree_address: StoredAddress,
@@ -469,6 +505,106 @@ pub fn collect_chunk_info_from_source<S: StoredRead + ?Sized>(
     )
 }
 
+fn collect_btree_v1_chunks_from_source(
+    source: &(impl StoredRead + ?Sized),
+    btree_address: StoredAddress,
+    chunk_dimensions: &[u64],
+    dataspace: &Dataspace,
+    offset_width: OffsetWidth,
+    window: Option<&ChunkWindow>,
+) -> Result<Vec<ChunkInfo>, FormatError> {
+    let ndims = chunk_dimensions.len();
+    let metadata = StoredMetadata(source);
+    collect_btree_v1_chunks(
+        |address| {
+            BTreeV1ChunkNodeBytes::read_from_source(&metadata, address.get(), offset_width, ndims)
+                .map(ChunkNodeBytes::Source)
+        },
+        btree_address,
+        chunk_dimensions,
+        dataspace,
+        offset_width,
+        window,
+    )
+}
+
+fn collect_btree_v1_chunks<'a>(
+    read: impl FnMut(StoredAddress) -> Result<ChunkNodeBytes<'a>, FormatError>,
+    btree_address: StoredAddress,
+    chunk_dimensions: &[u64],
+    dataspace: &Dataspace,
+    offset_width: OffsetWidth,
+    window: Option<&ChunkWindow>,
+) -> Result<Vec<ChunkInfo>, FormatError> {
+    let (_, chunk_dims, ds_dims) = chunked_dims(chunk_dimensions, dataspace)?;
+    if chunk_dims.contains(&0) {
+        return Err(FormatError::InvalidChunkGeometry(
+            "chunk dimension must be nonzero",
+        ));
+    }
+    collect_chunk_tree(
+        read,
+        |_, node, chunks| {
+            if let CheckedChunkNode::Leaf(node) = node {
+                ChunkInfo::append_validated_v1_leaf_chunks(
+                    chunks, *node, chunk_dims, ds_dims, window,
+                )?;
+            }
+            Ok(())
+        },
+        |left, right| {
+            window.is_none_or(|window| window.intersects_key_range(left.offsets(), right.offsets()))
+        },
+        offset_width,
+        btree_address,
+    )
+}
+
+/// Validates a version 1 B-tree leaf entry and returns `true` if its origin lies within `ds_dims`.
+///
+/// # Errors
+///
+/// Returns [`FormatError::InvalidChunkGeometry`] if `chunk_size` is zero, `offsets` has fewer
+/// coordinates than `chunk_dims`, any chunk dimension is zero, an offset is not a multiple of
+/// its chunk dimension, or any trailing coordinate is nonzero.
+fn validate_v1_leaf_entry(
+    offsets: impl IntoIterator<Item = u64>,
+    chunk_size: StoredChunkSize,
+    chunk_dims: &[u64],
+    ds_dims: &[u64],
+) -> Result<bool, FormatError> {
+    if chunk_size.is_zero() {
+        return Err(FormatError::InvalidChunkGeometry(
+            "chunk stored size must be nonzero",
+        ));
+    }
+    let mut offsets = offsets.into_iter();
+    let mut in_extent = true;
+    for (&chunk_dim, &extent) in chunk_dims.iter().zip(ds_dims) {
+        let Some(offset) = offsets.next() else {
+            return Err(FormatError::InvalidChunkGeometry(
+                "chunk key has fewer offsets than the dataset rank",
+            ));
+        };
+        let chunk_dim = NonZeroU64::new(chunk_dim).ok_or(FormatError::InvalidChunkGeometry(
+            "chunk dimension must be nonzero",
+        ))?;
+        if !offset.is_multiple_of(chunk_dim.get()) {
+            return Err(FormatError::InvalidChunkGeometry(
+                "chunk offset is not a multiple of the chunk dimension",
+            ));
+        }
+        in_extent &= offset < extent;
+    }
+    if offsets.any(|trailing| trailing != 0) {
+        return Err(FormatError::InvalidChunkGeometry(
+            "chunk key trailing element offset must be zero",
+        ));
+    }
+    Ok(in_extent)
+}
+
+#[cfg(any(doc, test))]
 fn collect_chunk_records<'a>(
     read: impl FnMut(StoredAddress) -> Result<ChunkNodeBytes<'a>, FormatError>,
     width: OffsetWidth,
@@ -482,18 +618,22 @@ fn collect_chunk_records<'a>(
             }
             Ok(())
         },
+        |_, _| true,
         width,
         root,
     )
 }
 
-/// Collects results from one complete, admitted traversal.
+/// Collects results from one admitted traversal.
 ///
-/// Calls `consume` for every decoded node before queuing its children.
+/// Calls `consume` for every decoded node before queuing internal children that `include_child`
+/// selects.
 ///
 /// # Errors
 ///
-/// Returns admission, node-reading, level-checking, or consumer errors.
+/// Returns [`FormatError::BTreeV1ChunkKeyOrder`] if an internal node stores a child's left key
+/// greater than or equal to its right key, and admission, node-reading, level-checking, or
+/// consumer errors.
 fn collect_chunk_tree<'a, T>(
     mut read: impl FnMut(StoredAddress) -> Result<ChunkNodeBytes<'a>, FormatError>,
     mut consume: impl FnMut(
@@ -501,6 +641,7 @@ fn collect_chunk_tree<'a, T>(
         &CheckedChunkNode<'_>,
         &mut Vec<T>,
     ) -> Result<(), FormatError>,
+    mut include_child: impl FnMut(BTreeV1ChunkKey<'_>, BTreeV1ChunkKey<'_>) -> bool,
     width: OffsetWidth,
     root: StoredAddress,
 ) -> Result<Vec<T>, FormatError> {
@@ -512,7 +653,16 @@ fn collect_chunk_tree<'a, T>(
         let node = CheckedChunkNode::parse(bytes.node(), admitted)?;
         consume(address, &node, &mut result)?;
         if let CheckedChunkNode::Internal { level, node } = node {
-            visits.push_children(level, node.children())?;
+            let children = node.child_ranges().filter_map(|range| match range {
+                Ok((left, child, right)) => {
+                    if left.offsets().cmp(right.offsets()) != Ordering::Less {
+                        return Some(Err(FormatError::BTreeV1ChunkKeyOrder));
+                    }
+                    include_child(left, right).then_some(Ok(child))
+                }
+                Err(error) => Some(Err(error)),
+            });
+            visits.push_children(level, children)?;
         }
     }
     Ok(result)
@@ -850,8 +1000,12 @@ pub(crate) fn read_chunked_rows_from_source(
 /// Reads intersecting chunks into the region's packed row-major result.
 ///
 /// Uses [`ParsedChunkIndex::select`] to plan intersections at file width before conversion to
-/// buffer indices. Parsed indexes and decoded chunks are retained according to the cache
-/// configuration.
+/// buffer indices. Decoded chunks are retained according to the cache configuration. When the
+/// index cache is disabled and the dataset uses a version 1 B-tree chunk index, traverses only
+/// the subtrees whose key ranges intersect the region's [`ChunkWindow`] and validates every
+/// entry in each visited leaf. Otherwise loads and retains the full parsed index according to
+/// the cache configuration.
+///
 /// Consults fill only for a nonempty selection whose complete coverage is unproven. For proven
 /// coverage, initializes output from complete decoded chunks and returns it after every selected
 /// contribution has been placed.
@@ -860,11 +1014,14 @@ pub(crate) fn read_chunked_rows_from_source(
 ///
 /// Returns [`FormatError::ChunkedReadError`] if the storage is not chunked or the chunk rank
 /// differs from the dataspace rank, and [`FormatError::InvalidChunkGeometry`] if a decoded chunk
-/// exceeds the allocation limit. Returns [`FormatError::ValueTooLargeForPlatform`] if a buffer
-/// index exceeds [`usize::MAX`], and [`FormatError::OffsetOverflow`] if byte arithmetic overflows.
-/// Returns [`FormatError::DataSizeMismatch`] if a present chunk decodes to a byte length other
-/// than its full logical size, [`FormatError::UnreadableFillValue`] if fill is required and
-/// unreadable, and errors from reading the chunk index, filters, or payloads.
+/// exceeds the allocation limit or a visited version 1 leaf entry is malformed. Returns
+/// [`FormatError::BTreeV1ChunkKeyOrder`] if a version 1 B-tree traversal encounters an internal
+/// node with a child whose left key is greater than or equal to its right key. Returns
+/// [`FormatError::ValueTooLargeForPlatform`] if a buffer index exceeds [`usize::MAX`], and
+/// [`FormatError::OffsetOverflow`] if byte arithmetic overflows. Returns
+/// [`FormatError::DataSizeMismatch`] if a present chunk decodes to a byte length other than its
+/// full logical size, [`FormatError::UnreadableFillValue`] if fill is required and unreadable,
+/// and errors from reading the chunk index, filters, or payloads.
 pub(crate) fn read_chunked_region_from_source(
     source: &(impl StoredRead + ?Sized),
     region: &ReadRegion<'_>,
@@ -872,7 +1029,65 @@ pub(crate) fn read_chunked_region_from_source(
     cache: &ChunkCache,
     pass: CachePass,
 ) -> Result<Vec<u8>, FormatError> {
-    ChunkRead::new(region.spec(), widths, cache, pass).read_region(source, region)
+    let spec = region.spec();
+    let (flags, chunk_dimensions, chunk_dims, index, elem_size) =
+        match prepare_chunked_region(spec, region)? {
+            PreparedChunkedRegion::Ready(bytes) => return Ok(bytes),
+            PreparedChunkedRegion::Chunked {
+                flags,
+                chunk_dimensions,
+                chunk_dims,
+                index,
+                elem_size,
+            } => (flags, chunk_dimensions, chunk_dims, index, elem_size),
+        };
+
+    let dataspace = spec.dataspace();
+    if !cache.index_cache_enabled()
+        && let ChunkIndexLayout::BTreeV1 {
+            address: Some(btree_address),
+        } = index
+    {
+        let window = ChunkWindow::from_region(region, chunk_dims)?;
+        let chunks = collect_btree_v1_chunks_from_source(
+            source,
+            btree_address,
+            chunk_dimensions,
+            dataspace,
+            widths.offsets,
+            Some(&window),
+        )?;
+        let parsed_index = ParsedChunkIndex::new(chunks, chunk_dims, dataspace.dimensions())?;
+        return read_selected_region(
+            source,
+            &parsed_index,
+            region,
+            flags,
+            chunk_dims,
+            cache,
+            pass,
+        );
+    }
+
+    let parsed_index = load_parsed_index(
+        source,
+        cache,
+        index,
+        chunk_dimensions,
+        chunk_dims,
+        dataspace,
+        elem_size,
+        widths,
+    )?;
+    read_selected_region(
+        source,
+        &parsed_index,
+        region,
+        flags,
+        chunk_dims,
+        cache,
+        pass,
+    )
 }
 
 /// A chunked dataset reader with one parsed index shared across its row windows.
@@ -952,89 +1167,161 @@ impl<'spec, 'cache> ChunkRead<'spec, 'cache> {
         let widths = *widths;
         let cache = *cache;
         let pass = *pass;
-        let (dataspace, pipeline, fill) = (spec.dataspace(), spec.pipeline(), spec.fill());
-        let RawReadStorage::Chunked {
-            flags,
-            chunk_dimensions,
-            index,
-        } = spec.storage()
-        else {
-            return Err(FormatError::ChunkedReadError(
-                "expected chunked layout".into(),
-            ));
-        };
-
-        let elem_size = spec.element_size_usize()?;
-        let (_, chunk_dims, _) = chunked_dims(chunk_dimensions, dataspace)?;
-        bounded_chunk_len(chunk_dims, elem_size)?;
-
-        if region.is_empty() {
-            return Ok(Vec::new());
-        }
-        if index.address().is_none() {
-            return fill.buffer(region.byte_len());
-        }
-        let chunk_dims_u64 = chunk_dims;
+        let (flags, chunk_dimensions, chunk_dims, index, elem_size) =
+            match prepare_chunked_region(spec, region)? {
+                PreparedChunkedRegion::Ready(bytes) => return Ok(bytes),
+                PreparedChunkedRegion::Chunked {
+                    flags,
+                    chunk_dimensions,
+                    chunk_dims,
+                    index,
+                    elem_size,
+                } => (flags, chunk_dimensions, chunk_dims, index, elem_size),
+            };
+        let dataspace = spec.dataspace();
         let parsed_index = match parsed_index {
             Some(parsed) => parsed,
-            None => parsed_index.insert(cache.parsed_index_or_load(|| {
-                ParsedChunkIndex::new(
-                    collect_chunks_for_layout_from_source(
-                        source,
-                        index,
-                        chunk_dimensions,
-                        dataspace,
-                        elem_size.get() as u64,
-                        widths,
-                    )?,
-                    chunk_dims_u64,
-                    dataspace.dimensions(),
-                )
-            })?),
+            None => parsed_index.insert(load_parsed_index(
+                source,
+                cache,
+                index,
+                chunk_dimensions,
+                chunk_dims,
+                dataspace,
+                elem_size,
+                widths,
+            )?),
         };
-        let selection = parsed_index.select(region)?;
-        let mut assembly = SelectedAssembly::new(selection)?;
+        read_selected_region(source, parsed_index, region, flags, chunk_dims, cache, pass)
+    }
+}
 
-        let ctx = spec.chunk_context(chunk_dims_u64)?;
+enum PreparedChunkedRegion<'a> {
+    Ready(Vec<u8>),
+    Chunked {
+        flags: ChunkedLayoutFlags,
+        chunk_dimensions: &'a [u64],
+        chunk_dims: &'a [u64],
+        index: ChunkIndexLayout,
+        elem_size: NonZeroUsize,
+    },
+}
 
-        // Coalesce over selected chunks to bound spans by the region's payloads.
-        let mut spans = plan_chunk_spans(
-            cache,
-            assembly.selection.chunks().map(|selected| selected.chunk),
-        );
+fn prepare_chunked_region<'a>(
+    spec: RawReadSpec<'a>,
+    region: &ReadRegion<'_>,
+) -> Result<PreparedChunkedRegion<'a>, FormatError> {
+    let (dataspace, fill) = (spec.dataspace(), spec.fill());
+    let RawReadStorage::Chunked {
+        flags,
+        chunk_dimensions,
+        index,
+    } = spec.storage()
+    else {
+        return Err(FormatError::ChunkedReadError(
+            "expected chunked layout".into(),
+        ));
+    };
 
-        // One decoder for the whole window. See `FilterScratch`.
-        let mut scratch = FilterScratch::new();
+    let elem_size = spec.element_size_usize()?;
+    let (_, chunk_dims, _) = chunked_dims(chunk_dimensions, dataspace)?;
+    bounded_chunk_len(chunk_dims, elem_size)?;
 
-        let count = assembly.selection.chunks().len();
-        for position in 0..count {
-            let IndexedChunk { info: chunk, coord } = assembly
-                .selection
-                .chunk(position)
-                .ok_or_else(|| FormatError::Internal("selected chunk is absent".into()))?;
-            let hit = cache.with_decompressed(pass, coord, |bytes| assembly.place(bytes));
-            if let Some(copied) = hit {
-                copied?;
-                continue;
-            }
+    if region.is_empty() {
+        return Ok(PreparedChunkedRegion::Ready(Vec::new()));
+    }
+    if index.address().is_none() {
+        return Ok(PreparedChunkedRegion::Ready(
+            fill.buffer(region.byte_len())?,
+        ));
+    }
+    Ok(PreparedChunkedRegion::Chunked {
+        flags,
+        chunk_dimensions,
+        chunk_dims,
+        index,
+        elem_size,
+    })
+}
 
-            let len = chunk.chunk_size.to_usize()?;
-            let stored = match spans.as_mut() {
-                Some(sp) => Cow::Borrowed(sp.chunk_bytes(source, chunk.address, len)?),
-                None => Cow::Owned(source.read_exact_at(chunk.address, len)?),
-            };
-            let filtering =
-                ChunkFiltering::for_chunk(flags, chunk_dims_u64, dataspace.dimensions(), chunk);
-            let dec = decode_chunk(&mut scratch, stored, pipeline, ctx, filtering)?;
-            assembly.place(&dec)?;
-            match dec {
-                Cow::Owned(bytes) => cache.put_decompressed(pass, coord, bytes), // move
-                Cow::Borrowed(bytes) => cache.put_decompressed_slice(pass, coord, bytes),
-            }
+fn load_parsed_index(
+    source: &(impl StoredRead + ?Sized),
+    cache: &ChunkCache,
+    index: ChunkIndexLayout,
+    chunk_dimensions: &[u64],
+    chunk_dims: &[u64],
+    dataspace: &Dataspace,
+    elem_size: NonZeroUsize,
+    widths: FormatWidths,
+) -> Result<Arc<ParsedChunkIndex>, FormatError> {
+    cache.parsed_index_or_load(|| {
+        ParsedChunkIndex::new(
+            collect_chunks_for_layout_from_source(
+                source,
+                index,
+                chunk_dimensions,
+                dataspace,
+                elem_size.get() as u64,
+                widths,
+            )?,
+            chunk_dims,
+            dataspace.dimensions(),
+        )
+    })
+}
+
+fn read_selected_region(
+    source: &(impl StoredRead + ?Sized),
+    parsed_index: &ParsedChunkIndex,
+    region: &ReadRegion<'_>,
+    flags: ChunkedLayoutFlags,
+    chunk_dims: &[u64],
+    cache: &ChunkCache,
+    pass: CachePass,
+) -> Result<Vec<u8>, FormatError> {
+    let spec = region.spec();
+    let (dataspace, pipeline) = (spec.dataspace(), spec.pipeline());
+    let selection = parsed_index.select(region)?;
+    let mut assembly = SelectedAssembly::new(selection)?;
+
+    let ctx = spec.chunk_context(chunk_dims)?;
+
+    // Coalesce over selected chunks to bound spans by the region's payloads.
+    let mut spans = plan_chunk_spans(
+        cache,
+        assembly.selection.chunks().map(|selected| selected.chunk),
+    );
+
+    // One decoder for the whole window. See `FilterScratch`.
+    let mut scratch = FilterScratch::new();
+
+    let count = assembly.selection.chunks().len();
+    for position in 0..count {
+        let IndexedChunk { info: chunk, coord } = assembly
+            .selection
+            .chunk(position)
+            .ok_or_else(|| FormatError::Internal("selected chunk is absent".into()))?;
+        let hit = cache.with_decompressed(pass, coord, |bytes| assembly.place(bytes));
+        if let Some(copied) = hit {
+            copied?;
+            continue;
         }
 
-        assembly.finish()
+        let len = chunk.chunk_size.to_usize()?;
+        let stored = match spans.as_mut() {
+            Some(sp) => Cow::Borrowed(sp.chunk_bytes(source, chunk.address, len)?),
+            None => Cow::Owned(source.read_exact_at(chunk.address, len)?),
+        };
+        let filtering = ChunkFiltering::for_chunk(flags, chunk_dims, dataspace.dimensions(), chunk);
+        let dec = decode_chunk(&mut scratch, stored, pipeline, ctx, filtering)?;
+        assembly.place(&dec)?;
+        match dec {
+            Cow::Owned(bytes) => cache.put_decompressed(pass, coord, bytes), // move
+            Cow::Borrowed(bytes) => cache.put_decompressed_slice(pass, coord, bytes),
+        }
     }
+
+    assembly.finish()
 }
 
 /// Output for a chunk selection, completed in descriptor order.
@@ -1535,12 +1822,16 @@ fn index_grid(
 ///
 /// Reads the index through `source` in stored coordinates.
 /// Returns an empty vector for an index with no address, which is a dataset
-/// whose storage was never allocated.
+/// whose storage was never allocated. For a version 1 B-tree index, skips chunks whose origin
+/// lies outside `dataspace` and validates every visited leaf entry.
 ///
 /// # Errors
 ///
-/// Returns [`FormatError::ChunkedReadError`] for invalid chunk geometry and propagates what the
-/// index walkers report for malformed structures.
+/// Returns [`FormatError::ChunkedReadError`] for invalid layout rank,
+/// [`FormatError::InvalidChunkGeometry`] for a zero chunk dimension or malformed version 1
+/// leaf entry, [`FormatError::BTreeV1ChunkKeyOrder`] if a version 1 internal node stores a
+/// child's left key greater than or equal to its right key, and propagates what the index
+/// walkers report for malformed structures.
 pub(crate) fn collect_chunks_for_layout_from_source(
     source: &(impl StoredRead + ?Sized),
     index: ChunkIndexLayout,
@@ -1560,9 +1851,14 @@ pub(crate) fn collect_chunks_for_layout_from_source(
     };
     let spatial_dims = &chunk_dimensions[..rank];
     match index {
-        ChunkIndexLayout::BTreeV1 { .. } => {
-            collect_chunk_info_from_source(source, addr, ndims, widths.offsets)
-        }
+        ChunkIndexLayout::BTreeV1 { .. } => collect_btree_v1_chunks_from_source(
+            source,
+            addr,
+            chunk_dimensions,
+            dataspace,
+            widths.offsets,
+            None,
+        ),
         ChunkIndexLayout::SingleChunk { filtered, .. } => {
             let chunk_byte_size = chunk_grid::chunk_byte_size(spatial_dims, elem_size)?;
             let (chunk_size, filter_mask) = match filtered {
@@ -2282,9 +2578,22 @@ fn collect_chunks_for_layout(
     };
     let spatial_dims = &chunk_dimensions[..rank];
     Ok(match index {
-        ChunkIndexLayout::BTreeV1 { .. } => {
-            collect_chunk_info(file_data.bytes(), addr, ndims, widths.offsets)?
-        }
+        ChunkIndexLayout::BTreeV1 { .. } => collect_btree_v1_chunks(
+            |address| {
+                BTreeV1ChunkNode::parse_at(
+                    file_data.bytes(),
+                    address.get().to_usize()?,
+                    widths.offsets,
+                    ndims,
+                )
+                .map(ChunkNodeBytes::Borrowed)
+            },
+            addr,
+            chunk_dimensions,
+            dataspace,
+            widths.offsets,
+            None,
+        )?,
         ChunkIndexLayout::SingleChunk { filtered, .. } => {
             let chunk_byte_size = chunk_grid::chunk_byte_size(spatial_dims, elem_size)?;
             let (chunk_size, filter_mask) = match filtered {
@@ -2894,8 +3203,8 @@ fn multiply_offset(offset: usize, length: usize) -> Result<usize, FormatError> {
 mod tests {
     #[cfg(not(feature = "std"))]
     use alloc::boxed::Box;
+    use alloc::collections::BTreeSet;
 
-    #[cfg(feature = "std")]
     use core::cell::RefCell;
     use core::ops::Range;
     #[cfg(feature = "std")]
@@ -2923,6 +3232,7 @@ mod tests {
     use crate::address::OpenedImageContext;
     use crate::chunked_write::ChunkArrayKind;
     use crate::convert;
+    use crate::data_layout::DONT_FILTER_PARTIAL_BOUND_CHUNKS;
     use crate::dataspace::MaxExtent;
     use crate::filter_pipeline::FilterDescription;
     use crate::placed_source::PlacedSource;
@@ -2931,6 +3241,7 @@ mod tests {
     use crate::source::ReadSeekSource;
     #[cfg(feature = "std")]
     use crate::source::{MetadataCacheConfig, MetadataCachingSource};
+    use crate::type_builders;
 
     const FORMAT_WIDTHS: FormatWidths = FormatWidths {
         offsets: OffsetWidth::Eight,
@@ -4732,17 +5043,21 @@ mod tests {
         assert_eq!(result[1].offsets, vec![10, 0]);
     }
 
-    /// A type 1 internal node above `child_addrs`, whose keys are placeholders:
-    /// the node-span walk this exercises reads only the children.
+    /// A type 1 internal node above `child_addrs` with strictly ascending placeholder keys.
     fn build_chunk_btree_internal(
         level: u8,
         child_addrs: &[u64],
         ndims: usize,
         widths: Widths,
     ) -> Vec<u8> {
-        let mut keys: Vec<_> = child_addrs
-            .iter()
-            .map(|_| btree_v1::chunk_key(0, 0, &vec![0; ndims]))
+        let mut keys: Vec<_> = (0..child_addrs.len())
+            .map(|index| {
+                let mut offsets = vec![0u64; ndims];
+                if let Some(first) = offsets.first_mut() {
+                    *first = index as u64;
+                }
+                btree_v1::chunk_key(0, 0, &offsets)
+            })
             .collect();
         keys.push(btree_v1::chunk_key(0, 0, &vec![u64::MAX; ndims]));
         btree_v1::node(btree_v1::NodeType::CHUNK, level, &keys, child_addrs, widths)
@@ -5427,7 +5742,6 @@ mod tests {
 
     // --- Chunked read tests (synthetic) ---
 
-    use crate::data_layout::DONT_FILTER_PARTIAL_BOUND_CHUNKS;
     use crate::dataspace::Dataspace;
     use crate::datatype::byte_order;
     use crate::datatype::layout::FloatingPointLayout;
@@ -7433,6 +7747,764 @@ mod tests {
             .unwrap_err(),
             expected
         );
+    }
+
+    struct RecordingBytesSource<'a> {
+        bytes: &'a [u8],
+        metadata_reads: RefCell<Vec<(u64, usize)>>,
+        payload_reads: RefCell<Vec<(u64, usize)>>,
+    }
+
+    impl<'a> RecordingBytesSource<'a> {
+        fn new(bytes: &'a [u8]) -> Self {
+            Self {
+                bytes,
+                metadata_reads: RefCell::new(Vec::new()),
+                payload_reads: RefCell::new(Vec::new()),
+            }
+        }
+
+        fn take_metadata_reads(&self) -> Vec<(u64, usize)> {
+            core::mem::take(&mut *self.metadata_reads.borrow_mut())
+        }
+    }
+
+    impl Source for RecordingBytesSource<'_> {
+        fn len(&self) -> u64 {
+            self.bytes.len() as u64
+        }
+
+        fn read_at(&self, offset: u64, buf: &mut [u8]) -> Result<(), FormatError> {
+            self.payload_reads.borrow_mut().push((offset, buf.len()));
+            let start = offset.to_usize()?;
+            let end = add_offset(start, buf.len())?;
+            buf.copy_from_slice(self.bytes.get(start..end).ok_or(
+                FormatError::UnexpectedSourceEof {
+                    expected: end as u64,
+                    available: self.bytes.len() as u64,
+                },
+            )?);
+            Ok(())
+        }
+
+        fn read_metadata_at(&self, offset: u64, len: usize) -> Result<Vec<u8>, FormatError> {
+            self.metadata_reads.borrow_mut().push((offset, len));
+            let start = offset.to_usize()?;
+            let end = add_offset(start, len)?;
+            Ok(self
+                .bytes
+                .get(start..end)
+                .ok_or(FormatError::UnexpectedSourceEof {
+                    expected: end as u64,
+                    available: self.bytes.len() as u64,
+                })?
+                .to_vec())
+        }
+    }
+
+    struct BuiltV1ChunkTree {
+        image: Vec<u8>,
+        root: StoredAddress,
+        leaf_addresses: Vec<u64>,
+        internal_addresses: Vec<u64>,
+    }
+
+    fn build_multi_level_v1_chunk_tree_with_trailing(
+        chunks: &[(&[u64], Vec<u8>, u32)],
+        rank: usize,
+        leaf_capacity: usize,
+        internal_capacity: usize,
+        base_prefix_len: usize,
+        rightmost_trailing: &[u64],
+    ) -> BuiltV1ChunkTree {
+        let ndims = rank + 1;
+        assert_eq!(rightmost_trailing.len(), ndims);
+        let mut image = vec![0u8; base_prefix_len];
+
+        let mut placed_chunks = Vec::with_capacity(chunks.len());
+        for (offsets, payload, filter_mask) in chunks {
+            let stored_addr = (image.len() - base_prefix_len) as u64;
+            image.extend_from_slice(payload);
+            let mut key_offsets = offsets.to_vec();
+            key_offsets.resize(ndims, 0);
+            placed_chunks.push(ChunkInfo {
+                chunk_size: StoredChunkSize::btree_v1(u32::try_from(payload.len()).unwrap()),
+                filter_mask: *filter_mask,
+                offsets: key_offsets,
+                address: StoredAddress::new(stored_addr),
+            });
+        }
+
+        let mut leaf_addresses = Vec::new();
+        let mut level_nodes: Vec<(Vec<u64>, u64)> = Vec::new();
+        for leaf_slice in placed_chunks.chunks(leaf_capacity) {
+            let stored_addr = (image.len() - base_prefix_len) as u64;
+            let leaf_bytes = build_chunk_btree_leaf(leaf_slice, ndims, WIDTHS);
+            image.extend_from_slice(&leaf_bytes);
+            leaf_addresses.push(stored_addr);
+            level_nodes.push((leaf_slice[0].offsets.clone(), stored_addr));
+        }
+
+        let mut internal_addresses = Vec::new();
+        let mut level = 1u8;
+        while level_nodes.len() > 1 {
+            let mut next_level = Vec::new();
+            let group_count = level_nodes.len().div_ceil(internal_capacity);
+            for (group_index, group) in level_nodes.chunks(internal_capacity).enumerate() {
+                let mut keys: Vec<Vec<u8>> = group
+                    .iter()
+                    .map(|(min_key, _)| btree_v1::chunk_key(0, 0, min_key))
+                    .collect();
+                let trailing_offsets = if group_index + 1 < group_count {
+                    level_nodes[(group_index + 1) * internal_capacity].0.clone()
+                } else {
+                    rightmost_trailing.to_vec()
+                };
+                keys.push(btree_v1::chunk_key(0, 0, &trailing_offsets));
+                let children: Vec<u64> = group.iter().map(|&(_, addr)| addr).collect();
+                let node_bytes =
+                    btree_v1::node(btree_v1::NodeType::CHUNK, level, &keys, &children, WIDTHS);
+                let stored_addr = (image.len() - base_prefix_len) as u64;
+                image.extend_from_slice(&node_bytes);
+                internal_addresses.push(stored_addr);
+                next_level.push((group[0].0.clone(), stored_addr));
+            }
+            level_nodes = next_level;
+            level += 1;
+        }
+
+        let root = StoredAddress::new(level_nodes[0].1);
+        BuiltV1ChunkTree {
+            image,
+            root,
+            leaf_addresses,
+            internal_addresses,
+        }
+    }
+
+    fn build_multi_level_v1_chunk_tree(
+        chunks: &[(&[u64], Vec<u8>, u32)],
+        rank: usize,
+        leaf_capacity: usize,
+        internal_capacity: usize,
+        base_prefix_len: usize,
+    ) -> BuiltV1ChunkTree {
+        let rightmost = vec![u64::MAX; rank + 1];
+        build_multi_level_v1_chunk_tree_with_trailing(
+            chunks,
+            rank,
+            leaf_capacity,
+            internal_capacity,
+            base_prefix_len,
+            &rightmost,
+        )
+    }
+
+    #[test]
+    fn pruned_v1_btree_region_read_visits_minimal_leaves_for_aligned_and_unaligned_queries() {
+        let shape = [16u64, 18u64];
+        let chunk_dims = [2u64, 6u64];
+        let mut raw_chunks = Vec::new();
+        for row_origin in (0..shape[0]).step_by(chunk_dims[0] as usize) {
+            for col_origin in (0..shape[1]).step_by(chunk_dims[1] as usize) {
+                let mut payload = Vec::with_capacity((chunk_dims[0] * chunk_dims[1]) as usize);
+                for dr in 0..chunk_dims[0] {
+                    for dc in 0..chunk_dims[1] {
+                        let r = row_origin + dr;
+                        let c = col_origin + dc;
+                        payload.push(((r * shape[1] + c) % 251) as u8);
+                    }
+                }
+                raw_chunks.push((vec![row_origin, col_origin], payload, 0u32));
+            }
+        }
+        let chunk_refs: Vec<(&[u64], Vec<u8>, u32)> = raw_chunks
+            .iter()
+            .map(|(offs, data, mask)| (offs.as_slice(), data.clone(), *mask))
+            .collect();
+        let tree = build_multi_level_v1_chunk_tree(&chunk_refs, 2, 1, 5, 0);
+        assert_eq!(tree.leaf_addresses.len(), 24);
+        assert_eq!(tree.internal_addresses.len(), 6);
+
+        let layout = DataLayout::Chunked {
+            flags: ChunkedLayoutFlags::NONE,
+            chunk_dimensions: vec![chunk_dims[0], chunk_dims[1], 1],
+            index: ChunkIndexLayout::BTreeV1 {
+                address: Some(tree.root),
+            },
+        };
+        let dataspace = Dataspace::simple(shape.to_vec(), None).unwrap();
+        let datatype = type_builders::make_u8_type();
+        let spec = RawReadSpec::plain(&layout, &dataspace, &datatype);
+
+        let run_query = |start: &[u64], count: &[u64]| {
+            let recording = RecordingBytesSource::new(&tree.image);
+            let stored = source::zero_base_source(&recording);
+            let cache = ChunkCache::with_config(ChunkCacheConfig::new().with_index_cache(false));
+            let region = ReadRegion::parse(spec, start, count).unwrap();
+            let bytes = read_chunked_region_from_source(
+                &stored,
+                &region,
+                FORMAT_WIDTHS,
+                &cache,
+                CachePass::LRU,
+            )
+            .unwrap();
+            assert!(!cache.stats().index_loaded());
+            let metadata_offsets: BTreeSet<u64> = recording
+                .take_metadata_reads()
+                .into_iter()
+                .map(|(offset, _)| offset)
+                .collect();
+            let visited_leaves: Vec<u64> = tree
+                .leaf_addresses
+                .iter()
+                .copied()
+                .filter(|addr| metadata_offsets.contains(addr))
+                .collect();
+            let visited_internals: Vec<u64> = tree
+                .internal_addresses
+                .iter()
+                .copied()
+                .filter(|addr| metadata_offsets.contains(addr))
+                .collect();
+            (bytes, visited_leaves, visited_internals)
+        };
+
+        let (aligned_bytes, aligned_leaves, aligned_internals) = run_query(&[10, 6], &[1, 1]);
+        let (interior_bytes, interior_leaves, interior_internals) = run_query(&[11, 7], &[1, 1]);
+
+        assert_eq!(aligned_bytes, vec![((10 * shape[1] + 6) % 251) as u8]);
+        assert_eq!(interior_bytes, vec![((11 * shape[1] + 7) % 251) as u8]);
+        assert_eq!(aligned_leaves, vec![tree.leaf_addresses[16]]);
+        assert_eq!(interior_leaves, aligned_leaves);
+        assert_eq!(
+            aligned_internals,
+            vec![tree.internal_addresses[3], tree.internal_addresses[5]]
+        );
+        assert_eq!(interior_internals, aligned_internals);
+    }
+
+    #[rstest]
+    #[case::spatial_bound(&[6u64, 0, 0])]
+    #[case::trailing_coordinate_bound(&[4u64, 4, 1])]
+    fn pruned_v1_btree_region_read_includes_rightmost_chunk_under_finite_trailing_key(
+        #[case] rightmost_trailing: &[u64],
+    ) {
+        let shape = [6u64, 6u64];
+        let mut raw_chunks = Vec::new();
+        for r0 in (0..shape[0]).step_by(2) {
+            for c0 in (0..shape[1]).step_by(2) {
+                let mut payload = Vec::with_capacity(4);
+                for dr in 0..2 {
+                    for dc in 0..2 {
+                        payload.push(((r0 + dr) * 6 + (c0 + dc)) as u8);
+                    }
+                }
+                raw_chunks.push((vec![r0, c0], payload, 0u32));
+            }
+        }
+        let chunk_refs: Vec<(&[u64], Vec<u8>, u32)> = raw_chunks
+            .iter()
+            .map(|(offs, data, mask)| (offs.as_slice(), data.clone(), *mask))
+            .collect();
+        let tree = build_multi_level_v1_chunk_tree_with_trailing(
+            &chunk_refs,
+            2,
+            1,
+            3,
+            0,
+            rightmost_trailing,
+        );
+        let layout = DataLayout::Chunked {
+            flags: ChunkedLayoutFlags::NONE,
+            chunk_dimensions: vec![2, 2, 1],
+            index: ChunkIndexLayout::BTreeV1 {
+                address: Some(tree.root),
+            },
+        };
+        let dataspace = Dataspace::simple(shape.to_vec(), None).unwrap();
+        let datatype = type_builders::make_u8_type();
+        let spec = RawReadSpec::plain(&layout, &dataspace, &datatype);
+        let region = ReadRegion::parse(spec, &[4, 4], &[2, 2]).unwrap();
+
+        let recording = RecordingBytesSource::new(&tree.image);
+        let stored = source::zero_base_source(&recording);
+        let full_cache = ChunkCache::with_config(ChunkCacheConfig::new().with_index_cache(true));
+        let pruned_cache = ChunkCache::with_config(ChunkCacheConfig::new().with_index_cache(false));
+
+        let expected = read_chunked_region_from_source(
+            &stored,
+            &region,
+            FORMAT_WIDTHS,
+            &full_cache,
+            CachePass::LRU,
+        )
+        .unwrap();
+        let actual = read_chunked_region_from_source(
+            &stored,
+            &region,
+            FORMAT_WIDTHS,
+            &pruned_cache,
+            CachePass::LRU,
+        )
+        .unwrap();
+        assert_eq!(actual, expected);
+        assert_eq!(actual, vec![28, 29, 34, 35]);
+    }
+
+    #[test]
+    fn cached_index_v1_btree_region_read_retains_index_and_avoids_second_walk() {
+        let raw_chunks = [
+            (&[0u64, 0][..], vec![1u8, 2, 3, 4], 0u32),
+            (&[0u64, 2][..], vec![5u8, 6, 7, 8], 0u32),
+            (&[2u64, 0][..], vec![9u8, 10, 11, 12], 0u32),
+            (&[2u64, 2][..], vec![13u8, 14, 15, 16], 0u32),
+        ];
+        let tree = build_multi_level_v1_chunk_tree(&raw_chunks, 2, 2, 2, 0);
+        let layout = DataLayout::Chunked {
+            flags: ChunkedLayoutFlags::NONE,
+            chunk_dimensions: vec![2, 2, 1],
+            index: ChunkIndexLayout::BTreeV1 {
+                address: Some(tree.root),
+            },
+        };
+        let dataspace = Dataspace::simple(vec![4, 4], None).unwrap();
+        let datatype = type_builders::make_u8_type();
+        let spec = RawReadSpec::plain(&layout, &dataspace, &datatype);
+
+        let recording = RecordingBytesSource::new(&tree.image);
+        let stored = source::zero_base_source(&recording);
+        let cache = ChunkCache::with_config(ChunkCacheConfig::new().with_index_cache(true));
+
+        let region_a = ReadRegion::parse(spec, &[0, 0], &[2, 2]).unwrap();
+        let out_a = read_chunked_region_from_source(
+            &stored,
+            &region_a,
+            FORMAT_WIDTHS,
+            &cache,
+            CachePass::LRU,
+        )
+        .unwrap();
+        assert_eq!(out_a, vec![1, 2, 3, 4]);
+        assert!(cache.stats().index_loaded());
+        assert!(!recording.take_metadata_reads().is_empty());
+
+        let region_b = ReadRegion::parse(spec, &[2, 2], &[2, 2]).unwrap();
+        let out_b = read_chunked_region_from_source(
+            &stored,
+            &region_b,
+            FORMAT_WIDTHS,
+            &cache,
+            CachePass::LRU,
+        )
+        .unwrap();
+        assert_eq!(out_b, vec![13, 14, 15, 16]);
+        assert!(recording.take_metadata_reads().is_empty());
+    }
+
+    #[rstest]
+    #[case::decreasing(&[0u64, 0, 0], &[4, 0, 0], &[2, 0, 0])]
+    #[case::equal(&[0u64, 0, 0], &[2, 0, 0], &[2, 0, 0])]
+    fn v1_btree_region_reads_reject_non_ascending_internal_keys_with_and_without_cache(
+        #[case] key0: &[u64],
+        #[case] key1: &[u64],
+        #[case] key2: &[u64],
+    ) {
+        let mut image = Vec::new();
+        let chunk_addr = 0u64;
+        image.extend_from_slice(&[1u8, 2, 3, 4]);
+
+        let leaf_a = image.len() as u64;
+        let leaf_a_bytes = build_chunk_btree_leaf(
+            &[ChunkInfo {
+                chunk_size: StoredChunkSize::btree_v1(4),
+                filter_mask: 0,
+                offsets: vec![0, 0, 0],
+                address: StoredAddress::new(chunk_addr),
+            }],
+            3,
+            WIDTHS,
+        );
+        image.extend_from_slice(&leaf_a_bytes);
+
+        let leaf_b = image.len() as u64;
+        let leaf_b_bytes = build_chunk_btree_leaf(
+            &[ChunkInfo {
+                chunk_size: StoredChunkSize::btree_v1(4),
+                filter_mask: 0,
+                offsets: vec![2, 0, 0],
+                address: StoredAddress::new(chunk_addr),
+            }],
+            3,
+            WIDTHS,
+        );
+        image.extend_from_slice(&leaf_b_bytes);
+
+        let root_addr = image.len() as u64;
+        let root_bytes = btree_v1::node(
+            btree_v1::NodeType::CHUNK,
+            1,
+            &[
+                btree_v1::chunk_key(0, 0, key0),
+                btree_v1::chunk_key(0, 0, key1),
+                btree_v1::chunk_key(0, 0, key2),
+            ],
+            &[leaf_a, leaf_b],
+            WIDTHS,
+        );
+        image.extend_from_slice(&root_bytes);
+
+        let layout = DataLayout::Chunked {
+            flags: ChunkedLayoutFlags::NONE,
+            chunk_dimensions: vec![2, 2, 1],
+            index: ChunkIndexLayout::BTreeV1 {
+                address: Some(StoredAddress::new(root_addr)),
+            },
+        };
+        let dataspace = Dataspace::simple(vec![6, 2], None).unwrap();
+        let datatype = type_builders::make_u8_type();
+        let spec = RawReadSpec::plain(&layout, &dataspace, &datatype);
+        let region = ReadRegion::parse(spec, &[0, 0], &[1, 1]).unwrap();
+        let recording = RecordingBytesSource::new(&image);
+        let stored = source::zero_base_source(&recording);
+
+        for index_cache in [false, true] {
+            let cache =
+                ChunkCache::with_config(ChunkCacheConfig::new().with_index_cache(index_cache));
+            let err = read_chunked_region_from_source(
+                &stored,
+                &region,
+                FORMAT_WIDTHS,
+                &cache,
+                CachePass::LRU,
+            )
+            .unwrap_err();
+            assert_eq!(err, FormatError::BTreeV1ChunkKeyOrder);
+        }
+    }
+
+    #[rstest]
+    #[case::misaligned_interior(
+        vec![2, 0],
+        4,
+        FormatError::InvalidChunkGeometry("chunk offset is not a multiple of the chunk dimension"),
+    )]
+    #[case::misaligned_exterior(
+        vec![6, 0],
+        4,
+        FormatError::InvalidChunkGeometry("chunk offset is not a multiple of the chunk dimension"),
+    )]
+    #[case::nonzero_trailing_interior(
+        vec![0, 99],
+        4,
+        FormatError::InvalidChunkGeometry("chunk key trailing element offset must be zero"),
+    )]
+    #[case::nonzero_trailing_exterior(
+        vec![4, 7],
+        4,
+        FormatError::InvalidChunkGeometry("chunk key trailing element offset must be zero"),
+    )]
+    #[case::zero_stored_size_interior(
+        vec![0, 0],
+        0,
+        FormatError::InvalidChunkGeometry("chunk stored size must be nonzero"),
+    )]
+    #[case::zero_stored_size_exterior(
+        vec![4, 0],
+        0,
+        FormatError::InvalidChunkGeometry("chunk stored size must be nonzero"),
+    )]
+    fn visited_v1_leaf_rejects_corrupt_entries_identically_with_and_without_cache(
+        #[case] bad_offsets: Vec<u64>,
+        #[case] bad_size: u32,
+        #[case] expected: FormatError,
+    ) {
+        let mut image = vec![1u8, 2, 3, 4];
+        let leaf_addr = image.len() as u64;
+        let entries = if bad_offsets[0] == 0 {
+            vec![
+                ChunkInfo {
+                    chunk_size: StoredChunkSize::btree_v1(bad_size),
+                    filter_mask: 0,
+                    offsets: bad_offsets,
+                    address: StoredAddress::new(0),
+                },
+                ChunkInfo {
+                    chunk_size: StoredChunkSize::btree_v1(4),
+                    filter_mask: 0,
+                    offsets: vec![4, 0],
+                    address: StoredAddress::new(0),
+                },
+            ]
+        } else {
+            vec![
+                ChunkInfo {
+                    chunk_size: StoredChunkSize::btree_v1(4),
+                    filter_mask: 0,
+                    offsets: vec![0, 0],
+                    address: StoredAddress::new(0),
+                },
+                ChunkInfo {
+                    chunk_size: StoredChunkSize::btree_v1(bad_size),
+                    filter_mask: 0,
+                    offsets: bad_offsets,
+                    address: StoredAddress::new(0),
+                },
+            ]
+        };
+        let leaf_bytes = build_chunk_btree_leaf(&entries, 2, WIDTHS);
+        image.extend_from_slice(&leaf_bytes);
+
+        let layout = DataLayout::Chunked {
+            flags: ChunkedLayoutFlags::NONE,
+            chunk_dimensions: vec![4, 1],
+            index: ChunkIndexLayout::BTreeV1 {
+                address: Some(StoredAddress::new(leaf_addr)),
+            },
+        };
+        let dataspace = Dataspace::simple(vec![8], None).unwrap();
+        let datatype = type_builders::make_u8_type();
+        let spec = RawReadSpec::plain(&layout, &dataspace, &datatype);
+        let region = ReadRegion::parse(spec, &[0], &[4]).unwrap();
+        let recording = RecordingBytesSource::new(&image);
+        let stored = source::zero_base_source(&recording);
+
+        let uncached_cache =
+            ChunkCache::with_config(ChunkCacheConfig::new().with_index_cache(false));
+        let cached_cache = ChunkCache::with_config(ChunkCacheConfig::new().with_index_cache(true));
+
+        let uncached_err = read_chunked_region_from_source(
+            &stored,
+            &region,
+            FORMAT_WIDTHS,
+            &uncached_cache,
+            CachePass::LRU,
+        )
+        .unwrap_err();
+        let cached_err = read_chunked_region_from_source(
+            &stored,
+            &region,
+            FORMAT_WIDTHS,
+            &cached_cache,
+            CachePass::LRU,
+        )
+        .unwrap_err();
+        assert_eq!(uncached_err, expected);
+        assert_eq!(cached_err, expected);
+    }
+
+    #[test]
+    fn chunk_read_rows_reuses_v1_btree_index_across_windows_with_index_cache_disabled() {
+        let shape = [6u64, 4u64];
+        let mut raw_chunks = Vec::new();
+        for r0 in (0..shape[0]).step_by(2) {
+            for c0 in (0..shape[1]).step_by(2) {
+                let payload = vec![
+                    (r0 * 4 + c0) as u8,
+                    (r0 * 4 + c0 + 1) as u8,
+                    ((r0 + 1) * 4 + c0) as u8,
+                    ((r0 + 1) * 4 + c0 + 1) as u8,
+                ];
+                raw_chunks.push((vec![r0, c0], payload, 0u32));
+            }
+        }
+        let chunk_refs: Vec<(&[u64], Vec<u8>, u32)> = raw_chunks
+            .iter()
+            .map(|(offs, data, mask)| (offs.as_slice(), data.clone(), *mask))
+            .collect();
+        let tree = build_multi_level_v1_chunk_tree(&chunk_refs, 2, 2, 2, 0);
+
+        let layout = DataLayout::Chunked {
+            flags: ChunkedLayoutFlags::NONE,
+            chunk_dimensions: vec![2, 2, 1],
+            index: ChunkIndexLayout::BTreeV1 {
+                address: Some(tree.root),
+            },
+        };
+        let dataspace = Dataspace::simple(shape.to_vec(), None).unwrap();
+        let datatype = type_builders::make_u8_type();
+        let spec = RawReadSpec::plain(&layout, &dataspace, &datatype);
+
+        let recording = RecordingBytesSource::new(&tree.image);
+        let stored = source::zero_base_source(&recording);
+        let cache = ChunkCache::with_config(ChunkCacheConfig::new().with_index_cache(false));
+        let pass = cache.begin_pass();
+        let mut reader = ChunkRead::new(spec, FORMAT_WIDTHS, &cache, pass);
+
+        let first = reader.read_rows(&stored, 0, 2).unwrap();
+        assert_eq!(first, (0u8..8).collect::<Vec<_>>());
+        assert!(!recording.take_metadata_reads().is_empty());
+
+        let second = reader.read_rows(&stored, 2, 2).unwrap();
+        assert_eq!(second, (8u8..16).collect::<Vec<_>>());
+        assert!(recording.take_metadata_reads().is_empty());
+
+        let third = reader.read_rows(&stored, 4, 2).unwrap();
+        assert_eq!(third, (16u8..24).collect::<Vec<_>>());
+        assert!(recording.take_metadata_reads().is_empty());
+        assert!(!cache.stats().index_loaded());
+    }
+
+    #[test]
+    fn pruned_v1_btree_region_read_matches_full_tree_across_sparse_partial_and_based_3d() {
+        let shape = [5u64, 5u64, 5u64];
+        let fill_bytes = [0xAAu8];
+        let fill = FillPattern::from_value(Some(&fill_bytes), NonZeroUsize::new(1).unwrap());
+        let base_offset = 64usize;
+        let mut raw_chunks = Vec::new();
+        for x0 in (0..shape[0]).step_by(2) {
+            for y0 in (0..shape[1]).step_by(2) {
+                for z0 in (0..shape[2]).step_by(2) {
+                    if (x0 + y0 + z0) % 4 == 2 {
+                        continue;
+                    }
+                    let mut payload = Vec::with_capacity(8);
+                    for dx in 0..2 {
+                        for dy in 0..2 {
+                            for dz in 0..2 {
+                                let v = ((x0 + dx) * 25 + (y0 + dy) * 5 + (z0 + dz)) as u8;
+                                payload.push(v);
+                            }
+                        }
+                    }
+                    raw_chunks.push((vec![x0, y0, z0], payload, 0u32));
+                }
+            }
+        }
+        let chunk_refs: Vec<(&[u64], Vec<u8>, u32)> = raw_chunks
+            .iter()
+            .map(|(offs, data, mask)| (offs.as_slice(), data.clone(), *mask))
+            .collect();
+        let tree = build_multi_level_v1_chunk_tree(&chunk_refs, 3, 2, 2, base_offset);
+
+        let layout = DataLayout::Chunked {
+            flags: ChunkedLayoutFlags::NONE,
+            chunk_dimensions: vec![2, 2, 2, 1],
+            index: ChunkIndexLayout::BTreeV1 {
+                address: Some(tree.root),
+            },
+        };
+        let dataspace = Dataspace::simple(shape.to_vec(), None).unwrap();
+        let datatype = type_builders::make_u8_type();
+        let spec = RawReadSpec::parse(&layout, &dataspace, &datatype, None, fill).unwrap();
+
+        let recording = RecordingBytesSource::new(&tree.image);
+        let stored = source::PhysicalSource::for_test(
+            &recording,
+            AddressContext::from_effective_base(BaseAddress::new(base_offset as u64)),
+        )
+        .stored();
+
+        let queries = [
+            (&[0u64, 0, 0][..], &[5u64, 5, 5][..]),
+            (&[1, 1, 1], &[3, 3, 3]),
+            (&[3, 3, 3], &[2, 2, 2]),
+            (&[2, 0, 4], &[2, 3, 1]),
+            (&[0, 0, 0], &[0, 5, 5]),
+        ];
+        for (start, count) in queries {
+            let region = ReadRegion::parse(spec, start, count).unwrap();
+            let full_cache =
+                ChunkCache::with_config(ChunkCacheConfig::new().with_index_cache(true));
+            let pruned_cache =
+                ChunkCache::with_config(ChunkCacheConfig::new().with_index_cache(false));
+            let expected = read_chunked_region_from_source(
+                &stored,
+                &region,
+                FORMAT_WIDTHS,
+                &full_cache,
+                CachePass::LRU,
+            )
+            .unwrap();
+            let actual = read_chunked_region_from_source(
+                &stored,
+                &region,
+                FORMAT_WIDTHS,
+                &pruned_cache,
+                CachePass::LRU,
+            )
+            .unwrap();
+            assert_eq!(actual, expected, "start={start:?}, count={count:?}");
+        }
+    }
+
+    #[test]
+    fn pruned_v1_btree_region_read_matches_full_tree_for_filtered_partial_edge_1d() {
+        let shape = [7u64];
+        let chunk_dims = [3u64];
+        let pipeline = shuffle_pipeline();
+        let elem_size = 4usize;
+
+        let make_chunk = |origin: u64, filtered: bool| {
+            let mut raw = Vec::with_capacity(3 * elem_size);
+            for i in 0..3u32 {
+                raw.extend_from_slice(&((origin as u32) + i + 100).to_le_bytes());
+            }
+            if filtered {
+                filters::compress_chunk(
+                    &raw,
+                    &pipeline,
+                    ChunkContext::basic(&chunk_dims, elem_size as u32),
+                )
+                .unwrap()
+            } else {
+                raw
+            }
+        };
+
+        let raw_chunks = [
+            (&[0u64][..], make_chunk(0, true), 0u32),
+            (&[3u64][..], make_chunk(3, true), 0u32),
+            (&[6u64][..], make_chunk(6, false), 0u32),
+        ];
+        let tree = build_multi_level_v1_chunk_tree(&raw_chunks, 1, 1, 2, 0);
+
+        let layout = DataLayout::Chunked {
+            flags: ChunkedLayoutFlags::new(DONT_FILTER_PARTIAL_BOUND_CHUNKS),
+            chunk_dimensions: vec![3, elem_size as u64],
+            index: ChunkIndexLayout::BTreeV1 {
+                address: Some(tree.root),
+            },
+        };
+        let dataspace = Dataspace::simple(shape.to_vec(), None).unwrap();
+        let datatype = type_builders::make_u32_type();
+        let spec = RawReadSpec::parse(
+            &layout,
+            &dataspace,
+            &datatype,
+            Some(&pipeline),
+            FillPattern::ZERO,
+        )
+        .unwrap();
+
+        let recording = RecordingBytesSource::new(&tree.image);
+        let stored = source::zero_base_source(&recording);
+
+        for (start, count) in [(&[0u64][..], &[3u64][..]), (&[2], &[5]), (&[5], &[2])] {
+            let region = ReadRegion::parse(spec, start, count).unwrap();
+            let full_cache =
+                ChunkCache::with_config(ChunkCacheConfig::new().with_index_cache(true));
+            let pruned_cache =
+                ChunkCache::with_config(ChunkCacheConfig::new().with_index_cache(false));
+            let expected = read_chunked_region_from_source(
+                &stored,
+                &region,
+                FORMAT_WIDTHS,
+                &full_cache,
+                CachePass::LRU,
+            )
+            .unwrap();
+            let actual = read_chunked_region_from_source(
+                &stored,
+                &region,
+                FORMAT_WIDTHS,
+                &pruned_cache,
+                CachePass::LRU,
+            )
+            .unwrap();
+            assert_eq!(actual, expected, "start={start:?}, count={count:?}");
+        }
     }
 
     /// The class field value for an array datatype.
