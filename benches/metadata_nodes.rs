@@ -27,10 +27,6 @@ use test_util::widths::Widths;
 use source::SourceReader;
 use source::{BytesSource, MetadataCacheConfig, MetadataCachingSource, ReadSeekSource, Source};
 
-#[expect(
-    dead_code,
-    reason = "the benchmark does not reconcile or inspect opened image addresses"
-)]
 #[allow(
     unused_imports,
     reason = "the shared address module also exports types used by the reader"

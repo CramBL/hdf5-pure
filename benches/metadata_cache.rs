@@ -18,10 +18,6 @@ use source::{
     MetadataCacheConfig, MetadataCachingSource, MetadataReadCache, ReadSeekSource, Source,
 };
 
-#[expect(
-    dead_code,
-    reason = "the benchmark does not reconcile or inspect opened image addresses"
-)]
 #[allow(
     unused_imports,
     reason = "the shared address module also exports types used by the reader"

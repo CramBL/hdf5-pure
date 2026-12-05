@@ -10,5 +10,12 @@ categories.workspace = true
 description = "Pure-Rust HDF5 metadata interpretation, traversal, resolution, and planning"
 include = ["/src/**", "/LICENSE-*", "/README.md"]
 
+[dependencies]
+hdf5-pure-core.workspace = true
+hdf5-pure-format.workspace = true
+
+[dev-dependencies]
+rstest.workspace = true
+
 [lints]
 workspace = true
