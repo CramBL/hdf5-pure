@@ -12,7 +12,7 @@ use hdf5_pure::{
     Dataset, Datatype, DatatypeByteOrder, Error, File, FileBuilder, FillTime, FixedPointType,
     FormatError, H5Element, MaxExtent, RepackOptions,
 };
-use hdf5_pure_format::__private as format;
+use hdf5_pure_format::__private::{self as format, Encode};
 use rstest::rstest;
 
 use test_util::data_layout;
@@ -717,7 +717,8 @@ fn rejects_scalar_fill_size(#[case] raw: &[u8]) {
     );
     let fill = format::write::FillValue::new(FillTime::IfSet, Some(raw))
         .unwrap()
-        .to_bytes();
+        .to_bytes()
+        .unwrap();
     let image = Image::starting_with(&vec![0; Superblock::new(Widths::EIGHT).build().len()]);
     let bytes = image.build_with_dataset(
         "d",

@@ -3,7 +3,7 @@ use std::sync::atomic::Ordering;
 use std::thread;
 
 use ::test_util;
-use hdf5_pure_format::__private::{AccessMode, ObjectHeader};
+use hdf5_pure_format::__private::{AccessMode, Encode, ObjectHeader};
 use rstest::rstest;
 use test_util::data_layout;
 use test_util::object_header::{Message, MessageType, v2};
@@ -274,7 +274,8 @@ fn a_repack_rejects_a_root_that_is_not_a_group() {
     superblock.root_group_address = StoredAddress::new(dataset);
     let rewritten = hdf5_pure_format::__private::write::Superblock::new(&superblock)
         .unwrap()
-        .to_bytes();
+        .to_bytes()
+        .unwrap();
     let at = usize::try_from(address.get()).unwrap();
     bytes[at..at + rewritten.len()].copy_from_slice(&rewritten);
 

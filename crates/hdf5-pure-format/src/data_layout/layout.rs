@@ -14,7 +14,7 @@ use crate::object_header::{BorrowedBody, TypedBody};
 use crate::width::{self, FormatWidths, LengthWidth, OffsetWidth};
 
 /// Parsed HDF5 data layout message.
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Clone, Debug, Eq, PartialEq)]
 pub enum DataLayout {
     /// Compact: data stored inline in the message.
     Compact {
@@ -255,6 +255,7 @@ pub struct BTreeV2IndexParameters {
 /// use hdf5_pure_core::StoredAddress;
 /// use hdf5_pure_core::__private::StoredAddressExt;
 /// use hdf5_pure_format::{__private as format, FormatError};
+/// use format::Encode;
 ///
 /// let widths = format::FormatWidths::from_sizes(2, 4)?;
 /// let index = format::ChunkIndexV4::SingleChunk {
@@ -263,7 +264,7 @@ pub struct BTreeV2IndexParameters {
 /// };
 /// let mut body = format::write::DataLayout::chunked(
 ///     format::ChunkedLayoutFlags::NONE, &[4], 4, index, widths,
-/// )?.to_bytes();
+/// )?.to_bytes()?;
 /// let decoded = format::DataLayout::decode_frame(&body, widths)?;
 /// let Some(format::ChunkIndexFields::SingleChunk(field)) = decoded.index_fields() else {
 ///     panic!("expected a Single Chunk reference");
@@ -286,6 +287,7 @@ pub struct BTreeV2IndexParameters {
 /// use hdf5_pure_core::StoredAddress;
 /// use hdf5_pure_core::__private::StoredAddressExt;
 /// use hdf5_pure_format::{__private as format, FormatError};
+/// use format::Encode;
 ///
 /// let widths = format::FormatWidths::from_sizes(4, 2)?;
 /// let mut body = format::write::DataLayout::chunked(
@@ -294,7 +296,7 @@ pub struct BTreeV2IndexParameters {
 ///     4,
 ///     format::ChunkIndexV4::FixedArray { page_bits: 10, address: None },
 ///     widths,
-/// )?.to_bytes();
+/// )?.to_bytes()?;
 /// let decoded = format::DataLayout::decode_frame(&body, widths)?;
 /// let Some(format::ChunkIndexFields::FixedArray { page_bits, address }) = decoded.index_fields() else {
 ///     panic!("expected a Fixed Array reference");
@@ -525,7 +527,11 @@ impl ChunkedLayoutFlags {
             ChunkIndexV4::SingleChunk {
                 filtered: Some(_), ..
             } => flags | SINGLE_INDEX_WITH_FILTER,
-            _ => flags,
+            ChunkIndexV4::SingleChunk { filtered: None, .. }
+            | ChunkIndexV4::Implicit { .. }
+            | ChunkIndexV4::FixedArray { .. }
+            | ChunkIndexV4::ExtensibleArray { .. }
+            | ChunkIndexV4::BTreeV2 { .. } => flags,
         }
     }
 

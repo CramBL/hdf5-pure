@@ -3,7 +3,6 @@ use alloc::vec::Vec;
 use super::FixedArrayPlacement;
 use super::data_block;
 use super::data_block::DATA_BLOCK_SIGNATURE;
-use super::emit;
 use super::framing::CHECKSUM_LEN_USIZE;
 use super::framing::VERSION;
 use super::geometry::Geometry;
@@ -283,8 +282,8 @@ impl FixedArrayPlacement {
         let header_encoding = self.header_encoding();
         let data_block_encoding = self.data_block_encoding(slots)?;
         Ok([
-            (header.start(), encode_to_vec(&header_encoding)?),
-            (data_block.start(), encode_to_vec(&data_block_encoding)?),
+            (header.start(), header_encoding.to_bytes()?),
+            (data_block.start(), data_block_encoding.to_bytes()?),
         ])
     }
 
@@ -298,7 +297,7 @@ impl FixedArrayPlacement {
     /// Returns [`FormatError::AllocationFailed`] if its buffer reservation fails. Placement and
     /// planning check the encoded address and entry count.
     pub fn serialize_header(&self) -> Result<Vec<u8>, FormatError> {
-        encode_to_vec(&self.header_encoding())
+        self.header_encoding().to_bytes()
     }
 }
 
@@ -307,14 +306,6 @@ struct CheckedPaging {
     pages: usize,
     bitmap_len: usize,
     page_entries: usize,
-}
-
-fn encode_to_vec(encoder: &impl Encode<Error = UnexpectedEof>) -> Result<Vec<u8>, FormatError> {
-    let length = encoder.encoded_len();
-    let mut bytes = emit::zeroed_output_buffer(length)?;
-    let written = encoder.encode_into(&mut bytes)?;
-    debug_assert_eq!(written, length);
-    Ok(bytes)
 }
 
 fn write_data_block_prefix(

@@ -2,7 +2,7 @@ use rstest::rstest;
 use test_util::object_header::v2 as v2_bytes;
 
 use super::*;
-use crate::codec::DecodePrefix;
+use crate::codec::{DecodePrefix, Encode};
 use crate::object_header::v2::HeaderMessage;
 
 #[rstest]

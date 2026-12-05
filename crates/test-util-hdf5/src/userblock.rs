@@ -5,7 +5,7 @@ use std::path::Path;
 use hdf5_pure::UserblockSize;
 use hdf5_pure::{BaseAddress, File, FileBuilder};
 use hdf5_pure_core::__private::BaseAddressExt;
-use hdf5_pure_format::__private as format;
+use hdf5_pure_format::__private::{self as format, Encode};
 use test_util::superblock;
 
 pub use test_util::userblock::Userblock;
@@ -57,7 +57,8 @@ pub fn prepend(path: &Path, userblock: &[u8]) {
     superblock.eof_address = superblock.eof_address.checked_add(size).unwrap();
     let encoded = format::write::Superblock::new(&superblock)
         .unwrap()
-        .to_bytes();
+        .to_bytes()
+        .unwrap();
     let mut bytes = Vec::with_capacity(userblock.len().checked_add(file.as_bytes().len()).unwrap());
     bytes.extend_from_slice(userblock);
     bytes.extend_from_slice(file.as_bytes());

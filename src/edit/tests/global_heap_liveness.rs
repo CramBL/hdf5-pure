@@ -1,6 +1,6 @@
 use std::collections::BTreeSet;
 
-use hdf5_pure_format::__private as format;
+use hdf5_pure_format::__private::{self as format, Encode};
 use rstest::rstest;
 use test_util::attribute;
 use test_util::attribute::Attribute;
@@ -325,7 +325,8 @@ fn a_chunk_that_cannot_be_read_or_decoded_is_incomplete(
         },
     )
     .unwrap()
-    .to_bytes();
+    .to_bytes()
+    .unwrap();
     let space = dataspace::v2(
         1,
         dataspace::Flags::NONE,
@@ -561,7 +562,9 @@ fn incomplete() -> GlobalHeapLiveness {
 }
 
 fn shared_message() -> Vec<u8> {
-    format::write::SharedReference::heap([0; format::FHEAP_ID_LEN]).to_bytes()
+    format::write::SharedReference::heap([0; format::FHEAP_ID_LEN])
+        .to_bytes()
+        .unwrap()
 }
 
 const FILTER_PIPELINE_VERSION: u8 = 2;

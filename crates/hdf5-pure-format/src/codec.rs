@@ -1,6 +1,7 @@
 //! Metadata decoding and bounded encoding.
 
 use alloc::format;
+use alloc::vec::Vec;
 use core::cmp::Ordering;
 
 use hdf5_pure_core::FormatError;
@@ -242,6 +243,29 @@ pub trait Encode: Sealed {
     /// Returns [`Self::Error`] if the complete encoding cannot be written, leaving `output`
     /// unchanged.
     fn encode_into(&self, output: &mut [u8]) -> Result<usize, Self::Error>;
+
+    /// Encodes `self` into a newly allocated vector of [`Self::encoded_len`] bytes.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`FormatError::AllocationFailed`] if reserving the output buffer fails, or the
+    /// converted error from [`Self::encode_into`] if encoding fails.
+    fn to_bytes(&self) -> Result<Vec<u8>, FormatError>
+    where
+        Self::Error: Into<FormatError>,
+    {
+        let length = self.encoded_len();
+        let mut bytes = Vec::new();
+        bytes
+            .try_reserve_exact(length)
+            .map_err(|source| FormatError::AllocationFailed {
+                values: length,
+                source,
+            })?;
+        bytes.resize(length, 0);
+        self.encode_into(&mut bytes).map_err(Into::into)?;
+        Ok(bytes)
+    }
 }
 
 impl<T: Encode + ?Sized> Encode for &T {

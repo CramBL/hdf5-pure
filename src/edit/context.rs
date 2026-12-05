@@ -235,6 +235,7 @@ impl SuperblockPublication {
 #[cfg(test)]
 mod tests {
     use hdf5_pure_core::__private::FileRange;
+    use hdf5_pure_format::__private::Encode;
     use rstest::rstest;
     use test_util::superblock::v2;
     use test_util::widths::Widths;
@@ -478,7 +479,8 @@ mod tests {
         }
         let published = hdf5_pure_format::__private::write::Superblock::new(&recovered)
             .unwrap()
-            .to_bytes();
+            .to_bytes()
+            .unwrap();
         let result = context.recover(&published);
         assert_eq!(context.superblock(), &before);
         if base.is_some()

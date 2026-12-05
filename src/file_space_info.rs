@@ -148,7 +148,7 @@ pub(crate) fn persistent_managers(
 #[cfg(test)]
 mod tests {
     use hdf5_pure_core::__private::ByteLength;
-    use hdf5_pure_format::__private::{DecodeFrame, write};
+    use hdf5_pure_format::__private::{DecodeFrame, Encode, write};
     use rstest::rstest;
 
     use super::*;
@@ -167,7 +167,10 @@ mod tests {
             ByteLength::new(1),
             FileSpacePageSize::DEFAULT,
         );
-        let bytes = write::FileSpaceInfo::new(WIDTHS, &info).unwrap().to_bytes();
+        let bytes = write::FileSpaceInfo::new(WIDTHS, &info)
+            .unwrap()
+            .to_bytes()
+            .unwrap();
         assert_eq!(bytes.len(), 29, "non-persistent message is 29 bytes");
         let parsed = FileSpaceInfo::decode_frame(&bytes, WIDTHS).unwrap();
         assert_eq!(parsed, info);
@@ -193,7 +196,10 @@ mod tests {
             FileSpacePageSize::DEFAULT,
         );
         assert_eq!(
-            write::FileSpaceInfo::new(WIDTHS, &info).unwrap().to_bytes(),
+            write::FileSpaceInfo::new(WIDTHS, &info)
+                .unwrap()
+                .to_bytes()
+                .unwrap(),
             expected
         );
     }
@@ -224,7 +230,10 @@ mod tests {
             info.eoa_pre_fsm,
             Some(DecodedStoredAddress::Defined(StoredAddress::new(65536)))
         );
-        let bytes = write::FileSpaceInfo::new(WIDTHS, &info).unwrap().to_bytes();
+        let bytes = write::FileSpaceInfo::new(WIDTHS, &info)
+            .unwrap()
+            .to_bytes()
+            .unwrap();
         // 29-byte head + 12 * 8 manager slots.
         assert_eq!(bytes.len(), 29 + NUM_FILE_FSM_MANAGERS * 8);
         let parsed = FileSpaceInfo::decode_frame(&bytes, WIDTHS).unwrap();

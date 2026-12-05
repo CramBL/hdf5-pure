@@ -477,16 +477,7 @@ impl ObjectHeaderEncoding {
     /// Returns [`FormatError::AllocationFailed`] if reserving space for the final header fails.
     pub fn into_bytes(self) -> Result<Vec<u8>, FormatError> {
         if self.buffer.is_empty() {
-            let mut out = Vec::new();
-            out.try_reserve_exact(self.encoded_len).map_err(|source| {
-                FormatError::AllocationFailed {
-                    values: self.encoded_len,
-                    source,
-                }
-            })?;
-            out.resize(self.encoded_len, 0);
-            self.encode_into(&mut out)?;
-            return Ok(out);
+            return self.to_bytes();
         }
         let mut buf = self.buffer;
         let end = buf.len();

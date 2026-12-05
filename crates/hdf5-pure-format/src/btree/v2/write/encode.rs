@@ -87,15 +87,6 @@ impl BTreeV2HeaderEncoding {
             },
         })
     }
-
-    fn to_bytes(self) -> Vec<u8> {
-        let mut bytes = vec![0; self.encoded_len()];
-        assert!(
-            self.encode_into(&mut bytes).is_ok(),
-            "allocated buffer matches encoded_len"
-        );
-        bytes
-    }
 }
 
 impl Encode for BTreeV2HeaderEncoding {
@@ -161,17 +152,6 @@ pub struct BTreeV2NodeEncoding<'a> {
     records: CheckedRecords<'a>,
     addresses: CheckedNodeAddresses<'a>,
     index: usize,
-}
-
-impl BTreeV2NodeEncoding<'_> {
-    fn to_bytes(self) -> Vec<u8> {
-        let mut bytes = vec![0; self.encoded_len()];
-        assert!(
-            self.encode_into(&mut bytes).is_ok(),
-            "allocated buffer matches encoded_len"
-        );
-        bytes
-    }
 }
 
 impl Encode for BTreeV2NodeEncoding<'_> {
@@ -327,7 +307,7 @@ impl BTreeV2Plan {
             .map(|index| addresses.address(index));
         let header = BTreeV2HeaderEncoding::from_checked(&encoding, root_address, length_width)?;
         let mut nodes = vec![0; length.to_usize()?];
-        let header = header.to_bytes();
+        let header = header.to_bytes()?;
         let mut offset = 0;
         for index in 0..self.nodes().len() {
             let node = BTreeV2NodeEncoding {
@@ -412,8 +392,7 @@ impl BTreeV2Placement<'_> {
     ///
     /// Returns [`FormatError::LengthTooLarge`] if the planned record count exceeds `length_width`.
     pub fn serialize_header(&self, length_width: LengthWidth) -> Result<Vec<u8>, FormatError> {
-        self.header_encoding(length_width)
-            .map(BTreeV2HeaderEncoding::to_bytes)
+        self.header_encoding(length_width)?.to_bytes()
     }
 
     /// Serializes one complete node per iterator step, in placement order.
@@ -438,7 +417,7 @@ impl BTreeV2Placement<'_> {
     > {
         Ok(self
             .node_encodings(records)?
-            .map(|(address, node)| Ok((address, node.to_bytes()))))
+            .map(|(address, node)| Ok((address, node.to_bytes()?))))
     }
 }
 

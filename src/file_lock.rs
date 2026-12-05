@@ -403,6 +403,7 @@ pub(crate) fn clear_status_flags_at(path: &Path) -> Result<(), Error> {
 #[cfg(test)]
 mod tests {
     use hdf5_pure_core::__private::SuperblockFields;
+    use hdf5_pure_format::__private::Encode;
     use test_util_hdf5::assertion::StatusOpen;
 
     use super::*;
@@ -543,7 +544,7 @@ mod tests {
         );
         sb.set_version(version).unwrap();
         sb.set_consistency_flags(flags).unwrap();
-        let patched = write::Superblock::new(&sb).unwrap().to_bytes();
+        let patched = write::Superblock::new(&sb).unwrap().to_bytes().unwrap();
         bytes[off..off + patched.len()].copy_from_slice(&patched);
         std::fs::write(path, &bytes).unwrap();
     }

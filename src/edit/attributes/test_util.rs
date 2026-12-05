@@ -1,5 +1,7 @@
 //! Compact attribute helpers for editor tests.
 
+use hdf5_pure_format::__private::{Encode, write};
+
 use super::{AttrOp, AttributePredecessors, CompactBatch, EditedAttrs, parse_compact_attr_name};
 use crate::attribute_request::AttributeName;
 use crate::edit::object_header::OhRegion;
@@ -78,11 +80,7 @@ pub(super) fn encode_attr_body(name: &str, value: &AttrValue) -> Result<Vec<u8>,
         "a compact test value must not require global heap placement"
     );
     let message = AttributeName::try_from(name)?.build_value(value)?;
-    let body = hdf5_pure_format::__private::write::AttributeBody::new(
-        &message,
-        crate::file_writer::WIDTHS,
-    )?
-    .to_bytes();
+    let body = write::AttributeBody::new(&message, crate::file_writer::WIDTHS)?.to_bytes()?;
     if body.len() > OBJECT_HEADER_MESSAGE_MAX {
         return Err(Error::EditUnsupported(
             "group attribute is too large to encode in place",

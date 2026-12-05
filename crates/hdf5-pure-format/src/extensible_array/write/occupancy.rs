@@ -170,7 +170,7 @@ impl<'a> Occupancy<'a> {
                     });
                 }
             }
-            _ => {}
+            SlotOccupancy::Dense(_) | SlotOccupancy::Sparse(_) => {}
         }
         Ok(Self(occupancy))
     }

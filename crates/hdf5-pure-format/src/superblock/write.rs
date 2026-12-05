@@ -1,8 +1,5 @@
 //! Checked encoder for version 2 and 3 superblocks.
 
-use alloc::vec;
-use alloc::vec::Vec;
-
 use hdf5_pure_core::PhysicalAddress;
 use hdf5_pure_core::Superblock as CoreSuperblock;
 use hdf5_pure_core::SuperblockStatus;
@@ -183,16 +180,6 @@ impl Superblock {
     /// ```
     pub fn write_into(&self, output: &mut [u8]) -> Result<usize, FormatError> {
         Ok(self.encode_into(output)?)
-    }
-
-    /// Writes the superblock to a newly allocated vector of [`Self::encoded_size`] bytes.
-    pub fn to_bytes(&self) -> Vec<u8> {
-        let mut bytes = vec![0; self.encoded_len()];
-        assert!(
-            self.encode_into(&mut bytes).is_ok(),
-            "allocated buffer matches encoded_len"
-        );
-        bytes
     }
 
     /// The complete encoded length of a superblock with eight-byte addresses.

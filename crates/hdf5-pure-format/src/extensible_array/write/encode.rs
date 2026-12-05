@@ -235,12 +235,9 @@ impl ExtensibleArrayEmission<'_> {
             BlockLocation::Index { .. } => writer.index(length, slots, addresses),
             BlockLocation::Secondary(block) => {
                 let offsets = usize::from(layout.encoding().offsets().get());
-                #[cfg_attr(
-                    target_pointer_width = "32",
-                    expect(
-                        clippy::cast_possible_truncation,
-                        reason = "the checked block length fits usize and includes at least one byte per pointer"
-                    )
+                #[expect(
+                    clippy::cast_possible_truncation,
+                    reason = "the checked block length fits usize and includes at least one byte per pointer"
                 )]
                 let pointer_count = block.geometry().blocks() as usize;
                 let bitmap_len = length - layout.pages_offset_usize() - pointer_count * offsets;
@@ -262,12 +259,9 @@ impl ExtensibleArrayEmission<'_> {
 impl Encode for ExtensibleArrayEmission<'_> {
     type Error = UnexpectedEof;
 
-    #[cfg_attr(
-        target_pointer_width = "32",
-        expect(
-            clippy::cast_possible_truncation,
-            reason = "encoding preparation checks that every complete block length fits usize"
-        )
+    #[expect(
+        clippy::cast_possible_truncation,
+        reason = "encoding preparation checks that every complete block length fits usize"
     )]
     fn encoded_len(&self) -> usize {
         self.block().length() as usize

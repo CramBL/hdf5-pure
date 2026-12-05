@@ -78,6 +78,10 @@ impl<'a> Dataspace<'a> {
     }
 
     /// Writes the body to a newly allocated vector of [`Self::encoded_size`] bytes.
+    #[expect(
+        clippy::same_name_method,
+        reason = "returns Vec<u8> infallibly, whereas Encode::to_bytes returns Result<Vec<u8>, FormatError>"
+    )]
     pub fn to_bytes(&self) -> Vec<u8> {
         let mut output = vec![0; self.encoded_len()];
         self.write_body(&mut output);

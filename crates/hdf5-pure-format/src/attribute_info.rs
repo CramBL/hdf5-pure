@@ -1,7 +1,5 @@
 //! The version 0 Attribute Info message (type 0x0015).
 
-use alloc::vec;
-use alloc::vec::Vec;
 use core::fmt;
 
 use hdf5_pure_core::AttributeInfoField;
@@ -181,16 +179,6 @@ impl AttributeInfoMessage {
     /// than the body.
     pub fn write_into(&self, output: &mut [u8]) -> Result<usize, AttributeInfoOutputTooSmall> {
         self.encode_into(output)
-    }
-
-    /// Returns the version 0 body without object header padding.
-    pub fn to_bytes(&self) -> Vec<u8> {
-        let mut bytes = vec![0; self.encoded_len()];
-        assert!(
-            self.encode_into(&mut bytes).is_ok(),
-            "allocated buffer matches encoded_len"
-        );
-        bytes
     }
 
     /// Yields the prefix, optional maximum creation index, and stored addresses in two-byte pairs.

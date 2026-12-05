@@ -1,6 +1,8 @@
 use alloc::vec::Vec;
 
+use crate::attribute_message::write::AttributeBody;
 use crate::attribute_message::{AttributeFieldRanges, AttributeMessage};
+use crate::codec::Encode;
 use crate::convert::Narrow;
 use crate::error::FormatError;
 use crate::width::FormatWidths;
@@ -116,21 +118,18 @@ impl EncodedDenseAttrs {
             let creation_index = match &indices {
                 Some(indices) => {
                     let index = indices[i];
-                    if let Some(next) = next_index {
-                        if index >= next {
-                            return Err(FormatError::InvalidAttributeCreationCounter {
-                                index,
-                                next,
-                            });
-                        }
+                    if let Some(next) = next_index
+                        && index >= next
+                    {
+                        return Err(FormatError::InvalidAttributeCreationCounter { index, next });
                     }
                     u32::from(index)
                 }
                 None => position,
             };
-            let encoding = crate::attribute_message::write::AttributeBody::v3(attribute, widths)?;
+            let encoding = AttributeBody::v3(attribute, widths)?;
             attributes.push(EncodedDenseAttribute {
-                bytes: encoding.to_bytes(),
+                bytes: encoding.to_bytes()?,
                 fields: encoding.fields(),
                 creation_index,
             });

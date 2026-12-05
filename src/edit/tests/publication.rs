@@ -3,6 +3,7 @@
 use std::io::ErrorKind;
 
 use hdf5_pure_core::PhysicalAddress;
+use hdf5_pure_format::__private::Encode;
 use rstest::rstest;
 use test_util::disk_log;
 use test_util::identity::Fixture as IdentityFixture;
@@ -805,7 +806,8 @@ fn open_rejection_precedes_image_construction() {
         sb.set_consistency_flags(flags).unwrap();
         let mut bytes = hdf5_pure_format::__private::write::Superblock::new(&sb)
             .unwrap()
-            .to_bytes();
+            .to_bytes()
+            .unwrap();
         bytes[hdf5_pure_format::__private::HDF5_SIGNATURE.len()] = version;
         data[off..off + bytes.len()].copy_from_slice(&bytes);
         std::fs::write(path, &data).unwrap();
@@ -861,7 +863,8 @@ fn a_stale_consistency_flag_is_rejected_then_cleared_by_a_commit() {
             .unwrap();
         let bytes = hdf5_pure_format::__private::write::Superblock::new(&sb)
             .unwrap()
-            .to_bytes();
+            .to_bytes()
+            .unwrap();
         data[off..off + bytes.len()].copy_from_slice(&bytes);
         std::fs::write(&path, &data).unwrap();
         assert_eq!(
@@ -896,7 +899,8 @@ fn a_stale_consistency_flag_is_rejected_then_cleared_by_a_commit() {
             .unwrap();
         let bytes = hdf5_pure_format::__private::write::Superblock::new(&sb)
             .unwrap()
-            .to_bytes();
+            .to_bytes()
+            .unwrap();
         data[off..off + bytes.len()].copy_from_slice(&bytes);
         std::fs::write(&path, &data).unwrap();
     }

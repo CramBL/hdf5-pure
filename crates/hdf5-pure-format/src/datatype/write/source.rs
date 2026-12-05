@@ -33,7 +33,7 @@ impl Description<'_> {
     pub(super) fn version(&self) -> Option<DatatypeVersion> {
         match self {
             Self::Preserved(message) => Some(message.version()),
-            _ => None,
+            Self::Canonical(_) | Self::FloatingPoint(_) => None,
         }
     }
 

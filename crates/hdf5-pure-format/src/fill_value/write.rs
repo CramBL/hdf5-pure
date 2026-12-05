@@ -1,8 +1,5 @@
 //! Checked encoder for version 3 fill value messages.
 
-use alloc::vec;
-use alloc::vec::Vec;
-
 use hdf5_pure_core::FillTime;
 
 use super::message::{
@@ -25,17 +22,16 @@ use crate::codec::{Encode, Sealed};
 /// # Examples
 ///
 /// ```
-/// use hdf5_pure_format::__private::FillValueError;
-/// use hdf5_pure_format::__private::write;
-/// use hdf5_pure_format::FillTime;
+/// use hdf5_pure_format::__private::{Encode, write};
+/// use hdf5_pure_format::{FillTime, FormatError};
 ///
 /// let value = (-7i32).to_le_bytes();
 /// let body = write::FillValue::new(FillTime::IfSet, Some(&value))?;
 /// assert_eq!(
-///     body.to_bytes(),
+///     body.to_bytes()?,
 ///     [3, 0x2a, 4, 0, 0, 0, 0xf9, 0xff, 0xff, 0xff]
 /// );
-/// # Ok::<(), FillValueError>(())
+/// # Ok::<(), FormatError>(())
 /// ```
 ///
 /// [header]: crate::object_header::v2::HeaderMessage::new
@@ -76,17 +72,6 @@ impl<'a> FillValue<'a> {
             value,
             encoded_len,
         })
-    }
-
-    /// Writes the fill value message body to a newly allocated vector of
-    /// [`encoded_len`](Encode::encoded_len) bytes.
-    pub fn to_bytes(&self) -> Vec<u8> {
-        let mut bytes = vec![0; self.encoded_len()];
-        assert!(
-            self.encode_into(&mut bytes).is_ok(),
-            "allocated buffer matches encoded_len"
-        );
-        bytes
     }
 }
 

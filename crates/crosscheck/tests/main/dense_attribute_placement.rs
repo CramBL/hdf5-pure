@@ -4,7 +4,7 @@ use hdf5_pure::{Datatype, DatatypeByteOrder, File, FixedPointType};
 use hdf5_pure_core::__private::StoredAddressExt;
 use hdf5_pure_core::StoredAddress;
 use hdf5_pure_format::__private::{
-    AttributeMessage, Dataspace, DatatypeLocation, DenseAttrCreationOrder, GroupInfo,
+    AttributeMessage, Dataspace, DatatypeLocation, DenseAttrCreationOrder, Encode, GroupInfo,
     LinkInfoMessage, MessageFlags, ObjectHeaderWriter, ParsedObjectHeaderPrefix, write,
 };
 use libhdf5::file::LibraryVersion;
@@ -151,7 +151,8 @@ fn libhdf5_reads_independently_placed_dense_attributes(
     superblock.eof_address = bytes.len() as u64;
     let encoded = hdf5_pure_format::__private::write::Superblock::new(&superblock)
         .unwrap()
-        .to_bytes();
+        .to_bytes()
+        .unwrap();
     let at = usize::try_from(userblock).unwrap();
     bytes[at..at + encoded.len()].copy_from_slice(&encoded);
     std::fs::write(&path, bytes).unwrap();

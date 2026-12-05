@@ -247,6 +247,7 @@ fn select_shared_message(
 
 #[cfg(test)]
 mod tests {
+    use hdf5_pure_format::__private::Encode;
     use hdf5_pure_format::__private::ObjectHeaderPrefix;
     use hdf5_pure_format::__private::ObjectHeaderVersion;
 
@@ -329,7 +330,8 @@ mod tests {
         let mut reference =
             write::SharedReference::object_header(widths.offsets, StoredAddress::new(64))
                 .unwrap()
-                .to_bytes();
+                .to_bytes()
+                .unwrap();
         let expected = match invalid {
             InvalidReference::AddressOverflow => {
                 reference[2..].fill(0xFF);
@@ -343,7 +345,9 @@ mod tests {
                 message_type: MessageType::DATATYPE.to_u16(),
             },
             InvalidReference::MissingTable => {
-                reference = write::SharedReference::heap([0xFF; FHEAP_ID_LEN]).to_bytes();
+                reference = write::SharedReference::heap([0xFF; FHEAP_ID_LEN])
+                    .to_bytes()
+                    .unwrap();
                 FormatError::UnsupportedSohmReference
             }
             InvalidReference::TruncatedHeader => {
@@ -529,7 +533,8 @@ mod tests {
             StoredAddress::new(TARGET_ADDRESS),
         )
         .unwrap()
-        .to_bytes();
+        .to_bytes()
+        .unwrap();
         let body = resolve(&image, None, &reference, streaming).unwrap();
         assert_eq!(body.origin(), BodyOrigin::ObjectHeaderRecord { version });
 
@@ -558,7 +563,7 @@ mod tests {
         let body = resolve(
             &image,
             Some(&table),
-            &write::SharedReference::heap(id).to_bytes(),
+            &write::SharedReference::heap(id).to_bytes().unwrap(),
             streaming,
         )
         .unwrap();
@@ -579,7 +584,7 @@ mod tests {
     ) {
         let object = [dataspace::scalar().as_slice(), tail].concat();
         let (image, table, id) = heap_with_object(&object);
-        let reference = write::SharedReference::heap(id).to_bytes();
+        let reference = write::SharedReference::heap(id).to_bytes().unwrap();
         let message = attribute::Attribute::new(
             "scale",
             &datatype::f64_le(),
@@ -682,7 +687,8 @@ mod tests {
                 StoredAddress::new(TARGET_ADDRESS),
             )
             .unwrap()
-            .to_bytes();
+            .to_bytes()
+            .unwrap();
             resolve(&image, None, &reference, false).unwrap()
         };
         assert_eq!(body.into_bytes(), allocated);
@@ -730,7 +736,7 @@ mod tests {
         let header = header_with(vec![message(
             MessageType::ATTRIBUTE,
             MessageFlags::SHARED,
-            reference.to_bytes(),
+            reference.to_bytes()?,
         )]);
         if !streaming {
             return crate::attribute::extract_attributes_full(

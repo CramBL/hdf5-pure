@@ -42,7 +42,7 @@ pub fn encode_global_heap_collection(
     objects: &[&[u8]],
 ) -> Result<Vec<u8>, GlobalHeapCollectionError> {
     GlobalHeapCollection::from_objects(length_width, objects)?
-        .serialize()
+        .to_bytes()
         .map_err(GlobalHeapCollectionError::from)
 }
 
@@ -104,7 +104,7 @@ impl<'a> GlobalHeapMember<'a> {
 /// The encoder writes an index-zero free-space header when the remaining extent can hold it,
 /// including that header in the stored free-space size. A shorter terminal span has an implied
 /// header, and a full collection has no free-space record. Padding and terminal free bytes are
-/// zeroed. Use [`Encode::encode_into`] to write into an existing slice or [`Self::serialize`] to
+/// zeroed. Use [`Encode::encode_into`] to write into an existing slice or [`Encode::to_bytes`] to
 /// allocate an owned buffer. The collection is defined in "Global Heap" of the [format
 /// specification, version 4.0][spec].
 ///
@@ -130,6 +130,32 @@ impl<'a> GlobalHeapMember<'a> {
 /// assert_eq!(&bytes[16..20], &[0x90, 1, 0, 0]);
 /// assert_eq!(&bytes[32..37], b"alpha");
 /// assert_eq!(&bytes[40..44], &[7, 0, 9, 0]);
+/// # Ok::<(), FormatError>(())
+/// ```
+///
+/// A 4096-byte allocation can end immediately after a member, in an implied free span, or
+/// after an explicit free-space header:
+///
+/// ```
+/// use core::num::NonZeroU16;
+/// use hdf5_pure_format::__private::{Encode, GlobalHeapMember, write};
+/// use hdf5_pure_format::{FormatError, LengthWidth};
+///
+/// for payload_size in [4064, 4056, 4048] {
+///     let payload = vec![0xAB; payload_size];
+///     let members = [GlobalHeapMember::new(NonZeroU16::MIN, 0, &payload)];
+///     let bytes = write::GlobalHeapCollection::new(LengthWidth::Eight, 4096, &members)?
+///         .to_bytes()?;
+///     let end = 32 + payload_size;
+///     assert_eq!(bytes.len(), 4096);
+///     assert_eq!(&bytes[32..end], payload);
+///     if payload_size == 4048 {
+///         assert_eq!(&bytes[end..end + 8], &[0; 8]);
+///         assert_eq!(&bytes[end + 8..], &16u64.to_le_bytes());
+///     } else {
+///         assert!(bytes[end..].iter().all(|byte| *byte == 0));
+///     }
+/// }
 /// # Ok::<(), FormatError>(())
 /// ```
 ///
@@ -210,66 +236,17 @@ impl<'a> GlobalHeapCollection<'a> {
             });
         }
         Self::from_members(lengths, Members::Consecutive(objects), Capacity::Derived).map_err(
-            |error| match error {
-                FormatError::LengthTooLarge { length, .. } => GlobalHeapCollectionError::TooLarge {
-                    size: length,
-                    length_width: lengths,
-                },
-                error => GlobalHeapCollectionError::Format(error),
+            |error| {
+                if let FormatError::LengthTooLarge { length, .. } = error {
+                    GlobalHeapCollectionError::TooLarge {
+                        size: length,
+                        length_width: lengths,
+                    }
+                } else {
+                    GlobalHeapCollectionError::Format(error)
+                }
             },
         )
-    }
-
-    /// Encodes the complete collection into one owned buffer.
-    ///
-    /// Writes the supplied indices, counts, and payloads in physical order at the prepared length
-    /// width. The returned buffer has [`Encode::encoded_len`] bytes.
-    ///
-    /// # Errors
-    ///
-    /// Returns [`FormatError::AllocationFailed`] if reserving the output buffer fails.
-    ///
-    /// # Examples
-    ///
-    /// A 4096-byte allocation can end immediately after a member, in an implied free span, or
-    /// after an explicit free-space header:
-    ///
-    /// ```
-    /// use core::num::NonZeroU16;
-    /// use hdf5_pure_format::__private::GlobalHeapMember;
-    /// use hdf5_pure_format::__private::write;
-    /// use hdf5_pure_format::{FormatError, LengthWidth};
-    ///
-    /// for payload_size in [4064, 4056, 4048] {
-    ///     let payload = vec![0xAB; payload_size];
-    ///     let members = [GlobalHeapMember::new(NonZeroU16::MIN, 0, &payload)];
-    ///     let bytes = write::GlobalHeapCollection::new(LengthWidth::Eight, 4096, &members)?
-    ///         .serialize()?;
-    ///     let end = 32 + payload_size;
-    ///     assert_eq!(bytes.len(), 4096);
-    ///     assert_eq!(&bytes[32..end], payload);
-    ///     if payload_size == 4048 {
-    ///         assert_eq!(&bytes[end..end + 8], &[0; 8]);
-    ///         assert_eq!(&bytes[end + 8..], &16u64.to_le_bytes());
-    ///     } else {
-    ///         assert!(bytes[end..].iter().all(|byte| *byte == 0));
-    ///     }
-    /// }
-    /// # Ok::<(), FormatError>(())
-    /// ```
-    pub fn serialize(&self) -> Result<Vec<u8>, FormatError> {
-        let len = self.encoded_len();
-        let mut output = Vec::new();
-        output
-            .try_reserve_exact(len)
-            .map_err(|source| FormatError::AllocationFailed {
-                values: len,
-                source,
-            })?;
-        output.resize(len, 0);
-        let written = self.encode_into(&mut output)?;
-        debug_assert_eq!(written, len);
-        Ok(output)
     }
 
     /// Returns the width used for collection and object sizes.

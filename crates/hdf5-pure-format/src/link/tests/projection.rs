@@ -104,7 +104,7 @@ fn soft_link() {
 
     let msg = LinkMessage::parse(&data, OffsetWidth::Eight).unwrap();
     assert_eq!(msg.name, "link");
-    assert_eq!(msg.link_target, LinkTarget::soft(target.to_string()));
+    assert_eq!(msg.link_target, LinkTarget::soft(target.to_owned()));
 }
 
 #[test]

@@ -146,7 +146,7 @@ fn read_inline_plus_data_blocks() {
     let blk_off_size = (10usize).div_ceil(8); // max_nelmts_bits=10
     let mut dbpos = data_block_offset + 6 + osv + blk_off_size;
     for i in 0..min_dblk_nelmts as usize {
-        let addr = base_addr + (idx_blk_elmts as u64 + i as u64) * chunk_byte_size;
+        let addr = base_addr + (u64::from(idx_blk_elmts) + i as u64) * chunk_byte_size;
         file_data[dbpos..dbpos + osv].copy_from_slice(&addr.to_le_bytes());
         dbpos += osv;
     }

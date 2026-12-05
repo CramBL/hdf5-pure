@@ -125,7 +125,16 @@ impl DatatypeMessage {
             DatatypeProperties::Compound { .. } => DatatypeVersion::Two,
             DatatypeProperties::Array { .. } => DatatypeVersion::Three,
             DatatypeProperties::Complex { .. } => DatatypeVersion::Five,
-            _ => DatatypeVersion::One,
+            DatatypeProperties::FixedPoint(_)
+            | DatatypeProperties::FloatingPoint(_)
+            | DatatypeProperties::Time(_)
+            | DatatypeProperties::String { .. }
+            | DatatypeProperties::BitField(_)
+            | DatatypeProperties::Opaque { .. }
+            | DatatypeProperties::CompoundV1 { .. }
+            | DatatypeProperties::Enumeration { .. }
+            | DatatypeProperties::VariableLengthSequence { .. }
+            | DatatypeProperties::VariableLengthString { .. } => DatatypeVersion::One,
         };
         version.for_class(class, minimum)?;
         match &properties {
@@ -191,7 +200,9 @@ impl DatatypeMessage {
                 };
                 ComplexType::new(component)?;
             }
-            _ => {}
+            DatatypeProperties::FixedPoint(_)
+            | DatatypeProperties::Time(_)
+            | DatatypeProperties::BitField(_) => {}
         }
         Ok(Self {
             version,

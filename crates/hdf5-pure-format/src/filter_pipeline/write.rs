@@ -126,6 +126,10 @@ impl<'a> FilterPipeline<'a> {
     }
 
     /// Encodes the body using a single allocation of [`Self::encoded_size`] bytes.
+    #[expect(
+        clippy::same_name_method,
+        reason = "returns Vec<u8> infallibly, whereas Encode::to_bytes returns Result<Vec<u8>, FormatError>"
+    )]
     pub fn to_bytes(&self) -> Vec<u8> {
         let mut bytes = vec![0; self.encoded_len()];
         self.write_body(&mut bytes);

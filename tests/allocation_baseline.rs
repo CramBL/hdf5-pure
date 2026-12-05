@@ -145,7 +145,7 @@ fn hard_link_messages_match_recorded_figures(profiler: &heapscope::Profiler) {
     use hdf5_pure::{OffsetWidth, StoredAddress};
     use hdf5_pure_core::__private::StoredAddressExt;
     use hdf5_pure_format::__private::{
-        GroupLinkStorage, LinkInfoMessage, OwnedLink, OwnedLinkTarget,
+        Encode, GroupLinkStorage, LinkInfoMessage, OwnedLink, OwnedLinkTarget,
     };
     use test_util::allocation;
     use test_util::link_message::HardLink;
@@ -171,7 +171,9 @@ fn hard_link_messages_match_recorded_figures(profiler: &heapscope::Profiler) {
         expected.push((name.into_bytes(), StoredAddress::new(address)));
     }
 
-    let info_bytes = LinkInfoMessage::compact(OffsetWidth::Eight, None, false).to_bytes();
+    let info_bytes = LinkInfoMessage::compact(OffsetWidth::Eight, None, false)
+        .to_bytes()
+        .unwrap();
 
     let (storage, measured) = allocation::measure_with_profiler(
         profiler,

@@ -35,7 +35,7 @@ impl DataspaceType {
 ///
 /// A simple dataspace has one to 255 dimensions. Each current dimension is finite
 /// and at most its maximum. Scalar and null dataspaces have rank zero.
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Clone, Debug, Eq, PartialEq)]
 pub struct Dataspace {
     /// The type of this dataspace.
     space_type: DataspaceType,

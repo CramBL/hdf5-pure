@@ -8,6 +8,7 @@ use hdf5_pure_core::__private::FileRange;
 use hdf5_pure_core::CompoundMember;
 use hdf5_pure_core::DatatypeMemberName;
 use hdf5_pure_format::__private::AttributePhaseChange;
+use hdf5_pure_format::__private::Encode;
 use hdf5_pure_format::__private::LayoutVersion;
 use hdf5_pure_format::__private::MessageRecordLayout;
 use hdf5_pure_format::__private::ObjectHeaderPrefix;
@@ -145,12 +146,10 @@ fn editor_reports_a_missing_continuation_length_before_an_undefined_address() {
 #[test]
 fn shared_attribute_detection_uses_attribute_message_flags() {
     let message = crate::type_builders::build_attr_message("a", &AttrValue::I64(1)).unwrap();
-    let body = hdf5_pure_format::__private::write::AttributeBody::new(
-        &message,
-        crate::file_writer::WIDTHS,
-    )
-    .unwrap()
-    .to_bytes();
+    let body = write::AttributeBody::new(&message, crate::file_writer::WIDTHS)
+        .unwrap()
+        .to_bytes()
+        .unwrap();
     let private = message_record(MessageType::ATTRIBUTE, &body);
     assert!(!edit::attributes::region_has_shared_attr(&plain_region(private.clone())).unwrap());
 
@@ -259,7 +258,8 @@ fn a_copy_whose_committed_datatype_cannot_be_read_reports_the_read_failure() {
             StoredAddress::new(248),
         )
         .unwrap()
-        .to_bytes(),
+        .to_bytes()
+        .unwrap(),
     );
     bytes[3] = MessageFlags::SHARED.get();
     let tree = verbatim_copy(plain_region(bytes), DenseAttrSet::default());
@@ -1329,7 +1329,9 @@ fn an_attribute_info_rewrite_preserves_record_metadata_and_unrelated_bytes(
         attribute_phase_change: Some(FIXTURE_PHASE),
     };
     let records = |max, indexed: bool| {
-        let info = AttributeInfoMessage::compact(OFFSET_WIDTH, Some(max), indexed).to_bytes();
+        let info = AttributeInfoMessage::compact(OFFSET_WIDTH, Some(max), indexed)
+            .to_bytes()
+            .unwrap();
         let first_info = edit_test_util::fixture_record(
             layout,
             MessageType::ATTRIBUTE_INFO,
@@ -1735,7 +1737,8 @@ fn edit_session_reports_root_address_overflow_when_resolving_a_path() {
     sb.root_group_address = StoredAddress::new(u64::MAX - 1);
     let bytes = hdf5_pure_format::__private::write::Superblock::new(&sb)
         .unwrap()
-        .to_bytes();
+        .to_bytes()
+        .unwrap();
     data[off..off + bytes.len()].copy_from_slice(&bytes);
     std::fs::write(&path, &data).unwrap();
 
@@ -2104,9 +2107,10 @@ fn hard_link_region(trailing: &[u8]) -> OhRegion {
 fn inline_attr_region(attr: &crate::attribute::AttributeMessage) -> OhRegion {
     plain_region(message_record(
         MessageType::ATTRIBUTE,
-        &hdf5_pure_format::__private::write::AttributeBody::v3(attr, crate::file_writer::WIDTHS)
+        &write::AttributeBody::v3(attr, crate::file_writer::WIDTHS)
             .unwrap()
-            .to_bytes(),
+            .to_bytes()
+            .unwrap(),
     ))
 }
 
@@ -2194,9 +2198,10 @@ fn recorded_link_max(region: &OhRegion) -> Option<u64> {
 const TRACKED: MessageRecordLayout = MessageRecordLayout::from_header_flags(0x0C);
 fn attr_body(name: &str, value: i64) -> Vec<u8> {
     let message = crate::type_builders::build_attr_message(name, &AttrValue::I64(value)).unwrap();
-    hdf5_pure_format::__private::write::AttributeBody::new(&message, crate::file_writer::WIDTHS)
+    write::AttributeBody::new(&message, crate::file_writer::WIDTHS)
         .unwrap()
         .to_bytes()
+        .unwrap()
 }
 
 fn attr_region(layout: MessageRecordLayout, attrs: &[(&str, u16)], max: u16) -> OhRegion {
@@ -2212,8 +2217,11 @@ fn attr_region_in(props: ObjectHeaderPrefix, attrs: &[(&str, u16)], max: u16) ->
         layout.tracks_creation_order().then_some(max),
         layout.indexes_creation_order(),
     );
-    let mut record =
-        edit_test_util::fixture_message(layout, MessageType::ATTRIBUTE_INFO, &info.to_bytes());
+    let mut record = edit_test_util::fixture_message(
+        layout,
+        MessageType::ATTRIBUTE_INFO,
+        &info.to_bytes().unwrap(),
+    );
     record[3] = MessageFlags::FORBID_SHARING.get();
     region.push_bytes(&record);
     for (name, index) in attrs {

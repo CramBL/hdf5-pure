@@ -3,7 +3,7 @@ use std::sync::Arc;
 
 use hdf5_pure_core::__private::StoredAddressExt;
 
-use hdf5_pure_format::__private as format;
+use hdf5_pure_format::__private::{self as format, Encode};
 use rstest::rstest;
 use test_util::global_heap;
 use test_util::image::Image;
@@ -304,7 +304,10 @@ fn with_width_engine(base: UserblockSize, widths: Widths, inspect: impl FnOnce(&
         false,
     );
     let root = Header::new()
-        .message(Message::new(MessageType::LINK_INFO, &link_info.to_bytes()))
+        .message(Message::new(
+            MessageType::LINK_INFO,
+            &link_info.to_bytes().unwrap(),
+        ))
         .build();
     let mut image = Image::new();
     let base_at = usize::try_from(base.get()).unwrap();

@@ -101,10 +101,10 @@ fn message_writes_prepared_data_layout_into_bounded_slice() {
             .unwrap();
         assert_eq!(parsed.msg_type(), MessageType::DATA_LAYOUT);
         assert_eq!(parsed.flags(), MessageFlags::CONSTANT);
-        assert_eq!(parsed.body(), layout.to_bytes().as_slice());
+        assert_eq!(parsed.body(), layout.to_bytes().unwrap().as_slice());
         assert_eq!(
             read::DataLayout::decode_frame(parsed.body(), widths).unwrap(),
-            read::DataLayout::decode_frame(&layout.to_bytes(), widths).unwrap()
+            read::DataLayout::decode_frame(&layout.to_bytes().unwrap(), widths).unwrap()
         );
 
         let by_value =

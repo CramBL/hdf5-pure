@@ -2,8 +2,8 @@ use std::ops::Range;
 use std::path::Path;
 
 use hdf5_pure_core::DecodedStoredAddress;
-use hdf5_pure_format::__private as format;
 use hdf5_pure_format::__private::OffsetWidth;
+use hdf5_pure_format::__private::{self as format, Encode};
 use hdf5_pure_format::__private::{AttributeCreationOrderIndex, AttributeInfoMessage};
 use hdf5_pure_space::__private::AGGREGATE_BLOCK_SIZE;
 use rstest::rstest;
@@ -187,8 +187,8 @@ fn a_malformed_live_collection_is_an_error() {
 
 #[rstest]
 #[case::unknown_message(vec![Message::new(MessageType(0x7f), &[])])]
-#[case::shared_dataspace(vec![Message::new(MessageType::DATASPACE, &format::write::SharedReference::heap([0; format::FHEAP_ID_LEN]).to_bytes()).with_flags(MessageFlags::SHARED)])]
-#[case::shared_attribute(vec![Message::new(MessageType::ATTRIBUTE, &format::write::SharedReference::heap([0; format::FHEAP_ID_LEN]).to_bytes()).with_flags(MessageFlags::SHARED)])]
+#[case::shared_dataspace(vec![Message::new(MessageType::DATASPACE, &format::write::SharedReference::heap([0; format::FHEAP_ID_LEN]).to_bytes().unwrap()).with_flags(MessageFlags::SHARED)])]
+#[case::shared_attribute(vec![Message::new(MessageType::ATTRIBUTE, &format::write::SharedReference::heap([0; format::FHEAP_ID_LEN]).to_bytes().unwrap()).with_flags(MessageFlags::SHARED)])]
 #[case::object_reference_dataset(object_reference_dataset())]
 #[case::object_reference_attribute(vec![Message::new(
     MessageType::ATTRIBUTE,
@@ -337,7 +337,10 @@ fn inconsistent_heap_ownership_is_returned_as_a_typed_error() {
     .unwrap();
     let root = image.append(
         &Header::new()
-            .message(Message::new(MessageType::ATTRIBUTE_INFO, &info.to_bytes()))
+            .message(Message::new(
+                MessageType::ATTRIBUTE_INFO,
+                &info.to_bytes().unwrap(),
+            ))
             .build(),
     );
     image.place(
@@ -382,8 +385,8 @@ fn a_version_one_header_has_incomplete_ownership() {
 
 #[rstest]
 #[case::unknown_message(Message::new(MessageType(0x7f), &[]))]
-#[case::shared_dataspace(Message::new(MessageType::DATASPACE, &format::write::SharedReference::heap([0; format::FHEAP_ID_LEN]).to_bytes()).with_flags(MessageFlags::SHARED))]
-#[case::shared_attribute(Message::new(MessageType::ATTRIBUTE, &format::write::SharedReference::heap([0; format::FHEAP_ID_LEN]).to_bytes()).with_flags(MessageFlags::SHARED))]
+#[case::shared_dataspace(Message::new(MessageType::DATASPACE, &format::write::SharedReference::heap([0; format::FHEAP_ID_LEN]).to_bytes().unwrap()).with_flags(MessageFlags::SHARED))]
+#[case::shared_attribute(Message::new(MessageType::ATTRIBUTE, &format::write::SharedReference::heap([0; format::FHEAP_ID_LEN]).to_bytes().unwrap()).with_flags(MessageFlags::SHARED))]
 fn incomplete_coverage_still_returns_later_parser_errors(#[case] unsupported: Message) {
     let path = temp::temp_path("incomplete_malformed_ownership.h5");
     let bytes = ownership_chain(
@@ -495,6 +498,7 @@ fn attribute_heap_at_superblock() -> Vec<u8> {
     )
     .unwrap()
     .to_bytes()
+    .unwrap()
 }
 
 const SUPERBLOCK_VERSION: u8 = 3;

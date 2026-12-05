@@ -7,7 +7,7 @@ use hdf5_pure_core::{
 };
 use hdf5_pure_format::__private::write;
 use hdf5_pure_format::__private::{
-    DecodeFrame, DecodePrefix, FormatWidths, HDF5_SIGNATURE, ModernSuperblockLayout,
+    DecodeFrame, DecodePrefix, Encode, FormatWidths, HDF5_SIGNATURE, ModernSuperblockLayout,
     SuperblockCandidate, SuperblockCandidateRead, SuperblockLocator,
 };
 use hdf5_pure_format::FormatError;
@@ -39,7 +39,7 @@ fn writer_encodes_independent_address_and_length_widths(
 
     assert_eq!(layout.encoded_size(), expected.len());
     assert_eq!(encoder.encoded_size(), expected.len());
-    assert_eq!(encoder.to_bytes(), expected);
+    assert_eq!(encoder.to_bytes().unwrap(), expected);
     let mut output = [0xa5; write::Superblock::MAX_ENCODED_SIZE];
     let written = encoder.write_into(&mut output).unwrap();
     assert_eq!(written, expected.len());

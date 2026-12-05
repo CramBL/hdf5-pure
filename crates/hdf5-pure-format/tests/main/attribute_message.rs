@@ -7,8 +7,9 @@ use hdf5_pure_core::{
 };
 use hdf5_pure_format::__private::write::HeaderMessage;
 use hdf5_pure_format::__private::{
-    AttributeContext, AttributeMessage, Dataspace, DatatypeLocation, DecodePrefix, FormatWidths,
-    MessageFlags, MessageRecordLayout, OwnedBody, SharedMessageRef, SharedResolver, read, write,
+    AttributeContext, AttributeMessage, Dataspace, DatatypeLocation, DecodePrefix, Encode,
+    FormatWidths, MessageFlags, MessageRecordLayout, OwnedBody, SharedMessageRef, SharedResolver,
+    read, write,
 };
 use hdf5_pure_format::{Datatype, MessageType};
 use rstest::rstest;
@@ -326,7 +327,7 @@ fn prepared_field_ranges_are_the_decoded_field_ranges(
     };
     let prepared = prepare(&message, widths).unwrap();
     let decoded = read::Attribute::decode_prefix(
-        &prepared.to_bytes(),
+        &prepared.to_bytes().unwrap(),
         AttributeContext::new(widths, &F64Targets),
     )
     .unwrap()
@@ -353,7 +354,7 @@ fn prepared_attribute_decodes_to_itself_within_its_encoded_length(
         lengths: LengthWidth::Two,
     };
     let prepared = prepare(&message, widths).unwrap();
-    let mut input = prepared.to_bytes();
+    let mut input = prepared.to_bytes().unwrap();
     input.extend_from_slice(&[0xa5; 3]);
     let (decoded, consumed) =
         read::Attribute::decode_prefix(&input, AttributeContext::new(widths, &F64Targets))
@@ -549,7 +550,7 @@ fn f64_committed_attribute() -> AttributeMessage {
 fn assert_bounded_encoding(prepared: &write::AttributeBody<'_>, expected: &[u8]) {
     let len = expected.len();
     assert_eq!(prepared.encoded_size(), len);
-    assert_eq!(prepared.to_bytes(), expected);
+    assert_eq!(prepared.to_bytes().unwrap(), expected);
     #[repr(C, align(8))]
     struct Aligned([u8; 128]);
     let mut storage = Aligned([0xa5; 128]);

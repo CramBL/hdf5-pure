@@ -1,7 +1,5 @@
 //! Checked encoders for Data Layout messages.
 
-use alloc::vec;
-use alloc::vec::Vec;
 use core::ops::Range;
 
 use super::layout::{
@@ -25,7 +23,7 @@ use crate::width::{FormatWidths, OffsetWidth};
 ///
 /// Constructors check lengths, addresses, chunk dimensions, and index parameters up front and
 /// retain the exact encoded size. A caller encodes the body through [`Encode`],
-/// [`HeaderMessage::new`][message], [`Self::write_into`], or [`Self::to_bytes`].
+/// [`HeaderMessage::new`][message], [`Self::write_into`], or [`Encode::to_bytes`].
 ///
 /// The message body is defined in "The Data Layout Message" of the
 /// [format specification, version 4.0][spec].
@@ -266,7 +264,7 @@ impl<'a> DataLayout<'a> {
             LayoutStorage::Compact { data, .. } => {
                 Some(COMPACT_DATA_OFFSET..COMPACT_DATA_OFFSET + data.len())
             }
-            _ => None,
+            LayoutStorage::Contiguous { .. } | LayoutStorage::ChunkedV4 { .. } => None,
         }
     }
 
@@ -324,17 +322,6 @@ impl<'a> DataLayout<'a> {
     /// leaving `output` unchanged.
     pub fn write_into(&self, output: &mut [u8]) -> Result<usize, FormatError> {
         Ok(self.encode_into(output)?)
-    }
-
-    /// Encodes the message body into a newly allocated vector of [`Self::encoded_size`] bytes.
-    pub fn to_bytes(&self) -> Vec<u8> {
-        let mut output = vec![0; self.encoded_len()];
-        assert_eq!(
-            self.encode_into(&mut output),
-            Ok(self.encoded_len()),
-            "allocated output matches the prepared layout length"
-        );
-        output
     }
 
     fn prepare_chunked_v4(

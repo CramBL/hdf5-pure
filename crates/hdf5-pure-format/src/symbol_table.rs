@@ -34,7 +34,7 @@ use crate::width::{FormatWidths, OffsetWidth};
 /// 4.0][spec].
 ///
 /// [spec]: https://support.hdfgroup.org/documentation/hdf5/latest/_f_m_t4.html#subsubsec_fmt4_dataobject_hdr_msg_stmgroup
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Debug, Eq, PartialEq)]
 pub struct SymbolTableMessage {
     /// The address of the group's version 1 B-tree, of node type 0.
     pub btree_address: StoredAddress,

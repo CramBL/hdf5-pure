@@ -9,6 +9,7 @@ use std::sync::Mutex;
 
 use hdf5_pure_core::__private::FileRange;
 use hdf5_pure_core::PhysicalAddress;
+use hdf5_pure_format::__private::Encode;
 use hdf5_pure_space::__private::AllocationClass;
 use hdf5_pure_space::__private::FreeClass;
 use hdf5_pure_space::__private::PageType;
@@ -723,7 +724,8 @@ fn publication_write_errors_require_verified_session_bytes(
     let expected =
         hdf5_pure_format::__private::write::Superblock::new(control.context.superblock())
             .unwrap()
-            .to_bytes();
+            .to_bytes()
+            .unwrap();
     drop(control);
     let barriers = Arc::new(Mutex::new(Vec::new()));
     let mut engine = WriteEngine::open_with_page_failure(
@@ -1273,7 +1275,8 @@ fn invalid_page_eoa_is_rejected_before_mutation(#[case] eoa: u64) {
     sb.eof_address = eoa;
     let encoded = hdf5_pure_format::__private::write::Superblock::new(&sb)
         .unwrap()
-        .to_bytes();
+        .to_bytes()
+        .unwrap();
     bytes[..encoded.len()].copy_from_slice(&encoded);
     fs::write(&path, &bytes).unwrap();
     let error = File::open_rw(&path).unwrap_err();

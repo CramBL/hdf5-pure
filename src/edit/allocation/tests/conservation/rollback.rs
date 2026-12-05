@@ -5,6 +5,7 @@ use std::io::ErrorKind;
 use std::path::Path;
 
 use hdf5_pure_format::__private::ChunkIndexFields;
+use hdf5_pure_format::__private::Encode;
 use rstest::rstest;
 use test_util::allocation_oracle::AllocationKind;
 use test_util::data_layout;
@@ -332,7 +333,8 @@ pub(super) fn force_tail(path: &Path) {
     info.manager_addrs.fill(DecodedStoredAddress::Undefined);
     let encoded = super::format::write::FileSpaceInfo::new(context.widths(), &info)
         .unwrap()
-        .to_bytes();
+        .to_bytes()
+        .unwrap();
     super::extents::replace_space_info(&mut bytes, &context, extension, &encoded);
     fs::write(path, bytes).unwrap();
     assert!(Observation::read(&fs::read(path).unwrap()).free.is_empty());

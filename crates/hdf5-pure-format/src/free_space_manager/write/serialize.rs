@@ -1,7 +1,6 @@
 use alloc::vec::Vec;
 
 use crate::address::StoredAddress;
-use crate::bytes::UnexpectedEof;
 use crate::codec::Encode;
 use crate::error::FormatError;
 use crate::free_space_manager::FreeSection;
@@ -99,29 +98,9 @@ pub fn serialize_free_space_manager_with_allocation(
     let plan = FreeSpaceManager::new(widths, sections.iter().copied(), class_id)?;
     let manager = plan.place(fshd_addr, fsse_addr, section_list_allocated)?;
     Ok((
-        encode_to_vec(manager.header())?,
-        encode_to_vec(manager.section_list())?,
+        manager.header().to_bytes()?,
+        manager.section_list().to_bytes()?,
     ))
-}
-
-/// Reserves a buffer for the block's complete encoding, then writes the block into it.
-///
-/// # Errors
-///
-/// Returns [`FormatError::AllocationFailed`] if the reservation fails. Propagates errors
-/// from [`Encode::encode_into`].
-fn encode_to_vec(block: impl Encode<Error = UnexpectedEof>) -> Result<Vec<u8>, FormatError> {
-    let length = block.encoded_len();
-    let mut bytes = Vec::new();
-    bytes
-        .try_reserve_exact(length)
-        .map_err(|source| FormatError::AllocationFailed {
-            values: length,
-            source,
-        })?;
-    bytes.resize(length, 0);
-    block.encode_into(&mut bytes)?;
-    Ok(bytes)
 }
 
 #[cfg(test)]

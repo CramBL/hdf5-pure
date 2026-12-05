@@ -6,9 +6,6 @@
 //!
 //! [spec]: https://support.hdfgroup.org/documentation/hdf5/latest/_f_m_t4.html#subsubsec_fmt4_dataobject_hdr_msg_linkinfo
 
-use alloc::vec;
-use alloc::vec::Vec;
-
 use crate::address::{DecodedStoredAddress, StoredAddress};
 use crate::bytes::{ByteCursor, UnexpectedEof};
 use crate::codec::{self, DecodeFrame, DecodePrefix, Encode, Parsed, Sealed};
@@ -193,16 +190,6 @@ impl LinkInfoMessage {
     /// ```
     pub fn write_into(&self, output: &mut [u8]) -> Result<usize, FormatError> {
         Ok(self.encode_into(output)?)
-    }
-
-    /// Returns the encoded body in an owned buffer, excluding object header padding.
-    pub fn to_bytes(&self) -> Vec<u8> {
-        let mut body = vec![0; self.encoded_len()];
-        assert!(
-            self.encode_into(&mut body).is_ok(),
-            "allocated buffer matches encoded_len"
-        );
-        body
     }
 
     /// Constructs a body from addresses that fit `offset_width`.

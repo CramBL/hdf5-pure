@@ -8,6 +8,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Added
 
+- `CharacterSet` and `StringPadding` implement `Eq`
+  ([#1454](https://github.com/CramBL/hdf5-pure/pull/1454)).
 - `FormatError::InvalidAttributePadding` reports a nonzero padding byte between the fields of a
   version 1 attribute message ([#1435](https://github.com/CramBL/hdf5-pure/pull/1435)).
 - `File::commit` reclaims obsolete global-heap members while preserving live member identities,

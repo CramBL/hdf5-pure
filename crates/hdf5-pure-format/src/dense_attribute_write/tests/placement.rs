@@ -5,7 +5,7 @@ use rstest::rstest;
 use crate::address::{StoredAddress, StoredAddressExt};
 use crate::attribute_info::AttributeInfoMessage;
 use crate::attribute_message::AttributeMessage;
-use crate::codec::DecodeFrame;
+use crate::codec::{DecodeFrame, Encode};
 use crate::dense_attribute_write::{DenseAttrCreationOrder, DenseAttrs, test_support};
 use crate::error::FormatError;
 use crate::width::{FormatWidths, LengthWidth, OffsetWidth};
@@ -116,8 +116,11 @@ fn assert_valid_extent(widths: FormatWidths, attrs: &[AttributeMessage]) {
         built.attribute_info,
         plan.attribute_info_for_heap(base).unwrap()
     );
-    let info = AttributeInfoMessage::decode_frame(&built.attribute_info.to_bytes(), widths.offsets)
-        .unwrap();
+    let info = AttributeInfoMessage::decode_frame(
+        &built.attribute_info.to_bytes().unwrap(),
+        widths.offsets,
+    )
+    .unwrap();
     assert_eq!(info.fractal_heap_address(), Some(base));
     assert!(info.btree_name_index_address().unwrap().get() < maximum);
 }

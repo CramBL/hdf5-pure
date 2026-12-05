@@ -59,7 +59,7 @@ fn chosen_page_chunks_preserve_prefix_properties(#[case] layout: MessageRecordLa
             (StoredAddress::new(12_288), 128),
         ]
     );
-    let bytes = plan.encode();
+    let bytes = plan.encode().unwrap();
     assert_eq!(
         ParsedObjectHeaderPrefix::parse_prefix(&bytes)
             .unwrap()
@@ -117,7 +117,7 @@ fn chunk_encodings_write_root_and_continuation_frames_with_gap_and_nil_layouts(
         .unwrap();
 
     let encoded_chunks = plan.encode_chunks().collect::<Vec<_>>();
-    let concatenated = plan.encode();
+    let concatenated = plan.encode().unwrap();
     let mut from_encoders = Vec::new();
 
     for (index, ((address, encoding), (chunk_address, chunk_bytes))) in
@@ -206,7 +206,7 @@ fn single_chunk_allocation_distinguishes_terminal_gap_from_nil_record(
     let len = encoding.encoded_len();
     let mut output = vec![0x5a; len + 3];
     assert_eq!(encoding.encode_into(&mut output).unwrap(), len);
-    assert_eq!(&output[..len], plan.encode().as_slice());
+    assert_eq!(&output[..len], plan.encode().unwrap().as_slice());
     assert_eq!(&output[len..], [0x5a; 3]);
 
     let root = ObjectHeaderRootChunk::decode_prefix(&output[..len], ())

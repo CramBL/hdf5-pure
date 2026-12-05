@@ -10,7 +10,7 @@ use hdf5_pure::FillTime;
 use hdf5_pure::ReferenceType;
 use hdf5_pure::StringPadding;
 use hdf5_pure_core::VariableLengthType;
-use hdf5_pure_format::__private as format;
+use hdf5_pure_format::__private::{self as format, Encode};
 use test_util::attribute::Attribute;
 use test_util::data_layout;
 use test_util::dataspace;
@@ -87,7 +87,8 @@ impl Form {
                         Some(&elements[..element_size]),
                     )
                     .unwrap()
-                    .to_bytes(),
+                    .to_bytes()
+                    .unwrap(),
                 ));
                 data_layout::contiguous(UNDEFINED_ADDRESS, elements.len() as u64)
             }
@@ -161,7 +162,10 @@ impl Fixture {
         } = self;
         let link_info = format::LinkInfoMessage::compact(format::OffsetWidth::Eight, None, false);
         let root = Header::new()
-            .message(Message::new(MessageType::LINK_INFO, &link_info.to_bytes()))
+            .message(Message::new(
+                MessageType::LINK_INFO,
+                &link_info.to_bytes().unwrap(),
+            ))
             .messages(root_count.map(|count| Message::reference_count(count.get())))
             .messages(links)
             .build();

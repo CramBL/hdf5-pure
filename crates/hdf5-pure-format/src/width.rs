@@ -136,11 +136,14 @@ impl UintWidth {
 
     /// Returns the narrowest width that can represent `value`.
     pub fn smallest_for_value(value: u64) -> Self {
-        match u32::try_from(value) {
-            Ok(value) if value <= u32::from(u8::MAX) => Self::One,
-            Ok(value) if value <= u32::from(u16::MAX) => Self::Two,
-            Ok(_) => Self::Four,
-            Err(_) => Self::Eight,
+        if u8::try_from(value).is_ok() {
+            Self::One
+        } else if u16::try_from(value).is_ok() {
+            Self::Two
+        } else if u32::try_from(value).is_ok() {
+            Self::Four
+        } else {
+            Self::Eight
         }
     }
 

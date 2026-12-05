@@ -5,6 +5,7 @@ use rstest::rstest;
 use test_util::attribute::{UnpaddedAttribute, UnpaddedVersion};
 use test_util::{dataspace, datatype};
 
+use crate::attribute_message::write::AttributeBody;
 use crate::dataspace::Dataspace;
 use crate::datatype::Datatype;
 use crate::shared_message::DatatypeLocation;
@@ -180,7 +181,7 @@ fn finalization_retains_geometry_and_encodes_resolved_references(#[case] referen
         attrs
             .iter()
             .map(|a| {
-                crate::attribute_message::write::AttributeBody::v3(
+                AttributeBody::v3(
                     a,
                     FormatWidths {
                         offsets: OffsetWidth::Eight,
@@ -189,6 +190,7 @@ fn finalization_retains_geometry_and_encodes_resolved_references(#[case] referen
                 )
                 .unwrap()
                 .to_bytes()
+                .unwrap()
             })
             .collect::<Vec<_>>()
     );

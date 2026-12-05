@@ -19,7 +19,7 @@ use hdf5_pure::StoredAddress;
 use hdf5_pure::SyncPolicy;
 use hdf5_pure::UserblockSize;
 use hdf5_pure_core::__private::{BaseAddressExt, StoredAddressExt};
-use hdf5_pure_format::__private as format;
+use hdf5_pure_format::__private::{self as format, Encode};
 use rstest::rstest;
 use test_util::free_space;
 use test_util::temp;
@@ -568,7 +568,8 @@ fn strict_persisted_open_rejects_a_truncated_logical_file(
     superblock.eof_address = actual_len + 64;
     let encoded = format::write::Superblock::new(&superblock)
         .unwrap()
-        .to_bytes();
+        .to_bytes()
+        .unwrap();
     bytes[..encoded.len()].copy_from_slice(&encoded);
     std::fs::write(&path, &bytes).unwrap();
     let error = File::open_rw_with_options(

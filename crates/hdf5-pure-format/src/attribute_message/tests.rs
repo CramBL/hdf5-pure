@@ -11,7 +11,7 @@ use super::message::*;
 use super::read;
 use crate::address::StoredAddress;
 use crate::address::StoredAddressExt;
-use crate::codec::DecodePrefix;
+use crate::codec::{DecodePrefix, Encode};
 use crate::dataspace::Dataspace;
 use crate::datatype::byte_order::DatatypeByteOrder;
 use crate::datatype::{CharacterSet, Datatype};
@@ -122,7 +122,8 @@ fn shared_datatype_reference_ignores_v1_reserved_flags() {
 fn shared_datatype_reference_decodes_a_heap_reference() {
     let reference =
         shared_message::write::SharedReference::heap([0xa5; shared_message::FHEAP_ID_LEN])
-            .to_bytes();
+            .to_bytes()
+            .unwrap();
     let bytes = attribute::Attribute::new("a", &reference, &[], &[])
         .flags(attribute::Flags::SHARED_DATATYPE)
         .build();
@@ -182,10 +183,12 @@ fn serialized_name_declares_its_character_set(
         super::write::AttributeBody::v3(&message, WIDTHS)
             .unwrap()
             .to_bytes()
+            .unwrap()
     } else {
         super::write::AttributeBody::new(&message, WIDTHS)
             .unwrap()
             .to_bytes()
+            .unwrap()
     };
     let datatype = crate::datatype::serialize_datatype(&i32_datatype()).unwrap();
     let dataspace = dataspace::scalar();
@@ -503,7 +506,8 @@ fn a_version_3_message_round_trips_with_an_inline_or_committed_datatype(
     };
     let bytes = super::write::AttributeBody::v3(&attribute, WIDTHS)
         .unwrap()
-        .to_bytes();
+        .to_bytes()
+        .unwrap();
 
     assert_eq!(
         bytes,
@@ -585,7 +589,8 @@ fn datatype_metadata_reads_types_from_messages_with_truncated_values(#[case] ver
 fn datatype_metadata_reads_inline_types_with_a_shared_dataspace() {
     let reference =
         shared_message::write::SharedReference::heap([0xa5; shared_message::FHEAP_ID_LEN])
-            .to_bytes();
+            .to_bytes()
+            .unwrap();
     let bytes = attribute::Attribute::new("label", &datatype::fixed_string(4), &reference, &[])
         .flags(attribute::Flags(FLAG_SHARED_DATASPACE))
         .build();

@@ -62,7 +62,10 @@ fn contiguous_dense_attribute_placement_preserves_bytes(
     assert_eq!(emitted, addresses);
     let contiguous = plan.build(base).unwrap();
     assert_eq!(bytes, contiguous.blob);
-    assert_eq!(info.to_bytes(), contiguous.attribute_info.to_bytes());
+    assert_eq!(
+        info.to_bytes().unwrap(),
+        contiguous.attribute_info.to_bytes().unwrap()
+    );
 }
 
 #[rstest]
@@ -155,7 +158,7 @@ fn dense_attribute_geometry_classifies_and_borrows_huge_payloads(
         .enumerate()
         .filter(|(_, size)| **size >= 70_000)
         .map(|(index, size)| {
-            hdf5_pure_format::__private::write::AttributeBody::v3(&attribute(index, *size), WIDTHS)
+            write::AttributeBody::v3(&attribute(index, *size), WIDTHS)
                 .unwrap()
                 .encoded_size()
         })
@@ -364,7 +367,7 @@ fn finalized_payloads_use_the_prepared_placement(#[case] size: u32) {
         .unwrap();
     let placement = plan.place(&addresses).unwrap();
     assert_eq!(placement.attribute_info(), &metadata);
-    let expected = hdf5_pure_format::__private::write::AttributeBody::v3(
+    let expected = write::AttributeBody::v3(
         &AttributeMessage {
             raw_data: payload,
             ..attribute(0, size)
@@ -372,7 +375,8 @@ fn finalized_payloads_use_the_prepared_placement(#[case] size: u32) {
         WIDTHS,
     )
     .unwrap()
-    .to_bytes();
+    .to_bytes()
+    .unwrap();
     let blocks = placement
         .serialize_blocks()
         .unwrap()

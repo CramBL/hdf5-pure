@@ -13,6 +13,8 @@ use hdf5_pure_core::__private::ByteLength;
 use hdf5_pure_core::PhysicalAddress;
 use hdf5_pure_format::__private::ChunkIndexV4;
 use hdf5_pure_format::__private::ChunkRecord;
+#[cfg(test)]
+use hdf5_pure_format::__private::Encode;
 use hdf5_pure_format::__private::ExtensibleArrayCreationParameters;
 use hdf5_pure_format::__private::FILTER_PIPELINE_VERSION_TWO;
 use hdf5_pure_format::__private::FIXED_ARRAY_PAGE_BITS;
@@ -927,7 +929,7 @@ impl<'a> ChunkedLayout<'a> {
 
     #[cfg(test)]
     pub(crate) fn to_bytes(&self) -> Vec<u8> {
-        self.as_prepared().to_bytes()
+        self.as_prepared().to_bytes().unwrap()
     }
 }
 

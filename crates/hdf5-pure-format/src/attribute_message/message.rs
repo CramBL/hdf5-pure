@@ -146,6 +146,7 @@ impl AttributeMessage {
     /// ```
     /// use hdf5_pure_format::{__private as format, Datatype, FormatError, LengthWidth,
     ///     MessageType, OffsetWidth, ReferenceType};
+    /// use format::Encode;
     ///
     /// struct InlineOnly;
     /// impl format::SharedResolver for InlineOnly {
@@ -165,7 +166,7 @@ impl AttributeMessage {
     ///     datatype_location: format::DatatypeLocation::Inline,
     /// };
     /// let widths = format::FormatWidths { offsets: OffsetWidth::Two, lengths: LengthWidth::Four };
-    /// let body = format::write::AttributeBody::new(&attribute, widths)?.to_bytes();
+    /// let body = format::write::AttributeBody::new(&attribute, widths)?.to_bytes()?;
     /// let inspection = format::AttributeMessage::parse_datatype_resolving(&body, widths, &InlineOnly)?;
     /// let end = inspection.inspected_len();
     /// assert!(end < body.len());
@@ -316,7 +317,7 @@ impl<'a> AttributeContext<'a> {
     /// use hdf5_pure_format::{
     ///     __private as format, Datatype, FormatError, LengthWidth, OffsetWidth, ReferenceType,
     /// };
-    /// use format::{AttributeContext, DecodePrefix, read};
+    /// use format::{AttributeContext, DecodePrefix, Encode, read};
     ///
     /// let widths = format::FormatWidths { offsets: OffsetWidth::Two, lengths: LengthWidth::Four };
     /// let attribute = format::AttributeMessage {
@@ -326,7 +327,7 @@ impl<'a> AttributeContext<'a> {
     ///     raw_data: vec![0; 8],
     ///     datatype_location: format::DatatypeLocation::Inline,
     /// };
-    /// let body = format::write::AttributeBody::new(&attribute, widths)?.to_bytes();
+    /// let body = format::write::AttributeBody::new(&attribute, widths)?.to_bytes()?;
     /// let end = read::Attribute::decode_prefix(&body, AttributeContext::without_resolver(widths))?
     ///     .into_value()
     ///     .fields()
@@ -372,6 +373,7 @@ impl<'a> AttributeContext<'a> {
 ///
 /// ```
 /// use hdf5_pure_format::{__private as format, Datatype, FormatError, LengthWidth, OffsetWidth};
+/// use format::Encode;
 ///
 /// let message = format::AttributeMessage {
 ///     name: "abc".into(),
@@ -381,13 +383,13 @@ impl<'a> AttributeContext<'a> {
 ///     datatype_location: format::DatatypeLocation::Inline,
 /// };
 /// let widths = format::FormatWidths { offsets: OffsetWidth::Eight, lengths: LengthWidth::Eight };
-/// let body = format::write::AttributeBody::new(&message, widths)?.to_bytes();
+/// let body = format::write::AttributeBody::new(&message, widths)?.to_bytes()?;
 /// let name = format::AttributeMessage::parse_name(&body[..12])?;
 /// assert_eq!(name.value(), "abc");
 /// assert_eq!(name.inspected_len(), 12);
 /// # Ok::<(), FormatError>(())
 /// ```
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Debug, Eq, PartialEq)]
 pub struct AttributeInspection<T> {
     value: T,
     inspected_len: usize,

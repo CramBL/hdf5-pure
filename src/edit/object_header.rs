@@ -1070,6 +1070,7 @@ pub(crate) const VERSION_TWO_REQUIRED: &str = "an object does not use a version 
 mod tests {
     use hdf5_pure_core::__private::ByteLength;
     use hdf5_pure_format::__private::AttributePhaseChange;
+    use hdf5_pure_format::__private::Encode;
     use hdf5_pure_format::__private::ObjectTimes;
     use hdf5_pure_space::__private::Extent;
     use rstest::rstest;
@@ -1152,7 +1153,10 @@ mod tests {
             ByteLength::new(7),
             FileSpacePageSize::DEFAULT,
         );
-        let body = write::FileSpaceInfo::new(WIDTHS, &info).unwrap().to_bytes();
+        let body = write::FileSpaceInfo::new(WIDTHS, &info)
+            .unwrap()
+            .to_bytes()
+            .unwrap();
         let props = ObjectHeaderPrefix {
             layout,
             times: Some(ObjectTimes {
@@ -1216,7 +1220,8 @@ mod tests {
             .unwrap()
             .into_allocation(allocation.start(), allocation.len().get())
             .unwrap()
-            .encode();
+            .encode()
+            .unwrap();
         let addresses = AddressContext::from_effective_base(BaseAddress::new(4_096));
         let physical = addresses.resolve(allocation.start()).unwrap();
         let mut image = vec![0; usize::try_from(physical.get()).unwrap()];
@@ -1253,9 +1258,10 @@ mod tests {
             .unwrap()
             .build_value(&AttrValue::U32(7))
             .unwrap();
-        let body = hdf5_pure_format::__private::write::AttributeBody::new(&message, WIDTHS)
+        let body = write::AttributeBody::new(&message, WIDTHS)
             .unwrap()
-            .to_bytes();
+            .to_bytes()
+            .unwrap();
         let region = OhRegion::new(
             crate::file_writer::WIDTHS,
             edit_test_util::fixture_record(
@@ -1288,7 +1294,8 @@ mod tests {
             .unwrap()
             .into_allocation(StoredAddress::ZERO, 8_192)
             .unwrap()
-            .encode();
+            .encode()
+            .unwrap();
         let actual = WriteEngine::gather_oh_messages(
             &BytesSource::new(bytes),
             PhysicalAddress::new(0),
@@ -1341,7 +1348,10 @@ mod tests {
         });
 
         assert_eq!(measured.blocks, 2, "{measured}");
-        let new_body = write::FileSpaceInfo::new(WIDTHS, &info).unwrap().to_bytes();
+        let new_body = write::FileSpaceInfo::new(WIDTHS, &info)
+            .unwrap()
+            .to_bytes()
+            .unwrap();
         assert_eq!(
             &rewritten[..],
             &[

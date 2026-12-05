@@ -1,8 +1,5 @@
 //! Checked encoder for shared message references.
 
-use alloc::vec;
-use alloc::vec::Vec;
-
 use super::reference::{
     FHEAP_ID_LEN, REF_TYPE_COMMITTED, REF_TYPE_SOHM, VERSION_1, VERSION_1_RESERVED_LEN, VERSION_2,
     VERSION_3,
@@ -32,11 +29,11 @@ use crate::width::{FormatWidths, OffsetWidth};
 /// ```
 /// use hdf5_pure_core::__private::StoredAddressExt;
 /// use hdf5_pure_core::{FormatError, OffsetWidth, StoredAddress};
-/// use hdf5_pure_format::__private::write;
+/// use hdf5_pure_format::__private::{Encode, write};
 ///
 /// let reference =
 ///     write::SharedReference::object_header(OffsetWidth::Two, StoredAddress::new(0x1234))?;
-/// assert_eq!(reference.to_bytes(), [2, 2, 0x34, 0x12]);
+/// assert_eq!(reference.to_bytes()?, [2, 2, 0x34, 0x12]);
 /// # Ok::<(), FormatError>(())
 /// ```
 ///
@@ -93,17 +90,6 @@ impl SharedReference {
     /// Prepares a version 3 reference to the object `heap_id` in the shared-message heap.
     pub fn heap(heap_id: [u8; FHEAP_ID_LEN]) -> Self {
         Self(PreparedLocation::Heap(heap_id))
-    }
-
-    /// Writes the reference to a newly allocated vector of
-    /// [`encoded_len`](Encode::encoded_len) bytes.
-    pub fn to_bytes(&self) -> Vec<u8> {
-        let mut bytes = vec![0; self.encoded_len()];
-        assert!(
-            self.encode_into(&mut bytes).is_ok(),
-            "the vector holds the prepared reference length"
-        );
-        bytes
     }
 }
 

@@ -6,7 +6,7 @@ pub(super) fn read_var_uint(data: &[u8], pos: usize, width: usize) -> Result<u64
     bytes::ensure_len(data, pos, width)?;
     let mut val = 0u64;
     for i in 0..width {
-        val |= (data[pos + i] as u64) << (i * 8);
+        val |= u64::from(data[pos + i]) << (i * 8);
     }
     Ok(val)
 }

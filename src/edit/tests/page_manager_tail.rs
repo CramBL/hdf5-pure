@@ -5,6 +5,7 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
 
 use hdf5_pure_core::__private::ByteLength;
+use hdf5_pure_format::__private::Encode;
 use hdf5_pure_format::__private::HDF5_SIGNATURE;
 use hdf5_pure_space::__private::AllocationClass;
 use hdf5_pure_space::__private::FreeList;
@@ -1059,7 +1060,8 @@ fn fragmented_page_file_with_page(path: &Path, scale: FragmentedSections, page: 
     superblock.eof_address = eof;
     let encoded = hdf5_pure_format::__private::write::Superblock::new(&superblock)
         .unwrap()
-        .to_bytes();
+        .to_bytes()
+        .unwrap();
     image[..encoded.len()].copy_from_slice(&encoded);
     fs::write(path, image).unwrap();
     drop(sections);

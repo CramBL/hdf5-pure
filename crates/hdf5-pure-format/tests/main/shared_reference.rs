@@ -338,7 +338,7 @@ fn assert_prepared_reference(
 ) {
     let len = expected.len();
     assert_eq!(prepared.encoded_len(), len);
-    assert_eq!(prepared.to_bytes(), expected);
+    assert_eq!(prepared.to_bytes().unwrap(), expected);
     let mut output = vec![0xa5; len + 2];
     for available in [0, len - 1] {
         assert_eq!(
@@ -357,7 +357,7 @@ fn assert_prepared_reference(
     assert_eq!(&output[1..=len], expected);
     assert_eq!(output[len + 1], 0xa5);
     assert_eq!(
-        decode_before_tail(&prepared.to_bytes(), widths),
+        decode_before_tail(&prepared.to_bytes().unwrap(), widths),
         (decoded.clone(), prepared.encoded_len())
     );
 }

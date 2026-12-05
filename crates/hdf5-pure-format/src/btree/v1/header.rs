@@ -147,12 +147,13 @@ impl From<BTreeV1NodeType> for u8 {
 }
 
 pub(super) fn remap_eof_offset(error: FormatError, offset: usize, available: usize) -> FormatError {
-    match error {
-        FormatError::UnexpectedEof { expected, .. } => FormatError::UnexpectedEof {
+    if let FormatError::UnexpectedEof { expected, .. } = error {
+        FormatError::UnexpectedEof {
             expected: offset.saturating_add(expected),
             available,
-        },
-        other => other,
+        }
+    } else {
+        error
     }
 }
 

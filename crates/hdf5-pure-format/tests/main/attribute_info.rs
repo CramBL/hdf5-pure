@@ -26,7 +26,7 @@ fn attribute_info_serializes_tracking_and_indexing_combinations(
     #[values(Width::Two, Width::Four, Width::Eight)] offsets: Width,
 ) {
     let fixture = defined_addresses(offsets, maximum, indexed);
-    assert_eq!(message(fixture).to_bytes(), fixture.build());
+    assert_eq!(message(fixture).to_bytes().unwrap(), fixture.build());
 }
 
 #[rstest]
@@ -54,7 +54,7 @@ fn attribute_info_serializes_undefined_addresses(
     #[values(Width::Two, Width::Four, Width::Eight)] offsets: Width,
 ) {
     let fixture = AttributeInfo::new(offsets, None, None, None, creation);
-    assert_eq!(message(fixture).to_bytes(), fixture.build());
+    assert_eq!(message(fixture).to_bytes().unwrap(), fixture.build());
 }
 
 #[rstest]
@@ -225,7 +225,7 @@ fn attribute_info_round_trips_a_present_undefined_creation_order_index() {
     );
     let info = message(fixture);
     let width = offset_width(fixture);
-    let body = info.to_bytes();
+    let body = info.to_bytes().unwrap();
     assert_eq!(
         AttributeInfoMessage::decode_frame(&body, width).unwrap(),
         info
@@ -329,7 +329,7 @@ fn narrower_undefined_markers_are_defined_at_the_selected_width(
         decoded.fractal_heap_address(),
         Some(StoredAddress::new(address))
     );
-    assert_eq!(message(fixture).to_bytes(), body);
+    assert_eq!(message(fixture).to_bytes().unwrap(), body);
 }
 
 #[rstest]
@@ -350,7 +350,7 @@ fn attribute_info_updates_creation_order_index_presence_and_address(
     info.set_creation_order_index(creation_order_index(index))
         .unwrap();
     assert_eq!(info.creation_order_index(), creation_order_index(index));
-    assert_eq!(info.to_bytes(), fixture.build());
+    assert_eq!(info.to_bytes().unwrap(), fixture.build());
 }
 
 #[rstest]

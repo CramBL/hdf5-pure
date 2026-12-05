@@ -192,12 +192,15 @@ impl ExtensibleArrayHeader {
             })?;
         Self::decode_prefix(input, widths)
             .map(Parsed::into_value)
-            .map_err(|error| match error {
-                FormatError::UnexpectedEof { expected, .. } => FormatError::UnexpectedEof {
-                    expected: offset.saturating_add(expected),
-                    available: file_data.len(),
-                },
-                error => error,
+            .map_err(|error| {
+                if let FormatError::UnexpectedEof { expected, .. } = error {
+                    FormatError::UnexpectedEof {
+                        expected: offset.saturating_add(expected),
+                        available: file_data.len(),
+                    }
+                } else {
+                    error
+                }
             })
     }
 

@@ -35,7 +35,7 @@ use crate::width::{OffsetWidth, UintWidth};
 /// ```
 ///
 /// [spec]: https://support.hdfgroup.org/documentation/hdf5/latest/_f_m_t4.html#subsubsec_fmt4_dataobject_hdr_msg_link
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Debug, Eq, PartialEq)]
 pub struct LinkMessageV1 {
     target: LinkTargetV1,
     target_value_len: u16,

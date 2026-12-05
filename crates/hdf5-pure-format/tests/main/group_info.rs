@@ -63,7 +63,7 @@ fn bounded_output_matches_independent_bytes(
     let mut expected = vec![0xa5; output.len()];
     expected[1..1 + body.len()].copy_from_slice(&body);
     assert_eq!(output, expected);
-    assert_eq!(info.serialize(), body);
+    assert_eq!(info.to_bytes().unwrap(), body);
 }
 
 #[rstest]

@@ -341,7 +341,17 @@ impl DatatypeSlots {
                 };
                 (size, slots)
             }
-            _ => {
+            Datatype::FixedPoint(_)
+            | Datatype::FloatingPoint(_)
+            | Datatype::Time(_)
+            | Datatype::String { .. }
+            | Datatype::BitField(_)
+            | Datatype::Opaque { .. }
+            | Datatype::Reference { .. }
+            | Datatype::Enumeration(_)
+            | Datatype::VariableLength(_)
+            | Datatype::Complex(_)
+            | _ => {
                 if matches!(kind, SlotKind::Object)
                     && references::datatype_holds_object_address(datatype)
                 {

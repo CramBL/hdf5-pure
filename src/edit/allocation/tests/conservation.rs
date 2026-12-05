@@ -12,7 +12,7 @@ use std::path::Path;
 
 use hdf5_pure_core::__private::FileRange;
 use hdf5_pure_core::__private::FileRegion;
-use hdf5_pure_format::__private as format;
+use hdf5_pure_format::__private::{self as format, Encode};
 use rstest::rstest;
 use test_util::allocation_oracle;
 use test_util::allocation_oracle::Allocation;
@@ -1296,12 +1296,14 @@ fn replace_free_sections(original: &[u8], coverage: &Coverage) -> Vec<u8> {
     info.manager_addrs[0] = DecodedStoredAddress::Defined(StoredAddress::new(header_at));
     let encoded = format::write::FileSpaceInfo::new(context.widths(), &info)
         .unwrap()
-        .to_bytes();
+        .to_bytes()
+        .unwrap();
     extents::replace_space_info(&mut bytes, &context, extension, &encoded);
     superblock.eof_address = u64::try_from(bytes.len()).unwrap();
     let encoded = format::write::Superblock::new(&superblock)
         .unwrap()
-        .to_bytes();
+        .to_bytes()
+        .unwrap();
     bytes[..encoded.len()].copy_from_slice(&encoded);
     bytes
 }

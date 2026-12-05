@@ -307,6 +307,6 @@ impl ManagedHeapPlacement<'_> {
     > {
         Ok(self
             .block_encodings(objects, heap_header_address)?
-            .map(|(address, block)| Ok((address, block.to_bytes()))))
+            .map(|(address, block)| Ok((address, block.to_bytes()?))))
     }
 }

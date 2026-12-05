@@ -58,11 +58,11 @@ fn narrow_continuation_lengths_bound_each_child_allocation() {
         &[],
     )
     .unwrap();
-    let image = plan.encode();
+    let image = plan.encode().unwrap();
     assert!(
         plan.chunks()
             .skip(1)
-            .all(|(_, len)| len <= u64::from(u16::MAX))
+            .all(|(_, len)| u16::try_from(len).is_ok())
     );
     let mut data = vec![0; 128];
     data.extend(image);
@@ -276,7 +276,7 @@ fn chosen_root_lengths_select_a_representable_size_field(
         .unwrap();
     assert_eq!(
         UintWidth::from_flags(
-            ParsedObjectHeaderPrefix::parse_prefix(&plan.encode())
+            ParsedObjectHeaderPrefix::parse_prefix(&plan.encode().unwrap())
                 .unwrap()
                 .flags()
         ),
@@ -304,7 +304,7 @@ fn chosen_chunks_keep_the_chunk_count_limit(#[case] count: usize) {
     } else {
         let plan = result.unwrap();
         assert_eq!(plan.chunks().len(), count);
-        assert_eq!(plan.encode().len().to_u64(), lengths.iter().sum());
+        assert_eq!(plan.encode().unwrap().len().to_u64(), lengths.iter().sum());
     }
 }
 

@@ -16,7 +16,7 @@ use super::write;
 use crate::address::DecodedStoredAddress;
 use crate::address::StoredAddress;
 use crate::address::StoredAddressExt;
-use crate::codec::{DecodePrefix, Parsed};
+use crate::codec::{DecodePrefix, Encode, Parsed};
 use crate::error::FormatError;
 use crate::width::FormatWidths;
 use crate::width::LengthWidth;
@@ -224,7 +224,8 @@ fn rejects_bad_strategy_code() {
     let mut bytes =
         write::FileSpaceInfo::new(widths(8, 8), &non_persistent(FileSpaceStrategy::None))
             .unwrap()
-            .to_bytes();
+            .to_bytes()
+            .unwrap();
     bytes[1] = 4;
     assert_eq!(
         FileSpaceInfo::decode_prefix(&bytes, widths(8, 8)),
@@ -241,7 +242,8 @@ fn a_page_size_at_a_bound_round_trips(#[case] page_size: u64) {
 
     let bytes = write::FileSpaceInfo::new(widths(8, 8), &info)
         .unwrap()
-        .to_bytes();
+        .to_bytes()
+        .unwrap();
 
     assert_eq!(
         (
@@ -261,7 +263,8 @@ fn a_page_size_outside_512_bytes_to_1_gib_fails_the_parse(#[case] page_size: u64
     let mut bytes =
         write::FileSpaceInfo::new(widths(8, 8), &non_persistent(FileSpaceStrategy::FsmAggr))
             .unwrap()
-            .to_bytes();
+            .to_bytes()
+            .unwrap();
     bytes[11..19].copy_from_slice(&page_size.to_le_bytes());
 
     assert_eq!(
@@ -284,7 +287,8 @@ fn a_body_with_fewer_than_twelve_managers_returns_unexpected_eof() {
     .build();
     let mut bytes = write::FileSpaceInfo::new(widths(8, 8), &info)
         .unwrap()
-        .to_bytes();
+        .to_bytes()
+        .unwrap();
     bytes.truncate(bytes.len() - 8);
     assert_eq!(
         FileSpaceInfo::decode_prefix(&bytes, widths(8, 8)),
@@ -305,7 +309,8 @@ fn the_undefined_end_of_allocation_is_all_ones_at_the_offset_width(#[case] offse
         &non_persistent(FileSpaceStrategy::FsmAggr),
     )
     .unwrap()
-    .to_bytes();
+    .to_bytes()
+    .unwrap();
 
     assert_eq!(bytes[3 + 8 + 8 + 2..], vec![0xFF; usize::from(offset_size)]);
 }
@@ -458,7 +463,7 @@ fn version_1_fields_preserve_independent_widths_and_unaligned_suffixes(
         );
     }
     assert_eq!(
-        write::FileSpaceInfo::new(widths, &expected).map(|encoded| encoded.to_bytes()),
+        write::FileSpaceInfo::new(widths, &expected).and_then(|encoded| encoded.to_bytes()),
         Ok(body)
     );
 }
@@ -654,7 +659,7 @@ fn nonpersistent_version_1_ignores_unused_manager_addresses() {
         4096,
     );
     assert_eq!(
-        write::FileSpaceInfo::new(widths(2, 2), &info).map(|encoded| encoded.to_bytes()),
+        write::FileSpaceInfo::new(widths(2, 2), &info).and_then(|encoded| encoded.to_bytes()),
         Ok(expected)
     );
 }
@@ -676,7 +681,10 @@ proptest! {
     ) {
         let expected = reference_version_1(widths, &info);
         prop_assert_eq!(
-            &write::FileSpaceInfo::new(widths, &info).unwrap().to_bytes(),
+            &write::FileSpaceInfo::new(widths, &info)
+                .unwrap()
+                .to_bytes()
+                .unwrap(),
             &expected
         );
         let input = [prefix.as_slice(), expected.as_slice(), suffix.as_slice()].concat();

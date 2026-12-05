@@ -1,6 +1,3 @@
-use alloc::vec;
-use alloc::vec::Vec;
-
 use crate::address::{StoredAddress, StoredAddressExt};
 use crate::bytes::{SliceWriter, UnexpectedEof};
 use crate::checksum;
@@ -52,15 +49,6 @@ impl<'a> ManagedHeapBlockEncoding<'a> {
                 direct_index: index - plan.indirect_count(),
             })
         }
-    }
-
-    pub(super) fn to_bytes(self) -> Vec<u8> {
-        let mut bytes = vec![0; self.encoded_len()];
-        assert!(
-            self.encode_into(&mut bytes).is_ok(),
-            "allocated buffer matches encoded_len"
-        );
-        bytes
     }
 }
 

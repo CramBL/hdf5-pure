@@ -3034,6 +3034,7 @@ mod tests {
     use hdf5_pure_core::__private::FileRegion;
     use hdf5_pure_core::PhysicalAddress;
     use hdf5_pure_format::__private::DecodeFrame;
+    use hdf5_pure_format::__private::Encode;
     use hdf5_pure_format::__private::LAYOUT_PROPERTIES_OFFSET;
     use hdf5_pure_format::__private::LayoutVersion;
     use rstest::rstest;
@@ -4080,7 +4081,8 @@ mod tests {
             self.superblock.eof_address = self.data.len() as u64;
             let bytes = hdf5_pure_format::__private::write::Superblock::new(&self.superblock)
                 .unwrap()
-                .to_bytes();
+                .to_bytes()
+                .unwrap();
             let off = self.sb_sig_off;
             self.data[off..off + bytes.len()].copy_from_slice(&bytes);
             Ok(())

@@ -2,8 +2,8 @@ use hdf5_pure_core::__private::BaseAddressExt;
 use hdf5_pure_core::BaseAddress;
 use hdf5_pure_format::__private::write::HeaderMessage;
 use hdf5_pure_format::__private::{
-    AccessMode, BorrowedBody, FormatWidths, MessageFlags, MessageRecordLayout, ObjectHeader,
-    ObjectHeaderContinuation,
+    AccessMode, BorrowedBody, Encode, FormatWidths, MessageFlags, MessageRecordLayout,
+    ObjectHeader, ObjectHeaderContinuation,
 };
 use hdf5_pure_format::{FormatError, MessageType};
 use rstest::rstest;

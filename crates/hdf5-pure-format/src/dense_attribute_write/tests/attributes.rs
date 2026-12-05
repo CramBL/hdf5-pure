@@ -1,6 +1,8 @@
 use rstest::rstest;
 
 use super::{DenseAttrCreationOrder, EncodedDenseAttrs};
+use crate::attribute_message::write::AttributeBody;
+use crate::codec::Encode;
 use crate::dense_attribute_write::{
     plan::{DENSE_ATTR_LENGTH_WIDTH, DENSE_ATTR_OFFSET_WIDTH},
     test_support,
@@ -76,7 +78,7 @@ fn dense_attribute_preparation_preserves_index_gaps_and_counter(#[case] indexed:
         prepared
             .attributes
             .iter()
-            .map(|a| a.creation_index())
+            .map(super::EncodedDenseAttribute::creation_index)
             .collect::<Vec<_>>(),
         vec![7, 2]
     );
@@ -89,7 +91,7 @@ fn dense_attribute_preparation_preserves_index_gaps_and_counter(#[case] indexed:
         attrs
             .iter()
             .map(|a| {
-                crate::attribute_message::write::AttributeBody::v3(
+                AttributeBody::v3(
                     a,
                     FormatWidths {
                         offsets: DENSE_ATTR_OFFSET_WIDTH,
@@ -98,6 +100,7 @@ fn dense_attribute_preparation_preserves_index_gaps_and_counter(#[case] indexed:
                 )
                 .unwrap()
                 .to_bytes()
+                .unwrap()
             })
             .collect::<Vec<_>>()
     );
@@ -129,7 +132,7 @@ fn dense_attribute_preparation_preserves_untracked_positions() {
         prepared
             .attributes
             .iter()
-            .map(|a| a.creation_index())
+            .map(super::EncodedDenseAttribute::creation_index)
             .collect::<Vec<_>>(),
         vec![0, 1]
     );

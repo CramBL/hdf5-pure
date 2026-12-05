@@ -1,8 +1,6 @@
 //! Checked encoder for version 1 File Space Info messages.
 
 use alloc::format;
-use alloc::vec;
-use alloc::vec::Vec;
 
 use hdf5_pure_core::FileSpaceInfo as FileSpaceInfoValue;
 
@@ -26,7 +24,7 @@ use crate::width::{FormatWidths, LengthWidth, OffsetWidth};
 ///
 /// ```
 /// use hdf5_pure_format::__private::{
-///     DecodeFrame, FormatWidths, LengthWidth, OffsetWidth, write,
+///     DecodeFrame, Encode, FormatWidths, LengthWidth, OffsetWidth, write,
 /// };
 /// use hdf5_pure_format::{FileSpaceInfo, FormatError};
 ///
@@ -39,7 +37,7 @@ use crate::width::{FormatWidths, LengthWidth, OffsetWidth};
 /// let raw = [1, 1, 0, 16, 0, 0, 2, 0, 0, 0xff, 0xff, 0xff, 0xff];
 /// let info = FileSpaceInfo::decode_frame(&raw, widths)?;
 /// let body = write::FileSpaceInfo::new(widths, &info)?;
-/// assert_eq!(body.to_bytes(), raw);
+/// assert_eq!(body.to_bytes()?, raw);
 /// # Ok::<(), FormatError>(())
 /// ```
 ///
@@ -111,17 +109,6 @@ impl<'a> FileSpaceInfo<'a> {
             managers,
             encoded_len,
         })
-    }
-
-    /// Writes the File Space Info message body to a newly allocated vector of
-    /// [`encoded_len`](Encode::encoded_len) bytes.
-    pub fn to_bytes(&self) -> Vec<u8> {
-        let mut bytes = vec![0; self.encoded_len()];
-        assert!(
-            self.encode_into(&mut bytes).is_ok(),
-            "allocated buffer matches encoded_len"
-        );
-        bytes
     }
 }
 

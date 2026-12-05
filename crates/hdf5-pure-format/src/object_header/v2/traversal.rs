@@ -73,9 +73,9 @@ fn read_prefix<S: MetadataSource + ?Sized>(
     let head = source.read_metadata(address, head_len)?;
     ParsedObjectHeaderPrefix::decode_prefix(&head, ())
         .map(Parsed::into_value)
-        .map_err(|error| match error {
+        .map_err(|error| {
             // The head holds the longest prefix unless the source ends before it.
-            FormatError::UnexpectedEof { expected, .. } => {
+            if let FormatError::UnexpectedEof { expected, .. } = error {
                 address.checked_add(expected.to_u64()).map_or(
                     FormatError::OffsetOverflow {
                         offset: address,
@@ -86,7 +86,8 @@ fn read_prefix<S: MetadataSource + ?Sized>(
                         available: source.len(),
                     },
                 )
+            } else {
+                error
             }
-            error => error,
         })
 }
