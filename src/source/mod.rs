@@ -28,6 +28,9 @@ pub(crate) use view::PhysicalSource;
 pub(crate) use view::StoredSource;
 pub(crate) use view::{StoredBytes, StoredRead};
 
+pub(crate) use crate::metadata_acquisition::{
+    RangeReader, bytes_in, framed_metadata, unexpected_eof,
+};
 #[cfg(test)]
 pub(crate) use backend::BaseOffsetSource;
 #[cfg(any(feature = "std", test, doc))]
@@ -37,10 +40,7 @@ pub use backend::{MetadataCacheConfig, MetadataCacheStats, Source};
 pub use backend::{MetadataCachingSource, ReadSeekSource};
 #[cfg(feature = "std")]
 pub(crate) use backend::{MetadataReadCache, ValidatedSource};
-pub(crate) use backend::{
-    RangeReader, SourceMetadata, bytes_in, framed_metadata, legacy_framed_region,
-    legacy_stored_range, unexpected_eof,
-};
+pub(crate) use backend::{SourceMetadata, legacy_framed_region, legacy_stored_range};
 
 pub(crate) use original::OriginalSource;
 
