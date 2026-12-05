@@ -5,13 +5,12 @@ use test_util::object_header::v2::{self as independent, HeaderFlags};
 use test_util::object_header::{Message, MessageType as RecordType};
 
 use super::super::{ObjectHeaderAllocation, ObjectHeaderAllocationGeometry};
-use super::support::{EmptyRecords, TRACKED_FLAGS};
-use crate::access_mode::AccessMode;
+use super::support::{self, EmptyRecords, TRACKED_FLAGS};
 use crate::address::{StoredAddress, StoredAddressExt};
 use crate::convert::Narrow;
 use crate::error::FormatError;
+use crate::object_header::MessageRecordLayout;
 use crate::object_header::v2::{ObjectHeaderPrefix, ParsedObjectHeaderPrefix};
-use crate::object_header::{MessageRecordLayout, ObjectHeader};
 use crate::width::{FormatWidths, UintWidth};
 
 #[test]
@@ -67,15 +66,9 @@ fn narrow_continuation_lengths_bound_each_child_allocation() {
     let mut data = vec![0; 128];
     data.extend(image);
     assert_eq!(
-        ObjectHeader::parse(
-            &data,
-            AccessMode::ReadOnly,
-            128,
-            FormatWidths::from_sizes(8, 2).unwrap(),
-        )
-        .unwrap()
-        .messages
-        .len(),
+        support::decode_v2_chain(&data, 128, FormatWidths::from_sizes(8, 2).unwrap())
+            .messages
+            .len(),
         0
     );
 }

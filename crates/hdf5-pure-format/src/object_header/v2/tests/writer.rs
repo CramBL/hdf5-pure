@@ -5,14 +5,38 @@ use test_util::object_header::MessageType as FixtureType;
 use test_util::object_header::v2 as v2_bytes;
 
 use super::*;
-use crate::access_mode::AccessMode;
+use crate::codec::DecodePrefix;
 use crate::error::OBJECT_HEADER_MESSAGE_MAX;
 use crate::object_header::AttributePhaseChange;
+use crate::object_header::HeaderMessage as DecodedHeaderMessage;
 use crate::object_header::MessageRecordLayout;
 use crate::object_header::ObjectHeader;
+use crate::object_header::ObjectHeaderRootChunk;
 use crate::object_header::ObjectHeaderVersion;
 use crate::object_header::ObjectTimes;
-use crate::width::FormatWidths;
+
+fn decode_single_chunk(bytes: &[u8]) -> ObjectHeader {
+    let root = ObjectHeaderRootChunk::decode_prefix(bytes, ())
+        .unwrap()
+        .into_value();
+    let mut messages = Vec::new();
+    for entry in root.frame().records() {
+        let Some(record) = entry.unwrap().record() else {
+            continue;
+        };
+        if record.msg_type() == MessageType::NIL {
+            continue;
+        }
+        messages.push(DecodedHeaderMessage {
+            msg_type: record.msg_type(),
+            size: record.body().len(),
+            flags: record.flags(),
+            creation_order: record.creation_index(),
+            data: record.body().to_vec(),
+        });
+    }
+    root.prefix().object_header(messages)
+}
 
 #[rstest]
 fn supplied_prefix_and_record_metadata_match_independent_bytes(
@@ -81,7 +105,7 @@ fn supplied_prefix_and_record_metadata_match_independent_bytes(
     .unwrap();
     let bytes = writer.serialize().unwrap();
     assert_eq!(bytes, expected);
-    let parsed = ObjectHeader::parse(&bytes, AccessMode::ReadOnly, 0, FormatWidths::EIGHT).unwrap();
+    let parsed = decode_single_chunk(&bytes);
     assert_eq!(parsed.prefix, Some(prefix));
     assert_eq!(parsed.messages.len(), 2);
     assert_eq!(
@@ -125,7 +149,7 @@ fn record_batch_rejects_different_creation_index_presence() {
 fn empty_header_roundtrip() {
     let writer = ObjectHeaderWriter::new();
     let bytes = writer.serialize().unwrap();
-    let hdr = ObjectHeader::parse(&bytes, AccessMode::ReadOnly, 0, FormatWidths::EIGHT).unwrap();
+    let hdr = decode_single_chunk(&bytes);
     assert_eq!(hdr.version, ObjectHeaderVersion::Two);
     assert_eq!(hdr.messages.len(), 0);
 }
@@ -140,7 +164,7 @@ fn two_messages_roundtrip() {
         .append_raw_message(MessageType::DATATYPE, &[5, 6])
         .unwrap();
     let bytes = writer.serialize().unwrap();
-    let hdr = ObjectHeader::parse(&bytes, AccessMode::ReadOnly, 0, FormatWidths::EIGHT).unwrap();
+    let hdr = decode_single_chunk(&bytes);
     assert_eq!(hdr.messages.len(), 2);
     assert_eq!(hdr.messages[0].msg_type, MessageType::DATASPACE);
     assert_eq!(hdr.messages[0].data, vec![1, 2, 3, 4]);
@@ -159,7 +183,7 @@ fn a_serialized_record_stores_the_flags_the_message_was_added_with() {
         )
         .unwrap();
     let bytes = writer.serialize().unwrap();
-    let hdr = ObjectHeader::parse(&bytes, AccessMode::ReadOnly, 0, FormatWidths::EIGHT).unwrap();
+    let hdr = decode_single_chunk(&bytes);
     assert_eq!(
         hdr.messages[0].flags,
         MessageFlags::CONSTANT | MessageFlags::FORBID_SHARING
@@ -173,7 +197,7 @@ fn a_message_added_without_flags_sets_no_flag_in_its_record() {
         .append_raw_message(MessageType::DATATYPE, &[5, 6])
         .unwrap();
     let bytes = writer.serialize().unwrap();
-    let hdr = ObjectHeader::parse(&bytes, AccessMode::ReadOnly, 0, FormatWidths::EIGHT).unwrap();
+    let hdr = decode_single_chunk(&bytes);
     assert_eq!(hdr.messages[0].flags, MessageFlags::NONE);
 }
 
@@ -185,7 +209,7 @@ fn large_header_uses_2byte_chunk_size() {
         .append_raw_message(MessageType::DATATYPE, &[0xAA; 300])
         .unwrap();
     let bytes = writer.serialize().unwrap();
-    let hdr = ObjectHeader::parse(&bytes, AccessMode::ReadOnly, 0, FormatWidths::EIGHT).unwrap();
+    let hdr = decode_single_chunk(&bytes);
     assert_eq!(hdr.messages.len(), 1);
     assert_eq!(hdr.messages[0].data.len(), 300);
 }
@@ -206,7 +230,7 @@ fn message_at_the_size_field_limit_serializes(
         )
         .unwrap();
     let bytes = writer.serialize().unwrap();
-    let hdr = ObjectHeader::parse(&bytes, AccessMode::ReadOnly, 0, FormatWidths::EIGHT).unwrap();
+    let hdr = decode_single_chunk(&bytes);
     assert_eq!(hdr.messages.len(), 1);
     assert_eq!(hdr.messages[0].data.len(), OBJECT_HEADER_MESSAGE_MAX);
 }

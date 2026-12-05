@@ -50,6 +50,7 @@ mod object_header_continuation;
 mod object_header_framing;
 mod object_header_prefix;
 mod object_header_splice;
+mod object_header_support;
 mod object_reference_count;
 mod opaque_tags;
 mod record_body;

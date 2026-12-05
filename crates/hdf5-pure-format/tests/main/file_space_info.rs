@@ -4,9 +4,8 @@ use hdf5_pure_core::{
     LengthWidth, OffsetWidth, StoredAddress,
 };
 use hdf5_pure_format::__private::{
-    self as format, AccessMode, BodyOrigin, BorrowedBody, DecodeFrame, DecodePrefix, Encode,
-    FormatWidths, MessageFlags, MessageRecordLayout, NUM_FILE_FSM_MANAGERS, ObjectHeader,
-    ObjectHeaderVersion, write,
+    self as format, BodyOrigin, BorrowedBody, DecodeFrame, DecodePrefix, Encode, FormatWidths,
+    MessageFlags, MessageRecordLayout, NUM_FILE_FSM_MANAGERS, ObjectHeaderVersion, write,
 };
 use hdf5_pure_format::MessageType;
 use rstest::rstest;
@@ -113,13 +112,7 @@ fn borrowed_body_decode_retains_allocated_tail_for_object_header_records(
             .build(),
     };
 
-    let header = ObjectHeader::parse(
-        &header_bytes,
-        AccessMode::ReadOnly,
-        0,
-        FormatWidths { offsets, lengths },
-    )
-    .unwrap();
+    let header = crate::object_header_support::decode_single_chunk(&header_bytes);
     let (_, body) = header
         .message_bodies()
         .find(|(msg, _)| msg.msg_type == MessageType::FILE_SPACE_INFO)

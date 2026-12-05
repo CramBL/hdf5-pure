@@ -4,9 +4,8 @@ use test_util::object_header::MessageType as RecordType;
 use test_util::object_header::v2 as v2_bytes;
 
 use super::*;
-use crate::address::BaseAddress;
-use crate::address::BaseAddressExt;
-use crate::object_header::{MessageFilter, ObjectHeaderRootChunk};
+use crate::codec::DecodePrefix;
+use crate::object_header::ObjectHeaderRootChunk;
 
 #[test]
 fn a_prefix_parses_to_the_fields_its_flags_select() {
@@ -71,27 +70,17 @@ fn an_encoded_header_parses_back_to_its_prefix_and_messages(
     let parsed = ParsedObjectHeaderPrefix::parse_prefix(&header).unwrap();
     assert_eq!(parsed.prefix(), prefix);
     assert_eq!(parsed.chunk0_size(), records.len().to_u64());
-    let parsed_header = ObjectHeader::parse(
-        &header,
-        crate::access_mode::AccessMode::ReadOnly,
-        0,
-        crate::width::FormatWidths::EIGHT,
-    )
-    .unwrap();
-    assert_eq!(parsed_header.prefix, Some(prefix));
-    assert_eq!(parsed_header.messages.len(), 1);
-    assert_eq!(parsed_header.messages[0].data, vec![1, 2, 3]);
-    let filtered = ObjectHeader::parse_from_source_filtered(
-        header.as_slice(),
-        crate::access_mode::AccessMode::ReadOnly,
-        0,
-        crate::width::FormatWidths::EIGHT,
-        BaseAddress::ZERO,
-        MessageFilter::Only(&mut |_, _| false),
-    )
-    .unwrap();
-    assert_eq!(filtered.prefix, Some(prefix));
-    assert!(filtered.messages.is_empty());
+    let root = ObjectHeaderRootChunk::decode_prefix(&header, ())
+        .unwrap()
+        .into_value();
+    assert_eq!(root.prefix().prefix(), prefix);
+    let decoded: Vec<_> = root
+        .frame()
+        .records()
+        .filter_map(|entry| entry.unwrap().record())
+        .collect();
+    assert_eq!(decoded.len(), 1);
+    assert_eq!(decoded[0].body(), [1, 2, 3]);
 }
 
 #[test]

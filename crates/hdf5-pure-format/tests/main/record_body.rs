@@ -1,6 +1,6 @@
 use hdf5_pure_format::__private::{
-    AccessMode, BodyOrigin, BorrowedBody, Dataspace, DataspaceRecord, DataspaceType, FormatWidths,
-    ObjectHeader, ObjectHeaderRootChunk, ObjectHeaderVersion, OwnedBody,
+    BodyOrigin, BorrowedBody, Dataspace, DataspaceRecord, DataspaceType, ObjectHeaderRootChunk,
+    ObjectHeaderVersion, OwnedBody,
 };
 use hdf5_pure_format::{FormatError, LengthWidth, MaxExtent, MessageType};
 use rstest::rstest;
@@ -23,13 +23,10 @@ fn a_record_body_retains_its_allocated_tail_after_the_typed_message(
 ) {
     let description = description();
     let allocated = [description.as_slice(), tail].concat();
-    let header = ObjectHeader::parse(
-        &header(version, Message::new(RecordType::DATASPACE, &allocated)),
-        AccessMode::ReadOnly,
-        0,
-        FormatWidths::EIGHT,
-    )
-    .unwrap();
+    let header = crate::object_header_support::decode_single_chunk(&header(
+        version,
+        Message::new(RecordType::DATASPACE, &allocated),
+    ));
     let (_, body) = header
         .message_bodies()
         .find(|(message, _)| message.msg_type == MessageType::DATASPACE)
@@ -129,13 +126,10 @@ fn an_owned_body_keeps_the_origin_and_its_tail_range_indexes_its_bytes(
 ) {
     let description = description();
     let allocated = [description.as_slice(), tail].concat();
-    let header = ObjectHeader::parse(
-        &header(version, Message::new(RecordType::DATASPACE, &allocated)),
-        AccessMode::ReadOnly,
-        0,
-        FormatWidths::EIGHT,
-    )
-    .unwrap();
+    let header = crate::object_header_support::decode_single_chunk(&header(
+        version,
+        Message::new(RecordType::DATASPACE, &allocated),
+    ));
     let (_, borrowed) = header.message_bodies().next().unwrap();
     let owned = borrowed.to_owned_body();
     drop(header);

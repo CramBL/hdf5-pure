@@ -1,4 +1,4 @@
-use hdf5_pure_format::__private::{AccessMode, FormatWidths, ObjectClass, ObjectHeader};
+use hdf5_pure_format::__private::{ObjectClass, ObjectHeader};
 use hdf5_pure_format::MessageType;
 use rstest::rstest;
 use test_util::object_header::{Message, MessageType as FixtureType, v2};
@@ -70,6 +70,5 @@ fn header_with_messages(message_types: &[FixtureType]) -> ObjectHeader {
         builder = builder.message(Message::new(msg_type, &[0; 8]));
     }
     let bytes = builder.build();
-    let widths = FormatWidths::from_sizes(8, 8).unwrap();
-    ObjectHeader::parse(&bytes, AccessMode::ReadOnly, 0, widths).unwrap()
+    crate::object_header_support::decode_single_chunk(&bytes)
 }

@@ -4,10 +4,9 @@ use hdf5_pure_core::__private::StoredAddressExt;
 use hdf5_pure_core::{FormatError, OffsetWidth, StoredAddress};
 use hdf5_pure_format::__private::write;
 use hdf5_pure_format::__private::{
-    AccessMode, AttributeInfoMessage, BodyOrigin, BorrowedBody, DecodeFrame, DecodePrefix, Encode,
-    FormatWidths, GroupEstimates, GroupInfo, GroupPhaseChange, LengthWidth, LinkCreationOrderIndex,
-    LinkInfoMessage, MessageFlags, MessageRecordLayout, ObjectHeader, ObjectHeaderPrefix,
-    ObjectHeaderVersion, ObjectHeaderWriter,
+    AttributeInfoMessage, BodyOrigin, BorrowedBody, DecodeFrame, DecodePrefix, Encode,
+    GroupEstimates, GroupInfo, GroupPhaseChange, LinkCreationOrderIndex, LinkInfoMessage,
+    MessageFlags, MessageRecordLayout, ObjectHeaderPrefix, ObjectHeaderVersion, ObjectHeaderWriter,
 };
 use hdf5_pure_format::CharacterSet;
 use hdf5_pure_format::MessageType;
@@ -624,16 +623,7 @@ fn borrowed_body_decode_retains_tail_for_object_header_record(
             .message(Message::new(FixtureMessageType::LINK_INFO, &allocated))
             .build(),
     };
-    let header = ObjectHeader::parse(
-        &header_bytes,
-        AccessMode::ReadOnly,
-        0,
-        FormatWidths {
-            offsets: offset_width,
-            lengths: LengthWidth::Eight,
-        },
-    )
-    .unwrap();
+    let header = crate::object_header_support::decode_single_chunk(&header_bytes);
     let (_, body) = header
         .message_bodies()
         .find(|(msg, _)| msg.msg_type == MessageType::LINK_INFO)
