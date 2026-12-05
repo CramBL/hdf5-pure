@@ -5,9 +5,9 @@ CROSSCHECK := "hdf5-pure-crosscheck"
 # Every workspace crate but the crosschecks, for the workspace-wide recipes.
 WORKSPACE := "--workspace --exclude " + CROSSCHECK
 # The crates that build without `std`, which the portability recipes check on every target.
-PORTABLE := "-p hdf5-pure -p hdf5-pure-core -p hdf5-pure-filter -p hdf5-pure-format -p hdf5-pure-space"
+PORTABLE := "-p hdf5-pure -p hdf5-pure-core -p hdf5-pure-filter -p hdf5-pure-format -p hdf5-pure-metadata -p hdf5-pure-space"
 # The workspace crates that publish to crates.io, as `-p` arguments.
-PUBLISHED := "-p hdf5-pure -p hdf5-pure-core -p hdf5-pure-filter -p hdf5-pure-format -p hdf5-pure-space"
+PUBLISHED := "-p hdf5-pure -p hdf5-pure-core -p hdf5-pure-filter -p hdf5-pure-format -p hdf5-pure-metadata -p hdf5-pure-space"
 # Every documented public feature on the facade, including the default features.
 PUBLIC_FEATURES := "std,checksum,deflate,fast-deflate,serde,ndarray,num-complex,provenance,zfp"
 # The public facade features whose dependency graphs remain `no_std`-compatible.
