@@ -295,27 +295,14 @@ fn read_header(
     observer: Option<&mut dyn FnMut(ObjectHeaderChunk<'_>)>,
     capture: &mut dyn FnMut(MessageType, BorrowedBody<'_>) -> bool,
 ) -> Result<(), FormatError> {
-    let widths = view.widths();
-    let effective_base = view.address_map().effective_base();
-    match observer {
-        Some(observer) => ObjectHeader::parse_from_source_with_chunk_observer(
-            view,
-            mode,
-            address,
-            widths,
-            effective_base,
-            MessageFilter::Only(capture),
-            observer,
-        ),
-        None => ObjectHeader::parse_from_source_filtered(
-            view,
-            mode,
-            address.get(),
-            widths,
-            effective_base,
-            MessageFilter::Only(capture),
-        ),
-    }
+    crate::object_header::read_observed(
+        view,
+        mode,
+        address,
+        view.format(),
+        MessageFilter::Only(capture),
+        observer,
+    )
     .map(|_| ())
 }
 
