@@ -4,16 +4,12 @@ use alloc::vec;
 use alloc::vec::Vec;
 
 use hdf5_pure_core::__private::{
-    AddressRangeExt, FileRange, MetadataBytesExt, MetadataFrame, ReadAt,
+    AddressRangeExt, BaseAddressExt, FileRange, MetadataBytesExt, MetadataFrame, ReadAt,
 };
-use hdf5_pure_core::AddressRange;
-use hdf5_pure_core::MetadataBytes;
-use hdf5_pure_core::PhysicalAddress;
-use hdf5_pure_core::StoredAddress;
-
-use crate::address::{BaseAddress, BaseAddressExt};
-use crate::convert::Narrow;
-use crate::error::FormatError;
+use hdf5_pure_core::{
+    AddressRange, BaseAddress, FormatError, MetadataBytes, PhysicalAddress, StoredAddress,
+};
+use hdf5_pure_format::__private::Narrow;
 
 use super::PhysicalBytes;
 
@@ -22,7 +18,7 @@ use super::PhysicalBytes;
 /// The view contains the suffix beginning at the effective base and its physical origin.
 /// Payload and metadata reads can borrow directly from the original slice.
 #[derive(Clone, Copy, Debug)]
-pub(crate) struct StoredBytes<'a> {
+pub struct StoredBytes<'a> {
     frame: MetadataFrame<'a>,
 }
 
@@ -35,7 +31,10 @@ impl<'a> StoredBytes<'a> {
     /// and errors from [`MetadataFrame::new`].
     pub(super) fn new(physical: PhysicalBytes<'a>) -> Result<Self, FormatError> {
         Ok(Self {
-            frame: MetadataFrame::after_base(physical.bytes, physical.addresses.effective_base())?,
+            frame: MetadataFrame::after_base(
+                physical.bytes(),
+                physical.address_map().effective_base(),
+            )?,
         })
     }
 
@@ -44,15 +43,12 @@ impl<'a> StoredBytes<'a> {
     /// # Errors
     ///
     /// Returns [`FormatError::UnexpectedSourceEof`] if the interval ends beyond the view.
-    pub(crate) fn borrow_range(
-        self,
-        range: AddressRange<StoredAddress>,
-    ) -> Result<&'a [u8], FormatError> {
+    pub fn borrow_range(self, range: AddressRange<StoredAddress>) -> Result<&'a [u8], FormatError> {
         range.slice(self.frame.bytes())
     }
 
     /// Returns the borrowed suffix with its physical origin for byte-oriented parsers.
-    pub(crate) const fn metadata_frame(self) -> MetadataFrame<'a> {
+    pub const fn metadata_frame(self) -> MetadataFrame<'a> {
         self.frame
     }
 
