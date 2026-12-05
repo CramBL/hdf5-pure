@@ -786,3 +786,313 @@ fn portable_acquisition_propagates_typed_errors_and_physical_origin() {
         }
     );
 }
+
+#[cfg(feature = "std")]
+#[rstest]
+#[case::zero_base(0)]
+#[case::userblock(512)]
+fn metadata_readers_match_across_slice_custom_and_session_acquisitions(#[case] base: u64) {
+    use hdf5_pure_format::__private::ObjectHeaderChunk;
+
+    use crate::access_mode::AccessMode;
+    use crate::address::MetadataContext;
+    use crate::attribute;
+    use crate::extension::{ExtensionSummary, OpeningMetadata};
+    use crate::file_space_info::FileSpaceStrategy;
+    use crate::free_sections::PersistedFreeSections;
+    use crate::free_space_manager;
+    use crate::group::v2 as group_v2;
+    use crate::metadata_acquisition::AcquisitionMetadata;
+    use crate::object_header::ObjectHeader;
+    use crate::object_path::ObjectPath;
+    use crate::reader::File;
+    use crate::superblock;
+    use crate::{AttrValue, FileBuilder, FileSpaceSettings, UserblockSize};
+
+    let settings = FileSpaceSettings::new(FileSpaceStrategy::FsmAggr).with_persistence(true);
+    let mut builder = FileBuilder::new();
+    builder.with_file_space_settings(settings);
+    builder.with_userblock(UserblockSize::try_from(base).unwrap());
+    builder.set_attr("root_attr", AttrValue::I64(42));
+    let mut nested = builder.create_group("nested");
+    nested.create_dataset("values").with_i32_data(&[1, 2, 3]);
+    builder.add_group(nested.finish());
+    let image = builder.finish().unwrap();
+
+    let custom = PortableAcquisition {
+        bytes: image.clone(),
+        origin: PhysicalAddress::new(0),
+        expose_resident: false,
+        short_metadata_by: 0,
+    };
+    let bytes_source = BytesSource::new(image.as_slice());
+    let session_source = SourceAcquisition::new(&bytes_source);
+
+    let (slice_sb, slice_sb_range) = superblock::read_with_range(image.as_slice()).unwrap();
+    let (custom_sb, custom_sb_range) = superblock::read_with_range(&custom).unwrap();
+    let (session_sb, session_sb_range) = superblock::read_with_range(&session_source).unwrap();
+    assert_eq!((&slice_sb, slice_sb_range), (&custom_sb, custom_sb_range));
+    assert_eq!((&slice_sb, slice_sb_range), (&session_sb, session_sb_range));
+
+    let addresses = AddressContext::from_effective_base(slice_sb.superblock.base_address);
+    let context = MetadataContext::new(slice_sb.widths, addresses);
+    let widths = slice_sb.widths;
+
+    let slice_physical = PhysicalSource::with_context(image.as_slice(), context);
+    let custom_physical = PhysicalSource::with_context(&custom, context);
+
+    let file = File::from_bytes(image.clone()).unwrap();
+    file.with_opened_source(|opened| {
+        let session_physical = PhysicalSource::new(opened);
+
+        let ext_rel = slice_sb
+            .superblock
+            .superblock_extension_address
+            .filter(|addr| !addr.is_undefined(widths.offsets))
+            .expect("persistent file-space settings require a superblock extension");
+        let ext_phys = context.resolve(ext_rel).unwrap();
+        let mut slice_chunks = Vec::new();
+        let slice_ext = ExtensionSummary::read(
+            image.as_slice(),
+            AccessMode::ReadOnly,
+            ext_phys,
+            context,
+            Some(&mut |chunk: ObjectHeaderChunk<'_>| slice_chunks.push(chunk.allocation())),
+        )
+        .unwrap()
+        .into_file_space_info()
+        .unwrap();
+        let mut custom_chunks = Vec::new();
+        let custom_ext = ExtensionSummary::read(
+            &custom,
+            AccessMode::ReadOnly,
+            ext_phys,
+            context,
+            Some(&mut |chunk: ObjectHeaderChunk<'_>| custom_chunks.push(chunk.allocation())),
+        )
+        .unwrap()
+        .into_file_space_info()
+        .unwrap();
+        let mut session_chunks = Vec::new();
+        let session_ext = ExtensionSummary::read(
+            SourceAcquisition::new(opened),
+            AccessMode::ReadOnly,
+            ext_phys,
+            context,
+            Some(&mut |chunk: ObjectHeaderChunk<'_>| session_chunks.push(chunk.allocation())),
+        )
+        .unwrap()
+        .into_file_space_info()
+        .unwrap();
+        assert_eq!(slice_ext, custom_ext);
+        assert_eq!(slice_ext, session_ext);
+        assert_eq!(slice_chunks, custom_chunks);
+        assert_eq!(slice_chunks, session_chunks);
+
+        let (_, info) = slice_ext.expect("persistent file-space settings require File Space Info");
+        let stored_eof = slice_sb.superblock.eof_address - base;
+        let slice_free =
+            PersistedFreeSections::read(image.as_slice(), context, stored_eof, &info).unwrap();
+        let custom_free = PersistedFreeSections::read(&custom, context, stored_eof, &info).unwrap();
+        let session_free =
+            PersistedFreeSections::read(&session_source, context, stored_eof, &info).unwrap();
+        assert_eq!(slice_free, custom_free);
+        assert_eq!(slice_free, session_free);
+
+        let slice_mgr = free_space_manager::read_persisted_sections_source(
+            image.as_slice(),
+            context,
+            &info.manager_addrs,
+        )
+        .unwrap();
+        let custom_mgr = free_space_manager::read_persisted_sections_source(
+            &custom,
+            context,
+            &info.manager_addrs,
+        )
+        .unwrap();
+        let session_mgr = free_space_manager::read_persisted_sections_source(
+            &session_source,
+            context,
+            &info.manager_addrs,
+        )
+        .unwrap();
+        assert_eq!(slice_mgr, custom_mgr);
+        assert_eq!(slice_mgr, session_mgr);
+
+        let slice_table = OpeningMetadata::read(
+            slice_physical,
+            AccessMode::ReadOnly,
+            &slice_sb.superblock,
+            widths,
+        )
+        .into_table();
+        let custom_table = OpeningMetadata::read(
+            custom_physical,
+            AccessMode::ReadOnly,
+            &slice_sb.superblock,
+            widths,
+        )
+        .into_table();
+        let session_table = OpeningMetadata::read(
+            session_physical,
+            AccessMode::ReadOnly,
+            &slice_sb.superblock,
+            widths,
+        )
+        .into_table();
+        assert_eq!(slice_table.is_some(), custom_table.is_some());
+        assert_eq!(slice_table.is_some(), session_table.is_some());
+
+        let path = ObjectPath::parse("nested/values");
+        let slice_target = group_v2::resolve_read_path_any_from_source(
+            slice_physical,
+            AccessMode::ReadOnly,
+            &slice_sb.superblock,
+            widths,
+            &path,
+        )
+        .unwrap();
+        let custom_target = group_v2::resolve_read_path_any_from_source(
+            custom_physical,
+            AccessMode::ReadOnly,
+            &slice_sb.superblock,
+            widths,
+            &path,
+        )
+        .unwrap();
+        let session_target = group_v2::resolve_read_path_any_from_source(
+            session_physical,
+            AccessMode::ReadOnly,
+            &slice_sb.superblock,
+            widths,
+            &path,
+        )
+        .unwrap();
+        assert_eq!(slice_target, custom_target);
+        assert_eq!(slice_target, session_target);
+
+        let root_phys = context
+            .resolve(slice_sb.superblock.root_group_address)
+            .unwrap();
+        let root_header = ObjectHeader::parse_from_source(
+            &AcquisitionMetadata(&custom),
+            AccessMode::ReadOnly,
+            root_phys.get(),
+            widths,
+            addresses.effective_base(),
+        )
+        .unwrap();
+        let slice_entries: Vec<_> = group_v2::resolve_group_entries_from_source(
+            slice_physical,
+            AccessMode::ReadOnly,
+            &root_header,
+            widths,
+            None,
+            group_v2::GroupEntryProjection::Text,
+        )
+        .unwrap()
+        .into_iter()
+        .map(|entry| (entry.name, entry.object_header_address))
+        .collect();
+        let custom_entries: Vec<_> = group_v2::resolve_group_entries_from_source(
+            custom_physical,
+            AccessMode::ReadOnly,
+            &root_header,
+            widths,
+            None,
+            group_v2::GroupEntryProjection::Text,
+        )
+        .unwrap()
+        .into_iter()
+        .map(|entry| (entry.name, entry.object_header_address))
+        .collect();
+        let session_entries: Vec<_> = group_v2::resolve_group_entries_from_source(
+            session_physical,
+            AccessMode::ReadOnly,
+            &root_header,
+            widths,
+            None,
+            group_v2::GroupEntryProjection::Text,
+        )
+        .unwrap()
+        .into_iter()
+        .map(|entry| (entry.name, entry.object_header_address))
+        .collect();
+        assert_eq!(slice_entries, custom_entries);
+        assert_eq!(slice_entries, session_entries);
+
+        let slice_attrs = attribute::extract_attributes_full_from_source(
+            slice_physical,
+            AccessMode::ReadOnly,
+            &root_header,
+            widths,
+            slice_table.as_deref(),
+        )
+        .unwrap();
+        let custom_attrs = attribute::extract_attributes_full_from_source(
+            custom_physical,
+            AccessMode::ReadOnly,
+            &root_header,
+            widths,
+            custom_table.as_deref(),
+        )
+        .unwrap();
+        let session_attrs = attribute::extract_attributes_full_from_source(
+            session_physical,
+            AccessMode::ReadOnly,
+            &root_header,
+            widths,
+            session_table.as_deref(),
+        )
+        .unwrap();
+        assert_eq!(slice_attrs, custom_attrs);
+        assert_eq!(slice_attrs, session_attrs);
+    });
+    file.close().unwrap();
+}
+
+#[test]
+fn global_heap_walk_matches_across_slice_custom_and_session_acquisitions() {
+    use test_util::global_heap as test_global_heap;
+    use test_util::widths::Widths;
+
+    use crate::global_heap;
+    use crate::width::LengthWidth;
+
+    let collection = test_global_heap::collection(
+        &[test_global_heap::Object::new(1, b"portable")],
+        Widths::EIGHT,
+    );
+    let heap_custom = PortableAcquisition {
+        bytes: collection.clone(),
+        origin: PhysicalAddress::new(0),
+        expose_resident: false,
+        short_metadata_by: 0,
+    };
+    let heap_source = BytesSource::new(collection.as_slice());
+    let heap_session = SourceAcquisition::new(&heap_source);
+    let slice_range = global_heap::walk_collection(
+        collection.as_slice(),
+        LengthWidth::Eight,
+        PhysicalAddress::new(0),
+        |_| {},
+    )
+    .unwrap();
+    let custom_range = global_heap::walk_collection(
+        &heap_custom,
+        LengthWidth::Eight,
+        PhysicalAddress::new(0),
+        |_| {},
+    )
+    .unwrap();
+    let session_range = global_heap::walk_collection(
+        &heap_session,
+        LengthWidth::Eight,
+        PhysicalAddress::new(0),
+        |_| {},
+    )
+    .unwrap();
+    assert_eq!(slice_range, custom_range);
+    assert_eq!(slice_range, session_range);
+}
