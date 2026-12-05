@@ -333,6 +333,7 @@ pub use crate::group_info::GroupInfo;
 pub use crate::group_info::GroupInfoOutputTooSmall;
 pub use crate::group_info::GroupPhaseChange;
 pub use crate::group_info::GroupThresholds;
+pub use crate::group_info::LinkStorage;
 pub use crate::link::LinkMessage;
 pub use crate::link::LinkOutputTooSmall;
 pub use crate::link::LinkTarget;

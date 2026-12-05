@@ -294,6 +294,30 @@ impl GroupPhaseChange {
         }
     }
 
+    /// Selects compact or dense storage for a group with `current` storage and `count` links.
+    ///
+    /// A compact group transitions to [`LinkStorage::Dense`] when `count` exceeds
+    /// [`Self::max_compact`]. A dense group stays in [`LinkStorage::Dense`] while `count` is at
+    /// least [`Self::min_dense`], and reverts to [`LinkStorage::Compact`] below it.
+    pub fn select(self, current: LinkStorage, count: usize) -> LinkStorage {
+        let dense = match current {
+            LinkStorage::Compact => count > usize::from(self.max_compact()),
+            LinkStorage::Dense => count >= usize::from(self.min_dense()),
+        };
+        if dense {
+            LinkStorage::Dense
+        } else {
+            LinkStorage::Compact
+        }
+    }
+
+    /// Selects the initial storage representation for a new group with `count` links.
+    ///
+    /// Equivalent to calling [`Self::select`] with [`LinkStorage::Compact`].
+    pub fn select_initial(self, count: usize) -> LinkStorage {
+        self.select(LinkStorage::Compact, count)
+    }
+
     fn from_fields([a, b, c, d]: [u8; GROUP_INFO_PAIR_LENGTH]) -> Result<Self, FormatError> {
         Self::new(u16::from_le_bytes([a, b]), u16::from_le_bytes([c, d]))
     }
@@ -302,6 +326,15 @@ impl GroupPhaseChange {
     pub const ALWAYS_DENSE: Self = Self(None);
     /// Allows compact storage through eight links and reversion from dense storage below six links.
     pub const DEFAULT: Self = Self::from_thresholds(GroupThresholds::DEFAULT);
+}
+
+/// The storage representation for a group's links.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum LinkStorage {
+    /// Links stored in the group's object header.
+    Compact,
+    /// Links stored in a fractal heap and version 2 B-tree indexes.
+    Dense,
 }
 
 /// An ordered threshold pair with a positive compact limit.

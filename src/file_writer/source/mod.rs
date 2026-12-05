@@ -64,6 +64,7 @@ use crate::free_space_manager::EncodedManager;
 use crate::libver::LibVer;
 use crate::libver::WritableTarget;
 use crate::link_info::LinkInfoMessage;
+use crate::link_phase_change::{LinkPhaseChange, LinkStorage};
 use crate::object_path::ObjectPathBuf;
 use crate::object_path::ObjectTarget;
 use crate::shared_message::DatatypeLocation;
@@ -356,7 +357,9 @@ impl Object {
                 ..
             } => {
                 let links = links_at(source, index, None)?;
-                let dense = links.len() > usize::from(group_info.phase_change().max_compact());
+                let dense = LinkPhaseChange::from_group_phase_change(group_info.phase_change())
+                    .select_initial(links.len())
+                    == LinkStorage::Dense;
                 let storage = link_storage(links, *creation_order)?;
                 let (links, plan) = if dense {
                     (
@@ -1205,7 +1208,10 @@ impl<S: ObjectSource> Plan<S> {
             .and_then(|record| record.dense_links)
             .ok_or_else(inconsistent)?;
         let links = links_at(&self.source, index, Some(&self.records))?;
-        if links.len() <= usize::from(geometry.phase_change.max_compact()) {
+        if LinkPhaseChange::from_group_phase_change(geometry.phase_change)
+            .select_initial(links.len())
+            == LinkStorage::Compact
+        {
             return Err(inconsistent().into());
         }
         let plan = DenseLinkPlan::new(

@@ -1,7 +1,7 @@
 use hdf5_pure_format::__private::{
     AccessMode, BodyOrigin, BorrowedBody, DecodeFrame, DecodePrefix, Encode, FormatWidths,
-    GroupEstimates, GroupInfo, GroupInfoOutputTooSmall, GroupPhaseChange, ObjectHeader,
-    ObjectHeaderVersion,
+    GroupEstimates, GroupInfo, GroupInfoOutputTooSmall, GroupPhaseChange, LinkStorage,
+    ObjectHeader, ObjectHeaderVersion,
 };
 use hdf5_pure_format::{FormatError, MessageType};
 use rstest::rstest;
@@ -316,6 +316,59 @@ fn borrowed_body_decode_enforces_exact_framing_for_exact_object(
             frame_len: with_tail.len(),
         }),
     );
+}
+
+#[rstest]
+#[case::default_compact_at_max(
+    GroupPhaseChange::DEFAULT,
+    LinkStorage::Compact,
+    8,
+    LinkStorage::Compact
+)]
+#[case::default_dense_above_max(
+    GroupPhaseChange::DEFAULT,
+    LinkStorage::Compact,
+    9,
+    LinkStorage::Dense
+)]
+#[case::default_dense_at_min(GroupPhaseChange::DEFAULT, LinkStorage::Dense, 6, LinkStorage::Dense)]
+#[case::default_compact_below_min(
+    GroupPhaseChange::DEFAULT,
+    LinkStorage::Dense,
+    5,
+    LinkStorage::Compact
+)]
+#[case::always_dense_empty_compact(
+    GroupPhaseChange::ALWAYS_DENSE,
+    LinkStorage::Compact,
+    0,
+    LinkStorage::Compact
+)]
+#[case::always_dense_nonempty(
+    GroupPhaseChange::ALWAYS_DENSE,
+    LinkStorage::Compact,
+    1,
+    LinkStorage::Dense
+)]
+#[case::always_dense_stays_dense(
+    GroupPhaseChange::ALWAYS_DENSE,
+    LinkStorage::Dense,
+    0,
+    LinkStorage::Dense
+)]
+#[case::disabled_reversion_keeps_dense(GroupPhaseChange::new(12, 0).unwrap(), LinkStorage::Dense, 0, LinkStorage::Dense)]
+#[case::disabled_reversion_compact_at_max(GroupPhaseChange::new(12, 0).unwrap(), LinkStorage::Compact, 12, LinkStorage::Compact)]
+#[case::disabled_reversion_dense_above_max(GroupPhaseChange::new(12, 0).unwrap(), LinkStorage::Compact, 13, LinkStorage::Dense)]
+fn group_phase_change_selects_link_storage(
+    #[case] phase_change: GroupPhaseChange,
+    #[case] current: LinkStorage,
+    #[case] count: usize,
+    #[case] expected: LinkStorage,
+) {
+    assert_eq!(phase_change.select(current, count), expected);
+    if current == LinkStorage::Compact {
+        assert_eq!(phase_change.select_initial(count), expected);
+    }
 }
 
 fn fixture(

@@ -30,6 +30,7 @@ use crate::filter_pipeline::FilterPipeline;
 use crate::group::v1 as group_v1;
 use crate::link_info::LinkInfoMessage;
 use crate::link_message::LinkMessage;
+use crate::link_phase_change::{LinkPhaseChange, LinkStorage};
 use crate::message_flags::MessageFlags;
 use crate::message_type::MessageType;
 use crate::object_graph::ObjectId;
@@ -308,12 +309,14 @@ impl WriteEngine {
             }
             pos = record.body_range().end;
         }
-        let count = links.links().len();
-        let dense = if was_dense {
-            count >= usize::from(thresholds.min_dense())
+        let current = if was_dense {
+            LinkStorage::Dense
         } else {
-            count > usize::from(thresholds.max_compact())
+            LinkStorage::Compact
         };
+        let dense = LinkPhaseChange::from_group_phase_change(thresholds)
+            .select(current, links.links().len())
+            == LinkStorage::Dense;
         if dense {
             if filtered {
                 return Err(Error::EditUnsupported(
