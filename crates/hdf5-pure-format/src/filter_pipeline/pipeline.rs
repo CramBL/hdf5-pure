@@ -99,9 +99,9 @@ const FILTER_FLAG_OPTIONAL: u16 = 0x0001;
 /// [spec]: https://support.hdfgroup.org/documentation/hdf5/latest/_f_m_t4.html#subsubsec_fmt4_dataobject_hdr_msg_filter
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct FilterPipeline {
-    version: PipelineVersion,
-    filters: Vec<FilterDescription>,
-    encoded_len: u32,
+    pub(super) version: PipelineVersion,
+    pub(super) filters: Vec<FilterDescription>,
+    pub(super) encoded_len: u32,
 }
 
 impl FilterPipeline {
@@ -138,21 +138,12 @@ impl FilterPipeline {
         self.filters
     }
 
-    /// Borrows the checked descriptions for encoding using the retained size.
-    pub fn prepare(&self) -> write::FilterPipeline<'_> {
-        write::FilterPipeline {
-            version: self.version,
-            filters: &self.filters,
-            encoded_len: self.encoded_len,
-        }
-    }
-
     /// Encodes the descriptions in their retained version into an owned message body.
     ///
     /// The writer uses the shortest name field for that version and writes zero padding
     /// where required.
     pub fn to_bytes(&self) -> Vec<u8> {
-        self.prepare().to_bytes()
+        write::FilterPipeline::from_pipeline(self).to_bytes()
     }
 }
 

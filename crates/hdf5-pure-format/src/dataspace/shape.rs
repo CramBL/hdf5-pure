@@ -9,7 +9,6 @@ use crate::width;
 use crate::width::LengthWidth;
 
 use super::stored::{StoredDataspace, TYPE_NULL, TYPE_SCALAR, TYPE_SIMPLE};
-use super::write;
 
 /// Type of dataspace.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -228,21 +227,6 @@ impl Dataspace {
             .into_dataspace()
     }
 
-    /// Borrows the dataspace for version 2 encoding at the file's length width.
-    ///
-    /// Checks the fields without allocating or writing bytes.
-    ///
-    /// An unlimited maximum requires eight-byte lengths. At two- and four-byte lengths,
-    /// [`stored_max_extent`] converts an unlimited maximum to the largest fixed maximum.
-    ///
-    /// # Errors
-    ///
-    /// Returns [`FormatError::LengthTooLarge`] for the first dimension or maximum that
-    /// exceeds `length_width`. Checks current dimensions first, then maximum dimensions.
-    pub fn prepare(&self, length_width: LengthWidth) -> Result<write::Dataspace<'_>, FormatError> {
-        write::Dataspace::new(self, length_width)
-    }
-
     /// Returns the number of elements in the dataspace.
     ///
     /// A scalar contains one element. A null dataspace or a simple dataspace with a zero
@@ -428,6 +412,7 @@ mod tests {
     use test_util::object_header::v2::{self, HeaderFlags};
     use test_util::object_header::{Message, MessageType as RecordType};
 
+    use super::super::write;
     use super::*;
     use crate::dataspace::DataspaceRecord;
     use crate::object_header::{BorrowedBody, MessageRecordLayout};
@@ -891,7 +876,9 @@ mod tests {
             Some(vec![MaxExtent::Unlimited, MaxExtent::Fixed(6)]),
         )
         .unwrap();
-        let bytes = ds.prepare(LengthWidth::Eight).unwrap().to_bytes();
+        let bytes = write::Dataspace::new(&ds, LengthWidth::Eight)
+            .unwrap()
+            .to_bytes();
         assert_eq!(bytes[..4], [2, 2, 0x01, 1]);
         assert_eq!(bytes[20..28], u64::MAX.to_le_bytes());
         assert_eq!(bytes[28..36], 6u64.to_le_bytes());

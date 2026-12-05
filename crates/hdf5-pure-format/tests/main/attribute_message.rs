@@ -22,9 +22,9 @@ use test_util::widths::Widths;
 use test_util::{dataspace, datatype};
 
 #[rstest]
-#[case::ascii_v2("array", AttributeMessage::prepare, UnpaddedVersion::Two)]
-#[case::ascii_v3("array", AttributeMessage::prepare_v3, UnpaddedVersion::Three)]
-#[case::utf8_v3("échelle", AttributeMessage::prepare, UnpaddedVersion::Three)]
+#[case::ascii_v2("array", attribute_body, UnpaddedVersion::Two)]
+#[case::ascii_v3("array", attribute_body_v3, UnpaddedVersion::Three)]
+#[case::utf8_v3("échelle", attribute_body, UnpaddedVersion::Three)]
 fn prepared_inline_attribute_matches_independent_bytes(
     #[case] name: &str,
     #[case] prepare: for<'a> fn(
@@ -87,7 +87,10 @@ fn prepared_committed_attribute_matches_independent_bytes(
         &message.raw_data,
     )
     .build();
-    assert_bounded_encoding(&message.prepare_v3(widths).unwrap(), &expected);
+    assert_bounded_encoding(
+        &write::AttributeBody::v3(&message, widths).unwrap(),
+        &expected,
+    );
 }
 
 #[rstest]
@@ -120,7 +123,7 @@ fn prepared_attribute_composes_as_an_inline_record(#[case] header_flags: HeaderF
         MessageRecordLayout::from_header_flags(header_flags.0),
         MessageFlags::CONSTANT,
         creation_index,
-        message.prepare(widths).unwrap(),
+        write::AttributeBody::new(&message, widths).unwrap(),
     )
     .unwrap();
     let mut output = vec![0xa5; expected.len() + 1];
@@ -146,7 +149,10 @@ fn attribute_preparation_rejects_invalid_committed_addresses(
         offsets,
         lengths: LengthWidth::Eight,
     };
-    assert_eq!(message.prepare(widths).unwrap_err(), expected);
+    assert_eq!(
+        write::AttributeBody::new(&message, widths).unwrap_err(),
+        expected
+    );
 }
 
 #[test]
@@ -159,7 +165,7 @@ fn attribute_dataspace_error_precedes_an_overlong_name() {
         lengths: LengthWidth::Two,
     };
     assert_eq!(
-        message.prepare(widths).unwrap_err(),
+        write::AttributeBody::new(&message, widths).unwrap_err(),
         FormatError::LengthTooLarge {
             length: 0x1_0000,
             length_size: 2
@@ -188,7 +194,7 @@ fn attribute_name_size_error_precedes_the_datatype_size_error() {
         field,
         size,
         limit,
-    } = message.prepare(widths).unwrap_err()
+    } = write::AttributeBody::new(&message, widths).unwrap_err()
     else {
         panic!("expected AttributeFieldTooLong")
     };
@@ -206,7 +212,7 @@ fn attribute_name_size_error_precedes_the_datatype_size_error() {
 
     message.name = long_name;
     assert_eq!(
-        message.prepare(widths).unwrap_err(),
+        write::AttributeBody::new(&message, widths).unwrap_err(),
         FormatError::AttributeFieldTooLong {
             name: message.name.clone(),
             field: "name",
@@ -227,7 +233,7 @@ fn attribute_body_length_is_independent_of_the_compact_record_limit() {
         offsets: OffsetWidth::Eight,
         lengths: LengthWidth::Eight,
     };
-    let prepared = message.prepare(widths).unwrap();
+    let prepared = write::AttributeBody::new(&message, widths).unwrap();
     let dataspace = dataspace::VersionTwo::simple(Widths::EIGHT, &dimensions, None).build();
     let expected_len = UnpaddedAttribute::inline(
         UnpaddedVersion::Two,
@@ -274,7 +280,10 @@ fn prepared_version_1_attribute_pads_its_fields_with_zeros(
         &message.raw_data,
     )
     .build();
-    assert_bounded_encoding(&message.prepare_v1(widths).unwrap(), &expected);
+    assert_bounded_encoding(
+        &write::AttributeBody::v1(&message, widths).unwrap(),
+        &expected,
+    );
 }
 
 #[rstest]
@@ -286,7 +295,7 @@ fn a_prepared_record_reports_the_range_of_its_values(#[case] header_flags: Heade
         MessageRecordLayout::from_header_flags(header_flags.0),
         MessageFlags::NONE,
         7,
-        message.prepare(WIDTHS).unwrap(),
+        write::AttributeBody::new(&message, WIDTHS).unwrap(),
     )
     .unwrap();
     let bytes = record.to_bytes().unwrap();
@@ -298,10 +307,10 @@ fn a_prepared_record_reports_the_range_of_its_values(#[case] header_flags: Heade
 }
 
 #[rstest]
-#[case::version_1(AttributeMessage::prepare_v1, f64_attribute())]
-#[case::version_2(AttributeMessage::prepare, f64_attribute())]
-#[case::version_3(AttributeMessage::prepare_v3, f64_attribute())]
-#[case::committed_datatype(AttributeMessage::prepare, f64_committed_attribute())]
+#[case::version_1(attribute_body_v1, f64_attribute())]
+#[case::version_2(attribute_body, f64_attribute())]
+#[case::version_3(attribute_body_v3, f64_attribute())]
+#[case::committed_datatype(attribute_body, f64_committed_attribute())]
 #[case::shared_dataspace(prepare_with_heap_dataspace, f64_attribute())]
 #[case::both_shared(prepare_with_heap_dataspace, f64_committed_attribute())]
 fn prepared_field_ranges_are_the_decoded_field_ranges(
@@ -326,10 +335,10 @@ fn prepared_field_ranges_are_the_decoded_field_ranges(
 }
 
 #[rstest]
-#[case::version_1(AttributeMessage::prepare_v1, f64_attribute())]
-#[case::version_2(AttributeMessage::prepare, f64_attribute())]
-#[case::version_3(AttributeMessage::prepare_v3, f64_attribute())]
-#[case::committed_datatype(AttributeMessage::prepare, f64_committed_attribute())]
+#[case::version_1(attribute_body_v1, f64_attribute())]
+#[case::version_2(attribute_body, f64_attribute())]
+#[case::version_3(attribute_body_v3, f64_attribute())]
+#[case::committed_datatype(attribute_body, f64_committed_attribute())]
 #[case::shared_dataspace(prepare_with_heap_dataspace, f64_attribute())]
 #[case::both_shared(prepare_with_heap_dataspace, f64_committed_attribute())]
 fn prepared_attribute_decodes_to_itself_within_its_encoded_length(
@@ -355,9 +364,9 @@ fn prepared_attribute_decodes_to_itself_within_its_encoded_length(
 }
 
 #[rstest]
-#[case::version_2(AttributeMessage::prepare, attribute::Flags::SHARED_DATASPACE, None)]
+#[case::version_2(attribute_body, attribute::Flags::SHARED_DATASPACE, None)]
 #[case::version_3(
-    AttributeMessage::prepare_v3,
+    attribute_body_v3,
     attribute::Flags::SHARED_DATASPACE,
     Some(ASCII_NAME_CHARACTER_SET)
 )]
@@ -405,7 +414,7 @@ fn version_1_preparation_rejects_what_version_1_cannot_store(
     #[case] required: u8,
 ) {
     assert_eq!(
-        message.prepare_v1(WIDTHS).unwrap_err(),
+        write::AttributeBody::v1(&message, WIDTHS).unwrap_err(),
         FormatError::AttributeVersionTooOld {
             name: message.name.clone(),
             version: 1,
@@ -417,8 +426,7 @@ fn version_1_preparation_rejects_what_version_1_cannot_store(
 #[test]
 fn a_version_1_body_rejects_a_shared_dataspace() {
     let message = f64_attribute();
-    let Err(error) = message
-        .prepare_v1(WIDTHS)
+    let Err(error) = write::AttributeBody::v1(&message, WIDTHS)
         .unwrap()
         .with_shared_dataspace(write::SharedReference::heap(HEAP_ID))
     else {
@@ -435,9 +443,9 @@ fn a_version_1_body_rejects_a_shared_dataspace() {
 }
 
 #[rstest]
-#[case::short_v1(AttributeMessage::prepare_v1, 15)]
-#[case::long_v2(AttributeMessage::prepare, 17)]
-#[case::empty_v3(AttributeMessage::prepare_v3, 0)]
+#[case::short_v1(attribute_body_v1, 15)]
+#[case::long_v2(attribute_body, 17)]
+#[case::empty_v3(attribute_body_v3, 0)]
 fn attribute_preparation_rejects_values_other_than_one_element_per_dataspace_element(
     #[case] prepare: for<'a> fn(
         &'a AttributeMessage,
@@ -465,19 +473,39 @@ fn attribute_preparation_rejects_a_name_with_a_null_byte() {
         ..f64_attribute()
     };
     assert_eq!(
-        message.prepare(WIDTHS).unwrap_err(),
+        write::AttributeBody::new(&message, WIDTHS).unwrap_err(),
         FormatError::InvalidAttributeName {
             name: message.name.clone()
         }
     );
 }
 
+fn attribute_body<'a>(
+    message: &'a AttributeMessage,
+    widths: FormatWidths,
+) -> Result<write::AttributeBody<'a>, FormatError> {
+    write::AttributeBody::new(message, widths)
+}
+
+fn attribute_body_v1<'a>(
+    message: &'a AttributeMessage,
+    widths: FormatWidths,
+) -> Result<write::AttributeBody<'a>, FormatError> {
+    write::AttributeBody::v1(message, widths)
+}
+
+fn attribute_body_v3<'a>(
+    message: &'a AttributeMessage,
+    widths: FormatWidths,
+) -> Result<write::AttributeBody<'a>, FormatError> {
+    write::AttributeBody::v3(message, widths)
+}
+
 fn prepare_with_heap_dataspace(
     message: &AttributeMessage,
     widths: FormatWidths,
 ) -> Result<write::AttributeBody<'_>, FormatError> {
-    message
-        .prepare_v3(widths)?
+    write::AttributeBody::v3(message, widths)?
         .with_shared_dataspace(write::SharedReference::heap(HEAP_ID))
 }
 

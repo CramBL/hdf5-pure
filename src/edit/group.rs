@@ -15,7 +15,7 @@ use hdf5_pure_format::__private::ObjectHeaderPrefix;
 use hdf5_pure_format::__private::ObjectReferenceCountMessage;
 use hdf5_pure_format::__private::ShareableMessageType;
 use hdf5_pure_format::__private::{
-    LinkMessageView, LinkProjectionError, LinkTargetView, LinkWireError,
+    LinkMessageView, LinkProjectionError, LinkTargetView, LinkWireError, write,
 };
 
 use hdf5_pure_space::__private::{AllocationClass, ReservationRequest};
@@ -473,7 +473,11 @@ pub(super) fn link_message_region(
         }
         if message.msg_type == MessageType::FILTER_PIPELINE {
             let pipeline = body.decode::<FilterPipeline>(())?.into_value();
-            region.push_message(pipeline.prepare(), message.flags, 0)?;
+            region.push_message(
+                write::FilterPipeline::from_pipeline(&pipeline),
+                message.flags,
+                0,
+            )?;
             continue;
         }
         let body = unpadded_body(message, widths.offsets)?;

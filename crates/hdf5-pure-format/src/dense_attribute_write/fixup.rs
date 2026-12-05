@@ -72,7 +72,7 @@ impl DenseAttrs {
     ///
     /// Returns the metadata, geometry, and deferred-update errors of [`Self::new`], or
     /// [`FormatError::LengthTooLarge`] if a huge-object total or count exceeds `widths.lengths`.
-    /// Propagates errors from [`AttributeMessage::prepare_v3`].
+    /// Propagates errors from [`crate::attribute_message::write::AttributeBody::v3`].
     pub fn with_widths(
         widths: FormatWidths,
         attrs: &[AttributeMessage],

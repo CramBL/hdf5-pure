@@ -135,23 +135,21 @@ fn prepare(
     shared_dataspace: u64,
 ) -> Result<write::AttributeBody<'_>, FormatError> {
     match placement {
-        Placement::Version1 => attribute.prepare_v1(WIDTHS),
-        Placement::Inline | Placement::CommittedDatatype => attribute.prepare(WIDTHS),
-        Placement::SharedDataspace => {
-            attribute
-                .prepare(WIDTHS)?
-                .with_shared_dataspace(write::SharedReference::object_header(
-                    WIDTHS.offsets,
-                    StoredAddress::new(shared_dataspace),
-                )?)
+        Placement::Version1 => write::AttributeBody::v1(attribute, WIDTHS),
+        Placement::Inline | Placement::CommittedDatatype => {
+            write::AttributeBody::new(attribute, WIDTHS)
         }
-        Placement::SymbolTableEntryDataspace => attribute.prepare(WIDTHS)?.with_shared_dataspace(
-            write::SharedReference::symbol_table_entry(
+        Placement::SharedDataspace => write::AttributeBody::new(attribute, WIDTHS)?
+            .with_shared_dataspace(write::SharedReference::object_header(
+                WIDTHS.offsets,
+                StoredAddress::new(shared_dataspace),
+            )?),
+        Placement::SymbolTableEntryDataspace => write::AttributeBody::new(attribute, WIDTHS)?
+            .with_shared_dataspace(write::SharedReference::symbol_table_entry(
                 WIDTHS,
                 0,
                 StoredAddress::new(shared_dataspace),
-            )?,
-        ),
+            )?),
     }
 }
 

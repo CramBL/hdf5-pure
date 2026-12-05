@@ -155,8 +155,7 @@ fn dense_attribute_geometry_classifies_and_borrows_huge_payloads(
         .enumerate()
         .filter(|(_, size)| **size >= 70_000)
         .map(|(index, size)| {
-            attribute(index, *size)
-                .prepare_v3(WIDTHS)
+            hdf5_pure_format::__private::write::AttributeBody::v3(&attribute(index, *size), WIDTHS)
                 .unwrap()
                 .encoded_size()
         })
@@ -365,11 +364,13 @@ fn finalized_payloads_use_the_prepared_placement(#[case] size: u32) {
         .unwrap();
     let placement = plan.place(&addresses).unwrap();
     assert_eq!(placement.attribute_info(), &metadata);
-    let expected = AttributeMessage {
-        raw_data: payload,
-        ..attribute(0, size)
-    }
-    .prepare_v3(WIDTHS)
+    let expected = hdf5_pure_format::__private::write::AttributeBody::v3(
+        &AttributeMessage {
+            raw_data: payload,
+            ..attribute(0, size)
+        },
+        WIDTHS,
+    )
     .unwrap()
     .to_bytes();
     let blocks = placement

@@ -144,11 +144,13 @@ fn editor_reports_a_missing_continuation_length_before_an_undefined_address() {
 
 #[test]
 fn shared_attribute_detection_uses_attribute_message_flags() {
-    let body = crate::type_builders::build_attr_message("a", &AttrValue::I64(1))
-        .unwrap()
-        .prepare(crate::file_writer::WIDTHS)
-        .unwrap()
-        .to_bytes();
+    let message = crate::type_builders::build_attr_message("a", &AttrValue::I64(1)).unwrap();
+    let body = hdf5_pure_format::__private::write::AttributeBody::new(
+        &message,
+        crate::file_writer::WIDTHS,
+    )
+    .unwrap()
+    .to_bytes();
     let private = message_record(MessageType::ATTRIBUTE, &body);
     assert!(!edit::attributes::region_has_shared_attr(&plain_region(private.clone())).unwrap());
 
@@ -2102,8 +2104,7 @@ fn hard_link_region(trailing: &[u8]) -> OhRegion {
 fn inline_attr_region(attr: &crate::attribute::AttributeMessage) -> OhRegion {
     plain_region(message_record(
         MessageType::ATTRIBUTE,
-        &attr
-            .prepare_v3(crate::file_writer::WIDTHS)
+        &hdf5_pure_format::__private::write::AttributeBody::v3(attr, crate::file_writer::WIDTHS)
             .unwrap()
             .to_bytes(),
     ))
@@ -2192,9 +2193,8 @@ fn recorded_link_max(region: &OhRegion) -> Option<u64> {
 /// [spec]: https://support.hdfgroup.org/documentation/hdf5/latest/_f_m_t4.html#subsubsec_fmt4_dataobject_hdr_prefix_two
 const TRACKED: MessageRecordLayout = MessageRecordLayout::from_header_flags(0x0C);
 fn attr_body(name: &str, value: i64) -> Vec<u8> {
-    crate::type_builders::build_attr_message(name, &AttrValue::I64(value))
-        .unwrap()
-        .prepare(crate::file_writer::WIDTHS)
+    let message = crate::type_builders::build_attr_message(name, &AttrValue::I64(value)).unwrap();
+    hdf5_pure_format::__private::write::AttributeBody::new(&message, crate::file_writer::WIDTHS)
         .unwrap()
         .to_bytes()
 }

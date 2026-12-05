@@ -6,6 +6,7 @@ use crate::address::StoredAddress;
 use crate::chunk_record::ChunkElement;
 use crate::chunk_record::ChunkElementEncoding;
 use crate::chunk_record::ChunkRecord;
+use crate::chunk_record::write;
 use crate::codec::Encode;
 use crate::error::FormatError;
 use crate::width;
@@ -154,10 +155,8 @@ impl FixedArrayPlan {
         output: &mut [u8],
         record: Option<ChunkRecord>,
     ) -> Result<usize, FormatError> {
-        let element = self
-            .geometry
-            .encoding()
-            .prepare(ChunkElement::from_record(record))?;
+        let element =
+            write::ChunkElement::new(self.geometry.encoding(), ChunkElement::from_record(record))?;
         Ok(element.encode_into(output)?)
     }
 

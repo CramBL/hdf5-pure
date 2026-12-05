@@ -4,7 +4,7 @@ use hdf5_pure_core::{Datatype, FixedPointType, FormatError, VariableLengthType};
 use hdf5_pure_format::__private::read;
 use hdf5_pure_format::__private::{
     self as format, DatatypeMessage, DatatypeMessageMember, DatatypeProperties, DatatypeVersion,
-    OffsetWidth,
+    OffsetWidth, write,
 };
 use rstest::rstest;
 use test_util::datatype;
@@ -623,7 +623,7 @@ fn prepared_compound_write_preserves_output_outside_its_extent() {
         }],
     );
     let message = DatatypeMessage::parse(&bytes).unwrap();
-    let prepared = message.prepare(OffsetWidth::Eight).unwrap();
+    let prepared = write::Datatype::from_message(&message, OffsetWidth::Eight).unwrap();
     let expected = bytes.len();
     let available = expected - 1;
     let mut output = vec![0xaa; expected + 1];

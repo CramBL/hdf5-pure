@@ -23,6 +23,7 @@ use crate::chunk_record;
 use crate::chunk_record::ChunkElement;
 use crate::chunk_record::ChunkElementEncoding;
 use crate::chunk_record::ChunkRecord;
+use crate::chunk_record::write;
 use crate::codec::DecodeFrame;
 use crate::codec::Encode;
 use crate::codec::Sealed;
@@ -214,7 +215,7 @@ impl FixedArrayPageRef {
         }
         let slots = self.slots()?;
         let stride = u64::from(self.encoding.stride().get());
-        let empty = self.encoding.prepare(ChunkElement::Unallocated)?;
+        let empty = write::ChunkElement::new(self.encoding, ChunkElement::Unallocated)?;
         let mut checksum = JenkinsLookup3::new(self.checksummed_range()?.length());
         emit::emit_repeated(
             &mut write,

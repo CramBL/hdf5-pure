@@ -38,7 +38,9 @@ fn metadata_fields_use_independent_file_widths(
     )
     .unwrap();
     assert_eq!(
-        space.prepare(lengths).unwrap().to_bytes(),
+        format::write::Dataspace::new(&space, lengths)
+            .unwrap()
+            .to_bytes(),
         dataspace::v2_with_widths(
             2,
             dataspace::Flags::MAX_DIMS,
@@ -199,7 +201,12 @@ fn dataspace_dimensions_preserve_the_selected_length_width(
         Some(&[value]),
     )
     .build();
-    assert_eq!(dataspace.prepare(width).unwrap().to_bytes(), expected);
+    assert_eq!(
+        format::write::Dataspace::new(&dataspace, width)
+            .unwrap()
+            .to_bytes(),
+        expected
+    );
     assert_eq!(Dataspace::parse(&expected, width).unwrap(), dataspace);
 }
 
@@ -261,7 +268,9 @@ fn prepared_scalar_and_null_dataspaces_encode_their_type_codes(
 ) {
     let dataspace = Dataspace::new(space_type, vec![], None).unwrap();
     assert_eq!(
-        dataspace.prepare(width).unwrap().to_bytes(),
+        format::write::Dataspace::new(&dataspace, width)
+            .unwrap()
+            .to_bytes(),
         fixture.build()
     );
 }
@@ -284,7 +293,7 @@ fn bounded_dataspace_encoding_checks_capacity_before_writing(
         store_maxima.then_some(maxima.as_slice()),
     )
     .build();
-    let prepared = dataspace.prepare(width).unwrap();
+    let prepared = format::write::Dataspace::new(&dataspace, width).unwrap();
     assert_eq!(prepared.encoded_size(), expected.len());
 
     const MAX_BODY_WITH_GUARDS: usize = dataspace::V2_HEADER_LEN + 4 * 8 + 3;
@@ -358,7 +367,9 @@ fn unlimited_encodes_an_eight_byte_all_ones_maximum() {
     let dataspace = Dataspace::simple(vec![0], Some(vec![maximum])).unwrap();
     let expected = dataspace::VersionTwo::simple(Widths::EIGHT, &[0], Some(&[u64::MAX])).build();
     assert_eq!(
-        dataspace.prepare(LengthWidth::Eight).unwrap().to_bytes(),
+        format::write::Dataspace::new(&dataspace, LengthWidth::Eight)
+            .unwrap()
+            .to_bytes(),
         expected
     );
     assert_eq!(
@@ -390,7 +401,7 @@ fn dataspace_fields_outside_the_length_width_are_rejected(
 ) {
     let dataspace = Dataspace::simple(vec![dimension], maximum.map(|value| vec![value])).unwrap();
     assert_eq!(
-        dataspace.prepare(width).unwrap_err(),
+        format::write::Dataspace::new(&dataspace, width).unwrap_err(),
         FormatError::LengthTooLarge {
             length,
             length_size: width.get()

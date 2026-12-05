@@ -180,10 +180,13 @@ fn finalization_retains_geometry_and_encodes_resolved_references(#[case] referen
         attrs
             .iter()
             .map(|a| {
-                a.prepare_v3(FormatWidths {
-                    offsets: OffsetWidth::Eight,
-                    lengths: LengthWidth::Eight,
-                })
+                crate::attribute_message::write::AttributeBody::v3(
+                    a,
+                    FormatWidths {
+                        offsets: OffsetWidth::Eight,
+                        lengths: LengthWidth::Eight,
+                    },
+                )
                 .unwrap()
                 .to_bytes()
             })

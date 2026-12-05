@@ -278,7 +278,7 @@ impl<'a> DatasetHeaderRecords<'a> {
         };
         Ok(Self {
             datatype,
-            dataspace: ds.prepare(widths.lengths)?,
+            dataspace: write::Dataspace::new(ds, widths.lengths)?,
             fill_value: write::FillValue::new(fill_time, fill)?,
         })
     }
@@ -556,7 +556,7 @@ const MAX_COMPACT_LINKS: usize = 8;
 ///
 /// # Errors
 ///
-/// Returns the errors of [`AttributeMessage::prepare`] or [`ObjectHeaderWriter::append_message`].
+/// Returns the errors of [`write::AttributeBody::new`] or [`ObjectHeaderWriter::append_message`].
 fn add_attributes(
     w: &mut ObjectHeaderWriter,
     attrs: &[AttributeMessage],
@@ -575,7 +575,7 @@ fn add_attributes(
     }
     for (index, attr) in attrs.iter().enumerate() {
         w.append_message(
-            attr.prepare(header.widths)?,
+            write::AttributeBody::new(attr, header.widths)?,
             MessageFlags::NONE,
             header.creation.index_at(index).unwrap_or_default(),
         )?;
@@ -671,7 +671,7 @@ pub(crate) fn finalize_dense_attrs(
 /// Selects dense storage when the attribute count exceeds
 /// [`DEFAULT_MAX_COMPACT`](crate::attribute_policy::DEFAULT_MAX_COMPACT) or a compact message
 /// exceeds [`OBJECT_HEADER_MESSAGE_MAX`] bytes. Measures compact messages through
-/// [`AttributeMessage::prepare`], including the character-set byte for non-ASCII names.
+/// [`write::AttributeBody::new`], including the character-set byte for non-ASCII names.
 ///
 /// # Errors
 ///
@@ -685,7 +685,7 @@ pub(crate) fn needs_dense_attrs(attrs: &[AttributeMessage]) -> Result<bool, Form
 ///
 /// # Errors
 ///
-/// Returns the errors of [`AttributeMessage::prepare`].
+/// Returns the errors of [`write::AttributeBody::new`].
 pub(crate) fn needs_dense_attrs_with_widths(
     widths: FormatWidths,
     attrs: &[AttributeMessage],
@@ -719,7 +719,7 @@ fn select_attribute_storage(
         return Ok(AttributeStorage::Dense);
     }
     for attr in attrs {
-        if attr.prepare(widths)?.encoded_size() > OBJECT_HEADER_MESSAGE_MAX {
+        if write::AttributeBody::new(attr, widths)?.encoded_size() > OBJECT_HEADER_MESSAGE_MAX {
             return Ok(AttributeStorage::Dense);
         }
     }

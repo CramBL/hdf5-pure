@@ -189,7 +189,12 @@ fn compact_rebuild_rejects_invalid_creation_metadata(
                 &AttrValue::I64(7),
             )
             .unwrap();
-            let body = msg.prepare(crate::file_writer::WIDTHS).unwrap().to_bytes();
+            let body = hdf5_pure_format::__private::write::AttributeBody::new(
+                &msg,
+                crate::file_writer::WIDTHS,
+            )
+            .unwrap()
+            .to_bytes();
             (
                 msg.name.clone(),
                 super::AttributeSlot {

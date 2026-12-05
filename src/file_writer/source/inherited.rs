@@ -277,10 +277,12 @@ mod tests {
                 writer
                     .append_raw_record(
                         MessageType::ATTRIBUTE,
-                        &message
-                            .prepare(crate::file_writer::WIDTHS)
-                            .unwrap()
-                            .to_bytes(),
+                        &hdf5_pure_format::__private::write::AttributeBody::new(
+                            &message,
+                            crate::file_writer::WIDTHS,
+                        )
+                        .unwrap()
+                        .to_bytes(),
                         MessageFlags::NONE,
                         index,
                     )

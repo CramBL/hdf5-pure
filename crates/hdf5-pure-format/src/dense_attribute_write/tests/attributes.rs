@@ -88,13 +88,17 @@ fn dense_attribute_preparation_preserves_index_gaps_and_counter(#[case] indexed:
             .collect::<Vec<_>>(),
         attrs
             .iter()
-            .map(|a| a
-                .prepare_v3(FormatWidths {
-                    offsets: DENSE_ATTR_OFFSET_WIDTH,
-                    lengths: DENSE_ATTR_LENGTH_WIDTH,
-                })
+            .map(|a| {
+                crate::attribute_message::write::AttributeBody::v3(
+                    a,
+                    FormatWidths {
+                        offsets: DENSE_ATTR_OFFSET_WIDTH,
+                        lengths: DENSE_ATTR_LENGTH_WIDTH,
+                    },
+                )
                 .unwrap()
-                .to_bytes())
+                .to_bytes()
+            })
             .collect::<Vec<_>>()
     );
     assert_eq!(

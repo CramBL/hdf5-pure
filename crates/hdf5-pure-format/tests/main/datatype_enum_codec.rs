@@ -4,7 +4,7 @@ use hdf5_pure_core::{
 use hdf5_pure_format::__private as format;
 use hdf5_pure_format::__private::read;
 use hdf5_pure_format::__private::{
-    DatatypeMessage, DatatypeProperties, DatatypeVersion, OffsetWidth,
+    DatatypeMessage, DatatypeProperties, DatatypeVersion, OffsetWidth, write,
 };
 use rstest::rstest;
 use test_util::datatype::containers::{self, CompoundField, EnumValue, MemberOffset};
@@ -509,7 +509,7 @@ fn assert_encoding(bytes: &[u8], expected: DatatypeMessage) {
 }
 
 fn assert_bounded_encoding(message: &DatatypeMessage, width: OffsetWidth, bytes: &[u8]) {
-    let prepared = message.prepare(width).unwrap();
+    let prepared = write::Datatype::from_message(message, width).unwrap();
     assert_eq!(prepared.encoded_size(), bytes.len());
     let mut output = vec![0xff; bytes.len() + 1];
     let available = bytes.len() - 1;

@@ -5,7 +5,6 @@ use alloc::vec::Vec;
 use hdf5_pure_core::FormatError;
 
 use super::prepared::Datatype;
-use super::source::Description;
 use crate::datatype::message::DatatypeMessage;
 use crate::width::OffsetWidth;
 
@@ -219,42 +218,6 @@ impl DatatypeMessage {
     /// # Ok::<(), FormatError>(())
     /// ```
     pub fn serialize(&self, offset_width: OffsetWidth) -> Result<Vec<u8>, FormatError> {
-        Ok(self.prepare(offset_width)?.to_bytes())
-    }
-
-    /// Prepares a bounded encoding with the retained message versions.
-    ///
-    /// Uses `offset_width` to size variable-length descriptors at every level when checking
-    /// compound member ranges and enumeration bases. Use [`Datatype::write_into`]
-    /// to write the encoding into a byte slice.
-    ///
-    /// # Errors
-    ///
-    /// Returns the same errors as [`Self::serialize`].
-    ///
-    /// # Examples
-    ///
-    /// ```
-    /// use hdf5_pure_core::FormatError;
-    /// use hdf5_pure_format::__private::{DatatypeMessage, OffsetWidth};
-    ///
-    /// let bytes = [
-    ///     0x18, 1, 0, 0, 1, 0, 0, 0,
-    ///     0x10, 0, 0, 0, 1, 0, 0, 0, 0, 0, 8, 0,
-    ///     b'x', 0xff, 0, 0, 0, 0, 0, 0,
-    ///     7,
-    /// ];
-    /// let message = DatatypeMessage::parse(&bytes)?;
-    /// let prepared = message.prepare(OffsetWidth::Eight)?;
-    /// let mut output = [0xff; 30];
-    ///
-    /// assert_eq!(prepared.encoded_size(), bytes.len());
-    /// assert_eq!(prepared.write_into(&mut output)?, bytes.len());
-    /// assert_eq!(output[..bytes.len()], bytes);
-    /// assert_eq!(output[bytes.len()], 0xff);
-    /// # Ok::<(), FormatError>(())
-    /// ```
-    pub fn prepare(&self, offset_width: OffsetWidth) -> Result<Datatype<'_>, FormatError> {
-        Datatype::prepare(Description::Preserved(self), offset_width)
+        Ok(Datatype::from_message(self, offset_width)?.to_bytes())
     }
 }

@@ -1,6 +1,7 @@
 use rstest::rstest;
 
 use crate::__private as format_boundary;
+use crate::attribute_message::write::AttributeBody;
 use crate::btree::v2::HugeObjectRecord;
 use crate::btree::v2::write::BTREE_V2_NODE_SIZE;
 use crate::dense_attribute_write::plan::{DENSE_ATTR_LENGTH_WIDTH, DENSE_ATTR_OFFSET_WIDTH};
@@ -46,13 +47,15 @@ fn dense_attribute_huge_totals_fit_the_selected_length_width(
     let total = attrs
         .iter()
         .map(|attribute| {
-            attribute
-                .prepare_v3(FormatWidths {
+            AttributeBody::v3(
+                attribute,
+                FormatWidths {
                     offsets,
                     lengths: LengthWidth::Two,
-                })
-                .unwrap()
-                .encoded_size() as u64
+                },
+            )
+            .unwrap()
+            .encoded_size() as u64
         })
         .sum::<u64>();
     assert!(total > u64::from(u16::MAX));

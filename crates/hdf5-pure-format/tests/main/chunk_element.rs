@@ -43,7 +43,7 @@ fn unfiltered_elements_round_trip_through_encode_prefix_and_frame(#[case] offset
     };
 
     for element in [ChunkElement::Occupied(record), ChunkElement::Unallocated] {
-        let prepared = encoding.prepare(element).unwrap();
+        let prepared = write::ChunkElement::new(encoding, element).unwrap();
         assert_eq!(prepared.encoded_len(), encoding.element_size());
         assert_eq!(prepared.as_bytes().len(), encoding.element_size());
 
@@ -270,9 +270,7 @@ fn checked_preparation_rejects_invalid_addresses(
         ChunkElementEncoding::filtered(offsets, 2).unwrap(),
     ] {
         assert_eq!(
-            encoding
-                .prepare(ChunkElement::Occupied(record))
-                .unwrap_err(),
+            write::ChunkElement::new(encoding, ChunkElement::Occupied(record)).unwrap_err(),
             expected
         );
     }
@@ -297,9 +295,7 @@ fn checked_preparation_rejects_filtered_stored_size_overflow(
         filter_mask: 0,
     };
     assert_eq!(
-        encoding
-            .prepare(ChunkElement::Occupied(record))
-            .unwrap_err(),
+        write::ChunkElement::new(encoding, ChunkElement::Occupied(record)).unwrap_err(),
         FormatError::LengthTooLarge {
             length: stored_size,
             length_size: chunk_size_len,
@@ -317,7 +313,7 @@ fn encoding_into_a_short_buffer_leaves_output_unchanged(#[case] encoding: ChunkE
         filter_mask: 7,
     };
     for element in [ChunkElement::Occupied(record), ChunkElement::Unallocated] {
-        let prepared = encoding.prepare(element).unwrap();
+        let prepared = write::ChunkElement::new(encoding, element).unwrap();
         let mut output = vec![0xa5; prepared.encoded_len() - 1];
         let err = prepared.encode_into(&mut output).unwrap_err();
         assert_eq!(
@@ -364,7 +360,11 @@ fn element_sequence_accounts_for_occupied_and_unallocated_slots(
     ];
     let mut bytes = Vec::new();
     for &(_, element) in &expected_elements {
-        bytes.extend_from_slice(encoding.prepare(element).unwrap().as_bytes());
+        bytes.extend_from_slice(
+            write::ChunkElement::new(encoding, element)
+                .unwrap()
+                .as_bytes(),
+        );
     }
 
     let decoded_elements: Vec<_> = encoding
@@ -413,7 +413,11 @@ fn element_sequence_rejects_trailing_partial_element_bytes(
         } else {
             ChunkElement::Unallocated
         };
-        bytes.extend_from_slice(encoding.prepare(element).unwrap().as_bytes());
+        bytes.extend_from_slice(
+            write::ChunkElement::new(encoding, element)
+                .unwrap()
+                .as_bytes(),
+        );
     }
     bytes.extend(core::iter::repeat_n(0xee, trailing_bytes));
 
