@@ -8,6 +8,7 @@
 //!
 //! [spec]: https://support.hdfgroup.org/documentation/hdf5/latest/_f_m_t4.html#subsubsec_fmt4_dataobject_hdr_msg_attrinfo
 
+use alloc::collections::BTreeSet;
 #[cfg(not(feature = "std"))]
 use alloc::vec::Vec;
 
@@ -15,6 +16,9 @@ use hdf5_pure_core::__private::ReadAt;
 use hdf5_pure_core::PhysicalAddress;
 pub use hdf5_pure_format::__private::AttributeMessage;
 use hdf5_pure_format::__private::BorrowedBody;
+use hdf5_pure_format::__private::DecodePrefix;
+use hdf5_pure_format::__private::DenseAttrCreationOrder;
+use hdf5_pure_format::__private::ObjectHeaderPrefix;
 use hdf5_pure_format::__private::{AttributeContext, read};
 use hdf5_pure_format::__private::{BTREE_V2_ATTRIBUTE_CREATION_ORDER, BTREE_V2_ATTRIBUTE_NAME};
 use hdf5_pure_format::__private::{
@@ -27,6 +31,7 @@ use crate::address::StoredAddress;
 #[cfg(test)]
 use crate::address::StoredAddressExt;
 use crate::attribute_info::{AttributeCreationOrderIndex, AttributeInfoMessage};
+use crate::attribute_policy::{AttributePolicy, AttributeStorage};
 use crate::btree::v2 as btree_v2;
 use crate::btree::v2::BTreeV2Header;
 use crate::btree::v2::BTreeV2Source;
@@ -55,6 +60,157 @@ use crate::width::{FormatWidths, OffsetWidth};
 #[test_util_hdf5::hdf5_1_10_tests]
 #[cfg(test)]
 mod native_crosschecks;
+
+/// Checked attribute metadata, storage kind, sorted messages, and creation-order state.
+pub(crate) struct InspectedAttributeCollection {
+    /// The object header prefix, or [`ObjectHeaderPrefix::PLAIN`] for version 1 headers.
+    pub(crate) prefix: ObjectHeaderPrefix,
+    /// The attribute phase-change policy derived from [`prefix`](Self::prefix).
+    pub(crate) policy: AttributePolicy,
+    /// Whether the object stores attributes in compact or dense storage.
+    pub(crate) storage: AttributeStorage,
+    /// Attribute messages sorted by name with duplicates rejected.
+    pub(crate) messages: Vec<AttributeMessage>,
+    /// The attribute creation-order tracking and indexing state aligned with
+    /// [`messages`](Self::messages).
+    pub(crate) creation: DenseAttrCreationOrder,
+}
+
+/// An error returned while checking an object's attribute collection and creation-order metadata.
+#[derive(Debug, Eq, PartialEq)]
+pub(crate) enum AttributeCollectionError {
+    /// The derived next creation index exceeds [`u16::MAX`].
+    CreationCounterOverflow,
+    /// The object header prefix indexes creation order without tracking it, or its flags disagree
+    /// with the Attribute Info message.
+    CreationOrderMetadataMismatch,
+    /// A policy, Attribute Info, duplicate-name, or creation-counter format error.
+    Format(FormatError),
+    /// A tracked attribute does not have a stored creation index.
+    MissingCreationIndex,
+}
+
+impl From<FormatError> for AttributeCollectionError {
+    fn from(error: FormatError) -> Self {
+        Self::Format(error)
+    }
+}
+
+/// Returns whether the Attribute Info message in `body` describes compact or dense storage.
+///
+/// An undefined fractal heap address denotes [`AttributeStorage::Compact`], and a defined address
+/// denotes [`AttributeStorage::Dense`]. The address fields of a version 0 message are defined in
+/// "The Attribute Info Message" of the [format specification, version 4.0][spec].
+///
+/// # Errors
+///
+/// Returns [`FormatError`] if `body` is not a valid Attribute Info message prefix.
+///
+/// [spec]: https://support.hdfgroup.org/documentation/hdf5/latest/_f_m_t4.html#subsubsec_fmt4_dataobject_hdr_msg_attrinfo
+pub(crate) fn inspect_attribute_info_storage(
+    offsets: OffsetWidth,
+    body: &[u8],
+) -> Result<AttributeStorage, FormatError> {
+    let info = AttributeInfoMessage::decode_prefix(body, offsets)?;
+    Ok(if info.value().fractal_heap_address().is_some() {
+        AttributeStorage::Dense
+    } else {
+        AttributeStorage::Compact
+    })
+}
+
+/// Checks an object's attribute storage, policy, unique names, and creation-order metadata.
+///
+/// Sorts `stored` by attribute name and rejects duplicate names. Uses [`ObjectHeaderPrefix::PLAIN`]
+/// for version 1 headers. When the header prefix tracks creation order, checks that every attribute
+/// has a unique creation index below the stored or derived next creation index.
+///
+/// # Errors
+///
+/// Returns [`AttributeCollectionError::CreationOrderMetadataMismatch`] if header prefix flags
+/// index creation order without tracking it or disagree with the Attribute Info message,
+/// [`AttributeCollectionError::MissingCreationIndex`] if a tracked attribute does not have a
+/// creation index, [`AttributeCollectionError::CreationCounterOverflow`] if the derived next
+/// creation index exceeds [`u16::MAX`], or [`AttributeCollectionError::Format`] for policy,
+/// Attribute Info, duplicate-name, or creation-counter errors.
+pub(crate) fn inspect_attribute_collection(
+    header: &ObjectHeader,
+    mut stored: Vec<StoredAttribute>,
+    offset_width: OffsetWidth,
+) -> Result<InspectedAttributeCollection, AttributeCollectionError> {
+    let prefix = header.prefix.unwrap_or(ObjectHeaderPrefix::PLAIN);
+    let policy = AttributePolicy::from_prefix(prefix.attribute_phase_change)?;
+    let info = find_attribute_info(header, offset_width)?;
+    if (prefix.layout.indexes_creation_order() && !prefix.layout.tracks_creation_order())
+        || info.as_ref().is_some_and(|info| {
+            info.max_creation_index().is_some() != prefix.layout.tracks_creation_order()
+                || info.indexes_creation_order() != prefix.layout.indexes_creation_order()
+        })
+    {
+        return Err(AttributeCollectionError::CreationOrderMetadataMismatch);
+    }
+    let storage = if info
+        .as_ref()
+        .is_some_and(|info| info.fractal_heap_address().is_some())
+    {
+        AttributeStorage::Dense
+    } else {
+        AttributeStorage::Compact
+    };
+    stored.sort_by(|left, right| left.message.name.cmp(&right.message.name));
+    for pair in stored.windows(2) {
+        if pair[0].message.name == pair[1].message.name {
+            return Err(FormatError::DuplicateAttributeName(pair[0].message.name.clone()).into());
+        }
+    }
+    let creation = if prefix.layout.tracks_creation_order() {
+        let indices = stored
+            .iter()
+            .map(|attribute| {
+                attribute
+                    .creation_index
+                    .ok_or(AttributeCollectionError::MissingCreationIndex)
+            })
+            .collect::<Result<Vec<_>, _>>()?;
+        let max = match info.as_ref().and_then(|info| info.max_creation_index()) {
+            Some(max) => max,
+            None => match indices.iter().max() {
+                Some(index) => index
+                    .checked_add(1)
+                    .ok_or(AttributeCollectionError::CreationCounterOverflow)?,
+                None => 0,
+            },
+        };
+        let mut seen = BTreeSet::new();
+        for &index in &indices {
+            if index >= max {
+                return Err(
+                    FormatError::InvalidAttributeCreationCounter { index, next: max }.into(),
+                );
+            }
+            if !seen.insert(index) {
+                return Err(FormatError::DuplicateAttributeCreationIndex(u32::from(index)).into());
+            }
+        }
+        DenseAttrCreationOrder::Tracked {
+            indices,
+            max,
+            indexed: prefix.layout.indexes_creation_order(),
+        }
+    } else {
+        DenseAttrCreationOrder::Untracked
+    };
+    Ok(InspectedAttributeCollection {
+        prefix,
+        policy,
+        storage,
+        messages: stored
+            .into_iter()
+            .map(|attribute| attribute.message)
+            .collect(),
+        creation,
+    })
+}
 
 /// Returns the v2 B-tree allocations owned by a dense attribute set.
 ///
@@ -528,6 +684,7 @@ mod tests {
 
     use hdf5_pure_core::__private::ByteLength;
     use hdf5_pure_format::__private::AttributeRecord;
+    use hdf5_pure_format::__private::Encode;
     use hdf5_pure_format::__private::ObjectHeaderPrefix;
     use hdf5_pure_format::__private::ObjectHeaderVersion;
     use rstest::rstest;
@@ -1341,6 +1498,87 @@ mod tests {
         let attr = parse(&data).unwrap();
         let strs = data_read::read_as_strings(&attr.raw_data, &attr.datatype).unwrap();
         assert_eq!(strs, vec!["abcd", "EFGH"]);
+    }
+
+    #[test]
+    fn attribute_info_storage_inspection_distinguishes_compact_dense_and_malformed() {
+        let compact = AttributeInfoMessage::compact(OffsetWidth::Eight, None, false);
+        let mut compact_bytes = vec![0u8; compact.encoded_len()];
+        compact.encode_into(&mut compact_bytes).unwrap();
+        assert_eq!(
+            inspect_attribute_info_storage(OffsetWidth::Eight, &compact_bytes).unwrap(),
+            AttributeStorage::Compact
+        );
+
+        let dense = AttributeInfoMessage::new(
+            OffsetWidth::Eight,
+            None,
+            DecodedStoredAddress::Defined(StoredAddress::new(0x400)),
+            DecodedStoredAddress::Defined(StoredAddress::new(0x500)),
+            AttributeCreationOrderIndex::Absent,
+        )
+        .unwrap();
+        let mut dense_bytes = vec![0u8; dense.encoded_len()];
+        dense.encode_into(&mut dense_bytes).unwrap();
+        assert_eq!(
+            inspect_attribute_info_storage(OffsetWidth::Eight, &dense_bytes).unwrap(),
+            AttributeStorage::Dense
+        );
+
+        assert_eq!(
+            inspect_attribute_info_storage(OffsetWidth::Eight, &[0xFF, 0]),
+            Err(FormatError::InvalidAttributeInfoVersion(0xFF))
+        );
+    }
+
+    #[test]
+    fn attribute_collection_inspection_reports_typed_creation_order_errors() {
+        let header_bytes = test_util::object_header::v2::Header::new()
+            .flags(test_util::object_header::v2::HeaderFlags::TRACKS_CREATION_ORDER)
+            .build();
+        let header = ObjectHeader::parse(
+            &header_bytes,
+            AccessMode::ReadOnly,
+            0,
+            FormatWidths::from_sizes(8, 8).unwrap(),
+        )
+        .unwrap();
+        let name = b"a\0";
+        let dt_bytes = datatype::fixed_string(4);
+        let ds_bytes = dataspace::v1(0, dataspace::Flags::NONE, &[], None);
+        let mut attr_bytes = vec![2, 0];
+        attr_bytes.extend_from_slice(&(name.len() as u16).to_le_bytes());
+        attr_bytes.extend_from_slice(&(dt_bytes.len() as u16).to_le_bytes());
+        attr_bytes.extend_from_slice(&(ds_bytes.len() as u16).to_le_bytes());
+        attr_bytes.extend_from_slice(name);
+        attr_bytes.extend_from_slice(&dt_bytes);
+        attr_bytes.extend_from_slice(&ds_bytes);
+        attr_bytes.extend_from_slice(b"test");
+        let scalar = parse(&attr_bytes).unwrap();
+        assert_eq!(
+            inspect_attribute_collection(
+                &header,
+                vec![StoredAttribute {
+                    message: scalar.clone(),
+                    creation_index: None,
+                }],
+                OffsetWidth::Eight,
+            )
+            .err(),
+            Some(AttributeCollectionError::MissingCreationIndex)
+        );
+        assert_eq!(
+            inspect_attribute_collection(
+                &header,
+                vec![StoredAttribute {
+                    message: scalar,
+                    creation_index: Some(u16::MAX),
+                }],
+                OffsetWidth::Eight,
+            )
+            .err(),
+            Some(AttributeCollectionError::CreationCounterOverflow)
+        );
     }
 
     fn parse(data: &[u8]) -> Result<AttributeMessage, FormatError> {

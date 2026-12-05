@@ -1,16 +1,15 @@
 //! Source attributes paired with checked storage and creation metadata.
 
-use std::collections::BTreeSet;
-
 use hdf5_pure_format::__private::DenseAttrCreationOrder;
 use hdf5_pure_format::__private::ObjectHeaderPrefix;
-use hdf5_pure_format::__private::TypedBody;
 
-use crate::attribute::{AttributeMessage, StoredAttribute};
-use crate::attribute_info::AttributeInfoMessage;
+use crate::attribute::{
+    self, AttributeCollectionError, AttributeMessage, InspectedAttributeCollection, StoredAttribute,
+};
 use crate::attribute_policy::{AttributePolicy, AttributeStorage};
-use crate::error::{Error, FormatError};
-use crate::message_type::MessageType;
+use crate::error::Error;
+#[cfg(doc)]
+use crate::error::FormatError;
 use crate::object_header::ObjectHeader;
 use crate::width::OffsetWidth;
 
@@ -41,101 +40,42 @@ impl AttributeReconstruction {
     /// Propagates attribute-policy and Attribute Info parsing errors.
     pub(crate) fn new(
         header: &ObjectHeader,
-        mut stored: Vec<StoredAttribute>,
+        stored: Vec<StoredAttribute>,
         width: OffsetWidth,
     ) -> Result<Self, Error> {
-        let prefix = header.prefix.unwrap_or(ObjectHeaderPrefix::PLAIN);
-        let policy = AttributePolicy::from_prefix(prefix.attribute_phase_change)?;
-        let info = header
-            .message_bodies()
-            .find(|(message, _)| message.msg_type == MessageType::ATTRIBUTE_INFO)
-            .map(|(_, body)| {
-                body.decode::<AttributeInfoMessage>(width)
-                    .map(TypedBody::into_value)
-            })
-            .transpose()?;
-        if (prefix.layout.indexes_creation_order() && !prefix.layout.tracks_creation_order())
-            || info.as_ref().is_some_and(|info| {
-                info.max_creation_index().is_some() != prefix.layout.tracks_creation_order()
-                    || info.indexes_creation_order() != prefix.layout.indexes_creation_order()
-            })
-        {
-            return Err(Error::RepackUnsupported(
-                "an object's attribute creation-order metadata does not match its header prefix"
-                    .into(),
-            ));
-        }
-        let current = if info
-            .as_ref()
-            .is_some_and(|info| info.fractal_heap_address().is_some())
-        {
-            AttributeStorage::Dense
-        } else {
-            AttributeStorage::Compact
-        };
-        stored.sort_by(|left, right| left.message.name.cmp(&right.message.name));
-        for pair in stored.windows(2) {
-            if pair[0].message.name == pair[1].message.name {
-                return Err(
-                    FormatError::DuplicateAttributeName(pair[0].message.name.clone()).into(),
-                );
-            }
-        }
-        let creation = if prefix.layout.tracks_creation_order() {
-            let indices = stored
-                .iter()
-                .map(|attribute| {
-                    attribute.creation_index.ok_or_else(|| {
-                        Error::RepackUnsupported(
-                            "a tracked attribute has no stored creation index".into(),
-                        )
-                    })
-                })
-                .collect::<Result<Vec<_>, _>>()?;
-            let max = match info.as_ref().and_then(|info| info.max_creation_index()) {
-                Some(max) => max,
-                None => match indices.iter().max() {
-                    Some(index) => index.checked_add(1).ok_or_else(|| {
-                        Error::RepackUnsupported(
-                            "an attribute creation counter cannot be represented".into(),
-                        )
-                    })?,
-                    None => 0,
-                },
-            };
-            let mut seen = BTreeSet::new();
-            for &index in &indices {
-                if index >= max {
-                    return Err(
-                        FormatError::InvalidAttributeCreationCounter { index, next: max }.into(),
-                    );
+        let InspectedAttributeCollection {
+            prefix,
+            policy,
+            storage,
+            messages,
+            creation,
+        } = attribute::inspect_attribute_collection(header, stored, width).map_err(|error| {
+            match error {
+                AttributeCollectionError::CreationCounterOverflow => Error::RepackUnsupported(
+                    "an attribute creation counter cannot be represented".into(),
+                ),
+                AttributeCollectionError::CreationOrderMetadataMismatch => {
+                    Error::RepackUnsupported(
+                        "an object's attribute creation-order metadata does not match its header \
+                         prefix"
+                            .into(),
+                    )
                 }
-                if !seen.insert(index) {
-                    return Err(
-                        FormatError::DuplicateAttributeCreationIndex(u32::from(index)).into(),
-                    );
-                }
+                AttributeCollectionError::Format(error) => error.into(),
+                AttributeCollectionError::MissingCreationIndex => Error::RepackUnsupported(
+                    "a tracked attribute has no stored creation index".into(),
+                ),
             }
-            DenseAttrCreationOrder::Tracked {
-                indices,
-                max,
-                indexed: prefix.layout.indexes_creation_order(),
-            }
-        } else {
-            DenseAttrCreationOrder::Untracked
-        };
+        })?;
         Ok(Self {
             header: InheritedHeader {
                 prefix,
                 policy,
-                current,
-                count: stored.len(),
+                current: storage,
+                count: messages.len(),
                 creation,
             },
-            messages: stored
-                .into_iter()
-                .map(|attribute| attribute.message)
-                .collect(),
+            messages,
         })
     }
 }
@@ -163,8 +103,10 @@ mod tests {
     use super::*;
     use crate::access_mode::AccessMode;
     use crate::address::{DecodedStoredAddress, StoredAddress, StoredAddressExt};
-    use crate::attribute_info::AttributeCreationOrderIndex;
+    use crate::attribute_info::{AttributeCreationOrderIndex, AttributeInfoMessage};
+    use crate::error::FormatError;
     use crate::file_writer::source::Object;
+    use crate::message_type::MessageType;
     use crate::type_builders::{self, AttrValue, DatasetBuilder};
 
     #[rstest]

@@ -13,7 +13,7 @@ use hdf5_pure_format::__private::{
 use hdf5_pure_space::__private::{AllocationClass, ReservationRequest};
 
 use crate::access_mode::AccessMode;
-use crate::attribute::{AttributeMessage, StoredAttribute};
+use crate::attribute::{self, AttributeMessage, StoredAttribute};
 use crate::attribute_info::{AttributeCreationOrderIndex, AttributeInfoMessage};
 use crate::attribute_policy::AttributePolicy;
 use crate::attribute_policy::AttributeStorage;
@@ -32,7 +32,7 @@ use crate::source::OriginalSource;
 use crate::source::PhysicalView;
 use crate::source::SourceReader;
 use crate::type_builders::{self, AttrValue};
-use crate::width::{FormatWidths, OffsetWidth};
+use crate::width::FormatWidths;
 
 use super::WriteEngine;
 use super::block::{BlockRequest, EncodingDependency};
@@ -1440,7 +1440,13 @@ fn region_uses_dense_attrs(region: &OhRegion) -> Result<bool, Error> {
     let mut p = 0;
     while let Some((msg_type, body, body_end)) = region.next_message(p)? {
         if msg_type == MessageType::ATTRIBUTE_INFO
-            && attribute_info_is_dense(region.widths().offsets, &region[body..body_end])
+            && !matches!(
+                attribute::inspect_attribute_info_storage(
+                    region.widths().offsets,
+                    &region[body..body_end],
+                ),
+                Ok(AttributeStorage::Compact)
+            )
         {
             return Ok(true);
         }
@@ -1599,20 +1605,6 @@ fn bump_creation_index(index: u16) -> Result<u16, Error> {
     index.checked_add(1).ok_or(Error::EditUnsupported(
         "an object has assigned every attribute creation index its header can record",
     ))
-}
-
-/// Returns whether the Attribute Info body refers to a fractal heap or cannot be parsed.
-///
-/// An undefined heap address denotes compact attributes. The address fields of a version 0
-/// message are defined in "The Attribute Info Message" of the [format specification,
-/// version 4.0][spec].
-///
-/// [spec]: https://support.hdfgroup.org/documentation/hdf5/latest/_f_m_t4.html#subsubsec_fmt4_dataobject_hdr_msg_attrinfo
-pub(crate) fn attribute_info_is_dense(offsets: OffsetWidth, body: &[u8]) -> bool {
-    match crate::attribute_info::AttributeInfoMessage::decode_prefix(body, offsets) {
-        Ok(ai) => ai.value().fractal_heap_address().is_some(),
-        Err(_) => true,
-    }
 }
 
 /// Returns the highest creation index among the region's Attribute records.
