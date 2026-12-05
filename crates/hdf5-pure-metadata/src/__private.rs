@@ -5,3 +5,14 @@
 pub use crate::address::AddressMap;
 pub use crate::address::ImageBounds;
 pub use crate::address::ImageFormat;
+pub use crate::object_graph::Expansion;
+pub use crate::object_graph::GraphObject;
+pub use crate::object_graph::HardLink;
+pub use crate::object_graph::LinkIndex;
+pub use crate::object_graph::ObjectGraph;
+pub use crate::object_graph::ObjectId;
+pub use crate::object_graph::ObjectIndex;
+pub use crate::object_graph::ObjectTraversal;
+pub use crate::object_graph::ObjectTree;
+pub use crate::object_graph::TraversalBudget;
+pub use crate::object_graph::TraversalError;
