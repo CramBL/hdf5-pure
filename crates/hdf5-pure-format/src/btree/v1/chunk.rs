@@ -69,12 +69,11 @@ impl<B: Deref<Target = [u8]>> BTreeV1ChunkNodeBytes<B> {
         Ok(Self { layout, body })
     }
 
-    /// Borrows the entries in use from the retained body.
+    /// Borrows the entries in use and the trailing key from the retained body.
     pub fn node(&self) -> BTreeV1ChunkNode<'_> {
         BTreeV1ChunkNode {
             layout: self.layout,
-            // The constructor acquires the full body, including the key after the entries.
-            entries: &self.body[..self.layout.entries_len()],
+            body: &self.body[..self.layout.body_len()],
         }
     }
 }
@@ -82,8 +81,9 @@ impl<B: Deref<Target = [u8]>> BTreeV1ChunkNodeBytes<B> {
 /// A version 1 B-tree node of node type 1, which indexes the chunks of a dataset.
 ///
 /// A leaf, at level 0, points to chunks, and a node at a higher level to nodes one level down. The
-/// node borrows its bytes, and the iterators of [`entries`](Self::entries) and
-/// [`children`](Self::children) parse each key and child address as the caller advances them.
+/// node borrows its bytes, and the iterators of [`entries`](Self::entries),
+/// [`children`](Self::children), and [`child_ranges`](Self::child_ranges) parse each key and child
+/// address as the caller advances them.
 ///
 /// The node is defined in "Version 1 B-trees" of the [format specification, version 4.0][spec].
 ///
@@ -91,7 +91,7 @@ impl<B: Deref<Target = [u8]>> BTreeV1ChunkNodeBytes<B> {
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct BTreeV1ChunkNode<'a> {
     layout: ChunkNodeLayout,
-    entries: &'a [u8],
+    body: &'a [u8],
 }
 
 impl<'a> BTreeV1ChunkNode<'a> {
@@ -160,9 +160,12 @@ impl<'a> BTreeV1ChunkNode<'a> {
     ) -> impl ExactSizeIterator<Item = Result<(BTreeV1ChunkKey<'a>, StoredAddress), FormatError>> + 'a
     {
         let layout = self.layout;
-        self.entries
-            .chunks_exact(layout.entry_len)
-            .map(move |entry| layout.split_entry(entry))
+        let body = self.body;
+        (0..usize::from(layout.entries_used)).map(move |index| {
+            let offset = index * layout.entry_len;
+            let entry = body.get(offset..offset + layout.entry_len).unwrap_or(&[]);
+            layout.split_entry(entry)
+        })
     }
 
     /// Returns the child addresses of the node.
@@ -173,6 +176,50 @@ impl<'a> BTreeV1ChunkNode<'a> {
     ) -> impl ExactSizeIterator<Item = Result<StoredAddress, FormatError>> + 'a {
         self.entries().map(|entry| entry.map(|(_, child)| child))
     }
+
+    /// Returns the key after the last child.
+    ///
+    /// In a chunk B-tree node with `N` children, this is `key[N]`, the right boundary of the last
+    /// child.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`FormatError::Internal`] if the borrowed body does not end with a full key, which
+    /// [`decode_prefix`](Self::decode_prefix) and [`BTreeV1ChunkNodeBytes::read_from_source`] rule
+    /// out when they check the length of the node.
+    pub fn trailing_key(&self) -> Result<BTreeV1ChunkKey<'a>, FormatError> {
+        let bytes = self.body.get(self.layout.entries_len()..).unwrap_or(&[]);
+        self.layout.parse_key(bytes)
+    }
+
+    /// Returns each child address with its left and right boundary keys.
+    ///
+    /// For child `i`, returns `(key[i], child[i], key[i + 1])`. In a chunk B-tree, `key[i]` is the
+    /// least chunk under `child[i]` and `key[i + 1]` is the exclusive upper bound, with the
+    /// trailing key bounding the last child.
+    ///
+    /// An item is an error only where the borrowed body is shorter than its entry or right key,
+    /// which [`decode_prefix`](Self::decode_prefix) and [`BTreeV1ChunkNodeBytes::read_from_source`]
+    /// rule out when they check the length of the node.
+    pub fn child_ranges(
+        &self,
+    ) -> impl ExactSizeIterator<
+        Item = Result<(BTreeV1ChunkKey<'a>, StoredAddress, BTreeV1ChunkKey<'a>), FormatError>,
+    > + 'a {
+        let layout = self.layout;
+        let body = self.body;
+        (0..usize::from(layout.entries_used)).map(move |index| {
+            let offset = index * layout.entry_len;
+            let entry = body.get(offset..offset + layout.entry_len).unwrap_or(&[]);
+            let (left, child) = layout.split_entry(entry)?;
+            let right_start = offset + layout.entry_len;
+            let right_bytes = body
+                .get(right_start..right_start + layout.key_size)
+                .unwrap_or(&[]);
+            let right = layout.parse_key(right_bytes)?;
+            Ok((left, child, right))
+        })
+    }
 }
 
 impl<'a> DecodePrefix<'a> for BTreeV1ChunkNode<'a> {
@@ -182,9 +229,9 @@ impl<'a> DecodePrefix<'a> for BTreeV1ChunkNode<'a> {
     /// Decodes a version 1 B-tree chunk node at the start of `input`.
     ///
     /// Decodes the complete header with [`BTreeV1NodeHeader::decode_prefix`], checks that the
-    /// node type is [`BTreeV1NodeType::Chunk`], and retains the entries in use while consuming
-    /// through the key after the last child. Returns the borrowed node with its consumed byte
-    /// count and ignores trailing bytes, including unused node capacity.
+    /// node type is [`BTreeV1NodeType::Chunk`], and retains the entries in use and the key after
+    /// the last child. Returns the borrowed node with its consumed byte count and ignores trailing
+    /// bytes, including unused node capacity.
     ///
     /// # Errors
     ///
@@ -200,13 +247,7 @@ impl<'a> DecodePrefix<'a> for BTreeV1ChunkNode<'a> {
         cursor.take(header_len)?;
         let layout = ChunkNodeLayout::from_header(header, context)?;
         let body = cursor.take(layout.body_len())?;
-        Ok(Parsed::from_cursor(
-            Self {
-                layout,
-                entries: &body[..layout.entries_len()],
-            },
-            &cursor,
-        ))
+        Ok(Parsed::from_cursor(Self { layout, body }, &cursor))
     }
 }
 
@@ -344,17 +385,23 @@ impl ChunkNodeLayout {
         let internal =
             || FormatError::Internal("a chunk node entry is shorter than its key".into());
         let (key, child) = entry.split_at_checked(self.key_size).ok_or_else(internal)?;
-        let (chunk_size, key) = key.split_first_chunk().ok_or_else(internal)?;
-        let (filter_mask, offsets) = key.split_first_chunk().ok_or_else(internal)?;
         let address = bytes::read_offset_width(child, 0, self.offset_width)?;
-        Ok((
-            BTreeV1ChunkKey {
-                chunk_size: u32::from_le_bytes(*chunk_size),
-                filter_mask: u32::from_le_bytes(*filter_mask),
-                offsets: offsets.as_chunks::<8>().0,
-            },
-            StoredAddress::new(address),
-        ))
+        Ok((self.parse_key(key)?, StoredAddress::new(address)))
+    }
+
+    fn parse_key<'a>(&self, key: &'a [u8]) -> Result<BTreeV1ChunkKey<'a>, FormatError> {
+        let internal =
+            || FormatError::Internal("a chunk node key slice does not match key_size".into());
+        if key.len() != self.key_size {
+            return Err(internal());
+        }
+        let (chunk_size, rest) = key.split_first_chunk().ok_or_else(internal)?;
+        let (filter_mask, offsets) = rest.split_first_chunk().ok_or_else(internal)?;
+        Ok(BTreeV1ChunkKey {
+            chunk_size: u32::from_le_bytes(*chunk_size),
+            filter_mask: u32::from_le_bytes(*filter_mask),
+            offsets: offsets.as_chunks::<8>().0,
+        })
     }
 }
 
@@ -372,7 +419,7 @@ pub struct BTreeV1ChunkKey<'a> {
 impl<'a> BTreeV1ChunkKey<'a> {
     /// Returns the offset of the chunk in each dimension of the dataset, in elements, then the
     /// stored offset in the datatype. The format specifies zero for the last offset.
-    pub fn offsets(&self) -> impl ExactSizeIterator<Item = u64> + 'a {
+    pub fn offsets(&self) -> impl ExactSizeIterator<Item = u64> + Clone + 'a {
         self.offsets
             .iter()
             .map(|&offset| u64::from_le_bytes(offset))
