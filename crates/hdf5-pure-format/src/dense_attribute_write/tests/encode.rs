@@ -27,7 +27,7 @@ use crate::dense_attribute_write::{DenseAttrCreationOrder, DenseAttrs, test_supp
     0xf5b8_cc1e_4fed_c90d
 )]
 // Expected lengths and hashes were produced at revision 534712d2 (see the test data notice).
-fn prepared_dense_output_matches_baseline_bytes(
+fn dense_output_matches_baseline_bytes(
     #[case] shape: CanonicalShape,
     #[case] len: usize,
     #[case] blob_hash: u64,
@@ -51,8 +51,8 @@ fn prepared_dense_output_matches_baseline_bytes(
         },
         CanonicalShape::Managed | CanonicalShape::Mixed => DenseAttrCreationOrder::Untracked,
     };
-    let prepared = DenseAttrs::new(&attrs, creation, []).unwrap();
-    let ready = prepared
+    let dense = DenseAttrs::new(&attrs, creation, []).unwrap();
+    let ready = dense
         .finalize(
             |reference| panic!("unexpected reference {reference:?}"),
             |attribute| panic!("unexpected payload {attribute}"),

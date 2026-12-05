@@ -184,8 +184,8 @@ fn bounded_datatype_writes_preserve_earlier_headers(#[case] nested: Vec<u8>) {
     output[..prefix.len()].copy_from_slice(&prefix);
     let mut expected = prefix.to_vec();
     for (datatype, bytes) in cases {
-        let prepared = write::Datatype::new(&datatype, OffsetWidth::Eight).unwrap();
-        let written = prepared.encode_into(&mut output[expected.len()..]).unwrap();
+        let encoded = write::Datatype::new(&datatype, OffsetWidth::Eight).unwrap();
+        let written = encoded.encode_into(&mut output[expected.len()..]).unwrap();
         assert_eq!(written, bytes.len());
         expected.extend_from_slice(&bytes);
         assert_eq!(&output[..expected.len()], expected);

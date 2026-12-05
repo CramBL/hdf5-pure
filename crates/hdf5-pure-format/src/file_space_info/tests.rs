@@ -634,7 +634,7 @@ fn file_space_info_parsers_report_manager_list_eof_from_the_supplied_subslice(
     info.eoa_pre_fsm = Some(DecodedStoredAddress::Defined(StoredAddress::new(0xffff)));
     info.manager_addrs[0] = DecodedStoredAddress::Defined(StoredAddress::new(u64::MAX));
 }, FormatError::DefinedAddressIsUndefined { address: 0xffff, offset_size: 2 })]
-fn version_1_preparation_preserves_error_precedence(
+fn version_1_writer_preserves_error_precedence(
     #[case] change: fn(&mut FileSpaceInfo),
     #[case] expected: FormatError,
 ) {

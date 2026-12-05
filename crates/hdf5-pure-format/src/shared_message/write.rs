@@ -40,10 +40,10 @@ use crate::width::{FormatWidths, OffsetWidth};
 /// [record]: crate::object_header::v2::HeaderMessage::shared
 /// [spec]: https://support.hdfgroup.org/documentation/hdf5/latest/_f_m_t4.html#subsec_fmt4_dataobject_hdr_msg
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub struct SharedReference(PreparedLocation);
+pub struct SharedReference(ReferenceLocation);
 
 impl SharedReference {
-    /// Prepares a version 1 reference to the object header at `address`, with `name_offset` as
+    /// Builds a version 1 reference to the object header at `address`, with `name_offset` as
     /// the link name offset of its symbol table entry.
     ///
     /// The name offset has the file's length width, as libhdf5 writes it in a symbol table entry
@@ -61,14 +61,14 @@ impl SharedReference {
         address: StoredAddress,
     ) -> Result<Self, FormatError> {
         bytes::require_length(name_offset, widths.lengths)?;
-        Ok(Self(PreparedLocation::SymbolTableEntry {
+        Ok(Self(ReferenceLocation::SymbolTableEntry {
             widths,
             name_offset,
             address: DecodedStoredAddress::Defined(address).to_stored(widths.offsets)?,
         }))
     }
 
-    /// Prepares a version 2 reference to the object header at `address`.
+    /// Builds a version 2 reference to the object header at `address`.
     ///
     /// libhdf5 writes version 2 for every reference to an object header (`H5O__shared_encode` in
     /// `H5Oshared.c`, HDF5 2.2.0).
@@ -81,15 +81,15 @@ impl SharedReference {
         offset_width: OffsetWidth,
         address: StoredAddress,
     ) -> Result<Self, FormatError> {
-        Ok(Self(PreparedLocation::ObjectHeader {
+        Ok(Self(ReferenceLocation::ObjectHeader {
             offset_width,
             address: DecodedStoredAddress::Defined(address).to_stored(offset_width)?,
         }))
     }
 
-    /// Prepares a version 3 reference to the object `heap_id` in the shared-message heap.
+    /// Builds a version 3 reference to the object `heap_id` in the shared-message heap.
     pub fn heap(heap_id: [u8; FHEAP_ID_LEN]) -> Self {
-        Self(PreparedLocation::Heap(heap_id))
+        Self(ReferenceLocation::Heap(heap_id))
     }
 }
 
@@ -99,15 +99,15 @@ impl Encode for SharedReference {
     fn encoded_len(&self) -> usize {
         HEADER_LEN
             + match self.0 {
-                PreparedLocation::SymbolTableEntry { widths, .. } => {
+                ReferenceLocation::SymbolTableEntry { widths, .. } => {
                     VERSION_1_RESERVED_LEN
                         + usize::from(widths.lengths.get())
                         + usize::from(widths.offsets.get())
                 }
-                PreparedLocation::ObjectHeader { offset_width, .. } => {
+                ReferenceLocation::ObjectHeader { offset_width, .. } => {
                     usize::from(offset_width.get())
                 }
-                PreparedLocation::Heap(_) => FHEAP_ID_LEN,
+                ReferenceLocation::Heap(_) => FHEAP_ID_LEN,
             }
     }
 
@@ -119,7 +119,7 @@ impl Encode for SharedReference {
             .ok_or_else(|| bytes::UnexpectedEof::new(len, available))?;
         let (header, location) = reference.split_at_mut(HEADER_LEN);
         match self.0 {
-            PreparedLocation::SymbolTableEntry {
+            ReferenceLocation::SymbolTableEntry {
                 widths,
                 name_offset,
                 address,
@@ -132,11 +132,11 @@ impl Encode for SharedReference {
                 write_low_bytes(name_offset_field, name_offset);
                 write_low_bytes(address_field, address.get());
             }
-            PreparedLocation::ObjectHeader { address, .. } => {
+            ReferenceLocation::ObjectHeader { address, .. } => {
                 header.copy_from_slice(&[VERSION_2, REF_TYPE_COMMITTED]);
                 write_low_bytes(location, address.get());
             }
-            PreparedLocation::Heap(heap_id) => {
+            ReferenceLocation::Heap(heap_id) => {
                 header.copy_from_slice(&[VERSION_3, REF_TYPE_SOHM]);
                 location.copy_from_slice(&heap_id);
             }
@@ -149,7 +149,7 @@ impl Sealed for SharedReference {}
 
 /// The version of a [`SharedReference`] and the fields after its version and type bytes.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
-enum PreparedLocation {
+enum ReferenceLocation {
     SymbolTableEntry {
         widths: FormatWidths,
         name_offset: u64,

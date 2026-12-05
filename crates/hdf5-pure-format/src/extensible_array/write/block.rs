@@ -1013,7 +1013,7 @@ mod tests {
     #[rstest]
     #[case::address(65_536, 17, FormatError::AddressTooLarge { address: 65_536, offset_size: 2 })]
     #[case::stored_size(203, 65_536, FormatError::LengthTooLarge { length: 65_536, length_size: 2 })]
-    fn data_block_preparation_rejects_an_unencodable_record_in_the_last_page(
+    fn data_block_writer_rejects_an_unencodable_record_in_the_last_page(
         #[case] address: u64,
         #[case] stored_size: u64,
         #[case] error: FormatError,
@@ -1040,7 +1040,7 @@ mod tests {
     #[case::address(None, Some(&[None, Some(StoredAddress::new(65_536))][..]), FormatError::AddressTooLarge { address: 65_536, offset_size: 2 })]
     #[case::missing_children(Some(&[0x40, 0][..]), None, FormatError::InvalidExtensibleArrayGeometry)]
     #[case::missing_second_child(Some(&[0x20, 0][..]), Some(&[Some(StoredAddress::new(512)), None][..]), FormatError::InvalidExtensibleArrayGeometry)]
-    fn secondary_block_preparation_rejects_invalid_body_fields(
+    fn secondary_block_writer_rejects_invalid_body_fields(
         #[case] bitmap: Option<&[u8]>,
         #[case] addresses: Option<&[Option<StoredAddress>]>,
         #[case] error: FormatError,
@@ -1054,7 +1054,7 @@ mod tests {
     }
 
     #[test]
-    fn secondary_block_preparation_rejects_a_defined_child_with_an_unencodable_offset() {
+    fn secondary_block_writer_rejects_a_defined_child_with_an_unencodable_offset() {
         let mut children = [None; 16];
         children[..2]
             .copy_from_slice(&[Some(StoredAddress::new(512)), Some(StoredAddress::new(768))]);
@@ -1070,7 +1070,7 @@ mod tests {
     }
 
     #[test]
-    fn secondary_block_preparation_rejects_a_child_end_beyond_the_address_width() {
+    fn secondary_block_writer_rejects_a_child_end_beyond_the_address_width() {
         let client = fixture::Client::Unfiltered;
         let writer = ExtensibleArrayBlockWriter::new(
             creation(),

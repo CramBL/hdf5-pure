@@ -490,7 +490,7 @@ mod tests {
             size: OBJECT_HEADER_MESSAGE_MAX + 1,
         },
     )]
-    fn splice_writer_preserves_the_destination_on_preparation_and_encoding_errors(
+    fn splice_writer_preserves_the_destination_on_body_sizing_and_encoding_errors(
         #[case] body_len: usize,
         #[case] seen_len: Option<usize>,
         #[case] expected: FormatError,

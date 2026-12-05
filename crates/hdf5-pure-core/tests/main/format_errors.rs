@@ -206,7 +206,7 @@ fn compound_member_parts_borrow_the_complete_member() {
 #[case::insufficient_capacity(FormatError::GlobalHeapCapacityExceeded { capacity: HEAP_MINIMUM, required: HEAP_MINIMUM + HEAP_ALIGNMENT }, "global heap members require 4104 bytes, beyond capacity 4096")]
 #[case::minimum_capacity(FormatError::GlobalHeapCapacityTooSmall { capacity: HEAP_MINIMUM - HEAP_ALIGNMENT, minimum: HEAP_MINIMUM }, "global heap capacity 4088 is below the minimum 4096")]
 #[case::alignment(FormatError::UnalignedGlobalHeapCapacity { capacity: HEAP_MINIMUM + 1, alignment: HEAP_ALIGNMENT }, "global heap capacity 4097 is not aligned to 8 bytes")]
-fn global_heap_preparation_errors_report_unplaced_inputs(
+fn global_heap_validation_errors_report_unplaced_inputs(
     #[case] error: FormatError,
     #[case] expected: &str,
 ) {

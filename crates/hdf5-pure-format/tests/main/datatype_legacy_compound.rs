@@ -564,12 +564,12 @@ fn retained_version_two_compound_encodes_padded_names_and_nested_versions() {
 fn retained_legacy_compound_encoding_preserves_the_output_suffix(#[case] bytes: Vec<u8>) {
     let (message, consumed) = DatatypeMessage::parse_prefix(&bytes).unwrap();
     assert_eq!(consumed, bytes.len());
-    let prepared = write::Datatype::from_message(&message, OffsetWidth::Eight).unwrap();
-    assert_eq!(prepared.encoded_size(), bytes.len());
+    let datatype = write::Datatype::from_message(&message, OffsetWidth::Eight).unwrap();
+    assert_eq!(datatype.encoded_size(), bytes.len());
     let suffix = [0xff, 0xfe];
     let mut output = vec![0xa5; bytes.len()];
     output.extend_from_slice(&suffix);
-    let written = prepared.write_into(&mut output).unwrap();
+    let written = datatype.write_into(&mut output).unwrap();
     assert_eq!(written, bytes.len());
     assert_eq!(&output[..written], bytes);
     assert_eq!(&output[written..], suffix);
@@ -580,10 +580,10 @@ fn retained_legacy_compound_encoding_preserves_the_output_suffix(#[case] bytes: 
 #[case::v2(containers::legacy_compound_v2())]
 fn retained_legacy_compound_encoding_leaves_short_output_unchanged(#[case] bytes: Vec<u8>) {
     let message = DatatypeMessage::parse(&bytes).unwrap();
-    let prepared = write::Datatype::from_message(&message, OffsetWidth::Eight).unwrap();
+    let datatype = write::Datatype::from_message(&message, OffsetWidth::Eight).unwrap();
     let mut output = vec![0xa5; bytes.len() - 1];
     assert_eq!(
-        prepared.write_into(&mut output).unwrap_err(),
+        datatype.write_into(&mut output).unwrap_err(),
         FormatError::UnexpectedEof {
             expected: bytes.len(),
             available: output.len(),

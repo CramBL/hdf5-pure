@@ -202,15 +202,15 @@ impl DenseAttrs {
     ///     raw_data: b"a".to_vec(),
     ///     datatype_location: DatatypeLocation::Inline,
     /// };
-    /// let prepared = write::DenseAttrs::new(
+    /// let attrs = write::DenseAttrs::new(
     ///     core::slice::from_ref(&attribute),
     ///     DenseAttrCreationOrder::Untracked,
     ///     [DenseAttrFixup::Payload { attribute: 0 }],
     /// )?;
     /// assert_eq!(attribute.name, "label");
     /// assert_eq!(attribute.raw_data, b"a");
-    /// let reserved = prepared.blob_len();
-    /// let ready = prepared.finalize(
+    /// let reserved = attrs.blob_len();
+    /// let ready = attrs.finalize(
     ///     |attribute| panic!("unexpected committed datatype of attribute {attribute}"),
     ///     |attribute| {
     ///         assert_eq!(attribute, 0);

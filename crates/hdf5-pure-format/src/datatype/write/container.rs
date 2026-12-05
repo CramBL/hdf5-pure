@@ -6,8 +6,8 @@ use hdf5_pure_core::__private;
 use hdf5_pure_core::__private::DatatypeOffsets;
 use hdf5_pure_core::{CharacterSet, EnumMember, FormatError, StringPadding};
 
+use super::encoder::EncodingPlan;
 use super::output::{NodeHeader, Output};
-use super::prepared::Preparation;
 use super::source::{CompoundMemberSource, CompoundMembers, Description};
 use crate::convert::Narrow;
 use crate::datatype::header::{
@@ -50,7 +50,7 @@ pub(super) enum ContainerProperties<'a> {
     },
     Complex {
         component: Description<'a>,
-        /// The checked semantic size, or none when preparation must compute the size.
+        /// The checked semantic size, or none when [`Self::plan_encoding`] computes it.
         size: Option<u32>,
     },
 }
@@ -68,12 +68,12 @@ impl ContainerProperties<'_> {
     /// [`FormatError::EnumBaseOffsetWidthMismatch`] if a descriptor in the decoded base uses
     /// another offset width.
     ///
-    /// Propagates errors from preparing nested descriptions with [`Description::prepare`],
+    /// Propagates errors from planning nested descriptions with [`Description::plan_encoding`],
     /// checking counts and element sizes, and recording lengths and sizes with
-    /// [`Preparation::add`] and [`Preparation::record_size`].
-    pub(super) fn prepare(
+    /// [`EncodingPlan::add`] and [`EncodingPlan::record_size`].
+    pub(super) fn plan_encoding(
         &self,
-        preparation: &mut Preparation,
+        plan: &mut EncodingPlan,
         child_depth: Option<MessageDepth>,
     ) -> Result<u32, FormatError> {
         match self {
@@ -83,7 +83,7 @@ impl ContainerProperties<'_> {
                 fields,
             } => {
                 check_member_count(members.len(), child_depth.is_some())?;
-                members.prepare(preparation, *size, *fields, child_depth)?;
+                members.plan_encoding(plan, *size, *fields, child_depth)?;
                 Ok(*size)
             }
             Self::Enumeration {
@@ -94,22 +94,22 @@ impl ContainerProperties<'_> {
                 offsets,
             } => {
                 check_member_count(members.len(), child_depth.is_some())?;
-                let parent_size = base_type.prepare(preparation, child_depth)?;
+                let parent_size = base_type.plan_encoding(plan, child_depth)?;
                 representation::check_enum_base_layout(
                     *size,
                     parent_size,
                     *offsets,
-                    preparation.offset_width(),
+                    plan.offset_width(),
                 )?;
                 for member in *members {
-                    preparation.add(name_layout.field_len(member.name.as_bytes().len()))?;
-                    preparation.add(member.value.len())?;
+                    plan.add(name_layout.field_len(member.name.as_bytes().len()))?;
+                    plan.add(member.value.len())?;
                 }
                 Ok(parent_size)
             }
             Self::VariableLength { base_type, .. } => {
-                base_type.prepare(preparation, child_depth)?;
-                Ok(preparation.descriptor_size())
+                base_type.plan_encoding(plan, child_depth)?;
+                Ok(plan.descriptor_size())
             }
             Self::Array {
                 base_type,
@@ -125,21 +125,21 @@ impl ContainerProperties<'_> {
                         }
                     }
                 })?;
-                preparation.add(1 + usize::from(rank) * size_of::<u32>())?;
-                let parent_size = base_type.prepare(preparation, child_depth)?;
+                plan.add(1 + usize::from(rank) * size_of::<u32>())?;
+                let parent_size = base_type.plan_encoding(plan, child_depth)?;
                 let size = __private::array_type_size(parent_size, dimensions)?;
-                preparation.record_size(size)?;
+                plan.record_size(size)?;
                 Ok(size)
             }
             Self::Complex { component, size } => {
-                let component_size = component.prepare(preparation, child_depth)?;
+                let component_size = component.plan_encoding(plan, child_depth)?;
                 match size {
                     Some(size) => Ok(*size),
                     None => {
                         let size = component_size
                             .checked_mul(2)
                             .ok_or(FormatError::ComplexSizeOverflow { component_size })?;
-                        preparation.record_size(size)?;
+                        plan.record_size(size)?;
                         Ok(size)
                     }
                 }
@@ -147,7 +147,7 @@ impl ContainerProperties<'_> {
         }
     }
 
-    /// Writes the prepared properties and returns the header for the container.
+    /// Writes the checked properties and returns the header for the container.
     pub(super) fn write(
         &self,
         output: &mut Output<'_, impl FnMut(usize, &[u8])>,
@@ -287,9 +287,9 @@ fn check_member_count(count: usize, preserved: bool) -> Result<(), FormatError> 
 }
 
 impl CompoundMembers<'_> {
-    fn prepare(
+    fn plan_encoding(
         &self,
-        preparation: &mut Preparation,
+        plan: &mut EncodingPlan,
         size: u32,
         fields: CompoundFields,
         child_depth: Option<MessageDepth>,
@@ -304,18 +304,17 @@ impl CompoundMembers<'_> {
                 child,
                 shape,
             } = self.member(index);
-            preparation.add(name_layout.field_len(name.as_bytes().len()))?;
-            preparation.add(width)?;
+            plan.add(name_layout.field_len(name.as_bytes().len()))?;
+            plan.add(width)?;
             if shape.is_some() {
-                preparation.add(DIMENSION_BLOCK_SIZE)?;
+                plan.add(DIMENSION_BLOCK_SIZE)?;
             }
-            let field_size = match child.prepare(preparation, child_depth) {
+            let field_size = match child.plan_encoding(plan, child_depth) {
                 Ok(size) => size,
                 Err(error) => {
-                    // Check the canonical member's bounds before returning its preparation error.
+                    // Check the canonical member's bounds before returning its encoding error.
                     if let Description::Canonical(datatype) = child {
-                        let size =
-                            stored_size::stored_type_size(datatype, preparation.offset_width())?;
+                        let size = stored_size::stored_type_size(datatype, plan.offset_width())?;
                         layout.member_end(offset, size, || Ok(name.clone()))?;
                     }
                     return Err(error);

@@ -59,7 +59,7 @@ pub(super) enum Body<'a> {
         size: u32,
         kind: u8,
     },
-    /// The reason preparation cannot encode this semantic datatype.
+    /// The reason this semantic datatype has no supported encoding.
     Unsupported(&'static str),
 }
 

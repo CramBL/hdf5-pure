@@ -32,8 +32,8 @@ pub struct AttributeBody<'a> {
     datatype_size: u16,
     dataspace_size: u16,
     charset: CharacterSet,
-    datatype: PreparedField<datatype::write::Datatype<'a>>,
-    dataspace: PreparedField<dataspace::write::Dataspace<'a>>,
+    datatype: AttributeField<datatype::write::Datatype<'a>>,
+    dataspace: AttributeField<dataspace::write::Dataspace<'a>>,
     len: usize,
 }
 
@@ -177,7 +177,12 @@ impl<'a> AttributeBody<'a> {
         if version == Version::One {
             return Err(message.version_too_old(version, Version::Two));
         }
-        Self::from_fields(message, version, datatype, PreparedField::Shared(reference))
+        Self::from_fields(
+            message,
+            version,
+            datatype,
+            AttributeField::Shared(reference),
+        )
     }
 
     /// Returns the exact length of the complete body in bytes.
@@ -254,13 +259,13 @@ impl<'a> AttributeBody<'a> {
     fn build_datatype(
         message: &'a AttributeMessage,
         offset_width: OffsetWidth,
-    ) -> Result<PreparedField<datatype::write::Datatype<'a>>, FormatError> {
+    ) -> Result<AttributeField<datatype::write::Datatype<'a>>, FormatError> {
         Ok(match message.datatype_location {
-            DatatypeLocation::Inline => PreparedField::Inline(datatype::write::Datatype::new(
+            DatatypeLocation::Inline => AttributeField::Inline(datatype::write::Datatype::new(
                 &message.datatype,
                 offset_width,
             )?),
-            DatatypeLocation::Committed(address) => PreparedField::Shared(
+            DatatypeLocation::Committed(address) => AttributeField::Shared(
                 shared_message::write::SharedReference::object_header(offset_width, address)?,
             ),
         })
@@ -268,12 +273,17 @@ impl<'a> AttributeBody<'a> {
 
     fn build_body(
         message: &'a AttributeMessage,
-        datatype: PreparedField<datatype::write::Datatype<'a>>,
+        datatype: AttributeField<datatype::write::Datatype<'a>>,
         widths: FormatWidths,
         version: Version,
     ) -> Result<Self, FormatError> {
         let dataspace = dataspace::write::Dataspace::new(&message.dataspace, widths.lengths)?;
-        let body = Self::from_fields(message, version, datatype, PreparedField::Inline(dataspace))?;
+        let body = Self::from_fields(
+            message,
+            version,
+            datatype,
+            AttributeField::Inline(dataspace),
+        )?;
         message.require_value_extent(widths.offsets)?;
         Ok(body)
     }
@@ -282,8 +292,8 @@ impl<'a> AttributeBody<'a> {
     fn from_fields(
         message: &'a AttributeMessage,
         version: Version,
-        datatype: PreparedField<datatype::write::Datatype<'a>>,
-        dataspace: PreparedField<dataspace::write::Dataspace<'a>>,
+        datatype: AttributeField<datatype::write::Datatype<'a>>,
+        dataspace: AttributeField<dataspace::write::Dataspace<'a>>,
     ) -> Result<Self, FormatError> {
         if message.name.contains('\0') {
             return Err(FormatError::InvalidAttributeName {
@@ -395,12 +405,12 @@ impl Sealed for AttributeBody<'_> {}
 
 /// An attribute field that holds an inline `T` or a shared message reference.
 #[derive(Debug)]
-enum PreparedField<T> {
+enum AttributeField<T> {
     Inline(T),
     Shared(shared_message::write::SharedReference),
 }
 
-impl<T: Encode> PreparedField<T> {
+impl<T: Encode> AttributeField<T> {
     fn encoded_len(&self) -> usize {
         match self {
             Self::Inline(body) => body.encoded_len(),

@@ -609,7 +609,7 @@ fn datatype_compound_codecs_preserve_member_name_bytes(
 }
 
 #[test]
-fn prepared_compound_write_preserves_output_outside_its_extent() {
+fn compound_write_preserves_output_outside_its_extent() {
     let child = leaf::unsigned_byte(Version::One);
     let bytes = containers::compound(
         Version::Three.get(),
@@ -623,20 +623,20 @@ fn prepared_compound_write_preserves_output_outside_its_extent() {
         }],
     );
     let message = DatatypeMessage::parse(&bytes).unwrap();
-    let prepared = write::Datatype::from_message(&message, OffsetWidth::Eight).unwrap();
+    let datatype = write::Datatype::from_message(&message, OffsetWidth::Eight).unwrap();
     let expected = bytes.len();
     let available = expected - 1;
     let mut output = vec![0xaa; expected + 1];
-    assert_eq!(prepared.encoded_size(), expected);
+    assert_eq!(datatype.encoded_size(), expected);
     assert_eq!(
-        prepared.write_into(&mut output[..available]).unwrap_err(),
+        datatype.write_into(&mut output[..available]).unwrap_err(),
         FormatError::UnexpectedEof {
             expected,
             available
         }
     );
     assert_eq!(output, vec![0xaa; expected + 1]);
-    assert_eq!(prepared.write_into(&mut output).unwrap(), expected);
+    assert_eq!(datatype.write_into(&mut output).unwrap(), expected);
     assert_eq!(&output[..expected], bytes);
     assert_eq!(output[expected], 0xaa);
 }

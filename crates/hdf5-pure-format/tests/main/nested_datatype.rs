@@ -244,7 +244,7 @@ fn serialize(attribute: &format::AttributeMessage, version: u8) -> Result<Vec<u8
     } else {
         format::write::AttributeBody::new(attribute, WIDTHS)
     }
-    .and_then(|prepared| prepared.to_bytes())
+    .and_then(|body| body.to_bytes())
 }
 
 fn attribute(datatype: Datatype) -> format::AttributeMessage {

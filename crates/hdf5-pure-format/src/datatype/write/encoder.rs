@@ -18,8 +18,8 @@ use crate::width::OffsetWidth;
 /// A datatype description checked for encoding at one file offset width.
 ///
 /// Use [`Self::new`] for a semantic [`hdf5_pure_core::Datatype`] or [`Self::from_message`] for a
-/// retained description. Preparation determines the exact encoded size before writing any bytes.
-/// Call [`Self::write_into`] for each destination slice.
+/// retained description. Both constructors compute the exact encoded size before writing any
+/// bytes. Call [`Self::write_into`] for each destination slice.
 #[derive(Debug)]
 pub struct Datatype<'a> {
     description: Description<'a>,
@@ -29,7 +29,7 @@ pub struct Datatype<'a> {
 }
 
 impl<'a> Datatype<'a> {
-    /// Prepares a datatype message with canonical versions and the file's offset width.
+    /// Returns a checked encoder with canonical versions for `datatype` at `offset_width`.
     ///
     /// Counts the encoded bytes without allocating an output buffer. Uses `offset_width` to size
     /// variable-length descriptors at every level. Checks compound member ranges at that width.
@@ -68,7 +68,7 @@ impl<'a> Datatype<'a> {
         datatype: &'a hdf5_pure_core::Datatype,
         offset_width: OffsetWidth,
     ) -> Result<Self, FormatError> {
-        Self::prepare(Description::Canonical(datatype), offset_width)
+        Self::from_description(Description::Canonical(datatype), offset_width)
     }
 
     /// Returns a bounded encoding with the retained message versions of `message`.
@@ -108,41 +108,41 @@ impl<'a> Datatype<'a> {
         message: &'a DatatypeMessage,
         offset_width: OffsetWidth,
     ) -> Result<Self, FormatError> {
-        Self::prepare(Description::Preserved(message), offset_width)
+        Self::from_description(Description::Preserved(message), offset_width)
     }
 
     /// Records the byte length and the element sizes needed when writing the description.
     ///
     /// # Errors
     ///
-    /// Propagates the errors from preparing the description. Applies the nesting limit
-    /// when preparing a retained version.
-    pub(super) fn prepare(
+    /// Propagates the errors from planning the description. Applies the nesting limit
+    /// when planning a retained version.
+    pub(super) fn from_description(
         description: Description<'a>,
         offset_width: OffsetWidth,
     ) -> Result<Self, FormatError> {
         let descriptor_size = __private::variable_length_descriptor_size(offset_width);
-        let mut preparation = Preparation {
+        let mut plan = EncodingPlan {
             len: 0,
             offset_width,
             descriptor_size,
             computed_sizes: Vec::new(),
         };
         let depth = description.version().map(|_| MessageDepth::ROOT);
-        description.prepare(&mut preparation, depth)?;
+        description.plan_encoding(&mut plan, depth)?;
         Ok(Self {
             description,
             offset_width,
-            computed_sizes: preparation.computed_sizes,
-            len: preparation.len,
+            computed_sizes: plan.computed_sizes,
+            len: plan.len,
         })
     }
 
-    /// Compares the canonical encoding of `datatype` with this body at the prepared offset width.
+    /// Compares the canonical encoding of `datatype` with this body at the selected offset width.
     ///
     /// # Errors
     ///
-    /// Returns the same errors as [`Self::new`] when preparing `datatype` at this width.
+    /// Returns the same errors as [`Self::new`] when checking `datatype` at this width.
     pub fn matches_datatype(
         &self,
         datatype: &hdf5_pure_core::Datatype,
@@ -185,10 +185,10 @@ impl<'a> Datatype<'a> {
     /// let sequence = Datatype::VariableLength(VariableLengthType::sequence(
     ///     Datatype::FixedPoint(FixedPointType::u16()),
     /// ));
-    /// let prepared = write::Datatype::new(&sequence, OffsetWidth::Two)?;
+    /// let encoding = write::Datatype::new(&sequence, OffsetWidth::Two)?;
     /// let mut output = [0xff; 21];
     ///
-    /// assert_eq!(prepared.write_into(&mut output)?, prepared.encoded_size());
+    /// assert_eq!(encoding.write_into(&mut output)?, encoding.encoded_size());
     /// assert_eq!(output, [
     ///     0x19, 0, 0, 0, 10, 0, 0, 0,
     ///     0x10, 0, 0, 0, 2, 0, 0, 0, 0, 0, 16, 0,
@@ -235,22 +235,22 @@ impl Description<'_> {
     ///
     /// Returns [`FormatError::Internal`] if the description has no supported encoding
     /// or [`FormatError::NestingDepthExceeded`] if a retained description exceeds the nesting
-    /// limit. Propagates errors from accumulating the length and preparing the properties.
-    pub(super) fn prepare(
+    /// limit. Propagates errors from accumulating the length and planning the properties.
+    pub(super) fn plan_encoding(
         &self,
-        preparation: &mut Preparation,
+        plan: &mut EncodingPlan,
         depth: Option<MessageDepth>,
     ) -> Result<u32, FormatError> {
-        preparation.add(DATATYPE_HEADER_SIZE)?;
+        plan.add(DATATYPE_HEADER_SIZE)?;
         match self.body() {
             Body::Atomic(properties) => {
-                let (size, property_size) = properties.prepare(self.version())?;
-                preparation.add(property_size)?;
+                let (size, property_size) = properties.plan_encoding(self.version())?;
+                plan.add(property_size)?;
                 Ok(size)
             }
             Body::Reference { size, .. } => Ok(size),
             Body::Container(properties) => {
-                properties.prepare(preparation, depth.map(MessageDepth::child).transpose()?)
+                properties.plan_encoding(plan, depth.map(MessageDepth::child).transpose()?)
             }
             Body::Unsupported(reason) => Err(FormatError::Internal(reason.into())),
         }
@@ -258,14 +258,14 @@ impl Description<'_> {
 }
 
 /// The body length and stored sizes computed at the selected offset width.
-pub(super) struct Preparation {
+pub(super) struct EncodingPlan {
     len: usize,
     offset_width: OffsetWidth,
     descriptor_size: u32,
     computed_sizes: Vec<u32>,
 }
 
-impl Preparation {
+impl EncodingPlan {
     /// Records the element size of an array or a retained complex description.
     ///
     /// # Errors

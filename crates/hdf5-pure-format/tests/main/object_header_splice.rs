@@ -59,7 +59,7 @@ fn splice_writer_preserves_record_metadata_and_surrounding_bytes_for_a_typed_bod
         flags: FixtureFlags::SHARED.0,
     },
 )]
-fn splice_writer_preserves_the_destination_when_typed_preparation_fails(
+fn splice_writer_preserves_the_destination_when_typed_record_fails(
     #[case] fixture_type: FixtureType,
     #[case] flags: FixtureFlags,
     #[case] expected: FormatError,

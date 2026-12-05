@@ -33,15 +33,15 @@ impl ChunkElement {
         if let element::ChunkElement::Occupied(record) = &element {
             encoding.require_record_fits(record)?;
         }
-        let mut prepared = Self {
+        let mut encoded = Self {
             bytes: [0; MAX_ELEMENT_LEN],
             length: encoding.stride(),
         };
         encoding.write_checked_element(
-            &mut prepared.bytes[..usize::from(encoding.stride().get())],
+            &mut encoded.bytes[..usize::from(encoding.stride().get())],
             element,
         );
-        Ok(prepared)
+        Ok(encoded)
     }
 
     /// Returns the encoded element bytes.

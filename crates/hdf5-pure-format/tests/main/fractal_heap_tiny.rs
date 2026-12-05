@@ -85,7 +85,7 @@ fn tiny_id_encoding_preserves_short_destinations_and_can_be_reused(
 #[case::length_field_limit_precedes_capacity(17, 17, FormatError::TinyHeapIdPayloadLengthTooLarge { length: 17, maximum: 16 })]
 #[case::normal_capacity(16, 16, FormatError::TinyHeapIdPayloadExceedsCapacity { length: 16, capacity: 15 })]
 #[case::extended_capacity(19, 18, FormatError::TinyHeapIdPayloadExceedsCapacity { length: 18, capacity: 17 })]
-fn tiny_id_preparation_rejects_invalid_inputs(
+fn tiny_id_encoder_rejects_invalid_inputs(
     #[case] width: u16,
     #[case] length: usize,
     #[case] expected: FormatError,

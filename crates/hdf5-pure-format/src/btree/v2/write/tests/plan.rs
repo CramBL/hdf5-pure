@@ -101,7 +101,7 @@ fn a_leaf_that_holds_more_than_u16_max_records_has_no_plan() {
 }
 
 #[test]
-fn record_preparation_rejects_an_overflowing_byte_length() {
+fn record_check_rejects_an_overflowing_byte_length() {
     let mut plan = BTreeV2Plan::new(
         btree_v2::BTREE_V2_ATTRIBUTE_NAME,
         1,

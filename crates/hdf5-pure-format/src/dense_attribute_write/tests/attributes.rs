@@ -23,7 +23,7 @@ use crate::width::FormatWidths;
     FormatError::InvalidAttributeCreationCounter { index: 3, next: 3 })]
 #[case::counter_below_index(vec![1, 3], 2, false,
     FormatError::InvalidAttributeCreationCounter { index: 3, next: 2 })]
-fn dense_attribute_preparation_rejects_incoherent_creation_metadata(
+fn encoded_dense_attrs_reject_incoherent_creation_metadata(
     #[case] indices: Vec<u16>,
     #[case] max: u16,
     #[case] indexed: bool,
@@ -54,12 +54,12 @@ fn dense_attribute_preparation_rejects_incoherent_creation_metadata(
 #[rstest]
 #[case::tracked_and_indexed(true)]
 #[case::tracked_without_index(false)]
-fn dense_attribute_preparation_preserves_index_gaps_and_counter(#[case] indexed: bool) {
+fn encoded_dense_attrs_preserve_index_gaps_and_counter(#[case] indexed: bool) {
     let attrs = [
         test_support::metadata_attribute("a", 1),
         test_support::metadata_attribute("b", 2),
     ];
-    let prepared = EncodedDenseAttrs::new(
+    let encoded = EncodedDenseAttrs::new(
         FormatWidths {
             offsets: DENSE_ATTR_OFFSET_WIDTH,
             lengths: DENSE_ATTR_LENGTH_WIDTH,
@@ -72,10 +72,10 @@ fn dense_attribute_preparation_preserves_index_gaps_and_counter(#[case] indexed:
         },
     )
     .unwrap();
-    assert_eq!(prepared.indexes.next_index, Some(u16::MAX));
-    assert_eq!(prepared.indexes.indexed, indexed);
+    assert_eq!(encoded.indexes.next_index, Some(u16::MAX));
+    assert_eq!(encoded.indexes.indexed, indexed);
     assert_eq!(
-        prepared
+        encoded
             .attributes
             .iter()
             .map(super::EncodedDenseAttribute::creation_index)
@@ -83,7 +83,7 @@ fn dense_attribute_preparation_preserves_index_gaps_and_counter(#[case] indexed:
         vec![7, 2]
     );
     assert_eq!(
-        prepared
+        encoded
             .attributes
             .iter()
             .map(|a| a.bytes().to_vec())
@@ -105,18 +105,18 @@ fn dense_attribute_preparation_preserves_index_gaps_and_counter(#[case] indexed:
             .collect::<Vec<_>>()
     );
     assert_eq!(
-        prepared.indexes.corder_order,
+        encoded.indexes.corder_order,
         if indexed { vec![1, 0] } else { vec![] }
     );
 }
 
 #[test]
-fn dense_attribute_preparation_preserves_untracked_positions() {
+fn encoded_dense_attrs_preserve_untracked_positions() {
     let attrs = [
         test_support::metadata_attribute("b", 1),
         test_support::metadata_attribute("a", 2),
     ];
-    let prepared = EncodedDenseAttrs::new(
+    let encoded = EncodedDenseAttrs::new(
         FormatWidths {
             offsets: DENSE_ATTR_OFFSET_WIDTH,
             lengths: DENSE_ATTR_LENGTH_WIDTH,
@@ -125,11 +125,11 @@ fn dense_attribute_preparation_preserves_untracked_positions() {
         DenseAttrCreationOrder::Untracked,
     )
     .unwrap();
-    assert_eq!(prepared.indexes.next_index, None);
-    assert!(!prepared.indexes.indexed);
-    assert!(prepared.indexes.corder_order.is_empty());
+    assert_eq!(encoded.indexes.next_index, None);
+    assert!(!encoded.indexes.indexed);
+    assert!(encoded.indexes.corder_order.is_empty());
     assert_eq!(
-        prepared
+        encoded
             .attributes
             .iter()
             .map(super::EncodedDenseAttribute::creation_index)
@@ -139,7 +139,7 @@ fn dense_attribute_preparation_preserves_untracked_positions() {
 }
 
 #[test]
-fn dense_attribute_preparation_rejects_duplicate_names() {
+fn encoded_dense_attrs_reject_duplicate_names() {
     let attrs = [
         test_support::metadata_attribute("duplicate", 1),
         test_support::metadata_attribute("duplicate", 2),
@@ -161,12 +161,12 @@ fn dense_attribute_preparation_rejects_duplicate_names() {
 #[rstest]
 #[case::untracked(DenseAttrCreationOrder::Untracked, None, false)]
 #[case::tracked(DenseAttrCreationOrder::Tracked { indices: vec![], max: 17, indexed: true }, Some(17), true)]
-fn dense_attribute_preparation_preserves_empty_set_metadata(
+fn encoded_dense_attrs_preserve_empty_set_metadata(
     #[case] creation: DenseAttrCreationOrder,
     #[case] next: Option<u16>,
     #[case] indexed: bool,
 ) {
-    let prepared = EncodedDenseAttrs::new(
+    let encoded = EncodedDenseAttrs::new(
         FormatWidths {
             offsets: DENSE_ATTR_OFFSET_WIDTH,
             lengths: DENSE_ATTR_LENGTH_WIDTH,
@@ -175,9 +175,9 @@ fn dense_attribute_preparation_preserves_empty_set_metadata(
         creation,
     )
     .unwrap();
-    assert!(prepared.attributes.is_empty());
-    assert!(prepared.indexes.order.is_empty());
-    assert!(prepared.indexes.corder_order.is_empty());
-    assert_eq!(prepared.indexes.next_index, next);
-    assert_eq!(prepared.indexes.indexed, indexed);
+    assert!(encoded.attributes.is_empty());
+    assert!(encoded.indexes.order.is_empty());
+    assert!(encoded.indexes.corder_order.is_empty());
+    assert_eq!(encoded.indexes.next_index, next);
+    assert_eq!(encoded.indexes.indexed, indexed);
 }

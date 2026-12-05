@@ -92,7 +92,7 @@ fn a_page_parses_from_a_region_holding_only_that_page() {
 
 #[test]
 fn page_bitmap_equality_includes_the_owning_header() {
-    let prepare = |header_address| {
+    let build_data_block = |header_address| {
         let header_address = StoredAddress::new(header_address);
         let locator = FixedArrayHeaderLocator::new(WIDTHS, BaseAddress::ZERO, header_address);
         let [(_, header), (_, block)] = FixedArrayPlan::new(3, 8, WIDTHS, false)
@@ -108,8 +108,8 @@ fn page_bitmap_equality_includes_the_owning_header() {
             .unwrap();
         (header.data_block().unwrap(), block)
     };
-    let (first, first_bytes) = prepare(32);
-    let (second, second_bytes) = prepare(64);
+    let (first, first_bytes) = build_data_block(32);
+    let (second, second_bytes) = build_data_block(64);
     assert_eq!(first.range(), second.range());
     assert_eq!(bitmap(&first, &first_bytes), bitmap(&first, &first_bytes));
     assert_ne!(bitmap(&first, &first_bytes), bitmap(&second, &second_bytes));

@@ -26,9 +26,9 @@ use test_util::{dataspace, datatype};
 #[case::ascii_v2("array", attribute_body, UnpaddedVersion::Two)]
 #[case::ascii_v3("array", attribute_body_v3, UnpaddedVersion::Three)]
 #[case::utf8_v3("échelle", attribute_body, UnpaddedVersion::Three)]
-fn prepared_inline_attribute_matches_independent_bytes(
+fn inline_attribute_matches_independent_bytes(
     #[case] name: &str,
-    #[case] prepare: for<'a> fn(
+    #[case] build: for<'a> fn(
         &'a AttributeMessage,
         FormatWidths,
     ) -> Result<write::AttributeBody<'a>, FormatError>,
@@ -54,8 +54,8 @@ fn prepared_inline_attribute_matches_independent_bytes(
     let expected =
         UnpaddedAttribute::inline(version, name, &datatype, &dataspace, &message.raw_data).build();
 
-    let prepared = prepare(&message, widths).unwrap();
-    assert_bounded_encoding(&prepared, &expected);
+    let body = build(&message, widths).unwrap();
+    assert_bounded_encoding(&body, &expected);
     assert_eq!(
         read::Attribute::decode_prefix(&expected, AttributeContext::without_resolver(widths))
             .unwrap()
@@ -70,7 +70,7 @@ fn prepared_inline_attribute_matches_independent_bytes(
 #[case::two_bytes(OffsetWidth::Two, 0xfffe)]
 #[case::four_bytes(OffsetWidth::Four, 0xffff_fffe)]
 #[case::eight_bytes(OffsetWidth::Eight, u64::MAX - 1)]
-fn prepared_committed_attribute_matches_independent_bytes(
+fn committed_attribute_matches_independent_bytes(
     #[case] offsets: OffsetWidth,
     #[case] address: u64,
 ) {
@@ -97,7 +97,7 @@ fn prepared_committed_attribute_matches_independent_bytes(
 #[rstest]
 #[case::plain(HeaderFlags::default())]
 #[case::tracked(HeaderFlags::TRACKS_CREATION_ORDER)]
-fn prepared_attribute_composes_as_an_inline_record(#[case] header_flags: HeaderFlags) {
+fn attribute_composes_as_an_inline_record(#[case] header_flags: HeaderFlags) {
     let address = 0x1234;
     let message = committed_attribute(address);
     let widths = FormatWidths {
@@ -140,7 +140,7 @@ fn prepared_attribute_composes_as_an_inline_record(#[case] header_flags: HeaderF
 #[case::two_byte_sentinel(OffsetWidth::Two, 0xffff, FormatError::DefinedAddressIsUndefined { address: 0xffff, offset_size: 2 })]
 #[case::four_byte_sentinel(OffsetWidth::Four, 0xffff_ffff, FormatError::DefinedAddressIsUndefined { address: 0xffff_ffff, offset_size: 4 })]
 #[case::eight_byte_sentinel(OffsetWidth::Eight, u64::MAX, FormatError::DefinedAddressIsUndefined { address: u64::MAX, offset_size: 8 })]
-fn attribute_preparation_rejects_invalid_committed_addresses(
+fn attribute_writer_rejects_invalid_committed_addresses(
     #[case] offsets: OffsetWidth,
     #[case] address: u64,
     #[case] expected: FormatError,
@@ -234,7 +234,7 @@ fn attribute_body_length_is_independent_of_the_compact_record_limit() {
         offsets: OffsetWidth::Eight,
         lengths: LengthWidth::Eight,
     };
-    let prepared = write::AttributeBody::new(&message, widths).unwrap();
+    let body = write::AttributeBody::new(&message, widths).unwrap();
     let dataspace = dataspace::VersionTwo::simple(Widths::EIGHT, &dimensions, None).build();
     let expected_len = UnpaddedAttribute::inline(
         UnpaddedVersion::Two,
@@ -245,9 +245,8 @@ fn attribute_body_length_is_independent_of_the_compact_record_limit() {
     )
     .build()
     .len();
-    assert_eq!(prepared.encoded_size(), expected_len);
-    let Err(error) =
-        HeaderMessage::new(MessageRecordLayout::PLAIN, MessageFlags::NONE, 0, prepared)
+    assert_eq!(body.encoded_size(), expected_len);
+    let Err(error) = HeaderMessage::new(MessageRecordLayout::PLAIN, MessageFlags::NONE, 0, body)
     else {
         panic!("expected the body to exceed the record size limit");
     };
@@ -261,7 +260,7 @@ fn attribute_body_length_is_independent_of_the_compact_record_limit() {
 }
 
 #[rstest]
-fn prepared_version_1_attribute_pads_its_fields_with_zeros(
+fn version_1_attribute_pads_its_fields_with_zeros(
     #[values((OffsetWidth::Two, LengthWidth::Four), (OffsetWidth::Eight, LengthWidth::Two))]
     width_pair: (OffsetWidth, LengthWidth),
 ) {
@@ -290,7 +289,7 @@ fn prepared_version_1_attribute_pads_its_fields_with_zeros(
 #[rstest]
 #[case::plain(HeaderFlags::default())]
 #[case::tracked(HeaderFlags::TRACKS_CREATION_ORDER)]
-fn a_prepared_record_reports_the_range_of_its_values(#[case] header_flags: HeaderFlags) {
+fn attribute_record_reports_the_range_of_its_values(#[case] header_flags: HeaderFlags) {
     let message = f64_committed_attribute();
     let record = HeaderMessage::new(
         MessageRecordLayout::from_header_flags(header_flags.0),
@@ -312,10 +311,10 @@ fn a_prepared_record_reports_the_range_of_its_values(#[case] header_flags: Heade
 #[case::version_2(attribute_body, f64_attribute())]
 #[case::version_3(attribute_body_v3, f64_attribute())]
 #[case::committed_datatype(attribute_body, f64_committed_attribute())]
-#[case::shared_dataspace(prepare_with_heap_dataspace, f64_attribute())]
-#[case::both_shared(prepare_with_heap_dataspace, f64_committed_attribute())]
-fn prepared_field_ranges_are_the_decoded_field_ranges(
-    #[case] prepare: for<'a> fn(
+#[case::shared_dataspace(build_with_heap_dataspace, f64_attribute())]
+#[case::both_shared(build_with_heap_dataspace, f64_committed_attribute())]
+fn attribute_field_ranges_are_the_decoded_field_ranges(
+    #[case] build: for<'a> fn(
         &'a AttributeMessage,
         FormatWidths,
     ) -> Result<write::AttributeBody<'a>, FormatError>,
@@ -325,14 +324,14 @@ fn prepared_field_ranges_are_the_decoded_field_ranges(
         offsets: OffsetWidth::Four,
         lengths: LengthWidth::Two,
     };
-    let prepared = prepare(&message, widths).unwrap();
+    let body = build(&message, widths).unwrap();
     let decoded = read::Attribute::decode_prefix(
-        &prepared.to_bytes().unwrap(),
+        &body.to_bytes().unwrap(),
         AttributeContext::new(widths, &F64Targets),
     )
     .unwrap()
     .into_value();
-    assert_eq!(&prepared.fields(), decoded.fields());
+    assert_eq!(&body.fields(), decoded.fields());
 }
 
 #[rstest]
@@ -340,10 +339,10 @@ fn prepared_field_ranges_are_the_decoded_field_ranges(
 #[case::version_2(attribute_body, f64_attribute())]
 #[case::version_3(attribute_body_v3, f64_attribute())]
 #[case::committed_datatype(attribute_body, f64_committed_attribute())]
-#[case::shared_dataspace(prepare_with_heap_dataspace, f64_attribute())]
-#[case::both_shared(prepare_with_heap_dataspace, f64_committed_attribute())]
-fn prepared_attribute_decodes_to_itself_within_its_encoded_length(
-    #[case] prepare: for<'a> fn(
+#[case::shared_dataspace(build_with_heap_dataspace, f64_attribute())]
+#[case::both_shared(build_with_heap_dataspace, f64_committed_attribute())]
+fn encoded_attribute_decodes_to_itself_within_its_encoded_length(
+    #[case] build: for<'a> fn(
         &'a AttributeMessage,
         FormatWidths,
     ) -> Result<write::AttributeBody<'a>, FormatError>,
@@ -353,14 +352,14 @@ fn prepared_attribute_decodes_to_itself_within_its_encoded_length(
         offsets: OffsetWidth::Four,
         lengths: LengthWidth::Two,
     };
-    let prepared = prepare(&message, widths).unwrap();
-    let mut input = prepared.to_bytes().unwrap();
+    let body = build(&message, widths).unwrap();
+    let mut input = body.to_bytes().unwrap();
     input.extend_from_slice(&[0xa5; 3]);
     let (decoded, consumed) =
         read::Attribute::decode_prefix(&input, AttributeContext::new(widths, &F64Targets))
             .unwrap()
             .into_parts();
-    assert_eq!(consumed, prepared.encoded_size());
+    assert_eq!(consumed, body.encoded_size());
     assert_eq!(decoded.into_message(), message);
 }
 
@@ -371,8 +370,8 @@ fn prepared_attribute_decodes_to_itself_within_its_encoded_length(
     attribute::Flags::SHARED_DATASPACE,
     Some(ASCII_NAME_CHARACTER_SET)
 )]
-fn prepared_shared_dataspace_sets_its_flag_and_holds_the_reference(
-    #[case] prepare: for<'a> fn(
+fn shared_dataspace_attribute_sets_its_flag_and_holds_the_reference(
+    #[case] build: for<'a> fn(
         &'a AttributeMessage,
         FormatWidths,
     ) -> Result<write::AttributeBody<'a>, FormatError>,
@@ -384,7 +383,7 @@ fn prepared_shared_dataspace_sets_its_flag_and_holds_the_reference(
         lengths: LengthWidth::Eight,
     };
     let message = f64_attribute();
-    let prepared = prepare(&message, widths)
+    let body = build(&message, widths)
         .unwrap()
         .with_shared_dataspace(write::SharedReference::heap(HEAP_ID))
         .unwrap();
@@ -401,7 +400,7 @@ fn prepared_shared_dataspace_sets_its_flag_and_holds_the_reference(
         Some(character_set) => expected.character_set(character_set),
         None => expected,
     };
-    assert_bounded_encoding(&prepared, &expected.build());
+    assert_bounded_encoding(&body, &expected.build());
 }
 
 #[rstest]
@@ -410,7 +409,7 @@ fn prepared_shared_dataspace_sets_its_flag_and_holds_the_reference(
     3
 )]
 #[case::committed_datatype(f64_committed_attribute(), 2)]
-fn version_1_preparation_rejects_what_version_1_cannot_store(
+fn version_1_attribute_rejects_what_version_1_cannot_store(
     #[case] message: AttributeMessage,
     #[case] required: u8,
 ) {
@@ -447,8 +446,8 @@ fn a_version_1_body_rejects_a_shared_dataspace() {
 #[case::short_v1(attribute_body_v1, 15)]
 #[case::long_v2(attribute_body, 17)]
 #[case::empty_v3(attribute_body_v3, 0)]
-fn attribute_preparation_rejects_values_other_than_one_element_per_dataspace_element(
-    #[case] prepare: for<'a> fn(
+fn attribute_writer_rejects_values_other_than_one_element_per_dataspace_element(
+    #[case] build: for<'a> fn(
         &'a AttributeMessage,
         FormatWidths,
     ) -> Result<write::AttributeBody<'a>, FormatError>,
@@ -459,7 +458,7 @@ fn attribute_preparation_rejects_values_other_than_one_element_per_dataspace_ele
         ..f64_attribute()
     };
     assert_eq!(
-        prepare(&message, WIDTHS).unwrap_err(),
+        build(&message, WIDTHS).unwrap_err(),
         FormatError::DataSizeMismatch {
             expected: 16,
             actual: len,
@@ -468,7 +467,7 @@ fn attribute_preparation_rejects_values_other_than_one_element_per_dataspace_ele
 }
 
 #[test]
-fn attribute_preparation_rejects_a_name_with_a_null_byte() {
+fn attribute_writer_rejects_a_name_with_a_null_byte() {
     let message = AttributeMessage {
         name: "a\0b".into(),
         ..f64_attribute()
@@ -502,7 +501,7 @@ fn attribute_body_v3<'a>(
     write::AttributeBody::v3(message, widths)
 }
 
-fn prepare_with_heap_dataspace(
+fn build_with_heap_dataspace(
     message: &AttributeMessage,
     widths: FormatWidths,
 ) -> Result<write::AttributeBody<'_>, FormatError> {
@@ -547,17 +546,17 @@ fn f64_committed_attribute() -> AttributeMessage {
     }
 }
 
-fn assert_bounded_encoding(prepared: &write::AttributeBody<'_>, expected: &[u8]) {
+fn assert_bounded_encoding(body: &write::AttributeBody<'_>, expected: &[u8]) {
     let len = expected.len();
-    assert_eq!(prepared.encoded_size(), len);
-    assert_eq!(prepared.to_bytes().unwrap(), expected);
+    assert_eq!(body.encoded_size(), len);
+    assert_eq!(body.to_bytes().unwrap(), expected);
     #[repr(C, align(8))]
     struct Aligned([u8; 128]);
     let mut storage = Aligned([0xa5; 128]);
     let output = &mut storage.0[..len + 3];
     for available in [0, len - 1] {
         assert_eq!(
-            prepared.write_into(&mut output[1..1 + available]),
+            body.write_into(&mut output[1..1 + available]),
             Err(FormatError::UnexpectedEof {
                 expected: len,
                 available
@@ -565,7 +564,7 @@ fn assert_bounded_encoding(prepared: &write::AttributeBody<'_>, expected: &[u8])
         );
         assert_eq!(output, &[0xa5; 128][..len + 3]);
     }
-    assert_eq!(prepared.write_into(&mut output[1..]).unwrap(), len);
+    assert_eq!(body.write_into(&mut output[1..]).unwrap(), len);
     assert_eq!(output[0], 0xa5);
     assert_eq!(&output[1..1 + len], expected);
     assert_eq!(output[1 + len..], [0xa5; 2]);

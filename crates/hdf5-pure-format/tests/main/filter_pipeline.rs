@@ -356,13 +356,13 @@ fn writer_preserves_the_destination_on_capacity_error_and_guards_on_retry(
     let fixture = representative_pipeline(version);
     let expected = fixture.build();
     let filters = descriptions(&fixture);
-    let prepared = write::FilterPipeline::new(version.byte(), &filters).unwrap();
-    let required = prepared.encoded_size();
+    let pipeline = write::FilterPipeline::new(version.byte(), &filters).unwrap();
+    let required = pipeline.encoded_size();
     assert_eq!(required, expected.len());
     let mut output = vec![0xa5; required + 3];
     for available in [0, required - 1] {
         assert_eq!(
-            prepared
+            pipeline
                 .write_into(&mut output[1..1 + available])
                 .unwrap_err(),
             FilterPipelineOutputTooSmall {
@@ -372,7 +372,7 @@ fn writer_preserves_the_destination_on_capacity_error_and_guards_on_retry(
         );
         assert_eq!(output, vec![0xa5; required + 3]);
     }
-    assert_eq!(prepared.write_into(&mut output[1..]).unwrap(), required);
+    assert_eq!(pipeline.write_into(&mut output[1..]).unwrap(), required);
     let mut guarded = vec![0xa5];
     guarded.extend_from_slice(&expected);
     guarded.extend_from_slice(&[0xa5; 2]);
