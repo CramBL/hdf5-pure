@@ -7,7 +7,7 @@ pub use hdf5_pure_format::__private::MessageFilter;
 pub(crate) use hdf5_pure_format::__private::ObjectClass;
 pub use hdf5_pure_format::__private::ObjectHeader;
 pub(crate) use hdf5_pure_metadata::__private::object_header::{
-    parse, parse_filtered, parse_from_source, parse_from_source_filtered, read_observed,
+    parse, parse_filtered, parse_from_source, parse_from_source_filtered,
 };
 #[cfg(any(feature = "std", test))]
 pub(crate) use hdf5_pure_metadata::__private::object_header::{
@@ -25,6 +25,7 @@ mod tests {
     #[cfg(feature = "std")]
     use hdf5_pure_format::__private::ObjectHeaderPrefix;
     use hdf5_pure_format::__private::{ObjectHeaderVersion, ObjectReferenceCount};
+    use hdf5_pure_metadata::__private::object_header;
     use hdf5_pure_metadata::__private::{ObjectHeaderChunk, ObjectReferenceCountObserver};
     use rstest::rstest;
     use test_util::image::Image;
@@ -451,7 +452,7 @@ mod tests {
                         filter,
                     ),
                 },
-                Self::ExternalReader => read_observed(
+                Self::ExternalReader => object_header::read_observed(
                     &ExternalSlice(data),
                     mode,
                     PhysicalAddress::new(0),
@@ -459,7 +460,7 @@ mod tests {
                     filter,
                     observer,
                 ),
-                Self::ResidentReader => read_observed(
+                Self::ResidentReader => object_header::read_observed(
                     data,
                     mode,
                     PhysicalAddress::new(0),
