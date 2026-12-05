@@ -35,6 +35,7 @@ use crate::global_heap::GlobalHeapReader;
 #[cfg(test)]
 use crate::source::BytesSource;
 use crate::source::Source;
+use crate::source::SourceAcquisition;
 use crate::width::{FormatWidths, OffsetWidth};
 
 /// Allocation limits for reading variable-length strings.
@@ -441,8 +442,9 @@ fn visit_vl_objects(
     element_size: usize,
     mut visitor: impl FnMut(VlByteObject),
 ) -> Result<(), FormatError> {
+    let acquisition = SourceAcquisition::new(source);
     let mut heap = GlobalHeapReader::new(
-        source,
+        &acquisition,
         widths.lengths,
         refs.iter()
             .filter_map(|element| element.heap_id(widths.offsets, addresses).ok().flatten()),

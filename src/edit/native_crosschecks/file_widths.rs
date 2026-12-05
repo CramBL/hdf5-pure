@@ -61,10 +61,7 @@ fn native_header_reconstruction_preserves_independent_widths(
         usize::from(lengths.get())
     );
     let mut bytes = std::fs::read(&path).unwrap();
-    let mut block = {
-        let source = BytesSource::new(bytes.as_slice());
-        superblock::read(&source).unwrap()
-    };
+    let mut block = superblock::read(bytes.as_slice()).unwrap();
     let widths = block.widths;
     let addresses = AddressContext::from_effective_base(block.superblock.base_address);
     let root = addresses
@@ -168,8 +165,8 @@ fn native_header_reconstruction_preserves_independent_widths(
         );
     }
     drop(native);
-    let source = BytesSource::new(std::fs::read(&path).unwrap());
-    let reopened = superblock::read(&source).unwrap();
+    let reopened_bytes = std::fs::read(&path).unwrap();
+    let reopened = superblock::read(reopened_bytes.as_slice()).unwrap();
     assert_eq!(reopened.widths, widths);
     assert_eq!(
         reopened.superblock.root_group_address,

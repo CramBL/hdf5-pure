@@ -21,6 +21,7 @@ use crate::free_space_manager;
 use crate::message_type::MessageType;
 use crate::object_header::MessageFilter;
 use crate::object_header::ObjectHeader;
+use crate::source::SourceAcquisition;
 use crate::source::SourceMetadata;
 use crate::superblock;
 
@@ -120,13 +121,14 @@ impl PhysicalStorage {
 
     /// Reads framing and manager allocations, retaining earlier ranges on a later failure.
     fn read_file(&mut self, engine: &WriteEngine) {
-        let (located, range) = match superblock::read_with_range(&engine.image()) {
-            Ok(parsed) => parsed,
-            Err(_) => {
-                self.complete = false;
-                return;
-            }
-        };
+        let (located, range) =
+            match superblock::read_with_range(&SourceAcquisition::new(&engine.image())) {
+                Ok(parsed) => parsed,
+                Err(_) => {
+                    self.complete = false;
+                    return;
+                }
+            };
         if located.address.get() > 0 {
             match FileRange::new(PhysicalAddress::new(0), located.address.get()) {
                 Ok(range) => self.file.push(FileStorageRange {

@@ -46,7 +46,7 @@ fn native_attributes_end_at_their_values(
     let native = attribute_versions::write(&path, storage);
     let image = std::fs::read(&path).unwrap();
     let bytes = BytesSource::new(image.as_slice());
-    let located = superblock::read(&bytes).unwrap();
+    let located = superblock::read(image.as_slice()).unwrap();
     let widths = located.widths;
     let addresses = AddressContext::from_effective_base(located.superblock.base_address);
     let source = OpenedSource::for_test(&bytes, addresses);

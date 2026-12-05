@@ -20,6 +20,7 @@ use hdf5_pure_core::__private::ByteLength;
 use hdf5_pure_core::__private::FileRange;
 use hdf5_pure_core::__private::MetadataFrame;
 use hdf5_pure_core::MetadataBytes;
+use hdf5_pure_core::PhysicalAddress;
 use hdf5_pure_format::__private::BTreeV2CollectionRoot;
 pub use hdf5_pure_format::__private::BTreeV2Header;
 use hdf5_pure_format::__private::BTreeV2Layout;
@@ -38,7 +39,7 @@ use crate::address::StoredAddress;
 use crate::address::StoredAddressExt;
 use crate::convert::Narrow;
 use crate::error::FormatError;
-use crate::source::Source;
+use crate::metadata_acquisition::ByteAcquisition;
 use crate::source::StoredBytes;
 use crate::source::StoredMetadata;
 use crate::source::StoredRead;
@@ -86,28 +87,34 @@ impl<R: StoredRead + ?Sized> MetadataSource for BTreeV2Source<'_, R> {
     fn read_metadata(&self, offset: u64, length: usize) -> Result<Self::Bytes<'_>, FormatError> {
         match &self.backing {
             BTreeV2Backing::Stored(source) => source.read_metadata(offset, length),
-            BTreeV2Backing::Resident(frame) => Source::read_metadata(frame, offset, length),
+            BTreeV2Backing::Resident(frame) => {
+                ByteAcquisition::read_metadata(frame, PhysicalAddress::new(offset), length)
+            }
         }
     }
 
     fn len(&self) -> u64 {
         match &self.backing {
             BTreeV2Backing::Stored(source) => source.len(),
-            BTreeV2Backing::Resident(frame) => frame.len(),
+            BTreeV2Backing::Resident(frame) => ByteAcquisition::len(frame),
         }
     }
 
     fn read_at(&self, offset: u64, buffer: &mut [u8]) -> Result<(), FormatError> {
         match &self.backing {
             BTreeV2Backing::Stored(source) => source.read_at(offset, buffer),
-            BTreeV2Backing::Resident(frame) => frame.read_at(offset, buffer),
+            BTreeV2Backing::Resident(frame) => {
+                ByteAcquisition::read_at(frame, PhysicalAddress::new(offset), buffer)
+            }
         }
     }
 
     fn read_metadata_at(&self, offset: u64, length: usize) -> Result<Vec<u8>, FormatError> {
         match &self.backing {
             BTreeV2Backing::Stored(source) => source.read_metadata_at(offset, length),
-            BTreeV2Backing::Resident(frame) => frame.read_metadata_at(offset, length),
+            BTreeV2Backing::Resident(frame) => {
+                ByteAcquisition::read_metadata_at(frame, PhysicalAddress::new(offset), length)
+            }
         }
     }
 }
@@ -378,6 +385,7 @@ mod tests {
     use crate::source::PhysicalSource;
     #[cfg(feature = "std")]
     use crate::source::ReadSeekSource;
+    use crate::source::Source;
 
     #[rstest::rstest]
     #[case::root(7, Some(7), 1)]

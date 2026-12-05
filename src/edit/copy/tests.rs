@@ -134,7 +134,7 @@ fn dense_copy_inspects_datatypes_before_short_values(
     let path = directory.path().join("short-attribute.h5");
     std::fs::write(&path, &bytes).unwrap();
     let source = BytesSource::new(bytes.as_slice());
-    let located = superblock::read(&source).unwrap();
+    let located = superblock::read(bytes.as_slice()).unwrap();
     let addresses = AddressContext::from_effective_base(located.superblock.base_address);
     let object = WriteEngine::read_object(
         &OpenedSource::for_test(&source, addresses),

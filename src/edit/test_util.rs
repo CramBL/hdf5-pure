@@ -68,6 +68,7 @@ use crate::source::MetadataCacheConfig;
 use crate::source::PhysicalBytes;
 use crate::source::PhysicalSource;
 use crate::source::Source;
+use crate::source::SourceAcquisition;
 use crate::source::SourceMetadata;
 use crate::superblock;
 use crate::type_builders::DatasetBuilder;
@@ -887,7 +888,7 @@ pub(in crate::edit) fn assert_index_reclamation(path: &Path, order: DatatypeByte
 /// Panics if the extension or record cannot be read or rewritten, or the rewritten
 /// bytes or header properties differ.
 pub(in crate::edit) fn assert_extension_records(source: &impl Source) {
-    let located = superblock::read(source).unwrap();
+    let located = superblock::read(&SourceAcquisition::new(source)).unwrap();
     let addresses = AddressContext::from_effective_base(located.superblock.base_address);
     let extension = addresses
         .resolve(located.superblock.superblock_extension_address.unwrap())

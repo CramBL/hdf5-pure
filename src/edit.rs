@@ -338,6 +338,7 @@ use crate::sohm::SharedMessageTableMessage;
 use crate::source::MetadataCacheConfig;
 use crate::source::PhysicalSource;
 use crate::source::Source;
+use crate::source::SourceAcquisition;
 use crate::superblock;
 use crate::superblock::Superblock;
 #[cfg(doc)]
@@ -1292,7 +1293,9 @@ impl WriteEngine {
     ) -> Result<Self, Error> {
         let mut session = Self::open_imaged(path, Some(FileLocking::Enabled), |handle, _| {
             let inner = Self::read_mirror(handle)?;
-            let publication_offset = superblock::read(&inner)?.address.get();
+            let publication_offset = superblock::read(&SourceAcquisition::new(&inner))?
+                .address
+                .get();
             Ok(Box::new(PublicationFailureImage::new(
                 inner,
                 publication_offset,
@@ -1751,8 +1754,12 @@ impl WriteEngine {
         // which is why the mirror positions the handle before reading it whole.
         let probe = crate::image::BorrowedHandle::new(&handle, len);
         let located = match policy {
-            PersistedFreeSpacePolicy::Strict => probe.finish(superblock::read(&probe)),
-            PersistedFreeSpacePolicy::Tolerant => superblock::read(&probe).map_err(Error::from),
+            PersistedFreeSpacePolicy::Strict => {
+                probe.finish(superblock::read(&SourceAcquisition::new(&probe)))
+            }
+            PersistedFreeSpacePolicy::Tolerant => {
+                superblock::read(&SourceAcquisition::new(&probe)).map_err(Error::from)
+            }
         }?;
         file_lock::check_status_flags(
             &located.superblock,

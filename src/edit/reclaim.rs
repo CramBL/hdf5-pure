@@ -45,7 +45,7 @@ use crate::object_graph::{ObjectId, ObjectTraversal, TraversalBudget};
 use crate::object_header::HeaderMessage;
 use crate::object_header::ObjectHeader;
 use crate::source::PhysicalSource;
-use crate::source::{Source, SourceMetadata};
+use crate::source::{Source, SourceAcquisition, SourceMetadata};
 
 use super::GlobalHeapLiveness;
 #[cfg(doc)]
@@ -269,7 +269,7 @@ impl WriteEngine {
     /// Returns the errors of [`global_heap::walk_collection`].
     pub(super) fn collection_span(&self, address: u64) -> Result<FileRange, FormatError> {
         global_heap::walk_collection(
-            self.image(),
+            &SourceAcquisition::new(self.image()),
             self.widths().lengths,
             PhysicalAddress::new(address),
             |_| {},

@@ -93,6 +93,7 @@ use crate::layout_info::{Chunk, ChunkIndex, Filter, FilterId, Layout};
 use crate::libver::LibVer;
 use crate::link_info::LinkInfoMessage;
 use crate::message_type::MessageType;
+use crate::metadata_acquisition::ByteAcquisition;
 use crate::object_graph::ObjectId;
 use crate::object_header::HeaderMessage;
 use crate::object_header::MessageFilter;
@@ -113,13 +114,13 @@ use crate::source::MetadataCacheStats;
 use crate::source::MetadataCachingSource;
 use crate::source::ReadSeekSource;
 use crate::source::Source;
+use crate::source::SourceAcquisition;
 use crate::source::SourceMetadata;
 use crate::source::ValidatedSource;
 use crate::source::{PhysicalSource, StoredRead};
 use crate::superblock;
 use crate::superblock::LocatedSuperblock;
 use crate::superblock::Superblock;
-use crate::superblock::SuperblockSource;
 use crate::symbol_table::SymbolTableMessage;
 use crate::types::{self, AttrValue, DType};
 use crate::vl_data::{self, VlElement, VlenStringReadOptions};
@@ -267,7 +268,7 @@ pub(crate) enum SourceView<'a> {
 impl Source for SourceView<'_> {
     fn len(&self) -> u64 {
         match self {
-            SourceView::Mem(b) => b.len() as u64,
+            SourceView::Mem(b) => ByteAcquisition::len(*b),
             SourceView::Stream(s) => s.len(),
         }
     }
@@ -906,7 +907,7 @@ impl DatasetAccessProperties {
 pub fn is_hdf5<P: AsRef<std::path::Path>>(path: P) -> std::io::Result<bool> {
     let handle = std::fs::File::open(path)?;
     let source = ReadSeekSource::new(handle).map_err(std::io::Error::other)?;
-    superblock::find_signature(&source)
+    superblock::find_signature(&SourceAcquisition::new(&source))
         .map(|address| address.is_some())
         .map_err(std::io::Error::other)
 }
@@ -1159,7 +1160,8 @@ impl FileInner {
         } else {
             Box::new(source)
         };
-        let (superblock, widths, opened) = Self::parse_superblock(source.as_ref())?;
+        let (superblock, widths, opened) =
+            Self::parse_superblock(&SourceAcquisition::new(source.as_ref()))?;
         opened.require_complete(source.len())?;
         file_lock::check_status_flags(
             &superblock,
@@ -1729,7 +1731,7 @@ impl FileInner {
     /// inside the superblock, the superblock does not parse, or the relocated EOF is outside the
     /// [`u64`] range.
     fn parse_superblock(
-        file: &(impl SuperblockSource + ?Sized),
+        file: &(impl ByteAcquisition + ?Sized),
     ) -> Result<(Superblock, FormatWidths, OpenedImageContext), Error> {
         let LocatedSuperblock {
             address,

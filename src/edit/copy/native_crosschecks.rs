@@ -492,7 +492,7 @@ fn screen_native_legacy_reference(widths: FormatWidths, site: ReferenceSite) {
     object_copy::assert_legacy_reference(&path, site, 7);
     let bytes = std::fs::read(&path).unwrap();
     let source = BytesSource::new(bytes.as_slice());
-    let located = superblock::read(&source).unwrap();
+    let located = superblock::read(bytes.as_slice()).unwrap();
     assert_eq!(located.superblock.offset_size.get(), widths.offsets.get());
     assert_eq!(located.superblock.length_size.get(), widths.lengths.get());
     let addresses = AddressContext::from_effective_base(located.superblock.base_address);
@@ -816,7 +816,7 @@ fn narrow_reference_inspection_preserves_source_failures(
     create_source(&path, widths, Fixture::Native);
     let bytes = std::fs::read(&path).unwrap();
     let source = BytesSource::new(bytes.as_slice());
-    let located = superblock::read(&source).unwrap();
+    let located = superblock::read(bytes.as_slice()).unwrap();
     let addresses = AddressContext::from_effective_base(located.superblock.base_address);
     let audit = ReadAudit {
         source,

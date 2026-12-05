@@ -43,6 +43,7 @@ use crate::page_publication_failure::{
 use crate::reader::File;
 use crate::shared_message::DatatypeLocation;
 use crate::source::MetadataCacheConfig;
+use crate::source::SourceAcquisition;
 use crate::superblock;
 use crate::type_builders::{AttrValue, DatasetBuilder};
 use crate::writer::FileBuilder;
@@ -967,7 +968,9 @@ impl WriteEngine {
     ) -> Self {
         let mut engine = Self::open_imaged(path, Some(FileLocking::Enabled), |handle, _| {
             let inner = WriteEngine::read_mirror(handle)?;
-            let publication_offset = superblock::read(&inner)?.address.get();
+            let publication_offset = superblock::read(&SourceAcquisition::new(&inner))?
+                .address
+                .get();
             Ok(Box::new(PublicationFailureImage::with_barriers(
                 inner,
                 publication_offset,

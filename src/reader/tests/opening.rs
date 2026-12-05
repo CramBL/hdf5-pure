@@ -35,6 +35,8 @@ use crate::sohm::SharedMessageTableMessage;
 use crate::sohm::SohmIndexHeader;
 use crate::sohm::SohmTable;
 #[cfg(any(target_arch = "x86_64", target_arch = "aarch64"))]
+use crate::source::SourceAcquisition;
+#[cfg(any(target_arch = "x86_64", target_arch = "aarch64"))]
 use crate::source::ValidatedSource;
 
 use super::*;
@@ -170,7 +172,7 @@ fn a_complete_source_open_reads_the_extension_once(
                 DiskSource::new(&prior_path, Arc::clone(&prior_counts)),
             ));
             let (superblock, widths, opened) =
-                FileInner::parse_superblock(source.as_ref()).unwrap();
+                FileInner::parse_superblock(&SourceAcquisition::new(source.as_ref())).unwrap();
             opened.require_complete(source.len()).unwrap();
             file_lock::check_status_flags(
                 &superblock,
