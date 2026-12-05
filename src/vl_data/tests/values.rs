@@ -1,0 +1,66 @@
+use alloc::borrow::Cow;
+use alloc::vec;
+use alloc::vec::Vec;
+
+use super::super::*;
+use crate::DatatypeByteOrder;
+use crate::FixedPointType;
+use crate::VariableLengthType;
+use crate::datatype::{CharacterSet, Datatype, StringPadding};
+
+#[test]
+fn string_decoding_maps_null_and_empty_and_replaces_invalid_utf8() {
+    assert_eq!(decode_vl_string_bytes(None), Cow::Borrowed(""));
+    assert_eq!(decode_vl_string_bytes(Some(b"")), Cow::Borrowed(""));
+    assert_eq!(
+        decode_vl_string_bytes(Some("héllo".as_bytes())),
+        Cow::Borrowed("héllo")
+    );
+    assert_eq!(
+        decode_vl_string_bytes(Some(&[b'a', 0xff, b'b'])),
+        Cow::Owned::<str>("a\u{fffd}b".into())
+    );
+
+    assert_eq!(decode_vl_string_owned(None), "");
+    assert_eq!(decode_vl_string_owned(Some(Vec::new())), "");
+    assert_eq!(decode_vl_string_owned(Some(b"Alice".to_vec())), "Alice");
+    assert_eq!(
+        decode_vl_string_owned(Some(vec![b'a', 0xff, b'b'])),
+        "a\u{fffd}b"
+    );
+}
+
+#[test]
+fn byte_object_interpretation_preserves_null_empty_and_raw_bytes() {
+    assert_eq!(vl_byte_object(None), VlByteObject::Null);
+    assert_eq!(
+        vl_byte_object(Some(Vec::new())),
+        VlByteObject::Bytes(Vec::new())
+    );
+    assert_eq!(
+        vl_byte_object(Some(vec![b'a', 0, 0xff])),
+        VlByteObject::Bytes(vec![b'a', 0, 0xff])
+    );
+}
+
+#[test]
+fn vlen_string_datatype_classification_distinguishes_strings_and_sequences() {
+    let utf8_string = Datatype::VariableLength(VariableLengthType::string(
+        StringPadding::NullTerminate,
+        CharacterSet::Utf8,
+    ));
+    let ascii_char_sequence =
+        Datatype::VariableLength(VariableLengthType::sequence(Datatype::String {
+            size: 1,
+            padding: StringPadding::NullPad,
+            charset: CharacterSet::Ascii,
+        }));
+    let i32_sequence =
+        Datatype::VariableLength(VariableLengthType::sequence(Datatype::FixedPoint(
+            FixedPointType::new(4, DatatypeByteOrder::LittleEndian, true, 0, 32).unwrap(),
+        )));
+
+    assert!(is_vlen_string_datatype(&utf8_string));
+    assert!(is_vlen_string_datatype(&ascii_char_sequence));
+    assert!(!is_vlen_string_datatype(&i32_sequence));
+}

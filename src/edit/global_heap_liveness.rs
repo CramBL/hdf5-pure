@@ -12,7 +12,10 @@ use hdf5_pure_core::__private::FileRange;
 
 use hdf5_pure_format::__private::DataLayoutInspection;
 use hdf5_pure_format::__private::read;
-use hdf5_pure_format::__private::{AttributeContext, BorrowedBody, DecodePrefix, Parsed};
+use hdf5_pure_format::__private::{
+    self as format, AttributeContext, BorrowedBody, DecodePrefix, EmbeddedVlenSlots, Parsed,
+    VariableLengthDescriptor,
+};
 
 use crate::access_mode::AccessMode;
 use crate::address::StoredAddress;
@@ -27,6 +30,7 @@ use crate::error::FormatError;
 use crate::fill_value::FillPattern;
 use crate::fill_value::FillValueView;
 use crate::filter_pipeline::FilterPipeline;
+use crate::global_heap::GlobalHeapReference;
 use crate::message_type::MessageType;
 use crate::object_graph::ObjectId;
 use crate::object_header::HeaderMessage;
@@ -34,9 +38,6 @@ use crate::object_header::ObjectHeader;
 use crate::read_spec::RawReadSpec;
 use crate::read_spec::RawReadStorage;
 use crate::source::PhysicalSource;
-use crate::vl_data;
-use crate::vl_data::EmbeddedVlenSlots;
-use crate::vl_data::VlElement;
 use crate::width::OffsetWidth;
 
 use super::WriteEngine;
@@ -523,7 +524,7 @@ impl WriteEngine {
     /// Returns [`FormatError::ValueTooLargeForPlatform`] if `count` exceeds [`usize::MAX`],
     /// [`FormatError::OffsetOverflow`] if `count` elements exceed [`usize::MAX`] bytes,
     /// [`FormatError::UnexpectedEof`] if `raw` holds fewer than `count` elements, and the errors
-    /// of [`VlElement::heap_id`] for a malformed reference.
+    /// of [`GlobalHeapReference::resolve`] for a malformed reference.
     fn collect_element_collections(
         &self,
         raw: &[u8],
@@ -549,8 +550,13 @@ impl WriteEngine {
         })?;
         for element in elements.chunks_exact(stride) {
             for (descriptor, _) in vlen_slots.slots_in(element) {
-                if let Some(id) = VlElement::parse(&element[descriptor], self.widths().offsets)?
-                    .heap_id(self.widths().offsets, self.context.addresses())?
+                let parsed = VariableLengthDescriptor::decode_prefix(
+                    &element[descriptor],
+                    self.widths().offsets,
+                )?
+                .into_value();
+                if let Some(id) =
+                    GlobalHeapReference::resolve(parsed, self.context.addresses())?.id()
                 {
                     referenced.record(id);
                 }
@@ -579,7 +585,7 @@ impl HeapReferences {
     ///
     /// Returns [`FormatError::ZeroSizedDatatype`] if the size of `datatype` is 0, it holds a file
     /// address, and the analysis locates each one. Returns stored-size and slot-field errors from
-    /// [`datatype::stored_element_size`] and [`vl_data::embedded_vlen_slots_with_offset_width`],
+    /// [`datatype::stored_element_size`] and [`format::embedded_vlen_slots`],
     /// including platform-size errors.
     fn of(datatype: &Datatype, offsets: OffsetWidth) -> Result<Self, FormatError> {
         if !crate::datatype::datatype_holds_file_address(datatype) {
@@ -589,15 +595,13 @@ impl HeapReferences {
             return Ok(Self::Unsupported);
         }
         let element_size = datatype::stored_element_size(datatype, offsets)?;
-        Ok(
-            match vl_data::embedded_vlen_slots_with_offset_width(datatype, offsets)? {
-                Some(vlen_slots) => Self::Located(ReferenceSlots {
-                    element_size,
-                    vlen_slots,
-                }),
-                None => Self::Unsupported,
-            },
-        )
+        Ok(match format::embedded_vlen_slots(datatype, offsets)? {
+            Some(vlen_slots) => Self::Located(ReferenceSlots {
+                element_size,
+                vlen_slots,
+            }),
+            None => Self::Unsupported,
+        })
     }
 }
 
