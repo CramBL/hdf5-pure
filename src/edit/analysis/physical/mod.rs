@@ -20,7 +20,6 @@ use crate::file_space_info::FileSpaceInfo;
 use crate::free_space_manager;
 use crate::message_type::MessageType;
 use crate::object_header::MessageFilter;
-use crate::object_header::ObjectHeader;
 use crate::source::OriginalSource;
 use crate::source::SourceReader;
 use crate::superblock;
@@ -180,7 +179,7 @@ impl PhysicalStorage {
             }
         };
         let mut chunks = Vec::new();
-        let parsed = ObjectHeader::parse_from_source_with_chunk_observer(
+        let parsed = crate::object_header::parse_from_source_with_chunk_observer(
             &SourceReader::new(&engine.image()),
             AccessMode::ReadWrite,
             extension,

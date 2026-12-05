@@ -88,7 +88,7 @@ impl hdf5_pure_filter::__private::FilterSteps for FilterStepsRef<'_> {
 mod tests {
     use alloc::vec;
 
-    use hdf5_pure_format::__private::{AccessMode, ObjectHeader, OwnedBody};
+    use hdf5_pure_format::__private::{AccessMode, OwnedBody};
     use test_util::filter_pipeline::{Pipeline, Version};
     use test_util::object_header::{Message, MessageType as RecordType, v1, v2};
 
@@ -121,7 +121,7 @@ mod tests {
                 .message(Message::new(RecordType::FILTER_PIPELINE, &record_source))
                 .build(),
         };
-        let header = ObjectHeader::parse(
+        let header = crate::object_header::parse(
             &header_bytes,
             AccessMode::ReadOnly,
             0,

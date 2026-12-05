@@ -27,7 +27,6 @@ use crate::edit::object_header;
 use crate::extensible_array;
 use crate::free_sections::PersistedManagerSet;
 use crate::message_type::MessageType;
-use crate::object_header::ObjectHeader;
 use crate::source;
 use crate::source::BytesSource;
 
@@ -169,7 +168,7 @@ impl DatasetGeometry {
             test_util::bytes::signature_offsets(bytes, test_util::object_header::v2::SIGNATURE)
                 .into_iter()
                 .find(|&at| {
-                    ObjectHeader::parse(bytes, AccessMode::ReadOnly, at, widths)
+                    crate::object_header::parse(bytes, AccessMode::ReadOnly, at, widths)
                         .unwrap()
                         .messages
                         .iter()
@@ -398,7 +397,7 @@ impl Ownership {
         let addresses = AddressMap::from_effective_base(superblock.base_address);
         let source = BytesSource::new(bytes);
         let extension = addresses.to_physical(extension).unwrap().get();
-        let object = ObjectHeader::parse(
+        let object = crate::object_header::parse(
             bytes,
             AccessMode::ReadOnly,
             usize::try_from(extension).unwrap(),

@@ -5,9 +5,7 @@ use hdf5_pure::{
     AttrValue, ChunkIndex, EditBacking, File, FileAccessProperties, FileBuilder, FileSpaceSettings,
     FileSpaceStrategy, Layout, LengthWidth, MemoryStrategy, OffsetWidth, SyncPolicy,
 };
-use hdf5_pure_format::__private::{
-    AccessMode, FormatWidths, ObjectHeader, ParsedObjectHeaderPrefix,
-};
+use hdf5_pure_format::__private::{AccessMode, FormatWidths, ParsedObjectHeaderPrefix};
 use rstest::rstest;
 use test_util::allocation::{self, Measured};
 use test_util::object_header::v2;
@@ -189,11 +187,16 @@ fn dataset_header(bytes: &[u8], widths: FormatWidths) -> &[u8] {
     let at = test_util::bytes::signature_offsets(bytes, v2::SIGNATURE)
         .into_iter()
         .find(|&at| {
-            ObjectHeader::parse(bytes, AccessMode::ReadOnly, at, widths)
-                .unwrap()
-                .messages
-                .iter()
-                .any(|message| message.msg_type == hdf5_pure::MessageType::DATA_LAYOUT)
+            hdf5_pure_format::__private::object_header::parse(
+                bytes,
+                AccessMode::ReadOnly,
+                at,
+                widths,
+            )
+            .unwrap()
+            .messages
+            .iter()
+            .any(|message| message.msg_type == hdf5_pure::MessageType::DATA_LAYOUT)
         })
         .unwrap();
     let prefix = ParsedObjectHeaderPrefix::parse_prefix(&bytes[at..]).unwrap();

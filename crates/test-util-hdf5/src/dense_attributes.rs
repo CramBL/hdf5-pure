@@ -63,7 +63,6 @@ use hdf5_pure_format::__private::FractalHeapIdKind;
 use hdf5_pure_format::__private::FractalHeapIdLayout;
 use hdf5_pure_format::__private::LinkMessage;
 use hdf5_pure_format::__private::LinkTarget;
-use hdf5_pure_format::__private::ObjectHeader;
 use hdf5_pure_format::__private::ObjectHeaderVersion;
 use hdf5_pure_format::__private::read;
 use test_util::bytes;
@@ -140,7 +139,7 @@ pub fn assert_storage(file: &File, image: &[u8], fixture: Fixture, byte_order: D
         offsets: superblock.offset_size,
         lengths: superblock.length_size,
     };
-    let root = ObjectHeader::parse(
+    let root = hdf5_pure_format::__private::object_header::parse(
         image,
         AccessMode::ReadOnly,
         usize::try_from(superblock.root_group_address.get()).unwrap(),
@@ -168,7 +167,7 @@ pub fn assert_storage(file: &File, image: &[u8], fixture: Fixture, byte_order: D
     else {
         panic!("expected a hard link")
     };
-    let dataset = ObjectHeader::parse(
+    let dataset = hdf5_pure_format::__private::object_header::parse(
         image,
         AccessMode::ReadOnly,
         usize::try_from(object_header_address.get()).unwrap(),

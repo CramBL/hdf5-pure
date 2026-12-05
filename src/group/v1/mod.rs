@@ -519,7 +519,6 @@ mod tests {
     use crate::address::ImageFormat;
     use crate::convert::Narrow;
     use crate::message_type::MessageType;
-    use crate::object_header::ObjectHeader;
     use crate::placed_source::PlacedSource;
     use crate::source::SourceReader;
 
@@ -1418,7 +1417,7 @@ mod tests {
         file_data: &[u8],
         sb: &crate::superblock::Superblock,
     ) -> SymbolTableMessage {
-        let root_header = ObjectHeader::parse(
+        let root_header = crate::object_header::parse(
             file_data,
             AccessMode::ReadOnly,
             AddressMap::from_effective_base(sb.base_address)
@@ -1466,7 +1465,7 @@ mod tests {
             .find(|e| e.name == "data")
             .expect("should have 'data'");
 
-        let hdr = ObjectHeader::parse(
+        let hdr = crate::object_header::parse(
             file_data,
             AccessMode::ReadOnly,
             data_entry.object_header_address.get() as usize,

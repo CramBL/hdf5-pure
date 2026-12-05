@@ -14,6 +14,10 @@ use hdf5_pure_format::__private::ObjectHeaderChunk;
 use hdf5_pure_format::__private::ObjectReferenceCount;
 use hdf5_pure_format::__private::ObjectReferenceCountField;
 use hdf5_pure_format::__private::ObjectReferenceCountObserver;
+pub(crate) use hdf5_pure_format::__private::object_header::{
+    parse, parse_filtered, parse_from_source, parse_from_source_filtered,
+    parse_from_source_with_chunk_observer, parse_with_base,
+};
 
 use crate::access_mode::AccessMode;
 use crate::address::ImageFormat;
@@ -37,7 +41,7 @@ impl CountObservation {
     ///
     /// # Errors
     ///
-    /// Returns errors from [`ObjectHeader::parse_from_source_with_chunk_observer`],
+    /// Returns errors from [`crate::object_header::parse_from_source_with_chunk_observer`],
     /// [`ObjectReferenceCountObserver::observe`], or [`ObjectReferenceCountObserver::finish`].
     pub(crate) fn read(
         reader: &(impl ReadAt<PhysicalAddress> + ?Sized),
@@ -48,7 +52,7 @@ impl CountObservation {
         let observer = ObjectReferenceCountObserver::new(address);
         let mut observation_error = None;
         let mut allocations = Vec::new();
-        let header = ObjectHeader::parse_from_source_with_chunk_observer(
+        let header = parse_from_source_with_chunk_observer(
             reader,
             access_mode,
             address,
@@ -131,8 +135,8 @@ impl HeaderCountAllocation {
 ///
 /// # Errors
 ///
-/// Returns the errors of [`ObjectHeader::parse_from_source_with_chunk_observer`] when `observer`
-/// is `Some`, and of [`ObjectHeader::parse_from_source_filtered`] when `observer` is `None`.
+/// Returns the errors of [`crate::object_header::parse_from_source_with_chunk_observer`] when `observer`
+/// is `Some`, and of [`crate::object_header::parse_from_source_filtered`] when `observer` is `None`.
 pub(crate) fn read_observed(
     reader: &(impl ReadAt<PhysicalAddress> + ?Sized),
     access_mode: AccessMode,
@@ -144,7 +148,7 @@ pub(crate) fn read_observed(
     let widths = format.widths();
     let base = format.address_map().effective_base();
     match observer {
-        Some(observer) => ObjectHeader::parse_from_source_with_chunk_observer(
+        Some(observer) => parse_from_source_with_chunk_observer(
             reader,
             access_mode,
             address,
@@ -153,14 +157,9 @@ pub(crate) fn read_observed(
             filter,
             observer,
         ),
-        None => ObjectHeader::parse_from_source_filtered(
-            reader,
-            access_mode,
-            address.get(),
-            widths,
-            base,
-            filter,
-        ),
+        None => {
+            parse_from_source_filtered(reader, access_mode, address.get(), widths, base, filter)
+        }
     }
 }
 
@@ -428,9 +427,7 @@ mod tests {
     #[case::version_2(Version::Two)]
     fn a_header_read_through_a_source_matches_the_buffered_parse(#[case] version: Version) {
         let data = header_with_continuation(version);
-        let buffered =
-            ObjectHeader::parse(&data, AccessMode::ReadOnly, 0, crate::file_writer::WIDTHS)
-                .unwrap();
+        let buffered = parse(&data, AccessMode::ReadOnly, 0, crate::file_writer::WIDTHS).unwrap();
         let memory = parse_through(&BytesSource::new(&data)).unwrap();
         let seek = parse_through(&ReadSeekSource::new(std::io::Cursor::new(data.clone())).unwrap())
             .unwrap();
@@ -584,7 +581,7 @@ mod tests {
             );
             match self {
                 Self::Buffered => match observer {
-                    Some(observer) => ObjectHeader::parse_from_source_with_chunk_observer(
+                    Some(observer) => parse_from_source_with_chunk_observer(
                         data,
                         mode,
                         PhysicalAddress::new(0),
@@ -593,7 +590,7 @@ mod tests {
                         filter,
                         observer,
                     ),
-                    None => ObjectHeader::parse_filtered(
+                    None => parse_filtered(
                         data,
                         mode,
                         0,
@@ -625,7 +622,7 @@ mod tests {
     #[cfg(feature = "std")]
     #[derive(Clone, Copy, Debug)]
     enum Backend {
-        /// [`ObjectHeader::parse`] over the whole file in a slice.
+        /// [`crate::object_header::parse`] over the whole file in a slice.
         Buffered,
         /// [`parse_through`] a [`BytesSource`].
         Memory,
@@ -638,7 +635,7 @@ mod tests {
         fn parse(self, data: Vec<u8>) -> Result<ObjectHeader, FormatError> {
             match self {
                 Backend::Buffered => {
-                    ObjectHeader::parse(&data, AccessMode::ReadOnly, 0, crate::file_writer::WIDTHS)
+                    parse(&data, AccessMode::ReadOnly, 0, crate::file_writer::WIDTHS)
                 }
                 Backend::Memory => parse_through(&BytesSource::new(&data)),
                 Backend::Seek => {
@@ -754,7 +751,7 @@ mod tests {
 
     #[cfg(feature = "std")]
     fn parse_through(source: &impl Source) -> Result<ObjectHeader, FormatError> {
-        ObjectHeader::parse_from_source(
+        parse_from_source(
             &SourceReader::new(source),
             AccessMode::ReadOnly,
             0,

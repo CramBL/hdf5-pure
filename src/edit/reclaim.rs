@@ -193,7 +193,7 @@ impl WriteEngine {
             && !extension.is_undefined(self.widths().offsets)
         {
             let extension = self.context.address_map().to_physical(extension)?;
-            let header = ObjectHeader::parse_from_source(
+            let header = crate::object_header::parse_from_source(
                 &SourceReader::new(&self.image()),
                 AccessMode::ReadWrite,
                 extension.get(),
@@ -1097,7 +1097,7 @@ impl WriteEngine {
         );
         while let Some((id, depth)) = traversal.next() {
             let addr = id.header_address().get();
-            let header = ObjectHeader::parse_from_source(
+            let header = crate::object_header::parse_from_source(
                 &SourceReader::new(&self.image()),
                 AccessMode::ReadWrite,
                 addr,

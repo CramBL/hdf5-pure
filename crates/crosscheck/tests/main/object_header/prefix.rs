@@ -3,7 +3,7 @@
 use hdf5_pure_core::__private::BaseAddressExt;
 use hdf5_pure_core::{BaseAddress, PhysicalAddress};
 use hdf5_pure_format::__private::{
-    AccessMode, FormatWidths, MessageFilter, ObjectHeader, ParsedObjectHeaderPrefix,
+    AccessMode, FormatWidths, MessageFilter, ParsedObjectHeaderPrefix,
 };
 use rstest::rstest;
 use test_util::object_header::v1;
@@ -27,7 +27,7 @@ fn a_native_version_1_prefix_ends_where_its_first_record_starts() {
     let root = &v1::chunks(&bytes, at, Widths::EIGHT)[0];
 
     let mut observed = Vec::new();
-    ObjectHeader::parse_from_source_with_chunk_observer(
+    hdf5_pure_format::__private::object_header::parse_from_source_with_chunk_observer(
         bytes.as_slice(),
         AccessMode::ReadOnly,
         PhysicalAddress::new(address),
@@ -90,7 +90,7 @@ fn a_native_version_2_prefix_ends_where_its_first_record_starts(
 
     assert_eq!(at + parsed.consumed(), first_record);
     let mut observed = Vec::new();
-    ObjectHeader::parse_from_source_with_chunk_observer(
+    hdf5_pure_format::__private::object_header::parse_from_source_with_chunk_observer(
         bytes.as_slice(),
         AccessMode::ReadOnly,
         PhysicalAddress::new(address),

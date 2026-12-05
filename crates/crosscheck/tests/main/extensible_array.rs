@@ -28,7 +28,6 @@ use hdf5_pure_format::__private::ExtensibleArrayInitialization;
 use hdf5_pure_format::__private::ExtensibleArrayStats;
 use hdf5_pure_format::__private::FormatWidths;
 use hdf5_pure_format::__private::LengthWidth;
-use hdf5_pure_format::__private::ObjectHeader;
 use hdf5_pure_format::__private::OffsetWidth;
 use libhdf5::Extent;
 use libhdf5::datatype::ByteOrder as CByteOrder;
@@ -806,8 +805,13 @@ fn patch_layout(image: &mut [u8], patch: impl FnOnce(&mut [u8], usize)) {
         .filter(|&at| at < tail)
         .max()
         .unwrap();
-    let parsed =
-        ObjectHeader::parse(image, AccessMode::ReadOnly, header, FormatWidths::EIGHT).unwrap();
+    let parsed = hdf5_pure_format::__private::object_header::parse(
+        image,
+        AccessMode::ReadOnly,
+        header,
+        FormatWidths::EIGHT,
+    )
+    .unwrap();
     let mut layout = parsed
         .messages
         .into_iter()

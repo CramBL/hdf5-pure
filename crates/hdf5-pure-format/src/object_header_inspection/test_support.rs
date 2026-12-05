@@ -8,7 +8,7 @@ use crate::access_mode::AccessMode;
 use crate::address::BaseAddress;
 use crate::address::BaseAddressExt;
 use crate::error::FormatError;
-use crate::object_header::{MessageFilter, ObjectHeader, ObjectReferenceCount};
+use crate::object_header::{MessageFilter, ObjectReferenceCount};
 use crate::width::FormatWidths;
 
 pub(crate) fn observe(
@@ -25,7 +25,7 @@ pub(crate) fn observe(
     let bytes = image.build();
     let observer = ObjectReferenceCountObserver::new(PhysicalAddress::new(bias + 512));
     let mut error = None;
-    let header = ObjectHeader::parse_from_source_with_chunk_observer(
+    let header = crate::object_header_inspection::parse_from_source_with_chunk_observer(
         bytes.as_slice(),
         AccessMode::ReadWrite,
         PhysicalAddress::new(512),

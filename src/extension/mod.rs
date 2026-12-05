@@ -12,7 +12,6 @@ use crate::error::FormatError;
 use crate::file_space_info::FileSpaceInfo;
 use crate::message_type::MessageType;
 use crate::object_header::MessageFilter;
-use crate::object_header::ObjectHeader;
 use crate::sohm;
 use crate::sohm::SharedMessageTableMessage;
 use crate::sohm::SohmTable;
@@ -204,7 +203,7 @@ pub(crate) struct SharedTableSummary {
 impl SharedTableSummary {
     /// Reads the shared-table outcome using the parser matching `physical`.
     ///
-    /// Uses [`ObjectHeader::parse_filtered`] for resident bytes and
+    /// Uses [`crate::object_header::parse_filtered`] for resident bytes and
     /// [`read`](Self::read) otherwise, preserving their respective continuation-depth limits.
     ///
     /// # Errors
@@ -226,7 +225,7 @@ impl SharedTableSummary {
             summary.observe(widths, kind, body);
             false
         };
-        ObjectHeader::parse_filtered(
+        crate::object_header::parse_filtered(
             resident.bytes(),
             mode,
             address.get().to_usize()?,
@@ -286,8 +285,8 @@ enum FileSpaceRead {
 ///
 /// # Errors
 ///
-/// Returns errors from [`ObjectHeader::parse_from_source_with_chunk_observer`] or
-/// [`ObjectHeader::parse_from_source_filtered`].
+/// Returns errors from [`crate::object_header::parse_from_source_with_chunk_observer`] or
+/// [`crate::object_header::parse_from_source_filtered`].
 fn read_header(
     view: &PhysicalView<impl ReadAt<PhysicalAddress>>,
     mode: AccessMode,

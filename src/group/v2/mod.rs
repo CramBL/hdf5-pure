@@ -434,7 +434,7 @@ pub(crate) fn find_child_target_from_bytes(
     let mut saw_link = false;
     let header = {
         let mut wanted = wanted_link_only(name, &mut saw_link);
-        ObjectHeader::parse_filtered(
+        crate::object_header::parse_filtered(
             file_data,
             access_mode,
             group_address.to_usize()?,
@@ -486,7 +486,7 @@ pub(crate) fn find_child_target(
     let mut saw_link = false;
     let header = {
         let mut wanted = wanted_link_only(name, &mut saw_link);
-        ObjectHeader::parse_from_source_filtered(
+        crate::object_header::parse_from_source_filtered(
             &source,
             access_mode,
             group_address,

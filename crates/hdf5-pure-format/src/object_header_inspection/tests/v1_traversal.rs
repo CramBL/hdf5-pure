@@ -132,7 +132,7 @@ fn a_version_1_source_never_fetches_or_observes_visit_257(#[case] exponential: b
     let source = CountedSource::new(&data);
     let mut observed = Vec::new();
     let mut drop_all = |_: MessageType, _: BorrowedBody<'_>| false;
-    let error = ObjectHeader::parse_from_source_with_chunk_observer(
+    let error = crate::object_header_inspection::parse_from_source_with_chunk_observer(
         &source,
         AccessMode::ReadOnly,
         PhysicalAddress::new(0),
@@ -176,7 +176,7 @@ fn successful_observed_version_1_parses_charge_each_follow_and_reset_per_parse(
     let mut visits = 0;
     let mut drop_all = |_: MessageType, _: BorrowedBody<'_>| false;
     let parse = |visits: &mut usize| {
-        ObjectHeader::parse_from_source_with_chunk_observer(
+        crate::object_header_inspection::parse_from_source_with_chunk_observer(
             &source,
             AccessMode::ReadOnly,
             PhysicalAddress::new(0),
@@ -266,8 +266,10 @@ fn version_1_rejects_width_specific_undefined_continuations(
     )
     .unwrap();
     let error = match driver {
-        Driver::Buffered => ObjectHeader::parse(&data, AccessMode::ReadOnly, 0, sizes),
-        Driver::Source => ObjectHeader::parse_from_source_filtered(
+        Driver::Buffered => {
+            crate::object_header_inspection::parse(&data, AccessMode::ReadOnly, 0, sizes)
+        }
+        Driver::Source => crate::object_header_inspection::parse_from_source_filtered(
             data.as_slice(),
             AccessMode::ReadOnly,
             0,
@@ -311,14 +313,14 @@ fn version_1_checks_target_geometry_before_reading(
         .message(Message::continuation(address, length, Widths::EIGHT))
         .build();
     let error = match driver {
-        Driver::Buffered => ObjectHeader::parse_with_base(
+        Driver::Buffered => crate::object_header_inspection::parse_with_base(
             &data,
             AccessMode::ReadOnly,
             0,
             FormatWidths::EIGHT,
             BaseAddress::new(base),
         ),
-        Driver::Source => ObjectHeader::parse_from_source(
+        Driver::Source => crate::object_header_inspection::parse_from_source(
             data.as_slice(),
             AccessMode::ReadOnly,
             0,
@@ -428,7 +430,7 @@ fn filtered_version_1_nested_records_preserve_access_mode(
         false
     };
     let result = match driver {
-        Driver::Buffered => ObjectHeader::parse_filtered(
+        Driver::Buffered => crate::object_header_inspection::parse_filtered(
             image.as_bytes(),
             mode,
             0,
@@ -436,7 +438,7 @@ fn filtered_version_1_nested_records_preserve_access_mode(
             BaseAddress::ZERO,
             MessageFilter::Only(&mut filter),
         ),
-        Driver::Source => ObjectHeader::parse_from_source_filtered(
+        Driver::Source => crate::object_header_inspection::parse_from_source_filtered(
             image.as_bytes(),
             mode,
             0,
@@ -527,7 +529,7 @@ impl Driver {
         .unwrap();
         let base_address = BaseAddress::new(base.to_u64());
         match self {
-            Self::Buffered => ObjectHeader::parse_filtered(
+            Self::Buffered => crate::object_header_inspection::parse_filtered(
                 data,
                 AccessMode::ReadOnly,
                 base,
@@ -535,7 +537,7 @@ impl Driver {
                 base_address,
                 filter,
             ),
-            Self::Source => ObjectHeader::parse_from_source_filtered(
+            Self::Source => crate::object_header_inspection::parse_from_source_filtered(
                 data,
                 AccessMode::ReadOnly,
                 base.to_u64(),

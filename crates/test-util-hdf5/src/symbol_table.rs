@@ -12,7 +12,7 @@ use hdf5_pure_core::__private::{BaseAddressExt, FileRange, FileRegion};
 use hdf5_pure_core::PhysicalAddress;
 use hdf5_pure_format::__private::{
     AccessMode, BTreeV1Node, DecodePrefix, FormatWidths, LocalHeapDataSegment, LocalHeapLocator,
-    ObjectHeader, SymbolTableMessage, SymbolTableNode, SymbolTableNodeLocator,
+    SymbolTableMessage, SymbolTableNode, SymbolTableNodeLocator,
 };
 
 /// A complete file image and format parameters for symbol-table group fixtures.
@@ -124,7 +124,7 @@ impl<'a> Fixture<'a> {
 
     fn table(&self, address: StoredAddress) -> SymbolTableMessage {
         let address = self.address(address);
-        let header = ObjectHeader::parse_with_base(
+        let header = hdf5_pure_format::__private::object_header::parse_with_base(
             self.region.bytes(),
             AccessMode::ReadOnly,
             usize::try_from(address.physical.get()).unwrap(),

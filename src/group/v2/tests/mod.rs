@@ -45,7 +45,7 @@ fn group_reading_rejects_reserved_link_info_flags() {
             &body,
         ))
         .build();
-    let header = ObjectHeader::parse(&bytes, AccessMode::ReadOnly, 0, widths).unwrap();
+    let header = crate::object_header::parse(&bytes, AccessMode::ReadOnly, 0, widths).unwrap();
     assert_eq!(
         find_link_info(&header, widths.offsets).unwrap_err(),
         FormatError::InvalidLinkInfoFlags(0x80),
@@ -267,7 +267,7 @@ fn path_navigation_uses_the_opened_image_context(#[case] source_backed: bool) {
     }
     .unwrap();
 
-    let header = ObjectHeader::parse_with_base(
+    let header = crate::object_header::parse_with_base(
         &bytes,
         AccessMode::ReadOnly,
         object_at.to_usize().unwrap(),
@@ -596,7 +596,7 @@ fn integration_v2_groups_temperature() {
         &ObjectPath::parse("sensors/temperature"),
     )
     .unwrap();
-    let hdr = ObjectHeader::parse(
+    let hdr = crate::object_header::parse(
         file_data,
         AccessMode::ReadOnly,
         addr as usize,
@@ -633,7 +633,7 @@ fn integration_v2_groups_humidity() {
         &ObjectPath::parse("sensors/humidity"),
     )
     .unwrap();
-    let hdr = ObjectHeader::parse(
+    let hdr = crate::object_header::parse(
         file_data,
         AccessMode::ReadOnly,
         addr as usize,
@@ -670,7 +670,7 @@ fn integration_v2_many_links() {
         &ObjectPath::parse("dataset_015"),
     )
     .unwrap();
-    let hdr = ObjectHeader::parse(
+    let hdr = crate::object_header::parse(
         file_data,
         AccessMode::ReadOnly,
         addr as usize,
@@ -707,7 +707,7 @@ fn integration_resolve_path_any_v1() {
         &ObjectPath::parse("group1/values"),
     )
     .unwrap();
-    let hdr = ObjectHeader::parse(
+    let hdr = crate::object_header::parse(
         file_data,
         AccessMode::ReadOnly,
         addr as usize,
@@ -744,7 +744,7 @@ fn integration_resolve_path_any_v2() {
         &ObjectPath::parse("sensors/temperature"),
     )
     .unwrap();
-    let hdr = ObjectHeader::parse(
+    let hdr = crate::object_header::parse(
         file_data,
         AccessMode::ReadOnly,
         addr as usize,

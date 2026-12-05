@@ -25,7 +25,6 @@ use crate::message_type::MessageType;
 use crate::object_header::BorrowedBody;
 use crate::object_header::MessageFilter;
 use crate::object_header::MessageRecordLayout;
-use crate::object_header::ObjectHeader;
 use crate::width::FormatWidths;
 
 #[rstest]
@@ -43,7 +42,7 @@ fn chunk_observation_preserves_reads_records_and_complete_geometry(
     let base = BaseAddress::new(bias + BASE);
     let widths = FormatWidths::from_sizes(width, width).unwrap();
     let keep = |kind, _: BorrowedBody<'_>| kind == MessageType::DATATYPE;
-    let ordinary = ObjectHeader::parse_from_source_filtered(
+    let ordinary = crate::object_header_inspection::parse_from_source_filtered(
         &source,
         AccessMode::ReadWrite,
         address.get(),
@@ -69,7 +68,7 @@ fn chunk_observation_preserves_reads_records_and_complete_geometry(
         allocated_bytes + probe_bytes
     );
     let mut seen = Vec::new();
-    let observed = ObjectHeader::parse_from_source_with_chunk_observer(
+    let observed = crate::object_header_inspection::parse_from_source_with_chunk_observer(
         &source,
         AccessMode::ReadWrite,
         address,
@@ -161,7 +160,7 @@ fn chunk_observation_preserves_rejection_after_an_earlier_chunk(#[case] mode: Ac
     image.place(FIRST as usize, &child);
     let bytes = image.build();
     let mut observed = Vec::new();
-    let err = ObjectHeader::parse_from_source_with_chunk_observer(
+    let err = crate::object_header_inspection::parse_from_source_with_chunk_observer(
         bytes.as_slice(),
         mode,
         PhysicalAddress::new(0),
@@ -190,7 +189,7 @@ fn a_source_failure_preserves_only_preceding_chunk_observations(#[case] version:
     let expected_end = fixture.bytes.len().to_u64();
     fixture.bytes.pop();
     let mut observed = Vec::new();
-    let error = ObjectHeader::parse_from_source_with_chunk_observer(
+    let error = crate::object_header_inspection::parse_from_source_with_chunk_observer(
         fixture.bytes.as_slice(),
         AccessMode::ReadOnly,
         PhysicalAddress::new(ROOT),
@@ -226,7 +225,7 @@ fn chunk_observation_preserves_checksum_feature_policy() {
     image.place(FIRST as usize, &child);
     let bytes = image.build();
     let mut count = 0;
-    let result = ObjectHeader::parse_from_source_with_chunk_observer(
+    let result = crate::object_header_inspection::parse_from_source_with_chunk_observer(
         bytes.as_slice(),
         AccessMode::ReadOnly,
         PhysicalAddress::new(0),

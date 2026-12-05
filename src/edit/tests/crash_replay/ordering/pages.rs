@@ -31,7 +31,6 @@ use crate::edit::AppendBuilder;
 use crate::edit::AppendTarget;
 use crate::extensible_array;
 use crate::message_type::MessageType;
-use crate::object_header::ObjectHeader;
 use crate::object_path::ObjectPathBuf;
 use crate::source;
 use crate::source::BytesSource;
@@ -641,12 +640,17 @@ fn compact_geometry(path: &Path) {
     let (header, mut layout) = test_util::bytes::signature_offsets(&bytes, v2::SIGNATURE)
         .into_iter()
         .find_map(|at| {
-            ObjectHeader::parse(&bytes, AccessMode::ReadOnly, at, crate::file_writer::WIDTHS)
-                .unwrap()
-                .messages
-                .into_iter()
-                .find(|message| message.msg_type == MessageType::DATA_LAYOUT)
-                .map(|message| (at, message.data))
+            crate::object_header::parse(
+                &bytes,
+                AccessMode::ReadOnly,
+                at,
+                crate::file_writer::WIDTHS,
+            )
+            .unwrap()
+            .messages
+            .into_iter()
+            .find(|message| message.msg_type == MessageType::DATA_LAYOUT)
+            .map(|message| (at, message.data))
         })
         .unwrap();
     let (_, fields) = DataLayout::decode_prefix(&layout, FormatWidths::from_sizes(8, 8).unwrap())

@@ -14,7 +14,6 @@ use crate::File;
 use crate::SyncPolicy;
 use crate::access_mode::AccessMode;
 use crate::message_type::MessageType;
-use crate::object_header::ObjectHeader;
 
 use super::super::Observation;
 use super::super::lifecycle;
@@ -54,7 +53,7 @@ fn native_indexes_preserve_lifecycle_failure_ownership(
         let image = fs::read(&path).unwrap();
         let reader = File::from_bytes(image.clone()).unwrap();
         let header = reader.dataset("d").unwrap().header_address().unwrap();
-        let object = ObjectHeader::parse(
+        let object = crate::object_header::parse(
             &image,
             AccessMode::ReadOnly,
             usize::try_from(header).unwrap(),

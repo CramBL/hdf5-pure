@@ -41,7 +41,6 @@ use crate::edit::context::FileContext;
 use crate::extensible_array;
 use crate::free_sections::PersistedFreeSections;
 use crate::message_type::MessageType;
-use crate::object_header::ObjectHeader;
 use crate::source;
 use crate::source::BytesSource;
 use crate::source::PhysicalView;
@@ -664,24 +663,29 @@ pub(super) fn compact_geometry(path: &Path) {
     let (header, mut layout) = test_util::bytes::signature_offsets(&bytes, v2::SIGNATURE)
         .into_iter()
         .find_map(|at| {
-            ObjectHeader::parse(&bytes, AccessMode::ReadOnly, at, crate::file_writer::WIDTHS)
-                .unwrap()
-                .messages
-                .into_iter()
-                .find(|message| {
-                    message.msg_type == MessageType::DATA_LAYOUT
-                        && matches!(
-                            DataLayout::decode_prefix(
-                                &message.data,
-                                FormatWidths::from_sizes(8, 8).unwrap(),
-                            )
-                            .unwrap()
-                            .into_value()
-                            .into_layout(),
-                            DataLayout::Chunked { .. }
+            crate::object_header::parse(
+                &bytes,
+                AccessMode::ReadOnly,
+                at,
+                crate::file_writer::WIDTHS,
+            )
+            .unwrap()
+            .messages
+            .into_iter()
+            .find(|message| {
+                message.msg_type == MessageType::DATA_LAYOUT
+                    && matches!(
+                        DataLayout::decode_prefix(
+                            &message.data,
+                            FormatWidths::from_sizes(8, 8).unwrap(),
                         )
-                })
-                .map(|message| (at, message.data))
+                        .unwrap()
+                        .into_value()
+                        .into_layout(),
+                        DataLayout::Chunked { .. }
+                    )
+            })
+            .map(|message| (at, message.data))
         })
         .unwrap();
     let (_, fields) = DataLayout::decode_prefix(&layout, FormatWidths::from_sizes(8, 8).unwrap())

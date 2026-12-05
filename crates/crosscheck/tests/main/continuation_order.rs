@@ -9,7 +9,6 @@ use hdf5_pure_format::__private::AccessMode;
 use hdf5_pure_format::__private::FormatWidths;
 use hdf5_pure_format::__private::MessageFilter;
 use hdf5_pure_format::__private::MessageRecordLayout;
-use hdf5_pure_format::__private::ObjectHeader;
 use hdf5_pure_format::__private::ObjectHeaderContinuation;
 use hdf5_pure_format::__private::ParsedObjectHeaderPrefix;
 use libhdf5::File as NativeFile;
@@ -240,7 +239,7 @@ fn chunk_observations_match_native_written_header_storage(#[case] version: Heade
     };
     assert!(expected.len() > 1);
     let mut observed = Vec::new();
-    let parsed = ObjectHeader::parse_from_source_with_chunk_observer(
+    let parsed = hdf5_pure_format::__private::object_header::parse_from_source_with_chunk_observer(
         bytes.as_slice(),
         AccessMode::ReadOnly,
         address,

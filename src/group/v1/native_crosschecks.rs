@@ -23,7 +23,6 @@ use crate::address::ImageBounds;
 use crate::address::ImageFormat;
 use crate::data_layout::{ChunkIndexLayout, DataLayout};
 use crate::message_type::MessageType;
-use crate::object_header::ObjectHeader;
 use crate::placed_source::PlacedSource;
 use crate::source::ReadSeekSource;
 use crate::source::SourceReader;
@@ -80,7 +79,7 @@ fn both_readers_read_the_links_libhdf5_writes_in_a_symbol_table_group() {
     )
     .unwrap()
     .address_map();
-    let header = ObjectHeader::parse(
+    let header = crate::object_header::parse(
         &bytes,
         AccessMode::ReadOnly,
         usize::try_from(group_address).unwrap(),
@@ -197,7 +196,7 @@ fn native_multilevel_group_and_chunk_trees_preserve_values(#[case] backend: Read
     )
     .unwrap()
     .address_map();
-    let group_header = ObjectHeader::parse(
+    let group_header = crate::object_header::parse(
         &bytes,
         AccessMode::ReadOnly,
         usize::try_from(group_address).unwrap(),
@@ -220,7 +219,7 @@ fn native_multilevel_group_and_chunk_trees_preserve_values(#[case] backend: Read
     .unwrap()
     .into_value();
     assert!(group_node.node_level > 0);
-    let dataset_header = ObjectHeader::parse(
+    let dataset_header = crate::object_header::parse(
         &bytes,
         AccessMode::ReadOnly,
         usize::try_from(dataset_address).unwrap(),

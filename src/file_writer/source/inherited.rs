@@ -235,9 +235,13 @@ mod tests {
             .into_iter()
             .collect();
         let bytes = writer.serialize().unwrap();
-        let header =
-            ObjectHeader::parse(&bytes, AccessMode::ReadOnly, 0, crate::file_writer::WIDTHS)
-                .unwrap();
+        let header = crate::object_header::parse(
+            &bytes,
+            AccessMode::ReadOnly,
+            0,
+            crate::file_writer::WIDTHS,
+        )
+        .unwrap();
         let result = AttributeReconstruction::new(&header, stored, OffsetWidth::Eight);
         if let Some(expected) = expected {
             assert_eq!(
@@ -284,9 +288,13 @@ mod tests {
             )
             .unwrap();
         let bytes = writer.serialize().unwrap();
-        let header =
-            ObjectHeader::parse(&bytes, AccessMode::ReadOnly, 0, crate::file_writer::WIDTHS)
-                .unwrap();
+        let header = crate::object_header::parse(
+            &bytes,
+            AccessMode::ReadOnly,
+            0,
+            crate::file_writer::WIDTHS,
+        )
+        .unwrap();
         let Err(error) = AttributeReconstruction::new(&header, Vec::new(), OffsetWidth::Eight)
         else {
             panic!("accepted inconsistent creation metadata");
@@ -329,9 +337,13 @@ mod tests {
             0,
         )?;
         let bytes = writer.serialize().unwrap();
-        let header =
-            ObjectHeader::parse(&bytes, AccessMode::ReadOnly, 0, crate::file_writer::WIDTHS)
-                .unwrap();
+        let header = crate::object_header::parse(
+            &bytes,
+            AccessMode::ReadOnly,
+            0,
+            crate::file_writer::WIDTHS,
+        )
+        .unwrap();
         AttributeReconstruction::new(
             &header,
             fields

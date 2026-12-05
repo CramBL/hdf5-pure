@@ -4,7 +4,7 @@ use std::path::Path;
 
 use hdf5_pure::{File, FilterId, MessageType};
 use hdf5_pure_format::__private::{
-    AccessMode, FilterDescription, FilterPipeline, FormatWidths, ObjectHeader, OwnedBody,
+    AccessMode, FilterDescription, FilterPipeline, FormatWidths, OwnedBody,
 };
 use libhdf5::filters::Filter as NativeFilter;
 use libhdf5::plist::DatasetCreate;
@@ -138,7 +138,7 @@ fn native_pipeline_body(path: &Path) -> OwnedBody {
     let pure = File::open(path).unwrap();
     let superblock = pure.superblock();
     let bytes = std::fs::read(path).unwrap();
-    let header = ObjectHeader::parse(
+    let header = hdf5_pure_format::__private::object_header::parse(
         &bytes,
         AccessMode::ReadOnly,
         at,

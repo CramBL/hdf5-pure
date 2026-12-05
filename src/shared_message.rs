@@ -114,7 +114,7 @@ impl SharedResolver for StoredResolver<'_> {
             }
             SharedLocation::ObjectHeader(addr) => addr,
         };
-        let header = ObjectHeader::parse(
+        let header = crate::object_header::parse(
             source.metadata_frame().bytes(),
             access_mode,
             addr.get().to_usize()?,
@@ -209,7 +209,7 @@ impl<R: ReadAt<PhysicalAddress> + Copy> SharedResolver for SourceResolver<'_, R>
             SharedLocation::ObjectHeader(address) => address,
         };
         let addresses = physical.address_map();
-        let header = ObjectHeader::parse_from_source(
+        let header = crate::object_header::parse_from_source(
             &physical,
             access_mode,
             addresses.to_physical(address)?.get(),

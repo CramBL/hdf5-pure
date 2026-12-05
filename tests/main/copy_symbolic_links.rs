@@ -10,7 +10,6 @@ use hdf5_pure_format::__private::AccessMode;
 use hdf5_pure_format::__private::FormatWidths;
 use hdf5_pure_format::__private::LinkMessage;
 use hdf5_pure_format::__private::LinkTarget;
-use hdf5_pure_format::__private::ObjectHeader;
 use hdf5_pure_format::__private::OffsetWidth;
 use rstest::rstest;
 use test_util_hdf5::object_copy::Origin;
@@ -199,7 +198,7 @@ fn reachable_objects(path: &Path) -> BTreeSet<u64> {
 }
 
 fn link_messages(image: &[u8], address: u64) -> Vec<Vec<u8>> {
-    ObjectHeader::parse(
+    hdf5_pure_format::__private::object_header::parse(
         image,
         AccessMode::ReadOnly,
         usize::try_from(address).unwrap(),

@@ -9,7 +9,7 @@ use hdf5_pure::{
     FixedPointType, FormatError, Layout, MessageType, OffsetWidth, StringPadding,
     VariableLengthType,
 };
-use hdf5_pure_format::__private::{AccessMode, FormatWidths, MessageFlags, ObjectHeader};
+use hdf5_pure_format::__private::{AccessMode, FormatWidths, MessageFlags};
 use rstest::rstest;
 use test_util::datatype;
 use test_util::datatype::containers::{self, CompoundField, MemberOffset};
@@ -72,7 +72,7 @@ fn file_builder_writes_committed_compounds_at_the_file_offset_width(
         ),
     ] {
         let address = storage::root_object_address(&file, &bytes, name);
-        let header = ObjectHeader::parse(
+        let header = hdf5_pure_format::__private::object_header::parse(
             &bytes,
             AccessMode::ReadOnly,
             usize::try_from(address.get()).unwrap(),

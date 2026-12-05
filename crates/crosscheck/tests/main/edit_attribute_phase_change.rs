@@ -1780,7 +1780,7 @@ fn read_named_header(
     let prefix = ParsedObjectHeaderPrefix::parse_prefix(&bytes[offset..])
         .unwrap()
         .prefix();
-    let header = ObjectHeader::parse_with_base(
+    let header = hdf5_pure_format::__private::object_header::parse_with_base(
         &bytes,
         AccessMode::ReadOnly,
         offset,

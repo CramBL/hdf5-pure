@@ -2,6 +2,7 @@
 //!
 //! This module may change in any release.
 
+pub mod object_header;
 pub mod read;
 pub mod write;
 

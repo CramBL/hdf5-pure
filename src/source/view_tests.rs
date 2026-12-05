@@ -344,7 +344,6 @@ fn metadata_readers_match_across_slice_custom_and_session_acquisitions(#[case] b
     use crate::free_sections::PersistedFreeSections;
     use crate::free_space_manager;
     use crate::group::v2 as group_v2;
-    use crate::object_header::ObjectHeader;
     use crate::object_path::ObjectPath;
     use crate::reader::File;
     use crate::superblock;
@@ -488,7 +487,7 @@ fn metadata_readers_match_across_slice_custom_and_session_acquisitions(#[case] b
         let root_phys = context
             .to_physical(slice_sb.superblock.root_group_address)
             .unwrap();
-        let root_header = ObjectHeader::parse_from_source(
+        let root_header = crate::object_header::parse_from_source(
             &custom,
             AccessMode::ReadOnly,
             root_phys.get(),

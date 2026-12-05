@@ -3,9 +3,7 @@
 use std::path::Path;
 
 use hdf5_pure::{File, FileAccessProperties, FileLocking, MemoryStrategy};
-use hdf5_pure_format::__private::{
-    AccessMode, FormatWidths, ObjectHeader, ParsedObjectHeaderPrefix,
-};
+use hdf5_pure_format::__private::{AccessMode, FormatWidths, ParsedObjectHeaderPrefix};
 use libhdf5::LocationToken;
 use libhdf5::file::LibraryVersion;
 use rstest::rstest;
@@ -55,7 +53,13 @@ fn public_copy_and_delete_commits_preserve_native_count_owners(
     let headers = bytes::signature_offsets(&original, v2::SIGNATURE)
         .into_iter()
         .filter(|&at| {
-            let header = ObjectHeader::parse(&original, AccessMode::ReadOnly, at, widths).unwrap();
+            let header = hdf5_pure_format::__private::object_header::parse(
+                &original,
+                AccessMode::ReadOnly,
+                at,
+                widths,
+            )
+            .unwrap();
             header
                 .messages
                 .iter()

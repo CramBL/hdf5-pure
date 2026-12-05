@@ -42,7 +42,7 @@ impl Driver {
         filter: MessageFilter<'_>,
     ) -> Result<ObjectHeader, FormatError> {
         match self {
-            Driver::Buffered => ObjectHeader::parse_filtered(
+            Driver::Buffered => crate::object_header_inspection::parse_filtered(
                 data,
                 AccessMode::ReadOnly,
                 0,
@@ -50,7 +50,7 @@ impl Driver {
                 BaseAddress::ZERO,
                 filter,
             ),
-            Driver::Source => ObjectHeader::parse_from_source_filtered(
+            Driver::Source => crate::object_header_inspection::parse_from_source_filtered(
                 data,
                 AccessMode::ReadOnly,
                 0,
@@ -169,7 +169,7 @@ pub(super) fn assert_same_header(actual: &ObjectHeader, expected: &ObjectHeader)
 }
 
 pub(super) fn assert_all_parse_paths_match(data: &[u8]) {
-    let buffered = ObjectHeader::parse_with_base(
+    let buffered = crate::object_header_inspection::parse_with_base(
         data,
         AccessMode::ReadOnly,
         0,
@@ -187,7 +187,7 @@ pub(super) fn assert_unexpected_eof_all_parse_paths(
     expected: usize,
     available: usize,
 ) {
-    let buffered = ObjectHeader::parse_with_base(
+    let buffered = crate::object_header_inspection::parse_with_base(
         data,
         AccessMode::ReadOnly,
         0,
@@ -213,7 +213,7 @@ pub(super) fn assert_unexpected_eof_all_parse_paths(
 }
 
 pub(super) fn assert_invalid_v1_message_size_all_parse_paths(data: &[u8], size: u16) {
-    let buffered = ObjectHeader::parse_with_base(
+    let buffered = crate::object_header_inspection::parse_with_base(
         data,
         AccessMode::ReadOnly,
         0,
@@ -239,14 +239,20 @@ pub(super) fn parse_for_mode(
     data: &[u8],
     access_mode: AccessMode,
 ) -> Result<ObjectHeader, FormatError> {
-    ObjectHeader::parse(data, access_mode, 0, FormatWidths::EIGHT)
+    crate::object_header_inspection::parse(data, access_mode, 0, FormatWidths::EIGHT)
 }
 
 pub(super) fn parse_from_source_for_mode(
     data: &[u8],
     access_mode: AccessMode,
 ) -> Result<ObjectHeader, FormatError> {
-    ObjectHeader::parse_from_source(data, access_mode, 0, FormatWidths::EIGHT, BaseAddress::ZERO)
+    crate::object_header_inspection::parse_from_source(
+        data,
+        access_mode,
+        0,
+        FormatWidths::EIGHT,
+        BaseAddress::ZERO,
+    )
 }
 
 pub(super) const WIDTHS: Widths = Widths::EIGHT;

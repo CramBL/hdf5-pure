@@ -11,7 +11,7 @@ use hdf5_pure_core::BaseAddress;
 use hdf5_pure_core::FileSpacePageSize;
 use hdf5_pure_core::FileSpaceStrategy as PureFileSpaceStrategy;
 use hdf5_pure_format::__private::ExtensibleArrayCreationParameters;
-use hdf5_pure_format::__private::{AccessMode, ChunkIndexLayout, DataLayout, ObjectHeader};
+use hdf5_pure_format::__private::{AccessMode, ChunkIndexLayout, DataLayout};
 use hdf5_pure_format::__private::{ExtensibleArrayHeaderLocator, FormatWidths};
 use libhdf5::Extent;
 use libhdf5::MajorErrorCode;
@@ -38,8 +38,13 @@ use super::c_object;
 /// space.
 pub fn inspect_initialized_index(path: &Path, header: usize, parameters: [u8; 5]) {
     let bytes = fs::read(path).unwrap();
-    let messages =
-        ObjectHeader::parse(&bytes, AccessMode::ReadOnly, header, FormatWidths::EIGHT).unwrap();
+    let messages = hdf5_pure_format::__private::object_header::parse(
+        &bytes,
+        AccessMode::ReadOnly,
+        header,
+        FormatWidths::EIGHT,
+    )
+    .unwrap();
     let layout = messages
         .messages
         .iter()
@@ -382,13 +387,18 @@ fn fixture_with_settings(
     native.unlink("scratch").unwrap();
     native.close().unwrap();
     let mut image = fs::read(path).unwrap();
-    let mut layout = ObjectHeader::parse(&image, AccessMode::ReadOnly, header, FormatWidths::EIGHT)
-        .unwrap()
-        .messages
-        .into_iter()
-        .find(|message| message.msg_type == MessageType::DATA_LAYOUT)
-        .unwrap()
-        .data;
+    let mut layout = hdf5_pure_format::__private::object_header::parse(
+        &image,
+        AccessMode::ReadOnly,
+        header,
+        FormatWidths::EIGHT,
+    )
+    .unwrap()
+    .messages
+    .into_iter()
+    .find(|message| message.msg_type == MessageType::DATA_LAYOUT)
+    .unwrap()
+    .data;
     let candidates: Vec<_> = layout
         .windows(parameters.len())
         .enumerate()
@@ -414,8 +424,13 @@ pub fn assert_unallocated_layout(image: &[u8], header: usize, parameters: [u8; 5
     assert_eq!(file.superblock().offset_size.get(), 8);
     assert_eq!(file.superblock().length_size.get(), 8);
     drop(file);
-    let header =
-        ObjectHeader::parse(image, AccessMode::ReadOnly, header, FormatWidths::EIGHT).unwrap();
+    let header = hdf5_pure_format::__private::object_header::parse(
+        image,
+        AccessMode::ReadOnly,
+        header,
+        FormatWidths::EIGHT,
+    )
+    .unwrap();
     let layout = header
         .messages
         .iter()

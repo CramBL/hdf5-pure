@@ -491,7 +491,7 @@ fn fixture(
 }
 
 fn root_header(bytes: &[u8], superblock: &Superblock) -> ObjectHeader {
-    ObjectHeader::parse(
+    hdf5_pure_format::__private::object_header::parse(
         bytes,
         AccessMode::ReadOnly,
         usize::try_from(superblock.root_group_address.get() + superblock.base_address.get())

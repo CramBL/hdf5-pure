@@ -7,7 +7,7 @@ use crate::object_header::ObjectHeaderChunkFrame;
 
 /// A borrowed message region and its complete physical chunk range.
 ///
-/// [`ObjectHeader::parse_from_source_with_chunk_observer`](crate::object_header::ObjectHeader::parse_from_source_with_chunk_observer)
+/// [`super::parse_from_source_with_chunk_observer`]
 /// calls its observer after reading the chunk's local framing. Message compatibility and later
 /// chunks may remain unchecked at that point. The caller must establish allocation ownership and
 /// source freshness separately.

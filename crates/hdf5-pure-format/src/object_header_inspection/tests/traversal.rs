@@ -14,7 +14,7 @@ use crate::address::BaseAddress;
 use crate::address::BaseAddressExt;
 use crate::error::FormatError;
 use crate::message_type::MessageType;
-use crate::object_header::{MessageFilter, ObjectHeader};
+use crate::object_header::MessageFilter;
 use crate::width::FormatWidths;
 use crate::width::LengthWidth;
 use crate::width::OffsetWidth;
@@ -40,9 +40,10 @@ fn parse_v2_continuation(#[case] offset_width: OffsetWidth, #[case] length_width
     );
     image.place(CONTINUATION_OFFSET, &continuation);
     let data = image.build();
-    let header = ObjectHeader::parse(&data, AccessMode::ReadOnly, 0, widths).unwrap();
+    let header =
+        crate::object_header_inspection::parse(&data, AccessMode::ReadOnly, 0, widths).unwrap();
 
-    let streamed = ObjectHeader::parse_from_source(
+    let streamed = crate::object_header_inspection::parse_from_source(
         data.as_slice(),
         AccessMode::ReadOnly,
         0,
@@ -90,11 +91,12 @@ fn a_v2_continuation_to_the_undefined_address_is_rejected(#[case] offset_size: u
 
     let format_widths = FormatWidths::from_sizes(offset_size, LENGTH_SIZE).unwrap();
     assert_eq!(
-        ObjectHeader::parse(&data, AccessMode::ReadOnly, 0, format_widths).unwrap_err(),
+        crate::object_header_inspection::parse(&data, AccessMode::ReadOnly, 0, format_widths)
+            .unwrap_err(),
         FormatError::UndefinedContinuationAddress
     );
     assert_eq!(
-        ObjectHeader::parse_from_source(
+        crate::object_header_inspection::parse_from_source(
             &data[..],
             AccessMode::ReadOnly,
             0,

@@ -27,7 +27,6 @@ use crate::attribute_info::AttributeInfoMessage;
 use crate::edit::WriteEngine;
 use crate::edit::group_inspection;
 use crate::edit::test_util as edit_test_util;
-use crate::object_header::ObjectHeader;
 use crate::object_path::ObjectPathBuf;
 use crate::type_builders::DatasetBuilder;
 
@@ -439,7 +438,8 @@ fn write_fixture(path: &Path, storage: Storage) {
         Datatype::FixedPoint(FixedPointType::i32())
     );
     let header =
-        ObjectHeader::parse(&image, AccessMode::ReadOnly, address, reader.widths()).unwrap();
+        crate::object_header::parse(&image, AccessMode::ReadOnly, address, reader.widths())
+            .unwrap();
     let widths = reader.widths();
     reader.close().unwrap();
     if matches!(storage, Storage::Inline) {

@@ -4,7 +4,7 @@ use hdf5_pure::{File, MessageType, OffsetWidth};
 use hdf5_pure_format::__private::write::HeaderMessage;
 use hdf5_pure_format::__private::{
     AccessMode, Encode, FormatWidths, GroupInfo, GroupPhaseChange, LinkInfoMessage, MessageFlags,
-    MessageRecordLayout, ObjectHeader, ObjectHeaderPrefix,
+    MessageRecordLayout, ObjectHeaderPrefix,
 };
 use libhdf5::file::LibraryVersion;
 use libhdf5::plist::group_create::LinkPhaseChange;
@@ -102,7 +102,7 @@ fn encoded_group_info_agrees_with_native_group_messages(
     let file = File::open(&path).unwrap();
     let address = storage::root_object_address(&file, &bytes, "policy");
     let superblock = file.superblock();
-    let header = ObjectHeader::parse(
+    let header = hdf5_pure_format::__private::object_header::parse(
         &bytes,
         AccessMode::ReadOnly,
         usize::try_from(address.get()).unwrap(),

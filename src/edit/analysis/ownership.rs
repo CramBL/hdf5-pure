@@ -156,14 +156,14 @@ impl ObjectAllocation {
     /// # Errors
     ///
     /// Returns parsing and source errors from
-    /// [`ObjectHeader::parse_from_source_with_chunk_observer`], or geometry errors from
+    /// [`crate::object_header::parse_from_source_with_chunk_observer`], or geometry errors from
     /// [`Self::check_geometry`].
     fn read_header(
         engine: &WriteEngine,
         object: ObjectId,
     ) -> Result<(ObjectHeader, Vec<Self>), Error> {
         let mut allocations = Vec::new();
-        let header = ObjectHeader::parse_from_source_with_chunk_observer(
+        let header = crate::object_header::parse_from_source_with_chunk_observer(
             &SourceReader::new(&engine.image()),
             AccessMode::ReadWrite,
             object.header_address(),

@@ -3,9 +3,7 @@
 use std::path::Path;
 
 use hdf5_pure::{Error, File, MessageType};
-use hdf5_pure_format::__private::{
-    AccessMode, FormatWidths, LinkInfoMessage, ObjectHeader, ObjectHeaderVersion,
-};
+use hdf5_pure_format::__private::{AccessMode, FormatWidths, LinkInfoMessage, ObjectHeaderVersion};
 use libhdf5::GroupStorageType;
 use rstest::rstest;
 use test_util_hdf5::{file, user_defined_link};
@@ -66,7 +64,7 @@ fn root_dataset_creation_rejects_native_user_links_as_unsupported(
     let original = std::fs::read(&path).unwrap();
     let session = File::open_rw(&path).unwrap();
     let superblock = session.superblock();
-    let header = ObjectHeader::parse(
+    let header = hdf5_pure_format::__private::object_header::parse(
         &original,
         AccessMode::ReadOnly,
         usize::try_from(superblock.root_group_address.get()).unwrap(),

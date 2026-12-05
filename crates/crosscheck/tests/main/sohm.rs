@@ -767,7 +767,7 @@ fn committed_and_heap_shared_messages_resolve_from_either_header_version(
 
 #[cfg(target_endian = "little")]
 fn object_header(image: &[u8], address: u64) -> ObjectHeader {
-    ObjectHeader::parse(
+    hdf5_pure_format::__private::object_header::parse(
         image,
         AccessMode::ReadOnly,
         usize::try_from(address).unwrap(),

@@ -4,7 +4,7 @@ use std::thread;
 
 use ::test_util;
 use hdf5_pure_core::TraversalLimit;
-use hdf5_pure_format::__private::{AccessMode, Encode, ObjectHeader};
+use hdf5_pure_format::__private::{AccessMode, Encode};
 use rstest::rstest;
 use test_util::data_layout;
 use test_util::object_header::{Message, MessageType, v2};
@@ -193,7 +193,7 @@ fn unallocated_pipeline_source(pipeline: Vec<u8>, shape: &[u64], chunks: &[u64])
     let header_bytes = v2::Header::new()
         .message(Message::new(MessageType::FILTER_PIPELINE, &pipeline))
         .build();
-    let header = ObjectHeader::parse(
+    let header = crate::object_header::parse(
         &header_bytes,
         AccessMode::ReadOnly,
         0,

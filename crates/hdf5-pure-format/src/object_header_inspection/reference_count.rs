@@ -25,8 +25,8 @@ use crate::object_header::{
 /// use hdf5_pure_core::PhysicalAddress;
 /// use hdf5_pure_format::{BaseAddress, FormatError};
 /// use hdf5_pure_format::__private::{
-///     AccessMode, FormatWidths, MessageFilter, MessageFlags, ObjectHeader, ObjectHeaderWriter,
-///     ObjectReferenceCount, ObjectReferenceCountMessage, ObjectReferenceCountObserver,
+///     AccessMode, FormatWidths, MessageFilter, MessageFlags, ObjectHeaderWriter,
+///     ObjectReferenceCount, ObjectReferenceCountMessage, ObjectReferenceCountObserver, object_header,
 /// };
 ///
 /// let header_bytes = |count| {
@@ -37,7 +37,7 @@ use crate::object_header::{
 /// let bytes = header_bytes(2)?;
 /// let observer = ObjectReferenceCountObserver::new(PhysicalAddress::new(0));
 /// let mut observation_error = None;
-/// let header = ObjectHeader::parse_from_source_with_chunk_observer(
+/// let header = object_header::parse_from_source_with_chunk_observer(
 ///     bytes.as_slice(),
 ///     AccessMode::ReadOnly,
 ///     PhysicalAddress::new(0),

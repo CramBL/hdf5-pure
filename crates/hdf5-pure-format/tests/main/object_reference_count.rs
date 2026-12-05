@@ -6,7 +6,6 @@ use hdf5_pure_core::PhysicalAddress;
 use hdf5_pure_format::__private::AccessMode;
 use hdf5_pure_format::__private::FormatWidths;
 use hdf5_pure_format::__private::MessageFilter;
-use hdf5_pure_format::__private::ObjectHeader;
 use hdf5_pure_format::__private::ObjectReferenceCount;
 use hdf5_pure_format::__private::ObjectReferenceCountObserver;
 use hdf5_pure_format::__private::ObjectReferenceCountUpdateError;
@@ -23,7 +22,7 @@ fn count_update_capability_uses_checked_physical_regions(#[case] other_chunk: bo
         .build();
     let observer = ObjectReferenceCountObserver::new(PhysicalAddress::new(0));
     let mut error = None;
-    let header = ObjectHeader::parse_from_source_with_chunk_observer(
+    let header = hdf5_pure_format::__private::object_header::parse_from_source_with_chunk_observer(
         bytes.as_slice(),
         AccessMode::ReadWrite,
         PhysicalAddress::new(0),

@@ -1,7 +1,7 @@
 use hdf5_pure_core::__private::BaseAddressExt;
 use hdf5_pure_core::{BaseAddress, PhysicalAddress};
 use hdf5_pure_format::__private::{
-    AccessMode, FormatWidths, MessageFilter, ObjectHeader, ParsedObjectHeaderPrefix,
+    AccessMode, FormatWidths, MessageFilter, ParsedObjectHeaderPrefix,
 };
 use hdf5_pure_format::FormatError;
 use rstest::rstest;
@@ -29,7 +29,7 @@ fn a_version_2_prefix_ends_where_its_first_record_starts(
     assert_eq!(parsed.consumed(), first_record);
     assert_eq!(parsed.chunk0_size(), u64::try_from(records.len()).unwrap());
     let mut observed = Vec::new();
-    ObjectHeader::parse_from_source_with_chunk_observer(
+    hdf5_pure_format::__private::object_header::parse_from_source_with_chunk_observer(
         bytes.as_slice(),
         AccessMode::ReadOnly,
         PhysicalAddress::new(0),
@@ -77,7 +77,7 @@ fn a_buffered_parse_reports_a_truncated_version_2_prefix_at_its_file_position() 
     file.extend_from_slice(&header[..10]);
 
     assert_eq!(
-        ObjectHeader::parse(
+        hdf5_pure_format::__private::object_header::parse(
             &file,
             AccessMode::ReadOnly,
             HEADER_AT,

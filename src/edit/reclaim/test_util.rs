@@ -22,7 +22,6 @@ use crate::fractal_heap_storage;
 use crate::group;
 use crate::link_info::LinkInfoMessage;
 use crate::message_type::MessageType;
-use crate::object_header::ObjectHeader;
 use crate::source::{PhysicalBytes, StoredBytes};
 use crate::width::FormatWidths;
 use crate::{AddressRange, Datatype, File, FreeSections, Layout, PhysicalAddress, StoredAddress};
@@ -230,7 +229,7 @@ impl FixtureStorage<'_> {
             self.metadata
                 .extend(storage::header_extents(self.image, bytes, physical));
         }
-        let header = ObjectHeader::parse_with_base(
+        let header = crate::object_header::parse_with_base(
             bytes,
             AccessMode::ReadOnly,
             usize::try_from(address).unwrap(),

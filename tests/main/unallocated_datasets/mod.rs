@@ -23,7 +23,6 @@ use hdf5_pure_format::__private::AccessMode;
 use hdf5_pure_format::__private::ChunkIndexLayout;
 use hdf5_pure_format::__private::DataLayout;
 use hdf5_pure_format::__private::FormatWidths;
-use hdf5_pure_format::__private::ObjectHeader;
 use rstest::rstest;
 use test_util::extensible_array;
 use test_util::object_header::MessageType as FixtureMessage;
@@ -176,12 +175,17 @@ fn assert_deferred_layout(image: &[u8]) {
     let layout = test_util::bytes::signature_offsets(image, v2::SIGNATURE)
         .into_iter()
         .find_map(|at| {
-            ObjectHeader::parse(image, AccessMode::ReadOnly, at, FormatWidths::EIGHT)
-                .unwrap()
-                .messages
-                .into_iter()
-                .find(|message| message.msg_type == MessageType::DATA_LAYOUT)
-                .map(|message| message.data)
+            hdf5_pure_format::__private::object_header::parse(
+                image,
+                AccessMode::ReadOnly,
+                at,
+                FormatWidths::EIGHT,
+            )
+            .unwrap()
+            .messages
+            .into_iter()
+            .find(|message| message.msg_type == MessageType::DATA_LAYOUT)
+            .map(|message| message.data)
         })
         .unwrap();
     assert_eq!(&layout[layout.len() - 8..], &[u8::MAX; 8]);
@@ -218,12 +222,17 @@ fn first_append_rejects_unreadable_padding_before_initialization(#[case] filtere
     let (header, fill) = test_util::bytes::signature_offsets(&image, v2::SIGNATURE)
         .into_iter()
         .find_map(|at| {
-            ObjectHeader::parse(&image, AccessMode::ReadOnly, at, FormatWidths::EIGHT)
-                .unwrap()
-                .messages
-                .into_iter()
-                .find(|message| message.msg_type == MessageType::FILL_VALUE)
-                .map(|message| (at, message.data))
+            hdf5_pure_format::__private::object_header::parse(
+                &image,
+                AccessMode::ReadOnly,
+                at,
+                FormatWidths::EIGHT,
+            )
+            .unwrap()
+            .messages
+            .into_iter()
+            .find(|message| message.msg_type == MessageType::FILL_VALUE)
+            .map(|message| (at, message.data))
         })
         .unwrap();
     let mut fill = fill;

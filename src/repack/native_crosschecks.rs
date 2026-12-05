@@ -27,7 +27,6 @@ use crate::MaxExtent;
 use crate::UserblockSize;
 use crate::address::StoredAddress;
 use crate::address::StoredAddressExt;
-use crate::object_header::ObjectHeader;
 use crate::width::OffsetWidth;
 
 use super::test_util::ExoticAttributes;
@@ -172,7 +171,7 @@ fn repack_rejects_unsupported_link_storage_before_publication_and_can_drop_it(
     }
     .unwrap();
     let header = source.group(group_path).unwrap().header_address().unwrap();
-    let header = ObjectHeader::parse(
+    let header = crate::object_header::parse(
         &std::fs::read(&path).unwrap(),
         source.access_mode(),
         usize::try_from(header).unwrap(),

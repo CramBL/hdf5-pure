@@ -355,19 +355,23 @@ impl Backend {
         let access = AccessMode::ReadOnly;
         let base = BaseAddress::ZERO;
         match self {
-            Self::Buffered => ObjectHeader::parse_filtered(image, access, 0, widths, base, filter),
-            Self::ObservedSource => ObjectHeader::parse_from_source_with_chunk_observer(
-                image,
-                access,
-                PhysicalAddress::new(0),
-                widths,
-                base,
-                filter,
-                &mut |_| {},
+            Self::Buffered => hdf5_pure_format::__private::object_header::parse_filtered(
+                image, access, 0, widths, base, filter,
             ),
-            Self::Source => {
-                ObjectHeader::parse_from_source_filtered(image, access, 0, widths, base, filter)
+            Self::ObservedSource => {
+                hdf5_pure_format::__private::object_header::parse_from_source_with_chunk_observer(
+                    image,
+                    access,
+                    PhysicalAddress::new(0),
+                    widths,
+                    base,
+                    filter,
+                    &mut |_| {},
+                )
             }
+            Self::Source => hdf5_pure_format::__private::object_header::parse_from_source_filtered(
+                image, access, 0, widths, base, filter,
+            ),
         }
     }
 }

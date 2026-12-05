@@ -29,7 +29,6 @@ use hdf5_pure_format::__private::FreeSpaceManagerHeaderFrame;
 use hdf5_pure_format::__private::LinkInfoMessage;
 use hdf5_pure_format::__private::LinkMessage;
 use hdf5_pure_format::__private::LinkTarget;
-use hdf5_pure_format::__private::ObjectHeader;
 use libhdf5::file::LibraryVersion;
 use libhdf5::plist::file_create::FileSpaceStrategy as CStrategy;
 use libhdf5::plist::group_create::{GroupCreate, GroupCreateBuilder};
@@ -696,7 +695,7 @@ struct DenseHeap {
 fn dense_heaps(path: &Path) -> Vec<DenseHeap> {
     let bytes = framed_bytes(path);
     let object_header = |addr: u64| {
-        ObjectHeader::parse(
+        hdf5_pure_format::__private::object_header::parse(
             &bytes,
             AccessMode::ReadOnly,
             usize::try_from(addr).unwrap(),

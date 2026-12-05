@@ -3,7 +3,7 @@ use hdf5_pure_core::BaseAddress;
 use hdf5_pure_format::__private::write::HeaderMessage;
 use hdf5_pure_format::__private::{
     AccessMode, BorrowedBody, Encode, FormatWidths, MessageFlags, MessageRecordLayout,
-    ObjectHeader, ObjectHeaderContinuation,
+    ObjectHeaderContinuation,
 };
 use hdf5_pure_format::{FormatError, MessageType};
 use rstest::rstest;
@@ -114,11 +114,12 @@ fn an_exact_continuation_rejects_the_bytes_after_it() {
 fn assert_header_error(message: Message, widths: FormatWidths, expected: FormatError) {
     let header = Header::new().message(message).build();
     assert_eq!(
-        ObjectHeader::parse(&header, AccessMode::ReadOnly, 0, widths).unwrap_err(),
+        hdf5_pure_format::__private::object_header::parse(&header, AccessMode::ReadOnly, 0, widths)
+            .unwrap_err(),
         expected
     );
     assert_eq!(
-        ObjectHeader::parse_from_source(
+        hdf5_pure_format::__private::object_header::parse_from_source(
             header.as_slice(),
             AccessMode::ReadOnly,
             0,

@@ -11,7 +11,6 @@ use crate::fractal_heap::FractalHeapHeader;
 use crate::fractal_heap::test_source::ObservedSource;
 use crate::group::v2 as group_v2;
 use crate::link_info::LinkInfoMessage;
-use crate::object_header::ObjectHeader;
 use crate::object_path::ObjectPath;
 use crate::source::PhysicalBytes;
 use crate::source::SourceReader;
@@ -108,7 +107,7 @@ fn dense_link_info(bytes: &[u8]) -> (LinkInfoMessage, StoredAddress, FormatWidth
         &ObjectPath::parse("g"),
     )
     .unwrap();
-    let header = ObjectHeader::parse(
+    let header = crate::object_header::parse(
         bytes,
         AccessMode::ReadOnly,
         group_addr.to_usize().unwrap(),

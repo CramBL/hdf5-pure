@@ -14,8 +14,8 @@ use crate::address::BaseAddressExt;
 use crate::error::FormatError;
 use crate::message_flags::MessageFlags;
 use crate::message_type::MessageType;
+use crate::object_header::MessageFilter;
 use crate::object_header::ObjectHeaderVersion;
-use crate::object_header::{MessageFilter, ObjectHeader};
 
 #[test]
 fn parse_v1_zero_messages() {
@@ -89,7 +89,7 @@ fn version_1_header_padding_rejects_an_overflowing_source_address() {
         bytes: &data[..12],
         address,
     };
-    let error = ObjectHeader::parse_from_source(
+    let error = crate::object_header_inspection::parse_from_source(
         &source,
         AccessMode::ReadOnly,
         address,
