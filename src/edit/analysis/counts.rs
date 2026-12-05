@@ -8,24 +8,20 @@ use core::num::NonZeroU32;
 use std::collections::BTreeMap;
 use std::sync::Arc;
 
-use hdf5_pure_core::__private::FileRange;
-use hdf5_pure_core::__private::ReadAt;
-use hdf5_pure_core::PhysicalAddress;
 use hdf5_pure_format::__private::ObjectReferenceCount;
 use hdf5_pure_format::__private::ObjectReferenceCountField;
-use hdf5_pure_format::__private::ObjectReferenceCountObserver;
 
 use crate::access_mode::AccessMode;
-use crate::address::BaseAddress;
+use crate::address::ImageFormat;
 use crate::edit::WriteEngine;
 use crate::error::FormatError;
 use crate::message_type::MessageType;
 use crate::object_graph::ObjectId;
 use crate::object_graph::ObjectIndex;
-use crate::object_header::MessageFilter;
+pub(super) use crate::object_header::CountObservation;
+pub(in crate::edit) use crate::object_header::HeaderCountAllocation;
 use crate::object_header::ObjectHeader;
 use crate::source::SourceReader;
-use crate::width::FormatWidths;
 
 use super::AnalysisPhase;
 use super::CompleteTopology;
@@ -155,10 +151,10 @@ impl<'cache, 'source> CountQueries<'cache, 'source> {
                 "count queries use another source engine".into(),
             )));
         }
-        let CountObservation {
-            count: observed,
-            allocation,
-        } = self.summary(object).map_err(CountEvidenceError::Source)?;
+        let (observed, allocation) = self
+            .summary(object)
+            .map_err(CountEvidenceError::Source)?
+            .into_parts();
         let (original, field) = match observed {
             ObjectReferenceCount::ImplicitOne => (1, None),
             ObjectReferenceCount::Version1(field) | ObjectReferenceCount::Version2(field) => {
@@ -205,7 +201,7 @@ impl<'cache, 'source> CountQueries<'cache, 'source> {
         } = self;
         counts
             .entry(object)
-            .or_insert_with(|| CountObservation::read(engine, object))
+            .or_insert_with(|| read_count_observation(engine, object))
             .as_ref()
             .copied()
             .map_err(Clone::clone)
@@ -398,12 +394,7 @@ impl OrdinaryCountSubject {
             };
             *count = count.saturating_add(1);
         }
-        match (
-            crate::group::v2::is_group(header),
-            datatype,
-            dataspace,
-            layout,
-        ) {
+        match (header.is_group(), datatype, dataspace, layout) {
             (true, 0, 0, 0) => Some(Self::Group),
             (false, 1, 1, 1) => Some(Self::Dataset),
             _ => None,
@@ -411,129 +402,16 @@ impl OrdinaryCountSubject {
     }
 }
 
-/// A count classification and an independently checked optional header allocation.
-///
-/// The count classification is preserved when complete allocation geometry cannot be established.
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub(super) struct CountObservation {
-    count: ObjectReferenceCount,
-    allocation: Option<HeaderCountAllocation>,
-}
-
-impl CountObservation {
-    /// Returns the count classification and its independently checked optional allocation.
-    pub(super) fn into_parts(self) -> (ObjectReferenceCount, Option<HeaderCountAllocation>) {
-        let Self { count, allocation } = self;
-        (count, allocation)
-    }
-
-    /// Reads the count and allocation summaries from the engine's current image.
-    ///
-    /// # Errors
-    ///
-    /// Returns the errors described by [`Self::read_source`].
-    fn read(engine: &WriteEngine, object: ObjectId) -> Result<Self, FormatError> {
-        Self::read_source(
-            &SourceReader::new(&engine.image()),
-            object,
-            engine.widths(),
-            engine.address_map().effective_base(),
-        )
-    }
-
-    /// Reads count and allocation summaries through one complete object-header parse.
-    ///
-    /// Collects declared chunk ranges temporarily and retains only the count-containing allocation
-    /// after checking their geometry. Requires the full parse and every count observation to
-    /// succeed before returning either summary.
-    ///
-    /// # Errors
-    ///
-    /// Returns errors from [`ObjectHeader::parse_from_source_with_chunk_observer`],
-    /// [`ObjectReferenceCountObserver::observe`], or [`ObjectReferenceCountObserver::finish`].
-    pub(super) fn read_source(
-        source: &(impl ReadAt<PhysicalAddress> + ?Sized),
-        object: ObjectId,
-        widths: FormatWidths,
-        base: BaseAddress,
-    ) -> Result<Self, FormatError> {
-        let observer = ObjectReferenceCountObserver::new(object.header_address());
-        let mut observation_error = None;
-        let mut allocations = Vec::new();
-        let header = ObjectHeader::parse_from_source_with_chunk_observer(
-            source,
-            AccessMode::ReadWrite,
-            object.header_address(),
-            widths,
-            base,
-            MessageFilter::Only(&mut |kind, _| {
-                observer.observe_message_type(kind);
-                false
-            }),
-            &mut |chunk| {
-                allocations.push(chunk.allocation());
-                if observation_error.is_none() {
-                    observation_error = observer.observe(chunk).err();
-                }
-            },
-        )?;
-        if let Some(error) = observation_error {
-            return Err(error);
-        }
-        let count = observer.finish(&header)?;
-        let allocation = match count {
-            ObjectReferenceCount::Version1(field) | ObjectReferenceCount::Version2(field) => {
-                HeaderCountAllocation::new(field, &mut allocations, source.len())
-            }
-            ObjectReferenceCount::Ambiguous
-            | ObjectReferenceCount::ImplicitOne
-            | ObjectReferenceCount::Unsupported(_) => None,
-        };
-        Ok(Self { count, allocation })
-    }
-}
-
-/// A complete declared header chunk containing a supported physical count field.
-///
-/// The object's declared header chunks are nonempty, mutually disjoint, and within the source
-/// extent observed at construction. This range exactly matches the field's containing chunk,
-/// including framing, padding, and any checksum. Other objects' storage, allocation availability,
-/// source freshness, and write permissions require separate evidence.
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub(in crate::edit) struct HeaderCountAllocation {
-    range: FileRange,
-}
-
-impl HeaderCountAllocation {
-    /// Checks declared chunk geometry and selects the complete count-containing allocation.
-    ///
-    /// The caller passes every complete chunk allocation from one successful header parse.
-    /// Sorts `allocations` once. Returns `None` if a range is empty, past `eof`, or overlapping,
-    /// or if the field's complete chunk is missing or inconsistent with its field range.
-    fn new(
-        field: ObjectReferenceCountField,
-        allocations: &mut [FileRange],
-        eof: u64,
-    ) -> Option<Self> {
-        allocations.sort_unstable_by_key(|range| range.start());
-        if allocations
-            .iter()
-            .any(|range| range.length() == 0 || range.end() > PhysicalAddress::new(eof))
-            || allocations.windows(2).any(|pair| pair[0].overlaps(pair[1]))
-        {
-            return None;
-        }
-        let index = allocations
-            .binary_search_by_key(&field.chunk().start(), |range| range.start())
-            .ok()?;
-        let &range = allocations.get(index)?;
-        (range == field.chunk() && range.contains(field.range())).then_some(Self { range })
-    }
-
-    /// Returns the complete physical allocation of the count-containing header chunk.
-    pub(in crate::edit) fn range(self) -> FileRange {
-        self.range
-    }
+fn read_count_observation(
+    engine: &WriteEngine,
+    object: ObjectId,
+) -> Result<CountObservation, FormatError> {
+    CountObservation::read(
+        &SourceReader::new(engine.image()),
+        AccessMode::ReadWrite,
+        object.header_address(),
+        ImageFormat::new(engine.widths(), engine.address_map()),
+    )
 }
 
 #[cfg(test)]

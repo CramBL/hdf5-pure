@@ -32,11 +32,11 @@ use crate::object_graph::ObjectId;
 use crate::object_graph::ObjectIndex;
 use crate::object_graph::TraversalBudget;
 use crate::object_graph::TraversalLimit;
+use crate::object_header::ObjectClass;
 use crate::object_path::LinkName;
 use crate::object_path::LinkNameBuf;
 use crate::object_path::ObjectPathBuf;
 use crate::reader::File;
-use crate::reader::ObjectClass;
 use crate::reader::ParsedHeader;
 
 /// The objects a repack keeps, as a tree under the root group, and the placement of every object

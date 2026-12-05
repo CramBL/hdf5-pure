@@ -156,11 +156,11 @@ use crate::filter_pipeline::{
 };
 use crate::libver::LibVer;
 use crate::object_graph::TraversalBudget;
+use crate::object_header::ObjectClass;
 use crate::object_path::ObjectTarget;
 use crate::object_path::{LinkNameBuf, ObjectPathBuf};
 use crate::reader::Dataset;
 use crate::reader::File;
-use crate::reader::ObjectClass;
 use crate::repack::objects::Placement;
 use crate::repack::objects::SourceObjects;
 use crate::scaleoffset::{self, ScaleOffset};

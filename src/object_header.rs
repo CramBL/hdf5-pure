@@ -1,14 +1,127 @@
-use hdf5_pure_core::__private::ReadAt;
+//! Object header parsing, object classification, and reference-count observation.
+
+use alloc::vec::Vec;
+
+use hdf5_pure_core::__private::{FileRange, ReadAt};
 use hdf5_pure_core::PhysicalAddress;
 #[cfg(any(feature = "std", test))]
 pub use hdf5_pure_format::__private::HeaderMessage;
 pub use hdf5_pure_format::__private::MessageFilter;
+#[cfg(feature = "std")]
+pub(crate) use hdf5_pure_format::__private::ObjectClass;
 pub use hdf5_pure_format::__private::ObjectHeader;
 use hdf5_pure_format::__private::ObjectHeaderChunk;
+use hdf5_pure_format::__private::ObjectReferenceCount;
+use hdf5_pure_format::__private::ObjectReferenceCountField;
+use hdf5_pure_format::__private::ObjectReferenceCountObserver;
 
 use crate::access_mode::AccessMode;
 use crate::address::ImageFormat;
 use crate::error::FormatError;
+
+/// A reference-count classification and an independently checked optional header allocation.
+///
+/// The count classification is preserved when complete allocation geometry cannot be established.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub(crate) struct CountObservation {
+    count: ObjectReferenceCount,
+    allocation: Option<HeaderCountAllocation>,
+}
+
+impl CountObservation {
+    /// Reads reference-count and allocation summaries through one complete object-header parse.
+    ///
+    /// Collects declared chunk ranges temporarily and retains only the count-containing allocation
+    /// after checking their geometry. Requires the full parse and every count observation to
+    /// succeed before returning either summary.
+    ///
+    /// # Errors
+    ///
+    /// Returns errors from [`ObjectHeader::parse_from_source_with_chunk_observer`],
+    /// [`ObjectReferenceCountObserver::observe`], or [`ObjectReferenceCountObserver::finish`].
+    pub(crate) fn read(
+        reader: &(impl ReadAt<PhysicalAddress> + ?Sized),
+        access_mode: AccessMode,
+        address: PhysicalAddress,
+        format: ImageFormat,
+    ) -> Result<Self, FormatError> {
+        let observer = ObjectReferenceCountObserver::new(address);
+        let mut observation_error = None;
+        let mut allocations = Vec::new();
+        let header = ObjectHeader::parse_from_source_with_chunk_observer(
+            reader,
+            access_mode,
+            address,
+            format.widths(),
+            format.address_map().effective_base(),
+            MessageFilter::Only(&mut |kind, _| {
+                observer.observe_message_type(kind);
+                false
+            }),
+            &mut |chunk| {
+                allocations.push(chunk.allocation());
+                if observation_error.is_none() {
+                    observation_error = observer.observe(chunk).err();
+                }
+            },
+        )?;
+        if let Some(error) = observation_error {
+            return Err(error);
+        }
+        let count = observer.finish(&header)?;
+        let allocation = match count {
+            ObjectReferenceCount::Version1(field) | ObjectReferenceCount::Version2(field) => {
+                HeaderCountAllocation::from_declared_chunks(field, &mut allocations, reader.len())
+            }
+            ObjectReferenceCount::Ambiguous
+            | ObjectReferenceCount::ImplicitOne
+            | ObjectReferenceCount::Unsupported(_) => None,
+        };
+        Ok(Self { count, allocation })
+    }
+
+    /// Returns the reference-count classification and its independently checked optional
+    /// allocation.
+    pub(crate) fn into_parts(self) -> (ObjectReferenceCount, Option<HeaderCountAllocation>) {
+        let Self { count, allocation } = self;
+        (count, allocation)
+    }
+}
+
+/// The checked physical allocation of the object-header chunk storing a reference-count field.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub(crate) struct HeaderCountAllocation {
+    range: FileRange,
+}
+
+impl HeaderCountAllocation {
+    /// Checks that `allocations` are nonempty, within `eof`, and disjoint, and returns the chunk
+    /// allocation matching `field.chunk()` when it contains `field.range()`.
+    pub(crate) fn from_declared_chunks(
+        field: ObjectReferenceCountField,
+        allocations: &mut [FileRange],
+        eof: u64,
+    ) -> Option<Self> {
+        allocations.sort_unstable_by_key(|range| range.start());
+        if allocations
+            .iter()
+            .any(|range| range.length() == 0 || range.end() > PhysicalAddress::new(eof))
+            || allocations.windows(2).any(|pair| pair[0].overlaps(pair[1]))
+        {
+            return None;
+        }
+        let index = allocations
+            .binary_search_by_key(&field.chunk().start(), |range| range.start())
+            .ok()?;
+        let &range = allocations.get(index)?;
+        (range == field.chunk() && range.contains(field.range())).then_some(Self { range })
+    }
+
+    /// Returns the complete physical allocation of the count-containing header chunk.
+    pub(crate) fn range(self) -> FileRange {
+        self.range
+    }
+}
 
 /// Parses the object header at `address` through `reader`, applying `filter` and an optional
 /// chunk `observer`.
@@ -79,6 +192,7 @@ mod tests {
     use crate::message_type::MessageType;
     #[cfg(feature = "std")]
     use crate::source::{BytesSource, ReadSeekSource, Source, SourceReader};
+    use crate::width::FormatWidths;
 
     #[rstest]
     #[case::version_1(
@@ -390,6 +504,45 @@ mod tests {
             .map(|message| message.data)
             .collect::<Vec<_>>();
         assert_eq!(bodies, [b"first".to_vec(), b"second".to_vec()]);
+    }
+
+    #[test]
+    fn reference_count_observation_reads_v2_explicit_and_implicit_through_read_at() {
+        let format = ImageFormat::new(
+            FormatWidths::from_sizes(8, 8).unwrap(),
+            AddressMap::from_effective_base(BaseAddress::ZERO),
+        );
+        let explicit = v2_bytes::Header::new()
+            .message(Message::reference_count(3))
+            .build();
+        let (count, allocation) = CountObservation::read(
+            explicit.as_slice(),
+            AccessMode::ReadWrite,
+            PhysicalAddress::new(0),
+            format,
+        )
+        .unwrap()
+        .into_parts();
+        let ObjectReferenceCount::Version2(field) = count else {
+            panic!("expected Version2 reference count, got {count:?}");
+        };
+        assert_eq!(field.value(), 3);
+        assert_eq!(
+            allocation.map(HeaderCountAllocation::range),
+            Some(field.chunk())
+        );
+
+        let implicit = v2_bytes::Header::new().build();
+        let (count, allocation) = CountObservation::read(
+            implicit.as_slice(),
+            AccessMode::ReadWrite,
+            PhysicalAddress::new(0),
+            format,
+        )
+        .unwrap()
+        .into_parts();
+        assert_eq!(count, ObjectReferenceCount::ImplicitOne);
+        assert_eq!(allocation, None);
     }
 
     struct ExternalSlice<'a>(&'a [u8]);

@@ -69,6 +69,72 @@ impl ObjectHeader {
             )
         })
     }
+
+    /// Returns `true` if the header retains a message of type `msg_type`.
+    pub fn has_message(&self, msg_type: MessageType) -> bool {
+        self.messages
+            .iter()
+            .any(|message| message.msg_type == msg_type)
+    }
+
+    /// Returns `true` if the header describes a version 1 or version 2 group.
+    ///
+    /// Returns `true` when [`Self::is_v1_group`] or [`Self::is_v2_group`] is `true`.
+    pub fn is_group(&self) -> bool {
+        self.is_v1_group() || self.is_v2_group()
+    }
+
+    /// Returns `true` if the header retains [`MessageType::SYMBOL_TABLE`].
+    pub fn is_v1_group(&self) -> bool {
+        self.has_message(MessageType::SYMBOL_TABLE)
+    }
+
+    /// Returns `true` if the header retains [`MessageType::LINK_INFO`] or [`MessageType::LINK`].
+    pub fn is_v2_group(&self) -> bool {
+        self.messages
+            .iter()
+            .any(|message| matches!(message.msg_type, MessageType::LINK_INFO | MessageType::LINK))
+    }
+
+    /// Returns `true` if the header describes a committed datatype.
+    ///
+    /// Returns `true` when the header retains [`MessageType::DATATYPE`], does not retain
+    /// [`MessageType::DATA_LAYOUT`], and [`Self::is_group`] is `false`. `H5O__obj_class_real` in
+    /// `H5Oint.c`, HDF5 2.2.0, tests for a group, then a dataset, then a datatype.
+    pub fn is_named_datatype(&self) -> bool {
+        self.has_message(MessageType::DATATYPE)
+            && !self.has_message(MessageType::DATA_LAYOUT)
+            && !self.is_group()
+    }
+}
+
+/// The class of an object, determined from the messages of its object header.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum ObjectClass {
+    Dataset,
+    Group,
+    NamedDatatype,
+    /// An object that does not match any of the other classes.
+    Unknown,
+}
+
+impl From<&ObjectHeader> for ObjectClass {
+    /// Classifies `header` as a group, dataset, named datatype, or unknown object.
+    ///
+    /// Checks [`ObjectHeader::is_group`], then [`MessageType::DATA_LAYOUT`], then
+    /// [`ObjectHeader::is_named_datatype`]. `H5O__obj_class_real` in `H5Oint.c`, HDF5 2.2.0,
+    /// applies the same precedence.
+    fn from(header: &ObjectHeader) -> Self {
+        if header.is_group() {
+            Self::Group
+        } else if header.has_message(MessageType::DATA_LAYOUT) {
+            Self::Dataset
+        } else if header.is_named_datatype() {
+            Self::NamedDatatype
+        } else {
+            Self::Unknown
+        }
+    }
 }
 
 /// The version of an object header.

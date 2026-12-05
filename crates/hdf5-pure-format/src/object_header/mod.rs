@@ -10,7 +10,7 @@ pub(crate) mod v2;
 
 pub use body::{BodyOrigin, BorrowedBody, OwnedBody, TypedBody};
 pub use filter::MessageFilter;
-pub use header::{HeaderMessage, OHDR_SIGNATURE, ObjectHeader, ObjectHeaderVersion};
+pub use header::{HeaderMessage, OHDR_SIGNATURE, ObjectClass, ObjectHeader, ObjectHeaderVersion};
 pub use reference_count::ObjectReferenceCount;
 pub use reference_count::ObjectReferenceCountField;
 pub use reference_count::ObjectReferenceCountIssue;

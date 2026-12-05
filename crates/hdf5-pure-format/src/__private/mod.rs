@@ -374,6 +374,7 @@ pub use crate::object_header::OBJECT_HEADER_V1_MESSAGE_PREFIX_LEN;
 pub use crate::object_header::OBJECT_HEADER_V1_PROBE_LEN;
 pub use crate::object_header::OBJECT_HEADER_V1_REFERENCE_COUNT_OFFSET;
 pub use crate::object_header::OHDR_SIGNATURE;
+pub use crate::object_header::ObjectClass;
 pub use crate::object_header::ObjectHeader;
 pub use crate::object_header::ObjectHeaderAllocation;
 pub use crate::object_header::ObjectHeaderAllocationGeometry;

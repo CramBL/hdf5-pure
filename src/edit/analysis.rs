@@ -846,7 +846,7 @@ impl ObjectLinks {
     fn read(engine: &WriteEngine, header: &ObjectHeader) -> Result<Self, Error> {
         let mut links = Vec::new();
         let mut topology_error = None;
-        if group_v2::is_group(header) {
+        if header.is_group() {
             for entry in group_v2::resolve_group_entries(
                 PhysicalView::new(&engine.opened_source()),
                 AccessMode::ReadWrite,
