@@ -1629,7 +1629,7 @@ fn a_root_that_is_not_a_group_reports_an_empty_path() {
     sb.root_group_address = addresses
         .to_stored(PhysicalAddress::new(
             group_v2::resolve_read_path_any_from_bytes(
-                PhysicalBytes::for_test(&bytes, AddressMap::from_effective_base(sb.base_address)),
+                PhysicalBytes::new(&bytes, AddressMap::from_effective_base(sb.base_address)),
                 AccessMode::ReadOnly,
                 &sb,
                 FormatWidths {

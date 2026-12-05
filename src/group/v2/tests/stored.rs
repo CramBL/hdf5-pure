@@ -25,8 +25,8 @@ use crate::reader::OpenedSource;
 use crate::source::BytesSource;
 use crate::source::MetadataCacheConfig;
 use crate::source::MetadataCachingSource;
+use crate::source::OriginalSource;
 use crate::source::PhysicalBytes;
-use crate::source::PhysicalView;
 use crate::source::Source;
 use crate::width::FormatWidths;
 
@@ -55,7 +55,7 @@ fn dense_group_lookup_and_listing_use_the_captured_frame(
     let opened = OpenedSource::for_test(&source, ImageFormat::new(widths, addresses));
     let entries = if resident {
         group_v2::resolve_group_entries_from_bytes(
-            PhysicalBytes::for_test(&physical, addresses),
+            PhysicalBytes::new(&physical, addresses),
             AccessMode::ReadOnly,
             &header,
             widths,
@@ -64,7 +64,7 @@ fn dense_group_lookup_and_listing_use_the_captured_frame(
         )
     } else {
         group_v2::resolve_group_entries(
-            PhysicalView::new(&opened),
+            opened.physical_view(),
             AccessMode::ReadOnly,
             &header,
             None,
@@ -87,7 +87,7 @@ fn dense_group_lookup_and_listing_use_the_captured_frame(
     assert_eq!(names, expected);
     let target = if resident {
         group_v2::find_noncompact_link_from_bytes(
-            PhysicalBytes::for_test(&physical, addresses),
+            PhysicalBytes::new(&physical, addresses),
             AccessMode::ReadOnly,
             &header,
             widths,
@@ -96,7 +96,7 @@ fn dense_group_lookup_and_listing_use_the_captured_frame(
         )
     } else {
         group_v2::find_noncompact_link(
-            PhysicalView::new(&opened),
+            opened.physical_view(),
             AccessMode::ReadOnly,
             &header,
             None,
@@ -114,7 +114,7 @@ fn dense_group_lookup_and_listing_use_the_captured_frame(
                 .object_header_address,
         })
     );
-    let stored = PhysicalView::new(&opened).stored();
+    let stored = opened.physical_view().stored();
     let heap = HeapSource::new(&stored);
     let (_, range) =
         fractal_heap::read_header_and_range_from_source(&heap, heap_address, widths).unwrap();
@@ -163,12 +163,10 @@ fn dense_group_walks_preserve_storage_error_precedence(
     let addresses = AddressMap::from_effective_base(BaseAddress::new(base));
     let source = BytesSource::new(&physical);
     let opened = OpenedSource::for_test(&source, ImageFormat::new(widths, addresses));
-    let stored = PhysicalView::new(&opened).stored();
+    let stored = opened.physical_view().stored();
     let error = if resident {
         group_v2::resolve_dense_entries(
-            PhysicalBytes::for_test(&physical, addresses)
-                .stored()
-                .unwrap(),
+            PhysicalBytes::new(&physical, addresses).stored().unwrap(),
             AccessMode::ReadOnly,
             &info,
             heap_address,
@@ -213,7 +211,7 @@ fn dense_group_heap_bounds_preserve_reader_errors(
     physical.extend_from_slice(&image);
     let source = BytesSource::new(&physical);
     let opened = OpenedSource::for_test(&source, ImageFormat::new(widths, addresses));
-    let stored = PhysicalView::new(&opened).stored();
+    let stored = opened.physical_view().stored();
     let prefix = FractalHeapHeaderLocator::new(
         addresses.to_physical(heap_address).unwrap(),
         widths.offsets,
@@ -224,9 +222,7 @@ fn dense_group_heap_bounds_preserve_reader_errors(
     let (error, expected) = if resident {
         (
             group_v2::resolve_dense_entries(
-                PhysicalBytes::for_test(&physical, addresses)
-                    .stored()
-                    .unwrap(),
+                PhysicalBytes::new(&physical, addresses).stored().unwrap(),
                 AccessMode::ReadOnly,
                 &info,
                 heap_address,
@@ -279,7 +275,7 @@ fn dense_group_reads_preserve_metadata_ownership_and_cache_admission(
     let cached = MetadataCachingSource::new(source, MetadataCacheConfig::new(8192));
     let addresses = AddressMap::from_effective_base(BaseAddress::new(base));
     let opened = OpenedSource::for_test(&cached, ImageFormat::new(widths, addresses));
-    let stored = PhysicalView::new(&opened).stored();
+    let stored = opened.physical_view().stored();
     let first = group_v2::resolve_dense_entries_from_source(
         &stored,
         AccessMode::ReadOnly,

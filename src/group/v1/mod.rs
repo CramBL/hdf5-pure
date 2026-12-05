@@ -521,6 +521,7 @@ mod tests {
     use crate::message_type::MessageType;
     use crate::object_header::ObjectHeader;
     use crate::placed_source::PlacedSource;
+    use crate::source::SourceReader;
 
     #[derive(Clone, Copy, Debug)]
     enum DataSegment {
@@ -779,7 +780,7 @@ mod tests {
         let widths = format_widths(widths);
         [
             resolve_v1_group_entries_from_bytes(
-                PhysicalBytes::for_test(&group.file(base), addresses(base)),
+                PhysicalBytes::new(&group.file(base), addresses(base)),
                 &group.message,
                 widths,
                 group_leaf_node_k,
@@ -804,7 +805,7 @@ mod tests {
         let mut streaming = Vec::new();
         [
             visit_v1_group_links_from_bytes(
-                PhysicalBytes::for_test(&group.file(base), addresses(base)),
+                PhysicalBytes::new(&group.file(base), addresses(base)),
                 &group.message,
                 widths,
                 k(2),
@@ -841,7 +842,7 @@ mod tests {
         let name = LinkName::new(name).unwrap();
         [
             find_link_from_bytes(
-                PhysicalBytes::for_test(&group.file(base), addresses(base)),
+                PhysicalBytes::new(&group.file(base), addresses(base)),
                 &group.message,
                 widths,
                 k(2),
@@ -864,7 +865,7 @@ mod tests {
         let widths = format_widths(widths);
         [
             resolve_v1_group_links_from_bytes(
-                PhysicalBytes::for_test(&group.file(base), addresses(base)),
+                PhysicalBytes::new(&group.file(base), addresses(base)),
                 &group.message,
                 widths,
                 k(2),
@@ -919,7 +920,8 @@ mod tests {
         let source: &dyn Source = if owned { &allocating } else { &borrowed };
         let cached = MetadataCachingSource::new(source, MetadataCacheConfig::new(8192));
         let widths = format_widths(Widths::EIGHT);
-        let physical = PhysicalView::for_test(&cached, ImageFormat::new(widths, addresses(base)));
+        let physical =
+            SourceReader::physical_view(&cached, ImageFormat::new(widths, addresses(base)));
         let first = resolve_v1_group_links(physical, &group.message, k(2)).unwrap();
         assert_eq!(first, owned_links(&[CHILDREN]));
         let before = cached.metadata_cache_stats().unwrap();
@@ -1315,7 +1317,7 @@ mod tests {
         };
         assert_eq!(
             resolve_v1_group_entries(
-                PhysicalView::for_test(
+                SourceReader::physical_view(
                     &source,
                     ImageFormat::new(format_widths(Widths::EIGHT), addresses(512)),
                 ),
@@ -1450,7 +1452,7 @@ mod tests {
         let root_sym = get_root_sym_table(file_data, &sb);
 
         let entries = resolve_v1_group_entries_from_bytes(
-            PhysicalBytes::for_test(file_data, addresses(0)),
+            PhysicalBytes::new(file_data, addresses(0)),
             &root_sym,
             FormatWidths {
                 offsets: sb.offset_size,

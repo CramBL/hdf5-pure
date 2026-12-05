@@ -16,7 +16,7 @@ use crate::edit::object_header::OhRegion;
 use crate::edit::test_util;
 use crate::message_type::MessageType;
 use crate::object_path::ObjectPath;
-use crate::source::PhysicalView;
+use crate::source::OriginalSource;
 
 #[test]
 fn dense_reversion_preserves_encoded_records_and_prefix() {
@@ -51,7 +51,7 @@ fn dense_reversion_preserves_encoded_records_and_prefix() {
     file.close().unwrap();
     let mut engine = test_util::open_engine(&path);
     let address = crate::group::v2::resolve_path_any(
-        PhysicalView::new(&engine.opened_source()),
+        engine.opened_source().physical_view(),
         AccessMode::ReadWrite,
         engine.superblock(),
         &ObjectPath::parse("g"),
@@ -68,7 +68,7 @@ fn dense_reversion_preserves_encoded_records_and_prefix() {
     let (info_start, info_body, info) = attributes::find_attribute_info(&region).unwrap().unwrap();
     let mut bodies = BTreeMap::new();
     attribute::visit_dense_attribute_messages_from_source(
-        &PhysicalView::new(&engine.opened_source()).stored(),
+        &engine.opened_source().physical_view().stored(),
         AccessMode::ReadWrite,
         &info,
         info.fractal_heap_address().unwrap(),

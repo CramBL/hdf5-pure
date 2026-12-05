@@ -140,7 +140,7 @@ mod tests {
     use super::*;
     use crate::placed_source::PlacedSource;
     use crate::source::BytesSource;
-    use crate::source::StoredView;
+    use crate::source::SourceReader;
     use crate::width::OffsetWidth;
 
     #[rstest]
@@ -205,7 +205,7 @@ mod tests {
         );
         file.splice(..0, vec![0; base.to_usize().unwrap()]);
         let snods = collect_symbol_table_nodes(
-            PhysicalBytes::for_test(
+            PhysicalBytes::new(
                 &file,
                 AddressMap::from_effective_base(BaseAddress::new(base)),
             ),
@@ -238,7 +238,7 @@ mod tests {
         );
         file.splice(..0, vec![0; base.to_usize().unwrap()]);
         let err = collect_symbol_table_nodes(
-            PhysicalBytes::for_test(
+            PhysicalBytes::new(
                 &file,
                 AddressMap::from_effective_base(BaseAddress::new(base)),
             ),
@@ -277,7 +277,7 @@ mod tests {
         );
         file.splice(..0, vec![0; base.to_usize().unwrap()]);
         let err = collect_symbol_table_nodes(
-            PhysicalBytes::for_test(
+            PhysicalBytes::new(
                 &file,
                 AddressMap::from_effective_base(BaseAddress::new(base)),
             ),
@@ -348,7 +348,7 @@ mod tests {
         image.splice(..0, vec![0; base.to_usize().unwrap()]);
         assert_eq!(
             collect_symbol_table_nodes(
-                PhysicalBytes::for_test(
+                PhysicalBytes::new(
                     &image,
                     AddressMap::from_effective_base(BaseAddress::new(base))
                 ),
@@ -418,7 +418,7 @@ mod tests {
         resident.extend_from_slice(&bytes);
         assert_eq!(
             collect_symbol_table_nodes(
-                PhysicalBytes::for_test(
+                PhysicalBytes::new(
                     &resident,
                     AddressMap::from_effective_base(BaseAddress::new(base))
                 ),
@@ -447,7 +447,7 @@ mod tests {
         let widths = FormatWidths::from_sizes(8, 8).unwrap();
         assert_eq!(
             collect_symbol_table_nodes(
-                PhysicalBytes::for_test(&image, addresses),
+                PhysicalBytes::new(&image, addresses),
                 StoredAddress::ZERO,
                 widths
             )
@@ -458,7 +458,7 @@ mod tests {
             },
         );
         let source = BytesSource::new(&image);
-        let stored = StoredView::for_test(&source, addresses);
+        let stored = SourceReader::stored_view(&source, addresses);
         assert_eq!(
             collect_symbol_table_nodes_from_source(&stored, StoredAddress::ZERO, widths)
                 .unwrap_err(),
@@ -474,14 +474,14 @@ mod tests {
         let addresses = AddressMap::from_effective_base(BaseAddress::new(512));
         let widths = FormatWidths::from_sizes(8, 8).unwrap();
         let source = BytesSource::new(&[]);
-        let stored = StoredView::for_test(&source, addresses);
+        let stored = SourceReader::stored_view(&source, addresses);
         let expected = FormatError::OffsetOverflow {
             offset: u64::MAX - 1,
             length: 512,
         };
         assert_eq!(
             collect_symbol_table_nodes(
-                PhysicalBytes::for_test(&[], addresses),
+                PhysicalBytes::new(&[], addresses),
                 StoredAddress::new(u64::MAX - 1),
                 widths
             )

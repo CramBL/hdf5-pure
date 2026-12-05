@@ -15,7 +15,7 @@ use crate::edit::test_util;
 use crate::fractal_heap_storage;
 use crate::fractal_heap_storage::FractalHeapAllocation;
 use crate::object_path::ObjectPath;
-use crate::source::PhysicalView;
+use crate::source::OriginalSource;
 use crate::{AttrValue, File};
 
 #[rstest]
@@ -86,7 +86,7 @@ fn allocations(
 ) -> Vec<NonEmptyRange<StoredAddress>> {
     let engine = test_util::open_engine(path);
     let address = crate::group::v2::resolve_path_any(
-        PhysicalView::new(&engine.opened_source()),
+        engine.opened_source().physical_view(),
         AccessMode::ReadWrite,
         engine.superblock(),
         &ObjectPath::parse("g"),
@@ -101,7 +101,7 @@ fn allocations(
     .unwrap();
     let mut allocations = Vec::new();
     let opened = engine.opened_source();
-    let source = PhysicalView::new(&opened).stored();
+    let source = opened.physical_view().stored();
     let attribute_info = attributes::find_attribute_info(&region).unwrap();
     assert_eq!(
         attribute_info.is_none(),

@@ -3399,7 +3399,7 @@ mod tests {
         let addresses = AddressMap::from_effective_base(BaseAddress::new(512));
         assert_eq!(
             chunk_index::collect_resident_chunks_for_layout(
-                PhysicalBytes::for_test(&image, addresses).stored().unwrap(),
+                PhysicalBytes::new(&image, addresses).stored().unwrap(),
                 ChunkIndexLayout::BTreeV2 {
                     address: Some(StoredAddress::new(if child { 0 } else { invalid_address })),
                 },
@@ -4094,7 +4094,7 @@ mod tests {
         } else {
             Box::new(BytesSource::new(file))
         };
-        let framed = source::StoredView::for_test(
+        let framed = source::SourceReader::stored_view(
             source.as_ref(),
             AddressMap::from_effective_base(BaseAddress::new(base.to_u64())),
         );
@@ -5016,7 +5016,7 @@ mod tests {
             inner: &cache,
             requests: RefCell::new(Vec::new()),
         };
-        let stored = source::StoredView::for_test(&observed, context.address_map());
+        let stored = source::SourceReader::stored_view(&observed, context.address_map());
         let dataspace = Dataspace::simple(
             vec![2],
             Some(vec![match kind {
@@ -7257,7 +7257,7 @@ mod tests {
         let spec = RawReadSpec::parse(&layout, &dataspace, &datatype, None, fill).unwrap();
 
         let recording = RecordingBytesSource::new(&tree.image);
-        let stored = source::PhysicalView::for_test(
+        let stored = source::SourceReader::physical_view(
             &recording,
             ImageFormat::new(
                 FORMAT_WIDTHS,

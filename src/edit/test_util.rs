@@ -66,6 +66,7 @@ use crate::object_path::ObjectPath;
 use crate::object_path::ObjectPathBuf;
 use crate::reader::File;
 use crate::source::MetadataCacheConfig;
+use crate::source::OriginalSource;
 use crate::source::PhysicalBytes;
 use crate::source::PhysicalView;
 use crate::source::Source;
@@ -462,7 +463,7 @@ pub(in crate::edit) fn assert_huge_subtree_reclaimed(path: &Path) {
     let mut session = WriteEngine::open_with_locking(path, FileLocking::Enabled).unwrap();
     let resolve = |object_path: &ObjectPathBuf| {
         crate::group::v2::resolve_path_any(
-            PhysicalView::new(&session.opened_source()),
+            session.opened_source().physical_view(),
             AccessMode::ReadWrite,
             session.superblock(),
             &object_path.as_path(),
@@ -496,7 +497,7 @@ pub(in crate::edit) fn assert_huge_subtree_reclaimed(path: &Path) {
         .expect("the dense link storage is structurally complete");
     session.assert_ownership_covers_storage(&link_storage, false);
     let heap = crate::fractal_heap_storage::collect_fractal_heap_storage_from_source(
-        &PhysicalView::new(&session.opened_source()).stored(),
+        &session.opened_source().physical_view().stored(),
         heap_address,
         crate::file_writer::WIDTHS,
     )
@@ -808,7 +809,7 @@ pub(in crate::edit) fn assert_index_reclamation(path: &Path, order: DatatypeByte
     let page_size = s.space.page_size().expect("a paged file has a page size");
     assert_eq!(page_size.get(), PAGE);
     let victim_addr = crate::group::v2::resolve_path_any_from_bytes(
-        PhysicalBytes::for_test(
+        PhysicalBytes::new(
             s.image.as_slice().unwrap(),
             AddressMap::from_effective_base(s.context.superblock().base_address),
         ),

@@ -394,7 +394,7 @@ mod tests {
     #[cfg(feature = "std")]
     use crate::source::ReadSeekSource;
     use crate::source::Source;
-    use crate::source::StoredView;
+    use crate::source::SourceReader;
 
     #[rstest::rstest]
     #[case::root(7, Some(7), 1)]
@@ -420,7 +420,7 @@ mod tests {
         let addresses = AddressMap::from_effective_base(BaseAddress::ZERO);
         assert_eq!(
             search_btree_v2(
-                &StoredView::for_test(&source, addresses),
+                &SourceReader::stored_view(&source, addresses),
                 &layout,
                 |record| Ok(record[0].cmp(&wanted))
             )
@@ -431,7 +431,7 @@ mod tests {
         assert_eq!(source.reads.get(), reads);
         assert_eq!(
             search_btree_v2(
-                &PhysicalBytes::for_test(tree.file.as_slice(), addresses)
+                &PhysicalBytes::new(tree.file.as_slice(), addresses)
                     .stored()
                     .unwrap(),
                 &layout,
@@ -455,7 +455,10 @@ mod tests {
         };
         assert_eq!(
             search_btree_v2(
-                &StoredView::for_test(&source, AddressMap::from_effective_base(BaseAddress::ZERO)),
+                &SourceReader::stored_view(
+                    &source,
+                    AddressMap::from_effective_base(BaseAddress::ZERO)
+                ),
                 &layout,
                 |_| { panic!("an empty tree has no record to compare") }
             )
@@ -500,7 +503,7 @@ mod tests {
         let layout = BTreeV2Layout::new(&header, OffsetWidth::Eight).unwrap();
         let mut comparisons = 0;
         let result = search_btree_v2(
-            &PhysicalBytes::for_test(
+            &PhysicalBytes::new(
                 bytes.as_slice(),
                 AddressMap::from_effective_base(BaseAddress::ZERO),
             )
@@ -567,8 +570,8 @@ mod tests {
             reads: Cell::new(0),
             read_bytes: Cell::new(0),
         };
-        let stored = StoredView::for_test(&source, addresses);
-        let resident = PhysicalBytes::for_test(&bytes, addresses).stored().unwrap();
+        let stored = SourceReader::stored_view(&source, addresses);
+        let resident = PhysicalBytes::new(&bytes, addresses).stored().unwrap();
         let header = BTreeV2Header::decode_prefix(resident.metadata_frame().bytes(), FORMAT_WIDTHS)
             .unwrap()
             .into_value();
@@ -812,7 +815,7 @@ mod tests {
         let addresses = AddressMap::from_effective_base(BaseAddress::new(base));
         assert_eq!(
             search_btree_v2(
-                &StoredView::for_test(&source, addresses),
+                &SourceReader::stored_view(&source, addresses),
                 &layout,
                 |_| panic!("the metadata read fails before comparing records"),
             )
@@ -856,7 +859,7 @@ mod tests {
         let addresses = AddressMap::from_effective_base(BaseAddress::ZERO);
         assert_eq!(
             search_btree_v2(
-                &StoredView::for_test(&source, addresses),
+                &SourceReader::stored_view(&source, addresses),
                 &layout,
                 |record| {
                     assert_eq!(
@@ -870,9 +873,11 @@ mod tests {
             Some(rec(0))
         );
         assert_eq!(
-            search_btree_v2(&StoredView::for_test(&source, addresses), &layout, |_| {
-                Err(FormatError::InvalidLinkType(99))
-            })
+            search_btree_v2(
+                &SourceReader::stored_view(&source, addresses),
+                &layout,
+                |_| { Err(FormatError::InvalidLinkType(99)) }
+            )
             .unwrap_err(),
             FormatError::InvalidLinkType(99)
         );
@@ -909,8 +914,8 @@ mod tests {
             bytes: &bytes,
             origin: 37,
         };
-        let source_view = StoredView::for_test(&source, addresses);
-        let resident_view = PhysicalBytes::for_test(&bytes, addresses).stored().unwrap();
+        let source_view = SourceReader::stored_view(&source, addresses);
+        let resident_view = PhysicalBytes::new(&bytes, addresses).stored().unwrap();
         let reader: &dyn ReadAt<StoredAddress> = if resident {
             &resident_view
         } else {
@@ -1006,7 +1011,7 @@ mod tests {
         let addresses = AddressMap::from_effective_base(BaseAddress::ZERO);
         assert_eq!(
             search_btree_v2(
-                &PhysicalBytes::for_test(tree.file.as_slice(), addresses)
+                &PhysicalBytes::new(tree.file.as_slice(), addresses)
                     .stored()
                     .unwrap(),
                 &layout,
@@ -1017,7 +1022,7 @@ mod tests {
         );
         assert_eq!(
             search_btree_v2(
-                &PhysicalBytes::for_test(tree.file.as_slice(), addresses)
+                &PhysicalBytes::new(tree.file.as_slice(), addresses)
                     .stored()
                     .unwrap(),
                 &layout,
@@ -1040,7 +1045,7 @@ mod tests {
         let addresses = AddressMap::from_effective_base(BaseAddress::ZERO);
         assert_eq!(
             search_btree_v2(
-                &PhysicalBytes::for_test(bytes, addresses).stored().unwrap(),
+                &PhysicalBytes::new(bytes, addresses).stored().unwrap(),
                 &layout,
                 |_| Ok(Ordering::Equal)
             )
@@ -1052,7 +1057,7 @@ mod tests {
         );
         assert_eq!(
             search_btree_v2(
-                &StoredView::for_test(&BytesSource::new(bytes), addresses),
+                &SourceReader::stored_view(&BytesSource::new(bytes), addresses),
                 &layout,
                 |_| Ok(Ordering::Equal)
             )
@@ -1079,7 +1084,7 @@ mod tests {
         let addresses = AddressMap::from_effective_base(BaseAddress::ZERO);
         assert_eq!(
             search_btree_v2(
-                &PhysicalBytes::for_test(tree.file.as_slice(), addresses)
+                &PhysicalBytes::new(tree.file.as_slice(), addresses)
                     .stored()
                     .unwrap(),
                 &layout,

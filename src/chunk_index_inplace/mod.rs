@@ -4284,7 +4284,7 @@ mod tests {
 
     fn dataset_address(store: &WindowProbeStore) -> ObjectId {
         group_v2::resolve_path_any_from_bytes(
-            PhysicalBytes::for_test(
+            PhysicalBytes::new(
                 &store.data,
                 AddressMap::from_effective_base(store.superblock.base_address),
             ),
@@ -4369,7 +4369,7 @@ mod tests {
     fn the_header_walk_reads_the_prefix_window_then_the_whole_chunk_0() {
         let store = WindowProbeStore::open(build_unlimited(4, 1));
         let oh_addr = group_v2::resolve_path_any_from_bytes(
-            PhysicalBytes::for_test(
+            PhysicalBytes::new(
                 &store.data,
                 AddressMap::from_effective_base(store.superblock.base_address),
             ),
@@ -4612,7 +4612,7 @@ mod tests {
         );
         let store = WindowProbeStore::open(data);
         let oh_addr = group_v2::resolve_path_any_from_bytes(
-            PhysicalBytes::for_test(
+            PhysicalBytes::new(
                 &store.data,
                 AddressMap::from_effective_base(store.superblock.base_address),
             ),
@@ -5386,7 +5386,7 @@ mod tests {
             }
             ReferenceChange::UseOtherDataset => {
                 let address = group_v2::resolve_path_any_from_bytes(
-                    PhysicalBytes::for_test(&store.data, store.address_map()),
+                    PhysicalBytes::new(&store.data, store.address_map()),
                     AccessMode::ReadOnly,
                     &store.superblock,
                     store.widths,

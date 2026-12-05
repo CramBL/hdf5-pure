@@ -513,7 +513,7 @@ mod tests {
         #[case] effective_base: u64,
     ) {
         use crate::address::{AddressMap, BaseAddress, BaseAddressExt, ImageBounds};
-        use crate::source::{ReadSeekSource, StoredView};
+        use crate::source::{ReadSeekSource, SourceReader};
 
         let mut data = vec![0; effective_base as usize + 8];
         data[effective_base as usize..].copy_from_slice(&[9, 8, 7, 6, 5, 4, 3, 2]);
@@ -525,14 +525,14 @@ mod tests {
         .unwrap();
         let addresses: AddressMap = context.address_map();
         assert_span_bytes(
-            &crate::source::PhysicalBytes::for_test(&data, addresses)
+            &crate::source::PhysicalBytes::new(&data, addresses)
                 .stored()
                 .unwrap(),
         );
         let raw = BytesSource::new(&data);
-        assert_span_bytes(&StoredView::for_test(&raw, addresses));
+        assert_span_bytes(&SourceReader::stored_view(&raw, addresses));
         let raw = ReadSeekSource::new(std::io::Cursor::new(&data)).unwrap();
-        assert_span_bytes(&StoredView::for_test(&raw, addresses));
+        assert_span_bytes(&SourceReader::stored_view(&raw, addresses));
     }
 
     #[cfg(feature = "std")]

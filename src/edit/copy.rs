@@ -39,7 +39,7 @@ use crate::object_graph::TraversalBudget;
 use crate::object_path::ObjectPathBuf;
 use crate::reader::OpenedSource;
 use crate::shared_message::SharedResolver;
-use crate::source::{OriginalSource, PhysicalView, Source};
+use crate::source::{OriginalSource, Source};
 use crate::width::{FormatWidths, OffsetWidth};
 
 use super::attributes::{self, DenseAttrSet};
@@ -111,7 +111,7 @@ impl WriteEngine {
         }
 
         let tree = source.with_opened_source(|opened| {
-            let physical = PhysicalView::new(opened);
+            let physical = opened.physical_view();
             let bytes = physical.resident().ok_or(Error::EditUnsupported(
                 "cross-file copy requires a buffered source file (File::open or File::from_bytes), not a streaming one",
             ))?;
@@ -443,7 +443,7 @@ impl CopyTree {
         for node in core::iter::once(&self.root).chain(&self.descendants) {
             let region = node.region();
             let resolver = crate::shared_message::SourceResolver::new(
-                PhysicalView::new(source),
+                source.physical_view(),
                 AccessMode::ReadWrite,
                 None,
             );
@@ -1154,7 +1154,7 @@ impl CopyReader<'_> {
                 let geometry =
                     ChunkedGeometry::with_offset_width(widths.offsets, &dt, &ds, &layout)?;
 
-                let source = PhysicalView::new(&src).stored();
+                let source = src.physical_view().stored();
                 let infos = chunk_index::enumerate_chunks(&source, &layout, &ds, widths)?;
                 let grid = chunked_read::plan_dense_grid(infos, ds.dimensions(), geometry.spatial)
                     .ok_or(Error::EditUnsupported(
@@ -1419,7 +1419,7 @@ fn require_copy_reference_widths(
         return Ok(());
     }
     let resolver = crate::shared_message::SourceResolver::new(
-        PhysicalView::new(source),
+        source.physical_view(),
         AccessMode::ReadWrite,
         None,
     );
@@ -1598,7 +1598,7 @@ pub(super) fn screen_copied_references(
     }
     // The resolver supports committed object headers without a shared-message table.
     let resolver = crate::shared_message::SourceResolver::new(
-        PhysicalView::new(src),
+        src.physical_view(),
         AccessMode::ReadWrite,
         None,
     );

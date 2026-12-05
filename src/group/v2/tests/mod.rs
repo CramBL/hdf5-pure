@@ -258,7 +258,7 @@ fn path_navigation_uses_the_opened_image_context(#[case] source_backed: bool) {
         )
     } else {
         resolve_path_any_from_bytes(
-            PhysicalBytes::for_test(&bytes, addresses),
+            PhysicalBytes::new(&bytes, addresses),
             AccessMode::ReadOnly,
             &superblock,
             test_widths(&superblock),
@@ -280,7 +280,7 @@ fn path_navigation_uses_the_opened_image_context(#[case] source_backed: bool) {
     .unwrap();
     let (datatype, dataspace, layout) = extract_dataset(&bytes, &header, test_widths(&superblock));
     let raw = data_read::read_raw_data(
-        source::PhysicalBytes::for_test(&bytes, addresses)
+        source::PhysicalBytes::new(&bytes, addresses)
             .stored()
             .unwrap()
             .metadata_frame()
@@ -455,7 +455,7 @@ fn compact_storage_link_messages() {
     };
 
     let entries = resolve_v2_group_entries_from_bytes(
-        PhysicalBytes::for_test(&[], AddressMap::from_effective_base(BaseAddress::new(0))),
+        PhysicalBytes::new(&[], AddressMap::from_effective_base(BaseAddress::new(0))),
         AccessMode::ReadOnly,
         &oh,
         FormatWidths::from_sizes(8, 8).unwrap(),
@@ -589,7 +589,7 @@ fn integration_v2_groups_temperature() {
     ));
 
     let addr = resolve_path_any_from_bytes(
-        PhysicalBytes::for_test(file_data, AddressMap::from_effective_base(sb.base_address)),
+        PhysicalBytes::new(file_data, AddressMap::from_effective_base(sb.base_address)),
         AccessMode::ReadOnly,
         &sb,
         test_widths(&sb),
@@ -626,7 +626,7 @@ fn integration_v2_groups_humidity() {
     let sb = crate::superblock::read(file_data).unwrap().superblock;
 
     let addr = resolve_path_any_from_bytes(
-        PhysicalBytes::for_test(file_data, AddressMap::from_effective_base(sb.base_address)),
+        PhysicalBytes::new(file_data, AddressMap::from_effective_base(sb.base_address)),
         AccessMode::ReadOnly,
         &sb,
         test_widths(&sb),
@@ -663,7 +663,7 @@ fn integration_v2_many_links() {
     let sb = crate::superblock::read(file_data).unwrap().superblock;
 
     let addr = resolve_path_any_from_bytes(
-        PhysicalBytes::for_test(file_data, AddressMap::from_effective_base(sb.base_address)),
+        PhysicalBytes::new(file_data, AddressMap::from_effective_base(sb.base_address)),
         AccessMode::ReadOnly,
         &sb,
         test_widths(&sb),
@@ -700,7 +700,7 @@ fn integration_resolve_path_any_v1() {
     let sb = crate::superblock::read(file_data).unwrap().superblock;
 
     let addr = resolve_path_any_from_bytes(
-        PhysicalBytes::for_test(file_data, AddressMap::from_effective_base(sb.base_address)),
+        PhysicalBytes::new(file_data, AddressMap::from_effective_base(sb.base_address)),
         AccessMode::ReadOnly,
         &sb,
         test_widths(&sb),
@@ -737,7 +737,7 @@ fn integration_resolve_path_any_v2() {
     let sb = crate::superblock::read(file_data).unwrap().superblock;
 
     let addr = resolve_path_any_from_bytes(
-        PhysicalBytes::for_test(file_data, AddressMap::from_effective_base(sb.base_address)),
+        PhysicalBytes::new(file_data, AddressMap::from_effective_base(sb.base_address)),
         AccessMode::ReadOnly,
         &sb,
         test_widths(&sb),
@@ -774,7 +774,7 @@ fn path_not_found_v2() {
     let sb = crate::superblock::read(file_data).unwrap().superblock;
 
     let err = resolve_path_any_from_bytes(
-        PhysicalBytes::for_test(file_data, AddressMap::from_effective_base(sb.base_address)),
+        PhysicalBytes::new(file_data, AddressMap::from_effective_base(sb.base_address)),
         AccessMode::ReadOnly,
         &sb,
         test_widths(&sb),

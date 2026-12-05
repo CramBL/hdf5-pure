@@ -27,7 +27,7 @@ use crate::object_graph::ObjectId;
 use crate::object_path::LinkNameBuf;
 use crate::reader::OpenedSource;
 use crate::shared_message::DatatypeLocation;
-use crate::source::{BytesSource, PhysicalView, SourceReader};
+use crate::source::{BytesSource, OriginalSource, SourceReader};
 use crate::superblock;
 use crate::type_builders;
 use crate::width::{FormatWidths, LengthWidth, OffsetWidth};
@@ -163,7 +163,7 @@ fn append_native_dataset(widths: FormatWidths, index_case: IndexCase, filtered: 
         };
         assert!(index_case.matches(index), "{index:?}");
         let chunks = crate::chunk_index::enumerate_chunks(
-            &PhysicalView::new(&opened).stored(),
+            &opened.physical_view().stored(),
             &layout,
             &dataspace,
             widths,

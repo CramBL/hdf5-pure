@@ -337,6 +337,7 @@ use crate::page_publication_failure::{PagePublicationFailure, PublicationFailure
 use crate::reader::{FileAccessProperties, OpenedSource, PersistedFreeSpacePolicy};
 use crate::sohm::SharedMessageTableMessage;
 use crate::source::MetadataCacheConfig;
+use crate::source::OriginalSource;
 use crate::source::PhysicalView;
 use crate::source::Source;
 use crate::source::SourceReader;
@@ -1170,7 +1171,7 @@ impl OpeningSession {
         }
         self.session.set_page_buffer_size(page_buffer)?;
         let metadata = self.shared_table.map(|message| {
-            OpeningMetadata::from_message(PhysicalView::new(&self.session.opened_source()), message)
+            OpeningMetadata::from_message(self.session.opened_source().physical_view(), message)
         });
         Ok((self.session, metadata))
     }
@@ -2077,7 +2078,7 @@ impl WriteEngine {
             })
             .map(|(slot, addr)| {
                 let read = free_space_manager::read_persisted_sections(
-                    PhysicalView::new(&self.opened_source()),
+                    self.opened_source().physical_view(),
                     &[DecodedStoredAddress::Defined(addr)],
                 );
                 (
@@ -2555,7 +2556,7 @@ impl WriteEngine {
         };
         let opened = self.opened_source();
         let Ok(summary) = SharedTableSummary::read(
-            PhysicalView::new(&opened),
+            opened.physical_view(),
             AccessMode::ReadWrite,
             PhysicalAddress::new(abs),
         ) else {
@@ -2565,7 +2566,7 @@ impl WriteEngine {
             return Ok(None);
         };
         Ok(Some(crate::sohm::read_table_from_source(
-            &PhysicalView::new(&opened).stored(),
+            &opened.physical_view().stored(),
             &message,
             widths.offsets,
         )?))
@@ -2587,7 +2588,7 @@ impl WriteEngine {
             return Ok(());
         };
         let opened = self.opened_source();
-        let stored = PhysicalView::new(&opened).stored();
+        let stored = opened.physical_view().stored();
         for index in &table.indexes {
             let records =
                 crate::sohm::read_index_records_from_source(&stored, index, self.context.widths())?;

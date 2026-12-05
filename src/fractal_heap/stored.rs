@@ -246,7 +246,7 @@ mod tests {
     #[cfg(feature = "std")]
     use crate::source::PhysicalBytes;
     use crate::source::Source;
-    use crate::source::StoredView;
+    use crate::source::SourceReader;
     use crate::width::LengthWidth;
     use crate::width::OffsetWidth;
 
@@ -281,9 +281,9 @@ mod tests {
             },
         );
         let addresses = AddressMap::from_effective_base(BaseAddress::new(base));
-        let stored = StoredView::for_test(&cached, addresses);
+        let stored = SourceReader::stored_view(&cached, addresses);
         let source = if resident {
-            HeapSource::resident(PhysicalBytes::for_test(&bytes, addresses).stored().unwrap())
+            HeapSource::resident(PhysicalBytes::new(&bytes, addresses).stored().unwrap())
         } else {
             HeapSource::new(&stored)
         };
@@ -337,7 +337,7 @@ mod tests {
         #[case] error: FormatError,
     ) {
         let source = AllocatingSource { bytes: &[], origin };
-        let stored = StoredView::for_test(
+        let stored = SourceReader::stored_view(
             &source,
             AddressMap::from_effective_base(BaseAddress::new(base)),
         );

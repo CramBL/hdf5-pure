@@ -183,10 +183,11 @@ fn a_complete_source_open_reads_the_extension_once(
             )
             .unwrap();
             let empty = OpeningMetadata::from_message(
-                PhysicalView::new(&OpenedSource::for_test(
+                OpenedSource::for_test(
                     source.as_ref(),
                     ImageFormat::new(widths, opened.address_map()),
-                )),
+                )
+                .physical_view(),
                 Ok(None),
             );
             PreviousOpening::new(FileInner::from_parts(
@@ -294,10 +295,8 @@ fn a_complete_writable_open_reuses_prepared_extension_facts(
                 session.address_map().effective_base().get(),
             )
             .unwrap();
-            let empty = OpeningMetadata::from_message(
-                PhysicalView::new(&session.opened_source()),
-                Ok(None),
-            );
+            let empty =
+                OpeningMetadata::from_message(session.opened_source().physical_view(), Ok(None));
             PreviousOpening::new(FileInner::from_parts(
                 Backend::Edit(Box::new(Mutex::new(session))),
                 AccessMode::ReadWrite,
@@ -454,7 +453,7 @@ impl PreviousOpening {
                 .ok()?
                 .into_value();
             file.with_opened_source(|source| {
-                OpeningMetadata::from_message(PhysicalView::new(source), Ok(Some(message)))
+                OpeningMetadata::from_message(source.physical_view(), Ok(Some(message)))
                     .into_table()
             })
         })();

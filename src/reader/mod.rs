@@ -55,6 +55,7 @@ use crate::edit::StagedObject;
 use crate::edit::SyncPolicy;
 use crate::edit::WriteEngine;
 use crate::element::{ElementDecoder, H5Element};
+use crate::source::OriginalSource;
 use crate::type_builders::DatasetBuilder;
 
 #[cfg(any(doc, test))]
@@ -1810,12 +1811,8 @@ impl FileInner {
     /// objects with inline metadata when the shared-message table is unavailable.
     fn read_sohm_table(&self) -> Option<Box<crate::sohm::SohmTable>> {
         self.with_opened_source(|source| {
-            OpeningMetadata::read(
-                PhysicalView::new(source),
-                self.access_mode,
-                &self.superblock,
-            )
-            .into_table()
+            OpeningMetadata::read(source.physical_view(), self.access_mode, &self.superblock)
+                .into_table()
         })
     }
 
@@ -1901,7 +1898,7 @@ impl FileInner {
             Backend::Edit(m) => {
                 let core = m.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
                 let source = core.opened_source();
-                let physical = PhysicalView::new(&source);
+                let physical = source.physical_view();
                 match physical.resident() {
                     Some(bytes) => group_v2::resolve_read_path_any_from_bytes(
                         bytes,
@@ -1916,7 +1913,7 @@ impl FileInner {
                 }
             }
             _ => self.with_opened_source(|source| {
-                let physical = PhysicalView::new(source);
+                let physical = source.physical_view();
                 match physical.resident() {
                     Some(bytes) => group_v2::resolve_read_path_any_from_bytes(
                         bytes,
@@ -2169,7 +2166,7 @@ impl FileInner {
     ) -> Result<Vec<GroupEntry>, Error> {
         let k = group_v1::group_leaf_node_k(&self.superblock);
         self.with_opened_source(|source| {
-            let physical = PhysicalView::new(source);
+            let physical = source.physical_view();
             match physical.resident() {
                 Some(bytes) => group_v2::resolve_group_entries_from_bytes(
                     bytes,
@@ -2220,7 +2217,7 @@ impl FileInner {
         let inspection = self
             .with_opened_source(|source| {
                 group_v2::storage::inspect_group_links(
-                    PhysicalView::new(source),
+                    source.physical_view(),
                     self.access_mode(),
                     header,
                     group_v1::group_leaf_node_k(&self.superblock),
@@ -2266,7 +2263,7 @@ impl FileInner {
         let k = group_v1::group_leaf_node_k(&self.superblock);
         let access = self.access_mode();
         self.with_opened_source(|source| {
-            let physical = PhysicalView::new(source);
+            let physical = source.physical_view();
             match physical.resident() {
                 Some(bytes) => group_v2::find_child_target_from_bytes(
                     bytes,
@@ -2320,7 +2317,7 @@ impl FileInner {
         let reference = body.decode::<SharedMessageRef>(self.widths)?;
         let resolved = self.with_opened_source(|source| {
             SourceResolver::with_resident(
-                PhysicalView::new(source),
+                source.physical_view(),
                 self.access_mode(),
                 self.sohm_table.as_deref(),
             )?
@@ -2365,7 +2362,7 @@ impl FileInner {
         hdr: &ObjectHeader,
     ) -> Result<Vec<crate::attribute::AttributeMessage>, Error> {
         self.with_opened_source(|source| {
-            let physical = PhysicalView::new(source);
+            let physical = source.physical_view();
             match physical.resident() {
                 Some(bytes) => attribute::extract_attributes_full_from_bytes(
                     bytes.stored()?,
@@ -2396,7 +2393,7 @@ impl FileInner {
     ) -> Result<AttributeReconstruction, Error> {
         let stored = self.with_opened_source(|source| {
             attribute::extract_stored_attributes(
-                PhysicalView::new(source),
+                source.physical_view(),
                 self.access_mode(),
                 header,
                 self.sohm_table.as_deref(),
@@ -2412,7 +2409,7 @@ impl FileInner {
         cache: &ChunkCache,
     ) -> Result<Vec<u8>, FormatError> {
         self.with_opened_source(|source| {
-            let physical = PhysicalView::new(source);
+            let physical = source.physical_view();
             match physical.resident() {
                 Some(bytes) => {
                     data_read::read_raw_data_cached(bytes.stored()?, spec, self.widths, cache)
@@ -2437,7 +2434,7 @@ impl FileInner {
             return self.read_dataset_raw(region.spec(), cache);
         }
         self.with_opened_source(|source| {
-            let physical = PhysicalView::new(source);
+            let physical = source.physical_view();
             match physical.resident() {
                 Some(bytes) => {
                     read_region_framed(&bytes.stored()?, region, self.widths, cache, pass)
@@ -7326,7 +7323,7 @@ the same commit to replace it",
         // chunks reached first. See [`CachePass`].
         let pass = self.chunk_cache.begin_pass();
         self.file.with_opened_source(|source| {
-            let indexes = PhysicalView::new(source).stored();
+            let indexes = source.physical_view().stored();
 
             let mut chunks = matches!(spec.storage(), RawReadStorage::Chunked { .. })
                 .then(|| ChunkRead::new(spec, self.file.widths, &self.chunk_cache, pass));
@@ -7870,7 +7867,7 @@ the same commit to replace it",
         // node, so the walk runs over a view of the file framed at the base. Every address it
         // reports stays in that frame.
         self.file.with_opened_source(|source| {
-            let indexes = PhysicalView::new(source).stored();
+            let indexes = source.physical_view().stored();
             Ok(crate::chunk_index::collect_chunks_for_layout(
                 &indexes,
                 index,

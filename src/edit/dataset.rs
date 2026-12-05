@@ -73,7 +73,7 @@ use crate::prepared_chunk::ChunkEncoding;
 use crate::prepared_chunk::PreparedChunk;
 use crate::reader::OpenedSource;
 use crate::shared_message::DatatypeLocation;
-use crate::source::{OriginalSource, PhysicalView, Source};
+use crate::source::{OriginalSource, Source};
 use crate::type_builders::{self, DatasetBuilder, VlStringStaging};
 use crate::width::FormatWidths;
 
@@ -464,7 +464,7 @@ impl WriteEngine {
                 if self.fresh_page_boundary.is_none()
                     && let Some(writes) = try_inplace_chunk_writes(
                         widths,
-                        &PhysicalView::new(&self.opened_source()).stored(),
+                        &self.opened_source().physical_view().stored(),
                         &dl,
                         &disk_ds,
                         &overwrite.geometry,
@@ -679,7 +679,7 @@ impl WriteEngine {
                 "userblock base address past end-of-file",
             ));
         }
-        let indexes = PhysicalView::new(src).stored();
+        let indexes = src.physical_view().stored();
         // Retained records must use the same element format as the replacement index.
         let filtered_index = match *index {
             ChunkIndexLayout::ExtensibleArray {

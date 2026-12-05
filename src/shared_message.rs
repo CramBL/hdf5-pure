@@ -299,6 +299,8 @@ mod tests {
     #[cfg(feature = "std")]
     use crate::source::BytesSource;
     #[cfg(feature = "std")]
+    use crate::source::OriginalSource;
+    #[cfg(feature = "std")]
     use crate::width::{LengthWidth, OffsetWidth};
 
     #[cfg(feature = "std")]
@@ -375,7 +377,7 @@ mod tests {
                 AddressMap::from_effective_base(BaseAddress::new(base as u64)),
             ),
         );
-        let resolver = SourceResolver::new(PhysicalView::new(&opened), AccessMode::ReadOnly, None);
+        let resolver = SourceResolver::new(opened.physical_view(), AccessMode::ReadOnly, None);
         assert_eq!(
             resolver
                 .resolve_body(
@@ -425,7 +427,7 @@ mod tests {
         let widths = FormatWidths::from_sizes(8, 8).unwrap();
         let reference = test_util::datatype::committed_reference(address);
         let error = file.with_opened_source(|source| {
-            SourceResolver::with_resident(PhysicalView::new(source), AccessMode::ReadOnly, None)
+            SourceResolver::with_resident(source.physical_view(), AccessMode::ReadOnly, None)
                 .unwrap()
                 .resolve_body(
                     BorrowedBody::exact_object(&reference),
@@ -721,7 +723,7 @@ mod tests {
             &source,
             ImageFormat::new(WIDTHS, AddressMap::from_effective_base(BaseAddress::new(0))),
         );
-        SourceResolver::new(PhysicalView::new(&opened), AccessMode::ReadOnly, sohm).resolve_body(
+        SourceResolver::new(opened.physical_view(), AccessMode::ReadOnly, sohm).resolve_body(
             BorrowedBody::exact_object(reference),
             WIDTHS,
             MessageType::DATASPACE,
@@ -755,7 +757,7 @@ mod tests {
             ImageFormat::new(WIDTHS, AddressMap::from_effective_base(BaseAddress::new(0))),
         );
         crate::attribute::extract_attributes_full(
-            PhysicalView::new(&opened),
+            opened.physical_view(),
             AccessMode::ReadOnly,
             &header,
             sohm,

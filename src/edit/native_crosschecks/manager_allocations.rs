@@ -6,7 +6,7 @@ use test_util_hdf5::page_managers::{self, Geometry};
 use crate::edit::WriteEngine;
 use crate::edit::test_util as edit_test_util;
 use crate::free_space_manager;
-use crate::source::PhysicalView;
+use crate::source::OriginalSource;
 
 #[rstest]
 #[case::page(Geometry::Small)]
@@ -22,7 +22,7 @@ fn native_manager_allocation_visiting_matches_independent_capacity(#[case] geome
         .unwrap()
         .unwrap();
     let opened = engine.opened_source();
-    let view = PhysicalView::new(&opened);
+    let view = opened.physical_view();
     let (sections, owned) =
         free_space_manager::read_persisted_sections(view, &info.manager_addrs).unwrap();
     assert!(!sections.is_empty());

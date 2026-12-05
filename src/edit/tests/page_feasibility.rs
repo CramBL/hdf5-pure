@@ -41,7 +41,7 @@ use crate::page_publication_failure::{
 use crate::reader::File;
 use crate::shared_message::DatatypeLocation;
 use crate::source::MetadataCacheConfig;
-use crate::source::PhysicalView;
+use crate::source::OriginalSource;
 use crate::source::SourceReader;
 use crate::superblock;
 use crate::type_builders::{AttrValue, DatasetBuilder};
@@ -402,7 +402,7 @@ fn staged_commits_preserve_preexisting_bytes_outside_the_superblock(
         })
         .collect::<BTreeSet<_>>();
     let chunks_addr = crate::group::v2::resolve_path_any(
-        PhysicalView::new(&engine.opened_source()),
+        engine.opened_source().physical_view(),
         AccessMode::ReadWrite,
         engine.context.superblock(),
         &ObjectPathBuf::parse("chunks").as_path(),

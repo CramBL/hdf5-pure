@@ -46,7 +46,7 @@ use crate::message_type::MessageType;
 use crate::object_graph::{ObjectId, ObjectTraversal, TraversalBudget};
 use crate::object_header::HeaderMessage;
 use crate::object_header::ObjectHeader;
-use crate::source::PhysicalView;
+use crate::source::OriginalSource;
 use crate::source::{Source, SourceReader};
 
 use super::GlobalHeapLiveness;
@@ -217,7 +217,7 @@ impl WriteEngine {
         if let Some((_, info)) = Self::extension_fsinfo(&self.image(), &self.context)? {
             if info.persist {
                 let (_, blocks) = crate::free_space_manager::read_persisted_sections(
-                    PhysicalView::new(&self.opened_source()),
+                    self.opened_source().physical_view(),
                     &info.manager_addrs,
                 )?;
                 free_space_manager_space.extend(blocks);
@@ -339,7 +339,7 @@ impl WriteEngine {
         };
 
         let opened = self.opened_source();
-        let stored = PhysicalView::new(&opened).stored();
+        let stored = opened.physical_view().stored();
         let index = crate::attribute::collect_dense_attribute_index_storage_extents(
             &stored,
             &attr_info,
@@ -369,7 +369,7 @@ impl WriteEngine {
             return Some(Vec::new());
         };
         let index = crate::group::v2::collect_dense_group_index_storage_extents(
-            &PhysicalView::new(&self.opened_source()).stored(),
+            &self.opened_source().physical_view().stored(),
             link_info,
             self.widths(),
         )
@@ -444,7 +444,7 @@ impl WriteEngine {
     ) -> Option<Vec<(FileRange, FreeClass)>> {
         let base = self.context.address_map();
         let storage = fractal_heap_storage::collect_fractal_heap_storage_from_source(
-            &PhysicalView::new(&self.opened_source()).stored(),
+            &self.opened_source().physical_view().stored(),
             heap_address,
             self.widths(),
         )
@@ -905,7 +905,7 @@ impl WriteEngine {
         // extent during reclamation.
         let base = self.context.address_map();
         let split = crate::chunk_index::collect_chunked_storage_spans(
-            &PhysicalView::new(&self.opened_source()).stored(),
+            &self.opened_source().physical_view().stored(),
             &layout,
             &dataspace,
             self.widths(),
@@ -1026,7 +1026,7 @@ impl WriteEngine {
         }
         let base = self.context.address_map();
         let stored = chunk_index::chunk_index_spans(
-            &PhysicalView::new(&self.opened_source()).stored(),
+            &self.opened_source().physical_view().stored(),
             &layout,
             self.widths(),
         )
@@ -1228,7 +1228,7 @@ impl WriteEngine {
                 }
                 let dataspace = Dataspace::from_record(&space.data, self.widths().lengths)?;
                 let storage = crate::chunk_index::collect_chunked_storage_spans(
-                    &PhysicalView::new(&self.opened_source()).stored(),
+                    &self.opened_source().physical_view().stored(),
                     &layout,
                     &dataspace,
                     self.widths(),
@@ -1276,7 +1276,7 @@ impl WriteEngine {
         let info = LinkInfoMessage::decode_prefix(data, self.widths().offsets)?.into_value();
         if let Some(heap) = info.fractal_heap_address() {
             let opened = self.opened_source();
-            let source = PhysicalView::new(&opened).stored();
+            let source = opened.physical_view().stored();
             let index = crate::group::v2::collect_dense_group_index_storage_extents(
                 &source,
                 &info,
@@ -1332,7 +1332,7 @@ impl WriteEngine {
             return Ok(true);
         };
         let opened = self.opened_source();
-        let source = PhysicalView::new(&opened).stored();
+        let source = opened.physical_view().stored();
         let index = crate::attribute::collect_dense_attribute_index_storage_extents(
             &source,
             &info,
@@ -1395,7 +1395,7 @@ impl WriteEngine {
         metadata: &mut Vec<FileRange>,
     ) -> Result<bool, Error> {
         let storage = match fractal_heap_storage::collect_fractal_heap_storage_from_source(
-            &PhysicalView::new(&self.opened_source()).stored(),
+            &self.opened_source().physical_view().stored(),
             heap,
             self.widths(),
         ) {

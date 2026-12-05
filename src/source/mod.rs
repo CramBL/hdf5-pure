@@ -37,13 +37,13 @@ pub(crate) use original::{OriginalSource, OriginalSourceReader};
 /// Borrows a stored-coordinate view of a source whose effective base is zero.
 #[cfg(test)]
 pub(crate) fn zero_base_source<S: Source + ?Sized>(source: &S) -> StoredView<SourceReader<'_, S>> {
-    StoredView::for_test(source, AddressMap::from_effective_base(BaseAddress::ZERO))
+    SourceReader::stored_view(source, AddressMap::from_effective_base(BaseAddress::ZERO))
 }
 
 /// Borrows a resident stored-coordinate view of an image whose effective base is zero.
 #[cfg(test)]
 pub(crate) fn zero_base_bytes(bytes: &[u8]) -> StoredBytes<'_> {
-    PhysicalBytes::for_test(bytes, AddressMap::from_effective_base(BaseAddress::ZERO))
+    PhysicalBytes::new(bytes, AddressMap::from_effective_base(BaseAddress::ZERO))
         .stored()
         .unwrap()
 }

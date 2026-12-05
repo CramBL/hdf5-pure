@@ -44,7 +44,6 @@ use crate::object_graph::{ObjectId, ObjectTraversal, TraversalBudget};
 use crate::object_header::ObjectHeader;
 use crate::shared_message::SharedResolver;
 use crate::source::OriginalSource;
-use crate::source::PhysicalView;
 use crate::source::SourceReader;
 use crate::superblock::Superblock;
 use crate::width::{FormatWidths, OffsetWidth};
@@ -334,7 +333,7 @@ fn walk(
             continue;
         }
         let entries = match group_v2::resolve_group_entries(
-            PhysicalView::new(src),
+            src.physical_view(),
             AccessMode::ReadWrite,
             &header,
             group_v1::group_leaf_node_k(superblock),
@@ -384,7 +383,7 @@ fn scan_parsed_header<S: OriginalSource + ?Sized>(
 ) -> Result<bool, Error> {
     let base = src.address_map();
     let resolver = crate::shared_message::SourceResolver::new(
-        PhysicalView::new(src),
+        src.physical_view(),
         AccessMode::ReadWrite,
         None,
     );
@@ -402,7 +401,7 @@ fn scan_parsed_header<S: OriginalSource + ?Sized>(
                 let resolved;
                 let body = if message.flags.is_shared() {
                     let resolver = crate::shared_message::SourceResolver::new(
-                        PhysicalView::new(src),
+                        src.physical_view(),
                         AccessMode::ReadWrite,
                         // No shared-message table: a heap-stored datatype is not
                         // followed here, and the arm below treats an unresolved
@@ -561,7 +560,7 @@ fn scan_object<S: OriginalSource + ?Sized>(
     };
     // Resolve committed datatype addresses through the opened source's effective base.
     let resolver = crate::shared_message::SourceResolver::new(
-        PhysicalView::new(src),
+        src.physical_view(),
         AccessMode::ReadWrite,
         // No shared-message table; see the note on the other resolver in this
         // module.
@@ -822,7 +821,7 @@ fn require_dense_reference_widths(
         return Ok(());
     };
     crate::attribute::visit_dense_attribute_messages_from_source(
-        &PhysicalView::new(source).stored(),
+        &source.physical_view().stored(),
         AccessMode::ReadWrite,
         &info,
         heap,

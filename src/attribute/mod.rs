@@ -51,9 +51,9 @@ use crate::shared_message::SourceResolver;
 use crate::shared_message::StoredResolver;
 use crate::sohm::{self, SohmTable};
 use crate::source::PhysicalView;
-use crate::source::StoredBytes;
 #[cfg(test)]
-use crate::source::StoredView;
+use crate::source::SourceReader;
+use crate::source::StoredBytes;
 use crate::width::{FormatWidths, OffsetWidth};
 
 #[test_util_hdf5::hdf5_1_10_tests]
@@ -839,9 +839,7 @@ mod tests {
             .unwrap_err()
         } else {
             extract_dense_attributes_from_bytes(
-                PhysicalBytes::for_test(&physical, addresses)
-                    .stored()
-                    .unwrap(),
+                PhysicalBytes::new(&physical, addresses).stored().unwrap(),
                 AccessMode::ReadOnly,
                 &info,
                 StoredAddress::new(0),
@@ -864,7 +862,7 @@ mod tests {
         let addresses = AddressMap::from_effective_base(BaseAddress::new(base as u64));
         let mut selected = Vec::new();
         visit_dense_attribute_messages_from_source(
-            &StoredView::for_test(&source, addresses),
+            &SourceReader::stored_view(&source, addresses),
             AccessMode::ReadWrite,
             &info,
             StoredAddress::new(0),
@@ -906,7 +904,7 @@ mod tests {
         let source: &dyn Source = if owned { &allocating } else { &borrowed };
         let cached = MetadataCachingSource::new(source, MetadataCacheConfig::new(4096));
         let addresses = AddressMap::from_effective_base(BaseAddress::new(base as u64));
-        let stored = StoredView::for_test(&cached, addresses);
+        let stored = SourceReader::stored_view(&cached, addresses);
         let table = attribute_shared_table(Some(StoredAddress::new(0)));
         let mut observed = Vec::new();
         let mut visit = || {
@@ -986,7 +984,7 @@ mod tests {
         let source = BytesSource::new(&physical);
         assert_eq!(
             visit_dense_attribute_messages_from_source(
-                &StoredView::for_test(&source, addresses),
+                &SourceReader::stored_view(&source, addresses),
                 AccessMode::ReadOnly,
                 &info,
                 StoredAddress::new(0),
@@ -1000,9 +998,7 @@ mod tests {
         );
         assert_eq!(
             extract_dense_attributes_from_bytes(
-                PhysicalBytes::for_test(&physical, addresses)
-                    .stored()
-                    .unwrap(),
+                PhysicalBytes::new(&physical, addresses).stored().unwrap(),
                 AccessMode::ReadOnly,
                 &info,
                 StoredAddress::new(0),
@@ -1185,7 +1181,7 @@ mod tests {
         let addresses = AddressMap::from_effective_base(BaseAddress::new(base as u64));
         let source = BytesSource::new(physical);
         let extents = collect_dense_attribute_index_storage_extents(
-            &StoredView::for_test(&source, addresses),
+            &SourceReader::stored_view(&source, addresses),
             &info,
             FormatWidths::from_sizes(8, 8).unwrap(),
         )
@@ -1290,7 +1286,7 @@ mod tests {
         assert_eq!(heap.huge_objects_count, COUNT as u64);
         let source = ObservedSource::new(&bytes);
         let streamed = extract_dense_attributes(
-            PhysicalView::for_test(
+            SourceReader::physical_view(
                 &source,
                 ImageFormat::new(widths, AddressMap::from_effective_base(BaseAddress::ZERO)),
             ),
@@ -1359,7 +1355,7 @@ mod tests {
         .unwrap();
         let source = ObservedSource::new(&bytes);
         let streamed = extract_dense_attributes(
-            PhysicalView::for_test(
+            SourceReader::physical_view(
                 &source,
                 ImageFormat::new(widths, AddressMap::from_effective_base(BaseAddress::ZERO)),
             ),

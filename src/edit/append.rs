@@ -44,7 +44,7 @@ use crate::message_type::MessageType;
 use crate::object_graph::ObjectId;
 use crate::object_path::ObjectPathBuf;
 use crate::primitive_bytes::PrimitiveBytes;
-use crate::source::PhysicalView;
+use crate::source::OriginalSource;
 use crate::source::SourceReader;
 use crate::type_builders;
 use crate::width::FormatWidths;
@@ -679,7 +679,7 @@ impl WriteEngine {
                 Some(&addr) => addr,
                 None => {
                     let addr = crate::group::v2::resolve_path_any(
-                        PhysicalView::new(&self.opened_source()),
+                        self.opened_source().physical_view(),
                         AccessMode::ReadWrite,
                         self.context.superblock(),
                         &dataset.as_path(),
@@ -731,7 +731,7 @@ impl WriteEngine {
     /// Returns `false` if any required metadata cannot be resolved or parsed.
     pub(super) fn appends_onto_a_lossy_partial_tail(&self, path: &ObjectPathBuf) -> bool {
         let Ok(addr) = crate::group::v2::resolve_path_any(
-            PhysicalView::new(&self.opened_source()),
+            self.opened_source().physical_view(),
             AccessMode::ReadWrite,
             self.context.superblock(),
             &path.as_path(),

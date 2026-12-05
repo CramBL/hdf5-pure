@@ -37,7 +37,7 @@ use crate::object_header::HeaderMessage;
 use crate::object_header::ObjectHeader;
 use crate::read_spec::RawReadSpec;
 use crate::read_spec::RawReadStorage;
-use crate::source::PhysicalView;
+use crate::source::OriginalSource;
 use crate::width::OffsetWidth;
 
 use super::WriteEngine;
@@ -428,7 +428,7 @@ impl WriteEngine {
         let element_size = u64::from(slots.element_size.get());
         let mut complete = true;
         crate::chunked_read::visit_decoded_chunks_from_source(
-            &PhysicalView::new(&self.opened_source()).stored(),
+            &self.opened_source().physical_view().stored(),
             spec,
             self.widths(),
             |chunk| {
@@ -469,7 +469,7 @@ impl WriteEngine {
         let mut shared_records = false;
         let mut complete = true;
         let opened = self.opened_source();
-        let stored = PhysicalView::new(&opened).stored();
+        let stored = opened.physical_view().stored();
         crate::attribute::visit_dense_attribute_messages_from_source(
             &stored,
             AccessMode::ReadWrite,

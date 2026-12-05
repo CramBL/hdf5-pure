@@ -287,7 +287,7 @@ mod tests {
     fn buffered_records(image: &[u8], base: u64) -> Result<Vec<(u64, ChunkRecord)>, FormatError> {
         let mut records = Vec::new();
         read_chunks(
-            &source::StoredView::for_test(
+            &source::SourceReader::stored_view(
                 &source::BytesSource::new(image),
                 AddressMap::from_effective_base(BaseAddress::new(base)),
             ),
