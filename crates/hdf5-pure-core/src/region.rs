@@ -3,7 +3,7 @@
 use core::mem;
 
 use crate::address::PhysicalAddress;
-use crate::address_range::AddressRange;
+use crate::address_range::{AddressRange, AddressRangeExt};
 use crate::error::FormatError;
 use crate::metadata_bytes::MetadataBytes;
 use crate::metadata_bytes::MetadataBytesExt;
@@ -167,6 +167,24 @@ impl FileRange {
     /// Returns the interval with the same physical endpoints.
     pub const fn range(self) -> AddressRange<PhysicalAddress> {
         self.range
+    }
+
+    /// Borrows the bytes within this range from `bytes`.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`FormatError::UnexpectedSourceEof`] if this range extends past `bytes`.
+    pub fn slice(self, bytes: &[u8]) -> Result<&[u8], FormatError> {
+        self.range.slice(bytes)
+    }
+
+    /// Checks that this range ends at or before `available`.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`FormatError::UnexpectedSourceEof`] if this range ends past `available`.
+    pub fn require_within(self, available: u64) -> Result<(), FormatError> {
+        self.range.require_within(available)
     }
 }
 

@@ -7,6 +7,7 @@ pub use crate::address::Address;
 pub use crate::address::BaseAddressExt;
 pub use crate::address::DecodedStoredAddress;
 pub use crate::address::StoredAddressExt;
+pub use crate::address_range::AddressRangeExt;
 pub use crate::address_range::NonEmptyRange;
 pub use crate::datatype::compound_member::compound_member_parts;
 pub use crate::datatype::enumeration::{
@@ -33,6 +34,8 @@ pub use crate::quantity::ElementSize;
 pub use crate::quantity::NonZeroByteLength;
 pub use crate::quantity::NonZeroElementCount;
 pub use crate::quantity::SlotCount;
+pub use crate::read_at::ReadAt;
+pub use crate::read_at::ResidentReadAt;
 pub use crate::region::FileRange;
 pub use crate::region::FileRegion;
 pub use crate::superblock::{SuperblockFields, superblock_status_flags};

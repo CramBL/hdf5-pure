@@ -186,6 +186,52 @@ impl<A> AddressRange<A> {
     }
 }
 
+/// Bounds-checking and byte-slicing operations for [`AddressRange`].
+///
+/// Workspace crates import this trait from the hidden `__private` module, outside the supported
+/// public API.
+pub trait AddressRangeExt<A>: Sized {
+    /// Borrows the bytes within this range from `bytes`.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`FormatError::UnexpectedSourceEof`] if this range extends past `bytes`.
+    fn slice(self, bytes: &[u8]) -> Result<&[u8], FormatError>;
+
+    /// Checks that this range ends at or before `available`.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`FormatError::UnexpectedSourceEof`] if this range ends past `available`.
+    fn require_within(self, available: u64) -> Result<(), FormatError>;
+}
+
+#[doc(hidden)]
+impl<A: Address> AddressRangeExt<A> for AddressRange<A> {
+    fn slice(self, bytes: &[u8]) -> Result<&[u8], FormatError> {
+        let available = bytes.len() as u64;
+        self.require_within(available)?;
+        usize::try_from(self.start.get())
+            .ok()
+            .zip(usize::try_from(self.end.get()).ok())
+            .and_then(|(start, end)| bytes.get(start..end))
+            .ok_or(FormatError::UnexpectedSourceEof {
+                expected: self.end.get(),
+                available,
+            })
+    }
+
+    fn require_within(self, available: u64) -> Result<(), FormatError> {
+        if self.end.get() > available {
+            return Err(FormatError::UnexpectedSourceEof {
+                expected: self.end.get(),
+                available,
+            });
+        }
+        Ok(())
+    }
+}
+
 /// A checked interval with a positive byte length and a representable exclusive end.
 ///
 /// Only [`StoredAddress`](crate::StoredAddress) and [`PhysicalAddress`](crate::PhysicalAddress)
@@ -368,5 +414,39 @@ mod tests {
                 length: 1,
             }
         );
+    }
+
+    #[rstest]
+    #[case::stored(StoredAddress::new)]
+    #[case::physical(PhysicalAddress::new)]
+    fn slice_and_require_within_match_buffer_bounds<A: Address + Debug>(
+        #[case] address: fn(u64) -> A,
+    ) {
+        let bytes = [10u8, 20, 30, 40, 50];
+        let range = AddressRange::new(address(1), 3).unwrap();
+        assert_eq!(range.require_within(5), Ok(()));
+        assert_eq!(range.require_within(4), Ok(()));
+        assert_eq!(
+            range.require_within(3).unwrap_err(),
+            FormatError::UnexpectedSourceEof {
+                expected: 4,
+                available: 3,
+            }
+        );
+        let sliced = range.slice(&bytes).unwrap();
+        assert_eq!(sliced, &[20, 30, 40]);
+        assert_eq!(sliced.as_ptr(), bytes[1..].as_ptr());
+
+        let past_end = AddressRange::new(address(4), 2).unwrap();
+        assert_eq!(
+            past_end.slice(&bytes).unwrap_err(),
+            FormatError::UnexpectedSourceEof {
+                expected: 6,
+                available: 5,
+            }
+        );
+
+        let empty_at_end = AddressRange::new(address(5), 0).unwrap();
+        assert_eq!(empty_at_end.slice(&bytes).unwrap(), &[]);
     }
 }
