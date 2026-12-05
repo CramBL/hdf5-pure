@@ -521,6 +521,10 @@ dependencies = [
 ]
 
 [[package]]
+name = "hdf5-pure-data"
+version = "0.0.0"
+
+[[package]]
 name = "hdf5-pure-filter"
 version = "0.48.0"
 dependencies = [
