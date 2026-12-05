@@ -7980,7 +7980,7 @@ the same commit to replace it",
         // reports stays in that frame.
         self.file.with_opened_source(|source| {
             let indexes = PhysicalView::new(source).stored();
-            Ok(crate::chunked_read::collect_chunks_for_layout_from_source(
+            Ok(crate::chunked_read::collect_chunks_for_layout(
                 &indexes,
                 index,
                 &chunk_dimensions,

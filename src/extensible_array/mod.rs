@@ -4,14 +4,11 @@
 //! that holds a slot below the header's "Max Index Set". Of a paged data block it reads the prefix
 //! and the initialized pages, each run of adjacent ones in one read.
 
-#[cfg(feature = "std")]
 use alloc::vec;
-#[cfg(feature = "std")]
 use alloc::vec::Vec;
 use core::iter::Peekable;
 
 use hdf5_pure_core::__private::{FileRange, FileRegion, ReadAt};
-#[cfg(any(feature = "std", test))]
 use hdf5_pure_core::AddressRange;
 use hdf5_pure_core::MetadataBytes;
 use hdf5_pure_format::__private::ChunkRecord;
@@ -111,13 +108,12 @@ pub(crate) fn read_chunks(
 /// Returns [`FormatError::OffsetOverflow`] if resolving a stored position exceeds [`u64::MAX`].
 /// Returns [`FormatError::UnexpectedSourceEof`] if the file ends inside the header, the index block,
 /// or a super block, [`FormatError::ValueTooLargeForPlatform`] if the index block or a super block
-/// does not fit a `usize`, and the error of a failed read of a
-/// [`Source`](crate::source::Source). Returns the errors [`ExtensibleArrayHeaderLocator::parse`],
+/// does not fit a `usize`, and read errors from [`ReadAt`]. Returns the errors
+/// [`ExtensibleArrayHeaderLocator::parse`],
 /// [`ExtensibleArrayIndexBlockRef::parse`](hdf5_pure_format::__private::ExtensibleArrayIndexBlockRef::parse),
 /// and
 /// [`ExtensibleArraySuperBlockRef::parse`](hdf5_pure_format::__private::ExtensibleArraySuperBlockRef::parse)
 /// return.
-#[cfg(feature = "std")]
 pub(crate) fn index_spans(
     file: &(impl ReadAt<StoredAddress> + ?Sized),
     widths: FormatWidths,
