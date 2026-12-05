@@ -702,7 +702,7 @@ fn single_chunk_plans_reject_a_different_dataset_before_allocating() {
     let mut store = WindowProbeStore::open(builder.finish().unwrap());
     let mut first = edit::locate_dataset_state(&store, dataset_address(&store)).unwrap();
     let other = group_v2::resolve_path_any_from_bytes(
-        PhysicalBytes::for_test(&store.data, store.address_map()),
+        PhysicalBytes::new(&store.data, store.address_map()),
         AccessMode::ReadOnly,
         &store.superblock,
         store.widths(),

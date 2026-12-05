@@ -17,7 +17,7 @@ use crate::UserblockSize;
 use crate::chunk_index;
 use crate::edit::WriteEngine;
 use crate::repack;
-use crate::source::StoredView;
+use crate::source::SourceReader;
 use crate::type_builders::DatasetBuilder;
 
 #[rstest]
@@ -63,7 +63,7 @@ fn page_arrays_preserve_complete_allocations_through_reopen_and_edits(
     assert_eq!(dataset.chunk_shape().unwrap(), Some(vec![1]));
     assert_eq!(dataset.read_i32().unwrap(), array.values());
     let source = file.source();
-    let stored = StoredView::for_test(&source, file.address_map());
+    let stored = SourceReader::stored_view(&source, file.address_map());
     let spans = chunk_index::collect_chunked_storage_spans(
         &stored,
         &dataset.data_layout().unwrap(),

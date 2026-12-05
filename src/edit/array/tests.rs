@@ -53,7 +53,7 @@ use crate::image::WriteBuffering;
 use crate::object_path::ObjectPathBuf;
 #[cfg(any(target_arch = "x86_64", target_arch = "aarch64"))]
 use crate::source::MetadataCacheConfig;
-use crate::source::PhysicalView;
+use crate::source::OriginalSource;
 use crate::width::FormatWidths;
 use crate::writer::FileBuilder;
 
@@ -130,7 +130,7 @@ fn array_blocks_follow_complete_metadata_reservations(
     assert_eq!(reservations.pending().len(), 0);
     reservations.finish().unwrap();
     let opened = engine.opened_source();
-    let physical = PhysicalView::new(&opened);
+    let physical = opened.physical_view();
     let source = physical.stored();
     let mut actual = match kind {
         ChunkArrayKind::FixedArray => fixed_array::index_spans(&source, widths, header),

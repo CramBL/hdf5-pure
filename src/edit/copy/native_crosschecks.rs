@@ -20,6 +20,7 @@ use crate::object_graph::ObjectId;
 use crate::object_path::ObjectPathBuf;
 use crate::reader::OpenedSource;
 use crate::reference_patch;
+use crate::source::OriginalSource;
 use crate::source::{BytesSource, PhysicalView, Source, SourceReader};
 use crate::superblock;
 use crate::width::{FormatWidths, LengthWidth, OffsetWidth};
@@ -702,7 +703,7 @@ fn reference_inspection_skips_dataset_values(
     let addresses = AddressMap::from_effective_base(located.superblock.base_address);
     let opened = OpenedSource::for_test(&source, ImageFormat::new(widths, addresses));
     let dataset = group_v2::resolve_path_any(
-        PhysicalView::new(&opened),
+        opened.physical_view(),
         AccessMode::ReadOnly,
         &located.superblock,
         &ObjectPathBuf::parse("tree/values").as_path(),

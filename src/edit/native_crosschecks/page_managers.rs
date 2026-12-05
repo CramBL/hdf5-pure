@@ -15,7 +15,7 @@ use crate::edit::object_header;
 use crate::free_space_manager;
 use crate::object_path::ObjectPathBuf;
 use crate::source::MetadataCacheConfig;
-use crate::source::PhysicalView;
+use crate::source::OriginalSource;
 use crate::source::Source;
 
 #[rstest]
@@ -94,7 +94,7 @@ pub(super) fn inspect(engine: &WriteEngine, page: u64) -> (u64, Vec<(u64, u64)>)
     )
     .unwrap();
     let (sections, mut allocations) = free_space_manager::read_persisted_sections(
-        PhysicalView::new(&engine.opened_source()),
+        engine.opened_source().physical_view(),
         &info.manager_addrs,
     )
     .unwrap();

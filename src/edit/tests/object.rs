@@ -93,7 +93,7 @@ use crate::object_path::ObjectPathBuf;
 use crate::reader::File;
 use crate::reader::OpenedSource;
 use crate::source::BytesSource;
-use crate::source::PhysicalView;
+use crate::source::OriginalSource;
 use crate::superblock::LocatedSuperblock;
 use crate::type_builders::AttrValue;
 use crate::type_builders::ObjectRefTarget;
@@ -1768,7 +1768,7 @@ fn edit_session_reports_root_address_overflow_when_resolving_a_path() {
         StoredAddress::new(u64::MAX - 1)
     );
     let err = crate::group::v2::resolve_path_any(
-        PhysicalView::new(&session.opened_source()),
+        session.opened_source().physical_view(),
         AccessMode::ReadWrite,
         session.context.superblock(),
         &ObjectPath::parse("d"),

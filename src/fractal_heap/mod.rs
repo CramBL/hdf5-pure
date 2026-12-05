@@ -465,7 +465,7 @@ mod tests {
     use crate::address::{BaseAddress, BaseAddressExt, ImageBounds};
     use crate::source::BytesSource;
     use crate::source::PhysicalBytes;
-    use crate::source::StoredView;
+    use crate::source::SourceReader;
     use crate::test_data;
 
     use super::test_source::ObservedSource;
@@ -519,8 +519,8 @@ mod tests {
         )
         .unwrap()
         .address_map();
-        let stored = StoredView::for_test(&source, addresses);
-        let resident_bytes = PhysicalBytes::for_test(&image, addresses).stored().unwrap();
+        let stored = SourceReader::stored_view(&source, addresses);
+        let resident_bytes = PhysicalBytes::new(&image, addresses).stored().unwrap();
         let source_view = if resident {
             HeapSource::resident(resident_bytes)
         } else {
@@ -565,7 +565,7 @@ mod tests {
         bytes.truncate(available);
         let source = BytesSource::new(&bytes);
         let stored =
-            StoredView::for_test(&source, AddressMap::from_effective_base(BaseAddress::ZERO));
+            SourceReader::stored_view(&source, AddressMap::from_effective_base(BaseAddress::ZERO));
         assert_eq!(
             read_header_and_range_from_source(
                 &HeapSource::new(&stored),
@@ -593,7 +593,7 @@ mod tests {
             origin: u64::MAX,
             reads: RefCell::new(vec![]),
         };
-        let stored = StoredView::for_test(
+        let stored = SourceReader::stored_view(
             &source,
             AddressMap::from_effective_base(BaseAddress::new(512)),
         );
@@ -628,7 +628,7 @@ mod tests {
             origin: u64::MAX,
             reads: RefCell::new(vec![]),
         };
-        let stored = StoredView::for_test(
+        let stored = SourceReader::stored_view(
             &source,
             AddressMap::from_effective_base(BaseAddress::new(512)),
         );
@@ -705,10 +705,8 @@ mod tests {
         )
         .unwrap()
         .address_map();
-        let stored = StoredView::for_test(&source, addresses);
-        let bytes = PhysicalBytes::for_test(&relocated, addresses)
-            .stored()
-            .unwrap();
+        let stored = SourceReader::stored_view(&source, addresses);
+        let bytes = PhysicalBytes::new(&relocated, addresses).stored().unwrap();
         let source_view = if resident {
             HeapSource::resident(bytes)
         } else {
@@ -830,8 +828,8 @@ mod tests {
         image[0x20..0x23].copy_from_slice(b"abc");
         let source = ObservedSource::new(&image);
         let addresses = AddressMap::from_effective_base(BaseAddress::ZERO);
-        let stored = StoredView::for_test(&source, addresses);
-        let resident = PhysicalBytes::for_test(&image, addresses).stored().unwrap();
+        let stored = SourceReader::stored_view(&source, addresses);
+        let resident = PhysicalBytes::new(&image, addresses).stored().unwrap();
         let object = if streaming {
             HeapObjectReader::new(
                 HeapSource::new(&stored),
@@ -1032,7 +1030,7 @@ mod tests {
         };
         let id = heap.object_id();
         let addresses = AddressMap::from_effective_base(BaseAddress::new(base));
-        let stored = StoredView::for_test(&source, addresses);
+        let stored = SourceReader::stored_view(&source, addresses);
         let mut reader = HeapObjectReader::new(
             HeapSource::new(&stored),
             &heap.header,
@@ -1056,11 +1054,7 @@ mod tests {
         );
         assert_eq!(
             HeapObjectReader::new(
-                HeapSource::resident(
-                    PhysicalBytes::for_test(&relocated, addresses)
-                        .stored()
-                        .unwrap()
-                ),
+                HeapSource::resident(PhysicalBytes::new(&relocated, addresses).stored().unwrap()),
                 &heap.header,
                 StoredAddress::ZERO,
                 mode,
@@ -1744,7 +1738,7 @@ mod tests {
             base,
         );
         let source = ObservedSource::new(&heap.image);
-        let stored = StoredView::for_test(
+        let stored = SourceReader::stored_view(
             &source,
             AddressMap::from_effective_base(BaseAddress::new(base)),
         );
@@ -2113,7 +2107,7 @@ mod tests {
             origin,
             reads: RefCell::new(vec![]),
         };
-        let stored = StoredView::for_test(&source, addresses);
+        let stored = SourceReader::stored_view(&source, addresses);
         let result = if matches!(backend, ReadBackend::Source | ReadBackend::Streaming) {
             HeapObjectReader::new(
                 HeapSource::new(&stored),
@@ -2124,9 +2118,7 @@ mod tests {
             )
             .read(parse_id(&heap.header, &heap.id))
         } else {
-            let resident = PhysicalBytes::for_test(&heap.image, addresses)
-                .stored()
-                .unwrap();
+            let resident = PhysicalBytes::new(&heap.image, addresses).stored().unwrap();
             HeapObjectReader::new(
                 HeapSource::resident(resident),
                 &heap.header,
@@ -2290,11 +2282,11 @@ mod tests {
         ) -> Result<Vec<u8>, FormatError> {
             let addresses = AddressMap::from_effective_base(BaseAddress::new(self.base));
             let source = BytesSource::new(&self.image);
-            let stored = StoredView::for_test(&source, addresses);
+            let stored = SourceReader::stored_view(&source, addresses);
             let source = if matches!(backend, ReadBackend::Source | ReadBackend::Streaming) {
                 HeapSource::new(&stored)
             } else {
-                let resident = PhysicalBytes::for_test(&self.image, addresses).stored()?;
+                let resident = PhysicalBytes::new(&self.image, addresses).stored()?;
                 return HeapObjectReader::with_huge_limits(
                     HeapSource::resident(resident),
                     &self.header,

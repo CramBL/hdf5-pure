@@ -16,7 +16,6 @@ use crate::group::v2::storage::DenseLinkInspectionError;
 use crate::message_flags::MessageFlags;
 use crate::message_type::MessageType;
 use crate::source::OriginalSource;
-use crate::source::PhysicalView;
 use crate::width::FormatWidths;
 
 use super::object_header::OhRegion;
@@ -101,7 +100,7 @@ pub(super) fn inspect(
                 "a group mixes compact and dense links",
             ));
         }
-        links = storage::read_dense(&PhysicalView::new(source).stored(), widths, &info, heap)
+        links = storage::read_dense(&source.physical_view().stored(), widths, &info, heap)
             .map_err(dense_link_error)?;
     }
     storage.with_links(links).map_err(storage_error)

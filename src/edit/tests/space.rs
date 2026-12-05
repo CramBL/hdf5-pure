@@ -82,8 +82,8 @@ use crate::object_path::ObjectPath;
 use crate::object_path::ObjectPathBuf;
 use crate::source::BytesSource;
 use crate::source::MetadataCacheConfig;
-use crate::source::PhysicalView;
-use crate::source::StoredView;
+use crate::source::OriginalSource;
+use crate::source::SourceReader;
 use crate::type_builders::AttrValue;
 use crate::width::FormatWidths;
 use crate::width::LengthWidth;
@@ -708,7 +708,7 @@ fn deleting_a_filtered_heap_with_huge_objects_reclaims_its_encoded_allocations(
     assert!(encoded_node.len() <= tree.node_size as usize);
     bytes[node_at..node_at + encoded_node.len()].copy_from_slice(&encoded_node);
     let heap = crate::fractal_heap_storage::collect_fractal_heap_storage_from_source(
-        &StoredView::for_test(
+        &SourceReader::stored_view(
             &BytesSource::new(&bytes),
             AddressMap::from_effective_base(BaseAddress::new(userblock)),
         ),
@@ -796,7 +796,7 @@ fn deleting_a_compact_group_with_symbolic_links_reclaims_its_hard_linked_subtree
     let mut session = WriteEngine::open_with_locking(&path, FileLocking::Enabled).unwrap();
     let header_spans = |object_path: &str| {
         let addr = crate::group::v2::resolve_path_any(
-            PhysicalView::new(&session.opened_source()),
+            session.opened_source().physical_view(),
             AccessMode::ReadWrite,
             session.superblock(),
             &ObjectPathBuf::parse(object_path).as_path(),
@@ -2096,7 +2096,7 @@ fn inplace_appends_keep_new_index_allocations_in_metadata_pages() {
     let mut engine = WriteEngine::open_with_locking(&p, FileLocking::Enabled).unwrap();
     let before = engine.image().len();
     let addr = crate::group::v2::resolve_path_any(
-        PhysicalView::new(&engine.opened_source()),
+        engine.opened_source().physical_view(),
         AccessMode::ReadWrite,
         engine.superblock(),
         &ObjectPath::parse("d"),
@@ -2440,7 +2440,7 @@ struct DenseAttributeOwner {
 
 fn dense_attribute_owner(session: &WriteEngine, object: &ObjectPathBuf) -> DenseAttributeOwner {
     let addr = crate::group::v2::resolve_path_any(
-        PhysicalView::new(&session.opened_source()),
+        session.opened_source().physical_view(),
         AccessMode::ReadWrite,
         session.superblock(),
         &object.as_path(),
@@ -2580,7 +2580,7 @@ fn write_rejected_heap_owner(
         } = dense_attribute_owner(&session, object);
         let heap_address = attribute_heap_address(&session, addr);
         let heap = crate::fractal_heap_storage::collect_fractal_heap_storage_from_source(
-            &PhysicalView::new(&session.opened_source()).stored(),
+            &session.opened_source().physical_view().stored(),
             StoredAddress::new(heap_address),
             crate::file_writer::WIDTHS,
         )
@@ -2633,7 +2633,7 @@ fn write_rejected_heap_owner(
         }
     };
     let err = crate::fractal_heap_storage::collect_fractal_heap_storage_from_source(
-        &StoredView::for_test(
+        &SourceReader::stored_view(
             &BytesSource::new(bytes.as_slice()),
             AddressMap::from_effective_base(BaseAddress::ZERO),
         ),

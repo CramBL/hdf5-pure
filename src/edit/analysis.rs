@@ -21,7 +21,7 @@ use crate::object_graph::{
 };
 use crate::object_header::ObjectHeader;
 use crate::object_path::ObjectPathBuf;
-use crate::source::PhysicalView;
+use crate::source::OriginalSource;
 use crate::source::SourceReader;
 
 use self::counts::CountObservation;
@@ -337,7 +337,7 @@ impl<'a> AnalysisPhase<'a> {
                 continue;
             }
             let object = group_v2::resolve_path_any(
-                PhysicalView::new(&self.engine.opened_source()),
+                self.engine.opened_source().physical_view(),
                 AccessMode::ReadWrite,
                 self.engine.superblock(),
                 &path.as_path(),
@@ -849,7 +849,7 @@ impl ObjectLinks {
         let mut topology_error = None;
         if header.is_group() {
             for entry in group_v2::resolve_group_entries(
-                PhysicalView::new(&engine.opened_source()),
+                engine.opened_source().physical_view(),
                 AccessMode::ReadWrite,
                 header,
                 group_v1::group_leaf_node_k(engine.superblock()),

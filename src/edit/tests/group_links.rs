@@ -43,7 +43,7 @@ use crate::reader::OpenedSource;
 use crate::source::BytesSource;
 use crate::source::MetadataCacheConfig;
 use crate::source::MetadataCachingSource;
-use crate::source::PhysicalView;
+use crate::source::OriginalSource;
 use crate::source::Source;
 use crate::width::FormatWidths;
 use crate::width::LengthWidth;
@@ -287,7 +287,7 @@ fn dense_inspection_preserves_metadata_ownership_and_cache_admission(
         assert_eq!((after.hits(), after.entries(), after.bytes()), (0, 0, 0));
         assert_eq!(after.misses(), 2 * before.misses());
     }
-    let stored = PhysicalView::new(&opened).stored();
+    let stored = opened.physical_view().stored();
     let address = first.info().btree_name_index_address().unwrap();
     let metadata = stored
         .read_metadata(address, btree_v2::SIGNATURE.len())

@@ -130,9 +130,9 @@ mod tests {
     use crate::address::{StoredAddress, StoredAddressExt};
     use crate::reader::test_util as reader_test_util;
     use crate::reader::{File, FileAccessProperties};
+    use crate::source::RangeReader;
     #[cfg(all(feature = "std", any(target_arch = "x86_64", target_arch = "aarch64")))]
     use crate::source::{BytesSource, MetadataCacheConfig};
-    use crate::source::{PhysicalView, RangeReader};
     use crate::{FileBuilder, MemoryStrategy, UserblockSize};
 
     #[rstest]
@@ -246,7 +246,7 @@ mod tests {
         file.with_opened_source(|source| {
             let ((stored, resident), construction) =
                 test_util::allocation::measure(&construction_region, || {
-                    let physical = PhysicalView::new(source);
+                    let physical = source.physical_view();
                     let resident = physical.resident().map(|resident| resident.stored());
                     (physical.stored(), resident)
                 });
@@ -310,7 +310,7 @@ mod tests {
             source.address_map().effective_base().get(),
             signature as u64
         );
-        let physical = PhysicalView::new(source);
+        let physical = source.physical_view();
         let bytes = physical.resident();
         assert_eq!(bytes.is_some(), resident);
         let stored = physical.stored();

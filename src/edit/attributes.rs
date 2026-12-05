@@ -29,7 +29,6 @@ use crate::object_header::ObjectHeader;
 use crate::object_path::ObjectPathBuf;
 use crate::shared_message::SourceResolver;
 use crate::source::OriginalSource;
-use crate::source::PhysicalView;
 use crate::source::SourceReader;
 use crate::type_builders::{self, AttrValue};
 use crate::width::FormatWidths;
@@ -336,7 +335,7 @@ impl AttributePredecessors {
     /// Skips shared records and attributes that cannot be parsed. Retains the parsed prefix
     /// if record traversal fails.
     fn compact(src: &(impl OriginalSource + ?Sized), region: &OhRegion, ops: &[&AttrOp]) -> Self {
-        let resolver = SourceResolver::new(PhysicalView::new(src), AccessMode::ReadWrite, None);
+        let resolver = SourceResolver::new(src.physical_view(), AccessMode::ReadWrite, None);
         let names: BTreeSet<&str> = ops
             .iter()
             .map(|op| match op {
@@ -1271,7 +1270,7 @@ fn read_attr_slots(
     src: &(impl OriginalSource + ?Sized),
     region: &OhRegion,
 ) -> Result<(BTreeMap<String, AttributeSlot>, u16), Error> {
-    let resolver = SourceResolver::new(PhysicalView::new(src), AccessMode::ReadWrite, None);
+    let resolver = SourceResolver::new(src.physical_view(), AccessMode::ReadWrite, None);
     let mut stored = Vec::new();
     let mut bodies = Vec::new();
     let mut visit = |body: BorrowedBody<'_>, creation_index| {
@@ -1315,7 +1314,7 @@ fn read_attr_slots(
         && let Some(heap) = info.fractal_heap_address()
     {
         crate::attribute::visit_dense_attribute_messages_from_source(
-            &PhysicalView::new(src).stored(),
+            &src.physical_view().stored(),
             AccessMode::ReadWrite,
             &info,
             heap,
@@ -1530,7 +1529,7 @@ pub(super) fn read_object_attrs(
         ));
     }
     crate::attribute::extract_stored_attributes_with(
-        PhysicalView::new(src),
+        src.physical_view(),
         access_mode,
         &header,
         // Read attributes without a shared-message table.

@@ -26,6 +26,7 @@ use crate::message_type::MessageType;
 use crate::object_header::ObjectHeader;
 use crate::placed_source::PlacedSource;
 use crate::source::ReadSeekSource;
+use crate::source::SourceReader;
 use crate::superblock::{self, LocatedSuperblock};
 
 #[test]
@@ -96,8 +97,8 @@ fn both_readers_read_the_links_libhdf5_writes_in_a_symbol_table_group() {
         .into_value();
     let k = group_leaf_node_k(&superblock);
     let source = ReadSeekSource::new(std::fs::File::open(&path).unwrap()).unwrap();
-    let physical = PhysicalBytes::for_test(&bytes, addresses);
-    let source = PhysicalView::for_test(&source, ImageFormat::new(widths, addresses));
+    let physical = PhysicalBytes::new(&bytes, addresses);
+    let source = SourceReader::physical_view(&source, ImageFormat::new(widths, addresses));
 
     let mut buffered = Vec::new();
     visit_v1_group_links_from_bytes(physical, &table, widths, k, |link| {

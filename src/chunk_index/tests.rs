@@ -320,7 +320,7 @@ fn build_fixture(kind: IndexFixtureKind) -> IndexFixture {
                 },
             };
             let dataspace = Dataspace::simple(vec![CHUNK_ELEMENTS * 2], None).unwrap();
-            let resident = PhysicalBytes::for_test(
+            let resident = PhysicalBytes::new(
                 &stored_image,
                 AddressMap::from_effective_base(BaseAddress::ZERO),
             )
@@ -394,7 +394,7 @@ fn build_fixture(kind: IndexFixtureKind) -> IndexFixture {
             let dataspace =
                 Dataspace::simple(vec![CHUNK_ELEMENTS * 2], Some(vec![MaxExtent::Unlimited]))
                     .unwrap();
-            let resident = PhysicalBytes::for_test(
+            let resident = PhysicalBytes::new(
                 &stored_image,
                 AddressMap::from_effective_base(BaseAddress::ZERO),
             )
@@ -529,7 +529,7 @@ fn portable_readers_match_resident_views_without_reading_chunk_payloads(
     let addresses = AddressMap::from_effective_base(BaseAddress::new(base));
     let context = ImageFormat::new(FORMAT_WIDTHS, addresses);
 
-    let resident = PhysicalBytes::for_test(&physical_image, addresses)
+    let resident = PhysicalBytes::new(&physical_image, addresses)
         .stored()
         .unwrap();
     let acquisition = RecordingReader::new(&physical_image);

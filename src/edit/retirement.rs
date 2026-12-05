@@ -259,8 +259,7 @@ mod tests {
     use crate::image::WriteBuffering;
     use crate::object_graph::ObjectId;
     use crate::object_path::{ObjectPath, ObjectPathBuf};
-    use crate::source::PhysicalView;
-    use crate::source::SourceReader;
+    use crate::source::{OriginalSource, SourceReader};
     use crate::superblock;
     use crate::{
         AppendBuilder, DeflateLevel, File, FileBuilder, FileSpaceSettings, FileSpaceStrategy,
@@ -513,7 +512,7 @@ mod tests {
             .unwrap();
         let dataset_path = ObjectPathBuf::parse("d");
         let address = group_v2::resolve_path_any(
-            PhysicalView::new(&engine.opened_source()),
+            engine.opened_source().physical_view(),
             AccessMode::ReadWrite,
             engine.superblock(),
             &ObjectPath::parse("d"),
@@ -558,7 +557,7 @@ mod tests {
         assert_eq!(engine.publication.attempted(), root);
         let published = superblock::read(&SourceReader::new(&engine.image())).unwrap();
         let published_dataset = group_v2::resolve_path_any(
-            PhysicalView::new(&engine.opened_source()),
+            engine.opened_source().physical_view(),
             AccessMode::ReadWrite,
             &published.superblock,
             &ObjectPath::parse("d"),

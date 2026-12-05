@@ -32,6 +32,11 @@ pub(crate) trait OriginalSource: sealed::Sealed + Source {
 
     /// Borrows the complete original image when the backend exposes resident bytes.
     fn resident_bytes(&self) -> Option<&[u8]>;
+
+    /// Borrows this backend as a [`PhysicalView`] with its format widths and address map.
+    fn physical_view(&self) -> PhysicalView<OriginalSourceReader<'_, Self>> {
+        PhysicalView::with_format(OriginalSourceReader::new(self), self.format())
+    }
 }
 
 /// Adapts a borrowed [`OriginalSource`] to [`ReadAt`] and [`ResidentReadAt`].
@@ -100,26 +105,16 @@ impl<S: OriginalSource + ?Sized> Clone for OriginalSourceReader<'_, S> {
 
 impl<S: OriginalSource + ?Sized> Copy for OriginalSourceReader<'_, S> {}
 
-impl<'a, S: OriginalSource + ?Sized> PhysicalView<OriginalSourceReader<'a, S>> {
-    /// Borrows an opened backend and captures its format widths and effective address map.
-    pub(crate) fn new(inner: &'a S) -> Self {
-        Self::with_format(OriginalSourceReader::new(inner), inner.format())
-    }
-}
-
 #[cfg(test)]
-impl<'a, S: Source + ?Sized> PhysicalView<SourceReader<'a, S>> {
-    /// Associates a test source with the supplied image format.
-    pub(crate) const fn for_test(inner: &'a S, format: ImageFormat) -> Self {
-        Self::with_format(SourceReader::new(inner), format)
+impl<'a, S: Source + ?Sized> SourceReader<'a, S> {
+    /// Pairs a borrowed [`Source`] with `format` in a [`PhysicalView`].
+    pub(crate) const fn physical_view(inner: &'a S, format: ImageFormat) -> PhysicalView<Self> {
+        PhysicalView::with_format(Self::new(inner), format)
     }
-}
 
-#[cfg(test)]
-impl<'a, S: Source + ?Sized> StoredView<SourceReader<'a, S>> {
-    /// Associates a test source with the supplied address map for stored-coordinate reads.
-    pub(crate) const fn for_test(inner: &'a S, address_map: AddressMap) -> Self {
-        PhysicalView::for_test(inner, ImageFormat::new(FormatWidths::EIGHT, address_map)).stored()
+    /// Borrows `inner` as a [`StoredView`] using [`FormatWidths::EIGHT`] and `address_map`.
+    pub(crate) const fn stored_view(inner: &'a S, address_map: AddressMap) -> StoredView<Self> {
+        Self::physical_view(inner, ImageFormat::new(FormatWidths::EIGHT, address_map)).stored()
     }
 }
 

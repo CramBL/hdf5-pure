@@ -21,7 +21,7 @@ use crate::free_space_manager;
 use crate::message_type::MessageType;
 use crate::object_header::MessageFilter;
 use crate::object_header::ObjectHeader;
-use crate::source::PhysicalView;
+use crate::source::OriginalSource;
 use crate::source::SourceReader;
 use crate::superblock;
 
@@ -234,7 +234,7 @@ impl PhysicalStorage {
             return;
         }
         match free_space_manager::read_persisted_allocations(
-            PhysicalView::new(&engine.opened_source()),
+            engine.opened_source().physical_view(),
             &info.manager_addrs,
         ) {
             Ok(ranges) => self

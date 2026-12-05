@@ -14,7 +14,7 @@ use crate::link_info::LinkInfoMessage;
 use crate::object_header::ObjectHeader;
 use crate::object_path::ObjectPath;
 use crate::source::PhysicalBytes;
-use crate::source::StoredView;
+use crate::source::SourceReader;
 use crate::superblock::Superblock;
 use crate::width::FormatWidths;
 
@@ -35,7 +35,7 @@ pub(super) fn assert_dense_walk(bytes: Vec<u8>, region: &str) {
 
     let walk_resident = || {
         group_v2::resolve_dense_entries(
-            PhysicalBytes::for_test(&bytes, AddressMap::from_effective_base(BaseAddress::new(0)))
+            PhysicalBytes::new(&bytes, AddressMap::from_effective_base(BaseAddress::new(0)))
                 .stored()
                 .unwrap(),
             AccessMode::ReadOnly,
@@ -62,7 +62,7 @@ pub(super) fn assert_dense_walk(bytes: Vec<u8>, region: &str) {
     assert_eq!(buffered.len(), COUNT, "the walk must still read every link");
     let source = ObservedSource::new(&bytes);
     let streamed = group_v2::resolve_dense_entries_from_source(
-        &StoredView::for_test(
+        &SourceReader::stored_view(
             &source,
             AddressMap::from_effective_base(BaseAddress::new(0)),
         ),
@@ -98,7 +98,7 @@ fn dense_link_info(bytes: &[u8]) -> (LinkInfoMessage, StoredAddress, FormatWidth
     let superblock = crate::superblock::read(bytes).unwrap().superblock;
     let widths = test_widths(&superblock);
     let group_addr = group_v2::resolve_path_any_from_bytes(
-        PhysicalBytes::for_test(
+        PhysicalBytes::new(
             bytes,
             AddressMap::from_effective_base(superblock.base_address),
         ),

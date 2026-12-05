@@ -13,7 +13,7 @@ use crate::file_lock::FileLocking;
 use crate::file_space_info::FileSpacePageSize;
 use crate::file_space_info::FileSpaceStrategy;
 use crate::object_path::ObjectPath;
-use crate::source::PhysicalView;
+use crate::source::OriginalSource;
 
 /// Writes an unlimited, chunked `i32` dataset named `d`, initialized with `0..n`.
 pub(super) fn build_appendable(path: &Path, n: i32, chunk: u64) {
@@ -42,7 +42,7 @@ pub(super) fn open_bounded_session(path: &Path) -> WriteEngine {
 /// Resolves dataset `d` to its absolute position in the session image.
 pub(super) fn dataset_addr(engine: &WriteEngine) -> u64 {
     crate::group::v2::resolve_path_any(
-        PhysicalView::new(&engine.opened_source()),
+        engine.opened_source().physical_view(),
         AccessMode::ReadWrite,
         engine.superblock(),
         &ObjectPath::parse("d"),

@@ -14,7 +14,8 @@ use crate::edit::object_header::OhRegion;
 use crate::edit::test_util as edit_test_util;
 use crate::fractal_heap_storage::{self, FractalHeapAllocation};
 use crate::image::WriteBuffering;
-use crate::source::{PhysicalView, Source};
+use crate::source::OriginalSource;
+use crate::source::Source;
 use crate::type_builders;
 use crate::{
     AttrValue, Error, FileBuilder, FileSpacePageSize, FileSpaceSettings, FileSpaceStrategy,
@@ -48,7 +49,7 @@ fn dense_attribute_blocks_reuse_only_their_page_class(#[case] lengths: &[usize])
         ByteLength::new(before.get() - expected_bytes)
     );
     let opened = engine.opened_source();
-    let source = PhysicalView::new(&opened).stored();
+    let source = opened.physical_view().stored();
     let storage = fractal_heap_storage::collect_fractal_heap_storage_from_source(
         &source,
         info.fractal_heap_address().unwrap(),

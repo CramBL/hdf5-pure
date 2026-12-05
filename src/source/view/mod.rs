@@ -139,9 +139,8 @@ impl<'a> PhysicalBytes<'a> {
         self.addresses
     }
 
-    /// Associates a test image with the supplied effective address map.
     #[cfg(test)]
-    pub(crate) const fn for_test(bytes: &'a [u8], addresses: AddressMap) -> Self {
+    pub(crate) const fn new(bytes: &'a [u8], addresses: AddressMap) -> Self {
         Self { bytes, addresses }
     }
 

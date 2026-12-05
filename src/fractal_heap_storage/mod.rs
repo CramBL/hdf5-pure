@@ -56,7 +56,7 @@ use crate::source::BytesSource;
 use crate::source::Source;
 #[cfg(test)]
 #[cfg(test)]
-use crate::source::StoredView;
+use crate::source::SourceReader;
 #[cfg(test)]
 use crate::width::{LengthWidth, OffsetWidth};
 
@@ -218,7 +218,7 @@ fn collect_fractal_heap_storage(
     heap_header_address: StoredAddress,
 ) -> Result<FractalHeapStorage, FractalHeapStorageError> {
     collect_fractal_heap_storage_from_source(
-        &StoredView::for_test(
+        &SourceReader::stored_view(
             &BytesSource::new(file_data),
             AddressMap::from_effective_base(BaseAddress::ZERO),
         ),
@@ -803,7 +803,7 @@ mod tests {
             reads: RefCell::new(Vec::new()),
         };
         let result = collect_fractal_heap_storage_from_source(
-            &StoredView::for_test(&source, AddressMap::from_effective_base(BaseAddress::ZERO)),
+            &SourceReader::stored_view(&source, AddressMap::from_effective_base(BaseAddress::ZERO)),
             StoredAddress::new(STORAGE_HEAP_AT),
             FORMAT_WIDTHS,
         );
@@ -851,7 +851,7 @@ mod tests {
             reads: RefCell::new(Vec::new()),
         };
         let storage = collect_fractal_heap_storage_from_source(
-            &StoredView::for_test(&source, AddressMap::from_effective_base(BaseAddress::ZERO)),
+            &SourceReader::stored_view(&source, AddressMap::from_effective_base(BaseAddress::ZERO)),
             StoredAddress::new(STORAGE_HEAP_AT),
             FORMAT_WIDTHS,
         )
@@ -1007,7 +1007,7 @@ mod tests {
         };
         let retained = {
             let cached = MetadataCachingSource::new(&source, MetadataCacheConfig::new(8192));
-            let stored = StoredView::for_test(
+            let stored = SourceReader::stored_view(
                 &cached,
                 AddressMap::from_effective_base(BaseAddress::new(base)),
             );
@@ -1105,7 +1105,7 @@ mod tests {
             owned: false,
             reads: RefCell::new(Vec::new()),
         };
-        let stored = StoredView::for_test(
+        let stored = SourceReader::stored_view(
             &source,
             AddressMap::from_effective_base(BaseAddress::new(base)),
         );
@@ -1195,11 +1195,7 @@ mod tests {
         let mut physical = vec![0xFF; effective_base];
         physical.extend_from_slice(&image);
         let buffered = HeapObjectReader::new(
-            HeapSource::resident(
-                PhysicalBytes::for_test(&physical, addresses)
-                    .stored()
-                    .unwrap(),
-            ),
+            HeapSource::resident(PhysicalBytes::new(&physical, addresses).stored().unwrap()),
             &header,
             StoredAddress::new(STORAGE_HEAP_AT),
             AccessMode::ReadOnly,
@@ -1208,7 +1204,7 @@ mod tests {
         .read(parsed)
         .unwrap();
         let source = BytesSource::new(&physical);
-        let stored = StoredView::for_test(&source, addresses);
+        let stored = SourceReader::stored_view(&source, addresses);
         let streamed = HeapObjectReader::new(
             HeapSource::new(&stored),
             &header,
@@ -1324,7 +1320,7 @@ mod tests {
 
         let buffered = collect_storage(&file).unwrap();
         let streamed = collect_fractal_heap_storage_from_source(
-            &StoredView::for_test(
+            &SourceReader::stored_view(
                 &BytesSource::new(&file),
                 AddressMap::from_effective_base(BaseAddress::ZERO),
             ),
@@ -1629,7 +1625,7 @@ mod tests {
         };
 
         let storage = collect_fractal_heap_storage_from_source(
-            &StoredView::for_test(&source, AddressMap::from_effective_base(BaseAddress::ZERO)),
+            &SourceReader::stored_view(&source, AddressMap::from_effective_base(BaseAddress::ZERO)),
             StoredAddress::new(STORAGE_HEAP_AT),
             FORMAT_WIDTHS,
         )
@@ -1805,7 +1801,7 @@ mod tests {
         };
         let addresses = AddressMap::from_effective_base(BaseAddress::new(base.to_u64()));
         let storage = collect_fractal_heap_storage_from_source(
-            &StoredView::for_test(&source, addresses),
+            &SourceReader::stored_view(&source, addresses),
             StoredAddress::new(STORAGE_HEAP_AT),
             FORMAT_WIDTHS,
         )
@@ -2548,7 +2544,7 @@ mod tests {
         let inner = BytesSource::new(&physical);
         let addresses =
             AddressMap::from_effective_base(BaseAddress::new(u64::try_from(base).unwrap()));
-        let source = StoredView::for_test(&inner, addresses);
+        let source = SourceReader::stored_view(&inner, addresses);
         let result = collect_fractal_heap_storage_from_source(
             &source,
             StoredAddress::new(STORAGE_HEAP_AT),
@@ -2586,7 +2582,7 @@ mod tests {
             reads: RefCell::new(Vec::new()),
         };
         let storage = collect_fractal_heap_storage_from_source(
-            &StoredView::for_test(&source, AddressMap::from_effective_base(BaseAddress::ZERO)),
+            &SourceReader::stored_view(&source, AddressMap::from_effective_base(BaseAddress::ZERO)),
             StoredAddress::new(STORAGE_HEAP_AT),
             FORMAT_WIDTHS,
         )

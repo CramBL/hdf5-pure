@@ -32,6 +32,7 @@ use crate::edit::{TailPlacement, WriteEngine};
 use crate::image::{CountingImage, FileImage, HandleImage, WriteBuffering};
 use crate::object_path::ObjectPathBuf;
 use crate::source::MetadataCacheConfig;
+use crate::source::OriginalSource;
 use crate::type_builders::DatasetBuilder;
 use crate::{AttrValue, Error, File, FileBuilder, FileLocking, FileSpaceStrategy, SyncPolicy};
 use crate::{MemoryStrategy, PersistedFreeSpacePolicy};
@@ -999,7 +1000,7 @@ fn persistence_allocations(engine: &WriteEngine) -> (Vec<Extent>, Vec<Extent>) {
     let file = File::from_bytes(issued_bytes(engine)).unwrap();
     let info = file.file_space_info().unwrap().unwrap();
     let (_, managers) = crate::free_space_manager::read_persisted_sections(
-        crate::source::PhysicalView::new(&engine.opened_source()),
+        engine.opened_source().physical_view(),
         &info.manager_addrs,
     )
     .unwrap();

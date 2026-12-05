@@ -29,7 +29,7 @@ fn stored_reads_apply_the_effective_base_once(
     let source = BytesSource::new(&data);
     let image =
         ImageBounds::reconcile(BaseAddress::new(encoded_base), 1024, effective_base).unwrap();
-    let stored = StoredView::for_test(&source, image.address_map());
+    let stored = SourceReader::stored_view(&source, image.address_map());
     assert_eq!(stored.len(), 1024 - effective_base);
     assert_eq!(
         ReadAt::metadata_origin(&stored).unwrap(),
@@ -64,7 +64,7 @@ fn streaming_metadata_keeps_its_owner_and_cache(#[case] base: u64) {
         MetadataCacheConfig::new(128),
     );
     let context = ImageBounds::reconcile(BaseAddress::new(base), 1024, base).unwrap();
-    let stored = StoredView::for_test(&source, context.address_map());
+    let stored = SourceReader::stored_view(&source, context.address_map());
     let first = stored.read_metadata(StoredAddress::new(4), 3).unwrap();
     let second = stored.read_metadata(StoredAddress::new(4), 3).unwrap();
     assert_eq!(first.offset(), base + 4);
@@ -130,7 +130,7 @@ fn metadata_retains_the_original_source_origin(
         last_read: Cell::new(None),
     };
     let addresses = AddressMap::from_effective_base(BaseAddress::new(base));
-    let stored = StoredView::for_test(&source, addresses);
+    let stored = SourceReader::stored_view(&source, addresses);
     let metadata = stored.read_metadata(StoredAddress::new(offset), 3).unwrap();
     assert_eq!(metadata.as_ref(), &[42; 3]);
     assert_eq!(metadata.offset(), origin + base + offset);
@@ -157,7 +157,7 @@ fn exact_reads_check_the_stored_extent(
 ) {
     let source = BytesSource::new([0; 8]);
     let addresses = AddressMap::from_effective_base(BaseAddress::new(4));
-    let stored = StoredView::for_test(&source, addresses);
+    let stored = SourceReader::stored_view(&source, addresses);
     let result = stored.read_bytes(StoredAddress::new(offset), length);
     if let Some(error) = error {
         assert_eq!(result.unwrap_err(), error);
@@ -183,7 +183,7 @@ fn metadata_reads_reject_coordinate_overflow(
         last_read: Cell::new(None),
     };
     let addresses = AddressMap::from_effective_base(BaseAddress::new(base));
-    let stored = StoredView::for_test(&source, addresses);
+    let stored = SourceReader::stored_view(&source, addresses);
     let range = AddressRange::new(StoredAddress::new(offset), length).unwrap();
     assert_eq!(stored.read_range(range).unwrap_err(), error);
 }
@@ -191,7 +191,7 @@ fn metadata_reads_reject_coordinate_overflow(
 #[test]
 fn physical_reads_use_source_positions() {
     let source = BytesSource::new([1, 2, 3]);
-    let physical = PhysicalView::for_test(
+    let physical = SourceReader::physical_view(
         &source,
         ImageFormat::new(
             crate::width::FormatWidths::EIGHT,
@@ -224,7 +224,7 @@ fn stored_metadata_borrows_without_copying_or_cache_admission() {
         MetadataCacheConfig::new(data.len()).with_max_entry_bytes(data.len()),
     );
     let addresses = AddressMap::from_effective_base(BaseAddress::new(512));
-    let stored = StoredView::for_test(&source, addresses);
+    let stored = SourceReader::stored_view(&source, addresses);
     assert_eq!(
         source.metadata_cache_stats().unwrap(),
         MetadataCacheStats::default()
@@ -283,7 +283,7 @@ fn typed_views_do_not_implement_the_unframed_source_interface() {
 fn stored_reads_report_the_backends_physical_bounds(#[case] metadata: bool) {
     let source = BytesSource::new([0; 8]);
     let addresses = AddressMap::from_effective_base(BaseAddress::new(4));
-    let stored = StoredView::for_test(&source, addresses);
+    let stored = SourceReader::stored_view(&source, addresses);
     let error = if metadata {
         stored.read_metadata(StoredAddress::new(3), 2).unwrap_err()
     } else {
@@ -341,7 +341,7 @@ fn metadata_reads_preserve_backend_overflow_errors(
         MetadataOverflowSource::Frame => &frame,
     };
     let base = BaseAddress::new(512);
-    let stored = StoredView::for_test(source, AddressMap::from_effective_base(base));
+    let stored = SourceReader::stored_view(source, AddressMap::from_effective_base(base));
     assert_eq!(
         stored
             .read_metadata(StoredAddress::new(offset), length)
@@ -392,7 +392,7 @@ fn resident_views_apply_the_effective_base_and_borrow_the_original_bytes(
     image.extend(0..32u8);
     let context =
         ImageBounds::reconcile(BaseAddress::new(encoded), encoded + 32, effective).unwrap();
-    let view = PhysicalBytes::for_test(&image, context.address_map())
+    let view = PhysicalBytes::new(&image, context.address_map())
         .stored()
         .unwrap();
     let mut buffer = [0; 3];
@@ -438,7 +438,7 @@ fn resident_borrowed_ranges_use_stored_slice_positions(
 ) {
     let mut image = vec![0; 512];
     image.extend(0..32u8);
-    let view = PhysicalBytes::for_test(
+    let view = PhysicalBytes::new(
         &image,
         AddressMap::from_effective_base(BaseAddress::new(512)),
     )
@@ -465,7 +465,7 @@ fn resident_borrowed_ranges_report_stored_bounds(
     #[case] expected: u64,
 ) {
     let image = [0; 544];
-    let view = PhysicalBytes::for_test(
+    let view = PhysicalBytes::new(
         &image,
         AddressMap::from_effective_base(BaseAddress::new(512)),
     )
@@ -515,9 +515,9 @@ fn resident_read_errors_match_reads_of_the_original_source(
 ) {
     let image = [0; 544];
     let context = AddressMap::from_effective_base(BaseAddress::new(512));
-    let resident = PhysicalBytes::for_test(&image, context).stored().unwrap();
+    let resident = PhysicalBytes::new(&image, context).stored().unwrap();
     let physical = BytesSource::new(image);
-    let reference = StoredView::for_test(&physical, context);
+    let reference = SourceReader::stored_view(&physical, context);
     let address = StoredAddress::new(start);
     let read = |source: &dyn ReadAt<StoredAddress>| match operation {
         ResidentRead::Buffer => source.read_into(address, &mut vec![0; length]),
@@ -537,9 +537,7 @@ fn resident_read_errors_match_reads_of_the_original_source(
 fn resident_view_rejects_a_base_beyond_its_source() {
     let context = AddressMap::from_effective_base(BaseAddress::new(4));
     assert_eq!(
-        PhysicalBytes::for_test(&[0; 3], context)
-            .stored()
-            .unwrap_err(),
+        PhysicalBytes::new(&[0; 3], context).stored().unwrap_err(),
         FormatError::UnexpectedSourceEof {
             expected: 4,
             available: 3,
@@ -565,7 +563,7 @@ fn only_stored_views_implement_typed_payload_reads() {
 #[test]
 fn resident_range_reads_borrow_without_allocating() {
     let data = vec![17; 1_048_576 + 512];
-    let view = PhysicalBytes::for_test(
+    let view = PhysicalBytes::new(
         &data,
         AddressMap::from_effective_base(BaseAddress::new(512)),
     )
@@ -689,7 +687,7 @@ fn portable_non_source_acquisition_matches_resident_views_across_stored_interfac
 
     let borrowed_physical = PhysicalView::with_format(image.as_slice(), context);
     let resident_from_physical = borrowed_physical.resident().unwrap().stored().unwrap();
-    let resident_direct = PhysicalBytes::for_test(&image, context.address_map())
+    let resident_direct = PhysicalBytes::new(&image, context.address_map())
         .stored()
         .unwrap();
 
@@ -834,7 +832,7 @@ fn metadata_readers_match_across_slice_custom_and_session_acquisitions(#[case] b
 
     let file = File::from_bytes(image.clone()).unwrap();
     file.with_opened_source(|opened| {
-        let session_physical = PhysicalView::new(opened);
+        let session_physical = opened.physical_view();
 
         let ext_rel = slice_sb
             .superblock

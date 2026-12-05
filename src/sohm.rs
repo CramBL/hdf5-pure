@@ -259,7 +259,7 @@ mod tests {
     use crate::source::MetadataCacheConfig;
     #[cfg(feature = "std")]
     use crate::source::MetadataCachingSource;
-    use crate::source::StoredView;
+    use crate::source::SourceReader;
     use crate::width::{LengthWidth, OffsetWidth};
 
     use super::*;
@@ -339,7 +339,7 @@ mod tests {
         let mut image = vec![0; base + 64];
         image.extend_from_slice(&encoded);
         let source = BytesSource::new(image);
-        let stored = StoredView::for_test(
+        let stored = SourceReader::stored_view(
             &source,
             AddressMap::from_effective_base(BaseAddress::new(base as u64)),
         );
@@ -627,7 +627,7 @@ mod tests {
         let source: &dyn Source = if owned { &allocating } else { &borrowed };
         let cached = MetadataCachingSource::new(source, MetadataCacheConfig::new(1024));
         let addresses = AddressMap::from_effective_base(BaseAddress::new(base as u64));
-        let stored = StoredView::for_test(&cached, addresses);
+        let stored = SourceReader::stored_view(&cached, addresses);
         let message = SharedMessageTableMessage {
             table_address: StoredAddress::new(64),
             index_count: 1,

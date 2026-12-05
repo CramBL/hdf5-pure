@@ -37,7 +37,7 @@ use crate::object_graph::ObjectId;
 use crate::object_header::HeaderMessage;
 use crate::object_header::ObjectHeader;
 use crate::object_path::LinkNameBuf;
-use crate::source::PhysicalView;
+use crate::source::OriginalSource;
 use crate::source::SourceReader;
 use crate::symbol_table::SymbolTableMessage;
 use crate::width::OffsetWidth;
@@ -197,7 +197,7 @@ impl WriteEngine {
         let widths = self.context.widths();
         let k = group_v1::group_leaf_node_k(self.context.superblock());
         let source = self.opened_source();
-        let physical = PhysicalView::new(&source);
+        let physical = source.physical_view();
         let links = match physical.resident() {
             Some(bytes) => {
                 group_v1::resolve_v1_group_links_from_bytes(bytes, symbol_table, widths, k)
