@@ -434,8 +434,7 @@ fn write_fixture(path: &Path, storage: Storage) {
         Datatype::FixedPoint(FixedPointType::i32())
     );
     let header =
-        ObjectHeader::parse_with_widths(&image, AccessMode::ReadOnly, address, reader.widths())
-            .unwrap();
+        ObjectHeader::parse(&image, AccessMode::ReadOnly, address, reader.widths()).unwrap();
     let widths = reader.widths();
     reader.close().unwrap();
     if matches!(storage, Storage::Inline) {

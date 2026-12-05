@@ -9,7 +9,7 @@ use hdf5_pure::{
     FixedPointType, FormatError, Layout, MessageType, OffsetWidth, StringPadding,
     VariableLengthType,
 };
-use hdf5_pure_format::__private::{AccessMode, MessageFlags, ObjectHeader};
+use hdf5_pure_format::__private::{AccessMode, FormatWidths, MessageFlags, ObjectHeader};
 use rstest::rstest;
 use test_util::datatype;
 use test_util::datatype::containers::{self, CompoundField, MemberOffset};
@@ -76,8 +76,10 @@ fn file_builder_writes_committed_compounds_at_the_file_offset_width(
             &bytes,
             AccessMode::ReadOnly,
             usize::try_from(address.get()).unwrap(),
-            width.get(),
-            superblock.length_size.get(),
+            FormatWidths {
+                offsets: width,
+                lengths: superblock.length_size,
+            },
         )
         .unwrap();
         let messages = header

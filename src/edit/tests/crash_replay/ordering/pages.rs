@@ -638,7 +638,7 @@ fn compact_geometry(path: &Path) {
     let (header, mut layout) = test_util::bytes::signature_offsets(&bytes, v2::SIGNATURE)
         .into_iter()
         .find_map(|at| {
-            ObjectHeader::parse(&bytes, AccessMode::ReadOnly, at, 8, 8)
+            ObjectHeader::parse(&bytes, AccessMode::ReadOnly, at, crate::file_writer::WIDTHS)
                 .unwrap()
                 .messages
                 .into_iter()

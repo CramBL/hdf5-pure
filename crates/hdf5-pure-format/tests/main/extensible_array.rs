@@ -29,7 +29,7 @@ fn header_decode_prefix_and_frame_across_widths_and_clients(
 
     let base = BaseAddress::new(base);
     let locator = ExtensibleArrayHeaderLocator::new(widths, base, StoredAddress::new(ARRAY_ADDR));
-    let expected_len = ExtensibleArrayHeader::serialized_size_with_widths(widths);
+    let expected_len = ExtensibleArrayHeader::serialized_size(widths);
     assert_eq!(locator.parse_range().unwrap().length(), expected_len as u64);
 
     let header_bytes = &image[..expected_len];
@@ -80,7 +80,7 @@ fn header_decode_prefix_and_frame_reject_truncated_input(
     let widths = FormatWidths { offsets, lengths };
     let slots = IndexSlots::new(&[], &[], 3).unwrap();
     let image = build_array(widths, &slots, false);
-    let expected_len = ExtensibleArrayHeader::serialized_size_with_widths(widths);
+    let expected_len = ExtensibleArrayHeader::serialized_size(widths);
     let header_bytes = &image[..expected_len];
 
     for available in 0..expected_len {
@@ -126,7 +126,7 @@ fn header_decode_frame_rejects_malformed_fields(
     };
     let slots = IndexSlots::new(&[], &[], 3).unwrap();
     let image = build_array(widths, &slots, true);
-    let expected_len = ExtensibleArrayHeader::serialized_size_with_widths(widths);
+    let expected_len = ExtensibleArrayHeader::serialized_size(widths);
     let mut header_bytes = image[..expected_len].to_vec();
     header_bytes[field] = value;
     checksum::restamp(&mut header_bytes, 0, expected_len);
@@ -145,7 +145,7 @@ fn header_decode_prefix_and_frame_enforce_checksum_feature() {
     };
     let slots = IndexSlots::new(&[], &[], 3).unwrap();
     let image = build_array(widths, &slots, false);
-    let expected_len = ExtensibleArrayHeader::serialized_size_with_widths(widths);
+    let expected_len = ExtensibleArrayHeader::serialized_size(widths);
     let mut header_bytes = image[..expected_len].to_vec();
     header_bytes[expected_len - 1] ^= 0x01;
 
@@ -184,7 +184,7 @@ fn header_locator_parse_preserves_physical_range_errors() {
     };
     let slots = IndexSlots::new(&[], &[], 3).unwrap();
     let image = build_array(widths, &slots, false);
-    let expected_len = ExtensibleArrayHeader::serialized_size_with_widths(widths);
+    let expected_len = ExtensibleArrayHeader::serialized_size(widths);
     let header_bytes = &image[..expected_len];
 
     let locator = ExtensibleArrayHeaderLocator::new(
@@ -763,7 +763,7 @@ fn page_decode_frame_frames_all_physical_slots_and_trims_beyond_max_index_set(
     let slots = IndexSlots::new(&records, &[18, 19, 21], 22).unwrap();
     let mut image = build_compact_array(widths, &slots, 22, filtered);
 
-    let header_len = ExtensibleArrayHeader::serialized_size_with_widths(widths);
+    let header_len = ExtensibleArrayHeader::serialized_size(widths);
     let max_idx_set_at = 12 + 4 * 8;
     image[max_idx_set_at..max_idx_set_at + 8].copy_from_slice(&20u64.to_le_bytes());
     checksum::restamp(&mut image, 0, header_len);

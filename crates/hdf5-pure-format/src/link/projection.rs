@@ -157,30 +157,7 @@ impl LinkMessage {
         LinkPrefix::parse(data)?.discover_hard_link(offset_width)
     }
 
-    /// Returns the object header address of the link in the Link message `data`, if it is a
-    /// hard link named `name`.
-    ///
-    /// Compares the name before reading the target. Returns [`None`] for a different name or
-    /// a soft or external link.
-    ///
-    /// # Errors
-    ///
-    /// Returns [`FormatError::InvalidOffsetSize`] for an unsupported `offset_size` or the
-    /// errors of [`Self::hard_link_address_if_named_with_offset_width`].
-    pub fn hard_link_address_if_named(
-        data: &[u8],
-        offset_size: u8,
-        name: &str,
-    ) -> Result<Option<StoredAddress>, FormatError> {
-        Self::hard_link_address_if_named_with_offset_width(
-            data,
-            OffsetWidth::try_from(offset_size)?,
-            name,
-        )
-    }
-
-    /// Returns the object header address of the hard link named `name` using a validated address
-    /// width.
+    /// Returns the object header address of the hard link named `name`.
     ///
     /// Returns [`None`] when the name differs. For a matching soft or external link, checks
     /// the name component and returns [`None`] before reading its target.
@@ -190,7 +167,7 @@ impl LinkMessage {
     /// Propagates prefix errors from [`Self::name_bytes`]. For a matching name, returns
     /// the errors of [`Self::hard_link_address_range`] for an invalid kind, name component,
     /// or hard address.
-    pub fn hard_link_address_if_named_with_offset_width(
+    pub fn hard_link_address_if_named(
         data: &[u8],
         offset_width: OffsetWidth,
         name: &str,
@@ -211,7 +188,7 @@ impl LinkMessage {
     /// # Errors
     ///
     /// Propagates prefix errors from [`Self::name_bytes`]. For a matching name, returns
-    /// the errors of [`Self::parse_with_offset_width`] for invalid name components,
+    /// the errors of [`Self::parse`] for invalid name components,
     /// invalid targets, or failed text conversion.
     pub fn target_if_named(
         data: &[u8],
@@ -282,16 +259,6 @@ impl LinkMessage {
         )
     }
 
-    /// Parses the body of a Link message.
-    ///
-    /// # Errors
-    ///
-    /// Returns [`FormatError::InvalidOffsetSize`] if `offset_size` is not 2, 4, or 8, and the
-    /// errors of [`parse_with_offset_width`](Self::parse_with_offset_width) in the cases it lists.
-    pub fn parse(data: &[u8], offset_size: u8) -> Result<LinkMessage, FormatError> {
-        Self::parse_with_offset_width(data, OffsetWidth::try_from(offset_size)?)
-    }
-
     /// Parses and converts the complete Link message at the start of `data` to owned text.
     ///
     /// Uses the framing of [`LinkMessageView::parse_prefix`] and the text conversion of
@@ -302,10 +269,7 @@ impl LinkMessage {
     /// Propagates the structural errors of [`LinkMessageView::parse_prefix`]. After decoding,
     /// returns [`FormatError::InvalidLinkType`] for a user-defined kind or
     /// [`FormatError::InvalidSoftLinkEncoding`] for a soft path with invalid UTF-8.
-    pub fn parse_with_offset_width(
-        data: &[u8],
-        offset_width: OffsetWidth,
-    ) -> Result<LinkMessage, FormatError> {
+    pub fn parse(data: &[u8], offset_width: OffsetWidth) -> Result<LinkMessage, FormatError> {
         Ok(LinkMessageView::decode_prefix(data, offset_width)?
             .try_map(|view| view.to_text())
             .map_err(LinkProjectionError::into_format)?

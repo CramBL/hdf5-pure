@@ -124,7 +124,7 @@ impl<'a> Fixture<'a> {
 
     fn table(&self, address: StoredAddress) -> SymbolTableMessage {
         let address = self.address(address);
-        let header = ObjectHeader::parse_with_base_and_widths(
+        let header = ObjectHeader::parse_with_base(
             self.region.bytes(),
             AccessMode::ReadOnly,
             usize::try_from(address.physical.get()).unwrap(),

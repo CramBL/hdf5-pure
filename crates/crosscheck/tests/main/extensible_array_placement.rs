@@ -490,22 +490,15 @@ struct LayoutRecord {
 
 impl LayoutRecord {
     fn find(image: &[u8], widths: FormatWidths) -> Self {
-        let FormatWidths { offsets, lengths } = widths;
         let mut candidates: Vec<_> = bytes::signature_offsets(image, v2::SIGNATURE)
             .into_iter()
             .filter_map(|header| {
-                ObjectHeader::parse(
-                    image,
-                    AccessMode::ReadOnly,
-                    header,
-                    offsets.get(),
-                    lengths.get(),
-                )
-                .unwrap()
-                .messages
-                .into_iter()
-                .find(|message| message.msg_type == MessageType::DATA_LAYOUT)
-                .map(|message| (header, message.data))
+                ObjectHeader::parse(image, AccessMode::ReadOnly, header, widths)
+                    .unwrap()
+                    .messages
+                    .into_iter()
+                    .find(|message| message.msg_type == MessageType::DATA_LAYOUT)
+                    .map(|message| (header, message.data))
             })
             .collect();
         assert_eq!(candidates.len(), 1);

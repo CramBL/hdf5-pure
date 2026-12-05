@@ -169,17 +169,11 @@ impl DatasetGeometry {
             test_util::bytes::signature_offsets(bytes, test_util::object_header::v2::SIGNATURE)
                 .into_iter()
                 .find(|&at| {
-                    ObjectHeader::parse(
-                        bytes,
-                        AccessMode::ReadOnly,
-                        at,
-                        widths.offsets.get(),
-                        widths.lengths.get(),
-                    )
-                    .unwrap()
-                    .messages
-                    .iter()
-                    .any(|message| message.msg_type == MessageType::DATA_LAYOUT)
+                    ObjectHeader::parse(bytes, AccessMode::ReadOnly, at, widths)
+                        .unwrap()
+                        .messages
+                        .iter()
+                        .any(|message| message.msg_type == MessageType::DATA_LAYOUT)
                 })
                 .unwrap();
         let source = BytesSource::new(bytes);
@@ -408,8 +402,7 @@ impl Ownership {
             bytes,
             AccessMode::ReadOnly,
             usize::try_from(extension).unwrap(),
-            widths.offsets.get(),
-            widths.lengths.get(),
+            widths,
         )
         .unwrap();
         let Some((_, body)) = object

@@ -151,7 +151,8 @@ fn continued_padding_matches_independent_bytes(
     assert_eq!(actual, expected);
     let mut image = vec![0; 128];
     image.extend_from_slice(&actual);
-    let parsed = ObjectHeader::parse(&image, AccessMode::ReadOnly, 128, 8, 8).unwrap();
+    let parsed =
+        ObjectHeader::parse(&image, AccessMode::ReadOnly, 128, FormatWidths::EIGHT).unwrap();
     assert_eq!(parsed.messages.len(), 1);
     assert_eq!(parsed.messages[0].data, [5, 6]);
 }
@@ -248,7 +249,8 @@ fn padding_keeps_optional_fields_and_discards_old_nil_records(
         let start = address.get().to_usize().unwrap();
         image[start..start + bytes.len()].copy_from_slice(&bytes);
     }
-    let parsed = ObjectHeader::parse(&image, AccessMode::ReadOnly, 128, 8, 8).unwrap();
+    let parsed =
+        ObjectHeader::parse(&image, AccessMode::ReadOnly, 128, FormatWidths::EIGHT).unwrap();
     assert_eq!(parsed.messages.len(), 1);
     assert_eq!(parsed.messages[0].data, [5, 6]);
     assert_eq!(parsed.messages[0].flags, MessageFlags::CONSTANT);
@@ -541,7 +543,13 @@ fn chosen_chunks_match_independent_bytes(
                 .all(|&byte| byte == 0xa5)
         );
     }
-    let header = ObjectHeader::parse(&image, AccessMode::ReadOnly, 128, width, width).unwrap();
+    let header = ObjectHeader::parse(
+        &image,
+        AccessMode::ReadOnly,
+        128,
+        FormatWidths::from_sizes(width, width).unwrap(),
+    )
+    .unwrap();
     assert_eq!(header.messages.len(), 1);
     assert_eq!(header.messages[0].data, [5, 6]);
     assert_eq!(header.messages[0].flags, MessageFlags::CONSTANT);

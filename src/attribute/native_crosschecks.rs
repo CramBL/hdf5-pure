@@ -54,7 +54,7 @@ fn native_attributes_end_at_their_values(
         .resolve(located.superblock.root_group_address)
         .unwrap()
         .get();
-    let header = ObjectHeader::parse_with_widths(
+    let header = ObjectHeader::parse(
         &image,
         AccessMode::ReadOnly,
         root.to_usize().unwrap(),

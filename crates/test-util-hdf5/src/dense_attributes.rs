@@ -140,7 +140,7 @@ pub fn assert_storage(file: &File, image: &[u8], fixture: Fixture, byte_order: D
         offsets: superblock.offset_size,
         lengths: superblock.length_size,
     };
-    let root = ObjectHeader::parse_with_widths(
+    let root = ObjectHeader::parse(
         image,
         AccessMode::ReadOnly,
         usize::try_from(superblock.root_group_address.get()).unwrap(),
@@ -154,7 +154,7 @@ pub fn assert_storage(file: &File, image: &[u8], fixture: Fixture, byte_order: D
         .filter(|message| message.msg_type == MessageType::LINK)
         .collect();
     assert_eq!(links.len(), 1);
-    let link = LinkMessage::parse_with_offset_width(&links[0].data, widths.offsets).unwrap();
+    let link = LinkMessage::parse(&links[0].data, widths.offsets).unwrap();
     assert_eq!(
         link.name,
         match fixture {
@@ -168,7 +168,7 @@ pub fn assert_storage(file: &File, image: &[u8], fixture: Fixture, byte_order: D
     else {
         panic!("expected a hard link")
     };
-    let dataset = ObjectHeader::parse_with_widths(
+    let dataset = ObjectHeader::parse(
         image,
         AccessMode::ReadOnly,
         usize::try_from(object_header_address.get()).unwrap(),

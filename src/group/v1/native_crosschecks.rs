@@ -77,7 +77,7 @@ fn both_readers_read_the_links_libhdf5_writes_in_a_symbol_table_group() {
     )
     .unwrap()
     .addresses();
-    let header = ObjectHeader::parse_with_widths(
+    let header = ObjectHeader::parse(
         &bytes,
         AccessMode::ReadOnly,
         usize::try_from(group_address).unwrap(),
@@ -194,7 +194,7 @@ fn native_multilevel_group_and_chunk_trees_preserve_values(#[case] backend: Read
     )
     .unwrap()
     .addresses();
-    let group_header = ObjectHeader::parse_with_widths(
+    let group_header = ObjectHeader::parse(
         &bytes,
         AccessMode::ReadOnly,
         usize::try_from(group_address).unwrap(),
@@ -216,7 +216,7 @@ fn native_multilevel_group_and_chunk_trees_preserve_values(#[case] backend: Read
     .unwrap()
     .into_value();
     assert!(group_node.node_level > 0);
-    let dataset_header = ObjectHeader::parse_with_widths(
+    let dataset_header = ObjectHeader::parse(
         &bytes,
         AccessMode::ReadOnly,
         usize::try_from(dataset_address).unwrap(),

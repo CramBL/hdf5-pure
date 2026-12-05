@@ -1591,7 +1591,7 @@ impl Located {
     /// [`Store::publish_checksummed`].
     fn publish_statistics(&self, file: &mut impl Store, bytes: &[u8]) -> Result<(), Error> {
         let address = self.ea_addr.get();
-        let length = ExtensibleArrayHeader::serialized_size_with_widths(file.widths()).to_u64();
+        let length = ExtensibleArrayHeader::serialized_size(file.widths()).to_u64();
         let checksum = ea_sum([address, length])?
             .checked_sub(EA_CHECKSUM_SIZE)
             .ok_or(FormatError::InvalidExtensibleArrayGeometry)?;
@@ -3901,7 +3901,10 @@ mod tests {
             4,
             10,
         ]);
-        bytes.resize(ExtensibleArrayHeader::serialized_size(8, 8), 0);
+        bytes.resize(
+            ExtensibleArrayHeader::serialized_size(crate::file_writer::WIDTHS),
+            0,
+        );
         let len = bytes.len();
         checksum::stamp_trailing(&mut bytes, 0, len);
         ExtensibleArrayHeader::decode_frame(&bytes, FormatWidths::from_sizes(8, 8).unwrap())
@@ -4585,7 +4588,7 @@ mod tests {
         test_util::checksum::restamp(
             &mut data,
             header_at,
-            ExtensibleArrayHeader::serialized_size(8, 8),
+            ExtensibleArrayHeader::serialized_size(crate::file_writer::WIDTHS),
         );
         assert_eq!(
             crate::File::from_bytes(data.clone())
@@ -4649,7 +4652,7 @@ mod tests {
                 .collect::<Vec<_>>(),
             [(
                 located.ea_addr.get(),
-                ExtensibleArrayHeader::serialized_size_with_widths(store.widths),
+                ExtensibleArrayHeader::serialized_size(store.widths),
             )]
         );
     }
@@ -4672,7 +4675,7 @@ mod tests {
         test_util::checksum::restamp(
             &mut store.data,
             header,
-            ExtensibleArrayHeader::serialized_size_with_widths(store.widths),
+            ExtensibleArrayHeader::serialized_size(store.widths),
         );
         let array = crate::extensible_array::read_header(
             &source::zero_base_source(&store),

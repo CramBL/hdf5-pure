@@ -182,7 +182,8 @@ fn empty_page_creation_reserves_only_defined_index_storage(
     )
     .unwrap();
     let bytes = engine.build_chunked_dataset(&mut flat).unwrap();
-    let header = ObjectHeader::parse(&bytes, AccessMode::ReadOnly, 0, 8, 8).unwrap();
+    let header =
+        ObjectHeader::parse(&bytes, AccessMode::ReadOnly, 0, crate::file_writer::WIDTHS).unwrap();
     assert_eq!(
         header
             .messages

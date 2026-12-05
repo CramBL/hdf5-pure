@@ -20,7 +20,10 @@ fn an_encoded_collection_parses_back_to_its_objects(
     let encoded = write::encode_global_heap_collection(LengthWidth::Eight, objects).unwrap();
 
     assert_eq!(encoded.len(), size);
-    assert_eq!(bytes::read_length(&encoded, 8, 8), Ok(size as u64));
+    assert_eq!(
+        bytes::read_length_width(&encoded, 8, LengthWidth::Eight),
+        Ok(size as u64)
+    );
     let expected: Vec<(u16, &[u8])> = (1..).zip(objects.iter().copied()).collect();
     assert_eq!(
         fixture::walk_objects(fixture::region(0, &encoded), LengthWidth::Eight).unwrap(),
@@ -34,7 +37,7 @@ fn an_encoded_collection_parses_back_to_its_objects(
         + 16;
     assert_eq!(encoded[free_space..free_space + 8], [0; 8]);
     assert_eq!(
-        bytes::read_length(&encoded, free_space + 8, 8),
+        bytes::read_length_width(&encoded, free_space + 8, LengthWidth::Eight),
         Ok((size - free_space) as u64)
     );
 }

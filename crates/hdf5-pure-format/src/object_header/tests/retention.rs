@@ -7,9 +7,7 @@ use test_util::object_header::v2 as v2_bytes;
 use test_util::object_header::{Message, MessageFlags as RecordFlags, MessageType as RecordType};
 
 use super::support;
-use super::support::{
-    CONTINUATION_OFFSET, ContinuationTree, Driver, LENGTH_SIZE, OFFSET_SIZE, WIDTHS,
-};
+use super::support::{CONTINUATION_OFFSET, ContinuationTree, Driver, WIDTHS};
 use crate::access_mode::AccessMode;
 use crate::address::BaseAddress;
 use crate::address::BaseAddressExt;
@@ -242,8 +240,7 @@ fn a_filtered_version_1_parse_follows_unretained_continuations() {
         &data,
         AccessMode::ReadOnly,
         0,
-        OFFSET_SIZE,
-        LENGTH_SIZE,
+        crate::width::FormatWidths::EIGHT,
         BaseAddress::ZERO,
         MessageFilter::Only(&mut keep_datatype),
     )
@@ -255,8 +252,7 @@ fn a_filtered_version_1_parse_follows_unretained_continuations() {
         data.as_slice(),
         AccessMode::ReadOnly,
         0,
-        OFFSET_SIZE,
-        LENGTH_SIZE,
+        crate::width::FormatWidths::EIGHT,
         BaseAddress::ZERO,
         MessageFilter::Only(&mut keep_datatype),
     )
@@ -286,8 +282,7 @@ fn a_filtered_parse_checks_must_understand_before_filtering(
             &data,
             AccessMode::ReadOnly,
             0,
-            OFFSET_SIZE,
-            LENGTH_SIZE,
+            crate::width::FormatWidths::EIGHT,
             BaseAddress::ZERO,
             MessageFilter::Only(&mut drop_all),
         )
@@ -304,8 +299,7 @@ fn a_filtered_parse_checks_must_understand_before_filtering(
             data.as_slice(),
             AccessMode::ReadOnly,
             0,
-            OFFSET_SIZE,
-            LENGTH_SIZE,
+            crate::width::FormatWidths::EIGHT,
             BaseAddress::ZERO,
             MessageFilter::Only(&mut drop_all),
         )

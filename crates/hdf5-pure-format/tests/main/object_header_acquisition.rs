@@ -28,9 +28,7 @@ fn a_buffer_and_a_streaming_source_read_the_same_header(#[case] fixture: Fixture
 
     assert_eq!(streamed, buffered);
     assert_eq!(
-        messages(
-            &ObjectHeader::parse_with_widths(&image, AccessMode::ReadOnly, 0, widths()).unwrap()
-        ),
+        messages(&ObjectHeader::parse(&image, AccessMode::ReadOnly, 0, widths()).unwrap()),
         buffered.messages,
     );
     assert_eq!(buffered.messages, fixture.messages());
@@ -43,11 +41,10 @@ fn a_buffer_and_a_streaming_source_read_the_same_header(#[case] fixture: Fixture
 #[case::version_2_with_a_gap(Fixture::Version2WithGap)]
 fn a_filter_is_offered_the_bodies_a_full_traversal_retains(#[case] fixture: Fixture) {
     let image = fixture.image();
-    let header =
-        ObjectHeader::parse_with_widths(&image, AccessMode::ReadOnly, 0, widths()).unwrap();
+    let header = ObjectHeader::parse(&image, AccessMode::ReadOnly, 0, widths()).unwrap();
     let mut offered = Vec::new();
 
-    let filtered = ObjectHeader::parse_filtered_with_widths(
+    let filtered = ObjectHeader::parse_filtered(
         &image,
         AccessMode::ReadOnly,
         0,
@@ -247,7 +244,7 @@ fn a_buffer_and_a_streaming_source_reject_a_damaged_continuation_alike(#[case] d
     assert_eq!(buffered.0, expected);
     assert_eq!(buffered.1.len(), damage.observed_chunks());
     assert_eq!(
-        ObjectHeader::parse_with_widths(&image, AccessMode::ReadOnly, 0, widths()).unwrap_err(),
+        ObjectHeader::parse(&image, AccessMode::ReadOnly, 0, widths()).unwrap_err(),
         expected,
     );
 }

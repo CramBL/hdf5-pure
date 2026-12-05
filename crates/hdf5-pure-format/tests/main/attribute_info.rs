@@ -4,7 +4,8 @@ use hdf5_pure_core::{
 };
 use hdf5_pure_format::__private::{
     AccessMode, AttributeCreationOrderIndex, AttributeInfoMessage, AttributeInfoOutputTooSmall,
-    BodyOrigin, BorrowedBody, DecodeFrame, DecodePrefix, Encode, ObjectHeader, ObjectHeaderVersion,
+    BodyOrigin, BorrowedBody, DecodeFrame, DecodePrefix, Encode, FormatWidths, LengthWidth,
+    ObjectHeader, ObjectHeaderVersion,
 };
 use hdf5_pure_format::MessageType;
 use rstest::rstest;
@@ -518,8 +519,16 @@ fn borrowed_body_decode_retains_tail_for_object_header_record(
             .message(Message::new(FixtureMessageType::ATTRIBUTE_INFO, &allocated))
             .build(),
     };
-    let header =
-        ObjectHeader::parse(&header_bytes, AccessMode::ReadOnly, 0, width.get(), 8).unwrap();
+    let header = ObjectHeader::parse(
+        &header_bytes,
+        AccessMode::ReadOnly,
+        0,
+        FormatWidths {
+            offsets: width,
+            lengths: LengthWidth::Eight,
+        },
+    )
+    .unwrap();
     let (_, body) = header
         .message_bodies()
         .find(|(msg, _)| msg.msg_type == MessageType::ATTRIBUTE_INFO)

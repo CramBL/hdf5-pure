@@ -80,20 +80,6 @@ pub fn ensure_len(data: &[u8], offset: usize, needed: usize) -> Result<(), Forma
     }
 }
 
-/// Reads a file address of `offset_size` bytes at `pos`.
-///
-/// `offset_size` is the superblock's "Size of Offsets" field.
-///
-/// # Errors
-///
-/// Returns [`FormatError::InvalidOffsetSize`] if `offset_size` is not 2, 4, or 8, or
-/// [`FormatError::UnexpectedEof`] if fewer than `offset_size` bytes remain at `pos`.
-#[inline]
-#[cfg(test)]
-pub(crate) fn read_offset(data: &[u8], pos: usize, offset_size: u8) -> Result<u64, FormatError> {
-    read_offset_width(data, pos, OffsetWidth::try_from(offset_size)?)
-}
-
 /// Reads a file address of `width` bytes at `pos`.
 ///
 /// # Errors
@@ -106,20 +92,6 @@ pub fn read_offset_width(data: &[u8], pos: usize, width: OffsetWidth) -> Result<
         OffsetWidth::Four => u64::from(u32::from_le_bytes(*array_at(data, pos)?)),
         OffsetWidth::Eight => u64::from_le_bytes(*array_at(data, pos)?),
     })
-}
-
-/// Reads a length of `length_size` bytes at `pos`.
-///
-/// `length_size` is the superblock's "Size of Lengths" field.
-///
-/// # Errors
-///
-/// Returns [`FormatError::InvalidLengthSize`] if `length_size` is not 2, 4, or 8, or
-/// [`FormatError::UnexpectedEof`] if fewer than `length_size` bytes remain at `pos`.
-#[inline]
-#[cfg(test)]
-pub(crate) fn read_length(data: &[u8], pos: usize, length_size: u8) -> Result<u64, FormatError> {
-    read_length_width(data, pos, LengthWidth::try_from(length_size)?)
 }
 
 /// Reads a length of `width` bytes at `pos`.
@@ -163,28 +135,6 @@ pub(crate) fn read_uint_width(
         UintWidth::Four => u64::from(u32::from_le_bytes(*array_at(data, pos)?)),
         UintWidth::Eight => u64::from_le_bytes(*array_at(data, pos)?),
     })
-}
-
-/// Reads a file address of `offset_size` bytes at `pos`, as `None` when the file
-/// stored the all-`0xFF` undefined address there.
-///
-/// The return type separates the two outcomes a caller must not confuse:
-/// `Ok(None)` is the undefined address the file stored, and an address that
-/// cannot be read is an `Err`. Each field this reads is optional in that sense,
-/// such as a contiguous dataset's data address or a chunk index root.
-///
-/// # Errors
-///
-/// Returns [`FormatError::InvalidOffsetSize`] if `offset_size` is not 2, 4, or 8, or
-/// [`FormatError::UnexpectedEof`] if fewer than `offset_size` bytes remain at `pos`.
-#[inline]
-#[cfg(test)]
-pub(crate) fn read_optional_offset(
-    data: &[u8],
-    pos: usize,
-    offset_size: u8,
-) -> Result<Option<u64>, FormatError> {
-    read_optional_offset_width(data, pos, OffsetWidth::try_from(offset_size)?)
 }
 
 /// Reads a file address of `width` bytes at `pos`, as `None` when the file
@@ -1188,7 +1138,7 @@ mod tests {
         );
         // A read reports the same payload its own bound check produced.
         assert_eq!(
-            read_offset(&data, 6, 4).unwrap_err(),
+            read_offset_width(&data, 6, OffsetWidth::Four).unwrap_err(),
             FormatError::UnexpectedEof {
                 expected: 10,
                 available: 8,
@@ -1216,15 +1166,30 @@ mod tests {
     fn every_helper_reads_every_width_it_accepts() {
         // Each helper's full accepted set, not just the one width its call
         // sites happen to use most: `read_uint_width` is otherwise only
-        // exercised at 1, and `read_length` at 4.
+        // exercised at 1, and `read_length_width` at 4.
         let data = [0x11, 0x22, 0x33, 0x44, 0x55, 0x66, 0x77, 0x88];
-        for (width, uint_width, expected) in [
-            (2u8, UintWidth::Two, 0x2211u64),
-            (4, UintWidth::Four, 0x4433_2211),
-            (8, UintWidth::Eight, 0x8877_6655_4433_2211),
+        for (offset_width, length_width, uint_width, expected) in [
+            (
+                OffsetWidth::Two,
+                LengthWidth::Two,
+                UintWidth::Two,
+                0x2211u64,
+            ),
+            (
+                OffsetWidth::Four,
+                LengthWidth::Four,
+                UintWidth::Four,
+                0x4433_2211,
+            ),
+            (
+                OffsetWidth::Eight,
+                LengthWidth::Eight,
+                UintWidth::Eight,
+                0x8877_6655_4433_2211,
+            ),
         ] {
-            assert_eq!(read_offset(&data, 0, width).unwrap(), expected);
-            assert_eq!(read_length(&data, 0, width).unwrap(), expected);
+            assert_eq!(read_offset_width(&data, 0, offset_width).unwrap(), expected);
+            assert_eq!(read_length_width(&data, 0, length_width).unwrap(), expected);
             assert_eq!(read_uint_width(&data, 0, uint_width).unwrap(), expected);
         }
         assert_eq!(read_uint_width(&data, 0, UintWidth::One).unwrap(), 0x11);
@@ -1233,60 +1198,51 @@ mod tests {
     #[test]
     fn each_supported_width_reads_little_endian() {
         let data = [0x11, 0x22, 0x33, 0x44, 0x55, 0x66, 0x77, 0x88];
-        assert_eq!(read_offset(&data, 0, 2).unwrap(), 0x2211);
-        assert_eq!(read_offset(&data, 0, 4).unwrap(), 0x4433_2211);
-        assert_eq!(read_offset(&data, 0, 8).unwrap(), 0x8877_6655_4433_2211);
-        assert_eq!(read_length(&data, 0, 4).unwrap(), 0x4433_2211);
+        assert_eq!(
+            read_offset_width(&data, 0, OffsetWidth::Two).unwrap(),
+            0x2211
+        );
+        assert_eq!(
+            read_offset_width(&data, 0, OffsetWidth::Four).unwrap(),
+            0x4433_2211
+        );
+        assert_eq!(
+            read_offset_width(&data, 0, OffsetWidth::Eight).unwrap(),
+            0x8877_6655_4433_2211
+        );
+        assert_eq!(
+            read_length_width(&data, 0, LengthWidth::Four).unwrap(),
+            0x4433_2211
+        );
         assert_eq!(read_uint_width(&data, 0, UintWidth::One).unwrap(), 0x11);
         // The field starts two bytes after the buffer's beginning.
-        assert_eq!(read_offset(&data, 2, 2).unwrap(), 0x4433);
-    }
-
-    #[test]
-    fn a_file_address_of_width_one_is_refused_where_a_flag_width_is_not() {
-        // The distinction the two names exist to hold: 1 is a legal flag width
-        // and a malformed size-of-offsets.
-        let data = [0xABu8; 8];
         assert_eq!(
-            read_offset(&data, 0, 1).unwrap_err(),
-            FormatError::InvalidOffsetSize(1)
+            read_offset_width(&data, 2, OffsetWidth::Two).unwrap(),
+            0x4433
         );
-        assert_eq!(read_uint_width(&data, 0, UintWidth::One).unwrap(), 0xAB);
-    }
-
-    #[test]
-    fn an_unsupported_width_names_the_field_it_came_from() {
-        let data = [0u8; 8];
-        assert_eq!(
-            read_offset(&data, 0, 3).unwrap_err(),
-            FormatError::InvalidOffsetSize(3)
-        );
-        assert_eq!(
-            read_length(&data, 0, 3).unwrap_err(),
-            FormatError::InvalidLengthSize(3)
-        );
-    }
-
-    #[test]
-    fn width_is_validated_before_the_bound_is_checked() {
-        // An empty buffer would fail `ensure_len` for any width, so checking the
-        // bound first would report EOF and hide the real defect (the width).
-        let err = read_offset(&[], 0, 3).unwrap_err();
-        assert_eq!(err, FormatError::InvalidOffsetSize(3));
     }
 
     #[test]
     fn the_all_ones_sentinel_reads_as_none_at_each_width() {
         let ones = [0xFFu8; 8];
-        assert_eq!(read_optional_offset(&ones, 0, 2).unwrap(), None);
-        assert_eq!(read_optional_offset(&ones, 0, 4).unwrap(), None);
-        assert_eq!(read_optional_offset(&ones, 0, 8).unwrap(), None);
+        assert_eq!(
+            read_optional_offset_width(&ones, 0, OffsetWidth::Two).unwrap(),
+            None
+        );
+        assert_eq!(
+            read_optional_offset_width(&ones, 0, OffsetWidth::Four).unwrap(),
+            None
+        );
+        assert_eq!(
+            read_optional_offset_width(&ones, 0, OffsetWidth::Eight).unwrap(),
+            None
+        );
 
         // One byte short of the marker is a real address, and it is returned.
         let mut nearly = [0xFFu8; 8];
         nearly[0] = 0xFE;
         assert_eq!(
-            read_optional_offset(&nearly, 0, 8).unwrap(),
+            read_optional_offset_width(&nearly, 0, OffsetWidth::Eight).unwrap(),
             Some(0xFFFF_FFFF_FFFF_FFFE)
         );
     }
@@ -1299,8 +1255,6 @@ mod tests {
         let mut data = [0u8; 8];
         data[0] = 0xFF;
         data[1] = 0xFF;
-        assert_eq!(read_optional_offset(&data, 0, 2).unwrap(), None);
-        assert_eq!(read_optional_offset(&data, 0, 8).unwrap(), Some(0xFFFF));
         assert_eq!(
             read_optional_offset_width(&data, 0, OffsetWidth::Two).unwrap(),
             None
@@ -1309,27 +1263,6 @@ mod tests {
             read_optional_offset_width(&data, 0, OffsetWidth::Eight).unwrap(),
             Some(0xFFFF)
         );
-    }
-
-    #[test]
-    fn a_typed_width_and_the_u8_it_parsed_from_read_the_same_value() {
-        let data = [0x11, 0x22, 0x33, 0x44, 0x55, 0x66, 0x77, 0x88];
-        for size in [2u8, 4, 8] {
-            let offsets = OffsetWidth::try_from(size).unwrap();
-            let lengths = LengthWidth::try_from(size).unwrap();
-            assert_eq!(
-                read_offset_width(&data, 0, offsets).unwrap(),
-                read_offset(&data, 0, size).unwrap()
-            );
-            assert_eq!(
-                read_length_width(&data, 0, lengths).unwrap(),
-                read_length(&data, 0, size).unwrap()
-            );
-            assert_eq!(
-                read_optional_offset_width(&data, 0, offsets).unwrap(),
-                read_optional_offset(&data, 0, size).unwrap()
-            );
-        }
     }
 
     #[test]
@@ -1353,21 +1286,13 @@ mod tests {
 
     #[test]
     fn an_unreadable_address_is_an_error_rather_than_a_none() {
-        // The distinction the return type exists to hold: `None` is what the
-        // file said, not what could not be read. Past the end and an
-        // unsupported width both report, so neither is silently a "no address
-        // here" that a caller would skip over.
         let ones = [0xFFu8; 8];
         assert_eq!(
-            read_optional_offset(&ones, 4, 8).unwrap_err(),
+            read_optional_offset_width(&ones, 4, OffsetWidth::Eight).unwrap_err(),
             FormatError::UnexpectedEof {
                 expected: 12,
                 available: 8
             }
-        );
-        assert_eq!(
-            read_optional_offset(&ones, 0, 3).unwrap_err(),
-            FormatError::InvalidOffsetSize(3)
         );
     }
 

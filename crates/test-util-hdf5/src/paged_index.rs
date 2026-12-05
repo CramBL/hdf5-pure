@@ -104,7 +104,7 @@ pub fn assert_storage(file: &File, image: &[u8]) {
         lengths: superblock.length_size,
     };
     let address = storage::root_object_address(file, image, "victim");
-    let header = ObjectHeader::parse_with_base_and_widths(
+    let header = ObjectHeader::parse_with_base(
         image,
         AccessMode::ReadOnly,
         usize::try_from(address.get()).unwrap(),

@@ -22,6 +22,8 @@ use hdf5_pure::UserblockSize;
 #[cfg(feature = "__libhdf5-1.10")]
 use hdf5_pure_format::__private::AccessMode;
 #[cfg(feature = "__libhdf5-1.10")]
+use hdf5_pure_format::__private::FormatWidths;
+#[cfg(feature = "__libhdf5-1.10")]
 use hdf5_pure_format::__private::GroupEstimates;
 #[cfg(feature = "__libhdf5-1.10")]
 use hdf5_pure_format::__private::GroupInfo;
@@ -552,8 +554,10 @@ fn read_group_info(path: &Path, group_path: &str) -> GroupInfo {
             test_util_hdf5::storage::root_object_address(&file, &bytes, group_path).get(),
         )
         .unwrap(),
-        superblock.offset_size.get(),
-        superblock.length_size.get(),
+        FormatWidths {
+            offsets: superblock.offset_size,
+            lengths: superblock.length_size,
+        },
     )
     .unwrap();
     let (_, body) = header

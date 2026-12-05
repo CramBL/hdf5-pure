@@ -112,7 +112,7 @@ fn dense_link_info(bytes: &[u8]) -> (LinkInfoMessage, StoredAddress, FormatWidth
         &ObjectPath::parse("g"),
     )
     .unwrap();
-    let header = ObjectHeader::parse_with_widths(
+    let header = ObjectHeader::parse(
         bytes,
         AccessMode::ReadOnly,
         group_addr.to_usize().unwrap(),

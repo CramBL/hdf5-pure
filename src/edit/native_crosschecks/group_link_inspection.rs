@@ -151,7 +151,13 @@ fn filtered_group_metadata(path: &Path) -> (Vec<u8>, Option<bool>) {
         usize::try_from(file.group("filtered").unwrap().header_address().unwrap()).unwrap();
     file.close().unwrap();
     let bytes = std::fs::read(path).unwrap();
-    let header = ObjectHeader::parse(&bytes, AccessMode::ReadOnly, address, 8, 8).unwrap();
+    let header = ObjectHeader::parse(
+        &bytes,
+        AccessMode::ReadOnly,
+        address,
+        crate::file_writer::WIDTHS,
+    )
+    .unwrap();
     let pipeline = header
         .messages
         .iter()

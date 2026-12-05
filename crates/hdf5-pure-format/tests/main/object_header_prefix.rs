@@ -77,7 +77,7 @@ fn a_buffered_parse_reports_a_truncated_version_2_prefix_at_its_file_position() 
     file.extend_from_slice(&header[..10]);
 
     assert_eq!(
-        ObjectHeader::parse_with_widths(
+        ObjectHeader::parse(
             &file,
             AccessMode::ReadOnly,
             HEADER_AT,

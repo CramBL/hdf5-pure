@@ -68,7 +68,8 @@ fn chosen_page_chunks_preserve_prefix_properties(#[case] layout: MessageRecordLa
     );
     let mut image = vec![0; 128];
     image.extend(bytes);
-    let parsed = ObjectHeader::parse(&image, AccessMode::ReadOnly, 128, 8, 8).unwrap();
+    let parsed =
+        ObjectHeader::parse(&image, AccessMode::ReadOnly, 128, FormatWidths::EIGHT).unwrap();
     assert_eq!(parsed.messages.len(), 1);
     assert_eq!(parsed.messages[0].data, [5, 6]);
     assert_eq!(parsed.messages[0].flags, MessageFlags::CONSTANT);

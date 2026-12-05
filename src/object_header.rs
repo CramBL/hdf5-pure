@@ -36,7 +36,9 @@ mod tests {
     #[case::version_2(Version::Two)]
     fn a_header_read_through_a_source_matches_the_buffered_parse(#[case] version: Version) {
         let data = header_with_continuation(version);
-        let buffered = ObjectHeader::parse(&data, AccessMode::ReadOnly, 0, 8, 8).unwrap();
+        let buffered =
+            ObjectHeader::parse(&data, AccessMode::ReadOnly, 0, crate::file_writer::WIDTHS)
+                .unwrap();
         let memory = parse_through(&BytesSource::new(&data)).unwrap();
         let seek = parse_through(&ReadSeekSource::new(std::io::Cursor::new(data.clone())).unwrap())
             .unwrap();
@@ -123,7 +125,9 @@ mod tests {
     impl Backend {
         fn parse(self, data: Vec<u8>) -> Result<ObjectHeader, FormatError> {
             match self {
-                Backend::Buffered => ObjectHeader::parse(&data, AccessMode::ReadOnly, 0, 8, 8),
+                Backend::Buffered => {
+                    ObjectHeader::parse(&data, AccessMode::ReadOnly, 0, crate::file_writer::WIDTHS)
+                }
                 Backend::Memory => parse_through(&BytesSource::new(&data)),
                 Backend::Seek => {
                     parse_through(&ReadSeekSource::new(std::io::Cursor::new(data)).unwrap())
@@ -143,8 +147,7 @@ mod tests {
             &SourceMetadata(source),
             AccessMode::ReadOnly,
             0,
-            8,
-            8,
+            crate::file_writer::WIDTHS,
             BaseAddress::ZERO,
         )
     }

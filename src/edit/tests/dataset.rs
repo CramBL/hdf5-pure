@@ -136,8 +136,10 @@ fn native_complex_editing_applies_ceilings_to_attribute_metadata(
             &image,
             AccessMode::ReadOnly,
             usize::try_from(address).unwrap(),
-            file.superblock().offset_size.get(),
-            file.superblock().length_size.get(),
+            FormatWidths {
+                offsets: file.superblock().offset_size,
+                lengths: file.superblock().length_size,
+            },
         )
         .unwrap();
         let (_, body) = header

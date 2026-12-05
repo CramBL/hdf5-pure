@@ -348,7 +348,7 @@ impl<'a> AnalysisPhase<'a> {
                 .entry(object)
                 .or_insert_with(|| {
                     let mut references = ObjectReferences::default();
-                    let outcome = ObjectHeader::parse_from_source_with_widths(
+                    let outcome = ObjectHeader::parse_from_source(
                         &SourceMetadata(&self.engine.image()),
                         AccessMode::ReadWrite,
                         object.header_address().get(),
@@ -585,7 +585,7 @@ impl<'a> AnalysisPhase<'a> {
             .get(&object)
             .is_some_and(|facts| facts.error.is_some());
         if !failed && (need_links || !references.contains_key(&object)) {
-            match ObjectHeader::parse_from_source_with_widths(
+            match ObjectHeader::parse_from_source(
                 &SourceMetadata(&engine.image()),
                 AccessMode::ReadWrite,
                 object.header_address().get(),
@@ -727,7 +727,7 @@ impl<'a> CompleteTopology<'a> {
             } = match cached.get(&id).cloned() {
                 Some(links) => links,
                 None => {
-                    let header = ObjectHeader::parse_from_source_with_widths(
+                    let header = ObjectHeader::parse_from_source(
                         &SourceMetadata(&engine.image()),
                         AccessMode::ReadWrite,
                         id.header_address().get(),

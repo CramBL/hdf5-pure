@@ -17,6 +17,7 @@ use crate::object_header::{
     ObjectHeader, ObjectHeaderChunk, ObjectReferenceCount, ObjectReferenceCountField,
     ObjectReferenceCountIssue, ObjectReferenceCountObserver,
 };
+use crate::width::FormatWidths;
 
 #[rstest]
 #[case::zero(0)]
@@ -177,7 +178,8 @@ fn prefix_locations_require_the_initial_containing_chunk(
     #[case] expected: Result<ObjectReferenceCount, FormatError>,
 ) {
     let bytes = v1::Header::new().message(Message::nil(16)).build();
-    let header = ObjectHeader::parse(&bytes, AccessMode::ReadWrite, 0, 8, 8).unwrap();
+    let header =
+        ObjectHeader::parse(&bytes, AccessMode::ReadWrite, 0, FormatWidths::EIGHT).unwrap();
     let observer = ObjectReferenceCountObserver::new(PhysicalAddress::new(address));
     if let Some((start, length)) = initial {
         let start = PhysicalAddress::new(start);
@@ -195,7 +197,8 @@ fn prefix_locations_require_the_initial_containing_chunk(
 #[test]
 fn incomplete_header_facts_do_not_supply_a_count() {
     let bytes = v1::Header::new().message(Message::nil(16)).build();
-    let mut header = ObjectHeader::parse(&bytes, AccessMode::ReadWrite, 0, 8, 8).unwrap();
+    let mut header =
+        ObjectHeader::parse(&bytes, AccessMode::ReadWrite, 0, FormatWidths::EIGHT).unwrap();
     header.reference_count = None;
     let observer = ObjectReferenceCountObserver::new(PhysicalAddress::new(0));
     observer

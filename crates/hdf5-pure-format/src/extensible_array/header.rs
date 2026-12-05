@@ -187,7 +187,7 @@ impl ExtensibleArrayHeader {
         let input = file_data
             .get(offset..)
             .ok_or_else(|| FormatError::UnexpectedEof {
-                expected: offset.saturating_add(Self::serialized_size_with_widths(widths)),
+                expected: offset.saturating_add(Self::serialized_size(widths)),
                 available: file_data.len(),
             })?;
         Self::decode_prefix(input, widths)
@@ -201,14 +201,8 @@ impl ExtensibleArrayHeader {
             })
     }
 
-    /// Returns the length in bytes of a header with `offset_size`-byte addresses and
-    /// `length_size`-byte lengths.
-    pub fn serialized_size(offset_size: u8, length_size: u8) -> usize {
-        4 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 6 * length_size as usize + offset_size as usize + 4
-    }
-
-    /// Returns the header length for validated format widths.
-    pub fn serialized_size_with_widths(widths: FormatWidths) -> usize {
+    /// Returns the header length in bytes for `widths`.
+    pub fn serialized_size(widths: FormatWidths) -> usize {
         HEADER_PREFIX_LEN
             + ExtensibleArrayStats::fields_len(widths.lengths)
             + usize::from(widths.offsets.get())
@@ -308,15 +302,14 @@ impl DecodePrefix<'_> for ExtensibleArrayHeader {
     /// # Errors
     ///
     /// Returns [`FormatError::UnexpectedEof`] if `input` is shorter than
-    /// [`Self::serialized_size_with_widths`], [`FormatError::InvalidExtensibleArraySignature`] if
+    /// [`Self::serialized_size`], [`FormatError::InvalidExtensibleArraySignature`] if
     /// the bytes do not start with `EAHD`, [`FormatError::InvalidExtensibleArrayVersion`] if the
     /// version is not 0, or, with the `checksum` feature, [`FormatError::ChecksumMismatch`] if
     /// verification fails. Returns [`FormatError::InvalidExtensibleArrayClient`] for a client ID
     /// other than 0 or 1, or [`FormatError::InvalidExtensibleArrayGeometry`] for an unsupported
     /// filtered element size or creation parameter.
     fn decode_prefix(input: &[u8], widths: FormatWidths) -> Result<Parsed<Self>, Self::Error> {
-        let header =
-            bytes::ByteCursor::new(input).take(Self::serialized_size_with_widths(widths))?;
+        let header = bytes::ByteCursor::new(input).take(Self::serialized_size(widths))?;
         let mut cursor = bytes::ByteCursor::new(header);
         if *cursor.take_array()? != HEADER_SIGNATURE {
             return Err(FormatError::InvalidExtensibleArraySignature);
@@ -382,7 +375,7 @@ impl DecodeFrame<'_> for ExtensibleArrayHeader {
 impl Sealed for ExtensibleArrayHeader {}
 
 pub(super) fn header_len(widths: FormatWidths) -> u64 {
-    ExtensibleArrayHeader::serialized_size_with_widths(widths).to_u64()
+    ExtensibleArrayHeader::serialized_size(widths).to_u64()
 }
 
 pub(super) const HEADER_SIGNATURE: [u8; 4] = *b"EAHD";

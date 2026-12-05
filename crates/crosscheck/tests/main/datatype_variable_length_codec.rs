@@ -70,7 +70,7 @@ fn datatype_variable_length_codecs_preserve_native_file_metadata(
     let pure = File::from_bytes(image.clone()).unwrap();
     let superblock = pure.superblock();
     assert_eq!(superblock.offset_size, width);
-    let header = ObjectHeader::parse_with_base_and_widths(
+    let header = ObjectHeader::parse_with_base(
         &image,
         AccessMode::ReadOnly,
         usize::try_from(storage::root_object_address(&pure, &image, "values").get()).unwrap(),

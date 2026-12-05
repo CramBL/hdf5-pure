@@ -69,31 +69,6 @@ pub struct ObjectHeader {
 impl ObjectHeader {
     /// Parses the object header at `offset` in `data`.
     ///
-    /// `offset_size` and `length_size` come from the superblock, and `access_mode` is
-    /// the mode the caller reads under.
-    ///
-    /// # Errors
-    ///
-    /// Returns [`FormatError::InvalidOffsetSize`] or [`FormatError::InvalidLengthSize`] if a
-    /// width is not 2, 4, or 8, and otherwise the errors
-    /// [`parse_with_widths`](Self::parse_with_widths) returns.
-    pub fn parse(
-        data: &[u8],
-        access_mode: AccessMode,
-        offset: usize,
-        offset_size: u8,
-        length_size: u8,
-    ) -> Result<ObjectHeader, FormatError> {
-        Self::parse_with_widths(
-            data,
-            access_mode,
-            offset,
-            FormatWidths::from_sizes(offset_size, length_size)?,
-        )
-    }
-
-    /// Uses file-format widths validated by the superblock parser.
-    ///
     /// # Errors
     ///
     /// Returns [`FormatError::UnsupportedMessage`] if a message record holds a type
@@ -119,13 +94,13 @@ impl ObjectHeader {
     /// continuation references or 32 continuation hops after the root, or if a version 2 header
     /// exceeds 256 discovered continuation references. The parser counts repeated and zero-length
     /// targets separately, including when filtering removes every message.
-    pub fn parse_with_widths(
+    pub fn parse(
         data: &[u8],
         access_mode: AccessMode,
         offset: usize,
         widths: FormatWidths,
     ) -> Result<ObjectHeader, FormatError> {
-        Self::parse_with_base_and_widths(data, access_mode, offset, widths, BaseAddress::ZERO)
+        Self::parse_with_base(data, access_mode, offset, widths, BaseAddress::ZERO)
     }
 
     /// Parses an object header, applying `base_address` to continuation offsets.
@@ -136,38 +111,15 @@ impl ObjectHeader {
     ///
     /// # Errors
     ///
-    /// Returns [`FormatError::InvalidOffsetSize`] or [`FormatError::InvalidLengthSize`] if a
-    /// width is not 2, 4, or 8, and otherwise the errors [`parse`](Self::parse) returns.
+    /// Returns the errors [`parse`](Self::parse) returns.
     pub fn parse_with_base(
-        data: &[u8],
-        access_mode: AccessMode,
-        offset: usize,
-        offset_size: u8,
-        length_size: u8,
-        base_address: BaseAddress,
-    ) -> Result<ObjectHeader, FormatError> {
-        Self::parse_with_base_and_widths(
-            data,
-            access_mode,
-            offset,
-            FormatWidths::from_sizes(offset_size, length_size)?,
-            base_address,
-        )
-    }
-
-    /// Applies `base_address` to continuation offsets using validated file-format widths.
-    ///
-    /// # Errors
-    ///
-    /// Returns the errors [`parse_with_widths`](Self::parse_with_widths) returns.
-    pub fn parse_with_base_and_widths(
         data: &[u8],
         access_mode: AccessMode,
         offset: usize,
         widths: FormatWidths,
         base_address: BaseAddress,
     ) -> Result<ObjectHeader, FormatError> {
-        Self::parse_filtered_with_widths(
+        Self::parse_filtered(
             data,
             access_mode,
             offset,
@@ -186,33 +138,8 @@ impl ObjectHeader {
     ///
     /// # Errors
     ///
-    /// Returns [`FormatError::InvalidOffsetSize`] or [`FormatError::InvalidLengthSize`] if a
-    /// width is not 2, 4, or 8, and otherwise the errors [`parse`](Self::parse) returns.
+    /// Returns the errors [`parse`](Self::parse) returns.
     pub fn parse_filtered(
-        data: &[u8],
-        access_mode: AccessMode,
-        offset: usize,
-        offset_size: u8,
-        length_size: u8,
-        base_address: BaseAddress,
-        filter: MessageFilter<'_>,
-    ) -> Result<ObjectHeader, FormatError> {
-        Self::parse_filtered_with_widths(
-            data,
-            access_mode,
-            offset,
-            FormatWidths::from_sizes(offset_size, length_size)?,
-            base_address,
-            filter,
-        )
-    }
-
-    /// Keeps only the messages `filter` names while using validated file-format widths.
-    ///
-    /// # Errors
-    ///
-    /// Returns the errors [`parse_with_widths`](Self::parse_with_widths) returns.
-    pub fn parse_filtered_with_widths(
         data: &[u8],
         access_mode: AccessMode,
         offset: usize,
@@ -243,40 +170,16 @@ impl ObjectHeader {
     ///
     /// # Errors
     ///
-    /// Returns [`FormatError::InvalidOffsetSize`] or [`FormatError::InvalidLengthSize`] if a
-    /// width is not 2, 4, or 8, and otherwise the errors [`parse`](Self::parse) returns and the
-    /// error `source` returns if a read fails.
+    /// Returns the errors [`parse`](Self::parse) returns and the error `source` returns if a read
+    /// fails.
     pub fn parse_from_source<S: MetadataSource + ?Sized>(
-        source: &S,
-        access_mode: AccessMode,
-        address: u64,
-        offset_size: u8,
-        length_size: u8,
-        base_address: BaseAddress,
-    ) -> Result<ObjectHeader, FormatError> {
-        Self::parse_from_source_with_widths(
-            source,
-            access_mode,
-            address,
-            FormatWidths::from_sizes(offset_size, length_size)?,
-            base_address,
-        )
-    }
-
-    /// Reads an object header through a [`MetadataSource`] using validated file-format widths.
-    ///
-    /// # Errors
-    ///
-    /// Returns the errors [`parse_with_widths`](Self::parse_with_widths) returns and the error
-    /// `source` returns if a read fails.
-    pub fn parse_from_source_with_widths<S: MetadataSource + ?Sized>(
         source: &S,
         access_mode: AccessMode,
         address: u64,
         widths: FormatWidths,
         base_address: BaseAddress,
     ) -> Result<ObjectHeader, FormatError> {
-        Self::parse_from_source_filtered_with_widths(
+        Self::parse_from_source_filtered(
             source,
             access_mode,
             address,
@@ -292,35 +195,9 @@ impl ObjectHeader {
     ///
     /// # Errors
     ///
-    /// Returns [`FormatError::InvalidOffsetSize`] or [`FormatError::InvalidLengthSize`] if a
-    /// width is not 2, 4, or 8, and otherwise the errors [`parse`](Self::parse) returns and the
-    /// error `source` returns if a read fails.
+    /// Returns the errors [`parse`](Self::parse) returns and the error `source` returns if a read
+    /// fails.
     pub fn parse_from_source_filtered<S: MetadataSource + ?Sized>(
-        source: &S,
-        access_mode: AccessMode,
-        address: u64,
-        offset_size: u8,
-        length_size: u8,
-        base_address: BaseAddress,
-        filter: MessageFilter<'_>,
-    ) -> Result<ObjectHeader, FormatError> {
-        Self::parse_from_source_filtered_with_widths(
-            source,
-            access_mode,
-            address,
-            FormatWidths::from_sizes(offset_size, length_size)?,
-            base_address,
-            filter,
-        )
-    }
-
-    /// Filters an object header read through a [`MetadataSource`] using validated format widths.
-    ///
-    /// # Errors
-    ///
-    /// Returns the errors [`parse_with_widths`](Self::parse_with_widths) returns and the error
-    /// `source` returns if a read fails.
-    pub fn parse_from_source_filtered_with_widths<S: MetadataSource + ?Sized>(
         source: &S,
         access_mode: AccessMode,
         address: u64,
@@ -356,7 +233,7 @@ impl ObjectHeader {
     /// # Errors
     ///
     /// Returns the parsing and source-read errors from
-    /// [`parse_from_source_filtered_with_widths`](Self::parse_from_source_filtered_with_widths),
+    /// [`parse_from_source_filtered`](Self::parse_from_source_filtered),
     /// and [`FormatError::OffsetOverflow`] if an observed physical range overflows.
     ///
     /// # Examples

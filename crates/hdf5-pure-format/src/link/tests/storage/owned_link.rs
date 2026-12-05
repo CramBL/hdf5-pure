@@ -75,7 +75,10 @@ fn link_targets_preserve_independent_message_bytes(
         charset: CharacterSet::Ascii,
     };
     assert_eq!(OwnedLink::parse(bytes, OffsetWidth::Eight).unwrap(), owned);
-    assert_eq!(LinkMessage::parse(bytes, 8).unwrap(), message);
+    assert_eq!(
+        LinkMessage::parse(bytes, OffsetWidth::Eight).unwrap(),
+        message
+    );
     assert_eq!(owned.encoded_len(OffsetWidth::Eight).unwrap(), bytes.len());
     assert_eq!(owned.clone().serialize(OffsetWidth::Eight).unwrap(), bytes);
     assert_eq!(
@@ -128,7 +131,7 @@ fn owned_links_preserve_messages_written_by_the_existing_serializer(#[case] targ
     let link = OwnedLink::parse(&bytes, OffsetWidth::Eight).unwrap();
     assert_eq!(link.serialize(OffsetWidth::Eight).unwrap(), bytes);
     assert_eq!(
-        LinkMessage::parse_with_offset_width(&bytes, OffsetWidth::Eight).unwrap(),
+        LinkMessage::parse(&bytes, OffsetWidth::Eight).unwrap(),
         original
     );
 }

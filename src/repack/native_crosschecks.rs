@@ -175,8 +175,7 @@ fn repack_rejects_unsupported_link_storage_before_publication_and_can_drop_it(
         &std::fs::read(&path).unwrap(),
         source.access_mode(),
         usize::try_from(header).unwrap(),
-        8,
-        8,
+        crate::file_writer::WIDTHS,
     )
     .unwrap();
     assert_eq!(

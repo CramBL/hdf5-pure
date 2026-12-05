@@ -114,11 +114,11 @@ fn an_exact_continuation_rejects_the_bytes_after_it() {
 fn assert_header_error(message: Message, widths: FormatWidths, expected: FormatError) {
     let header = Header::new().message(message).build();
     assert_eq!(
-        ObjectHeader::parse_with_widths(&header, AccessMode::ReadOnly, 0, widths).unwrap_err(),
+        ObjectHeader::parse(&header, AccessMode::ReadOnly, 0, widths).unwrap_err(),
         expected
     );
     assert_eq!(
-        ObjectHeader::parse_from_source_with_widths(
+        ObjectHeader::parse_from_source(
             header.as_slice(),
             AccessMode::ReadOnly,
             0,

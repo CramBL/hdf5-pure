@@ -40,9 +40,9 @@ fn parse_v2_continuation(#[case] offset_width: OffsetWidth, #[case] length_width
     );
     image.place(CONTINUATION_OFFSET, &continuation);
     let data = image.build();
-    let header = ObjectHeader::parse_with_widths(&data, AccessMode::ReadOnly, 0, widths).unwrap();
+    let header = ObjectHeader::parse(&data, AccessMode::ReadOnly, 0, widths).unwrap();
 
-    let streamed = ObjectHeader::parse_from_source_with_widths(
+    let streamed = ObjectHeader::parse_from_source(
         data.as_slice(),
         AccessMode::ReadOnly,
         0,
@@ -88,8 +88,9 @@ fn a_v2_continuation_to_the_undefined_address_is_rejected(#[case] offset_size: u
         .message(Message::undefined_continuation(64, widths))
         .build();
 
+    let format_widths = FormatWidths::from_sizes(offset_size, LENGTH_SIZE).unwrap();
     assert_eq!(
-        ObjectHeader::parse(&data, AccessMode::ReadOnly, 0, offset_size, LENGTH_SIZE).unwrap_err(),
+        ObjectHeader::parse(&data, AccessMode::ReadOnly, 0, format_widths).unwrap_err(),
         FormatError::UndefinedContinuationAddress
     );
     assert_eq!(
@@ -97,8 +98,7 @@ fn a_v2_continuation_to_the_undefined_address_is_rejected(#[case] offset_size: u
             &data[..],
             AccessMode::ReadOnly,
             0,
-            offset_size,
-            LENGTH_SIZE,
+            format_widths,
             BaseAddress::ZERO,
         )
         .unwrap_err(),

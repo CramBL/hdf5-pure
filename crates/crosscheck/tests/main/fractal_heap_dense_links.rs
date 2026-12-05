@@ -1288,9 +1288,7 @@ fn c_written_tiny_ids_borrow_their_inline_objects(#[values(false, true)] streami
             };
             assert_eq!(object.len(), 6);
             assert_eq!(object.as_ptr(), id[1..].as_ptr());
-            LinkMessage::parse_with_offset_width(object, OffsetWidth::Two)
-                .unwrap()
-                .name
+            LinkMessage::parse(object, OffsetWidth::Two).unwrap().name
         })
         .collect();
     parsed_names.sort();

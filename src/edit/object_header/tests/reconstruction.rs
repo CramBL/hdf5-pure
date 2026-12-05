@@ -595,7 +595,7 @@ fn previous_opening_extension(source: &impl Source, context: &FileContext) -> Op
         .resolve(context.superblock().superblock_extension_address.unwrap())
         .unwrap()
         .get();
-    let header = ObjectHeader::parse_from_source_with_widths(
+    let header = ObjectHeader::parse_from_source(
         &SourceMetadata(source),
         AccessMode::ReadWrite,
         address,

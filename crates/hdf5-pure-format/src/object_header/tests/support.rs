@@ -12,6 +12,7 @@ use crate::address::BaseAddressExt;
 use crate::error::FormatError;
 use crate::message_type::MessageType;
 use crate::object_header::{HeaderMessage, MessageFilter, ObjectHeader};
+use crate::width::FormatWidths;
 
 /// A version 1 continuation chunk of one Datatype message carrying `data`.
 pub(super) fn v1_datatype_chunk(data: &[u8]) -> Vec<u8> {
@@ -45,8 +46,7 @@ impl Driver {
                 data,
                 AccessMode::ReadOnly,
                 0,
-                OFFSET_SIZE,
-                LENGTH_SIZE,
+                FormatWidths::EIGHT,
                 BaseAddress::ZERO,
                 filter,
             ),
@@ -54,8 +54,7 @@ impl Driver {
                 data,
                 AccessMode::ReadOnly,
                 0,
-                OFFSET_SIZE,
-                LENGTH_SIZE,
+                FormatWidths::EIGHT,
                 BaseAddress::ZERO,
                 filter,
             ),
@@ -174,8 +173,7 @@ pub(super) fn assert_all_parse_paths_match(data: &[u8]) {
         data,
         AccessMode::ReadOnly,
         0,
-        OFFSET_SIZE,
-        LENGTH_SIZE,
+        FormatWidths::EIGHT,
         BaseAddress::ZERO,
     )
     .unwrap();
@@ -193,8 +191,7 @@ pub(super) fn assert_unexpected_eof_all_parse_paths(
         data,
         AccessMode::ReadOnly,
         0,
-        OFFSET_SIZE,
-        LENGTH_SIZE,
+        FormatWidths::EIGHT,
         BaseAddress::ZERO,
     );
     let memory = parse_from_source_for_mode(data, AccessMode::ReadOnly);
@@ -220,8 +217,7 @@ pub(super) fn assert_invalid_v1_message_size_all_parse_paths(data: &[u8], size: 
         data,
         AccessMode::ReadOnly,
         0,
-        OFFSET_SIZE,
-        LENGTH_SIZE,
+        FormatWidths::EIGHT,
         BaseAddress::ZERO,
     );
     let memory = parse_from_source_for_mode(data, AccessMode::ReadOnly);
@@ -243,26 +239,17 @@ pub(super) fn parse_for_mode(
     data: &[u8],
     access_mode: AccessMode,
 ) -> Result<ObjectHeader, FormatError> {
-    ObjectHeader::parse(data, access_mode, 0, OFFSET_SIZE, LENGTH_SIZE)
+    ObjectHeader::parse(data, access_mode, 0, FormatWidths::EIGHT)
 }
 
 pub(super) fn parse_from_source_for_mode(
     data: &[u8],
     access_mode: AccessMode,
 ) -> Result<ObjectHeader, FormatError> {
-    ObjectHeader::parse_from_source(
-        data,
-        access_mode,
-        0,
-        OFFSET_SIZE,
-        LENGTH_SIZE,
-        BaseAddress::ZERO,
-    )
+    ObjectHeader::parse_from_source(data, access_mode, 0, FormatWidths::EIGHT, BaseAddress::ZERO)
 }
 
 pub(super) const WIDTHS: Widths = Widths::EIGHT;
-pub(super) const OFFSET_SIZE: u8 = 8;
-
 pub(super) const LENGTH_SIZE: u8 = 8;
 pub(super) const CONTINUATION_OFFSET: usize = 256;
 

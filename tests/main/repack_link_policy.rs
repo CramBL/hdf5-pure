@@ -5,6 +5,7 @@ use hdf5_pure::FormatError;
 use hdf5_pure::RepackOptions;
 use hdf5_pure_format::__private::AccessMode;
 use hdf5_pure_format::__private::DecodeFrame;
+use hdf5_pure_format::__private::FormatWidths;
 use hdf5_pure_format::__private::GroupInfo;
 use hdf5_pure_format::__private::ObjectHeader;
 use hdf5_pure_format::__private::OwnedLink;
@@ -187,8 +188,10 @@ fn repack_preserves_raw_link_bytes_and_creation_metadata(
         &bytes,
         AccessMode::ReadOnly,
         usize::try_from(superblock.root_group_address.get()).unwrap(),
-        superblock.offset_size.get(),
-        superblock.length_size.get(),
+        FormatWidths {
+            offsets: superblock.offset_size,
+            lengths: superblock.length_size,
+        },
     )
     .unwrap();
     let info = header
@@ -279,8 +282,10 @@ fn assert_group_info(file: &File, bytes: &[u8], path: &str, expected: &[u8]) {
             test_util_hdf5::storage::root_object_address(file, bytes, path).get()
         })
         .unwrap(),
-        superblock.offset_size.get(),
-        superblock.length_size.get(),
+        FormatWidths {
+            offsets: superblock.offset_size,
+            lengths: superblock.length_size,
+        },
     )
     .unwrap();
     let messages = header

@@ -289,7 +289,7 @@ fn assert_storage(path: &Path, owner: Owner, storage: Storage) {
         Owner::Root => file.resolve_address(superblock.root_group_address).unwrap(),
         Owner::Dataset | Owner::Group => storage::root_object_address(&file, &bytes, owner.path()),
     };
-    let header = ObjectHeader::parse_with_base_and_widths(
+    let header = ObjectHeader::parse_with_base(
         &bytes,
         AccessMode::ReadOnly,
         usize::try_from(address.get()).unwrap(),

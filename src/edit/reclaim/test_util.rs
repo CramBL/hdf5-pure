@@ -230,7 +230,7 @@ impl FixtureStorage<'_> {
             self.metadata
                 .extend(storage::header_extents(self.image, bytes, physical));
         }
-        let header = ObjectHeader::parse_with_base_and_widths(
+        let header = ObjectHeader::parse_with_base(
             bytes,
             AccessMode::ReadOnly,
             usize::try_from(address).unwrap(),

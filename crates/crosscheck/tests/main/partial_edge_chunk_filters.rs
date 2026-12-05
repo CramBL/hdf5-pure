@@ -659,8 +659,7 @@ fn layout_flags(path: &Path) -> ChunkedLayoutFlags {
         &image,
         AccessMode::ReadOnly,
         usize::try_from(header).unwrap(),
-        OFFSET_SIZE,
-        LENGTH_SIZE,
+        FormatWidths::from_sizes(OFFSET_SIZE, LENGTH_SIZE).unwrap(),
     )
     .unwrap();
     let message = parsed

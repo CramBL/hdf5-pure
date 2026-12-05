@@ -7,7 +7,7 @@ use test_util::object_header::v2 as v2_bytes;
 use test_util::object_header::{Message, MessageType as RecordType};
 
 use super::support;
-use super::support::{Driver, LENGTH_SIZE, OFFSET_SIZE};
+use super::support::Driver;
 use crate::access_mode::AccessMode;
 use crate::address::BaseAddress;
 use crate::address::BaseAddressExt;
@@ -94,8 +94,7 @@ fn version_1_header_padding_rejects_an_overflowing_source_address() {
         &source,
         AccessMode::ReadOnly,
         address,
-        OFFSET_SIZE,
-        LENGTH_SIZE,
+        crate::width::FormatWidths::EIGHT,
         BaseAddress::ZERO,
     )
     .unwrap_err();

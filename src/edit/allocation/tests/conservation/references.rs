@@ -1406,8 +1406,7 @@ fn assert_torn(image: &[u8], workload: &Workload, target: WriteTarget, range: In
             image,
             AccessMode::ReadOnly,
             usize::try_from(dataset.header_address().unwrap()).unwrap(),
-            located.widths.offsets.get(),
-            located.widths.lengths.get(),
+            located.widths,
         )
         .map(|_| ()),
         WriteTarget::Count => ExtensibleArrayHeader::parse_at(

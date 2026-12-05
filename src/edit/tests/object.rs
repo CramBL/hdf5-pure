@@ -2067,7 +2067,7 @@ fn nested_groups(depth: usize, leaf_attr: AttributeMessage) -> CopyTree {
 fn link_messages(region: &OhRegion) -> Vec<LinkMessage> {
     link_bodies(region)
         .into_iter()
-        .map(|body| LinkMessage::parse_with_offset_width(body, OFFSET_WIDTH).unwrap())
+        .map(|body| LinkMessage::parse(body, OFFSET_WIDTH).unwrap())
         .collect()
 }
 
@@ -2170,8 +2170,7 @@ fn region_links(region: &OhRegion) -> Vec<(String, Option<u64>)> {
     let mut p = 0;
     while let Some((mt, body, end)) = region.next_message(p).unwrap() {
         if mt == MessageType::LINK {
-            let link =
-                LinkMessage::parse_with_offset_width(&region[body..end], OFFSET_WIDTH).unwrap();
+            let link = LinkMessage::parse(&region[body..end], OFFSET_WIDTH).unwrap();
             out.push((link.name, link.creation_order));
         }
         p = end;

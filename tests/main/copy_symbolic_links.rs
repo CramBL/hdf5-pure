@@ -7,6 +7,7 @@ use hdf5_pure::File;
 use hdf5_pure::FormatError;
 use hdf5_pure::MessageType;
 use hdf5_pure_format::__private::AccessMode;
+use hdf5_pure_format::__private::FormatWidths;
 use hdf5_pure_format::__private::LinkMessage;
 use hdf5_pure_format::__private::LinkTarget;
 use hdf5_pure_format::__private::ObjectHeader;
@@ -149,7 +150,7 @@ fn link_fields(body: &[u8]) -> (String, Option<LinkTarget>, Option<u64>, Charact
         link_target,
         creation_order,
         charset,
-    } = LinkMessage::parse_with_offset_width(body, offset_width()).unwrap();
+    } = LinkMessage::parse(body, offset_width()).unwrap();
     let symbolic = match link_target {
         LinkTarget::Hard { .. } => None,
         target => Some(target),
@@ -158,7 +159,7 @@ fn link_fields(body: &[u8]) -> (String, Option<LinkTarget>, Option<u64>, Charact
 }
 
 fn hard_link_target(body: &[u8]) -> Option<u64> {
-    match LinkMessage::parse_with_offset_width(body, offset_width())
+    match LinkMessage::parse(body, offset_width())
         .unwrap()
         .link_target
     {
@@ -202,8 +203,7 @@ fn link_messages(image: &[u8], address: u64) -> Vec<Vec<u8>> {
         image,
         AccessMode::ReadOnly,
         usize::try_from(address).unwrap(),
-        8,
-        8,
+        FormatWidths::EIGHT,
     )
     .unwrap()
     .messages

@@ -71,12 +71,17 @@ pub fn clear_index_header(image: &mut [u8]) {
     let candidates: Vec<_> = test_util::bytes::signature_offsets(image, v2::SIGNATURE)
         .into_iter()
         .filter_map(|at| {
-            ObjectHeader::parse(image, AccessMode::ReadOnly, at, widths.0, widths.1)
-                .unwrap()
-                .messages
-                .into_iter()
-                .find(|message| message.msg_type == MessageType::DATA_LAYOUT)
-                .map(|message| (at, message.data))
+            ObjectHeader::parse(
+                image,
+                AccessMode::ReadOnly,
+                at,
+                FormatWidths::from_sizes(widths.0, widths.1).unwrap(),
+            )
+            .unwrap()
+            .messages
+            .into_iter()
+            .find(|message| message.msg_type == MessageType::DATA_LAYOUT)
+            .map(|message| (at, message.data))
         })
         .collect();
     assert_eq!(candidates.len(), 1);

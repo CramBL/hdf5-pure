@@ -1,6 +1,7 @@
 use hdf5_pure_format::__private::{
-    AccessMode, BodyOrigin, BorrowedBody, DecodeFrame, DecodePrefix, Encode, GroupEstimates,
-    GroupInfo, GroupInfoOutputTooSmall, GroupPhaseChange, ObjectHeader, ObjectHeaderVersion,
+    AccessMode, BodyOrigin, BorrowedBody, DecodeFrame, DecodePrefix, Encode, FormatWidths,
+    GroupEstimates, GroupInfo, GroupInfoOutputTooSmall, GroupPhaseChange, ObjectHeader,
+    ObjectHeaderVersion,
 };
 use hdf5_pure_format::{FormatError, MessageType};
 use rstest::rstest;
@@ -272,7 +273,8 @@ fn borrowed_body_decode_retains_tail_for_object_header_record(
             .message(Message::new(FixtureMessageType::GROUP_INFO, &allocated))
             .build(),
     };
-    let header = ObjectHeader::parse(&header_bytes, AccessMode::ReadOnly, 0, 8, 8).unwrap();
+    let header =
+        ObjectHeader::parse(&header_bytes, AccessMode::ReadOnly, 0, FormatWidths::EIGHT).unwrap();
     let (_, body) = header
         .message_bodies()
         .find(|(msg, _)| msg.msg_type == MessageType::GROUP_INFO)

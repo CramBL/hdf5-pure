@@ -3,8 +3,8 @@
 use hdf5_pure::{File, MessageType, OffsetWidth};
 use hdf5_pure_format::__private::write::HeaderMessage;
 use hdf5_pure_format::__private::{
-    AccessMode, GroupInfo, GroupPhaseChange, LinkInfoMessage, MessageFlags, MessageRecordLayout,
-    ObjectHeader, ObjectHeaderPrefix,
+    AccessMode, FormatWidths, GroupInfo, GroupPhaseChange, LinkInfoMessage, MessageFlags,
+    MessageRecordLayout, ObjectHeader, ObjectHeaderPrefix,
 };
 use libhdf5::file::LibraryVersion;
 use libhdf5::plist::group_create::LinkPhaseChange;
@@ -106,8 +106,10 @@ fn encoded_group_info_agrees_with_native_group_messages(
         &bytes,
         AccessMode::ReadOnly,
         usize::try_from(address.get()).unwrap(),
-        superblock.offset_size.get(),
-        superblock.length_size.get(),
+        FormatWidths {
+            offsets: superblock.offset_size,
+            lengths: superblock.length_size,
+        },
     )
     .unwrap();
     let (message, body) = header

@@ -193,7 +193,13 @@ fn unallocated_pipeline_source(pipeline: Vec<u8>, shape: &[u64], chunks: &[u64])
     let header_bytes = v2::Header::new()
         .message(Message::new(MessageType::FILTER_PIPELINE, &pipeline))
         .build();
-    let header = ObjectHeader::parse(&header_bytes, AccessMode::ReadOnly, 0, 8, 8).unwrap();
+    let header = ObjectHeader::parse(
+        &header_bytes,
+        AccessMode::ReadOnly,
+        0,
+        crate::file_writer::WIDTHS,
+    )
+    .unwrap();
     let (_, body) = header
         .message_bodies()
         .find(|(message, _)| message.msg_type == crate::message_type::MessageType::FILTER_PIPELINE)

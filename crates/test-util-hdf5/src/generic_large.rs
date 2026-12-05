@@ -185,7 +185,7 @@ pub fn assert_storage(file: &File, image: &[u8]) {
         offsets: superblock.offset_size,
         lengths: superblock.length_size,
     };
-    let header = ObjectHeader::parse_with_base_and_widths(
+    let header = ObjectHeader::parse_with_base(
         image,
         AccessMode::ReadOnly,
         usize::try_from(storage::root_object_address(file, image, "d").get()).unwrap(),

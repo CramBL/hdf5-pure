@@ -109,7 +109,7 @@ fn the_attribute_version_selects_the_field_padding(
             .message(Message::new(FixtureType::ATTRIBUTE, &attribute))
             .build(),
     };
-    let parsed = ObjectHeader::parse_with_widths(&image, AccessMode::ReadOnly, 0, WIDTHS).unwrap();
+    let parsed = ObjectHeader::parse(&image, AccessMode::ReadOnly, 0, WIDTHS).unwrap();
     let [record] = parsed.messages.as_slice() else {
         panic!("expected one message, got {:?}", parsed.messages);
     };

@@ -352,7 +352,7 @@ fn replacing_a_native_root_attribute_preserves_the_aliased_root_and_its_heap() {
             .iter()
             .all(|extent| extent.end().get() < superblock.eof_address)
     );
-    let header = ObjectHeader::parse_with_base_and_widths(
+    let header = ObjectHeader::parse_with_base(
         &before,
         AccessMode::ReadOnly,
         usize::try_from(old_root.get()).unwrap(),
@@ -5390,7 +5390,7 @@ fn append_reuse_live_extents(file: &File, bytes: &[u8]) -> Vec<AddressRange<Phys
         offsets: file.superblock().offset_size,
         lengths: file.superblock().length_size,
     };
-    let header = ObjectHeader::parse_with_base_and_widths(
+    let header = ObjectHeader::parse_with_base(
         bytes,
         AccessMode::ReadOnly,
         usize::try_from(storage::root_object_address(file, bytes, "log2").get()).unwrap(),
@@ -6070,7 +6070,7 @@ fn object_extent(file_path: &Path, object_path: &str) -> Range<u64> {
 fn header_extent(path: &Path, file: &File, link_name: &str) -> Range<u64> {
     let bytes = std::fs::read(path).unwrap();
     let superblock = file.superblock();
-    let root = ObjectHeader::parse_with_widths(
+    let root = ObjectHeader::parse(
         &bytes,
         AccessMode::ReadOnly,
         usize::try_from(
@@ -6091,9 +6091,7 @@ fn header_extent(path: &Path, file: &File, link_name: &str) -> Range<u64> {
         .messages
         .iter()
         .filter(|message| message.msg_type == MessageType::LINK)
-        .map(|message| {
-            LinkMessage::parse_with_offset_width(&message.data, superblock.offset_size).unwrap()
-        })
+        .map(|message| LinkMessage::parse(&message.data, superblock.offset_size).unwrap())
         .find(|link| link.name == link_name)
         .map(|link| match link.link_target {
             LinkTarget::Hard {

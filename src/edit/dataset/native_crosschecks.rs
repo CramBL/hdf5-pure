@@ -318,9 +318,7 @@ fn root_link(region: &super::OhRegion) -> LinkMessage {
     let mut position = 0;
     while let Some((kind, start, end)) = region.next_message(position).unwrap() {
         if kind == MessageType::LINK {
-            let link =
-                LinkMessage::parse_with_offset_width(&region[start..end], region.widths().offsets)
-                    .unwrap();
+            let link = LinkMessage::parse(&region[start..end], region.widths().offsets).unwrap();
             assert_eq!(link.name, "values");
             return link;
         }

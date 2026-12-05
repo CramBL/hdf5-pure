@@ -345,7 +345,7 @@ impl GroupEntryProjection {
                 },
             ),
             Self::Text => {
-                let link = LinkMessage::parse_with_offset_width(data, offsets)?;
+                let link = LinkMessage::parse(data, offsets)?;
                 let LinkTarget::Hard {
                     object_header_address,
                 } = link.link_target
@@ -440,7 +440,7 @@ pub(crate) fn find_child_target(
     let mut saw_link = false;
     let header = {
         let mut wanted = wanted_link_only(name, &mut saw_link);
-        ObjectHeader::parse_filtered_with_widths(
+        ObjectHeader::parse_filtered(
             file_data,
             access_mode,
             group_address.to_usize()?,
@@ -492,7 +492,7 @@ pub(crate) fn find_child_target_from_source(
     let mut saw_link = false;
     let header = {
         let mut wanted = wanted_link_only(name, &mut saw_link);
-        ObjectHeader::parse_from_source_filtered_with_widths(
+        ObjectHeader::parse_from_source_filtered(
             &SourceMetadata(source),
             access_mode,
             group_address,

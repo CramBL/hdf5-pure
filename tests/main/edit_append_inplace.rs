@@ -232,10 +232,9 @@ fn append_to_malformed_ea_bit_geometry_returns_a_format_error_and_preserves_the_
         .windows(EA_HEADER_SIGNATURE.len())
         .position(|signature| signature == EA_HEADER_SIGNATURE)
         .unwrap();
-    let header_len = ExtensibleArrayHeader::serialized_size(8, 8);
-    let header =
-        ExtensibleArrayHeader::parse_at(&bytes, at, FormatWidths::from_sizes(8, 8).unwrap())
-            .unwrap();
+    let widths = FormatWidths::from_sizes(8, 8).unwrap();
+    let header_len = ExtensibleArrayHeader::serialized_size(widths);
+    let header = ExtensibleArrayHeader::parse_at(&bytes, at, widths).unwrap();
     assert_eq!(header.stored_statistics().max_idx_set, 1);
     bytes[at + byte] = value;
     checksum::restamp(&mut bytes, at, header_len);

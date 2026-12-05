@@ -58,8 +58,7 @@ fn native_indexes_preserve_lifecycle_failure_ownership(
             &image,
             AccessMode::ReadOnly,
             usize::try_from(header).unwrap(),
-            8,
-            8,
+            crate::file_writer::WIDTHS,
         )
         .unwrap();
         let layout = &object

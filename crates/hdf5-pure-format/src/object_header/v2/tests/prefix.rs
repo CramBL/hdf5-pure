@@ -71,8 +71,13 @@ fn an_encoded_header_parses_back_to_its_prefix_and_messages(
     let parsed = ParsedObjectHeaderPrefix::parse_prefix(&header).unwrap();
     assert_eq!(parsed.prefix(), prefix);
     assert_eq!(parsed.chunk0_size(), records.len().to_u64());
-    let parsed_header =
-        ObjectHeader::parse(&header, crate::access_mode::AccessMode::ReadOnly, 0, 8, 8).unwrap();
+    let parsed_header = ObjectHeader::parse(
+        &header,
+        crate::access_mode::AccessMode::ReadOnly,
+        0,
+        crate::width::FormatWidths::EIGHT,
+    )
+    .unwrap();
     assert_eq!(parsed_header.prefix, Some(prefix));
     assert_eq!(parsed_header.messages.len(), 1);
     assert_eq!(parsed_header.messages[0].data, vec![1, 2, 3]);
@@ -80,8 +85,7 @@ fn an_encoded_header_parses_back_to_its_prefix_and_messages(
         header.as_slice(),
         crate::access_mode::AccessMode::ReadOnly,
         0,
-        8,
-        8,
+        crate::width::FormatWidths::EIGHT,
         BaseAddress::ZERO,
         MessageFilter::Only(&mut |_, _| false),
     )

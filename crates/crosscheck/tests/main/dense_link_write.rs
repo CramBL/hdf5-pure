@@ -494,8 +494,10 @@ fn root_header(bytes: &[u8], superblock: &Superblock) -> ObjectHeader {
         AccessMode::ReadOnly,
         usize::try_from(superblock.root_group_address.get() + superblock.base_address.get())
             .unwrap(),
-        superblock.offset_size.get(),
-        superblock.length_size.get(),
+        FormatWidths {
+            offsets: superblock.offset_size,
+            lengths: superblock.length_size,
+        },
     )
     .unwrap()
 }
