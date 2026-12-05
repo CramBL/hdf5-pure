@@ -1,10 +1,28 @@
+use core::cell::RefCell;
 #[cfg(all(feature = "std", any(target_arch = "x86_64", target_arch = "aarch64")))]
 use core::mem;
 
+use hdf5_pure_core::__private::FileRange;
+use hdf5_pure_core::PhysicalAddress;
+use hdf5_pure_format::__private::FreeSection;
+use hdf5_pure_format::__private::FreeSpaceManagerHeader;
+use rstest::rstest;
 #[cfg(all(feature = "std", any(target_arch = "x86_64", target_arch = "aarch64")))]
 use test_util::allocation;
+use test_util::free_space;
 
-use super::*;
+use super::support::{self, ManagerSource};
+use crate::address::AddressMap;
+use crate::address::BaseAddress;
+use crate::address::BaseAddressExt;
+use crate::address::DecodedStoredAddress;
+use crate::address::ImageFormat;
+use crate::address::StoredAddress;
+use crate::address::StoredAddressExt;
+use crate::error::FormatError;
+use crate::free_space_manager;
+use crate::source::PhysicalView;
+use crate::width::FormatWidths;
 
 #[rstest]
 #[case::tight(0, 35)]
@@ -15,8 +33,8 @@ fn allocation_only_recovery_preserves_reads_and_complete_ranges(
     #[case] base: u64,
     #[case] allocated: u64,
 ) {
-    let source = manager_source(base, allocated, base + 701 + allocated);
-    let ranges = read_persisted_allocations(
+    let source = support::manager_source(base, allocated, base + 701 + allocated);
+    let ranges = free_space_manager::read_persisted_allocations(
         PhysicalView::with_format(
             &source,
             ImageFormat::new(
@@ -42,8 +60,8 @@ fn allocation_only_recovery_preserves_reads_and_complete_ranges(
 
 #[test]
 fn allocation_only_recovery_retains_the_full_allocation_source_policy() {
-    let source = manager_source(0, 51, 736);
-    let error = read_persisted_allocations(
+    let source = support::manager_source(0, 51, 736);
+    let error = free_space_manager::read_persisted_allocations(
         PhysicalView::with_format(
             &source,
             ImageFormat::new(
@@ -88,10 +106,13 @@ fn collecting_and_visiting_source_sections_report_incomplete_record_groups() {
         ImageFormat::new(widths, AddressMap::from_effective_base(BaseAddress::ZERO)),
     );
     assert_eq!(
-        read_persisted_sections(view, &managers),
+        free_space_manager::read_persisted_sections(view, &managers),
         Err(expected.clone())
     );
-    assert_eq!(read_persisted_allocations(view, &managers), Err(expected));
+    assert_eq!(
+        free_space_manager::read_persisted_allocations(view, &managers),
+        Err(expected)
+    );
     assert_eq!(
         *source.reads.borrow(),
         vec![(619, 34), (701, 25), (619, 34), (701, 25)]
@@ -163,7 +184,7 @@ fn semantic_visiting_avoids_owned_records_and_preserves_sparse_addresses(#[case]
     };
     let managers = [DecodedStoredAddress::Defined(StoredAddress::new(619))];
     let (ranges, source_cost) = allocation::measure(&format!("manager_source_{count}"), || {
-        read_persisted_allocations(
+        free_space_manager::read_persisted_allocations(
             PhysicalView::with_format(
                 &source,
                 ImageFormat::new(
@@ -203,9 +224,9 @@ fn semantic_visiting_avoids_owned_records_and_preserves_sparse_addresses(#[case]
 #[cfg(all(feature = "std", any(target_arch = "x86_64", target_arch = "aarch64")))]
 #[test]
 fn absent_manager_allocations_need_no_source_reads_or_record_storage() {
-    let source = manager_source(0, 35, 736);
+    let source = support::manager_source(0, 35, 736);
     let (ranges, cost) = allocation::measure("manager_source_empty", || {
-        read_persisted_allocations(
+        free_space_manager::read_persisted_allocations(
             PhysicalView::with_format(
                 &source,
                 ImageFormat::new(
