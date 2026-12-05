@@ -2072,14 +2072,14 @@ impl FileInner {
     fn parse_header(&self, address: u64) -> Result<ObjectHeader, FormatError> {
         let access = self.access_mode();
         match &self.backend {
-            Backend::InMemory(v) => ObjectHeader::parse_with_base(
+            Backend::InMemory(v) => crate::object_header::parse_with_base(
                 v,
                 access,
                 address.to_usize()?,
                 self.widths,
                 self.address_map().effective_base(),
             ),
-            Backend::Streaming(s) => ObjectHeader::parse_from_source(
+            Backend::Streaming(s) => crate::object_header::parse_from_source(
                 &SourceReader::new(s.as_ref()),
                 access,
                 address,
@@ -2089,7 +2089,7 @@ impl FileInner {
             Backend::Edit(m) => Self::with_engine(
                 m,
                 |d| {
-                    ObjectHeader::parse_with_base(
+                    crate::object_header::parse_with_base(
                         d,
                         access,
                         address.to_usize()?,
@@ -2098,7 +2098,7 @@ impl FileInner {
                     )
                 },
                 |s| {
-                    ObjectHeader::parse_from_source(
+                    crate::object_header::parse_from_source(
                         &SourceReader::new(s),
                         access,
                         address,
@@ -4218,7 +4218,7 @@ impl File {
             .flatten();
         let header = match (parsed, &self.inner.backend) {
             (Some(parsed), _) => parsed,
-            (None, Backend::Streaming(source)) => ObjectHeader::parse_from_source_filtered(
+            (None, Backend::Streaming(source)) => crate::object_header::parse_from_source_filtered(
                 &SourceReader::new(source.as_ref()),
                 self.inner.access_mode(),
                 header.get(),

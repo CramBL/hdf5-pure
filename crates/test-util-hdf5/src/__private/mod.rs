@@ -6,7 +6,6 @@ use hdf5_pure_format::__private::AccessMode;
 use hdf5_pure_format::__private::ChunkIndexLayout;
 use hdf5_pure_format::__private::DataLayout;
 use hdf5_pure_format::__private::FormatWidths;
-use hdf5_pure_format::__private::ObjectHeader;
 use test_util::object_header::MessageType as FixtureMessage;
 use test_util::object_header::v2;
 
@@ -71,7 +70,7 @@ pub fn clear_index_header(image: &mut [u8]) {
     let candidates: Vec<_> = test_util::bytes::signature_offsets(image, v2::SIGNATURE)
         .into_iter()
         .filter_map(|at| {
-            ObjectHeader::parse(
+            hdf5_pure_format::__private::object_header::parse(
                 image,
                 AccessMode::ReadOnly,
                 at,

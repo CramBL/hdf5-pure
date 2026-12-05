@@ -9,9 +9,7 @@ use hdf5_pure_core::{
 };
 use hdf5_pure_format::__private as format;
 use hdf5_pure_format::__private::read;
-use hdf5_pure_format::__private::{
-    AccessMode, DatatypeMessage, DatatypeVersion, FormatWidths, ObjectHeader,
-};
+use hdf5_pure_format::__private::{AccessMode, DatatypeMessage, DatatypeVersion, FormatWidths};
 use libhdf5::Datatype as NativeDatatype;
 use libhdf5::datatype::{ByteOrder, EncodedEnumVariant};
 use libhdf5::file::LibraryVersion;
@@ -64,7 +62,7 @@ fn datatype_enum_codecs_preserve_native_descriptions(
     let image = std::fs::read(&path).unwrap();
     let pure = File::from_bytes(image.clone()).unwrap();
     let superblock = pure.superblock();
-    let header = ObjectHeader::parse_with_base(
+    let header = hdf5_pure_format::__private::object_header::parse_with_base(
         &image,
         AccessMode::ReadOnly,
         usize::try_from(address).unwrap(),

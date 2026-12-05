@@ -17,7 +17,6 @@ use crate::address::DecodedStoredAddress;
 use crate::edit::OpeningExtension;
 use crate::edit::context::FileContext;
 #[cfg(any(target_arch = "x86_64", target_arch = "aarch64"))]
-use crate::object_header::ObjectHeader;
 #[cfg(any(target_arch = "x86_64", target_arch = "aarch64"))]
 use crate::source::ReadSeekSource;
 #[cfg(any(target_arch = "x86_64", target_arch = "aarch64"))]
@@ -599,7 +598,7 @@ fn previous_opening_extension(source: &impl Source, context: &FileContext) -> Op
         .to_physical(context.superblock().superblock_extension_address.unwrap())
         .unwrap()
         .get();
-    let header = ObjectHeader::parse_from_source(
+    let header = crate::object_header::parse_from_source(
         &SourceReader::new(source),
         AccessMode::ReadWrite,
         address,

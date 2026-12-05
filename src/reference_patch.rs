@@ -299,7 +299,7 @@ fn walk(
         }
         // A group whose header or links cannot be read hides its subtree from
         // the walk; that leaves references below it unpatched, never mispatched.
-        let header = match ObjectHeader::parse_from_source(
+        let header = match crate::object_header::parse_from_source(
             &SourceReader::new(src),
             AccessMode::ReadWrite,
             id.header_address().get(),
@@ -534,7 +534,7 @@ fn scan_object<S: OriginalSource + ?Sized>(
 ) -> Result<Scanned, Error> {
     // A header this cannot read — a version 1 one — contributes no edits, and
     // is reported as a group so the caller still tries to descend through it:
-    // `ObjectHeader::parse_from_source` reads both, so such a group does not
+    // `crate::object_header::parse_from_source` reads both, so such a group does not
     // hide the objects below it from the walk.
     let base = src.address_map();
     let chunks = match edit::object_header::read_oh_chunks(src, addr.header_address(), base, widths)
@@ -1267,7 +1267,8 @@ mod tests {
         .unwrap();
         assert!(fallback.descend);
         assert!(!fallback.header_located);
-        let parsed = ObjectHeader::parse(&header, AccessMode::ReadWrite, 0, widths).unwrap();
+        let parsed =
+            crate::object_header::parse(&header, AccessMode::ReadWrite, 0, widths).unwrap();
         assert_eq!(parsed.version, ObjectHeaderVersion::One);
         let scanned = scan_parsed_header(&opened, &parsed, widths, &BTreeMap::new(), &mut plan);
         if reference {

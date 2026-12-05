@@ -53,7 +53,6 @@ use hdf5_pure_core::StoredAddress;
 use hdf5_pure_format::__private::AccessMode;
 use hdf5_pure_format::__private::AttributeContext;
 use hdf5_pure_format::__private::FormatWidths;
-use hdf5_pure_format::__private::ObjectHeader;
 use hdf5_pure_format::__private::read;
 #[cfg(feature = "__libhdf5-1.10")]
 use libhdf5::H5Type;
@@ -185,7 +184,7 @@ pub fn assert_storage(file: &File, image: &[u8]) {
         offsets: superblock.offset_size,
         lengths: superblock.length_size,
     };
-    let header = ObjectHeader::parse_with_base(
+    let header = hdf5_pure_format::__private::object_header::parse_with_base(
         image,
         AccessMode::ReadOnly,
         usize::try_from(storage::root_object_address(file, image, "d").get()).unwrap(),

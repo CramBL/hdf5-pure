@@ -1255,7 +1255,7 @@ mod tests {
         let crate::superblock::LocatedSuperblock {
             superblock, widths, ..
         } = crate::superblock::read(bytes).unwrap();
-        let root = ObjectHeader::parse(
+        let root = crate::object_header::parse(
             bytes,
             AccessMode::ReadOnly,
             AddressMap::from_effective_base(superblock.base_address)
@@ -1531,7 +1531,7 @@ mod tests {
         let header_bytes = test_util::object_header::v2::Header::new()
             .flags(test_util::object_header::v2::HeaderFlags::TRACKS_CREATION_ORDER)
             .build();
-        let header = ObjectHeader::parse(
+        let header = crate::object_header::parse(
             &header_bytes,
             AccessMode::ReadOnly,
             0,

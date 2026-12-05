@@ -16,7 +16,6 @@ use hdf5_pure::SyncPolicy;
 use hdf5_pure_format::__private::AccessMode;
 use hdf5_pure_format::__private::AttributeInfoMessage;
 use hdf5_pure_format::__private::FormatWidths;
-use hdf5_pure_format::__private::ObjectHeader;
 use rstest::rstest;
 use test_util::global_heap;
 use test_util::snapshot::text::Report;
@@ -289,7 +288,7 @@ fn assert_storage(path: &Path, owner: Owner, storage: Storage) {
         Owner::Root => file.resolve_address(superblock.root_group_address).unwrap(),
         Owner::Dataset | Owner::Group => storage::root_object_address(&file, &bytes, owner.path()),
     };
-    let header = ObjectHeader::parse_with_base(
+    let header = hdf5_pure_format::__private::object_header::parse_with_base(
         &bytes,
         AccessMode::ReadOnly,
         usize::try_from(address.get()).unwrap(),

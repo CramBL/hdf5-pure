@@ -13,7 +13,6 @@ use hdf5_pure_format::__private::AccessMode;
 use hdf5_pure_format::__private::AttributeInfoMessage;
 use hdf5_pure_format::__private::FormatWidths;
 use hdf5_pure_format::__private::LinkInfoMessage;
-use hdf5_pure_format::__private::ObjectHeader;
 use rstest::rstest;
 use test_util::range;
 
@@ -288,7 +287,7 @@ fn assert_dense_storage(path: &Path) {
     let bytes = std::fs::read(path).unwrap();
     let file = File::open_streaming(path).unwrap();
     let address = storage::root_object_address(&file, &bytes, "metadata");
-    let header = ObjectHeader::parse(
+    let header = hdf5_pure_format::__private::object_header::parse(
         &bytes,
         AccessMode::ReadOnly,
         usize::try_from(address.get()).unwrap(),

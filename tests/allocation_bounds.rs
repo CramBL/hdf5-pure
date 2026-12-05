@@ -57,7 +57,6 @@ use hdf5_pure_format::__private::FormatWidths;
 use hdf5_pure_format::__private::GroupLinkStorage;
 use hdf5_pure_format::__private::LinkInfoMessage;
 use hdf5_pure_format::__private::ModernSuperblockLayout;
-use hdf5_pure_format::__private::ObjectHeader;
 use hdf5_pure_format::__private::OwnedLink;
 use hdf5_pure_format::__private::OwnedLinkTarget;
 use hdf5_pure_format::__private::read;
@@ -524,24 +523,29 @@ fn assert_resource_index_unallocated(path: &Path) {
     let mut candidates = test_util::bytes::signature_offsets(&bytes, v2::SIGNATURE)
         .into_iter()
         .filter_map(|header_at| {
-            ObjectHeader::parse(&bytes, AccessMode::ReadOnly, header_at, widths)
-                .unwrap()
-                .messages
-                .into_iter()
-                .find(|message| {
-                    message.msg_type == ParsedMessageType::DATA_LAYOUT
-                        && matches!(
-                            DataLayout::decode_prefix(&message.data, widths)
-                                .unwrap()
-                                .into_value()
-                                .into_layout(),
-                            DataLayout::Chunked {
-                                index: ChunkIndexLayout::ExtensibleArray { .. },
-                                ..
-                            }
-                        )
-                })
-                .map(|message| (header_at, message.data))
+            hdf5_pure_format::__private::object_header::parse(
+                &bytes,
+                AccessMode::ReadOnly,
+                header_at,
+                widths,
+            )
+            .unwrap()
+            .messages
+            .into_iter()
+            .find(|message| {
+                message.msg_type == ParsedMessageType::DATA_LAYOUT
+                    && matches!(
+                        DataLayout::decode_prefix(&message.data, widths)
+                            .unwrap()
+                            .into_value()
+                            .into_layout(),
+                        DataLayout::Chunked {
+                            index: ChunkIndexLayout::ExtensibleArray { .. },
+                            ..
+                        }
+                    )
+            })
+            .map(|message| (header_at, message.data))
         })
         .collect::<Vec<_>>();
     assert_eq!(candidates.len(), 1);
@@ -2720,7 +2724,7 @@ fn writing_a_large_referenced_datatype_has_bounded_allocations() {
 
     let address = storage::root_object_address(&file, &image, "schema");
     let superblock = file.superblock();
-    let header = ObjectHeader::parse(
+    let header = hdf5_pure_format::__private::object_header::parse(
         &image,
         AccessMode::ReadOnly,
         usize::try_from(address.get()).unwrap(),

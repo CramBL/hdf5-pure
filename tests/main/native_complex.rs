@@ -4,7 +4,7 @@ use hdf5_pure::{
     FileAccessProperties, FileBuilder, FloatingPointType, FormatError, Layout, LibVer, MaxExtent,
     MessageType, RepackOptions, VariableLengthType,
 };
-use hdf5_pure_format::__private::{AccessMode, AttributeContext, FormatWidths, ObjectHeader, read};
+use hdf5_pure_format::__private::{AccessMode, AttributeContext, FormatWidths, read};
 use rstest::rstest;
 use test_util::native_complex::{Component, Container};
 use test_util::temp;
@@ -703,7 +703,7 @@ fn assert_attribute_bytes(file: &File, image: &[u8], expected: &Datatype, raw: &
         file.resolve_address(superblock.root_group_address).unwrap(),
         storage::root_object_address(file, image, "values"),
     ] {
-        let header = ObjectHeader::parse(
+        let header = hdf5_pure_format::__private::object_header::parse(
             image,
             AccessMode::ReadOnly,
             usize::try_from(address.get()).unwrap(),

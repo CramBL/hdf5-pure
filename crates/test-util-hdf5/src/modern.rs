@@ -49,7 +49,6 @@ use hdf5_pure_format::__private::FractalHeapHeader;
 use hdf5_pure_format::__private::LinkInfoMessage;
 use hdf5_pure_format::__private::LinkMessage;
 use hdf5_pure_format::__private::LinkTarget;
-use hdf5_pure_format::__private::ObjectHeader;
 use hdf5_pure_format::__private::ObjectHeaderVersion;
 use test_util::modern::Fixture;
 
@@ -119,7 +118,7 @@ pub fn assert_representation(file: &File, bytes: &[u8], fixture: Fixture) {
     let mut pending = vec![superblock.root_group_address.get()];
     let mut observed = 0;
     while let Some(address) = pending.pop() {
-        let header = ObjectHeader::parse(
+        let header = hdf5_pure_format::__private::object_header::parse(
             bytes,
             AccessMode::ReadOnly,
             usize::try_from(address).unwrap(),

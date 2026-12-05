@@ -50,7 +50,6 @@ use hdf5_pure_format::__private::FreeSpaceManagerHeader;
 use hdf5_pure_format::__private::LinkMessage;
 use hdf5_pure_format::__private::LinkTarget;
 use hdf5_pure_format::__private::NUM_FILE_FSM_MANAGERS;
-use hdf5_pure_format::__private::ObjectHeader;
 use hdf5_pure_format::__private::ParsedObjectHeaderPrefix;
 use hdf5_pure_format::__private::SECTION_CLASS_SIMPLE;
 use hdf5_pure_format::__private::{self as format, Encode};
@@ -352,7 +351,7 @@ fn replacing_a_native_root_attribute_preserves_the_aliased_root_and_its_heap() {
             .iter()
             .all(|extent| extent.end().get() < superblock.eof_address)
     );
-    let header = ObjectHeader::parse_with_base(
+    let header = hdf5_pure_format::__private::object_header::parse_with_base(
         &before,
         AccessMode::ReadOnly,
         usize::try_from(old_root.get()).unwrap(),
@@ -5392,7 +5391,7 @@ fn append_reuse_live_extents(file: &File, bytes: &[u8]) -> Vec<AddressRange<Phys
         offsets: file.superblock().offset_size,
         lengths: file.superblock().length_size,
     };
-    let header = ObjectHeader::parse_with_base(
+    let header = hdf5_pure_format::__private::object_header::parse_with_base(
         bytes,
         AccessMode::ReadOnly,
         usize::try_from(storage::root_object_address(file, bytes, "log2").get()).unwrap(),
@@ -6072,7 +6071,7 @@ fn object_extent(file_path: &Path, object_path: &str) -> Range<u64> {
 fn header_extent(path: &Path, file: &File, link_name: &str) -> Range<u64> {
     let bytes = std::fs::read(path).unwrap();
     let superblock = file.superblock();
-    let root = ObjectHeader::parse(
+    let root = hdf5_pure_format::__private::object_header::parse(
         &bytes,
         AccessMode::ReadOnly,
         usize::try_from(

@@ -47,7 +47,6 @@ use hdf5_pure_format::__private::DataLayout;
 use hdf5_pure_format::__private::DecodePrefix;
 use hdf5_pure_format::__private::FormatWidths;
 use hdf5_pure_format::__private::LayoutVersion;
-use hdf5_pure_format::__private::ObjectHeader;
 use hdf5_pure_format::__private::ObjectHeaderVersion;
 
 use crate::symbol_table;
@@ -121,7 +120,7 @@ pub fn assert_source_storage(file: &File, image: &[u8]) {
         offsets: file.superblock().offset_size,
         lengths: file.superblock().length_size,
     };
-    let header = ObjectHeader::parse(
+    let header = hdf5_pure_format::__private::object_header::parse(
         image,
         AccessMode::ReadOnly,
         usize::try_from(links[0].1.get()).unwrap(),

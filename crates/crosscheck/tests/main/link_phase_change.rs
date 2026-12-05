@@ -27,8 +27,6 @@ use hdf5_pure_format::__private::FormatWidths;
 use hdf5_pure_format::__private::GroupEstimates;
 #[cfg(feature = "__libhdf5-1.10")]
 use hdf5_pure_format::__private::GroupInfo;
-#[cfg(feature = "__libhdf5-1.10")]
-use hdf5_pure_format::__private::ObjectHeader;
 use libhdf5::GroupStorageType;
 #[cfg(feature = "__libhdf5-1.10")]
 use libhdf5::IndexType;
@@ -547,7 +545,7 @@ fn read_group_info(path: &Path, group_path: &str) -> GroupInfo {
     let file = File::open(path).unwrap();
     let group = file.group(group_path).unwrap();
     let superblock = file.superblock();
-    let header = ObjectHeader::parse(
+    let header = hdf5_pure_format::__private::object_header::parse(
         &bytes,
         AccessMode::ReadOnly,
         usize::try_from(

@@ -909,7 +909,7 @@ fn committed_reference_count(bytes: &[u8], path: &str) -> Option<u32> {
         &ObjectPath::parse(path),
     )
     .unwrap();
-    let hdr = ObjectHeader::parse(
+    let hdr = crate::object_header::parse(
         bytes,
         AccessMode::ReadOnly,
         addr as usize,
@@ -955,7 +955,7 @@ fn a_dataset_naming_a_committed_type_stores_a_reference_to_it() {
         &ObjectPath::parse("typed"),
     )
     .unwrap();
-    let hdr = ObjectHeader::parse(
+    let hdr = crate::object_header::parse(
         &bytes,
         AccessMode::ReadOnly,
         ds_addr as usize,
@@ -987,7 +987,7 @@ fn a_dataset_naming_a_committed_type_stores_a_reference_to_it() {
 
 fn parse_file(bytes: &[u8]) -> (Superblock, ObjectHeader) {
     let sb = crate::superblock::read(bytes).unwrap().superblock;
-    let oh = ObjectHeader::parse(
+    let oh = crate::object_header::parse(
         bytes,
         AccessMode::ReadOnly,
         AddressMap::from_effective_base(sb.base_address)
@@ -1077,7 +1077,7 @@ fn read_dataset_f64(bytes: &[u8], path: &str) -> Vec<f64> {
         &ObjectPath::parse(path),
     )
     .unwrap();
-    let hdr = ObjectHeader::parse(
+    let hdr = crate::object_header::parse(
         bytes,
         AccessMode::ReadOnly,
         addr as usize,
@@ -1151,7 +1151,7 @@ fn file_with_dataset_attrs() {
         &ObjectPath::parse("data"),
     )
     .unwrap();
-    let hdr = ObjectHeader::parse(
+    let hdr = crate::object_header::parse(
         &bytes,
         AccessMode::ReadOnly,
         addr as usize,
@@ -1206,7 +1206,7 @@ fn sub_group_carries_no_timestamps() {
         &ObjectPath::parse("grp"),
     )
     .unwrap();
-    let hdr = ObjectHeader::parse(
+    let hdr = crate::object_header::parse(
         &bytes,
         AccessMode::ReadOnly,
         addr as usize,
@@ -1256,7 +1256,7 @@ fn group_link_representation_matches_child_count(
         &ObjectPath::parse(path),
     )
     .unwrap();
-    let header = ObjectHeader::parse(
+    let header = crate::object_header::parse(
         &bytes,
         AccessMode::ReadOnly,
         address.to_usize().unwrap(),
@@ -1435,7 +1435,7 @@ fn dense_attrs_self_roundtrip() {
         &ObjectPath::parse("data"),
     )
     .unwrap();
-    let hdr = ObjectHeader::parse(
+    let hdr = crate::object_header::parse(
         &bytes,
         AccessMode::ReadOnly,
         addr as usize,
@@ -1476,7 +1476,7 @@ fn dense_attrs_root_group_self_roundtrip() {
     let sb = crate::superblock::read(bytes.as_slice())
         .unwrap()
         .superblock;
-    let oh = ObjectHeader::parse(
+    let oh = crate::object_header::parse(
         &bytes,
         AccessMode::ReadOnly,
         AddressMap::from_effective_base(sb.base_address)
@@ -1522,7 +1522,7 @@ fn inline_attrs_below_threshold() {
         &ObjectPath::parse("data"),
     )
     .unwrap();
-    let hdr = ObjectHeader::parse(
+    let hdr = crate::object_header::parse(
         &bytes,
         AccessMode::ReadOnly,
         addr as usize,
@@ -2016,7 +2016,7 @@ fn attributes_survive_a_heap_with_nested_indirect_blocks() {
         &ObjectPath::parse("data"),
     )
     .unwrap();
-    let hdr = ObjectHeader::parse(
+    let hdr = crate::object_header::parse(
         &bytes,
         AccessMode::ReadOnly,
         addr as usize,
@@ -2476,7 +2476,7 @@ fn layout_message_version(bytes: &[u8], path: &str) -> u8 {
         &ObjectPath::parse(path),
     )
     .unwrap();
-    let oh = ObjectHeader::parse(
+    let oh = crate::object_header::parse(
         bytes,
         AccessMode::ReadOnly,
         addr as usize,

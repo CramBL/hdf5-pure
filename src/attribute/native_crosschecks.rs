@@ -10,7 +10,6 @@ use crate::address::{AddressMap, ImageFormat};
 use crate::convert::Narrow;
 use crate::extension::OpeningMetadata;
 use crate::message_type::MessageType;
-use crate::object_header::ObjectHeader;
 use crate::reader::OpenedSource;
 use crate::shared_message::SourceResolver;
 use crate::source::BytesSource;
@@ -57,7 +56,7 @@ fn native_attributes_end_at_their_values(
         .to_physical(located.superblock.root_group_address)
         .unwrap()
         .get();
-    let header = ObjectHeader::parse(
+    let header = crate::object_header::parse(
         &image,
         AccessMode::ReadOnly,
         root.to_usize().unwrap(),

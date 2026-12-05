@@ -37,7 +37,6 @@ use hdf5_pure_format::__private::HugeObjectReference;
 use hdf5_pure_format::__private::LinkInfoMessage;
 use hdf5_pure_format::__private::LinkMessage;
 use hdf5_pure_format::__private::LinkTarget;
-use hdf5_pure_format::__private::ObjectHeader;
 use hdf5_pure_format::__private::OffsetWidth;
 use test_util::bytes;
 use test_util::checksum;
@@ -105,7 +104,7 @@ pub fn assert_storage(file: &File, image: &[u8]) {
         lengths: superblock.length_size,
     };
     let address = storage::root_object_address(file, image, "g");
-    let header = ObjectHeader::parse(
+    let header = hdf5_pure_format::__private::object_header::parse(
         image,
         AccessMode::ReadOnly,
         usize::try_from(address.get()).unwrap(),

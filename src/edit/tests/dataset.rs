@@ -48,7 +48,6 @@ use crate::filter_pipeline::FilterPipeline;
 use crate::filters;
 use crate::filters::ChunkContext;
 use crate::object_graph::ObjectId;
-use crate::object_header::ObjectHeader;
 use crate::object_path::{LinkName, ObjectPathBuf};
 use crate::reader::{File, FileAccessProperties};
 use crate::source::PhysicalBytes;
@@ -132,7 +131,7 @@ fn native_complex_editing_applies_ceilings_to_attribute_metadata(
             &ObjectPathBuf::parse("data").as_path(),
         )
         .unwrap();
-        let header = ObjectHeader::parse(
+        let header = crate::object_header::parse(
             &image,
             AccessMode::ReadOnly,
             usize::try_from(address).unwrap(),

@@ -6,7 +6,7 @@ use std::path::Path;
 use hdf5_pure::{AttrValue, CharacterSet, Error, File, MessageType};
 use hdf5_pure_format::__private::{
     AccessMode, FormatWidths, GroupLinkStorage, LinkCreationCounter, LinkCreationPolicy,
-    LinkInfoMessage, LinkMessageV1, ObjectHeader, OffsetWidth, OwnedLink, OwnedLinkTarget,
+    LinkInfoMessage, LinkMessageV1, OffsetWidth, OwnedLink, OwnedLinkTarget,
     ParsedObjectHeaderPrefix,
 };
 use libhdf5::file::LibraryVersion;
@@ -58,7 +58,7 @@ fn libhdf5_link_messages_preserve_targets_encodings_and_creation_policy(
     let file = File::open(&path).unwrap();
     let superblock = file.superblock();
     let width = superblock.offset_size;
-    let header = ObjectHeader::parse(
+    let header = hdf5_pure_format::__private::object_header::parse(
         &bytes,
         AccessMode::ReadOnly,
         usize::try_from(superblock.root_group_address.get()).unwrap(),

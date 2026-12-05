@@ -51,7 +51,6 @@ use crate::extensible_array;
 use crate::file_lock::FileLocking;
 use crate::free_sections::PersistedManagerSet;
 use crate::message_type::MessageType;
-use crate::object_header::ObjectHeader;
 use crate::object_path::ObjectPathBuf;
 use crate::source;
 use crate::source::BytesSource;
@@ -844,7 +843,7 @@ impl Observation {
             .to_physical(context.superblock().root_group_address)
             .unwrap()
             .get();
-        let root_header = ObjectHeader::parse(
+        let root_header = crate::object_header::parse(
             bytes,
             AccessMode::ReadOnly,
             usize::try_from(root).unwrap(),
@@ -898,7 +897,7 @@ impl Observation {
                     )
                 }),
             );
-            let object = ObjectHeader::parse(
+            let object = crate::object_header::parse(
                 bytes,
                 AccessMode::ReadOnly,
                 usize::try_from(header).unwrap(),

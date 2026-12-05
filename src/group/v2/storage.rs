@@ -519,7 +519,6 @@ mod tests {
     use crate::address::ImageFormat;
     use crate::address::StoredAddressExt;
     use crate::datatype::CharacterSet;
-    use crate::object_header::ObjectHeader;
     use crate::width::OffsetWidth;
 
     #[test]
@@ -609,7 +608,8 @@ mod tests {
             ))
             .build();
         let image = Image::starting_with(&header_bytes).build();
-        let header = ObjectHeader::parse(&image, AccessMode::ReadOnly, 0, widths()).unwrap();
+        let header =
+            crate::object_header::parse(&image, AccessMode::ReadOnly, 0, widths()).unwrap();
         let view = PhysicalView::with_format(image.as_slice(), image_format());
         let inspection =
             inspect_group_links(view, AccessMode::ReadOnly, &header, None, None).unwrap();
@@ -628,7 +628,8 @@ mod tests {
             .message(Message::new(WireMessageType::LINK_INFO, &info_bytes))
             .build();
         let image = Image::starting_with(&header_bytes).build();
-        let header = ObjectHeader::parse(&image, AccessMode::ReadOnly, 0, widths()).unwrap();
+        let header =
+            crate::object_header::parse(&image, AccessMode::ReadOnly, 0, widths()).unwrap();
         let view = PhysicalView::with_format(image.as_slice(), image_format());
         let error = inspect_group_links(view, AccessMode::ReadOnly, &header, None, None)
             .err()

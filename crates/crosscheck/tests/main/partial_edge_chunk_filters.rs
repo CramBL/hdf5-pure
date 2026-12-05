@@ -69,7 +69,6 @@ use hdf5_pure_format::__private::ChunkedLayoutFlags;
 use hdf5_pure_format::__private::DONT_FILTER_PARTIAL_BOUND_CHUNKS;
 use hdf5_pure_format::__private::DataLayout;
 use hdf5_pure_format::__private::FormatWidths;
-use hdf5_pure_format::__private::ObjectHeader;
 use hdf5_pure_format::__private::SINGLE_INDEX_WITH_FILTER;
 use libhdf5::Datatype as CDatatype;
 use libhdf5::Extent;
@@ -655,7 +654,7 @@ fn append_lossy_tail(path: &Path, values: &[f64], staged: bool) {
 fn layout_flags(path: &Path) -> ChunkedLayoutFlags {
     let header = c_object::header_address(&libhdf5::File::open(path).unwrap(), "d");
     let image = std::fs::read(path).unwrap();
-    let parsed = ObjectHeader::parse(
+    let parsed = hdf5_pure_format::__private::object_header::parse(
         &image,
         AccessMode::ReadOnly,
         usize::try_from(header).unwrap(),

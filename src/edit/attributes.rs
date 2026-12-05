@@ -25,7 +25,6 @@ use crate::file_writer::DenseAttrCreationOrder;
 use crate::libver::WritableTarget;
 use crate::message_flags::MessageFlags;
 use crate::message_type::MessageType;
-use crate::object_header::ObjectHeader;
 use crate::object_path::ObjectPathBuf;
 use crate::shared_message::SourceResolver;
 use crate::source::OriginalSource;
@@ -1516,7 +1515,7 @@ pub(super) fn read_object_attrs(
     inspect: impl FnMut(&Datatype) -> Result<(), FormatError>,
 ) -> Result<Vec<crate::attribute::StoredAttribute>, Error> {
     let base = src.address_map();
-    let header = ObjectHeader::parse_from_source(
+    let header = crate::object_header::parse_from_source(
         &SourceReader::new(src),
         access_mode,
         addr,

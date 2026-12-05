@@ -30,7 +30,15 @@ fn a_buffer_and_a_streaming_source_read_the_same_header(#[case] fixture: Fixture
 
     assert_eq!(streamed, buffered);
     assert_eq!(
-        messages(&ObjectHeader::parse(&image, AccessMode::ReadOnly, 0, widths()).unwrap()),
+        messages(
+            &hdf5_pure_format::__private::object_header::parse(
+                &image,
+                AccessMode::ReadOnly,
+                0,
+                widths()
+            )
+            .unwrap()
+        ),
         buffered.messages,
     );
     assert_eq!(buffered.messages, fixture.messages());
@@ -43,10 +51,16 @@ fn a_buffer_and_a_streaming_source_read_the_same_header(#[case] fixture: Fixture
 #[case::version_2_with_a_gap(Fixture::Version2WithGap)]
 fn a_filter_is_offered_the_bodies_a_full_traversal_retains(#[case] fixture: Fixture) {
     let image = fixture.image();
-    let header = ObjectHeader::parse(&image, AccessMode::ReadOnly, 0, widths()).unwrap();
+    let header = hdf5_pure_format::__private::object_header::parse(
+        &image,
+        AccessMode::ReadOnly,
+        0,
+        widths(),
+    )
+    .unwrap();
     let mut offered = Vec::new();
 
-    let filtered = ObjectHeader::parse_filtered(
+    let filtered = hdf5_pure_format::__private::object_header::parse_filtered(
         &image,
         AccessMode::ReadOnly,
         0,
@@ -92,7 +106,7 @@ fn each_chunk_observation_covers_the_bytes_its_decoder_reads(#[case] fixture: Fi
     };
     let mut observed = Vec::new();
 
-    ObjectHeader::parse_from_source_with_chunk_observer(
+    hdf5_pure_format::__private::object_header::parse_from_source_with_chunk_observer(
         &source,
         AccessMode::ReadOnly,
         PhysicalAddress::new(0),
@@ -126,7 +140,7 @@ fn a_version_2_chunk_observation_reads_its_gap_through_the_frame() {
     let image = Fixture::Version2WithGap.image();
     let mut entries = Vec::new();
 
-    ObjectHeader::parse_from_source_with_chunk_observer(
+    hdf5_pure_format::__private::object_header::parse_from_source_with_chunk_observer(
         image.as_slice(),
         AccessMode::ReadOnly,
         PhysicalAddress::new(0),
@@ -181,7 +195,7 @@ fn a_reference_count_observation_reads_the_record_a_full_traversal_retains() {
     let observer = ObjectReferenceCountObserver::new(PhysicalAddress::new(0));
     let mut error = None;
 
-    let header = ObjectHeader::parse_from_source_with_chunk_observer(
+    let header = hdf5_pure_format::__private::object_header::parse_from_source_with_chunk_observer(
         image.as_slice(),
         AccessMode::ReadOnly,
         PhysicalAddress::new(0),
@@ -246,7 +260,13 @@ fn a_buffer_and_a_streaming_source_reject_a_damaged_continuation_alike(#[case] d
     assert_eq!(buffered.0, expected);
     assert_eq!(buffered.1.len(), damage.observed_chunks());
     assert_eq!(
-        ObjectHeader::parse(&image, AccessMode::ReadOnly, 0, widths()).unwrap_err(),
+        hdf5_pure_format::__private::object_header::parse(
+            &image,
+            AccessMode::ReadOnly,
+            0,
+            widths()
+        )
+        .unwrap_err(),
         expected,
     );
 }
@@ -435,22 +455,23 @@ impl Traversal {
         source: &(impl ReadAt<PhysicalAddress> + ?Sized),
     ) -> Result<Self, (FormatError, Vec<Chunk>)> {
         let mut chunks = Vec::new();
-        let header = ObjectHeader::parse_from_source_with_chunk_observer(
-            source,
-            AccessMode::ReadOnly,
-            PhysicalAddress::new(0),
-            widths(),
-            BaseAddress::ZERO,
-            MessageFilter::All,
-            &mut |chunk| {
-                let allocation = chunk.allocation();
-                let records = chunk.records();
-                chunks.push(Chunk {
-                    allocation: (allocation.start().get(), allocation.length()),
-                    records: (records.range().start().get(), records.bytes().to_vec()),
-                });
-            },
-        );
+        let header =
+            hdf5_pure_format::__private::object_header::parse_from_source_with_chunk_observer(
+                source,
+                AccessMode::ReadOnly,
+                PhysicalAddress::new(0),
+                widths(),
+                BaseAddress::ZERO,
+                MessageFilter::All,
+                &mut |chunk| {
+                    let allocation = chunk.allocation();
+                    let records = chunk.records();
+                    chunks.push(Chunk {
+                        allocation: (allocation.start().get(), allocation.length()),
+                        records: (records.range().start().get(), records.bytes().to_vec()),
+                    });
+                },
+            );
         match header {
             Ok(header) => Ok(Self {
                 messages: messages(&header),

@@ -7,7 +7,6 @@ use hdf5_pure_core::OffsetWidth;
 use hdf5_pure_core::StoredAddress;
 use hdf5_pure_format::__private::AccessMode;
 use hdf5_pure_format::__private::FormatWidths;
-use hdf5_pure_format::__private::ObjectHeader;
 use hdf5_pure_format::__private::ObjectHeaderVersion;
 use hdf5_pure_format::__private::SymbolTableMessage;
 use libhdf5::plist::file_create::Sizeof;
@@ -53,7 +52,7 @@ fn symbol_table_messages_preserve_native_addresses_and_bytes(
     let image = std::fs::read(&path).unwrap();
     let pure = File::from_bytes(image.clone()).unwrap();
     assert_eq!(pure.superblock().offset_size, width);
-    let header = ObjectHeader::parse_with_base(
+    let header = hdf5_pure_format::__private::object_header::parse_with_base(
         &image,
         AccessMode::ReadOnly,
         usize::try_from(address).unwrap(),

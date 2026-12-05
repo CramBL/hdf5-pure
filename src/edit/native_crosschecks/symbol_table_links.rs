@@ -15,7 +15,6 @@ use crate::address::StoredAddress;
 use crate::address::StoredAddressExt;
 use crate::edit::group_inspection;
 use crate::file_writer::compact_link_info;
-use crate::object_header::ObjectHeader;
 
 #[rstest]
 fn both_readers_convert_the_links_libhdf5_writes_in_a_symbol_table_group(
@@ -112,7 +111,7 @@ fn oversized_new_links_leave_legacy_groups_available_for_retry(
     let before = std::fs::read(&path).unwrap();
     let reader = File::open(&path).unwrap();
     let address = reader.group(group_path).unwrap().header_address().unwrap();
-    let header = ObjectHeader::parse(
+    let header = crate::object_header::parse(
         &before,
         AccessMode::ReadOnly,
         usize::try_from(address).unwrap(),

@@ -12,7 +12,6 @@ use crate::edit::test_util as edit_test_util;
 use crate::file_writer;
 use crate::message_type::MessageType;
 use crate::object_graph::ObjectId;
-use crate::object_header::ObjectHeader;
 use crate::width::OffsetWidth;
 
 #[rstest]
@@ -26,7 +25,8 @@ fn converted_group_records_preserve_supported_prefix_counts(#[case] count: u32) 
         .message(Message::nil(8))
         .build();
     let header =
-        ObjectHeader::parse(&bytes, AccessMode::ReadOnly, 0, crate::file_writer::WIDTHS).unwrap();
+        crate::object_header::parse(&bytes, AccessMode::ReadOnly, 0, crate::file_writer::WIDTHS)
+            .unwrap();
     assert_eq!(header.reference_count, Some(count));
     let mut region = group::fresh_group_region(file_writer::WIDTHS).unwrap();
     let original = region.clone();
@@ -80,7 +80,8 @@ fn missing_or_conflicting_prefix_counts_leave_the_region_unchanged(#[case] ambig
         .message(message)
         .build();
     let mut header =
-        ObjectHeader::parse(&bytes, AccessMode::ReadOnly, 0, crate::file_writer::WIDTHS).unwrap();
+        crate::object_header::parse(&bytes, AccessMode::ReadOnly, 0, crate::file_writer::WIDTHS)
+            .unwrap();
     if !ambiguous {
         header.reference_count = None;
         header.messages.clear();

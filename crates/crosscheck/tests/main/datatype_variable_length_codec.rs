@@ -8,7 +8,7 @@ use hdf5_pure_core::{
 };
 use hdf5_pure_format::__private as format;
 use hdf5_pure_format::__private::{
-    AccessMode, DatatypeMessage, DatatypeVersion, FormatWidths, ObjectHeader, OffsetWidth,
+    AccessMode, DatatypeMessage, DatatypeVersion, FormatWidths, OffsetWidth,
 };
 use libhdf5::Datatype as NativeDatatype;
 use libhdf5::file::LibraryVersion;
@@ -70,7 +70,7 @@ fn datatype_variable_length_codecs_preserve_native_file_metadata(
     let pure = File::from_bytes(image.clone()).unwrap();
     let superblock = pure.superblock();
     assert_eq!(superblock.offset_size, width);
-    let header = ObjectHeader::parse_with_base(
+    let header = hdf5_pure_format::__private::object_header::parse_with_base(
         &image,
         AccessMode::ReadOnly,
         usize::try_from(storage::root_object_address(&pure, &image, "values").get()).unwrap(),

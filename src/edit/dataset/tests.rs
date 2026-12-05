@@ -4,7 +4,6 @@ use hdf5_pure_core::__private::ByteLength;
 use hdf5_pure_format::__private::AccessMode;
 use hdf5_pure_format::__private::ChunkIndexLayout;
 use hdf5_pure_format::__private::DataLayout;
-use hdf5_pure_format::__private::ObjectHeader;
 use hdf5_pure_format::__private::VariableLengthDescriptor;
 use hdf5_pure_space::__private::PageTransition;
 use hdf5_pure_space::__private::PageType;
@@ -183,7 +182,8 @@ fn empty_page_creation_reserves_only_defined_index_storage(
     .unwrap();
     let bytes = engine.build_chunked_dataset(&mut flat).unwrap();
     let header =
-        ObjectHeader::parse(&bytes, AccessMode::ReadOnly, 0, crate::file_writer::WIDTHS).unwrap();
+        crate::object_header::parse(&bytes, AccessMode::ReadOnly, 0, crate::file_writer::WIDTHS)
+            .unwrap();
     assert_eq!(
         header
             .messages

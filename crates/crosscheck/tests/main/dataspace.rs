@@ -10,7 +10,6 @@ use hdf5_pure_format::__private::Dataspace;
 use hdf5_pure_format::__private::DataspaceRecord;
 use hdf5_pure_format::__private::DataspaceType;
 use hdf5_pure_format::__private::FormatWidths;
-use hdf5_pure_format::__private::ObjectHeader;
 use libhdf5::Extents;
 use libhdf5::file::LibraryVersion;
 use libhdf5::plist::file_create::Sizeof;
@@ -77,7 +76,7 @@ fn dataspace_dimension_arrays_preserve_native_values_and_ranges(
     let image = std::fs::read(&path).unwrap();
     let pure = File::from_bytes(image.clone()).unwrap();
     assert_eq!(pure.superblock().length_size, width);
-    let header = ObjectHeader::parse_with_base(
+    let header = hdf5_pure_format::__private::object_header::parse_with_base(
         &image,
         AccessMode::ReadOnly,
         usize::try_from(address).unwrap(),

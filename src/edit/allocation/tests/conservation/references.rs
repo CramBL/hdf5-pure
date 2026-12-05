@@ -54,7 +54,6 @@ use crate::extensible_array;
 use crate::file_lock::FileLocking;
 use crate::image::WriteBuffering;
 use crate::message_type::MessageType;
-use crate::object_header::ObjectHeader;
 use crate::object_path::ObjectPathBuf;
 use crate::source;
 use crate::source::BytesSource;
@@ -1403,7 +1402,7 @@ fn assert_torn(image: &[u8], workload: &Workload, target: WriteTarget, range: In
     let dataset = file.dataset("d").unwrap();
     let result = match target {
         WriteTarget::Superblock => crate::superblock::read(image).map(|_| ()),
-        WriteTarget::Layout | WriteTarget::Dataspace => ObjectHeader::parse(
+        WriteTarget::Layout | WriteTarget::Dataspace => crate::object_header::parse(
             image,
             AccessMode::ReadOnly,
             usize::try_from(dataset.header_address().unwrap()).unwrap(),

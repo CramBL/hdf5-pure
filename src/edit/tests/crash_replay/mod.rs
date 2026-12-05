@@ -34,7 +34,6 @@ use crate::file_space_info::FileSpacePageSize;
 use crate::file_space_info::FileSpaceStrategy;
 use crate::image::WriteBuffering;
 use crate::message_type::MessageType;
-use crate::object_header::ObjectHeader;
 use crate::object_path::ObjectPathBuf;
 use crate::source::MetadataCacheConfig;
 use crate::type_builders::DatasetBuilder;
@@ -470,12 +469,17 @@ fn deferred_base_with_creation(
     let (header, layout) = test_util::bytes::signature_offsets(&bytes, v2::SIGNATURE)
         .into_iter()
         .find_map(|at| {
-            ObjectHeader::parse(&bytes, AccessMode::ReadOnly, at, crate::file_writer::WIDTHS)
-                .unwrap()
-                .messages
-                .into_iter()
-                .find(|message| message.msg_type == MessageType::DATA_LAYOUT)
-                .map(|message| (at, message.data))
+            crate::object_header::parse(
+                &bytes,
+                AccessMode::ReadOnly,
+                at,
+                crate::file_writer::WIDTHS,
+            )
+            .unwrap()
+            .messages
+            .into_iter()
+            .find(|message| message.msg_type == MessageType::DATA_LAYOUT)
+            .map(|message| (at, message.data))
         })
         .unwrap();
     assert!(matches!(
@@ -494,7 +498,7 @@ fn deferred_base_with_creation(
 
 fn inspect_deferred_pair(path: &Path, header: usize) -> Result<bool, String> {
     let bytes = std::fs::read(path).map_err(|error| error.to_string())?;
-    let object = ObjectHeader::parse(
+    let object = crate::object_header::parse(
         &bytes,
         AccessMode::ReadOnly,
         header,

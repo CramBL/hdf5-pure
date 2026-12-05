@@ -15,7 +15,6 @@ use crate::edit::analysis::AnalysisPhase;
 use crate::edit::test_util as edit_test_util;
 use crate::error::{Error, FormatError};
 use crate::object_graph::ObjectId;
-use crate::object_header::ObjectHeader;
 use crate::source::{BytesSource, Source, SourceReader};
 use crate::{File, FileBuilder, UserblockSize};
 
@@ -79,7 +78,8 @@ fn supported_headers_at_unaligned_and_buffer_boundaries_remain_nonzero(
     let mut bytes = vec![0; at + header.len() + 3];
     bytes[at..at + header.len()].copy_from_slice(&header);
     let parsed =
-        ObjectHeader::parse(&bytes, AccessMode::ReadOnly, at, crate::file_writer::WIDTHS).unwrap();
+        crate::object_header::parse(&bytes, AccessMode::ReadOnly, at, crate::file_writer::WIDTHS)
+            .unwrap();
     assert_eq!(parsed.version, version);
     let source = BytesSource::new(&bytes);
     let contents =

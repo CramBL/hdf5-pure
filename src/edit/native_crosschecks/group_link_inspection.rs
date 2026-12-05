@@ -6,7 +6,6 @@ use hdf5_pure_format::__private::DecodeFrame;
 use hdf5_pure_format::__private::FractalHeapHeader;
 use hdf5_pure_format::__private::GroupInfo;
 use hdf5_pure_format::__private::LinkInfoMessage;
-use hdf5_pure_format::__private::ObjectHeader;
 use hdf5_pure_format::__private::OwnedLinkTarget;
 use rstest::rstest;
 use test_util::filter_pipeline;
@@ -151,7 +150,7 @@ fn filtered_group_metadata(path: &Path) -> (Vec<u8>, Option<bool>) {
         usize::try_from(file.group("filtered").unwrap().header_address().unwrap()).unwrap();
     file.close().unwrap();
     let bytes = std::fs::read(path).unwrap();
-    let header = ObjectHeader::parse(
+    let header = crate::object_header::parse(
         &bytes,
         AccessMode::ReadOnly,
         address,

@@ -3,7 +3,6 @@
 use hdf5_pure_format::__private::AccessMode;
 use hdf5_pure_format::__private::ChunkIndexLayout;
 use hdf5_pure_format::__private::DataLayout;
-use hdf5_pure_format::__private::ObjectHeader;
 use rstest::rstest;
 use test_util::object_header::MessageType as FixtureMessage;
 use test_util::object_header::v2;
@@ -43,12 +42,17 @@ fn unreadable_padding_rejection_preserves_issued_bytes(#[case] filtered: bool) {
     let (header, fill) = test_util::bytes::signature_offsets(&image, v2::SIGNATURE)
         .into_iter()
         .find_map(|at| {
-            ObjectHeader::parse(&image, AccessMode::ReadOnly, at, crate::file_writer::WIDTHS)
-                .unwrap()
-                .messages
-                .into_iter()
-                .find(|message| message.msg_type == MessageType::FILL_VALUE)
-                .map(|message| (at, message.data))
+            crate::object_header::parse(
+                &image,
+                AccessMode::ReadOnly,
+                at,
+                crate::file_writer::WIDTHS,
+            )
+            .unwrap()
+            .messages
+            .into_iter()
+            .find(|message| message.msg_type == MessageType::FILL_VALUE)
+            .map(|message| (at, message.data))
         })
         .unwrap();
     let mut fill = fill;
@@ -279,7 +283,7 @@ fn assert_index_allocation(image: &[u8], allocated: bool) {
     let layouts: Vec<_> = test_util::bytes::signature_offsets(image, v2::SIGNATURE)
         .into_iter()
         .flat_map(|at| {
-            ObjectHeader::parse(image, AccessMode::ReadOnly, at, crate::file_writer::WIDTHS)
+            crate::object_header::parse(image, AccessMode::ReadOnly, at, crate::file_writer::WIDTHS)
                 .unwrap()
                 .messages
         })

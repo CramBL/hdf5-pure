@@ -24,7 +24,7 @@ use crate::error::{Error, FormatError};
 use crate::link_message::{LinkMessage, LinkTarget};
 use crate::message_type::MessageType;
 use crate::object_graph::{HardLink, ObjectId};
-use crate::object_header::{MessageFilter, ObjectHeader};
+use crate::object_header::MessageFilter;
 
 impl AnalysisPhase<'_> {
     /// Returns the cached interpretation of residual compact groups, if available.
@@ -243,7 +243,7 @@ impl ResidualSource<'_> {
         address: PhysicalAddress,
     ) -> Option<(FileRange, ObjectLinks)> {
         let mut allocations = Vec::new();
-        let header = ObjectHeader::parse_from_source_with_chunk_observer(
+        let header = crate::object_header::parse_from_source_with_chunk_observer(
             self,
             AccessMode::ReadWrite,
             address,

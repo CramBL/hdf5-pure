@@ -13,7 +13,7 @@ use crate::address::BaseAddress;
 use crate::address::BaseAddressExt;
 use crate::error::FormatError;
 use crate::message_type::MessageType;
-use crate::object_header::{BorrowedBody, MessageFilter, ObjectHeader};
+use crate::object_header::{BorrowedBody, MessageFilter};
 
 /// A chunk of only Nil padding reserves nothing.
 ///
@@ -236,7 +236,7 @@ fn a_filtered_version_1_parse_follows_unretained_continuations() {
 
     let mut keep_datatype =
         |msg_type: MessageType, _: BorrowedBody<'_>| msg_type == MessageType::DATATYPE;
-    let buffered = ObjectHeader::parse_filtered(
+    let buffered = crate::object_header_inspection::parse_filtered(
         &data,
         AccessMode::ReadOnly,
         0,
@@ -248,7 +248,7 @@ fn a_filtered_version_1_parse_follows_unretained_continuations() {
 
     let mut keep_datatype =
         |msg_type: MessageType, _: BorrowedBody<'_>| msg_type == MessageType::DATATYPE;
-    let streamed = ObjectHeader::parse_from_source_filtered(
+    let streamed = crate::object_header_inspection::parse_from_source_filtered(
         data.as_slice(),
         AccessMode::ReadOnly,
         0,
@@ -278,7 +278,7 @@ fn a_filtered_parse_checks_must_understand_before_filtering(
             buffered_filter_called = true;
             false
         };
-        ObjectHeader::parse_filtered(
+        crate::object_header_inspection::parse_filtered(
             &data,
             AccessMode::ReadOnly,
             0,
@@ -295,7 +295,7 @@ fn a_filtered_parse_checks_must_understand_before_filtering(
             streamed_filter_called = true;
             false
         };
-        ObjectHeader::parse_from_source_filtered(
+        crate::object_header_inspection::parse_from_source_filtered(
             data.as_slice(),
             AccessMode::ReadOnly,
             0,

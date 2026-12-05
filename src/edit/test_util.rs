@@ -61,7 +61,6 @@ use crate::link_info::LinkInfoMessage;
 use crate::message_flags::MessageFlags;
 use crate::message_type::MessageType;
 use crate::object_graph::ObjectId;
-use crate::object_header::ObjectHeader;
 use crate::object_path::ObjectPath;
 use crate::object_path::ObjectPathBuf;
 use crate::reader::File;
@@ -472,7 +471,7 @@ pub(in crate::edit) fn assert_huge_subtree_reclaimed(path: &Path) {
     };
     let addr = resolve(&object);
     let header_spans = session.oh_chunk_spans(PhysicalAddress::new(addr)).unwrap();
-    let header = ObjectHeader::parse_from_source(
+    let header = crate::object_header::parse_from_source(
         &SourceReader::new(&session.image()),
         AccessMode::ReadWrite,
         addr,
