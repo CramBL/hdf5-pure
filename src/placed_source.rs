@@ -3,15 +3,15 @@
 use alloc::vec::Vec;
 use core::cell::RefCell;
 
+use hdf5_pure_core::PhysicalAddress;
+
 use crate::address::AddressContext;
 use crate::address::BaseAddress;
 use crate::address::BaseAddressExt;
 use crate::convert::Narrow;
 use crate::error::FormatError;
-use crate::source::BytesSource;
+use crate::metadata_acquisition::ByteAcquisition;
 use crate::source::PhysicalSource;
-use crate::source::Source;
-use crate::source::SourceAcquisition;
 use crate::source::StoredSource;
 
 /// A source whose bytes start at address `start` and that records each metadata read.
@@ -31,13 +31,17 @@ impl PlacedSource {
         }
     }
 
-    /// Borrows a stored-coordinate view with `start` as its effective base.
-    pub(crate) fn framed(&self) -> StoredSource<SourceAcquisition<'_, Self>> {
-        PhysicalSource::for_test(
+    /// Borrows a physical-coordinate view with `start` as its effective base.
+    pub(crate) fn physical(&self) -> PhysicalSource<&Self> {
+        PhysicalSource::from_acquisition(
             self,
             AddressContext::from_effective_base(BaseAddress::new(self.start)),
         )
-        .stored()
+    }
+
+    /// Borrows a stored-coordinate view with `start` as its effective base.
+    pub(crate) fn framed(&self) -> StoredSource<&Self> {
+        self.physical().stored()
     }
 
     /// Returns the length of each metadata read, in the order of the reads.
@@ -50,17 +54,23 @@ impl PlacedSource {
     }
 }
 
-impl Source for PlacedSource {
+impl ByteAcquisition for PlacedSource {
     fn len(&self) -> u64 {
         self.start + self.bytes.len() as u64
     }
 
-    fn read_at(&self, offset: u64, buf: &mut [u8]) -> Result<(), FormatError> {
-        BytesSource::new(&self.bytes).read_at(offset - self.start, buf)
+    fn read_at(&self, address: PhysicalAddress, buf: &mut [u8]) -> Result<(), FormatError> {
+        self.bytes
+            .as_slice()
+            .read_at(PhysicalAddress::new(address.get() - self.start), buf)
     }
 
-    fn read_metadata_at(&self, offset: u64, len: usize) -> Result<Vec<u8>, FormatError> {
-        self.reads.borrow_mut().push((offset, len));
-        self.read_exact_at(offset, len)
+    fn read_metadata_at(
+        &self,
+        address: PhysicalAddress,
+        len: usize,
+    ) -> Result<Vec<u8>, FormatError> {
+        self.reads.borrow_mut().push((address.get(), len));
+        self.read_exact_at(address, len)
     }
 }

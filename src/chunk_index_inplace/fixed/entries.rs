@@ -74,7 +74,7 @@ impl EntryPatch {
     ) -> Result<(Vec<Self>, Option<ChunkRecord>), Error> {
         metadata::require_range(file, block.range())?;
         let prefix = block.prefix_range()?;
-        let bytes = file.read_metadata_at(prefix.start().get(), prefix.length().to_usize()?)?;
+        let bytes = file.read_metadata_at(prefix.start(), prefix.length().to_usize()?)?;
         block.parse_prefix(FileRegion::new(prefix, &bytes)?)?;
         let checksum =
             ChecksumTarget::read(file, block.checksummed_range()?, block.checksum_range()?)?;
@@ -108,7 +108,7 @@ impl EntryPatch {
                         .page_bitmap_byte(slot)?
                         .ok_or(FormatError::InvalidFixedArrayGeometry)?;
                     let mut value = [0];
-                    file.read_at(bitmap.start().get(), &mut value)?;
+                    file.read_at(bitmap.start(), &mut value)?;
                     let initialized = value[0] & mask.get() != 0;
                     let bitmap = PageBitmap {
                         prefix: checksum,
@@ -138,7 +138,7 @@ impl EntryPatch {
             let mut predecessors = Vec::new();
             let original = if initialized {
                 let range = window.parse_range();
-                let bytes = file.read_exact_at(range.start().get(), range.length().to_usize()?)?;
+                let bytes = file.read_exact_at(range.start(), range.length().to_usize()?)?;
                 for entry in window
                     .parse(FileRegion::new(range, &bytes)?)?
                     .records(geometry.chunk_bytes.to_u64())
@@ -189,7 +189,7 @@ impl EntryPatch {
                 while offset < self.original.len() {
                     let length = (self.original.len() - offset).min(scratch.len());
                     file.read_at(
-                        range.start().checked_add(offset.to_u64())?.get(),
+                        range.start().checked_add(offset.to_u64())?,
                         &mut scratch[..length],
                     )?;
                     if scratch[..length] != self.original[offset..offset + length] {
@@ -325,7 +325,7 @@ impl PageBitmap {
     fn require_current(&self, file: &impl Store, initialized: bool) -> Result<(), Error> {
         self.prefix.require_current(file)?;
         let mut value = [0];
-        file.read_at(self.field.start().get(), &mut value)?;
+        file.read_at(self.field.start(), &mut value)?;
         if (value[0] & self.mask.get() != 0) != initialized {
             return Err(Error::AppendUnsupported(
                 "fixed-array page initialization changed after append planning",
@@ -358,7 +358,7 @@ impl ChecksumTarget {
         )?;
         metadata::verify_range(file, range)?;
         let mut bytes = [0; core::mem::size_of::<u32>()];
-        file.read_at(checksum.start().get(), &mut bytes)?;
+        file.read_at(checksum.start(), &mut bytes)?;
         Ok(Self {
             body,
             checksum,
@@ -368,7 +368,7 @@ impl ChecksumTarget {
 
     fn require_current(&self, file: &impl Store) -> Result<(), Error> {
         let mut bytes = [0; core::mem::size_of::<u32>()];
-        file.read_at(self.checksum.start().get(), &mut bytes)?;
+        file.read_at(self.checksum.start(), &mut bytes)?;
         if u32::from_le_bytes(bytes) != self.expected {
             return Err(Error::AppendUnsupported(
                 "fixed-array checksum changed after append planning",
@@ -421,7 +421,7 @@ impl ChecksumTarget {
             let length = (self.body.end().get() - position.get())
                 .min(scratch.len().to_u64())
                 .to_usize()?;
-            file.read_at(position.get(), &mut scratch[..length])?;
+            file.read_at(position, &mut scratch[..length])?;
             original.update(&scratch[..length])?;
             PageBitmap::apply(&mut pending, position, &mut scratch[..length])?;
             replacement.update(&scratch[..length])?;
@@ -443,7 +443,7 @@ impl ChecksumTarget {
             let length = (end.get() - position.get())
                 .min(scratch.len().to_u64())
                 .to_usize()?;
-            file.read_at(position.get(), &mut scratch[..length])?;
+            file.read_at(position, &mut scratch[..length])?;
             PageBitmap::apply(&mut pending, position, &mut scratch[..length])?;
             file.write_at(position.get(), &scratch[..length])?;
             position = position.checked_add(length.to_u64())?;
@@ -479,7 +479,7 @@ impl ChecksumTarget {
                 .min(scratch.len().to_u64())
                 .to_usize()?;
             let end = position.checked_add(length.to_u64())?;
-            file.read_at(position.get(), &mut scratch[..length])?;
+            file.read_at(position, &mut scratch[..length])?;
             original.update(&scratch[..length])?;
             let start = position.max(field.start());
             let stop = end.min(field.end());

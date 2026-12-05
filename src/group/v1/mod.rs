@@ -506,6 +506,7 @@ pub(crate) const SYMBOLIC_LINK: u32 = 2;
 
 #[cfg(test)]
 mod tests {
+    use hdf5_pure_core::PhysicalAddress;
     use hdf5_pure_format::__private::BTreeV1NodeHeader;
     use hdf5_pure_format::__private::read;
     use rstest::rstest;
@@ -787,10 +788,7 @@ mod tests {
             )
             .map(listed),
             resolve_v1_group_entries_from_source(
-                PhysicalSource::for_test(
-                    &PlacedSource::new(base, group.bytes.clone()),
-                    addresses(base),
-                ),
+                PlacedSource::new(base, group.bytes.clone()).physical(),
                 &group.message,
                 widths,
                 group_leaf_node_k,
@@ -820,10 +818,7 @@ mod tests {
             )
             .map(|()| buffered),
             visit_v1_group_links_from_source(
-                PhysicalSource::for_test(
-                    &PlacedSource::new(base, group.bytes.clone()),
-                    addresses(base),
-                ),
+                PlacedSource::new(base, group.bytes.clone()).physical(),
                 &group.message,
                 widths,
                 k(2),
@@ -857,10 +852,7 @@ mod tests {
                 name,
             ),
             find_link_from_source(
-                PhysicalSource::for_test(
-                    &PlacedSource::new(base, group.bytes.clone()),
-                    addresses(base),
-                ),
+                PlacedSource::new(base, group.bytes.clone()).physical(),
                 &group.message,
                 widths,
                 k(2),
@@ -883,10 +875,7 @@ mod tests {
                 k(2),
             ),
             resolve_v1_group_links_from_source(
-                PhysicalSource::for_test(
-                    &PlacedSource::new(base, group.bytes.clone()),
-                    addresses(base),
-                ),
+                PlacedSource::new(base, group.bytes.clone()).physical(),
                 &group.message,
                 widths,
                 k(2),
@@ -1215,7 +1204,7 @@ mod tests {
         let group = group(THREE_NODES, Widths::EIGHT, data_segment);
         let source = PlacedSource::new(base, group.bytes.clone());
         let entries = resolve_v1_group_entries_from_source(
-            PhysicalSource::for_test(&source, addresses(base)),
+            source.physical(),
             &group.message,
             format_widths(Widths::EIGHT),
             k(2),
@@ -1356,14 +1345,15 @@ mod tests {
         }
 
         fn read_at(&self, offset: u64, buf: &mut [u8]) -> Result<(), FormatError> {
-            self.inner.read_at(offset, buf)
+            self.inner.read_at(PhysicalAddress::new(offset), buf)
         }
 
         fn read_metadata_at(&self, offset: u64, len: usize) -> Result<Vec<u8>, FormatError> {
             if (offset, len) == self.failing_read {
                 return Err(FormatError::Source(String::from("injected read failure")));
             }
-            self.inner.read_metadata_at(offset, len)
+            self.inner
+                .read_metadata_at(PhysicalAddress::new(offset), len)
         }
     }
 

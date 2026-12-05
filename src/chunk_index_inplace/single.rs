@@ -180,7 +180,7 @@ impl SingleIndex {
         let mut scratch = FilterScratch::new();
         let mut logical = match self.record.filter(|_| current_dim > 0) {
             Some(record) => self.chunk(record).read_live_elements(
-                &PhysicalSource::new(&file.opened_source()).stored(),
+                &PhysicalSource::from_acquisition(file, file.addresses()).stored(),
                 &mut scratch,
                 flags,
                 pipeline,
@@ -371,7 +371,7 @@ impl SingleIndex {
         metadata::require_range(file, self.reference.chunk)?;
         metadata::require_range(file, self.geometry.dimension.chunk)?;
         let mut bytes = self.bytes;
-        file.read_at(self.reference.field.start().get(), bytes.as_mut_slice()?)?;
+        file.read_at(self.reference.field.start(), bytes.as_mut_slice()?)?;
         if bytes != self.bytes {
             return Err(Error::AppendUnsupported(
                 "chunk reference changed after append planning",
@@ -386,10 +386,7 @@ impl SingleIndex {
         )?;
         let mut actual = [0; 8];
         let length = usize::from(self.geometry.widths.lengths.get());
-        file.read_at(
-            self.geometry.dimension.field.start().get(),
-            &mut actual[..length],
-        )?;
+        file.read_at(self.geometry.dimension.field.start(), &mut actual[..length])?;
         if actual != expected {
             return Err(Error::AppendUnsupported(
                 "dataspace extent changed after append planning",

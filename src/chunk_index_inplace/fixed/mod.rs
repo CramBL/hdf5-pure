@@ -204,7 +204,7 @@ impl FixedIndex {
         let mut scratch = FilterScratch::new();
         let prefix = match tail.filter(|_| partial != 0) {
             Some(record) => chunk_info(record, first_slot, geometry)?.read_live_elements(
-                &PhysicalSource::new(&file.opened_source()).stored(),
+                &PhysicalSource::from_acquisition(file, file.addresses()).stored(),
                 &mut scratch,
                 geometry.flags,
                 pipeline,
@@ -456,7 +456,7 @@ impl FixedIndex {
         let expected = self.field.encode(self.address)?;
         let mut actual = [0; 8];
         let length = expected.as_bytes().len();
-        file.read_at(self.reference.field.start().get(), &mut actual[..length])?;
+        file.read_at(self.reference.field.start(), &mut actual[..length])?;
         if &actual[..length] != expected.as_bytes() {
             return Err(Error::AppendUnsupported(
                 "chunk reference changed after append planning",
@@ -480,10 +480,7 @@ impl FixedIndex {
             self.geometry.widths.lengths,
         )?;
         let length = usize::from(self.geometry.widths.lengths.get());
-        file.read_at(
-            self.geometry.dimension.field.start().get(),
-            &mut actual[..length],
-        )?;
+        file.read_at(self.geometry.dimension.field.start(), &mut actual[..length])?;
         if actual[..length] != expected[..length] {
             return Err(Error::AppendUnsupported(
                 "dataspace extent changed after append planning",
@@ -777,7 +774,7 @@ fn read_header(file: &impl Store, address: StoredAddress) -> Result<FixedArrayHe
         FixedArrayHeaderLocator::new(file.widths(), file.addresses().effective_base(), address);
     let range = locator.parse_range()?;
     metadata::verify_range(file, range)?;
-    let bytes = file.read_metadata_at(range.start().get(), range.length().to_usize()?)?;
+    let bytes = file.read_metadata_at(range.start(), range.length().to_usize()?)?;
     Ok(locator.parse(FileRegion::new(range, &bytes)?)?)
 }
 

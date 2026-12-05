@@ -112,7 +112,7 @@ fn ea_publication_preserves_native_values_and_recorded_widths(
             let range = secondary.parse_range();
             metadata_io::require_range(&store, range).unwrap();
             let bytes = store
-                .read_exact_at(range.start().get(), range.length().to_usize().unwrap())
+                .read_exact_at(range.start(), range.length().to_usize().unwrap())
                 .unwrap();
             secondary
                 .parse(FileRegion::new(range, &bytes).unwrap())
@@ -192,7 +192,9 @@ fn finite_layout_field_encoders_match_native_storage(
         .iter()
         .find(|message| message.msg_type == MessageType::DATA_LAYOUT)
         .unwrap();
-    let body = store.read_exact_at(message.data_off, message.size).unwrap();
+    let body = store
+        .read_exact_at(PhysicalAddress::new(message.data_off), message.size)
+        .unwrap();
     let (layout, fields) = DataLayout::decode_prefix(&body, widths)
         .unwrap()
         .into_value()
@@ -277,7 +279,9 @@ fn native_writes_consume_streamed_empty_fixed_arrays(
         .iter()
         .find(|message| message.msg_type == MessageType::DATA_LAYOUT)
         .unwrap();
-    let body = store.read_exact_at(message.data_off, message.size).unwrap();
+    let body = store
+        .read_exact_at(PhysicalAddress::new(message.data_off), message.size)
+        .unwrap();
     let (
         layout,
         Some(ChunkIndexFields::FixedArray {
@@ -331,7 +335,7 @@ fn native_writes_consume_streamed_empty_fixed_arrays(
     let header_range = locator.parse_range().unwrap();
     let header_bytes = store
         .read_exact_at(
-            header_range.start().get(),
+            header_range.start(),
             header_range.length().to_usize().unwrap(),
         )
         .unwrap();
@@ -343,7 +347,7 @@ fn native_writes_consume_streamed_empty_fixed_arrays(
     let block = header.data_block().unwrap();
     let prefix = block.parse_range().unwrap();
     let prefix_bytes = store
-        .read_exact_at(prefix.start().get(), prefix.length().to_usize().unwrap())
+        .read_exact_at(prefix.start(), prefix.length().to_usize().unwrap())
         .unwrap();
     match block
         .parse(FileRegion::new(prefix, &prefix_bytes).unwrap())
@@ -389,7 +393,7 @@ fn native_writes_consume_streamed_empty_fixed_arrays(
     let rewritten = WindowProbeStore::open(fs::read(&path).unwrap());
     let bytes = rewritten
         .read_exact_at(
-            header_range.start().get(),
+            header_range.start(),
             header_range.length().to_usize().unwrap(),
         )
         .unwrap();
@@ -452,7 +456,7 @@ fn fixed_array_appends_preserve_native_values_pages_and_widths(
         let block = header.data_block().unwrap();
         let range = block.parse_range().unwrap();
         let bytes = store
-            .read_exact_at(range.start().get(), range.length().to_usize().unwrap())
+            .read_exact_at(range.start(), range.length().to_usize().unwrap())
             .unwrap();
         match block
             .parse(FileRegion::new(range, &bytes).unwrap())
@@ -547,7 +551,9 @@ fn fixed_header(store: &WindowProbeStore) -> Option<FixedArrayHeader> {
         .iter()
         .find(|message| message.msg_type == MessageType::DATA_LAYOUT)
         .unwrap();
-    let bytes = store.read_exact_at(message.data_off, message.size).unwrap();
+    let bytes = store
+        .read_exact_at(PhysicalAddress::new(message.data_off), message.size)
+        .unwrap();
     let DataLayout::Chunked {
         index: ChunkIndexLayout::FixedArray { address },
         ..
@@ -566,7 +572,7 @@ fn fixed_header(store: &WindowProbeStore) -> Option<FixedArrayHeader> {
         );
         let range = locator.parse_range().unwrap();
         let bytes = store
-            .read_exact_at(range.start().get(), range.length().to_usize().unwrap())
+            .read_exact_at(range.start(), range.length().to_usize().unwrap())
             .unwrap();
         locator
             .parse(FileRegion::new(range, &bytes).unwrap())
@@ -727,7 +733,9 @@ fn single_chunk_appends_preserve_native_values_and_widths(
         .iter()
         .find(|message| message.msg_type == MessageType::DATA_LAYOUT)
         .unwrap();
-    let body = store.read_exact_at(layout.data_off, layout.size).unwrap();
+    let body = store
+        .read_exact_at(PhysicalAddress::new(layout.data_off), layout.size)
+        .unwrap();
     let DataLayout::Chunked {
         index:
             ChunkIndexLayout::SingleChunk {

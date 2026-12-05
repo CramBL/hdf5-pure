@@ -83,7 +83,10 @@ fn append_preflight_rejects_invalid_target_metadata_before_allocation(
     fixture.assert_unchanged(&before);
     let first = located.read_element(&fixture.store, 0).unwrap().unwrap();
     assert_eq!(
-        fixture.store.read_exact_at(first.addr.get(), 4).unwrap(),
+        fixture
+            .store
+            .read_exact_at(PhysicalAddress::new(first.addr.get()), 4)
+            .unwrap(),
         0i32.to_le_bytes()
     );
 }

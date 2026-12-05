@@ -40,10 +40,12 @@ use crate::datatype::Datatype;
 use crate::error::{Error, FormatError};
 use crate::filter_pipeline::FilterPipeline;
 use crate::message_type::MessageType;
+use crate::metadata_acquisition::ByteAcquisition;
 use crate::object_graph::ObjectId;
 use crate::object_path::ObjectPathBuf;
 use crate::primitive_bytes::PrimitiveBytes;
-use crate::reader::OpenedSource;
+use crate::source::PhysicalSource;
+use crate::source::SourceAcquisition;
 use crate::type_builders;
 use crate::width::FormatWidths;
 
@@ -677,7 +679,7 @@ impl WriteEngine {
                 Some(&addr) => addr,
                 None => {
                     let addr = crate::group::v2::resolve_path_any_from_source(
-                        crate::source::PhysicalSource::new(&self.opened_source()),
+                        PhysicalSource::new(&self.opened_source()),
                         AccessMode::ReadWrite,
                         self.context.superblock(),
                         self.context.widths(),
@@ -730,7 +732,7 @@ impl WriteEngine {
     /// Returns `false` if any required metadata cannot be resolved or parsed.
     pub(super) fn appends_onto_a_lossy_partial_tail(&self, path: &ObjectPathBuf) -> bool {
         let Ok(addr) = crate::group::v2::resolve_path_any_from_source(
-            crate::source::PhysicalSource::new(&self.opened_source()),
+            PhysicalSource::new(&self.opened_source()),
             AccessMode::ReadWrite,
             self.context.superblock(),
             self.context.widths(),
@@ -1131,41 +1133,37 @@ impl EditStore<'_> {
     }
 }
 
-impl crate::source::Source for EditStore<'_> {
+impl ByteAcquisition for EditStore<'_> {
     fn len(&self) -> u64 {
-        self.engine.image.len()
+        SourceAcquisition::new(self.engine.image()).len()
     }
 
-    fn read_at(&self, offset: u64, buf: &mut [u8]) -> Result<(), crate::error::FormatError> {
-        self.engine.image.read_at(offset, buf)
+    fn read_at(&self, address: PhysicalAddress, buf: &mut [u8]) -> Result<(), FormatError> {
+        SourceAcquisition::new(self.engine.image()).read_at(address, buf)
     }
 
     fn read_metadata_at(
         &self,
-        offset: u64,
+        address: PhysicalAddress,
         len: usize,
-    ) -> Result<Vec<u8>, crate::error::FormatError> {
-        self.engine.image.read_metadata_at(offset, len)
+    ) -> Result<Vec<u8>, FormatError> {
+        SourceAcquisition::new(self.engine.image()).read_metadata_at(address, len)
     }
 
-    fn read_metadata(&self, offset: u64, len: usize) -> Result<MetadataBytes<'_>, FormatError> {
-        self.engine.image.read_metadata(offset, len)
+    fn read_metadata(
+        &self,
+        address: PhysicalAddress,
+        len: usize,
+    ) -> Result<MetadataBytes<'_>, FormatError> {
+        self.engine.image.read_metadata(address.get(), len)
     }
 
-    fn metadata_cache_stats(&self) -> Option<crate::source::MetadataCacheStats> {
-        self.engine.image.metadata_cache_stats()
-    }
-
-    fn reset_metadata_cache_stats(&self) {
-        self.engine.image.reset_metadata_cache_stats();
+    fn metadata_origin(&self) -> Result<PhysicalAddress, FormatError> {
+        SourceAcquisition::new(self.engine.image()).metadata_origin()
     }
 }
 
 impl Store for EditStore<'_> {
-    fn opened_source(&self) -> OpenedSource<'_> {
-        self.engine.opened_source()
-    }
-
     fn widths(&self) -> FormatWidths {
         self.engine.context.widths()
     }
@@ -1410,7 +1408,7 @@ pub(crate) fn locate_dataset_state<F: Store>(
     let element_size = result.located.element_size();
     let pipeline = match result.spans.filter {
         Some((fb, fsize)) => {
-            let fp_bytes = file.read_metadata_at(fb, fsize)?;
+            let fp_bytes = file.read_metadata_at(PhysicalAddress::new(fb), fsize)?;
             let parsed = FilterPipeline::decode_prefix(&fp_bytes, ())
                 .map_err(FormatError::from)?
                 .into_value();
@@ -1434,7 +1432,8 @@ pub(crate) fn locate_dataset_state<F: Store>(
     let spatial = vec![result.located.chunk_elems()];
     // Unreadable fill metadata is rejected only when a chunk needs padding.
     let fill = match result.spans.fill {
-        Some((msg_type, off, size)) => match file.read_metadata_at(off, size) {
+        Some((msg_type, off, size)) => match file.read_metadata_at(PhysicalAddress::new(off), size)
+        {
             Ok(body) => crate::fill_value::PaddingFill::from_message(msg_type, &body),
             Err(_) => crate::fill_value::PaddingFill::Unknown,
         },
