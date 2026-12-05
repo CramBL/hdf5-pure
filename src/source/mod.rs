@@ -20,19 +20,24 @@ pub(crate) use view::PhysicalSource;
 pub(crate) use view::StoredSource;
 pub(crate) use view::{StoredBytes, StoredMetadata, StoredRead};
 
-pub(crate) use crate::metadata_acquisition::{RangeReader, bytes_in, unexpected_eof};
+pub(crate) use crate::metadata_acquisition::RangeReader;
+#[cfg(any(feature = "std", test, doc))]
+pub(crate) use crate::metadata_acquisition::{bytes_in, unexpected_eof};
 #[cfg(test)]
 pub(crate) use backend::BaseOffsetSource;
 #[cfg(any(feature = "std", test, doc))]
 pub(crate) use backend::BytesSource;
 pub(crate) use backend::SourceAcquisition;
+#[cfg(any(feature = "std", test, doc))]
+pub(crate) use backend::SourceMetadata;
 pub use backend::{MetadataCacheConfig, MetadataCacheStats, Source};
 #[cfg(feature = "std")]
 pub use backend::{MetadataCachingSource, ReadSeekSource};
 #[cfg(feature = "std")]
 pub(crate) use backend::{MetadataReadCache, ValidatedSource};
-pub(crate) use backend::{SourceMetadata, legacy_framed_region, legacy_stored_range};
+pub(crate) use backend::{legacy_framed_region, legacy_stored_range};
 
+#[cfg(any(feature = "std", test, doc))]
 pub(crate) use original::OriginalSource;
 
 /// Borrows a stored-coordinate view of a source whose effective base is zero.

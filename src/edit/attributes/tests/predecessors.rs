@@ -18,6 +18,7 @@ use crate::edit::WriteEngine;
 use crate::edit::test_util as edit_test_util;
 use crate::group::v2 as group_v2;
 use crate::object_path::ObjectPath;
+use crate::source::PhysicalSource;
 
 #[rstest]
 #[case::compact_numeric(Initial::Compact, Edit::Numeric)]
@@ -108,7 +109,7 @@ fn attribute_predecessors_retain_resolved_committed_datatypes(#[case] initial: I
     assert_eq!(collections.len(), 1);
     let engine = edit_test_util::open_engine(&path);
     let definition = group_v2::resolve_path_any_from_source(
-        &engine.opened_source(),
+        PhysicalSource::new(&engine.opened_source()),
         AccessMode::ReadWrite,
         engine.context.superblock(),
         engine.context.widths(),

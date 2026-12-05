@@ -18,7 +18,7 @@ use crate::object_graph::ObjectId;
 use crate::object_path::ObjectPathBuf;
 use crate::reader::OpenedSource;
 use crate::reference_patch;
-use crate::source::{BytesSource, Source};
+use crate::source::{BytesSource, PhysicalSource, Source, SourceAcquisition};
 use crate::superblock;
 use crate::width::{FormatWidths, LengthWidth, OffsetWidth};
 use crate::{
@@ -217,10 +217,10 @@ fn assert_copy_geometry(path: &Path, group: &str, widths: FormatWidths, fixture:
 
     let bytes = fs::read(path).unwrap();
     let source = BytesSource::new(&bytes);
-    let located = superblock::read(&source).unwrap();
+    let located = superblock::read(bytes.as_slice()).unwrap();
     let addresses = AddressContext::from_effective_base(located.superblock.base_address);
     let address = group_v2::resolve_path_any_from_source(
-        &OpenedSource::for_test(&source, addresses),
+        PhysicalSource::from_acquisition(bytes.as_slice(), addresses),
         AccessMode::ReadOnly,
         &located.superblock,
         widths,
@@ -697,11 +697,11 @@ fn reference_inspection_skips_dataset_values(
     create_source(&path, widths, fixture);
     let bytes = std::fs::read(&path).unwrap();
     let source = BytesSource::new(bytes.as_slice());
-    let located = superblock::read(&source).unwrap();
+    let located = superblock::read(&SourceAcquisition::new(&source)).unwrap();
     let addresses = AddressContext::from_effective_base(located.superblock.base_address);
     let opened = OpenedSource::for_test(&source, addresses);
     let dataset = group_v2::resolve_path_any_from_source(
-        &opened,
+        PhysicalSource::new(&opened),
         AccessMode::ReadOnly,
         &located.superblock,
         widths,

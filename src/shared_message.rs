@@ -23,7 +23,7 @@ use crate::address::StoredAddress;
 use crate::convert::Narrow;
 use crate::error::FormatError;
 use crate::message_type::MessageType;
-use crate::metadata_acquisition::BorrowedAcquisition;
+use crate::metadata_acquisition::{BorrowedAcquisition, ByteAcquisition};
 use crate::object_header::ObjectHeader;
 use crate::sohm::SohmTable;
 use crate::source::PhysicalSource;
@@ -123,12 +123,12 @@ impl SharedResolver for StoredResolver<'_> {
     }
 }
 
-/// Resolves shared messages using the opened source's effective address context.
+/// Resolves shared messages through a [`PhysicalSource`] and its effective address context.
 ///
-/// Reads object headers and heap objects from the original backend. Heap
+/// Reads object headers and heap objects through the underlying [`ByteAcquisition`]. Heap
 /// references require a [`SohmTable`]. Read-write access requires complete validation of
 /// checksummed direct blocks for managed heap objects.
-pub(crate) struct SourceResolver<'a, A: BorrowedAcquisition<'a>> {
+pub(crate) struct SourceResolver<'a, A: ByteAcquisition + Copy> {
     physical: PhysicalSource<A>,
     resident: Option<StoredBytes<'a>>,
     access_mode: AccessMode,
@@ -136,8 +136,8 @@ pub(crate) struct SourceResolver<'a, A: BorrowedAcquisition<'a>> {
     sohm: Option<&'a SohmTable>,
 }
 
-impl<'a, A: BorrowedAcquisition<'a>> SourceResolver<'a, A> {
-    /// Creates a resolver that reads through the original source's metadata interface.
+impl<'a, A: ByteAcquisition + Copy> SourceResolver<'a, A> {
+    /// Creates a resolver that reads metadata through `physical`.
     pub(crate) fn new(
         physical: PhysicalSource<A>,
         access_mode: AccessMode,
@@ -152,10 +152,12 @@ impl<'a, A: BorrowedAcquisition<'a>> SourceResolver<'a, A> {
             sohm,
         }
     }
+}
 
-    /// Creates a resolver that borrows resident bytes when the backend provides them.
+impl<'a, A: BorrowedAcquisition<'a>> SourceResolver<'a, A> {
+    /// Creates a resolver that borrows resident bytes when `physical` exposes them.
     ///
-    /// Reads through the original source's metadata interface when resident bytes are unavailable.
+    /// Reads through `physical` when resident bytes are unavailable.
     ///
     /// # Errors
     ///
@@ -177,7 +179,7 @@ impl<'a, A: BorrowedAcquisition<'a>> SourceResolver<'a, A> {
     }
 }
 
-impl<'a, A: BorrowedAcquisition<'a>> SharedResolver for SourceResolver<'a, A> {
+impl<A: ByteAcquisition + Copy> SharedResolver for SourceResolver<'_, A> {
     fn resolve(
         &self,
         reference: &SharedMessageRef,
@@ -767,7 +769,7 @@ mod tests {
             AddressContext::from_effective_base(BaseAddress::new(0)),
         );
         crate::attribute::extract_attributes_full_from_source(
-            &opened,
+            PhysicalSource::new(&opened),
             AccessMode::ReadOnly,
             &header,
             WIDTHS,

@@ -1535,7 +1535,7 @@ pub(super) fn read_object_attrs(
         ));
     }
     crate::attribute::extract_stored_attributes_with(
-        src,
+        PhysicalSource::new(src),
         access_mode,
         &header,
         widths,

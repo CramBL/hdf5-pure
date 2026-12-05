@@ -1920,7 +1920,7 @@ impl FileInner {
                         path,
                     )?,
                     None => group_v2::resolve_read_path_any_from_source(
-                        &source,
+                        physical,
                         access,
                         core.superblock(),
                         core.widths(),
@@ -1939,7 +1939,7 @@ impl FileInner {
                         path,
                     ),
                     None => group_v2::resolve_read_path_any_from_source(
-                        source,
+                        physical,
                         access,
                         &self.superblock,
                         self.widths,
@@ -2192,7 +2192,7 @@ impl FileInner {
                     projection,
                 ),
                 None => group_v2::resolve_group_entries_from_source(
-                    source,
+                    physical,
                     self.access_mode,
                     hdr,
                     self.widths,
@@ -2394,7 +2394,7 @@ impl FileInner {
                     group_v2::find_child_target(bytes, access, group_address, self.widths, k, name)
                 }
                 None => group_v2::find_child_target_from_source(
-                    source,
+                    physical,
                     access,
                     group_address,
                     self.widths,
@@ -2500,7 +2500,7 @@ impl FileInner {
                     self.sohm_table.as_deref(),
                 ),
                 None => attribute::extract_attributes_full_from_source(
-                    source,
+                    physical,
                     self.access_mode(),
                     hdr,
                     self.widths,
@@ -2522,7 +2522,7 @@ impl FileInner {
     ) -> Result<AttributeReconstruction, Error> {
         let stored = self.with_opened_source(|source| {
             attribute::extract_stored_attributes_from_source(
-                source,
+                PhysicalSource::new(source),
                 self.access_mode(),
                 header,
                 self.widths,

@@ -20,6 +20,7 @@ use crate::file_lock::FileLocking;
 use crate::layout_info::FilterId;
 use crate::object_path::ObjectPath;
 use crate::object_path::ObjectPathBuf;
+use crate::source::PhysicalSource;
 use crate::type_builders;
 use crate::type_builders::AttrValue;
 use crate::type_builders::DatasetBuilder;
@@ -450,7 +451,7 @@ fn an_append_onto_a_staged_dataset_grows_the_pending_creation() {
 
     e.commit().unwrap();
     let addr = crate::group::v2::resolve_path_any_from_source(
-        &e.opened_source(),
+        PhysicalSource::new(&e.opened_source()),
         AccessMode::ReadWrite,
         e.superblock(),
         e.widths(),
@@ -614,7 +615,7 @@ fn deleting_a_staged_replacement_leaves_the_plain_deletion() {
     assert_eq!(e.staged.deletes().len(), 1);
     e.commit().unwrap();
     let error = crate::group::v2::resolve_path_any_from_source(
-        &e.opened_source(),
+        PhysicalSource::new(&e.opened_source()),
         AccessMode::ReadWrite,
         e.superblock(),
         e.widths(),

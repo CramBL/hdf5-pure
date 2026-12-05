@@ -463,7 +463,7 @@ pub(in crate::edit) fn assert_huge_subtree_reclaimed(path: &Path) {
     let mut session = WriteEngine::open_with_locking(path, FileLocking::Enabled).unwrap();
     let resolve = |object_path: &ObjectPathBuf| {
         crate::group::v2::resolve_path_any_from_source(
-            &session.opened_source(),
+            PhysicalSource::new(&session.opened_source()),
             AccessMode::ReadWrite,
             session.superblock(),
             session.widths(),

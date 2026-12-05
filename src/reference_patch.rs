@@ -333,7 +333,7 @@ fn walk(
             continue;
         }
         let entries = match group_v2::resolve_group_entries_from_source(
-            src,
+            PhysicalSource::new(src),
             AccessMode::ReadWrite,
             &header,
             widths,

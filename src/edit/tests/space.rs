@@ -789,7 +789,7 @@ fn deleting_a_compact_group_with_symbolic_links_reclaims_its_hard_linked_subtree
     let mut session = WriteEngine::open_with_locking(&path, FileLocking::Enabled).unwrap();
     let header_spans = |object_path: &str| {
         let addr = crate::group::v2::resolve_path_any_from_source(
-            &session.opened_source(),
+            PhysicalSource::new(&session.opened_source()),
             AccessMode::ReadWrite,
             session.superblock(),
             session.widths(),
@@ -2090,7 +2090,7 @@ fn inplace_appends_keep_new_index_allocations_in_metadata_pages() {
     let mut engine = WriteEngine::open_with_locking(&p, FileLocking::Enabled).unwrap();
     let before = engine.image().len();
     let addr = crate::group::v2::resolve_path_any_from_source(
-        &engine.opened_source(),
+        PhysicalSource::new(&engine.opened_source()),
         AccessMode::ReadWrite,
         engine.superblock(),
         engine.widths(),
@@ -2431,7 +2431,7 @@ struct DenseAttributeOwner {
 
 fn dense_attribute_owner(session: &WriteEngine, object: &ObjectPathBuf) -> DenseAttributeOwner {
     let addr = crate::group::v2::resolve_path_any_from_source(
-        &session.opened_source(),
+        PhysicalSource::new(&session.opened_source()),
         AccessMode::ReadWrite,
         session.superblock(),
         session.widths(),

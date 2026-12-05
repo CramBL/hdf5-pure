@@ -36,6 +36,7 @@ use crate::error::FormatError;
 use crate::object_graph::ObjectId;
 use crate::object_path::{LinkNameBuf, ObjectPathBuf};
 use crate::source::OriginalSource;
+use crate::source::PhysicalSource;
 use crate::type_builders::ObjectRefTarget;
 
 pub(in crate::edit) use counts::CountProjectionError;
@@ -488,7 +489,7 @@ impl WriteEngine {
                 ));
             }
             let addr = crate::group::v2::resolve_path_any_from_source(
-                &self.opened_source(),
+                PhysicalSource::new(&self.opened_source()),
                 AccessMode::ReadWrite,
                 self.context.superblock(),
                 self.context.widths(),
@@ -559,7 +560,7 @@ impl WriteEngine {
                 ));
             }
             let addr = crate::group::v2::resolve_path_any_from_source(
-                &self.opened_source(),
+                PhysicalSource::new(&self.opened_source()),
                 AccessMode::ReadWrite,
                 self.context.superblock(),
                 self.context.widths(),
@@ -624,7 +625,7 @@ impl WriteEngine {
                     ));
                 }
                 let addr = crate::group::v2::resolve_path_any_from_source(
-                    &self.opened_source(),
+                    PhysicalSource::new(&self.opened_source()),
                     AccessMode::ReadWrite,
                     self.context.superblock(),
                     self.context.widths(),
@@ -728,7 +729,7 @@ impl WriteEngine {
                 ));
             }
             let src_addr = crate::group::v2::resolve_path_any_from_source(
-                &self.opened_source(),
+                PhysicalSource::new(&self.opened_source()),
                 AccessMode::ReadWrite,
                 self.context.superblock(),
                 self.context.widths(),
@@ -779,7 +780,7 @@ impl WriteEngine {
                 None => PlannedDeletion::unresolved(
                     leaf,
                     PhysicalAddress::new(crate::group::v2::resolve_path_any_from_source(
-                        &self.opened_source(),
+                        PhysicalSource::new(&self.opened_source()),
                         AccessMode::ReadWrite,
                         self.context.superblock(),
                         self.context.widths(),
@@ -874,7 +875,7 @@ impl WriteEngine {
                 node.prepared.region = group::fresh_group_region(self.context.widths())?;
             } else {
                 let addr = crate::group::v2::resolve_path_any_from_source(
-                    &self.opened_source(),
+                    PhysicalSource::new(&self.opened_source()),
                     AccessMode::ReadWrite,
                     self.context.superblock(),
                     self.context.widths(),
@@ -1314,7 +1315,7 @@ impl WriteEngine {
         }
         Ok(ReferenceTarget::Existing(
             match crate::group::v2::resolve_path_any_from_source(
-                src,
+                PhysicalSource::new(src),
                 AccessMode::ReadWrite,
                 context.superblock(),
                 context.widths(),
