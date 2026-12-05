@@ -10,14 +10,13 @@ use crate::address::{AddressMap, BaseAddress, BaseAddressExt};
 
 mod backend;
 mod original;
-mod view;
 
-pub(crate) use view::PhysicalBytes;
-pub(crate) use view::PhysicalView;
-pub(crate) use view::RangeReader;
-pub(crate) use view::StoredBytes;
+pub(crate) use hdf5_pure_metadata::__private::PhysicalBytes;
+pub(crate) use hdf5_pure_metadata::__private::PhysicalView;
+pub(crate) use hdf5_pure_metadata::__private::RangeReader;
+pub(crate) use hdf5_pure_metadata::__private::StoredBytes;
 #[cfg(any(test, doc))]
-pub(crate) use view::StoredView;
+pub(crate) use hdf5_pure_metadata::__private::StoredView;
 
 #[cfg(test)]
 pub(crate) use backend::BaseOffsetSource;
@@ -47,3 +46,6 @@ pub(crate) fn zero_base_bytes(bytes: &[u8]) -> StoredBytes<'_> {
         .stored()
         .unwrap()
 }
+
+#[cfg(test)]
+mod view_tests;

@@ -24,3 +24,8 @@ pub use crate::object_path::LinkNameBuf;
 pub use crate::object_path::ObjectPath;
 pub use crate::object_path::ObjectPathBuf;
 pub use crate::object_path::SoftLinkPath;
+pub use crate::view::PhysicalBytes;
+pub use crate::view::PhysicalView;
+pub use crate::view::RangeReader;
+pub use crate::view::StoredBytes;
+pub use crate::view::StoredView;

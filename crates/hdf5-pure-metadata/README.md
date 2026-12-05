@@ -24,6 +24,9 @@ Implemented in this crate:
 - **Attribute storage policy ([`src/attribute_policy.rs`][attribute-policy]):** compact and dense
   attribute storage selection from checked object-header thresholds (`AttributePolicy`,
   `AttributeStorage`)
+- **Coordinate views ([`src/view/mod.rs`][view]):** physical- and stored-coordinate views over
+  `ReadAt` readers and resident images, with checked range reads (`PhysicalView`, `StoredView`,
+  `PhysicalBytes`, `StoredBytes`, `RangeReader`)
 
 ## Shared requirements
 
@@ -62,6 +65,7 @@ and [TESTING.md][testing].
 [object-path]: src/object_path.rs
 [object-graph]: src/object_graph.rs
 [attribute-policy]: src/attribute_policy.rs
+[view]: src/view/mod.rs
 [architecture]: ../../ARCHITECTURE.md
 [style]: ../../CODE_STYLE.md
 [testing]: ../../TESTING.md

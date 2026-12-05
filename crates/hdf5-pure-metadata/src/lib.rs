@@ -57,6 +57,7 @@ mod address;
 mod attribute_policy;
 mod object_graph;
 mod object_path;
+mod view;
 
 #[doc(hidden)]
 pub mod __private;

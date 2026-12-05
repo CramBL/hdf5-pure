@@ -1076,11 +1076,9 @@ mod tests {
     use std::io::{Read, Seek, SeekFrom};
 
     use hdf5_pure_core::PhysicalAddress;
-    #[cfg(feature = "std")]
     use rstest::rstest;
 
     use super::*;
-    use crate::source::RangeReader;
 
     #[test]
     fn metadata_read_preserves_legacy_override_and_vector_allocation() {
@@ -1137,6 +1135,8 @@ mod tests {
                 .unwrap();
         assert_eq!(legacy.range().start().get(), 1);
         assert_eq!(legacy.bytes(), &[5, 6]);
+        use hdf5_pure_metadata::__private::RangeReader;
+
         let frame = MetadataFrame::new(PhysicalAddress::new(3), &data[3..]).unwrap();
         let framed = frame
             .read_range(FileRange::new(PhysicalAddress::new(1), 2).unwrap())
@@ -1392,6 +1392,8 @@ mod tests {
             base: BaseAddress::new(4096),
         };
         let range = FileRange::new(PhysicalAddress::new(17), 4).unwrap();
+        use hdf5_pure_metadata::__private::RangeReader;
+
         let reader = SourceReader::new(&inner);
         let first = reader.read_range(range).unwrap();
         let second = reader.read_range(range).unwrap();
