@@ -4,7 +4,7 @@ use alloc::sync::Arc;
 use alloc::vec::Vec;
 use core::ops::Deref;
 
-use crate::address::PhysicalAddress;
+use crate::address::{BaseAddress, PhysicalAddress};
 use crate::error::FormatError;
 use crate::region::{FileRange, FileRegion};
 
@@ -290,6 +290,26 @@ impl<'a> MetadataFrame<'a> {
         })
     }
 
+    /// Borrows the suffix of `bytes` beginning at `base` as a frame with `base` as its physical
+    /// origin.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`FormatError::UnexpectedSourceEof`] if `base` exceeds the length of `bytes`,
+    /// or [`FormatError::OffsetOverflow`] if the resulting frame's physical end exceeds
+    /// [`u64::MAX`].
+    pub fn after_base(bytes: &'a [u8], base: BaseAddress) -> Result<Self, FormatError> {
+        let offset = base.get();
+        let suffix = usize::try_from(offset)
+            .ok()
+            .and_then(|start| bytes.get(start..))
+            .ok_or(FormatError::UnexpectedSourceEof {
+                expected: offset,
+                available: bytes.len() as u64,
+            })?;
+        Self::new(PhysicalAddress::new(offset), suffix)
+    }
+
     /// Returns the complete slice beginning at the frame's origin.
     pub fn bytes(self) -> &'a [u8] {
         self.region.bytes()
@@ -322,7 +342,7 @@ mod tests {
     use rstest::rstest;
 
     use super::{MetadataBytes, MetadataBytesExt, MetadataFrame};
-    use crate::address::PhysicalAddress;
+    use crate::address::{BaseAddress, BaseAddressExt, PhysicalAddress};
     use crate::error::FormatError;
     use crate::region::{FileRange, FileRegion};
 
@@ -526,6 +546,39 @@ mod tests {
             FormatError::OffsetOverflow {
                 offset: u64::MAX,
                 length: 1
+            }
+        );
+    }
+
+    #[test]
+    fn frame_after_base_borrows_suffix_and_rejects_short_buffers() {
+        let data = [10u8, 20, 30, 40, 50];
+        let zero = MetadataFrame::after_base(&data, BaseAddress::ZERO).unwrap();
+        assert_eq!(zero.origin(), PhysicalAddress::new(0));
+        assert_eq!(zero.bytes(), &data);
+        assert_eq!(zero.bytes().as_ptr(), data.as_ptr());
+
+        let shifted = MetadataFrame::after_base(&data, BaseAddress::new(2)).unwrap();
+        assert_eq!(shifted.origin(), PhysicalAddress::new(2));
+        assert_eq!(shifted.bytes(), &[30, 40, 50]);
+        assert_eq!(shifted.bytes().as_ptr(), data[2..].as_ptr());
+
+        let at_end = MetadataFrame::after_base(&data, BaseAddress::new(5)).unwrap();
+        assert_eq!(at_end.origin(), PhysicalAddress::new(5));
+        assert_eq!(at_end.bytes(), &[]);
+
+        assert_eq!(
+            MetadataFrame::after_base(&data, BaseAddress::new(6)).unwrap_err(),
+            FormatError::UnexpectedSourceEof {
+                expected: 6,
+                available: 5,
+            }
+        );
+        assert_eq!(
+            MetadataFrame::after_base(&data, BaseAddress::new(u64::MAX)).unwrap_err(),
+            FormatError::UnexpectedSourceEof {
+                expected: u64::MAX,
+                available: 5,
             }
         );
     }
