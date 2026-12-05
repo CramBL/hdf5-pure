@@ -105,7 +105,7 @@ pub fn assert_storage(file: &File, image: &[u8]) {
         lengths: superblock.length_size,
     };
     let address = storage::root_object_address(file, image, "g");
-    let header = ObjectHeader::parse_with_widths(
+    let header = ObjectHeader::parse(
         image,
         AccessMode::ReadOnly,
         usize::try_from(address.get()).unwrap(),
@@ -160,7 +160,7 @@ pub fn assert_storage(file: &File, image: &[u8]) {
         let id = bytes::uint_at(&record.data, offsets + lengths, lengths);
         assert!(size > u64::from(heap.max_managed_object_size));
         huge_bytes += size;
-        let link = LinkMessage::parse_with_offset_width(
+        let link = LinkMessage::parse(
             &image[usize::try_from(address).unwrap()..usize::try_from(address + size).unwrap()],
             widths.offsets,
         )

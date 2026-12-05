@@ -212,7 +212,8 @@ pub(super) fn assert_deferred_layout(path: &Path, name: &str) {
     let address = usize::try_from(c_object::header_address(&native, name)).unwrap();
     native.close().unwrap();
     let bytes = std::fs::read(path).unwrap();
-    let header = ObjectHeader::parse(&bytes, AccessMode::ReadOnly, address, 8, 8).unwrap();
+    let header =
+        ObjectHeader::parse(&bytes, AccessMode::ReadOnly, address, FormatWidths::EIGHT).unwrap();
     let layout = header
         .messages
         .into_iter()

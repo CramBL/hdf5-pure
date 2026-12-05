@@ -471,7 +471,7 @@ pub(in crate::edit) fn assert_huge_subtree_reclaimed(path: &Path) {
     };
     let addr = resolve(&object);
     let header_spans = session.oh_chunk_spans(PhysicalAddress::new(addr)).unwrap();
-    let header = ObjectHeader::parse_from_source_with_widths(
+    let header = ObjectHeader::parse_from_source(
         &SourceMetadata(&session.image()),
         AccessMode::ReadWrite,
         addr,

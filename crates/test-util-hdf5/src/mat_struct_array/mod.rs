@@ -392,7 +392,7 @@ impl<'a> Observation<'a> {
 
     fn header(&self, path: &str) -> ObjectHeader {
         let superblock = self.file.superblock();
-        ObjectHeader::parse_with_base_and_widths(
+        ObjectHeader::parse_with_base(
             self.bytes,
             AccessMode::ReadOnly,
             usize::try_from(self.file.resolve_address(self.address(path)).unwrap().get()).unwrap(),

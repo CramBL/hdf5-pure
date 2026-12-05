@@ -5,9 +5,9 @@ use hdf5_pure_core::{FormatError, OffsetWidth, StoredAddress};
 use hdf5_pure_format::__private::write;
 use hdf5_pure_format::__private::{
     AccessMode, AttributeInfoMessage, BodyOrigin, BorrowedBody, DecodeFrame, DecodePrefix, Encode,
-    GroupEstimates, GroupInfo, GroupPhaseChange, LinkCreationOrderIndex, LinkInfoMessage,
-    MessageFlags, MessageRecordLayout, ObjectHeader, ObjectHeaderPrefix, ObjectHeaderVersion,
-    ObjectHeaderWriter,
+    FormatWidths, GroupEstimates, GroupInfo, GroupPhaseChange, LengthWidth, LinkCreationOrderIndex,
+    LinkInfoMessage, MessageFlags, MessageRecordLayout, ObjectHeader, ObjectHeaderPrefix,
+    ObjectHeaderVersion, ObjectHeaderWriter,
 };
 use hdf5_pure_format::CharacterSet;
 use hdf5_pure_format::MessageType;
@@ -628,8 +628,10 @@ fn borrowed_body_decode_retains_tail_for_object_header_record(
         &header_bytes,
         AccessMode::ReadOnly,
         0,
-        offset_width.get(),
-        8,
+        FormatWidths {
+            offsets: offset_width,
+            lengths: LengthWidth::Eight,
+        },
     )
     .unwrap();
     let (_, body) = header

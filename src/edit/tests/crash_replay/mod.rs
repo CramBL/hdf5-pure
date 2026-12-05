@@ -470,7 +470,7 @@ fn deferred_base_with_creation(
     let (header, layout) = test_util::bytes::signature_offsets(&bytes, v2::SIGNATURE)
         .into_iter()
         .find_map(|at| {
-            ObjectHeader::parse(&bytes, AccessMode::ReadOnly, at, 8, 8)
+            ObjectHeader::parse(&bytes, AccessMode::ReadOnly, at, crate::file_writer::WIDTHS)
                 .unwrap()
                 .messages
                 .into_iter()
@@ -494,8 +494,13 @@ fn deferred_base_with_creation(
 
 fn inspect_deferred_pair(path: &Path, header: usize) -> Result<bool, String> {
     let bytes = std::fs::read(path).map_err(|error| error.to_string())?;
-    let object = ObjectHeader::parse(&bytes, AccessMode::ReadOnly, header, 8, 8)
-        .map_err(|error| error.to_string())?;
+    let object = ObjectHeader::parse(
+        &bytes,
+        AccessMode::ReadOnly,
+        header,
+        crate::file_writer::WIDTHS,
+    )
+    .map_err(|error| error.to_string())?;
     let layout = object
         .messages
         .iter()

@@ -63,7 +63,7 @@ fn build_hard_link(
 #[test]
 fn hard_link_ascii_no_creation_order() {
     let data = build_hard_link("mydata", 0x1000, 8, None, None, 1);
-    let msg = LinkMessage::parse(&data, 8).unwrap();
+    let msg = LinkMessage::parse(&data, OffsetWidth::Eight).unwrap();
     assert_eq!(msg.name, "mydata");
     assert_eq!(
         msg.link_target,
@@ -78,7 +78,7 @@ fn hard_link_ascii_no_creation_order() {
 #[test]
 fn hard_link_utf8_with_creation_order() {
     let data = build_hard_link("données", 0x2000, 8, Some(42), Some(1), 1);
-    let msg = LinkMessage::parse(&data, 8).unwrap();
+    let msg = LinkMessage::parse(&data, OffsetWidth::Eight).unwrap();
     assert_eq!(msg.name, "données");
     assert_eq!(
         msg.link_target,
@@ -102,7 +102,7 @@ fn soft_link() {
     data.extend_from_slice(&(target.len() as u16).to_le_bytes());
     data.extend_from_slice(target.as_bytes());
 
-    let msg = LinkMessage::parse(&data, 8).unwrap();
+    let msg = LinkMessage::parse(&data, OffsetWidth::Eight).unwrap();
     assert_eq!(msg.name, "link");
     assert_eq!(msg.link_target, LinkTarget::soft(target.to_string()));
 }
@@ -133,14 +133,14 @@ fn a_soft_link_target_with_invalid_utf8_is_rejected() {
 #[test]
 fn name_length_2bytes() {
     let data = build_hard_link("test", 0x500, 8, None, None, 2);
-    let msg = LinkMessage::parse(&data, 8).unwrap();
+    let msg = LinkMessage::parse(&data, OffsetWidth::Eight).unwrap();
     assert_eq!(msg.name, "test");
 }
 
 #[test]
 fn name_length_4bytes() {
     let data = build_hard_link("abcd", 0x600, 8, None, None, 4);
-    let msg = LinkMessage::parse(&data, 8).unwrap();
+    let msg = LinkMessage::parse(&data, OffsetWidth::Eight).unwrap();
     assert_eq!(msg.name, "abcd");
 }
 
@@ -148,11 +148,11 @@ fn name_length_4bytes() {
 fn a_named_hard_link_answers_with_its_address() {
     let data = build_hard_link("mydata", 0x1000, 8, None, None, 1);
     assert_eq!(
-        LinkMessage::hard_link_address_if_named(&data, 8, "mydata").unwrap(),
+        LinkMessage::hard_link_address_if_named(&data, OffsetWidth::Eight, "mydata").unwrap(),
         Some(StoredAddress::new(0x1000))
     );
     assert_eq!(
-        LinkMessage::hard_link_address_if_named(&data, 8, "other").unwrap(),
+        LinkMessage::hard_link_address_if_named(&data, OffsetWidth::Eight, "other").unwrap(),
         None
     );
 }
@@ -172,7 +172,7 @@ fn a_soft_link_of_the_wanted_name_is_not_an_address() {
     data.extend_from_slice(target.as_bytes());
 
     assert_eq!(
-        LinkMessage::hard_link_address_if_named(&data, 8, "link").unwrap(),
+        LinkMessage::hard_link_address_if_named(&data, OffsetWidth::Eight, "link").unwrap(),
         None
     );
 }
@@ -189,9 +189,9 @@ fn a_name_that_is_not_utf8_matches_the_spelling_a_reader_gets() {
     data.extend_from_slice(&[0xFF, 0xFE]); // not UTF-8
     data.extend_from_slice(&0x2000u64.to_le_bytes());
 
-    let decoded = LinkMessage::parse(&data, 8).unwrap().name;
+    let decoded = LinkMessage::parse(&data, OffsetWidth::Eight).unwrap().name;
     assert_eq!(
-        LinkMessage::hard_link_address_if_named(&data, 8, &decoded).unwrap(),
+        LinkMessage::hard_link_address_if_named(&data, OffsetWidth::Eight, &decoded).unwrap(),
         Some(StoredAddress::new(0x2000)),
         "a link found by listing must be findable by the name the listing gave"
     );
@@ -208,11 +208,11 @@ fn hard_address_lookup_reports_a_user_defined_kind_only_for_a_matching_name() {
     data.push(b'x');
 
     assert_eq!(
-        LinkMessage::hard_link_address_if_named(&data, 8, "x").unwrap_err(),
+        LinkMessage::hard_link_address_if_named(&data, OffsetWidth::Eight, "x").unwrap_err(),
         FormatError::InvalidLinkType(99)
     );
     assert_eq!(
-        LinkMessage::hard_link_address_if_named(&data, 8, "y").unwrap(),
+        LinkMessage::hard_link_address_if_named(&data, OffsetWidth::Eight, "y").unwrap(),
         None
     );
     assert!(!link_is_named(&data, "y"));
@@ -227,7 +227,7 @@ fn an_unreadable_link_is_kept_by_the_filter() {
 #[test]
 fn invalid_version() {
     let data = vec![2, 0, 0, 0]; // version 2
-    let err = LinkMessage::parse(&data, 8).unwrap_err();
+    let err = LinkMessage::parse(&data, OffsetWidth::Eight).unwrap_err();
     assert_eq!(err, FormatError::InvalidLinkVersion(2));
 }
 

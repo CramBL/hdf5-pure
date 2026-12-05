@@ -191,7 +191,7 @@ impl WriteEngine {
             && !extension.is_undefined(self.widths().offsets)
         {
             let extension = self.context.addresses().resolve(extension)?;
-            let header = ObjectHeader::parse_from_source_with_widths(
+            let header = ObjectHeader::parse_from_source(
                 &SourceMetadata(&self.image()),
                 AccessMode::ReadWrite,
                 extension.get(),
@@ -1096,7 +1096,7 @@ impl WriteEngine {
         );
         while let Some((id, depth)) = traversal.next() {
             let addr = id.header_address().get();
-            let header = ObjectHeader::parse_from_source_with_widths(
+            let header = ObjectHeader::parse_from_source(
                 &SourceMetadata(&self.image()),
                 AccessMode::ReadWrite,
                 addr,
@@ -1150,8 +1150,7 @@ impl WriteEngine {
                 }
                 MessageType::LINK => {
                     if let Some(child) = &mut child {
-                        let link =
-                            LinkMessage::parse_with_offset_width(data, self.widths().offsets)?;
+                        let link = LinkMessage::parse(data, self.widths().offsets)?;
                         if let LinkTarget::Hard {
                             object_header_address,
                         } = link.link_target

@@ -119,7 +119,7 @@ pub fn assert_representation(file: &File, bytes: &[u8], fixture: Fixture) {
     let mut pending = vec![superblock.root_group_address.get()];
     let mut observed = 0;
     while let Some(address) = pending.pop() {
-        let header = ObjectHeader::parse_with_widths(
+        let header = ObjectHeader::parse(
             bytes,
             AccessMode::ReadOnly,
             usize::try_from(address).unwrap(),
@@ -154,8 +154,7 @@ pub fn assert_representation(file: &File, bytes: &[u8], fixture: Fixture) {
                 assert_eq!(info.btree_name_index_address(), None);
                 assert_eq!(links.len(), if observed == 0 { 1 } else { 2 });
                 if observed == 0 {
-                    let link = LinkMessage::parse_with_offset_width(&links[0].data, widths.offsets)
-                        .unwrap();
+                    let link = LinkMessage::parse(&links[0].data, widths.offsets).unwrap();
                     assert_eq!(link.name, "sensors");
                     let LinkTarget::Hard {
                         object_header_address,

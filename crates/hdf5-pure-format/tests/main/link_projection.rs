@@ -172,7 +172,7 @@ fn text_projection_preserves_compatibility_conversion(
             charset,
         }
     );
-    assert_eq!(text, LinkMessage::parse(bytes, 2).unwrap());
+    assert_eq!(text, LinkMessage::parse(bytes, OffsetWidth::Two).unwrap());
 }
 
 #[test]
@@ -180,7 +180,7 @@ fn text_projection_retains_invalid_soft_utf8_error() {
     let bytes = b"\x01\x08\x01\x01x\x01\x00\xff";
     let wire = LinkMessageV1::parse(bytes, OffsetWidth::Two).unwrap();
     let error = LinkMessage::try_from(wire).unwrap_err();
-    let expected = LinkMessage::parse(bytes, 2).unwrap_err();
+    let expected = LinkMessage::parse(bytes, OffsetWidth::Two).unwrap_err();
     let format = error
         .source()
         .unwrap()

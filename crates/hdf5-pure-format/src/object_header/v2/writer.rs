@@ -91,8 +91,8 @@ impl ObjectHeaderWriter {
     /// ```
     /// use hdf5_pure_format::__private::write::HeaderMessage;
     /// use hdf5_pure_format::__private::{
-    ///     AccessMode, GroupInfo, MessageFlags, ObjectHeader, ObjectHeaderPrefix, ObjectHeaderWriter,
-    ///     ObjectReferenceCountMessage,
+    ///     AccessMode, FormatWidths, GroupInfo, MessageFlags, ObjectHeader, ObjectHeaderPrefix,
+    ///     ObjectHeaderWriter, ObjectReferenceCountMessage,
     /// };
     /// use hdf5_pure_format::{FormatError, MessageType};
     ///
@@ -106,7 +106,7 @@ impl ObjectHeaderWriter {
     /// )?;
     /// let records = [Some(group_info.as_record()), None, Some(count.as_record())];
     /// let bytes = ObjectHeaderWriter::with_records(prefix, &records)?.serialize()?;
-    /// let header = ObjectHeader::parse(&bytes, AccessMode::ReadOnly, 0, 8, 8)?;
+    /// let header = ObjectHeader::parse(&bytes, AccessMode::ReadOnly, 0, FormatWidths::EIGHT)?;
     /// assert_eq!(header.messages.len(), 2);
     /// assert_eq!(header.messages[0].msg_type, MessageType::GROUP_INFO);
     /// assert_eq!(header.messages[0].data, [0, 0]);
@@ -163,10 +163,10 @@ impl ObjectHeaderWriter {
     /// use hdf5_pure_core::StoredAddress;
     /// use hdf5_pure_format::__private::write;
     /// use hdf5_pure_format::__private::{
-    ///     AccessMode, GroupInfo, LinkInfoMessage, ObjectHeader, ObjectHeaderPrefix,
+    ///     AccessMode, FormatWidths, GroupInfo, LinkInfoMessage, ObjectHeader, ObjectHeaderPrefix,
     ///     ObjectHeaderWriter,
     /// };
-    /// use hdf5_pure_format::{CharacterSet, MessageType, OffsetWidth};
+    /// use hdf5_pure_format::{CharacterSet, LengthWidth, MessageType, OffsetWidth};
     ///
     /// let info = LinkInfoMessage::compact(OffsetWidth::Two, None, false);
     /// let link = write::Link::hard(
@@ -183,7 +183,11 @@ impl ObjectHeaderWriter {
     ///     core::iter::once(Ok(link)),
     /// )?;
     /// let bytes = writer.serialize()?;
-    /// let header = ObjectHeader::parse(&bytes, AccessMode::ReadOnly, 0, 2, 2)?;
+    /// let widths = FormatWidths {
+    ///     offsets: OffsetWidth::Two,
+    ///     lengths: LengthWidth::Two,
+    /// };
+    /// let header = ObjectHeader::parse(&bytes, AccessMode::ReadOnly, 0, widths)?;
     /// assert_eq!(header.messages[2].msg_type, MessageType::LINK);
     /// assert_eq!(header.messages[2].data, b"\x01\x00\x05alias\x34\x12");
     /// # Ok::<(), hdf5_pure_format::FormatError>(())

@@ -355,9 +355,7 @@ impl Backend {
         let access = AccessMode::ReadOnly;
         let base = BaseAddress::ZERO;
         match self {
-            Self::Buffered => {
-                ObjectHeader::parse_filtered_with_widths(image, access, 0, widths, base, filter)
-            }
+            Self::Buffered => ObjectHeader::parse_filtered(image, access, 0, widths, base, filter),
             Self::ObservedSource => ObjectHeader::parse_from_source_with_chunk_observer(
                 image,
                 access,
@@ -367,9 +365,9 @@ impl Backend {
                 filter,
                 &mut |_| {},
             ),
-            Self::Source => ObjectHeader::parse_from_source_filtered_with_widths(
-                image, access, 0, widths, base, filter,
-            ),
+            Self::Source => {
+                ObjectHeader::parse_from_source_filtered(image, access, 0, widths, base, filter)
+            }
         }
     }
 }

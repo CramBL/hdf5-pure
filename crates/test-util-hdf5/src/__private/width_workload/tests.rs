@@ -11,6 +11,7 @@ use hdf5_pure::MessageType;
 use hdf5_pure::OffsetWidth;
 use hdf5_pure_format::__private::AccessMode;
 use hdf5_pure_format::__private::AttributeInfoMessage;
+use hdf5_pure_format::__private::FormatWidths;
 use hdf5_pure_format::__private::LinkInfoMessage;
 use hdf5_pure_format::__private::ObjectHeader;
 use rstest::rstest;
@@ -291,8 +292,10 @@ fn assert_dense_storage(path: &Path) {
         &bytes,
         AccessMode::ReadOnly,
         usize::try_from(address.get()).unwrap(),
-        file.superblock().offset_size.get(),
-        file.superblock().length_size.get(),
+        FormatWidths {
+            offsets: file.superblock().offset_size,
+            lengths: file.superblock().length_size,
+        },
     )
     .unwrap();
     let (_, links_body) = header

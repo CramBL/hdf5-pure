@@ -114,7 +114,7 @@ impl SharedResolver for StoredResolver<'_> {
             }
             SharedLocation::ObjectHeader(addr) => addr,
         };
-        let header = ObjectHeader::parse_with_widths(
+        let header = ObjectHeader::parse(
             source.metadata_frame().bytes(),
             access_mode,
             addr.get().to_usize()?,
@@ -212,7 +212,7 @@ impl<S: OriginalSource + ?Sized> SharedResolver for SourceResolver<'_, S> {
             SharedLocation::ObjectHeader(address) => address,
         };
         let addresses = source.addresses();
-        let header = ObjectHeader::parse_from_source_with_widths(
+        let header = ObjectHeader::parse_from_source(
             &SourceMetadata(source),
             access_mode,
             addresses.resolve(address)?.get(),

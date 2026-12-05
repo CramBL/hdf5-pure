@@ -521,30 +521,24 @@ fn assert_resource_index_unallocated(path: &Path) {
     let mut candidates = test_util::bytes::signature_offsets(&bytes, v2::SIGNATURE)
         .into_iter()
         .filter_map(|header_at| {
-            ObjectHeader::parse(
-                &bytes,
-                AccessMode::ReadOnly,
-                header_at,
-                widths.offsets.get(),
-                widths.lengths.get(),
-            )
-            .unwrap()
-            .messages
-            .into_iter()
-            .find(|message| {
-                message.msg_type == ParsedMessageType::DATA_LAYOUT
-                    && matches!(
-                        DataLayout::decode_prefix(&message.data, widths)
-                            .unwrap()
-                            .into_value()
-                            .into_layout(),
-                        DataLayout::Chunked {
-                            index: ChunkIndexLayout::ExtensibleArray { .. },
-                            ..
-                        }
-                    )
-            })
-            .map(|message| (header_at, message.data))
+            ObjectHeader::parse(&bytes, AccessMode::ReadOnly, header_at, widths)
+                .unwrap()
+                .messages
+                .into_iter()
+                .find(|message| {
+                    message.msg_type == ParsedMessageType::DATA_LAYOUT
+                        && matches!(
+                            DataLayout::decode_prefix(&message.data, widths)
+                                .unwrap()
+                                .into_value()
+                                .into_layout(),
+                            DataLayout::Chunked {
+                                index: ChunkIndexLayout::ExtensibleArray { .. },
+                                ..
+                            }
+                        )
+                })
+                .map(|message| (header_at, message.data))
         })
         .collect::<Vec<_>>();
     assert_eq!(candidates.len(), 1);
@@ -2725,8 +2719,10 @@ fn writing_a_large_referenced_datatype_has_bounded_allocations() {
         &image,
         AccessMode::ReadOnly,
         usize::try_from(address.get()).unwrap(),
-        superblock.offset_size.get(),
-        superblock.length_size.get(),
+        FormatWidths {
+            offsets: superblock.offset_size,
+            lengths: superblock.length_size,
+        },
     )
     .unwrap();
     let [datatype, reference_count] = header.messages.as_slice() else {
@@ -2971,7 +2967,7 @@ fn prepared_dataspace_uses_only_the_destination_allocation() {
 #[test]
 fn direct_link_conversion_omits_a_temporary_body_allocation() {
     let bytes = SymbolicLink::external("x", "source.h5", &"/target".repeat(256)).build();
-    let link = LinkMessage::parse_with_offset_width(&bytes, OffsetWidth::Eight).unwrap();
+    let link = LinkMessage::parse(&bytes, OffsetWidth::Eight).unwrap();
     let (via_wire, wire) = allocation::measure("own_link_via_wire", || {
         let encoded = link.serialize(OffsetWidth::Eight).unwrap();
         OwnedLink::parse(&encoded, OffsetWidth::Eight).unwrap()

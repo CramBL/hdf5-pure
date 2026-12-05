@@ -223,8 +223,7 @@ fn chunk_dimension_encoding_length(file: &libhdf5::File, path: &Path, name: &str
         &image,
         AccessMode::ReadOnly,
         usize::try_from(header).unwrap(),
-        8,
-        8,
+        FormatWidths::EIGHT,
     )
     .unwrap();
     let message = parsed

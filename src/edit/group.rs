@@ -79,7 +79,7 @@ impl WriteEngine {
     /// readers.
     pub(super) fn reconstruct_v1_group(&self, addr: ObjectId) -> Result<GroupInfo, Error> {
         let base = self.context.addresses();
-        let oh = ObjectHeader::parse_from_source_with_widths(
+        let oh = ObjectHeader::parse_from_source(
             &SourceMetadata(&self.image()),
             AccessMode::ReadWrite,
             addr.header_address().get(),

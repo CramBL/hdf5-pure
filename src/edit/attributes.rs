@@ -1512,7 +1512,7 @@ pub(super) fn read_object_attrs(
     inspect: impl FnMut(&Datatype) -> Result<(), FormatError>,
 ) -> Result<Vec<crate::attribute::StoredAttribute>, Error> {
     let base = src.addresses();
-    let header = ObjectHeader::parse_from_source_with_widths(
+    let header = ObjectHeader::parse_from_source(
         &SourceMetadata(src),
         access_mode,
         addr,

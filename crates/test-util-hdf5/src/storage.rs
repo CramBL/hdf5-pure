@@ -211,7 +211,7 @@ pub fn header_extents(
 /// `link_name` does not identify a compact hard link.
 pub fn root_object_address(file: &File, bytes: &[u8], link_name: &str) -> PhysicalAddress {
     let sb = file.superblock();
-    let root = ObjectHeader::parse_with_base_and_widths(
+    let root = ObjectHeader::parse_with_base(
         bytes,
         AccessMode::ReadOnly,
         usize::try_from(file.resolve_address(sb.root_group_address).unwrap().get()).unwrap(),
@@ -225,7 +225,7 @@ pub fn root_object_address(file: &File, bytes: &[u8], link_name: &str) -> Physic
     root.messages
         .iter()
         .filter(|message| message.msg_type == MessageType::LINK)
-        .map(|message| LinkMessage::parse_with_offset_width(&message.data, sb.offset_size).unwrap())
+        .map(|message| LinkMessage::parse(&message.data, sb.offset_size).unwrap())
         .find_map(|link| match link.link_target {
             LinkTarget::Hard {
                 object_header_address,
@@ -260,7 +260,7 @@ pub fn empty_extensible_array_extents(
     let addresses: Vec<_> = bytes::signature_offsets(bytes, object_header::v2::SIGNATURE)
         .into_iter()
         .flat_map(|at| {
-            ObjectHeader::parse_with_base_and_widths(bytes, AccessMode::ReadOnly, at, widths, base)
+            ObjectHeader::parse_with_base(bytes, AccessMode::ReadOnly, at, widths, base)
                 .unwrap()
                 .messages
         })

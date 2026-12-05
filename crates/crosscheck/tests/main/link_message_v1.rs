@@ -4,8 +4,8 @@ use std::path::Path;
 
 use hdf5_pure::{File, MessageType};
 use hdf5_pure_format::__private::{
-    AccessMode, LinkMessage, LinkMessageV1, LinkProjectionError, LinkTargetV1, ObjectHeader,
-    OwnedLink, UserLinkKind,
+    AccessMode, FormatWidths, LinkMessage, LinkMessageV1, LinkProjectionError, LinkTargetV1,
+    ObjectHeader, OwnedLink, UserLinkKind,
 };
 use rstest::rstest;
 use test_util_hdf5::{file, user_defined_link};
@@ -32,8 +32,10 @@ fn wire_codec_preserves_libhdf5_user_defined_link_messages(
         &bytes,
         AccessMode::ReadOnly,
         usize::try_from(superblock.root_group_address.get()).unwrap(),
-        width.get(),
-        superblock.length_size.get(),
+        FormatWidths {
+            offsets: width,
+            lengths: superblock.length_size,
+        },
     )
     .unwrap();
     drop(pure);

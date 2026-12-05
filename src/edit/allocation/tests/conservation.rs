@@ -845,8 +845,7 @@ impl Observation {
             bytes,
             AccessMode::ReadOnly,
             usize::try_from(root).unwrap(),
-            widths.offsets.get(),
-            widths.lengths.get(),
+            widths,
         )
         .unwrap();
         let mut headers = vec![root];
@@ -856,9 +855,7 @@ impl Observation {
                 .iter()
                 .filter(|message| message.msg_type == MessageType::LINK)
                 .filter_map(|message| {
-                    let link =
-                        format::LinkMessage::parse_with_offset_width(&message.data, widths.offsets)
-                            .unwrap();
+                    let link = format::LinkMessage::parse(&message.data, widths.offsets).unwrap();
                     match link.link_target {
                         format::LinkTarget::Hard {
                             object_header_address,
@@ -902,8 +899,7 @@ impl Observation {
                 bytes,
                 AccessMode::ReadOnly,
                 usize::try_from(header).unwrap(),
-                widths.offsets.get(),
-                widths.lengths.get(),
+                widths,
             )
             .unwrap();
             for message in object

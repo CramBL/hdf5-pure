@@ -179,7 +179,7 @@ pub(crate) fn assert_data(file: &File, fixture: Fixture, order: DatatypeByteOrde
 }
 
 fn header(file: &File, bytes: &[u8], address: u64) -> ObjectHeader {
-    ObjectHeader::parse_with_base_and_widths(
+    ObjectHeader::parse_with_base(
         bytes,
         AccessMode::ReadOnly,
         usize::try_from(address).unwrap(),

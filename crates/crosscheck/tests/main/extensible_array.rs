@@ -439,7 +439,7 @@ fn invalid_headers_are_rejected_before_append_writes(
     checksum::restamp(
         &mut image,
         header,
-        ExtensibleArrayHeader::serialized_size(8, 8),
+        ExtensibleArrayHeader::serialized_size(FormatWidths::EIGHT),
     );
     std::fs::write(&path, &image).unwrap();
     {
@@ -738,7 +738,7 @@ fn corrupt_or_truncated_headers_are_rejected_before_append_writes(#[case] trunca
     }
     let mut image = std::fs::read(&path).unwrap();
     let header = bytes::sole_signature(&image, EA_HEADER_SIGNATURE);
-    let len = ExtensibleArrayHeader::serialized_size(8, 8);
+    let len = ExtensibleArrayHeader::serialized_size(FormatWidths::EIGHT);
     let logical_size = u64::try_from(image.len()).unwrap();
     let computed = checksum::lookup3(&image[header..header + len - CHECKSUM_BYTES]);
     if truncated {
@@ -804,7 +804,8 @@ fn patch_layout(image: &mut [u8], patch: impl FnOnce(&mut [u8], usize)) {
         .filter(|&at| at < tail)
         .max()
         .unwrap();
-    let parsed = ObjectHeader::parse(image, AccessMode::ReadOnly, header, 8, 8).unwrap();
+    let parsed =
+        ObjectHeader::parse(image, AccessMode::ReadOnly, header, FormatWidths::EIGHT).unwrap();
     let mut layout = parsed
         .messages
         .into_iter()

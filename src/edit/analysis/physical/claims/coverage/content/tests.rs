@@ -79,7 +79,8 @@ fn supported_headers_at_unaligned_and_buffer_boundaries_remain_nonzero(
 ) {
     let mut bytes = vec![0; at + header.len() + 3];
     bytes[at..at + header.len()].copy_from_slice(&header);
-    let parsed = ObjectHeader::parse(&bytes, AccessMode::ReadOnly, at, 8, 8).unwrap();
+    let parsed =
+        ObjectHeader::parse(&bytes, AccessMode::ReadOnly, at, crate::file_writer::WIDTHS).unwrap();
     assert_eq!(parsed.version, version);
     let source = BytesSource::new(&bytes);
     let contents =

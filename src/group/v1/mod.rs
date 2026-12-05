@@ -1431,7 +1431,7 @@ mod tests {
         file_data: &[u8],
         sb: &crate::superblock::Superblock,
     ) -> SymbolTableMessage {
-        let root_header = ObjectHeader::parse_with_widths(
+        let root_header = ObjectHeader::parse(
             file_data,
             AccessMode::ReadOnly,
             AddressContext::from_effective_base(sb.base_address)
@@ -1479,7 +1479,7 @@ mod tests {
             .find(|e| e.name == "data")
             .expect("should have 'data'");
 
-        let hdr = ObjectHeader::parse_with_widths(
+        let hdr = ObjectHeader::parse(
             file_data,
             AccessMode::ReadOnly,
             data_entry.object_header_address.get() as usize,

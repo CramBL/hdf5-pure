@@ -189,7 +189,7 @@ fn dataset_header(bytes: &[u8], widths: FormatWidths) -> &[u8] {
     let at = test_util::bytes::signature_offsets(bytes, v2::SIGNATURE)
         .into_iter()
         .find(|&at| {
-            ObjectHeader::parse_with_widths(bytes, AccessMode::ReadOnly, at, widths)
+            ObjectHeader::parse(bytes, AccessMode::ReadOnly, at, widths)
                 .unwrap()
                 .messages
                 .iter()

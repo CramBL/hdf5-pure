@@ -378,7 +378,7 @@ fn fixture(path: &Path, paged: bool, deferred: bool, encoding: Encoding) {
         let (at, mut layout) = test_util::bytes::signature_offsets(&bytes, v2::SIGNATURE)
             .into_iter()
             .find_map(|at| {
-                ObjectHeader::parse(&bytes, AccessMode::ReadOnly, at, 8, 8)
+                ObjectHeader::parse(&bytes, AccessMode::ReadOnly, at, crate::file_writer::WIDTHS)
                     .unwrap()
                     .messages
                     .into_iter()
@@ -428,7 +428,7 @@ fn assert_index_address(bytes: &[u8], deferred: bool) {
     let layout = test_util::bytes::signature_offsets(bytes, v2::SIGNATURE)
         .into_iter()
         .find_map(|at| {
-            ObjectHeader::parse(bytes, AccessMode::ReadOnly, at, 8, 8)
+            ObjectHeader::parse(bytes, AccessMode::ReadOnly, at, crate::file_writer::WIDTHS)
                 .unwrap()
                 .messages
                 .into_iter()

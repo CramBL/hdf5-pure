@@ -117,8 +117,7 @@ fn borrowed_body_decode_retains_allocated_tail_for_object_header_records(
         &header_bytes,
         AccessMode::ReadOnly,
         0,
-        offsets.get(),
-        lengths.get(),
+        FormatWidths { offsets, lengths },
     )
     .unwrap();
     let (_, body) = header

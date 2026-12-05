@@ -45,7 +45,7 @@ fn chunk_observation_preserves_reads_records_and_complete_geometry(
     let base = BaseAddress::new(bias + BASE);
     let widths = FormatWidths::from_sizes(width, width).unwrap();
     let keep = |kind, _: BorrowedBody<'_>| kind == MessageType::DATATYPE;
-    let ordinary = ObjectHeader::parse_from_source_filtered_with_widths(
+    let ordinary = ObjectHeader::parse_from_source_filtered(
         &source,
         AccessMode::ReadWrite,
         address.get(),

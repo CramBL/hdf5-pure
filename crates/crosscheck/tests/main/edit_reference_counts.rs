@@ -3,7 +3,9 @@
 use std::path::Path;
 
 use hdf5_pure::{File, FileAccessProperties, FileLocking, MemoryStrategy};
-use hdf5_pure_format::__private::{AccessMode, ObjectHeader, ParsedObjectHeaderPrefix};
+use hdf5_pure_format::__private::{
+    AccessMode, FormatWidths, ObjectHeader, ParsedObjectHeaderPrefix,
+};
 use libhdf5::LocationToken;
 use libhdf5::file::LibraryVersion;
 use rstest::rstest;
@@ -42,10 +44,10 @@ fn public_copy_and_delete_commits_preserve_native_count_owners(
     );
     let original = std::fs::read(&path).unwrap();
     let reader = File::open(&path).unwrap();
-    let widths = (
-        reader.superblock().offset_size.get(),
-        reader.superblock().length_size.get(),
-    );
+    let widths = FormatWidths {
+        offsets: reader.superblock().offset_size,
+        lengths: reader.superblock().length_size,
+    };
     let mut types = reader.root().named_datatypes().unwrap();
     types.sort();
     assert_eq!(types, edit.original_names());
@@ -53,9 +55,7 @@ fn public_copy_and_delete_commits_preserve_native_count_owners(
     let headers = bytes::signature_offsets(&original, v2::SIGNATURE)
         .into_iter()
         .filter(|&at| {
-            let header =
-                ObjectHeader::parse(&original, AccessMode::ReadOnly, at, widths.0, widths.1)
-                    .unwrap();
+            let header = ObjectHeader::parse(&original, AccessMode::ReadOnly, at, widths).unwrap();
             header
                 .messages
                 .iter()

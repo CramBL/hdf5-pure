@@ -121,7 +121,13 @@ mod tests {
                 .message(Message::new(RecordType::FILTER_PIPELINE, &record_source))
                 .build(),
         };
-        let header = ObjectHeader::parse(&header_bytes, AccessMode::ReadOnly, 0, 8, 8).unwrap();
+        let header = ObjectHeader::parse(
+            &header_bytes,
+            AccessMode::ReadOnly,
+            0,
+            crate::file_writer::WIDTHS,
+        )
+        .unwrap();
         let (_, record_body) = header
             .message_bodies()
             .find(|(message, _)| message.msg_type == MessageType::FILTER_PIPELINE)

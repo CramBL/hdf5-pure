@@ -24,7 +24,8 @@ fn converted_group_records_preserve_supported_prefix_counts(#[case] count: u32) 
         .reference_count(count)
         .message(Message::nil(8))
         .build();
-    let header = ObjectHeader::parse(&bytes, AccessMode::ReadOnly, 0, 8, 8).unwrap();
+    let header =
+        ObjectHeader::parse(&bytes, AccessMode::ReadOnly, 0, crate::file_writer::WIDTHS).unwrap();
     assert_eq!(header.reference_count, Some(count));
     let mut region = group::fresh_group_region(file_writer::WIDTHS).unwrap();
     let original = region.clone();
@@ -75,7 +76,8 @@ fn missing_or_conflicting_prefix_counts_leave_the_region_unchanged(#[case] ambig
         .reference_count(7)
         .message(message)
         .build();
-    let mut header = ObjectHeader::parse(&bytes, AccessMode::ReadOnly, 0, 8, 8).unwrap();
+    let mut header =
+        ObjectHeader::parse(&bytes, AccessMode::ReadOnly, 0, crate::file_writer::WIDTHS).unwrap();
     if !ambiguous {
         header.reference_count = None;
         header.messages.clear();

@@ -84,10 +84,7 @@ fn hard_link_decoders_report_a_truncated_address_at_each_width(
         LinkMessageView::parse_prefix(&bytes, width).unwrap_err(),
         error
     );
-    assert_eq!(
-        LinkMessage::parse_with_offset_width(&bytes, width).unwrap_err(),
-        error
-    );
+    assert_eq!(LinkMessage::parse(&bytes, width).unwrap_err(), error);
     assert_eq!(
         LinkMessageV1::parse(&bytes, width).unwrap_err(),
         LinkWireError::Format(error)
@@ -117,7 +114,7 @@ fn a_borrowed_soft_link_preserves_bytes_until_text_projection() {
         LinkProjectionError::Format(FormatError::InvalidSoftLinkEncoding { source: utf8_error })
     );
     assert_eq!(
-        LinkMessage::parse_with_offset_width(&bytes, OffsetWidth::Two).unwrap_err(),
+        LinkMessage::parse(&bytes, OffsetWidth::Two).unwrap_err(),
         FormatError::InvalidSoftLinkEncoding { source: utf8_error }
     );
 }
@@ -173,7 +170,7 @@ fn a_borrowed_user_link_retains_opaque_bytes_and_rejects_text_conversion() {
         LinkProjectionError::UnsupportedKind(kind)
     );
     assert_eq!(
-        LinkMessage::parse_with_offset_width(&bytes, OffsetWidth::Two).unwrap_err(),
+        LinkMessage::parse(&bytes, OffsetWidth::Two).unwrap_err(),
         FormatError::InvalidLinkType(65)
     );
 }
@@ -220,7 +217,7 @@ fn full_link_decoders_reject_the_same_malformed_fields(
         format_error
     );
     assert_eq!(
-        LinkMessage::parse_with_offset_width(bytes, OffsetWidth::Two).unwrap_err(),
+        LinkMessage::parse(bytes, OffsetWidth::Two).unwrap_err(),
         format_error
     );
     assert_eq!(
@@ -241,7 +238,7 @@ fn link_decoder_acquisition_and_interpretation_follow_the_selected_fields(
     #[case] error: FormatError,
 ) {
     assert_eq!(
-        LinkMessage::parse_with_offset_width(bytes, OffsetWidth::Two).unwrap_err(),
+        LinkMessage::parse(bytes, OffsetWidth::Two).unwrap_err(),
         error
     );
     assert_eq!(
@@ -266,7 +263,7 @@ fn link_prefix_inspection_and_other_names_leave_the_target_unread() {
         FormatError::InvalidExternalLinkValue
     );
     assert_eq!(
-        LinkMessage::hard_link_address_if_named(bytes, 2, "x").unwrap(),
+        LinkMessage::hard_link_address_if_named(bytes, OffsetWidth::Two, "x").unwrap(),
         None
     );
     assert_eq!(

@@ -299,7 +299,7 @@ fn walk(
         }
         // A group whose header or links cannot be read hides its subtree from
         // the walk; that leaves references below it unpatched, never mispatched.
-        let header = match ObjectHeader::parse_from_source_with_widths(
+        let header = match ObjectHeader::parse_from_source(
             &SourceMetadata(src),
             AccessMode::ReadWrite,
             id.header_address().get(),
@@ -1259,8 +1259,7 @@ mod tests {
         .unwrap();
         assert!(fallback.descend);
         assert!(!fallback.header_located);
-        let parsed =
-            ObjectHeader::parse_with_widths(&header, AccessMode::ReadWrite, 0, widths).unwrap();
+        let parsed = ObjectHeader::parse(&header, AccessMode::ReadWrite, 0, widths).unwrap();
         assert_eq!(parsed.version, ObjectHeaderVersion::One);
         let scanned = scan_parsed_header(&opened, &parsed, widths, &BTreeMap::new(), &mut plan);
         if reference {

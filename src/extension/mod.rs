@@ -227,7 +227,7 @@ pub(crate) struct SharedTableSummary {
 impl SharedTableSummary {
     /// Reads the shared-table outcome with the opened backend's parser.
     ///
-    /// Uses [`ObjectHeader::parse_filtered_with_widths`] for resident bytes and
+    /// Uses [`ObjectHeader::parse_filtered`] for resident bytes and
     /// [`read`](Self::read) otherwise, preserving their respective continuation-depth limits.
     ///
     /// # Errors
@@ -249,7 +249,7 @@ impl SharedTableSummary {
             summary.observe(widths, kind, body);
             false
         };
-        ObjectHeader::parse_filtered_with_widths(
+        ObjectHeader::parse_filtered(
             bytes,
             mode,
             address.get().to_usize()?,
@@ -319,7 +319,7 @@ enum FileSpaceRead {
 /// # Errors
 ///
 /// Returns errors from [`ObjectHeader::parse_from_source_with_chunk_observer`] or
-/// [`ObjectHeader::parse_from_source_filtered_with_widths`].
+/// [`ObjectHeader::parse_from_source_filtered`].
 fn read_header(
     source: &(impl Source + ?Sized),
     mode: AccessMode,
@@ -339,7 +339,7 @@ fn read_header(
             MessageFilter::Only(capture),
             observer,
         ),
-        None => ObjectHeader::parse_from_source_filtered_with_widths(
+        None => ObjectHeader::parse_from_source_filtered(
             &SourceMetadata(source),
             mode,
             address.get(),

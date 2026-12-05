@@ -11,7 +11,7 @@ use hdf5_pure::{
     EnumerationType, Error, File, FileBuilder, FixedPointType, FloatingPointType, FormatError,
     MessageType, RepackOptions,
 };
-use hdf5_pure_format::__private::{AccessMode, ObjectHeader};
+use hdf5_pure_format::__private::{AccessMode, FormatWidths, ObjectHeader};
 use rstest::rstest;
 use test_util::datatype;
 use test_util::datatype::containers::{self, EnumValue};
@@ -469,8 +469,10 @@ fn file_builder_writes_checked_enumeration_bytes(#[case] committed: bool) {
         &bytes,
         AccessMode::ReadOnly,
         usize::try_from(address.get()).unwrap(),
-        superblock.offset_size.get(),
-        superblock.length_size.get(),
+        FormatWidths {
+            offsets: superblock.offset_size,
+            lengths: superblock.length_size,
+        },
     )
     .unwrap();
     let datatype_bodies = header

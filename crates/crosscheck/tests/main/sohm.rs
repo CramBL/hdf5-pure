@@ -771,8 +771,7 @@ fn object_header(image: &[u8], address: u64) -> ObjectHeader {
         image,
         AccessMode::ReadOnly,
         usize::try_from(address).unwrap(),
-        8,
-        8,
+        FormatWidths::EIGHT,
     )
     .unwrap()
 }

@@ -4,7 +4,7 @@ use std::collections::TryReserveError;
 use hdf5_pure_format::__private::write::{self, HeaderMessage};
 use hdf5_pure_format::__private::{
     AccessMode, BodyOrigin, BorrowedBody, DecodeFrame, DecodePrefix, FilterDescription,
-    FilterPipeline, FilterPipelineError, FilterPipelineOutputTooSmall, MessageFlags,
+    FilterPipeline, FilterPipelineError, FilterPipelineOutputTooSmall, FormatWidths, MessageFlags,
     MessageRecordLayout, ObjectHeader, ObjectHeaderVersion,
 };
 use hdf5_pure_format::{FormatError, MessageType};
@@ -566,7 +566,8 @@ fn borrowed_body_decode_retains_tail_for_object_header_record(
             ))
             .build(),
     };
-    let header = ObjectHeader::parse(&header_bytes, AccessMode::ReadOnly, 0, 8, 8).unwrap();
+    let header =
+        ObjectHeader::parse(&header_bytes, AccessMode::ReadOnly, 0, FormatWidths::EIGHT).unwrap();
     let (_, body) = header
         .message_bodies()
         .find(|(message, _)| message.msg_type == MessageType::FILTER_PIPELINE)

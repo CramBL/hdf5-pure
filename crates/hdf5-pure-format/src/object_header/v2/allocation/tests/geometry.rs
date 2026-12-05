@@ -67,10 +67,15 @@ fn narrow_continuation_lengths_bound_each_child_allocation() {
     let mut data = vec![0; 128];
     data.extend(image);
     assert_eq!(
-        ObjectHeader::parse(&data, AccessMode::ReadOnly, 128, 8, 2)
-            .unwrap()
-            .messages
-            .len(),
+        ObjectHeader::parse(
+            &data,
+            AccessMode::ReadOnly,
+            128,
+            FormatWidths::from_sizes(8, 2).unwrap(),
+        )
+        .unwrap()
+        .messages
+        .len(),
         0
     );
 }

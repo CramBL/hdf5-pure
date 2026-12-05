@@ -1130,7 +1130,7 @@ mod tests {
         let crate::superblock::LocatedSuperblock {
             superblock, widths, ..
         } = crate::superblock::read(bytes).unwrap();
-        let root = ObjectHeader::parse_with_widths(
+        let root = ObjectHeader::parse(
             bytes,
             AccessMode::ReadOnly,
             AddressContext::from_effective_base(superblock.base_address)

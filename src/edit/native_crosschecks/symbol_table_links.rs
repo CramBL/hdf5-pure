@@ -112,7 +112,7 @@ fn oversized_new_links_leave_legacy_groups_available_for_retry(
     let before = std::fs::read(&path).unwrap();
     let reader = File::open(&path).unwrap();
     let address = reader.group(group_path).unwrap().header_address().unwrap();
-    let header = ObjectHeader::parse_with_widths(
+    let header = ObjectHeader::parse(
         &before,
         AccessMode::ReadOnly,
         usize::try_from(address).unwrap(),

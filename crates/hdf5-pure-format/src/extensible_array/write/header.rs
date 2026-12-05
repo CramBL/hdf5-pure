@@ -155,7 +155,7 @@ struct HeaderFields {
 
 impl HeaderFields {
     fn encoded_size(&self) -> usize {
-        ExtensibleArrayHeader::serialized_size_with_widths(FormatWidths {
+        ExtensibleArrayHeader::serialized_size(FormatWidths {
             offsets: self.elements.offsets(),
             lengths: self.lengths,
         })

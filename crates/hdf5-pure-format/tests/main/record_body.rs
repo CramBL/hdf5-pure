@@ -1,6 +1,6 @@
 use hdf5_pure_format::__private::{
-    AccessMode, BodyOrigin, BorrowedBody, Dataspace, DataspaceRecord, DataspaceType, ObjectHeader,
-    ObjectHeaderRootChunk, ObjectHeaderVersion, OwnedBody,
+    AccessMode, BodyOrigin, BorrowedBody, Dataspace, DataspaceRecord, DataspaceType, FormatWidths,
+    ObjectHeader, ObjectHeaderRootChunk, ObjectHeaderVersion, OwnedBody,
 };
 use hdf5_pure_format::{FormatError, LengthWidth, MaxExtent, MessageType};
 use rstest::rstest;
@@ -27,8 +27,7 @@ fn a_record_body_retains_its_allocated_tail_after_the_typed_message(
         &header(version, Message::new(RecordType::DATASPACE, &allocated)),
         AccessMode::ReadOnly,
         0,
-        8,
-        8,
+        FormatWidths::EIGHT,
     )
     .unwrap();
     let (_, body) = header
@@ -134,8 +133,7 @@ fn an_owned_body_keeps_the_origin_and_its_tail_range_indexes_its_bytes(
         &header(version, Message::new(RecordType::DATASPACE, &allocated)),
         AccessMode::ReadOnly,
         0,
-        8,
-        8,
+        FormatWidths::EIGHT,
     )
     .unwrap();
     let (_, borrowed) = header.message_bodies().next().unwrap();

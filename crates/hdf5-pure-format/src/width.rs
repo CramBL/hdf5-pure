@@ -47,6 +47,12 @@ impl FormatWidths {
             lengths: LengthWidth::try_from(length_size)?,
         })
     }
+
+    /// Eight-byte addresses and eight-byte lengths.
+    pub const EIGHT: Self = Self {
+        offsets: OffsetWidth::Eight,
+        lengths: LengthWidth::Eight,
+    };
 }
 
 /// Returns the minimum number of bytes needed to encode `value`, with one byte for zero.

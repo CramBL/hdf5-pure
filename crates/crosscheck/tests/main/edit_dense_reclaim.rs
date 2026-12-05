@@ -700,8 +700,7 @@ fn dense_heaps(path: &Path) -> Vec<DenseHeap> {
             &bytes,
             AccessMode::ReadOnly,
             usize::try_from(addr).unwrap(),
-            8,
-            8,
+            FormatWidths::EIGHT,
         )
         .unwrap()
     };
@@ -711,7 +710,7 @@ fn dense_heaps(path: &Path) -> Vec<DenseHeap> {
         .messages
         .iter()
         .filter(|message| message.msg_type == MessageType::LINK)
-        .map(|message| LinkMessage::parse(&message.data, 8).unwrap())
+        .map(|message| LinkMessage::parse(&message.data, OffsetWidth::Eight).unwrap())
         .filter_map(|link| match link.link_target {
             LinkTarget::Hard {
                 object_header_address,

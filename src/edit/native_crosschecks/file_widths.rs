@@ -89,7 +89,7 @@ fn native_header_reconstruction_preserves_independent_widths(
         let mut retained = Vec::new();
         while let Some(record) = region.layout().next_message(&region, position).unwrap() {
             if record.msg_type() == MessageType::LINK {
-                let link = LinkMessage::parse_with_offset_width(record.body(), offsets).unwrap();
+                let link = LinkMessage::parse(record.body(), offsets).unwrap();
                 if link.name == "data" {
                     let LinkTarget::Hard {
                         object_header_address,

@@ -270,11 +270,7 @@ impl ResidualSource<'_> {
             }
             match message.msg_type {
                 MessageType::LINK => {
-                    let link = LinkMessage::parse_with_offset_width(
-                        &message.data,
-                        engine.widths().offsets,
-                    )
-                    .ok()?;
+                    let link = LinkMessage::parse(&message.data, engine.widths().offsets).ok()?;
                     let LinkTarget::Hard {
                         object_header_address,
                     } = link.link_target

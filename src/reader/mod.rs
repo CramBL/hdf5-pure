@@ -2085,14 +2085,14 @@ impl FileInner {
     fn parse_header(&self, address: u64) -> Result<ObjectHeader, FormatError> {
         let access = self.access_mode();
         match &self.backend {
-            Backend::InMemory(v) => ObjectHeader::parse_with_base_and_widths(
+            Backend::InMemory(v) => ObjectHeader::parse_with_base(
                 v,
                 access,
                 address.to_usize()?,
                 self.widths,
                 self.addresses().effective_base(),
             ),
-            Backend::Streaming(s) => ObjectHeader::parse_from_source_with_widths(
+            Backend::Streaming(s) => ObjectHeader::parse_from_source(
                 &SourceMetadata(s.as_ref()),
                 access,
                 address,
@@ -2102,7 +2102,7 @@ impl FileInner {
             Backend::Edit(m) => Self::with_engine(
                 m,
                 |d| {
-                    ObjectHeader::parse_with_base_and_widths(
+                    ObjectHeader::parse_with_base(
                         d,
                         access,
                         address.to_usize()?,
@@ -2111,7 +2111,7 @@ impl FileInner {
                     )
                 },
                 |s| {
-                    ObjectHeader::parse_from_source_with_widths(
+                    ObjectHeader::parse_from_source(
                         &SourceMetadata(s),
                         access,
                         address,
@@ -4347,23 +4347,21 @@ impl File {
             .flatten();
         let header = match (parsed, &self.inner.backend) {
             (Some(parsed), _) => parsed,
-            (None, Backend::Streaming(source)) => {
-                ObjectHeader::parse_from_source_filtered_with_widths(
-                    &SourceMetadata(source.as_ref()),
-                    self.inner.access_mode(),
-                    header.get(),
-                    self.inner.widths,
-                    self.inner.addresses().effective_base(),
-                    MessageFilter::Only(&mut |message_type, _| {
-                        matches!(
-                            message_type,
-                            MessageType::ATTRIBUTE
-                                | MessageType::ATTRIBUTE_INFO
-                                | MessageType::GROUP_INFO
-                        )
-                    }),
-                )?
-            }
+            (None, Backend::Streaming(source)) => ObjectHeader::parse_from_source_filtered(
+                &SourceMetadata(source.as_ref()),
+                self.inner.access_mode(),
+                header.get(),
+                self.inner.widths,
+                self.inner.addresses().effective_base(),
+                MessageFilter::Only(&mut |message_type, _| {
+                    matches!(
+                        message_type,
+                        MessageType::ATTRIBUTE
+                            | MessageType::ATTRIBUTE_INFO
+                            | MessageType::GROUP_INFO
+                    )
+                }),
+            )?,
             (None, _) => self.inner.parse_header(header.get())?,
         };
         Ok((

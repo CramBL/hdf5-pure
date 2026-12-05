@@ -4,7 +4,7 @@ use std::path::Path;
 
 use hdf5_pure::{AttrValue, File};
 use hdf5_pure_format::__private::{
-    AccessMode, BodyOrigin, MessageFlags, ObjectHeader, ObjectHeaderVersion,
+    AccessMode, BodyOrigin, FormatWidths, MessageFlags, ObjectHeader, ObjectHeaderVersion,
 };
 use hdf5_pure_format::MessageType;
 use libhdf5::file::LibraryVersion;
@@ -117,8 +117,7 @@ fn dataspace_record(path: &Path, address: u64) -> (MessageFlags, BodyOrigin, Vec
         &image,
         AccessMode::ReadOnly,
         usize::try_from(address).unwrap(),
-        8,
-        8,
+        FormatWidths::EIGHT,
     )
     .unwrap();
     let (message, body) = header

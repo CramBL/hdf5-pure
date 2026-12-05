@@ -707,8 +707,10 @@ fn assert_attribute_bytes(file: &File, image: &[u8], expected: &Datatype, raw: &
             image,
             AccessMode::ReadOnly,
             usize::try_from(address.get()).unwrap(),
-            superblock.offset_size.get(),
-            superblock.length_size.get(),
+            FormatWidths {
+                offsets: superblock.offset_size,
+                lengths: superblock.length_size,
+            },
         )
         .unwrap();
         let attributes: Vec<_> = header

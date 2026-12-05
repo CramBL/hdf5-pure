@@ -41,7 +41,7 @@ fn buffered_and_streaming_traversals_report_the_header_libhdf5_reports(
     let base = superblock.base_address;
     pure.close().unwrap();
 
-    let buffered = ObjectHeader::parse_with_base_and_widths(
+    let buffered = ObjectHeader::parse_with_base(
         &bytes,
         AccessMode::ReadOnly,
         usize::try_from(address.get()).unwrap(),
