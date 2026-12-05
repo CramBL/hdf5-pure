@@ -110,7 +110,7 @@ fn chunk_readers_decode_leaf_and_internal_nodes(
     let read = BTreeV1ChunkNodeBytes::read_from_source(&source, 0, offset_width, 2).unwrap();
     assert_eq!(read.body.as_ptr(), node[header_len..].as_ptr());
     let read = read.node();
-    assert_eq!(read.entries.as_ptr(), node[header_len..].as_ptr());
+    assert_eq!(read.body.as_ptr(), node[header_len..].as_ptr());
     assert_eq!(
         (read.node_level(), read.entries_used(), read.stored_len()),
         (level, 2, node.len())
@@ -361,4 +361,75 @@ fn chunk_reader_reports_address_and_size_overflow(
             .unwrap_err(),
         FormatError::OffsetOverflow { offset, length }
     );
+}
+
+#[rstest]
+#[case::leaf(0)]
+#[case::internal(1)]
+fn chunk_node_exposes_trailing_key_and_child_ranges(
+    #[case] level: u8,
+    #[values(Widths::new(2, 8), Widths::new(4, 2), Widths::new(8, 4))] widths: Widths,
+) {
+    let keys = [
+        btree_v1::chunk_key(160, 0, &[0, 0, 0]),
+        btree_v1::chunk_key(96, 2, &[10, 6, 0]),
+        btree_v1::chunk_key(0, 0, &[20, 12, 0]),
+    ];
+    let node_bytes = btree_v1::node(
+        btree_v1::NodeType::CHUNK,
+        level,
+        &keys,
+        &[0x1000, 0x2000],
+        widths,
+    );
+    let offset_width = OffsetWidth::try_from(u8::try_from(widths.offset).unwrap()).unwrap();
+    let parsed = BTreeV1ChunkNode::parse_at(&node_bytes, 0, offset_width, 3).unwrap();
+    let from_source =
+        BTreeV1ChunkNodeBytes::read_from_source(node_bytes.as_slice(), 0, offset_width, 3).unwrap();
+
+    for node in [parsed, from_source.node()] {
+        let trailing = node.trailing_key().unwrap();
+        assert_eq!(
+            (
+                trailing.chunk_size,
+                trailing.filter_mask,
+                trailing.offsets().collect::<Vec<_>>(),
+            ),
+            (0, 0, vec![20, 12, 0])
+        );
+        let ranges: Vec<_> = node
+            .child_ranges()
+            .map(|range| {
+                let (left, child, right) = range.unwrap();
+                (
+                    left.offsets().collect::<Vec<_>>(),
+                    child,
+                    right.offsets().collect::<Vec<_>>(),
+                )
+            })
+            .collect();
+        assert_eq!(
+            ranges,
+            vec![
+                (vec![0, 0, 0], StoredAddress::new(0x1000), vec![10, 6, 0]),
+                (vec![10, 6, 0], StoredAddress::new(0x2000), vec![20, 12, 0]),
+            ]
+        );
+    }
+}
+
+#[test]
+fn empty_chunk_node_has_trailing_key_and_no_child_ranges() {
+    let node_bytes = btree_v1::node(
+        btree_v1::NodeType::CHUNK,
+        1,
+        &[btree_v1::chunk_key(0, 0, &[4, 8, 0])],
+        &[],
+        Widths::EIGHT,
+    );
+    let node = BTreeV1ChunkNode::parse_at(&node_bytes, 0, OffsetWidth::Eight, 3).unwrap();
+    assert_eq!(node.child_ranges().len(), 0);
+    assert!(node.child_ranges().next().is_none());
+    let trailing = node.trailing_key().unwrap();
+    assert_eq!(trailing.offsets().collect::<Vec<_>>(), vec![4, 8, 0]);
 }
