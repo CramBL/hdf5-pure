@@ -1,13 +1,19 @@
+use alloc::boxed::Box;
+use alloc::vec;
+use alloc::vec::Vec;
 use core::ops::Range;
 
 use hdf5_pure_core::DatatypeMemberName;
+use hdf5_pure_format::__private as format;
 use rstest::rstest;
 
 use super::super::*;
-use crate::{
-    DatatypeByteOrder,
-    datatype::{CompoundMember, StringPadding},
-};
+use crate::DatatypeByteOrder;
+use crate::FixedPointType;
+use crate::VariableLengthType;
+use crate::datatype::{CharacterSet, CompoundMember, Datatype, StringPadding};
+use crate::error::FormatError;
+use crate::width::OffsetWidth;
 
 fn vlen_slots_in_element(datatype: &Datatype) -> Option<Vec<(Range<usize>, usize)>> {
     slots_in_element(embedded_vlen_slots(datatype))
@@ -159,7 +165,7 @@ fn stored_array_slots_use_the_file_reference_width(
     };
     let stride = 4 + usize::from(offsets.get()) + 4;
     assert_eq!(
-        slots_in_element(embedded_vlen_slots_with_offset_width(&datatype, offsets).unwrap()),
+        slots_in_element(format::embedded_vlen_slots(&datatype, offsets).unwrap()),
         Some(
             (0..3)
                 .map(|index| (index * stride..(index + 1) * stride, element_size))
@@ -181,7 +187,7 @@ fn unrepresentable_array_slots_return_the_field_error(
         dimensions: vec![u32::MAX],
     };
     assert_eq!(
-        embedded_vlen_slots_with_offset_width(&datatype, offsets).unwrap_err(),
+        format::embedded_vlen_slots(&datatype, offsets).unwrap_err(),
         FormatError::LengthTooLarge {
             length,
             length_size: 4

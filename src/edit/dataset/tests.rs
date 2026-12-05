@@ -5,6 +5,7 @@ use hdf5_pure_format::__private::AccessMode;
 use hdf5_pure_format::__private::ChunkIndexLayout;
 use hdf5_pure_format::__private::DataLayout;
 use hdf5_pure_format::__private::ObjectHeader;
+use hdf5_pure_format::__private::VariableLengthDescriptor;
 use hdf5_pure_space::__private::PageTransition;
 use hdf5_pure_space::__private::PageType;
 use rstest::rstest;
@@ -66,7 +67,6 @@ use crate::source::BytesSource;
 use crate::source::MetadataCacheConfig;
 use crate::type_builders;
 use crate::type_builders::DatasetBuilder;
-use crate::vl_data::VlElement;
 use crate::width::{FormatWidths, LengthWidth, OffsetWidth};
 use crate::writer::FileBuilder;
 
@@ -501,7 +501,7 @@ fn staging_preserves_payload_allocation_with_stored_variable_length_sizes(
     );
     let mut prepared =
         super::flatten_dataset(widths, builder, LinkNameBuf::new("values").unwrap()).unwrap();
-    let stride = VlElement::serialized_size(offsets);
+    let stride = VariableLengthDescriptor::serialized_size(offsets);
     assert_eq!(prepared.extent, u64::try_from(3 * stride).unwrap());
     assert_eq!(prepared.storage.raw().len(), 3 * stride);
     assert_eq!(prepared.storage.raw().as_ptr(), pointer);
