@@ -7,7 +7,8 @@ use hdf5_pure_core::__private::FileRange;
 use crate::convert::Narrow;
 use crate::edit::analysis::{AnalysisPhase, ReconstructionSource};
 use crate::error::{Error, FormatError};
-use crate::source::{PhysicalSource, Source};
+use crate::metadata_acquisition::ByteAcquisition;
+use crate::source::PhysicalSource;
 
 impl AnalysisPhase<'_> {
     /// Returns cached content observations for this phase's physical residual intervals.
@@ -67,7 +68,7 @@ impl ResidualContents {
     ///
     /// Returns errors from [`ResidualContent::read`].
     fn read(
-        source: &PhysicalSource<'_, impl Source + ?Sized>,
+        source: &PhysicalSource<impl ByteAcquisition>,
         ranges: &[FileRange],
     ) -> Result<Self, FormatError> {
         let mut scratch = [0_u8; READ_BUFFER_LEN];
@@ -98,7 +99,7 @@ impl ResidualContent {
     /// Returns [`FormatError::OffsetOverflow`] if a position exceeds [`u64::MAX`], or
     /// [`FormatError::ValueTooLargeForPlatform`] if a read length exceeds [`usize::MAX`].
     fn read(
-        source: &PhysicalSource<'_, impl Source + ?Sized>,
+        source: &PhysicalSource<impl ByteAcquisition>,
         range: FileRange,
         scratch: &mut [u8; READ_BUFFER_LEN],
     ) -> Result<Self, FormatError> {

@@ -1993,18 +1993,12 @@ impl FileInner {
     /// What this file's metadata cache has done, or `None` where the backend
     /// holds none.
     fn metadata_cache_stats(&self) -> Option<MetadataCacheStats> {
-        self.with_opened_source(|source| {
-            PhysicalSource::new(source).stored().metadata_cache_stats()
-        })
+        self.with_opened_source(|source| source.metadata_cache_stats())
     }
 
     /// Zero those counters, keeping the cached entries.
     fn reset_metadata_cache_stats(&self) {
-        self.with_opened_source(|source| {
-            PhysicalSource::new(source)
-                .stored()
-                .reset_metadata_cache_stats()
-        });
+        self.with_opened_source(|source| source.reset_metadata_cache_stats());
     }
 
     /// Returns a reference to the parsed superblock.

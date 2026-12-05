@@ -5,18 +5,10 @@
 //! reads and passes a dataset's payload through to the inner source. Internal readers use
 //! [`PhysicalSource`] and [`StoredSource`] for coordinate-specific reads.
 
-use alloc::vec::Vec;
-
-use hdf5_pure_core::MetadataBytes;
-use hdf5_pure_format::__private::MetadataSource;
-
 #[cfg(test)]
 use crate::address::AddressContext;
-use crate::address::StoredAddress;
-use crate::address::StoredAddressExt;
 #[cfg(test)]
 use crate::address::{BaseAddress, BaseAddressExt};
-use crate::error::FormatError;
 
 mod backend;
 mod original;
@@ -26,15 +18,14 @@ pub(crate) use view::PhysicalBytes;
 pub(crate) use view::PhysicalSource;
 #[cfg(any(test, doc))]
 pub(crate) use view::StoredSource;
-pub(crate) use view::{StoredBytes, StoredRead};
+pub(crate) use view::{StoredBytes, StoredMetadata, StoredRead};
 
-pub(crate) use crate::metadata_acquisition::{
-    RangeReader, bytes_in, framed_metadata, unexpected_eof,
-};
+pub(crate) use crate::metadata_acquisition::{RangeReader, bytes_in, unexpected_eof};
 #[cfg(test)]
 pub(crate) use backend::BaseOffsetSource;
 #[cfg(any(feature = "std", test, doc))]
 pub(crate) use backend::BytesSource;
+pub(crate) use backend::SourceAcquisition;
 pub use backend::{MetadataCacheConfig, MetadataCacheStats, Source};
 #[cfg(feature = "std")]
 pub use backend::{MetadataCachingSource, ReadSeekSource};
@@ -44,34 +35,11 @@ pub(crate) use backend::{SourceMetadata, legacy_framed_region, legacy_stored_ran
 
 pub(crate) use original::OriginalSource;
 
-/// Adapts stored-coordinate reads to the format parsers' byte-offset interface.
-///
-/// The parser's offsets are interpreted as stored addresses. Metadata reads retain the view's
-/// ownership, physical ranges, and cache behavior.
-pub(crate) struct StoredMetadata<'a, R: StoredRead + ?Sized>(pub(crate) &'a R);
-
-impl<R: StoredRead + ?Sized> MetadataSource for StoredMetadata<'_, R> {
-    type Bytes<'a>
-        = MetadataBytes<'a>
-    where
-        Self: 'a;
-    fn read_metadata(&self, offset: u64, length: usize) -> Result<Self::Bytes<'_>, FormatError> {
-        self.0.read_metadata(StoredAddress::new(offset), length)
-    }
-    fn len(&self) -> u64 {
-        self.0.len()
-    }
-    fn read_at(&self, offset: u64, buffer: &mut [u8]) -> Result<(), FormatError> {
-        self.0.read_at(StoredAddress::new(offset), buffer)
-    }
-    fn read_metadata_at(&self, offset: u64, length: usize) -> Result<Vec<u8>, FormatError> {
-        self.0.read_metadata_at(StoredAddress::new(offset), length)
-    }
-}
-
 /// Borrows a stored-coordinate view of a source whose effective base is zero.
 #[cfg(test)]
-pub(crate) fn zero_base_source<S: Source + ?Sized>(source: &S) -> StoredSource<'_, S> {
+pub(crate) fn zero_base_source<S: Source + ?Sized>(
+    source: &S,
+) -> StoredSource<SourceAcquisition<'_, S>> {
     PhysicalSource::for_test(
         source,
         AddressContext::from_effective_base(BaseAddress::ZERO),

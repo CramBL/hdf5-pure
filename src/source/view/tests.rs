@@ -1,15 +1,22 @@
 use alloc::vec;
 use core::cell::Cell;
 
+use hdf5_pure_core::__private::MetadataBytesExt;
 use hdf5_pure_core::__private::MetadataFrame;
+use hdf5_pure_format::__private::MetadataSource;
 
 use rstest::rstest;
 
 use super::*;
-use crate::address::{BaseAddress, BaseAddressExt, OpenedImageContext, StoredAddressExt};
-use crate::source::{BaseOffsetSource, BytesSource};
+use crate::address::{
+    BaseAddress, BaseAddressExt, MetadataContext, OpenedImageContext, StoredAddressExt,
+};
+use crate::source::{BaseOffsetSource, BytesSource, OriginalSource, Source, SourceAcquisition};
 #[cfg(feature = "std")]
-use crate::source::{MetadataCacheConfig, MetadataCachingSource, ReadSeekSource};
+use crate::source::{
+    MetadataCacheConfig, MetadataCacheStats, MetadataCachingSource, ReadSeekSource,
+};
+use crate::width::FormatWidths;
 
 #[rstest]
 #[case::zero_base(0, 0)]
@@ -67,7 +74,7 @@ fn streaming_metadata_keeps_its_owner_and_cache(#[case] base: u64) {
     assert_eq!(first.as_ref(), &data[base as usize + 4..base as usize + 7]);
     assert_eq!(first.as_ptr(), second.as_ptr());
     assert!(first.shared().is_some());
-    let stats = stored.metadata_cache_stats().unwrap();
+    let stats = source.metadata_cache_stats().unwrap();
     assert_eq!(
         (stats.hits(), stats.misses(), stats.entries(), stats.bytes()),
         (1, 1, 1, 3)
@@ -79,9 +86,9 @@ fn streaming_metadata_keeps_its_owner_and_cache(#[case] base: u64) {
     let mut buffer = [0; 3];
     stored.read_at(StoredAddress::new(4), &mut buffer).unwrap();
     assert_eq!(buffer, first.as_ref());
-    assert_eq!(stored.metadata_cache_stats().unwrap(), stats);
-    stored.reset_metadata_cache_stats();
-    let stats = stored.metadata_cache_stats().unwrap();
+    assert_eq!(source.metadata_cache_stats().unwrap(), stats);
+    source.reset_metadata_cache_stats();
+    let stats = source.metadata_cache_stats().unwrap();
     assert_eq!(
         (stats.hits(), stats.misses(), stats.entries(), stats.bytes()),
         (0, 0, 1, 3)
@@ -217,7 +224,7 @@ fn stored_metadata_borrows_without_copying_or_cache_admission() {
     let addresses = AddressContext::from_effective_base(BaseAddress::new(512));
     let stored = PhysicalSource::for_test(&source, addresses).stored();
     assert_eq!(
-        stored.metadata_cache_stats().unwrap(),
+        source.metadata_cache_stats().unwrap(),
         MetadataCacheStats::default()
     );
     let range = AddressRange::new(StoredAddress::new(0), 1_048_576).unwrap();
@@ -246,7 +253,7 @@ fn stored_metadata_borrows_without_copying_or_cache_admission() {
     assert_eq!(measured.bytes, 0, "{measured}");
     assert_eq!(measured.peak_bytes, 0, "{measured}");
     assert_eq!(measured.live_bytes, 0, "{measured}");
-    let stats = stored.metadata_cache_stats().unwrap();
+    let stats = source.metadata_cache_stats().unwrap();
     assert_eq!(
         (stats.hits(), stats.misses(), stats.entries(), stats.bytes()),
         (0, 2, 0, 0)
@@ -262,8 +269,11 @@ fn typed_views_do_not_implement_the_unframed_source_interface() {
     impl<T: ?Sized> AmbiguousIfSource<()> for T {}
     impl<T: Source + ?Sized> AmbiguousIfSource<ImplementsSource> for T {}
 
-    let _ = <StoredSource<'_, BytesSource<[u8; 0]>> as AmbiguousIfSource<_>>::marker;
-    let _ = <PhysicalSource<'_, BytesSource<[u8; 0]>> as AmbiguousIfSource<_>>::marker;
+    let _ =
+        <StoredSource<SourceAcquisition<'_, BytesSource<[u8; 0]>>> as AmbiguousIfSource<_>>::marker;
+    let _ = <PhysicalSource<SourceAcquisition<'_, BytesSource<[u8; 0]>>> as AmbiguousIfSource<_>>::marker;
+    let _ = <StoredSource<&[u8]> as AmbiguousIfSource<_>>::marker;
+    let _ = <PhysicalSource<&[u8]> as AmbiguousIfSource<_>>::marker;
 }
 
 #[rstest]
@@ -362,7 +372,11 @@ fn unframed_sources_do_not_implement_stored_range_reads() {
     }
 
     let _ = <BytesSource<[u8; 0]> as AmbiguousIfStoredReader<_>>::marker;
-    let _ = <PhysicalSource<'_, BytesSource<[u8; 0]>> as AmbiguousIfStoredReader<_>>::marker;
+    let _ =
+        <PhysicalSource<SourceAcquisition<'_, BytesSource<[u8; 0]>>> as AmbiguousIfStoredReader<
+            _,
+        >>::marker;
+    let _ = <PhysicalSource<&[u8]> as AmbiguousIfStoredReader<_>>::marker;
 }
 
 #[rstest]
@@ -542,7 +556,8 @@ fn only_stored_views_implement_typed_payload_reads() {
     impl<T: ?Sized> AmbiguousIfStoredRead<()> for T {}
     impl<T: StoredRead + ?Sized> AmbiguousIfStoredRead<ImplementsStoredRead> for T {}
     let _ = <BytesSource<[u8; 0]> as AmbiguousIfStoredRead<_>>::marker;
-    let _ = <PhysicalSource<'_, BytesSource<[u8; 0]>> as AmbiguousIfStoredRead<_>>::marker;
+    let _ = <PhysicalSource<SourceAcquisition<'_, BytesSource<[u8; 0]>>> as AmbiguousIfStoredRead<_>>::marker;
+    let _ = <PhysicalSource<&[u8]> as AmbiguousIfStoredRead<_>>::marker;
 }
 
 #[cfg(all(feature = "std", any(target_arch = "x86_64", target_arch = "aarch64")))]
@@ -592,9 +607,182 @@ fn raw_and_framed_readers_do_not_provide_original_backend_coordinates() {
     let _ = <BytesSource<&[u8]> as AmbiguousIfOriginalSource<_>>::marker;
     let _ = <BaseOffsetSource<'_, BytesSource<&[u8]>> as AmbiguousIfOriginalSource<_>>::marker;
     let _ = <MetadataFrame<'_> as AmbiguousIfOriginalSource<_>>::marker;
-    let _ = <StoredSource<'_, BytesSource<&[u8]>> as AmbiguousIfOriginalSource<_>>::marker;
+    let _ = <StoredSource<SourceAcquisition<'_, BytesSource<&[u8]>>> as AmbiguousIfOriginalSource<_>>::marker;
+    let _ = <StoredSource<&[u8]> as AmbiguousIfOriginalSource<_>>::marker;
     let _ = <StoredBytes<'_> as AmbiguousIfOriginalSource<_>>::marker;
     let _ = <PhysicalBytes<'_> as AmbiguousIfOriginalSource<_>>::marker;
-    let _ = <PhysicalSource<'_, BytesSource<&[u8]>> as AmbiguousIfOriginalSource<_>>::marker;
+    let _ =
+        <PhysicalSource<SourceAcquisition<'_, BytesSource<&[u8]>>> as AmbiguousIfOriginalSource<
+            _,
+        >>::marker;
+    let _ = <PhysicalSource<&[u8]> as AmbiguousIfOriginalSource<_>>::marker;
     let _ = <&[u8] as AmbiguousIfOriginalSource<_>>::marker;
+}
+
+struct PortableAcquisition {
+    bytes: Vec<u8>,
+    origin: PhysicalAddress,
+    expose_resident: bool,
+    short_metadata_by: usize,
+}
+
+impl ByteAcquisition for PortableAcquisition {
+    fn len(&self) -> u64 {
+        self.bytes.len() as u64
+    }
+
+    fn read_at(&self, address: PhysicalAddress, buffer: &mut [u8]) -> Result<(), FormatError> {
+        ByteAcquisition::read_at(self.bytes.as_slice(), address, buffer)
+    }
+
+    fn read_metadata_at(
+        &self,
+        address: PhysicalAddress,
+        length: usize,
+    ) -> Result<Vec<u8>, FormatError> {
+        let mut bytes = self.read_exact_at(address, length)?;
+        bytes.truncate(length.saturating_sub(self.short_metadata_by));
+        Ok(bytes)
+    }
+
+    fn metadata_origin(&self) -> Result<PhysicalAddress, FormatError> {
+        Ok(self.origin)
+    }
+
+    fn resident_bytes(&self) -> Option<&[u8]> {
+        self.expose_resident.then_some(self.bytes.as_slice())
+    }
+}
+
+#[rstest]
+#[case::zero_base(0, 0)]
+#[case::userblock(512, 512)]
+#[case::forward_relocated(0, 512)]
+#[case::backward_relocated(512, 0)]
+fn portable_non_source_acquisition_matches_resident_views_across_stored_interfaces(
+    #[case] encoded_base: u64,
+    #[case] effective_base: u64,
+) {
+    let mut image = vec![0u8; usize::try_from(effective_base).unwrap()];
+    image.extend(0..64u8);
+    let widths = FormatWidths::from_sizes(4, 4).unwrap();
+    let addresses = OpenedImageContext::reconcile(
+        BaseAddress::new(encoded_base),
+        encoded_base + 64,
+        effective_base,
+    )
+    .unwrap()
+    .addresses();
+    let context = MetadataContext::new(widths, addresses);
+
+    let custom = PortableAcquisition {
+        bytes: image.clone(),
+        origin: PhysicalAddress::new(0),
+        expose_resident: false,
+        short_metadata_by: 0,
+    };
+    let custom_physical = PhysicalSource::with_context(&custom, context);
+    assert!(custom_physical.resident().is_none());
+    let custom_stored = custom_physical.stored();
+
+    let borrowed_physical = PhysicalSource::with_context(image.as_slice(), context);
+    let resident_from_physical = borrowed_physical.resident().unwrap().stored().unwrap();
+    let resident_direct = PhysicalBytes::with_context(&image, context)
+        .stored()
+        .unwrap();
+
+    let address = StoredAddress::new(8);
+    let range = AddressRange::new(address, 5).unwrap();
+    let expected_bytes = &[8u8, 9, 10, 11, 12];
+    let expected_range = context.resolve_range(range).unwrap();
+
+    let views: [&dyn StoredRead; 3] = [&custom_stored, &resident_from_physical, &resident_direct];
+    for view in views {
+        assert_eq!(view.len(), 64);
+        assert_eq!(
+            view.metadata_origin().unwrap(),
+            PhysicalAddress::new(effective_base)
+        );
+        assert_eq!(
+            view.source_address(address).unwrap(),
+            context.resolve(address).unwrap()
+        );
+
+        let mut buffer = [0u8; 5];
+        view.read_at(address, &mut buffer).unwrap();
+        assert_eq!(&buffer, expected_bytes);
+        assert_eq!(view.read_exact_at(address, 5).unwrap(), expected_bytes);
+        assert_eq!(view.read_metadata_at(address, 5).unwrap(), expected_bytes);
+
+        let metadata = view.read_range(range).unwrap();
+        assert_eq!(metadata.as_ref(), expected_bytes);
+        assert_eq!(metadata.range(), expected_range);
+
+        let adapted = StoredMetadata(view);
+        assert_eq!(MetadataSource::len(&adapted), 64);
+        let mut adapted_buffer = [0u8; 5];
+        MetadataSource::read_at(&adapted, address.get(), &mut adapted_buffer).unwrap();
+        assert_eq!(&adapted_buffer, expected_bytes);
+        assert_eq!(
+            MetadataSource::read_metadata_at(&adapted, address.get(), 5).unwrap(),
+            expected_bytes
+        );
+        let adapted_metadata = MetadataSource::read_metadata(&adapted, address.get(), 5).unwrap();
+        assert_eq!(adapted_metadata.as_ref(), expected_bytes);
+        assert_eq!(adapted_metadata.range(), expected_range);
+    }
+
+    let custom_metadata = custom_stored.read_metadata(address, 5).unwrap();
+    assert!(custom_metadata.shared().is_some());
+    assert_ne!(
+        custom_metadata.as_ptr(),
+        custom.bytes[usize::try_from(effective_base + 8).unwrap()..].as_ptr()
+    );
+    let resident_metadata = resident_from_physical.read_metadata(address, 5).unwrap();
+    assert!(resident_metadata.shared().is_none());
+    assert_eq!(
+        resident_metadata.as_ptr(),
+        image[usize::try_from(effective_base + 8).unwrap()..].as_ptr()
+    );
+}
+
+#[test]
+fn portable_acquisition_propagates_typed_errors_and_physical_origin() {
+    let custom = PortableAcquisition {
+        bytes: vec![1, 2, 3, 4, 5, 6, 7, 8],
+        origin: PhysicalAddress::new(32),
+        expose_resident: true,
+        short_metadata_by: 1,
+    };
+    let addresses = AddressContext::from_effective_base(BaseAddress::new(4));
+    let physical = PhysicalSource::from_acquisition(&custom, addresses);
+    assert_eq!(
+        physical.resident().unwrap().bytes().as_ptr(),
+        custom.bytes.as_ptr()
+    );
+    let stored = physical.stored();
+    assert_eq!(stored.metadata_origin().unwrap(), PhysicalAddress::new(36));
+    assert_eq!(
+        stored.read_metadata(StoredAddress::new(1), 3).unwrap_err(),
+        FormatError::FileRegionLengthMismatch {
+            range_length: 3,
+            bytes_length: 2,
+        }
+    );
+    assert_eq!(
+        stored.read_exact_at(StoredAddress::new(3), 2).unwrap_err(),
+        FormatError::UnexpectedSourceEof {
+            expected: 5,
+            available: 4,
+        }
+    );
+    assert_eq!(
+        stored
+            .read_metadata(StoredAddress::new(u64::MAX), 1)
+            .unwrap_err(),
+        FormatError::OffsetOverflow {
+            offset: u64::MAX,
+            length: 4,
+        }
+    );
 }

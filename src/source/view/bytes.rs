@@ -13,7 +13,7 @@ use hdf5_pure_core::StoredAddress;
 use crate::address::{BaseAddress, BaseAddressExt};
 use crate::convert::{self, Narrow};
 use crate::error::FormatError;
-use crate::source::{self, RangeReader};
+use crate::metadata_acquisition::{self, RangeReader};
 
 use super::{PhysicalBytes, StoredRead};
 
@@ -35,7 +35,10 @@ impl<'a> StoredBytes<'a> {
     /// and errors from [`MetadataFrame::new`].
     pub(super) fn new(physical: PhysicalBytes<'a>) -> Result<Self, FormatError> {
         Ok(Self {
-            frame: source::framed_metadata(physical.bytes, physical.addresses.effective_base())?,
+            frame: metadata_acquisition::framed_metadata(
+                physical.bytes,
+                physical.addresses.effective_base(),
+            )?,
         })
     }
 

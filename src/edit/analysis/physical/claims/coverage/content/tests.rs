@@ -17,7 +17,7 @@ use crate::edit::test_util as edit_test_util;
 use crate::error::{Error, FormatError};
 use crate::object_graph::ObjectId;
 use crate::object_header::ObjectHeader;
-use crate::source::{BytesSource, PhysicalSource, Source};
+use crate::source::{BytesSource, PhysicalSource, Source, SourceAcquisition};
 use crate::{File, FileBuilder, UserblockSize};
 
 #[rstest]
@@ -227,7 +227,7 @@ fn phase_content_queries_skip_numeric_payloads_and_reexamine_changed_bytes(#[cas
 fn range(start: u64, length: u64) -> FileRange {
     FileRange::new(PhysicalAddress::new(start), length).unwrap()
 }
-fn physical<S: Source + ?Sized>(source: &S) -> PhysicalSource<'_, S> {
+fn physical<S: Source + ?Sized>(source: &S) -> PhysicalSource<SourceAcquisition<'_, S>> {
     PhysicalSource::for_test(
         source,
         AddressContext::from_effective_base(BaseAddress::ZERO),

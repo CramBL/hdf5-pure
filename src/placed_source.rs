@@ -11,6 +11,7 @@ use crate::error::FormatError;
 use crate::source::BytesSource;
 use crate::source::PhysicalSource;
 use crate::source::Source;
+use crate::source::SourceAcquisition;
 use crate::source::StoredSource;
 
 /// A source whose bytes start at address `start` and that records each metadata read.
@@ -31,7 +32,7 @@ impl PlacedSource {
     }
 
     /// Borrows a stored-coordinate view with `start` as its effective base.
-    pub(crate) fn framed(&self) -> StoredSource<'_, Self> {
+    pub(crate) fn framed(&self) -> StoredSource<SourceAcquisition<'_, Self>> {
         PhysicalSource::for_test(
             self,
             AddressContext::from_effective_base(BaseAddress::new(self.start)),

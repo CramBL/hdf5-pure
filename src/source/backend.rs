@@ -17,7 +17,7 @@ use crate::address::StoredAddressExt;
 use crate::address::{BaseAddress, StoredAddress};
 use crate::convert::Narrow;
 use crate::error::FormatError;
-use crate::metadata_acquisition::{self, RangeReader};
+use crate::metadata_acquisition::{self, BorrowedAcquisition, ByteAcquisition, RangeReader};
 
 /// Default maximum size of one entry admitted to a streaming metadata cache.
 pub const DEFAULT_METADATA_CACHE_MAX_ENTRY_BYTES: usize = 64 * 1024;
@@ -520,6 +520,68 @@ impl<S: Source + ?Sized> Source for BaseOffsetSource<'_, S> {
         self.inner.reset_metadata_cache_stats();
     }
 }
+
+/// Adapts a borrowed [`Source`] to [`ByteAcquisition`] and [`BorrowedAcquisition`].
+///
+/// Each method forwards to the matching [`Source`] method without exposing resident bytes.
+pub(crate) struct SourceAcquisition<'a, S: Source + ?Sized> {
+    inner: &'a S,
+}
+
+impl<'a, S: Source + ?Sized> SourceAcquisition<'a, S> {
+    /// Wraps a borrowed [`Source`] for byte acquisition.
+    pub(crate) const fn new(inner: &'a S) -> Self {
+        Self { inner }
+    }
+}
+
+impl<S: Source + ?Sized> ByteAcquisition for SourceAcquisition<'_, S> {
+    fn len(&self) -> u64 {
+        self.inner.len()
+    }
+
+    fn read_at(&self, address: PhysicalAddress, buffer: &mut [u8]) -> Result<(), FormatError> {
+        self.inner.read_at(address.get(), buffer)
+    }
+
+    fn read_exact_at(
+        &self,
+        address: PhysicalAddress,
+        length: usize,
+    ) -> Result<Vec<u8>, FormatError> {
+        self.inner.read_exact_at(address.get(), length)
+    }
+
+    fn read_metadata_at(
+        &self,
+        address: PhysicalAddress,
+        length: usize,
+    ) -> Result<Vec<u8>, FormatError> {
+        self.inner.read_metadata_at(address.get(), length)
+    }
+
+    fn metadata_origin(&self) -> Result<PhysicalAddress, FormatError> {
+        self.inner.metadata_origin().map(PhysicalAddress::new)
+    }
+
+    fn read_metadata(
+        &self,
+        address: PhysicalAddress,
+        length: usize,
+    ) -> Result<MetadataBytes<'_>, FormatError> {
+        self.inner.read_metadata(address.get(), length)
+    }
+}
+
+impl<'a, S: Source + ?Sized> BorrowedAcquisition<'a> for SourceAcquisition<'a, S> {}
+
+impl<S: Source + ?Sized> Clone for SourceAcquisition<'_, S> {
+    fn clone(&self) -> Self {
+        *self
+    }
+}
+
+impl<S: Source + ?Sized> Copy for SourceAcquisition<'_, S> {}
 
 /// Adapts a [`Source`] to the [`MetadataSource`] trait that the format crate's parsers take.
 ///

@@ -26,11 +26,13 @@ use crate::btree::v1 as btree_v1;
 use crate::datatype::CharacterSet;
 use crate::error::FormatError;
 use crate::link_message::LinkTarget;
+use crate::metadata_acquisition::ByteAcquisition;
 use crate::object_path::LinkName;
 use crate::source;
 use crate::source::PhysicalBytes;
 use crate::source::PhysicalSource;
 use crate::source::RangeReader;
+#[cfg(test)]
 use crate::source::Source;
 use crate::superblock::Superblock;
 use crate::symbol_table::SymbolTableMessage;
@@ -87,7 +89,7 @@ pub fn resolve_v1_group_entries(
 /// Returns the errors of [`resolve_v1_group_entries`], and the error `source` reports
 /// for a structure it cannot read.
 pub fn resolve_v1_group_entries_from_source(
-    source: PhysicalSource<'_, impl Source + ?Sized>,
+    source: PhysicalSource<impl ByteAcquisition + Copy>,
     sym_table_msg: &SymbolTableMessage,
     widths: FormatWidths,
     group_leaf_node_k: Option<NonZeroU16>,
@@ -136,7 +138,7 @@ pub(crate) fn resolve_v1_group_links(
 /// Returns the errors of [`resolve_v1_group_links`], and the error `source` reports for a
 /// structure it cannot read.
 pub(crate) fn resolve_v1_group_links_from_source(
-    source: PhysicalSource<'_, impl Source + ?Sized>,
+    source: PhysicalSource<impl ByteAcquisition + Copy>,
     sym_table_msg: &SymbolTableMessage,
     widths: FormatWidths,
     group_leaf_node_k: Option<NonZeroU16>,
@@ -186,7 +188,7 @@ pub(crate) fn find_link(
 /// Returns the errors of [`visit_v1_group_links_from_source`] and, for a matching symbolic link,
 /// of [`SoftValue::path`].
 pub(crate) fn find_link_from_source(
-    source: PhysicalSource<'_, impl Source + ?Sized>,
+    source: PhysicalSource<impl ByteAcquisition + Copy>,
     sym_table_msg: &SymbolTableMessage,
     widths: FormatWidths,
     group_leaf_node_k: Option<NonZeroU16>,
@@ -249,7 +251,7 @@ fn visit_v1_group_links<E: From<FormatError>>(
 /// Returns the errors of [`visit_links`] and of
 /// [`btree_v1::collect_symbol_table_nodes_from_source`].
 fn visit_v1_group_links_from_source<E: From<FormatError>>(
-    source: PhysicalSource<'_, impl Source + ?Sized>,
+    source: PhysicalSource<impl ByteAcquisition + Copy>,
     sym_table_msg: &SymbolTableMessage,
     widths: FormatWidths,
     group_leaf_node_k: Option<NonZeroU16>,
