@@ -12,7 +12,6 @@ use crate::error::FormatError;
 use crate::file_space_info::FileSpaceInfo;
 use crate::message_type::MessageType;
 use crate::object_header::MessageFilter;
-use crate::sohm;
 use crate::sohm::SharedMessageTableMessage;
 use crate::sohm::SohmTable;
 use crate::source::PhysicalView;
@@ -175,9 +174,13 @@ impl OpeningMetadata {
             .flatten()
             .and_then(|message| {
                 match physical.resident() {
-                    Some(bytes) => sohm::read_table(bytes.stored().ok()?, &message, widths.offsets),
+                    Some(bytes) => SohmTable::read(
+                        bytes.stored().ok()?.metadata_frame().bytes(),
+                        &message,
+                        widths.offsets,
+                    ),
                     None => {
-                        sohm::read_table_from_source(&physical.stored(), &message, widths.offsets)
+                        SohmTable::read_from_source(&physical.stored(), &message, widths.offsets)
                     }
                 }
                 .ok()
