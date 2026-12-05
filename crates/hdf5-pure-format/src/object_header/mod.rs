@@ -12,7 +12,7 @@ pub(crate) mod v2;
 
 pub use body::{BodyOrigin, BorrowedBody, OwnedBody, TypedBody};
 pub use filter::MessageFilter;
-pub use header::{HeaderMessage, ObjectHeader, ObjectHeaderVersion};
+pub use header::{HeaderMessage, OHDR_SIGNATURE, ObjectHeader, ObjectHeaderVersion};
 pub use observation::ObjectHeaderChunk;
 pub use reference_count::ObjectReferenceCount;
 pub use reference_count::ObjectReferenceCountField;
@@ -21,6 +21,16 @@ pub use reference_count::ObjectReferenceCountMessage;
 pub use reference_count::ObjectReferenceCountObserver;
 pub use reference_count::ObjectReferenceCountUpdate;
 pub use reference_count::ObjectReferenceCountUpdateError;
+
+pub use v1::OBJECT_HEADER_V1_MESSAGE_PREFIX_LEN;
+pub use v1::OBJECT_HEADER_V1_PROBE_LEN;
+pub use v1::OBJECT_HEADER_V1_REFERENCE_COUNT_OFFSET;
+pub use v1::ObjectHeaderV1ChunkFrame;
+pub use v1::ObjectHeaderV1LengthProbe;
+pub use v1::ObjectHeaderV1MessageRecord;
+pub use v1::ObjectHeaderV1MessageRecords;
+pub use v1::ObjectHeaderV1Prefix;
+pub use v1::ObjectHeaderV1RootChunk;
 
 pub use v2::AttributePhaseChange;
 pub use v2::MessageBody;

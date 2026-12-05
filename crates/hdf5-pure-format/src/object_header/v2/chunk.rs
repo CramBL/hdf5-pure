@@ -19,6 +19,7 @@ use crate::codec::{DecodeFrame, DecodePrefix, Parsed, Sealed};
 use crate::convert::Narrow;
 use crate::error::FormatError;
 use crate::message_type::MessageType;
+use crate::object_header::OHDR_SIGNATURE;
 use crate::object_header::ObjectHeaderChunk;
 use crate::object_header::context::ParseContext;
 use crate::object_header::v2::MessageRecord;
@@ -95,13 +96,33 @@ impl<'a> ObjectHeaderRootChunk<'a> {
     ///
     /// # Errors
     ///
-    /// Returns [`FormatError::UnexpectedEof`] if `chunk` is shorter than the prefix and the
-    /// checksum, and [`FormatError::ChecksumMismatch`] if the `checksum` feature is enabled and the
-    /// checksum does not match the bytes before it.
-    pub(super) fn with_prefix(
+    /// Returns [`FormatError::OffsetOverflow`] if the declared chunk length exceeds `u64`,
+    /// [`FormatError::ValueTooLargeForPlatform`] if it exceeds `usize` on this host,
+    /// [`FormatError::UnexpectedEof`] if `chunk` is shorter than the declared chunk length,
+    /// [`FormatError::TrailingMetadataBytes`] if bytes follow the declared chunk length,
+    /// [`FormatError::InvalidObjectHeaderSignature`] if `chunk` does not begin with `OHDR`, and
+    /// [`FormatError::ChecksumMismatch`] if the `checksum` feature is enabled and the checksum does
+    /// not match the bytes before it.
+    pub fn with_prefix(
         prefix: ParsedObjectHeaderPrefix,
         chunk: &'a [u8],
     ) -> Result<Self, FormatError> {
+        let expected = prefix.chunk0_len()?;
+        if chunk.len() < expected {
+            return Err(FormatError::UnexpectedEof {
+                expected,
+                available: chunk.len(),
+            });
+        }
+        if chunk.len() > expected {
+            return Err(FormatError::TrailingMetadataBytes {
+                consumed: expected,
+                frame_len: chunk.len(),
+            });
+        }
+        if chunk.first_chunk() != Some(&OHDR_SIGNATURE) {
+            return Err(FormatError::InvalidObjectHeaderSignature);
+        }
         let frame =
             ObjectHeaderChunkFrame::acquire(chunk, prefix.consumed(), prefix.prefix().layout)?;
         checksum::verify_trailing(chunk)?;
@@ -256,6 +277,12 @@ impl<'a> ObjectHeaderChunkFrame<'a> {
     /// signature to the start of the checksum.
     pub fn records_range(&self) -> Range<usize> {
         self.records_start..self.covered.len()
+    }
+
+    /// Returns the bytes of the message records and any gap, from the end of the prefix or the
+    /// signature to the start of the checksum.
+    pub fn records_region(&self) -> &'a [u8] {
+        self.covered.get(self.records_start..).unwrap_or_default()
     }
 
     /// Returns the stored checksum.

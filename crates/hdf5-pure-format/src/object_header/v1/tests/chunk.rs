@@ -12,7 +12,9 @@ fn a_root_chunk_consumes_its_prefix_and_declared_records() {
     let len = bytes.len();
     bytes.extend_from_slice(&[0xA5; 8]);
 
-    let (root, consumed) = RootChunk::decode_prefix(&bytes, ()).unwrap().into_parts();
+    let (root, consumed) = ObjectHeaderV1RootChunk::decode_prefix(&bytes, ())
+        .unwrap()
+        .into_parts();
 
     assert_eq!(consumed, len);
     assert_eq!(root.frame().records_start(), v1_bytes::PREFIX);
@@ -20,11 +22,23 @@ fn a_root_chunk_consumes_its_prefix_and_declared_records() {
     let records = root.frame().records().collect::<Vec<_>>();
     assert_eq!(
         records,
-        [Ok(MessageRecord {
+        [Ok(ObjectHeaderV1MessageRecord {
             msg_type: MessageType::DATATYPE,
             flags: MessageFlags::NONE,
             body: &[0x42; 8],
         })]
+    );
+    let exact = ObjectHeaderV1RootChunk::decode_frame(&bytes[..len], ()).unwrap();
+    assert_eq!(
+        exact.frame().records_region(),
+        &bytes[v1_bytes::PREFIX..len]
+    );
+    assert_eq!(
+        ObjectHeaderV1RootChunk::decode_frame(&bytes, ()).unwrap_err(),
+        FormatError::TrailingMetadataBytes {
+            consumed: len,
+            frame_len: bytes.len(),
+        }
     );
 }
 
@@ -35,7 +49,7 @@ fn a_root_chunk_shorter_than_its_declared_records_is_rejected() {
         .build();
 
     assert_eq!(
-        RootChunk::decode_prefix(&bytes[..bytes.len() - 1], ()).unwrap_err(),
+        ObjectHeaderV1RootChunk::decode_prefix(&bytes[..bytes.len() - 1], ()).unwrap_err(),
         FormatError::UnexpectedEof {
             expected: bytes.len(),
             available: bytes.len() - 1,
@@ -53,7 +67,7 @@ fn a_record_body_length_that_is_not_a_multiple_of_eight_is_rejected(#[case] decl
     record[2..4].copy_from_slice(&declared.to_le_bytes());
 
     assert_eq!(
-        MessageRecord::decode_prefix(&record, ()).unwrap_err(),
+        ObjectHeaderV1MessageRecord::decode_prefix(&record, ()).unwrap_err(),
         FormatError::InvalidObjectHeaderMessageSize(declared)
     );
 }
@@ -64,7 +78,7 @@ fn a_record_consumes_its_prefix_and_aligned_body() {
     let len = record.len();
     record.extend_from_slice(&[0xA5; 8]);
 
-    let (parsed, consumed) = MessageRecord::decode_prefix(&record, ())
+    let (parsed, consumed) = ObjectHeaderV1MessageRecord::decode_prefix(&record, ())
         .unwrap()
         .into_parts();
 
@@ -92,7 +106,7 @@ fn a_partial_record_prefix_after_the_last_record_is_unexpected_eof(
     assert_eq!(
         records.next(),
         Some(Err(FormatError::UnexpectedEof {
-            expected: records_end + MESSAGE_PREFIX_LEN,
+            expected: records_end + OBJECT_HEADER_V1_MESSAGE_PREFIX_LEN,
             available: bytes.len(),
         }))
     );
@@ -121,10 +135,10 @@ impl Chunk {
         }
     }
 
-    fn frame(self, bytes: &[u8]) -> ChunkFrame<'_> {
+    fn frame(self, bytes: &[u8]) -> ObjectHeaderV1ChunkFrame<'_> {
         match self {
-            Self::Continuation => ChunkFrame::decode_frame(bytes, ()).unwrap(),
-            Self::Root => RootChunk::decode_prefix(bytes, ())
+            Self::Continuation => ObjectHeaderV1ChunkFrame::decode_frame(bytes, ()).unwrap(),
+            Self::Root => ObjectHeaderV1RootChunk::decode_prefix(bytes, ())
                 .unwrap()
                 .into_value()
                 .frame(),

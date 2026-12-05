@@ -1,12 +1,12 @@
 use core::iter::FusedIterator;
 
 use crate::bytes::ByteCursor;
-use crate::codec::{DecodeFrame, DecodePrefix, Parsed, Sealed};
+use crate::codec::{self, DecodeFrame, DecodePrefix, Parsed, Sealed};
 use crate::convert::Narrow;
 use crate::error::FormatError;
 use crate::message_flags::MessageFlags;
 use crate::message_type::MessageType;
-use crate::object_header::v1::prefix::HeaderPrefix;
+use crate::object_header::v1::prefix::ObjectHeaderV1Prefix;
 use crate::object_header::{BorrowedBody, ObjectHeaderVersion};
 
 /// The root chunk of a version 1 object header: the 16-byte prefix from the version byte, and the
@@ -17,30 +17,31 @@ use crate::object_header::{BorrowedBody, ObjectHeaderVersion};
 ///
 /// [spec]: https://support.hdfgroup.org/documentation/hdf5/latest/_f_m_t4.html#subsubsec_fmt4_dataobject_hdr_prefix_one
 #[derive(Debug)]
-pub(super) struct RootChunk<'a> {
-    prefix: HeaderPrefix,
-    frame: ChunkFrame<'a>,
+pub struct ObjectHeaderV1RootChunk<'a> {
+    prefix: ObjectHeaderV1Prefix,
+    frame: ObjectHeaderV1ChunkFrame<'a>,
 }
 
-impl<'a> RootChunk<'a> {
-    pub(super) fn prefix(&self) -> &HeaderPrefix {
+impl<'a> ObjectHeaderV1RootChunk<'a> {
+    /// Returns the parsed 16-byte prefix of the root chunk.
+    pub fn prefix(&self) -> &ObjectHeaderV1Prefix {
         &self.prefix
     }
 
     /// Returns the frame of the chunk, whose records start after the prefix.
-    pub(super) fn frame(&self) -> ChunkFrame<'a> {
+    pub fn frame(&self) -> ObjectHeaderV1ChunkFrame<'a> {
         self.frame
     }
 }
 
-impl<'a> DecodePrefix<'a> for RootChunk<'a> {
+impl<'a> DecodePrefix<'a> for ObjectHeaderV1RootChunk<'a> {
     type Context = ();
     type Error = FormatError;
 
     fn decode_prefix(input: &'a [u8], (): ()) -> Result<Parsed<Self>, FormatError> {
-        let (prefix, records_start) = HeaderPrefix::decode_prefix(input, ())?.into_parts();
+        let (prefix, records_start) = ObjectHeaderV1Prefix::decode_prefix(input, ())?.into_parts();
         let chunk = ByteCursor::new(input).take(prefix.chunk_len().to_usize()?)?;
-        let frame = ChunkFrame {
+        let frame = ObjectHeaderV1ChunkFrame {
             bytes: chunk,
             records_start,
             records: ByteCursor::with_position(chunk, records_start)?.remaining(),
@@ -49,7 +50,16 @@ impl<'a> DecodePrefix<'a> for RootChunk<'a> {
     }
 }
 
-impl Sealed for RootChunk<'_> {}
+impl<'a> DecodeFrame<'a> for ObjectHeaderV1RootChunk<'a> {
+    type Context = ();
+    type Error = FormatError;
+
+    fn decode_frame(frame: &'a [u8], (): ()) -> Result<Self, FormatError> {
+        Ok(codec::decode_exact::<Self>(frame, ())?)
+    }
+}
+
+impl Sealed for ObjectHeaderV1RootChunk<'_> {}
 
 /// One chunk of a version 1 object header, the root chunk or a continuation block, and the offset
 /// of its first message record.
@@ -59,17 +69,17 @@ impl Sealed for RootChunk<'_> {}
 /// partial record prefix as an error. `H5O__chunk_deserialize` rejects a gap in a version 1 header
 /// (`H5Ocache.c`, HDF5 2.2.0).
 #[derive(Clone, Copy, Debug)]
-pub(super) struct ChunkFrame<'a> {
+pub struct ObjectHeaderV1ChunkFrame<'a> {
     bytes: &'a [u8],
     records_start: usize,
     records: &'a [u8],
 }
 
-impl<'a> ChunkFrame<'a> {
+impl<'a> ObjectHeaderV1ChunkFrame<'a> {
     /// Returns an iterator over the message records, with error positions from the start of the
     /// chunk.
-    pub(super) fn records(self) -> MessageRecords<'a> {
-        MessageRecords {
+    pub fn records(self) -> ObjectHeaderV1MessageRecords<'a> {
+        ObjectHeaderV1MessageRecords {
             chunk: self.bytes,
             next: Some(self.records_start),
         }
@@ -77,17 +87,17 @@ impl<'a> ChunkFrame<'a> {
 
     /// Returns the offset of the first message record: 16 in the root chunk, 0 in a continuation
     /// block.
-    pub(super) fn records_start(self) -> usize {
+    pub fn records_start(self) -> usize {
         self.records_start
     }
 
     /// Returns the bytes from the first message record to the end of the chunk.
-    pub(super) fn records_region(self) -> &'a [u8] {
+    pub fn records_region(self) -> &'a [u8] {
         self.records
     }
 }
 
-impl<'a> DecodeFrame<'a> for ChunkFrame<'a> {
+impl<'a> DecodeFrame<'a> for ObjectHeaderV1ChunkFrame<'a> {
     type Context = ();
     type Error = FormatError;
 
@@ -100,7 +110,7 @@ impl<'a> DecodeFrame<'a> for ChunkFrame<'a> {
     }
 }
 
-impl Sealed for ChunkFrame<'_> {}
+impl Sealed for ObjectHeaderV1ChunkFrame<'_> {}
 
 /// A version 1 object header message with a complete, aligned body.
 ///
@@ -110,13 +120,13 @@ impl Sealed for ChunkFrame<'_> {}
 ///
 /// [spec]: https://support.hdfgroup.org/documentation/hdf5/latest/_f_m_t4.html#subsubsec_fmt4_dataobject_hdr_prefix_one
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub(super) struct MessageRecord<'a> {
+pub struct ObjectHeaderV1MessageRecord<'a> {
     msg_type: MessageType,
     flags: MessageFlags,
     body: &'a [u8],
 }
 
-impl<'a> MessageRecord<'a> {
+impl<'a> ObjectHeaderV1MessageRecord<'a> {
     /// Reads the record at the position of `cursor` and moves `cursor` past its body.
     ///
     /// Checks that the declared body length is a multiple of eight before it reads the body.
@@ -127,7 +137,7 @@ impl<'a> MessageRecord<'a> {
     /// a multiple of eight, and [`FormatError::UnexpectedEof`], with positions from the start of
     /// the buffer of `cursor`, if the buffer ends inside the prefix or the body.
     fn read(cursor: &mut ByteCursor<'a>) -> Result<Self, FormatError> {
-        let mut prefix = ByteCursor::new(cursor.take(MESSAGE_PREFIX_LEN)?);
+        let mut prefix = ByteCursor::new(cursor.take(OBJECT_HEADER_V1_MESSAGE_PREFIX_LEN)?);
         let msg_type = MessageType::from_u16(prefix.u16()?);
         let body_len = prefix.u16()?;
         let flags = MessageFlags::new(prefix.u8()?);
@@ -141,24 +151,28 @@ impl<'a> MessageRecord<'a> {
         })
     }
 
-    pub(super) fn msg_type(&self) -> MessageType {
+    /// Returns the message type.
+    pub fn msg_type(&self) -> MessageType {
         self.msg_type
     }
 
-    pub(super) fn flags(&self) -> MessageFlags {
+    /// Returns the message flags.
+    pub fn flags(&self) -> MessageFlags {
         self.flags
     }
 
-    pub(super) fn body(&self) -> &'a [u8] {
+    /// Returns the raw message body, including its alignment padding.
+    pub fn body(&self) -> &'a [u8] {
         self.body
     }
 
-    pub(super) fn body_with_origin(&self) -> BorrowedBody<'a> {
+    /// Returns the message body tagged as a version 1 object header record.
+    pub fn body_with_origin(&self) -> BorrowedBody<'a> {
         BorrowedBody::object_header_record(self.body, ObjectHeaderVersion::One)
     }
 }
 
-impl<'a> DecodePrefix<'a> for MessageRecord<'a> {
+impl<'a> DecodePrefix<'a> for ObjectHeaderV1MessageRecord<'a> {
     type Context = ();
     type Error = FormatError;
 
@@ -169,19 +183,20 @@ impl<'a> DecodePrefix<'a> for MessageRecord<'a> {
     }
 }
 
-impl Sealed for MessageRecord<'_> {}
+impl Sealed for ObjectHeaderV1MessageRecord<'_> {}
 
-/// An iterator over the message records of a version 1 chunk, from [`ChunkFrame::records`].
+/// An iterator over the message records of a version 1 chunk, from
+/// [`ObjectHeaderV1ChunkFrame::records`].
 ///
 /// Ends at the end of the chunk. Yields an error and ends where the chunk ends inside a record or
 /// a record has a body length that is not a multiple of eight.
-pub(super) struct MessageRecords<'a> {
+pub struct ObjectHeaderV1MessageRecords<'a> {
     chunk: &'a [u8],
     next: Option<usize>,
 }
 
-impl<'a> Iterator for MessageRecords<'a> {
-    type Item = Result<MessageRecord<'a>, FormatError>;
+impl<'a> Iterator for ObjectHeaderV1MessageRecords<'a> {
+    type Item = Result<ObjectHeaderV1MessageRecord<'a>, FormatError>;
 
     fn next(&mut self) -> Option<Self::Item> {
         let mut cursor = ByteCursor::with_position(self.chunk, self.next.take()?).ok()?;
@@ -189,7 +204,7 @@ impl<'a> Iterator for MessageRecords<'a> {
             return None;
         }
         // Rejects a partial record prefix, as libhdf5 1.14 and later do. 1.10 and 1.12 accept it.
-        let record = MessageRecord::read(&mut cursor);
+        let record = ObjectHeaderV1MessageRecord::read(&mut cursor);
         if record.is_ok() {
             self.next = Some(cursor.position());
         }
@@ -197,7 +212,7 @@ impl<'a> Iterator for MessageRecords<'a> {
     }
 }
 
-impl FusedIterator for MessageRecords<'_> {}
+impl FusedIterator for ObjectHeaderV1MessageRecords<'_> {}
 
 /// The length in bytes of the prefix of a version 1 message record.
 ///
@@ -206,7 +221,7 @@ impl FusedIterator for MessageRecords<'_> {}
 /// Object Header Prefix" of the [format specification, version 4.0][spec].
 ///
 /// [spec]: https://support.hdfgroup.org/documentation/hdf5/latest/_f_m_t4.html#subsubsec_fmt4_dataobject_hdr_prefix_one
-pub(super) const MESSAGE_PREFIX_LEN: usize = 8;
+pub const OBJECT_HEADER_V1_MESSAGE_PREFIX_LEN: usize = 8;
 
 // "Version 1 Data Object Header Prefix" in the format specification, version 4.0, includes
 // padding to a multiple of eight bytes in the message body size.

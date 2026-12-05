@@ -120,7 +120,7 @@ impl ObjectReferenceCountObserver {
             let observed = if self.explicit.get().is_some() {
                 ObjectReferenceCount::Ambiguous
             } else {
-                ObjectReferenceCount::from_record(chunk, record)?
+                ObjectReferenceCount::from_record(chunk.allocation(), chunk.records(), record)?
             };
             self.explicit.set(Some(observed));
         }
