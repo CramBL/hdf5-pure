@@ -19,7 +19,7 @@ operations return structural results and checked ranges to their callers.
 | [Core][core] (`hdf5-pure-core`) | Owns shared public definitions. Implementation-specific contexts and plans belong in this crate. |
 | [Format][format] (`hdf5-pure-format`) | Owns wire layouts, parsers, encoders, locators, and checked references. |
 | [Filter][filter] (`hdf5-pure-filter`) | Executes filter pipelines on filtered metadata blocks. |
-| Data processing | Owns stored-value processing, dataset selection, and output assembly. |
+| [Data][data] (`hdf5-pure-data`) | Owns stored-value processing, dataset selection, and output assembly. |
 | Acquisition | Supplies metadata bytes through a portable boundary with no direct file I/O. Immutable interpretation context, mutable traversal state, and session ownership stay separate. |
 | [Space][space] (`hdf5-pure-space`) | Owns file-space allocation and free-space policy. |
 | File sessions ([`hdf5-pure`][facade]) | Own whole-file placement, edit orchestration, storage mutation, source revision consistency, mutation invalidation, publication, and reclamation. |
@@ -59,6 +59,7 @@ and [TESTING.md][testing].
 [core]: ../hdf5-pure-core/README.md
 [format]: ../hdf5-pure-format/README.md
 [filter]: ../hdf5-pure-filter/README.md
+[data]: ../hdf5-pure-data/README.md
 [space]: ../hdf5-pure-space/README.md
 [private]: src/__private.rs
 [architecture]: ../../ARCHITECTURE.md
