@@ -12,14 +12,11 @@ use hdf5_pure_core::PhysicalAddress;
 use hdf5_pure_format::__private::BorrowedBody;
 use hdf5_pure_format::__private::DataLayoutBody;
 use hdf5_pure_format::__private::DataspaceRecord;
-use hdf5_pure_format::__private::DecodeFrame;
 use hdf5_pure_format::__private::DecodePrefix;
 use hdf5_pure_format::__private::GroupInfo;
 use hdf5_pure_format::__private::GroupLinkStorage;
+use hdf5_pure_format::__private::LinkProjectionError;
 use hdf5_pure_format::__private::LinkStorageError;
-use hdf5_pure_format::__private::ObjectHeaderVersion;
-use hdf5_pure_format::__private::OwnedLink;
-use hdf5_pure_format::__private::Parsed;
 use hdf5_pure_format::__private::VariableLengthDescriptor;
 use hdf5_pure_format::__private::read;
 
@@ -93,9 +90,9 @@ use crate::group::v1 as group_v1;
 use crate::group::v1::GroupEntry;
 use crate::group::v2 as group_v2;
 use crate::group::v2::ChildLookup;
+use crate::group::v2::storage::{DenseLinkInspectionError, GroupLinkInspectionError};
 use crate::layout_info::{Chunk, ChunkIndex, Filter, FilterId, Layout};
 use crate::libver::LibVer;
-use crate::link_info::LinkInfoMessage;
 use crate::message_type::MessageType;
 use crate::object_graph::ObjectId;
 use crate::object_header::HeaderMessage;
@@ -122,7 +119,6 @@ use crate::source::ValidatedSource;
 use crate::superblock;
 use crate::superblock::LocatedSuperblock;
 use crate::superblock::Superblock;
-use crate::symbol_table::SymbolTableMessage;
 use crate::types::{self, AttrValue, DType};
 use crate::vl_data::{self, CheckedVlDescriptors, VlenStringReadOptions};
 use crate::width::FormatWidths;
@@ -2223,126 +2219,23 @@ impl FileInner {
     /// inconsistent link metadata, or a compact group's nonempty Filter Pipeline message.
     /// Propagates source, address, and parsing errors.
     fn group_link_storage(&self, header: &ObjectHeader) -> Result<GroupLinkStorage, Error> {
-        let widths = self.widths;
-        let compact = LinkInfoMessage::compact(widths.offsets, None, false);
-        if let Some(entry) = header
-            .message_bodies()
-            .find(|(message, _)| message.msg_type == MessageType::SYMBOL_TABLE)
-        {
-            if header.messages.iter().any(|message| {
-                matches!(
-                    message.msg_type,
-                    MessageType::LINK | MessageType::LINK_INFO | MessageType::GROUP_INFO
+        let inspection = self
+            .with_opened_source(|source| {
+                group_v2::storage::inspect_group_links(
+                    PhysicalView::new(source),
+                    self.access_mode(),
+                    header,
+                    group_v1::group_leaf_node_k(&self.superblock),
+                    self.sohm_table.as_deref(),
                 )
-            }) {
-                return Err(Error::RepackUnsupported(
-                    "a group mixes symbol-table storage with modern link storage".into(),
-                ));
-            }
-            let symbol_table = self
-                .message_body(entry)?
-                .as_body()
-                .decode::<SymbolTableMessage>(widths.offsets)?
-                .into_value();
-            let links = self
-                .with_opened_source(|source| {
-                    let physical = PhysicalView::new(source);
-                    let k = group_v1::group_leaf_node_k(&self.superblock);
-                    match physical.resident() {
-                        Some(bytes) => group_v1::resolve_v1_group_links_from_bytes(
-                            bytes,
-                            &symbol_table,
-                            widths,
-                            k,
-                        ),
-                        None => group_v1::resolve_v1_group_links(physical, &symbol_table, k),
-                    }
-                })
-                .map_err(repack_link_error)?;
-            return GroupLinkStorage::new(&compact, links).map_err(repack_link_error);
+            })
+            .map_err(repack_group_link_error)?;
+        if inspection.has_nonempty_filter_pipeline {
+            return Err(Error::RepackUnsupported(
+                "a compact group's link filters cannot be reproduced".into(),
+            ));
         }
-        let mut links = Vec::new();
-        let mut storage = None;
-        for entry in header.message_bodies() {
-            match entry.0.msg_type {
-                MessageType::LINK_INFO => {
-                    if storage.is_some() {
-                        return Err(Error::RepackUnsupported(
-                            "a group has repeated link-info messages".into(),
-                        ));
-                    }
-                    let body = self.message_body(entry)?;
-                    let bytes = body.as_body().bytes();
-                    let info = if header.version == ObjectHeaderVersion::One {
-                        LinkInfoMessage::decode_prefix(bytes, widths.offsets)
-                            .map(Parsed::into_value)
-                    } else {
-                        LinkInfoMessage::decode_frame(bytes, widths.offsets)
-                    }
-                    .map_err(|error| match error {
-                        FormatError::TrailingMetadataBytes { .. } => {
-                            repack_link_error(LinkStorageError::TrailingBytes)
-                        }
-                        error => repack_link_error(error.into()),
-                    })?;
-                    storage = Some(GroupLinkStorage::from_info(&info).map_err(repack_link_error)?);
-                }
-                MessageType::LINK => {
-                    let body = self.message_body(entry)?;
-                    let bytes = body.as_body().bytes();
-                    let link = if header.version == ObjectHeaderVersion::One {
-                        OwnedLink::decode_prefix(bytes, widths.offsets).map(Parsed::into_value)
-                    } else {
-                        OwnedLink::decode_frame(bytes, widths.offsets)
-                    }
-                    .map_err(repack_link_error)?;
-                    links.push(link);
-                }
-                _ => {}
-            }
-        }
-        let storage = match storage {
-            Some(storage) => storage,
-            None => GroupLinkStorage::from_info(&compact).map_err(repack_link_error)?,
-        };
-        let info = storage.info();
-        if let Some(heap) = info.fractal_heap_address() {
-            if !links.is_empty() {
-                return Err(Error::RepackUnsupported(
-                    "a group mixes compact and dense links".into(),
-                ));
-            }
-            links = self
-                .with_opened_source(|source| {
-                    group_v2::storage::read_dense(
-                        &PhysicalView::new(source).stored(),
-                        widths,
-                        &info,
-                        heap,
-                    )
-                })
-                .map_err(|error| match error {
-                    Error::EditUnsupported(reason) => Error::RepackUnsupported(reason.into()),
-                    error => error,
-                })?;
-        } else {
-            for entry in header.message_bodies() {
-                if entry.0.msg_type == MessageType::FILTER_PIPELINE
-                    && !self
-                        .message_body(entry)?
-                        .as_body()
-                        .decode::<FilterPipeline>(())?
-                        .into_value()
-                        .filters()
-                        .is_empty()
-                {
-                    return Err(Error::RepackUnsupported(
-                        "a compact group's link filters cannot be reproduced".into(),
-                    ));
-                }
-            }
-        }
-        storage.with_links(links).map_err(repack_link_error)
+        Ok(inspection.storage)
     }
 
     /// Returns the absolute file address of the object header `entry` names.
@@ -8656,16 +8549,84 @@ fn child_path_of(parent: Option<&ObjectPathBuf>, name: LinkName<'_>) -> Option<O
     Some(parent?.join(&LinkNameBuf::from(name)))
 }
 
+fn repack_group_link_error(error: GroupLinkInspectionError) -> Error {
+    match error {
+        GroupLinkInspectionError::Dense(error) => repack_dense_link_error(error),
+        GroupLinkInspectionError::Format(error) => error.into(),
+        GroupLinkInspectionError::MixedCompactAndDense => {
+            Error::RepackUnsupported("a group mixes compact and dense links".into())
+        }
+        GroupLinkInspectionError::MixedSymbolTableAndModern => Error::RepackUnsupported(
+            "a group mixes symbol-table storage with modern link storage".into(),
+        ),
+        GroupLinkInspectionError::RepeatedLinkInfo => {
+            Error::RepackUnsupported("a group has repeated link-info messages".into())
+        }
+        GroupLinkInspectionError::Storage(error) => repack_link_error(error),
+    }
+}
+
+fn repack_dense_link_error(error: DenseLinkInspectionError) -> Error {
+    match error {
+        DenseLinkInspectionError::CreationIndexEncoding => Error::RepackUnsupported(
+            "a group's creation-order index uses an unsupported record encoding".into(),
+        ),
+        DenseLinkInspectionError::CreationIndexIncomplete => {
+            Error::RepackUnsupported("a group's creation-order index omits links".into())
+        }
+        DenseLinkInspectionError::CreationIndexMismatch => Error::RepackUnsupported(
+            "a group's creation-order index disagrees with its links".into(),
+        ),
+        DenseLinkInspectionError::DuplicateCreationIndex => {
+            Error::RepackUnsupported("a group's links have repeated creation indexes".into())
+        }
+        DenseLinkInspectionError::Format(error) => error.into(),
+        DenseLinkInspectionError::HeapFeaturesUnsupported => Error::RepackUnsupported(
+            "a group's fractal heap uses filters, huge objects, or tiny objects".into(),
+        ),
+        DenseLinkInspectionError::HeapFlagsUnsupported => {
+            Error::RepackUnsupported("a group's fractal heap uses unsupported flags".into())
+        }
+        DenseLinkInspectionError::ManagedObjectCountMismatch => Error::RepackUnsupported(
+            "a group's heap and name index have different link counts".into(),
+        ),
+        DenseLinkInspectionError::ManagedObjectTooLarge => Error::RepackUnsupported(
+            "a group's link exceeds the supported managed object size".into(),
+        ),
+        DenseLinkInspectionError::MissingNameIndex => {
+            Error::RepackUnsupported("a dense group has no name index".into())
+        }
+        DenseLinkInspectionError::NameIndexEncoding => Error::RepackUnsupported(
+            "a group's name index uses an unsupported record encoding".into(),
+        ),
+        DenseLinkInspectionError::NameIndexInconsistent => {
+            Error::RepackUnsupported("a group's name index has inconsistent keys".into())
+        }
+        DenseLinkInspectionError::NonManagedHeapId => {
+            Error::RepackUnsupported("a group's link uses a non-managed heap ID".into())
+        }
+        DenseLinkInspectionError::Projection(LinkProjectionError::Format(error)) => error.into(),
+        DenseLinkInspectionError::Projection(LinkProjectionError::UnsupportedKind(_)) => {
+            Error::RepackUnsupported("a group's user-defined links cannot be reproduced".into())
+        }
+        DenseLinkInspectionError::Wire(error) => repack_link_error(error.into()),
+    }
+}
+
 fn repack_link_error(error: LinkStorageError) -> Error {
     match error {
+        LinkStorageError::Format(error) => error.into(),
         LinkStorageError::InvalidName(name) => Error::RepackUnsupported(format!(
             "a group has an invalid link name {:?}",
             String::from_utf8_lossy(&name)
         )),
-        error => match group_v2::storage::storage_error(error) {
-            Error::EditUnsupported(reason) => Error::RepackUnsupported(reason.into()),
-            error => error,
-        },
+        LinkStorageError::CreationOrderCounterRange { .. }
+        | LinkStorageError::IndexingWithoutTracking => Error::RepackUnsupported(
+            "a group's link creation-order policy cannot be reproduced".into(),
+        ),
+        _ => Error::RepackUnsupported(
+            "a group's links or link-info metadata cannot be reproduced".into(),
+        ),
     }
 }
 

@@ -5,11 +5,14 @@ use hdf5_pure_format::__private::GroupInfo;
 use hdf5_pure_format::__private::GroupLinkStorage;
 use hdf5_pure_format::__private::GroupPhaseChange;
 use hdf5_pure_format::__private::LinkMessageView;
+use hdf5_pure_format::__private::LinkProjectionError;
+use hdf5_pure_format::__private::LinkStorageError;
+use hdf5_pure_format::__private::LinkWireError;
 use hdf5_pure_format::__private::OwnedLink;
 
 use crate::error::{Error, FormatError};
 use crate::group::v2::storage;
-pub(super) use crate::group::v2::storage::storage_error;
+use crate::group::v2::storage::DenseLinkInspectionError;
 use crate::message_flags::MessageFlags;
 use crate::message_type::MessageType;
 use crate::source::OriginalSource;
@@ -69,8 +72,8 @@ pub(super) fn inspect(
             }
             MessageType::LINK => {
                 let wire = LinkMessageView::decode_frame(record.body(), widths.offsets)
-                    .map_err(storage::storage_error)?;
-                links.push(OwnedLink::try_from(&wire).map_err(storage::storage_error)?);
+                    .map_err(storage_error)?;
+                links.push(OwnedLink::try_from(&wire).map_err(storage_error)?);
             }
             MessageType::SYMBOL_TABLE => {
                 return Err(Error::EditUnsupported(
@@ -89,8 +92,8 @@ pub(super) fn inspect(
     let info_bytes = info.ok_or(Error::EditUnsupported(
         "a target group's object header has no link-info message",
     ))?;
-    let storage = GroupLinkStorage::parse(info_bytes, Vec::new(), widths.offsets)
-        .map_err(storage::storage_error)?;
+    let storage =
+        GroupLinkStorage::parse(info_bytes, Vec::new(), widths.offsets).map_err(storage_error)?;
     let info = storage.info();
     if let Some(heap) = info.fractal_heap_address() {
         if !links.is_empty() {
@@ -98,9 +101,10 @@ pub(super) fn inspect(
                 "a group mixes compact and dense links",
             ));
         }
-        links = storage::read_dense(&PhysicalView::new(source).stored(), widths, &info, heap)?;
+        links = storage::read_dense(&PhysicalView::new(source).stored(), widths, &info, heap)
+            .map_err(dense_link_error)?;
     }
-    storage.with_links(links).map_err(storage::storage_error)
+    storage.with_links(links).map_err(storage_error)
 }
 
 /// Reads the Group Info thresholds and converts parse errors for the editor.
@@ -130,5 +134,98 @@ pub(super) fn group_info_error(error: FormatError) -> Error {
             Error::EditUnsupported("a group's group-info message uses an unsupported encoding")
         }
         error => error.into(),
+    }
+}
+
+/// Maps a link projection or storage error to an editor error.
+///
+/// Propagates underlying [`FormatError`] values and reports unsupported link kinds,
+/// creation-order policies, or storage metadata as [`Error::EditUnsupported`].
+pub(super) fn storage_error(error: impl Into<LinkEditError>) -> Error {
+    match error.into() {
+        LinkEditError::Projection(LinkProjectionError::Format(error))
+        | LinkEditError::Storage(LinkStorageError::Format(error)) => error.into(),
+        LinkEditError::Projection(LinkProjectionError::UnsupportedKind(_)) => {
+            Error::EditUnsupported("a group's user-defined links cannot be reproduced")
+        }
+        LinkEditError::Storage(
+            LinkStorageError::CreationOrderCounterRange { .. }
+            | LinkStorageError::IndexingWithoutTracking,
+        ) => Error::EditUnsupported("a group's link creation-order policy cannot be reproduced"),
+        LinkEditError::Storage(_) => {
+            Error::EditUnsupported("a group's links or link-info metadata cannot be reproduced")
+        }
+    }
+}
+
+/// Maps a [`DenseLinkInspectionError`] to an editor error.
+///
+/// Propagates underlying [`FormatError`] values and reports unsupported or inconsistent dense
+/// link structures as [`Error::EditUnsupported`].
+fn dense_link_error(error: DenseLinkInspectionError) -> Error {
+    match error {
+        DenseLinkInspectionError::CreationIndexEncoding => Error::EditUnsupported(
+            "a group's creation-order index uses an unsupported record encoding",
+        ),
+        DenseLinkInspectionError::CreationIndexIncomplete => {
+            Error::EditUnsupported("a group's creation-order index omits links")
+        }
+        DenseLinkInspectionError::CreationIndexMismatch => {
+            Error::EditUnsupported("a group's creation-order index disagrees with its links")
+        }
+        DenseLinkInspectionError::DuplicateCreationIndex => {
+            Error::EditUnsupported("a group's links have repeated creation indexes")
+        }
+        DenseLinkInspectionError::Format(error) => error.into(),
+        DenseLinkInspectionError::HeapFeaturesUnsupported => Error::EditUnsupported(
+            "a group's fractal heap uses filters, huge objects, or tiny objects",
+        ),
+        DenseLinkInspectionError::HeapFlagsUnsupported => {
+            Error::EditUnsupported("a group's fractal heap uses unsupported flags")
+        }
+        DenseLinkInspectionError::ManagedObjectCountMismatch => {
+            Error::EditUnsupported("a group's heap and name index have different link counts")
+        }
+        DenseLinkInspectionError::ManagedObjectTooLarge => {
+            Error::EditUnsupported("a group's link exceeds the supported managed object size")
+        }
+        DenseLinkInspectionError::MissingNameIndex => {
+            Error::EditUnsupported("a dense group has no name index")
+        }
+        DenseLinkInspectionError::NameIndexEncoding => {
+            Error::EditUnsupported("a group's name index uses an unsupported record encoding")
+        }
+        DenseLinkInspectionError::NameIndexInconsistent => {
+            Error::EditUnsupported("a group's name index has inconsistent keys")
+        }
+        DenseLinkInspectionError::NonManagedHeapId => {
+            Error::EditUnsupported("a group's link uses a non-managed heap ID")
+        }
+        DenseLinkInspectionError::Projection(error) => storage_error(error),
+        DenseLinkInspectionError::Wire(error) => storage_error(error),
+    }
+}
+
+/// A link projection or storage error converted by [`storage_error`].
+pub(super) enum LinkEditError {
+    Projection(LinkProjectionError),
+    Storage(LinkStorageError),
+}
+
+impl From<LinkProjectionError> for LinkEditError {
+    fn from(error: LinkProjectionError) -> Self {
+        Self::Projection(error)
+    }
+}
+
+impl From<LinkStorageError> for LinkEditError {
+    fn from(error: LinkStorageError) -> Self {
+        Self::Storage(error)
+    }
+}
+
+impl From<LinkWireError> for LinkEditError {
+    fn from(error: LinkWireError) -> Self {
+        Self::Storage(error.into())
     }
 }
