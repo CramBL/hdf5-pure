@@ -5,6 +5,9 @@
 pub use crate::address::AddressMap;
 pub use crate::address::ImageBounds;
 pub use crate::address::ImageFormat;
+pub use crate::attribute_policy::AttributePolicy;
+pub use crate::attribute_policy::AttributeStorage;
+pub use crate::attribute_policy::DEFAULT_MAX_COMPACT;
 pub use crate::object_graph::Expansion;
 pub use crate::object_graph::GraphObject;
 pub use crate::object_graph::HardLink;

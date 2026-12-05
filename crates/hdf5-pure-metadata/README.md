@@ -8,21 +8,22 @@ Use [hdf5-pure][facade] in applications. This package exports only the hidden
 
 ## Responsibilities and boundaries
 
-This crate is the workspace home for object-header collection, object and link lookup,
-attribute metadata access, shared-message and heap-object resolution, index traversal,
-chunk-location enumeration, metadata storage-range discovery, and pure structural planning
-(such as compact or dense storage selection and object-graph transformations). Planning
-operations return structural results and checked ranges to their callers.
+This crate owns portable HDF5 metadata interpretation, traversal, resolution, and pure
+structural planning, returning structural results and checked ranges to callers without file I/O.
 
-| Neighbor | Boundary |
-| --- | --- |
-| [Core][core] (`hdf5-pure-core`) | Owns shared public definitions. Implementation-specific contexts and plans belong in this crate. |
-| [Format][format] (`hdf5-pure-format`) | Owns wire layouts, parsers, encoders, locators, and checked references. |
-| [Filter][filter] (`hdf5-pure-filter`) | Executes filter pipelines on filtered metadata blocks. |
-| [Data][data] (`hdf5-pure-data`) | Owns stored-value processing, dataset selection, and output assembly. |
-| Acquisition | Supplies metadata bytes through a portable boundary with no direct file I/O. Immutable interpretation context, mutable traversal state, and session ownership stay separate. |
-| [Space][space] (`hdf5-pure-space`) | Owns file-space allocation and free-space policy. |
-| File sessions ([`hdf5-pure`][facade]) | Own whole-file placement, edit orchestration, storage mutation, source revision consistency, mutation invalidation, publication, and reclamation. |
+Implemented in this crate:
+
+- **Address interpretation ([`src/address.rs`][address]):** relocated base and end-of-file
+  reconciliation and stored-address translation (`ImageBounds`, `ImageFormat`, `AddressMap`)
+- **Object paths ([`src/object_path.rs`][object-path]):** HDF5 object path and soft link target
+  parsing and normalization (`ObjectPath`, `ObjectPathBuf`, `LinkName`, `LinkNameBuf`,
+  `SoftLinkPath`)
+- **Object-graph traversal ([`src/object_graph.rs`][object-graph]):** iterative hard-link graph
+  discovery, link pruning, and tree verification (`ObjectGraph`, `ObjectTree`, `ObjectTraversal`,
+  `TraversalBudget`)
+- **Attribute storage policy ([`src/attribute_policy.rs`][attribute-policy]):** compact and dense
+  attribute storage selection from checked object-header thresholds (`AttributePolicy`,
+  `AttributeStorage`)
 
 ## Shared requirements
 
@@ -56,12 +57,11 @@ For workspace-wide guidance, see [ARCHITECTURE.md][architecture], [CODE_STYLE.md
 and [TESTING.md][testing].
 
 [facade]: ../../README.md
-[core]: ../hdf5-pure-core/README.md
-[format]: ../hdf5-pure-format/README.md
-[filter]: ../hdf5-pure-filter/README.md
-[data]: ../hdf5-pure-data/README.md
-[space]: ../hdf5-pure-space/README.md
 [private]: src/__private.rs
+[address]: src/address.rs
+[object-path]: src/object_path.rs
+[object-graph]: src/object_graph.rs
+[attribute-policy]: src/attribute_policy.rs
 [architecture]: ../../ARCHITECTURE.md
 [style]: ../../CODE_STYLE.md
 [testing]: ../../TESTING.md
