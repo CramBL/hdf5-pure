@@ -12,6 +12,7 @@ use std::collections::VecDeque;
 use std::ops::Range;
 
 use hdf5_pure_core::PhysicalAddress;
+use hdf5_pure_core::TraversalLimit;
 use hdf5_pure_format::__private::GroupLinkStorage;
 use hdf5_pure_format::__private::LinkCreationPolicy;
 use hdf5_pure_format::__private::OwnedLink;
@@ -31,7 +32,6 @@ use crate::object_graph::ObjectGraph;
 use crate::object_graph::ObjectId;
 use crate::object_graph::ObjectIndex;
 use crate::object_graph::TraversalBudget;
-use crate::object_graph::TraversalLimit;
 use crate::object_header::ObjectClass;
 use crate::object_path::LinkName;
 use crate::object_path::LinkNameBuf;

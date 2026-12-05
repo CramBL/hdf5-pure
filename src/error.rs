@@ -14,6 +14,8 @@ use core::fmt;
 
 #[cfg(feature = "std")]
 use hdf5_pure_core::EditStorageConflict;
+#[cfg(feature = "std")]
+use hdf5_pure_core::TraversalLimit;
 
 #[cfg(feature = "std")]
 use crate::address::StoredAddress;
@@ -23,8 +25,6 @@ use crate::free_sections::FreeSectionsError;
 use crate::message_type::MessageType;
 #[cfg(feature = "std")]
 use crate::object_graph::TraversalError;
-#[cfg(feature = "std")]
-use crate::object_graph::TraversalLimit;
 
 pub use hdf5_pure_core::FormatError;
 pub use hdf5_pure_core::OBJECT_HEADER_MESSAGE_MAX;

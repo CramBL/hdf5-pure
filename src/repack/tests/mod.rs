@@ -3,6 +3,7 @@ use std::sync::atomic::Ordering;
 use std::thread;
 
 use ::test_util;
+use hdf5_pure_core::TraversalLimit;
 use hdf5_pure_format::__private::{AccessMode, Encode, ObjectHeader};
 use rstest::rstest;
 use test_util::data_layout;
@@ -14,7 +15,6 @@ use crate::address::StoredAddress;
 use crate::address::StoredAddressExt;
 use crate::data_layout::{ChunkIndexLayout, ChunkedLayoutFlags};
 use crate::filter_pipeline::FilterDescription;
-use crate::object_graph::TraversalLimit;
 use crate::scaleoffset::{FillAvailability, ScaleOffsetFill};
 use crate::shared_message::ResolvedBody;
 use crate::source::BytesSource;

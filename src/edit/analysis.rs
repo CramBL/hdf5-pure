@@ -7,6 +7,7 @@ use std::sync::Arc;
 
 use hdf5_pure_core::__private::FileRange;
 use hdf5_pure_core::PhysicalAddress;
+use hdf5_pure_core::TraversalLimit;
 use hdf5_pure_space::__private::FreeClass;
 
 use crate::access_mode::AccessMode;
@@ -16,7 +17,7 @@ use crate::group::v1 as group_v1;
 use crate::group::v2 as group_v2;
 use crate::object_graph::{
     Expansion, HardLink, LinkIndex, ObjectGraph, ObjectId, ObjectIndex, ObjectTraversal,
-    TraversalBudget, TraversalLimit,
+    TraversalBudget,
 };
 use crate::object_header::ObjectHeader;
 use crate::object_path::ObjectPathBuf;
