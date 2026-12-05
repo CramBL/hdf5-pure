@@ -62,11 +62,9 @@ use crate::source::StoredRead;
 #[cfg(test)]
 use crate::width::{LengthWidth, OffsetWidth};
 
+#[test_util_hdf5::hdf5_bundled_tests]
 #[cfg(all(test, feature = "deflate"))]
-test_util_hdf5::hdf5_bundled_tests! {
-    #[cfg(test)]
-    mod native_crosschecks;
-}
+mod native_crosschecks;
 
 #[cfg(test)]
 const FORMAT_WIDTHS: FormatWidths = FormatWidths {

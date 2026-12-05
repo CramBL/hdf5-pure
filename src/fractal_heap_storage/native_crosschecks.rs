@@ -1,5 +1,6 @@
 //! Huge-object ownership and read crosschecks against libhdf5.
 
+#![cfg(test)]
 use hdf5_pure_core::__private::ByteLength;
 use hdf5_pure_format::__private::{FormatWidths, FractalHeapHeader, FractalHeapIdLayout};
 use hdf5_pure_space::__private::Extent;

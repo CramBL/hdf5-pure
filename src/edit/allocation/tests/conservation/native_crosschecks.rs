@@ -134,27 +134,25 @@ fn native_metadata_creation_after_interruption_preserves_values_and_ownership(
     native_metadata_creation_after_interruption(false, deferred);
 }
 
-test_util_hdf5::hdf5_1_12_tests! {
-    #[rstest]
-    #[case::existing(false)]
-    #[case::deferred(true)]
-    fn native_page_metadata_creation_after_interruption_preserves_values_and_ownership(
-        #[case] deferred: bool,
-    ) {
-        native_metadata_creation_after_interruption(true, deferred);
-    }
+#[test_util_hdf5::hdf5_1_12_tests]
+#[rstest]
+#[case::existing(false)]
+#[case::deferred(true)]
+fn native_page_metadata_creation_after_interruption_preserves_values_and_ownership(
+    #[case] deferred: bool,
+) {
+    native_metadata_creation_after_interruption(true, deferred);
 }
 
-test_util_hdf5::hdf5_1_10_series_tests! {
-    #[rstest]
-    #[case::existing(false)]
-    #[case::deferred(true)]
-    #[ignore = "HDF5 1.10 PAGE metadata creation produces an invalid free-section checksum"]
-    fn native_page_metadata_creation_after_interruption_preserves_values_and_ownership(
-        #[case] deferred: bool,
-    ) {
-        native_metadata_creation_after_interruption(true, deferred);
-    }
+#[test_util_hdf5::hdf5_1_10_series_tests]
+#[rstest]
+#[case::existing(false)]
+#[case::deferred(true)]
+#[ignore = "HDF5 1.10 PAGE metadata creation produces an invalid free-section checksum"]
+fn native_page_metadata_creation_after_interruption_preserves_values_and_ownership(
+    #[case] deferred: bool,
+) {
+    native_metadata_creation_after_interruption(true, deferred);
 }
 
 fn native_metadata_creation_after_interruption(paged: bool, deferred: bool) {

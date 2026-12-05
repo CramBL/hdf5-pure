@@ -1,5 +1,6 @@
 //! Dataset, free-space, and PAGE publication recovery crosschecks against libhdf5.
 
+#![cfg(test)]
 use std::collections::HashMap;
 use std::path::Path;
 use std::sync::Arc;

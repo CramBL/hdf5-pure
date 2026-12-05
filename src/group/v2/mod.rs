@@ -60,11 +60,9 @@ pub(crate) mod storage;
 #[cfg(test)]
 mod test_util;
 
+#[test_util_hdf5::hdf5_1_10_tests]
 #[cfg(test)]
-test_util_hdf5::hdf5_1_10_tests! {
-    #[cfg(test)]
-    mod native_crosschecks;
-}
+mod native_crosschecks;
 
 /// Returns the physical object-header position reached through hard and soft links.
 ///
