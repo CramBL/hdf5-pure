@@ -1,198 +1,200 @@
-use hdf5_pure_core::PhysicalAddress;
+use alloc::vec;
+use alloc::vec::Vec;
+
+use hdf5_pure_core::__private::ElementCount;
+use hdf5_pure_core::DatatypeMemberName;
+use hdf5_pure_format::__private::VariableLengthDescriptor;
 use rstest::rstest;
-use test_util::variable_length_descriptor::Address;
+use test_util::global_heap;
+use test_util::widths::Widths;
 
-use super::*;
+use crate::DatatypeByteOrder;
+use crate::FixedPointType;
+use crate::VariableLengthType;
+use crate::datatype::{CharacterSet, CompoundMember, Datatype, StringPadding};
+use crate::error::FormatError;
+use crate::vl_data::{self, CheckedVlDescriptors, VlenStringReadOptions};
+use crate::width::OffsetWidth;
 
-#[rstest]
-#[case::heap_backed_empty(0, 7)]
-#[case::multiple_elements(3, 400)]
-#[case::full_wire_fields(u32::MAX, u32::MAX)]
-fn descriptor_adapter_preserves_wire_fields_and_count_units(
-    #[case] count: u32,
-    #[case] index: u32,
-    #[values(
-        Address::Two(0x1234),
-        Address::Four(0x1234_5678),
-        Address::Eight(0x1234_5678_9abc_def0)
-    )]
-    address: Address,
-) {
-    let offsets = OffsetWidth::try_from(address.width()).unwrap();
-    let mut raw = address.descriptor(count, index);
-    let size = raw.len();
-    raw.extend_from_slice(b"following");
-    let element = VlElement::parse(&raw, offsets).unwrap();
-    assert_eq!(
-        (
-            element.length,
-            element.collection_address.get(),
-            element.object_index
-        ),
-        (count, address.get(), index)
-    );
-    assert_eq!(VlElement::serialized_size(offsets), size);
-    assert_eq!(element.byte_len(2).unwrap(), u64::from(count) * 2);
+#[test]
+fn checked_descriptors_parse_two_elements() {
+    let mut raw = Vec::new();
+    raw.extend_from_slice(&global_heap::reference(5, 0x1000, 1, Widths::EIGHT));
+    raw.extend_from_slice(&global_heap::reference(5, 0x1000, 2, Widths::EIGHT));
+    let checked = CheckedVlDescriptors::parse(
+        &raw,
+        ElementCount::new(2),
+        OffsetWidth::Eight,
+        VlenStringReadOptions::default(),
+    )
+    .unwrap();
+    assert_eq!(checked.len(), 2);
+    assert_eq!(checked.total_element_count(), 10);
+    assert_eq!(checked.as_slice()[0].element_count(), 5);
+    assert_eq!(checked.as_slice()[0].collection_address().get(), 0x1000);
+    assert_eq!(checked.as_slice()[0].object_index(), 1);
+    assert_eq!(checked.as_slice()[1].element_count(), 5);
+    assert_eq!(checked.as_slice()[1].object_index(), 2);
 }
 
-#[rstest]
-fn descriptor_adapter_keeps_null_fields_before_identity_interpretation(
-    #[values(
-        Address::Two(0),
-        Address::Four(0),
-        Address::Eight(0),
-        Address::Two(u16::MAX),
-        Address::Four(u32::MAX),
-        Address::Eight(u64::MAX)
-    )]
-    address: Address,
-    #[values(0, 512)] base: u64,
-) {
-    let offsets = OffsetWidth::try_from(address.width()).unwrap();
-    let element = VlElement::parse(&address.descriptor(0, u32::MAX), offsets).unwrap();
+#[test]
+fn checked_descriptors_reject_truncated_input() {
+    let raw = vec![0u8; 10];
+    let error = CheckedVlDescriptors::parse(
+        &raw,
+        ElementCount::new(1),
+        OffsetWidth::Eight,
+        VlenStringReadOptions::default(),
+    )
+    .unwrap_err();
     assert_eq!(
-        (
-            element.length,
-            element.collection_address.get(),
-            element.object_index
-        ),
-        (0, address.get(), u32::MAX)
-    );
-    assert_eq!(element.heap_id(offsets, context(base)).unwrap(), None);
-}
-
-#[rstest]
-fn descriptor_adapter_resolves_defined_references_even_with_zero_count(
-    #[values(0, 1)] count: u32,
-    #[values(
-        Address::Two(0x1234),
-        Address::Four(u32::from(u16::MAX)),
-        Address::Eight(u64::from(u32::MAX))
-    )]
-    address: Address,
-    #[values(0, 512)] base: u64,
-) {
-    let offsets = OffsetWidth::try_from(address.width()).unwrap();
-    let element =
-        VlElement::parse(&address.descriptor(count, u32::from(u16::MAX)), offsets).unwrap();
-    assert_eq!(
-        element.heap_id(offsets, context(base)).unwrap(),
-        Some(GlobalHeapId {
-            collection: PhysicalAddress::new(base + address.get()),
-            index: NonZeroU16::new(u16::MAX).unwrap(),
-        })
-    );
-}
-
-#[rstest]
-fn descriptor_adapter_preserves_nonempty_zero_address_interpretation(
-    #[values(Address::Two(0), Address::Four(0), Address::Eight(0))] address: Address,
-    #[values(0, 512)] base: u64,
-) {
-    let offsets = OffsetWidth::try_from(address.width()).unwrap();
-    let element = VlElement::parse(&address.descriptor(1, 7), offsets).unwrap();
-    assert_eq!(
-        element.heap_id(offsets, context(base)).unwrap(),
-        Some(GlobalHeapId {
-            collection: PhysicalAddress::new(base),
-            index: NonZeroU16::new(7).unwrap(),
-        })
-    );
-}
-
-#[rstest]
-#[case::missing(0, IndexFailure::Missing)]
-#[case::above_member_field(u32::from(u16::MAX) + 1, IndexFailure::Wide("global heap object index 65536 does not fit u16"))]
-#[case::full_wire_index(
-    u32::MAX,
-    IndexFailure::Wide("global heap object index 4294967295 does not fit u16")
-)]
-fn descriptor_adapter_preserves_member_index_failures(
-    #[case] index: u32,
-    #[case] expected: IndexFailure,
-    #[values(0, 1)] count: u32,
-    #[values(Address::Two(4096), Address::Four(4096), Address::Eight(4096))] address: Address,
-) {
-    let offsets = OffsetWidth::try_from(address.width()).unwrap();
-    let element = VlElement::parse(&address.descriptor(count, index), offsets).unwrap();
-    let expected = match expected {
-        IndexFailure::Missing => FormatError::GlobalHeapObjectNotFound {
-            collection_address: 4608,
-            index: 0,
-        },
-        IndexFailure::Wide(message) => FormatError::VlDataError(message.into()),
-    };
-    assert_eq!(
-        element.heap_id(offsets, context(512)).unwrap_err(),
-        expected
-    );
-}
-
-#[rstest]
-fn descriptor_adapter_reports_undefined_before_resolution_or_index_narrowing(
-    #[values(
-        Address::Two(u16::MAX),
-        Address::Four(u32::MAX),
-        Address::Eight(u64::MAX)
-    )]
-    address: Address,
-    #[values(1, u32::MAX)] count: u32,
-) {
-    let offsets = OffsetWidth::try_from(address.width()).unwrap();
-    let element = VlElement::parse(&address.descriptor(count, u32::MAX), offsets).unwrap();
-    assert_eq!(
-        element.heap_id(offsets, context(512)).unwrap_err(),
-        FormatError::VlDataError("non-empty VL element has an undefined heap address".into())
-    );
-}
-
-#[rstest]
-fn descriptor_adapter_reports_resolution_overflow_before_index_narrowing(
-    #[values(0, 1)] count: u32,
-) {
-    let raw = Address::Eight(u64::MAX - 1).descriptor(count, u32::MAX);
-    let element = VlElement::parse(&raw, OffsetWidth::Eight).unwrap();
-    assert_eq!(
-        element
-            .heap_id(OffsetWidth::Eight, context(512))
-            .unwrap_err(),
-        FormatError::OffsetOverflow {
-            offset: u64::MAX - 1,
-            length: 512,
+        error,
+        FormatError::UnexpectedEof {
+            expected: 16,
+            available: 10,
         }
     );
 }
 
-#[rstest]
-fn descriptor_adapter_preserves_complete_frame_errors(
-    #[values(
-        Address::Two(0x1234),
-        Address::Four(0x1234_5678),
-        Address::Eight(0x1234_5678_9abc_def0)
-    )]
-    address: Address,
-    #[values(false, true)] empty: bool,
-) {
-    let raw = address.descriptor(3, 7);
-    let available = if empty { 0 } else { raw.len() - 1 };
+#[test]
+fn checked_descriptors_enforce_element_and_payload_limits() {
+    let mut raw = Vec::new();
+    raw.extend_from_slice(&global_heap::reference(5, 0x1000, 1, Widths::EIGHT));
+    raw.extend_from_slice(&global_heap::reference(6, 0x1000, 2, Widths::EIGHT));
+
     assert_eq!(
-        VlElement::parse(
-            &raw[..available],
-            OffsetWidth::try_from(address.width()).unwrap()
+        CheckedVlDescriptors::parse(
+            &raw,
+            ElementCount::new(2),
+            OffsetWidth::Eight,
+            VlenStringReadOptions::new().with_max_elements(1),
+        )
+        .unwrap_err(),
+        FormatError::VariableLengthElementLimitExceeded {
+            limit: 1,
+            actual: 2,
+        }
+    );
+    assert_eq!(
+        CheckedVlDescriptors::parse(
+            &raw,
+            ElementCount::new(2),
+            OffsetWidth::Eight,
+            VlenStringReadOptions::new().with_max_payload_bytes(10),
+        )
+        .unwrap_err(),
+        FormatError::VariableLengthByteLimitExceeded {
+            limit: 10,
+            required: 11,
+        }
+    );
+    assert_eq!(
+        vl_data::vlen_string_payload_size(&raw, ElementCount::new(2), OffsetWidth::Eight).unwrap(),
+        11
+    );
+}
+
+#[rstest]
+#[case::two(OffsetWidth::Two)]
+#[case::four(OffsetWidth::Four)]
+#[case::eight(OffsetWidth::Eight)]
+fn embedded_descriptor_extraction_groups_slots_and_preserves_offsets(#[case] offsets: OffsetWidth) {
+    let ref_size = VariableLengthDescriptor::serialized_size(offsets);
+    let widths = Widths::new(usize::from(offsets.get()), 8);
+    let datatype = Datatype::Compound {
+        size: (ref_size + 4 + ref_size) as u32,
+        members: vec![
+            CompoundMember::new(
+                DatatypeMemberName::new("label").unwrap(),
+                0,
+                Datatype::VariableLength(VariableLengthType::string(
+                    StringPadding::NullTerminate,
+                    CharacterSet::Utf8,
+                )),
+            ),
+            CompoundMember::new(
+                DatatypeMemberName::new("id").unwrap(),
+                ref_size as u64,
+                Datatype::FixedPoint(
+                    FixedPointType::new(4, DatatypeByteOrder::LittleEndian, true, 0, 32).unwrap(),
+                ),
+            ),
+            CompoundMember::new(
+                DatatypeMemberName::new("values").unwrap(),
+                (ref_size + 4) as u64,
+                Datatype::VariableLength(VariableLengthType::sequence(Datatype::FixedPoint(
+                    FixedPointType::new(4, DatatypeByteOrder::LittleEndian, true, 0, 32).unwrap(),
+                ))),
+            ),
+        ],
+    };
+    let slots = hdf5_pure_format::__private::embedded_vlen_slots(&datatype, offsets)
+        .unwrap()
+        .unwrap();
+    let stride = slots.element_size();
+    let mut raw = Vec::new();
+    for (index, (label_len, values_len)) in [(3u32, 2u32), (0u32, 4u32)].into_iter().enumerate() {
+        raw.extend_from_slice(&global_heap::reference(
+            label_len,
+            0x200,
+            (index * 2 + 1) as u32,
+            widths,
+        ));
+        raw.extend_from_slice(&(index as i32).to_le_bytes());
+        raw.extend_from_slice(&global_heap::reference(
+            values_len,
+            0x200,
+            (index * 2 + 2) as u32,
+            widths,
+        ));
+    }
+
+    let extracted = vl_data::extract_embedded_vl_descriptors(
+        &raw,
+        &slots,
+        ElementCount::new(2),
+        VlenStringReadOptions::default(),
+    )
+    .unwrap();
+    assert_eq!(
+        extracted.offsets,
+        vec![0, stride, ref_size + 4, stride + ref_size + 4]
+    );
+    assert_eq!(extracted.slots.len(), 2);
+    assert_eq!(extracted.slots[0].element_size, 1);
+    assert_eq!(extracted.slots[0].descriptors.total_element_count(), 3);
+    assert_eq!(extracted.slots[1].element_size, 4);
+    assert_eq!(extracted.slots[1].descriptors.total_element_count(), 6);
+}
+
+#[test]
+fn embedded_descriptor_extraction_returns_empty_for_zero_elements_and_rejects_short_buffers() {
+    let datatype = Datatype::VariableLength(VariableLengthType::string(
+        StringPadding::NullTerminate,
+        CharacterSet::Utf8,
+    ));
+    let slots = vl_data::embedded_vlen_slots(&datatype).unwrap();
+    let empty = vl_data::extract_embedded_vl_descriptors(
+        &[],
+        &slots,
+        ElementCount::new(0),
+        VlenStringReadOptions::default(),
+    )
+    .unwrap();
+    assert!(empty.offsets.is_empty());
+    assert!(empty.slots.is_empty());
+
+    assert_eq!(
+        vl_data::extract_embedded_vl_descriptors(
+            &[0u8; 15],
+            &slots,
+            ElementCount::new(1),
+            VlenStringReadOptions::default(),
         )
         .unwrap_err(),
         FormatError::UnexpectedEof {
-            expected: raw.len(),
-            available,
+            expected: 16,
+            available: 15,
         }
     );
-}
-
-fn context(base: u64) -> AddressMap {
-    AddressMap::from_effective_base(BaseAddress::new(base))
-}
-
-enum IndexFailure {
-    Missing,
-    Wide(&'static str),
 }

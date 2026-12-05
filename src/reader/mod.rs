@@ -20,6 +20,7 @@ use hdf5_pure_format::__private::LinkStorageError;
 use hdf5_pure_format::__private::ObjectHeaderVersion;
 use hdf5_pure_format::__private::OwnedLink;
 use hdf5_pure_format::__private::Parsed;
+use hdf5_pure_format::__private::VariableLengthDescriptor;
 use hdf5_pure_format::__private::read;
 
 use hdf5_pure_core::__private::FileRange;
@@ -87,6 +88,7 @@ use crate::filter_pipeline::RetainedFilterPipeline;
 use crate::free_sections::FreeSections;
 use crate::free_sections::PersistedFreeSections;
 use crate::free_sections::ReusableSpaceStats;
+use crate::global_heap;
 use crate::group::v1 as group_v1;
 use crate::group::v1::GroupEntry;
 use crate::group::v2 as group_v2;
@@ -122,7 +124,7 @@ use crate::superblock::LocatedSuperblock;
 use crate::superblock::Superblock;
 use crate::symbol_table::SymbolTableMessage;
 use crate::types::{self, AttrValue, DType};
-use crate::vl_data::{self, VlElement, VlenStringReadOptions};
+use crate::vl_data::{self, CheckedVlDescriptors, VlenStringReadOptions};
 use crate::width::FormatWidths;
 
 mod opened_source;
@@ -2026,6 +2028,11 @@ impl FileInner {
     /// Returns the mapping between stored addresses and physical positions in this image.
     pub(crate) const fn address_map(&self) -> AddressMap {
         self.opened.address_map()
+    }
+
+    /// Returns the format widths and address mapping for this image.
+    pub(crate) const fn image_format(&self) -> ImageFormat {
+        ImageFormat::new(self.widths, self.address_map())
     }
 
     /// Returns the mode this file reads under.
@@ -7561,8 +7568,17 @@ the same commit to replace it",
     ///
     /// Both limits are checked before any string payload is materialized.
     pub fn read_vlen_strings(&self, options: VlenStringReadOptions) -> Result<Vec<String>, Error> {
-        let mut strings = Vec::new();
-        self.visit_vlen_strings(options, |string| strings.push(string.to_owned()))?;
+        let descriptors = self.read_vlen_string_descriptors(options)?;
+        let mut strings = Vec::with_capacity(descriptors.len());
+        self.file.with_source(|source| {
+            global_heap::visit_descriptor_payloads(
+                &SourceReader::new(source),
+                self.file.image_format(),
+                descriptors.as_slice(),
+                1,
+                |payload| strings.push(vl_data::decode_vl_string_owned(payload.into_bytes())),
+            )
+        })?;
         Ok(strings)
     }
 
@@ -7578,39 +7594,19 @@ the same commit to replace it",
     pub fn visit_vlen_strings<F>(
         &self,
         options: VlenStringReadOptions,
-        visitor: F,
+        mut visitor: F,
     ) -> Result<(), Error>
     where
         F: FnMut(&str),
     {
-        let datatype = self.datatype()?;
-        if !vl_data::is_vlen_string_datatype(&datatype) {
-            return Err(FormatError::TypeMismatch {
-                expected: "VariableLength string",
-                actual: "non-VariableLength string",
-            }
-            .into());
-        }
-        let count = self.dataspace()?.num_elements()?;
-        if let Some(limit) = options.max_elements()
-            && count > ElementCount::new(limit as u64)
-        {
-            return Err(FormatError::VariableLengthElementLimitExceeded {
-                limit,
-                actual: count.get(),
-            }
-            .into());
-        }
-        let raw = self.read_raw()?;
+        let descriptors = self.read_vlen_string_descriptors(options)?;
         self.file.with_source(|source| {
-            Ok(vl_data::visit_vl_strings_from_source(
-                source,
-                &raw,
-                count,
-                self.file.widths,
-                self.file.address_map(),
-                options,
-                visitor,
+            Ok(global_heap::visit_descriptor_payloads(
+                &SourceReader::new(source),
+                self.file.image_format(),
+                descriptors.as_slice(),
+                1,
+                |payload| visitor(&vl_data::decode_vl_string_bytes(payload.as_bytes())),
             )?)
         })
     }
@@ -7626,6 +7622,24 @@ the same commit to replace it",
         &self,
         options: VlenStringReadOptions,
     ) -> Result<Vec<vl_data::VlByteObject>, Error> {
+        let descriptors = self.read_vlen_string_descriptors(options)?;
+        let mut objects = Vec::with_capacity(descriptors.len());
+        self.file.with_source(|source| {
+            global_heap::visit_descriptor_payloads(
+                &SourceReader::new(source),
+                self.file.image_format(),
+                descriptors.as_slice(),
+                1,
+                |payload| objects.push(vl_data::vl_byte_object(payload.into_bytes())),
+            )
+        })?;
+        Ok(objects)
+    }
+
+    fn read_vlen_string_descriptors(
+        &self,
+        options: VlenStringReadOptions,
+    ) -> Result<CheckedVlDescriptors, Error> {
         let datatype = self.datatype()?;
         if !vl_data::is_vlen_string_datatype(&datatype) {
             return Err(FormatError::TypeMismatch {
@@ -7635,27 +7649,14 @@ the same commit to replace it",
             .into());
         }
         let count = self.dataspace()?.num_elements()?;
-        if let Some(limit) = options.max_elements()
-            && count > ElementCount::new(limit as u64)
-        {
-            return Err(FormatError::VariableLengthElementLimitExceeded {
-                limit,
-                actual: count.get(),
-            }
-            .into());
-        }
+        options.check_element_limit(count)?;
         let raw = self.read_raw()?;
-        self.file.with_source(|source| {
-            Ok(vl_data::read_vl_byte_objects_from_source(
-                source,
-                &raw,
-                count,
-                self.file.widths,
-                self.file.address_map(),
-                1, // VL string references count bytes
-                options,
-            )?)
-        })
+        Ok(CheckedVlDescriptors::parse(
+            &raw,
+            count,
+            self.file.widths.offsets,
+            options,
+        )?)
     }
 
     /// Read every element of a *non-string* variable-length (sequence) dataset as
@@ -7697,25 +7698,18 @@ the same commit to replace it",
             );
         }
         let count = self.dataspace()?.num_elements()?;
-        if let Some(limit) = options.max_elements()
-            && count > ElementCount::new(limit as u64)
-        {
-            return Err(FormatError::VariableLengthElementLimitExceeded {
-                limit,
-                actual: count.get(),
-            }
-            .into());
-        }
+        options.check_element_limit(count)?;
         let raw = self.read_raw()?;
-        let objects = self.file.with_source(|source| {
-            vl_data::read_vl_byte_objects_from_source(
-                source,
-                &raw,
-                count,
-                self.file.widths,
-                self.file.address_map(),
+        let descriptors =
+            CheckedVlDescriptors::parse(&raw, count, self.file.widths.offsets, options)?;
+        let mut objects = Vec::with_capacity(descriptors.len());
+        self.file.with_source(|source| {
+            global_heap::visit_descriptor_payloads(
+                &SourceReader::new(source),
+                self.file.image_format(),
+                descriptors.as_slice(),
                 element_size,
-                options,
+                |payload| objects.push(vl_data::vl_byte_object(payload.into_bytes())),
             )
         })?;
         Ok((objects, element_size))
@@ -7745,16 +7739,7 @@ the same commit to replace it",
             )
             .into());
         }
-        let stride = slots.element_size();
-        if let Some(limit) = options.max_elements()
-            && n > ElementCount::new(limit as u64)
-        {
-            return Err(FormatError::VariableLengthElementLimitExceeded {
-                limit,
-                actual: n.get(),
-            }
-            .into());
-        }
+        options.check_element_limit(n)?;
 
         // A zero-element dataset owns no element bytes, so there is no storage
         // to visit: skip the read rather than open a dataset the C library
@@ -7764,46 +7749,25 @@ the same commit to replace it",
         } else {
             self.read_raw()?
         };
-        let n_usize = n.to_usize()?;
-        let needed = n_usize
-            .checked_mul(stride)
-            .ok_or(FormatError::OffsetOverflow {
-                offset: n.get(),
-                length: stride as u64,
-            })?;
-        let elements = raw.get(..needed).ok_or(FormatError::UnexpectedEof {
-            expected: needed,
-            available: raw.len(),
-        })?;
-
-        let mut offsets = Vec::with_capacity(n_usize * slots.len());
-        let mut objects = Vec::with_capacity(n_usize * slots.len());
-        for (descriptor, element_size) in slots.slots_in(elements) {
-            // Gather this slot's reference from every element into a dense buffer,
-            // which is the shape the shared VL reader consumes. Each slot has its
-            // own base-type width, so they are resolved a slot at a time rather
-            // than in one pass.
-            let mut dense = Vec::with_capacity(n_usize * descriptor.len());
-            for (index, element) in elements.chunks_exact(stride).enumerate() {
-                dense.extend_from_slice(&element[descriptor.clone()]);
-                offsets.push(index * stride + descriptor.start);
+        let extracted = vl_data::extract_embedded_vl_descriptors(&raw, slots, n, options)?;
+        let mut objects = Vec::with_capacity(extracted.offsets.len());
+        self.file.with_source(|source| {
+            let reader = SourceReader::new(source);
+            let format = self.file.image_format();
+            for slot in &extracted.slots {
+                global_heap::visit_descriptor_payloads(
+                    &reader,
+                    format,
+                    slot.descriptors.as_slice(),
+                    slot.element_size,
+                    |payload| objects.push(vl_data::vl_byte_object(payload.into_bytes())),
+                )?;
             }
-            let resolved = self.file.with_source(|source| {
-                vl_data::read_vl_byte_objects_from_source(
-                    source,
-                    &dense,
-                    n,
-                    self.file.widths,
-                    self.file.address_map(),
-                    element_size,
-                    options,
-                )
-            })?;
-            objects.extend(resolved);
-        }
+            Ok::<(), FormatError>(())
+        })?;
         Ok(vl_data::EmbeddedVlData {
             raw,
-            offsets,
+            offsets: extracted.offsets,
             objects,
         })
     }
@@ -8573,18 +8537,22 @@ the same commit to replace it",
         if !vl_data::is_vlen_string_datatype(datatype) {
             return Ok(data_read::read_as_strings(raw, datatype)?);
         }
-        let reference_size = VlElement::serialized_size(self.file.widths.offsets);
+        let reference_size = VariableLengthDescriptor::serialized_size(self.file.widths.offsets);
         let elements = ElementCount::new((raw.len() / reference_size) as u64);
-        let mut strings = Vec::new();
+        let descriptors = CheckedVlDescriptors::parse(
+            raw,
+            elements,
+            self.file.widths.offsets,
+            VlenStringReadOptions::default(),
+        )?;
+        let mut strings = Vec::with_capacity(descriptors.len());
         self.file.with_source(|source| -> Result<(), Error> {
-            Ok(vl_data::visit_vl_strings_from_source(
-                source,
-                raw,
-                elements,
-                self.file.widths,
-                self.file.address_map(),
-                VlenStringReadOptions::default(),
-                |string| strings.push(String::from(string)),
+            Ok(global_heap::visit_descriptor_payloads(
+                &SourceReader::new(source),
+                self.file.image_format(),
+                descriptors.as_slice(),
+                1,
+                |payload| strings.push(vl_data::decode_vl_string_owned(payload.into_bytes())),
             )?)
         })?;
         Ok(strings)

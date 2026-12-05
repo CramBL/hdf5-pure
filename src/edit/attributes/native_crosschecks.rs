@@ -3,6 +3,7 @@
 use hdf5_pure_core::__private::FileRange;
 use hdf5_pure_core::PhysicalAddress;
 use hdf5_pure_format::__private::Encode;
+use hdf5_pure_format::__private::VariableLengthDescriptor;
 use rstest::rstest;
 use test_util_hdf5::attr;
 use test_util_hdf5::file;
@@ -17,7 +18,6 @@ use crate::reader::OpenedSource;
 use crate::source::BytesSource;
 use crate::superblock;
 use crate::type_builders;
-use crate::vl_data::VlElement;
 use crate::width::{FormatWidths, LengthWidth, OffsetWidth};
 
 use super::{AttrOp, CompactAttrFixup, EditedAttrs};
@@ -67,7 +67,7 @@ fn attribute_plans_preserve_native_values_at_independent_widths(
         let slots = super::read_attr_slots(&source, &region).unwrap().0;
         assert_eq!(
             slots["original"].attribute.message().raw_data.len(),
-            3 * VlElement::serialized_size(offsets)
+            3 * VariableLengthDescriptor::serialized_size(offsets)
         );
         let mut operations = vec![AttrOp::Set {
             name: "added".into(),
