@@ -2,6 +2,7 @@ use core::num::NonZeroUsize;
 use std::cell::Cell;
 
 use hdf5_pure_core::__private::ByteLength;
+use hdf5_pure_format::__private::Encode;
 use test_util::checksum;
 use test_util::object_header::v2::{self, Header, HeaderFlags, Timestamps};
 use test_util::object_header::{Message, MessageFlags as WireFlags, MessageType as WireType};
@@ -191,7 +192,8 @@ fn compact_reconstruction_preserves_records_and_optional_prefixes(
     );
     let body = write::FileSpaceInfo::new(WIDTHS, &placeholder)
         .unwrap()
-        .to_bytes();
+        .to_bytes()
+        .unwrap();
     let replacement = prepared.rewrite(&placeholder).unwrap();
     assert_eq!(&replacement[..], &expected_records(&body));
     assert_eq!(replacement.props(), fixture.props);
@@ -208,7 +210,8 @@ fn compact_reconstruction_preserves_records_and_optional_prefixes(
     );
     let final_body = write::FileSpaceInfo::new(WIDTHS, &final_info)
         .unwrap()
-        .to_bytes();
+        .to_bytes()
+        .unwrap();
     assert_ne!(body, final_body);
     let replacement = prepared.rewrite(&final_info).unwrap();
     assert_eq!(&replacement[..], &expected_records(&final_body));
@@ -220,7 +223,8 @@ fn compact_reconstruction_preserves_records_and_optional_prefixes(
         .unwrap()
         .into_allocation(allocation.start(), allocation.len().get())
         .unwrap()
-        .encode();
+        .encode()
+        .unwrap();
     assert_eq!(
         u64::try_from(encoded.len()).unwrap(),
         allocation.len().get()

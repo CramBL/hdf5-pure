@@ -230,7 +230,7 @@ impl SectionFields {
 fn read_uint_le(bytes: &[u8]) -> u64 {
     let mut v = 0u64;
     for (i, &b) in bytes.iter().enumerate() {
-        v |= (b as u64) << (8 * i);
+        v |= u64::from(b) << (8 * i);
     }
     v
 }

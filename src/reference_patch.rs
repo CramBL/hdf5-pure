@@ -924,6 +924,7 @@ fn collect_slots(
 
 #[cfg(test)]
 mod tests {
+    use hdf5_pure_format::__private::Encode;
     use hdf5_pure_format::__private::ObjectHeaderVersion;
     use hdf5_pure_format::__private::write;
     use rstest::rstest;
@@ -1278,12 +1279,10 @@ mod tests {
     fn an_inline_reference_attribute_is_repointed_and_the_chunk_resealed() {
         let region = message_record(
             MessageType::ATTRIBUTE,
-            &hdf5_pure_format::__private::write::AttributeBody::v3(
-                &reference_attr("target", 300),
-                crate::file_writer::WIDTHS,
-            )
-            .unwrap()
-            .to_bytes(),
+            &write::AttributeBody::v3(&reference_attr("target", 300), crate::file_writer::WIDTHS)
+                .unwrap()
+                .to_bytes()
+                .unwrap(),
         );
         let (src, bytes) = image_with_header(&region);
         let (plan, scanned) = scan(&src, &[(300, 900)]);
@@ -1345,12 +1344,13 @@ mod tests {
         for sentinel in [0u64, u64::MAX] {
             let region = message_record(
                 MessageType::ATTRIBUTE,
-                &hdf5_pure_format::__private::write::AttributeBody::v3(
+                &write::AttributeBody::v3(
                     &reference_attr("target", sentinel),
                     crate::file_writer::WIDTHS,
                 )
                 .unwrap()
-                .to_bytes(),
+                .to_bytes()
+                .unwrap(),
             );
             let (src, bytes) = image_with_header(&region);
             let (plan, scanned) = scan(&src, &[(sentinel, 900), (0, 900)]);
@@ -1376,12 +1376,10 @@ mod tests {
         attr.raw_data = vec![0u8; 16];
         let region = message_record(
             MessageType::ATTRIBUTE,
-            &hdf5_pure_format::__private::write::AttributeBody::v3(
-                &attr,
-                crate::file_writer::WIDTHS,
-            )
-            .unwrap()
-            .to_bytes(),
+            &write::AttributeBody::v3(&attr, crate::file_writer::WIDTHS)
+                .unwrap()
+                .to_bytes()
+                .unwrap(),
         );
         let (src, _) = image_with_header(&region);
         let (plan, scanned) = scan(&src, &[(300, 900)]);
@@ -1426,12 +1424,11 @@ mod tests {
         // header, so nothing here can see what it holds. Reading that as "no
         // references in this object" is what would let a later commit skip the
         // walk over a file that needs it.
-        let attr = hdf5_pure_format::__private::write::AttributeBody::v3(
-            &reference_attr("target", 300),
-            crate::file_writer::WIDTHS,
-        )
-        .unwrap()
-        .to_bytes();
+        let attr =
+            write::AttributeBody::v3(&reference_attr("target", 300), crate::file_writer::WIDTHS)
+                .unwrap()
+                .to_bytes()
+                .unwrap();
         let mut record = message_record(MessageType::ATTRIBUTE, &attr);
         record[3] = MessageFlags::SHARED.get();
         let (src, _) = image_with_header(&record);
@@ -1451,12 +1448,10 @@ mod tests {
         let mut region = message_record(MessageType::NIL, &[0; 64]);
         region.extend_from_slice(&message_record(
             MessageType::ATTRIBUTE,
-            &hdf5_pure_format::__private::write::AttributeBody::v3(
-                &reference_attr("target", 300),
-                crate::file_writer::WIDTHS,
-            )
-            .unwrap()
-            .to_bytes(),
+            &write::AttributeBody::v3(&reference_attr("target", 300), crate::file_writer::WIDTHS)
+                .unwrap()
+                .to_bytes()
+                .unwrap(),
         ));
         let site = region.len() - 8;
         region.extend_from_slice(&message_record(MessageType::NIL, &[0; 32]));
@@ -1492,7 +1487,8 @@ mod tests {
                     base.relative(PhysicalAddress::new(TYPE_AT)).unwrap(),
                 )
                 .unwrap()
-                .to_bytes(),
+                .to_bytes()
+                .unwrap(),
             );
             shared[3] = MessageFlags::SHARED.get();
             let mut layout = vec![3u8, 0];
@@ -1630,12 +1626,10 @@ mod tests {
     fn an_address_no_relocation_names_is_left_alone() {
         let region = message_record(
             MessageType::ATTRIBUTE,
-            &hdf5_pure_format::__private::write::AttributeBody::v3(
-                &reference_attr("target", 300),
-                crate::file_writer::WIDTHS,
-            )
-            .unwrap()
-            .to_bytes(),
+            &write::AttributeBody::v3(&reference_attr("target", 300), crate::file_writer::WIDTHS)
+                .unwrap()
+                .to_bytes()
+                .unwrap(),
         );
         let (src, _) = image_with_header(&region);
         let (plan, _) = scan(&src, &[(301, 900), (299, 900)]);

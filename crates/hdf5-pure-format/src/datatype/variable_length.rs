@@ -15,7 +15,15 @@ pub fn datatype_holds_variable_length(datatype: &Datatype) -> bool {
         Datatype::Compound { members, .. } => members
             .iter()
             .any(|member| datatype_holds_variable_length(&member.datatype)),
-        _ => false,
+        Datatype::FixedPoint(_)
+        | Datatype::FloatingPoint(_)
+        | Datatype::Time(_)
+        | Datatype::String { .. }
+        | Datatype::BitField(_)
+        | Datatype::Opaque { .. }
+        | Datatype::Reference { .. }
+        | Datatype::Complex(_)
+        | _ => false,
     }
 }
 

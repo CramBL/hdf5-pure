@@ -130,7 +130,7 @@ impl<'a> RecordSplice<'a> {
     /// ```
     /// use hdf5_pure_format::__private::write::HeaderMessage;
     /// use hdf5_pure_format::__private::{
-    ///     AttributeInfoMessage, MessageFlags, MessageRecordLayout, RecordSplice,
+    ///     AttributeInfoMessage, Encode, MessageFlags, MessageRecordLayout, RecordSplice,
     /// };
     /// use hdf5_pure_format::{FormatError, MessageType, OffsetWidth};
     ///
@@ -533,7 +533,7 @@ mod tests {
         assert_eq!(
             replaced,
             splice
-                .replace_record(MessageFlags::NONE, 0, &replacement.to_bytes())
+                .replace_record(MessageFlags::NONE, 0, &replacement.to_bytes().unwrap())
                 .unwrap()
         );
     }

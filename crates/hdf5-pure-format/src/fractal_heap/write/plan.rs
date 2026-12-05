@@ -408,25 +408,24 @@ impl ManagedHeapPlan {
         let mut fill = 0;
         for (index, &size) in self.sizes.iter().enumerate() {
             loop {
-                if let Some(block) = self.directs.last_mut() {
-                    if block
+                if let Some(block) = self.directs.last_mut()
+                    && block
                         .size
                         .checked_sub(fill)
                         .ok_or(ManagedHeapPlanError::HeapSpace)?
                         >= size
-                    {
-                        block.objects.push(index);
-                        self.offsets.push(
-                            block
-                                .heap_offset
-                                .checked_add(fill)
-                                .ok_or(ManagedHeapPlanError::HeapSpace)?,
-                        );
-                        fill = fill
-                            .checked_add(size)
-                            .ok_or(ManagedHeapPlanError::HeapSpace)?;
-                        break;
-                    }
+                {
+                    block.objects.push(index);
+                    self.offsets.push(
+                        block
+                            .heap_offset
+                            .checked_add(fill)
+                            .ok_or(ManagedHeapPlanError::HeapSpace)?,
+                    );
+                    fill = fill
+                        .checked_add(size)
+                        .ok_or(ManagedHeapPlanError::HeapSpace)?;
+                    break;
                 }
                 let (heap_offset, block_size) = self.locate(cursor)?;
                 if self.geometry.max_heap_size() < 64

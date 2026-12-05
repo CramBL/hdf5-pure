@@ -236,7 +236,16 @@ impl ElementLayout {
                 let size = size.to_usize()?;
                 (size, size, ElementKind::Compound(fields))
             }
-            _ => {
+            Datatype::FixedPoint(_)
+            | Datatype::FloatingPoint(_)
+            | Datatype::Time(_)
+            | Datatype::String { .. }
+            | Datatype::BitField(_)
+            | Datatype::Opaque { .. }
+            | Datatype::Reference { .. }
+            | Datatype::Enumeration(_)
+            | Datatype::Complex(_)
+            | _ => {
                 let size = datatype.type_size().to_usize()?;
                 (size, size, ElementKind::Fixed)
             }
@@ -360,7 +369,7 @@ impl ElementLayout {
         match &self.kind {
             ElementKind::Fixed => false,
             ElementKind::Compound(fields) => !fields.is_empty(),
-            _ => true,
+            ElementKind::Array { .. } | ElementKind::Reference => true,
         }
     }
 }

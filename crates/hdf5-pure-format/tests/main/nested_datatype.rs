@@ -6,8 +6,8 @@ use hdf5_pure_core::FixedPointType;
 use hdf5_pure_core::FormatError;
 use hdf5_pure_core::ReferenceType;
 use hdf5_pure_format::__private as format;
-use hdf5_pure_format::__private::DecodePrefix;
 use hdf5_pure_format::__private::read;
+use hdf5_pure_format::__private::{DecodePrefix, Encode};
 use rstest::rstest;
 use test_util::dataspace;
 use test_util::datatype;
@@ -244,7 +244,7 @@ fn serialize(attribute: &format::AttributeMessage, version: u8) -> Result<Vec<u8
     } else {
         format::write::AttributeBody::new(attribute, WIDTHS)
     }
-    .map(|prepared| prepared.to_bytes())
+    .and_then(|prepared| prepared.to_bytes())
 }
 
 fn attribute(datatype: Datatype) -> format::AttributeMessage {

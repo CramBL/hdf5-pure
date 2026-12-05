@@ -1,10 +1,10 @@
 use super::reference::*;
 use super::write;
 use crate::address::{StoredAddress, StoredAddressExt};
-use crate::codec::{DecodePrefix, Parsed};
+use crate::codec::{DecodePrefix, Encode};
 use crate::error::FormatError;
 use crate::message_type::MessageType;
-use crate::width::{FormatWidths, OffsetWidth};
+use crate::width::{FormatWidths, LengthWidth, OffsetWidth};
 
 /// Version 2 is version + type + address, with no reserved bytes. This is the
 /// encoding libhdf5 writes for every committed datatype, so reading the
@@ -14,7 +14,9 @@ fn parse_v2_committed_ref() {
     let mut data = vec![2, REF_TYPE_COMMITTED];
     data.extend_from_slice(&0x320u64.to_le_bytes());
 
-    let shared = decode(&data, 8, 8).unwrap();
+    let shared = SharedMessageRef::decode_prefix(&data, WIDTHS_8)
+        .unwrap()
+        .into_value();
     assert_eq!(shared.version, 2);
     assert_eq!(shared.ref_type, REF_TYPE_COMMITTED);
     assert_eq!(
@@ -29,7 +31,9 @@ fn parse_v2_committed_ref() {
 #[test]
 fn parse_v2_ref_as_libhdf5_writes_it() {
     let data = [0x02, 0x02, 0x20, 0x03, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00];
-    let shared = decode(&data, 8, 8).unwrap();
+    let shared = SharedMessageRef::decode_prefix(&data, WIDTHS_8)
+        .unwrap()
+        .into_value();
     assert_eq!(
         shared.location,
         SharedLocation::ObjectHeader(StoredAddress::new(800))
@@ -45,7 +49,9 @@ fn parse_v1_ref_skips_the_local_heap_address() {
     data.extend_from_slice(&0x1111u64.to_le_bytes()); // local heap address
     data.extend_from_slice(&0x5678u64.to_le_bytes()); // object header address
 
-    let shared = decode(&data, 8, 8).unwrap();
+    let shared = SharedMessageRef::decode_prefix(&data, WIDTHS_8)
+        .unwrap()
+        .into_value();
     assert_eq!(shared.version, 1);
     assert_eq!(
         shared.location,
@@ -62,7 +68,9 @@ fn parse_v1_ref_uses_the_files_length_size() {
     data.extend_from_slice(&0x1111u32.to_le_bytes()); // local heap address
     data.extend_from_slice(&0x5678u32.to_le_bytes()); // object header address
 
-    let shared = decode(&data, 4, 4).unwrap();
+    let shared = SharedMessageRef::decode_prefix(&data, WIDTHS_4)
+        .unwrap()
+        .into_value();
     assert_eq!(
         shared.location,
         SharedLocation::ObjectHeader(StoredAddress::new(0x5678))
@@ -74,7 +82,9 @@ fn parse_v3_committed_ref() {
     let mut data = vec![3, REF_TYPE_COMMITTED];
     data.extend_from_slice(&0xABCDu64.to_le_bytes());
 
-    let shared = decode(&data, 8, 8).unwrap();
+    let shared = SharedMessageRef::decode_prefix(&data, WIDTHS_8)
+        .unwrap()
+        .into_value();
     assert_eq!(shared.version, 3);
     assert_eq!(
         shared.location,
@@ -89,7 +99,9 @@ fn parse_v3_sohm_ref() {
     let mut data = vec![3, REF_TYPE_SOHM];
     data.extend_from_slice(&[0xAA, 0xBB, 0xCC, 0xDD, 0x11, 0x22, 0x33, 0x44]);
 
-    let shared = decode(&data, 8, 8).unwrap();
+    let shared = SharedMessageRef::decode_prefix(&data, WIDTHS_8)
+        .unwrap()
+        .into_value();
     assert_eq!(shared.ref_type, REF_TYPE_SOHM);
     assert_eq!(
         shared.location,
@@ -102,10 +114,13 @@ fn parse_v3_sohm_ref() {
 #[test]
 fn a_heap_reference_round_trips_through_its_encoding() {
     let id = [0xAA, 0xBB, 0xCC, 0xDD, 0x11, 0x22, 0x33, 0x44];
-    let encoded = write::SharedReference::heap(id).to_bytes();
+    let encoded = write::SharedReference::heap(id).to_bytes().unwrap();
     assert_eq!(encoded[0], 3);
     assert_eq!(
-        decode(&encoded, 8, 8).unwrap().location,
+        SharedMessageRef::decode_prefix(&encoded, WIDTHS_8)
+            .unwrap()
+            .into_value()
+            .location,
         SharedLocation::SohmHeap(id)
     );
 }
@@ -113,7 +128,7 @@ fn a_heap_reference_round_trips_through_its_encoding() {
 #[test]
 fn parse_v3_sohm_too_short() {
     let data = vec![3, REF_TYPE_SOHM, 0xAA, 0xBB];
-    let err = decode(&data, 8, 8).unwrap_err();
+    let err = SharedMessageRef::decode_prefix(&data, WIDTHS_8).unwrap_err();
     assert_eq!(
         err,
         FormatError::UnexpectedEof {
@@ -126,14 +141,14 @@ fn parse_v3_sohm_too_short() {
 #[test]
 fn invalid_version() {
     let data = vec![99, 0];
-    let err = decode(&data, 8, 8).unwrap_err();
+    let err = SharedMessageRef::decode_prefix(&data, WIDTHS_8).unwrap_err();
     assert_eq!(err, FormatError::InvalidSharedMessageVersion(99));
 }
 
 #[test]
 fn truncated_data() {
     let data = vec![3u8]; // too short
-    let err = decode(&data, 8, 8).unwrap_err();
+    let err = SharedMessageRef::decode_prefix(&data, WIDTHS_8).unwrap_err();
     assert_eq!(
         err,
         FormatError::UnexpectedEof {
@@ -148,7 +163,9 @@ fn parse_four_byte_offsets() {
     let mut data = vec![3, REF_TYPE_COMMITTED];
     data.extend_from_slice(&0x1000u32.to_le_bytes());
 
-    let shared = decode(&data, 4, 4).unwrap();
+    let shared = SharedMessageRef::decode_prefix(&data, WIDTHS_4)
+        .unwrap()
+        .into_value();
     assert_eq!(
         shared.location,
         SharedLocation::ObjectHeader(StoredAddress::new(0x1000))
@@ -163,7 +180,10 @@ fn a_sohm_reference_names_no_committed_object() {
     let mut reference = vec![3, REF_TYPE_SOHM];
     reference.extend_from_slice(&[0xFF; 8]);
     assert_eq!(
-        decode(&reference, 8, 8).unwrap().object_header_address(),
+        SharedMessageRef::decode_prefix(&reference, WIDTHS_8)
+            .unwrap()
+            .into_value()
+            .object_header_address(),
         None
     );
 }
@@ -171,7 +191,10 @@ fn a_sohm_reference_names_no_committed_object() {
 /// Nothing resolves without the file the reference addresses.
 #[test]
 fn the_unresolvable_resolver_rejects_a_reference() {
-    let reference = decode(&[2, REF_TYPE_COMMITTED, 0, 0, 0, 0, 0, 0, 0, 0], 8, 8).unwrap();
+    let reference =
+        SharedMessageRef::decode_prefix(&[2, REF_TYPE_COMMITTED, 0, 0, 0, 0, 0, 0, 0, 0], WIDTHS_8)
+            .unwrap()
+            .into_value();
     let err = Unresolvable
         .resolve(&reference, MessageType::DATATYPE)
         .unwrap_err();
@@ -186,18 +209,26 @@ fn encoded_references_parse_back_to_their_locations() {
     let address = StoredAddress::new(800);
     let committed = write::SharedReference::object_header(OffsetWidth::Eight, address)
         .unwrap()
-        .to_bytes();
+        .to_bytes()
+        .unwrap();
     assert_eq!(
-        decode(&committed, 8, 8).map(|reference| reference.location),
+        SharedMessageRef::decode_prefix(&committed, WIDTHS_8)
+            .map(|parsed| parsed.into_value().location),
         Ok(SharedLocation::ObjectHeader(address))
     );
     assert_eq!(
-        decode(&committed, 8, 8).map(|reference| reference.object_header_address()),
+        SharedMessageRef::decode_prefix(&committed, WIDTHS_8)
+            .map(|parsed| parsed.into_value().object_header_address()),
         Ok(Some(address))
     );
 
     let heap_id = [7; FHEAP_ID_LEN];
-    let heap = decode(&write::SharedReference::heap(heap_id).to_bytes(), 8, 8).unwrap();
+    let heap = SharedMessageRef::decode_prefix(
+        &write::SharedReference::heap(heap_id).to_bytes().unwrap(),
+        WIDTHS_8,
+    )
+    .unwrap()
+    .into_value();
     assert_eq!(heap.object_header_address(), None);
     assert_eq!(
         Unresolvable.resolve(&heap, MessageType::DATASPACE),
@@ -207,7 +238,12 @@ fn encoded_references_parse_back_to_their_locations() {
     );
 }
 
-fn decode(data: &[u8], offset_size: u8, length_size: u8) -> Result<SharedMessageRef, FormatError> {
-    SharedMessageRef::decode_prefix(data, FormatWidths::from_sizes(offset_size, length_size)?)
-        .map(Parsed::into_value)
-}
+const WIDTHS_4: FormatWidths = FormatWidths {
+    offsets: OffsetWidth::Four,
+    lengths: LengthWidth::Four,
+};
+
+const WIDTHS_8: FormatWidths = FormatWidths {
+    offsets: OffsetWidth::Eight,
+    lengths: LengthWidth::Eight,
+};

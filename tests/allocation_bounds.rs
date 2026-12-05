@@ -52,6 +52,7 @@ use hdf5_pure_format::__private::AccessMode;
 use hdf5_pure_format::__private::ChunkIndexFields;
 use hdf5_pure_format::__private::ChunkIndexLayout;
 use hdf5_pure_format::__private::DataLayout;
+use hdf5_pure_format::__private::Encode;
 use hdf5_pure_format::__private::FormatWidths;
 use hdf5_pure_format::__private::GroupLinkStorage;
 use hdf5_pure_format::__private::LinkInfoMessage;
@@ -166,7 +167,9 @@ fn parsing_ten_thousand_hard_link_messages_has_bounded_allocations() {
         expected.push((name.into_bytes(), StoredAddress::new(address)));
     }
 
-    let info_bytes = LinkInfoMessage::compact(OffsetWidth::Eight, None, false).to_bytes();
+    let info_bytes = LinkInfoMessage::compact(OffsetWidth::Eight, None, false)
+        .to_bytes()
+        .unwrap();
 
     let (storage, measured) = allocation::measure("hard_link_messages_parse_and_assemble", || {
         let mut links = Vec::with_capacity(LINK_COUNT);
@@ -2660,9 +2663,10 @@ fn prepared_attribute_body_allocates_only_for_owned_output(
     .build();
 
     let (owned, measured) = allocation::measure(&format!("{region}_owned"), || {
-        hdf5_pure_format::__private::write::AttributeBody::new(&message, widths)
+        write::AttributeBody::new(&message, widths)
             .unwrap()
             .to_bytes()
+            .unwrap()
     });
     assert_eq!(measured.blocks, 1, "{measured}");
     assert_eq!(
@@ -2675,7 +2679,7 @@ fn prepared_attribute_body_allocates_only_for_owned_output(
 
     let mut output = vec![0xa5; expected.len()];
     let (written, measured) = allocation::measure(&format!("{region}_bounded"), || {
-        hdf5_pure_format::__private::write::AttributeBody::new(&message, widths)
+        write::AttributeBody::new(&message, widths)
             .unwrap()
             .write_into(&mut output)
             .unwrap()
@@ -2940,7 +2944,7 @@ fn prepared_dataspace_uses_only_the_destination_allocation() {
             .build();
 
     let (owned, measured) = allocation::measure("dataspace_owned", || {
-        hdf5_pure_format::__private::write::Dataspace::new(&dataspace, LengthWidth::Eight)
+        write::Dataspace::new(&dataspace, LengthWidth::Eight)
             .unwrap()
             .to_bytes()
     });
@@ -2955,7 +2959,7 @@ fn prepared_dataspace_uses_only_the_destination_allocation() {
 
     let mut output = vec![0xa5; expected.len()];
     let (written, measured) = allocation::measure("dataspace_bounded", || {
-        hdf5_pure_format::__private::write::Dataspace::new(&dataspace, LengthWidth::Eight)
+        write::Dataspace::new(&dataspace, LengthWidth::Eight)
             .unwrap()
             .write_into(&mut output)
             .unwrap()
@@ -3168,7 +3172,8 @@ fn pad_page_extension(path: &Path, chunks: usize) -> u64 {
             MessageType::FILE_SPACE_INFO,
             &hdf5_pure_format::__private::write::FileSpaceInfo::new(widths, &info)
                 .unwrap()
-                .to_bytes(),
+                .to_bytes()
+                .unwrap(),
         ))
         .message(
             Message::new(MessageType::UNKNOWN, &[0xA5; 13])
@@ -3193,7 +3198,8 @@ fn pad_page_extension(path: &Path, chunks: usize) -> u64 {
             MessageType::FILE_SPACE_INFO,
             &hdf5_pure_format::__private::write::FileSpaceInfo::new(widths, &info)
                 .unwrap()
-                .to_bytes(),
+                .to_bytes()
+                .unwrap(),
         ))
         .message(
             Message::new(MessageType::UNKNOWN, &[0xA5; 13])
@@ -3210,7 +3216,10 @@ fn pad_page_extension(path: &Path, chunks: usize) -> u64 {
         bytes.extend_from_slice(&piece);
     }
     bytes.resize(end, 0);
-    let encoded = write::Superblock::new(&superblock).unwrap().to_bytes();
+    let encoded = write::Superblock::new(&superblock)
+        .unwrap()
+        .to_bytes()
+        .unwrap();
     bytes[..encoded.len()].copy_from_slice(&encoded);
     std::fs::write(path, bytes).unwrap();
     u64::try_from(capacity).unwrap()

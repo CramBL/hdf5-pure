@@ -1,6 +1,7 @@
 use std::fs;
 
 use hdf5_pure_core::__private::FileRange;
+use hdf5_pure_format::__private::Encode;
 use hdf5_pure_space::__private::FreeClass;
 use hdf5_pure_space::__private::PageType;
 use rstest::rstest;
@@ -76,7 +77,9 @@ fn group_storage_excludes_children_and_aliases_prevent_retirement() {
     let owner = fixture.append_header(vec![
         Message::new(
             MessageType::LINK_INFO,
-            &crate::file_writer::compact_link_info(file_writer::OFFSET_WIDTH).to_bytes(),
+            &crate::file_writer::compact_link_info(file_writer::OFFSET_WIDTH)
+                .to_bytes()
+                .unwrap(),
         ),
         Message::new(MessageType::GROUP_INFO, &group::GROUP_INFO_BODY),
         global_heap_fixture::hard_link("value", value),

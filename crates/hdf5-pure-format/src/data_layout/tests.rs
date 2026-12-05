@@ -663,7 +663,8 @@ fn a_chunked_layout_uses_the_minimum_width_of_its_largest_dimension(
         WIDTHS_8_8,
     )
     .unwrap()
-    .to_bytes();
+    .to_bytes()
+    .unwrap();
     let mut expected = vec![
         data_layout::VERSION_FOUR,
         data_layout::CHUNKED_CLASS,
@@ -764,7 +765,8 @@ fn an_encoded_chunked_layout_parses_back_to_its_index(
     };
     let message = write::DataLayout::chunked(ChunkedLayoutFlags::NONE, &[20], 8, info, widths)
         .unwrap()
-        .to_bytes();
+        .to_bytes()
+        .unwrap();
     assert_eq!(
         DataLayout::decode_frame(&message, widths)
             .unwrap()
@@ -806,7 +808,8 @@ fn a_chunked_layout_stores_the_given_flags_and_the_single_index_flag_of_its_inde
     let message =
         write::DataLayout::chunked(ChunkedLayoutFlags::new(given), &[20], 8, info, WIDTHS_8_8)
             .unwrap()
-            .to_bytes();
+            .to_bytes()
+            .unwrap();
     assert_eq!(message[LAYOUT_PROPERTIES_OFFSET], stored);
     let DataLayout::Chunked { flags, .. } = DataLayout::decode_frame(&message, WIDTHS_8_8)
         .unwrap()
@@ -832,7 +835,8 @@ fn an_array_layout_stores_the_parameters_the_array_header_does(
 ) {
     let message = write::DataLayout::chunked(ChunkedLayoutFlags::NONE, &[10], 8, info, WIDTHS_8_8)
         .unwrap()
-        .to_bytes();
+        .to_bytes()
+        .unwrap();
     let mut expected = vec![4, LAYOUT_CLASS_CHUNKED, 0, 2, 1, 10, 8];
     expected.extend_from_slice(indexing);
     expected.extend_from_slice(&0x4000u64.to_le_bytes());
@@ -859,7 +863,8 @@ fn a_dimension_takes_the_narrowest_width_that_holds_the_largest(
         WIDTHS_8_8,
     )
     .unwrap()
-    .to_bytes();
+    .to_bytes()
+    .unwrap();
     assert_eq!(message[4], width);
     let DataLayout::Chunked {
         chunk_dimensions, ..
@@ -906,7 +911,8 @@ fn an_encoded_contiguous_layout_parses_back_to_its_address_and_size(
     let message =
         write::DataLayout::contiguous(version, Some(StoredAddress::new(0x800)), 24, widths)
             .unwrap()
-            .to_bytes();
+            .to_bytes()
+            .unwrap();
     assert_eq!(message[0], version.get());
     assert_eq!(
         DataLayout::decode_frame(&message, widths)
@@ -924,7 +930,8 @@ fn an_undefined_contiguous_address_parses_back_as_none() {
     let widths = FormatWidths::from_sizes(4, 8).unwrap();
     let message = write::DataLayout::contiguous(LayoutVersion::Four, None, 0, widths)
         .unwrap()
-        .to_bytes();
+        .to_bytes()
+        .unwrap();
     assert_eq!(
         DataLayout::decode_frame(&message, widths)
             .unwrap()
@@ -942,7 +949,8 @@ fn an_encoded_compact_layout_parses_back_to_its_data(
 ) {
     let message = write::DataLayout::compact(version, &[1, 2, 3])
         .unwrap()
-        .to_bytes();
+        .to_bytes()
+        .unwrap();
     assert_eq!(message[0], version.get());
     assert_eq!(
         DataLayout::decode_frame(&message, WIDTHS_8_8)
@@ -989,7 +997,8 @@ fn compact_decode_prefix_and_frame_track_exact_consumed_bytes(#[case] version: L
     let widths = FormatWidths::from_sizes(8, 8).unwrap();
     let exact = write::DataLayout::compact(version, &[0xaa, 0xbb, 0xcc])
         .unwrap()
-        .to_bytes();
+        .to_bytes()
+        .unwrap();
     let mut with_tail = exact.clone();
     with_tail.extend_from_slice(&[0xde, 0xad]);
 
@@ -1028,7 +1037,8 @@ fn contiguous_decode_prefix_and_frame_track_exact_consumed_bytes(
     let exact =
         write::DataLayout::contiguous(version, Some(StoredAddress::new(0x1200)), 96, widths)
             .unwrap()
-            .to_bytes();
+            .to_bytes()
+            .unwrap();
     let mut with_tail = exact.clone();
     with_tail.push(0x5a);
 
@@ -1286,7 +1296,8 @@ fn object_header_record_layout_body_retains_allocated_tail_while_exact_object_re
         widths,
     )
     .unwrap()
-    .to_bytes();
+    .to_bytes()
+    .unwrap();
     let mut allocated = exact.clone();
     allocated.extend_from_slice(&[0xaa, 0xbb, 0xcc]);
 
@@ -1367,7 +1378,7 @@ fn prepared_compact_layout_encodes_into_bounded_slice_and_round_trips(
     let mut output = vec![0x5a; len + 1];
     assert_eq!(prepared.encode_into(&mut output), Ok(len));
     assert_eq!(output[len], 0x5a);
-    assert_eq!(&output[..len], prepared.to_bytes().as_slice());
+    assert_eq!(&output[..len], prepared.to_bytes().unwrap().as_slice());
 
     let widths = FormatWidths::from_sizes(8, 8).unwrap();
     let decoded = read::DataLayout::decode_frame(&output[..len], widths).unwrap();
@@ -1434,7 +1445,7 @@ fn prepared_contiguous_layout_encodes_into_bounded_slice_and_round_trips(
     let mut output = vec![0x5a; len + 1];
     assert_eq!(prepared.encode_into(&mut output), Ok(len));
     assert_eq!(output[len], 0x5a);
-    assert_eq!(&output[..len], prepared.to_bytes().as_slice());
+    assert_eq!(&output[..len], prepared.to_bytes().unwrap().as_slice());
 
     let decoded = read::DataLayout::decode_frame(&output[..len], widths).unwrap();
     assert_eq!(decoded.version(), version);
@@ -1576,7 +1587,7 @@ fn prepared_chunked_v4_layout_round_trips_across_index_types_and_widths(
     let mut output = vec![0x5a; len + 1];
     assert_eq!(prepared.encode_into(&mut output), Ok(len));
     assert_eq!(output[len], 0x5a);
-    assert_eq!(&output[..len], prepared.to_bytes().as_slice());
+    assert_eq!(&output[..len], prepared.to_bytes().unwrap().as_slice());
 
     let decoded = read::DataLayout::decode_frame(&output[..len], widths).unwrap();
     assert_eq!(decoded.version(), LayoutVersion::Four);
@@ -1826,7 +1837,7 @@ fn encoded_index_field_writes_bounded_bytes_and_leaves_short_buffer_unchanged(
     let widths = FormatWidths { offsets, lengths };
     let prepared =
         write::DataLayout::chunked(ChunkedLayoutFlags::NONE, &[8], 4, index, widths).unwrap();
-    let mut body = prepared.to_bytes();
+    let mut body = prepared.to_bytes().unwrap();
     let fields = prepared.index_fields().unwrap();
     let new_address = StoredAddress::new(0x2345);
 
@@ -1878,7 +1889,8 @@ fn data_layout_decode_entry_points_delegate_to_decoded_data_layout() {
         widths,
     )
     .unwrap()
-    .to_bytes();
+    .to_bytes()
+    .unwrap();
     let mut with_tail = exact.clone();
     with_tail.extend_from_slice(&[0xaa, 0xbb]);
 

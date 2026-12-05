@@ -329,12 +329,9 @@ impl ExtensibleArrayBlockWriter {
             length,
             body: match self.layout.pages(count) {
                 Some(pages) => {
-                    #[cfg_attr(
-                        target_pointer_width = "32",
-                        expect(
-                            clippy::cast_possible_truncation,
-                            reason = "the checked block length fits usize and includes at least one byte per page"
-                        )
+                    #[expect(
+                        clippy::cast_possible_truncation,
+                        reason = "the checked block length fits usize and includes at least one byte per page"
                     )]
                     let count = pages as usize;
                     let prefix_len = self.layout.pages_offset_usize();

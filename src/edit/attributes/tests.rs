@@ -1,6 +1,6 @@
 use hdf5_pure_format::__private::{
-    AttributeContext, AttributePhaseChange, BorrowedBody, MessageRecordLayout, ObjectHeaderPrefix,
-    ParsedObjectHeaderPrefix,
+    AttributeContext, AttributePhaseChange, BorrowedBody, Encode, MessageRecordLayout,
+    ObjectHeaderPrefix, ParsedObjectHeaderPrefix, write,
 };
 use rstest::rstest;
 use test_util::attribute_info::{AttributeInfo, CreationOrderIndex, Width};
@@ -189,12 +189,10 @@ fn compact_rebuild_rejects_invalid_creation_metadata(
                 &AttrValue::I64(7),
             )
             .unwrap();
-            let body = hdf5_pure_format::__private::write::AttributeBody::new(
-                &msg,
-                crate::file_writer::WIDTHS,
-            )
-            .unwrap()
-            .to_bytes();
+            let body = write::AttributeBody::new(&msg, crate::file_writer::WIDTHS)
+                .unwrap()
+                .to_bytes()
+                .unwrap();
             (
                 msg.name.clone(),
                 super::AttributeSlot {

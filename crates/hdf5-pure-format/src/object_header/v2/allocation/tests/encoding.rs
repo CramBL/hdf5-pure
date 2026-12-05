@@ -61,7 +61,7 @@ fn one_chunk_matches_independent_bytes(
         ObjectHeaderAllocation::new(prefix, widths, address, len, &messages)
     }
     .unwrap();
-    assert_eq!(plan.encode(), expected);
+    assert_eq!(plan.encode().unwrap(), expected);
     assert_eq!(
         plan.chunks().collect::<Vec<_>>(),
         [(StoredAddress::new(128), expected.len().to_u64())]
@@ -105,7 +105,7 @@ fn continued_padding_matches_independent_bytes(
         plan.chunks().collect::<Vec<_>>()
     );
     let chunks = plan.chunks().collect::<Vec<_>>();
-    let actual = plan.encode();
+    let actual = plan.encode().unwrap();
     let mut expected = Vec::new();
     for (index, &(address, len)) in chunks.iter().enumerate() {
         assert_eq!(address.get(), 128 + expected.len().to_u64());
@@ -183,7 +183,7 @@ fn prefix_growth_uses_owned_capacity(
         &records,
     )
     .unwrap();
-    assert_eq!(plan.encode().len(), allocation);
+    assert_eq!(plan.encode().unwrap().len(), allocation);
 }
 
 #[rstest]
@@ -236,7 +236,7 @@ fn padding_keeps_optional_fields_and_discards_old_nil_records(
     } else {
         plan
     };
-    let actual = plan.encode();
+    let actual = plan.encode().unwrap();
     let parsed = ParsedObjectHeaderPrefix::parse_prefix(&actual).unwrap();
     assert_eq!(parsed.prefix(), prefix);
     let end = plan
@@ -307,7 +307,7 @@ fn root_size_width_matches_independent_thresholds(
         &records,
     )
     .unwrap();
-    let bytes = plan.encode();
+    let bytes = plan.encode().unwrap();
     assert_eq!(
         UintWidth::from_flags(
             ParsedObjectHeaderPrefix::parse_prefix(&bytes)
@@ -360,7 +360,10 @@ fn the_first_continuation_has_independently_measured_geometry(
     let expected_child = independent::continuation_chunk(&[Message::nil(0)], layout_flags);
     assert_eq!(expected_root.len().to_u64(), root_len);
     assert_eq!(expected_child.len().to_u64(), child_len);
-    assert_eq!(plan.encode(), [expected_root, expected_child].concat());
+    assert_eq!(
+        plan.encode().unwrap(),
+        [expected_root, expected_child].concat()
+    );
 }
 
 #[rstest]
@@ -396,7 +399,7 @@ fn empty_chunks_match_independent_zero_body_or_nil_bytes(
         .messages(nil_body.map(Message::nil))
         .build();
     assert_eq!(expected.len().to_u64(), allocation);
-    assert_eq!(plan.encode(), expected);
+    assert_eq!(plan.encode().unwrap(), expected);
     assert_eq!(
         plan.chunks().collect::<Vec<_>>(),
         [(StoredAddress::new(128), allocation)]
@@ -510,7 +513,7 @@ fn chosen_chunks_match_independent_bytes(
         assert_eq!(chunk.len().to_u64(), length);
         expected.extend(chunk);
     }
-    assert_eq!(plan.encode(), expected);
+    assert_eq!(plan.encode().unwrap(), expected);
     let encoded = plan.encode_chunks().collect::<Vec<_>>();
     assert_eq!(
         encoded

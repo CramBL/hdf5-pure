@@ -62,7 +62,7 @@ fn owned_padding_survives_native_read_write_flush(
         .eof_address(ROOT_ADDRESS + allocation)
         .build();
     bytes.resize(usize::try_from(ROOT_ADDRESS).unwrap(), 0);
-    bytes.extend(plan.encode());
+    bytes.extend(plan.encode().unwrap());
     assert_eq!(
         u64::try_from(bytes.len()).unwrap(),
         ROOT_ADDRESS + allocation
@@ -294,7 +294,7 @@ fn empty_extension_chunks_survive_native_read_write_flush(
         &records,
     )
     .unwrap();
-    bytes.extend(plan.encode());
+    bytes.extend(plan.encode().unwrap());
     let superblock = Superblock::new(Widths::new(
         usize::from(widths.offsets.get()),
         usize::from(widths.lengths.get()),

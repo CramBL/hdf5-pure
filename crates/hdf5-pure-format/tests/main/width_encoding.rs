@@ -5,7 +5,7 @@ use hdf5_pure_core::{
 use hdf5_pure_format::__private as format;
 use hdf5_pure_format::__private::{
     BorrowedBody, ChunkIndexV4, ChunkedLayoutFlags, DataLayout, Dataspace, DataspaceRecord,
-    DataspaceType, DecodeFrame, EA_CLIENT_ID_UNFILTERED, ExtensibleArrayBlockWriter,
+    DataspaceType, DecodeFrame, EA_CLIENT_ID_UNFILTERED, Encode, ExtensibleArrayBlockWriter,
     ExtensibleArrayCreationParameters, FilteredSingleChunk, FormatWidths, FractalHeapHeader,
     LayoutVersion, LinkMessage, LinkTarget, MessageRecordLayout,
 };
@@ -475,7 +475,8 @@ fn contiguous_layout_fields_use_independent_widths(
             widths,
         )
         .unwrap()
-        .to_bytes(),
+        .to_bytes()
+        .unwrap(),
         expected,
     );
     assert_eq!(
@@ -528,7 +529,8 @@ fn unallocated_contiguous_layouts_encode_the_selected_undefined_address(
     assert_eq!(
         format::write::DataLayout::contiguous(LayoutVersion::Four, None, 0, widths)
             .unwrap()
-            .to_bytes(),
+            .to_bytes()
+            .unwrap(),
         expected,
     );
     assert_eq!(

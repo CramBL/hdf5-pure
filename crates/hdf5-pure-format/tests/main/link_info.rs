@@ -81,7 +81,7 @@ fn link_info_fields_agree_with_independent_bytes(
         Some(StoredAddress::new(name_index_address))
     );
     assert_eq!(decoded.creation_order_index(), creation_order_index);
-    assert_eq!(message.to_bytes(), expected);
+    assert_eq!(message.to_bytes().unwrap(), expected);
 }
 
 #[rstest]
@@ -107,7 +107,7 @@ fn compact_link_info_agrees_with_independent_bytes(
         decoded.creation_order_index(),
         LinkCreationOrderIndex::Absent
     );
-    assert_eq!(message.to_bytes(), expected);
+    assert_eq!(message.to_bytes().unwrap(), expected);
 }
 
 #[rstest]
@@ -171,7 +171,7 @@ fn link_info_decoding_leaves_trailing_bytes_outside_the_body() {
         .unwrap()
         .into_value();
     assert_eq!(info.encoded_size(), expected.len());
-    assert_eq!(info.to_bytes(), expected);
+    assert_eq!(info.to_bytes().unwrap(), expected);
 }
 
 #[rstest]
@@ -507,7 +507,7 @@ fn removing_a_link_info_maximum_preserves_index_field_presence() {
     let expected = Body::new(Width::Two, None, None, None, CreationIndex::Undefined)
         .unwrap()
         .build();
-    assert_eq!(info.to_bytes(), expected);
+    assert_eq!(info.to_bytes().unwrap(), expected);
     assert_eq!(
         info,
         LinkInfoMessage::decode_frame(&expected, OffsetWidth::Two).unwrap()

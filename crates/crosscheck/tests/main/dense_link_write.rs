@@ -13,7 +13,6 @@ use hdf5_pure_core::LengthWidth;
 use hdf5_pure_core::OffsetWidth;
 use hdf5_pure_core::PhysicalAddress;
 use hdf5_pure_core::StoredAddress;
-use hdf5_pure_format::__private as format;
 use hdf5_pure_format::__private::AccessMode;
 use hdf5_pure_format::__private::BTreeV2Header;
 use hdf5_pure_format::__private::BTreeV2Layout;
@@ -36,6 +35,7 @@ use hdf5_pure_format::__private::ObjectHeaderPrefix;
 use hdf5_pure_format::__private::ObjectHeaderWriter;
 use hdf5_pure_format::__private::OwnedLink;
 use hdf5_pure_format::__private::OwnedLinkTarget;
+use hdf5_pure_format::__private::{self as format, Encode};
 use libhdf5::IndexType;
 use libhdf5::IterationOrder;
 use libhdf5::file::LibraryVersion;
@@ -166,7 +166,8 @@ fn libhdf5_reads_planned_dense_links_and_creation_indexes(
     superblock.eof_address = bytes.len() as u64;
     let encoded = format::write::Superblock::new(&superblock)
         .unwrap()
-        .to_bytes();
+        .to_bytes()
+        .unwrap();
     let at = usize::try_from(userblock).unwrap();
     bytes[at..at + encoded.len()].copy_from_slice(&encoded);
     std::fs::write(&path, bytes).unwrap();
@@ -421,7 +422,8 @@ fn libhdf5_reads_independently_placed_btree_nodes(
     superblock.eof_address = bytes.len() as u64;
     let encoded = format::write::Superblock::new(&superblock)
         .unwrap()
-        .to_bytes();
+        .to_bytes()
+        .unwrap();
     let start = usize::try_from(userblock).unwrap();
     bytes[start..start + encoded.len()].copy_from_slice(&encoded);
     std::fs::write(&path, bytes).unwrap();

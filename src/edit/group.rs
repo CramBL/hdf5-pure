@@ -822,6 +822,7 @@ impl HeaderCountError {
 
 #[cfg(test)]
 mod tests {
+    use hdf5_pure_format::__private::Encode;
     use hdf5_pure_format::__private::MessageRecordLayout;
     use hdf5_pure_format::__private::ObjectHeaderPrefix;
     use rstest::rstest;
@@ -969,7 +970,10 @@ mod tests {
             .unwrap();
         region.push_fixture_message(
             MessageType::GROUP_INFO,
-            &LinkPhaseChange::AlwaysDense.group_info().serialize(),
+            &LinkPhaseChange::AlwaysDense
+                .group_info()
+                .to_bytes()
+                .unwrap(),
         );
         region
             .push_link("child", StoredAddress::new(100), None)

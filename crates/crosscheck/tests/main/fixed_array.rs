@@ -15,7 +15,6 @@ use hdf5_pure_core::__private::FileRange;
 use hdf5_pure_core::__private::FileRegion;
 use hdf5_pure_core::__private::StoredAddressExt;
 use hdf5_pure_core::BaseAddress;
-use hdf5_pure_format::__private as format;
 use hdf5_pure_format::__private::ChunkRecord;
 use hdf5_pure_format::__private::FixedArrayHeaderLocator;
 use hdf5_pure_format::__private::FixedArrayPlan;
@@ -23,6 +22,7 @@ use hdf5_pure_format::__private::FormatWidths;
 use hdf5_pure_format::__private::IndexSlots;
 use hdf5_pure_format::__private::LengthWidth;
 use hdf5_pure_format::__private::OffsetWidth;
+use hdf5_pure_format::__private::{self as format, Encode};
 use libhdf5::file::LibraryVersion;
 use libhdf5::plist::file_create::Sizeof;
 use libhdf5::plist::file_create::SizeofInfo;
@@ -221,7 +221,8 @@ fn native_reads_independently_placed_complete_fixed_array_blocks(
     }
     let superblock = format::write::Superblock::new(&superblock)
         .unwrap()
-        .to_bytes();
+        .to_bytes()
+        .unwrap();
     let start = usize::try_from(userblock).unwrap();
     image[start..start + superblock.len()].copy_from_slice(&superblock);
     fs::write(&path, &image).unwrap();

@@ -6,7 +6,7 @@ use hdf5_pure_core::{
     StoredAddress,
 };
 use hdf5_pure_format::__private::{
-    AttributeMessage, Dataspace, DatatypeLocation, FormatWidths, write,
+    AttributeMessage, Dataspace, DatatypeLocation, Encode, FormatWidths, write,
 };
 use hdf5_pure_format::Datatype;
 use libhdf5::types::{FloatSize, TypeDescriptor};
@@ -97,7 +97,8 @@ fn image(name: &str, placement: Placement) -> Vec<u8> {
     };
     let body = prepare(&attribute, placement, shared_dataspace)
         .unwrap()
-        .to_bytes();
+        .to_bytes()
+        .unwrap();
     let dataset = Header::new().messages([
         Message::new(
             MessageType::DATASPACE,

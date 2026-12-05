@@ -33,7 +33,7 @@ use crate::error::FormatError;
 ///
 /// ```
 /// use hdf5_pure_format::{__private as format, Datatype, FormatError, LengthWidth, OffsetWidth};
-/// use format::{AttributeContext, DecodePrefix, read};
+/// use format::{AttributeContext, DecodePrefix, Encode, read};
 ///
 /// let widths = format::FormatWidths { offsets: OffsetWidth::Eight, lengths: LengthWidth::Eight };
 /// let message = format::AttributeMessage {
@@ -43,7 +43,7 @@ use crate::error::FormatError;
 ///     raw_data: vec![7, 9],
 ///     datatype_location: format::DatatypeLocation::Inline,
 /// };
-/// let mut input = format::write::AttributeBody::new(&message, widths)?.to_bytes();
+/// let mut input = format::write::AttributeBody::new(&message, widths)?.to_bytes()?;
 /// let end = input.len();
 /// input.push(0xa5);
 ///

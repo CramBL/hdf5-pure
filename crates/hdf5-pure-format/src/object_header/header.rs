@@ -21,7 +21,6 @@ pub(super) const OHDR_SIGNATURE: [u8; 4] = *b"OHDR";
 /// A single parsed header message.
 ///
 /// Retains the message body, record flags, and optional creation index.
-#[allow(dead_code)]
 #[derive(Debug, Clone)]
 pub struct HeaderMessage {
     /// The message type.
@@ -43,7 +42,6 @@ pub struct HeaderMessage {
 /// Contains the non-NIL messages selected by the filter. For version 2, [`prefix`](Self::prefix)
 /// holds the record layout and optional timestamps and attribute thresholds, including when
 /// message filtering removes every record.
-#[allow(dead_code)]
 #[derive(Debug, Clone)]
 pub struct ObjectHeader {
     /// The object header version, read from the prefix.

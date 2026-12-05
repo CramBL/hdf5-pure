@@ -39,7 +39,7 @@ use crate::width::{self, OffsetWidth, UintWidth};
 /// version 4.0][spec].
 ///
 /// [spec]: https://support.hdfgroup.org/documentation/hdf5/latest/_f_m_t4.html#subsubsec_fmt4_dataobject_hdr_msg_linkinfo
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Debug, Eq, PartialEq)]
 pub struct GroupLinkStorage {
     links: Vec<OwnedLink>,
     creation_order: LinkCreationPolicy,
@@ -60,11 +60,13 @@ impl GroupLinkStorage {
         links: Vec<OwnedLink>,
         offset_width: OffsetWidth,
     ) -> Result<Self, LinkStorageError> {
-        let info =
-            LinkInfoMessage::decode_frame(data, offset_width).map_err(|error| match error {
-                FormatError::TrailingMetadataBytes { .. } => LinkStorageError::TrailingBytes,
-                error => LinkStorageError::from(error),
-            })?;
+        let info = LinkInfoMessage::decode_frame(data, offset_width).map_err(|error| {
+            if matches!(error, FormatError::TrailingMetadataBytes { .. }) {
+                LinkStorageError::TrailingBytes
+            } else {
+                LinkStorageError::from(error)
+            }
+        })?;
         Self::new(&info, links)
     }
 
@@ -238,9 +240,12 @@ impl GroupLinkStorage {
                 LinkCreationOrderIndex::Defined,
             ),
         )
-        .map_err(|error| match error {
-            FormatError::DefinedAddressIsUndefined { .. } => LinkStorageError::UndefinedAddress,
-            error => LinkStorageError::Format(error),
+        .map_err(|error| {
+            if matches!(error, FormatError::DefinedAddressIsUndefined { .. }) {
+                LinkStorageError::UndefinedAddress
+            } else {
+                LinkStorageError::Format(error)
+            }
         })?;
         Ok(())
     }
@@ -283,7 +288,7 @@ impl GroupLinkStorage {
 /// The fields are defined in "The Link Message" of the [format specification, version 4.0][spec].
 ///
 /// [spec]: https://support.hdfgroup.org/documentation/hdf5/latest/_f_m_t4.html#subsubsec_fmt4_dataobject_hdr_msg_link
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Debug, Eq, PartialEq)]
 pub struct OwnedLink {
     creation_order: Option<u64>,
     charset: CharacterSet,
@@ -577,22 +582,21 @@ impl TryFrom<LinkMessageV1> for OwnedLink {
     /// ```
     fn try_from(link: LinkMessageV1) -> Result<Self, Self::Error> {
         let (target, creation_order, charset, name, target_value_len) = link.into_parts();
-        let explicit_type = match &target {
-            LinkTargetV1::Hard { explicit_type, .. } => *explicit_type,
-            _ => true,
-        };
-        let target = match target {
+        let (explicit_type, target) = match target {
             LinkTargetV1::Hard {
                 object_header_address,
-                explicit_type: _,
-            } => OwnedLinkTarget::Hard {
-                object_header_address,
-            },
-            LinkTargetV1::Soft { target_path } => OwnedLinkTarget::soft(target_path),
+                explicit_type,
+            } => (
+                explicit_type,
+                OwnedLinkTarget::Hard {
+                    object_header_address,
+                },
+            ),
+            LinkTargetV1::Soft { target_path } => (true, OwnedLinkTarget::soft(target_path)),
             LinkTargetV1::External {
                 filename,
                 object_path,
-            } => OwnedLinkTarget::external(filename, object_path),
+            } => (true, OwnedLinkTarget::external(filename, object_path)),
             LinkTargetV1::UserDefined { kind, value: _ } => {
                 return Err(LinkProjectionError::UnsupportedKind(kind));
             }
@@ -856,9 +860,10 @@ impl Error for LinkStorageError {
 
 impl From<FormatError> for LinkStorageError {
     fn from(error: FormatError) -> Self {
-        match error {
-            FormatError::InvalidLinkInfoFlags(flags) => Self::Flags(flags),
-            error => Self::Format(error),
+        if let FormatError::InvalidLinkInfoFlags(flags) = error {
+            Self::Flags(flags)
+        } else {
+            Self::Format(error)
         }
     }
 }
@@ -874,6 +879,10 @@ impl From<LinkWireError> for LinkStorageError {
             }
             LinkWireError::TrailingBytes => Self::TrailingBytes,
             LinkWireError::TargetLength(length) => Self::TargetLength(length),
+            #[expect(
+                clippy::wildcard_enum_match_arm,
+                reason = "forwards all other FormatError variants unchanged"
+            )]
             LinkWireError::Format(error) => match error {
                 FormatError::InvalidLinkFlags(flags) => Self::Flags(flags),
                 FormatError::InvalidLinkNameBytes(name) => Self::InvalidName(name),

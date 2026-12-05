@@ -437,7 +437,12 @@ impl AtomicProperties<'_> {
             Self::FloatingPoint(datatype) if datatype.byte_order() == DatatypeByteOrder::Vax => {
                 DatatypeVersion::Three
             }
-            _ => DatatypeVersion::One,
+            Self::FixedPoint(_)
+            | Self::FloatingPoint(_)
+            | Self::Time(_)
+            | Self::String { .. }
+            | Self::BitField(_)
+            | Self::Opaque { .. } => DatatypeVersion::One,
         }
     }
 

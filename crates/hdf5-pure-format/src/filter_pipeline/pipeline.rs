@@ -1,5 +1,4 @@
 use alloc::string::String;
-use alloc::string::ToString;
 use alloc::vec::Vec;
 use core::error::Error;
 use core::fmt;
@@ -404,7 +403,7 @@ impl FilterRecordHeader {
         }
         Ok(FilterDescription {
             filter_id: id,
-            name: name.map(ToString::to_string),
+            name: name.map(String::from),
             flags,
             client_data: client_values
                 .iter()

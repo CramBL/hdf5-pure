@@ -8,6 +8,7 @@ use hdf5_pure_core::__private::FileRegion;
 use hdf5_pure_core::LengthWidth;
 use hdf5_pure_core::OffsetWidth;
 use hdf5_pure_core::PhysicalAddress;
+use hdf5_pure_format::__private::Encode;
 use hdf5_pure_format::__private::GlobalHeapCollection;
 use hdf5_pure_format::__private::GlobalHeapCollectionLocator;
 use hdf5_pure_format::__private::GlobalHeapMember;
@@ -55,7 +56,7 @@ fn prepared_global_heap_reproduces_native_terminal_forms(
     )];
     let prepared =
         write::GlobalHeapCollection::new(lengths, collection.range().length(), &members).unwrap();
-    let encoded = prepared.serialize().unwrap();
+    let encoded = prepared.to_bytes().unwrap();
     let start = usize::try_from(collection.range().start().get()).unwrap();
     let end = start + global_heap::MIN_COLLECTION_SIZE;
     let mut native = image[start..end].to_vec();
@@ -103,7 +104,7 @@ fn native_reader_reads_sparse_members_in_supplied_physical_order(
     ];
     let prepared =
         write::GlobalHeapCollection::new(lengths, collection.range().length(), &members).unwrap();
-    let encoded = prepared.serialize().unwrap();
+    let encoded = prepared.to_bytes().unwrap();
     let start = usize::try_from(collection.range().start().get()).unwrap();
     image[start..start + encoded.len()].copy_from_slice(&encoded);
     let stride = VariableLengthDescriptor::serialized_size(OffsetWidth::Eight);

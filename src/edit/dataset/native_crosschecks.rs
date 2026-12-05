@@ -3,6 +3,7 @@ use std::path::Path;
 use hdf5_pure_core::__private::FileRange;
 use hdf5_pure_core::PhysicalAddress;
 use hdf5_pure_format::__private::ChunkRecord;
+use hdf5_pure_format::__private::Encode;
 use rstest::rstest;
 use test_util_hdf5::numeric::ByteOrder;
 use test_util_hdf5::{attr, dataset, file};
@@ -261,7 +262,8 @@ fn append_native_dataset(widths: FormatWidths, index_case: IndexCase, filtered: 
     block.eof_address = u64::try_from(bytes.len()).unwrap();
     let encoded = hdf5_pure_format::__private::write::Superblock::new(&block)
         .unwrap()
-        .to_bytes();
+        .to_bytes()
+        .unwrap();
     bytes[512..512 + encoded.len()].copy_from_slice(&encoded);
     std::fs::write(&path, &bytes).unwrap();
     {
@@ -522,7 +524,8 @@ fn staged_variable_length_storage_is_native_readable_at_independent_widths(
     block.eof_address = u64::try_from(bytes.len()).unwrap();
     let encoded = hdf5_pure_format::__private::write::Superblock::new(&block)
         .unwrap()
-        .to_bytes();
+        .to_bytes()
+        .unwrap();
     bytes[512..512 + encoded.len()].copy_from_slice(&encoded);
     std::fs::write(&path, &bytes).unwrap();
     assert_eq!(

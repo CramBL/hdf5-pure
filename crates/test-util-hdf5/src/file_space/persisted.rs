@@ -11,7 +11,7 @@ use hdf5_pure::FileSpaceStrategy;
 use hdf5_pure::StoredAddress;
 use hdf5_pure::Superblock;
 use hdf5_pure_core::__private::StoredAddressExt;
-use hdf5_pure_format::__private as format;
+use hdf5_pure_format::__private::{self as format, Encode};
 
 use crate::storage;
 
@@ -117,7 +117,8 @@ impl PersistedImage {
         };
         let original_info = format::write::FileSpaceInfo::new(widths, &info)
             .unwrap()
-            .to_bytes();
+            .to_bytes()
+            .unwrap();
         let chunks = storage::header_extents(
             &file,
             &bytes,
@@ -184,7 +185,8 @@ impl PersistedImage {
         };
         let payload = format::write::FileSpaceInfo::new(widths, &info)
             .unwrap()
-            .to_bytes();
+            .to_bytes()
+            .unwrap();
         let offset = bytes[at..at + length]
             .windows(original_info.len())
             .position(|window| window == original_info)
@@ -195,7 +197,8 @@ impl PersistedImage {
         test_util::checksum::restamp(&mut bytes, at, length);
         let encoded = format::write::Superblock::new(&superblock)
             .unwrap()
-            .to_bytes();
+            .to_bytes()
+            .unwrap();
         bytes[..encoded.len()].copy_from_slice(&encoded);
         std::fs::write(path, &bytes).unwrap();
         bytes

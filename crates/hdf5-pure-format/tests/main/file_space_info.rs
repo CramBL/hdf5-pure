@@ -179,7 +179,7 @@ fn write_file_space_info_encodes_exact_bytes_and_round_trips(
 
     let body = write::FileSpaceInfo::new(widths, &info).unwrap();
     assert_eq!(body.encoded_len(), expected_bytes.len());
-    assert_eq!(body.to_bytes(), expected_bytes);
+    assert_eq!(body.to_bytes().unwrap(), expected_bytes);
 
     let mut output = vec![0x5a; expected_bytes.len() + 2];
     assert_eq!(body.encode_into(&mut output), Ok(expected_bytes.len()));
@@ -306,7 +306,7 @@ fn write_file_space_info_requires_explicit_v0_normalization(#[case] persist: boo
 
     let normalized = format::normalize_file_space_info_to_v1(&v0_info, StoredAddress::new(0x4000));
     let body = write::FileSpaceInfo::new(widths, &normalized).unwrap();
-    let encoded = body.to_bytes();
+    let encoded = body.to_bytes().unwrap();
     assert_eq!(
         FileSpaceInfo::decode_frame(&encoded, widths),
         Ok(normalized)

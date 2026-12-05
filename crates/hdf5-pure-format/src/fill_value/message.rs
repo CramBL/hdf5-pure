@@ -6,7 +6,7 @@ use hdf5_pure_core::FillTime;
 
 use super::write;
 use crate::bytes::ByteCursor;
-use crate::codec::{self, DecodeFrame, DecodePrefix, Parsed, Sealed};
+use crate::codec::{self, DecodeFrame, DecodePrefix, Encode, Parsed, Sealed};
 use crate::convert::Narrow;
 use crate::error::FormatError;
 use crate::message_type::MessageType;
@@ -88,9 +88,10 @@ impl<'a> FillValueView<'a> {
     ///
     /// # Errors
     ///
-    /// Returns [`FillValueError::TooLarge`] if the fill value length exceeds [`u32::MAX`].
-    pub fn serialize(&self) -> Result<Vec<u8>, FillValueError> {
-        Ok(write::FillValue::new(self.fill_time, self.value)?.to_bytes())
+    /// Returns [`FormatError::LengthTooLarge`] if the fill value length exceeds [`u32::MAX`],
+    /// or [`FormatError::AllocationFailed`] if reserving the output buffer fails.
+    pub fn serialize(&self) -> Result<Vec<u8>, FormatError> {
+        write::FillValue::new(self.fill_time, self.value)?.to_bytes()
     }
 
     fn read_old(cursor: &mut ByteCursor<'a>) -> Result<Self, FormatError> {
@@ -260,9 +261,10 @@ impl FillValueMessage {
     ///
     /// # Errors
     ///
-    /// Returns [`FillValueError::TooLarge`] if the fill value length exceeds [`u32::MAX`].
-    pub fn serialize(&self) -> Result<Vec<u8>, FillValueError> {
-        Ok(write::FillValue::new(self.fill_time, self.value.as_deref())?.to_bytes())
+    /// Returns [`FormatError::LengthTooLarge`] if the fill value length exceeds [`u32::MAX`],
+    /// or [`FormatError::AllocationFailed`] if reserving the output buffer fails.
+    pub fn serialize(&self) -> Result<Vec<u8>, FormatError> {
+        write::FillValue::new(self.fill_time, self.value.as_deref())?.to_bytes()
     }
 }
 
@@ -316,7 +318,8 @@ mod tests {
         assert_eq!(
             write::FillValue::new(FillTime::IfSet, None)
                 .unwrap()
-                .to_bytes(),
+                .to_bytes()
+                .unwrap(),
             vec![3, 0x0a]
         );
     }
@@ -325,7 +328,8 @@ mod tests {
     fn defined_message_matches_reference_library_bytes() {
         let msg = write::FillValue::new(FillTime::IfSet, Some(&(-7i32).to_le_bytes()))
             .unwrap()
-            .to_bytes();
+            .to_bytes()
+            .unwrap();
         assert_eq!(msg, vec![3, 0x2a, 4, 0, 0, 0, 0xf9, 0xff, 0xff, 0xff]);
     }
 
@@ -341,7 +345,10 @@ mod tests {
         #[case] fill: Option<&[u8]>,
         #[case] expected: Vec<u8>,
     ) {
-        let msg = write::FillValue::new(fill_time, fill).unwrap().to_bytes();
+        let msg = write::FillValue::new(fill_time, fill)
+            .unwrap()
+            .to_bytes()
+            .unwrap();
         assert_eq!(msg, expected);
 
         let view = FillValueView::decode_frame(&msg, MessageType::FILL_VALUE).unwrap();

@@ -201,7 +201,7 @@ fn prepared_global_heap_accepts_the_complete_nonzero_index_domain() {
     .unwrap();
     assert_eq!(prepared.member_count(), usize::from(u16::MAX));
     assert_eq!(prepared.encoded_size(), capacity);
-    let encoded = prepared.serialize().unwrap();
+    let encoded = prepared.to_bytes().unwrap();
     assert_eq!(encoded.len(), capacity);
     let actual = decoded(LengthWidth::Four, &encoded);
     assert_eq!(
@@ -278,9 +278,9 @@ fn assert_encoding(lengths: LengthWidth, capacity: usize, objects: &[global_heap
         Widths::new(Widths::EIGHT.offset, usize::from(lengths.get())),
         capacity,
     );
-    let encoded = collection.serialize().unwrap();
+    let encoded = collection.to_bytes().unwrap();
     assert_eq!(encoded, expected);
-    assert_eq!(collection.serialize().unwrap(), encoded);
+    assert_eq!(collection.to_bytes().unwrap(), encoded);
 
     let mut framed = vec![0xa5; capacity + 7];
     assert_eq!(collection.encode_into(&mut framed).unwrap(), capacity);

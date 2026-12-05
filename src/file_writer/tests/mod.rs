@@ -3,7 +3,9 @@ use hdf5_pure_format::__private as dense_attribute_write;
 use hdf5_pure_format::__private::ObjectHeaderVersion;
 use hdf5_pure_format::__private::read;
 use hdf5_pure_format::__private::write;
-use hdf5_pure_format::__private::{BTreeV2Header, DecodeFrame, DecodePrefix, MessageRecordLayout};
+use hdf5_pure_format::__private::{
+    BTreeV2Header, DecodeFrame, DecodePrefix, Encode, MessageRecordLayout,
+};
 use rstest::rstest;
 use test_util::attribute::{UnpaddedAttribute, UnpaddedVersion};
 use test_util::dataspace::VersionTwo;
@@ -267,10 +269,12 @@ fn attribute_names_retain_encoding_across_staging_forms(
             write::AttributeBody::v3(message, crate::file_writer::WIDTHS)
                 .unwrap()
                 .to_bytes()
+                .unwrap()
         } else {
             write::AttributeBody::new(message, crate::file_writer::WIDTHS)
                 .unwrap()
                 .to_bytes()
+                .unwrap()
         };
         assert_eq!(
             encoded[0],
@@ -975,7 +979,8 @@ fn a_dataset_naming_a_committed_type_stores_a_reference_to_it() {
         msg.data,
         write::SharedReference::object_header(OFFSET_WIDTH, StoredAddress::new(type_addr))
             .unwrap()
-            .to_bytes(),
+            .to_bytes()
+            .unwrap(),
         "the reference must name the object the link resolves to"
     );
 }
@@ -1809,7 +1814,7 @@ fn an_indexed_dense_set_emits_a_creation_order_btree() {
     let built = dense_attribute_write::build_dense_attrs(&attrs, creation, heap_address).unwrap();
 
     let info = crate::attribute_info::AttributeInfoMessage::decode_frame(
-        &built.attribute_info.to_bytes(),
+        &built.attribute_info.to_bytes().unwrap(),
         OFFSET_WIDTH,
     )
     .expect("the emitted message parses");
@@ -1874,7 +1879,7 @@ fn an_untracked_dense_set_emits_no_creation_order_btree() {
     )
     .unwrap();
     let info = crate::attribute_info::AttributeInfoMessage::decode_frame(
-        &built.attribute_info.to_bytes(),
+        &built.attribute_info.to_bytes().unwrap(),
         OFFSET_WIDTH,
     )
     .expect("the emitted message parses");

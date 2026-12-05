@@ -8,6 +8,7 @@ use hdf5_pure_core::__private::FileRegion;
 use hdf5_pure_core::PhysicalAddress;
 use hdf5_pure_format::__private as format;
 use hdf5_pure_format::__private::ChunkIndexFields;
+use hdf5_pure_format::__private::Encode;
 use hdf5_pure_format::__private::ExtensibleArrayCreationParameters;
 use hdf5_pure_format::__private::ExtensibleArrayDataBlock;
 use hdf5_pure_format::__private::ExtensibleArrayDataBlockRef;
@@ -316,7 +317,8 @@ fn complete_page_capacity_requires_both_file_bounds(#[case] boundary: ExtentBoun
             superblock.eof_address = boundary_at;
             let encoded = format::write::Superblock::new(&superblock)
                 .unwrap()
-                .to_bytes();
+                .to_bytes()
+                .unwrap();
             damaged[..encoded.len()].copy_from_slice(&encoded);
             let before = File::from_bytes(bytes.clone())
                 .unwrap()
@@ -439,7 +441,8 @@ fn complete_manager_capacity_requires_both_file_bounds(#[case] boundary: ExtentB
             superblock.eof_address = boundary_at;
             let encoded = format::write::Superblock::new(&superblock)
                 .unwrap()
-                .to_bytes();
+                .to_bytes()
+                .unwrap();
             damaged[..encoded.len()].copy_from_slice(&encoded);
         }
         ExtentBoundary::Physical => damaged.truncate(usize::try_from(boundary_at).unwrap()),
@@ -732,7 +735,8 @@ pub(super) fn padded_manager(original: &[u8]) -> Vec<u8> {
     superblock.eof_address = u64::try_from(bytes.len()).unwrap();
     let encoded = format::write::Superblock::new(&superblock)
         .unwrap()
-        .to_bytes();
+        .to_bytes()
+        .unwrap();
     bytes[..encoded.len()].copy_from_slice(&encoded);
     bytes
 }

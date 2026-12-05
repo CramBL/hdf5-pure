@@ -203,7 +203,7 @@ impl BTreeV2Plan {
 
     /// Returns the size in bytes of all the nodes of the tree together.
     pub fn nodes_size(&self) -> u64 {
-        self.nodes.len() as u64 * self.node_size as u64
+        self.nodes.len() as u64 * u64::from(self.node_size)
     }
 
     /// Returns each complete node's serialized length, with each child before its parent.
@@ -282,7 +282,7 @@ impl<'a> CheckedRecords<'a> {
 ///
 /// The count saturates at [`u64::MAX`] for depths of 63 or more.
 fn min_records(depth: u16) -> u64 {
-    1u64.checked_shl(depth as u32 + 1)
+    1u64.checked_shl(u32::from(depth) + 1)
         .map_or(u64::MAX, |v| v - 1)
 }
 

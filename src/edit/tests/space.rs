@@ -5,7 +5,6 @@ use std::path::Path;
 use hdf5_pure_core::__private::ByteLength;
 use hdf5_pure_core::__private::FileRange;
 use hdf5_pure_core::__private::NonZeroByteLength;
-use hdf5_pure_format::__private as format;
 #[cfg(feature = "deflate")]
 use hdf5_pure_format::__private::BTreeV2Layout;
 #[cfg(feature = "deflate")]
@@ -16,6 +15,7 @@ use hdf5_pure_format::__private::FreeSpaceManagerHeader;
 use hdf5_pure_format::__private::HugeObjectRecord;
 #[cfg(feature = "deflate")]
 use hdf5_pure_format::__private::HugeObjectRecordContext;
+use hdf5_pure_format::__private::{self as format, Encode};
 use hdf5_pure_space::__private::AGGREGATE_BLOCK_SIZE;
 use hdf5_pure_space::__private::AllocationClass;
 use hdf5_pure_space::__private::Extent as FreeExtent;
@@ -113,7 +113,8 @@ fn strict_persisted_recovery_retains_complete_metadata_allocations() {
     test_util::checksum::restamp(&mut bytes, header_at, header_length);
     let encoded = format::write::Superblock::new(&superblock)
         .unwrap()
-        .to_bytes();
+        .to_bytes()
+        .unwrap();
     bytes[..encoded.len()].copy_from_slice(&encoded);
     std::fs::write(&path, &bytes).unwrap();
     let mut expected: Vec<_> = edit::object_header::read_oh_chunks(
@@ -2529,7 +2530,8 @@ fn prepend_userblock(path: &Path, len: u64) {
     superblock.eof_address += len;
     let rewritten = format::write::Superblock::new(&superblock)
         .unwrap()
-        .to_bytes();
+        .to_bytes()
+        .unwrap();
     let prefix = usize::try_from(len).unwrap();
     let mut bytes = vec![0; prefix];
     bytes.extend_from_slice(&original);

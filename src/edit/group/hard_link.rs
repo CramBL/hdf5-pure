@@ -3,7 +3,7 @@
 use core::ops::Range;
 
 use hdf5_pure_format::__private::write::{self, HeaderMessage};
-use hdf5_pure_format::__private::{MessageFlags, MessageRecordLayout};
+use hdf5_pure_format::__private::{Encode, MessageFlags, MessageRecordLayout};
 
 use crate::address::StoredAddress;
 use crate::address::StoredAddressExt;

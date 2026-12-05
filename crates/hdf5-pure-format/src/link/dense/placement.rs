@@ -1,4 +1,3 @@
-use alloc::vec;
 use alloc::vec::Vec;
 
 use super::plan::DenseLinkPlan;
@@ -251,7 +250,7 @@ impl<'a> DenseLinkPlacement<'a> {
     > {
         Ok(self
             .block_encodings()?
-            .map(|(address, block)| Ok((address, block.to_bytes()))))
+            .map(|(address, block)| Ok((address, block.to_bytes()?))))
     }
 }
 
@@ -269,17 +268,6 @@ pub enum DenseLinkBlockEncoding<'a> {
     HeapBlock(ManagedHeapBlockEncoding<'a>),
     /// A version 0 fractal-heap header (`FRHP`).
     HeapHeader(FractalHeapHeaderEncoding),
-}
-
-impl DenseLinkBlockEncoding<'_> {
-    fn to_bytes(self) -> Vec<u8> {
-        let mut bytes = vec![0; self.encoded_len()];
-        assert!(
-            self.encode_into(&mut bytes).is_ok(),
-            "allocated buffer matches encoded_len"
-        );
-        bytes
-    }
 }
 
 impl Encode for DenseLinkBlockEncoding<'_> {

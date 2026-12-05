@@ -41,7 +41,7 @@ impl DataLayout {
     pub fn chunked(&self) -> Option<&ChunkedLayout> {
         match &self.storage {
             LayoutStorage::Chunked(chunked) => Some(chunked),
-            _ => None,
+            LayoutStorage::Compact { .. } | LayoutStorage::Contiguous { .. } => None,
         }
     }
 
@@ -52,7 +52,7 @@ impl DataLayout {
             LayoutStorage::Compact { data } => {
                 Some(COMPACT_DATA_OFFSET..COMPACT_DATA_OFFSET + data.len())
             }
-            _ => None,
+            LayoutStorage::Contiguous { .. } | LayoutStorage::Chunked(_) => None,
         }
     }
 

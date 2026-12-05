@@ -254,7 +254,9 @@ impl HeaderMessage<shared_message::write::SharedReference> {
     /// use hdf5_pure_core::__private::StoredAddressExt;
     /// use hdf5_pure_core::{FormatError, OffsetWidth, StoredAddress};
     /// use hdf5_pure_format::__private::write::{self, HeaderMessage};
-    /// use hdf5_pure_format::__private::{MessageFlags, MessageRecordLayout, ShareableMessageType};
+    /// use hdf5_pure_format::__private::{
+    ///     Encode, MessageFlags, MessageRecordLayout, ShareableMessageType,
+    /// };
     ///
     /// let reference =
     ///     write::SharedReference::object_header(OffsetWidth::Two, StoredAddress::new(0x1234))?;
@@ -310,18 +312,6 @@ impl<B: Encode<Error: Into<FormatError>>> HeaderMessage<B> {
             prefix: &self.prefix,
             encoding: self,
         }
-    }
-
-    /// Encodes the complete header message into an owned buffer.
-    ///
-    /// # Errors
-    ///
-    /// Returns [`FormatError::AllocationFailed`] if reserving space fails. Propagates encoding
-    /// errors from the body.
-    pub fn to_bytes(&self) -> Result<Vec<u8>, FormatError> {
-        let mut bytes = self.prefix.allocate_output()?;
-        self.write_record(&mut bytes)?;
-        Ok(bytes)
     }
 
     /// Writes the header message at the start of `output` and returns the number of bytes written.
@@ -523,24 +513,6 @@ impl RecordPrefix {
     fn encoded_size(&self) -> usize {
         const { assert!(usize::BITS >= 32) };
         self.layout.prefix_len() + usize::from(self.body_len)
-    }
-
-    /// Returns a zeroed buffer the length of the complete record.
-    ///
-    /// # Errors
-    ///
-    /// Returns [`FormatError::AllocationFailed`] if reserving the complete record fails.
-    fn allocate_output(&self) -> Result<Vec<u8>, FormatError> {
-        let len = self.encoded_size();
-        let mut output = Vec::new();
-        output
-            .try_reserve_exact(len)
-            .map_err(|source| FormatError::AllocationFailed {
-                values: len,
-                source,
-            })?;
-        output.resize(len, 0);
-        Ok(output)
     }
 
     /// Appends zeroed space for the complete record and returns its starting offset in `output`.

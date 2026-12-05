@@ -45,7 +45,7 @@ use super::geometry::ObjectHeaderAllocationGeometry;
 ///     &[],
 /// )?;
 /// assert_eq!(plan.chunks().collect::<Vec<_>>(), [(address, 512)]);
-/// assert_eq!(plan.encode().len(), 512);
+/// assert_eq!(plan.encode()?.len(), 512);
 /// # Ok::<(), hdf5_pure_core::FormatError>(())
 /// ```
 #[derive(Debug)]
@@ -99,19 +99,40 @@ impl<'a> ObjectHeaderAllocation<'a> {
     ///
     /// Each chunk contains at most one NIL record. Nonempty padding shorter than a record prefix
     /// is a trailing gap. Checksums are emitted regardless of the reader's checksum feature.
-    pub fn encode(&self) -> Vec<u8> {
-        let mut out = vec![0; self.allocation_len];
-        let mut offset = 0;
+    ///
+    /// # Errors
+    ///
+    /// Returns [`FormatError::AllocationFailed`] if reserving the output buffer fails.
+    pub fn encode(&self) -> Result<Vec<u8>, FormatError> {
+        let mut out = Vec::new();
+        out.try_reserve_exact(self.allocation_len)
+            .map_err(|source| FormatError::AllocationFailed {
+                values: self.allocation_len,
+                source,
+            })?;
+        out.resize(self.allocation_len, 0);
+        let mut remaining = out.as_mut_slice();
         for (_, encoding) in self.chunk_encodings() {
             let len = encoding.encoded_len();
-            encoding.write_into_exact(&mut out[offset..offset + len]);
-            offset += len;
+            let available = remaining.len();
+            let (chunk, rest) =
+                remaining
+                    .split_at_mut_checked(len)
+                    .ok_or(FormatError::UnexpectedEof {
+                        expected: len,
+                        available,
+                    })?;
+            encoding.encode_into(chunk)?;
+            remaining = rest;
         }
-        assert_eq!(
-            offset, self.allocation_len,
-            "header chunks cover the complete allocation"
-        );
-        out
+        if !remaining.is_empty() {
+            return Err(FormatError::Internal(format!(
+                "header chunks wrote {} bytes of {}-byte allocation",
+                self.allocation_len - remaining.len(),
+                self.allocation_len,
+            )));
+        }
+        Ok(out)
     }
 
     /// Returns each stored chunk address with its complete encoding.
@@ -267,7 +288,7 @@ impl<'a> ObjectHeaderAllocationGeometry<'a> {
     ///     (StoredAddress::new(128), 3_968),
     ///     (StoredAddress::new(4_096), 128),
     /// ]);
-    /// assert_eq!(plan.encode().len(), 4_096);
+    /// assert_eq!(plan.encode()?.len(), 4_096);
     /// # Ok::<(), hdf5_pure_core::FormatError>(())
     /// ```
     pub fn into_chunked_allocation(
@@ -406,7 +427,7 @@ impl<'a> ObjectHeaderAllocationGeometry<'a> {
             let len = Self::allocation_len(self.widths(), range.start(), range.length())?;
             allocation_len = allocation_len
                 .checked_add(len)
-                .filter(|&len| len <= isize::MAX as usize)
+                .filter(|&len| isize::try_from(len).is_ok())
                 .ok_or(FormatError::ValueTooLargeForPlatform {
                     value: allocation_len.to_u64().saturating_add(range.length()),
                     target: "object header allocation",

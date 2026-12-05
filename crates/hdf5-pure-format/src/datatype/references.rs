@@ -39,8 +39,14 @@ pub fn datatype_holds_object_address(dt: &Datatype) -> bool {
         Datatype::Array { base_type, .. } => datatype_holds_object_address(base_type),
         Datatype::Enumeration(datatype) => datatype_holds_object_address(datatype.base_type()),
         Datatype::VariableLength(kind) => datatype_holds_object_address(kind.base_type()),
-        Datatype::Complex(_) => false,
-        _ => false,
+        Datatype::FixedPoint(_)
+        | Datatype::FloatingPoint(_)
+        | Datatype::Time(_)
+        | Datatype::String { .. }
+        | Datatype::BitField(_)
+        | Datatype::Opaque { .. }
+        | Datatype::Complex(_)
+        | _ => false,
     }
 }
 
@@ -60,8 +66,14 @@ pub fn datatype_holds_file_address(dt: &Datatype) -> bool {
             .any(|m| datatype_holds_file_address(&m.datatype)),
         Datatype::Array { base_type, .. } => datatype_holds_file_address(base_type),
         Datatype::Enumeration(datatype) => datatype_holds_file_address(datatype.base_type()),
-        Datatype::Complex(_) => false,
-        _ => false,
+        Datatype::FixedPoint(_)
+        | Datatype::FloatingPoint(_)
+        | Datatype::Time(_)
+        | Datatype::String { .. }
+        | Datatype::BitField(_)
+        | Datatype::Opaque { .. }
+        | Datatype::Complex(_)
+        | _ => false,
     }
 }
 

@@ -156,7 +156,7 @@ impl BTreeV2LinkRecordContext {
         let heap_id_len = usize::from(heap_id_length);
         key_len
             .checked_add(heap_id_len)
-            .filter(|&end| end <= usize::from(u16::MAX))
+            .filter(|&end| u16::try_from(end).is_ok())
             .ok_or(FormatError::InvalidBTreeV2Signature)?;
         Ok(Self {
             key_len,

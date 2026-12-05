@@ -234,7 +234,9 @@ impl FractalHeapHugeObjectLayout {
                     key,
                 })
             }
-            _ => return Err(FormatError::InvalidFractalHeapGeometry),
+            FractalHeapIdKind::Managed { .. } | FractalHeapIdKind::Tiny { .. } => {
+                return Err(FormatError::InvalidFractalHeapGeometry);
+            }
         })
     }
 

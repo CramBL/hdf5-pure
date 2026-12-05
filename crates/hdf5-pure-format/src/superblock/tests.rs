@@ -12,6 +12,7 @@ use super::parse::{FIRST_CANDIDATE, SECOND_CANDIDATE, V1_FIELDS_LEN};
 use super::*;
 use crate::address::{BaseAddress, BaseAddressExt, StoredAddress, StoredAddressExt};
 use crate::bytes;
+use crate::codec::Encode;
 use crate::convert::Narrow;
 use crate::error::FormatError;
 use crate::signature::HDF5_SIGNATURE;
@@ -455,7 +456,7 @@ fn modern_status_flags_round_trip_every_observed_bit(
             "{version:?} status byte {bits:#04x}",
         );
         assert_eq!(
-            write::Superblock::new(&parsed).map(|encoder| encoder.to_bytes()),
+            write::Superblock::new(&parsed).and_then(|encoder| encoder.to_bytes()),
             Ok(data.clone()),
             "{version:?} status byte {bits:#04x}",
         );
@@ -497,7 +498,7 @@ fn modern_status_flags_round_trip_every_observed_bit(
         );
         assert_eq!(updated, parsed, "{version:?} status byte {bits:#04x}");
         assert_eq!(
-            write::Superblock::new(&updated).map(|encoder| encoder.to_bytes()),
+            write::Superblock::new(&updated).and_then(|encoder| encoder.to_bytes()),
             Ok(data),
             "{version:?} status byte {bits:#04x}",
         );
@@ -561,7 +562,10 @@ fn assert_parses_at(
                 parsed.checksum,
                 Some(u32::from_le_bytes(*encoded.last_chunk().unwrap()))
             );
-            assert_eq!(write::Superblock::new(&parsed).unwrap().to_bytes(), encoded);
+            assert_eq!(
+                write::Superblock::new(&parsed).unwrap().to_bytes().unwrap(),
+                encoded
+            );
         }
     }
 }

@@ -105,7 +105,7 @@ pub(super) fn max_records_leaf(node_size: u32, record_size: u16) -> u64 {
     if node_size <= overhead || record_size == 0 {
         return 0;
     }
-    ((node_size - overhead) / record_size as u32) as u64
+    u64::from((node_size - overhead) / u32::from(record_size))
 }
 
 /// The capacities of the nodes of a version 2 B-tree at each depth, and the widths of the record

@@ -1,5 +1,6 @@
 use hdf5_pure_format::__private::AttributeContext;
 use hdf5_pure_format::__private::AttributeInfoMessage;
+use hdf5_pure_format::__private::Encode;
 use hdf5_pure_format::__private::MessageRecordLayout;
 use hdf5_pure_format::__private::ObjectHeaderPrefix;
 use rstest::rstest;
@@ -184,7 +185,7 @@ fn compact_batches_assign_creation_indices_in_operation_order(#[case] variable: 
         ObjectHeaderPrefix::with_layout(layout),
     );
     let info = AttributeInfoMessage::compact(crate::file_writer::OFFSET_WIDTH, Some(4), true);
-    region.push_fixture_message(MessageType::ATTRIBUTE_INFO, &info.to_bytes());
+    region.push_fixture_message(MessageType::ATTRIBUTE_INFO, &info.to_bytes().unwrap());
     let value = |number| {
         if variable {
             AttrValue::VarLenAsciiString(format!("value{number}"))

@@ -4,6 +4,7 @@ use std::path::Path;
 
 use hdf5_pure_format::__private::BTREE_V2_LINK_CREATION_ORDER;
 use hdf5_pure_format::__private::BTreeV2Header;
+use hdf5_pure_format::__private::Encode;
 use hdf5_pure_format::__private::GROUP_HEAP_MAX_MANAGED_OBJECT;
 use hdf5_pure_format::__private::GroupLinkStorage;
 use hdf5_pure_format::__private::LinkInfoMessage;
@@ -454,7 +455,7 @@ fn exhausted_dense_creation_counters_reject_the_batch_before_writing(
                 .unwrap()
                 .into_value();
             info.set_max_creation_order(Some(u64::try_from(i64::MAX).unwrap()));
-            let serialized = info.to_bytes();
+            let serialized = info.to_bytes().unwrap();
             let range = record.body_range();
             bytes[range].copy_from_slice(&serialized);
             replaced = true;

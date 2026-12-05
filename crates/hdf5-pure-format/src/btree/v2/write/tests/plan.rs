@@ -28,7 +28,7 @@ fn internal_child_record_counts_use_the_leaf_capacity_width() {
     .unwrap();
     assert!(plan.depth >= 2);
     assert!(plan.info.max_nrec(0) > u64::from(u8::MAX));
-    assert!(plan.info.max_nrec(1) <= u64::from(u8::MAX));
+    u8::try_from(plan.info.max_nrec(1)).unwrap();
     assert_eq!(plan.info.max_nrec_size(), 2);
     let records = vec![0; 100_000 * usize::from(NAME_RECORD_LEN)];
     let nodes_address =

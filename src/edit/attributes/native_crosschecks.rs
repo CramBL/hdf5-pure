@@ -1,5 +1,6 @@
 use hdf5_pure_core::__private::FileRange;
 use hdf5_pure_core::PhysicalAddress;
+use hdf5_pure_format::__private::Encode;
 use rstest::rstest;
 use test_util_hdf5::attr;
 use test_util_hdf5::file;
@@ -133,7 +134,8 @@ fn attribute_plans_preserve_native_values_at_independent_widths(
     block.eof_address = u64::try_from(bytes.len()).unwrap();
     let encoded = hdf5_pure_format::__private::write::Superblock::new(&block)
         .unwrap()
-        .to_bytes();
+        .to_bytes()
+        .unwrap();
     bytes[512..512 + encoded.len()].copy_from_slice(&encoded);
     std::fs::write(&path, &bytes).unwrap();
     {

@@ -40,7 +40,6 @@ use hdf5_pure_core::__private::FileSpaceInfoFields;
 use hdf5_pure_core::__private::StoredAddressExt;
 use hdf5_pure_core::OffsetWidth;
 use hdf5_pure_core::StoredAddress;
-use hdf5_pure_format::__private as format;
 use hdf5_pure_format::__private::AccessMode;
 use hdf5_pure_format::__private::ChunkIndexLayout;
 use hdf5_pure_format::__private::DEFAULT_THRESHOLD;
@@ -54,6 +53,7 @@ use hdf5_pure_format::__private::NUM_FILE_FSM_MANAGERS;
 use hdf5_pure_format::__private::ObjectHeader;
 use hdf5_pure_format::__private::ParsedObjectHeaderPrefix;
 use hdf5_pure_format::__private::SECTION_CLASS_SIMPLE;
+use hdf5_pure_format::__private::{self as format, Encode};
 use libhdf5::dataset::Layout as CLayout;
 use libhdf5::plist::file_create::FileSpaceStrategy as CStrategy;
 use libhdf5::plist::file_create::Sizeof;
@@ -2539,7 +2539,8 @@ fn the_serializer_writes_the_message_libhdf5_writes_at_the_widths_of_its_file(
     );
     let encoded = hdf5_pure_format::__private::write::FileSpaceInfo::new(widths, &info)
         .unwrap()
-        .to_bytes();
+        .to_bytes()
+        .unwrap();
     // The version, strategy and persist bytes, the 2-byte page-end threshold, two lengths, the end
     // of allocation, and twelve manager addresses.
     assert_eq!(
@@ -3174,7 +3175,8 @@ fn enlarged_section_list_file(path: &Path, userblock: u64) -> (PersistedFreeSect
     superblock.eof_address = u64::try_from(bytes.len()).unwrap();
     let encoded = hdf5_pure_format::__private::write::Superblock::new(&superblock)
         .unwrap()
-        .to_bytes();
+        .to_bytes()
+        .unwrap();
     let at = usize::try_from(userblock).unwrap();
     bytes[at..at + encoded.len()].copy_from_slice(&encoded);
     std::fs::write(path, &bytes).unwrap();

@@ -18,7 +18,7 @@ use crate::error::FormatError;
 use crate::width::OffsetWidth;
 
 /// The type of a link in an HDF5 v2 group.
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Debug, Eq, PartialEq)]
 pub enum LinkTarget {
     /// Hard link pointing to an object header address.
     Hard {
@@ -69,7 +69,7 @@ impl LinkTarget {
 const _: () = assert!(core::mem::size_of::<LinkTarget>() == 16);
 
 /// The target of a soft or an external link.
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Debug, Eq, PartialEq)]
 pub enum SymbolicLinkTarget {
     /// Soft (symbolic) link with a target path string.
     Soft { target_path: String },
@@ -81,7 +81,7 @@ pub enum SymbolicLinkTarget {
 }
 
 /// A parsed HDF5 Link message (type 0x0006).
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Clone, Debug, Eq, PartialEq)]
 pub struct LinkMessage {
     /// Name of this link.
     pub name: String,

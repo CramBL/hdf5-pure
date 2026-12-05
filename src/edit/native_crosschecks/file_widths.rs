@@ -1,5 +1,6 @@
 use hdf5_pure_core::__private::FileRange;
 use hdf5_pure_core::PhysicalAddress;
+use hdf5_pure_format::__private::Encode;
 use rstest::rstest;
 use test_util_hdf5::file;
 
@@ -138,7 +139,8 @@ fn native_header_reconstruction_preserves_independent_widths(
     bytes.extend(encoded);
     let encoded = hdf5_pure_format::__private::write::Superblock::new(&block.superblock)
         .unwrap()
-        .to_bytes();
+        .to_bytes()
+        .unwrap();
     let signature = usize::try_from(base).unwrap();
     bytes[signature..signature + encoded.len()].copy_from_slice(&encoded);
     std::fs::write(&path, bytes).unwrap();

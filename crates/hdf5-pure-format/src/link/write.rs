@@ -179,6 +179,10 @@ impl<'a> Link<'a> {
     }
 
     /// Returns the encoded body in an owned buffer.
+    #[expect(
+        clippy::same_name_method,
+        reason = "returns Vec<u8> infallibly, whereas Encode::to_bytes returns Result<Vec<u8>, FormatError>"
+    )]
     pub fn to_bytes(&self) -> Vec<u8> {
         let mut output = vec![0; self.encoded_size()];
         self.write_body(&mut output);

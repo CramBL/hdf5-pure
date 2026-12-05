@@ -5,6 +5,7 @@ use rstest::rstest;
 
 use super::support;
 use crate::address::{StoredAddress, StoredAddressExt};
+use crate::codec::Encode;
 use crate::error::FormatError;
 use crate::link::creation_order::{LinkCreationCounter, LinkCreationPolicy};
 use crate::link::info::{LinkCreationOrderIndex, LinkInfoMessage};
@@ -25,7 +26,7 @@ fn link_info_round_trips_supported_policy_and_storage_combinations(
         b"a".to_vec(),
         policy.next_index().map(|_| 3),
     )];
-    let bytes = original.to_bytes();
+    let bytes = original.to_bytes().unwrap();
     let storage = GroupLinkStorage::parse(&bytes, links.clone(), width).unwrap();
     assert_eq!(storage.info(), original);
     assert_eq!(storage.links(), links);
@@ -72,7 +73,7 @@ fn deletions_preserve_gaps_and_new_links_use_the_stored_counter(
             LinkCreationOrderIndex::Absent
         }
     );
-    let compact = storage.info().to_bytes();
+    let compact = storage.info().to_bytes().unwrap();
     let reparsed =
         GroupLinkStorage::parse(&compact, storage.links().to_vec(), OffsetWidth::Eight).unwrap();
     assert_eq!(storage, reparsed);
@@ -298,7 +299,9 @@ fn group_encoding_width_rejects_oversized_targets_before_insertion() {
 
 #[test]
 fn reserved_link_info_flags_and_trailing_bytes_are_rejected() {
-    let mut bytes = info(LinkCreationPolicy::Untracked, false).to_bytes();
+    let mut bytes = info(LinkCreationPolicy::Untracked, false)
+        .to_bytes()
+        .unwrap();
     bytes[1] = 4;
     assert_eq!(
         GroupLinkStorage::parse(&bytes, vec![], OffsetWidth::Eight).unwrap_err(),
@@ -316,7 +319,9 @@ fn reserved_link_info_flags_and_trailing_bytes_are_rejected() {
 #[case::truncated(vec![0, 0, 0xff], LinkStorageError::Format(FormatError::UnexpectedEof { expected: 18, available: 3 }))]
 #[case::invalid_version(
     {
-        let mut bytes = info(LinkCreationPolicy::Untracked, false).to_bytes();
+        let mut bytes = info(LinkCreationPolicy::Untracked, false)
+        .to_bytes()
+        .unwrap();
         bytes[0] = 1;
         bytes
     },
@@ -324,7 +329,9 @@ fn reserved_link_info_flags_and_trailing_bytes_are_rejected() {
 )]
 #[case::reserved_flags(
     {
-        let mut bytes = info(LinkCreationPolicy::Untracked, false).to_bytes();
+        let mut bytes = info(LinkCreationPolicy::Untracked, false)
+        .to_bytes()
+        .unwrap();
         bytes[1] = 0x80;
         bytes
     },
@@ -332,7 +339,9 @@ fn reserved_link_info_flags_and_trailing_bytes_are_rejected() {
 )]
 #[case::trailing_bytes(
     {
-        let mut bytes = info(LinkCreationPolicy::Untracked, false).to_bytes();
+        let mut bytes = info(LinkCreationPolicy::Untracked, false)
+        .to_bytes()
+        .unwrap();
         bytes.push(0xaa);
         bytes
     },

@@ -263,7 +263,7 @@ fn write_fill_value_encodes_v3_bytes_and_round_trips_through_decode_frame(
 ) {
     let encoder = write::FillValue::new(fill_time, value).unwrap();
     assert_eq!(encoder.encoded_len(), expected.len());
-    assert_eq!(encoder.to_bytes(), expected);
+    assert_eq!(encoder.to_bytes().unwrap(), expected);
 
     let mut output = vec![0xa5; expected.len() + 2];
     assert_eq!(encoder.encode_into(&mut output), Ok(expected.len()));
@@ -334,7 +334,7 @@ fn header_message_composes_write_fill_value_as_fill_value_message_type(
         .unwrap();
     assert_eq!(parsed.msg_type(), MessageType::FILL_VALUE);
     assert_eq!(parsed.flags(), MessageFlags::CONSTANT);
-    assert_eq!(parsed.body(), body.to_bytes());
+    assert_eq!(parsed.body(), body.to_bytes().unwrap());
     assert_eq!(
         FillValueView::decode_frame(parsed.body(), MessageType::FILL_VALUE).unwrap(),
         FillValueView::new(fill_time, value)

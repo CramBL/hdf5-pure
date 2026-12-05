@@ -5,6 +5,7 @@ use std::path::Path;
 use hdf5_pure_format::__private::BTreeV2Layout;
 use hdf5_pure_format::__private::DecodePrefix;
 use hdf5_pure_format::__private::DenseLinkPlan;
+use hdf5_pure_format::__private::Encode;
 use hdf5_pure_format::__private::FractalHeapHeader;
 use hdf5_pure_format::__private::GroupLinkStorage;
 use hdf5_pure_format::__private::LinkInfoMessage;
@@ -91,7 +92,9 @@ fn link_inspection_classifies_user_links_and_malformed_records(
     } else {
         region.push_fixture_message(
             MessageType::LINK_INFO,
-            &crate::file_writer::compact_link_info(widths().offsets).to_bytes(),
+            &crate::file_writer::compact_link_info(widths().offsets)
+                .to_bytes()
+                .unwrap(),
         );
         region.push_fixture_message(MessageType::LINK, body);
         Vec::new()
@@ -515,7 +518,7 @@ const TINY_HEAP_ID_PREFIX: u8 = 0x20;
 const RESERVED_HEAP_ID_BIT: u8 = 0x01;
 
 #[rstest]
-#[case::duplicate_info(|region: &mut OhRegion| region.push_fixture_message(MessageType::LINK_INFO, &crate::file_writer::compact_link_info(OffsetWidth::Eight).to_bytes()), "a group has repeated link-info messages")]
+#[case::duplicate_info(|region: &mut OhRegion| region.push_fixture_message(MessageType::LINK_INFO, &crate::file_writer::compact_link_info(OffsetWidth::Eight).to_bytes().unwrap()), "a group has repeated link-info messages")]
 #[case::duplicate_group_info(|region: &mut OhRegion| region.push_fixture_message(MessageType::GROUP_INFO, &[0, 0]), "a group has repeated group-info messages")]
 #[case::symbol_table(|region: &mut OhRegion| region.push_fixture_message(MessageType::SYMBOL_TABLE, &[0; 16]), "a group mixes symbol-table storage with modern link storage")]
 #[case::group_info_flags(|region: &mut OhRegion| {
@@ -787,9 +790,9 @@ fn fixture(storage: GroupLinkStorage, dense: bool) -> (Vec<u8>, OhRegion) {
             .serialize(StoredAddress::new(0))
             .unwrap();
         source.extend_from_slice(&image.bytes);
-        region.push_fixture_message(MessageType::LINK_INFO, &image.info.to_bytes());
+        region.push_fixture_message(MessageType::LINK_INFO, &image.info.to_bytes().unwrap());
     } else {
-        region.push_fixture_message(MessageType::LINK_INFO, &storage.info().to_bytes());
+        region.push_fixture_message(MessageType::LINK_INFO, &storage.info().to_bytes().unwrap());
         for link in storage.links() {
             region.push_fixture_message(
                 MessageType::LINK,
@@ -994,7 +997,8 @@ fn track_dense_root(path: &Path, indexed: bool) {
     superblock.eof_address = u64::try_from(bytes.len()).unwrap();
     let header = hdf5_pure_format::__private::write::Superblock::new(&superblock)
         .unwrap()
-        .to_bytes();
+        .to_bytes()
+        .unwrap();
     bytes[..header.len()].copy_from_slice(&header);
     std::fs::write(path, bytes).unwrap();
 }

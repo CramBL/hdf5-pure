@@ -3,7 +3,7 @@
 use hdf5_pure::{File, MessageType, OffsetWidth};
 use hdf5_pure_format::__private::write::HeaderMessage;
 use hdf5_pure_format::__private::{
-    AccessMode, FormatWidths, GroupInfo, GroupPhaseChange, LinkInfoMessage, MessageFlags,
+    AccessMode, Encode, FormatWidths, GroupInfo, GroupPhaseChange, LinkInfoMessage, MessageFlags,
     MessageRecordLayout, ObjectHeader, ObjectHeaderPrefix,
 };
 use libhdf5::file::LibraryVersion;
@@ -122,7 +122,7 @@ fn encoded_group_info_agrees_with_native_group_messages(
         GroupPhaseChange::new(max_compact, min_dense).unwrap()
     );
     assert_eq!(info.estimates(), None);
-    assert_eq!(info.serialize(), message.data);
+    assert_eq!(info.to_bytes().unwrap(), message.data);
     file.close().unwrap();
     directory.close().unwrap();
 }

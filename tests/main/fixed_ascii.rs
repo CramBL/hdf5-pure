@@ -4,7 +4,7 @@ use hdf5_pure::{
 };
 use rstest::rstest;
 
-use hdf5_pure_format::__private as format;
+use hdf5_pure_format::__private::{self as format, Encode};
 use test_util::data_layout;
 use test_util::dataspace;
 use test_util::datatype;
@@ -111,7 +111,8 @@ fn typed_ascii_rejects_non_ascii_stored_bytes_and_fill() {
     let image = Image::starting_with(&vec![0; Superblock::new(Widths::EIGHT).build().len()]);
     let fill = format::write::FillValue::new(FillTime::IfSet, Some(&[0, 128]))
         .unwrap()
-        .to_bytes();
+        .to_bytes()
+        .unwrap();
     let bytes = image.build_with_dataset(
         "values",
         [

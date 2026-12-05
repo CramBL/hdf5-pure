@@ -1,7 +1,5 @@
 //! Link storage thresholds and entry estimates from version 0 Group Info messages.
 
-use alloc::vec;
-use alloc::vec::Vec;
 use core::error::Error;
 use core::fmt;
 use core::num::NonZeroU16;
@@ -24,12 +22,14 @@ use crate::error::FormatError;
 /// Stores the default link thresholds explicitly alongside the entry estimates.
 ///
 /// ```
-/// use hdf5_pure_format::__private::{DecodeFrame, GroupEstimates, GroupInfo, GroupPhaseChange};
+/// use hdf5_pure_format::__private::{
+///     DecodeFrame, Encode, GroupEstimates, GroupInfo, GroupPhaseChange,
+/// };
 ///
 /// let thresholds = GroupPhaseChange::DEFAULT;
 /// let estimates = GroupEstimates { entries: 7, name_length: 20 };
 /// let info = GroupInfo::new(Some(thresholds), Some(estimates));
-/// let bytes = info.serialize();
+/// let bytes = info.to_bytes()?;
 /// assert_eq!(bytes, [0, 3, 8, 0, 6, 0, 7, 0, 20, 0]);
 /// let parsed = GroupInfo::decode_frame(&bytes, ())?;
 /// assert_eq!(parsed.stored_phase_change(), Some(thresholds));
@@ -112,16 +112,6 @@ impl GroupInfo {
     /// than the destination.
     pub fn write_into(&self, output: &mut [u8]) -> Result<usize, GroupInfoOutputTooSmall> {
         self.encode_into(output)
-    }
-
-    /// Returns the unpadded body, including each stored pair of fields.
-    pub fn serialize(&self) -> Vec<u8> {
-        let mut bytes = vec![0; self.encoded_len()];
-        assert!(
-            self.encode_into(&mut bytes).is_ok(),
-            "allocated buffer matches encoded_len"
-        );
-        bytes
     }
 
     const fn prefix(&self) -> [u8; GROUP_INFO_PREFIX_LENGTH] {

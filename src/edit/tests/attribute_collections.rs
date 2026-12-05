@@ -1,6 +1,6 @@
 use std::io::ErrorKind;
 
-use hdf5_pure_format::__private as format;
+use hdf5_pure_format::__private::{self as format, Encode};
 use hdf5_pure_space::__private::AllocationClass;
 use rstest::rstest;
 use test_util::attribute::Attribute;
@@ -321,7 +321,8 @@ fn incomplete_attribute_liveness_preserves_exclusive_dataset_overwrite_retiremen
             Message::new(
                 MessageType::LINK_INFO,
                 &format::LinkInfoMessage::compact(format::OffsetWidth::Eight, None, false)
-                    .to_bytes(),
+                    .to_bytes()
+                    .unwrap(),
             ),
             attribute("changed", attribute_collection),
         ],

@@ -4,6 +4,7 @@ use alloc::vec;
 use rstest::rstest;
 
 use crate::address::{StoredAddress, StoredAddressExt};
+use crate::codec::Encode;
 use crate::dense_attribute_write::{DenseAttrCreationOrder, DenseAttrs, test_support};
 
 #[rstest]
@@ -64,7 +65,10 @@ fn prepared_dense_output_matches_baseline_bytes(
     );
     assert_eq!(built.blob.len(), len);
     assert_eq!(canonical_hash(&built.blob), blob_hash);
-    assert_eq!(canonical_hash(&built.attribute_info.to_bytes()), info_hash);
+    assert_eq!(
+        canonical_hash(&built.attribute_info.to_bytes().unwrap()),
+        info_hash
+    );
 }
 
 #[derive(Clone, Copy, Debug)]

@@ -39,6 +39,7 @@ impl<'a> DataspaceRecord<'a> {
     /// use hdf5_pure_format::{
     ///     __private as format, FormatError, LengthWidth, MaxExtent, MessageType,
     /// };
+    /// use format::Encode;
     ///
     /// let dataspace = format::Dataspace::simple(vec![3], Some(vec![MaxExtent::Fixed(7)]))?;
     /// let mut body = format::write::Dataspace::new(&dataspace, LengthWidth::Two)?.to_bytes();

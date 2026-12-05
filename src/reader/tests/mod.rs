@@ -1,6 +1,7 @@
 use std::io::Cursor;
 use std::sync::atomic::AtomicUsize;
 
+use hdf5_pure_format::__private::Encode;
 use hdf5_pure_format::__private::ObjectHeaderPrefix;
 use hdf5_pure_format::__private::ObjectHeaderVersion;
 
@@ -1645,7 +1646,8 @@ fn a_root_that_is_not_a_group_reports_an_empty_path() {
         .unwrap();
     let rewritten = hdf5_pure_format::__private::write::Superblock::new(&sb)
         .unwrap()
-        .to_bytes();
+        .to_bytes()
+        .unwrap();
     bytes[sig..sig + rewritten.len()].copy_from_slice(&rewritten);
 
     let file = File::from_bytes(bytes).unwrap();
@@ -3230,7 +3232,8 @@ fn a_page_buffer_is_rejected_where_it_cannot_be_honored() {
         sb.set_version(SuperblockVersion::Two).unwrap();
         let rewritten = hdf5_pure_format::__private::write::Superblock::new(&sb)
             .unwrap()
-            .to_bytes();
+            .to_bytes()
+            .unwrap();
         bytes[sig..sig + rewritten.len()].copy_from_slice(&rewritten);
         std::fs::write(&old_format, &bytes).unwrap();
     }

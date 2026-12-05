@@ -155,7 +155,7 @@ pub(crate) struct InheritedHeader {
 #[cfg(test)]
 mod tests {
     use hdf5_pure_format::__private::{
-        AttributePhaseChange, MessageFlags, MessageRecordLayout, ObjectHeaderWriter,
+        AttributePhaseChange, Encode, MessageFlags, MessageRecordLayout, ObjectHeaderWriter, write,
     };
     use rstest::rstest;
     use test_util::object_header::v2::HeaderFlags;
@@ -277,12 +277,10 @@ mod tests {
                 writer
                     .append_raw_record(
                         MessageType::ATTRIBUTE,
-                        &hdf5_pure_format::__private::write::AttributeBody::new(
-                            &message,
-                            crate::file_writer::WIDTHS,
-                        )
-                        .unwrap()
-                        .to_bytes(),
+                        &write::AttributeBody::new(&message, crate::file_writer::WIDTHS)
+                            .unwrap()
+                            .to_bytes()
+                            .unwrap(),
                         MessageFlags::NONE,
                         index,
                     )

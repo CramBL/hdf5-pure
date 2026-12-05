@@ -1,8 +1,5 @@
 //! Checked encoder for Attribute messages.
 
-use alloc::vec;
-use alloc::vec::Vec;
-
 use super::message::{
     self, AttributeFieldRanges, AttributeMessage, FLAG_SHARED_DATASPACE, FLAG_SHARED_DATATYPE,
     V1_V2_PREFIX_SIZE, Version,
@@ -76,7 +73,7 @@ impl<'a> AttributeBody<'a> {
     /// use hdf5_pure_format::{
     ///     __private as format, Datatype, FormatError, LengthWidth, OffsetWidth, VariableLengthType,
     /// };
-    /// use format::DecodePrefix;
+    /// use format::{DecodePrefix, Encode};
     ///
     /// let widths = format::FormatWidths {
     ///     offsets: OffsetWidth::Two,
@@ -92,7 +89,7 @@ impl<'a> AttributeBody<'a> {
     ///     raw_data: vec![0; 10],
     ///     datatype_location: format::DatatypeLocation::Inline,
     /// };
-    /// let body = format::write::AttributeBody::new(&message, widths)?.to_bytes();
+    /// let body = format::write::AttributeBody::new(&message, widths)?.to_bytes()?;
     /// let parsed = format::read::Attribute::decode_prefix(
     ///     &body,
     ///     format::AttributeContext::without_resolver(widths),
@@ -154,78 +151,6 @@ impl<'a> AttributeBody<'a> {
             widths,
             Version::One,
         )
-    }
-
-    fn build_datatype(
-        message: &'a AttributeMessage,
-        offset_width: OffsetWidth,
-    ) -> Result<PreparedField<datatype::write::Datatype<'a>>, FormatError> {
-        Ok(match message.datatype_location {
-            DatatypeLocation::Inline => PreparedField::Inline(datatype::write::Datatype::new(
-                &message.datatype,
-                offset_width,
-            )?),
-            DatatypeLocation::Committed(address) => PreparedField::Shared(
-                shared_message::write::SharedReference::object_header(offset_width, address)?,
-            ),
-        })
-    }
-
-    fn build_body(
-        message: &'a AttributeMessage,
-        datatype: PreparedField<datatype::write::Datatype<'a>>,
-        widths: FormatWidths,
-        version: Version,
-    ) -> Result<Self, FormatError> {
-        let dataspace = dataspace::write::Dataspace::new(&message.dataspace, widths.lengths)?;
-        let body = Self::from_fields(message, version, datatype, PreparedField::Inline(dataspace))?;
-        message.require_value_extent(widths.offsets)?;
-        Ok(body)
-    }
-
-    /// Checks the fields of `message` for `version` and computes the body length.
-    fn from_fields(
-        message: &'a AttributeMessage,
-        version: Version,
-        datatype: PreparedField<datatype::write::Datatype<'a>>,
-        dataspace: PreparedField<dataspace::write::Dataspace<'a>>,
-    ) -> Result<Self, FormatError> {
-        if message.name.contains('\0') {
-            return Err(FormatError::InvalidAttributeName {
-                name: message.name.clone(),
-            });
-        }
-        let name_size = message.field_size("name", message.name.len() + 1)?;
-        let datatype_size = message.field_size("datatype", datatype.encoded_len())?;
-        let dataspace_size = message.field_size("dataspace", dataspace.encoded_len())?;
-        const { assert!(usize::BITS >= 32) };
-        let data_at = version.prefix_size()
-            + [name_size, datatype_size, dataspace_size]
-                .into_iter()
-                .map(|size| version.field_extent(usize::from(size)))
-                .sum::<usize>();
-        let len = data_at
-            .checked_add(message.raw_data.len())
-            .filter(|&len| len <= isize::MAX.cast_unsigned())
-            .ok_or_else(|| FormatError::OffsetOverflow {
-                offset: data_at.to_u64(),
-                length: message.raw_data.len().to_u64(),
-            })?;
-        Ok(Self {
-            message,
-            version,
-            name_size,
-            datatype_size,
-            dataspace_size,
-            charset: if message.name.is_ascii() {
-                CharacterSet::Ascii
-            } else {
-                CharacterSet::Utf8
-            },
-            datatype,
-            dataspace,
-            len,
-        })
     }
 
     /// Replaces the inline dataspace with `reference` and sets the flag that marks the dataspace
@@ -326,14 +251,76 @@ impl<'a> AttributeBody<'a> {
         Ok(self.encode_into(output)?)
     }
 
-    /// Writes the body to a newly allocated vector of [`Self::encoded_size`] bytes.
-    pub fn to_bytes(&self) -> Vec<u8> {
-        let mut bytes = vec![0; self.len];
-        assert!(
-            self.encode_into(&mut bytes).is_ok(),
-            "the vector holds the prepared body length"
-        );
-        bytes
+    fn build_datatype(
+        message: &'a AttributeMessage,
+        offset_width: OffsetWidth,
+    ) -> Result<PreparedField<datatype::write::Datatype<'a>>, FormatError> {
+        Ok(match message.datatype_location {
+            DatatypeLocation::Inline => PreparedField::Inline(datatype::write::Datatype::new(
+                &message.datatype,
+                offset_width,
+            )?),
+            DatatypeLocation::Committed(address) => PreparedField::Shared(
+                shared_message::write::SharedReference::object_header(offset_width, address)?,
+            ),
+        })
+    }
+
+    fn build_body(
+        message: &'a AttributeMessage,
+        datatype: PreparedField<datatype::write::Datatype<'a>>,
+        widths: FormatWidths,
+        version: Version,
+    ) -> Result<Self, FormatError> {
+        let dataspace = dataspace::write::Dataspace::new(&message.dataspace, widths.lengths)?;
+        let body = Self::from_fields(message, version, datatype, PreparedField::Inline(dataspace))?;
+        message.require_value_extent(widths.offsets)?;
+        Ok(body)
+    }
+
+    /// Checks the fields of `message` for `version` and computes the body length.
+    fn from_fields(
+        message: &'a AttributeMessage,
+        version: Version,
+        datatype: PreparedField<datatype::write::Datatype<'a>>,
+        dataspace: PreparedField<dataspace::write::Dataspace<'a>>,
+    ) -> Result<Self, FormatError> {
+        if message.name.contains('\0') {
+            return Err(FormatError::InvalidAttributeName {
+                name: message.name.clone(),
+            });
+        }
+        let name_size = message.field_size("name", message.name.len() + 1)?;
+        let datatype_size = message.field_size("datatype", datatype.encoded_len())?;
+        let dataspace_size = message.field_size("dataspace", dataspace.encoded_len())?;
+        const { assert!(usize::BITS >= 32) };
+        let data_at = version.prefix_size()
+            + [name_size, datatype_size, dataspace_size]
+                .into_iter()
+                .map(|size| version.field_extent(usize::from(size)))
+                .sum::<usize>();
+        let len = data_at
+            .checked_add(message.raw_data.len())
+            .filter(|&len| len <= isize::MAX.cast_unsigned())
+            .ok_or_else(|| FormatError::OffsetOverflow {
+                offset: data_at.to_u64(),
+                length: message.raw_data.len().to_u64(),
+            })?;
+        Ok(Self {
+            message,
+            version,
+            name_size,
+            datatype_size,
+            dataspace_size,
+            charset: if message.name.is_ascii() {
+                CharacterSet::Ascii
+            } else {
+                CharacterSet::Utf8
+            },
+            datatype,
+            dataspace,
+            len,
+        })
     }
 
     /// Returns the flags byte, which marks each field that holds a shared message reference.
@@ -408,7 +395,7 @@ impl Sealed for AttributeBody<'_> {}
 
 /// An attribute field that holds an inline `T` or a shared message reference.
 #[derive(Debug)]
-pub(super) enum PreparedField<T> {
+enum PreparedField<T> {
     Inline(T),
     Shared(shared_message::write::SharedReference),
 }

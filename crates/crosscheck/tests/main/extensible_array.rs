@@ -21,6 +21,7 @@ use hdf5_pure::MessageType as FormatMessageType;
 use hdf5_pure_core::__private::StoredAddressExt;
 use hdf5_pure_core::StoredAddress;
 use hdf5_pure_format::__private::AccessMode;
+use hdf5_pure_format::__private::Encode;
 use hdf5_pure_format::__private::ExtensibleArrayCreationParameters;
 use hdf5_pure_format::__private::ExtensibleArrayHeader;
 use hdf5_pure_format::__private::ExtensibleArrayInitialization;
@@ -99,7 +100,8 @@ fn pure_initialization_supports_native_first_writes(
     superblock.eof_address = u64::try_from(image.len()).unwrap();
     let encoded = hdf5_pure_format::__private::write::Superblock::new(&superblock)
         .unwrap()
-        .to_bytes();
+        .to_bytes()
+        .unwrap();
     image[..encoded.len()].copy_from_slice(&encoded);
     std::fs::write(&path, &image).unwrap();
     {

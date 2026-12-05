@@ -1,4 +1,5 @@
 use hdf5_pure_core::PhysicalAddress;
+use hdf5_pure_format::__private::Encode;
 use rstest::rstest;
 use test_util::object_header::Message;
 use test_util::object_header::MessageType as WireType;
@@ -48,7 +49,9 @@ fn modern_link_storage_keeps_the_version_1_prefix_count() {
     let mut fixture = Fixture::new();
     let mut link_info = Message::new(
         WireType::LINK_INFO,
-        &crate::file_writer::compact_link_info(OffsetWidth::Eight).to_bytes(),
+        &crate::file_writer::compact_link_info(OffsetWidth::Eight)
+            .to_bytes()
+            .unwrap(),
     );
     link_info.data.resize(24, 0);
     let header = v1::Header::new()
