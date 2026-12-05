@@ -72,7 +72,7 @@ fn file_builder_writes_committed_compounds_at_the_file_offset_width(
         ),
     ] {
         let address = storage::root_object_address(&file, &bytes, name);
-        let header = hdf5_pure_format::__private::object_header::parse(
+        let header = hdf5_pure_metadata::__private::object_header::parse(
             &bytes,
             AccessMode::ReadOnly,
             usize::try_from(address.get()).unwrap(),

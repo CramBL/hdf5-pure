@@ -654,7 +654,7 @@ fn append_lossy_tail(path: &Path, values: &[f64], staged: bool) {
 fn layout_flags(path: &Path) -> ChunkedLayoutFlags {
     let header = c_object::header_address(&libhdf5::File::open(path).unwrap(), "d");
     let image = std::fs::read(path).unwrap();
-    let parsed = hdf5_pure_format::__private::object_header::parse(
+    let parsed = hdf5_pure_metadata::__private::object_header::parse(
         &image,
         AccessMode::ReadOnly,
         usize::try_from(header).unwrap(),

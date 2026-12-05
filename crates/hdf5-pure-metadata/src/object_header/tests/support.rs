@@ -1,18 +1,17 @@
 use alloc::vec::Vec;
 
+use hdf5_pure_core::__private::BaseAddressExt;
+use hdf5_pure_core::BaseAddress;
+use hdf5_pure_core::FormatError;
+use hdf5_pure_core::MessageType;
+use hdf5_pure_format::__private::AccessMode;
+use hdf5_pure_format::__private::FormatWidths;
+use hdf5_pure_format::__private::{HeaderMessage, MessageFilter, ObjectHeader};
 use test_util::image::Image;
 use test_util::object_header::v1 as v1_bytes;
 use test_util::object_header::v2 as v2_bytes;
 use test_util::object_header::{Message, MessageType as RecordType};
 use test_util::widths::Widths;
-
-use crate::access_mode::AccessMode;
-use crate::address::BaseAddress;
-use crate::address::BaseAddressExt;
-use crate::error::FormatError;
-use crate::message_type::MessageType;
-use crate::object_header::{HeaderMessage, MessageFilter, ObjectHeader};
-use crate::width::FormatWidths;
 
 /// A version 1 continuation chunk of one Datatype message carrying `data`.
 pub(super) fn v1_datatype_chunk(data: &[u8]) -> Vec<u8> {
@@ -42,7 +41,7 @@ impl Driver {
         filter: MessageFilter<'_>,
     ) -> Result<ObjectHeader, FormatError> {
         match self {
-            Driver::Buffered => crate::object_header_inspection::parse_filtered(
+            Driver::Buffered => crate::object_header::parse_filtered(
                 data,
                 AccessMode::ReadOnly,
                 0,
@@ -50,7 +49,7 @@ impl Driver {
                 BaseAddress::ZERO,
                 filter,
             ),
-            Driver::Source => crate::object_header_inspection::parse_from_source_filtered(
+            Driver::Source => crate::object_header::parse_from_source_filtered(
                 data,
                 AccessMode::ReadOnly,
                 0,
@@ -169,7 +168,7 @@ pub(super) fn assert_same_header(actual: &ObjectHeader, expected: &ObjectHeader)
 }
 
 pub(super) fn assert_all_parse_paths_match(data: &[u8]) {
-    let buffered = crate::object_header_inspection::parse_with_base(
+    let buffered = crate::object_header::parse_with_base(
         data,
         AccessMode::ReadOnly,
         0,
@@ -187,7 +186,7 @@ pub(super) fn assert_unexpected_eof_all_parse_paths(
     expected: usize,
     available: usize,
 ) {
-    let buffered = crate::object_header_inspection::parse_with_base(
+    let buffered = crate::object_header::parse_with_base(
         data,
         AccessMode::ReadOnly,
         0,
@@ -213,7 +212,7 @@ pub(super) fn assert_unexpected_eof_all_parse_paths(
 }
 
 pub(super) fn assert_invalid_v1_message_size_all_parse_paths(data: &[u8], size: u16) {
-    let buffered = crate::object_header_inspection::parse_with_base(
+    let buffered = crate::object_header::parse_with_base(
         data,
         AccessMode::ReadOnly,
         0,
@@ -239,14 +238,14 @@ pub(super) fn parse_for_mode(
     data: &[u8],
     access_mode: AccessMode,
 ) -> Result<ObjectHeader, FormatError> {
-    crate::object_header_inspection::parse(data, access_mode, 0, FormatWidths::EIGHT)
+    crate::object_header::parse(data, access_mode, 0, FormatWidths::EIGHT)
 }
 
 pub(super) fn parse_from_source_for_mode(
     data: &[u8],
     access_mode: AccessMode,
 ) -> Result<ObjectHeader, FormatError> {
-    crate::object_header_inspection::parse_from_source(
+    crate::object_header::parse_from_source(
         data,
         access_mode,
         0,

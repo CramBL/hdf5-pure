@@ -545,7 +545,7 @@ fn read_group_info(path: &Path, group_path: &str) -> GroupInfo {
     let file = File::open(path).unwrap();
     let group = file.group(group_path).unwrap();
     let superblock = file.superblock();
-    let header = hdf5_pure_format::__private::object_header::parse(
+    let header = hdf5_pure_metadata::__private::object_header::parse(
         &bytes,
         AccessMode::ReadOnly,
         usize::try_from(

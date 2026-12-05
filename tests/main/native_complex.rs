@@ -703,7 +703,7 @@ fn assert_attribute_bytes(file: &File, image: &[u8], expected: &Datatype, raw: &
         file.resolve_address(superblock.root_group_address).unwrap(),
         storage::root_object_address(file, image, "values"),
     ] {
-        let header = hdf5_pure_format::__private::object_header::parse(
+        let header = hdf5_pure_metadata::__private::object_header::parse(
             image,
             AccessMode::ReadOnly,
             usize::try_from(address.get()).unwrap(),

@@ -239,28 +239,29 @@ fn chunk_observations_match_native_written_header_storage(#[case] version: Heade
     };
     assert!(expected.len() > 1);
     let mut observed = Vec::new();
-    let parsed = hdf5_pure_format::__private::object_header::parse_from_source_with_chunk_observer(
-        bytes.as_slice(),
-        AccessMode::ReadOnly,
-        address,
-        widths,
-        superblock.base_address,
-        MessageFilter::Only(&mut |kind, _| {
-            matches!(kind, MessageType::LINK | MessageType::SYMBOL_TABLE)
-        }),
-        &mut |chunk| {
-            assert_eq!(chunk.v2_frame().is_some(), modern);
-            assert!(chunk.allocation().contains(chunk.records().range()));
-            let start = usize::try_from(chunk.records().range().start().get()).unwrap();
-            let end = usize::try_from(chunk.records().range().end().get()).unwrap();
-            assert_eq!(chunk.records().bytes().as_ptr(), bytes[start..end].as_ptr());
-            observed.push((
-                chunk.allocation().start().get(),
-                chunk.allocation().length(),
-            ));
-        },
-    )
-    .unwrap();
+    let parsed =
+        hdf5_pure_metadata::__private::object_header::parse_from_source_with_chunk_observer(
+            bytes.as_slice(),
+            AccessMode::ReadOnly,
+            address,
+            widths,
+            superblock.base_address,
+            MessageFilter::Only(&mut |kind, _| {
+                matches!(kind, MessageType::LINK | MessageType::SYMBOL_TABLE)
+            }),
+            &mut |chunk| {
+                assert_eq!(chunk.v2_frame().is_some(), modern);
+                assert!(chunk.allocation().contains(chunk.records().range()));
+                let start = usize::try_from(chunk.records().range().start().get()).unwrap();
+                let end = usize::try_from(chunk.records().range().end().get()).unwrap();
+                assert_eq!(chunk.records().bytes().as_ptr(), bytes[start..end].as_ptr());
+                observed.push((
+                    chunk.allocation().start().get(),
+                    chunk.allocation().length(),
+                ));
+            },
+        )
+        .unwrap();
     assert_eq!(
         parsed
             .messages

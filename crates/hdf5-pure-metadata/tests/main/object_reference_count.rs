@@ -7,8 +7,8 @@ use hdf5_pure_format::__private::AccessMode;
 use hdf5_pure_format::__private::FormatWidths;
 use hdf5_pure_format::__private::MessageFilter;
 use hdf5_pure_format::__private::ObjectReferenceCount;
-use hdf5_pure_format::__private::ObjectReferenceCountObserver;
 use hdf5_pure_format::__private::ObjectReferenceCountUpdateError;
+use hdf5_pure_metadata::__private::ObjectReferenceCountObserver;
 use rstest::rstest;
 use test_util::object_header::Message;
 use test_util::object_header::v2;
@@ -22,20 +22,21 @@ fn count_update_capability_uses_checked_physical_regions(#[case] other_chunk: bo
         .build();
     let observer = ObjectReferenceCountObserver::new(PhysicalAddress::new(0));
     let mut error = None;
-    let header = hdf5_pure_format::__private::object_header::parse_from_source_with_chunk_observer(
-        bytes.as_slice(),
-        AccessMode::ReadWrite,
-        PhysicalAddress::new(0),
-        FormatWidths::from_sizes(8, 8).unwrap(),
-        BaseAddress::ZERO,
-        MessageFilter::All,
-        &mut |chunk| {
-            if error.is_none() {
-                error = observer.observe(chunk).err();
-            }
-        },
-    )
-    .unwrap();
+    let header =
+        hdf5_pure_metadata::__private::object_header::parse_from_source_with_chunk_observer(
+            bytes.as_slice(),
+            AccessMode::ReadWrite,
+            PhysicalAddress::new(0),
+            FormatWidths::from_sizes(8, 8).unwrap(),
+            BaseAddress::ZERO,
+            MessageFilter::All,
+            &mut |chunk| {
+                if error.is_none() {
+                    error = observer.observe(chunk).err();
+                }
+            },
+        )
+        .unwrap();
     if let Some(error) = error {
         panic!("unexpected count observation error: {error:?}");
     }

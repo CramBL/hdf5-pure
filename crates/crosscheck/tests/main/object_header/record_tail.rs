@@ -113,7 +113,7 @@ fn write_dataspace_shared_on_resize(path: &Path, low: LibraryVersion) -> u64 {
 
 fn dataspace_record(path: &Path, address: u64) -> (MessageFlags, BodyOrigin, Vec<u8>) {
     let image = std::fs::read(path).unwrap();
-    let header = hdf5_pure_format::__private::object_header::parse(
+    let header = hdf5_pure_metadata::__private::object_header::parse(
         &image,
         AccessMode::ReadOnly,
         usize::try_from(address).unwrap(),

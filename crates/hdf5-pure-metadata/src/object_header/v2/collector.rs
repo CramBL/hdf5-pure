@@ -2,21 +2,22 @@
 
 use alloc::vec::Vec;
 
+use hdf5_pure_core::__private::BaseAddressExt;
+use hdf5_pure_core::FormatError;
+use hdf5_pure_core::MessageType;
+use hdf5_pure_format::__private::DecodeFrame;
+use hdf5_pure_format::__private::HeaderMessage;
+use hdf5_pure_format::__private::MessageFilter;
+use hdf5_pure_format::__private::MessageRecord;
+use hdf5_pure_format::__private::MessageRecordLayout;
+use hdf5_pure_format::__private::ObjectHeader;
+use hdf5_pure_format::__private::ObjectHeaderChunkFrame;
+use hdf5_pure_format::__private::ObjectHeaderContinuation;
+use hdf5_pure_format::__private::ObjectHeaderRootChunk;
+use hdf5_pure_format::__private::ParsedObjectHeaderPrefix;
+
 use super::worklist::ContinuationWorklist;
-use crate::address::BaseAddressExt;
-use crate::codec::DecodeFrame;
-use crate::error::FormatError;
-use crate::message_type::MessageType;
-use crate::object_header::HeaderMessage;
-use crate::object_header::MessageFilter;
-use crate::object_header::MessageRecord;
-use crate::object_header::MessageRecordLayout;
-use crate::object_header::ObjectHeader;
-use crate::object_header::ObjectHeaderChunkFrame;
-use crate::object_header::ObjectHeaderContinuation;
-use crate::object_header::ObjectHeaderRootChunk;
-use crate::object_header::ParsedObjectHeaderPrefix;
-use crate::object_header_inspection::context::ParseContext;
+use crate::object_header::context::ParseContext;
 
 /// The messages of a version 2 object header that a parse keeps, chunk by chunk.
 ///

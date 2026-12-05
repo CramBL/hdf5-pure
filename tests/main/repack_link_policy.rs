@@ -183,7 +183,7 @@ fn repack_preserves_raw_link_bytes_and_creation_metadata(
     hdf5_pure::repack_into(&source, &mut bytes, &RepackOptions::new()).unwrap();
     let file = File::from_bytes(bytes.clone()).unwrap();
     let superblock = file.superblock();
-    let header = hdf5_pure_format::__private::object_header::parse(
+    let header = hdf5_pure_metadata::__private::object_header::parse(
         &bytes,
         AccessMode::ReadOnly,
         usize::try_from(superblock.root_group_address.get()).unwrap(),
@@ -272,7 +272,7 @@ fn repack_rejects_unreproducible_link_metadata_before_publication(
 fn assert_group_info(file: &File, bytes: &[u8], path: &str, expected: &[u8]) {
     let group = file.group(path).unwrap();
     let superblock = file.superblock();
-    let header = hdf5_pure_format::__private::object_header::parse(
+    let header = hdf5_pure_metadata::__private::object_header::parse(
         bytes,
         AccessMode::ReadOnly,
         usize::try_from(if path == "/" {

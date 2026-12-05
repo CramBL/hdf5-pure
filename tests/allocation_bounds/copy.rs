@@ -187,7 +187,7 @@ fn dataset_header(bytes: &[u8], widths: FormatWidths) -> &[u8] {
     let at = test_util::bytes::signature_offsets(bytes, v2::SIGNATURE)
         .into_iter()
         .find(|&at| {
-            hdf5_pure_format::__private::object_header::parse(
+            hdf5_pure_metadata::__private::object_header::parse(
                 bytes,
                 AccessMode::ReadOnly,
                 at,

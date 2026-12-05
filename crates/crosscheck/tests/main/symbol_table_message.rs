@@ -52,7 +52,7 @@ fn symbol_table_messages_preserve_native_addresses_and_bytes(
     let image = std::fs::read(&path).unwrap();
     let pure = File::from_bytes(image.clone()).unwrap();
     assert_eq!(pure.superblock().offset_size, width);
-    let header = hdf5_pure_format::__private::object_header::parse_with_base(
+    let header = hdf5_pure_metadata::__private::object_header::parse_with_base(
         &image,
         AccessMode::ReadOnly,
         usize::try_from(address).unwrap(),

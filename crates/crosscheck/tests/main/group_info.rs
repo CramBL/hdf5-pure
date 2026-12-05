@@ -102,7 +102,7 @@ fn encoded_group_info_agrees_with_native_group_messages(
     let file = File::open(&path).unwrap();
     let address = storage::root_object_address(&file, &bytes, "policy");
     let superblock = file.superblock();
-    let header = hdf5_pure_format::__private::object_header::parse(
+    let header = hdf5_pure_metadata::__private::object_header::parse(
         &bytes,
         AccessMode::ReadOnly,
         usize::try_from(address.get()).unwrap(),

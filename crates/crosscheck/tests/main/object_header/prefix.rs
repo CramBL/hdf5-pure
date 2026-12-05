@@ -27,7 +27,7 @@ fn a_native_version_1_prefix_ends_where_its_first_record_starts() {
     let root = &v1::chunks(&bytes, at, Widths::EIGHT)[0];
 
     let mut observed = Vec::new();
-    hdf5_pure_format::__private::object_header::parse_from_source_with_chunk_observer(
+    hdf5_pure_metadata::__private::object_header::parse_from_source_with_chunk_observer(
         bytes.as_slice(),
         AccessMode::ReadOnly,
         PhysicalAddress::new(address),
@@ -90,7 +90,7 @@ fn a_native_version_2_prefix_ends_where_its_first_record_starts(
 
     assert_eq!(at + parsed.consumed(), first_record);
     let mut observed = Vec::new();
-    hdf5_pure_format::__private::object_header::parse_from_source_with_chunk_observer(
+    hdf5_pure_metadata::__private::object_header::parse_from_source_with_chunk_observer(
         bytes.as_slice(),
         AccessMode::ReadOnly,
         PhysicalAddress::new(address),

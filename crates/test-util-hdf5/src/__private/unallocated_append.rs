@@ -38,7 +38,7 @@ use super::c_object;
 /// space.
 pub fn inspect_initialized_index(path: &Path, header: usize, parameters: [u8; 5]) {
     let bytes = fs::read(path).unwrap();
-    let messages = hdf5_pure_format::__private::object_header::parse(
+    let messages = hdf5_pure_metadata::__private::object_header::parse(
         &bytes,
         AccessMode::ReadOnly,
         header,
@@ -387,7 +387,7 @@ fn fixture_with_settings(
     native.unlink("scratch").unwrap();
     native.close().unwrap();
     let mut image = fs::read(path).unwrap();
-    let mut layout = hdf5_pure_format::__private::object_header::parse(
+    let mut layout = hdf5_pure_metadata::__private::object_header::parse(
         &image,
         AccessMode::ReadOnly,
         header,
@@ -424,7 +424,7 @@ pub fn assert_unallocated_layout(image: &[u8], header: usize, parameters: [u8; 5
     assert_eq!(file.superblock().offset_size.get(), 8);
     assert_eq!(file.superblock().length_size.get(), 8);
     drop(file);
-    let header = hdf5_pure_format::__private::object_header::parse(
+    let header = hdf5_pure_metadata::__private::object_header::parse(
         image,
         AccessMode::ReadOnly,
         header,

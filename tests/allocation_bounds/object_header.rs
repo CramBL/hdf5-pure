@@ -29,10 +29,10 @@ fn version_1_readers_report_root_chunk_eof_without_allocating(#[case] body_len: 
     let available = truncated.len();
     let widths = FormatWidths::from_sizes(8, 8).unwrap();
     let buffered = |bytes: &[u8]| {
-        hdf5_pure_format::__private::object_header::parse(bytes, AccessMode::ReadOnly, 0, widths)
+        hdf5_pure_metadata::__private::object_header::parse(bytes, AccessMode::ReadOnly, 0, widths)
     };
     let source = |bytes: &[u8]| {
-        hdf5_pure_format::__private::object_header::parse_from_source(
+        hdf5_pure_metadata::__private::object_header::parse_from_source(
             bytes,
             AccessMode::ReadOnly,
             0,

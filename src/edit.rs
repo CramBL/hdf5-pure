@@ -287,8 +287,8 @@ use hdf5_pure_core::__private::FileRange;
 use hdf5_pure_core::__private::NonZeroByteLength;
 use hdf5_pure_core::PhysicalAddress;
 use hdf5_pure_format::__private::FreeSpaceManagerHeader;
-use hdf5_pure_format::__private::ObjectHeaderChunk;
 use hdf5_pure_format::__private::write;
+use hdf5_pure_metadata::__private::ObjectHeaderChunk;
 use hdf5_pure_space::__private as free_space;
 use hdf5_pure_space::__private::AllocationClass;
 #[cfg(doc)]

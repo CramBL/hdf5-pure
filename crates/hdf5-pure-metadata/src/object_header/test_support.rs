@@ -1,15 +1,15 @@
+use hdf5_pure_core::__private::BaseAddressExt;
 use hdf5_pure_core::__private::FileRange;
 use hdf5_pure_core::__private::FileRegion;
+use hdf5_pure_core::BaseAddress;
+use hdf5_pure_core::FormatError;
 use hdf5_pure_core::PhysicalAddress;
+use hdf5_pure_format::__private::AccessMode;
+use hdf5_pure_format::__private::FormatWidths;
+use hdf5_pure_format::__private::{MessageFilter, ObjectReferenceCount};
 use test_util::image::Image;
 
 use super::{ObjectHeaderChunk, ObjectReferenceCountObserver};
-use crate::access_mode::AccessMode;
-use crate::address::BaseAddress;
-use crate::address::BaseAddressExt;
-use crate::error::FormatError;
-use crate::object_header::{MessageFilter, ObjectReferenceCount};
-use crate::width::FormatWidths;
 
 pub(crate) fn observe(
     root: &[u8],
@@ -25,7 +25,7 @@ pub(crate) fn observe(
     let bytes = image.build();
     let observer = ObjectReferenceCountObserver::new(PhysicalAddress::new(bias + 512));
     let mut error = None;
-    let header = crate::object_header_inspection::parse_from_source_with_chunk_observer(
+    let header = crate::object_header::parse_from_source_with_chunk_observer(
         bytes.as_slice(),
         AccessMode::ReadWrite,
         PhysicalAddress::new(512),

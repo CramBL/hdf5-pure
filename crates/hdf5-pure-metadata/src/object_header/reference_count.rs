@@ -1,14 +1,14 @@
 use core::cell::Cell;
 
 use hdf5_pure_core::__private::FileRange;
+use hdf5_pure_core::FormatError;
+use hdf5_pure_core::MessageType;
 use hdf5_pure_core::PhysicalAddress;
-
-use super::ObjectHeaderChunk;
-use crate::error::FormatError;
-use crate::message_type::MessageType;
-use crate::object_header::{
+use hdf5_pure_format::__private::{
     ObjectHeader, ObjectHeaderVersion, ObjectReferenceCount, ObjectReferenceCountIssue,
 };
+
+use super::ObjectHeaderChunk;
 
 /// Provisional count observations from one object-header parse.
 ///
@@ -26,8 +26,9 @@ use crate::object_header::{
 /// use hdf5_pure_format::{BaseAddress, FormatError};
 /// use hdf5_pure_format::__private::{
 ///     AccessMode, FormatWidths, MessageFilter, MessageFlags, ObjectHeaderWriter,
-///     ObjectReferenceCount, ObjectReferenceCountMessage, ObjectReferenceCountObserver, object_header,
+///     ObjectReferenceCount, ObjectReferenceCountMessage,
 /// };
+/// use hdf5_pure_metadata::__private::{ObjectReferenceCountObserver, object_header};
 ///
 /// let header_bytes = |count| {
 ///     let mut writer = ObjectHeaderWriter::new();

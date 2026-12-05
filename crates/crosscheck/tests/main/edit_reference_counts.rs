@@ -53,7 +53,7 @@ fn public_copy_and_delete_commits_preserve_native_count_owners(
     let headers = bytes::signature_offsets(&original, v2::SIGNATURE)
         .into_iter()
         .filter(|&at| {
-            let header = hdf5_pure_format::__private::object_header::parse(
+            let header = hdf5_pure_metadata::__private::object_header::parse(
                 &original,
                 AccessMode::ReadOnly,
                 at,

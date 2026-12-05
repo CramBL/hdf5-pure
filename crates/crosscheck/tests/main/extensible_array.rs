@@ -805,7 +805,7 @@ fn patch_layout(image: &mut [u8], patch: impl FnOnce(&mut [u8], usize)) {
         .filter(|&at| at < tail)
         .max()
         .unwrap();
-    let parsed = hdf5_pure_format::__private::object_header::parse(
+    let parsed = hdf5_pure_metadata::__private::object_header::parse(
         image,
         AccessMode::ReadOnly,
         header,

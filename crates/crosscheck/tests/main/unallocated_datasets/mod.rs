@@ -211,7 +211,7 @@ pub(super) fn assert_deferred_layout(path: &Path, name: &str) {
     let address = usize::try_from(c_object::header_address(&native, name)).unwrap();
     native.close().unwrap();
     let bytes = std::fs::read(path).unwrap();
-    let header = hdf5_pure_format::__private::object_header::parse(
+    let header = hdf5_pure_metadata::__private::object_header::parse(
         &bytes,
         AccessMode::ReadOnly,
         address,

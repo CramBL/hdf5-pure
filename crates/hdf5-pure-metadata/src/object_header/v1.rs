@@ -1,21 +1,21 @@
 use alloc::vec::Vec;
 
+use hdf5_pure_core::__private::BaseAddressExt;
 use hdf5_pure_core::__private::{FileRange, FileRegion, ReadAt};
+use hdf5_pure_core::BaseAddress;
+use hdf5_pure_core::FormatError;
+use hdf5_pure_core::MessageType;
 use hdf5_pure_core::PhysicalAddress;
-
-use super::ObjectHeaderChunk;
-use super::context::ParseContext;
-use crate::address::BaseAddress;
-use crate::address::BaseAddressExt;
-use crate::codec::DecodeFrame;
-use crate::convert::Narrow;
-use crate::error::FormatError;
-use crate::message_type::MessageType;
-use crate::object_header::{
+use hdf5_pure_format::__private::DecodeFrame;
+use hdf5_pure_format::__private::Narrow;
+use hdf5_pure_format::__private::{
     HeaderMessage, MessageFilter, OBJECT_HEADER_V1_MESSAGE_PREFIX_LEN, OBJECT_HEADER_V1_PROBE_LEN,
     ObjectHeader, ObjectHeaderContinuation, ObjectHeaderV1ChunkFrame, ObjectHeaderV1LengthProbe,
     ObjectHeaderV1MessageRecord, ObjectHeaderV1RootChunk, ObjectHeaderVersion,
 };
+
+use super::ObjectHeaderChunk;
+use super::context::ParseContext;
 
 /// The parser resource limit on continuation hops after the root chunk.
 const MAX_V1_CONTINUATION_DEPTH: u16 = 32;

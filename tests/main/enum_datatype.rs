@@ -465,7 +465,7 @@ fn file_builder_writes_checked_enumeration_bytes(#[case] committed: bool) {
 
     let superblock = file.superblock();
     let address = storage::root_object_address(&file, &bytes, description_owner);
-    let header = hdf5_pure_format::__private::object_header::parse(
+    let header = hdf5_pure_metadata::__private::object_header::parse(
         &bytes,
         AccessMode::ReadOnly,
         usize::try_from(address.get()).unwrap(),
