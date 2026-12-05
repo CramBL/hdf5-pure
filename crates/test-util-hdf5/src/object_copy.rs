@@ -16,22 +16,20 @@ use libhdf5::ObjectReference1;
 #[cfg(feature = "libhdf5")]
 use libhdf5::ReferencedObject;
 
-crate::hdf5_1_10_series_tests! {
-    /// Returns eight bytes for legacy object-reference storage in HDF5 1.10 fixtures.
-    // H5T__init_package and H5T_set_loc in H5T.c, HDF5 1.10.11, keep legacy object references
-    // at eight bytes.
-    pub fn legacy_reference_storage_size(_offsets: OffsetWidth) -> u64 {
-        8
-    }
+/// Returns eight bytes for legacy object-reference storage in HDF5 1.10 fixtures.
+// H5T__init_package and H5T_set_loc in H5T.c, HDF5 1.10.11, keep legacy object references
+// at eight bytes.
+#[crate::hdf5_1_10_series_tests]
+pub fn legacy_reference_storage_size(_offsets: OffsetWidth) -> u64 {
+    8
 }
 
-crate::hdf5_1_12_tests! {
-    /// Returns the file address width in bytes for legacy object-reference storage.
-    // H5T__ref_set_loc in H5Tref.c, HDF5 1.12.3, sets legacy object-reference storage
-    // to the address width.
-    pub fn legacy_reference_storage_size(offsets: OffsetWidth) -> u64 {
-        u64::from(offsets.get())
-    }
+/// Returns the file address width in bytes for legacy object-reference storage.
+// H5T__ref_set_loc in H5Tref.c, HDF5 1.12.3, sets legacy object-reference storage
+// to the address width.
+#[crate::hdf5_1_12_tests]
+pub fn legacy_reference_storage_size(offsets: OffsetWidth) -> u64 {
+    u64::from(offsets.get())
 }
 
 /// The file a copy reads its source from.

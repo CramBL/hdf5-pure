@@ -37,7 +37,7 @@ fn libhdf5_link_message_files_have_complete_contents(
     drop(file);
 }
 
-test_util_hdf5::hdf5_1_10_tests! {
+#[cfg(feature = "__libhdf5-1.10")]
 #[rstest]
 #[case::groups(Fixture::Groups)]
 #[case::many_links(Fixture::ManyLinks)]
@@ -45,5 +45,4 @@ fn libhdf5_reads_independent_link_message_files(#[case] fixture: Fixture) {
     let path = temp::temp_path("independent_modern.h5");
     std::fs::write(&path, fixture.build()).unwrap();
     modern::assert_libhdf5_contents(&path, fixture, ByteOrder::LittleEndian);
-}
 }

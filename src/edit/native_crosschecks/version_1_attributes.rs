@@ -188,20 +188,25 @@ fn public_commit_rejection_retains_both_staged_datasets(#[values(false, true)] s
     directory.close().unwrap();
 }
 
-test_util_hdf5::hdf5_bundled_tests! {
-    #[test]
-    fn native_and_pure_readers_report_different_version_1_dense_attributes() {
-        let directory = tempfile::tempdir().unwrap();
-        let path = directory.path().join("native-visibility.h5");
-        write_fixture(&path, Storage::Dense);
-        let reference = file::libhdf5_open(&path);
-        assert_eq!(reference.group("g").unwrap().attr_names().unwrap(), Vec::<String>::new());
-        reference.close().unwrap();
-        let reader = File::open(&path).unwrap();
-        assert_eq!(reader.group("g").unwrap().attrs().unwrap(), Storage::Dense.attrs());
-        reader.close().unwrap();
-        directory.close().unwrap();
-    }
+#[test_util_hdf5::hdf5_bundled_tests]
+#[test]
+fn native_and_pure_readers_report_different_version_1_dense_attributes() {
+    let directory = tempfile::tempdir().unwrap();
+    let path = directory.path().join("native-visibility.h5");
+    write_fixture(&path, Storage::Dense);
+    let reference = file::libhdf5_open(&path);
+    assert_eq!(
+        reference.group("g").unwrap().attr_names().unwrap(),
+        Vec::<String>::new()
+    );
+    reference.close().unwrap();
+    let reader = File::open(&path).unwrap();
+    assert_eq!(
+        reader.group("g").unwrap().attrs().unwrap(),
+        Storage::Dense.attrs()
+    );
+    reader.close().unwrap();
+    directory.close().unwrap();
 }
 
 #[rstest]

@@ -1,0 +1,21 @@
+# Attribute macros that gate test items on the reference library capabilities
+# enabled in `test-util-hdf5`.
+[package]
+name = "test-util-macros"
+version = "0.0.0"
+publish = false
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+
+[lib]
+proc-macro = true
+
+[features]
+"__libhdf5-1.10" = []
+"__libhdf5-1.12" = ["__libhdf5-1.10"]
+__libhdf5-bundled = ["__libhdf5-1.12"]
+
+[lints]
+workspace = true

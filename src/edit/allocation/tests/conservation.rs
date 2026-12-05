@@ -58,9 +58,8 @@ use crate::source::MetadataCacheConfig;
 use crate::source::RangeReader;
 use crate::source::Source;
 
-test_util_hdf5::hdf5_1_10_tests! {
-    mod native_crosschecks;
-}
+#[test_util_hdf5::hdf5_1_10_tests]
+mod native_crosschecks;
 
 mod extents;
 mod history;

@@ -15,12 +15,12 @@ repository.workspace = true
 # Links the reference HDF5 C library for the helpers that call it.
 libhdf5 = ["dep:libhdf5", "dep:libhdf5-sys", "ndarray"]
 # The release series of the linked libhdf5, each implying the one below.
-"__libhdf5-1.10" = ["libhdf5"]
-"__libhdf5-1.12" = ["__libhdf5-1.10", "libhdf5-sys/deprecated"]
+"__libhdf5-1.10" = ["libhdf5", "test-util-macros/__libhdf5-1.10"]
+"__libhdf5-1.12" = ["__libhdf5-1.10", "libhdf5-sys/deprecated", "test-util-macros/__libhdf5-1.12"]
 "__libhdf5-1.14" = ["__libhdf5-1.12"]
 "__libhdf5-2" = ["__libhdf5-1.14"]
 # Builds and links the libhdf5 that `hdf5-metno` bundles.
-__libhdf5-bundled = ["libhdf5/static", "__libhdf5-2"]
+__libhdf5-bundled = ["libhdf5/static", "__libhdf5-2", "test-util-macros/__libhdf5-bundled"]
 # The helpers for the tests that link the system libmatio.
 __matio = []
 
@@ -35,6 +35,7 @@ ndarray = { workspace = true, optional = true }
 # The temporary directory that holds an image opened through a path backend.
 tempfile.workspace = true
 test-util.workspace = true
+test-util-macros.workspace = true
 
 [dev-dependencies]
 rstest.workspace = true

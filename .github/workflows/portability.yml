@@ -56,6 +56,7 @@ jobs:
               - crates/hdf5-pure-space/**
               - crates/test-util/**
               - crates/test-util-hdf5/**
+              - crates/test-util-macros/**
               - crates/crosscheck/**
               - crates/wasm-test/**
               - Cross.toml

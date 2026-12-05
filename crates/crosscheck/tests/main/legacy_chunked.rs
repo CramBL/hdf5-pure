@@ -3,6 +3,8 @@
 #![cfg(feature = "libhdf5")]
 
 use hdf5_pure::DatatypeByteOrder;
+#[cfg(feature = "__libhdf5-1.10")]
+use hdf5_pure::RepackOptions;
 use libhdf5::datatype::ByteOrder;
 use rstest::rstest;
 use test_util::temp;
@@ -41,9 +43,7 @@ fn libhdf5_reads_independent_legacy_chunked_deflate() {
     legacy_chunked::assert_libhdf5_contents(&path, ByteOrder::LittleEndian);
 }
 
-test_util_hdf5::hdf5_1_10_tests! {
-use hdf5_pure::RepackOptions;
-
+#[cfg(feature = "__libhdf5-1.10")]
 #[test]
 fn libhdf5_reads_repacked_legacy_chunked_deflate() {
     let directory = tempfile::tempdir().unwrap();
@@ -52,5 +52,4 @@ fn libhdf5_reads_repacked_legacy_chunked_deflate() {
     std::fs::write(&source, test_util::legacy_chunked::chunked_deflate()).unwrap();
     hdf5_pure::repack(&source, &destination, &RepackOptions::new()).unwrap();
     legacy_chunked::assert_libhdf5_contents(&destination, ByteOrder::LittleEndian);
-}
 }
