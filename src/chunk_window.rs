@@ -3,11 +3,39 @@
 use alloc::vec::Vec;
 use core::cmp::Ordering;
 use core::num::NonZeroU64;
+use core::ops::Range;
 
 use crate::error::FormatError;
-use crate::read_region::{ReadRegion, RegionAxis};
+use crate::read_region::ReadRegion;
 
-/// Inclusive chunk-origin bounds along each axis of a nonempty [`ReadRegion`].
+/// Builds the chunk-origin window covering `region`.
+///
+/// # Errors
+///
+/// Returns [`FormatError::InvalidChunkGeometry`] if the length of `chunk_dims` differs from the
+/// dataspace rank, `region` is empty, or any chunk dimension is zero.
+pub(crate) fn from_region(
+    region: &ReadRegion<'_>,
+    chunk_dims: &[u64],
+) -> Result<ChunkWindow, FormatError> {
+    let rank = region.spec().dataspace().dimensions().len();
+    if chunk_dims.len() != rank {
+        return Err(FormatError::InvalidChunkGeometry(
+            "chunk dimensions must have the same rank as the dataset shape",
+        ));
+    }
+    if region.is_empty() {
+        return Err(FormatError::InvalidChunkGeometry(
+            "chunk window requires a nonempty region",
+        ));
+    }
+    ChunkWindow::from_axis_ranges(
+        region.axes().map(|axis| axis.start()..axis.end()),
+        chunk_dims,
+    )
+}
+
+/// Inclusive chunk-origin bounds along each axis of a nonempty region.
 ///
 /// Each axis stores its chunk dimension and the aligned origins of the first and last chunks
 /// that intersect the region.
@@ -17,44 +45,48 @@ pub(crate) struct ChunkWindow {
 }
 
 impl ChunkWindow {
-    /// Builds the chunk-origin window covering `region`.
+    /// Builds the chunk-origin window covering `ranges`.
     ///
     /// # Errors
     ///
     /// Returns [`FormatError::InvalidChunkGeometry`] if `chunk_dims` has a different length than
-    /// the dataspace rank, `region` is empty, or any chunk dimension is zero.
-    pub(crate) fn from_region(
-        region: &ReadRegion<'_>,
+    /// `ranges`, any range is empty, or any chunk dimension is zero.
+    pub(crate) fn from_axis_ranges(
+        ranges: impl IntoIterator<Item = Range<u64>>,
         chunk_dims: &[u64],
     ) -> Result<Self, FormatError> {
-        let rank = region.spec().dataspace().dimensions().len();
-        if chunk_dims.len() != rank {
-            return Err(FormatError::InvalidChunkGeometry(
-                "chunk dimensions must have the same rank as the dataset shape",
-            ));
-        }
-        if region.is_empty() {
-            return Err(FormatError::InvalidChunkGeometry(
-                "chunk window requires a nonempty region",
-            ));
-        }
+        let mut ranges = ranges.into_iter();
+        let rank = chunk_dims.len();
         let axes = if let Ok(len) = u8::try_from(rank)
             && usize::from(len) <= INLINE_RANK_LIMIT
         {
             let mut inline = [ChunkAxisBounds::ZERO; INLINE_RANK_LIMIT];
-            for (slot, (axis, &raw_chunk_dim)) in
-                inline.iter_mut().zip(region.axes().zip(chunk_dims))
-            {
-                *slot = ChunkAxisBounds::from_axis(axis, raw_chunk_dim)?;
+            for (slot, &raw_chunk_dim) in inline.iter_mut().zip(chunk_dims) {
+                let Some(range) = ranges.next() else {
+                    return Err(FormatError::InvalidChunkGeometry(
+                        "chunk dimensions must have the same rank as the dataset shape",
+                    ));
+                };
+                *slot = ChunkAxisBounds::from_range(range, raw_chunk_dim)?;
             }
             ChunkWindowAxes::Inline { axes: inline, len }
         } else {
             let mut heap = Vec::with_capacity(rank);
-            for (axis, &raw_chunk_dim) in region.axes().zip(chunk_dims) {
-                heap.push(ChunkAxisBounds::from_axis(axis, raw_chunk_dim)?);
+            for &raw_chunk_dim in chunk_dims {
+                let Some(range) = ranges.next() else {
+                    return Err(FormatError::InvalidChunkGeometry(
+                        "chunk dimensions must have the same rank as the dataset shape",
+                    ));
+                };
+                heap.push(ChunkAxisBounds::from_range(range, raw_chunk_dim)?);
             }
             ChunkWindowAxes::Heap(heap)
         };
+        if ranges.next().is_some() {
+            return Err(FormatError::InvalidChunkGeometry(
+                "chunk dimensions must have the same rank as the dataset shape",
+            ));
+        }
         Ok(Self { axes })
     }
 
@@ -116,7 +148,7 @@ impl ChunkWindow {
             let candidate = match pivot {
                 Some((pivot_dim, pivot_val)) if dimension == pivot_dim => pivot_val,
                 Some((pivot_dim, _)) if dimension > pivot_dim => axis.low,
-                _ => match left_cmp.next() {
+                Some(_) | None => match left_cmp.next() {
                     Some(left_coord) => left_coord,
                     None => return false,
                 },
@@ -177,14 +209,19 @@ struct ChunkAxisBounds {
 }
 
 impl ChunkAxisBounds {
-    fn from_axis(axis: RegionAxis, raw_chunk_dim: u64) -> Result<Self, FormatError> {
+    fn from_range(range: Range<u64>, raw_chunk_dim: u64) -> Result<Self, FormatError> {
+        if range.is_empty() {
+            return Err(FormatError::InvalidChunkGeometry(
+                "chunk window requires a nonempty region",
+            ));
+        }
         let chunk_dim = NonZeroU64::new(raw_chunk_dim).ok_or(FormatError::InvalidChunkGeometry(
             "chunk dimension must be nonzero",
         ))?;
         let step = chunk_dim.get();
         Ok(Self {
-            low: (axis.start() / step) * step,
-            high: ((axis.end() - 1) / step) * step,
+            low: (range.start / step) * step,
+            high: ((range.end - 1) / step) * step,
             chunk_dim,
         })
     }
@@ -215,6 +252,14 @@ mod tests {
     use crate::type_builders;
 
     fn make_window(
+        start: &[u64],
+        count: &[u64],
+        chunk_dims: &[u64],
+    ) -> Result<ChunkWindow, FormatError> {
+        ChunkWindow::from_axis_ranges(start.iter().zip(count).map(|(&s, &c)| s..s + c), chunk_dims)
+    }
+
+    fn make_region_window(
         shape: &[u64],
         start: &[u64],
         count: &[u64],
@@ -233,12 +278,12 @@ mod tests {
         let spec =
             RawReadSpec::parse(&layout, &dataspace, &datatype, None, FillPattern::ZERO).unwrap();
         let region = ReadRegion::parse(spec, start, count).unwrap();
-        ChunkWindow::from_region(&region, chunk_dims)
+        super::from_region(&region, chunk_dims)
     }
 
     #[test]
     fn from_region_rejects_rank_mismatch() {
-        let err = make_window(&[10, 10], &[0, 0], &[2, 2], &[4]).unwrap_err();
+        let err = make_region_window(&[10, 10], &[0, 0], &[2, 2], &[4]).unwrap_err();
         assert_eq!(
             err,
             FormatError::InvalidChunkGeometry(
@@ -248,17 +293,52 @@ mod tests {
     }
 
     #[test]
-    fn from_region_rejects_zero_chunk_dimension() {
-        let err = make_window(&[10, 10], &[0, 0], &[2, 2], &[4, 0]).unwrap_err();
+    fn from_region_rejects_empty_region() {
+        let err = make_region_window(&[10, 10], &[0, 0], &[0, 2], &[4, 4]).unwrap_err();
+        assert_eq!(
+            err,
+            FormatError::InvalidChunkGeometry("chunk window requires a nonempty region")
+        );
+    }
+
+    #[test]
+    fn from_region_matches_from_axis_ranges() {
+        let from_region = make_region_window(&[20, 20], &[10, 6], &[3, 7], &[2, 6]).unwrap();
+        let from_ranges = make_window(&[10, 6], &[3, 7], &[2, 6]).unwrap();
+        assert_eq!(from_region, from_ranges);
+    }
+
+    #[rstest]
+    #[case::fewer_chunk_dims(&[0, 0], &[2, 2], &[4])]
+    #[case::more_chunk_dims(&[0], &[2], &[4, 4])]
+    fn from_axis_ranges_rejects_rank_mismatch(
+        #[case] start: &[u64],
+        #[case] count: &[u64],
+        #[case] chunk_dims: &[u64],
+    ) {
+        let err = make_window(start, count, chunk_dims).unwrap_err();
+        assert_eq!(
+            err,
+            FormatError::InvalidChunkGeometry(
+                "chunk dimensions must have the same rank as the dataset shape"
+            )
+        );
+    }
+
+    #[test]
+    fn from_axis_ranges_rejects_zero_chunk_dimension() {
+        let err = make_window(&[0, 0], &[2, 2], &[4, 0]).unwrap_err();
         assert_eq!(
             err,
             FormatError::InvalidChunkGeometry("chunk dimension must be nonzero")
         );
     }
 
-    #[test]
-    fn from_region_rejects_empty_region() {
-        let err = make_window(&[10, 10], &[0, 0], &[0, 2], &[4, 4]).unwrap_err();
+    #[rstest]
+    #[case::empty(0..0)]
+    #[case::inverted(core::ops::Range { start: 5, end: 3 })]
+    fn from_axis_ranges_rejects_empty_or_inverted_range(#[case] range: core::ops::Range<u64>) {
+        let err = ChunkWindow::from_axis_ranges([range, 0..2], &[4, 4]).unwrap_err();
         assert_eq!(
             err,
             FormatError::InvalidChunkGeometry("chunk window requires a nonempty region")
@@ -272,7 +352,7 @@ mod tests {
         #[case] start: &[u64],
         #[case] count: &[u64],
     ) {
-        let window = make_window(&[20, 20], start, count, &[2, 6]).unwrap();
+        let window = make_window(start, count, &[2, 6]).unwrap();
         assert!(matches!(
             window.axes,
             ChunkWindowAxes::Inline { len: 2, .. }
@@ -285,7 +365,7 @@ mod tests {
 
     #[test]
     fn trailing_coordinate_bounds_and_nonzero_trailing_keys_match_contains_chunk() {
-        let single = make_window(&[20, 20], &[10, 6], &[1, 1], &[2, 6]).unwrap();
+        let single = make_window(&[10, 6], &[1, 1], &[2, 6]).unwrap();
         assert!(single.intersects_key_range([10, 6, 0], [10, 6, 1]));
         assert!(single.intersects_key_range([10, 6, 0], [10, 6, 42]));
         assert!(!single.intersects_key_range([10, 6, 0], [10, 6, 0]));
@@ -293,7 +373,7 @@ mod tests {
         assert!(!single.contains_chunk([10, 6, 1]));
         assert!(!single.contains_chunk([10, 6, 99]));
 
-        let multi = make_window(&[20, 20], &[10, 6], &[3, 7], &[2, 6]).unwrap();
+        let multi = make_window(&[10, 6], &[3, 7], &[2, 6]).unwrap();
         assert!(!multi.intersects_key_range([10, 6, 1], [10, 12, 0]));
         assert!(multi.intersects_key_range([10, 6, 1], [10, 12, 1]));
         assert!(!multi.intersects_key_range([10, 6, 1], [10, 6, 2]));
@@ -303,7 +383,7 @@ mod tests {
 
     #[test]
     fn empty_and_reversed_ranges_are_excluded_for_all_key_lengths() {
-        let window = make_window(&[20, 20], &[10, 6], &[3, 7], &[2, 6]).unwrap();
+        let window = make_window(&[10, 6], &[3, 7], &[2, 6]).unwrap();
         assert!(!window.intersects_key_range([10, 6, 0], [10, 6, 0]));
         assert!(!window.intersects_key_range([10, 6], [10, 6]));
         assert!(!window.intersects_key_range([10], [10]));
@@ -311,7 +391,7 @@ mod tests {
         assert!(!window.intersects_key_range([10, 12, 0], [10, 6, 0]));
         assert!(!window.intersects_key_range([10, 6, 1], [10, 6, 0]));
 
-        let scalar = make_window(&[], &[], &[], &[]).unwrap();
+        let scalar = make_window(&[], &[], &[]).unwrap();
         assert!(!scalar.intersects_key_range([], []));
         assert!(!scalar.intersects_key_range([0], [0]));
         assert!(scalar.intersects_key_range([0], [1]));
@@ -322,7 +402,7 @@ mod tests {
 
     #[test]
     fn misaligned_interior_offsets_are_excluded_by_contains_chunk_and_unit_ranges() {
-        let window = make_window(&[20, 20], &[6, 4], &[8, 9], &[3, 4]).unwrap();
+        let window = make_window(&[6, 4], &[8, 9], &[3, 4]).unwrap();
         assert!(window.contains_chunk([6, 4, 0]));
         assert!(!window.contains_chunk([7, 4, 0]));
         assert!(!window.contains_chunk([6, 5, 0]));
@@ -335,7 +415,7 @@ mod tests {
 
     #[test]
     fn intersects_key_range_excludes_gap_between_chunk_origins() {
-        let window = make_window(&[20, 20], &[10, 6], &[3, 1], &[2, 6]).unwrap();
+        let window = make_window(&[10, 6], &[3, 1], &[2, 6]).unwrap();
         assert!(!window.intersects_key_range([10, 12, 0], [11, 18, 0]));
         assert!(!window.intersects_key_range([10, 12, 0], [12, 6, 0]));
         assert!(window.intersects_key_range([10, 12, 0], [12, 7, 0]));
@@ -343,7 +423,7 @@ mod tests {
 
     #[test]
     fn intersects_key_range_carries_across_fixed_middle_dimension() {
-        let window = make_window(&[10, 10, 10], &[0, 4, 0], &[5, 1, 3], &[2, 2, 2]).unwrap();
+        let window = make_window(&[0, 4, 0], &[5, 1, 3], &[2, 2, 2]).unwrap();
         assert!(!window.intersects_key_range([2, 4, 4, 0], [4, 4, 0, 0]));
         assert!(window.intersects_key_range([2, 4, 4, 0], [4, 4, 1, 0]));
         assert!(!window.intersects_key_range([2, 4, 4, 0], [4, 2, 10, 0]));
@@ -352,7 +432,7 @@ mod tests {
     #[test]
     fn intersects_key_range_and_contains_chunk_match_exhaustive_2d_v1_key_oracle() {
         let chunk_dims = [3u64, 4u64];
-        let window = make_window(&[15, 16], &[3, 4], &[7, 5], &chunk_dims).unwrap();
+        let window = make_window(&[3, 4], &[7, 5], &chunk_dims).unwrap();
         let grid_points: Vec<[u64; 3]> = (3..=9)
             .step_by(3)
             .flat_map(|x| (4..=8).step_by(4).map(move |y| [x, y, 0]))
@@ -400,11 +480,11 @@ mod tests {
 
     #[test]
     fn inline_and_heap_storage_boundaries_match_rank_limit() {
-        let six_d = make_window(&[4; 6], &[1; 6], &[2; 6], &[2; 6]).unwrap();
+        let six_d = make_window(&[1; 6], &[2; 6], &[2; 6]).unwrap();
         assert!(matches!(six_d.axes, ChunkWindowAxes::Inline { len: 6, .. }));
         assert!(six_d.contains_chunk([0, 0, 0, 0, 0, 0, 0]));
 
-        let seven_d = make_window(&[4; 7], &[1; 7], &[2; 7], &[2; 7]).unwrap();
+        let seven_d = make_window(&[1; 7], &[2; 7], &[2; 7]).unwrap();
         assert!(matches!(seven_d.axes, ChunkWindowAxes::Heap(ref axes) if axes.len() == 7));
         assert!(seven_d.contains_chunk([0, 0, 0, 0, 0, 0, 0, 0]));
     }
@@ -412,11 +492,10 @@ mod tests {
     #[test]
     fn intersects_key_range_matches_and_excludes_32d_window() {
         let rank = 32usize;
-        let shape = vec![2u64; rank];
         let start = vec![1u64; rank];
         let count = vec![1u64; rank];
         let chunk_dims = vec![1u64; rank];
-        let window = make_window(&shape, &start, &count, &chunk_dims).unwrap();
+        let window = make_window(&start, &count, &chunk_dims).unwrap();
         let mut left = vec![1u64; rank];
         let mut right = vec![1u64; rank];
         right[rank - 1] = 2;
