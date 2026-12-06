@@ -50,7 +50,7 @@ impl ReconstructionDispositions {
         let mut parents = BTreeMap::new();
         let mut repeated = BTreeSet::new();
         for (path, values) in staged.writes() {
-            if values.vl_string_staging().is_none() {
+            if values.elements_resolved() {
                 continue;
             }
             let Some(predecessor) = self.predecessors().get(path) else {

@@ -508,9 +508,11 @@ fn staging_preserves_payload_allocation_with_stored_variable_length_sizes(
     assert_eq!(prepared.storage.raw_mut().unwrap().capacity(), capacity);
     assert_eq!(prepared.fill.as_ref().unwrap().as_bytes(), vec![0; stride]);
     assert_eq!(prepared.attrs[0].raw_data.len(), 2 * stride);
-    let staging = prepared.storage.take_vl_string_staging().unwrap();
-    assert_eq!(staging.patch_offsets, [0, stride, 2 * stride]);
-    assert_eq!(staging.collections.len(), 1);
+    assert_eq!(
+        prepared.storage.vl_patch_offsets(),
+        Some([0, stride, 2 * stride].as_slice())
+    );
+    assert_eq!(prepared.storage.staged_vl_collections().unwrap().len(), 1);
 }
 
 #[rstest]

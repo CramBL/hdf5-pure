@@ -26,7 +26,7 @@ use crate::chunked_write::ChunkedLayout;
 use crate::chunked_write::ChunkedMeasure;
 use crate::chunked_write::CompressedChunkSet;
 use crate::chunked_write::EmptyChunkIndex;
-use crate::chunked_write::StorageAllocation;
+use crate::chunked_write::PlannedChunkIndex;
 use crate::chunked_write::VerbatimChunks;
 use crate::chunked_write::VerbatimLayout;
 use crate::chunked_write::VerbatimPayload;
@@ -46,6 +46,7 @@ use crate::filters;
 use crate::libver::LibVer;
 use crate::object_path::LinkNameBuf;
 use crate::object_path::ObjectTarget;
+use crate::prepared_chunk::PreparedChunkPayload;
 use crate::shared_message::DatatypeLocation;
 use crate::type_builders::{AttributeSpecs, DatasetBuilder, HeapLocation, SharedHeapCollections};
 use crate::width::FormatWidths;
@@ -183,26 +184,7 @@ impl PreparedDataset {
                     dimension: u64::from(element_size.get()),
                 })?
         };
-        if let Some(mut staging) = storage.take_vl_string_staging() {
-            validate_collections(widths, &staging.collections)?;
-            hdf5_pure_format::__private::narrow_variable_length_references(
-                widths.offsets,
-                &dt,
-                storage.raw_mut()?,
-                Some(&mut staging.patch_offsets),
-            )?;
-            storage.restore_vl_string_staging(staging)?;
-        } else if storage.produced().is_none()
-            && storage.chunks().is_none()
-            && storage.allocation() != StorageAllocation::Unallocated
-        {
-            hdf5_pure_format::__private::narrow_variable_length_references(
-                widths.offsets,
-                &dt,
-                storage.raw_mut()?,
-                None,
-            )?;
-        }
+        storage.prepare_widths(widths, &dt)?;
         prepare_attribute_widths(widths, &mut attrs)?;
         let maxshape = dspace.max_dimensions().map(<[_]>::to_vec);
         let patches = VlPatch::add_strings(&attribute_specs, attr_heap)?;
@@ -281,7 +263,7 @@ impl PreparedDataset {
         header: HeaderOptions<'_>,
     ) -> Result<DatasetMeasure, FormatError> {
         let (data, messages) = if self.is_chunked() {
-            if self.storage.reference_targets().is_some() {
+            if !self.storage.elements_resolved() {
                 let chunk_dims = self.chunk_options.resolve_chunk_dims(self.ds.dimensions());
                 let ctx = filters::chunk_context_from_stored_datatype(
                     &chunk_dims,
@@ -344,7 +326,7 @@ impl PreparedDataset {
         libver: LibVer,
         header: HeaderOptions<'_>,
     ) -> Result<(DatasetMeasure, Option<VerbatimPayload>), FormatError> {
-        if !self.is_chunked() || self.storage.reference_targets().is_some() {
+        if !self.is_chunked() || !self.storage.elements_resolved() {
             return self
                 .measure(data_address, chunk_set, dense_attr_info, libver, header)
                 .map(|measure| (measure, None));
@@ -445,7 +427,8 @@ impl PreparedDataset {
     ///
     /// # Errors
     ///
-    /// Returns [`FormatError::ZeroSizedDatatype`] if an element has zero width,
+    /// Returns [`FormatError::Internal`] if storage is provider-backed or has unresolved element
+    /// references, [`FormatError::ZeroSizedDatatype`] if an element has zero width,
     /// [`FormatError::UnsupportedFilter`] if a filter has no encoder, or
     /// [`FormatError::InvalidChunkGeometry`] if a chunk is larger than [`u32::MAX`] bytes.
     ///
@@ -458,21 +441,31 @@ impl PreparedDataset {
     /// Filter-specific errors from [`ChunkOptions::build_pipeline`] and
     /// [`crate::filters::compress_chunk_with`] are propagated.
     pub(super) fn compress_chunks(&self) -> Result<CompressedChunkSet, FormatError> {
+        let resolved = self.storage.resolved_bytes()?;
         let chunk_dims = self.chunk_options.resolve_chunk_dims(self.ds.dimensions());
         let ctx =
             filters::chunk_context_from_stored_datatype(&chunk_dims, &self.dt, self.element_size);
         let elem = ctx.element_size.narrow::<NonZeroUsize>()?;
-        chunked_write::compress_chunks(
+        let allocation = self.storage.allocation();
+        let index = PlannedChunkIndex::plan(
             self.widths,
-            self.storage.raw(),
             self.ds.dimensions(),
-            ctx,
-            &self.chunk_options,
+            &chunk_dims,
+            ctx.element_size,
             self.maxshape.as_deref(),
+            self.chunk_options.has_filters(allocation),
+            allocation,
+        )?;
+        let payload = PreparedChunkPayload::encode(
+            &self.chunk_options,
+            ctx,
+            self.ds.dimensions(),
             FillPattern::from_value(self.fill.as_ref().map(PreparedFill::as_bytes), elem),
             self.fill_time,
-            self.storage.allocation(),
-        )
+            allocation,
+            resolved,
+        )?;
+        CompressedChunkSet::from_prepared(index, payload)
     }
 
     /// Prepares payload and array emission with their object-header messages.

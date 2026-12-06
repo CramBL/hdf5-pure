@@ -373,11 +373,11 @@ impl StagedEdits {
         !self.copies.is_empty()
             || !self.cross_copies.is_empty()
             || self.datasets.iter().any(|(_, dataset)| {
-                dataset.storage.vl_string_staging().is_none()
+                !dataset.storage.has_staged_vl_references()
                     && crate::datatype::datatype_holds_file_address(&dataset.dt)
             })
             || self.writes.iter().any(|(_, values)| {
-                values.vl_string_staging().is_none()
+                values.elements_resolved()
                     && crate::datatype::datatype_holds_file_address(&values.dt)
             })
     }

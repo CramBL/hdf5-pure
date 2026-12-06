@@ -473,10 +473,7 @@ impl Object {
         } = self;
         attr_collections.iter().chain(
             match kind {
-                Kind::Dataset(dataset) => dataset
-                    .storage
-                    .vl_string_staging()
-                    .map(|staging| &staging.collections),
+                Kind::Dataset(dataset) => dataset.storage.heap_collections(),
                 _ => None,
             }
             .into_iter()
@@ -502,8 +499,7 @@ impl Object {
         };
         dataset
             .storage
-            .vl_string_staging()?
-            .collections
+            .heap_collections()?
             .get(index - attr_collections.len())
     }
 
@@ -543,14 +539,12 @@ impl Object {
             )?;
         }
         if let Kind::Dataset(dataset) = &mut *kind {
-            if let Some(staging) = dataset.storage.take_vl_string_staging() {
-                let end = cursor + staging.collections.len();
-                type_builders::patch_vl_refs_masked(
-                    dataset.storage.raw_mut()?,
-                    &staging.patch_offsets,
-                    addresses.get(cursor..end).ok_or_else(inconsistent)?,
-                );
-                dataset.storage.restore_vl_string_staging(staging)?;
+            if let Some(collections) = dataset.storage.staged_vl_collections() {
+                let end = cursor + collections.len();
+                let target_addresses = addresses.get(cursor..end).ok_or_else(inconsistent)?;
+                dataset
+                    .storage
+                    .resolve_vl_references(OffsetWidth::Eight, target_addresses)?;
                 cursor = end;
             }
         }
@@ -626,7 +620,9 @@ impl Object {
     fn chunks(&self) -> Result<Option<CompressedChunkSet>, FormatError> {
         match &self.kind {
             Kind::Dataset(dataset)
-                if dataset.is_chunked() && dataset.storage.chunks().is_none() =>
+                if dataset.is_chunked()
+                    && dataset.storage.chunks().is_none()
+                    && dataset.storage.elements_resolved() =>
             {
                 dataset.compress_chunks().map(Some)
             }
@@ -1026,19 +1022,14 @@ impl<S: ObjectSource> Plan<S> {
             if let Some(target) = &dataset.committed_datatype_target {
                 dataset.dt_location = DatatypeLocation::Committed(self.target_address(target)?);
             }
-            if let Some(patches) = dataset.storage.take_reference_targets() {
-                for patch in patches {
-                    let address = match patch.target {
-                        ObjectRefTarget::Path(path) => self.address(&path)?,
-                        ObjectRefTarget::Raw(address) => address,
-                        ObjectRefTarget::SourceIndex(index) => self.address_at(index)?,
-                    };
-                    type_builders::write_reference_address(
-                        dataset.storage.raw_mut()?,
-                        patch.byte_offset,
-                        address,
-                    );
-                }
+            if dataset.storage.reference_targets().is_some() {
+                dataset
+                    .storage
+                    .resolve_object_references(|target| match target {
+                        ObjectRefTarget::Path(path) => self.address(path),
+                        ObjectRefTarget::Raw(address) => Ok(*address),
+                        ObjectRefTarget::SourceIndex(index) => self.address_at(*index),
+                    })?;
             }
             #[cfg(feature = "provenance")]
             if let Some(hash) = dataset.pending_hash.take() {
@@ -2328,8 +2319,8 @@ mod tests {
             1 => match &object.kind {
                 super::Kind::Dataset(dataset) => dataset
                     .storage
-                    .vl_string_staging()
-                    .and_then(|staging| staging.collections.first()),
+                    .heap_collections()
+                    .and_then(|collections| collections.first()),
                 _ => None,
             },
             _ => None,

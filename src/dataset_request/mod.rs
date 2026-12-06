@@ -8,6 +8,7 @@ use core::num::NonZeroUsize;
 use hdf5_pure_format::__private::write;
 
 use crate::FillTime;
+use crate::address::StoredAddress;
 use crate::attribute_request::PreparedAttributes;
 use crate::chunked_write::{ChunkOptions, StorageAllocation};
 use crate::convert::Narrow;
@@ -21,12 +22,10 @@ use crate::object_path::ObjectTarget;
 #[cfg(feature = "provenance")]
 use crate::provenance::Provenance;
 use crate::type_builders::{
-    AttributeSpecs, DatasetBuilder, ObjectRefPatch, ProducedPayload, RawChunkPayload,
-    VlStringStaging,
+    AttributeSpecs, DatasetBuilder, ObjectRefPatch, ObjectRefTarget, ProducedPayload,
+    RawChunkPayload, VlStringStaging,
 };
-#[cfg(feature = "std")]
-use crate::width::FormatWidths;
-use crate::width::LengthWidth;
+use crate::width::{FormatWidths, LengthWidth, OffsetWidth};
 
 mod fill;
 
@@ -319,7 +318,7 @@ impl PreparedDataset {
             }
         };
         let chunked = metadata.chunk_options.is_chunked() || metadata.ds.max_dimensions().is_some();
-        if storage.vl_string_staging().is_some() && chunked {
+        if storage.has_staged_vl_references() && chunked {
             return Err(Error::EditUnsupported(
                 "chunked or extensible variable-length-string datasets cannot be added in place yet",
             ));
@@ -422,10 +421,17 @@ impl ValueOverwrite {
 
     /// Takes the replacement buffer and deferred heap staging, leaving an empty buffer and `None`.
     pub(crate) fn take_payload(&mut self) -> (Vec<u8>, Option<VlStringStaging>) {
-        (
-            core::mem::take(&mut self.bytes.raw),
-            self.bytes.vl_string_staging.take(),
-        )
+        let staging = match (
+            self.bytes.heap_collections.take(),
+            self.bytes.vl_patch_offsets.take(),
+        ) {
+            (Some(collections), Some(patch_offsets)) => Some(VlStringStaging {
+                collections,
+                patch_offsets,
+            }),
+            _ => None,
+        };
+        (core::mem::take(&mut self.bytes.raw), staging)
     }
 
     /// Returns replacement element bytes before deferred heap addresses are assigned.
@@ -433,9 +439,9 @@ impl ValueOverwrite {
         &self.bytes.raw
     }
 
-    /// Returns the variable-length heap collections and reference offsets, if present.
-    pub(crate) fn vl_string_staging(&self) -> Option<&VlStringStaging> {
-        self.bytes.vl_string_staging.as_ref()
+    /// Returns `true` if all deferred element references are resolved.
+    pub(crate) fn elements_resolved(&self) -> bool {
+        self.bytes.elements_resolved()
     }
 }
 
@@ -476,10 +482,18 @@ impl PreparedStorage {
                 Ok(Self::Elements(PreparedElements::Unallocated))
             }
             (StorageAllocation::Allocated, Some(raw), None, None) => {
+                let (heap_collections, vl_patch_offsets) = match vl_string_staging {
+                    Some(VlStringStaging {
+                        collections,
+                        patch_offsets,
+                    }) => (Some(collections), Some(patch_offsets)),
+                    None => (None, None),
+                };
                 Ok(Self::Elements(PreparedElements::Bytes(PreparedBytes {
                     raw,
                     reference_targets,
-                    vl_string_staging,
+                    vl_patch_offsets,
+                    heap_collections,
                 })))
             }
             (StorageAllocation::Allocated, None, Some(chunks), None) if !deferred => {
@@ -498,47 +512,85 @@ impl PreparedStorage {
         }
     }
 
-    /// Returns the element buffer for reference patching or appending.
+    /// Converts buffered canonical elements to the destination's stored representation.
+    ///
+    /// Unallocated and provider-backed storage are left unchanged.
     ///
     /// # Errors
     ///
-    /// Returns [`FormatError::Internal`] if this dataset has no element buffer.
-    pub(crate) fn raw_mut(&mut self) -> Result<&mut Vec<u8>, FormatError> {
-        self.elements_mut()?.raw_mut()
-    }
-
-    /// Takes the unresolved object-reference targets, leaving `None`.
-    pub(crate) fn take_reference_targets(&mut self) -> Option<Vec<ObjectRefPatch>> {
-        match self {
-            Self::Elements(elements) => elements.take_reference_targets(),
-            Self::Chunks(_) | Self::Produced(_) => None,
-        }
-    }
-
-    /// Takes the variable-length heap collections and patch offsets, leaving `None`.
-    pub(crate) fn take_vl_string_staging(&mut self) -> Option<VlStringStaging> {
-        match self {
-            Self::Elements(elements) => elements.take_vl_string_staging(),
-            Self::Chunks(_) | Self::Produced(_) => None,
-        }
-    }
-
-    /// Stores `staging` with this dataset's element bytes.
-    ///
-    /// # Errors
-    ///
-    /// Returns [`FormatError::Internal`] if this dataset has no element buffer.
-    pub(crate) fn restore_vl_string_staging(
+    /// Propagates collection-size and conversion errors from [`PreparedBytes::prepare_widths`].
+    pub(crate) fn prepare_widths(
         &mut self,
-        staging: VlStringStaging,
+        widths: FormatWidths,
+        datatype: &Datatype,
     ) -> Result<(), FormatError> {
-        self.elements_mut()?.bytes_mut()?.vl_string_staging = Some(staging);
+        if let Self::Elements(PreparedElements::Bytes(bytes)) = self {
+            bytes.prepare_widths(widths, datatype)?;
+        }
         Ok(())
+    }
+
+    /// Writes placed global heap addresses into staged variable-length references and marks them
+    /// resolved.
+    ///
+    /// Retains the heap collections until emission.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`FormatError::Internal`] if storage is not an allocated element buffer or
+    /// variable-length references are already resolved. Propagates patching errors from
+    /// [`crate::type_builders::patch_vl_refs_masked_with_width`].
+    pub(crate) fn resolve_vl_references(
+        &mut self,
+        offsets: OffsetWidth,
+        addresses: &[u64],
+    ) -> Result<(), FormatError> {
+        self.elements_mut()?
+            .bytes_mut()?
+            .resolve_vl_references(offsets, addresses)
+    }
+
+    /// Resolves staged object references through `resolve`, writes their addresses into the
+    /// element buffer, and marks them resolved.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`FormatError::Internal`] if storage is not an allocated element buffer or object
+    /// references are already resolved, or propagates the first error from `resolve`.
+    pub(crate) fn resolve_object_references<E: From<FormatError>>(
+        &mut self,
+        resolve: impl FnMut(&ObjectRefTarget) -> Result<StoredAddress, E>,
+    ) -> Result<(), E> {
+        self.elements_mut()?
+            .bytes_mut()?
+            .resolve_object_references(resolve)
     }
 
     /// Returns the element bytes, or an empty slice for storage with no element buffer.
     pub(crate) fn raw(&self) -> &[u8] {
         self.elements().map_or(&[], PreparedElements::raw)
+    }
+
+    /// Returns the element bytes once all deferred references are resolved, or an empty slice for
+    /// unallocated storage.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`FormatError::Internal`] if storage is provider-backed or unresolved references
+    /// remain.
+    pub(crate) fn resolved_bytes(&self) -> Result<&[u8], FormatError> {
+        match self {
+            Self::Elements(elements) => elements.resolved_bytes(),
+            Self::Chunks(_) | Self::Produced(_) => Err(FormatError::Internal(
+                "resolved element bytes require an in-memory dataset".into(),
+            )),
+        }
+    }
+
+    /// Returns `true` if all deferred element references are resolved.
+    pub(crate) fn elements_resolved(&self) -> bool {
+        self.elements()
+            .is_none_or(PreparedElements::elements_resolved)
     }
 
     /// Returns the provider and metadata for encoded chunks, if supplied.
@@ -569,10 +621,22 @@ impl PreparedStorage {
             .and_then(PreparedElements::reference_targets)
     }
 
-    /// Returns the variable-length heap collections and patch offsets, if present.
-    pub(crate) fn vl_string_staging(&self) -> Option<&VlStringStaging> {
+    /// Returns `true` if variable-length element references await heap-address resolution.
+    pub(crate) fn has_staged_vl_references(&self) -> bool {
         self.elements()
-            .and_then(PreparedElements::vl_string_staging)
+            .is_some_and(PreparedElements::has_staged_vl_references)
+    }
+
+    /// Returns the global heap collections for unresolved variable-length element references.
+    pub(crate) fn staged_vl_collections(&self) -> Option<&[Vec<u8>]> {
+        self.elements()
+            .and_then(PreparedElements::staged_vl_collections)
+    }
+
+    /// Returns the global heap collections owned by this dataset, before or after reference
+    /// resolution.
+    pub(crate) fn heap_collections(&self) -> Option<&[Vec<u8>]> {
+        self.elements().and_then(PreparedElements::heap_collections)
     }
 
     fn elements_mut(&mut self) -> Result<&mut PreparedElements, FormatError> {
@@ -641,12 +705,23 @@ impl PreparedElements {
         }
     }
 
-    /// Takes the variable-length heap collections and patch offsets, leaving `None`.
-    pub(crate) fn take_vl_string_staging(&mut self) -> Option<VlStringStaging> {
-        match self {
-            Self::Bytes(bytes) => bytes.vl_string_staging.take(),
-            Self::Unallocated => None,
-        }
+    /// Writes placed global heap addresses into staged variable-length references and marks them
+    /// resolved.
+    ///
+    /// Retains the heap collections until emission.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`FormatError::Internal`] if this dataset is unallocated or variable-length
+    /// references are already resolved. Propagates patching errors from
+    /// [`crate::type_builders::patch_vl_refs_masked_with_width`].
+    #[cfg(feature = "std")]
+    pub(crate) fn resolve_vl_references(
+        &mut self,
+        offsets: OffsetWidth,
+        addresses: &[u64],
+    ) -> Result<(), FormatError> {
+        self.bytes_mut()?.resolve_vl_references(offsets, addresses)
     }
 
     /// Returns the element bytes, or an empty slice for storage with no element buffer.
@@ -654,6 +729,27 @@ impl PreparedElements {
         match self {
             Self::Bytes(bytes) => &bytes.raw,
             Self::Unallocated => &[],
+        }
+    }
+
+    /// Returns the element bytes once all deferred references are resolved, or an empty slice for
+    /// unallocated storage.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`FormatError::Internal`] if unresolved element references remain.
+    pub(crate) fn resolved_bytes(&self) -> Result<&[u8], FormatError> {
+        match self {
+            Self::Bytes(bytes) => bytes.resolved_bytes(),
+            Self::Unallocated => Ok(&[]),
+        }
+    }
+
+    /// Returns `true` if all deferred element references are resolved.
+    pub(crate) fn elements_resolved(&self) -> bool {
+        match self {
+            Self::Bytes(bytes) => bytes.elements_resolved(),
+            Self::Unallocated => true,
         }
     }
 
@@ -673,10 +769,37 @@ impl PreparedElements {
         }
     }
 
-    /// Returns the variable-length heap collections and patch offsets, if present.
-    pub(crate) fn vl_string_staging(&self) -> Option<&VlStringStaging> {
+    /// Returns `true` if variable-length element references await heap-address resolution.
+    pub(crate) fn has_staged_vl_references(&self) -> bool {
         match self {
-            Self::Bytes(bytes) => bytes.vl_string_staging.as_ref(),
+            Self::Bytes(bytes) => bytes.vl_patch_offsets.is_some(),
+            Self::Unallocated => false,
+        }
+    }
+
+    /// Returns the global heap collections for unresolved variable-length element references.
+    pub(crate) fn staged_vl_collections(&self) -> Option<&[Vec<u8>]> {
+        match self {
+            Self::Bytes(bytes) if bytes.vl_patch_offsets.is_some() => {
+                bytes.heap_collections.as_deref()
+            }
+            Self::Bytes(_) | Self::Unallocated => None,
+        }
+    }
+
+    /// Returns the global heap collections owned by this dataset, before or after reference
+    /// resolution.
+    pub(crate) fn heap_collections(&self) -> Option<&[Vec<u8>]> {
+        match self {
+            Self::Bytes(bytes) => bytes.heap_collections.as_deref(),
+            Self::Unallocated => None,
+        }
+    }
+
+    #[cfg(test)]
+    pub(crate) fn vl_patch_offsets(&self) -> Option<&[usize]> {
+        match self {
+            Self::Bytes(bytes) => bytes.vl_patch_offsets.as_deref(),
             Self::Unallocated => None,
         }
     }
@@ -696,8 +819,11 @@ pub(crate) struct PreparedBytes {
     raw: Vec<u8>,
     /// Object-reference patches awaiting target-address resolution.
     reference_targets: Option<Vec<ObjectRefPatch>>,
-    /// Variable-length reference offsets and heap collections retained for emission.
-    vl_string_staging: Option<VlStringStaging>,
+    /// Byte offsets of staged variable-length references awaiting heap addresses, or `None` once
+    /// resolved.
+    vl_patch_offsets: Option<Vec<usize>>,
+    /// Global heap collections for variable-length elements, retained until emission.
+    heap_collections: Option<Vec<Vec<u8>>>,
 }
 
 impl PreparedBytes {
@@ -706,9 +832,66 @@ impl PreparedBytes {
         Self {
             raw,
             reference_targets: None,
-            vl_string_staging: None,
+            vl_patch_offsets: None,
+            heap_collections: None,
         }
     }
+
+    fn resolve_vl_references(
+        &mut self,
+        offsets: OffsetWidth,
+        addresses: &[u64],
+    ) -> Result<(), FormatError> {
+        let Some(patch_offsets) = self.vl_patch_offsets.as_deref() else {
+            return Err(FormatError::Internal(
+                "variable-length element references are already resolved".into(),
+            ));
+        };
+        crate::type_builders::patch_vl_refs_masked_with_width(
+            offsets,
+            &mut self.raw,
+            patch_offsets,
+            addresses,
+        )?;
+        self.vl_patch_offsets = None;
+        Ok(())
+    }
+
+    fn resolve_object_references<E: From<FormatError>>(
+        &mut self,
+        mut resolve: impl FnMut(&ObjectRefTarget) -> Result<StoredAddress, E>,
+    ) -> Result<(), E> {
+        let Some(patches) = self.reference_targets.as_deref() else {
+            return Err(
+                FormatError::Internal("object references are already resolved".into()).into(),
+            );
+        };
+        for patch in patches {
+            let address = resolve(&patch.target)?;
+            crate::type_builders::write_reference_address(
+                &mut self.raw,
+                patch.byte_offset,
+                address,
+            );
+        }
+        self.reference_targets = None;
+        Ok(())
+    }
+
+    fn elements_resolved(&self) -> bool {
+        self.reference_targets.is_none() && self.vl_patch_offsets.is_none()
+    }
+
+    fn resolved_bytes(&self) -> Result<&[u8], FormatError> {
+        if self.elements_resolved() {
+            Ok(&self.raw)
+        } else {
+            Err(FormatError::Internal(
+                "element bytes still contain unresolved references".into(),
+            ))
+        }
+    }
+
     /// Compacts canonical variable-length references and their deferred patch offsets in place.
     ///
     /// Checks deferred heap collection sizes against the destination length width. The caller
@@ -719,28 +902,20 @@ impl PreparedBytes {
     /// Returns collection-size errors from [`crate::file_writer::validate_collections`] or
     /// conversion errors from [`hdf5_pure_format::__private::narrow_variable_length_references`].
     /// A conversion error can leave the buffer partially modified.
-    #[cfg(feature = "std")]
     fn prepare_widths(
         &mut self,
         widths: FormatWidths,
         datatype: &Datatype,
     ) -> Result<(), FormatError> {
-        if let Some(staging) = &mut self.vl_string_staging {
-            crate::file_writer::validate_collections(widths, &staging.collections)?;
-            hdf5_pure_format::__private::narrow_variable_length_references(
-                widths.offsets,
-                datatype,
-                &mut self.raw,
-                Some(&mut staging.patch_offsets),
-            )?;
-        } else {
-            hdf5_pure_format::__private::narrow_variable_length_references(
-                widths.offsets,
-                datatype,
-                &mut self.raw,
-                None,
-            )?;
+        if let Some(collections) = &self.heap_collections {
+            crate::file_writer::validate_collections(widths, collections)?;
         }
+        hdf5_pure_format::__private::narrow_variable_length_references(
+            widths.offsets,
+            datatype,
+            &mut self.raw,
+            self.vl_patch_offsets.as_deref_mut(),
+        )?;
         Ok(())
     }
 }
@@ -755,14 +930,18 @@ mod tests {
 
     use rstest::rstest;
 
+    use crate::address::{StoredAddress, StoredAddressExt};
     use crate::chunked_write::{ChunkProvider, StorageAllocation};
     use crate::data_layout::ChunkedLayoutFlags;
     use crate::error::FormatError;
     #[cfg(feature = "std")]
     use crate::type_builders::DatasetBuilder;
-    use crate::type_builders::{ProducedPayload, RawChunkPayload, VlStringStaging};
+    use crate::type_builders::{
+        ObjectRefPatch, ObjectRefTarget, ProducedPayload, RawChunkPayload, VlStringStaging,
+    };
     #[cfg(feature = "std")]
     use crate::width::LengthWidth;
+    use crate::width::OffsetWidth;
     #[cfg(feature = "std")]
     use crate::{Error, FillTime};
 
@@ -807,14 +986,19 @@ mod tests {
     #[rstest]
     #[case::object_references(true)]
     #[case::variable_length_references(false)]
-    fn deferred_references_remain_with_their_element_bytes(#[case] object: bool) {
+    fn deferred_references_resolve_in_place_and_retain_heap_collections(#[case] object: bool) {
         let mut storage = PreparedStorage::parse(
             Some(vec![0; 16]),
             None,
             None,
             StorageAllocation::Allocated,
             false,
-            object.then(Vec::new),
+            object.then(|| {
+                vec![ObjectRefPatch {
+                    byte_offset: 0,
+                    target: ObjectRefTarget::Raw(StoredAddress::new(0x1234)),
+                }]
+            }),
             (!object).then(|| VlStringStaging {
                 collections: vec![vec![1, 2, 3]],
                 patch_offsets: vec![0],
@@ -824,18 +1008,94 @@ mod tests {
         assert_eq!(storage.raw(), &[0; 16]);
         assert_eq!(storage.allocation(), StorageAllocation::Allocated);
         assert_eq!(storage.reference_targets().is_some(), object);
-        assert_eq!(storage.vl_string_staging().is_some(), !object);
-        if let Some(staging) = storage.take_vl_string_staging() {
-            assert_eq!(staging.collections, [vec![1, 2, 3]]);
-            assert_eq!(staging.patch_offsets, [0]);
-            storage.raw_mut().unwrap()[0] = 7;
-            storage.restore_vl_string_staging(staging).unwrap();
-            assert_eq!(storage.raw()[0], 7);
-            assert_eq!(storage.vl_string_staging().unwrap().patch_offsets, [0]);
-        } else {
-            assert_eq!(storage.take_reference_targets().unwrap(), []);
+        assert_eq!(storage.has_staged_vl_references(), !object);
+        assert!(!storage.elements_resolved());
+        assert_eq!(
+            storage.resolved_bytes().unwrap_err(),
+            FormatError::Internal("element bytes still contain unresolved references".into())
+        );
+
+        if object {
+            storage
+                .resolve_object_references::<FormatError>(|target| match target {
+                    ObjectRefTarget::Raw(address) => Ok(*address),
+                    other => panic!("unexpected object reference target: {other:?}"),
+                })
+                .unwrap();
             assert!(storage.reference_targets().is_none());
+            assert!(storage.elements_resolved());
+            let resolved = storage.resolved_bytes().unwrap();
+            assert_eq!(&resolved[..8], &0x1234_u64.to_le_bytes());
+            assert_eq!(
+                storage
+                    .resolve_object_references::<FormatError>(|target| {
+                        panic!("resolved storage invoked callback for {target:?}")
+                    })
+                    .unwrap_err(),
+                FormatError::Internal("object references are already resolved".into())
+            );
+        } else {
+            assert_eq!(storage.staged_vl_collections(), Some(&[vec![1, 2, 3]][..]));
+            storage
+                .resolve_vl_references(OffsetWidth::Eight, &[0x5678])
+                .unwrap();
+            assert!(!storage.has_staged_vl_references());
+            assert!(storage.staged_vl_collections().is_none());
+            assert_eq!(storage.heap_collections(), Some(&[vec![1, 2, 3]][..]));
+            assert!(storage.elements_resolved());
+            let resolved = storage.resolved_bytes().unwrap();
+            assert_eq!(&resolved[4..12], &0x5678_u64.to_le_bytes());
+            assert_eq!(
+                storage
+                    .resolve_vl_references(OffsetWidth::Eight, &[0x5678])
+                    .unwrap_err(),
+                FormatError::Internal(
+                    "variable-length element references are already resolved".into()
+                )
+            );
         }
+    }
+
+    #[test]
+    fn compound_storage_stays_staged_until_both_reference_kinds_are_resolved() {
+        let mut storage = PreparedStorage::parse(
+            Some(vec![0; 24]),
+            None,
+            None,
+            StorageAllocation::Allocated,
+            false,
+            Some(vec![ObjectRefPatch {
+                byte_offset: 16,
+                target: ObjectRefTarget::Raw(StoredAddress::new(0x1111)),
+            }]),
+            Some(VlStringStaging {
+                collections: vec![vec![9, 8]],
+                patch_offsets: vec![0],
+            }),
+        )
+        .unwrap();
+        assert!(!storage.elements_resolved());
+        storage
+            .resolve_vl_references(OffsetWidth::Eight, &[0x2222])
+            .unwrap();
+        assert!(!storage.has_staged_vl_references());
+        assert_eq!(storage.heap_collections(), Some(&[vec![9, 8]][..]));
+        assert!(!storage.elements_resolved());
+        assert_eq!(
+            storage.resolved_bytes().unwrap_err(),
+            FormatError::Internal("element bytes still contain unresolved references".into())
+        );
+
+        storage
+            .resolve_object_references::<FormatError>(|target| match target {
+                ObjectRefTarget::Raw(address) => Ok(*address),
+                other => panic!("unexpected object reference target: {other:?}"),
+            })
+            .unwrap();
+        assert!(storage.elements_resolved());
+        let resolved = storage.resolved_bytes().unwrap();
+        assert_eq!(&resolved[4..12], &0x2222_u64.to_le_bytes());
+        assert_eq!(&resolved[16..24], &0x1111_u64.to_le_bytes());
     }
 
     #[rstest]
@@ -846,8 +1106,11 @@ mod tests {
             PreparedStorage::parse(None, None, None, allocation, true, None, None).unwrap();
         assert_eq!(storage.allocation(), allocation);
         assert_eq!(storage.raw(), b"");
+        assert!(storage.elements_resolved());
+        assert_eq!(storage.resolved_bytes().unwrap(), b"");
         assert!(storage.reference_targets().is_none());
-        assert!(storage.vl_string_staging().is_none());
+        assert!(!storage.has_staged_vl_references());
+        assert!(storage.heap_collections().is_none());
     }
 
     #[cfg(feature = "std")]

@@ -843,7 +843,7 @@ pub(crate) fn build_global_heap_collections(
 ///
 /// Objects are packed [`GLOBAL_HEAP_MAX_OBJECTS`] to a collection, so object `n` lives
 /// in collection `n / GLOBAL_HEAP_MAX_OBJECTS` at 1-based index
-/// `n % GLOBAL_HEAP_MAX_OBJECTS + 1`. [`patch_vl_refs_masked`] and
+/// `n % GLOBAL_HEAP_MAX_OBJECTS + 1`. [`patch_vl_refs_masked_with_width`] and
 /// [`patch_vl_refs_with_width`] resolve references with that same rule, and
 /// [`stage_vl_elements`] and [`build_attr_message`] write the matching indices.
 ///
@@ -1073,7 +1073,7 @@ fn vl_element_count(count: u64) -> Result<u32, FormatError> {
 /// order as `elements`. Each reference is rewritten in place: a null element is
 /// zeroed outright, and a heap-backed one keeps the source's `length` field while
 /// gaining the destination's object index. The addresses stay at zero until
-/// [`patch_vl_refs_masked`] fills them in, exactly as for a top-level VL dataset.
+/// [`patch_vl_refs_masked_with_width`] fills them in, exactly as for a top-level VL dataset.
 ///
 /// # Errors
 ///
@@ -1124,26 +1124,6 @@ pub(crate) fn stage_embedded_vl_elements(
             patch_offsets,
         },
     ))
-}
-
-/// Patch the heap address of each VL reference named by `patch_offsets`, leaving
-/// null references (which are absent from that list) with their zero address so
-/// they read back as null. Mirrors [`patch_vl_refs_with_width`], but because only
-/// heap-backed references are listed, the collection a reference resolves to is
-/// selected by its *object* position rather than its element position — and the
-/// references need not sit at a fixed stride, which is what lets a compound with
-/// variable-length members share this path. `collection_addresses` holds the
-/// placed addresses of [`VlStringStaging::collections`], in order.
-pub(crate) fn patch_vl_refs_masked(
-    raw_data: &mut [u8],
-    patch_offsets: &[usize],
-    collection_addresses: &[u64],
-) {
-    for (object_ordinal, &offset) in patch_offsets.iter().enumerate() {
-        let address = collection_addresses[object_ordinal / GLOBAL_HEAP_MAX_OBJECTS];
-        let addr_offset = offset + 4; // skip sequence_length
-        raw_data[addr_offset..addr_offset + 8].copy_from_slice(&address.to_le_bytes());
-    }
 }
 
 /// Writes placed collection addresses into consecutive variable-length references at `offsets`.
@@ -2596,29 +2576,12 @@ impl DatasetBuilder {
         self
     }
 
-    /// Replace the staged element bytes, dropping any staging that described the
-    /// *previous* ones.
+    /// Replaces the staged element bytes and clears any deferred reference staging for the
+    /// previous buffer.
     ///
     /// [`vl_string_staging`](Self::vl_string_staging) and
-    /// [`reference_targets`](Self::reference_targets) are both descriptions of
-    /// what is in `data`: which element references still hold a placeholder, and
-    /// at which byte offsets. Replacing the bytes invalidates both, so every
-    /// entry point that sets element data goes through here rather than
-    /// assigning the field — the invariant is "the staging describes `data`",
-    /// and it is one a new setter would otherwise have to know to uphold.
-    ///
-    /// Leaving one behind was reachable and silent: `with_raw_data` after
-    /// `with_vlen_strings` kept a staging that owned one patch offset while
-    /// `data` held a whole new array, so the commit patched element 0 and wrote
-    /// the caller's own bytes into the rest. Where those bytes were element
-    /// references read out of another dataset, two datasets ended up naming one
-    /// global heap collection with nothing recording it (issue #321). A shorter
-    /// replacement was worse than silent: `patch_vl_refs_masked` indexes at the
-    /// staged offsets unguarded, so it panicked out of `commit`.
-    ///
-    /// The four setters that *do* establish a staging assign it immediately
-    /// after their call to this, which is why clearing here does not defeat
-    /// them.
+    /// [`reference_targets`](Self::reference_targets) record byte offsets in [`data`](Self::data),
+    /// so every setter that replaces element bytes clears both before writing any new staging.
     fn set_element_bytes(&mut self, data: Vec<u8>) {
         self.data = Some(Ok(data));
         self.vl_string_staging = None;
