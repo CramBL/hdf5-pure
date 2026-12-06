@@ -5,8 +5,6 @@
 use hdf5_pure_filter::__private::ZfpElementType;
 
 /// The ZFP scalar type stored in a chunk context.
-///
-/// Without the feature, the alias is [`core::convert::Infallible`].
 pub type ZfpElementTypeWhenEnabled = ZfpElementType;
 /// Returns the ZFP scalar type for a supported fixed-point or floating-point datatype.
 ///

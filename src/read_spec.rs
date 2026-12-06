@@ -18,7 +18,7 @@ use crate::datatype::Datatype;
 use crate::error::FormatError;
 use crate::fill_value::FillPattern;
 use crate::filter_pipeline::FilterPipeline;
-use crate::filters::ChunkContext;
+use crate::filters::{self, ChunkContext};
 use crate::width::OffsetWidth;
 
 /// The storage and element geometry of a raw dataset read.
@@ -159,7 +159,7 @@ impl<'a> RawReadSpec<'a> {
         &self,
         dimensions: &'b [u64],
     ) -> Result<ChunkContext<'b>, FormatError> {
-        Ok(ChunkContext::from_stored_datatype(
+        Ok(filters::chunk_context_from_stored_datatype(
             dimensions,
             self.datatype,
             self.element_size()?,

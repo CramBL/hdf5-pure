@@ -72,8 +72,7 @@ use crate::edit::{self, LOSSY_TAIL_REFUSAL};
 use crate::error::{Error, FormatError};
 use crate::fill_value::FillPattern;
 use crate::filter_pipeline::FilterPipeline;
-use crate::filters::ChunkContext;
-use crate::filters::FilterScratch;
+use crate::filters::{self, ChunkContext, FilterScratch};
 use crate::message_flags::MessageFlags;
 use crate::message_type::MessageType;
 use crate::object_graph::ObjectId;
@@ -2180,7 +2179,7 @@ pub(crate) fn plan_ea_append<F: Store>(
 
     // Build the tail's logical bytes: the live prefix of any rewritten partial chunk,
     // then the appended bytes.
-    let ctx = ChunkContext::from_datatype(spatial, datatype)?;
+    let ctx = filters::chunk_context_from_datatype(spatial, datatype)?;
     // One encoder and decoder across the appended tail. See `FilterScratch`.
     let mut scratch = FilterScratch::new();
     let (mut tail_raw, predecessor) = if has_partial {
@@ -2335,7 +2334,7 @@ pub(crate) fn plan_initial_ea_append(
     }
     .dense_prefix_stats(num_chunks)?;
     let fields = AppendFields::new(widths, new_elems, stats)?;
-    let ctx = ChunkContext::from_datatype(spatial, datatype)?;
+    let ctx = filters::chunk_context_from_datatype(spatial, datatype)?;
     let (chunks, completed_tail) = prepare_append_chunks(
         &mut FilterScratch::new(),
         pipeline,
@@ -5682,7 +5681,7 @@ mod tests {
                             filters::compress_chunk(
                                 &logical,
                                 &pipeline,
-                                ChunkContext::basic(&[4], 4),
+                                filters::basic_chunk_context(&[4], 4),
                             )
                             .unwrap(),
                         ),
@@ -5762,7 +5761,7 @@ mod tests {
             filters::compress_chunk(
                 &logical,
                 &EdgeFilter::Shuffle.pipeline(),
-                ChunkContext::basic(&[4], 4),
+                filters::basic_chunk_context(&[4], 4),
             )
             .unwrap()
         };

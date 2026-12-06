@@ -33,7 +33,7 @@ use crate::error::Error;
 use crate::error::FormatError;
 use crate::fill_value::FillPattern;
 use crate::filter_pipeline::FilterPipeline;
-use crate::filters::ChunkContext;
+use crate::filters;
 use crate::filters::FilterScratch;
 use crate::object_graph::ObjectId;
 use crate::prepared_chunk::ChunkEncoding;
@@ -201,7 +201,7 @@ impl FixedIndex {
         {
             return Err(Error::AppendUnsupported(LOSSY_TAIL_REFUSAL));
         }
-        let context = ChunkContext::from_datatype(spatial, datatype)?;
+        let context = filters::chunk_context_from_datatype(spatial, datatype)?;
         let mut scratch = FilterScratch::new();
         let prefix = match tail.filter(|_| partial != 0) {
             Some(record) => chunked_read::read_live_chunk_elements(

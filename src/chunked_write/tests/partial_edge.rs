@@ -48,7 +48,7 @@ fn a_chunk_set_skipping_partial_edge_filtering_stores_only_its_partial_edge_chun
     let fill_bytes = fill.map(i32::to_le_bytes);
     let fill = i32_fill(fill_bytes.as_ref());
     let raw = i32_element_bytes(shape);
-    let ctx = ChunkContext::basic(chunk_dims, 4);
+    let ctx = filters::basic_chunk_context(chunk_dims, 4);
 
     let set = compress_chunks(
         crate::file_writer::WIDTHS,
@@ -84,7 +84,7 @@ fn an_unfiltered_partial_edge_chunk_holds_a_whole_chunk_padded_with_the_fill_val
         crate::file_writer::WIDTHS,
         &i32_element_bytes(&[6]),
         &[6],
-        ChunkContext::basic(&[4], 4),
+        filters::basic_chunk_context(&[4], 4),
         &EdgeFilters::Deflate.options(&[4], Some(PartialEdgeFiltering::Skip)),
         None,
         i32_fill(fill_bytes.as_ref()),
@@ -101,7 +101,7 @@ fn an_unfiltered_partial_edge_chunk_holds_a_whole_chunk_padded_with_the_fill_val
 fn the_default_policy_filters_every_chunk_and_stores_no_layout_flag() {
     let options = EdgeFilters::ShuffleDeflate.options(&[4], None);
     let raw = i32_element_bytes(&[10]);
-    let ctx = ChunkContext::basic(&[4], 4);
+    let ctx = filters::basic_chunk_context(&[4], 4);
 
     let set = compress_chunks(
         crate::file_writer::WIDTHS,
@@ -153,7 +153,7 @@ fn the_sizing_and_assembly_passes_store_the_same_layout_flags(
     allocation: StorageAllocation,
 ) {
     let options = edge_filters.options(chunk_dims, policy);
-    let ctx = ChunkContext::basic(chunk_dims, 4);
+    let ctx = filters::basic_chunk_context(chunk_dims, 4);
     let set = compress_chunks(
         crate::file_writer::WIDTHS,
         &i32_element_bytes(shape),
@@ -196,7 +196,7 @@ fn a_raw_single_chunk_stores_its_size_in_the_filtered_single_chunk_index() {
         crate::file_writer::WIDTHS,
         &i32_element_bytes(&[5]),
         &[5],
-        ChunkContext::basic(&[8], 4),
+        filters::basic_chunk_context(&[8], 4),
         &EdgeFilters::Deflate.options(&[8], Some(PartialEdgeFiltering::Skip)),
         None,
         FillPattern::ZERO,
@@ -262,7 +262,7 @@ fn a_dataset_written_skipping_partial_edge_filtering_stores_only_its_partial_edg
     let expected: Vec<(bool, u32, Vec<u8>)> = expected_chunks(
         &i32_bytes(&values),
         shape,
-        ChunkContext::basic(chunk_dims, 4),
+        filters::basic_chunk_context(chunk_dims, 4),
         &options,
         fill,
         partial,
@@ -311,7 +311,7 @@ fn an_object_reference_dataset_skipping_partial_edge_filtering_stores_its_partia
     let expected: Vec<(bool, u32, Vec<u8>)> = expected_chunks(
         &dataset.read_raw().unwrap(),
         &[3],
-        ChunkContext::basic(&[2], 8),
+        filters::basic_chunk_context(&[2], 8),
         &EdgeFilters::ShuffleDeflate.options(&[2], Some(PartialEdgeFiltering::Skip)),
         FillPattern::ZERO,
         &[false, true],
@@ -567,7 +567,7 @@ impl Stored {
         match self {
             Self::Filtered => {
                 let fill_bytes = EDGE_FILL.to_le_bytes();
-                let ctx = ChunkContext::basic(&[4], 4);
+                let ctx = filters::basic_chunk_context(&[4], 4);
                 let pipeline = EdgeFilters::ShuffleDeflate
                     .options(&[4], Some(PartialEdgeFiltering::Skip))
                     .build_pipeline(&ctx, i32_fill(Some(&fill_bytes)))

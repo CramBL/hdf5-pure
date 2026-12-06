@@ -46,7 +46,6 @@ use crate::filter_pipeline::FILTER_DEFLATE;
 use crate::filter_pipeline::FilterDescription;
 use crate::filter_pipeline::FilterPipeline;
 use crate::filters;
-use crate::filters::ChunkContext;
 use crate::object_graph::ObjectId;
 use crate::object_path::{LinkName, ObjectPathBuf};
 use crate::reader::{File, FileAccessProperties};
@@ -490,7 +489,7 @@ fn a_chunked_overwrite_stores_its_partial_edge_chunks_raw_under_the_layout_flag(
                 filters::compress_chunk(
                     logical,
                     &pipeline,
-                    ChunkContext::from_datatype(chunk_dims, &dt).unwrap(),
+                    filters::chunk_context_from_datatype(chunk_dims, &dt).unwrap(),
                 )
                 .unwrap()
             };

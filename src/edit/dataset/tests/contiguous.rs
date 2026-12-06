@@ -30,7 +30,7 @@ use crate::error::Error;
 #[cfg(any(target_arch = "x86_64", target_arch = "aarch64"))]
 use crate::fill_value::FillPattern;
 #[cfg(any(target_arch = "x86_64", target_arch = "aarch64"))]
-use crate::filters::ChunkContext;
+use crate::filters;
 use crate::image::WriteBuffering;
 use crate::object_path::ObjectPathBuf;
 use crate::type_builders::DatasetBuilder;
@@ -262,7 +262,7 @@ fn creation_bounds_temporary_storage_and_gathers_adjacent_writes(
         engine.context.widths(),
         &raw,
         &[u64::try_from(count * 256).unwrap()],
-        ChunkContext::basic(&[256], 4),
+        filters::basic_chunk_context(&[256], 4),
         &options,
         None,
         FillPattern::ZERO,

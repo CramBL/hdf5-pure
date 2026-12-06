@@ -42,7 +42,7 @@ fn chunk_writer_reports_the_filter_count_and_limit() {
 
     assert_eq!(
         options
-            .build_pipeline(&ChunkContext::basic(&[4], 4), FillPattern::ZERO)
+            .build_pipeline(&filters::basic_chunk_context(&[4], 4), FillPattern::ZERO)
             .unwrap_err(),
         FormatError::InvalidFilterPipelineField {
             field: "filter count",
@@ -220,7 +220,7 @@ fn a_created_chunk_larger_than_u32_max_bytes_is_rejected(
         crate::file_writer::WIDTHS,
         raw,
         &[1],
-        ChunkContext::basic(&chunk_dims, 8),
+        filters::basic_chunk_context(&chunk_dims, 8),
         &ChunkOptions {
             chunk_dims: Some(chunk_dims.to_vec()),
             ..ChunkOptions::default()
@@ -318,7 +318,7 @@ fn chunk_index_storage_matches_the_requested_allocation(
         crate::file_writer::WIDTHS,
         &[],
         shape,
-        ChunkContext::basic(chunks, 4),
+        filters::basic_chunk_context(chunks, 4),
         &options,
         maxshape,
         FillPattern::ZERO,
@@ -388,7 +388,7 @@ fn incremental_encoding_matches_collected_chunk_bytes(
         .map(|byte| u8::try_from(byte).unwrap())
         .collect::<Vec<_>>();
     let fill = FillPattern::new(FillTime::IfSet, Some(&[241, 242]), convert::nz(2));
-    let ctx = ChunkContext::basic(chunks, 2);
+    let ctx = filters::basic_chunk_context(chunks, 2);
     let mut options = ChunkOptions {
         partial_edge_filtering: Some(edges),
         ..ChunkOptions::default()
@@ -467,7 +467,7 @@ fn filtered_datasets_without_chunks_skip_gathering(
         crate::file_writer::WIDTHS,
         &[],
         shape,
-        ChunkContext::basic(&[2, 2], 2),
+        filters::basic_chunk_context(&[2, 2], 2),
         &options,
         None,
         FillPattern::UNKNOWN,
@@ -492,7 +492,7 @@ fn an_unallocated_dataset_encodes_no_chunk_bytes() {
         crate::file_writer::WIDTHS,
         &[],
         &shape,
-        ChunkContext::basic(&chunk, 4),
+        filters::basic_chunk_context(&chunk, 4),
         &ChunkOptions::default(),
         None,
         FillPattern::new(FillTime::IfSet, Some(&fill), elem),
@@ -525,7 +525,7 @@ fn an_unallocated_dataset_encodes_no_chunk_bytes() {
         crate::file_writer::WIDTHS,
         &raw,
         &shape,
-        ChunkContext::basic(&chunk, 4),
+        filters::basic_chunk_context(&chunk, 4),
         &ChunkOptions::default(),
         None,
         FillPattern::new(FillTime::IfSet, Some(&fill), elem),
@@ -743,7 +743,7 @@ fn header_lengths_and_filter_parameters_match_geometry(
         options.set_filter(FilterKind::Shuffle);
         options.set_filter(FilterKind::Deflate(DeflateLevel::Six));
     }
-    let ctx = ChunkContext::basic(chunk_dims, 8);
+    let ctx = filters::basic_chunk_context(chunk_dims, 8);
     let header = options
         .measure_header(
             crate::file_writer::WIDTHS,
@@ -818,7 +818,7 @@ fn measuring_a_chunked_region_agrees_with_assembling_it() {
     for (shape, chunk_dims, maxshape) in cases {
         let elems: usize = shape.iter().product::<u64>().to_usize().unwrap();
         let raw = f64_to_bytes(&(0..elems).map(|i| i as f64).collect::<Vec<f64>>());
-        let ctx = ChunkContext::basic(chunk_dims, 8);
+        let ctx = filters::basic_chunk_context(chunk_dims, 8);
         let set = compress_chunks(
             crate::file_writer::WIDTHS,
             &raw,
@@ -862,7 +862,7 @@ fn roundtrip_chunked(
 ) -> Vec<f64> {
     let raw = f64_to_bytes(values);
     let data_address = StoredAddress::new(0x1000);
-    let ctx = ChunkContext::basic(chunk_dims, 8);
+    let ctx = filters::basic_chunk_context(chunk_dims, 8);
     let result = build_chunked_data_at_ext(
         &raw,
         shape,
@@ -1020,7 +1020,7 @@ fn chunks_are_stored_back_to_back() {
         ..Default::default()
     };
     let dims = [7u64];
-    let ctx = ChunkContext::basic(&dims, 8);
+    let ctx = filters::basic_chunk_context(&dims, 8);
     let result = build_chunked_data_at_ext(
         &raw,
         &[21],
@@ -1356,7 +1356,7 @@ fn pipeline_preserves_deflate_level_parameters(#[case] level: DeflateLevel) {
     let options = filtered(&[FilterKind::Deflate(level)]);
     assert_eq!(options.filters[0].kind, FilterKind::Deflate(level));
     let pl = options
-        .build_pipeline(&ChunkContext::basic(&[], 8), FillPattern::ZERO)
+        .build_pipeline(&filters::basic_chunk_context(&[], 8), FillPattern::ZERO)
         .unwrap()
         .unwrap();
     assert_eq!(pl.filters().len(), 1);
@@ -1372,7 +1372,7 @@ fn chunk_options_pipeline_shuffle_deflate_fletcher32() {
         FilterKind::Fletcher32,
     ]);
     let pl = options
-        .build_pipeline(&ChunkContext::basic(&[], 8), FillPattern::ZERO)
+        .build_pipeline(&filters::basic_chunk_context(&[], 8), FillPattern::ZERO)
         .unwrap()
         .unwrap();
     assert_eq!(pl.filters().len(), 3);
@@ -1432,7 +1432,7 @@ fn a_pushed_pipeline_keeps_its_order_and_its_optional_flags() {
     }
 
     let pl = options
-        .build_pipeline(&ChunkContext::basic(&[], 8), FillPattern::ZERO)
+        .build_pipeline(&filters::basic_chunk_context(&[], 8), FillPattern::ZERO)
         .unwrap()
         .unwrap();
     let stored: Vec<(u16, u16)> = pl
@@ -1518,7 +1518,7 @@ fn roundtrip_ea(
         chunk_dims: Some(chunk_dims.to_vec()),
         ..Default::default()
     };
-    let ctx = ChunkContext::basic(chunk_dims, 8);
+    let ctx = filters::basic_chunk_context(chunk_dims, 8);
     let result = build_chunked_data_at_ext(
         &raw,
         shape,
@@ -1627,7 +1627,7 @@ fn chunked_data_len_matches_what_assemble_produces() {
                     crate::file_writer::WIDTHS,
                     &raw,
                     &[elements],
-                    ChunkContext::basic(&dims, 8),
+                    filters::basic_chunk_context(&dims, 8),
                     &options,
                     maxshape.as_ref().map(<[MaxExtent; 1]>::as_slice),
                     FillPattern::ZERO,
@@ -1681,7 +1681,7 @@ fn direct_emission_uses_retained_chunks_and_matches_assembly(
         crate::file_writer::WIDTHS,
         &raw,
         shape,
-        ChunkContext::basic(chunk_dims, 8),
+        filters::basic_chunk_context(chunk_dims, 8),
         &options,
         maxshape,
         FillPattern::ZERO,
@@ -1744,7 +1744,7 @@ fn chunk_planning_rejects_region_address_overflow(#[case] indexed: bool) {
         crate::file_writer::WIDTHS,
         &[0; 16],
         &[16],
-        ChunkContext::basic(chunk_dims, 1),
+        filters::basic_chunk_context(chunk_dims, 1),
         &ChunkOptions::default(),
         None,
         FillPattern::ZERO,
@@ -1779,7 +1779,7 @@ fn chunk_emission_stops_at_the_sink_error(
         crate::file_writer::WIDTHS,
         &[0; 16],
         &[16],
-        ChunkContext::basic(&[8], 1),
+        filters::basic_chunk_context(&[8], 1),
         &ChunkOptions::default(),
         None,
         FillPattern::ZERO,

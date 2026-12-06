@@ -282,7 +282,7 @@ mod tests {
         let chunk = PreparedChunk::encode(
             &mut FilterScratch::new(),
             Some(&shuffles(filters)),
-            ChunkContext::basic(&[4], 4),
+            filters::basic_chunk_context(&[4], 4),
             ChunkEncoding::FiltersSkipped,
             vec![7; 16],
         )
@@ -315,7 +315,7 @@ mod tests {
         let err = PreparedChunk::encode(
             &mut FilterScratch::new(),
             Some(&pipeline),
-            ChunkContext::basic(&[4], 4),
+            filters::basic_chunk_context(&[4], 4),
             encoding,
             vec![7; logical_len],
         )
@@ -341,7 +341,7 @@ mod tests {
         let chunk = PreparedChunk::encode(
             &mut FilterScratch::new(),
             pipeline.as_ref(),
-            ChunkContext::basic(&[4], 4),
+            filters::basic_chunk_context(&[4], 4),
             encoding,
             logical,
         )
@@ -358,7 +358,7 @@ mod tests {
         let error = PreparedChunk::encode_filtered(
             &mut FilterScratch::new(),
             &shuffles(1),
-            ChunkContext::basic(&[4], 4),
+            filters::basic_chunk_context(&[4], 4),
             &vec![7; len],
         )
         .unwrap_err();

@@ -27,7 +27,6 @@ use crate::convert;
 use crate::data_layout::ChunkedLayoutFlags;
 use crate::fill_value::FillPattern;
 use crate::filters;
-use crate::filters::ChunkContext;
 use crate::filters::FilterScratch;
 use crate::prepared_chunk::ChunkEncoding;
 use crate::prepared_chunk::PreparedChunk;
@@ -171,7 +170,7 @@ fn measure_encoding(workload: Workload, raw: &[u8], names: [&'static str; 2]) {
     } = workload;
     let fill_bytes = fill.to_le_bytes();
     let fill = FillPattern::new(FillTime::IfSet, Some(&fill_bytes), convert::nz(4));
-    let context = ChunkContext::basic(&chunks, 4);
+    let context = filters::basic_chunk_context(&chunks, 4);
     let mut options = ChunkOptions::default();
     options.set_filter(FilterKind::Shuffle);
     if lzf {

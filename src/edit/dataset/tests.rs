@@ -54,7 +54,7 @@ use crate::error::{Error, FormatError};
 #[cfg(any(target_arch = "x86_64", target_arch = "aarch64"))]
 use crate::fill_value::FillPattern;
 #[cfg(any(target_arch = "x86_64", target_arch = "aarch64"))]
-use crate::filters::ChunkContext;
+use crate::filters;
 use crate::image::WriteBuffering;
 use crate::message_type::MessageType;
 use crate::object_graph::ObjectId;
@@ -434,7 +434,7 @@ fn page_creation_emits_retained_chunks_without_an_aggregate_payload_buffer(#[cas
         crate::file_writer::WIDTHS,
         &raw,
         &[u64::try_from(count * 256).unwrap()],
-        ChunkContext::basic(&[256], 4),
+        filters::basic_chunk_context(&[256], 4),
         &options,
         None,
         FillPattern::ZERO,

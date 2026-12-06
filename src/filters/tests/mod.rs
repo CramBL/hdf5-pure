@@ -1,6 +1,8 @@
 use super::*;
 use crate::Datatype;
+use crate::FixedPointType;
 use crate::datatype::byte_order::DatatypeByteOrder;
+use crate::error::FormatError;
 
 #[cfg(feature = "std")]
 mod lzf_reference;
@@ -15,14 +17,14 @@ fn a_context_cannot_be_built_from_a_zero_width_datatype() {
         dimensions: vec![0],
     };
     assert_eq!(
-        ChunkContext::from_datatype(&[4], &degenerate).unwrap_err(),
+        chunk_context_from_datatype(&[4], &degenerate).unwrap_err(),
         FormatError::ZeroSizedDatatype { class: 10 }
     );
 
     let ordinary = crate::datatype::Datatype::FixedPoint(
         FixedPointType::new(4, DatatypeByteOrder::LittleEndian, true, 0, 32).unwrap(),
     );
-    let ctx = ChunkContext::from_datatype(&[4], &ordinary).unwrap();
+    let ctx = chunk_context_from_datatype(&[4], &ordinary).unwrap();
     assert_eq!(ctx.element_size.get(), 4);
 }
 
