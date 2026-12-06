@@ -258,3 +258,234 @@ impl NumericElementSize {
         self.0.get()
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use alloc::vec::Vec;
+
+    use hdf5_pure_core::{
+        CharacterSet, Datatype, DatatypeByteOrder, EnumerationType, FixedPointType,
+        FloatingPointLayout, FloatingPointType, FormatError, MantissaNormalization, StringPadding,
+    };
+    use hdf5_pure_format::__private::{FixedWidthByteOrder, StandardWidth};
+    use rstest::rstest;
+
+    use crate::numeric::{self, FixedPointDecode, NumericDecodePlan, NumericEncoding};
+
+    fn fixed_point(
+        size: u32,
+        signed: bool,
+        order: DatatypeByteOrder,
+        bit_offset: u16,
+        precision: u16,
+    ) -> Datatype {
+        Datatype::FixedPoint(
+            FixedPointType::new(size, order, signed, bit_offset, precision).unwrap(),
+        )
+    }
+
+    fn fixed_point_decode(
+        size: u32,
+        signed: bool,
+        order: DatatypeByteOrder,
+        bit_offset: u16,
+        precision: u16,
+    ) -> FixedPointDecode {
+        let datatype = fixed_point(size, signed, order, bit_offset, precision);
+        let plan = NumericDecodePlan::try_from(&datatype).unwrap();
+        let NumericEncoding::FixedPoint(decode) = plan.encoding() else {
+            panic!("expected FixedPoint encoding, got {:?}", plan.encoding());
+        };
+        decode
+    }
+
+    #[rstest]
+    #[case::one_byte(1, StandardWidth::OneByte)]
+    #[case::two_bytes(2, StandardWidth::TwoBytes)]
+    #[case::four_bytes(4, StandardWidth::FourBytes)]
+    #[case::eight_bytes(8, StandardWidth::EightBytes)]
+    fn plans_standard_fixed_point_widths(
+        #[case] size: u32,
+        #[case] expected_width: StandardWidth,
+        #[values(false, true)] signed: bool,
+        #[values(DatatypeByteOrder::LittleEndian, DatatypeByteOrder::BigEndian)]
+        order: DatatypeByteOrder,
+    ) {
+        let precision = u16::try_from(size * 8).unwrap();
+        let datatype = fixed_point(size, signed, order, 0, precision);
+        let plan = NumericDecodePlan::try_from(&datatype).unwrap();
+        assert_eq!(plan.element_size(), usize::try_from(size).unwrap());
+        let expected_order = FixedWidthByteOrder::try_from(order).unwrap();
+        let NumericEncoding::StandardFixedPoint {
+            signed: actual_signed,
+            layout,
+        } = plan.encoding()
+        else {
+            panic!(
+                "expected StandardFixedPoint encoding, got {:?}",
+                plan.encoding()
+            );
+        };
+        assert_eq!(actual_signed, signed);
+        assert_eq!(layout.width, expected_width);
+        assert_eq!(layout.order, expected_order);
+    }
+
+    #[rstest]
+    #[case::binary32(4, FloatingPointLayout::IEEE754_BINARY32)]
+    #[case::binary64(8, FloatingPointLayout::IEEE754_BINARY64)]
+    fn plans_ieee_floating_point_ignoring_padding_flags(
+        #[case] size: u32,
+        #[case] layout: FloatingPointLayout,
+        #[values(DatatypeByteOrder::LittleEndian, DatatypeByteOrder::BigEndian)]
+        order: DatatypeByteOrder,
+    ) {
+        let datatype = Datatype::FloatingPoint(
+            FloatingPointType::from_layout(size, order, layout)
+                .unwrap()
+                .with_padding(true, true, true),
+        );
+        let plan = NumericDecodePlan::try_from(&datatype).unwrap();
+        assert_eq!(plan.element_size(), usize::try_from(size).unwrap());
+        let expected_order = FixedWidthByteOrder::try_from(order).unwrap();
+        match (size, plan.encoding()) {
+            (4, NumericEncoding::Float32(actual)) | (8, NumericEncoding::Float64(actual)) => {
+                assert_eq!(actual, expected_order);
+            }
+            (_, other) => panic!("unexpected float encoding {other:?}"),
+        }
+    }
+
+    #[test]
+    fn plans_enumeration_using_its_base_fixed_point_type() {
+        let base = FixedPointType::new(2, DatatypeByteOrder::BigEndian, true, 4, 12).unwrap();
+        let datatype = Datatype::Enumeration(EnumerationType::new(base, Vec::new()).unwrap());
+        let plan = NumericDecodePlan::try_from(&datatype).unwrap();
+        assert_eq!(plan.element_size(), 2);
+        let NumericEncoding::FixedPoint(decode) = plan.encoding() else {
+            panic!("expected FixedPoint encoding, got {:?}", plan.encoding());
+        };
+        assert!(decode.signed());
+        assert_eq!(decode.read_signed(&0x02A0u16.to_be_bytes()).unwrap(), 42);
+    }
+
+    #[test]
+    fn rejects_numeric_element_wider_than_eight_bytes() {
+        let datatype = fixed_point(16, false, DatatypeByteOrder::LittleEndian, 0, 64);
+        assert_eq!(
+            NumericDecodePlan::try_from(&datatype).unwrap_err(),
+            FormatError::NumericElementTooWide { size: 16 }
+        );
+    }
+
+    #[test]
+    fn rejects_vax_floating_point_byte_order() {
+        let datatype = Datatype::FloatingPoint(
+            FloatingPointType::from_layout(
+                4,
+                DatatypeByteOrder::Vax,
+                FloatingPointLayout::IEEE754_BINARY32,
+            )
+            .unwrap(),
+        );
+        assert_eq!(
+            NumericDecodePlan::try_from(&datatype).unwrap_err(),
+            FormatError::UnsupportedVaxByteOrder
+        );
+    }
+
+    #[test]
+    fn rejects_unsupported_floating_point_layout() {
+        let numeric = FloatingPointType::new(
+            4,
+            DatatypeByteOrder::LittleEndian,
+            MantissaNormalization::Unnormalized,
+            31,
+            0,
+            32,
+            23,
+            8,
+            0,
+            23,
+            127,
+        )
+        .unwrap();
+        let datatype = Datatype::FloatingPoint(numeric);
+        assert_eq!(
+            NumericDecodePlan::try_from(&datatype).unwrap_err(),
+            FormatError::UnsupportedFloatingPointLayout {
+                size: 4,
+                layout: numeric.layout(),
+            }
+        );
+    }
+
+    #[test]
+    fn rejects_nonnumeric_datatype_with_class_name() {
+        let datatype = Datatype::String {
+            size: 4,
+            padding: StringPadding::NullPad,
+            charset: CharacterSet::Ascii,
+        };
+        assert_eq!(
+            NumericDecodePlan::try_from(&datatype).unwrap_err(),
+            FormatError::TypeMismatch {
+                expected: "numeric",
+                actual: "String",
+            }
+        );
+    }
+
+    #[rstest]
+    #[case::little_endian(DatatypeByteOrder::LittleEndian, &[0xB0, 0x00, 0x00])]
+    #[case::big_endian(DatatypeByteOrder::BigEndian, &[0x00, 0x00, 0xB0])]
+    fn reads_and_sign_extends_fixed_point_bit_range(
+        #[case] order: DatatypeByteOrder,
+        #[case] bytes: &[u8],
+    ) {
+        let decode = fixed_point_decode(3, true, order, 4, 4);
+        assert!(decode.signed());
+        assert_eq!(decode.read_unsigned(bytes).unwrap(), 11);
+        assert_eq!(decode.read_signed(bytes).unwrap(), -5);
+    }
+
+    #[rstest]
+    #[case::empty(&[])]
+    #[case::short(&[0xB0, 0x00])]
+    #[case::long(&[0xB0, 0x00, 0x00, 0x00])]
+    fn fixed_point_decode_rejects_mismatched_byte_length(#[case] bytes: &[u8]) {
+        let decode = fixed_point_decode(3, true, DatatypeByteOrder::LittleEndian, 4, 4);
+        let expected_error = FormatError::DataSizeMismatch {
+            expected: 3,
+            actual: bytes.len(),
+        };
+        assert_eq!(decode.read_unsigned(bytes).unwrap_err(), expected_error);
+        assert_eq!(decode.read_signed(bytes).unwrap_err(), expected_error);
+    }
+
+    #[test]
+    fn effective_numeric_unwraps_enumeration_base() {
+        let base = FixedPointType::new(4, DatatypeByteOrder::LittleEndian, false, 0, 32).unwrap();
+        let enumeration = Datatype::Enumeration(EnumerationType::new(base, Vec::new()).unwrap());
+        assert_eq!(
+            numeric::effective_numeric(&enumeration),
+            &Datatype::FixedPoint(base)
+        );
+    }
+
+    #[test]
+    fn datatype_class_name_reports_fixed_float_and_string() {
+        let fixed = fixed_point(4, true, DatatypeByteOrder::LittleEndian, 0, 32);
+        let float = Datatype::FloatingPoint(FloatingPointType::ieee754_binary32(
+            DatatypeByteOrder::LittleEndian,
+        ));
+        let string = Datatype::String {
+            size: 4,
+            padding: StringPadding::NullPad,
+            charset: CharacterSet::Ascii,
+        };
+        assert_eq!(numeric::datatype_class_name(&fixed), "FixedPoint");
+        assert_eq!(numeric::datatype_class_name(&float), "FloatingPoint");
+        assert_eq!(numeric::datatype_class_name(&string), "String");
+    }
+}
