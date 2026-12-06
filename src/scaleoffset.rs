@@ -1,10 +1,4 @@
-#[cfg(not(feature = "std"))]
-extern crate alloc;
-
-#[cfg(not(feature = "std"))]
 use alloc::vec::Vec;
-#[cfg(feature = "std")]
-use std::vec::Vec;
 
 pub(crate) use hdf5_pure_filter::__private::FillAvailability;
 use hdf5_pure_filter::__private::ScaleOffsetByteOrder;
@@ -13,11 +7,10 @@ pub(crate) use hdf5_pure_filter::__private::ScaleOffsetType;
 
 use crate::datatype::Datatype;
 use crate::datatype::byte_order::DatatypeByteOrder;
-#[cfg(test)]
-use crate::{FixedPointType, FloatingPointType};
-
 use crate::error::FormatError;
 use crate::fill_value::FillPattern;
+#[cfg(test)]
+use crate::{FixedPointType, FloatingPointType};
 
 /// Scale-offset compression mode requested by the writer.
 ///

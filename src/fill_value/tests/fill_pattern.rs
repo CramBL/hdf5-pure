@@ -4,12 +4,15 @@ use core::num::NonZeroUsize;
 
 use hdf5_pure_core::FillTime;
 use hdf5_pure_format::__private;
-use hdf5_pure_format::__private::V3_FLAGS_DEFAULT;
+use hdf5_pure_format::__private::{
+    Encode, FillValueMessage, FillValueView, V3_FLAGS_DEFAULT, write,
+};
 
 use crate::convert;
 use crate::error::FormatError;
 use crate::fill_value::{FillPattern, PaddingFill};
 use crate::message_type::MessageType;
+use crate::scaleoffset::{self, FillAvailability, ScaleOffsetFill};
 
 #[test]
 fn an_unreadable_message_is_unknown_not_zero() {
@@ -167,5 +170,143 @@ fn unreadable_fill_write_times_are_rejected(#[case] bytes: &[u8], #[case] expect
     assert_eq!(
         __private::fill_value_is_written(MessageType::FILL_VALUE, bytes).unwrap_err(),
         expected
+    );
+}
+
+#[test]
+fn from_message_result_returns_zero_for_absent_message() {
+    let result: Result<Option<FillValueMessage>, FormatError> = Ok(None);
+    let pattern = FillPattern::from_message_result(&result, convert::nz(4));
+    assert_eq!(pattern, FillPattern::ZERO);
+    assert_eq!(pattern.element().unwrap(), None);
+}
+
+#[rstest::rstest]
+#[case::if_set_nonzero(FillTime::IfSet, Some(&[7, 0, 0, 0][..]), Some(&[7, 0, 0, 0][..]))]
+#[case::alloc_nonzero(FillTime::Alloc, Some(&[7, 0, 0, 0][..]), Some(&[7, 0, 0, 0][..]))]
+#[case::never_nonzero(FillTime::Never, Some(&[7, 0, 0, 0][..]), None)]
+#[case::if_set_all_zero(FillTime::IfSet, Some(&[0, 0, 0, 0][..]), None)]
+#[case::if_set_absent(FillTime::IfSet, None, None)]
+#[case::if_set_mismatched_width(FillTime::IfSet, Some(&[7, 0][..]), None)]
+fn from_message_result_interprets_parsed_message(
+    #[case] fill_time: FillTime,
+    #[case] value: Option<&[u8]>,
+    #[case] expected: Option<&[u8]>,
+) {
+    let message = FillValueView::new(fill_time, value).to_owned();
+    let result: Result<Option<FillValueMessage>, FormatError> = Ok(Some(message));
+    let pattern = FillPattern::from_message_result(&result, convert::nz(4));
+    assert_eq!(pattern.element().unwrap(), expected);
+}
+
+#[test]
+fn from_message_result_returns_unknown_for_parse_error() {
+    let result: Result<Option<FillValueMessage>, FormatError> =
+        Err(FormatError::UnsupportedFillValueVersion(9));
+    let pattern = FillPattern::from_message_result(&result, convert::nz(4));
+    assert_eq!(pattern, FillPattern::UNKNOWN);
+    assert_eq!(
+        pattern.element().unwrap_err(),
+        FormatError::UnreadableFillValue
+    );
+}
+
+#[rstest::rstest]
+#[case::if_set(FillTime::IfSet, Some(&[7, 0, 0, 0][..]))]
+#[case::alloc(FillTime::Alloc, Some(&[7, 0, 0, 0][..]))]
+#[case::never(FillTime::Never, None)]
+fn for_fill_time_clears_defined_pattern_only_for_never(
+    #[case] fill_time: FillTime,
+    #[case] expected: Option<&[u8]>,
+) {
+    let pattern = FillPattern::from_value(Some(&[7, 0, 0, 0]), convert::nz(4));
+    assert_eq!(
+        pattern.for_fill_time(fill_time).element().unwrap(),
+        expected
+    );
+}
+
+#[rstest::rstest]
+#[case::if_set(FillTime::IfSet, FillPattern::UNKNOWN)]
+#[case::alloc(FillTime::Alloc, FillPattern::UNKNOWN)]
+#[case::never(FillTime::Never, FillPattern::ZERO)]
+fn for_fill_time_preserves_unknown_unless_never(
+    #[case] fill_time: FillTime,
+    #[case] expected: FillPattern<'static>,
+) {
+    assert_eq!(FillPattern::UNKNOWN.for_fill_time(fill_time), expected);
+}
+
+#[rstest::rstest]
+#[case::never_with_value(FillTime::Never, Some(&[7, 0, 0, 0][..]), PaddingFill::Zero)]
+#[case::if_set_all_zero(FillTime::IfSet, Some(&[0, 0, 0, 0][..]), PaddingFill::Zero)]
+#[case::if_set_absent(FillTime::IfSet, None, PaddingFill::Zero)]
+#[case::if_set_nonzero(FillTime::IfSet, Some(&[7, 0, 0, 0][..]), PaddingFill::Value(vec![7, 0, 0, 0]))]
+#[case::alloc_nonzero(FillTime::Alloc, Some(&[7, 0, 0, 0][..]), PaddingFill::Value(vec![7, 0, 0, 0]))]
+fn padding_fill_from_view_interprets_policy_and_value(
+    #[case] fill_time: FillTime,
+    #[case] value: Option<&[u8]>,
+    #[case] expected: PaddingFill,
+) {
+    let view = FillValueView::new(fill_time, value);
+    assert_eq!(PaddingFill::from_view(&view), expected);
+}
+
+#[test]
+fn padding_fill_from_optional_message_handles_absent_valid_and_unreadable_inputs() {
+    assert_eq!(PaddingFill::from_optional_message(None), PaddingFill::Zero);
+
+    let defined = write::FillValue::new(FillTime::IfSet, Some(&[7, 0, 0, 0]))
+        .unwrap()
+        .to_bytes()
+        .unwrap();
+    assert_eq!(
+        PaddingFill::from_optional_message(Some((MessageType::FILL_VALUE, &defined))),
+        PaddingFill::Value(vec![7, 0, 0, 0])
+    );
+
+    let legacy = [4u8, 0, 0, 0, 9, 0, 0, 0];
+    assert_eq!(
+        PaddingFill::from_optional_message(Some((MessageType::FILL_VALUE_OLD, &legacy))),
+        PaddingFill::Value(vec![9, 0, 0, 0])
+    );
+
+    let unreadable = [9u8, V3_FLAGS_DEFAULT];
+    assert_eq!(
+        PaddingFill::from_optional_message(Some((MessageType::FILL_VALUE, &unreadable))),
+        PaddingFill::Unknown
+    );
+}
+
+#[test]
+fn unknown_fill_pattern_rejects_element_apply_and_buffer() {
+    assert_eq!(
+        FillPattern::UNKNOWN.element().unwrap_err(),
+        FormatError::UnreadableFillValue
+    );
+    assert_eq!(
+        FillPattern::UNKNOWN.apply(&mut [0u8; 4]).unwrap_err(),
+        FormatError::UnreadableFillValue
+    );
+    assert_eq!(
+        FillPattern::UNKNOWN.buffer(4).unwrap_err(),
+        FormatError::UnreadableFillValue
+    );
+}
+
+#[test]
+fn scale_offset_fill_defers_unknown_pattern_until_fill_is_defined() {
+    assert_eq!(
+        scaleoffset::scale_offset_fill_with_value(
+            FillAvailability::Undefined,
+            FillPattern::UNKNOWN,
+        )
+        .unwrap(),
+        ScaleOffsetFill::Undefined
+    );
+    assert_eq!(
+        scaleoffset::scale_offset_fill_with_value(FillAvailability::Defined, FillPattern::UNKNOWN,)
+            .unwrap_err(),
+        FormatError::UnreadableFillValue
     );
 }

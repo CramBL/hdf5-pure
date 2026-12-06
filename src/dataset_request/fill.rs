@@ -1,6 +1,5 @@
 //! Fill encodings retained for dataset preparation and checked element bytes.
 
-#[cfg(not(feature = "std"))]
 use alloc::vec::Vec;
 use core::num::NonZeroUsize;
 
@@ -129,6 +128,8 @@ impl PreparedFill {
 }
 #[cfg(test)]
 mod tests {
+    use alloc::vec;
+    use alloc::vec::Vec;
     use core::num::NonZeroUsize;
 
     use rstest::rstest;

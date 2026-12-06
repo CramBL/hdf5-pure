@@ -417,10 +417,9 @@ impl WriteEngine {
                 let geometry =
                     ChunkedGeometry::with_offset_width(widths.offsets, &fd.dt, &disk_ds, &dl)?;
 
-                let padding = fill_msg
-                    .map_or(crate::fill_value::PaddingFill::Zero, |(mt, b, e)| {
-                        crate::fill_value::PaddingFill::from_message(mt, &region[b..e])
-                    });
+                let padding = PaddingFill::from_optional_message(
+                    fill_msg.map(|(mt, b, e)| (mt, &region[b..e])),
+                );
                 let pipeline_message: Option<Vec<u8>> =
                     filter.map(|(fb, fe)| region[fb..fe].to_vec());
 
@@ -756,9 +755,8 @@ impl WriteEngine {
         tail_raw.extend_from_slice(ab.raw());
 
         let tail_len_elems = new_dim0 - (n_full as u64) * chunk_elems;
-        let padding = fill_msg.map_or(crate::fill_value::PaddingFill::Zero, |(mt, b, e)| {
-            crate::fill_value::PaddingFill::from_message(mt, &region[b..e])
-        });
+        let padding =
+            PaddingFill::from_optional_message(fill_msg.map(|(mt, b, e)| (mt, &region[b..e])));
         let split = chunked_write::split_into_chunks(
             &tail_raw,
             &[tail_len_elems],

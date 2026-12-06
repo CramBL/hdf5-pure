@@ -1506,11 +1506,7 @@ pub(crate) fn compress_chunks(
             ctx,
             flags,
             shape,
-            if fill_time.is_never() {
-                FillPattern::ZERO
-            } else {
-                fill
-            },
+            fill.for_fill_time(fill_time),
             raw_data,
         )?,
         StorageAllocation::Unallocated => Vec::new(),
