@@ -9,6 +9,7 @@ use hdf5_pure_core::__private::{ReadAt, ResidentReadAt};
 use hdf5_pure_core::PhysicalAddress;
 use hdf5_pure_format::__private::BorrowedBody;
 pub use hdf5_pure_format::__private::DatatypeLocation;
+#[cfg(test)]
 pub use hdf5_pure_format::__private::FHEAP_ID_LEN;
 use hdf5_pure_format::__private::OwnedBody;
 pub use hdf5_pure_format::__private::SharedLocation;
