@@ -66,6 +66,7 @@ mod global_heap;
 mod object_graph;
 mod object_header;
 mod object_path;
+mod shared_message;
 mod sohm;
 mod superblock;
 #[cfg(all(test, any(target_arch = "x86_64", target_arch = "aarch64")))]

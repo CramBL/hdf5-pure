@@ -1,0 +1,415 @@
+use alloc::vec;
+use alloc::vec::Vec;
+
+use hdf5_pure_core::__private::BaseAddressExt;
+use hdf5_pure_core::__private::StoredAddressExt;
+use hdf5_pure_core::BaseAddress;
+use hdf5_pure_core::FormatError;
+use hdf5_pure_core::LengthWidth;
+use hdf5_pure_core::MaxExtent;
+use hdf5_pure_core::MessageType;
+use hdf5_pure_core::OffsetWidth;
+use hdf5_pure_core::StoredAddress;
+use hdf5_pure_format::__private::AccessMode;
+use hdf5_pure_format::__private::AttributeContext;
+use hdf5_pure_format::__private::BodyOrigin;
+use hdf5_pure_format::__private::BorrowedBody;
+use hdf5_pure_format::__private::Dataspace;
+use hdf5_pure_format::__private::DataspaceRecord;
+use hdf5_pure_format::__private::DataspaceType;
+use hdf5_pure_format::__private::Encode;
+use hdf5_pure_format::__private::FHEAP_ID_LEN;
+use hdf5_pure_format::__private::FormatWidths;
+use hdf5_pure_format::__private::HeaderMessage;
+use hdf5_pure_format::__private::MessageFlags;
+use hdf5_pure_format::__private::ObjectHeader;
+use hdf5_pure_format::__private::ObjectHeaderPrefix;
+use hdf5_pure_format::__private::ObjectHeaderVersion;
+use hdf5_pure_format::__private::OwnedBody;
+use hdf5_pure_format::__private::SharedLocation;
+use hdf5_pure_format::__private::SharedMessageRef;
+use hdf5_pure_format::__private::SharedResolver;
+use hdf5_pure_format::__private::SohmIndexHeader;
+use hdf5_pure_format::__private::SohmIndexKind;
+use hdf5_pure_format::__private::SohmTable;
+use hdf5_pure_format::__private::read;
+use hdf5_pure_format::__private::write;
+use rstest::rstest;
+use test_util::attribute;
+use test_util::dataspace;
+use test_util::datatype;
+use test_util::fractal_heap;
+use test_util::object_header::Message;
+use test_util::object_header::MessageType as RecordType;
+use test_util::object_header::v1;
+use test_util::object_header::v2;
+use test_util::shared_message::HEAP;
+use test_util::widths::Widths;
+
+use super::resolve;
+use super::{SourceResolver, StoredResolver};
+use crate::address::AddressMap;
+use crate::address::ImageFormat;
+use crate::view::PhysicalBytes;
+use crate::view::PhysicalView;
+use crate::view::StoredBytes;
+
+#[derive(Clone, Copy, Debug)]
+enum InvalidReference {
+    AddressOverflow,
+    MissingMessage,
+    MissingTable,
+    TruncatedHeader,
+    TruncatedReference,
+}
+
+#[rstest]
+#[case::address_overflow(InvalidReference::AddressOverflow)]
+#[case::missing_message(InvalidReference::MissingMessage)]
+#[case::missing_table(InvalidReference::MissingTable)]
+#[case::truncated_header(InvalidReference::TruncatedHeader)]
+#[case::truncated_reference(InvalidReference::TruncatedReference)]
+fn opened_resolvers_preserve_exact_reference_errors(
+    #[case] invalid: InvalidReference,
+    #[values(0, 512)] base: usize,
+) {
+    let widths = FormatWidths::from_sizes(8, 8).unwrap();
+    let mut header = v2::Header::new()
+        .message(Message::new(RecordType::DATASPACE, &[1, 2, 3]))
+        .build();
+    let mut reference =
+        write::SharedReference::object_header(widths.offsets, StoredAddress::new(64))
+            .unwrap()
+            .to_bytes()
+            .unwrap();
+    let expected = match invalid {
+        InvalidReference::AddressOverflow => {
+            reference[2..].fill(0xFF);
+            FormatError::OffsetOverflow {
+                offset: u64::MAX,
+                length: if base == 0 { 4 } else { base as u64 },
+            }
+        }
+        InvalidReference::MissingMessage => FormatError::SharedMessageMissing {
+            object_header_address: 64,
+            message_type: MessageType::DATATYPE.to_u16(),
+        },
+        InvalidReference::MissingTable => {
+            reference = write::SharedReference::heap([0xFF; FHEAP_ID_LEN])
+                .to_bytes()
+                .unwrap();
+            FormatError::UnsupportedSohmReference
+        }
+        InvalidReference::TruncatedHeader => {
+            let expected = (base + 64 + header.len()) as u64;
+            header.pop();
+            FormatError::UnexpectedSourceEof {
+                expected,
+                available: expected - 1,
+            }
+        }
+        InvalidReference::TruncatedReference => {
+            reference.clear();
+            FormatError::UnexpectedEof {
+                expected: 2,
+                available: 0,
+            }
+        }
+    };
+    let mut image = vec![0; base + 64];
+    image.extend_from_slice(&header);
+    let physical = PhysicalView::with_format(
+        image.as_slice(),
+        ImageFormat::new(
+            widths,
+            AddressMap::from_effective_base(BaseAddress::new(base as u64)),
+        ),
+    );
+    let resolver = SourceResolver::new(physical, AccessMode::ReadOnly, None);
+    assert_eq!(
+        resolver
+            .resolve_body(
+                BorrowedBody::exact_object(&reference),
+                widths,
+                MessageType::DATATYPE
+            )
+            .unwrap_err(),
+        expected
+    );
+}
+
+fn header_with(messages: Vec<HeaderMessage>) -> ObjectHeader {
+    ObjectHeader {
+        version: ObjectHeaderVersion::Two,
+        prefix: Some(ObjectHeaderPrefix::PLAIN),
+        messages,
+        reference_count: None,
+        flags: 0,
+        access_time: None,
+        modification_time: None,
+        change_time: None,
+        birth_time: None,
+    }
+}
+
+fn message(msg_type: MessageType, flags: MessageFlags, data: Vec<u8>) -> HeaderMessage {
+    HeaderMessage {
+        msg_type,
+        size: data.len(),
+        flags,
+        creation_order: None,
+        data,
+    }
+}
+
+#[test]
+fn a_heap_reference_without_a_table_is_rejected() {
+    let reference = SharedMessageRef {
+        version: 3,
+        ref_type: HEAP,
+        location: SharedLocation::SohmHeap([0xFF; FHEAP_ID_LEN]),
+    };
+    let resolver = StoredResolver::new(
+        zero_base_bytes(&[]),
+        AccessMode::ReadOnly,
+        FormatWidths {
+            offsets: OffsetWidth::Eight,
+            lengths: LengthWidth::Eight,
+        },
+        None,
+    );
+
+    let err = resolver
+        .resolve(&reference, MessageType::DATATYPE)
+        .unwrap_err();
+    assert_eq!(err, FormatError::UnsupportedSohmReference);
+}
+
+#[test]
+fn a_reference_to_a_header_without_that_message_is_an_error() {
+    let header = header_with(vec![message(
+        MessageType::DATASPACE,
+        MessageFlags::NONE,
+        vec![1, 2, 3],
+    )]);
+    let err = resolve::select_shared_message(&header, MessageType::DATATYPE, 0x320).unwrap_err();
+    assert_eq!(
+        err,
+        FormatError::SharedMessageMissing {
+            object_header_address: 0x320,
+            message_type: MessageType::DATATYPE.to_u16(),
+        }
+    );
+}
+
+#[test]
+fn a_shared_message_in_the_target_is_not_mistaken_for_content() {
+    let header = header_with(vec![message(
+        MessageType::DATATYPE,
+        MessageFlags::SHARED,
+        vec![2, 2, 0, 0],
+    )]);
+    let err = resolve::select_shared_message(&header, MessageType::DATATYPE, 0x320).unwrap_err();
+    assert_eq!(
+        err,
+        FormatError::SharedMessageMissing {
+            object_header_address: 0x320,
+            message_type: MessageType::DATATYPE.to_u16(),
+        }
+    );
+}
+
+#[rstest]
+#[case::version_1(ObjectHeaderVersion::One)]
+#[case::version_2(ObjectHeaderVersion::Two)]
+fn a_target_from_an_object_header_keeps_the_header_version_and_its_record_tail(
+    #[case] version: ObjectHeaderVersion,
+    #[values(false, true)] streaming: bool,
+) {
+    let description = simple_dataspace();
+    let allocated = [description.as_slice(), &RECORD_TAIL].concat();
+    let image = image_with_target(version, RecordType::DATASPACE, &allocated);
+    let reference =
+        write::SharedReference::object_header(WIDTHS.offsets, StoredAddress::new(TARGET_ADDRESS))
+            .unwrap()
+            .to_bytes()
+            .unwrap();
+    let body = resolve_target(&image, None, &reference, streaming).unwrap();
+    assert_eq!(body.origin(), BodyOrigin::ObjectHeaderRecord { version });
+
+    let record = DataspaceRecord::decode(body.as_body(), WIDTHS.lengths).unwrap();
+    assert_eq!(
+        record.shape(),
+        &Dataspace::new(
+            DataspaceType::Simple,
+            vec![10, 10],
+            Some(vec![MaxExtent::Unlimited, MaxExtent::Unlimited]),
+        )
+        .unwrap()
+    );
+    assert_eq!(record.body().consumed(), description.len());
+    assert_eq!(record.body().tail(), RECORD_TAIL);
+    assert_eq!(body.into_bytes(), allocated);
+}
+
+#[rstest]
+fn a_target_from_the_shared_message_heap_is_an_exact_object(
+    #[values(false, true)] streaming: bool,
+) {
+    let description = dataspace::scalar();
+    let (image, table, id) = heap_with_object(&description);
+    let body = resolve_target(
+        &image,
+        Some(&table),
+        &write::SharedReference::heap(id).to_bytes().unwrap(),
+        streaming,
+    )
+    .unwrap();
+    assert_eq!(body.origin(), BodyOrigin::ExactObject);
+    assert_eq!(body.into_bytes(), description);
+}
+
+#[rstest]
+#[case::complete(&[], Ok(Dataspace::scalar()))]
+#[case::trailing_bytes(&HEAP_TAIL, Err(FormatError::TrailingMetadataBytes {
+    consumed: 4,
+    frame_len: 4 + HEAP_TAIL.len(),
+}))]
+fn an_attribute_reads_a_heap_dataspace_that_ends_its_object(
+    #[case] tail: &[u8],
+    #[case] expected: Result<Dataspace, FormatError>,
+) {
+    let object = [dataspace::scalar().as_slice(), tail].concat();
+    let (image, table, id) = heap_with_object(&object);
+    let reference = write::SharedReference::heap(id).to_bytes().unwrap();
+    let message = attribute::Attribute::new(
+        "scale",
+        &datatype::f64_le(),
+        &reference,
+        &2.5f64.to_le_bytes(),
+    )
+    .flags(attribute::Flags::SHARED_DATASPACE)
+    .build();
+    let resolver = StoredResolver::new(
+        zero_base_bytes(&image),
+        AccessMode::ReadOnly,
+        WIDTHS,
+        Some(&table),
+    );
+    assert_eq!(
+        BorrowedBody::exact_object(&message)
+            .decode::<read::Attribute>(AttributeContext::new(WIDTHS, &resolver))
+            .map(|decoded| decoded.into_value().into_message().dataspace),
+        expected
+    );
+}
+
+#[test]
+fn a_resolved_body_owns_its_bytes_after_the_image_is_dropped() {
+    let allocated = [simple_dataspace().as_slice(), &RECORD_TAIL].concat();
+    let body = {
+        let image = image_with_target(ObjectHeaderVersion::Two, RecordType::DATASPACE, &allocated);
+        let reference = write::SharedReference::object_header(
+            WIDTHS.offsets,
+            StoredAddress::new(TARGET_ADDRESS),
+        )
+        .unwrap()
+        .to_bytes()
+        .unwrap();
+        resolve_target(&image, None, &reference, false).unwrap()
+    };
+    assert_eq!(body.into_bytes(), allocated);
+}
+
+fn resolve_target(
+    image: &[u8],
+    sohm: Option<&SohmTable>,
+    reference: &[u8],
+    streaming: bool,
+) -> Result<OwnedBody, FormatError> {
+    if !streaming {
+        return StoredResolver::new(zero_base_bytes(image), AccessMode::ReadOnly, WIDTHS, sohm)
+            .resolve_body(
+                BorrowedBody::exact_object(reference),
+                WIDTHS,
+                MessageType::DATASPACE,
+            );
+    }
+    let physical = PhysicalView::with_format(
+        image,
+        ImageFormat::new(WIDTHS, AddressMap::from_effective_base(BaseAddress::ZERO)),
+    );
+    SourceResolver::new(physical, AccessMode::ReadOnly, sohm).resolve_body(
+        BorrowedBody::exact_object(reference),
+        WIDTHS,
+        MessageType::DATASPACE,
+    )
+}
+
+fn image_with_target(
+    version: ObjectHeaderVersion,
+    record_type: RecordType,
+    body: &[u8],
+) -> Vec<u8> {
+    let message = Message::new(record_type, body);
+    let header = match version {
+        ObjectHeaderVersion::One => v1::Header::new().message(message).build(),
+        ObjectHeaderVersion::Two => v2::Header::new().message(message).build(),
+    };
+    let mut image = vec![0; TARGET_ADDRESS as usize];
+    image.extend_from_slice(&header);
+    image
+}
+
+fn heap_with_object(object: &[u8]) -> (Vec<u8>, SohmTable, [u8; FHEAP_ID_LEN]) {
+    let image = fractal_heap::Header::new(256)
+        .heap_id_length(FHEAP_ID_LEN as u16)
+        .build(Widths::EIGHT);
+    let table = sohm_table(MessageType::DATASPACE);
+    let id = fractal_heap::TinyId::new(FHEAP_ID_LEN as u16, object)
+        .unwrap()
+        .build()
+        .try_into()
+        .unwrap();
+    (image, table, id)
+}
+
+fn sohm_table(message_type: MessageType) -> SohmTable {
+    SohmTable {
+        indexes: vec![SohmIndexHeader {
+            message_type_flags: 1 << message_type.to_u16(),
+            min_message_size: 0,
+            list_max: 0,
+            btree_min: 0,
+            message_count: 0,
+            kind: SohmIndexKind::List,
+            index_address: None,
+            heap_address: Some(StoredAddress::new(0)),
+        }],
+    }
+}
+
+fn simple_dataspace() -> Vec<u8> {
+    dataspace::v1(
+        2,
+        dataspace::Flags::MAX_DIMS,
+        &[10, 10],
+        Some(&[u64::MAX, u64::MAX]),
+    )
+}
+
+fn zero_base_bytes(image: &[u8]) -> StoredBytes<'_> {
+    PhysicalBytes::new(image, AddressMap::from_effective_base(BaseAddress::ZERO))
+        .stored()
+        .unwrap()
+}
+
+const WIDTHS: FormatWidths = FormatWidths {
+    offsets: OffsetWidth::Eight,
+    lengths: LengthWidth::Eight,
+};
+const TARGET_ADDRESS: u64 = 64;
+const RECORD_TAIL: [u8; 16] = [
+    0x01, 0x02, 0x00, 0x00, 0x14, 0x00, 0x00, 0x00, 0xff, 0xff, 0xff, 0xff, 0xa5, 0x5a, 0x00, 0x7e,
+];
+const HEAP_TAIL: [u8; 3] = [0xa5, 0x5a, 0x7e];
