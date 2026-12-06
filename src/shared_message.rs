@@ -13,7 +13,6 @@ pub use hdf5_pure_format::__private::SharedMessageRef;
 pub use hdf5_pure_format::__private::SharedResolver;
 pub(crate) use hdf5_pure_metadata::__private::shared_message::ResolvedBody;
 pub(crate) use hdf5_pure_metadata::__private::shared_message::SourceResolver;
-pub(crate) use hdf5_pure_metadata::__private::shared_message::StoredResolver;
 
 #[cfg(all(test, feature = "std"))]
 mod tests {
