@@ -49,7 +49,7 @@ fn transient_tails_conserve_owned_and_unused_intervals(
     #[case] writer: WritePath,
     #[values(false, true)] paged: bool,
     #[values(false, true)] deferred: bool,
-    #[values(Encoding::Plain, Encoding::Fletcher32)] encoding: Encoding,
+    #[values(Encoding::Unfiltered, Encoding::Fletcher32)] encoding: Encoding,
 ) {
     run_pure(writer, paged, deferred, encoding);
 }
@@ -57,7 +57,7 @@ fn transient_tails_conserve_owned_and_unused_intervals(
 #[cfg(feature = "deflate")]
 #[rstest]
 #[case::compressed(Encoding::Deflate)]
-#[case::raw_edges(Encoding::RawEdges)]
+#[case::unfiltered_partial_edges(Encoding::UnfilteredPartialEdgeChunks)]
 fn compressed_tail_sizes_and_masks_preserve_ownership(
     #[case] encoding: Encoding,
     #[values(
@@ -182,10 +182,10 @@ pub(super) enum Encoding {
     /// Deflate at level six.
     Deflate,
     Fletcher32,
-    Plain,
+    Unfiltered,
     #[cfg(feature = "deflate")]
     /// Deflate at level six, with partial chunks stored without filters.
-    RawEdges,
+    UnfilteredPartialEdgeChunks,
 }
 
 impl Encoding {
@@ -198,9 +198,9 @@ impl Encoding {
             Self::Fletcher32 => {
                 target.with_fletcher32();
             }
-            Self::Plain => {}
+            Self::Unfiltered => {}
             #[cfg(feature = "deflate")]
-            Self::RawEdges => {
+            Self::UnfilteredPartialEdgeChunks => {
                 target
                     .with_create_properties(
                         DatasetCreateProperties::new()
@@ -614,7 +614,10 @@ impl Workload {
         );
         assert!(self.checkpoints.len() >= 5);
         #[cfg(feature = "deflate")]
-        if matches!(encoding, Encoding::Deflate | Encoding::RawEdges) {
+        if matches!(
+            encoding,
+            Encoding::Deflate | Encoding::UnfilteredPartialEdgeChunks
+        ) {
             let sizes = self
                 .chunks
                 .iter()
@@ -626,12 +629,12 @@ impl Workload {
             );
         }
         #[cfg(feature = "deflate")]
-        if matches!(encoding, Encoding::RawEdges) {
+        if matches!(encoding, Encoding::UnfilteredPartialEdgeChunks) {
             assert!(self.chunks.iter().any(|chunk| chunk.record.3 != 0));
             assert!(self.chunks.iter().any(|chunk| chunk.record.3 == 0));
         }
         match encoding {
-            Encoding::Plain => {
+            Encoding::Unfiltered => {
                 assert!(
                     self.chunks
                         .iter()
@@ -642,7 +645,7 @@ impl Workload {
             Encoding::Fletcher32 => assert!(self.chunks.iter().all(|chunk| chunk.record.2
                 == u64::try_from(CHUNK * size_of::<i32>() + size_of::<u32>()).unwrap())),
             #[cfg(feature = "deflate")]
-            Encoding::Deflate | Encoding::RawEdges => {}
+            Encoding::Deflate | Encoding::UnfilteredPartialEdgeChunks => {}
         }
         assert!(
             self.chunks.iter().any(|chunk| chunk.owned > 0

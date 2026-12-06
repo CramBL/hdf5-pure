@@ -459,14 +459,14 @@ fn streamed_fixed_arrays_use_bounded_heap(
     let expected_widths = Widths::EIGHT;
     let mut expected = fixture::header(
         expected_widths,
-        fixture::Client::Plain,
+        fixture::Client::Unfiltered,
         plan.page_bits(),
         entries,
         Some(stored.get() + header_length),
     );
     expected.extend_from_slice(&fixture::empty_data_block(
         expected_widths,
-        fixture::Client::Plain,
+        fixture::Client::Unfiltered,
         plan.page_bits(),
         usize::try_from(entries).unwrap(),
         stored.get(),

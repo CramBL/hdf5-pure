@@ -121,28 +121,22 @@ fn assert_native_values(path: &Path, fixture: &lzf::Fixture, noise: &[u8]) {
             "shuffle_f64"
         ]
     );
-    assert_native_dataset(
-        &native,
-        "plain_i32",
-        fixture.integers(),
-        256,
-        Pipeline::Plain,
-    );
+    assert_native_dataset(&native, "plain_i32", fixture.integers(), 256, Pipeline::Lzf);
     assert_native_dataset(
         &native,
         "shuffle_f64",
         fixture.shuffled(),
         128,
-        Pipeline::Shuffled,
+        Pipeline::ShuffleLzf,
     );
     assert_native_dataset(
         &native,
         "multichunk_i64",
         fixture.partial(),
         128,
-        Pipeline::Plain,
+        Pipeline::Lzf,
     );
-    assert_native_dataset(&native, "incompressible_u8", noise, 1024, Pipeline::Plain);
+    assert_native_dataset(&native, "incompressible_u8", noise, 1024, Pipeline::Lzf);
     native.close().unwrap();
 }
 
@@ -162,7 +156,7 @@ fn assert_native_dataset<T: H5Type + PartialEq + Debug>(
     let element_bytes = u32::try_from(size_of::<T>()).unwrap();
     let chunk_bytes = u32::try_from(chunk * size_of::<T>()).unwrap();
     let mut expected_filters = Vec::new();
-    if matches!(pipeline, Pipeline::Shuffled) {
+    if matches!(pipeline, Pipeline::ShuffleLzf) {
         expected_filters.push((NativeFilter::Shuffle, 0, vec![element_bytes]));
     }
     expected_filters.push((
@@ -209,8 +203,8 @@ fn assert_native_dataset<T: H5Type + PartialEq + Debug>(
 
 #[derive(Clone, Copy)]
 enum Pipeline {
-    Plain,
-    Shuffled,
+    Lzf,
+    ShuffleLzf,
 }
 
 // `set_local_lzf` in `hl/filters/lzf.rs`, binding revision 605a2e2, records filter version 4.

@@ -8,10 +8,10 @@ use test_util_hdf5::file;
 #[rstest]
 #[case::unfiltered(false, false)]
 #[case::filtered_edges(true, false)]
-#[case::raw_edges(true, true)]
+#[case::unfiltered_partial_edges(true, true)]
 fn complete_c_chunks_and_absent_storage_read_with_nonzero_fill(
     #[case] filtered: bool,
-    #[case] raw_edges: bool,
+    #[case] unfiltered_partial_edges: bool,
     #[values(false, true)] streaming: bool,
 ) {
     let dir = tempfile::tempdir().unwrap();
@@ -29,7 +29,7 @@ fn complete_c_chunks_and_absent_storage_read_with_nonzero_fill(
         } else {
             builder
         };
-        let builder = if raw_edges {
+        let builder = if unfiltered_partial_edges {
             builder.chunk_opts(ChunkOpts::DONT_FILTER_PARTIAL_CHUNKS)
         } else {
             builder
@@ -38,7 +38,7 @@ fn complete_c_chunks_and_absent_storage_read_with_nonzero_fill(
         dataset.write_raw(&values).unwrap();
         assert_eq!(dataset.read_raw::<i32>().unwrap(), values);
         assert_eq!(dataset.num_chunks().unwrap(), 3);
-        if raw_edges || !filtered {
+        if unfiltered_partial_edges || !filtered {
             assert_eq!(dataset.chunk_info(2).unwrap().size, 16);
         }
         let absent = file
@@ -63,7 +63,7 @@ fn complete_c_chunks_and_absent_storage_read_with_nonzero_fill(
     assert_eq!(dataset.read_i32_region(&[8], &[2]).unwrap(), values[8..]);
     assert_eq!(dataset.read_i32().unwrap(), values);
     assert!(dataset.chunk_cache_stats().hits() > before.hits());
-    if raw_edges || !filtered {
+    if unfiltered_partial_edges || !filtered {
         assert_eq!(dataset.chunks().unwrap().last().unwrap().storage_size, 16);
     }
     let absent = file.dataset("absent").unwrap();

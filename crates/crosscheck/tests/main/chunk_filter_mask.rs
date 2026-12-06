@@ -40,7 +40,7 @@ fn c_written_masks_keep_their_pipeline_positions_and_uninterpreted_bits(
 #[test]
 fn a_c_written_partial_edge_chunk_reports_raw_bypass_with_a_zero_mask() {
     let dir = tempfile::tempdir().unwrap();
-    let path = dir.path().join("raw_edge.h5");
+    let path = dir.path().join("unfiltered_partial_edge.h5");
     let values: Vec<i32> = (1..=6).collect();
     {
         let file = file::libhdf5_create_v110(&path);

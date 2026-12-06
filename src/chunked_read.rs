@@ -2148,7 +2148,7 @@ mod tests {
 
     #[rstest]
     #[case::identity(false, ChunkFiltering::Filtered { filter_mask: 0 })]
-    #[case::raw_edge(true, ChunkFiltering::Unfiltered)]
+    #[case::unfiltered_partial_edge(true, ChunkFiltering::Unfiltered)]
     #[case::skipped(true, ChunkFiltering::Filtered { filter_mask: FIRST_FILTER_MASK })]
     #[case::filtered(true, ChunkFiltering::Filtered { filter_mask: 0 })]
     fn short_and_oversized_chunks_return_size_mismatches(
@@ -2199,11 +2199,11 @@ mod tests {
     #[rstest]
     fn malformed_chunks_fail_uncached_reads_and_visitors(
         #[values(4, 12)] stored_len: usize,
-        #[values(false, true)] raw_edge: bool,
+        #[values(false, true)] unfiltered_partial_edge: bool,
     ) {
         let bytes = vec![7; stored_len];
         let flags = hdf5_pure_format::__private::SINGLE_INDEX_WITH_FILTER
-            | if raw_edge {
+            | if unfiltered_partial_edge {
                 crate::data_layout::DONT_FILTER_PARTIAL_BOUND_CHUNKS
             } else {
                 0
@@ -2219,7 +2219,8 @@ mod tests {
                 address: Some(StoredAddress::new(0)),
             },
         };
-        let dataspace = Dataspace::simple(vec![if raw_edge { 1 } else { 2 }], None).unwrap();
+        let dataspace =
+            Dataspace::simple(vec![if unfiltered_partial_edge { 1 } else { 2 }], None).unwrap();
         let datatype = crate::type_builders::make_i32_type();
         let pipeline = shuffle_pipeline();
         let spec = RawReadSpec::parse(
@@ -5412,7 +5413,7 @@ mod tests {
     /// Writes a shuffled one-dimensional dataset and overwrites its partial
     /// edge chunk with the unfiltered element bytes, as a library writing under
     /// `H5D_CHUNK_DONT_FILTER_PARTIAL_CHUNKS` stores that chunk.
-    fn file_with_a_raw_partial_edge_chunk(
+    fn file_with_an_unfiltered_partial_edge_chunk(
         values: &[f64],
         chunk_elems: u64,
     ) -> (Vec<u8>, DataLayout, Dataspace, FilterPipeline) {
@@ -5494,10 +5495,10 @@ mod tests {
     }
 
     #[test]
-    fn a_raw_partial_edge_chunk_decodes_through_every_reader() {
+    fn an_unfiltered_partial_edge_chunk_decodes_through_every_reader() {
         let values: Vec<f64> = (0..10).map(f64::from).collect();
         let (file_data, layout, dataspace, pipeline) =
-            file_with_a_raw_partial_edge_chunk(&values, 4);
+            file_with_an_unfiltered_partial_edge_chunk(&values, 4);
         let datatype = make_f64_type();
         let spec = RawReadSpec::parse(
             &layout,
@@ -5568,7 +5569,7 @@ mod tests {
 
     #[cfg(feature = "deflate")]
     #[test]
-    fn a_raw_partial_edge_chunk_skips_the_deflate_decoder() {
+    fn an_unfiltered_partial_edge_chunk_skips_the_deflate_decoder() {
         use crate::filter_pipeline::{FILTER_DEFLATE, FilterDescription};
 
         let pipeline = FilterPipeline::new(

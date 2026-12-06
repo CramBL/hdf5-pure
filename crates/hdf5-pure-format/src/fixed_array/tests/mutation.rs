@@ -33,7 +33,7 @@ fn initialized_pages_encode_checked_entry_windows(
     let client = if filtered {
         fixture::Client::Filtered { size_bytes: 2 }
     } else {
-        fixture::Client::Plain
+        fixture::Client::Unfiltered
     };
     let header = support::parse_header(
         widths,

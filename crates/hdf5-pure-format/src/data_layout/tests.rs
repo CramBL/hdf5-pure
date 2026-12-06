@@ -380,7 +380,7 @@ fn v4_chunked_dimension_width_is_preserved(#[case] dim_size_encoded_length: u8, 
 #[case::skip_partial_filtering(DONT_FILTER_PARTIAL_BOUND_CHUNKS, true)]
 #[case::filtered_single_index(SINGLE_INDEX_WITH_FILTER, false)]
 #[case::both_flags(DONT_FILTER_PARTIAL_BOUND_CHUNKS | SINGLE_INDEX_WITH_FILTER, true)]
-fn v4_chunked_flags_reach_the_parsed_layout(#[case] raw: u8, #[case] stored_raw: bool) {
+fn v4_chunked_flags_reach_the_parsed_layout(#[case] raw: u8, #[case] stored_unfiltered: bool) {
     let layout = DataLayout::decode_frame(&v4_chunked(raw, CHUNK_INDEX_IMPLICIT, &[]), WIDTHS_8_8)
         .unwrap()
         .into_layout();
@@ -388,7 +388,10 @@ fn v4_chunked_flags_reach_the_parsed_layout(#[case] raw: u8, #[case] stored_raw:
         panic!("expected a chunked layout, got {layout:?}");
     };
     assert_eq!(flags, ChunkedLayoutFlags::new(raw));
-    assert_eq!(flags.partial_edge_chunks_stored_unfiltered(), stored_raw);
+    assert_eq!(
+        flags.partial_edge_chunks_stored_unfiltered(),
+        stored_unfiltered
+    );
 }
 
 #[test]
@@ -780,7 +783,7 @@ fn an_encoded_chunked_layout_parses_back_to_its_index(
 }
 
 #[rstest]
-#[case::extensible_array_with_raw_partial_chunks(
+#[case::extensible_array_with_unfiltered_partial_chunks(
     ChunkIndexV4::ExtensibleArray { creation: ExtensibleArrayCreationParameters::canonical(), address: Some(StoredAddress::new(0x1000)) },
     DONT_FILTER_PARTIAL_BOUND_CHUNKS,
     DONT_FILTER_PARTIAL_BOUND_CHUNKS
@@ -795,7 +798,7 @@ fn an_encoded_chunked_layout_parses_back_to_its_index(
     SINGLE_INDEX_WITH_FILTER,
     0
 )]
-#[case::filtered_single_chunk_with_raw_partial_chunks(
+#[case::filtered_single_chunk_with_unfiltered_partial_chunks(
     ChunkIndexV4::SingleChunk { filtered: Some(FILTERED), address: Some(StoredAddress::new(0x1000)) },
     DONT_FILTER_PARTIAL_BOUND_CHUNKS,
     DONT_FILTER_PARTIAL_BOUND_CHUNKS | SINGLE_INDEX_WITH_FILTER
