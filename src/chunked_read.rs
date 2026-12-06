@@ -600,6 +600,38 @@ pub(crate) fn plan_dense_grid(
     Some(DenseChunkGrid { grid_order })
 }
 
+/// Reads a whole chunked dataset from a resident file buffer without caching.
+///
+/// Returns an empty vector for a zero-element dataset without consulting the fill pattern, and
+/// fills unallocated chunked storage with the dataset's fill pattern.
+///
+/// # Errors
+///
+/// Returns the errors of [`read_chunked_data_cached`].
+pub(crate) fn read_chunked_data(
+    frame: StoredBytes<'_>,
+    spec: RawReadSpec<'_>,
+    widths: FormatWidths,
+) -> Result<Vec<u8>, FormatError> {
+    let Some(geometry) = ChunkedReadGeometry::parse_allocated(spec)? else {
+        return spec.unallocated_buffer();
+    };
+    let total_bytes = spec.byte_len()?;
+    if total_bytes == 0 {
+        return Ok(Vec::new());
+    }
+
+    let parsed_index = collect_resident_parsed_index(frame, geometry, spec.dataspace(), widths)?;
+    let assembly = WholeAssembly::new(&parsed_index, geometry.extent_geometry(), spec.fill())?;
+    read_chunked_assembly(
+        ResidentChunkSource(frame),
+        None,
+        spec,
+        geometry,
+        ChunkAssembly::Whole(assembly),
+    )
+}
+
 /// Reads a whole chunked dataset from a file buffer with index and decoded-chunk caching.
 ///
 /// Dataset dimensions are converted to host-sized indexes only for a nonempty output.
@@ -620,23 +652,6 @@ pub fn read_chunked_data_cached(
     widths: FormatWidths,
     cache: &ChunkCache,
 ) -> Result<Vec<u8>, FormatError> {
-    read_chunked_data_cached_framed(file_data, spec, widths, cache)
-}
-
-/// Reads a whole chunked dataset while borrowing resident payloads.
-///
-/// The reader borrows chunk payloads directly from `frame` and reads its indexes in stored
-/// coordinates.
-///
-/// # Errors
-///
-/// Returns the errors of [`read_chunked_data_cached`].
-pub(crate) fn read_chunked_data_cached_framed(
-    frame: StoredBytes<'_>,
-    spec: RawReadSpec<'_>,
-    widths: FormatWidths,
-    cache: &ChunkCache,
-) -> Result<Vec<u8>, FormatError> {
     let Some(geometry) = ChunkedReadGeometry::parse_allocated(spec)? else {
         return spec.unallocated_buffer();
     };
@@ -646,28 +661,37 @@ pub(crate) fn read_chunked_data_cached_framed(
     }
 
     let parsed_index = cache.parsed_index_or_load(|| {
-        ParsedChunkIndex::new(
-            chunk_index::collect_resident_chunks_for_layout(
-                frame,
-                geometry.index(),
-                geometry.raw_chunk_dimensions(),
-                spec.dataspace(),
-                geometry.element_size().get().to_u64(),
-                widths,
-            )?,
-            geometry.chunk_dims(),
-            geometry.ds_dims(),
-        )
+        collect_resident_parsed_index(file_data, geometry, spec.dataspace(), widths)
     })?;
 
     let assembly = WholeAssembly::new(&parsed_index, geometry.extent_geometry(), spec.fill())?;
     let pass = cache.begin_pass();
     read_chunked_assembly(
-        ResidentChunkSource(frame),
+        ResidentChunkSource(file_data),
         Some(ChunkCachePass::new(cache, pass)),
         spec,
         geometry,
         ChunkAssembly::Whole(assembly),
+    )
+}
+
+fn collect_resident_parsed_index(
+    frame: StoredBytes<'_>,
+    geometry: ChunkedReadGeometry<'_>,
+    dataspace: &Dataspace,
+    widths: FormatWidths,
+) -> Result<ParsedChunkIndex, FormatError> {
+    ParsedChunkIndex::new(
+        chunk_index::collect_resident_chunks_for_layout(
+            frame,
+            geometry.index(),
+            geometry.raw_chunk_dimensions(),
+            dataspace,
+            geometry.element_size().get().to_u64(),
+            widths,
+        )?,
+        geometry.chunk_dims(),
+        geometry.ds_dims(),
     )
 }
 
@@ -1019,6 +1043,7 @@ mod tests {
 
     #[cfg(feature = "std")]
     #[rstest]
+    #[case::bytes(ReadMode::Bytes)]
     #[case::cached_bytes(ReadMode::CachedBytes)]
     #[case::cached_seek_source(ReadMode::CachedSeekSource)]
     #[case::cached_source(ReadMode::CachedSource)]
@@ -1116,7 +1141,10 @@ mod tests {
         assert_eq!(read().unwrap(), expected);
         assert_eq!(
             cache.stats().hits(),
-            if matches!(reader, ReadMode::Source | ReadMode::SeekSource) {
+            if matches!(
+                reader,
+                ReadMode::Bytes | ReadMode::Source | ReadMode::SeekSource
+            ) {
                 0
             } else if sparse {
                 3
@@ -1245,6 +1273,7 @@ mod tests {
     #[cfg(feature = "std")]
     #[derive(Clone, Copy)]
     enum ReadMode {
+        Bytes,
         CachedBytes,
         CachedSeekSource,
         CachedSource,
@@ -1263,6 +1292,9 @@ mod tests {
             cache: &ChunkCache,
         ) -> Result<Vec<u8>, FormatError> {
             match self {
+                Self::Bytes => {
+                    read_chunked_data(source::zero_base_bytes(bytes), spec, FORMAT_WIDTHS)
+                }
                 Self::CachedBytes => read_chunked_data_cached(
                     source::zero_base_bytes(bytes),
                     spec,
@@ -1319,6 +1351,7 @@ mod tests {
 
     #[cfg(feature = "std")]
     #[rstest]
+    #[case::bytes(ReadMode::Bytes)]
     #[case::cached_bytes(ReadMode::CachedBytes)]
     #[case::cached_seek_source(ReadMode::CachedSeekSource)]
     #[case::cached_source(ReadMode::CachedSource)]
@@ -1373,6 +1406,7 @@ mod tests {
 
     #[cfg(feature = "std")]
     #[rstest]
+    #[case::bytes(ReadMode::Bytes)]
     #[case::cached_bytes(ReadMode::CachedBytes)]
     #[case::cached_seek_source(ReadMode::CachedSeekSource)]
     #[case::cached_source(ReadMode::CachedSource)]
@@ -1680,6 +1714,9 @@ mod tests {
                 &ChunkCache::new(),
             )
             .unwrap();
+            let from_bytes =
+                read_chunked_data(source::zero_base_bytes(&file_data), spec, FORMAT_WIDTHS)
+                    .unwrap();
             let cached = read_chunked_data_cached(
                 source::zero_base_bytes(&file_data),
                 spec,
@@ -1689,6 +1726,7 @@ mod tests {
             .unwrap();
             assert_eq!(from_source, expected, "dims {dims:?}");
             assert_eq!(cached_from_source, expected, "dims {dims:?}");
+            assert_eq!(from_bytes, expected, "dims {dims:?}");
             assert_eq!(cached, expected, "dims {dims:?}");
         }
     }
