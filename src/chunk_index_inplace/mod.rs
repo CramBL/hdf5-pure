@@ -54,8 +54,7 @@ use crate::bytes;
 use crate::checksum;
 use crate::chunk_index::ChunkInfo;
 use crate::chunk_index::StoredChunkSize;
-use crate::chunked_read;
-use crate::chunked_read::ChunkDecoding;
+use crate::chunked_read::{self, ChunkDecoding, LogicalChunkSize};
 use crate::chunked_write;
 use crate::convert::Narrow;
 use crate::data_layout::ChunkIndexLayout;
@@ -830,7 +829,7 @@ impl Located {
             fields,
             Some(ChunkIndexFields::SingleChunk(_) | ChunkIndexFields::FixedArray { .. })
         ) {
-            let length = chunked_read::bounded_chunk_len(spatial, elem_bytes)?;
+            let length = LogicalChunkSize::bounded(spatial, elem_bytes)?;
             if length > isize::MAX as usize {
                 return Err(FormatError::ValueTooLargeForPlatform {
                     value: raw_size,

@@ -6,6 +6,7 @@ use alloc::vec;
 use alloc::vec::Vec;
 use core::num::NonZeroUsize;
 
+use crate::chunked_read::LogicalChunkSize;
 use crate::convert::Narrow;
 use crate::error::FormatError;
 use crate::fill_value::FillPattern;
@@ -61,7 +62,7 @@ impl<'a> ChunkTraversal<'a> {
             .map(|(dimension, chunk)| dimension.div_ceil(*chunk))
             .collect::<Vec<_>>();
         let count = product(&counts)?;
-        let byte_len = checked_mul(product(chunk_dims)?, element_size.get().to_u64())?.narrow()?;
+        let byte_len = LogicalChunkSize::full(chunk_dims, element_size)?.to_usize()?;
         checked_mul(product(shape)?, element_size.get().to_u64())?;
         Ok(Self {
             shape,
@@ -474,7 +475,7 @@ mod tests {
     #[case::scalar(&[], &[], "chunk dimensions must match a non-scalar dataset's rank")]
     #[case::rank(&[2, 3], &[2], "chunk dimensions must match a non-scalar dataset's rank")]
     #[case::zero(&[2], &[0], "chunk dimensions must all be non-zero")]
-    #[case::chunk_size(&[1, 1], &[u64::MAX, 2], "chunk gathering geometry exceeds the addressable range")]
+    #[case::chunk_size(&[1, 1], &[u64::MAX, 2], "chunk logical byte size exceeds the addressable range")]
     #[case::dataset_size(&[u64::MAX, 2], &[1, 2], "chunk gathering geometry exceeds the addressable range")]
     #[case::chunk_count(&[u64::MAX, 2], &[1, 1], "chunk gathering geometry exceeds the addressable range")]
     fn rejects_invalid_geometry(

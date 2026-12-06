@@ -178,7 +178,9 @@ fn every_split_chunk_is_a_whole_chunk() {
         for elem in [1usize, 4, 8] {
             let n: u64 = shape.iter().product();
             let raw = vec![0u8; (n as usize) * elem];
-            let expected = full_chunk_bytes(chunk_dims.iter().copied(), convert::nz(elem));
+            let expected = LogicalChunkSize::full(chunk_dims, convert::nz(elem))
+                .unwrap()
+                .get();
             let chunks = split_into_chunks(
                 &raw,
                 shape,
@@ -1346,6 +1348,25 @@ fn the_scale_offset_fill_availability_reaches_the_filter_parameters() {
     assert_eq!(pipeline.filters().len(), 1);
     assert_eq!(pipeline.filters()[0].filter_id, FILTER_DEFLATE);
     assert_eq!(pipeline.filters()[0].client_data, [6]);
+}
+
+#[rstest]
+#[case::u64_overflow(&[u64::MAX, 2])]
+#[case::exceeds_u32_max(&[u64::from(u32::MAX) + 1])]
+fn scale_offset_pipeline_rejects_overflowing_or_too_many_chunk_elements(
+    #[case] chunk_dims: &[u64],
+) {
+    let options = filtered(&[FilterKind::ScaleOffset(
+        ScaleOffset::FloatDScale(2),
+        FillAvailability::Defined,
+    )]);
+    let error = options
+        .build_pipeline(&f64_ctx(chunk_dims), FillPattern::ZERO)
+        .unwrap_err();
+    assert_eq!(
+        error,
+        FormatError::FilterError("scale-offset: chunk has too many elements".into())
+    );
 }
 
 #[rstest]

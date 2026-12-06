@@ -32,6 +32,7 @@ use crate::ZfpRate;
 use crate::address::StoredAddress;
 use crate::address::StoredAddressExt;
 use crate::chunk_grid::{ChunkGrid, GridOrder};
+use crate::chunked_read::LogicalChunkSize;
 use crate::convert::Narrow;
 use crate::data_layout::ChunkedLayoutFlags;
 use crate::data_layout::DONT_FILTER_PARTIAL_BOUND_CHUNKS;
@@ -354,9 +355,19 @@ impl ChunkOptions {
                                 .into(),
                         )
                     })?;
-                    let nelmts: u32 = chunk_dims.iter().product::<u64>().narrow_or_else(|| {
-                        FormatError::FilterError("scale-offset: chunk has too many elements".into())
-                    })?;
+                    let nelmts: u32 = chunk_dims
+                        .iter()
+                        .try_fold(1_u64, |acc, &dimension| acc.checked_mul(dimension))
+                        .ok_or_else(|| {
+                            FormatError::FilterError(
+                                "scale-offset: chunk has too many elements".into(),
+                            )
+                        })?
+                        .narrow_or_else(|| {
+                            FormatError::FilterError(
+                                "scale-offset: chunk has too many elements".into(),
+                            )
+                        })?;
                     FilterDescription {
                         filter_id: FILTER_SCALEOFFSET,
                         name: None,
@@ -459,12 +470,13 @@ impl ChunkOptions {
     ) -> Result<ChunkedHeader<'static>, FormatError> {
         let pipeline = self.build_pipeline(&ctx, fill)?;
         let element_size = ctx.element_size.narrow::<NonZeroUsize>()?;
+        let chunk_bytes = LogicalChunkSize::bounded(ctx.chunk_dims, element_size)?.to_u64();
         let (kind, _, _) = plan_index_slots(
             widths,
             shape,
             ctx.chunk_dims,
             maxshape,
-            full_chunk_bytes(ctx.chunk_dims.iter().copied(), element_size),
+            chunk_bytes,
             pipeline.is_some(),
             allocation,
         )?;
@@ -671,29 +683,6 @@ pub fn split_into_chunks(
         Ok(())
     })?;
     Ok(buffers)
-}
-
-/// The unfiltered byte size of one whole chunk: the product of the chunk
-/// dimensions and the element size.
-///
-/// One derivation, shared by everything that has to size a chunk-index element
-/// ([`ChunkElementEncoding::for_chunks`][for_chunks]): the buffered builder, the verbatim
-/// planner, and the in-place append's index rebuild. Each of those holds the geometry in
-/// a different shape (`u32` dimensions from a set, `u64` from a plan), and a
-/// second copy of this product is how one of them ends up declaring a width the
-/// others do not write.
-///
-/// The product saturates so that a malformed geometry cannot wrap into a small, plausible
-/// width.
-///
-/// [for_chunks]: hdf5_pure_format::__private::ChunkElementEncoding::for_chunks
-pub(crate) fn full_chunk_bytes(
-    chunk_dims: impl IntoIterator<Item = u64>,
-    element_size: NonZeroUsize,
-) -> u64 {
-    chunk_dims
-        .into_iter()
-        .fold(element_size.get() as u64, |acc, d| acc.saturating_mul(d))
 }
 
 /// Whether the writer allocates element storage for the declared dataspace.
@@ -995,6 +984,7 @@ pub(crate) struct CompressedChunkSet {
     chunks: Vec<PreparedChunk>,
     chunk_dims_u32: Vec<u32>,
     element_size: NonZeroUsize,
+    chunk_bytes: u64,
     /// The layout flags of [`ChunkOptions::partial_edge_filtering`], which the layout message
     /// stores with the bit of a filtered Single Chunk index added.
     flags: ChunkedLayoutFlags,
@@ -1151,6 +1141,7 @@ impl CompressedChunkSet {
             chunks: _,
             chunk_dims_u32: _,
             element_size: _,
+            chunk_bytes,
             flags: _,
             has_filters,
             kind,
@@ -1163,7 +1154,7 @@ impl CompressedChunkSet {
             kind.array_kind()?,
             slot_of_chunk,
             *index_slots,
-            self.full_chunk_bytes(),
+            *chunk_bytes,
             *has_filters,
         ))
     }
@@ -1216,8 +1207,9 @@ impl CompressedChunkSet {
         let Self {
             widths,
             chunks,
-            chunk_dims_u32,
-            element_size,
+            chunk_dims_u32: _,
+            element_size: _,
+            chunk_bytes,
             flags: _,
             has_filters,
             kind,
@@ -1231,10 +1223,7 @@ impl CompressedChunkSet {
         Some(EmptyChunkIndex {
             widths: *widths,
             kind: kind.array_kind()?,
-            chunk_bytes: full_chunk_bytes(
-                chunk_dims_u32.iter().map(|&dimension| u64::from(dimension)),
-                *element_size,
-            ),
+            chunk_bytes: *chunk_bytes,
             slots: *index_slots,
             has_filters: *has_filters,
         })
@@ -1253,14 +1242,6 @@ impl CompressedChunkSet {
         written_chunks: &'a [ChunkRecord],
     ) -> Result<IndexSlots<'a>, FormatError> {
         IndexSlots::new(written_chunks, &self.slot_of_chunk, self.index_slots)
-    }
-
-    /// This set's whole-chunk byte size; see [`full_chunk_bytes`].
-    fn full_chunk_bytes(&self) -> u64 {
-        full_chunk_bytes(
-            self.chunk_dims_u32.iter().map(|&d| u64::from(d)),
-            self.element_size,
-        )
     }
 }
 
@@ -1457,7 +1438,7 @@ pub(crate) fn compress_chunks(
 ) -> Result<CompressedChunkSet, FormatError> {
     let chunk_dims = ctx.chunk_dims;
     let element_size = ctx.element_size.narrow::<NonZeroUsize>()?;
-    crate::chunked_read::bounded_chunk_len(chunk_dims, element_size)?;
+    let chunk_bytes = LogicalChunkSize::bounded(chunk_dims, element_size)?.to_u64();
     let mut scratch = FilterScratch::new();
     let pipeline = match allocation {
         StorageAllocation::Allocated => options.build_pipeline_with(&mut scratch, &ctx, fill)?,
@@ -1481,7 +1462,7 @@ pub(crate) fn compress_chunks(
         shape,
         chunk_dims,
         maxshape,
-        full_chunk_bytes(chunk_dims.iter().copied(), element_size),
+        chunk_bytes,
         pipeline_message.is_some(),
         allocation,
     )?;
@@ -1524,6 +1505,7 @@ pub(crate) fn compress_chunks(
         chunks,
         chunk_dims_u32,
         element_size,
+        chunk_bytes,
         flags,
         has_filters,
         kind,
@@ -1782,7 +1764,7 @@ fn chunk_index_bytes<'a>(
             Some(kind) => kind.build_at(
                 set.widths,
                 &set.index_slots(written_chunks)?,
-                set.full_chunk_bytes(),
+                set.chunk_bytes,
                 set.has_filters,
                 index_address,
             )?,
@@ -1938,7 +1920,7 @@ fn chunked_region_len(
         Some(array) => chunk_index_len(
             array,
             &set.index_slots(written_chunks)?,
-            set.full_chunk_bytes(),
+            set.chunk_bytes,
             set.widths.offsets,
             set.widths.lengths,
             set.has_filters,
@@ -2232,7 +2214,7 @@ impl<'a> VerbatimChunks<'a> {
                 },
             )?;
         }
-        let chunk_bytes = full_chunk_bytes(chunk_dims.iter().copied(), element_size);
+        let chunk_bytes = LogicalChunkSize::full(chunk_dims, element_size)?.get();
         let (kind, slot_of_chunk, index_slots) = plan_index_slots(
             widths,
             shape,
