@@ -13,9 +13,12 @@ include = ["/src/**", "/LICENSE-*", "/README.md"]
 [features]
 default = ["checksum"]
 checksum = ["hdf5-pure-format/checksum"]
+deflate = ["hdf5-pure-filter/deflate"]
+fast-deflate = ["deflate", "hdf5-pure-filter/fast-deflate"]
 
 [dependencies]
 hdf5-pure-core.workspace = true
+hdf5-pure-filter.workspace = true
 hdf5-pure-format.workspace = true
 
 [dev-dependencies]

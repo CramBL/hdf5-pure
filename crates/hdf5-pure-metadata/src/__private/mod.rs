@@ -17,6 +17,7 @@ pub use crate::extension::ExtensionMessages;
 pub use crate::extension::ExtensionSummary;
 pub use crate::extension::OpeningMetadata;
 pub use crate::extension::SharedTableSummary;
+pub use crate::filter_steps::FilterStepsRef;
 pub use crate::object_graph::Expansion;
 pub use crate::object_graph::GraphObject;
 pub use crate::object_graph::HardLink;
