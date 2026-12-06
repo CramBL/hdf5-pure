@@ -1,28 +1,33 @@
+use alloc::borrow::ToOwned;
+#[cfg(any(target_arch = "x86_64", target_arch = "aarch64"))]
+use alloc::format;
+use alloc::vec;
+use alloc::vec::Vec;
 use core::cell::RefCell;
-#[cfg(all(feature = "std", any(target_arch = "x86_64", target_arch = "aarch64")))]
+#[cfg(any(target_arch = "x86_64", target_arch = "aarch64"))]
 use core::mem;
 
+use hdf5_pure_core::__private::BaseAddressExt;
 use hdf5_pure_core::__private::FileRange;
+use hdf5_pure_core::__private::StoredAddressExt;
+use hdf5_pure_core::BaseAddress;
+use hdf5_pure_core::DecodedStoredAddress;
+use hdf5_pure_core::FormatError;
 use hdf5_pure_core::PhysicalAddress;
+use hdf5_pure_core::StoredAddress;
+use hdf5_pure_format::__private::FormatWidths;
 use hdf5_pure_format::__private::FreeSection;
 use hdf5_pure_format::__private::FreeSpaceManagerHeader;
 use rstest::rstest;
-#[cfg(all(feature = "std", any(target_arch = "x86_64", target_arch = "aarch64")))]
+#[cfg(any(target_arch = "x86_64", target_arch = "aarch64"))]
 use test_util::allocation;
 use test_util::free_space;
 
 use super::support::{self, ManagerSource};
 use crate::address::AddressMap;
-use crate::address::BaseAddress;
-use crate::address::BaseAddressExt;
-use crate::address::DecodedStoredAddress;
 use crate::address::ImageFormat;
-use crate::address::StoredAddress;
-use crate::address::StoredAddressExt;
-use crate::error::FormatError;
 use crate::free_space_manager;
-use crate::source::PhysicalView;
-use crate::width::FormatWidths;
+use crate::view::PhysicalView;
 
 #[rstest]
 #[case::tight(0, 35)]
@@ -72,9 +77,13 @@ fn allocation_only_recovery_retains_the_full_allocation_source_policy() {
         &[DecodedStoredAddress::Defined(StoredAddress::new(619))],
     )
     .unwrap_err();
-    assert_eq!(error, FormatError::InvalidFreeSpaceManager(
-        "the section list allocation at 701, 51 bytes long, runs past the end of the file, 736 bytes long".to_owned()
-    ));
+    assert_eq!(
+        error,
+        FormatError::InvalidFreeSpaceManager(
+            "the section list allocation at 701, 51 bytes long, runs past the end of the file, 736 bytes long"
+                .to_owned()
+        )
+    );
     assert_eq!(*source.reads.borrow(), vec![(619, 82)]);
 }
 
@@ -119,7 +128,7 @@ fn collecting_and_visiting_source_sections_report_incomplete_record_groups() {
     );
 }
 
-#[cfg(all(feature = "std", any(target_arch = "x86_64", target_arch = "aarch64")))]
+#[cfg(any(target_arch = "x86_64", target_arch = "aarch64"))]
 #[rstest]
 #[case::one(1)]
 #[case::wide_count(4_096)]
@@ -221,7 +230,7 @@ fn semantic_visiting_avoids_owned_records_and_preserves_sparse_addresses(#[case]
     );
 }
 
-#[cfg(all(feature = "std", any(target_arch = "x86_64", target_arch = "aarch64")))]
+#[cfg(any(target_arch = "x86_64", target_arch = "aarch64"))]
 #[test]
 fn absent_manager_allocations_need_no_source_reads_or_record_storage() {
     let source = support::manager_source(0, 35, 736);
@@ -314,14 +323,14 @@ fn visiting_preserves_native_field_geometry(
     );
 }
 
-#[cfg(all(feature = "std", any(target_arch = "x86_64", target_arch = "aarch64")))]
+#[cfg(any(target_arch = "x86_64", target_arch = "aarch64"))]
 #[derive(Clone, Copy, Debug)]
 enum SectionFailure {
     Class,
     Prefix,
 }
 
-#[cfg(all(feature = "std", any(target_arch = "x86_64", target_arch = "aarch64")))]
+#[cfg(any(target_arch = "x86_64", target_arch = "aarch64"))]
 #[rstest]
 #[case::prefix(SectionFailure::Prefix)]
 #[case::late_class(SectionFailure::Class)]
