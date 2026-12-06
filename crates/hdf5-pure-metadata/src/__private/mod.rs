@@ -7,6 +7,7 @@ pub mod fractal_heap;
 pub mod fractal_heap_storage;
 pub mod global_heap;
 pub mod object_header;
+pub mod sohm;
 pub mod superblock;
 
 pub use crate::address::AddressMap;
