@@ -6,7 +6,7 @@ use core::cell::RefCell;
 use hdf5_pure_core::__private::BaseAddressExt;
 use hdf5_pure_core::__private::ReadAt;
 use hdf5_pure_core::{BaseAddress, FormatError, PhysicalAddress};
-use hdf5_pure_format::__private::FormatWidths;
+use hdf5_pure_format::__private::{FormatWidths, Narrow};
 
 use crate::address::{AddressMap, ImageFormat};
 use crate::view::{PhysicalView, StoredView};
@@ -38,6 +38,14 @@ impl PlacedSource {
 
     pub(crate) fn framed(&self) -> StoredView<&Self> {
         self.physical(FormatWidths::EIGHT).stored()
+    }
+
+    pub(crate) fn read_lengths(&self) -> Vec<u64> {
+        self.reads
+            .borrow()
+            .iter()
+            .map(|&(_, len)| len.to_u64())
+            .collect()
     }
 }
 
