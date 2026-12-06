@@ -18,7 +18,6 @@ use crate::datatype::Datatype;
 use crate::error::FormatError;
 use crate::fill_value::FillPattern;
 use crate::filter_pipeline::FilterPipeline;
-use crate::filters::{self, ChunkContext};
 use crate::width::OffsetWidth;
 
 /// The storage and element geometry of a raw dataset read.
@@ -150,28 +149,16 @@ impl<'a> RawReadSpec<'a> {
         self.element_size()?.narrow()
     }
 
-    /// Combines the stored element width with datatype-specific filter parameters.
-    ///
-    /// # Errors
-    ///
-    /// Returns the errors of [`Self::element_size`] for a zero-sized datatype.
-    pub(crate) fn chunk_context<'b>(
-        &self,
-        dimensions: &'b [u64],
-    ) -> Result<ChunkContext<'b>, FormatError> {
-        Ok(filters::chunk_context_from_stored_datatype(
-            dimensions,
-            self.datatype,
-            self.element_size()?,
-        ))
-    }
-
     pub(crate) fn storage(&self) -> RawReadStorage<'a> {
         self.storage
     }
 
     pub(crate) fn dataspace(&self) -> &'a Dataspace {
         self.dataspace
+    }
+
+    pub(crate) fn datatype(&self) -> &'a Datatype {
+        self.datatype
     }
 
     pub(crate) fn pipeline(&self) -> Option<&'a FilterPipeline> {
@@ -182,6 +169,10 @@ impl<'a> RawReadSpec<'a> {
         self.fill
     }
 
+    pub(crate) fn dataset_byte_len(&self) -> DatasetByteLen {
+        self.byte_len
+    }
+
     /// The logical dataset byte length, narrowed only when a concrete whole
     /// dataset buffer is about to be materialized.
     pub(crate) fn byte_len(&self) -> Result<usize, FormatError> {
@@ -189,7 +180,7 @@ impl<'a> RawReadSpec<'a> {
     }
 
     pub(crate) fn byte_len_u64(&self) -> u64 {
-        self.byte_len.0.get()
+        self.byte_len.get()
     }
 
     /// Returns fill bytes for a dataset whose storage is unallocated.
@@ -201,19 +192,11 @@ impl<'a> RawReadSpec<'a> {
     ///
     /// Returns [`FormatError::UnreadableFillValue`] if the output is nonempty and the fill pattern
     /// is unreadable, [`FormatError::ZeroSizedDatatype`] if the datatype occupies zero bytes per
-    /// element, and [`FormatError::ValueTooLargeForPlatform`] or [`FormatError::OffsetOverflow`]
-    /// if the materialized dataset would be larger than this target can address.
+    /// element, and [`FormatError::ValueTooLargeForPlatform`] if the element size or total byte
+    /// length exceeds [`usize::MAX`].
     pub(crate) fn unallocated_buffer(&self) -> Result<Vec<u8>, FormatError> {
-        let elem_size = self.element_size_usize()?;
-        let count = self.dataspace.num_elements()?;
-        let total =
-            count
-                .to_usize()?
-                .checked_mul(elem_size.get())
-                .ok_or(FormatError::OffsetOverflow {
-                    offset: count.get(),
-                    length: elem_size.get() as u64,
-                })?;
+        let _ = self.element_size_usize()?;
+        let total = self.byte_len.to_usize()?;
         if total == 0 {
             Ok(Vec::new())
         } else {
@@ -305,8 +288,8 @@ impl<'a> RawReadStorage<'a> {
 }
 
 /// Logical bytes implied by a dataset's dataspace and datatype.
-#[derive(Clone, Copy)]
-struct DatasetByteLen(ByteLength);
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub(crate) struct DatasetByteLen(ByteLength);
 
 impl DatasetByteLen {
     /// Computes logical bytes from the dataspace's element count and stored element size.
@@ -316,11 +299,15 @@ impl DatasetByteLen {
     /// # Errors
     ///
     /// Returns [`FormatError::OffsetOverflow`] if the byte length exceeds [`u64::MAX`].
-    fn parse(dataspace: &Dataspace, element_size: u32) -> Result<Self, FormatError> {
+    pub(crate) fn parse(dataspace: &Dataspace, element_size: u32) -> Result<Self, FormatError> {
         Ok(Self(match ElementSize::new(u64::from(element_size)) {
             Some(size) => dataspace.byte_length(size)?,
             None => ByteLength::new(0),
         }))
+    }
+
+    pub(crate) fn get(self) -> u64 {
+        self.0.get()
     }
 
     fn require_storage_extent(self, actual: u64) -> Result<(), FormatError> {
@@ -333,7 +320,7 @@ impl DatasetByteLen {
         })
     }
 
-    fn to_usize(self) -> Result<usize, FormatError> {
+    pub(crate) fn to_usize(self) -> Result<usize, FormatError> {
         self.0.to_usize()
     }
 }
@@ -447,5 +434,33 @@ mod tests {
         );
         #[cfg(target_pointer_width = "64")]
         assert_eq!(spec.byte_len().unwrap() as u64, expected);
+    }
+
+    #[test]
+    fn unallocated_buffer_reuses_dataset_byte_len_for_empty_scalar_and_filled_shapes() {
+        let layout = DataLayout::Contiguous {
+            address: None,
+            size: 0,
+        };
+        let datatype = type_builders::make_i32_type();
+        let fill_bytes = 9i32.to_le_bytes();
+        let fill = FillPattern::new(
+            hdf5_pure_core::FillTime::IfSet,
+            Some(&fill_bytes),
+            crate::convert::nz(4),
+        );
+
+        let empty = Dataspace::simple(vec![0, 4], None).unwrap();
+        let spec =
+            RawReadSpec::parse(&layout, &empty, &datatype, None, FillPattern::UNKNOWN).unwrap();
+        assert_eq!(spec.unallocated_buffer().unwrap(), Vec::<u8>::new());
+
+        let scalar = Dataspace::scalar();
+        let spec = RawReadSpec::parse(&layout, &scalar, &datatype, None, fill).unwrap();
+        assert_eq!(spec.unallocated_buffer().unwrap(), fill_bytes);
+
+        let simple = Dataspace::simple(vec![2, 2], None).unwrap();
+        let spec = RawReadSpec::parse(&layout, &simple, &datatype, None, fill).unwrap();
+        assert_eq!(spec.unallocated_buffer().unwrap(), fill_bytes.repeat(4));
     }
 }

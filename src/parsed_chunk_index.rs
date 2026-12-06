@@ -26,7 +26,6 @@ use crate::read_region::RegionAxis;
 #[derive(Debug)]
 pub(crate) struct ParsedChunkIndex {
     chunks: Vec<ChunkInfo>,
-    rank: usize,
     chunk_dims: Vec<u64>,
     ds_dims: Vec<u64>,
     /// Ordinals in `chunks`, sorted by the first offset.
@@ -61,7 +60,6 @@ impl ParsedChunkIndex {
         logical.sort_unstable_by_key(|&ordinal| chunks[ordinal].offsets.first().copied());
         let mut index = Self {
             chunks,
-            rank,
             chunk_dims: chunk_dims.to_vec(),
             ds_dims: ds_dims.to_vec(),
             logical,
@@ -88,14 +86,14 @@ impl ParsedChunkIndex {
     ) -> Result<ChunkSelection<'a, 'spec>, FormatError> {
         let Self {
             chunks,
-            rank,
             chunk_dims,
             ds_dims,
             logical: _,
             coverage,
         } = self;
+        let rank = ds_dims.len();
         if *ds_dims != region.spec().dataspace().dimensions()
-            || chunk_dims.len() != *rank
+            || chunk_dims.len() != rank
             || chunk_dims.contains(&0)
         {
             return Err(FormatError::Internal(
@@ -138,7 +136,7 @@ impl ParsedChunkIndex {
         }
         let coverage =
             if coverage.is_some() || self.covers_selection(&selected, &intersections, &axes) {
-                SelectionCoverage::Complete
+                SelectionCoverage::Complete(CompleteSelectionCoverage(()))
             } else {
                 SelectionCoverage::PotentiallyUncovered
             };
@@ -174,10 +172,11 @@ impl ParsedChunkIndex {
     /// Returns an iterator over the chunks in ascending order of address, each with its
     /// coordinate.
     pub(crate) fn chunks(&self) -> impl ExactSizeIterator<Item = IndexedChunk<'_>> {
-        self.chunks.iter().map(|info| IndexedChunk {
+        let rank = self.ds_dims.len();
+        self.chunks.iter().map(move |info| IndexedChunk {
             info,
             // `new` rejects a chunk with fewer than `rank` offsets.
-            coord: &info.offsets[..self.rank],
+            coord: &info.offsets[..rank],
         })
     }
     /// Returns descriptor ordinals whose leading intervals overlap the first selected axis.
@@ -210,12 +209,12 @@ impl ParsedChunkIndex {
     ) -> bool {
         let Self {
             chunks,
-            rank,
             chunk_dims,
             ds_dims,
             logical: _,
             coverage: _,
         } = self;
+        let rank = ds_dims.len();
         let Some(elements) = axes
             .iter()
             .try_fold(1u64, |count, axis| count.checked_mul(axis.count()))
@@ -224,10 +223,10 @@ impl ParsedChunkIndex {
         };
         let mut logical = selected.to_vec();
         logical
-            .sort_unstable_by(|&a, &b| chunks[a].offsets[..*rank].cmp(&chunks[b].offsets[..*rank]));
+            .sort_unstable_by(|&a, &b| chunks[a].offsets[..rank].cmp(&chunks[b].offsets[..rank]));
         if logical
             .windows(2)
-            .any(|pair| chunks[pair[0]].offsets[..*rank] == chunks[pair[1]].offsets[..*rank])
+            .any(|pair| chunks[pair[0]].offsets[..rank] == chunks[pair[1]].offsets[..rank])
         {
             return false;
         }
@@ -246,8 +245,8 @@ impl ParsedChunkIndex {
             }
             let Some(contribution) = intersections
                 .iter()
-                .skip(position * *rank)
-                .take(*rank)
+                .skip(position * rank)
+                .take(rank)
                 .try_fold(1u64, |count, axis| count.checked_mul(axis.end - axis.start))
             else {
                 return false;
@@ -284,7 +283,7 @@ impl<'a, 'spec> ChunkSelection<'a, 'spec> {
         let info = &self.index.chunks[ordinal];
         Some(IndexedChunk {
             info,
-            coord: &info.offsets[..self.index.rank],
+            coord: &info.offsets[..self.index.ds_dims.len()],
         })
     }
 
@@ -299,8 +298,8 @@ impl<'a, 'spec> ChunkSelection<'a, 'spec> {
     }
 
     /// Returns the coverage established for this region and index.
-    pub(crate) fn coverage(&self) -> &SelectionCoverage {
-        &self.coverage
+    pub(crate) fn coverage(&self) -> SelectionCoverage {
+        self.coverage
     }
 
     /// Returns `true` if every selected chunk starts at zero after the leading dataset dimension.
@@ -322,14 +321,16 @@ impl<'a, 'spec> ChunkSelection<'a, 'spec> {
         } = self;
         let count = match coverage {
             SelectionCoverage::Empty => 0,
-            SelectionCoverage::Complete | SelectionCoverage::PotentiallyUncovered => selected.len(),
+            SelectionCoverage::Complete(_) | SelectionCoverage::PotentiallyUncovered => {
+                selected.len()
+            }
         };
         selected[..count]
             .iter()
             .enumerate()
             .map(|(position, &ordinal)| {
                 let info = &index.chunks[ordinal];
-                let rank = index.rank;
+                let rank = index.ds_dims.len();
                 SelectedChunk {
                     chunk: IndexedChunk {
                         info,
@@ -341,11 +342,15 @@ impl<'a, 'spec> ChunkSelection<'a, 'spec> {
     }
 }
 
+/// A proof that selected chunks cover every element of a nonempty region once.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub(crate) struct CompleteSelectionCoverage(());
+
 /// The coverage established from a region and its selected chunk descriptors.
-#[derive(Debug, PartialEq)]
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub(crate) enum SelectionCoverage {
     /// Every selected element has exactly one contribution.
-    Complete,
+    Complete(CompleteSelectionCoverage),
     /// The region has no elements.
     Empty,
     /// Complete coverage could not be established.
@@ -441,7 +446,10 @@ mod tests {
         assert_eq!(index.descriptors()[ordinals[0]].offsets, [first]);
         let selection = index.select(&region).unwrap();
         assert_eq!(selection.chunks().len(), candidates);
-        assert_eq!(selection.coverage, SelectionCoverage::Complete);
+        assert_eq!(
+            selection.coverage,
+            SelectionCoverage::Complete(CompleteSelectionCoverage(()))
+        );
     }
 
     #[test]
@@ -469,12 +477,15 @@ mod tests {
             })
             .collect();
         assert_eq!(clipped, [(u64::MAX - 2, u64::MAX - 1)]);
-        assert_eq!(selection.coverage, SelectionCoverage::Complete);
+        assert_eq!(
+            selection.coverage,
+            SelectionCoverage::Complete(CompleteSelectionCoverage(()))
+        );
     }
 
     #[rstest]
-    #[case::covered_subset(&[0, 0], &[1, 2], &[&[0, 0][..]][..], SelectionCoverage::Complete)]
-    #[case::clipped_edge(&[2, 3], &[1, 2], &[&[2, 2][..], &[2, 4][..]][..], SelectionCoverage::Complete)]
+    #[case::covered_subset(&[0, 0], &[1, 2], &[&[0, 0][..]][..], SelectionCoverage::Complete(CompleteSelectionCoverage(())))]
+    #[case::clipped_edge(&[2, 3], &[1, 2], &[&[2, 2][..], &[2, 4][..]][..], SelectionCoverage::Complete(CompleteSelectionCoverage(())))]
     #[case::interior_hole(&[0, 0], &[2, 5], &[&[0, 0][..], &[0, 4][..]][..], SelectionCoverage::PotentiallyUncovered)]
     #[case::duplicate(&[0, 0], &[1, 2], &[&[0, 0][..], &[0, 0][..]][..], SelectionCoverage::PotentiallyUncovered)]
     #[case::misaligned(&[1, 1], &[1, 2], &[&[1, 1][..]][..], SelectionCoverage::PotentiallyUncovered)]
@@ -532,7 +543,10 @@ mod tests {
         )
         .unwrap();
         let selection = index.select(&region).unwrap();
-        assert_eq!(selection.coverage, SelectionCoverage::Complete);
+        assert_eq!(
+            selection.coverage,
+            SelectionCoverage::Complete(CompleteSelectionCoverage(()))
+        );
         let contributions: Vec<_> = selection
             .chunks()
             .map(|selected| {

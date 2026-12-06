@@ -1,7 +1,308 @@
+//! Checked row-major strides, dense chunk grids, and chunked read geometry.
+
 use alloc::vec;
 use alloc::vec::Vec;
+use core::num::NonZeroU32;
+use core::num::NonZeroUsize;
 
+use crate::chunk_index::{ChunkDimensions, ChunkFiltering, ChunkInfo, ChunkedExtent};
+use crate::convert::Narrow;
+use crate::data_layout::{ChunkIndexLayout, ChunkedLayoutFlags};
+#[cfg(test)]
+use crate::dataspace::Dataspace;
 use crate::error::FormatError;
+use crate::filters::{self, ChunkContext};
+use crate::read_spec::{DatasetByteLen, RawReadSpec, RawReadStorage};
+
+/// Checked chunked layout, dimensions, element width, and chunk byte size for a read.
+#[derive(Clone, Copy)]
+pub(crate) struct ChunkedReadGeometry<'a> {
+    flags: ChunkedLayoutFlags,
+    raw_chunk_dimensions: &'a [u64],
+    index: ChunkIndexLayout,
+    element_width: NonZeroU32,
+    extent: ChunkedExtentGeometry<'a>,
+}
+
+impl<'a> ChunkedReadGeometry<'a> {
+    /// Parses chunked read geometry from `spec`, whether or not chunk storage is allocated.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`FormatError::ChunkedReadError`] if `spec` does not use a chunked layout, has
+    /// no chunk dimensions, or has a chunk rank different from the dataspace rank. Returns
+    /// [`FormatError::ZeroSizedDatatype`] if the datatype occupies zero bytes,
+    /// [`FormatError::ValueTooLargeForPlatform`] if the element size or chunk byte count
+    /// exceeds [`usize::MAX`], and [`FormatError::InvalidChunkGeometry`] if the logical chunk
+    /// byte size exceeds [`MAX_CHUNK_ALLOCATION_BYTES`] or overflows [`u64`].
+    pub(crate) fn parse(spec: RawReadSpec<'a>) -> Result<Self, FormatError> {
+        let RawReadStorage::Chunked {
+            flags,
+            chunk_dimensions,
+            index,
+        } = spec.storage()
+        else {
+            return Err(FormatError::ChunkedReadError(
+                "expected chunked layout".into(),
+            ));
+        };
+        Self::from_storage(spec, flags, chunk_dimensions, index)
+    }
+
+    /// Parses chunked read geometry from `spec`, or returns `None` if chunk storage is
+    /// unallocated.
+    ///
+    /// # Errors
+    ///
+    /// Returns the errors of [`Self::parse`].
+    pub(crate) fn parse_allocated(spec: RawReadSpec<'a>) -> Result<Option<Self>, FormatError> {
+        let RawReadStorage::Chunked {
+            flags,
+            chunk_dimensions,
+            index,
+        } = spec.storage()
+        else {
+            return Err(FormatError::ChunkedReadError(
+                "expected chunked layout".into(),
+            ));
+        };
+        if index.address().is_none() {
+            return Ok(None);
+        }
+        Self::from_storage(spec, flags, chunk_dimensions, index).map(Some)
+    }
+
+    fn from_storage(
+        spec: RawReadSpec<'a>,
+        flags: ChunkedLayoutFlags,
+        raw_chunk_dimensions: &'a [u64],
+        index: ChunkIndexLayout,
+    ) -> Result<Self, FormatError> {
+        let element_width = spec.element_size()?;
+        let element_size = element_width.narrow::<NonZeroUsize>()?;
+        let extent =
+            ChunkDimensions::parse(raw_chunk_dimensions)?.match_dataspace(spec.dataspace())?;
+        let extent =
+            ChunkedExtentGeometry::from_extent(extent, element_size, spec.dataset_byte_len())?;
+        Ok(Self {
+            flags,
+            raw_chunk_dimensions,
+            index,
+            element_width,
+            extent,
+        })
+    }
+
+    /// Returns the layout's chunk dimensions including the trailing element-size entry.
+    pub(crate) fn raw_chunk_dimensions(&self) -> &'a [u64] {
+        self.raw_chunk_dimensions
+    }
+
+    /// Returns the spatial chunk dimensions without the trailing element-size entry.
+    pub(crate) fn chunk_dims(&self) -> &'a [u64] {
+        self.extent.chunk_dims()
+    }
+
+    pub(crate) fn ds_dims(&self) -> &'a [u64] {
+        self.extent.ds_dims()
+    }
+
+    pub(crate) fn index(&self) -> ChunkIndexLayout {
+        self.index
+    }
+
+    pub(crate) fn element_size(&self) -> NonZeroUsize {
+        self.extent.element_size()
+    }
+
+    pub(crate) fn chunk_bytes(&self) -> usize {
+        self.extent.chunk_bytes()
+    }
+
+    pub(crate) fn extent_geometry(&self) -> ChunkedExtentGeometry<'a> {
+        self.extent
+    }
+
+    /// Builds a filter [`ChunkContext`] for this geometry and `spec`'s datatype.
+    pub(crate) fn chunk_context(&self, spec: RawReadSpec<'_>) -> ChunkContext<'a> {
+        filters::chunk_context_from_stored_datatype(
+            self.chunk_dims(),
+            spec.datatype(),
+            self.element_width,
+        )
+    }
+
+    /// Returns the [`ChunkFiltering`] policy for `chunk` at this dataset extent.
+    pub(crate) fn filtering(&self, chunk: &ChunkInfo) -> ChunkFiltering {
+        ChunkFiltering::for_chunk(self.flags, self.chunk_dims(), self.ds_dims(), chunk)
+    }
+}
+
+/// Rank-matched spatial chunk and dataset dimensions paired with checked byte sizes.
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct ChunkedExtentGeometry<'a> {
+    chunk_dims: &'a [u64],
+    ds_dims: &'a [u64],
+    element_size: NonZeroUsize,
+    chunk_bytes: usize,
+    dataset_byte_len: DatasetByteLen,
+}
+
+impl<'a> ChunkedExtentGeometry<'a> {
+    /// Builds checked extent geometry from a rank-matched [`ChunkedExtent`].
+    ///
+    /// # Errors
+    ///
+    /// Returns [`FormatError::InvalidChunkGeometry`] if the logical chunk byte size exceeds
+    /// [`MAX_CHUNK_ALLOCATION_BYTES`] or overflows [`u64`], and
+    /// [`FormatError::ValueTooLargeForPlatform`] if the chunk byte count exceeds [`usize::MAX`].
+    pub(crate) fn from_extent(
+        extent: ChunkedExtent<'a>,
+        element_size: NonZeroUsize,
+        dataset_byte_len: DatasetByteLen,
+    ) -> Result<Self, FormatError> {
+        let chunk_dims = extent.chunk_dims();
+        let chunk_bytes = LogicalChunkSize::bounded(chunk_dims, element_size)?;
+        Ok(Self {
+            chunk_dims,
+            ds_dims: extent.dataset_dims(),
+            element_size,
+            chunk_bytes,
+            dataset_byte_len,
+        })
+    }
+
+    #[cfg(test)]
+    pub(crate) fn for_test(
+        chunk_dims: &'a [u64],
+        ds_dims: &'a [u64],
+        element_size: NonZeroUsize,
+    ) -> Result<Self, FormatError> {
+        if chunk_dims.len() != ds_dims.len() {
+            return Err(FormatError::Internal("scatter ranks differ".into()));
+        }
+        let dataspace = if ds_dims.is_empty() {
+            Dataspace::scalar()
+        } else {
+            Dataspace::simple(ds_dims.to_vec(), None)?
+        };
+        let element_width: u32 = element_size.get().narrow()?;
+        let dataset_byte_len = DatasetByteLen::parse(&dataspace, element_width)?;
+        let chunk_bytes = LogicalChunkSize::bounded(chunk_dims, element_size)?;
+        Ok(Self {
+            chunk_dims,
+            ds_dims,
+            element_size,
+            chunk_bytes,
+            dataset_byte_len,
+        })
+    }
+
+    pub(crate) fn chunk_dims(&self) -> &'a [u64] {
+        self.chunk_dims
+    }
+
+    pub(crate) fn ds_dims(&self) -> &'a [u64] {
+        self.ds_dims
+    }
+
+    pub(crate) fn element_size(&self) -> NonZeroUsize {
+        self.element_size
+    }
+
+    pub(crate) fn chunk_bytes(&self) -> usize {
+        self.chunk_bytes
+    }
+
+    pub(crate) fn dataset_byte_len(&self) -> DatasetByteLen {
+        self.dataset_byte_len
+    }
+}
+
+/// The unfiltered byte size of one whole chunk, checked against `u64` overflow.
+///
+/// The size is the product of the spatial chunk dimensions and the element width in bytes.
+/// [`Self::full`] accepts any product that fits in [`u64`], while [`Self::bounded`] also
+/// enforces [`MAX_CHUNK_ALLOCATION_BYTES`] for paths that allocate a single-chunk buffer.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub(crate) struct LogicalChunkSize(u64);
+
+impl LogicalChunkSize {
+    /// Computes the logical byte size of a chunk with `chunk_dims` elements of `element_size`
+    /// bytes each.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`FormatError::InvalidChunkGeometry`] if the product overflows [`u64`].
+    pub(crate) fn full(
+        chunk_dims: &[u64],
+        element_size: NonZeroUsize,
+    ) -> Result<Self, FormatError> {
+        Self::checked_product(chunk_dims, element_size)
+            .map(Self)
+            .ok_or(FormatError::InvalidChunkGeometry(
+                "chunk logical byte size exceeds the addressable range",
+            ))
+    }
+
+    /// Computes the logical byte size of a chunk, bounded by [`MAX_CHUNK_ALLOCATION_BYTES`].
+    ///
+    /// The bound applies per chunk, so a dataset with many chunks remains readable even when its
+    /// total size exceeds [`MAX_CHUNK_ALLOCATION_BYTES`].
+    ///
+    /// # Errors
+    ///
+    /// Returns [`FormatError::InvalidChunkGeometry`] if the size exceeds
+    /// [`MAX_CHUNK_ALLOCATION_BYTES`] or its product overflows [`u64`]. Returns
+    /// [`FormatError::ValueTooLargeForPlatform`] if the byte count exceeds [`usize::MAX`].
+    pub(crate) fn bounded(
+        chunk_dims: &[u64],
+        element_size: NonZeroUsize,
+    ) -> Result<usize, FormatError> {
+        match Self::checked_product(chunk_dims, element_size) {
+            Some(bytes) if bytes <= MAX_CHUNK_ALLOCATION_BYTES => bytes.to_usize(),
+            _ => Err(FormatError::InvalidChunkGeometry(
+                "chunk logical byte size exceeds the reader's single-chunk allocation limit",
+            )),
+        }
+    }
+
+    /// Computes the bounded logical byte size for the chunk geometry in `ctx`.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`FormatError::ValueTooLargeForPlatform`] if the element size or chunk byte count
+    /// exceeds [`usize::MAX`], or [`FormatError::InvalidChunkGeometry`] if the chunk size exceeds
+    /// [`MAX_CHUNK_ALLOCATION_BYTES`] or overflows [`u64`].
+    pub(crate) fn bounded_for_context(ctx: &ChunkContext<'_>) -> Result<usize, FormatError> {
+        Self::bounded(ctx.chunk_dims, ctx.element_size.narrow()?)
+    }
+
+    /// Returns the logical chunk size in bytes.
+    pub(crate) const fn get(self) -> u64 {
+        self.0
+    }
+
+    /// Converts the logical chunk size to [`usize`].
+    ///
+    /// # Errors
+    ///
+    /// Returns [`FormatError::ValueTooLargeForPlatform`] if the size exceeds [`usize::MAX`].
+    pub(crate) fn to_usize(self) -> Result<usize, FormatError> {
+        self.0.to_usize()
+    }
+
+    fn checked_product(chunk_dims: &[u64], element_size: NonZeroUsize) -> Option<u64> {
+        chunk_dims
+            .iter()
+            .try_fold(element_size.get().to_u64(), |bytes, &dimension| {
+                bytes.checked_mul(dimension)
+            })
+    }
+}
+
+/// The maximum unfiltered byte size the reader allocates for a single decoded chunk.
+pub(crate) const MAX_CHUNK_ALLOCATION_BYTES: u64 = u32::MAX as u64;
 
 /// Checked chunk-grid geometry for a dataset extent and spatial chunk dimensions.
 ///
@@ -328,7 +629,11 @@ mod tests {
         assert!(scalar.dim_counts().is_empty());
         assert_eq!(scalar.slot_count_u64(), 1);
         assert_eq!(scalar.aligned_slot(&[]), Some(0));
-        assert!(scalar.prove_dense_coverage([&[][..]].into_iter()).is_none());
+        assert!(
+            scalar
+                .prove_dense_coverage(core::iter::once(&[][..]))
+                .is_none()
+        );
 
         let empty = DenseGridGeometry::parse(&[2, 3], &[0, 5]).unwrap();
         assert!(!empty.is_scalar());
@@ -350,5 +655,61 @@ mod tests {
         assert_eq!(partial.aligned_slot_and_elements(&[2, 3]), Some((3, 2)));
         assert_eq!(partial.aligned_slot(&[2, 4]), None);
         assert_eq!(partial.aligned_slot(&[4, 0]), None);
+    }
+
+    #[test]
+    fn chunked_read_geometry_parses_allocated_and_unallocated_specs() {
+        use crate::address::{StoredAddress, StoredAddressExt};
+        use crate::data_layout::DataLayout;
+        use crate::fill_value::FillPattern;
+        use crate::type_builders;
+
+        let dataspace = Dataspace::simple(vec![3, 5], None).unwrap();
+        let datatype = type_builders::make_i32_type();
+
+        let unallocated = DataLayout::Chunked {
+            flags: ChunkedLayoutFlags::NONE,
+            chunk_dimensions: vec![2, 3, 4],
+            index: ChunkIndexLayout::FixedArray { address: None },
+        };
+        let spec = RawReadSpec::parse(&unallocated, &dataspace, &datatype, None, FillPattern::ZERO)
+            .unwrap();
+        assert!(
+            ChunkedReadGeometry::parse_allocated(spec)
+                .unwrap()
+                .is_none()
+        );
+        let parsed = ChunkedReadGeometry::parse(spec).unwrap();
+        assert_eq!(parsed.chunk_dims(), &[2, 3]);
+        assert_eq!(parsed.ds_dims(), &[3, 5]);
+        assert_eq!(parsed.chunk_bytes(), 24);
+        assert_eq!(parsed.extent_geometry().dataset_byte_len().get(), 60);
+
+        let allocated = DataLayout::Chunked {
+            flags: ChunkedLayoutFlags::NONE,
+            chunk_dimensions: vec![2, 3, 4],
+            index: ChunkIndexLayout::FixedArray {
+                address: Some(StoredAddress::new(0x1000)),
+            },
+        };
+        let spec =
+            RawReadSpec::parse(&allocated, &dataspace, &datatype, None, FillPattern::ZERO).unwrap();
+        let parsed = ChunkedReadGeometry::parse_allocated(spec).unwrap().unwrap();
+        assert_eq!(parsed.chunk_dims(), &[2, 3]);
+        assert_eq!(parsed.chunk_bytes(), 24);
+        assert_eq!(parsed.chunk_context(spec).chunk_dims, &[2, 3]);
+
+        let contiguous = DataLayout::Contiguous {
+            address: None,
+            size: 0,
+        };
+        let spec = RawReadSpec::parse(&contiguous, &dataspace, &datatype, None, FillPattern::ZERO)
+            .unwrap();
+        assert_eq!(
+            ChunkedReadGeometry::parse(spec).err(),
+            Some(FormatError::ChunkedReadError(
+                "expected chunked layout".into()
+            ))
+        );
     }
 }
