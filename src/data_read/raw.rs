@@ -3,7 +3,7 @@
 use alloc::vec::Vec;
 
 use hdf5_pure_core::__private::ReadAt;
-use hdf5_pure_core::{AddressRange, StoredAddress};
+use hdf5_pure_core::StoredAddress;
 
 use crate::chunk_cache::ChunkCache;
 use crate::chunked_read;
@@ -16,6 +16,7 @@ use crate::datatype::Datatype;
 use crate::error::FormatError;
 #[cfg(test)]
 use crate::fill_value::FillPattern;
+use crate::read_execution::{self, PreparedWholeRead};
 use crate::read_spec::{RawReadSpec, RawReadStorage};
 #[cfg(test)]
 use crate::source;
@@ -63,22 +64,10 @@ pub(crate) fn read_raw_data_full(
     spec: RawReadSpec<'_>,
     widths: FormatWidths,
 ) -> Result<Vec<u8>, FormatError> {
-    let (dataspace, fill) = (spec.dataspace(), spec.fill());
-    let expected_size = spec.byte_len()?;
-
-    // Zero-element datasets have no data to read.
-    if dataspace.is_empty() {
-        return Ok(Vec::new());
-    }
-
-    match spec.storage() {
-        RawReadStorage::Compact { data } => Ok(data.to_vec()),
-        RawReadStorage::Contiguous { address } => Ok(file_data
-            .borrow_range(AddressRange::new(address, spec.byte_len_u64())?)?
-            .to_vec()),
-        RawReadStorage::ContiguousUnallocated => fill.buffer(expected_size),
-        RawReadStorage::Chunked { .. } => chunked_read::read_chunked_data(file_data, spec, widths),
-        RawReadStorage::Virtual => Err(FormatError::UnsupportedVirtualLayout),
+    match read_execution::prepare_whole_read(spec)? {
+        PreparedWholeRead::Ready(bytes) => Ok(bytes),
+        PreparedWholeRead::Contiguous { range, .. } => Ok(file_data.borrow_range(range)?.to_vec()),
+        PreparedWholeRead::Chunked => chunked_read::read_chunked_data(file_data, spec, widths),
     }
 }
 
@@ -119,21 +108,14 @@ pub(crate) fn read_raw_data_full_from_source(
     spec: RawReadSpec<'_>,
     widths: FormatWidths,
 ) -> Result<Vec<u8>, FormatError> {
-    let (dataspace, fill) = (spec.dataspace(), spec.fill());
-    let expected_size = spec.byte_len()?;
-
-    if dataspace.is_empty() {
-        return Ok(Vec::new());
-    }
-
-    match spec.storage() {
-        RawReadStorage::Compact { data } => Ok(data.to_vec()),
-        RawReadStorage::Contiguous { address } => source.read_bytes(address, expected_size),
-        RawReadStorage::ContiguousUnallocated => fill.buffer(expected_size),
-        RawReadStorage::Chunked { .. } => {
+    match read_execution::prepare_whole_read(spec)? {
+        PreparedWholeRead::Ready(bytes) => Ok(bytes),
+        PreparedWholeRead::Contiguous { range, byte_len } => {
+            source.read_bytes(range.start(), byte_len)
+        }
+        PreparedWholeRead::Chunked => {
             chunked_read::read_chunked_data_from_source(source, spec, widths)
         }
-        RawReadStorage::Virtual => Err(FormatError::UnsupportedVirtualLayout),
     }
 }
 
