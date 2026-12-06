@@ -3216,11 +3216,11 @@ impl WriteEngine {
             || staged.datasets()
                 .iter()
                 .any(|(_, fd)| {
-                    fd.storage.vl_string_staging().is_none()
+                    !fd.storage.has_staged_vl_references()
                         && datatype::datatype_holds_file_address(&fd.dt)
                 })
             || staged.writes().iter().any(|(_, values)| {
-                values.vl_string_staging().is_none() && datatype::datatype_holds_file_address(&values.dt)
+                values.elements_resolved() && datatype::datatype_holds_file_address(&values.dt)
             });
         if aliasing_edit {
             self.vl_overwrite_heaps.clear();

@@ -43,6 +43,7 @@ use crate::chunked_write::ChunkedLayout;
 use crate::chunked_write::CompressedChunkSet;
 #[cfg(doc)]
 use crate::chunked_write::PartialEdgeFiltering;
+use crate::chunked_write::PlannedChunkIndex;
 use crate::chunked_write::VerbatimChunks;
 use crate::chunked_write::{
     self, ChunkIndexKind, ChunkMeta, ChunkOptions, ChunkProvider, StorageAllocation,
@@ -72,6 +73,7 @@ use crate::prepared_chunk::AppendExtentVisibility;
 use crate::prepared_chunk::AppendTailRequest;
 use crate::prepared_chunk::PreparedAppendChunks;
 use crate::prepared_chunk::PreparedChunk;
+use crate::prepared_chunk::PreparedChunkPayload;
 use crate::reader::OpenedSource;
 use crate::shared_message::DatatypeLocation;
 use crate::source::{OriginalSource, Source};
@@ -219,16 +221,14 @@ impl WriteEngine {
         let oh = if fd.chunk_options.is_chunked() || fd.maxshape.is_some() {
             self.build_chunked_dataset(fd)?
         } else {
-            if let Some(staging) = fd.storage.take_vl_string_staging() {
-                if !staging.collections.is_empty() {
-                    let addrs = self.place_vl_collections(&staging.collections)?;
-                    type_builders::patch_vl_refs_masked_with_width(
-                        self.context.widths().offsets,
-                        fd.storage.raw_mut()?,
-                        &staging.patch_offsets,
-                        &addrs,
-                    )?;
-                }
+            if let Some(collections) = fd.storage.staged_vl_collections() {
+                let addrs = if collections.is_empty() {
+                    Vec::new()
+                } else {
+                    self.place_vl_collections(collections)?
+                };
+                fd.storage
+                    .resolve_vl_references(self.context.widths().offsets, &addrs)?;
             }
             let data_addr = if fd.storage.raw().is_empty() {
                 StoredAddress::new(UNDEF)
@@ -371,7 +371,7 @@ impl WriteEngine {
                 // references
                 // inside live data would make rollback release reachable storage.
                 if self.fresh_page_boundary.is_none()
-                    && fd.vl_string_staging().is_none()
+                    && fd.elements_resolved()
                     && data_addr.is_some()
                     && data_size == fd.raw().len() as u64
                 {
@@ -450,7 +450,7 @@ impl WriteEngine {
                 };
 
                 // Heap addresses affect encoded chunk lengths, so resolve them before splitting.
-                if fd.vl_string_staging().is_some() {
+                if !fd.elements_resolved() {
                     return Ok(WritePlan::Moving(MovingWrite::Chunked {
                         region,
                         overwrite,
@@ -1174,18 +1174,28 @@ impl WriteEngine {
         );
         let elem = ctx.element_size.narrow::<NonZeroUsize>()?;
         let fill_time = fd.fill_time;
+        let resolved = fd.storage.resolved_bytes()?;
         let fill = FillPattern::from_value(fd.fill.as_ref().map(PreparedFill::as_bytes), elem);
-        let set = chunked_write::compress_chunks(
+        let allocation = fd.storage.allocation();
+        let index = PlannedChunkIndex::plan(
             widths,
-            fd.storage.raw(),
             fd.ds.dimensions(),
-            ctx,
-            &fd.chunk_options,
+            &chunk_dims,
+            ctx.element_size,
             fd.maxshape.as_deref(),
+            fd.chunk_options.has_filters(allocation),
+            allocation,
+        )?;
+        let payload = PreparedChunkPayload::encode(
+            &fd.chunk_options,
+            ctx,
+            fd.ds.dimensions(),
             fill,
             fill_time,
-            fd.storage.allocation(),
+            allocation,
+            resolved,
         )?;
+        let set = CompressedChunkSet::from_prepared(index, payload)?;
         let page = self.space.page_size();
         let unallocated = if page.is_some() {
             set.unallocated_header()?
@@ -1700,8 +1710,7 @@ impl WriteEngine {
             .staged
             .dataset_at_mut(path)
             .expect("caller checked a dataset is staged at this path");
-        if fd.storage.vl_string_staging().is_some()
-            || fd.storage.reference_targets().is_some()
+        if !fd.storage.elements_resolved()
             || hdf5_pure_format::__private::datatype_holds_variable_length(&fd.dt)
         {
             return Err(Error::AppendUnsupported(

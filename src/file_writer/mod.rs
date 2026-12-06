@@ -38,11 +38,10 @@ use hdf5_pure_format::__private::ShareableMessageType;
 use hdf5_pure_format::__private::write::{self, HeaderMessage};
 use hdf5_pure_space::__private::AllocationClass;
 
+pub(crate) use self::preparation::validate_collections;
 use self::preparation::{DsData, PreparedAttributes, PreparedDataset, VlPatch};
 #[cfg(feature = "std")]
-pub(crate) use self::preparation::{
-    prepare_attribute_widths, require_reference_width, validate_collections,
-};
+pub(crate) use self::preparation::{prepare_attribute_widths, require_reference_width};
 #[cfg(test)]
 use crate::DeflateLevel;
 use crate::FileSpaceSettings;
@@ -1648,15 +1647,11 @@ impl FileWriter {
                 if dataset.storage.chunks().is_some() {
                     continue;
                 }
-                if let Some(staging) = dataset.storage.take_vl_string_staging() {
-                    let addrs = place(&staging.collections)?;
-                    type_builders::patch_vl_refs_masked_with_width(
-                        widths.offsets,
-                        dataset.storage.raw_mut()?,
-                        &staging.patch_offsets,
-                        &addrs,
-                    )?;
-                    dataset.storage.restore_vl_string_staging(staging)?;
+                if let Some(collections) = dataset.storage.staged_vl_collections() {
+                    let addrs = place(collections)?;
+                    dataset
+                        .storage
+                        .resolve_vl_references(widths.offsets, &addrs)?;
                     early_gcol.push(i);
                 }
             }
@@ -1672,22 +1667,18 @@ impl FileWriter {
                 if !is_chunked[i] || all_ds[i].storage.chunks().is_some() {
                     continue;
                 }
-                let Some(staging) = all_ds[i].storage.take_vl_string_staging() else {
+                let Some(collections) = all_ds[i].storage.staged_vl_collections() else {
                     continue;
                 };
                 let addrs = place_collections(
-                    &staging.collections,
+                    collections,
                     &mut allocation,
                     &mut aggregate_collection_addresses,
                     aggregated,
                 )?;
-                type_builders::patch_vl_refs_masked_with_width(
-                    widths.offsets,
-                    all_ds[i].storage.raw_mut()?,
-                    &staging.patch_offsets,
-                    &addrs,
-                )?;
-                all_ds[i].storage.restore_vl_string_staging(staging)?;
+                all_ds[i]
+                    .storage
+                    .resolve_vl_references(widths.offsets, &addrs)?;
                 early_gcol.push(i);
             }
             allocation
@@ -1699,13 +1690,11 @@ impl FileWriter {
         };
 
         #[cfg(feature = "provenance")]
-        for (i, dataset) in all_ds.iter_mut().enumerate() {
-            if dataset.storage.reference_targets().is_none()
-                && (dataset.storage.vl_string_staging().is_none() || early_gcol.contains(&i))
+        for dataset in &mut all_ds {
+            if dataset.storage.elements_resolved()
+                && let Some(hash) = dataset.pending_hash.take()
             {
-                if let Some(hash) = dataset.pending_hash.take() {
-                    hash.complete(&mut dataset.attrs, dataset.storage.raw())?;
-                }
+                hash.complete(&mut dataset.attrs, dataset.storage.raw())?;
             }
         }
 
@@ -1713,10 +1702,7 @@ impl FileWriter {
             .iter()
             .enumerate()
             .map(|(i, d)| {
-                if is_chunked[i]
-                    && d.storage.chunks().is_none()
-                    && d.storage.reference_targets().is_none()
-                {
+                if is_chunked[i] && d.storage.chunks().is_none() && d.storage.elements_resolved() {
                     d.compress_chunks().map(Some)
                 } else {
                     Ok(None)
@@ -2108,32 +2094,25 @@ impl FileWriter {
             // destination address (an unknown path falls back to the undefined
             // address); a raw target is written verbatim (null / undefined).
             for (i, d) in all_ds.iter_mut().enumerate() {
-                let Some(patches) = d.storage.take_reference_targets() else {
+                if d.storage.reference_targets().is_none() {
                     continue;
-                };
-                for patch in patches {
-                    let addr = match &patch.target {
-                        crate::type_builders::ObjectRefTarget::Path(path) => {
-                            path_map.get(path).copied().unwrap_or(UNDEF_ADDRESS)
-                        }
-                        crate::type_builders::ObjectRefTarget::Raw(addr) => *addr,
-                        crate::type_builders::ObjectRefTarget::SourceIndex(_) => {
-                            return Err(FormatError::Internal(
-                                "a source object index reaches a whole-file reference writer"
-                                    .into(),
-                            )
-                            .into());
-                        }
-                    };
-                    type_builders::write_reference_address(
-                        d.storage.raw_mut()?,
-                        patch.byte_offset,
-                        addr,
-                    );
                 }
+                d.storage.resolve_object_references(|target| match target {
+                    crate::type_builders::ObjectRefTarget::Path(path) => {
+                        Ok(path_map.get(path).copied().unwrap_or(UNDEF_ADDRESS))
+                    }
+                    crate::type_builders::ObjectRefTarget::Raw(addr) => Ok(*addr),
+                    crate::type_builders::ObjectRefTarget::SourceIndex(_) => {
+                        Err(FormatError::Internal(
+                            "a source object index reaches a whole-file reference writer".into(),
+                        ))
+                    }
+                })?;
                 #[cfg(feature = "provenance")]
-                if let Some(hash) = d.pending_hash.take() {
-                    hash.complete(&mut d.attrs, d.storage.raw())?;
+                if d.storage.elements_resolved()
+                    && let Some(hash) = d.pending_hash.take()
+                {
+                    hash.complete(&mut d.attrs, d.storage.resolved_bytes()?)?;
                 }
                 if is_chunked[i] {
                     let set = d.compress_chunks()?;
@@ -2384,13 +2363,12 @@ impl FileWriter {
             Self::put_userblock(sink, ub, &self.userblock_content)?;
             put_superblock(sink, &superblock)?;
 
-            let collections = core::iter::once(&attr_collections)
-                .chain(early_gcol.iter().filter_map(|&i| {
-                    all_ds[i]
-                        .storage
-                        .vl_string_staging()
-                        .map(|staging| &staging.collections)
-                }))
+            let collections = core::iter::once(attr_collections.as_slice())
+                .chain(
+                    early_gcol
+                        .iter()
+                        .filter_map(|&i| all_ds[i].storage.heap_collections()),
+                )
                 .flatten();
             for (address, collection) in paged_collection_addresses.iter().zip(collections) {
                 let physical = base.resolve(StoredAddress::new(*address))?;
@@ -2575,9 +2553,7 @@ impl FileWriter {
         // Reserve the shared attribute collections, then dataset-element collections. With
         // aggregation enabled, retain every address for emission.
         let has_vl = !attr_collections.is_empty()
-            || all_ds
-                .iter()
-                .any(|d| d.storage.vl_string_staging().is_some());
+            || all_ds.iter().any(|d| d.storage.has_staged_vl_references());
 
         let gcol_start = allocation.end();
         if has_vl {
@@ -2594,40 +2570,24 @@ impl FileWriter {
             for (di, patches) in ds_vl.iter().enumerate() {
                 patch_shared_vl_refs(widths.offsets, patches, &mut all_ds[di].attrs, &addrs)?;
             }
-            // Patch dataset-element references in the contiguous bytes held in prepared storage.
-            // The writer reserves chunked datasets' collections and patches their references before
-            // chunk encoding.
             for (i, d) in all_ds.iter_mut().enumerate() {
-                // A chunked VL dataset was placed and patched before its chunks
-                // were encoded; its references are already final.
-                if early_gcol.contains(&i) {
-                    continue;
-                }
-                if let Some(staging) = d.storage.take_vl_string_staging() {
-                    // A dataset that carries VL staging always has its element
-                    // bytes in memory. Report it: heap addresses patched into
-                    // another buffer would corrupt the file in silence.
+                if let Some(collections) = d.storage.staged_vl_collections() {
                     if !matches!(ds_layouts[i].data, DsData::InMemory { .. }) {
                         return Err(preparation::vl_element_bytes_absent(d.name.as_str()).into());
                     }
-                    let bytes = d.storage.raw_mut()?;
                     let addrs = place_collections(
-                        &staging.collections,
+                        collections,
                         &mut allocation,
                         &mut aggregate_collection_addresses,
                         aggregated,
                     )?;
-                    type_builders::patch_vl_refs_masked_with_width(
-                        widths.offsets,
-                        bytes,
-                        &staging.patch_offsets,
-                        &addrs,
-                    )?;
+                    d.storage.resolve_vl_references(widths.offsets, &addrs)?;
                     #[cfg(feature = "provenance")]
-                    if let Some(hash) = d.pending_hash.take() {
-                        hash.complete(&mut d.attrs, bytes)?;
+                    if d.storage.elements_resolved()
+                        && let Some(hash) = d.pending_hash.take()
+                    {
+                        hash.complete(&mut d.attrs, d.storage.resolved_bytes()?)?;
                     }
-                    d.storage.restore_vl_string_staging(staging)?;
                 }
             }
         }
@@ -2689,16 +2649,13 @@ impl FileWriter {
             Group(usize),
         }
 
-        // Use retained aggregate addresses or derive consecutive addresses in reservation order.
-        // Each early index is recorded after the dataset's VL staging is restored.
         let early_count = early_gcol
             .iter()
             .map(|&i| {
                 all_ds[i]
                     .storage
-                    .vl_string_staging()
-                    .expect("early_gcol only holds datasets with VL staging")
-                    .collections
+                    .heap_collections()
+                    .expect("early_gcol only holds datasets with heap collections")
                     .len()
             })
             .sum::<usize>();
@@ -2711,9 +2668,8 @@ impl FileWriter {
             .flat_map(|&i| {
                 all_ds[i]
                     .storage
-                    .vl_string_staging()
-                    .expect("early_gcol only holds datasets with VL staging")
-                    .collections
+                    .heap_collections()
+                    .expect("early_gcol only holds datasets with heap collections")
                     .iter()
             })
             .scan(
@@ -2743,8 +2699,8 @@ impl FileWriter {
             .iter()
             .enumerate()
             .filter(|(i, _)| !early_gcol.contains(i))
-            .filter_map(|(_, d)| d.storage.vl_string_staging())
-            .flat_map(|staging| &staging.collections);
+            .filter_map(|(_, d)| d.storage.heap_collections())
+            .flatten();
         let mut late_collections =
             attribute_collections
                 .chain(late_collections)

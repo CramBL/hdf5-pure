@@ -471,19 +471,17 @@ fn staged_variable_length_storage_is_native_readable_at_independent_widths(
     builder.set_attr("label", AttrValue::VarLenString("payload".into()));
     let mut dataset =
         super::flatten_dataset(widths, builder, LinkNameBuf::new("values").unwrap()).unwrap();
-    let staging = dataset.storage.take_vl_string_staging().unwrap();
-    let heaps = staging
-        .collections
+    let heaps = dataset
+        .storage
+        .staged_vl_collections()
+        .unwrap()
         .iter()
         .map(|collection| append_checked(&mut bytes, widths, addresses, collection).get())
         .collect::<Vec<_>>();
-    type_builders::patch_vl_refs_masked_with_width(
-        offsets,
-        dataset.storage.raw_mut().unwrap(),
-        &staging.patch_offsets,
-        &heaps,
-    )
-    .unwrap();
+    dataset
+        .storage
+        .resolve_vl_references(offsets, &heaps)
+        .unwrap();
     for (index, collections) in dataset.vl_attrs {
         let heaps = collections
             .iter()

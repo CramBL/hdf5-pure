@@ -24,6 +24,7 @@ use hdf5_pure_format::__private::SlotOccupancy;
 use hdf5_pure_format::__private::write;
 
 use crate::DeflateLevel;
+#[cfg(any(test, doc))]
 use crate::FillTime;
 #[cfg(test)]
 use crate::FloatingPointType;
@@ -1539,6 +1540,7 @@ pub(crate) fn measure_chunked_header(
 /// is larger than [`u32::MAX`] bytes, including a chunk of an unallocated dataset. Returns the
 /// errors of [`ChunkOptions::build_pipeline`] for the filters, and of
 /// [`PreparedChunk::encode_dataset`] for the chunks.
+#[cfg(any(test, doc))]
 pub(crate) fn compress_chunks(
     widths: FormatWidths,
     raw_data: &[u8],
