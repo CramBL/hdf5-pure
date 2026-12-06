@@ -61,6 +61,7 @@ mod filter_steps;
 #[cfg(test)]
 mod filter_test_data;
 mod fractal_heap;
+mod fractal_heap_storage;
 mod global_heap;
 mod object_graph;
 mod object_header;

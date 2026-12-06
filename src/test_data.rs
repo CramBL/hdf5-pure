@@ -35,8 +35,6 @@ pub fn encode_block(block: &[u8], pipeline: &FilterPipeline) -> Vec<u8> {
 // "The Data Storage - Filter Pipeline Message" of the format specification, version 4.0, defines
 // pipeline version 2.
 const PIPELINE_VERSION_TWO: u8 = 2;
-// The filter identifier bzip2 registers with The HDF Group, which this crate has no decoder for.
-pub const FILTER_BZIP2: u16 = 307;
 // The messages the deflate decoders of the `deflate` and `fast-deflate` features report for a
 // stream without a zlib header.
 pub const DEFLATE_HEADER_ERRORS: [&str; 2] = [
