@@ -16,7 +16,7 @@ pub(crate) use self::attr_encode::derived_string_width;
 pub(crate) use self::attr_encode::encode_attr_value;
 #[cfg(feature = "provenance")]
 pub(crate) use self::attr_encode::encode_fixed_string_scalar;
-pub(crate) use self::attr_encode::encode_fixed_strings;
+pub(crate) use self::attr_encode::encode_fixed_string_values;
 #[cfg(feature = "std")]
 pub use self::dtype::DType;
 #[cfg(feature = "std")]

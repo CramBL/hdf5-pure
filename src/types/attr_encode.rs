@@ -124,17 +124,24 @@ pub(crate) fn derived_string_width<S: AsRef<str>>(values: &[S]) -> NonZeroU32 {
     fixed_string_size(values.iter().map(|s| s.as_ref().len()).max().unwrap_or(0))
 }
 
-/// Pads `values` with NUL bytes to `width` bytes each.
+/// Encodes `values` as NUL-padded fixed-width strings with their HDF5 string [`Datatype`].
 ///
 /// # Errors
 ///
 /// Returns [`FormatError::FixedStringTooLong`] if any element exceeds `width` bytes.
-pub(crate) fn encode_fixed_strings<S: AsRef<str>>(
+pub(crate) fn encode_fixed_string_values<S: AsRef<str>>(
     values: &[S],
     width: NonZeroU32,
-) -> Result<Vec<u8>, FormatError> {
+    charset: CharacterSet,
+) -> Result<(Datatype, Vec<u8>), FormatError> {
     check_fixed_width(values, width)?;
-    Ok(pad_fixed_strings(values, width).0)
+    let raw = pad_fixed_strings(values, width).0;
+    let datatype = Datatype::String {
+        size: width.get(),
+        padding: StringPadding::NullPad,
+        charset,
+    };
+    Ok((datatype, raw))
 }
 
 fn numeric_scalar_value(datatype: Datatype, raw_data: &[u8]) -> EncodedAttrValue {
