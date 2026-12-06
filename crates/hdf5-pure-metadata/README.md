@@ -1,32 +1,21 @@
 # hdf5-pure-metadata
 
-HDF5 metadata interpretation, traversal, resolution, and pure structural planning in
-[hdf5-pure][facade].
+Implements HDF5 metadata interpretation, traversal, resolution, and pure structural planning for
+[hdf5-pure][facade]. Shared definitions come from [hdf5-pure-core][core], wire parsers and
+encoders from [hdf5-pure-format][format], and filter execution from [hdf5-pure-filter][filter].
+File access belongs to the facade.
 
 Use [hdf5-pure][facade] in applications. This package exports only the hidden
 [`__private`][private] module, which is internal and may change in any release.
 
-## Responsibilities and boundaries
+## Scope
 
-This crate owns portable HDF5 metadata interpretation, traversal, resolution, and pure
-structural planning, returning structural results and checked ranges to callers without file I/O.
-
-Implemented in this crate:
-
-- **Address interpretation ([`src/address.rs`][address]):** relocated base and end-of-file
-  reconciliation and stored-address translation (`ImageBounds`, `ImageFormat`, `AddressMap`)
-- **Object paths ([`src/object_path.rs`][object-path]):** HDF5 object path and soft link target
-  parsing and normalization (`ObjectPath`, `ObjectPathBuf`, `LinkName`, `LinkNameBuf`,
-  `SoftLinkPath`)
-- **Object-graph traversal ([`src/object_graph.rs`][object-graph]):** iterative hard-link graph
-  discovery, link pruning, and tree verification (`ObjectGraph`, `ObjectTree`, `ObjectTraversal`,
-  `TraversalBudget`)
-- **Attribute storage policy ([`src/attribute_policy.rs`][attribute-policy]):** compact and dense
-  attribute storage selection from checked object-header thresholds (`AttributePolicy`,
-  `AttributeStorage`)
-- **Coordinate views ([`src/view/mod.rs`][view]):** physical- and stored-coordinate views over
-  `ReadAt` readers and resident images, with checked range reads (`PhysicalView`, `StoredView`,
-  `PhysicalBytes`, `StoredBytes`, `RangeReader`)
+This crate reads and interprets HDF5 metadata structures over caller-supplied bytes or
+[`ReadAt`][read-at] readers, returning resolved metadata, structural traversals, and checked
+ranges without performing file I/O. Its scope covers address translation and coordinate-typed
+views, superblock and object-header interpretation, heap and index traversal, shared-message and
+path resolution, and metadata storage policy. File I/O, caching, synchronization, and durable
+publication stay in [hdf5-pure][facade].
 
 ## Shared requirements
 
@@ -60,12 +49,11 @@ For workspace-wide guidance, see [ARCHITECTURE.md][architecture], [CODE_STYLE.md
 and [TESTING.md][testing].
 
 [facade]: ../../README.md
-[private]: src/__private.rs
-[address]: src/address.rs
-[object-path]: src/object_path.rs
-[object-graph]: src/object_graph.rs
-[attribute-policy]: src/attribute_policy.rs
-[view]: src/view/mod.rs
+[core]: ../hdf5-pure-core/README.md
+[format]: ../hdf5-pure-format/README.md
+[filter]: ../hdf5-pure-filter/README.md
+[read-at]: ../hdf5-pure-core/src/read_at.rs
+[private]: src/__private/mod.rs
 [architecture]: ../../ARCHITECTURE.md
 [style]: ../../CODE_STYLE.md
 [testing]: ../../TESTING.md
