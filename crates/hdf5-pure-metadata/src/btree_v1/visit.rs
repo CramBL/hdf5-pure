@@ -1,18 +1,15 @@
 //! Admission and work accounting for version 1 B-tree metadata traversal.
 
 use alloc::collections::BTreeSet;
-#[cfg(not(feature = "std"))]
 use alloc::vec::Vec;
 
-use crate::address::StoredAddress;
-use crate::error::FormatError;
-use crate::width::OffsetWidth;
+use hdf5_pure_core::{FormatError, OffsetWidth, StoredAddress};
 
 /// State for a depth-first traversal with unique metadata-node admission and a work limit.
 ///
 /// Charges one unit for each admitted node and each queued child pointer. Leaf payload
 /// addresses are outside this stack.
-pub(crate) struct V1TreeVisitState {
+pub struct V1TreeVisitState {
     width: OffsetWidth,
     visited: BTreeSet<StoredAddress>,
     pending: Vec<PendingV1Node>,
@@ -21,13 +18,13 @@ pub(crate) struct V1TreeVisitState {
 }
 
 impl V1TreeVisitState {
-    /// Starts a traversal with [`DEFAULT_WORK_LIMIT`] units of work.
-    pub(crate) fn new(root: StoredAddress, width: OffsetWidth) -> Self {
+    /// Starts a traversal with `DEFAULT_WORK_LIMIT` units of work.
+    pub fn new(root: StoredAddress, width: OffsetWidth) -> Self {
         Self::with_limit(root, width, DEFAULT_WORK_LIMIT)
     }
 
     /// Starts a traversal with a caller-selected work limit.
-    pub(crate) fn with_limit(root: StoredAddress, width: OffsetWidth, limit: u64) -> Self {
+    pub fn with_limit(root: StoredAddress, width: OffsetWidth, limit: u64) -> Self {
         Self {
             width,
             visited: BTreeSet::new(),
@@ -49,7 +46,11 @@ impl V1TreeVisitState {
     /// Returns [`FormatError::AddressTooLarge`] if the address exceeds the offset width,
     /// [`FormatError::InvalidBTreeSignature`] if it is undefined or already visited, and
     /// [`FormatError::ResourceLimit`] if admission exceeds the work limit.
-    pub(crate) fn next(&mut self) -> Result<Option<AdmittedV1Node>, FormatError> {
+    #[expect(
+        clippy::should_implement_trait,
+        reason = "fallible traversal step returns Result<Option<AdmittedV1Node>, FormatError> rather than Option"
+    )]
+    pub fn next(&mut self) -> Result<Option<AdmittedV1Node>, FormatError> {
         let Some(node) = self.pending.pop() else {
             return Ok(None);
         };
@@ -78,7 +79,7 @@ impl V1TreeVisitState {
     ///
     /// Returns [`FormatError::ResourceLimit`] if queuing exceeds the work limit, or an error
     /// from `children`. Children queued before an error remain in the stack.
-    pub(crate) fn push_children(
+    pub fn push_children(
         &mut self,
         parent: V1InternalNode,
         children: impl Iterator<Item = Result<StoredAddress, FormatError>>,
@@ -117,14 +118,14 @@ struct PendingV1Node {
 ///
 /// Holds the expected child level when the node has a parent.
 #[derive(Debug)]
-pub(crate) struct AdmittedV1Node {
+pub struct AdmittedV1Node {
     address: StoredAddress,
     expected_level: Option<u8>,
 }
 
 impl AdmittedV1Node {
     /// Returns the stored address to read.
-    pub(crate) fn address(&self) -> StoredAddress {
+    pub fn address(&self) -> StoredAddress {
         self.address
     }
 
@@ -133,7 +134,7 @@ impl AdmittedV1Node {
     /// # Errors
     ///
     /// Returns [`FormatError::InvalidBTreeSignature`] if the levels differ.
-    pub(crate) fn parse_level(self, level: u8) -> Result<V1NodeLevel, FormatError> {
+    pub fn parse_level(self, level: u8) -> Result<V1NodeLevel, FormatError> {
         if self
             .expected_level
             .is_some_and(|expected| level != expected)
@@ -148,13 +149,15 @@ impl AdmittedV1Node {
 }
 
 /// A checked leaf level or an internal level with its expected child level.
-pub(crate) enum V1NodeLevel {
+pub enum V1NodeLevel {
+    /// An internal node with its expected child level.
     Internal(V1InternalNode),
+    /// A leaf node at level 0.
     Leaf,
 }
 
 /// An internal node's checked child level.
-pub(crate) struct V1InternalNode {
+pub struct V1InternalNode {
     child_level: u8,
 }
 
@@ -163,10 +166,10 @@ const DEFAULT_WORK_LIMIT: u64 = 16_777_216;
 
 #[cfg(test)]
 mod tests {
+    use hdf5_pure_core::__private::StoredAddressExt;
     use rstest::rstest;
 
     use super::*;
-    use crate::address::StoredAddressExt;
 
     #[rstest]
     #[case::root(0, 1)]

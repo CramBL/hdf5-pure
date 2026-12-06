@@ -2,6 +2,7 @@
 //!
 //! This module sits outside the crate's compatibility guarantee and may change in any release.
 
+pub mod btree_v1;
 pub mod btree_v2;
 pub mod dense_storage;
 pub mod fractal_heap;
