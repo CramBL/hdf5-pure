@@ -5,30 +5,29 @@ use core::cmp::Ordering;
 use core::num::NonZeroU64;
 
 use hdf5_pure_core::__private::{NonEmptyRange, ReadAt};
-use hdf5_pure_core::AddressRange;
+use hdf5_pure_core::{AddressRange, FormatError, OffsetWidth, StoredAddress};
 use hdf5_pure_format::__private::BTreeV1ChunkKey;
 use hdf5_pure_format::__private::BTreeV1ChunkNode;
 use hdf5_pure_format::__private::BTreeV1ChunkNodeBytes;
 use hdf5_pure_format::__private::BTreeV2ChunkRecordContext;
 use hdf5_pure_format::__private::BTreeV2Header;
+use hdf5_pure_format::__private::ChunkIndexLayout;
+use hdf5_pure_format::__private::DataLayout;
+use hdf5_pure_format::__private::Dataspace;
 use hdf5_pure_format::__private::FilteredSingleChunk;
+use hdf5_pure_format::__private::FormatWidths;
 use hdf5_pure_format::__private::LayoutVersion;
+use hdf5_pure_format::__private::Narrow;
 
-use crate::address::StoredAddress;
-use crate::btree::v1::visit::{AdmittedV1Node, V1InternalNode, V1NodeLevel, V1TreeVisitState};
-use crate::btree::v2 as btree_v2;
-use crate::btree::v2::BTreeV2Source;
+use crate::btree_v1::visit::{AdmittedV1Node, V1InternalNode, V1NodeLevel, V1TreeVisitState};
+use crate::btree_v2;
+use crate::btree_v2::BTreeV2Source;
 use crate::chunk_grid;
 use crate::chunk_grid::{ChunkGrid, ChunkGridSlot, GridOrder};
 use crate::chunk_window::ChunkWindow;
-use crate::convert::Narrow;
-use crate::data_layout::{ChunkIndexLayout, DataLayout};
-use crate::dataspace::Dataspace;
-use crate::error::FormatError;
 use crate::extensible_array;
 use crate::fixed_array;
-use crate::source::StoredBytes;
-use crate::width::{FormatWidths, OffsetWidth};
+use crate::view::StoredBytes;
 
 use super::descriptors::{
     ChunkDimensions, ChunkInfo, ChunkedLayout, ChunkedStorageSpans, StoredChunkSize,
@@ -48,8 +47,7 @@ use super::descriptors::{
 /// if the traversal exceeds its work limit, and [`FormatError::AddressTooLarge`] if a node
 /// address exceeds the offset width. Returns errors from [`BTreeV1ChunkNode::parse_at`] and
 /// entry decoding.
-#[cfg(any(doc, test))]
-pub(crate) fn collect_chunk_info_from_slice(
+pub fn collect_chunk_info_from_slice(
     file_data: &[u8],
     btree_address: StoredAddress,
     ndims: usize,
@@ -80,7 +78,7 @@ pub(crate) fn collect_chunk_info_from_slice(
 /// Returns [`FormatError::OffsetOverflow`] if a node's exclusive end exceeds [`u64::MAX`].
 /// Returns admission, key-order, node-reading, and parsing errors as in
 /// [`collect_chunk_info`].
-pub(crate) fn collect_chunk_btree_node_spans<S: ReadAt<StoredAddress> + ?Sized>(
+pub fn collect_chunk_btree_node_spans<S: ReadAt<StoredAddress> + ?Sized>(
     source: &S,
     btree_address: StoredAddress,
     ndims: usize,
@@ -114,8 +112,7 @@ pub(crate) fn collect_chunk_btree_node_spans<S: ReadAt<StoredAddress> + ?Sized>(
 ///
 /// Returns the admission and key-order errors of [`collect_chunk_info_from_slice`], and errors
 /// from [`ReadAt`] reads, node parsing, or entry decoding.
-#[cfg(any(doc, test))]
-pub(crate) fn collect_chunk_info<S: ReadAt<StoredAddress> + ?Sized>(
+pub fn collect_chunk_info<S: ReadAt<StoredAddress> + ?Sized>(
     source: &S,
     btree_address: StoredAddress,
     ndims: usize,
@@ -144,7 +141,7 @@ pub(crate) fn collect_chunk_info<S: ReadAt<StoredAddress> + ?Sized>(
 /// a visited leaf entry is malformed, [`FormatError::BTreeV1ChunkKeyOrder`] if an internal node
 /// stores a child's left key greater than or equal to its right key, and errors from [`ReadAt`]
 /// reads, tree admission, or node parsing.
-pub(crate) fn collect_btree_v1_chunks(
+pub fn collect_btree_v1_chunks(
     source: &(impl ReadAt<StoredAddress> + ?Sized),
     btree_address: StoredAddress,
     chunk_dimensions: &[u64],
@@ -210,7 +207,7 @@ fn collect_btree_v1_chunks_with<'a>(
 ///
 /// Returns [`FormatError::ChunkedReadError`] if `chunk_dimensions` is empty or the chunk geometry
 /// is invalid, and the errors of reading a malformed index.
-pub(crate) fn collect_resident_chunks_for_layout(
+pub fn collect_resident_chunks_for_layout(
     source: StoredBytes<'_>,
     index: ChunkIndexLayout,
     chunk_dimensions: &[u64],
@@ -288,7 +285,7 @@ pub(crate) fn collect_resident_chunks_for_layout(
 /// leaf entry, [`FormatError::BTreeV1ChunkKeyOrder`] if a version 1 internal node stores a
 /// child's left key greater than or equal to its right key, and propagates what the index
 /// walkers report for malformed structures.
-pub(crate) fn collect_chunks_for_layout(
+pub fn collect_chunks_for_layout(
     source: &(impl ReadAt<StoredAddress> + ?Sized),
     index: ChunkIndexLayout,
     chunk_dimensions: &[u64],
@@ -357,7 +354,7 @@ pub(crate) fn collect_chunks_for_layout(
 ///
 /// Returns [`FormatError::ChunkedReadError`] if `layout` is not chunked, its chunk dimensions are
 /// empty, or its element size is zero, and errors from [`collect_chunks_for_layout`].
-pub(crate) fn enumerate_chunks(
+pub fn enumerate_chunks(
     source: &(impl ReadAt<StoredAddress> + ?Sized),
     layout: &DataLayout,
     dataspace: &Dataspace,
@@ -384,7 +381,7 @@ pub(crate) fn enumerate_chunks(
 ///
 /// Chunk data spans come from the same index walkers the reader uses
 /// ([`collect_chunks_for_layout`]). Index-structure spans come from
-/// [`collect_chunk_index_spans`]. `widths` are the address and length widths from the
+/// `collect_chunk_index_spans`. `widths` are the address and length widths from the
 /// superblock.
 ///
 /// # Errors
@@ -392,7 +389,7 @@ pub(crate) fn enumerate_chunks(
 /// Returns [`FormatError::ChunkedReadError`] if `layout` is not chunked or its chunk dimensions
 /// are invalid, or [`FormatError::OffsetOverflow`] if a chunk's exclusive end exceeds
 /// [`u64::MAX`]. Propagates index walker errors.
-pub(crate) fn collect_chunked_storage_spans(
+pub fn collect_chunked_storage_spans(
     source: &(impl ReadAt<StoredAddress> + ?Sized),
     layout: &DataLayout,
     dataspace: &Dataspace,
@@ -457,8 +454,8 @@ pub(crate) fn collect_chunked_storage_spans(
 /// # Errors
 ///
 /// Returns [`FormatError::ChunkedReadError`] if `layout` is not chunked. Propagates errors from
-/// [`collect_chunk_index_spans`].
-pub(crate) fn chunk_index_spans(
+/// the selected index walker.
+pub fn chunk_index_spans(
     source: &(impl ReadAt<StoredAddress> + ?Sized),
     layout: &DataLayout,
     widths: FormatWidths,
@@ -472,7 +469,6 @@ pub(crate) fn chunk_index_spans(
     )
 }
 
-#[cfg(any(doc, test))]
 fn collect_chunk_records<'a>(
     read: impl FnMut(StoredAddress) -> Result<ChunkNodeBytes<'a>, FormatError>,
     width: OffsetWidth,
@@ -844,11 +840,11 @@ mod tests {
     use alloc::vec;
     use alloc::vec::Vec;
 
+    use hdf5_pure_core::__private::StoredAddressExt;
+    use hdf5_pure_core::{MaxExtent, StoredAddress};
     use rstest::rstest;
 
-    use crate::address::{StoredAddress, StoredAddressExt};
     use crate::chunk_grid::{ChunkGrid, GridOrder};
-    use crate::dataspace::MaxExtent;
 
     #[rstest]
     #[case::one_dimensional(

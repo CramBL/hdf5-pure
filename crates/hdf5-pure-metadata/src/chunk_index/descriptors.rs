@@ -2,24 +2,24 @@ use alloc::format;
 use alloc::vec::Vec;
 use core::num::NonZeroU64;
 
-use hdf5_pure_core::AddressRange;
+use hdf5_pure_core::{AddressRange, FormatError, StoredAddress};
 use hdf5_pure_format::__private::BTreeV1ChunkNode;
+use hdf5_pure_format::__private::ChunkIndexLayout;
 use hdf5_pure_format::__private::ChunkRecord;
+use hdf5_pure_format::__private::ChunkedLayoutFlags;
+use hdf5_pure_format::__private::DataLayout;
+use hdf5_pure_format::__private::Dataspace;
+use hdf5_pure_format::__private::Narrow;
 
-use crate::address::StoredAddress;
 use crate::chunk_grid::ChunkGrid;
 use crate::chunk_window::ChunkWindow;
-use crate::convert::Narrow;
-use crate::data_layout::{ChunkIndexLayout, ChunkedLayoutFlags, DataLayout};
-use crate::dataspace::Dataspace;
-use crate::error::FormatError;
 
 /// Whether a read runs a chunk's bytes through the filter pipeline, with the filter mask of a
 /// filtered chunk.
 ///
 /// A writer stores the mask in the chunk's index record.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub(crate) enum ChunkFiltering {
+pub enum ChunkFiltering {
     /// The pipeline produced the stored bytes, and this mask holds the filters
     /// it skipped for this chunk.
     Filtered { filter_mask: u32 },
@@ -34,7 +34,7 @@ impl ChunkFiltering {
     /// Under [`ChunkedLayoutFlags::partial_edge_chunks_stored_raw`] a chunk
     /// that extends past the dataset's extent is [`Self::Raw`]. Every other
     /// chunk is [`Self::Filtered`], with the mask its index record stores.
-    pub(crate) fn for_chunk(
+    pub fn for_chunk(
         flags: ChunkedLayoutFlags,
         chunk_dims: &[u64],
         ds_dims: &[u64],
@@ -57,7 +57,7 @@ impl ChunkFiltering {
 /// same condition on the scaled chunk coordinate, against the dataset's current
 /// extent. A version 1 B-tree's offset vector holds a trailing element offset
 /// beyond the dataset's dimensions, so the zip stops at the dataset's rank.
-pub(crate) fn extends_past_extent(chunk_dims: &[u64], ds_dims: &[u64], offsets: &[u64]) -> bool {
+pub fn extends_past_extent(chunk_dims: &[u64], ds_dims: &[u64], offsets: &[u64]) -> bool {
     chunk_dims
         .iter()
         .zip(ds_dims)
@@ -67,18 +67,18 @@ pub(crate) fn extends_past_extent(chunk_dims: &[u64], ds_dims: &[u64], offsets: 
 
 /// Information about a single chunk in a chunked dataset.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub(crate) struct ChunkInfo {
+pub struct ChunkInfo {
     /// Size of chunk data in the file (after compression).
-    pub(crate) chunk_size: StoredChunkSize,
+    pub chunk_size: StoredChunkSize,
     /// Mask of filters skipped for this chunk (0 means every filter ran).
-    pub(crate) filter_mask: u32,
+    pub filter_mask: u32,
     /// N-dimensional offset of this chunk in dataset space.
-    pub(crate) offsets: Vec<u64>,
+    pub offsets: Vec<u64>,
     /// Address of the chunk data, as the chunk index stores it.
     ///
     /// A caller that reads the bytes from a source that is not framed at the base address adds
     /// the base first.
-    pub(crate) address: StoredAddress,
+    pub address: StoredAddress,
 }
 
 impl ChunkInfo {
@@ -87,7 +87,6 @@ impl ChunkInfo {
     /// # Errors
     ///
     /// Returns errors from [`BTreeV1ChunkNode::entries`].
-    #[cfg(any(doc, test))]
     pub(super) fn append_leaf_chunks(
         chunks: &mut Vec<Self>,
         node: BTreeV1ChunkNode<'_>,
@@ -169,7 +168,7 @@ impl ChunkInfo {
     /// # Errors
     ///
     /// Returns [`FormatError::OffsetOverflow`] if the range end exceeds [`u64::MAX`].
-    pub(crate) fn stored_range(&self) -> Result<AddressRange<StoredAddress>, FormatError> {
+    pub fn stored_range(&self) -> Result<AddressRange<StoredAddress>, FormatError> {
         AddressRange::new(self.address, self.chunk_size.get())
     }
 
@@ -178,7 +177,7 @@ impl ChunkInfo {
     /// # Errors
     ///
     /// Returns [`FormatError::OffsetOverflow`] if the range end exceeds [`u64::MAX`].
-    pub(crate) fn non_empty_stored_range(
+    pub fn non_empty_stored_range(
         &self,
     ) -> Result<Option<AddressRange<StoredAddress>>, FormatError> {
         if self.chunk_size.is_zero() {
@@ -190,7 +189,7 @@ impl ChunkInfo {
 
 /// The stored byte size of a chunk, distinguished by its index format.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(crate) enum StoredChunkSize {
+pub enum StoredChunkSize {
     /// A version 1 B-tree stores the chunk size in a four-byte field.
     BTreeV1(u32),
     /// A version 4 chunk index stores the chunk size in a variable-width field.
@@ -199,17 +198,17 @@ pub(crate) enum StoredChunkSize {
 
 impl StoredChunkSize {
     /// Wraps the stored chunk size from a version 1 B-tree record.
-    pub(crate) const fn btree_v1(size: u32) -> Self {
+    pub const fn btree_v1(size: u32) -> Self {
         Self::BTreeV1(size)
     }
 
     /// Wraps the stored chunk size from a version 4 chunk index.
-    pub(crate) const fn v4(size: u64) -> Self {
+    pub const fn v4(size: u64) -> Self {
         Self::V4(size)
     }
 
     /// Returns the stored chunk size as a `u64`.
-    pub(crate) const fn get(self) -> u64 {
+    pub const fn get(self) -> u64 {
         match self {
             Self::BTreeV1(size) => size as u64,
             Self::V4(size) => size,
@@ -217,7 +216,7 @@ impl StoredChunkSize {
     }
 
     /// Returns `true` if the stored chunk size is zero.
-    pub(crate) const fn is_zero(self) -> bool {
+    pub const fn is_zero(self) -> bool {
         self.get() == 0
     }
 
@@ -227,7 +226,7 @@ impl StoredChunkSize {
     ///
     /// Returns [`FormatError::ValueTooLargeForPlatform`] if the size is larger
     /// than this platform can address.
-    pub(crate) fn to_usize(self) -> Result<usize, FormatError> {
+    pub fn to_usize(self) -> Result<usize, FormatError> {
         self.get().to_usize()
     }
 }
@@ -240,9 +239,9 @@ impl StoredChunkSize {
 /// The split describes storage structure. A caller reclaiming these spans separately establishes
 /// the PAGE class appropriate to each index kind and its proven placement.
 #[derive(Clone, Debug, Eq, PartialEq)]
-pub(crate) struct ChunkedStorageSpans {
-    pub(crate) data: Vec<AddressRange<StoredAddress>>,
-    pub(crate) index: Vec<AddressRange<StoredAddress>>,
+pub struct ChunkedStorageSpans {
+    pub data: Vec<AddressRange<StoredAddress>>,
+    pub index: Vec<AddressRange<StoredAddress>>,
 }
 
 /// Checked chunk dimensions split into spatial extents and trailing element size.
@@ -250,7 +249,7 @@ pub(crate) struct ChunkedStorageSpans {
 /// A chunked data layout stores the dataset's spatial chunk dimensions followed by one trailing
 /// element-size entry.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub(crate) struct ChunkDimensions<'a> {
+pub struct ChunkDimensions<'a> {
     spatial: &'a [u64],
     element_size: u64,
 }
@@ -261,7 +260,7 @@ impl<'a> ChunkDimensions<'a> {
     /// # Errors
     ///
     /// Returns [`FormatError::ChunkedReadError`] if `chunk_dimensions` is empty.
-    pub(crate) fn parse(chunk_dimensions: &'a [u64]) -> Result<Self, FormatError> {
+    pub fn parse(chunk_dimensions: &'a [u64]) -> Result<Self, FormatError> {
         let Some((&element_size, spatial)) = chunk_dimensions.split_last() else {
             return Err(FormatError::ChunkedReadError(
                 "chunked layout has no dimensions".into(),
@@ -274,17 +273,17 @@ impl<'a> ChunkDimensions<'a> {
     }
 
     /// Returns the total dimension count, including the trailing element-size entry.
-    pub(crate) const fn ndims(self) -> usize {
+    pub const fn ndims(self) -> usize {
         self.spatial.len() + 1
     }
 
     /// Returns the spatial rank, excluding the trailing element-size entry.
-    pub(crate) const fn rank(self) -> usize {
+    pub const fn rank(self) -> usize {
         self.spatial.len()
     }
 
     /// Returns the spatial chunk dimensions.
-    pub(crate) const fn spatial(self) -> &'a [u64] {
+    pub const fn spatial(self) -> &'a [u64] {
         self.spatial
     }
 
@@ -293,7 +292,7 @@ impl<'a> ChunkDimensions<'a> {
     /// # Errors
     ///
     /// Returns [`FormatError::ChunkedReadError`] if the element size is zero.
-    pub(crate) fn nonzero_element_size(self) -> Result<NonZeroU64, FormatError> {
+    pub fn nonzero_element_size(self) -> Result<NonZeroU64, FormatError> {
         NonZeroU64::new(self.element_size).ok_or_else(|| {
             FormatError::ChunkedReadError("chunked layout has a zero element size".into())
         })
@@ -305,7 +304,7 @@ impl<'a> ChunkDimensions<'a> {
     ///
     /// Returns [`FormatError::ChunkedReadError`] if the dataspace rank differs from
     /// [`Self::rank`].
-    pub(crate) fn match_dataspace(
+    pub fn match_dataspace(
         self,
         dataspace: &'a Dataspace,
     ) -> Result<ChunkedExtent<'a>, FormatError> {
@@ -327,26 +326,26 @@ impl<'a> ChunkDimensions<'a> {
 
 /// Spatial chunk dimensions paired with a rank-matched dataspace extent.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub(crate) struct ChunkedExtent<'a> {
+pub struct ChunkedExtent<'a> {
     chunk_dims: &'a [u64],
     dataset_dims: &'a [u64],
 }
 
 impl<'a> ChunkedExtent<'a> {
     /// Returns the spatial chunk dimensions.
-    pub(crate) const fn chunk_dims(self) -> &'a [u64] {
+    pub const fn chunk_dims(self) -> &'a [u64] {
         self.chunk_dims
     }
 
     /// Returns the dataset's current dimensions.
-    pub(crate) const fn dataset_dims(self) -> &'a [u64] {
+    pub const fn dataset_dims(self) -> &'a [u64] {
         self.dataset_dims
     }
 }
 
 /// Borrowed chunk dimensions and index layout extracted from a chunked [`DataLayout`].
 #[derive(Clone, Copy, Debug)]
-pub(crate) struct ChunkedLayout<'a> {
+pub(super) struct ChunkedLayout<'a> {
     chunk_dimensions: &'a [u64],
     index: ChunkIndexLayout,
 }
@@ -359,7 +358,7 @@ impl<'a> ChunkedLayout<'a> {
     /// # Errors
     ///
     /// Returns [`FormatError::ChunkedReadError`] if `layout` is not [`DataLayout::Chunked`].
-    pub(crate) fn parse(layout: &'a DataLayout, operation: &str) -> Result<Self, FormatError> {
+    pub(super) fn parse(layout: &'a DataLayout, operation: &str) -> Result<Self, FormatError> {
         let DataLayout::Chunked {
             chunk_dimensions,
             index,
@@ -377,12 +376,12 @@ impl<'a> ChunkedLayout<'a> {
     }
 
     /// Returns the raw chunk dimensions slice, including the trailing element-size entry.
-    pub(crate) const fn chunk_dimensions(self) -> &'a [u64] {
+    pub(super) const fn chunk_dimensions(self) -> &'a [u64] {
         self.chunk_dimensions
     }
 
     /// Returns the chunk index layout.
-    pub(crate) const fn index(self) -> ChunkIndexLayout {
+    pub(super) const fn index(self) -> ChunkIndexLayout {
         self.index
     }
 }
