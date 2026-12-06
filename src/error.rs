@@ -1,11 +1,5 @@
 //! Errors from HDF5 file operations and their format and filter dependencies.
 
-#[cfg(not(feature = "std"))]
-extern crate alloc;
-
-#[cfg(not(feature = "std"))]
-use alloc::string::String;
-
 #[cfg(feature = "std")]
 use std::string::String;
 
@@ -28,6 +22,7 @@ use crate::object_graph::TraversalError;
 
 pub use hdf5_pure_core::FormatError;
 pub use hdf5_pure_core::OBJECT_HEADER_MESSAGE_MAX;
+#[cfg(feature = "std")]
 pub(crate) use hdf5_pure_metadata::__private::group::v2::ResolveError;
 
 // ---------------------------------------------------------------------------
