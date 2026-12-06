@@ -26,8 +26,6 @@ use hdf5_pure_format::__private::write;
 use crate::DeflateLevel;
 #[cfg(any(test, doc))]
 use crate::FillTime;
-#[cfg(test)]
-use crate::FloatingPointType;
 #[cfg(feature = "zfp")]
 use crate::ZfpRate;
 use crate::address::StoredAddress;

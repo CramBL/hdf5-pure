@@ -1,19 +1,47 @@
 #![cfg(feature = "deflate")]
 
+use alloc::vec;
+use alloc::vec::Vec;
 #[cfg(feature = "std")]
 use std::path::Path;
 
 use hdf5_pure_format::__private::DecodeFrame;
+use hdf5_pure_format::__private::FilteredSingleChunk;
 use hdf5_pure_format::__private::SINGLE_INDEX_WITH_FILTER;
+use rstest::rstest;
 
-use super::*;
+use super::super::ChunkOptions;
+use super::super::ChunkedDataResult;
+use super::super::CompressedChunkSet;
+use super::super::FilterKind;
+use super::super::PartialEdgeFiltering;
+use super::super::StorageAllocation;
+use super::support;
 use crate::DatatypeByteOrder;
+use crate::DeflateLevel;
 #[cfg(feature = "std")]
 use crate::File;
 #[cfg(feature = "std")]
 use crate::FileBuilder;
+use crate::FillTime;
 use crate::FixedPointType;
-use crate::filters;
+use crate::address::StoredAddress;
+use crate::address::StoredAddressExt;
+use crate::chunk_cache::ChunkCache;
+use crate::chunked_read;
+use crate::chunked_write;
+use crate::convert::{self, Narrow};
+use crate::data_layout::ChunkIndexLayout;
+use crate::data_layout::ChunkedLayoutFlags;
+use crate::data_layout::DONT_FILTER_PARTIAL_BOUND_CHUNKS;
+use crate::data_layout::DataLayout;
+use crate::dataspace::Dataspace;
+use crate::dataspace::MaxExtent;
+use crate::datatype::Datatype;
+use crate::fill_value::FillPattern;
+use crate::filter_pipeline::FilterPipeline;
+use crate::filters::{self, ChunkContext};
+use crate::read_spec::RawReadSpec;
 #[cfg(feature = "std")]
 use crate::reader::Dataset;
 #[cfg(feature = "std")]
@@ -50,7 +78,7 @@ fn a_chunk_set_skipping_partial_edge_filtering_stores_only_its_partial_edge_chun
     let raw = i32_element_bytes(shape);
     let ctx = filters::basic_chunk_context(chunk_dims, 4);
 
-    let set = compress_chunks(
+    let set = chunked_write::compress_chunks(
         crate::file_writer::WIDTHS,
         &raw,
         shape,
@@ -67,7 +95,7 @@ fn a_chunk_set_skipping_partial_edge_filtering_stores_only_its_partial_edge_chun
         stored_chunks(&set),
         expected_chunks(&raw, shape, ctx, &options, fill, partial)
     );
-    let assembled = assemble_chunked_at(&set, StoredAddress::new(BASE)).unwrap();
+    let assembled = chunked_write::assemble_chunked_at(&set, StoredAddress::new(BASE)).unwrap();
     assert!(layout_flags(&assembled.layout_message).partial_edge_chunks_stored_unfiltered());
     assert_eq!(read_back(&assembled, shape, fill), raw);
 }
@@ -80,7 +108,7 @@ fn an_unfiltered_partial_edge_chunk_holds_a_whole_chunk_padded_with_the_fill_val
     #[case] edge: [i32; 4],
 ) {
     let fill_bytes = fill.map(i32::to_le_bytes);
-    let set = compress_chunks(
+    let set = chunked_write::compress_chunks(
         crate::file_writer::WIDTHS,
         &i32_element_bytes(&[6]),
         &[6],
@@ -103,7 +131,7 @@ fn the_default_policy_filters_every_chunk_and_stores_no_layout_flag() {
     let raw = i32_element_bytes(&[10]);
     let ctx = filters::basic_chunk_context(&[4], 4);
 
-    let set = compress_chunks(
+    let set = chunked_write::compress_chunks(
         crate::file_writer::WIDTHS,
         &raw,
         &[10],
@@ -127,7 +155,7 @@ fn the_default_policy_filters_every_chunk_and_stores_no_layout_flag() {
             &[false, false, false]
         )
     );
-    let assembled = assemble_chunked_at(&set, StoredAddress::new(BASE)).unwrap();
+    let assembled = chunked_write::assemble_chunked_at(&set, StoredAddress::new(BASE)).unwrap();
     assert_eq!(
         layout_flags(&assembled.layout_message),
         ChunkedLayoutFlags::NONE
@@ -154,7 +182,7 @@ fn the_sizing_and_assembly_passes_store_the_same_layout_flags(
 ) {
     let options = edge_filters.options(chunk_dims, policy);
     let ctx = filters::basic_chunk_context(chunk_dims, 4);
-    let set = compress_chunks(
+    let set = chunked_write::compress_chunks(
         crate::file_writer::WIDTHS,
         &i32_element_bytes(shape),
         shape,
@@ -166,7 +194,7 @@ fn the_sizing_and_assembly_passes_store_the_same_layout_flags(
         allocation,
     )
     .unwrap();
-    let header = measure_chunked_header(
+    let header = chunked_write::measure_chunked_header(
         crate::file_writer::WIDTHS,
         &options,
         shape,
@@ -177,8 +205,8 @@ fn the_sizing_and_assembly_passes_store_the_same_layout_flags(
     )
     .unwrap();
 
-    let measured = measure_chunked_at(&set, StoredAddress::new(BASE)).unwrap();
-    let assembled = assemble_chunked_at(&set, StoredAddress::new(BASE)).unwrap();
+    let measured = chunked_write::measure_chunked_at(&set, StoredAddress::new(BASE)).unwrap();
+    let assembled = chunked_write::assemble_chunked_at(&set, StoredAddress::new(BASE)).unwrap();
 
     assert_eq!(measured.layout.to_bytes(), assembled.layout_message);
     assert_eq!(header.layout.encoded_size(), assembled.layout_message.len());
@@ -192,7 +220,7 @@ fn the_sizing_and_assembly_passes_store_the_same_layout_flags(
 
 #[test]
 fn a_raw_single_chunk_stores_its_size_in_the_filtered_single_chunk_index() {
-    let set = compress_chunks(
+    let set = chunked_write::compress_chunks(
         crate::file_writer::WIDTHS,
         &i32_element_bytes(&[5]),
         &[5],
@@ -205,7 +233,7 @@ fn a_raw_single_chunk_stores_its_size_in_the_filtered_single_chunk_index() {
     )
     .unwrap();
 
-    let assembled = assemble_chunked_at(&set, StoredAddress::new(BASE)).unwrap();
+    let assembled = chunked_write::assemble_chunked_at(&set, StoredAddress::new(BASE)).unwrap();
 
     assert_eq!(
         DataLayout::decode_frame(&assembled.layout_message, crate::file_writer::WIDTHS)
@@ -446,7 +474,7 @@ impl EdgeFilters {
     fn options(self, chunk_dims: &[u64], policy: Option<PartialEdgeFiltering>) -> ChunkOptions {
         ChunkOptions {
             partial_edge_filtering: policy,
-            ..chunked(chunk_dims, self.kinds())
+            ..support::chunked(chunk_dims, self.kinds())
         }
     }
 
@@ -633,7 +661,7 @@ fn expected_chunks(
     partial: &[bool],
 ) -> Vec<(Vec<u8>, u32)> {
     let pipeline = options.build_pipeline(&ctx, fill).unwrap();
-    let logical = split_into_chunks(
+    let logical = chunked_write::split_into_chunks(
         raw,
         shape,
         ctx.chunk_dims,
