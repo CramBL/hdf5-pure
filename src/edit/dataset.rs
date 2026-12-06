@@ -63,7 +63,7 @@ use crate::file_writer;
 use crate::fill_value::FillPattern;
 use crate::fill_value::PaddingFill;
 use crate::filter_pipeline::FilterPipeline;
-use crate::filters::ChunkContext;
+use crate::filters;
 use crate::filters::FilterScratch;
 use crate::message_flags::MessageFlags;
 use crate::message_type::MessageType;
@@ -730,7 +730,7 @@ impl WriteEngine {
             });
         }
 
-        let ctx = ChunkContext::from_stored_datatype(
+        let ctx = filters::chunk_context_from_stored_datatype(
             spatial,
             disk_dt,
             decoded.element_size_at(widths.offsets)?,
@@ -1168,7 +1168,7 @@ impl WriteEngine {
     fn build_chunked_dataset(&mut self, fd: &mut FlatDataset) -> Result<Vec<u8>, Error> {
         let widths = self.context.widths();
         let chunk_dims = fd.chunk_options.resolve_chunk_dims(fd.ds.dimensions());
-        let ctx = ChunkContext::from_stored_datatype(
+        let ctx = filters::chunk_context_from_stored_datatype(
             &chunk_dims,
             &fd.dt,
             hdf5_pure_format::__private::stored_element_size(&fd.dt, widths.offsets)?,
@@ -2193,7 +2193,8 @@ pub(super) fn flatten_dataset(
             .refuse_unavailable_filters()
             .map_err(Error::EditUnsupported)?;
         let chunk_dims = chunk_options.resolve_chunk_dims(ds.dimensions());
-        let ctx = ChunkContext::from_stored_datatype(&chunk_dims, &dt, stored_element_size);
+        let ctx =
+            filters::chunk_context_from_stored_datatype(&chunk_dims, &dt, stored_element_size);
         chunked_read::bounded_chunk_len(&chunk_dims, elem_size)?;
         chunk_options.build_pipeline(
             &ctx,
@@ -2424,7 +2425,7 @@ impl ChunkedOverwrite {
         Ok(PreparedChunk::encode_dataset(
             &mut FilterScratch::new(),
             pipeline.as_ref(),
-            ChunkContext::from_stored_datatype(
+            filters::chunk_context_from_stored_datatype(
                 chunk_dims,
                 dt,
                 NonZeroU32::new(element_size.get().narrow::<u32>()?).ok_or_else(|| {

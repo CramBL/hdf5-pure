@@ -2029,7 +2029,7 @@ pub(crate) fn assemble_chunked_at(
 /// buffers their bytes together with the index.
 ///
 /// `ctx` carries chunk_dims, element_size, and (for type-aware filters like
-/// ZFP) the scalar element type. Build it via [`ChunkContext::from_datatype`]
+/// ZFP) the scalar element type. Build it via [`crate::filters::chunk_context_from_datatype`]
 /// when a `Datatype` is in scope.
 #[cfg(test)]
 pub fn build_chunked_data_at_ext(

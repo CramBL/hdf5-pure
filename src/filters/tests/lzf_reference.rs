@@ -98,7 +98,7 @@ fn writer_pipeline_matches_h5py() {
         options.set_filter(FilterKind::Lzf);
         let pipeline = options
             .build_pipeline(
-                &crate::filters::ChunkContext::basic(&fix.chunk_shape, fix.element_size()),
+                &crate::filters::basic_chunk_context(&fix.chunk_shape, fix.element_size()),
                 crate::fill_value::FillPattern::ZERO,
             )
             .unwrap_or_else(|e| panic!("{}: build_pipeline: {e:?}", fix.name))

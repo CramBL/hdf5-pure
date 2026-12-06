@@ -2163,7 +2163,7 @@ mod tests {
                 &mut FilterScratch::new(),
                 Cow::Borrowed(&stored),
                 pipeline.as_ref(),
-                ChunkContext::basic(&[2], 4),
+                filters::basic_chunk_context(&[2], 4),
                 filtering,
             )
             .unwrap_err(),
@@ -2184,7 +2184,7 @@ mod tests {
             &mut FilterScratch::new(),
             Cow::Borrowed(&stored),
             pipeline.as_ref(),
-            ChunkContext::basic(&[2], 4),
+            filters::basic_chunk_context(&[2], 4),
             ChunkFiltering::Unfiltered,
         )
         .unwrap();
@@ -2313,7 +2313,7 @@ mod tests {
                 filters::compress_chunk(
                     &bytes,
                     &shuffle_pipeline(),
-                    ChunkContext::basic(&[2, 3], 4),
+                    filters::basic_chunk_context(&[2, 3], 4),
                 )
                 .unwrap()
             } else {
@@ -2414,7 +2414,7 @@ mod tests {
                 filters::compress_chunk(
                     &bytes,
                     &shuffle_pipeline(),
-                    ChunkContext::basic(&[2, 3], 4),
+                    filters::basic_chunk_context(&[2, 3], 4),
                 )
                 .unwrap()
             } else {
@@ -4875,7 +4875,7 @@ mod tests {
         let built = crate::chunked_write::build_chunked_data_at_ext(
             &raw,
             &[elements],
-            ChunkContext::basic(&[1], 8),
+            filters::basic_chunk_context(&[1], 8),
             &options,
             data_address,
             maxshape.as_deref(),
@@ -5223,7 +5223,7 @@ mod tests {
                 chunk_bytes.extend_from_slice(&value.to_le_bytes());
             }
             let dims_u64 = [chunk_elems as u64];
-            let ctx = crate::filters::ChunkContext::basic(&dims_u64, elem_size as u32);
+            let ctx = filters::basic_chunk_context(&dims_u64, elem_size as u32);
             let compressed = filters::compress_chunk(&chunk_bytes, &pipeline, ctx).unwrap();
 
             file_data[data_offset..data_offset + compressed.len()].copy_from_slice(&compressed);
@@ -5314,9 +5314,12 @@ mod tests {
                         chunk.extend_from_slice(&value.to_le_bytes());
                     }
                 }
-                let compressed =
-                    filters::compress_chunk(&chunk, &pipeline, ChunkContext::basic(&chunk_dims, 8))
-                        .unwrap();
+                let compressed = filters::compress_chunk(
+                    &chunk,
+                    &pipeline,
+                    filters::basic_chunk_context(&chunk_dims, 8),
+                )
+                .unwrap();
                 file_data[data_address..data_address + compressed.len()]
                     .copy_from_slice(&compressed);
                 records.push(btree_v2_chunk_record(
@@ -5432,7 +5435,7 @@ mod tests {
         let written = chunked_write::build_chunked_data_at_ext(
             &raw,
             &shape,
-            ChunkContext::basic(&[chunk_elems], elem_size as u32),
+            filters::basic_chunk_context(&[chunk_elems], elem_size as u32),
             &options,
             data_address,
             None,
@@ -5583,7 +5586,7 @@ mod tests {
         )
         .unwrap();
         let stored: Vec<u8> = (0..32u8).collect();
-        let ctx = ChunkContext::basic(&[4], 8);
+        let ctx = filters::basic_chunk_context(&[4], 8);
         let mut scratch = FilterScratch::new();
 
         let decoded = decode_chunk(
@@ -7316,7 +7319,7 @@ mod tests {
                 filters::compress_chunk(
                     &raw,
                     &pipeline,
-                    ChunkContext::basic(&chunk_dims, elem_size as u32),
+                    filters::basic_chunk_context(&chunk_dims, elem_size as u32),
                 )
                 .unwrap()
             } else {

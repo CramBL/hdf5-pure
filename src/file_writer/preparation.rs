@@ -42,7 +42,7 @@ use crate::file_emission::EmissionError;
 use crate::file_emission::Reservation;
 use crate::fill_value::FillPattern;
 use crate::filter_pipeline::RetainedFilterPipeline;
-use crate::filters::ChunkContext;
+use crate::filters;
 use crate::libver::LibVer;
 use crate::object_path::LinkNameBuf;
 use crate::object_path::ObjectTarget;
@@ -283,8 +283,11 @@ impl PreparedDataset {
         let (data, messages) = if self.is_chunked() {
             if self.storage.reference_targets().is_some() {
                 let chunk_dims = self.chunk_options.resolve_chunk_dims(self.ds.dimensions());
-                let ctx =
-                    ChunkContext::from_stored_datatype(&chunk_dims, &self.dt, self.element_size);
+                let ctx = filters::chunk_context_from_stored_datatype(
+                    &chunk_dims,
+                    &self.dt,
+                    self.element_size,
+                );
                 let elem = ctx.element_size.narrow::<NonZeroUsize>()?;
                 let header = self.chunk_options.measure_header(
                     self.widths,
@@ -455,7 +458,8 @@ impl PreparedDataset {
     /// [`crate::filters::compress_chunk_with`] are propagated.
     pub(super) fn compress_chunks(&self) -> Result<CompressedChunkSet, FormatError> {
         let chunk_dims = self.chunk_options.resolve_chunk_dims(self.ds.dimensions());
-        let ctx = ChunkContext::from_stored_datatype(&chunk_dims, &self.dt, self.element_size);
+        let ctx =
+            filters::chunk_context_from_stored_datatype(&chunk_dims, &self.dt, self.element_size);
         let elem = ctx.element_size.narrow::<NonZeroUsize>()?;
         chunked_write::compress_chunks(
             self.widths,

@@ -9,7 +9,7 @@ use crate::dataset_request::PreparedFill;
 use crate::dataspace::MaxExtent;
 use crate::file_writer;
 use crate::fill_value::FillPattern;
-use crate::filters::ChunkContext;
+use crate::filters;
 use crate::object_path::LinkNameBuf;
 use crate::type_builders;
 use crate::type_builders::DatasetBuilder;
@@ -137,7 +137,7 @@ pub(super) fn prepared(creation: Creation, filtered: bool) -> CompressedChunkSet
     } = super::flatten_dataset(file_writer::WIDTHS, builder, LinkNameBuf::new("d").unwrap())
         .unwrap();
     let dimensions = chunk_options.resolve_chunk_dims(ds.dimensions());
-    let context = ChunkContext::from_datatype(&dimensions, &dt).unwrap();
+    let context = filters::chunk_context_from_datatype(&dimensions, &dt).unwrap();
     let element = NonZeroUsize::new(usize::try_from(context.element_size.get()).unwrap()).unwrap();
     chunked_write::compress_chunks(
         file_writer::WIDTHS,

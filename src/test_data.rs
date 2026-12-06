@@ -5,7 +5,7 @@
 
 use crate::filter_pipeline::FilterDescription;
 use crate::filter_pipeline::FilterPipeline;
-use crate::filters::ChunkContext;
+use crate::filters;
 
 /// Returns a version 2 filter pipeline of `filters`.
 pub fn filter_pipeline(filters: Vec<FilterDescription>) -> FilterPipeline {
@@ -27,7 +27,7 @@ pub fn encode_block(block: &[u8], pipeline: &FilterPipeline) -> Vec<u8> {
     crate::filters::compress_chunk(
         block,
         pipeline,
-        ChunkContext::basic(&[u64::try_from(block.len()).unwrap()], 1),
+        filters::basic_chunk_context(&[u64::try_from(block.len()).unwrap()], 1),
     )
     .unwrap()
 }
