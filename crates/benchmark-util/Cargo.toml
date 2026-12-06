@@ -1,0 +1,19 @@
+# Support for the benchmark targets: the allocator they run on, their entry point and the workload
+# axes their case names come from. Kept out of `test-util`, because the allocation tests install
+# their own global allocator.
+[package]
+name = "benchmark-util"
+version = "0.0.0"
+publish = false
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+
+[dependencies]
+criterion.workspace = true
+mimalloc.workspace = true
+test-util-hdf5.workspace = true
+
+[lints]
+workspace = true
