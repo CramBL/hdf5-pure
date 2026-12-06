@@ -423,6 +423,12 @@ name = "chunked_dataset"
 harness = false
 required-features = ["std", "deflate"]
 
+# Measure immediate and buffered appends, unfiltered and with shuffle and Deflate.
+[[bench]]
+name = "dataset_appends"
+harness = false
+required-features = ["std", "deflate"]
+
 # Style-preference clippy lints muted crate-wide. The remaining clippy
 # surface is still on (`-D warnings` in CI), so genuinely problematic
 # patterns continue to fail the build.
