@@ -1,6 +1,5 @@
 //! Checked free sections and reports of persisted manager contents or session reuse.
 
-use alloc::format;
 use alloc::vec::Vec;
 use core::fmt;
 use core::mem;
@@ -9,27 +8,25 @@ use core::num::NonZeroU64;
 use hdf5_pure_core::__private::Address;
 use hdf5_pure_core::__private::ByteLength;
 use hdf5_pure_core::__private::FileRange;
-use hdf5_pure_core::__private::FileRegion;
 use hdf5_pure_core::__private::NonEmptyRange;
 use hdf5_pure_core::__private::ReadAt;
 use hdf5_pure_core::AddressRange;
 use hdf5_pure_core::PhysicalAddress;
-use hdf5_pure_format::__private::{self as format, FreeSpaceManagerHeaderRef};
+use hdf5_pure_metadata::__private::free_sections as persisted_free_sections;
+pub(crate) use hdf5_pure_metadata::__private::free_sections::FreeSectionsError;
+#[cfg(any(feature = "std", test))]
+pub(crate) use hdf5_pure_metadata::__private::free_sections::ManagerLocation;
+use hdf5_pure_metadata::__private::free_sections::PersistedManagerRole;
+pub(crate) use hdf5_pure_metadata::__private::free_sections::PersistedManagerSource;
+use hdf5_pure_metadata::__private::free_sections::PersistedManagers;
 
-#[cfg(test)]
-use crate::address::AddressMap;
-#[cfg(test)]
-use crate::address::BaseAddress;
-use crate::address::DecodedStoredAddress;
 use crate::address::ImageFormat;
 use crate::address::StoredAddress;
-use crate::address::StoredAddressExt;
-use crate::convert::Narrow;
 use crate::error::FormatError;
-use crate::file_space_info::{FileSpaceInfo, FileSpaceStrategy};
+use crate::file_space_info::FileSpaceInfo;
+#[cfg(doc)]
+use crate::file_space_info::FileSpaceStrategy;
 use crate::source::PhysicalView;
-#[cfg(test)]
-use crate::width::FormatWidths;
 
 /// A snapshot of a writable session's logical size and reusable free bytes.
 ///
@@ -218,19 +215,16 @@ impl PersistedManagerSet {
             context,
             stored_eof,
             info,
-            FreeSection::from_range,
-            FreeSection::non_empty_range,
-        )?;
-        let managers = managers
-            .into_iter()
-            .map(|manager| FreeSpaceManagerSections {
+            |manager| FreeSpaceManagerSections {
                 slot: manager.slot,
                 address: manager.address,
                 role: manager.role.into(),
                 free_sections: FreeSections::from_checked(manager.sections, manager.free_bytes),
                 metadata_bytes: manager.metadata_bytes,
-            })
-            .collect();
+            },
+            FreeSection::from_range,
+            FreeSection::non_empty_range,
+        )?;
         Ok(Self {
             report: PersistedFreeSections {
                 managers,
@@ -257,374 +251,6 @@ impl PersistedManagerSet {
         } = self;
         drop(allocations);
         report
-    }
-}
-
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub(crate) enum PersistedManagerRole {
-    FsmAggr,
-    PageLargeGeneric,
-    PageSmallMetadata,
-    PageSmallRawData,
-    Unknown,
-}
-
-impl From<PersistedManagerRole> for FreeSpaceManagerRole {
-    fn from(role: PersistedManagerRole) -> Self {
-        match role {
-            PersistedManagerRole::FsmAggr => Self::FsmAggr,
-            PersistedManagerRole::PageLargeGeneric => Self::PageLargeGeneric,
-            PersistedManagerRole::PageSmallMetadata => Self::PageSmallMetadata,
-            PersistedManagerRole::PageSmallRawData => Self::PageSmallRawData,
-            PersistedManagerRole::Unknown => Self::Unknown,
-        }
-    }
-}
-
-#[derive(Clone, Debug, Eq, PartialEq)]
-pub(crate) struct PersistedManager<S> {
-    pub(crate) slot: usize,
-    pub(crate) address: StoredAddress,
-    pub(crate) role: PersistedManagerRole,
-    pub(crate) sections: Vec<S>,
-    pub(crate) free_bytes: u64,
-    pub(crate) metadata_bytes: u64,
-}
-
-#[derive(Debug)]
-pub(crate) struct PersistedManagers<S> {
-    pub(crate) managers: Vec<PersistedManager<S>>,
-    pub(crate) sections: Vec<S>,
-    pub(crate) free_bytes: u64,
-    pub(crate) manager_metadata_bytes: u64,
-    pub(crate) allocations: Vec<FileRange>,
-}
-
-impl<S> PersistedManagers<S> {
-    pub(crate) fn read_with<Src: PersistedManagerSource + ?Sized>(
-        source: &Src,
-        context: ImageFormat,
-        stored_eof: u64,
-        info: &FileSpaceInfo,
-        map_section: impl Fn(NonEmptyRange<StoredAddress>) -> S,
-        range_of: impl Fn(&S) -> NonEmptyRange<StoredAddress>,
-    ) -> Result<Self, Src::Error> {
-        let logical_eof = context.to_physical(StoredAddress::new(stored_eof))?;
-        let reader = PersistedManagerReader {
-            source,
-            context,
-            stored_eof,
-            logical_eof: logical_eof.get(),
-        };
-        let mut managers = Vec::new();
-        let mut manager_metadata_bytes = 0u64;
-        let mut allocations = Vec::new();
-        let mut tagged = Vec::new();
-        for (slot, &address) in info.manager_addrs.iter().enumerate() {
-            let DecodedStoredAddress::Defined(address) = address else {
-                continue;
-            };
-            let mut location = ManagerLocation {
-                slot,
-                header_address: address,
-                section_list_address: None,
-                section: None,
-            };
-            if let Some(previous) = info
-                .manager_addrs
-                .iter()
-                .take(slot)
-                .position(|&other| other == DecodedStoredAddress::Defined(address))
-            {
-                return Err(Src::contextual_error(
-                    location,
-                    FormatError::InvalidFreeSpaceManager(format!(
-                        "the free-space manager at stored address {} is recorded in slots {previous} and {slot}",
-                        address.get()
-                    ))
-                    .into(),
-                ));
-            }
-            let manager = reader
-                .read(
-                    &mut location,
-                    &mut allocations,
-                    &mut tagged,
-                    info,
-                    &map_section,
-                    &range_of,
-                )
-                .map_err(|error| Src::contextual_error(location, error))?;
-            manager_metadata_bytes = manager_metadata_bytes
-                .checked_add(manager.metadata_bytes)
-                .ok_or(FormatError::OffsetOverflow {
-                    offset: manager_metadata_bytes,
-                    length: manager.metadata_bytes,
-                })?;
-            managers.push(manager);
-        }
-        tagged.sort_unstable_by_key(|&(range, _)| range.start());
-        for pair in tagged.windows(2) {
-            let [(previous, _), (range, location)] = pair else {
-                continue;
-            };
-            if range.range().overlaps(previous.range()) {
-                return Err(Src::contextual_error(
-                    *location,
-                    FreeSectionsError::Overlap {
-                        address: range.start().get(),
-                        length: range.length().get(),
-                        previous_address: previous.start().get(),
-                        previous_length: previous.length().get(),
-                    }
-                    .into(),
-                ));
-            }
-        }
-        let free_bytes = tagged.iter().try_fold(0u64, |sum, (range, _)| {
-            sum.checked_add(range.length().get())
-                .ok_or(FormatError::OffsetOverflow {
-                    offset: sum,
-                    length: range.length().get(),
-                })
-        })?;
-        let sections = tagged
-            .into_iter()
-            .map(|(range, _)| map_section(range))
-            .collect();
-        Ok(Self {
-            managers,
-            sections,
-            free_bytes,
-            manager_metadata_bytes,
-            allocations,
-        })
-    }
-
-    fn admit_allocation(
-        range: FileRange,
-        logical_eof: u64,
-        allocations: &mut Vec<FileRange>,
-    ) -> Result<(), FormatError> {
-        let address = range.start().get();
-        let length = range.length();
-        if range.end().get() > logical_eof {
-            return Err(FormatError::InvalidFreeSpaceManager(format!(
-                "the manager allocation at {address}, {length} bytes long, exceeds the file allocation"
-            )));
-        }
-        if let Some(previous) = allocations
-            .iter()
-            .find(|previous| range.overlaps(**previous))
-        {
-            return Err(FormatError::InvalidFreeSpaceManager(format!(
-                "the manager allocation at {address}, {length} bytes long, overlaps the manager allocation at {}, {} bytes long",
-                previous.start().get(),
-                previous.length()
-            )));
-        }
-        allocations.push(range);
-        Ok(())
-    }
-}
-
-struct PersistedManagerReader<'a, S: ?Sized> {
-    source: &'a S,
-    context: ImageFormat,
-    stored_eof: u64,
-    logical_eof: u64,
-}
-
-impl<S: PersistedManagerSource + ?Sized> PersistedManagerReader<'_, S> {
-    fn read<T>(
-        &self,
-        context: &mut ManagerLocation,
-        allocations: &mut Vec<FileRange>,
-        tagged: &mut Vec<(NonEmptyRange<StoredAddress>, ManagerLocation)>,
-        info: &FileSpaceInfo,
-        map_section: &impl Fn(NonEmptyRange<StoredAddress>) -> T,
-        range_of: &impl Fn(&T) -> NonEmptyRange<StoredAddress>,
-    ) -> Result<PersistedManager<T>, S::Error> {
-        let Self {
-            source,
-            context: metadata,
-            stored_eof,
-            logical_eof,
-        } = *self;
-        let widths = metadata.widths();
-        let addresses = metadata.address_map();
-        let slot = context.slot;
-        let address = context.header_address;
-        let header_ref = FreeSpaceManagerHeaderRef::new(widths, addresses.to_physical(address)?)?;
-        PersistedManagers::<T>::admit_allocation(header_ref.range(), logical_eof, allocations)?;
-        let bytes = source.read(header_ref.parse_range())?;
-        let frame = header_ref.parse_checked(FileRegion::new(header_ref.parse_range(), &bytes)?)?;
-        context.section_list_address = match frame.section_list_addr() {
-            DecodedStoredAddress::Defined(address) => Some(address),
-            DecodedStoredAddress::Undefined => None,
-        };
-        let header = format::FreeSpaceManagerHeader::from_frame(&frame)?;
-        let mut metadata_bytes = header_ref.range().length();
-        let sections = if let Some(list_address) = context.section_list_address {
-            let list_ref = frame.section_list_ref(address, addresses.to_physical(list_address)?)?;
-            PersistedManagers::<T>::admit_allocation(list_ref.range(), logical_eof, allocations)?;
-            if list_ref.range().end().get() > source.len() {
-                return Err(FormatError::UnexpectedSourceEof {
-                    expected: list_ref.range().end().get(),
-                    available: source.len(),
-                }
-                .into());
-            }
-            let bytes = source.read(list_ref.parse_range())?;
-            list_ref.parse_checked(FileRegion::new(list_ref.parse_range(), &bytes)?)?;
-            metadata_bytes = metadata_bytes
-                .checked_add(list_ref.range().length())
-                .ok_or(FormatError::OffsetOverflow {
-                    offset: metadata_bytes,
-                    length: list_ref.range().length(),
-                })?;
-            format::parse_section_info(widths, &bytes, address, &header)?
-        } else {
-            Vec::new()
-        };
-        let mut sections = sections
-            .into_iter()
-            .map(|section| {
-                context.section = Some((section.addr, section.size));
-                let checked = check_free_section_range(section.addr, section.size)?;
-                if checked.end().get() > stored_eof {
-                    return Err(FormatError::InvalidFreeSpaceManager(format!(
-                        "the free section at {}, {} bytes long, exceeds the file allocation",
-                        checked.start().get(),
-                        checked.length()
-                    ))
-                    .into());
-                }
-                let end = addresses.to_physical(checked.end())?;
-                if end.get() > source.len() {
-                    return Err(FormatError::UnexpectedSourceEof {
-                        expected: end.get(),
-                        available: source.len(),
-                    }
-                    .into());
-                }
-                tagged.push((checked, *context));
-                Ok(map_section(checked))
-            })
-            .collect::<Result<Vec<_>, S::Error>>()?;
-        let free_bytes = sort_and_check_sections(&mut sections, range_of).map_err(|error| {
-            if let FreeSectionsError::Overlap {
-                address, length, ..
-            } = error
-            {
-                context.section = Some((StoredAddress::new(address), length));
-            }
-            error
-        })?;
-        context.section = None;
-        let role = match (info.strategy, slot) {
-            (FileSpaceStrategy::FsmAggr, slot) if slot < NONPAGED_MANAGER_SLOTS => {
-                PersistedManagerRole::FsmAggr
-            }
-            (FileSpaceStrategy::Page, PAGE_SMALL_METADATA_SLOT) => {
-                PersistedManagerRole::PageSmallMetadata
-            }
-            (FileSpaceStrategy::Page, PAGE_SMALL_RAW_DATA_SLOT) => {
-                PersistedManagerRole::PageSmallRawData
-            }
-            (FileSpaceStrategy::Page, PAGE_LARGE_GENERIC_SLOT) => {
-                PersistedManagerRole::PageLargeGeneric
-            }
-            _ => PersistedManagerRole::Unknown,
-        };
-        Ok(PersistedManager {
-            slot,
-            address,
-            role,
-            sections,
-            free_bytes,
-            metadata_bytes,
-        })
-    }
-}
-
-pub(crate) fn check_free_section_range<A: Address>(
-    address: A,
-    length: u64,
-) -> Result<NonEmptyRange<A>, FormatError> {
-    let length = NonZeroU64::new(length).ok_or_else(|| {
-        FormatError::InvalidFreeSpaceManager("a free section has zero length".into())
-    })?;
-    NonEmptyRange::new(address, length)
-}
-
-pub(crate) fn sort_and_check_sections<A: Address, S>(
-    sections: &mut [S],
-    range_of: impl Fn(&S) -> NonEmptyRange<A>,
-) -> Result<u64, FreeSectionsError> {
-    sections.sort_unstable_by_key(|section| range_of(section).start());
-    let free_bytes = sections.iter().try_fold(0u64, |sum, section| {
-        let length = range_of(section).length().get();
-        sum.checked_add(length).ok_or(FormatError::OffsetOverflow {
-            offset: sum,
-            length,
-        })
-    })?;
-    for pair in sections.windows(2) {
-        let [previous, section] = pair else { continue };
-        let previous = range_of(previous);
-        let section = range_of(section);
-        if section.range().overlaps(previous.range()) {
-            return Err(FreeSectionsError::Overlap {
-                address: section.start().get(),
-                length: section.length().get(),
-                previous_address: previous.start().get(),
-                previous_length: previous.length().get(),
-            });
-        }
-    }
-    Ok(free_bytes)
-}
-
-/// The decoded manager identity and section associated with a parsing failure.
-#[derive(Clone, Copy, Debug)]
-pub(crate) struct ManagerLocation {
-    pub(crate) slot: usize,
-    pub(crate) header_address: StoredAddress,
-    pub(crate) section_list_address: Option<StoredAddress>,
-    pub(crate) section: Option<(StoredAddress, u64)>,
-}
-
-/// A source of physical manager bytes with an error type chosen by the caller.
-///
-/// Implementations can retain read causes and attach decoded manager context.
-pub(crate) trait PersistedManagerSource {
-    type Error: From<FormatError> + From<FreeSectionsError>;
-
-    fn len(&self) -> u64;
-    /// Reads all bytes in `range`.
-    ///
-    /// # Errors
-    ///
-    /// Returns a read error if the range is unavailable or the source read fails.
-    fn read(&self, range: FileRange) -> Result<Vec<u8>, Self::Error>;
-    /// Attaches available manager context to the read or parsing failure.
-    fn contextual_error(context: ManagerLocation, error: Self::Error) -> Self::Error;
-}
-
-impl<A: ReadAt<PhysicalAddress> + ?Sized> PersistedManagerSource for A {
-    type Error = FreeSectionsError;
-
-    fn len(&self) -> u64 {
-        ReadAt::len(self)
-    }
-
-    fn read(&self, range: FileRange) -> Result<Vec<u8>, Self::Error> {
-        Ok(self.read_bytes(range.start(), range.length().to_usize()?)?)
-    }
-
-    fn contextual_error(_context: ManagerLocation, error: Self::Error) -> Self::Error {
-        error
     }
 }
 
@@ -708,6 +334,18 @@ pub enum FreeSpaceManagerRole {
     Unknown,
 }
 
+impl From<PersistedManagerRole> for FreeSpaceManagerRole {
+    fn from(role: PersistedManagerRole) -> Self {
+        match role {
+            PersistedManagerRole::FsmAggr => Self::FsmAggr,
+            PersistedManagerRole::PageLargeGeneric => Self::PageLargeGeneric,
+            PersistedManagerRole::PageSmallMetadata => Self::PageSmallMetadata,
+            PersistedManagerRole::PageSmallRawData => Self::PageSmallRawData,
+            PersistedManagerRole::Unknown => Self::Unknown,
+        }
+    }
+}
+
 /// Checked free sections in ascending address order, with their count and total length.
 ///
 /// [`File::reusable_free_sections`](crate::File::reusable_free_sections) returns sections with
@@ -733,7 +371,10 @@ impl<A> FreeSections<A> {
     where
         A: Address,
     {
-        let free_bytes = sort_and_check_sections(&mut sections, FreeSection::non_empty_range)?;
+        let free_bytes = persisted_free_sections::sort_and_check_sections(
+            &mut sections,
+            FreeSection::non_empty_range,
+        )?;
         Ok(Self {
             sections,
             free_bytes,
@@ -760,23 +401,6 @@ impl<A> FreeSections<A> {
     /// Returns the sum of all section lengths in bytes.
     pub const fn free_bytes(&self) -> u64 {
         self.free_bytes
-    }
-}
-
-#[derive(Debug, Eq, PartialEq)]
-pub(crate) enum FreeSectionsError {
-    Format(FormatError),
-    Overlap {
-        address: u64,
-        length: u64,
-        previous_address: u64,
-        previous_length: u64,
-    },
-}
-
-impl From<FormatError> for FreeSectionsError {
-    fn from(error: FormatError) -> Self {
-        Self::Format(error)
     }
 }
 
@@ -815,7 +439,9 @@ impl<A> FreeSection<A> {
     where
         A: Address,
     {
-        Ok(Self::from_range(check_free_section_range(address, length)?))
+        Ok(Self::from_range(
+            persisted_free_sections::check_free_section_range(address, length)?,
+        ))
     }
 
     const fn from_range(range: NonEmptyRange<A>) -> Self {
@@ -861,41 +487,6 @@ impl<A> FreeSection<A> {
     }
 }
 
-/// The number of manager slots used without paged aggregation.
-///
-/// Both message versions store these slots first, as defined in "The File Space Info Message"
-/// of the [format specification, version 4.0][spec].
-///
-/// [spec]: https://support.hdfgroup.org/documentation/hdf5/latest/_f_m_t4.html#subsubsec_fmt4_dataobject_hdr_msg_fsinfo
-const NONPAGED_MANAGER_SLOTS: usize = 6;
-
-/// The zero-based File Space Info slot for the small `H5FD_MEM_SUPER` manager, used for small
-/// metadata under [`FileSpaceStrategy::Page`].
-///
-/// Defined for version 1 in "The File Space Info Message" of the [format specification, version
-/// 4.0][spec].
-///
-/// [spec]: https://support.hdfgroup.org/documentation/hdf5/latest/_f_m_t4.html#subsubsec_fmt4_dataobject_hdr_msg_fsinfo
-const PAGE_SMALL_METADATA_SLOT: usize = 0;
-
-/// The zero-based File Space Info slot for the small `H5FD_MEM_DRAW` manager, used for small raw
-/// data under [`FileSpaceStrategy::Page`].
-///
-/// Defined for version 1 in "The File Space Info Message" of the [format specification, version
-/// 4.0][spec].
-///
-/// [spec]: https://support.hdfgroup.org/documentation/hdf5/latest/_f_m_t4.html#subsubsec_fmt4_dataobject_hdr_msg_fsinfo
-const PAGE_SMALL_RAW_DATA_SLOT: usize = 2;
-
-/// The zero-based File Space Info slot for the large `H5FD_MEM_SUPER` manager, used for large
-/// generic sections under [`FileSpaceStrategy::Page`].
-///
-/// Defined for version 1 in "The File Space Info Message" of the [format specification, version
-/// 4.0][spec].
-///
-/// [spec]: https://support.hdfgroup.org/documentation/hdf5/latest/_f_m_t4.html#subsubsec_fmt4_dataobject_hdr_msg_fsinfo
-const PAGE_LARGE_GENERIC_SLOT: usize = 6;
-
 const _: () = {
     assert!(mem::size_of::<FreeSection<StoredAddress>>() == 16);
     assert!(mem::size_of::<FreeSection<PhysicalAddress>>() == 16);
@@ -905,18 +496,36 @@ const _: () = {
 
 #[cfg(test)]
 mod tests {
+    use alloc::format;
     use alloc::vec;
     use core::fmt::Debug;
 
+    #[cfg(feature = "std")]
     use hdf5_pure_core::__private::FileSpaceInfoFields;
+    #[cfg(feature = "std")]
     use hdf5_pure_format::__private as format;
+    #[cfg(feature = "std")]
     use hdf5_pure_format::__private::FreeSection as StoredSection;
     use rstest::rstest;
 
     use super::*;
+    #[cfg(feature = "std")]
+    use crate::address::AddressMap;
+    #[cfg(feature = "std")]
+    use crate::address::BaseAddress;
+    #[cfg(feature = "std")]
     use crate::address::BaseAddressExt;
+    #[cfg(feature = "std")]
+    use crate::address::DecodedStoredAddress;
+    use crate::address::StoredAddressExt;
+    #[cfg(feature = "std")]
+    use crate::convert::Narrow;
+    #[cfg(feature = "std")]
     use crate::file_space_info::FileSpacePageSize;
+    #[cfg(feature = "std")]
     use crate::file_space_info::FileSpaceStrategy;
+    #[cfg(feature = "std")]
+    use crate::width::FormatWidths;
 
     #[rstest]
     #[case::empty(0, 0, "ReusableSpaceStats { logical_size: 0, reusable_free_bytes: 0 }")]
@@ -1047,558 +656,6 @@ mod tests {
         );
     }
 
-    #[rstest]
-    #[case::flat(FileSpaceStrategy::FsmAggr, 0, FreeSpaceManagerRole::FsmAggr)]
-    #[case::flat_other_slot(FileSpaceStrategy::FsmAggr, 5, FreeSpaceManagerRole::FsmAggr)]
-    #[case::unsupported_flat_slot(FileSpaceStrategy::FsmAggr, 6, FreeSpaceManagerRole::Unknown)]
-    #[case::small_metadata(FileSpaceStrategy::Page, 0, FreeSpaceManagerRole::PageSmallMetadata)]
-    #[case::small_raw(FileSpaceStrategy::Page, 2, FreeSpaceManagerRole::PageSmallRawData)]
-    #[case::large_mixed(FileSpaceStrategy::Page, 6, FreeSpaceManagerRole::PageLargeGeneric)]
-    #[case::unknown(FileSpaceStrategy::Page, 7, FreeSpaceManagerRole::Unknown)]
-    fn manager_attribution_preserves_the_recorded_slot(
-        #[case] strategy: FileSpaceStrategy,
-        #[case] slot: usize,
-        #[case] role: FreeSpaceManagerRole,
-        #[values(0, 512)] base: u64,
-        #[values(2, 4, 8)] offset_width: u8,
-        #[values(2, 4, 8)] length_width: u8,
-    ) {
-        let widths = FormatWidths::from_sizes(offset_width, length_width).unwrap();
-        let (bytes, mut info) = manager_file(widths, base, 256, 32);
-        info.strategy = strategy;
-        info.manager_addrs.swap(0, slot);
-        let report = PersistedFreeSections::read(
-            PhysicalView::with_format(
-                bytes.as_slice(),
-                ImageFormat::new(
-                    widths,
-                    AddressMap::from_effective_base(BaseAddress::new(base)),
-                ),
-            ),
-            1024,
-            &info,
-        )
-        .unwrap();
-        assert_eq!(report.managers().len(), 1);
-        let manager = &report.managers()[0];
-        assert_eq!(
-            (manager.slot(), manager.address().get(), manager.role()),
-            (slot, 64, role)
-        );
-        let header_bytes = 4
-            + 1
-            + 1
-            + 4 * u64::from(length_width)
-            + 4 * 2
-            + u64::from(length_width)
-            + u64::from(offset_width)
-            + 2 * u64::from(length_width)
-            + 4;
-        let list_bytes = 4
-            + 1
-            + u64::from(offset_width)
-            + 1
-            + u64::from(length_width)
-            + u64::from(offset_width)
-            + 1
-            + 4;
-        assert_eq!(manager.metadata_bytes(), header_bytes + list_bytes);
-        assert_eq!(report.manager_metadata_bytes(), header_bytes + list_bytes);
-        assert_eq!(manager.free_sections(), report.free_sections());
-        assert_eq!(report.free_sections().section_count(), 1);
-        assert_eq!(report.free_sections().free_bytes(), 32);
-        assert_eq!(
-            report.free_sections().sections(),
-            [FreeSection::new(StoredAddress::new(256), 32).unwrap()]
-        );
-    }
-
-    #[rstest]
-    #[case::past_allocation(1000, 32)]
-    #[case::overflow(u64::MAX - 15, 32)]
-    fn persisted_sections_reject_invalid_ends(#[case] address: u64, #[case] length: u64) {
-        let widths = FormatWidths::from_sizes(8, 8).unwrap();
-        let (bytes, info) = manager_file(widths, 0, address, length);
-        let error = PersistedFreeSections::read(
-            PhysicalView::with_format(
-                bytes.as_slice(),
-                ImageFormat::new(widths, AddressMap::from_effective_base(BaseAddress::ZERO)),
-            ),
-            1024,
-            &info,
-        )
-        .unwrap_err();
-        if address == 1000 {
-            let FreeSectionsError::Format(FormatError::InvalidFreeSpaceManager(reason)) = error
-            else {
-                panic!("{error:?}");
-            };
-            assert_eq!(
-                reason,
-                "the free section at 1000, 32 bytes long, exceeds the file allocation"
-            );
-        } else {
-            assert!(
-                matches!(error, FreeSectionsError::Format(FormatError::OffsetOverflow { offset, length: 32 }) if offset == u64::MAX - 15),
-                "{error:?}"
-            );
-        }
-    }
-
-    #[rstest]
-    #[case::header(70)]
-    #[case::section_allocation(160)]
-    fn truncated_manager_structures_return_errors(#[case] length: usize) {
-        let widths = FormatWidths::from_sizes(8, 8).unwrap();
-        let (mut bytes, info) = manager_file(widths, 0, 256, 32);
-        bytes.truncate(length);
-        let error = PersistedFreeSections::read(
-            PhysicalView::with_format(
-                bytes.as_slice(),
-                ImageFormat::new(widths, AddressMap::from_effective_base(BaseAddress::ZERO)),
-            ),
-            1024,
-            &info,
-        )
-        .unwrap_err();
-        if length == 70 {
-            assert!(
-                matches!(
-                    error,
-                    FreeSectionsError::Format(FormatError::UnexpectedSourceEof {
-                        expected: 146,
-                        available: 70
-                    })
-                ),
-                "{error:?}"
-            );
-        } else {
-            assert_eq!(
-                error,
-                FreeSectionsError::Format(FormatError::UnexpectedSourceEof {
-                    expected: 181,
-                    available: 160
-                })
-            );
-        }
-    }
-
-    #[rstest]
-    #[case::used_length(false)]
-    #[case::list_address(true)]
-    fn malformed_manager_fields_return_the_decode_error(#[case] address: bool) {
-        let widths = FormatWidths::from_sizes(8, 8).unwrap();
-        let (mut bytes, info) = manager_file(widths, 0, 256, 32);
-        let header_length = usize::try_from(format::free_space_manager_header_len(widths)).unwrap();
-        let header_end = 64 + header_length;
-        let length_bytes = usize::from(widths.lengths.get());
-        let used_at = header_end - size_of::<u32>() - 2 * length_bytes;
-        let used = u64::from_le_bytes(bytes[used_at..used_at + length_bytes].try_into().unwrap());
-        let expected = if address {
-            let offset_at = used_at - usize::from(widths.offsets.get());
-            bytes[offset_at..offset_at + usize::from(widths.offsets.get())]
-                .copy_from_slice(&(u64::MAX - 1).to_le_bytes());
-            FormatError::OffsetOverflow {
-                offset: u64::MAX - 1,
-                length: used,
-            }
-        } else {
-            bytes[used_at..used_at + length_bytes].copy_from_slice(&(used + 1).to_le_bytes());
-            FormatError::InvalidFreeSpaceManager(format!(
-                "the section list uses {} bytes, more than the {used} bytes allocated to it",
-                used + 1
-            ))
-        };
-        crate::checksum::stamp_trailing(&mut bytes, 64, header_length);
-        assert_eq!(
-            PersistedFreeSections::read(
-                PhysicalView::with_format(
-                    bytes.as_slice(),
-                    ImageFormat::new(widths, AddressMap::from_effective_base(BaseAddress::ZERO))
-                ),
-                1024,
-                &info,
-            )
-            .unwrap_err(),
-            FreeSectionsError::Format(expected)
-        );
-    }
-
-    #[rstest]
-    fn an_empty_manager_remains_present_in_the_breakdown(
-        #[values(FileSpaceStrategy::FsmAggr, FileSpaceStrategy::Page)] strategy: FileSpaceStrategy,
-    ) {
-        let widths = FormatWidths::from_sizes(8, 8).unwrap();
-        let (mut bytes, mut info) = manager_file(widths, 0, 256, 32);
-        info.strategy = strategy;
-        let header_address = StoredAddress::new(64);
-        let list_address = StoredAddress::new(64 + format::free_space_manager_header_len(widths));
-        let (header, list) = format::serialize_free_space_manager(
-            widths,
-            &[],
-            header_address,
-            list_address,
-            format::SECTION_CLASS_SIMPLE,
-        )
-        .unwrap();
-        bytes[64..64 + header.len()].copy_from_slice(&header);
-        bytes[64 + header.len()..64 + header.len() + list.len()].copy_from_slice(&list);
-        let report = PersistedFreeSections::read(
-            PhysicalView::with_format(
-                bytes.as_slice(),
-                ImageFormat::new(widths, AddressMap::from_effective_base(BaseAddress::ZERO)),
-            ),
-            1024,
-            &info,
-        )
-        .unwrap();
-        assert_eq!(report.managers().len(), 1);
-        assert_eq!(report.managers()[0].slot(), 0);
-        assert_eq!(report.managers()[0].free_sections().section_count(), 0);
-        assert_eq!(report.managers()[0].free_sections().free_bytes(), 0);
-        assert_eq!(report.managers()[0].free_sections(), report.free_sections());
-        assert_eq!(report.managers()[0].metadata_bytes(), 82 + 17);
-        assert_eq!(report.manager_metadata_bytes(), 82 + 17);
-    }
-
-    #[rstest]
-    fn a_header_without_a_section_list_counts_its_allocation(
-        #[values(2, 4, 8)] offset_width: u8,
-        #[values(2, 4, 8)] length_width: u8,
-    ) {
-        let widths = FormatWidths::from_sizes(offset_width, length_width).unwrap();
-        let (mut header, _) = format::serialize_free_space_manager(
-            widths,
-            &[],
-            StoredAddress::new(64),
-            StoredAddress::undefined(widths.offsets),
-            format::SECTION_CLASS_SIMPLE,
-        )
-        .unwrap();
-        let length_bytes = usize::from(length_width);
-        let used_at = header.len() - 4 - 2 * length_bytes;
-        header[used_at..used_at + 2 * length_bytes].fill(0);
-        let header_len = header.len();
-        crate::checksum::stamp_trailing(&mut header, 0, header_len);
-        let (mut bytes, info) = manager_file(widths, 0, 256, 32);
-        bytes[64..64 + header_len].copy_from_slice(&header);
-        let report = PersistedFreeSections::read(
-            PhysicalView::with_format(
-                bytes.as_slice(),
-                ImageFormat::new(widths, AddressMap::from_effective_base(BaseAddress::ZERO)),
-            ),
-            1024,
-            &info,
-        )
-        .unwrap();
-        let expected = 18 + u64::from(offset_width) + 7 * u64::from(length_width);
-        assert_eq!(report.managers()[0].metadata_bytes(), expected);
-        assert_eq!(report.manager_metadata_bytes(), expected);
-        assert_eq!(report.free_sections().free_bytes(), 0);
-    }
-
-    #[rstest]
-    fn section_list_capacity_counts_beyond_the_used_bytes(
-        #[values(2, 4, 8)] offset_width: u8,
-        #[values(2, 4, 8)] length_width: u8,
-    ) {
-        let widths = FormatWidths::from_sizes(offset_width, length_width).unwrap();
-        let (mut bytes, info) = manager_file(widths, 0, 256, 32);
-        let header_len = usize::try_from(format::free_space_manager_header_len(widths)).unwrap();
-        let length_bytes = usize::from(length_width);
-        let allocated_at = 64 + header_len - 4 - length_bytes;
-        let mut encoded = [0u8; 8];
-        encoded[..length_bytes].copy_from_slice(&bytes[allocated_at..allocated_at + length_bytes]);
-        let used = u64::from_le_bytes(encoded);
-        let allocated = used + 47;
-        bytes[allocated_at..allocated_at + length_bytes]
-            .copy_from_slice(&allocated.to_le_bytes()[..length_bytes]);
-        crate::checksum::stamp_trailing(&mut bytes, 64, header_len);
-        let report = PersistedFreeSections::read(
-            PhysicalView::with_format(
-                bytes.as_slice(),
-                ImageFormat::new(widths, AddressMap::from_effective_base(BaseAddress::ZERO)),
-            ),
-            1024,
-            &info,
-        )
-        .unwrap();
-        assert_eq!(
-            report.managers()[0].metadata_bytes(),
-            u64::try_from(header_len).unwrap() + allocated
-        );
-        assert_eq!(
-            report.manager_metadata_bytes(),
-            u64::try_from(header_len).unwrap() + allocated
-        );
-        assert_eq!(report.free_sections().free_bytes(), 32);
-    }
-
-    #[rstest]
-    #[case::overlaps_header(
-        400,
-        Some(
-            "the manager allocation at 512, 82 bytes long, overlaps the manager allocation at 146, 400 bytes long"
-        )
-    )]
-    #[case::overlaps_section_list(
-        548,
-        Some(
-            "the manager allocation at 0, 548 bytes long, overlaps the manager allocation at 64, 82 bytes long"
-        )
-    )]
-    #[case::adjacent(366, None)]
-    fn manager_allocations_reject_overlaps(#[case] capacity: u64, #[case] reason: Option<&str>) {
-        let widths = FormatWidths::from_sizes(8, 8).unwrap();
-        let (mut bytes, mut info) = manager_file(widths, 0, 256, 32);
-        let (header, list) = format::serialize_free_space_manager(
-            widths,
-            &[StoredSection {
-                addr: StoredAddress::new(320),
-                size: 16,
-            }],
-            StoredAddress::new(512),
-            StoredAddress::new(594),
-            format::SECTION_CLASS_SIMPLE,
-        )
-        .unwrap();
-        bytes[512..594].copy_from_slice(&header);
-        bytes[594..594 + list.len()].copy_from_slice(&list);
-        info.manager_addrs[1] = DecodedStoredAddress::Defined(StoredAddress::new(512));
-        if capacity == 548 {
-            bytes.copy_within(146..181, 0);
-            bytes[118..126].copy_from_slice(&0u64.to_le_bytes());
-        }
-        bytes[134..142].copy_from_slice(&capacity.to_le_bytes());
-        crate::checksum::stamp_trailing(&mut bytes, 64, 82);
-        let result = PersistedFreeSections::read(
-            PhysicalView::with_format(
-                bytes.as_slice(),
-                ImageFormat::new(widths, AddressMap::from_effective_base(BaseAddress::ZERO)),
-            ),
-            1024,
-            &info,
-        );
-        if let Some(reason) = reason {
-            assert_eq!(
-                result.unwrap_err(),
-                FreeSectionsError::Format(FormatError::InvalidFreeSpaceManager(reason.into()))
-            );
-        } else {
-            let report = result.unwrap();
-            assert_eq!(report.manager_metadata_bytes(), 82 + capacity + 82 + 35);
-        }
-    }
-
-    #[test]
-    fn manager_allocations_cannot_extend_into_trailing_source_bytes() {
-        let widths = FormatWidths::from_sizes(8, 8).unwrap();
-        let (bytes, info) = manager_file(widths, 0, 0, 1);
-        let error = PersistedFreeSections::read(
-            PhysicalView::with_format(
-                bytes.as_slice(),
-                ImageFormat::new(widths, AddressMap::from_effective_base(BaseAddress::ZERO)),
-            ),
-            100,
-            &info,
-        )
-        .unwrap_err();
-        let FreeSectionsError::Format(FormatError::InvalidFreeSpaceManager(reason)) = error else {
-            panic!("{error:?}");
-        };
-        assert_eq!(
-            reason,
-            "the manager allocation at 64, 82 bytes long, exceeds the file allocation"
-        );
-    }
-
-    #[rstest]
-    #[case::known_slot(
-        1,
-        "the free-space manager at stored address 64 is recorded in slots 0 and 1"
-    )]
-    #[case::unknown_slot(
-        7,
-        "the free-space manager at stored address 64 is recorded in slots 0 and 7"
-    )]
-    fn repeated_manager_addresses_are_rejected(#[case] slot: usize, #[case] reason: &str) {
-        let widths = FormatWidths::from_sizes(8, 8).unwrap();
-        let (bytes, mut info) = manager_file(widths, 0, 256, 32);
-        info.manager_addrs[slot] = info.manager_addrs[0];
-        assert_eq!(
-            PersistedFreeSections::read(
-                PhysicalView::with_format(
-                    bytes.as_slice(),
-                    ImageFormat::new(widths, AddressMap::from_effective_base(BaseAddress::ZERO))
-                ),
-                1_024,
-                &info,
-            )
-            .unwrap_err(),
-            FreeSectionsError::Format(FormatError::InvalidFreeSpaceManager(reason.into())),
-        );
-    }
-
-    #[rstest]
-    #[case::flat(FileSpaceStrategy::FsmAggr, 1, FreeSpaceManagerRole::FsmAggr)]
-    #[case::page_raw(FileSpaceStrategy::Page, 2, FreeSpaceManagerRole::PageSmallRawData)]
-    #[case::page_large(FileSpaceStrategy::Page, 6, FreeSpaceManagerRole::PageLargeGeneric)]
-    #[case::unknown(FileSpaceStrategy::Page, 7, FreeSpaceManagerRole::Unknown)]
-    fn distinct_managers_combine_their_sections(
-        #[case] strategy: FileSpaceStrategy,
-        #[case] slot: usize,
-        #[case] role: FreeSpaceManagerRole,
-    ) {
-        let widths = FormatWidths::from_sizes(8, 8).unwrap();
-        let (mut bytes, mut info) = manager_file(widths, 0, 256, 32);
-        let header_address = StoredAddress::new(512);
-        let (header, list) = format::serialize_free_space_manager(
-            widths,
-            &[StoredSection {
-                addr: StoredAddress::new(320),
-                size: 16,
-            }],
-            header_address,
-            StoredAddress::new(512 + format::free_space_manager_header_len(widths)),
-            format::SECTION_CLASS_SIMPLE,
-        )
-        .unwrap();
-        bytes[512..512 + header.len()].copy_from_slice(&header);
-        bytes[512 + header.len()..512 + header.len() + list.len()].copy_from_slice(&list);
-        info.strategy = strategy;
-        info.manager_addrs[slot] = DecodedStoredAddress::Defined(header_address);
-        let report = PersistedFreeSections::read(
-            PhysicalView::with_format(
-                bytes.as_slice(),
-                ImageFormat::new(widths, AddressMap::from_effective_base(BaseAddress::ZERO)),
-            ),
-            1_024,
-            &info,
-        )
-        .unwrap();
-        let first = FreeSection::new(StoredAddress::new(256), 32).unwrap();
-        let second = FreeSection::new(StoredAddress::new(320), 16).unwrap();
-        assert_eq!(report.free_sections().sections(), [first, second]);
-        assert_eq!(report.free_sections().section_count(), 2);
-        assert_eq!(report.free_sections().free_bytes(), 48);
-        assert_eq!(report.managers().len(), 2);
-        assert_eq!(report.managers()[0].metadata_bytes(), 117);
-        assert_eq!(report.managers()[1].metadata_bytes(), 117);
-        assert_eq!(report.manager_metadata_bytes(), 234);
-        assert_eq!(report.managers()[1].role(), role);
-        assert_eq!(report.managers()[0].free_sections().sections(), [first]);
-        assert_eq!(report.managers()[1].free_sections().sections(), [second]);
-        assert_eq!(
-            (
-                report.managers()[0].slot(),
-                report.managers()[0].address().get()
-            ),
-            (0, 64)
-        );
-        assert_eq!(
-            (
-                report.managers()[1].slot(),
-                report.managers()[1].address().get()
-            ),
-            (slot, 512)
-        );
-    }
-
-    #[rstest]
-    #[case::header(64)]
-    #[case::section_list(146)]
-    fn checked_manager_parsing_requires_checksums(#[case] address: usize) {
-        let widths = FormatWidths::from_sizes(8, 8).unwrap();
-        let (mut bytes, info) = manager_file(widths, 0, 256, 32);
-        let checksum_at = if address == 64 { 142 } else { 177 };
-        bytes[checksum_at] ^= 1;
-        let error = PersistedFreeSections::read(
-            PhysicalView::with_format(
-                bytes.as_slice(),
-                ImageFormat::new(widths, AddressMap::from_effective_base(BaseAddress::ZERO)),
-            ),
-            1024,
-            &info,
-        )
-        .unwrap_err();
-        let FreeSectionsError::Format(FormatError::ChecksumMismatch { expected, computed }) = error
-        else {
-            panic!("{error:?}");
-        };
-        assert_eq!(expected ^ computed, 1);
-    }
-
-    #[rstest]
-    #[case::overlap(272, false)]
-    #[case::duplicate(256, false)]
-    #[case::adjacent(288, true)]
-    fn free_sections_reject_overlaps_within_and_across_managers(
-        #[case] address: u64,
-        #[case] valid: bool,
-        #[values(false, true)] separate: bool,
-    ) {
-        let widths = FormatWidths::from_sizes(8, 8).unwrap();
-        let (mut bytes, mut info) = manager_file(widths, 0, 256, 32);
-        let sections = if separate {
-            vec![StoredSection {
-                addr: StoredAddress::new(address),
-                size: 32,
-            }]
-        } else {
-            vec![
-                StoredSection {
-                    addr: StoredAddress::new(256),
-                    size: 32,
-                },
-                StoredSection {
-                    addr: StoredAddress::new(address),
-                    size: 32,
-                },
-            ]
-        };
-        let header_address = if separate { 512 } else { 64 };
-        let list_address = header_address + format::free_space_manager_header_len(widths);
-        let (header, list) = format::serialize_free_space_manager(
-            widths,
-            &sections,
-            StoredAddress::new(header_address),
-            StoredAddress::new(list_address),
-            format::SECTION_CLASS_SIMPLE,
-        )
-        .unwrap();
-        let at = usize::try_from(header_address).unwrap();
-        let list_at = usize::try_from(list_address).unwrap();
-        bytes[at..at + header.len()].copy_from_slice(&header);
-        bytes[list_at..list_at + list.len()].copy_from_slice(&list);
-        if separate {
-            info.manager_addrs[7] =
-                DecodedStoredAddress::Defined(StoredAddress::new(header_address));
-        }
-        let result = PersistedFreeSections::read(
-            PhysicalView::with_format(
-                bytes.as_slice(),
-                ImageFormat::new(widths, AddressMap::from_effective_base(BaseAddress::ZERO)),
-            ),
-            1024,
-            &info,
-        );
-        if valid {
-            let report = result.unwrap();
-            assert_eq!(report.free_sections().free_bytes(), 64);
-            assert_eq!(report.free_sections().section_count(), 2);
-        } else {
-            assert_eq!(
-                result.unwrap_err(),
-                FreeSectionsError::Overlap {
-                    address,
-                    length: 32,
-                    previous_address: 256,
-                    previous_length: 32,
-                }
-            );
-        }
-    }
-
     #[cfg(feature = "std")]
     #[rstest]
     #[case::header(AcquisitionFailure::Header)]
@@ -1674,6 +731,7 @@ mod tests {
         bytes: Vec<u8>,
         fail_at: Option<u64>,
     }
+
     #[cfg(feature = "std")]
     impl PersistedManagerSource for Acquisition {
         type Error = crate::error::Error;
@@ -1702,40 +760,6 @@ mod tests {
                 source: Box::new(error),
             }
         }
-    }
-
-    #[rstest]
-    #[case::zero_size(
-        160,
-        0,
-        FormatError::InvalidFreeSpaceSectionGroupSize { offset: 13 }
-    )]
-    #[case::invalid_class(
-        176,
-        3,
-        FormatError::InvalidFreeSpaceSectionClass { offset: 22, class_id: 3 }
-    )]
-    fn framed_lists_require_file_client_records(
-        #[case] at: usize,
-        #[case] value: u8,
-        #[case] error: FormatError,
-    ) {
-        let widths = FormatWidths::from_sizes(8, 8).unwrap();
-        let (mut bytes, info) = manager_file(widths, 0, 256, 32);
-        bytes[at] = value;
-        crate::checksum::stamp_trailing(&mut bytes, 146, 35);
-        assert_eq!(
-            PersistedFreeSections::read(
-                PhysicalView::with_format(
-                    bytes.as_slice(),
-                    ImageFormat::new(widths, AddressMap::from_effective_base(BaseAddress::ZERO))
-                ),
-                1024,
-                &info,
-            )
-            .unwrap_err(),
-            FreeSectionsError::Format(error)
-        );
     }
 
     #[cfg(feature = "std")]
@@ -1801,6 +825,7 @@ mod tests {
         );
     }
 
+    #[cfg(feature = "std")]
     fn manager_file(
         widths: FormatWidths,
         base: u64,
