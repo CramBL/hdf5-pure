@@ -1,9 +1,10 @@
 #[cfg(not(feature = "std"))]
 use alloc::vec::Vec;
 
+use hdf5_pure_data::__private::PrimitiveBytes;
+
 use crate::FormatError;
 use crate::datatype::byte_order::FixedWidthByteOrder;
-use crate::primitive_bytes::PrimitiveBytes;
 
 /// Appends standard fixed-width numeric values after conversion.
 ///
@@ -477,12 +478,12 @@ mod tests {
     use alloc::vec::Vec;
     use core::mem;
 
+    use hdf5_pure_data::__private::PrimitiveBytes;
     use rstest::rstest;
 
     use super::{ConversionKind, FromEndianBytes, H5Conversion, NoOpConversion};
     use crate::FormatError;
     use crate::datatype::byte_order::FixedWidthByteOrder;
-    use crate::primitive_bytes::PrimitiveBytes;
 
     macro_rules! exact_decode_test {
         ($name:ident, $ty:ty, $samples:expr) => {

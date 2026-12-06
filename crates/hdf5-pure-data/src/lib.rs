@@ -54,6 +54,7 @@
 extern crate alloc;
 
 mod numeric;
+mod primitive_bytes;
 
 #[doc(hidden)]
 pub mod __private;

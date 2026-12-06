@@ -213,9 +213,9 @@ CI exercises selected boundaries under Miri with `-Zmiri-strict-provenance`.
 | `nosync` | Single-threaded cache guards and successive borrows |
 | `read_execution::tests::dense_assembly` | Complete initialization, clipped chunks, and failed assembly |
 | `data_read::primitive::tests` | Native byte copies and converted primitive reads |
-| `primitive_bytes::tests` | Primitive-byte encoding through dataset, attribute, and append callers |
+| `primitive_bytes::tests` (`hdf5-pure-data`) | Little-endian and native-endian primitive byte copies |
 
-`just soundness::miri` runs two library-test batches with artifacts isolated by
+`just soundness::miri` runs three library-test batches with artifacts isolated by
 the pinned nightly. `just soundness::miri-selection` executes each family
 separately with native nextest and fails on an empty selection. The native
 checks establish discovery with the same feature profiles and families as

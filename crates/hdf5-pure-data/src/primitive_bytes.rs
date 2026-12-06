@@ -5,13 +5,13 @@ use alloc::vec::Vec;
 use core::slice;
 use core::{mem, ptr};
 
-use crate::FormatError;
+use hdf5_pure_core::FormatError;
 
 /// A fixed-width numeric primitive with a padding-free representation.
 ///
 /// This trait is sealed to [`i8`], [`i16`], [`i32`], [`i64`], [`u8`], [`u16`], [`u32`], [`u64`],
 /// [`f32`], and [`f64`]. Every bit pattern is valid for each of these types.
-pub(crate) trait PrimitiveBytes: Copy + sealed::Sealed {
+pub trait PrimitiveBytes: Copy + sealed::Sealed {
     /// Appends the little-endian bytes of `src`, preserving the existing bytes in `dst`.
     ///
     /// Copies the native representation on little-endian targets and encodes each element on
@@ -97,6 +97,10 @@ macro_rules! impl_primitive_bytes {
 impl_primitive_bytes!(i8, i16, i32, i64, u8, u16, u32, u64, f32, f64);
 
 mod sealed {
+    #[expect(
+        unnameable_types,
+        reason = "the private supertrait prevents implementations outside the supported numeric primitives"
+    )]
     pub trait Sealed {}
 }
 
@@ -106,9 +110,9 @@ mod tests {
     use alloc::vec::Vec;
     use core::mem;
 
+    use hdf5_pure_core::FormatError;
     use rstest::rstest;
 
-    use crate::FormatError;
     use crate::primitive_bytes::PrimitiveBytes;
 
     macro_rules! primitive_bytes_test {

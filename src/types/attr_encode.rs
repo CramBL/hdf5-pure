@@ -4,11 +4,12 @@ use alloc::string::String;
 use alloc::vec::Vec;
 use core::num::NonZeroU32;
 
+use hdf5_pure_data::__private::PrimitiveBytes;
+
 use crate::VariableLengthType;
 use crate::dataspace::Dataspace;
 use crate::datatype::{CharacterSet, Datatype, StringPadding};
 use crate::error::FormatError;
-use crate::primitive_bytes::PrimitiveBytes;
 use crate::type_builders::{self, AttrValue};
 
 /// An encoded attribute payload together with its datatype and dataspace.
