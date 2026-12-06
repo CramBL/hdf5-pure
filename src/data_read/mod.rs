@@ -6,8 +6,10 @@ mod raw;
 #[cfg(test)]
 mod tests;
 
+pub(crate) use hdf5_pure_data::__private::effective_numeric;
+
 pub(crate) use self::decode::{
-    NumericDecoder, effective_numeric, read_as_f64, read_as_i64, read_as_strings, read_as_u64,
+    NumericDecoder, read_as_f64, read_as_i64, read_as_strings, read_as_u64,
 };
 #[cfg(any(feature = "std", test))]
 pub(crate) use self::decode::{

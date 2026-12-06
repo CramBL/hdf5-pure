@@ -53,5 +53,7 @@
 
 extern crate alloc;
 
+mod numeric;
+
 #[doc(hidden)]
 pub mod __private;
