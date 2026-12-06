@@ -169,6 +169,17 @@ impl ParsedChunkIndex {
         &self.chunks
     }
 
+    /// Borrows the descriptor at `position` in ascending address order.
+    ///
+    /// Returns `None` if `position` is past the descriptors.
+    pub(crate) fn chunk(&self, position: usize) -> Option<IndexedChunk<'_>> {
+        let info = self.chunks.get(position)?;
+        Some(IndexedChunk {
+            info,
+            coord: &info.offsets[..self.ds_dims.len()],
+        })
+    }
+
     /// Returns an iterator over the chunks in ascending order of address, each with its
     /// coordinate.
     pub(crate) fn chunks(&self) -> impl ExactSizeIterator<Item = IndexedChunk<'_>> {
