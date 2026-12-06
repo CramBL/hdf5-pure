@@ -26,7 +26,7 @@ use libhdf5::dataset::ChunkOpts;
 
 mod append;
 
-pub use append::{AppendFilters, AppendMode};
+pub use append::AppendMode;
 
 /// Writes dataset `d` with value 0, chunk length 4, and finite maximum 4.
 ///
@@ -140,6 +140,28 @@ pub enum Filter {
 
 /// Shuffle followed by deflate at level 6, the common append interoperability pipeline.
 pub const SHUFFLE_DEFLATE_6: &[Filter] = &[Filter::Shuffle, Filter::Deflate(DeflateLevel::Six)];
+
+/// A filter pipeline shared by tests and benchmarks.
+#[derive(Clone, Copy, Debug)]
+pub enum Pipeline {
+    /// Storage without filters.
+    Unfiltered,
+    /// Shuffle followed by deflate at level 6.
+    ShuffleDeflate,
+}
+
+impl Pipeline {
+    /// Every pipeline, in declaration order.
+    pub const ALL: [Self; 2] = [Self::Unfiltered, Self::ShuffleDeflate];
+
+    /// Returns the ordered filters used to create the dataset.
+    pub fn filters(self) -> &'static [Filter] {
+        match self {
+            Self::Unfiltered => &[],
+            Self::ShuffleDeflate => SHUFFLE_DEFLATE_6,
+        }
+    }
+}
 
 /// Applies `filters` to a dataset builder in the order they are listed.
 pub fn apply_filters(builder: &mut DatasetBuilder, filters: &[Filter]) {

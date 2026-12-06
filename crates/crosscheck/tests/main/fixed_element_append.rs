@@ -7,7 +7,7 @@ use libhdf5::H5Type;
 use libhdf5::types::FixedAscii as NativeAscii;
 use rstest::rstest;
 
-use test_util_hdf5::dataset::{AppendFilters, AppendMode, Unlimited};
+use test_util_hdf5::dataset::{AppendMode, Pipeline, Unlimited};
 
 #[rstest]
 #[case::bytes_one(vec![[0u8], [127], [128], [255], [42], [1], [2]], vec![[0u8], [127], [128], [255], [42], [1], [2]])]
@@ -26,7 +26,7 @@ fn fixed_appends_match_libhdf5<T, N>(
     mode: AppendMode,
     #[values(Producer::Pure, Producer::Native)] producer: Producer,
     #[values(0, 2)] initial: usize,
-    #[values(AppendFilters::Plain, AppendFilters::ShuffleDeflate)] filters: AppendFilters,
+    #[values(Pipeline::Unfiltered, Pipeline::ShuffleDeflate)] pipeline: Pipeline,
 ) where
     T: H5Element + Debug + PartialEq,
     N: H5Type + Copy + Debug + PartialEq,
@@ -35,10 +35,10 @@ fn fixed_appends_match_libhdf5<T, N>(
     let path = directory.path().join("interop.h5");
     match producer {
         Producer::Pure => Unlimited::new("values", &values[..initial], 4)
-            .filters(filters.filters())
+            .filters(pipeline.filters())
             .pure_create(&path),
         Producer::Native => Unlimited::new("values", &native[..initial], 4)
-            .filters(filters.filters())
+            .filters(pipeline.filters())
             .libhdf5_create(&path),
     }
     {
@@ -69,9 +69,9 @@ fn fixed_appends_match_libhdf5<T, N>(
         assert_eq!(target.read_raw::<N>().unwrap(), native);
         assert_eq!(
             target.filters(),
-            match filters {
-                AppendFilters::Plain => vec![],
-                AppendFilters::ShuffleDeflate => vec![
+            match pipeline {
+                Pipeline::Unfiltered => vec![],
+                Pipeline::ShuffleDeflate => vec![
                     libhdf5::filters::Filter::Shuffle,
                     libhdf5::filters::Filter::Deflate(hdf5_pure::DeflateLevel::Six.get()),
                 ],

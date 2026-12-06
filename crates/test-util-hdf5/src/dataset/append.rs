@@ -1,8 +1,6 @@
-//! Append modes and filter pipelines shared by dataset tests.
+//! Append modes shared by dataset tests.
 
 use hdf5_pure::{Dataset, Error, File, H5Element};
-
-use super::{Filter, SHUFFLE_DEFLATE_6};
 
 /// A public append API used to grow a test dataset.
 #[derive(Clone, Copy, Debug)]
@@ -65,25 +63,6 @@ impl AppendMode {
                 })?;
                 file.commit()
             }
-        }
-    }
-}
-
-/// A filter pipeline used by append tests.
-#[derive(Clone, Copy, Debug)]
-pub enum AppendFilters {
-    /// Storage without filters.
-    Plain,
-    /// Shuffle followed by deflate at level 6.
-    ShuffleDeflate,
-}
-
-impl AppendFilters {
-    /// Returns the ordered pipeline used to create the dataset.
-    pub fn filters(self) -> &'static [Filter] {
-        match self {
-            Self::Plain => &[],
-            Self::ShuffleDeflate => SHUFFLE_DEFLATE_6,
         }
     }
 }

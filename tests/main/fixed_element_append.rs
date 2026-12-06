@@ -7,7 +7,7 @@ use hdf5_pure::{
 };
 use rstest::rstest;
 
-use test_util_hdf5::dataset::{AppendFilters, AppendMode, Unlimited};
+use test_util_hdf5::dataset::{AppendMode, Pipeline, Unlimited};
 use test_util_hdf5::reader::ReadBackend;
 
 #[rstest]
@@ -25,12 +25,12 @@ fn fixed_elements_append_and_reopen<T: H5Element + Debug + PartialEq>(
     )]
     mode: AppendMode,
     #[values(0, 2)] initial: usize,
-    #[values(AppendFilters::Plain, AppendFilters::ShuffleDeflate)] filters: AppendFilters,
+    #[values(Pipeline::Unfiltered, Pipeline::ShuffleDeflate)] pipeline: Pipeline,
 ) {
     let directory = tempfile::tempdir().unwrap();
     let path = directory.path().join("values.h5");
     Unlimited::new("values", &values[..initial], 4)
-        .filters(filters.filters())
+        .filters(pipeline.filters())
         .pure_create(&path);
     let datatype = {
         let file = File::open_rw_with_options(
