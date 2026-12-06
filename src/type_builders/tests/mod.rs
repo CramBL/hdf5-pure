@@ -22,6 +22,8 @@ mod attr_value_accessors;
 #[cfg(feature = "std")]
 mod attr_value_display;
 mod fixed_strings;
+#[cfg(feature = "std")]
+mod primitive_encoding;
 
 #[rstest]
 #[case::direct_reference(false)]
