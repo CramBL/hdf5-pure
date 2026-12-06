@@ -1415,20 +1415,18 @@ impl DenseCoverage {
 /// filled exactly once, ordered row-major (last dimension fastest) so the order
 /// matches [`split_into_chunks`](crate::chunked_write::split_into_chunks) and the
 /// verbatim layout planner.
-#[cfg(feature = "std")]
 pub(crate) struct DenseChunkGrid {
     /// One [`ChunkInfo`] per grid slot, in row-major grid order.
     pub(crate) grid_order: Vec<ChunkInfo>,
 }
 
-/// Map enumerated `infos` onto the logical chunk grid implied by `dims` (the
-/// dataspace shape) and `chunk_dims` (the rank-only spatial chunk dimensions),
-/// returning each slot's [`ChunkInfo`] in row-major order. Returns `None` when
-/// the grid is *not* dense — a hole, a duplicate, a misaligned or out-of-range
-/// chunk offset, a zero chunk dimension, or a chunk count other than the full
-/// grid — so a caller that needs every slot filled (a verbatim copy, a
-/// whole-dataset overwrite) can fall back or refuse. No chunk bytes are read.
-#[cfg(feature = "std")]
+/// Maps `infos` onto the logical chunk grid of `dims` and `chunk_dims` in row-major order.
+///
+/// `dims` is the dataspace shape and `chunk_dims` holds the spatial chunk dimensions. Returns
+/// `None` if the grid is not dense: when `chunk_dims` or an entry's offsets have fewer dimensions
+/// than `dims`, a chunk dimension is zero, an offset is misaligned or out of range, a slot is
+/// missing or duplicated, or the slot count or linear index overflows [`u64`] or [`usize`].
+/// Inspects only the chunk metadata in `infos`.
 pub(crate) fn plan_dense_grid(
     infos: Vec<ChunkInfo>,
     dims: &[u64],
@@ -1439,44 +1437,46 @@ pub(crate) fn plan_dense_grid(
         return None;
     }
     let mut num_chunks_per_dim = Vec::with_capacity(rank);
-    for d in 0..rank {
-        if chunk_dims[d] == 0 {
+    let mut total = 1u64;
+    for (&extent, &chunk) in dims.iter().zip(chunk_dims) {
+        if chunk == 0 {
             return None;
         }
-        num_chunks_per_dim.push(dims[d].div_ceil(chunk_dims[d]));
-    }
-    let total: u64 = num_chunks_per_dim.iter().product();
-    if infos.len() as u64 != total {
-        // A different chunk count than the full grid means holes (or duplicates).
-        return None;
+        let count = extent.div_ceil(chunk);
+        total = total.checked_mul(count)?;
+        num_chunks_per_dim.push(count);
     }
     let total_us = usize::try_from(total).ok()?;
+    if infos.len() != total_us {
+        return None;
+    }
 
-    // Map each chunk to its linear grid slot; detect any hole or duplicate.
     let mut slots: Vec<Option<ChunkInfo>> = (0..total_us).map(|_| None).collect();
     for info in infos {
         if info.offsets.len() < rank {
             return None;
         }
-        let mut linear: u64 = 0;
-        for d in 0..rank {
-            if !info.offsets[d].is_multiple_of(chunk_dims[d]) {
+        let mut linear = 0u64;
+        for ((&offset, &chunk), &dim_chunks) in
+            info.offsets.iter().zip(chunk_dims).zip(&num_chunks_per_dim)
+        {
+            if !offset.is_multiple_of(chunk) {
                 return None;
             }
-            let grid_coord = info.offsets[d] / chunk_dims[d];
-            if grid_coord >= num_chunks_per_dim[d] {
+            let grid_coord = offset / chunk;
+            if grid_coord >= dim_chunks {
                 return None;
             }
-            linear = linear * num_chunks_per_dim[d] + grid_coord;
+            linear = linear.checked_mul(dim_chunks)?.checked_add(grid_coord)?;
         }
         let idx = usize::try_from(linear).ok()?;
-        if slots[idx].is_some() {
-            return None; // duplicate offset
+        let slot = slots.get_mut(idx)?;
+        if slot.is_some() {
+            return None;
         }
-        slots[idx] = Some(info);
+        *slot = Some(info);
     }
 
-    // Every slot must be filled for a dense grid.
     let mut grid_order = Vec::with_capacity(total_us);
     for slot in slots {
         grid_order.push(slot?);
@@ -7450,6 +7450,62 @@ mod tests {
             .unwrap();
             assert_eq!(actual, expected, "start={start:?}, count={count:?}");
         }
+    }
+
+    #[test]
+    fn plan_dense_grid_orders_chunks_in_row_major_grid_order() {
+        let chunk = |offsets: &[u64], addr: u64| ChunkInfo {
+            chunk_size: StoredChunkSize::v4(16),
+            filter_mask: 0,
+            offsets: offsets.to_vec(),
+            address: StoredAddress::new(addr),
+        };
+        let infos = vec![
+            chunk(&[2, 3], 40),
+            chunk(&[0, 3], 20),
+            chunk(&[2, 0], 30),
+            chunk(&[0, 0], 10),
+        ];
+        let grid = plan_dense_grid(infos, &[3, 5], &[2, 3]).unwrap();
+        let addresses: Vec<u64> = grid.grid_order.iter().map(|c| c.address.get()).collect();
+        assert_eq!(addresses, vec![10, 20, 30, 40]);
+    }
+
+    #[rstest]
+    #[case::zero_chunk_dim(vec![], &[4], &[0])]
+    #[case::slot_count_overflow(vec![], &[u64::MAX, 2], &[1, 1])]
+    #[case::hole(vec![vec![0, 0]], &[4, 4], &[2, 2])]
+    #[case::duplicate(
+        vec![vec![0, 0], vec![0, 0], vec![2, 0], vec![2, 2]],
+        &[4, 4],
+        &[2, 2],
+    )]
+    #[case::misaligned(
+        vec![vec![0, 0], vec![0, 1], vec![2, 0], vec![2, 2]],
+        &[4, 4],
+        &[2, 2],
+    )]
+    #[case::out_of_range(
+        vec![vec![0, 0], vec![0, 4], vec![2, 0], vec![2, 2]],
+        &[4, 4],
+        &[2, 2],
+    )]
+    fn plan_dense_grid_rejects_sparse_overflowing_or_malformed_grids(
+        #[case] offsets: Vec<Vec<u64>>,
+        #[case] dims: &[u64],
+        #[case] chunk_dims: &[u64],
+    ) {
+        let infos: Vec<ChunkInfo> = offsets
+            .into_iter()
+            .enumerate()
+            .map(|(i, offs)| ChunkInfo {
+                chunk_size: StoredChunkSize::v4(16),
+                filter_mask: 0,
+                offsets: offs,
+                address: StoredAddress::new((i as u64 + 1) * 16),
+            })
+            .collect();
+        assert!(plan_dense_grid(infos, dims, chunk_dims).is_none());
     }
 
     /// The class field value for an array datatype.
