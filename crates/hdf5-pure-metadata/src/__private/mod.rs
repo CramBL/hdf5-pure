@@ -6,6 +6,7 @@ pub mod btree_v2;
 pub mod dense_storage;
 pub mod fractal_heap;
 pub mod fractal_heap_storage;
+pub mod free_sections;
 pub mod free_space_manager;
 pub mod global_heap;
 pub mod object_header;

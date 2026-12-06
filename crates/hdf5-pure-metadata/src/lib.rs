@@ -63,6 +63,7 @@ mod filter_steps;
 mod filter_test_data;
 mod fractal_heap;
 mod fractal_heap_storage;
+mod free_sections;
 mod free_space_manager;
 mod global_heap;
 mod object_graph;
