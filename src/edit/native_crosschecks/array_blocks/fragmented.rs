@@ -362,7 +362,7 @@ fn creation_preserves_sparse_slots_variable_filters_and_reuse_policy(
                 .collect::<Vec<_>>(),
             vec![
                 if partial {
-                    FilterDisposition::BypassedRaw
+                    FilterDisposition::PipelineBypassed
                 } else {
                     FilterDisposition::Applied
                 };

@@ -209,9 +209,9 @@ let appendable = ds.is_chunked()
 ```
 
 [`Dataset::chunks`](crate::Dataset::chunks) retains each chunk's originating pipeline.
-Use [`Chunk::filters`](crate::Chunk::filters) to inspect applied, skipped, and raw-bypassed
+Use [`Chunk::filters`](crate::Chunk::filters) to inspect applied, skipped, and bypassed
 filters in application order. Skip bits refer to positions in that order, independently of
-filter identifiers. A partial edge chunk stored raw bypasses every filter even when its
+filter identifiers. A partial edge chunk stored unfiltered bypasses every filter even when its
 recorded mask is zero.
 
 ```rust
@@ -229,7 +229,7 @@ for chunk in dataset.chunks()? {
         match disposition {
             FilterDisposition::Applied => println!("{:?} applied", filter.id()),
             FilterDisposition::Skipped => println!("{:?} skipped", filter.id()),
-            FilterDisposition::BypassedRaw => println!("{:?} bypassed", filter.id()),
+            FilterDisposition::PipelineBypassed => println!("{:?} bypassed", filter.id()),
         }
     }
 }

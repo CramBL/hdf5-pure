@@ -97,8 +97,8 @@ fn a_recorded_filter_name_cannot_carry_a_control_character() {
 #[case::one_skipped(1, 1, false, vec![FilterDisposition::Skipped], 0)]
 #[case::second_skipped(2, 2, false, vec![FilterDisposition::Applied, FilterDisposition::Skipped], 0)]
 #[case::high_bit(2, 0x8000_0002, false, vec![FilterDisposition::Applied, FilterDisposition::Skipped], 0x8000_0000)]
-#[case::raw_bypass(2, 0, true, vec![FilterDisposition::BypassedRaw; 2], 0)]
-#[case::raw_with_mask(2, 3, true, vec![FilterDisposition::BypassedRaw; 2], 0)]
+#[case::pipeline_bypassed(2, 0, true, vec![FilterDisposition::PipelineBypassed; 2], 0)]
+#[case::pipeline_bypassed_with_mask(2, 3, true, vec![FilterDisposition::PipelineBypassed; 2], 0)]
 #[case::full(32, u32::MAX, false, vec![FilterDisposition::Skipped; 32], 0)]
 fn a_chunk_retains_its_pipeline_and_interprets_only_its_positions(
     #[case] count: usize,
