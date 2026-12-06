@@ -55,6 +55,7 @@ extern crate alloc;
 
 mod address;
 mod attribute_policy;
+mod btree_v1;
 mod btree_v2;
 mod dense_storage;
 mod extension;
@@ -69,6 +70,8 @@ mod global_heap;
 mod object_graph;
 mod object_header;
 mod object_path;
+#[cfg(test)]
+mod placed_source;
 mod shared_message;
 mod sohm;
 mod superblock;
