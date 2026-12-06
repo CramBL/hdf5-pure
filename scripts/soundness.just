@@ -10,7 +10,7 @@ MIRI_MAT_FAMILIES := "mat::complex mat::transpose"
 # Features shared by native checks and the memory Miri batch.
 MIRI_MEMORY_FEATURES := "std"
 # Cache, assembly, read, and encoding families in the memory Miri batch.
-MIRI_MEMORY_FAMILIES := "nosync chunked_read::tests::dense_assembly data_read::primitive::tests primitive_bytes::tests"
+MIRI_MEMORY_FAMILIES := "nosync read_execution::tests::dense_assembly data_read::primitive::tests primitive_bytes::tests"
 
 default: miri-selection miri allocation-coverage heap-baseline
 

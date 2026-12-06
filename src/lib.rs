@@ -516,6 +516,7 @@ pub(crate) mod parsed_chunk_index;
 pub(crate) mod placed_source;
 pub(crate) mod prepared_chunk;
 pub(crate) mod primitive_bytes;
+pub(crate) mod read_execution;
 pub(crate) mod read_region;
 pub(crate) mod read_spec;
 pub(crate) mod scaleoffset;

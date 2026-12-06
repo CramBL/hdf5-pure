@@ -211,7 +211,7 @@ CI exercises selected boundaries under Miri with `-Zmiri-strict-provenance`.
 | `mat::complex` | Empty and populated complex slices, including every supported `num_complex::Complex<T>` component type |
 | `mat::transpose` | Tiled transposition into uninitialized capacity |
 | `nosync` | Single-threaded cache guards and successive borrows |
-| `chunked_read::tests::dense_assembly` | Complete initialization, clipped chunks, and failed assembly |
+| `read_execution::tests::dense_assembly` | Complete initialization, clipped chunks, and failed assembly |
 | `data_read::primitive::tests` | Native byte copies and converted primitive reads |
 | `primitive_bytes::tests` | Primitive-byte encoding through dataset, attribute, and append callers |
 
