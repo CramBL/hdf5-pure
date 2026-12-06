@@ -23,6 +23,7 @@
 
 use std::fmt::Debug;
 use std::fs::File as StdFile;
+use std::num::NonZeroU32;
 use std::path::Path;
 
 use hdf5_pure::AttrValue;
@@ -78,6 +79,7 @@ use test_util::object_header::v2::Header;
 use test_util::superblock::VERSION_3;
 use test_util::superblock::v2::Superblock;
 use test_util::temp::TempPath;
+use test_util::values::Xorshift32;
 use test_util::widths::Widths;
 use test_util_hdf5::dataset::Unlimited;
 use test_util_hdf5::file_space;
@@ -2498,14 +2500,9 @@ fn encoded_chunk_finish_avoids_a_payload_sized_assembly_allocation(
     #[case] region: &'static str,
 ) {
     const PAYLOAD: usize = 8 * 1024 * 1024;
-    let mut state = 0x9e37_79b9_u32;
-    let data: Vec<_> = (0..PAYLOAD)
-        .map(|_| {
-            state ^= state << 13;
-            state ^= state >> 17;
-            state ^= state << 5;
-            state.to_le_bytes()[0]
-        })
+    let data: Vec<_> = Xorshift32::new(NonZeroU32::new(0x9e37_79b9).unwrap())
+        .take(PAYLOAD)
+        .map(|value| value.to_le_bytes()[0])
         .collect();
     let mut builder = FileBuilder::new();
     builder.with_file_space_settings(FileSpaceSettings::new(strategy));

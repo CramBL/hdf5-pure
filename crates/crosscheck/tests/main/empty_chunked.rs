@@ -12,11 +12,14 @@
 //! first chunk is written, so *its* empty dataset names no index at all. Both are
 //! valid, and reading either has to yield an empty buffer rather than an error.
 
+use std::num::NonZeroU32;
+
 use hdf5_pure::DeflateLevel;
 use hdf5_pure::{File, FileBuilder, FillTime, MaxExtent};
 use libhdf5::Extent;
 use libhdf5::file::LibraryVersion;
 
+use test_util::values::Xorshift32;
 use test_util_hdf5::dataset::{Filter, Unlimited};
 
 /// Write a starter file and add one empty chunked dataset to it through the
@@ -173,15 +176,10 @@ fn an_empty_filtered_dataset_declares_the_width_its_first_chunk_needs() {
     }
 
     // xorshift, so deflate cannot shrink a chunk below the old field's ceiling.
-    let mut state = 0x1234_5678u32;
     let chunk_elems = 32_768usize; // 128 KiB per chunk
-    let data: Vec<i32> = (0..chunk_elems)
-        .map(|_| {
-            state ^= state << 13;
-            state ^= state >> 17;
-            state ^= state << 5;
-            state as i32
-        })
+    let data: Vec<i32> = Xorshift32::new(NonZeroU32::new(0x1234_5678).unwrap())
+        .take(chunk_elems)
+        .map(|value| value as i32)
         .collect();
 
     let dir = tempfile::tempdir().unwrap();
@@ -221,15 +219,10 @@ fn an_empty_filtered_dataset_declares_the_width_its_first_chunk_needs() {
 /// been appendable, refused because of how it was created.
 #[test]
 fn an_empty_filtered_dataset_accepts_an_append_that_fills_its_chunk() {
-    let mut state = 0x9E37_79B9u32;
     let chunk_elems = 32_768usize;
-    let data: Vec<i32> = (0..chunk_elems)
-        .map(|_| {
-            state ^= state << 13;
-            state ^= state >> 17;
-            state ^= state << 5;
-            state as i32
-        })
+    let data: Vec<i32> = Xorshift32::new(NonZeroU32::new(0x9E37_79B9).unwrap())
+        .take(chunk_elems)
+        .map(|value| value as i32)
         .collect();
 
     let dir = tempfile::tempdir().unwrap();

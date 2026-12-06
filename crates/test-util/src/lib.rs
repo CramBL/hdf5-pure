@@ -59,6 +59,7 @@ pub mod superblock;
 pub mod symbol_table;
 pub mod temp;
 pub mod userblock;
+pub mod values;
 pub mod variable_length_descriptor;
 pub mod widths;
 

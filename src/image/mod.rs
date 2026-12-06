@@ -1809,8 +1809,10 @@ impl FileImage for SourceOnlyImage {
 #[cfg(test)]
 mod tests {
     use std::io::{Error as IoError, ErrorKind, Read, Write};
+    use std::num::NonZeroU64;
 
     use rstest::rstest;
+    use test_util::values::{GOLDEN_RATIO_SEED, Xorshift64};
 
     use super::*;
     use crate::address::{AddressMap, ImageFormat};
@@ -2935,23 +2937,6 @@ mod tests {
     // Differential tests against a byte model
     // -----------------------------------------------------------------------
 
-    /// A deterministic xorshift, so a failure is reproducible from its seed.
-    struct Xorshift(u64);
-
-    impl Xorshift {
-        fn next(&mut self) -> u64 {
-            self.0 ^= self.0 << 13;
-            self.0 ^= self.0 >> 7;
-            self.0 ^= self.0 << 17;
-            self.0
-        }
-
-        /// A value in `0..n`. Every caller passes a positive `n`.
-        fn upto(&mut self, n: u64) -> u64 {
-            self.next() % n
-        }
-    }
-
     /// The gathering configurations the sweep below runs under.
     ///
     /// The narrow ones are the point. `max_bytes` of 96 against writes of up to
@@ -3017,32 +3002,37 @@ mod tests {
                     std::fs::create_dir_all(&sub).unwrap();
                     let (path, mut img) = gathering(&sub, &initial, backing, mode);
                     let mut model = initial.clone();
-                    let mut rng = Xorshift(0x9E37_79B9_7F4A_7C15 ^ (seed << 32) ^ (mi as u64));
+                    let mut rng = Xorshift64::new(
+                        NonZeroU64::new(GOLDEN_RATIO_SEED.get() ^ (seed << 32) ^ (mi as u64))
+                            .unwrap(),
+                    );
                     let at =
                         |step: u32| std::format!("{backing:?} mode {mi} seed {seed} step {step}");
                     // One step per configuration takes the durable barrier
                     // instead of the ordering one.
-                    let fsync_at = rng.upto(300) as u32;
+                    let fsync_at = (rng.next_u64() % 300) as u32;
 
                     for step in 0..300u32 {
-                        match rng.upto(10) {
+                        match rng.next_u64() % 10 {
                             0..=3 if !model.is_empty() => {
-                                let len = 1 + rng.upto(48).min(model.len() as u64 - 1);
-                                let offset = rng.upto(model.len() as u64 - len + 1);
-                                let bytes = vec![(rng.next() & 0xff) as u8; len as usize];
+                                let len = 1 + (rng.next_u64() % 48).min(model.len() as u64 - 1);
+                                let offset = rng.next_u64() % (model.len() as u64 - len + 1);
+                                let bytes = vec![(rng.next_u64() & 0xff) as u8; len as usize];
                                 img.write_at(offset, &bytes).unwrap();
                                 model[offset as usize..(offset + len) as usize]
                                     .copy_from_slice(&bytes);
                             }
                             4..=6 => {
-                                let bytes =
-                                    vec![(rng.next() & 0xff) as u8; 1 + rng.upto(80) as usize];
+                                let bytes = vec![
+                                    (rng.next_u64() & 0xff) as u8;
+                                    1 + (rng.next_u64() % 80) as usize
+                                ];
                                 let placed = img.append(&bytes).unwrap();
                                 assert_eq!(placed, model.len() as u64, "{}: append", at(step));
                                 model.extend_from_slice(&bytes);
                             }
                             7 => {
-                                let keep = rng.upto(model.len() as u64 + 1);
+                                let keep = rng.next_u64() % (model.len() as u64 + 1);
                                 img.truncate(keep).unwrap();
                                 model.truncate(keep as usize);
                             }
