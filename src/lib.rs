@@ -443,6 +443,10 @@ extern crate alloc;
 #[cfg(doc)]
 pub mod _guide;
 
+#[cfg(all(doctest, feature = "ndarray", feature = "serde"))]
+#[doc = include_str!("../README.md")]
+struct ReadmeDoctests;
+
 #[cfg(any(feature = "std", test))]
 pub(crate) mod access_mode;
 pub(crate) mod address;

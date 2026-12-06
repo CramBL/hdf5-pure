@@ -84,14 +84,9 @@ The `matlab_fixtures` example (run with `--features serde`) writes `.mat` v7.3 f
 $ cargo add hdf5-pure
 ```
 
-Or add it to `Cargo.toml` by hand:
-
-```toml
-[dependencies]
-hdf5-pure = "0.47.0"
-```
-
-That pulls the default feature set (`std`, `checksum`, and `deflate`), which covers file I/O, the high-level reader and writer API, and deflate compression. The [Cargo features](#cargo-features) section below points to the canonical feature documentation.
+The default features, `std`, `checksum`, and `deflate`, cover file I/O, the reader and writer
+API, and Deflate compression. The [Cargo features](#cargo-features) section lists the others, and
+the [changelog](CHANGELOG.md) records the changes in each release.
 
 For WebAssembly, keep the default features and add the target:
 
@@ -105,23 +100,19 @@ A WASM build uses the in-memory API: `FileBuilder::finish` serializes the file i
 
 ### Writing
 
-```rust
+```rust,no_run
 use hdf5_pure::{FileBuilder, AttrValue};
 
 let mut builder = FileBuilder::new();
-
-// Datasets
 builder.create_dataset("temperature")
     .with_f64_data(&[22.5, 23.1, 21.8])
     .with_shape(&[3]);
 
-// Groups with nested datasets
 let mut grp = builder.create_group("sensors");
 grp.create_dataset("pressure").with_f32_data(&[101.3, 101.5]);
 grp.set_attr("location", AttrValue::AsciiString("lab_a".into()));
 builder.add_group(grp.finish());
 
-// Attributes on the root group
 builder.set_attr("version", AttrValue::I64(2));
 
 builder.write("output.h5").unwrap();
@@ -129,7 +120,7 @@ builder.write("output.h5").unwrap();
 
 ### Reading
 
-```rust
+```rust,no_run
 use hdf5_pure::File;
 
 let file = File::open("output.h5").unwrap();
@@ -215,7 +206,7 @@ for strategy semantics, persisted free-space reuse, paged files, and editing beh
 `File::open_streaming` reads metadata and dataset storage on demand while keeping the same
 dataset-reading API as `File::open`.
 
-```rust
+```rust,no_run
 use hdf5_pure::File;
 
 let file = File::open_streaming("huge.h5").unwrap();
@@ -234,7 +225,7 @@ use hdf5_pure::FileBuilder;
 let mut builder = FileBuilder::new();
 builder.create_dataset("x").with_f64_data(&[1.0, 2.0]);
 
-let bytes: Vec<u8> = builder.finish().unwrap(); // no filesystem needed
+let bytes: Vec<u8> = builder.finish().unwrap();
 ```
 
 ### N-dimensional arrays (`ndarray` feature)
@@ -315,16 +306,20 @@ for the bounded and streaming read APIs.
 
 ## Compression
 
-Dataset filters include deflate, shuffle, Fletcher32, LZF, scale-offset, and optional ZFP.
+Dataset filters include Deflate, shuffle, Fletcher32, LZF, scale-offset, and optional ZFP.
 Filters operate on chunked storage. Reads decode the configured pipeline automatically.
 
 ```rust
-# use hdf5_pure::DeflateLevel;
+use hdf5_pure::{DeflateLevel, FileBuilder};
+
+let data: Vec<f64> = (0..1000).map(|i| f64::from(i).sin()).collect();
+let mut builder = FileBuilder::new();
 builder.create_dataset("compressed")
     .with_f64_data(&data)
     .with_chunks(&[100])
     .with_shuffle()
     .with_deflate(DeflateLevel::Six);
+let bytes = builder.finish().unwrap();
 ```
 
 See the [compression guide](https://docs.rs/hdf5-pure/latest/hdf5_pure/_guide/compression/index.html)
@@ -376,7 +371,7 @@ v7.3 files and back:
 > `mat::Options::libver` to `LibVer::V110` to opt into it, which compression
 > requires. See the [`mat` module](https://docs.rs/hdf5-pure/latest/hdf5_pure/mat/).
 
-```rust
+```rust,no_run
 use hdf5_pure::mat::{self, Complex64, Matrix};
 use serde::{Serialize, Deserialize};
 
@@ -406,8 +401,8 @@ let back: Experiment = mat::from_file("experiment.mat").unwrap();
 assert_eq!(back, e);
 ```
 
-The top-level value must be a struct (or `HashMap<String, _>`); each field
-becomes a MATLAB variable. Mapping:
+The top-level value must be a struct or a `HashMap<String, _>`, and each field becomes a MATLAB
+variable. Mapping:
 
 | Rust                                                    | HDF5 / MATLAB encoding                                                                                                      |
 | ------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------- |
@@ -430,7 +425,6 @@ becomes a MATLAB variable. Mapping:
 Sequences that don't unify into a numeric matrix lower to a MATLAB cell array. Each element is interned under the conventional `#refs#` group and the parent dataset stores object references.
 
 ```rust
-use hdf5_pure::mat;
 use serde::{Serialize, Deserialize};
 
 #[derive(Serialize, Deserialize)]
@@ -438,20 +432,20 @@ struct Point { x: f64, y: f64 }
 
 #[derive(Serialize, Deserialize)]
 struct Capture {
-    /// 3x1 cell array of struct.
+    /// A cell array of structs.
     path: Vec<Point>,
-    /// 3x1 cell array; the `None` slot becomes `struct([])`.
+    /// A cell array in which each `None` becomes `struct([])`.
     optionals: Vec<Option<Point>>,
-    /// Outer 2x1 cell of cells; rows-of-variable-length-records shape.
+    /// A cell array of cell arrays, one per row of records.
     grid: Vec<Vec<Option<Point>>>,
-    /// Ragged numerics also fall back to cell rather than erroring.
+    /// Rows of different lengths also become a cell array.
     ragged: Vec<Vec<f64>>,
 }
 ```
 
 In MATLAB this loads as `iscell(path) == true`, `path{1}.x`, etc. Empty `None` slots load as `struct([])` (`isempty(fieldnames(...))`).
 
-**Reader compatibility.** Cell arrays load correctly in MATLAB, libmatio (reference C library), Julia's `MAT.jl`, and Python via `pymatreader` / `hdf5storage`. GNU Octave 11's `load` does not yet follow object references for v7.3 cells (warns "unknown datatype"); load such files with one of the above instead.
+**Reader compatibility.** Cell arrays load correctly in MATLAB, libmatio (reference C library), Julia's `MAT.jl`, and Python via `pymatreader` / `hdf5storage`. GNU Octave 11's `load` does not yet follow object references for v7.3 cells (warns "unknown datatype"). Load such files with one of the readers above.
 
 Reading provides `MatDatetime`, `MatDuration`, `MatCategorical`, `MatEnum`, `MatTable` and
 `MatTimetable` views. MATLAB `containers.Map` values deserialize into Rust maps. Other opaque
@@ -470,9 +464,8 @@ features it implies.
 
 For bare-metal `no_std`, disable default features and keep `checksum` for metadata validation:
 
-```toml
-[dependencies]
-hdf5-pure = { version = "0.47.0", default-features = false, features = ["checksum"] }
+```console
+$ cargo add hdf5-pure --no-default-features --features checksum
 ```
 
 The high-level `File` / `FileBuilder` API is `std`-gated, so a `no_std` build exposes only the
