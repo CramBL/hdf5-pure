@@ -1,4 +1,11 @@
+//! Chunk decoding and output assembly for chunked dataset reads.
+//!
+//! [`decode_chunk`] decodes one stored chunk to its full logical size, and [`WholeAssembly`] and
+//! [`SelectedAssembly`] assemble decoded chunks in descriptor order into dense or fill-initialized
+//! output without performing I/O.
+
 use alloc::borrow::Cow;
+use alloc::format;
 use alloc::vec;
 use alloc::vec::Vec;
 
@@ -16,7 +23,8 @@ use crate::fill_value::FillPattern;
 use crate::filter_pipeline::FilterPipeline;
 use crate::filters::{self, ChunkContext, FilterScratch};
 use crate::parsed_chunk_index::{
-    ChunkSelection, ClippedAxis, CompleteSelectionCoverage, SelectedChunk, SelectionCoverage,
+    ChunkSelection, ClippedAxis, CompleteSelectionCoverage, IndexedChunk, ParsedChunkIndex,
+    SelectedChunk, SelectionCoverage,
 };
 use crate::read_region::{ReadRegion, RowRegion};
 use crate::read_spec::RawReadSpec;
@@ -77,6 +85,52 @@ pub(crate) fn decode_chunk_with_expected_len<'a>(
     Ok(decoded)
 }
 
+/// Decodes a rank-1 `chunk` and truncates it to the elements within `extent`.
+///
+/// # Errors
+///
+/// Returns the errors of [`live_chunk_byte_len`] and [`decode_chunk`].
+pub(crate) fn decode_live_chunk_elements(
+    scratch: &mut FilterScratch,
+    stored: Cow<'_, [u8]>,
+    flags: ChunkedLayoutFlags,
+    pipeline: Option<&FilterPipeline>,
+    ctx: ChunkContext<'_>,
+    chunk: &ChunkInfo,
+    extent: u64,
+) -> Result<Vec<u8>, FormatError> {
+    let live_bytes = live_chunk_byte_len(chunk, ctx, extent)?;
+    let filtering = ChunkFiltering::for_chunk(flags, ctx.chunk_dims, &[extent], chunk);
+    let mut logical = decode_chunk(scratch, stored, pipeline, ctx, filtering)?.into_owned();
+    logical.truncate(live_bytes);
+    Ok(logical)
+}
+
+/// Returns the byte length of a rank-1 `chunk`'s elements within `extent`.
+///
+/// # Errors
+///
+/// Returns [`FormatError::Internal`] if `chunk` or `ctx` is not rank 1,
+/// [`FormatError::ValueTooLargeForPlatform`] if `ctx.element_size` or the live byte count exceeds
+/// [`usize::MAX`], and [`FormatError::InvalidChunkGeometry`] if the live byte count exceeds
+/// [`crate::data_geometry::MAX_CHUNK_ALLOCATION_BYTES`] or overflows [`u64`].
+pub(crate) fn live_chunk_byte_len(
+    chunk: &ChunkInfo,
+    ctx: ChunkContext<'_>,
+    extent: u64,
+) -> Result<usize, FormatError> {
+    let (&[offset], &[chunk_len]) = (chunk.offsets.as_slice(), ctx.chunk_dims) else {
+        return Err(FormatError::Internal(format!(
+            "a chunk's live elements are read at rank 1, not for {} chunk dimensions and {} \
+             offsets",
+            ctx.chunk_dims.len(),
+            chunk.offsets.len()
+        )));
+    };
+    let live = extent.saturating_sub(offset).min(chunk_len);
+    LogicalChunkSize::bounded(&[live], ctx.element_size.narrow()?)
+}
+
 /// Whether a reader at a given dataset extent runs a chunk's bytes through the filter pipeline.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub(crate) enum ChunkDecoding {
@@ -105,11 +159,24 @@ impl ChunkDecoding {
     }
 }
 
+/// Result of preparing a chunked region read before accessing the chunk index.
 pub(crate) enum PreparedChunkedRegion<'a> {
+    /// Complete output bytes for an empty region or an unallocated chunk index.
     Ready(Vec<u8>),
+    /// Parsed chunked geometry for a nonempty region with an allocated chunk index.
     Chunked(ChunkedReadGeometry<'a>),
 }
 
+/// Parses chunked geometry for `spec` and resolves empty or unallocated reads of `region`.
+///
+/// Returns [`PreparedChunkedRegion::Ready`] with an empty buffer for an empty region without
+/// consulting the fill pattern, or with a fill-initialized buffer when the chunk index is
+/// unallocated. Otherwise returns [`PreparedChunkedRegion::Chunked`].
+///
+/// # Errors
+///
+/// Returns the errors of [`ChunkedReadGeometry::parse`], and the errors of
+/// [`FillPattern::buffer`] if the chunk index is unallocated.
 pub(crate) fn prepare_chunked_region<'a>(
     spec: RawReadSpec<'a>,
     region: &ReadRegion<'_>,
@@ -132,7 +199,7 @@ pub(crate) fn prepare_chunked_region<'a>(
 /// The region, chunk geometry, and coverage are borrowed from the selection for allocation and
 /// placement.
 pub(crate) struct SelectedAssembly<'a, 'spec> {
-    pub(crate) selection: ChunkSelection<'a, 'spec>,
+    selection: ChunkSelection<'a, 'spec>,
     placed: usize,
     output: AssemblyBuffer,
     geometry: RegionCopy<'a>,
@@ -158,11 +225,14 @@ impl<'a, 'spec> SelectedAssembly<'a, 'spec> {
         let element_size = region.element_size();
         let chunk_dims = selection.chunk_dims();
         let length = region.byte_len();
+        let required = selection.chunks().len();
         let output = match selection.coverage() {
-            SelectionCoverage::Empty => AssemblyBuffer::Fill(Vec::new()),
-            SelectionCoverage::Complete(proof) => AssemblyBuffer::dense_selection(length, proof),
+            SelectionCoverage::Empty => AssemblyBuffer::fill(Vec::new(), 0),
+            SelectionCoverage::Complete(proof) => {
+                AssemblyBuffer::dense_selection(length, proof, required)
+            }
             SelectionCoverage::PotentiallyUncovered => {
-                AssemblyBuffer::Fill(region.spec().fill().buffer(length)?)
+                AssemblyBuffer::fill(region.spec().fill().buffer(length)?, required)
             }
         };
         let geometry = match region.row_band() {
@@ -202,7 +272,7 @@ impl<'a, 'spec> SelectedAssembly<'a, 'spec> {
     /// logical chunk size, and [`FormatError::Internal`] if every selected descriptor has been
     /// placed or a contribution exceeds its buffer. Returns [`FormatError::OffsetOverflow`] or
     /// [`FormatError::ValueTooLargeForPlatform`] if a byte offset exceeds its range.
-    pub(crate) fn place(&mut self, bytes: &[u8]) -> Result<(), FormatError> {
+    pub(crate) fn place_decoded(&mut self, bytes: &[u8]) -> Result<(), FormatError> {
         let Self {
             selection,
             placed,
@@ -223,11 +293,48 @@ impl<'a, 'spec> SelectedAssembly<'a, 'spec> {
         } = selection.chunks().nth(*placed).ok_or_else(|| {
             FormatError::Internal("output assembly has no remaining chunk".into())
         })?;
-        geometry
-            .for_chunk(selection.region(), chunk.info, intersection, *element_size)?
-            .copy_to(output.destination(), bytes, *element_size)?;
+        let region = selection.region();
+        let mut prepared = geometry.for_chunk(region, chunk.info, intersection, *element_size)?;
+        output.write_contribution(|destination| {
+            prepared.copy_to(destination, bytes, *element_size)
+        })?;
         *placed += 1;
         Ok(())
+    }
+
+    /// Decodes `stored` for the next selected descriptor, places its clipped contribution, and
+    /// returns the decoded bytes.
+    ///
+    /// Advances the cursor only after decoding and placement succeed. For raw chunks and datasets
+    /// without a pipeline, preserves the ownership of `stored`.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`FormatError::Internal`] if every selected descriptor has been placed, and returns
+    /// the errors of [`decode_chunk_with_expected_len`] and [`Self::place_decoded`].
+    pub(crate) fn decode_and_place<'b>(
+        &mut self,
+        scratch: &mut FilterScratch,
+        stored: Cow<'b, [u8]>,
+        pipeline: Option<&FilterPipeline>,
+        ctx: ChunkContext<'_>,
+        filtering: ChunkFiltering,
+    ) -> Result<Cow<'b, [u8]>, FormatError> {
+        if self.next_chunk().is_none() {
+            return Err(FormatError::Internal(
+                "output assembly has no remaining chunk".into(),
+            ));
+        }
+        let decoded = decode_chunk_with_expected_len(
+            scratch,
+            stored,
+            pipeline,
+            ctx,
+            filtering,
+            self.chunk_bytes,
+        )?;
+        self.place_decoded(&decoded)?;
+        Ok(decoded)
     }
 
     /// Returns initialized output after every selected descriptor has been placed.
@@ -249,17 +356,18 @@ impl<'a, 'spec> SelectedAssembly<'a, 'spec> {
                 "output assembly has chunks remaining".into(),
             ));
         }
-        Ok(match output {
-            AssemblyBuffer::Dense { mut bytes, length } => {
-                // SAFETY: The bound selection proves its immutable contributions partition this output.
-                // Every contribution advances only after all its clipped bytes have been initialized.
-                unsafe {
-                    bytes.set_len(length);
-                }
-                bytes
-            }
-            AssemblyBuffer::Fill(bytes) => bytes,
-        })
+        output.finish()
+    }
+
+    /// Borrows the chunk selection bound to this assembly.
+    pub(crate) fn selection(&self) -> &ChunkSelection<'a, 'spec> {
+        &self.selection
+    }
+
+    /// Returns the next unplaced chunk in the address-ordered selection, or `None` once all
+    /// selected descriptors have been placed.
+    pub(crate) fn next_chunk(&self) -> Option<IndexedChunk<'a>> {
+        self.selection.chunk(self.placed)
     }
 }
 
@@ -480,7 +588,8 @@ fn materialized_dims(dims: &[u64]) -> Result<Vec<usize>, FormatError> {
 /// advancing to the next descriptor. Finalization requires every descriptor to be placed.
 /// An incomplete dense buffer has length zero and can be dropped safely.
 pub(crate) struct WholeAssembly<'a> {
-    remaining: &'a [ChunkInfo],
+    index: &'a ParsedChunkIndex,
+    placed: usize,
     output: AssemblyBuffer,
     geometry: WholeScatter,
     chunk_bytes: usize,
@@ -496,18 +605,20 @@ impl<'a> WholeAssembly<'a> {
     /// [`FormatError::UnreadableFillValue`] if density is unproven and the fill pattern is
     /// unreadable.
     pub(crate) fn new(
-        index: &'a crate::parsed_chunk_index::ParsedChunkIndex,
+        index: &'a ParsedChunkIndex,
         geometry: ChunkedExtentGeometry<'_>,
         fill: FillPattern<'_>,
     ) -> Result<Self, FormatError> {
         let length = geometry.dataset_byte_len().to_usize()?;
         let scatter = WholeScatter::new(geometry)?;
+        let required = index.descriptors().len();
         let output = match index.dense_coverage(geometry.chunk_dims(), geometry.ds_dims()) {
-            Some(coverage) => AssemblyBuffer::dense_whole(length, coverage),
-            None => AssemblyBuffer::Fill(fill.buffer(length)?),
+            Some(coverage) => AssemblyBuffer::dense_whole(length, coverage, required),
+            None => AssemblyBuffer::fill(fill.buffer(length)?, required),
         };
         Ok(Self {
-            remaining: index.descriptors(),
+            index,
+            placed: 0,
             output,
             geometry: scatter,
             chunk_bytes: geometry.chunk_bytes(),
@@ -521,9 +632,10 @@ impl<'a> WholeAssembly<'a> {
     /// Returns [`FormatError::DataSizeMismatch`] if the length of `bytes` differs from the full
     /// logical chunk size, [`FormatError::Internal`] if every descriptor has already been placed,
     /// and the errors of [`WholeScatter::place`].
-    pub(crate) fn place(&mut self, bytes: &[u8]) -> Result<(), FormatError> {
+    pub(crate) fn place_decoded(&mut self, bytes: &[u8]) -> Result<(), FormatError> {
         let Self {
-            remaining,
+            index,
+            placed,
             output,
             geometry,
             chunk_bytes,
@@ -534,12 +646,47 @@ impl<'a> WholeAssembly<'a> {
                 actual: bytes.len(),
             });
         }
-        let (chunk, rest) = remaining.split_first().ok_or_else(|| {
+        let chunk = index.descriptors().get(*placed).ok_or_else(|| {
             FormatError::Internal("output assembly has no remaining chunk".into())
         })?;
-        geometry.place(output.destination(), chunk, bytes)?;
-        *remaining = rest;
+        output.write_contribution(|destination| geometry.place(destination, chunk, bytes))?;
+        *placed += 1;
         Ok(())
+    }
+
+    /// Decodes `stored` for the next descriptor, places its clipped contribution, and returns the
+    /// decoded bytes.
+    ///
+    /// Advances the cursor only after decoding and placement succeed. For raw chunks and datasets
+    /// without a pipeline, preserves the ownership of `stored`.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`FormatError::Internal`] if every descriptor has been placed, and returns the
+    /// errors of [`decode_chunk_with_expected_len`] and [`Self::place_decoded`].
+    pub(crate) fn decode_and_place<'b>(
+        &mut self,
+        scratch: &mut FilterScratch,
+        stored: Cow<'b, [u8]>,
+        pipeline: Option<&FilterPipeline>,
+        ctx: ChunkContext<'_>,
+        filtering: ChunkFiltering,
+    ) -> Result<Cow<'b, [u8]>, FormatError> {
+        if self.next_chunk().is_none() {
+            return Err(FormatError::Internal(
+                "output assembly has no remaining chunk".into(),
+            ));
+        }
+        let decoded = decode_chunk_with_expected_len(
+            scratch,
+            stored,
+            pipeline,
+            ctx,
+            filtering,
+            self.chunk_bytes,
+        )?;
+        self.place_decoded(&decoded)?;
+        Ok(decoded)
     }
 
     /// Returns the initialized output after every descriptor has been placed.
@@ -549,62 +696,114 @@ impl<'a> WholeAssembly<'a> {
     /// Returns [`FormatError::Internal`] if any descriptor remains unplaced.
     pub(crate) fn finish(self) -> Result<Vec<u8>, FormatError> {
         let Self {
-            remaining,
+            index,
+            placed,
             output,
             geometry: _,
             chunk_bytes: _,
         } = self;
-        if !remaining.is_empty() {
+        if placed != index.descriptors().len() {
             return Err(FormatError::Internal(
                 "output assembly has chunks remaining".into(),
             ));
         }
-        Ok(match output {
-            AssemblyBuffer::Dense { mut bytes, length } => {
-                // SAFETY: DenseCoverage proves the immutable descriptors partition the output.
-                // Each descriptor advances only after its complete clipped contribution is written.
+        output.finish()
+    }
+
+    /// Returns the next unplaced chunk in descriptor order, or `None` once all descriptors have
+    /// been placed.
+    pub(crate) fn next_chunk(&self) -> Option<IndexedChunk<'a>> {
+        self.index.chunk(self.placed)
+    }
+}
+
+/// Output storage and remaining-chunk counter shared by [`WholeAssembly`] and
+/// [`SelectedAssembly`].
+struct AssemblyBuffer {
+    storage: AssemblyStorage,
+    remaining: usize,
+}
+
+impl AssemblyBuffer {
+    fn dense_whole(length: usize, _coverage: &DenseCoverage, required_chunks: usize) -> Self {
+        Self {
+            storage: AssemblyStorage::Dense {
+                bytes: Vec::with_capacity(length),
+                length,
+            },
+            remaining: required_chunks,
+        }
+    }
+
+    fn dense_selection(
+        length: usize,
+        _coverage: CompleteSelectionCoverage,
+        required_chunks: usize,
+    ) -> Self {
+        Self {
+            storage: AssemblyStorage::Dense {
+                bytes: Vec::with_capacity(length),
+                length,
+            },
+            remaining: required_chunks,
+        }
+    }
+
+    fn fill(bytes: Vec<u8>, required_chunks: usize) -> Self {
+        Self {
+            storage: AssemblyStorage::Fill(bytes),
+            remaining: required_chunks,
+        }
+    }
+
+    fn write_contribution(
+        &mut self,
+        write: impl FnOnce(ScatterDestination<'_>) -> Result<(), FormatError>,
+    ) -> Result<(), FormatError> {
+        if self.remaining == 0 {
+            return Err(FormatError::Internal(
+                "output assembly has no remaining chunk".into(),
+            ));
+        }
+        let destination = match &mut self.storage {
+            AssemblyStorage::Dense { bytes, length } => {
+                ScatterDestination::Spare(&mut bytes.spare_capacity_mut()[..*length])
+            }
+            AssemblyStorage::Fill(bytes) => ScatterDestination::Initialized(bytes),
+        };
+        write(destination)?;
+        self.remaining -= 1;
+        Ok(())
+    }
+
+    fn finish(self) -> Result<Vec<u8>, FormatError> {
+        let Self { storage, remaining } = self;
+        if remaining != 0 {
+            return Err(FormatError::Internal(
+                "output assembly has chunks remaining".into(),
+            ));
+        }
+        Ok(match storage {
+            AssemblyStorage::Dense { mut bytes, length } => {
+                // SAFETY: Dense storage is constructed only with a coverage proof that the bound
+                // descriptors partition all `length` bytes of the output. Each `write_contribution`
+                // initializes one descriptor's complete clipped contribution into
+                // `bytes.spare_capacity_mut()[..length]` and decrements `remaining` only on
+                // success, so `remaining == 0` establishes that every byte in `0..length` is
+                // initialized.
                 unsafe {
                     bytes.set_len(length);
                 }
                 bytes
             }
-            AssemblyBuffer::Fill(bytes) => bytes,
+            AssemblyStorage::Fill(bytes) => bytes,
         })
     }
 }
 
-/// Output storage whose dense variant remains at length zero during assembly.
-///
-/// Writes to dense storage use its [`MaybeUninit`] spare capacity. The length is set after
-/// complete placement by [`WholeAssembly::finish`] or [`SelectedAssembly::finish`].
-enum AssemblyBuffer {
+enum AssemblyStorage {
     Dense { bytes: Vec<u8>, length: usize },
     Fill(Vec<u8>),
-}
-
-impl AssemblyBuffer {
-    fn dense_whole(length: usize, _coverage: &DenseCoverage) -> Self {
-        Self::Dense {
-            bytes: Vec::with_capacity(length),
-            length,
-        }
-    }
-
-    fn dense_selection(length: usize, _coverage: CompleteSelectionCoverage) -> Self {
-        Self::Dense {
-            bytes: Vec::with_capacity(length),
-            length,
-        }
-    }
-
-    fn destination(&mut self) -> ScatterDestination<'_> {
-        match self {
-            Self::Dense { bytes, length } => {
-                ScatterDestination::Spare(&mut bytes.spare_capacity_mut()[..*length])
-            }
-            Self::Fill(bytes) => ScatterDestination::Initialized(bytes),
-        }
-    }
 }
 
 /// Initialized or spare output bytes for the shared scatter calculations.
@@ -1000,9 +1199,38 @@ mod tests {
     use crate::chunk_grid::{ChunkGrid, GridOrder};
     use crate::chunk_index::StoredChunkSize;
     use crate::convert;
-    use crate::data_layout::DataLayout;
+    use crate::data_layout::{DONT_FILTER_PARTIAL_BOUND_CHUNKS, DataLayout};
     use crate::dataspace::Dataspace;
+    use crate::filter_pipeline::{FILTER_SHUFFLE, FilterDescription};
     use crate::parsed_chunk_index::ParsedChunkIndex;
+
+    const FILTER_PIPELINE_VERSION: u8 = 2;
+
+    fn shuffle_pipeline() -> FilterPipeline {
+        FilterPipeline::new(
+            FILTER_PIPELINE_VERSION,
+            vec![FilterDescription {
+                filter_id: FILTER_SHUFFLE,
+                name: None,
+                flags: 0,
+                client_data: vec![4],
+            }],
+        )
+        .unwrap()
+    }
+
+    fn unknown_filter_pipeline() -> FilterPipeline {
+        FilterPipeline::new(
+            FILTER_PIPELINE_VERSION,
+            vec![FilterDescription {
+                filter_id: 999,
+                name: None,
+                flags: 0,
+                client_data: vec![],
+            }],
+        )
+        .unwrap()
+    }
 
     fn assembly_index(chunk_dims: &[u64], ds_dims: &[u64]) -> ParsedChunkIndex {
         let grid = ChunkGrid::new(chunk_dims, ds_dims, None, GridOrder::RowMajor).unwrap();
@@ -1062,7 +1290,7 @@ mod tests {
         let selection = index.select(&region).unwrap();
         let chunk_bytes = LogicalChunkSize::bounded(chunk_dims, convert::nz(4)).unwrap();
         let mut assembly = SelectedAssembly::new(selection, chunk_bytes).unwrap();
-        let AssemblyBuffer::Dense { bytes, length } = &assembly.output else {
+        let AssemblyStorage::Dense { bytes, length } = &assembly.output.storage else {
             panic!("expected dense assembly");
         };
         assert_eq!(bytes.len(), 0);
@@ -1070,7 +1298,7 @@ mod tests {
         let selection = index.select(&region).unwrap();
         for selected in selection.chunks() {
             assembly
-                .place(&assembly_payload(selected.chunk.info, chunk_dims, ds_dims))
+                .place_decoded(&assembly_payload(selected.chunk.info, chunk_dims, ds_dims))
                 .unwrap();
         }
         let whole: Vec<_> = (0..i32::try_from(ds_dims.iter().product::<u64>()).unwrap())
@@ -1108,11 +1336,11 @@ mod tests {
         let region = ReadRegion::rows(spec, 1, 2).unwrap();
         let mut assembly = SelectedAssembly::new(index.select(&region).unwrap(), 8).unwrap();
         for _ in 0..completed {
-            assembly.place(&[1; 8]).unwrap();
+            assembly.place_decoded(&[1; 8]).unwrap();
         }
         if let Some(length) = malformed {
             assert_eq!(
-                assembly.place(&vec![2; length]).unwrap_err(),
+                assembly.place_decoded(&vec![2; length]).unwrap_err(),
                 FormatError::DataSizeMismatch {
                     expected: 8,
                     actual: length
@@ -1168,8 +1396,8 @@ mod tests {
                 .into_iter()
                 .flat_map(i32::to_le_bytes)
                 .collect();
-            selected.place(&payload).unwrap();
-            whole.place(&payload).unwrap();
+            selected.place_decoded(&payload).unwrap();
+            whole.place_decoded(&payload).unwrap();
         }
         assert_eq!(
             whole.finish().unwrap(),
@@ -1232,8 +1460,8 @@ mod tests {
         let region = ReadRegion::rows(spec, 0, ds_dims[0]).unwrap();
         let mut selected =
             SelectedAssembly::new(index.select(&region).unwrap(), geometry.chunk_bytes()).unwrap();
-        whole.place(&payload).unwrap();
-        selected.place(&payload).unwrap();
+        whole.place_decoded(&payload).unwrap();
+        selected.place_decoded(&payload).unwrap();
         let expected: Vec<_> = expected
             .iter()
             .flat_map(|value| value.to_le_bytes())
@@ -1259,7 +1487,7 @@ mod tests {
         let geometry =
             ChunkedExtentGeometry::for_test(chunk_dims, ds_dims, convert::nz(4)).unwrap();
         let mut assembly = WholeAssembly::new(&index, geometry, FillPattern::UNKNOWN).unwrap();
-        let AssemblyBuffer::Dense { bytes, length } = &assembly.output else {
+        let AssemblyStorage::Dense { bytes, length } = &assembly.output.storage else {
             panic!("expected dense assembly");
         };
         assert_eq!(bytes.len(), 0);
@@ -1269,7 +1497,7 @@ mod tests {
         );
         for chunk in index.descriptors() {
             assembly
-                .place(&assembly_payload(chunk, chunk_dims, ds_dims))
+                .place_decoded(&assembly_payload(chunk, chunk_dims, ds_dims))
                 .unwrap();
         }
         let expected: Vec<_> = (0..i32::try_from(ds_dims.iter().product::<u64>()).unwrap())
@@ -1285,7 +1513,7 @@ mod tests {
         let mut assembly = WholeAssembly::new(&index, geometry, FillPattern::UNKNOWN).unwrap();
         for chunk in index.descriptors().iter().take(completed) {
             assembly
-                .place(&assembly_payload(chunk, &[2], &[4]))
+                .place_decoded(&assembly_payload(chunk, &[2], &[4]))
                 .unwrap();
         }
         assert_eq!(
@@ -1309,14 +1537,14 @@ mod tests {
             ChunkedExtentGeometry::for_test(chunk_dims, ds_dims, convert::nz(4)).unwrap();
         let mut assembly = WholeAssembly::new(&index, geometry, FillPattern::UNKNOWN).unwrap();
         let expected = usize::try_from(chunk_dims.iter().product::<u64>()).unwrap() * 4;
-        assembly.place(&vec![1; expected]).unwrap();
+        assembly.place_decoded(&vec![1; expected]).unwrap();
         let length = if oversized {
             expected + 4
         } else {
             expected - 4
         };
         assert_eq!(
-            assembly.place(&vec![2; length]).unwrap_err(),
+            assembly.place_decoded(&vec![2; length]).unwrap_err(),
             FormatError::DataSizeMismatch {
                 expected,
                 actual: length
@@ -1363,5 +1591,400 @@ mod tests {
             assert_eq!(output.copy_rows(&source, &rows).unwrap_err(), expected);
             assert_eq!(destination, vec![7; destination_len]);
         }
+    }
+
+    #[rstest]
+    #[case::filtered(true)]
+    #[case::raw_borrowed(false)]
+    fn dense_assembly_whole_decode_and_place_steps_cursor_and_returns_decoded(
+        #[case] filtered: bool,
+    ) {
+        let chunk_dims = &[2, 3];
+        let ds_dims = &[3, 5];
+        let index = assembly_index(chunk_dims, ds_dims);
+        let geometry =
+            ChunkedExtentGeometry::for_test(chunk_dims, ds_dims, convert::nz(4)).unwrap();
+        let mut assembly = WholeAssembly::new(&index, geometry, FillPattern::UNKNOWN).unwrap();
+        let pipeline = filtered.then(shuffle_pipeline);
+        let ctx = filters::basic_chunk_context(chunk_dims, 4);
+        let mut scratch = FilterScratch::new();
+        let total = index.descriptors().len();
+        assert_eq!(assembly.output.remaining, total);
+
+        for (step, expected_chunk) in index.chunks().enumerate() {
+            let next = assembly.next_chunk().unwrap();
+            assert_eq!(next.info.address, expected_chunk.info.address);
+            assert_eq!(next.coord, expected_chunk.coord);
+            assert_eq!(assembly.output.remaining, total - step);
+
+            let logical = assembly_payload(next.info, chunk_dims, ds_dims);
+            let (stored, filtering) = if let Some(pipeline) = pipeline.as_ref() {
+                (
+                    Cow::Owned(filters::compress_chunk(&logical, pipeline, ctx).unwrap()),
+                    ChunkFiltering::Filtered { filter_mask: 0 },
+                )
+            } else {
+                (Cow::Borrowed(logical.as_slice()), ChunkFiltering::Unfiltered)
+            };
+            let decoded = assembly
+                .decode_and_place(&mut scratch, stored, pipeline.as_ref(), ctx, filtering)
+                .unwrap();
+            assert_eq!(decoded.as_ref(), logical.as_slice());
+            if !filtered {
+                assert!(matches!(decoded, Cow::Borrowed(_)));
+            }
+            assert_eq!(assembly.output.remaining, total - step - 1);
+        }
+
+        assert!(assembly.next_chunk().is_none());
+        assert_eq!(assembly.output.remaining, 0);
+        let expected: Vec<_> = (0..15i32).flat_map(i32::to_le_bytes).collect();
+        assert_eq!(assembly.finish().unwrap(), expected);
+    }
+
+    #[test]
+    fn dense_assembly_selected_decode_and_place_steps_cursor_and_returns_decoded() {
+        let chunk_dims = &[2, 3];
+        let ds_dims = &[3, 5];
+        let index = assembly_index(chunk_dims, ds_dims);
+        let layout = DataLayout::Contiguous {
+            address: None,
+            size: 0,
+        };
+        let dataspace = Dataspace::simple(ds_dims.to_vec(), None).unwrap();
+        let datatype = crate::type_builders::make_i32_type();
+        let spec =
+            RawReadSpec::parse(&layout, &dataspace, &datatype, None, FillPattern::UNKNOWN).unwrap();
+        let region = ReadRegion::parse(spec, &[1, 1], &[2, 3]).unwrap();
+        let selection = index.select(&region).unwrap();
+        let chunk_bytes = LogicalChunkSize::bounded(chunk_dims, convert::nz(4)).unwrap();
+        let expected_addrs: Vec<_> = selection
+            .chunks()
+            .map(|selected| selected.chunk.info.address)
+            .collect();
+        let mut assembly = SelectedAssembly::new(selection, chunk_bytes).unwrap();
+        let pipeline = shuffle_pipeline();
+        let ctx = filters::basic_chunk_context(chunk_dims, 4);
+        let mut scratch = FilterScratch::new();
+        let total = expected_addrs.len();
+
+        for (step, expected_addr) in expected_addrs.into_iter().enumerate() {
+            let next = assembly.next_chunk().unwrap();
+            assert_eq!(next.info.address, expected_addr);
+            assert_eq!(assembly.output.remaining, total - step);
+
+            let logical = assembly_payload(next.info, chunk_dims, ds_dims);
+            let compressed = filters::compress_chunk(&logical, &pipeline, ctx).unwrap();
+            let decoded = assembly
+                .decode_and_place(
+                    &mut scratch,
+                    Cow::Owned(compressed),
+                    Some(&pipeline),
+                    ctx,
+                    ChunkFiltering::Filtered { filter_mask: 0 },
+                )
+                .unwrap();
+            assert_eq!(decoded.as_ref(), logical.as_slice());
+            assert_eq!(assembly.output.remaining, total - step - 1);
+        }
+
+        assert!(assembly.next_chunk().is_none());
+        assert_eq!(assembly.output.remaining, 0);
+        let whole: Vec<_> = (0..15i32).flat_map(i32::to_le_bytes).collect();
+        let mut expected = Vec::new();
+        region
+            .visit_runs(|offset, length| {
+                let offset = usize::try_from(offset).unwrap();
+                expected.extend_from_slice(&whole[offset..offset + length]);
+                Ok(())
+            })
+            .unwrap();
+        assert_eq!(assembly.finish().unwrap(), expected);
+    }
+
+    #[rstest]
+    #[case::filter_failure(true)]
+    #[case::size_mismatch(false)]
+    fn dense_assembly_whole_decode_failure_leaves_cursor_and_dense_unfinalized(
+        #[case] filter_failure: bool,
+    ) {
+        let index = assembly_index(&[2], &[4]);
+        let geometry = ChunkedExtentGeometry::for_test(&[2], &[4], convert::nz(4)).unwrap();
+        let mut assembly = WholeAssembly::new(&index, geometry, FillPattern::UNKNOWN).unwrap();
+        let ctx = filters::basic_chunk_context(&[2], 4);
+        let mut scratch = FilterScratch::new();
+
+        let first = assembly.next_chunk().unwrap();
+        assembly
+            .place_decoded(&assembly_payload(first.info, &[2], &[4]))
+            .unwrap();
+        let second = assembly.next_chunk().unwrap();
+        assert_eq!(assembly.output.remaining, 1);
+
+        let err = if filter_failure {
+            let pipeline = unknown_filter_pipeline();
+            assembly
+                .decode_and_place(
+                    &mut scratch,
+                    Cow::Borrowed(&[1; 8]),
+                    Some(&pipeline),
+                    ctx,
+                    ChunkFiltering::Filtered { filter_mask: 0 },
+                )
+                .unwrap_err()
+        } else {
+            assembly
+                .decode_and_place(
+                    &mut scratch,
+                    Cow::Borrowed(&[1; 4]),
+                    None,
+                    ctx,
+                    ChunkFiltering::Unfiltered,
+                )
+                .unwrap_err()
+        };
+        if filter_failure {
+            assert_eq!(err, FormatError::UnsupportedFilter(999));
+        } else {
+            assert_eq!(
+                err,
+                FormatError::DataSizeMismatch {
+                    expected: 8,
+                    actual: 4,
+                }
+            );
+        }
+
+        assert_eq!(
+            assembly.next_chunk().unwrap().info.address,
+            second.info.address
+        );
+        assert_eq!(assembly.output.remaining, 1);
+        let AssemblyStorage::Dense { bytes, length } = &assembly.output.storage else {
+            panic!("expected dense assembly");
+        };
+        assert_eq!(bytes.len(), 0);
+        assert_eq!(*length, 16);
+        assert_eq!(
+            assembly.finish().unwrap_err(),
+            FormatError::Internal("output assembly has chunks remaining".into())
+        );
+    }
+
+    #[rstest]
+    #[case::filter_failure(true)]
+    #[case::size_mismatch(false)]
+    fn dense_assembly_selected_decode_failure_leaves_cursor_and_dense_unfinalized(
+        #[case] filter_failure: bool,
+    ) {
+        let index = assembly_index(&[2], &[4]);
+        let layout = DataLayout::Contiguous {
+            address: None,
+            size: 0,
+        };
+        let dataspace = Dataspace::simple(vec![4], None).unwrap();
+        let datatype = crate::type_builders::make_i32_type();
+        let spec =
+            RawReadSpec::parse(&layout, &dataspace, &datatype, None, FillPattern::UNKNOWN).unwrap();
+        let region = ReadRegion::rows(spec, 1, 2).unwrap();
+        let mut assembly = SelectedAssembly::new(index.select(&region).unwrap(), 8).unwrap();
+        let ctx = filters::basic_chunk_context(&[2], 4);
+        let mut scratch = FilterScratch::new();
+
+        assembly.place_decoded(&[1; 8]).unwrap();
+        let second = assembly.next_chunk().unwrap();
+        assert_eq!(assembly.output.remaining, 1);
+
+        let err = if filter_failure {
+            let pipeline = unknown_filter_pipeline();
+            assembly
+                .decode_and_place(
+                    &mut scratch,
+                    Cow::Borrowed(&[2; 8]),
+                    Some(&pipeline),
+                    ctx,
+                    ChunkFiltering::Filtered { filter_mask: 0 },
+                )
+                .unwrap_err()
+        } else {
+            assembly
+                .decode_and_place(
+                    &mut scratch,
+                    Cow::Borrowed(&[2; 12]),
+                    None,
+                    ctx,
+                    ChunkFiltering::Unfiltered,
+                )
+                .unwrap_err()
+        };
+        if filter_failure {
+            assert_eq!(err, FormatError::UnsupportedFilter(999));
+        } else {
+            assert_eq!(
+                err,
+                FormatError::DataSizeMismatch {
+                    expected: 8,
+                    actual: 12,
+                }
+            );
+        }
+
+        assert_eq!(
+            assembly.next_chunk().unwrap().info.address,
+            second.info.address
+        );
+        assert_eq!(assembly.output.remaining, 1);
+        let AssemblyStorage::Dense { bytes, length } = &assembly.output.storage else {
+            panic!("expected dense assembly");
+        };
+        assert_eq!(bytes.len(), 0);
+        assert_eq!(*length, 8);
+        assert_eq!(
+            assembly.finish().unwrap_err(),
+            FormatError::Internal("output assembly has chunks remaining".into())
+        );
+    }
+
+    #[test]
+    fn dense_assembly_rejects_extra_placement_after_completion() {
+        let index = assembly_index(&[2], &[2]);
+        let geometry = ChunkedExtentGeometry::for_test(&[2], &[2], convert::nz(4)).unwrap();
+        let mut whole = WholeAssembly::new(&index, geometry, FillPattern::UNKNOWN).unwrap();
+        let payload = assembly_payload(whole.next_chunk().unwrap().info, &[2], &[2]);
+        whole.place_decoded(&payload).unwrap();
+        assert_eq!(
+            whole.place_decoded(&payload).unwrap_err(),
+            FormatError::Internal("output assembly has no remaining chunk".into())
+        );
+        let ctx = filters::basic_chunk_context(&[2], 4);
+        let mut scratch = FilterScratch::new();
+        assert_eq!(
+            whole
+                .decode_and_place(
+                    &mut scratch,
+                    Cow::Borrowed(&payload),
+                    None,
+                    ctx,
+                    ChunkFiltering::Unfiltered,
+                )
+                .unwrap_err(),
+            FormatError::Internal("output assembly has no remaining chunk".into())
+        );
+        assert_eq!(whole.finish().unwrap(), payload);
+
+        let layout = DataLayout::Contiguous {
+            address: None,
+            size: 0,
+        };
+        let dataspace = Dataspace::simple(vec![2], None).unwrap();
+        let datatype = crate::type_builders::make_i32_type();
+        let spec =
+            RawReadSpec::parse(&layout, &dataspace, &datatype, None, FillPattern::UNKNOWN).unwrap();
+        let region = ReadRegion::rows(spec, 0, 2).unwrap();
+        let mut selected = SelectedAssembly::new(index.select(&region).unwrap(), 8).unwrap();
+        selected.place_decoded(&payload).unwrap();
+        assert_eq!(
+            selected.place_decoded(&payload).unwrap_err(),
+            FormatError::Internal("output assembly has no remaining chunk".into())
+        );
+        assert_eq!(
+            selected
+                .decode_and_place(
+                    &mut scratch,
+                    Cow::Borrowed(&payload),
+                    None,
+                    ctx,
+                    ChunkFiltering::Unfiltered,
+                )
+                .unwrap_err(),
+            FormatError::Internal("output assembly has no remaining chunk".into())
+        );
+        assert_eq!(selected.finish().unwrap(), payload);
+    }
+
+    #[rstest]
+    #[case::full_interior(0, 8, ChunkedLayoutFlags::NONE, false, &[10, 11, 12, 13])]
+    #[case::partial_trailing_raw(4, 6, ChunkedLayoutFlags::NONE, false, &[10, 11])]
+    #[case::past_extent(8, 6, ChunkedLayoutFlags::NONE, false, &[])]
+    #[case::partial_trailing_filtered(4, 6, ChunkedLayoutFlags::NONE, true, &[10, 11])]
+    #[case::partial_trailing_stored_raw(
+        4,
+        6,
+        ChunkedLayoutFlags::new(DONT_FILTER_PARTIAL_BOUND_CHUNKS),
+        true,
+        &[10, 11]
+    )]
+    fn decode_live_chunk_elements_truncates_rank_one_chunks(
+        #[case] offset: u64,
+        #[case] extent: u64,
+        #[case] flags: ChunkedLayoutFlags,
+        #[case] use_pipeline: bool,
+        #[case] expected_values: &[i32],
+    ) {
+        let logical: Vec<u8> = [10i32, 11, 12, 13]
+            .into_iter()
+            .flat_map(i32::to_le_bytes)
+            .collect();
+        let ctx = filters::basic_chunk_context(&[4], 4);
+        let pipeline = use_pipeline.then(shuffle_pipeline);
+        let chunk = ChunkInfo {
+            offsets: vec![offset],
+            chunk_size: StoredChunkSize::v4(16),
+            filter_mask: 0,
+            address: StoredAddress::new(0x1000),
+        };
+        let filtering = ChunkFiltering::for_chunk(flags, &[4], &[extent], &chunk);
+        let stored = match (pipeline.as_ref(), filtering) {
+            (Some(pipeline), ChunkFiltering::Filtered { .. }) => {
+                Cow::Owned(filters::compress_chunk(&logical, pipeline, ctx).unwrap())
+            }
+            _ => Cow::Borrowed(logical.as_slice()),
+        };
+        let mut scratch = FilterScratch::new();
+        let live = decode_live_chunk_elements(
+            &mut scratch,
+            stored,
+            flags,
+            pipeline.as_ref(),
+            ctx,
+            &chunk,
+            extent,
+        )
+        .unwrap();
+        let expected: Vec<u8> = expected_values
+            .iter()
+            .flat_map(|value| value.to_le_bytes())
+            .collect();
+        assert_eq!(live, expected);
+    }
+
+    #[test]
+    fn decode_live_chunk_elements_rejects_non_rank_one() {
+        let chunk = ChunkInfo {
+            offsets: vec![0, 0],
+            chunk_size: StoredChunkSize::v4(16),
+            filter_mask: 0,
+            address: StoredAddress::new(0x1000),
+        };
+        let ctx = filters::basic_chunk_context(&[2, 2], 4);
+        let mut scratch = FilterScratch::new();
+        let err = decode_live_chunk_elements(
+            &mut scratch,
+            Cow::Borrowed(&[0; 16]),
+            ChunkedLayoutFlags::NONE,
+            None,
+            ctx,
+            &chunk,
+            4,
+        )
+        .unwrap_err();
+        assert_eq!(
+            err,
+            FormatError::Internal(
+                "a chunk's live elements are read at rank 1, not for 2 chunk dimensions and 2 \
+                 offsets"
+                    .into()
+            )
+        );
     }
 }

@@ -48,24 +48,31 @@ use crate::chunk_cache::{CachePass, ChunkCache};
 use crate::chunk_grid::{ChunkGrid, GridOrder};
 use crate::chunk_index;
 #[cfg(test)]
+use crate::chunk_index::ChunkFiltering;
+use crate::chunk_index::ChunkInfo;
+#[cfg(test)]
 use crate::chunk_index::StoredChunkSize;
-use crate::chunk_index::{ChunkFiltering, ChunkInfo};
 use crate::chunk_span::ChunkSpanReader;
 use crate::chunk_window;
 use crate::convert::Narrow;
 pub(crate) use crate::data_geometry::LogicalChunkSize;
 use crate::data_geometry::{ChunkedReadGeometry, DenseGridGeometry};
+use crate::data_layout::ChunkIndexLayout;
+#[cfg(any(feature = "std", test))]
+use crate::data_layout::ChunkedLayoutFlags;
 #[cfg(test)]
 use crate::data_layout::DataLayout;
-use crate::data_layout::{ChunkIndexLayout, ChunkedLayoutFlags};
 use crate::dataspace::Dataspace;
 use crate::error::FormatError;
 #[cfg(test)]
 use crate::fill_value::FillPattern;
+#[cfg(any(feature = "std", test))]
 use crate::filter_pipeline::FilterPipeline;
 #[cfg(test)]
 use crate::filters;
-use crate::filters::{ChunkContext, FilterScratch};
+#[cfg(any(feature = "std", test))]
+use crate::filters::ChunkContext;
+use crate::filters::FilterScratch;
 use crate::parsed_chunk_index::IndexedChunk;
 use crate::parsed_chunk_index::ParsedChunkIndex;
 pub(crate) use crate::read_execution::ChunkDecoding;
@@ -89,36 +96,14 @@ use crate::width::OffsetWidth;
 #[cfg(test)]
 use crate::{FixedPointType, FloatingPointType};
 
-/// Reads the stored bytes of `chunk` from `source` and decodes them with [`decode_chunk`].
-///
-/// # Errors
-///
-/// Returns [`FormatError::ValueTooLargeForPlatform`] if the stored size of `chunk` exceeds
-/// [`usize::MAX`], the error `source` returns for the read, and the errors of [`decode_chunk`].
-pub(crate) fn read_decoded_chunk(
-    source: &(impl ReadAt<StoredAddress> + ?Sized),
-    scratch: &mut FilterScratch,
-    flags: ChunkedLayoutFlags,
-    chunk_dims: &[u64],
-    ds_dims: &[u64],
-    pipeline: Option<&FilterPipeline>,
-    ctx: ChunkContext<'_>,
-    chunk: &ChunkInfo,
-) -> Result<Vec<u8>, FormatError> {
-    let raw_chunk = source.read_bytes(chunk.address, chunk.chunk_size.to_usize()?)?;
-    let filtering = ChunkFiltering::for_chunk(flags, chunk_dims, ds_dims, chunk);
-    Ok(
-        read_execution::decode_chunk(scratch, Cow::Owned(raw_chunk), pipeline, ctx, filtering)?
-            .into_owned(),
-    )
-}
-
 /// Reads and decodes a rank-1 `chunk` from `source`, truncating it to the elements within `extent`.
 ///
 /// # Errors
 ///
-/// Returns [`FormatError::Internal`] if `chunk` or `ctx` is not rank 1, and propagates errors from
-/// [`read_decoded_chunk`] and [`LogicalChunkSize::bounded`].
+/// Returns [`FormatError::Internal`] if `chunk` or `ctx` is not rank 1,
+/// [`FormatError::ValueTooLargeForPlatform`] if the stored size of `chunk` exceeds [`usize::MAX`],
+/// the error `source` returns for the read, and the errors of
+/// [`read_execution::live_chunk_byte_len`] and [`read_execution::decode_live_chunk_elements`].
 #[cfg(feature = "std")]
 pub(crate) fn read_live_chunk_elements(
     source: &(impl ReadAt<StoredAddress> + ?Sized),
@@ -129,30 +114,17 @@ pub(crate) fn read_live_chunk_elements(
     chunk: &ChunkInfo,
     extent: u64,
 ) -> Result<Vec<u8>, FormatError> {
-    let (&[offset], &[chunk_len]) = (chunk.offsets.as_slice(), ctx.chunk_dims) else {
-        return Err(FormatError::Internal(format!(
-            "a chunk's live elements are read at rank 1, not for {} chunk dimensions and {} \
-             offsets",
-            ctx.chunk_dims.len(),
-            chunk.offsets.len()
-        )));
-    };
-    let mut logical = read_decoded_chunk(
-        source,
+    read_execution::live_chunk_byte_len(chunk, ctx, extent)?;
+    let raw_chunk = source.read_bytes(chunk.address, chunk.chunk_size.to_usize()?)?;
+    read_execution::decode_live_chunk_elements(
         scratch,
+        Cow::Owned(raw_chunk),
         flags,
-        ctx.chunk_dims,
-        &[extent],
         pipeline,
         ctx,
         chunk,
-    )?;
-    let live = extent.saturating_sub(offset).min(chunk_len);
-    logical.truncate(LogicalChunkSize::bounded(
-        &[live],
-        ctx.element_size.narrow()?,
-    )?);
-    Ok(logical)
+        extent,
+    )
 }
 
 /// Reads a whole chunked dataset through stored-coordinate reads, decoding chunks sequentially.
@@ -187,17 +159,15 @@ pub fn read_chunked_data_from_source(
     let mut assembly = WholeAssembly::new(&index, geometry.extent_geometry(), fill)?;
     let ctx = geometry.chunk_context(spec);
     let mut scratch = FilterScratch::new();
-    for IndexedChunk { info, .. } in index.chunks() {
+    while let Some(IndexedChunk { info, .. }) = assembly.next_chunk() {
         let raw_chunk = source.read_bytes(info.address, info.chunk_size.to_usize()?)?;
-        let decoded = read_execution::decode_chunk_with_expected_len(
+        assembly.decode_and_place(
             &mut scratch,
             Cow::Owned(raw_chunk),
             pipeline,
             ctx,
             geometry.filtering(info),
-            geometry.chunk_bytes(),
         )?;
-        assembly.place(&decoded)?;
     }
     assembly.finish()
 }
@@ -502,19 +472,14 @@ fn read_selected_region(
     // Coalesce over selected chunks to bound spans by the region's payloads.
     let mut spans = plan_chunk_spans(
         cache,
-        assembly.selection.chunks().map(|selected| selected.chunk),
+        assembly.selection().chunks().map(|selected| selected.chunk),
     );
 
     // One decoder for the whole window. See `FilterScratch`.
     let mut scratch = FilterScratch::new();
 
-    let count = assembly.selection.chunks().len();
-    for position in 0..count {
-        let IndexedChunk { info: chunk, coord } = assembly
-            .selection
-            .chunk(position)
-            .ok_or_else(|| FormatError::Internal("selected chunk is absent".into()))?;
-        let hit = cache.with_decompressed(pass, coord, |bytes| assembly.place(bytes));
+    while let Some(IndexedChunk { info: chunk, coord }) = assembly.next_chunk() {
+        let hit = cache.with_decompressed(pass, coord, |bytes| assembly.place_decoded(bytes));
         if let Some(copied) = hit {
             copied?;
             continue;
@@ -525,16 +490,13 @@ fn read_selected_region(
             Some(sp) => Cow::Borrowed(sp.chunk_bytes(source, chunk.address, len)?),
             None => Cow::Owned(source.read_bytes(chunk.address, len)?),
         };
-        let filtering = geometry.filtering(chunk);
-        let dec = read_execution::decode_chunk_with_expected_len(
+        let dec = assembly.decode_and_place(
             &mut scratch,
             stored,
             pipeline,
             ctx,
-            filtering,
-            geometry.chunk_bytes(),
+            geometry.filtering(chunk),
         )?;
-        assembly.place(&dec)?;
         match dec {
             Cow::Owned(bytes) => cache.put_decompressed(pass, coord, bytes), // move
             Cow::Borrowed(bytes) => cache.put_decompressed_slice(pass, coord, bytes),
@@ -584,15 +546,15 @@ pub fn read_chunked_data_cached_from_source(
     let mut spans = plan_chunk_spans(cache, parsed_index.chunks());
 
     let pass = cache.begin_pass();
-    // One decoder for every chunk of the dataset; see `FilterScratch`.
+    // One decoder for every chunk of the dataset. See `FilterScratch`.
     let mut scratch = FilterScratch::new();
-    for IndexedChunk {
+    while let Some(IndexedChunk {
         info: chunk_info,
         coord,
-    } in parsed_index.chunks()
+    }) = assembly.next_chunk()
     {
         // Scatter straight from the cached chunk under the lock (no copy out).
-        let hit = cache.with_decompressed(pass, coord, |bytes| assembly.place(bytes));
+        let hit = cache.with_decompressed(pass, coord, |bytes| assembly.place_decoded(bytes));
         if let Some(placed) = hit {
             placed?;
             continue;
@@ -607,16 +569,13 @@ pub fn read_chunked_data_cached_from_source(
         // A chunk that skipped the pipeline keeps its stored bytes: read on its
         // own it moves into the cache, and borrowed from a coalesced span it is
         // copied out of the span only if the cache admits it.
-        let filtering = geometry.filtering(chunk_info);
-        let dec = read_execution::decode_chunk_with_expected_len(
+        let dec = assembly.decode_and_place(
             &mut scratch,
             stored,
             pipeline,
             ctx,
-            filtering,
-            geometry.chunk_bytes(),
+            geometry.filtering(chunk_info),
         )?;
-        assembly.place(&dec)?;
         match dec {
             Cow::Owned(bytes) => cache.put_decompressed(pass, coord, bytes), // move
             Cow::Borrowed(bytes) => cache.put_decompressed_slice(pass, coord, bytes),
@@ -784,15 +743,15 @@ pub(crate) fn read_chunked_data_cached_framed(
     let ctx = geometry.chunk_context(spec);
 
     let pass = cache.begin_pass();
-    // One decoder for every chunk of the dataset; see `FilterScratch`.
+    // One decoder for every chunk of the dataset. See `FilterScratch`.
     let mut scratch = FilterScratch::new();
-    for IndexedChunk {
+    while let Some(IndexedChunk {
         info: chunk_info,
         coord,
-    } in parsed_index.chunks()
+    }) = assembly.next_chunk()
     {
         // Scatter straight from the cached chunk under the lock (no copy out).
-        let hit = cache.with_decompressed(pass, coord, |bytes| assembly.place(bytes));
+        let hit = cache.with_decompressed(pass, coord, |bytes| assembly.place_decoded(bytes));
         if let Some(placed) = hit {
             placed?;
             continue;
@@ -800,18 +759,15 @@ pub(crate) fn read_chunked_data_cached_framed(
 
         // Cache miss: read the chunk's bytes from the file.
         let raw_chunk = source.borrow_range(chunk_info.stored_range()?)?;
-        let filtering = geometry.filtering(chunk_info);
         // A chunk that skipped the pipeline scatters straight from the file
         // buffer, and is copied into the cache only if it would be retained.
-        let dec = read_execution::decode_chunk_with_expected_len(
+        let dec = assembly.decode_and_place(
             &mut scratch,
             Cow::Borrowed(raw_chunk),
             pipeline,
             ctx,
-            filtering,
-            geometry.chunk_bytes(),
+            geometry.filtering(chunk_info),
         )?;
-        assembly.place(&dec)?;
         match dec {
             Cow::Owned(bytes) => cache.put_decompressed(pass, coord, bytes), // move
             Cow::Borrowed(bytes) => cache.put_decompressed_slice(pass, coord, bytes),
