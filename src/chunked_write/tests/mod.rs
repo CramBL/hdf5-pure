@@ -1912,3 +1912,17 @@ fn verbatim_placement_rejects_address_overflow(
     };
     assert_eq!(error, FormatError::OffsetOverflow { offset, length });
 }
+
+#[rstest]
+#[case::apply(PartialEdgeFiltering::Apply, ChunkedLayoutFlags::NONE)]
+#[case::skip(
+    PartialEdgeFiltering::Skip,
+    ChunkedLayoutFlags::new(DONT_FILTER_PARTIAL_BOUND_CHUNKS)
+)]
+fn partial_edge_filtering_round_trips_layout_flags(
+    #[case] policy: PartialEdgeFiltering,
+    #[case] flags: ChunkedLayoutFlags,
+) {
+    assert_eq!(policy.layout_flags(), flags);
+    assert_eq!(PartialEdgeFiltering::from_layout_flags(flags), policy);
+}

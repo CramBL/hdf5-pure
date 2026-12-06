@@ -6,6 +6,7 @@ use alloc::vec;
 use alloc::vec::Vec;
 use core::num::NonZeroUsize;
 
+use crate::chunk_index;
 use crate::chunked_read::LogicalChunkSize;
 use crate::convert::Narrow;
 use crate::error::FormatError;
@@ -221,11 +222,7 @@ impl<'a> ChunkTraversal<'a> {
     }
 
     fn is_whole(&self) -> bool {
-        self.shape
-            .iter()
-            .zip(self.chunk_dims)
-            .zip(&self.offsets)
-            .all(|((&dimension, &chunk), &offset)| chunk <= dimension - offset)
+        !chunk_index::extends_past_extent(self.chunk_dims, self.shape, &self.offsets)
     }
 
     /// Returns the byte offset past the last element of the current full chunk in dataset order.

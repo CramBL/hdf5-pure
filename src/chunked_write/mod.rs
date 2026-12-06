@@ -615,7 +615,6 @@ pub enum PartialEdgeFiltering {
 
 impl PartialEdgeFiltering {
     /// Returns the policy of a dataset whose data layout message stores `flags`.
-    #[cfg(feature = "std")]
     pub(crate) fn from_layout_flags(flags: ChunkedLayoutFlags) -> Self {
         if flags.partial_edge_chunks_stored_unfiltered() {
             Self::Skip

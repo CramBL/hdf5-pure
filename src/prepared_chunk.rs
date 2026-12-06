@@ -79,12 +79,7 @@ impl PreparedChunk {
         let mut chunks = Vec::with_capacity(traversal.chunk_count().narrow()?);
         let mut gathered = Vec::new();
         traversal.visit(|chunk| {
-            let encoding = ChunkEncoding::for_decoding(ChunkDecoding::at_extent(
-                flags,
-                ctx.chunk_dims,
-                shape,
-                chunk.offsets(),
-            ));
+            let encoding = ChunkEncoding::for_extent(flags, ctx.chunk_dims, shape, chunk.offsets());
             let prepared = match (encoding, pipeline) {
                 (ChunkEncoding::Filtered, Some(pipeline)) => {
                     let logical = match chunk.contiguous(raw)? {
@@ -221,6 +216,18 @@ pub(crate) enum ChunkEncoding {
 }
 
 impl ChunkEncoding {
+    /// Returns the encoding for a chunk at `offsets` against the dataset extent `ds_dims`.
+    pub(crate) fn for_extent(
+        flags: ChunkedLayoutFlags,
+        chunk_dims: &[u64],
+        ds_dims: &[u64],
+        offsets: &[u64],
+    ) -> Self {
+        Self::for_decoding(ChunkDecoding::at_extent(
+            flags, chunk_dims, ds_dims, offsets,
+        ))
+    }
+
     /// Returns the encoding that a reader at the current extent and a reader at the published
     /// extent both decode to the chunk's data.
     ///
