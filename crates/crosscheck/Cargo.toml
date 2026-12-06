@@ -34,18 +34,6 @@ test = false
 bench = false
 required-features = ["__libhdf5-1.10"]
 
-# Measures bounded writable recovery of native fragmented PAGE files.
-[[bench]]
-name = "fragmented_recovery"
-harness = false
-required-features = ["__libhdf5-1.10"]
-
-# Measures commit time for seeded chunk retirement through threshold admission.
-[[bench]]
-name = "threshold_admission"
-harness = false
-required-features = ["__libhdf5-1.10"]
-
 [features]
 serde = ["hdf5-pure/serde"]
 ndarray = ["hdf5-pure/ndarray"]
