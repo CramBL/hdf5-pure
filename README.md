@@ -1,11 +1,17 @@
 # hdf5-pure
 
-Pure-Rust HDF5 reader, writer, and in-place editor. No C dependencies, no build scripts, WASM-compatible.
+[![crates.io](https://img.shields.io/crates/v/hdf5-pure.svg)](https://crates.io/crates/hdf5-pure)
+[![docs.rs](https://img.shields.io/docsrs/hdf5-pure)](https://docs.rs/hdf5-pure)
+[![CI](https://github.com/CramBL/hdf5-pure/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/CramBL/hdf5-pure/actions/workflows/ci.yml)
+[![Interop](https://github.com/CramBL/hdf5-pure/actions/workflows/interop.yml/badge.svg?branch=main)](https://github.com/CramBL/hdf5-pure/actions/workflows/interop.yml)
+[![MSRV](https://img.shields.io/crates/msrv/hdf5-pure)](Cargo.toml)
+[![License](https://img.shields.io/crates/l/hdf5-pure)](#license)
 
-**📖 [Documentation (docs.rs)](https://docs.rs/hdf5-pure)** ·
-[Compatibility](docs/guide/compatibility.md) ·
-[Examples](examples) ·
-[Changelog](CHANGELOG.md)
+A pure-Rust implementation of HDF5 that reads, writes, and edits files in place, with no C
+dependencies.
+
+hdf5-pure is sponsored by [Rerun](https://rerun.com) and [Connected Cars](https://connectedcars.io),
+and runs in production on millions of devices.
 
 > [!NOTE]
 > Compatible with HDF5 1.8, 1.10, 1.12, 1.14, and 2.x. Checked in CI against `libhdf5`. See the
@@ -13,21 +19,14 @@ Pure-Rust HDF5 reader, writer, and in-place editor. No C dependencies, no build 
 > read and write support.
 
 > [!WARNING]
-> Several Rust HDF5 projects claim compatibility and safety while overlooking format requirements
-> that affect correctness.
+> Other Rust HDF5 implementations claim compatibility and data safety that they do not deliver.
+> They overlook requirements of the HDF5 specification on filters, chunk storage, fill values and
+> message flags, including flags that oblige a reader to reject what it does not support. Their
+> tests pass on ordinary files written by libhdf5, while other files silently read back wrong
+> values.
 >
-> Avoiding writes and in-place edits does not eliminate the risk: **reads can silently return incorrect
-> values.** Filters, chunk storage and fill values interact in ways that affect even common datatypes.
-> Numeric layouts and conversion rules introduce further requirements. An implementation can overlook
-> these semantics, or accept content that message flags require it to reject, while passing tests on
-> ordinary files written by libhdf5.
->
-> `hdf5-pure` takes a bottom-up approach: format correctness and compliance with the HDF5 specification
-> come first, with values, metadata and file layouts tested against libhdf5. Development continues on
-> the edit engine, chunk-reading runtime, allocation policies and cache configuration to support more
-> demanding workloads and improve performance. Supported operations and known limitations are
-> documented in the
-> [compatibility matrix](docs/guide/compatibility.md).
+> hdf5-pure implements these requirements and checks values, metadata and file layouts against
+> libhdf5 in CI.
 
 ## Features
 
