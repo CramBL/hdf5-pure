@@ -1,6 +1,7 @@
 use alloc::string::String;
 use alloc::vec;
 use alloc::vec::Vec;
+use core::num::NonZeroU32;
 
 use rstest::rstest;
 
@@ -189,6 +190,48 @@ fn variable_length_payload_resolver_error_propagates_unchanged() {
         FormatError::UnexpectedEof {
             expected: 32,
             available: 8,
+        }
+    );
+}
+
+#[rstest]
+#[case::ascii_derived(CharacterSet::Ascii, &["north", "s", ""], None, 5, b"norths\0\0\0\0\0\0\0\0\0".as_slice())]
+#[case::utf8_explicit(CharacterSet::Utf8, &["é", "a"], Some(4), 4, b"\xc3\xa9\0\0a\0\0\0".as_slice())]
+#[case::empty_slice(CharacterSet::Ascii, &[], Some(3), 3, b"".as_slice())]
+fn encode_fixed_string_values_builds_datatype_and_padded_bytes(
+    #[case] charset: CharacterSet,
+    #[case] values: &[&str],
+    #[case] explicit_width: Option<u32>,
+    #[case] expected_width: u32,
+    #[case] expected_bytes: &[u8],
+) {
+    let width = match explicit_width {
+        Some(width) => attr_encode::checked_fixed_width(values, width).unwrap(),
+        None => attr_encode::derived_string_width(values),
+    };
+    let (datatype, raw) =
+        attr_encode::encode_fixed_string_values(values, width, charset.clone()).unwrap();
+    assert_eq!(
+        datatype,
+        Datatype::String {
+            size: expected_width,
+            padding: StringPadding::NullPad,
+            charset,
+        }
+    );
+    assert_eq!(raw, expected_bytes);
+}
+
+#[test]
+fn encode_fixed_string_values_rejects_overlong_element() {
+    let width = NonZeroU32::new(3).unwrap();
+    assert_eq!(
+        attr_encode::encode_fixed_string_values(&["ok", "long"], width, CharacterSet::Ascii)
+            .unwrap_err(),
+        FormatError::FixedStringTooLong {
+            index: 1,
+            len: 4,
+            width: 3,
         }
     );
 }
