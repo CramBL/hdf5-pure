@@ -5,6 +5,7 @@
 pub mod attribute;
 pub mod btree_v1;
 pub mod btree_v2;
+pub mod chunk_grid;
 pub mod fractal_heap;
 pub mod fractal_heap_storage;
 pub mod free_sections;

@@ -58,6 +58,7 @@ mod attribute;
 mod attribute_policy;
 mod btree_v1;
 mod btree_v2;
+mod chunk_grid;
 mod dense_storage;
 mod extension;
 mod filter_steps;
