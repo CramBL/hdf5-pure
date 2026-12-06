@@ -1,12 +1,15 @@
-#[cfg(not(feature = "std"))]
-use alloc::boxed::Box;
-#[cfg(not(feature = "std"))]
 use alloc::vec;
+use alloc::vec::Vec;
 
 use rstest::rstest;
 
-use crate::data_read::*;
+use crate::data_read::decode;
+use crate::data_read::{self, NumericDecoder};
+use crate::datatype::Datatype;
+use crate::datatype::byte_order::DatatypeByteOrder;
 use crate::datatype::layout::FloatingPointLayout;
+use crate::datatype::numeric::NumericDecodePlan;
+use crate::error::FormatError;
 use crate::{EnumerationType, Error, H5Element, MantissaNormalization};
 use crate::{FixedPointType, FloatingPointType};
 
@@ -28,7 +31,7 @@ macro_rules! assert_targets {
 macro_rules! assert_appends {
     ($read:ident, $target:ty, $raw:expr, $datatype:expr, $first:expr) => {{
         let mut values = vec![7 as $target];
-        $read($raw, $datatype, &mut values).unwrap();
+        decode::$read($raw, $datatype, &mut values).unwrap();
         let decoder = NumericDecoder::<$target>::parse($datatype).unwrap();
         let width = NumericDecodePlan::try_from($datatype)
             .unwrap()
@@ -53,7 +56,7 @@ macro_rules! assert_rejects {
     ($read:ident, $target:ty, $raw:expr, $datatype:expr, $error:expr) => {{
         let mut values = vec![7 as $target];
         assert_eq!(
-            $read($raw, $datatype, &mut values).unwrap_err(),
+            decode::$read($raw, $datatype, &mut values).unwrap_err(),
             $error,
             "{}: {:?}",
             stringify!($read),
@@ -72,7 +75,10 @@ macro_rules! assert_rejects {
 fn reads_unsigned_offset_nibble_as_f64(#[values(false, true)] enumeration: bool) {
     let datatype = fixed(1, false, DatatypeByteOrder::LittleEndian, 4, 4);
     let datatype = maybe_enumeration(datatype, enumeration);
-    assert_eq!(read_as_f64(&[0xB0], &datatype).unwrap(), vec![11.0]);
+    assert_eq!(
+        data_read::read_as_f64(&[0xB0], &datatype).unwrap(),
+        vec![11.0]
+    );
 }
 
 #[rstest]
@@ -235,11 +241,17 @@ fn sign_extends_supported_ranges(
         ),
         enumeration,
     );
-    assert_eq!(read_as_i64(raw, &datatype).unwrap(), vec![-5, 7]);
+    assert_eq!(data_read::read_as_i64(raw, &datatype).unwrap(), vec![-5, 7]);
     assert_eq!(i8::convert_raw(raw, &datatype).unwrap(), [-5, 7]);
     assert_eq!(u8::convert_raw(raw, &datatype).unwrap(), [0, 7]);
-    assert_eq!(read_as_f64(raw, &datatype).unwrap(), vec![-5.0, 7.0]);
-    assert_eq!(read_as_f32(raw, &datatype).unwrap(), vec![-5.0, 7.0]);
+    assert_eq!(
+        data_read::read_as_f64(raw, &datatype).unwrap(),
+        vec![-5.0, 7.0]
+    );
+    assert_eq!(
+        data_read::read_as_f32(raw, &datatype).unwrap(),
+        vec![-5.0, 7.0]
+    );
 }
 
 fn fixed(
@@ -278,7 +290,7 @@ fn decodes_ieee_binary32_with_each_padding_value(
         ),
     );
     assert_eq!(
-        super::read_as_f64(&1.5f32.to_le_bytes(), &datatype).unwrap(),
+        data_read::read_as_f64(&1.5f32.to_le_bytes(), &datatype).unwrap(),
         [1.5],
     );
 }
