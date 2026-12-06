@@ -4,17 +4,22 @@ use alloc::{vec, vec::Vec};
 #[cfg(feature = "std")]
 use std::collections::BTreeMap;
 
+#[cfg(test)]
+use hdf5_pure_core::__private::FileRegion;
 use hdf5_pure_core::__private::{
-    FileRange, FileRegion, MetadataBytesExt, MetadataFrame, ReadAt, ResidentReadAt,
+    FileRange, MetadataBytesExt, MetadataFrame, ReadAt, ResidentReadAt,
 };
+#[cfg(test)]
 use hdf5_pure_core::AddressRange;
 use hdf5_pure_core::MetadataBytes;
 use hdf5_pure_core::PhysicalAddress;
 
+#[cfg(test)]
 use crate::address::BaseAddressExt;
 #[cfg(any(test, doc))]
 use crate::address::StoredAddressExt;
-use crate::address::{AddressMap, BaseAddress, StoredAddress};
+#[cfg(test)]
+use crate::address::{BaseAddress, StoredAddress};
 use crate::convert::Narrow;
 use crate::error::FormatError;
 
@@ -598,36 +603,6 @@ impl Source for MetadataFrame<'_> {
     }
 }
 
-/// Interprets a legacy locator's base-relative endpoints as stored positions.
-///
-/// The caller initializes the locator with [`BaseAddressExt::ZERO`]. The numeric endpoints are
-/// stored positions, and the metadata owner's physical range is maintained separately.
-///
-/// # Errors
-///
-/// Returns errors from [`BaseAddressExt::relative`] and [`AddressRange::new`].
-pub(crate) fn legacy_stored_range(
-    range: FileRange,
-) -> Result<AddressRange<StoredAddress>, FormatError> {
-    AddressMap::from_effective_base(BaseAddress::ZERO).to_stored_range(range)
-}
-
-/// Borrows the owner's bytes in the coordinate frame used by a legacy locator.
-///
-/// `range` is the locator's range before physical-origin resolution. The owner retains its
-/// physical range independently of this parser view.
-///
-/// # Errors
-///
-/// Returns [`FormatError::FileRegionLengthMismatch`] if the locator's extent differs from the
-/// byte count.
-pub(crate) fn legacy_framed_region<'a>(
-    range: FileRange,
-    bytes: &'a MetadataBytes<'_>,
-) -> Result<FileRegion<'a>, FormatError> {
-    FileRegion::new(range, bytes)
-}
-
 fn metadata_range(origin: u64, offset: u64, len: usize) -> Result<FileRange, FormatError> {
     FileRange::new(
         PhysicalAddress::new(origin).checked_add(offset)?,
@@ -1131,8 +1106,7 @@ mod tests {
         assert_eq!(bytes.as_ref(), &[5, 6]);
         assert_eq!(bytes.as_ptr(), data[4..].as_ptr());
         let legacy =
-            legacy_framed_region(FileRange::new(PhysicalAddress::new(1), 2).unwrap(), &bytes)
-                .unwrap();
+            FileRegion::new(FileRange::new(PhysicalAddress::new(1), 2).unwrap(), &bytes).unwrap();
         assert_eq!(legacy.range().start().get(), 1);
         assert_eq!(legacy.bytes(), &[5, 6]);
         use hdf5_pure_metadata::__private::RangeReader;
@@ -1405,7 +1379,7 @@ mod tests {
         assert_eq!(source.inner.0.last_read.get(), Some(4625));
         let region = first.region();
         assert_eq!(region.range().start().get(), 0x1_0000_1211);
-        let legacy = legacy_framed_region(range, &first).unwrap();
+        let legacy = FileRegion::new(range, &first).unwrap();
         assert_eq!(legacy.range(), range);
         assert_eq!(legacy.bytes().as_ptr(), first.as_ptr());
         drop(source.cache.try_lock().unwrap());

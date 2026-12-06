@@ -30,7 +30,6 @@ pub use backend::{MetadataCacheConfig, MetadataCacheStats, Source};
 pub use backend::{MetadataCachingSource, ReadSeekSource};
 #[cfg(feature = "std")]
 pub(crate) use backend::{MetadataReadCache, ValidatedSource};
-pub(crate) use backend::{legacy_framed_region, legacy_stored_range};
 
 #[cfg(any(feature = "std", test, doc))]
 pub(crate) use original::{OriginalSource, OriginalSourceReader};

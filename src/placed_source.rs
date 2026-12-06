@@ -10,7 +10,6 @@ use crate::address::AddressMap;
 use crate::address::BaseAddress;
 use crate::address::BaseAddressExt;
 use crate::address::ImageFormat;
-use crate::convert::Narrow;
 use crate::error::FormatError;
 use crate::source::PhysicalView;
 use crate::source::StoredView;
@@ -47,15 +46,6 @@ impl PlacedSource {
     /// Borrows a stored-coordinate view with `start` as its effective base.
     pub(crate) fn framed(&self) -> StoredView<&Self> {
         self.physical(FormatWidths::EIGHT).stored()
-    }
-
-    /// Returns the length of each metadata read, in the order of the reads.
-    pub(crate) fn read_lengths(&self) -> Vec<u64> {
-        self.reads
-            .borrow()
-            .iter()
-            .map(|&(_, len)| len.to_u64())
-            .collect()
     }
 }
 

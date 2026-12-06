@@ -446,8 +446,6 @@ pub mod _guide;
 #[cfg(any(feature = "std", test))]
 pub(crate) mod access_mode;
 pub(crate) mod address;
-#[cfg(test)]
-pub(crate) mod array_test;
 pub(crate) mod attribute;
 pub(crate) mod attribute_info;
 mod attribute_policy;
