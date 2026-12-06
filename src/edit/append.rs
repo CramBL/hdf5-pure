@@ -332,7 +332,7 @@ impl WriteEngine {
                 .pipeline
                 .as_ref()
                 .is_some_and(|p| !super::pipeline_lossless(p))
-                && !st.index.flags().partial_edge_chunks_stored_raw(),
+                && !st.index.flags().partial_edge_chunks_stored_unfiltered(),
             full_batch_elems: self.batch_elems(st.index.chunk_bytes(), chunk_elems),
         })
     }
@@ -787,7 +787,8 @@ impl WriteEngine {
             return false;
         };
         let dl = parsed.into_value().into_layout();
-        if matches!(&dl, DataLayout::Chunked { flags, .. } if flags.partial_edge_chunks_stored_raw())
+        if let DataLayout::Chunked { flags, .. } = &dl
+            && flags.partial_edge_chunks_stored_unfiltered()
         {
             return false;
         }

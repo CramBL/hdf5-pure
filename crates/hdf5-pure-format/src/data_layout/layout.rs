@@ -509,7 +509,7 @@ impl ChunkedLayoutFlags {
     /// Returns `true` if a chunk that extends past the dataset's extent is
     /// stored with the filter pipeline skipped,
     /// [`DONT_FILTER_PARTIAL_BOUND_CHUNKS`].
-    pub const fn partial_edge_chunks_stored_raw(self) -> bool {
+    pub const fn partial_edge_chunks_stored_unfiltered(self) -> bool {
         self.0 & DONT_FILTER_PARTIAL_BOUND_CHUNKS != 0
     }
 

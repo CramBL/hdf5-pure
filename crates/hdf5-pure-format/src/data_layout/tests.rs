@@ -388,7 +388,7 @@ fn v4_chunked_flags_reach_the_parsed_layout(#[case] raw: u8, #[case] stored_raw:
         panic!("expected a chunked layout, got {layout:?}");
     };
     assert_eq!(flags, ChunkedLayoutFlags::new(raw));
-    assert_eq!(flags.partial_edge_chunks_stored_raw(), stored_raw);
+    assert_eq!(flags.partial_edge_chunks_stored_unfiltered(), stored_raw);
 }
 
 #[test]

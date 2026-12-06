@@ -281,7 +281,7 @@ fn a_created_dataset_stores_each_chunk_as_libhdf5_creates_it(
     fixture.assert_stored(&created, &values);
     let flags = layout_flags(&created);
     assert_eq!(
-        (flags.partial_edge_chunks_stored_raw(), flags),
+        (flags.partial_edge_chunks_stored_unfiltered(), flags),
         (raw_edges, layout_flags(&reference))
     );
     assert_eq!(
@@ -1086,7 +1086,7 @@ fn a_repack_that_re_encodes_a_dataset_keeps_its_partial_edge_filtering(
     );
     let flags = layout_flags(&repacked);
     assert_eq!(
-        (flags.partial_edge_chunks_stored_raw(), flags),
+        (flags.partial_edge_chunks_stored_unfiltered(), flags),
         (raw_edges, layout_flags(&original))
     );
 
@@ -1183,7 +1183,7 @@ fn a_repack_that_restages_variable_length_elements_keeps_the_partial_edge_filter
     );
     let flags = layout_flags(&repacked);
     assert_eq!(
-        (flags.partial_edge_chunks_stored_raw(), flags),
+        (flags.partial_edge_chunks_stored_unfiltered(), flags),
         (raw_edges, layout_flags(&original))
     );
     assert_eq!(source.read_libhdf5(&repacked), values);

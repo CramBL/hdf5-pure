@@ -1252,7 +1252,7 @@ fn a_verbatim_plan_stores_the_partial_edge_chunk_flag_it_is_given(
     else {
         panic!("a verbatim plan stores a chunked layout");
     };
-    assert_eq!(flags.partial_edge_chunks_stored_raw(), stored_raw);
+    assert_eq!(flags.partial_edge_chunks_stored_unfiltered(), stored_raw);
 }
 
 #[test]

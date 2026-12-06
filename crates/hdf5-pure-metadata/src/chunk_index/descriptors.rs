@@ -24,15 +24,15 @@ pub enum ChunkFiltering {
     /// it skipped for this chunk.
     Filtered { filter_mask: u32 },
     /// The stored bytes are the chunk's data.
-    Raw,
+    Unfiltered,
 }
 
 impl ChunkFiltering {
     /// Returns how `chunk` is stored, from the layout flags and the chunk's
     /// place in the dataset.
     ///
-    /// Under [`ChunkedLayoutFlags::partial_edge_chunks_stored_raw`] a chunk
-    /// that extends past the dataset's extent is [`Self::Raw`]. Every other
+    /// Under [`ChunkedLayoutFlags::partial_edge_chunks_stored_unfiltered`] a chunk
+    /// that extends past the dataset's extent is [`Self::Unfiltered`]. Every other
     /// chunk is [`Self::Filtered`], with the mask its index record stores.
     pub fn for_chunk(
         flags: ChunkedLayoutFlags,
@@ -40,10 +40,10 @@ impl ChunkFiltering {
         ds_dims: &[u64],
         chunk: &ChunkInfo,
     ) -> Self {
-        if flags.partial_edge_chunks_stored_raw()
+        if flags.partial_edge_chunks_stored_unfiltered()
             && extends_past_extent(chunk_dims, ds_dims, &chunk.offsets)
         {
-            return Self::Raw;
+            return Self::Unfiltered;
         }
         Self::Filtered {
             filter_mask: chunk.filter_mask,

@@ -165,7 +165,8 @@ impl ChunkIndex {
 /// Obtain chunks from [`Dataset::chunks`](crate::Dataset::chunks), which reads the chunk index
 /// and filter metadata without reading chunk data. Each chunk retains the originating dataset's
 /// ordered pipeline. [`Self::filters`] reports which filters were applied, skipped, or bypassed
-/// for a raw partial edge chunk. [`Self::filter_mask`] returns the recorded bits separately.
+/// for an unfiltered partial edge chunk. [`Self::filter_mask`] returns the recorded bits
+/// separately.
 #[derive(Debug, Clone, PartialEq, Eq)]
 #[non_exhaustive]
 pub struct Chunk {
@@ -176,13 +177,13 @@ pub struct Chunk {
     /// The absolute file offset of this chunk's stored bytes.
     pub address: u64,
     /// The number of bytes stored at [`address`](Self::address): the filtered
-    /// (compressed) size for a filtered dataset, or the raw chunk byte size
+    /// (compressed) size for a filtered dataset, or the unfiltered chunk byte size
     /// otherwise.
     pub storage_size: u64,
     /// The recorded skip bits paired with the retained pipeline's length.
     filter_mask: PipelineFilterMask,
     filters: Arc<[Filter]>,
-    bypassed_raw: bool,
+    bypasses_pipeline: bool,
 }
 
 impl Chunk {
@@ -192,7 +193,7 @@ impl Chunk {
         address: u64,
         storage_size: u64,
         recorded_mask: u32,
-        bypassed_raw: bool,
+        bypasses_pipeline: bool,
     ) -> Result<Self, FormatError> {
         Ok(Self {
             filter_mask: PipelineFilterMask::from_raw_bits(recorded_mask, filters.len())?,
@@ -200,13 +201,13 @@ impl Chunk {
             offset,
             address,
             storage_size,
-            bypassed_raw,
+            bypasses_pipeline,
         })
     }
 
     /// Returns the recorded skip bits for interoperability and inspection.
     ///
-    /// Use [`Self::filters`] for filter dispositions. A zero mask may accompany a raw chunk
+    /// Use [`Self::filters`] for filter dispositions. A zero mask may accompany an unfiltered chunk
     /// whose layout bypasses the pipeline.
     pub fn filter_mask(&self) -> FilterMask {
         self.filter_mask.recorded_mask()
@@ -217,7 +218,7 @@ impl Chunk {
         ChunkFilterView {
             filters: &self.filters,
             mask: self.filter_mask,
-            bypassed_raw: self.bypassed_raw,
+            bypasses_pipeline: self.bypasses_pipeline,
         }
     }
 }
@@ -225,13 +226,14 @@ impl Chunk {
 /// The ordered filters and decoding dispositions of one stored chunk.
 ///
 /// Obtain this view through [`Chunk::filters`]. The chunk retains its dataset's pipeline, so
-/// the filter order is preserved after the dataset is dropped. Raw partial edge chunks report
-/// [`FilterDisposition::BypassedRaw`] for every filter, independently of the recorded mask.
+/// the filter order is preserved after the dataset is dropped. Unfiltered partial edge chunks
+/// report [`FilterDisposition::BypassedRaw`] for every filter, independently of the recorded
+/// mask.
 #[derive(Clone, Copy, Debug)]
 pub struct ChunkFilterView<'a> {
     filters: &'a [Filter],
     mask: PipelineFilterMask,
-    bypassed_raw: bool,
+    bypasses_pipeline: bool,
 }
 
 impl<'a> ChunkFilterView<'a> {
@@ -263,13 +265,13 @@ impl<'a> ChunkFilterView<'a> {
         self.mask.uninterpreted_bits()
     }
 
-    /// Returns whether the chunk's layout requires raw decoding without any filters.
+    /// Returns whether the chunk's layout requires decoding without any filters.
     pub fn bypasses_pipeline(&self) -> bool {
-        self.bypassed_raw
+        self.bypasses_pipeline
     }
 
     fn disposition(&self, skipped: bool) -> FilterDisposition {
-        if self.bypassed_raw {
+        if self.bypasses_pipeline {
             FilterDisposition::BypassedRaw
         } else if skipped {
             FilterDisposition::Skipped
@@ -284,7 +286,7 @@ impl<'a> ChunkFilterView<'a> {
 pub enum FilterDisposition {
     /// The chunk uses pipeline decoding and this filter's skip bit is clear.
     Applied,
-    /// The chunk is a raw partial edge chunk, so decoding bypasses the entire pipeline.
+    /// The chunk is an unfiltered partial edge chunk, so decoding bypasses the entire pipeline.
     BypassedRaw,
     /// The chunk uses pipeline decoding and this filter's skip bit is set.
     Skipped,

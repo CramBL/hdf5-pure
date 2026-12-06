@@ -125,7 +125,7 @@ impl FilterKind {
     ///
     /// Only LZF is. Unlike every other filter here it *can* decline a chunk:
     /// liblzf returns 0 for one it cannot shrink, and h5py's filter relies on
-    /// the optional flag to store that chunk raw with its filter-mask bit set.
+    /// the optional flag to store that chunk unfiltered with its filter-mask bit set.
     /// A mandatory LZF makes that a hard error, so h5py could not write
     /// incompressible data back into a file we wrote. (Our own writer applies
     /// LZF unconditionally — a grown stream is a valid stream — so it never
@@ -605,7 +605,7 @@ impl PartialEdgeFiltering {
     /// Returns the policy of a dataset whose data layout message stores `flags`.
     #[cfg(feature = "std")]
     pub(crate) fn from_layout_flags(flags: ChunkedLayoutFlags) -> Self {
-        if flags.partial_edge_chunks_stored_raw() {
+        if flags.partial_edge_chunks_stored_unfiltered() {
             Self::Skip
         } else {
             Self::Apply
@@ -2656,7 +2656,7 @@ pub(crate) struct VerbatimLayout {
 /// The writer prepares records through [`VerbatimChunks::new`] and plans the index immediately
 /// after their payload. The layout is the same whether the chunks are buffered or streamed.
 /// The caller passes each partial edge chunk unfiltered where
-/// [`ChunkedLayoutFlags::partial_edge_chunks_stored_raw`]
+/// [`ChunkedLayoutFlags::partial_edge_chunks_stored_unfiltered`]
 /// is `true` for `flags`: the layout message stores `flags` as given, and the plan records each
 /// chunk as `meta` describes it.
 ///

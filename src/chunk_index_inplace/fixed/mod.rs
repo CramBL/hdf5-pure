@@ -195,7 +195,7 @@ impl FixedIndex {
         };
         let partial = geometry.current_dim % geometry.chunk_elems;
         if partial != 0
-            && !geometry.flags.partial_edge_chunks_stored_raw()
+            && !geometry.flags.partial_edge_chunks_stored_unfiltered()
             && pipeline.is_some_and(|pipeline| !edit::pipeline_lossless(pipeline))
             && lossy == LossyTailReencoding::Reject
         {
@@ -261,7 +261,7 @@ impl FixedIndex {
                     })?;
             if slot == first_slot
                 && partial != 0
-                && geometry.flags.partial_edge_chunks_stored_raw()
+                && geometry.flags.partial_edge_chunks_stored_unfiltered()
                 && new_dimension / geometry.chunk_elems > first_slot
                 && pipeline.is_some_and(|pipeline| !edit::pipeline_lossless(pipeline))
             {

@@ -133,7 +133,7 @@ impl PreparedChunk {
             ChunkEncoding::FiltersSkipped => ChunkFiltering::Filtered {
                 filter_mask: every_filter_skipped(pipeline)?,
             },
-            ChunkEncoding::Raw => ChunkFiltering::Raw,
+            ChunkEncoding::Unfiltered => ChunkFiltering::Unfiltered,
         };
 
         Ok(Self {
@@ -205,7 +205,7 @@ impl PreparedChunk {
             ChunkFiltering::Filtered { filter_mask } => filter_mask,
             // `H5D__chunk_flush_entry` in `H5Dchunk.c` (HDF5 1.14.6) records mask zero for a
             // chunk it stores with the filters disabled.
-            ChunkFiltering::Raw => 0,
+            ChunkFiltering::Unfiltered => 0,
         }
     }
 }
@@ -218,7 +218,7 @@ pub(crate) enum ChunkEncoding {
     /// The chunk's data, with a filter mask that skips every filter of the pipeline.
     FiltersSkipped,
     /// The chunk's data, with a filter mask of 0.
-    Raw,
+    Unfiltered,
 }
 
 impl ChunkEncoding {
@@ -242,7 +242,7 @@ impl ChunkEncoding {
     pub(crate) fn for_decoding(decoding: ChunkDecoding) -> Self {
         match decoding {
             ChunkDecoding::Pipeline => Self::Filtered,
-            ChunkDecoding::Verbatim => Self::Raw,
+            ChunkDecoding::Verbatim => Self::Unfiltered,
         }
     }
 }
@@ -294,8 +294,8 @@ mod tests {
     }
 
     #[rstest]
-    #[case::short_raw_chunk(
-        ChunkEncoding::Raw,
+    #[case::short_unfiltered_chunk(
+        ChunkEncoding::Unfiltered,
         shuffles(1),
         12,
         "a chunk prepared for storage holds 12 of its 16 logical bytes"
@@ -327,10 +327,10 @@ mod tests {
     }
 
     #[rstest]
-    #[case::raw(ChunkEncoding::Raw, false, 0)]
+    #[case::unfiltered(ChunkEncoding::Unfiltered, false, 0)]
     #[case::skipped(ChunkEncoding::FiltersSkipped, true, 1)]
-    #[case::unfiltered(ChunkEncoding::Filtered, false, 0)]
-    fn raw_encoding_keeps_the_owned_buffer(
+    #[case::filtered_without_pipeline(ChunkEncoding::Filtered, false, 0)]
+    fn encodings_without_filtering_keep_the_owned_buffer(
         #[case] encoding: ChunkEncoding,
         #[case] with_pipeline: bool,
         #[case] mask: u32,
