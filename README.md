@@ -30,25 +30,27 @@ and runs in production on millions of devices.
 
 ## Features
 
-- **Read and write HDF5** datasets, groups, attributes and nested hierarchies, with contiguous
-  and chunked dataset storage.
 - **[In-place editing](docs/guide/editing.md)** with staged commits, dataset overwrites, attribute
   updates, object creation and deletion, and copying within or between files. Eligible files support
   bounded-memory editing.
-- **[Streaming and partial reads](docs/guide/streaming.md)** with on-demand I/O, custom sources,
-  row windows and multidimensional region selection.
-- **[Appending](docs/guide/editing.md#appending-to-an-unlimited-dataset)** with immediate, staged
-  and buffered writes to growing datasets.
-- **[File-space management](docs/guide/file-space.md)** with configurable allocation strategies,
-  persistent free-space reuse and inspection.
-- **[Configurable caching](docs/guide/streaming.md)** for metadata, decoded chunks and parsed chunk
-  indexes, with memory budgets and statistics.
-- **[Repacking](docs/guide/repack.md)** to compact files, omit selected objects, choose output
-  allocation settings and preserve eligible compressed chunks without recompression.
+- **Crash-safe commits.** An edit's content is written before the superblock points at it, so an
+  interrupted commit leaves the file in its previous state or its new one.
 - **[SWMR](docs/guide/swmr.md)** for concurrent readers following an append-only writer, interoperable
   with libhdf5 and h5py. Writing supports unfiltered, chunk-aligned appends to 1-D unlimited datasets.
 - **MATLAB v7.3 `.mat` files** with serde-based reading and writing of matrices, structs, cell arrays
   and complex values, alongside lower-level MATLAB convention helpers.
+- **[Appending](docs/guide/editing.md#appending-to-an-unlimited-dataset)** with immediate, staged
+  and buffered writes to growing datasets.
+- **[Repacking](docs/guide/repack.md)** to compact files, omit selected objects, choose output
+  allocation settings and preserve eligible compressed chunks without recompression.
+- **[File-space management](docs/guide/file-space.md)** with configurable allocation strategies,
+  persistent free-space reuse and inspection.
+- **[Streaming and partial reads](docs/guide/streaming.md)** with on-demand I/O, custom sources,
+  row windows and multidimensional region selection.
+- **[Configurable caching](docs/guide/streaming.md)** for metadata, decoded chunks and parsed chunk
+  indexes, with memory budgets and statistics.
+- **Read and write HDF5** datasets, groups, attributes and nested hierarchies, with contiguous
+  and chunked dataset storage.
 - **Typed data** with numeric conversions, compound types, enumerations, array types, variable-length
   strings and complex datasets represented as compound `{real, imag}` values. Optional `ndarray`
   integration provides N-dimensional array I/O.
