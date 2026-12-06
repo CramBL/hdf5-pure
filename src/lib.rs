@@ -570,7 +570,6 @@ pub(crate) mod writer;
 #[cfg(feature = "std")]
 pub mod mat;
 
-#[cfg(feature = "std")]
 pub(crate) mod element;
 
 #[cfg(feature = "ndarray")]

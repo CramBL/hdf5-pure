@@ -1,16 +1,11 @@
 //! Fixed-width ASCII elements with null padding.
 
-use core::mem;
+use alloc::vec::Vec;
+use core::num::NonZeroU32;
 use core::str;
 
 use crate::convert::Narrow;
-use crate::datatype::{self, CharacterSet, Datatype, StringPadding};
-use crate::edit::AppendBuilder;
-use crate::error::{Error, FormatError};
-use crate::reader::Dataset;
-use crate::type_builders::{self, DatasetBuilder};
-
-use super::{ElementDecoder, H5Element, sealed};
+use crate::error::FormatError;
 
 /// A null-padded ASCII string with `N` bytes of storage.
 ///
@@ -18,8 +13,9 @@ use super::{ElementDecoder, H5Element, sealed};
 /// bytes are preserved. [`as_bytes`](Self::as_bytes) includes the padding, and
 /// [`as_str`](Self::as_str) removes trailing null bytes.
 ///
-/// The writer stores [`H5Element`] values of this type with a fixed-width HDF5 string datatype,
-/// [`CharacterSet::Ascii`], and [`StringPadding::NullPad`]. Typed reads require that datatype
+/// The writer stores [`H5Element`](crate::H5Element) values of this type with a fixed-width HDF5
+/// string datatype, [`CharacterSet::Ascii`](crate::CharacterSet::Ascii), and
+/// [`StringPadding::NullPad`](crate::StringPadding::NullPad). Typed reads require that datatype
 /// and the same width, including for an empty dataset, and reject non-ASCII stored bytes.
 ///
 /// # Examples
@@ -65,16 +61,16 @@ impl<const N: usize> FixedAscii<N> {
     /// # Ok::<(), hdf5_pure::FormatError>(())
     /// ```
     pub fn new(value: impl AsRef<[u8]>) -> Result<Self, FormatError> {
-        let width = width::<N>()?;
+        let width = FixedAsciiWidth::<N>::parse()?;
         let value = value.as_ref();
         if value.len() > N {
             return Err(FormatError::FixedStringTooLong {
                 index: 0,
                 len: value.len(),
-                width,
+                width: width.get().get(),
             });
         }
-        validate_ascii(value)?;
+        require_ascii(value)?;
         let mut bytes = [0; N];
         bytes[..value.len()].copy_from_slice(value);
         Ok(Self { bytes })
@@ -107,144 +103,53 @@ impl<const N: usize> FixedAscii<N> {
     }
 }
 
-impl<const N: usize> sealed::Sealed for FixedAscii<N> {
-    fn convert_scalar(raw: &[u8], datatype: &Datatype) -> Result<Self, Error> {
-        AsciiDecoder::<N>::parse_decoder(datatype)?;
-        if raw.len() != N {
-            return Err(FormatError::DataSizeMismatch {
+/// A checked nonzero HDF5 string width for [`FixedAscii<N>`].
+#[derive(Clone, Copy, Debug)]
+pub(super) struct FixedAsciiWidth<const N: usize> {
+    width: NonZeroU32,
+}
+
+impl<const N: usize> FixedAsciiWidth<N> {
+    pub(super) fn parse() -> Result<Self, FormatError> {
+        let width: u32 = N.narrow()?;
+        let width = NonZeroU32::new(width).ok_or(FormatError::ZeroFixedStringWidth)?;
+        Ok(Self { width })
+    }
+
+    pub(super) fn get(self) -> NonZeroU32 {
+        self.width
+    }
+
+    pub(super) fn decode_scalar(self, raw: &[u8]) -> Result<FixedAscii<N>, FormatError> {
+        let bytes: &[u8; N] = raw
+            .try_into()
+            .map_err(|_error| FormatError::DataSizeMismatch {
                 expected: N,
                 actual: raw.len(),
-            }
-            .into());
-        }
-        Ok(Self::new(raw)?)
-    }
-}
-
-impl<const N: usize> H5Element for FixedAscii<N> {
-    fn datatype() -> Result<Datatype, FormatError> {
-        datatype::<N>()
+            })?;
+        require_ascii(bytes)?;
+        Ok(FixedAscii { bytes: *bytes })
     }
 
-    fn read_from(dataset: &Dataset) -> Result<Vec<Self>, Error> {
-        dataset.read_whole_decoded::<Self, AsciiDecoder<N>>()
-    }
-
-    fn write_into(builder: &mut DatasetBuilder, data: &[Self]) {
-        match datatype::<N>() {
-            Ok(datatype) => {
-                let mut bytes = Vec::with_capacity(mem::size_of_val(data));
-                for value in data {
-                    bytes.extend_from_slice(value.as_bytes());
-                }
-                builder.with_raw_data(datatype, bytes, data.len() as u64);
-            }
-            Err(error) => {
-                builder.with_raw_data(type_builders::make_u8_type(), Vec::new(), data.len() as u64);
-                builder.data = Some(Err(Box::new(error)));
-            }
-        }
-    }
-
-    fn append_into(builder: &mut AppendBuilder, data: &[Self]) {
-        match datatype::<N>() {
-            Ok(datatype) => builder.set_dt(datatype),
-            Err(error) => {
-                builder.set_error(error);
-                return;
-            }
-        }
-        for value in data {
-            builder.append_raw(value.as_bytes());
-        }
-    }
-
-    fn fill_bytes(self) -> Vec<u8> {
-        self.bytes.to_vec()
-    }
-
-    fn convert_raw(raw: &[u8], datatype: &Datatype) -> Result<Vec<Self>, Error> {
-        let decoder = AsciiDecoder::<N>::parse_decoder(datatype)?;
-        let mut output = Vec::new();
-        decoder.append_values(raw, &mut output)?;
-        Ok(output)
-    }
-}
-
-/// A decoder for null-padded ASCII strings of `N` bytes.
-pub(super) struct AsciiDecoder<const N: usize>;
-
-impl<const N: usize> ElementDecoder<FixedAscii<N>> for AsciiDecoder<N> {
-    fn parse_decoder(stored: &Datatype) -> Result<Self, Error> {
-        let expected = datatype::<N>()?;
-        if stored != &expected {
-            return Err(FormatError::TypeMismatch {
-                expected: "null-padded ASCII string with matching width",
-                actual: datatype::datatype_class_name(stored),
-            }
-            .into());
-        }
-        Ok(Self)
-    }
-
-    fn decoded_width(datatype: &Datatype) -> u32 {
-        datatype.type_size()
-    }
-
-    fn append_values(&self, raw: &[u8], output: &mut Vec<FixedAscii<N>>) -> Result<(), Error> {
+    pub(super) fn append_decoded(
+        self,
+        raw: &[u8],
+        output: &mut Vec<FixedAscii<N>>,
+    ) -> Result<(), FormatError> {
         let (elements, remainder) = raw.as_chunks::<N>();
         if !remainder.is_empty() {
             return Err(FormatError::DataSizeMismatch {
                 expected: raw.len() - remainder.len(),
                 actual: raw.len(),
-            }
-            .into());
+            });
         }
-        validate_ascii(raw)?;
-        output.extend(elements.iter().map(|bytes| FixedAscii { bytes: *bytes }));
+        require_ascii(raw)?;
+        output.extend(elements.iter().map(|&bytes| FixedAscii { bytes }));
         Ok(())
     }
 }
 
-/// Constructs a fixed-width string datatype with ASCII encoding and null padding.
-///
-/// The encoding and padding are defined in "The Datatype Message" of the
-/// [format specification, version 4.0][spec].
-///
-/// # Errors
-///
-/// Returns [`FormatError::ZeroFixedStringWidth`] if `N` is zero, or
-/// [`FormatError::ValueTooLargeForRepresentation`] if `N` exceeds [`u32::MAX`].
-///
-/// [spec]: https://support.hdfgroup.org/documentation/hdf5/latest/_f_m_t4.html#subsubsec_fmt4_dataobject_hdr_msg_dtmessage
-fn datatype<const N: usize>() -> Result<Datatype, FormatError> {
-    Ok(Datatype::String {
-        size: width::<N>()?,
-        padding: StringPadding::NullPad,
-        charset: CharacterSet::Ascii,
-    })
-}
-
-/// Converts the storage width to a nonzero HDF5 string width.
-///
-/// # Errors
-///
-/// Returns [`FormatError::ZeroFixedStringWidth`] if `N` is zero, or
-/// [`FormatError::ValueTooLargeForRepresentation`] if `N` exceeds [`u32::MAX`].
-fn width<const N: usize>() -> Result<u32, FormatError> {
-    let width: u32 = N.narrow()?;
-    if width == 0 {
-        return Err(FormatError::ZeroFixedStringWidth);
-    }
-    Ok(width)
-}
-
-/// Rejects the first byte outside ASCII.
-///
-/// # Errors
-///
-/// Returns [`FormatError::InvalidAscii`] with the byte and its zero-based offset in `bytes`.
-fn validate_ascii(bytes: &[u8]) -> Result<(), FormatError> {
+fn require_ascii(bytes: &[u8]) -> Result<(), FormatError> {
     if let Some((index, &byte)) = bytes.iter().enumerate().find(|(_, byte)| !byte.is_ascii()) {
         return Err(FormatError::InvalidAscii { index, byte });
     }
