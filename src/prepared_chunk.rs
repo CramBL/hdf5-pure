@@ -4,12 +4,14 @@
 use alloc::format;
 use alloc::vec;
 use alloc::vec::Vec;
+use core::num::{NonZeroU32, NonZeroUsize};
 
 use hdf5_pure_core::__private::PipelineFilterMask;
 
+use crate::FillTime;
 use crate::chunk_index::ChunkFiltering;
 use crate::chunked_read::{ChunkDecoding, LogicalChunkSize};
-use crate::chunked_write::ChunkTraversal;
+use crate::chunked_write::{ChunkOptions, ChunkTraversal, StorageAllocation};
 use crate::convert::Narrow;
 use crate::data_layout::ChunkedLayoutFlags;
 use crate::error::FormatError;
@@ -18,6 +20,149 @@ use crate::filter_pipeline::{FilterPipeline, FilterStepsRef};
 use crate::filters;
 use crate::filters::ChunkContext;
 use crate::filters::FilterScratch;
+
+/// Encoded chunks and width-independent metadata prepared from dataset element bytes.
+///
+/// [`PreparedChunkPayload::encode`] builds the filter pipeline and encodes chunks without file
+/// widths or chunk-index planning. [`CompressedChunkSet::from_prepared`] combines the payload with
+/// a [`PlannedChunkIndex`] for layout measurement and emission.
+///
+/// [`CompressedChunkSet::from_prepared`]: crate::chunked_write::CompressedChunkSet::from_prepared
+/// [`PlannedChunkIndex`]: crate::chunked_write::PlannedChunkIndex
+#[derive(Debug)]
+pub(crate) struct PreparedChunkPayload {
+    chunks: Vec<PreparedChunk>,
+    chunk_dims_u32: Vec<u32>,
+    element_size: NonZeroU32,
+    chunk_bytes: u32,
+    flags: ChunkedLayoutFlags,
+    allocation: StorageAllocation,
+    pipeline_message: Option<Vec<u8>>,
+}
+
+impl PreparedChunkPayload {
+    /// Builds the filter pipeline and encodes dataset chunks from `raw_data`.
+    ///
+    /// With [`StorageAllocation::Unallocated`], returns an empty chunk list and retains
+    /// [`ChunkOptions::unallocated_pipeline`] when present. With [`StorageAllocation::Allocated`],
+    /// encodes every chunk through [`PreparedChunk::encode_dataset`].
+    ///
+    /// # Errors
+    ///
+    /// Returns [`FormatError::InvalidChunkGeometry`] if a chunk exceeds [`u32::MAX`] bytes,
+    /// [`FormatError::ValueTooLargeForRepresentation`] if a chunk dimension exceeds [`u32::MAX`],
+    /// or [`FormatError::ValueTooLargeForPlatform`] if an element size or chunk length exceeds
+    /// [`usize::MAX`]. Propagates filter-pipeline errors from [`ChunkOptions::build_pipeline`] and
+    /// [`ChunkOptions::build_pipeline_with`], and chunk encoding errors from
+    /// [`PreparedChunk::encode_dataset`].
+    pub(crate) fn encode(
+        options: &ChunkOptions,
+        ctx: ChunkContext<'_>,
+        shape: &[u64],
+        fill: FillPattern<'_>,
+        fill_time: FillTime,
+        allocation: StorageAllocation,
+        raw_data: &[u8],
+    ) -> Result<Self, FormatError> {
+        let chunk_dims = ctx.chunk_dims;
+        let element_size = ctx.element_size.narrow::<NonZeroUsize>()?;
+        let chunk_bytes: u32 = LogicalChunkSize::bounded(chunk_dims, element_size)?.narrow()?;
+        let mut scratch = FilterScratch::new();
+        let pipeline = match allocation {
+            StorageAllocation::Allocated => {
+                options.build_pipeline_with(&mut scratch, &ctx, fill)?
+            }
+            StorageAllocation::Unallocated if options.unallocated_pipeline.is_some() => None,
+            StorageAllocation::Unallocated => options.build_pipeline(&ctx, fill)?,
+        };
+        let pipeline_message = match allocation {
+            StorageAllocation::Unallocated if options.unallocated_pipeline.is_some() => options
+                .unallocated_pipeline
+                .as_ref()
+                .map(|pipeline| pipeline.as_bytes().to_vec()),
+            _ => pipeline.as_ref().map(FilterPipeline::to_bytes),
+        };
+        let flags = options.layout_flags();
+        let chunks = match allocation {
+            StorageAllocation::Allocated => PreparedChunk::encode_dataset(
+                &mut scratch,
+                pipeline.as_ref(),
+                ctx,
+                flags,
+                shape,
+                fill.for_fill_time(fill_time),
+                raw_data,
+            )?,
+            StorageAllocation::Unallocated => Vec::new(),
+        };
+        let mut chunk_dims_u32 = Vec::with_capacity(chunk_dims.len());
+        for &dimension in chunk_dims {
+            chunk_dims_u32.push(dimension.narrow()?);
+        }
+        Ok(Self {
+            chunks,
+            chunk_dims_u32,
+            element_size: ctx.element_size,
+            chunk_bytes,
+            flags,
+            allocation,
+            pipeline_message,
+        })
+    }
+
+    #[cfg(test)]
+    pub(crate) fn chunks(&self) -> &[PreparedChunk] {
+        &self.chunks
+    }
+
+    #[cfg(test)]
+    pub(crate) fn chunk_bytes(&self) -> u32 {
+        self.chunk_bytes
+    }
+
+    #[cfg(test)]
+    pub(crate) fn flags(&self) -> ChunkedLayoutFlags {
+        self.flags
+    }
+
+    #[cfg(test)]
+    pub(crate) fn pipeline_message(&self) -> Option<&[u8]> {
+        self.pipeline_message.as_deref()
+    }
+
+    /// Consumes the payload and returns its encoded chunks and metadata.
+    pub(crate) fn into_parts(self) -> PreparedChunkPayloadParts {
+        let Self {
+            chunks,
+            chunk_dims_u32,
+            element_size,
+            chunk_bytes,
+            flags,
+            allocation,
+            pipeline_message,
+        } = self;
+        PreparedChunkPayloadParts {
+            chunks,
+            chunk_dims_u32,
+            element_size,
+            chunk_bytes,
+            flags,
+            allocation,
+            pipeline_message,
+        }
+    }
+}
+
+/// Owned fields extracted from [`PreparedChunkPayload`] for chunk-index assembly.
+pub(crate) struct PreparedChunkPayloadParts {
+    pub(crate) chunks: Vec<PreparedChunk>,
+    pub(crate) chunk_dims_u32: Vec<u32>,
+    pub(crate) element_size: NonZeroU32,
+    pub(crate) chunk_bytes: u32,
+    pub(crate) flags: ChunkedLayoutFlags,
+    pub(crate) allocation: StorageAllocation,
+    pub(crate) pipeline_message: Option<Vec<u8>>,
+}
 
 /// A chunk ready to be written: its stored bytes, and whether a reader runs them through the
 /// filter pipeline, with the mask of a filtered chunk.
@@ -641,18 +786,22 @@ fn pipeline_is_lossy(pipeline: &FilterPipeline) -> bool {
 #[cfg(test)]
 mod tests {
     use hdf5_pure_core::FillTime;
-    use hdf5_pure_format::__private::FILTER_PIPELINE_VERSION_TWO;
+    use hdf5_pure_format::__private::{FILTER_PIPELINE_VERSION_TWO, OwnedBody};
     use rstest::rstest;
 
     use super::*;
     use crate::FloatingPointType;
+    use crate::chunked_write::{FilterKind, PartialEdgeFiltering};
     use crate::convert;
     use crate::data_layout::DONT_FILTER_PARTIAL_BOUND_CHUNKS;
     use crate::datatype::Datatype;
     use crate::datatype::byte_order::DatatypeByteOrder;
     use crate::datatype::layout::FloatingPointLayout;
-    use crate::filter_pipeline::{FILTER_SCALEOFFSET, FILTER_SHUFFLE, FilterDescription};
+    use crate::filter_pipeline::{
+        FILTER_SCALEOFFSET, FILTER_SHUFFLE, FilterDescription, RetainedFilterPipeline,
+    };
     use crate::scaleoffset::{self, FillAvailability, ScaleOffset};
+    use crate::shared_message::ResolvedBody;
 
     #[rstest]
     #[case::no_filters(0, 0)]
@@ -1155,6 +1304,67 @@ mod tests {
             error,
             FormatError::InvalidChunkGeometry("single-chunk append must span exactly one chunk")
         );
+    }
+
+    #[test]
+    fn prepared_chunk_payload_encodes_filtered_and_partial_edge_chunks_without_index_state() {
+        let mut options = ChunkOptions {
+            chunk_dims: Some(vec![4]),
+            partial_edge_filtering: Some(PartialEdgeFiltering::Skip),
+            ..ChunkOptions::default()
+        };
+        options.set_filter(FilterKind::Shuffle);
+        let fill_bytes = (-7_i32).to_le_bytes();
+        let fill = FillPattern::new(FillTime::IfSet, Some(&fill_bytes), convert::nz(4));
+        let raw = i32_bytes(&[1, 2, 3, 4, 5, 6]);
+        let payload = PreparedChunkPayload::encode(
+            &options,
+            filters::basic_chunk_context(&[4], 4),
+            &[6],
+            fill,
+            FillTime::IfSet,
+            StorageAllocation::Allocated,
+            &raw,
+        )
+        .unwrap();
+        assert_eq!(payload.chunk_bytes(), 16);
+        assert_eq!(
+            payload.flags(),
+            ChunkedLayoutFlags::new(DONT_FILTER_PARTIAL_BOUND_CHUNKS)
+        );
+        assert!(payload.pipeline_message().is_some());
+        assert_eq!(payload.chunks().len(), 2);
+        assert_eq!(payload.chunks()[0].filter_mask(), 0);
+        assert_ne!(payload.chunks()[0].bytes(), i32_bytes(&[1, 2, 3, 4]));
+        assert_eq!(payload.chunks()[1].filter_mask(), 0);
+        assert_eq!(payload.chunks()[1].bytes(), i32_bytes(&[5, 6, -7, -7]));
+    }
+
+    #[test]
+    fn prepared_chunk_payload_preserves_retained_unallocated_pipeline_without_chunks() {
+        let (_, retained) = RetainedFilterPipeline::from_resolved(ResolvedBody::Shared(
+            OwnedBody::exact_object(shuffles(1).to_bytes()),
+        ))
+        .unwrap();
+        let expected = retained.as_bytes().to_vec();
+        let options = ChunkOptions {
+            chunk_dims: Some(vec![4]),
+            unallocated_pipeline: Some(retained),
+            ..ChunkOptions::default()
+        };
+        let payload = PreparedChunkPayload::encode(
+            &options,
+            filters::basic_chunk_context(&[4], 4),
+            &[6],
+            FillPattern::ZERO,
+            FillTime::IfSet,
+            StorageAllocation::Unallocated,
+            &[],
+        )
+        .unwrap();
+        assert!(payload.chunks().is_empty());
+        assert_eq!(payload.chunk_bytes(), 16);
+        assert_eq!(payload.pipeline_message(), Some(expected.as_slice()));
     }
 
     fn i32_bytes(values: &[i32]) -> Vec<u8> {

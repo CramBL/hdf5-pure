@@ -47,7 +47,7 @@ use crate::filter_pipeline::{
 use crate::filters::ChunkContext;
 use crate::filters::FilterScratch;
 use crate::layout_info::FilterId;
-use crate::prepared_chunk::PreparedChunk;
+use crate::prepared_chunk::{PreparedChunk, PreparedChunkPayload, PreparedChunkPayloadParts};
 use crate::scaleoffset::{self, FillAvailability, ScaleOffset};
 use crate::width::FormatWidths;
 use crate::width::LengthWidth;
@@ -443,66 +443,6 @@ impl ChunkOptions {
         }
     }
 
-    /// Builds layout and pipeline messages for object-header sizing from dataset metadata.
-    ///
-    /// The layout is for sizing, with the same encoded length as the final layout. The pipeline
-    /// message contains the final filter parameters.
-    ///
-    /// # Errors
-    ///
-    /// Propagates errors from [`Self::build_pipeline`].
-    ///
-    /// Returns [`FormatError::ChunkedReadError`] if the chunk-index geometry is unsupported or
-    /// exceeds the writer's index limits, or [`FormatError::InvalidChunkGeometry`] if the layout
-    /// has too many dimensions.
-    ///
-    /// Returns [`FormatError::ValueTooLargeForRepresentation`] if a chunk dimension exceeds its
-    /// stored width, or [`FormatError::ValueTooLargeForPlatform`] if an element size or chunk
-    /// count exceeds [`usize::MAX`].
-    pub(crate) fn measure_header(
-        &self,
-        widths: FormatWidths,
-        shape: &[u64],
-        ctx: ChunkContext<'_>,
-        maxshape: Option<&[MaxExtent]>,
-        fill: FillPattern<'_>,
-        allocation: StorageAllocation,
-    ) -> Result<ChunkedHeader<'static>, FormatError> {
-        let pipeline = self.build_pipeline(&ctx, fill)?;
-        let element_size = ctx.element_size.narrow::<NonZeroUsize>()?;
-        let chunk_bytes = LogicalChunkSize::bounded(ctx.chunk_dims, element_size)?.to_u64();
-        let (kind, _, _) = plan_index_slots(
-            widths,
-            shape,
-            ctx.chunk_dims,
-            maxshape,
-            chunk_bytes,
-            pipeline.is_some(),
-            allocation,
-        )?;
-        let chunk_dims = ctx
-            .chunk_dims
-            .iter()
-            .map(|&dimension| dimension.narrow())
-            .collect::<Result<Vec<u32>, _>>()?;
-        Ok(ChunkedHeader {
-            layout: kind.build_layout(
-                widths,
-                self.layout_flags(),
-                Cow::Owned(chunk_dims),
-                element_size,
-                &[ChunkRecord {
-                    address: StoredAddress::new(0),
-                    stored_size: 0,
-                    filter_mask: 0,
-                }],
-                Some(StoredAddress::new(0)),
-                pipeline.is_some(),
-            )?,
-            pipeline_message: pipeline.as_ref().map(FilterPipeline::to_bytes),
-        })
-    }
-
     /// Checks that a dataset under [`PartialEdgeFiltering::Skip`] is stored chunked.
     ///
     /// A dataset is stored chunked where [`is_chunked`](Self::is_chunked) returns `true` or
@@ -585,10 +525,19 @@ impl ChunkOptions {
 
     /// Returns the data layout flags of the partial edge filtering policy, or of
     /// [`PartialEdgeFiltering::Apply`] where the caller sets none.
-    fn layout_flags(&self) -> ChunkedLayoutFlags {
+    pub(crate) fn layout_flags(&self) -> ChunkedLayoutFlags {
         self.partial_edge_filtering
             .unwrap_or_default()
             .layout_flags()
+    }
+
+    /// Returns `true` if the writer emits a filter pipeline message for these options and
+    /// `allocation`.
+    pub(crate) fn has_filters(&self, allocation: StorageAllocation) -> bool {
+        match allocation {
+            StorageAllocation::Unallocated if self.unallocated_pipeline.is_some() => true,
+            _ => !self.filters.is_empty(),
+        }
     }
 }
 
@@ -973,6 +922,58 @@ pub(crate) fn chunk_index_len(
     }
 }
 
+/// A chunked dataset's planned index kind and slot assignments, before payload attachment.
+pub(crate) struct PlannedChunkIndex {
+    widths: FormatWidths,
+    kind: ChunkIndexKind,
+    slot_of_chunk: Vec<u64>,
+    index_slots: u64,
+    chunk_bytes: u32,
+    has_filters: bool,
+    allocation: StorageAllocation,
+}
+
+impl PlannedChunkIndex {
+    /// Plans the chunk index kind and slot assignments for a dataset geometry and file widths.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`FormatError::InvalidChunkGeometry`] if a chunk exceeds [`u32::MAX`] bytes or the
+    /// chunk geometry is invalid, [`FormatError::ValueTooLargeForPlatform`] if `element_size` or a
+    /// chunk length exceeds [`usize::MAX`], or [`FormatError::ChunkedReadError`] if the chunk
+    /// index exceeds its addressable capacity or unused-element budget.
+    pub(crate) fn plan(
+        widths: FormatWidths,
+        shape: &[u64],
+        chunk_dims: &[u64],
+        element_size: NonZeroU32,
+        maxshape: Option<&[MaxExtent]>,
+        has_filters: bool,
+        allocation: StorageAllocation,
+    ) -> Result<Self, FormatError> {
+        let element_size = element_size.narrow::<NonZeroUsize>()?;
+        let chunk_bytes: u32 = LogicalChunkSize::bounded(chunk_dims, element_size)?.narrow()?;
+        let (kind, slot_of_chunk, index_slots) = plan_index_slots(
+            widths,
+            shape,
+            chunk_dims,
+            maxshape,
+            u64::from(chunk_bytes),
+            has_filters,
+            allocation,
+        )?;
+        Ok(Self {
+            widths,
+            kind,
+            slot_of_chunk,
+            index_slots,
+            chunk_bytes,
+            has_filters,
+            allocation,
+        })
+    }
+}
+
 /// A chunked dataset's encoded chunks and address-independent index properties.
 ///
 /// The writer retains encoded chunks across measurement, placement, and emission. Payload emission,
@@ -1001,6 +1002,59 @@ pub(crate) struct CompressedChunkSet {
 }
 
 impl CompressedChunkSet {
+    /// Combines a planned chunk index with its prepared chunk payload.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`FormatError::Internal`] if `payload` and `index` have different chunk byte
+    /// lengths, filter presence, allocation, or chunk counts.
+    pub(crate) fn from_prepared(
+        index: PlannedChunkIndex,
+        payload: PreparedChunkPayload,
+    ) -> Result<Self, FormatError> {
+        let PlannedChunkIndex {
+            widths,
+            kind,
+            slot_of_chunk,
+            index_slots,
+            chunk_bytes: planned_chunk_bytes,
+            has_filters: planned_has_filters,
+            allocation: planned_allocation,
+        } = index;
+        let PreparedChunkPayloadParts {
+            chunks,
+            chunk_dims_u32,
+            element_size,
+            chunk_bytes,
+            flags,
+            allocation,
+            pipeline_message,
+        } = payload.into_parts();
+        let has_filters = pipeline_message.is_some();
+        if chunk_bytes != planned_chunk_bytes
+            || has_filters != planned_has_filters
+            || allocation != planned_allocation
+            || slot_of_chunk.len() != chunks.len()
+        {
+            return Err(FormatError::Internal(
+                "prepared chunk payload disagrees with its planned chunk index".into(),
+            ));
+        }
+        Ok(Self {
+            widths,
+            chunks,
+            chunk_dims_u32,
+            element_size,
+            chunk_bytes,
+            flags,
+            has_filters,
+            kind,
+            slot_of_chunk,
+            index_slots,
+            pipeline_message,
+        })
+    }
+
     /// Returns borrowed encoded chunks in their retained order.
     #[cfg(feature = "std")]
     pub(crate) fn chunks(&self) -> &[PreparedChunk] {
@@ -1407,6 +1461,66 @@ impl EmptyChunkIndex {
     }
 }
 
+/// Builds layout and pipeline messages for object-header sizing from dataset metadata.
+///
+/// The layout is for sizing, with the same encoded length as the final layout. The pipeline
+/// message stores the final filter parameters.
+///
+/// # Errors
+///
+/// Propagates errors from [`ChunkOptions::build_pipeline`].
+///
+/// Returns [`FormatError::ChunkedReadError`] if the chunk-index geometry is unsupported or
+/// exceeds the writer's index limits, or [`FormatError::InvalidChunkGeometry`] if a chunk exceeds
+/// [`u32::MAX`] bytes or the layout has too many dimensions.
+///
+/// Returns [`FormatError::ValueTooLargeForRepresentation`] if a chunk dimension exceeds
+/// [`u32::MAX`], or [`FormatError::ValueTooLargeForPlatform`] if an element size or chunk count
+/// exceeds [`usize::MAX`].
+pub(crate) fn measure_chunked_header(
+    widths: FormatWidths,
+    options: &ChunkOptions,
+    shape: &[u64],
+    ctx: ChunkContext<'_>,
+    maxshape: Option<&[MaxExtent]>,
+    fill: FillPattern<'_>,
+    allocation: StorageAllocation,
+) -> Result<ChunkedHeader<'static>, FormatError> {
+    let pipeline = options.build_pipeline(&ctx, fill)?;
+    let element_size = ctx.element_size.narrow::<NonZeroUsize>()?;
+    let chunk_bytes = LogicalChunkSize::bounded(ctx.chunk_dims, element_size)?.to_u64();
+    let (kind, _, _) = plan_index_slots(
+        widths,
+        shape,
+        ctx.chunk_dims,
+        maxshape,
+        chunk_bytes,
+        pipeline.is_some(),
+        allocation,
+    )?;
+    let chunk_dims = ctx
+        .chunk_dims
+        .iter()
+        .map(|&dimension| dimension.narrow())
+        .collect::<Result<Vec<u32>, _>>()?;
+    Ok(ChunkedHeader {
+        layout: kind.build_layout(
+            widths,
+            options.layout_flags(),
+            Cow::Owned(chunk_dims),
+            element_size,
+            &[ChunkRecord {
+                address: StoredAddress::new(0),
+                stored_size: 0,
+                filter_mask: 0,
+            }],
+            Some(StoredAddress::new(0)),
+            pipeline.is_some(),
+        )?,
+        pipeline_message: pipeline.as_ref().map(FilterPipeline::to_bytes),
+    })
+}
+
 /// Splits `raw_data` into chunks and encodes each one for storage, the dataset's only pass of the
 /// filter pipeline.
 ///
@@ -1436,83 +1550,18 @@ pub(crate) fn compress_chunks(
     fill_time: FillTime,
     allocation: StorageAllocation,
 ) -> Result<CompressedChunkSet, FormatError> {
-    let chunk_dims = ctx.chunk_dims;
-    let element_size = ctx.element_size.narrow::<NonZeroUsize>()?;
-    let chunk_bytes: u32 = LogicalChunkSize::bounded(chunk_dims, element_size)?.narrow()?;
-    let mut scratch = FilterScratch::new();
-    let pipeline = match allocation {
-        StorageAllocation::Allocated => options.build_pipeline_with(&mut scratch, &ctx, fill)?,
-        StorageAllocation::Unallocated if options.unallocated_pipeline.is_some() => None,
-        StorageAllocation::Unallocated => options.build_pipeline(&ctx, fill)?,
-    };
-    let pipeline_message = match allocation {
-        StorageAllocation::Unallocated if options.unallocated_pipeline.is_some() => options
-            .unallocated_pipeline
-            .as_ref()
-            .map(|pipeline| pipeline.as_bytes().to_vec()),
-        _ => pipeline.as_ref().map(FilterPipeline::to_bytes),
-    };
-
-    // Decided from the geometry alone, and decided first: it is the step that
-    // refuses a maximum shape needing an index this writer will not emit, and
-    // refusing after splitting and compressing the whole dataset would do all
-    // that work to reach the same answer.
-    let (kind, slot_of_chunk, index_slots) = plan_index_slots(
+    let index = PlannedChunkIndex::plan(
         widths,
         shape,
-        chunk_dims,
+        ctx.chunk_dims,
+        ctx.element_size,
         maxshape,
-        u64::from(chunk_bytes),
-        pipeline_message.is_some(),
+        options.has_filters(allocation),
         allocation,
     )?;
-
-    let flags = options.layout_flags();
-
-    // An unallocated dataset is not split. The splitter emits a chunk for every
-    // slot the shape implies and this dataset supplies no bytes for them, so it
-    // would write out the whole grid — and write it wrong, since a chunk that
-    // lies inside the shape is zero-padded where the data runs out and only one
-    // overhanging the edge takes the fill pattern. `plan_index_slots` already
-    // answered for the same `allocation`, so the assertion below still pairs the
-    // two.
-    //
-    // One encoder for every chunk of the dataset. Building one per chunk is the
-    // dominant cost of a filtered write -- ~300 KiB of hash tables apiece, 615
-    // MiB over an 8 MiB dataset (issue #228).
-    let chunks = match allocation {
-        StorageAllocation::Allocated => PreparedChunk::encode_dataset(
-            &mut scratch,
-            pipeline.as_ref(),
-            ctx,
-            flags,
-            shape,
-            fill.for_fill_time(fill_time),
-            raw_data,
-        )?,
-        StorageAllocation::Unallocated => Vec::new(),
-    };
-    let has_filters = pipeline_message.is_some();
-    debug_assert_eq!(slot_of_chunk.len(), chunks.len());
-
-    let mut chunk_dims_u32 = Vec::with_capacity(chunk_dims.len());
-    for &dimension in chunk_dims {
-        chunk_dims_u32.push(dimension.narrow()?);
-    }
-
-    Ok(CompressedChunkSet {
-        widths,
-        chunks,
-        chunk_dims_u32,
-        element_size: ctx.element_size,
-        chunk_bytes,
-        flags,
-        has_filters,
-        kind,
-        slot_of_chunk,
-        index_slots,
-        pipeline_message,
-    })
+    let payload =
+        PreparedChunkPayload::encode(options, ctx, shape, fill, fill_time, allocation, raw_data)?;
+    CompressedChunkSet::from_prepared(index, payload)
 }
 
 /// Plans the indexing type, each chunk's element slot in dense grid order, and the index span.

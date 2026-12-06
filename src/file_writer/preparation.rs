@@ -289,8 +289,9 @@ impl PreparedDataset {
                     self.element_size,
                 );
                 let elem = ctx.element_size.narrow::<NonZeroUsize>()?;
-                let header = self.chunk_options.measure_header(
+                let header = chunked_write::measure_chunked_header(
                     self.widths,
+                    &self.chunk_options,
                     self.ds.dimensions(),
                     ctx,
                     self.maxshape.as_deref(),

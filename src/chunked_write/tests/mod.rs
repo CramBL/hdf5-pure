@@ -746,16 +746,16 @@ fn header_lengths_and_filter_parameters_match_geometry(
         options.set_filter(FilterKind::Deflate(DeflateLevel::Six));
     }
     let ctx = filters::basic_chunk_context(chunk_dims, 8);
-    let header = options
-        .measure_header(
-            crate::file_writer::WIDTHS,
-            shape,
-            ctx,
-            maxshape,
-            FillPattern::ZERO,
-            allocation,
-        )
-        .unwrap();
+    let header = measure_chunked_header(
+        crate::file_writer::WIDTHS,
+        &options,
+        shape,
+        ctx,
+        maxshape,
+        FillPattern::ZERO,
+        allocation,
+    )
+    .unwrap();
     let count = shape.iter().product::<u64>().to_usize().unwrap() * 8;
     let raw: Vec<_> = (0..count)
         .map(|index| {
@@ -1925,4 +1925,46 @@ fn partial_edge_filtering_round_trips_layout_flags(
 ) {
     assert_eq!(policy.layout_flags(), flags);
     assert_eq!(PartialEdgeFiltering::from_layout_flags(flags), policy);
+}
+
+#[test]
+fn compressed_chunk_set_preserves_compact_size() {
+    #[cfg(target_pointer_width = "64")]
+    assert_eq!(core::mem::size_of::<CompressedChunkSet>(), 120);
+}
+
+#[test]
+fn compressed_chunk_set_binds_prepared_payload_to_widths_and_index() {
+    let mut options = ChunkOptions {
+        chunk_dims: Some(vec![4]),
+        ..ChunkOptions::default()
+    };
+    options.set_filter(FilterKind::Fletcher32);
+    let raw: Vec<u8> = (0_i32..6).flat_map(i32::to_le_bytes).collect();
+    let ctx = filters::basic_chunk_context(&[4], 4);
+    let index = PlannedChunkIndex::plan(
+        crate::file_writer::WIDTHS,
+        &[6],
+        &[4],
+        ctx.element_size,
+        Some(&[MaxExtent::Unlimited]),
+        options.has_filters(StorageAllocation::Allocated),
+        StorageAllocation::Allocated,
+    )
+    .unwrap();
+    let payload = crate::prepared_chunk::PreparedChunkPayload::encode(
+        &options,
+        ctx,
+        &[6],
+        FillPattern::ZERO,
+        FillTime::IfSet,
+        StorageAllocation::Allocated,
+        &raw,
+    )
+    .unwrap();
+    let set = CompressedChunkSet::from_prepared(index, payload).unwrap();
+    assert!(matches!(set.kind, ChunkIndexKind::ExtensibleArray));
+    assert_eq!(set.chunks.len(), 2);
+    assert_eq!(set.slot_of_chunk, [0, 1]);
+    assert_eq!(set.index_slots, 2);
 }
