@@ -5,7 +5,7 @@ edition.workspace = true
 rust-version.workspace = true
 license.workspace = true
 repository.workspace = true
-description = "Pure-Rust HDF5 library: read, write, and edit files in place (WASM-compatible, no C dependencies)"
+description = "A pure-Rust implementation of HDF5 that reads, writes, and edits files in place, with no C dependencies"
 keywords = ["hdf5", "matlab", "scientific", "no-std", "wasm"]
 categories = ["science", "encoding", "filesystem", "wasm", "no-std"]
 # What the published crate holds: the library, the examples, the guide pages

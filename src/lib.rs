@@ -1,8 +1,9 @@
-//! Pure-Rust HDF5 file reading, writing, and in-place editing library.
+//! A pure-Rust implementation of HDF5 that reads, writes, and edits files in place, with no C
+//! dependencies.
 //!
-//! `hdf5-pure` is a zero-C-dependency crate for creating, reading, and editing
-//! HDF5 files. It is WASM-compatible and supports `no_std` environments with
-//! `alloc`.
+//! hdf5-pure is sponsored by [Rerun](https://rerun.com) and
+//! [Connected Cars](https://connectedcars.io), and runs in production on millions of devices. It is
+//! compatible with HDF5 1.8, 1.10, 1.12, 1.14, and 2.x, and checked in CI against libhdf5.
 //!
 //! # Design goals
 //!
