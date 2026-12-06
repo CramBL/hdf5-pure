@@ -97,6 +97,24 @@ them alongside related tests.
 CI runs these cases separately using the [nextest profiles][nextest] `extended`
 and `extended-interop`.
 
+## Benchmarks
+
+Declare each target's entry point with `benchmark_util::benchmark_entry_point!`.
+The [chunked dataset][chunked-dataset-bench] and [dataset append][append-bench]
+benchmarks are the examples to follow.
+
+- Measure through the public API of `hdf5-pure`, without widening visibility or
+  importing `__private`.
+- Generate values with `test_util::values`, and cover input the code predicts
+  well and input it predicts poorly.
+- Vary only the workload axes the change affects, and name cases with
+  `benchmark_case_name!`.
+- Assert each case's result before measuring it.
+- Keep production code independent of benchmark workloads.
+
+Commit the benchmark before the change and use that commit as the baseline. A
+performance claim gives a before and after table for every case, with units.
+
 ## Running tests
 
 Run from the repository root. Verify that focused selections execute the intended cases.
@@ -108,6 +126,7 @@ Run from the repository root. Verify that focused selections execute the intende
 | Doctests | `just doctest`, `just doctest-full` |
 | Native interoperability | `just interop::test-bundled`, `just interop::test-hdf5 <version>` |
 | Extended native interoperability | `just interop::test-extended-bundled`, `just interop::test-extended-hdf5 <version>` |
+| Benchmarks | `cargo bench --locked --bench <target>`, with `-- --test` to run each case once |
 
 The `-full` recipes enable the full public feature profile. Use
 `just --list <module>` for recipes in the specialized suites.
@@ -135,3 +154,5 @@ The `-full` recipes enable the full public feature profile. Use
 [targets]: crates/crosscheck/Cargo.toml
 [docstyle]: DOC_STYLE.md
 [api]: scripts/api.just
+[chunked-dataset-bench]: benches/chunked_dataset.rs
+[append-bench]: benches/dataset_appends.rs
