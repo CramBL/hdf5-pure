@@ -1,0 +1,1367 @@
+use alloc::borrow::Cow;
+use alloc::vec;
+use alloc::vec::Vec;
+
+use core::mem::MaybeUninit;
+use core::num::NonZeroUsize;
+
+use crate::chunk_index::{ChunkFiltering, ChunkInfo};
+use crate::convert::Narrow;
+use crate::data_geometry::{
+    self, ChunkedExtentGeometry, ChunkedReadGeometry, DenseCoverage, LogicalChunkSize,
+};
+use crate::data_layout::ChunkedLayoutFlags;
+use crate::error::FormatError;
+use crate::fill_value::FillPattern;
+use crate::filter_pipeline::FilterPipeline;
+use crate::filters::{self, ChunkContext, FilterScratch};
+use crate::parsed_chunk_index::{
+    ChunkSelection, ClippedAxis, CompleteSelectionCoverage, SelectedChunk, SelectionCoverage,
+};
+use crate::read_region::{ReadRegion, RowRegion};
+use crate::read_spec::RawReadSpec;
+
+/// Decodes one stored chunk to its full logical byte size.
+///
+/// The required length is the product of the chunk dimensions and element size, including the
+/// portion of an edge chunk outside the dataset extent. Runs the complete inverse pipeline
+/// before comparing the decoded length. For unfiltered chunks and datasets without a pipeline,
+/// preserves the ownership of `stored`.
+///
+/// # Errors
+///
+/// Returns [`FormatError::DataSizeMismatch`] if the decoded length differs from the full chunk
+/// size, [`FormatError::InvalidChunkGeometry`] if that size exceeds
+/// [`crate::data_geometry::MAX_CHUNK_ALLOCATION_BYTES`] or its calculation overflows [`u64`], and
+/// [`FormatError::ValueTooLargeForPlatform`] if the element size or chunk byte count exceeds
+/// [`usize::MAX`]. Returns the errors of [`filters::decompress_chunk_with`] for active filters.
+pub(crate) fn decode_chunk<'a>(
+    scratch: &mut FilterScratch,
+    stored: Cow<'a, [u8]>,
+    pipeline: Option<&FilterPipeline>,
+    ctx: ChunkContext<'_>,
+    filtering: ChunkFiltering,
+) -> Result<Cow<'a, [u8]>, FormatError> {
+    let expected = LogicalChunkSize::bounded_for_context(&ctx)?;
+    decode_chunk_with_expected_len(scratch, stored, pipeline, ctx, filtering, expected)
+}
+
+/// Decodes one stored chunk and checks that its decoded length equals `expected`.
+///
+/// For unfiltered chunks and datasets without a pipeline, preserves the ownership of `stored`.
+///
+/// # Errors
+///
+/// Returns [`FormatError::DataSizeMismatch`] if the decoded length differs from `expected`, and
+/// returns the errors of [`filters::decompress_chunk_with`] for active filters.
+pub(crate) fn decode_chunk_with_expected_len<'a>(
+    scratch: &mut FilterScratch,
+    stored: Cow<'a, [u8]>,
+    pipeline: Option<&FilterPipeline>,
+    ctx: ChunkContext<'_>,
+    filtering: ChunkFiltering,
+    expected: usize,
+) -> Result<Cow<'a, [u8]>, FormatError> {
+    let decoded = match (pipeline, filtering) {
+        (Some(pipeline), ChunkFiltering::Filtered { filter_mask }) => Cow::Owned(
+            filters::decompress_chunk_with(scratch, &stored, pipeline, ctx, filter_mask)?,
+        ),
+        _ => stored,
+    };
+    if decoded.len() != expected {
+        return Err(FormatError::DataSizeMismatch {
+            expected,
+            actual: decoded.len(),
+        });
+    }
+    Ok(decoded)
+}
+
+/// Whether a reader at a given dataset extent runs a chunk's bytes through the filter pipeline.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub(crate) enum ChunkDecoding {
+    /// A reader runs the chunk's bytes through the filter pipeline under the chunk's filter mask.
+    Pipeline,
+    /// A reader takes the chunk's bytes as its data.
+    Verbatim,
+}
+
+impl ChunkDecoding {
+    /// Returns how a reader at the extent `ds_dims` decodes the chunk at `offsets`.
+    ///
+    /// Under [`ChunkedLayoutFlags::partial_edge_chunks_stored_unfiltered`] a chunk that extends
+    /// past the extent is [`Self::Verbatim`]. Every other chunk is [`Self::Pipeline`].
+    pub(crate) fn at_extent(
+        flags: ChunkedLayoutFlags,
+        chunk_dims: &[u64],
+        ds_dims: &[u64],
+        offsets: &[u64],
+    ) -> Self {
+        if ChunkFiltering::for_extent(flags, chunk_dims, ds_dims, offsets, 0).is_unfiltered() {
+            Self::Verbatim
+        } else {
+            Self::Pipeline
+        }
+    }
+}
+
+pub(crate) enum PreparedChunkedRegion<'a> {
+    Ready(Vec<u8>),
+    Chunked(ChunkedReadGeometry<'a>),
+}
+
+pub(crate) fn prepare_chunked_region<'a>(
+    spec: RawReadSpec<'a>,
+    region: &ReadRegion<'_>,
+) -> Result<PreparedChunkedRegion<'a>, FormatError> {
+    let geometry = ChunkedReadGeometry::parse(spec)?;
+    if region.is_empty() {
+        return Ok(PreparedChunkedRegion::Ready(Vec::new()));
+    }
+    if geometry.index().address().is_none() {
+        return Ok(PreparedChunkedRegion::Ready(
+            spec.fill().buffer(region.byte_len())?,
+        ));
+    }
+    Ok(PreparedChunkedRegion::Chunked(geometry))
+}
+
+/// Output for a chunk selection, completed in descriptor order.
+///
+/// Dense storage remains at length zero until every selected contribution is initialized.
+/// The region, chunk geometry, and coverage are borrowed from the selection for allocation and
+/// placement.
+pub(crate) struct SelectedAssembly<'a, 'spec> {
+    pub(crate) selection: ChunkSelection<'a, 'spec>,
+    placed: usize,
+    output: AssemblyBuffer,
+    geometry: RegionCopy<'a>,
+    element_size: NonZeroUsize,
+    chunk_bytes: usize,
+}
+
+impl<'a, 'spec> SelectedAssembly<'a, 'spec> {
+    /// Allocates output and placement geometry for the bound selection.
+    ///
+    /// Consults fill only for [`SelectionCoverage::PotentiallyUncovered`].
+    ///
+    /// # Errors
+    ///
+    /// Returns [`FormatError::UnreadableFillValue`] if complete coverage is unproven and fill is
+    /// unreadable, [`FormatError::ValueTooLargeForPlatform`] if a dimension exceeds [`usize::MAX`],
+    /// and [`FormatError::OffsetOverflow`] if stride or buffer-size arithmetic overflows.
+    pub(crate) fn new(
+        selection: ChunkSelection<'a, 'spec>,
+        chunk_bytes: usize,
+    ) -> Result<Self, FormatError> {
+        let region = selection.region();
+        let element_size = region.element_size();
+        let chunk_dims = selection.chunk_dims();
+        let length = region.byte_len();
+        let output = match selection.coverage() {
+            SelectionCoverage::Empty => AssemblyBuffer::Fill(Vec::new()),
+            SelectionCoverage::Complete(proof) => AssemblyBuffer::dense_selection(length, proof),
+            SelectionCoverage::PotentiallyUncovered => {
+                AssemblyBuffer::Fill(region.spec().fill().buffer(length)?)
+            }
+        };
+        let geometry = match region.row_band() {
+            Some(rows)
+                if selection.trailing_offsets_are_zero()
+                    && chunk_dims.iter().skip(1).eq(region
+                        .spec()
+                        .dataspace()
+                        .dimensions()
+                        .iter()
+                        .skip(1)) =>
+            {
+                RegionCopy::Band {
+                    rows,
+                    edge: chunk_dims.first().copied().unwrap_or(1),
+                }
+            }
+            _ => RegionCopy::Scatter(RegionScatter::new(region, chunk_dims)?),
+        };
+        Ok(Self {
+            selection,
+            placed: 0,
+            output,
+            geometry,
+            element_size,
+            chunk_bytes,
+        })
+    }
+
+    /// Writes the next selected descriptor's complete clipped contribution from `bytes`.
+    ///
+    /// Advances the completed descriptor count only after successful placement.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`FormatError::DataSizeMismatch`] if the length of `bytes` differs from the full
+    /// logical chunk size, and [`FormatError::Internal`] if every selected descriptor has been
+    /// placed or a contribution exceeds its buffer. Returns [`FormatError::OffsetOverflow`] or
+    /// [`FormatError::ValueTooLargeForPlatform`] if a byte offset exceeds its range.
+    pub(crate) fn place(&mut self, bytes: &[u8]) -> Result<(), FormatError> {
+        let Self {
+            selection,
+            placed,
+            output,
+            geometry,
+            element_size,
+            chunk_bytes,
+        } = self;
+        if bytes.len() != *chunk_bytes {
+            return Err(FormatError::DataSizeMismatch {
+                expected: *chunk_bytes,
+                actual: bytes.len(),
+            });
+        }
+        let SelectedChunk {
+            chunk,
+            intersection,
+        } = selection.chunks().nth(*placed).ok_or_else(|| {
+            FormatError::Internal("output assembly has no remaining chunk".into())
+        })?;
+        geometry
+            .for_chunk(selection.region(), chunk.info, intersection, *element_size)?
+            .copy_to(output.destination(), bytes, *element_size)?;
+        *placed += 1;
+        Ok(())
+    }
+
+    /// Returns initialized output after every selected descriptor has been placed.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`FormatError::Internal`] if any selected contribution remains unplaced.
+    pub(crate) fn finish(self) -> Result<Vec<u8>, FormatError> {
+        let Self {
+            selection,
+            placed,
+            output,
+            geometry: _,
+            element_size: _,
+            chunk_bytes: _,
+        } = self;
+        if placed != selection.chunks().len() {
+            return Err(FormatError::Internal(
+                "output assembly has chunks remaining".into(),
+            ));
+        }
+        Ok(match output {
+            AssemblyBuffer::Dense { mut bytes, length } => {
+                // SAFETY: The bound selection proves its immutable contributions partition this output.
+                // Every contribution advances only after all its clipped bytes have been initialized.
+                unsafe {
+                    bytes.set_len(length);
+                }
+                bytes
+            }
+            AssemblyBuffer::Fill(bytes) => bytes,
+        })
+    }
+}
+
+/// Placement geometry shared across the selected chunks.
+enum RegionCopy<'a> {
+    Band { rows: &'a RowRegion, edge: u64 },
+    Scatter(RegionScatter),
+}
+
+impl RegionCopy<'_> {
+    fn for_chunk(
+        &mut self,
+        region: &ReadRegion<'_>,
+        chunk: &ChunkInfo,
+        intersection: &[ClippedAxis],
+        element_size: NonZeroUsize,
+    ) -> Result<RegionChunk<'_>, FormatError> {
+        match self {
+            Self::Band { rows, edge } => {
+                let offset = region
+                    .spec()
+                    .dataspace()
+                    .dimensions()
+                    .first()
+                    .and_then(|_| chunk.offsets.first())
+                    .copied()
+                    .unwrap_or(0);
+                let (start, end) = intersection
+                    .first()
+                    .map_or((rows.start(), rows.end().min(*edge)), |axis| {
+                        (axis.start(), axis.end())
+                    });
+                Ok(RegionChunk::Band {
+                    destination: (start - rows.start()).to_usize()? * rows.row_bytes(),
+                    source: (start - offset).to_usize()? * rows.row_bytes(),
+                    length: (end - start).to_usize()? * rows.row_bytes(),
+                })
+            }
+            Self::Scatter(geometry) => {
+                geometry.for_chunk(region, chunk, intersection, element_size)
+            }
+        }
+    }
+}
+
+/// Element strides and reusable intersection buffers for multidimensional placement.
+struct RegionScatter {
+    /// Chunk dimensions followed by their row-major element strides.
+    chunk_geometry: Vec<usize>,
+    output_dimensions: Vec<usize>,
+    output_strides: Vec<usize>,
+    /// Output offsets, intersection dimensions, and scatter coordinates, each of dataset rank.
+    intersection: Vec<usize>,
+}
+
+impl RegionScatter {
+    fn new(region: &ReadRegion<'_>, chunk_dimensions: &[u64]) -> Result<Self, FormatError> {
+        let rank = chunk_dimensions.len();
+        let mut chunk_geometry = Vec::with_capacity(multiply_offset(rank, 2)?);
+        for &dimension in chunk_dimensions {
+            chunk_geometry.push(dimension.to_usize()?);
+        }
+        let chunk_strides = data_geometry::row_major_strides_usize(&chunk_geometry)?;
+        chunk_geometry.extend(chunk_strides);
+        Ok(Self {
+            chunk_geometry,
+            output_dimensions: region
+                .axes()
+                .map(|axis| axis.count().to_usize())
+                .collect::<Result<Vec<_>, _>>()?,
+            output_strides: region
+                .axes()
+                .map(|axis| axis.output_element_stride())
+                .collect(),
+            intersection: vec![0; multiply_offset(rank, 3)?],
+        })
+    }
+
+    fn for_chunk(
+        &mut self,
+        region: &ReadRegion<'_>,
+        chunk: &ChunkInfo,
+        clipped: &[ClippedAxis],
+        element_size: NonZeroUsize,
+    ) -> Result<RegionChunk<'_>, FormatError> {
+        let Self {
+            chunk_geometry,
+            output_dimensions,
+            output_strides,
+            intersection,
+        } = self;
+        let rank = chunk_geometry.len() / 2;
+        let (chunk_dimensions, chunk_strides) = chunk_geometry.split_at(rank);
+        let (offsets, scratch) = intersection.split_at_mut(rank);
+        let (dimensions, _) = scratch.split_at_mut(rank);
+        let mut advance = 0u64;
+        for (dimension_index, ((((axis, &offset), _), &stride), clipped)) in region
+            .axes()
+            .zip(&chunk.offsets)
+            .zip(chunk_dimensions)
+            .zip(chunk_strides)
+            .zip(clipped)
+            .enumerate()
+        {
+            let start = clipped.start();
+            let end = clipped.end();
+            offsets[dimension_index] = (start - axis.start()).to_usize()?;
+            dimensions[dimension_index] = (end - start).to_usize()?;
+            let skip = (start - offset)
+                .checked_mul(stride as u64)
+                .and_then(|skip| skip.checked_mul(element_size.get() as u64))
+                .ok_or(FormatError::OffsetOverflow {
+                    offset: start - offset,
+                    length: stride as u64,
+                })?;
+            advance = advance
+                .checked_add(skip)
+                .ok_or(FormatError::OffsetOverflow {
+                    offset: advance,
+                    length: skip,
+                })?;
+        }
+        let source = advance.to_usize()?;
+        match (offsets.first(), dimensions.first(), output_strides.first()) {
+            (Some(&offset), Some(&count), Some(&stride))
+                if dimensions
+                    .iter()
+                    .skip(1)
+                    .eq(chunk_dimensions.iter().skip(1))
+                    && output_dimensions
+                        .iter()
+                        .skip(1)
+                        .eq(chunk_dimensions.iter().skip(1)) =>
+            {
+                Ok(RegionChunk::Band {
+                    source,
+                    destination: offset * stride * element_size.get(),
+                    length: count * stride * element_size.get(),
+                })
+            }
+            _ => Ok(RegionChunk::Scatter {
+                source,
+                geometry: self,
+            }),
+        }
+    }
+}
+
+/// The intersection of a decoded chunk with the output region.
+enum RegionChunk<'a> {
+    Band {
+        destination: usize,
+        source: usize,
+        length: usize,
+    },
+    Scatter {
+        source: usize,
+        geometry: &'a mut RegionScatter,
+    },
+}
+
+impl RegionChunk<'_> {
+    fn copy_to(
+        &mut self,
+        mut output: ScatterDestination<'_>,
+        bytes: &[u8],
+        element_size: NonZeroUsize,
+    ) -> Result<(), FormatError> {
+        match self {
+            Self::Band {
+                destination,
+                source,
+                length,
+            } => {
+                let end = add_offset(*source, *length)?;
+                output.copy(
+                    *destination,
+                    bytes.get(*source..end).ok_or_else(|| {
+                        FormatError::Internal("scatter exceeds decoded chunk extent".into())
+                    })?,
+                )
+            }
+            Self::Scatter { source, geometry } => {
+                let RegionScatter {
+                    chunk_geometry,
+                    output_dimensions,
+                    output_strides,
+                    intersection,
+                } = geometry;
+                let rank = chunk_geometry.len() / 2;
+                let (_, chunk_strides) = chunk_geometry.split_at(rank);
+                let (offsets, scratch) = intersection.split_at_mut(rank);
+                let (dimensions, coord) = scratch.split_at_mut(rank);
+                place_chunk(
+                    bytes.get(*source..).unwrap_or(&[]),
+                    output,
+                    offsets,
+                    dimensions,
+                    output_dimensions,
+                    output_strides,
+                    chunk_strides,
+                    element_size,
+                    coord,
+                )
+            }
+        }
+    }
+}
+
+fn materialized_dims(dims: &[u64]) -> Result<Vec<usize>, FormatError> {
+    dims.iter().map(|&dim| dim.to_usize()).collect()
+}
+
+/// Assembles complete decoded chunks in the parsed index's descriptor order.
+///
+/// Dense output is allocated only with the index's coverage proof for the supplied geometry.
+/// Each successful placement writes the descriptor's complete in-extent contribution before
+/// advancing to the next descriptor. Finalization requires every descriptor to be placed.
+/// An incomplete dense buffer has length zero and can be dropped safely.
+pub(crate) struct WholeAssembly<'a> {
+    remaining: &'a [ChunkInfo],
+    output: AssemblyBuffer,
+    geometry: WholeScatter,
+    chunk_bytes: usize,
+}
+
+impl<'a> WholeAssembly<'a> {
+    /// Selects dense or fill-initialized output for the index and geometry.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`FormatError::ValueTooLargeForPlatform`] if a dimension or the dataset byte length
+    /// exceeds [`usize::MAX`], [`FormatError::OffsetOverflow`] if stride arithmetic overflows, and
+    /// [`FormatError::UnreadableFillValue`] if density is unproven and the fill pattern is
+    /// unreadable.
+    pub(crate) fn new(
+        index: &'a crate::parsed_chunk_index::ParsedChunkIndex,
+        geometry: ChunkedExtentGeometry<'_>,
+        fill: FillPattern<'_>,
+    ) -> Result<Self, FormatError> {
+        let length = geometry.dataset_byte_len().to_usize()?;
+        let scatter = WholeScatter::new(geometry)?;
+        let output = match index.dense_coverage(geometry.chunk_dims(), geometry.ds_dims()) {
+            Some(coverage) => AssemblyBuffer::dense_whole(length, coverage),
+            None => AssemblyBuffer::Fill(fill.buffer(length)?),
+        };
+        Ok(Self {
+            remaining: index.descriptors(),
+            output,
+            geometry: scatter,
+            chunk_bytes: geometry.chunk_bytes(),
+        })
+    }
+
+    /// Writes the next descriptor's complete clipped contribution from `bytes`.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`FormatError::DataSizeMismatch`] if the length of `bytes` differs from the full
+    /// logical chunk size, [`FormatError::Internal`] if every descriptor has already been placed,
+    /// and the errors of [`WholeScatter::place`].
+    pub(crate) fn place(&mut self, bytes: &[u8]) -> Result<(), FormatError> {
+        let Self {
+            remaining,
+            output,
+            geometry,
+            chunk_bytes,
+        } = self;
+        if bytes.len() != *chunk_bytes {
+            return Err(FormatError::DataSizeMismatch {
+                expected: *chunk_bytes,
+                actual: bytes.len(),
+            });
+        }
+        let (chunk, rest) = remaining.split_first().ok_or_else(|| {
+            FormatError::Internal("output assembly has no remaining chunk".into())
+        })?;
+        geometry.place(output.destination(), chunk, bytes)?;
+        *remaining = rest;
+        Ok(())
+    }
+
+    /// Returns the initialized output after every descriptor has been placed.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`FormatError::Internal`] if any descriptor remains unplaced.
+    pub(crate) fn finish(self) -> Result<Vec<u8>, FormatError> {
+        let Self {
+            remaining,
+            output,
+            geometry: _,
+            chunk_bytes: _,
+        } = self;
+        if !remaining.is_empty() {
+            return Err(FormatError::Internal(
+                "output assembly has chunks remaining".into(),
+            ));
+        }
+        Ok(match output {
+            AssemblyBuffer::Dense { mut bytes, length } => {
+                // SAFETY: DenseCoverage proves the immutable descriptors partition the output.
+                // Each descriptor advances only after its complete clipped contribution is written.
+                unsafe {
+                    bytes.set_len(length);
+                }
+                bytes
+            }
+            AssemblyBuffer::Fill(bytes) => bytes,
+        })
+    }
+}
+
+/// Output storage whose dense variant remains at length zero during assembly.
+///
+/// Writes to dense storage use its [`MaybeUninit`] spare capacity. The length is set after
+/// complete placement by [`WholeAssembly::finish`] or [`SelectedAssembly::finish`].
+enum AssemblyBuffer {
+    Dense { bytes: Vec<u8>, length: usize },
+    Fill(Vec<u8>),
+}
+
+impl AssemblyBuffer {
+    fn dense_whole(length: usize, _coverage: &DenseCoverage) -> Self {
+        Self::Dense {
+            bytes: Vec::with_capacity(length),
+            length,
+        }
+    }
+
+    fn dense_selection(length: usize, _coverage: CompleteSelectionCoverage) -> Self {
+        Self::Dense {
+            bytes: Vec::with_capacity(length),
+            length,
+        }
+    }
+
+    fn destination(&mut self) -> ScatterDestination<'_> {
+        match self {
+            Self::Dense { bytes, length } => {
+                ScatterDestination::Spare(&mut bytes.spare_capacity_mut()[..*length])
+            }
+            Self::Fill(bytes) => ScatterDestination::Initialized(bytes),
+        }
+    }
+}
+
+/// Initialized or spare output bytes for the shared scatter calculations.
+///
+/// The caller can copy bytes into either form without reading spare storage.
+enum ScatterDestination<'a> {
+    Initialized(&'a mut [u8]),
+    Spare(&'a mut [MaybeUninit<u8>]),
+}
+
+impl ScatterDestination<'_> {
+    fn copy(&mut self, offset: usize, source: &[u8]) -> Result<(), FormatError> {
+        let end = add_offset(offset, source.len())?;
+        match self {
+            Self::Initialized(bytes) => u8::copy_from_bytes(
+                bytes
+                    .get_mut(offset..end)
+                    .ok_or_else(|| FormatError::Internal("scatter exceeds output extent".into()))?,
+                source,
+            ),
+            Self::Spare(bytes) => {
+                let destination = bytes
+                    .get_mut(offset..end)
+                    .ok_or_else(|| FormatError::Internal("scatter exceeds output extent".into()))?;
+                MaybeUninit::<u8>::copy_from_bytes(destination, source);
+            }
+        }
+        Ok(())
+    }
+
+    fn copy_rows(&mut self, source: &[u8], rows: &ScatterRows) -> Result<(), FormatError> {
+        match self {
+            Self::Initialized(bytes) => rows.copy_to(source, bytes),
+            Self::Spare(bytes) => rows.copy_to(source, bytes),
+        }
+    }
+}
+
+/// Copy geometry for equally sized rows with independent source and destination byte strides.
+///
+/// Both strides are nonzero, and each is at least the row byte count. The complete source and
+/// destination spans are checked before any row is copied.
+struct ScatterRows {
+    source_stride: NonZeroUsize,
+    destination_stride: NonZeroUsize,
+    row_bytes: usize,
+    count: usize,
+    destination_offset: usize,
+}
+
+impl ScatterRows {
+    /// Constructs row geometry whose rows fit within both strides.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`FormatError::Internal`] if either stride is zero or less than `row_bytes`.
+    fn new(
+        source_stride: usize,
+        destination_stride: usize,
+        row_bytes: usize,
+        count: usize,
+        destination_offset: usize,
+    ) -> Result<Self, FormatError> {
+        if row_bytes > source_stride || row_bytes > destination_stride {
+            return Err(FormatError::Internal(
+                "scatter row exceeds its stride".into(),
+            ));
+        }
+        Ok(Self {
+            source_stride: NonZeroUsize::new(source_stride)
+                .ok_or_else(|| FormatError::Internal("scatter source stride is zero".into()))?,
+            destination_stride: NonZeroUsize::new(destination_stride).ok_or_else(|| {
+                FormatError::Internal("scatter destination stride is zero".into())
+            })?,
+            row_bytes,
+            count,
+            destination_offset,
+        })
+    }
+
+    /// Copies each row after checking the complete source and destination spans.
+    ///
+    /// Returns without writing if the row count or byte count is zero.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`FormatError::OffsetOverflow`] if span arithmetic overflows, and
+    /// [`FormatError::Internal`] if a span exceeds its buffer.
+    fn copy_to<Byte: ScatterByte>(
+        &self,
+        source: &[u8],
+        destination: &mut [Byte],
+    ) -> Result<(), FormatError> {
+        let &Self {
+            source_stride,
+            destination_stride,
+            row_bytes,
+            count,
+            destination_offset,
+        } = self;
+        if count == 0 || row_bytes == 0 {
+            return Ok(());
+        }
+        let source_end = add_offset(multiply_offset(count - 1, source_stride.get())?, row_bytes)?;
+        let destination_end = add_offset(
+            destination_offset,
+            add_offset(
+                multiply_offset(count - 1, destination_stride.get())?,
+                row_bytes,
+            )?,
+        )?;
+        let source = source
+            .get(..source_end)
+            .ok_or_else(|| FormatError::Internal("scatter exceeds decoded chunk extent".into()))?;
+        let destination = destination
+            .get_mut(destination_offset..destination_end)
+            .ok_or_else(|| FormatError::Internal("scatter exceeds output extent".into()))?;
+        for (source, destination) in source
+            .chunks(source_stride.get())
+            .zip(destination.chunks_mut(destination_stride.get()))
+        {
+            let source = source
+                .get(..row_bytes)
+                .ok_or_else(|| FormatError::Internal("scatter source row is short".into()))?;
+            let destination = destination
+                .get_mut(..row_bytes)
+                .ok_or_else(|| FormatError::Internal("scatter destination row is short".into()))?;
+            Byte::copy_from_bytes(destination, source);
+        }
+        Ok(())
+    }
+}
+
+/// A byte destination that can be initialized from a byte slice.
+///
+/// Implemented for [`u8`] and [`MaybeUninit<u8>`] so both output states use the same row geometry.
+trait ScatterByte: Sized {
+    /// Copies `source` into every element of an equal-length `destination`.
+    ///
+    /// # Panics
+    ///
+    /// Panics if the slice lengths differ.
+    fn copy_from_bytes(destination: &mut [Self], source: &[u8]);
+}
+
+impl ScatterByte for u8 {
+    #[inline]
+    fn copy_from_bytes(destination: &mut [Self], source: &[u8]) {
+        destination.copy_from_slice(source);
+    }
+}
+
+impl ScatterByte for MaybeUninit<u8> {
+    #[inline]
+    fn copy_from_bytes(destination: &mut [Self], source: &[u8]) {
+        assert_eq!(destination.len(), source.len());
+        for (destination, &source) in destination.iter_mut().zip(source) {
+            destination.write(source);
+        }
+    }
+}
+
+/// Host-sized row-major geometry and reusable coordinates for whole-dataset placement.
+struct WholeScatter {
+    chunk_dims: Vec<usize>,
+    ds_dims: Vec<usize>,
+    ds_strides: Vec<usize>,
+    chunk_strides: Vec<usize>,
+    offsets: Vec<usize>,
+    coord: Vec<usize>,
+    element_size: NonZeroUsize,
+}
+
+impl WholeScatter {
+    fn new(geometry: ChunkedExtentGeometry<'_>) -> Result<Self, FormatError> {
+        let chunk_dims = materialized_dims(geometry.chunk_dims())?;
+        let ds_dims = materialized_dims(geometry.ds_dims())?;
+        Ok(Self {
+            ds_strides: data_geometry::row_major_strides_usize(&ds_dims)?,
+            chunk_strides: data_geometry::row_major_strides_usize(&chunk_dims)?,
+            offsets: Vec::with_capacity(chunk_dims.len()),
+            coord: vec![0; chunk_dims.len()],
+            chunk_dims,
+            ds_dims,
+            element_size: geometry.element_size(),
+        })
+    }
+
+    fn place(
+        &mut self,
+        output: ScatterDestination<'_>,
+        chunk: &ChunkInfo,
+        bytes: &[u8],
+    ) -> Result<(), FormatError> {
+        let Self {
+            chunk_dims,
+            ds_dims,
+            ds_strides,
+            chunk_strides,
+            offsets,
+            coord,
+            element_size,
+        } = self;
+        offsets.clear();
+        for &offset in chunk.offsets.iter().take(chunk_dims.len()) {
+            offsets.push(offset.to_usize()?);
+        }
+        place_chunk(
+            bytes,
+            output,
+            offsets,
+            chunk_dims,
+            ds_dims,
+            ds_strides,
+            chunk_strides,
+            *element_size,
+            coord,
+        )
+    }
+}
+
+/// Writes every in-extent element of a chunk through shared row-major placement geometry.
+///
+/// Copies contiguous trailing dimensions together, uses a fixed-stride loop for one outer
+/// dimension, and reuses `coord` for higher ranks. Reads complete source runs and initializes
+/// complete destination runs, including when the destination is spare capacity.
+///
+/// # Errors
+///
+/// Returns [`FormatError::Internal`] if the ranks differ or a copy exceeds the source or
+/// destination extent, and [`FormatError::OffsetOverflow`] if placement arithmetic overflows.
+#[allow(clippy::too_many_arguments)]
+fn place_chunk(
+    chunk_data: &[u8],
+    mut output: ScatterDestination<'_>,
+    chunk_offsets: &[usize],
+    chunk_dims: &[usize],
+    ds_dims: &[usize],
+    ds_strides: &[usize],
+    chunk_strides: &[usize],
+    elem_size: NonZeroUsize,
+    coord: &mut [usize],
+) -> Result<(), FormatError> {
+    let rank = ds_dims.len();
+    if [
+        chunk_offsets.len(),
+        chunk_dims.len(),
+        ds_strides.len(),
+        chunk_strides.len(),
+        coord.len(),
+    ]
+    .iter()
+    .any(|&length| length != rank)
+    {
+        return Err(FormatError::Internal("scatter ranks differ".into()));
+    }
+    if rank == 0 {
+        return copy_scatter_run(chunk_data, &mut output, 0, 0, elem_size.get());
+    }
+    if chunk_dims.contains(&0) {
+        return Ok(());
+    }
+    if chunk_offsets
+        .iter()
+        .zip(ds_dims)
+        .any(|(&offset, &extent)| offset >= extent)
+    {
+        return Ok(());
+    }
+    let mut inner = rank - 1;
+    let count = |axis: usize| chunk_dims[axis].min(ds_dims[axis] - chunk_offsets[axis]);
+    let mut contiguous = count(inner);
+    while inner > 0
+        && chunk_offsets[inner] == 0
+        && count(inner) == chunk_dims[inner]
+        && count(inner) == ds_dims[inner]
+        && chunk_strides[inner - 1] == contiguous
+        && ds_strides[inner - 1] == contiguous
+    {
+        inner -= 1;
+        contiguous = multiply_offset(contiguous, count(inner))?;
+    }
+    let length = multiply_offset(contiguous, elem_size.get())?;
+    let base = chunk_offsets
+        .iter()
+        .zip(ds_strides)
+        .try_fold(0, |base, (&offset, &stride)| {
+            add_offset(base, multiply_offset(offset, stride)?)
+        })?;
+    if inner == 0 {
+        return copy_scatter_run(
+            chunk_data,
+            &mut output,
+            0,
+            multiply_offset(base, elem_size.get())?,
+            length,
+        );
+    }
+    if inner == 1 {
+        return output.copy_rows(
+            chunk_data,
+            &ScatterRows::new(
+                multiply_offset(chunk_strides[0], elem_size.get())?,
+                multiply_offset(ds_strides[0], elem_size.get())?,
+                length,
+                count(0),
+                multiply_offset(base, elem_size.get())?,
+            )?,
+        );
+    }
+    coord.fill(0);
+    loop {
+        let (source, destination) = coord[..inner]
+            .iter()
+            .zip(&chunk_strides[..inner])
+            .zip(&ds_strides[..inner])
+            .try_fold(
+                (0, base),
+                |(source, destination),
+                 ((&position, &chunk_stride), &ds_stride)|
+                 -> Result<_, FormatError> {
+                    Ok((
+                        add_offset(source, multiply_offset(position, chunk_stride)?)?,
+                        add_offset(destination, multiply_offset(position, ds_stride)?)?,
+                    ))
+                },
+            )?;
+        copy_scatter_run(
+            chunk_data,
+            &mut output,
+            multiply_offset(source, elem_size.get())?,
+            multiply_offset(destination, elem_size.get())?,
+            length,
+        )?;
+        let mut axis = inner;
+        loop {
+            if axis == 0 {
+                return Ok(());
+            }
+            axis -= 1;
+            coord[axis] += 1;
+            if coord[axis] < count(axis) {
+                break;
+            }
+            coord[axis] = 0;
+        }
+    }
+}
+
+#[inline(always)]
+fn copy_scatter_run(
+    source: &[u8],
+    destination: &mut ScatterDestination<'_>,
+    source_offset: usize,
+    destination_offset: usize,
+    length: usize,
+) -> Result<(), FormatError> {
+    let end = add_offset(source_offset, length)?;
+    destination.copy(
+        destination_offset,
+        source
+            .get(source_offset..end)
+            .ok_or_else(|| FormatError::Internal("scatter exceeds decoded chunk extent".into()))?,
+    )
+}
+
+fn add_offset(offset: usize, length: usize) -> Result<usize, FormatError> {
+    match offset.checked_add(length) {
+        Some(value) => Ok(value),
+        None => Err(FormatError::OffsetOverflow {
+            offset: offset as u64,
+            length: length as u64,
+        }),
+    }
+}
+
+fn multiply_offset(offset: usize, length: usize) -> Result<usize, FormatError> {
+    match offset.checked_mul(length) {
+        Some(value) => Ok(value),
+        None => Err(FormatError::OffsetOverflow {
+            offset: offset as u64,
+            length: length as u64,
+        }),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use rstest::rstest;
+
+    use super::*;
+    use crate::address::{StoredAddress, StoredAddressExt};
+    use crate::chunk_grid::{ChunkGrid, GridOrder};
+    use crate::chunk_index::StoredChunkSize;
+    use crate::convert;
+    use crate::data_layout::DataLayout;
+    use crate::dataspace::Dataspace;
+    use crate::parsed_chunk_index::ParsedChunkIndex;
+
+    fn assembly_index(chunk_dims: &[u64], ds_dims: &[u64]) -> ParsedChunkIndex {
+        let grid = ChunkGrid::new(chunk_dims, ds_dims, None, GridOrder::RowMajor).unwrap();
+        let chunks = grid
+            .slots_in_extent()
+            .unwrap()
+            .enumerate()
+            .map(|(slot, chunk)| ChunkInfo {
+                offsets: chunk.offsets,
+                chunk_size: StoredChunkSize::v4(chunk_dims.iter().product::<u64>() * 4),
+                filter_mask: 0,
+                address: StoredAddress::new(0x1000 - u64::try_from(slot).unwrap() * 32),
+            })
+            .collect();
+        ParsedChunkIndex::new(chunks, chunk_dims, ds_dims).unwrap()
+    }
+
+    fn assembly_payload(chunk: &ChunkInfo, chunk_dims: &[u64], ds_dims: &[u64]) -> Vec<u8> {
+        (0..chunk_dims.iter().product::<u64>())
+            .flat_map(|mut flat| {
+                let mut linear = 0;
+                let mut stride = 1;
+                for ((&dimension, &extent), &offset) in
+                    chunk_dims.iter().zip(ds_dims).zip(&chunk.offsets).rev()
+                {
+                    linear += (offset + flat % dimension) * stride;
+                    flat /= dimension;
+                    stride *= extent;
+                }
+                i32::try_from(linear).unwrap().to_le_bytes()
+            })
+            .collect()
+    }
+
+    #[rstest]
+    #[case::band(&[2, 5], &[3, 5], &[1, 0], &[2, 5])]
+    #[case::scatter(&[2, 3], &[3, 5], &[1, 1], &[2, 3])]
+    #[case::overhang(&[2, 7], &[3, 5], &[1, 1], &[2, 4])]
+    #[case::volume(&[2, 3, 2], &[3, 5, 3], &[1, 1, 1], &[2, 4, 2])]
+    #[case::four_dimensions(&[2, 2, 2, 2], &[3, 3, 3, 3], &[1, 0, 1, 0], &[2, 3, 2, 3])]
+    fn dense_assembly_selected_writes_every_clipped_element(
+        #[case] chunk_dims: &[u64],
+        #[case] ds_dims: &[u64],
+        #[case] start: &[u64],
+        #[case] count: &[u64],
+    ) {
+        let index = assembly_index(chunk_dims, ds_dims);
+        let layout = DataLayout::Contiguous {
+            address: None,
+            size: 0,
+        };
+        let dataspace = Dataspace::simple(ds_dims.to_vec(), None).unwrap();
+        let datatype = crate::type_builders::make_i32_type();
+        let spec =
+            RawReadSpec::parse(&layout, &dataspace, &datatype, None, FillPattern::UNKNOWN).unwrap();
+        let region = ReadRegion::parse(spec, start, count).unwrap();
+        let selection = index.select(&region).unwrap();
+        let chunk_bytes = LogicalChunkSize::bounded(chunk_dims, convert::nz(4)).unwrap();
+        let mut assembly = SelectedAssembly::new(selection, chunk_bytes).unwrap();
+        let AssemblyBuffer::Dense { bytes, length } = &assembly.output else {
+            panic!("expected dense assembly");
+        };
+        assert_eq!(bytes.len(), 0);
+        assert_eq!(*length, region.byte_len());
+        let selection = index.select(&region).unwrap();
+        for selected in selection.chunks() {
+            assembly
+                .place(&assembly_payload(selected.chunk.info, chunk_dims, ds_dims))
+                .unwrap();
+        }
+        let whole: Vec<_> = (0..i32::try_from(ds_dims.iter().product::<u64>()).unwrap())
+            .flat_map(i32::to_le_bytes)
+            .collect();
+        let mut expected = Vec::new();
+        region
+            .visit_runs(|offset, length| {
+                let offset = usize::try_from(offset).unwrap();
+                expected.extend_from_slice(&whole[offset..offset + length]);
+                Ok(())
+            })
+            .unwrap();
+        assert_eq!(assembly.finish().unwrap(), expected);
+    }
+
+    #[rstest]
+    #[case::unplaced(0, None)]
+    #[case::partly_placed(1, None)]
+    #[case::short(1, Some(4))]
+    #[case::oversized(1, Some(12))]
+    fn dense_assembly_selected_rejects_incomplete_contributions(
+        #[case] completed: usize,
+        #[case] malformed: Option<usize>,
+    ) {
+        let index = assembly_index(&[2], &[4]);
+        let layout = DataLayout::Contiguous {
+            address: None,
+            size: 0,
+        };
+        let dataspace = Dataspace::simple(vec![4], None).unwrap();
+        let datatype = crate::type_builders::make_i32_type();
+        let spec =
+            RawReadSpec::parse(&layout, &dataspace, &datatype, None, FillPattern::UNKNOWN).unwrap();
+        let region = ReadRegion::rows(spec, 1, 2).unwrap();
+        let mut assembly = SelectedAssembly::new(index.select(&region).unwrap(), 8).unwrap();
+        for _ in 0..completed {
+            assembly.place(&[1; 8]).unwrap();
+        }
+        if let Some(length) = malformed {
+            assert_eq!(
+                assembly.place(&vec![2; length]).unwrap_err(),
+                FormatError::DataSizeMismatch {
+                    expected: 8,
+                    actual: length
+                }
+            );
+        }
+        assert_eq!(
+            assembly.finish().unwrap_err(),
+            FormatError::Internal("output assembly has chunks remaining".into())
+        );
+    }
+
+    #[rstest]
+    #[case::duplicate(&[0, 0], &[21, 22], &[21, 22, 0, 0])]
+    #[case::misaligned(&[1], &[11, 12], &[0, 11, 12, 0])]
+    fn selected_assembly_keeps_conservative_fill_for_unusual_descriptors(
+        #[case] offsets: &[u64],
+        #[case] expected_selected: &[i32],
+        #[case] expected_whole: &[i32],
+    ) {
+        let chunks = offsets
+            .iter()
+            .enumerate()
+            .map(|(i, &offset)| ChunkInfo {
+                offsets: vec![offset],
+                chunk_size: StoredChunkSize::v4(8),
+                filter_mask: 0,
+                address: StoredAddress::new(0x1000 + i as u64 * 16),
+            })
+            .collect();
+        let index = ParsedChunkIndex::new(chunks, &[2], &[4]).unwrap();
+        let layout = DataLayout::Contiguous {
+            address: None,
+            size: 0,
+        };
+        let dataspace = Dataspace::simple(vec![4], None).unwrap();
+        let datatype = crate::type_builders::make_i32_type();
+        let spec =
+            RawReadSpec::parse(&layout, &dataspace, &datatype, None, FillPattern::UNKNOWN).unwrap();
+        let region = ReadRegion::rows(spec, offsets[0], 2).unwrap();
+        let Err(error) = SelectedAssembly::new(index.select(&region).unwrap(), 8) else {
+            panic!("expected unreadable fill");
+        };
+        assert_eq!(error, FormatError::UnreadableFillValue);
+        let spec =
+            RawReadSpec::parse(&layout, &dataspace, &datatype, None, FillPattern::ZERO).unwrap();
+        let region = ReadRegion::rows(spec, offsets[0], 2).unwrap();
+        let mut selected = SelectedAssembly::new(index.select(&region).unwrap(), 8).unwrap();
+        let geometry = ChunkedExtentGeometry::for_test(&[2], &[4], convert::nz(4)).unwrap();
+        let mut whole = WholeAssembly::new(&index, geometry, FillPattern::ZERO).unwrap();
+        for (i, _) in index.descriptors().iter().enumerate() {
+            let payload: Vec<_> = [11 + i as i32 * 10, 12 + i as i32 * 10]
+                .into_iter()
+                .flat_map(i32::to_le_bytes)
+                .collect();
+            selected.place(&payload).unwrap();
+            whole.place(&payload).unwrap();
+        }
+        assert_eq!(
+            whole.finish().unwrap(),
+            expected_whole
+                .iter()
+                .flat_map(|value| value.to_le_bytes())
+                .collect::<Vec<_>>()
+        );
+        assert_eq!(
+            selected.finish().unwrap(),
+            expected_selected
+                .iter()
+                .flat_map(|value| value.to_le_bytes())
+                .collect::<Vec<_>>()
+        );
+    }
+
+    #[rstest]
+    #[case::rank_two(&[2, 3], &[3, 3], &[0, 1], &[0, 11, 12, 0, 14, 15, 0, 0, 0])]
+    #[case::rank_three(
+        &[2, 2, 3], &[3, 2, 3], &[0, 0, 1],
+        &[0, 11, 12, 0, 14, 15, 0, 17, 18, 0, 20, 21, 0, 0, 0, 0, 0, 0]
+    )]
+    #[case::rank_three_middle(
+        &[2, 2, 3], &[3, 2, 3], &[0, 1, 0],
+        &[0, 0, 0, 11, 12, 13, 0, 0, 0, 17, 18, 19, 0, 0, 0, 0, 0, 0]
+    )]
+    fn chunk_scatter_clips_nonzero_trailing_offsets(
+        #[case] chunk_dims: &[u64],
+        #[case] ds_dims: &[u64],
+        #[case] offsets: &[u64],
+        #[case] expected: &[i32],
+    ) {
+        let elements = chunk_dims.iter().product::<u64>();
+        let payload: Vec<_> = (11..11 + i32::try_from(elements).unwrap())
+            .flat_map(i32::to_le_bytes)
+            .collect();
+        let index = ParsedChunkIndex::new(
+            vec![ChunkInfo {
+                offsets: offsets.to_vec(),
+                chunk_size: StoredChunkSize::v4(elements * 4),
+                filter_mask: 0,
+                address: StoredAddress::new(0x1000),
+            }],
+            chunk_dims,
+            ds_dims,
+        )
+        .unwrap();
+        let geometry =
+            ChunkedExtentGeometry::for_test(chunk_dims, ds_dims, convert::nz(4)).unwrap();
+        let mut whole = WholeAssembly::new(&index, geometry, FillPattern::ZERO).unwrap();
+        let layout = DataLayout::Contiguous {
+            address: None,
+            size: 0,
+        };
+        let dataspace = Dataspace::simple(ds_dims.to_vec(), None).unwrap();
+        let datatype = crate::type_builders::make_i32_type();
+        let spec =
+            RawReadSpec::parse(&layout, &dataspace, &datatype, None, FillPattern::ZERO).unwrap();
+        let region = ReadRegion::rows(spec, 0, ds_dims[0]).unwrap();
+        let mut selected =
+            SelectedAssembly::new(index.select(&region).unwrap(), geometry.chunk_bytes()).unwrap();
+        whole.place(&payload).unwrap();
+        selected.place(&payload).unwrap();
+        let expected: Vec<_> = expected
+            .iter()
+            .flat_map(|value| value.to_le_bytes())
+            .collect();
+        assert_eq!(whole.finish().unwrap(), expected);
+        assert_eq!(selected.finish().unwrap(), expected);
+    }
+
+    #[rstest]
+    #[case::rank_one(&[3], &[5])]
+    #[case::rank_two_rows(&[2, 3], &[3, 5])]
+    #[case::rank_two_band(&[2, 5], &[3, 5])]
+    #[case::rank_two_inner_overhang(&[2, 7], &[3, 5])]
+    #[case::rank_three(&[2, 3, 2], &[3, 5, 3])]
+    #[case::rank_three_band(&[2, 5, 3], &[3, 5, 3])]
+    #[case::rank_three_trailing_band(&[2, 3, 3], &[3, 5, 3])]
+    #[case::rank_four(&[2, 2, 2, 2], &[3, 3, 3, 3])]
+    fn dense_assembly_writes_every_clipped_element(
+        #[case] chunk_dims: &[u64],
+        #[case] ds_dims: &[u64],
+    ) {
+        let index = assembly_index(chunk_dims, ds_dims);
+        let geometry =
+            ChunkedExtentGeometry::for_test(chunk_dims, ds_dims, convert::nz(4)).unwrap();
+        let mut assembly = WholeAssembly::new(&index, geometry, FillPattern::UNKNOWN).unwrap();
+        let AssemblyBuffer::Dense { bytes, length } = &assembly.output else {
+            panic!("expected dense assembly");
+        };
+        assert_eq!(bytes.len(), 0);
+        assert_eq!(
+            *length,
+            usize::try_from(ds_dims.iter().product::<u64>() * 4).unwrap()
+        );
+        for chunk in index.descriptors() {
+            assembly
+                .place(&assembly_payload(chunk, chunk_dims, ds_dims))
+                .unwrap();
+        }
+        let expected: Vec<_> = (0..i32::try_from(ds_dims.iter().product::<u64>()).unwrap())
+            .flat_map(i32::to_le_bytes)
+            .collect();
+        assert_eq!(assembly.finish().unwrap(), expected);
+    }
+
+    #[rstest]
+    fn dense_assembly_rejects_incomplete_traversal(#[values(0, 1)] completed: usize) {
+        let index = assembly_index(&[2], &[4]);
+        let geometry = ChunkedExtentGeometry::for_test(&[2], &[4], convert::nz(4)).unwrap();
+        let mut assembly = WholeAssembly::new(&index, geometry, FillPattern::UNKNOWN).unwrap();
+        for chunk in index.descriptors().iter().take(completed) {
+            assembly
+                .place(&assembly_payload(chunk, &[2], &[4]))
+                .unwrap();
+        }
+        assert_eq!(
+            assembly.finish().unwrap_err(),
+            FormatError::Internal("output assembly has chunks remaining".into())
+        );
+    }
+
+    #[rstest]
+    #[case::rank_one(&[2], &[4])]
+    #[case::rank_two_rows(&[2, 3], &[3, 5])]
+    #[case::rank_two_band(&[2, 5], &[3, 5])]
+    #[case::rank_three(&[2, 3, 2], &[3, 5, 3])]
+    fn dense_assembly_rejects_wrong_payload_lengths(
+        #[case] chunk_dims: &[u64],
+        #[case] ds_dims: &[u64],
+        #[values(false, true)] oversized: bool,
+    ) {
+        let index = assembly_index(chunk_dims, ds_dims);
+        let geometry =
+            ChunkedExtentGeometry::for_test(chunk_dims, ds_dims, convert::nz(4)).unwrap();
+        let mut assembly = WholeAssembly::new(&index, geometry, FillPattern::UNKNOWN).unwrap();
+        let expected = usize::try_from(chunk_dims.iter().product::<u64>()).unwrap() * 4;
+        assembly.place(&vec![1; expected]).unwrap();
+        let length = if oversized {
+            expected + 4
+        } else {
+            expected - 4
+        };
+        assert_eq!(
+            assembly.place(&vec![2; length]).unwrap_err(),
+            FormatError::DataSizeMismatch {
+                expected,
+                actual: length
+            }
+        );
+        assert_eq!(
+            assembly.finish().unwrap_err(),
+            FormatError::Internal("output assembly has chunks remaining".into())
+        );
+    }
+
+    #[test]
+    fn dense_assembly_abandons_failed_placement() {
+        let mut bytes = Vec::<u8>::with_capacity(7);
+        let mut output = ScatterDestination::Spare(bytes.spare_capacity_mut());
+        copy_scatter_run(&[1; 8], &mut output, 0, 0, 4).unwrap();
+        assert_eq!(
+            copy_scatter_run(&[1; 8], &mut output, 4, 4, 4).unwrap_err(),
+            FormatError::Internal("scatter exceeds output extent".into())
+        );
+        assert_eq!(bytes.len(), 0);
+    }
+
+    #[rstest]
+    #[case::short_source(6, 9, FormatError::Internal("scatter exceeds decoded chunk extent".into()))]
+    #[case::short_destination(7, 8, FormatError::Internal("scatter exceeds output extent".into()))]
+    fn dense_assembly_rows_reject_short_spans_before_writing(
+        #[case] source_len: usize,
+        #[case] destination_len: usize,
+        #[case] expected: FormatError,
+        #[values(false, true)] spare: bool,
+    ) {
+        let rows = ScatterRows::new(4, 5, 3, 2, 1).unwrap();
+        let source = vec![1; source_len];
+        if spare {
+            let mut destination = Vec::<u8>::with_capacity(destination_len);
+            let mut output =
+                ScatterDestination::Spare(&mut destination.spare_capacity_mut()[..destination_len]);
+            assert_eq!(output.copy_rows(&source, &rows).unwrap_err(), expected);
+            assert_eq!(destination.len(), 0);
+        } else {
+            let mut destination = vec![7; destination_len];
+            let mut output = ScatterDestination::Initialized(&mut destination);
+            assert_eq!(output.copy_rows(&source, &rows).unwrap_err(), expected);
+            assert_eq!(destination, vec![7; destination_len]);
+        }
+    }
+}
