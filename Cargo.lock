@@ -68,6 +68,15 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "c08606f8c3cbf4ce6ec8e28fb0014a2c086708fe954eaa885384a6165172e7e8"
 
 [[package]]
+name = "benchmark-util"
+version = "0.0.0"
+dependencies = [
+ "criterion",
+ "mimalloc",
+ "test-util-hdf5",
+]
+
+[[package]]
 name = "bit-set"
 version = "0.8.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -481,6 +490,7 @@ dependencies = [
 name = "hdf5-pure"
 version = "0.48.0"
 dependencies = [
+ "benchmark-util",
  "criterion",
  "hdf5-pure-core",
  "hdf5-pure-filter",
@@ -489,7 +499,6 @@ dependencies = [
  "hdf5-pure-space",
  "heapscope",
  "insta",
- "mimalloc",
  "ndarray",
  "num-complex",
  "proptest",

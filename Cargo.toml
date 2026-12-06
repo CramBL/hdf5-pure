@@ -63,7 +63,9 @@ hdf5-pure-space = { path = "crates/hdf5-pure-space", version = "=0.48.0", defaul
 test-util = { path = "crates/test-util" }
 test-util-hdf5 = { path = "crates/test-util-hdf5" }
 test-util-macros = { path = "crates/test-util-macros" }
+benchmark-util = { path = "crates/benchmark-util" }
 byteorder = { version = "1", default-features = false }
+criterion = { version = "0.8", default-features = false }
 libhdf5 = { package = "hdf5-metno", git = "https://github.com/CramBL/hdf5-rust", rev = "87bbee754bbc4b04d07c842bdc2e7f0528bba3b9", features = [
     "zlib",
 ] }
@@ -71,6 +73,7 @@ libhdf5 = { package = "hdf5-metno", git = "https://github.com/CramBL/hdf5-rust",
 libhdf5-sys = { package = "hdf5-metno-sys", git = "https://github.com/CramBL/hdf5-rust", rev = "87bbee754bbc4b04d07c842bdc2e7f0528bba3b9" }
 heapscope = "0.1"
 insta = { version = "1.49", default-features = false }
+mimalloc = "0.1"
 ndarray = ">=0.16, <0.18"
 proptest = "1"
 rstest = "0.27"
@@ -394,10 +397,10 @@ serde = { version = "1", optional = true, default-features = false, features = [
 sha2 = { version = "0.11", optional = true, default-features = false }
 
 [dev-dependencies]
-criterion = { version = "0.8", default-features = false }
+benchmark-util.workspace = true
+criterion.workspace = true
 heapscope.workspace = true
 insta.workspace = true
-mimalloc = "0.1"
 proptest.workspace = true
 rstest.workspace = true
 serde = { version = "1", features = ["derive"] }
@@ -414,7 +417,7 @@ required-features = ["serde"]
 name = "ndarray_io"
 required-features = ["ndarray"]
 
-# Measure chunked dataset writes and reads, raw and with shuffle and Deflate.
+# Measure chunked dataset writes and reads, unfiltered and with shuffle and Deflate.
 [[bench]]
 name = "chunked_dataset"
 harness = false
