@@ -227,7 +227,7 @@ impl Chunk {
 ///
 /// Obtain this view through [`Chunk::filters`]. The chunk retains its dataset's pipeline, so
 /// the filter order is preserved after the dataset is dropped. Unfiltered partial edge chunks
-/// report [`FilterDisposition::BypassedRaw`] for every filter, independently of the recorded
+/// report [`FilterDisposition::PipelineBypassed`] for every filter, independently of the recorded
 /// mask.
 #[derive(Clone, Copy, Debug)]
 pub struct ChunkFilterView<'a> {
@@ -272,7 +272,7 @@ impl<'a> ChunkFilterView<'a> {
 
     fn disposition(&self, skipped: bool) -> FilterDisposition {
         if self.bypasses_pipeline {
-            FilterDisposition::BypassedRaw
+            FilterDisposition::PipelineBypassed
         } else if skipped {
             FilterDisposition::Skipped
         } else {
@@ -287,7 +287,7 @@ pub enum FilterDisposition {
     /// The chunk uses pipeline decoding and this filter's skip bit is clear.
     Applied,
     /// The chunk is an unfiltered partial edge chunk, so decoding bypasses the entire pipeline.
-    BypassedRaw,
+    PipelineBypassed,
     /// The chunk uses pipeline decoding and this filter's skip bit is set.
     Skipped,
 }

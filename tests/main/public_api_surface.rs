@@ -382,7 +382,7 @@ fn zfp_rates_are_public_checked_builder_inputs() {
 fn chunk_filter_metadata_types_are_public() {
     let _: fn(&hdf5_pure::Chunk) -> hdf5_pure::FilterMask = hdf5_pure::Chunk::filter_mask;
     let _: fn(&hdf5_pure::Chunk) -> hdf5_pure::ChunkFilterView<'_> = hdf5_pure::Chunk::filters;
-    let _: hdf5_pure::FilterDisposition = hdf5_pure::FilterDisposition::BypassedRaw;
+    let _: hdf5_pure::FilterDisposition = hdf5_pure::FilterDisposition::PipelineBypassed;
     assert_eq!(hdf5_pure::FilterMask::NONE.raw_bits(), 0);
 }
 
@@ -421,7 +421,7 @@ fn filter_parameter_matches_require_a_consumer_fallback() {
 
 #[rstest::rstest]
 #[case::applied(FilterDisposition::Applied, (true, true))]
-#[case::bypassed_raw(FilterDisposition::BypassedRaw, (false, false))]
+#[case::pipeline_bypassed(FilterDisposition::PipelineBypassed, (false, false))]
 #[case::skipped(FilterDisposition::Skipped, (true, false))]
 fn filter_dispositions_can_be_matched_exhaustively(
     #[case] disposition: FilterDisposition,
@@ -430,7 +430,7 @@ fn filter_dispositions_can_be_matched_exhaustively(
     assert_eq!(
         match disposition {
             FilterDisposition::Applied => (true, true),
-            FilterDisposition::BypassedRaw => (false, false),
+            FilterDisposition::PipelineBypassed => (false, false),
             FilterDisposition::Skipped => (true, false),
         },
         expected
