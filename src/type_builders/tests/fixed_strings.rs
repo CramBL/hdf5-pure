@@ -34,18 +34,18 @@ fn declared_width(builder: &DatasetBuilder, count: usize) -> u32 {
 #[test]
 fn a_derived_width_is_the_longest_value_and_never_zero() {
     assert_eq!(
-        super::super::derived_string_width(&["north", "s", "east"]).get(),
+        crate::types::derived_string_width(&["north", "s", "east"]).get(),
         5
     );
     assert_eq!(
-        super::super::derived_string_width(&["s", "east", "north"]).get(),
+        crate::types::derived_string_width(&["s", "east", "north"]).get(),
         5
     );
     // A multi-byte character is measured in bytes, not characters.
-    assert_eq!(super::super::derived_string_width(&["é", "ab"]).get(), 2);
+    assert_eq!(crate::types::derived_string_width(&["é", "ab"]).get(), 2);
     // Empty inputs use the builder's one-byte minimum.
-    assert_eq!(super::super::derived_string_width::<&str>(&[]).get(), 1);
-    assert_eq!(super::super::derived_string_width(&["", ""]).get(), 1);
+    assert_eq!(crate::types::derived_string_width::<&str>(&[]).get(), 1);
+    assert_eq!(crate::types::derived_string_width(&["", ""]).get(), 1);
 }
 
 #[test]

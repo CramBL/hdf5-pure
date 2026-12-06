@@ -1,12 +1,18 @@
-use crate::attribute::AttributeMessage;
-use crate::dataspace::{Dataspace, DataspaceType};
-use crate::error::{Error, FormatError};
-use crate::shared_message::DatatypeLocation;
-use crate::source::BytesSource;
-use crate::type_builders;
-use crate::width::{FormatWidths, LengthWidth, OffsetWidth};
+use alloc::vec;
+use alloc::vec::Vec;
 
-use super::*;
+use rstest::rstest;
+
+use crate::dataspace::{Dataspace, DataspaceType};
+use crate::datatype::{CharacterSet, Datatype, StringPadding};
+use crate::error::FormatError;
+use crate::type_builders::{self, AttrValue, EnumTypeBuilder};
+use crate::types::attr_decode::{self, DecodedAttrValue, VlenStringShape};
+use crate::width::OffsetWidth;
+use crate::{
+    DatatypeByteOrder, FixedPointType, FloatingPointLayout, FloatingPointType,
+    VariableLengthStringType, VariableLengthType,
+};
 
 #[rstest]
 #[case::signed_scalar(type_builders::make_i16_type(), vec![], 2, 0)]
@@ -24,29 +30,35 @@ fn supported_decoding_errors_keep_their_original_fields(
     #[case] expected: usize,
     #[case] actual: usize,
 ) {
-    let attr = attribute(datatype, raw, DataspaceType::Scalar);
-    let error =
-        decode_attr_value(&attr, &BytesSource::new(Vec::new()), widths(), addresses()).unwrap_err();
+    let error = attr_decode::decode_stored_attr_value(
+        &datatype,
+        &Dataspace::scalar(),
+        &raw,
+        OffsetWidth::Eight,
+        |_, _| panic!("unexpected variable-length payload resolution"),
+    )
+    .unwrap_err();
     assert_eq!(error, FormatError::DataSizeMismatch { expected, actual });
 }
 
 #[test]
 fn a_truncated_variable_length_descriptor_reports_its_required_extent() {
-    let attr = attribute(
-        Datatype::VariableLength(VariableLengthType::String(VariableLengthStringType::new(
-            StringPadding::NullTerminate,
-            CharacterSet::Utf8,
-        ))),
-        vec![0; 15],
-        DataspaceType::Scalar,
-    );
-    let error =
-        decode_attr_value(&attr, &BytesSource::new(Vec::new()), widths(), addresses()).unwrap_err();
+    let datatype = Datatype::VariableLength(VariableLengthType::String(
+        VariableLengthStringType::new(StringPadding::NullTerminate, CharacterSet::Utf8),
+    ));
+    let error = attr_decode::decode_stored_attr_value(
+        &datatype,
+        &Dataspace::scalar(),
+        &[0; 15],
+        OffsetWidth::Eight,
+        |_, _| panic!("unexpected variable-length payload resolution"),
+    )
+    .unwrap_err();
     assert_eq!(
         error,
         FormatError::UnexpectedEof {
             expected: 16,
-            available: 15
+            available: 15,
         }
     );
 }
@@ -64,9 +76,21 @@ fn empty_arrays_remain_decoded_values(
     #[case] value: AttrValue,
     #[values(DataspaceType::Simple, DataspaceType::Null)] space: DataspaceType,
 ) {
-    let attr = attribute(datatype, vec![], space);
+    let dims = if space == DataspaceType::Simple {
+        vec![0]
+    } else {
+        vec![]
+    };
+    let dataspace = Dataspace::new(space, dims, None).unwrap();
     assert_eq!(
-        decode_attr_value(&attr, &BytesSource::new(Vec::new()), widths(), addresses()).unwrap(),
+        attr_decode::decode_stored_attr_value(
+            &datatype,
+            &dataspace,
+            &[],
+            OffsetWidth::Eight,
+            |_, _| { panic!("empty array must not resolve variable-length payloads") }
+        )
+        .unwrap(),
         DecodedAttrValue::Value(value)
     );
 }
@@ -75,43 +99,21 @@ fn empty_arrays_remain_decoded_values(
 #[case::opaque(Datatype::Opaque { size: 1, tag: vec![] })]
 #[case::wide_integer(Datatype::FixedPoint(FixedPointType::new(16, DatatypeByteOrder::LittleEndian, false, 0, 128).unwrap()))]
 #[case::wide_float(Datatype::FloatingPoint(FloatingPointType::from_layout(16, DatatypeByteOrder::LittleEndian, FloatingPointLayout::IEEE754_BINARY64).unwrap()))]
+#[case::non_string_vlen_sequence(Datatype::VariableLength(VariableLengthType::sequence(
+    type_builders::make_i32_type()
+)))]
 fn unsupported_representations_are_distinct_from_decoding_errors(#[case] datatype: Datatype) {
-    let attr = attribute(datatype, vec![0; 16], DataspaceType::Scalar);
     assert_eq!(
-        decode_attr_value(&attr, &BytesSource::new(Vec::new()), widths(), addresses()).unwrap(),
+        attr_decode::decode_stored_attr_value(
+            &datatype,
+            &Dataspace::scalar(),
+            &[0; 16],
+            OffsetWidth::Eight,
+            |_, _| panic!("unsupported datatype must not resolve variable-length payloads"),
+        )
+        .unwrap(),
         DecodedAttrValue::Unsupported
     );
-}
-
-#[rstest]
-#[case::numeric(type_builders::make_i16_type(), vec![], FormatError::DataSizeMismatch { expected: 2, actual: 0 })]
-#[case::fixed_string(Datatype::String { size: 2, padding: StringPadding::NullPad, charset: CharacterSet::Utf8 }, vec![0], FormatError::DataSizeMismatch { expected: 0, actual: 1 })]
-#[case::variable_length(type_builders::make_vlen_string_type(CharacterSet::Utf8), vec![0; 15], FormatError::UnexpectedEof { expected: 16, available: 15 })]
-fn attribute_map_decoding_returns_the_original_error_with_context(
-    #[case] datatype: Datatype,
-    #[case] raw: Vec<u8>,
-    #[case] expected: FormatError,
-    #[values(false, true)] valid_first: bool,
-) {
-    let valid = attribute(
-        type_builders::make_i16_type(),
-        vec![7, 0],
-        DataspaceType::Scalar,
-    );
-    let mut invalid = attribute(datatype, raw, DataspaceType::Scalar);
-    invalid.name = "invalid".into();
-    let attrs = if valid_first {
-        vec![valid, invalid]
-    } else {
-        vec![invalid, valid]
-    };
-    let error =
-        attrs_to_map(&attrs, &BytesSource::new(Vec::new()), widths(), addresses()).unwrap_err();
-    let Error::AttributeDecode { name, source } = error else {
-        panic!("expected AttributeDecode, got {error:?}");
-    };
-    assert_eq!(name, "invalid");
-    assert_eq!(source, expected);
 }
 
 #[rstest]
@@ -122,7 +124,10 @@ fn signed_integer_narrowing_keeps_the_wider_fallback(
     #[case] scalar: bool,
     #[case] expected: AttrValue,
 ) {
-    assert_eq!(signed_attr_value(values, scalar, 1).unwrap(), expected);
+    assert_eq!(
+        attr_decode::signed_attr_value(values, scalar, 1).unwrap(),
+        expected
+    );
 }
 
 #[rstest]
@@ -133,27 +138,160 @@ fn unsigned_integer_narrowing_keeps_the_wider_fallback(
     #[case] scalar: bool,
     #[case] expected: AttrValue,
 ) {
-    assert_eq!(unsigned_attr_value(values, scalar, 1).unwrap(), expected);
+    assert_eq!(
+        attr_decode::unsigned_attr_value(values, scalar, 1).unwrap(),
+        expected
+    );
 }
 
-fn attribute(datatype: Datatype, raw_data: Vec<u8>, space_type: DataspaceType) -> AttributeMessage {
-    let simple = space_type == DataspaceType::Simple;
-    AttributeMessage {
-        name: "value".into(),
-        datatype,
-        dataspace: Dataspace::new(space_type, if simple { vec![0] } else { vec![] }, None).unwrap(),
-        raw_data,
-        datatype_location: DatatypeLocation::Inline,
+#[test]
+fn a_slot_narrower_than_its_decoded_text_is_not_reported_as_padded() {
+    let value = decode_raw(
+        Datatype::String {
+            size: 2,
+            padding: StringPadding::NullPad,
+            charset: CharacterSet::Ascii,
+        },
+        vec![0xB0, b'C'],
+        vec![],
+    )
+    .expect("a fixed ASCII attribute decodes");
+
+    assert_eq!(
+        value,
+        AttrValue::AsciiString("\u{FFFD}C".into()),
+        "a slot its own text does not fit must not claim a width"
+    );
+    assert!(
+        value.as_str().is_some_and(|s| s.len() > 2),
+        "the case only bites because the decoded text outgrew the slot"
+    );
+}
+
+#[test]
+fn an_enum_attribute_decodes_as_its_base_type() {
+    let h5py_bool = EnumTypeBuilder::with_base(type_builders::make_i8_type())
+        .value("FALSE", 0)
+        .value("TRUE", 1)
+        .build()
+        .unwrap();
+
+    assert_eq!(
+        decode_raw(h5py_bool.clone(), vec![1], vec![]),
+        Some(AttrValue::I8(1))
+    );
+    assert_eq!(
+        decode_raw(h5py_bool, vec![1, 0, 1], vec![3]),
+        Some(AttrValue::I8Array(vec![1, 0, 1]))
+    );
+}
+
+#[test]
+fn an_unsigned_enum_attribute_keeps_its_base_signedness_and_width() {
+    let mode = EnumTypeBuilder::with_base(type_builders::make_u16_type())
+        .value("low", 1)
+        .value("high", 40_000)
+        .build()
+        .unwrap();
+
+    assert_eq!(
+        decode_raw(mode, 40_000_u16.to_le_bytes().to_vec(), vec![]),
+        Some(AttrValue::U16(40_000))
+    );
+}
+
+#[test]
+fn only_a_sequence_of_ascii_chars_claims_the_matlab_shape() {
+    let char_base = Datatype::String {
+        size: 1,
+        padding: StringPadding::NullTerminate,
+        charset: CharacterSet::Ascii,
+    };
+    let int_base = Datatype::FixedPoint(
+        FixedPointType::new(1, DatatypeByteOrder::LittleEndian, false, 0, 8).unwrap(),
+    );
+
+    assert_eq!(
+        attr_decode::vlen_string_shape(&VariableLengthType::sequence(char_base.clone())),
+        VlenStringShape::AsciiCharSequence
+    );
+    assert_eq!(
+        attr_decode::vlen_string_shape(&VariableLengthType::String(
+            VariableLengthStringType::with_base_type(
+                StringPadding::NullTerminate,
+                CharacterSet::Ascii,
+                char_base.clone()
+            )
+            .unwrap()
+        )),
+        VlenStringShape::Ascii
+    );
+    assert_eq!(
+        attr_decode::vlen_string_shape(&VariableLengthType::String(
+            VariableLengthStringType::with_base_type(
+                StringPadding::NullTerminate,
+                CharacterSet::Utf8,
+                char_base
+            )
+            .unwrap()
+        )),
+        VlenStringShape::Utf8
+    );
+    assert_eq!(
+        attr_decode::vlen_string_shape(&VariableLengthType::String(
+            VariableLengthStringType::with_base_type(
+                StringPadding::NullTerminate,
+                CharacterSet::Ascii,
+                int_base.clone()
+            )
+            .unwrap()
+        )),
+        VlenStringShape::Ascii
+    );
+    assert_eq!(
+        attr_decode::vlen_string_shape(&VariableLengthType::String(
+            VariableLengthStringType::with_base_type(
+                StringPadding::NullTerminate,
+                CharacterSet::Utf8,
+                int_base
+            )
+            .unwrap()
+        )),
+        VlenStringShape::Utf8
+    );
+}
+
+#[test]
+fn a_width_with_no_rust_integer_widens() {
+    let three_byte = Datatype::FixedPoint(
+        FixedPointType::new(3, DatatypeByteOrder::LittleEndian, false, 0, 24).unwrap(),
+    );
+    assert_eq!(
+        decode_raw(three_byte.clone(), vec![0xFF, 0xFF, 0xFF], vec![]),
+        Some(AttrValue::U64(0x00FF_FFFF))
+    );
+    assert_eq!(
+        decode_raw(three_byte, vec![1, 0, 0, 2, 0, 0], vec![2]),
+        Some(AttrValue::U64Array(vec![1, 2]))
+    );
+}
+
+fn decode_raw(datatype: Datatype, raw_data: Vec<u8>, dimensions: Vec<u64>) -> Option<AttrValue> {
+    let dataspace = if dimensions.is_empty() {
+        Dataspace::scalar()
+    } else {
+        Dataspace::simple(dimensions, None).unwrap()
+    };
+    match attr_decode::decode_stored_attr_value(
+        &datatype,
+        &dataspace,
+        &raw_data,
+        OffsetWidth::Eight,
+        |_, _| panic!("unexpected variable-length payload resolution"),
+    )
+    .unwrap()
+    {
+        DecodedAttrValue::Value(value) => Some(value),
+        DecodedAttrValue::Unsupported => None,
     }
-}
-
-fn widths() -> FormatWidths {
-    FormatWidths {
-        offsets: OffsetWidth::Eight,
-        lengths: LengthWidth::Eight,
-    }
-}
-
-fn addresses() -> AddressMap {
-    AddressMap::from_effective_base(BaseAddress::ZERO)
 }

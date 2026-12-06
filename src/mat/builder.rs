@@ -37,6 +37,7 @@ use std::collections::HashSet;
 use std::sync::{Arc, Mutex};
 
 use crate::UserblockSize;
+use crate::compound::ComplexComponent;
 use crate::file_writer::AttrValue;
 use crate::mat::class::MatClass;
 use crate::mat::dims::{self, STORAGE_DIMS_BUF_LEN};
@@ -47,7 +48,7 @@ use crate::mat::producer::{self, BlockElement, DataProducer, ProducerChunks};
 use crate::mat::string_object;
 use crate::mat::userblock;
 use crate::mat::utf16;
-use crate::type_builders::{ComplexComponent, DatasetBuilder, GroupBuilder};
+use crate::type_builders::{DatasetBuilder, GroupBuilder};
 use crate::writer::FileBuilder;
 
 const REFS_GROUP: &str = "#refs#";

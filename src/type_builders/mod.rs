@@ -26,7 +26,7 @@ use crate::address::StoredAddress;
 use crate::address::StoredAddressExt;
 use crate::attribute::AttributeMessage;
 use crate::chunked_write::{ChunkMeta, ChunkOptions, ChunkProvider, FilterKind, StorageAllocation};
-use crate::compound::CompoundType;
+use crate::compound::{self, ComplexComponent, CompoundType};
 use crate::convert::Narrow;
 use crate::data_layout::ChunkedLayoutFlags;
 use crate::dataset_request::StagedFill;
@@ -46,6 +46,7 @@ use crate::object_path::ObjectTarget;
 use crate::primitive_bytes::PrimitiveBytes;
 use crate::scaleoffset::ScaleOffset;
 use crate::shared_message::DatatypeLocation;
+use crate::types;
 use crate::width::FormatWidths;
 use crate::width::LengthWidth;
 use crate::width::OffsetWidth;
@@ -238,79 +239,6 @@ impl Default for CompoundTypeBuilder {
     fn default() -> Self {
         Self::new()
     }
-}
-
-mod complex_component {
-    pub trait Sealed {}
-}
-
-/// A scalar type that can be the component of a complex `{real, imag}` dataset.
-///
-/// A complex array is a two-field compound of one numeric class, so the only
-/// things the layout depends on are the component's datatype and its
-/// little-endian encoding — which is exactly what this trait supplies, and why
-/// [`DatasetBuilder::with_complex_data`] needs nothing per width beyond a new
-/// impl here.
-///
-/// Sealed: the impls below cover every class the crate can store, and a
-/// component type outside that set could only produce a malformed file.
-pub(crate) trait ComplexComponent: complex_component::Sealed + Copy {
-    /// The datatype of one component, identical to what the type's
-    /// `with_*_data` writer emits for a real dataset of the same class.
-    fn datatype() -> Datatype;
-
-    /// Write `self` to `dst`, exactly `size_of::<Self>()` bytes, little-endian.
-    ///
-    /// A pre-sized buffer rather than a `Vec` to push onto: this runs twice per
-    /// complex element, and the bounds check dominated the write — about 5x on
-    /// a large array.
-    fn encode_le_into(self, dst: &mut [u8]);
-
-    /// Decode one component from exactly `size_of::<Self>()` little-endian
-    /// bytes. Callers slice the element out of the raw buffer first, so a
-    /// wrong length is a bug here rather than bad input.
-    ///
-    /// Gated to match its only caller: the MAT reader is `serde`-only, while
-    /// the writer half of this trait compiles unconditionally.
-    #[cfg(feature = "serde")]
-    fn decode_le(bytes: &[u8]) -> Self;
-}
-
-macro_rules! impl_complex_component {
-    ($($ty:ty => $make:ident),* $(,)?) => {
-        $(
-            impl complex_component::Sealed for $ty {}
-            impl ComplexComponent for $ty {
-                fn datatype() -> Datatype {
-                    $make()
-                }
-                fn encode_le_into(self, dst: &mut [u8]) {
-                    dst.copy_from_slice(&self.to_le_bytes());
-                }
-                #[cfg(feature = "serde")]
-                fn decode_le(bytes: &[u8]) -> Self {
-                    Self::from_le_bytes(
-                        bytes
-                            .try_into()
-                            .expect("caller slices exactly one component"),
-                    )
-                }
-            }
-        )*
-    };
-}
-
-impl_complex_component! {
-    f64 => make_f64_type,
-    f32 => make_f32_type,
-    i64 => make_i64_type,
-    i32 => make_i32_type,
-    i16 => make_i16_type,
-    i8 => make_i8_type,
-    u64 => make_u64_type,
-    u32 => make_u32_type,
-    u16 => make_u16_type,
-    u8 => make_u8_type,
 }
 
 /// Builder for an HDF5 compound datatype with explicit field offsets and size.
@@ -826,93 +754,22 @@ impl AttrSpec {
     }
 }
 
-/// A scalar numeric attribute: its own datatype, a scalar dataspace, and the
-/// element's little-endian bytes.
-fn numeric_scalar_attr(name: &str, datatype: Datatype, raw_data: &[u8]) -> AttributeMessage {
-    AttributeMessage {
-        name: name.to_string(),
-        datatype,
-        dataspace: scalar_ds(),
-        raw_data: raw_data.to_vec(),
-        datatype_location: DatatypeLocation::Inline,
-    }
-}
-
-/// Encodes numeric values as a one-dimensional little-endian attribute.
-///
-/// The caller supplies the datatype corresponding to `T`.
-fn numeric_array_attr<T: PrimitiveBytes>(
-    name: &str,
-    datatype: Datatype,
-    values: &[T],
-) -> Result<AttributeMessage, FormatError> {
-    let mut raw_data = Vec::with_capacity(core::mem::size_of_val(values));
-    T::append_le(values, &mut raw_data);
-    Ok(AttributeMessage {
-        name: name.to_string(),
-        datatype,
-        dataspace: simple_1d(values.len() as u64)?,
-        raw_data,
-        datatype_location: DatatypeLocation::Inline,
-    })
-}
-
-/// A fixed-width string attribute message: `values` laid out at one shared
-/// width, under a `H5T_STRING { STRSIZE = width, NULLPAD, charset }` datatype
-/// and `dataspace`.
-///
-/// `width` is the width the caller declared, or `None` to take the one the
-/// values imply. Both the datatype and the element bytes read the width off
-/// [`pad_fixed_strings`]'s answer rather than computing it twice, which is what
-/// keeps the message describing the bytes it carries.
-fn fixed_string_attr<S: AsRef<str>>(
-    name: &str,
-    values: &[S],
-    width: Option<NonZeroU32>,
-    charset: CharacterSet,
-    dataspace: Dataspace,
-) -> AttributeMessage {
-    let (raw_data, width) = pad_fixed_strings(values, width.unwrap_or(NonZeroU32::MIN));
-    AttributeMessage {
-        name: name.to_string(),
-        datatype: Datatype::String {
-            size: width.get(),
-            padding: StringPadding::NullPad,
-            charset,
-        },
-        dataspace,
-        raw_data,
-        datatype_location: DatatypeLocation::Inline,
-    }
-}
-
-/// Encodes a fixed-width string with a scalar dataspace.
+/// Encodes a fixed-width string as a scalar [`AttributeMessage`].
+#[cfg(feature = "provenance")]
 pub(crate) fn fixed_string_scalar_attr(
     name: &str,
     value: &str,
     width: Option<NonZeroU32>,
     charset: CharacterSet,
 ) -> AttributeMessage {
-    fixed_string_attr(
-        name,
-        core::slice::from_ref(&value),
-        width,
-        charset,
-        scalar_ds(),
-    )
-}
-
-/// An array of fixed-width strings, under a 1-D dataspace of their own count —
-/// taken here rather than passed in, so the dataspace cannot disagree with the
-/// elements below it.
-fn fixed_string_array_attr<S: AsRef<str>>(
-    name: &str,
-    values: &[S],
-    width: Option<NonZeroU32>,
-    charset: CharacterSet,
-) -> Result<AttributeMessage, FormatError> {
-    let dataspace = simple_1d(values.len() as u64)?;
-    Ok(fixed_string_attr(name, values, width, charset, dataspace))
+    let encoded = types::encode_fixed_string_scalar(value, width, charset);
+    AttributeMessage {
+        name: name.to_string(),
+        datatype: encoded.datatype,
+        dataspace: encoded.dataspace,
+        raw_data: encoded.raw_data,
+        datatype_location: DatatypeLocation::Inline,
+    }
 }
 
 /// Encodes an attribute value with its datatype and dataspace.
@@ -925,128 +782,14 @@ pub(crate) fn build_attr_message(
     name: &str,
     value: &AttrValue,
 ) -> Result<AttributeMessage, FormatError> {
-    Ok(match value {
-        AttrValue::F32(v) => numeric_scalar_attr(name, make_f32_type(), &v.to_le_bytes()),
-        AttrValue::F32Array(a) => numeric_array_attr(name, make_f32_type(), a)?,
-        AttrValue::F64(v) => numeric_scalar_attr(name, make_f64_type(), &v.to_le_bytes()),
-        AttrValue::F64Array(a) => numeric_array_attr(name, make_f64_type(), a)?,
-        AttrValue::I8(v) => numeric_scalar_attr(name, make_i8_type(), &v.to_le_bytes()),
-        AttrValue::I8Array(a) => numeric_array_attr(name, make_i8_type(), a)?,
-        AttrValue::I16(v) => numeric_scalar_attr(name, make_i16_type(), &v.to_le_bytes()),
-        AttrValue::I16Array(a) => numeric_array_attr(name, make_i16_type(), a)?,
-        AttrValue::I32(v) => numeric_scalar_attr(name, make_i32_type(), &v.to_le_bytes()),
-        AttrValue::I32Array(a) => numeric_array_attr(name, make_i32_type(), a)?,
-        AttrValue::I64(v) => numeric_scalar_attr(name, make_i64_type(), &v.to_le_bytes()),
-        AttrValue::I64Array(a) => numeric_array_attr(name, make_i64_type(), a)?,
-        AttrValue::U8(v) => numeric_scalar_attr(name, make_u8_type(), &v.to_le_bytes()),
-        AttrValue::U8Array(a) => numeric_array_attr(name, make_u8_type(), a)?,
-        AttrValue::U16(v) => numeric_scalar_attr(name, make_u16_type(), &v.to_le_bytes()),
-        AttrValue::U16Array(a) => numeric_array_attr(name, make_u16_type(), a)?,
-        AttrValue::U32(v) => numeric_scalar_attr(name, make_u32_type(), &v.to_le_bytes()),
-        AttrValue::U32Array(a) => numeric_array_attr(name, make_u32_type(), a)?,
-        AttrValue::U64(v) => numeric_scalar_attr(name, make_u64_type(), &v.to_le_bytes()),
-        AttrValue::U64Array(a) => numeric_array_attr(name, make_u64_type(), a)?,
-        AttrValue::String(s) => fixed_string_scalar_attr(name, s, None, CharacterSet::Utf8),
-        AttrValue::StringSized { value, width } => {
-            fixed_string_scalar_attr(name, value, Some(*width), CharacterSet::Utf8)
-        }
-        AttrValue::StringArray(arr) => {
-            fixed_string_array_attr(name, arr, None, CharacterSet::Utf8)?
-        }
-        AttrValue::StringArraySized { values, width } => {
-            fixed_string_array_attr(name, values, Some(*width), CharacterSet::Utf8)?
-        }
-        AttrValue::AsciiString(s) => fixed_string_scalar_attr(name, s, None, CharacterSet::Ascii),
-        AttrValue::AsciiStringSized { value, width } => {
-            fixed_string_scalar_attr(name, value, Some(*width), CharacterSet::Ascii)
-        }
-        AttrValue::AsciiStringArray(arr) => {
-            fixed_string_array_attr(name, arr, None, CharacterSet::Ascii)?
-        }
-        AttrValue::AsciiStringArraySized { values, width } => {
-            fixed_string_array_attr(name, values, Some(*width), CharacterSet::Ascii)?
-        }
-        AttrValue::VarLenAsciiCharArray(values) => {
-            vlen_string_array_attr(name, values, make_matlab_vlen_ascii_type())?
-        }
-        AttrValue::VarLenString(value) => vlen_string_scalar_attr(name, value, CharacterSet::Utf8)?,
-        AttrValue::VarLenAsciiString(value) => {
-            vlen_string_scalar_attr(name, value, CharacterSet::Ascii)?
-        }
-        AttrValue::VarLenStringArray(values) => {
-            vlen_string_array_attr(name, values, make_vlen_string_type(CharacterSet::Utf8))?
-        }
-        AttrValue::VarLenAsciiStringArray(values) => {
-            vlen_string_array_attr(name, values, make_vlen_string_type(CharacterSet::Ascii))?
-        }
-    })
-}
-
-/// MATLAB v7.3 and matio expect `MATLAB_fields` and similar variable-length
-/// ASCII arrays as `H5T_VLEN { H5T_STRING { STRSIZE = 1, NULLTERM, ASCII } }` —
-/// a VLEN sequence of 1-byte fixed strings rather than a variable-length string.
-///
-/// Only the descriptor differs from [`make_vlen_string_type`]: the elements
-/// underneath are [`vl_string_reference_bytes`] either way.
-fn make_matlab_vlen_ascii_type() -> Datatype {
-    Datatype::VariableLength(VariableLengthType::sequence(Datatype::String {
-        size: 1,
-        padding: StringPadding::NullTerminate,
-        charset: CharacterSet::Ascii,
-    }))
-}
-
-/// Encodes variable-length string references with `datatype` and `dataspace`.
-///
-/// The writer replaces placeholder heap addresses after placing the collections.
-///
-/// # Errors
-///
-/// Returns [`FormatError::ValueTooLargeForRepresentation`] if a string exceeds [`u32::MAX`] bytes.
-fn vlen_string_attr(
-    name: &str,
-    strings: &[String],
-    datatype: Datatype,
-    dataspace: Dataspace,
-) -> Result<AttributeMessage, FormatError> {
+    let encoded = types::encode_attr_value(value)?;
     Ok(AttributeMessage {
         name: name.to_string(),
-        raw_data: vl_string_reference_bytes(strings)?,
-        datatype,
-        dataspace,
+        datatype: encoded.datatype,
+        dataspace: encoded.dataspace,
+        raw_data: encoded.raw_data,
         datatype_location: DatatypeLocation::Inline,
     })
-}
-
-/// Encodes a variable-length string with a scalar dataspace.
-///
-/// # Errors
-///
-/// Returns [`FormatError::ValueTooLargeForRepresentation`] if `value` exceeds [`u32::MAX`] bytes.
-fn vlen_string_scalar_attr(
-    name: &str,
-    value: &String,
-    charset: CharacterSet,
-) -> Result<AttributeMessage, FormatError> {
-    vlen_string_attr(
-        name,
-        core::slice::from_ref(value),
-        make_vlen_string_type(charset),
-        scalar_ds(),
-    )
-}
-
-/// Encodes variable-length strings with a one-dimensional dataspace of their element count.
-///
-/// # Errors
-///
-/// Returns [`FormatError::ValueTooLargeForRepresentation`] if a string exceeds [`u32::MAX`] bytes.
-fn vlen_string_array_attr(
-    name: &str,
-    values: &[String],
-    datatype: Datatype,
-) -> Result<AttributeMessage, FormatError> {
-    vlen_string_attr(name, values, datatype, simple_1d(values.len() as u64)?)
 }
 
 /// Encodes one 16-byte global-heap reference per string with a placeholder collection address.
@@ -1609,122 +1352,6 @@ pub(crate) fn patch_vl_refs_at(
 /// (`H5Tvlen.c`, HDF5 2.2.0).
 const VL_COUNT_SIZE: usize = 4;
 
-/// `STRSIZE` for a fixed-width string datatype whose longest value is `len`
-/// bytes, which is never zero.
-///
-/// HDF5 requires a string datatype of at least one byte. libhdf5 rejects a
-/// zero-size one with "invalid datatype size" — and it fails while *iterating*
-/// the object's attributes, so a single empty-string attribute makes every
-/// attribute on that object unreadable to the C library, not just that one.
-///
-/// An empty string is therefore stored as one padding byte, which reads back as
-/// the empty string under any of the three padding rules. Storing it needs no
-/// refusal: the value is representable, it was only the datatype that was not.
-///
-/// The upper end is the datatype message's own 4-byte size field: no fixed-width
-/// string element can be wider than [`u32::MAX`], so a longer `len` saturates
-/// there rather than wrapping to a small width whose elements would each store a
-/// truncated prefix. Saturating is not itself an answer for such a value, only a
-/// refusal to corrupt one; what refuses it differs by caller. A dataset's values
-/// then meet [`encode_fixed_strings`], which finds each one longer than the width
-/// and reports it. For attributes whose fixed string width is derived from their
-/// contents, the declared width is capped at [`u32::MAX`]. [`pad_fixed_strings`]
-/// truncates longer values to that width. The compact-attribute cap of
-/// [`OBJECT_HEADER_MESSAGE_MAX`](crate::OBJECT_HEADER_MESSAGE_MAX) does not
-/// refuse the value first: an attribute past it moves to dense storage, and a
-/// 70,000-byte fixed string writes and reads back at its declared width.
-fn fixed_string_size(len: usize) -> NonZeroU32 {
-    // The `unwrap_or` is the empty-string rule above: zero bytes still take one.
-    NonZeroU32::new(u32::try_from(len).unwrap_or(u32::MAX)).unwrap_or(NonZeroU32::MIN)
-}
-
-/// `STRSIZE` for a fixed-width string built from `values`: wide enough for the
-/// longest of them, and never zero.
-///
-/// Shared with the attribute side so the same values written as an
-/// [`AttrValue::AsciiStringArray`] and as a dataset declare the same width, and
-/// generic over the string type because the attribute variants own theirs while
-/// the dataset entry points borrow the caller's.
-fn derived_string_width<S: AsRef<str>>(values: &[S]) -> NonZeroU32 {
-    fixed_string_size(values.iter().map(|s| s.as_ref().len()).max().unwrap_or(0))
-}
-
-/// Whether a declared width of `width` holds every one of `values`.
-///
-/// A value longer than `width` is refused rather than truncated. A stored prefix
-/// reads back as a value the caller never wrote, and reads back without error,
-/// so nothing downstream could tell it apart from real data.
-///
-/// Reached through [`checked_width`], which is the whole rule — this plus the
-/// zero-width refusal — and is what both places a width can be declared go
-/// through, so a dataset and an attribute cannot disagree about which values are
-/// storable: a dataset checks as its values are staged
-/// ([`DatasetBuilder::with_ascii_strings_sized`](DatasetBuilder::with_ascii_strings_sized)
-/// and its siblings), an attribute when the value is constructed
-/// ([`AttrValue::ascii_string_sized`] and its siblings).
-fn check_fixed_width<S: AsRef<str>>(values: &[S], width: NonZeroU32) -> Result<(), FormatError> {
-    for (index, value) in values.iter().enumerate() {
-        let len = value.as_ref().len();
-        if len > width.get() as usize {
-            return Err(FormatError::FixedStringTooLong {
-                index,
-                len,
-                width: width.get(),
-            });
-        }
-    }
-    Ok(())
-}
-
-/// The element bytes of a fixed-width string value, and the `STRSIZE` they were
-/// laid out to: each value's bytes zero-padded on the right, which is what
-/// [`StringPadding::NullPad`] declares on the wire.
-///
-/// `min_width` is a floor, not the answer: the width used is that or the longest
-/// value's own length, whichever is larger. Passing [`NonZeroU32::MIN`] is
-/// therefore how a caller asks for the *derived* width, and passing a declared
-/// one asks for that width unless a value would not fit it — which no caller
-/// does, since a declared width has been through [`checked_width`] first, and
-/// that is what the sized [`AttrValue`] variants are sealed for.
-///
-/// Returning the width beside the bytes is what stops the datatype message and
-/// the elements it describes from disagreeing about it.
-fn pad_fixed_strings<S: AsRef<str>>(values: &[S], min_width: NonZeroU32) -> (Vec<u8>, NonZeroU32) {
-    let width = min_width.max(derived_string_width(values));
-    let width_bytes = width.get() as usize;
-    let mut raw = Vec::with_capacity(values.len().saturating_mul(width_bytes));
-    for value in values {
-        // The one value `width` does not hold is one this format cannot describe
-        // at all: [`derived_string_width`] saturates at `u32::MAX`, the widest a
-        // datatype message's size field can state, so anything past that is
-        // stored as its first `u32::MAX` bytes. That truncation is what the
-        // saturation has always meant here, and the alternative is arithmetic
-        // that underflows on caller data no `set_attr` signature can refuse.
-        let bytes = value.as_ref().as_bytes();
-        let bytes = &bytes[..bytes.len().min(width_bytes)];
-        raw.extend_from_slice(bytes);
-        raw.resize(raw.len() + (width_bytes - bytes.len()), 0);
-    }
-    (raw, width)
-}
-
-/// The raw element bytes of a fixed-width string dataset of width `width`,
-/// refusing a value that width cannot hold.
-///
-/// This is where the *derived* dataset entry points get their only check: their
-/// width saturates at `u32::MAX` for a value no datatype message can describe,
-/// and a dataset, unlike an attribute, has a `Result` to report that on. The
-/// declared entry points have been through [`checked_width`] already, so for
-/// them this check is a second look that cannot disagree with the first — the
-/// same function, over the same values.
-fn encode_fixed_strings<S: AsRef<str>>(
-    values: &[S],
-    width: NonZeroU32,
-) -> Result<Vec<u8>, FormatError> {
-    check_fixed_width(values, width)?;
-    Ok(pad_fixed_strings(values, width).0)
-}
-
 pub(crate) fn scalar_ds() -> Dataspace {
     Dataspace::scalar()
 }
@@ -2022,7 +1649,7 @@ impl AttrValue {
     /// ```
     pub fn ascii_string_sized(value: impl Into<String>, width: u32) -> Result<Self, FormatError> {
         let value = value.into();
-        let width = checked_width(core::slice::from_ref(&value), width)?;
+        let width = types::checked_fixed_width(core::slice::from_ref(&value), width)?;
         Ok(Self::AsciiStringSized { value, width })
     }
 
@@ -2033,7 +1660,7 @@ impl AttrValue {
     /// two ways. [`FormatError::FixedStringTooLong`] names the position of the
     /// element that did not fit.
     pub fn ascii_string_array_sized(values: Vec<String>, width: u32) -> Result<Self, FormatError> {
-        let width = checked_width(&values, width)?;
+        let width = types::checked_fixed_width(&values, width)?;
         Ok(Self::AsciiStringArraySized { values, width })
     }
 
@@ -2048,7 +1675,7 @@ impl AttrValue {
     /// at all.
     pub fn string_sized(value: impl Into<String>, width: u32) -> Result<Self, FormatError> {
         let value = value.into();
-        let width = checked_width(core::slice::from_ref(&value), width)?;
+        let width = types::checked_fixed_width(core::slice::from_ref(&value), width)?;
         Ok(Self::StringSized { value, width })
     }
 
@@ -2057,67 +1684,8 @@ impl AttrValue {
     /// The array form of [`string_sized`](AttrValue::string_sized), refusing the
     /// same two ways.
     pub fn string_array_sized(values: Vec<String>, width: u32) -> Result<Self, FormatError> {
-        let width = checked_width(&values, width)?;
+        let width = types::checked_fixed_width(&values, width)?;
         Ok(Self::StringArraySized { values, width })
-    }
-}
-
-/// A width a caller declared, accepted only once it is a width at all and holds
-/// every one of `values`.
-fn checked_width<S: AsRef<str>>(values: &[S], width: u32) -> Result<NonZeroU32, FormatError> {
-    let width = NonZeroU32::new(width).ok_or(FormatError::ZeroFixedStringWidth)?;
-    check_fixed_width(values, width)?;
-    Ok(width)
-}
-
-/// The width to *declare* for a fixed-width string read out of a file, or
-/// `None` when the plain variant already reproduces it.
-///
-/// The plain variants write the width [`derived_string_width`] gives, so a
-/// stored width equal to that one is exactly what they reproduce. Reporting the
-/// sized variant only for a *wider* slot is what keeps a value written from
-/// [`AttrValue::AsciiString`] reading back as `AsciiString`, while a padded slot
-/// — the case that had no representation before issue #359 — arrives carrying
-/// the width it would otherwise lose.
-///
-/// A slot *narrower* than its decoded text takes the plain variant too, and the
-/// comparison is `>` rather than `!=` for exactly that case: the decoder is
-/// lossy, and one invalid byte becomes a three-byte `U+FFFD`, so a two-byte
-/// Latin-1 slot can decode to four bytes of text. Declaring the stored width
-/// over that text would build a sized variant holding a value it cannot fit —
-/// the pair [`checked_width`] refuses and the seal exists to prevent — and the
-/// `width` field would be a claim about the bytes beside it that is simply
-/// false.
-fn declared_width<S: AsRef<str>>(values: &[S], stored: u32) -> Option<NonZeroU32> {
-    let stored = NonZeroU32::new(stored)?;
-    (stored > derived_string_width(values)).then_some(stored)
-}
-
-/// The [`AttrValue`] for a scalar fixed-width string attribute read out of a
-/// file, in the variant that preserves the width it was stored at.
-pub(crate) fn decoded_fixed_string(value: String, width: u32, charset: &CharacterSet) -> AttrValue {
-    let ascii = *charset == CharacterSet::Ascii;
-    match (declared_width(core::slice::from_ref(&value), width), ascii) {
-        (Some(width), true) => AttrValue::AsciiStringSized { value, width },
-        (Some(width), false) => AttrValue::StringSized { value, width },
-        (None, true) => AttrValue::AsciiString(value),
-        (None, false) => AttrValue::String(value),
-    }
-}
-
-/// The [`AttrValue`] for an array of fixed-width strings read out of a file, in
-/// the variant that preserves the width it was stored at.
-pub(crate) fn decoded_fixed_string_array(
-    values: Vec<String>,
-    width: u32,
-    charset: &CharacterSet,
-) -> AttrValue {
-    let ascii = *charset == CharacterSet::Ascii;
-    match (declared_width(&values, width), ascii) {
-        (Some(width), true) => AttrValue::AsciiStringArraySized { values, width },
-        (Some(width), false) => AttrValue::StringArraySized { values, width },
-        (None, true) => AttrValue::AsciiStringArray(values),
-        (None, false) => AttrValue::StringArray(values),
     }
 }
 
@@ -2990,19 +2558,8 @@ impl DatasetBuilder {
     /// `size_of::<T>()`, which is the layout MATLAB v7.3 uses for a complex
     /// array of the component's class.
     pub(crate) fn with_complex_data<T: ComplexComponent>(&mut self, data: &[(T, T)]) -> &mut Self {
-        let ct = CompoundTypeBuilder::new()
-            .field("real", T::datatype())
-            .field("imag", T::datatype())
-            .build()
-            .expect("two fields of a nonzero-width component");
-        let width = size_of::<T>();
-        let mut raw = vec![0u8; data.len() * 2 * width];
-        for (slot, &(re, im)) in raw.chunks_exact_mut(2 * width).zip(data) {
-            let (real, imag) = slot.split_at_mut(width);
-            re.encode_le_into(real);
-            im.encode_le_into(imag);
-        }
-        self.with_compound_data(ct, raw, data.len() as u64)
+        let (datatype, raw) = compound::encode_complex_pairs(data);
+        self.with_compound_data(datatype, raw, data.len() as u64)
     }
 
     /// Write a compound (struct) dataset.
@@ -3262,29 +2819,7 @@ impl DatasetBuilder {
         &mut self,
         values: &[T],
     ) -> Result<&mut Self, crate::error::FormatError> {
-        let datatype = T::datatype()?;
-        if !matches!(datatype, Datatype::Compound { .. }) {
-            return Err(crate::error::FormatError::TypeMismatch {
-                expected: "Compound",
-                actual: "non-Compound",
-            });
-        }
-        let element_size = datatype.type_size().to_usize()?;
-        if element_size == 0 {
-            return Err(crate::error::FormatError::InvalidCompoundSize);
-        }
-        let mut raw = Vec::with_capacity(values.len().saturating_mul(element_size));
-        for value in values {
-            let start = raw.len();
-            value.encode(&mut raw);
-            let actual = raw.len() - start;
-            if actual != element_size {
-                return Err(crate::error::FormatError::DataSizeMismatch {
-                    expected: element_size,
-                    actual,
-                });
-            }
-        }
+        let (datatype, raw) = compound::encode_slice(values)?;
         Ok(self.with_compound_data(datatype, raw, values.len() as u64))
     }
 
@@ -3367,7 +2902,11 @@ impl DatasetBuilder {
     /// assert_eq!(ds.read_string().unwrap(), ["north", "s", "east"]);
     /// ```
     pub fn with_ascii_strings(&mut self, values: &[&str]) -> Result<&mut Self, FormatError> {
-        self.stage_fixed_strings(values, derived_string_width(values), CharacterSet::Ascii)
+        self.stage_fixed_strings(
+            values,
+            types::derived_string_width(values),
+            CharacterSet::Ascii,
+        )
     }
 
     /// Write a fixed-width ASCII string dataset of a width you declare.
@@ -3411,7 +2950,7 @@ impl DatasetBuilder {
         values: &[&str],
         width: u32,
     ) -> Result<&mut Self, FormatError> {
-        let width = checked_width(values, width)?;
+        let width = types::checked_fixed_width(values, width)?;
         self.stage_fixed_strings(values, width, CharacterSet::Ascii)
     }
 
@@ -3424,7 +2963,11 @@ impl DatasetBuilder {
     /// *bytes*, so a value with multi-byte characters takes more of it than its
     /// character count suggests.
     pub fn with_strings(&mut self, values: &[&str]) -> Result<&mut Self, FormatError> {
-        self.stage_fixed_strings(values, derived_string_width(values), CharacterSet::Utf8)
+        self.stage_fixed_strings(
+            values,
+            types::derived_string_width(values),
+            CharacterSet::Utf8,
+        )
     }
 
     /// Write a fixed-width UTF-8 string dataset of a width you declare.
@@ -3439,7 +2982,7 @@ impl DatasetBuilder {
         values: &[&str],
         width: u32,
     ) -> Result<&mut Self, FormatError> {
-        let width = checked_width(values, width)?;
+        let width = types::checked_fixed_width(values, width)?;
         self.stage_fixed_strings(values, width, CharacterSet::Utf8)
     }
 
@@ -3457,17 +3000,8 @@ impl DatasetBuilder {
         width: NonZeroU32,
         charset: CharacterSet,
     ) -> Result<&mut Self, FormatError> {
-        let raw = encode_fixed_strings(values, width)?;
-        self.datatype = Some(Datatype::String {
-            size: width.get(),
-            padding: StringPadding::NullPad,
-            charset,
-        });
-        self.set_element_bytes(raw);
-        if self.shape.is_none() {
-            self.shape = Some(vec![values.len() as u64]);
-        }
-        Ok(self)
+        let (datatype, raw) = types::encode_fixed_string_values(values, width, charset)?;
+        Ok(self.with_raw_data(datatype, raw, values.len() as u64))
     }
 
     /// Stages variable-length string payloads with their source datatype.

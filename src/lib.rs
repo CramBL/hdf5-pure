@@ -522,6 +522,7 @@ pub(crate) mod superblock;
 #[cfg(any(feature = "std", test))]
 pub(crate) mod symbol_table;
 pub(crate) mod type_builders;
+pub(crate) mod types;
 pub(crate) mod vl_data;
 pub(crate) mod width;
 
@@ -558,14 +559,11 @@ mod test_data;
 ))]
 mod test_util;
 #[cfg(feature = "std")]
-pub(crate) mod types;
-#[cfg(feature = "std")]
 pub(crate) mod writer;
 
 #[cfg(feature = "std")]
 pub mod mat;
 
-#[cfg(feature = "std")]
 pub(crate) mod element;
 
 #[cfg(feature = "ndarray")]

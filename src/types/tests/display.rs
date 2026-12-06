@@ -1,8 +1,64 @@
-use super::super::*;
-use crate::{
-    DatatypeByteOrder,
-    datatype::{CharacterSet, Datatype, StringPadding, layout::FloatingPointLayout},
-};
+use alloc::boxed::Box;
+use alloc::format;
+use alloc::string::{String, ToString};
+use alloc::vec;
+use alloc::vec::Vec;
+
+use hdf5_pure_core::CompoundMember;
+use hdf5_pure_core::DatatypeMemberName;
+use rstest::rstest;
+
+use crate::datatype::layout::FloatingPointLayout;
+use crate::datatype::{CharacterSet, Datatype, StringPadding};
+use crate::display::DISPLAY_MAX_MEMBERS;
+use crate::types::dtype::{self, DType};
+use crate::{DatatypeByteOrder, FixedPointType, FloatingPointType, TimeType};
+
+#[rstest]
+#[case::fixed_point(Datatype::FixedPoint(FixedPointType::new(u32::MAX, DatatypeByteOrder::LittleEndian, true, 0, 1).unwrap()), "other(i34359738360(bits 0..1))")]
+#[case::floating_point(Datatype::FloatingPoint(FloatingPointType::from_layout(u32::MAX, DatatypeByteOrder::LittleEndian, FloatingPointLayout::IEEE754_BINARY64).unwrap()), "other(f34359738360(bits 0..64))")]
+fn an_unusual_size_arrives_whole_and_writes_its_width(
+    #[case] datatype: Datatype,
+    #[case] expected: &str,
+) {
+    let classified = dtype::classify_datatype(&datatype);
+    assert_eq!(classified, DType::Other(Box::new(datatype)));
+    assert_eq!(classified.to_string(), expected);
+}
+
+#[test]
+fn an_unclassified_type_reaches_the_caller_whole_through_either_recursion() {
+    let opaque = Datatype::Opaque {
+        size: 3,
+        tag: b"rgb".to_vec(),
+    };
+    let carried = DType::Other(Box::new(opaque.clone()));
+
+    let compound = Datatype::Compound {
+        size: 3,
+        members: vec![CompoundMember::new(
+            DatatypeMemberName::from(c"pixel"),
+            0,
+            opaque.clone(),
+        )],
+    };
+    let DType::Compound(fields) = dtype::classify_datatype(&compound) else {
+        panic!("a compound classifies as one");
+    };
+    assert_eq!(
+        fields,
+        vec![(DatatypeMemberName::from(c"pixel"), carried.clone())]
+    );
+
+    let array = Datatype::Array {
+        base_type: Box::new(opaque),
+        dimensions: vec![2, 3],
+    };
+    assert_eq!(
+        dtype::classify_datatype(&array),
+        DType::Array(Box::new(carried), vec![2, 3])
+    );
+}
 
 #[test]
 fn an_array_shape_is_not_a_debug_slice() {
@@ -14,8 +70,6 @@ fn an_array_shape_is_not_a_debug_slice() {
     );
 }
 
-/// An unclassified datatype carries the type, and writes as the summary of
-/// it. The whole `Debug` record is unreadable in the message that quotes it.
 #[test]
 fn an_unclassified_type_carries_the_type_and_writes_a_summary() {
     let vax = Datatype::FloatingPoint(
@@ -26,11 +80,10 @@ fn an_unclassified_type_carries_the_type_and_writes_a_summary() {
         )
         .unwrap(),
     );
-    // Floating-point classification uses storage size.
-    assert_eq!(classify_datatype(&vax), DType::F32);
+    assert_eq!(dtype::classify_datatype(&vax), DType::F32);
 
     let time = Datatype::Time(TimeType::new(4, DatatypeByteOrder::LittleEndian, 32).unwrap());
-    let classified = classify_datatype(&time);
+    let classified = dtype::classify_datatype(&time);
     assert_eq!(classified, DType::Other(Box::new(time.clone())));
     assert_eq!(classified.to_string(), "other(time32)");
 
@@ -39,7 +92,7 @@ fn an_unclassified_type_carries_the_type_and_writes_a_summary() {
         tag: b"rgb".to_vec(),
     };
     assert_eq!(
-        classify_datatype(&opaque).to_string(),
+        dtype::classify_datatype(&opaque).to_string(),
         "other(opaque[3] \"rgb\")",
         "not `other(Opaque {{ size: 3, tag: [114, 103, 98] }})`"
     );
@@ -58,8 +111,6 @@ fn a_curated_member_name_is_escaped_in_either_variant() {
     assert_eq!(enumeration, "enum[a\\u{1b}[31mb]");
 }
 
-/// Likewise for the cap: a file can declare far more members than a message
-/// can carry, in either variant.
 #[test]
 fn a_curated_member_list_is_elided_in_either_variant() {
     let over_cap = DISPLAY_MAX_MEMBERS + 2;
@@ -88,10 +139,6 @@ fn a_curated_member_list_is_elided_in_either_variant() {
     }
 }
 
-/// The two views describe the same file, so a type that classifies to a
-/// named [`DType`] is spelled the same way by both. Where they differ, the
-/// `Datatype` is the longer of the two, never a different word: it carries
-/// the on-disk detail `DType` drops.
 #[test]
 fn dtype_and_datatype_agree_on_the_names_they_share() {
     let identical = [
@@ -109,23 +156,22 @@ fn dtype_and_datatype_agree_on_the_names_they_share() {
     ];
     for datatype in identical {
         assert_eq!(
-            classify_datatype(&datatype).to_string(),
+            dtype::classify_datatype(&datatype).to_string(),
             datatype.to_string()
         );
     }
 
-    // The full string datatype includes width, character set, and padding.
     let string = Datatype::String {
         size: 8,
         padding: StringPadding::NullPad,
         charset: CharacterSet::Ascii,
     };
-    assert_eq!(classify_datatype(&string).to_string(), "string");
+    assert_eq!(dtype::classify_datatype(&string).to_string(), "string");
     assert_eq!(string.to_string(), "string[8] ascii null-pad");
     assert!(
         string
             .to_string()
-            .starts_with(&classify_datatype(&string).to_string()),
+            .starts_with(&dtype::classify_datatype(&string).to_string()),
         "the longer spelling still opens with the shorter one"
     );
 }
