@@ -26,7 +26,7 @@ use crate::filter_steps::FilterStepsRef;
 /// from the decoded length.
 /// Returns a filter-specific [`FormatError`] if the pipeline or encoded bytes are malformed or
 /// exceed a decoder's size bound.
-pub fn decode_direct_block(
+pub(crate) fn decode_direct_block(
     encoded: &[u8],
     filters: FractalHeapBlockFilters<'_>,
     decoded_size: u64,

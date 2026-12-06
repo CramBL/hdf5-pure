@@ -4,6 +4,7 @@
 
 pub mod btree_v2;
 pub mod fractal_heap;
+pub mod fractal_heap_storage;
 pub mod global_heap;
 pub mod object_header;
 pub mod superblock;
