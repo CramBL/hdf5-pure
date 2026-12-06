@@ -1,0 +1,523 @@
+use alloc::vec;
+use alloc::vec::Vec;
+
+use hdf5_pure_core::__private::ByteLength;
+use hdf5_pure_core::PhysicalAddress;
+use hdf5_pure_format::__private::DecodeFrame;
+use rstest::rstest;
+
+use super::super::ByteSink;
+use super::super::ChunkMeta;
+use super::super::ChunkOptions;
+use super::super::ChunkProvider;
+use super::super::FilterKind;
+use super::super::PartialEdgeFiltering;
+use super::super::StorageAllocation;
+use super::support;
+use crate::DeflateLevel;
+use crate::FillTime;
+use crate::address::StoredAddress;
+use crate::address::StoredAddressExt;
+use crate::chunked_write;
+use crate::convert::{self, Narrow};
+use crate::data_layout::ChunkedLayoutFlags;
+use crate::dataspace::MaxExtent;
+use crate::error::FormatError;
+use crate::file_emission::EmissionError;
+use crate::file_writer;
+use crate::fill_value::FillPattern;
+use crate::filter_pipeline::{FILTER_DEFLATE, FILTER_SHUFFLE, FilterPipeline};
+use crate::filters;
+
+#[rstest]
+#[case::empty(5, 5, 0)]
+#[case::gap(5, 7, 2)]
+#[case::limit(u64::MAX - 1, u64::MAX, 1)]
+fn sink_padding_measures_physical_distances(
+    #[case] position: u64,
+    #[case] end: u64,
+    #[case] expected: u64,
+) {
+    let sink = PositionedSink {
+        position,
+        ..PositionedSink::default()
+    };
+    assert_eq!(
+        sink.remaining_to(PhysicalAddress::new(end)).unwrap(),
+        ByteLength::new(expected)
+    );
+    assert!(sink.writes.is_empty());
+}
+
+#[test]
+fn sink_padding_rejects_an_end_before_its_position() {
+    let sink = PositionedSink {
+        position: 5,
+        ..PositionedSink::default()
+    };
+    assert_eq!(
+        sink.remaining_to(PhysicalAddress::new(4)).unwrap_err(),
+        FormatError::Internal("output padding ends before the sink position".into())
+    );
+    assert_eq!(sink.position, 5);
+    assert!(sink.writes.is_empty());
+}
+
+#[rstest]
+#[case::single_chunk(&[64], &[64], None, [16, 28], 17)]
+#[case::multiple_chunks(&[128], &[32], None, [17, 17], 17)]
+#[case::unlimited_axis(&[128], &[32], Some(&[MaxExtent::Unlimited][..]), [21, 21], 21)]
+#[case::partial_edge(&[2, 3], &[2, 2], None, [18, 18], 18)]
+fn header_lengths_and_filter_parameters_match_geometry(
+    #[case] shape: &[u64],
+    #[case] chunk_dims: &[u64],
+    #[case] maxshape: Option<&[MaxExtent]>,
+    #[case] allocated_lengths: [usize; 2],
+    #[case] unallocated_length: usize,
+    #[values(false, true)] filtered: bool,
+    #[values(false, true)] varied: bool,
+    #[values(StorageAllocation::Allocated, StorageAllocation::Unallocated)]
+    allocation: StorageAllocation,
+) {
+    let mut options = ChunkOptions::default();
+    if filtered {
+        options.set_filter(FilterKind::Shuffle);
+        options.set_filter(FilterKind::Deflate(DeflateLevel::Six));
+    }
+    let ctx = filters::basic_chunk_context(chunk_dims, 8);
+    let header = chunked_write::measure_chunked_header(
+        file_writer::WIDTHS,
+        &options,
+        shape,
+        ctx,
+        maxshape,
+        FillPattern::ZERO,
+        allocation,
+    )
+    .unwrap();
+    let count = shape.iter().product::<u64>().to_usize().unwrap() * 8;
+    let raw: Vec<_> = (0..count)
+        .map(|index| {
+            if varied {
+                u8::try_from(index % 251).unwrap()
+            } else {
+                0
+            }
+        })
+        .collect();
+    let chunks = chunked_write::compress_chunks(
+        file_writer::WIDTHS,
+        &raw,
+        shape,
+        ctx,
+        &options,
+        maxshape,
+        FillPattern::ZERO,
+        FillTime::IfSet,
+        allocation,
+    )
+    .unwrap();
+    let measured = chunked_write::measure_chunked_at(&chunks, StoredAddress::new(0x1234)).unwrap();
+    assert_eq!(
+        header.layout.encoded_size(),
+        match allocation {
+            StorageAllocation::Allocated => allocated_lengths[usize::from(filtered)],
+            StorageAllocation::Unallocated => unallocated_length,
+        }
+    );
+    assert_eq!(
+        header.pipeline_message.as_ref().map(|message| {
+            FilterPipeline::decode_frame(message, ())
+                .unwrap()
+                .into_filters()
+                .into_iter()
+                .map(|filter| (filter.filter_id, filter.client_data))
+                .collect::<Vec<_>>()
+        }),
+        filtered.then_some(vec![(FILTER_SHUFFLE, vec![8]), (FILTER_DEFLATE, vec![6])])
+    );
+    assert_eq!(header.layout.encoded_size(), measured.layout.encoded_size());
+    assert_eq!(header.pipeline_message, measured.pipeline_message);
+}
+
+#[test]
+fn measuring_a_chunked_region_agrees_with_assembling_it() {
+    /// Dataset shape, chunk shape, and maximum dimensions.
+    type Case = (&'static [u64], &'static [u64], Option<&'static [MaxExtent]>);
+
+    // Chunk counts chosen for the kind each selects: one chunk is
+    // `SingleChunk`, a fixed shape with many is `FixedArray`, and an
+    // unlimited maxshape is `ExtensibleArray`.
+    let cases: [Case; 4] = [
+        (&[512], &[512], None),
+        (&[4096], &[512], None),
+        (&[4096], &[64], None),
+        (&[4096], &[512], Some(&[MaxExtent::Unlimited])),
+    ];
+
+    for (shape, chunk_dims, maxshape) in cases {
+        let elems: usize = shape.iter().product::<u64>().to_usize().unwrap();
+        let raw = support::f64_to_bytes(&(0..elems).map(|i| i as f64).collect::<Vec<f64>>());
+        let ctx = filters::basic_chunk_context(chunk_dims, 8);
+        let set = chunked_write::compress_chunks(
+            file_writer::WIDTHS,
+            &raw,
+            shape,
+            ctx,
+            &ChunkOptions::default(),
+            maxshape,
+            FillPattern::ZERO,
+            FillTime::IfSet,
+            StorageAllocation::Allocated,
+        )
+        .unwrap();
+
+        for base in [0u64, 0x1000, 0x1234_5678].map(StoredAddress::new) {
+            let measured = chunked_write::measure_chunked_at(&set, base).unwrap();
+            let assembled = chunked_write::assemble_chunked_at(&set, base).unwrap();
+            assert_eq!(
+                measured.data_len,
+                assembled.data_bytes.len() as u64,
+                "measured and assembled lengths differ for shape {shape:?} in \
+                 chunks {chunk_dims:?} at {:#x}",
+                base.get()
+            );
+            assert_eq!(
+                measured.layout.to_bytes(),
+                assembled.layout_message,
+                "measured and assembled layout messages differ for shape \
+                 {shape:?} in chunks {chunk_dims:?} at {:#x}",
+                base.get()
+            );
+        }
+    }
+}
+
+// Seven f64 elements occupy 56 bytes, exposing padding between chunks or before the index.
+#[test]
+fn chunks_are_stored_back_to_back() {
+    let values: Vec<f64> = (0..21).map(|i| i as f64).collect();
+    let raw = support::f64_to_bytes(&values);
+    let options = ChunkOptions {
+        chunk_dims: Some(vec![7]),
+        ..Default::default()
+    };
+    let dims = [7u64];
+    let ctx = filters::basic_chunk_context(&dims, 8);
+    let result = chunked_write::build_chunked_data_at_ext(
+        &raw,
+        &[21],
+        ctx,
+        &options,
+        StoredAddress::new(0x1000),
+        None,
+        FillPattern::ZERO,
+    )
+    .unwrap();
+
+    // Unfiltered chunks are stored verbatim, so the data region opens with
+    // the raw bytes in order.
+    assert_eq!(
+        &result.data_bytes[..raw.len()],
+        &raw[..],
+        "the three chunks must concatenate with nothing between them"
+    );
+    // Check the index signature immediately after the last chunk.
+    assert_eq!(
+        &result.data_bytes[raw.len()..raw.len() + 4],
+        b"FAHD",
+        "the chunk index must begin where the last chunk ends"
+    );
+}
+
+// Compare reserved and assembled lengths across index kinds, with and without filtering.
+#[test]
+fn chunked_data_len_matches_what_assemble_produces() {
+    for &(elements, chunk) in &[
+        (1u64, 8u64), // a single chunk: no index
+        (21, 7),      // three chunks: a fixed array
+        (8_192, 4),   // enough chunks to page the fixed array
+    ] {
+        for &deflate in &[false, true] {
+            for &unlimited in &[false, true] {
+                let values: Vec<f64> = (0..elements).map(|i| i as f64).collect();
+                let raw = support::f64_to_bytes(&values);
+                let mut options = support::chunked(&[chunk], &[]);
+                if deflate {
+                    options.set_filter(FilterKind::Deflate(DeflateLevel::Six));
+                }
+                let dims = [chunk];
+                let maxshape = unlimited.then_some([MaxExtent::Unlimited]);
+                let set = chunked_write::compress_chunks(
+                    file_writer::WIDTHS,
+                    &raw,
+                    &[elements],
+                    filters::basic_chunk_context(&dims, 8),
+                    &options,
+                    maxshape.as_ref().map(<[MaxExtent; 1]>::as_slice),
+                    FillPattern::ZERO,
+                    FillTime::IfSet,
+                    StorageAllocation::Allocated,
+                )
+                .unwrap();
+
+                let planned = chunked_write::chunked_data_len(&set).unwrap();
+                let assembled =
+                    chunked_write::assemble_chunked_at(&set, StoredAddress::new(0x10_0000))
+                        .unwrap();
+                assert_eq!(
+                    planned,
+                    assembled.data_bytes.len() as u64,
+                    "planned region must match the assembled one at elements={elements}, \
+                     chunk={chunk}, deflate={deflate}, unlimited={unlimited}"
+                );
+            }
+        }
+    }
+}
+
+#[rstest]
+#[case::single(&[64], &[64], None)]
+#[case::fixed(&[256], &[32], None)]
+#[case::fixed_paged(&[8_256], &[1], None)]
+#[case::extensible(&[256], &[32], Some(&[MaxExtent::Unlimited][..]))]
+#[case::extensible_blocks(&[2_048], &[8], Some(&[MaxExtent::Unlimited][..]))]
+#[case::partial(&[3, 5], &[2, 3], None)]
+#[case::maximum_grid(&[3, 5], &[2, 3], Some(&[MaxExtent::Fixed(8), MaxExtent::Fixed(12)][..]))]
+#[case::empty(&[0], &[8], Some(&[MaxExtent::Unlimited][..]))]
+fn direct_emission_uses_retained_chunks_and_matches_assembly(
+    #[case] shape: &[u64],
+    #[case] chunk_dims: &[u64],
+    #[case] maxshape: Option<&[MaxExtent]>,
+    #[values(false, true)] filtered: bool,
+    #[values(PartialEdgeFiltering::Apply, PartialEdgeFiltering::Skip)] edges: PartialEdgeFiltering,
+    #[values(StorageAllocation::Allocated, StorageAllocation::Unallocated)]
+    allocation: StorageAllocation,
+    #[values(0, 0x1234_5678)] address: u64,
+) {
+    let mut options = support::chunked(chunk_dims, &[]);
+    if filtered {
+        options.set_filter(FilterKind::Shuffle);
+        options.set_filter(FilterKind::Fletcher32);
+    }
+    options.partial_edge_filtering = Some(edges);
+    let raw: Vec<_> = (0..shape.iter().product::<u64>())
+        .flat_map(|value| value.to_le_bytes())
+        .collect();
+    let set = chunked_write::compress_chunks(
+        file_writer::WIDTHS,
+        &raw,
+        shape,
+        filters::basic_chunk_context(chunk_dims, 8),
+        &options,
+        maxshape,
+        FillPattern::ZERO,
+        FillTime::IfSet,
+        allocation,
+    )
+    .unwrap();
+    let address = StoredAddress::new(address);
+    let measured = chunked_write::measure_chunked_at(&set, address).unwrap();
+    let plan = chunked_write::plan_chunked_at(&set, address).unwrap();
+    let assembled = chunked_write::assemble_chunked_at(&set, address).unwrap();
+    let mut sink = ChunkSlices::default();
+    chunked_write::emit_chunked_data(&mut sink, &plan).unwrap();
+    assert_eq!(sink.bytes, assembled.data_bytes);
+    assert_eq!(measured.data_len, plan.data_len);
+    assert_eq!(plan.data_len, sink.position().get());
+    assert_eq!(plan.layout.to_bytes(), assembled.layout_message);
+    assert_eq!(plan.layout, measured.layout);
+    assert_eq!(plan.pipeline_message, assembled.pipeline_message);
+    assert_eq!(plan.pipeline_message, measured.pipeline_message);
+    let expected: Vec<_> = set
+        .chunks
+        .iter()
+        .map(|chunk| (chunk.bytes().as_ptr(), chunk.bytes().len()))
+        .chain(core::iter::once((plan.index.as_ptr(), plan.index.len())))
+        .collect();
+    assert_eq!(sink.slices, expected);
+}
+
+#[rstest]
+#[case::payload(false)]
+#[case::index(true)]
+fn chunk_planning_rejects_region_address_overflow(#[case] indexed: bool) {
+    let chunk_dims = if indexed { &[8][..] } else { &[16][..] };
+    let set = chunked_write::compress_chunks(
+        file_writer::WIDTHS,
+        &[0; 16],
+        &[16],
+        filters::basic_chunk_context(chunk_dims, 1),
+        &ChunkOptions::default(),
+        None,
+        FillPattern::ZERO,
+        FillTime::IfSet,
+        StorageAllocation::Allocated,
+    )
+    .unwrap();
+    let total = chunked_write::chunked_data_len(&set).unwrap();
+    let address = StoredAddress::new(u64::MAX - total + 1);
+    let expected = FormatError::OffsetOverflow {
+        offset: if indexed {
+            address.get() + 16
+        } else {
+            address.get()
+        },
+        length: if indexed { total - 16 } else { 16 },
+    };
+    assert_eq!(
+        chunked_write::measure_chunked_at(&set, address)
+            .err()
+            .unwrap(),
+        expected
+    );
+    assert_eq!(
+        chunked_write::plan_chunked_at(&set, address).err().unwrap(),
+        expected
+    );
+    assert_eq!(
+        chunked_write::assemble_chunked_at(&set, address)
+            .err()
+            .unwrap(),
+        expected
+    );
+}
+
+#[rstest]
+#[case::first_chunk(0)]
+#[case::second_chunk(1)]
+#[case::index(2)]
+fn chunk_emission_stops_at_the_sink_error(
+    #[case] fail_at: usize,
+    #[values(false, true)] verbatim: bool,
+) {
+    let set = chunked_write::compress_chunks(
+        file_writer::WIDTHS,
+        &[0; 16],
+        &[16],
+        filters::basic_chunk_context(&[8], 1),
+        &ChunkOptions::default(),
+        None,
+        FillPattern::ZERO,
+        FillTime::IfSet,
+        StorageAllocation::Allocated,
+    )
+    .unwrap();
+    let plan = chunked_write::plan_chunked_at(&set, StoredAddress::new(64)).unwrap();
+    let mut sink = FailingChunkSink {
+        accepted: 0,
+        fail_at,
+    };
+    let error = if verbatim {
+        let layout = chunked_write::plan_chunked_data_verbatim(
+            file_writer::WIDTHS,
+            &core::array::from_fn::<_, 2, _>(|_| ChunkMeta {
+                compressed_size: 8,
+                filter_mask: 0,
+            }),
+            &[16],
+            &[8],
+            convert::nz(1),
+            ChunkedLayoutFlags::NONE,
+            None,
+            StoredAddress::new(64),
+            None,
+        )
+        .unwrap();
+        chunked_write::emit_chunked_data_verbatim(&mut sink, &layout.plan, &EightByteChunks)
+            .unwrap_err()
+    } else {
+        chunked_write::emit_chunked_data(&mut sink, &plan).unwrap_err()
+    };
+    assert_eq!(error, EmissionError::Sink(ChunkSinkFailure::Write(fail_at)));
+    assert_eq!(sink.accepted, fail_at);
+}
+
+#[derive(Default)]
+struct PositionedSink {
+    position: u64,
+    writes: Vec<usize>,
+}
+
+impl ByteSink for PositionedSink {
+    type Error = FormatError;
+
+    fn put(&mut self, bytes: &[u8]) -> Result<(), FormatError> {
+        self.put_zeros(bytes.len())
+    }
+
+    fn put_zeros(&mut self, length: usize) -> Result<(), FormatError> {
+        let position = self.position().checked_add(length as u64)?;
+        self.writes.push(length);
+        self.position = position.get();
+        Ok(())
+    }
+
+    fn position(&self) -> PhysicalAddress {
+        PhysicalAddress::new(self.position)
+    }
+}
+
+#[derive(Default)]
+struct ChunkSlices {
+    slices: Vec<(*const u8, usize)>,
+    bytes: Vec<u8>,
+}
+
+impl ByteSink for ChunkSlices {
+    type Error = FormatError;
+
+    fn put(&mut self, bytes: &[u8]) -> Result<(), Self::Error> {
+        self.slices.push((bytes.as_ptr(), bytes.len()));
+        self.bytes.extend_from_slice(bytes);
+        Ok(())
+    }
+
+    fn put_zeros(&mut self, _: usize) -> Result<(), FormatError> {
+        Err(FormatError::Internal("unexpected chunk padding".into()))
+    }
+
+    fn position(&self) -> PhysicalAddress {
+        PhysicalAddress::new(self.bytes.len() as u64)
+    }
+}
+
+struct EightByteChunks;
+
+impl ChunkProvider for EightByteChunks {
+    fn chunk_bytes(&self, _: usize, out: &mut Vec<u8>) -> Result<(), FormatError> {
+        out.extend_from_slice(&[0; 8]);
+        Ok(())
+    }
+}
+
+#[derive(Debug, PartialEq)]
+enum ChunkSinkFailure {
+    Padding,
+    Write(usize),
+}
+
+struct FailingChunkSink {
+    accepted: usize,
+    fail_at: usize,
+}
+
+impl ByteSink for FailingChunkSink {
+    type Error = ChunkSinkFailure;
+
+    fn put(&mut self, _: &[u8]) -> Result<(), Self::Error> {
+        if self.accepted == self.fail_at {
+            return Err(ChunkSinkFailure::Write(self.fail_at));
+        }
+        self.accepted += 1;
+        Ok(())
+    }
+
+    fn put_zeros(&mut self, _: usize) -> Result<(), Self::Error> {
+        Err(ChunkSinkFailure::Padding)
+    }
+
+    fn position(&self) -> PhysicalAddress {
+        PhysicalAddress::new(0)
+    }
+}
