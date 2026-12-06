@@ -1,5 +1,11 @@
 //! Deterministic inputs and filter cases for creation and pipeline measurements.
 
+use std::num::NonZeroU32;
+
+use crate::values::Xorshift32;
+
+const SEED: NonZeroU32 = NonZeroU32::new(0x1234_5678).unwrap();
+
 /// Dataset geometry, filter selection, and value generation for one measurement.
 #[derive(Clone, Copy, Debug)]
 pub struct Workload {
@@ -26,14 +32,11 @@ impl Workload {
     ///
     /// Panics if the element count overflows with overflow checks enabled.
     pub fn data(self) -> Vec<u32> {
-        let mut state = 0x1234_5678_u32;
+        let mut random = Xorshift32::new(SEED);
         (0..self.shape.iter().product())
             .map(|index| {
                 if self.random {
-                    state ^= state << 13;
-                    state ^= state >> 17;
-                    state ^= state << 5;
-                    state
+                    random.next_u32()
                 } else {
                     u32::try_from(index % 32).unwrap()
                 }
@@ -252,17 +255,10 @@ impl PipelinePattern {
     pub fn data(self, elements: usize) -> Vec<u8> {
         match self {
             Self::Cycling => pipeline_data(elements),
-            Self::Incompressible => {
-                let mut state = 0x1234_5678_u32;
-                (0..elements)
-                    .flat_map(|_| {
-                        state ^= state << 13;
-                        state ^= state >> 17;
-                        state ^= state << 5;
-                        state.to_le_bytes()
-                    })
-                    .collect()
-            }
+            Self::Incompressible => Xorshift32::new(SEED)
+                .take(elements)
+                .flat_map(u32::to_le_bytes)
+                .collect(),
         }
     }
 

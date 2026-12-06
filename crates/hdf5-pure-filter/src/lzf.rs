@@ -259,7 +259,10 @@ pub(crate) fn compress_into(input: &[u8], out: &mut Vec<u8>) {
 
 #[cfg(test)]
 mod tests {
+    use core::num::NonZeroU64;
+
     use rstest::rstest;
+    use test_util::values::Xorshift64;
 
     use super::*;
 
@@ -352,14 +355,9 @@ mod tests {
         round_trip(&[0_u8; 10_000]);
         round_trip(&(0..=255).cycle().take(70_000).collect::<Vec<u8>>());
         // Incompressible pseudo-random bytes (xorshift).
-        let mut x = 0x2545_F491_4F6C_DD1D_u64;
-        let noise: Vec<u8> = (0..50_000)
-            .map(|_| {
-                x ^= x << 13;
-                x ^= x >> 7;
-                x ^= x << 17;
-                (x & 0xff) as u8
-            })
+        let noise: Vec<u8> = Xorshift64::new(NonZeroU64::new(0x2545_F491_4F6C_DD1D).unwrap())
+            .take(50_000)
+            .map(|value| (value & 0xff) as u8)
             .collect();
         round_trip(&noise);
     }

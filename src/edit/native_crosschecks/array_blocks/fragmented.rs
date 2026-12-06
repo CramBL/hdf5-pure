@@ -1,6 +1,8 @@
 use std::collections::BTreeSet;
+use std::num::NonZeroU32;
 
 use ::test_util::range;
+use ::test_util::values::Xorshift32;
 use rstest::rstest;
 use test_util_hdf5::__private::array_index;
 use test_util_hdf5::__private::creation_holes;
@@ -277,16 +279,14 @@ fn creation_preserves_sparse_slots_variable_filters_and_reuse_policy(
         .map(|section| section.address().get()..section.end_address().get())
         .collect::<Vec<_>>();
     let shape = if rotated { vec![2, 2_047] } else { vec![4_095] };
-    let mut state = 0x34a9_12b7_u32;
+    let mut random = Xorshift32::new(NonZeroU32::new(0x34a9_12b7).unwrap());
     let expected = (0..shape.iter().product::<u64>())
         .map(|index| {
-            state ^= state << 13;
-            state ^= state >> 17;
-            state ^= state << 5;
+            let value = random.next_u32();
             if (index % 2_047) / 128 % 2 == 0 {
                 0
             } else {
-                i32::from_le_bytes(state.to_le_bytes())
+                i32::from_le_bytes(value.to_le_bytes())
             }
         })
         .collect::<Vec<_>>();
