@@ -138,14 +138,8 @@ fn verify_unpaged(
         let range = unpaged.checksummed_range()?;
         let mut checksum = JenkinsLookup3::new(range.length());
         let mut start = range.start();
-        while start < range.end() {
-            // The loop condition keeps the current window start before the range end.
-            let length = range
-                .end()
-                .checked_distance_from(start)
-                .expect("the checksum window starts within the range")
-                .min(CHECKSUM_WINDOW_BYTES);
-            let window = FileRange::new(start, length)?;
+        while let Some(remaining) = range.end().checked_distance_from(start).filter(|&n| n > 0) {
+            let window = FileRange::new(start, remaining.min(CHECKSUM_WINDOW_BYTES))?;
             checksum.update(&read_stored_range(file, window)?)?;
             start = window.end();
         }

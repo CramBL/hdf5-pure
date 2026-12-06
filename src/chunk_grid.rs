@@ -155,13 +155,13 @@ impl ChunkGrid {
                 dims.len()
             )));
         }
-        if let Some(m) = max_dims {
-            if m.len() != rank {
-                return Err(FormatError::ChunkedReadError(format!(
-                    "maximum-shape rank {} does not match dataspace rank {rank}",
-                    m.len()
-                )));
-            }
+        if let Some(m) = max_dims
+            && m.len() != rank
+        {
+            return Err(FormatError::ChunkedReadError(format!(
+                "maximum-shape rank {} does not match dataspace rank {rank}",
+                m.len()
+            )));
         }
 
         // Each dimension's chunk count comes from its maximum extent, falling
@@ -452,10 +452,9 @@ impl ExactSizeIterator for SlotsInExtent<'_> {}
 /// `tests/allocation_bounds.rs` are there to catch.
 fn dim_at(i: usize, rotated: Option<usize>) -> usize {
     match rotated {
-        None => i,
         Some(u) if i == 0 => u,
         Some(u) if i <= u => i - 1,
-        Some(_) => i,
+        None | Some(_) => i,
     }
 }
 
