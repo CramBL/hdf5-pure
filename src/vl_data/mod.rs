@@ -8,7 +8,7 @@
     all(not(feature = "std"), not(test)),
     expect(
         unused_imports,
-        reason = "most vl_data callers in reader, repack, and types require the std feature"
+        reason = "most vl_data callers in reader and repack require the std feature"
     )
 )]
 

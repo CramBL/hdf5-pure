@@ -522,6 +522,7 @@ pub(crate) mod superblock;
 #[cfg(any(feature = "std", test))]
 pub(crate) mod symbol_table;
 pub(crate) mod type_builders;
+pub(crate) mod types;
 pub(crate) mod vl_data;
 pub(crate) mod width;
 
@@ -557,8 +558,6 @@ mod test_data;
     any(target_arch = "x86_64", target_arch = "aarch64")
 ))]
 mod test_util;
-#[cfg(feature = "std")]
-pub(crate) mod types;
 #[cfg(feature = "std")]
 pub(crate) mod writer;
 
