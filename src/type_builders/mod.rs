@@ -12,6 +12,7 @@ use core::slice;
 use core::num::{NonZeroU16, NonZeroU32, NonZeroUsize};
 
 use hdf5_pure_core::FillTime;
+use hdf5_pure_data::__private::PrimitiveBytes;
 use hdf5_pure_format::__private::DecodeFrame;
 use hdf5_pure_format::__private::Encode;
 use hdf5_pure_format::__private::GLOBAL_HEAP_MAX_OBJECTS;
@@ -43,7 +44,6 @@ use crate::object_path::LinkName;
 use crate::object_path::LinkNameBuf;
 use crate::object_path::ObjectPathBuf;
 use crate::object_path::ObjectTarget;
-use crate::primitive_bytes::PrimitiveBytes;
 use crate::scaleoffset::ScaleOffset;
 use crate::shared_message::DatatypeLocation;
 use crate::types;

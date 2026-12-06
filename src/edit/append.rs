@@ -7,6 +7,7 @@ use core::num::NonZeroU64;
 use core::num::NonZeroUsize;
 
 use hdf5_pure_core::__private::ByteLength;
+use hdf5_pure_data::__private::PrimitiveBytes;
 use hdf5_pure_format::__private::ChunkedGeometry;
 use hdf5_pure_format::__private::DecodePrefix;
 use hdf5_pure_format::__private::ExtensibleArrayInitialization;
@@ -43,7 +44,6 @@ use crate::filter_pipeline::FilterPipeline;
 use crate::message_type::MessageType;
 use crate::object_graph::ObjectId;
 use crate::object_path::ObjectPathBuf;
-use crate::primitive_bytes::PrimitiveBytes;
 use crate::source::OriginalSource;
 use crate::source::SourceReader;
 use crate::type_builders;

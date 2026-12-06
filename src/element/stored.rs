@@ -3,10 +3,11 @@
 use alloc::vec::Vec;
 use core::mem;
 
+use hdf5_pure_data::__private::PrimitiveBytes;
+
 use crate::data_read::{NumericDecoder, NumericReadTarget};
 use crate::datatype::{self, CharacterSet, Datatype, StringPadding};
 use crate::error::FormatError;
-use crate::primitive_bytes::PrimitiveBytes;
 use crate::type_builders;
 
 use super::fixed_ascii::{FixedAscii, FixedAsciiWidth};

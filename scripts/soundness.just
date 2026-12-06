@@ -9,8 +9,10 @@ MIRI_MAT_FEATURES := "std,serde,num-complex"
 MIRI_MAT_FAMILIES := "mat::complex mat::transpose"
 # Features shared by native checks and the memory Miri batch.
 MIRI_MEMORY_FEATURES := "std"
-# Cache, assembly, read, and encoding families in the memory Miri batch.
-MIRI_MEMORY_FAMILIES := "nosync read_execution::tests::dense_assembly data_read::primitive::tests primitive_bytes::tests"
+# Cache, assembly, and read families in the memory Miri batch.
+MIRI_MEMORY_FAMILIES := "nosync read_execution::tests::dense_assembly data_read::primitive::tests"
+# Primitive byte-copy tests in `hdf5-pure-data`.
+MIRI_DATA_FAMILIES := "primitive_bytes::tests"
 
 default: miri-selection miri allocation-coverage heap-baseline
 
@@ -28,6 +30,11 @@ miri-selection:
             --features {{ MIRI_MEMORY_FEATURES }} --lib --no-tests fail --ignore-default-filter \
             -E "test(/^$family/)"
     done
+    for family in {{ MIRI_DATA_FAMILIES }}; do
+        cargo nextest run --locked -p hdf5-pure-data --no-default-features \
+            --lib --no-tests fail --ignore-default-filter \
+            -E "test(/^$family/)"
+    done
 
 # Check MAT buffers, cache synchronization, dense assembly, and primitive byte operations with Miri.
 miri $MIRIFLAGS="-Zmiri-strict-provenance": miri-toolchain
@@ -42,6 +49,9 @@ miri $MIRIFLAGS="-Zmiri-strict-provenance": miri-toolchain
     CARGO_TARGET_DIR="target/{{ NIGHTLY }}" cargo +{{ NIGHTLY }} miri test --locked \
         -p hdf5-pure --no-default-features --features {{ MIRI_MEMORY_FEATURES }} --lib -- \
         {{ MIRI_MEMORY_FAMILIES }}
+    CARGO_TARGET_DIR="target/{{ NIGHTLY }}" cargo +{{ NIGHTLY }} miri test --locked \
+        -p hdf5-pure-data --no-default-features --lib -- \
+        {{ MIRI_DATA_FAMILIES }}
 
 # Install the pinned nightly with Miri and the standard library sources it builds.
 miri-toolchain:
