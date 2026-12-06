@@ -1,17 +1,12 @@
 //! Reads shared-message tables, index records, and heap message bodies.
 
-#[cfg(any(feature = "std", test))]
 pub use hdf5_pure_format::__private::SharedMessageTableMessage;
 #[cfg(test)]
 pub use hdf5_pure_format::__private::SohmIndexHeader;
-#[cfg(any(feature = "std", test))]
 pub use hdf5_pure_format::__private::SohmLocation;
-#[cfg(any(feature = "std", test))]
 pub use hdf5_pure_format::__private::SohmRecord;
 pub use hdf5_pure_format::__private::SohmTable;
-#[cfg(any(feature = "std", test))]
 pub use hdf5_pure_metadata::__private::sohm::read_index_records_from_source;
-#[cfg(any(feature = "std", test))]
 pub(crate) use hdf5_pure_metadata::__private::sohm::read_table_from_source;
 
 #[cfg(all(test, feature = "std"))]

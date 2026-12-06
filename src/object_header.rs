@@ -1,19 +1,17 @@
 //! Object header parsing, object classification, and reference-count observation.
 
-#[cfg(any(feature = "std", test))]
 pub use hdf5_pure_format::__private::HeaderMessage;
 pub use hdf5_pure_format::__private::MessageFilter;
 #[cfg(feature = "std")]
 pub(crate) use hdf5_pure_format::__private::ObjectClass;
 pub use hdf5_pure_format::__private::ObjectHeader;
+#[cfg(feature = "std")]
 pub(crate) use hdf5_pure_metadata::__private::object_header::parse_from_source_filtered;
 #[cfg(test)]
 pub(crate) use hdf5_pure_metadata::__private::object_header::{parse, parse_filtered};
-#[cfg(any(feature = "std", test))]
 pub(crate) use hdf5_pure_metadata::__private::object_header::{
     parse_from_source, parse_from_source_with_chunk_observer, parse_with_base,
 };
-#[cfg(any(feature = "std", test))]
 pub(crate) use hdf5_pure_metadata::__private::{CountObservation, HeaderCountAllocation};
 
 #[cfg(test)]

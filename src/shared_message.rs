@@ -10,8 +10,11 @@ pub use hdf5_pure_format::__private::FHEAP_ID_LEN;
 pub use hdf5_pure_format::__private::SharedLocation;
 #[cfg(any(feature = "std", test))]
 pub use hdf5_pure_format::__private::SharedMessageRef;
+#[cfg(feature = "std")]
 pub use hdf5_pure_format::__private::SharedResolver;
+#[cfg(any(feature = "std", test))]
 pub(crate) use hdf5_pure_metadata::__private::shared_message::ResolvedBody;
+#[cfg(any(feature = "std", test))]
 pub(crate) use hdf5_pure_metadata::__private::shared_message::SourceResolver;
 
 #[cfg(all(test, feature = "std"))]

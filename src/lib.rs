@@ -443,6 +443,7 @@ extern crate alloc;
 #[cfg(doc)]
 pub mod _guide;
 
+#[cfg(any(feature = "std", test))]
 pub(crate) mod access_mode;
 pub(crate) mod address;
 #[cfg(test)]
@@ -453,6 +454,7 @@ mod attribute_policy;
 pub(crate) mod attribute_request;
 pub(crate) mod btree;
 pub(crate) mod bytes;
+#[cfg(any(feature = "std", test))]
 pub(crate) mod checksum;
 pub(crate) mod chunk_cache;
 pub(crate) mod chunk_grid;
@@ -488,6 +490,7 @@ pub(crate) mod fractal_heap_storage;
 pub(crate) mod free_sections;
 pub(crate) mod free_space_manager;
 pub(crate) mod global_heap;
+#[cfg(any(feature = "std", test))]
 pub(crate) mod group;
 pub(crate) mod layout_info;
 pub(crate) mod libver;
@@ -498,6 +501,7 @@ pub(crate) mod message_flags;
 pub(crate) mod message_type;
 #[cfg(feature = "std")]
 pub(crate) mod object_graph;
+#[cfg(any(feature = "std", test))]
 pub(crate) mod object_header;
 pub(crate) mod object_header_writer;
 pub(crate) mod object_path;
@@ -510,9 +514,12 @@ pub(crate) mod read_region;
 pub(crate) mod read_spec;
 pub(crate) mod scaleoffset;
 pub(crate) mod shared_message;
+#[cfg(any(feature = "std", test))]
 pub(crate) mod sohm;
 pub(crate) mod source;
+#[cfg(any(feature = "std", test))]
 pub(crate) mod superblock;
+#[cfg(any(feature = "std", test))]
 pub(crate) mod symbol_table;
 pub(crate) mod type_builders;
 pub(crate) mod vl_data;
