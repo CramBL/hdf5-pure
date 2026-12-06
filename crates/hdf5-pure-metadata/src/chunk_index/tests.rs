@@ -3,12 +3,16 @@ use alloc::vec::Vec;
 use core::cell::RefCell;
 use core::num::NonZeroU64;
 
-use hdf5_pure_core::__private::FileRange;
-use hdf5_pure_core::__private::ReadAt;
-use hdf5_pure_core::{AddressRange, PhysicalAddress, StoredAddress};
+use hdf5_pure_core::__private::{BaseAddressExt, FileRange, ReadAt, StoredAddressExt};
+use hdf5_pure_core::{
+    AddressRange, BaseAddress, FormatError, LengthWidth, MaxExtent, OffsetWidth, PhysicalAddress,
+    StoredAddress,
+};
 use hdf5_pure_format::__private::{
-    BTREE_V2_CHUNK, BTREE_V2_FILTERED_CHUNK, BTreeV2ChunkRecordContext, ChunkRecord,
-    ExtensibleArrayCreationParameters, FilteredSingleChunk, IndexSlots, LayoutVersion,
+    BTREE_V2_CHUNK, BTREE_V2_FILTERED_CHUNK, BTreeV2ChunkRecordContext, ChunkIndexLayout,
+    ChunkRecord, ChunkedLayoutFlags, DONT_FILTER_PARTIAL_BOUND_CHUNKS, DataLayout, Dataspace,
+    ExtensibleArrayCreationParameters, FilteredSingleChunk, FormatWidths, IndexSlots,
+    LayoutVersion, Narrow,
 };
 use rstest::rstest;
 use test_util::btree::v1 as btree_v1;
@@ -17,14 +21,9 @@ use test_util::bytes as test_bytes;
 use test_util::image::Image;
 use test_util::widths::Widths;
 
-use crate::address::{AddressMap, BaseAddress, BaseAddressExt, ImageFormat, StoredAddressExt};
+use crate::address::{AddressMap, ImageFormat};
 use crate::chunk_window::ChunkWindow;
-use crate::convert::Narrow;
-use crate::data_layout::{ChunkIndexLayout, ChunkedLayoutFlags, DataLayout};
-use crate::dataspace::{Dataspace, MaxExtent};
-use crate::error::FormatError;
-use crate::source::{PhysicalBytes, PhysicalView};
-use crate::width::{FormatWidths, LengthWidth, OffsetWidth};
+use crate::view::{PhysicalBytes, PhysicalView};
 
 use super::descriptors::{ChunkDimensions, ChunkedLayout, ChunkedStorageSpans};
 use super::{ChunkFiltering, ChunkInfo, StoredChunkSize};
@@ -774,13 +773,13 @@ fn checked_chunk_dimensions_and_layout_reject_invalid_inputs() {
 #[rstest]
 #[case::interior_without_flag(ChunkedLayoutFlags::NONE, &[0, 0], ChunkFiltering::Filtered { filter_mask: 0x3 })]
 #[case::interior_with_flag(
-    ChunkedLayoutFlags::new(crate::data_layout::DONT_FILTER_PARTIAL_BOUND_CHUNKS),
+    ChunkedLayoutFlags::new(DONT_FILTER_PARTIAL_BOUND_CHUNKS),
     &[0, 0],
     ChunkFiltering::Filtered { filter_mask: 0x3 }
 )]
 #[case::partial_edge_without_flag(ChunkedLayoutFlags::NONE, &[4, 0], ChunkFiltering::Filtered { filter_mask: 0x3 })]
 #[case::partial_edge_with_flag(
-    ChunkedLayoutFlags::new(crate::data_layout::DONT_FILTER_PARTIAL_BOUND_CHUNKS),
+    ChunkedLayoutFlags::new(DONT_FILTER_PARTIAL_BOUND_CHUNKS),
     &[4, 0],
     ChunkFiltering::Raw
 )]
