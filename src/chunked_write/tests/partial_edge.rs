@@ -166,16 +166,16 @@ fn the_sizing_and_assembly_passes_store_the_same_layout_flags(
         allocation,
     )
     .unwrap();
-    let header = options
-        .measure_header(
-            crate::file_writer::WIDTHS,
-            shape,
-            ctx,
-            maxshape,
-            FillPattern::ZERO,
-            allocation,
-        )
-        .unwrap();
+    let header = measure_chunked_header(
+        crate::file_writer::WIDTHS,
+        &options,
+        shape,
+        ctx,
+        maxshape,
+        FillPattern::ZERO,
+        allocation,
+    )
+    .unwrap();
 
     let measured = measure_chunked_at(&set, StoredAddress::new(BASE)).unwrap();
     let assembled = assemble_chunked_at(&set, StoredAddress::new(BASE)).unwrap();
