@@ -9,6 +9,7 @@ use core::num::NonZeroUsize;
 use crate::chunk_index;
 use crate::chunked_read::LogicalChunkSize;
 use crate::convert::Narrow;
+use crate::data_geometry::{self, DenseGridGeometry};
 use crate::error::FormatError;
 use crate::fill_value::FillPattern;
 
@@ -57,24 +58,30 @@ impl<'a> ChunkTraversal<'a> {
                 "chunk dimensions must all be non-zero",
             ));
         }
-        let counts = shape
-            .iter()
-            .zip(chunk_dims)
-            .map(|(dimension, chunk)| dimension.div_ceil(*chunk))
-            .collect::<Vec<_>>();
-        let count = product(&counts)?;
+        let grid = DenseGridGeometry::parse(chunk_dims, shape).ok_or(
+            FormatError::InvalidChunkGeometry(
+                "chunk gathering geometry exceeds the addressable range",
+            ),
+        )?;
+        let count = grid.slot_count_u64();
         let byte_len = LogicalChunkSize::full(chunk_dims, element_size)?.to_usize()?;
-        checked_mul(product(shape)?, element_size.get().to_u64())?;
+        let (dataset_strides, dataset_elements) =
+            data_geometry::row_major_strides_u64(shape, 1).map_err(geometry_overflow)?;
+        checked_mul(dataset_elements, element_size.get().to_u64())?;
+        let (chunk_strides, _) =
+            data_geometry::row_major_strides_u64(chunk_dims, 1).map_err(geometry_overflow)?;
+        let rows = data_geometry::checked_product_u64(&chunk_dims[..shape.len() - 1], 1)
+            .map_err(geometry_overflow)?;
         Ok(Self {
             shape,
             chunk_dims,
-            counts,
-            dataset_strides: strides(shape)?,
-            chunk_strides: strides(chunk_dims)?,
+            counts: grid.dim_counts(),
+            dataset_strides,
+            chunk_strides,
             offsets: vec![0; shape.len()],
             row: vec![0; shape.len() - 1],
             count,
-            rows: product(&chunk_dims[..shape.len() - 1])?,
+            rows,
             byte_len,
             element_size,
         })
@@ -285,18 +292,8 @@ impl<'a> ChunkTraversal<'a> {
     }
 }
 
-fn strides(dimensions: &[u64]) -> Result<Vec<u64>, FormatError> {
-    let mut strides = vec![1; dimensions.len()];
-    for dimension in (0..dimensions.len() - 1).rev() {
-        strides[dimension] = checked_mul(strides[dimension + 1], dimensions[dimension + 1])?;
-    }
-    Ok(strides)
-}
-
-fn product(dimensions: &[u64]) -> Result<u64, FormatError> {
-    dimensions
-        .iter()
-        .try_fold(1, |product, dimension| checked_mul(product, *dimension))
+fn geometry_overflow(_overflow: FormatError) -> FormatError {
+    FormatError::InvalidChunkGeometry("chunk gathering geometry exceeds the addressable range")
 }
 
 fn checked_mul(left: u64, right: u64) -> Result<u64, FormatError> {
@@ -427,7 +424,7 @@ mod tests {
                     .zip(&chunk.offsets)
                     .all(|((dimension, extent), offset)| offset + extent <= *dimension);
                 let mut expected = Vec::new();
-                for element in 0..product(chunks).unwrap() {
+                for element in 0..data_geometry::checked_product_u64(chunks, 1).unwrap() {
                     let mut remaining = element;
                     let mut source = 0;
                     let mut stride = 1;

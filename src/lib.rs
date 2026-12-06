@@ -468,6 +468,7 @@ pub(crate) mod chunked_read;
 pub(crate) mod chunked_write;
 pub(crate) mod compound;
 pub(crate) mod convert;
+pub(crate) mod data_geometry;
 pub(crate) mod data_layout;
 pub(crate) mod data_read;
 pub(crate) mod dataset_create_properties;
