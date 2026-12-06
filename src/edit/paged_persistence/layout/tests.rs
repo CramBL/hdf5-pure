@@ -69,7 +69,7 @@ fn controlled_append_layouts_preserve_counts_geometry_and_free_bytes(
     let layout = if tracked {
         MessageRecordLayout::from_header_flags(HeaderFlags::TRACKS_CREATION_ORDER.0)
     } else {
-        MessageRecordLayout::PLAIN
+        MessageRecordLayout::CREATION_ORDER_UNTRACKED
     };
     let prefix = ObjectHeaderPrefix::with_layout(layout);
     let records = v2::message_records(
@@ -209,7 +209,7 @@ fn controlled_append_layouts_preserve_counts_geometry_and_free_bytes(
 #[test]
 fn inactive_control_cells_coalesce_before_the_chunk_limit() {
     let page = FileSpacePageSize::try_from(512).unwrap();
-    let prefix = ObjectHeaderPrefix::PLAIN;
+    let prefix = ObjectHeaderPrefix::UNTRACKED_WITHOUT_OPTIONAL_FIELDS;
     let records = v2::message_records(
         &[Message::new(MessageType::DATATYPE, &[0; 165])],
         HeaderFlags(0),
@@ -246,7 +246,7 @@ fn inactive_control_cells_coalesce_before_the_chunk_limit() {
 fn padding_chunks_enforce_the_complete_chunk_limit() {
     let page = FileSpacePageSize::try_from(512).unwrap();
     let geometry = ObjectHeaderAllocationGeometry::new(
-        ObjectHeaderPrefix::PLAIN,
+        ObjectHeaderPrefix::UNTRACKED_WITHOUT_OPTIONAL_FIELDS,
         FormatWidths::from_sizes(8, 8).unwrap(),
         &[],
     )
@@ -267,7 +267,7 @@ fn padding_chunks_enforce_the_complete_chunk_limit() {
 #[test]
 fn appended_layout_rejects_an_unaligned_start() {
     let geometry = ObjectHeaderAllocationGeometry::new(
-        ObjectHeaderPrefix::PLAIN,
+        ObjectHeaderPrefix::UNTRACKED_WITHOUT_OPTIONAL_FIELDS,
         FormatWidths::from_sizes(8, 8).unwrap(),
         &[],
     )

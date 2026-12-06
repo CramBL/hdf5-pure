@@ -21,7 +21,7 @@ use test_util::superblock::v2::Superblock;
 use test_util::widths::Widths;
 
 #[rstest]
-#[case::plain(HeaderFlags::default())]
+#[case::without_flags(HeaderFlags::default())]
 #[case::tracked(HeaderFlags::TRACKS_CREATION_ORDER | HeaderFlags::INDEXES_CREATION_ORDER)]
 fn owned_padding_survives_native_read_write_flush(
     #[case] flags: HeaderFlags,
@@ -246,8 +246,8 @@ const LINK_INFO_VERSION: u8 = 0;
 const NO_FLAGS: u8 = 0;
 
 #[rstest]
-#[case::plain_empty(HeaderFlags::default(), &[])]
-#[case::plain_nil_only(HeaderFlags::default(), &[17, 1])]
+#[case::without_flags_empty(HeaderFlags::default(), &[])]
+#[case::without_flags_nil_only(HeaderFlags::default(), &[17, 1])]
 #[case::tracked_empty(HeaderFlags::TRACKS_CREATION_ORDER | HeaderFlags::INDEXES_CREATION_ORDER, &[])]
 #[case::tracked_nil_only(HeaderFlags::TRACKS_CREATION_ORDER | HeaderFlags::INDEXES_CREATION_ORDER, &[17, 1])]
 fn empty_extension_chunks_survive_native_read_write_flush(

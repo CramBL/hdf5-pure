@@ -298,7 +298,7 @@ fn a_group_header_rejects_a_hard_link_at_a_different_offset_width() {
 
     assert_eq!(
         ObjectHeaderWriter::for_group(
-            ObjectHeaderPrefix::PLAIN,
+            ObjectHeaderPrefix::UNTRACKED_WITHOUT_OPTIONAL_FIELDS,
             &info,
             &GroupInfo::DEFAULT,
             core::iter::once(Ok(link))
@@ -325,7 +325,7 @@ fn a_group_header_rejects_inline_links_with_dense_storage() {
 
     assert_eq!(
         ObjectHeaderWriter::for_group(
-            ObjectHeaderPrefix::PLAIN,
+            ObjectHeaderPrefix::UNTRACKED_WITHOUT_OPTIONAL_FIELDS,
             &info,
             &GroupInfo::DEFAULT,
             core::iter::once(Ok(link))
@@ -363,9 +363,13 @@ fn group_writer_stops_consuming_links_at_the_first_error(
     .into_iter()
     .inspect(|_| read.set(read.get() + 1));
 
-    let error =
-        ObjectHeaderWriter::for_group(ObjectHeaderPrefix::PLAIN, &info, &GroupInfo::DEFAULT, links)
-            .unwrap_err();
+    let error = ObjectHeaderWriter::for_group(
+        ObjectHeaderPrefix::UNTRACKED_WITHOUT_OPTIONAL_FIELDS,
+        &info,
+        &GroupInfo::DEFAULT,
+        links,
+    )
+    .unwrap_err();
     assert_eq!(error, expected);
     assert_eq!(read.get(), 2);
 }
@@ -373,7 +377,7 @@ fn group_writer_stops_consuming_links_at_the_first_error(
 #[test]
 fn group_writer_rejects_supplemental_typed_group_info() {
     let mut writer = ObjectHeaderWriter::for_group(
-        ObjectHeaderPrefix::PLAIN,
+        ObjectHeaderPrefix::UNTRACKED_WITHOUT_OPTIONAL_FIELDS,
         &LinkInfoMessage::compact(OffsetWidth::Four, None, false),
         &GroupInfo::DEFAULT,
         core::iter::empty(),
@@ -414,7 +418,7 @@ fn ordinary_writer_accepts_raw_records_rejected_as_group_supplemental_records(
         .build();
     let info = LinkInfoMessage::compact(OffsetWidth::Four, None, false);
     let mut group = ObjectHeaderWriter::for_group(
-        ObjectHeaderPrefix::PLAIN,
+        ObjectHeaderPrefix::UNTRACKED_WITHOUT_OPTIONAL_FIELDS,
         &info,
         &GroupInfo::DEFAULT,
         core::iter::empty(),

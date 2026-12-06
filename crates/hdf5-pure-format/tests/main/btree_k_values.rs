@@ -272,8 +272,13 @@ fn header_message_encodes_btree_k_values_with_its_message_type(
     distinct_values: btree_k_values::BTreeKValues,
 ) {
     let value = message(distinct_values);
-    let record =
-        HeaderMessage::new(MessageRecordLayout::PLAIN, MessageFlags::NONE, 0, value).unwrap();
+    let record = HeaderMessage::new(
+        MessageRecordLayout::CREATION_ORDER_UNTRACKED,
+        MessageFlags::NONE,
+        0,
+        value,
+    )
+    .unwrap();
     let mut output = Vec::new();
     record.append_to(&mut output).unwrap();
     assert_eq!(u16::from(output[0]), MessageType::B_TREE_K_VALUES.to_u16(),);

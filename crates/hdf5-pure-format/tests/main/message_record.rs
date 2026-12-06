@@ -12,7 +12,7 @@ use test_util::object_header::v2::{self, HeaderFlags};
 use test_util::object_header::{Message, MessageFlags as FixtureFlags, MessageType as FixtureType};
 
 #[rstest]
-#[case::plain(HeaderFlags::default(), None)]
+#[case::without_flags(HeaderFlags::default(), None)]
 #[case::tracked(HeaderFlags::TRACKS_CREATION_ORDER, Some(CREATION_INDEX))]
 fn writer_encodes_a_typed_record_with_the_selected_prefix(
     #[case] header_flags: HeaderFlags,
@@ -49,7 +49,7 @@ fn writer_encodes_a_typed_record_with_the_selected_prefix(
 }
 
 #[rstest]
-#[case::plain(HeaderFlags::default(), None)]
+#[case::without_flags(HeaderFlags::default(), None)]
 #[case::tracked(HeaderFlags::TRACKS_CREATION_ORDER, Some(CREATION_INDEX))]
 fn writer_appends_an_opaque_shared_record_with_its_flags(
     #[case] header_flags: HeaderFlags,
@@ -94,7 +94,7 @@ fn writer_preserves_an_unknown_type_and_boundary_body_size(
         HeaderFlags::default(),
     );
     let record = HeaderMessage::raw(
-        MessageRecordLayout::PLAIN,
+        MessageRecordLayout::CREATION_ORDER_UNTRACKED,
         MessageFlags::WAS_UNKNOWN,
         0,
         MessageType::from_u16(type_code),
@@ -128,7 +128,7 @@ fn raw_message_record_checks_the_type_and_body_size(
     let bytes = vec![0; size];
     assert_eq!(
         HeaderMessage::raw(
-            MessageRecordLayout::PLAIN,
+            MessageRecordLayout::CREATION_ORDER_UNTRACKED,
             MessageFlags::NONE,
             0,
             MessageType::from_u16(type_code),
@@ -151,8 +151,13 @@ fn typed_message_record_checks_the_body_size() {
         write::FilterPipeline::new(test_util::filter_pipeline::Version::Two.byte(), &filters)
             .unwrap();
     assert_eq!(
-        HeaderMessage::new(MessageRecordLayout::PLAIN, MessageFlags::NONE, 0, pipeline)
-            .unwrap_err(),
+        HeaderMessage::new(
+            MessageRecordLayout::CREATION_ORDER_UNTRACKED,
+            MessageFlags::NONE,
+            0,
+            pipeline
+        )
+        .unwrap_err(),
         FormatError::ObjectHeaderMessageTooLarge {
             message_type: FixtureType::FILTER_PIPELINE.0,
             size: 262_150,
@@ -164,7 +169,13 @@ fn typed_message_record_checks_the_body_size() {
 fn typed_message_record_rejects_shared_flags() {
     let flags = MessageFlags::SHARED | MessageFlags::CONSTANT;
     assert_eq!(
-        HeaderMessage::new(MessageRecordLayout::PLAIN, flags, 0, GroupInfo::DEFAULT).unwrap_err(),
+        HeaderMessage::new(
+            MessageRecordLayout::CREATION_ORDER_UNTRACKED,
+            flags,
+            0,
+            GroupInfo::DEFAULT
+        )
+        .unwrap_err(),
         FormatError::SharedFlagForInlineMessage {
             message_type: FixtureType::GROUP_INFO.0,
             flags: (FixtureFlags::SHARED | FixtureFlags::CONSTANT).0,
@@ -173,7 +184,7 @@ fn typed_message_record_rejects_shared_flags() {
 }
 
 #[rstest]
-#[case::plain(HeaderFlags::default())]
+#[case::without_flags(HeaderFlags::default())]
 #[case::tracked(HeaderFlags::TRACKS_CREATION_ORDER)]
 fn writer_preserves_short_destinations_and_guards(#[case] header_flags: HeaderFlags) {
     let body = group_info_body();
@@ -210,7 +221,7 @@ fn writer_preserves_short_destinations_and_guards(#[case] header_flags: HeaderFl
 
 #[test]
 fn header_message_refs_batch_typed_and_raw_messages() {
-    let prefix = ObjectHeaderPrefix::PLAIN;
+    let prefix = ObjectHeaderPrefix::UNTRACKED_WITHOUT_OPTIONAL_FIELDS;
     let typed: HeaderMessage<GroupInfo> =
         HeaderMessage::new(prefix.layout, MessageFlags::NONE, 0, GroupInfo::DEFAULT).unwrap();
     let raw: HeaderMessage<&[u8]> = HeaderMessage::raw(

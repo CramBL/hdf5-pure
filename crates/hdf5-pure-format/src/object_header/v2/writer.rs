@@ -38,9 +38,9 @@ pub struct ObjectHeaderWriter {
 impl ObjectHeaderWriter {
     /// Creates an object header writer with no messages.
     ///
-    /// Uses [`ObjectHeaderPrefix::PLAIN`].
+    /// Uses [`ObjectHeaderPrefix::UNTRACKED_WITHOUT_OPTIONAL_FIELDS`].
     pub fn new() -> Self {
-        Self::with_prefix(ObjectHeaderPrefix::PLAIN)
+        Self::with_prefix(ObjectHeaderPrefix::UNTRACKED_WITHOUT_OPTIONAL_FIELDS)
     }
 
     /// Creates an empty writer that retains `prefix` for serialization.
@@ -57,7 +57,7 @@ impl ObjectHeaderWriter {
     ///         max_compact: 32,
     ///         min_dense: 24,
     ///     }),
-    ///     ..ObjectHeaderPrefix::PLAIN
+    ///     ..ObjectHeaderPrefix::UNTRACKED_WITHOUT_OPTIONAL_FIELDS
     /// };
     /// let bytes = ObjectHeaderWriter::with_prefix(prefix).serialize()?;
     /// assert_eq!(ParsedObjectHeaderPrefix::parse_prefix(&bytes)?.prefix(), prefix);
@@ -96,7 +96,7 @@ impl ObjectHeaderWriter {
     /// };
     /// use hdf5_pure_format::{FormatError, MessageType};
     ///
-    /// let prefix = ObjectHeaderPrefix::PLAIN;
+    /// let prefix = ObjectHeaderPrefix::UNTRACKED_WITHOUT_OPTIONAL_FIELDS;
     /// let group_info = HeaderMessage::new(prefix.layout, MessageFlags::NONE, 0, GroupInfo::DEFAULT)?;
     /// let count = HeaderMessage::new(
     ///     prefix.layout,
@@ -185,7 +185,7 @@ impl ObjectHeaderWriter {
     ///     CharacterSet::Ascii,
     /// )?;
     /// let writer = ObjectHeaderWriter::for_group(
-    ///     ObjectHeaderPrefix::PLAIN,
+    ///     ObjectHeaderPrefix::UNTRACKED_WITHOUT_OPTIONAL_FIELDS,
     ///     &info,
     ///     &GroupInfo::DEFAULT,
     ///     core::iter::once(Ok(link)),
@@ -461,7 +461,7 @@ impl Default for ObjectHeaderWriter {
 /// assert_eq!(encoding.encode_into(&mut bytes)?, bytes.len());
 /// assert_eq!(
 ///     ParsedObjectHeaderPrefix::parse_prefix(&bytes)?.prefix(),
-///     ObjectHeaderPrefix::PLAIN
+///     ObjectHeaderPrefix::UNTRACKED_WITHOUT_OPTIONAL_FIELDS
 /// );
 /// # Ok::<(), hdf5_pure_format::FormatError>(())
 /// ```

@@ -342,7 +342,7 @@ fn compact_storage_link_messages() {
 
     let oh = ObjectHeader {
         version: ObjectHeaderVersion::Two,
-        prefix: Some(ObjectHeaderPrefix::PLAIN),
+        prefix: Some(ObjectHeaderPrefix::UNTRACKED_WITHOUT_OPTIONAL_FIELDS),
         messages: vec![
             HeaderMessage {
                 msg_type: MessageType::LINK_INFO,
@@ -390,7 +390,7 @@ fn compact_storage_link_messages() {
 fn header_of(messages: Vec<(MessageType, Vec<u8>)>) -> ObjectHeader {
     ObjectHeader {
         version: ObjectHeaderVersion::Two,
-        prefix: Some(ObjectHeaderPrefix::PLAIN),
+        prefix: Some(ObjectHeaderPrefix::UNTRACKED_WITHOUT_OPTIONAL_FIELDS),
         messages: messages
             .into_iter()
             .map(|(msg_type, data)| HeaderMessage {

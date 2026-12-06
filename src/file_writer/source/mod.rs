@@ -263,7 +263,7 @@ impl Object {
                 widths: super::WIDTHS,
                 creation: &inherited.creation,
             },
-            None => super::HeaderOptions::PLAIN,
+            None => super::HeaderOptions::UNTRACKED_WITHOUT_OPTIONAL_FIELDS,
         }
     }
 

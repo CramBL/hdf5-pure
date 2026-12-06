@@ -431,7 +431,10 @@ pub(super) const GROUP_INFO_BODY: [u8; 2] = GroupInfoMessage::DEFAULT_BODY;
 ///
 /// Propagates errors from [`OhRegion::push_message`].
 pub(super) fn fresh_group_region(widths: FormatWidths) -> Result<OhRegion, FormatError> {
-    let mut region = OhRegion::empty(widths, ObjectHeaderPrefix::PLAIN);
+    let mut region = OhRegion::empty(
+        widths,
+        ObjectHeaderPrefix::UNTRACKED_WITHOUT_OPTIONAL_FIELDS,
+    );
     region.push_message(
         crate::file_writer::compact_link_info(widths.offsets),
         MessageFlags::NONE,
@@ -457,7 +460,10 @@ pub(super) fn link_message_region(
     object_header: &ObjectHeader,
     widths: FormatWidths,
 ) -> Result<OhRegion, Error> {
-    let mut region = OhRegion::empty(widths, ObjectHeaderPrefix::PLAIN);
+    let mut region = OhRegion::empty(
+        widths,
+        ObjectHeaderPrefix::UNTRACKED_WITHOUT_OPTIONAL_FIELDS,
+    );
     for (message, body) in object_header
         .message_bodies()
         .filter(|(m, _)| is_link_storage_message(m.msg_type))
@@ -844,7 +850,10 @@ mod tests {
     #[test]
     fn link_creation_order_rejects_reserved_link_info_flags() {
         let widths = hdf5_pure_format::__private::FormatWidths::from_sizes(2, 8).unwrap();
-        let mut region = OhRegion::empty(widths, ObjectHeaderPrefix::PLAIN);
+        let mut region = OhRegion::empty(
+            widths,
+            ObjectHeaderPrefix::UNTRACKED_WITHOUT_OPTIONAL_FIELDS,
+        );
         region.push_fixture_message(MessageType::LINK_INFO, &[0, 0x80, 0xff, 0xff, 0xff, 0xff]);
         let Err(Error::Format(error)) = super::LinkCreationOrder::for_region(&region) else {
             panic!("expected a Link Info format error");
@@ -956,7 +965,10 @@ mod tests {
         let path = directory.path().join("filters.h5");
         FileBuilder::new().write(&path).unwrap();
         let engine = edit_test_util::open_engine(&path);
-        let mut region = OhRegion::empty(crate::file_writer::WIDTHS, ObjectHeaderPrefix::PLAIN);
+        let mut region = OhRegion::empty(
+            crate::file_writer::WIDTHS,
+            ObjectHeaderPrefix::UNTRACKED_WITHOUT_OPTIONAL_FIELDS,
+        );
         region
             .push_message(
                 file_writer::compact_link_info(file_writer::OFFSET_WIDTH),

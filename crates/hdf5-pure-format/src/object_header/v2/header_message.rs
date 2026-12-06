@@ -152,7 +152,7 @@ impl<B: MessageBody> HeaderMessage<B> {
     /// use hdf5_pure_format::FormatError;
     ///
     /// let record = HeaderMessage::new(
-    ///     MessageRecordLayout::PLAIN,
+    ///     MessageRecordLayout::CREATION_ORDER_UNTRACKED,
     ///     MessageFlags::CONSTANT,
     ///     0,
     ///     GroupInfo::DEFAULT,
@@ -204,7 +204,7 @@ impl<'a> HeaderMessage<&'a [u8]> {
     ///
     /// let body = [0xaa, 0xbb];
     /// let record = HeaderMessage::raw(
-    ///     MessageRecordLayout::PLAIN,
+    ///     MessageRecordLayout::CREATION_ORDER_UNTRACKED,
     ///     MessageFlags::MARK_IF_UNKNOWN | MessageFlags::WAS_UNKNOWN,
     ///     0,
     ///     MessageType::from_u16(0xff),
@@ -261,7 +261,7 @@ impl HeaderMessage<shared_message::write::SharedReference> {
     /// let reference =
     ///     write::SharedReference::object_header(OffsetWidth::Two, StoredAddress::new(0x1234))?;
     /// let record = HeaderMessage::shared(
-    ///     MessageRecordLayout::PLAIN,
+    ///     MessageRecordLayout::CREATION_ORDER_UNTRACKED,
     ///     MessageFlags::CONSTANT,
     ///     0,
     ///     ShareableMessageType::Datatype,

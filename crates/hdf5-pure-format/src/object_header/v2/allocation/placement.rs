@@ -38,7 +38,7 @@ use super::geometry::ObjectHeaderAllocationGeometry;
 ///
 /// let address = StoredAddress::new(128);
 /// let plan = ObjectHeaderAllocation::new(
-///     ObjectHeaderPrefix::PLAIN,
+///     ObjectHeaderPrefix::UNTRACKED_WITHOUT_OPTIONAL_FIELDS,
 ///     FormatWidths::from_sizes(8, 8)?,
 ///     address,
 ///     512,
@@ -65,8 +65,8 @@ impl<'a> ObjectHeaderAllocation<'a> {
     /// than a record prefix. Retains the other records, including their flags and creation indices.
     ///
     /// Empty input may require a wider Size of Chunk #0 field with a zero-byte body. With
-    /// [`ObjectHeaderPrefix::PLAIN`], the three smallest supported allocation lengths are 11, 12,
-    /// and 14 bytes.
+    /// [`ObjectHeaderPrefix::UNTRACKED_WITHOUT_OPTIONAL_FIELDS`], the three smallest supported
+    /// allocation lengths are 11, 12, and 14 bytes.
     ///
     /// # Errors
     ///
@@ -165,7 +165,7 @@ impl<'a> ObjectHeaderAllocation<'a> {
     ///
     /// let address = StoredAddress::new(128);
     /// let plan = ObjectHeaderAllocation::new(
-    ///     ObjectHeaderPrefix::PLAIN,
+    ///     ObjectHeaderPrefix::UNTRACKED_WITHOUT_OPTIONAL_FIELDS,
     ///     FormatWidths::from_sizes(8, 8)?,
     ///     address,
     ///     64,
@@ -276,7 +276,7 @@ impl<'a> ObjectHeaderAllocationGeometry<'a> {
     /// };
     ///
     /// let geometry = ObjectHeaderAllocationGeometry::new(
-    ///     ObjectHeaderPrefix::PLAIN,
+    ///     ObjectHeaderPrefix::UNTRACKED_WITHOUT_OPTIONAL_FIELDS,
     ///     FormatWidths::from_sizes(8, 8)?,
     ///     &[],
     /// )?;
@@ -387,7 +387,7 @@ impl<'a> ObjectHeaderAllocationGeometry<'a> {
     /// use hdf5_pure_format::__private::ObjectHeaderPrefix;
     ///
     /// let geometry = ObjectHeaderAllocationGeometry::new(
-    ///     ObjectHeaderPrefix::PLAIN,
+    ///     ObjectHeaderPrefix::UNTRACKED_WITHOUT_OPTIONAL_FIELDS,
     ///     FormatWidths::from_sizes(8, 8)?,
     ///     &[],
     /// )?;
@@ -492,7 +492,7 @@ impl<'a> ObjectHeaderAllocationGeometry<'a> {
     /// };
     ///
     /// let geometry = ObjectHeaderAllocationGeometry::new(
-    ///     ObjectHeaderPrefix::PLAIN,
+    ///     ObjectHeaderPrefix::UNTRACKED_WITHOUT_OPTIONAL_FIELDS,
     ///     FormatWidths::from_sizes(8, 8)?,
     ///     &[],
     /// )?;

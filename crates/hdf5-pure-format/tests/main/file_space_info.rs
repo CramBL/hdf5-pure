@@ -317,7 +317,7 @@ fn header_message_composes_write_file_space_info_as_file_space_info_type(
     let widths = FormatWidths { offsets, lengths };
     let (expected_bytes, info) = encoded_message(MessageVersion::One, persist, widths);
     let body = write::FileSpaceInfo::new(widths, &info).unwrap();
-    let record_layout = MessageRecordLayout::PLAIN;
+    let record_layout = MessageRecordLayout::CREATION_ORDER_UNTRACKED;
 
     let by_ref =
         write::HeaderMessage::new(record_layout, MessageFlags::CONSTANT, 0, &body).unwrap();

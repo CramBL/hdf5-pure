@@ -44,6 +44,9 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 - **Breaking:** `FilterDisposition::BypassedRaw` is renamed to `PipelineBypassed`
   ([#1474](https://github.com/CramBL/hdf5-pure/pull/1474)).
+- **Breaking:** `MessageRecordLayout::PLAIN` is renamed to `CREATION_ORDER_UNTRACKED`, and
+  `ObjectHeaderPrefix::PLAIN` to `UNTRACKED_WITHOUT_OPTIONAL_FIELDS`
+  ([#1474](https://github.com/CramBL/hdf5-pure/pull/1474)).
 - **Breaking:** `CompoundMember::name` and related compound name fields replace `String` with
   checked byte strings ([#1393](https://github.com/CramBL/hdf5-pure/pull/1393)).
 - **Breaking:** `EnumMember::name` and related enumeration name fields replace `String` with

@@ -225,7 +225,7 @@ impl WriteEngine {
             dataset.fill_time,
             dataset.fill.as_ref().map(PreparedFill::as_bytes),
             self.libver(),
-            file_writer::HeaderOptions::PLAIN,
+            file_writer::HeaderOptions::UNTRACKED_WITHOUT_OPTIONAL_FIELDS,
         )
         .unwrap();
         let header = self

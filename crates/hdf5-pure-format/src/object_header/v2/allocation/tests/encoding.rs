@@ -20,7 +20,7 @@ use crate::object_header::{AttributePhaseChange, MessageRecordLayout, ObjectTime
 use crate::width::{FormatWidths, UintWidth};
 
 #[rstest]
-#[case::plain(MessageRecordLayout::PLAIN, HeaderFlags::default())]
+#[case::untracked(MessageRecordLayout::CREATION_ORDER_UNTRACKED, HeaderFlags::default())]
 #[case::tracked(MessageRecordLayout::from_header_flags(
     (HeaderFlags::TRACKS_CREATION_ORDER | HeaderFlags::INDEXES_CREATION_ORDER).0),
     HeaderFlags::TRACKS_CREATION_ORDER | HeaderFlags::INDEXES_CREATION_ORDER)]
@@ -68,7 +68,7 @@ fn one_chunk_matches_independent_bytes(
 }
 
 #[rstest]
-#[case::plain(MessageRecordLayout::PLAIN, HeaderFlags::default())]
+#[case::untracked(MessageRecordLayout::CREATION_ORDER_UNTRACKED, HeaderFlags::default())]
 #[case::tracked(MessageRecordLayout::from_header_flags(
     (HeaderFlags::TRACKS_CREATION_ORDER | HeaderFlags::INDEXES_CREATION_ORDER).0),
     HeaderFlags::TRACKS_CREATION_ORDER | HeaderFlags::INDEXES_CREATION_ORDER)]
@@ -164,7 +164,7 @@ fn prefix_growth_uses_owned_capacity(
     #[case] len: usize,
     #[values(0, 1, 2, 3, 4, 5, 6, 7)] extra: usize,
 ) {
-    let prefix = ObjectHeaderPrefix::PLAIN;
+    let prefix = ObjectHeaderPrefix::UNTRACKED_WITHOUT_OPTIONAL_FIELDS;
     let records = independent::message_record(
         &Message::new(
             RecordType::DATATYPE,
@@ -186,7 +186,7 @@ fn prefix_growth_uses_owned_capacity(
 
 #[rstest]
 fn padding_keeps_optional_fields_and_discards_old_nil_records(
-    #[values(MessageRecordLayout::PLAIN, TRACKED)] layout: MessageRecordLayout,
+    #[values(MessageRecordLayout::CREATION_ORDER_UNTRACKED, TRACKED)] layout: MessageRecordLayout,
     #[values(false, true)] separated: bool,
     #[values(None, Some(ObjectTimes { access: 1, modification: 2, change: 3, birth: 4 }))]
     times: Option<ObjectTimes>,
@@ -265,7 +265,7 @@ fn chunk_geometry_is_bounded_independently_of_native_coalescing(
         HeaderFlags::default(),
     );
     let plan = ObjectHeaderAllocation::new(
-        ObjectHeaderPrefix::PLAIN,
+        ObjectHeaderPrefix::UNTRACKED_WITHOUT_OPTIONAL_FIELDS,
         FormatWidths::from_sizes(8, 8).unwrap(),
         StoredAddress::new(128),
         allocation,
@@ -297,7 +297,7 @@ fn root_size_width_matches_independent_thresholds(
         HeaderFlags::default(),
     );
     let plan = ObjectHeaderAllocation::new(
-        ObjectHeaderPrefix::PLAIN,
+        ObjectHeaderPrefix::UNTRACKED_WITHOUT_OPTIONAL_FIELDS,
         FormatWidths::from_sizes(8, 8).unwrap(),
         StoredAddress::new(128),
         allocation,
@@ -316,7 +316,7 @@ fn root_size_width_matches_independent_thresholds(
 }
 
 #[rstest]
-#[case::plain(HeaderFlags::default(), 65_560, 65_548, 65_504, 12)]
+#[case::without_flags(HeaderFlags::default(), 65_560, 65_548, 65_504, 12)]
 #[case::tracked(HeaderFlags::TRACKS_CREATION_ORDER | HeaderFlags::INDEXES_CREATION_ORDER, 65_564, 65_550, 65_500, 14)]
 fn the_first_continuation_has_independently_measured_geometry(
     #[case] layout_flags: HeaderFlags,
@@ -364,11 +364,11 @@ fn the_first_continuation_has_independently_measured_geometry(
 }
 
 #[rstest]
-#[case::plain_minimum(HeaderFlags::default(), 11, HeaderFlags::default(), None)]
-#[case::plain_wider_prefix(HeaderFlags::default(), 12, TWO_BYTE_CHUNK_SIZE, None)]
-#[case::plain_four_byte_prefix(HeaderFlags::default(), 14, FOUR_BYTE_CHUNK_SIZE, None)]
-#[case::plain_nil_prefix(HeaderFlags::default(), 15, HeaderFlags::default(), Some(0))]
-#[case::plain_nil_body(HeaderFlags::default(), 16, HeaderFlags::default(), Some(1))]
+#[case::without_flags_minimum(HeaderFlags::default(), 11, HeaderFlags::default(), None)]
+#[case::without_flags_wider_prefix(HeaderFlags::default(), 12, TWO_BYTE_CHUNK_SIZE, None)]
+#[case::without_flags_four_byte_prefix(HeaderFlags::default(), 14, FOUR_BYTE_CHUNK_SIZE, None)]
+#[case::without_flags_nil_prefix(HeaderFlags::default(), 15, HeaderFlags::default(), Some(0))]
+#[case::without_flags_nil_body(HeaderFlags::default(), 16, HeaderFlags::default(), Some(1))]
 #[case::tracked_minimum(TRACKED_FLAGS, 11, HeaderFlags::default(), None)]
 #[case::tracked_wider_prefix(TRACKED_FLAGS, 12, TWO_BYTE_CHUNK_SIZE, None)]
 #[case::tracked_four_byte_prefix(TRACKED_FLAGS, 14, FOUR_BYTE_CHUNK_SIZE, None)]
@@ -404,7 +404,7 @@ fn empty_chunks_match_independent_zero_body_or_nil_bytes(
 }
 
 #[rstest]
-#[case::plain(MessageRecordLayout::PLAIN, HeaderFlags::default())]
+#[case::untracked(MessageRecordLayout::CREATION_ORDER_UNTRACKED, HeaderFlags::default())]
 #[case::tracked(TRACKED, TRACKED_FLAGS)]
 fn chosen_chunks_match_independent_bytes(
     #[case] layout: MessageRecordLayout,

@@ -141,7 +141,7 @@ fn opened_resolvers_preserve_exact_reference_errors(
 fn header_with(messages: Vec<HeaderMessage>) -> ObjectHeader {
     ObjectHeader {
         version: ObjectHeaderVersion::Two,
-        prefix: Some(ObjectHeaderPrefix::PLAIN),
+        prefix: Some(ObjectHeaderPrefix::UNTRACKED_WITHOUT_OPTIONAL_FIELDS),
         messages,
         reference_count: None,
         flags: 0,

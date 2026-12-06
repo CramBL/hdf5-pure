@@ -44,7 +44,7 @@ impl<'a> DataspaceRecord<'a> {
     /// let dataspace = format::Dataspace::simple(vec![3], Some(vec![MaxExtent::Fixed(7)]))?;
     /// let mut body = format::write::Dataspace::new(&dataspace, LengthWidth::Two)?.to_bytes();
     /// body.push(0xaa);
-    /// let layout = format::MessageRecordLayout::PLAIN;
+    /// let layout = format::MessageRecordLayout::CREATION_ORDER_UNTRACKED;
     /// let bytes = format::write::HeaderMessage::raw(
     ///     layout,
     ///     format::MessageFlags::NONE,

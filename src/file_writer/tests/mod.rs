@@ -738,11 +738,11 @@ fn test_dataset_space() -> Dataspace {
 fn test_dataset_header(dt: &Datatype, location: &DatatypeLocation, ds: &Dataspace) -> Vec<u8> {
     let prefix = ObjectHeaderPrefix {
         layout: MessageRecordLayout::from_header_flags(HeaderFlags::TRACKS_CREATION_ORDER.0),
-        ..ObjectHeaderPrefix::PLAIN
+        ..ObjectHeaderPrefix::UNTRACKED_WITHOUT_OPTIONAL_FIELDS
     };
     let header = HeaderOptions {
         prefix,
-        ..HeaderOptions::PLAIN.with_widths(FormatWidths {
+        ..HeaderOptions::UNTRACKED_WITHOUT_OPTIONAL_FIELDS.with_widths(FormatWidths {
             offsets: OffsetWidth::Two,
             lengths: LengthWidth::Two,
         })

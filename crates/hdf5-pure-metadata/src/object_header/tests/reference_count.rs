@@ -41,7 +41,7 @@ fn version_1_count_has_a_checked_prefix_location(
 }
 
 #[rstest]
-#[case::plain(v2::HeaderFlags::default(), 7, None)]
+#[case::without_flags(v2::HeaderFlags::default(), 7, None)]
 #[case::tracked(v2::HeaderFlags::TRACKS_CREATION_ORDER, 7, None)]
 #[case::prefix_fields(v2::HeaderFlags::STORES_TIMES | v2::HeaderFlags::STORES_ATTRIBUTE_PHASE_CHANGE, 27, None)]
 #[case::continuation(v2::HeaderFlags::default(), 4, Some(512))]

@@ -305,7 +305,7 @@ fn header_message_composes_write_fill_value_as_fill_value_message_type(
     #[case] value: Option<&[u8]>,
 ) {
     let body = write::FillValue::new(fill_time, value).unwrap();
-    let record_layout = MessageRecordLayout::PLAIN;
+    let record_layout = MessageRecordLayout::CREATION_ORDER_UNTRACKED;
     let by_ref = HeaderMessage::new(record_layout, MessageFlags::CONSTANT, 0, &body).unwrap();
     let by_val = HeaderMessage::new(record_layout, MessageFlags::CONSTANT, 0, body).unwrap();
     let expected_len = record_layout.prefix_len() + body.encoded_len();

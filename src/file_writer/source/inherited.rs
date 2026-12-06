@@ -28,8 +28,8 @@ impl AttributeReconstruction {
     /// Pairs source attributes with checked prefix and creation metadata.
     ///
     /// Sorts messages and their creation indexes together by name. Preserves a stored creation
-    /// counter, or derives it from the highest index when Attribute Info is absent. Uses a plain
-    /// prefix for version 1 headers.
+    /// counter, or derives it from the highest index when Attribute Info is absent. Uses an
+    /// untracked prefix without optional fields for version 1 headers.
     ///
     /// # Errors
     ///

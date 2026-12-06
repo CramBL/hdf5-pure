@@ -365,7 +365,7 @@ pub(crate) fn build_committed_datatype_oh(
     datatype: write::Datatype<'_>,
     references: u32,
 ) -> Result<Vec<u8>, FormatError> {
-    let prefix = ObjectHeaderPrefix::PLAIN;
+    let prefix = ObjectHeaderPrefix::UNTRACKED_WITHOUT_OPTIONAL_FIELDS;
     let datatype = HeaderMessage::new(
         prefix.layout,
         MessageFlags::CONSTANT | MessageFlags::FORBID_SHARING,
@@ -421,7 +421,7 @@ pub(crate) fn build_group_oh(
         attr_info,
         link_info.unwrap_or(&compact_link_info(widths.offsets)),
         group_info,
-        HeaderOptions::PLAIN.with_widths(widths),
+        HeaderOptions::UNTRACKED_WITHOUT_OPTIONAL_FIELDS.with_widths(widths),
     )
 }
 
@@ -597,8 +597,8 @@ pub(crate) struct HeaderOptions<'a> {
 
 impl HeaderOptions<'_> {
     /// An untracked header with no optional prefix fields.
-    pub(crate) const PLAIN: Self = Self {
-        prefix: ObjectHeaderPrefix::PLAIN,
+    pub(crate) const UNTRACKED_WITHOUT_OPTIONAL_FIELDS: Self = Self {
+        prefix: ObjectHeaderPrefix::UNTRACKED_WITHOUT_OPTIONAL_FIELDS,
         widths: WIDTHS,
         creation: &DenseAttrCreationOrder::Untracked,
     };
@@ -1930,7 +1930,7 @@ impl FileWriter {
                 chunk_sets[i].as_ref(),
                 dense_attr_info.as_ref(),
                 libver,
-                HeaderOptions::PLAIN.with_widths(widths),
+                HeaderOptions::UNTRACKED_WITHOUT_OPTIONAL_FIELDS.with_widths(widths),
             )?;
             if is_chunked[i] {
                 dummy_cursor = dummy_cursor.checked_add(measured.data.length()?.get())?;
@@ -2210,7 +2210,7 @@ impl FileWriter {
                         .map(|(chunked, pipeline)| (chunked.as_prepared(), pipeline.as_deref())),
                     ds_dense_blobs[i].as_ref().map(|blob| &blob.attribute_info),
                     libver,
-                    HeaderOptions::PLAIN.with_widths(widths),
+                    HeaderOptions::UNTRACKED_WITHOUT_OPTIONAL_FIELDS.with_widths(widths),
                 )?;
                 oh_bytes.push(oh);
             }

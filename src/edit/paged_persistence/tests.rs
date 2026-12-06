@@ -460,9 +460,12 @@ fn compact_runs_keep_projection_and_capacity_independent_of_page_count(#[case] p
     assert_eq!(admitted.len(), 2);
     assert_eq!(admitted_sections, [durable, run]);
     let records = extension_records(160);
-    let header =
-        ObjectHeaderAllocationGeometry::new(format::ObjectHeaderPrefix::PLAIN, widths, &records)
-            .unwrap();
+    let header = ObjectHeaderAllocationGeometry::new(
+        format::ObjectHeaderPrefix::UNTRACKED_WITHOUT_OPTIONAL_FIELDS,
+        widths,
+        &records,
+    )
+    .unwrap();
     let plan = measure_manager_plan(
         &format!("compact_manager_plan_{pages}"),
         8 * 1024,
@@ -594,9 +597,12 @@ fn compact_capacity_contains_size_groups_and_reservation_effects(
         .unwrap();
     let widths = FormatWidths::from_sizes(width, width).unwrap();
     let records = extension_records(160);
-    let header =
-        ObjectHeaderAllocationGeometry::new(format::ObjectHeaderPrefix::PLAIN, widths, &records)
-            .unwrap();
+    let header = ObjectHeaderAllocationGeometry::new(
+        format::ObjectHeaderPrefix::UNTRACKED_WITHOUT_OPTIONAL_FIELDS,
+        widths,
+        &records,
+    )
+    .unwrap();
     let plan = measure_manager_plan(
         &format!("fragmented_manager_plan_{count}_{width}"),
         16 * 1024 + 3_584 * count,
@@ -779,7 +785,7 @@ fn plan_persistence(
     widths: FormatWidths,
     reuse_only: bool,
 ) -> Result<Option<PagedPersistencePlan>, FormatError> {
-    let prefix = format::ObjectHeaderPrefix::PLAIN;
+    let prefix = format::ObjectHeaderPrefix::UNTRACKED_WITHOUT_OPTIONAL_FIELDS;
     let records = extension_records(extension);
     let geometry = ObjectHeaderAllocationGeometry::new(prefix, widths, &records)?;
     PagedPersistencePlan::new(space, eoa, freed, old_blocks, &geometry, reuse_only)
@@ -787,7 +793,7 @@ fn plan_persistence(
 
 fn extension_records(extension: u64) -> Vec<u8> {
     edit_test_util::fixture_message(
-        format::ObjectHeaderPrefix::PLAIN.layout,
+        format::ObjectHeaderPrefix::UNTRACKED_WITHOUT_OPTIONAL_FIELDS.layout,
         MessageType::DATATYPE,
         &vec![0; usize::try_from(extension - 15).unwrap()],
     )

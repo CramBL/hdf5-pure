@@ -86,7 +86,10 @@ fn link_inspection_classifies_user_links_and_malformed_records(
     #[case] expected: LinkEditFailure,
     #[values(false, true)] dense: bool,
 ) {
-    let mut region = OhRegion::empty(widths(), ObjectHeaderPrefix::PLAIN);
+    let mut region = OhRegion::empty(
+        widths(),
+        ObjectHeaderPrefix::UNTRACKED_WITHOUT_OPTIONAL_FIELDS,
+    );
     let bytes = if dense {
         let (bytes, info) = test_util::link_message::dense_storage(b"u", body);
         region.push_fixture_message(MessageType::LINK_INFO, &info);
@@ -807,7 +810,7 @@ fn fixture(storage: GroupLinkStorage, dense: bool) -> (Vec<u8>, OhRegion) {
             offsets: offset_width,
             lengths: LengthWidth::Eight,
         },
-        ObjectHeaderPrefix::PLAIN,
+        ObjectHeaderPrefix::UNTRACKED_WITHOUT_OPTIONAL_FIELDS,
     );
     let mut source = vec![0xAC; 512];
     if dense {

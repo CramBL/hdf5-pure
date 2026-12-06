@@ -21,7 +21,7 @@ fn addresses_are_bound_to_the_output_width(
     #[case] expected: FormatError,
 ) {
     let err = ObjectHeaderAllocation::new(
-        ObjectHeaderPrefix::PLAIN,
+        ObjectHeaderPrefix::UNTRACKED_WITHOUT_OPTIONAL_FIELDS,
         FormatWidths::from_sizes(2, 2).unwrap(),
         StoredAddress::new(address),
         len,
@@ -35,7 +35,7 @@ fn addresses_are_bound_to_the_output_width(
 #[test]
 fn overflowing_complete_addresses_are_rejected() {
     let err = ObjectHeaderAllocation::new(
-        ObjectHeaderPrefix::PLAIN,
+        ObjectHeaderPrefix::UNTRACKED_WITHOUT_OPTIONAL_FIELDS,
         FormatWidths::from_sizes(8, 8).unwrap(),
         StoredAddress::new(u64::MAX - 1),
         128,
@@ -61,7 +61,7 @@ fn chosen_chunks_cover_the_complete_supplied_allocation(
     #[case] actual: u64,
 ) {
     let geometry = ObjectHeaderAllocationGeometry::new(
-        ObjectHeaderPrefix::PLAIN,
+        ObjectHeaderPrefix::UNTRACKED_WITHOUT_OPTIONAL_FIELDS,
         FormatWidths::from_sizes(8, 8).unwrap(),
         &[],
     )
@@ -84,7 +84,7 @@ fn chosen_chunks_keep_output_address_width_checks(
     #[case] expected: FormatError,
 ) {
     let geometry = ObjectHeaderAllocationGeometry::new(
-        ObjectHeaderPrefix::PLAIN,
+        ObjectHeaderPrefix::UNTRACKED_WITHOUT_OPTIONAL_FIELDS,
         FormatWidths::from_sizes(2, 2).unwrap(),
         &[],
     )
@@ -108,7 +108,7 @@ fn placed_chunks_reject_complete_allocation_overlap(
     #[case] second: usize,
 ) {
     let geometry = ObjectHeaderAllocationGeometry::new(
-        ObjectHeaderPrefix::PLAIN,
+        ObjectHeaderPrefix::UNTRACKED_WITHOUT_OPTIONAL_FIELDS,
         FormatWidths::from_sizes(8, 8).unwrap(),
         &[],
     )
@@ -135,7 +135,7 @@ fn placed_chunks_reject_unrepresentable_records(
     #[case] length: u64,
 ) {
     let geometry = ObjectHeaderAllocationGeometry::new(
-        ObjectHeaderPrefix::PLAIN,
+        ObjectHeaderPrefix::UNTRACKED_WITHOUT_OPTIONAL_FIELDS,
         FormatWidths::from_sizes(8, 8).unwrap(),
         &[],
     )
@@ -162,7 +162,7 @@ fn invalid_root_leaves_the_first_continuation_in_the_iterator(
     #[case] expected: FormatError,
 ) {
     let geometry = ObjectHeaderAllocationGeometry::new(
-        ObjectHeaderPrefix::PLAIN,
+        ObjectHeaderPrefix::UNTRACKED_WITHOUT_OPTIONAL_FIELDS,
         FormatWidths::from_sizes(8, 8).unwrap(),
         &[],
     )
@@ -185,7 +185,7 @@ fn invalid_root_leaves_the_first_continuation_in_the_iterator(
 #[case::oversized_end(65_524, FormatError::AddressTooLarge { address: 65_536, offset_size: 2 })]
 fn placed_chunks_check_each_output_address(#[case] address: u64, #[case] expected: FormatError) {
     let geometry = ObjectHeaderAllocationGeometry::new(
-        ObjectHeaderPrefix::PLAIN,
+        ObjectHeaderPrefix::UNTRACKED_WITHOUT_OPTIONAL_FIELDS,
         FormatWidths::from_sizes(2, 2).unwrap(),
         &[],
     )
@@ -210,7 +210,7 @@ fn placed_chunks_check_each_output_address(#[case] address: u64, #[case] expecte
 #[case::over_limit(257)]
 fn placed_chunks_keep_the_chunk_count_limit(#[case] count: usize) {
     let geometry = ObjectHeaderAllocationGeometry::new(
-        ObjectHeaderPrefix::PLAIN,
+        ObjectHeaderPrefix::UNTRACKED_WITHOUT_OPTIONAL_FIELDS,
         FormatWidths::from_sizes(8, 8).unwrap(),
         &[],
     )
@@ -247,7 +247,7 @@ fn placed_chunks_keep_the_chunk_count_limit(#[case] count: usize) {
 #[case::last_defined_end(u64::MAX - 32)]
 fn placed_chunks_preserve_wide_stored_coordinates(#[case] root: u64) {
     let geometry = ObjectHeaderAllocationGeometry::new(
-        ObjectHeaderPrefix::PLAIN,
+        ObjectHeaderPrefix::UNTRACKED_WITHOUT_OPTIONAL_FIELDS,
         FormatWidths::from_sizes(8, 8).unwrap(),
         &[],
     )
@@ -286,7 +286,7 @@ fn placed_chunks_preserve_wide_stored_coordinates(#[case] root: u64) {
 #[test]
 fn placed_chunks_keep_narrow_length_fields() {
     let geometry = ObjectHeaderAllocationGeometry::new(
-        ObjectHeaderPrefix::PLAIN,
+        ObjectHeaderPrefix::UNTRACKED_WITHOUT_OPTIONAL_FIELDS,
         FormatWidths::from_sizes(8, 2).unwrap(),
         &[],
     )

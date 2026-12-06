@@ -450,7 +450,7 @@ fn extract_attributes_from_header() {
 
     let header = ObjectHeader {
         version: ObjectHeaderVersion::Two,
-        prefix: Some(ObjectHeaderPrefix::PLAIN),
+        prefix: Some(ObjectHeaderPrefix::UNTRACKED_WITHOUT_OPTIONAL_FIELDS),
         messages: msgs,
         reference_count: None,
         flags: 0,

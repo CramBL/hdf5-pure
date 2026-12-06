@@ -63,7 +63,7 @@ fn parser_reads_continuation_address_and_length_at_their_selected_widths(
 fn a_record_retains_the_bytes_after_a_continuation_as_its_tail() {
     let mut message = Message::continuation(0, 0x489a_bcde, Widths::new(2, 4));
     message.data.extend_from_slice(&[0xa5, 0x5a, 0x37]);
-    let layout = MessageRecordLayout::PLAIN;
+    let layout = MessageRecordLayout::CREATION_ORDER_UNTRACKED;
     let record = HeaderMessage::raw(
         layout,
         MessageFlags::NONE,

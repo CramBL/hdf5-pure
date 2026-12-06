@@ -35,7 +35,8 @@ use crate::view::{PhysicalView, StoredBytes};
 
 /// Checked attribute metadata, storage kind, sorted messages, and creation-order state.
 pub struct InspectedAttributeCollection {
-    /// The object header prefix, or [`ObjectHeaderPrefix::PLAIN`] for version 1 headers.
+    /// The object header prefix, or [`ObjectHeaderPrefix::UNTRACKED_WITHOUT_OPTIONAL_FIELDS`] for
+    /// version 1 headers.
     pub prefix: ObjectHeaderPrefix,
     /// The attribute phase-change policy derived from [`prefix`](Self::prefix).
     pub policy: AttributePolicy,
@@ -93,9 +94,10 @@ pub fn inspect_attribute_info_storage(
 
 /// Checks an object's attribute storage, policy, unique names, and creation-order metadata.
 ///
-/// Sorts `stored` by attribute name and rejects duplicate names. Uses [`ObjectHeaderPrefix::PLAIN`]
-/// for version 1 headers. When the header prefix tracks creation order, checks that every attribute
-/// has a unique creation index below the stored or derived next creation index.
+/// Sorts `stored` by attribute name and rejects duplicate names. Uses
+/// [`ObjectHeaderPrefix::UNTRACKED_WITHOUT_OPTIONAL_FIELDS`] for version 1 headers. When the
+/// header prefix tracks creation order, checks that every attribute has a unique creation index
+/// below the stored or derived next creation index.
 ///
 /// # Errors
 ///
@@ -110,7 +112,9 @@ pub fn inspect_attribute_collection(
     mut stored: Vec<StoredAttribute>,
     offset_width: OffsetWidth,
 ) -> Result<InspectedAttributeCollection, AttributeCollectionError> {
-    let prefix = header.prefix.unwrap_or(ObjectHeaderPrefix::PLAIN);
+    let prefix = header
+        .prefix
+        .unwrap_or(ObjectHeaderPrefix::UNTRACKED_WITHOUT_OPTIONAL_FIELDS);
     let policy = AttributePolicy::from_prefix(prefix.attribute_phase_change)?;
     let info = find_attribute_info(header, offset_width)?;
     if (prefix.layout.indexes_creation_order() && !prefix.layout.tracks_creation_order())

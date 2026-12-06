@@ -285,7 +285,7 @@ mod tests {
 
         let expected_prefix = match version {
             Version::One => None,
-            Version::Two => Some(ObjectHeaderPrefix::PLAIN),
+            Version::Two => Some(ObjectHeaderPrefix::UNTRACKED_WITHOUT_OPTIONAL_FIELDS),
         };
         let expected = vec![
             (MessageType::DATASPACE, DATASPACE_BODY.to_vec()),

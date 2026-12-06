@@ -72,7 +72,7 @@ fn message_writes_data_layout_into_bounded_slice() {
         )
         .unwrap(),
     ];
-    let record_layout = MessageRecordLayout::PLAIN;
+    let record_layout = MessageRecordLayout::CREATION_ORDER_UNTRACKED;
     for layout in layouts {
         let by_ref = HeaderMessage::new(record_layout, MessageFlags::CONSTANT, 0, &layout).unwrap();
         let expected_len = by_ref.encoded_size();

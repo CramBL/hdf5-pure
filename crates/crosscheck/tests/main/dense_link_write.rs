@@ -154,7 +154,7 @@ fn libhdf5_reads_planned_dense_links_and_creation_indexes(
         image.info
     };
     let writer = ObjectHeaderWriter::for_group(
-        ObjectHeaderPrefix::PLAIN,
+        ObjectHeaderPrefix::UNTRACKED_WITHOUT_OPTIONAL_FIELDS,
         &info,
         &GroupInfo::DEFAULT,
         core::iter::empty(),

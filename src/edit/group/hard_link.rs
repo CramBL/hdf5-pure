@@ -172,7 +172,7 @@ mod tests {
     ) {
         let mut record = PreparedHardLinkRecord::new(
             offsets,
-            MessageRecordLayout::PLAIN,
+            MessageRecordLayout::CREATION_ORDER_UNTRACKED,
             LinkNameBuf::new("target").unwrap(),
             None,
         )

@@ -19,7 +19,7 @@ use crate::error::FormatError;
 
 #[rstest]
 #[case::version_1(Form::Version1)]
-#[case::plain(Form::Plain)]
+#[case::without_flags(Form::WithoutFlags)]
 #[case::tracked(Form::Tracked)]
 #[case::prefix_fields(Form::Prefix)]
 #[case::continuation(Form::Continuation)]
@@ -84,7 +84,7 @@ fn update_emits_only_the_count_and_its_matching_chunk_checksum(
 #[case::short(Region::Short)]
 #[case::parent(Region::Parent)]
 fn update_requires_the_complete_associated_chunk(#[case] shape: Region) {
-    let (field, mut bytes) = fixture(Form::Plain, 0);
+    let (field, mut bytes) = fixture(Form::WithoutFlags, 0);
     let provided = match shape {
         Region::Shifted => FileRange::new(
             field.chunk().start().checked_add(1).unwrap(),
@@ -116,7 +116,7 @@ fn update_requires_the_complete_associated_chunk(#[case] shape: Region) {
 
 #[rstest]
 #[case::version_1(Form::Version1)]
-#[case::version_2(Form::Plain)]
+#[case::version_2(Form::WithoutFlags)]
 #[case::continuation(Form::Continuation)]
 fn update_reports_a_changed_current_count_without_emitting_bytes(#[case] form: Form) {
     let (field, mut bytes) = fixture(form, 0);
@@ -139,7 +139,7 @@ fn update_reports_a_changed_current_count_without_emitting_bytes(#[case] form: F
 
 #[test]
 fn count_field_cannot_overlap_its_chunk_checksum() {
-    let (field, bytes) = fixture(Form::Plain, 0);
+    let (field, bytes) = fixture(Form::WithoutFlags, 0);
     let field = ObjectReferenceCountField {
         chunk: FileRange::new(
             field.chunk().start(),
@@ -164,7 +164,7 @@ fn count_field_cannot_overlap_its_chunk_checksum() {
 
 #[test]
 fn update_preserves_the_configured_input_checksum_policy() {
-    let (field, mut bytes) = fixture(Form::Plain, 0);
+    let (field, mut bytes) = fixture(Form::WithoutFlags, 0);
     let checksum_at = bytes.len() - checksum::CHECKSUM;
     bytes[checksum_at] ^= 1;
     let result = field.update(FileRegion::new(field.chunk(), &bytes).unwrap(), 1);
@@ -330,7 +330,7 @@ fn stamp(field: ObjectReferenceCountField, bytes: &mut [u8]) {
 #[derive(Clone, Copy)]
 enum Form {
     Continuation,
-    Plain,
+    WithoutFlags,
     Prefix,
     Tracked,
     TrackedContinuation,
