@@ -412,7 +412,6 @@ fn plan(
         located,
         datatype,
         &[1],
-        located.elem_bytes,
         None,
         true,
         LossyTailReencoding::Reject,

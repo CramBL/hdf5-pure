@@ -54,8 +54,7 @@ use crate::bytes;
 use crate::checksum;
 use crate::chunk_index::ChunkInfo;
 use crate::chunk_index::StoredChunkSize;
-use crate::chunked_read::{self, ChunkDecoding, LogicalChunkSize};
-use crate::chunked_write;
+use crate::chunked_read::{self, LogicalChunkSize};
 use crate::convert::Narrow;
 use crate::data_layout::ChunkIndexLayout;
 use crate::data_layout::ChunkedLayoutFlags;
@@ -75,7 +74,9 @@ use crate::filters::{self, ChunkContext, FilterScratch};
 use crate::message_flags::MessageFlags;
 use crate::message_type::MessageType;
 use crate::object_graph::ObjectId;
-use crate::prepared_chunk::ChunkEncoding;
+use crate::prepared_chunk::AppendExtentVisibility;
+use crate::prepared_chunk::AppendTailRequest;
+use crate::prepared_chunk::PreparedAppendChunks;
 use crate::prepared_chunk::PreparedChunk;
 #[cfg(test)]
 use crate::source::PhysicalBytes;
@@ -2114,7 +2115,6 @@ pub(crate) fn plan_ea_append<F: Store>(
     loc: &Located,
     datatype: &Datatype,
     spatial: &[u64],
-    element_size: NonZeroUsize,
     pipeline: Option<&FilterPipeline>,
     grow_visible_tail: bool,
     lossy_tail_reencoding: LossyTailReencoding,
@@ -2176,40 +2176,30 @@ pub(crate) fn plan_ea_append<F: Store>(
         }
     }
 
-    // Build the tail's logical bytes: the live prefix of any rewritten partial chunk,
-    // then the appended bytes.
     let ctx = filters::chunk_context_from_datatype(spatial, datatype)?;
-    // One encoder and decoder across the appended tail. See `FilterScratch`.
     let mut scratch = FilterScratch::new();
-    let (mut tail_raw, predecessor) = if has_partial {
+    let (live_prefix, predecessor) = if has_partial {
         let (bytes, reference) = loc.read_live_tail(file, &mut scratch, pipeline, ctx)?;
-        (bytes, Some(reference))
+        (Some(bytes), Some(reference))
     } else {
-        (Vec::new(), None)
+        (None, None)
     };
-    tail_raw.extend_from_slice(raw);
-
-    // Split the tail into full chunk buffers and encode each for a reader at the current
-    // dimension and one at the new dimension. The final chunk's slots past the new dimension
-    // take the dataset's fill value (issue #296).
-    let filter_completed_tail = has_partial
-        && loc.flags.partial_edge_chunks_stored_unfiltered()
-        && new_dim / chunk_elems > n_full
-        && pipeline.is_some_and(|pipeline| !edit::pipeline_lossless(pipeline));
-    let (chunks, completed_tail) = prepare_append_chunks(
+    let PreparedAppendChunks {
+        chunks,
+        completed_tail,
+    } = PreparedAppendChunks::encode(
         &mut scratch,
         pipeline,
         ctx,
-        spatial,
-        element_size,
-        loc.flags,
-        chunk_elems,
-        current_dim,
-        new_dim,
-        n_full,
-        &tail_raw,
-        fill,
-        filter_completed_tail,
+        AppendTailRequest {
+            flags: loc.flags,
+            visibility: AppendExtentVisibility::CurrentAndPublished,
+            current_dim,
+            new_dim,
+            live_prefix,
+            appended: raw,
+            fill,
+        },
     )?;
 
     // Every blob has to fit the element it will be recorded in. Checked here,
@@ -2233,61 +2223,6 @@ pub(crate) fn plan_ea_append<F: Store>(
     })
 }
 
-/// Encodes padded chunks readable at both the current and appended extents.
-///
-/// If `filter_completed_tail` is set, also prepares a filtered replacement for the first chunk.
-/// The caller publishes that replacement after the appended extent.
-///
-/// # Errors
-///
-/// Propagates chunk splitting, fill, and filter encoding errors.
-fn prepare_append_chunks(
-    scratch: &mut FilterScratch,
-    pipeline: Option<&FilterPipeline>,
-    ctx: ChunkContext<'_>,
-    spatial: &[u64],
-    element_size: NonZeroUsize,
-    flags: ChunkedLayoutFlags,
-    chunk_elems: u64,
-    current_dim: u64,
-    new_dim: u64,
-    n_full: u64,
-    tail_raw: &[u8],
-    fill: FillPattern<'_>,
-    filter_completed_tail: bool,
-) -> Result<(Vec<PreparedChunk>, Option<PreparedChunk>), Error> {
-    let tail_len_elems = new_dim - n_full * chunk_elems;
-    let split =
-        chunked_write::split_into_chunks(tail_raw, &[tail_len_elems], spatial, element_size, fill)
-            .map_err(Error::Format)?;
-    let mut completed_tail = None;
-    let chunks = (n_full..)
-        .zip(split)
-        .map(|(e, logical)| {
-            let offset = e * chunk_elems;
-            if e == n_full && filter_completed_tail {
-                completed_tail = Some(PreparedChunk::encode(
-                    scratch,
-                    pipeline,
-                    ctx,
-                    ChunkEncoding::Filtered,
-                    logical.clone(),
-                )?);
-            }
-            let current = (offset < current_dim).then(|| {
-                ChunkDecoding::at_extent(flags, &[chunk_elems], &[current_dim], &[offset])
-            });
-            let encoding = ChunkEncoding::decodable_by(
-                current,
-                ChunkDecoding::at_extent(flags, &[chunk_elems], &[new_dim], &[offset]),
-            );
-            PreparedChunk::encode(scratch, pipeline, ctx, encoding, logical)
-        })
-        .collect::<Result<Vec<_>, _>>()?;
-
-    Ok((chunks, completed_tail))
-}
-
 /// Prepares the first append and empty index geometry without allocating or writing storage.
 ///
 /// Checks complete block sizes and encodes the payloads before the caller initializes the index.
@@ -2303,7 +2238,6 @@ pub(crate) fn plan_initial_ea_append(
     widths: FormatWidths,
     datatype: &Datatype,
     spatial: &[u64],
-    element_size: NonZeroUsize,
     pipeline: Option<&FilterPipeline>,
     raw: &[u8],
     new_elems: u64,
@@ -2334,20 +2268,22 @@ pub(crate) fn plan_initial_ea_append(
     .dense_prefix_stats(num_chunks)?;
     let fields = AppendFields::new(widths, new_elems, stats)?;
     let ctx = filters::chunk_context_from_datatype(spatial, datatype)?;
-    let (chunks, completed_tail) = prepare_append_chunks(
+    let PreparedAppendChunks {
+        chunks,
+        completed_tail,
+    } = PreparedAppendChunks::encode(
         &mut FilterScratch::new(),
         pipeline,
         ctx,
-        spatial,
-        element_size,
-        index.flags,
-        index.chunk_elems,
-        0,
-        new_elems,
-        0,
-        raw,
-        fill,
-        false,
+        AppendTailRequest {
+            flags: index.flags,
+            visibility: AppendExtentVisibility::CurrentAndPublished,
+            current_dim: 0,
+            new_dim: new_elems,
+            live_prefix: None,
+            appended: raw,
+            fill,
+        },
     )?;
     if pipeline.is_some()
         && chunks
@@ -3281,7 +3217,6 @@ mod tests {
             state.index.allocated().unwrap(),
             &state.datatype,
             &state.spatial,
-            state.element_size,
             state.pipeline.as_ref(),
             true,
             LossyTailReencoding::Reject,
@@ -3728,7 +3663,6 @@ mod tests {
             state.index.allocated().unwrap(),
             &state.datatype,
             &state.spatial,
-            state.element_size,
             state.pipeline.as_ref(),
             true,
             LossyTailReencoding::Reject,
@@ -3876,7 +3810,6 @@ mod tests {
             &loc,
             &datatype,
             &[1],
-            loc.elem_bytes,
             None,
             true,
             LossyTailReencoding::Reject,
@@ -4333,7 +4266,6 @@ mod tests {
             loc,
             datatype,
             &spatial,
-            loc.elem_bytes,
             None,
             true,
             LossyTailReencoding::Reject,
@@ -5433,7 +5365,6 @@ mod tests {
             state.index.allocated().unwrap(),
             &state.datatype,
             &state.spatial,
-            state.element_size,
             state.pipeline.as_ref(),
             true,
             LossyTailReencoding::Reject,
@@ -5480,7 +5411,6 @@ mod tests {
                 state.index.allocated().unwrap(),
                 &state.datatype,
                 &state.spatial,
-                state.element_size,
                 state.pipeline.as_ref(),
                 true,
                 LossyTailReencoding::Reject,

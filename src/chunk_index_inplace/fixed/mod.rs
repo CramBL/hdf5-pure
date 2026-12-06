@@ -20,7 +20,6 @@ use crate::address::StoredAddressExt;
 use crate::chunk_index::ChunkInfo;
 use crate::chunk_index::StoredChunkSize;
 use crate::chunked_read;
-use crate::chunked_read::ChunkDecoding;
 use crate::convert::Narrow;
 use crate::datatype::Datatype;
 use crate::edit;
@@ -36,7 +35,9 @@ use crate::filter_pipeline::FilterPipeline;
 use crate::filters;
 use crate::filters::FilterScratch;
 use crate::object_graph::ObjectId;
-use crate::prepared_chunk::ChunkEncoding;
+use crate::prepared_chunk::AppendExtentVisibility;
+use crate::prepared_chunk::AppendTailRequest;
+use crate::prepared_chunk::PreparedAppendChunks;
 use crate::prepared_chunk::PreparedChunk;
 use crate::source::PhysicalView;
 use crate::width::FormatWidths;
@@ -203,96 +204,37 @@ impl FixedIndex {
         }
         let context = filters::chunk_context_from_datatype(spatial, datatype)?;
         let mut scratch = FilterScratch::new();
-        let prefix = match tail.filter(|_| partial != 0) {
-            Some(record) => chunked_read::read_live_chunk_elements(
-                &PhysicalView::with_format(file, file.format()).stored(),
-                &mut scratch,
-                geometry.flags,
-                pipeline,
-                context,
-                &chunk_info(record, first_slot, geometry)?,
-                geometry.current_dim,
-            )?,
-            None => Vec::new(),
-        };
-        let count = (end_slot - first_slot).to_usize()?;
-        let mut chunks = Vec::new();
-        chunks
-            .try_reserve_exact(count)
-            .map_err(|source| FormatError::AllocationFailed {
-                values: count,
-                source,
-            })?;
-        let mut first = Some(prefix);
-        let mut position = 0;
-        let mut completed = None;
-        for slot in first_slot..end_slot {
-            let mut logical = first.take().unwrap_or_default();
-            let live = if slot == first_slot { partial } else { 0 };
-            let prefix_bytes = live
-                .checked_mul(geometry.element_size.get().to_u64())
-                .ok_or(FormatError::OffsetOverflow {
-                    offset: live,
-                    length: geometry.element_size.get().to_u64(),
-                })?
-                .to_usize()?;
-            logical.resize(geometry.chunk_bytes, 0);
-            if slot == first_slot && live != 0 && tail.is_none() {
-                fill.apply(logical.get_mut(..prefix_bytes).ok_or(
-                    FormatError::InvalidChunkGeometry("live prefix exceeds a fixed-array chunk"),
-                )?)?;
-            }
-            let take = (raw.len() - position).min(geometry.chunk_bytes - prefix_bytes);
-            logical
-                .get_mut(prefix_bytes..prefix_bytes + take)
-                .ok_or(FormatError::InvalidChunkGeometry(
-                    "appended values exceed a fixed-array chunk",
-                ))?
-                .copy_from_slice(&raw[position..position + take]);
-            position += take;
-            if prefix_bytes + take < geometry.chunk_bytes {
-                fill.apply(&mut logical[prefix_bytes + take..])?;
-            }
-            let offset =
-                slot.checked_mul(geometry.chunk_elems)
-                    .ok_or(FormatError::OffsetOverflow {
-                        offset: slot,
-                        length: geometry.chunk_elems,
-                    })?;
-            if slot == first_slot
-                && partial != 0
-                && geometry.flags.partial_edge_chunks_stored_unfiltered()
-                && new_dimension / geometry.chunk_elems > first_slot
-                && pipeline.is_some_and(|pipeline| !edit::pipeline_lossless(pipeline))
-            {
-                completed = Some(PreparedChunk::encode(
+        let live_prefix = tail
+            .filter(|_| partial != 0)
+            .map(|record| {
+                chunked_read::read_live_chunk_elements(
+                    &PhysicalView::with_format(file, file.format()).stored(),
                     &mut scratch,
+                    geometry.flags,
                     pipeline,
                     context,
-                    ChunkEncoding::Filtered,
-                    logical.clone(),
-                )?);
-            }
-            let current = (offset < geometry.current_dim).then(|| {
-                ChunkDecoding::at_extent(
-                    geometry.flags,
-                    spatial,
-                    &[geometry.current_dim],
-                    &[offset],
+                    &chunk_info(record, first_slot, geometry)?,
+                    geometry.current_dim,
                 )
-            });
-            let encoding = ChunkEncoding::decodable_by(
-                current,
-                ChunkDecoding::at_extent(geometry.flags, spatial, &[new_dimension], &[offset]),
-            );
-            chunks.push(PreparedChunk::encode(
-                &mut scratch,
-                pipeline,
-                context,
-                encoding,
-                logical,
-            )?);
-        }
+            })
+            .transpose()?;
+        let PreparedAppendChunks {
+            chunks,
+            completed_tail: completed,
+        } = PreparedAppendChunks::encode(
+            &mut scratch,
+            pipeline,
+            context,
+            AppendTailRequest {
+                flags: geometry.flags,
+                visibility: AppendExtentVisibility::CurrentAndPublished,
+                current_dim: geometry.current_dim,
+                new_dim: new_dimension,
+                live_prefix,
+                appended: raw,
+                fill,
+            },
+        )?;
         for chunk in chunks.iter().chain(completed.iter()) {
             self.plan.encode_record(
                 &mut [0; ENTRY_SCRATCH_BYTES],
