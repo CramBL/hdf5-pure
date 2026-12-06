@@ -3,6 +3,7 @@
 //! This module sits outside the crate's compatibility guarantee and may change in any release.
 
 pub mod btree_v2;
+pub mod global_heap;
 pub mod object_header;
 pub mod superblock;
 
