@@ -394,9 +394,10 @@ serde = { version = "1", optional = true, default-features = false, features = [
 sha2 = { version = "0.11", optional = true, default-features = false }
 
 [dev-dependencies]
-criterion = { version = "0.5", default-features = false }
+criterion = { version = "0.8", default-features = false }
 heapscope.workspace = true
 insta.workspace = true
+mimalloc = "0.1"
 proptest.workspace = true
 rstest.workspace = true
 serde = { version = "1", features = ["derive"] }
@@ -413,54 +414,11 @@ required-features = ["serde"]
 name = "ndarray_io"
 required-features = ["ndarray"]
 
-# Profile direct pipeline operations with independently retained outputs.
-[[example]]
-name = "filter_pipeline_profile"
-required-features = ["deflate"]
-
-# Compare file widths with runtime workloads, phase timings and space observations.
-[[example]]
-name = "width_benchmarks"
-path = "examples/width_benchmarks/main.rs"
+# Measure chunked dataset writes and reads, raw and with shuffle and Deflate.
+[[bench]]
+name = "chunked_dataset"
+harness = false
 required-features = ["std", "deflate"]
-test = true
-
-[[bench]]
-name = "filtered_chunks"
-harness = false
-required-features = ["std"]
-
-[[bench]]
-name = "hot_paths"
-harness = false
-
-# Measure metadata-cache lookup and attribute-read throughput through the File API.
-[[bench]]
-name = "metadata_cache"
-harness = false
-required-features = ["std"]
-
-# Measure version 1 chunk-node acquisition and report its allocations.
-[[bench]]
-name = "metadata_nodes"
-harness = false
-required-features = ["std"]
-
-[[bench]]
-name = "chunk_index"
-harness = false
-
-# Measure dense and sparse whole reads with cold and warm parsed indexes.
-[[bench]]
-name = "dense_chunk_reads"
-harness = false
-required-features = ["std"]
-
-# Measure persistent threshold-one appends with separate and batched full chunks.
-[[bench]]
-name = "persistent_append"
-harness = false
-required-features = ["std"]
 
 # Style-preference clippy lints muted crate-wide. The remaining clippy
 # surface is still on (`-D warnings` in CI), so genuinely problematic

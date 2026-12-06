@@ -30,3 +30,10 @@ rustflags = ["-C", "force-frame-pointers=yes"]
 
 [target.x86_64-apple-darwin]
 rustflags = ["-C", "force-frame-pointers=yes"]
+
+# Benchmarks run on `mimalloc`, which by default returns freed memory to the OS
+# after a delay. Whether a measured iteration then reuses memory or faults in
+# fresh pages depends on the timing of earlier work, so purging is disabled.
+# Each benchmark panics without this setting.
+[env]
+MIMALLOC_PURGE_DELAY = "-1"
