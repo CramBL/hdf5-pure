@@ -471,6 +471,7 @@ pub(crate) mod dataspace;
 pub(crate) mod datatype;
 pub(crate) mod display;
 pub(crate) mod error;
+#[cfg(feature = "std")]
 pub(crate) mod extensible_array;
 #[cfg(feature = "std")]
 pub(crate) mod extension;
@@ -482,6 +483,7 @@ pub(crate) mod file_writer;
 pub(crate) mod fill_value;
 pub(crate) mod filter_pipeline;
 pub(crate) mod filters;
+#[cfg(feature = "std")]
 pub(crate) mod fixed_array;
 pub(crate) mod fractal_heap;
 pub(crate) mod fractal_heap_storage;
