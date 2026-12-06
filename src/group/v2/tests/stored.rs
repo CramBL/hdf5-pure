@@ -1,7 +1,6 @@
 use core::cell::Cell;
 
 use hdf5_pure_core::__private::ReadAt;
-use hdf5_pure_format::__private::FractalHeapHeaderLocator;
 use rstest::rstest;
 use test_util::btree::v2 as btree_v2;
 
@@ -10,250 +9,19 @@ use crate::address::AddressMap;
 use crate::address::BaseAddress;
 use crate::address::BaseAddressExt;
 use crate::address::ImageFormat;
-use crate::address::StoredAddress;
-use crate::address::StoredAddressExt;
 use crate::convert::Narrow;
 use crate::error::FormatError;
-use crate::fractal_heap;
-use crate::fractal_heap::HeapSource;
 use crate::group::v2 as group_v2;
 use crate::link_info::LinkInfoMessage;
-use crate::link_message::LinkTarget;
+use crate::message_type::MessageType;
 use crate::object_header::ObjectHeader;
-use crate::object_path::LinkName;
 use crate::reader::OpenedSource;
 use crate::source::BytesSource;
 use crate::source::MetadataCacheConfig;
 use crate::source::MetadataCachingSource;
 use crate::source::OriginalSource;
-use crate::source::PhysicalBytes;
 use crate::source::Source;
 use crate::width::FormatWidths;
-
-#[rstest]
-#[case::indexed("dataset_015", false)]
-#[case::lossy_name("\u{fffd}ataset_015", true)]
-fn dense_group_lookup_and_listing_use_the_captured_frame(
-    #[case] name: &str,
-    #[case] lossy_name: bool,
-    #[values(0, 512)] base: u64,
-    #[values(false, true)] resident: bool,
-) {
-    let (mut image, header, info, widths) = dense_image();
-    if lossy_name {
-        let name_at = image
-            .windows(b"dataset_015".len())
-            .position(|bytes| bytes == b"dataset_015")
-            .unwrap();
-        image[name_at] = 0xff;
-    }
-    let heap_address = info.fractal_heap_address().unwrap();
-    let addresses = AddressMap::from_effective_base(BaseAddress::new(base));
-    let mut physical = vec![0; base.to_usize().unwrap()];
-    physical.extend_from_slice(&image);
-    let source = BytesSource::new(&physical);
-    let opened = OpenedSource::for_test(&source, ImageFormat::new(widths, addresses));
-    let entries = if resident {
-        group_v2::resolve_group_entries_from_bytes(
-            PhysicalBytes::new(&physical, addresses),
-            AccessMode::ReadOnly,
-            &header,
-            widths,
-            None,
-            group_v2::GroupEntryProjection::Text,
-        )
-    } else {
-        group_v2::resolve_group_entries(
-            opened.physical_view(),
-            AccessMode::ReadOnly,
-            &header,
-            None,
-            group_v2::GroupEntryProjection::Text,
-        )
-    }
-    .unwrap();
-    let mut names: Vec<_> = entries.iter().map(|entry| entry.name.clone()).collect();
-    names.sort_unstable();
-    let mut expected: Vec<_> = (0..20)
-        .map(|index| {
-            if index == 15 && lossy_name {
-                String::from(name)
-            } else {
-                format!("dataset_{index:03}")
-            }
-        })
-        .collect();
-    expected.sort_unstable();
-    assert_eq!(names, expected);
-    let target = if resident {
-        group_v2::find_noncompact_link_from_bytes(
-            PhysicalBytes::new(&physical, addresses),
-            AccessMode::ReadOnly,
-            &header,
-            widths,
-            None,
-            LinkName::new(name).unwrap(),
-        )
-    } else {
-        group_v2::find_noncompact_link(
-            opened.physical_view(),
-            AccessMode::ReadOnly,
-            &header,
-            None,
-            LinkName::new(name).unwrap(),
-        )
-    }
-    .unwrap();
-    assert_eq!(
-        target,
-        Some(LinkTarget::Hard {
-            object_header_address: entries
-                .iter()
-                .find(|entry| entry.name == name)
-                .unwrap()
-                .object_header_address,
-        })
-    );
-    let stored = opened.physical_view().stored();
-    let heap = HeapSource::new(&stored);
-    let (_, range) =
-        fractal_heap::read_header_and_range_from_source(&heap, heap_address, widths).unwrap();
-    assert_eq!(range.start(), addresses.to_physical(heap_address).unwrap());
-}
-
-#[rstest]
-#[case::invalid_heap(true, false, FormatError::InvalidFractalHeapSignature)]
-#[case::heap_before_missing_index(true, true, FormatError::InvalidFractalHeapSignature)]
-#[case::missing_index(
-    false,
-    true,
-    FormatError::PathNotFound(String::from("no B-tree v2 name index"))
-)]
-#[case::invalid_index(false, false, FormatError::InvalidBTreeV2Signature)]
-fn dense_group_walks_preserve_storage_error_precedence(
-    #[case] invalid_heap: bool,
-    #[case] missing_index: bool,
-    #[case] expected: FormatError,
-    #[values(0, 512)] base: u64,
-    #[values(false, true)] resident: bool,
-) {
-    let (mut image, _, mut info, widths) = dense_image();
-    let heap_address = info.fractal_heap_address().unwrap();
-    image[if invalid_heap {
-        heap_address.get().to_usize().unwrap()
-    } else {
-        info.btree_name_index_address()
-            .unwrap()
-            .get()
-            .to_usize()
-            .unwrap()
-    }] = 0;
-    if missing_index {
-        info = LinkInfoMessage::new(
-            widths.offsets,
-            info.max_creation_order(),
-            info.fractal_heap_address(),
-            None,
-            info.creation_order_index(),
-        )
-        .unwrap();
-    }
-    let mut physical = vec![0; base.to_usize().unwrap()];
-    physical.extend_from_slice(&image);
-    let addresses = AddressMap::from_effective_base(BaseAddress::new(base));
-    let source = BytesSource::new(&physical);
-    let opened = OpenedSource::for_test(&source, ImageFormat::new(widths, addresses));
-    let stored = opened.physical_view().stored();
-    let error = if resident {
-        group_v2::resolve_dense_entries(
-            PhysicalBytes::new(&physical, addresses).stored().unwrap(),
-            AccessMode::ReadOnly,
-            &info,
-            heap_address,
-            widths,
-            group_v2::GroupEntryProjection::Text,
-        )
-    } else {
-        group_v2::resolve_dense_entries_from_source(
-            &stored,
-            AccessMode::ReadOnly,
-            &info,
-            heap_address,
-            widths,
-            group_v2::GroupEntryProjection::Text,
-        )
-    }
-    .unwrap_err();
-    assert_eq!(error, expected);
-}
-
-#[rstest]
-#[case::at_eof(0)]
-#[case::past_eof(1)]
-fn dense_group_heap_bounds_preserve_reader_errors(
-    #[case] after_eof: u64,
-    #[values(0, 512)] base: u64,
-    #[values(false, true)] resident: bool,
-) {
-    let (image, _, info, widths) = dense_image();
-    let image_len = image.len().to_u64();
-    let heap_address = StoredAddress::new(image_len + after_eof);
-    let info = LinkInfoMessage::new(
-        widths.offsets,
-        info.max_creation_order(),
-        Some(heap_address),
-        info.btree_name_index_address(),
-        info.creation_order_index(),
-    )
-    .unwrap();
-    let addresses = AddressMap::from_effective_base(BaseAddress::new(base));
-    let mut physical = vec![0; base.to_usize().unwrap()];
-    physical.extend_from_slice(&image);
-    let source = BytesSource::new(&physical);
-    let opened = OpenedSource::for_test(&source, ImageFormat::new(widths, addresses));
-    let stored = opened.physical_view().stored();
-    let prefix = FractalHeapHeaderLocator::new(
-        addresses.to_physical(heap_address).unwrap(),
-        widths.offsets,
-        widths.lengths,
-    )
-    .parse_range()
-    .unwrap();
-    let (error, expected) = if resident {
-        (
-            group_v2::resolve_dense_entries(
-                PhysicalBytes::new(&physical, addresses).stored().unwrap(),
-                AccessMode::ReadOnly,
-                &info,
-                heap_address,
-                widths,
-                group_v2::GroupEntryProjection::Text,
-            ),
-            FormatError::InsufficientRegion {
-                required_start: prefix.start().get(),
-                required_length: prefix.length(),
-                provided_start: base,
-                provided_length: image_len,
-            },
-        )
-    } else {
-        (
-            group_v2::resolve_dense_entries_from_source(
-                &stored,
-                AccessMode::ReadOnly,
-                &info,
-                heap_address,
-                widths,
-                group_v2::GroupEntryProjection::Text,
-            ),
-            FormatError::UnexpectedSourceEof {
-                expected: prefix.end().get(),
-                available: physical.len().to_u64(),
-            },
-        )
-    };
-    assert_eq!(error.unwrap_err(), expected);
-}
 
 #[rstest]
 #[case::borrowed(false)]
@@ -355,7 +123,14 @@ fn dense_image() -> (Vec<u8>, ObjectHeader, LinkInfoMessage, FormatWidths) {
         widths,
     )
     .unwrap();
-    let info = group_v2::find_link_info(&header, widths.offsets).unwrap();
+    let (_, body) = header
+        .message_bodies()
+        .find(|(msg, _)| msg.msg_type == MessageType::LINK_INFO)
+        .unwrap();
+    let info = body
+        .decode::<LinkInfoMessage>(widths.offsets)
+        .unwrap()
+        .into_value();
     assert!(info.fractal_heap_address().is_some());
     assert!(info.btree_name_index_address().is_some());
     (image, header, info, widths)

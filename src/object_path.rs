@@ -6,7 +6,6 @@ pub(crate) use hdf5_pure_metadata::__private::LinkName;
 pub(crate) use hdf5_pure_metadata::__private::LinkNameBuf;
 pub(crate) use hdf5_pure_metadata::__private::ObjectPath;
 pub(crate) use hdf5_pure_metadata::__private::ObjectPathBuf;
-pub(crate) use hdf5_pure_metadata::__private::SoftLinkPath;
 
 use crate::error::FormatError;
 
