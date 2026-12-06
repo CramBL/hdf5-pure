@@ -5,8 +5,7 @@ use alloc::vec::Vec;
 use core::num::NonZeroUsize;
 
 use crate::datatype::Datatype;
-#[cfg(feature = "std")]
-use crate::element::H5Element;
+use crate::element::StoredElement;
 use crate::error::FormatError;
 use crate::width::OffsetWidth;
 
@@ -19,11 +18,10 @@ pub(crate) struct StagedFill {
 
 impl StagedFill {
     /// Encodes one element and retains its write datatype or type-construction error.
-    #[cfg(feature = "std")]
-    pub(crate) fn typed<T: H5Element>(value: T) -> Self {
+    pub(crate) fn typed<T: StoredElement>(value: T) -> Self {
         Self {
-            encoding: FillEncoding::Typed(T::datatype()),
-            bytes: T::fill_bytes(value),
+            encoding: FillEncoding::Typed(T::stored_datatype()),
+            bytes: T::encode_fill(value),
         }
     }
 

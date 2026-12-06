@@ -3,7 +3,6 @@
 //! The editor checks append policy and caches dataset metadata here.
 //! [`chunk_index_inplace`] writes chunk data, updates the index, and publishes the extent.
 
-use core::mem;
 use core::num::NonZeroU64;
 use core::num::NonZeroUsize;
 
@@ -219,6 +218,11 @@ impl AppendBuilder {
         }
     }
 
+    /// Returns the buffered raw element bytes for typed append encoding.
+    pub(crate) fn raw_mut(&mut self) -> &mut Vec<u8> {
+        &mut self.raw
+    }
+
     /// Appends element bytes encoded in the dataset's on-disk datatype.
     ///
     /// The total byte length must be a multiple of the element size. Numeric fields, including
@@ -241,7 +245,6 @@ impl AppendBuilder {
     ///
     /// Panics if the new buffer capacity exceeds [`isize::MAX`] bytes.
     pub fn append<T: crate::element::H5Element>(&mut self, data: &[T]) -> &mut Self {
-        self.raw.reserve(mem::size_of_val(data));
         T::append_into(self, data);
         self
     }
