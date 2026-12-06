@@ -52,6 +52,7 @@ use crate::chunk_index::{ChunkDimensions, ChunkFiltering, ChunkInfo};
 use crate::chunk_span::ChunkSpanReader;
 use crate::chunk_window;
 use crate::convert::Narrow;
+use crate::data_geometry::{self, DenseCoverage, DenseGridGeometry};
 #[cfg(test)]
 use crate::data_layout::DataLayout;
 use crate::data_layout::{ChunkIndexLayout, ChunkedLayoutFlags};
@@ -837,7 +838,7 @@ impl<'a, 'spec> SelectedAssembly<'a, 'spec> {
     /// errors from reading the datatype's element size.
     fn new(selection: ChunkSelection<'a, 'spec>) -> Result<Self, FormatError> {
         let region = selection.region();
-        let element_size = region.spec().element_size_usize()?;
+        let element_size = region.element_size();
         let chunk_dims = selection.chunk_dims();
         let chunk_bytes = LogicalChunkSize::bounded(chunk_dims, element_size)?;
         let length = region.byte_len();
@@ -866,7 +867,7 @@ impl<'a, 'spec> SelectedAssembly<'a, 'spec> {
                     edge: chunk_dims.first().copied().unwrap_or(1),
                 }
             }
-            _ => RegionCopy::Scatter(RegionScatter::new(region, chunk_dims, element_size)?),
+            _ => RegionCopy::Scatter(RegionScatter::new(region, chunk_dims)?),
         };
         Ok(Self {
             selection,
@@ -1002,17 +1003,13 @@ struct RegionScatter {
 }
 
 impl RegionScatter {
-    fn new(
-        region: &ReadRegion<'_>,
-        chunk_dimensions: &[u64],
-        element_size: NonZeroUsize,
-    ) -> Result<Self, FormatError> {
+    fn new(region: &ReadRegion<'_>, chunk_dimensions: &[u64]) -> Result<Self, FormatError> {
         let rank = chunk_dimensions.len();
         let mut chunk_geometry = Vec::with_capacity(multiply_offset(rank, 2)?);
         for &dimension in chunk_dimensions {
             chunk_geometry.push(dimension.to_usize()?);
         }
-        let chunk_strides = row_major_strides(&chunk_geometry)?;
+        let chunk_strides = data_geometry::row_major_strides_usize(&chunk_geometry)?;
         chunk_geometry.extend(chunk_strides);
         Ok(Self {
             chunk_geometry,
@@ -1022,11 +1019,8 @@ impl RegionScatter {
                 .collect::<Result<Vec<_>, _>>()?,
             output_strides: region
                 .axes()
-                .map(|axis| {
-                    axis.output_stride()
-                        .map(|stride| stride / element_size.get())
-                })
-                .collect::<Result<Vec<_>, _>>()?,
+                .map(|axis| axis.output_element_stride())
+                .collect(),
             intersection: vec![0; multiply_offset(rank, 3)?],
         })
     }
@@ -1160,22 +1154,6 @@ impl RegionChunk<'_> {
             }
         }
     }
-}
-
-/// Row-major strides for `dims` (innermost stride 1), checked so crafted
-/// dimensions error instead of panicking (debug) or wrapping (release).
-fn row_major_strides(dims: &[usize]) -> Result<Vec<usize>, FormatError> {
-    let mut strides = vec![1usize; dims.len()];
-    for i in (0..dims.len().saturating_sub(1)).rev() {
-        strides[i] =
-            strides[i + 1]
-                .checked_mul(dims[i + 1])
-                .ok_or(FormatError::OffsetOverflow {
-                    offset: strides[i + 1] as u64,
-                    length: dims[i + 1] as u64,
-                })?;
-    }
-    Ok(strides)
 }
 
 /// Reads a whole chunked dataset through a stored-coordinate view with chunk caching.
@@ -1329,88 +1307,6 @@ pub(crate) fn visit_decoded_chunks_from_source(
     Ok(())
 }
 
-/// A proof that allocated chunks cover every logical chunk-grid slot exactly once.
-///
-/// Chunk coordinates are aligned and lie within the dataset extent. Their contributions,
-/// clipped at dataset edges, cover every element exactly once. The chunk and dataset element
-/// counts fit [`u64`], and the grid slot count fits [`usize`]. A caller validates decoded chunk
-/// sizes separately.
-#[derive(Debug)]
-pub(crate) struct DenseCoverage {
-    chunk_dims: Vec<u64>,
-    ds_dims: Vec<u64>,
-}
-
-impl DenseCoverage {
-    /// Proves coverage of `index` for `chunk_dims` and the dataset extent `ds_dims`.
-    ///
-    /// Returns `None` if the dimensions or chunk coordinates do not establish dense coverage,
-    /// or if an element count or grid size overflows. Borrows the chunk descriptors during the
-    /// proof and retains the dimensions for subsequent geometry comparisons.
-    pub(crate) fn new(
-        index: &ParsedChunkIndex,
-        chunk_dims: &[u64],
-        ds_dims: &[u64],
-    ) -> Option<Self> {
-        if chunk_dims.len() != ds_dims.len() || chunk_dims.is_empty() {
-            return None;
-        }
-        let mut slots = 1u64;
-        let mut chunk_elements = 1u64;
-        let mut elements = 1u64;
-        for (&chunk, &extent) in chunk_dims.iter().zip(ds_dims) {
-            if chunk == 0 {
-                return None;
-            }
-            chunk_elements = chunk_elements.checked_mul(chunk)?;
-            elements = elements.checked_mul(extent)?;
-            slots = slots.checked_mul(extent.div_ceil(chunk))?;
-        }
-        let slots = usize::try_from(slots).ok()?;
-        if index.chunks().len() != slots {
-            return None;
-        }
-        let mut seen = vec![0u64; slots.div_ceil(u64::BITS as usize)];
-        let mut covered = 0u64;
-        for chunk in index.chunks() {
-            if chunk.coord.len() != ds_dims.len() {
-                return None;
-            }
-            let mut slot = 0u64;
-            let mut contribution = 1u64;
-            for ((&offset, &chunk), &extent) in chunk.coord.iter().zip(chunk_dims).zip(ds_dims) {
-                if !offset.is_multiple_of(chunk) || offset >= extent {
-                    return None;
-                }
-                slot = slot
-                    .checked_mul(extent.div_ceil(chunk))?
-                    .checked_add(offset / chunk)?;
-                contribution = contribution.checked_mul(chunk.min(extent - offset))?;
-            }
-            let slot = usize::try_from(slot).ok()?;
-            let word = seen.get_mut(slot / u64::BITS as usize)?;
-            let bit = 1u64 << (slot % u64::BITS as usize);
-            if *word & bit != 0 {
-                return None;
-            }
-            *word |= bit;
-            covered = covered.checked_add(contribution)?;
-        }
-        if covered != elements {
-            return None;
-        }
-        Some(Self {
-            chunk_dims: chunk_dims.to_vec(),
-            ds_dims: ds_dims.to_vec(),
-        })
-    }
-
-    /// Returns `true` if both dimension slices equal those used to prove coverage.
-    pub(crate) fn matches(&self, chunk_dims: &[u64], ds_dims: &[u64]) -> bool {
-        self.chunk_dims == chunk_dims && self.ds_dims == ds_dims
-    }
-}
-
 /// A chunked dataset's chunks mapped onto a dense logical grid: every grid slot
 /// filled exactly once, ordered row-major (last dimension fastest) so the order
 /// matches [`split_into_chunks`](crate::chunked_write::split_into_chunks) and the
@@ -1432,44 +1328,15 @@ pub(crate) fn plan_dense_grid(
     dims: &[u64],
     chunk_dims: &[u64],
 ) -> Option<DenseChunkGrid> {
-    let rank = dims.len();
-    if chunk_dims.len() < rank {
-        return None;
-    }
-    let mut num_chunks_per_dim = Vec::with_capacity(rank);
-    let mut total = 1u64;
-    for (&extent, &chunk) in dims.iter().zip(chunk_dims) {
-        if chunk == 0 {
-            return None;
-        }
-        let count = extent.div_ceil(chunk);
-        total = total.checked_mul(count)?;
-        num_chunks_per_dim.push(count);
-    }
-    let total_us = usize::try_from(total).ok()?;
+    let grid = DenseGridGeometry::parse(chunk_dims, dims)?;
+    let total_us = grid.slot_count_usize()?;
     if infos.len() != total_us {
         return None;
     }
 
     let mut slots: Vec<Option<ChunkInfo>> = (0..total_us).map(|_| None).collect();
     for info in infos {
-        if info.offsets.len() < rank {
-            return None;
-        }
-        let mut linear = 0u64;
-        for ((&offset, &chunk), &dim_chunks) in
-            info.offsets.iter().zip(chunk_dims).zip(&num_chunks_per_dim)
-        {
-            if !offset.is_multiple_of(chunk) {
-                return None;
-            }
-            let grid_coord = offset / chunk;
-            if grid_coord >= dim_chunks {
-                return None;
-            }
-            linear = linear.checked_mul(dim_chunks)?.checked_add(grid_coord)?;
-        }
-        let idx = usize::try_from(linear).ok()?;
+        let idx = grid.aligned_slot(&info.offsets)?;
         let slot = slots.get_mut(idx)?;
         if slot.is_some() {
             return None;
@@ -1932,8 +1799,8 @@ impl WholeScatter {
         let chunk_dims = materialized_dims(chunk_dims)?;
         let ds_dims = materialized_dims(ds_dims)?;
         Ok(Self {
-            ds_strides: row_major_strides(&ds_dims)?,
-            chunk_strides: row_major_strides(&chunk_dims)?,
+            ds_strides: data_geometry::row_major_strides_usize(&ds_dims)?,
+            chunk_strides: data_geometry::row_major_strides_usize(&chunk_dims)?,
             offsets: Vec::with_capacity(chunk_dims.len()),
             coord: vec![0; chunk_dims.len()],
             chunk_dims,

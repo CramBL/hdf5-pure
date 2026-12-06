@@ -4,8 +4,10 @@
 use alloc::vec;
 #[cfg(not(feature = "std"))]
 use alloc::vec::Vec;
+use core::num::NonZeroUsize;
 
 use crate::convert::Narrow;
+use crate::data_geometry;
 use crate::dataspace::DataspaceType;
 use crate::error::FormatError;
 use crate::read_spec::RawReadSpec;
@@ -32,6 +34,7 @@ impl RegionRequest<'_> {
 #[derive(Clone)]
 pub(crate) struct ReadRegion<'a> {
     spec: RawReadSpec<'a>,
+    element_size: NonZeroUsize,
     selection: Selection,
 }
 
@@ -75,6 +78,7 @@ impl<'a> ReadRegion<'a> {
         if count.contains(&0) || spec.dataspace().space_type() == DataspaceType::Null {
             return Ok(Self {
                 spec,
+                element_size,
                 selection: Selection::Empty,
             });
         }
@@ -87,24 +91,36 @@ impl<'a> ReadRegion<'a> {
                 count.first().copied().unwrap_or(1),
             );
         }
-        let mut axes = Vec::with_capacity(rank);
-        let mut input_stride = element_size.get() as u64;
-        let mut output_stride = input_stride;
-        for ((&start, &count), &extent) in start.iter().zip(count).zip(dimensions).rev() {
-            axes.push(RegionAxis {
+        let unit = element_size.get().to_u64();
+        let mut axes: Vec<_> = start
+            .iter()
+            .zip(count)
+            .map(|(&start, &count)| RegionAxis {
                 start,
                 end: start + count,
                 count,
-                input_stride,
-                output_stride,
-            });
-            input_stride = product(input_stride, extent)?;
-            output_stride = product(output_stride, count)?;
+                input_stride: 0,
+                output_element_stride: 0,
+            })
+            .collect();
+        data_geometry::scan_row_major_strides_u64(dimensions, unit, |dimension, stride| {
+            axes[dimension].input_stride = stride;
+        })?;
+        let output_bytes = data_geometry::checked_product_u64(count, unit)?;
+        let byte_len = buffer_len(output_bytes)?;
+        let mut output_element_stride = 1usize;
+        for axis in axes.iter_mut().rev() {
+            axis.output_element_stride = output_element_stride;
+            output_element_stride = output_element_stride
+                .checked_mul(axis.count.to_usize()?)
+                .ok_or(FormatError::OffsetOverflow {
+                    offset: output_element_stride.to_u64(),
+                    length: axis.count,
+                })?;
         }
-        axes.reverse();
-        let byte_len = buffer_len(output_stride)?;
         Ok(Self {
             spec,
+            element_size,
             selection: Selection::Elements { axes, byte_len },
         })
     }
@@ -128,20 +144,19 @@ impl<'a> ReadRegion<'a> {
         {
             return Ok(Self {
                 spec,
+                element_size,
                 selection: Selection::Empty,
             });
         }
-        let row_bytes = dimensions
-            .iter()
-            .skip(1)
-            .rev()
-            .try_fold(element_size.get() as u64, |stride, &dimension| {
-                product(stride, dimension)
-            })?;
-        product(row_bytes, extent)?;
-        let byte_len = buffer_len(product(row_bytes, count)?)?;
+        let row_bytes = data_geometry::checked_product_u64(
+            dimensions.get(1..).unwrap_or(&[]),
+            element_size.get().to_u64(),
+        )?;
+        data_geometry::checked_mul_u64(row_bytes, extent)?;
+        let byte_len = buffer_len(data_geometry::checked_mul_u64(row_bytes, count)?)?;
         Ok(Self {
             spec,
+            element_size,
             selection: Selection::Rows(RowRegion {
                 start,
                 end: start + count,
@@ -155,14 +170,21 @@ impl<'a> ReadRegion<'a> {
         self.spec
     }
 
-    /// Returns the selected coordinates and byte strides in dimension order.
+    pub(crate) fn element_size(&self) -> NonZeroUsize {
+        self.element_size
+    }
+
+    /// Returns the selected coordinates and strides in dimension order.
     pub(crate) fn axes(&self) -> impl Iterator<Item = RegionAxis> + '_ {
         let mut owned = match &self.selection {
             Selection::Elements { axes, .. } => axes.iter(),
             _ => [].iter(),
         };
         let mut dimensions = self.spec.dataspace().dimensions().iter().enumerate();
-        let mut stride = self.row_band().map_or(0, |rows| rows.row_bytes as u64);
+        let mut stride = self.row_band().map_or(0, |rows| rows.row_bytes.to_u64());
+        let mut element_stride = self
+            .row_band()
+            .map_or(0, |rows| rows.row_bytes / self.element_size.get());
         core::iter::from_fn(move || match &self.selection {
             Selection::Empty => None,
             Selection::Elements { .. } => owned.next().cloned(),
@@ -172,6 +194,7 @@ impl<'a> ReadRegion<'a> {
                     (rows.start, rows.end - rows.start)
                 } else {
                     stride /= extent;
+                    element_stride /= usize::try_from(extent).unwrap_or(1);
                     (0, extent)
                 };
                 Some(RegionAxis {
@@ -179,7 +202,7 @@ impl<'a> ReadRegion<'a> {
                     end: start + count,
                     count,
                     input_stride: stride,
-                    output_stride: stride,
+                    output_element_stride: element_stride,
                 })
             }
         })
@@ -235,8 +258,11 @@ impl<'a> ReadRegion<'a> {
             return Ok(0);
         }
         self.axes()
-            .try_fold(u64::from(self.spec.element_size()?.get()), |end, axis| {
-                sum(end, product(axis.end - 1, axis.input_stride)?)
+            .try_fold(self.element_size.get().to_u64(), |end, axis| {
+                data_geometry::checked_add_u64(
+                    end,
+                    data_geometry::checked_mul_u64(axis.end - 1, axis.input_stride)?,
+                )
             })
     }
 
@@ -267,21 +293,27 @@ impl<'a> ReadRegion<'a> {
         let axes = match &self.selection {
             Selection::Empty => return Ok(()),
             Selection::Rows(rows) => {
-                return visit(product(rows.start, rows.row_bytes as u64)?, rows.byte_len);
+                return visit(
+                    data_geometry::checked_mul_u64(rows.start, rows.row_bytes.to_u64())?,
+                    rows.byte_len,
+                );
             }
             Selection::Elements { axes, .. } => axes,
         };
         let mut split = axes.len();
-        let mut run_len = u64::from(self.spec.element_size()?.get());
+        let mut run_len = self.element_size.get().to_u64();
         while let Some(axis) = split.checked_sub(1).and_then(|i| axes.get(i)) {
             if axis.input_stride != run_len {
                 break;
             }
-            run_len = product(run_len, axis.count)?;
+            run_len = data_geometry::checked_mul_u64(run_len, axis.count)?;
             split -= 1;
         }
         let mut offset = axes.iter().try_fold(0u64, |offset, axis| {
-            sum(offset, product(axis.start, axis.input_stride)?)
+            data_geometry::checked_add_u64(
+                offset,
+                data_geometry::checked_mul_u64(axis.start, axis.input_stride)?,
+            )
         })?;
         let run_len = run_len.to_usize()?;
         let mut coordinates = vec![0; split];
@@ -291,11 +323,11 @@ impl<'a> ReadRegion<'a> {
             for (coordinate, axis) in coordinates.iter_mut().zip(axes.iter()).rev() {
                 *coordinate += 1;
                 if *coordinate < axis.count {
-                    offset = sum(offset, axis.input_stride)?;
+                    offset = data_geometry::checked_add_u64(offset, axis.input_stride)?;
                     advanced = true;
                     break;
                 }
-                offset -= product(*coordinate - 1, axis.input_stride)?;
+                offset -= data_geometry::checked_mul_u64(*coordinate - 1, axis.input_stride)?;
                 *coordinate = 0;
             }
             if !advanced {
@@ -336,14 +368,14 @@ impl RowRegion {
     }
 }
 
-/// Checked coordinates and byte strides for one selected dimension.
+/// Checked coordinates, input byte stride, and output element stride for one selected dimension.
 #[derive(Clone)]
 pub(crate) struct RegionAxis {
     start: u64,
     end: u64,
     count: u64,
     input_stride: u64,
-    output_stride: u64,
+    output_element_stride: usize,
 }
 
 impl RegionAxis {
@@ -359,8 +391,8 @@ impl RegionAxis {
         self.count
     }
 
-    pub(crate) fn output_stride(&self) -> Result<usize, FormatError> {
-        self.output_stride.to_usize()
+    pub(crate) fn output_element_stride(&self) -> usize {
+        self.output_element_stride
     }
 }
 
@@ -373,20 +405,6 @@ fn buffer_len(length: u64) -> Result<usize, FormatError> {
         });
     }
     Ok(size)
-}
-
-fn product(left: u64, right: u64) -> Result<u64, FormatError> {
-    left.checked_mul(right).ok_or(FormatError::OffsetOverflow {
-        offset: left,
-        length: right,
-    })
-}
-
-fn sum(left: u64, right: u64) -> Result<u64, FormatError> {
-    left.checked_add(right).ok_or(FormatError::OffsetOverflow {
-        offset: left,
-        length: right,
-    })
 }
 
 #[cfg(test)]

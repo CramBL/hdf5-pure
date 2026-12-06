@@ -6,7 +6,7 @@ use alloc::format;
 use alloc::vec::Vec;
 
 use crate::chunk_index::ChunkInfo;
-use crate::chunked_read::DenseCoverage;
+use crate::data_geometry::{self, DenseCoverage};
 use crate::error::FormatError;
 use crate::read_region::ReadRegion;
 use crate::read_region::RegionAxis;
@@ -67,7 +67,8 @@ impl ParsedChunkIndex {
             logical,
             coverage: None,
         };
-        index.coverage = DenseCoverage::new(&index, chunk_dims, ds_dims);
+        index.coverage =
+            DenseCoverage::prove(index.chunks().map(|chunk| chunk.coord), chunk_dims, ds_dims);
         Ok(index)
     }
 
@@ -237,7 +238,9 @@ impl ParsedChunkIndex {
                 .iter()
                 .zip(chunk_dims)
                 .zip(ds_dims)
-                .any(|((&offset, &edge), &extent)| !offset.is_multiple_of(edge) || offset >= extent)
+                .any(|((&offset, &edge), &extent)| {
+                    data_geometry::aligned_grid_coord(offset, edge, extent).is_none()
+                })
             {
                 return false;
             }
