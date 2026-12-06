@@ -3,8 +3,8 @@
 mod traversal;
 pub mod visit;
 
-pub use self::traversal::collect_symbol_table_nodes;
-pub use self::traversal::collect_symbol_table_nodes_from_source;
+pub(crate) use self::traversal::collect_symbol_table_nodes;
+pub(crate) use self::traversal::collect_symbol_table_nodes_from_source;
 
 #[cfg(test)]
 mod tests;
