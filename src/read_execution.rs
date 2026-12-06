@@ -1624,7 +1624,10 @@ mod tests {
                     ChunkFiltering::Filtered { filter_mask: 0 },
                 )
             } else {
-                (Cow::Borrowed(logical.as_slice()), ChunkFiltering::Unfiltered)
+                (
+                    Cow::Borrowed(logical.as_slice()),
+                    ChunkFiltering::Unfiltered,
+                )
             };
             let decoded = assembly
                 .decode_and_place(&mut scratch, stored, pipeline.as_ref(), ctx, filtering)
