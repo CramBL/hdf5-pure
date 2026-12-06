@@ -7281,11 +7281,7 @@ the same commit to replace it",
         // read rather than failing it up front.
         let elem_size = crate::datatype::stored_element_size_usize(&dt, self.file.widths.offsets)?;
         let fill_msg = self.fill_value_message();
-        let fill = match &fill_msg {
-            Ok(Some(m)) => FillPattern::from_message(m, elem_size),
-            Ok(None) => FillPattern::new(FillTime::IfSet, None, elem_size),
-            Err(_) => FillPattern::UNKNOWN,
-        };
+        let fill = FillPattern::from_message_result(&fill_msg, elem_size);
         let spec = RawReadSpec::parse_with_offset_width(
             &dl,
             &ds,
@@ -7905,11 +7901,7 @@ the same commit to replace it",
         // parse error to a caller asking about the value.
         let elem_size = crate::datatype::stored_element_size_usize(&dt, self.file.widths.offsets)?;
         let fill_msg = self.fill_value_message();
-        let fill = match &fill_msg {
-            Ok(Some(m)) => FillPattern::from_message(m, elem_size),
-            Ok(None) => FillPattern::new(FillTime::IfSet, None, elem_size),
-            Err(_) => FillPattern::UNKNOWN,
-        };
+        let fill = FillPattern::from_message_result(&fill_msg, elem_size);
         let spec = RawReadSpec::parse_with_offset_width(
             &dl,
             &ds,
@@ -8385,11 +8377,7 @@ the same commit to replace it",
         let element_size =
             crate::datatype::stored_element_size_usize(&datatype, self.file.widths.offsets)?;
         let fill_message = self.fill_value_message();
-        let fill = match &fill_message {
-            Ok(Some(message)) => FillPattern::from_message(message, element_size),
-            Ok(None) => FillPattern::new(FillTime::IfSet, None, element_size),
-            Err(_) => FillPattern::UNKNOWN,
-        };
+        let fill = FillPattern::from_message_result(&fill_message, element_size);
         let spec = RawReadSpec::parse_with_offset_width(
             &layout,
             &dataspace,

@@ -38,6 +38,7 @@ use crate::dataspace::Dataspace;
 use crate::dataspace::MaxExtent;
 use crate::datatype::Datatype;
 use crate::error::{Error, FormatError};
+use crate::fill_value::PaddingFill;
 use crate::filter_pipeline::FilterPipeline;
 use crate::message_type::MessageType;
 use crate::object_graph::ObjectId;
@@ -869,7 +870,7 @@ pub(crate) struct LocatedState {
     /// The filter pipeline, restricted to filters the writer can re-encode.
     pub(crate) pipeline: Option<FilterPipeline>,
     /// Padding for elements beyond the published extent.
-    pub(crate) fill: crate::fill_value::PaddingFill,
+    pub(crate) fill: PaddingFill,
 }
 
 /// Prepared append content, with deferred empty-array initialization where required.
@@ -1434,13 +1435,12 @@ pub(crate) fn locate_dataset_state<F: Store>(
     let spatial = vec![result.located.chunk_elems()];
     // Unreadable fill metadata is rejected only when a chunk needs padding.
     let fill = match result.spans.fill {
-        Some((msg_type, off, size)) => {
-            match file.read_metadata_bytes(PhysicalAddress::new(off), size) {
-                Ok(body) => crate::fill_value::PaddingFill::from_message(msg_type, &body),
-                Err(_) => crate::fill_value::PaddingFill::Unknown,
-            }
-        }
-        None => crate::fill_value::PaddingFill::Zero,
+        Some((msg_type, off, size)) => file
+            .read_metadata_bytes(PhysicalAddress::new(off), size)
+            .map_or(PaddingFill::Unknown, |body| {
+                PaddingFill::from_message(msg_type, &body)
+            }),
+        None => PaddingFill::Zero,
     };
     Ok(LocatedState {
         index: result.located,
