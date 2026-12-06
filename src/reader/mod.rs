@@ -67,7 +67,7 @@ use crate::address::ImageFormat;
 use crate::appender::{BufferedAppender, OwnedBufferedAppender};
 use crate::attribute;
 use crate::chunk_cache::{CachePass, ChunkCache, ChunkCacheConfig, ChunkCacheStats};
-use crate::compound::CompoundType;
+use crate::compound::{self, CompoundType};
 use crate::convert::Narrow;
 use crate::data_layout::DataLayout;
 use crate::data_read;
@@ -8346,26 +8346,9 @@ the same commit to replace it",
     /// memory layout, so padded compound records are supported safely.
     pub fn read_compound<T: CompoundType>(&self) -> Result<Vec<T>, Error> {
         let datatype = self.datatype()?;
-        let element_size =
-            crate::datatype::stored_element_size_usize(&datatype, self.file.widths.offsets)?;
-        if !matches!(datatype, Datatype::Compound { .. }) {
-            return Err(FormatError::TypeMismatch {
-                expected: "Compound",
-                actual: "non-Compound",
-            }
-            .into());
-        }
+        compound::require_compound_size(&datatype)?;
         let raw = self.read_raw()?;
-        if !raw.len().is_multiple_of(element_size.get()) {
-            return Err(FormatError::DataSizeMismatch {
-                expected: element_size.get(),
-                actual: raw.len(),
-            }
-            .into());
-        }
-        raw.chunks_exact(element_size.get())
-            .map(|bytes| T::decode(&datatype, bytes).map_err(Error::Format))
-            .collect()
+        Ok(compound::decode_slice(&datatype, &raw)?)
     }
 
     /// Verify this dataset against its stored provenance hash.

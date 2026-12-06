@@ -26,7 +26,7 @@ use crate::address::StoredAddress;
 use crate::address::StoredAddressExt;
 use crate::attribute::AttributeMessage;
 use crate::chunked_write::{ChunkMeta, ChunkOptions, ChunkProvider, FilterKind, StorageAllocation};
-use crate::compound::CompoundType;
+use crate::compound::{self, ComplexComponent, CompoundType};
 use crate::convert::Narrow;
 use crate::data_layout::ChunkedLayoutFlags;
 use crate::dataset_request::StagedFill;
@@ -239,79 +239,6 @@ impl Default for CompoundTypeBuilder {
     fn default() -> Self {
         Self::new()
     }
-}
-
-mod complex_component {
-    pub trait Sealed {}
-}
-
-/// A scalar type that can be the component of a complex `{real, imag}` dataset.
-///
-/// A complex array is a two-field compound of one numeric class, so the only
-/// things the layout depends on are the component's datatype and its
-/// little-endian encoding — which is exactly what this trait supplies, and why
-/// [`DatasetBuilder::with_complex_data`] needs nothing per width beyond a new
-/// impl here.
-///
-/// Sealed: the impls below cover every class the crate can store, and a
-/// component type outside that set could only produce a malformed file.
-pub(crate) trait ComplexComponent: complex_component::Sealed + Copy {
-    /// The datatype of one component, identical to what the type's
-    /// `with_*_data` writer emits for a real dataset of the same class.
-    fn datatype() -> Datatype;
-
-    /// Write `self` to `dst`, exactly `size_of::<Self>()` bytes, little-endian.
-    ///
-    /// A pre-sized buffer rather than a `Vec` to push onto: this runs twice per
-    /// complex element, and the bounds check dominated the write — about 5x on
-    /// a large array.
-    fn encode_le_into(self, dst: &mut [u8]);
-
-    /// Decode one component from exactly `size_of::<Self>()` little-endian
-    /// bytes. Callers slice the element out of the raw buffer first, so a
-    /// wrong length is a bug here rather than bad input.
-    ///
-    /// Gated to match its only caller: the MAT reader is `serde`-only, while
-    /// the writer half of this trait compiles unconditionally.
-    #[cfg(feature = "serde")]
-    fn decode_le(bytes: &[u8]) -> Self;
-}
-
-macro_rules! impl_complex_component {
-    ($($ty:ty => $make:ident),* $(,)?) => {
-        $(
-            impl complex_component::Sealed for $ty {}
-            impl ComplexComponent for $ty {
-                fn datatype() -> Datatype {
-                    $make()
-                }
-                fn encode_le_into(self, dst: &mut [u8]) {
-                    dst.copy_from_slice(&self.to_le_bytes());
-                }
-                #[cfg(feature = "serde")]
-                fn decode_le(bytes: &[u8]) -> Self {
-                    Self::from_le_bytes(
-                        bytes
-                            .try_into()
-                            .expect("caller slices exactly one component"),
-                    )
-                }
-            }
-        )*
-    };
-}
-
-impl_complex_component! {
-    f64 => make_f64_type,
-    f32 => make_f32_type,
-    i64 => make_i64_type,
-    i32 => make_i32_type,
-    i16 => make_i16_type,
-    i8 => make_i8_type,
-    u64 => make_u64_type,
-    u32 => make_u32_type,
-    u16 => make_u16_type,
-    u8 => make_u8_type,
 }
 
 /// Builder for an HDF5 compound datatype with explicit field offsets and size.
@@ -2631,19 +2558,8 @@ impl DatasetBuilder {
     /// `size_of::<T>()`, which is the layout MATLAB v7.3 uses for a complex
     /// array of the component's class.
     pub(crate) fn with_complex_data<T: ComplexComponent>(&mut self, data: &[(T, T)]) -> &mut Self {
-        let ct = CompoundTypeBuilder::new()
-            .field("real", T::datatype())
-            .field("imag", T::datatype())
-            .build()
-            .expect("two fields of a nonzero-width component");
-        let width = size_of::<T>();
-        let mut raw = vec![0u8; data.len() * 2 * width];
-        for (slot, &(re, im)) in raw.chunks_exact_mut(2 * width).zip(data) {
-            let (real, imag) = slot.split_at_mut(width);
-            re.encode_le_into(real);
-            im.encode_le_into(imag);
-        }
-        self.with_compound_data(ct, raw, data.len() as u64)
+        let (datatype, raw) = compound::encode_complex_pairs(data);
+        self.with_compound_data(datatype, raw, data.len() as u64)
     }
 
     /// Write a compound (struct) dataset.
@@ -2903,29 +2819,7 @@ impl DatasetBuilder {
         &mut self,
         values: &[T],
     ) -> Result<&mut Self, crate::error::FormatError> {
-        let datatype = T::datatype()?;
-        if !matches!(datatype, Datatype::Compound { .. }) {
-            return Err(crate::error::FormatError::TypeMismatch {
-                expected: "Compound",
-                actual: "non-Compound",
-            });
-        }
-        let element_size = datatype.type_size().to_usize()?;
-        if element_size == 0 {
-            return Err(crate::error::FormatError::InvalidCompoundSize);
-        }
-        let mut raw = Vec::with_capacity(values.len().saturating_mul(element_size));
-        for value in values {
-            let start = raw.len();
-            value.encode(&mut raw);
-            let actual = raw.len() - start;
-            if actual != element_size {
-                return Err(crate::error::FormatError::DataSizeMismatch {
-                    expected: element_size,
-                    actual,
-                });
-            }
-        }
+        let (datatype, raw) = compound::encode_slice(values)?;
         Ok(self.with_compound_data(datatype, raw, values.len() as u64))
     }
 
