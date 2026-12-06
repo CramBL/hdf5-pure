@@ -1,7 +1,5 @@
 use alloc::vec::Vec;
 
-pub use hdf5_pure_format::__private::ensure_len;
-
 use crate::error::FormatError;
 
 /// Sets the buffer length to `len`, zeroing added bytes and reusing its capacity.

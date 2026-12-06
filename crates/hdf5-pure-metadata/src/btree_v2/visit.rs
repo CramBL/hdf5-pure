@@ -1,14 +1,10 @@
 //! Iterative full-tree traversal with distinct node addresses and a work limit.
 
 use alloc::collections::BTreeSet;
-#[cfg(not(feature = "std"))]
 use alloc::vec::Vec;
 
+use hdf5_pure_core::{FormatError, OffsetWidth, StoredAddress};
 use hdf5_pure_format::__private::{BTreeV2Node, BTreeV2NodeView, BTreeV2Record};
-
-use crate::address::StoredAddress;
-use crate::error::FormatError;
-use crate::width::OffsetWidth;
 
 /// Visited addresses, pending steps, and a work allowance for one full-tree traversal.
 ///
