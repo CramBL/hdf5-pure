@@ -58,6 +58,9 @@ mod attribute_policy;
 mod btree_v2;
 mod extension;
 mod filter_steps;
+#[cfg(test)]
+mod filter_test_data;
+mod fractal_heap;
 mod global_heap;
 mod object_graph;
 mod object_header;

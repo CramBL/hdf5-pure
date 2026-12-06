@@ -1,0 +1,1928 @@
+use alloc::string::ToString;
+use alloc::vec;
+use alloc::vec::Vec;
+use core::cell::RefCell;
+
+use hdf5_pure_core::__private::{
+    BaseAddressExt, FileRange, FileRegion, PipelineFilterMask, ReadAt, StoredAddressExt,
+};
+use hdf5_pure_core::{
+    BaseAddress, FormatError, LengthWidth, MetadataBytes, OffsetWidth, PhysicalAddress,
+    StoredAddress,
+};
+#[cfg(feature = "deflate")]
+use hdf5_pure_filter::__private::FILTER_FLETCHER32;
+use hdf5_pure_filter::__private::{FILTER_DEFLATE, FILTER_LZF, FILTER_SHUFFLE};
+use hdf5_pure_format::__private::{
+    AccessMode, FilterDescription, FilterPipeline, FormatWidths, FractalHeapBlock,
+    FractalHeapBlockFilters, FractalHeapBlockLayout, FractalHeapFiltering, FractalHeapHeader,
+    FractalHeapHeaderFrame, FractalHeapIdKind, FractalHeapIdLayout, FractalHeapIdView, Narrow,
+};
+#[cfg(feature = "deflate")]
+use hdf5_pure_format::__private::{
+    FractalHeapHugeObjectId, FractalHeapHugeObjectLayout, HugeIndirectKeyEncoding,
+};
+use rstest::rstest;
+use test_util::fractal_heap;
+use test_util::widths::Widths;
+
+#[cfg(feature = "deflate")]
+use super::decode;
+use super::*;
+use crate::address::{AddressMap, ImageBounds, ImageFormat};
+use crate::filter_test_data as test_data;
+use crate::view::{PhysicalBytes, PhysicalView, StoredBytes, StoredView};
+
+#[derive(Clone, Copy)]
+enum ReadBackend {
+    Buffered,
+    Streaming,
+}
+
+struct BytesReader<T>(T);
+
+impl<T: AsRef<[u8]>> ReadAt<PhysicalAddress> for BytesReader<T> {
+    fn len(&self) -> u64 {
+        self.0.as_ref().len().to_u64()
+    }
+
+    fn read_into(&self, address: PhysicalAddress, buffer: &mut [u8]) -> Result<(), FormatError> {
+        self.0.as_ref().read_into(address, buffer)
+    }
+
+    fn read_metadata(
+        &self,
+        address: PhysicalAddress,
+        length: usize,
+    ) -> Result<MetadataBytes<'_>, FormatError> {
+        self.0.as_ref().read_metadata(address, length)
+    }
+}
+
+fn bytes_reader<T: AsRef<[u8]>>(bytes: T) -> BytesReader<T> {
+    BytesReader(bytes)
+}
+
+fn stored_view<R: ReadAt<PhysicalAddress>>(reader: R, addresses: AddressMap) -> StoredView<R> {
+    PhysicalView::with_format(reader, ImageFormat::new(FORMAT_WIDTHS, addresses)).stored()
+}
+
+fn zero_base_source<R: ReadAt<PhysicalAddress>>(reader: R) -> StoredView<R> {
+    stored_view(reader, AddressMap::from_effective_base(BaseAddress::ZERO))
+}
+
+fn zero_base_bytes(bytes: &[u8]) -> StoredBytes<'_> {
+    PhysicalBytes::new(bytes, AddressMap::from_effective_base(BaseAddress::ZERO))
+        .stored()
+        .unwrap()
+}
+
+struct ObservedSource<'a> {
+    bytes: &'a [u8],
+    reads: RefCell<Vec<(u64, usize)>>,
+}
+
+impl<'a> ObservedSource<'a> {
+    fn new(bytes: &'a [u8]) -> Self {
+        Self {
+            bytes,
+            reads: RefCell::new(Vec::new()),
+        }
+    }
+
+    fn reads_at(&self, offset: u64) -> usize {
+        self.reads
+            .borrow()
+            .iter()
+            .filter(|&&(at, _)| at == offset)
+            .count()
+    }
+}
+
+impl ReadAt<PhysicalAddress> for ObservedSource<'_> {
+    fn len(&self) -> u64 {
+        self.bytes.len() as u64
+    }
+
+    fn read_into(&self, address: PhysicalAddress, bytes: &mut [u8]) -> Result<(), FormatError> {
+        self.reads.borrow_mut().push((address.get(), bytes.len()));
+        self.bytes.read_into(address, bytes)
+    }
+
+    fn read_metadata_bytes(
+        &self,
+        address: PhysicalAddress,
+        length: usize,
+    ) -> Result<Vec<u8>, FormatError> {
+        self.reads.borrow_mut().push((address.get(), length));
+        self.bytes.read_metadata_bytes(address, length)
+    }
+}
+
+// "The Data Storage - Filter Pipeline Message", format specification version 4.0, defines
+// pipeline version 2.
+const PIPELINE_VERSION_TWO: u8 = 2;
+const FORMAT_WIDTHS: FormatWidths = FormatWidths {
+    offsets: OffsetWidth::Eight,
+    lengths: LengthWidth::Eight,
+};
+
+#[rstest]
+#[case::plain(0, 0)]
+#[case::userblock(512, 512)]
+#[case::relocated(512, 1024)]
+#[case::relocated_back(512, 0)]
+fn source_header_reads_use_the_effective_physical_base(
+    #[case] encoded_base: u64,
+    #[case] effective_base: u64,
+    #[values(0, 3)] root_rows: u16,
+    #[values(0, 2)] huge_objects: u64,
+    #[values(false, true)] resident: bool,
+    #[values(0, 37)] origin: u64,
+) {
+    let mut header = FractalHeapHeader::parse_at(
+        &fractal_heap::Header::new(256).build(Widths::EIGHT),
+        0,
+        FORMAT_WIDTHS,
+    )
+    .unwrap();
+    header.current_rows_in_root_indirect_block = root_rows;
+    header.huge_objects_count = huge_objects;
+    header.huge_objects_size = huge_objects * 1024;
+    let bytes = header
+        .serialize(OffsetWidth::Eight, LengthWidth::Eight)
+        .unwrap();
+    let header_address = 13;
+    let mut image = vec![0xFF; usize::try_from(effective_base + header_address).unwrap()];
+    image.extend_from_slice(&bytes);
+    let source = OriginSource {
+        bytes: &image,
+        origin,
+        reads: RefCell::new(Vec::new()),
+    };
+    let addresses = ImageBounds::reconcile(
+        BaseAddress::new(encoded_base),
+        encoded_base + header_address + bytes.len() as u64,
+        effective_base,
+    )
+    .unwrap()
+    .address_map();
+    let stored = stored_view(&source, addresses);
+    let resident_bytes = PhysicalBytes::new(&image, addresses).stored().unwrap();
+    let source_view = if resident {
+        HeapSource::resident(resident_bytes)
+    } else {
+        HeapSource::new(&stored)
+    };
+    let (actual, range) = read_header_and_range_from_source(
+        &source_view,
+        StoredAddress::new(header_address),
+        FORMAT_WIDTHS,
+    )
+    .unwrap();
+    assert_eq!(actual, header);
+    assert_eq!(range.length(), bytes.len().to_u64());
+    assert_eq!(
+        range.start().get(),
+        effective_base + header_address + if resident { 0 } else { origin }
+    );
+    if resident {
+        assert_eq!(*source.reads.borrow(), vec![]);
+        return;
+    }
+    assert_eq!(
+        *source.reads.borrow(),
+        vec![
+            (
+                effective_base + header_address,
+                FractalHeapHeaderFrame::PREFIX_LEN
+            ),
+            (effective_base + header_address, bytes.len())
+        ]
+    );
+}
+
+#[rstest]
+#[case::prefix(8, 9)]
+#[case::header(145, 146)]
+fn a_source_short_read_remains_a_source_error(#[case] available: usize, #[case] expected: usize) {
+    let mut bytes = fractal_heap::Header::new(256).build(Widths::EIGHT);
+    bytes.truncate(available);
+    let source = bytes_reader(&bytes);
+    let stored = stored_view(&source, AddressMap::from_effective_base(BaseAddress::ZERO));
+    assert_eq!(
+        read_header_and_range_from_source(
+            &HeapSource::new(&stored),
+            StoredAddress::ZERO,
+            FORMAT_WIDTHS,
+        )
+        .unwrap_err(),
+        FormatError::UnexpectedSourceEof {
+            expected: expected.to_u64(),
+            available: available.to_u64()
+        }
+    );
+}
+
+#[test]
+fn tiny_objects_do_not_require_a_representable_physical_origin() {
+    let header = FractalHeapHeader::parse_at(
+        &fractal_heap::Header::new(256).build(Widths::EIGHT),
+        0,
+        FORMAT_WIDTHS,
+    )
+    .unwrap();
+    let source = OriginSource {
+        bytes: &[],
+        origin: u64::MAX,
+        reads: RefCell::new(vec![]),
+    };
+    let stored = stored_view(
+        &source,
+        AddressMap::from_effective_base(BaseAddress::new(512)),
+    );
+    let id = FractalHeapIdLayout::new(&header, OffsetWidth::Eight, LengthWidth::Eight);
+    assert_eq!(
+        HeapObjectReader::new(
+            HeapSource::new(&stored),
+            &header,
+            StoredAddress::ZERO,
+            AccessMode::ReadOnly,
+            FORMAT_WIDTHS,
+        )
+        .read(
+            id.parse(&[TINY_ID_FIRST_BYTE | 2, b'a', b'b', b'c', 0, 0, 0])
+                .unwrap()
+        )
+        .unwrap(),
+        b"abc",
+    );
+}
+
+#[test]
+fn a_missing_managed_block_precedes_physical_origin_overflow() {
+    let header = FractalHeapHeader::parse_at(
+        &fractal_heap::Header::new(u64::MAX).build(Widths::EIGHT),
+        0,
+        FORMAT_WIDTHS,
+    )
+    .unwrap();
+    let source = OriginSource {
+        bytes: &[],
+        origin: u64::MAX,
+        reads: RefCell::new(vec![]),
+    };
+    let stored = stored_view(
+        &source,
+        AddressMap::from_effective_base(BaseAddress::new(512)),
+    );
+    assert_eq!(
+        HeapObjectReader::new(
+            HeapSource::new(&stored),
+            &header,
+            StoredAddress::ZERO,
+            AccessMode::ReadOnly,
+            FORMAT_WIDTHS,
+        )
+        .read(parse_id(&header, &[0, 15, 0, 3, 0, 0, 0]))
+        .unwrap_err(),
+        FormatError::MissingFractalHeapBlock {
+            heap_offset: 15,
+            object_length: 3
+        },
+    );
+    assert_eq!(*source.reads.borrow(), vec![]);
+}
+
+struct OriginSource<'a> {
+    bytes: &'a [u8],
+    origin: u64,
+    reads: RefCell<Vec<(u64, usize)>>,
+}
+
+impl ReadAt<PhysicalAddress> for OriginSource<'_> {
+    fn len(&self) -> u64 {
+        self.bytes.len().to_u64()
+    }
+    fn metadata_origin(&self) -> Result<PhysicalAddress, FormatError> {
+        Ok(PhysicalAddress::new(self.origin))
+    }
+    fn read_into(&self, address: PhysicalAddress, buffer: &mut [u8]) -> Result<(), FormatError> {
+        self.reads.borrow_mut().push((address.get(), buffer.len()));
+        self.bytes.read_into(address, buffer)
+    }
+}
+
+#[rstest]
+#[case::zero_base(0, 0)]
+#[case::userblock(512, 512)]
+#[case::forward_relocated(0, 512)]
+#[case::backward_relocated(512, 0)]
+fn checksummed_object_reads_follow_the_access_mode(
+    #[case] encoded_base: u64,
+    #[case] base: u64,
+    #[values(AccessMode::ReadOnly, AccessMode::ReadWrite)] mode: AccessMode,
+    #[values(0, 37)] origin: u64,
+    #[values(false, true)] resident: bool,
+) {
+    let mut image = fractal_heap::heap_with_one_object(b"abc", Widths::EIGHT);
+    let mut header = FractalHeapHeader::parse_at(&image, 0, FORMAT_WIDTHS).unwrap();
+    header.flags = hdf5_pure_format::__private::FRACTAL_HEAP_DIRECT_BLOCKS_CHECKSUMMED;
+    let at = header.root_block_address.get() as usize;
+    image.resize(at + 128, 0);
+    image[at + 15..at + 19].fill(0);
+    image[at + 19..at + 22].copy_from_slice(b"abc");
+    let checksum = hdf5_pure_format::__private::jenkins_lookup3(&image[at..at + 128]);
+    image[at + 15..at + 19].copy_from_slice(&checksum.to_le_bytes());
+    let mut relocated = vec![0; base.to_usize().unwrap()];
+    relocated.extend_from_slice(&image);
+    let source = OriginSource {
+        bytes: &relocated,
+        origin,
+        reads: RefCell::new(Vec::new()),
+    };
+    let id = [0, 19, 0, 3, 0, 0, 0];
+    let addresses = ImageBounds::reconcile(
+        BaseAddress::new(encoded_base),
+        encoded_base + image.len().to_u64(),
+        base,
+    )
+    .unwrap()
+    .address_map();
+    let stored = stored_view(&source, addresses);
+    let bytes = PhysicalBytes::new(&relocated, addresses).stored().unwrap();
+    let source_view = if resident {
+        HeapSource::resident(bytes)
+    } else {
+        HeapSource::new(&stored)
+    };
+    let mut reader = HeapObjectReader::new(
+        source_view,
+        &header,
+        StoredAddress::ZERO,
+        mode,
+        FORMAT_WIDTHS,
+    );
+    assert_eq!(reader.read(parse_id(&header, &id)).unwrap(), b"abc");
+    assert_eq!(reader.read(parse_id(&header, &id)).unwrap(), b"abc");
+    let at = base + at.to_u64();
+    assert_eq!(
+        *source.reads.borrow(),
+        if resident {
+            vec![]
+        } else if mode == AccessMode::ReadWrite {
+            vec![(at, 128), (at, 19), (at + 19, 3)]
+        } else {
+            vec![(at, 19), (at + 19, 3), (at, 19), (at + 19, 3)]
+        }
+    );
+}
+
+#[test]
+fn short_source_reads_and_short_supplied_object_prefixes_are_distinct() {
+    let image = fractal_heap::heap_with_one_object(b"abc", Widths::EIGHT);
+    let header = FractalHeapHeader::parse_at(&image, 0, FORMAT_WIDTHS).unwrap();
+    let blocks = FractalHeapBlockLayout::new(
+        &header,
+        OffsetWidth::Eight,
+        LengthWidth::Eight,
+        StoredAddress::ZERO,
+    )
+    .unwrap();
+    let FractalHeapBlock::Direct(block) = blocks.root().unwrap().unwrap() else {
+        panic!("expected direct root")
+    };
+    let reference = block
+        .at(AddressMap::from_effective_base(BaseAddress::ZERO)
+            .to_physical(block.address())
+            .unwrap())
+        .unwrap();
+    let range = reference.object_prefix_range().unwrap();
+    let supplied = FileRange::new(range.start(), range.length() - 1).unwrap();
+    let bytes = &image[range.start().get() as usize..supplied.end().get() as usize];
+    assert_eq!(
+        reference
+            .parse_object(FileRegion::new(supplied, bytes).unwrap(), 15, 3)
+            .unwrap_err(),
+        FormatError::InsufficientRegion {
+            required_start: range.start().get(),
+            required_length: range.length(),
+            provided_start: supplied.start().get(),
+            provided_length: supplied.length()
+        }
+    );
+    let source = bytes_reader(&image[..supplied.end().get() as usize]);
+    let id = [0, 15, 0, 3, 0, 0, 0];
+    let stored = zero_base_source(&source);
+    assert_eq!(
+        HeapObjectReader::new(
+            HeapSource::new(&stored),
+            &header,
+            StoredAddress::ZERO,
+            AccessMode::ReadOnly,
+            FORMAT_WIDTHS
+        )
+        .read(parse_id(&header, &id))
+        .unwrap_err(),
+        FormatError::UnexpectedSourceEof {
+            expected: range.end().get(),
+            available: supplied.end().get()
+        }
+    );
+}
+
+#[rstest]
+#[case::tiny(vec![TINY_ID_FIRST_BYTE | 2, b'a', b'b', b'c', 0, 0, 0, 0], false, b"abc")]
+#[case::eighteen_byte_tiny([vec![TINY_ID_FIRST_BYTE | 2, b'a', b'b', b'c'], vec![0; 14]].concat(), false, b"abc")]
+#[case::filtered_tiny(vec![TINY_ID_FIRST_BYTE | 2, b'a', b'b', b'c', 0, 0, 0, 0], true, b"abc")]
+#[case::inline_huge(vec![HUGE_ID_FIRST_BYTE, 0x20, 0, 0, 0, 0, 0, 0, 0, 3, 0, 0, 0, 0, 0, 0, 0, 0], false, b"abc")]
+#[case::issue_485([vec![0x20, 0x03, 0xAA, 0xBB, 0xCC, 0xDD], vec![0; 12]].concat(), false, &[0x03])]
+fn a_parsed_inline_id_resolves_its_object(
+    #[case] bytes: Vec<u8>,
+    #[case] filtered: bool,
+    #[case] expected: &[u8],
+    #[values(false, true)] streaming: bool,
+) {
+    let mut header = FractalHeapHeader::parse_at(
+        &fractal_heap::Header::new(256).build(Widths::EIGHT),
+        0,
+        FORMAT_WIDTHS,
+    )
+    .unwrap();
+    header.heap_id_length = u16::try_from(bytes.len()).unwrap();
+    header.btree_huge_objects_address = StoredAddress::new(0x800);
+    if filtered {
+        header.filtering = FractalHeapFiltering::Filtered {
+            root_direct_block_size: 91,
+            root_filter_mask: 0,
+            pipeline: FilterPipeline::new(
+                PIPELINE_VERSION_TWO,
+                vec![FilterDescription {
+                    filter_id: FILTER_DEFLATE,
+                    name: None,
+                    flags: 0,
+                    client_data: vec![6],
+                }],
+            )
+            .unwrap(),
+        };
+    }
+    let id = parse_id(&header, &bytes);
+    let mut image = vec![0; 64];
+    image[0x20..0x23].copy_from_slice(b"abc");
+    let source = ObservedSource::new(&image);
+    let addresses = AddressMap::from_effective_base(BaseAddress::ZERO);
+    let stored = stored_view(&source, addresses);
+    let resident = PhysicalBytes::new(&image, addresses).stored().unwrap();
+    let object = if streaming {
+        HeapObjectReader::new(
+            HeapSource::new(&stored),
+            &header,
+            StoredAddress::ZERO,
+            AccessMode::ReadOnly,
+            FORMAT_WIDTHS,
+        )
+        .read(id)
+    } else {
+        HeapObjectReader::new(
+            HeapSource::resident(resident),
+            &header,
+            StoredAddress::ZERO,
+            AccessMode::ReadOnly,
+            FORMAT_WIDTHS,
+        )
+        .read(id)
+    }
+    .unwrap();
+    assert_eq!(object, expected);
+    if matches!(id.kind(), FractalHeapIdKind::Tiny { .. }) {
+        assert_eq!(*source.reads.borrow(), Vec::<(u64, usize)>::new());
+    }
+}
+
+#[test]
+fn read_managed_object_from_direct_block() {
+    let file_data = fractal_heap::heap_with_one_object(b"Hello, World!", Widths::EIGHT);
+    let hdr = FractalHeapHeader::parse_at(&file_data, 0, FORMAT_WIDTHS).unwrap();
+
+    // `fractal_heap::heap_with_one_object` places the payload right after the 15-byte direct-block
+    // header (signature 4, version 1, heap address 8, block offset 2).
+    let dblock_header_size = 5 + 8 + (hdr.max_heap_size as usize).div_ceil(8); // 15
+    let offset: u64 = dblock_header_size as u64;
+    let length: u64 = 13;
+    let payload = offset | (length << hdr.max_heap_size);
+    let mut id = vec![0u8; 7];
+    id[0] = 0x00;
+    for i in 0..6 {
+        id[1 + i] = ((payload >> (i * 8)) & 0xFF) as u8;
+    }
+
+    let obj = HeapObjectReader::new(
+        HeapSource::resident(zero_base_bytes(&file_data)),
+        &hdr,
+        StoredAddress::ZERO,
+        AccessMode::ReadOnly,
+        FORMAT_WIDTHS,
+    )
+    .read(parse_id(&hdr, &id))
+    .unwrap();
+    assert_eq!(&obj, b"Hello, World!");
+}
+
+#[rstest]
+#[case::missing_root(false)]
+#[case::missing_child(true)]
+fn a_managed_object_without_a_block_reports_its_heap_coordinates(
+    #[case] indirect: bool,
+    #[values(false, true)] streaming: bool,
+) {
+    let mut heap = FilteredHeap::new(
+        true,
+        FilterPipeline::new(PIPELINE_VERSION_TWO, Vec::new()).unwrap(),
+        |_block| {},
+    );
+    if !indirect {
+        heap.header.root_block_address = StoredAddress::undefined(OffsetWidth::Eight);
+        heap.header.current_rows_in_root_indirect_block = 0;
+    }
+    let source = bytes_reader(&heap.image);
+    let stored = zero_base_source(&source);
+    let source = if streaming {
+        HeapSource::new(&stored)
+    } else {
+        HeapSource::resident(zero_base_bytes(&heap.image))
+    };
+    let id = [0, 15, 0, 3, 0, 0, 0];
+    let error = HeapObjectReader::new(
+        source,
+        &heap.header,
+        StoredAddress::ZERO,
+        AccessMode::ReadOnly,
+        FORMAT_WIDTHS,
+    )
+    .read(parse_id(&heap.header, &id))
+    .unwrap_err();
+    assert_eq!(
+        error,
+        FormatError::MissingFractalHeapBlock {
+            heap_offset: 15,
+            object_length: 3
+        }
+    );
+    assert_eq!(
+        error.to_string(),
+        "no allocated fractal heap block contains object at heap offset 15 with length 3"
+    );
+}
+
+#[cfg(feature = "deflate")]
+#[rstest]
+#[case::direct_root(false)]
+#[case::indirect_root(true)]
+fn filtered_managed_objects_are_read_from_their_decoded_block(
+    #[case] indirect: bool,
+    #[values(0, 512)] base: u64,
+    #[values(0, 37)] origin: u64,
+    #[values(AccessMode::ReadOnly, AccessMode::ReadWrite)] mode: AccessMode,
+    #[values(
+        test_data::deflate_pipeline(),
+        test_data::filter_pipeline(vec![
+            test_data::shuffle(1),
+            test_data::deflate_pipeline().filters()[0].clone(),
+        ])
+    )]
+    pipeline: FilterPipeline,
+) {
+    let heap = FilteredHeap::new(indirect, pipeline, |_block| {});
+    let mut relocated = vec![0; base.to_usize().unwrap()];
+    relocated.extend_from_slice(&heap.image);
+    let source = OriginSource {
+        bytes: &relocated,
+        origin,
+        reads: RefCell::new(Vec::new()),
+    };
+    let id = heap.object_id();
+    let addresses = AddressMap::from_effective_base(BaseAddress::new(base));
+    let stored = stored_view(&source, addresses);
+    let mut reader = HeapObjectReader::new(
+        HeapSource::new(&stored),
+        &heap.header,
+        StoredAddress::ZERO,
+        mode,
+        FORMAT_WIDTHS,
+    );
+    assert_eq!(reader.read(parse_id(&heap.header, &id)).unwrap(), b"abc");
+    assert_eq!(reader.read(parse_id(&heap.header, &id)).unwrap(), b"abc");
+    let block = (base + FILTERED_BLOCK_AT, heap.encoded_len);
+    let root = (base + FILTERED_ROOT_AT, heap.indirect_len);
+    // The reader reuses the decoded block on the second read and reads only the root indirect
+    // block again.
+    assert_eq!(
+        *source.reads.borrow(),
+        if indirect {
+            vec![root, block, root]
+        } else {
+            vec![block]
+        }
+    );
+    assert_eq!(
+        HeapObjectReader::new(
+            HeapSource::resident(PhysicalBytes::new(&relocated, addresses).stored().unwrap()),
+            &heap.header,
+            StoredAddress::ZERO,
+            mode,
+            FORMAT_WIDTHS,
+        )
+        .read(parse_id(&heap.header, &id))
+        .unwrap(),
+        b"abc"
+    );
+}
+
+#[cfg(feature = "deflate")]
+#[rstest]
+#[case::read_only(AccessMode::ReadOnly, false)]
+#[case::read_write(AccessMode::ReadWrite, true)]
+fn a_decoded_block_checksum_is_validated_for_read_write_access(
+    #[case] mode: AccessMode,
+    #[case] validated: bool,
+) {
+    let mut stored = 0;
+    let mut computed = 0;
+    let heap = FilteredHeap::new(true, test_data::deflate_pipeline(), |block| {
+        let checksum = fractal_heap::DIRECT_BLOCK_CHECKSUM_AT..fractal_heap::DIRECT_BLOCK_DATA_AT;
+        stored = u32::from_le_bytes(block[checksum.clone()].try_into().unwrap());
+        *block.last_mut().unwrap() ^= 1;
+        let mut zeroed = block.to_vec();
+        zeroed[checksum].fill(0);
+        computed = hdf5_pure_format::__private::jenkins_lookup3(&zeroed);
+    });
+    let id = heap.object_id();
+    let result = heap.reader(mode).read(parse_id(&heap.header, &id));
+    if validated {
+        assert_eq!(
+            result.unwrap_err(),
+            FormatError::ChecksumMismatch {
+                expected: stored,
+                computed
+            }
+        );
+    } else {
+        assert_eq!(result.unwrap(), b"abc");
+    }
+}
+
+#[rstest]
+#[case::unknown_filter(
+    FilterDescription {
+        filter_id: test_data::FILTER_BZIP2,
+        name: None,
+        flags: 0,
+        client_data: vec![],
+    },
+    test_data::FILTER_BZIP2
+)]
+#[case::wide_shuffle(test_data::shuffle(4), FILTER_SHUFFLE)]
+fn a_filtered_block_without_a_decoder_is_rejected(
+    #[case] filter: FilterDescription,
+    #[case] unsupported: u16,
+) {
+    let mut heap = FilteredHeap::new(false, test_data::filter_pipeline(vec![]), |_block| {});
+    let FractalHeapFiltering::Filtered { pipeline, .. } = &mut heap.header.filtering else {
+        panic!("the fixture heap is filtered");
+    };
+    *pipeline = test_data::filter_pipeline(vec![filter]);
+    let id = heap.object_id();
+    assert_eq!(
+        heap.reader(AccessMode::ReadOnly)
+            .read(parse_id(&heap.header, &id))
+            .unwrap_err(),
+        FormatError::UnsupportedFilter(unsupported)
+    );
+}
+
+#[test]
+fn a_block_that_skips_a_wide_shuffle_is_read() {
+    let mut heap = FilteredHeap::new(false, test_data::filter_pipeline(vec![]), |_block| {});
+    let FractalHeapFiltering::Filtered {
+        pipeline,
+        root_filter_mask,
+        ..
+    } = &mut heap.header.filtering
+    else {
+        panic!("the fixture heap is filtered");
+    };
+    *pipeline = test_data::filter_pipeline(vec![test_data::shuffle(4)]);
+    *root_filter_mask = 1;
+    let id = heap.object_id();
+    assert_eq!(
+        heap.reader(AccessMode::ReadOnly)
+            .read(parse_id(&heap.header, &id))
+            .unwrap(),
+        b"abc"
+    );
+}
+
+#[cfg(feature = "deflate")]
+#[test]
+fn a_filtered_block_that_decodes_to_another_size_is_rejected() {
+    let mut heap = FilteredHeap::new(false, test_data::deflate_pipeline(), |_block| {});
+    let decoded = vec![0; 127];
+    let encoded = test_data::encode_block(&decoded, &test_data::deflate_pipeline());
+    let at = usize::try_from(FILTERED_BLOCK_AT).unwrap();
+    heap.image[at..at + encoded.len()].copy_from_slice(&encoded);
+    let FractalHeapFiltering::Filtered {
+        root_direct_block_size,
+        ..
+    } = &mut heap.header.filtering
+    else {
+        panic!("the fixture heap is filtered");
+    };
+    *root_direct_block_size = u64::try_from(encoded.len()).unwrap();
+    let id = heap.object_id();
+    assert_eq!(
+        heap.reader(AccessMode::ReadOnly)
+            .read(parse_id(&heap.header, &id))
+            .unwrap_err(),
+        FormatError::DataSizeMismatch {
+            expected: 128,
+            actual: 127
+        }
+    );
+}
+
+/// A heap whose one checksummed direct block holds `abc` and is encoded through a pipeline:
+/// the root block, or the second child of a root indirect block.
+struct FilteredHeap {
+    header: FractalHeapHeader,
+    image: Vec<u8>,
+    block_offset: u64,
+    #[cfg(feature = "deflate")]
+    encoded_len: usize,
+    #[cfg(feature = "deflate")]
+    indirect_len: usize,
+}
+
+impl FilteredHeap {
+    /// Encodes the block through `pipeline`, after applying `damage` to its decoded bytes.
+    fn new(indirect: bool, pipeline: FilterPipeline, damage: impl FnOnce(&mut [u8])) -> Self {
+        let block_offset = if indirect { FILTERED_BLOCK_SIZE } else { 0 };
+        let mut block = fractal_heap::DIRECT_BLOCK_SIGNATURE.to_vec();
+        block.push(fractal_heap::BLOCK_VERSION);
+        block.extend_from_slice(&0u64.to_le_bytes());
+        block.extend_from_slice(&u16::try_from(block_offset).unwrap().to_le_bytes());
+        block.extend_from_slice(&[0; 4]);
+        block.extend_from_slice(b"abc");
+        block.resize(usize::try_from(FILTERED_BLOCK_SIZE).unwrap(), 0);
+        let checksum = hdf5_pure_format::__private::jenkins_lookup3(&block);
+        block[fractal_heap::DIRECT_BLOCK_CHECKSUM_AT..fractal_heap::DIRECT_BLOCK_DATA_AT]
+            .copy_from_slice(&checksum.to_le_bytes());
+        damage(&mut block);
+        let encoded = test_data::encode_block(&block, &pipeline);
+        let encoded_len = encoded.len();
+        let mut image = vec![0; 0x400];
+        let at = usize::try_from(FILTERED_BLOCK_AT).unwrap();
+        image[at..at + encoded_len].copy_from_slice(&encoded);
+        #[cfg(feature = "deflate")]
+        let mut indirect_len = 0;
+        if indirect {
+            let mut root = fractal_heap::INDIRECT_BLOCK_SIGNATURE.to_vec();
+            root.push(fractal_heap::BLOCK_VERSION);
+            root.extend_from_slice(&0u64.to_le_bytes());
+            root.extend_from_slice(&0u16.to_le_bytes());
+            for column in 0..4 {
+                let (address, size) = if column == 1 {
+                    (FILTERED_BLOCK_AT, u64::try_from(encoded_len).unwrap())
+                } else {
+                    (u64::MAX, 0)
+                };
+                root.extend_from_slice(&address.to_le_bytes());
+                root.extend_from_slice(&size.to_le_bytes());
+                root.extend_from_slice(&0u32.to_le_bytes());
+            }
+            let checksum = hdf5_pure_format::__private::jenkins_lookup3(&root);
+            root.extend_from_slice(&checksum.to_le_bytes());
+            let root_len = root.len();
+            #[cfg(feature = "deflate")]
+            {
+                indirect_len = root_len;
+            }
+            let at = usize::try_from(FILTERED_ROOT_AT).unwrap();
+            image[at..at + root_len].copy_from_slice(&root);
+        }
+        let header = FractalHeapHeader {
+            flags: hdf5_pure_format::__private::FRACTAL_HEAP_DIRECT_BLOCKS_CHECKSUMMED,
+            root_block_address: StoredAddress::new(if indirect {
+                FILTERED_ROOT_AT
+            } else {
+                FILTERED_BLOCK_AT
+            }),
+            current_rows_in_root_indirect_block: u16::from(indirect),
+            filtering: FractalHeapFiltering::Filtered {
+                root_direct_block_size: if indirect {
+                    0
+                } else {
+                    u64::try_from(encoded_len).unwrap()
+                },
+                root_filter_mask: 0,
+                pipeline,
+            },
+            ..FractalHeapHeader::parse_at(
+                &fractal_heap::Header::new(0).build(Widths::EIGHT),
+                0,
+                FORMAT_WIDTHS,
+            )
+            .unwrap()
+        };
+        Self {
+            header,
+            image,
+            block_offset,
+            #[cfg(feature = "deflate")]
+            encoded_len,
+            #[cfg(feature = "deflate")]
+            indirect_len,
+        }
+    }
+
+    fn object_id(&self) -> Vec<u8> {
+        let mut id = vec![0];
+        let object_at =
+            self.block_offset + u64::try_from(fractal_heap::DIRECT_BLOCK_DATA_AT).unwrap();
+        id.extend_from_slice(&u16::try_from(object_at).unwrap().to_le_bytes());
+        id.extend_from_slice(&[3, 0, 0, 0]);
+        id
+    }
+
+    fn reader(&self, mode: AccessMode) -> HeapObjectReader<'_, '_> {
+        HeapObjectReader::new(
+            HeapSource::resident(zero_base_bytes(&self.image)),
+            &self.header,
+            StoredAddress::ZERO,
+            mode,
+            FORMAT_WIDTHS,
+        )
+    }
+}
+
+#[rstest]
+#[case::deflate(test_data::deflate_pipeline(), 0)]
+#[case::checksum_then_deflate(test_data::filter_pipeline(vec![huge_fletcher(), test_data::deflate_pipeline().filters()[0].clone()]), 0)]
+#[case::deflate_then_checksum(test_data::filter_pipeline(vec![test_data::deflate_pipeline().filters()[0].clone(), huge_fletcher()]), 0)]
+#[case::skipped_unknown(test_data::filter_pipeline(vec![huge_unknown(), test_data::deflate_pipeline().filters()[0].clone()]), 1)]
+#[case::skipped_wide_shuffle(test_data::filter_pipeline(vec![test_data::shuffle(4), test_data::deflate_pipeline().filters()[0].clone()]), 1)]
+#[case::all_skipped(test_data::filter_pipeline(vec![huge_unknown(), test_data::shuffle(4)]), 3)]
+#[case::empty(test_data::filter_pipeline(vec![]), 0)]
+#[cfg(feature = "deflate")]
+fn filtered_huge_objects_read_exact_decoded_bytes(
+    #[case] pipeline: FilterPipeline,
+    #[case] mask: u32,
+    #[values(false, true)] direct: bool,
+    #[values(ReadBackend::Buffered, ReadBackend::Streaming)] backend: ReadBackend,
+    #[values(0, 512)] base: u64,
+) {
+    let heap = HugeHeap::new(direct, Some(HugeFilters::new(pipeline, mask)), base);
+    assert_eq!(
+        heap.read(backend, HugeObjectReadLimits::UNLIMITED).unwrap(),
+        heap.decoded
+    );
+    let layout = FractalHeapHugeObjectLayout::new(
+        &heap.header,
+        FORMAT_WIDTHS,
+        BaseAddress::new(base),
+        HugeIndirectKeyEncoding::Libhdf5,
+    )
+    .unwrap();
+    let reference = match layout.parse_id(&heap.id).unwrap() {
+        FractalHeapHugeObjectId::Direct(reference) => reference,
+        FractalHeapHugeObjectId::Indirect(lookup) => {
+            let tracker = layout.parse_tracker(heap.region()).unwrap();
+            let record = tracker.parse_record(&heap.record).unwrap();
+            layout.resolve(&lookup, &record).unwrap()
+        }
+    };
+    let filters = reference.filters().unwrap();
+    let bytes = decode::decode_heap_payload(
+        reference.parse(heap.region()).unwrap(),
+        filters.pipeline,
+        filters.mask,
+        reference.decoded_size(),
+    )
+    .unwrap();
+    assert_eq!(
+        layout
+            .associate_decoded(&reference, &bytes)
+            .unwrap()
+            .bytes(),
+        heap.decoded
+    );
+}
+
+#[rstest]
+fn unfiltered_huge_objects_keep_both_id_representations(
+    #[values(false, true)] direct: bool,
+    #[values(ReadBackend::Buffered, ReadBackend::Streaming)] backend: ReadBackend,
+    #[values(0, 512)] base: u64,
+) {
+    let heap = HugeHeap::new(direct, None, base);
+    assert_eq!(
+        heap.read(backend, HugeObjectReadLimits::UNLIMITED).unwrap(),
+        heap.decoded
+    );
+}
+
+#[rstest]
+#[case::unknown(huge_unknown(), test_data::FILTER_BZIP2)]
+#[case::wide_shuffle(test_data::shuffle(4), FILTER_SHUFFLE)]
+fn filtered_huge_objects_reject_unsupported_active_filters(
+    #[case] filter: FilterDescription,
+    #[case] expected: u16,
+    #[values(false, true)] direct: bool,
+    #[values(ReadBackend::Buffered, ReadBackend::Streaming)] backend: ReadBackend,
+) {
+    let mut heap = HugeHeap::new(
+        direct,
+        Some(HugeFilters::new(test_data::filter_pipeline(vec![]), 0)),
+        0,
+    );
+    let FractalHeapFiltering::Filtered { pipeline, .. } = &mut heap.header.filtering else {
+        panic!("expected filtered heap")
+    };
+    *pipeline = test_data::filter_pipeline(vec![filter]);
+    assert_eq!(
+        heap.read(backend, HugeObjectReadLimits::UNLIMITED)
+            .unwrap_err(),
+        FormatError::UnsupportedFilter(expected)
+    );
+}
+
+#[rstest]
+#[case::short(-1)]
+#[case::shorter(-2)]
+#[case::much_shorter(-300)]
+#[case::long(1)]
+#[cfg(feature = "deflate")]
+fn filtered_huge_objects_reject_incorrect_decoded_sizes(
+    #[case] delta: i64,
+    #[values(false, true)] checksum_before_deflate: bool,
+    #[values(false, true)] direct: bool,
+    #[values(ReadBackend::Buffered, ReadBackend::Streaming)] backend: ReadBackend,
+) {
+    let pipeline = if checksum_before_deflate {
+        test_data::filter_pipeline(vec![
+            huge_fletcher(),
+            test_data::deflate_pipeline().filters()[0].clone(),
+        ])
+    } else {
+        test_data::deflate_pipeline()
+    };
+    let mut heap = HugeHeap::new(direct, Some(HugeFilters::new(pipeline, 0)), 0);
+    let expected = heap
+        .decoded
+        .len()
+        .to_u64()
+        .checked_add_signed(delta)
+        .unwrap();
+    heap.set_sizes(heap.encoded_size, expected);
+    let error = if delta < 0 {
+        let output_limit = expected
+            + if checksum_before_deflate {
+                core::mem::size_of::<u32>().to_u64()
+            } else {
+                0
+            };
+        FormatError::DecodedSizeLimitExceeded {
+            expected_decoded_size: expected,
+            filter_id: FILTER_DEFLATE,
+            output_limit,
+            minimum_output_size: output_limit + 1,
+        }
+    } else {
+        FormatError::DecodedSizeMismatch {
+            expected,
+            actual: heap.decoded.len().to_u64(),
+        }
+    };
+    assert_eq!(
+        heap.read(backend, HugeObjectReadLimits::UNLIMITED)
+            .unwrap_err(),
+        error
+    );
+}
+
+#[rstest]
+#[cfg(feature = "deflate")]
+fn filtered_huge_objects_reject_malformed_compressed_input(
+    #[values(false, true)] direct: bool,
+    #[values(ReadBackend::Buffered, ReadBackend::Streaming)] backend: ReadBackend,
+) {
+    let mut heap = HugeHeap::new(
+        direct,
+        Some(HugeFilters::new(test_data::deflate_pipeline(), 0)),
+        0,
+    );
+    heap.image[HUGE_PAYLOAD_AT as usize..].fill(b'x');
+    let error = heap
+        .read(backend, HugeObjectReadLimits::UNLIMITED)
+        .unwrap_err();
+    let FormatError::FilterError(message) = error else {
+        panic!("expected FilterError, got {error:?}")
+    };
+    assert!(
+        test_data::DEFLATE_HEADER_ERRORS.contains(&message.as_str()),
+        "{message}"
+    );
+}
+
+#[rstest]
+#[cfg(feature = "deflate")]
+fn huge_source_truncation_differs_from_a_missing_parser_region(
+    #[values(false, true)] direct: bool,
+    #[values(ReadBackend::Buffered, ReadBackend::Streaming)] backend: ReadBackend,
+) {
+    let mut heap = HugeHeap::new(
+        direct,
+        Some(HugeFilters::new(test_data::deflate_pipeline(), 0)),
+        0,
+    );
+    heap.image.pop();
+    assert_eq!(
+        heap.read(backend, HugeObjectReadLimits::UNLIMITED)
+            .unwrap_err(),
+        FormatError::UnexpectedSourceEof {
+            expected: HUGE_PAYLOAD_AT + heap.encoded_size,
+            available: heap.image.len().to_u64()
+        }
+    );
+    let layout = FractalHeapHugeObjectLayout::new(
+        &heap.header,
+        FORMAT_WIDTHS,
+        BaseAddress::ZERO,
+        HugeIndirectKeyEncoding::Libhdf5,
+    )
+    .unwrap();
+    let reference = match layout.parse_id(&heap.id).unwrap() {
+        FractalHeapHugeObjectId::Direct(reference) => reference,
+        FractalHeapHugeObjectId::Indirect(lookup) => {
+            let tracker = layout.parse_tracker(heap.region()).unwrap();
+            layout
+                .resolve(&lookup, &tracker.parse_record(&heap.record).unwrap())
+                .unwrap()
+        }
+    };
+    assert_eq!(
+        reference.parse(heap.region()).unwrap_err(),
+        FormatError::InsufficientRegion {
+            required_start: HUGE_PAYLOAD_AT,
+            required_length: heap.encoded_size,
+            provided_start: 0,
+            provided_length: heap.image.len().to_u64()
+        }
+    );
+}
+
+#[rstest]
+#[case::encoded_budget(Some(false), None, None)]
+#[case::decoded_budget(Some(true), None, None)]
+#[case::encoded_host_max(None, Some(isize::MAX as u64), None)]
+#[case::decoded_host_max(None, None, Some(isize::MAX as u64))]
+#[case::encoded_host_overflow(None, Some(isize::MAX as u64 + 1), None)]
+#[case::decoded_host_overflow(None, None, Some(isize::MAX as u64 + 1))]
+fn huge_object_budgets_apply_before_payload_reads(
+    #[case] budget: Option<bool>,
+    #[case] encoded_size: Option<u64>,
+    #[case] decoded_size: Option<u64>,
+    #[values(false, true)] direct: bool,
+    #[values(ReadBackend::Buffered, ReadBackend::Streaming)] backend: ReadBackend,
+) {
+    let mut heap = HugeHeap::new(
+        direct,
+        Some(HugeFilters::new(test_data::filter_pipeline(vec![]), 0)),
+        0,
+    );
+    let FractalHeapFiltering::Filtered { pipeline, .. } = &mut heap.header.filtering else {
+        panic!("expected filtered heap")
+    };
+    *pipeline = test_data::filter_pipeline(vec![huge_unknown()]);
+    let encoded = encoded_size.unwrap_or(heap.encoded_size);
+    let decoded = decoded_size.unwrap_or(heap.decoded.len().to_u64());
+    heap.set_sizes(encoded, decoded);
+    heap.header.huge_objects_size = decoded;
+    let limits = match budget {
+        Some(false) => HugeObjectReadLimits {
+            encoded_bytes: 0,
+            ..HugeObjectReadLimits::UNLIMITED
+        },
+        Some(true) => HugeObjectReadLimits {
+            decoded_bytes: 0,
+            ..HugeObjectReadLimits::UNLIMITED
+        },
+        None => HugeObjectReadLimits::UNLIMITED,
+    };
+    let source = HugeExtentSource {
+        bytes: &heap.image,
+        reads: RefCell::new(Vec::new()),
+    };
+    let stored = zero_base_source(&source);
+    let input = if matches!(backend, ReadBackend::Streaming) {
+        HeapSource::new(&stored)
+    } else {
+        HeapSource::resident(zero_base_bytes(&heap.image))
+    };
+    let result = HeapObjectReader::with_huge_limits(
+        input,
+        &heap.header,
+        StoredAddress::ZERO,
+        AccessMode::ReadOnly,
+        FORMAT_WIDTHS,
+        limits,
+    )
+    .read(parse_id(&heap.header, &heap.id));
+    let expected = if let Some(decoded_budget) = budget {
+        FormatError::ResourceLimit {
+            limit: 0,
+            required: if decoded_budget { decoded } else { encoded },
+        }
+    } else if encoded > isize::MAX as u64 || decoded > isize::MAX as u64 {
+        FormatError::ValueTooLargeForPlatform {
+            value: if encoded > isize::MAX as u64 {
+                encoded
+            } else {
+                decoded
+            },
+            target: "isize",
+        }
+    } else if matches!(backend, ReadBackend::Streaming) {
+        FormatError::Source("test payload range requested".into())
+    } else if encoded_size.is_some() {
+        FormatError::UnexpectedSourceEof {
+            expected: HUGE_PAYLOAD_AT + encoded,
+            available: heap.image.len().to_u64(),
+        }
+    } else {
+        FormatError::UnsupportedFilter(test_data::FILTER_BZIP2)
+    };
+    assert_eq!(result.unwrap_err(), expected);
+    let payload_read = source
+        .reads
+        .borrow()
+        .iter()
+        .any(|&(address, _)| address == HUGE_PAYLOAD_AT);
+    assert_eq!(
+        payload_read,
+        matches!(backend, ReadBackend::Streaming)
+            && budget.is_none()
+            && isize::try_from(encoded).is_ok()
+            && isize::try_from(decoded).is_ok()
+    );
+}
+
+struct HugeExtentSource<'a> {
+    bytes: &'a [u8],
+    reads: RefCell<Vec<(u64, usize)>>,
+}
+
+impl ReadAt<PhysicalAddress> for HugeExtentSource<'_> {
+    fn len(&self) -> u64 {
+        u64::MAX
+    }
+
+    fn read_into(&self, address: PhysicalAddress, bytes: &mut [u8]) -> Result<(), FormatError> {
+        self.reads.borrow_mut().push((address.get(), bytes.len()));
+        if address.get() == HUGE_PAYLOAD_AT {
+            return Err(FormatError::Source("test payload range requested".into()));
+        }
+        self.bytes.read_into(address, bytes)
+    }
+
+    fn read_metadata_bytes(
+        &self,
+        address: PhysicalAddress,
+        length: usize,
+    ) -> Result<Vec<u8>, FormatError> {
+        self.reads.borrow_mut().push((address.get(), length));
+        if address.get() == HUGE_PAYLOAD_AT {
+            return Err(FormatError::Source("test payload range requested".into()));
+        }
+        self.bytes.read_metadata_bytes(address, length)
+    }
+}
+
+#[rstest]
+#[case::records(HugeObjectReadLimits { index_records: 0, ..HugeObjectReadLimits::UNLIMITED }, 1)]
+#[case::nodes(HugeObjectReadLimits { index_nodes: 0, ..HugeObjectReadLimits::UNLIMITED }, 1)]
+#[case::metadata(HugeObjectReadLimits { metadata_bytes: 0, ..HugeObjectReadLimits::UNLIMITED }, 38)]
+fn huge_index_budgets_stop_traversal(
+    #[case] limits: HugeObjectReadLimits,
+    #[case] required: u64,
+    #[values(ReadBackend::Buffered, ReadBackend::Streaming)] backend: ReadBackend,
+) {
+    let heap = HugeHeap::new(false, None, 0);
+    assert_eq!(
+        heap.read(backend, limits).unwrap_err(),
+        FormatError::ResourceLimit { limit: 0, required }
+    );
+}
+
+#[rstest]
+#[cfg(feature = "deflate")]
+fn huge_index_is_cached_and_payload_reads_use_encoded_extents(#[values(0, 512)] base: u64) {
+    let heap = HugeHeap::new(
+        false,
+        Some(HugeFilters::new(test_data::deflate_pipeline(), 0)),
+        base,
+    );
+    let source = ObservedSource::new(&heap.image);
+    let stored = stored_view(
+        &source,
+        AddressMap::from_effective_base(BaseAddress::new(base)),
+    );
+    let mut reader = HeapObjectReader::new(
+        HeapSource::new(&stored),
+        &heap.header,
+        StoredAddress::ZERO,
+        AccessMode::ReadOnly,
+        FORMAT_WIDTHS,
+    );
+    assert_eq!(
+        reader.read(parse_id(&heap.header, &heap.id)).unwrap(),
+        heap.decoded
+    );
+    assert_eq!(
+        reader.read(parse_id(&heap.header, &heap.id)).unwrap(),
+        heap.decoded
+    );
+    let reads = source.reads.borrow();
+    assert_eq!(
+        reads
+            .iter()
+            .filter(|&&(address, _)| address == base + HUGE_PAYLOAD_AT)
+            .copied()
+            .collect::<Vec<_>>(),
+        vec![(base + HUGE_PAYLOAD_AT, heap.encoded_size as usize); 2]
+    );
+    assert_eq!(source.reads_at(base + HUGE_TRACKER_AT), 1);
+    assert_eq!(source.reads_at(base + HUGE_NODE_AT), 1);
+    let metadata_bytes = reads
+        .iter()
+        .filter(|&&(address, _)| address != base + HUGE_PAYLOAD_AT)
+        .map(|&(_, length)| length)
+        .sum::<usize>();
+    assert!((1..=128).contains(&metadata_bytes), "{reads:?}");
+}
+
+#[rstest]
+#[case::missing(2, false, FormatError::HugeObjectNotFound(2))]
+#[case::duplicate(1, true, FormatError::InvalidFractalHeapGeometry)]
+fn huge_index_rejects_missing_and_duplicate_keys(
+    #[case] key: u8,
+    #[case] duplicate: bool,
+    #[case] expected: FormatError,
+    #[values(ReadBackend::Buffered, ReadBackend::Streaming)] backend: ReadBackend,
+) {
+    let mut heap = HugeHeap::new(false, None, 0);
+    heap.id[1] = key;
+    if duplicate {
+        heap.write_tracker(vec![heap.record.clone(), heap.record.clone()]);
+    }
+    assert_eq!(
+        heap.read(backend, HugeObjectReadLimits::UNLIMITED)
+            .unwrap_err(),
+        expected
+    );
+}
+
+#[rstest]
+#[case::wrong_type(hdf5_pure_format::__private::BTREE_V2_FILTERED_HUGE_OBJECT, 36)]
+#[case::short(hdf5_pure_format::__private::BTREE_V2_HUGE_OBJECT, 16)]
+#[case::long(hdf5_pure_format::__private::BTREE_V2_HUGE_OBJECT, 25)]
+fn huge_index_checks_type_and_exact_record_size(
+    #[case] tree_type: u8,
+    #[case] size: u16,
+    #[values(ReadBackend::Buffered, ReadBackend::Streaming)] backend: ReadBackend,
+) {
+    let mut heap = HugeHeap::new(false, None, 0);
+    let header =
+        test_util::btree::v2::Header::new(tree_type, size, HUGE_NODE_AT, 1).build(Widths::EIGHT);
+    heap.image[HUGE_TRACKER_AT as usize..HUGE_TRACKER_AT as usize + header.len()]
+        .copy_from_slice(&header);
+    assert_eq!(
+        heap.read(backend, HugeObjectReadLimits::UNLIMITED)
+            .unwrap_err(),
+        FormatError::UnexpectedHugeObjectBTree {
+            tree_type,
+            record_size: usize::from(size),
+            required: 24
+        }
+    );
+}
+
+#[rstest]
+#[cfg(feature = "checksum")]
+fn huge_index_metadata_checksums_remain_required(
+    #[values(ReadBackend::Buffered, ReadBackend::Streaming)] backend: ReadBackend,
+) {
+    let mut heap = HugeHeap::new(false, None, 0);
+    heap.image[HUGE_NODE_AT as usize + HUGE_NODE_PREFIX_LEN] ^= 1;
+    let checksum_at = HUGE_NODE_AT as usize + HUGE_NODE_PREFIX_LEN + heap.record.len();
+    let expected = test_util::bytes::u32_at(&heap.image, checksum_at);
+    let computed = hdf5_pure_format::__private::jenkins_lookup3(
+        &heap.image[HUGE_NODE_AT as usize..checksum_at],
+    );
+    assert_eq!(
+        heap.read(backend, HugeObjectReadLimits::UNLIMITED)
+            .unwrap_err(),
+        FormatError::ChecksumMismatch { expected, computed }
+    );
+}
+
+#[rstest]
+#[case::unfiltered_resident(false, false)]
+#[case::unfiltered_source(false, true)]
+#[case::filtered_resident(true, false)]
+#[case::filtered_source(true, true)]
+fn huge_index_caches_belong_to_the_bound_sources(#[case] filtered: bool, #[case] streaming: bool) {
+    let filters = || filtered.then(|| HugeFilters::new(test_data::filter_pipeline(vec![]), 0));
+    let first = HugeHeap::new(false, filters(), 0);
+    let mut second = HugeHeap::new(false, filters(), 0);
+    let payload_at = second.image.len().to_u64();
+    second.decoded.fill(b'z');
+    second.image.extend_from_slice(&second.decoded);
+    second.record[..8].copy_from_slice(&payload_at.to_le_bytes());
+    second.write_tracker(vec![second.record.clone()]);
+    let first_source = ObservedSource::new(&first.image);
+    let second_source = ObservedSource::new(&second.image);
+    let first_stored = zero_base_source(&first_source);
+    let second_stored = zero_base_source(&second_source);
+    let input = |resident, stored| {
+        if streaming {
+            HeapSource::new(stored)
+        } else {
+            HeapSource::resident(resident)
+        }
+    };
+    let mut first_reader = HeapObjectReader::new(
+        input(zero_base_bytes(&first.image), &first_stored),
+        &first.header,
+        StoredAddress::ZERO,
+        AccessMode::ReadOnly,
+        FORMAT_WIDTHS,
+    );
+    let mut second_reader = HeapObjectReader::new(
+        input(zero_base_bytes(&second.image), &second_stored),
+        &second.header,
+        StoredAddress::ZERO,
+        AccessMode::ReadOnly,
+        FORMAT_WIDTHS,
+    );
+    let first_id = parse_id(&first.header, &first.id);
+    let second_id = parse_id(&second.header, &second.id);
+    assert_eq!(first_reader.read(first_id).unwrap(), first.decoded);
+    assert_eq!(second_reader.read(second_id).unwrap(), second.decoded);
+    assert_eq!(first_reader.read(first_id).unwrap(), first.decoded);
+    assert_eq!(second_reader.read(second_id).unwrap(), second.decoded);
+    assert_eq!(
+        first_source.reads_at(HUGE_TRACKER_AT),
+        usize::from(streaming)
+    );
+    assert_eq!(
+        second_source.reads_at(HUGE_TRACKER_AT),
+        usize::from(streaming)
+    );
+}
+
+#[test]
+#[cfg(any(target_arch = "x86_64", target_arch = "aarch64"))]
+fn resident_huge_lookups_reuse_the_index_allocation() {
+    use test_util::allocation;
+
+    const LOOKUPS: u64 = 8;
+    let heap = HugeHeap::new(false, None, 0);
+    let id = parse_id(&heap.header, &heap.id);
+    let open = || {
+        HeapObjectReader::new(
+            HeapSource::resident(zero_base_bytes(&heap.image)),
+            &heap.header,
+            StoredAddress::ZERO,
+            AccessMode::ReadOnly,
+            FORMAT_WIDTHS,
+        )
+    };
+    let mut reader = open();
+    assert_eq!(reader.read(id).unwrap(), heap.decoded);
+    let ((), cached) = allocation::measure("resident_cached_huge_lookups", || {
+        for _ in 0..LOOKUPS {
+            assert_eq!(reader.read(id).unwrap(), heap.decoded);
+        }
+    });
+    let ((), fresh) = allocation::measure("resident_fresh_huge_lookups", || {
+        for _ in 0..LOOKUPS {
+            assert_eq!(open().read(id).unwrap(), heap.decoded);
+        }
+    });
+    let payload = heap.decoded.len() as u64 * LOOKUPS;
+    let budget = payload + 256;
+    assert!((payload..=budget).contains(&cached.bytes), "{cached}");
+    assert!(fresh.bytes > budget, "{fresh}");
+}
+
+#[rstest]
+#[case::read(HugeObjectReadLimits::UNLIMITED, false)]
+#[case::cycle(HugeObjectReadLimits::UNLIMITED, true)]
+#[case::node_budget(HugeObjectReadLimits { index_nodes: 1, ..HugeObjectReadLimits::UNLIMITED }, false)]
+fn huge_index_traversal_validates_internal_nodes(
+    #[case] limits: HugeObjectReadLimits,
+    #[case] cycle: bool,
+    #[values(ReadBackend::Buffered, ReadBackend::Streaming)] backend: ReadBackend,
+) {
+    use hdf5_pure_format::__private::BTREE_V2_HUGE_OBJECT;
+    let mut heap = HugeHeap::new(false, None, 0);
+    let record = |key: u64| {
+        let mut bytes = heap.record.clone();
+        bytes[16..24].copy_from_slice(&key.to_le_bytes());
+        bytes
+    };
+    let header = test_util::btree::v2::Header::new(BTREE_V2_HUGE_OBJECT, 24, HUGE_NODE_AT, 1)
+        .node_size(256)
+        .depth(1)
+        .total_records(3)
+        .build(Widths::EIGHT);
+    let children = [
+        test_util::btree::v2::Child {
+            address: if cycle { HUGE_NODE_AT } else { 384 },
+            records: 1,
+            records_width: 1,
+            subtree: None,
+        },
+        test_util::btree::v2::Child {
+            address: 640,
+            records: 1,
+            records_width: 1,
+            subtree: None,
+        },
+    ];
+    let root = test_util::btree::v2::internal(
+        BTREE_V2_HUGE_OBJECT,
+        &[record(2)],
+        &children,
+        Widths::EIGHT,
+    );
+    let first = test_util::btree::v2::leaf(BTREE_V2_HUGE_OBJECT, &[record(1)]);
+    let last = test_util::btree::v2::leaf(BTREE_V2_HUGE_OBJECT, &[record(3)]);
+    heap.image[HUGE_TRACKER_AT as usize..HUGE_TRACKER_AT as usize + header.len()]
+        .copy_from_slice(&header);
+    heap.image[HUGE_NODE_AT as usize..HUGE_NODE_AT as usize + root.len()].copy_from_slice(&root);
+    heap.image[384..384 + first.len()].copy_from_slice(&first);
+    heap.image[640..640 + last.len()].copy_from_slice(&last);
+    if cycle {
+        assert_eq!(
+            heap.read(backend, limits).unwrap_err(),
+            FormatError::InvalidBTreeV2Signature
+        );
+    } else if limits.index_nodes == 1 {
+        assert_eq!(
+            heap.read(backend, limits).unwrap_err(),
+            FormatError::ResourceLimit {
+                limit: 1,
+                required: 2
+            }
+        );
+    } else {
+        assert_eq!(heap.read(backend, limits).unwrap(), heap.decoded);
+    }
+}
+
+#[rstest]
+#[cfg(feature = "deflate")]
+fn huge_compressed_allocation_length_is_not_the_decoded_length(
+    #[values(false, true)] direct: bool,
+    #[values(ReadBackend::Buffered, ReadBackend::Streaming)] backend: ReadBackend,
+) {
+    let mut heap = HugeHeap::new(
+        direct,
+        Some(HugeFilters::new(test_data::deflate_pipeline(), 0)),
+        0,
+    );
+    heap.set_sizes(heap.encoded_size - 1, heap.decoded.len().to_u64());
+    let error = heap
+        .read(backend, HugeObjectReadLimits::UNLIMITED)
+        .unwrap_err();
+    let FormatError::FilterError(message) = error else {
+        panic!("expected FilterError, got {error:?}")
+    };
+    assert_eq!(
+        message,
+        "deflate: stream ended before the chunk was complete"
+    );
+}
+
+#[rstest]
+#[case::exact(0, None)]
+#[case::short(-1, Some(12))]
+#[case::further_tokens(-7, Some(6))]
+#[case::long(1, None)]
+fn lzf_huge_objects_keep_size_errors_typed(
+    #[case] delta: i64,
+    #[case] minimum_output_size: Option<u64>,
+    #[values(false, true)] direct: bool,
+    #[values(ReadBackend::Buffered, ReadBackend::Streaming)] backend: ReadBackend,
+) {
+    let pipeline = test_data::filter_pipeline(vec![FilterDescription {
+        filter_id: FILTER_LZF,
+        name: None,
+        flags: 0,
+        client_data: vec![],
+    }]);
+    let mut heap = HugeHeap::new(direct, Some(HugeFilters::new(pipeline, 0)), 0);
+    heap.decoded = b"abcdefghijkl".to_vec();
+    let encoded = [
+        2, b'a', b'b', b'c', 2, b'd', b'e', b'f', 2, b'g', b'h', b'i', 2, b'j', b'k', b'l',
+    ];
+    heap.image.truncate(HUGE_PAYLOAD_AT as usize);
+    heap.image.extend_from_slice(&encoded);
+    heap.encoded_size = encoded.len().to_u64();
+    heap.header.huge_objects_size = heap.decoded.len().to_u64();
+    let expected = heap
+        .decoded
+        .len()
+        .to_u64()
+        .checked_add_signed(delta)
+        .unwrap();
+    heap.set_sizes(heap.encoded_size, expected);
+    let result = heap.read(backend, HugeObjectReadLimits::UNLIMITED);
+    if delta == 0 {
+        assert_eq!(result.unwrap(), heap.decoded);
+    } else {
+        let error = if let Some(minimum_output_size) = minimum_output_size {
+            FormatError::DecodedSizeLimitExceeded {
+                expected_decoded_size: expected,
+                filter_id: FILTER_LZF,
+                output_limit: expected,
+                minimum_output_size,
+            }
+        } else {
+            FormatError::DecodedSizeMismatch {
+                expected,
+                actual: heap.decoded.len().to_u64(),
+            }
+        };
+        assert_eq!(result.unwrap_err(), error);
+    }
+}
+
+#[rstest]
+#[case::zero(0, 0)]
+#[case::userblock(512, 512)]
+#[case::forward(512, 1024)]
+#[case::backward(512, 0)]
+fn huge_object_reads_use_relocated_physical_positions(
+    #[case] encoded_base: u64,
+    #[case] signature: u64,
+    #[values(false, true)] direct: bool,
+    #[values(0, 37)] origin: u64,
+    #[values(ReadBackend::Buffered, ReadBackend::Streaming)] backend: ReadBackend,
+) {
+    let heap = HugeHeap::new(
+        direct,
+        Some(HugeFilters::new(test_data::filter_pipeline(vec![]), 0)),
+        signature,
+    );
+    let addresses = ImageBounds::reconcile(
+        BaseAddress::new(encoded_base),
+        encoded_base + heap.image.len().to_u64() - signature,
+        signature,
+    )
+    .unwrap()
+    .address_map();
+    let source = OriginSource {
+        bytes: &heap.image,
+        origin,
+        reads: RefCell::new(vec![]),
+    };
+    let stored = stored_view(&source, addresses);
+    let result = if matches!(backend, ReadBackend::Streaming) {
+        HeapObjectReader::new(
+            HeapSource::new(&stored),
+            &heap.header,
+            StoredAddress::ZERO,
+            AccessMode::ReadOnly,
+            FORMAT_WIDTHS,
+        )
+        .read(parse_id(&heap.header, &heap.id))
+    } else {
+        let resident = PhysicalBytes::new(&heap.image, addresses).stored().unwrap();
+        HeapObjectReader::new(
+            HeapSource::resident(resident),
+            &heap.header,
+            StoredAddress::ZERO,
+            AccessMode::ReadOnly,
+            FORMAT_WIDTHS,
+        )
+        .read(parse_id(&heap.header, &heap.id))
+    };
+    assert_eq!(result.unwrap(), heap.decoded);
+}
+
+#[rstest]
+#[cfg(not(feature = "deflate"))]
+fn huge_deflate_objects_require_the_decoder_feature(#[values(false, true)] direct: bool) {
+    let mut heap = HugeHeap::new(
+        direct,
+        Some(HugeFilters::new(test_data::filter_pipeline(vec![]), 0)),
+        0,
+    );
+    let FractalHeapFiltering::Filtered { pipeline, .. } = &mut heap.header.filtering else {
+        panic!("expected filtered heap")
+    };
+    *pipeline = test_data::deflate_pipeline();
+    assert_eq!(
+        heap.read(ReadBackend::Streaming, HugeObjectReadLimits::UNLIMITED)
+            .unwrap_err(),
+        FormatError::UnsupportedFilter(FILTER_DEFLATE)
+    );
+}
+
+/// A fixture pipeline with a mask checked against its filter count.
+struct HugeFilters {
+    pipeline: FilterPipeline,
+    mask: PipelineFilterMask,
+}
+
+impl HugeFilters {
+    fn new(pipeline: FilterPipeline, bits: u32) -> Self {
+        let mask = PipelineFilterMask::from_raw_bits(bits, pipeline.filters().len()).unwrap();
+        assert_eq!(mask.uninterpreted_bits(), 0);
+        Self { pipeline, mask }
+    }
+}
+
+struct HugeHeap {
+    header: FractalHeapHeader,
+    image: Vec<u8>,
+    id: Vec<u8>,
+    record: Vec<u8>,
+    decoded: Vec<u8>,
+    encoded_size: u64,
+    base: u64,
+    tree_type: u8,
+}
+
+impl HugeHeap {
+    fn new(direct: bool, filters: Option<HugeFilters>, base: u64) -> Self {
+        let filtered = filters.is_some();
+        let decoded = b"filtered huge object bytes".repeat(400);
+        let mut header = FractalHeapHeader::parse_at(
+            &fractal_heap::Header::new(u64::MAX).build(Widths::EIGHT),
+            0,
+            FORMAT_WIDTHS,
+        )
+        .unwrap();
+        header.heap_id_length = if direct {
+            if filtered { 29 } else { 17 }
+        } else {
+            8
+        };
+        header.btree_huge_objects_address = StoredAddress::new(HUGE_TRACKER_AT);
+        header.huge_objects_count = 1;
+        header.huge_objects_size = decoded.len().to_u64();
+        let (encoded, mask) = if let Some(HugeFilters { pipeline, mask }) = filters {
+            let active = test_data::filter_pipeline(
+                pipeline
+                    .filters()
+                    .iter()
+                    .enumerate()
+                    .filter(|(index, _)| !mask.is_skipped(*index).unwrap())
+                    .map(|(_, filter)| filter.clone())
+                    .collect(),
+            );
+            let encoded = test_data::encode_block(&decoded, &active);
+            header.filtering = FractalHeapFiltering::Filtered {
+                root_direct_block_size: 0,
+                root_filter_mask: 0,
+                pipeline,
+            };
+            (encoded, mask.recorded_mask().raw_bits())
+        } else {
+            (decoded.clone(), 0)
+        };
+        let mut record = Vec::new();
+        record.extend_from_slice(&HUGE_PAYLOAD_AT.to_le_bytes());
+        record.extend_from_slice(&encoded.len().to_u64().to_le_bytes());
+        if filtered {
+            record.extend_from_slice(&mask.to_le_bytes());
+            record.extend_from_slice(&decoded.len().to_u64().to_le_bytes());
+        }
+        let mut id = vec![HUGE_ID_FIRST_BYTE];
+        if direct {
+            id.extend_from_slice(&record);
+        } else {
+            id.extend_from_slice(&[1, 0, 0, 0, 0, 0, 0]);
+            record.extend_from_slice(&1u64.to_le_bytes());
+        }
+        let mut image = vec![0; (base + HUGE_PAYLOAD_AT) as usize];
+        image.extend_from_slice(&encoded);
+        let mut fixture = Self {
+            header,
+            image,
+            id,
+            record,
+            decoded,
+            encoded_size: encoded.len().to_u64(),
+            base,
+            tree_type: match (filtered, direct) {
+                (false, false) => hdf5_pure_format::__private::BTREE_V2_HUGE_OBJECT,
+                (true, false) => hdf5_pure_format::__private::BTREE_V2_FILTERED_HUGE_OBJECT,
+                (false, true) => hdf5_pure_format::__private::BTREE_V2_HUGE_OBJECT_DIRECT,
+                (true, true) => hdf5_pure_format::__private::BTREE_V2_FILTERED_HUGE_OBJECT_DIRECT,
+            },
+        };
+        fixture.write_tracker(vec![fixture.record.clone()]);
+        fixture
+    }
+
+    fn write_tracker(&mut self, records: Vec<Vec<u8>>) {
+        let header = test_util::btree::v2::Header::new(
+            self.tree_type,
+            u16::try_from(records[0].len()).unwrap(),
+            HUGE_NODE_AT,
+            records.len() as u16,
+        )
+        .node_size(256)
+        .build(Widths::EIGHT);
+        let node = test_util::btree::v2::leaf(self.tree_type, &records);
+        let at = (self.base + HUGE_TRACKER_AT) as usize;
+        self.image[at..at + header.len()].copy_from_slice(&header);
+        let at = (self.base + HUGE_NODE_AT) as usize;
+        self.image[at..at + node.len()].copy_from_slice(&node);
+    }
+
+    fn set_sizes(&mut self, encoded: u64, decoded: u64) {
+        self.record[8..16].copy_from_slice(&encoded.to_le_bytes());
+        self.record[20..28].copy_from_slice(&decoded.to_le_bytes());
+        if self.header.huge_ids_direct_with_widths(FORMAT_WIDTHS) {
+            self.id[1..29].copy_from_slice(&self.record);
+        }
+        self.write_tracker(vec![self.record.clone()]);
+    }
+
+    fn read(
+        &self,
+        backend: ReadBackend,
+        limits: HugeObjectReadLimits,
+    ) -> Result<Vec<u8>, FormatError> {
+        let addresses = AddressMap::from_effective_base(BaseAddress::new(self.base));
+        let source = bytes_reader(&self.image);
+        let stored = stored_view(&source, addresses);
+        let source = if matches!(backend, ReadBackend::Streaming) {
+            HeapSource::new(&stored)
+        } else {
+            let resident = PhysicalBytes::new(&self.image, addresses).stored()?;
+            return HeapObjectReader::with_huge_limits(
+                HeapSource::resident(resident),
+                &self.header,
+                StoredAddress::ZERO,
+                AccessMode::ReadOnly,
+                FORMAT_WIDTHS,
+                limits,
+            )
+            .read(parse_id(&self.header, &self.id));
+        };
+        HeapObjectReader::with_huge_limits(
+            source,
+            &self.header,
+            StoredAddress::ZERO,
+            AccessMode::ReadOnly,
+            FORMAT_WIDTHS,
+            limits,
+        )
+        .read(parse_id(&self.header, &self.id))
+    }
+
+    #[cfg(feature = "deflate")]
+    fn region(&self) -> FileRegion<'_> {
+        FileRegion::new(
+            FileRange::new(PhysicalAddress::new(0), self.image.len().to_u64()).unwrap(),
+            &self.image,
+        )
+        .unwrap()
+    }
+}
+
+#[cfg(feature = "deflate")]
+fn huge_fletcher() -> FilterDescription {
+    FilterDescription {
+        filter_id: FILTER_FLETCHER32,
+        name: None,
+        flags: 0,
+        client_data: vec![],
+    }
+}
+
+fn huge_unknown() -> FilterDescription {
+    FilterDescription {
+        filter_id: test_data::FILTER_BZIP2,
+        name: None,
+        flags: 0,
+        client_data: vec![],
+    }
+}
+
+/// The signature, version, and type width of a version 2 B-tree node, from "Version 2 B-trees"
+/// of the [format specification, version 4.0][spec].
+///
+/// [spec]: https://support.hdfgroup.org/documentation/hdf5/latest/_f_m_t4.html#subsubsec_fmt4_infra_btrees_v2
+#[cfg(feature = "checksum")]
+const HUGE_NODE_PREFIX_LEN: usize = 6;
+const HUGE_TRACKER_AT: u64 = 64;
+const HUGE_NODE_AT: u64 = 128;
+const HUGE_PAYLOAD_AT: u64 = 1024;
+
+fn parse_id<'a>(header: &FractalHeapHeader, bytes: &'a [u8]) -> FractalHeapIdView<'a> {
+    FractalHeapIdLayout::new(header, OffsetWidth::Eight, LengthWidth::Eight)
+        .parse(bytes)
+        .unwrap()
+}
+
+#[test]
+fn direct_block_decoding_uses_metadata_filters_for_lzf_shuffle_and_masks() {
+    let payload = b"direct block metadata bytes repeated direct block metadata bytes";
+    let encoded = hdf5_pure_filter::__private::compress_lzf(payload);
+    let pipeline = test_data::filter_pipeline(vec![
+        test_data::shuffle(1),
+        FilterDescription {
+            filter_id: FILTER_LZF,
+            name: None,
+            flags: 0,
+            client_data: vec![],
+        },
+    ]);
+    assert_eq!(
+        decode_direct_block(
+            &encoded,
+            FractalHeapBlockFilters {
+                pipeline: &pipeline,
+                mask: 0,
+            },
+            payload.len().to_u64(),
+        )
+        .unwrap(),
+        payload
+    );
+    assert_eq!(
+        decode_direct_block(
+            &encoded,
+            FractalHeapBlockFilters {
+                pipeline: &pipeline,
+                mask: 0,
+            },
+            (payload.len() + 1).to_u64(),
+        )
+        .unwrap_err(),
+        FormatError::DataSizeMismatch {
+            expected: payload.len() + 1,
+            actual: payload.len(),
+        }
+    );
+
+    let wide_shuffle = test_data::filter_pipeline(vec![
+        test_data::shuffle(4),
+        FilterDescription {
+            filter_id: FILTER_LZF,
+            name: None,
+            flags: 0,
+            client_data: vec![],
+        },
+    ]);
+    assert_eq!(
+        decode_direct_block(
+            &encoded,
+            FractalHeapBlockFilters {
+                pipeline: &wide_shuffle,
+                mask: 0,
+            },
+            payload.len().to_u64(),
+        )
+        .unwrap_err(),
+        FormatError::UnsupportedFilter(FILTER_SHUFFLE)
+    );
+    assert_eq!(
+        decode_direct_block(
+            &encoded,
+            FractalHeapBlockFilters {
+                pipeline: &wide_shuffle,
+                mask: 1,
+            },
+            payload.len().to_u64(),
+        )
+        .unwrap(),
+        payload
+    );
+}
+
+const FILTERED_ROOT_AT: u64 = 0x100;
+const FILTERED_BLOCK_AT: u64 = 0x200;
+const FILTERED_BLOCK_SIZE: u64 = 128;
+// A version 0 huge ID has type 1 in bits 4 and 5 ("Fractal Heap", specification 4.0).
+const HUGE_ID_FIRST_BYTE: u8 = 0x10;
+// A version 0 tiny ID has type 2 in bits 4 and 5 ("Fractal Heap", specification 4.0).
+const TINY_ID_FIRST_BYTE: u8 = 0x20;
