@@ -56,6 +56,7 @@ extern crate alloc;
 mod address;
 mod attribute_policy;
 mod btree_v2;
+mod dense_storage;
 mod extension;
 mod filter_steps;
 #[cfg(test)]
