@@ -4,15 +4,13 @@ use core::cell::Cell;
 use core::num::NonZeroU16;
 
 use hdf5_pure_core::__private::ReadAt;
-use hdf5_pure_core::PhysicalAddress;
+use hdf5_pure_core::{FormatError, LengthWidth, PhysicalAddress};
 use rstest::rstest;
 use test_util::global_heap as test_global_heap;
 use test_util::widths::Widths;
 
-use crate::error::FormatError;
 use crate::global_heap::collection::WINDOW;
 use crate::global_heap::{self, GlobalHeapId, GlobalHeapReader};
-use crate::width::LengthWidth;
 
 #[rstest]
 #[case::two(LengthWidth::Two)]

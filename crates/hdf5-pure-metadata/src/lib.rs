@@ -57,6 +57,7 @@ mod address;
 mod attribute_policy;
 mod btree_v2;
 mod extension;
+mod global_heap;
 mod object_graph;
 mod object_header;
 mod object_path;

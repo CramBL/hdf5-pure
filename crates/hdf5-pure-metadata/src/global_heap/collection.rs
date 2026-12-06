@@ -6,6 +6,8 @@ use core::num::NonZeroU16;
 use hdf5_pure_core::__private::FileRange;
 use hdf5_pure_core::__private::FileRegion;
 use hdf5_pure_core::__private::ReadAt;
+use hdf5_pure_core::FormatError;
+use hdf5_pure_core::LengthWidth;
 use hdf5_pure_core::MetadataBytes;
 use hdf5_pure_core::PhysicalAddress;
 use hdf5_pure_format::__private::GlobalHeapCollection;
@@ -13,10 +15,7 @@ use hdf5_pure_format::__private::GlobalHeapCollectionLocator;
 use hdf5_pure_format::__private::GlobalHeapMembers;
 use hdf5_pure_format::__private::GlobalHeapObject;
 use hdf5_pure_format::__private::GlobalHeapPayloadRef;
-
-use crate::convert::Narrow;
-use crate::error::FormatError;
-use crate::width::LengthWidth;
+use hdf5_pure_format::__private::Narrow;
 
 /// A global heap ID, with the address of its collection resolved to a physical position.
 ///
@@ -24,9 +23,9 @@ use crate::width::LengthWidth;
 ///
 /// [spec]: https://support.hdfgroup.org/documentation/hdf5/latest/_f_m_t4.html#subsec_fmt4_infra_globalheap
 #[derive(Clone, Copy, Debug, Eq, Ord, PartialEq, PartialOrd)]
-pub(crate) struct GlobalHeapId {
-    pub(crate) collection: PhysicalAddress,
-    pub(crate) index: NonZeroU16,
+pub struct GlobalHeapId {
+    pub collection: PhysicalAddress,
+    pub index: NonZeroU16,
 }
 
 /// A reader of the data of the global heap objects a caller passes to [`new`](Self::new).
@@ -34,7 +33,7 @@ pub(crate) struct GlobalHeapId {
 /// The reader walks a collection at the first read of one of its objects and keeps the range of
 /// the data of each object the caller passed. The walk parses every object header of the
 /// collection, so a read rejects a collection that is malformed past the object it reads.
-pub(crate) struct GlobalHeapReader<'s, A: ReadAt<PhysicalAddress> + ?Sized> {
+pub struct GlobalHeapReader<'s, A: ReadAt<PhysicalAddress> + ?Sized> {
     source: &'s A,
     lengths: LengthWidth,
     directories: BTreeMap<PhysicalAddress, Directory>,
@@ -43,7 +42,7 @@ pub(crate) struct GlobalHeapReader<'s, A: ReadAt<PhysicalAddress> + ?Sized> {
 impl<'s, A: ReadAt<PhysicalAddress> + ?Sized> GlobalHeapReader<'s, A> {
     /// Creates a reader of the objects at `ids` in `source`, in collections whose length fields
     /// are `lengths` wide.
-    pub(crate) fn new(
+    pub fn new(
         source: &'s A,
         lengths: LengthWidth,
         ids: impl IntoIterator<Item = GlobalHeapId>,
@@ -81,9 +80,9 @@ impl<'s, A: ReadAt<PhysicalAddress> + ?Sized> GlobalHeapReader<'s, A> {
     /// Returns [`FormatError::Internal`] if the caller did not pass `id` to [`new`](Self::new),
     /// [`FormatError::GlobalHeapObjectNotFound`] if the collection does not hold an object at the
     /// index, [`FormatError::VlDataError`] if `len` exceeds the size of the object, the errors
-    /// [`Directory::walk`] returns, [`FormatError::ValueTooLargeForPlatform`] if `len` is above
+    /// [`walk_collection`] returns, [`FormatError::ValueTooLargeForPlatform`] if `len` is above
     /// [`usize::MAX`], and the error the source returns if the read of the data fails.
-    pub(crate) fn read(&mut self, id: GlobalHeapId, len: u64) -> Result<Vec<u8>, FormatError> {
+    pub fn read(&mut self, id: GlobalHeapId, len: u64) -> Result<Vec<u8>, FormatError> {
         let payload = self.payload(id)?.range();
         if len > payload.length() {
             return Err(FormatError::VlDataError(format!(
@@ -172,11 +171,12 @@ impl Directory {
 ///
 /// # Errors
 ///
-/// Returns [`FormatError::UnexpectedSourceEof`] if the collection runs past the end of `source`, the
-/// errors [`GlobalHeapCollectionLocator::parse`] and
-/// [`GlobalHeapWalk::parse`](hdf5_pure_format::__private::GlobalHeapWalk::parse) return, and the
-/// errors [`read`] returns.
-pub(crate) fn walk_collection(
+/// Returns [`FormatError::UnexpectedSourceEof`] if the collection runs past the end of `source`,
+/// [`FormatError::ValueTooLargeForPlatform`] if a metadata read exceeds [`usize::MAX`], the errors
+/// [`GlobalHeapCollectionLocator::parse`] and
+/// [`GlobalHeapWalk::parse`](hdf5_pure_format::__private::GlobalHeapWalk::parse) return, and any
+/// error `source` returns when reading metadata.
+pub fn walk_collection(
     source: &(impl ReadAt<PhysicalAddress> + ?Sized),
     lengths: LengthWidth,
     address: PhysicalAddress,
@@ -202,10 +202,13 @@ pub(crate) fn walk_collection(
 ///
 /// # Errors
 ///
-/// Returns the errors of [`read_collection_observing`], [`HeaderWindow::region`], and
-/// [`GlobalHeapMemberCollector::parse`](hdf5_pure_format::__private::GlobalHeapMemberCollector::parse).
-/// Returns [`FormatError::Internal`] if collection framing is incomplete after parsing.
-pub(crate) fn collect_members(
+/// Returns [`FormatError::UnexpectedSourceEof`] if the declared allocation exceeds the length of
+/// `source`, [`FormatError::ValueTooLargeForPlatform`] if a metadata read exceeds [`usize::MAX`],
+/// [`FormatError::Internal`] if collection framing is incomplete after parsing, and any error from
+/// header geometry checks, [`GlobalHeapCollectionLocator::parse`],
+/// [`GlobalHeapMemberCollector::parse`](hdf5_pure_format::__private::GlobalHeapMemberCollector::parse),
+/// or reading metadata from `source`.
+pub fn collect_members(
     source: &(impl ReadAt<PhysicalAddress> + ?Sized),
     lengths: LengthWidth,
     address: PhysicalAddress,

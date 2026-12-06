@@ -3,12 +3,12 @@ use alloc::vec::Vec;
 use core::num::NonZeroU16;
 
 use hdf5_pure_core::__private::ReadAt;
+use hdf5_pure_core::FormatError;
 use hdf5_pure_core::PhysicalAddress;
+use hdf5_pure_format::__private::Narrow;
 use hdf5_pure_format::__private::VariableLengthDescriptor;
 
 use crate::address::{AddressMap, ImageFormat};
-use crate::convert::Narrow;
-use crate::error::FormatError;
 use crate::global_heap::collection::{GlobalHeapId, GlobalHeapReader};
 
 /// Resolves `descriptors` and passes each object payload to `visit` in order.
@@ -21,7 +21,7 @@ use crate::global_heap::collection::{GlobalHeapId, GlobalHeapReader};
 ///
 /// Returns the errors of [`GlobalHeapReference::resolve`],
 /// [`GlobalHeapObjectRef::payload_byte_len`], and [`GlobalHeapReader::read`].
-pub(crate) fn visit_descriptor_payloads(
+pub fn visit_descriptor_payloads(
     source: &(impl ReadAt<PhysicalAddress> + ?Sized),
     format: ImageFormat,
     descriptors: &[VariableLengthDescriptor],
@@ -63,7 +63,7 @@ fn visit_descriptor_payloads_dyn(
 
 /// The raw payload resolved from one [`VariableLengthDescriptor`].
 #[derive(Clone, Debug, Eq, PartialEq)]
-pub(crate) enum GlobalHeapPayload {
+pub enum GlobalHeapPayload {
     /// Bytes read from a global heap object.
     Bytes(Vec<u8>),
     /// A null descriptor with no global heap object.
@@ -72,7 +72,7 @@ pub(crate) enum GlobalHeapPayload {
 
 impl GlobalHeapPayload {
     /// Returns the payload bytes, or `None` for [`Self::Null`].
-    pub(crate) fn as_bytes(&self) -> Option<&[u8]> {
+    pub fn as_bytes(&self) -> Option<&[u8]> {
         match self {
             Self::Bytes(bytes) => Some(bytes),
             Self::Null => None,
@@ -80,7 +80,7 @@ impl GlobalHeapPayload {
     }
 
     /// Consumes the payload and returns its bytes, or `None` for [`Self::Null`].
-    pub(crate) fn into_bytes(self) -> Option<Vec<u8>> {
+    pub fn into_bytes(self) -> Option<Vec<u8>> {
         match self {
             Self::Bytes(bytes) => Some(bytes),
             Self::Null => None,
@@ -90,7 +90,7 @@ impl GlobalHeapPayload {
 
 /// A resolved global heap reference from a [`VariableLengthDescriptor`].
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub(crate) enum GlobalHeapReference {
+pub enum GlobalHeapReference {
     /// A null reference with a zero element count and a zero or undefined collection address.
     Null,
     /// A reference to a global heap object.
@@ -112,7 +112,7 @@ impl GlobalHeapReference {
     /// undefined collection address, or if its object index exceeds [`u16::MAX`], the errors of
     /// [`AddressMap::to_physical`] if resolving the collection address overflows, and
     /// [`FormatError::GlobalHeapObjectNotFound`] if the object index is zero.
-    pub(crate) fn resolve(
+    pub fn resolve(
         descriptor: VariableLengthDescriptor,
         addresses: AddressMap,
     ) -> Result<Self, FormatError> {
@@ -145,7 +145,7 @@ impl GlobalHeapReference {
     }
 
     /// Returns the global heap ID, or `None` for [`Self::Null`].
-    pub(crate) const fn id(self) -> Option<GlobalHeapId> {
+    pub const fn id(self) -> Option<GlobalHeapId> {
         match self {
             Self::Null => None,
             Self::Object(object) => Some(object.id),
@@ -155,14 +155,14 @@ impl GlobalHeapReference {
 
 /// A resolved reference to one global heap object and its descriptor element count.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub(crate) struct GlobalHeapObjectRef {
+pub struct GlobalHeapObjectRef {
     id: GlobalHeapId,
     element_count: u32,
 }
 
 impl GlobalHeapObjectRef {
     /// Returns the resolved global heap ID.
-    pub(crate) const fn id(self) -> GlobalHeapId {
+    pub const fn id(self) -> GlobalHeapId {
         self.id
     }
 
@@ -178,7 +178,7 @@ impl GlobalHeapObjectRef {
     ///
     /// Returns [`FormatError::OffsetOverflow`] if multiplying the element count by
     /// `element_size` overflows `u64`.
-    pub(crate) fn payload_byte_len(self, element_size: usize) -> Result<u64, FormatError> {
+    pub fn payload_byte_len(self, element_size: usize) -> Result<u64, FormatError> {
         u64::from(self.element_count)
             .checked_mul(element_size as u64)
             .ok_or(FormatError::OffsetOverflow {

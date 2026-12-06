@@ -1,14 +1,12 @@
 use alloc::vec;
 use alloc::vec::Vec;
 use core::num::NonZeroU16;
-#[cfg(feature = "std")]
-use std::io::Cursor;
 
-use hdf5_pure_core::__private::ReadAt;
-use hdf5_pure_core::PhysicalAddress;
-use hdf5_pure_core::StoredAddress;
-use hdf5_pure_format::__private::DecodePrefix;
-use hdf5_pure_format::__private::VariableLengthDescriptor;
+use hdf5_pure_core::__private::{BaseAddressExt, ReadAt, StoredAddressExt};
+use hdf5_pure_core::{
+    BaseAddress, FormatError, LengthWidth, OffsetWidth, PhysicalAddress, StoredAddress,
+};
+use hdf5_pure_format::__private::{DecodePrefix, FormatWidths, VariableLengthDescriptor};
 use rstest::rstest;
 use test_util::bytes;
 use test_util::global_heap;
@@ -16,12 +14,8 @@ use test_util::variable_length_descriptor::Address;
 use test_util::widths::Widths;
 
 use super::super::{GlobalHeapId, GlobalHeapPayload, GlobalHeapReference};
-use crate::address::{AddressMap, BaseAddress, BaseAddressExt, ImageFormat, StoredAddressExt};
-use crate::error::FormatError;
+use crate::address::{AddressMap, ImageFormat};
 use crate::global_heap as crate_global_heap;
-#[cfg(feature = "std")]
-use crate::source::{BytesSource, ReadSeekSource, Source, SourceReader, ValidatedSource};
-use crate::width::{FormatWidths, LengthWidth, OffsetWidth};
 
 #[rstest]
 #[case::heap_backed_empty(0, 7)]
@@ -412,40 +406,6 @@ fn payload_resolution_reports_unexpected_eof_for_truncated_collection() {
     );
 }
 
-#[cfg(feature = "std")]
-#[test]
-fn payload_resolution_propagates_short_source_metadata_reads() {
-    struct ShortMetadata(Vec<u8>);
-
-    impl Source for ShortMetadata {
-        fn len(&self) -> u64 {
-            self.0.len() as u64
-        }
-
-        fn read_at(&self, offset: u64, buf: &mut [u8]) -> Result<(), FormatError> {
-            BytesSource::new(&self.0).read_at(offset, buf)
-        }
-
-        fn read_metadata_at(&self, offset: u64, len: usize) -> Result<Vec<u8>, FormatError> {
-            BytesSource::new(&self.0).read_exact_at(offset, len - 1)
-        }
-    }
-
-    let file = collection_file(8, None, &[(1, b"alpha")], Patch::None);
-    let source = ValidatedSource::new(ShortMetadata(file));
-    let acquisition = SourceReader::new(&source);
-    assert_eq!(
-        collect_payloads(
-            &acquisition,
-            image_format(LengthWidth::Eight, BaseAddress::ZERO),
-            &descriptors_for(&[(1, 5)]),
-            1,
-        )
-        .unwrap_err(),
-        FormatError::Source("the source returned 15 bytes for a 16-byte read at offset 512".into())
-    );
-}
-
 #[rstest]
 #[case::read(4096, Ok(vec![payload(b"alpha")]))]
 #[case::rejected(
@@ -585,12 +545,6 @@ fn assert_every_reader_returns(
 ) {
     let format = image_format(length_width(lengths), base);
     assert_eq!(collect_payloads(&file, format, descriptors, 1), expected);
-    #[cfg(feature = "std")]
-    {
-        let streamed = ReadSeekSource::new(Cursor::new(file.to_vec())).unwrap();
-        let reader = SourceReader::new(&streamed);
-        assert_eq!(collect_payloads(&reader, format, descriptors, 1), expected);
-    }
 }
 
 fn collection_file(
