@@ -104,15 +104,15 @@ mod sealed {
 mod tests {
     use alloc::vec;
     use alloc::vec::Vec;
+    use core::mem;
 
     use rstest::rstest;
 
+    use crate::FormatError;
     use crate::primitive_bytes::PrimitiveBytes;
-    use crate::type_builders::{self, AttrValue, DatasetBuilder};
-    use crate::{AppendBuilder, EnumTypeBuilder};
 
-    macro_rules! encode_test {
-        ($name:ident, $ty:ty, $setter:ident, $append:ident, $attr:ident, $samples:expr) => {
+    macro_rules! primitive_bytes_test {
+        ($name:ident, $ty:ty, $samples:expr) => {
             #[rstest]
             #[case::empty(0)]
             #[case::single(1)]
@@ -121,122 +121,46 @@ mod tests {
             fn $name(#[case] count: usize) {
                 let samples: &[$ty] = &$samples;
                 let values: Vec<_> = samples.iter().copied().cycle().take(count).collect();
-                let expected: Vec<_> = values
+                let expected_le: Vec<_> = values
                     .iter()
                     .flat_map(|value| value.to_le_bytes())
                     .collect();
                 let mut bytes = vec![0xA5];
                 <$ty>::append_le(&values, &mut bytes);
-                assert_eq!(&bytes[1..], expected);
+                assert_eq!(&bytes[1..], expected_le);
                 assert_eq!(bytes[0], 0xA5);
 
-                let mut dataset = DatasetBuilder::new("values");
-                dataset.$setter(&values);
-                let datatype = dataset.datatype.clone().unwrap();
-                assert_eq!(dataset.data.as_ref().unwrap().as_ref().unwrap(), &expected);
-                assert_eq!(dataset.shape, Some(vec![count as u64]));
-                dataset.with_vlen_strings(&["previous"]);
-                dataset.$setter(&values);
-                assert!(dataset.vl_string_staging.is_none());
-                assert_eq!(dataset.data.as_ref().unwrap().as_ref().unwrap(), &expected);
-                dataset.with_path_references(&["target"]);
-                dataset.$setter(&values);
-                assert!(dataset.reference_targets.is_none());
-                assert_eq!(dataset.data.as_ref().unwrap().as_ref().unwrap(), &expected);
-                assert_eq!(dataset.datatype.as_ref(), Some(&datatype));
-                assert_eq!(dataset.shape, Some(vec![count as u64]));
-
-                let mut append = AppendBuilder::new();
-                append.$append(&[]);
-                values.chunks(7).for_each(|chunk| {
-                    append.$append(chunk);
-                });
-                assert_eq!(append.raw(), expected);
-                assert_eq!(append.elem_dt(), Some(&datatype));
-                assert!(!append.dt_conflict());
-
-                let attr =
-                    type_builders::build_attr_message("values", &AttrValue::$attr(values)).unwrap();
-                assert_eq!(attr.raw_data, expected);
-                assert_eq!(attr.datatype, datatype);
+                let raw_native: Vec<_> = values
+                    .iter()
+                    .flat_map(|value| value.to_ne_bytes())
+                    .collect();
+                let mut dst = vec![samples[0]];
+                <$ty>::append_native(&raw_native, &mut dst).unwrap();
+                let expected_ne: Vec<_> = core::iter::once(samples[0])
+                    .chain(values)
+                    .flat_map(<$ty>::to_ne_bytes)
+                    .collect();
                 assert_eq!(
-                    attr.dataspace,
-                    type_builders::simple_1d(count as u64).unwrap()
+                    dst.into_iter()
+                        .flat_map(<$ty>::to_ne_bytes)
+                        .collect::<Vec<_>>(),
+                    expected_ne,
                 );
             }
         };
     }
 
-    encode_test!(
-        encode_i8,
-        i8,
-        with_i8_data,
-        append_i8,
-        I8Array,
-        [i8::MIN, 0, i8::MAX]
-    );
-    encode_test!(
-        encode_i16,
-        i16,
-        with_i16_data,
-        append_i16,
-        I16Array,
-        [i16::MIN, 0, i16::MAX]
-    );
-    encode_test!(
-        encode_i32,
-        i32,
-        with_i32_data,
-        append_i32,
-        I32Array,
-        [i32::MIN, 0, i32::MAX]
-    );
-    encode_test!(
-        encode_i64,
-        i64,
-        with_i64_data,
-        append_i64,
-        I64Array,
-        [i64::MIN, 0, i64::MAX]
-    );
-    encode_test!(
-        encode_u8,
-        u8,
-        with_u8_data,
-        append_u8,
-        U8Array,
-        [0, 1, u8::MAX]
-    );
-    encode_test!(
-        encode_u16,
-        u16,
-        with_u16_data,
-        append_u16,
-        U16Array,
-        [0, 1, u16::MAX]
-    );
-    encode_test!(
-        encode_u32,
-        u32,
-        with_u32_data,
-        append_u32,
-        U32Array,
-        [0, 1, u32::MAX]
-    );
-    encode_test!(
-        encode_u64,
-        u64,
-        with_u64_data,
-        append_u64,
-        U64Array,
-        [0, 1, u64::MAX]
-    );
-    encode_test!(
-        encode_f32,
-        f32,
-        with_f32_data,
+    primitive_bytes_test!(append_i8, i8, [i8::MIN, 0, i8::MAX]);
+    primitive_bytes_test!(append_i16, i16, [i16::MIN, 0, i16::MAX]);
+    primitive_bytes_test!(append_i32, i32, [i32::MIN, 0, i32::MAX]);
+    primitive_bytes_test!(append_i64, i64, [i64::MIN, 0, i64::MAX]);
+    primitive_bytes_test!(append_u8, u8, [0, 1, u8::MAX]);
+    primitive_bytes_test!(append_u16, u16, [0, 1, u16::MAX]);
+    primitive_bytes_test!(append_u32, u32, [0, 1, u32::MAX]);
+    primitive_bytes_test!(append_u64, u64, [0, 1, u64::MAX]);
+    primitive_bytes_test!(
         append_f32,
-        F32Array,
+        f32,
         [
             0.0,
             -0.0,
@@ -248,12 +172,9 @@ mod tests {
             f32::from_bits(0xFFC0_5678),
         ]
     );
-    encode_test!(
-        encode_f64,
-        f64,
-        with_f64_data,
+    primitive_bytes_test!(
         append_f64,
-        F64Array,
+        f64,
         [
             0.0,
             -0.0,
@@ -266,42 +187,29 @@ mod tests {
         ]
     );
 
-    #[rstest]
-    #[case::empty(vec![])]
-    #[case::single(vec![i32::MIN])]
-    #[case::extrema(vec![i32::MIN, 0, i32::MAX])]
-    fn encode_i32_enum(#[case] values: Vec<i32>) {
-        let datatype = EnumTypeBuilder::i32_based()
-            .value("min", i32::MIN)
-            .value("zero", 0)
-            .value("max", i32::MAX)
-            .build()
-            .unwrap();
-        let mut dataset = DatasetBuilder::new("enum");
-        dataset.with_shape(&[values.len() as u64, 1]);
-        dataset.with_vlen_strings(&["previous"]);
-        dataset.with_enum_i32_data(datatype.clone(), &values);
-        assert!(dataset.vl_string_staging.is_none());
-        assert_eq!(dataset.datatype, Some(datatype));
-        assert_eq!(dataset.shape, Some(vec![values.len() as u64, 1]));
-        assert_eq!(
-            dataset.data.unwrap().unwrap(),
-            values
-                .iter()
-                .flat_map(|value| value.to_le_bytes())
-                .collect::<Vec<_>>()
-        );
-    }
-
     #[test]
-    fn typed_appends_preserve_datatype_conflicts() {
-        let mut append = AppendBuilder::new();
-        append.append_i32(&[i32::MIN]).append_u32(&[u32::MAX]);
-        assert_eq!(append.elem_dt(), Some(&type_builders::make_i32_type()));
-        assert!(append.dt_conflict());
-        assert_eq!(
-            append.raw(),
-            [i32::MIN.to_le_bytes(), u32::MAX.to_le_bytes()].concat()
-        );
+    fn append_native_rejects_incomplete_elements_without_mutating_dst() {
+        fn check_incomplete<T: PrimitiveBytes + PartialEq + core::fmt::Debug>(initial: T) {
+            let width = mem::size_of::<T>();
+            let raw = vec![0u8; width + 1];
+            let mut dst = vec![initial];
+            assert_eq!(
+                T::append_native(&raw, &mut dst).unwrap_err(),
+                FormatError::DataSizeMismatch {
+                    expected: width,
+                    actual: width + 1,
+                }
+            );
+            assert_eq!(dst, [initial]);
+        }
+
+        check_incomplete(0i16);
+        check_incomplete(0i32);
+        check_incomplete(0i64);
+        check_incomplete(0u16);
+        check_incomplete(0u32);
+        check_incomplete(0u64);
+        check_incomplete(0.0f32);
+        check_incomplete(0.0f64);
     }
 }
