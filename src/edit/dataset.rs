@@ -68,7 +68,9 @@ use crate::message_flags::MessageFlags;
 use crate::message_type::MessageType;
 use crate::object_graph::ObjectId;
 use crate::object_path::{LinkNameBuf, ObjectPathBuf};
-use crate::prepared_chunk::ChunkEncoding;
+use crate::prepared_chunk::AppendExtentVisibility;
+use crate::prepared_chunk::AppendTailRequest;
+use crate::prepared_chunk::PreparedAppendChunks;
 use crate::prepared_chunk::PreparedChunk;
 use crate::reader::OpenedSource;
 use crate::shared_message::DatatypeLocation;
@@ -735,7 +737,7 @@ impl WriteEngine {
             decoded.element_size_at(widths.offsets)?,
         );
         let mut scratch = FilterScratch::new();
-        let (mut tail_raw, old_tail_allocation) = if has_partial {
+        let (live_prefix, old_tail_allocation) = if has_partial {
             let partial = &grid_order[n_full];
             let allocation = ChunkAllocation::capture(base, partial)?;
             let live = chunked_read::read_live_chunk_elements(
@@ -747,31 +749,30 @@ impl WriteEngine {
                 partial,
                 current_dim0,
             )?;
-            (live, Some(allocation))
+            (Some(live), Some(allocation))
         } else {
-            (Vec::new(), None)
+            (None, None)
         };
-        tail_raw.extend_from_slice(ab.raw());
 
-        let tail_len_elems = new_dim0 - (n_full as u64) * chunk_elems;
         let padding =
             PaddingFill::from_optional_message(fill_msg.map(|(mt, b, e)| (mt, &region[b..e])));
-        let split = chunked_write::split_into_chunks(
-            &tail_raw,
-            &[tail_len_elems],
-            spatial,
-            element_size,
-            padding.pattern(element_size),
-        )
-        .map_err(Error::Format)?;
-        let new_chunks = (n_full.to_u64()..)
-            .zip(split)
-            .map(|(index, logical)| {
-                let offset = index * chunk_elems;
-                let encoding = ChunkEncoding::for_extent(*flags, spatial, &[new_dim0], &[offset]);
-                PreparedChunk::encode(&mut scratch, pipeline.as_ref(), ctx, encoding, logical)
-            })
-            .collect::<Result<Vec<_>, _>>()?;
+        let PreparedAppendChunks {
+            chunks: new_chunks,
+            completed_tail: _,
+        } = PreparedAppendChunks::encode(
+            &mut scratch,
+            pipeline.as_ref(),
+            ctx,
+            AppendTailRequest {
+                flags: *flags,
+                visibility: AppendExtentVisibility::PublishedOnly,
+                current_dim: current_dim0,
+                new_dim: new_dim0,
+                live_prefix,
+                appended: ab.raw(),
+                fill: padding.pattern(element_size),
+            },
+        )?;
 
         let (kind, slot_of_chunk, index_slots) = chunked_write::plan_index_slots(
             widths,

@@ -663,7 +663,8 @@ pub struct ChunkedDataResult {
 /// [`u64::MAX`]. Returns [`FormatError::ValueTooLargeForPlatform`] if the chunk count or full
 /// chunk byte length exceeds [`usize::MAX`]. Returns [`FormatError::UnreadableFillValue`] if
 /// an edge chunk needs padding and `fill` is unknown.
-pub fn split_into_chunks(
+#[cfg(any(test, doc))]
+pub(crate) fn split_into_chunks(
     raw_data: &[u8],
     shape: &[u64],
     chunk_dims: &[u64],

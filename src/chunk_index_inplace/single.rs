@@ -13,7 +13,6 @@ use crate::address::StoredAddressExt;
 use crate::chunk_index::ChunkInfo;
 use crate::chunk_index::StoredChunkSize;
 use crate::chunked_read;
-use crate::chunked_read::ChunkDecoding;
 use crate::convert::Narrow;
 use crate::datatype::Datatype;
 use crate::edit;
@@ -27,8 +26,10 @@ use crate::filter_pipeline::FilterPipeline;
 use crate::filters;
 use crate::filters::FilterScratch;
 use crate::object_graph::ObjectId;
-use crate::prepared_chunk::ChunkEncoding;
+use crate::prepared_chunk::AppendExtentVisibility;
+use crate::prepared_chunk::AppendTailRequest;
 use crate::prepared_chunk::PreparedChunk;
+use crate::prepared_chunk::PreparedSingleAppendChunk;
 use crate::source::PhysicalView;
 use crate::width::FormatWidths;
 
@@ -124,9 +125,9 @@ impl SingleIndex {
             current_dim,
             maximum,
             flags,
-            chunk_elems,
+            chunk_elems: _,
             element_size,
-            chunk_bytes,
+            chunk_bytes: _,
         } = self.geometry;
         if widths != file.widths() {
             return Err(Error::AppendUnsupported(
@@ -179,65 +180,38 @@ impl SingleIndex {
             .transpose()?;
         let context = filters::chunk_context_from_datatype(spatial, datatype)?;
         let mut scratch = FilterScratch::new();
-        let mut logical = match self.record.filter(|_| current_dim > 0) {
-            Some(record) => chunked_read::read_live_chunk_elements(
-                &PhysicalView::with_format(file, file.format()).stored(),
-                &mut scratch,
+        let live_prefix = self
+            .record
+            .filter(|_| current_dim > 0)
+            .map(|record| {
+                chunked_read::read_live_chunk_elements(
+                    &PhysicalView::with_format(file, file.format()).stored(),
+                    &mut scratch,
+                    flags,
+                    pipeline,
+                    context,
+                    &self.chunk(record),
+                    current_dim,
+                )
+            })
+            .transpose()?;
+        let PreparedSingleAppendChunk {
+            chunk,
+            completed_tail: completed,
+        } = PreparedSingleAppendChunk::encode(
+            &mut scratch,
+            pipeline,
+            context,
+            AppendTailRequest {
                 flags,
-                pipeline,
-                context,
-                &self.chunk(record),
+                visibility: AppendExtentVisibility::CurrentAndPublished,
                 current_dim,
-            )?,
-            None => Vec::new(),
-        };
-        logical.resize(chunk_bytes, 0);
-        if self.record.is_none() && old_length > 0 {
-            fill.apply(
-                logical
-                    .get_mut(..old_length)
-                    .ok_or(FormatError::InvalidChunkGeometry(
-                        "live prefix exceeds a single chunk",
-                    ))?,
-            )?;
-        }
-        logical
-            .get_mut(old_length..new_length)
-            .ok_or(FormatError::InvalidChunkGeometry(
-                "appended values exceed a single chunk",
-            ))?
-            .copy_from_slice(raw);
-        if new_length < chunk_bytes {
-            fill.apply(
-                logical
-                    .get_mut(new_length..)
-                    .ok_or(FormatError::InvalidChunkGeometry(
-                        "appended extent exceeds a single chunk",
-                    ))?,
-            )?;
-        }
-        let completed = if current_dim > 0
-            && flags.partial_edge_chunks_stored_unfiltered()
-            && new_dim == chunk_elems
-            && pipeline.is_some_and(|pipeline| !edit::pipeline_lossless(pipeline))
-        {
-            Some(PreparedChunk::encode(
-                &mut scratch,
-                pipeline,
-                context,
-                ChunkEncoding::Filtered,
-                logical.clone(),
-            )?)
-        } else {
-            None
-        };
-        let current = (current_dim > 0)
-            .then(|| ChunkDecoding::at_extent(flags, &[chunk_elems], &[current_dim], &[0]));
-        let encoding = ChunkEncoding::decodable_by(
-            current,
-            ChunkDecoding::at_extent(flags, &[chunk_elems], &[new_dim], &[0]),
-        );
-        let chunk = PreparedChunk::encode(&mut scratch, pipeline, context, encoding, logical)?;
+                new_dim,
+                live_prefix,
+                appended: raw,
+                fill,
+            },
+        )?;
         for chunk in core::iter::once(&chunk).chain(completed.iter()) {
             self.field.encode(Some(ChunkRecord {
                 address: StoredAddress::new(0),

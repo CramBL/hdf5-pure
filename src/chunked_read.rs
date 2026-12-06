@@ -558,7 +558,7 @@ pub(crate) fn visit_decoded_chunks_from_source(
 
 /// A chunked dataset's chunks mapped onto a dense logical grid: every grid slot
 /// filled exactly once, ordered row-major (last dimension fastest) so the order
-/// matches [`split_into_chunks`](crate::chunked_write::split_into_chunks) and the
+/// matches [`ChunkTraversal`](crate::chunked_write::ChunkTraversal) and the
 /// verbatim layout planner.
 pub(crate) struct DenseChunkGrid {
     /// One [`ChunkInfo`] per grid slot, in row-major grid order.

@@ -5,7 +5,7 @@ expression: append_report
 Operation: Append one f64 chunk through an open session
 Existing elements: 16,384
 Appended elements: 512
-Allocation count:             52
-Cumulative bytes:         20,998
-Peak bytes:               15,023
+Allocation count:             46
+Cumulative bytes:         16,750
+Peak bytes:               14,927
 Retained bytes:            2,575
