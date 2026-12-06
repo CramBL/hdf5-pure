@@ -1,8 +1,15 @@
+use alloc::vec;
+use alloc::vec::Vec;
+use core::num::NonZeroUsize;
+
+use hdf5_pure_core::FillTime;
+use hdf5_pure_format::__private;
 use hdf5_pure_format::__private::V3_FLAGS_DEFAULT;
 
-use super::super::*;
 use crate::convert;
-use hdf5_pure_format::__private;
+use crate::error::FormatError;
+use crate::fill_value::{FillPattern, PaddingFill};
+use crate::message_type::MessageType;
 
 #[test]
 fn an_unreadable_message_is_unknown_not_zero() {
