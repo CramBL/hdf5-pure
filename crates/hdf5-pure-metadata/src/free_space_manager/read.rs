@@ -1,28 +1,23 @@
-//! Reads persisted free-space manager headers and section lists into decoded sections and
-//! checked physical ranges.
-
-#[cfg(not(feature = "std"))]
 use alloc::format;
-#[cfg(not(feature = "std"))]
 use alloc::vec::Vec;
 
+#[cfg(test)]
+use hdf5_pure_core::__private::BaseAddressExt;
 use hdf5_pure_core::__private::FileRange;
 use hdf5_pure_core::__private::ReadAt;
+#[cfg(test)]
+use hdf5_pure_core::BaseAddress;
+use hdf5_pure_core::DecodedStoredAddress;
+use hdf5_pure_core::FormatError;
 use hdf5_pure_core::PhysicalAddress;
+use hdf5_pure_core::StoredAddress;
+#[cfg(test)]
+use hdf5_pure_format::__private::FormatWidths;
 use hdf5_pure_format::__private::FreeSection;
 use hdf5_pure_format::__private::FreeSpaceManagerHeader;
+use hdf5_pure_format::__private::Narrow;
 
-#[cfg(test)]
-use crate::address::BaseAddress;
-#[cfg(test)]
-use crate::address::BaseAddressExt;
-use crate::address::DecodedStoredAddress;
-use crate::address::StoredAddress;
-use crate::convert::Narrow;
-use crate::error::FormatError;
-use crate::source::PhysicalView;
-#[cfg(test)]
-use crate::width::FormatWidths;
+use crate::view::PhysicalView;
 
 /// Reads the free sections of the managers at `manager_addrs` from the file `data`.
 ///
@@ -93,7 +88,7 @@ pub(super) fn read_persisted_sections_from_slice(
 
 /// Recovered free sections and checked physical ranges of their manager header and section-list
 /// allocations.
-pub(crate) type PersistedSections = (Vec<FreeSection>, Vec<FileRange>);
+pub type PersistedSections = (Vec<FreeSection>, Vec<FileRange>);
 
 /// Recovers free sections and complete manager allocations through a [`PhysicalView`].
 ///
@@ -108,7 +103,7 @@ pub(crate) type PersistedSections = (Vec<FreeSection>, Vec<FileRange>);
 /// length, and [`FormatError::ValueTooLargeForPlatform`] if a required read length exceeds
 /// [`usize::MAX`]. Returns source read errors and the errors of [`FreeSpaceManagerHeader::parse`]
 /// and [`parse_section_info`](hdf5_pure_format::__private::parse_section_info) for each block.
-pub(crate) fn read_persisted_sections(
+pub fn read_persisted_sections(
     view: PhysicalView<impl ReadAt<PhysicalAddress> + Copy>,
     manager_addrs: &[DecodedStoredAddress],
 ) -> Result<PersistedSections, FormatError> {
@@ -133,7 +128,7 @@ pub(crate) fn read_persisted_sections(
 ///
 /// Returns the address-conversion, source-read, and parsing errors of
 /// [`read_persisted_sections`].
-pub(crate) fn read_persisted_allocations(
+pub fn read_persisted_allocations(
     view: PhysicalView<impl ReadAt<PhysicalAddress> + Copy>,
     manager_addrs: &[DecodedStoredAddress],
 ) -> Result<Vec<FileRange>, FormatError> {

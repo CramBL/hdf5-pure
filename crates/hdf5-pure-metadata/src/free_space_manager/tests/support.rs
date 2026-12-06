@@ -1,12 +1,10 @@
-#[cfg(not(feature = "std"))]
 use alloc::vec::Vec;
 use core::cell::RefCell;
 
 use hdf5_pure_core::__private::ReadAt;
+use hdf5_pure_core::FormatError;
 use hdf5_pure_core::PhysicalAddress;
 use test_util::free_space;
-
-use crate::error::FormatError;
 
 pub(super) struct ManagerSource {
     pub(super) base: u64,

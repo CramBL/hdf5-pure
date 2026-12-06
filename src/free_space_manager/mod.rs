@@ -2,7 +2,6 @@
 //! codec.
 
 mod plan;
-mod read;
 #[cfg(test)]
 mod tests;
 
@@ -15,8 +14,8 @@ pub(crate) use self::plan::manager_wire;
 #[cfg(any(feature = "std", test))]
 pub(crate) use self::plan::{ManagerProjection, ManagerSectionSizes};
 #[cfg(any(feature = "std", test))]
-pub(crate) use self::read::PersistedSections;
+pub(crate) use hdf5_pure_metadata::__private::free_space_manager::PersistedSections;
 #[cfg(any(feature = "std", test))]
-pub(crate) use self::read::read_persisted_allocations;
+pub(crate) use hdf5_pure_metadata::__private::free_space_manager::read_persisted_allocations;
 #[cfg(any(feature = "std", test))]
-pub(crate) use self::read::read_persisted_sections;
+pub(crate) use hdf5_pure_metadata::__private::free_space_manager::read_persisted_sections;

@@ -1,5 +1,16 @@
+use alloc::borrow::ToOwned;
+use alloc::format;
+use alloc::vec;
+
+use hdf5_pure_core::__private::BaseAddressExt;
 use hdf5_pure_core::__private::FileRange;
+use hdf5_pure_core::__private::StoredAddressExt;
+use hdf5_pure_core::BaseAddress;
+use hdf5_pure_core::DecodedStoredAddress;
+use hdf5_pure_core::FormatError;
 use hdf5_pure_core::PhysicalAddress;
+use hdf5_pure_core::StoredAddress;
+use hdf5_pure_format::__private::FormatWidths;
 use hdf5_pure_format::__private::FreeSection;
 use hdf5_pure_format::__private::FreeSpaceManagerHeader;
 use hdf5_pure_format::__private::{SECTION_CLASS_LARGE, SECTION_CLASS_SIMPLE, SECTION_CLASS_SMALL};
@@ -8,16 +19,9 @@ use test_util::free_space;
 
 use super::support;
 use crate::address::AddressMap;
-use crate::address::BaseAddress;
-use crate::address::BaseAddressExt;
-use crate::address::DecodedStoredAddress;
 use crate::address::ImageFormat;
-use crate::address::StoredAddress;
-use crate::address::StoredAddressExt;
-use crate::error::FormatError;
 use crate::free_space_manager::read;
-use crate::source::PhysicalView;
-use crate::width::FormatWidths;
+use crate::view::PhysicalView;
 
 #[rstest]
 #[case::header(
