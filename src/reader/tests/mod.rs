@@ -1387,7 +1387,7 @@ fn opening_a_named_datatype_as_a_group_is_refused() {
 fn header_of(types: &[MessageType]) -> ObjectHeader {
     ObjectHeader {
         version: ObjectHeaderVersion::Two,
-        prefix: Some(ObjectHeaderPrefix::PLAIN),
+        prefix: Some(ObjectHeaderPrefix::UNTRACKED_WITHOUT_OPTIONAL_FIELDS),
         messages: types
             .iter()
             .map(|&msg_type| crate::object_header::HeaderMessage {

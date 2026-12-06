@@ -664,7 +664,7 @@ mod tests {
     }
 
     fn decode_record(record: &[u8], width: LengthWidth) -> DataspaceRecord<'_> {
-        let message = MessageRecordLayout::PLAIN
+        let message = MessageRecordLayout::CREATION_ORDER_UNTRACKED
             .next_message(record, 0)
             .unwrap()
             .unwrap();

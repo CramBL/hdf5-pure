@@ -95,7 +95,7 @@ fn committed_attribute_matches_independent_bytes(
 }
 
 #[rstest]
-#[case::plain(HeaderFlags::default())]
+#[case::without_flags(HeaderFlags::default())]
 #[case::tracked(HeaderFlags::TRACKS_CREATION_ORDER)]
 fn attribute_composes_as_an_inline_record(#[case] header_flags: HeaderFlags) {
     let address = 0x1234;
@@ -246,8 +246,12 @@ fn attribute_body_length_is_independent_of_the_compact_record_limit() {
     .build()
     .len();
     assert_eq!(body.encoded_size(), expected_len);
-    let Err(error) = HeaderMessage::new(MessageRecordLayout::PLAIN, MessageFlags::NONE, 0, body)
-    else {
+    let Err(error) = HeaderMessage::new(
+        MessageRecordLayout::CREATION_ORDER_UNTRACKED,
+        MessageFlags::NONE,
+        0,
+        body,
+    ) else {
         panic!("expected the body to exceed the record size limit");
     };
     assert_eq!(
@@ -287,7 +291,7 @@ fn version_1_attribute_pads_its_fields_with_zeros(
 }
 
 #[rstest]
-#[case::plain(HeaderFlags::default())]
+#[case::without_flags(HeaderFlags::default())]
 #[case::tracked(HeaderFlags::TRACKS_CREATION_ORDER)]
 fn attribute_record_reports_the_range_of_its_values(#[case] header_flags: HeaderFlags) {
     let message = f64_committed_attribute();

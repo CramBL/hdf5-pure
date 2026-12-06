@@ -65,7 +65,7 @@ impl<'a> ObjectHeaderRootChunk<'a> {
     ///
     /// // A Nil message record with a 1-byte body, then a 3-byte gap.
     /// let records = [0, 1, 0, 0, 0, 0xAA, 0xBB, 0xCC];
-    /// let header = ObjectHeaderPrefix::PLAIN.encode_header(&records);
+    /// let header = ObjectHeaderPrefix::UNTRACKED_WITHOUT_OPTIONAL_FIELDS.encode_header(&records);
     /// let (root, consumed) = ObjectHeaderRootChunk::parse_prefix(&header)?;
     /// assert_eq!(consumed, header.len());
     ///

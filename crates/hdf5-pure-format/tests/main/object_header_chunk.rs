@@ -11,9 +11,9 @@ use test_util::object_header::v2::{self, HeaderFlags};
 use test_util::object_header::{Message, MessageType as FixtureType};
 
 #[rstest]
-#[case::plain_without_a_gap(HeaderFlags::default(), &[])]
-#[case::plain_gap_that_starts_like_a_record(HeaderFlags::default(), &[0x0C, 0xFF, 0xFF])]
-#[case::tracked_gap_that_holds_a_plain_record_prefix(
+#[case::without_flags_or_a_gap(HeaderFlags::default(), &[])]
+#[case::without_flags_gap_that_starts_like_a_record(HeaderFlags::default(), &[0x0C, 0xFF, 0xFF])]
+#[case::tracked_gap_that_holds_an_untracked_record_prefix(
     HeaderFlags::TRACKS_CREATION_ORDER,
     &[0x01, 0x00, 0x00, 0x00, 0xA5]
 )]
@@ -97,7 +97,11 @@ fn a_continuation_block_shorter_than_its_signature_and_checksum_is_unexpected_eo
     #[case] block: &[u8],
 ) {
     assert_eq!(
-        ObjectHeaderChunkFrame::parse_continuation(block, MessageRecordLayout::PLAIN).unwrap_err(),
+        ObjectHeaderChunkFrame::parse_continuation(
+            block,
+            MessageRecordLayout::CREATION_ORDER_UNTRACKED
+        )
+        .unwrap_err(),
         FormatError::UnexpectedEof {
             expected: 8,
             available: block.len(),
@@ -111,7 +115,11 @@ fn a_continuation_signature_is_checked_before_its_checksum() {
     block[..4].copy_from_slice(b"OHDR");
 
     assert_eq!(
-        ObjectHeaderChunkFrame::parse_continuation(&block, MessageRecordLayout::PLAIN).unwrap_err(),
+        ObjectHeaderChunkFrame::parse_continuation(
+            &block,
+            MessageRecordLayout::CREATION_ORDER_UNTRACKED
+        )
+        .unwrap_err(),
         FormatError::InvalidObjectHeaderSignature
     );
 }
@@ -129,7 +137,7 @@ fn a_damaged_chunk_is_rejected_when_checksums_are_verified(
 
     assert_eq!(
         chunk
-            .decode(&bytes, MessageRecordLayout::PLAIN)
+            .decode(&bytes, MessageRecordLayout::CREATION_ORDER_UNTRACKED)
             .unwrap_err(),
         FormatError::ChecksumMismatch {
             expected: u32::from_le_bytes(bytes[checksum_at..].try_into().unwrap()),
@@ -149,10 +157,13 @@ fn a_damaged_chunk_keeps_its_stored_checksum_and_gap_when_checksums_are_not_veri
     let bytes = damage.apply(chunk.build(HeaderFlags::default(), &GAP));
     let checksum_at = bytes.len() - checksum::CHECKSUM;
     let records_start = chunk.records_start(&bytes);
-    let record_end =
-        records_start + MessageRecordLayout::PLAIN.prefix_len() + GROUP_INFO_BODY.len();
+    let record_end = records_start
+        + MessageRecordLayout::CREATION_ORDER_UNTRACKED.prefix_len()
+        + GROUP_INFO_BODY.len();
 
-    let frame = chunk.decode(&bytes, MessageRecordLayout::PLAIN).unwrap();
+    let frame = chunk
+        .decode(&bytes, MessageRecordLayout::CREATION_ORDER_UNTRACKED)
+        .unwrap();
 
     assert_eq!(
         frame.checksum(),
@@ -179,7 +190,7 @@ fn a_damaged_chunk_keeps_its_stored_checksum_and_gap_when_checksums_are_not_veri
 
 // Each case ends the chunk in a Datatype record that declares a 2-byte body and has 1 byte of it.
 #[rstest]
-#[case::plain(HeaderFlags::default(), &[0x03, 2, 0, 0, 0x43])]
+#[case::without_flags(HeaderFlags::default(), &[0x03, 2, 0, 0, 0x43])]
 #[case::tracked(HeaderFlags::TRACKS_CREATION_ORDER, &[0x03, 2, 0, 0, 2, 0, 0x43])]
 fn the_iterator_reports_a_record_body_running_into_the_checksum(
     #[case] flags: HeaderFlags,

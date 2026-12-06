@@ -13,7 +13,7 @@ use test_util_hdf5::__private::c_object;
 use test_util_hdf5::file;
 
 #[rstest]
-#[case::plain(HeaderFlags::default(), &[0x0C, 0xFF, 0xFF])]
+#[case::without_flags(HeaderFlags::default(), &[0x0C, 0xFF, 0xFF])]
 #[case::tracked(HeaderFlags::TRACKS_CREATION_ORDER, &[0x01, 0x00, 0x00, 0x00, 0xA5])]
 fn libhdf5_and_hdf5_pure_read_a_version_2_chunk_ending_in_a_nonzero_gap(
     #[case] layout: HeaderFlags,

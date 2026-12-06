@@ -42,7 +42,7 @@ fn a_compact_edit_keeps_unchanged_record_tails_and_replans_the_changed_record() 
             &[kept.clone(), allocated("changed", b"abc")],
             HeaderFlags::default(),
         ),
-        ObjectHeaderPrefix::PLAIN,
+        ObjectHeaderPrefix::UNTRACKED_WITHOUT_OPTIONAL_FIELDS,
     );
     let mut batch = super::super::CompactBatch::parse(&region).unwrap();
     batch
@@ -260,7 +260,10 @@ fn compact_batches_assign_creation_indices_in_operation_order(#[case] variable: 
 #[case::invalid_before_remove(ErrorSequence::InvalidBeforeRemove)]
 #[case::remove_before_set(ErrorSequence::RemoveBeforeSet)]
 fn compact_batch_reports_operation_errors_in_source_order(#[case] sequence: ErrorSequence) {
-    let region = OhRegion::empty(crate::file_writer::WIDTHS, ObjectHeaderPrefix::PLAIN);
+    let region = OhRegion::empty(
+        crate::file_writer::WIDTHS,
+        ObjectHeaderPrefix::UNTRACKED_WITHOUT_OPTIONAL_FIELDS,
+    );
     let invalid = AttrOp::Set {
         name: String::new(),
         value: AttrValue::I64(1),
@@ -364,7 +367,10 @@ fn superseded_oversized_values_preserve_the_full_attribute_parsing_boundary(
     crate::FileBuilder::new().write(&path).unwrap();
     let engine = crate::edit::test_util::open_engine(&path);
     let before = engine.disk_bytes().unwrap();
-    let mut region = OhRegion::empty(crate::file_writer::WIDTHS, ObjectHeaderPrefix::PLAIN);
+    let mut region = OhRegion::empty(
+        crate::file_writer::WIDTHS,
+        ObjectHeaderPrefix::UNTRACKED_WITHOUT_OPTIONAL_FIELDS,
+    );
     let datatype = test_util::datatype::f64_le();
     let dataspace = test_util::dataspace::scalar();
     let mut body =

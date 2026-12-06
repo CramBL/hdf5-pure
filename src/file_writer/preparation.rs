@@ -1546,7 +1546,7 @@ mod tests {
             None,
             None,
             LibVer::V110,
-            super::super::HeaderOptions::PLAIN.with_widths(widths),
+            super::super::HeaderOptions::UNTRACKED_WITHOUT_OPTIONAL_FIELDS.with_widths(widths),
         );
         let measured = measured.unwrap();
         assert!(measured.header_len > 0);
@@ -1706,7 +1706,7 @@ mod tests {
                     None,
                     None,
                     LibVer::V110,
-                    super::super::HeaderOptions::PLAIN,
+                    super::super::HeaderOptions::UNTRACKED_WITHOUT_OPTIONAL_FIELDS,
                 )
                 .map(|_| ())
         };

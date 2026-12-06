@@ -89,7 +89,7 @@ fn fresh_copy_counts_replace_only_supported_destination_counts(
     let source = OhRegion::new(
         crate::file_writer::WIDTHS,
         v2::message_records(&messages, v2::HeaderFlags::default()),
-        ObjectHeaderPrefix::PLAIN,
+        ObjectHeaderPrefix::UNTRACKED_WITHOUT_OPTIONAL_FIELDS,
     );
     let original = source.clone();
     let mut destination = source.clone();

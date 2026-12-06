@@ -51,7 +51,7 @@ fn attribute_edit_rejects_invalid_stored_thresholds(
                 max_compact,
                 min_dense,
             }),
-            ..ObjectHeaderPrefix::PLAIN
+            ..ObjectHeaderPrefix::UNTRACKED_WITHOUT_OPTIONAL_FIELDS
         },
     );
     let operation = AttrOp::Set {
@@ -86,7 +86,7 @@ fn compact_overwrite_preserves_storage_above_the_stored_maximum() {
                 max_compact: 1,
                 min_dense: 1,
             }),
-            ..ObjectHeaderPrefix::PLAIN
+            ..ObjectHeaderPrefix::UNTRACKED_WITHOUT_OPTIONAL_FIELDS
         },
     );
     region.push_fixture_message(
@@ -152,7 +152,10 @@ fn bulk_attribute_edits_preserve_metadata_parse_errors(
     let path = directory.path().join("invalid-info.h5");
     FileBuilder::new().write(&path).unwrap();
     let engine = edit_test_util::open_engine(&path);
-    let mut region = OhRegion::empty(crate::file_writer::WIDTHS, ObjectHeaderPrefix::PLAIN);
+    let mut region = OhRegion::empty(
+        crate::file_writer::WIDTHS,
+        ObjectHeaderPrefix::UNTRACKED_WITHOUT_OPTIONAL_FIELDS,
+    );
     region.push_fixture_message(MessageType::ATTRIBUTE_INFO, &body);
     let operation = AttrOp::Remove {
         name: "absent".into(),
@@ -225,7 +228,10 @@ fn bulk_attribute_edits_reject_unknown_required_messages(#[case] flags: MessageF
     let path = directory.path().join("unknown-message.h5");
     FileBuilder::new().write(&path).unwrap();
     let engine = edit_test_util::open_engine(&path);
-    let mut region = OhRegion::empty(crate::file_writer::WIDTHS, ObjectHeaderPrefix::PLAIN);
+    let mut region = OhRegion::empty(
+        crate::file_writer::WIDTHS,
+        ObjectHeaderPrefix::UNTRACKED_WITHOUT_OPTIONAL_FIELDS,
+    );
     let record =
         edit_test_util::fixture_record(region.layout(), MessageType::from_u16(0xff), flags, 0, &[]);
     region.push_bytes(&record);

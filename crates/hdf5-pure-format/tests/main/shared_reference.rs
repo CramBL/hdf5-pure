@@ -313,7 +313,7 @@ fn a_placed_reference_keeps_its_message_type_and_shared_flag(
 #[test]
 fn shared_record_rejects_flags_that_forbid_sharing() {
     let Err(error) = HeaderMessage::shared(
-        MessageRecordLayout::PLAIN,
+        MessageRecordLayout::CREATION_ORDER_UNTRACKED,
         MessageFlags::CONSTANT | MessageFlags::FORBID_SHARING,
         0,
         ShareableMessageType::Datatype,

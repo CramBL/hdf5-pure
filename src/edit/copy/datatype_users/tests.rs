@@ -214,7 +214,7 @@ fn copied_users_report_record_framing_errors() {
     let mut region = OhRegion::new(
         WIDTHS,
         v2::message_records(&[Message::nil(1)], HeaderFlags::default()),
-        ObjectHeaderPrefix::PLAIN,
+        ObjectHeaderPrefix::UNTRACKED_WITHOUT_OPTIONAL_FIELDS,
     );
     region.bytes_mut()[1..3].copy_from_slice(&2u16.to_le_bytes());
     let tree = CopyTreeBuilder::default().finish(CopyNode::DatasetVerbatim {
@@ -271,7 +271,11 @@ fn foreign_copies_qualify_zero_users_at_their_source_width(#[case] offsets: Offs
     };
     let mut builder = CopyTreeBuilder::default();
     builder.push(CopyNode::DatasetVerbatim {
-        region: OhRegion::new(widths, Vec::new(), ObjectHeaderPrefix::PLAIN),
+        region: OhRegion::new(
+            widths,
+            Vec::new(),
+            ObjectHeaderPrefix::UNTRACKED_WITHOUT_OPTIONAL_FIELDS,
+        ),
         dense_attrs: DenseAttrSet::default(),
     });
     let tree = builder.finish(CopyNode::DatasetVerbatim {
@@ -281,7 +285,7 @@ fn foreign_copies_qualify_zero_users_at_their_source_width(#[case] offsets: Offs
                 &[Message::new(MessageType::DATATYPE, &datatype::f64_le())],
                 HeaderFlags::default(),
             ),
-            ObjectHeaderPrefix::PLAIN,
+            ObjectHeaderPrefix::UNTRACKED_WITHOUT_OPTIONAL_FIELDS,
         ),
         dense_attrs: DenseAttrSet::new(
             widths,
@@ -341,7 +345,7 @@ fn node(records: Vec<Message>, attrs: Vec<AttributeMessage>) -> CopyNode {
         region: OhRegion::new(
             WIDTHS,
             v2::message_records(&records, HeaderFlags::default()),
-            ObjectHeaderPrefix::PLAIN,
+            ObjectHeaderPrefix::UNTRACKED_WITHOUT_OPTIONAL_FIELDS,
         ),
         dense_attrs: DenseAttrSet::new(WIDTHS, attrs, DenseAttrCreationOrder::Untracked, [])
             .unwrap(),

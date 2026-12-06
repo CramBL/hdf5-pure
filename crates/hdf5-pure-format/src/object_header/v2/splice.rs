@@ -326,7 +326,8 @@ mod tests {
 
     #[rstest]
     fn a_replaced_record_takes_the_flags_and_the_creation_index_passed(
-        #[values(MessageRecordLayout::PLAIN, TRACKED)] layout: MessageRecordLayout,
+        #[values(MessageRecordLayout::CREATION_ORDER_UNTRACKED, TRACKED)]
+        layout: MessageRecordLayout,
     ) {
         let region = records_around(layout, first_data_layout_record(layout));
 
@@ -353,7 +354,8 @@ mod tests {
 
     #[rstest]
     fn a_replaced_body_keeps_the_flags_and_the_creation_index(
-        #[values(MessageRecordLayout::PLAIN, TRACKED)] layout: MessageRecordLayout,
+        #[values(MessageRecordLayout::CREATION_ORDER_UNTRACKED, TRACKED)]
+        layout: MessageRecordLayout,
     ) {
         let region = records_around(layout, first_data_layout_record(layout));
 
@@ -380,7 +382,8 @@ mod tests {
 
     #[rstest]
     fn the_first_record_of_the_type_is_selected(
-        #[values(MessageRecordLayout::PLAIN, TRACKED)] layout: MessageRecordLayout,
+        #[values(MessageRecordLayout::CREATION_ORDER_UNTRACKED, TRACKED)]
+        layout: MessageRecordLayout,
     ) {
         let region = records_around(layout, first_data_layout_record(layout));
         // Its own prefix follows two records with 3- and 8-byte bodies.
@@ -403,7 +406,8 @@ mod tests {
 
     #[rstest]
     fn a_region_without_the_type_has_no_record_to_replace(
-        #[values(MessageRecordLayout::PLAIN, TRACKED)] layout: MessageRecordLayout,
+        #[values(MessageRecordLayout::CREATION_ORDER_UNTRACKED, TRACKED)]
+        layout: MessageRecordLayout,
     ) {
         let region = records_around(layout, first_data_layout_record(layout));
 
@@ -417,7 +421,8 @@ mod tests {
     #[case::a_record_of_another_type(MessageType::DATASPACE, MessageType::DATA_LAYOUT)]
     #[case::a_record_of_the_type_sought(MessageType::DATA_LAYOUT, MessageType::DATA_LAYOUT)]
     fn a_record_past_the_region_is_an_error(
-        #[values(MessageRecordLayout::PLAIN, TRACKED)] layout: MessageRecordLayout,
+        #[values(MessageRecordLayout::CREATION_ORDER_UNTRACKED, TRACKED)]
+        layout: MessageRecordLayout,
         #[case] cut_type: MessageType,
         #[case] msg_type: MessageType,
     ) {
@@ -436,7 +441,8 @@ mod tests {
 
     #[rstest]
     fn a_body_wider_than_the_size_field_is_an_error(
-        #[values(MessageRecordLayout::PLAIN, TRACKED)] layout: MessageRecordLayout,
+        #[values(MessageRecordLayout::CREATION_ORDER_UNTRACKED, TRACKED)]
+        layout: MessageRecordLayout,
     ) {
         let region = records_around(layout, first_data_layout_record(layout));
         let splice = RecordSplice::first(layout, &region, MessageType::DATA_LAYOUT)
@@ -457,7 +463,8 @@ mod tests {
     #[case::short_body(vec![0x77; 6])]
     #[case::largest_body(vec![0x77; OBJECT_HEADER_MESSAGE_MAX])]
     fn replace_body_rewrites_empty_short_and_maximum_size_bodies(
-        #[values(MessageRecordLayout::PLAIN, TRACKED)] layout: MessageRecordLayout,
+        #[values(MessageRecordLayout::CREATION_ORDER_UNTRACKED, TRACKED)]
+        layout: MessageRecordLayout,
         #[case] body: Vec<u8>,
     ) {
         let region = records_around(layout, first_data_layout_record(layout));
@@ -516,7 +523,7 @@ mod tests {
     }
 
     #[rstest]
-    #[case::plain(MessageRecordLayout::PLAIN)]
+    #[case::untracked(MessageRecordLayout::CREATION_ORDER_UNTRACKED)]
     #[case::tracked(TRACKED)]
     fn replace_typed_record_sets_flags_and_creation_index(#[case] layout: MessageRecordLayout) {
         let source = records_around(layout, first_data_layout_record(layout));

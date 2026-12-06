@@ -966,7 +966,7 @@ mod tests {
         crate::edit::OhRegion::new(
             crate::file_writer::WIDTHS,
             bytes,
-            hdf5_pure_format::__private::ObjectHeaderPrefix::PLAIN,
+            hdf5_pure_format::__private::ObjectHeaderPrefix::UNTRACKED_WITHOUT_OPTIONAL_FIELDS,
         )
     }
 

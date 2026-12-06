@@ -710,7 +710,13 @@ fn link_records_reject_bodies_larger_than_the_record_size_field() {
     let view = LinkMessageView::parse_prefix(&bytes, OffsetWidth::Two).unwrap();
     let link = view.encoding(OffsetWidth::Two).unwrap();
     assert_eq!(
-        HeaderMessage::new(MessageRecordLayout::PLAIN, RecordFlags::NONE, 0, link).unwrap_err(),
+        HeaderMessage::new(
+            MessageRecordLayout::CREATION_ORDER_UNTRACKED,
+            RecordFlags::NONE,
+            0,
+            link
+        )
+        .unwrap_err(),
         FormatError::ObjectHeaderMessageTooLarge {
             message_type: 0x0006,
             size: 65_542,
@@ -719,7 +725,7 @@ fn link_records_reject_bodies_larger_than_the_record_size_field() {
 }
 
 #[rstest]
-#[case::plain(HeaderFlags(0))]
+#[case::without_flags(HeaderFlags(0))]
 #[case::tracked(HeaderFlags::TRACKS_CREATION_ORDER)]
 fn link_records_append_after_existing_bytes(#[case] flags: HeaderFlags) {
     let body = HardLink::new("child", 0x1234).build(Widths::new(2, 8));

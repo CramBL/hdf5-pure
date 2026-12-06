@@ -12,7 +12,7 @@ use test_util::object_header::v2::{self, HeaderFlags};
 use test_util::object_header::{Message, MessageFlags as FixtureFlags, MessageType as FixtureType};
 
 #[rstest]
-#[case::plain(MessageRecordLayout::PLAIN)]
+#[case::untracked(MessageRecordLayout::CREATION_ORDER_UNTRACKED)]
 #[case::tracked(MessageRecordLayout::from_header_flags(
     (HeaderFlags::TRACKS_CREATION_ORDER | HeaderFlags::INDEXES_CREATION_ORDER).0
 ))]
@@ -75,8 +75,18 @@ fn chosen_page_chunks_preserve_prefix_properties(#[case] layout: MessageRecordLa
 }
 
 #[rstest]
-#[case::plain_gap(MessageRecordLayout::PLAIN, HeaderFlags::default(), 3, false)]
-#[case::plain_nil(MessageRecordLayout::PLAIN, HeaderFlags::default(), 4, true)]
+#[case::untracked_gap(
+    MessageRecordLayout::CREATION_ORDER_UNTRACKED,
+    HeaderFlags::default(),
+    3,
+    false
+)]
+#[case::untracked_nil(
+    MessageRecordLayout::CREATION_ORDER_UNTRACKED,
+    HeaderFlags::default(),
+    4,
+    true
+)]
 #[case::tracked_gap(
     MessageRecordLayout::from_header_flags(HeaderFlags::TRACKS_CREATION_ORDER.0),
     HeaderFlags::TRACKS_CREATION_ORDER,
@@ -182,7 +192,7 @@ fn single_chunk_allocation_distinguishes_terminal_gap_from_nil_record(
     #[case] extra: usize,
     #[case] expects_nil: bool,
 ) {
-    let prefix = ObjectHeaderPrefix::PLAIN;
+    let prefix = ObjectHeaderPrefix::UNTRACKED_WITHOUT_OPTIONAL_FIELDS;
     let records = v2::message_record(
         &Message::new(FixtureType::DATATYPE, &[5, 6]),
         HeaderFlags::default(),

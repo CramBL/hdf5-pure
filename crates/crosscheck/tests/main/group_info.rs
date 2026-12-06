@@ -17,7 +17,7 @@ use test_util_hdf5::reader::ReadBackend;
 use test_util_hdf5::storage;
 
 #[rstest]
-#[case::plain(HeaderFlags::default())]
+#[case::without_flags(HeaderFlags::default())]
 #[case::tracked(HeaderFlags::TRACKS_CREATION_ORDER)]
 fn native_reader_accepts_typed_and_raw_group_records(#[case] flags: HeaderFlags) {
     let layout = MessageRecordLayout::from_header_flags(flags.0);

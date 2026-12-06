@@ -147,7 +147,7 @@ fn gathering_honors_checksum_verification_for_each_chunk(
 }
 
 #[rstest]
-#[case::plain(HeaderFlags::default())]
+#[case::without_flags(HeaderFlags::default())]
 #[case::tracked(HeaderFlags::TRACKS_CREATION_ORDER | HeaderFlags::INDEXES_CREATION_ORDER)]
 fn compact_reconstruction_preserves_records_and_optional_prefixes(
     #[case] flags: HeaderFlags,
@@ -252,7 +252,7 @@ fn compact_reconstruction_preserves_records_and_optional_prefixes(
 }
 
 #[rstest]
-#[case::plain(HeaderFlags::default())]
+#[case::without_flags(HeaderFlags::default())]
 #[case::tracked(HeaderFlags::TRACKS_CREATION_ORDER)]
 fn compact_reconstruction_checks_records_after_nil_and_file_space_info(#[case] flags: HeaderFlags) {
     let mut fixture = Predecessor::new(flags, false, false, 4);

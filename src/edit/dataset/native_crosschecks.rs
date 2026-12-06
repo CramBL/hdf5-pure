@@ -508,7 +508,7 @@ fn staged_variable_length_storage_is_native_readable_at_independent_widths(
         dataset.fill_time,
         dataset.fill.as_ref().map(PreparedFill::as_bytes),
         LibVer::V110,
-        file_writer::HeaderOptions::PLAIN.with_widths(widths),
+        file_writer::HeaderOptions::UNTRACKED_WITHOUT_OPTIONAL_FIELDS.with_widths(widths),
     )
     .unwrap();
     let dataset_addr = append_checked(&mut bytes, widths, addresses, &header);

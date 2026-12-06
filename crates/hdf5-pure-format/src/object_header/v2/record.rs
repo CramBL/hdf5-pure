@@ -46,7 +46,7 @@ const OH_FLAG_CREATION_ORDER_INDEXED: u8 = 0x08;
 impl MessageRecordLayout {
     /// The layout of a header that does not track creation order, whose record prefixes are 4
     /// bytes long.
-    pub const PLAIN: Self = Self {
+    pub const CREATION_ORDER_UNTRACKED: Self = Self {
         tracked: false,
         indexed: false,
     };

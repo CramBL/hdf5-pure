@@ -126,7 +126,7 @@ fn v1_record(declared: u16, present: usize) -> Vec<u8> {
 }
 
 #[rstest]
-#[case::plain(v2::HeaderFlags::default(), &[0x03, 2, 0, 0, 0x43])]
+#[case::without_flags(v2::HeaderFlags::default(), &[0x03, 2, 0, 0, 0x43])]
 #[case::tracked(v2::HeaderFlags::TRACKS_CREATION_ORDER, &[0x03, 2, 0, 0, 2, 0, 0x43])]
 fn an_object_header_record_body_overrunning_its_chunk_is_rejected(
     #[case] flags: v2::HeaderFlags,
@@ -181,7 +181,7 @@ fn a_record_body_crossing_its_chunk_is_rejected_before_its_type_is_interpreted(
 }
 
 #[rstest]
-#[case::plain(v2::HeaderFlags::default(), &[0x03, 2, 0], None)]
+#[case::without_flags(v2::HeaderFlags::default(), &[0x03, 2, 0], None)]
 #[case::tracked(v2::HeaderFlags::TRACKS_CREATION_ORDER, &[0x03, 2, 0, 0, 2], Some(1))]
 fn an_object_header_chunk_can_end_with_a_gap_shorter_than_a_record_prefix(
     #[case] flags: v2::HeaderFlags,

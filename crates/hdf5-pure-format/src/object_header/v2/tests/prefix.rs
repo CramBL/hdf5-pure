@@ -47,7 +47,7 @@ fn a_prefix_parses_to_the_fields_its_flags_select() {
 #[rstest]
 fn an_encoded_header_parses_back_to_its_prefix_and_messages(
     #[values(
-        MessageRecordLayout::PLAIN,
+        MessageRecordLayout::CREATION_ORDER_UNTRACKED,
         MessageRecordLayout::from_header_flags(0x0C)
     )]
     layout: MessageRecordLayout,
@@ -99,7 +99,7 @@ fn an_encoded_header_matches_the_bytes_of_an_independent_builder() {
         .build();
     let prefix = ObjectHeaderPrefix {
         times: Some(TIMES),
-        ..ObjectHeaderPrefix::PLAIN
+        ..ObjectHeaderPrefix::UNTRACKED_WITHOUT_OPTIONAL_FIELDS
     };
     let records = v2_bytes::message_records(&[message], v2_bytes::HeaderFlags::default());
 
@@ -114,7 +114,7 @@ fn a_prefix_that_is_not_version_2_is_rejected(
     #[case] byte: u8,
     #[case] expected: FormatError,
 ) {
-    let mut header = ObjectHeaderPrefix::PLAIN.encode_header(&[]);
+    let mut header = ObjectHeaderPrefix::UNTRACKED_WITHOUT_OPTIONAL_FIELDS.encode_header(&[]);
     header[at] = byte;
     assert_eq!(
         ParsedObjectHeaderPrefix::parse_prefix(&header),
@@ -123,14 +123,14 @@ fn a_prefix_that_is_not_version_2_is_rejected(
 }
 
 #[rstest]
-#[case::neither_block(ObjectHeaderPrefix::PLAIN, 0, 11)]
+#[case::neither_block(ObjectHeaderPrefix::UNTRACKED_WITHOUT_OPTIONAL_FIELDS, 0, 11)]
 #[case::the_times(
-    ObjectHeaderPrefix { times: Some(TIMES), ..ObjectHeaderPrefix::PLAIN },
+    ObjectHeaderPrefix { times: Some(TIMES), ..ObjectHeaderPrefix::UNTRACKED_WITHOUT_OPTIONAL_FIELDS },
     v2_bytes::HeaderFlags::STORES_TIMES.0,
     11 + 16
 )]
 #[case::the_phase_change(
-    ObjectHeaderPrefix { attribute_phase_change: Some(PHASE), ..ObjectHeaderPrefix::PLAIN },
+    ObjectHeaderPrefix { attribute_phase_change: Some(PHASE), ..ObjectHeaderPrefix::UNTRACKED_WITHOUT_OPTIONAL_FIELDS },
     v2_bytes::HeaderFlags::STORES_ATTRIBUTE_PHASE_CHANGE.0,
     11 + 4
 )]
@@ -149,7 +149,7 @@ fn root_chunk_with_prefix_validates_chunk_length_and_signature() {
         &Message::new(RecordType::DATASPACE, &[1, 2, 3]),
         v2_bytes::HeaderFlags::default(),
     );
-    let header = ObjectHeaderPrefix::PLAIN.encode_header(&records);
+    let header = ObjectHeaderPrefix::UNTRACKED_WITHOUT_OPTIONAL_FIELDS.encode_header(&records);
     let prefix = ParsedObjectHeaderPrefix::parse_prefix(&header).unwrap();
 
     let root = ObjectHeaderRootChunk::with_prefix(prefix, &header).unwrap();

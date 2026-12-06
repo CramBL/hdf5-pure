@@ -248,7 +248,8 @@ impl WriteEngine {
                 fd.fill_time,
                 fd.fill.as_ref().map(PreparedFill::as_bytes),
                 self.libver(),
-                file_writer::HeaderOptions::PLAIN.with_widths(self.context.widths()),
+                file_writer::HeaderOptions::UNTRACKED_WITHOUT_OPTIONAL_FIELDS
+                    .with_widths(self.context.widths()),
             )?
         };
         self.place_object_header(&oh)
@@ -1224,7 +1225,8 @@ impl WriteEngine {
             attr_info.as_ref(),
             fill_time,
             fd.fill.as_ref().map(PreparedFill::as_bytes),
-            file_writer::HeaderOptions::PLAIN.with_widths(self.context.widths()),
+            file_writer::HeaderOptions::UNTRACKED_WITHOUT_OPTIONAL_FIELDS
+                .with_widths(self.context.widths()),
         )?)
     }
 

@@ -618,7 +618,7 @@ fn record_writer_preserves_the_destination_when_the_pipeline_body_exceeds_its_li
 
     assert_eq!(
         HeaderMessage::new(
-            MessageRecordLayout::PLAIN,
+            MessageRecordLayout::CREATION_ORDER_UNTRACKED,
             MessageFlags::NONE,
             0,
             write::FilterPipeline::from_pipeline(&pipeline),

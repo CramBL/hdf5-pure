@@ -52,9 +52,9 @@ impl ParsedObjectHeaderPrefix {
     ///
     /// // A Nil message record with a 4-byte body.
     /// let records = [0, 4, 0, 0, 0, 0, 0, 0];
-    /// let header = ObjectHeaderPrefix::PLAIN.encode_header(&records);
+    /// let header = ObjectHeaderPrefix::UNTRACKED_WITHOUT_OPTIONAL_FIELDS.encode_header(&records);
     /// let parsed = ParsedObjectHeaderPrefix::parse_prefix(&header)?;
-    /// assert_eq!(parsed.prefix(), ObjectHeaderPrefix::PLAIN);
+    /// assert_eq!(parsed.prefix(), ObjectHeaderPrefix::UNTRACKED_WITHOUT_OPTIONAL_FIELDS);
     /// assert_eq!(parsed.chunk0_size(), 8);
     /// assert!(header[parsed.consumed()..].starts_with(&records));
     /// # Ok::<(), hdf5_pure_format::FormatError>(())
@@ -296,9 +296,12 @@ pub struct ObjectHeaderPrefix {
 }
 
 impl ObjectHeaderPrefix {
-    /// The prefix of a header with [`MessageRecordLayout::PLAIN`] records and neither optional
-    /// block.
-    pub const PLAIN: Self = Self::with_layout(MessageRecordLayout::PLAIN);
+    /// The prefix of a header with [`MessageRecordLayout::CREATION_ORDER_UNTRACKED`] records and
+    /// neither optional block.
+    ///
+    /// This is also the [`Default`] prefix. libhdf5 instead stores the four times by default.
+    pub const UNTRACKED_WITHOUT_OPTIONAL_FIELDS: Self =
+        Self::with_layout(MessageRecordLayout::CREATION_ORDER_UNTRACKED);
 
     /// Returns the prefix of a header whose records are in `layout`, with neither optional block.
     pub const fn with_layout(layout: MessageRecordLayout) -> Self {

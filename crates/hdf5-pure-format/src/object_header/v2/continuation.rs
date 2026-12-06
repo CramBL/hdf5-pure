@@ -45,7 +45,7 @@ impl ObjectHeaderContinuation {
     ///
     /// let widths = FormatWidths::from_sizes(2, 4)?;
     /// let region = [0x10, 8, 0, 0, 0x34, 0x12, 0x00, 0x1a, 1, 0, 0xa5, 0xa5];
-    /// let record = MessageRecordLayout::PLAIN
+    /// let record = MessageRecordLayout::CREATION_ORDER_UNTRACKED
     ///     .next_message(&region, 0)?
     ///     .expect("the region holds one record");
     /// let continuation = ObjectHeaderContinuation::decode(record.body_with_origin(), widths)?;

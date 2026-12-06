@@ -1304,7 +1304,7 @@ fn object_header_record_layout_body_retains_allocated_tail_while_exact_object_re
     let mut allocated = exact.clone();
     allocated.extend_from_slice(&[0xaa, 0xbb, 0xcc]);
 
-    let record_layout = MessageRecordLayout::PLAIN;
+    let record_layout = MessageRecordLayout::CREATION_ORDER_UNTRACKED;
     let record_bytes = HeaderMessage::raw(
         record_layout,
         MessageFlags::NONE,

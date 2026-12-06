@@ -234,7 +234,7 @@ fn resizing_a_version_one_dataspace_preserves_other_fields_and_the_record_tail(
         &Message::new(RecordType::DATASPACE, &body),
         HeaderFlags::default(),
     );
-    let message = MessageRecordLayout::PLAIN
+    let message = MessageRecordLayout::CREATION_ORDER_UNTRACKED
         .next_message(&record, 0)
         .unwrap()
         .unwrap();

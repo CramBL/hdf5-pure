@@ -124,7 +124,7 @@ fn record_batch_rejects_different_creation_index_presence() {
         layout: MessageRecordLayout::from_header_flags(
             v2_bytes::HeaderFlags::TRACKS_CREATION_ORDER.0,
         ),
-        ..ObjectHeaderPrefix::PLAIN
+        ..ObjectHeaderPrefix::UNTRACKED_WITHOUT_OPTIONAL_FIELDS
     };
     let record = HeaderMessage::raw(
         tracked.layout,
@@ -134,9 +134,11 @@ fn record_batch_rejects_different_creation_index_presence() {
         &[7],
     )
     .unwrap();
-    let error =
-        ObjectHeaderWriter::with_records(ObjectHeaderPrefix::PLAIN, &[Some(record.as_record())])
-            .unwrap_err();
+    let error = ObjectHeaderWriter::with_records(
+        ObjectHeaderPrefix::UNTRACKED_WITHOUT_OPTIONAL_FIELDS,
+        &[Some(record.as_record())],
+    )
+    .unwrap_err();
     assert_eq!(
         error,
         FormatError::Internal(
@@ -217,7 +219,7 @@ fn large_header_uses_2byte_chunk_size() {
 #[rstest]
 fn message_at_the_size_field_limit_serializes(
     #[values(
-        ObjectHeaderPrefix::PLAIN,
+        ObjectHeaderPrefix::UNTRACKED_WITHOUT_OPTIONAL_FIELDS,
         ObjectHeaderPrefix::with_layout(MessageRecordLayout::from_header_flags(v2_bytes::HeaderFlags::TRACKS_CREATION_ORDER.0))
     )]
     prefix: ObjectHeaderPrefix,
@@ -288,7 +290,7 @@ fn finalized_writer_encode_matches_serialize_and_checks_output_bounds(
             }),
         }
     } else {
-        ObjectHeaderPrefix::PLAIN
+        ObjectHeaderPrefix::UNTRACKED_WITHOUT_OPTIONAL_FIELDS
     };
     let build = || {
         let mut writer = ObjectHeaderWriter::with_prefix(prefix);

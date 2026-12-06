@@ -4397,7 +4397,9 @@ mod tests {
         assert_eq!(chunk_len, prefix.chunk0_len().unwrap());
         let messages_at = oh_addr + prefix.consumed().to_u64();
         let messages_end = oh_addr + chunk_len.to_u64() - test_util::checksum::CHECKSUM.to_u64();
-        let record_prefix = MessageRecordLayout::PLAIN.prefix_len().to_u64();
+        let record_prefix = MessageRecordLayout::CREATION_ORDER_UNTRACKED
+            .prefix_len()
+            .to_u64();
         assert_eq!(
             walk.messages
                 .iter()

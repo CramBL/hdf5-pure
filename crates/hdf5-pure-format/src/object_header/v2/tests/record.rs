@@ -7,7 +7,7 @@ use crate::object_header::v2::HeaderMessage;
 
 #[rstest]
 #[case::a_record_that_ends_the_region(
-    MessageRecordLayout::PLAIN,
+    MessageRecordLayout::CREATION_ORDER_UNTRACKED,
     &[0x01, 2, 0, 0x01, 7, 8],
     Ok(Some(MessageRecord {
         msg_type: MessageType::DATASPACE,
@@ -30,10 +30,10 @@ use crate::object_header::v2::HeaderMessage;
         body: &[7],
     }))
 )]
-#[case::a_tail_shorter_than_a_record_prefix(MessageRecordLayout::PLAIN, &[0x01, 2, 0], Ok(None))]
+#[case::a_tail_shorter_than_a_record_prefix(MessageRecordLayout::CREATION_ORDER_UNTRACKED, &[0x01, 2, 0], Ok(None))]
 #[case::a_tail_shorter_than_a_tracked_prefix(TRACKED, &[0x01, 0, 0, 0, 0x34], Ok(None))]
 #[case::a_body_past_the_region(
-    MessageRecordLayout::PLAIN,
+    MessageRecordLayout::CREATION_ORDER_UNTRACKED,
     &[0x01, 3, 0, 0, 7, 8],
     Err(FormatError::UnexpectedEof { expected: 7, available: 6 })
 )]
@@ -46,7 +46,7 @@ fn a_record_is_read_within_its_region(
 }
 
 #[rstest]
-#[case::plain(MessageRecordLayout::PLAIN, &[0x01, 2, 0, 0x01, 7, 8, 0xA5][..], 4, 6)]
+#[case::untracked(MessageRecordLayout::CREATION_ORDER_UNTRACKED, &[0x01, 2, 0, 0x01, 7, 8, 0xA5][..], 4, 6)]
 #[case::tracked(TRACKED, &[0x01, 1, 0, 0, 0x34, 0x12, 7, 0xA5][..], 6, 7)]
 fn a_record_consumes_its_prefix_and_declared_body(
     #[case] layout: MessageRecordLayout,
@@ -63,9 +63,9 @@ fn a_record_consumes_its_prefix_and_declared_body(
 }
 
 #[rstest]
-#[case::inside_the_prefix(MessageRecordLayout::PLAIN, &[0x01, 2, 0][..], 4)]
+#[case::inside_the_prefix(MessageRecordLayout::CREATION_ORDER_UNTRACKED, &[0x01, 2, 0][..], 4)]
 #[case::inside_the_creation_index(TRACKED, &[0x01, 2, 0, 0, 0x34][..], 6)]
-#[case::inside_the_body(MessageRecordLayout::PLAIN, &[0x01, 2, 0, 0, 7][..], 6)]
+#[case::inside_the_body(MessageRecordLayout::CREATION_ORDER_UNTRACKED, &[0x01, 2, 0, 0, 7][..], 6)]
 fn a_truncated_record_is_rejected(
     #[case] layout: MessageRecordLayout,
     #[case] input: &[u8],
@@ -81,8 +81,8 @@ fn a_truncated_record_is_rejected(
 }
 
 #[rstest]
-#[case::plain_gap(
-    MessageRecordLayout::PLAIN,
+#[case::untracked_gap(
+    MessageRecordLayout::CREATION_ORDER_UNTRACKED,
     &[0x01, 1, 0, 0, 7, 0x0C, 0xFF, 0xFF][..],
     MessageRecord {
         msg_type: MessageType::DATASPACE,
@@ -94,7 +94,7 @@ fn a_truncated_record_is_rejected(
     },
     5
 )]
-#[case::tracked_gap_holding_a_plain_prefix(
+#[case::tracked_gap_holding_an_untracked_prefix(
     TRACKED,
     &[0x01, 1, 0, 0, 0x34, 0x12, 7, 0x01, 0, 0, 0, 0xA5][..],
     MessageRecord {
@@ -126,7 +126,7 @@ fn records_end_at_a_gap_shorter_than_the_record_prefix(
 }
 
 #[rstest]
-#[case::a_plain_record(MessageRecordLayout::PLAIN, &[0x01, 0, 0, 0][..], None)]
+#[case::an_untracked_record(MessageRecordLayout::CREATION_ORDER_UNTRACKED, &[0x01, 0, 0, 0][..], None)]
 #[case::a_tracked_record(TRACKED, &[0x01, 0, 0, 0, 0x34, 0x12][..], Some(0x1234))]
 #[case::a_tracked_record_cut_short(TRACKED, &[0x01, 0, 0, 0, 0x34][..], None)]
 fn a_creation_index_is_read_where_the_layout_has_one(
@@ -138,7 +138,7 @@ fn a_creation_index_is_read_where_the_layout_has_one(
 }
 
 #[rstest]
-#[case::plain(MessageRecordLayout::PLAIN, &[0x0C, 1, 0, 0x02, 0xAA][..])]
+#[case::untracked(MessageRecordLayout::CREATION_ORDER_UNTRACKED, &[0x0C, 1, 0, 0x02, 0xAA][..])]
 #[case::tracked(TRACKED, &[0x0C, 1, 0, 0x02, 0x02, 0x01, 0xAA][..])]
 fn a_record_stores_a_creation_index_only_where_the_header_tracks_one(
     #[case] layout: MessageRecordLayout,
@@ -160,7 +160,7 @@ fn a_record_stores_a_creation_index_only_where_the_header_tracks_one(
 }
 
 #[rstest]
-#[case::plain(MessageRecordLayout::PLAIN, &[0x0A, 1, 0, 0, 0xAA][..])]
+#[case::untracked(MessageRecordLayout::CREATION_ORDER_UNTRACKED, &[0x0A, 1, 0, 0, 0xAA][..])]
 #[case::tracked(TRACKED, &[0x0A, 1, 0, 0, 0, 0, 0xAA][..])]
 fn group_info_encodes_the_supplied_zero_index_only_when_tracked(
     #[case] layout: MessageRecordLayout,

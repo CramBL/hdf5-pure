@@ -8,7 +8,7 @@ use test_util::object_header::v2::{self, HeaderFlags};
 use test_util::object_header::{Message, MessageFlags as FixtureFlags, MessageType as FixtureType};
 
 #[rstest]
-#[case::plain(HeaderFlags::default())]
+#[case::without_flags(HeaderFlags::default())]
 #[case::tracked(HeaderFlags::TRACKS_CREATION_ORDER)]
 fn splice_writer_preserves_record_metadata_and_surrounding_bytes_for_a_typed_body(
     #[case] flags: HeaderFlags,
@@ -64,7 +64,7 @@ fn splice_writer_preserves_the_destination_when_typed_record_fails(
     #[case] flags: FixtureFlags,
     #[case] expected: FormatError,
 ) {
-    let layout = MessageRecordLayout::PLAIN;
+    let layout = MessageRecordLayout::CREATION_ORDER_UNTRACKED;
     let source = v2::message_record(
         &Message::new(fixture_type, &[0x37; 4]).with_flags(flags),
         HeaderFlags::default(),
@@ -104,7 +104,7 @@ fn splice_writer_preserves_shared_record_metadata_during_raw_replacement() {
 }
 
 #[rstest]
-#[case::plain(HeaderFlags::default())]
+#[case::without_flags(HeaderFlags::default())]
 #[case::tracked(HeaderFlags::TRACKS_CREATION_ORDER)]
 fn typed_replacement_omits_source_allocated_tail_while_preserving_opaque_neighbors(
     #[case] flags: HeaderFlags,

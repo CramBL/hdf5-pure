@@ -1144,7 +1144,8 @@ mod tests {
         &[u64::MAX; info_bytes::VERSION_0_MANAGERS],
     ))]
     fn an_extension_rewrite_preserves_record_metadata_and_unrelated_bytes(
-        #[values(MessageRecordLayout::PLAIN, TRACKED)] layout: MessageRecordLayout,
+        #[values(MessageRecordLayout::CREATION_ORDER_UNTRACKED, TRACKED)]
+        layout: MessageRecordLayout,
         #[case] repeated: bool,
         #[case] source_body: Vec<u8>,
     ) {
@@ -1251,7 +1252,7 @@ mod tests {
     }
 
     #[rstest]
-    #[case::plain(MessageRecordLayout::PLAIN)]
+    #[case::untracked(MessageRecordLayout::CREATION_ORDER_UNTRACKED)]
     #[case::tracked(TRACKED)]
     fn allocated_headers_keep_compact_attribute_normalization(#[case] layout: MessageRecordLayout) {
         let message = AttributeName::try_from("audit_counter")
@@ -1316,7 +1317,10 @@ mod tests {
 
     #[cfg(any(target_arch = "x86_64", target_arch = "aarch64"))]
     #[rstest]
-    #[case::plain(MessageRecordLayout::PLAIN, "plain_extension_growth")]
+    #[case::untracked(
+        MessageRecordLayout::CREATION_ORDER_UNTRACKED,
+        "untracked_extension_growth"
+    )]
     #[case::tracked(TRACKED, "tracked_extension_growth")]
     fn a_growing_extension_rewrite_keeps_the_allocation_count(
         #[case] layout: MessageRecordLayout,
@@ -1366,7 +1370,8 @@ mod tests {
     #[case::before_replacement(false)]
     #[case::after_replacement(true)]
     fn an_extension_rewrite_rejects_a_record_past_the_source_region(
-        #[values(MessageRecordLayout::PLAIN, TRACKED)] layout: MessageRecordLayout,
+        #[values(MessageRecordLayout::CREATION_ORDER_UNTRACKED, TRACKED)]
+        layout: MessageRecordLayout,
         #[case] after_replacement: bool,
     ) {
         let info = file_space_info::persistent_placeholder(
@@ -1399,7 +1404,8 @@ mod tests {
 
     #[rstest]
     fn an_extension_without_file_space_info_is_rejected(
-        #[values(MessageRecordLayout::PLAIN, TRACKED)] layout: MessageRecordLayout,
+        #[values(MessageRecordLayout::CREATION_ORDER_UNTRACKED, TRACKED)]
+        layout: MessageRecordLayout,
     ) {
         let info = file_space_info::persistent_placeholder(
             FileSpaceStrategy::Page,

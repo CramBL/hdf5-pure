@@ -193,7 +193,7 @@ pub fn parse_from_source_filtered<S: ReadAt<PhysicalAddress> + ?Sized>(
 /// };
 /// use hdf5_pure_metadata::__private::object_header;
 ///
-/// let bytes = ObjectHeaderPrefix::PLAIN.encode_header(&[]);
+/// let bytes = ObjectHeaderPrefix::UNTRACKED_WITHOUT_OPTIONAL_FIELDS.encode_header(&[]);
 /// let mut allocations = Vec::new();
 /// let header = object_header::parse_from_source_with_chunk_observer(
 ///     bytes.as_slice(),

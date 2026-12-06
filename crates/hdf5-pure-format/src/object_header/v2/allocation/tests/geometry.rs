@@ -16,7 +16,7 @@ use crate::width::{FormatWidths, UintWidth};
 #[test]
 fn too_many_owned_chunks_are_rejected() {
     let err = ObjectHeaderAllocation::new(
-        ObjectHeaderPrefix::PLAIN,
+        ObjectHeaderPrefix::UNTRACKED_WITHOUT_OPTIONAL_FIELDS,
         FormatWidths::from_sizes(8, 8).unwrap(),
         StoredAddress::new(128),
         17_000_000,
@@ -30,7 +30,7 @@ fn too_many_owned_chunks_are_rejected() {
 #[test]
 fn oversized_materialization_is_rejected() {
     let err = ObjectHeaderAllocation::new(
-        ObjectHeaderPrefix::PLAIN,
+        ObjectHeaderPrefix::UNTRACKED_WITHOUT_OPTIONAL_FIELDS,
         FormatWidths::from_sizes(8, 8).unwrap(),
         StoredAddress::new(128),
         u64::MAX,
@@ -50,7 +50,7 @@ fn oversized_materialization_is_rejected() {
 #[test]
 fn narrow_continuation_lengths_bound_each_child_allocation() {
     let plan = ObjectHeaderAllocation::new(
-        ObjectHeaderPrefix::PLAIN,
+        ObjectHeaderPrefix::UNTRACKED_WITHOUT_OPTIONAL_FIELDS,
         FormatWidths::from_sizes(8, 2).unwrap(),
         StoredAddress::new(128),
         1_048_576,
@@ -81,7 +81,7 @@ fn malformed_later_records_are_rejected_before_encoding() {
     );
     records.extend([1, 4, 0, 0, 1]);
     let err = ObjectHeaderAllocation::new(
-        ObjectHeaderPrefix::PLAIN,
+        ObjectHeaderPrefix::UNTRACKED_WITHOUT_OPTIONAL_FIELDS,
         FormatWidths::from_sizes(8, 8).unwrap(),
         StoredAddress::new(128),
         128,
@@ -105,7 +105,7 @@ fn external_continuation_records_require_flattening() {
         HeaderFlags::default(),
     );
     let err = ObjectHeaderAllocation::new(
-        ObjectHeaderPrefix::PLAIN,
+        ObjectHeaderPrefix::UNTRACKED_WITHOUT_OPTIONAL_FIELDS,
         FormatWidths::from_sizes(8, 8).unwrap(),
         StoredAddress::new(128),
         128,
@@ -128,7 +128,7 @@ fn insufficient_capacity_is_rejected() {
         HeaderFlags::default(),
     );
     let err = ObjectHeaderAllocation::new(
-        ObjectHeaderPrefix::PLAIN,
+        ObjectHeaderPrefix::UNTRACKED_WITHOUT_OPTIONAL_FIELDS,
         FormatWidths::from_sizes(8, 8).unwrap(),
         StoredAddress::new(128),
         16,
@@ -151,7 +151,7 @@ fn the_last_supported_chunk_fits_without_materializing_its_payload() {
         HeaderFlags::default(),
     );
     let plan = ObjectHeaderAllocation::new(
-        ObjectHeaderPrefix::PLAIN,
+        ObjectHeaderPrefix::UNTRACKED_WITHOUT_OPTIONAL_FIELDS,
         FormatWidths::from_sizes(8, 8).unwrap(),
         StoredAddress::new(128),
         16_785_144,
@@ -161,7 +161,7 @@ fn the_last_supported_chunk_fits_without_materializing_its_payload() {
     assert_eq!(plan.chunks().len(), 256);
     assert_eq!(plan.chunks().map(|(_, len)| len).sum::<u64>(), 16_785_144);
     let err = ObjectHeaderAllocation::new(
-        ObjectHeaderPrefix::PLAIN,
+        ObjectHeaderPrefix::UNTRACKED_WITHOUT_OPTIONAL_FIELDS,
         FormatWidths::from_sizes(8, 8).unwrap(),
         StoredAddress::new(128),
         16_785_145,
@@ -172,7 +172,7 @@ fn the_last_supported_chunk_fits_without_materializing_its_payload() {
 }
 
 #[rstest]
-#[case::plain_gap(HeaderFlags::default(), 13)]
+#[case::without_flags_gap(HeaderFlags::default(), 13)]
 #[case::tracked_first_gap(TRACKED_FLAGS, 13)]
 #[case::tracked_second_gap(TRACKED_FLAGS, 15)]
 #[case::tracked_third_gap(TRACKED_FLAGS, 16)]
@@ -200,7 +200,7 @@ fn empty_capacity_without_a_complete_representation_is_rejected(
 }
 
 #[rstest]
-#[case::plain(HeaderFlags::default(), &[11..=11, 15..=266, 12..=12, 16..=65_547, 14..=14, 18..=65_553, 18..=18, 22..=65_557], 12..=65_547, 28..=65_567)]
+#[case::without_flags(HeaderFlags::default(), &[11..=11, 15..=266, 12..=12, 16..=65_547, 14..=14, 18..=65_553, 18..=18, 22..=65_557], 12..=65_547, 28..=65_567)]
 #[case::tracked(TRACKED_FLAGS, &[11..=11, 17..=266, 12..=12, 18..=65_547, 14..=14, 20..=65_555, 18..=18, 24..=65_559], 14..=65_549, 30..=65_571)]
 fn empty_geometry_exposes_exact_framing_ranges(
     #[case] flags: HeaderFlags,
@@ -235,7 +235,7 @@ fn chosen_chunk_lengths_reject_unrepresentable_records(
     #[case] length: u64,
 ) {
     let geometry = ObjectHeaderAllocationGeometry::new(
-        ObjectHeaderPrefix::PLAIN,
+        ObjectHeaderPrefix::UNTRACKED_WITHOUT_OPTIONAL_FIELDS,
         FormatWidths::from_sizes(8, 8).unwrap(),
         &[],
     )
@@ -259,7 +259,7 @@ fn chosen_root_lengths_select_a_representable_size_field(
     #[case] width: UintWidth,
 ) {
     let geometry = ObjectHeaderAllocationGeometry::new(
-        ObjectHeaderPrefix::PLAIN,
+        ObjectHeaderPrefix::UNTRACKED_WITHOUT_OPTIONAL_FIELDS,
         FormatWidths::from_sizes(8, 8).unwrap(),
         &[],
     )
@@ -285,7 +285,7 @@ fn chosen_chunks_keep_the_chunk_count_limit(#[case] count: usize) {
     lengths[0] = 31;
     lengths[count - 1] = 12;
     let geometry = ObjectHeaderAllocationGeometry::new(
-        ObjectHeaderPrefix::PLAIN,
+        ObjectHeaderPrefix::UNTRACKED_WITHOUT_OPTIONAL_FIELDS,
         FormatWidths::from_sizes(8, 8).unwrap(),
         &[],
     )
@@ -304,7 +304,7 @@ fn chosen_chunks_keep_the_chunk_count_limit(#[case] count: usize) {
 #[test]
 fn narrow_length_fields_bound_exposed_and_chosen_chunks() {
     let geometry = ObjectHeaderAllocationGeometry::new(
-        ObjectHeaderPrefix::PLAIN,
+        ObjectHeaderPrefix::UNTRACKED_WITHOUT_OPTIONAL_FIELDS,
         FormatWidths::from_sizes(8, 2).unwrap(),
         &[],
     )
@@ -326,7 +326,7 @@ fn narrow_length_fields_bound_exposed_and_chosen_chunks() {
 #[test]
 fn chosen_chunk_length_sum_overflow_is_rejected() {
     let geometry = ObjectHeaderAllocationGeometry::new(
-        ObjectHeaderPrefix::PLAIN,
+        ObjectHeaderPrefix::UNTRACKED_WITHOUT_OPTIONAL_FIELDS,
         FormatWidths::from_sizes(8, 8).unwrap(),
         &[],
     )

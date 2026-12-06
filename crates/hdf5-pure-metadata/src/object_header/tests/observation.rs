@@ -21,7 +21,7 @@ use test_util::widths::Widths;
 
 #[rstest]
 #[case::version_1(Version::One)]
-#[case::version_2_plain(Version::Plain)]
+#[case::version_2_untracked(Version::Untracked)]
 #[case::version_2_tracked(Version::Tracked)]
 fn chunk_observation_preserves_reads_records_and_complete_geometry(
     #[case] version: Version,
@@ -53,7 +53,7 @@ fn chunk_observation_preserves_reads_records_and_complete_geometry(
     let probe_bytes = v2::SIGNATURE.len()
         + match version {
             Version::One => V1_LENGTH_PROBE,
-            Version::Plain | Version::Tracked => {
+            Version::Untracked | Version::Tracked => {
                 hdf5_pure_format::__private::OBJECT_HEADER_PREFIX_MAX_LEN
             }
         };
@@ -176,7 +176,7 @@ fn chunk_observation_preserves_rejection_after_an_earlier_chunk(#[case] mode: Ac
 
 #[rstest]
 #[case::version_1(Version::One)]
-#[case::version_2_plain(Version::Plain)]
+#[case::version_2_untracked(Version::Untracked)]
 #[case::version_2_tracked(Version::Tracked)]
 fn a_source_failure_preserves_only_preceding_chunk_observations(#[case] version: Version) {
     let mut fixture = Fixture::new(version, 8);
@@ -202,7 +202,7 @@ fn a_source_failure_preserves_only_preceding_chunk_observations(#[case] version:
     );
     let expected = match version {
         Version::One => vec![ROOT, BASE + FIRST],
-        Version::Plain | Version::Tracked => vec![ROOT, BASE + FIRST, BASE + SECOND],
+        Version::Untracked | Version::Tracked => vec![ROOT, BASE + FIRST, BASE + SECOND],
     };
     assert_eq!(observed, expected);
 }
@@ -251,7 +251,7 @@ fn chunk_observation_preserves_checksum_feature_policy() {
 #[derive(Clone, Copy)]
 enum Version {
     One,
-    Plain,
+    Untracked,
     Tracked,
 }
 
@@ -259,7 +259,7 @@ impl Version {
     fn layout(self) -> Option<MessageRecordLayout> {
         match self {
             Self::One => None,
-            Self::Plain => Some(MessageRecordLayout::PLAIN),
+            Self::Untracked => Some(MessageRecordLayout::CREATION_ORDER_UNTRACKED),
             Self::Tracked => Some(MessageRecordLayout::from_header_flags(
                 v2::HeaderFlags::TRACKS_CREATION_ORDER.0
                     | v2::HeaderFlags::INDEXES_CREATION_ORDER.0,
@@ -268,7 +268,7 @@ impl Version {
     }
     fn flags(self) -> v2::HeaderFlags {
         match self {
-            Self::One | Self::Plain => v2::HeaderFlags::CHUNK_SIZE_WIDTH,
+            Self::One | Self::Untracked => v2::HeaderFlags::CHUNK_SIZE_WIDTH,
             Self::Tracked => {
                 v2::HeaderFlags::CHUNK_SIZE_WIDTH
                     | v2::HeaderFlags::TRACKS_CREATION_ORDER
@@ -281,13 +281,13 @@ impl Version {
     fn order(self) -> [usize; 4] {
         match self {
             Self::One => [0, 1, 3, 2],
-            Self::Plain | Self::Tracked => [0, 1, 2, 3],
+            Self::Untracked | Self::Tracked => [0, 1, 2, 3],
         }
     }
     fn records(self, messages: &[Message]) -> Vec<u8> {
         match self {
             Self::One => v1::message_records(messages),
-            Self::Plain | Self::Tracked => v2::message_records(messages, self.flags()),
+            Self::Untracked | Self::Tracked => v2::message_records(messages, self.flags()),
         }
     }
 }
@@ -315,11 +315,11 @@ impl Fixture {
                 change: 33,
                 birth: 44,
             }),
-            Version::One | Version::Plain => None,
+            Version::One | Version::Untracked => None,
         };
         let flags = match version {
             Version::One => 0,
-            Version::Plain | Version::Tracked => version.flags().0,
+            Version::Untracked | Version::Tracked => version.flags().0,
         };
         let widths = Widths {
             offset: usize::from(width),
@@ -356,7 +356,7 @@ impl Fixture {
                         records.clone()
                     }
                 }
-                Version::Plain | Version::Tracked => {
+                Version::Untracked | Version::Tracked => {
                     if address == ROOT {
                         let header = v2::Header::new().flags(version.flags()).messages(messages);
                         match times {
@@ -376,7 +376,7 @@ impl Fixture {
                         0
                     }
                 }
-                Version::Plain | Version::Tracked => {
+                Version::Untracked | Version::Tracked => {
                     bytes.len() - records.len() - checksum::CHECKSUM
                 }
             };

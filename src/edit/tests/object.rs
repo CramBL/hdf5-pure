@@ -1075,7 +1075,10 @@ fn a_heap_reference_is_rewrapped_as_a_heap_reference() {
 
 #[test]
 fn a_rewrapped_shared_message_keeps_its_flag() {
-    let mut region = OhRegion::empty(crate::file_writer::WIDTHS, ObjectHeaderPrefix::PLAIN);
+    let mut region = OhRegion::empty(
+        crate::file_writer::WIDTHS,
+        ObjectHeaderPrefix::UNTRACKED_WITHOUT_OPTIONAL_FIELDS,
+    );
     region.push_bytes(&edit_test_util::fixture_record(
         region.layout(),
         MessageType::ATTRIBUTE,
@@ -1103,7 +1106,7 @@ fn reject_foreign_addresses_rejects_any_shared_message() {
 
 #[test]
 fn a_record_walk_steps_by_the_width_the_header_declares() {
-    for layout in [MessageRecordLayout::PLAIN, TRACKED] {
+    for layout in [MessageRecordLayout::CREATION_ORDER_UNTRACKED, TRACKED] {
         let region = attr_region(layout, &[("alpha", 0), ("beta", 7)], 8);
         assert_eq!(
             walk_attrs(&region),
@@ -1124,7 +1127,7 @@ fn a_record_walk_steps_by_the_width_the_header_declares() {
     let misread = OhRegion::new(
         crate::file_writer::WIDTHS,
         tracked.to_vec(),
-        ObjectHeaderPrefix::PLAIN,
+        ObjectHeaderPrefix::UNTRACKED_WITHOUT_OPTIONAL_FIELDS,
     );
     let mut p = 0;
     let mut agreed = true;
@@ -1140,7 +1143,7 @@ fn a_record_walk_steps_by_the_width_the_header_declares() {
 
 #[test]
 fn a_rebuilt_header_declares_the_record_layout_it_used() {
-    for layout in [MessageRecordLayout::PLAIN, TRACKED] {
+    for layout in [MessageRecordLayout::CREATION_ORDER_UNTRACKED, TRACKED] {
         let region = attr_region(layout, &[("alpha", 3)], 4);
         let header = edit::object_header::build_v2_object_header(&region).unwrap();
         let (range, read_back) = edit::object_header::oh_region_at(
@@ -1169,7 +1172,7 @@ fn a_rebuilt_header_declares_the_record_layout_it_used() {
 
 #[test]
 fn a_headers_optional_prefix_blocks_survive_a_rebuild() {
-    for layout in [MessageRecordLayout::PLAIN, TRACKED] {
+    for layout in [MessageRecordLayout::CREATION_ORDER_UNTRACKED, TRACKED] {
         for times in [None, Some(FIXTURE_TIMES)] {
             for attribute_phase_change in [None, Some(FIXTURE_PHASE)] {
                 let props = ObjectHeaderPrefix {
@@ -1225,7 +1228,7 @@ fn a_headers_optional_prefix_blocks_survive_a_rebuild() {
 fn a_rebuild_stamps_the_modification_and_change_times() {
     let props = ObjectHeaderPrefix {
         times: Some(FIXTURE_TIMES),
-        ..ObjectHeaderPrefix::PLAIN
+        ..ObjectHeaderPrefix::UNTRACKED_WITHOUT_OPTIONAL_FIELDS
     };
     let region = attr_region_in(props, &[("alpha", 0)], 1);
 
@@ -1283,7 +1286,7 @@ fn a_truncated_prefix_with_optional_blocks_is_rejected(#[case] cut: usize) {
     let props = ObjectHeaderPrefix {
         times: Some(FIXTURE_TIMES),
         attribute_phase_change: Some(FIXTURE_PHASE),
-        ..ObjectHeaderPrefix::PLAIN
+        ..ObjectHeaderPrefix::UNTRACKED_WITHOUT_OPTIONAL_FIELDS
     };
     let region = attr_region_in(props, &[("alpha", 0)], 1);
     let header = v2_header_bytes(props, &region);
@@ -1530,7 +1533,8 @@ fn a_tracked_header_without_an_info_message_gains_one() {
 #[case::contiguous(Some(layout_bytes::contiguous(0x800, 4)))]
 #[case::chunked(Some(layout_bytes::chunked(0x900, &[4], 1)))]
 fn rebuild_compact_layout_replaces_only_the_first_layout(
-    #[values(MessageRecordLayout::PLAIN, TRACKED)] record_layout: MessageRecordLayout,
+    #[values(MessageRecordLayout::CREATION_ORDER_UNTRACKED, TRACKED)]
+    record_layout: MessageRecordLayout,
     #[case] later_layout: Option<Vec<u8>>,
 ) {
     let region = |inline: &[u8]| {
@@ -1622,7 +1626,8 @@ fn rebuild_compact_layout_rejects(
 
 #[rstest]
 fn replace_layout_message_replaces_only_the_first_layout_record(
-    #[values(MessageRecordLayout::PLAIN, TRACKED)] record_layout: MessageRecordLayout,
+    #[values(MessageRecordLayout::CREATION_ORDER_UNTRACKED, TRACKED)]
+    record_layout: MessageRecordLayout,
 ) {
     let region = rewrite_fixture(
         record_layout,
@@ -1653,7 +1658,8 @@ fn replace_layout_message_replaces_only_the_first_layout_record(
 
 #[rstest]
 fn replace_dataspace_message_replaces_only_the_first_dataspace_record(
-    #[values(MessageRecordLayout::PLAIN, TRACKED)] record_layout: MessageRecordLayout,
+    #[values(MessageRecordLayout::CREATION_ORDER_UNTRACKED, TRACKED)]
+    record_layout: MessageRecordLayout,
 ) {
     let region = rewrite_fixture(
         record_layout,
@@ -1794,7 +1800,7 @@ fn malformed_message_region_returns_a_header_build_error() {
     let err = edit::object_header::build_v2_object_header(&OhRegion::new(
         crate::file_writer::WIDTHS,
         region,
-        ObjectHeaderPrefix::PLAIN,
+        ObjectHeaderPrefix::UNTRACKED_WITHOUT_OPTIONAL_FIELDS,
     ))
     .unwrap_err();
     common::assert_unsupported(err, "malformed object header message");
@@ -1811,7 +1817,7 @@ fn rebuilt_inline_attributes_include_attribute_info() {
     let oh = edit::object_header::build_v2_object_header(&OhRegion::new(
         crate::file_writer::WIDTHS,
         region.clone(),
-        ObjectHeaderPrefix::PLAIN,
+        ObjectHeaderPrefix::UNTRACKED_WITHOUT_OPTIONAL_FIELDS,
     ))
     .unwrap();
     assert_eq!(&oh[..4], b"OHDR");
@@ -2117,11 +2123,19 @@ fn link_bodies(region: &OhRegion) -> Vec<&[u8]> {
 }
 
 fn message_record(msg_type: MessageType, body: &[u8]) -> Vec<u8> {
-    edit_test_util::fixture_message(MessageRecordLayout::PLAIN, msg_type, body)
+    edit_test_util::fixture_message(
+        MessageRecordLayout::CREATION_ORDER_UNTRACKED,
+        msg_type,
+        body,
+    )
 }
 
 fn plain_region(bytes: Vec<u8>) -> OhRegion {
-    OhRegion::new(crate::file_writer::WIDTHS, bytes, ObjectHeaderPrefix::PLAIN)
+    OhRegion::new(
+        crate::file_writer::WIDTHS,
+        bytes,
+        ObjectHeaderPrefix::UNTRACKED_WITHOUT_OPTIONAL_FIELDS,
+    )
 }
 
 fn hard_link_region(trailing: &[u8]) -> OhRegion {
@@ -2187,7 +2201,10 @@ fn link_tracked_region(max: u64, indexed: bool, links: &[&str]) -> OhRegion {
     if indexed {
         li.extend_from_slice(&u64::MAX.to_le_bytes()); // b-tree creation order
     }
-    let mut region = OhRegion::empty(crate::file_writer::WIDTHS, ObjectHeaderPrefix::PLAIN);
+    let mut region = OhRegion::empty(
+        crate::file_writer::WIDTHS,
+        ObjectHeaderPrefix::UNTRACKED_WITHOUT_OPTIONAL_FIELDS,
+    );
     region.push_fixture_message(MessageType::LINK_INFO, &li);
     region.push_fixture_message(MessageType::GROUP_INFO, &GROUP_INFO_BODY);
     for (i, name) in links.iter().enumerate() {

@@ -90,7 +90,10 @@ fn link_batches_report_existing_target_errors_at_the_requested_operation(
     #[case] reason: &str,
     #[values(false, true)] batch: bool,
 ) {
-    let mut region = OhRegion::empty(crate::file_writer::WIDTHS, ObjectHeaderPrefix::PLAIN);
+    let mut region = OhRegion::empty(
+        crate::file_writer::WIDTHS,
+        ObjectHeaderPrefix::UNTRACKED_WITHOUT_OPTIONAL_FIELDS,
+    );
     region.push_fixture_message(MessageType::LINK, &body);
     region.push_fixture_message(
         MessageType::LINK,
@@ -114,7 +117,10 @@ fn link_batches_report_existing_target_errors_at_the_requested_operation(
 
 #[test]
 fn link_batches_defer_later_framing_errors_until_the_requested_operation() {
-    let mut region = OhRegion::empty(crate::file_writer::WIDTHS, ObjectHeaderPrefix::PLAIN);
+    let mut region = OhRegion::empty(
+        crate::file_writer::WIDTHS,
+        ObjectHeaderPrefix::UNTRACKED_WITHOUT_OPTIONAL_FIELDS,
+    );
     region.push_fixture_message(
         MessageType::LINK,
         &HardLink::new("good", 1).build(Widths::EIGHT),
@@ -157,7 +163,10 @@ fn link_batches_resolve_after_deletion_and_preserve_fields_across_appends() {
 
 #[test]
 fn link_batches_match_lossy_names_and_preserve_symbolic_targets() {
-    let mut region = OhRegion::empty(crate::file_writer::WIDTHS, ObjectHeaderPrefix::PLAIN);
+    let mut region = OhRegion::empty(
+        crate::file_writer::WIDTHS,
+        ObjectHeaderPrefix::UNTRACKED_WITHOUT_OPTIONAL_FIELDS,
+    );
     region.push_fixture_message(
         MessageType::LINK,
         &SymbolicLink::external("skipped", "file.h5", "/target").build(),
@@ -184,7 +193,10 @@ fn link_batches_match_lossy_names_and_preserve_symbolic_targets() {
     }
     #[cfg(any(target_arch = "x86_64", target_arch = "aarch64"))]
     assert_eq!(measured.blocks, 0, "{measured}");
-    let mut expected = OhRegion::empty(crate::file_writer::WIDTHS, ObjectHeaderPrefix::PLAIN);
+    let mut expected = OhRegion::empty(
+        crate::file_writer::WIDTHS,
+        ObjectHeaderPrefix::UNTRACKED_WITHOUT_OPTIONAL_FIELDS,
+    );
     expected.push_fixture_message(
         MessageType::LINK,
         &SymbolicLink::external("skipped", "file.h5", "/target").build(),
@@ -233,7 +245,10 @@ fn empty_and_single_link_patch_plans_preserve_records_without_allocating(
 
 #[test]
 fn empty_link_patch_plans_preserve_malformed_records() {
-    let mut region = OhRegion::empty(crate::file_writer::WIDTHS, ObjectHeaderPrefix::PLAIN);
+    let mut region = OhRegion::empty(
+        crate::file_writer::WIDTHS,
+        ObjectHeaderPrefix::UNTRACKED_WITHOUT_OPTIONAL_FIELDS,
+    );
     region.push_bytes(&[6, 0xff, 0xff, 0]);
     let expected = region.to_vec();
     let mut patches = LinkPatches::new(&mut region, []);
@@ -253,8 +268,14 @@ fn link_patch_batches_preserve_records_with_bounded_allocations(
     #[case] region_name: &str,
     #[case] count: usize,
 ) {
-    let mut region = OhRegion::empty(crate::file_writer::WIDTHS, ObjectHeaderPrefix::PLAIN);
-    let mut expected = OhRegion::empty(crate::file_writer::WIDTHS, ObjectHeaderPrefix::PLAIN);
+    let mut region = OhRegion::empty(
+        crate::file_writer::WIDTHS,
+        ObjectHeaderPrefix::UNTRACKED_WITHOUT_OPTIONAL_FIELDS,
+    );
+    let mut expected = OhRegion::empty(
+        crate::file_writer::WIDTHS,
+        ObjectHeaderPrefix::UNTRACKED_WITHOUT_OPTIONAL_FIELDS,
+    );
     let names: Vec<_> = (0..count)
         .map(|index| format!("{index:04}_{}", "x".repeat(128)))
         .collect();
