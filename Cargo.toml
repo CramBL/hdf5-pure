@@ -394,8 +394,10 @@ serde = { version = "1", optional = true, default-features = false, features = [
 sha2 = { version = "0.11", optional = true, default-features = false }
 
 [dev-dependencies]
+criterion = { version = "0.8", default-features = false }
 heapscope.workspace = true
 insta.workspace = true
+mimalloc = "0.1"
 proptest.workspace = true
 rstest.workspace = true
 serde = { version = "1", features = ["derive"] }
@@ -411,6 +413,12 @@ required-features = ["serde"]
 [[example]]
 name = "ndarray_io"
 required-features = ["ndarray"]
+
+# Measure chunked dataset writes and reads, raw and with shuffle and Deflate.
+[[bench]]
+name = "chunked_dataset"
+harness = false
+required-features = ["std", "deflate"]
 
 # Style-preference clippy lints muted crate-wide. The remaining clippy
 # surface is still on (`-D warnings` in CI), so genuinely problematic
