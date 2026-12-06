@@ -39,7 +39,7 @@ use crate::address::BaseAddress;
 use crate::address::ImageBounds;
 use crate::address::StoredAddress;
 use crate::address::StoredAddressExt;
-use crate::chunked_read::ChunkDecoding;
+use crate::chunk_index::ChunkFiltering;
 use crate::chunked_read::ChunkRead;
 use crate::edit::AppendBuilder;
 use crate::edit::AppendGeometry;
@@ -7063,12 +7063,9 @@ the same commit to replace it",
         self.raw_chunks()?
             .into_iter()
             .map(|c| {
-                let bypasses_pipeline = ChunkDecoding::at_extent(
-                    flags,
-                    &chunk_dimensions,
-                    dataspace.dimensions(),
-                    &c.offsets,
-                ) == ChunkDecoding::Verbatim;
+                let bypasses_pipeline =
+                    ChunkFiltering::for_chunk(flags, &chunk_dimensions, dataspace.dimensions(), &c)
+                        .is_unfiltered();
                 Ok(Chunk::new(
                     Arc::clone(&filters),
                     c.offsets.into_iter().take(rank).collect(),

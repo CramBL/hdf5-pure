@@ -40,14 +40,38 @@ impl ChunkFiltering {
         ds_dims: &[u64],
         chunk: &ChunkInfo,
     ) -> Self {
+        Self::for_extent(
+            flags,
+            chunk_dims,
+            ds_dims,
+            &chunk.offsets,
+            chunk.filter_mask,
+        )
+    }
+
+    /// Returns how a chunk at `offsets` is stored, from the layout flags and the dataset extent.
+    ///
+    /// Under [`ChunkedLayoutFlags::partial_edge_chunks_stored_unfiltered`] a chunk that extends
+    /// past `ds_dims` is [`Self::Unfiltered`]. Every other chunk is [`Self::Filtered`] with
+    /// `filter_mask`.
+    pub fn for_extent(
+        flags: ChunkedLayoutFlags,
+        chunk_dims: &[u64],
+        ds_dims: &[u64],
+        offsets: &[u64],
+        filter_mask: u32,
+    ) -> Self {
         if flags.partial_edge_chunks_stored_unfiltered()
-            && extends_past_extent(chunk_dims, ds_dims, &chunk.offsets)
+            && extends_past_extent(chunk_dims, ds_dims, offsets)
         {
             return Self::Unfiltered;
         }
-        Self::Filtered {
-            filter_mask: chunk.filter_mask,
-        }
+        Self::Filtered { filter_mask }
+    }
+
+    /// Returns `true` if the chunk is stored without filtering.
+    pub const fn is_unfiltered(self) -> bool {
+        matches!(self, Self::Unfiltered)
     }
 }
 
@@ -57,12 +81,15 @@ impl ChunkFiltering {
 /// same condition on the scaled chunk coordinate, against the dataset's current
 /// extent. A version 1 B-tree's offset vector holds a trailing element offset
 /// beyond the dataset's dimensions, so the zip stops at the dataset's rank.
+/// An overflowing coordinate sum counts as past the extent.
 pub fn extends_past_extent(chunk_dims: &[u64], ds_dims: &[u64], offsets: &[u64]) -> bool {
     chunk_dims
         .iter()
         .zip(ds_dims)
         .zip(offsets)
-        .any(|((&chunk_dim, &ds_dim), &offset)| offset.saturating_add(chunk_dim) > ds_dim)
+        .any(|((&chunk_dim, &ds_dim), &offset)| {
+            offset.checked_add(chunk_dim).is_none_or(|end| end > ds_dim)
+        })
 }
 
 /// Information about a single chunk in a chunked dataset.

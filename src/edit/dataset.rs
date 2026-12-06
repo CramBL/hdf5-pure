@@ -36,8 +36,7 @@ use crate::address::StoredAddressExt;
 use crate::attribute_info::AttributeInfoMessage;
 use crate::attribute_request::PreparedAttributes;
 use crate::chunk_index;
-use crate::chunked_read;
-use crate::chunked_read::ChunkDecoding;
+use crate::chunked_read::{self, LogicalChunkSize};
 use crate::chunked_write::ChunkArrayGeometry;
 use crate::chunked_write::ChunkedHeader;
 use crate::chunked_write::ChunkedLayout;
@@ -769,8 +768,7 @@ impl WriteEngine {
             .zip(split)
             .map(|(index, logical)| {
                 let offset = index * chunk_elems;
-                let published = ChunkDecoding::at_extent(*flags, spatial, &[new_dim0], &[offset]);
-                let encoding = ChunkEncoding::for_decoding(published);
+                let encoding = ChunkEncoding::for_extent(*flags, spatial, &[new_dim0], &[offset]);
                 PreparedChunk::encode(&mut scratch, pipeline.as_ref(), ctx, encoding, logical)
             })
             .collect::<Result<Vec<_>, _>>()?;
@@ -2195,7 +2193,7 @@ pub(super) fn flatten_dataset(
         let chunk_dims = chunk_options.resolve_chunk_dims(ds.dimensions());
         let ctx =
             filters::chunk_context_from_stored_datatype(&chunk_dims, &dt, stored_element_size);
-        chunked_read::LogicalChunkSize::bounded(&chunk_dims, elem_size)?;
+        LogicalChunkSize::bounded(&chunk_dims, elem_size)?;
         chunk_options.build_pipeline(
             &ctx,
             FillPattern::from_value(fill.as_ref().map(PreparedFill::as_bytes), elem_size),

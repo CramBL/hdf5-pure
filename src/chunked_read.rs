@@ -205,12 +205,11 @@ impl ChunkDecoding {
         ds_dims: &[u64],
         offsets: &[u64],
     ) -> Self {
-        if flags.partial_edge_chunks_stored_unfiltered()
-            && chunk_index::extends_past_extent(chunk_dims, ds_dims, offsets)
-        {
-            return Self::Verbatim;
+        if ChunkFiltering::for_extent(flags, chunk_dims, ds_dims, offsets, 0).is_unfiltered() {
+            Self::Verbatim
+        } else {
+            Self::Pipeline
         }
-        Self::Pipeline
     }
 }
 

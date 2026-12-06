@@ -798,6 +798,28 @@ fn chunk_filtering_reflects_layout_flags_and_dataset_extent(
         ChunkFiltering::for_chunk(flags, &[4, 4], &[6, 8], &chunk),
         expected
     );
+    assert_eq!(
+        ChunkFiltering::for_extent(flags, &[4, 4], &[6, 8], offsets, 0x3),
+        expected
+    );
+    assert_eq!(
+        expected.is_unfiltered(),
+        matches!(expected, ChunkFiltering::Unfiltered)
+    );
+}
+
+#[test]
+fn extends_past_extent_treats_u64_addition_overflow_as_past_extent() {
+    assert!(super::extends_past_extent(
+        &[4],
+        &[u64::MAX],
+        &[u64::MAX - 2]
+    ));
+    assert!(!super::extends_past_extent(
+        &[4],
+        &[u64::MAX],
+        &[u64::MAX - 4]
+    ));
 }
 
 #[rstest]
