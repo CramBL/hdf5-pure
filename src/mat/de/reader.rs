@@ -2,6 +2,7 @@
 
 use std::collections::HashMap;
 
+use crate::compound::ComplexComponent;
 use crate::convert::Narrow;
 use crate::error::FormatError;
 use crate::file_writer::AttrValue;
@@ -12,7 +13,6 @@ use crate::mat::string_object::MCOS_MAGIC_NUMBER;
 use crate::mat::utf16;
 use crate::mat::value::{ComplexTag, ComplexVec, MatValue, NumVec, ScalarNum};
 use crate::reader::{Dataset, File, Group, Object};
-use crate::type_builders::ComplexComponent;
 use crate::types::DType;
 
 /// Maximum struct/cell nesting depth followed when reading. Real MATLAB data
