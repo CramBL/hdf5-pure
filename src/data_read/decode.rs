@@ -16,11 +16,11 @@ use crate::error::FormatError;
 ///
 /// Follows enumeration bases until it finds a datatype that is not an enumeration.
 /// The numeric readers use that datatype's encoding to decode the stored values.
-pub(crate) fn effective_numeric(dt: &Datatype) -> &Datatype {
-    match dt {
-        Datatype::Enumeration(datatype) => effective_numeric(datatype.base_type()),
-        other => other,
+pub(crate) fn effective_numeric(mut dt: &Datatype) -> &Datatype {
+    while let Datatype::Enumeration(datatype) = dt {
+        dt = datatype.base_type();
     }
+    dt
 }
 
 /// Decodes raw bytes into `f64` values via [`NumericDecoder`].
@@ -472,7 +472,7 @@ trait NumericOutput<T> {
         self,
         src: &[u8],
         element_size: usize,
-        read: impl Fn(&[u8]) -> S,
+        read: impl Fn(&[u8]) -> Result<S, FormatError>,
         conversion: impl H5Conversion<S, T>,
     ) -> Result<Self::Value, FormatError>;
 }
@@ -492,14 +492,13 @@ impl<T> NumericOutput<T> for &mut Vec<T> {
         self,
         src: &[u8],
         element_size: usize,
-        read: impl Fn(&[u8]) -> S,
+        read: impl Fn(&[u8]) -> Result<S, FormatError>,
         conversion: impl H5Conversion<S, T>,
     ) -> Result<(), FormatError> {
         self.reserve(src.len() / element_size);
-        self.extend(
-            src.chunks_exact(element_size)
-                .map(|bytes| conversion.convert(read(bytes))),
-        );
+        for bytes in src.chunks_exact(element_size) {
+            self.push(conversion.convert(read(bytes)?));
+        }
         Ok(())
     }
 }
@@ -530,9 +529,9 @@ impl<T> NumericOutput<T> for ScalarOutput {
         self,
         src: &[u8],
         _element_size: usize,
-        read: impl Fn(&[u8]) -> S,
+        read: impl Fn(&[u8]) -> Result<S, FormatError>,
         conversion: impl H5Conversion<S, T>,
     ) -> Result<T, FormatError> {
-        Ok(conversion.convert(read(src)))
+        Ok(conversion.convert(read(src)?))
     }
 }
