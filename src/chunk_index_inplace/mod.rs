@@ -2018,7 +2018,7 @@ pub(crate) struct AppendPlan {
     /// `n_full`. The first is the rewritten trailing chunk when the current length is not a
     /// multiple of the chunk length.
     chunks: Vec<PreparedChunk>,
-    /// Filtered replacement for a completed raw tail, published after the new extent.
+    /// Filtered replacement for a completed unfiltered tail, published after the new extent.
     completed_tail: Option<PreparedChunk>,
     /// Captured tail reference and allocation retained until replacement publication.
     predecessor: Option<CapturedChunkReference>,
@@ -2096,8 +2096,8 @@ impl AppendFields {
 /// `grow_visible_tail` permits rewriting a trailing chunk under a filter pipeline. An
 /// exclusively locked session passes `true`, and the SWMR writer passes `false`. A partial
 /// tail stored under lossy filters is rejected unless `lossy_tail_reencoding` permits rewriting
-/// it. Under a lossy pipeline, a tail exempt from filtering remains raw until complete, then its
-/// filtered replacement is published after the new extent.
+/// it. Under a lossy pipeline, a tail exempt from filtering remains unfiltered until complete,
+/// then its filtered replacement is published after the new extent.
 ///
 /// # Errors
 ///
@@ -2156,10 +2156,11 @@ pub(crate) fn plan_ea_append<F: Store>(
     // Lossless rewrites preserve the live prefix. With permission to re-encode a lossy tail,
     // the decoded prefix can change when the index record is published, before the new extent.
     //
-    // When a raw tail becomes complete under a lossy pipeline, prepare a filtered copy as well.
-    // Publish its record after the extent barrier: a reader at the old partial extent reads
+    // When an unfiltered tail becomes complete under a lossy pipeline, prepare a filtered copy as
+    // well. Publish its record after the extent barrier: a reader at the old partial extent reads
     // the chunk's bytes verbatim, regardless of its filter mask. Before that barrier, the
-    // raw copy preserves the old prefix. After it, either copy is readable at the new extent.
+    // unfiltered copy preserves the old prefix. After it, either copy is readable at the new
+    // extent.
     if has_partial && let Some(pl) = pipeline {
         if !grow_visible_tail {
             return Err(Error::AppendUnsupported(
@@ -2169,7 +2170,7 @@ pub(crate) fn plan_ea_append<F: Store>(
                  Dataset::append_staged, or append whole chunks",
             ));
         }
-        if !loc.flags.partial_edge_chunks_stored_raw()
+        if !loc.flags.partial_edge_chunks_stored_unfiltered()
             && !edit::pipeline_lossless(pl)
             && lossy_tail_reencoding == LossyTailReencoding::Reject
         {
@@ -2177,7 +2178,7 @@ pub(crate) fn plan_ea_append<F: Store>(
         }
     }
 
-    // Build the raw tail region: the live prefix of any rewritten partial chunk,
+    // Build the tail's logical bytes: the live prefix of any rewritten partial chunk,
     // then the appended bytes.
     let ctx = ChunkContext::from_datatype(spatial, datatype)?;
     // One encoder and decoder across the appended tail. See `FilterScratch`.
@@ -2194,7 +2195,7 @@ pub(crate) fn plan_ea_append<F: Store>(
     // dimension and one at the new dimension. The final chunk's slots past the new dimension
     // take the dataset's fill value (issue #296).
     let filter_completed_tail = has_partial
-        && loc.flags.partial_edge_chunks_stored_raw()
+        && loc.flags.partial_edge_chunks_stored_unfiltered()
         && new_dim / chunk_elems > n_full
         && pipeline.is_some_and(|pipeline| !edit::pipeline_lossless(pipeline));
     let (chunks, completed_tail) = prepare_append_chunks(
@@ -2427,7 +2428,7 @@ pub(crate) fn initialize_ea_index(
 ///
 /// Writes each child before publishing its address. Caches allocation statistics after the
 /// header publication barrier and updates [`Located::current_dim`] and [`Located::num_chunks`]
-/// after the extent publication barrier. If a raw tail becomes complete under a lossy
+/// after the extent publication barrier. If an unfiltered tail becomes complete under a lossy
 /// pipeline, publishes its filtered replacement after the extent barrier. An interruption can
 /// leave the completed chunk unfiltered.
 ///

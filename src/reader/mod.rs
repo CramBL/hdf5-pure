@@ -6141,8 +6141,8 @@ impl Dataset {
     /// ASCII and numeric inputs are encoded into a temporary buffer per batch.
     /// For finite-index appends, the editor analyzes reachable storage on first use and caches
     /// reachable object-header identities until a commit. The writer retains one logical chunk
-    /// for Single Chunk appends and the prepared batch chunks for Fixed Arrays. When completing a
-    /// raw edge under lossy filters, it retains an additional encoded version.
+    /// for Single Chunk appends and the prepared batch chunks for Fixed Arrays. When completing an
+    /// unfiltered edge under lossy filters, it retains an additional encoded version.
     ///
     /// # Examples
     ///
@@ -7035,8 +7035,8 @@ the same commit to replace it",
     /// Returns every allocated chunk in index order, with its originating filter pipeline.
     ///
     /// Reads the chunk index and filter metadata without reading chunk data. Each [`Chunk`]
-    /// retains the ordered pipeline and reports raw bypass independently of its recorded mask
-    /// through [`Chunk::filters`]. Returns an empty vector for chunked storage without any
+    /// retains the ordered pipeline and reports a bypassed pipeline independently of its recorded
+    /// mask through [`Chunk::filters`]. Returns an empty vector for chunked storage without any
     /// allocated chunks.
     ///
     /// # Errors
@@ -7063,7 +7063,7 @@ the same commit to replace it",
         self.raw_chunks()?
             .into_iter()
             .map(|c| {
-                let bypassed_raw = ChunkDecoding::at_extent(
+                let bypasses_pipeline = ChunkDecoding::at_extent(
                     flags,
                     &chunk_dimensions,
                     dataspace.dimensions(),
@@ -7075,7 +7075,7 @@ the same commit to replace it",
                     addresses.to_physical(c.address)?.get(),
                     c.chunk_size.get(),
                     c.filter_mask,
-                    bypassed_raw,
+                    bypasses_pipeline,
                 )?)
             })
             .collect()

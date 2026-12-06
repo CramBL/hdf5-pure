@@ -149,7 +149,7 @@ pub(crate) fn read_live_chunk_elements(
 ///
 /// The required length is the product of the chunk dimensions and element size, including the
 /// portion of an edge chunk outside the dataset extent. Runs the complete inverse pipeline
-/// before comparing the decoded length. For raw chunks and datasets without a pipeline,
+/// before comparing the decoded length. For unfiltered chunks and datasets without a pipeline,
 /// preserves the ownership of `stored`.
 ///
 /// # Errors
@@ -194,15 +194,15 @@ pub(crate) enum ChunkDecoding {
 impl ChunkDecoding {
     /// Returns how a reader at the extent `ds_dims` decodes the chunk at `offsets`.
     ///
-    /// Under [`ChunkedLayoutFlags::partial_edge_chunks_stored_raw`] a chunk that extends past the
-    /// extent is [`Self::Verbatim`]. Every other chunk is [`Self::Pipeline`].
+    /// Under [`ChunkedLayoutFlags::partial_edge_chunks_stored_unfiltered`] a chunk that extends
+    /// past the extent is [`Self::Verbatim`]. Every other chunk is [`Self::Pipeline`].
     pub(crate) fn at_extent(
         flags: ChunkedLayoutFlags,
         chunk_dims: &[u64],
         ds_dims: &[u64],
         offsets: &[u64],
     ) -> Self {
-        if flags.partial_edge_chunks_stored_raw()
+        if flags.partial_edge_chunks_stored_unfiltered()
             && chunk_index::extends_past_extent(chunk_dims, ds_dims, offsets)
         {
             return Self::Verbatim;
@@ -2148,7 +2148,7 @@ mod tests {
 
     #[rstest]
     #[case::identity(false, ChunkFiltering::Filtered { filter_mask: 0 })]
-    #[case::raw_edge(true, ChunkFiltering::Raw)]
+    #[case::raw_edge(true, ChunkFiltering::Unfiltered)]
     #[case::skipped(true, ChunkFiltering::Filtered { filter_mask: FIRST_FILTER_MASK })]
     #[case::filtered(true, ChunkFiltering::Filtered { filter_mask: 0 })]
     fn short_and_oversized_chunks_return_size_mismatches(
@@ -2185,7 +2185,7 @@ mod tests {
             Cow::Borrowed(&stored),
             pipeline.as_ref(),
             ChunkContext::basic(&[2], 4),
-            ChunkFiltering::Raw,
+            ChunkFiltering::Unfiltered,
         )
         .unwrap();
         let Cow::Borrowed(bytes) = decoded else {
@@ -5378,17 +5378,17 @@ mod tests {
     #[case::row_edge(
         ChunkedLayoutFlags::new(DONT_FILTER_PARTIAL_BOUND_CHUNKS),
         &[4, 0, 0],
-        ChunkFiltering::Raw
+        ChunkFiltering::Unfiltered
     )]
     #[case::column_edge(
         ChunkedLayoutFlags::new(DONT_FILTER_PARTIAL_BOUND_CHUNKS),
         &[0, 4, 0],
-        ChunkFiltering::Raw
+        ChunkFiltering::Unfiltered
     )]
     #[case::corner_edge(
         ChunkedLayoutFlags::new(DONT_FILTER_PARTIAL_BOUND_CHUNKS),
         &[4, 4, 0],
-        ChunkFiltering::Raw
+        ChunkFiltering::Unfiltered
     )]
     // 4x4 chunks over a 6x6 dataset: a chunk at offset 4 in either dimension
     // extends past the extent.
@@ -5590,7 +5590,7 @@ mod tests {
             Cow::Borrowed(&stored),
             Some(&pipeline),
             ctx,
-            ChunkFiltering::Raw,
+            ChunkFiltering::Unfiltered,
         )
         .unwrap();
         assert_eq!(decoded.as_ref(), stored);

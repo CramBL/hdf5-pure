@@ -68,7 +68,7 @@ fn a_chunk_set_skipping_partial_edge_filtering_stores_only_its_partial_edge_chun
         expected_chunks(&raw, shape, ctx, &options, fill, partial)
     );
     let assembled = assemble_chunked_at(&set, StoredAddress::new(BASE)).unwrap();
-    assert!(layout_flags(&assembled.layout_message).partial_edge_chunks_stored_raw());
+    assert!(layout_flags(&assembled.layout_message).partial_edge_chunks_stored_unfiltered());
     assert_eq!(read_back(&assembled, shape, fill), raw);
 }
 
@@ -185,7 +185,7 @@ fn the_sizing_and_assembly_passes_store_the_same_layout_flags(
     let flags = layout_flags(&assembled.layout_message);
     assert_eq!(layout_flags(&header.layout.to_bytes()), flags);
     assert_eq!(
-        flags.partial_edge_chunks_stored_raw(),
+        flags.partial_edge_chunks_stored_unfiltered(),
         policy == Some(PartialEdgeFiltering::Skip)
     );
 }
@@ -255,7 +255,7 @@ fn a_dataset_written_skipping_partial_edge_filtering_stores_only_its_partial_edg
 
     let file = File::from_bytes(bytes.clone()).unwrap();
     let dataset = file.dataset("d").unwrap();
-    assert!(dataset_flags(&dataset).partial_edge_chunks_stored_raw());
+    assert!(dataset_flags(&dataset).partial_edge_chunks_stored_unfiltered());
     let fill_bytes = EDGE_FILL.to_le_bytes();
     let fill = i32_fill(Some(&fill_bytes));
     let options = edge_filters.options(chunk_dims, Some(PartialEdgeFiltering::Skip));
@@ -306,7 +306,7 @@ fn an_object_reference_dataset_skipping_partial_edge_filtering_stores_its_partia
 
     let file = File::from_bytes(bytes.clone()).unwrap();
     let dataset = file.dataset("references").unwrap();
-    assert!(dataset_flags(&dataset).partial_edge_chunks_stored_raw());
+    assert!(dataset_flags(&dataset).partial_edge_chunks_stored_unfiltered());
     let expected: Vec<(bool, u32, Vec<u8>)> = expected_chunks(
         &dataset.read_raw().unwrap(),
         &[3],
@@ -386,7 +386,7 @@ fn an_append_to_a_dataset_written_skipping_partial_edge_filtering_stores_each_ch
     let bytes = std::fs::read(&path).unwrap();
     let file = File::from_bytes(bytes.clone()).unwrap();
     let dataset = file.dataset("d").unwrap();
-    assert!(dataset_flags(&dataset).partial_edge_chunks_stored_raw());
+    assert!(dataset_flags(&dataset).partial_edge_chunks_stored_unfiltered());
     let expected: Vec<(bool, u32, Vec<u8>)> =
         core::iter::once(&(Stored::Filtered, [100, 101, 102, 103]))
             .chain(tail)
@@ -421,7 +421,7 @@ fn an_overwrite_of_a_dataset_written_skipping_partial_edge_filtering_stores_its_
     let bytes = std::fs::read(&path).unwrap();
     let file = File::from_bytes(bytes.clone()).unwrap();
     let dataset = file.dataset("d").unwrap();
-    assert!(dataset_flags(&dataset).partial_edge_chunks_stored_raw());
+    assert!(dataset_flags(&dataset).partial_edge_chunks_stored_unfiltered());
     assert_eq!(
         file_chunks(&dataset, &bytes),
         vec![

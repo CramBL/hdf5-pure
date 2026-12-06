@@ -781,7 +781,7 @@ fn checked_chunk_dimensions_and_layout_reject_invalid_inputs() {
 #[case::partial_edge_with_flag(
     ChunkedLayoutFlags::new(DONT_FILTER_PARTIAL_BOUND_CHUNKS),
     &[4, 0],
-    ChunkFiltering::Raw
+    ChunkFiltering::Unfiltered
 )]
 fn chunk_filtering_reflects_layout_flags_and_dataset_extent(
     #[case] flags: ChunkedLayoutFlags,

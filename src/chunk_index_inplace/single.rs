@@ -97,7 +97,7 @@ impl SingleIndex {
     /// Prepares a replacement chunk and encoded extent without allocating file storage.
     ///
     /// Reads existing live values or fills an unallocated prefix, then appends `raw` and fills
-    /// the remaining chunk. Retains a second filtered version when completing a raw partial
+    /// the remaining chunk. Retains a second filtered version when completing an unfiltered partial
     /// edge under a lossy pipeline requires publication at both extents.
     ///
     /// # Errors
@@ -167,7 +167,7 @@ impl SingleIndex {
         }
         self.require_current(file)?;
         if current_dim != 0
-            && !flags.partial_edge_chunks_stored_raw()
+            && !flags.partial_edge_chunks_stored_unfiltered()
             && pipeline.is_some_and(|pipeline| !edit::pipeline_lossless(pipeline))
             && lossy == LossyTailReencoding::Reject
         {
@@ -217,7 +217,7 @@ impl SingleIndex {
             )?;
         }
         let completed = if current_dim > 0
-            && flags.partial_edge_chunks_stored_raw()
+            && flags.partial_edge_chunks_stored_unfiltered()
             && new_dim == chunk_elems
             && pipeline.is_some_and(|pipeline| !edit::pipeline_lossless(pipeline))
         {
@@ -438,7 +438,7 @@ pub(crate) struct SingleAppend {
     dimension: [u8; 8],
     new_dim: u64,
     chunk: PreparedChunk,
-    /// The final filtered chunk when extent publication requires an intermediate raw chunk.
+    /// The final filtered chunk when extent publication requires an intermediate unfiltered chunk.
     completed: Option<PreparedChunk>,
     predecessor: Option<ChunkAllocation>,
 }

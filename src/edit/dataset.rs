@@ -713,7 +713,7 @@ impl WriteEngine {
         let has_partial = current_dim0 % chunk_elems != 0;
 
         if has_partial
-            && !flags.partial_edge_chunks_stored_raw()
+            && !flags.partial_edge_chunks_stored_unfiltered()
             && ab.options().lossy_tail_reencoding() == LossyTailReencoding::Reject
             && let Some(pl) = &pipeline
             && !super::pipeline_lossless(pl)
