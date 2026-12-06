@@ -12,16 +12,16 @@
 //! masks of the dataset libhdf5 creates with the same properties, and each
 //! partial edge chunk under the flag as its elements padded with the fill value.
 //! Under the flag, a dataset inside one partial chunk gets a Single Chunk index
-//! and stores that chunk raw. Both libraries read the values, before and after
+//! and stores that chunk unfiltered. Both libraries read the values, before and after
 //! libhdf5 writes the last element.
-//! An append through libhdf5 filters a raw edge chunk it fills, whichever
+//! An append through libhdf5 filters an unfiltered edge chunk it fills, whichever
 //! library created the dataset.
 //!
 //! An append through hdf5-pure, to a dataset either library created with the
-//! flag or without it, stores each chunk it writes filtered or raw. An in-place
+//! flag or without it, stores each chunk it writes filtered or unfiltered. An in-place
 //! append with a lossless pipeline stores a chunk with every filter skipped where readers
 //! at the old and new extents decode it differently. Under a lossy pipeline, an exempt
-//! partial tail stays raw until complete, then is filtered after extent publication.
+//! partial tail stays unfiltered until complete, then is filtered after extent publication.
 //! Both libraries read the values and report the same chunk
 //! records, before and after libhdf5 writes past the appended values.
 //!
@@ -43,7 +43,7 @@
 //! variable-length elements of a dataset, stores the layout flags of the source
 //! and each partial edge chunk under the flag unfiltered. libhdf5 reads the
 //! values, and where the repack restages the elements, it stores the chunk
-//! offsets, the filter masks, and the raw chunk sizes of the dataset libhdf5
+//! offsets, the filter masks, and the unfiltered chunk sizes of the dataset libhdf5
 //! creates with the same elements.
 
 use std::cmp::Ordering;
@@ -165,7 +165,7 @@ enum Stored {
     Filtered,
     #[cfg(target_endian = "little")]
     FiltersSkipped,
-    Raw,
+    Unfiltered,
 }
 
 // H5D__chunk_construct (H5Dchunk.c, 2.2.0) rejects a chunk edge past a fixed dimension's maximum.
@@ -215,7 +215,7 @@ fn a_dataset_exempting_its_partial_chunks_from_the_filters_reads_back(
         shape,
         chunk,
         filter,
-        raw_edges: true,
+        unfiltered_partial_edges: true,
         fill: None,
     }
     .libhdf5_create(&path, &data);
@@ -248,7 +248,7 @@ fn a_created_dataset_stores_each_chunk_as_libhdf5_creates_it(
     #[case] shape: &[usize],
     #[case] chunk: &[usize],
     #[case] fill: Option<i32>,
-    #[values(false, true)] raw_edges: bool,
+    #[values(false, true)] unfiltered_partial_edges: bool,
     #[values(
         Filter::Deflate,
         Filter::Shuffle,
@@ -270,7 +270,7 @@ fn a_created_dataset_stores_each_chunk_as_libhdf5_creates_it(
         shape,
         chunk,
         filter,
-        raw_edges,
+        unfiltered_partial_edges,
         fill,
     };
     let len = shape.iter().product();
@@ -282,7 +282,7 @@ fn a_created_dataset_stores_each_chunk_as_libhdf5_creates_it(
     let flags = layout_flags(&created);
     assert_eq!(
         (flags.partial_edge_chunks_stored_unfiltered(), flags),
-        (raw_edges, layout_flags(&reference))
+        (unfiltered_partial_edges, layout_flags(&reference))
     );
     assert_eq!(
         chunk_offsets_and_masks(&created),
@@ -311,7 +311,7 @@ fn a_dataset_inside_one_partial_chunk_stores_it_raw_under_the_flag_and_a_single_
         shape: &[3],
         chunk: &[4],
         filter,
-        raw_edges: true,
+        unfiltered_partial_edges: true,
         fill: Some(OVERWRITE_FILL),
     };
     let mut values = vec![1, 2, 3];
@@ -347,7 +347,7 @@ fn a_dataset_inside_one_partial_chunk_stores_it_raw_under_the_flag_and_a_single_
 
 #[rstest]
 #[cfg(target_endian = "little")]
-fn a_libhdf5_append_filters_the_raw_edge_chunk_it_fills(
+fn a_libhdf5_append_filters_the_unfiltered_edge_chunk_it_fills(
     #[values(Filter::Deflate, Filter::Shuffle, Filter::ShuffleDeflate)] filter: Filter,
     #[values(Creator::Libhdf5, Creator::Pure)] creator: Creator,
 ) {
@@ -421,8 +421,8 @@ fn lossy_unfiltered_tails_append_and_filter_on_completion(
     #[values(false, true)] staged: bool,
 ) {
     let dir = tempfile::tempdir().unwrap();
-    let path = dir.path().join("lossy_raw_tail.h5");
-    let reference = dir.path().join("lossy_raw_tail_reference.h5");
+    let path = dir.path().join("lossy_unfiltered_tail.h5");
+    let reference = dir.path().join("lossy_unfiltered_tail_reference.h5");
     let filters = [dataset::Filter::ScaleOffset(ScaleOffset::FloatDScale(1))];
     let datatype = little_endian_f64();
     let initial = Unlimited::new("d", values, 4)
@@ -681,20 +681,20 @@ fn layout_flags(path: &Path) -> ChunkedLayoutFlags {
 
 #[rstest]
 #[cfg(target_endian = "little")]
-#[case::raw_tail_stays_partial(true, Some(APPEND_FILL), 100..106, &[106], &[Stored::Raw])]
-#[case::raw_tail_becomes_full(
+#[case::unfiltered_tail_stays_partial(true, Some(APPEND_FILL), 100..106, &[106], &[Stored::Unfiltered])]
+#[case::unfiltered_tail_becomes_full(
     true,
     Some(APPEND_FILL),
     100..106,
     &[106, 107],
     &[Stored::FiltersSkipped],
 )]
-#[case::raw_tail_becomes_full_before_a_raw_tail(
+#[case::unfiltered_tail_becomes_full_before_an_unfiltered_tail(
     true,
     Some(APPEND_FILL),
     100..106,
     &[106, 107, 108],
-    &[Stored::FiltersSkipped, Stored::Raw],
+    &[Stored::FiltersSkipped, Stored::Unfiltered],
 )]
 #[case::filtered_tail_stays_partial(
     false,
@@ -717,9 +717,9 @@ fn layout_flags(path: &Path) -> ChunkedLayoutFlags {
     &[106, 107, 108],
     &[Stored::Filtered, Stored::Filtered],
 )]
-#[case::raw_tail_without_a_fill_value_stays_partial(true, None, 0..10, &[10], &[Stored::Raw])]
+#[case::unfiltered_tail_without_a_fill_value_stays_partial(true, None, 0..10, &[10], &[Stored::Unfiltered])]
 fn an_in_place_append_stores_each_written_chunk_as_both_libraries_read_it(
-    #[case] raw_edges: bool,
+    #[case] unfiltered_partial_edges: bool,
     #[case] fill: Option<i32>,
     #[case] initial: Range<i32>,
     #[case] appended: &[i32],
@@ -736,7 +736,7 @@ fn an_in_place_append_stores_each_written_chunk_as_both_libraries_read_it(
         Some(fill) => unlimited.fill_value(fill),
         None => unlimited,
     };
-    let unlimited = if raw_edges {
+    let unlimited = if unfiltered_partial_edges {
         unlimited.partial_edge_chunks_unfiltered()
     } else {
         unlimited
@@ -747,7 +747,7 @@ fn an_in_place_append_stores_each_written_chunk_as_both_libraries_read_it(
     dataset::pure_append(&path, "d", appended);
 
     let mut values = [&initial[..], appended].concat();
-    let chunk_opts = if raw_edges {
+    let chunk_opts = if unfiltered_partial_edges {
         ChunkOpts::DONT_FILTER_PARTIAL_CHUNKS
     } else {
         ChunkOpts::empty()
@@ -774,7 +774,7 @@ fn an_in_place_append_stores_each_written_chunk_as_both_libraries_read_it(
         .zip(written)
         .map(|(chunk, stored)| match stored {
             Stored::Filtered => (chunk.offset().to_vec(), None, chunk.filter_mask()),
-            Stored::FiltersSkipped | Stored::Raw => (
+            Stored::FiltersSkipped | Stored::Unfiltered => (
                 chunk.offset().to_vec(),
                 Some(chunk.size()),
                 chunk.filter_mask(),
@@ -789,7 +789,7 @@ fn an_in_place_append_stores_each_written_chunk_as_both_libraries_read_it(
             match stored {
                 Stored::Filtered => (offset, None, 0),
                 Stored::FiltersSkipped => (offset, Some(16), filter.every_filter_skipped()),
-                Stored::Raw => (offset, Some(16), 0),
+                Stored::Unfiltered => (offset, Some(16), 0),
             }
         })
         .collect();
@@ -820,12 +820,12 @@ fn an_in_place_append_stores_each_written_chunk_as_both_libraries_read_it(
 }
 
 #[rstest]
-#[case::raw_tail_stays_partial(true, &[106], &[Stored::Raw])]
-#[case::raw_tail_becomes_full(true, &[106, 107], &[Stored::Filtered])]
-#[case::raw_tail_becomes_full_before_a_raw_tail(
+#[case::unfiltered_tail_stays_partial(true, &[106], &[Stored::Unfiltered])]
+#[case::unfiltered_tail_becomes_full(true, &[106, 107], &[Stored::Filtered])]
+#[case::unfiltered_tail_becomes_full_before_an_unfiltered_tail(
     true,
     &[106, 107, 108],
-    &[Stored::Filtered, Stored::Raw],
+    &[Stored::Filtered, Stored::Unfiltered],
 )]
 #[case::filtered_tail_stays_partial(false, &[106], &[Stored::Filtered])]
 #[case::filtered_tail_becomes_full(false, &[106, 107], &[Stored::Filtered])]
@@ -835,7 +835,7 @@ fn an_in_place_append_stores_each_written_chunk_as_both_libraries_read_it(
     &[Stored::Filtered, Stored::Filtered],
 )]
 fn a_staged_append_stores_each_written_chunk_as_both_libraries_read_it(
-    #[case] raw_edges: bool,
+    #[case] unfiltered_partial_edges: bool,
     #[case] appended: &[i32],
     #[case] written: &[Stored],
     #[values(Filter::Deflate, Filter::Shuffle, Filter::ShuffleDeflate)] filter: Filter,
@@ -847,7 +847,7 @@ fn a_staged_append_stores_each_written_chunk_as_both_libraries_read_it(
     let unlimited = Unlimited::new("d", &initial, APPEND_CHUNK)
         .filters(&filter.test_util_pipeline())
         .fill_value(APPEND_FILL);
-    let (unlimited, chunk_opts) = if raw_edges {
+    let (unlimited, chunk_opts) = if unfiltered_partial_edges {
         (
             unlimited.partial_edge_chunks_unfiltered(),
             ChunkOpts::DONT_FILTER_PARTIAL_CHUNKS,
@@ -880,7 +880,7 @@ fn a_staged_append_stores_each_written_chunk_as_both_libraries_read_it(
         .iter()
         .zip(written)
         .map(|(chunk, stored)| {
-            let size = matches!(stored, Stored::Raw).then(|| chunk.size());
+            let size = matches!(stored, Stored::Unfiltered).then(|| chunk.size());
             (chunk.offset().to_vec(), size, chunk.filter_mask())
         })
         .collect();
@@ -888,7 +888,7 @@ fn a_staged_append_stores_each_written_chunk_as_both_libraries_read_it(
         .iter()
         .zip(1..)
         .map(|(stored, index)| {
-            let size = matches!(stored, Stored::Raw).then_some(16);
+            let size = matches!(stored, Stored::Unfiltered).then_some(16);
             (vec![index * APPEND_CHUNK], size, 0)
         })
         .collect();
@@ -934,7 +934,7 @@ fn a_staged_overwrite_stores_each_chunk_as_both_libraries_read_it(
     #[case] shape: &[usize],
     #[case] chunk: &[usize],
     #[case] fill: Option<i32>,
-    #[values(false, true)] raw_edges: bool,
+    #[values(false, true)] unfiltered_partial_edges: bool,
     #[values(Filter::Deflate, Filter::Shuffle, Filter::ShuffleDeflate)] filter: Filter,
     #[values(Creator::Libhdf5, Creator::Pure)] creator: Creator,
 ) {
@@ -944,7 +944,7 @@ fn a_staged_overwrite_stores_each_chunk_as_both_libraries_read_it(
         shape,
         chunk,
         filter,
-        raw_edges,
+        unfiltered_partial_edges,
         fill,
     };
     let len = shape.iter().product();
@@ -981,7 +981,7 @@ fn a_staged_overwrite_stores_each_chunk_as_both_libraries_read_it(
 fn a_copy_keeps_each_chunk_as_both_libraries_read_it(
     #[case] shape: &[usize],
     #[case] chunk: &[usize],
-    #[values(false, true)] raw_edges: bool,
+    #[values(false, true)] unfiltered_partial_edges: bool,
     #[values(Filter::Deflate, Filter::Shuffle, Filter::ShuffleDeflate)] filter: Filter,
     #[values(Duplicate::CrossFileCopy, Duplicate::Repack)] duplicate: Duplicate,
 ) {
@@ -992,7 +992,7 @@ fn a_copy_keeps_each_chunk_as_both_libraries_read_it(
         shape,
         chunk,
         filter,
-        raw_edges,
+        unfiltered_partial_edges,
         fill: Some(OVERWRITE_FILL),
     };
     let len = shape.iter().product();
@@ -1059,7 +1059,7 @@ fn a_repack_that_re_encodes_a_dataset_keeps_its_partial_edge_filtering(
     #[case] source: ReEncoded,
     #[case] shape: &[usize],
     #[case] chunk: &[usize],
-    #[values(false, true)] raw_edges: bool,
+    #[values(false, true)] unfiltered_partial_edges: bool,
     #[values(Filter::Deflate, Filter::Shuffle, Filter::ShuffleDeflate)] filter: Filter,
 ) {
     let dir = tempfile::tempdir().unwrap();
@@ -1069,7 +1069,7 @@ fn a_repack_that_re_encodes_a_dataset_keeps_its_partial_edge_filtering(
         shape,
         chunk,
         filter,
-        raw_edges,
+        unfiltered_partial_edges,
         fill: Some(OVERWRITE_FILL),
     };
     let len = shape.iter().product();
@@ -1087,7 +1087,7 @@ fn a_repack_that_re_encodes_a_dataset_keeps_its_partial_edge_filtering(
     let flags = layout_flags(&repacked);
     assert_eq!(
         (flags.partial_edge_chunks_stored_unfiltered(), flags),
-        (raw_edges, layout_flags(&original))
+        (unfiltered_partial_edges, layout_flags(&original))
     );
 
     fixture.libhdf5_write_last(&repacked, 999);
@@ -1159,14 +1159,14 @@ fn a_repack_that_restages_variable_length_elements_keeps_the_partial_edge_filter
         Restaged::StringsFromPure
     )]
     source: Restaged,
-    #[values(false, true)] raw_edges: bool,
+    #[values(false, true)] unfiltered_partial_edges: bool,
 ) {
     let dir = tempfile::tempdir().unwrap();
     let original = dir.path().join("partial_edge_restaged_source.h5");
     let repacked = dir.path().join("partial_edge_restaged.h5");
     let repacked_again = dir.path().join("partial_edge_restaged_again.h5");
     let reference = dir.path().join("partial_edge_restaged_reference.h5");
-    let chunk_opts = if raw_edges {
+    let chunk_opts = if unfiltered_partial_edges {
         ChunkOpts::DONT_FILTER_PARTIAL_CHUNKS
     } else {
         ChunkOpts::empty()
@@ -1184,7 +1184,7 @@ fn a_repack_that_restages_variable_length_elements_keeps_the_partial_edge_filter
     let flags = layout_flags(&repacked);
     assert_eq!(
         (flags.partial_edge_chunks_stored_unfiltered(), flags),
-        (raw_edges, layout_flags(&original))
+        (unfiltered_partial_edges, layout_flags(&original))
     );
     assert_eq!(source.read_libhdf5(&repacked), values);
     assert_eq!(
@@ -1192,8 +1192,8 @@ fn a_repack_that_restages_variable_length_elements_keeps_the_partial_edge_filter
         array_index::libhdf5_chunks(&repacked, 0)
     );
     assert_eq!(
-        restaged_chunks(&repacked, raw_edges),
-        restaged_chunks(&reference, raw_edges)
+        restaged_chunks(&repacked, unfiltered_partial_edges),
+        restaged_chunks(&reference, unfiltered_partial_edges)
     );
 
     hdf5_pure::repack(&repacked, &repacked_again, &RepackOptions::new()).unwrap();
@@ -1306,19 +1306,23 @@ impl Restaged {
 }
 
 /// Returns the offset and the filter mask of each chunk of the dataset at `path`, and the size of
-/// each partial edge chunk stored raw under `raw_edges`.
+/// each partial edge chunk stored unfiltered under `unfiltered_partial_edges`.
 ///
 /// The size of a filtered chunk is left out: the chunk holds global heap addresses, and its
 /// compressed size depends on where each file places its heap.
 #[cfg(target_endian = "little")]
-fn restaged_chunks(path: &Path, raw_edges: bool) -> Vec<(Vec<u64>, Option<u64>, u32)> {
+fn restaged_chunks(
+    path: &Path,
+    unfiltered_partial_edges: bool,
+) -> Vec<(Vec<u64>, Option<u64>, u32)> {
     array_index::libhdf5_chunks(path, 0)
         .iter()
         .map(|chunk| {
-            let raw = raw_edges && chunk.offset()[0] as usize + RESTAGED_CHUNK > RESTAGED_LEN;
+            let unfiltered = unfiltered_partial_edges
+                && chunk.offset()[0] as usize + RESTAGED_CHUNK > RESTAGED_LEN;
             (
                 chunk.offset().to_vec(),
-                raw.then(|| chunk.size()),
+                unfiltered.then(|| chunk.size()),
                 chunk.filter_mask(),
             )
         })
@@ -1354,7 +1358,7 @@ struct ChunkedFixture<'a> {
     chunk: &'a [usize],
     filter: Filter,
     /// Whether the dataset sets `ChunkOpts::DONT_FILTER_PARTIAL_CHUNKS`.
-    raw_edges: bool,
+    unfiltered_partial_edges: bool,
     fill: Option<i32>,
 }
 
@@ -1404,7 +1408,7 @@ impl ChunkedFixture<'_> {
             Some(fill) => properties.with_fill_value(fill),
             None => properties,
         };
-        properties.with_partial_edge_filtering(if self.raw_edges {
+        properties.with_partial_edge_filtering(if self.unfiltered_partial_edges {
             PartialEdgeFiltering::Skip
         } else {
             PartialEdgeFiltering::Apply
@@ -1477,7 +1481,7 @@ impl ChunkedFixture<'_> {
             Some(fill) => builder.fill_value(fill),
             None => builder,
         };
-        let builder = if self.raw_edges {
+        let builder = if self.unfiltered_partial_edges {
             builder.chunk_opts(ChunkOpts::DONT_FILTER_PARTIAL_CHUNKS)
         } else {
             builder
@@ -1518,8 +1522,8 @@ impl ChunkedFixture<'_> {
     }
 
     /// Asserts what [`assert_read_back`](Self::assert_read_back) asserts, a filter mask of 0 for
-    /// every chunk, and under `raw_edges` that each partial edge chunk stores its whole logical
-    /// chunk unfiltered.
+    /// every chunk, and under `unfiltered_partial_edges` that each partial edge chunk stores its
+    /// whole logical chunk unfiltered.
     fn assert_stored(self, path: &Path, values: &[i32]) {
         let chunks = self.assert_read_back(path, values);
         let image = std::fs::read(path).unwrap();
@@ -1527,8 +1531,8 @@ impl ChunkedFixture<'_> {
         let stored: Vec<_> = chunks
             .iter()
             .map(|chunk| {
-                let raw = self.raw_edges && self.is_partial(chunk.offset());
-                let elements = raw.then(|| {
+                let unfiltered = self.unfiltered_partial_edges && self.is_partial(chunk.offset());
+                let elements = unfiltered.then(|| {
                     let start = usize::try_from(chunk.address()).unwrap();
                     let end = start + usize::try_from(chunk.size()).unwrap();
                     image[start..end]
@@ -1538,19 +1542,19 @@ impl ChunkedFixture<'_> {
                         .map(|&bytes| i32::from_le_bytes(bytes))
                         .collect::<Vec<_>>()
                 });
-                let size = raw.then(|| chunk.size());
+                let size = unfiltered.then(|| chunk.size());
                 (chunk.offset().to_vec(), size, chunk.filter_mask(), elements)
             })
             .collect();
         let expected: Vec<_> = chunks
             .iter()
             .map(|chunk| {
-                let raw = self.raw_edges && self.is_partial(chunk.offset());
+                let unfiltered = self.unfiltered_partial_edges && self.is_partial(chunk.offset());
                 (
                     chunk.offset().to_vec(),
-                    raw.then_some(chunk_bytes),
+                    unfiltered.then_some(chunk_bytes),
                     0,
-                    raw.then(|| self.logical_chunk(chunk.offset(), values)),
+                    unfiltered.then(|| self.logical_chunk(chunk.offset(), values)),
                 )
             })
             .collect();
@@ -1560,7 +1564,7 @@ impl ChunkedFixture<'_> {
     /// Asserts that libhdf5 reports the fixture's filters, chunk options and shape, and that both
     /// libraries read `values` and the same chunk records, which it returns.
     fn assert_read_back(self, path: &Path, values: &[i32]) -> Vec<array_index::Chunk> {
-        let chunk_opts = if self.raw_edges {
+        let chunk_opts = if self.unfiltered_partial_edges {
             ChunkOpts::DONT_FILTER_PARTIAL_CHUNKS
         } else {
             ChunkOpts::empty()
@@ -1658,11 +1662,11 @@ fn chunk_addresses(path: &Path) -> Vec<(Vec<u64>, u64)> {
 #[rstest]
 #[cfg(target_endian = "little")]
 fn a_staged_overwrite_of_strings_stores_each_chunk_as_both_libraries_read_it(
-    #[values(false, true)] raw_edges: bool,
+    #[values(false, true)] unfiltered_partial_edges: bool,
 ) {
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("partial_edge_staged_string_overwrite.h5");
-    let chunk_opts = if raw_edges {
+    let chunk_opts = if unfiltered_partial_edges {
         ChunkOpts::DONT_FILTER_PARTIAL_CHUNKS
     } else {
         ChunkOpts::empty()
@@ -1705,16 +1709,16 @@ fn a_staged_overwrite_of_strings_stores_each_chunk_as_both_libraries_read_it(
     let stored: Vec<_> = chunks
         .iter()
         .map(|chunk| {
-            let raw = raw_edges && chunk.offset() == [8];
+            let unfiltered = unfiltered_partial_edges && chunk.offset() == [8];
             (
                 chunk.offset().to_vec(),
-                raw.then(|| chunk.size()),
+                unfiltered.then(|| chunk.size()),
                 chunk.filter_mask(),
             )
         })
         .collect();
     let mut expected = vec![(vec![0], None, 0), (vec![4], None, 0), (vec![8], None, 0)];
-    if raw_edges {
+    if unfiltered_partial_edges {
         expected[2].1 = Some(4 * VLEN_REFERENCE_SIZE);
     }
     assert_eq!(stored, expected);

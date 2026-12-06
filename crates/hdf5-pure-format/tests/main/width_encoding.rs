@@ -85,7 +85,7 @@ fn assert_fixed_array_fields(widths: FormatWidths, wire: Widths, entries: u64) {
             StoredAddress::new(HEADER),
             fixed_array::header(
                 wire,
-                fixed_array::Client::Plain,
+                fixed_array::Client::Unfiltered,
                 PAGE_BITS,
                 entries,
                 Some(block),
@@ -95,7 +95,7 @@ fn assert_fixed_array_fields(widths: FormatWidths, wire: Widths, entries: u64) {
             StoredAddress::new(block),
             fixed_array::data_block(
                 wire,
-                fixed_array::Client::Plain,
+                fixed_array::Client::Unfiltered,
                 PAGE_BITS,
                 &fixtures,
                 HEADER,

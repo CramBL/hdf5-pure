@@ -104,7 +104,7 @@ pub fn write_fixture(path: &Path, paged: bool, deferred: bool, filtered: bool) -
         if filtered {
             TailEncoding::Fletcher32
         } else {
-            TailEncoding::Plain
+            TailEncoding::Unfiltered
         },
     )
 }
@@ -117,9 +117,9 @@ pub enum TailEncoding {
     /// A Fletcher32 checksum on each chunk.
     Fletcher32,
     /// Unfiltered chunk storage.
-    Plain,
+    Unfiltered,
     /// Deflate at level six, with partial chunks stored without filters.
-    RawEdges,
+    UnfilteredPartialEdgeChunks,
 }
 
 /// Writes a persistent fixture with the selected filters and returns its free hole.
@@ -142,7 +142,7 @@ pub enum TailEncoding {
 ///
 /// let directory = tempfile::tempdir()?;
 /// let path = directory.path().join("filtered.h5");
-/// allocation_publication::write_tail_fixture(&path, false, true, TailEncoding::RawEdges);
+/// allocation_publication::write_tail_fixture(&path, false, true, TailEncoding::UnfilteredPartialEdgeChunks);
 /// allocation_publication::append_chunks(&path, NonZeroUsize::new(2).unwrap());
 /// assert_eq!(Observation::read(&path).values, (0..2048).collect::<Vec<i32>>());
 /// # Ok::<(), std::io::Error>(())
@@ -173,8 +173,8 @@ pub fn write_tail_fixture(
     let builder = match encoding {
         TailEncoding::Deflate => builder.deflate(DeflateLevel::Six.get()),
         TailEncoding::Fletcher32 => builder.fletcher32(),
-        TailEncoding::Plain => builder,
-        TailEncoding::RawEdges => builder
+        TailEncoding::Unfiltered => builder,
+        TailEncoding::UnfilteredPartialEdgeChunks => builder
             .deflate(DeflateLevel::Six.get())
             .chunk_opts(ChunkOpts::DONT_FILTER_PARTIAL_CHUNKS),
     };

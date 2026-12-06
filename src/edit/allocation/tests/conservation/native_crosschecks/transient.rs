@@ -28,7 +28,7 @@ fn native_transient_tail_prefixes_conserve_complete_allocations(
     #[case] writer: WritePath,
     #[values(false, true)] paged: bool,
     #[values(false, true)] deferred: bool,
-    #[values(Encoding::Plain, Encoding::Fletcher32)] encoding: Encoding,
+    #[values(Encoding::Unfiltered, Encoding::Fletcher32)] encoding: Encoding,
 ) {
     run(writer, paged, deferred, encoding);
 }
@@ -36,7 +36,7 @@ fn native_transient_tail_prefixes_conserve_complete_allocations(
 #[cfg(feature = "deflate")]
 #[rstest]
 #[case::compressed(Encoding::Deflate)]
-#[case::raw_edges(Encoding::RawEdges)]
+#[case::unfiltered_partial_edges(Encoding::UnfilteredPartialEdgeChunks)]
 fn native_compressed_tails_agree_on_stored_sizes_and_masks(
     #[case] encoding: Encoding,
     #[values(
@@ -58,9 +58,9 @@ fn run(writer: WritePath, paged: bool, deferred: bool, encoding: Encoding) {
         #[cfg(feature = "deflate")]
         Encoding::Deflate => TailEncoding::Deflate,
         Encoding::Fletcher32 => TailEncoding::Fletcher32,
-        Encoding::Plain => TailEncoding::Plain,
+        Encoding::Unfiltered => TailEncoding::Unfiltered,
         #[cfg(feature = "deflate")]
-        Encoding::RawEdges => TailEncoding::RawEdges,
+        Encoding::UnfilteredPartialEdgeChunks => TailEncoding::UnfilteredPartialEdgeChunks,
     };
     let (address, length) =
         allocation_publication::write_tail_fixture(&path, paged, deferred, native_encoding);
@@ -149,7 +149,7 @@ fn native_empty_buffers_and_incomplete_flush_leave_storage_unallocated(
     let directory = tempfile::tempdir().unwrap();
     let path = directory.path().join("native-empty.h5");
     let (address, length) =
-        allocation_publication::write_tail_fixture(&path, paged, true, TailEncoding::Plain);
+        allocation_publication::write_tail_fixture(&path, paged, true, TailEncoding::Unfiltered);
     let hole = Coverage::new([Interval::new(address, length).unwrap()]);
     let before = allocation_publication::Observation::read(&path);
     assert!(before.chunks.is_empty());

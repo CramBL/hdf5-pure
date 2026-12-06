@@ -40,7 +40,7 @@ fn initialized_page_emission_matches_independent_bytes(
     let client = if filtered {
         fixture::Client::Filtered { size_bytes: 2 }
     } else {
-        fixture::Client::Plain
+        fixture::Client::Unfiltered
     };
     let plan = FixedArrayPlan::new(17, CHUNK_BYTES, widths, filtered)
         .unwrap()
@@ -185,7 +185,7 @@ fn initialized_page_emission_bounds_its_windows() {
         0,
         &fixture::header(
             support::fixture_widths(widths),
-            fixture::Client::Plain,
+            fixture::Client::Unfiltered,
             16,
             65_537,
             Some(DATA_AT),
@@ -252,7 +252,7 @@ fn empty_emission_preserves_parsed_geometry_and_independent_widths(
     let client = if filtered {
         fixture::Client::Filtered { size_bytes: 2 }
     } else {
-        fixture::Client::Plain
+        fixture::Client::Unfiltered
     };
     let input = fixture::header(
         support::fixture_widths(widths),
@@ -370,7 +370,7 @@ fn empty_page_rejects_a_short_output_before_modifying_it() {
         0,
         &fixture::header(
             support::fixture_widths(widths),
-            fixture::Client::Plain,
+            fixture::Client::Unfiltered,
             PAGE_BITS,
             17,
             Some(DATA_AT),
@@ -404,7 +404,7 @@ fn parsed_initialization_rejects_unrepresentable_allocations(
     let widths = FormatWidths::from_sizes(2, 2).unwrap();
     let input = fixture::header(
         support::fixture_widths(widths),
-        fixture::Client::Plain,
+        fixture::Client::Unfiltered,
         PAGE_BITS,
         1,
         None,
@@ -421,7 +421,7 @@ fn parsed_initialization_rejects_unrepresentable_allocations(
         input,
         fixture::header(
             support::fixture_widths(widths),
-            fixture::Client::Plain,
+            fixture::Client::Unfiltered,
             PAGE_BITS,
             1,
             None
@@ -437,7 +437,7 @@ fn parsed_initialization_rejects_an_overflowing_collection() {
         0,
         &fixture::header(
             support::fixture_widths(widths),
-            fixture::Client::Plain,
+            fixture::Client::Unfiltered,
             PAGE_BITS,
             u64::MAX,
             None,

@@ -2433,7 +2433,7 @@ pub(crate) fn initialize_ea_index(
 /// leave the completed chunk unfiltered.
 ///
 /// Transfers predecessor ownership to [`Store::retire`] after confirmed index publication. The
-/// original tail and any intermediate raw completion have separate publication barriers. The
+/// original tail and any intermediate unfiltered completion have separate publication barriers. The
 /// store retains confirmed retirements if a later phase fails.
 ///
 /// # Errors
@@ -5245,14 +5245,14 @@ mod tests {
     }
 
     #[rstest]
-    #[case::raw_tail_stays_partial(true, &[106], &[(Stored::Raw, [104, 105, 106, EDGE_FILL])])]
-    #[case::raw_tail_becomes_full(true, &[106, 107], &[(Stored::FiltersSkipped, [104, 105, 106, 107])])]
-    #[case::raw_tail_becomes_full_before_a_raw_tail(
+    #[case::unfiltered_tail_stays_partial(true, &[106], &[(Stored::Unfiltered, [104, 105, 106, EDGE_FILL])])]
+    #[case::unfiltered_tail_becomes_full(true, &[106, 107], &[(Stored::FiltersSkipped, [104, 105, 106, 107])])]
+    #[case::unfiltered_tail_becomes_full_before_an_unfiltered_tail(
         true,
         &[106, 107, 108],
         &[
             (Stored::FiltersSkipped, [104, 105, 106, 107]),
-            (Stored::Raw, [108, EDGE_FILL, EDGE_FILL, EDGE_FILL]),
+            (Stored::Unfiltered, [108, EDGE_FILL, EDGE_FILL, EDGE_FILL]),
         ],
     )]
     #[case::filtered_tail_stays_partial(
@@ -5274,13 +5274,13 @@ mod tests {
         ],
     )]
     fn every_issued_write_of_an_edge_append_preserves_chunk_records(
-        #[case] raw_edges: bool,
+        #[case] unfiltered_partial_edges: bool,
         #[case] appended: &[i32],
         #[case] written: &[(Stored, [i32; 4])],
         #[values(EdgeFilter::Deflate, EdgeFilter::Shuffle, EdgeFilter::ShuffleDeflate)]
         filter: EdgeFilter,
     ) {
-        let mut image = edge_store(filter, raw_edges).data;
+        let mut image = edge_store(filter, unfiltered_partial_edges).data;
         let before = stored_chunks(&image);
         let written = filter.stored_chunks_after_the_kept_one(written);
         let replacement = [&before[..1], &written[..1]].concat();
@@ -5510,15 +5510,15 @@ mod tests {
     }
 
     #[rstest]
-    #[case::short_raw_tail(true, 12)]
-    #[case::long_raw_tail(true, 20)]
+    #[case::short_unfiltered_tail(true, 12)]
+    #[case::long_unfiltered_tail(true, 20)]
     #[case::short_filtered_tail(false, 12)]
     #[case::long_filtered_tail(false, 20)]
     fn an_old_tail_of_another_decoded_length_is_rejected(
-        #[case] raw_edges: bool,
+        #[case] unfiltered_partial_edges: bool,
         #[case] decoded_len: usize,
     ) {
-        let store = edge_store_decoding_to(raw_edges, decoded_len);
+        let store = edge_store_decoding_to(unfiltered_partial_edges, decoded_len);
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join("edge.h5");
         std::fs::write(&path, &store.data).unwrap();
@@ -5534,14 +5534,14 @@ mod tests {
     }
 
     #[rstest]
-    #[case::raw_tail_stays_partial(true, &[106], &[(Stored::Raw, [104, 105, 106, EDGE_FILL])])]
-    #[case::raw_tail_becomes_full(true, &[106, 107], &[(Stored::Filtered, [104, 105, 106, 107])])]
-    #[case::raw_tail_becomes_full_before_a_raw_tail(
+    #[case::unfiltered_tail_stays_partial(true, &[106], &[(Stored::Unfiltered, [104, 105, 106, EDGE_FILL])])]
+    #[case::unfiltered_tail_becomes_full(true, &[106, 107], &[(Stored::Filtered, [104, 105, 106, 107])])]
+    #[case::unfiltered_tail_becomes_full_before_an_unfiltered_tail(
         true,
         &[106, 107, 108],
         &[
             (Stored::Filtered, [104, 105, 106, 107]),
-            (Stored::Raw, [108, EDGE_FILL, EDGE_FILL, EDGE_FILL]),
+            (Stored::Unfiltered, [108, EDGE_FILL, EDGE_FILL, EDGE_FILL]),
         ],
     )]
     #[case::filtered_tail_stays_partial(
@@ -5563,13 +5563,13 @@ mod tests {
         ],
     )]
     fn a_staged_edge_append_keeps_the_layout_flags_and_stores_each_written_chunk_for_the_new_extent(
-        #[case] raw_edges: bool,
+        #[case] unfiltered_partial_edges: bool,
         #[case] appended: &[i32],
         #[case] written: &[(Stored, [i32; 4])],
         #[values(EdgeFilter::Deflate, EdgeFilter::Shuffle, EdgeFilter::ShuffleDeflate)]
         filter: EdgeFilter,
     ) {
-        let store = edge_store(filter, raw_edges);
+        let store = edge_store(filter, unfiltered_partial_edges);
         let before = stored_chunks(&store.data);
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join("edge.h5");
@@ -5594,7 +5594,7 @@ mod tests {
             ]
             .concat()
         );
-        let flags = if raw_edges {
+        let flags = if unfiltered_partial_edges {
             crate::data_layout::DONT_FILTER_PARTIAL_BOUND_CHUNKS
         } else {
             0
@@ -5611,15 +5611,15 @@ mod tests {
     }
 
     #[rstest]
-    #[case::short_raw_tail(true, 12)]
-    #[case::long_raw_tail(true, 20)]
+    #[case::short_unfiltered_tail(true, 12)]
+    #[case::long_unfiltered_tail(true, 20)]
     #[case::short_filtered_tail(false, 12)]
     #[case::long_filtered_tail(false, 20)]
     fn a_staged_append_onto_an_old_tail_of_another_decoded_length_is_rejected(
-        #[case] raw_edges: bool,
+        #[case] unfiltered_partial_edges: bool,
         #[case] decoded_len: usize,
     ) {
-        let store = edge_store_decoding_to(raw_edges, decoded_len);
+        let store = edge_store_decoding_to(unfiltered_partial_edges, decoded_len);
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join("edge.h5");
         std::fs::write(&path, &store.data).unwrap();
@@ -5685,7 +5685,7 @@ mod tests {
                             .unwrap(),
                         ),
                         Stored::FiltersSkipped => (self.every_filter_skipped(), logical),
-                        Stored::Raw => (0, logical),
+                        Stored::Unfiltered => (0, logical),
                     };
                     (vec![offset], filter_mask, bytes)
                 })
@@ -5714,12 +5714,12 @@ mod tests {
     enum Stored {
         Filtered,
         FiltersSkipped,
-        Raw,
+        Unfiltered,
     }
 
-    fn edge_store(filter: EdgeFilter, raw_edges: bool) -> WindowProbeStore {
+    fn edge_store(filter: EdgeFilter, unfiltered_partial_edges: bool) -> WindowProbeStore {
         let mut store = filter.store();
-        if raw_edges {
+        if unfiltered_partial_edges {
             let walk = walk_v2_object_header(
                 &store,
                 dataset_address(&store).header_address(),
@@ -5748,10 +5748,13 @@ mod tests {
         store
     }
 
-    fn edge_store_decoding_to(raw_edges: bool, decoded_len: usize) -> WindowProbeStore {
-        let mut store = edge_store(EdgeFilter::Shuffle, raw_edges);
+    fn edge_store_decoding_to(
+        unfiltered_partial_edges: bool,
+        decoded_len: usize,
+    ) -> WindowProbeStore {
+        let mut store = edge_store(EdgeFilter::Shuffle, unfiltered_partial_edges);
         let logical = vec![0x5a; decoded_len];
-        let stored = if raw_edges {
+        let stored = if unfiltered_partial_edges {
             logical
         } else {
             filters::compress_chunk(

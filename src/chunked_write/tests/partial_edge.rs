@@ -32,7 +32,7 @@ use crate::type_builders::DatasetBuilder;
 #[case::three_dimensions(&[3, 4, 5], &[2, 4, 3], &[false, true, true, true])]
 #[case::single_chunk(&[5], &[8], &[true])]
 #[case::no_partial_chunk(&[8], &[4], &[false, false])]
-fn a_chunk_set_skipping_partial_edge_filtering_stores_only_its_partial_edge_chunks_raw(
+fn a_chunk_set_skipping_partial_edge_filtering_stores_only_its_partial_edge_chunks_unfiltered(
     #[case] shape: &[u64],
     #[case] chunk_dims: &[u64],
     #[case] partial: &[bool],
@@ -75,7 +75,7 @@ fn a_chunk_set_skipping_partial_edge_filtering_stores_only_its_partial_edge_chun
 #[rstest]
 #[case::default_fill(None, [4, 5, 0, 0])]
 #[case::explicit_fill(Some(-7), [4, 5, -7, -7])]
-fn a_raw_partial_edge_chunk_holds_a_whole_chunk_padded_with_the_fill_value(
+fn an_unfiltered_partial_edge_chunk_holds_a_whole_chunk_padded_with_the_fill_value(
     #[case] fill: Option<i32>,
     #[case] edge: [i32; 4],
 ) {
@@ -236,7 +236,7 @@ fn a_raw_single_chunk_stores_its_size_in_the_filtered_single_chunk_index() {
     &[false, false, true, false, false, true, true, true, true],
 )]
 #[case::single_chunk(&[5], &[8], &[true])]
-fn a_dataset_written_skipping_partial_edge_filtering_stores_only_its_partial_edge_chunks_raw(
+fn a_dataset_written_skipping_partial_edge_filtering_stores_only_its_partial_edge_chunks_unfiltered(
     #[case] shape: &[u64],
     #[case] chunk_dims: &[u64],
     #[case] partial: &[bool],
@@ -294,7 +294,8 @@ fn streaming_a_dataset_skipping_partial_edge_filtering_writes_the_bytes_of_finis
 
 #[cfg(feature = "std")]
 #[test]
-fn an_object_reference_dataset_skipping_partial_edge_filtering_stores_its_partial_edge_chunk_raw() {
+fn an_object_reference_dataset_skipping_partial_edge_filtering_stores_its_partial_edge_chunk_unfiltered()
+ {
     let mut builder = FileBuilder::new();
     builder.create_dataset("target").with_i32_data(&[1, 2]);
     let dataset = builder
@@ -339,7 +340,7 @@ fn an_object_reference_dataset_skipping_partial_edge_filtering_stores_its_partia
 #[case::in_place_tail_stays_partial(
     Append::InPlace,
     &[106],
-    &[(Stored::Raw, [104, 105, 106, EDGE_FILL])],
+    &[(Stored::Unfiltered, [104, 105, 106, EDGE_FILL])],
 )]
 #[case::in_place_tail_becomes_whole(
     Append::InPlace,
@@ -351,13 +352,13 @@ fn an_object_reference_dataset_skipping_partial_edge_filtering_stores_its_partia
     &[106, 107, 108],
     &[
         (Stored::FiltersSkipped, [104, 105, 106, 107]),
-        (Stored::Raw, [108, EDGE_FILL, EDGE_FILL, EDGE_FILL]),
+        (Stored::Unfiltered, [108, EDGE_FILL, EDGE_FILL, EDGE_FILL]),
     ],
 )]
 #[case::staged_tail_stays_partial(
     Append::Staged,
     &[106],
-    &[(Stored::Raw, [104, 105, 106, EDGE_FILL])],
+    &[(Stored::Unfiltered, [104, 105, 106, EDGE_FILL])],
 )]
 #[case::staged_tail_becomes_whole(
     Append::Staged,
@@ -369,7 +370,7 @@ fn an_object_reference_dataset_skipping_partial_edge_filtering_stores_its_partia
     &[106, 107, 108],
     &[
         (Stored::Filtered, [104, 105, 106, 107]),
-        (Stored::Raw, [108, EDGE_FILL, EDGE_FILL, EDGE_FILL]),
+        (Stored::Unfiltered, [108, EDGE_FILL, EDGE_FILL, EDGE_FILL]),
     ],
 )]
 fn an_append_to_a_dataset_written_skipping_partial_edge_filtering_stores_each_chunk_for_its_extent(
@@ -401,7 +402,8 @@ fn an_append_to_a_dataset_written_skipping_partial_edge_filtering_stores_each_ch
 
 #[cfg(feature = "std")]
 #[test]
-fn an_overwrite_of_a_dataset_written_skipping_partial_edge_filtering_stores_its_edge_chunk_raw() {
+fn an_overwrite_of_a_dataset_written_skipping_partial_edge_filtering_stores_its_edge_chunk_unfiltered()
+ {
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("edge.h5");
     std::fs::write(&path, edge_file()).unwrap();
@@ -426,7 +428,7 @@ fn an_overwrite_of_a_dataset_written_skipping_partial_edge_filtering_stores_its_
         file_chunks(&dataset, &bytes),
         vec![
             Stored::Filtered.chunk([200, 201, 202, 203]),
-            Stored::Raw.chunk([204, 205, EDGE_FILL, EDGE_FILL]),
+            Stored::Unfiltered.chunk([204, 205, EDGE_FILL, EDGE_FILL]),
         ]
     );
     assert_eq!(dataset.read_i32().unwrap(), replacement);
@@ -553,7 +555,7 @@ fn edge_file() -> Vec<u8> {
 enum Stored {
     Filtered,
     FiltersSkipped,
-    Raw,
+    Unfiltered,
 }
 
 #[cfg(feature = "std")]
@@ -578,7 +580,7 @@ impl Stored {
                 )
             }
             Self::FiltersSkipped => (false, 0b11, logical),
-            Self::Raw => (true, 0, logical),
+            Self::Unfiltered => (true, 0, logical),
         }
     }
 }

@@ -13,18 +13,18 @@ use super::{
 };
 
 #[rstest]
-#[case::single(Index::Single, 2, 4, 2, Payload::Plain, false)]
-#[case::fixed(Index::Fixed, 6, 4, 5, Payload::Plain, false)]
+#[case::single(Index::Single, 2, 4, 2, Payload::Unfiltered, false)]
+#[case::fixed(Index::Fixed, 6, 4, 5, Payload::Unfiltered, false)]
 #[case::fixed_filtered(Index::Fixed, 6, 4, 5, Payload::Filtered, false)]
-#[case::ea_aligned(Index::Extensible, 8, 2, 6, Payload::Plain, false)]
-#[case::ea_partial(Index::Extensible, 6, 4, 5, Payload::Plain, false)]
+#[case::ea_aligned(Index::Extensible, 8, 2, 6, Payload::Unfiltered, false)]
+#[case::ea_partial(Index::Extensible, 6, 4, 5, Payload::Unfiltered, false)]
 #[case::ea_deflated_partial(Index::Extensible, 6, 4, 5, Payload::Deflate, false)]
 #[case::ea_filtered_partial(Index::Extensible, 9, 4, 3, Payload::Filtered, false)]
 #[case::ea_filtered_new_tail(Index::Extensible, 8, 4, 9, Payload::Filtered, false)]
 #[case::ea_filtered_empty(Index::Extensible, 0, 4, 3, Payload::Filtered, false)]
-#[case::ea_indirect_blocks(Index::Extensible, 50, 1, 200, Payload::Plain, false)]
-#[case::ea_data_block_pages(Index::Extensible, 131_000, 1, 1_000, Payload::Plain, false)]
-#[case::persisted_page(Index::Extensible, 9, 2, 6, Payload::Plain, true)]
+#[case::ea_indirect_blocks(Index::Extensible, 50, 1, 200, Payload::Unfiltered, false)]
+#[case::ea_data_block_pages(Index::Extensible, 131_000, 1, 1_000, Payload::Unfiltered, false)]
+#[case::persisted_page(Index::Extensible, 9, 2, 6, Payload::Unfiltered, true)]
 #[case::compound(Index::Extensible, 6, 4, 5, Payload::Compound, true)]
 fn append_keeps_the_published_extent_at_each_completed_write(
     #[case] index: Index,
@@ -63,7 +63,7 @@ fn append_keeps_the_published_extent_at_each_completed_write(
         dataset.with_i32_data(&(0..initial).collect::<Vec<_>>());
     }
     match payload {
-        Payload::Plain => {}
+        Payload::Unfiltered => {}
         Payload::Deflate => {
             dataset.with_deflate(DeflateLevel::Six);
         }
@@ -150,9 +150,9 @@ fn interrupted_append_can_be_reopened_with_different_values(
             .unwrap();
         file.close().unwrap();
     });
-    let initial = Payload::Plain.encode(0..50);
-    let abandoned = [&initial, &Payload::Plain.encode(1000..1200)[..]].concat();
-    let retry = Payload::Plain.encode(0..150);
+    let initial = Payload::Unfiltered.encode(0..50);
+    let abandoned = [&initial, &Payload::Unfiltered.encode(1000..1200)[..]].concat();
+    let retry = Payload::Unfiltered.encode(0..150);
     let [header] = test_util::bytes::signature_offsets(&recording.base, b"EAHD")[..] else {
         panic!("expected one Extensible Array header");
     };
@@ -221,7 +221,7 @@ enum Index {
 }
 
 enum Payload {
-    Plain,
+    Unfiltered,
     Deflate,
     Filtered,
     Compound,

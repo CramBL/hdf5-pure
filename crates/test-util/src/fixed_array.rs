@@ -15,7 +15,7 @@ use crate::widths::Widths;
 #[derive(Clone, Copy, Debug)]
 pub enum Client {
     /// An offset-width chunk address with no size or mask.
-    Plain,
+    Unfiltered,
     /// A chunk address, a variable-width size, and a four-byte filter mask.
     Filtered {
         /// The size field width in bytes, independently of the file's length width.
@@ -27,7 +27,7 @@ impl Client {
     /// Returns the entry length in bytes for the supplied offset width.
     pub fn stride(self, widths: Widths) -> usize {
         match self {
-            Self::Plain => widths.offset,
+            Self::Unfiltered => widths.offset,
             Self::Filtered { size_bytes } => {
                 widths.offset + usize::from(size_bytes) + mem::size_of::<u32>()
             }
@@ -36,7 +36,7 @@ impl Client {
 
     fn id(self) -> u8 {
         match self {
-            Self::Plain => PLAIN_CLIENT,
+            Self::Unfiltered => UNFILTERED_CLIENT,
             Self::Filtered { .. } => FILTERED_CLIENT,
         }
     }
@@ -211,7 +211,7 @@ pub const SECOND_PAGE_MASK: u8 = 0x40;
 /// The third page's initialization bit in the first bitmap byte.
 pub const THIRD_PAGE_MASK: u8 = 0x20;
 const VERSION: u8 = 0;
-const PLAIN_CLIENT: u8 = 0;
+const UNFILTERED_CLIENT: u8 = 0;
 const FILTERED_CLIENT: u8 = 1;
 
 // H5VM_bit_set uses H5VM_bit_set_g in H5VMprivate.h, HDF5 2.2.0, to store page zero in the high

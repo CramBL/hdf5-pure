@@ -409,7 +409,7 @@ fn hidden_fixed_array_records_require_exclusive_ownership(#[case] overlap: Hidde
     ];
     let replacement = test_util::fixed_array::data_block(
         Widths::EIGHT,
-        test_util::fixed_array::Client::Plain,
+        test_util::fixed_array::Client::Unfiltered,
         header.page_bits(),
         &records,
         header.range().start().get(),
@@ -560,7 +560,7 @@ fn fixed_array_plans_reject_changed_source_fields(#[case] stale: Stale) {
             let block = array.data_block().unwrap();
             let bytes = test_util::fixed_array::header(
                 Widths::EIGHT,
-                test_util::fixed_array::Client::Plain,
+                test_util::fixed_array::Client::Unfiltered,
                 array.page_bits(),
                 array.entries() + 1,
                 Some(block.range().start().get()),
@@ -591,7 +591,7 @@ fn fixed_array_plans_reject_changed_source_fields(#[case] stale: Stale) {
             let page = block.page_for_slot(0).unwrap().unwrap();
             let bytes = test_util::fixed_array::page(
                 Widths::EIGHT,
-                test_util::fixed_array::Client::Plain,
+                test_util::fixed_array::Client::Unfiltered,
                 &[None; 4],
             );
             let start = page.parse_range().start().get().to_usize().unwrap();
@@ -847,7 +847,7 @@ fn fixture_with_geometry(
     let client = if filtered {
         test_util::fixed_array::Client::Filtered { size_bytes: 2 }
     } else {
-        test_util::fixed_array::Client::Plain
+        test_util::fixed_array::Client::Unfiltered
     };
     let mut image = Image::starting_with(&store.data);
     let header_address = image.as_bytes().len().to_u64();
