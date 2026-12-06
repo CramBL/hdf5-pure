@@ -1,65 +1,66 @@
-//! Measures metadata-cache hit throughput across entry counts and payload sizes.
+//! Measures metadata-cache lookup and attribute-read throughput through the public `File` API.
 //!
-//! The payload-size group uses the cached source path with a fixed population. Cache setup and
-//! value checks are outside measured work.
-
-extern crate alloc;
+//! File construction, cache priming, and value checks run outside measured work.
 
 use std::hint;
 use std::io::Cursor;
-use std::sync::Mutex;
 
 use criterion::{BenchmarkId, Criterion, Throughput, criterion_group, criterion_main};
-use hdf5_pure_core as error;
-use hdf5_pure_core::MetadataBytes;
-use hdf5_pure_format::__private::{self as convert, Narrow};
-
-use source::{
-    MetadataCacheConfig, MetadataCachingSource, MetadataReadCache, ReadSeekSource, Source,
+use hdf5_pure::{
+    AttrValue, File, FileAccessProperties, FileBuilder, MetadataCacheConfig, ReadSeekSource,
 };
 
-#[allow(
-    unused_imports,
-    reason = "the shared address module also exports types used by the reader"
-)]
-#[path = "../src/address.rs"]
-mod address;
-#[expect(dead_code, reason = "the benchmark only reads the metadata cache")]
-#[allow(
-    unfulfilled_lint_expectations,
-    reason = "the source module's public API lints do not apply inside a private benchmark module"
-)]
-#[path = "../src/source/backend.rs"]
-mod source;
+fn metadata_cache_object_lookups(criterion: &mut Criterion) {
+    let mut group = criterion.benchmark_group("metadata_cache_object_lookups");
+    for object_count in [64, 512] {
+        let (bytes, paths) = build_lookup_file(object_count);
+        let cached = open_cached(bytes.clone());
+        let uncached = open_uncached(bytes);
 
-fn metadata_cache_hits(criterion: &mut Criterion) {
-    const ENTRY_LEN: usize = 64;
-    let mut group = criterion.benchmark_group("metadata_cache_hits");
-    for entries in [1_024, 16_384] {
-        let config = MetadataCacheConfig::new(entries * ENTRY_LEN * 2);
-        let cache = Mutex::new(MetadataReadCache::new());
-        let offsets: Vec<_> = (0..entries)
-            .map(|index| u64::try_from(index * ENTRY_LEN).unwrap())
-            .collect();
-        for &offset in &offsets {
-            MetadataReadCache::read_through(&cache, config, offset, ENTRY_LEN, || {
-                MetadataBytes::from_vec(offset, vec![7; ENTRY_LEN])
-            })
-            .unwrap();
-        }
-        let mut cache = cache.into_inner().unwrap();
-        assert_eq!(cache.stats().entries(), entries);
-        for &offset in &offsets {
-            assert_eq!(
-                cache.get(offset, ENTRY_LEN).unwrap().as_ref(),
-                &[7; ENTRY_LEN]
-            );
-        }
-        group.throughput(Throughput::Elements(u64::try_from(entries).unwrap()));
-        group.bench_function(BenchmarkId::from_parameter(entries), |bench| {
+        check_lookups(&cached, &paths);
+        let primed = cached.metadata_cache_stats().unwrap();
+        assert!(primed.entries() > 0);
+        assert!(primed.bytes() > 0);
+        assert!(primed.misses() > 0);
+        assert_eq!(primed.evictions(), 0);
+        assert_eq!(primed.oversize_reads(), 0);
+
+        check_lookups(&cached, &paths);
+        let warmed = cached.metadata_cache_stats().unwrap();
+        assert_eq!(warmed.entries(), primed.entries());
+        assert_eq!(warmed.bytes(), primed.bytes());
+        assert!(warmed.hits() > primed.hits());
+        assert_eq!(warmed.misses(), primed.misses());
+        assert_eq!(warmed.evictions(), 0);
+        assert_eq!(warmed.oversize_reads(), 0);
+
+        check_lookups(&uncached, &paths);
+        assert_eq!(uncached.metadata_cache_stats(), None);
+
+        group.throughput(Throughput::Elements(u64::try_from(object_count).unwrap()));
+
+        cached.reset_metadata_cache_stats();
+        group.bench_function(BenchmarkId::new("cached", object_count), |bench| {
             bench.iter(|| {
-                for &offset in &offsets {
-                    hint::black_box(cache.get(hint::black_box(offset), ENTRY_LEN).unwrap());
+                for path in &paths {
+                    let dataset = cached.dataset(hint::black_box(path)).unwrap();
+                    hint::black_box(dataset.shape().unwrap());
+                }
+            });
+        });
+        let after = cached.metadata_cache_stats().unwrap();
+        assert_eq!(after.entries(), primed.entries());
+        assert_eq!(after.bytes(), primed.bytes());
+        assert!(after.hits() > 0);
+        assert_eq!(after.misses(), 0);
+        assert_eq!(after.evictions(), 0);
+        assert_eq!(after.oversize_reads(), 0);
+
+        group.bench_function(BenchmarkId::new("uncached", object_count), |bench| {
+            bench.iter(|| {
+                for path in &paths {
+                    let dataset = uncached.dataset(hint::black_box(path)).unwrap();
+                    hint::black_box(dataset.shape().unwrap());
                 }
             });
         });
@@ -67,71 +68,114 @@ fn metadata_cache_hits(criterion: &mut Criterion) {
     group.finish();
 }
 
-fn metadata_cache_payload_hits(criterion: &mut Criterion) {
-    const ENTRIES: usize = 64;
-    let mut group = criterion.benchmark_group("metadata_cache_payload_hits");
-    group.throughput(Throughput::Elements(ENTRIES.to_u64()));
-    for entry_len in [64, 1_024, 16_384, 65_536] {
-        let config =
-            MetadataCacheConfig::new(ENTRIES * entry_len * 2).with_max_entry_bytes(entry_len);
-        // A cursor over the complete byte vector supports every seek used by the constructor.
-        let backend = ReadSeekSource::new(Cursor::new(vec![7; ENTRIES * entry_len])).unwrap();
-        let source = MetadataCachingSource::new(backend, config);
-        let offsets: Vec<_> = (0..ENTRIES)
-            .map(|index| (index * entry_len).to_u64())
-            .collect();
-        let expected = vec![7; entry_len];
-        for &offset in &offsets {
-            // Each offset selects one complete entry in the cursor's vector.
-            assert_eq!(
-                source.read_metadata(offset, entry_len).unwrap().as_ref(),
-                expected
-            );
+fn metadata_cache_attribute_reads(criterion: &mut Criterion) {
+    const DATASETS: usize = 64;
+    let mut group = criterion.benchmark_group("metadata_cache_attribute_reads");
+    group.throughput(Throughput::Elements(u64::try_from(DATASETS).unwrap()));
+    for payload_len in [64, 1_024, 16_384] {
+        let (bytes, paths) = build_attribute_file(DATASETS, payload_len);
+        let cached = open_cached(bytes);
+        let expected = AttrValue::U8Array(vec![7u8; payload_len]);
+
+        for path in &paths {
+            let attrs = cached.dataset(path).unwrap().attrs().unwrap();
+            assert_eq!(attrs.get("payload"), Some(&expected));
         }
-        // The positive byte budget enables statistics for this source.
-        let stats = source.metadata_cache_stats().unwrap();
-        assert_eq!(stats.entries(), ENTRIES);
-        assert_eq!(stats.bytes(), ENTRIES * entry_len);
-        assert_eq!(stats.misses(), ENTRIES.to_u64());
-        assert_eq!(stats.hits(), 0);
-        assert_eq!(stats.evictions(), 0);
-        assert_eq!(stats.oversize_reads(), 0);
-        for &offset in &offsets {
-            // Every requested entry was admitted during the first pass.
-            assert_eq!(
-                source.read_metadata(offset, entry_len).unwrap().as_ref(),
-                expected
-            );
+        let primed = cached.metadata_cache_stats().unwrap();
+        assert!(primed.entries() > 0);
+        assert!(primed.bytes() > 0);
+        assert!(primed.misses() > 0);
+        assert_eq!(primed.evictions(), 0);
+        assert_eq!(primed.oversize_reads(), 0);
+
+        for path in &paths {
+            let attrs = cached.dataset(path).unwrap().attrs().unwrap();
+            assert_eq!(attrs.get("payload"), Some(&expected));
         }
-        // The source's enabled cache retains all entries after both passes.
-        let stats = source.metadata_cache_stats().unwrap();
-        assert_eq!(stats.entries(), ENTRIES);
-        assert_eq!(stats.bytes(), ENTRIES * entry_len);
-        assert_eq!(stats.hits(), ENTRIES.to_u64());
-        assert_eq!(stats.misses(), ENTRIES.to_u64());
-        source.reset_metadata_cache_stats();
-        group.bench_function(BenchmarkId::from_parameter(entry_len), |bench| {
+        let warmed = cached.metadata_cache_stats().unwrap();
+        assert_eq!(warmed.entries(), primed.entries());
+        assert_eq!(warmed.bytes(), primed.bytes());
+        assert!(warmed.hits() > primed.hits());
+        assert_eq!(warmed.misses(), primed.misses());
+        assert_eq!(warmed.evictions(), 0);
+        assert_eq!(warmed.oversize_reads(), 0);
+
+        cached.reset_metadata_cache_stats();
+        group.bench_function(BenchmarkId::from_parameter(payload_len), |bench| {
             bench.iter(|| {
-                for &offset in &offsets {
-                    // The configured cache retains every requested entry throughout timing.
-                    hint::black_box(
-                        source
-                            .read_metadata(hint::black_box(offset), entry_len)
-                            .unwrap(),
-                    );
+                for path in &paths {
+                    let dataset = cached.dataset(hint::black_box(path)).unwrap();
+                    hint::black_box(dataset.attrs().unwrap());
                 }
             });
         });
-        // Resetting counters preserves the enabled cache and its retained entries.
-        let stats = source.metadata_cache_stats().unwrap();
-        assert_eq!(stats.entries(), ENTRIES);
-        assert_eq!(stats.bytes(), ENTRIES * entry_len);
-        assert_eq!(stats.misses(), 0);
-        assert_eq!(stats.evictions(), 0);
-        assert_eq!(stats.oversize_reads(), 0);
+        let after = cached.metadata_cache_stats().unwrap();
+        assert_eq!(after.entries(), primed.entries());
+        assert_eq!(after.bytes(), primed.bytes());
+        assert!(after.hits() > 0);
+        assert_eq!(after.misses(), 0);
+        assert_eq!(after.evictions(), 0);
+        assert_eq!(after.oversize_reads(), 0);
     }
     group.finish();
 }
 
-criterion_group!(benches, metadata_cache_hits, metadata_cache_payload_hits);
+fn build_lookup_file(object_count: usize) -> (Vec<u8>, Vec<String>) {
+    let mut builder = FileBuilder::new();
+    let mut paths = Vec::with_capacity(object_count);
+    for index in 0..object_count {
+        let name = format!("dataset_{index:04}");
+        let value = u64::try_from(index).unwrap();
+        builder
+            .create_dataset(&name)
+            .with_u64_data(&[value])
+            .set_attr("index", AttrValue::U64(value));
+        paths.push(name);
+    }
+    (builder.finish().unwrap(), paths)
+}
+
+fn build_attribute_file(dataset_count: usize, payload_len: usize) -> (Vec<u8>, Vec<String>) {
+    let payload = vec![7u8; payload_len];
+    let mut builder = FileBuilder::new();
+    let mut paths = Vec::with_capacity(dataset_count);
+    for index in 0..dataset_count {
+        let name = format!("dataset_{index:04}");
+        builder
+            .create_dataset(&name)
+            .with_u64_data(&[u64::try_from(index).unwrap()])
+            .set_attr("payload", AttrValue::U8Array(payload.clone()));
+        paths.push(name);
+    }
+    (builder.finish().unwrap(), paths)
+}
+
+fn open_cached(bytes: Vec<u8>) -> File {
+    let budget = bytes.len() * 2;
+    let config = MetadataCacheConfig::new(budget).with_max_entry_bytes(budget);
+    let source = ReadSeekSource::new(Cursor::new(bytes)).unwrap();
+    File::from_source_with_options(
+        source,
+        FileAccessProperties::new().with_metadata_cache(config),
+    )
+    .unwrap()
+}
+
+fn open_uncached(bytes: Vec<u8>) -> File {
+    let source = ReadSeekSource::new(Cursor::new(bytes)).unwrap();
+    File::from_source(source).unwrap()
+}
+
+fn check_lookups(file: &File, paths: &[String]) {
+    for path in paths {
+        let dataset = file.dataset(path).unwrap();
+        assert_eq!(dataset.shape().unwrap(), [1]);
+    }
+}
+
+criterion_group!(
+    benches,
+    metadata_cache_object_lookups,
+    metadata_cache_attribute_reads
+);
 criterion_main!(benches);
