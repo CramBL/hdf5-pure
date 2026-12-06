@@ -55,6 +55,7 @@ extern crate alloc;
 
 mod address;
 mod attribute_policy;
+mod btree_v2;
 mod extension;
 mod object_graph;
 mod object_header;
