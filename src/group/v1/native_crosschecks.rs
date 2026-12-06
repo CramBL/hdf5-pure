@@ -4,7 +4,8 @@
 use std::collections::BTreeMap;
 
 use hdf5_pure_format::__private::{
-    BTreeV1ChunkNode, BTreeV1ChunkNodeContext, BTreeV1Node, DecodePrefix,
+    BTreeV1ChunkNode, BTreeV1ChunkNodeContext, BTreeV1Node, DecodePrefix, OwnedLink,
+    OwnedLinkTarget, OwnedSymbolicLinkTarget,
 };
 use rstest::rstest;
 use test_util::btree::v1 as btree_v1;
@@ -19,14 +20,15 @@ use test_util_hdf5::soft_link::NativeLink;
 use super::*;
 use crate::PhysicalAddress;
 use crate::access_mode::AccessMode;
-use crate::address::ImageBounds;
-use crate::address::ImageFormat;
+use crate::address::{AddressMap, ImageBounds, ImageFormat, StoredAddress};
 use crate::data_layout::{ChunkIndexLayout, DataLayout};
+use crate::link_message::LinkTarget;
 use crate::message_type::MessageType;
+use crate::object_path::LinkName;
 use crate::placed_source::PlacedSource;
-use crate::source::ReadSeekSource;
-use crate::source::SourceReader;
+use crate::source::{PhysicalBytes, ReadSeekSource, SourceReader};
 use crate::superblock::{self, LocatedSuperblock};
+use crate::symbol_table::SymbolTableMessage;
 
 #[test]
 fn both_readers_read_the_links_libhdf5_writes_in_a_symbol_table_group() {
@@ -99,18 +101,16 @@ fn both_readers_read_the_links_libhdf5_writes_in_a_symbol_table_group() {
     let physical = PhysicalBytes::new(&bytes, addresses);
     let source = SourceReader::physical_view(&source, ImageFormat::new(widths, addresses));
 
-    let mut buffered = Vec::new();
-    visit_v1_group_links_from_bytes(physical, &table, widths, k, |link| {
-        buffered.push(native_link(addresses, link));
-        Ok::<_, FormatError>(())
-    })
-    .unwrap();
-    let mut streaming = Vec::new();
-    visit_v1_group_links(source, &table, k, |link| {
-        streaming.push(native_link(addresses, link));
-        Ok::<_, FormatError>(())
-    })
-    .unwrap();
+    let buffered: Vec<_> = resolve_v1_group_links_from_bytes(physical, &table, widths, k)
+        .unwrap()
+        .into_iter()
+        .map(|link| native_link(addresses, &link))
+        .collect();
+    let streaming: Vec<_> = resolve_v1_group_links(source, &table, k)
+        .unwrap()
+        .into_iter()
+        .map(|link| native_link(addresses, &link))
+        .collect();
     assert_eq!(buffered, native);
     assert_eq!(streaming, native);
 
@@ -302,15 +302,22 @@ fn native_multilevel_group_and_chunk_trees_preserve_values(#[case] backend: Read
     pure.close().unwrap();
 }
 
-fn native_link(addresses: AddressMap, link: LinkRef<'_>) -> (String, NativeLink) {
+fn native_link(addresses: AddressMap, link: &OwnedLink) -> (String, NativeLink) {
     (
-        String::from(link.name),
-        match link.target {
-            TargetRef::Hard(object_header_address) => NativeLink::Hard {
-                address: addresses.to_physical(object_header_address).unwrap().get(),
+        String::from(core::str::from_utf8(link.name()).unwrap()),
+        match link.target() {
+            OwnedLinkTarget::Hard {
+                object_header_address,
+            } => NativeLink::Hard {
+                address: addresses.to_physical(*object_header_address).unwrap().get(),
             },
-            TargetRef::Soft(value) => NativeLink::Soft {
-                target: String::from(value.path().unwrap()),
+            OwnedLinkTarget::Indirect(target) => match &**target {
+                OwnedSymbolicLinkTarget::Soft { target_path } => NativeLink::Soft {
+                    target: String::from(core::str::from_utf8(target_path).unwrap()),
+                },
+                OwnedSymbolicLinkTarget::External { .. } => {
+                    panic!("symbol table groups do not store external links")
+                }
             },
         },
     )

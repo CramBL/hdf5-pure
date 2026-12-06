@@ -13,6 +13,7 @@ mod original;
 
 pub(crate) use hdf5_pure_metadata::__private::PhysicalBytes;
 pub(crate) use hdf5_pure_metadata::__private::PhysicalView;
+#[cfg(test)]
 pub(crate) use hdf5_pure_metadata::__private::RangeReader;
 pub(crate) use hdf5_pure_metadata::__private::StoredBytes;
 #[cfg(any(test, doc))]

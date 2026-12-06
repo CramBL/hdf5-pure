@@ -21,7 +21,7 @@ use crate::view::PhysicalBytes;
 /// exceeds its work limit.
 /// Returns [`FormatError::AddressTooLarge`] if a node address exceeds the offset width.
 /// Returns errors from address resolution and [`BTreeV1Node::parse_at`].
-pub fn collect_symbol_table_nodes(
+pub(crate) fn collect_symbol_table_nodes(
     physical: PhysicalBytes<'_>,
     btree_address: StoredAddress,
     widths: FormatWidths,
@@ -57,7 +57,7 @@ pub fn collect_symbol_table_nodes(
 /// exceeds its work limit.
 /// Returns [`FormatError::AddressTooLarge`] if a node address exceeds the offset width.
 /// Returns errors from address resolution, node parsing, and source metadata reads.
-pub fn collect_symbol_table_nodes_from_source(
+pub(crate) fn collect_symbol_table_nodes_from_source(
     source: &(impl ReadAt<StoredAddress> + ?Sized),
     btree_address: StoredAddress,
     widths: FormatWidths,

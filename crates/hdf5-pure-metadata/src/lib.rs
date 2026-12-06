@@ -67,6 +67,7 @@ mod fractal_heap_storage;
 mod free_sections;
 mod free_space_manager;
 mod global_heap;
+mod group;
 mod object_graph;
 mod object_header;
 mod object_path;
