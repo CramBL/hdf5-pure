@@ -3000,17 +3000,8 @@ impl DatasetBuilder {
         width: NonZeroU32,
         charset: CharacterSet,
     ) -> Result<&mut Self, FormatError> {
-        let raw = types::encode_fixed_strings(values, width)?;
-        self.datatype = Some(Datatype::String {
-            size: width.get(),
-            padding: StringPadding::NullPad,
-            charset,
-        });
-        self.set_element_bytes(raw);
-        if self.shape.is_none() {
-            self.shape = Some(vec![values.len() as u64]);
-        }
-        Ok(self)
+        let (datatype, raw) = types::encode_fixed_string_values(values, width, charset)?;
+        Ok(self.with_raw_data(datatype, raw, values.len() as u64))
     }
 
     /// Stages variable-length string payloads with their source datatype.
