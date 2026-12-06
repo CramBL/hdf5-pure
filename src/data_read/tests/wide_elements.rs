@@ -1,8 +1,11 @@
-use crate::CharacterSet;
-use crate::MantissaNormalization;
-use crate::StringPadding;
-
-use crate::data_read::*;
+use crate::data_read;
+use crate::datatype::Datatype;
+use crate::datatype::byte_order::DatatypeByteOrder;
+use crate::error::FormatError;
+use crate::{
+    CharacterSet, FixedPointType, FloatingPointType, MantissaNormalization, StringPadding,
+    VariableLengthStringType, VariableLengthType,
+};
 
 /// Builds a fixed-point datatype with all bits significant.
 fn wide_int(size: u32, signed: bool, byte_order: DatatypeByteOrder) -> Datatype {
@@ -46,14 +49,14 @@ type Reader = (
 
 /// Numeric conversion functions with their successful values discarded.
 const READERS: [Reader; 8] = [
-    ("i64", |raw, dt| read_as_i64(raw, dt).map(|_| ())),
-    ("u64", |raw, dt| read_as_u64(raw, dt).map(|_| ())),
-    ("i32", |raw, dt| read_as_i32(raw, dt).map(|_| ())),
-    ("u32", |raw, dt| read_as_u32(raw, dt).map(|_| ())),
-    ("i16", |raw, dt| read_as_i16(raw, dt).map(|_| ())),
-    ("u16", |raw, dt| read_as_u16(raw, dt).map(|_| ())),
-    ("f64", |raw, dt| read_as_f64(raw, dt).map(|_| ())),
-    ("f32", |raw, dt| read_as_f32(raw, dt).map(|_| ())),
+    ("i64", |raw, dt| data_read::read_as_i64(raw, dt).map(|_| ())),
+    ("u64", |raw, dt| data_read::read_as_u64(raw, dt).map(|_| ())),
+    ("i32", |raw, dt| data_read::read_as_i32(raw, dt).map(|_| ())),
+    ("u32", |raw, dt| data_read::read_as_u32(raw, dt).map(|_| ())),
+    ("i16", |raw, dt| data_read::read_as_i16(raw, dt).map(|_| ())),
+    ("u16", |raw, dt| data_read::read_as_u16(raw, dt).map(|_| ())),
+    ("f64", |raw, dt| data_read::read_as_f64(raw, dt).map(|_| ())),
+    ("f32", |raw, dt| data_read::read_as_f32(raw, dt).map(|_| ())),
 ];
 
 #[test]
@@ -80,18 +83,18 @@ fn listed_numeric_readers_reject_sixteen_byte_elements() {
 fn eight_bytes_decodes_at_full_range_and_nine_does_not() {
     let unsigned = wide_int(8, false, DatatypeByteOrder::LittleEndian);
     assert_eq!(
-        read_as_u64(&u64::MAX.to_le_bytes(), &unsigned).unwrap(),
+        data_read::read_as_u64(&u64::MAX.to_le_bytes(), &unsigned).unwrap(),
         vec![u64::MAX]
     );
     let signed = wide_int(8, true, DatatypeByteOrder::LittleEndian);
     assert_eq!(
-        read_as_i64(&i64::MIN.to_le_bytes(), &signed).unwrap(),
+        data_read::read_as_i64(&i64::MIN.to_le_bytes(), &signed).unwrap(),
         vec![i64::MIN]
     );
 
     // A nine-byte element exceeds the supported width even when its value is zero.
     assert!(matches!(
-        read_as_u64(
+        data_read::read_as_u64(
             &[0u8; 9],
             &wide_int(9, false, DatatypeByteOrder::LittleEndian)
         ),
@@ -104,7 +107,7 @@ fn an_enumeration_over_a_wide_base_is_rejected() {
     let base = FixedPointType::new(16, DatatypeByteOrder::LittleEndian, false, 0, 128).unwrap();
     let dt = Datatype::Enumeration(crate::EnumerationType::new(base, Vec::new()).unwrap());
     assert!(matches!(
-        read_as_u64(&[0xFFu8; 16], &dt),
+        data_read::read_as_u64(&[0xFFu8; 16], &dt),
         Err(FormatError::NumericElementTooWide { size: 16 })
     ));
 }
@@ -126,7 +129,7 @@ fn a_non_numeric_datatype_is_rejected_for_its_class_not_its_width() {
         "the premise: it looks like a wide one"
     );
     assert_eq!(
-        read_as_u64(&[0u8; 16], &vlen).unwrap_err(),
+        data_read::read_as_u64(&[0u8; 16], &vlen).unwrap_err(),
         FormatError::TypeMismatch {
             expected: "numeric",
             actual: "VariableLength",
@@ -139,7 +142,7 @@ fn a_wide_element_is_rejected_before_its_length_is_judged() {
     let dt = wide_int(16, false, DatatypeByteOrder::LittleEndian);
     // Three bytes cannot contain a whole 16-byte element.
     assert!(matches!(
-        read_as_u64(&[0xFFu8; 3], &dt),
+        data_read::read_as_u64(&[0xFFu8; 3], &dt),
         Err(FormatError::NumericElementTooWide { size: 16 })
     ));
 }
@@ -150,7 +153,7 @@ fn reads_standard_unsigned_u8_as_f32() {
         FixedPointType::new(1, DatatypeByteOrder::LittleEndian, false, 0, 8).unwrap(),
     );
 
-    let values = read_as_f32(&[0xff], &datatype).unwrap();
+    let values = data_read::read_as_f32(&[0xff], &datatype).unwrap();
 
     assert_eq!(values, vec![255.0]);
 }
