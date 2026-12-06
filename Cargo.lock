@@ -554,6 +554,7 @@ name = "hdf5-pure-metadata"
 version = "0.0.0"
 dependencies = [
  "hdf5-pure-core",
+ "hdf5-pure-filter",
  "hdf5-pure-format",
  "heapscope",
  "rstest",

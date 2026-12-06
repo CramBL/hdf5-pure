@@ -15,6 +15,7 @@ pub use hdf5_pure_filter::__private::FILTER_ZFP;
 pub use hdf5_pure_filter::__private::H5Z_FLAG_OPTIONAL;
 pub use hdf5_pure_format::__private::FilterDescription;
 pub use hdf5_pure_format::__private::FilterPipeline;
+pub(crate) use hdf5_pure_metadata::__private::FilterStepsRef;
 
 /// An original Filter Pipeline body checked by the decoder and retained for verbatim emission.
 ///
@@ -54,33 +55,6 @@ impl<'a> RetainedFilterPipeline<'a> {
     /// Returns the original body bytes.
     pub(crate) fn as_bytes(&self) -> &[u8] {
         &self.0
-    }
-}
-
-/// Presents a pipeline's stored filter descriptions to the filter routines.
-pub(crate) struct FilterStepsRef<'a>(&'a [FilterDescription]);
-
-impl<'a> FilterStepsRef<'a> {
-    pub(crate) fn new(pipeline: &'a FilterPipeline) -> Self {
-        Self(pipeline.filters())
-    }
-}
-
-impl hdf5_pure_filter::__private::FilterSteps for FilterStepsRef<'_> {
-    fn len(&self) -> usize {
-        self.0.len()
-    }
-
-    fn id(&self, index: usize) -> u16 {
-        self.0[index].filter_id
-    }
-
-    fn flags(&self, index: usize) -> u16 {
-        self.0[index].flags
-    }
-
-    fn client_data(&self, index: usize) -> &[u32] {
-        &self.0[index].client_data
     }
 }
 
