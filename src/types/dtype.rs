@@ -1,0 +1,153 @@
+//! Simplified [`DType`] summary and [`Datatype`] classification.
+
+use alloc::boxed::Box;
+use alloc::vec::Vec;
+use core::fmt;
+
+use crate::datatype::{Datatype, ReferenceType};
+use crate::display::{self, DISPLAY_MAX_MEMBERS, Dims};
+use crate::{DatatypeMemberName, VariableLengthType};
+
+/// Simplified datatype enum for the high-level API.
+///
+/// `DType` maps a parsed [`Datatype`] onto a coarser enum and implements
+/// [`Display`](core::fmt::Display), which gives a short summary of a dataset's type without a
+/// match over the full one.
+///
+/// | Variant | Meaning |
+/// |---|---|
+/// | [`F32`](Self::F32) / [`F64`](Self::F64) | 4-/8-byte float |
+/// | [`I8`](Self::I8) / [`I16`](Self::I16) / [`I32`](Self::I32) / [`I64`](Self::I64) | signed integers |
+/// | [`U8`](Self::U8) / [`U16`](Self::U16) / [`U32`](Self::U32) / [`U64`](Self::U64) | unsigned integers |
+/// | [`String`](Self::String) | fixed-length string |
+/// | [`VariableLengthString`](Self::VariableLengthString) | variable-length string |
+/// | [`ObjectReference`](Self::ObjectReference) | HDF5 object reference (8-byte address) |
+/// | [`Compound`](Self::Compound) | compound with classified fields |
+/// | [`Enum`](Self::Enum) | enumeration with member names |
+/// | [`Array`](Self::Array) | fixed-size array of a base type |
+/// | [`Other`](Self::Other) | anything not classified above, carrying the retained [`Datatype`] |
+///
+/// `DType` is the quick human-readable summary, and
+/// [`Dataset::datatype`](crate::Dataset::datatype) reports exact field offsets, bit precision, and
+/// byte order. [`DType::Other`] carries the retained [`Datatype`], preserving the full definition
+/// for native complex types and other datatypes.
+///
+/// Non-exhaustive: variants are added as this crate supports more datatypes, so
+/// match with a `_` arm.
+#[non_exhaustive]
+#[derive(Clone, Debug, PartialEq)]
+pub enum DType {
+    F32,
+    F64,
+    I8,
+    I16,
+    I32,
+    I64,
+    U8,
+    U16,
+    U32,
+    U64,
+    String,
+    /// A compound's member name bytes and simplified field types, in declaration order.
+    Compound(Vec<(DatatypeMemberName, DType)>),
+    /// An enumeration's member name bytes, in declaration order.
+    Enum(Vec<DatatypeMemberName>),
+    Array(Box<DType>, Vec<u32>),
+    VariableLengthString,
+    /// HDF5 object reference (8-byte address).
+    ObjectReference,
+    /// A datatype outside the simplified variants.
+    ///
+    /// Retains the complete [`Datatype`] at the top level and inside compound
+    /// fields or arrays. Native complex datatypes use this variant.
+    Other(Box<Datatype>),
+}
+
+impl fmt::Display for DType {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            DType::F32 => write!(f, "f32"),
+            DType::F64 => write!(f, "f64"),
+            DType::I8 => write!(f, "i8"),
+            DType::I16 => write!(f, "i16"),
+            DType::I32 => write!(f, "i32"),
+            DType::I64 => write!(f, "i64"),
+            DType::U8 => write!(f, "u8"),
+            DType::U16 => write!(f, "u16"),
+            DType::U32 => write!(f, "u32"),
+            DType::U64 => write!(f, "u64"),
+            DType::String => write!(f, "string"),
+            DType::VariableLengthString => write!(f, "vlen_string"),
+            DType::ObjectReference => write!(f, "object_ref"),
+            DType::Compound(fields) => {
+                write!(f, "compound{{")?;
+                for (i, (name, dt)) in fields.iter().take(DISPLAY_MAX_MEMBERS).enumerate() {
+                    if i > 0 {
+                        write!(f, ", ")?;
+                    }
+                    write!(f, "{name}: {dt}")?;
+                }
+                display::write_elided(f, fields.len().saturating_sub(DISPLAY_MAX_MEMBERS))?;
+                write!(f, "}}")
+            }
+            DType::Enum(names) => {
+                write!(f, "enum[")?;
+                for (i, name) in names.iter().take(DISPLAY_MAX_MEMBERS).enumerate() {
+                    if i > 0 {
+                        write!(f, ", ")?;
+                    }
+                    write!(f, "{name}")?;
+                }
+                display::write_elided(f, names.len().saturating_sub(DISPLAY_MAX_MEMBERS))?;
+                write!(f, "]")
+            }
+            DType::Array(base, dims) => write!(f, "array<{base}, {}>", Dims(dims)),
+            DType::Other(dt) => write!(f, "other({dt})"),
+        }
+    }
+}
+
+/// Classifies a parsed [`Datatype`] into its simplified [`DType`] summary.
+///
+/// Datatypes without a dedicated variant, including complex types and
+/// non-standard numeric widths, are retained in [`DType::Other`].
+pub(crate) fn classify_datatype(dt: &Datatype) -> DType {
+    match dt {
+        Datatype::FloatingPoint(numeric) if numeric.size().get() == 4 => DType::F32,
+        Datatype::FloatingPoint(numeric) if numeric.size().get() == 8 => DType::F64,
+        Datatype::FixedPoint(numeric) => match (numeric.size().get(), numeric.layout().signed()) {
+            (1, true) => DType::I8,
+            (2, true) => DType::I16,
+            (4, true) => DType::I32,
+            (8, true) => DType::I64,
+            (1, false) => DType::U8,
+            (2, false) => DType::U16,
+            (4, false) => DType::U32,
+            (8, false) => DType::U64,
+            _ => DType::Other(Box::new(dt.clone())),
+        },
+        Datatype::String { .. } => DType::String,
+        Datatype::VariableLength(VariableLengthType::String(_)) => DType::VariableLengthString,
+        Datatype::Compound { members, .. } => {
+            let fields = members
+                .iter()
+                .map(|m| (m.name.clone(), classify_datatype(&m.datatype)))
+                .collect();
+            DType::Compound(fields)
+        }
+        Datatype::Enumeration(datatype) => {
+            let names = datatype.members().iter().map(|m| m.name.clone()).collect();
+            DType::Enum(names)
+        }
+        Datatype::Array {
+            base_type,
+            dimensions,
+        } => DType::Array(Box::new(classify_datatype(base_type)), dimensions.clone()),
+        Datatype::Reference {
+            ref_type: ReferenceType::Object,
+            ..
+        } => DType::ObjectReference,
+        Datatype::Complex(_) => DType::Other(Box::new(dt.clone())),
+        _ => DType::Other(Box::new(dt.clone())),
+    }
+}
