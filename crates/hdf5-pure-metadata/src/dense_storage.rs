@@ -12,14 +12,14 @@ use crate::btree_v2;
 
 /// One version 2 B-tree identified as part of a dense-storage owner's index set.
 #[derive(Clone, Copy)]
-pub struct DenseIndex {
+pub(crate) struct DenseIndex {
     address: StoredAddress,
     expected_tree_type: u8,
 }
 
 impl DenseIndex {
     /// Pairs an index address with the client type its owner requires.
-    pub const fn new(address: StoredAddress, expected_tree_type: u8) -> Self {
+    pub(crate) const fn new(address: StoredAddress, expected_tree_type: u8) -> Self {
         Self {
             address,
             expected_tree_type,
@@ -37,7 +37,7 @@ impl DenseIndex {
 /// Returns [`FormatError::InvalidBTreeNodeType`] if an index has the wrong client type, and
 /// [`FormatError::InvalidBTreeV2Signature`] if allocations overlap or contain `heap_header`.
 /// Returns errors from metadata reads, allocation bounds, or B-tree parsing.
-pub fn collect_dense_index_storage_extents_from_source(
+pub(crate) fn collect_dense_index_storage_extents_from_source(
     source: &(impl ReadAt<StoredAddress> + ?Sized),
     heap_header: StoredAddress,
     indexes: impl IntoIterator<Item = DenseIndex>,

@@ -9,8 +9,6 @@ pub use hdf5_pure_format::__private::SohmLocation;
 #[cfg(any(feature = "std", test))]
 pub use hdf5_pure_format::__private::SohmRecord;
 pub use hdf5_pure_format::__private::SohmTable;
-pub(crate) use hdf5_pure_metadata::__private::sohm::read_heap_message;
-pub(crate) use hdf5_pure_metadata::__private::sohm::read_heap_message_from_source;
 #[cfg(any(feature = "std", test))]
 pub use hdf5_pure_metadata::__private::sohm::read_index_records_from_source;
 #[cfg(any(feature = "std", test))]

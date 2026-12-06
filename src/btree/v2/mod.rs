@@ -1,7 +1,9 @@
 //! Traverses version 2 B-trees to read their records or enumerate their allocated storage.
 
-pub use hdf5_pure_format::__private::BTreeV2Header;
+#[cfg(test)]
+pub(crate) use hdf5_pure_format::__private::BTreeV2Header;
 pub(crate) use hdf5_pure_metadata::__private::btree_v2::BTreeV2Source;
+#[cfg(test)]
 pub(crate) use hdf5_pure_metadata::__private::btree_v2::collect_btree_v2_records;
 pub(crate) use hdf5_pure_metadata::__private::btree_v2::collect_btree_v2_records_from_source;
 pub(crate) use hdf5_pure_metadata::__private::btree_v2::collect_btree_v2_storage_extents;

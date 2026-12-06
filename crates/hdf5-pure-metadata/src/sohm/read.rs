@@ -87,7 +87,7 @@ pub fn read_table_from_source(
 /// [`FHEAP_ID_LEN`], and errors from
 /// [`read_header_and_range_from_source`](crate::fractal_heap::read_header_and_range_from_source),
 /// [`FractalHeapIdLayout::parse`], or [`HeapObjectReader::read`].
-pub fn read_heap_message(
+pub(crate) fn read_heap_message(
     source: StoredBytes<'_>,
     access_mode: AccessMode,
     table: &SohmTable,
@@ -110,7 +110,7 @@ pub fn read_heap_message(
 /// # Errors
 ///
 /// Returns the errors of [`read_heap_message`], and source errors if a read fails.
-pub fn read_heap_message_from_source(
+pub(crate) fn read_heap_message_from_source(
     source: &dyn ReadAt<StoredAddress>,
     access_mode: AccessMode,
     table: &SohmTable,

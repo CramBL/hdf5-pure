@@ -49,7 +49,7 @@ impl<'a> ResolvedBody<'a> {
 }
 
 /// Resolves shared messages by borrowing the resident image at stored addresses.
-pub struct StoredResolver<'a> {
+pub(crate) struct StoredResolver<'a> {
     source: StoredBytes<'a>,
     access_mode: AccessMode,
     widths: FormatWidths,
@@ -62,7 +62,7 @@ impl<'a> StoredResolver<'a> {
     /// `sohm` is the file's shared-message table. A heap reference requires this table.
     /// Read-write access requires complete validation of checksummed direct blocks for managed
     /// heap objects.
-    pub fn new(
+    pub(crate) fn new(
         source: StoredBytes<'a>,
         access_mode: AccessMode,
         widths: FormatWidths,

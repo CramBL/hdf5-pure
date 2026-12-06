@@ -469,7 +469,6 @@ pub(crate) mod dataset_create_properties;
 pub(crate) mod dataset_request;
 pub(crate) mod dataspace;
 pub(crate) mod datatype;
-pub(crate) mod dense_storage;
 pub(crate) mod display;
 pub(crate) mod error;
 pub(crate) mod extensible_array;
