@@ -7,7 +7,7 @@ use alloc::borrow::Cow;
 #[cfg(not(feature = "std"))]
 use alloc::{format, vec, vec::Vec};
 use core::convert::Infallible;
-use core::num::NonZeroUsize;
+use core::num::{NonZeroU32, NonZeroUsize};
 
 use hdf5_pure_core::__private::ByteLength;
 use hdf5_pure_core::PhysicalAddress;
@@ -982,8 +982,8 @@ pub(crate) struct CompressedChunkSet {
     /// The chunks as the writer stores them, in dense row-major grid order.
     chunks: Vec<PreparedChunk>,
     chunk_dims_u32: Vec<u32>,
-    element_size: NonZeroUsize,
-    chunk_bytes: u64,
+    element_size: NonZeroU32,
+    chunk_bytes: u32,
     /// The layout flags of [`ChunkOptions::partial_edge_filtering`], which the layout message
     /// stores with the bit of a filtered Single Chunk index added.
     flags: ChunkedLayoutFlags,
@@ -1153,7 +1153,7 @@ impl CompressedChunkSet {
             kind.array_kind()?,
             slot_of_chunk,
             *index_slots,
-            *chunk_bytes,
+            u64::from(*chunk_bytes),
             *has_filters,
         ))
     }
@@ -1222,7 +1222,7 @@ impl CompressedChunkSet {
         Some(EmptyChunkIndex {
             widths: *widths,
             kind: kind.array_kind()?,
-            chunk_bytes: *chunk_bytes,
+            chunk_bytes: u64::from(*chunk_bytes),
             slots: *index_slots,
             has_filters: *has_filters,
         })
@@ -1437,7 +1437,7 @@ pub(crate) fn compress_chunks(
 ) -> Result<CompressedChunkSet, FormatError> {
     let chunk_dims = ctx.chunk_dims;
     let element_size = ctx.element_size.narrow::<NonZeroUsize>()?;
-    let chunk_bytes = LogicalChunkSize::bounded(chunk_dims, element_size)?.to_u64();
+    let chunk_bytes: u32 = LogicalChunkSize::bounded(chunk_dims, element_size)?.narrow()?;
     let mut scratch = FilterScratch::new();
     let pipeline = match allocation {
         StorageAllocation::Allocated => options.build_pipeline_with(&mut scratch, &ctx, fill)?,
@@ -1461,7 +1461,7 @@ pub(crate) fn compress_chunks(
         shape,
         chunk_dims,
         maxshape,
-        chunk_bytes,
+        u64::from(chunk_bytes),
         pipeline_message.is_some(),
         allocation,
     )?;
@@ -1503,7 +1503,7 @@ pub(crate) fn compress_chunks(
         widths,
         chunks,
         chunk_dims_u32,
-        element_size,
+        element_size: ctx.element_size,
         chunk_bytes,
         flags,
         has_filters,
@@ -1763,7 +1763,7 @@ fn chunk_index_bytes<'a>(
             Some(kind) => kind.build_at(
                 set.widths,
                 &set.index_slots(written_chunks)?,
-                set.chunk_bytes,
+                u64::from(set.chunk_bytes),
                 set.has_filters,
                 index_address,
             )?,
@@ -1792,7 +1792,7 @@ fn chunk_index_layout<'a>(
         set.widths,
         set.flags,
         Cow::Borrowed(&set.chunk_dims_u32),
-        set.element_size,
+        set.element_size.narrow()?,
         written_chunks,
         index_address,
         set.has_filters,
@@ -1919,7 +1919,7 @@ fn chunked_region_len(
         Some(array) => chunk_index_len(
             array,
             &set.index_slots(written_chunks)?,
-            set.chunk_bytes,
+            u64::from(set.chunk_bytes),
             set.widths.offsets,
             set.widths.lengths,
             set.has_filters,
