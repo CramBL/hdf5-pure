@@ -28,23 +28,7 @@ use crate::object_graph::TraversalError;
 
 pub use hdf5_pure_core::FormatError;
 pub use hdf5_pure_core::OBJECT_HEADER_MESSAGE_MAX;
-
-/// Distinguishes missing components and intermediate non-group objects from format errors.
-#[derive(Debug)]
-pub(crate) enum ResolveError {
-    /// A malformed structure, invalid target, or unsupported link.
-    Format(FormatError),
-    /// The root-relative path of an intermediate object that is not a group.
-    NotAGroup(String),
-    /// The root-relative path through the first missing component.
-    NotFound(String),
-}
-
-impl From<FormatError> for ResolveError {
-    fn from(e: FormatError) -> Self {
-        ResolveError::Format(e)
-    }
-}
+pub(crate) use hdf5_pure_metadata::__private::group::v2::ResolveError;
 
 // ---------------------------------------------------------------------------
 // High-level Error type

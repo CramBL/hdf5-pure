@@ -7,6 +7,7 @@ use hdf5_pure_format::__private::{
     BTreeV1ChunkNode, BTreeV1ChunkNodeContext, BTreeV1Node, DecodePrefix, OwnedLink,
     OwnedLinkTarget, OwnedSymbolicLinkTarget,
 };
+use hdf5_pure_metadata::__private::group::v1 as group_v1;
 use rstest::rstest;
 use test_util::btree::v1 as btree_v1;
 use test_util::temp;
@@ -129,7 +130,7 @@ fn both_readers_read_the_links_libhdf5_writes_in_a_symbol_table_group() {
         expected
     );
     assert_eq!(
-        listed(resolve_v1_group_entries(source, &table, k).unwrap()),
+        listed(group_v1::resolve_v1_group_entries(source, &table, k).unwrap()),
         expected
     );
     for (name, link) in &native {
@@ -144,8 +145,8 @@ fn both_readers_read_the_links_libhdf5_writes_in_a_symbol_table_group() {
             } => LinkTarget::external(filename.clone(), object_path.clone()),
         });
         let name = LinkName::new(name).unwrap();
-        let buffered = find_link_from_bytes(physical, &table, widths, k, name);
-        let streaming = find_link(source, &table, k, name);
+        let buffered = group_v1::find_link_from_bytes(physical, &table, widths, k, name);
+        let streaming = group_v1::find_link(source, &table, k, name);
         assert_eq!([buffered, streaming], [Ok(expected.clone()), Ok(expected)]);
     }
 }
@@ -254,7 +255,7 @@ fn native_multilevel_group_and_chunk_trees_preserve_values(#[case] backend: Read
     assert!(chunk_node.node_level() > 0);
 
     let source = PlacedSource::new(0, bytes.clone());
-    let entries = resolve_v1_group_entries(
+    let entries = group_v1::resolve_v1_group_entries(
         source.physical(widths),
         &table,
         group_leaf_node_k(&superblock),

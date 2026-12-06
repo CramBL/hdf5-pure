@@ -11,6 +11,8 @@ use crate::fractal_heap::FractalHeapHeader;
 use crate::fractal_heap::test_source::ObservedSource;
 use crate::group::v2 as group_v2;
 use crate::link_info::LinkInfoMessage;
+use crate::message_type::MessageType;
+use crate::object_header::ObjectHeader;
 use crate::object_path::ObjectPath;
 use crate::source::PhysicalBytes;
 use crate::source::SourceReader;
@@ -26,21 +28,19 @@ use crate::width::FormatWidths;
 /// fails. Each caller supplies a distinct allocation region name.
 pub(super) fn assert_dense_walk(bytes: Vec<u8>, region: &str) {
     const COUNT: usize = 12;
-    let (link_info, fh_addr, widths) = dense_link_info(&bytes);
+    let (header, link_info, fh_addr, widths) = dense_link_info(&bytes);
 
     let heap =
         FractalHeapHeader::parse_at(&bytes, fh_addr.get().to_usize().unwrap(), widths).unwrap();
     assert_eq!(heap.huge_objects_count, COUNT as u64);
 
     let walk_resident = || {
-        group_v2::resolve_dense_entries(
-            PhysicalBytes::new(&bytes, AddressMap::from_effective_base(BaseAddress::new(0)))
-                .stored()
-                .unwrap(),
+        group_v2::resolve_group_entries_from_bytes(
+            PhysicalBytes::new(&bytes, AddressMap::from_effective_base(BaseAddress::new(0))),
             AccessMode::ReadOnly,
-            &link_info,
-            fh_addr,
+            &header,
             widths,
+            None,
             group_v2::GroupEntryProjection::Text,
         )
         .unwrap()
@@ -92,8 +92,8 @@ pub(super) fn assert_dense_walk(bytes: Vec<u8>, region: &str) {
     assert_eq!(names, expected);
 }
 
-/// Returns group `g`'s dense-link info, heap address, and file widths.
-fn dense_link_info(bytes: &[u8]) -> (LinkInfoMessage, StoredAddress, FormatWidths) {
+/// Returns group `g`'s object header, dense-link info, heap address, and file widths.
+fn dense_link_info(bytes: &[u8]) -> (ObjectHeader, LinkInfoMessage, StoredAddress, FormatWidths) {
     let superblock = crate::superblock::read(bytes).unwrap().superblock;
     let widths = test_widths(&superblock);
     let group_addr = group_v2::resolve_path_any_from_bytes(
@@ -114,11 +114,18 @@ fn dense_link_info(bytes: &[u8]) -> (LinkInfoMessage, StoredAddress, FormatWidth
         widths,
     )
     .unwrap();
-    let link_info = group_v2::find_link_info(&header, widths.offsets).unwrap();
+    let (_, body) = header
+        .message_bodies()
+        .find(|(msg, _)| msg.msg_type == MessageType::LINK_INFO)
+        .unwrap();
+    let link_info = body
+        .decode::<LinkInfoMessage>(widths.offsets)
+        .unwrap()
+        .into_value();
     let fh_addr = link_info
         .fractal_heap_address()
         .expect("this many long-named links are stored densely");
-    (link_info, fh_addr, widths)
+    (header, link_info, fh_addr, widths)
 }
 
 fn test_widths(superblock: &Superblock) -> FormatWidths {

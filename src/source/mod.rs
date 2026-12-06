@@ -11,6 +11,7 @@ use crate::address::{AddressMap, BaseAddress, BaseAddressExt};
 mod backend;
 mod original;
 
+#[cfg(test)]
 pub(crate) use hdf5_pure_metadata::__private::PhysicalBytes;
 pub(crate) use hdf5_pure_metadata::__private::PhysicalView;
 #[cfg(test)]

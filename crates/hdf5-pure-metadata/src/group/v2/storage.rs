@@ -5,7 +5,10 @@ use alloc::collections::BTreeSet;
 use alloc::vec::Vec;
 use core::num::NonZeroU16;
 
-use hdf5_pure_core::__private::{FileRange, ReadAt, ResidentReadAt};
+use hdf5_pure_core::__private::{BaseAddressExt, FileRange, ReadAt, ResidentReadAt};
+use hdf5_pure_core::{BaseAddress, FormatError, MessageType, StoredAddress};
+use hdf5_pure_format::__private as format;
+use hdf5_pure_format::__private::AccessMode;
 use hdf5_pure_format::__private::BTREE_V2_LINK_CREATION_ORDER;
 use hdf5_pure_format::__private::BTreeV2Header;
 use hdf5_pure_format::__private::BTreeV2Layout;
@@ -16,6 +19,7 @@ use hdf5_pure_format::__private::DecodeFrame;
 use hdf5_pure_format::__private::DecodePrefix;
 use hdf5_pure_format::__private::FRACTAL_HEAP_DIRECT_BLOCKS_CHECKSUMMED;
 use hdf5_pure_format::__private::FilterPipeline;
+use hdf5_pure_format::__private::FormatWidths;
 use hdf5_pure_format::__private::FractalHeapIdKind;
 use hdf5_pure_format::__private::FractalHeapIdLayout;
 use hdf5_pure_format::__private::FractalHeapLayout;
@@ -27,42 +31,33 @@ use hdf5_pure_format::__private::LinkMessageView;
 use hdf5_pure_format::__private::LinkProjectionError;
 use hdf5_pure_format::__private::LinkStorageError;
 use hdf5_pure_format::__private::LinkWireError;
+use hdf5_pure_format::__private::Narrow;
+use hdf5_pure_format::__private::ObjectHeader;
 use hdf5_pure_format::__private::ObjectHeaderVersion;
 use hdf5_pure_format::__private::OwnedLink;
 use hdf5_pure_format::__private::Parsed;
+use hdf5_pure_format::__private::SharedResolver;
+use hdf5_pure_format::__private::SohmTable;
+use hdf5_pure_format::__private::SymbolTableMessage;
 
-use crate::access_mode::AccessMode;
-use crate::address::{BaseAddress, BaseAddressExt, StoredAddress};
-use crate::checksum;
-use crate::convert::Narrow;
-use crate::error::FormatError;
-use crate::fractal_heap;
-use crate::fractal_heap::HeapObjectReader;
-use crate::fractal_heap::HeapSource;
+use crate::fractal_heap::{self, HeapObjectReader, HeapSource};
 use crate::group::v1 as group_v1;
-use crate::message_type::MessageType;
-use crate::object_header::ObjectHeader;
-use crate::shared_message::ResolvedBody;
-use crate::shared_message::SharedResolver;
-use crate::shared_message::SourceResolver;
-use crate::sohm::SohmTable;
-use crate::source::PhysicalView;
-use crate::symbol_table::SymbolTableMessage;
-use crate::width::FormatWidths;
+use crate::shared_message::{ResolvedBody, SourceResolver};
+use crate::view::PhysicalView;
 
 /// The checked link storage of a group and whether its header has a nonempty Filter Pipeline
 /// message.
-pub(crate) struct GroupLinkInspection {
+pub struct GroupLinkInspection {
     /// The group's Link Info metadata and decoded links.
-    pub(crate) storage: GroupLinkStorage,
+    pub storage: GroupLinkStorage,
     /// `true` when a compact modern group's object header contains a Filter Pipeline message with
     /// at least one filter.
-    pub(crate) has_nonempty_filter_pipeline: bool,
+    pub has_nonempty_filter_pipeline: bool,
 }
 
 /// An error returned while inspecting a group's link storage.
 #[derive(Debug)]
-pub(crate) enum GroupLinkInspectionError {
+pub enum GroupLinkInspectionError {
     /// A dense link heap or B-tree index error.
     Dense(DenseLinkInspectionError),
     /// A format or source-read error.
@@ -98,7 +93,7 @@ impl From<LinkStorageError> for GroupLinkInspectionError {
 
 /// An error returned while inspecting a dense group's fractal heap and B-tree indexes.
 #[derive(Debug)]
-pub(crate) enum DenseLinkInspectionError {
+pub enum DenseLinkInspectionError {
     /// The creation-order B-tree index has the wrong client type or record size.
     CreationIndexEncoding,
     /// The creation-order B-tree index omits at least one link from the name index.
@@ -165,7 +160,7 @@ impl From<LinkWireError> for DenseLinkInspectionError {
 /// [`GroupLinkInspectionError::Dense`] for dense storage errors,
 /// [`GroupLinkInspectionError::Storage`] for link-storage invariant errors, or
 /// [`GroupLinkInspectionError::Format`] for parsing and source-read errors.
-pub(crate) fn inspect_group_links<'a>(
+pub fn inspect_group_links<'a>(
     physical: PhysicalView<impl ResidentReadAt<'a>>,
     access_mode: AccessMode,
     header: &ObjectHeader,
@@ -221,11 +216,12 @@ pub(crate) fn inspect_group_links<'a>(
                 } else {
                     LinkInfoMessage::decode_frame(bytes, widths.offsets)
                 }
-                .map_err(|error| match error {
-                    FormatError::TrailingMetadataBytes { .. } => {
+                .map_err(|error| {
+                    if matches!(error, FormatError::TrailingMetadataBytes { .. }) {
                         GroupLinkInspectionError::Storage(LinkStorageError::TrailingBytes)
+                    } else {
+                        GroupLinkInspectionError::Format(error)
                     }
-                    error => GroupLinkInspectionError::Format(error),
                 })?;
                 storage = Some(GroupLinkStorage::from_info(&info)?);
             }
@@ -288,7 +284,7 @@ pub(crate) fn inspect_group_links<'a>(
 ///
 /// Returns a [`DenseLinkInspectionError`] variant if the fractal heap, name index, creation-order
 /// index, or a link message is missing, unsupported, inconsistent, or malformed.
-pub(crate) fn read_dense(
+pub fn read_dense(
     source: &dyn ReadAt<StoredAddress>,
     widths: FormatWidths,
     info: &LinkInfoMessage,
@@ -345,7 +341,7 @@ pub(crate) fn read_dense(
         if wire.consumed() > max_managed_object {
             return Err(DenseLinkInspectionError::ManagedObjectTooLarge);
         }
-        if checksum::jenkins_lookup3(link.name()) != hash
+        if format::jenkins_lookup3(link.name()) != hash
             || previous_hash.zip(links.last()).is_some_and(
                 |(previous_hash, previous): (u32, &OwnedLink)| {
                     (previous_hash, previous.name()) >= (hash, link.name())
@@ -497,6 +493,8 @@ mod tests {
     use alloc::vec;
     use alloc::vec::Vec;
 
+    use hdf5_pure_core::__private::StoredAddressExt;
+    use hdf5_pure_core::{CharacterSet, OffsetWidth};
     use hdf5_pure_format::__private::DenseLinkPlan;
     use hdf5_pure_format::__private::Encode;
     use hdf5_pure_format::__private::LinkCreationOrderIndex;
@@ -513,13 +511,8 @@ mod tests {
     use test_util::widths::Widths;
 
     use super::*;
-    use crate::address::AddressMap;
-    use crate::address::BaseAddress;
-    use crate::address::BaseAddressExt;
-    use crate::address::ImageFormat;
-    use crate::address::StoredAddressExt;
-    use crate::datatype::CharacterSet;
-    use crate::width::OffsetWidth;
+    use crate::address::{AddressMap, ImageFormat};
+    use crate::object_header;
 
     #[test]
     fn dense_link_inspection_reads_links_through_portable_reader() {
@@ -608,8 +601,7 @@ mod tests {
             ))
             .build();
         let image = Image::starting_with(&header_bytes).build();
-        let header =
-            crate::object_header::parse(&image, AccessMode::ReadOnly, 0, widths()).unwrap();
+        let header = object_header::parse(&image, AccessMode::ReadOnly, 0, widths()).unwrap();
         let view = PhysicalView::with_format(image.as_slice(), image_format());
         let inspection =
             inspect_group_links(view, AccessMode::ReadOnly, &header, None, None).unwrap();
@@ -628,8 +620,7 @@ mod tests {
             .message(Message::new(WireMessageType::LINK_INFO, &info_bytes))
             .build();
         let image = Image::starting_with(&header_bytes).build();
-        let header =
-            crate::object_header::parse(&image, AccessMode::ReadOnly, 0, widths()).unwrap();
+        let header = object_header::parse(&image, AccessMode::ReadOnly, 0, widths()).unwrap();
         let view = PhysicalView::with_format(image.as_slice(), image_format());
         let error = inspect_group_links(view, AccessMode::ReadOnly, &header, None, None)
             .err()
