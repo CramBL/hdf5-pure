@@ -111,7 +111,7 @@ pub(crate) fn read_decoded_chunk(
 /// # Errors
 ///
 /// Returns [`FormatError::Internal`] if `chunk` or `ctx` is not rank 1, and propagates errors from
-/// [`read_decoded_chunk`] and [`bounded_chunk_len`].
+/// [`read_decoded_chunk`] and [`LogicalChunkSize::bounded`].
 #[cfg(feature = "std")]
 pub(crate) fn read_live_chunk_elements(
     source: &(impl ReadAt<StoredAddress> + ?Sized),
@@ -141,7 +141,10 @@ pub(crate) fn read_live_chunk_elements(
         chunk,
     )?;
     let live = extent.saturating_sub(offset).min(chunk_len);
-    logical.truncate(bounded_chunk_len(&[live], ctx.element_size.narrow()?)?);
+    logical.truncate(LogicalChunkSize::bounded(
+        &[live],
+        ctx.element_size.narrow()?,
+    )?);
     Ok(logical)
 }
 
@@ -166,7 +169,7 @@ fn decode_chunk<'a>(
     ctx: ChunkContext<'_>,
     filtering: ChunkFiltering,
 ) -> Result<Cow<'a, [u8]>, FormatError> {
-    let expected = bounded_chunk_len(ctx.chunk_dims, ctx.element_size.narrow()?)?;
+    let expected = LogicalChunkSize::bounded_for_context(&ctx)?;
     let decoded = match (pipeline, filtering) {
         (Some(pipeline), ChunkFiltering::Filtered { filter_mask }) => Cow::Owned(
             filters::decompress_chunk_with(scratch, &stored, pipeline, ctx, filter_mask)?,
@@ -211,34 +214,89 @@ impl ChunkDecoding {
     }
 }
 
-const MAX_CHUNK_ALLOCATION_BYTES: u64 = u32::MAX as u64;
+/// The unfiltered byte size of one whole chunk, checked against `u64` overflow.
+///
+/// The size is the product of the spatial chunk dimensions and the element width in bytes.
+/// [`Self::full`] accepts any product that fits in [`u64`], while [`Self::bounded`] also
+/// enforces [`MAX_CHUNK_ALLOCATION_BYTES`] for paths that allocate a single-chunk buffer.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub(crate) struct LogicalChunkSize(u64);
 
-/// Returns the size in bytes of a decoded chunk of `chunk_dims` elements of `elem_size` bytes
-/// each.
-///
-/// The chunk dimensions and the element size are read from the file. The size is bounded per
-/// chunk by [`MAX_CHUNK_ALLOCATION_BYTES`], so a dataset that is large through its number of
-/// chunks stays readable.
-///
-/// # Errors
-///
-/// Returns [`FormatError::InvalidChunkGeometry`] if the size exceeds
-/// [`MAX_CHUNK_ALLOCATION_BYTES`] or its calculation overflows [`u64`]. Returns
-/// [`FormatError::ValueTooLargeForPlatform`] if the byte count exceeds [`usize::MAX`].
-pub(crate) fn bounded_chunk_len(
-    chunk_dims: &[u64],
-    elem_size: NonZeroUsize,
-) -> Result<usize, FormatError> {
-    let logical = chunk_dims
-        .iter()
-        .try_fold(elem_size.get() as u64, |acc, &d| acc.checked_mul(d));
-    match logical {
-        Some(bytes) if bytes <= MAX_CHUNK_ALLOCATION_BYTES => bytes.to_usize(),
-        _ => Err(FormatError::InvalidChunkGeometry(
-            "chunk logical byte size exceeds the reader's single-chunk allocation limit",
-        )),
+impl LogicalChunkSize {
+    /// Computes the logical byte size of a chunk with `chunk_dims` elements of `element_size`
+    /// bytes each.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`FormatError::InvalidChunkGeometry`] if the product overflows [`u64`].
+    pub(crate) fn full(
+        chunk_dims: &[u64],
+        element_size: NonZeroUsize,
+    ) -> Result<Self, FormatError> {
+        Self::checked_product(chunk_dims, element_size)
+            .map(Self)
+            .ok_or(FormatError::InvalidChunkGeometry(
+                "chunk logical byte size exceeds the addressable range",
+            ))
+    }
+
+    /// Computes the logical byte size of a chunk, bounded by [`MAX_CHUNK_ALLOCATION_BYTES`].
+    ///
+    /// The bound applies per chunk, so a dataset with many chunks remains readable even when its
+    /// total size exceeds [`MAX_CHUNK_ALLOCATION_BYTES`].
+    ///
+    /// # Errors
+    ///
+    /// Returns [`FormatError::InvalidChunkGeometry`] if the size exceeds
+    /// [`MAX_CHUNK_ALLOCATION_BYTES`] or its product overflows [`u64`]. Returns
+    /// [`FormatError::ValueTooLargeForPlatform`] if the byte count exceeds [`usize::MAX`].
+    pub(crate) fn bounded(
+        chunk_dims: &[u64],
+        element_size: NonZeroUsize,
+    ) -> Result<usize, FormatError> {
+        match Self::checked_product(chunk_dims, element_size) {
+            Some(bytes) if bytes <= MAX_CHUNK_ALLOCATION_BYTES => bytes.to_usize(),
+            _ => Err(FormatError::InvalidChunkGeometry(
+                "chunk logical byte size exceeds the reader's single-chunk allocation limit",
+            )),
+        }
+    }
+
+    /// Computes the bounded logical byte size for the chunk geometry in `ctx`.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`FormatError::ValueTooLargeForPlatform`] if the element size or chunk byte count
+    /// exceeds [`usize::MAX`], or [`FormatError::InvalidChunkGeometry`] if the chunk size exceeds
+    /// [`MAX_CHUNK_ALLOCATION_BYTES`] or overflows [`u64`].
+    pub(crate) fn bounded_for_context(ctx: &ChunkContext<'_>) -> Result<usize, FormatError> {
+        Self::bounded(ctx.chunk_dims, ctx.element_size.narrow()?)
+    }
+
+    /// Returns the logical chunk size in bytes.
+    pub(crate) const fn get(self) -> u64 {
+        self.0
+    }
+
+    /// Converts the logical chunk size to `usize`.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`FormatError::ValueTooLargeForPlatform`] if the size exceeds [`usize::MAX`].
+    pub(crate) fn to_usize(self) -> Result<usize, FormatError> {
+        self.0.to_usize()
+    }
+
+    fn checked_product(chunk_dims: &[u64], element_size: NonZeroUsize) -> Option<u64> {
+        chunk_dims
+            .iter()
+            .try_fold(element_size.get().to_u64(), |bytes, &dimension| {
+                bytes.checked_mul(dimension)
+            })
     }
 }
+
+const MAX_CHUNK_ALLOCATION_BYTES: u64 = u32::MAX as u64;
 
 /// Reads a whole chunked dataset through stored-coordinate reads, decoding chunks sequentially.
 ///
@@ -338,7 +396,7 @@ impl<'a> ChunkedPlan<'a> {
         }
         let elem_size = spec.element_size_usize()?;
         let extent = ChunkDimensions::parse(chunk_dimensions)?.match_dataspace(spec.dataspace())?;
-        bounded_chunk_len(extent.chunk_dims(), elem_size)?;
+        LogicalChunkSize::bounded(extent.chunk_dims(), elem_size)?;
         let chunks = chunk_index::collect_chunks_for_layout(
             source,
             index,
@@ -653,7 +711,7 @@ fn prepare_chunked_region<'a>(
     let elem_size = spec.element_size_usize()?;
     let extent = ChunkDimensions::parse(chunk_dimensions)?.match_dataspace(dataspace)?;
     let chunk_dims = extent.chunk_dims();
-    bounded_chunk_len(chunk_dims, elem_size)?;
+    LogicalChunkSize::bounded(chunk_dims, elem_size)?;
 
     if region.is_empty() {
         return Ok(PreparedChunkedRegion::Ready(Vec::new()));
@@ -782,7 +840,7 @@ impl<'a, 'spec> SelectedAssembly<'a, 'spec> {
         let region = selection.region();
         let element_size = region.spec().element_size_usize()?;
         let chunk_dims = selection.chunk_dims();
-        let chunk_bytes = bounded_chunk_len(chunk_dims, element_size)?;
+        let chunk_bytes = LogicalChunkSize::bounded(chunk_dims, element_size)?;
         let length = region.byte_len();
         let output = match selection.coverage() {
             SelectionCoverage::Empty => AssemblyBuffer::Fill(Vec::new()),
@@ -1160,7 +1218,7 @@ pub fn read_chunked_data_cached_from_source(
     let elem_size = spec.element_size_usize()?;
     let extent = ChunkDimensions::parse(chunk_dimensions)?.match_dataspace(dataspace)?;
     let (chunk_dims, ds_dims) = (extent.chunk_dims(), extent.dataset_dims());
-    bounded_chunk_len(chunk_dims, elem_size)?;
+    LogicalChunkSize::bounded(chunk_dims, elem_size)?;
     let total_bytes = spec.byte_len()?;
     if total_bytes == 0 {
         return Ok(Vec::new());
@@ -1486,7 +1544,7 @@ pub(crate) fn read_chunked_data_cached_framed(
     let elem_size = elem_width.narrow::<NonZeroUsize>()?;
     let extent = ChunkDimensions::parse(chunk_dimensions)?.match_dataspace(dataspace)?;
     let (chunk_dims, ds_dims) = (extent.chunk_dims(), extent.dataset_dims());
-    bounded_chunk_len(chunk_dims, elem_size)?;
+    LogicalChunkSize::bounded(chunk_dims, elem_size)?;
     let total_bytes = spec.byte_len()?;
     if total_bytes == 0 {
         return Ok(Vec::new());
@@ -1584,7 +1642,7 @@ impl<'a> WholeAssembly<'a> {
         element_size: NonZeroUsize,
         fill: FillPattern<'_>,
     ) -> Result<Self, FormatError> {
-        let chunk_bytes = bounded_chunk_len(chunk_dims, element_size)?;
+        let chunk_bytes = LogicalChunkSize::bounded(chunk_dims, element_size)?;
         let geometry = WholeScatter::new(chunk_dims, ds_dims, element_size)?;
         let length = geometry.byte_len()?;
         let output = match index.dense_coverage(chunk_dims, ds_dims) {
@@ -3127,15 +3185,19 @@ mod tests {
 
     #[test]
     fn chunk_bytes_within_limit_are_accepted() {
-        // A realistic chunk: 256 KiB of f64 elements.
         assert_eq!(
-            bounded_chunk_len(&[128, 256], convert::nz(8)).unwrap(),
+            LogicalChunkSize::bounded(&[128, 256], convert::nz(8)).unwrap(),
             262_144
         );
-        // A single chunk right at the 4 GiB limit is still representable.
         assert_eq!(
-            bounded_chunk_len(&[u64::from(u32::MAX)], convert::nz(1)).unwrap(),
+            LogicalChunkSize::bounded(&[u64::from(u32::MAX)], convert::nz(1)).unwrap(),
             u32::MAX as usize
+        );
+        assert_eq!(
+            LogicalChunkSize::full(&[u64::from(u32::MAX), 2], convert::nz(1))
+                .unwrap()
+                .get(),
+            u64::from(u32::MAX) * 2
         );
     }
 
@@ -3147,9 +3209,19 @@ mod tests {
         #[case] element_size: NonZeroUsize,
     ) {
         assert_eq!(
-            bounded_chunk_len(dims, element_size).unwrap_err(),
+            LogicalChunkSize::bounded(dims, element_size).unwrap_err(),
             FormatError::InvalidChunkGeometry(
                 "chunk logical byte size exceeds the reader's single-chunk allocation limit",
+            )
+        );
+    }
+
+    #[test]
+    fn full_chunk_size_rejects_u64_overflow() {
+        assert_eq!(
+            LogicalChunkSize::full(&[u64::MAX, 2], convert::nz(1)).unwrap_err(),
+            FormatError::InvalidChunkGeometry(
+                "chunk logical byte size exceeds the addressable range",
             )
         );
     }

@@ -11,8 +11,7 @@ use alloc::vec::Vec;
 use hdf5_pure_core::__private::PipelineFilterMask;
 
 use crate::chunk_index::ChunkFiltering;
-use crate::chunked_read;
-use crate::chunked_read::ChunkDecoding;
+use crate::chunked_read::{ChunkDecoding, LogicalChunkSize};
 use crate::chunked_write::ChunkTraversal;
 use crate::convert::Narrow;
 use crate::data_layout::ChunkedLayoutFlags;
@@ -66,7 +65,7 @@ impl PreparedChunk {
         raw: &[u8],
     ) -> Result<Vec<Self>, FormatError> {
         let element_size = ctx.element_size.narrow()?;
-        chunked_read::bounded_chunk_len(ctx.chunk_dims, element_size)?;
+        LogicalChunkSize::bounded(ctx.chunk_dims, element_size)?;
         if shape.is_empty() {
             return Ok(vec![Self::encode(
                 scratch,
@@ -115,7 +114,7 @@ impl PreparedChunk {
     /// # Errors
     ///
     /// Returns [`FormatError::Internal`] if `logical` is not the size of a whole chunk of `ctx`.
-    /// Returns the errors of [`chunked_read::bounded_chunk_len`] for the chunk size, and of
+    /// Returns the errors of [`LogicalChunkSize::bounded`] for the chunk size, and of
     /// [`filters::compress_chunk_with`] for a filtered chunk.
     pub(crate) fn encode(
         scratch: &mut FilterScratch,
@@ -147,7 +146,7 @@ impl PreparedChunk {
     /// # Errors
     ///
     /// Returns [`FormatError::Internal`] if `logical` is not the full chunk length of `ctx`.
-    /// Propagates chunk-size errors from [`chunked_read::bounded_chunk_len`] and filter errors
+    /// Propagates chunk-size errors from [`LogicalChunkSize::bounded`] and filter errors
     /// from [`filters::compress_chunk_with`].
     pub(crate) fn encode_filtered(
         scratch: &mut FilterScratch,
@@ -168,9 +167,9 @@ impl PreparedChunk {
     /// # Errors
     ///
     /// Returns [`FormatError::Internal`] if the lengths differ. Propagates chunk-size errors
-    /// from [`chunked_read::bounded_chunk_len`].
+    /// from [`LogicalChunkSize::bounded`].
     fn check_logical_length(ctx: ChunkContext<'_>, actual: usize) -> Result<(), FormatError> {
-        let expected = chunked_read::bounded_chunk_len(ctx.chunk_dims, ctx.element_size.narrow()?)?;
+        let expected = LogicalChunkSize::bounded_for_context(&ctx)?;
         if actual != expected {
             return Err(FormatError::Internal(format!(
                 "a chunk prepared for storage holds {actual} of its {expected} logical bytes"

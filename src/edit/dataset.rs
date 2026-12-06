@@ -2195,7 +2195,7 @@ pub(super) fn flatten_dataset(
         let chunk_dims = chunk_options.resolve_chunk_dims(ds.dimensions());
         let ctx =
             filters::chunk_context_from_stored_datatype(&chunk_dims, &dt, stored_element_size);
-        chunked_read::bounded_chunk_len(&chunk_dims, elem_size)?;
+        chunked_read::LogicalChunkSize::bounded(&chunk_dims, elem_size)?;
         chunk_options.build_pipeline(
             &ctx,
             FillPattern::from_value(fill.as_ref().map(PreparedFill::as_bytes), elem_size),

@@ -2733,7 +2733,7 @@ impl DatasetBuilder {
         // The whole-chunk byte size that drives the fixed/extensible-array
         // chunk-size encoding width is not carried here: `chunk_dims` and
         // `element_size` are, and the width is derived from them where it is
-        // used (`chunked_write::full_chunk_bytes`), so this payload cannot
+        // used (`LogicalChunkSize::full`), so this payload cannot
         // disagree with the geometry it travels beside.
         self.datatype = Some(datatype);
         if self.shape.is_none() {
