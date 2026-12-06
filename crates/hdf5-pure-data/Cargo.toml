@@ -10,5 +10,12 @@ categories.workspace = true
 description = "Pure-Rust HDF5 dataset data encoding, decoding, selection, and layout mapping"
 include = ["/src/**", "/LICENSE-*", "/README.md"]
 
+[dependencies]
+hdf5-pure-core.workspace = true
+hdf5-pure-format.workspace = true
+
+[dev-dependencies]
+rstest.workspace = true
+
 [lints]
 workspace = true

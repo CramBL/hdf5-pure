@@ -5,10 +5,9 @@ use rstest::rstest;
 
 use crate::data_read::decode;
 use crate::data_read::{self, NumericDecoder};
-use crate::datatype::Datatype;
 use crate::datatype::byte_order::DatatypeByteOrder;
 use crate::datatype::layout::FloatingPointLayout;
-use crate::datatype::numeric::NumericDecodePlan;
+use crate::datatype::{Datatype, NumericDecodePlan};
 use crate::error::FormatError;
 use crate::{EnumerationType, Error, H5Element, MantissaNormalization};
 use crate::{FixedPointType, FloatingPointType};

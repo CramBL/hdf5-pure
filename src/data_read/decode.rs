@@ -6,22 +6,10 @@ use core::marker::PhantomData;
 use core::num::NonZeroUsize;
 
 use crate::data_read::primitive::{self, FromEndianBytes, H5Conversion, NumericReadTarget};
-use crate::datatype::Datatype;
 use crate::datatype::byte_order::FixedWidthByteOrder;
 use crate::datatype::layout::StandardWidth;
-use crate::datatype::numeric::{NumericDecodePlan, NumericEncoding};
+use crate::datatype::{Datatype, NumericDecodePlan, NumericEncoding};
 use crate::error::FormatError;
-
-/// Returns the datatype that governs numeric decoding of `dt`.
-///
-/// Follows enumeration bases until it finds a datatype that is not an enumeration.
-/// The numeric readers use that datatype's encoding to decode the stored values.
-pub(crate) fn effective_numeric(mut dt: &Datatype) -> &Datatype {
-    while let Datatype::Enumeration(datatype) = dt {
-        dt = datatype.base_type();
-    }
-    dt
-}
 
 /// Decodes raw bytes into `f64` values via [`NumericDecoder`].
 ///

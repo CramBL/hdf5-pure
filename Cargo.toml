@@ -56,6 +56,7 @@ categories = ["science", "no-std"]
 [workspace.dependencies]
 hdf5-pure = { path = ".", default-features = false }
 hdf5-pure-core = { path = "crates/hdf5-pure-core", version = "=0.48.0", default-features = false }
+hdf5-pure-data = { path = "crates/hdf5-pure-data", version = "=0.0.0", default-features = false }
 hdf5-pure-filter = { path = "crates/hdf5-pure-filter", version = "=0.48.0", default-features = false }
 hdf5-pure-format = { path = "crates/hdf5-pure-format", version = "=0.48.0", default-features = false }
 hdf5-pure-metadata = { path = "crates/hdf5-pure-metadata", version = "=0.0.0", default-features = false }
@@ -384,6 +385,7 @@ num-complex = ["dep:num-complex", "serde"]
 
 [dependencies]
 hdf5-pure-core.workspace = true
+hdf5-pure-data.workspace = true
 hdf5-pure-filter.workspace = true
 hdf5-pure-format.workspace = true
 hdf5-pure-metadata.workspace = true

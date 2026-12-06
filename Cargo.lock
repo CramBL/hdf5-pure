@@ -493,6 +493,7 @@ dependencies = [
  "benchmark-util",
  "criterion",
  "hdf5-pure-core",
+ "hdf5-pure-data",
  "hdf5-pure-filter",
  "hdf5-pure-format",
  "hdf5-pure-metadata",
@@ -543,6 +544,11 @@ dependencies = [
 [[package]]
 name = "hdf5-pure-data"
 version = "0.0.0"
+dependencies = [
+ "hdf5-pure-core",
+ "hdf5-pure-format",
+ "rstest",
+]
 
 [[package]]
 name = "hdf5-pure-filter"
