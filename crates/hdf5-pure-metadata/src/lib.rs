@@ -54,6 +54,8 @@
 extern crate alloc;
 
 mod address;
+#[cfg(test)]
+mod array_test;
 mod attribute;
 mod attribute_policy;
 mod btree_v1;
@@ -64,6 +66,7 @@ mod extension;
 mod filter_steps;
 #[cfg(test)]
 mod filter_test_data;
+mod fixed_array;
 mod fractal_heap;
 mod fractal_heap_storage;
 mod free_sections;
