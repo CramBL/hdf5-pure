@@ -50,7 +50,7 @@ use crate::chunk_index;
 use crate::chunk_index::StoredChunkSize;
 use crate::chunk_index::{ChunkDimensions, ChunkFiltering, ChunkInfo};
 use crate::chunk_span::ChunkSpanReader;
-use crate::chunk_window::ChunkWindow;
+use crate::chunk_window;
 use crate::convert::Narrow;
 #[cfg(test)]
 use crate::data_layout::DataLayout;
@@ -429,7 +429,7 @@ pub(crate) fn read_chunked_rows_from_source(
 /// Uses [`ParsedChunkIndex::select`] to plan intersections at file width before conversion to
 /// buffer indices. Decoded chunks are retained according to the cache configuration. When the
 /// index cache is disabled and the dataset uses a version 1 B-tree chunk index, traverses only
-/// the subtrees whose key ranges intersect the region's [`ChunkWindow`] and validates every
+/// the subtrees whose key ranges intersect the region's [`chunk_window::ChunkWindow`] and validates every
 /// entry in each visited leaf. Otherwise loads and retains the full parsed index according to
 /// the cache configuration.
 ///
@@ -475,7 +475,7 @@ pub(crate) fn read_chunked_region_from_source(
             address: Some(btree_address),
         } = index
     {
-        let window = ChunkWindow::from_region(region, chunk_dims)?;
+        let window = chunk_window::from_region(region, chunk_dims)?;
         let chunks = chunk_index::collect_btree_v1_chunks(
             source,
             btree_address,

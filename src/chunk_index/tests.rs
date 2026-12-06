@@ -23,11 +23,7 @@ use crate::convert::Narrow;
 use crate::data_layout::{ChunkIndexLayout, ChunkedLayoutFlags, DataLayout};
 use crate::dataspace::{Dataspace, MaxExtent};
 use crate::error::FormatError;
-use crate::fill_value::FillPattern;
-use crate::read_region::ReadRegion;
-use crate::read_spec::RawReadSpec;
 use crate::source::{PhysicalBytes, PhysicalView};
-use crate::type_builders;
 use crate::width::{FormatWidths, LengthWidth, OffsetWidth};
 
 use super::descriptors::{ChunkDimensions, ChunkedLayout, ChunkedStorageSpans};
@@ -870,17 +866,7 @@ fn btree_v1_window_pruning_skips_disjoint_leaves_and_payloads_through_portable_r
 
     let dataspace = Dataspace::simple(vec![16], None).unwrap();
     let chunk_dimensions = [CHUNK_ELEMENTS, ELEMENT_SIZE];
-    let layout = DataLayout::Chunked {
-        flags: ChunkedLayoutFlags::NONE,
-        chunk_dimensions: chunk_dimensions.to_vec(),
-        index: ChunkIndexLayout::BTreeV1 {
-            address: Some(StoredAddress::new(root_addr)),
-        },
-    };
-    let datatype = type_builders::make_u32_type();
-    let spec = RawReadSpec::parse(&layout, &dataspace, &datatype, None, FillPattern::ZERO).unwrap();
-    let region = ReadRegion::parse(spec, &[8], &[4]).unwrap();
-    let window = ChunkWindow::from_region(&region, &[CHUNK_ELEMENTS]).unwrap();
+    let window = ChunkWindow::from_axis_ranges(core::iter::once(8..12), &[CHUNK_ELEMENTS]).unwrap();
 
     let format = ImageFormat::new(
         FORMAT_WIDTHS,
