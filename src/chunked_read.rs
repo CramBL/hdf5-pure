@@ -48,11 +48,14 @@ use crate::chunk_grid::{ChunkGrid, GridOrder};
 use crate::chunk_index;
 #[cfg(test)]
 use crate::chunk_index::StoredChunkSize;
-use crate::chunk_index::{ChunkDimensions, ChunkFiltering, ChunkInfo};
+use crate::chunk_index::{ChunkFiltering, ChunkInfo};
 use crate::chunk_span::ChunkSpanReader;
 use crate::chunk_window;
 use crate::convert::Narrow;
-use crate::data_geometry::{self, DenseCoverage, DenseGridGeometry};
+pub(crate) use crate::data_geometry::LogicalChunkSize;
+use crate::data_geometry::{
+    self, ChunkedExtentGeometry, ChunkedReadGeometry, DenseCoverage, DenseGridGeometry,
+};
 #[cfg(test)]
 use crate::data_layout::DataLayout;
 use crate::data_layout::{ChunkIndexLayout, ChunkedLayoutFlags};
@@ -63,12 +66,13 @@ use crate::filter_pipeline::FilterPipeline;
 use crate::filters::{self, ChunkContext, FilterScratch};
 use crate::parsed_chunk_index::ChunkSelection;
 use crate::parsed_chunk_index::ClippedAxis;
+use crate::parsed_chunk_index::CompleteSelectionCoverage;
 use crate::parsed_chunk_index::IndexedChunk;
 use crate::parsed_chunk_index::ParsedChunkIndex;
 use crate::parsed_chunk_index::SelectedChunk;
 use crate::parsed_chunk_index::SelectionCoverage;
 use crate::read_region::{ReadRegion, RowRegion};
-use crate::read_spec::{RawReadSpec, RawReadStorage};
+use crate::read_spec::RawReadSpec;
 #[cfg(test)]
 use crate::source;
 #[cfg(any(doc, test))]
@@ -160,7 +164,7 @@ pub(crate) fn read_live_chunk_elements(
 ///
 /// Returns [`FormatError::DataSizeMismatch`] if the decoded length differs from the full chunk
 /// size, [`FormatError::InvalidChunkGeometry`] if that size exceeds
-/// [`MAX_CHUNK_ALLOCATION_BYTES`] or its calculation overflows [`u64`], and
+/// [`crate::data_geometry::MAX_CHUNK_ALLOCATION_BYTES`] or its calculation overflows [`u64`], and
 /// [`FormatError::ValueTooLargeForPlatform`] if the element size or chunk byte count exceeds
 /// [`usize::MAX`]. Returns the errors of [`filters::decompress_chunk_with`] for active filters.
 fn decode_chunk<'a>(
@@ -171,6 +175,17 @@ fn decode_chunk<'a>(
     filtering: ChunkFiltering,
 ) -> Result<Cow<'a, [u8]>, FormatError> {
     let expected = LogicalChunkSize::bounded_for_context(&ctx)?;
+    decode_chunk_with_expected_len(scratch, stored, pipeline, ctx, filtering, expected)
+}
+
+fn decode_chunk_with_expected_len<'a>(
+    scratch: &mut FilterScratch,
+    stored: Cow<'a, [u8]>,
+    pipeline: Option<&FilterPipeline>,
+    ctx: ChunkContext<'_>,
+    filtering: ChunkFiltering,
+    expected: usize,
+) -> Result<Cow<'a, [u8]>, FormatError> {
     let decoded = match (pipeline, filtering) {
         (Some(pipeline), ChunkFiltering::Filtered { filter_mask }) => Cow::Owned(
             filters::decompress_chunk_with(scratch, &stored, pipeline, ctx, filter_mask)?,
@@ -214,90 +229,6 @@ impl ChunkDecoding {
     }
 }
 
-/// The unfiltered byte size of one whole chunk, checked against `u64` overflow.
-///
-/// The size is the product of the spatial chunk dimensions and the element width in bytes.
-/// [`Self::full`] accepts any product that fits in [`u64`], while [`Self::bounded`] also
-/// enforces [`MAX_CHUNK_ALLOCATION_BYTES`] for paths that allocate a single-chunk buffer.
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub(crate) struct LogicalChunkSize(u64);
-
-impl LogicalChunkSize {
-    /// Computes the logical byte size of a chunk with `chunk_dims` elements of `element_size`
-    /// bytes each.
-    ///
-    /// # Errors
-    ///
-    /// Returns [`FormatError::InvalidChunkGeometry`] if the product overflows [`u64`].
-    pub(crate) fn full(
-        chunk_dims: &[u64],
-        element_size: NonZeroUsize,
-    ) -> Result<Self, FormatError> {
-        Self::checked_product(chunk_dims, element_size)
-            .map(Self)
-            .ok_or(FormatError::InvalidChunkGeometry(
-                "chunk logical byte size exceeds the addressable range",
-            ))
-    }
-
-    /// Computes the logical byte size of a chunk, bounded by [`MAX_CHUNK_ALLOCATION_BYTES`].
-    ///
-    /// The bound applies per chunk, so a dataset with many chunks remains readable even when its
-    /// total size exceeds [`MAX_CHUNK_ALLOCATION_BYTES`].
-    ///
-    /// # Errors
-    ///
-    /// Returns [`FormatError::InvalidChunkGeometry`] if the size exceeds
-    /// [`MAX_CHUNK_ALLOCATION_BYTES`] or its product overflows [`u64`]. Returns
-    /// [`FormatError::ValueTooLargeForPlatform`] if the byte count exceeds [`usize::MAX`].
-    pub(crate) fn bounded(
-        chunk_dims: &[u64],
-        element_size: NonZeroUsize,
-    ) -> Result<usize, FormatError> {
-        match Self::checked_product(chunk_dims, element_size) {
-            Some(bytes) if bytes <= MAX_CHUNK_ALLOCATION_BYTES => bytes.to_usize(),
-            _ => Err(FormatError::InvalidChunkGeometry(
-                "chunk logical byte size exceeds the reader's single-chunk allocation limit",
-            )),
-        }
-    }
-
-    /// Computes the bounded logical byte size for the chunk geometry in `ctx`.
-    ///
-    /// # Errors
-    ///
-    /// Returns [`FormatError::ValueTooLargeForPlatform`] if the element size or chunk byte count
-    /// exceeds [`usize::MAX`], or [`FormatError::InvalidChunkGeometry`] if the chunk size exceeds
-    /// [`MAX_CHUNK_ALLOCATION_BYTES`] or overflows [`u64`].
-    pub(crate) fn bounded_for_context(ctx: &ChunkContext<'_>) -> Result<usize, FormatError> {
-        Self::bounded(ctx.chunk_dims, ctx.element_size.narrow()?)
-    }
-
-    /// Returns the logical chunk size in bytes.
-    pub(crate) const fn get(self) -> u64 {
-        self.0
-    }
-
-    /// Converts the logical chunk size to `usize`.
-    ///
-    /// # Errors
-    ///
-    /// Returns [`FormatError::ValueTooLargeForPlatform`] if the size exceeds [`usize::MAX`].
-    pub(crate) fn to_usize(self) -> Result<usize, FormatError> {
-        self.0.to_usize()
-    }
-
-    fn checked_product(chunk_dims: &[u64], element_size: NonZeroUsize) -> Option<u64> {
-        chunk_dims
-            .iter()
-            .try_fold(element_size.get().to_u64(), |bytes, &dimension| {
-                bytes.checked_mul(dimension)
-            })
-    }
-}
-
-const MAX_CHUNK_ALLOCATION_BYTES: u64 = u32::MAX as u64;
-
 /// Reads a whole chunked dataset through stored-coordinate reads, decoding chunks sequentially.
 ///
 /// The output byte length must fit [`usize`] before the reader reads the chunk index.
@@ -318,35 +249,27 @@ pub fn read_chunked_data_from_source(
     spec: RawReadSpec<'_>,
     widths: FormatWidths,
 ) -> Result<Vec<u8>, FormatError> {
-    let (dataspace, pipeline, fill) = (spec.dataspace(), spec.pipeline(), spec.fill());
+    let (pipeline, fill) = (spec.pipeline(), spec.fill());
     let total_bytes = spec.byte_len()?;
-    let Some(ChunkedPlan {
-        flags,
-        ds_dims,
-        chunk_dims_u64,
-        elem_size,
-        chunks,
-    }) = ChunkedPlan::new(source, spec, widths)?
-    else {
+    let Some(ChunkedPlan { geometry, chunks }) = ChunkedPlan::new(source, spec, widths)? else {
         return spec.unallocated_buffer();
     };
     if total_bytes == 0 {
         return Ok(Vec::new());
     }
-    let index = ParsedChunkIndex::new(chunks, chunk_dims_u64, ds_dims)?;
-    let mut assembly = WholeAssembly::new(&index, chunk_dims_u64, ds_dims, elem_size, fill)?;
-    let ctx = spec.chunk_context(chunk_dims_u64)?;
+    let index = ParsedChunkIndex::new(chunks, geometry.chunk_dims(), geometry.ds_dims())?;
+    let mut assembly = WholeAssembly::new(&index, geometry.extent_geometry(), fill)?;
+    let ctx = geometry.chunk_context(spec);
     let mut scratch = FilterScratch::new();
     for IndexedChunk { info, .. } in index.chunks() {
-        let decoded = read_decoded_chunk(
-            source,
+        let raw_chunk = source.read_bytes(info.address, info.chunk_size.to_usize()?)?;
+        let decoded = decode_chunk_with_expected_len(
             &mut scratch,
-            flags,
-            chunk_dims_u64,
-            dataspace.dimensions(),
+            Cow::Owned(raw_chunk),
             pipeline,
             ctx,
-            info,
+            geometry.filtering(info),
+            geometry.chunk_bytes(),
         )?;
         assembly.place(&decoded)?;
     }
@@ -355,12 +278,7 @@ pub fn read_chunked_data_from_source(
 
 /// The geometry of a chunked dataset and the allocated chunks its chunk index lists.
 struct ChunkedPlan<'a> {
-    flags: ChunkedLayoutFlags,
-    /// The complete dataset dimensions at file width.
-    ds_dims: &'a [u64],
-    /// The chunk dimensions at file width, excluding the trailing element-size dimension.
-    chunk_dims_u64: &'a [u64],
-    elem_size: NonZeroUsize,
+    geometry: ChunkedReadGeometry<'a>,
     chunks: Vec<ChunkInfo>,
 }
 
@@ -381,37 +299,18 @@ impl<'a> ChunkedPlan<'a> {
         spec: RawReadSpec<'a>,
         widths: FormatWidths,
     ) -> Result<Option<Self>, FormatError> {
-        let RawReadStorage::Chunked {
-            flags,
-            chunk_dimensions,
-            index,
-        } = spec.storage()
-        else {
-            return Err(FormatError::ChunkedReadError(
-                "expected chunked layout".into(),
-            ));
-        };
-        if index.address().is_none() {
+        let Some(geometry) = ChunkedReadGeometry::parse_allocated(spec)? else {
             return Ok(None);
-        }
-        let elem_size = spec.element_size_usize()?;
-        let extent = ChunkDimensions::parse(chunk_dimensions)?.match_dataspace(spec.dataspace())?;
-        LogicalChunkSize::bounded(extent.chunk_dims(), elem_size)?;
+        };
         let chunks = chunk_index::collect_chunks_for_layout(
             source,
-            index,
-            chunk_dimensions,
+            geometry.index(),
+            geometry.raw_chunk_dimensions(),
             spec.dataspace(),
-            elem_size.get() as u64,
+            geometry.element_size().get().to_u64(),
             widths,
         )?;
-        Ok(Some(Self {
-            flags,
-            ds_dims: extent.dataset_dims(),
-            chunk_dims_u64: extent.chunk_dims(),
-            elem_size,
-            chunks,
-        }))
+        Ok(Some(Self { geometry, chunks }))
     }
 }
 
@@ -515,64 +414,33 @@ pub(crate) fn read_chunked_region_from_source(
     pass: CachePass,
 ) -> Result<Vec<u8>, FormatError> {
     let spec = region.spec();
-    let (flags, chunk_dimensions, chunk_dims, index, elem_size) =
-        match prepare_chunked_region(spec, region)? {
-            PreparedChunkedRegion::Ready(bytes) => return Ok(bytes),
-            PreparedChunkedRegion::Chunked {
-                flags,
-                chunk_dimensions,
-                chunk_dims,
-                index,
-                elem_size,
-            } => (flags, chunk_dimensions, chunk_dims, index, elem_size),
-        };
+    let geometry = match prepare_chunked_region(spec, region)? {
+        PreparedChunkedRegion::Ready(bytes) => return Ok(bytes),
+        PreparedChunkedRegion::Chunked(geometry) => geometry,
+    };
 
     let dataspace = spec.dataspace();
     if !cache.index_cache_enabled()
         && let ChunkIndexLayout::BTreeV1 {
             address: Some(btree_address),
-        } = index
+        } = geometry.index()
     {
-        let window = chunk_window::from_region(region, chunk_dims)?;
+        let window = chunk_window::from_region(region, geometry.extent_geometry())?;
         let chunks = chunk_index::collect_btree_v1_chunks(
             source,
             btree_address,
-            chunk_dimensions,
+            geometry.raw_chunk_dimensions(),
             dataspace,
             widths.offsets,
             Some(&window),
         )?;
-        let parsed_index = ParsedChunkIndex::new(chunks, chunk_dims, dataspace.dimensions())?;
-        return read_selected_region(
-            source,
-            &parsed_index,
-            region,
-            flags,
-            chunk_dims,
-            cache,
-            pass,
-        );
+        let parsed_index =
+            ParsedChunkIndex::new(chunks, geometry.chunk_dims(), geometry.ds_dims())?;
+        return read_selected_region(source, &parsed_index, region, geometry, cache, pass);
     }
 
-    let parsed_index = load_parsed_index(
-        source,
-        cache,
-        index,
-        chunk_dimensions,
-        chunk_dims,
-        dataspace,
-        elem_size,
-        widths,
-    )?;
-    read_selected_region(
-        source,
-        &parsed_index,
-        region,
-        flags,
-        chunk_dims,
-        cache,
-        pass,
-    )
+    let parsed_index = load_parsed_index(source, cache, geometry, dataspace, widths)?;
+    read_selected_region(source, &parsed_index, region, geometry, cache, pass)
 }
 
 /// A chunked dataset reader with one parsed index shared across its row windows.
@@ -652,106 +520,61 @@ impl<'spec, 'cache> ChunkRead<'spec, 'cache> {
         let widths = *widths;
         let cache = *cache;
         let pass = *pass;
-        let (flags, chunk_dimensions, chunk_dims, index, elem_size) =
-            match prepare_chunked_region(spec, region)? {
-                PreparedChunkedRegion::Ready(bytes) => return Ok(bytes),
-                PreparedChunkedRegion::Chunked {
-                    flags,
-                    chunk_dimensions,
-                    chunk_dims,
-                    index,
-                    elem_size,
-                } => (flags, chunk_dimensions, chunk_dims, index, elem_size),
-            };
+        let geometry = match prepare_chunked_region(spec, region)? {
+            PreparedChunkedRegion::Ready(bytes) => return Ok(bytes),
+            PreparedChunkedRegion::Chunked(geometry) => geometry,
+        };
         let dataspace = spec.dataspace();
         let parsed_index = match parsed_index {
             Some(parsed) => parsed,
             None => parsed_index.insert(load_parsed_index(
-                source,
-                cache,
-                index,
-                chunk_dimensions,
-                chunk_dims,
-                dataspace,
-                elem_size,
-                widths,
+                source, cache, geometry, dataspace, widths,
             )?),
         };
-        read_selected_region(source, parsed_index, region, flags, chunk_dims, cache, pass)
+        read_selected_region(source, parsed_index, region, geometry, cache, pass)
     }
 }
 
 enum PreparedChunkedRegion<'a> {
     Ready(Vec<u8>),
-    Chunked {
-        flags: ChunkedLayoutFlags,
-        chunk_dimensions: &'a [u64],
-        chunk_dims: &'a [u64],
-        index: ChunkIndexLayout,
-        elem_size: NonZeroUsize,
-    },
+    Chunked(ChunkedReadGeometry<'a>),
 }
 
 fn prepare_chunked_region<'a>(
     spec: RawReadSpec<'a>,
     region: &ReadRegion<'_>,
 ) -> Result<PreparedChunkedRegion<'a>, FormatError> {
-    let (dataspace, fill) = (spec.dataspace(), spec.fill());
-    let RawReadStorage::Chunked {
-        flags,
-        chunk_dimensions,
-        index,
-    } = spec.storage()
-    else {
-        return Err(FormatError::ChunkedReadError(
-            "expected chunked layout".into(),
-        ));
-    };
-
-    let elem_size = spec.element_size_usize()?;
-    let extent = ChunkDimensions::parse(chunk_dimensions)?.match_dataspace(dataspace)?;
-    let chunk_dims = extent.chunk_dims();
-    LogicalChunkSize::bounded(chunk_dims, elem_size)?;
-
+    let geometry = ChunkedReadGeometry::parse(spec)?;
     if region.is_empty() {
         return Ok(PreparedChunkedRegion::Ready(Vec::new()));
     }
-    if index.address().is_none() {
+    if geometry.index().address().is_none() {
         return Ok(PreparedChunkedRegion::Ready(
-            fill.buffer(region.byte_len())?,
+            spec.fill().buffer(region.byte_len())?,
         ));
     }
-    Ok(PreparedChunkedRegion::Chunked {
-        flags,
-        chunk_dimensions,
-        chunk_dims,
-        index,
-        elem_size,
-    })
+    Ok(PreparedChunkedRegion::Chunked(geometry))
 }
 
 fn load_parsed_index(
     source: &(impl ReadAt<StoredAddress> + ?Sized),
     cache: &ChunkCache,
-    index: ChunkIndexLayout,
-    chunk_dimensions: &[u64],
-    chunk_dims: &[u64],
+    geometry: ChunkedReadGeometry<'_>,
     dataspace: &Dataspace,
-    elem_size: NonZeroUsize,
     widths: FormatWidths,
 ) -> Result<Arc<ParsedChunkIndex>, FormatError> {
     cache.parsed_index_or_load(|| {
         ParsedChunkIndex::new(
             chunk_index::collect_chunks_for_layout(
                 source,
-                index,
-                chunk_dimensions,
+                geometry.index(),
+                geometry.raw_chunk_dimensions(),
                 dataspace,
-                elem_size.get() as u64,
+                geometry.element_size().get().to_u64(),
                 widths,
             )?,
-            chunk_dims,
-            dataspace.dimensions(),
+            geometry.chunk_dims(),
+            geometry.ds_dims(),
         )
     })
 }
@@ -760,17 +583,16 @@ fn read_selected_region(
     source: &(impl ReadAt<StoredAddress> + ?Sized),
     parsed_index: &ParsedChunkIndex,
     region: &ReadRegion<'_>,
-    flags: ChunkedLayoutFlags,
-    chunk_dims: &[u64],
+    geometry: ChunkedReadGeometry<'_>,
     cache: &ChunkCache,
     pass: CachePass,
 ) -> Result<Vec<u8>, FormatError> {
     let spec = region.spec();
-    let (dataspace, pipeline) = (spec.dataspace(), spec.pipeline());
+    let pipeline = spec.pipeline();
     let selection = parsed_index.select(region)?;
-    let mut assembly = SelectedAssembly::new(selection)?;
+    let mut assembly = SelectedAssembly::new(selection, geometry.chunk_bytes())?;
 
-    let ctx = spec.chunk_context(chunk_dims)?;
+    let ctx = geometry.chunk_context(spec);
 
     // Coalesce over selected chunks to bound spans by the region's payloads.
     let mut spans = plan_chunk_spans(
@@ -798,8 +620,15 @@ fn read_selected_region(
             Some(sp) => Cow::Borrowed(sp.chunk_bytes(source, chunk.address, len)?),
             None => Cow::Owned(source.read_bytes(chunk.address, len)?),
         };
-        let filtering = ChunkFiltering::for_chunk(flags, chunk_dims, dataspace.dimensions(), chunk);
-        let dec = decode_chunk(&mut scratch, stored, pipeline, ctx, filtering)?;
+        let filtering = geometry.filtering(chunk);
+        let dec = decode_chunk_with_expected_len(
+            &mut scratch,
+            stored,
+            pipeline,
+            ctx,
+            filtering,
+            geometry.chunk_bytes(),
+        )?;
         assembly.place(&dec)?;
         match dec {
             Cow::Owned(bytes) => cache.put_decompressed(pass, coord, bytes), // move
@@ -832,22 +661,16 @@ impl<'a, 'spec> SelectedAssembly<'a, 'spec> {
     /// # Errors
     ///
     /// Returns [`FormatError::UnreadableFillValue`] if complete coverage is unproven and fill is
-    /// unreadable, [`FormatError::InvalidChunkGeometry`] if a decoded chunk exceeds the allocation
-    /// limit, [`FormatError::ValueTooLargeForPlatform`] if a dimension or byte count exceeds
-    /// [`usize::MAX`], and [`FormatError::OffsetOverflow`] if stride arithmetic overflows. Returns
-    /// errors from reading the datatype's element size.
-    fn new(selection: ChunkSelection<'a, 'spec>) -> Result<Self, FormatError> {
+    /// unreadable, [`FormatError::ValueTooLargeForPlatform`] if a dimension exceeds [`usize::MAX`],
+    /// and [`FormatError::OffsetOverflow`] if stride or buffer-size arithmetic overflows.
+    fn new(selection: ChunkSelection<'a, 'spec>, chunk_bytes: usize) -> Result<Self, FormatError> {
         let region = selection.region();
         let element_size = region.element_size();
         let chunk_dims = selection.chunk_dims();
-        let chunk_bytes = LogicalChunkSize::bounded(chunk_dims, element_size)?;
         let length = region.byte_len();
         let output = match selection.coverage() {
             SelectionCoverage::Empty => AssemblyBuffer::Fill(Vec::new()),
-            SelectionCoverage::Complete => AssemblyBuffer::Dense {
-                bytes: Vec::with_capacity(length),
-                length,
-            },
+            SelectionCoverage::Complete(proof) => AssemblyBuffer::dense_selection(length, proof),
             SelectionCoverage::PotentiallyUncovered => {
                 AssemblyBuffer::Fill(region.spec().fill().buffer(length)?)
             }
@@ -1177,49 +1000,19 @@ pub fn read_chunked_data_cached_from_source(
     cache: &ChunkCache,
 ) -> Result<Vec<u8>, FormatError> {
     let (dataspace, pipeline, fill) = (spec.dataspace(), spec.pipeline(), spec.fill());
-    let RawReadStorage::Chunked {
-        flags,
-        chunk_dimensions,
-        index,
-    } = spec.storage()
-    else {
-        return Err(FormatError::ChunkedReadError(
-            "expected chunked layout".into(),
-        ));
-    };
-
-    if index.address().is_none() {
+    let Some(geometry) = ChunkedReadGeometry::parse_allocated(spec)? else {
         return spec.unallocated_buffer();
-    }
-
-    let elem_size = spec.element_size_usize()?;
-    let extent = ChunkDimensions::parse(chunk_dimensions)?.match_dataspace(dataspace)?;
-    let (chunk_dims, ds_dims) = (extent.chunk_dims(), extent.dataset_dims());
-    LogicalChunkSize::bounded(chunk_dims, elem_size)?;
+    };
     let total_bytes = spec.byte_len()?;
     if total_bytes == 0 {
         return Ok(Vec::new());
     }
-    let chunk_dims_u64 = chunk_dims;
 
-    let parsed_index = cache.parsed_index_or_load(|| {
-        ParsedChunkIndex::new(
-            chunk_index::collect_chunks_for_layout(
-                source,
-                index,
-                chunk_dimensions,
-                dataspace,
-                elem_size.get() as u64,
-                widths,
-            )?,
-            chunk_dims_u64,
-            dataspace.dimensions(),
-        )
-    })?;
+    let parsed_index = load_parsed_index(source, cache, geometry, dataspace, widths)?;
 
-    let mut assembly = WholeAssembly::new(&parsed_index, chunk_dims_u64, ds_dims, elem_size, fill)?;
+    let mut assembly = WholeAssembly::new(&parsed_index, geometry.extent_geometry(), fill)?;
 
-    let ctx = spec.chunk_context(chunk_dims_u64)?;
+    let ctx = geometry.chunk_context(spec);
 
     // Every chunk of the dataset is wanted here; what the plan leaves out is
     // whatever the chunk cache already holds from an earlier read.
@@ -1249,9 +1042,15 @@ pub fn read_chunked_data_cached_from_source(
         // A chunk that skipped the pipeline keeps its stored bytes: read on its
         // own it moves into the cache, and borrowed from a coalesced span it is
         // copied out of the span only if the cache admits it.
-        let filtering =
-            ChunkFiltering::for_chunk(flags, chunk_dims_u64, dataspace.dimensions(), chunk_info);
-        let dec = decode_chunk(&mut scratch, stored, pipeline, ctx, filtering)?;
+        let filtering = geometry.filtering(chunk_info);
+        let dec = decode_chunk_with_expected_len(
+            &mut scratch,
+            stored,
+            pipeline,
+            ctx,
+            filtering,
+            geometry.chunk_bytes(),
+        )?;
         assembly.place(&dec)?;
         match dec {
             Cow::Owned(bytes) => cache.put_decompressed(pass, coord, bytes), // move
@@ -1280,28 +1079,30 @@ pub(crate) fn visit_decoded_chunks_from_source(
     mut visit: impl FnMut(Result<&[u8], &FormatError>) -> Result<(), FormatError>,
 ) -> Result<(), FormatError> {
     let Some(ChunkedPlan {
-        flags,
-        chunk_dims_u64,
+        geometry,
         mut chunks,
-        ..
     }) = ChunkedPlan::new(source, spec, widths)?
     else {
         return Ok(());
     };
     sort_chunks_by_address(&mut chunks);
-    let ctx = spec.chunk_context(chunk_dims_u64)?;
+    let ctx = geometry.chunk_context(spec);
     let mut scratch = FilterScratch::new();
     for chunk in &chunks {
-        let decoded = read_decoded_chunk(
-            source,
-            &mut scratch,
-            flags,
-            chunk_dims_u64,
-            spec.dataspace().dimensions(),
-            spec.pipeline(),
-            ctx,
-            chunk,
-        );
+        let decoded = chunk
+            .chunk_size
+            .to_usize()
+            .and_then(|len| source.read_bytes(chunk.address, len))
+            .and_then(|raw| {
+                decode_chunk_with_expected_len(
+                    &mut scratch,
+                    Cow::Owned(raw),
+                    spec.pipeline(),
+                    ctx,
+                    geometry.filtering(chunk),
+                    geometry.chunk_bytes(),
+                )
+            });
         visit(decoded.as_deref())?;
     }
     Ok(())
@@ -1390,51 +1191,32 @@ pub(crate) fn read_chunked_data_cached_framed(
 ) -> Result<Vec<u8>, FormatError> {
     let source = frame;
     let (dataspace, pipeline, fill) = (spec.dataspace(), spec.pipeline(), spec.fill());
-    let RawReadStorage::Chunked {
-        flags,
-        chunk_dimensions,
-        index,
-    } = spec.storage()
-    else {
-        return Err(FormatError::ChunkedReadError(
-            "expected chunked layout".into(),
-        ));
-    };
-
-    if index.address().is_none() {
+    let Some(geometry) = ChunkedReadGeometry::parse_allocated(spec)? else {
         return spec.unallocated_buffer();
-    }
-
-    // Taken once as a proven-non-zero width; see the buffered reader above.
-    let elem_width = spec.element_size()?;
-    let elem_size = elem_width.narrow::<NonZeroUsize>()?;
-    let extent = ChunkDimensions::parse(chunk_dimensions)?.match_dataspace(dataspace)?;
-    let (chunk_dims, ds_dims) = (extent.chunk_dims(), extent.dataset_dims());
-    LogicalChunkSize::bounded(chunk_dims, elem_size)?;
+    };
     let total_bytes = spec.byte_len()?;
     if total_bytes == 0 {
         return Ok(Vec::new());
     }
-    let chunk_dims_u64 = chunk_dims;
 
     let parsed_index = cache.parsed_index_or_load(|| {
         ParsedChunkIndex::new(
             chunk_index::collect_resident_chunks_for_layout(
                 source,
-                index,
-                chunk_dimensions,
+                geometry.index(),
+                geometry.raw_chunk_dimensions(),
                 dataspace,
-                elem_width.get().to_u64(),
+                geometry.element_size().get().to_u64(),
                 widths,
             )?,
-            chunk_dims_u64,
-            dataspace.dimensions(),
+            geometry.chunk_dims(),
+            geometry.ds_dims(),
         )
     })?;
 
-    let mut assembly = WholeAssembly::new(&parsed_index, chunk_dims_u64, ds_dims, elem_size, fill)?;
+    let mut assembly = WholeAssembly::new(&parsed_index, geometry.extent_geometry(), fill)?;
 
-    let ctx = spec.chunk_context(chunk_dims_u64)?;
+    let ctx = geometry.chunk_context(spec);
 
     let pass = cache.begin_pass();
     // One decoder for every chunk of the dataset; see `FilterScratch`.
@@ -1453,16 +1235,16 @@ pub(crate) fn read_chunked_data_cached_framed(
 
         // Cache miss: read the chunk's bytes from the file.
         let raw_chunk = source.borrow_range(chunk_info.stored_range()?)?;
-        let filtering =
-            ChunkFiltering::for_chunk(flags, chunk_dims_u64, dataspace.dimensions(), chunk_info);
+        let filtering = geometry.filtering(chunk_info);
         // A chunk that skipped the pipeline scatters straight from the file
         // buffer, and is copied into the cache only if it would be retained.
-        let dec = decode_chunk(
+        let dec = decode_chunk_with_expected_len(
             &mut scratch,
             Cow::Borrowed(raw_chunk),
             pipeline,
             ctx,
             filtering,
+            geometry.chunk_bytes(),
         )?;
         assembly.place(&dec)?;
         match dec {
@@ -1496,30 +1278,26 @@ impl<'a> WholeAssembly<'a> {
     ///
     /// # Errors
     ///
-    /// Returns [`FormatError::InvalidChunkGeometry`] if a decoded chunk exceeds the allocation
-    /// limit, [`FormatError::ValueTooLargeForPlatform`] if a dimension or chunk size exceeds
-    /// [`usize::MAX`], [`FormatError::OffsetOverflow`] if stride or output size arithmetic
-    /// overflows, and [`FormatError::Internal`] if the ranks differ. Returns
-    /// [`FormatError::UnreadableFillValue`] if density is unproven and the fill is unreadable.
+    /// Returns [`FormatError::ValueTooLargeForPlatform`] if a dimension or the dataset byte length
+    /// exceeds [`usize::MAX`], [`FormatError::OffsetOverflow`] if stride arithmetic overflows, and
+    /// [`FormatError::UnreadableFillValue`] if density is unproven and the fill pattern is
+    /// unreadable.
     fn new(
         index: &'a ParsedChunkIndex,
-        chunk_dims: &[u64],
-        ds_dims: &[u64],
-        element_size: NonZeroUsize,
+        geometry: ChunkedExtentGeometry<'_>,
         fill: FillPattern<'_>,
     ) -> Result<Self, FormatError> {
-        let chunk_bytes = LogicalChunkSize::bounded(chunk_dims, element_size)?;
-        let geometry = WholeScatter::new(chunk_dims, ds_dims, element_size)?;
-        let length = geometry.byte_len()?;
-        let output = match index.dense_coverage(chunk_dims, ds_dims) {
-            Some(coverage) => AssemblyBuffer::dense(length, coverage),
+        let length = geometry.dataset_byte_len().to_usize()?;
+        let scatter = WholeScatter::new(geometry)?;
+        let output = match index.dense_coverage(geometry.chunk_dims(), geometry.ds_dims()) {
+            Some(coverage) => AssemblyBuffer::dense_whole(length, coverage),
             None => AssemblyBuffer::Fill(fill.buffer(length)?),
         };
         Ok(Self {
             remaining: index.descriptors(),
             output,
-            geometry,
-            chunk_bytes,
+            geometry: scatter,
+            chunk_bytes: geometry.chunk_bytes(),
         })
     }
 
@@ -1592,7 +1370,14 @@ enum AssemblyBuffer {
 }
 
 impl AssemblyBuffer {
-    fn dense(length: usize, _coverage: &DenseCoverage) -> Self {
+    fn dense_whole(length: usize, _coverage: &DenseCoverage) -> Self {
+        Self::Dense {
+            bytes: Vec::with_capacity(length),
+            length,
+        }
+    }
+
+    fn dense_selection(length: usize, _coverage: CompleteSelectionCoverage) -> Self {
         Self::Dense {
             bytes: Vec::with_capacity(length),
             length,
@@ -1781,23 +1566,9 @@ struct WholeScatter {
 }
 
 impl WholeScatter {
-    /// Converts dimensions to buffer indexes and computes checked element strides.
-    ///
-    /// # Errors
-    ///
-    /// Returns [`FormatError::Internal`] if the ranks differ,
-    /// [`FormatError::ValueTooLargeForPlatform`] if a dimension exceeds [`usize::MAX`], and
-    /// [`FormatError::OffsetOverflow`] if a stride calculation overflows.
-    fn new(
-        chunk_dims: &[u64],
-        ds_dims: &[u64],
-        element_size: NonZeroUsize,
-    ) -> Result<Self, FormatError> {
-        if chunk_dims.len() != ds_dims.len() {
-            return Err(FormatError::Internal("scatter ranks differ".into()));
-        }
-        let chunk_dims = materialized_dims(chunk_dims)?;
-        let ds_dims = materialized_dims(ds_dims)?;
+    fn new(geometry: ChunkedExtentGeometry<'_>) -> Result<Self, FormatError> {
+        let chunk_dims = materialized_dims(geometry.chunk_dims())?;
+        let ds_dims = materialized_dims(geometry.ds_dims())?;
         Ok(Self {
             ds_strides: data_geometry::row_major_strides_usize(&ds_dims)?,
             chunk_strides: data_geometry::row_major_strides_usize(&chunk_dims)?,
@@ -1805,7 +1576,7 @@ impl WholeScatter {
             coord: vec![0; chunk_dims.len()],
             chunk_dims,
             ds_dims,
-            element_size,
+            element_size: geometry.element_size(),
         })
     }
 
@@ -1839,19 +1610,6 @@ impl WholeScatter {
             *element_size,
             coord,
         )
-    }
-
-    /// Returns the output byte count for the dataset extent and element size.
-    ///
-    /// # Errors
-    ///
-    /// Returns [`FormatError::OffsetOverflow`] if the byte count exceeds [`usize::MAX`].
-    fn byte_len(&self) -> Result<usize, FormatError> {
-        self.ds_dims
-            .iter()
-            .try_fold(self.element_size.get(), |length, &dimension| {
-                multiply_offset(length, dimension)
-            })
     }
 }
 
@@ -2683,7 +2441,8 @@ mod tests {
             RawReadSpec::parse(&layout, &dataspace, &datatype, None, FillPattern::UNKNOWN).unwrap();
         let region = ReadRegion::parse(spec, start, count).unwrap();
         let selection = index.select(&region).unwrap();
-        let mut assembly = SelectedAssembly::new(selection).unwrap();
+        let chunk_bytes = LogicalChunkSize::bounded(chunk_dims, convert::nz(4)).unwrap();
+        let mut assembly = SelectedAssembly::new(selection, chunk_bytes).unwrap();
         let AssemblyBuffer::Dense { bytes, length } = &assembly.output else {
             panic!("expected dense assembly");
         };
@@ -2728,7 +2487,7 @@ mod tests {
         let spec =
             RawReadSpec::parse(&layout, &dataspace, &datatype, None, FillPattern::UNKNOWN).unwrap();
         let region = ReadRegion::rows(spec, 1, 2).unwrap();
-        let mut assembly = SelectedAssembly::new(index.select(&region).unwrap()).unwrap();
+        let mut assembly = SelectedAssembly::new(index.select(&region).unwrap(), 8).unwrap();
         for _ in 0..completed {
             assembly.place(&[1; 8]).unwrap();
         }
@@ -2775,16 +2534,16 @@ mod tests {
         let spec =
             RawReadSpec::parse(&layout, &dataspace, &datatype, None, FillPattern::UNKNOWN).unwrap();
         let region = ReadRegion::rows(spec, offsets[0], 2).unwrap();
-        let Err(error) = SelectedAssembly::new(index.select(&region).unwrap()) else {
+        let Err(error) = SelectedAssembly::new(index.select(&region).unwrap(), 8) else {
             panic!("expected unreadable fill");
         };
         assert_eq!(error, FormatError::UnreadableFillValue);
         let spec =
             RawReadSpec::parse(&layout, &dataspace, &datatype, None, FillPattern::ZERO).unwrap();
         let region = ReadRegion::rows(spec, offsets[0], 2).unwrap();
-        let mut selected = SelectedAssembly::new(index.select(&region).unwrap()).unwrap();
-        let mut whole =
-            WholeAssembly::new(&index, &[2], &[4], convert::nz(4), FillPattern::ZERO).unwrap();
+        let mut selected = SelectedAssembly::new(index.select(&region).unwrap(), 8).unwrap();
+        let geometry = ChunkedExtentGeometry::for_test(&[2], &[4], convert::nz(4)).unwrap();
+        let mut whole = WholeAssembly::new(&index, geometry, FillPattern::ZERO).unwrap();
         for (i, _) in index.descriptors().iter().enumerate() {
             let payload: Vec<_> = [11 + i as i32 * 10, 12 + i as i32 * 10]
                 .into_iter()
@@ -2836,7 +2595,7 @@ mod tests {
         );
         let index = assembly_index(&[2], &[4]);
         assert_eq!(
-            SelectedAssembly::new(index.select(&region).unwrap())
+            SelectedAssembly::new(index.select(&region).unwrap(), 8)
                 .unwrap()
                 .finish()
                 .unwrap(),
@@ -2875,14 +2634,9 @@ mod tests {
             ds_dims,
         )
         .unwrap();
-        let mut whole = WholeAssembly::new(
-            &index,
-            chunk_dims,
-            ds_dims,
-            convert::nz(4),
-            FillPattern::ZERO,
-        )
-        .unwrap();
+        let geometry =
+            ChunkedExtentGeometry::for_test(chunk_dims, ds_dims, convert::nz(4)).unwrap();
+        let mut whole = WholeAssembly::new(&index, geometry, FillPattern::ZERO).unwrap();
         let layout = DataLayout::Contiguous {
             address: None,
             size: 0,
@@ -2892,7 +2646,8 @@ mod tests {
         let spec =
             RawReadSpec::parse(&layout, &dataspace, &datatype, None, FillPattern::ZERO).unwrap();
         let region = ReadRegion::rows(spec, 0, ds_dims[0]).unwrap();
-        let mut selected = SelectedAssembly::new(index.select(&region).unwrap()).unwrap();
+        let mut selected =
+            SelectedAssembly::new(index.select(&region).unwrap(), geometry.chunk_bytes()).unwrap();
         whole.place(&payload).unwrap();
         selected.place(&payload).unwrap();
         let expected: Vec<_> = expected
@@ -2917,14 +2672,9 @@ mod tests {
         #[case] ds_dims: &[u64],
     ) {
         let index = assembly_index(chunk_dims, ds_dims);
-        let mut assembly = WholeAssembly::new(
-            &index,
-            chunk_dims,
-            ds_dims,
-            convert::nz(4),
-            FillPattern::UNKNOWN,
-        )
-        .unwrap();
+        let geometry =
+            ChunkedExtentGeometry::for_test(chunk_dims, ds_dims, convert::nz(4)).unwrap();
+        let mut assembly = WholeAssembly::new(&index, geometry, FillPattern::UNKNOWN).unwrap();
         let AssemblyBuffer::Dense { bytes, length } = &assembly.output else {
             panic!("expected dense assembly");
         };
@@ -2947,8 +2697,8 @@ mod tests {
     #[rstest]
     fn dense_assembly_rejects_incomplete_traversal(#[values(0, 1)] completed: usize) {
         let index = assembly_index(&[2], &[4]);
-        let mut assembly =
-            WholeAssembly::new(&index, &[2], &[4], convert::nz(4), FillPattern::UNKNOWN).unwrap();
+        let geometry = ChunkedExtentGeometry::for_test(&[2], &[4], convert::nz(4)).unwrap();
+        let mut assembly = WholeAssembly::new(&index, geometry, FillPattern::UNKNOWN).unwrap();
         for chunk in index.descriptors().iter().take(completed) {
             assembly
                 .place(&assembly_payload(chunk, &[2], &[4]))
@@ -2971,14 +2721,9 @@ mod tests {
         #[values(false, true)] oversized: bool,
     ) {
         let index = assembly_index(chunk_dims, ds_dims);
-        let mut assembly = WholeAssembly::new(
-            &index,
-            chunk_dims,
-            ds_dims,
-            convert::nz(4),
-            FillPattern::UNKNOWN,
-        )
-        .unwrap();
+        let geometry =
+            ChunkedExtentGeometry::for_test(chunk_dims, ds_dims, convert::nz(4)).unwrap();
+        let mut assembly = WholeAssembly::new(&index, geometry, FillPattern::UNKNOWN).unwrap();
         let expected = usize::try_from(chunk_dims.iter().product::<u64>()).unwrap() * 4;
         assembly.place(&vec![1; expected]).unwrap();
         let length = if oversized {

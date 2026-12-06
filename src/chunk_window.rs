@@ -2,19 +2,21 @@
 
 pub(crate) use hdf5_pure_metadata::__private::chunk_window::ChunkWindow;
 
+use crate::data_geometry::ChunkedExtentGeometry;
 use crate::error::FormatError;
 use crate::read_region::ReadRegion;
 
-/// Builds the chunk-origin window covering `region`.
+/// Builds the chunk-origin window covering `region` for `geometry`.
 ///
 /// # Errors
 ///
-/// Returns [`FormatError::InvalidChunkGeometry`] if the length of `chunk_dims` differs from the
+/// Returns [`FormatError::InvalidChunkGeometry`] if the chunk rank in `geometry` differs from the
 /// dataspace rank, `region` is empty, or any chunk dimension is zero.
 pub(crate) fn from_region(
     region: &ReadRegion<'_>,
-    chunk_dims: &[u64],
+    geometry: ChunkedExtentGeometry<'_>,
 ) -> Result<ChunkWindow, FormatError> {
+    let chunk_dims = geometry.chunk_dims();
     let rank = region.spec().dataspace().dimensions().len();
     if chunk_dims.len() != rank {
         return Err(FormatError::InvalidChunkGeometry(
@@ -35,6 +37,8 @@ pub(crate) fn from_region(
 #[cfg(test)]
 mod tests {
     use super::ChunkWindow;
+    use crate::convert;
+    use crate::data_geometry::ChunkedExtentGeometry;
     use crate::data_layout::DataLayout;
     use crate::dataspace::Dataspace;
     use crate::error::FormatError;
@@ -62,7 +66,13 @@ mod tests {
         let spec =
             RawReadSpec::parse(&layout, &dataspace, &datatype, None, FillPattern::ZERO).unwrap();
         let region = ReadRegion::parse(spec, start, count).unwrap();
-        super::from_region(&region, chunk_dims)
+        let geometry_ds = if chunk_dims.len() == shape.len() {
+            shape
+        } else {
+            chunk_dims
+        };
+        let geometry = ChunkedExtentGeometry::for_test(chunk_dims, geometry_ds, convert::nz(1))?;
+        super::from_region(&region, geometry)
     }
 
     #[test]
