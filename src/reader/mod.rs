@@ -100,6 +100,7 @@ use crate::object_header::{HeaderMessage, MessageFilter, ObjectClass, ObjectHead
 use crate::object_path::{LinkName, LinkNameBuf, ObjectPath, ObjectPathBuf};
 #[cfg(test)]
 use crate::page_publication_failure::PagePublicationFailure;
+use crate::read_execution::{self, PreparedRegionRead};
 use crate::read_region::{ReadRegion, RegionRequest};
 use crate::read_spec::{RawReadSpec, RawReadStorage};
 use crate::shared_message::ResolvedBody;
@@ -2460,56 +2461,16 @@ fn read_region_framed(
     cache: &ChunkCache,
     pass: CachePass,
 ) -> Result<Vec<u8>, FormatError> {
-    let spec = region.spec();
-    if matches!(spec.storage(), RawReadStorage::Virtual) {
-        return Err(FormatError::UnsupportedVirtualLayout);
-    }
-    if region.is_empty() {
-        return Ok(Vec::new());
-    }
-    if let RawReadStorage::Chunked { .. } = spec.storage() {
-        return crate::chunked_read::read_chunked_region_from_source(
+    match read_execution::prepare_region_read(region)? {
+        PreparedRegionRead::Ready(bytes) => Ok(bytes),
+        PreparedRegionRead::Chunked => crate::chunked_read::read_chunked_region_from_source(
             source, region, widths, cache, pass,
-        );
-    }
-    if matches!(spec.storage(), RawReadStorage::ContiguousUnallocated) {
-        return spec.fill().buffer(region.byte_len());
-    }
-    if let RawReadStorage::Contiguous { address } = spec.storage() {
-        let end = region.end_offset()?;
-        let end = address.checked_add(end)?;
-        if end > StoredAddress::new(source.len()) {
-            return Err(FormatError::UnexpectedSourceEof {
-                expected: end.get(),
-                available: source.len(),
-            });
-        }
-    }
-    let total = region.byte_len();
-    let mut output = Vec::new();
-    region.visit_runs(|offset, length| {
-        match spec.storage() {
-            RawReadStorage::Compact { data } => {
-                let end = offset
-                    .checked_add(length as u64)
-                    .ok_or(FormatError::OffsetOverflow {
-                        offset,
-                        length: length as u64,
-                    })?
-                    .to_usize()?;
-                let bytes =
-                    data.get(offset.to_usize()?..end)
-                        .ok_or(FormatError::DataSizeMismatch {
-                            expected: end,
-                            actual: data.len(),
-                        })?;
-                if output.is_empty() {
-                    output.reserve_exact(total);
-                }
-                output.extend_from_slice(bytes);
-            }
-            RawReadStorage::Contiguous { address } => {
-                let offset = address.checked_add(offset)?;
+        ),
+        PreparedRegionRead::Contiguous(plan) => {
+            plan.require_within(source.len())?;
+            let total = plan.byte_len();
+            let mut output = Vec::new();
+            plan.visit_runs(|offset, length| {
                 if output.is_empty() {
                     output = source.read_bytes(offset, length)?;
                     output.reserve_exact(total - length);
@@ -2518,12 +2479,11 @@ fn read_region_framed(
                     output.resize(start + length, 0);
                     source.read_into(offset, &mut output[start..])?;
                 }
-            }
-            _ => return Err(FormatError::Internal("region storage dispatch".into())),
+                Ok(())
+            })?;
+            Ok(output)
         }
-        Ok(())
-    })?;
-    Ok(output)
+    }
 }
 
 impl std::fmt::Debug for FileInner {
