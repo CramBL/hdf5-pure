@@ -57,7 +57,7 @@ pub(crate) fn read_raw_data(
 ///
 /// Returns [`FormatError::UnsupportedVirtualLayout`] for a nonempty dataset with virtual storage,
 /// and errors from [`RawReadSpec::byte_len`], [`StoredBytes::borrow_range`],
-/// [`crate::fill_value::FillPattern::buffer`], or [`chunked_read::read_chunked_data_cached`].
+/// [`crate::fill_value::FillPattern::buffer`], or [`chunked_read::read_chunked_data`].
 pub(crate) fn read_raw_data_full(
     file_data: StoredBytes<'_>,
     spec: RawReadSpec<'_>,
@@ -77,9 +77,7 @@ pub(crate) fn read_raw_data_full(
             .borrow_range(AddressRange::new(address, spec.byte_len_u64())?)?
             .to_vec()),
         RawReadStorage::ContiguousUnallocated => fill.buffer(expected_size),
-        RawReadStorage::Chunked { .. } => {
-            chunked_read::read_chunked_data_cached(file_data, spec, widths, &ChunkCache::new())
-        }
+        RawReadStorage::Chunked { .. } => chunked_read::read_chunked_data(file_data, spec, widths),
         RawReadStorage::Virtual => Err(FormatError::UnsupportedVirtualLayout),
     }
 }
@@ -92,7 +90,7 @@ pub(crate) fn read_raw_data_full(
 /// # Errors
 ///
 /// Returns the errors of [`read_raw_data_full`] and
-/// [`chunked_read::read_chunked_data_cached_framed`].
+/// [`chunked_read::read_chunked_data_cached`].
 pub(crate) fn read_raw_data_cached(
     file_data: StoredBytes<'_>,
     spec: RawReadSpec<'_>,
@@ -101,7 +99,7 @@ pub(crate) fn read_raw_data_cached(
 ) -> Result<Vec<u8>, FormatError> {
     match spec.storage() {
         RawReadStorage::Chunked { .. } => {
-            chunked_read::read_chunked_data_cached_framed(file_data, spec, widths, cache)
+            chunked_read::read_chunked_data_cached(file_data, spec, widths, cache)
         }
         _ => read_raw_data_full(file_data, spec, widths),
     }
