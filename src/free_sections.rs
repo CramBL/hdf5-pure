@@ -207,75 +207,36 @@ impl PersistedManagerSet {
         stored_eof: u64,
         info: &FileSpaceInfo,
     ) -> Result<Self, S::Error> {
-        let logical_eof = context.to_physical(StoredAddress::new(stored_eof))?;
-        let reader = PersistedManagerReader {
+        let PersistedManagers {
+            managers,
+            sections,
+            free_bytes,
+            manager_metadata_bytes,
+            allocations,
+        } = PersistedManagers::read_with(
             source,
             context,
             stored_eof,
-            logical_eof: logical_eof.get(),
-        };
-        let mut report = PersistedFreeSections {
-            managers: Vec::new(),
-            free_sections: FreeSections::new(Vec::new())?,
-            manager_metadata_bytes: 0,
-        };
-        let mut allocations = Vec::new();
-        let mut tagged = Vec::new();
-        for (slot, &address) in info.manager_addrs.iter().enumerate() {
-            let DecodedStoredAddress::Defined(address) = address else {
-                continue;
-            };
-            let mut context = ManagerLocation {
-                slot,
-                header_address: address,
-                section_list_address: None,
-                section: None,
-            };
-            if let Some(previous) = info
-                .manager_addrs
-                .iter()
-                .take(slot)
-                .position(|&other| other == DecodedStoredAddress::Defined(address))
-            {
-                return Err(S::contextual_error(context, FormatError::InvalidFreeSpaceManager(format!(
-                    "the free-space manager at stored address {} is recorded in slots {previous} and {slot}",
-                    address.get()
-                )).into()));
-            }
-            let manager = reader
-                .read(&mut context, &mut allocations, &mut tagged, info)
-                .map_err(|error| S::contextual_error(context, error))?;
-            report.manager_metadata_bytes = report
-                .manager_metadata_bytes
-                .checked_add(manager.metadata_bytes)
-                .ok_or(FormatError::OffsetOverflow {
-                    offset: report.manager_metadata_bytes,
-                    length: manager.metadata_bytes,
-                })?;
-            report.managers.push(manager);
-        }
-        tagged.sort_unstable_by_key(|&(section, _)| section.address());
-        for pair in tagged.windows(2) {
-            let [(previous, _), (section, context)] = pair else {
-                continue;
-            };
-            if section.range().overlaps(previous.range()) {
-                return Err(S::contextual_error(
-                    *context,
-                    FreeSectionsError::Overlap {
-                        address: section.address().get(),
-                        length: section.length().get(),
-                        previous_address: previous.address().get(),
-                        previous_length: previous.length().get(),
-                    }
-                    .into(),
-                ));
-            }
-        }
-        report.free_sections =
-            FreeSections::new(tagged.into_iter().map(|(section, _)| section).collect())?;
+            info,
+            FreeSection::from_range,
+            FreeSection::non_empty_range,
+        )?;
+        let managers = managers
+            .into_iter()
+            .map(|manager| FreeSpaceManagerSections {
+                slot: manager.slot,
+                address: manager.address,
+                role: manager.role.into(),
+                free_sections: FreeSections::from_checked(manager.sections, manager.free_bytes),
+                metadata_bytes: manager.metadata_bytes,
+            })
+            .collect();
         Ok(Self {
-            report,
+            report: PersistedFreeSections {
+                managers,
+                free_sections: FreeSections::from_checked(sections, free_bytes),
+                manager_metadata_bytes,
+            },
             allocations,
         })
     }
@@ -296,6 +257,148 @@ impl PersistedManagerSet {
         } = self;
         drop(allocations);
         report
+    }
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub(crate) enum PersistedManagerRole {
+    FsmAggr,
+    PageLargeGeneric,
+    PageSmallMetadata,
+    PageSmallRawData,
+    Unknown,
+}
+
+impl From<PersistedManagerRole> for FreeSpaceManagerRole {
+    fn from(role: PersistedManagerRole) -> Self {
+        match role {
+            PersistedManagerRole::FsmAggr => Self::FsmAggr,
+            PersistedManagerRole::PageLargeGeneric => Self::PageLargeGeneric,
+            PersistedManagerRole::PageSmallMetadata => Self::PageSmallMetadata,
+            PersistedManagerRole::PageSmallRawData => Self::PageSmallRawData,
+            PersistedManagerRole::Unknown => Self::Unknown,
+        }
+    }
+}
+
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub(crate) struct PersistedManager<S> {
+    pub(crate) slot: usize,
+    pub(crate) address: StoredAddress,
+    pub(crate) role: PersistedManagerRole,
+    pub(crate) sections: Vec<S>,
+    pub(crate) free_bytes: u64,
+    pub(crate) metadata_bytes: u64,
+}
+
+#[derive(Debug)]
+pub(crate) struct PersistedManagers<S> {
+    pub(crate) managers: Vec<PersistedManager<S>>,
+    pub(crate) sections: Vec<S>,
+    pub(crate) free_bytes: u64,
+    pub(crate) manager_metadata_bytes: u64,
+    pub(crate) allocations: Vec<FileRange>,
+}
+
+impl<S> PersistedManagers<S> {
+    pub(crate) fn read_with<Src: PersistedManagerSource + ?Sized>(
+        source: &Src,
+        context: ImageFormat,
+        stored_eof: u64,
+        info: &FileSpaceInfo,
+        map_section: impl Fn(NonEmptyRange<StoredAddress>) -> S,
+        range_of: impl Fn(&S) -> NonEmptyRange<StoredAddress>,
+    ) -> Result<Self, Src::Error> {
+        let logical_eof = context.to_physical(StoredAddress::new(stored_eof))?;
+        let reader = PersistedManagerReader {
+            source,
+            context,
+            stored_eof,
+            logical_eof: logical_eof.get(),
+        };
+        let mut managers = Vec::new();
+        let mut manager_metadata_bytes = 0u64;
+        let mut allocations = Vec::new();
+        let mut tagged = Vec::new();
+        for (slot, &address) in info.manager_addrs.iter().enumerate() {
+            let DecodedStoredAddress::Defined(address) = address else {
+                continue;
+            };
+            let mut location = ManagerLocation {
+                slot,
+                header_address: address,
+                section_list_address: None,
+                section: None,
+            };
+            if let Some(previous) = info
+                .manager_addrs
+                .iter()
+                .take(slot)
+                .position(|&other| other == DecodedStoredAddress::Defined(address))
+            {
+                return Err(Src::contextual_error(
+                    location,
+                    FormatError::InvalidFreeSpaceManager(format!(
+                        "the free-space manager at stored address {} is recorded in slots {previous} and {slot}",
+                        address.get()
+                    ))
+                    .into(),
+                ));
+            }
+            let manager = reader
+                .read(
+                    &mut location,
+                    &mut allocations,
+                    &mut tagged,
+                    info,
+                    &map_section,
+                    &range_of,
+                )
+                .map_err(|error| Src::contextual_error(location, error))?;
+            manager_metadata_bytes = manager_metadata_bytes
+                .checked_add(manager.metadata_bytes)
+                .ok_or(FormatError::OffsetOverflow {
+                    offset: manager_metadata_bytes,
+                    length: manager.metadata_bytes,
+                })?;
+            managers.push(manager);
+        }
+        tagged.sort_unstable_by_key(|&(range, _)| range.start());
+        for pair in tagged.windows(2) {
+            let [(previous, _), (range, location)] = pair else {
+                continue;
+            };
+            if range.range().overlaps(previous.range()) {
+                return Err(Src::contextual_error(
+                    *location,
+                    FreeSectionsError::Overlap {
+                        address: range.start().get(),
+                        length: range.length().get(),
+                        previous_address: previous.start().get(),
+                        previous_length: previous.length().get(),
+                    }
+                    .into(),
+                ));
+            }
+        }
+        let free_bytes = tagged.iter().try_fold(0u64, |sum, (range, _)| {
+            sum.checked_add(range.length().get())
+                .ok_or(FormatError::OffsetOverflow {
+                    offset: sum,
+                    length: range.length().get(),
+                })
+        })?;
+        let sections = tagged
+            .into_iter()
+            .map(|(range, _)| map_section(range))
+            .collect();
+        Ok(Self {
+            managers,
+            sections,
+            free_bytes,
+            manager_metadata_bytes,
+            allocations,
+        })
     }
 
     fn admit_allocation(
@@ -333,13 +436,15 @@ struct PersistedManagerReader<'a, S: ?Sized> {
 }
 
 impl<S: PersistedManagerSource + ?Sized> PersistedManagerReader<'_, S> {
-    fn read(
+    fn read<T>(
         &self,
         context: &mut ManagerLocation,
         allocations: &mut Vec<FileRange>,
-        tagged: &mut Vec<(FreeSection<StoredAddress>, ManagerLocation)>,
+        tagged: &mut Vec<(NonEmptyRange<StoredAddress>, ManagerLocation)>,
         info: &FileSpaceInfo,
-    ) -> Result<FreeSpaceManagerSections, S::Error> {
+        map_section: &impl Fn(NonEmptyRange<StoredAddress>) -> T,
+        range_of: &impl Fn(&T) -> NonEmptyRange<StoredAddress>,
+    ) -> Result<PersistedManager<T>, S::Error> {
         let Self {
             source,
             context: metadata,
@@ -351,7 +456,7 @@ impl<S: PersistedManagerSource + ?Sized> PersistedManagerReader<'_, S> {
         let slot = context.slot;
         let address = context.header_address;
         let header_ref = FreeSpaceManagerHeaderRef::new(widths, addresses.to_physical(address)?)?;
-        PersistedManagerSet::admit_allocation(header_ref.range(), logical_eof, allocations)?;
+        PersistedManagers::<T>::admit_allocation(header_ref.range(), logical_eof, allocations)?;
         let bytes = source.read(header_ref.parse_range())?;
         let frame = header_ref.parse_checked(FileRegion::new(header_ref.parse_range(), &bytes)?)?;
         context.section_list_address = match frame.section_list_addr() {
@@ -362,7 +467,7 @@ impl<S: PersistedManagerSource + ?Sized> PersistedManagerReader<'_, S> {
         let mut metadata_bytes = header_ref.range().length();
         let sections = if let Some(list_address) = context.section_list_address {
             let list_ref = frame.section_list_ref(address, addresses.to_physical(list_address)?)?;
-            PersistedManagerSet::admit_allocation(list_ref.range(), logical_eof, allocations)?;
+            PersistedManagers::<T>::admit_allocation(list_ref.range(), logical_eof, allocations)?;
             if list_ref.range().end().get() > source.len() {
                 return Err(FormatError::UnexpectedSourceEof {
                     expected: list_ref.range().end().get(),
@@ -382,20 +487,20 @@ impl<S: PersistedManagerSource + ?Sized> PersistedManagerReader<'_, S> {
         } else {
             Vec::new()
         };
-        let sections = sections
+        let mut sections = sections
             .into_iter()
             .map(|section| {
                 context.section = Some((section.addr, section.size));
-                let checked = FreeSection::new(section.addr, section.size)?;
-                if checked.end_address().get() > stored_eof {
+                let checked = check_free_section_range(section.addr, section.size)?;
+                if checked.end().get() > stored_eof {
                     return Err(FormatError::InvalidFreeSpaceManager(format!(
                         "the free section at {}, {} bytes long, exceeds the file allocation",
-                        checked.address().get(),
+                        checked.start().get(),
                         checked.length()
                     ))
                     .into());
                 }
-                let end = addresses.to_physical(checked.end_address())?;
+                let end = addresses.to_physical(checked.end())?;
                 if end.get() > source.len() {
                     return Err(FormatError::UnexpectedSourceEof {
                         expected: end.get(),
@@ -404,10 +509,10 @@ impl<S: PersistedManagerSource + ?Sized> PersistedManagerReader<'_, S> {
                     .into());
                 }
                 tagged.push((checked, *context));
-                Ok(checked)
+                Ok(map_section(checked))
             })
             .collect::<Result<Vec<_>, S::Error>>()?;
-        let sections = FreeSections::new(sections).map_err(|error| {
+        let free_bytes = sort_and_check_sections(&mut sections, range_of).map_err(|error| {
             if let FreeSectionsError::Overlap {
                 address, length, ..
             } = error
@@ -419,27 +524,66 @@ impl<S: PersistedManagerSource + ?Sized> PersistedManagerReader<'_, S> {
         context.section = None;
         let role = match (info.strategy, slot) {
             (FileSpaceStrategy::FsmAggr, slot) if slot < NONPAGED_MANAGER_SLOTS => {
-                FreeSpaceManagerRole::FsmAggr
+                PersistedManagerRole::FsmAggr
             }
             (FileSpaceStrategy::Page, PAGE_SMALL_METADATA_SLOT) => {
-                FreeSpaceManagerRole::PageSmallMetadata
+                PersistedManagerRole::PageSmallMetadata
             }
             (FileSpaceStrategy::Page, PAGE_SMALL_RAW_DATA_SLOT) => {
-                FreeSpaceManagerRole::PageSmallRawData
+                PersistedManagerRole::PageSmallRawData
             }
             (FileSpaceStrategy::Page, PAGE_LARGE_GENERIC_SLOT) => {
-                FreeSpaceManagerRole::PageLargeGeneric
+                PersistedManagerRole::PageLargeGeneric
             }
-            _ => FreeSpaceManagerRole::Unknown,
+            _ => PersistedManagerRole::Unknown,
         };
-        Ok(FreeSpaceManagerSections {
+        Ok(PersistedManager {
             slot,
             address,
             role,
-            free_sections: sections,
+            sections,
+            free_bytes,
             metadata_bytes,
         })
     }
+}
+
+pub(crate) fn check_free_section_range<A: Address>(
+    address: A,
+    length: u64,
+) -> Result<NonEmptyRange<A>, FormatError> {
+    let length = NonZeroU64::new(length).ok_or_else(|| {
+        FormatError::InvalidFreeSpaceManager("a free section has zero length".into())
+    })?;
+    NonEmptyRange::new(address, length)
+}
+
+pub(crate) fn sort_and_check_sections<A: Address, S>(
+    sections: &mut [S],
+    range_of: impl Fn(&S) -> NonEmptyRange<A>,
+) -> Result<u64, FreeSectionsError> {
+    sections.sort_unstable_by_key(|section| range_of(section).start());
+    let free_bytes = sections.iter().try_fold(0u64, |sum, section| {
+        let length = range_of(section).length().get();
+        sum.checked_add(length).ok_or(FormatError::OffsetOverflow {
+            offset: sum,
+            length,
+        })
+    })?;
+    for pair in sections.windows(2) {
+        let [previous, section] = pair else { continue };
+        let previous = range_of(previous);
+        let section = range_of(section);
+        if section.range().overlaps(previous.range()) {
+            return Err(FreeSectionsError::Overlap {
+                address: section.start().get(),
+                length: section.length().get(),
+                previous_address: previous.start().get(),
+                previous_length: previous.length().get(),
+            });
+        }
+    }
+    Ok(free_bytes)
 }
 
 /// The decoded manager identity and section associated with a parsing failure.
@@ -589,29 +733,18 @@ impl<A> FreeSections<A> {
     where
         A: Address,
     {
-        sections.sort_unstable_by_key(FreeSection::address);
-        let free_bytes = sections.iter().try_fold(0u64, |sum, section| {
-            sum.checked_add(section.length().get())
-                .ok_or(FormatError::OffsetOverflow {
-                    offset: sum,
-                    length: section.length().get(),
-                })
-        })?;
-        for pair in sections.windows(2) {
-            let [previous, section] = pair else { continue };
-            if section.range().overlaps(previous.range()) {
-                return Err(FreeSectionsError::Overlap {
-                    address: section.address().get(),
-                    length: section.length().get(),
-                    previous_address: previous.address().get(),
-                    previous_length: previous.length().get(),
-                });
-            }
-        }
+        let free_bytes = sort_and_check_sections(&mut sections, FreeSection::non_empty_range)?;
         Ok(Self {
             sections,
             free_bytes,
         })
+    }
+
+    const fn from_checked(sections: Vec<FreeSection<A>>, free_bytes: u64) -> Self {
+        Self {
+            sections,
+            free_bytes,
+        }
     }
 
     /// Returns the sections in ascending address order.
@@ -682,12 +815,18 @@ impl<A> FreeSection<A> {
     where
         A: Address,
     {
-        let length = NonZeroU64::new(length).ok_or_else(|| {
-            FormatError::InvalidFreeSpaceManager("a free section has zero length".into())
-        })?;
-        Ok(Self {
-            range: NonEmptyRange::new(address, length)?,
-        })
+        Ok(Self::from_range(check_free_section_range(address, length)?))
+    }
+
+    const fn from_range(range: NonEmptyRange<A>) -> Self {
+        Self { range }
+    }
+
+    const fn non_empty_range(&self) -> NonEmptyRange<A>
+    where
+        A: Copy,
+    {
+        self.range
     }
 
     /// Returns the start address in the section's coordinate system.
