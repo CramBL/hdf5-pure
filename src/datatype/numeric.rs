@@ -40,6 +40,7 @@ impl NumericDecodePlan {
                 layout: StandardNumericLayout { width, order },
             },
             None => NumericEncoding::FixedPoint(FixedPointDecode {
+                element_size,
                 order,
                 signed,
                 bit_offset,
@@ -112,6 +113,7 @@ pub(crate) enum NumericEncoding {
 /// A nonempty fixed-point bit range within the decode plan's element width.
 #[derive(Clone, Copy, Debug)]
 pub(crate) struct FixedPointDecode {
+    element_size: NumericElementSize,
     order: FixedWidthByteOrder,
     signed: bool,
     bit_offset: u16,
@@ -123,13 +125,20 @@ impl FixedPointDecode {
         self.signed
     }
 
-    pub(crate) fn read_unsigned(self, bytes: &[u8]) -> u64 {
+    pub(crate) fn read_unsigned(self, bytes: &[u8]) -> Result<u64, FormatError> {
         let Self {
+            element_size,
             order,
             signed: _,
             bit_offset,
             precision,
         } = self;
+        if bytes.len() != element_size.get() {
+            return Err(FormatError::DataSizeMismatch {
+                expected: element_size.get(),
+                actual: bytes.len(),
+            });
+        }
         let word = match order {
             FixedWidthByteOrder::LittleEndian => bytes
                 .iter()
@@ -140,11 +149,11 @@ impl FixedPointDecode {
                 .fold(0, |word, byte| (word << 8) | u64::from(*byte)),
         };
         let mask = u64::MAX >> (64 - precision.get());
-        (word >> bit_offset) & mask
+        Ok((word >> bit_offset) & mask)
     }
 
-    pub(crate) fn read_signed(self, bytes: &[u8]) -> i64 {
+    pub(crate) fn read_signed(self, bytes: &[u8]) -> Result<i64, FormatError> {
         let shift = 64 - self.precision.get();
-        i64::from_ne_bytes((self.read_unsigned(bytes) << shift).to_ne_bytes()) >> shift
+        Ok(i64::from_ne_bytes((self.read_unsigned(bytes)? << shift).to_ne_bytes()) >> shift)
     }
 }

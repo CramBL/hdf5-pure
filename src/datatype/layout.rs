@@ -28,13 +28,10 @@ impl NumericElementSize {
             reason = "The semantics are fully communicated through the format error"
         )]
         let size =
-            usize::try_from(size.get()).map_err(|_| FormatError::ValueTooLargeForPlatform {
+            NonZeroUsize::try_from(size).map_err(|_| FormatError::ValueTooLargeForPlatform {
                 value: size.get().into(),
                 target: "usize",
             })?;
-
-        // A checked conversion of a nonzero integer remains nonzero.
-        let size = NonZeroUsize::new(size).expect("nonzero size remains nonzero");
 
         if size.get() > Self::MAX {
             return Err(FormatError::NumericElementTooWide { size: size.get() });
