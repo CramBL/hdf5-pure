@@ -22,16 +22,6 @@ pub fn deflate_pipeline() -> FilterPipeline {
     }])
 }
 
-/// Returns a shuffle filter for elements `width` bytes wide.
-pub fn shuffle(width: u32) -> FilterDescription {
-    FilterDescription {
-        filter_id: crate::filter_pipeline::FILTER_SHUFFLE,
-        name: None,
-        flags: 0,
-        client_data: vec![width],
-    }
-}
-
 /// Encodes `block` through `pipeline` as one chunk of one-byte elements.
 pub fn encode_block(block: &[u8], pipeline: &FilterPipeline) -> Vec<u8> {
     crate::filters::compress_chunk(
