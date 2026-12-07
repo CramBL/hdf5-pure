@@ -8,11 +8,12 @@ mod facade;
 #[cfg(test)]
 mod tests;
 
+pub(crate) use hdf5_pure_data::__private::derived_string_width;
+
 #[cfg(feature = "std")]
 pub use crate::file_writer::AttrValue;
 
 pub(crate) use self::attr_encode::checked_fixed_width;
-pub(crate) use self::attr_encode::derived_string_width;
 pub(crate) use self::attr_encode::encode_attr_value;
 #[cfg(feature = "provenance")]
 pub(crate) use self::attr_encode::encode_fixed_string_scalar;

@@ -4,7 +4,7 @@ use alloc::string::String;
 use alloc::vec::Vec;
 use core::num::NonZeroU32;
 
-use hdf5_pure_data::__private::PrimitiveBytes;
+use hdf5_pure_data::__private::{self as data, PrimitiveBytes};
 
 use crate::VariableLengthType;
 use crate::dataspace::Dataspace;
@@ -91,7 +91,7 @@ pub(crate) fn encode_attr_value(value: &AttrValue) -> Result<EncodedAttrValue, F
 /// Encodes a fixed-width string with a scalar dataspace.
 ///
 /// Pads to at least `width` bytes when provided, widening to
-/// [`derived_string_width`] if `value` is longer.
+/// [`data::derived_string_width`] if `value` is longer.
 pub(crate) fn encode_fixed_string_scalar(
     value: &str,
     width: Option<NonZeroU32>,
@@ -118,11 +118,6 @@ pub(crate) fn checked_fixed_width<S: AsRef<str>>(
     let width = NonZeroU32::new(width).ok_or(FormatError::ZeroFixedStringWidth)?;
     check_fixed_width(values, width)?;
     Ok(width)
-}
-
-/// Returns the byte width derived from `values`, at least 1 byte.
-pub(crate) fn derived_string_width<S: AsRef<str>>(values: &[S]) -> NonZeroU32 {
-    fixed_string_size(values.iter().map(|s| s.as_ref().len()).max().unwrap_or(0))
 }
 
 /// Encodes `values` as NUL-padded fixed-width strings with their HDF5 string [`Datatype`].
@@ -236,11 +231,6 @@ fn vlen_string_array_value(
     )
 }
 
-/// Converts a byte length to a nonzero `u32`, clamping zero to 1 and overflow to [`u32::MAX`].
-fn fixed_string_size(len: usize) -> NonZeroU32 {
-    NonZeroU32::new(u32::try_from(len).unwrap_or(u32::MAX)).unwrap_or(NonZeroU32::MIN)
-}
-
 fn check_fixed_width<S: AsRef<str>>(values: &[S], width: NonZeroU32) -> Result<(), FormatError> {
     for (index, value) in values.iter().enumerate() {
         let len = value.as_ref().len();
@@ -256,9 +246,9 @@ fn check_fixed_width<S: AsRef<str>>(values: &[S], width: NonZeroU32) -> Result<(
 }
 
 /// Pads every element with trailing NUL bytes to the larger of `min_width` and
-/// [`derived_string_width`], returning the packed bytes and chosen width.
+/// [`data::derived_string_width`], returning the packed bytes and chosen width.
 fn pad_fixed_strings<S: AsRef<str>>(values: &[S], min_width: NonZeroU32) -> (Vec<u8>, NonZeroU32) {
-    let width = min_width.max(derived_string_width(values));
+    let width = min_width.max(data::derived_string_width(values));
     let width_bytes = width.get() as usize;
     let mut raw = Vec::with_capacity(values.len().saturating_mul(width_bytes));
     for value in values {

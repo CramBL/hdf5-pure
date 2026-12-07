@@ -2,6 +2,9 @@
 //!
 //! This module sits outside the crate's compatibility guarantee and may change in any release.
 
+pub use crate::fixed_string::declared_string_width;
+pub use crate::fixed_string::derived_string_width;
+pub use crate::fixed_string::read_as_strings;
 pub use crate::numeric::FixedPointDecode;
 pub use crate::numeric::NumericDecodePlan;
 pub use crate::numeric::NumericEncoding;

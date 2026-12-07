@@ -53,6 +53,7 @@
 
 extern crate alloc;
 
+mod fixed_string;
 mod numeric;
 mod primitive_bytes;
 

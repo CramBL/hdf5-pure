@@ -9,6 +9,7 @@ use crate::dataspace::DataspaceType;
 use crate::datatype::{CharacterSet, Datatype, StringPadding};
 use crate::error::FormatError;
 use crate::type_builders::AttrValue;
+use crate::types;
 use crate::types::attr_decode::{self, DecodedAttrValue};
 use crate::types::attr_encode;
 use crate::width::OffsetWidth;
@@ -207,7 +208,7 @@ fn encode_fixed_string_values_builds_datatype_and_padded_bytes(
 ) {
     let width = match explicit_width {
         Some(width) => attr_encode::checked_fixed_width(values, width).unwrap(),
-        None => attr_encode::derived_string_width(values),
+        None => types::derived_string_width(values),
     };
     let (datatype, raw) =
         attr_encode::encode_fixed_string_values(values, width, charset.clone()).unwrap();
