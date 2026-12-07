@@ -24,8 +24,10 @@ pub(crate) use hdf5_pure_metadata::__private::StoredView;
 pub(crate) use backend::BaseOffsetSource;
 #[cfg(any(feature = "std", test, doc))]
 pub(crate) use backend::BytesSource;
+pub use backend::Source;
 pub(crate) use backend::SourceReader;
-pub use backend::{MetadataCacheConfig, MetadataCacheStats, Source};
+#[cfg(any(feature = "std", test, doc))]
+pub use backend::{MetadataCacheConfig, MetadataCacheStats};
 #[cfg(feature = "std")]
 pub use backend::{MetadataCachingSource, ReadSeekSource};
 #[cfg(feature = "std")]
