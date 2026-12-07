@@ -666,7 +666,10 @@ pub use edit::{
 pub use repack::{RepackOptions, repack, repack_into, repack_to_path};
 
 #[cfg(feature = "std")]
-pub use element::{FixedAscii, H5Element};
+pub use element::H5Element;
+#[cfg(feature = "std")]
+#[doc(inline)]
+pub use hdf5_pure_core::FixedAscii;
 
 pub use scaleoffset::ScaleOffset;
 

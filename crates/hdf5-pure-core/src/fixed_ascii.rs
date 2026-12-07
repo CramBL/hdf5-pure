@@ -4,7 +4,6 @@ use alloc::vec::Vec;
 use core::num::NonZeroU32;
 use core::str;
 
-use crate::convert::Narrow;
 use crate::error::FormatError;
 
 /// A null-padded ASCII string with `N` bytes of storage.
@@ -13,25 +12,20 @@ use crate::error::FormatError;
 /// bytes are preserved. [`as_bytes`](Self::as_bytes) includes the padding, and
 /// [`as_str`](Self::as_str) removes trailing null bytes.
 ///
-/// The writer stores [`H5Element`](crate::H5Element) values of this type with a fixed-width HDF5
-/// string datatype, [`CharacterSet::Ascii`](crate::CharacterSet::Ascii), and
+/// The writer stores values of this type with a fixed-width HDF5 string datatype,
+/// [`CharacterSet::Ascii`](crate::CharacterSet::Ascii), and
 /// [`StringPadding::NullPad`](crate::StringPadding::NullPad). Typed reads require that datatype
 /// and the same width, including for an empty dataset, and reject non-ASCII stored bytes.
 ///
 /// # Examples
 ///
 /// ```
-/// use hdf5_pure::{File, FileBuilder, FixedAscii};
+/// use hdf5_pure_core::FixedAscii;
 ///
-/// let values = [FixedAscii::<4>::new("ab")?, FixedAscii::new("wxyz")?];
-/// let mut builder = FileBuilder::new();
-/// builder.create_dataset("labels").with_data(&values);
-/// let file = File::from_bytes(builder.finish()?)?;
-/// let labels = file.dataset("labels")?.read::<FixedAscii<4>>()?;
-/// assert_eq!(labels, values);
-/// assert_eq!(labels[0].as_bytes(), b"ab\0\0");
-/// assert_eq!(labels[0].as_str(), "ab");
-/// # Ok::<(), Box<dyn std::error::Error>>(())
+/// let value = FixedAscii::<4>::new("ab")?;
+/// assert_eq!(value.as_bytes(), b"ab\0\0");
+/// assert_eq!(value.as_str(), "ab");
+/// # Ok::<(), hdf5_pure_core::FormatError>(())
 /// ```
 #[derive(Clone, Copy, Debug, Eq, Hash, Ord, PartialEq, PartialOrd)]
 pub struct FixedAscii<const N: usize> {
@@ -52,13 +46,13 @@ impl<const N: usize> FixedAscii<N> {
     /// # Examples
     ///
     /// ```
-    /// use hdf5_pure::FixedAscii;
+    /// use hdf5_pure_core::FixedAscii;
     ///
     /// let text = FixedAscii::<4>::new("ab")?;
     /// let bytes = FixedAscii::<4>::new(b"ab")?;
     /// assert_eq!(text, bytes);
     /// assert_eq!(text.as_bytes(), b"ab\0\0");
-    /// # Ok::<(), hdf5_pure::FormatError>(())
+    /// # Ok::<(), hdf5_pure_core::FormatError>(())
     /// ```
     pub fn new(value: impl AsRef<[u8]>) -> Result<Self, FormatError> {
         let width = FixedAsciiWidth::<N>::parse()?;
@@ -72,7 +66,9 @@ impl<const N: usize> FixedAscii<N> {
         }
         require_ascii(value)?;
         let mut bytes = [0; N];
-        bytes[..value.len()].copy_from_slice(value);
+        if let Some(prefix) = bytes.get_mut(..value.len()) {
+            prefix.copy_from_slice(value);
+        }
         Ok(Self { bytes })
     }
 
@@ -86,41 +82,66 @@ impl<const N: usize> FixedAscii<N> {
     /// # Examples
     ///
     /// ```
-    /// use hdf5_pure::FixedAscii;
+    /// use hdf5_pure_core::FixedAscii;
     ///
     /// let value = FixedAscii::<5>::new(b"a\0b\0")?;
     /// assert_eq!(value.as_str(), "a\0b");
-    /// # Ok::<(), hdf5_pure::FormatError>(())
+    /// # Ok::<(), hdf5_pure_core::FormatError>(())
     /// ```
+    #[expect(
+        clippy::missing_panics_doc,
+        reason = "private bytes are populated only after ASCII validation, so UTF-8 decoding cannot fail"
+    )]
     pub fn as_str(&self) -> &str {
         let len = self
             .bytes
             .iter()
             .rposition(|byte| *byte != 0)
             .map_or(0, |index| index + 1);
-        // The private bytes are populated only after ASCII validation, and ASCII is valid UTF-8.
-        str::from_utf8(&self.bytes[..len]).expect("validated ASCII")
+        let prefix = self.bytes.get(..len).unwrap_or(&self.bytes);
+        #[expect(
+            clippy::expect_used,
+            reason = "private bytes are populated only after ASCII validation, and ASCII is valid UTF-8"
+        )]
+        str::from_utf8(prefix).expect("validated ASCII")
     }
 }
 
 /// A checked nonzero HDF5 string width for [`FixedAscii<N>`].
 #[derive(Clone, Copy, Debug)]
-pub(super) struct FixedAsciiWidth<const N: usize> {
+pub struct FixedAsciiWidth<const N: usize> {
     width: NonZeroU32,
 }
 
 impl<const N: usize> FixedAsciiWidth<N> {
-    pub(super) fn parse() -> Result<Self, FormatError> {
-        let width: u32 = N.narrow()?;
+    /// Parses `N` as a nonzero 32-bit HDF5 string width.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`FormatError::ValueTooLargeForRepresentation`] if `N` exceeds [`u32::MAX`], or
+    /// [`FormatError::ZeroFixedStringWidth`] if `N` is zero.
+    pub fn parse() -> Result<Self, FormatError> {
+        let width =
+            u32::try_from(N).map_err(|_error| FormatError::ValueTooLargeForRepresentation {
+                value: u64::try_from(N).unwrap_or(u64::MAX),
+                target: "u32",
+            })?;
         let width = NonZeroU32::new(width).ok_or(FormatError::ZeroFixedStringWidth)?;
         Ok(Self { width })
     }
 
-    pub(super) fn get(self) -> NonZeroU32 {
+    /// Returns the checked byte width.
+    pub fn get(self) -> NonZeroU32 {
         self.width
     }
 
-    pub(super) fn decode_scalar(self, raw: &[u8]) -> Result<FixedAscii<N>, FormatError> {
+    /// Decodes one `N`-byte ASCII element from `raw`.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`FormatError::DataSizeMismatch`] if `raw.len()` does not equal `N`, or
+    /// [`FormatError::InvalidAscii`] if `raw` contains a non-ASCII byte.
+    pub fn decode_scalar(self, raw: &[u8]) -> Result<FixedAscii<N>, FormatError> {
         let bytes: &[u8; N] = raw
             .try_into()
             .map_err(|_error| FormatError::DataSizeMismatch {
@@ -131,7 +152,15 @@ impl<const N: usize> FixedAsciiWidth<N> {
         Ok(FixedAscii { bytes: *bytes })
     }
 
-    pub(super) fn append_decoded(
+    /// Decodes `N`-byte ASCII elements from `raw` and appends them to `output`.
+    ///
+    /// Leaves `output` unchanged on error.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`FormatError::DataSizeMismatch`] if `raw.len()` is not a multiple of `N`, or
+    /// [`FormatError::InvalidAscii`] if `raw` contains a non-ASCII byte.
+    pub fn append_decoded(
         self,
         raw: &[u8],
         output: &mut Vec<FixedAscii<N>>,

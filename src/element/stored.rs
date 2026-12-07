@@ -3,14 +3,14 @@
 use alloc::vec::Vec;
 use core::mem;
 
+use hdf5_pure_core::__private::FixedAsciiWidth;
+use hdf5_pure_core::FixedAscii;
 use hdf5_pure_data::__private::PrimitiveBytes;
 
 use crate::data_read::{NumericDecoder, NumericReadTarget};
 use crate::datatype::{self, CharacterSet, Datatype, StringPadding};
 use crate::error::FormatError;
 use crate::type_builders;
-
-use super::fixed_ascii::{FixedAscii, FixedAsciiWidth};
 
 /// An element type that encodes to and decodes from stored HDF5 bytes without `std`.
 ///

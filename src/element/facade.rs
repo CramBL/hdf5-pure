@@ -31,6 +31,8 @@
 use alloc::boxed::Box;
 use alloc::vec::Vec;
 
+use hdf5_pure_core::FixedAscii;
+
 use crate::dataset_request::StagedFill;
 use crate::datatype::Datatype;
 use crate::edit::AppendBuilder;
@@ -38,7 +40,6 @@ use crate::error::{Error, FormatError};
 use crate::reader::Dataset;
 use crate::type_builders::{self, DatasetBuilder};
 
-use super::fixed_ascii::FixedAscii;
 use super::stored::StoredElement;
 
 mod sealed {
