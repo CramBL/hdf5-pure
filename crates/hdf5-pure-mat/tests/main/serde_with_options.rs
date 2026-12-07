@@ -31,6 +31,7 @@ fn default_options_produce_char_strings() {
     let f = File::open(&path).unwrap();
     assert_eq!(matlab_class(&f, "name").as_deref(), Some("char"));
     assert_eq!(matlab_class(&f, "score").as_deref(), Some("double"));
+    drop(f);
     std::fs::remove_file(path).unwrap();
 }
 
@@ -51,6 +52,7 @@ fn string_class_option_produces_string_objects() {
         matlab_class(&f, "#subsystem#/MCOS").as_deref(),
         Some("FileWrapper__")
     );
+    drop(f);
     std::fs::remove_file(path).unwrap();
 }
 
@@ -69,6 +71,7 @@ fn sanitize_policy_rewrites_keywords() {
     std::fs::write(&path, &bytes).unwrap();
     let f = File::open(&path).unwrap();
     assert_eq!(matlab_class(&f, "end_").as_deref(), Some("uint32"));
+    drop(f);
     std::fs::remove_file(path).unwrap();
 }
 
@@ -148,6 +151,8 @@ fn data_as_dims_empty_marker_encoding() {
     // 47 times against `0x1` once.
     let data = ds.read_u64().unwrap();
     assert_eq!(data, vec![0, 0]);
+    drop(ds);
+    drop(f);
     std::fs::remove_file(path).unwrap();
 }
 

@@ -548,7 +548,10 @@ fn an_empty_struct_array_field_reads_back_only_into_these_targets() {
     #[derive(Deserialize, Debug)]
     struct WithDefault {
         #[serde(default)]
-        #[allow(dead_code)]
+        #[expect(
+            dead_code,
+            reason = "deserialization fails before the field can be read"
+        )]
         v: u32,
     }
     let error = mat::from_bytes::<WithDefault>(&bytes).unwrap_err();
@@ -582,7 +585,10 @@ fn empty_struct_array_rejects_scalar_fields(
 fn reject_empty_struct_field<T: DeserializeOwned + Debug>(bytes: &[u8]) -> MatError {
     #[derive(Debug, Deserialize)]
     struct Reader<T> {
-        #[allow(dead_code)]
+        #[expect(
+            dead_code,
+            reason = "deserialization fails before the field can be read"
+        )]
         v: T,
     }
     mat::from_bytes::<Reader<T>>(bytes).unwrap_err()
@@ -601,7 +607,7 @@ fn option_some_serializes_underlying() {
 
 // A Rust unit `()` — the shape `serde_json::Value::Null` serializes as — goes
 // through `null_policy` exactly like `Option::None`, instead of aborting the
-// whole encode. See the `serialize_unit` handler in `mat/ser/value_ser.rs`.
+// whole encode. See the `serialize_unit` handler in `ser/value_ser.rs`.
 #[derive(Serialize, Deserialize, Debug, PartialEq)]
 struct WithNullMeta {
     id: u32,
@@ -640,9 +646,15 @@ fn omitted_unit_field_without_default_fails_to_deserialize() {
     }
     #[derive(Deserialize, Debug)]
     struct ReaderNoDefault {
-        #[allow(dead_code)]
+        #[expect(
+            dead_code,
+            reason = "deserialization fails before the field can be read"
+        )]
         id: u32,
-        #[allow(dead_code)]
+        #[expect(
+            dead_code,
+            reason = "deserialization fails before the field can be read"
+        )]
         meta: serde_json::Value, // no #[serde(default)]
     }
     let mut options = mat::Options::default();
@@ -894,7 +906,6 @@ struct WithEmptySeq {
 
 #[derive(Serialize)]
 struct Nested {
-    #[allow(dead_code)]
     a: u32,
 }
 
@@ -1706,7 +1717,10 @@ struct StateStr {
 }
 #[derive(Deserialize, Debug)]
 struct StateFlag {
-    #[allow(dead_code)]
+    #[expect(
+        dead_code,
+        reason = "deserialization fails before the field can be read"
+    )]
     state: Flag,
 }
 
@@ -1820,7 +1834,7 @@ fn both_emit_paths_produce_the_same_bytes() {
         empty_matrix_cols: Matrix<f64>,
         // An empty complex array reaches its own emit arm, and only the
         // options emitter routed it through `vector_dims`; the other described
-        // it `0x1`. Unreachable until `mat::complex`'s array helpers made an
+        // it `0x1`. Unreachable until `hdf5_pure_mat::complex`'s array helpers made an
         // empty `ComplexVec1D` constructible, which is exactly the shape this
         // test warns about above.
         #[serde(serialize_with = "mat::complex::f64_array")]

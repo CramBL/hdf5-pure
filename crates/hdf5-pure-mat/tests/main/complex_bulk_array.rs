@@ -1,5 +1,5 @@
 #![cfg(feature = "serde")]
-//! The bulk complex-array helpers in [`mat::complex`].
+//! The bulk complex-array helpers in [`hdf5_pure_mat::complex`].
 //!
 //! Serde has no bulk channel for a sequence, so a `Vec<ComplexI16>` pays a
 //! serializer dispatch per sample — about 26 ns, which for a capture-sized
@@ -333,7 +333,7 @@ fn an_empty_bulk_array_keeps_its_component_class_where_the_element_wise_path_can
 /// MATLAB dimensions.
 ///
 /// They already drifted once over an empty `Vec` (`0x0` against `0x1`, see the
-/// note on `mat::dims::vector_dims`), and this feature reopened the same hole:
+/// note on `dims::vector_dims`), and this feature reopened the same hole:
 /// an empty `ComplexVec1D` was unreachable from the serializer until these
 /// helpers existed, so the default emitter's hardcoded `[1, n]` had never been
 /// asked for `n == 0`. `serde_roundtrip::both_emit_paths_produce_the_same_bytes`
@@ -517,7 +517,8 @@ fn an_impl_that_lies_about_its_width_is_caught() {
         data: Wrong<'a>,
     }
 
-    let _ = mat::to_bytes(&Root {
+    mat::to_bytes(&Root {
         data: Wrong(&[TooWide { re: 1, im: 2 }]),
-    });
+    })
+    .ok();
 }
