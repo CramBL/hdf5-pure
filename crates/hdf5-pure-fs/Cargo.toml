@@ -1,0 +1,22 @@
+[package]
+name = "hdf5-pure-fs"
+version = "0.0.0"
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+keywords = ["hdf5", "filesystem", "scientific"]
+categories = ["filesystem", "science"]
+description = "Pure-Rust HDF5 filesystem storage, locking, and crash-safe durability"
+include = ["/src/**", "/LICENSE-*", "/README.md"]
+
+[dependencies]
+hdf5-pure-core.workspace = true
+hdf5-pure-io = { workspace = true, features = ["std"] }
+
+# Ignore declared dependencies with no source references.
+[package.metadata.cargo-shear]
+ignored = ["hdf5-pure-core", "hdf5-pure-io"]
+
+[lints]
+workspace = true
