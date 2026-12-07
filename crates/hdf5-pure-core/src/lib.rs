@@ -50,6 +50,7 @@ extern crate alloc;
 
 mod address;
 mod address_range;
+mod compound;
 mod dataspace;
 mod datatype;
 mod deflate_level;
@@ -79,6 +80,8 @@ pub use address::DecodedStoredAddress;
 pub use address::PhysicalAddress;
 pub use address::StoredAddress;
 pub use address_range::AddressRange;
+pub use compound::CompoundField;
+pub use compound::CompoundType;
 pub use dataspace::MaxExtent;
 pub use datatype::byte_order::DatatypeByteOrder;
 pub use datatype::complex::ComplexType;

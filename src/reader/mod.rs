@@ -59,6 +59,7 @@ use crate::element::H5Element;
 use crate::source::OriginalSource;
 use crate::type_builders::DatasetBuilder;
 
+use crate::CompoundType;
 #[cfg(any(doc, test))]
 use crate::FileSpaceStrategy;
 use crate::FillTime;
@@ -68,7 +69,7 @@ use crate::address::ImageFormat;
 use crate::appender::{BufferedAppender, OwnedBufferedAppender};
 use crate::attribute;
 use crate::chunk_cache::{CachePass, ChunkCache, ChunkCacheConfig, ChunkCacheStats};
-use crate::compound::{self, CompoundType};
+use crate::compound;
 use crate::convert::Narrow;
 use crate::data_layout::DataLayout;
 use crate::data_read;

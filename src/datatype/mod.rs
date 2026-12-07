@@ -24,4 +24,5 @@ pub use hdf5_pure_format::__private::datatype_holds_object_address;
 pub use hdf5_pure_format::__private::embedded_reference_slots;
 
 pub(crate) mod byte_order;
+#[cfg(test)]
 pub(crate) mod layout;
