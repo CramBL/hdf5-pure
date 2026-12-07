@@ -163,13 +163,6 @@ macro_rules! complex_types {
 
         /// Returns the [`ComplexTag`] for a scalar complex struct name, or `None`
         /// if `name` is unrecognized.
-        #[cfg_attr(
-            not(test),
-            expect(
-                dead_code,
-                reason = "crate-internal sentinel lookup shared by the MAT serializer and deserializer"
-            )
-        )]
         pub(crate) fn complex_tag_for_sentinel(name: &str) -> Option<ComplexTag> {
             match name {
                 $($sentinel => Some(ComplexTag::$tag),)*
@@ -179,13 +172,6 @@ macro_rules! complex_types {
 
         /// Returns the [`ComplexTag`] for a complex array newtype name, or `None`
         /// if `name` is unrecognized.
-        #[cfg_attr(
-            not(test),
-            expect(
-                dead_code,
-                reason = "crate-internal sentinel lookup shared by the MAT serializer and deserializer"
-            )
-        )]
         pub(crate) fn complex_tag_for_array_sentinel(name: &str) -> Option<ComplexTag> {
             match name {
                 $($array_sentinel => Some(ComplexTag::$tag),)*

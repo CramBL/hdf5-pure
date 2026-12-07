@@ -8,11 +8,13 @@
 //! layouts, the 512-byte userblock header, writer [`Options`], and
 //! [`MatError`].
 //!
-//! Enabling the `serde` feature adds serialization and deserialization types
-//! for complex numbers, explicit 2-D matrices, MATLAB `table` and `timetable`
-//! views, and decoded MCOS opaque classes (`datetime`, `duration`,
-//! `categorical`, and enumerations). Enabling `num-complex` also implements
-//! `ComplexElement` for `num_complex::Complex` scalars.
+//! Enabling the `serde` feature adds the serde serializer (`to_bytes`,
+//! `to_writer`, `to_path`, `to_file`, and their `_with_options` counterparts)
+//! along with serialization and deserialization types for complex numbers,
+//! explicit 2-D matrices, MATLAB `table` and `timetable` views, and decoded
+//! MCOS opaque classes (`datetime`, `duration`, `categorical`, and
+//! enumerations). Enabling `num-complex` also implements `ComplexElement` for
+//! `num_complex::Complex` scalars.
 
 pub mod builder;
 pub mod class;
@@ -27,6 +29,8 @@ pub mod matrix;
 pub mod opaque;
 pub mod options;
 pub mod producer;
+#[cfg(feature = "serde")]
+pub mod ser;
 pub mod string_object;
 #[cfg(feature = "serde")]
 pub mod table;
@@ -55,5 +59,10 @@ pub use options::{
     UnsupportedPolicy,
 };
 pub use producer::{Block, BlockElement, Blocking, DataProducer};
+#[cfg(feature = "serde")]
+pub use ser::{
+    to_bytes, to_bytes_with_options, to_file, to_file_with_options, to_path, to_path_with_options,
+    to_writer, to_writer_with_options,
+};
 #[cfg(feature = "serde")]
 pub use table::{MatColumn, MatTable, MatTimetable};

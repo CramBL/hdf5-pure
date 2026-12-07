@@ -47,13 +47,6 @@ fn transpose_2d<T: Copy>(rows: usize, cols: usize, row_major: &[T]) -> Vec<T> {
 /// # Panics
 ///
 /// Panics if `rows * cols` overflows `usize` or if `row_major.len() != rows * cols`.
-#[cfg_attr(
-    not(test),
-    expect(
-        dead_code,
-        reason = "crate-internal transpose helper shared by the MAT serializer and value codecs"
-    )
-)]
 #[inline]
 pub(crate) fn transpose_scalars<T: Copy>(rows: usize, cols: usize, row_major: &[T]) -> Vec<T> {
     transpose_2d(rows, cols, row_major)
@@ -64,13 +57,6 @@ pub(crate) fn transpose_scalars<T: Copy>(rows: usize, cols: usize, row_major: &[
 /// # Panics
 ///
 /// Panics if `rows * cols` overflows `usize` or if `row_major.len() != rows * cols`.
-#[cfg_attr(
-    not(test),
-    expect(
-        dead_code,
-        reason = "crate-internal transpose helper shared by the MAT serializer and value codecs"
-    )
-)]
 #[inline]
 pub(crate) fn transpose_pairs<T: Copy>(
     rows: usize,

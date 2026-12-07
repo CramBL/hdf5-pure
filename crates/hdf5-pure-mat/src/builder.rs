@@ -2253,12 +2253,12 @@ enum TargetForName {
 }
 
 #[derive(Clone, Copy, Eq, PartialEq)]
-enum RefsH5Path {
+pub(crate) enum RefsH5Path {
     Own,
     Omit,
 }
 
-trait ComplexComponent: Copy {
+pub(crate) trait ComplexComponent: Copy {
     fn datatype() -> Datatype;
     fn append_le_bytes(self, output: &mut Vec<u8>);
 }
@@ -2292,7 +2292,7 @@ complex_components! {
     u64 => hdf5_pure::make_u64_type,
 }
 
-fn encode_complex_pairs<T: ComplexComponent>(data: &[(T, T)]) -> (Datatype, Vec<u8>) {
+pub(crate) fn encode_complex_pairs<T: ComplexComponent>(data: &[(T, T)]) -> (Datatype, Vec<u8>) {
     let component = T::datatype();
     let datatype = CompoundTypeBuilder::new()
         .field("real", component.clone())
@@ -2307,7 +2307,7 @@ fn encode_complex_pairs<T: ComplexComponent>(data: &[(T, T)]) -> (Datatype, Vec<
     (datatype, raw)
 }
 
-fn refs_h5path(ref_name: &str) -> AttrValue {
+pub(crate) fn refs_h5path(ref_name: &str) -> AttrValue {
     AttrValue::AsciiString(format!("/{REFS_GROUP}/{ref_name}"))
 }
 
@@ -2320,7 +2320,7 @@ fn apply_deflate(ds: &mut DatasetBuilder, compression: Compression) {
     }
 }
 
-fn emit_empty_storage(
+pub(crate) fn emit_empty_storage(
     ds: &mut DatasetBuilder,
     encoding: EmptyMarkerEncoding,
     class: MatClass,
@@ -2384,7 +2384,7 @@ fn emit_zero_element(ds: &mut DatasetBuilder, class: MatClass, shape: &[u64]) {
     }
 }
 
-const REFS_GROUP: &str = "#refs#";
+pub(crate) const REFS_GROUP: &str = "#refs#";
 const SUBSYSTEM_GROUP: &str = "#subsystem#";
 
 // `H5Screate_simple` uses `H5S_MAX_RANK` for this bound (`H5S.c`, HDF5 1.14.6).

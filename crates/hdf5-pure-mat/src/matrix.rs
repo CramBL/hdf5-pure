@@ -34,10 +34,6 @@ macro_rules! matrix_complex_sentinels {
 
         /// Returns the [`ComplexTag`] for a complex matrix struct name, or `None`
         /// for [`MATRIX_SENTINEL`] and any unrecognized name.
-        #[expect(
-            dead_code,
-            reason = "crate-internal sentinel lookup shared by the MAT serializer and deserializer"
-        )]
         pub(crate) fn complex_tag_for_matrix_sentinel(name: &str) -> Option<ComplexTag> {
             match name {
                 $($konst => Some(ComplexTag::$tag),)*

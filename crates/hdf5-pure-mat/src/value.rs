@@ -5,10 +5,6 @@ use crate::error::MatError;
 use crate::transpose;
 
 /// A scalar numeric or logical value.
-#[expect(
-    dead_code,
-    reason = "crate-internal value model shared by the MAT serializer and deserializer"
-)]
 #[derive(Debug, Clone, PartialEq)]
 pub(crate) enum ScalarNum {
     Bool(bool),
@@ -24,10 +20,6 @@ pub(crate) enum ScalarNum {
     U8(u8),
 }
 
-#[expect(
-    dead_code,
-    reason = "crate-internal value model shared by the MAT serializer and deserializer"
-)]
 impl ScalarNum {
     pub(crate) fn tag(&self) -> ScalarTag {
         match self {
@@ -47,10 +39,6 @@ impl ScalarNum {
 }
 
 /// Element class tag for [`ScalarNum`] and [`NumVec`].
-#[expect(
-    dead_code,
-    reason = "crate-internal value model shared by the MAT serializer and deserializer"
-)]
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum ScalarTag {
     Bool,
@@ -66,10 +54,6 @@ pub(crate) enum ScalarTag {
     U8,
 }
 
-#[expect(
-    dead_code,
-    reason = "crate-internal value model shared by the MAT serializer and deserializer"
-)]
 impl ScalarTag {
     pub(crate) fn class(self) -> MatClass {
         match self {
@@ -89,10 +73,6 @@ impl ScalarTag {
 }
 
 /// A homogeneous vector of numeric or logical scalars.
-#[expect(
-    dead_code,
-    reason = "crate-internal value model shared by the MAT serializer and deserializer"
-)]
 #[derive(Debug, Clone, PartialEq)]
 pub(crate) enum NumVec {
     Bool(Vec<bool>),
@@ -258,26 +238,12 @@ impl NumVec {
 macro_rules! complex_kinds {
     ($($variant:ident => $ty:ty, $class:ident),* $(,)?) => {
         /// Component class tag for [`ComplexNum`] and [`ComplexVec`].
-        #[cfg_attr(
-            not(test),
-            expect(
-                dead_code,
-                reason = "crate-internal complex tag shared by the MAT serializer and deserializer"
-            )
-        )]
         #[derive(Debug, Clone, Copy, PartialEq, Eq)]
         pub(crate) enum ComplexTag {
             $($variant,)*
         }
 
         impl ComplexTag {
-            #[cfg_attr(
-                not(test),
-                expect(
-                    dead_code,
-                    reason = "crate-internal complex tag shared by the MAT serializer and deserializer"
-                )
-            )]
             pub(crate) fn class(self) -> MatClass {
                 match self {
                     $(ComplexTag::$variant => MatClass::$class,)*
@@ -297,10 +263,6 @@ macro_rules! complex_kinds {
         }
 
         /// A complex scalar storing `(real, imag)` components.
-        #[expect(
-            dead_code,
-            reason = "crate-internal complex scalar shared by the MAT serializer and deserializer"
-        )]
         #[derive(Debug, Clone, Copy, PartialEq)]
         pub(crate) enum ComplexNum {
             $($variant($ty, $ty),)*
@@ -349,63 +311,36 @@ macro_rules! complex_kinds {
         }
 
         /// A homogeneous vector of `(real, imag)` complex pairs.
-        #[cfg_attr(
-            not(test),
-            expect(
-                dead_code,
-                reason = "crate-internal complex array shared by the MAT serializer and deserializer"
-            )
-        )]
         #[derive(Debug, Clone, PartialEq)]
         pub(crate) enum ComplexVec {
             $($variant(Vec<($ty, $ty)>),)*
         }
 
         impl ComplexVec {
-            #[expect(
-                dead_code,
-                reason = "crate-internal complex array shared by the MAT serializer and deserializer"
-            )]
             pub(crate) fn len(&self) -> usize {
                 match self {
                     $(ComplexVec::$variant(v) => v.len(),)*
                 }
             }
 
-            #[expect(
-                dead_code,
-                reason = "crate-internal complex array shared by the MAT serializer and deserializer"
-            )]
             pub(crate) fn tag(&self) -> ComplexTag {
                 match self {
                     $(ComplexVec::$variant(_) => ComplexTag::$variant,)*
                 }
             }
 
-            #[expect(
-                dead_code,
-                reason = "crate-internal complex array shared by the MAT serializer and deserializer"
-            )]
             pub(crate) fn empty_with_tag(tag: ComplexTag) -> Self {
                 match tag {
                     $(ComplexTag::$variant => ComplexVec::$variant(Vec::new()),)*
                 }
             }
 
-            #[expect(
-                dead_code,
-                reason = "crate-internal complex array shared by the MAT serializer and deserializer"
-            )]
             pub(crate) fn with_capacity_for_tag(tag: ComplexTag, cap: usize) -> Self {
                 match tag {
                     $(ComplexTag::$variant => ComplexVec::$variant(Vec::with_capacity(cap)),)*
                 }
             }
 
-            #[expect(
-                dead_code,
-                reason = "crate-internal complex array shared by the MAT serializer and deserializer"
-            )]
             pub(crate) fn from_single(n: ComplexNum) -> Self {
                 match n {
                     $(ComplexNum::$variant(re, im) => ComplexVec::$variant(vec![(re, im)]),)*
@@ -418,13 +353,6 @@ macro_rules! complex_kinds {
             ///
             /// Returns [`MatError::Custom`] if `bytes.len()` is not a multiple of
             /// one pair's byte width for `tag`.
-            #[cfg_attr(
-                not(test),
-                expect(
-                    dead_code,
-                    reason = "crate-internal complex array shared by the MAT serializer and deserializer"
-                )
-            )]
             pub(crate) fn from_native_bytes(
                 tag: ComplexTag,
                 bytes: &[u8],
@@ -456,10 +384,6 @@ macro_rules! complex_kinds {
                 }
             }
 
-            #[expect(
-                dead_code,
-                reason = "crate-internal complex array shared by the MAT serializer and deserializer"
-            )]
             pub(crate) fn into_pairs(self) -> Box<dyn Iterator<Item = ComplexNum>> {
                 match self {
                     $(ComplexVec::$variant(v) => {
@@ -480,10 +404,6 @@ macro_rules! complex_kinds {
                 }
             }
 
-            #[expect(
-                dead_code,
-                reason = "crate-internal complex array shared by the MAT serializer and deserializer"
-            )]
             pub(crate) fn push(&mut self, n: ComplexNum) -> Result<(), MatError> {
                 match (self, n) {
                     $((ComplexVec::$variant(v), ComplexNum::$variant(re, im)) => v.push((re, im)),)*
@@ -492,10 +412,6 @@ macro_rules! complex_kinds {
                 Ok(())
             }
 
-            #[expect(
-                dead_code,
-                reason = "crate-internal complex array shared by the MAT serializer and deserializer"
-            )]
             pub(crate) fn extend(&mut self, other: ComplexVec) -> Result<(), MatError> {
                 match (self, other) {
                     $((ComplexVec::$variant(a), ComplexVec::$variant(b)) => a.extend(b),)*
@@ -518,10 +434,6 @@ macro_rules! complex_kinds {
                 }
             }
 
-            #[expect(
-                dead_code,
-                reason = "crate-internal complex array shared by the MAT serializer and deserializer"
-            )]
             pub(crate) fn transposed(self, rows: usize, cols: usize) -> Self {
                 match self {
                     $(ComplexVec::$variant(v) => {
