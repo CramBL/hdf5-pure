@@ -268,7 +268,7 @@ enum MetadataBacking<'a> {
 ///
 /// let data = [1, 2, 3, 4];
 /// let frame = MetadataFrame::new(PhysicalAddress::new(512), &data)?;
-/// let bytes = frame.read_at(1, 2)?;
+/// let bytes = frame.borrow_at(1, 2)?;
 /// assert_eq!(bytes.as_ref(), &[2, 3]);
 /// assert_eq!(bytes.offset(), 513);
 /// # Ok::<(), hdf5_pure_core::FormatError>(())
@@ -331,7 +331,7 @@ impl<'a> MetadataFrame<'a> {
     ///
     /// Returns [`FormatError::OffsetOverflow`] if the physical start or end exceeds [`u64::MAX`],
     /// and [`FormatError::InsufficientRegion`] if the range extends outside the slice.
-    pub fn read_at(self, offset: u64, length: u64) -> Result<MetadataBytes<'a>, FormatError> {
+    pub fn borrow_at(self, offset: u64, length: u64) -> Result<MetadataBytes<'a>, FormatError> {
         let range = FileRange::new(self.origin().checked_add(offset)?, length)?;
         Ok(MetadataBytes::from_region(self.region.subregion(range)?))
     }
@@ -506,7 +506,7 @@ mod tests {
     fn frame_resolves_its_origin_once_and_borrows_local_bytes(#[case] origin: u64) {
         let data = [1, 2, 3, 4];
         let frame = MetadataFrame::new(PhysicalAddress::new(origin), &data).unwrap();
-        let selected = frame.read_at(1, 2).unwrap();
+        let selected = frame.borrow_at(1, 2).unwrap();
         assert_eq!(frame.origin().get(), origin);
         assert_eq!(selected.range().start().get(), origin + 1);
         assert_eq!(selected.as_ref(), &[2, 3]);
@@ -528,7 +528,7 @@ mod tests {
     fn frame_rejects_a_read_outside_its_extent() {
         let frame = MetadataFrame::new(PhysicalAddress::new(512), &[1, 2]).unwrap();
         assert_eq!(
-            frame.read_at(1, 2).unwrap_err(),
+            frame.borrow_at(1, 2).unwrap_err(),
             FormatError::InsufficientRegion {
                 required_start: 513,
                 required_length: 2,
@@ -542,7 +542,7 @@ mod tests {
     fn frame_rejects_origin_resolution_overflow() {
         let frame = MetadataFrame::new(PhysicalAddress::new(u64::MAX), &[]).unwrap();
         assert_eq!(
-            frame.read_at(1, 0).unwrap_err(),
+            frame.borrow_at(1, 0).unwrap_err(),
             FormatError::OffsetOverflow {
                 offset: u64::MAX,
                 length: 1
