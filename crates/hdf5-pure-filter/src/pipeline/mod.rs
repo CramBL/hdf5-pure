@@ -270,7 +270,7 @@ pub struct MetadataFilterContext {
 pub struct FilterScratch {
     spare: InitializedBuffer,
     #[cfg(feature = "zfp")]
-    zfp: Vec<zfp::PreparedZfpFilter>,
+    zfp: Vec<zfp::CachedZfpFilter>,
     #[cfg(all(feature = "zfp", test))]
     zfp_preparations: usize,
     #[cfg(feature = "deflate")]
