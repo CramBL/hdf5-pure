@@ -3,7 +3,7 @@
 //! Run with:
 //!
 //! ```bash
-//! cargo run --example matlab_fixtures --features serde
+//! cargo run -p hdf5-pure-mat --example matlab_fixtures --features serde
 //! ```
 //!
 //! Files are written to `./matlab_fixtures/` and printed to stdout with the
@@ -14,12 +14,13 @@
 //! % Then run the commands printed by the example.
 //! ```
 
-use hdf5_pure::mat::{
-    self, Complex32, Complex64, ComplexI16, EmptySequencePolicy, Matrix, OneDimensionalMode,
+use std::path::{Path, PathBuf};
+
+use hdf5_pure_mat::{
+    self as mat, Complex32, Complex64, ComplexI16, EmptySequencePolicy, Matrix, OneDimensionalMode,
     Options, StringClass,
 };
 use serde::{Deserialize, Serialize};
-use std::path::{Path, PathBuf};
 
 fn main() {
     let out = PathBuf::from("matlab_fixtures");
