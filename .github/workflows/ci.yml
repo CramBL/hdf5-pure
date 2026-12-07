@@ -28,6 +28,7 @@ jobs:
   changes:
     name: changes
     runs-on: ubuntu-latest
+    timeout-minutes: 30
     permissions:
       pull-requests: read
     outputs:
@@ -64,6 +65,7 @@ jobs:
   test:
     name: test / ${{ matrix.os }} / ${{ matrix.config.name }}
     runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
     needs: changes
     if: needs.changes.outputs.run == 'true'
     env: &test-env
@@ -161,6 +163,7 @@ jobs:
   extended-tests:
     name: extended tests / ${{ matrix.os }} / ${{ matrix.config.name }}
     runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
     needs: changes
     if: needs.changes.outputs.run == 'true'
     env: *test-env
@@ -188,6 +191,7 @@ jobs:
   feature-tests:
     name: feature tests / ubuntu-latest / ${{ matrix.shard }}
     runs-on: ubuntu-latest
+    timeout-minutes: 30
     needs: changes
     if: needs.changes.outputs.run == 'true'
     env:
@@ -259,6 +263,7 @@ jobs:
   extended-feature-tests:
     name: extended feature tests / ubuntu-latest / ${{ matrix.shard }}
     runs-on: ubuntu-latest
+    timeout-minutes: 30
     needs: changes
     if: needs.changes.outputs.run == 'true'
     env: *test-env
@@ -287,6 +292,7 @@ jobs:
   lint:
     name: lint / ubuntu-latest
     runs-on: ubuntu-latest
+    timeout-minutes: 30
     needs: changes
     if: needs.changes.outputs.run == 'true'
     env:
@@ -341,6 +347,7 @@ jobs:
   feature-topology:
     name: feature topology / ubuntu-latest
     runs-on: ubuntu-latest
+    timeout-minutes: 30
     needs: changes
     if: needs.changes.outputs.run == 'true'
     env:
@@ -378,6 +385,7 @@ jobs:
   docs-rs:
     name: docs.rs / ubuntu-latest
     runs-on: ubuntu-latest
+    timeout-minutes: 30
     needs: changes
     if: needs.changes.outputs.run == 'true'
     env:
@@ -412,6 +420,7 @@ jobs:
   ci-ci-guard:
     name: ci-ci-guard
     runs-on: ubuntu-latest
+    timeout-minutes: 30
     needs: [changes, test, extended-tests, feature-tests, extended-feature-tests, lint, feature-topology, docs-rs]
     permissions:
       contents: none

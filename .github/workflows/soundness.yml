@@ -28,6 +28,7 @@ jobs:
   changes:
     name: changes
     runs-on: ubuntu-latest
+    timeout-minutes: 30
     permissions:
       pull-requests: read
     outputs:
@@ -60,6 +61,7 @@ jobs:
   miri:
     name: miri / ubuntu-latest
     runs-on: ubuntu-latest
+    timeout-minutes: 30
     if: github.event_name != 'pull_request'
 
     env:
@@ -112,6 +114,7 @@ jobs:
   heap-baseline:
     name: heap baseline / ubuntu x86_64
     runs-on: ubuntu-latest
+    timeout-minutes: 30
     needs: changes
     if: needs.changes.outputs.run == 'true'
 
@@ -141,6 +144,7 @@ jobs:
   ci-soundness-guard:
     name: ci-soundness-guard
     runs-on: ubuntu-latest
+    timeout-minutes: 30
     needs: [changes, miri, heap-baseline]
     permissions:
       contents: none
