@@ -53,6 +53,7 @@ jobs:
               - crates/hdf5-pure-data/**
               - crates/hdf5-pure-filter/**
               - crates/hdf5-pure-format/**
+              - crates/hdf5-pure-io/**
               - crates/hdf5-pure-metadata/**
               - crates/hdf5-pure-space/**
               - crates/test-util/**

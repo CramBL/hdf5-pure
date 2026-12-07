@@ -1,0 +1,3 @@
+//! Portable storage I/O interfaces shared with the workspace.
+//!
+//! This module sits outside the crate's compatibility guarantee and may change in any release.
