@@ -30,6 +30,7 @@ mod mat_struct_array_read;
 #[cfg(feature = "serde")]
 mod mat_table_read;
 mod producer;
+mod seals;
 #[cfg(feature = "serde")]
 mod ser;
 #[cfg(feature = "serde")]

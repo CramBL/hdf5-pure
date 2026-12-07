@@ -33,7 +33,7 @@
 use hdf5_pure::TimeType;
 use hdf5_pure::{
     AttrValue, CompoundMember, DType, Datatype, EditBacking, FileSpaceInfo, LibVer, MemoryStrategy,
-    Object, ReferenceType, SyncPolicy, mat::MatClass,
+    Object, ReferenceType, SyncPolicy,
 };
 
 /// Every sealed enum, matched over its full variant set plus a `_` arm. This
@@ -140,26 +140,6 @@ fn sealed_enums_still_require_a_wildcard_arm() {
         }
     }
 
-    fn mat_class(c: MatClass) {
-        match c {
-            MatClass::Double
-            | MatClass::Single
-            | MatClass::Int8
-            | MatClass::Int16
-            | MatClass::Int32
-            | MatClass::Int64
-            | MatClass::UInt8
-            | MatClass::UInt16
-            | MatClass::UInt32
-            | MatClass::UInt64
-            | MatClass::Char
-            | MatClass::Logical
-            | MatClass::Struct
-            | MatClass::Cell => {}
-            _ => {}
-        }
-    }
-
     // Referenced so a rename cannot leave the guards above silently unused.
     libver(LibVer::LATEST);
     memory_strategy(MemoryStrategy::Bounded);
@@ -168,7 +148,6 @@ fn sealed_enums_still_require_a_wildcard_arm() {
     reference_type(&ReferenceType::Object);
     attr_value(&AttrValue::I32(1));
     dtype(&DType::F64);
-    mat_class(MatClass::Double);
     datatype(&Datatype::Time(
         TimeType::new(8, hdf5_pure::DatatypeByteOrder::LittleEndian, 64).unwrap(),
     ));
@@ -235,10 +214,6 @@ fn sealed_structs_keep_their_attribute() {
             "crates/hdf5-pure-core/src/datatype/enumeration.rs",
             "pub struct EnumMember {",
         ),
-        ("src/mat/opaque.rs", "pub struct MatDatetime {"),
-        ("src/mat/opaque.rs", "pub struct MatDuration {"),
-        ("src/mat/opaque.rs", "pub struct MatCategorical {"),
-        ("src/mat/opaque.rs", "pub struct MatEnum {"),
     ];
 
     for (file, decl) in expected {
