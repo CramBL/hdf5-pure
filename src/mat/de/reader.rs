@@ -1091,8 +1091,8 @@ fn parse_complex_pairs<T: ComplexComponent>(
     for i in 0..count {
         let off = i * element;
         out.push((
-            T::decode_le(&bytes[off..off + component]),
-            T::decode_le(&bytes[off + component..off + element]),
+            T::decode_le(&bytes[off..off + component])?,
+            T::decode_le(&bytes[off + component..off + element])?,
         ));
     }
     Ok(out)

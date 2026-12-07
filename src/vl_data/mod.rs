@@ -18,6 +18,7 @@ mod values;
 
 pub(crate) use self::descriptors::CheckedVlDescriptors;
 pub(crate) use self::descriptors::EmbeddedVlenSlots;
+pub(crate) use self::descriptors::check_vlen_element_limit;
 pub(crate) use self::descriptors::embedded_vlen_slots;
 pub(crate) use self::descriptors::extract_embedded_vl_descriptors;
 pub(crate) use self::descriptors::vlen_string_payload_size;

@@ -24,8 +24,8 @@ impl CheckedVlDescriptors {
     ///
     /// # Errors
     ///
-    /// Returns the errors of [`VlenStringReadOptions::check_element_limit`] and
-    /// [`VlenStringReadOptions::check_payload_bytes`], [`FormatError::OffsetOverflow`] if the
+    /// Returns the errors of [`check_vlen_element_limit`] and payload-byte limit validation,
+    /// [`FormatError::OffsetOverflow`] if the
     /// serialized descriptor span overflows, [`FormatError::ValueTooLargeForPlatform`] if the
     /// span or element count exceeds [`usize::MAX`], [`FormatError::UnexpectedEof`] if `raw_data`
     /// is shorter than the descriptor span, and the errors of
@@ -36,7 +36,7 @@ impl CheckedVlDescriptors {
         offset_width: OffsetWidth,
         options: VlenStringReadOptions,
     ) -> Result<Self, FormatError> {
-        options.check_element_limit(num_elements)?;
+        check_vlen_element_limit(options, num_elements)?;
         let elem_size =
             ElementSize::new(VariableLengthDescriptor::serialized_size(offset_width) as u64)
                 .ok_or_else(|| FormatError::Internal("VL reference element size is zero".into()))?;
@@ -47,15 +47,13 @@ impl CheckedVlDescriptors {
                 length: elem_size.get(),
             })?
             .to_usize()?;
-        if raw_data.len() < total {
-            return Err(FormatError::UnexpectedEof {
-                expected: total,
-                available: raw_data.len(),
-            });
-        }
+        let descriptor_bytes = raw_data.get(..total).ok_or(FormatError::UnexpectedEof {
+            expected: total,
+            available: raw_data.len(),
+        })?;
 
         let mut descriptors = Vec::with_capacity(num_elements.to_usize()?);
-        for raw in raw_data[..total].chunks_exact(elem_size.get().to_usize()?) {
+        for raw in descriptor_bytes.chunks_exact(elem_size.get().to_usize()?) {
             descriptors
                 .push(VariableLengthDescriptor::decode_prefix(raw, offset_width)?.into_value());
         }
@@ -66,7 +64,7 @@ impl CheckedVlDescriptors {
         descriptors: Vec<VariableLengthDescriptor>,
         options: VlenStringReadOptions,
     ) -> Result<Self, FormatError> {
-        let total_element_count = options.check_payload_bytes(&descriptors)?;
+        let total_element_count = check_vlen_payload_bytes(options, &descriptors)?;
         Ok(Self {
             descriptors,
             total_element_count,
@@ -117,8 +115,8 @@ pub(crate) struct EmbeddedVlSlotDescriptors {
 ///
 /// # Errors
 ///
-/// Returns the errors of [`VlenStringReadOptions::check_element_limit`] and
-/// [`VlenStringReadOptions::check_payload_bytes`], [`FormatError::ValueTooLargeForPlatform`] if
+/// Returns the errors of [`check_vlen_element_limit`] and payload-byte limit validation,
+/// [`FormatError::ValueTooLargeForPlatform`] if
 /// `num_elements` exceeds [`usize::MAX`], [`FormatError::OffsetOverflow`] if the element buffer
 /// size overflows `usize`, [`FormatError::UnexpectedEof`] if `raw` holds fewer than
 /// `num_elements` elements, and the errors of [`VariableLengthDescriptor::decode_prefix`].
@@ -128,7 +126,7 @@ pub(crate) fn extract_embedded_vl_descriptors(
     num_elements: ElementCount,
     options: VlenStringReadOptions,
 ) -> Result<EmbeddedVlDescriptors, FormatError> {
-    options.check_element_limit(num_elements)?;
+    check_vlen_element_limit(options, num_elements)?;
     let stride = slots.element_size();
     let count_usize = num_elements.to_usize()?;
     let needed = count_usize
@@ -201,4 +199,40 @@ pub(crate) fn embedded_vlen_slots(datatype: &Datatype) -> Option<EmbeddedVlenSlo
     format::embedded_vlen_slots(datatype, OffsetWidth::Eight)
         .ok()
         .flatten()
+}
+
+pub(crate) fn check_vlen_element_limit(
+    options: VlenStringReadOptions,
+    num_elements: ElementCount,
+) -> Result<(), FormatError> {
+    if let Some(limit) = options.max_elements()
+        && num_elements > ElementCount::new(limit as u64)
+    {
+        return Err(FormatError::VariableLengthElementLimitExceeded {
+            limit,
+            actual: num_elements.get(),
+        });
+    }
+    Ok(())
+}
+
+fn check_vlen_payload_bytes(
+    options: VlenStringReadOptions,
+    descriptors: &[VariableLengthDescriptor],
+) -> Result<u64, FormatError> {
+    let mut required = 0u64;
+    for descriptor in descriptors {
+        required = required
+            .checked_add(u64::from(descriptor.element_count()))
+            .ok_or(FormatError::OffsetOverflow {
+                offset: required,
+                length: u64::from(descriptor.element_count()),
+            })?;
+    }
+    if let Some(limit) = options.max_payload_bytes()
+        && required > limit as u64
+    {
+        return Err(FormatError::VariableLengthByteLimitExceeded { limit, required });
+    }
+    Ok(required)
 }
