@@ -7,6 +7,3 @@ pub(crate) use hdf5_pure_data::__private::PaddingFill;
 pub(crate) use hdf5_pure_format::__private::FillValueMessage;
 #[cfg(any(feature = "std", test))]
 pub(crate) use hdf5_pure_format::__private::FillValueView;
-
-#[cfg(test)]
-mod tests;

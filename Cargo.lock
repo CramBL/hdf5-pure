@@ -546,6 +546,7 @@ name = "hdf5-pure-data"
 version = "0.0.0"
 dependencies = [
  "hdf5-pure-core",
+ "hdf5-pure-filter",
  "hdf5-pure-format",
  "rstest",
  "test-util",
