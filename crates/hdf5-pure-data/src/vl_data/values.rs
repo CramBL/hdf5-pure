@@ -2,13 +2,12 @@ use alloc::borrow::Cow;
 use alloc::string::String;
 use alloc::vec::Vec;
 
-use crate::VariableLengthType;
-use crate::datatype::{CharacterSet, Datatype};
+use hdf5_pure_core::{CharacterSet, Datatype, VariableLengthType};
 
 /// Raw bytes of one variable-length element, preserving the distinction between a null reference
 /// and an empty heap object.
 #[derive(Clone, Debug, Eq, PartialEq)]
-pub(crate) enum VlByteObject {
+pub enum VlByteObject {
     /// Exact bytes read from a global heap object.
     Bytes(Vec<u8>),
     /// A null variable-length reference with no heap object.
@@ -17,7 +16,7 @@ pub(crate) enum VlByteObject {
 
 /// Raw element bytes, descriptor offsets, and resolved heap payloads for elements with embedded
 /// variable-length fields.
-pub(crate) struct EmbeddedVlData {
+pub struct EmbeddedVlData {
     /// Raw element bytes read from storage.
     pub raw: Vec<u8>,
     /// Byte offset of each descriptor in [`raw`](Self::raw), in the same order as
@@ -29,7 +28,7 @@ pub(crate) struct EmbeddedVlData {
 
 /// Returns `true` if `datatype` is a variable-length string or a variable-length sequence of
 /// single-byte ASCII strings.
-pub(crate) fn is_vlen_string_datatype(datatype: &Datatype) -> bool {
+pub fn is_vlen_string_datatype(datatype: &Datatype) -> bool {
     let Datatype::VariableLength(kind) = datatype else {
         return false;
     };
@@ -48,7 +47,7 @@ pub(crate) fn is_vlen_string_datatype(datatype: &Datatype) -> bool {
 
 /// Decodes an optional variable-length string payload as UTF-8, replacing invalid sequences and
 /// mapping `None` to an empty string.
-pub(crate) fn decode_vl_string_bytes(payload: Option<&[u8]>) -> Cow<'_, str> {
+pub fn decode_vl_string_bytes(payload: Option<&[u8]>) -> Cow<'_, str> {
     match payload {
         None => Cow::Borrowed(""),
         Some(bytes) => String::from_utf8_lossy(bytes),
@@ -57,7 +56,7 @@ pub(crate) fn decode_vl_string_bytes(payload: Option<&[u8]>) -> Cow<'_, str> {
 
 /// Decodes an optional owned variable-length string payload as UTF-8, reusing the buffer when
 /// valid and mapping `None` to an empty string.
-pub(crate) fn decode_vl_string_owned(payload: Option<Vec<u8>>) -> String {
+pub fn decode_vl_string_owned(payload: Option<Vec<u8>>) -> String {
     match payload {
         None => String::new(),
         Some(bytes) => String::from_utf8(bytes)
@@ -66,7 +65,7 @@ pub(crate) fn decode_vl_string_owned(payload: Option<Vec<u8>>) -> String {
 }
 
 /// Converts an optional payload buffer into a [`VlByteObject`].
-pub(crate) fn vl_byte_object(payload: Option<Vec<u8>>) -> VlByteObject {
+pub fn vl_byte_object(payload: Option<Vec<u8>>) -> VlByteObject {
     match payload {
         None => VlByteObject::Null,
         Some(bytes) => VlByteObject::Bytes(bytes),

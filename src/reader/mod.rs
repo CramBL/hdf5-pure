@@ -24,7 +24,7 @@ use hdf5_pure_core::__private::FileRange;
 use hdf5_pure_core::__private::MetadataBytesExt;
 use hdf5_pure_core::__private::ReadAt;
 use hdf5_pure_core::MetadataBytes;
-use hdf5_pure_data::__private::{self as data, ElementDecoder};
+use hdf5_pure_data::__private::{self as data, CheckedVlDescriptors, ElementDecoder};
 
 #[cfg(test)]
 use crate::FileSpacePageSize;
@@ -122,7 +122,6 @@ use crate::superblock;
 use crate::superblock::LocatedSuperblock;
 use crate::superblock::Superblock;
 use crate::types::{self, AttrValue, DType};
-use crate::vl_data::{self, CheckedVlDescriptors};
 use crate::width::FormatWidths;
 
 mod opened_source;
@@ -7377,7 +7376,7 @@ the same commit to replace it",
     /// variable-length allocation limits are required.
     pub fn read_string(&self) -> Result<Vec<String>, Error> {
         let dt = self.datatype()?;
-        if vl_data::is_vlen_string_datatype(&dt) {
+        if data::is_vlen_string_datatype(&dt) {
             self.read_vlen_strings(VlenStringReadOptions::default())
         } else {
             let raw = self.read_raw()?;
@@ -7391,7 +7390,7 @@ the same commit to replace it",
     /// excludes `Vec<String>` and `String` allocation metadata.
     pub fn vlen_string_payload_size(&self) -> Result<u64, Error> {
         let datatype = self.datatype()?;
-        if !vl_data::is_vlen_string_datatype(&datatype) {
+        if !data::is_vlen_string_datatype(&datatype) {
             return Err(FormatError::TypeMismatch {
                 expected: "VariableLength string",
                 actual: "non-VariableLength string",
@@ -7400,7 +7399,7 @@ the same commit to replace it",
         }
         let dataspace = self.dataspace()?;
         let raw = self.read_raw()?;
-        Ok(vl_data::vlen_string_payload_size(
+        Ok(data::vlen_string_payload_size(
             &raw,
             dataspace.num_elements()?,
             self.file.widths.offsets,
@@ -7419,7 +7418,7 @@ the same commit to replace it",
                 self.file.image_format(),
                 descriptors.as_slice(),
                 1,
-                |payload| strings.push(vl_data::decode_vl_string_owned(payload.into_bytes())),
+                |payload| strings.push(data::decode_vl_string_owned(payload.into_bytes())),
             )
         })?;
         Ok(strings)
@@ -7449,7 +7448,7 @@ the same commit to replace it",
                 self.file.image_format(),
                 descriptors.as_slice(),
                 1,
-                |payload| visitor(&vl_data::decode_vl_string_bytes(payload.as_bytes())),
+                |payload| visitor(&data::decode_vl_string_bytes(payload.as_bytes())),
             )?)
         })
     }
@@ -7464,7 +7463,7 @@ the same commit to replace it",
     pub(crate) fn read_vlen_string_bytes(
         &self,
         options: VlenStringReadOptions,
-    ) -> Result<Vec<vl_data::VlByteObject>, Error> {
+    ) -> Result<Vec<data::VlByteObject>, Error> {
         let descriptors = self.read_vlen_string_descriptors(options)?;
         let mut objects = Vec::with_capacity(descriptors.len());
         self.file.with_source(|source| {
@@ -7473,7 +7472,7 @@ the same commit to replace it",
                 self.file.image_format(),
                 descriptors.as_slice(),
                 1,
-                |payload| objects.push(vl_data::vl_byte_object(payload.into_bytes())),
+                |payload| objects.push(data::vl_byte_object(payload.into_bytes())),
             )
         })?;
         Ok(objects)
@@ -7484,7 +7483,7 @@ the same commit to replace it",
         options: VlenStringReadOptions,
     ) -> Result<CheckedVlDescriptors, Error> {
         let datatype = self.datatype()?;
-        if !vl_data::is_vlen_string_datatype(&datatype) {
+        if !data::is_vlen_string_datatype(&datatype) {
             return Err(FormatError::TypeMismatch {
                 expected: "VariableLength string",
                 actual: "non-VariableLength string",
@@ -7492,7 +7491,7 @@ the same commit to replace it",
             .into());
         }
         let count = self.dataspace()?.num_elements()?;
-        vl_data::check_vlen_element_limit(options, count)?;
+        data::check_vlen_element_limit(options, count)?;
         let raw = self.read_raw()?;
         Ok(CheckedVlDescriptors::parse(
             &raw,
@@ -7515,7 +7514,7 @@ the same commit to replace it",
     pub(crate) fn read_vlen_sequence_bytes(
         &self,
         options: VlenStringReadOptions,
-    ) -> Result<(Vec<vl_data::VlByteObject>, usize), Error> {
+    ) -> Result<(Vec<data::VlByteObject>, usize), Error> {
         let datatype = self.datatype()?;
         let Datatype::VariableLength(VariableLengthType::Sequence {
             element_type: base_type,
@@ -7527,7 +7526,7 @@ the same commit to replace it",
             }
             .into());
         };
-        if vl_data::is_vlen_string_datatype(&datatype) {
+        if data::is_vlen_string_datatype(&datatype) {
             return Err(FormatError::TypeMismatch {
                 expected: "non-string VariableLength",
                 actual: "VariableLength string",
@@ -7541,7 +7540,7 @@ the same commit to replace it",
             );
         }
         let count = self.dataspace()?.num_elements()?;
-        vl_data::check_vlen_element_limit(options, count)?;
+        data::check_vlen_element_limit(options, count)?;
         let raw = self.read_raw()?;
         let descriptors =
             CheckedVlDescriptors::parse(&raw, count, self.file.widths.offsets, options)?;
@@ -7552,7 +7551,7 @@ the same commit to replace it",
                 self.file.image_format(),
                 descriptors.as_slice(),
                 element_size,
-                |payload| objects.push(vl_data::vl_byte_object(payload.into_bytes())),
+                |payload| objects.push(data::vl_byte_object(payload.into_bytes())),
             )
         })?;
         Ok((objects, element_size))
@@ -7571,10 +7570,10 @@ the same commit to replace it",
     /// Propagates errors from reading the elements or resolving their descriptors.
     pub(crate) fn read_embedded_vlen_bytes(
         &self,
-        slots: &vl_data::EmbeddedVlenSlots,
+        slots: &data::EmbeddedVlenSlots,
         n: ElementCount,
         options: VlenStringReadOptions,
-    ) -> Result<vl_data::EmbeddedVlData, Error> {
+    ) -> Result<data::EmbeddedVlData, Error> {
         if slots.offset_width() != self.file.widths.offsets {
             return Err(FormatError::Internal(
                 "embedded variable-length descriptor width differs from the file's offset width"
@@ -7582,7 +7581,7 @@ the same commit to replace it",
             )
             .into());
         }
-        vl_data::check_vlen_element_limit(options, n)?;
+        data::check_vlen_element_limit(options, n)?;
 
         // A zero-element dataset owns no element bytes, so there is no storage
         // to visit: skip the read rather than open a dataset the C library
@@ -7592,7 +7591,7 @@ the same commit to replace it",
         } else {
             self.read_raw()?
         };
-        let extracted = vl_data::extract_embedded_vl_descriptors(&raw, slots, n, options)?;
+        let extracted = data::extract_embedded_vl_descriptors(&raw, slots, n, options)?;
         let mut objects = Vec::with_capacity(extracted.offsets.len());
         self.file.with_source(|source| {
             let reader = SourceReader::new(source);
@@ -7603,12 +7602,12 @@ the same commit to replace it",
                     format,
                     slot.descriptors.as_slice(),
                     slot.element_size,
-                    |payload| objects.push(vl_data::vl_byte_object(payload.into_bytes())),
+                    |payload| objects.push(data::vl_byte_object(payload.into_bytes())),
                 )?;
             }
             Ok::<(), FormatError>(())
         })?;
-        Ok(vl_data::EmbeddedVlData {
+        Ok(data::EmbeddedVlData {
             raw,
             offsets: extracted.offsets,
             objects,
@@ -8352,7 +8351,7 @@ the same commit to replace it",
     }
 
     fn read_strings_from_raw(&self, raw: &[u8], datatype: &Datatype) -> Result<Vec<String>, Error> {
-        if !vl_data::is_vlen_string_datatype(datatype) {
+        if !data::is_vlen_string_datatype(datatype) {
             return Ok(data_read::read_as_strings(raw, datatype)?);
         }
         let reference_size = VariableLengthDescriptor::serialized_size(self.file.widths.offsets);
@@ -8370,7 +8369,7 @@ the same commit to replace it",
                 self.file.image_format(),
                 descriptors.as_slice(),
                 1,
-                |payload| strings.push(vl_data::decode_vl_string_owned(payload.into_bytes())),
+                |payload| strings.push(data::decode_vl_string_owned(payload.into_bytes())),
             )?)
         })?;
         Ok(strings)

@@ -2,18 +2,13 @@ use alloc::vec::Vec;
 
 use hdf5_pure_core::__private::ElementCount;
 use hdf5_pure_core::__private::ElementSize;
-use hdf5_pure_core::VlenStringReadOptions;
-pub(crate) use hdf5_pure_format::__private::EmbeddedVlenSlots;
-use hdf5_pure_format::__private::{self as format, DecodePrefix, VariableLengthDescriptor};
-
-use crate::convert::Narrow;
-use crate::datatype::Datatype;
-use crate::error::FormatError;
-use crate::width::OffsetWidth;
+use hdf5_pure_core::{Datatype, FormatError, OffsetWidth, VlenStringReadOptions};
+pub use hdf5_pure_format::__private::EmbeddedVlenSlots;
+use hdf5_pure_format::__private::{self as format, DecodePrefix, Narrow, VariableLengthDescriptor};
 
 /// Parsed variable-length descriptors checked against [`VlenStringReadOptions`].
 #[derive(Clone, Debug, Eq, PartialEq)]
-pub(crate) struct CheckedVlDescriptors {
+pub struct CheckedVlDescriptors {
     descriptors: Vec<VariableLengthDescriptor>,
     total_element_count: u64,
 }
@@ -24,13 +19,14 @@ impl CheckedVlDescriptors {
     ///
     /// # Errors
     ///
-    /// Returns the errors of [`check_vlen_element_limit`] and payload-byte limit validation,
-    /// [`FormatError::OffsetOverflow`] if the
-    /// serialized descriptor span overflows, [`FormatError::ValueTooLargeForPlatform`] if the
-    /// span or element count exceeds [`usize::MAX`], [`FormatError::UnexpectedEof`] if `raw_data`
-    /// is shorter than the descriptor span, and the errors of
-    /// [`VariableLengthDescriptor::decode_prefix`].
-    pub(crate) fn parse(
+    /// Returns [`FormatError::VariableLengthElementLimitExceeded`] if `num_elements` exceeds
+    /// [`VlenStringReadOptions::max_elements`], [`FormatError::VariableLengthByteLimitExceeded`]
+    /// if the total element count exceeds [`VlenStringReadOptions::max_payload_bytes`],
+    /// [`FormatError::OffsetOverflow`] if the serialized descriptor span or total element count
+    /// overflows, [`FormatError::ValueTooLargeForPlatform`] if the span or element count exceeds
+    /// [`usize::MAX`], [`FormatError::UnexpectedEof`] if `raw_data` is shorter than the
+    /// descriptor span, and the errors of [`VariableLengthDescriptor::decode_prefix`].
+    pub fn parse(
         raw_data: &[u8],
         num_elements: ElementCount,
         offset_width: OffsetWidth,
@@ -72,17 +68,22 @@ impl CheckedVlDescriptors {
     }
 
     /// Returns the parsed descriptors.
-    pub(crate) fn as_slice(&self) -> &[VariableLengthDescriptor] {
+    pub fn as_slice(&self) -> &[VariableLengthDescriptor] {
         &self.descriptors
     }
 
     /// Returns the number of parsed descriptors.
-    pub(crate) fn len(&self) -> usize {
+    pub fn len(&self) -> usize {
         self.descriptors.len()
     }
 
+    /// Returns `true` if there are no parsed descriptors.
+    pub fn is_empty(&self) -> bool {
+        self.descriptors.is_empty()
+    }
+
     /// Returns the sum of element counts across all parsed descriptors.
-    pub(crate) const fn total_element_count(&self) -> u64 {
+    pub const fn total_element_count(&self) -> u64 {
         self.total_element_count
     }
 }
@@ -90,22 +91,22 @@ impl CheckedVlDescriptors {
 /// Extracted descriptor offsets and per-slot descriptor batches for elements with embedded
 /// variable-length fields.
 #[derive(Clone, Debug, Eq, PartialEq)]
-pub(crate) struct EmbeddedVlDescriptors {
+pub struct EmbeddedVlDescriptors {
     /// Byte offset of each extracted descriptor in the raw element buffer, grouped by slot and
     /// then by element.
-    pub(crate) offsets: Vec<usize>,
+    pub offsets: Vec<usize>,
     /// Per-slot descriptor batches in the same slot order as [`offsets`](Self::offsets).
-    pub(crate) slots: Vec<EmbeddedVlSlotDescriptors>,
+    pub slots: Vec<EmbeddedVlSlotDescriptors>,
 }
 
 /// Checked descriptors and base element size for one embedded variable-length slot across all
 /// elements.
 #[derive(Clone, Debug, Eq, PartialEq)]
-pub(crate) struct EmbeddedVlSlotDescriptors {
+pub struct EmbeddedVlSlotDescriptors {
     /// Parsed descriptors for this slot, one per element.
-    pub(crate) descriptors: CheckedVlDescriptors,
+    pub descriptors: CheckedVlDescriptors,
     /// Byte width of one base element in this slot's variable-length type.
-    pub(crate) element_size: usize,
+    pub element_size: usize,
 }
 
 /// Extracts and checks embedded variable-length descriptors for `num_elements` elements in `raw`.
@@ -115,12 +116,14 @@ pub(crate) struct EmbeddedVlSlotDescriptors {
 ///
 /// # Errors
 ///
-/// Returns the errors of [`check_vlen_element_limit`] and payload-byte limit validation,
-/// [`FormatError::ValueTooLargeForPlatform`] if
-/// `num_elements` exceeds [`usize::MAX`], [`FormatError::OffsetOverflow`] if the element buffer
-/// size overflows `usize`, [`FormatError::UnexpectedEof`] if `raw` holds fewer than
-/// `num_elements` elements, and the errors of [`VariableLengthDescriptor::decode_prefix`].
-pub(crate) fn extract_embedded_vl_descriptors(
+/// Returns [`FormatError::VariableLengthElementLimitExceeded`] if `num_elements` exceeds
+/// [`VlenStringReadOptions::max_elements`], [`FormatError::VariableLengthByteLimitExceeded`] if a
+/// slot's total element count exceeds [`VlenStringReadOptions::max_payload_bytes`],
+/// [`FormatError::ValueTooLargeForPlatform`] if `num_elements` exceeds [`usize::MAX`],
+/// [`FormatError::OffsetOverflow`] if the element buffer size or a slot's total element count
+/// overflows, [`FormatError::UnexpectedEof`] if `raw` is shorter than `num_elements` elements,
+/// and the errors of [`VariableLengthDescriptor::decode_prefix`].
+pub fn extract_embedded_vl_descriptors(
     raw: &[u8],
     slots: &EmbeddedVlenSlots,
     num_elements: ElementCount,
@@ -178,7 +181,7 @@ pub(crate) fn extract_embedded_vl_descriptors(
 /// # Errors
 ///
 /// Returns the errors of [`CheckedVlDescriptors::parse`].
-pub(crate) fn vlen_string_payload_size(
+pub fn vlen_string_payload_size(
     raw_data: &[u8],
     num_elements: ElementCount,
     offset_width: OffsetWidth,
@@ -195,13 +198,19 @@ pub(crate) fn vlen_string_payload_size(
 /// Plans the embedded variable-length descriptor slots of `datatype` at eight-byte offsets.
 ///
 /// Returns `None` if [`format::embedded_vlen_slots`] returns `Ok(None)` or an error.
-pub(crate) fn embedded_vlen_slots(datatype: &Datatype) -> Option<EmbeddedVlenSlots> {
+pub fn embedded_vlen_slots(datatype: &Datatype) -> Option<EmbeddedVlenSlots> {
     format::embedded_vlen_slots(datatype, OffsetWidth::Eight)
         .ok()
         .flatten()
 }
 
-pub(crate) fn check_vlen_element_limit(
+/// Checks `num_elements` against the element limit in `options`.
+///
+/// # Errors
+///
+/// Returns [`FormatError::VariableLengthElementLimitExceeded`] if
+/// [`VlenStringReadOptions::max_elements`] is set and `num_elements` exceeds it.
+pub fn check_vlen_element_limit(
     options: VlenStringReadOptions,
     num_elements: ElementCount,
 ) -> Result<(), FormatError> {

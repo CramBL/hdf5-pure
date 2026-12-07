@@ -3,20 +3,17 @@ use alloc::vec;
 use alloc::vec::Vec;
 use core::ops::Range;
 
-use hdf5_pure_core::DatatypeMemberName;
+use hdf5_pure_core::{
+    CharacterSet, CompoundMember, Datatype, DatatypeByteOrder, DatatypeMemberName, FixedPointType,
+    FormatError, OffsetWidth, StringPadding, VariableLengthType,
+};
 use hdf5_pure_format::__private as format;
 use rstest::rstest;
 
-use super::super::*;
-use crate::DatatypeByteOrder;
-use crate::FixedPointType;
-use crate::VariableLengthType;
-use crate::datatype::{CharacterSet, CompoundMember, Datatype, StringPadding};
-use crate::error::FormatError;
-use crate::width::OffsetWidth;
+use crate::vl_data::{self, EmbeddedVlenSlots};
 
 fn vlen_slots_in_element(datatype: &Datatype) -> Option<Vec<(Range<usize>, usize)>> {
-    slots_in_element(embedded_vlen_slots(datatype))
+    slots_in_element(vl_data::embedded_vlen_slots(datatype))
 }
 
 fn slots_in_element(slots: Option<EmbeddedVlenSlots>) -> Option<Vec<(Range<usize>, usize)>> {
@@ -80,8 +77,6 @@ fn compound_members_keep_their_own_element_size() {
     );
 }
 
-/// A compound nested inside a compound, and an array of compounds, both reach
-/// references that a single-level walk would miss.
 #[test]
 fn nested_compounds_and_arrays_are_walked() {
     let inner = Datatype::Compound {
@@ -110,7 +105,7 @@ fn nested_compounds_and_arrays_are_walked() {
 #[test]
 fn a_datatype_too_small_for_its_own_references_is_rejected() {
     let dt = Datatype::Compound {
-        size: 8, // one VL reference needs 16
+        size: 8,
         members: vec![member("s", 0, vlen_string())],
     };
     assert_eq!(vlen_slots_in_element(&dt), None);
@@ -134,14 +129,13 @@ fn nested_array_slots_require_a_complete_element() {
             dimensions: vec![2],
         };
     }
-    let slots = embedded_vlen_slots(&dt).unwrap();
+    let slots = vl_data::embedded_vlen_slots(&dt).unwrap();
 
     assert_eq!(slots.len(), 1 << 17);
     assert_eq!(slots.element_size(), 16 * (1 << 17));
     assert_eq!(slots.slots_in(&[0; 16]).next(), None);
 }
 
-// The member offset exceeds `usize` on 32-bit targets and the element size on 64-bit targets.
 #[test]
 fn a_member_offset_beyond_the_address_space_is_rejected() {
     let dt = Datatype::Compound {

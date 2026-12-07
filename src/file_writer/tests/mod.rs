@@ -2123,7 +2123,7 @@ fn an_attr_at_the_message_size_limit_stays_compact() {
 }
 
 /// Reads a dataset's VL-string byte objects from a complete file image.
-fn read_vl_bytes(bytes: Vec<u8>, path: &str) -> Vec<crate::vl_data::VlByteObject> {
+fn read_vl_bytes(bytes: Vec<u8>, path: &str) -> Vec<hdf5_pure_data::__private::VlByteObject> {
     let file = crate::reader::File::from_bytes(bytes).unwrap();
     file.dataset(path)
         .unwrap()
@@ -2141,8 +2141,10 @@ fn vlen_string_dataset_roundtrips_values() {
     let got: Vec<_> = objs
         .iter()
         .map(|o| match o {
-            crate::vl_data::VlByteObject::Bytes(b) => String::from_utf8(b.clone()).unwrap(),
-            crate::vl_data::VlByteObject::Null => "<null>".to_string(),
+            hdf5_pure_data::__private::VlByteObject::Bytes(b) => {
+                String::from_utf8(b.clone()).unwrap()
+            }
+            hdf5_pure_data::__private::VlByteObject::Null => "<null>".to_string(),
         })
         .collect();
     assert_eq!(got, vec!["alpha", "beta", "gamma"]);
@@ -2150,8 +2152,9 @@ fn vlen_string_dataset_roundtrips_values() {
 
 #[test]
 fn vlen_string_dataset_preserves_null_vs_empty() {
+    use hdf5_pure_data::__private::VlByteObject;
+
     use crate::type_builders::VlStringElement;
-    use crate::vl_data::VlByteObject;
 
     let dt = crate::type_builders::make_vlen_string_type(CharacterSet::Utf8);
     let elements = vec![
@@ -2179,8 +2182,9 @@ fn vlen_string_dataset_preserves_null_vs_empty() {
 
 #[test]
 fn vlen_string_dataset_preserves_embedded_nul() {
+    use hdf5_pure_data::__private::VlByteObject;
+
     use crate::type_builders::VlStringElement;
-    use crate::vl_data::VlByteObject;
 
     let dt = crate::type_builders::make_vlen_string_type(CharacterSet::Ascii);
     let payload = b"a\0b\0c".to_vec();
@@ -2197,8 +2201,9 @@ fn vlen_string_dataset_preserves_embedded_nul() {
 #[test]
 fn vlen_string_dataset_preserves_non_utf8_bytes() {
     // Include invalid UTF-8 and an embedded null byte in the byte-preserving path.
+    use hdf5_pure_data::__private::VlByteObject;
+
     use crate::type_builders::VlStringElement;
-    use crate::vl_data::VlByteObject;
 
     let dt = crate::type_builders::make_vlen_string_type(CharacterSet::Ascii);
     let payload = vec![0xffu8, 0xfe, 0x80, 0x00, 0x41];
@@ -2231,8 +2236,9 @@ fn vlen_string_dataset_2d_shape_roundtrips() {
 
 #[test]
 fn vlen_string_dataset_all_null_no_heap() {
+    use hdf5_pure_data::__private::VlByteObject;
+
     use crate::type_builders::VlStringElement;
-    use crate::vl_data::VlByteObject;
 
     let dt = crate::type_builders::make_vlen_string_type(CharacterSet::Utf8);
     let elements = vec![VlStringElement::Null, VlStringElement::Null];
@@ -2248,8 +2254,9 @@ fn vlen_string_dataset_all_null_no_heap() {
 #[test]
 fn vlen_string_dataset_with_nulls_spans_multiple_heap_collections() {
     // Interleave null elements so heap-object and dataset-element indices diverge.
+    use hdf5_pure_data::__private::VlByteObject;
+
     use crate::type_builders::VlStringElement;
-    use crate::vl_data::VlByteObject;
 
     let count = 100_000;
     let elements: Vec<VlStringElement> = (0..count)
@@ -2329,8 +2336,9 @@ fn resizable_vlen_string_dataset_roundtrips() {
 /// they do on the contiguous path: the mask selects which references move.
 #[test]
 fn chunked_vlen_string_dataset_preserves_nulls() {
+    use hdf5_pure_data::__private::VlByteObject;
+
     use crate::type_builders::VlStringElement;
-    use crate::vl_data::VlByteObject;
 
     let dt = crate::type_builders::make_vlen_string_type(CharacterSet::Utf8);
     let elements = vec![
@@ -2379,9 +2387,10 @@ fn vlen_sequence_dataset_roundtrips_i32() {
     // Non-string VL (`H5T_VLEN { i32 }`): the per-element reference stores an
     // element *count*, while the heap object holds count*4 bytes. The
     // writer/reader pair must agree on that, including an empty sequence.
+    use hdf5_pure_data::__private::VlByteObject;
+
     use crate::VlenStringReadOptions;
     use crate::type_builders::VlStringElement;
-    use crate::vl_data::VlByteObject;
 
     let dt = Datatype::VariableLength(VariableLengthType::sequence(
         crate::type_builders::make_i32_type(),

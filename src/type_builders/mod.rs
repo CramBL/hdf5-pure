@@ -2981,7 +2981,7 @@ impl DatasetBuilder {
         datatype: Datatype,
         elements: &[VlStringElement],
     ) -> Result<&mut Self, crate::error::FormatError> {
-        if !crate::vl_data::is_vlen_string_datatype(&datatype) {
+        if !data::is_vlen_string_datatype(&datatype) {
             return Err(crate::error::FormatError::TypeMismatch {
                 expected: "VariableLength string",
                 actual: "non-VariableLength string",
@@ -3031,7 +3031,7 @@ impl DatasetBuilder {
                 actual: "non-VariableLength",
             });
         };
-        if crate::vl_data::is_vlen_string_datatype(&datatype) {
+        if data::is_vlen_string_datatype(&datatype) {
             return Err(crate::error::FormatError::TypeMismatch {
                 expected: "non-string VariableLength",
                 actual: "VariableLength string",

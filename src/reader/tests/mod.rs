@@ -2177,8 +2177,8 @@ fn embedded_variable_length_reader_uses_the_file_address_width(
     assert_eq!(
         read.objects,
         [
-            vl_data::VlByteObject::Bytes(b"a".to_vec()),
-            vl_data::VlByteObject::Bytes(b"bc".to_vec()),
+            data::VlByteObject::Bytes(b"a".to_vec()),
+            data::VlByteObject::Bytes(b"bc".to_vec()),
         ]
     );
 }

@@ -2,10 +2,10 @@ use alloc::borrow::Cow;
 use alloc::vec;
 use alloc::vec::Vec;
 
-use crate::DatatypeByteOrder;
-use crate::FixedPointType;
-use crate::VariableLengthType;
-use crate::datatype::{CharacterSet, Datatype, StringPadding};
+use hdf5_pure_core::{
+    CharacterSet, Datatype, DatatypeByteOrder, FixedPointType, StringPadding, VariableLengthType,
+};
+
 use crate::vl_data::{self, VlByteObject};
 
 #[test]

@@ -60,6 +60,7 @@ mod fixed_string;
 mod numeric;
 mod primitive;
 mod primitive_bytes;
+mod vl_data;
 
 #[doc(hidden)]
 pub mod __private;

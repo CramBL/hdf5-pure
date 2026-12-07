@@ -2,20 +2,16 @@ use alloc::vec;
 use alloc::vec::Vec;
 
 use hdf5_pure_core::__private::ElementCount;
-use hdf5_pure_core::DatatypeMemberName;
-use hdf5_pure_core::VlenStringReadOptions;
+use hdf5_pure_core::{
+    CharacterSet, CompoundMember, Datatype, DatatypeByteOrder, DatatypeMemberName, FixedPointType,
+    FormatError, OffsetWidth, StringPadding, VariableLengthType, VlenStringReadOptions,
+};
 use hdf5_pure_format::__private::VariableLengthDescriptor;
 use rstest::rstest;
 use test_util::global_heap;
 use test_util::widths::Widths;
 
-use crate::DatatypeByteOrder;
-use crate::FixedPointType;
-use crate::VariableLengthType;
-use crate::datatype::{CharacterSet, CompoundMember, Datatype, StringPadding};
-use crate::error::FormatError;
 use crate::vl_data::{self, CheckedVlDescriptors};
-use crate::width::OffsetWidth;
 
 #[test]
 fn checked_descriptors_parse_two_elements() {
@@ -141,7 +137,7 @@ fn embedded_descriptor_extraction_groups_slots_and_preserves_offsets(#[case] off
             (index * 2 + 1) as u32,
             widths,
         ));
-        raw.extend_from_slice(&(index as i32).to_le_bytes());
+        raw.extend_from_slice(&i32::try_from(index).unwrap().to_le_bytes());
         raw.extend_from_slice(&global_heap::reference(
             values_len,
             0x200,

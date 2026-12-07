@@ -124,6 +124,7 @@ use std::path::Path;
 use std::sync::Arc;
 
 use hdf5_pure_core::__private::ElementCount;
+use hdf5_pure_data::__private::{self as data, EmbeddedVlenSlots, VlByteObject};
 
 use crate::DeflateLevel;
 use crate::FileSpaceSettings;
@@ -170,7 +171,6 @@ use crate::source::Source;
 use crate::type_builders::{
     AttrValue, DatasetBuilder, GroupBuilder, ObjectRefPatch, ObjectRefTarget, VlStringElement,
 };
-use crate::vl_data::{self, EmbeddedVlenSlots, VlByteObject};
 use crate::width::OffsetWidth;
 use crate::writer::FileBuilder;
 #[cfg(test)]
@@ -829,7 +829,7 @@ fn emit_dataset(
     // variable-length or merely contains one through a compound member or array
     // entry. Both kinds are re-staged rather than copied, so both disqualify the
     // verbatim and fill-value paths below.
-    let vlen_slots = vl_data::embedded_vlen_slots(&datatype).ok_or_else(|| {
+    let vlen_slots = data::embedded_vlen_slots(&datatype).ok_or_else(|| {
         Error::RepackUnsupported(format!(
             "dataset {path}: datatype declares variable-length members its own element \
              size cannot hold"
@@ -889,7 +889,7 @@ fn emit_dataset(
     // references point into the global heap, so they are re-emitted by reading
     // each element's exact heap bytes and re-staging them, not by copying raw
     // element bytes (whose stored heap addresses would go stale on rewrite).
-    if vl_data::is_vlen_string_datatype(&datatype) {
+    if data::is_vlen_string_datatype(&datatype) {
         emit_vlen_string_dataset(db, ds, path, &datatype, &dims, &layout, &pipeline)?;
         return Ok(());
     }
@@ -1585,7 +1585,7 @@ fn check_datatype(dt: &Datatype, owner: &str) -> Result<(), Error> {
         // MATLAB VLEN-of-1-byte-ASCII-string shape) are reproduced by reading
         // each element's exact heap bytes and re-staging them through the
         // writer's VL-string path; the layout/filter checks gate chunked ones.
-        Datatype::VariableLength(_) if vl_data::is_vlen_string_datatype(dt) => Ok(()),
+        Datatype::VariableLength(_) if data::is_vlen_string_datatype(dt) => Ok(()),
         // Non-string VL (sequences of arbitrary base types) are re-staged the
         // same way, but only when the base type's bytes carry no embedded heap or
         // file addresses that a verbatim copy would leave stale.
@@ -1623,7 +1623,7 @@ fn check_datatype(dt: &Datatype, owner: &str) -> Result<(), Error> {
 /// re-emitted by [`emit_vlen_sequence_dataset`]. Excludes the string-shaped VL
 /// datatypes, which [`emit_vlen_string_dataset`] handles.
 fn is_nonstring_vlen(dt: &Datatype) -> bool {
-    matches!(dt, Datatype::VariableLength(_)) && !vl_data::is_vlen_string_datatype(dt)
+    matches!(dt, Datatype::VariableLength(_)) && !data::is_vlen_string_datatype(dt)
 }
 
 /// A non-string VL sequence is repacked by re-staging each element's exact heap
