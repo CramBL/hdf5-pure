@@ -1,13 +1,14 @@
 //! Compact attribute helpers for editor tests.
 
+use hdf5_pure_core::__private as core_private;
 use hdf5_pure_format::__private::{Encode, write};
 
 use super::{AttrOp, AttributePredecessors, CompactBatch, EditedAttrs, parse_compact_attr_name};
+use crate::AttrValue;
 use crate::attribute_request::AttributeName;
 use crate::edit::object_header::OhRegion;
 use crate::error::{Error, FormatError, OBJECT_HEADER_MESSAGE_MAX};
 use crate::message_type::MessageType;
-use crate::type_builders::AttrValue;
 
 /// Applies compact edits for tests whose values require no global heap placement.
 ///
@@ -76,7 +77,7 @@ pub(in crate::edit) fn attr_creation_index(
 /// Panics in debug builds if `value` requires global heap storage.
 pub(super) fn encode_attr_body(name: &str, value: &AttrValue) -> Result<Vec<u8>, Error> {
     debug_assert!(
-        value.var_len_strings().is_none(),
+        core_private::attr_var_len_strings(value).is_none(),
         "a compact test value must not require global heap placement"
     );
     let message = AttributeName::try_from(name)?.build_value(value)?;

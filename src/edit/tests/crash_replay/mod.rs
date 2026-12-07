@@ -692,10 +692,7 @@ fn warmed_base_padded(path: &Path, paged: bool, pad: usize, strategy: Option<Fil
             .with_maxshape(&[MaxExtent::Unlimited])
             .with_chunks(&[CHUNK]);
         if pad > 0 {
-            d.set_attr(
-                "pad",
-                crate::type_builders::AttrValue::AsciiString("x".repeat(pad)),
-            );
+            d.set_attr("pad", crate::AttrValue::AsciiString("x".repeat(pad)));
         }
     }
     b.write(path).unwrap();

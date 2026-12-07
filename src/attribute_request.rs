@@ -3,9 +3,10 @@
 #[cfg(not(feature = "std"))]
 use alloc::vec::Vec;
 
+use crate::AttrValue;
 use crate::attribute::AttributeMessage;
 use crate::error::FormatError;
-use crate::type_builders::{self, AttrSpec, AttrValue, AttributeSpecs};
+use crate::type_builders::{self, AttrSpec, AttributeSpecs};
 
 /// Encoded attributes, whose variable-length values hold placeholder heap addresses.
 ///

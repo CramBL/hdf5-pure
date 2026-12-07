@@ -6,10 +6,10 @@ use test_util::allocation;
 use super::super::AttrOp;
 use super::super::EditedAttrs;
 use super::super::test_util::encode_attr_body;
+use crate::AttrValue;
 use crate::edit::object_header::OhRegion;
 use crate::edit::test_util as edit_test_util;
 use crate::message_type::MessageType;
-use crate::type_builders::AttrValue;
 use crate::writer::FileBuilder;
 
 #[rstest]

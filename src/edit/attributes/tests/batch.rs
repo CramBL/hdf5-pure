@@ -12,13 +12,13 @@ use test_util::{dataspace, datatype};
 
 use super::super::AttrOp;
 use super::super::test_util::encode_attr_body;
+use crate::AttrValue;
 use crate::edit::object_header::OhRegion;
 use crate::edit::test_util as edit_test_util;
 use crate::error::Error;
 use crate::error::FormatError;
 use crate::message_flags::MessageFlags;
 use crate::message_type::MessageType;
-use crate::type_builders::AttrValue;
 use crate::width::{FormatWidths, OffsetWidth};
 
 #[test]

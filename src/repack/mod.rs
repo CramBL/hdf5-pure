@@ -126,6 +126,7 @@ use std::sync::Arc;
 use hdf5_pure_core::__private::ElementCount;
 use hdf5_pure_data::__private::{self as data, EmbeddedVlenSlots, VlByteObject};
 
+use crate::AttrValue;
 use crate::DeflateLevel;
 use crate::FileSpaceSettings;
 #[cfg(test)]
@@ -169,7 +170,7 @@ use crate::scaleoffset::{self, ScaleOffset};
 use crate::shared_message::DatatypeLocation;
 use crate::source::Source;
 use crate::type_builders::{
-    AttrValue, DatasetBuilder, GroupBuilder, ObjectRefPatch, ObjectRefTarget, VlStringElement,
+    DatasetBuilder, GroupBuilder, ObjectRefPatch, ObjectRefTarget, VlStringElement,
 };
 use crate::width::OffsetWidth;
 use crate::writer::FileBuilder;

@@ -2,6 +2,7 @@ use core::num::NonZeroUsize;
 
 use rstest::rstest;
 
+use crate::AttrValue;
 use crate::CompoundTypeBuilder;
 use crate::DeflateLevel;
 use crate::VariableLengthType;
@@ -12,15 +13,12 @@ use crate::file_writer::FileWriter;
 use crate::object_path::ObjectPathBuf;
 use crate::type_builders::ObjectRefPatch;
 use crate::type_builders::ObjectRefTarget;
-use crate::type_builders::{self, AttrValue, DatasetBuilder, VlStringElement};
+use crate::type_builders::{self, DatasetBuilder, VlStringElement};
 use crate::width::FormatWidths;
 use crate::width::LengthWidth;
 use crate::width::OffsetWidth;
 use crate::{Error, File, FileBuilder, FormatError};
 
-mod attr_value_accessors;
-#[cfg(feature = "std")]
-mod attr_value_display;
 mod fixed_strings;
 #[cfg(feature = "std")]
 mod primitive_encoding;

@@ -3,7 +3,8 @@ use alloc::vec::Vec;
 
 use rstest::rstest;
 
-use crate::type_builders::{self, AttrValue, DatasetBuilder};
+use crate::AttrValue;
+use crate::type_builders::{self, DatasetBuilder};
 use crate::{AppendBuilder, EnumTypeBuilder};
 
 macro_rules! encode_test {

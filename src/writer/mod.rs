@@ -4,6 +4,7 @@ use std::io::Write;
 
 use hdf5_pure_core::PhysicalAddress;
 
+use crate::AttrValue;
 #[cfg(test)]
 use crate::DeflateLevel;
 #[cfg(test)]
@@ -14,8 +15,7 @@ use crate::chunked_write::ByteSink;
 use crate::file_emission::EmissionError;
 use crate::file_writer::FileWriter as FormatWriter;
 use crate::type_builders::{
-    AttrValue, DatasetBuilder as FormatDatasetBuilder, FinishedGroup,
-    GroupBuilder as FormatGroupBuilder,
+    DatasetBuilder as FormatDatasetBuilder, FinishedGroup, GroupBuilder as FormatGroupBuilder,
 };
 
 use crate::datatype::Datatype;

@@ -4,13 +4,14 @@ use std::path::Path;
 use rstest::rstest;
 
 use super::{StagedEdits, StagedKind};
+use crate::AttrValue;
 use crate::dataspace::MaxExtent;
 use crate::edit::{AppendBuilder, WriteEngine};
 use crate::error::{Error, FormatError};
 use crate::file_lock::FileLocking;
 use crate::object_path::ObjectPathBuf;
 use crate::reader::File;
-use crate::type_builders::{AttrValue, DatasetBuilder};
+use crate::type_builders::DatasetBuilder;
 use crate::writer::FileBuilder;
 
 impl StagedEdits {

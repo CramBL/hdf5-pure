@@ -38,8 +38,8 @@ use std::sync::{Arc, Mutex};
 
 use hdf5_pure_data::__private::ComplexComponent;
 
+use crate::AttrValue;
 use crate::UserblockSize;
-use crate::file_writer::AttrValue;
 use crate::mat::class::MatClass;
 use crate::mat::dims::{self, STORAGE_DIMS_BUF_LEN};
 use crate::mat::error::MatError;
@@ -1927,8 +1927,8 @@ complex_writers! {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::AttrValue as ReaderAttr;
     use crate::reader::File;
-    use crate::types::AttrValue as ReaderAttr;
 
     /// A `.mat` fixture in a directory of its own. The directory goes away with
     /// the returned value, so bind it for as long as the file is needed.

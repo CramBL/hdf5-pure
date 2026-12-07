@@ -3,6 +3,7 @@
 use alloc::string::String;
 use alloc::vec::Vec;
 
+use hdf5_pure_core::AttrValue;
 use hdf5_pure_core::VlenStringReadOptions;
 use hdf5_pure_data::__private::{self as data, CheckedVlDescriptors};
 use hdf5_pure_format::__private::VariableLengthDescriptor;
@@ -13,7 +14,6 @@ use crate::data_read;
 use crate::dataspace::{Dataspace, DataspaceType};
 use crate::datatype::{CharacterSet, Datatype};
 use crate::error::FormatError;
-use crate::type_builders::AttrValue;
 use crate::width::OffsetWidth;
 
 /// Result of decoding one stored attribute into an [`AttrValue`].
@@ -87,9 +87,9 @@ pub(crate) fn decode_stored_attr_value(
             Datatype::String { charset, size, .. } => {
                 let strings = data_read::read_as_strings(raw_data, datatype)?;
                 if scalar {
-                    decoded_fixed_string(one_or_empty(strings), *size, charset)
+                    decoded_fixed_string(one_or_empty(strings), *size, charset)?
                 } else {
-                    decoded_fixed_string_array(strings, *size, charset)
+                    decoded_fixed_string_array(strings, *size, charset)?
                 }
             }
             Datatype::VariableLength(kind) if data::is_vlen_string_datatype(datatype) => {
@@ -125,16 +125,20 @@ pub(crate) fn decode_stored_attr_value(
     ))
 }
 
-fn decoded_fixed_string(value: String, width: u32, charset: &CharacterSet) -> AttrValue {
+fn decoded_fixed_string(
+    value: String,
+    width: u32,
+    charset: &CharacterSet,
+) -> Result<AttrValue, FormatError> {
     let ascii = *charset == CharacterSet::Ascii;
     match (
         data::declared_string_width(core::slice::from_ref(&value), width),
         ascii,
     ) {
-        (Some(width), true) => AttrValue::AsciiStringSized { value, width },
-        (Some(width), false) => AttrValue::StringSized { value, width },
-        (None, true) => AttrValue::AsciiString(value),
-        (None, false) => AttrValue::String(value),
+        (Some(width), true) => AttrValue::ascii_string_sized(value, width.get()),
+        (Some(width), false) => AttrValue::string_sized(value, width.get()),
+        (None, true) => Ok(AttrValue::AsciiString(value)),
+        (None, false) => Ok(AttrValue::String(value)),
     }
 }
 
@@ -142,13 +146,13 @@ fn decoded_fixed_string_array(
     values: Vec<String>,
     width: u32,
     charset: &CharacterSet,
-) -> AttrValue {
+) -> Result<AttrValue, FormatError> {
     let ascii = *charset == CharacterSet::Ascii;
     match (data::declared_string_width(&values, width), ascii) {
-        (Some(width), true) => AttrValue::AsciiStringArraySized { values, width },
-        (Some(width), false) => AttrValue::StringArraySized { values, width },
-        (None, true) => AttrValue::AsciiStringArray(values),
-        (None, false) => AttrValue::StringArray(values),
+        (Some(width), true) => AttrValue::ascii_string_array_sized(values, width.get()),
+        (Some(width), false) => AttrValue::string_array_sized(values, width.get()),
+        (None, true) => Ok(AttrValue::AsciiStringArray(values)),
+        (None, false) => Ok(AttrValue::StringArray(values)),
     }
 }
 

@@ -20,6 +20,7 @@ use test_util::object_header::v2 as object_header_bytes;
 use test_util::publication;
 use test_util_hdf5::userblock;
 
+use crate::AttrValue;
 use crate::FileSpaceSettings;
 use crate::PersistedFreeSpacePolicy;
 use crate::UserblockSize;
@@ -44,7 +45,7 @@ use crate::source::MetadataCacheConfig;
 use crate::source::OriginalSource;
 use crate::source::SourceReader;
 use crate::superblock;
-use crate::type_builders::{AttrValue, DatasetBuilder};
+use crate::type_builders::DatasetBuilder;
 use crate::writer::FileBuilder;
 use crate::{FileLocking, FileSpaceStrategy, Layout, MemoryStrategy, SyncPolicy};
 

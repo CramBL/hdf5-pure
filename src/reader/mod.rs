@@ -59,6 +59,7 @@ use crate::element::H5Element;
 use crate::source::OriginalSource;
 use crate::type_builders::DatasetBuilder;
 
+use crate::AttrValue;
 use crate::CompoundType;
 #[cfg(any(doc, test))]
 use crate::FileSpaceStrategy;
@@ -121,7 +122,7 @@ use crate::source::ValidatedSource;
 use crate::superblock;
 use crate::superblock::LocatedSuperblock;
 use crate::superblock::Superblock;
-use crate::types::{self, AttrValue, DType};
+use crate::types::{self, DType};
 use crate::width::FormatWidths;
 
 mod opened_source;

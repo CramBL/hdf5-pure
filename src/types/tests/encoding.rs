@@ -5,10 +5,10 @@ use core::num::NonZeroU32;
 
 use rstest::rstest;
 
+use crate::AttrValue;
 use crate::dataspace::DataspaceType;
 use crate::datatype::{CharacterSet, Datatype, StringPadding};
 use crate::error::FormatError;
-use crate::type_builders::AttrValue;
 use crate::types;
 use crate::types::attr_decode::{self, DecodedAttrValue};
 use crate::types::attr_encode;

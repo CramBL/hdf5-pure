@@ -4,13 +4,15 @@ use alloc::string::String;
 use alloc::vec::Vec;
 use core::num::NonZeroU32;
 
+pub(crate) use hdf5_pure_core::__private::checked_fixed_width;
+use hdf5_pure_core::AttrValue;
 use hdf5_pure_data::__private::{self as data, PrimitiveBytes};
 
 use crate::VariableLengthType;
 use crate::dataspace::Dataspace;
 use crate::datatype::{CharacterSet, Datatype, StringPadding};
 use crate::error::FormatError;
-use crate::type_builders::{self, AttrValue};
+use crate::type_builders;
 
 /// An encoded attribute payload together with its datatype and dataspace.
 #[derive(Clone, Debug, PartialEq)]
@@ -53,21 +55,21 @@ pub(crate) fn encode_attr_value(value: &AttrValue) -> Result<EncodedAttrValue, F
         AttrValue::U64(v) => numeric_scalar_value(type_builders::make_u64_type(), &v.to_le_bytes()),
         AttrValue::U64Array(a) => numeric_array_value(type_builders::make_u64_type(), a)?,
         AttrValue::String(s) => encode_fixed_string_scalar(s, None, CharacterSet::Utf8),
-        AttrValue::StringSized { value, width } => {
+        AttrValue::StringSized { value, width, .. } => {
             encode_fixed_string_scalar(value, Some(*width), CharacterSet::Utf8)
         }
         AttrValue::StringArray(arr) => fixed_string_array_value(arr, None, CharacterSet::Utf8)?,
-        AttrValue::StringArraySized { values, width } => {
+        AttrValue::StringArraySized { values, width, .. } => {
             fixed_string_array_value(values, Some(*width), CharacterSet::Utf8)?
         }
         AttrValue::AsciiString(s) => encode_fixed_string_scalar(s, None, CharacterSet::Ascii),
-        AttrValue::AsciiStringSized { value, width } => {
+        AttrValue::AsciiStringSized { value, width, .. } => {
             encode_fixed_string_scalar(value, Some(*width), CharacterSet::Ascii)
         }
         AttrValue::AsciiStringArray(arr) => {
             fixed_string_array_value(arr, None, CharacterSet::Ascii)?
         }
-        AttrValue::AsciiStringArraySized { values, width } => {
+        AttrValue::AsciiStringArraySized { values, width, .. } => {
             fixed_string_array_value(values, Some(*width), CharacterSet::Ascii)?
         }
         AttrValue::VarLenAsciiCharArray(values) => {
@@ -85,6 +87,11 @@ pub(crate) fn encode_attr_value(value: &AttrValue) -> Result<EncodedAttrValue, F
             values,
             type_builders::make_vlen_string_type(CharacterSet::Ascii),
         )?,
+        _ => {
+            return Err(FormatError::Internal(
+                "unsupported attribute value variant".into(),
+            ));
+        }
     })
 }
 
@@ -105,21 +112,6 @@ pub(crate) fn encode_fixed_string_scalar(
     )
 }
 
-/// Validates a caller-supplied fixed-string byte width against `values`.
-///
-/// # Errors
-///
-/// Returns [`FormatError::ZeroFixedStringWidth`] if `width` is zero, or
-/// [`FormatError::FixedStringTooLong`] if any element exceeds `width` bytes.
-pub(crate) fn checked_fixed_width<S: AsRef<str>>(
-    values: &[S],
-    width: u32,
-) -> Result<NonZeroU32, FormatError> {
-    let width = NonZeroU32::new(width).ok_or(FormatError::ZeroFixedStringWidth)?;
-    check_fixed_width(values, width)?;
-    Ok(width)
-}
-
 /// Encodes `values` as NUL-padded fixed-width strings with their HDF5 string [`Datatype`].
 ///
 /// # Errors
@@ -130,7 +122,7 @@ pub(crate) fn encode_fixed_string_values<S: AsRef<str>>(
     width: NonZeroU32,
     charset: CharacterSet,
 ) -> Result<(Datatype, Vec<u8>), FormatError> {
-    check_fixed_width(values, width)?;
+    checked_fixed_width(values, width.get())?;
     let raw = pad_fixed_strings(values, width).0;
     let datatype = Datatype::String {
         size: width.get(),
@@ -229,20 +221,6 @@ fn vlen_string_array_value(
         datatype,
         type_builders::simple_1d(values.len() as u64)?,
     )
-}
-
-fn check_fixed_width<S: AsRef<str>>(values: &[S], width: NonZeroU32) -> Result<(), FormatError> {
-    for (index, value) in values.iter().enumerate() {
-        let len = value.as_ref().len();
-        if len > width.get() as usize {
-            return Err(FormatError::FixedStringTooLong {
-                index,
-                len,
-                width: width.get(),
-            });
-        }
-    }
-    Ok(())
 }
 
 /// Pads every element with trailing NUL bytes to the larger of `min_width` and

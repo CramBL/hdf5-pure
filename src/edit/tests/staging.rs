@@ -5,6 +5,7 @@ use std::path::Path;
 use rstest::rstest;
 
 use super::common;
+use crate::AttrValue;
 use crate::DeflateLevel;
 use crate::PersistedFreeSpacePolicy;
 use crate::access_mode::AccessMode;
@@ -22,7 +23,6 @@ use crate::object_path::ObjectPath;
 use crate::object_path::ObjectPathBuf;
 use crate::source::OriginalSource;
 use crate::type_builders;
-use crate::type_builders::AttrValue;
 use crate::type_builders::DatasetBuilder;
 
 #[test]

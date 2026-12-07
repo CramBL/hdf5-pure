@@ -98,10 +98,7 @@ use crate::width::FormatWidths;
 use crate::width::LengthWidth;
 use crate::width::OffsetWidth;
 
-// `AttrValue` lives in `type_builders`; `types` and `mat` reference it through
-// this module's path, so keep it re-exported here.
-pub use crate::type_builders::AttrValue;
-
+use crate::AttrValue;
 use crate::datatype::{CharacterSet, Datatype};
 
 mod layout;
