@@ -52,11 +52,11 @@ use crate::width::FormatWidths;
 use crate::width::LengthWidth;
 use crate::width::OffsetWidth;
 
+pub(crate) use hdf5_pure_data::__private::ChunkTraversal;
+
 pub(crate) use self::array::ArrayMeasure;
-pub(crate) use self::gathering::ChunkTraversal;
 
 mod array;
-mod gathering;
 mod zfp;
 
 #[test_util_hdf5::hdf5_1_10_tests]
@@ -622,7 +622,7 @@ pub(crate) fn split_into_chunks(
     if shape.is_empty() {
         return Ok(vec![raw_data.to_vec()]);
     }
-    let mut traversal = gathering::ChunkTraversal::new(shape, chunk_dims, element_size)?;
+    let mut traversal = ChunkTraversal::new(shape, chunk_dims, element_size)?;
     let mut buffers = Vec::with_capacity(traversal.chunk_count().narrow()?);
     traversal.visit(|chunk| {
         let mut bytes = vec![0; chunk.byte_len()];

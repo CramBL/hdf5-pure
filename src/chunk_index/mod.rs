@@ -7,7 +7,7 @@
 pub(crate) use hdf5_pure_metadata::__private::chunk_index::StoredChunkSize;
 pub(crate) use hdf5_pure_metadata::__private::chunk_index::{
     ChunkFiltering, ChunkInfo, collect_btree_v1_chunks, collect_chunks_for_layout,
-    collect_resident_chunks_for_layout, extends_past_extent,
+    collect_resident_chunks_for_layout,
 };
 #[cfg(any(feature = "std", test))]
 pub(crate) use hdf5_pure_metadata::__private::chunk_index::{

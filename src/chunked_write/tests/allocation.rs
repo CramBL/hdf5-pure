@@ -14,9 +14,9 @@ use test_util::filtered_chunks::Workload;
 
 use super::super::ChunkMeta;
 use super::super::ChunkOptions;
+use super::super::ChunkTraversal;
 use super::super::FilterKind;
 use super::super::VerbatimChunks;
-use super::super::gathering::ChunkTraversal;
 use crate::File;
 use crate::FileBuilder;
 use crate::FillTime;
