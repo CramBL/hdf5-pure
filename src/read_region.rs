@@ -2,4 +2,4 @@
 
 #[cfg(feature = "std")]
 pub(crate) use hdf5_pure_data::__private::RegionRequest;
-pub(crate) use hdf5_pure_data::__private::{ReadRegion, RegionAxis, RowRegion};
+pub(crate) use hdf5_pure_data::__private::{ReadRegion, RowRegion};

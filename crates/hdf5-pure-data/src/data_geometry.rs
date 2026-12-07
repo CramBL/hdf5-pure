@@ -490,7 +490,7 @@ impl DenseCoverage {
 ///
 /// Returns `None` if `chunk_dim` is zero, `offset` is not a multiple of `chunk_dim`, or
 /// `offset` is at least `extent`.
-pub fn aligned_grid_coord(offset: u64, chunk_dim: u64, extent: u64) -> Option<u64> {
+pub(crate) fn aligned_grid_coord(offset: u64, chunk_dim: u64, extent: u64) -> Option<u64> {
     if chunk_dim == 0 || !offset.is_multiple_of(chunk_dim) || offset >= extent {
         return None;
     }
@@ -524,7 +524,7 @@ pub(crate) fn scan_row_major_strides_u64(
 ///
 /// Returns [`FormatError::OffsetOverflow`] if multiplying a stride by a dimension overflows
 /// [`u64`].
-pub fn row_major_strides_u64(
+pub(crate) fn row_major_strides_u64(
     dimensions: &[u64],
     unit: u64,
 ) -> Result<(Vec<u64>, u64), FormatError> {
@@ -559,7 +559,7 @@ pub fn row_major_strides_usize(dimensions: &[usize]) -> Result<Vec<usize>, Forma
 /// # Errors
 ///
 /// Returns [`FormatError::OffsetOverflow`] if the product overflows [`u64`].
-pub fn checked_product_u64(dimensions: &[u64], unit: u64) -> Result<u64, FormatError> {
+pub(crate) fn checked_product_u64(dimensions: &[u64], unit: u64) -> Result<u64, FormatError> {
     dimensions
         .iter()
         .try_fold(unit, |acc, &dimension| checked_mul_u64(acc, dimension))

@@ -1,16 +1,14 @@
 //! Checked traversal and byte gathering for dense chunk grids.
 
-#[cfg(not(feature = "std"))]
 use alloc::vec;
-#[cfg(not(feature = "std"))]
 use alloc::vec::Vec;
 use core::num::NonZeroUsize;
 
-use crate::chunk_index;
-use crate::chunked_read::LogicalChunkSize;
-use crate::convert::Narrow;
-use crate::data_geometry::{self, DenseGridGeometry};
-use crate::error::FormatError;
+use hdf5_pure_core::FormatError;
+use hdf5_pure_format::__private::Narrow;
+use hdf5_pure_metadata::__private::chunk_index;
+
+use crate::data_geometry::{self, DenseGridGeometry, LogicalChunkSize};
 use crate::fill_value::FillPattern;
 
 /// A dense row-major chunk grid with reusable coordinate storage.
@@ -18,7 +16,7 @@ use crate::fill_value::FillPattern;
 /// Dimensions, strides, and logical offsets are in elements and use [`u64`]. Buffer lengths
 /// and indices are converted to [`usize`] when needed for allocation or copying.
 #[derive(Debug)]
-pub(crate) struct ChunkTraversal<'a> {
+pub struct ChunkTraversal<'a> {
     shape: &'a [u64],
     chunk_dims: &'a [u64],
     counts: Vec<u64>,
@@ -43,7 +41,7 @@ impl<'a> ChunkTraversal<'a> {
     /// dimension is zero, or a derived count, stride, or byte length exceeds [`u64::MAX`].
     /// Returns [`FormatError::ValueTooLargeForPlatform`] if the full chunk byte length exceeds
     /// [`usize::MAX`].
-    pub(crate) fn new(
+    pub fn new(
         shape: &'a [u64],
         chunk_dims: &'a [u64],
         element_size: NonZeroUsize,
@@ -95,7 +93,7 @@ impl<'a> ChunkTraversal<'a> {
     /// # Errors
     ///
     /// Returns an error from `visitor` immediately.
-    pub(crate) fn visit(
+    pub fn visit(
         &mut self,
         mut visitor: impl FnMut(&mut Self) -> Result<(), FormatError>,
     ) -> Result<(), FormatError> {
@@ -124,7 +122,7 @@ impl<'a> ChunkTraversal<'a> {
     /// Returns [`FormatError::Internal`] if `destination` has a length other than
     /// [`byte_len`](Self::byte_len). Returns [`FormatError::UnreadableFillValue`] if this is a
     /// partial edge chunk and `fill` is unknown.
-    pub(crate) fn gather(
+    pub fn gather(
         &mut self,
         raw: &[u8],
         fill: FillPattern<'_>,
@@ -163,15 +161,15 @@ impl<'a> ChunkTraversal<'a> {
         .narrow::<usize>()?;
         self.row.fill(0);
         for _ in 0..rows {
-            if let Some((source, destination_start)) = self.row_offsets()? {
-                if source < raw.len().to_u64() {
-                    let source = source.narrow::<usize>()?;
-                    let destination_start = destination_start.narrow::<usize>()?;
-                    let available = row_bytes.min(raw.len() - source);
-                    let available = available - available % element_size;
-                    destination[destination_start..destination_start + available]
-                        .copy_from_slice(&raw[source..source + available]);
-                }
+            if let Some((source, destination_start)) = self.row_offsets()?
+                && source < raw.len().to_u64()
+            {
+                let source = source.narrow::<usize>()?;
+                let destination_start = destination_start.narrow::<usize>()?;
+                let available = row_bytes.min(raw.len() - source);
+                let available = available - available % element_size;
+                destination[destination_start..destination_start + available]
+                    .copy_from_slice(&raw[source..source + available]);
             }
             let row = &mut self.row;
             for dimension in (0..inner).rev() {
@@ -194,7 +192,7 @@ impl<'a> ChunkTraversal<'a> {
     ///
     /// Returns [`FormatError::InvalidChunkGeometry`] if a derived byte offset exceeds
     /// [`u64::MAX`].
-    pub(crate) fn contiguous<'b>(&self, raw: &'b [u8]) -> Result<Option<&'b [u8]>, FormatError> {
+    pub fn contiguous<'b>(&self, raw: &'b [u8]) -> Result<Option<&'b [u8]>, FormatError> {
         if !self.is_whole() {
             return Ok(None);
         }
@@ -214,17 +212,17 @@ impl<'a> ChunkTraversal<'a> {
     }
 
     /// Returns the current chunk's dataset offsets in elements.
-    pub(crate) fn offsets(&self) -> &[u64] {
+    pub fn offsets(&self) -> &[u64] {
         &self.offsets
     }
 
     /// Returns the number of chunks in the grid, including partial edge chunks.
-    pub(crate) fn chunk_count(&self) -> u64 {
+    pub fn chunk_count(&self) -> u64 {
         self.count
     }
 
     /// Returns the full chunk byte length, including edge padding.
-    pub(crate) fn byte_len(&self) -> usize {
+    pub fn byte_len(&self) -> usize {
         self.byte_len
     }
 
@@ -312,11 +310,18 @@ fn checked_add(left: u64, right: u64) -> Result<u64, FormatError> {
 
 #[cfg(test)]
 mod tests {
+    use alloc::vec;
+    use alloc::vec::Vec;
+    use core::num::NonZeroUsize;
+
     use hdf5_pure_core::FillTime;
     use rstest::rstest;
 
     use super::*;
-    use crate::convert;
+
+    fn nz(value: usize) -> NonZeroUsize {
+        NonZeroUsize::new(value).unwrap()
+    }
 
     #[rstest]
     #[case::rank_one(&[7], &[3], 14, &[true, true, false])]
@@ -339,7 +344,7 @@ mod tests {
         let raw = (0..input_len)
             .map(|byte| u8::try_from(byte).unwrap())
             .collect::<Vec<_>>();
-        let mut traversal = ChunkTraversal::new(shape, chunks, convert::nz(2)).unwrap();
+        let mut traversal = ChunkTraversal::new(shape, chunks, nz(2)).unwrap();
         let mut borrowed = Vec::new();
         traversal
             .visit(|chunk| {
@@ -380,7 +385,7 @@ mod tests {
         #[case] chunks: &[u64],
         #[case] expected: &[u64],
     ) {
-        let mut traversal = ChunkTraversal::new(shape, chunks, convert::nz(1)).unwrap();
+        let mut traversal = ChunkTraversal::new(shape, chunks, nz(1)).unwrap();
         let mut offsets = Vec::new();
         traversal
             .visit(|chunk| {
@@ -408,11 +413,11 @@ mod tests {
             .map(|byte| u8::try_from(byte).unwrap())
             .collect::<Vec<_>>();
         let fill = if custom_fill {
-            FillPattern::new(FillTime::IfSet, Some(&[241, 242]), convert::nz(2))
+            FillPattern::new(FillTime::IfSet, Some(&[241, 242]), nz(2))
         } else {
             FillPattern::ZERO
         };
-        let mut traversal = ChunkTraversal::new(shape, chunks, convert::nz(2)).unwrap();
+        let mut traversal = ChunkTraversal::new(shape, chunks, nz(2)).unwrap();
         let mut destination = vec![233; traversal.byte_len()];
         let pointer = destination.as_ptr();
         traversal
@@ -458,7 +463,7 @@ mod tests {
     #[case::zero_leading(&[0, 3])]
     #[case::zero_trailing(&[3, 0])]
     fn empty_datasets_visit_no_chunks(#[case] shape: &[u64]) {
-        let mut traversal = ChunkTraversal::new(shape, &[2, 2], convert::nz(1)).unwrap();
+        let mut traversal = ChunkTraversal::new(shape, &[2, 2], nz(1)).unwrap();
         assert_eq!(traversal.chunk_count(), 0);
         traversal
             .visit(|_| panic!("empty dataset visited a chunk"))
@@ -477,13 +482,13 @@ mod tests {
         #[case] chunks: &[u64],
         #[case] reason: &'static str,
     ) {
-        let error = ChunkTraversal::new(shape, chunks, convert::nz(1)).unwrap_err();
+        let error = ChunkTraversal::new(shape, chunks, nz(1)).unwrap_err();
         assert_eq!(error, FormatError::InvalidChunkGeometry(reason));
     }
 
     #[test]
     fn rejects_a_destination_with_the_wrong_length() {
-        let mut traversal = ChunkTraversal::new(&[2], &[2], convert::nz(1)).unwrap();
+        let mut traversal = ChunkTraversal::new(&[2], &[2], nz(1)).unwrap();
         let error = traversal
             .gather(&[1, 2], FillPattern::ZERO, &mut [0])
             .unwrap_err();
