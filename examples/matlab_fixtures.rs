@@ -139,7 +139,7 @@ fn write_format_control(dir: &Path) {
 /// which makes both a build failure rather than a surprise on someone else's
 /// MATLAB.
 fn copy_octave_helpers(out: &Path) {
-    let src = Path::new("examples/octave");
+    let src = Path::new(env!("CARGO_MANIFEST_DIR")).join("examples/octave");
     let mut copied = std::collections::BTreeSet::new();
     for name in [
         "verify.m",
@@ -171,7 +171,7 @@ fn copy_octave_helpers(out: &Path) {
     // failure would land on whoever runs `verify` rather than on whoever added
     // it. Checked rather than assumed, because that is the mistake this list
     // invites.
-    let mut missed: Vec<String> = std::fs::read_dir(src)
+    let mut missed: Vec<String> = std::fs::read_dir(&src)
         .expect("the examples/octave directory")
         .filter_map(|e| e.ok())
         .map(|e| e.file_name().to_string_lossy().into_owned())
