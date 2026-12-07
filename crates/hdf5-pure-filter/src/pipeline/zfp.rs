@@ -22,13 +22,13 @@ impl FilterScratch {
         client_data: &[u32],
         index: usize,
     ) -> Result<ResolvedZfpSettings, Error> {
-        if let Some(prepared) = self.zfp.iter().find(|prepared| prepared.index == index) {
-            if prepared.client_data == client_data
-                && prepared
+        if let Some(entry) = self.zfp.iter().find(|entry| entry.index == index) {
+            if entry.client_data == client_data
+                && entry
                     .settings
                     .matches_context(ctx.chunk_dims, ctx.element_type)
             {
-                return Ok(prepared.settings);
+                return Ok(entry.settings);
             }
         }
         let settings =
@@ -38,12 +38,12 @@ impl FilterScratch {
     }
 
     fn store_zfp(&mut self, settings: ResolvedZfpSettings, client_data: &[u32], index: usize) {
-        if let Some(prepared) = self.zfp.iter_mut().find(|prepared| prepared.index == index) {
-            prepared.client_data.clear();
-            prepared.client_data.extend_from_slice(client_data);
-            prepared.settings = settings;
+        if let Some(entry) = self.zfp.iter_mut().find(|entry| entry.index == index) {
+            entry.client_data.clear();
+            entry.client_data.extend_from_slice(client_data);
+            entry.settings = settings;
         } else {
-            self.zfp.push(PreparedZfpFilter {
+            self.zfp.push(CachedZfpFilter {
                 index,
                 client_data: client_data.to_vec(),
                 settings,
@@ -56,7 +56,7 @@ impl FilterScratch {
     }
 }
 
-pub(super) struct PreparedZfpFilter {
+pub(super) struct CachedZfpFilter {
     index: usize,
     client_data: Vec<u32>,
     settings: ResolvedZfpSettings,
