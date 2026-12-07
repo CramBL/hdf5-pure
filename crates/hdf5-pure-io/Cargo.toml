@@ -1,0 +1,25 @@
+[package]
+name = "hdf5-pure-io"
+version = "0.0.0"
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+keywords.workspace = true
+categories.workspace = true
+description = "Pure-Rust HDF5 portable storage I/O traits, caching, and in-memory backends"
+include = ["/src/**", "/LICENSE-*", "/README.md"]
+
+[features]
+default = []
+std = []
+
+[dependencies]
+hdf5-pure-core.workspace = true
+
+# Ignore declared dependencies with no source references.
+[package.metadata.cargo-shear]
+ignored = ["hdf5-pure-core"]
+
+[lints]
+workspace = true

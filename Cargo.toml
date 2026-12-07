@@ -42,6 +42,11 @@ members = ["crates/*"]
 exclude = ["fuzz"]
 resolver = "3"
 
+# Ignore workspace dependencies with no workspace consumer and empty crate shells.
+[workspace.metadata.cargo-shear]
+ignored = ["hdf5-pure-io"]
+ignored-paths = ["crates/hdf5-pure-io/src/__private.rs"]
+
 # The metadata every published crate shares. The release tooling writes the version here and below.
 [workspace.package]
 version = "0.48.0"
@@ -59,6 +64,7 @@ hdf5-pure-core = { path = "crates/hdf5-pure-core", version = "=0.48.0", default-
 hdf5-pure-data = { path = "crates/hdf5-pure-data", version = "=0.0.0", default-features = false }
 hdf5-pure-filter = { path = "crates/hdf5-pure-filter", version = "=0.48.0", default-features = false }
 hdf5-pure-format = { path = "crates/hdf5-pure-format", version = "=0.48.0", default-features = false }
+hdf5-pure-io = { path = "crates/hdf5-pure-io", version = "=0.0.0", default-features = false }
 hdf5-pure-metadata = { path = "crates/hdf5-pure-metadata", version = "=0.0.0", default-features = false }
 hdf5-pure-space = { path = "crates/hdf5-pure-space", version = "=0.48.0", default-features = false }
 test-util = { path = "crates/test-util" }
