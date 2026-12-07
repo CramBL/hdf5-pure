@@ -13,7 +13,7 @@ use hdf5_pure_format::__private::{FixedWidthByteOrder, StandardNumericLayout, St
 /// are IEEE 754 binary32 or binary64. Byte order is little-endian or big-endian, and enumeration
 /// sizes match their base types.
 #[derive(Clone, Copy, Debug)]
-pub struct NumericDecodePlan {
+pub(crate) struct NumericDecodePlan {
     element_size: NumericElementSize,
     encoding: NumericEncoding,
 }
@@ -54,7 +54,7 @@ impl NumericDecodePlan {
     }
 
     /// Returns the stored element width in bytes.
-    pub const fn element_size(self) -> usize {
+    pub(crate) const fn element_size(self) -> usize {
         self.element_size.get()
     }
 
