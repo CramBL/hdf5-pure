@@ -13,6 +13,7 @@ pub use self::descriptors::EmbeddedVlenSlots;
 pub use self::descriptors::check_vlen_element_limit;
 pub use self::descriptors::embedded_vlen_slots;
 pub use self::descriptors::extract_embedded_vl_descriptors;
+pub use self::descriptors::vl_string_reference_bytes;
 pub use self::descriptors::vlen_string_payload_size;
 pub use self::values::EmbeddedVlData;
 pub use self::values::VlByteObject;

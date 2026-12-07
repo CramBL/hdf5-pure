@@ -1,10 +1,14 @@
+use alloc::string::String;
 use alloc::vec::Vec;
 
 use hdf5_pure_core::__private::ElementCount;
 use hdf5_pure_core::__private::ElementSize;
-use hdf5_pure_core::{Datatype, FormatError, OffsetWidth, VlenStringReadOptions};
+use hdf5_pure_core::__private::StoredAddressExt;
+use hdf5_pure_core::{Datatype, FormatError, OffsetWidth, StoredAddress, VlenStringReadOptions};
 pub use hdf5_pure_format::__private::EmbeddedVlenSlots;
-use hdf5_pure_format::__private::{self as format, DecodePrefix, Narrow, VariableLengthDescriptor};
+use hdf5_pure_format::__private::{
+    self as format, DecodePrefix, Encode, GLOBAL_HEAP_MAX_OBJECTS, Narrow, VariableLengthDescriptor,
+};
 
 /// Parsed variable-length descriptors checked against [`VlenStringReadOptions`].
 #[derive(Clone, Debug, Eq, PartialEq)]
@@ -244,4 +248,39 @@ fn check_vlen_payload_bytes(
         return Err(FormatError::VariableLengthByteLimitExceeded { limit, required });
     }
     Ok(required)
+}
+
+/// Encodes one 16-byte global-heap reference per string with a placeholder collection address.
+///
+/// Each reference stores the string's byte count and its 1-based object index within a collection.
+/// The writer replaces the placeholder addresses after placing those collections.
+///
+/// libhdf5 writes the count in `H5T__vlen_disk_write` (`H5Tvlen.c`, HDF5 1.14.6)
+/// and the heap address and object index in `H5VL__native_blob_put`
+/// (`H5VLnative_blob.c`, HDF5 1.14.6).
+///
+/// # Errors
+///
+/// Returns [`FormatError::ValueTooLargeForRepresentation`] if a string exceeds [`u32::MAX`] bytes.
+pub fn vl_string_reference_bytes(strings: &[String]) -> Result<Vec<u8>, FormatError> {
+    const VL_REF_SIZE: usize = 16;
+
+    let mut raw = Vec::with_capacity(strings.len() * VL_REF_SIZE);
+    let mut encoded = [0; VL_REF_SIZE];
+    for (i, s) in strings.iter().enumerate() {
+        let element_count: u32 = s.len().to_u64().narrow()?;
+        #[expect(
+            clippy::cast_possible_truncation,
+            reason = "1-based heap object index is bounded by GLOBAL_HEAP_MAX_OBJECTS (u16::MAX)"
+        )]
+        let descriptor = VariableLengthDescriptor::new(
+            OffsetWidth::Eight,
+            element_count,
+            StoredAddress::new(0),
+            (i % GLOBAL_HEAP_MAX_OBJECTS + 1) as u32,
+        )?;
+        let written = descriptor.encode_into(&mut encoded)?;
+        raw.extend_from_slice(&encoded[..written]);
+    }
+    Ok(raw)
 }

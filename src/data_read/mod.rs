@@ -6,12 +6,10 @@ mod tests;
 
 #[cfg(feature = "std")]
 pub(crate) use hdf5_pure_data::__private::{NumericDecoder, NumericReadTarget};
-pub(crate) use hdf5_pure_data::__private::{
-    effective_numeric, read_as_f64, read_as_i64, read_as_strings, read_as_u64,
-};
 #[cfg(any(feature = "std", test))]
 pub(crate) use hdf5_pure_data::__private::{
-    read_as_f32, read_as_i8, read_as_i16, read_as_i32, read_as_u8, read_as_u16, read_as_u32,
+    read_as_f32, read_as_f64, read_as_i8, read_as_i16, read_as_i32, read_as_i64, read_as_strings,
+    read_as_u8, read_as_u16, read_as_u32, read_as_u64,
 };
 
 #[cfg(test)]

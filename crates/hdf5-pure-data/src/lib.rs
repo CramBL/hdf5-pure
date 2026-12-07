@@ -53,6 +53,7 @@
 
 extern crate alloc;
 
+mod attr;
 mod compound;
 mod decode;
 mod element;

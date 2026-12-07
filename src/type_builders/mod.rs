@@ -32,7 +32,7 @@ use crate::chunked_write::{ChunkMeta, ChunkOptions, ChunkProvider, FilterKind, S
 use crate::convert::Narrow;
 use crate::data_layout::ChunkedLayoutFlags;
 use crate::dataset_request::StagedFill;
-use crate::dataspace::{Dataspace, MaxExtent};
+use crate::dataspace::MaxExtent;
 use crate::datatype::CharacterSet;
 use crate::datatype::CompoundMember;
 use crate::datatype::Datatype;
@@ -46,7 +46,6 @@ use crate::object_path::ObjectPathBuf;
 use crate::object_path::ObjectTarget;
 use crate::scaleoffset::ScaleOffset;
 use crate::shared_message::DatatypeLocation;
-use crate::types;
 use crate::width::FormatWidths;
 use crate::width::LengthWidth;
 use crate::width::OffsetWidth;
@@ -679,7 +678,7 @@ pub(crate) enum AttrSpec {
     /// the arity of a scalar in MATLAB's sequence shape. Neither alone is
     /// faithful.
     ///
-    /// `message.raw_data` must already be [`vl_string_reference_bytes`] over the
+    /// `message.raw_data` must already be [`data::vl_string_reference_bytes`] over the
     /// same `strings`, so the placeholder count matches the heap objects the
     /// writer will place.
     VerbatimVarLen {
@@ -764,7 +763,7 @@ pub(crate) fn fixed_string_scalar_attr(
     width: Option<NonZeroU32>,
     charset: CharacterSet,
 ) -> AttributeMessage {
-    let encoded = types::encode_fixed_string_scalar(value, width, charset);
+    let encoded = data::encode_fixed_string_scalar(value, width, charset);
     AttributeMessage {
         name: name.to_string(),
         datatype: encoded.datatype,
@@ -784,7 +783,7 @@ pub(crate) fn build_attr_message(
     name: &str,
     value: &AttrValue,
 ) -> Result<AttributeMessage, FormatError> {
-    let encoded = types::encode_attr_value(value)?;
+    let encoded = data::encode_attr_value(value)?;
     Ok(AttributeMessage {
         name: name.to_string(),
         datatype: encoded.datatype,
@@ -792,39 +791,6 @@ pub(crate) fn build_attr_message(
         raw_data: encoded.raw_data,
         datatype_location: DatatypeLocation::Inline,
     })
-}
-
-/// Encodes one 16-byte global-heap reference per string with a placeholder collection address.
-///
-/// Each reference stores the string's byte count and its 1-based object index within a collection.
-/// The collection boundaries match [`build_global_heap_collections`]. The writer replaces the
-/// placeholder addresses after placing those collections.
-///
-/// libhdf5 writes the count in `H5T__vlen_disk_write` (`H5Tvlen.c`, HDF5 1.14.6)
-/// and the heap address and object index in `H5VL__native_blob_put`
-/// (`H5VLnative_blob.c`, HDF5 1.14.6).
-///
-/// # Errors
-///
-/// Returns [`FormatError::ValueTooLargeForRepresentation`] if a string exceeds [`u32::MAX`] bytes.
-pub(crate) fn vl_string_reference_bytes(strings: &[String]) -> Result<Vec<u8>, FormatError> {
-    let mut raw = Vec::with_capacity(strings.len() * VL_REF_SIZE);
-    let mut encoded = [0; VL_REF_SIZE];
-    for (i, s) in strings.iter().enumerate() {
-        #[expect(
-            clippy::cast_possible_truncation,
-            reason = "1-based heap object index is bounded by GLOBAL_HEAP_MAX_OBJECTS (u16::MAX)"
-        )]
-        let descriptor = VariableLengthDescriptor::new(
-            OffsetWidth::Eight,
-            vl_element_count(s.len().to_u64())?,
-            StoredAddress::new(0),
-            (i % GLOBAL_HEAP_MAX_OBJECTS + 1) as u32,
-        )?;
-        let written = descriptor.encode_into(&mut encoded)?;
-        raw.extend_from_slice(&encoded[..written]);
-    }
-    Ok(raw)
 }
 
 /// Builds global heap collections for strings with eight-byte length fields.
@@ -958,7 +924,7 @@ pub(crate) fn stage_vl_elements(
 
 /// Stages references and global-heap collections from borrowed payloads.
 ///
-/// Uses the reference layout described by [`vl_string_reference_bytes`] and the base-element
+/// Uses the reference layout described by [`data::vl_string_reference_bytes`] and the base-element
 /// counts described by [`stage_vl_elements`]. The writer copies each payload into its heap
 /// collection without an intermediate owned element.
 ///
@@ -1333,14 +1299,6 @@ pub(crate) fn patch_vl_refs_at(
 /// The four-byte count preceding the heap ID in `H5T__vlen_disk_write`
 /// (`H5Tvlen.c`, HDF5 2.2.0).
 const VL_COUNT_SIZE: usize = 4;
-
-pub(crate) fn scalar_ds() -> Dataspace {
-    Dataspace::scalar()
-}
-
-pub(crate) fn simple_1d(n: u64) -> Result<Dataspace, FormatError> {
-    Dataspace::simple(vec![n], None)
-}
 
 // ---- Dataset builder ----
 
@@ -2210,7 +2168,7 @@ impl DatasetBuilder {
     pub fn with_ascii_strings(&mut self, values: &[&str]) -> Result<&mut Self, FormatError> {
         self.stage_fixed_strings(
             values,
-            types::derived_string_width(values),
+            data::derived_string_width(values),
             CharacterSet::Ascii,
         )
     }
@@ -2256,7 +2214,7 @@ impl DatasetBuilder {
         values: &[&str],
         width: u32,
     ) -> Result<&mut Self, FormatError> {
-        let width = types::checked_fixed_width(values, width)?;
+        let width = data::checked_fixed_width(values, width)?;
         self.stage_fixed_strings(values, width, CharacterSet::Ascii)
     }
 
@@ -2271,7 +2229,7 @@ impl DatasetBuilder {
     pub fn with_strings(&mut self, values: &[&str]) -> Result<&mut Self, FormatError> {
         self.stage_fixed_strings(
             values,
-            types::derived_string_width(values),
+            data::derived_string_width(values),
             CharacterSet::Utf8,
         )
     }
@@ -2288,7 +2246,7 @@ impl DatasetBuilder {
         values: &[&str],
         width: u32,
     ) -> Result<&mut Self, FormatError> {
-        let width = types::checked_fixed_width(values, width)?;
+        let width = data::checked_fixed_width(values, width)?;
         self.stage_fixed_strings(values, width, CharacterSet::Utf8)
     }
 
@@ -2306,7 +2264,7 @@ impl DatasetBuilder {
         width: NonZeroU32,
         charset: CharacterSet,
     ) -> Result<&mut Self, FormatError> {
-        let (datatype, raw) = types::encode_fixed_string_values(values, width, charset)?;
+        let (datatype, raw) = data::encode_fixed_string_values(values, width, charset)?;
         Ok(self.with_raw_data(datatype, raw, values.len() as u64))
     }
 
@@ -2581,7 +2539,7 @@ impl DatasetBuilder {
         strings: Vec<String>,
         committed_datatype_target: Option<ObjectTarget>,
     ) -> Result<&mut Self, FormatError> {
-        message.raw_data = vl_string_reference_bytes(&strings)?;
+        message.raw_data = data::vl_string_reference_bytes(&strings)?;
         self.attrs.insert(
             message.name.clone(),
             AttrSpec::VerbatimVarLen {
@@ -2910,7 +2868,7 @@ impl GroupBuilder {
         strings: Vec<String>,
         committed_datatype_target: Option<ObjectTarget>,
     ) -> Result<(), FormatError> {
-        message.raw_data = vl_string_reference_bytes(&strings)?;
+        message.raw_data = data::vl_string_reference_bytes(&strings)?;
         self.attrs.insert(
             message.name.clone(),
             AttrSpec::VerbatimVarLen {

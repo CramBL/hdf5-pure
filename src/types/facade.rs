@@ -3,13 +3,14 @@
 use std::collections::HashMap;
 use std::string::String;
 
+use hdf5_pure_data::__private::{self as data, DecodedAttrValue};
+
 use crate::AttrValue;
 use crate::address::{AddressMap, ImageFormat};
 use crate::attribute::AttributeMessage;
 use crate::error::{Error, FormatError};
 use crate::global_heap;
 use crate::source::{Source, SourceReader};
-use crate::types::attr_decode::{self, DecodedAttrValue};
 use crate::width::FormatWidths;
 
 /// Decodes a slice of attribute messages into a name-to-value map.
@@ -56,7 +57,7 @@ pub(super) fn decode_attr_value(
     widths: FormatWidths,
     addresses: AddressMap,
 ) -> Result<DecodedAttrValue, FormatError> {
-    attr_decode::decode_stored_attr_value(
+    data::decode_stored_attr_value(
         &attr.datatype,
         &attr.dataspace,
         &attr.raw_data,

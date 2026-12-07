@@ -988,7 +988,7 @@ impl FileWriter {
         strings: Vec<String>,
         committed_datatype_target: Option<ObjectTarget>,
     ) -> Result<(), FormatError> {
-        message.raw_data = crate::type_builders::vl_string_reference_bytes(&strings)?;
+        message.raw_data = hdf5_pure_data::__private::vl_string_reference_bytes(&strings)?;
         self.root_attrs.insert(
             message.name.clone(),
             AttrSpec::VerbatimVarLen {
