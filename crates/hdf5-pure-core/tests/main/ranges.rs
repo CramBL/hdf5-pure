@@ -164,7 +164,7 @@ fn metadata_frame_range_bounds_the_last_byte(#[case] origin: u64) {
     assert_eq!(range.start(), PhysicalAddress::new(origin));
     assert_eq!(range.end(), PhysicalAddress::new(origin + 3));
     let offset = range.end().checked_distance_from(frame.origin()).unwrap() - 1;
-    let last = frame.read_at(offset, 1).unwrap();
+    let last = frame.borrow_at(offset, 1).unwrap();
     assert_eq!(last.as_ref(), &[3]);
     assert_eq!(last.offset(), origin + 2);
     assert_eq!(last.range().end(), range.end());
