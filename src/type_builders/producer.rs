@@ -2,25 +2,17 @@
 
 use alloc::boxed::Box;
 use alloc::vec::Vec;
-#[cfg(feature = "std")]
 use core::num::{NonZeroU64, NonZeroUsize};
 use core::panic::AssertUnwindSafe;
 
-#[cfg(feature = "std")]
-use crate::chunked_write::StorageAllocation;
-use crate::chunked_write::{ByteSink, ChunkProvider};
-#[cfg(feature = "std")]
+use crate::chunked_write::{ByteSink, StorageAllocation};
 use crate::convert::Narrow;
-#[cfg(feature = "std")]
 use crate::datatype::Datatype;
 use crate::error::FormatError;
 use crate::file_emission::EmissionError;
-#[cfg(feature = "std")]
 use crate::file_writer::{MAX_DATASET_RANK, UNLIMITED_DIMENSION};
-#[cfg(feature = "std")]
 use crate::width::OffsetWidth;
 
-#[cfg(feature = "std")]
 use super::DatasetBuilder;
 
 /// Supplies raw element bytes for a contiguous dataset on demand, one block at a time.
@@ -34,7 +26,6 @@ use super::DatasetBuilder;
 /// The writer plans file layout from the dataset's datatype and shape alone and invokes
 /// [`block_bytes`](Self::block_bytes) only during file emission, once per block in ascending
 /// index order. For an empty dataset, the writer never calls `block_bytes`.
-#[cfg(feature = "std")]
 pub trait DatasetDataProducer: Send + Sync {
     /// Appends the raw element bytes for `block` to `out`.
     ///
@@ -55,7 +46,6 @@ pub trait DatasetDataProducer: Send + Sync {
 ///
 /// The writer passes a `DatasetBlock` to [`DatasetDataProducer::block_bytes`] for each block in
 /// ascending index order.
-#[cfg(feature = "std")]
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct DatasetBlock {
     index: usize,
@@ -65,7 +55,6 @@ pub struct DatasetBlock {
     byte_len: usize,
 }
 
-#[cfg(feature = "std")]
 impl DatasetBlock {
     /// Returns the zero-based index of this block.
     pub const fn index(&self) -> usize {
@@ -98,7 +87,6 @@ impl DatasetBlock {
     }
 }
 
-#[cfg(feature = "std")]
 impl DatasetBuilder {
     /// Stages a contiguous dataset whose raw element bytes are generated on demand by `producer`.
     ///
@@ -174,6 +162,35 @@ impl DatasetBuilder {
         block_elements: NonZeroU64,
         producer: Box<dyn DatasetDataProducer>,
     ) -> Result<&mut Self, FormatError> {
+        self.check_data_producer_compatible()?;
+        let plan = ContiguousProductionPlan::new(datatype, shape, block_elements)?;
+        self.with_planned_data_producer(plan, producer)
+    }
+
+    /// Stages a producer-backed contiguous dataset from a precomputed [`ContiguousProductionPlan`].
+    ///
+    /// Callers that validate the datatype and shape before creating or mutating a dataset
+    /// construct the plan first and pass it here.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`FormatError::ConflictingDatasetStorage`],
+    /// [`FormatError::DatasetProducerRequiresContiguousStorage`], or
+    /// [`FormatError::DatasetProducerProvenanceUnsupported`] if incompatible storage, chunking,
+    /// a maximum shape, or an element checksum is already configured on this builder.
+    pub(crate) fn with_planned_data_producer(
+        &mut self,
+        plan: ContiguousProductionPlan,
+        producer: Box<dyn DatasetDataProducer>,
+    ) -> Result<&mut Self, FormatError> {
+        self.check_data_producer_compatible()?;
+        self.datatype = Some(plan.datatype().clone());
+        self.shape = Some(plan.shape().to_vec());
+        self.produced = Some(ProducedPayload::new(plan, producer));
+        Ok(self)
+    }
+
+    fn check_data_producer_compatible(&self) -> Result<(), FormatError> {
         if self.data.is_some()
             || self.raw_chunks.is_some()
             || self.produced.is_some()
@@ -193,16 +210,11 @@ impl DatasetBuilder {
         if self.provenance.is_some() {
             return Err(FormatError::DatasetProducerProvenanceUnsupported);
         }
-        let plan = ContiguousProductionPlan::new(datatype, shape, block_elements)?;
-        self.datatype = Some(plan.datatype().clone());
-        self.shape = Some(plan.shape().to_vec());
-        self.produced = Some(ProducedPayload::planned(plan, producer));
-        Ok(self)
+        Ok(())
     }
 }
 
 /// Precomputed block geometry for a producer-backed contiguous dataset.
-#[cfg(feature = "std")]
 #[derive(Clone, Debug, PartialEq)]
 pub(crate) struct ContiguousProductionPlan {
     datatype: Datatype,
@@ -216,7 +228,6 @@ pub(crate) struct ContiguousProductionPlan {
     last_block_bytes: usize,
 }
 
-#[cfg(feature = "std")]
 impl ContiguousProductionPlan {
     pub(crate) fn new(
         datatype: Datatype,
@@ -341,116 +352,35 @@ impl ContiguousProductionPlan {
 
 /// Staged producer payload for a contiguous dataset whose element bytes are emitted on demand.
 pub(crate) struct ProducedPayload {
-    source: ProducedSource,
+    plan: Box<ContiguousProductionPlan>,
+    producer: AssertUnwindSafe<Box<dyn DatasetDataProducer>>,
 }
 
 impl ProducedPayload {
-    pub(crate) fn raw_blocks(
-        total_bytes: u64,
-        block_bytes: u64,
-        provider: Box<dyn ChunkProvider>,
-    ) -> Self {
-        Self {
-            source: ProducedSource::RawBlocks {
-                total_bytes,
-                block_bytes,
-                provider: AssertUnwindSafe(provider),
-            },
-        }
-    }
-
-    #[cfg(feature = "std")]
-    pub(crate) fn planned(
+    pub(crate) fn new(
         plan: ContiguousProductionPlan,
         producer: Box<dyn DatasetDataProducer>,
     ) -> Self {
         Self {
-            source: ProducedSource::Planned {
-                plan: Box::new(plan),
-                producer: AssertUnwindSafe(producer),
-            },
+            plan: Box::new(plan),
+            producer: AssertUnwindSafe(producer),
         }
     }
 
     pub(crate) fn total_bytes(&self) -> u64 {
-        match &self.source {
-            ProducedSource::RawBlocks { total_bytes, .. } => *total_bytes,
-            #[cfg(feature = "std")]
-            ProducedSource::Planned { plan, .. } => plan.total_bytes(),
-        }
+        self.plan.total_bytes()
     }
 
-    #[cfg(feature = "std")]
-    pub(crate) fn plan(&self) -> Option<&ContiguousProductionPlan> {
-        match &self.source {
-            ProducedSource::RawBlocks { .. } => None,
-            ProducedSource::Planned { plan, .. } => Some(plan),
-        }
+    pub(crate) fn plan(&self) -> &ContiguousProductionPlan {
+        &self.plan
     }
 
     pub(crate) fn emit<S: ByteSink>(&self, sink: &mut S) -> Result<(), EmissionError<S::Error>> {
-        match &self.source {
-            ProducedSource::RawBlocks {
-                total_bytes,
-                block_bytes,
-                provider,
-            } => emit_raw_blocks(sink, provider.0.as_ref(), *total_bytes, *block_bytes),
-            #[cfg(feature = "std")]
-            ProducedSource::Planned { plan, producer } => {
-                emit_planned_data(sink, plan, producer.0.as_ref())
-            }
-        }
+        emit_planned_data(sink, &self.plan, self.producer.0.as_ref())
     }
-}
-
-enum ProducedSource {
-    #[cfg(feature = "std")]
-    Planned {
-        plan: Box<ContiguousProductionPlan>,
-        producer: AssertUnwindSafe<Box<dyn DatasetDataProducer>>,
-    },
-    RawBlocks {
-        total_bytes: u64,
-        block_bytes: u64,
-        provider: AssertUnwindSafe<Box<dyn ChunkProvider>>,
-    },
-}
-
-/// Writes a contiguous region from a raw-block [`ChunkProvider`] using one reusable buffer.
-fn emit_raw_blocks<S: ByteSink>(
-    sink: &mut S,
-    provider: &dyn ChunkProvider,
-    total_bytes: u64,
-    block_bytes: u64,
-) -> Result<(), EmissionError<S::Error>> {
-    if block_bytes == 0 && total_bytes > 0 {
-        return Err(FormatError::SerializationError(
-            "a produced dataset declared a zero-length block".into(),
-        )
-        .into());
-    }
-    let mut block = Vec::new();
-    let mut written = 0u64;
-    let mut index = 0usize;
-    while written < total_bytes {
-        let expected = block_bytes.min(total_bytes - written);
-        block.clear();
-        provider.chunk_bytes(index, &mut block)?;
-        if block.len() as u64 != expected {
-            return Err(FormatError::SerializationError(
-                "a produced dataset's block does not match its planned size".into(),
-            )
-            .into());
-        }
-        sink.put(&block).map_err(EmissionError::Sink)?;
-        written += expected;
-        index += 1;
-    }
-    Ok(())
 }
 
 /// Writes a contiguous dataset from a [`DatasetDataProducer`] using one reusable buffer.
-#[cfg(feature = "std")]
 fn emit_planned_data<S: ByteSink>(
     sink: &mut S,
     plan: &ContiguousProductionPlan,
@@ -477,24 +407,16 @@ fn emit_planned_data<S: ByteSink>(
 
 #[cfg(test)]
 mod tests {
-    #[cfg(feature = "std")]
     use core::num::NonZeroU64;
 
-    #[cfg(feature = "std")]
     use crate::VariableLengthType;
-    #[cfg(feature = "std")]
     use crate::datatype::{CharacterSet, Datatype, ReferenceType, StringPadding};
-    #[cfg(feature = "std")]
     use crate::error::FormatError;
-    #[cfg(feature = "std")]
     use crate::file_writer::{MAX_DATASET_RANK, UNLIMITED_DIMENSION};
-    #[cfg(feature = "std")]
     use crate::type_builders::{self, CompoundTypeBuilder};
 
-    #[cfg(feature = "std")]
     use super::ContiguousProductionPlan;
 
-    #[cfg(feature = "std")]
     #[test]
     fn plan_derives_empty_scalar_exact_and_partial_final_blocks() {
         let empty = ContiguousProductionPlan::new(
@@ -561,7 +483,6 @@ mod tests {
         assert_eq!(partial.block(3), None);
     }
 
-    #[cfg(feature = "std")]
     #[test]
     fn plan_rejects_variable_length_and_reference_datatypes_at_any_depth() {
         let vl_string = type_builders::make_vlen_string_type(CharacterSet::Utf8);
@@ -609,7 +530,6 @@ mod tests {
         }
     }
 
-    #[cfg(feature = "std")]
     #[test]
     fn plan_rejects_zero_sized_datatypes_and_invalid_shapes() {
         let zero_string = Datatype::String {

@@ -2136,11 +2136,9 @@ pub(crate) struct ChunkMeta {
     pub(crate) filter_mask: u32,
 }
 
-/// Supplies stored chunks or contiguous data blocks on demand.
+/// Supplies stored chunks on demand.
 ///
-/// Chunked emitters request bytes in dense chunk-grid order. For contiguous data produced with
-/// [`with_produced_data`](crate::type_builders::DatasetBuilder::with_produced_data),
-/// the emitter requests consecutive blocks.
+/// Chunked emitters request bytes in dense chunk-grid order.
 ///
 /// The emitter reuses one scratch buffer. Provider-owned payloads and source caches have separate
 /// storage.
@@ -2148,12 +2146,10 @@ pub(crate) struct ChunkMeta {
 /// `Send + Sync` preserves the auto traits of a
 /// [`DatasetBuilder`](crate::type_builders::DatasetBuilder) holding a boxed provider.
 pub(crate) trait ChunkProvider: Send + Sync {
-    /// Appends block `index` to the empty scratch buffer `out`.
+    /// Appends chunk `index` to the empty scratch buffer `out`.
     ///
-    /// For chunked emission, `index` is a dense grid position and the returned length must equal
-    /// the matching [`ChunkMeta::compressed_size`]. For contiguous produced data, `index` is a
-    /// consecutive block number and the length must be the smaller of the declared block size and
-    /// the remaining byte count.
+    /// `index` is a dense grid position and the returned length must equal the matching
+    /// [`ChunkMeta::compressed_size`].
     ///
     /// The writer passes the same buffer on each call. Implementations can retain its capacity by
     /// appending bytes.

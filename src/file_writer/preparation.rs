@@ -161,7 +161,7 @@ impl PreparedDataset {
         } = metadata;
         require_reference_width(widths, &dt)?;
         if widths.offsets != OffsetWidth::Eight
-            && (storage.produced().is_some() || storage.chunks().is_some())
+            && storage.chunks().is_some()
             && hdf5_pure_format::__private::datatype_holds_variable_length(&dt)
         {
             return Err(FormatError::VariableLengthProviderUnsupported {
@@ -224,13 +224,14 @@ impl PreparedDataset {
     ///
     /// The element buffer or provider stays in prepared storage.
     pub(super) fn contiguous_data(&self) -> DsData<'static> {
-        match self.storage.produced() {
-            Some(p) => DsData::Produced {
+        #[cfg(feature = "std")]
+        if let Some(p) = self.storage.produced() {
+            return DsData::Produced {
                 total_bytes: p.total_bytes(),
-            },
-            None => DsData::InMemory {
-                len: self.storage.raw().len() as u64,
-            },
+            };
+        }
+        DsData::InMemory {
+            len: self.storage.raw().len() as u64,
         }
     }
 
@@ -414,10 +415,11 @@ impl PreparedDataset {
 
     /// Returns the contiguous payload length, including a provider's declared length.
     pub(super) fn contiguous_len(&self) -> u64 {
-        match self.storage.produced() {
-            Some(p) => p.total_bytes(),
-            None => self.storage.raw().len() as u64,
+        #[cfg(feature = "std")]
+        if let Some(p) = self.storage.produced() {
+            return p.total_bytes();
         }
+        self.storage.raw().len() as u64
     }
 
     /// Encodes the dataset's resolved element bytes into an address-independent chunk set.
@@ -844,6 +846,7 @@ pub(super) enum DsData<'a> {
     InMemory { len: u64 },
     /// A contiguous region written block by block from the provider held in the
     /// dataset's prepared storage.
+    #[cfg(feature = "std")]
     Produced {
         /// Bytes the whole region occupies.
         total_bytes: u64,
@@ -911,6 +914,7 @@ impl DsData<'_> {
                     .as_ref();
                 payload.emit_payload(sink, provider)
             }
+            #[cfg(feature = "std")]
             DsData::Produced { .. } => {
                 let payload = storage.produced().ok_or_else(|| {
                     FormatError::Internal("a produced region requires a prepared producer".into())
@@ -966,6 +970,7 @@ impl DsData<'_> {
         match self {
             DsData::Encoded { len, .. } | DsData::Streamed { len, .. } => *len,
             DsData::InMemory { len } => *len,
+            #[cfg(feature = "std")]
             DsData::Produced { total_bytes, .. } => *total_bytes,
         }
     }
@@ -992,8 +997,9 @@ impl DsData<'_> {
             } => array.emit(&payload.index_slots()?, addresses, emit),
             Self::Encoded { array: None, .. }
             | Self::Streamed { array: None, .. }
-            | Self::InMemory { .. }
-            | Self::Produced { .. } => Ok(()),
+            | Self::InMemory { .. } => Ok(()),
+            #[cfg(feature = "std")]
+            Self::Produced { .. } => Ok(()),
         }
     }
 }
@@ -1220,7 +1226,7 @@ fn inconsistent_chunk_measurement() -> FormatError {
 pub(super) fn vl_element_bytes_absent(link_name: &str) -> FormatError {
     // VL staging goes only to a dataset whose bytes are in memory: a
     // chunked one is patched before its chunks are encoded, and
-    // `with_produced_data` debug-asserts against the combination.
+    // `with_data_producer` rejects variable-length datatypes and staging conflicts.
     debug_assert!(
         false,
         "a staged VL-string dataset holds its element bytes in memory"
@@ -1390,6 +1396,8 @@ mod tests {
     use alloc::vec;
     use alloc::vec::Vec;
 
+    #[cfg(feature = "std")]
+    use core::num::NonZeroU64;
     use core::num::NonZeroUsize;
     use core::sync::atomic::{AtomicUsize, Ordering};
 
@@ -1427,10 +1435,13 @@ mod tests {
     use crate::shared_message::ResolvedBody;
     use crate::type_builders::DatasetBuilder;
     use crate::type_builders::SharedHeapCollections;
+    #[cfg(feature = "std")]
+    use crate::type_builders::{DatasetBlock, DatasetDataProducer};
     use crate::width::FormatWidths;
     use crate::width::LengthWidth;
     use crate::width::OffsetWidth;
 
+    #[cfg(feature = "std")]
     #[rstest]
     #[case::contiguous_two(false, false, LengthWidth::Two)]
     #[case::contiguous_four(false, false, LengthWidth::Four)]
@@ -1471,7 +1482,14 @@ mod tests {
                 provider,
             );
         } else {
-            builder.with_produced_data(crate::make_i32_type(), &[4], 16, 8, provider);
+            builder
+                .with_data_producer(
+                    crate::make_i32_type(),
+                    &[4],
+                    NonZeroU64::new(2).unwrap(),
+                    provider,
+                )
+                .unwrap();
         }
         let (dataset, heaps) = PreparedDataset::prepare_with_widths(
             widths,
@@ -2271,33 +2289,28 @@ mod tests {
     #[rstest]
     #[case::two(OffsetWidth::Two)]
     #[case::four(OffsetWidth::Four)]
-    fn narrow_variable_length_providers_are_rejected_before_reads(
+    fn narrow_variable_length_chunk_providers_are_rejected_before_reads(
         #[case] offsets: OffsetWidth,
-        #[values(false, true)] chunked: bool,
     ) {
         let calls = Arc::new(AtomicUsize::new(0));
         let provider = Box::new(CountingProvider(Arc::clone(&calls)));
         let mut builder = DatasetBuilder::new("values");
         let datatype =
             Datatype::VariableLength(VariableLengthType::sequence(crate::make_i32_type()));
-        if chunked {
-            builder.with_raw_chunks_lazy(
-                datatype,
-                &[1],
-                None,
-                &[1],
-                NonZeroUsize::new(16).unwrap(),
-                ChunkedLayoutFlags::NONE,
-                None,
-                vec![ChunkMeta {
-                    compressed_size: 16,
-                    filter_mask: 0,
-                }],
-                provider,
-            );
-        } else {
-            builder.with_produced_data(datatype, &[1], 16, 16, provider);
-        }
+        builder.with_raw_chunks_lazy(
+            datatype,
+            &[1],
+            None,
+            &[1],
+            NonZeroUsize::new(16).unwrap(),
+            ChunkedLayoutFlags::NONE,
+            None,
+            vec![ChunkMeta {
+                compressed_size: 16,
+                filter_mask: 0,
+            }],
+            provider,
+        );
         let error = PreparedDataset::prepare_with_widths(
             FormatWidths {
                 offsets,
@@ -2326,6 +2339,13 @@ mod tests {
             out.extend_from_slice(&first.to_le_bytes());
             out.extend_from_slice(&(first + 1).to_le_bytes());
             Ok(())
+        }
+    }
+
+    #[cfg(feature = "std")]
+    impl DatasetDataProducer for CountingProvider {
+        fn block_bytes(&self, block: DatasetBlock, out: &mut Vec<u8>) -> Result<(), FormatError> {
+            self.chunk_bytes(block.index(), out)
         }
     }
 }

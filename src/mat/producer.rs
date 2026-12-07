@@ -36,14 +36,14 @@
 //! transpose, `[samples, channels]`, stores channel 0's entire history before
 //! channel 1's, so no producer can emit it as an acquisition proceeds.
 
-use crate::chunked_write::ChunkProvider;
+use std::sync::{Arc, Mutex};
+
 use crate::convert::Narrow;
 use crate::datatype::Datatype;
 use crate::error::FormatError;
 use crate::mat::class::MatClass;
 use crate::mat::error::MatError;
-use crate::type_builders::{self, CompoundTypeBuilder};
-use std::sync::{Arc, Mutex};
+use crate::type_builders::{self, CompoundTypeBuilder, DatasetBlock, DatasetDataProducer};
 
 /// Target block size: 1 MiB. Blocks contain whole elements. An element larger
 /// than the target occupies a block by itself.
@@ -267,14 +267,13 @@ fn too_large(value: u64) -> MatError {
 /// Adapts a [`DataProducer`] to the writer's block provider: checks each block's
 /// length and carries a producer's own error back out.
 ///
-/// In [`ChunkProvider::chunk_bytes`], the adapter returns `Result<(), FormatError>`.
+/// In [`DatasetDataProducer::block_bytes`], the adapter returns `Result<(), FormatError>`.
 /// When the producer fails, [`ProducerChunks`] stores the first [`MatError`] and returns
 /// a [`FormatError::SerializationError`] placeholder. [`MatBuilder`](crate::mat::MatBuilder)'s
 /// finalizer retrieves the stored error when locking succeeds. If the slot is empty or the
 /// lock is poisoned, the finalizer falls back to the HDF5 error.
 pub(crate) struct ProducerChunks {
     pub(crate) producer: Box<dyn DataProducer>,
-    pub(crate) blocking: Blocking,
     pub(crate) error: Arc<Mutex<Option<MatError>>>,
 }
 
@@ -294,16 +293,21 @@ impl ProducerChunks {
     }
 }
 
-impl ChunkProvider for ProducerChunks {
-    fn chunk_bytes(&self, index: usize, out: &mut Vec<u8>) -> Result<(), FormatError> {
-        let block = self.blocking.block(index);
-        let expected = block.len();
-        if let Err(e) = self.producer.block_bytes(block, out) {
+impl DatasetDataProducer for ProducerChunks {
+    fn block_bytes(&self, block: DatasetBlock, out: &mut Vec<u8>) -> Result<(), FormatError> {
+        let mat_block = Block {
+            index: block.index(),
+            first_element: block.first_element(),
+            elements: block.element_count(),
+            element_size: block.element_size(),
+        };
+        let expected = block.byte_len();
+        if let Err(e) = self.producer.block_bytes(mat_block, out) {
             return Err(self.fail(e));
         }
         if out.len() != expected {
             return Err(self.fail(MatError::BlockSizeMismatch {
-                block: index,
+                block: block.index(),
                 expected,
                 actual: out.len(),
             }));

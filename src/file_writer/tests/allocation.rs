@@ -1,5 +1,6 @@
 //! Allocation bounds and payload-read checks for PAGE file creation.
 
+use core::num::NonZeroU64;
 use std::sync::Arc;
 use std::sync::atomic::AtomicUsize;
 use std::sync::atomic::Ordering;
@@ -9,12 +10,13 @@ use rstest::rstest;
 use test_util::allocation;
 
 use super::super::{DatatypeLocation, FileWriter, WIDTHS};
+use crate::DatasetBlock;
+use crate::DatasetDataProducer;
 use crate::File;
 use crate::FileSpacePageSize;
 use crate::FileSpaceSettings;
 use crate::FileSpaceStrategy;
 use crate::Layout;
-use crate::chunked_write::ChunkProvider;
 use crate::error::FormatError;
 use crate::type_builders;
 
@@ -72,16 +74,18 @@ fn paged_creation_bounds_metadata_and_reads_each_payload_once(
     let mut writer = FileWriter::new();
     writer.with_file_space_settings(settings);
     for (index, name) in names.iter().enumerate() {
-        writer.create_dataset(name).with_produced_data(
-            crate::make_i32_type(),
-            &[4],
-            16,
-            16,
-            Box::new(CountingProvider {
-                value: i32::try_from(index).unwrap(),
-                reads: Arc::clone(&reads),
-            }),
-        );
+        writer
+            .create_dataset(name)
+            .with_data_producer(
+                crate::make_i32_type(),
+                &[4],
+                NonZeroU64::new(4).unwrap(),
+                Box::new(CountingProvider {
+                    value: i32::try_from(index).unwrap(),
+                    reads: Arc::clone(&reads),
+                }),
+            )
+            .unwrap();
     }
     assert_eq!(reads.load(Ordering::Relaxed), 0);
     let (control, positive) =
@@ -175,9 +179,9 @@ struct CountingProvider {
     reads: Arc<AtomicUsize>,
 }
 
-impl ChunkProvider for CountingProvider {
-    fn chunk_bytes(&self, index: usize, out: &mut Vec<u8>) -> Result<(), FormatError> {
-        if index != 0 {
+impl DatasetDataProducer for CountingProvider {
+    fn block_bytes(&self, block: DatasetBlock, out: &mut Vec<u8>) -> Result<(), FormatError> {
+        if block.index() != 0 {
             return Err(FormatError::Internal(
                 "a contiguous test payload has one block".into(),
             ));
