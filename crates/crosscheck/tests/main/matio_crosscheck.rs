@@ -438,7 +438,7 @@ impl Drop for MatVar {
 // Tests
 // =======================================================================
 
-use hdf5_pure::mat::{self, ComplexI16, Matrix};
+use hdf5_pure_mat::{self as mat, ComplexI16, Matrix};
 use serde::{Deserialize, Serialize};
 
 use test_util_hdf5::lock;
@@ -717,7 +717,7 @@ fn full_roundtrip_via_matio() {
 /// datasets with a unit dimension into Vec1D and lose the orientation.
 #[test]
 fn hdf5_pure_reads_column_vector_matrix_from_matio() {
-    use hdf5_pure::mat::Matrix;
+    use hdf5_pure_mat::Matrix;
     let _g = lock::matio_lock();
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("colvec.mat");
@@ -740,7 +740,7 @@ fn hdf5_pure_reads_column_vector_matrix_from_matio() {
 /// Companion: row-vector matrix from matio round-trips as (1, N).
 #[test]
 fn hdf5_pure_reads_row_vector_matrix_from_matio() {
-    use hdf5_pure::mat::Matrix;
+    use hdf5_pure_mat::Matrix;
     let _g = lock::matio_lock();
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("rowvec.mat");
@@ -867,7 +867,7 @@ fn hdf5_pure_reads_complex_int16_written_by_matio() {
     // payload bytes come out identical to matio's, interleaved `(re, im)`
     // little-endian pairs.
     let ours = dir.path().join("ours_capture.mat");
-    let mut mb = hdf5_pure::mat::MatBuilder::new(hdf5_pure::mat::Options::default());
+    let mut mb = mat::MatBuilder::new(mat::Options::default());
     mb.write_complex_i16(
         "samples",
         &[1, 3],

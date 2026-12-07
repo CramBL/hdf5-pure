@@ -7,7 +7,7 @@
 //! object references. `None` becomes `struct([])` (an empty struct array)
 //! so every cell slot has a well-defined MATLAB type.
 
-use hdf5_pure::mat;
+use hdf5_pure_mat as mat;
 use libhdf5::types::{FixedAscii, TypeDescriptor};
 use libhdf5::{ObjectReference1, ReferencedObject};
 use serde::{Deserialize, Serialize};

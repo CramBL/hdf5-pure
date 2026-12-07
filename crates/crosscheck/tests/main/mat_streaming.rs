@@ -10,7 +10,7 @@
 //! Every call here goes through the safe `hdf5-metno` API, which serializes its
 //! own C calls through an internal lock, so these tests need no extra guard.
 
-use hdf5_pure::mat::{Block, Blocking, DataProducer, MatBuilder, MatError, Options};
+use hdf5_pure_mat::{Block, Blocking, DataProducer, MatBuilder, MatError, Options};
 
 /// Generates `f64` elements, generating each value from its index without
 /// retaining the complete dataset. Its expected values are computable.

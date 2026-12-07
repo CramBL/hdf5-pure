@@ -42,10 +42,6 @@ members = ["crates/*"]
 exclude = ["fuzz"]
 resolver = "3"
 
-# Ignore workspace dependencies with no workspace consumer.
-[workspace.metadata.cargo-shear]
-ignored = ["hdf5-pure-mat"]
-
 # The metadata every published crate shares. The release tooling writes the version here and below.
 [workspace.package]
 version = "0.48.0"

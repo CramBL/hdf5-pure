@@ -4,7 +4,7 @@
 //! files we produce are valid HDF5 and follow MATLAB conventions that other
 //! tools (scipy, MATLAB itself) should also accept.
 
-use hdf5_pure::mat::{self, Complex64, ComplexI16, Matrix};
+use hdf5_pure_mat::{self as mat, Complex64, ComplexI16, Matrix};
 use serde::{Deserialize, Serialize};
 
 #[derive(Serialize, Deserialize, Debug, PartialEq)]
