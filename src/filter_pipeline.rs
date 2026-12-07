@@ -15,6 +15,7 @@ pub use hdf5_pure_filter::__private::FILTER_ZFP;
 pub use hdf5_pure_filter::__private::H5Z_FLAG_OPTIONAL;
 pub use hdf5_pure_format::__private::FilterDescription;
 pub use hdf5_pure_format::__private::FilterPipeline;
+#[cfg(any(feature = "std", test))]
 pub(crate) use hdf5_pure_metadata::__private::FilterStepsRef;
 
 /// An original Filter Pipeline body checked by the decoder and retained for verbatim emission.

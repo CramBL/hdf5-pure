@@ -51,7 +51,9 @@ use crate::width::FormatWidths;
 use crate::width::LengthWidth;
 use crate::width::OffsetWidth;
 
+#[cfg(any(test, doc))]
 pub(crate) use hdf5_pure_data::__private::ChunkTraversal;
+pub(crate) use hdf5_pure_data::__private::StorageAllocation;
 
 pub(crate) use self::array::ArrayMeasure;
 
@@ -685,23 +687,6 @@ pub(crate) fn split_into_chunks(
         Ok(())
     })?;
     Ok(buffers)
-}
-
-/// Whether the writer allocates element storage for the declared dataspace.
-///
-/// An unallocated dataset can have a nonempty shape. Reads return the fill value for elements
-/// without storage. Callers select the allocation policy independently of the shape and payload.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(crate) enum StorageAllocation {
-    /// Storage covers the dataspace: a chunk in every grid slot the shape
-    /// implies, or a contiguous run of every element's bytes.
-    Allocated,
-    /// Declares the dataspace without allocating chunks or contiguous element bytes.
-    ///
-    /// Contiguous and fixed-grid chunked layouts store an undefined address. An unlimited
-    /// chunked dataset with zero elements also has an undefined index address. For a nonempty
-    /// unlimited dataspace, the writer allocates an empty Extensible Array index.
-    Unallocated,
 }
 
 /// The chunk indexing type and allocation state used for layout sizing and emission.

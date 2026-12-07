@@ -11,11 +11,11 @@ mod test_helpers;
     )
 )]
 pub(crate) use hdf5_pure_data::__private::chunk_context_from_datatype;
+pub(crate) use hdf5_pure_data::__private::chunk_context_from_stored_datatype;
+#[cfg(any(test, doc))]
+pub(crate) use hdf5_pure_data::__private::compress_chunk_with;
 #[cfg(test)]
 pub(crate) use hdf5_pure_data::__private::zfp_element_type_from_datatype;
-pub(crate) use hdf5_pure_data::__private::{
-    chunk_context_from_stored_datatype, compress_chunk_with,
-};
 pub use hdf5_pure_filter::__private::{ChunkContext, FilterScratch};
 
 #[cfg(test)]

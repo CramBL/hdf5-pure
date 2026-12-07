@@ -3,7 +3,7 @@
 #[cfg(test)]
 pub(crate) use hdf5_pure_data::__private::decode_chunk;
 pub(crate) use hdf5_pure_data::__private::{
-    ChunkDecoding, PreparedChunkedRegion, PreparedWholeRead, SelectedAssembly, WholeAssembly,
+    PreparedChunkedRegion, PreparedWholeRead, SelectedAssembly, WholeAssembly,
     prepare_chunked_region, prepare_whole_read,
 };
 #[cfg(feature = "std")]
