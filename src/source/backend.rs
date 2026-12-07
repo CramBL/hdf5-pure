@@ -1,10 +1,6 @@
-#[cfg(not(feature = "std"))]
+use alloc::collections::BTreeMap;
 use alloc::vec::Vec;
 
-#[cfg(feature = "std")]
-use std::collections::BTreeMap;
-
-#[cfg(feature = "std")]
 use hdf5_pure_core::__private::MetadataCacheStatsFields;
 use hdf5_pure_core::__private::{FileRange, MetadataBytesExt, ReadAt, ResidentReadAt};
 #[cfg(test)]
@@ -14,7 +10,6 @@ use hdf5_pure_core::AddressRange;
 use hdf5_pure_core::MetadataBytes;
 use hdf5_pure_core::PhysicalAddress;
 pub use hdf5_pure_core::Source;
-#[cfg(any(feature = "std", test, doc))]
 pub use hdf5_pure_core::{MetadataCacheConfig, MetadataCacheStats};
 
 #[cfg(test)]
@@ -34,10 +29,8 @@ use crate::error::FormatError;
 ///
 /// Metadata parsers index returned bytes using the length passed to the read. A source that
 /// returns a different extent or origin is rejected with [`FormatError::Source`] before parsing.
-#[cfg(feature = "std")]
 pub(crate) struct ValidatedSource<S>(S);
 
-#[cfg(feature = "std")]
 impl<S> ValidatedSource<S> {
     pub(crate) fn new(inner: S) -> Self {
         Self(inner)
@@ -49,17 +42,11 @@ impl<S> ValidatedSource<S> {
     ///
     /// Returns [`FormatError::Source`] if `bytes.len()` differs from `len`.
     fn check(offset: u64, len: usize, bytes: Vec<u8>) -> Result<Vec<u8>, FormatError> {
-        if bytes.len() == len {
-            return Ok(bytes);
-        }
-        Err(FormatError::Source(std::format!(
-            "the source returned {} bytes for a {len}-byte read at offset {offset}",
-            bytes.len()
-        )))
+        require_metadata_length(offset, len, bytes.len())?;
+        Ok(bytes)
     }
 }
 
-#[cfg(feature = "std")]
 impl<S: Source> Source for ValidatedSource<S> {
     fn len(&self) -> u64 {
         self.0.len()
@@ -225,7 +212,6 @@ fn metadata_range(origin: u64, offset: u64, len: usize) -> Result<FileRange, For
     )
 }
 
-#[cfg(feature = "std")]
 fn require_metadata_length(offset: u64, len: usize, actual: usize) -> Result<(), FormatError> {
     if actual != len {
         return Err(FormatError::Source(alloc::format!(
@@ -287,20 +273,193 @@ impl<T: AsRef<[u8]>> Source for BytesSource<T> {
 }
 
 // ---------------------------------------------------------------------------
-// Metadata-caching wrapper (std)
+// Metadata-caching wrapper
 // ---------------------------------------------------------------------------
 
-#[cfg(feature = "std")]
-struct CachedMetadataRead {
-    bytes: MetadataBytes<'static>,
-    last_access: u64,
+/// A [`Source`] wrapper with a bounded cache for metadata reads.
+///
+/// Metadata reads borrow resident bytes or share owned allocations through
+/// [`Source::read_metadata`]. Only owned backing allocations are admitted. Eligible borrowed
+/// reads are counted as misses. The owned adapter,
+/// [`Source::read_metadata_at`], returns a vector. Raw dataset payloads use
+/// [`Source::read_exact_at`] and bypass this cache.
+///
+/// The configured byte budget covers retained payload capacity. An owner held outside the cache
+/// may keep an allocation alive after eviction. Separate reads do not form an atomic snapshot.
+///
+/// This wrapper is available without the `std` feature. With `std`, it serializes cache access
+/// with `std::sync::Mutex`, so it is `Sync` when `S` is `Sync`. Without `std`, it uses
+/// [`core::cell::RefCell`] and is not `Sync`.
+pub struct MetadataCachingSource<S> {
+    inner: S,
+    cache: LockedMetadataCache,
+}
+
+impl<S> MetadataCachingSource<S> {
+    /// Wraps a source with the supplied metadata-cache configuration.
+    pub fn new(inner: S, config: MetadataCacheConfig) -> Self {
+        Self {
+            inner,
+            cache: LockedMetadataCache::new(config),
+        }
+    }
+}
+
+impl<S: Source> Source for MetadataCachingSource<S> {
+    fn len(&self) -> u64 {
+        self.inner.len()
+    }
+
+    fn read_at(&self, offset: u64, buf: &mut [u8]) -> Result<(), FormatError> {
+        self.inner.read_at(offset, buf)
+    }
+
+    fn read_exact_at(&self, offset: u64, len: usize) -> Result<Vec<u8>, FormatError> {
+        self.inner.read_exact_at(offset, len)
+    }
+
+    fn read_metadata_at(&self, offset: u64, len: usize) -> Result<Vec<u8>, FormatError> {
+        Ok(self.read_metadata(offset, len)?.into_vec())
+    }
+
+    fn metadata_origin(&self) -> Result<u64, FormatError> {
+        self.inner.metadata_origin()
+    }
+
+    fn read_metadata(&self, offset: u64, len: usize) -> Result<MetadataBytes<'_>, FormatError> {
+        self.cache
+            .read_through(offset, len, || self.inner.read_metadata(offset, len))
+    }
+
+    /// Returns cache statistics, or `None` if the configuration disables caching.
+    fn metadata_cache_stats(&self) -> Option<MetadataCacheStats> {
+        self.cache.stats()
+    }
+
+    fn reset_metadata_cache_stats(&self) {
+        self.cache.reset_stats();
+    }
+}
+
+/// A [`MetadataReadCache`] paired with its [`MetadataCacheConfig`] and interior mutability.
+///
+/// With the `std` feature, this wrapper serializes cache access with `std::sync::Mutex`,
+/// recovering the inner cache if poisoned, so it is `Send` and `Sync`. Without `std`, it borrows
+/// a [`core::cell::RefCell`], so it is `Send` and not `Sync`.
+pub(crate) struct LockedMetadataCache {
+    config: MetadataCacheConfig,
+    #[cfg(feature = "std")]
+    cache: std::sync::Mutex<MetadataReadCache>,
+    #[cfg(not(feature = "std"))]
+    cache: core::cell::RefCell<MetadataReadCache>,
+}
+
+impl LockedMetadataCache {
+    /// Creates an empty metadata cache with the supplied `config`.
+    pub(crate) fn new(config: MetadataCacheConfig) -> Self {
+        let cache = MetadataReadCache::new();
+        Self {
+            config,
+            #[cfg(feature = "std")]
+            cache: std::sync::Mutex::new(cache),
+            #[cfg(not(feature = "std"))]
+            cache: core::cell::RefCell::new(cache),
+        }
+    }
+
+    /// Serves a metadata read through the cache, calling `read` on a miss.
+    ///
+    /// Admission and hits share owned backing allocations. Borrowed bytes are returned without
+    /// admission. The byte budget includes the backing vector's full capacity, and owners held
+    /// outside the cache may keep that allocation alive after eviction.
+    ///
+    /// The cache guard (`std::sync::Mutex` lock or [`core::cell::RefCell`] borrow) is released
+    /// before `read` runs and before returning the owner to a parser.
+    ///
+    /// # Errors
+    ///
+    /// Returns errors from `read`, and [`FormatError::Source`] if an eligible cache miss returns
+    /// a byte count different from `len`.
+    pub(crate) fn read_through<'a>(
+        &self,
+        offset: u64,
+        len: usize,
+        read: impl FnOnce() -> Result<MetadataBytes<'a>, FormatError>,
+    ) -> Result<MetadataBytes<'a>, FormatError> {
+        // Zero-length reads and a disabled cache bypass cache access and counters.
+        if len == 0 || !self.config.is_enabled() {
+            return read();
+        }
+        if len > self.config.max_entry_bytes() || len > self.config.max_bytes() {
+            self.with_cache(MetadataReadCache::record_oversize_read);
+            return read();
+        }
+        if let Some(bytes) = self.with_cache(|cache| cache.lookup(offset, len)) {
+            return Ok(bytes);
+        }
+        let bytes = read()?;
+        require_metadata_length(offset, len, bytes.len())?;
+        if let Some(shared) = bytes.shared()
+            && shared.retained_bytes() <= self.config.max_entry_bytes()
+            && shared.retained_bytes() <= self.config.max_bytes()
+        {
+            self.with_cache(|cache| cache.admit(offset, shared, self.config));
+        }
+        Ok(bytes)
+    }
+
+    /// Removes cached entries overlapping `[offset, offset + len)`.
+    ///
+    /// Skips cache access when `len` is zero or caching is disabled.
+    pub(crate) fn invalidate_overlapping(&self, offset: u64, len: usize) {
+        if len == 0 || !self.config.is_enabled() {
+            return;
+        }
+        self.with_cache(|cache| cache.invalidate_overlapping(offset, len));
+    }
+
+    /// Returns cache statistics, or `None` if caching is disabled.
+    pub(crate) fn stats(&self) -> Option<MetadataCacheStats> {
+        self.config
+            .is_enabled()
+            .then(|| self.with_cache(|cache| cache.stats()))
+    }
+
+    /// Resets cumulative cache counters while retaining cached entries.
+    ///
+    /// Skips cache access when caching is disabled.
+    pub(crate) fn reset_stats(&self) {
+        if self.config.is_enabled() {
+            self.with_cache(MetadataReadCache::reset_stats);
+        }
+    }
+
+    /// Runs `f` with mutable access to the inner [`MetadataReadCache`], releasing the guard
+    /// before returning.
+    ///
+    /// Recovers the inner cache on a poisoned `std::sync::Mutex` under `std`, and borrows the
+    /// [`core::cell::RefCell`] mutably without `std`.
+    fn with_cache<R>(&self, f: impl FnOnce(&mut MetadataReadCache) -> R) -> R {
+        #[cfg(feature = "std")]
+        {
+            let mut guard = self
+                .cache
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner);
+            f(&mut guard)
+        }
+        #[cfg(not(feature = "std"))]
+        {
+            let mut guard = self.cache.borrow_mut();
+            f(&mut guard)
+        }
+    }
 }
 
 /// A bounded least-recently-used cache of owned metadata reads.
 ///
 /// Entries are indexed by their requested range and access order. In-place writers invalidate
 /// entries that overlap a write.
-#[cfg(feature = "std")]
 pub(crate) struct MetadataReadCache {
     /// Entries indexed by `(offset, len)`, ordered by offset for overlap queries.
     entries: BTreeMap<(u64, usize), CachedMetadataRead>,
@@ -320,8 +479,8 @@ pub(crate) struct MetadataReadCache {
     invalidations: u64,
 }
 
-#[cfg(feature = "std")]
 impl MetadataReadCache {
+    /// Creates an empty cache with zeroed counters.
     pub(crate) fn new() -> Self {
         Self {
             entries: BTreeMap::new(),
@@ -337,86 +496,79 @@ impl MetadataReadCache {
         }
     }
 
-    /// Acquires the cache lock, recovering the guard after poisoning.
-    pub(crate) fn locked(lock: &std::sync::Mutex<Self>) -> std::sync::MutexGuard<'_, Self> {
-        lock.lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner)
+    /// Returns cached metadata bytes for `(offset, len)`, updating hit and miss counters.
+    ///
+    /// On a hit, refreshes the entry's access order, increments the hit counter, and returns a
+    /// shared clone of its bytes. On a miss, increments the miss counter and returns `None`.
+    pub(crate) fn lookup(&mut self, offset: u64, len: usize) -> Option<MetadataBytes<'static>> {
+        let key = (offset, len);
+        let tick = self.tick + 1;
+        let Some(entry) = self.entries.get_mut(&key) else {
+            self.misses += 1;
+            return None;
+        };
+        let previous = core::mem::replace(&mut entry.last_access, tick);
+        let bytes = entry.bytes.clone();
+        // Only past the lookup is this a hit, so only here does the clock move.
+        self.tick = tick;
+        self.hits += 1;
+        self.by_access.remove(&previous);
+        self.by_access.insert(tick, key);
+        Some(bytes)
     }
 
-    /// Serves a metadata read through the cache, calling `read` on a miss.
+    /// Increments the oversize-read counter for a read that exceeds the cache limits.
+    pub(crate) fn record_oversize_read(&mut self) {
+        self.oversize_reads += 1;
+    }
+
+    /// Inserts an eligible metadata read at `offset`, evicting least-recently-used entries to fit
+    /// the configured byte budget.
     ///
-    /// Admission and hits share owned backing allocations. Borrowed bytes are returned without
-    /// admission. The byte budget includes the backing vector's full capacity, and owners held
-    /// outside the cache may keep that allocation alive after eviction.
-    ///
-    /// The lock is released before `read` and before returning the owner to a parser.
-    ///
-    /// # Errors
-    ///
-    /// Returns errors from `read`, and [`FormatError::Source`] if an eligible cache miss returns
-    /// a byte count different from `len`.
-    pub(crate) fn read_through<'a>(
-        lock: &std::sync::Mutex<Self>,
-        config: MetadataCacheConfig,
+    /// Skips admission when caching is disabled, when `bytes` is empty or has zero retained
+    /// backing capacity (such as a borrowed slice), or when its length or retained capacity
+    /// exceeds [`MetadataCacheConfig::max_entry_bytes`] or [`MetadataCacheConfig::max_bytes`].
+    /// Replacing an existing entry at `(offset, bytes.len())` does not count the removed entry as
+    /// an eviction.
+    pub(crate) fn admit(
+        &mut self,
         offset: u64,
-        len: usize,
-        read: impl FnOnce() -> Result<MetadataBytes<'a>, FormatError>,
-    ) -> Result<MetadataBytes<'a>, FormatError> {
-        // Zero-length reads and a disabled cache bypass locking and counters.
-        if len == 0 || !config.is_enabled() {
-            return read();
+        bytes: MetadataBytes<'static>,
+        config: MetadataCacheConfig,
+    ) {
+        let len = bytes.len();
+        let retained = bytes.retained_bytes();
+        if !config.is_enabled()
+            || len == 0
+            || retained == 0
+            || len > config.max_entry_bytes()
+            || retained > config.max_entry_bytes()
+            || retained > config.max_bytes()
+        {
+            return;
         }
-        if len > config.max_entry_bytes() || len > config.max_bytes() {
-            Self::locked(lock).oversize_reads += 1;
-            return read();
-        }
-        if let Some(bytes) = Self::locked(lock).get(offset, len) {
-            return Ok(bytes);
-        }
-        let bytes = read()?;
-        require_metadata_length(offset, len, bytes.len())?;
-        if let Some(shared) = bytes.shared() {
-            if shared.retained_bytes() <= config.max_entry_bytes() {
-                Self::locked(lock).insert_shared(offset, len, shared, config.max_bytes());
-            }
-        }
-        Ok(bytes)
-    }
 
-    /// Returns cumulative counters and current occupancy.
-    pub(crate) fn stats(&self) -> MetadataCacheStats {
-        MetadataCacheStatsFields {
-            hits: self.hits,
-            misses: self.misses,
-            oversize_reads: self.oversize_reads,
-            evictions: self.evictions,
-            invalidations: self.invalidations,
-            entries: self.entries.len(),
-            bytes: self.current_bytes,
-        }
-        .build()
-    }
+        let key = (offset, len);
+        self.remove(key);
 
-    /// Resets cumulative counters, retaining cached entries and occupancy counts.
-    pub(crate) fn reset_stats(&mut self) {
-        self.hits = 0;
-        self.misses = 0;
-        self.oversize_reads = 0;
-        self.evictions = 0;
-        self.invalidations = 0;
-    }
-
-    /// Removes an entry and its access index, updating retained capacity.
-    fn remove(&mut self, key: (u64, usize)) {
-        if let Some(entry) = self.entries.remove(&key) {
-            self.by_access.remove(&entry.last_access);
-            self.current_bytes -= entry.bytes.retained_bytes();
-        }
+        self.tick += 1;
+        let tick = self.tick;
+        self.longest_entry = self.longest_entry.max(len);
+        self.current_bytes += retained;
+        self.entries.insert(
+            key,
+            CachedMetadataRead {
+                bytes,
+                last_access: tick,
+            },
+        );
+        self.by_access.insert(tick, key);
         debug_assert_eq!(
             self.entries.len(),
             self.by_access.len(),
             "every entry holds exactly one access row"
         );
+        self.evict_to_budget(config.max_bytes());
     }
 
     /// Removes cached entries overlapping `[offset, offset + len)`.
@@ -443,61 +595,40 @@ impl MetadataReadCache {
         }
     }
 
-    pub(crate) fn get(&mut self, offset: u64, len: usize) -> Option<MetadataBytes<'static>> {
-        let key = (offset, len);
-        let tick = self.tick + 1;
-        let Some(entry) = self.entries.get_mut(&key) else {
-            self.misses += 1;
-            return None;
-        };
-        let previous = core::mem::replace(&mut entry.last_access, tick);
-        let bytes = entry.bytes.clone();
-        // Only past the lookup is this a hit, so only here does the clock move.
-        self.tick = tick;
-        self.hits += 1;
-        self.by_access.remove(&previous);
-        self.by_access.insert(tick, key);
-        Some(bytes)
+    /// Resets cumulative counters, retaining cached entries and occupancy counts.
+    pub(crate) fn reset_stats(&mut self) {
+        self.hits = 0;
+        self.misses = 0;
+        self.oversize_reads = 0;
+        self.evictions = 0;
+        self.invalidations = 0;
     }
 
-    #[cfg(test)]
-    pub(crate) fn insert(&mut self, offset: u64, len: usize, bytes: Vec<u8>, max_bytes: usize) {
-        let bytes = MetadataBytes::from_vec(offset, bytes).unwrap();
-        self.insert_shared(offset, len, bytes, max_bytes);
-    }
-
-    fn insert_shared(
-        &mut self,
-        offset: u64,
-        len: usize,
-        bytes: MetadataBytes<'static>,
-        max_bytes: usize,
-    ) {
-        if len == 0 || bytes.retained_bytes() > max_bytes {
-            return;
+    /// Returns cumulative counters and current occupancy.
+    pub(crate) fn stats(&self) -> MetadataCacheStats {
+        MetadataCacheStatsFields {
+            hits: self.hits,
+            misses: self.misses,
+            oversize_reads: self.oversize_reads,
+            evictions: self.evictions,
+            invalidations: self.invalidations,
+            entries: self.entries.len(),
+            bytes: self.current_bytes,
         }
+        .build()
+    }
 
-        let key = (offset, len);
-        self.remove(key);
-
-        self.tick += 1;
-        let tick = self.tick;
-        self.longest_entry = self.longest_entry.max(len);
-        self.current_bytes += bytes.retained_bytes();
-        self.entries.insert(
-            key,
-            CachedMetadataRead {
-                bytes,
-                last_access: tick,
-            },
-        );
-        self.by_access.insert(tick, key);
+    /// Removes an entry and its access index, updating retained capacity.
+    fn remove(&mut self, key: (u64, usize)) {
+        if let Some(entry) = self.entries.remove(&key) {
+            self.by_access.remove(&entry.last_access);
+            self.current_bytes -= entry.bytes.retained_bytes();
+        }
         debug_assert_eq!(
             self.entries.len(),
             self.by_access.len(),
             "every entry holds exactly one access row"
         );
-        self.evict_to_budget(max_bytes);
     }
 
     fn evict_to_budget(&mut self, max_bytes: usize) {
@@ -512,73 +643,9 @@ impl MetadataReadCache {
     }
 }
 
-/// A [`Source`] wrapper with a bounded cache for metadata reads.
-///
-/// Metadata reads borrow resident bytes or share owned allocations through
-/// [`Source::read_metadata`]. Only owned backing allocations are admitted. Eligible borrowed
-/// reads are counted as misses. The owned adapter,
-/// [`Source::read_metadata_at`], returns a vector. Raw dataset payloads use
-/// [`Source::read_exact_at`] and bypass this cache.
-///
-/// The configured byte budget covers retained payload capacity. An owner held outside the cache
-/// may keep an allocation alive after eviction. Separate reads do not form an atomic snapshot.
-#[cfg(feature = "std")]
-pub struct MetadataCachingSource<S> {
-    inner: S,
-    config: MetadataCacheConfig,
-    cache: std::sync::Mutex<MetadataReadCache>,
-}
-
-#[cfg(feature = "std")]
-impl<S> MetadataCachingSource<S> {
-    /// Wraps a source with the supplied metadata-cache configuration.
-    pub fn new(inner: S, config: MetadataCacheConfig) -> Self {
-        Self {
-            inner,
-            config,
-            cache: std::sync::Mutex::new(MetadataReadCache::new()),
-        }
-    }
-}
-
-#[cfg(feature = "std")]
-impl<S: Source> Source for MetadataCachingSource<S> {
-    fn len(&self) -> u64 {
-        self.inner.len()
-    }
-
-    fn read_at(&self, offset: u64, buf: &mut [u8]) -> Result<(), FormatError> {
-        self.inner.read_at(offset, buf)
-    }
-
-    fn read_exact_at(&self, offset: u64, len: usize) -> Result<Vec<u8>, FormatError> {
-        self.inner.read_exact_at(offset, len)
-    }
-
-    fn read_metadata_at(&self, offset: u64, len: usize) -> Result<Vec<u8>, FormatError> {
-        Ok(self.read_metadata(offset, len)?.into_vec())
-    }
-
-    fn metadata_origin(&self) -> Result<u64, FormatError> {
-        self.inner.metadata_origin()
-    }
-
-    fn read_metadata(&self, offset: u64, len: usize) -> Result<MetadataBytes<'_>, FormatError> {
-        MetadataReadCache::read_through(&self.cache, self.config, offset, len, || {
-            self.inner.read_metadata(offset, len)
-        })
-    }
-
-    /// Returns cache statistics, or `None` if the configuration disables caching.
-    fn metadata_cache_stats(&self) -> Option<MetadataCacheStats> {
-        self.config
-            .is_enabled()
-            .then(|| MetadataReadCache::locked(&self.cache).stats())
-    }
-
-    fn reset_metadata_cache_stats(&self) {
-        MetadataReadCache::locked(&self.cache).reset_stats();
-    }
+struct CachedMetadataRead {
+    bytes: MetadataBytes<'static>,
+    last_access: u64,
 }
 
 // ---------------------------------------------------------------------------
@@ -651,22 +718,25 @@ impl<R: std::io::Read + std::io::Seek> Source for ReadSeekSource<R> {
 
 /// Formats an [`std::io::Error`] for [`FormatError::Source`].
 #[cfg(feature = "std")]
-fn format_io(e: &std::io::Error) -> std::string::String {
-    std::format!("{e}")
+fn format_io(e: &std::io::Error) -> alloc::string::String {
+    alloc::format!("{e}")
 }
 
 #[cfg(test)]
 mod tests {
-    #[cfg(not(feature = "std"))]
+    use alloc::boxed::Box;
+    use alloc::format;
+    use alloc::sync::Arc;
     use alloc::vec;
-    #[cfg(feature = "std")]
     use core::cell::Cell;
+    use core::sync::atomic::{AtomicUsize, Ordering};
     #[cfg(feature = "std")]
     use std::io;
     #[cfg(feature = "std")]
     use std::io::{Read, Seek, SeekFrom};
 
     use hdf5_pure_core::PhysicalAddress;
+    use hdf5_pure_metadata::__private::RangeReader;
     use rstest::rstest;
 
     use super::*;
@@ -692,7 +762,6 @@ mod tests {
             FileRegion::new(FileRange::new(PhysicalAddress::new(1), 2).unwrap(), &bytes).unwrap();
         assert_eq!(legacy.range().start().get(), 1);
         assert_eq!(legacy.bytes(), &[5, 6]);
-        use hdf5_pure_metadata::__private::RangeReader;
 
         let frame = MetadataFrame::new(PhysicalAddress::new(3), &data[3..]).unwrap();
         let framed = frame
@@ -702,7 +771,6 @@ mod tests {
         assert_eq!(framed.as_ptr(), bytes.as_ptr());
     }
 
-    #[cfg(feature = "std")]
     #[test]
     fn borrowed_metadata_owners_are_returned_without_admission() {
         let data = [1, 2, 3, 4];
@@ -788,11 +856,10 @@ mod tests {
         );
     }
 
-    #[cfg(feature = "std")]
     #[test]
     fn metadata_cache_admission_and_forwarding_share_the_payload() {
         let source = MetadataCachingSource::new(
-            ReadSeekSource::new(std::io::Cursor::new(vec![1, 2, 3, 4])).unwrap(),
+            OwnedBytesSource(vec![1, 2, 3, 4]),
             MetadataCacheConfig::new(16),
         );
         let cold = source.read_metadata(1, 2).unwrap();
@@ -803,7 +870,7 @@ mod tests {
         assert_eq!(warm.as_ref(), cold.as_ref());
         assert_eq!(cold.as_ptr(), warm.as_ptr());
         assert_eq!(warm.offset(), 1);
-        drop(source.cache.try_lock().unwrap());
+        assert_cache_unlocked(&source.cache);
         let stats = source.metadata_cache_stats().unwrap();
         assert_eq!(
             (stats.hits(), stats.misses(), stats.bytes(), stats.entries()),
@@ -870,11 +937,10 @@ mod tests {
         eprintln!("payload={length} admission={admission}; warm={warm}; control={control}");
     }
 
-    #[cfg(feature = "std")]
     #[test]
     fn evicted_metadata_owners_retain_their_bytes_without_retaining_cache_entries() {
         let source = MetadataCachingSource::new(
-            ReadSeekSource::new(io::Cursor::new(b"abcdefgh".to_vec())).unwrap(),
+            OwnedBytesSource(b"abcdefgh".to_vec()),
             MetadataCacheConfig::new(4),
         );
         let first = source.read_metadata(0, 4).unwrap().shared().unwrap();
@@ -912,7 +978,6 @@ mod tests {
         assert_eq!(reloaded.as_ref(), b"abcd");
     }
 
-    #[cfg(feature = "std")]
     #[test]
     fn cached_metadata_keeps_high_physical_origins_across_nested_frames() {
         struct PositionedSource {
@@ -950,7 +1015,6 @@ mod tests {
             base: BaseAddress::new(4096),
         };
         let range = FileRange::new(PhysicalAddress::new(17), 4).unwrap();
-        use hdf5_pure_metadata::__private::RangeReader;
 
         let reader = SourceReader::new(&inner);
         let first = reader.read_range(range).unwrap();
@@ -966,12 +1030,11 @@ mod tests {
         let legacy = FileRegion::new(range, &first).unwrap();
         assert_eq!(legacy.range(), range);
         assert_eq!(legacy.bytes().as_ptr(), first.as_ptr());
-        drop(source.cache.try_lock().unwrap());
+        assert_cache_unlocked(&source.cache);
         let stats = source.metadata_cache_stats().unwrap();
         assert_eq!((stats.hits(), stats.misses(), stats.bytes()), (1, 1, 4));
     }
 
-    #[cfg(feature = "std")]
     #[rstest]
     #[case::exact_backing(4, 4, 1, 4)]
     #[case::retained_capacity_exceeds_budget(32, 4, 0, 0)]
@@ -982,47 +1045,41 @@ mod tests {
         #[case] entries: usize,
         #[case] retained: usize,
     ) {
-        let cache = std::sync::Mutex::new(MetadataReadCache::new());
+        let cache = LockedMetadataCache::new(MetadataCacheConfig::new(4));
         let mut payload = Vec::with_capacity(capacity);
         payload.resize(len, 1);
         let owner = MetadataBytes::from_vec(0, payload).unwrap();
         let pointer = owner.as_ptr();
-        let bytes =
-            MetadataReadCache::read_through(&cache, MetadataCacheConfig::new(4), 0, len, || {
-                Ok(owner)
-            })
-            .unwrap();
+        let bytes = cache.read_through(0, len, || Ok(owner)).unwrap();
         assert_eq!(bytes.as_ref(), vec![1; len]);
         assert_eq!(bytes.as_ptr(), pointer);
-        let stats = MetadataReadCache::locked(&cache).stats();
+        let stats = cache.stats().unwrap();
         assert_eq!(
             (stats.entries(), stats.bytes(), stats.misses()),
             (entries, retained, 1)
         );
     }
 
-    #[cfg(feature = "std")]
     #[test]
     fn metadata_cache_releases_its_lock_during_a_miss() {
-        let cache = std::sync::Mutex::new(MetadataReadCache::new());
-        let bytes =
-            MetadataReadCache::read_through(&cache, MetadataCacheConfig::new(16), 1, 2, || {
-                drop(cache.try_lock().unwrap());
+        let cache = LockedMetadataCache::new(MetadataCacheConfig::new(16));
+        let bytes = cache
+            .read_through(1, 2, || {
+                assert_cache_unlocked(&cache);
                 MetadataBytes::from_vec(1, vec![2, 3])
             })
             .unwrap();
         assert_eq!(bytes.as_ref(), &[2, 3]);
-        drop(cache.try_lock().unwrap());
+        assert_cache_unlocked(&cache);
         assert_eq!(
-            MetadataReadCache::locked(&cache)
-                .get(1, 2)
+            cache
+                .with_cache(|inner| inner.lookup(1, 2))
                 .unwrap()
                 .as_ptr(),
             bytes.as_ptr()
         );
     }
 
-    #[cfg(feature = "std")]
     #[rstest]
     #[case::short(2, 0)]
     #[case::long(4, 0)]
@@ -1121,7 +1178,7 @@ mod tests {
         assert_eq!(src.read_exact_at(1, 3).unwrap(), vec![2, 3, 4]);
     }
 
-    #[rstest::rstest]
+    #[rstest]
     #[case::small(4, 2, FormatError::UnexpectedSourceEof { expected: 6, available: 5 })]
     #[case::large(0x1_0000_00f0, 64, FormatError::UnexpectedSourceEof { expected: 4_294_967_600, available: 5 })]
     #[case::overflow(u64::MAX, 1, FormatError::OffsetOverflow { offset: u64::MAX, length: 1 })]
@@ -1143,7 +1200,7 @@ mod tests {
     }
 
     #[cfg(feature = "std")]
-    #[rstest::rstest]
+    #[rstest]
     #[case::past_extent(0x1_0000_00f0, 64, FormatError::UnexpectedSourceEof { expected: 4_294_967_600, available: 4_294_967_552 })]
     #[case::overflow(u64::MAX, 1, FormatError::OffsetOverflow { offset: u64::MAX, length: 1 })]
     fn seek_source_preflight_preserves_positions_without_backend_access(
@@ -1197,14 +1254,8 @@ mod tests {
         assert_eq!(buf, [8, 7]);
     }
 
-    #[cfg(feature = "std")]
     #[test]
     fn metadata_cache_caches_only_metadata_reads() {
-        use std::sync::{
-            Arc,
-            atomic::{AtomicUsize, Ordering},
-        };
-
         struct CountingSource {
             data: Vec<u8>,
             reads: Arc<AtomicUsize>,
@@ -1242,10 +1293,9 @@ mod tests {
     #[cfg(feature = "std")]
     #[test]
     fn read_seek_source_matches_in_memory() {
-        use std::io::Cursor;
         let data = (0u8..200).collect::<Vec<u8>>();
         let mem = BytesSource::new(data.clone());
-        let seek = ReadSeekSource::new(Cursor::new(data.clone())).unwrap();
+        let seek = ReadSeekSource::new(io::Cursor::new(data.clone())).unwrap();
         assert_eq!(seek.len(), mem.len());
 
         for &(off, len) in &[(0u64, 1usize), (5, 10), (199, 1), (100, 50)] {
@@ -1258,8 +1308,7 @@ mod tests {
     #[cfg(feature = "std")]
     #[test]
     fn read_seek_source_past_end_is_error() {
-        use std::io::Cursor;
-        let seek = ReadSeekSource::new(Cursor::new(vec![1u8, 2, 3, 4])).unwrap();
+        let seek = ReadSeekSource::new(io::Cursor::new(vec![1u8, 2, 3, 4])).unwrap();
         let mut buf = [0u8; 3];
         assert_eq!(
             seek.read_at(2, &mut buf).unwrap_err(),
@@ -1272,11 +1321,12 @@ mod tests {
 
     #[cfg(feature = "std")]
     #[test]
-    fn read_seek_source_is_sync() {
-        // Compile-time assertion that the std backend is Send + Sync so it can
-        // back a parallel reader.
+    fn std_sources_and_locked_metadata_cache_are_send_and_sync() {
         fn assert_send_sync<T: Send + Sync>() {}
-        assert_send_sync::<ReadSeekSource<std::io::Cursor<Vec<u8>>>>();
+        assert_send_sync::<ReadSeekSource<io::Cursor<Vec<u8>>>>();
+        assert_send_sync::<ValidatedSource<BytesSource<Vec<u8>>>>();
+        assert_send_sync::<LockedMetadataCache>();
+        assert_send_sync::<MetadataCachingSource<BytesSource<Vec<u8>>>>();
     }
 
     // -----------------------------------------------------------------------
@@ -1288,22 +1338,25 @@ mod tests {
         // Room for three ten-byte entries, so the fourth displaces exactly one.
         let budget = 30;
         let mut cache = MetadataReadCache::new();
-        cache.insert(0, 10, vec![0u8; 10], budget);
-        cache.insert(100, 10, vec![1u8; 10], budget);
-        cache.insert(200, 10, vec![2u8; 10], budget);
+        admit_vec(&mut cache, 0, vec![0u8; 10], budget);
+        admit_vec(&mut cache, 100, vec![1u8; 10], budget);
+        admit_vec(&mut cache, 200, vec![2u8; 10], budget);
 
         // Reading the first entry makes the *second* the least recently used,
         // which is what separates an LRU from a queue.
-        assert!(cache.get(0, 10).is_some());
-        cache.insert(300, 10, vec![3u8; 10], budget);
+        assert!(cache.lookup(0, 10).is_some());
+        admit_vec(&mut cache, 300, vec![3u8; 10], budget);
 
         assert!(
-            cache.get(0, 10).is_some(),
+            cache.lookup(0, 10).is_some(),
             "read most recently, must survive"
         );
-        assert!(cache.get(100, 10).is_none(), "least recently used, must go");
-        assert!(cache.get(200, 10).is_some());
-        assert!(cache.get(300, 10).is_some());
+        assert!(
+            cache.lookup(100, 10).is_none(),
+            "least recently used, must go"
+        );
+        assert!(cache.lookup(200, 10).is_some());
+        assert!(cache.lookup(300, 10).is_some());
     }
 
     #[test]
@@ -1311,22 +1364,28 @@ mod tests {
         let budget = 1024;
         let mut cache = MetadataReadCache::new();
         for offset in [0u64, 10, 20, 30] {
-            cache.insert(offset, 10, vec![offset as u8; 10], budget);
+            admit_vec(&mut cache, offset, vec![offset as u8; 10], budget);
         }
         // The [5, 45) entry starts before [20, 25) and overlaps it.
-        cache.insert(5, 40, vec![9u8; 40], budget);
+        admit_vec(&mut cache, 5, vec![9u8; 40], budget);
 
         cache.invalidate_overlapping(20, 5);
 
-        assert!(cache.get(0, 10).is_some(), "ends at 10, short of the write");
         assert!(
-            cache.get(10, 10).is_some(),
+            cache.lookup(0, 10).is_some(),
+            "ends at 10, short of the write"
+        );
+        assert!(
+            cache.lookup(10, 10).is_some(),
             "ends exactly where the write starts, so it shares no byte with it"
         );
-        assert!(cache.get(20, 10).is_none(), "the write lands inside it");
-        assert!(cache.get(30, 10).is_some(), "starts after the write ends");
+        assert!(cache.lookup(20, 10).is_none(), "the write lands inside it");
         assert!(
-            cache.get(5, 40).is_none(),
+            cache.lookup(30, 10).is_some(),
+            "starts after the write ends"
+        );
+        assert!(
+            cache.lookup(5, 40).is_none(),
             "starts before the write and spans it, so a search beginning at the \
              write's own offset would walk straight past it"
         );
@@ -1337,17 +1396,17 @@ mod tests {
         // Exactly two ten-byte entries fit.
         let budget = 20;
         let mut cache = MetadataReadCache::new();
-        cache.insert(0, 10, vec![0u8; 10], budget);
-        cache.insert(0, 10, vec![1u8; 10], budget);
-        cache.insert(100, 10, vec![2u8; 10], budget);
+        admit_vec(&mut cache, 0, vec![0u8; 10], budget);
+        admit_vec(&mut cache, 0, vec![1u8; 10], budget);
+        admit_vec(&mut cache, 100, vec![2u8; 10], budget);
 
         assert_eq!(
-            cache.get(0, 10).as_deref(),
+            cache.lookup(0, 10).as_deref(),
             Some(&[1u8; 10][..]),
             "the later value replaces the earlier one"
         );
         assert!(
-            cache.get(100, 10).is_some(),
+            cache.lookup(100, 10).is_some(),
             "a replacement that was counted twice would have evicted to make room"
         );
     }
@@ -1356,27 +1415,48 @@ mod tests {
     fn one_offset_at_two_lengths_holds_two_entries() {
         let budget = 1024;
         let mut cache = MetadataReadCache::new();
-        cache.insert(64, 4, vec![1u8; 4], budget);
-        cache.insert(64, 8, vec![2u8; 8], budget);
+        admit_vec(&mut cache, 64, vec![1u8; 4], budget);
+        admit_vec(&mut cache, 64, vec![2u8; 8], budget);
 
-        assert_eq!(cache.get(64, 4).as_deref(), Some(&[1u8; 4][..]));
-        assert_eq!(cache.get(64, 8).as_deref(), Some(&[2u8; 8][..]));
+        assert_eq!(cache.lookup(64, 4).as_deref(), Some(&[1u8; 4][..]));
+        assert_eq!(cache.lookup(64, 8).as_deref(), Some(&[2u8; 8][..]));
+    }
+
+    #[test]
+    fn cache_skips_ineligible_admissions_and_counts_oversize_reads() {
+        let mut cache = MetadataReadCache::new();
+        let config = MetadataCacheConfig::new(16).with_max_entry_bytes(8);
+
+        cache.admit(
+            0,
+            MetadataBytes::from_vec(0, vec![1; 4]).unwrap(),
+            MetadataCacheConfig::disabled(),
+        );
+        cache.admit(0, MetadataBytes::from_vec(0, Vec::new()).unwrap(), config);
+        cache.admit(
+            0,
+            MetadataBytes::borrowed(
+                FileRange::new(PhysicalAddress::new(0), 4).unwrap(),
+                &[1, 2, 3, 4],
+            )
+            .unwrap(),
+            config,
+        );
+        cache.admit(0, MetadataBytes::from_vec(0, vec![2; 12]).unwrap(), config);
+
+        let mut spare = Vec::with_capacity(12);
+        spare.resize(4, 3);
+        cache.admit(0, MetadataBytes::from_vec(0, spare).unwrap(), config);
+
+        assert_eq!(cache.stats(), MetadataCacheStats::default());
+        cache.record_oversize_read();
+        assert_eq!(cache.stats().oversize_reads(), 1);
     }
 
     // -----------------------------------------------------------------------
     // What the cache reports about itself (issue #353)
     // -----------------------------------------------------------------------
 
-    /// Creates a seek source whose byte at each offset is that offset truncated to [`u8`].
-    #[cfg(feature = "std")]
-    fn ramp(len: usize) -> ReadSeekSource<io::Cursor<Vec<u8>>> {
-        ReadSeekSource::new(io::Cursor::new(
-            (0..len).map(|i| i as u8).collect::<Vec<u8>>(),
-        ))
-        .unwrap()
-    }
-
-    #[cfg(feature = "std")]
     #[test]
     fn oversized_metadata_reads_increment_the_oversize_counter() {
         // The 64-byte entry cap excludes both 256-byte reads.
@@ -1406,7 +1486,6 @@ mod tests {
         assert_eq!(stats.hit_rate(), None);
     }
 
-    #[cfg(feature = "std")]
     #[test]
     fn cache_hit_rate_requires_an_eligible_read() {
         let config = MetadataCacheConfig::new(4096).with_max_entry_bytes(64);
@@ -1430,22 +1509,21 @@ mod tests {
         );
     }
 
-    #[cfg(feature = "std")]
     #[test]
     fn cache_counts_evictions_and_invalidations_separately() {
         // Two 64-byte entries fit. A third forces one out.
         const BUDGET: usize = 128;
         let mut cache = MetadataReadCache::new();
-        cache.insert(0, 64, vec![1u8; 64], BUDGET);
-        cache.insert(64, 64, vec![2u8; 64], BUDGET);
+        admit_vec(&mut cache, 0, vec![1u8; 64], BUDGET);
+        admit_vec(&mut cache, 64, vec![2u8; 64], BUDGET);
 
-        cache.insert(0, 64, vec![1u8; 64], BUDGET);
+        admit_vec(&mut cache, 0, vec![1u8; 64], BUDGET);
         let replaced = cache.stats();
         assert_eq!(replaced.entries(), 2);
         assert_eq!(replaced.evictions(), 0);
         assert_eq!(replaced.invalidations(), 0);
 
-        cache.insert(128, 64, vec![3u8; 64], BUDGET);
+        admit_vec(&mut cache, 128, vec![3u8; 64], BUDGET);
         let evicted = cache.stats();
         assert_eq!(evicted.evictions(), 1, "the budget forced this one");
         assert_eq!(evicted.invalidations(), 0);
@@ -1468,14 +1546,13 @@ mod tests {
         assert_eq!(invalidated.bytes(), 0);
     }
 
-    #[cfg(feature = "std")]
     #[test]
     fn resetting_the_counters_keeps_the_entries() {
         const BUDGET: usize = 4096;
         let mut cache = MetadataReadCache::new();
-        cache.insert(0, 64, vec![1u8; 64], BUDGET);
-        assert!(cache.get(0, 64).is_some());
-        assert!(cache.get(512, 64).is_none());
+        admit_vec(&mut cache, 0, vec![1u8; 64], BUDGET);
+        assert!(cache.lookup(0, 64).is_some());
+        assert!(cache.lookup(512, 64).is_none());
 
         cache.reset_stats();
 
@@ -1485,10 +1562,9 @@ mod tests {
         assert_eq!(stats.hit_rate(), None);
         assert_eq!(stats.entries(), 1);
         assert_eq!(stats.bytes(), 64);
-        assert!(cache.get(0, 64).is_some(), "the entry is still servable");
+        assert!(cache.lookup(0, 64).is_some(), "the entry is still servable");
     }
 
-    #[cfg(feature = "std")]
     #[test]
     fn disabled_cache_statistics_are_none() {
         let source = MetadataCachingSource::new(ramp(4096), MetadataCacheConfig::disabled());
@@ -1509,7 +1585,6 @@ mod tests {
         );
     }
 
-    #[cfg(feature = "std")]
     #[test]
     fn base_offset_source_forwards_cache_statistics_and_resets() {
         let config = MetadataCacheConfig::new(4096);
@@ -1532,5 +1607,33 @@ mod tests {
             1,
             "reset through the view is a reset of counters, not a flush"
         );
+    }
+
+    fn assert_cache_unlocked(cache: &LockedMetadataCache) {
+        #[cfg(feature = "std")]
+        drop(cache.cache.try_lock().unwrap());
+        #[cfg(not(feature = "std"))]
+        drop(cache.cache.try_borrow_mut().unwrap());
+    }
+
+    fn admit_vec(cache: &mut MetadataReadCache, offset: u64, bytes: Vec<u8>, budget: usize) {
+        let bytes = MetadataBytes::from_vec(offset, bytes).unwrap();
+        cache.admit(offset, bytes, MetadataCacheConfig::new(budget));
+    }
+
+    struct OwnedBytesSource(Vec<u8>);
+
+    impl Source for OwnedBytesSource {
+        fn len(&self) -> u64 {
+            self.0.len() as u64
+        }
+
+        fn read_at(&self, offset: u64, buf: &mut [u8]) -> Result<(), FormatError> {
+            BytesSource::new(&self.0).read_at(offset, buf)
+        }
+    }
+
+    fn ramp(len: usize) -> OwnedBytesSource {
+        OwnedBytesSource((0..len).map(|i| i as u8).collect())
     }
 }
