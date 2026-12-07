@@ -114,7 +114,7 @@ pub fn encode_attr_value(value: &AttrValue) -> Result<EncodedAttrValue, FormatEr
             fixed_string_array_value(values, Some(*width), CharacterSet::Ascii)?
         }
         AttrValue::VarLenAsciiCharArray(values) => {
-            vlen_string_array_value(values, make_matlab_vlen_ascii_type())?
+            vlen_string_array_value(values, make_vlen_ascii_char_sequence_type())?
         }
         AttrValue::VarLenString(value) => vlen_string_scalar_value(value, CharacterSet::Utf8)?,
         AttrValue::VarLenAsciiString(value) => {
@@ -238,8 +238,8 @@ fn fixed_string_array_value<S: AsRef<str>>(
     Ok(fixed_string_value(values, width, charset, dataspace))
 }
 
-/// Constructs MATLAB's variable-length sequence of one-byte ASCII strings.
-fn make_matlab_vlen_ascii_type() -> Datatype {
+/// Returns the datatype for a variable-length sequence of one-byte ASCII strings.
+fn make_vlen_ascii_char_sequence_type() -> Datatype {
     Datatype::VariableLength(VariableLengthType::sequence(Datatype::String {
         size: 1,
         padding: StringPadding::NullTerminate,
