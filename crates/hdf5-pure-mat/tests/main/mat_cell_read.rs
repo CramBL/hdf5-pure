@@ -12,7 +12,7 @@
 use std::collections::BTreeMap;
 
 use hdf5_pure::FormatError;
-use hdf5_pure::mat::{self, MatError};
+use hdf5_pure_mat::{self as mat, MatError};
 use serde::{Deserialize, Serialize};
 
 #[derive(Serialize, Deserialize, Debug, PartialEq, Clone)]

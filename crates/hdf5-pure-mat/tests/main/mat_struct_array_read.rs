@@ -5,7 +5,7 @@
 //! column-major dimensions, nested aliases, and MATLAB attributes.
 #![cfg(feature = "serde")]
 
-use hdf5_pure::mat;
+use hdf5_pure_mat as mat;
 use serde::Deserialize;
 use serde::de::IgnoredAny;
 use test_util::mat_struct_array;

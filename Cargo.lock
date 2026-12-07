@@ -585,6 +585,8 @@ dependencies = [
  "rstest",
  "serde",
  "serde_json",
+ "tempfile",
+ "test-util",
 ]
 
 [[package]]

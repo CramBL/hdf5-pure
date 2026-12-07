@@ -57,7 +57,6 @@ pub mod legacy_chunked;
 pub mod legacy_compound;
 pub mod lock;
 pub mod lzf;
-pub mod mat_file;
 pub mod mat_struct_array;
 pub mod modern;
 #[cfg(feature = "__libhdf5-1.10")]

@@ -3,9 +3,10 @@
 //! Expected values come from the generator `tests/data/generators/test_tables_gen.m`.
 #![cfg(feature = "serde")]
 
-use hdf5_pure::mat::{self, MatColumn, MatTable, MatTimetable};
+use hdf5_pure_mat::{self as mat, MatColumn, MatTable, MatTimetable};
 use serde::Deserialize;
-use test_util_hdf5::mat_file;
+
+use crate::support::mat_file;
 
 const FIXTURE: &str = "matlab/test_tables_v73.mat";
 

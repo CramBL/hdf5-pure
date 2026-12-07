@@ -13,7 +13,7 @@
 //! layout (which mirrors MATLAB's). Confirming reads of `string` arrays written
 //! by real MATLAB still wants a checked-in MATLAB-produced fixture.
 
-use hdf5_pure::mat::{self, Options};
+use hdf5_pure_mat::{self as mat, Options};
 use serde::{Deserialize, Serialize};
 
 fn modern_string_roundtrip<T>(value: &T) -> T
@@ -125,8 +125,8 @@ fn vec_of_strings_roundtrips_as_cell_of_string_objects() {
 
 #[test]
 fn unsupported_object_decode_is_refused_by_name() {
-    use hdf5_pure::mat::MatError;
     use hdf5_pure::{AttrValue, FileBuilder};
+    use hdf5_pure_mat::MatError;
 
     // `MATLAB_object_decode == 1` marks a function handle, whose on-disk layout
     // differs from MCOS opaque objects and is not yet decoded. It must refuse by

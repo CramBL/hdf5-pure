@@ -1,6 +1,31 @@
 mod builder;
 #[cfg(feature = "serde")]
 mod de;
+mod mat_builder;
+#[cfg(feature = "serde")]
+mod mat_cell_read;
+#[cfg(feature = "serde")]
+mod mat_containers_map_read;
+#[cfg(feature = "serde")]
+mod mat_empty_marker_conformance;
+#[cfg(feature = "serde")]
+mod mat_enum_read;
+#[cfg(feature = "serde")]
+mod mat_nested_mcos_read;
+#[cfg(feature = "serde")]
+mod mat_opaque_read;
+#[cfg(feature = "serde")]
+mod mat_opaque_real_read;
+#[cfg(feature = "serde")]
+mod mat_refs_h5path;
+mod mat_streaming;
+#[cfg(feature = "serde")]
+mod mat_string_read;
+#[cfg(feature = "serde")]
+mod mat_struct_array_read;
+#[cfg(feature = "serde")]
+mod mat_table_read;
 mod producer;
 #[cfg(feature = "serde")]
 mod ser;
+mod support;

@@ -11,13 +11,12 @@
 //!   per block, into a buffer it shares with every other call. A refactor that
 //!   reintroduced buffering would leave every correctness test green.
 
-use hdf5_pure::DeflateLevel;
-use hdf5_pure::File;
-use hdf5_pure::FormatError;
-use hdf5_pure::mat::{Block, Blocking, Compression, DataProducer, MatBuilder, MatError, Options};
 use std::sync::{Arc, Mutex};
 
-use test_util_hdf5::mat_file;
+use hdf5_pure::{DeflateLevel, File, FormatError};
+use hdf5_pure_mat::{Block, Blocking, Compression, DataProducer, MatBuilder, MatError, Options};
+
+use crate::support::mat_file;
 
 /// What a [`DataProducer`] did, observed from the outside.
 #[derive(Default, Debug)]
@@ -183,15 +182,15 @@ fn both_serde_paths_stream_the_bytes_they_return() {
         label: "measurement".into(),
     };
 
-    let buffered = hdf5_pure::mat::to_bytes(&value).unwrap();
+    let buffered = hdf5_pure_mat::to_bytes(&value).unwrap();
     let mut streamed = Vec::new();
-    hdf5_pure::mat::to_writer(&value, &mut streamed).unwrap();
+    hdf5_pure_mat::to_writer(&value, &mut streamed).unwrap();
     assert_eq!(buffered, streamed, "to_bytes / to_writer must agree");
 
     let options = Options::default();
-    let buffered = hdf5_pure::mat::to_bytes_with_options(&value, &options).unwrap();
+    let buffered = hdf5_pure_mat::to_bytes_with_options(&value, &options).unwrap();
     let mut streamed = Vec::new();
-    hdf5_pure::mat::to_writer_with_options(&value, &options, &mut streamed).unwrap();
+    hdf5_pure_mat::to_writer_with_options(&value, &options, &mut streamed).unwrap();
     assert_eq!(
         buffered, streamed,
         "to_bytes_with_options / to_writer_with_options must agree"
@@ -219,7 +218,7 @@ fn a_refused_value_leaves_the_destination_alone() {
     let mut refused: HashMap<i32, f64> = HashMap::new();
     refused.insert(1, 2.0);
 
-    let error = hdf5_pure::mat::to_file(&refused, &path).unwrap_err();
+    let error = hdf5_pure_mat::to_file(&refused, &path).unwrap_err();
     assert!(
         matches!(&error, MatError::Custom(reason) if reason == "root map keys must be strings, got scalar"),
         "{error:?}"
@@ -231,7 +230,7 @@ fn a_refused_value_leaves_the_destination_alone() {
     );
 
     let options = Options::default();
-    let error = hdf5_pure::mat::to_file_with_options(&refused, &path, &options).unwrap_err();
+    let error = hdf5_pure_mat::to_file_with_options(&refused, &path, &options).unwrap_err();
     assert!(
         matches!(&error, MatError::Custom(reason) if reason == "root map keys must be strings, got scalar"),
         "{error:?}"

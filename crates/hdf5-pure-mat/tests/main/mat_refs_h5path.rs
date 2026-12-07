@@ -12,9 +12,10 @@
 //! including both of its exceptions.
 
 use hdf5_pure::File;
-use hdf5_pure::mat::{self, EmptySequencePolicy, Options, StringClass};
+use hdf5_pure_mat::{self as mat, EmptySequencePolicy, Options, StringClass};
 use serde::Serialize;
-use test_util_hdf5::mat_file::{self, ObjectKind};
+
+use crate::support::mat_file::{self, ObjectKind};
 
 /// True for `#refs#/<name>` and nothing deeper.
 fn is_refs_member(path: &str) -> bool {

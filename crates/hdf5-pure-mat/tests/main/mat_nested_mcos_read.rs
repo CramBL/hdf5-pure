@@ -11,9 +11,10 @@
 //! in that upstream project, so the oracle is independent of this crate's reader.
 #![cfg(feature = "serde")]
 
-use hdf5_pure::mat::{self, MatDatetime, MatDuration};
+use hdf5_pure_mat::{self as mat, MatDatetime, MatDuration};
 use serde::Deserialize;
-use test_util_hdf5::mat_file;
+
+use crate::support::mat_file;
 
 const FIXTURE: &str = "matlab/test_tables_v73.mat";
 

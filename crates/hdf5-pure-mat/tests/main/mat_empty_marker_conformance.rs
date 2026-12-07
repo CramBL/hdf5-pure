@@ -23,9 +23,10 @@
 //! writer follows.
 
 use hdf5_pure::File;
-use hdf5_pure::mat::{self, EmptySequencePolicy, MatBuilder, MatClass, Options};
+use hdf5_pure_mat::{self as mat, EmptySequencePolicy, MatBuilder, MatClass, Options};
 use serde::{Deserialize, Serialize};
-use test_util_hdf5::mat_file::{self, ObjectKind};
+
+use crate::support::mat_file::{self, ObjectKind};
 
 /// Every dataset in `file` that carries a `MATLAB_empty` attribute, as
 /// `(class, sorted attribute names, dims payload)`.

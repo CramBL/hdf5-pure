@@ -1,13 +1,12 @@
 //! Direct tests for the public `mat::MatBuilder` API.
 
-use hdf5_pure::DeflateLevel;
-use hdf5_pure::mat::{Compression, MatBuilder, MatClass, MatError, Options, StringClass};
-use hdf5_pure::{AttrValue, File, LibVer};
-
+use hdf5_pure::{AttrValue, DeflateLevel, File, LibVer};
+use hdf5_pure_mat::{Compression, MatBuilder, MatClass, MatError, Options, StringClass};
 use test_util::bytes;
 use test_util::superblock;
 use test_util::temp;
-use test_util_hdf5::mat_file;
+
+use crate::support::mat_file;
 
 #[test]
 fn scalar_numeric_classes() {
@@ -184,7 +183,7 @@ fn string_object_emits_subsystem() {
 #[test]
 fn name_sanitization_handles_keyword() {
     let mut options = Options::default();
-    options.invalid_name_policy = hdf5_pure::mat::InvalidNamePolicy::Sanitize;
+    options.invalid_name_policy = hdf5_pure_mat::InvalidNamePolicy::Sanitize;
     let mut mb = MatBuilder::new(options);
     mb.struct_("payload", |s| {
         // `end` is a MATLAB keyword and must be sanitized.
@@ -298,18 +297,21 @@ fn compression_under_the_1_8_default_is_refused_by_name() {
         MatError::CompressionNeedsNewerFormat
     ));
 
-    // Raising the format is the documented way through, and it works.
-    let mut options = Options::default();
-    options.compression = Compression::Deflate {
-        level: DeflateLevel::Four,
-        shuffle: false,
-    };
-    options.libver = LibVer::V110;
-    let mut mb = MatBuilder::new(options);
-    mb.write_f64("values", &[3, 1], &[1.0, 2.0, 3.0]).unwrap();
-    let file = File::from_bytes(mb.finish().unwrap()).unwrap();
-    assert_eq!(
-        file.dataset("values").unwrap().read_f64().unwrap(),
-        vec![1.0, 2.0, 3.0]
-    );
+    #[cfg(feature = "deflate")]
+    {
+        // Raising the format is the documented way through, and it works.
+        let mut options = Options::default();
+        options.compression = Compression::Deflate {
+            level: DeflateLevel::Four,
+            shuffle: false,
+        };
+        options.libver = LibVer::V110;
+        let mut mb = MatBuilder::new(options);
+        mb.write_f64("values", &[3, 1], &[1.0, 2.0, 3.0]).unwrap();
+        let file = File::from_bytes(mb.finish().unwrap()).unwrap();
+        assert_eq!(
+            file.dataset("values").unwrap().read_f64().unwrap(),
+            vec![1.0, 2.0, 3.0]
+        );
+    }
 }
