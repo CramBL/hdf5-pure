@@ -2,10 +2,10 @@
 
 ## Layers
 
-The workspace separates HDF5 semantics, byte representation, and file execution. Every crate
-below the facade builds with `no_std` and `alloc` and performs no filesystem I/O, with an
-optional `std` feature in `hdf5-pure-filter` and `hdf5-pure-io`. Each crate's README describes
-its scope in detail.
+The workspace separates HDF5 semantics, byte representation, and file execution. Every portable
+crate below the facade builds with `no_std` and `alloc` and performs no filesystem I/O, with an
+optional `std` feature in `hdf5-pure-filter` and `hdf5-pure-io`. `hdf5-pure-fs` requires `std`
+and performs filesystem I/O. Each crate's README describes its scope in detail.
 
 | Package | Responsibility | Depends on |
 |---|---|---|
@@ -16,6 +16,7 @@ its scope in detail.
 | `hdf5-pure-metadata` | Metadata interpretation, traversal, resolution, and structural planning | core, format, filter |
 | `hdf5-pure-data` | Stored-value processing, selection, and chunk planning, still empty | Nothing |
 | `hdf5-pure-io` | Portable storage I/O traits, caching, and in-memory backends | core |
+| `hdf5-pure-fs` | Filesystem storage, file locking, and crash-safe durability | `hdf5-pure-core`, `hdf5-pure-io` |
 | `hdf5-pure` | The public file API, storage access, editing, caching, durability, and MATLAB v7.3 support | core, space, format, filter, metadata, data |
 
 The facade bridges the layers. It reads bytes from storage, turns persisted free-space managers

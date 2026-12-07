@@ -2,7 +2,7 @@
 
 Implements portable HDF5 storage I/O traits, read caching, and in-memory backends for
 [hdf5-pure][facade]. Shared definitions come from [hdf5-pure-core][core]. Filesystem storage,
-file locking, and crash-safe durability belong outside this crate.
+file locking, and crash-safe durability belong to [hdf5-pure-fs][fs].
 
 Use [hdf5-pure][facade] in applications. This package exports only the hidden
 [`__private`][private] module, which is internal and may change in any release.
@@ -31,6 +31,7 @@ and [TESTING.md][testing].
 
 [facade]: ../../README.md
 [core]: ../hdf5-pure-core/README.md
+[fs]: ../hdf5-pure-fs/README.md
 [private]: src/__private.rs
 [architecture]: ../../ARCHITECTURE.md
 [style]: ../../CODE_STYLE.md
