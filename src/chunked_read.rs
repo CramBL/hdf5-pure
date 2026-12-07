@@ -72,7 +72,6 @@ use crate::filters::ChunkContext;
 use crate::filters::FilterScratch;
 use crate::parsed_chunk_index::IndexedChunk;
 use crate::parsed_chunk_index::ParsedChunkIndex;
-pub(crate) use crate::read_execution::ChunkDecoding;
 use crate::read_execution::{self, PreparedChunkedRegion, SelectedAssembly, WholeAssembly};
 use crate::read_region::ReadRegion;
 use crate::read_spec::RawReadSpec;

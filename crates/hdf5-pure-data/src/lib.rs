@@ -65,6 +65,7 @@ mod filters;
 mod fixed_string;
 mod numeric;
 mod parsed_chunk_index;
+mod prepared_chunk;
 mod primitive;
 mod primitive_bytes;
 mod read_execution;
