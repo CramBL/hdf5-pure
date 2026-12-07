@@ -7,7 +7,9 @@ use core::num::NonZeroUsize;
 
 use hdf5_pure_core::FormatError;
 use hdf5_pure_filter::__private::ChunkContext;
-use hdf5_pure_format::__private::{ChunkIndexLayout, ChunkedLayoutFlags, Dataspace, Narrow};
+#[cfg(test)]
+use hdf5_pure_format::__private::Dataspace;
+use hdf5_pure_format::__private::{ChunkIndexLayout, ChunkedLayoutFlags, Narrow};
 use hdf5_pure_metadata::__private::chunk_index::{
     ChunkDimensions, ChunkFiltering, ChunkInfo, ChunkedExtent,
 };
@@ -188,7 +190,8 @@ impl<'a> ChunkedExtentGeometry<'a> {
     /// overflows [`u64`], [`FormatError::OffsetOverflow`] if the dataset byte length overflows
     /// [`u64::MAX`], and [`FormatError::InvalidChunkGeometry`] if the chunk byte size exceeds
     /// [`MAX_CHUNK_ALLOCATION_BYTES`] or overflows [`u64`].
-    pub fn for_test(
+    #[cfg(test)]
+    pub(crate) fn for_test(
         chunk_dims: &'a [u64],
         ds_dims: &'a [u64],
         element_size: NonZeroUsize,
@@ -417,7 +420,7 @@ impl<'a> DenseGridGeometry<'a> {
     /// Returns `None` for a scalar dataset, if any coordinate has the wrong rank, is misaligned,
     /// lies outside the dataset extent, or duplicates a slot, or if an element count or slot
     /// count overflows.
-    pub fn prove_dense_coverage<'b>(
+    pub(crate) fn prove_dense_coverage<'b>(
         &self,
         coords: impl ExactSizeIterator<Item = &'b [u64]>,
     ) -> Option<DenseCoverage> {
@@ -462,7 +465,7 @@ impl<'a> DenseGridGeometry<'a> {
 /// fit [`u64`], and the grid slot count fits [`usize`]. Callers check decoded chunk sizes
 /// separately.
 #[derive(Debug)]
-pub struct DenseCoverage {
+pub(crate) struct DenseCoverage {
     chunk_dims: Vec<u64>,
     ds_dims: Vec<u64>,
 }
@@ -472,7 +475,7 @@ impl DenseCoverage {
     ///
     /// Returns `None` if the dimensions or coordinates do not establish dense coverage, or if
     /// an element count or grid size overflows.
-    pub fn prove<'a>(
+    pub(crate) fn prove<'a>(
         coords: impl ExactSizeIterator<Item = &'a [u64]>,
         chunk_dims: &[u64],
         ds_dims: &[u64],
@@ -481,7 +484,7 @@ impl DenseCoverage {
     }
 
     /// Returns `true` if both dimension slices equal those used to prove coverage.
-    pub fn matches(&self, chunk_dims: &[u64], ds_dims: &[u64]) -> bool {
+    pub(crate) fn matches(&self, chunk_dims: &[u64], ds_dims: &[u64]) -> bool {
         self.chunk_dims == chunk_dims && self.ds_dims == ds_dims
     }
 }
@@ -540,7 +543,7 @@ pub(crate) fn row_major_strides_u64(
 /// # Errors
 ///
 /// Returns [`FormatError::OffsetOverflow`] if a stride overflows [`usize`].
-pub fn row_major_strides_usize(dimensions: &[usize]) -> Result<Vec<usize>, FormatError> {
+pub(crate) fn row_major_strides_usize(dimensions: &[usize]) -> Result<Vec<usize>, FormatError> {
     let mut strides = vec![1usize; dimensions.len()];
     for i in (0..dimensions.len().saturating_sub(1)).rev() {
         strides[i] =
