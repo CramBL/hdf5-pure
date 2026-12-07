@@ -82,6 +82,16 @@ fn core_types_keep_their_original_paths() {
     let _: Option<hdf5_pure::OffsetWidth> = None::<hdf5_pure_format::OffsetWidth>;
     let _: Option<hdf5_pure::LengthWidth> = None::<hdf5_pure_core::LengthWidth>;
     let _: Option<hdf5_pure::LengthWidth> = None::<hdf5_pure_format::LengthWidth>;
+    fn require_core_compound_field<T: hdf5_pure_core::CompoundField>() {}
+    fn require_facade_compound_field<T: hdf5_pure::CompoundField>() {
+        require_core_compound_field::<T>();
+    }
+    fn require_core_compound_type<T: hdf5_pure_core::CompoundType>() {}
+    fn require_facade_compound_type<T: hdf5_pure::CompoundType>() {
+        require_core_compound_type::<T>();
+    }
+    require_facade_compound_field::<i32>();
+    require_facade_compound_type::<(i32, f64)>();
     assert_eq!(
         hdf5_pure::OBJECT_HEADER_MESSAGE_MAX,
         hdf5_pure_core::OBJECT_HEADER_MESSAGE_MAX
@@ -104,6 +114,7 @@ fn fill_time_api_is_public() {
 #[test]
 fn std_message_type_reexport_and_base_address_get_are_public() {
     let _: Option<hdf5_pure::FixedAscii<4>> = None::<hdf5_pure_core::FixedAscii<4>>;
+    let _: Option<hdf5_pure::VlenStringReadOptions> = None::<hdf5_pure_core::VlenStringReadOptions>;
     let _: Option<hdf5_pure::MessageType> = None::<hdf5_pure_core::MessageType>;
     let _: Option<hdf5_pure::BaseAddress> = None::<hdf5_pure_core::BaseAddress>;
     let _: Option<hdf5_pure::BaseAddress> = None::<hdf5_pure_format::BaseAddress>;

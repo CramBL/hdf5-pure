@@ -363,4 +363,17 @@ mod tests {
         );
         assert_complex_encoding(&[(15u8, 16u8)], &[15, 16]);
     }
+
+    #[test]
+    fn complex_component_decode_le_round_trips_and_rejects_wrong_length() {
+        assert_eq!(f64::decode_le(&1.5f64.to_le_bytes()).unwrap(), 1.5);
+        assert_eq!(i32::decode_le(&(-42i32).to_le_bytes()).unwrap(), -42);
+        assert_eq!(
+            f64::decode_le(&[0; 7]).unwrap_err(),
+            FormatError::DataSizeMismatch {
+                expected: 8,
+                actual: 7,
+            }
+        );
+    }
 }
