@@ -3,10 +3,9 @@ use alloc::vec::Vec;
 
 use rstest::rstest;
 
-use crate::data_read::{self, NumericDecoder};
+use crate::datatype::Datatype;
 use crate::datatype::byte_order::DatatypeByteOrder;
 use crate::datatype::layout::FloatingPointLayout;
-use crate::datatype::{Datatype, NumericDecodePlan};
 use crate::error::FormatError;
 use crate::{EnumerationType, Error, H5Element, MantissaNormalization};
 use crate::{FixedPointType, FloatingPointType};
@@ -26,59 +25,23 @@ macro_rules! assert_targets {
     };
 }
 
-macro_rules! assert_appends {
+macro_rules! assert_converts {
     ($target:ty, $raw:expr, $datatype:expr, $first:expr) => {{
-        let mut values = vec![7 as $target];
-        let decoder = NumericDecoder::<$target>::parse($datatype).unwrap();
-        decoder.append($raw, &mut values).unwrap();
-        let width = NumericDecodePlan::try_from($datatype)
-            .unwrap()
-            .element_size();
-        assert_eq!(
-            decoder.scalar(&$raw[..width]).unwrap().decode().unwrap(),
-            $first as $target,
-        );
         assert_eq!(
             <$target>::convert_raw($raw, $datatype).unwrap(),
             vec![$first as $target, 3 as $target]
-        );
-        assert_eq!(
-            values,
-            vec![7 as $target, $first as $target, 3 as $target],
-            stringify!($target)
         );
     }};
 }
 
 macro_rules! assert_rejects {
     ($target:ty, $raw:expr, $datatype:expr, $error:expr) => {{
-        let mut values = vec![7 as $target];
-        let result =
-            NumericDecoder::<$target>::parse($datatype).and_then(|d| d.append($raw, &mut values));
-        assert_eq!(
-            result.unwrap_err(),
-            $error,
-            "{}: {:?}",
-            stringify!($target),
-            $datatype
-        );
-        assert_eq!(values, vec![7 as $target], stringify!($target));
         let error = <$target>::convert_raw($raw, $datatype).unwrap_err();
         let Error::Format(error) = error else {
             panic!("expected numeric format error, got {error:?}");
         };
         assert_eq!(error, $error);
     }};
-}
-
-#[rstest]
-fn reads_unsigned_offset_nibble_as_f64(#[values(false, true)] enumeration: bool) {
-    let datatype = fixed(1, false, DatatypeByteOrder::LittleEndian, 4, 4);
-    let datatype = maybe_enumeration(datatype, enumeration);
-    assert_eq!(
-        data_read::read_as_f64(&[0xB0], &datatype).unwrap(),
-        vec![11.0]
-    );
 }
 
 #[rstest]
@@ -93,7 +56,7 @@ fn reads_unsigned_offset_nibble_as_f64(#[values(false, true)] enumeration: bool)
 #[case::offset_nibble(1, 4, 4)]
 #[case::offset_byte(2, 4, 8)]
 #[case::high_nibble(8, 60, 4)]
-fn appends_every_fixed_point_element(
+fn converts_every_fixed_point_element(
     #[case] size: u32,
     #[case] offset: u16,
     #[case] precision: u16,
@@ -119,13 +82,13 @@ fn appends_every_fixed_point_element(
             }
         })
         .collect::<Vec<_>>();
-    assert_targets!(assert_appends, &raw, &datatype, first);
+    assert_targets!(assert_converts, &raw, &datatype, first);
 }
 
 #[rstest]
 #[case::binary32(4, FloatingPointLayout::IEEE754_BINARY32)]
 #[case::binary64(8, FloatingPointLayout::IEEE754_BINARY64)]
-fn appends_every_ieee_element(
+fn converts_every_ieee_element(
     #[case] size: u32,
     #[case] layout: FloatingPointLayout,
     #[values(DatatypeByteOrder::LittleEndian, DatatypeByteOrder::BigEndian)]
@@ -152,7 +115,7 @@ fn appends_every_ieee_element(
             })
             .collect::<Vec<_>>()
     };
-    assert_targets!(assert_appends, &raw, &datatype, 11);
+    assert_targets!(assert_converts, &raw, &datatype, 11);
 }
 
 #[rstest]
@@ -241,16 +204,27 @@ fn sign_extends_supported_ranges(
         ),
         enumeration,
     );
-    assert_eq!(data_read::read_as_i64(raw, &datatype).unwrap(), vec![-5, 7]);
     assert_eq!(i8::convert_raw(raw, &datatype).unwrap(), [-5, 7]);
     assert_eq!(u8::convert_raw(raw, &datatype).unwrap(), [0, 7]);
-    assert_eq!(
-        data_read::read_as_f64(raw, &datatype).unwrap(),
-        vec![-5.0, 7.0]
-    );
-    assert_eq!(
-        data_read::read_as_f32(raw, &datatype).unwrap(),
-        vec![-5.0, 7.0]
+}
+
+#[rstest]
+#[case::empty(&[])]
+#[case::nonempty(b"text")]
+fn rejects_nonnumeric_element_conversion(#[case] raw: &[u8]) {
+    let datatype = Datatype::String {
+        size: 4,
+        padding: crate::StringPadding::NullPad,
+        charset: crate::CharacterSet::Ascii,
+    };
+    assert_targets!(
+        assert_rejects,
+        raw,
+        &datatype,
+        FormatError::TypeMismatch {
+            expected: "numeric",
+            actual: "String"
+        }
     );
 }
 
@@ -274,93 +248,4 @@ fn maybe_enumeration(datatype: Datatype, enumeration: bool) -> Datatype {
         panic!("expected fixed-point base, got {datatype:?}");
     };
     Datatype::Enumeration(EnumerationType::new(base, Vec::new()).unwrap())
-}
-
-#[rstest]
-fn decodes_ieee_binary32_with_each_padding_value(
-    #[values(false, true)] low_padding: bool,
-    #[values(false, true)] high_padding: bool,
-    #[values(false, true)] internal_padding: bool,
-) {
-    let datatype = Datatype::FloatingPoint(
-        FloatingPointType::ieee754_binary32(DatatypeByteOrder::LittleEndian).with_padding(
-            low_padding,
-            high_padding,
-            internal_padding,
-        ),
-    );
-    assert_eq!(
-        data_read::read_as_f64(&1.5f32.to_le_bytes(), &datatype).unwrap(),
-        [1.5],
-    );
-}
-
-#[rstest]
-#[case::empty(&[])]
-#[case::nonempty(b"text")]
-fn rejects_nonnumeric_element_conversion(#[case] raw: &[u8]) {
-    let datatype = Datatype::String {
-        size: 4,
-        padding: crate::StringPadding::NullPad,
-        charset: crate::CharacterSet::Ascii,
-    };
-    assert_targets!(
-        assert_rejects,
-        raw,
-        &datatype,
-        FormatError::TypeMismatch {
-            expected: "numeric",
-            actual: "String"
-        }
-    );
-}
-
-#[rstest]
-#[case::empty(&[])]
-#[case::partial(&[0])]
-#[case::extra_partial(&[0, 42, 0])]
-#[case::two_elements(&[0, 42, 0, 43])]
-fn rejects_scalar_element_count(#[case] raw: &[u8]) {
-    let datatype = fixed(2, false, DatatypeByteOrder::BigEndian, 0, 16);
-    let decoder = NumericDecoder::<u8>::parse(&datatype).unwrap();
-    let Err(error) = decoder.scalar(raw) else {
-        panic!("expected scalar size error for {raw:?}");
-    };
-    assert_eq!(
-        error,
-        FormatError::DataSizeMismatch {
-            expected: 2,
-            actual: raw.len()
-        }
-    );
-}
-
-#[rstest]
-#[case::negative(-300, i8::MIN, 0)]
-#[case::positive(300, i8::MAX, u8::MAX)]
-fn narrows_scalar_integer(#[case] value: i32, #[case] signed: i8, #[case] unsigned: u8) {
-    let datatype = fixed(4, true, DatatypeByteOrder::BigEndian, 0, 32);
-    let raw = value.to_be_bytes();
-    let decoder = NumericDecoder::<i8>::parse(&datatype).unwrap();
-    assert_eq!(decoder.scalar(&raw).unwrap().decode().unwrap(), signed);
-    let decoder = NumericDecoder::<u8>::parse(&datatype).unwrap();
-    assert_eq!(decoder.scalar(&raw).unwrap().decode().unwrap(), unsigned);
-}
-
-#[rstest]
-fn converts_scalar_bit_ranges(
-    #[values(false, true)] enumeration: bool,
-    #[values(DatatypeByteOrder::LittleEndian, DatatypeByteOrder::BigEndian)]
-    order: DatatypeByteOrder,
-) {
-    let datatype = fixed(2, true, order, 4, 12);
-    let datatype = maybe_enumeration(datatype, enumeration);
-    let raw = match order {
-        DatatypeByteOrder::LittleEndian => 0x02A0u16.to_le_bytes(),
-        DatatypeByteOrder::BigEndian => 0x02A0u16.to_be_bytes(),
-        DatatypeByteOrder::Vax => panic!("fixture requires little-endian or big-endian order"),
-    };
-    let decoder = NumericDecoder::<u8>::parse(&datatype).unwrap();
-    assert_eq!(decoder.scalar(&raw).unwrap().decode().unwrap(), 42);
-    assert_eq!(decoder.decode(&raw).unwrap(), [42]);
 }
