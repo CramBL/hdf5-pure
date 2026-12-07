@@ -8,6 +8,11 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Added
 
+- `DatasetBuilder::with_data_producer` stages a contiguous dataset whose raw element bytes are
+  generated on demand in fixed-element blocks during file emission, avoiding full-dataset
+  buffering. It requires a fixed-size, self-contained datatype without variable-length or
+  reference elements, unfiltered contiguous storage with fixed geometry, and no element checksum
+  ([#1488](https://github.com/CramBL/hdf5-pure/pull/1488)).
 - `FormatError::BTreeV1ChunkKeyOrder` reports a version 1 chunk B-tree node with a child whose
   left key is greater than or equal to its right key
   ([#1460](https://github.com/CramBL/hdf5-pure/pull/1460)).

@@ -748,3 +748,5 @@ pub use type_builders::{
     FinishedGroup, GroupBuilder, make_f32_type, make_f64_type, make_i8_type, make_i16_type,
     make_i32_type, make_i64_type, make_u8_type, make_u16_type, make_u32_type, make_u64_type,
 };
+#[cfg(feature = "std")]
+pub use type_builders::{DatasetBlock, DatasetDataProducer};

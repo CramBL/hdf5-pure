@@ -103,6 +103,24 @@ impl PreparedDataset {
             reference_targets,
             vl_string_staging,
         )?;
+        if storage.produced().is_some() {
+            if chunk_options.is_chunked()
+                || chunk_options.partial_edge_filtering.is_some()
+                || maxshape.is_some()
+            {
+                return Err(FormatError::DatasetProducerRequiresContiguousStorage);
+            }
+            #[cfg(feature = "provenance")]
+            if provenance.is_some() {
+                return Err(FormatError::DatasetProducerProvenanceUnsupported);
+            }
+            #[cfg(feature = "std")]
+            if let Some(plan) = storage.produced().and_then(ProducedPayload::plan)
+                && (dt != *plan.datatype() || shape.as_slice() != plan.shape())
+            {
+                return Err(FormatError::DatasetProducerSchemaMismatch);
+            }
+        }
         let width = dt.element_size()?;
         let element_size = width.narrow::<NonZeroUsize>()?;
         if shape.len() > usize::from(MAX_DATASET_RANK) {
@@ -127,7 +145,7 @@ impl PreparedDataset {
         let unallocated = storage.allocation() == StorageAllocation::Unallocated;
         let region_len = storage
             .produced()
-            .map_or(storage.raw().len() as u64, |p| p.total_bytes);
+            .map_or(storage.raw().len() as u64, ProducedPayload::total_bytes);
         if !unallocated && storage.chunks().is_none() && region_len != extent {
             return Err(FormatError::LogicalShapeDataMismatch {
                 expected: extent,
@@ -1170,9 +1188,7 @@ mod tests {
         if chunks {
             builder.raw_chunks = Some(raw_chunks());
         } else {
-            let mut produced = produced_bytes();
-            produced.total_bytes = 4;
-            builder.produced = Some(produced);
+            builder.produced = Some(ProducedPayload::raw_blocks(4, 1, Box::new(UnreadProvider)));
         }
         let Err(error) = PreparedDataset::parse(LengthWidth::Eight, builder) else {
             panic!("expected an incompatible fill");
@@ -1202,10 +1218,6 @@ mod tests {
     }
 
     fn produced_bytes() -> ProducedPayload {
-        ProducedPayload {
-            total_bytes: 0,
-            block_bytes: 1,
-            provider: AssertUnwindSafe(Box::new(UnreadProvider)),
-        }
+        ProducedPayload::raw_blocks(0, 1, Box::new(UnreadProvider))
     }
 }

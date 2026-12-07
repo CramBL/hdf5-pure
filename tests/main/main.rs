@@ -27,6 +27,7 @@ mod copy_symbolic_links;
 mod csr_multi_dataset;
 mod dataset_access_properties;
 mod dataset_create_properties;
+mod dataset_data_producer;
 mod datatype_decoding;
 mod datatype_geometry;
 mod decoded_chunk_size;
