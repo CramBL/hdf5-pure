@@ -57,6 +57,10 @@ use crate::dataset_request::{
 };
 use crate::dataspace::{Dataspace, DataspaceType, MaxExtent};
 use crate::datatype::{CharacterSet, Datatype};
+use crate::encoded_chunk::AppendExtentVisibility;
+use crate::encoded_chunk::AppendTailRequest;
+use crate::encoded_chunk::EncodedAppendChunks;
+use crate::encoded_chunk::EncodedChunk;
 use crate::error::{Error, FormatError, OBJECT_HEADER_MESSAGE_MAX};
 use crate::file_emission::EmissionError;
 use crate::file_writer;
@@ -69,10 +73,6 @@ use crate::message_flags::MessageFlags;
 use crate::message_type::MessageType;
 use crate::object_graph::ObjectId;
 use crate::object_path::{LinkNameBuf, ObjectPathBuf};
-use crate::prepared_chunk::AppendExtentVisibility;
-use crate::prepared_chunk::AppendTailRequest;
-use crate::prepared_chunk::PreparedAppendChunks;
-use crate::prepared_chunk::PreparedChunk;
 use crate::reader::OpenedSource;
 use crate::shared_message::DatatypeLocation;
 use crate::source::{OriginalSource, Source};
@@ -755,10 +755,10 @@ impl WriteEngine {
 
         let padding =
             PaddingFill::from_optional_message(fill_msg.map(|(mt, b, e)| (mt, &region[b..e])));
-        let PreparedAppendChunks {
+        let EncodedAppendChunks {
             chunks: new_chunks,
             completed_tail: _,
-        } = PreparedAppendChunks::encode(
+        } = EncodedAppendChunks::encode(
             &mut scratch,
             pipeline.as_ref(),
             ctx,
@@ -945,7 +945,7 @@ impl WriteEngine {
         has_filters: bool,
         index: &AppendIndex,
         kept_chunks: &[ChunkRecord],
-        new_chunks: &[PreparedChunk],
+        new_chunks: &[EncodedChunk],
     ) -> Result<ObjectId, Error> {
         let widths = self.context.widths();
         let base = self.context.address_map();
@@ -1060,7 +1060,7 @@ impl WriteEngine {
         chunk_bytes: u64,
         has_filters: bool,
         kept_chunks: &[ChunkRecord],
-        new_chunks: &[PreparedChunk],
+        new_chunks: &[EncodedChunk],
     ) -> Result<(Vec<ChunkRecord>, StoredAddress), Error> {
         let base = self.context.address_map();
         let kind = appended_index.kind.array_kind().ok_or_else(|| {
@@ -1941,7 +1941,7 @@ pub(super) enum MovingWrite {
         /// Existing complete chunks with their stored addresses, sizes, and filter masks.
         kept_chunks: Vec<ChunkRecord>,
         /// Rewritten trailing and appended chunks, encoded for the grown extent.
-        new_chunks: Vec<PreparedChunk>,
+        new_chunks: Vec<EncodedChunk>,
         /// The superseded object identity used for storage reclamation.
         old_addr: ObjectId,
         /// Ownership of the complete trailing allocation, retained until root publication.
@@ -2072,7 +2072,7 @@ pub(super) enum ChunkPayload {
     Deferred { bytes: OverwriteId },
     /// Chunks encoded during preparation to determine whether existing storage can be reused.
     Encoded {
-        chunks: Vec<PreparedChunk>,
+        chunks: Vec<EncodedChunk>,
         /// The original input's identifier, cleared when its buffer is released after preflight.
         source: Option<OverwriteId>,
     },
@@ -2414,7 +2414,7 @@ impl ChunkedOverwrite {
     ///
     /// Returns [`Error::Format`] for unreadable required fill metadata, invalid filter context, or
     /// chunk-encoding errors.
-    pub(super) fn prepare_chunks(&self, raw: &[u8]) -> Result<Vec<PreparedChunk>, Error> {
+    pub(super) fn prepare_chunks(&self, raw: &[u8]) -> Result<Vec<EncodedChunk>, Error> {
         let Self {
             geometry,
             flags,
@@ -2428,7 +2428,7 @@ impl ChunkedOverwrite {
             element_size,
             ..
         } = geometry;
-        Ok(PreparedChunk::encode_dataset(
+        Ok(EncodedChunk::encode_dataset(
             &mut FilterScratch::new(),
             pipeline.as_ref(),
             filters::chunk_context_from_stored_datatype(
@@ -2537,7 +2537,7 @@ fn try_inplace_chunk_writes(
     layout: &DataLayout,
     ds: &Dataspace,
     geometry: &ChunkGeometry,
-    new_chunks: &[PreparedChunk],
+    new_chunks: &[EncodedChunk],
 ) -> Option<Vec<(StoredAddress, Vec<u8>)>> {
     let infos = chunk_index::enumerate_chunks(src, layout, ds, widths).ok()?;
     let grid = chunked_read::plan_dense_grid(infos, &geometry.shape, &geometry.spatial)?;
@@ -2606,7 +2606,7 @@ fn try_rebuild_index_in_place(
     ds: &Dataspace,
     geometry: &ChunkGeometry,
     grid_order: &[crate::chunk_index::ChunkInfo],
-    new_chunks: &[PreparedChunk],
+    new_chunks: &[EncodedChunk],
 ) -> Option<(StoredAddress, Vec<u8>)> {
     let ChunkGeometry {
         spatial, raw_size, ..
@@ -2692,7 +2692,7 @@ fn try_rebuild_index_in_place(
 
 /// Provides encoded chunk bytes from a relocating overwrite in dense row-major order.
 struct PreparedChunkProvider<'a> {
-    chunks: &'a [PreparedChunk],
+    chunks: &'a [EncodedChunk],
 }
 
 impl ChunkProvider for PreparedChunkProvider<'_> {

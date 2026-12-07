@@ -25,11 +25,11 @@ use crate::address::StoredAddressExt;
 use crate::chunked_write;
 use crate::convert;
 use crate::data_layout::ChunkedLayoutFlags;
+use crate::encoded_chunk::ChunkEncoding;
+use crate::encoded_chunk::EncodedChunk;
 use crate::fill_value::FillPattern;
 use crate::filters;
 use crate::filters::FilterScratch;
-use crate::prepared_chunk::ChunkEncoding;
-use crate::prepared_chunk::PreparedChunk;
 
 #[rstest]
 #[case::small_shuffle(0, ["small_shuffle_raw_collected", "small_shuffle_raw_incremental", "small_shuffle_encode_collected", "small_shuffle_encode_incremental", "small_shuffle_finish"])]
@@ -185,7 +185,7 @@ fn measure_encoding(workload: Workload, raw: &[u8], names: [&'static str; 2]) {
         let mut scratch = FilterScratch::new();
         for chunk in raw_chunks {
             encoded.push(
-                PreparedChunk::encode(
+                EncodedChunk::encode(
                     &mut scratch,
                     Some(&pipeline),
                     context,
@@ -198,7 +198,7 @@ fn measure_encoding(workload: Workload, raw: &[u8], names: [&'static str; 2]) {
         encoded
     });
     let (encoded, encoding) = allocation::measure(names[1], || {
-        PreparedChunk::encode_dataset(
+        EncodedChunk::encode_dataset(
             &mut FilterScratch::new(),
             Some(&pipeline),
             context,
@@ -210,10 +210,10 @@ fn measure_encoding(workload: Workload, raw: &[u8], names: [&'static str; 2]) {
         .unwrap()
     });
     assert_eq!(
-        encoded.iter().map(PreparedChunk::bytes).collect::<Vec<_>>(),
+        encoded.iter().map(EncodedChunk::bytes).collect::<Vec<_>>(),
         collected_encoded
             .iter()
-            .map(PreparedChunk::bytes)
+            .map(EncodedChunk::bytes)
             .collect::<Vec<_>>()
     );
     assert_eq!(encoded.len(), chunk_count(workload));
@@ -244,9 +244,9 @@ fn measure_encoding(workload: Workload, raw: &[u8], names: [&'static str; 2]) {
     let chunks = encoded.len();
     let retained = encoded
         .iter()
-        .map(PreparedChunk::storage_capacity)
+        .map(EncodedChunk::storage_capacity)
         .sum::<usize>()
-        + encoded.capacity() * mem::size_of::<PreparedChunk>();
+        + encoded.capacity() * mem::size_of::<EncodedChunk>();
     assert_eq!(encoding.live_bytes, u64::try_from(retained).unwrap());
     assert!(
         encoding.blocks + u64::try_from(chunks - 1).unwrap() <= collected_encoding.blocks,

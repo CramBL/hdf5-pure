@@ -9,8 +9,8 @@
 pub(crate) use hdf5_pure_data::__private::ChunkEncoding;
 #[cfg(feature = "std")]
 pub(crate) use hdf5_pure_data::__private::{
-    AppendExtentVisibility, AppendTailRequest, PreparedAppendChunks, PreparedSingleAppendChunk,
+    AppendExtentVisibility, AppendTailRequest, EncodedAppendChunks, EncodedSingleAppendChunk,
 };
 pub(crate) use hdf5_pure_data::__private::{
-    PreparedChunk, PreparedChunkPayload, PreparedChunkPayloadParts,
+    EncodedChunk, EncodedChunkPayload, EncodedChunkPayloadParts,
 };

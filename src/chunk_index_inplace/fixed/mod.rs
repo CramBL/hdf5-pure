@@ -28,6 +28,10 @@ use crate::edit::LossyTailReencoding;
 use crate::edit::allocation::AllocationSession;
 use crate::edit::allocation::ConfirmedPublication;
 use crate::edit::allocation::ProvisionalAllocation;
+use crate::encoded_chunk::AppendExtentVisibility;
+use crate::encoded_chunk::AppendTailRequest;
+use crate::encoded_chunk::EncodedAppendChunks;
+use crate::encoded_chunk::EncodedChunk;
 use crate::error::Error;
 use crate::error::FormatError;
 use crate::fill_value::FillPattern;
@@ -35,10 +39,6 @@ use crate::filter_pipeline::FilterPipeline;
 use crate::filters;
 use crate::filters::FilterScratch;
 use crate::object_graph::ObjectId;
-use crate::prepared_chunk::AppendExtentVisibility;
-use crate::prepared_chunk::AppendTailRequest;
-use crate::prepared_chunk::PreparedAppendChunks;
-use crate::prepared_chunk::PreparedChunk;
 use crate::source::PhysicalView;
 use crate::width::FormatWidths;
 
@@ -218,10 +218,10 @@ impl FixedIndex {
                 )
             })
             .transpose()?;
-        let PreparedAppendChunks {
+        let EncodedAppendChunks {
             chunks,
             completed_tail: completed,
-        } = PreparedAppendChunks::encode(
+        } = EncodedAppendChunks::encode(
             &mut scratch,
             pipeline,
             context,
@@ -508,8 +508,8 @@ pub(crate) struct FixedAppend {
     end_slot: u64,
     dimension: [u8; 8],
     new_dimension: u64,
-    chunks: Vec<PreparedChunk>,
-    completed: Option<PreparedChunk>,
+    chunks: Vec<EncodedChunk>,
+    completed: Option<EncodedChunk>,
     patches: Option<Vec<EntryPatch>>,
 }
 
@@ -726,7 +726,7 @@ fn confirmed_record(
     file: &impl Store,
     publication: &ConfirmedPublication,
     allocation: ProvisionalAllocation,
-    chunk: &PreparedChunk,
+    chunk: &EncodedChunk,
 ) -> Result<ChunkRecord, Error> {
     let record = ConfirmedChunk {
         allocation: publication.confirm(allocation)?,
