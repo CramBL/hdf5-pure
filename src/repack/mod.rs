@@ -131,6 +131,7 @@ use crate::FileSpaceSettings;
 use crate::VariableLengthStringType;
 #[cfg(test)]
 use crate::VariableLengthType;
+use crate::VlenStringReadOptions;
 use crate::access_mode::AccessMode;
 use crate::address::BaseAddressExt;
 use crate::address::StoredAddress;
@@ -169,7 +170,7 @@ use crate::source::Source;
 use crate::type_builders::{
     AttrValue, DatasetBuilder, GroupBuilder, ObjectRefPatch, ObjectRefTarget, VlStringElement,
 };
-use crate::vl_data::{self, EmbeddedVlenSlots, VlByteObject, VlenStringReadOptions};
+use crate::vl_data::{self, EmbeddedVlenSlots, VlByteObject};
 use crate::width::OffsetWidth;
 use crate::writer::FileBuilder;
 #[cfg(test)]

@@ -69,6 +69,7 @@ mod region;
 mod superblock;
 mod traversal_limit;
 mod userblock_size;
+mod vlen_string_read_options;
 mod width;
 mod zfp_rate;
 
@@ -128,6 +129,7 @@ pub use superblock::SuperblockStatusFlags;
 pub use superblock::SuperblockVersion;
 pub use traversal_limit::TraversalLimit;
 pub use userblock_size::UserblockSize;
+pub use vlen_string_read_options::VlenStringReadOptions;
 pub use width::LengthWidth;
 pub use width::OffsetWidth;
 pub use zfp_rate::ZfpRate;

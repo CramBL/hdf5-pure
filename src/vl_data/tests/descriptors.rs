@@ -3,6 +3,7 @@ use alloc::vec::Vec;
 
 use hdf5_pure_core::__private::ElementCount;
 use hdf5_pure_core::DatatypeMemberName;
+use hdf5_pure_core::VlenStringReadOptions;
 use hdf5_pure_format::__private::VariableLengthDescriptor;
 use rstest::rstest;
 use test_util::global_heap;
@@ -13,7 +14,7 @@ use crate::FixedPointType;
 use crate::VariableLengthType;
 use crate::datatype::{CharacterSet, CompoundMember, Datatype, StringPadding};
 use crate::error::FormatError;
-use crate::vl_data::{self, CheckedVlDescriptors, VlenStringReadOptions};
+use crate::vl_data::{self, CheckedVlDescriptors};
 use crate::width::OffsetWidth;
 
 #[test]

@@ -2,13 +2,13 @@ use alloc::vec::Vec;
 
 use hdf5_pure_core::__private::ElementCount;
 use hdf5_pure_core::__private::ElementSize;
+use hdf5_pure_core::VlenStringReadOptions;
 pub(crate) use hdf5_pure_format::__private::EmbeddedVlenSlots;
 use hdf5_pure_format::__private::{self as format, DecodePrefix, VariableLengthDescriptor};
 
 use crate::convert::Narrow;
 use crate::datatype::Datatype;
 use crate::error::FormatError;
-use crate::vl_data::options::VlenStringReadOptions;
 use crate::width::OffsetWidth;
 
 /// Parsed variable-length descriptors checked against [`VlenStringReadOptions`].
