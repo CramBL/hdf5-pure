@@ -2,7 +2,8 @@
 
 use std::collections::HashMap;
 
-use crate::compound::ComplexComponent;
+use hdf5_pure_data::__private::ComplexComponent;
+
 use crate::convert::Narrow;
 use crate::error::FormatError;
 use crate::file_writer::AttrValue;

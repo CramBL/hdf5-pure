@@ -4,6 +4,11 @@
 
 pub use hdf5_pure_core::__private::FixedAsciiWidth;
 
+pub use crate::compound::ComplexComponent;
+pub use crate::compound::decode_compound_slice;
+pub use crate::compound::encode_complex_pairs;
+pub use crate::compound::encode_compound_slice;
+pub use crate::compound::require_compound_size;
 pub use crate::decode::NumericDecoder;
 pub use crate::decode::NumericScalar;
 pub use crate::decode::read_as_f32;

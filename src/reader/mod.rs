@@ -24,7 +24,7 @@ use hdf5_pure_core::__private::FileRange;
 use hdf5_pure_core::__private::MetadataBytesExt;
 use hdf5_pure_core::__private::ReadAt;
 use hdf5_pure_core::MetadataBytes;
-use hdf5_pure_data::__private::ElementDecoder;
+use hdf5_pure_data::__private::{self as data, ElementDecoder};
 
 #[cfg(test)]
 use crate::FileSpacePageSize;
@@ -69,7 +69,6 @@ use crate::address::ImageFormat;
 use crate::appender::{BufferedAppender, OwnedBufferedAppender};
 use crate::attribute;
 use crate::chunk_cache::{CachePass, ChunkCache, ChunkCacheConfig, ChunkCacheStats};
-use crate::compound;
 use crate::convert::Narrow;
 use crate::data_layout::DataLayout;
 use crate::data_read;
@@ -8297,9 +8296,9 @@ the same commit to replace it",
     /// memory layout, so padded compound records are supported safely.
     pub fn read_compound<T: CompoundType>(&self) -> Result<Vec<T>, Error> {
         let datatype = self.datatype()?;
-        compound::require_compound_size(&datatype)?;
+        data::require_compound_size(&datatype)?;
         let raw = self.read_raw()?;
-        Ok(compound::decode_compound_slice(&datatype, &raw)?)
+        Ok(data::decode_compound_slice(&datatype, &raw)?)
     }
 
     /// Verify this dataset against its stored provenance hash.

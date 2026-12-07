@@ -12,7 +12,7 @@ use core::slice;
 use core::num::{NonZeroU16, NonZeroU32, NonZeroUsize};
 
 use hdf5_pure_core::FillTime;
-use hdf5_pure_data::__private::PrimitiveBytes;
+use hdf5_pure_data::__private::{self as data, ComplexComponent, PrimitiveBytes};
 use hdf5_pure_format::__private::DecodeFrame;
 use hdf5_pure_format::__private::Encode;
 use hdf5_pure_format::__private::GLOBAL_HEAP_MAX_OBJECTS;
@@ -28,7 +28,6 @@ use crate::address::StoredAddress;
 use crate::address::StoredAddressExt;
 use crate::attribute::AttributeMessage;
 use crate::chunked_write::{ChunkMeta, ChunkOptions, ChunkProvider, FilterKind, StorageAllocation};
-use crate::compound::{self, ComplexComponent};
 use crate::convert::Narrow;
 use crate::data_layout::ChunkedLayoutFlags;
 use crate::dataset_request::StagedFill;
@@ -2539,7 +2538,7 @@ impl DatasetBuilder {
     /// `size_of::<T>()`, which is the layout MATLAB v7.3 uses for a complex
     /// array of the component's class.
     pub(crate) fn with_complex_data<T: ComplexComponent>(&mut self, data: &[(T, T)]) -> &mut Self {
-        let (datatype, raw) = compound::encode_complex_pairs(data);
+        let (datatype, raw) = data::encode_complex_pairs(data);
         self.with_compound_data(datatype, raw, data.len() as u64)
     }
 
@@ -2783,7 +2782,7 @@ impl DatasetBuilder {
         &mut self,
         values: &[T],
     ) -> Result<&mut Self, crate::error::FormatError> {
-        let (datatype, raw) = compound::encode_compound_slice(values)?;
+        let (datatype, raw) = data::encode_compound_slice(values)?;
         Ok(self.with_compound_data(datatype, raw, values.len() as u64))
     }
 

@@ -36,8 +36,9 @@
 use std::collections::HashSet;
 use std::sync::{Arc, Mutex};
 
+use hdf5_pure_data::__private::ComplexComponent;
+
 use crate::UserblockSize;
-use crate::compound::ComplexComponent;
 use crate::file_writer::AttrValue;
 use crate::mat::class::MatClass;
 use crate::mat::dims::{self, STORAGE_DIMS_BUF_LEN};
