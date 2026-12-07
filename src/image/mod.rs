@@ -83,7 +83,7 @@ use crate::convert::Narrow;
 use crate::error::{Error, FormatError};
 use crate::free_sections::{self, ManagerLocation};
 use crate::source::{
-    BytesSource, MetadataCacheConfig, MetadataCacheStats, MetadataReadCache, Source,
+    BytesSource, LockedMetadataCache, MetadataCacheConfig, MetadataCacheStats, Source,
 };
 
 pub(crate) mod zeros;
@@ -1241,8 +1241,8 @@ pub(crate) struct HandleImage {
     ///
     /// Updated after accepted appends, including zero batches, and successful truncation.
     len: u64,
-    /// Bounded read cache for metadata-sized reads; `None` when disabled.
-    metadata_cache: Option<(MetadataCacheConfig, std::sync::Mutex<MetadataReadCache>)>,
+    /// Bounded cache for metadata reads, bypassed when disabled.
+    metadata_cache: LockedMetadataCache,
 }
 
 impl HandleImage {
@@ -1253,19 +1253,14 @@ impl HandleImage {
         Self {
             writes: BufferedWrites::new(handle, len),
             len,
-            metadata_cache: cache
-                .is_enabled()
-                .then(|| (cache, std::sync::Mutex::new(MetadataReadCache::new()))),
+            metadata_cache: LockedMetadataCache::new(cache),
         }
     }
 
     /// Drop every cached read overlapping `[offset, offset + len)`. Called before
     /// each mutation; a no-op when caching is off or the range is empty.
     fn invalidate(&self, offset: u64, len: u64) {
-        let Some((_, cache)) = &self.metadata_cache else {
-            return;
-        };
-        MetadataReadCache::locked(cache)
+        self.metadata_cache
             .invalidate_overlapping(offset, len.to_usize().unwrap_or(usize::MAX));
     }
 }
@@ -1323,22 +1318,17 @@ impl Source for HandleImage {
     }
 
     fn read_metadata(&self, offset: u64, len: usize) -> Result<MetadataBytes<'_>, FormatError> {
-        let read = || MetadataBytes::from_vec(offset, self.read_exact_at(offset, len)?);
-        let Some((config, cache)) = &self.metadata_cache else {
-            return read();
-        };
-        MetadataReadCache::read_through(cache, *config, offset, len, read)
+        self.metadata_cache.read_through(offset, len, || {
+            MetadataBytes::from_vec(offset, self.read_exact_at(offset, len)?)
+        })
     }
 
     fn metadata_cache_stats(&self) -> Option<MetadataCacheStats> {
-        let (_, cache) = self.metadata_cache.as_ref()?;
-        Some(MetadataReadCache::locked(cache).stats())
+        self.metadata_cache.stats()
     }
 
     fn reset_metadata_cache_stats(&self) {
-        if let Some((_, cache)) = &self.metadata_cache {
-            MetadataReadCache::locked(cache).reset_stats();
-        }
+        self.metadata_cache.reset_stats();
     }
 }
 
