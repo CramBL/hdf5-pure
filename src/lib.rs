@@ -466,7 +466,6 @@ pub(crate) mod chunk_span;
 pub(crate) mod chunk_window;
 pub(crate) mod chunked_read;
 pub(crate) mod chunked_write;
-pub(crate) mod compound;
 pub(crate) mod convert;
 pub(crate) mod data_geometry;
 pub(crate) mod data_layout;

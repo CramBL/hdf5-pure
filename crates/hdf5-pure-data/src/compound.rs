@@ -1,19 +1,15 @@
-//! Safe field-wise encoding and decoding for HDF5 compound datatypes.
+//! Compound and complex slice encoding and decoding.
 
 use alloc::vec;
 use alloc::vec::Vec;
 use core::mem;
 use core::num::NonZeroUsize;
 
-use hdf5_pure_core::CompoundType;
-
-use crate::DatatypeMemberName;
-use crate::FixedPointType;
-use crate::FloatingPointType;
-use crate::convert::Narrow;
-use crate::datatype::byte_order::DatatypeByteOrder;
-use crate::datatype::{CompoundMember, Datatype};
-use crate::error::FormatError;
+use hdf5_pure_core::{
+    CompoundMember, CompoundType, Datatype, DatatypeByteOrder, DatatypeMemberName, FixedPointType,
+    FloatingPointType, FormatError,
+};
+use hdf5_pure_format::__private::Narrow;
 
 /// Encodes `values` into their compound [`Datatype`] and packed element bytes.
 ///
@@ -22,7 +18,7 @@ use crate::error::FormatError;
 /// Returns errors from [`CompoundType::datatype`] or [`require_compound_size`],
 /// or [`FormatError::DataSizeMismatch`] if [`CompoundType::encode`] writes a
 /// different number of bytes than the datatype's element size.
-pub(crate) fn encode_compound_slice<T: CompoundType>(
+pub fn encode_compound_slice<T: CompoundType>(
     values: &[T],
 ) -> Result<(Datatype, Vec<u8>), FormatError> {
     let datatype = T::datatype()?;
@@ -48,7 +44,7 @@ pub(crate) fn encode_compound_slice<T: CompoundType>(
 ///
 /// Returns errors from [`require_compound_size`] or [`CompoundType::decode`],
 /// or [`FormatError::DataSizeMismatch`] if `raw` contains an incomplete element.
-pub(crate) fn decode_compound_slice<T: CompoundType>(
+pub fn decode_compound_slice<T: CompoundType>(
     datatype: &Datatype,
     raw: &[u8],
 ) -> Result<Vec<T>, FormatError> {
@@ -71,7 +67,7 @@ pub(crate) fn decode_compound_slice<T: CompoundType>(
 /// Returns [`FormatError::TypeMismatch`] if `datatype` is not [`Datatype::Compound`],
 /// [`FormatError::ValueTooLargeForPlatform`] if its size exceeds [`usize::MAX`], or
 /// [`FormatError::InvalidCompoundSize`] if its size is zero.
-pub(crate) fn require_compound_size(datatype: &Datatype) -> Result<NonZeroUsize, FormatError> {
+pub fn require_compound_size(datatype: &Datatype) -> Result<NonZeroUsize, FormatError> {
     let Datatype::Compound { size, .. } = datatype else {
         return Err(FormatError::TypeMismatch {
             expected: "Compound",
@@ -85,15 +81,25 @@ pub(crate) fn require_compound_size(datatype: &Datatype) -> Result<NonZeroUsize,
 /// A numeric scalar type that forms the components of a complex `{real, imag}` compound dataset.
 ///
 /// Sealed to the ten built-in numeric primitives supported for complex pairs.
-pub(crate) trait ComplexComponent: complex_component::Sealed + Copy {
+pub trait ComplexComponent: complex_component::Sealed + Copy {
+    /// Returns the little-endian [`Datatype`] for one component.
     fn datatype() -> Datatype;
 
+    /// Appends this component's little-endian bytes to `output`.
     fn append_le_bytes(self, output: &mut Vec<u8>);
 
+    /// Decodes one little-endian component from `bytes`.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`FormatError::DataSizeMismatch`] if `bytes.len()` differs from
+    /// [`core::mem::size_of::<Self>()`](core::mem::size_of).
     fn decode_le(bytes: &[u8]) -> Result<Self, FormatError>;
 }
 
-pub(crate) fn encode_complex_pairs<T: ComplexComponent>(data: &[(T, T)]) -> (Datatype, Vec<u8>) {
+/// Encodes `(real, imag)` component pairs into a `{real, imag}` compound [`Datatype`] and
+/// little-endian element bytes.
+pub fn encode_complex_pairs<T: ComplexComponent>(data: &[(T, T)]) -> (Datatype, Vec<u8>) {
     let mut raw = Vec::with_capacity(mem::size_of_val(data));
     for &(re, im) in data {
         re.append_le_bytes(&mut raw);
@@ -119,6 +125,10 @@ fn complex_pair_datatype<T: ComplexComponent>() -> Datatype {
 }
 
 mod complex_component {
+    #[expect(
+        unnameable_types,
+        reason = "the private supertrait prevents implementations outside the supported numeric primitives"
+    )]
     pub trait Sealed {}
 }
 
@@ -168,12 +178,9 @@ mod tests {
     use alloc::vec::Vec;
     use core::mem;
 
-    use hdf5_pure_core::CompoundType;
+    use hdf5_pure_core::{CompoundType, Datatype, FixedPointType, FormatError};
 
-    use crate::FixedPointType;
     use crate::compound::{self, ComplexComponent};
-    use crate::datatype::Datatype;
-    use crate::error::FormatError;
 
     #[test]
     fn encode_and_decode_slice_round_trip_tuples() {

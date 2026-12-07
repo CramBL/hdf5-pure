@@ -53,6 +53,7 @@
 
 extern crate alloc;
 
+mod compound;
 mod decode;
 mod element;
 mod fixed_string;
