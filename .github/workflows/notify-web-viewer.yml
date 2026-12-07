@@ -1,0 +1,33 @@
+# Requests a rebuild of https://crambl.github.io/hdf5-pure-web/ on pushes to main and after each
+# published release.
+#
+# Needs the secret WEB_VIEWER_DISPATCH_TOKEN: a fine-grained token for CramBL/hdf5-pure-web with
+# "Contents: Read and write".
+name: Notify web viewer
+
+on:
+  push:
+    branches: [main]
+  # Release runs only on pushes to main, never on code from a fork.
+  workflow_run: # zizmor: ignore[dangerous-triggers]
+    workflows: [Release]
+    types: [completed]
+
+permissions: {}
+
+jobs:
+  dispatch:
+    name: dispatch / ubuntu-latest
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    if: >-
+      github.repository == 'CramBL/hdf5-pure' && (github.event_name == 'push' ||
+      (github.event.workflow_run.conclusion == 'success' &&
+      startsWith(github.event.workflow_run.head_commit.message, 'Release v')))
+
+    steps:
+      - name: Request a rebuild
+        env:
+          GH_TOKEN: ${{ secrets.WEB_VIEWER_DISPATCH_TOKEN }}
+          EVENT: ${{ github.event_name == 'workflow_run' && 'hdf5-pure-release' || 'hdf5-pure-push' }}
+        run: gh api repos/CramBL/hdf5-pure-web/dispatches -f event_type="$EVENT"
