@@ -54,7 +54,9 @@
 extern crate alloc;
 
 mod attr;
+mod chunk_window;
 mod compound;
+mod data_geometry;
 mod decode;
 mod element;
 mod fill_value;
@@ -63,6 +65,8 @@ mod fixed_string;
 mod numeric;
 mod primitive;
 mod primitive_bytes;
+mod read_region;
+mod read_spec;
 mod scaleoffset;
 mod vl_data;
 
