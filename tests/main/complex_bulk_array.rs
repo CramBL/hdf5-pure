@@ -17,9 +17,8 @@ use hdf5_pure::mat::{
     self, Complex32, Complex64, ComplexElement, ComplexI8, ComplexI16, ComplexI32, ComplexI64,
     ComplexU8, ComplexU16, ComplexU32, ComplexU64, Compression, Options,
 };
-use hdf5_pure::{File, LibVer};
+use hdf5_pure::{AttrValue, File, LibVer};
 use serde::{Deserialize, Serialize, Serializer};
-use test_util_hdf5::mat_file;
 
 /// A single pair, odd and even counts, and an element count past `u16::MAX`.
 /// The empty slice is deliberately absent — it is the one length where the two
@@ -413,7 +412,14 @@ fn dims_of(bytes: &[u8], name: &str) -> Vec<u64> {
 
 /// The `MATLAB_class` attribute of a top-level variable.
 fn class_of(bytes: &[u8], name: &str) -> Option<String> {
-    mat_file::class(&File::from_bytes(bytes.to_vec()).expect("open"), name)
+    let file = File::from_bytes(bytes.to_vec()).expect("open");
+    file.dataset(name)
+        .expect("dataset")
+        .attrs()
+        .expect("attrs")
+        .get("MATLAB_class")
+        .and_then(AttrValue::as_str)
+        .map(str::to_owned)
 }
 
 // ---------------------------------------------------------------------------

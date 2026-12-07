@@ -133,6 +133,7 @@ mod serde_with_options;
 mod session;
 mod streaming_differential;
 mod streaming_reader;
+mod struct_array_graph;
 mod superblock_addresses;
 mod superblock_overflow;
 mod superblock_status_flags;
