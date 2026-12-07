@@ -10,7 +10,6 @@ pub(crate) use hdf5_pure_format::__private::element_size_usize;
 pub(crate) use hdf5_pure_format::__private::stored_element_size;
 #[cfg(feature = "std")]
 pub(crate) use hdf5_pure_format::__private::stored_element_size_usize;
-pub(crate) use hdf5_pure_format::__private::stored_type_size;
 
 #[cfg(feature = "std")]
 pub use hdf5_pure_format::__private::EmbeddedReferenceSlots;
