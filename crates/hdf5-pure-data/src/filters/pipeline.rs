@@ -51,7 +51,7 @@ pub fn zfp_element_type_from_datatype(_: &Datatype) -> Option<core::convert::Inf
 ///
 /// Returns [`FormatError::UnsupportedFilter`] if an active filter has no decoder, or another
 /// [`FormatError`] on malformed filter data or output beyond a decoder's size bound.
-pub fn decompress_chunk_with(
+pub(crate) fn decompress_chunk_with(
     scratch: &mut FilterScratch,
     compressed: &[u8],
     pipeline: &FilterPipeline,

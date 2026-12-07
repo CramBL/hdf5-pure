@@ -67,6 +67,7 @@ mod numeric;
 mod parsed_chunk_index;
 mod primitive;
 mod primitive_bytes;
+mod read_execution;
 mod read_region;
 mod read_spec;
 mod scaleoffset;

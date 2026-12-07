@@ -212,7 +212,7 @@ impl<'a> ReadRegion<'a> {
     }
 
     /// Returns the leading-dimension row range when this selection covers complete rows.
-    pub fn row_band(&self) -> Option<&RowRegion> {
+    pub(crate) fn row_band(&self) -> Option<&RowRegion> {
         match &self.selection {
             Selection::Rows(rows) => Some(rows),
             Selection::Empty | Selection::Elements { .. } => None,
@@ -361,7 +361,7 @@ enum Selection {
 
 /// Complete rows represented without allocating per-dimension geometry.
 #[derive(Clone)]
-pub struct RowRegion {
+pub(crate) struct RowRegion {
     start: u64,
     end: u64,
     row_bytes: usize,
@@ -370,17 +370,17 @@ pub struct RowRegion {
 
 impl RowRegion {
     /// Returns the inclusive starting row index along the leading dimension.
-    pub fn start(&self) -> u64 {
+    pub(crate) fn start(&self) -> u64 {
         self.start
     }
 
     /// Returns the exclusive ending row index along the leading dimension.
-    pub fn end(&self) -> u64 {
+    pub(crate) fn end(&self) -> u64 {
         self.end
     }
 
     /// Returns the byte length of one complete row.
-    pub fn row_bytes(&self) -> usize {
+    pub(crate) fn row_bytes(&self) -> usize {
         self.row_bytes
     }
 }

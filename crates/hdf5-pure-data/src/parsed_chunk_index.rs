@@ -72,7 +72,7 @@ impl ParsedChunkIndex {
     /// Plans clipped contributions to `region` in ascending order of chunk address.
     ///
     /// Searches the logical lookup for overlapping leading intervals before testing the other
-    /// dimensions. Complete coverage requires either the retained [`DenseCoverage`] proof or
+    /// dimensions. Complete coverage requires either the retained `DenseCoverage` proof or
     /// unique, aligned selected chunks whose clipped contributions cover the region exactly.
     ///
     /// # Errors
@@ -153,7 +153,11 @@ impl ParsedChunkIndex {
     ///
     /// Returns `None` if density was unproven or the dimensions differ. Borrows the proof
     /// without allocating or revisiting the chunk descriptors.
-    pub fn dense_coverage(&self, chunk_dims: &[u64], ds_dims: &[u64]) -> Option<&DenseCoverage> {
+    pub(crate) fn dense_coverage(
+        &self,
+        chunk_dims: &[u64],
+        ds_dims: &[u64],
+    ) -> Option<&DenseCoverage> {
         self.coverage
             .as_ref()
             .filter(|coverage| coverage.matches(chunk_dims, ds_dims))
@@ -270,7 +274,7 @@ impl ParsedChunkIndex {
 /// Descriptor ordinals, clipped intersections, and coverage for a region of one parsed index.
 ///
 /// Constructed by [`ParsedChunkIndex::select`]. Selected ordinals are in ascending descriptor
-/// order, and each intersection has one [`ClippedAxis`] per dataset dimension. Borrows the region
+/// order, and each intersection has one `ClippedAxis` per dataset dimension. Borrows the region
 /// used to establish these intersections and coverage.
 pub struct ChunkSelection<'a, 'spec> {
     index: &'a ParsedChunkIndex,
@@ -305,14 +309,14 @@ impl<'a, 'spec> ChunkSelection<'a, 'spec> {
     }
 
     /// Returns the coverage established for this region and index.
-    pub fn coverage(&self) -> SelectionCoverage {
+    pub(crate) fn coverage(&self) -> SelectionCoverage {
         self.coverage
     }
 
     /// Returns `true` if every selected chunk starts at zero after the leading dataset dimension.
     ///
     /// Returns `true` for an empty selection or a dataset with at most one dimension.
-    pub fn trailing_offsets_are_zero(&self) -> bool {
+    pub(crate) fn trailing_offsets_are_zero(&self) -> bool {
         self.trailing_offsets_zero
     }
 
@@ -351,11 +355,11 @@ impl<'a, 'spec> ChunkSelection<'a, 'spec> {
 
 /// A proof that selected chunks cover every element of a nonempty region once.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub struct CompleteSelectionCoverage(());
+pub(crate) struct CompleteSelectionCoverage(());
 
 /// The coverage established from a region and its selected chunk descriptors.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub enum SelectionCoverage {
+pub(crate) enum SelectionCoverage {
     /// Every selected element has exactly one contribution.
     Complete(CompleteSelectionCoverage),
     /// The region has no elements.
@@ -369,23 +373,23 @@ pub struct SelectedChunk<'a> {
     /// The selected chunk descriptor and its coordinate.
     pub chunk: IndexedChunk<'a>,
     /// Global coordinate bounds in dataset dimension order.
-    pub intersection: &'a [ClippedAxis],
+    pub(crate) intersection: &'a [ClippedAxis],
 }
 
 /// Inclusive start and exclusive end of a chunk's intersection along one selected axis.
-pub struct ClippedAxis {
+pub(crate) struct ClippedAxis {
     start: u64,
     end: u64,
 }
 
 impl ClippedAxis {
     /// Returns the inclusive start coordinate along the axis.
-    pub fn start(&self) -> u64 {
+    pub(crate) fn start(&self) -> u64 {
         self.start
     }
 
     /// Returns the exclusive end coordinate along the axis.
-    pub fn end(&self) -> u64 {
+    pub(crate) fn end(&self) -> u64 {
         self.end
     }
 }
