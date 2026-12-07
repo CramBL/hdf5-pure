@@ -21,7 +21,7 @@ env:
   JUST_COLOR: always
   JUST_VERBOSE: 1
   JUST_TIMESTAMP: true
-  FUZZ_DURATION: 600
+  FUZZ_DURATION: ${{ (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') && 600 || 30 }}
 
 jobs:
   # Whether the pull request touches what this workflow reads. Every other
@@ -86,11 +86,6 @@ jobs:
           shared-key: cargo-fuzz
           workspaces: fuzz -> ../target
           save-if: ${{ github.ref == 'refs/heads/main' }}
-      - name: Use PR smoke duration
-        if: github.event_name == 'pull_request'
-        run: |
-          set -euo pipefail
-          echo "FUZZ_DURATION=30" >> "${GITHUB_ENV}"
       - name: Run every fuzz target
         run: just fuzz::fuzz-all "$FUZZ_DURATION"
       # To reproduce a crash, download fuzz-artifacts and run:
