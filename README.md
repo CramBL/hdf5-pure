@@ -10,6 +10,9 @@
 A pure-Rust implementation of HDF5 that reads, writes, and edits files in place, with no C
 dependencies.
 
+Try it in the browser with the [hdf5-pure web viewer](https://crambl.github.io/hdf5-pure-web/),
+which runs the WebAssembly build.
+
 hdf5-pure is sponsored by [Rerun](https://rerun.com) and [Connected Cars](https://connectedcars.io),
 and runs in production on millions of devices.
 
