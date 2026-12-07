@@ -54,6 +54,7 @@
 extern crate alloc;
 
 mod decode;
+mod element;
 mod fixed_string;
 mod numeric;
 mod primitive;

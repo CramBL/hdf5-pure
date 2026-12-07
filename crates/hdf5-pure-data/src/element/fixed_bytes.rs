@@ -5,10 +5,10 @@ use alloc::vec;
 use alloc::vec::Vec;
 use core::num::NonZeroU32;
 
-use crate::convert::Narrow;
-use crate::datatype::{self, Datatype};
-use crate::error::FormatError;
-use crate::type_builders;
+use hdf5_pure_core::{Datatype, FixedPointType, FormatError};
+use hdf5_pure_format::__private::Narrow;
+
+use crate::numeric;
 
 use super::stored::{ElementDecoder, StoredElement};
 
@@ -29,29 +29,29 @@ impl<const N: usize> StoredElement for [u8; N] {
 }
 
 /// Decodes one-dimensional unsigned-byte array elements into `[u8; N]` values.
-pub(crate) struct ByteArrayDecoder<const N: usize> {
+pub struct ByteArrayDecoder<const N: usize> {
     _checked: (),
 }
 
 impl<const N: usize> ElementDecoder<[u8; N]> for ByteArrayDecoder<N> {
     fn parse_decoder(stored: &Datatype) -> Result<Self, FormatError> {
         let width = width::<N>()?;
-        let compatible = match stored {
-            Datatype::Array {
-                base_type,
-                dimensions,
-            } => {
-                dimensions.as_slice() == [width.get()]
-                    && matches!(base_type.as_ref(), Datatype::FixedPoint(base)
-                        if !base.layout().signed() && base.size().get() == 1
-                            && base.layout().bit_offset() == 0 && base.layout().bit_precision() == 8)
-            }
-            _ => false,
+        let compatible = if let Datatype::Array {
+            base_type,
+            dimensions,
+        } = stored
+        {
+            dimensions.as_slice() == [width.get()]
+                && matches!(base_type.as_ref(), Datatype::FixedPoint(base)
+                    if !base.layout().signed() && base.size().get() == 1
+                        && base.layout().bit_offset() == 0 && base.layout().bit_precision() == 8)
+        } else {
+            false
         };
         if !compatible {
             return Err(FormatError::TypeMismatch {
                 expected: "one-dimensional array of full-width unsigned bytes with matching width",
-                actual: datatype::datatype_class_name(stored),
+                actual: numeric::datatype_class_name(stored),
             });
         }
         Ok(Self { _checked: () })
@@ -85,7 +85,7 @@ impl<const N: usize> ElementDecoder<[u8; N]> for ByteArrayDecoder<N> {
 fn datatype<const N: usize>() -> Result<Datatype, FormatError> {
     let width = width::<N>()?;
     Ok(Datatype::Array {
-        base_type: Box::new(type_builders::make_u8_type()),
+        base_type: Box::new(Datatype::FixedPoint(FixedPointType::u8())),
         dimensions: vec![width.get()],
     })
 }

@@ -2,23 +2,21 @@ use alloc::boxed::Box;
 use alloc::vec;
 use alloc::vec::Vec;
 
-use hdf5_pure_core::FixedAscii;
+use hdf5_pure_core::{
+    CharacterSet, Datatype, DatatypeByteOrder, FixedAscii, FixedPointType, FloatingPointType,
+    FormatError, StringPadding,
+};
 use rstest::rstest;
-
-use crate::datatype::{CharacterSet, Datatype, StringPadding};
-use crate::error::FormatError;
-use crate::type_builders;
-use crate::{DatatypeByteOrder, FixedPointType};
 
 use super::fixed_bytes::ByteArrayDecoder;
 use super::stored::{AsciiDecoder, ElementDecoder, StoredElement};
 
 macro_rules! numeric_stored_element_test {
-    ($name:ident, $ty:ty, $make_dt:ident, $samples:expr) => {
+    ($name:ident, $ty:ty, $expected_dt:expr, $samples:expr) => {
         #[test]
         fn $name() {
             let values: &[$ty] = &$samples;
-            let expected_datatype = type_builders::$make_dt();
+            let expected_datatype = $expected_dt;
             let datatype = <$ty as StoredElement>::stored_datatype().unwrap();
             assert_eq!(datatype, expected_datatype);
             assert!(<$ty as StoredElement>::borrowed_encoding(values).is_none());
@@ -72,61 +70,65 @@ macro_rules! numeric_stored_element_test {
 numeric_stored_element_test!(
     numeric_stored_f32_round_trips,
     f32,
-    make_f32_type,
+    Datatype::FloatingPoint(FloatingPointType::ieee754_binary32(
+        DatatypeByteOrder::LittleEndian,
+    )),
     [-1.5, 0.25, 42.0]
 );
 numeric_stored_element_test!(
     numeric_stored_f64_round_trips,
     f64,
-    make_f64_type,
+    Datatype::FloatingPoint(FloatingPointType::ieee754_binary64(
+        DatatypeByteOrder::LittleEndian,
+    )),
     [-1.5, 0.25, 42.0]
 );
 numeric_stored_element_test!(
     numeric_stored_i8_round_trips,
     i8,
-    make_i8_type,
+    Datatype::FixedPoint(FixedPointType::i8()),
     [i8::MIN, 0, i8::MAX]
 );
 numeric_stored_element_test!(
     numeric_stored_i16_round_trips,
     i16,
-    make_i16_type,
+    Datatype::FixedPoint(FixedPointType::i16()),
     [i16::MIN, 0, i16::MAX]
 );
 numeric_stored_element_test!(
     numeric_stored_i32_round_trips,
     i32,
-    make_i32_type,
+    Datatype::FixedPoint(FixedPointType::i32()),
     [i32::MIN, 0, i32::MAX]
 );
 numeric_stored_element_test!(
     numeric_stored_i64_round_trips,
     i64,
-    make_i64_type,
+    Datatype::FixedPoint(FixedPointType::i64()),
     [i64::MIN, 0, i64::MAX]
 );
 numeric_stored_element_test!(
     numeric_stored_u8_round_trips,
     u8,
-    make_u8_type,
+    Datatype::FixedPoint(FixedPointType::u8()),
     [0, 7, u8::MAX]
 );
 numeric_stored_element_test!(
     numeric_stored_u16_round_trips,
     u16,
-    make_u16_type,
+    Datatype::FixedPoint(FixedPointType::u16()),
     [0, 7, u16::MAX]
 );
 numeric_stored_element_test!(
     numeric_stored_u32_round_trips,
     u32,
-    make_u32_type,
+    Datatype::FixedPoint(FixedPointType::u32()),
     [0, 7, u32::MAX]
 );
 numeric_stored_element_test!(
     numeric_stored_u64_round_trips,
     u64,
-    make_u64_type,
+    Datatype::FixedPoint(FixedPointType::u64()),
     [0, 7, u64::MAX]
 );
 
@@ -158,7 +160,7 @@ fn numeric_decoder_rejects_incompatible_datatype() {
 
 #[test]
 fn numeric_decoder_rejects_incomplete_bytes_without_modifying_output() {
-    let datatype = type_builders::make_u32_type();
+    let datatype = Datatype::FixedPoint(FixedPointType::u32());
     let decoder =
         <<u32 as StoredElement>::Decoder as ElementDecoder<u32>>::parse_decoder(&datatype).unwrap();
 
@@ -230,21 +232,21 @@ fn byte_array_stored_element_encodes_and_decodes() {
 #[case::wrong_width(byte_array_datatype(2, DatatypeByteOrder::LittleEndian), "Array")]
 #[case::two_dimensions(
     Datatype::Array {
-        base_type: Box::new(type_builders::make_u8_type()),
+        base_type: Box::new(Datatype::FixedPoint(FixedPointType::u8())),
         dimensions: vec![1, 3],
     },
     "Array"
 )]
 #[case::signed_base(
     Datatype::Array {
-        base_type: Box::new(type_builders::make_i8_type()),
+        base_type: Box::new(Datatype::FixedPoint(FixedPointType::i8())),
         dimensions: vec![3],
     },
     "Array"
 )]
 #[case::two_byte_base(
     Datatype::Array {
-        base_type: Box::new(type_builders::make_u16_type()),
+        base_type: Box::new(Datatype::FixedPoint(FixedPointType::u16())),
         dimensions: vec![3],
     },
     "Array"
@@ -267,7 +269,7 @@ fn byte_array_stored_element_encodes_and_decodes() {
     },
     "Array"
 )]
-#[case::non_array(type_builders::make_u8_type(), "FixedPoint")]
+#[case::non_array(Datatype::FixedPoint(FixedPointType::u8()), "FixedPoint")]
 fn byte_array_decoder_rejects_incompatible_datatype(
     #[case] datatype: Datatype,
     #[case] actual: &'static str,
@@ -392,7 +394,7 @@ fn fixed_ascii_stored_element_encodes_and_decodes() {
     },
     "String"
 )]
-#[case::non_string(type_builders::make_u32_type(), "FixedPoint")]
+#[case::non_string(Datatype::FixedPoint(FixedPointType::u32()), "FixedPoint")]
 fn fixed_ascii_decoder_rejects_incompatible_datatype(
     #[case] datatype: Datatype,
     #[case] actual: &'static str,

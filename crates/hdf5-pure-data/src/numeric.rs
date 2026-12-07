@@ -202,7 +202,7 @@ pub fn effective_numeric(mut dt: &Datatype) -> &Datatype {
 }
 
 /// Returns the HDF5 datatype class name of `datatype` for [`FormatError::TypeMismatch`].
-pub fn datatype_class_name(datatype: &Datatype) -> &'static str {
+pub(crate) fn datatype_class_name(datatype: &Datatype) -> &'static str {
     match datatype {
         Datatype::FixedPoint(..) => "FixedPoint",
         Datatype::FloatingPoint(..) => "FloatingPoint",
