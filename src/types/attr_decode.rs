@@ -4,7 +4,7 @@ use alloc::string::String;
 use alloc::vec::Vec;
 
 use hdf5_pure_core::VlenStringReadOptions;
-use hdf5_pure_data::__private as data;
+use hdf5_pure_data::__private::{self as data, CheckedVlDescriptors};
 use hdf5_pure_format::__private::VariableLengthDescriptor;
 
 use crate::VariableLengthType;
@@ -14,7 +14,6 @@ use crate::dataspace::{Dataspace, DataspaceType};
 use crate::datatype::{CharacterSet, Datatype};
 use crate::error::FormatError;
 use crate::type_builders::AttrValue;
-use crate::vl_data::{self, CheckedVlDescriptors};
 use crate::width::OffsetWidth;
 
 /// Result of decoding one stored attribute into an [`AttrValue`].
@@ -93,7 +92,7 @@ pub(crate) fn decode_stored_attr_value(
                     decoded_fixed_string_array(strings, *size, charset)
                 }
             }
-            Datatype::VariableLength(kind) if vl_data::is_vlen_string_datatype(datatype) => {
+            Datatype::VariableLength(kind) if data::is_vlen_string_datatype(datatype) => {
                 let descriptors = CheckedVlDescriptors::parse(
                     raw_data,
                     dataspace.num_elements()?,
@@ -103,7 +102,7 @@ pub(crate) fn decode_stored_attr_value(
                 let mut strings = Vec::with_capacity(descriptors.len());
                 if !descriptors.as_slice().is_empty() {
                     resolve_vlen_payloads(descriptors.as_slice(), &mut |payload| {
-                        strings.push(vl_data::decode_vl_string_owned(payload));
+                        strings.push(data::decode_vl_string_owned(payload));
                     })?;
                 }
                 match (vlen_string_shape(kind), scalar) {
