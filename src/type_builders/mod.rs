@@ -20,6 +20,7 @@ use hdf5_pure_format::__private::GLOBAL_HEAP_MIN_COLLECTION_SIZE;
 use hdf5_pure_format::__private::GlobalHeapCollectionWriter;
 use hdf5_pure_format::__private::VariableLengthDescriptor;
 
+use crate::CompoundType;
 use crate::DeflateLevel;
 use crate::LinkPhaseChange;
 use crate::VariableLengthType;
@@ -27,7 +28,7 @@ use crate::address::StoredAddress;
 use crate::address::StoredAddressExt;
 use crate::attribute::AttributeMessage;
 use crate::chunked_write::{ChunkMeta, ChunkOptions, ChunkProvider, FilterKind, StorageAllocation};
-use crate::compound::{self, ComplexComponent, CompoundType};
+use crate::compound::{self, ComplexComponent};
 use crate::convert::Narrow;
 use crate::data_layout::ChunkedLayoutFlags;
 use crate::dataset_request::StagedFill;

@@ -700,7 +700,6 @@ pub use link_phase_change::{
     LinkThresholdsBuilder,
 };
 
-pub use compound::{CompoundField, CompoundType};
 #[doc(inline)]
 pub use hdf5_pure_core::BitFieldType;
 pub use hdf5_pure_core::BitFieldTypeBuilder;
@@ -708,7 +707,11 @@ pub use hdf5_pure_core::BitFieldTypeBuilder;
 pub use hdf5_pure_core::CharacterSet;
 #[doc(inline)]
 pub use hdf5_pure_core::ComplexType;
+#[doc(inline)]
+pub use hdf5_pure_core::CompoundField;
 pub use hdf5_pure_core::CompoundMember;
+#[doc(inline)]
+pub use hdf5_pure_core::CompoundType;
 #[doc(inline)]
 pub use hdf5_pure_core::Datatype;
 #[doc(inline)]
