@@ -581,3 +581,60 @@ fn free_section_reports_preserve_public_address_types() {
         544
     );
 }
+
+#[test]
+fn dataset_data_producer_types_and_builder_method_are_public() {
+    use std::sync::{Arc, Mutex};
+
+    use hdf5_pure::{DatasetBlock, DatasetBuilder, DatasetDataProducer};
+
+    struct SingleElementProducer {
+        observed: Arc<Mutex<Option<DatasetBlock>>>,
+    }
+
+    impl DatasetDataProducer for SingleElementProducer {
+        fn block_bytes(&self, block: DatasetBlock, out: &mut Vec<u8>) -> Result<(), FormatError> {
+            *self.observed.lock().unwrap() = Some(block);
+            out.extend_from_slice(&42i32.to_le_bytes());
+            Ok(())
+        }
+    }
+
+    fn stage_producer<'a>(
+        builder: &'a mut DatasetBuilder,
+        datatype: Datatype,
+        shape: &[u64],
+        block_elements: NonZeroU64,
+        producer: Box<dyn DatasetDataProducer>,
+    ) -> Result<&'a mut DatasetBuilder, FormatError> {
+        builder.with_data_producer(datatype, shape, block_elements, producer)
+    }
+
+    let observed = Arc::new(Mutex::new(None));
+    let mut builder = FileBuilder::new();
+    stage_producer(
+        builder.create_dataset("scalar"),
+        hdf5_pure::make_i32_type(),
+        &[],
+        NonZeroU64::new(1).unwrap(),
+        Box::new(SingleElementProducer {
+            observed: Arc::clone(&observed),
+        }),
+    )
+    .unwrap();
+    let file = File::from_bytes(builder.finish().unwrap()).unwrap();
+    assert_eq!(file.dataset("scalar").unwrap().read_i32().unwrap(), [42]);
+    let block = observed.lock().unwrap().unwrap();
+    let index: usize = block.index();
+    let first: u64 = block.first_element();
+    let count: u64 = block.element_count();
+    let element_size: usize = block.element_size();
+    let byte_len: usize = block.byte_len();
+    assert_eq!(
+        (index, first, count, element_size, byte_len),
+        (0, 0, 1, 4, 4)
+    );
+    let copied = block;
+    assert_eq!(block, copied);
+    assert_eq!(block, Clone::clone(&block));
+}

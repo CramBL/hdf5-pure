@@ -51,7 +51,12 @@ use crate::width::LengthWidth;
 use crate::width::OffsetWidth;
 use crate::{DatatypeMemberName, EnumMember, EnumerationType, FixedPointType, FloatingPointType};
 
+mod producer;
 mod zfp;
+
+pub(crate) use self::producer::ProducedPayload;
+#[cfg(feature = "std")]
+pub use self::producer::{DatasetBlock, DatasetDataProducer};
 
 pub fn make_f64_type() -> Datatype {
     Datatype::FloatingPoint(FloatingPointType::ieee754_binary64(
@@ -1341,25 +1346,6 @@ pub(crate) struct RawChunkPayload {
     pub(crate) provider: core::panic::AssertUnwindSafe<Box<dyn ChunkProvider>>,
 }
 
-/// Everything [`DatasetBuilder::with_produced_data`] needs to emit a contiguous
-/// dataset whose element bytes are produced at write time: the region's total
-/// size (known from geometry, which is why the layout never has to read it), the
-/// block size the producer is called with, and the producer itself.
-///
-/// The region is a plain run of bytes, so it is laid out exactly as if the bytes
-/// had been handed over — a produced dataset and a materialized one are the same
-/// file.
-pub(crate) struct ProducedPayload {
-    /// Bytes the whole data region occupies.
-    pub(crate) total_bytes: u64,
-    /// Bytes per block. The final block carries whatever remains.
-    pub(crate) block_bytes: u64,
-    /// Yields each block's bytes on demand during the write. Wrapped in
-    /// [`AssertUnwindSafe`](core::panic::AssertUnwindSafe) for the same reason
-    /// [`RawChunkPayload::provider`] is, and soundly so for the same reason.
-    pub(crate) provider: core::panic::AssertUnwindSafe<Box<dyn ChunkProvider>>,
-}
-
 /// One element of an object-reference dataset written through the builder.
 ///
 /// A reference identifies an object by path or source index, resolved to its destination
@@ -1440,6 +1426,7 @@ pub(crate) fn write_reference_address(raw: &mut [u8], byte_offset: usize, addres
 /// | [`with_enum_i32_data`](Self::with_enum_i32_data) / [`with_enum_u8_data`](Self::with_enum_u8_data) | Enumeration types |
 /// | [`with_array_data`](Self::with_array_data) | Fixed-size array types |
 /// | [`with_path_references`](Self::with_path_references) | Object references (resolved by path) |
+/// | [`with_data_producer`](Self::with_data_producer) | Fixed-size, self-contained types (produced on demand by block) |
 /// | [`with_dtype`](Self::with_dtype) + [`with_shape`](Self::with_shape) | Empty / zero-dimension datasets |
 ///
 /// The generic [`with_data(&[T])`](Self::with_data) is the counterpart of the typed family, and it
@@ -1475,6 +1462,9 @@ pub(crate) fn write_reference_address(raw: &mut [u8], byte_offset: usize, addres
 /// [`with_raw_data(datatype, raw_data, num_elements)`](Self::with_raw_data), which writes an
 /// explicit datatype and its raw bytes verbatim, and
 /// [`with_compound_data`](Self::with_compound_data) delegates to it.
+///
+/// [`with_data_producer`](Self::with_data_producer) stages a [`DatasetDataProducer`] that
+/// generates contiguous element bytes on demand during file emission, one block at a time.
 ///
 /// [`with_unallocated_storage`](Self::with_unallocated_storage) declares a datatype and shape
 /// without supplying element data. Chunk geometry, filters, maximum shape, and fill settings
@@ -2057,11 +2047,11 @@ impl DatasetBuilder {
         if self.shape.is_none() {
             self.shape = Some(shape.to_vec());
         }
-        self.produced = Some(ProducedPayload {
+        self.produced = Some(ProducedPayload::raw_blocks(
             total_bytes,
             block_bytes,
-            provider: core::panic::AssertUnwindSafe(provider),
-        });
+            provider,
+        ));
         self
     }
 

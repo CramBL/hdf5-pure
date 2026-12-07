@@ -20,7 +20,6 @@ use crate::chunked_write::ArrayMeasure;
 use crate::chunked_write::ByteSink;
 use crate::chunked_write::ChunkArrayKind;
 use crate::chunked_write::ChunkOptions;
-use crate::chunked_write::ChunkProvider;
 use crate::chunked_write::ChunkedHeader;
 use crate::chunked_write::ChunkedLayout;
 use crate::chunked_write::ChunkedMeasure;
@@ -227,8 +226,7 @@ impl PreparedDataset {
     pub(super) fn contiguous_data(&self) -> DsData<'static> {
         match self.storage.produced() {
             Some(p) => DsData::Produced {
-                total_bytes: p.total_bytes,
-                block_bytes: p.block_bytes,
+                total_bytes: p.total_bytes(),
             },
             None => DsData::InMemory {
                 len: self.storage.raw().len() as u64,
@@ -417,7 +415,7 @@ impl PreparedDataset {
     /// Returns the contiguous payload length, including a provider's declared length.
     pub(super) fn contiguous_len(&self) -> u64 {
         match self.storage.produced() {
-            Some(p) => p.total_bytes,
+            Some(p) => p.total_bytes(),
             None => self.storage.raw().len() as u64,
         }
     }
@@ -849,8 +847,6 @@ pub(super) enum DsData<'a> {
     Produced {
         /// Bytes the whole region occupies.
         total_bytes: u64,
-        /// Bytes per block, the last one excepted.
-        block_bytes: u64,
     },
     /// Provider-backed payload records with optional array placement.
     Streamed {
@@ -915,19 +911,11 @@ impl DsData<'_> {
                     .as_ref();
                 payload.emit_payload(sink, provider)
             }
-            DsData::Produced {
-                total_bytes,
-                block_bytes,
-            } => {
+            DsData::Produced { .. } => {
                 let payload = storage.produced().ok_or_else(|| {
                     FormatError::Internal("a produced region requires a prepared producer".into())
                 })?;
-                emit_produced_data(
-                    sink,
-                    payload.provider.0.as_ref(),
-                    *total_bytes,
-                    *block_bytes,
-                )
+                payload.emit(sink)
             }
         }
     }
@@ -1241,48 +1229,6 @@ pub(super) fn vl_element_bytes_absent(link_name: &str) -> FormatError {
         "the element bytes of variable-length dataset {link_name:?} are not held in \
          memory, so its global heap references cannot be patched"
     ))
-}
-
-/// Writes a contiguous region from its provider using one reusable block buffer.
-///
-/// # Errors
-///
-/// Returns [`EmissionError::Format`] with [`FormatError::SerializationError`] if a nonempty
-/// region has a zero block size or a supplied block differs from its planned length.
-/// Propagates provider errors as [`EmissionError::Format`] and sink errors as
-/// [`EmissionError::Sink`].
-fn emit_produced_data<Sk: ByteSink>(
-    sink: &mut Sk,
-    provider: &dyn ChunkProvider,
-    total_bytes: u64,
-    block_bytes: u64,
-) -> Result<(), EmissionError<Sk::Error>> {
-    // A nonempty region requires a nonzero block size to advance the cursor.
-    if block_bytes == 0 && total_bytes > 0 {
-        return Err(FormatError::SerializationError(
-            "a produced dataset declared a zero-length block".into(),
-        )
-        .into());
-    }
-    // One buffer for the whole region, reused across blocks.
-    let mut block = Vec::new();
-    let mut written = 0u64;
-    let mut index = 0usize;
-    while written < total_bytes {
-        let expected = block_bytes.min(total_bytes - written);
-        block.clear();
-        provider.chunk_bytes(index, &mut block)?;
-        if block.len() as u64 != expected {
-            return Err(FormatError::SerializationError(
-                "a produced dataset's block does not match its planned size".into(),
-            )
-            .into());
-        }
-        sink.put(&block).map_err(EmissionError::Sink)?;
-        written += expected;
-        index += 1;
-    }
-    Ok(())
 }
 
 /// A chunked dataset's object-header messages and planned data region.

@@ -431,8 +431,10 @@ impl FileBuilder {
     /// the whole file in memory.
     ///
     /// Produces byte-for-byte the same file as [`finish`](Self::finish). For datasets staged
-    /// with verbatim chunk providers, reads and writes one encoded chunk at a time. The writer
-    /// retains file metadata and supplied dataset buffers during layout planning.
+    /// with [`DatasetBuilder::with_data_producer`](crate::DatasetBuilder::with_data_producer),
+    /// emits one block at a time from a reusable buffer. For datasets staged with verbatim chunk
+    /// providers, reads and writes one encoded chunk at a time. The writer retains file metadata
+    /// and supplied dataset buffers during layout planning.
     ///
     /// The writer plans addresses before output and writes forward without seeking. On failure,
     /// bytes already written remain in the sink. For atomic replacement, write to a temporary

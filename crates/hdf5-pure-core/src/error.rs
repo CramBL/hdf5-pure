@@ -188,6 +188,15 @@ pub enum FormatError {
     DatasetMissingDatatype,
     /// Dataset is missing shape.
     DatasetMissingShape,
+    /// A dataset data producer is staged with a datatype containing a variable-length or reference
+    /// element.
+    DatasetProducerDatatypeUnsupported,
+    /// An element checksum is configured for a producer-backed dataset.
+    DatasetProducerProvenanceUnsupported,
+    /// Chunking, filters, or a maximum shape is configured for a producer-backed dataset.
+    DatasetProducerRequiresContiguousStorage,
+    /// A dataset's datatype or shape differs from the plan staged for its data producer.
+    DatasetProducerSchemaMismatch,
     /// An element checksum is configured for a nonempty unallocated dataset.
     DatasetProvenanceRequiresData,
     /// A dataset's rank exceeds the supported maximum.
@@ -3096,6 +3105,30 @@ impl fmt::Display for FormatError {
             Self::DatasetMissingShape => {
                 write!(f, "dataset is missing shape")
             }
+            Self::DatasetProducerDatatypeUnsupported => {
+                write!(
+                    f,
+                    "dataset data producer requires a fixed-size, self-contained datatype without variable-length or reference elements"
+                )
+            }
+            Self::DatasetProducerProvenanceUnsupported => {
+                write!(
+                    f,
+                    "dataset data producer does not support provenance hashing"
+                )
+            }
+            Self::DatasetProducerRequiresContiguousStorage => {
+                write!(
+                    f,
+                    "dataset data producer requires contiguous, unfiltered storage with fixed geometry"
+                )
+            }
+            Self::DatasetProducerSchemaMismatch => {
+                write!(
+                    f,
+                    "dataset datatype or shape changed after staging a data producer"
+                )
+            }
             Self::ShapeDataMismatch {
                 expected,
                 actual,
@@ -3541,6 +3574,10 @@ impl Error for FormatError {
             | Self::DatasetMissingData
             | Self::DatasetMissingDatatype
             | Self::DatasetMissingShape
+            | Self::DatasetProducerDatatypeUnsupported
+            | Self::DatasetProducerProvenanceUnsupported
+            | Self::DatasetProducerRequiresContiguousStorage
+            | Self::DatasetProducerSchemaMismatch
             | Self::DatasetProvenanceRequiresData
             | Self::DatasetRankUnsupported { .. }
             | Self::DatasetSizeOverflow { .. }
