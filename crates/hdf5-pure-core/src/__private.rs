@@ -41,4 +41,5 @@ pub use crate::read_at::ReadAt;
 pub use crate::read_at::ResidentReadAt;
 pub use crate::region::FileRange;
 pub use crate::region::FileRegion;
+pub use crate::source::MetadataCacheStatsFields;
 pub use crate::superblock::{SuperblockFields, superblock_status_flags};

@@ -630,7 +630,12 @@ pub use file_lock::{FileLocking, WriteMarkPolicy};
 pub use chunk_cache::{ChunkCacheConfig, ChunkCacheStats};
 
 pub use hdf5_pure_core::MetadataBytes;
-pub use source::{MetadataCacheConfig, MetadataCacheStats, Source};
+#[doc(inline)]
+pub use hdf5_pure_core::MetadataCacheConfig;
+#[doc(inline)]
+pub use hdf5_pure_core::MetadataCacheStats;
+#[doc(inline)]
+pub use hdf5_pure_core::Source;
 
 // The `Read + Seek` backend, for a caller who has one but no path. Exported
 // beside `Source` because without it every such caller reimplements the
