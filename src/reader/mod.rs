@@ -7491,7 +7491,7 @@ the same commit to replace it",
             .into());
         }
         let count = self.dataspace()?.num_elements()?;
-        options.check_element_limit(count)?;
+        vl_data::check_vlen_element_limit(options, count)?;
         let raw = self.read_raw()?;
         Ok(CheckedVlDescriptors::parse(
             &raw,
@@ -7540,7 +7540,7 @@ the same commit to replace it",
             );
         }
         let count = self.dataspace()?.num_elements()?;
-        options.check_element_limit(count)?;
+        vl_data::check_vlen_element_limit(options, count)?;
         let raw = self.read_raw()?;
         let descriptors =
             CheckedVlDescriptors::parse(&raw, count, self.file.widths.offsets, options)?;
@@ -7581,7 +7581,7 @@ the same commit to replace it",
             )
             .into());
         }
-        options.check_element_limit(n)?;
+        vl_data::check_vlen_element_limit(options, n)?;
 
         // A zero-element dataset owns no element bytes, so there is no storage
         // to visit: skip the read rather than open a dataset the C library
@@ -8298,7 +8298,7 @@ the same commit to replace it",
         let datatype = self.datatype()?;
         compound::require_compound_size(&datatype)?;
         let raw = self.read_raw()?;
-        Ok(compound::decode_slice(&datatype, &raw)?)
+        Ok(compound::decode_compound_slice(&datatype, &raw)?)
     }
 
     /// Verify this dataset against its stored provenance hash.

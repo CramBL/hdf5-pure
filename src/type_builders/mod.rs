@@ -2782,7 +2782,7 @@ impl DatasetBuilder {
         &mut self,
         values: &[T],
     ) -> Result<&mut Self, crate::error::FormatError> {
-        let (datatype, raw) = compound::encode_slice(values)?;
+        let (datatype, raw) = compound::encode_compound_slice(values)?;
         Ok(self.with_compound_data(datatype, raw, values.len() as u64))
     }
 

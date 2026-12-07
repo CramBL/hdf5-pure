@@ -30,9 +30,12 @@ pub(crate) struct EmbeddedVlData {
 /// Returns `true` if `datatype` is a variable-length string or a variable-length sequence of
 /// single-byte ASCII strings.
 pub(crate) fn is_vlen_string_datatype(datatype: &Datatype) -> bool {
-    match datatype {
-        Datatype::VariableLength(VariableLengthType::String(_)) => true,
-        Datatype::VariableLength(VariableLengthType::Sequence { element_type }) => matches!(
+    let Datatype::VariableLength(kind) = datatype else {
+        return false;
+    };
+    match kind {
+        VariableLengthType::String(_) => true,
+        VariableLengthType::Sequence { element_type } => matches!(
             element_type.as_ref(),
             Datatype::String {
                 size: 1,
@@ -40,7 +43,6 @@ pub(crate) fn is_vlen_string_datatype(datatype: &Datatype) -> bool {
                 ..
             }
         ),
-        _ => false,
     }
 }
 

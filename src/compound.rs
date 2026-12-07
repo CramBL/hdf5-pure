@@ -1,19 +1,20 @@
 //! Safe field-wise encoding and decoding for HDF5 compound datatypes.
 
 use alloc::format;
-use alloc::string::ToString;
+use alloc::string::String;
 use alloc::vec;
 use alloc::vec::Vec;
 use core::mem;
 use core::num::NonZeroUsize;
 
 use crate::DatatypeMemberName;
+use crate::FixedPointType;
+use crate::FloatingPointType;
 use crate::convert::Narrow;
 use crate::datatype::byte_order::DatatypeByteOrder;
 use crate::datatype::layout::FloatingPointLayout;
 use crate::datatype::{CompoundMember, Datatype};
 use crate::error::FormatError;
-use crate::type_builders::{self, CompoundTypeBuilder};
 
 /// A type that can occupy one field of an HDF5 compound value.
 ///
@@ -73,7 +74,7 @@ pub trait CompoundType: Sized {
 /// Returns errors from [`CompoundType::datatype`] or [`require_compound_size`],
 /// or [`FormatError::DataSizeMismatch`] if [`CompoundType::encode`] writes a
 /// different number of bytes than the datatype's element size.
-pub(crate) fn encode_slice<T: CompoundType>(
+pub(crate) fn encode_compound_slice<T: CompoundType>(
     values: &[T],
 ) -> Result<(Datatype, Vec<u8>), FormatError> {
     let datatype = T::datatype()?;
@@ -99,7 +100,7 @@ pub(crate) fn encode_slice<T: CompoundType>(
 ///
 /// Returns errors from [`require_compound_size`] or [`CompoundType::decode`],
 /// or [`FormatError::DataSizeMismatch`] if `raw` contains an incomplete element.
-pub(crate) fn decode_slice<T: CompoundType>(
+pub(crate) fn decode_compound_slice<T: CompoundType>(
     datatype: &Datatype,
     raw: &[u8],
 ) -> Result<Vec<T>, FormatError> {
@@ -137,43 +138,36 @@ pub(crate) fn require_compound_size(datatype: &Datatype) -> Result<NonZeroUsize,
 ///
 /// Sealed to the ten built-in numeric primitives supported for complex pairs.
 pub(crate) trait ComplexComponent: complex_component::Sealed + Copy {
-    /// Returns the HDF5 datatype of one component.
     fn datatype() -> Datatype;
 
-    /// Encodes `self` in little-endian byte order into `dst`.
-    ///
-    /// # Panics
-    ///
-    /// Panics if `dst.len()` differs from [`core::mem::size_of::<Self>()`](core::mem::size_of).
-    fn encode_le_into(self, dst: &mut [u8]);
+    fn append_le_bytes(self, output: &mut Vec<u8>);
 
-    /// Decodes one little-endian component from `bytes`.
-    ///
-    /// # Panics
-    ///
-    /// Panics if `bytes.len()` differs from [`core::mem::size_of::<Self>()`](core::mem::size_of).
-    #[cfg(feature = "serde")]
-    fn decode_le(bytes: &[u8]) -> Self;
+    fn decode_le(bytes: &[u8]) -> Result<Self, FormatError>;
 }
 
-/// Encodes `(real, imag)` pairs as a two-field little-endian compound [`Datatype`] and packed bytes.
 pub(crate) fn encode_complex_pairs<T: ComplexComponent>(data: &[(T, T)]) -> (Datatype, Vec<u8>) {
-    let width = mem::size_of::<T>();
-    let mut raw = vec![0u8; mem::size_of_val(data)];
-    for (slot, &(re, im)) in raw.chunks_exact_mut(2 * width).zip(data) {
-        let (real, imag) = slot.split_at_mut(width);
-        re.encode_le_into(real);
-        im.encode_le_into(imag);
+    let mut raw = Vec::with_capacity(mem::size_of_val(data));
+    for &(re, im) in data {
+        re.append_le_bytes(&mut raw);
+        im.append_le_bytes(&mut raw);
     }
     (complex_pair_datatype::<T>(), raw)
 }
 
 fn complex_pair_datatype<T: ComplexComponent>() -> Datatype {
-    CompoundTypeBuilder::new()
-        .field("real", T::datatype())
-        .field("imag", T::datatype())
-        .build()
-        .expect("two fields of a nonzero-width component")
+    let component = T::datatype();
+    let width = component.type_size();
+    Datatype::Compound {
+        size: width * 2,
+        members: vec![
+            CompoundMember::new(DatatypeMemberName::from(c"real"), 0, component.clone()),
+            CompoundMember::new(
+                DatatypeMemberName::from(c"imag"),
+                u64::from(width),
+                component,
+            ),
+        ],
+    }
 }
 
 mod complex_component {
@@ -181,23 +175,22 @@ mod complex_component {
 }
 
 macro_rules! impl_complex_component {
-    ($($ty:ty => $make:ident),* $(,)?) => {
+    ($($ty:ty => $datatype:expr),* $(,)?) => {
         $(
             impl complex_component::Sealed for $ty {}
             impl ComplexComponent for $ty {
                 fn datatype() -> Datatype {
-                    type_builders::$make()
+                    $datatype
                 }
-                fn encode_le_into(self, dst: &mut [u8]) {
-                    dst.copy_from_slice(&self.to_le_bytes());
+                fn append_le_bytes(self, output: &mut Vec<u8>) {
+                    output.extend_from_slice(&self.to_le_bytes());
                 }
-                #[cfg(feature = "serde")]
-                fn decode_le(bytes: &[u8]) -> Self {
-                    Self::from_le_bytes(
-                        bytes
-                            .try_into()
-                            .expect("caller slices exactly one component"),
-                    )
+                fn decode_le(bytes: &[u8]) -> Result<Self, FormatError> {
+                    let array = bytes.try_into().map_err(|_error| FormatError::DataSizeMismatch {
+                        expected: mem::size_of::<Self>(),
+                        actual: bytes.len(),
+                    })?;
+                    Ok(Self::from_le_bytes(array))
                 }
             }
         )*
@@ -205,16 +198,20 @@ macro_rules! impl_complex_component {
 }
 
 impl_complex_component! {
-    f64 => make_f64_type,
-    f32 => make_f32_type,
-    i64 => make_i64_type,
-    i32 => make_i32_type,
-    i16 => make_i16_type,
-    i8 => make_i8_type,
-    u64 => make_u64_type,
-    u32 => make_u32_type,
-    u16 => make_u16_type,
-    u8 => make_u8_type,
+    f64 => Datatype::FloatingPoint(FloatingPointType::ieee754_binary64(
+        DatatypeByteOrder::LittleEndian,
+    )),
+    f32 => Datatype::FloatingPoint(FloatingPointType::ieee754_binary32(
+        DatatypeByteOrder::LittleEndian,
+    )),
+    i64 => Datatype::FixedPoint(FixedPointType::i64()),
+    i32 => Datatype::FixedPoint(FixedPointType::i32()),
+    i16 => Datatype::FixedPoint(FixedPointType::i16()),
+    i8 => Datatype::FixedPoint(FixedPointType::i8()),
+    u64 => Datatype::FixedPoint(FixedPointType::u64()),
+    u32 => Datatype::FixedPoint(FixedPointType::u32()),
+    u16 => Datatype::FixedPoint(FixedPointType::u16()),
+    u8 => Datatype::FixedPoint(FixedPointType::u8()),
 }
 
 fn require_bytes(bytes: &[u8], size: usize) -> Result<&[u8], FormatError> {
@@ -233,17 +230,15 @@ fn integer_order(
     signed: bool,
     name: &str,
 ) -> Result<DatatypeByteOrder, FormatError> {
-    match datatype {
-        Datatype::FixedPoint(numeric)
-            if numeric.size().get() == size
-                && numeric.layout().signed() == signed
-                && numeric.layout().bit_offset() == 0
-                && u32::from(numeric.layout().bit_precision()) == size * 8 =>
-        {
-            Ok(numeric.byte_order())
-        }
-        _ => Err(FormatError::CompoundFieldTypeMismatch(name.to_string())),
+    if let Datatype::FixedPoint(numeric) = datatype
+        && numeric.size().get() == size
+        && numeric.layout().signed() == signed
+        && numeric.layout().bit_offset() == 0
+        && u32::from(numeric.layout().bit_precision()) == size * 8
+    {
+        return Ok(numeric.byte_order());
     }
+    Err(FormatError::CompoundFieldTypeMismatch(String::from(name)))
 }
 
 fn float_order(
@@ -251,19 +246,16 @@ fn float_order(
     size: u32,
     name: &str,
 ) -> Result<DatatypeByteOrder, FormatError> {
-    match datatype {
-        Datatype::FloatingPoint(numeric)
-            if numeric.size().get() == size
-                && matches!(
-                    (size, numeric.with_padding(false, false, false).layout()),
-                    (4, FloatingPointLayout::IEEE754_BINARY32)
-                        | (8, FloatingPointLayout::IEEE754_BINARY64)
-                ) =>
-        {
-            Ok(numeric.byte_order())
-        }
-        _ => Err(FormatError::CompoundFieldTypeMismatch(name.to_string())),
+    if let Datatype::FloatingPoint(numeric) = datatype
+        && numeric.size().get() == size
+        && matches!(
+            (size, numeric.with_padding(false, false, false).layout()),
+            (4, FloatingPointLayout::IEEE754_BINARY32) | (8, FloatingPointLayout::IEEE754_BINARY64)
+        )
+    {
+        return Ok(numeric.byte_order());
     }
+    Err(FormatError::CompoundFieldTypeMismatch(String::from(name)))
 }
 
 fn ordered<const N: usize>(bytes: &[u8], order: DatatypeByteOrder) -> Result<[u8; N], FormatError> {
@@ -281,10 +273,10 @@ fn ordered<const N: usize>(bytes: &[u8], order: DatatypeByteOrder) -> Result<[u8
 }
 
 macro_rules! impl_integer_field {
-    ($ty:ty, $make:path, $size:expr, $signed:expr) => {
+    ($ty:ty, $ctor:ident, $size:expr, $signed:expr) => {
         impl CompoundField for $ty {
             fn datatype() -> Result<Datatype, FormatError> {
-                Ok($make())
+                Ok(Datatype::FixedPoint(FixedPointType::$ctor()))
             }
 
             fn encode_field(&self, output: &mut Vec<u8>) {
@@ -299,20 +291,22 @@ macro_rules! impl_integer_field {
     };
 }
 
-impl_integer_field!(i8, type_builders::make_i8_type, 1, true);
-impl_integer_field!(i16, type_builders::make_i16_type, 2, true);
-impl_integer_field!(i32, type_builders::make_i32_type, 4, true);
-impl_integer_field!(i64, type_builders::make_i64_type, 8, true);
-impl_integer_field!(u8, type_builders::make_u8_type, 1, false);
-impl_integer_field!(u16, type_builders::make_u16_type, 2, false);
-impl_integer_field!(u32, type_builders::make_u32_type, 4, false);
-impl_integer_field!(u64, type_builders::make_u64_type, 8, false);
+impl_integer_field!(i8, i8, 1, true);
+impl_integer_field!(i16, i16, 2, true);
+impl_integer_field!(i32, i32, 4, true);
+impl_integer_field!(i64, i64, 8, true);
+impl_integer_field!(u8, u8, 1, false);
+impl_integer_field!(u16, u16, 2, false);
+impl_integer_field!(u32, u32, 4, false);
+impl_integer_field!(u64, u64, 8, false);
 
 macro_rules! impl_float_field {
-    ($ty:ty, $make:path, $size:expr) => {
+    ($ty:ty, $ctor:ident, $size:expr) => {
         impl CompoundField for $ty {
             fn datatype() -> Result<Datatype, FormatError> {
-                Ok($make())
+                Ok(Datatype::FloatingPoint(FloatingPointType::$ctor(
+                    DatatypeByteOrder::LittleEndian,
+                )))
             }
 
             fn encode_field(&self, output: &mut Vec<u8>) {
@@ -327,23 +321,28 @@ macro_rules! impl_float_field {
     };
 }
 
-impl_float_field!(f32, type_builders::make_f32_type, 4);
-impl_float_field!(f64, type_builders::make_f64_type, 8);
+impl_float_field!(f32, ieee754_binary32, 4);
+impl_float_field!(f64, ieee754_binary64, 8);
+
+fn size_to_usize(size: u32) -> Result<usize, FormatError> {
+    usize::try_from(size).map_err(|_error| FormatError::ValueTooLargeForPlatform {
+        value: u64::from(size),
+        target: "usize",
+    })
+}
 
 fn compound_parts<'a>(
     datatype: &'a Datatype,
     bytes: &[u8],
 ) -> Result<(&'a [CompoundMember], u32), FormatError> {
-    match datatype {
-        Datatype::Compound { size, members } => {
-            require_bytes(bytes, size.to_usize()?)?;
-            Ok((members, *size))
-        }
-        _ => Err(FormatError::TypeMismatch {
+    let Datatype::Compound { size, members } = datatype else {
+        return Err(FormatError::TypeMismatch {
             expected: "Compound",
             actual: "non-Compound",
-        }),
-    }
+        });
+    };
+    require_bytes(bytes, size_to_usize(*size)?)?;
+    Ok((members, *size))
 }
 
 fn reported_compound_size(bytes: &[u8]) -> u32 {
@@ -358,28 +357,29 @@ fn decode_named<T: CompoundField>(
     let member = members
         .iter()
         .find(|member| member.name.as_bytes() == name.as_bytes())
-        .ok_or_else(|| FormatError::CompoundFieldMissing(name.to_string()))?;
+        .ok_or_else(|| FormatError::CompoundFieldMissing(String::from(name)))?;
     let out_of_bounds = || FormatError::CompoundFieldOutOfBounds {
         name: member.name.clone(),
         offset: member.byte_offset,
         field_size: member.datatype.type_size(),
         compound_size: reported_compound_size(bytes),
     };
-    let start: usize = member.byte_offset.narrow_or_else(out_of_bounds)?;
+    let start = usize::try_from(member.byte_offset).map_err(|_error| out_of_bounds())?;
     let end = start
-        .checked_add(member.datatype.type_size().to_usize()?)
+        .checked_add(size_to_usize(member.datatype.type_size())?)
         .ok_or_else(out_of_bounds)?;
     let field_bytes = bytes.get(start..end).ok_or_else(out_of_bounds)?;
-    T::decode_field(&member.datatype, field_bytes).map_err(|error| match error {
-        FormatError::CompoundFieldTypeMismatch(inner) => {
+    T::decode_field(&member.datatype, field_bytes).map_err(|error| {
+        if let FormatError::CompoundFieldTypeMismatch(inner) = error {
             let path = if inner.is_empty() {
-                name.to_string()
+                String::from(name)
             } else {
-                format!("{}.{}", name, inner)
+                format!("{name}.{inner}")
             };
             FormatError::CompoundFieldTypeMismatch(path)
+        } else {
+            error
         }
-        other => other,
     })
 }
 
@@ -394,8 +394,14 @@ macro_rules! impl_compound_tuple {
                     members.push(CompoundMember::new(DatatypeMemberName::new(stringify!($index))?, offset, datatype.clone()));
                     offset += u64::from(datatype.type_size());
                 )+
+                let size = u32::try_from(offset).map_err(|_error| {
+                    FormatError::ValueTooLargeForRepresentation {
+                        value: offset,
+                        target: "u32",
+                    }
+                })?;
                 Ok(Datatype::Compound {
-                    size: offset.narrow::<u32>()?,
+                    size,
                     members,
                 })
             }
@@ -448,25 +454,26 @@ mod tests {
     use alloc::vec::Vec;
     use core::mem;
 
+    use crate::FixedPointType;
     use crate::compound::{self, ComplexComponent, CompoundType};
     use crate::datatype::Datatype;
     use crate::error::FormatError;
-    use crate::type_builders;
 
     #[test]
     fn encode_and_decode_slice_round_trip_tuples() {
         let values: Vec<(i8, u64, f32)> = vec![(-5, 42, 1.5), (127, u64::MAX, -0.25)];
-        let (datatype, raw) = compound::encode_slice(&values).unwrap();
+        let (datatype, raw) = compound::encode_compound_slice(&values).unwrap();
         assert_eq!(datatype.type_size(), 13);
         assert_eq!(raw.len(), 26);
-        let decoded: Vec<(i8, u64, f32)> = compound::decode_slice(&datatype, &raw).unwrap();
+        let decoded: Vec<(i8, u64, f32)> =
+            compound::decode_compound_slice(&datatype, &raw).unwrap();
         assert_eq!(decoded, values);
 
         let empty: Vec<(i32, f64)> = Vec::new();
-        let (empty_dt, empty_raw) = compound::encode_slice(&empty).unwrap();
+        let (empty_dt, empty_raw) = compound::encode_compound_slice(&empty).unwrap();
         assert!(empty_raw.is_empty());
         assert_eq!(
-            compound::decode_slice::<(i32, f64)>(&empty_dt, &empty_raw).unwrap(),
+            compound::decode_compound_slice::<(i32, f64)>(&empty_dt, &empty_raw).unwrap(),
             empty
         );
     }
@@ -476,7 +483,7 @@ mod tests {
         struct NonCompound;
         impl CompoundType for NonCompound {
             fn datatype() -> Result<Datatype, FormatError> {
-                Ok(type_builders::make_i32_type())
+                Ok(Datatype::FixedPoint(FixedPointType::i32()))
             }
             fn encode(&self, _output: &mut Vec<u8>) {}
             fn decode(_datatype: &Datatype, _bytes: &[u8]) -> Result<Self, FormatError> {
@@ -499,14 +506,14 @@ mod tests {
         }
 
         assert_eq!(
-            compound::encode_slice(&[NonCompound]).unwrap_err(),
+            compound::encode_compound_slice(&[NonCompound]).unwrap_err(),
             FormatError::TypeMismatch {
                 expected: "Compound",
                 actual: "non-Compound",
             }
         );
         assert_eq!(
-            compound::encode_slice(&[ZeroSizeCompound]).unwrap_err(),
+            compound::encode_compound_slice(&[ZeroSizeCompound]).unwrap_err(),
             FormatError::InvalidCompoundSize
         );
     }
@@ -527,7 +534,7 @@ mod tests {
         }
 
         assert_eq!(
-            compound::encode_slice(&[ShortEncoder]).unwrap_err(),
+            compound::encode_compound_slice(&[ShortEncoder]).unwrap_err(),
             FormatError::DataSizeMismatch {
                 expected: 8,
                 actual: 3,
@@ -538,7 +545,11 @@ mod tests {
     #[test]
     fn decode_slice_rejects_invalid_datatype_and_misaligned_bytes() {
         assert_eq!(
-            compound::decode_slice::<(i32,)>(&type_builders::make_i32_type(), &[0; 4]).unwrap_err(),
+            compound::decode_compound_slice::<(i32,)>(
+                &Datatype::FixedPoint(FixedPointType::i32()),
+                &[0; 4],
+            )
+            .unwrap_err(),
             FormatError::TypeMismatch {
                 expected: "Compound",
                 actual: "non-Compound",
@@ -550,13 +561,13 @@ mod tests {
             members: Vec::new(),
         };
         assert_eq!(
-            compound::decode_slice::<(i32,)>(&zero_compound, &[]).unwrap_err(),
+            compound::decode_compound_slice::<(i32,)>(&zero_compound, &[]).unwrap_err(),
             FormatError::InvalidCompoundSize
         );
 
         let datatype = <(i32, i16)>::datatype().unwrap();
         assert_eq!(
-            compound::decode_slice::<(i32, i16)>(&datatype, &[0; 7]).unwrap_err(),
+            compound::decode_compound_slice::<(i32, i16)>(&datatype, &[0; 7]).unwrap_err(),
             FormatError::DataSizeMismatch {
                 expected: 6,
                 actual: 7,
