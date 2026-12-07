@@ -312,7 +312,7 @@ pub fn live_chunk_byte_len(
 
 /// Whether a reader at a given dataset extent runs a chunk's bytes through the filter pipeline.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub enum ChunkDecoding {
+pub(crate) enum ChunkDecoding {
     /// A reader runs the chunk's bytes through the filter pipeline under the chunk's filter mask.
     Pipeline,
     /// A reader takes the chunk's bytes as its data.
@@ -324,7 +324,7 @@ impl ChunkDecoding {
     ///
     /// Under [`ChunkedLayoutFlags::partial_edge_chunks_stored_unfiltered`] a chunk that extends
     /// past the extent is [`Self::Verbatim`]. Every other chunk is [`Self::Pipeline`].
-    pub fn at_extent(
+    pub(crate) fn at_extent(
         flags: ChunkedLayoutFlags,
         chunk_dims: &[u64],
         ds_dims: &[u64],

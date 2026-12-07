@@ -2,7 +2,6 @@
 //!
 //! This module sits outside the crate's compatibility guarantee and may change in any release.
 
-pub use hdf5_pure_core::__private::FixedAsciiWidth;
 pub use hdf5_pure_core::__private::checked_fixed_width;
 
 pub use crate::attr::DecodedAttrValue;
@@ -63,7 +62,6 @@ pub use crate::prepared_chunk::PreparedSingleAppendChunk;
 pub use crate::prepared_chunk::StorageAllocation;
 pub use crate::primitive::NumericReadTarget;
 pub use crate::primitive_bytes::PrimitiveBytes;
-pub use crate::read_execution::ChunkDecoding;
 pub use crate::read_execution::ContiguousRegionPlan;
 pub use crate::read_execution::PreparedChunkedRegion;
 pub use crate::read_execution::PreparedRegionRead;
@@ -78,9 +76,7 @@ pub use crate::read_execution::prepare_chunked_region;
 pub use crate::read_execution::prepare_region_read;
 pub use crate::read_execution::prepare_whole_read;
 pub use crate::read_region::ReadRegion;
-pub use crate::read_region::RegionAxis;
 pub use crate::read_region::RegionRequest;
-pub use crate::read_spec::DatasetByteLen;
 pub use crate::read_spec::RawReadSpec;
 pub use crate::read_spec::RawReadStorage;
 pub use crate::scaleoffset::scale_offset_fill_with_value;
