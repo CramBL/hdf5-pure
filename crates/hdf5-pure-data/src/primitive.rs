@@ -1,10 +1,11 @@
-#[cfg(not(feature = "std"))]
+//! Primitive numeric conversion kernels and fixed-width element decoding.
+
 use alloc::vec::Vec;
 
-use hdf5_pure_data::__private::PrimitiveBytes;
+use hdf5_pure_core::FormatError;
+use hdf5_pure_format::__private::FixedWidthByteOrder;
 
-use crate::FormatError;
-use crate::datatype::byte_order::FixedWidthByteOrder;
+use crate::primitive_bytes::PrimitiveBytes;
 
 /// Appends standard fixed-width numeric values after conversion.
 ///
@@ -65,7 +66,11 @@ where
     Ok(())
 }
 
-pub(crate) trait NumericReadTarget: sealed::NumericTarget {}
+/// A numeric destination type supported by [`NumericDecoder`](crate::decode::NumericDecoder).
+///
+/// This trait is sealed to [`i8`], [`i16`], [`i32`], [`i64`], [`u8`], [`u16`], [`u32`], [`u64`],
+/// [`f32`], and [`f64`].
+pub trait NumericReadTarget: sealed::NumericTarget {}
 
 impl<T: sealed::NumericTarget> NumericReadTarget for T {}
 
@@ -252,15 +257,18 @@ impl_from_endian_bytes!(i64, 8);
 impl_from_endian_bytes!(f32, 4);
 impl_from_endian_bytes!(f64, 8);
 
-pub(crate) use self::sealed::{
-    ConversionKind, H5Conversion, HardConversion, NoOpConversion, SoftIntegerConversion,
-};
+pub(crate) use self::sealed::H5Conversion;
+use self::sealed::{ConversionKind, HardConversion, NoOpConversion, SoftIntegerConversion};
 
-pub(crate) mod sealed {
+mod sealed {
     use alloc::vec::Vec;
 
-    use crate::FormatError;
+    use hdf5_pure_core::FormatError;
 
+    #[expect(
+        unnameable_types,
+        reason = "the private supertrait prevents implementations outside the supported numeric primitives"
+    )]
     pub trait NumericTarget: Sized {
         type I8Conversion: H5Conversion<i8, Self> + Default;
         type I16Conversion: H5Conversion<i16, Self> + Default;
@@ -277,7 +285,10 @@ pub(crate) mod sealed {
     }
 
     /// HDF5's classification of a datatype conversion path.
-    #[expect(dead_code, reason = "used by H5Conversion::KIND implementations")]
+    #[expect(
+        unnameable_types,
+        reason = "the private classification enum is only exposed through H5Conversion::KIND"
+    )]
     #[derive(Clone, Copy, Debug, Eq, PartialEq)]
     pub enum ConversionKind {
         /// Source and destination require no value conversion.
@@ -291,8 +302,11 @@ pub(crate) mod sealed {
     }
 
     /// Converts numeric values from `S` to `T`.
+    #[expect(
+        unnameable_types,
+        reason = "the private conversion trait is only exposed through NumericTarget bounds"
+    )]
     pub trait H5Conversion<S, T> {
-        #[expect(dead_code, reason = "classifies each conversion path")]
         const KIND: ConversionKind;
 
         fn convert(&self, value: S) -> T;
@@ -318,13 +332,25 @@ pub(crate) mod sealed {
     /// Preserves each primitive value and its native byte representation.
     ///
     /// Implements [`H5Conversion`] only when the source and destination types are identical.
+    #[expect(
+        unnameable_types,
+        reason = "the private conversion marker is only exposed through NumericTarget"
+    )]
     #[derive(Clone, Copy, Debug, Default)]
     pub struct NoOpConversion;
 
+    #[expect(
+        unnameable_types,
+        reason = "the private conversion marker is only exposed through NumericTarget"
+    )]
     #[derive(Clone, Copy, Debug, Default)]
     pub struct SoftIntegerConversion;
 
     /// Native/compiler conversion.
+    #[expect(
+        unnameable_types,
+        reason = "the private conversion marker is only exposed through NumericTarget"
+    )]
     #[derive(Clone, Copy, Debug, Default)]
     pub struct HardConversion;
 }
@@ -439,6 +465,10 @@ macro_rules! impl_hard_cast {
                 const KIND: ConversionKind = ConversionKind::Hard;
 
                 #[inline]
+                #[expect(
+                    clippy::allow_attributes,
+                    reason = "macro arms trigger different cast lints across test and non-test profiles"
+                )]
                 #[allow(
                     clippy::cast_possible_truncation,
                     clippy::cast_possible_wrap,
@@ -492,12 +522,12 @@ mod tests {
     use alloc::vec::Vec;
     use core::mem;
 
-    use hdf5_pure_data::__private::PrimitiveBytes;
+    use hdf5_pure_core::FormatError;
+    use hdf5_pure_format::__private::FixedWidthByteOrder;
     use rstest::rstest;
 
     use super::{ConversionKind, FromEndianBytes, H5Conversion, NoOpConversion};
-    use crate::FormatError;
-    use crate::datatype::byte_order::FixedWidthByteOrder;
+    use crate::primitive_bytes::PrimitiveBytes;
 
     macro_rules! exact_decode_test {
         ($name:ident, $ty:ty, $samples:expr) => {

@@ -9,10 +9,10 @@ MIRI_MAT_FEATURES := "std,serde,num-complex"
 MIRI_MAT_FAMILIES := "mat::complex mat::transpose"
 # Features shared by native checks and the memory Miri batch.
 MIRI_MEMORY_FEATURES := "std"
-# Cache, assembly, and read families in the memory Miri batch.
-MIRI_MEMORY_FAMILIES := "nosync read_execution::tests::dense_assembly data_read::primitive::tests"
-# Primitive byte-copy tests in `hdf5-pure-data`.
-MIRI_DATA_FAMILIES := "primitive_bytes::tests"
+# Cache and assembly families in the memory Miri batch.
+MIRI_MEMORY_FAMILIES := "nosync read_execution::tests::dense_assembly"
+# Primitive byte-copy and conversion tests in `hdf5-pure-data`.
+MIRI_DATA_FAMILIES := "primitive_bytes::tests primitive::tests"
 
 default: miri-selection miri allocation-coverage heap-baseline
 
