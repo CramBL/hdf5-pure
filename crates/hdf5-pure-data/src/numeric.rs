@@ -59,7 +59,7 @@ impl NumericDecodePlan {
     }
 
     /// Returns the selected decoding representation for this datatype.
-    pub const fn encoding(self) -> NumericEncoding {
+    pub(crate) const fn encoding(self) -> NumericEncoding {
         self.encoding
     }
 }
@@ -115,7 +115,7 @@ impl TryFrom<&Datatype> for NumericDecodePlan {
 
 /// The encodings supported by numeric reads, including fixed-point ranges within an element.
 #[derive(Clone, Copy, Debug)]
-pub enum NumericEncoding {
+pub(crate) enum NumericEncoding {
     /// A fixed-point bit range outside the standard 1-, 2-, 4-, and 8-byte integer layouts.
     FixedPoint(FixedPointDecode),
     /// An IEEE 754 binary32 floating-point value.
@@ -133,7 +133,7 @@ pub enum NumericEncoding {
 
 /// A nonempty fixed-point bit range within the decode plan's element width.
 #[derive(Clone, Copy, Debug)]
-pub struct FixedPointDecode {
+pub(crate) struct FixedPointDecode {
     element_size: NumericElementSize,
     order: FixedWidthByteOrder,
     signed: bool,
@@ -143,7 +143,7 @@ pub struct FixedPointDecode {
 
 impl FixedPointDecode {
     /// Returns `true` if the bit range encodes a two's-complement signed integer.
-    pub const fn signed(self) -> bool {
+    pub(crate) const fn signed(self) -> bool {
         self.signed
     }
 
@@ -152,7 +152,7 @@ impl FixedPointDecode {
     /// # Errors
     ///
     /// Returns [`FormatError::DataSizeMismatch`] if `bytes.len()` differs from the element width.
-    pub fn read_unsigned(self, bytes: &[u8]) -> Result<u64, FormatError> {
+    pub(crate) fn read_unsigned(self, bytes: &[u8]) -> Result<u64, FormatError> {
         let Self {
             element_size,
             order,
@@ -184,7 +184,7 @@ impl FixedPointDecode {
     /// # Errors
     ///
     /// Returns [`FormatError::DataSizeMismatch`] if `bytes.len()` differs from the element width.
-    pub fn read_signed(self, bytes: &[u8]) -> Result<i64, FormatError> {
+    pub(crate) fn read_signed(self, bytes: &[u8]) -> Result<i64, FormatError> {
         let shift = 64 - self.precision.get();
         Ok(i64::from_ne_bytes((self.read_unsigned(bytes)? << shift).to_ne_bytes()) >> shift)
     }

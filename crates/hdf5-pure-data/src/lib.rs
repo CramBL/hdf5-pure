@@ -53,8 +53,10 @@
 
 extern crate alloc;
 
+mod decode;
 mod fixed_string;
 mod numeric;
+mod primitive;
 mod primitive_bytes;
 
 #[doc(hidden)]

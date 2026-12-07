@@ -212,8 +212,8 @@ CI exercises selected boundaries under Miri with `-Zmiri-strict-provenance`.
 | `mat::transpose` | Tiled transposition into uninitialized capacity |
 | `nosync` | Single-threaded cache guards and successive borrows |
 | `read_execution::tests::dense_assembly` | Complete initialization, clipped chunks, and failed assembly |
-| `data_read::primitive::tests` | Native byte copies and converted primitive reads |
 | `primitive_bytes::tests` (`hdf5-pure-data`) | Little-endian and native-endian primitive byte copies |
+| `primitive::tests` (`hdf5-pure-data`) | Native byte copies and converted primitive reads |
 
 `just soundness::miri` runs three library-test batches with artifacts isolated by
 the pinned nightly. `just soundness::miri-selection` executes each family

@@ -4,8 +4,8 @@ pub use hdf5_pure_core::Datatype;
 pub use hdf5_pure_core::ReferenceType;
 pub use hdf5_pure_core::StringPadding;
 
+#[cfg(test)]
 pub(crate) use hdf5_pure_data::__private::NumericDecodePlan;
-pub(crate) use hdf5_pure_data::__private::NumericEncoding;
 pub(crate) use hdf5_pure_data::__private::datatype_class_name;
 
 #[cfg(feature = "std")]

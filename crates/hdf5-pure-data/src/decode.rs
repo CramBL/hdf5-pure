@@ -1,20 +1,20 @@
-//! Stored-value decoders for numeric and fixed-length string buffers.
+//! Stored-value decoders for numeric buffers.
 
 use alloc::vec::Vec;
 use core::marker::PhantomData;
 
-use crate::data_read::primitive::{self, FromEndianBytes, H5Conversion, NumericReadTarget};
-use crate::datatype::byte_order::FixedWidthByteOrder;
-use crate::datatype::layout::StandardWidth;
-use crate::datatype::{Datatype, NumericDecodePlan, NumericEncoding};
-use crate::error::FormatError;
+use hdf5_pure_core::{Datatype, FormatError};
+use hdf5_pure_format::__private::{FixedWidthByteOrder, StandardWidth};
+
+use crate::numeric::{NumericDecodePlan, NumericEncoding};
+use crate::primitive::{self, FromEndianBytes, H5Conversion, NumericReadTarget};
 
 /// Decodes raw bytes into `f64` values via [`NumericDecoder`].
 ///
 /// # Errors
 ///
 /// Returns the errors of [`NumericDecoder::parse`] and [`NumericDecoder::decode`].
-pub(crate) fn read_as_f64(raw: &[u8], datatype: &Datatype) -> Result<Vec<f64>, FormatError> {
+pub fn read_as_f64(raw: &[u8], datatype: &Datatype) -> Result<Vec<f64>, FormatError> {
     NumericDecoder::parse(datatype)?.decode(raw)
 }
 
@@ -23,7 +23,7 @@ pub(crate) fn read_as_f64(raw: &[u8], datatype: &Datatype) -> Result<Vec<f64>, F
 /// # Errors
 ///
 /// Returns the errors of [`NumericDecoder::parse`] and [`NumericDecoder::decode`].
-pub(crate) fn read_as_u64(src: &[u8], datatype: &Datatype) -> Result<Vec<u64>, FormatError> {
+pub fn read_as_u64(src: &[u8], datatype: &Datatype) -> Result<Vec<u64>, FormatError> {
     NumericDecoder::parse(datatype)?.decode(src)
 }
 
@@ -32,7 +32,7 @@ pub(crate) fn read_as_u64(src: &[u8], datatype: &Datatype) -> Result<Vec<u64>, F
 /// # Errors
 ///
 /// Returns the errors of [`NumericDecoder::parse`] and [`NumericDecoder::decode`].
-pub(crate) fn read_as_u32(src: &[u8], datatype: &Datatype) -> Result<Vec<u32>, FormatError> {
+pub fn read_as_u32(src: &[u8], datatype: &Datatype) -> Result<Vec<u32>, FormatError> {
     NumericDecoder::parse(datatype)?.decode(src)
 }
 
@@ -41,7 +41,7 @@ pub(crate) fn read_as_u32(src: &[u8], datatype: &Datatype) -> Result<Vec<u32>, F
 /// # Errors
 ///
 /// Returns the errors of [`NumericDecoder::parse`] and [`NumericDecoder::decode`].
-pub(crate) fn read_as_u16(src: &[u8], datatype: &Datatype) -> Result<Vec<u16>, FormatError> {
+pub fn read_as_u16(src: &[u8], datatype: &Datatype) -> Result<Vec<u16>, FormatError> {
     NumericDecoder::parse(datatype)?.decode(src)
 }
 
@@ -50,7 +50,7 @@ pub(crate) fn read_as_u16(src: &[u8], datatype: &Datatype) -> Result<Vec<u16>, F
 /// # Errors
 ///
 /// Returns the errors of [`NumericDecoder::parse`] and [`NumericDecoder::decode`].
-pub(crate) fn read_as_u8(src: &[u8], datatype: &Datatype) -> Result<Vec<u8>, FormatError> {
+pub fn read_as_u8(src: &[u8], datatype: &Datatype) -> Result<Vec<u8>, FormatError> {
     NumericDecoder::parse(datatype)?.decode(src)
 }
 
@@ -59,7 +59,7 @@ pub(crate) fn read_as_u8(src: &[u8], datatype: &Datatype) -> Result<Vec<u8>, For
 /// # Errors
 ///
 /// Returns the errors of [`NumericDecoder::parse`] and [`NumericDecoder::decode`].
-pub(crate) fn read_as_f32(src: &[u8], datatype: &Datatype) -> Result<Vec<f32>, FormatError> {
+pub fn read_as_f32(src: &[u8], datatype: &Datatype) -> Result<Vec<f32>, FormatError> {
     NumericDecoder::parse(datatype)?.decode(src)
 }
 
@@ -68,7 +68,7 @@ pub(crate) fn read_as_f32(src: &[u8], datatype: &Datatype) -> Result<Vec<f32>, F
 /// # Errors
 ///
 /// Returns the errors of [`NumericDecoder::parse`] and [`NumericDecoder::decode`].
-pub(crate) fn read_as_i64(raw: &[u8], datatype: &Datatype) -> Result<Vec<i64>, FormatError> {
+pub fn read_as_i64(raw: &[u8], datatype: &Datatype) -> Result<Vec<i64>, FormatError> {
     NumericDecoder::parse(datatype)?.decode(raw)
 }
 
@@ -77,7 +77,7 @@ pub(crate) fn read_as_i64(raw: &[u8], datatype: &Datatype) -> Result<Vec<i64>, F
 /// # Errors
 ///
 /// Returns the errors of [`NumericDecoder::parse`] and [`NumericDecoder::decode`].
-pub(crate) fn read_as_i32(src: &[u8], datatype: &Datatype) -> Result<Vec<i32>, FormatError> {
+pub fn read_as_i32(src: &[u8], datatype: &Datatype) -> Result<Vec<i32>, FormatError> {
     NumericDecoder::parse(datatype)?.decode(src)
 }
 
@@ -86,7 +86,7 @@ pub(crate) fn read_as_i32(src: &[u8], datatype: &Datatype) -> Result<Vec<i32>, F
 /// # Errors
 ///
 /// Returns the errors of [`NumericDecoder::parse`] and [`NumericDecoder::decode`].
-pub(crate) fn read_as_i16(src: &[u8], datatype: &Datatype) -> Result<Vec<i16>, FormatError> {
+pub fn read_as_i16(src: &[u8], datatype: &Datatype) -> Result<Vec<i16>, FormatError> {
     NumericDecoder::parse(datatype)?.decode(src)
 }
 
@@ -95,14 +95,14 @@ pub(crate) fn read_as_i16(src: &[u8], datatype: &Datatype) -> Result<Vec<i16>, F
 /// # Errors
 ///
 /// Returns the errors of [`NumericDecoder::parse`] and [`NumericDecoder::decode`].
-pub(crate) fn read_as_i8(src: &[u8], datatype: &Datatype) -> Result<Vec<i8>, FormatError> {
+pub fn read_as_i8(src: &[u8], datatype: &Datatype) -> Result<Vec<i8>, FormatError> {
     NumericDecoder::parse(datatype)?.decode(src)
 }
 
 /// A supported numeric source encoding paired with its destination type.
 ///
 /// The caller can decode several buffers with the same parsed source encoding.
-pub(crate) struct NumericDecoder<T> {
+pub struct NumericDecoder<T> {
     plan: NumericDecodePlan,
     target: PhantomData<fn() -> T>,
 }
@@ -118,7 +118,7 @@ impl<T: NumericReadTarget> NumericDecoder<T> {
     /// Returns [`FormatError::UnsupportedFloatingPointLayout`] if the floating-point encoding is
     /// not IEEE 754 binary32 or binary64 with the matching element size.
     /// Returns [`FormatError::UnsupportedVaxByteOrder`] if the byte order is VAX.
-    pub(crate) fn parse(datatype: &Datatype) -> Result<Self, FormatError> {
+    pub fn parse(datatype: &Datatype) -> Result<Self, FormatError> {
         Ok(Self {
             plan: NumericDecodePlan::try_from(datatype)?,
             target: PhantomData,
@@ -131,7 +131,7 @@ impl<T: NumericReadTarget> NumericDecoder<T> {
     ///
     /// Returns [`FormatError::DataSizeMismatch`] if the byte length of `src` differs from
     /// the source element width.
-    pub(crate) fn scalar<'a>(&'a self, src: &'a [u8]) -> Result<NumericScalar<'a, T>, FormatError> {
+    pub fn scalar<'a>(&'a self, src: &'a [u8]) -> Result<NumericScalar<'a, T>, FormatError> {
         let expected = self.plan.element_size();
         if src.len() != expected {
             return Err(FormatError::DataSizeMismatch {
@@ -151,7 +151,7 @@ impl<T: NumericReadTarget> NumericDecoder<T> {
     /// # Panics
     ///
     /// Panics if the new capacity exceeds [`isize::MAX`] bytes.
-    pub(crate) fn decode(&self, src: &[u8]) -> Result<Vec<T>, FormatError> {
+    pub fn decode(&self, src: &[u8]) -> Result<Vec<T>, FormatError> {
         let mut dst = Vec::new();
         self.append(src, &mut dst)?;
         Ok(dst)
@@ -167,7 +167,7 @@ impl<T: NumericReadTarget> NumericDecoder<T> {
     /// # Panics
     ///
     /// Panics if the new capacity exceeds [`isize::MAX`] bytes.
-    pub(crate) fn append(&self, src: &[u8], dst: &mut Vec<T>) -> Result<(), FormatError> {
+    pub fn append(&self, src: &[u8], dst: &mut Vec<T>) -> Result<(), FormatError> {
         let element_size = self.plan.element_size();
         if !src.len().is_multiple_of(element_size) {
             return Err(FormatError::DataSizeMismatch {
@@ -243,7 +243,7 @@ impl<T: NumericReadTarget> NumericDecoder<T> {
 /// One source element paired with its numeric decoder.
 ///
 /// The source byte length equals the element width of the parsed [`NumericDecoder`].
-pub(crate) struct NumericScalar<'a, T> {
+pub struct NumericScalar<'a, T> {
     decoder: &'a NumericDecoder<T>,
     src: &'a [u8],
 }
@@ -255,7 +255,7 @@ impl<T: NumericReadTarget> NumericScalar<'_, T> {
     ///
     /// Returns [`FormatError::DataSizeMismatch`] if a fixed-width conversion receives a
     /// byte slice of a different width.
-    pub(crate) fn decode(self) -> Result<T, FormatError> {
+    pub fn decode(self) -> Result<T, FormatError> {
         self.decoder.convert(self.src, ScalarOutput)
     }
 }
