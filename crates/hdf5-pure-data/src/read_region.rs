@@ -178,7 +178,7 @@ impl<'a> ReadRegion<'a> {
     }
 
     /// Returns the selected coordinates and strides in dimension order.
-    pub fn axes(&self) -> impl Iterator<Item = RegionAxis> + '_ {
+    pub(crate) fn axes(&self) -> impl Iterator<Item = RegionAxis> + '_ {
         let mut owned = match &self.selection {
             Selection::Elements { axes, .. } => axes.iter(),
             Selection::Empty | Selection::Rows(_) => [].iter(),
@@ -387,7 +387,7 @@ impl RowRegion {
 
 /// Checked coordinates, input byte stride, and output element stride for one selected dimension.
 #[derive(Clone)]
-pub struct RegionAxis {
+pub(crate) struct RegionAxis {
     start: u64,
     end: u64,
     count: u64,
@@ -397,22 +397,22 @@ pub struct RegionAxis {
 
 impl RegionAxis {
     /// Returns the inclusive starting coordinate along this dimension.
-    pub fn start(&self) -> u64 {
+    pub(crate) fn start(&self) -> u64 {
         self.start
     }
 
     /// Returns the exclusive ending coordinate along this dimension.
-    pub fn end(&self) -> u64 {
+    pub(crate) fn end(&self) -> u64 {
         self.end
     }
 
     /// Returns the number of selected elements along this dimension.
-    pub fn count(&self) -> u64 {
+    pub(crate) fn count(&self) -> u64 {
         self.count
     }
 
     /// Returns the element stride along this dimension in the output buffer.
-    pub fn output_element_stride(&self) -> usize {
+    pub(crate) fn output_element_stride(&self) -> usize {
         self.output_element_stride
     }
 }

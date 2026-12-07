@@ -162,7 +162,7 @@ impl<'a> RawReadSpec<'a> {
     }
 
     /// Returns the logical dataset byte length.
-    pub fn dataset_byte_len(&self) -> DatasetByteLen {
+    pub(crate) fn dataset_byte_len(&self) -> DatasetByteLen {
         self.byte_len
     }
 
@@ -285,7 +285,7 @@ impl<'a> RawReadStorage<'a> {
 
 /// Logical bytes implied by a dataset's dataspace and datatype.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub struct DatasetByteLen(ByteLength);
+pub(crate) struct DatasetByteLen(ByteLength);
 
 impl DatasetByteLen {
     /// Computes logical bytes from the dataspace's element count and stored element size.
@@ -297,7 +297,7 @@ impl DatasetByteLen {
     /// Returns [`FormatError::DataspaceElementCountOverflow`] if the dataspace element count
     /// overflows [`u64`], or [`FormatError::OffsetOverflow`] if the byte length exceeds
     /// [`u64::MAX`].
-    pub fn parse(dataspace: &Dataspace, element_size: u32) -> Result<Self, FormatError> {
+    pub(crate) fn parse(dataspace: &Dataspace, element_size: u32) -> Result<Self, FormatError> {
         Ok(Self(match ElementSize::new(u64::from(element_size)) {
             Some(size) => dataspace.byte_length(size)?,
             None => ByteLength::new(0),
@@ -305,7 +305,7 @@ impl DatasetByteLen {
     }
 
     /// Returns the logical dataset length in bytes.
-    pub fn get(self) -> u64 {
+    pub(crate) fn get(self) -> u64 {
         self.0.get()
     }
 
@@ -324,7 +324,7 @@ impl DatasetByteLen {
     /// # Errors
     ///
     /// Returns [`FormatError::ValueTooLargeForPlatform`] if the byte length exceeds [`usize::MAX`].
-    pub fn to_usize(self) -> Result<usize, FormatError> {
+    pub(crate) fn to_usize(self) -> Result<usize, FormatError> {
         self.0.to_usize()
     }
 }

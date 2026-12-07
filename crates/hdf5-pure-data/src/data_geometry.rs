@@ -164,7 +164,7 @@ impl<'a> ChunkedExtentGeometry<'a> {
     /// Returns [`FormatError::InvalidChunkGeometry`] if the logical chunk byte size exceeds
     /// [`MAX_CHUNK_ALLOCATION_BYTES`] or overflows [`u64`], and
     /// [`FormatError::ValueTooLargeForPlatform`] if the chunk byte count exceeds [`usize::MAX`].
-    pub fn from_extent(
+    fn from_extent(
         extent: ChunkedExtent<'a>,
         element_size: NonZeroUsize,
         dataset_byte_len: DatasetByteLen,
@@ -237,7 +237,7 @@ impl<'a> ChunkedExtentGeometry<'a> {
     }
 
     /// Returns the logical dataset byte length.
-    pub fn dataset_byte_len(&self) -> DatasetByteLen {
+    pub(crate) fn dataset_byte_len(&self) -> DatasetByteLen {
         self.dataset_byte_len
     }
 }
