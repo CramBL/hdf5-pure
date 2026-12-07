@@ -58,6 +58,7 @@ mod compound;
 mod decode;
 mod element;
 mod fill_value;
+mod filters;
 mod fixed_string;
 mod numeric;
 mod primitive;
