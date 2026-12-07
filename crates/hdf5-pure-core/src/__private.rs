@@ -9,6 +9,8 @@ pub use crate::address::DecodedStoredAddress;
 pub use crate::address::StoredAddressExt;
 pub use crate::address_range::AddressRangeExt;
 pub use crate::address_range::NonEmptyRange;
+pub use crate::attr_value::attr_var_len_strings;
+pub use crate::attr_value::checked_fixed_width;
 pub use crate::datatype::compound_member::compound_member_parts;
 pub use crate::datatype::enumeration::{
     enum_member_parts, enumeration_base_offsets, enumeration_from_stored_parts,

@@ -937,6 +937,7 @@ mod tests {
     use test_util::widths::Widths;
 
     use super::*;
+    use crate::AttrValue;
     use crate::address::ImageFormat;
     use crate::attribute::AttributeMessage;
     use crate::datatype::ReferenceType;
@@ -944,7 +945,7 @@ mod tests {
     use crate::message_flags::MessageFlags;
     use crate::reader::OpenedSource;
     use crate::source::BytesSource;
-    use crate::type_builders::{self, AttrValue};
+    use crate::type_builders;
     use crate::width::{LengthWidth, OffsetWidth};
 
     /// Where a hand-built header is placed in the test image. Non-zero so an

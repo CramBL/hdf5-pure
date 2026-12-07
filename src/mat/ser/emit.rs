@@ -7,8 +7,8 @@
 use std::collections::VecDeque;
 
 use super::value::{Leaf, Value};
+use crate::AttrValue;
 use crate::UserblockSize;
-use crate::file_writer::AttrValue;
 use crate::mat::builder::{self, RefsH5Path};
 use crate::mat::class::MatClass;
 use crate::mat::dims;

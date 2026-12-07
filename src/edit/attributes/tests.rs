@@ -10,6 +10,7 @@ use test_util::object_header::v2::HeaderFlags;
 
 use super::test_util::encode_attr_body;
 use super::{AttrOp, EditedAttrs};
+use crate::AttrValue;
 use crate::AttributeInfoField;
 #[cfg(feature = "checksum")]
 use crate::edit::WriteEngine;
@@ -22,7 +23,6 @@ use crate::message_type::MessageType;
 use crate::object_path::ObjectPathBuf;
 #[cfg(feature = "checksum")]
 use crate::source::MetadataCacheConfig;
-use crate::type_builders::AttrValue;
 use crate::writer::FileBuilder;
 #[cfg(feature = "checksum")]
 use crate::{File, FileLocking, MemoryStrategy, PersistedFreeSpacePolicy};

@@ -37,6 +37,7 @@ use test_util_hdf5::file_space::persisted::ManagerSlot;
 
 use super::common;
 use crate::AddressRange;
+use crate::AttrValue;
 use crate::DatatypeByteOrder;
 use crate::FileSpaceSettings;
 use crate::MemoryStrategy;
@@ -84,7 +85,6 @@ use crate::source::BytesSource;
 use crate::source::MetadataCacheConfig;
 use crate::source::OriginalSource;
 use crate::source::SourceReader;
-use crate::type_builders::AttrValue;
 use crate::width::FormatWidths;
 use crate::width::LengthWidth;
 use crate::width::OffsetWidth;

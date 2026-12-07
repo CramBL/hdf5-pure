@@ -1,8 +1,8 @@
 use std::collections::HashMap;
 use std::string::String;
 
+use crate::AttrValue;
 use crate::File;
-use crate::type_builders::AttrValue;
 use crate::writer::FileBuilder;
 
 fn round_trip(cases: &[(&str, AttrValue)]) -> HashMap<String, AttrValue> {

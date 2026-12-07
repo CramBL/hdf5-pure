@@ -12,6 +12,7 @@ use hdf5_pure_format::__private::{
 };
 use hdf5_pure_space::__private::{AllocationClass, ReservationRequest};
 
+use crate::AttrValue;
 use crate::access_mode::AccessMode;
 use crate::attribute::{self, AttributeMessage, StoredAttribute};
 use crate::attribute_info::{AttributeCreationOrderIndex, AttributeInfoMessage};
@@ -29,7 +30,7 @@ use crate::object_path::ObjectPathBuf;
 use crate::shared_message::SourceResolver;
 use crate::source::OriginalSource;
 use crate::source::SourceReader;
-use crate::type_builders::{self, AttrValue};
+use crate::type_builders;
 use crate::width::FormatWidths;
 
 use super::WriteEngine;
@@ -662,8 +663,7 @@ fn prepare_attribute_value(
     if let Some(target) = target {
         target.with_datatypes([&message.datatype])?;
     }
-    let collections = value
-        .var_len_strings()
+    let collections = hdf5_pure_core::__private::attr_var_len_strings(value)
         .map(type_builders::build_global_heap_collections)
         .transpose()?;
     if let Some(collections) = &collections {

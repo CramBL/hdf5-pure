@@ -101,13 +101,14 @@ mod tests {
     use test_util::object_header::v2::HeaderFlags;
 
     use super::*;
+    use crate::AttrValue;
     use crate::access_mode::AccessMode;
     use crate::address::{DecodedStoredAddress, StoredAddress, StoredAddressExt};
     use crate::attribute_info::{AttributeCreationOrderIndex, AttributeInfoMessage};
     use crate::error::FormatError;
     use crate::file_writer::source::Object;
     use crate::message_type::MessageType;
-    use crate::type_builders::{self, AttrValue, DatasetBuilder};
+    use crate::type_builders::{self, DatasetBuilder};
 
     #[rstest]
     #[case::custom_compact(Some((32, 24)), false, 10, false)]

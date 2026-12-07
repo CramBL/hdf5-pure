@@ -562,7 +562,9 @@ impl AttributeOwner<'_> {
             }
             AttributeForm::CommittedVarLenVerbatim | AttributeForm::VarLenVerbatim => {
                 let message = type_builders::build_attr_message(name, &value).unwrap();
-                let strings = value.var_len_strings().unwrap().to_vec();
+                let strings = hdf5_pure_core::__private::attr_var_len_strings(&value)
+                    .unwrap()
+                    .to_vec();
                 let path = matches!(form, AttributeForm::CommittedVarLenVerbatim)
                     .then(|| ObjectTarget::Path(ObjectPathBuf::parse("string_type")));
                 match self {

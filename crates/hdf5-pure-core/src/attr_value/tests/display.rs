@@ -1,4 +1,9 @@
-use super::super::{ATTR_DISPLAY_MAX_ELEMENTS, AttrValue};
+use alloc::string::{String, ToString};
+use alloc::vec;
+use alloc::vec::Vec;
+
+use super::super::AttrValue;
+use super::super::value::ATTR_DISPLAY_MAX_ELEMENTS;
 
 /// Returns a sample of every attribute variant.
 ///
@@ -41,30 +46,44 @@ fn one_of_every_variant() -> Vec<AttrValue> {
     ];
     for value in &values {
         match value {
-            AttrValue::F32(_) | AttrValue::F32Array(_) => {}
-            AttrValue::F64(_) | AttrValue::F64Array(_) => {}
-            AttrValue::I8(_) | AttrValue::I8Array(_) => {}
-            AttrValue::I16(_) | AttrValue::I16Array(_) => {}
-            AttrValue::I32(_) | AttrValue::I32Array(_) => {}
-            AttrValue::I64(_) | AttrValue::I64Array(_) => {}
-            AttrValue::U8(_) | AttrValue::U8Array(_) => {}
-            AttrValue::U16(_) | AttrValue::U16Array(_) => {}
-            AttrValue::U32(_) | AttrValue::U32Array(_) => {}
-            AttrValue::U64(_) | AttrValue::U64Array(_) => {}
-            AttrValue::String(_) | AttrValue::StringArray(_) => {}
-            AttrValue::StringSized { .. } | AttrValue::StringArraySized { .. } => {}
-            AttrValue::AsciiString(_) | AttrValue::AsciiStringArray(_) => {}
-            AttrValue::AsciiStringSized { .. } | AttrValue::AsciiStringArraySized { .. } => {}
-            AttrValue::VarLenAsciiCharArray(_) => {}
-            AttrValue::VarLenString(_) | AttrValue::VarLenStringArray(_) => {}
-            AttrValue::VarLenAsciiString(_) | AttrValue::VarLenAsciiStringArray(_) => {}
+            AttrValue::F32(_)
+            | AttrValue::F32Array(_)
+            | AttrValue::F64(_)
+            | AttrValue::F64Array(_)
+            | AttrValue::I8(_)
+            | AttrValue::I8Array(_)
+            | AttrValue::I16(_)
+            | AttrValue::I16Array(_)
+            | AttrValue::I32(_)
+            | AttrValue::I32Array(_)
+            | AttrValue::I64(_)
+            | AttrValue::I64Array(_)
+            | AttrValue::U8(_)
+            | AttrValue::U8Array(_)
+            | AttrValue::U16(_)
+            | AttrValue::U16Array(_)
+            | AttrValue::U32(_)
+            | AttrValue::U32Array(_)
+            | AttrValue::U64(_)
+            | AttrValue::U64Array(_)
+            | AttrValue::String(_)
+            | AttrValue::StringArray(_)
+            | AttrValue::StringSized { .. }
+            | AttrValue::StringArraySized { .. }
+            | AttrValue::AsciiString(_)
+            | AttrValue::AsciiStringArray(_)
+            | AttrValue::AsciiStringSized { .. }
+            | AttrValue::AsciiStringArraySized { .. }
+            | AttrValue::VarLenAsciiCharArray(_)
+            | AttrValue::VarLenString(_)
+            | AttrValue::VarLenStringArray(_)
+            | AttrValue::VarLenAsciiString(_)
+            | AttrValue::VarLenAsciiStringArray(_) => {}
         }
     }
     values
 }
 
-/// A caller that fell through its own `_` arm has only this name to report,
-/// so no two variants may share one.
 #[test]
 fn type_name_is_distinct_for_every_variant() {
     let values = one_of_every_variant();
@@ -126,17 +145,18 @@ fn display_keeps_the_point_on_a_whole_float() {
 
 #[test]
 fn display_elides_a_long_array_and_reports_the_remainder() {
-    let values: Vec<i64> = (0..ATTR_DISPLAY_MAX_ELEMENTS as i64 + 5).collect();
+    let max = i64::try_from(ATTR_DISPLAY_MAX_ELEMENTS).unwrap();
+    let values: Vec<i64> = (0..max + 5).collect();
     let shown = AttrValue::I64Array(values).to_string();
 
     assert!(shown.ends_with(", … 5 more]"), "{shown}");
     assert_eq!(shown.matches(", ").count(), ATTR_DISPLAY_MAX_ELEMENTS);
 }
 
-/// The boundary: exactly the cap is written whole, with no "0 more".
 #[test]
 fn display_does_not_elide_at_exactly_the_cap() {
-    let values: Vec<i64> = (0..ATTR_DISPLAY_MAX_ELEMENTS as i64).collect();
+    let max = i64::try_from(ATTR_DISPLAY_MAX_ELEMENTS).unwrap();
+    let values: Vec<i64> = (0..max).collect();
     let shown = AttrValue::I64Array(values).to_string();
 
     assert!(!shown.contains('…'), "{shown}");

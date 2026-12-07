@@ -3,12 +3,12 @@
 use std::collections::HashMap;
 use std::string::String;
 
+use crate::AttrValue;
 use crate::address::{AddressMap, ImageFormat};
 use crate::attribute::AttributeMessage;
 use crate::error::{Error, FormatError};
 use crate::global_heap;
 use crate::source::{Source, SourceReader};
-use crate::type_builders::AttrValue;
 use crate::types::attr_decode::{self, DecodedAttrValue};
 use crate::width::FormatWidths;
 

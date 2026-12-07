@@ -1080,13 +1080,13 @@ mod tests {
     use test_util::object_header::v2::HeaderFlags;
     use test_util::widths::Widths;
 
+    use crate::AttrValue;
     use crate::address::{BaseAddress, BaseAddressExt, StoredAddress, StoredAddressExt};
     use crate::attribute_request::AttributeName;
     use crate::edit::test_util as edit_test_util;
     use crate::file_space_info::{self, FileSpacePageSize, FileSpaceStrategy};
     use crate::file_writer::WIDTHS;
     use crate::source::BytesSource;
-    use crate::type_builders::AttrValue;
 
     use super::*;
 

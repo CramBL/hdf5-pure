@@ -5,7 +5,7 @@ use test_util::temp;
 use test_util_hdf5::file;
 use test_util_hdf5::fixed_string;
 
-use crate::file_writer::AttrValue;
+use crate::AttrValue;
 use crate::file_writer::FileWriter;
 
 #[test]

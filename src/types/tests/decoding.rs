@@ -3,10 +3,11 @@ use alloc::vec::Vec;
 
 use rstest::rstest;
 
+use crate::AttrValue;
 use crate::dataspace::{Dataspace, DataspaceType};
 use crate::datatype::{CharacterSet, Datatype, StringPadding};
 use crate::error::FormatError;
-use crate::type_builders::{self, AttrValue, EnumTypeBuilder};
+use crate::type_builders::{self, EnumTypeBuilder};
 use crate::types::attr_decode::{self, DecodedAttrValue, VlenStringShape};
 use crate::width::OffsetWidth;
 use crate::{

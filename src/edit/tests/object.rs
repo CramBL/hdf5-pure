@@ -31,6 +31,7 @@ use test_util::object_header::v2::HeaderFlags;
 use test_util::widths::Widths;
 
 use super::common;
+use crate::AttrValue;
 use crate::Layout;
 use crate::PhysicalAddress;
 use crate::UserblockSize;
@@ -95,7 +96,6 @@ use crate::reader::OpenedSource;
 use crate::source::BytesSource;
 use crate::source::OriginalSource;
 use crate::superblock::LocatedSuperblock;
-use crate::type_builders::AttrValue;
 use crate::type_builders::ObjectRefTarget;
 use crate::width::FormatWidths;
 use crate::writer::FileBuilder;

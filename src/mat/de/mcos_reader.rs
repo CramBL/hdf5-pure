@@ -57,8 +57,8 @@ use core::num::NonZeroU32;
 use core::ops::Range;
 use std::collections::HashMap;
 
+use crate::AttrValue;
 use crate::convert::Narrow;
-use crate::file_writer::AttrValue;
 use crate::mat::error::MatError;
 use crate::mat::string_object::{
     MATLAB_CLASS_STRING, MATLAB_OBJECT_DECODE_OPAQUE, MATLAB_STRING_SAVEOBJ_VERSION,

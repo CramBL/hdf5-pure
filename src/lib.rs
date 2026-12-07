@@ -647,7 +647,8 @@ pub use libver::LibVer;
 #[cfg(all(feature = "std", feature = "provenance"))]
 pub use provenance::VerifyResult;
 
-pub use type_builders::AttrValue;
+#[doc(inline)]
+pub use hdf5_pure_core::AttrValue;
 #[cfg(feature = "std")]
 pub use types::DType;
 

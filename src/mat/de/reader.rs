@@ -4,9 +4,9 @@ use std::collections::HashMap;
 
 use hdf5_pure_data::__private::ComplexComponent;
 
+use crate::AttrValue;
 use crate::convert::Narrow;
 use crate::error::FormatError;
-use crate::file_writer::AttrValue;
 use crate::mat::class::MatClass;
 use crate::mat::de::mcos_reader::{self, ClassId, Mcos, NameIndex, ObjectId, PropValue};
 use crate::mat::error::MatError;

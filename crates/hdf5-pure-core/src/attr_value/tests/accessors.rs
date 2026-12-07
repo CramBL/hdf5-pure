@@ -1,7 +1,9 @@
+use alloc::string::String;
+use alloc::vec;
+use alloc::vec::Vec;
+
 use super::super::AttrValue;
 
-/// Every representation of a single string reaches `as_str`. The point of
-/// the accessor is that a caller need not know which one a file yielded.
 #[test]
 fn as_str_spans_every_single_string_shape() {
     for value in [
@@ -19,8 +21,6 @@ fn as_str_spans_every_single_string_shape() {
     }
 }
 
-/// "Exactly one" is the contract: an array of two is not a single string,
-/// and neither is a numeric value.
 #[test]
 fn as_str_rejects_non_single_strings() {
     for value in [
@@ -36,8 +36,6 @@ fn as_str_rejects_non_single_strings() {
     }
 }
 
-/// A scalar is viewed as a one-element slice, and the view borrows: no
-/// element is copied to produce it.
 #[test]
 fn as_strings_reads_a_scalar_as_one_element() {
     for value in [
@@ -114,8 +112,6 @@ fn as_i64_widens_every_integer_variant() {
     }
 }
 
-/// The same span for `u64`, where the signed variants' `-7` has no value and
-/// the unsigned ones do.
 #[test]
 fn as_u64_widens_every_integer_variant() {
     for (value, expected) in every_integer_variant() {
@@ -148,15 +144,14 @@ fn the_widest_value_of_each_width_reads_as_itself() {
     );
 }
 
-// Test both signed-to-unsigned and unsigned-to-signed range failures.
 #[test]
-fn scalar_accessors_refuse_a_value_that_does_not_fit() {
-    let past_max = (i64::MAX as u64) + 1;
+fn scalar_accessors_reject_out_of_range_values() {
+    let past_max = u64::try_from(i64::MAX).unwrap() + 1;
     assert_eq!(AttrValue::U64(u64::MAX).as_i64(), None);
     assert_eq!(AttrValue::U64(past_max).as_i64(), None);
     assert_eq!(AttrValue::U64Array(vec![past_max]).as_i64(), None);
     assert_eq!(
-        AttrValue::U64(i64::MAX as u64).as_i64(),
+        AttrValue::U64(u64::try_from(i64::MAX).unwrap()).as_i64(),
         Some(i64::MAX),
         "the largest value that does fit must still be readable"
     );
@@ -207,12 +202,12 @@ fn to_u64s_reads_scalars_and_arrays_alike() {
 
 #[test]
 fn plural_accessors_apply_the_range_rule_to_every_element() {
-    let past_max = (i64::MAX as u64) + 1;
+    let past_max = u64::try_from(i64::MAX).unwrap() + 1;
     assert_eq!(AttrValue::U64Array(vec![1, past_max]).to_i64s(), None);
     assert_eq!(AttrValue::U64Array(vec![past_max, 1]).to_i64s(), None);
     assert_eq!(AttrValue::U64(u64::MAX).to_i64s(), None);
     assert_eq!(
-        AttrValue::U64Array(vec![1, i64::MAX as u64]).to_i64s(),
+        AttrValue::U64Array(vec![1, u64::try_from(i64::MAX).unwrap()]).to_i64s(),
         Some(vec![1, i64::MAX]),
         "every element fitting must still read"
     );
