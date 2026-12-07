@@ -72,7 +72,7 @@ use crate::filters::ChunkContext;
 use crate::filters::FilterScratch;
 use crate::parsed_chunk_index::IndexedChunk;
 use crate::parsed_chunk_index::ParsedChunkIndex;
-use crate::read_execution::{self, PreparedChunkedRegion, SelectedAssembly, WholeAssembly};
+use crate::read_execution::{self, ChunkedRegionPlan, SelectedAssembly, WholeAssembly};
 use crate::read_region::ReadRegion;
 use crate::read_spec::RawReadSpec;
 #[cfg(test)]
@@ -299,9 +299,9 @@ pub(crate) fn read_chunked_region_from_source(
     pass: CachePass,
 ) -> Result<Vec<u8>, FormatError> {
     let spec = region.spec();
-    let geometry = match read_execution::prepare_chunked_region(spec, region)? {
-        PreparedChunkedRegion::Ready(bytes) => return Ok(bytes),
-        PreparedChunkedRegion::Chunked(geometry) => geometry,
+    let geometry = match read_execution::plan_chunked_region(spec, region)? {
+        ChunkedRegionPlan::Ready(bytes) => return Ok(bytes),
+        ChunkedRegionPlan::Chunked(geometry) => geometry,
     };
 
     let dataspace = spec.dataspace();
@@ -405,9 +405,9 @@ impl<'spec, 'cache> ChunkRead<'spec, 'cache> {
         let widths = *widths;
         let cache = *cache;
         let pass = *pass;
-        let geometry = match read_execution::prepare_chunked_region(spec, region)? {
-            PreparedChunkedRegion::Ready(bytes) => return Ok(bytes),
-            PreparedChunkedRegion::Chunked(geometry) => geometry,
+        let geometry = match read_execution::plan_chunked_region(spec, region)? {
+            ChunkedRegionPlan::Ready(bytes) => return Ok(bytes),
+            ChunkedRegionPlan::Chunked(geometry) => geometry,
         };
         let dataspace = spec.dataspace();
         let parsed_index = match parsed_index {

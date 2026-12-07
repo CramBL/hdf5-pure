@@ -1,6 +1,6 @@
 //! Dataset read planning, chunk decoding, and output assembly without I/O.
 //!
-//! [`prepare_whole_read`] and [`prepare_region_read`] produce ready buffers for empty, compact,
+//! [`plan_whole_read`] and [`plan_region_read`] produce ready buffers for empty, compact,
 //! and unallocated contiguous reads, stored-coordinate plans for contiguous reads, and chunked
 //! dispatch markers for chunked storage. [`decode_chunk`] decodes one stored chunk to its full
 //! logical size, and [`WholeAssembly`] and [`SelectedAssembly`] assemble decoded chunks in
@@ -31,8 +31,8 @@ use crate::parsed_chunk_index::{
 use crate::read_region::{ReadRegion, RowRegion};
 use crate::read_spec::{RawReadSpec, RawReadStorage};
 
-/// The result of preparing a whole-dataset read.
-pub enum PreparedWholeRead {
+/// The execution plan [`plan_whole_read`] returns for a whole-dataset read.
+pub enum WholeReadPlan {
     /// Nonempty chunked storage, dispatched to the chunked read path.
     Chunked,
     /// Nonempty contiguous storage at a stored-coordinate byte range.
@@ -46,41 +46,41 @@ pub enum PreparedWholeRead {
     Ready(Vec<u8>),
 }
 
-/// Prepares a whole-dataset read without performing I/O.
+/// Plans a whole-dataset read without performing I/O.
 ///
-/// Returns an empty [`PreparedWholeRead::Ready`] buffer for a zero-element dataspace regardless of
+/// Returns an empty [`WholeReadPlan::Ready`] buffer for a zero-element dataspace regardless of
 /// storage layout, including virtual storage. Resolves compact and unallocated contiguous layouts
-/// into [`PreparedWholeRead::Ready`], computes the stored byte range for allocated contiguous
-/// storage, and returns [`PreparedWholeRead::Chunked`] for nonempty chunked storage.
+/// into [`WholeReadPlan::Ready`], computes the stored byte range for allocated contiguous
+/// storage, and returns [`WholeReadPlan::Chunked`] for nonempty chunked storage.
 ///
 /// # Errors
 ///
 /// Returns [`FormatError::UnsupportedVirtualLayout`] for a nonempty dataset with virtual storage,
 /// [`FormatError::OffsetOverflow`] if the contiguous address range overflows [`u64`], and errors
 /// from [`RawReadSpec::byte_len`] or [`FillPattern::buffer`].
-pub fn prepare_whole_read(spec: RawReadSpec<'_>) -> Result<PreparedWholeRead, FormatError> {
+pub fn plan_whole_read(spec: RawReadSpec<'_>) -> Result<WholeReadPlan, FormatError> {
     let expected_size = spec.byte_len()?;
 
     if spec.dataspace().is_empty() {
-        return Ok(PreparedWholeRead::Ready(Vec::new()));
+        return Ok(WholeReadPlan::Ready(Vec::new()));
     }
 
     Ok(match spec.storage() {
-        RawReadStorage::Compact { data } => PreparedWholeRead::Ready(data.to_vec()),
-        RawReadStorage::Contiguous { address } => PreparedWholeRead::Contiguous {
+        RawReadStorage::Compact { data } => WholeReadPlan::Ready(data.to_vec()),
+        RawReadStorage::Contiguous { address } => WholeReadPlan::Contiguous {
             range: AddressRange::new(address, spec.byte_len_u64())?,
             byte_len: expected_size,
         },
         RawReadStorage::ContiguousUnallocated => {
-            PreparedWholeRead::Ready(spec.fill().buffer(expected_size)?)
+            WholeReadPlan::Ready(spec.fill().buffer(expected_size)?)
         }
-        RawReadStorage::Chunked { .. } => PreparedWholeRead::Chunked,
+        RawReadStorage::Chunked { .. } => WholeReadPlan::Chunked,
         RawReadStorage::Virtual => return Err(FormatError::UnsupportedVirtualLayout),
     })
 }
 
-/// The result of preparing a region read.
-pub enum PreparedRegionRead<'a, 'spec> {
+/// The execution plan [`plan_region_read`] returns for a region read.
+pub enum RegionReadPlan<'a, 'spec> {
     /// Nonempty chunked storage, dispatched to the chunked read path.
     Chunked,
     /// Nonempty contiguous storage with a stored-coordinate run plan.
@@ -89,13 +89,13 @@ pub enum PreparedRegionRead<'a, 'spec> {
     Ready(Vec<u8>),
 }
 
-/// Prepares a region read without performing I/O.
+/// Plans a region read without performing I/O.
 ///
 /// Rejects virtual storage before checking whether `region` is empty. Returns an empty
-/// [`PreparedRegionRead::Ready`] buffer for an empty selection, slices compact payloads and fills
-/// unallocated contiguous storage into [`PreparedRegionRead::Ready`], builds a
+/// [`RegionReadPlan::Ready`] buffer for an empty selection, slices compact payloads and fills
+/// unallocated contiguous storage into [`RegionReadPlan::Ready`], builds a
 /// [`ContiguousRegionPlan`] for allocated contiguous storage, and returns
-/// [`PreparedRegionRead::Chunked`] for nonempty chunked storage.
+/// [`RegionReadPlan::Chunked`] for nonempty chunked storage.
 ///
 /// # Errors
 ///
@@ -104,27 +104,27 @@ pub enum PreparedRegionRead<'a, 'spec> {
 /// [`FormatError::OffsetOverflow`] if a run or end offset overflows [`u64`],
 /// [`FormatError::ValueTooLargeForPlatform`] if a compact slice bound exceeds [`usize::MAX`], and
 /// errors from [`FillPattern::buffer`].
-pub fn prepare_region_read<'a, 'spec>(
+pub fn plan_region_read<'a, 'spec>(
     region: &'a ReadRegion<'spec>,
-) -> Result<PreparedRegionRead<'a, 'spec>, FormatError> {
+) -> Result<RegionReadPlan<'a, 'spec>, FormatError> {
     let spec = region.spec();
     if matches!(spec.storage(), RawReadStorage::Virtual) {
         return Err(FormatError::UnsupportedVirtualLayout);
     }
     if region.is_empty() {
-        return Ok(PreparedRegionRead::Ready(Vec::new()));
+        return Ok(RegionReadPlan::Ready(Vec::new()));
     }
     Ok(match spec.storage() {
         RawReadStorage::Compact { data } => {
-            PreparedRegionRead::Ready(slice_compact_region(data, region)?)
+            RegionReadPlan::Ready(slice_compact_region(data, region)?)
         }
         RawReadStorage::Contiguous { address } => {
-            PreparedRegionRead::Contiguous(ContiguousRegionPlan::new(address, region)?)
+            RegionReadPlan::Contiguous(ContiguousRegionPlan::new(address, region)?)
         }
         RawReadStorage::ContiguousUnallocated => {
-            PreparedRegionRead::Ready(spec.fill().buffer(region.byte_len())?)
+            RegionReadPlan::Ready(spec.fill().buffer(region.byte_len())?)
         }
-        RawReadStorage::Chunked { .. } => PreparedRegionRead::Chunked,
+        RawReadStorage::Chunked { .. } => RegionReadPlan::Chunked,
         RawReadStorage::Virtual => return Err(FormatError::UnsupportedVirtualLayout),
     })
 }
@@ -338,8 +338,8 @@ impl ChunkDecoding {
     }
 }
 
-/// Result of preparing a chunked region read before accessing the chunk index.
-pub enum PreparedChunkedRegion<'a> {
+/// The execution plan [`plan_chunked_region`] returns before accessing the chunk index.
+pub enum ChunkedRegionPlan<'a> {
     /// Complete output bytes for an empty region or an unallocated chunk index.
     Ready(Vec<u8>),
     /// Parsed chunked geometry for a nonempty region with an allocated chunk index.
@@ -348,28 +348,28 @@ pub enum PreparedChunkedRegion<'a> {
 
 /// Parses chunked geometry for `spec` and resolves empty or unallocated reads of `region`.
 ///
-/// Returns [`PreparedChunkedRegion::Ready`] with an empty buffer for an empty region without
+/// Returns [`ChunkedRegionPlan::Ready`] with an empty buffer for an empty region without
 /// consulting the fill pattern, or with a fill-initialized buffer when the chunk index is
-/// unallocated. Otherwise returns [`PreparedChunkedRegion::Chunked`].
+/// unallocated. Otherwise returns [`ChunkedRegionPlan::Chunked`].
 ///
 /// # Errors
 ///
 /// Returns the errors of [`ChunkedReadGeometry::parse`], and the errors of
 /// [`FillPattern::buffer`] if the chunk index is unallocated.
-pub fn prepare_chunked_region<'a>(
+pub fn plan_chunked_region<'a>(
     spec: RawReadSpec<'a>,
     region: &ReadRegion<'_>,
-) -> Result<PreparedChunkedRegion<'a>, FormatError> {
+) -> Result<ChunkedRegionPlan<'a>, FormatError> {
     let geometry = ChunkedReadGeometry::parse(spec)?;
     if region.is_empty() {
-        return Ok(PreparedChunkedRegion::Ready(Vec::new()));
+        return Ok(ChunkedRegionPlan::Ready(Vec::new()));
     }
     if geometry.index().address().is_none() {
-        return Ok(PreparedChunkedRegion::Ready(
+        return Ok(ChunkedRegionPlan::Ready(
             spec.fill().buffer(region.byte_len())?,
         ));
     }
-    Ok(PreparedChunkedRegion::Chunked(geometry))
+    Ok(ChunkedRegionPlan::Chunked(geometry))
 }
 
 /// Output for a chunk selection, completed in descriptor order.
@@ -473,10 +473,8 @@ impl<'a, 'spec> SelectedAssembly<'a, 'spec> {
             FormatError::Internal("output assembly has no remaining chunk".into())
         })?;
         let region = selection.region();
-        let mut prepared = geometry.for_chunk(region, chunk.info, intersection, *element_size)?;
-        output.write_contribution(|destination| {
-            prepared.copy_to(destination, bytes, *element_size)
-        })?;
+        let mut copy = geometry.for_chunk(region, chunk.info, intersection, *element_size)?;
+        output.write_contribution(|destination| copy.copy_to(destination, bytes, *element_size))?;
         *placed += 1;
         Ok(())
     }
@@ -2228,32 +2226,32 @@ mod tests {
     })]
     #[case::chunked(test_chunked_layout(vec![2, 2]))]
     #[case::virtual_layout(DataLayout::Virtual)]
-    fn prepare_whole_read_returns_empty_for_zero_element_datasets(#[case] layout: DataLayout) {
+    fn plan_whole_read_returns_empty_for_zero_element_datasets(#[case] layout: DataLayout) {
         let dataspace = Dataspace::simple(vec![0, 4], None).unwrap();
         let datatype = make_u8_type();
         let spec =
             RawReadSpec::parse(&layout, &dataspace, &datatype, None, FillPattern::UNKNOWN).unwrap();
-        let PreparedWholeRead::Ready(bytes) = prepare_whole_read(spec).unwrap() else {
+        let WholeReadPlan::Ready(bytes) = plan_whole_read(spec).unwrap() else {
             panic!("expected ready empty buffer");
         };
         assert_eq!(bytes, Vec::<u8>::new());
     }
 
     #[test]
-    fn prepare_whole_read_rejects_nonempty_virtual_layout() {
+    fn plan_whole_read_rejects_nonempty_virtual_layout() {
         let layout = DataLayout::Virtual;
         let dataspace = Dataspace::simple(vec![4], None).unwrap();
         let datatype = make_u8_type();
         let spec =
             RawReadSpec::parse(&layout, &dataspace, &datatype, None, FillPattern::ZERO).unwrap();
         assert_eq!(
-            prepare_whole_read(spec).err(),
+            plan_whole_read(spec).err(),
             Some(FormatError::UnsupportedVirtualLayout)
         );
     }
 
     #[test]
-    fn prepare_whole_read_fills_unallocated_contiguous_dataset() {
+    fn plan_whole_read_fills_unallocated_contiguous_dataset() {
         let layout = DataLayout::Contiguous {
             address: None,
             size: 0,
@@ -2263,14 +2261,14 @@ mod tests {
         let fill_bytes = 42i32.to_le_bytes();
         let fill = FillPattern::new(FillTime::IfSet, Some(&fill_bytes), nz(4));
         let spec = RawReadSpec::parse(&layout, &dataspace, &datatype, None, fill).unwrap();
-        let PreparedWholeRead::Ready(bytes) = prepare_whole_read(spec).unwrap() else {
+        let WholeReadPlan::Ready(bytes) = plan_whole_read(spec).unwrap() else {
             panic!("expected ready filled buffer");
         };
         assert_eq!(bytes, fill_bytes.repeat(3));
     }
 
     #[test]
-    fn prepare_whole_read_returns_compact_payload() {
+    fn plan_whole_read_returns_compact_payload() {
         let payload: Vec<u8> = (0..6).collect();
         let layout = DataLayout::Compact {
             data: payload.clone(),
@@ -2279,14 +2277,14 @@ mod tests {
         let datatype = make_u8_type();
         let spec =
             RawReadSpec::parse(&layout, &dataspace, &datatype, None, FillPattern::ZERO).unwrap();
-        let PreparedWholeRead::Ready(bytes) = prepare_whole_read(spec).unwrap() else {
+        let WholeReadPlan::Ready(bytes) = plan_whole_read(spec).unwrap() else {
             panic!("expected ready compact buffer");
         };
         assert_eq!(bytes, payload);
     }
 
     #[test]
-    fn prepare_whole_read_plans_contiguous_address_range() {
+    fn plan_whole_read_computes_contiguous_address_range() {
         let address = StoredAddress::new(256);
         let layout = DataLayout::Contiguous {
             address: Some(address),
@@ -2296,8 +2294,7 @@ mod tests {
         let datatype = make_i32_type();
         let spec =
             RawReadSpec::parse(&layout, &dataspace, &datatype, None, FillPattern::ZERO).unwrap();
-        let PreparedWholeRead::Contiguous { range, byte_len } = prepare_whole_read(spec).unwrap()
-        else {
+        let WholeReadPlan::Contiguous { range, byte_len } = plan_whole_read(spec).unwrap() else {
             panic!("expected contiguous whole read plan");
         };
         assert_eq!(range, AddressRange::new(address, 16).unwrap());
@@ -2305,15 +2302,15 @@ mod tests {
     }
 
     #[test]
-    fn prepare_whole_read_dispatches_nonempty_chunked_layout() {
+    fn plan_whole_read_dispatches_nonempty_chunked_layout() {
         let layout = test_chunked_layout(vec![2, 2]);
         let dataspace = Dataspace::simple(vec![4, 4], None).unwrap();
         let datatype = make_u8_type();
         let spec =
             RawReadSpec::parse(&layout, &dataspace, &datatype, None, FillPattern::ZERO).unwrap();
         assert!(matches!(
-            prepare_whole_read(spec).unwrap(),
-            PreparedWholeRead::Chunked
+            plan_whole_read(spec).unwrap(),
+            WholeReadPlan::Chunked
         ));
     }
 
@@ -2328,13 +2325,13 @@ mod tests {
         size: 0,
     })]
     #[case::chunked(test_chunked_layout(vec![2, 2]))]
-    fn prepare_region_read_returns_empty_for_empty_selection(#[case] layout: DataLayout) {
+    fn plan_region_read_returns_empty_for_empty_selection(#[case] layout: DataLayout) {
         let dataspace = Dataspace::simple(vec![4, 4], None).unwrap();
         let datatype = make_u8_type();
         let spec =
             RawReadSpec::parse(&layout, &dataspace, &datatype, None, FillPattern::UNKNOWN).unwrap();
         let region = ReadRegion::parse(spec, &[1, 1], &[0, 2]).unwrap();
-        let PreparedRegionRead::Ready(bytes) = prepare_region_read(&region).unwrap() else {
+        let RegionReadPlan::Ready(bytes) = plan_region_read(&region).unwrap() else {
             panic!("expected ready empty region buffer");
         };
         assert_eq!(bytes, Vec::<u8>::new());
@@ -2343,7 +2340,7 @@ mod tests {
     #[rstest]
     #[case::empty(&[0], &[0], &[0])]
     #[case::nonempty(&[4], &[1], &[2])]
-    fn prepare_region_read_rejects_virtual_layout(
+    fn plan_region_read_rejects_virtual_layout(
         #[case] shape: &[u64],
         #[case] start: &[u64],
         #[case] count: &[u64],
@@ -2354,13 +2351,13 @@ mod tests {
         let spec = RawReadSpec::plain(&layout, &dataspace, &datatype);
         let region = ReadRegion::parse(spec, start, count).unwrap();
         assert_eq!(
-            prepare_region_read(&region).err(),
+            plan_region_read(&region).err(),
             Some(FormatError::UnsupportedVirtualLayout)
         );
     }
 
     #[test]
-    fn prepare_region_read_fills_unallocated_contiguous_region() {
+    fn plan_region_read_fills_unallocated_contiguous_region() {
         let layout = DataLayout::Contiguous {
             address: None,
             size: 0,
@@ -2371,7 +2368,7 @@ mod tests {
         let fill = FillPattern::new(FillTime::IfSet, Some(&fill_bytes), nz(4));
         let spec = RawReadSpec::parse(&layout, &dataspace, &datatype, None, fill).unwrap();
         let region = ReadRegion::parse(spec, &[1, 1], &[2, 3]).unwrap();
-        let PreparedRegionRead::Ready(bytes) = prepare_region_read(&region).unwrap() else {
+        let RegionReadPlan::Ready(bytes) = plan_region_read(&region).unwrap() else {
             panic!("expected ready filled region buffer");
         };
         assert_eq!(bytes, fill_bytes.repeat(6));
@@ -2382,7 +2379,7 @@ mod tests {
     #[case::row_band(&[4, 4], &[1, 0], &[2, 4], &[4, 5, 6, 7, 8, 9, 10, 11])]
     #[case::subregion(&[4, 4], &[1, 2], &[2, 2], &[6, 7, 10, 11])]
     #[case::three_dimensional(&[2, 3, 4], &[0, 1, 2], &[2, 2, 2], &[6, 7, 10, 11, 18, 19, 22, 23])]
-    fn prepare_region_read_slices_compact_payloads(
+    fn plan_region_read_slices_compact_payloads(
         #[case] shape: &[u64],
         #[case] start: &[u64],
         #[case] count: &[u64],
@@ -2399,21 +2396,21 @@ mod tests {
         let spec =
             RawReadSpec::parse(&layout, &dataspace, &datatype, None, FillPattern::ZERO).unwrap();
         let region = ReadRegion::parse(spec, start, count).unwrap();
-        let PreparedRegionRead::Ready(bytes) = prepare_region_read(&region).unwrap() else {
+        let RegionReadPlan::Ready(bytes) = plan_region_read(&region).unwrap() else {
             panic!("expected ready sliced compact buffer");
         };
         assert_eq!(bytes, expected);
     }
 
     #[test]
-    fn prepare_region_read_rejects_short_compact_payload() {
+    fn plan_region_read_rejects_short_compact_payload() {
         let layout = DataLayout::Compact { data: vec![0; 6] };
         let dataspace = Dataspace::simple(vec![4, 4], None).unwrap();
         let datatype = make_u8_type();
         let spec = RawReadSpec::plain(&layout, &dataspace, &datatype);
         let region = ReadRegion::parse(spec, &[1, 2], &[2, 2]).unwrap();
         assert_eq!(
-            prepare_region_read(&region).err(),
+            plan_region_read(&region).err(),
             Some(FormatError::DataSizeMismatch {
                 expected: 8,
                 actual: 6,
@@ -2422,7 +2419,7 @@ mod tests {
     }
 
     #[test]
-    fn prepare_region_read_plans_contiguous_runs_and_checks_eof() {
+    fn plan_region_read_builds_contiguous_runs_and_checks_eof() {
         let layout = DataLayout::Contiguous {
             address: Some(StoredAddress::new(100)),
             size: 16,
@@ -2432,7 +2429,7 @@ mod tests {
         let spec =
             RawReadSpec::parse(&layout, &dataspace, &datatype, None, FillPattern::ZERO).unwrap();
         let region = ReadRegion::parse(spec, &[1, 2], &[2, 2]).unwrap();
-        let PreparedRegionRead::Contiguous(plan) = prepare_region_read(&region).unwrap() else {
+        let RegionReadPlan::Contiguous(plan) = plan_region_read(&region).unwrap() else {
             panic!("expected contiguous region plan");
         };
         assert_eq!(plan.byte_len(), 4);
@@ -2457,7 +2454,7 @@ mod tests {
     }
 
     #[test]
-    fn prepare_region_read_dispatches_nonempty_chunked_region() {
+    fn plan_region_read_dispatches_nonempty_chunked_region() {
         let layout = test_chunked_layout(vec![2, 2]);
         let dataspace = Dataspace::simple(vec![4, 4], None).unwrap();
         let datatype = make_u8_type();
@@ -2465,8 +2462,8 @@ mod tests {
             RawReadSpec::parse(&layout, &dataspace, &datatype, None, FillPattern::ZERO).unwrap();
         let region = ReadRegion::parse(spec, &[1, 1], &[2, 2]).unwrap();
         assert!(matches!(
-            prepare_region_read(&region).unwrap(),
-            PreparedRegionRead::Chunked
+            plan_region_read(&region).unwrap(),
+            RegionReadPlan::Chunked
         ));
     }
 }
