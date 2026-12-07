@@ -7,24 +7,53 @@
 //! validation and sanitization, UTF-16 character encoding, MCOS string-object
 //! layouts, the 512-byte userblock header, writer [`Options`], and
 //! [`MatError`].
+//!
+//! Enabling the `serde` feature adds serialization and deserialization types
+//! for complex numbers, explicit 2-D matrices, MATLAB `table` and `timetable`
+//! views, and decoded MCOS opaque classes (`datetime`, `duration`,
+//! `categorical`, and enumerations). Enabling `num-complex` also implements
+//! `ComplexElement` for `num_complex::Complex` scalars.
 
 pub mod builder;
 pub mod class;
+#[cfg(feature = "serde")]
+pub mod complex;
 pub mod dims;
 pub mod error;
 pub mod identifier;
+#[cfg(feature = "serde")]
+pub mod matrix;
+#[cfg(feature = "serde")]
+pub mod opaque;
 pub mod options;
 pub mod producer;
 pub mod string_object;
+#[cfg(feature = "serde")]
+pub mod table;
+#[cfg(feature = "serde")]
+mod transpose;
 pub mod userblock;
 pub mod utf16;
+#[cfg(feature = "serde")]
+mod value;
 
 pub use builder::{CellWriter, MatBuilder, StructWriter};
 pub use class::MatClass;
+#[cfg(feature = "serde")]
+pub use complex::{
+    Complex32, Complex64, ComplexElement, ComplexI8, ComplexI16, ComplexI32, ComplexI64, ComplexU8,
+    ComplexU16, ComplexU32, ComplexU64,
+};
 pub use error::MatError;
+#[cfg(feature = "serde")]
+pub use matrix::{MatElement, Matrix};
+#[cfg(feature = "serde")]
+pub use opaque::{MatCategorical, MatDatetime, MatDuration, MatEnum};
 pub use options::{
     Compression, EmptyMarkerEncoding, EmptySequencePolicy, InvalidNamePolicy, NullPolicy,
     OneDimensionalMode, Options, RowMajorPolicy, StringClass, UnitVariantEncoding,
     UnsupportedPolicy,
 };
 pub use producer::{Block, BlockElement, Blocking, DataProducer};
+#[cfg(feature = "serde")]
+pub use table::{MatColumn, MatTable, MatTimetable};

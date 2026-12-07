@@ -14,9 +14,11 @@ checksum = ["hdf5-pure/checksum"]
 deflate = ["hdf5-pure/deflate"]
 fast-deflate = ["deflate", "hdf5-pure/fast-deflate"]
 serde = ["dep:serde", "hdf5-pure/serde"]
+num-complex = ["dep:num-complex", "serde"]
 
 [dependencies]
 hdf5-pure = { workspace = true, features = ["std"] }
+num-complex = { workspace = true, optional = true }
 serde = { workspace = true, optional = true }
 
 [dev-dependencies]
