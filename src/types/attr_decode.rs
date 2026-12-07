@@ -3,6 +3,7 @@
 use alloc::string::String;
 use alloc::vec::Vec;
 
+use hdf5_pure_core::VlenStringReadOptions;
 use hdf5_pure_data::__private as data;
 use hdf5_pure_format::__private::VariableLengthDescriptor;
 
@@ -13,7 +14,7 @@ use crate::dataspace::{Dataspace, DataspaceType};
 use crate::datatype::{CharacterSet, Datatype};
 use crate::error::FormatError;
 use crate::type_builders::AttrValue;
-use crate::vl_data::{self, CheckedVlDescriptors, VlenStringReadOptions};
+use crate::vl_data::{self, CheckedVlDescriptors};
 use crate::width::OffsetWidth;
 
 /// Result of decoding one stored attribute into an [`AttrValue`].

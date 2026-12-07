@@ -2127,7 +2127,7 @@ fn read_vl_bytes(bytes: Vec<u8>, path: &str) -> Vec<crate::vl_data::VlByteObject
     let file = crate::reader::File::from_bytes(bytes).unwrap();
     file.dataset(path)
         .unwrap()
-        .read_vlen_string_bytes(crate::vl_data::VlenStringReadOptions::default())
+        .read_vlen_string_bytes(crate::VlenStringReadOptions::default())
         .unwrap()
 }
 
@@ -2223,7 +2223,7 @@ fn vlen_string_dataset_2d_shape_roundtrips() {
     let ds = file.dataset("grid").unwrap();
     assert_eq!(ds.shape().unwrap(), vec![2, 2]);
     assert_eq!(
-        ds.read_vlen_strings(crate::vl_data::VlenStringReadOptions::default())
+        ds.read_vlen_strings(crate::VlenStringReadOptions::default())
             .unwrap(),
         vec!["a", "bb", "ccc", "dddd"]
     );
@@ -2379,8 +2379,9 @@ fn vlen_sequence_dataset_roundtrips_i32() {
     // Non-string VL (`H5T_VLEN { i32 }`): the per-element reference stores an
     // element *count*, while the heap object holds count*4 bytes. The
     // writer/reader pair must agree on that, including an empty sequence.
+    use crate::VlenStringReadOptions;
     use crate::type_builders::VlStringElement;
-    use crate::vl_data::{VlByteObject, VlenStringReadOptions};
+    use crate::vl_data::VlByteObject;
 
     let dt = Datatype::VariableLength(VariableLengthType::sequence(
         crate::type_builders::make_i32_type(),

@@ -65,6 +65,7 @@ use crate::FileSpaceStrategy;
 use crate::FillTime;
 use crate::LinkPhaseChange;
 use crate::SuperblockVersion;
+use crate::VlenStringReadOptions;
 use crate::address::ImageFormat;
 use crate::appender::{BufferedAppender, OwnedBufferedAppender};
 use crate::attribute;
@@ -121,7 +122,7 @@ use crate::superblock;
 use crate::superblock::LocatedSuperblock;
 use crate::superblock::Superblock;
 use crate::types::{self, AttrValue, DType};
-use crate::vl_data::{self, CheckedVlDescriptors, VlenStringReadOptions};
+use crate::vl_data::{self, CheckedVlDescriptors};
 use crate::width::FormatWidths;
 
 mod opened_source;

@@ -640,7 +640,8 @@ pub use source::{MetadataCacheConfig, MetadataCacheStats, Source};
 pub use source::ReadSeekSource;
 
 #[cfg(feature = "std")]
-pub use vl_data::VlenStringReadOptions;
+#[doc(inline)]
+pub use hdf5_pure_core::VlenStringReadOptions;
 
 pub use libver::LibVer;
 

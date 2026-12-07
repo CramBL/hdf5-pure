@@ -126,14 +126,14 @@ fn mixed_reservations_stream_identically(
     assert_eq!(
         file.dataset("chunked_strings")
             .unwrap()
-            .read_vlen_strings(crate::vl_data::VlenStringReadOptions::default())
+            .read_vlen_strings(crate::VlenStringReadOptions::default())
             .unwrap(),
         ["early", "heap", "references"]
     );
     assert_eq!(
         file.dataset("strings")
             .unwrap()
-            .read_vlen_strings(crate::vl_data::VlenStringReadOptions::default())
+            .read_vlen_strings(crate::VlenStringReadOptions::default())
             .unwrap(),
         ["first", "second"]
     );
