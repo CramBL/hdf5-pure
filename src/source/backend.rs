@@ -1,3 +1,4 @@
+use alloc::boxed::Box;
 #[cfg(not(feature = "std"))]
 use alloc::{vec, vec::Vec};
 
@@ -299,7 +300,7 @@ pub trait Source {
     /// [`read_metadata_at`](Self::read_metadata_at) or [`metadata_origin`](Self::metadata_origin).
     fn read_metadata(&self, offset: u64, len: usize) -> Result<MetadataBytes<'_>, FormatError> {
         let bytes = self.read_metadata_at(offset, len)?;
-        exact_metadata(offset, len, bytes.len())?;
+        require_metadata_length(offset, len, bytes.len())?;
         MetadataBytes::owned(metadata_range(self.metadata_origin()?, offset, len)?, bytes)
     }
 
@@ -342,7 +343,7 @@ impl<S: Source + ?Sized> Source for &S {
 
     fn read_metadata(&self, offset: u64, len: usize) -> Result<MetadataBytes<'_>, FormatError> {
         let bytes = (**self).read_metadata(offset, len)?;
-        exact_metadata(offset, len, bytes.len())?;
+        require_metadata_length(offset, len, bytes.len())?;
         Ok(bytes)
     }
 
@@ -355,8 +356,7 @@ impl<S: Source + ?Sized> Source for &S {
     }
 }
 
-#[cfg(feature = "std")]
-impl<S: Source + ?Sized> Source for std::boxed::Box<S> {
+impl<S: Source + ?Sized> Source for Box<S> {
     fn len(&self) -> u64 {
         (**self).len()
     }
@@ -378,7 +378,7 @@ impl<S: Source + ?Sized> Source for std::boxed::Box<S> {
 
     fn read_metadata(&self, offset: u64, len: usize) -> Result<MetadataBytes<'_>, FormatError> {
         let bytes = (**self).read_metadata(offset, len)?;
-        exact_metadata(offset, len, bytes.len())?;
+        require_metadata_length(offset, len, bytes.len())?;
         Ok(bytes)
     }
 
@@ -448,7 +448,7 @@ impl<S: Source> Source for ValidatedSource<S> {
 
     fn read_metadata(&self, offset: u64, len: usize) -> Result<MetadataBytes<'_>, FormatError> {
         let bytes = self.0.read_metadata(offset, len)?;
-        exact_metadata(offset, len, bytes.len())?;
+        require_metadata_length(offset, len, bytes.len())?;
         let expected = metadata_range(self.metadata_origin()?, offset, len)?;
         if bytes.range() != expected {
             return Err(FormatError::Source(alloc::format!(
@@ -589,7 +589,7 @@ impl Source for MetadataFrame<'_> {
     }
 
     fn read_at(&self, offset: u64, buf: &mut [u8]) -> Result<(), FormatError> {
-        BytesSource::new(self.bytes()).read_at(offset, buf)
+        ReadAt::read_into(self.bytes(), PhysicalAddress::new(offset), buf)
     }
 
     fn metadata_origin(&self) -> Result<u64, FormatError> {
@@ -610,7 +610,7 @@ fn metadata_range(origin: u64, offset: u64, len: usize) -> Result<FileRange, For
     )
 }
 
-fn exact_metadata(offset: u64, len: usize, actual: usize) -> Result<(), FormatError> {
+fn require_metadata_length(offset: u64, len: usize, actual: usize) -> Result<(), FormatError> {
     if actual != len {
         return Err(FormatError::Source(alloc::format!(
             "the source returned {actual} bytes for a {len}-byte read at offset {offset}"
@@ -758,7 +758,7 @@ impl MetadataReadCache {
             return Ok(bytes);
         }
         let bytes = read()?;
-        exact_metadata(offset, len, bytes.len())?;
+        require_metadata_length(offset, len, bytes.len())?;
         if let Some(shared) = bytes.shared() {
             if shared.retained_bytes() <= config.max_entry_bytes() {
                 Self::locked(lock).insert_shared(offset, len, shared, config.max_bytes());
