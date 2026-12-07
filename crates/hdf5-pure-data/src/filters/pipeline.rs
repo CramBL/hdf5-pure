@@ -1,27 +1,12 @@
 use alloc::vec::Vec;
 use core::num::NonZeroU32;
 
+use hdf5_pure_core::{Datatype, FormatError};
 use hdf5_pure_filter::__private::{ChunkContext, FilterScratch};
+use hdf5_pure_format::__private::FilterPipeline;
+use hdf5_pure_metadata::__private::FilterStepsRef;
 
-use crate::datatype::Datatype;
-use crate::error::FormatError;
-use crate::filter_pipeline::{self, FilterPipeline};
 use crate::scaleoffset;
-
-/// Creates a test chunk context without filter-specific scalar types.
-///
-/// # Panics
-///
-/// Panics if `element_size` is zero.
-#[cfg(test)]
-pub fn basic_chunk_context<'a>(chunk_dims: &'a [u64], element_size: u32) -> ChunkContext<'a> {
-    ChunkContext {
-        chunk_dims,
-        element_size: NonZeroU32::new(element_size).expect("a test's element size is non-zero"),
-        element_type: None,
-        scale_offset_type: None,
-    }
-}
 
 /// Derives a [`ChunkContext`] from `datatype` and `chunk_dims`.
 ///
@@ -60,28 +45,6 @@ pub fn zfp_element_type_from_datatype(_: &Datatype) -> Option<core::convert::Inf
     None
 }
 
-/// Reverses the active filters on a stored chunk using fresh scratch state.
-///
-/// # Errors
-///
-/// Returns [`hdf5_pure_filter::__private::Error::UnsupportedFilter`] if an active filter has no
-/// decoder, or another [`hdf5_pure_filter::__private::Error`] on malformed filter data or output
-/// beyond a decoder's size bound.
-#[cfg(test)]
-pub fn decompress_chunk(
-    compressed: &[u8],
-    pipeline: &FilterPipeline,
-    ctx: ChunkContext<'_>,
-    filter_mask: u32,
-) -> Result<Vec<u8>, hdf5_pure_filter::__private::Error> {
-    hdf5_pure_filter::__private::decompress_chunk(
-        compressed,
-        &filter_pipeline::FilterStepsRef::new(pipeline),
-        ctx,
-        filter_mask,
-    )
-}
-
 /// Reverses the active filters on a stored chunk using reusable scratch state.
 ///
 /// # Errors
@@ -98,30 +61,9 @@ pub fn decompress_chunk_with(
     hdf5_pure_filter::__private::decompress_chunk_with(
         scratch,
         compressed,
-        &filter_pipeline::FilterStepsRef::new(pipeline),
+        &FilterStepsRef::new(pipeline),
         ctx,
         filter_mask,
-    )
-    .map_err(FormatError::from)
-}
-
-/// Applies `pipeline` to `data` using fresh scratch state.
-///
-/// # Errors
-///
-/// Returns [`FormatError::UnsupportedFilter`] if a filter has no encoder, or another
-/// [`FormatError`] if filter parameters are invalid.
-#[cfg(test)]
-pub fn compress_chunk(
-    data: &[u8],
-    pipeline: &FilterPipeline,
-    ctx: ChunkContext<'_>,
-) -> Result<Vec<u8>, FormatError> {
-    hdf5_pure_filter::__private::compress_chunk_with(
-        &mut FilterScratch::new(),
-        data,
-        &filter_pipeline::FilterStepsRef::new(pipeline),
-        ctx,
     )
     .map_err(FormatError::from)
 }
@@ -141,7 +83,7 @@ pub fn compress_chunk_with(
     hdf5_pure_filter::__private::compress_chunk_with(
         scratch,
         data,
-        &filter_pipeline::FilterStepsRef::new(pipeline),
+        &FilterStepsRef::new(pipeline),
         ctx,
     )
     .map_err(FormatError::from)

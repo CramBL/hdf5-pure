@@ -1,6 +1,7 @@
 use alloc::vec::Vec;
 
 pub(crate) use hdf5_pure_data::__private::scale_offset_fill_with_value;
+#[cfg(test)]
 pub(crate) use hdf5_pure_data::__private::scale_offset_type_from_datatype;
 pub(crate) use hdf5_pure_filter::__private::FillAvailability;
 pub(crate) use hdf5_pure_filter::__private::ScaleOffsetFill;

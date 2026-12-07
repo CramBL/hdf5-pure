@@ -361,16 +361,21 @@ unescaped_backticks = "deny"
 default = ["std", "checksum", "deflate"]
 std = ["hdf5-pure-filter/std"]
 checksum = ["hdf5-pure-format/checksum", "hdf5-pure-metadata/checksum"]
-deflate = ["hdf5-pure-filter/deflate", "hdf5-pure-metadata/deflate"]
+deflate = [
+    "hdf5-pure-data/deflate",
+    "hdf5-pure-filter/deflate",
+    "hdf5-pure-metadata/deflate",
+]
 fast-deflate = [
     "deflate",
+    "hdf5-pure-data/fast-deflate",
     "hdf5-pure-filter/fast-deflate",
     "hdf5-pure-metadata/fast-deflate",
 ]
 provenance = ["dep:sha2"]
 # Pure-Rust ZFP fixed-rate compression filter (HDF5 filter ID 32013).
 # Supports f32/f64/i32/i64 datasets in 1D–4D.
-zfp = ["hdf5-pure-filter/zfp"]
+zfp = ["hdf5-pure-data/zfp", "hdf5-pure-filter/zfp"]
 # Ergonomic N-dimensional array I/O via the `ndarray` crate
 # (`DatasetBuilder::with_ndarray`, `Dataset::read_array`/`read_array_dyn`).
 # Requires `std` (it builds on the File/Dataset reader and writer APIs).
