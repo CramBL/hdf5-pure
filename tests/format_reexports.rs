@@ -50,6 +50,7 @@ fn file_region_failures_use_the_public_error() {
 
 #[test]
 fn core_types_keep_their_original_paths() {
+    let _: Option<hdf5_pure::AttrValue> = None::<hdf5_pure_core::AttrValue>;
     let _: Option<Datatype> = None::<hdf5_pure_core::Datatype>;
     let _: Option<Datatype> = None::<hdf5_pure_format::Datatype>;
     let _: Option<FormatError> = None::<hdf5_pure_core::FormatError>;
