@@ -2,6 +2,7 @@ use alloc::boxed::Box;
 use alloc::vec;
 use alloc::vec::Vec;
 
+use hdf5_pure_core::FixedAscii;
 use rstest::rstest;
 
 use crate::datatype::{CharacterSet, Datatype, StringPadding};
@@ -9,7 +10,6 @@ use crate::error::FormatError;
 use crate::type_builders;
 use crate::{DatatypeByteOrder, FixedPointType};
 
-use super::fixed_ascii::FixedAscii;
 use super::fixed_bytes::ByteArrayDecoder;
 use super::stored::{AsciiDecoder, ElementDecoder, StoredElement};
 
