@@ -13,6 +13,7 @@
 
 use hdf5_pure::DeflateLevel;
 use hdf5_pure::File;
+use hdf5_pure::FormatError;
 use hdf5_pure::mat::{Block, Blocking, Compression, DataProducer, MatBuilder, MatError, Options};
 use std::sync::{Arc, Mutex};
 
@@ -678,4 +679,34 @@ fn producing_and_streaming_compose() {
         mb.finish_to(&mut streamed).unwrap();
     }
     assert_eq!(buffered, streamed);
+}
+
+#[test]
+fn write_blocks_rejects_excessive_rank_without_modifying_builder() {
+    let (producer, log) = Ramp::new();
+    let mut mb = MatBuilder::new(Options::default());
+    let mut dims = [1; 33];
+    dims[32] = 2;
+    let Err(err) = mb.write_blocks::<f64>("too_many_dims", &dims, Box::new(producer)) else {
+        panic!("expected DatasetRankUnsupported");
+    };
+    assert!(
+        matches!(
+            err,
+            MatError::Format(FormatError::DatasetRankUnsupported {
+                rank: 33,
+                maximum: 32,
+            })
+        ),
+        "{err:?}"
+    );
+    assert!(log.lock().unwrap().calls.is_empty());
+
+    mb.write_scalar_f64("too_many_dims", 42.0).unwrap();
+    let bytes = mb.finish().unwrap();
+    let file = File::from_bytes(bytes).unwrap();
+    assert_eq!(
+        file.dataset("too_many_dims").unwrap().read_f64().unwrap(),
+        [42.0]
+    );
 }

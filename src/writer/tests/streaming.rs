@@ -1,6 +1,7 @@
 use std::error::Error as StdError;
 use std::fmt;
 use std::io;
+use std::num::NonZeroU64;
 use std::sync::{Arc, Mutex};
 
 use test_util::superblock;
@@ -11,6 +12,7 @@ use crate::convert;
 use crate::data_layout::ChunkedLayoutFlags;
 use crate::dataspace::MaxExtent;
 use crate::layout_info::Layout;
+use crate::type_builders::{DatasetBlock, DatasetDataProducer};
 
 type Calls = Arc<Mutex<Vec<usize>>>;
 
@@ -75,18 +77,18 @@ fn mixed_reservations_stream_identically(
             .with_f64_data(&[1.0, 2.0, 3.0, 4.0, 5.0])
             .with_chunks(&[2])
             .with_deflate(DeflateLevel::Six);
-        builder.create_dataset("produced").with_produced_data(
-            crate::type_builders::make_u8_type(),
-            &[67],
-            67,
-            16,
-            Box::new(BlockProvider {
-                total: 67,
-                block: 16,
-                calls: Arc::clone(produced_calls),
-                short_block: None,
-            }),
-        );
+        builder
+            .create_dataset("produced")
+            .with_data_producer(
+                crate::type_builders::make_u8_type(),
+                &[67],
+                NonZeroU64::new(16).unwrap(),
+                Box::new(BlockProvider {
+                    calls: Arc::clone(produced_calls),
+                    short_block: None,
+                }),
+            )
+            .unwrap();
         stage_lazy(
             &mut builder,
             "verbatim",
@@ -320,29 +322,32 @@ fn aggregated_creation_reports_provider_errors(
             .with_file_space_settings(FileSpaceSettings::new(strategy).with_persistence(persist));
     }
     let calls = Calls::default();
-    builder.create_dataset("data").with_produced_data(
-        crate::type_builders::make_u8_type(),
-        &[67],
-        67,
-        16,
-        Box::new(BlockProvider {
-            total: 67,
-            block: 16,
-            calls: Arc::clone(&calls),
-            short_block: Some(short),
-        }),
-    );
+    builder
+        .create_dataset("data")
+        .with_data_producer(
+            crate::type_builders::make_u8_type(),
+            &[67],
+            NonZeroU64::new(16).unwrap(),
+            Box::new(BlockProvider {
+                calls: Arc::clone(&calls),
+                short_block: Some(short),
+            }),
+        )
+        .unwrap();
     let error = if streamed {
         builder.finish_to(NonseekableSink::default()).unwrap_err()
     } else {
         builder.finish().unwrap_err()
     };
-    let Error::Format(FormatError::SerializationError(reason)) = error else {
-        panic!("expected SerializationError, got {error:?}");
+    let Error::Format(error) = error else {
+        panic!("expected Format, got {error:?}");
     };
     assert_eq!(
-        reason,
-        "a produced dataset's block does not match its planned size"
+        error,
+        FormatError::DataSizeMismatch {
+            expected: 16,
+            actual: 15,
+        }
     );
     assert_eq!(*calls.lock().unwrap(), (0..=short).collect::<Vec<_>>());
 }
@@ -856,8 +861,6 @@ fn an_unset_userblock_stays_zero_filled() {
 
 /// Produces bounded blocks, including a short final block when the total is not divisible.
 struct BlockProvider {
-    total: usize,
-    block: usize,
     calls: Calls,
     /// The block to shorten by one byte for emitter length-error cases.
     short_block: Option<usize>,
@@ -874,12 +877,12 @@ impl BlockProvider {
     }
 }
 
-impl ChunkProvider for BlockProvider {
-    fn chunk_bytes(&self, index: usize, out: &mut Vec<u8>) -> Result<(), FormatError> {
-        self.calls.lock().unwrap().push(index);
-        let start = index * self.block;
-        let mut end = (start + self.block).min(self.total);
-        if self.short_block == Some(index) {
+impl DatasetDataProducer for BlockProvider {
+    fn block_bytes(&self, block: DatasetBlock, out: &mut Vec<u8>) -> Result<(), FormatError> {
+        self.calls.lock().unwrap().push(block.index());
+        let start = usize::try_from(block.first_element()).unwrap() * block.element_size();
+        let mut end = start + block.byte_len();
+        if self.short_block == Some(block.index()) {
             end -= 1;
         }
         out.extend((start..end).map(Self::byte));
@@ -907,18 +910,17 @@ fn a_produced_contiguous_dataset_matches_a_materialized_one() {
     };
     let produce = |calls: &Calls| {
         let mut b = FileBuilder::new();
-        b.create_dataset("d").with_produced_data(
-            crate::type_builders::make_f64_type(),
-            &[1003],
-            TOTAL as u64,
-            BLOCK as u64,
-            Box::new(BlockProvider {
-                total: TOTAL,
-                block: BLOCK,
-                calls: Arc::clone(calls),
-                short_block: None,
-            }),
-        );
+        b.create_dataset("d")
+            .with_data_producer(
+                crate::type_builders::make_f64_type(),
+                &[1003],
+                NonZeroU64::new(256).unwrap(),
+                Box::new(BlockProvider {
+                    calls: Arc::clone(calls),
+                    short_block: None,
+                }),
+            )
+            .unwrap();
         b
     };
 
@@ -947,7 +949,6 @@ fn a_produced_dataset_is_placed_correctly_in_a_paged_file() {
     // Larger than the 4 KiB page, so it lands in the large run whose
     // page-aligned fragments the free-space managers describe.
     const TOTAL: usize = 8 * 4096;
-    const BLOCK: usize = 8 * 512;
     let expected = BlockProvider::expected(TOTAL);
 
     let build = |produced: bool| {
@@ -959,18 +960,16 @@ fn a_produced_dataset_is_placed_correctly_in_a_paged_file() {
         );
         let ds = b.create_dataset("d");
         if produced {
-            ds.with_produced_data(
+            ds.with_data_producer(
                 crate::type_builders::make_f64_type(),
                 &[4096],
-                TOTAL as u64,
-                BLOCK as u64,
+                NonZeroU64::new(512).unwrap(),
                 Box::new(BlockProvider {
-                    total: TOTAL,
-                    block: BLOCK,
                     calls: Calls::default(),
                     short_block: None,
                 }),
-            );
+            )
+            .unwrap();
         } else {
             ds.with_raw_data(
                 crate::type_builders::make_f64_type(),
@@ -1004,31 +1003,29 @@ fn a_produced_dataset_is_placed_correctly_in_a_paged_file() {
 #[case::first_block(0)]
 #[case::later_block(2)]
 fn a_produced_block_of_the_wrong_size_is_rejected_by_the_emitter(#[case] short: usize) {
-    const TOTAL: usize = 8 * 1000;
-    const BLOCK: usize = 8 * 256;
     let calls = Calls::default();
     let mut b = FileBuilder::new();
-    b.create_dataset("d").with_produced_data(
-        crate::type_builders::make_f64_type(),
-        &[1000],
-        TOTAL as u64,
-        BLOCK as u64,
-        Box::new(BlockProvider {
-            total: TOTAL,
-            block: BLOCK,
-            calls: Arc::clone(&calls),
-            short_block: Some(short),
-        }),
-    );
+    b.create_dataset("d")
+        .with_data_producer(
+            crate::type_builders::make_f64_type(),
+            &[1000],
+            NonZeroU64::new(256).unwrap(),
+            Box::new(BlockProvider {
+                calls: Arc::clone(&calls),
+                short_block: Some(short),
+            }),
+        )
+        .unwrap();
     let error = b.finish().unwrap_err();
     let Error::Format(error) = error else {
         panic!("expected Format, got {error:?}");
     };
     assert_eq!(
         error,
-        FormatError::SerializationError(
-            "a produced dataset's block does not match its planned size".into()
-        )
+        FormatError::DataSizeMismatch {
+            expected: 8 * 256,
+            actual: 8 * 256 - 1,
+        }
     );
     assert_eq!(*calls.lock().unwrap(), (0..=short).collect::<Vec<_>>());
 }

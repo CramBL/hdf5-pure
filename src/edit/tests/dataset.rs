@@ -1,6 +1,6 @@
 //! Dataset request errors, overwrite compatibility, and append behavior.
 
-use core::num::{NonZeroU32, NonZeroUsize};
+use core::num::{NonZeroU32, NonZeroU64, NonZeroUsize};
 
 use hdf5_pure_core::CompoundMember;
 use hdf5_pure_core::DatatypeMemberName;
@@ -12,6 +12,8 @@ use super::common;
 
 use crate::AttrValue;
 use crate::ComplexType;
+use crate::DatasetBlock;
+use crate::DatasetDataProducer;
 use crate::DatatypeByteOrder;
 use crate::DeflateLevel;
 use crate::FixedPointType;
@@ -251,9 +253,17 @@ fn native_complex_editing_applies_ceilings_to_copied_group_attributes(
 #[case::byte_extent_overflow(|b: &mut DatasetBuilder| { b.with_shape(&[u64::MAX / 4 + 1]); }, FormatError::DatasetSizeOverflow { size: 4, dimension: u64::MAX / 4 + 1 })]
 #[case::zero_element_width(|b: &mut DatasetBuilder| { b.with_dtype(Datatype::String { size: 0, padding: StringPadding::NullPad, charset: CharacterSet::Ascii }); }, FormatError::ZeroSizedDatatype { class: STRING_DATATYPE_CLASS })]
 #[case::unallocated_payload(|b: &mut DatasetBuilder| b.allocation = StorageAllocation::Unallocated, FormatError::ConflictingDatasetStorage)]
-#[case::producer_extent(|b: &mut DatasetBuilder| { b.data = None; b.with_produced_data(type_builders::make_i32_type(), &[1], 8, 4, Box::new(UnreadDatasetProvider)); }, FormatError::LogicalShapeDataMismatch {
-    expected: 4, actual: 8, element_size: NonZeroU32::new(4).unwrap().into(),
-})]
+#[case::producer_schema(|b: &mut DatasetBuilder| {
+    b.data = None;
+    b.with_data_producer(
+        type_builders::make_i32_type(),
+        &[1],
+        NonZeroU64::new(1).unwrap(),
+        Box::new(UnreadDatasetProvider),
+    )
+    .unwrap()
+    .with_shape(&[2]);
+}, FormatError::DatasetProducerSchemaMismatch)]
 #[case::empty_attribute(|b: &mut DatasetBuilder| { b.set_attr("", AttrValue::I32(1)); }, FormatError::InvalidAttributeName { name: String::new() })]
 #[case::null_attribute(|b: &mut DatasetBuilder| { b.set_attr("a\0b", AttrValue::I32(1)); }, FormatError::InvalidAttributeName { name: "a\0b".into() })]
 fn creation_backends_preserve_common_request_causes(
@@ -986,13 +996,14 @@ fn in_place_creation_rejects_provider_sources(
             Box::new(UnreadDatasetProvider),
         );
     } else {
-        builder.with_produced_data(
-            type_builders::make_i32_type(),
-            &shape,
-            shape[0] * 4,
-            4,
-            Box::new(UnreadDatasetProvider),
-        );
+        builder
+            .with_data_producer(
+                type_builders::make_i32_type(),
+                &shape,
+                NonZeroU64::new(1).unwrap(),
+                Box::new(UnreadDatasetProvider),
+            )
+            .unwrap();
     }
     let result = edit::dataset::flatten_dataset(
         crate::file_writer::WIDTHS,
@@ -1013,6 +1024,14 @@ struct UnreadDatasetProvider;
 
 impl ChunkProvider for UnreadDatasetProvider {
     fn chunk_bytes(&self, _: usize, _: &mut Vec<u8>) -> Result<(), FormatError> {
+        Err(FormatError::Internal(
+            "in-place creation read the provider".into(),
+        ))
+    }
+}
+
+impl DatasetDataProducer for UnreadDatasetProvider {
+    fn block_bytes(&self, _: DatasetBlock, _: &mut Vec<u8>) -> Result<(), FormatError> {
         Err(FormatError::Internal(
             "in-place creation read the provider".into(),
         ))

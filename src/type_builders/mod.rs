@@ -51,10 +51,12 @@ use crate::width::LengthWidth;
 use crate::width::OffsetWidth;
 use crate::{DatatypeMemberName, EnumMember, EnumerationType, FixedPointType, FloatingPointType};
 
+#[cfg(feature = "std")]
 mod producer;
 mod zfp;
 
-pub(crate) use self::producer::ProducedPayload;
+#[cfg(feature = "std")]
+pub(crate) use self::producer::{ContiguousProductionPlan, ProducedPayload};
 #[cfg(feature = "std")]
 pub use self::producer::{DatasetBlock, DatasetDataProducer};
 
@@ -1484,6 +1486,7 @@ pub struct DatasetBuilder {
     pub(crate) raw_chunks: Option<RawChunkPayload>,
     /// When set, this dataset is contiguous and its element bytes are produced
     /// at write time rather than staged in `data`, which stays `None`.
+    #[cfg(feature = "std")]
     pub(crate) produced: Option<ProducedPayload>,
     /// When set, this dataset is an object-reference dataset whose element
     /// addresses are resolved (per-element by path, or written raw) during file
@@ -1523,6 +1526,7 @@ impl DatasetBuilder {
             attrs: AttributeSpecs::default(),
             chunk_options: ChunkOptions::default(),
             raw_chunks: None,
+            #[cfg(feature = "std")]
             produced: None,
             reference_targets: None,
             vl_string_staging: None,
@@ -2005,53 +2009,6 @@ impl DatasetBuilder {
             meta,
             provider: core::panic::AssertUnwindSafe(provider),
         });
-        self
-    }
-
-    /// Stage a contiguous dataset whose element bytes are produced at write time,
-    /// one block at a time, rather than handed over as a slice.
-    ///
-    /// The data region is `total_bytes` long — pure geometry, so the layout pass
-    /// never touches the producer — and the emitter pulls `block_bytes` at a time
-    /// (the last block being whatever remains). The result is byte-for-byte the
-    /// dataset the same content staged through [`with_raw_data`](Self::with_raw_data)
-    /// would produce; only the peak memory differs.
-    ///
-    /// The caller owns the contract that `total_bytes` matches `shape` and the
-    /// datatype's element size; a block of the wrong length is refused at write
-    /// time rather than written.
-    pub(crate) fn with_produced_data(
-        &mut self,
-        datatype: Datatype,
-        shape: &[u64],
-        total_bytes: u64,
-        block_bytes: u64,
-        provider: Box<dyn ChunkProvider>,
-    ) -> &mut Self {
-        debug_assert!(block_bytes > 0, "a block must make progress");
-        // A produced region is contiguous and its bytes never exist in `data`, so
-        // it cannot take part in anything that patches or re-encodes them. Each of
-        // these would fail differently and quietly — chunking would encode the
-        // empty `data` and never call the producer, and the two patch passes would
-        // write into a buffer that is not the dataset. Callers construct these
-        // one way, so this pins the invariant rather than validating input.
-        debug_assert!(
-            self.vl_string_staging.is_none()
-                && self.reference_targets.is_none()
-                && self.maxshape.is_none()
-                && !self.chunk_options.is_chunked(),
-            "a produced dataset is plain contiguous storage: no VL staging, \
-             references, maxshape, or chunking"
-        );
-        self.datatype = Some(datatype);
-        if self.shape.is_none() {
-            self.shape = Some(shape.to_vec());
-        }
-        self.produced = Some(ProducedPayload::raw_blocks(
-            total_bytes,
-            block_bytes,
-            provider,
-        ));
         self
     }
 

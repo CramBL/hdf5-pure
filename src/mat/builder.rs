@@ -34,6 +34,7 @@
 //! on first use. No intermediate value tree is allocated.
 
 use std::collections::HashSet;
+use std::num::NonZeroU64;
 use std::sync::{Arc, Mutex};
 
 use hdf5_pure_data::__private::ComplexComponent;
@@ -49,7 +50,7 @@ use crate::mat::producer::{self, BlockElement, DataProducer, ProducerChunks};
 use crate::mat::string_object;
 use crate::mat::userblock;
 use crate::mat::utf16;
-use crate::type_builders::{DatasetBuilder, GroupBuilder};
+use crate::type_builders::{ContiguousProductionPlan, DatasetBuilder, GroupBuilder};
 use crate::writer::FileBuilder;
 
 const REFS_GROUP: &str = "#refs#";
@@ -648,31 +649,22 @@ impl MatBuilder {
 
         let blocking =
             producer::plan_blocking(producer::total_elements(matlab_dims), T::ELEMENT_SIZE)?;
-        if blocking.block_count == 0 {
+        let Some(block_elements) = NonZeroU64::new(blocking.block_elements) else {
             return self.write_empty(name, T::CLASS, matlab_dims);
-        }
+        };
 
         // `storage_dims_u64`, not the stack-buffer form the slice writers use:
         // this one takes its shape from the caller with no accompanying slice to
         // bound its rank, and the stack form panics past
         // `STORAGE_DIMS_BUF_LEN` dimensions.
         let storage = dims::storage_dims_u64(matlab_dims);
+        let plan = ContiguousProductionPlan::new(T::datatype(), &storage, block_elements)?;
         // Cloned before the builder is borrowed: the adapter needs the stash and
         // `dataset_at_target` holds `self` for the rest of the function.
         let error = Arc::clone(&self.producer_error);
         let target = self.resolve_target(name)?;
         let ds = self.dataset_at_target(&target);
-        ds.with_produced_data(
-            T::datatype(),
-            &storage,
-            blocking.total_len(),
-            blocking.block_elements * T::ELEMENT_SIZE as u64,
-            Box::new(ProducerChunks {
-                producer,
-                blocking,
-                error,
-            }),
-        );
+        ds.with_planned_data_producer(plan, Box::new(ProducerChunks { producer, error }))?;
         // Decode flag before class, which is the order `write_array_inner` ends
         // up in: it runs the per-type closure — where `write_logical` sets the
         // flag — and only then sets the class. Attribute messages are emitted in
