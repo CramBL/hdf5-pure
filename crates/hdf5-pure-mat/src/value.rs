@@ -88,11 +88,22 @@ pub(crate) enum NumVec {
     U8(Vec<u8>),
 }
 
-#[expect(
-    dead_code,
-    reason = "crate-internal value model shared by the MAT serializer and deserializer"
-)]
 impl NumVec {
+    pub(crate) fn from_single(s: ScalarNum) -> Self {
+        match s {
+            ScalarNum::Bool(b) => NumVec::Bool(vec![b]),
+            ScalarNum::F64(x) => NumVec::F64(vec![x]),
+            ScalarNum::F32(x) => NumVec::F32(vec![x]),
+            ScalarNum::I64(x) => NumVec::I64(vec![x]),
+            ScalarNum::I32(x) => NumVec::I32(vec![x]),
+            ScalarNum::I16(x) => NumVec::I16(vec![x]),
+            ScalarNum::I8(x) => NumVec::I8(vec![x]),
+            ScalarNum::U64(x) => NumVec::U64(vec![x]),
+            ScalarNum::U32(x) => NumVec::U32(vec![x]),
+            ScalarNum::U16(x) => NumVec::U16(vec![x]),
+            ScalarNum::U8(x) => NumVec::U8(vec![x]),
+        }
+    }
     pub(crate) fn len(&self) -> usize {
         match self {
             NumVec::Bool(v) => v.len(),
@@ -250,10 +261,6 @@ macro_rules! complex_kinds {
                 }
             }
 
-            #[expect(
-                dead_code,
-                reason = "crate-internal complex tag shared by the MAT serializer and deserializer"
-            )]
             pub(crate) fn from_class(class: MatClass) -> Option<Self> {
                 match class {
                     $(MatClass::$class => Some(ComplexTag::$variant),)*
@@ -268,10 +275,6 @@ macro_rules! complex_kinds {
             $($variant($ty, $ty),)*
         }
 
-        #[expect(
-            dead_code,
-            reason = "crate-internal complex scalar shared by the MAT serializer and deserializer"
-        )]
         impl ComplexNum {
             pub(crate) fn tag(&self) -> ComplexTag {
                 match self {
@@ -392,10 +395,6 @@ macro_rules! complex_kinds {
                 }
             }
 
-            #[expect(
-                dead_code,
-                reason = "crate-internal complex array shared by the MAT serializer and deserializer"
-            )]
             pub(crate) fn get(&self, index: usize) -> Option<ComplexNum> {
                 match self {
                     $(ComplexVec::$variant(v) => {
@@ -421,10 +420,6 @@ macro_rules! complex_kinds {
             }
 
             /// Removes and returns the first `n` pairs, keeping the remaining tail in `self`.
-            #[expect(
-                dead_code,
-                reason = "crate-internal complex array shared by the MAT serializer and deserializer"
-            )]
             pub(crate) fn split_off_front(&mut self, n: usize) -> ComplexVec {
                 match self {
                     $(ComplexVec::$variant(v) => {
@@ -459,10 +454,6 @@ complex_kinds! {
 }
 
 /// Decoded MATLAB value tree used between HDF5 variable readers and serde.
-#[expect(
-    dead_code,
-    reason = "crate-internal value tree shared by the MAT reader and deserializer"
-)]
 #[derive(Debug, Clone, PartialEq)]
 pub(crate) enum MatValue {
     Scalar(ScalarNum),
@@ -494,10 +485,6 @@ pub(crate) enum MatValue {
     },
 }
 
-#[expect(
-    dead_code,
-    reason = "crate-internal value tree shared by the MAT reader and deserializer"
-)]
 impl MatValue {
     pub(crate) fn kind(&self) -> &'static str {
         match self {

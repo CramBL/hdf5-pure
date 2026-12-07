@@ -8,18 +8,21 @@
 //! layouts, the 512-byte userblock header, writer [`Options`], and
 //! [`MatError`].
 //!
-//! Enabling the `serde` feature adds the serde serializer (`to_bytes`,
+//! Enabling the `serde` feature adds the serde serializer (`ser`, `to_bytes`,
 //! `to_writer`, `to_path`, `to_file`, and their `_with_options` counterparts)
-//! along with serialization and deserialization types for complex numbers,
-//! explicit 2-D matrices, MATLAB `table` and `timetable` views, and decoded
-//! MCOS opaque classes (`datetime`, `duration`, `categorical`, and
-//! enumerations). Enabling `num-complex` also implements `ComplexElement` for
-//! `num_complex::Complex` scalars.
+//! and deserializer (`de`, `from_bytes`, `from_reader`, `from_path`, and
+//! `from_file`), along with serialization and deserialization types for
+//! complex numbers, explicit 2-D matrices, MATLAB `table` and `timetable`
+//! views, and decoded MCOS opaque classes (`datetime`, `duration`,
+//! `categorical`, and enumerations). Enabling `num-complex` also implements
+//! `ComplexElement` for `num_complex::Complex` scalars.
 
 pub mod builder;
 pub mod class;
 #[cfg(feature = "serde")]
 pub mod complex;
+#[cfg(feature = "serde")]
+pub mod de;
 pub mod dims;
 pub mod error;
 pub mod identifier;
@@ -48,6 +51,8 @@ pub use complex::{
     Complex32, Complex64, ComplexElement, ComplexI8, ComplexI16, ComplexI32, ComplexI64, ComplexU8,
     ComplexU16, ComplexU32, ComplexU64,
 };
+#[cfg(feature = "serde")]
+pub use de::{from_bytes, from_file, from_path, from_reader};
 pub use error::MatError;
 #[cfg(feature = "serde")]
 pub use matrix::{MatElement, Matrix};

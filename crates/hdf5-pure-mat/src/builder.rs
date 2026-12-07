@@ -2261,6 +2261,8 @@ pub(crate) enum RefsH5Path {
 pub(crate) trait ComplexComponent: Copy {
     fn datatype() -> Datatype;
     fn append_le_bytes(self, output: &mut Vec<u8>);
+    #[cfg(feature = "serde")]
+    fn decode_le(bytes: &[u8]) -> Result<Self, FormatError>;
 }
 
 macro_rules! complex_components {
@@ -2273,6 +2275,15 @@ macro_rules! complex_components {
 
                 fn append_le_bytes(self, output: &mut Vec<u8>) {
                     output.extend_from_slice(&self.to_le_bytes());
+                }
+
+                #[cfg(feature = "serde")]
+                fn decode_le(bytes: &[u8]) -> Result<Self, FormatError> {
+                    let array = bytes.try_into().map_err(|_error| FormatError::DataSizeMismatch {
+                        expected: mem::size_of::<Self>(),
+                        actual: bytes.len(),
+                    })?;
+                    Ok(Self::from_le_bytes(array))
                 }
             }
         )*
