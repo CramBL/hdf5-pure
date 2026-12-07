@@ -3,8 +3,9 @@
 use alloc::vec::Vec;
 use core::num::NonZeroUsize;
 
+use hdf5_pure_data::__private::StoredElement;
+
 use crate::datatype::Datatype;
-use crate::element::StoredElement;
 use crate::error::FormatError;
 use crate::width::OffsetWidth;
 

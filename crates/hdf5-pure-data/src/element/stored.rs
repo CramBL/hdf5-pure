@@ -4,19 +4,21 @@ use alloc::vec::Vec;
 use core::mem;
 
 use hdf5_pure_core::__private::FixedAsciiWidth;
-use hdf5_pure_core::FixedAscii;
-use hdf5_pure_data::__private::PrimitiveBytes;
+use hdf5_pure_core::{
+    CharacterSet, Datatype, DatatypeByteOrder, FixedAscii, FixedPointType, FloatingPointType,
+    FormatError, StringPadding,
+};
 
-use crate::data_read::{NumericDecoder, NumericReadTarget};
-use crate::datatype::{self, CharacterSet, Datatype, StringPadding};
-use crate::error::FormatError;
-use crate::type_builders;
+use crate::decode::NumericDecoder;
+use crate::numeric;
+use crate::primitive::NumericReadTarget;
+use crate::primitive_bytes::PrimitiveBytes;
 
 /// An element type that encodes to and decodes from stored HDF5 bytes without `std`.
 ///
 /// Implemented for numeric scalars, fixed byte arrays ([`[u8; N]`](prim@array)), and
 /// [`FixedAscii`] strings.
-pub(crate) trait StoredElement: Copy {
+pub trait StoredElement: Copy {
     /// The decoder that parses stored datatypes and converts raw bytes into `Self`.
     type Decoder: ElementDecoder<Self>;
 
@@ -75,7 +77,7 @@ pub(crate) trait StoredElement: Copy {
 }
 
 /// Decodes raw HDF5 element bytes into typed values of `T`.
-pub(crate) trait ElementDecoder<T>: Sized {
+pub trait ElementDecoder<T>: Sized {
     /// Parses `datatype` and builds a decoder for `T`.
     ///
     /// # Errors
@@ -138,13 +140,13 @@ impl<T: NumericReadTarget> ElementDecoder<T> for NumericDecoder<T> {
 }
 
 macro_rules! impl_numeric_stored_element {
-    ($($ty:ty => $datatype:ident),+ $(,)?) => {
+    ($($ty:ty => $datatype:expr),+ $(,)?) => {
         $(
             impl StoredElement for $ty {
                 type Decoder = NumericDecoder<Self>;
 
                 fn stored_datatype() -> Result<Datatype, FormatError> {
-                    Ok(type_builders::$datatype())
+                    Ok($datatype)
                 }
 
                 fn append_encoded(data: &[Self], output: &mut Vec<u8>) {
@@ -156,20 +158,24 @@ macro_rules! impl_numeric_stored_element {
 }
 
 impl_numeric_stored_element!(
-    f32 => make_f32_type,
-    f64 => make_f64_type,
-    i8 => make_i8_type,
-    i16 => make_i16_type,
-    i32 => make_i32_type,
-    i64 => make_i64_type,
-    u8 => make_u8_type,
-    u16 => make_u16_type,
-    u32 => make_u32_type,
-    u64 => make_u64_type,
+    f32 => Datatype::FloatingPoint(FloatingPointType::ieee754_binary32(
+        DatatypeByteOrder::LittleEndian,
+    )),
+    f64 => Datatype::FloatingPoint(FloatingPointType::ieee754_binary64(
+        DatatypeByteOrder::LittleEndian,
+    )),
+    i8 => Datatype::FixedPoint(FixedPointType::i8()),
+    i16 => Datatype::FixedPoint(FixedPointType::i16()),
+    i32 => Datatype::FixedPoint(FixedPointType::i32()),
+    i64 => Datatype::FixedPoint(FixedPointType::i64()),
+    u8 => Datatype::FixedPoint(FixedPointType::u8()),
+    u16 => Datatype::FixedPoint(FixedPointType::u16()),
+    u32 => Datatype::FixedPoint(FixedPointType::u32()),
+    u64 => Datatype::FixedPoint(FixedPointType::u64()),
 );
 
 /// Decodes fixed-width, null-padded ASCII strings into [`FixedAscii<N>`] values.
-pub(crate) struct AsciiDecoder<const N: usize> {
+pub struct AsciiDecoder<const N: usize> {
     width: FixedAsciiWidth<N>,
 }
 
@@ -179,7 +185,7 @@ impl<const N: usize> ElementDecoder<FixedAscii<N>> for AsciiDecoder<N> {
         if *stored != ascii_datatype_for_width(width) {
             return Err(FormatError::TypeMismatch {
                 expected: "null-padded ASCII string with matching width",
-                actual: datatype::datatype_class_name(stored),
+                actual: numeric::datatype_class_name(stored),
             });
         }
         Ok(Self { width })

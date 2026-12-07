@@ -24,6 +24,7 @@ use hdf5_pure_core::__private::FileRange;
 use hdf5_pure_core::__private::MetadataBytesExt;
 use hdf5_pure_core::__private::ReadAt;
 use hdf5_pure_core::MetadataBytes;
+use hdf5_pure_data::__private::ElementDecoder;
 
 #[cfg(test)]
 use crate::FileSpacePageSize;
@@ -54,7 +55,7 @@ use crate::edit::StagedMeta;
 use crate::edit::StagedObject;
 use crate::edit::SyncPolicy;
 use crate::edit::WriteEngine;
-use crate::element::{ElementDecoder, H5Element};
+use crate::element::H5Element;
 use crate::source::OriginalSource;
 use crate::type_builders::DatasetBuilder;
 

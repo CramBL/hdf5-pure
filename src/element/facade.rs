@@ -32,6 +32,7 @@ use alloc::boxed::Box;
 use alloc::vec::Vec;
 
 use hdf5_pure_core::FixedAscii;
+use hdf5_pure_data::__private::StoredElement;
 
 use crate::dataset_request::StagedFill;
 use crate::datatype::Datatype;
@@ -40,15 +41,9 @@ use crate::error::{Error, FormatError};
 use crate::reader::Dataset;
 use crate::type_builders::{self, DatasetBuilder};
 
-use super::stored::StoredElement;
-
 mod sealed {
     use super::StoredElement;
 
-    #[expect(
-        private_bounds,
-        reason = "`StoredElement` is crate-internal and `Sealed` has no path outside the crate"
-    )]
     #[expect(
         unnameable_types,
         reason = "the supertrait that seals `H5Element` has no path outside the crate, so no other crate implements `H5Element`"
