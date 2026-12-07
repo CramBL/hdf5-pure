@@ -12,6 +12,7 @@ include = ["/src/**", "/LICENSE-*", "/README.md"]
 
 [dependencies]
 hdf5-pure-core.workspace = true
+hdf5-pure-filter.workspace = true
 hdf5-pure-format.workspace = true
 
 [dev-dependencies]

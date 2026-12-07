@@ -38,6 +38,8 @@ pub use crate::fixed_string::derived_string_width;
 pub use crate::fixed_string::read_as_strings;
 pub use crate::primitive::NumericReadTarget;
 pub use crate::primitive_bytes::PrimitiveBytes;
+pub use crate::scaleoffset::scale_offset_fill_with_value;
+pub use crate::scaleoffset::scale_offset_type_from_datatype;
 pub use crate::vl_data::CheckedVlDescriptors;
 pub use crate::vl_data::EmbeddedVlData;
 pub use crate::vl_data::EmbeddedVlDescriptors;

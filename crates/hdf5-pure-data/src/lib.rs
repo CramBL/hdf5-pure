@@ -62,6 +62,7 @@ mod fixed_string;
 mod numeric;
 mod primitive;
 mod primitive_bytes;
+mod scaleoffset;
 mod vl_data;
 
 #[doc(hidden)]
