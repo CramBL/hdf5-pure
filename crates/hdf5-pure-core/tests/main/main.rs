@@ -2,6 +2,7 @@ mod addresses;
 mod complex;
 mod enumeration;
 mod file_space_settings;
+mod fixed_ascii;
 mod format_errors;
 mod metadata_bytes;
 mod numeric_builders;

@@ -103,6 +103,7 @@ fn fill_time_api_is_public() {
 #[cfg(feature = "std")]
 #[test]
 fn std_message_type_reexport_and_base_address_get_are_public() {
+    let _: Option<hdf5_pure::FixedAscii<4>> = None::<hdf5_pure_core::FixedAscii<4>>;
     let _: Option<hdf5_pure::MessageType> = None::<hdf5_pure_core::MessageType>;
     let _: Option<hdf5_pure::BaseAddress> = None::<hdf5_pure_core::BaseAddress>;
     let _: Option<hdf5_pure::BaseAddress> = None::<hdf5_pure_format::BaseAddress>;
