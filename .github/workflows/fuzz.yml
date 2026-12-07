@@ -29,6 +29,7 @@ jobs:
   changes:
     name: changes
     runs-on: ubuntu-latest
+    timeout-minutes: 30
     permissions:
       pull-requests: read
     outputs:
@@ -58,6 +59,7 @@ jobs:
   cargo-fuzz:
     name: Fuzz (cargo-fuzz)
     runs-on: ubuntu-latest
+    timeout-minutes: ${{ (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') && 60 || 30 }}
     needs: changes
     if: needs.changes.outputs.run == 'true'
     env:
