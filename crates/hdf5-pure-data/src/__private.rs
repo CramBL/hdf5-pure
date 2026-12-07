@@ -32,6 +32,8 @@ pub use crate::element::AsciiDecoder;
 pub use crate::element::ByteArrayDecoder;
 pub use crate::element::ElementDecoder;
 pub use crate::element::StoredElement;
+pub use crate::fill_value::FillPattern;
+pub use crate::fill_value::PaddingFill;
 pub use crate::fixed_string::derived_string_width;
 pub use crate::fixed_string::read_as_strings;
 pub use crate::primitive::NumericReadTarget;
