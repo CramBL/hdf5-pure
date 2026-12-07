@@ -83,6 +83,15 @@ fn core_types_keep_their_original_paths() {
     let _: Option<hdf5_pure::OffsetWidth> = None::<hdf5_pure_format::OffsetWidth>;
     let _: Option<hdf5_pure::LengthWidth> = None::<hdf5_pure_core::LengthWidth>;
     let _: Option<hdf5_pure::LengthWidth> = None::<hdf5_pure_format::LengthWidth>;
+    let _: Option<hdf5_pure::MetadataCacheConfig> = None::<hdf5_pure_core::MetadataCacheConfig>;
+    let _: Option<hdf5_pure::MetadataCacheStats> = None::<hdf5_pure_core::MetadataCacheStats>;
+    fn require_core_source<T: hdf5_pure_core::Source + ?Sized>() {}
+    fn require_facade_source<T: hdf5_pure::Source + ?Sized>() {
+        require_core_source::<T>();
+    }
+    require_facade_source::<dyn hdf5_pure::Source>();
+    require_facade_source::<&dyn hdf5_pure::Source>();
+    require_facade_source::<Box<dyn hdf5_pure::Source>>();
     fn require_core_compound_field<T: hdf5_pure_core::CompoundField>() {}
     fn require_facade_compound_field<T: hdf5_pure::CompoundField>() {
         require_core_compound_field::<T>();

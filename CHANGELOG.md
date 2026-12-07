@@ -8,6 +8,9 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Added
 
+- `Box<S>` implements `Source` in `no_std` builds with `alloc`. `hdf5-pure-core` exports
+  `Source` with its metadata-cache configuration and statistics types
+  ([#1499](https://github.com/CramBL/hdf5-pure/pull/1499)).
 - `DatasetBuilder::with_data_producer` stages a contiguous dataset whose raw element bytes are
   generated on demand in fixed-element blocks during file emission, avoiding full-dataset
   buffering. It requires a fixed-size, self-contained datatype without variable-length or

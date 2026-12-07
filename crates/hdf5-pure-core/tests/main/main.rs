@@ -8,3 +8,4 @@ mod format_errors;
 mod metadata_bytes;
 mod numeric_builders;
 mod ranges;
+mod source;
