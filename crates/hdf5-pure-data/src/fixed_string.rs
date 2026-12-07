@@ -60,7 +60,10 @@ fn decode_fixed_string(bytes: &[u8], padding: &StringPadding) -> String {
 }
 
 /// Returns `stored` when it is nonzero and wider than [`derived_string_width`] for `values`.
-pub fn declared_string_width<S: AsRef<str>>(values: &[S], stored: u32) -> Option<NonZeroU32> {
+pub(crate) fn declared_string_width<S: AsRef<str>>(
+    values: &[S],
+    stored: u32,
+) -> Option<NonZeroU32> {
     let stored = NonZeroU32::new(stored)?;
     (stored > derived_string_width(values)).then_some(stored)
 }

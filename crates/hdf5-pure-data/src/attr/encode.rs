@@ -1,59 +1,100 @@
 //! Encoding of [`AttrValue`] and fixed-width strings into stored HDF5 payloads.
 
 use alloc::string::String;
+use alloc::vec;
 use alloc::vec::Vec;
 use core::num::NonZeroU32;
 
-pub(crate) use hdf5_pure_core::__private::checked_fixed_width;
-use hdf5_pure_core::AttrValue;
-use hdf5_pure_data::__private::{self as data, PrimitiveBytes};
+use hdf5_pure_core::__private as core_private;
+use hdf5_pure_core::{
+    AttrValue, CharacterSet, Datatype, DatatypeByteOrder, FixedPointType, FloatingPointType,
+    FormatError, StringPadding, VariableLengthType,
+};
+use hdf5_pure_format::__private::{Dataspace, Narrow};
 
-use crate::VariableLengthType;
-use crate::dataspace::Dataspace;
-use crate::datatype::{CharacterSet, Datatype, StringPadding};
-use crate::error::FormatError;
-use crate::type_builders;
+use crate::fixed_string;
+use crate::primitive_bytes::PrimitiveBytes;
+use crate::vl_data;
 
 /// An encoded attribute payload together with its datatype and dataspace.
 #[derive(Clone, Debug, PartialEq)]
-pub(crate) struct EncodedAttrValue {
-    pub(crate) datatype: Datatype,
-    pub(crate) dataspace: Dataspace,
-    pub(crate) raw_data: Vec<u8>,
+pub struct EncodedAttrValue {
+    pub datatype: Datatype,
+    pub dataspace: Dataspace,
+    pub raw_data: Vec<u8>,
 }
 
 /// Encodes an [`AttrValue`] into its datatype, dataspace, and raw element bytes.
 ///
 /// For variable-length string variants, encodes placeholder global-heap
-/// descriptors via [`type_builders::vl_string_reference_bytes`] for the writer
+/// descriptors via [`vl_data::vl_string_reference_bytes`] for the writer
 /// to patch after placing the heap collections.
 ///
 /// # Errors
 ///
 /// Returns [`FormatError::ValueTooLargeForRepresentation`] if a variable-length
-/// string exceeds [`u32::MAX`] bytes.
-pub(crate) fn encode_attr_value(value: &AttrValue) -> Result<EncodedAttrValue, FormatError> {
+/// string exceeds [`u32::MAX`] bytes, or [`FormatError::Internal`] if `value`
+/// is an unsupported [`AttrValue`] variant.
+pub fn encode_attr_value(value: &AttrValue) -> Result<EncodedAttrValue, FormatError> {
     Ok(match value {
-        AttrValue::F32(v) => numeric_scalar_value(type_builders::make_f32_type(), &v.to_le_bytes()),
-        AttrValue::F32Array(a) => numeric_array_value(type_builders::make_f32_type(), a)?,
-        AttrValue::F64(v) => numeric_scalar_value(type_builders::make_f64_type(), &v.to_le_bytes()),
-        AttrValue::F64Array(a) => numeric_array_value(type_builders::make_f64_type(), a)?,
-        AttrValue::I8(v) => numeric_scalar_value(type_builders::make_i8_type(), &v.to_le_bytes()),
-        AttrValue::I8Array(a) => numeric_array_value(type_builders::make_i8_type(), a)?,
-        AttrValue::I16(v) => numeric_scalar_value(type_builders::make_i16_type(), &v.to_le_bytes()),
-        AttrValue::I16Array(a) => numeric_array_value(type_builders::make_i16_type(), a)?,
-        AttrValue::I32(v) => numeric_scalar_value(type_builders::make_i32_type(), &v.to_le_bytes()),
-        AttrValue::I32Array(a) => numeric_array_value(type_builders::make_i32_type(), a)?,
-        AttrValue::I64(v) => numeric_scalar_value(type_builders::make_i64_type(), &v.to_le_bytes()),
-        AttrValue::I64Array(a) => numeric_array_value(type_builders::make_i64_type(), a)?,
-        AttrValue::U8(v) => numeric_scalar_value(type_builders::make_u8_type(), &v.to_le_bytes()),
-        AttrValue::U8Array(a) => numeric_array_value(type_builders::make_u8_type(), a)?,
-        AttrValue::U16(v) => numeric_scalar_value(type_builders::make_u16_type(), &v.to_le_bytes()),
-        AttrValue::U16Array(a) => numeric_array_value(type_builders::make_u16_type(), a)?,
-        AttrValue::U32(v) => numeric_scalar_value(type_builders::make_u32_type(), &v.to_le_bytes()),
-        AttrValue::U32Array(a) => numeric_array_value(type_builders::make_u32_type(), a)?,
-        AttrValue::U64(v) => numeric_scalar_value(type_builders::make_u64_type(), &v.to_le_bytes()),
-        AttrValue::U64Array(a) => numeric_array_value(type_builders::make_u64_type(), a)?,
+        AttrValue::F32(v) => numeric_scalar_value(make_f32_type(), &v.to_le_bytes()),
+        AttrValue::F32Array(a) => numeric_array_value(make_f32_type(), a)?,
+        AttrValue::F64(v) => numeric_scalar_value(make_f64_type(), &v.to_le_bytes()),
+        AttrValue::F64Array(a) => numeric_array_value(make_f64_type(), a)?,
+        AttrValue::I8(v) => {
+            numeric_scalar_value(Datatype::FixedPoint(FixedPointType::i8()), &v.to_le_bytes())
+        }
+        AttrValue::I8Array(a) => {
+            numeric_array_value(Datatype::FixedPoint(FixedPointType::i8()), a)?
+        }
+        AttrValue::I16(v) => numeric_scalar_value(
+            Datatype::FixedPoint(FixedPointType::i16()),
+            &v.to_le_bytes(),
+        ),
+        AttrValue::I16Array(a) => {
+            numeric_array_value(Datatype::FixedPoint(FixedPointType::i16()), a)?
+        }
+        AttrValue::I32(v) => numeric_scalar_value(
+            Datatype::FixedPoint(FixedPointType::i32()),
+            &v.to_le_bytes(),
+        ),
+        AttrValue::I32Array(a) => {
+            numeric_array_value(Datatype::FixedPoint(FixedPointType::i32()), a)?
+        }
+        AttrValue::I64(v) => numeric_scalar_value(
+            Datatype::FixedPoint(FixedPointType::i64()),
+            &v.to_le_bytes(),
+        ),
+        AttrValue::I64Array(a) => {
+            numeric_array_value(Datatype::FixedPoint(FixedPointType::i64()), a)?
+        }
+        AttrValue::U8(v) => {
+            numeric_scalar_value(Datatype::FixedPoint(FixedPointType::u8()), &v.to_le_bytes())
+        }
+        AttrValue::U8Array(a) => {
+            numeric_array_value(Datatype::FixedPoint(FixedPointType::u8()), a)?
+        }
+        AttrValue::U16(v) => numeric_scalar_value(
+            Datatype::FixedPoint(FixedPointType::u16()),
+            &v.to_le_bytes(),
+        ),
+        AttrValue::U16Array(a) => {
+            numeric_array_value(Datatype::FixedPoint(FixedPointType::u16()), a)?
+        }
+        AttrValue::U32(v) => numeric_scalar_value(
+            Datatype::FixedPoint(FixedPointType::u32()),
+            &v.to_le_bytes(),
+        ),
+        AttrValue::U32Array(a) => {
+            numeric_array_value(Datatype::FixedPoint(FixedPointType::u32()), a)?
+        }
+        AttrValue::U64(v) => numeric_scalar_value(
+            Datatype::FixedPoint(FixedPointType::u64()),
+            &v.to_le_bytes(),
+        ),
+        AttrValue::U64Array(a) => {
+            numeric_array_value(Datatype::FixedPoint(FixedPointType::u64()), a)?
+        }
         AttrValue::String(s) => encode_fixed_string_scalar(s, None, CharacterSet::Utf8),
         AttrValue::StringSized { value, width, .. } => {
             encode_fixed_string_scalar(value, Some(*width), CharacterSet::Utf8)
@@ -79,14 +120,12 @@ pub(crate) fn encode_attr_value(value: &AttrValue) -> Result<EncodedAttrValue, F
         AttrValue::VarLenAsciiString(value) => {
             vlen_string_scalar_value(value, CharacterSet::Ascii)?
         }
-        AttrValue::VarLenStringArray(values) => vlen_string_array_value(
-            values,
-            type_builders::make_vlen_string_type(CharacterSet::Utf8),
-        )?,
-        AttrValue::VarLenAsciiStringArray(values) => vlen_string_array_value(
-            values,
-            type_builders::make_vlen_string_type(CharacterSet::Ascii),
-        )?,
+        AttrValue::VarLenStringArray(values) => {
+            vlen_string_array_value(values, make_vlen_string_type(CharacterSet::Utf8))?
+        }
+        AttrValue::VarLenAsciiStringArray(values) => {
+            vlen_string_array_value(values, make_vlen_string_type(CharacterSet::Ascii))?
+        }
         _ => {
             return Err(FormatError::Internal(
                 "unsupported attribute value variant".into(),
@@ -98,8 +137,8 @@ pub(crate) fn encode_attr_value(value: &AttrValue) -> Result<EncodedAttrValue, F
 /// Encodes a fixed-width string with a scalar dataspace.
 ///
 /// Pads to at least `width` bytes when provided, widening to
-/// [`data::derived_string_width`] if `value` is longer.
-pub(crate) fn encode_fixed_string_scalar(
+/// [`fixed_string::derived_string_width`] if `value` is longer.
+pub fn encode_fixed_string_scalar(
     value: &str,
     width: Option<NonZeroU32>,
     charset: CharacterSet,
@@ -108,7 +147,7 @@ pub(crate) fn encode_fixed_string_scalar(
         core::slice::from_ref(&value),
         width,
         charset,
-        type_builders::scalar_ds(),
+        Dataspace::scalar(),
     )
 }
 
@@ -117,12 +156,12 @@ pub(crate) fn encode_fixed_string_scalar(
 /// # Errors
 ///
 /// Returns [`FormatError::FixedStringTooLong`] if any element exceeds `width` bytes.
-pub(crate) fn encode_fixed_string_values<S: AsRef<str>>(
+pub fn encode_fixed_string_values<S: AsRef<str>>(
     values: &[S],
     width: NonZeroU32,
     charset: CharacterSet,
 ) -> Result<(Datatype, Vec<u8>), FormatError> {
-    checked_fixed_width(values, width.get())?;
+    core_private::checked_fixed_width(values, width.get())?;
     let raw = pad_fixed_strings(values, width).0;
     let datatype = Datatype::String {
         size: width.get(),
@@ -132,10 +171,29 @@ pub(crate) fn encode_fixed_string_values<S: AsRef<str>>(
     Ok((datatype, raw))
 }
 
+fn make_f32_type() -> Datatype {
+    Datatype::FloatingPoint(FloatingPointType::ieee754_binary32(
+        DatatypeByteOrder::LittleEndian,
+    ))
+}
+
+fn make_f64_type() -> Datatype {
+    Datatype::FloatingPoint(FloatingPointType::ieee754_binary64(
+        DatatypeByteOrder::LittleEndian,
+    ))
+}
+
+fn make_vlen_string_type(charset: CharacterSet) -> Datatype {
+    Datatype::VariableLength(VariableLengthType::string(
+        StringPadding::NullTerminate,
+        charset,
+    ))
+}
+
 fn numeric_scalar_value(datatype: Datatype, raw_data: &[u8]) -> EncodedAttrValue {
     EncodedAttrValue {
         datatype,
-        dataspace: type_builders::scalar_ds(),
+        dataspace: Dataspace::scalar(),
         raw_data: raw_data.to_vec(),
     }
 }
@@ -148,7 +206,7 @@ fn numeric_array_value<T: PrimitiveBytes>(
     T::append_le(values, &mut raw_data);
     Ok(EncodedAttrValue {
         datatype,
-        dataspace: type_builders::simple_1d(values.len() as u64)?,
+        dataspace: Dataspace::simple(vec![values.len().to_u64()], None)?,
         raw_data,
     })
 }
@@ -176,7 +234,7 @@ fn fixed_string_array_value<S: AsRef<str>>(
     width: Option<NonZeroU32>,
     charset: CharacterSet,
 ) -> Result<EncodedAttrValue, FormatError> {
-    let dataspace = type_builders::simple_1d(values.len() as u64)?;
+    let dataspace = Dataspace::simple(vec![values.len().to_u64()], None)?;
     Ok(fixed_string_value(values, width, charset, dataspace))
 }
 
@@ -197,7 +255,7 @@ fn vlen_string_value(
     Ok(EncodedAttrValue {
         datatype,
         dataspace,
-        raw_data: type_builders::vl_string_reference_bytes(strings)?,
+        raw_data: vl_data::vl_string_reference_bytes(strings)?,
     })
 }
 
@@ -207,8 +265,8 @@ fn vlen_string_scalar_value(
 ) -> Result<EncodedAttrValue, FormatError> {
     vlen_string_value(
         core::slice::from_ref(value),
-        type_builders::make_vlen_string_type(charset),
-        type_builders::scalar_ds(),
+        make_vlen_string_type(charset),
+        Dataspace::scalar(),
     )
 }
 
@@ -219,14 +277,14 @@ fn vlen_string_array_value(
     vlen_string_value(
         values,
         datatype,
-        type_builders::simple_1d(values.len() as u64)?,
+        Dataspace::simple(vec![values.len().to_u64()], None)?,
     )
 }
 
 /// Pads every element with trailing NUL bytes to the larger of `min_width` and
-/// [`data::derived_string_width`], returning the packed bytes and chosen width.
+/// [`fixed_string::derived_string_width`], returning the packed bytes and chosen width.
 fn pad_fixed_strings<S: AsRef<str>>(values: &[S], min_width: NonZeroU32) -> (Vec<u8>, NonZeroU32) {
-    let width = min_width.max(data::derived_string_width(values));
+    let width = min_width.max(fixed_string::derived_string_width(values));
     let width_bytes = width.get() as usize;
     let mut raw = Vec::with_capacity(values.len().saturating_mul(width_bytes));
     for value in values {

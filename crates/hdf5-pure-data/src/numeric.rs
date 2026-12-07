@@ -194,7 +194,7 @@ impl FixedPointDecode {
 ///
 /// Follows enumeration bases until it finds a datatype that is not an enumeration.
 /// The numeric readers use that datatype's encoding to decode the stored values.
-pub fn effective_numeric(mut dt: &Datatype) -> &Datatype {
+pub(crate) fn effective_numeric(mut dt: &Datatype) -> &Datatype {
     while let Datatype::Enumeration(datatype) = dt {
         dt = datatype.base_type();
     }

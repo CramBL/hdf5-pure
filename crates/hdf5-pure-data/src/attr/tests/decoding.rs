@@ -1,29 +1,25 @@
 use alloc::vec;
 use alloc::vec::Vec;
 
+use hdf5_pure_core::{
+    AttrValue, CharacterSet, Datatype, DatatypeByteOrder, DatatypeMemberName, EnumMember,
+    EnumerationType, FixedPointType, FloatingPointLayout, FloatingPointType, FormatError,
+    OffsetWidth, StringPadding, VariableLengthStringType, VariableLengthType,
+};
+use hdf5_pure_format::__private::{Dataspace, DataspaceType};
 use rstest::rstest;
 
-use crate::AttrValue;
-use crate::dataspace::{Dataspace, DataspaceType};
-use crate::datatype::{CharacterSet, Datatype, StringPadding};
-use crate::error::FormatError;
-use crate::type_builders::{self, EnumTypeBuilder};
-use crate::types::attr_decode::{self, DecodedAttrValue, VlenStringShape};
-use crate::width::OffsetWidth;
-use crate::{
-    DatatypeByteOrder, FixedPointType, FloatingPointLayout, FloatingPointType,
-    VariableLengthStringType, VariableLengthType,
-};
+use crate::attr::decode::{self, DecodedAttrValue, VlenStringShape};
 
 #[rstest]
-#[case::signed_scalar(type_builders::make_i16_type(), vec![], 2, 0)]
-#[case::unsigned_scalar(type_builders::make_u16_type(), vec![], 2, 0)]
-#[case::binary32_scalar(type_builders::make_f32_type(), vec![], 4, 0)]
-#[case::binary64_scalar(type_builders::make_f64_type(), vec![], 8, 0)]
-#[case::signed_element(type_builders::make_i16_type(), vec![0], 0, 1)]
-#[case::unsigned_element(type_builders::make_u16_type(), vec![0], 0, 1)]
-#[case::binary32_element(type_builders::make_f32_type(), vec![0], 0, 1)]
-#[case::binary64_element(type_builders::make_f64_type(), vec![0], 0, 1)]
+#[case::signed_scalar(Datatype::FixedPoint(FixedPointType::i16()), vec![], 2, 0)]
+#[case::unsigned_scalar(Datatype::FixedPoint(FixedPointType::u16()), vec![], 2, 0)]
+#[case::binary32_scalar(make_f32_type(), vec![], 4, 0)]
+#[case::binary64_scalar(make_f64_type(), vec![], 8, 0)]
+#[case::signed_element(Datatype::FixedPoint(FixedPointType::i16()), vec![0], 0, 1)]
+#[case::unsigned_element(Datatype::FixedPoint(FixedPointType::u16()), vec![0], 0, 1)]
+#[case::binary32_element(make_f32_type(), vec![0], 0, 1)]
+#[case::binary64_element(make_f64_type(), vec![0], 0, 1)]
 #[case::fixed_string(Datatype::String { size: 2, padding: StringPadding::NullPad, charset: CharacterSet::Utf8 }, vec![0], 0, 1)]
 fn supported_decoding_errors_keep_their_original_fields(
     #[case] datatype: Datatype,
@@ -31,7 +27,7 @@ fn supported_decoding_errors_keep_their_original_fields(
     #[case] expected: usize,
     #[case] actual: usize,
 ) {
-    let error = attr_decode::decode_stored_attr_value(
+    let error = decode::decode_stored_attr_value(
         &datatype,
         &Dataspace::scalar(),
         &raw,
@@ -47,7 +43,7 @@ fn a_truncated_variable_length_descriptor_reports_its_required_extent() {
     let datatype = Datatype::VariableLength(VariableLengthType::String(
         VariableLengthStringType::new(StringPadding::NullTerminate, CharacterSet::Utf8),
     ));
-    let error = attr_decode::decode_stored_attr_value(
+    let error = decode::decode_stored_attr_value(
         &datatype,
         &Dataspace::scalar(),
         &[0; 15],
@@ -65,12 +61,12 @@ fn a_truncated_variable_length_descriptor_reports_its_required_extent() {
 }
 
 #[rstest]
-#[case::signed(type_builders::make_i16_type(), AttrValue::I16Array(vec![]))]
-#[case::unsigned(type_builders::make_u16_type(), AttrValue::U16Array(vec![]))]
-#[case::binary32(type_builders::make_f32_type(), AttrValue::F32Array(vec![]))]
-#[case::binary64(type_builders::make_f64_type(), AttrValue::F64Array(vec![]))]
-#[case::variable_length_utf8(type_builders::make_vlen_string_type(CharacterSet::Utf8), AttrValue::VarLenStringArray(vec![]))]
-#[case::variable_length_ascii(type_builders::make_vlen_string_type(CharacterSet::Ascii), AttrValue::VarLenAsciiStringArray(vec![]))]
+#[case::signed(Datatype::FixedPoint(FixedPointType::i16()), AttrValue::I16Array(vec![]))]
+#[case::unsigned(Datatype::FixedPoint(FixedPointType::u16()), AttrValue::U16Array(vec![]))]
+#[case::binary32(make_f32_type(), AttrValue::F32Array(vec![]))]
+#[case::binary64(make_f64_type(), AttrValue::F64Array(vec![]))]
+#[case::variable_length_utf8(make_vlen_string_type(CharacterSet::Utf8), AttrValue::VarLenStringArray(vec![]))]
+#[case::variable_length_ascii(make_vlen_string_type(CharacterSet::Ascii), AttrValue::VarLenAsciiStringArray(vec![]))]
 #[case::fixed_string(Datatype::String { size: 2, padding: StringPadding::NullPad, charset: CharacterSet::Utf8 }, AttrValue::string_array_sized(vec![], 2).unwrap())]
 fn empty_arrays_remain_decoded_values(
     #[case] datatype: Datatype,
@@ -84,13 +80,9 @@ fn empty_arrays_remain_decoded_values(
     };
     let dataspace = Dataspace::new(space, dims, None).unwrap();
     assert_eq!(
-        attr_decode::decode_stored_attr_value(
-            &datatype,
-            &dataspace,
-            &[],
-            OffsetWidth::Eight,
-            |_, _| { panic!("empty array must not resolve variable-length payloads") }
-        )
+        decode::decode_stored_attr_value(&datatype, &dataspace, &[], OffsetWidth::Eight, |_, _| {
+            panic!("empty array must not resolve variable-length payloads")
+        })
         .unwrap(),
         DecodedAttrValue::Value(value)
     );
@@ -101,11 +93,11 @@ fn empty_arrays_remain_decoded_values(
 #[case::wide_integer(Datatype::FixedPoint(FixedPointType::new(16, DatatypeByteOrder::LittleEndian, false, 0, 128).unwrap()))]
 #[case::wide_float(Datatype::FloatingPoint(FloatingPointType::from_layout(16, DatatypeByteOrder::LittleEndian, FloatingPointLayout::IEEE754_BINARY64).unwrap()))]
 #[case::non_string_vlen_sequence(Datatype::VariableLength(VariableLengthType::sequence(
-    type_builders::make_i32_type()
+    Datatype::FixedPoint(FixedPointType::i32())
 )))]
 fn unsupported_representations_are_distinct_from_decoding_errors(#[case] datatype: Datatype) {
     assert_eq!(
-        attr_decode::decode_stored_attr_value(
+        decode::decode_stored_attr_value(
             &datatype,
             &Dataspace::scalar(),
             &[0; 16],
@@ -126,7 +118,7 @@ fn signed_integer_narrowing_keeps_the_wider_fallback(
     #[case] expected: AttrValue,
 ) {
     assert_eq!(
-        attr_decode::signed_attr_value(values, scalar, 1).unwrap(),
+        decode::signed_attr_value(values, scalar, 1).unwrap(),
         expected
     );
 }
@@ -140,7 +132,7 @@ fn unsigned_integer_narrowing_keeps_the_wider_fallback(
     #[case] expected: AttrValue,
 ) {
     assert_eq!(
-        attr_decode::unsigned_attr_value(values, scalar, 1).unwrap(),
+        decode::unsigned_attr_value(values, scalar, 1).unwrap(),
         expected
     );
 }
@@ -171,11 +163,16 @@ fn a_slot_narrower_than_its_decoded_text_is_not_reported_as_padded() {
 
 #[test]
 fn an_enum_attribute_decodes_as_its_base_type() {
-    let h5py_bool = EnumTypeBuilder::with_base(type_builders::make_i8_type())
-        .value("FALSE", 0)
-        .value("TRUE", 1)
-        .build()
-        .unwrap();
+    let h5py_bool = Datatype::Enumeration(
+        EnumerationType::new(
+            FixedPointType::i8(),
+            vec![
+                EnumMember::new(DatatypeMemberName::from(c"FALSE"), vec![0]),
+                EnumMember::new(DatatypeMemberName::from(c"TRUE"), vec![1]),
+            ],
+        )
+        .unwrap(),
+    );
 
     assert_eq!(
         decode_raw(h5py_bool.clone(), vec![1], vec![]),
@@ -189,11 +186,19 @@ fn an_enum_attribute_decodes_as_its_base_type() {
 
 #[test]
 fn an_unsigned_enum_attribute_keeps_its_base_signedness_and_width() {
-    let mode = EnumTypeBuilder::with_base(type_builders::make_u16_type())
-        .value("low", 1)
-        .value("high", 40_000)
-        .build()
-        .unwrap();
+    let mode = Datatype::Enumeration(
+        EnumerationType::new(
+            FixedPointType::u16(),
+            vec![
+                EnumMember::new(DatatypeMemberName::from(c"low"), 1_u16.to_le_bytes().into()),
+                EnumMember::new(
+                    DatatypeMemberName::from(c"high"),
+                    40_000_u16.to_le_bytes().into(),
+                ),
+            ],
+        )
+        .unwrap(),
+    );
 
     assert_eq!(
         decode_raw(mode, 40_000_u16.to_le_bytes().to_vec(), vec![]),
@@ -213,11 +218,11 @@ fn only_a_sequence_of_ascii_chars_claims_the_matlab_shape() {
     );
 
     assert_eq!(
-        attr_decode::vlen_string_shape(&VariableLengthType::sequence(char_base.clone())),
+        decode::vlen_string_shape(&VariableLengthType::sequence(char_base.clone())),
         VlenStringShape::AsciiCharSequence
     );
     assert_eq!(
-        attr_decode::vlen_string_shape(&VariableLengthType::String(
+        decode::vlen_string_shape(&VariableLengthType::String(
             VariableLengthStringType::with_base_type(
                 StringPadding::NullTerminate,
                 CharacterSet::Ascii,
@@ -228,7 +233,7 @@ fn only_a_sequence_of_ascii_chars_claims_the_matlab_shape() {
         VlenStringShape::Ascii
     );
     assert_eq!(
-        attr_decode::vlen_string_shape(&VariableLengthType::String(
+        decode::vlen_string_shape(&VariableLengthType::String(
             VariableLengthStringType::with_base_type(
                 StringPadding::NullTerminate,
                 CharacterSet::Utf8,
@@ -239,7 +244,7 @@ fn only_a_sequence_of_ascii_chars_claims_the_matlab_shape() {
         VlenStringShape::Utf8
     );
     assert_eq!(
-        attr_decode::vlen_string_shape(&VariableLengthType::String(
+        decode::vlen_string_shape(&VariableLengthType::String(
             VariableLengthStringType::with_base_type(
                 StringPadding::NullTerminate,
                 CharacterSet::Ascii,
@@ -250,7 +255,7 @@ fn only_a_sequence_of_ascii_chars_claims_the_matlab_shape() {
         VlenStringShape::Ascii
     );
     assert_eq!(
-        attr_decode::vlen_string_shape(&VariableLengthType::String(
+        decode::vlen_string_shape(&VariableLengthType::String(
             VariableLengthStringType::with_base_type(
                 StringPadding::NullTerminate,
                 CharacterSet::Utf8,
@@ -277,13 +282,32 @@ fn a_width_with_no_rust_integer_widens() {
     );
 }
 
+fn make_f32_type() -> Datatype {
+    Datatype::FloatingPoint(FloatingPointType::ieee754_binary32(
+        DatatypeByteOrder::LittleEndian,
+    ))
+}
+
+fn make_f64_type() -> Datatype {
+    Datatype::FloatingPoint(FloatingPointType::ieee754_binary64(
+        DatatypeByteOrder::LittleEndian,
+    ))
+}
+
+fn make_vlen_string_type(charset: CharacterSet) -> Datatype {
+    Datatype::VariableLength(VariableLengthType::string(
+        StringPadding::NullTerminate,
+        charset,
+    ))
+}
+
 fn decode_raw(datatype: Datatype, raw_data: Vec<u8>, dimensions: Vec<u64>) -> Option<AttrValue> {
     let dataspace = if dimensions.is_empty() {
         Dataspace::scalar()
     } else {
         Dataspace::simple(dimensions, None).unwrap()
     };
-    match attr_decode::decode_stored_attr_value(
+    match decode::decode_stored_attr_value(
         &datatype,
         &dataspace,
         &raw_data,

@@ -1,20 +1,11 @@
-//! Simplified datatype summaries and attribute value conversion.
+//! Simplified datatype summaries and attribute map decoding.
 
-mod attr_decode;
-mod attr_encode;
 mod dtype;
 #[cfg(feature = "std")]
 mod facade;
 #[cfg(test)]
 mod tests;
 
-pub(crate) use hdf5_pure_data::__private::derived_string_width;
-
-pub(crate) use self::attr_encode::checked_fixed_width;
-pub(crate) use self::attr_encode::encode_attr_value;
-#[cfg(feature = "provenance")]
-pub(crate) use self::attr_encode::encode_fixed_string_scalar;
-pub(crate) use self::attr_encode::encode_fixed_string_values;
 #[cfg(feature = "std")]
 pub use self::dtype::DType;
 #[cfg(feature = "std")]

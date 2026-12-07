@@ -3,22 +3,20 @@
 use alloc::string::String;
 use alloc::vec::Vec;
 
-use hdf5_pure_core::AttrValue;
-use hdf5_pure_core::VlenStringReadOptions;
-use hdf5_pure_data::__private::{self as data, CheckedVlDescriptors};
-use hdf5_pure_format::__private::VariableLengthDescriptor;
+use hdf5_pure_core::{
+    AttrValue, CharacterSet, Datatype, FormatError, OffsetWidth, VariableLengthType,
+    VlenStringReadOptions,
+};
+use hdf5_pure_format::__private::{Dataspace, DataspaceType, Narrow, VariableLengthDescriptor};
 
-use crate::VariableLengthType;
-use crate::convert::Narrow;
-use crate::data_read;
-use crate::dataspace::{Dataspace, DataspaceType};
-use crate::datatype::{CharacterSet, Datatype};
-use crate::error::FormatError;
-use crate::width::OffsetWidth;
+use crate::decode;
+use crate::fixed_string;
+use crate::numeric;
+use crate::vl_data::{self, CheckedVlDescriptors};
 
 /// Result of decoding one stored attribute into an [`AttrValue`].
 #[derive(Debug, PartialEq)]
-pub(crate) enum DecodedAttrValue {
+pub enum DecodedAttrValue {
     /// The attribute datatype has no [`AttrValue`] representation.
     Unsupported,
     /// The decoded attribute value.
@@ -38,7 +36,7 @@ pub(crate) enum DecodedAttrValue {
 /// Returns a [`FormatError`] if `raw_data` does not match `datatype` or
 /// `dataspace`, if variable-length descriptor parsing fails, or if
 /// `resolve_vlen_payloads` returns an error.
-pub(crate) fn decode_stored_attr_value(
+pub fn decode_stored_attr_value(
     datatype: &Datatype,
     dataspace: &Dataspace,
     raw_data: &[u8],
@@ -50,8 +48,12 @@ pub(crate) fn decode_stored_attr_value(
 ) -> Result<DecodedAttrValue, FormatError> {
     let scalar = dataspace.space_type() == DataspaceType::Scalar;
 
+    #[expect(
+        clippy::wildcard_enum_match_arm,
+        reason = "datatypes outside numeric, string, and variable-length string report Unsupported"
+    )]
     Ok(DecodedAttrValue::Value(
-        match data_read::effective_numeric(datatype) {
+        match numeric::effective_numeric(datatype) {
             Datatype::FixedPoint(numeric) if numeric.size().get() > 8 => {
                 return Ok(DecodedAttrValue::Unsupported);
             }
@@ -59,7 +61,7 @@ pub(crate) fn decode_stored_attr_value(
                 return Ok(DecodedAttrValue::Unsupported);
             }
             Datatype::FloatingPoint(numeric) if numeric.size().get() == 4 => {
-                let vals = data_read::read_as_f64(raw_data, datatype)?;
+                let vals = decode::read_as_f64(raw_data, datatype)?;
                 if scalar {
                     AttrValue::F32(narrow_f32(numeric_scalar(&vals, numeric.size().get())?))
                 } else {
@@ -67,7 +69,7 @@ pub(crate) fn decode_stored_attr_value(
                 }
             }
             Datatype::FloatingPoint(numeric) => {
-                let vals = data_read::read_as_f64(raw_data, datatype)?;
+                let vals = decode::read_as_f64(raw_data, datatype)?;
                 if scalar {
                     AttrValue::F64(numeric_scalar(&vals, numeric.size().get())?)
                 } else {
@@ -75,24 +77,24 @@ pub(crate) fn decode_stored_attr_value(
                 }
             }
             Datatype::FixedPoint(numeric) if numeric.layout().signed() => signed_attr_value(
-                data_read::read_as_i64(raw_data, datatype)?,
+                decode::read_as_i64(raw_data, datatype)?,
                 scalar,
                 numeric.size().get(),
             )?,
             Datatype::FixedPoint(numeric) => unsigned_attr_value(
-                data_read::read_as_u64(raw_data, datatype)?,
+                decode::read_as_u64(raw_data, datatype)?,
                 scalar,
                 numeric.size().get(),
             )?,
             Datatype::String { charset, size, .. } => {
-                let strings = data_read::read_as_strings(raw_data, datatype)?;
+                let strings = fixed_string::read_as_strings(raw_data, datatype)?;
                 if scalar {
                     decoded_fixed_string(one_or_empty(strings), *size, charset)?
                 } else {
                     decoded_fixed_string_array(strings, *size, charset)?
                 }
             }
-            Datatype::VariableLength(kind) if data::is_vlen_string_datatype(datatype) => {
+            Datatype::VariableLength(kind) if vl_data::is_vlen_string_datatype(datatype) => {
                 let descriptors = CheckedVlDescriptors::parse(
                     raw_data,
                     dataspace.num_elements()?,
@@ -102,7 +104,7 @@ pub(crate) fn decode_stored_attr_value(
                 let mut strings = Vec::with_capacity(descriptors.len());
                 if !descriptors.as_slice().is_empty() {
                     resolve_vlen_payloads(descriptors.as_slice(), &mut |payload| {
-                        strings.push(data::decode_vl_string_owned(payload));
+                        strings.push(vl_data::decode_vl_string_owned(payload));
                     })?;
                 }
                 match (vlen_string_shape(kind), scalar) {
@@ -132,7 +134,7 @@ fn decoded_fixed_string(
 ) -> Result<AttrValue, FormatError> {
     let ascii = *charset == CharacterSet::Ascii;
     match (
-        data::declared_string_width(core::slice::from_ref(&value), width),
+        fixed_string::declared_string_width(core::slice::from_ref(&value), width),
         ascii,
     ) {
         (Some(width), true) => AttrValue::ascii_string_sized(value, width.get()),
@@ -148,7 +150,7 @@ fn decoded_fixed_string_array(
     charset: &CharacterSet,
 ) -> Result<AttrValue, FormatError> {
     let ascii = *charset == CharacterSet::Ascii;
-    match (data::declared_string_width(&values, width), ascii) {
+    match (fixed_string::declared_string_width(&values, width), ascii) {
         (Some(width), true) => AttrValue::ascii_string_array_sized(values, width.get()),
         (Some(width), false) => AttrValue::string_array_sized(values, width.get()),
         (None, true) => Ok(AttrValue::AsciiStringArray(values)),

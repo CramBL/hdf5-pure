@@ -3,16 +3,14 @@ use alloc::vec;
 use alloc::vec::Vec;
 use core::num::NonZeroU32;
 
+use hdf5_pure_core::__private as core_private;
+use hdf5_pure_core::{AttrValue, CharacterSet, Datatype, FormatError, OffsetWidth, StringPadding};
+use hdf5_pure_format::__private::{DataspaceType, VariableLengthDescriptor};
 use rstest::rstest;
 
-use crate::AttrValue;
-use crate::dataspace::DataspaceType;
-use crate::datatype::{CharacterSet, Datatype, StringPadding};
-use crate::error::FormatError;
-use crate::types;
-use crate::types::attr_decode::{self, DecodedAttrValue};
-use crate::types::attr_encode;
-use crate::width::OffsetWidth;
+use crate::attr::decode::{self, DecodedAttrValue};
+use crate::attr::encode;
+use crate::fixed_string;
 
 #[rstest]
 #[case::i8_scalar(AttrValue::I8(-7), DataspaceType::Scalar, 1)]
@@ -41,11 +39,11 @@ fn numeric_values_round_trip_through_portable_encode_and_decode(
     #[case] expected_space: DataspaceType,
     #[case] expected_len: usize,
 ) {
-    let encoded = attr_encode::encode_attr_value(&value).unwrap();
+    let encoded = encode::encode_attr_value(&value).unwrap();
     assert_eq!(encoded.dataspace.space_type(), expected_space);
     assert_eq!(encoded.raw_data.len(), expected_len);
 
-    let decoded = attr_decode::decode_stored_attr_value(
+    let decoded = decode::decode_stored_attr_value(
         &encoded.datatype,
         &encoded.dataspace,
         &encoded.raw_data,
@@ -77,7 +75,7 @@ fn fixed_strings_round_trip_through_portable_encode_and_decode(
     #[case] expected_space: DataspaceType,
     #[case] expected_decoded: AttrValue,
 ) {
-    let encoded = attr_encode::encode_attr_value(&value).unwrap();
+    let encoded = encode::encode_attr_value(&value).unwrap();
     assert_eq!(
         encoded.datatype,
         Datatype::String {
@@ -88,7 +86,7 @@ fn fixed_strings_round_trip_through_portable_encode_and_decode(
     );
     assert_eq!(encoded.dataspace.space_type(), expected_space);
 
-    let decoded = attr_decode::decode_stored_attr_value(
+    let decoded = decode::decode_stored_attr_value(
         &encoded.datatype,
         &encoded.dataspace,
         &encoded.raw_data,
@@ -109,7 +107,7 @@ fn variable_length_strings_decode_from_supplied_payloads(
     #[case] value: AttrValue,
     #[case] payloads: Vec<Option<Vec<u8>>>,
 ) {
-    let encoded = attr_encode::encode_attr_value(&value).unwrap();
+    let encoded = encode::encode_attr_value(&value).unwrap();
     let expected_lengths: Vec<u32> = payloads
         .iter()
         .map(|payload| {
@@ -119,13 +117,16 @@ fn variable_length_strings_decode_from_supplied_payloads(
         })
         .collect();
 
-    let decoded = attr_decode::decode_stored_attr_value(
+    let decoded = decode::decode_stored_attr_value(
         &encoded.datatype,
         &encoded.dataspace,
         &encoded.raw_data,
         OffsetWidth::Eight,
         |descriptors, visit| {
-            let observed: Vec<u32> = descriptors.iter().map(|d| d.element_count()).collect();
+            let observed: Vec<u32> = descriptors
+                .iter()
+                .map(VariableLengthDescriptor::element_count)
+                .collect();
             assert_eq!(observed, expected_lengths);
             for payload in payloads {
                 visit(payload);
@@ -139,13 +140,13 @@ fn variable_length_strings_decode_from_supplied_payloads(
 
 #[test]
 fn variable_length_null_and_lossy_payloads_decode_through_supplied_callback() {
-    let encoded = attr_encode::encode_attr_value(&AttrValue::VarLenStringArray(vec![
+    let encoded = encode::encode_attr_value(&AttrValue::VarLenStringArray(vec![
         String::new(),
         "x".into(),
     ]))
     .unwrap();
 
-    let decoded = attr_decode::decode_stored_attr_value(
+    let decoded = decode::decode_stored_attr_value(
         &encoded.datatype,
         &encoded.dataspace,
         &encoded.raw_data,
@@ -170,9 +171,9 @@ fn variable_length_null_and_lossy_payloads_decode_through_supplied_callback() {
 
 #[test]
 fn variable_length_payload_resolver_error_propagates_unchanged() {
-    let encoded = attr_encode::encode_attr_value(&AttrValue::VarLenString("abc".into())).unwrap();
+    let encoded = encode::encode_attr_value(&AttrValue::VarLenString("abc".into())).unwrap();
 
-    let error = attr_decode::decode_stored_attr_value(
+    let error = decode::decode_stored_attr_value(
         &encoded.datatype,
         &encoded.dataspace,
         &encoded.raw_data,
@@ -207,11 +208,11 @@ fn encode_fixed_string_values_builds_datatype_and_padded_bytes(
     #[case] expected_bytes: &[u8],
 ) {
     let width = match explicit_width {
-        Some(width) => attr_encode::checked_fixed_width(values, width).unwrap(),
-        None => types::derived_string_width(values),
+        Some(width) => core_private::checked_fixed_width(values, width).unwrap(),
+        None => fixed_string::derived_string_width(values),
     };
     let (datatype, raw) =
-        attr_encode::encode_fixed_string_values(values, width, charset.clone()).unwrap();
+        encode::encode_fixed_string_values(values, width, charset.clone()).unwrap();
     assert_eq!(
         datatype,
         Datatype::String {
@@ -227,7 +228,7 @@ fn encode_fixed_string_values_builds_datatype_and_padded_bytes(
 fn encode_fixed_string_values_rejects_overlong_element() {
     let width = NonZeroU32::new(3).unwrap();
     assert_eq!(
-        attr_encode::encode_fixed_string_values(&["ok", "long"], width, CharacterSet::Ascii)
+        encode::encode_fixed_string_values(&["ok", "long"], width, CharacterSet::Ascii)
             .unwrap_err(),
         FormatError::FixedStringTooLong {
             index: 1,

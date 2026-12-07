@@ -4,6 +4,7 @@ use alloc::vec::Vec;
 use rstest::rstest;
 
 use crate::AttrValue;
+use crate::dataspace::Dataspace;
 use crate::type_builders::{self, DatasetBuilder};
 use crate::{AppendBuilder, EnumTypeBuilder};
 
@@ -53,7 +54,7 @@ macro_rules! encode_test {
             assert_eq!(attr.datatype, datatype);
             assert_eq!(
                 attr.dataspace,
-                type_builders::simple_1d(count as u64).unwrap()
+                Dataspace::simple(vec![count as u64], None).unwrap()
             );
         }
     };
