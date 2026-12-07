@@ -7,8 +7,8 @@
 
 use std::fmt::Debug;
 
-use hdf5_pure::mat::{self, Complex32, Complex64, MatError, Matrix};
-use hdf5_pure::{AttrValue, File};
+use hdf5_pure::{AttrValue, Error, File, FormatError};
+use hdf5_pure_mat::{self as mat, Complex32, Complex64, MatError, Matrix};
 use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
 use test_util::bytes;
@@ -289,7 +289,11 @@ fn option_none_is_omitted_under_the_omit_policy() {
         file.dataset("required").unwrap().read_f64().unwrap(),
         vec![1.0]
     );
-    test_util_hdf5::assertion::path_not_found(file.dataset("maybe").unwrap_err(), "maybe");
+    let err = file.dataset("maybe").unwrap_err();
+    let Error::Format(FormatError::PathNotFound(actual)) = err else {
+        panic!("expected PathNotFound for \"maybe\", got {err:?}");
+    };
+    assert_eq!(actual, "maybe");
 }
 
 #[test]

@@ -10,14 +10,15 @@
 //! the file self-describing, and the shapes and edge values the float complex
 //! path already handles.
 
-use hdf5_pure::DeflateLevel;
-use hdf5_pure::mat::options::{Compression, OneDimensionalMode};
-use hdf5_pure::mat::{
-    self, Complex32, Complex64, ComplexI8, ComplexI16, ComplexI32, ComplexI64, ComplexU8,
+use hdf5_pure::{AttrValue, CompoundTypeBuilder, Datatype, DatatypeByteOrder, File, FileBuilder};
+#[cfg(feature = "deflate")]
+use hdf5_pure::{DeflateLevel, LibVer};
+#[cfg(feature = "deflate")]
+use hdf5_pure_mat::options::Compression;
+use hdf5_pure_mat::options::OneDimensionalMode;
+use hdf5_pure_mat::{
+    self as mat, Complex32, Complex64, ComplexI8, ComplexI16, ComplexI32, ComplexI64, ComplexU8,
     ComplexU16, ComplexU32, ComplexU64, MatError, Matrix, Options,
-};
-use hdf5_pure::{
-    AttrValue, CompoundTypeBuilder, Datatype, DatatypeByteOrder, File, FileBuilder, LibVer,
 };
 use serde::{Deserialize, Serialize};
 
@@ -460,6 +461,7 @@ fn an_unlabelled_complex_integer_array_is_not_decoded_as_double() {
 
 /// The deflate path is shape-sensitive, and an empty array must stay
 /// unfiltered (a filtered zero-element dataset is what MATLAB chokes on).
+#[cfg(feature = "deflate")]
 #[test]
 fn compression_round_trips_and_leaves_the_empty_array_alone() {
     #[derive(Serialize, Deserialize, Debug, PartialEq)]
@@ -550,7 +552,7 @@ fn a_complex_vector_takes_the_configured_orientation_like_a_real_one() {
 
 #[test]
 fn the_builder_writes_complex_integers_in_every_scope() {
-    use hdf5_pure::mat::MatBuilder;
+    use hdf5_pure_mat::MatBuilder;
 
     let mut mb = MatBuilder::new(Options::default());
     mb.write_complex_i16("top", &[1, 2], &[(1, -1), (2, -2)])

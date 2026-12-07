@@ -11,13 +11,17 @@
 //! not what it produces. The one deliberate exception is the empty slice, and
 //! it has its own test below.
 
-use hdf5_pure::DeflateLevel;
-use hdf5_pure::mat::options::OneDimensionalMode;
-use hdf5_pure::mat::{
-    self, Complex32, Complex64, ComplexElement, ComplexI8, ComplexI16, ComplexI32, ComplexI64,
-    ComplexU8, ComplexU16, ComplexU32, ComplexU64, Compression, Options,
+use hdf5_pure::{AttrValue, File};
+#[cfg(feature = "deflate")]
+use hdf5_pure::{DeflateLevel, LibVer};
+#[cfg(feature = "deflate")]
+use hdf5_pure_mat::Compression;
+#[cfg(feature = "deflate")]
+use hdf5_pure_mat::options::OneDimensionalMode;
+use hdf5_pure_mat::{
+    self as mat, Complex32, Complex64, ComplexElement, ComplexI8, ComplexI16, ComplexI32,
+    ComplexI64, ComplexU8, ComplexU16, ComplexU32, ComplexU64, Options,
 };
-use hdf5_pure::{AttrValue, File, LibVer};
 use serde::{Deserialize, Serialize, Serializer};
 
 /// A single pair, odd and even counts, and an element count past `u16::MAX`.
@@ -115,6 +119,7 @@ fn a_bulk_written_array_reads_back_element_wise() {
 /// above run under the defaults only, which would not notice a bulk path that
 /// had grown a writer of its own and quietly stopped compressing or
 /// reorienting.
+#[cfg(feature = "deflate")]
 #[test]
 fn options_reach_a_bulk_array_the_same_way() {
     #[derive(Serialize)]

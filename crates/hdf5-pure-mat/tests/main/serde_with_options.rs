@@ -1,14 +1,16 @@
 #![cfg(feature = "serde")]
 //! Tests for the new `to_bytes_with_options` / `to_file_with_options` API.
 
-use hdf5_pure::DeflateLevel;
-use hdf5_pure::mat::{
-    self, Compression, EmptyMarkerEncoding, EmptySequencePolicy, InvalidNamePolicy, MatError,
+use hdf5_pure::{AttrValue, File};
+#[cfg(feature = "deflate")]
+use hdf5_pure::{DeflateLevel, LibVer};
+#[cfg(feature = "deflate")]
+use hdf5_pure_mat::Compression;
+use hdf5_pure_mat::{
+    self as mat, EmptyMarkerEncoding, EmptySequencePolicy, InvalidNamePolicy, MatError,
     OneDimensionalMode, Options, StringClass,
 };
-use hdf5_pure::{AttrValue, File, LibVer};
 use serde::{Deserialize, Serialize};
-
 use test_util::temp;
 
 #[derive(Serialize, Deserialize, Debug, PartialEq)]
@@ -82,11 +84,13 @@ fn error_policy_rejects_keywords() {
     assert_eq!(actual, "invalid MATLAB name: end");
 }
 
+#[cfg(feature = "deflate")]
 #[derive(Serialize)]
 struct Big {
     payload: Vec<f64>,
 }
 
+#[cfg(feature = "deflate")]
 #[test]
 fn deflate_compression_shrinks_repetitive_data() {
     // 1 MB of zeros should compress dramatically.
