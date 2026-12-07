@@ -1,0 +1,27 @@
+[package]
+name = "hdf5-pure-mat"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+description = "MATLAB v7.3 (.mat) file conventions and writers on top of hdf5-pure"
+include = ["/src/**", "/LICENSE-*", "/README.md"]
+
+[features]
+default = ["checksum", "deflate"]
+checksum = ["hdf5-pure/checksum"]
+deflate = ["hdf5-pure/deflate"]
+fast-deflate = ["deflate", "hdf5-pure/fast-deflate"]
+serde = ["dep:serde", "hdf5-pure/serde"]
+
+[dependencies]
+hdf5-pure = { workspace = true, features = ["std"] }
+serde = { workspace = true, optional = true }
+
+[dev-dependencies]
+rstest.workspace = true
+serde_json = "1"
+
+[lints]
+workspace = true

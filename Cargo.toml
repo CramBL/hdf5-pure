@@ -42,6 +42,10 @@ members = ["crates/*"]
 exclude = ["fuzz"]
 resolver = "3"
 
+# Ignore workspace dependencies with no workspace consumer.
+[workspace.metadata.cargo-shear]
+ignored = ["hdf5-pure-mat"]
+
 # The metadata every published crate shares. The release tooling writes the version here and below.
 [workspace.package]
 version = "0.48.0"
@@ -54,11 +58,12 @@ categories = ["science", "no-std"]
 
 # Workspace crates, the published ones at the exact release, and versions several crates share.
 [workspace.dependencies]
-hdf5-pure = { path = ".", default-features = false }
+hdf5-pure = { path = ".", version = "=0.48.0", default-features = false }
 hdf5-pure-core = { path = "crates/hdf5-pure-core", version = "=0.48.0", default-features = false }
 hdf5-pure-data = { path = "crates/hdf5-pure-data", version = "=0.0.0", default-features = false }
 hdf5-pure-filter = { path = "crates/hdf5-pure-filter", version = "=0.48.0", default-features = false }
 hdf5-pure-format = { path = "crates/hdf5-pure-format", version = "=0.48.0", default-features = false }
+hdf5-pure-mat = { path = "crates/hdf5-pure-mat", version = "=0.48.0", default-features = false }
 hdf5-pure-metadata = { path = "crates/hdf5-pure-metadata", version = "=0.0.0", default-features = false }
 hdf5-pure-space = { path = "crates/hdf5-pure-space", version = "=0.48.0", default-features = false }
 test-util = { path = "crates/test-util" }
@@ -78,6 +83,7 @@ mimalloc = "0.1"
 ndarray = ">=0.16, <0.18"
 proptest = "1"
 rstest = "0.27"
+serde = { version = "1", default-features = false, features = ["derive", "alloc"] }
 tempfile = "3"
 
 [workspace.lints.rust]
