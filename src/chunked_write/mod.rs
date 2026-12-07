@@ -24,7 +24,6 @@ use hdf5_pure_format::__private::SlotOccupancy;
 use hdf5_pure_format::__private::write;
 
 use crate::DeflateLevel;
-#[cfg(any(test, doc))]
 use crate::FillTime;
 #[cfg(feature = "zfp")]
 use crate::ZfpRate;
@@ -536,6 +535,61 @@ impl ChunkOptions {
         match allocation {
             StorageAllocation::Unallocated if self.unallocated_pipeline.is_some() => true,
             _ => !self.filters.is_empty(),
+        }
+    }
+
+    /// Prepares a [`PreparedChunkPayload`] for `allocation` using these chunk options.
+    ///
+    /// For [`StorageAllocation::Allocated`], builds the configured filter pipeline and encodes
+    /// dataset chunks from `raw_data`. For [`StorageAllocation::Unallocated`], prepares an empty
+    /// chunk list and preserves any retained unallocated filter pipeline message, or builds and
+    /// serializes one from the configured filters when none is retained.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`FormatError::InvalidChunkGeometry`] if the chunk byte size overflows [`u64`] or
+    /// exceeds the single-chunk allocation limit, [`FormatError::ValueTooLargeForRepresentation`]
+    /// if a chunk dimension exceeds [`u32::MAX`], or [`FormatError::ValueTooLargeForPlatform`] if
+    /// an element size or chunk length exceeds [`usize::MAX`]. Returns filter-pipeline errors from [`Self::build_pipeline`] and
+    /// [`Self::build_pipeline_with`], and chunk-encoding errors from
+    /// [`PreparedChunkPayload::encode_allocated`].
+    pub(crate) fn encode_payload(
+        &self,
+        ctx: ChunkContext<'_>,
+        shape: &[u64],
+        fill: FillPattern<'_>,
+        fill_time: FillTime,
+        allocation: StorageAllocation,
+        raw_data: &[u8],
+    ) -> Result<PreparedChunkPayload, FormatError> {
+        let element_size = ctx.element_size.narrow::<NonZeroUsize>()?;
+        LogicalChunkSize::bounded(ctx.chunk_dims, element_size)?.narrow::<u32>()?;
+        let flags = self.layout_flags();
+        match allocation {
+            StorageAllocation::Allocated => {
+                let mut scratch = FilterScratch::new();
+                let pipeline = self.build_pipeline_with(&mut scratch, &ctx, fill)?;
+                PreparedChunkPayload::encode_allocated(
+                    &mut scratch,
+                    pipeline.as_ref(),
+                    ctx,
+                    flags,
+                    shape,
+                    fill,
+                    fill_time,
+                    raw_data,
+                )
+            }
+            StorageAllocation::Unallocated => {
+                let pipeline_message = if let Some(retained) = &self.unallocated_pipeline {
+                    Some(retained.as_bytes().to_vec())
+                } else {
+                    self.build_pipeline(&ctx, fill)?
+                        .as_ref()
+                        .map(FilterPipeline::to_bytes)
+                };
+                PreparedChunkPayload::unallocated(ctx, flags, pipeline_message)
+            }
         }
     }
 }
@@ -1559,8 +1613,7 @@ pub(crate) fn compress_chunks(
         options.has_filters(allocation),
         allocation,
     )?;
-    let payload =
-        PreparedChunkPayload::encode(options, ctx, shape, fill, fill_time, allocation, raw_data)?;
+    let payload = options.encode_payload(ctx, shape, fill, fill_time, allocation, raw_data)?;
     CompressedChunkSet::from_prepared(index, payload)
 }
 
