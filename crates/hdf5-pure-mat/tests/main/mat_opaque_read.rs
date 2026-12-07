@@ -267,7 +267,10 @@ fn dangling_heap_reference_is_an_error_not_a_panic() {
 
     #[derive(Deserialize)]
     struct Doc {
-        #[allow(dead_code)]
+        #[expect(
+            dead_code,
+            reason = "deserialization fails before the field can be read"
+        )]
         ts: MatDatetime,
     }
     let result: Result<Doc, _> = mat::from_bytes(&bytes);

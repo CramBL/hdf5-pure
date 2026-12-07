@@ -209,7 +209,7 @@ fn our_refs_objects_carry_their_own_path() {
         // Everything else — root variables, struct fields, `#subsystem#/MCOS`,
         // and the fields inside an interned struct — carries no H5PATH. MATLAB
         // stamps some of those, but with a value that is not their path (see
-        // `mat::builder::refs_h5path`), and a wrong path is worse than none.
+        // `builder::refs_h5path`), and a wrong path is worse than none.
         let stray: Vec<_> = objects
             .iter()
             .filter(|object| object.attrs.contains_key(H5PATH) && !is_refs_member(&object.path))

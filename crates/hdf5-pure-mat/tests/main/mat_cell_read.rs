@@ -6,8 +6,8 @@
 //! interspersed, nested cells) to a MATLAB cell array: the parent dataset holds
 //! object references into the hidden `#refs#` group. These tests round-trip
 //! such values through the pure-Rust reader, which resolves those references and
-//! reconstructs the cell. They use only `hdf5_pure` (no reference C library), so
-//! they run without cmake.
+//! reconstructs the cell. They use only `hdf5_pure_mat` and `hdf5_pure` (no
+//! reference C library), so they run without cmake.
 
 use std::collections::BTreeMap;
 

@@ -1,4 +1,4 @@
-//! Direct tests for the public `mat::MatBuilder` API.
+//! Direct tests for the public `MatBuilder` API.
 
 use hdf5_pure::{AttrValue, DeflateLevel, File, LibVer};
 use hdf5_pure_mat::{Compression, MatBuilder, MatClass, MatError, Options, StringClass};
@@ -26,6 +26,7 @@ fn scalar_numeric_classes() {
     assert_eq!(mat_file::class(&f, "i").as_deref(), Some("int32"));
     assert_eq!(mat_file::class(&f, "b").as_deref(), Some("uint8"));
     assert_eq!(mat_file::class(&f, "flag").as_deref(), Some("logical"));
+    drop(f);
     std::fs::remove_file(path).unwrap();
 }
 
@@ -42,6 +43,8 @@ fn vector_round_trips_with_class() {
     let ds = f.dataset("v").unwrap();
     assert_eq!(ds.read_f64().unwrap(), vec![1.0, 2.0, 3.0, 4.0]);
     assert_eq!(mat_file::class(&f, "v").as_deref(), Some("double"));
+    drop(ds);
+    drop(f);
     std::fs::remove_file(path).unwrap();
 }
 
@@ -76,6 +79,7 @@ fn struct_with_fields() {
         mat_file::class(&f, "payload/label").as_deref(),
         Some("char")
     );
+    drop(f);
     std::fs::remove_file(path).unwrap();
 }
 
@@ -107,6 +111,7 @@ fn cell_with_mixed_elements() {
         mat_file::class(&f, "#refs#/ref_0000000000000002").as_deref(),
         Some("char")
     );
+    drop(f);
     std::fs::remove_file(path).unwrap();
 }
 
@@ -145,6 +150,7 @@ fn nested_struct_and_cell() {
         mat_file::class(&f, "#refs#/ref_0000000000000001").as_deref(),
         Some("uint32")
     );
+    drop(f);
     std::fs::remove_file(path).unwrap();
 }
 
@@ -177,6 +183,9 @@ fn string_object_emits_subsystem() {
     );
     // 5 helpers + 1 string payload = 6 entries total.
     assert_eq!(sub.shape().unwrap(), vec![1, 6]);
+    drop(sub);
+    drop(ds);
+    drop(f);
     std::fs::remove_file(path).unwrap();
 }
 
@@ -201,6 +210,7 @@ fn name_sanitization_handles_keyword() {
         mat_file::class(&f, "payload/end_").as_deref(),
         Some("uint32")
     );
+    drop(f);
     std::fs::remove_file(path).unwrap();
 }
 
@@ -243,6 +253,8 @@ fn empty_marker_data_as_dims_default() {
         other => panic!("unexpected: {other:?}"),
     };
     assert_eq!(empty, 1);
+    drop(ds);
+    drop(f);
     std::fs::remove_file(path).unwrap();
 }
 
