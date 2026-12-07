@@ -67,6 +67,10 @@ use crate::edit::allocation::{
 };
 use crate::edit::retirement::ChunkAllocation;
 use crate::edit::{self, LOSSY_TAIL_REFUSAL};
+use crate::encoded_chunk::AppendExtentVisibility;
+use crate::encoded_chunk::AppendTailRequest;
+use crate::encoded_chunk::EncodedAppendChunks;
+use crate::encoded_chunk::EncodedChunk;
 use crate::error::{Error, FormatError};
 use crate::fill_value::FillPattern;
 use crate::filter_pipeline::FilterPipeline;
@@ -74,10 +78,6 @@ use crate::filters::{self, ChunkContext, FilterScratch};
 use crate::message_flags::MessageFlags;
 use crate::message_type::MessageType;
 use crate::object_graph::ObjectId;
-use crate::prepared_chunk::AppendExtentVisibility;
-use crate::prepared_chunk::AppendTailRequest;
-use crate::prepared_chunk::PreparedAppendChunks;
-use crate::prepared_chunk::PreparedChunk;
 #[cfg(test)]
 use crate::source::PhysicalBytes;
 use crate::source::PhysicalView;
@@ -2016,9 +2016,9 @@ pub(crate) struct AppendPlan {
     /// The chunks to write, each with its stored bytes and its filter mask, in element order from
     /// `n_full`. The first is the rewritten trailing chunk when the current length is not a
     /// multiple of the chunk length.
-    chunks: Vec<PreparedChunk>,
+    chunks: Vec<EncodedChunk>,
     /// Filtered replacement for a completed unfiltered tail, published after the new extent.
-    completed_tail: Option<PreparedChunk>,
+    completed_tail: Option<EncodedChunk>,
     /// Captured tail reference and allocation retained until replacement publication.
     predecessor: Option<CapturedChunkReference>,
     /// Element index the first new chunk occupies.
@@ -2184,10 +2184,10 @@ pub(crate) fn plan_ea_append<F: Store>(
     } else {
         (None, None)
     };
-    let PreparedAppendChunks {
+    let EncodedAppendChunks {
         chunks,
         completed_tail,
-    } = PreparedAppendChunks::encode(
+    } = EncodedAppendChunks::encode(
         &mut scratch,
         pipeline,
         ctx,
@@ -2268,10 +2268,10 @@ pub(crate) fn plan_initial_ea_append(
     .dense_prefix_stats(num_chunks)?;
     let fields = AppendFields::new(widths, new_elems, stats)?;
     let ctx = filters::chunk_context_from_datatype(spatial, datatype)?;
-    let PreparedAppendChunks {
+    let EncodedAppendChunks {
         chunks,
         completed_tail,
-    } = PreparedAppendChunks::encode(
+    } = EncodedAppendChunks::encode(
         &mut FilterScratch::new(),
         pipeline,
         ctx,

@@ -36,13 +36,14 @@ pub enum StorageAllocation {
     Unallocated,
 }
 
-/// Encoded chunks and width-independent metadata prepared from dataset element bytes.
+/// Encoded chunks and width-independent metadata for a chunked dataset.
 ///
-/// [`PreparedChunkPayload::encode_allocated`] and [`PreparedChunkPayload::unallocated`] prepare
-/// chunks and metadata without file widths or chunk-index planning.
+/// [`EncodedChunkPayload::encode_allocated`] encodes dataset element bytes into chunks, and
+/// [`EncodedChunkPayload::unallocated`] creates an unallocated payload with an empty chunk list.
+/// Both run without file widths or chunk-index planning.
 #[derive(Debug)]
-pub struct PreparedChunkPayload {
-    chunks: Vec<PreparedChunk>,
+pub struct EncodedChunkPayload {
+    chunks: Vec<EncodedChunk>,
     chunk_dims_u32: Vec<u32>,
     element_size: NonZeroU32,
     chunk_bytes: u32,
@@ -51,7 +52,7 @@ pub struct PreparedChunkPayload {
     pipeline_message: Option<Vec<u8>>,
 }
 
-impl PreparedChunkPayload {
+impl EncodedChunkPayload {
     /// Encodes dataset chunks from `raw_data` into an allocated payload.
     ///
     /// # Errors
@@ -59,7 +60,7 @@ impl PreparedChunkPayload {
     /// Returns [`FormatError::InvalidChunkGeometry`] if a chunk exceeds [`u32::MAX`] bytes,
     /// [`FormatError::ValueTooLargeForRepresentation`] if a chunk dimension exceeds [`u32::MAX`],
     /// or [`FormatError::ValueTooLargeForPlatform`] if an element size or chunk length exceeds
-    /// [`usize::MAX`]. Propagates chunk encoding errors from [`PreparedChunk::encode_dataset`].
+    /// [`usize::MAX`]. Propagates chunk encoding errors from [`EncodedChunk::encode_dataset`].
     #[expect(
         clippy::too_many_arguments,
         reason = "the allocated payload constructor takes the independent chunk-encoding inputs directly"
@@ -78,7 +79,7 @@ impl PreparedChunkPayload {
         let element_size = ctx.element_size.narrow::<NonZeroUsize>()?;
         let chunk_bytes: u32 = LogicalChunkSize::bounded(chunk_dims, element_size)?.narrow()?;
         let pipeline_message = pipeline.map(FilterPipeline::to_bytes);
-        let chunks = PreparedChunk::encode_dataset(
+        let chunks = EncodedChunk::encode_dataset(
             scratch,
             pipeline,
             ctx,
@@ -129,7 +130,7 @@ impl PreparedChunkPayload {
     }
 
     #[cfg(test)]
-    fn chunks(&self) -> &[PreparedChunk] {
+    fn chunks(&self) -> &[EncodedChunk] {
         &self.chunks
     }
 
@@ -149,7 +150,7 @@ impl PreparedChunkPayload {
     }
 
     /// Consumes the payload and returns its encoded chunks and metadata.
-    pub fn into_parts(self) -> PreparedChunkPayloadParts {
+    pub fn into_parts(self) -> EncodedChunkPayloadParts {
         let Self {
             chunks,
             chunk_dims_u32,
@@ -159,7 +160,7 @@ impl PreparedChunkPayload {
             allocation,
             pipeline_message,
         } = self;
-        PreparedChunkPayloadParts {
+        EncodedChunkPayloadParts {
             chunks,
             chunk_dims_u32,
             element_size,
@@ -171,9 +172,9 @@ impl PreparedChunkPayload {
     }
 }
 
-/// Owned fields extracted from [`PreparedChunkPayload`] for chunk-index assembly.
-pub struct PreparedChunkPayloadParts {
-    pub chunks: Vec<PreparedChunk>,
+/// Owned fields extracted from [`EncodedChunkPayload`] for chunk-index assembly.
+pub struct EncodedChunkPayloadParts {
+    pub chunks: Vec<EncodedChunk>,
     pub chunk_dims_u32: Vec<u32>,
     pub element_size: NonZeroU32,
     pub chunk_bytes: u32,
@@ -185,12 +186,12 @@ pub struct PreparedChunkPayloadParts {
 /// A chunk ready to be written: its stored bytes, and whether a reader runs them through the
 /// filter pipeline, with the mask of a filtered chunk.
 #[derive(Debug)]
-pub struct PreparedChunk {
+pub struct EncodedChunk {
     bytes: Vec<u8>,
     filtering: ChunkFiltering,
 }
 
-impl PreparedChunk {
+impl EncodedChunk {
     /// Encodes the whole chunks of a dataset in dense row-major order.
     ///
     /// The encoder borrows complete contiguous input from `raw` for filtered chunks or gathers
@@ -238,7 +239,7 @@ impl PreparedChunk {
         let mut gathered = Vec::new();
         traversal.visit(|chunk| {
             let encoding = ChunkEncoding::for_extent(flags, ctx.chunk_dims, shape, chunk.offsets());
-            let prepared = match (encoding, pipeline) {
+            let encoded = match (encoding, pipeline) {
                 (ChunkEncoding::Filtered, Some(pipeline)) => {
                     let logical = match chunk.contiguous(raw)? {
                         Some(logical) => logical,
@@ -257,7 +258,7 @@ impl PreparedChunk {
                     Self::encode(scratch, pipeline, ctx, encoding, logical)?
                 }
             };
-            chunks.push(prepared);
+            chunks.push(encoded);
             Ok(())
         })?;
         Ok(chunks)
@@ -361,16 +362,16 @@ impl PreparedChunk {
 /// The encoded chunk for a rank-1 single-chunk append, with any filtered replacement for a
 /// completed partial tail.
 #[derive(Debug)]
-pub struct PreparedSingleAppendChunk {
+pub struct EncodedSingleAppendChunk {
     /// The encoded chunk for slot zero.
-    pub chunk: PreparedChunk,
+    pub chunk: EncodedChunk,
     /// A filtered replacement for [`chunk`](Self::chunk) when a partial edge chunk becomes full
     /// under [`AppendExtentVisibility::CurrentAndPublished`], a lossy pipeline, and
     /// `DONT_FILTER_PARTIAL_BOUND_CHUNKS`.
-    pub completed_tail: Option<PreparedChunk>,
+    pub completed_tail: Option<EncodedChunk>,
 }
 
-impl PreparedSingleAppendChunk {
+impl EncodedSingleAppendChunk {
     /// Encodes the single chunk of a rank-1 append in slot zero.
     ///
     /// # Errors
@@ -381,7 +382,7 @@ impl PreparedSingleAppendChunk {
     /// [`FormatError::ValueTooLargeForPlatform`] if a byte length exceeds [`usize::MAX`]. Returns
     /// [`FormatError::UnreadableFillValue`] if padding is needed and `request.fill` is
     /// [`FillPattern::UNKNOWN`]. Returns the errors of [`LogicalChunkSize::bounded`] and
-    /// [`PreparedChunk::encode`].
+    /// [`EncodedChunk::encode`].
     pub fn encode(
         scratch: &mut FilterScratch,
         pipeline: Option<&FilterPipeline>,
@@ -408,16 +409,16 @@ impl PreparedSingleAppendChunk {
 /// The encoded chunks for a rank-1 append tail, with any filtered replacement for a completed
 /// partial tail.
 #[derive(Debug)]
-pub struct PreparedAppendChunks {
+pub struct EncodedAppendChunks {
     /// The encoded chunks covering the append's affected slots in ascending slot order.
-    pub chunks: Vec<PreparedChunk>,
+    pub chunks: Vec<EncodedChunk>,
     /// A filtered replacement for the first chunk in [`chunks`](Self::chunks) when a partial edge
     /// chunk becomes full under [`AppendExtentVisibility::CurrentAndPublished`], a lossy pipeline,
     /// and `DONT_FILTER_PARTIAL_BOUND_CHUNKS`.
-    pub completed_tail: Option<PreparedChunk>,
+    pub completed_tail: Option<EncodedChunk>,
 }
 
-impl PreparedAppendChunks {
+impl EncodedAppendChunks {
     /// Encodes every chunk slot touched by a rank-1 append.
     ///
     /// The encoder assembles each chunk from any live prefix in the first slot, the appended bytes
@@ -432,7 +433,7 @@ impl PreparedAppendChunks {
     /// a byte length exceeds [`usize::MAX`]. Returns [`FormatError::AllocationFailed`] if
     /// reserving the output vector fails. Returns [`FormatError::UnreadableFillValue`] if padding
     /// is needed and `request.fill` is [`FillPattern::UNKNOWN`]. Returns the errors of
-    /// [`LogicalChunkSize::bounded`] and [`PreparedChunk::encode`].
+    /// [`LogicalChunkSize::bounded`] and [`EncodedChunk::encode`].
     pub fn encode(
         scratch: &mut FilterScratch,
         pipeline: Option<&FilterPipeline>,
@@ -578,7 +579,7 @@ impl<'a> CheckedAppendTail<'a> {
         slot: u64,
         position: &mut usize,
         scratch_chunk: &mut Vec<u8>,
-    ) -> Result<(PreparedChunk, Option<PreparedChunk>), FormatError> {
+    ) -> Result<(EncodedChunk, Option<EncodedChunk>), FormatError> {
         let is_first = slot == self.first_slot;
         let slot_prefix_bytes = if is_first { self.prefix_bytes } else { 0 };
         let take = (self.appended.len() - *position).min(self.chunk_bytes - slot_prefix_bytes);
@@ -641,7 +642,7 @@ impl<'a> CheckedAppendTail<'a> {
                 &*scratch_chunk
             };
             return Ok((
-                PreparedChunk::encode_filtered(scratch, pipeline, ctx, logical)?,
+                EncodedChunk::encode_filtered(scratch, pipeline, ctx, logical)?,
                 None,
             ));
         }
@@ -672,7 +673,7 @@ impl<'a> CheckedAppendTail<'a> {
         }
 
         let completed_tail = if needs_completed_tail && let Some(pipeline) = pipeline {
-            Some(PreparedChunk::encode_filtered(
+            Some(EncodedChunk::encode_filtered(
                 scratch, pipeline, ctx, &logical,
             )?)
         } else {
@@ -680,7 +681,7 @@ impl<'a> CheckedAppendTail<'a> {
         };
 
         Ok((
-            PreparedChunk::encode(scratch, pipeline, ctx, encoding, logical)?,
+            EncodedChunk::encode(scratch, pipeline, ctx, encoding, logical)?,
             completed_tail,
         ))
     }
@@ -826,7 +827,7 @@ mod tests {
         #[case] filters: usize,
         #[case] filter_mask: u32,
     ) {
-        let chunk = PreparedChunk::encode(
+        let chunk = EncodedChunk::encode(
             &mut FilterScratch::new(),
             Some(&shuffles(filters)),
             basic_chunk_context(&[4], 4),
@@ -859,7 +860,7 @@ mod tests {
         #[case] logical_len: usize,
         #[case] reason: &str,
     ) {
-        let err = PreparedChunk::encode(
+        let err = EncodedChunk::encode(
             &mut FilterScratch::new(),
             Some(&pipeline),
             basic_chunk_context(&[4], 4),
@@ -885,7 +886,7 @@ mod tests {
         let logical = vec![7; 16];
         let pointer = logical.as_ptr();
         let pipeline = with_pipeline.then(|| shuffles(1));
-        let chunk = PreparedChunk::encode(
+        let chunk = EncodedChunk::encode(
             &mut FilterScratch::new(),
             pipeline.as_ref(),
             basic_chunk_context(&[4], 4),
@@ -902,7 +903,7 @@ mod tests {
     #[case::short(12)]
     #[case::long(20)]
     fn borrowed_encoding_rejects_a_logical_chunk_of_another_length(#[case] len: usize) {
-        let error = PreparedChunk::encode_filtered(
+        let error = EncodedChunk::encode_filtered(
             &mut FilterScratch::new(),
             &shuffles(1),
             basic_chunk_context(&[4], 4),
@@ -927,7 +928,7 @@ mod tests {
     ) {
         let fill_bytes = (-99_i32).to_le_bytes();
         let fill = FillPattern::new(FillTime::IfSet, Some(&fill_bytes), nz(4));
-        let prepared = PreparedAppendChunks::encode(
+        let encoded = EncodedAppendChunks::encode(
             &mut FilterScratch::new(),
             None,
             basic_chunk_context(&[4], 4),
@@ -942,12 +943,12 @@ mod tests {
             },
         )
         .unwrap();
-        assert!(prepared.completed_tail.is_none());
-        assert_eq!(prepared.chunks.len(), 2);
-        assert_eq!(prepared.chunks[0].bytes(), i32_bytes(first_expected));
-        assert_eq!(prepared.chunks[0].filter_mask(), 0);
-        assert_eq!(prepared.chunks[1].bytes(), i32_bytes(second_expected));
-        assert_eq!(prepared.chunks[1].filter_mask(), 0);
+        assert!(encoded.completed_tail.is_none());
+        assert_eq!(encoded.chunks.len(), 2);
+        assert_eq!(encoded.chunks[0].bytes(), i32_bytes(first_expected));
+        assert_eq!(encoded.chunks[0].filter_mask(), 0);
+        assert_eq!(encoded.chunks[1].bytes(), i32_bytes(second_expected));
+        assert_eq!(encoded.chunks[1].filter_mask(), 0);
     }
 
     #[rstest]
@@ -1006,7 +1007,7 @@ mod tests {
         let prefix_values: Vec<i32> = (100..100 + i32::try_from(partial).unwrap()).collect();
         let appended_values: Vec<i32> = (200..200 + i32::try_from(added).unwrap()).collect();
         let mut scratch = FilterScratch::new();
-        let prepared = PreparedAppendChunks::encode(
+        let encoded = EncodedAppendChunks::encode(
             &mut scratch,
             Some(&pipeline),
             ctx,
@@ -1021,11 +1022,11 @@ mod tests {
             },
         )
         .unwrap();
-        assert!(prepared.completed_tail.is_none());
-        assert_eq!(prepared.chunks.len(), expected_masks.len());
+        assert!(encoded.completed_tail.is_none());
+        assert_eq!(encoded.chunks.len(), expected_masks.len());
         let mut combined = prefix_values;
         combined.extend_from_slice(&appended_values);
-        for (index, ((chunk, &mask), &is_filtered)) in prepared
+        for (index, ((chunk, &mask), &is_filtered)) in encoded
             .chunks
             .iter()
             .zip(expected_masks)
@@ -1042,7 +1043,7 @@ mod tests {
             }
             let raw = i32_bytes(&logical);
             let expected_bytes = if is_filtered {
-                PreparedChunk::encode_filtered(&mut scratch, &pipeline, ctx, &raw)
+                EncodedChunk::encode_filtered(&mut scratch, &pipeline, ctx, &raw)
                     .unwrap()
                     .bytes()
                     .to_vec()
@@ -1109,7 +1110,7 @@ mod tests {
         let prefix_values: Vec<f32> = (0..partial).map(|i| 1.25 + i as f32).collect();
         let appended_values: Vec<f32> = (0..added).map(|i| 10.5 + i as f32).collect();
         let mut scratch = FilterScratch::new();
-        let prepared = PreparedAppendChunks::encode(
+        let encoded = EncodedAppendChunks::encode(
             &mut scratch,
             Some(&pipeline),
             ctx,
@@ -1124,17 +1125,17 @@ mod tests {
             },
         )
         .unwrap();
-        assert_eq!(prepared.chunks.len(), 1);
-        assert_eq!(prepared.chunks[0].filter_mask(), expected_first_mask);
-        assert_eq!(prepared.completed_tail.is_some(), expects_completed_tail);
-        if let Some(completed) = &prepared.completed_tail {
+        assert_eq!(encoded.chunks.len(), 1);
+        assert_eq!(encoded.chunks[0].filter_mask(), expected_first_mask);
+        assert_eq!(encoded.completed_tail.is_some(), expects_completed_tail);
+        if let Some(completed) = &encoded.completed_tail {
             assert_eq!(completed.filter_mask(), 0);
             let mut full = f32_bytes(&prefix_values);
             full.extend_from_slice(&f32_bytes(&appended_values));
             let expected =
-                PreparedChunk::encode_filtered(&mut scratch, &pipeline, ctx, &full).unwrap();
+                EncodedChunk::encode_filtered(&mut scratch, &pipeline, ctx, &full).unwrap();
             assert_eq!(completed.bytes(), expected.bytes());
-            assert_eq!(prepared.chunks[0].bytes(), full.as_slice());
+            assert_eq!(encoded.chunks[0].bytes(), full.as_slice());
         }
     }
 
@@ -1147,7 +1148,7 @@ mod tests {
         #[case] live_prefix: Option<Vec<u8>>,
         #[case] expected_chunks: usize,
     ) {
-        let prepared = PreparedAppendChunks::encode(
+        let encoded = EncodedAppendChunks::encode(
             &mut FilterScratch::new(),
             None,
             basic_chunk_context(&[4], 4),
@@ -1162,13 +1163,13 @@ mod tests {
             },
         )
         .unwrap();
-        assert!(prepared.completed_tail.is_none());
-        assert_eq!(prepared.chunks.len(), expected_chunks);
+        assert!(encoded.completed_tail.is_none());
+        assert_eq!(encoded.chunks.len(), expected_chunks);
     }
 
     #[test]
     fn append_tail_rejects_unknown_fill_when_padding_is_needed() {
-        let error = PreparedAppendChunks::encode(
+        let error = EncodedAppendChunks::encode(
             &mut FilterScratch::new(),
             None,
             basic_chunk_context(&[4], 4),
@@ -1235,7 +1236,7 @@ mod tests {
         #[case] appended: &[u8],
         #[case] reason: &'static str,
     ) {
-        let error = PreparedAppendChunks::encode(
+        let error = EncodedAppendChunks::encode(
             &mut FilterScratch::new(),
             None,
             basic_chunk_context(chunk_dims, 4),
@@ -1266,7 +1267,7 @@ mod tests {
         let ctx = filters::chunk_context_from_datatype(&[4], &datatype).unwrap();
         let pipeline = lossy_float_scale_offset(ctx);
         let mut scratch = FilterScratch::new();
-        let prepared = PreparedSingleAppendChunk::encode(
+        let encoded = EncodedSingleAppendChunk::encode(
             &mut scratch,
             Some(&pipeline),
             ctx,
@@ -1282,11 +1283,11 @@ mod tests {
         )
         .unwrap();
         let full = f32_bytes(&[1.25, 2.25, 3.5, 4.5]);
-        assert_eq!(prepared.chunk.bytes(), full.as_slice());
-        assert_eq!(prepared.chunk.filter_mask(), 0b1);
-        let completed = prepared.completed_tail.unwrap();
+        assert_eq!(encoded.chunk.bytes(), full.as_slice());
+        assert_eq!(encoded.chunk.filter_mask(), 0b1);
+        let completed = encoded.completed_tail.unwrap();
         assert_eq!(completed.filter_mask(), 0);
-        let expected = PreparedChunk::encode_filtered(&mut scratch, &pipeline, ctx, &full).unwrap();
+        let expected = EncodedChunk::encode_filtered(&mut scratch, &pipeline, ctx, &full).unwrap();
         assert_eq!(completed.bytes(), expected.bytes());
     }
 
@@ -1299,7 +1300,7 @@ mod tests {
         #[case] new_dim: u64,
         #[case] values: &[i32],
     ) {
-        let error = PreparedSingleAppendChunk::encode(
+        let error = EncodedSingleAppendChunk::encode(
             &mut FilterScratch::new(),
             None,
             basic_chunk_context(&[4], 4),
@@ -1321,12 +1322,12 @@ mod tests {
     }
 
     #[test]
-    fn prepared_chunk_payload_encodes_filtered_and_partial_edge_chunks_without_index_state() {
+    fn encoded_chunk_payload_encodes_filtered_and_partial_edge_chunks_without_index_state() {
         let pipeline = shuffles(1);
         let fill_bytes = (-7_i32).to_le_bytes();
         let fill = FillPattern::new(FillTime::IfSet, Some(&fill_bytes), nz(4));
         let raw = i32_bytes(&[1, 2, 3, 4, 5, 6]);
-        let payload = PreparedChunkPayload::encode_allocated(
+        let payload = EncodedChunkPayload::encode_allocated(
             &mut FilterScratch::new(),
             Some(&pipeline),
             basic_chunk_context(&[4], 4),
@@ -1354,9 +1355,9 @@ mod tests {
     }
 
     #[test]
-    fn prepared_chunk_payload_preserves_unallocated_pipeline_message_without_chunks() {
+    fn encoded_chunk_payload_preserves_unallocated_pipeline_message_without_chunks() {
         let expected = shuffles(1).to_bytes();
-        let payload = PreparedChunkPayload::unallocated(
+        let payload = EncodedChunkPayload::unallocated(
             basic_chunk_context(&[4], 4),
             ChunkedLayoutFlags::NONE,
             Some(expected.clone()),

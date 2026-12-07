@@ -20,6 +20,7 @@ use crate::chunked_read::LogicalChunkSize;
 use crate::chunked_write;
 use crate::convert::{self, Narrow};
 use crate::dataspace::MaxExtent;
+use crate::encoded_chunk::EncodedChunk;
 use crate::error::FormatError;
 use crate::file_writer;
 use crate::fill_value::FillPattern;
@@ -27,7 +28,6 @@ use crate::filter_pipeline::{
     FILTER_SHUFFLE, FilterDescription, FilterPipeline, RetainedFilterPipeline,
 };
 use crate::filters::{self, FilterScratch};
-use crate::prepared_chunk::PreparedChunk;
 use crate::shared_message::ResolvedBody;
 
 #[test]
@@ -225,7 +225,7 @@ fn incremental_encoding_matches_collected_chunk_bytes(
         actual
             .chunks
             .iter()
-            .map(PreparedChunk::bytes)
+            .map(EncodedChunk::bytes)
             .collect::<Vec<_>>(),
         expected
     );
@@ -234,7 +234,7 @@ fn incremental_encoding_matches_collected_chunk_bytes(
         actual
             .chunks
             .iter()
-            .map(PreparedChunk::filter_mask)
+            .map(EncodedChunk::filter_mask)
             .collect::<Vec<_>>(),
         vec![0; expected.len()]
     );

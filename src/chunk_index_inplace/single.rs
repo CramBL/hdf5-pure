@@ -19,6 +19,10 @@ use crate::edit;
 use crate::edit::LOSSY_TAIL_REFUSAL;
 use crate::edit::LossyTailReencoding;
 use crate::edit::retirement::ChunkAllocation;
+use crate::encoded_chunk::AppendExtentVisibility;
+use crate::encoded_chunk::AppendTailRequest;
+use crate::encoded_chunk::EncodedChunk;
+use crate::encoded_chunk::EncodedSingleAppendChunk;
 use crate::error::Error;
 use crate::error::FormatError;
 use crate::fill_value::FillPattern;
@@ -26,10 +30,6 @@ use crate::filter_pipeline::FilterPipeline;
 use crate::filters;
 use crate::filters::FilterScratch;
 use crate::object_graph::ObjectId;
-use crate::prepared_chunk::AppendExtentVisibility;
-use crate::prepared_chunk::AppendTailRequest;
-use crate::prepared_chunk::PreparedChunk;
-use crate::prepared_chunk::PreparedSingleAppendChunk;
 use crate::source::PhysicalView;
 use crate::width::FormatWidths;
 
@@ -195,10 +195,10 @@ impl SingleIndex {
                 )
             })
             .transpose()?;
-        let PreparedSingleAppendChunk {
+        let EncodedSingleAppendChunk {
             chunk,
             completed_tail: completed,
-        } = PreparedSingleAppendChunk::encode(
+        } = EncodedSingleAppendChunk::encode(
             &mut scratch,
             pipeline,
             context,
@@ -411,9 +411,9 @@ pub(crate) struct SingleAppend {
     bytes: ReferenceBytes,
     dimension: [u8; 8],
     new_dim: u64,
-    chunk: PreparedChunk,
+    chunk: EncodedChunk,
     /// The final filtered chunk when extent publication requires an intermediate unfiltered chunk.
-    completed: Option<PreparedChunk>,
+    completed: Option<EncodedChunk>,
     predecessor: Option<ChunkAllocation>,
 }
 

@@ -35,6 +35,7 @@ use crate::convert::Narrow;
 use crate::data_layout::ChunkedLayoutFlags;
 use crate::data_layout::DONT_FILTER_PARTIAL_BOUND_CHUNKS;
 use crate::dataspace::{Dataspace, MaxExtent};
+use crate::encoded_chunk::{EncodedChunk, EncodedChunkPayload, EncodedChunkPayloadParts};
 use crate::error::FormatError;
 use crate::file_emission::EmissionError;
 use crate::fill_value::FillPattern;
@@ -45,7 +46,6 @@ use crate::filter_pipeline::{
 use crate::filters::ChunkContext;
 use crate::filters::FilterScratch;
 use crate::layout_info::FilterId;
-use crate::prepared_chunk::{PreparedChunk, PreparedChunkPayload, PreparedChunkPayloadParts};
 use crate::scaleoffset::{self, FillAvailability, ScaleOffset};
 use crate::width::FormatWidths;
 use crate::width::LengthWidth;
@@ -540,12 +540,12 @@ impl ChunkOptions {
         }
     }
 
-    /// Prepares a [`PreparedChunkPayload`] for `allocation` using these chunk options.
+    /// Encodes dataset chunks or creates an unallocated [`EncodedChunkPayload`] for `allocation`.
     ///
     /// For [`StorageAllocation::Allocated`], builds the configured filter pipeline and encodes
-    /// dataset chunks from `raw_data`. For [`StorageAllocation::Unallocated`], prepares an empty
-    /// chunk list and preserves any retained unallocated filter pipeline message, or builds and
-    /// serializes one from the configured filters when none is retained.
+    /// dataset chunks from `raw_data`. For [`StorageAllocation::Unallocated`], creates an
+    /// unallocated payload with an empty chunk list, keeping any retained filter pipeline message
+    /// or building and serializing one from the configured filters.
     ///
     /// # Errors
     ///
@@ -554,7 +554,7 @@ impl ChunkOptions {
     /// if a chunk dimension exceeds [`u32::MAX`], or [`FormatError::ValueTooLargeForPlatform`] if
     /// an element size or chunk length exceeds [`usize::MAX`]. Returns filter-pipeline errors from [`Self::build_pipeline`] and
     /// [`Self::build_pipeline_with`], and chunk-encoding errors from
-    /// [`PreparedChunkPayload::encode_allocated`].
+    /// [`EncodedChunkPayload::encode_allocated`].
     pub(crate) fn encode_payload(
         &self,
         ctx: ChunkContext<'_>,
@@ -563,7 +563,7 @@ impl ChunkOptions {
         fill_time: FillTime,
         allocation: StorageAllocation,
         raw_data: &[u8],
-    ) -> Result<PreparedChunkPayload, FormatError> {
+    ) -> Result<EncodedChunkPayload, FormatError> {
         let element_size = ctx.element_size.narrow::<NonZeroUsize>()?;
         LogicalChunkSize::bounded(ctx.chunk_dims, element_size)?.narrow::<u32>()?;
         let flags = self.layout_flags();
@@ -571,7 +571,7 @@ impl ChunkOptions {
             StorageAllocation::Allocated => {
                 let mut scratch = FilterScratch::new();
                 let pipeline = self.build_pipeline_with(&mut scratch, &ctx, fill)?;
-                PreparedChunkPayload::encode_allocated(
+                EncodedChunkPayload::encode_allocated(
                     &mut scratch,
                     pipeline.as_ref(),
                     ctx,
@@ -590,7 +590,7 @@ impl ChunkOptions {
                         .as_ref()
                         .map(FilterPipeline::to_bytes)
                 };
-                PreparedChunkPayload::unallocated(ctx, flags, pipeline_message)
+                EncodedChunkPayload::unallocated(ctx, flags, pipeline_message)
             }
         }
     }
@@ -1020,7 +1020,7 @@ impl PlannedChunkIndex {
 pub(crate) struct CompressedChunkSet {
     widths: FormatWidths,
     /// The chunks as the writer stores them, in dense row-major grid order.
-    chunks: Vec<PreparedChunk>,
+    chunks: Vec<EncodedChunk>,
     chunk_dims_u32: Vec<u32>,
     element_size: NonZeroU32,
     chunk_bytes: u32,
@@ -1040,7 +1040,7 @@ pub(crate) struct CompressedChunkSet {
 }
 
 impl CompressedChunkSet {
-    /// Combines a planned chunk index with its prepared chunk payload.
+    /// Combines a planned chunk index with its encoded chunk payload.
     ///
     /// # Errors
     ///
@@ -1048,7 +1048,7 @@ impl CompressedChunkSet {
     /// lengths, filter presence, allocation, or chunk counts.
     pub(crate) fn from_prepared(
         index: PlannedChunkIndex,
-        payload: PreparedChunkPayload,
+        payload: EncodedChunkPayload,
     ) -> Result<Self, FormatError> {
         let PlannedChunkIndex {
             widths,
@@ -1059,7 +1059,7 @@ impl CompressedChunkSet {
             has_filters: planned_has_filters,
             allocation: planned_allocation,
         } = index;
-        let PreparedChunkPayloadParts {
+        let EncodedChunkPayloadParts {
             chunks,
             chunk_dims_u32,
             element_size,
@@ -1095,7 +1095,7 @@ impl CompressedChunkSet {
 
     /// Returns borrowed encoded chunks in their retained order.
     #[cfg(feature = "std")]
-    pub(crate) fn chunks(&self) -> &[PreparedChunk] {
+    pub(crate) fn chunks(&self) -> &[EncodedChunk] {
         &self.chunks
     }
 
@@ -1576,7 +1576,7 @@ pub(crate) fn measure_chunked_header(
 /// exceeds the writer's index limits. Returns [`FormatError::InvalidChunkGeometry`] if a chunk
 /// is larger than [`u32::MAX`] bytes, including a chunk of an unallocated dataset. Returns the
 /// errors of [`ChunkOptions::build_pipeline`] for the filters, and of
-/// [`PreparedChunk::encode_dataset`] for the chunks.
+/// [`EncodedChunk::encode_dataset`] for the chunks.
 #[cfg(any(test, doc))]
 pub(crate) fn compress_chunks(
     widths: FormatWidths,

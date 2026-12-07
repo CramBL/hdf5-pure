@@ -475,6 +475,7 @@ pub(crate) mod dataset_request;
 pub(crate) mod dataspace;
 pub(crate) mod datatype;
 pub(crate) mod display;
+pub(crate) mod encoded_chunk;
 pub(crate) mod error;
 #[cfg(feature = "std")]
 pub(crate) mod extensible_array;
@@ -513,7 +514,6 @@ pub(crate) mod object_path;
 pub(crate) mod parsed_chunk_index;
 #[cfg(test)]
 pub(crate) mod placed_source;
-pub(crate) mod prepared_chunk;
 pub(crate) mod read_execution;
 pub(crate) mod read_region;
 pub(crate) mod read_spec;
