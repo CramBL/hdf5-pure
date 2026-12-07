@@ -3,7 +3,6 @@ use alloc::vec::Vec;
 
 use rstest::rstest;
 
-use crate::data_read::decode;
 use crate::data_read::{self, NumericDecoder};
 use crate::datatype::byte_order::DatatypeByteOrder;
 use crate::datatype::layout::FloatingPointLayout;
@@ -14,24 +13,24 @@ use crate::{FixedPointType, FloatingPointType};
 
 macro_rules! assert_targets {
     ($assertion:ident, $($args:expr),+) => {
-        $assertion!(read_as_f64_into, f64, $($args),+);
-        $assertion!(read_as_f32_into, f32, $($args),+);
-        $assertion!(read_as_i64_into, i64, $($args),+);
-        $assertion!(read_as_i32_into, i32, $($args),+);
-        $assertion!(read_as_i16_into, i16, $($args),+);
-        $assertion!(read_as_i8_into, i8, $($args),+);
-        $assertion!(read_as_u64_into, u64, $($args),+);
-        $assertion!(read_as_u32_into, u32, $($args),+);
-        $assertion!(read_as_u16_into, u16, $($args),+);
-        $assertion!(read_as_u8_into, u8, $($args),+);
+        $assertion!(f64, $($args),+);
+        $assertion!(f32, $($args),+);
+        $assertion!(i64, $($args),+);
+        $assertion!(i32, $($args),+);
+        $assertion!(i16, $($args),+);
+        $assertion!(i8, $($args),+);
+        $assertion!(u64, $($args),+);
+        $assertion!(u32, $($args),+);
+        $assertion!(u16, $($args),+);
+        $assertion!(u8, $($args),+);
     };
 }
 
 macro_rules! assert_appends {
-    ($read:ident, $target:ty, $raw:expr, $datatype:expr, $first:expr) => {{
+    ($target:ty, $raw:expr, $datatype:expr, $first:expr) => {{
         let mut values = vec![7 as $target];
-        decode::$read($raw, $datatype, &mut values).unwrap();
         let decoder = NumericDecoder::<$target>::parse($datatype).unwrap();
+        decoder.append($raw, &mut values).unwrap();
         let width = NumericDecodePlan::try_from($datatype)
             .unwrap()
             .element_size();
@@ -46,22 +45,24 @@ macro_rules! assert_appends {
         assert_eq!(
             values,
             vec![7 as $target, $first as $target, 3 as $target],
-            stringify!($read)
+            stringify!($target)
         );
     }};
 }
 
 macro_rules! assert_rejects {
-    ($read:ident, $target:ty, $raw:expr, $datatype:expr, $error:expr) => {{
+    ($target:ty, $raw:expr, $datatype:expr, $error:expr) => {{
         let mut values = vec![7 as $target];
+        let result =
+            NumericDecoder::<$target>::parse($datatype).and_then(|d| d.append($raw, &mut values));
         assert_eq!(
-            decode::$read($raw, $datatype, &mut values).unwrap_err(),
+            result.unwrap_err(),
             $error,
             "{}: {:?}",
-            stringify!($read),
+            stringify!($target),
             $datatype
         );
-        assert_eq!(values, vec![7 as $target], stringify!($read));
+        assert_eq!(values, vec![7 as $target], stringify!($target));
         let error = <$target>::convert_raw($raw, $datatype).unwrap_err();
         let Error::Format(error) = error else {
             panic!("expected numeric format error, got {error:?}");

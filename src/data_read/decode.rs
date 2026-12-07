@@ -20,22 +20,6 @@ pub(crate) fn read_as_f64(raw: &[u8], datatype: &Datatype) -> Result<Vec<f64>, F
     NumericDecoder::parse(datatype)?.decode(raw)
 }
 
-/// Decodes `src` and appends `f64` values to `dst`.
-///
-/// On error, `dst` is unchanged.
-///
-/// # Errors
-///
-/// Returns the errors of [`NumericDecoder::parse`] and [`NumericDecoder::append`].
-#[cfg(test)]
-pub(super) fn read_as_f64_into(
-    src: &[u8],
-    datatype: &Datatype,
-    dst: &mut Vec<f64>,
-) -> Result<(), FormatError> {
-    read_numeric_into(src, datatype, dst)
-}
-
 /// Decodes raw bytes into `u64` values via [`NumericDecoder`].
 ///
 /// # Errors
@@ -63,33 +47,6 @@ pub(crate) fn read_as_u16(src: &[u8], datatype: &Datatype) -> Result<Vec<u16>, F
     NumericDecoder::parse(datatype)?.decode(src)
 }
 
-#[cfg(test)]
-pub(super) fn read_as_u64_into(
-    src: &[u8],
-    dt: &Datatype,
-    dst: &mut Vec<u64>,
-) -> Result<(), FormatError> {
-    read_numeric_into(src, dt, dst)
-}
-
-#[cfg(test)]
-pub(super) fn read_as_u32_into(
-    src: &[u8],
-    dt: &Datatype,
-    dst: &mut Vec<u32>,
-) -> Result<(), FormatError> {
-    read_numeric_into(src, dt, dst)
-}
-
-#[cfg(test)]
-pub(super) fn read_as_u16_into(
-    src: &[u8],
-    dt: &Datatype,
-    dst: &mut Vec<u16>,
-) -> Result<(), FormatError> {
-    read_numeric_into(src, dt, dst)
-}
-
 /// Decodes raw bytes into `u8` values via [`NumericDecoder`].
 ///
 /// # Errors
@@ -99,15 +56,6 @@ pub(crate) fn read_as_u8(src: &[u8], datatype: &Datatype) -> Result<Vec<u8>, For
     NumericDecoder::parse(datatype)?.decode(src)
 }
 
-#[cfg(test)]
-pub(super) fn read_as_u8_into(
-    src: &[u8],
-    dt: &Datatype,
-    dst: &mut Vec<u8>,
-) -> Result<(), FormatError> {
-    read_numeric_into(src, dt, dst)
-}
-
 /// Decodes raw bytes into `f32` values via [`NumericDecoder`].
 ///
 /// # Errors
@@ -115,22 +63,6 @@ pub(super) fn read_as_u8_into(
 /// Returns the errors of [`NumericDecoder::parse`] and [`NumericDecoder::decode`].
 pub(crate) fn read_as_f32(src: &[u8], datatype: &Datatype) -> Result<Vec<f32>, FormatError> {
     NumericDecoder::parse(datatype)?.decode(src)
-}
-
-/// Decodes `src` and appends `f32` values to `dst`.
-///
-/// On error, `dst` is unchanged.
-///
-/// # Errors
-///
-/// Returns the errors of [`NumericDecoder::parse`] and [`NumericDecoder::append`].
-#[cfg(test)]
-pub(super) fn read_as_f32_into(
-    src: &[u8],
-    datatype: &Datatype,
-    dst: &mut Vec<f32>,
-) -> Result<(), FormatError> {
-    read_numeric_into(src, datatype, dst)
 }
 
 /// Decodes raw bytes into `i64` values via [`NumericDecoder`].
@@ -169,66 +101,23 @@ pub(crate) fn read_as_i8(src: &[u8], datatype: &Datatype) -> Result<Vec<i8>, For
     NumericDecoder::parse(datatype)?.decode(src)
 }
 
-#[cfg(test)]
-pub(super) fn read_as_i64_into(
-    src: &[u8],
-    dt: &Datatype,
-    dst: &mut Vec<i64>,
-) -> Result<(), FormatError> {
-    read_numeric_into(src, dt, dst)
-}
-
-/// Decodes `src` and appends `i32` values to `dst`.
-///
-/// On error, `dst` is unchanged.
-///
-/// # Errors
-///
-/// Returns the errors of [`NumericDecoder::parse`] and [`NumericDecoder::append`].
-#[cfg(test)]
-pub(super) fn read_as_i32_into(
-    src: &[u8],
-    dt: &Datatype,
-    dst: &mut Vec<i32>,
-) -> Result<(), FormatError> {
-    read_numeric_into(src, dt, dst)
-}
-
-/// Decodes `src` and appends `i16` values to `dst`.
-///
-/// On error, `dst` is unchanged.
-///
-/// # Errors
-///
-/// Returns the errors of [`NumericDecoder::parse`] and [`NumericDecoder::append`].
-#[cfg(test)]
-pub(super) fn read_as_i16_into(
-    src: &[u8],
-    dt: &Datatype,
-    dst: &mut Vec<i16>,
-) -> Result<(), FormatError> {
-    read_numeric_into(src, dt, dst)
-}
-
-#[cfg(test)]
-pub(super) fn read_as_i8_into(
-    src: &[u8],
-    dt: &Datatype,
-    dst: &mut Vec<i8>,
-) -> Result<(), FormatError> {
-    read_numeric_into(src, dt, dst)
-}
-
 /// Decodes fixed-length strings from raw bytes.
 ///
 /// # Errors
 ///
 /// Returns [`FormatError::TypeMismatch`] if `datatype` is not [`Datatype::String`],
+/// [`FormatError::ValueTooLargeForPlatform`] if the element width exceeds `usize::MAX`,
 /// or [`FormatError::DataSizeMismatch`] if `src` contains an incomplete element.
 pub(crate) fn read_as_strings(src: &[u8], datatype: &Datatype) -> Result<Vec<String>, FormatError> {
     match datatype {
         Datatype::String { size, padding, .. } => {
-            let Some(elem_size) = NonZeroUsize::new(*size as usize) else {
+            let Ok(size_usize) = usize::try_from(*size) else {
+                return Err(FormatError::ValueTooLargeForPlatform {
+                    value: u64::from(*size),
+                    target: "usize",
+                });
+            };
+            let Some(elem_size) = NonZeroUsize::new(size_usize) else {
                 return Ok(Vec::new());
             };
             if !src.len().is_multiple_of(elem_size.get()) {
@@ -237,25 +126,9 @@ pub(crate) fn read_as_strings(src: &[u8], datatype: &Datatype) -> Result<Vec<Str
                     actual: src.len(),
                 });
             }
-            let count = src.len() / elem_size;
-            let mut result = Vec::with_capacity(count);
-            for i in 0..count {
-                let chunk = &src[i * elem_size.get()..(i + 1) * elem_size.get()];
-                let s = match padding {
-                    crate::datatype::StringPadding::NullTerminate => {
-                        let end = chunk.iter().position(|&b| b == 0).unwrap_or(chunk.len());
-                        String::from_utf8_lossy(&chunk[..end]).into_owned()
-                    }
-                    crate::datatype::StringPadding::NullPad => {
-                        let end = chunk.iter().rposition(|&b| b != 0).map_or(0, |p| p + 1);
-                        String::from_utf8_lossy(&chunk[..end]).into_owned()
-                    }
-                    crate::datatype::StringPadding::SpacePad => {
-                        let end = chunk.iter().rposition(|&b| b != b' ').map_or(0, |p| p + 1);
-                        String::from_utf8_lossy(&chunk[..end]).into_owned()
-                    }
-                };
-                result.push(s);
+            let mut result = Vec::with_capacity(src.len() / elem_size);
+            for chunk in src.chunks_exact(elem_size.get()) {
+                result.push(decode_fixed_string(chunk, padding));
             }
             Ok(result)
         }
@@ -266,24 +139,22 @@ pub(crate) fn read_as_strings(src: &[u8], datatype: &Datatype) -> Result<Vec<Str
     }
 }
 
-/// Appends one converted value per input element using a supported numeric encoding.
-///
-/// # Errors
-///
-/// Returns [`FormatError::TypeMismatch`] if the datatype or its enumeration base is not numeric.
-/// Returns [`FormatError::NumericElementTooWide`] if the element size exceeds eight bytes, or
-/// [`FormatError::ValueTooLargeForPlatform`] if it exceeds the target's `usize` range.
-/// Returns [`FormatError::UnsupportedFloatingPointLayout`] if the floating-point encoding is
-/// not IEEE 754 binary32 or binary64 with the matching element size.
-/// Returns [`FormatError::UnsupportedVaxByteOrder`] if the byte order is VAX.
-/// Returns [`FormatError::DataSizeMismatch`] if the input ends within an element.
-#[cfg(test)]
-fn read_numeric_into<T: NumericReadTarget>(
-    src: &[u8],
-    datatype: &Datatype,
-    dst: &mut Vec<T>,
-) -> Result<(), FormatError> {
-    NumericDecoder::parse(datatype)?.append(src, dst)
+pub(crate) fn decode_fixed_string(
+    bytes: &[u8],
+    padding: &crate::datatype::StringPadding,
+) -> String {
+    let end = match padding {
+        crate::datatype::StringPadding::NullTerminate => {
+            bytes.iter().position(|&b| b == 0).unwrap_or(bytes.len())
+        }
+        crate::datatype::StringPadding::NullPad => {
+            bytes.iter().rposition(|&b| b != 0).map_or(0, |p| p + 1)
+        }
+        crate::datatype::StringPadding::SpacePad => {
+            bytes.iter().rposition(|&b| b != b' ').map_or(0, |p| p + 1)
+        }
+    };
+    String::from_utf8_lossy(&bytes[..end]).into_owned()
 }
 
 /// A supported numeric source encoding paired with its destination type.

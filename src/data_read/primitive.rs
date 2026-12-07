@@ -65,22 +65,11 @@ where
     Ok(())
 }
 
-pub(crate) trait NumericReadTarget: Sized {
-    type I8Conversion: H5Conversion<i8, Self> + Default;
-    type I16Conversion: H5Conversion<i16, Self> + Default;
-    type I32Conversion: H5Conversion<i32, Self> + Default;
-    type I64Conversion: H5Conversion<i64, Self> + Default;
+pub(crate) trait NumericReadTarget: sealed::NumericTarget {}
 
-    type U8Conversion: H5Conversion<u8, Self> + Default;
-    type U16Conversion: H5Conversion<u16, Self> + Default;
-    type U32Conversion: H5Conversion<u32, Self> + Default;
-    type U64Conversion: H5Conversion<u64, Self> + Default;
+impl<T: sealed::NumericTarget> NumericReadTarget for T {}
 
-    type F32Conversion: H5Conversion<f32, Self> + Default;
-    type F64Conversion: H5Conversion<f64, Self> + Default;
-}
-
-impl NumericReadTarget for i8 {
+impl sealed::NumericTarget for i8 {
     type I8Conversion = NoOpConversion;
     type I16Conversion = SoftIntegerConversion;
     type I32Conversion = SoftIntegerConversion;
@@ -95,7 +84,7 @@ impl NumericReadTarget for i8 {
     type F64Conversion = HardConversion;
 }
 
-impl NumericReadTarget for i16 {
+impl sealed::NumericTarget for i16 {
     type I8Conversion = HardConversion;
     type I16Conversion = NoOpConversion;
     type I32Conversion = SoftIntegerConversion;
@@ -110,7 +99,7 @@ impl NumericReadTarget for i16 {
     type F64Conversion = HardConversion;
 }
 
-impl NumericReadTarget for i32 {
+impl sealed::NumericTarget for i32 {
     type I8Conversion = HardConversion;
     type I16Conversion = HardConversion;
     type I32Conversion = NoOpConversion;
@@ -125,7 +114,7 @@ impl NumericReadTarget for i32 {
     type F64Conversion = HardConversion;
 }
 
-impl NumericReadTarget for i64 {
+impl sealed::NumericTarget for i64 {
     type I8Conversion = HardConversion;
     type I16Conversion = HardConversion;
     type I32Conversion = HardConversion;
@@ -140,7 +129,7 @@ impl NumericReadTarget for i64 {
     type F64Conversion = HardConversion;
 }
 
-impl NumericReadTarget for u8 {
+impl sealed::NumericTarget for u8 {
     type I8Conversion = SoftIntegerConversion;
     type I16Conversion = SoftIntegerConversion;
     type I32Conversion = SoftIntegerConversion;
@@ -155,7 +144,7 @@ impl NumericReadTarget for u8 {
     type F64Conversion = HardConversion;
 }
 
-impl NumericReadTarget for u16 {
+impl sealed::NumericTarget for u16 {
     type I8Conversion = SoftIntegerConversion;
     type I16Conversion = SoftIntegerConversion;
     type I32Conversion = SoftIntegerConversion;
@@ -170,7 +159,7 @@ impl NumericReadTarget for u16 {
     type F64Conversion = HardConversion;
 }
 
-impl NumericReadTarget for u32 {
+impl sealed::NumericTarget for u32 {
     type I8Conversion = SoftIntegerConversion;
     type I16Conversion = SoftIntegerConversion;
     type I32Conversion = SoftIntegerConversion;
@@ -185,7 +174,7 @@ impl NumericReadTarget for u32 {
     type F64Conversion = HardConversion;
 }
 
-impl NumericReadTarget for u64 {
+impl sealed::NumericTarget for u64 {
     type I8Conversion = SoftIntegerConversion;
     type I16Conversion = SoftIntegerConversion;
     type I32Conversion = SoftIntegerConversion;
@@ -200,7 +189,7 @@ impl NumericReadTarget for u64 {
     type F64Conversion = HardConversion;
 }
 
-impl NumericReadTarget for f32 {
+impl sealed::NumericTarget for f32 {
     type I8Conversion = HardConversion;
     type I16Conversion = HardConversion;
     type I32Conversion = HardConversion;
@@ -215,7 +204,7 @@ impl NumericReadTarget for f32 {
     type F64Conversion = HardConversion;
 }
 
-impl NumericReadTarget for f64 {
+impl sealed::NumericTarget for f64 {
     type I8Conversion = HardConversion;
     type I16Conversion = HardConversion;
     type I32Conversion = HardConversion;
@@ -263,50 +252,82 @@ impl_from_endian_bytes!(i64, 8);
 impl_from_endian_bytes!(f32, 4);
 impl_from_endian_bytes!(f64, 8);
 
-/// HDF5's classification of a datatype conversion path.
-#[allow(dead_code, reason = "for when we support soft conversions")]
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub(crate) enum ConversionKind {
-    /// Source and destination require no value conversion.
-    NoOp,
+pub(crate) use self::sealed::{
+    ConversionKind, H5Conversion, HardConversion, NoOpConversion, SoftIntegerConversion,
+};
 
-    /// A native/compiler conversion.
-    Hard,
+pub(crate) mod sealed {
+    use alloc::vec::Vec;
 
-    /// A conversion implemented by library logic.
-    Soft,
-}
+    use crate::FormatError;
 
-/// Converts numeric values from `S` to `T`.
-pub(crate) trait H5Conversion<S, T> {
-    #[allow(dead_code, reason = "for when we support soft conversions")]
-    const KIND: ConversionKind;
+    pub trait NumericTarget: Sized {
+        type I8Conversion: H5Conversion<i8, Self> + Default;
+        type I16Conversion: H5Conversion<i16, Self> + Default;
+        type I32Conversion: H5Conversion<i32, Self> + Default;
+        type I64Conversion: H5Conversion<i64, Self> + Default;
 
-    fn convert(&self, value: S) -> T;
+        type U8Conversion: H5Conversion<u8, Self> + Default;
+        type U16Conversion: H5Conversion<u16, Self> + Default;
+        type U32Conversion: H5Conversion<u32, Self> + Default;
+        type U64Conversion: H5Conversion<u64, Self> + Default;
 
-    /// Appends native-endian values when this conversion supports a byte copy.
-    ///
-    /// Returns `Ok(true)` after appending the values, or `Ok(false)` with `dst` unchanged
-    /// when scalar conversion is required.
-    ///
-    /// # Errors
-    ///
-    /// Returns [`FormatError::DataSizeMismatch`] if the byte-copy implementation receives
-    /// an incomplete element.
-    ///
-    /// # Panics
-    ///
-    /// Panics if a byte copy requires a new capacity exceeding [`isize::MAX`] bytes.
-    fn append_native(&self, _src: &[u8], _dst: &mut Vec<T>) -> Result<bool, FormatError> {
-        Ok(false)
+        type F32Conversion: H5Conversion<f32, Self> + Default;
+        type F64Conversion: H5Conversion<f64, Self> + Default;
     }
-}
 
-/// Preserves each primitive value and its native byte representation.
-///
-/// Implements [`H5Conversion`] only when the source and destination types are identical.
-#[derive(Clone, Copy, Debug, Default)]
-pub(crate) struct NoOpConversion;
+    /// HDF5's classification of a datatype conversion path.
+    #[expect(dead_code, reason = "used by H5Conversion::KIND implementations")]
+    #[derive(Clone, Copy, Debug, Eq, PartialEq)]
+    pub enum ConversionKind {
+        /// Source and destination require no value conversion.
+        NoOp,
+
+        /// A native/compiler conversion.
+        Hard,
+
+        /// A conversion implemented by library logic.
+        Soft,
+    }
+
+    /// Converts numeric values from `S` to `T`.
+    pub trait H5Conversion<S, T> {
+        #[expect(dead_code, reason = "classifies each conversion path")]
+        const KIND: ConversionKind;
+
+        fn convert(&self, value: S) -> T;
+
+        /// Appends native-endian values when this conversion supports a byte copy.
+        ///
+        /// Returns `Ok(true)` after appending the values, or `Ok(false)` with `dst` unchanged
+        /// when scalar conversion is required.
+        ///
+        /// # Errors
+        ///
+        /// Returns [`FormatError::DataSizeMismatch`] if the byte-copy implementation receives
+        /// an incomplete element.
+        ///
+        /// # Panics
+        ///
+        /// Panics if a byte copy requires a new capacity exceeding [`isize::MAX`] bytes.
+        fn append_native(&self, _src: &[u8], _dst: &mut Vec<T>) -> Result<bool, FormatError> {
+            Ok(false)
+        }
+    }
+
+    /// Preserves each primitive value and its native byte representation.
+    ///
+    /// Implements [`H5Conversion`] only when the source and destination types are identical.
+    #[derive(Clone, Copy, Debug, Default)]
+    pub struct NoOpConversion;
+
+    #[derive(Clone, Copy, Debug, Default)]
+    pub struct SoftIntegerConversion;
+
+    /// Native/compiler conversion.
+    #[derive(Clone, Copy, Debug, Default)]
+    pub struct HardConversion;
+}
 
 impl<T: PrimitiveBytes> H5Conversion<T, T> for NoOpConversion {
     const KIND: ConversionKind = ConversionKind::NoOp;
@@ -321,9 +342,6 @@ impl<T: PrimitiveBytes> H5Conversion<T, T> for NoOpConversion {
         Ok(true)
     }
 }
-
-#[derive(Clone, Copy, Debug, Default)]
-pub(crate) struct SoftIntegerConversion;
 
 macro_rules! impl_soft_from_signed {
     ($src:ty => $($dst:ty),+ $(,)?) => {
@@ -368,10 +386,6 @@ impl_soft_from_unsigned!(u8  => i8);
 impl_soft_from_unsigned!(u16 => u8, i8, i16);
 impl_soft_from_unsigned!(u32 => u8, u16, i8, i16, i32);
 impl_soft_from_unsigned!(u64 => u8, u16, u32, i8, i16, i32, i64);
-
-/// Native/compiler conversion.
-#[derive(Clone, Copy, Debug, Default)]
-pub(crate) struct HardConversion;
 
 /// Implement hard conversions for which the standard library provides an
 /// infallible `From` conversion.
