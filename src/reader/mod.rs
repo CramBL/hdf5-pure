@@ -103,7 +103,7 @@ use crate::object_header::{HeaderMessage, MessageFilter, ObjectClass, ObjectHead
 use crate::object_path::{LinkName, LinkNameBuf, ObjectPath, ObjectPathBuf};
 #[cfg(test)]
 use crate::page_publication_failure::PagePublicationFailure;
-use crate::read_execution::{self, PreparedRegionRead};
+use crate::read_execution::{self, RegionReadPlan};
 use crate::read_region::{ReadRegion, RegionRequest};
 use crate::read_spec::{RawReadSpec, RawReadStorage};
 use crate::shared_message::ResolvedBody;
@@ -2463,12 +2463,12 @@ fn read_region_framed(
     cache: &ChunkCache,
     pass: CachePass,
 ) -> Result<Vec<u8>, FormatError> {
-    match read_execution::prepare_region_read(region)? {
-        PreparedRegionRead::Ready(bytes) => Ok(bytes),
-        PreparedRegionRead::Chunked => crate::chunked_read::read_chunked_region_from_source(
+    match read_execution::plan_region_read(region)? {
+        RegionReadPlan::Ready(bytes) => Ok(bytes),
+        RegionReadPlan::Chunked => crate::chunked_read::read_chunked_region_from_source(
             source, region, widths, cache, pass,
         ),
-        PreparedRegionRead::Contiguous(plan) => {
+        RegionReadPlan::Contiguous(plan) => {
             plan.require_within(source.len())?;
             let total = plan.byte_len();
             let mut output = Vec::new();

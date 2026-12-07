@@ -16,7 +16,7 @@ use crate::datatype::Datatype;
 use crate::error::FormatError;
 #[cfg(test)]
 use crate::fill_value::FillPattern;
-use crate::read_execution::{self, PreparedWholeRead};
+use crate::read_execution::{self, WholeReadPlan};
 use crate::read_spec::{RawReadSpec, RawReadStorage};
 #[cfg(test)]
 use crate::source;
@@ -64,10 +64,10 @@ pub(crate) fn read_raw_data_full(
     spec: RawReadSpec<'_>,
     widths: FormatWidths,
 ) -> Result<Vec<u8>, FormatError> {
-    match read_execution::prepare_whole_read(spec)? {
-        PreparedWholeRead::Ready(bytes) => Ok(bytes),
-        PreparedWholeRead::Contiguous { range, .. } => Ok(file_data.borrow_range(range)?.to_vec()),
-        PreparedWholeRead::Chunked => chunked_read::read_chunked_data(file_data, spec, widths),
+    match read_execution::plan_whole_read(spec)? {
+        WholeReadPlan::Ready(bytes) => Ok(bytes),
+        WholeReadPlan::Contiguous { range, .. } => Ok(file_data.borrow_range(range)?.to_vec()),
+        WholeReadPlan::Chunked => chunked_read::read_chunked_data(file_data, spec, widths),
     }
 }
 
@@ -108,14 +108,10 @@ pub(crate) fn read_raw_data_full_from_source(
     spec: RawReadSpec<'_>,
     widths: FormatWidths,
 ) -> Result<Vec<u8>, FormatError> {
-    match read_execution::prepare_whole_read(spec)? {
-        PreparedWholeRead::Ready(bytes) => Ok(bytes),
-        PreparedWholeRead::Contiguous { range, byte_len } => {
-            source.read_bytes(range.start(), byte_len)
-        }
-        PreparedWholeRead::Chunked => {
-            chunked_read::read_chunked_data_from_source(source, spec, widths)
-        }
+    match read_execution::plan_whole_read(spec)? {
+        WholeReadPlan::Ready(bytes) => Ok(bytes),
+        WholeReadPlan::Contiguous { range, byte_len } => source.read_bytes(range.start(), byte_len),
+        WholeReadPlan::Chunked => chunked_read::read_chunked_data_from_source(source, spec, widths),
     }
 }
 
