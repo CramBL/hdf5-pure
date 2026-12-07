@@ -1,9 +1,7 @@
 //! Stored-value decoders for numeric and fixed-length string buffers.
 
-use alloc::string::String;
 use alloc::vec::Vec;
 use core::marker::PhantomData;
-use core::num::NonZeroUsize;
 
 use crate::data_read::primitive::{self, FromEndianBytes, H5Conversion, NumericReadTarget};
 use crate::datatype::byte_order::FixedWidthByteOrder;
@@ -99,62 +97,6 @@ pub(crate) fn read_as_i16(src: &[u8], datatype: &Datatype) -> Result<Vec<i16>, F
 /// Returns the errors of [`NumericDecoder::parse`] and [`NumericDecoder::decode`].
 pub(crate) fn read_as_i8(src: &[u8], datatype: &Datatype) -> Result<Vec<i8>, FormatError> {
     NumericDecoder::parse(datatype)?.decode(src)
-}
-
-/// Decodes fixed-length strings from raw bytes.
-///
-/// # Errors
-///
-/// Returns [`FormatError::TypeMismatch`] if `datatype` is not [`Datatype::String`],
-/// [`FormatError::ValueTooLargeForPlatform`] if the element width exceeds `usize::MAX`,
-/// or [`FormatError::DataSizeMismatch`] if `src` contains an incomplete element.
-pub(crate) fn read_as_strings(src: &[u8], datatype: &Datatype) -> Result<Vec<String>, FormatError> {
-    match datatype {
-        Datatype::String { size, padding, .. } => {
-            let Ok(size_usize) = usize::try_from(*size) else {
-                return Err(FormatError::ValueTooLargeForPlatform {
-                    value: u64::from(*size),
-                    target: "usize",
-                });
-            };
-            let Some(elem_size) = NonZeroUsize::new(size_usize) else {
-                return Ok(Vec::new());
-            };
-            if !src.len().is_multiple_of(elem_size.get()) {
-                return Err(FormatError::DataSizeMismatch {
-                    expected: 0,
-                    actual: src.len(),
-                });
-            }
-            let mut result = Vec::with_capacity(src.len() / elem_size);
-            for chunk in src.chunks_exact(elem_size.get()) {
-                result.push(decode_fixed_string(chunk, padding));
-            }
-            Ok(result)
-        }
-        _ => Err(FormatError::TypeMismatch {
-            expected: "String",
-            actual: crate::datatype::datatype_class_name(datatype),
-        }),
-    }
-}
-
-pub(crate) fn decode_fixed_string(
-    bytes: &[u8],
-    padding: &crate::datatype::StringPadding,
-) -> String {
-    let end = match padding {
-        crate::datatype::StringPadding::NullTerminate => {
-            bytes.iter().position(|&b| b == 0).unwrap_or(bytes.len())
-        }
-        crate::datatype::StringPadding::NullPad => {
-            bytes.iter().rposition(|&b| b != 0).map_or(0, |p| p + 1)
-        }
-        crate::datatype::StringPadding::SpacePad => {
-            bytes.iter().rposition(|&b| b != b' ').map_or(0, |p| p + 1)
-        }
-    };
-    String::from_utf8_lossy(&bytes[..end]).into_owned()
 }
 
 /// A supported numeric source encoding paired with its destination type.

@@ -2,8 +2,8 @@
 
 use alloc::string::String;
 use alloc::vec::Vec;
-use core::num::NonZeroU32;
 
+use hdf5_pure_data::__private as data;
 use hdf5_pure_format::__private::VariableLengthDescriptor;
 
 use crate::VariableLengthType;
@@ -13,7 +13,6 @@ use crate::dataspace::{Dataspace, DataspaceType};
 use crate::datatype::{CharacterSet, Datatype};
 use crate::error::FormatError;
 use crate::type_builders::AttrValue;
-use crate::types::attr_encode;
 use crate::vl_data::{self, CheckedVlDescriptors, VlenStringReadOptions};
 use crate::width::OffsetWidth;
 
@@ -128,7 +127,10 @@ pub(crate) fn decode_stored_attr_value(
 
 fn decoded_fixed_string(value: String, width: u32, charset: &CharacterSet) -> AttrValue {
     let ascii = *charset == CharacterSet::Ascii;
-    match (declared_width(core::slice::from_ref(&value), width), ascii) {
+    match (
+        data::declared_string_width(core::slice::from_ref(&value), width),
+        ascii,
+    ) {
         (Some(width), true) => AttrValue::AsciiStringSized { value, width },
         (Some(width), false) => AttrValue::StringSized { value, width },
         (None, true) => AttrValue::AsciiString(value),
@@ -142,19 +144,12 @@ fn decoded_fixed_string_array(
     charset: &CharacterSet,
 ) -> AttrValue {
     let ascii = *charset == CharacterSet::Ascii;
-    match (declared_width(&values, width), ascii) {
+    match (data::declared_string_width(&values, width), ascii) {
         (Some(width), true) => AttrValue::AsciiStringArraySized { values, width },
         (Some(width), false) => AttrValue::StringArraySized { values, width },
         (None, true) => AttrValue::AsciiStringArray(values),
         (None, false) => AttrValue::StringArray(values),
     }
-}
-
-/// Returns `stored` when it is nonzero and wider than [`attr_encode::derived_string_width`]
-/// for `values`.
-fn declared_width<S: AsRef<str>>(values: &[S], stored: u32) -> Option<NonZeroU32> {
-    let stored = NonZeroU32::new(stored)?;
-    (stored > attr_encode::derived_string_width(values)).then_some(stored)
 }
 
 /// Returns the first element of a scalar numeric read.
