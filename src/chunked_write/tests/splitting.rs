@@ -2,6 +2,7 @@ use alloc::vec;
 use alloc::vec::Vec;
 use core::num::NonZeroUsize;
 
+use hdf5_pure_format::__private::{FILTER_PIPELINE_VERSION_TWO, OwnedBody};
 use rstest::rstest;
 
 use super::super::ChunkIndexKind;
@@ -22,8 +23,12 @@ use crate::dataspace::MaxExtent;
 use crate::error::FormatError;
 use crate::file_writer;
 use crate::fill_value::FillPattern;
+use crate::filter_pipeline::{
+    FILTER_SHUFFLE, FilterDescription, FilterPipeline, RetainedFilterPipeline,
+};
 use crate::filters::{self, FilterScratch};
-use crate::prepared_chunk::{PreparedChunk, PreparedChunkPayload};
+use crate::prepared_chunk::PreparedChunk;
+use crate::shared_message::ResolvedBody;
 
 #[test]
 fn split_into_chunks_rejects_unknown_fill_only_for_partial_chunks() {
@@ -402,19 +407,57 @@ fn compressed_chunk_set_binds_prepared_payload_to_widths_and_index() {
         StorageAllocation::Allocated,
     )
     .unwrap();
-    let payload = PreparedChunkPayload::encode(
-        &options,
-        ctx,
-        &[6],
-        FillPattern::ZERO,
-        FillTime::IfSet,
-        StorageAllocation::Allocated,
-        &raw,
-    )
-    .unwrap();
+    let payload = options
+        .encode_payload(
+            ctx,
+            &[6],
+            FillPattern::ZERO,
+            FillTime::IfSet,
+            StorageAllocation::Allocated,
+            &raw,
+        )
+        .unwrap();
     let set = CompressedChunkSet::from_prepared(index, payload).unwrap();
     assert!(matches!(set.kind, ChunkIndexKind::ExtensibleArray));
     assert_eq!(set.chunks.len(), 2);
     assert_eq!(set.slot_of_chunk, [0, 1]);
     assert_eq!(set.index_slots, 2);
+}
+
+#[test]
+fn chunk_options_encode_payload_preserves_retained_unallocated_pipeline_without_chunks() {
+    let pipeline = FilterPipeline::new(
+        FILTER_PIPELINE_VERSION_TWO,
+        vec![FilterDescription {
+            filter_id: FILTER_SHUFFLE,
+            name: None,
+            flags: 0,
+            client_data: Vec::new(),
+        }],
+    )
+    .unwrap();
+    let (_, retained) = RetainedFilterPipeline::from_resolved(ResolvedBody::Shared(
+        OwnedBody::exact_object(pipeline.to_bytes()),
+    ))
+    .unwrap();
+    let expected = retained.as_bytes().to_vec();
+    let options = ChunkOptions {
+        chunk_dims: Some(vec![4]),
+        unallocated_pipeline: Some(retained),
+        ..ChunkOptions::default()
+    };
+    let parts = options
+        .encode_payload(
+            filters::basic_chunk_context(&[4], 4),
+            &[6],
+            FillPattern::ZERO,
+            FillTime::IfSet,
+            StorageAllocation::Unallocated,
+            &[],
+        )
+        .unwrap()
+        .into_parts();
+    assert!(parts.chunks.is_empty());
+    assert_eq!(parts.chunk_bytes, 16);
+    assert_eq!(parts.pipeline_message.as_deref(), Some(expected.as_slice()));
 }

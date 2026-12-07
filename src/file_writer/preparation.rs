@@ -46,7 +46,6 @@ use crate::filters;
 use crate::libver::LibVer;
 use crate::object_path::LinkNameBuf;
 use crate::object_path::ObjectTarget;
-use crate::prepared_chunk::PreparedChunkPayload;
 use crate::shared_message::DatatypeLocation;
 use crate::type_builders::{AttributeSpecs, DatasetBuilder, HeapLocation, SharedHeapCollections};
 use crate::width::FormatWidths;
@@ -456,8 +455,7 @@ impl PreparedDataset {
             self.chunk_options.has_filters(allocation),
             allocation,
         )?;
-        let payload = PreparedChunkPayload::encode(
-            &self.chunk_options,
+        let payload = self.chunk_options.encode_payload(
             ctx,
             self.ds.dimensions(),
             FillPattern::from_value(self.fill.as_ref().map(PreparedFill::as_bytes), elem),

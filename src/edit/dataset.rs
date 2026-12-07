@@ -73,7 +73,6 @@ use crate::prepared_chunk::AppendExtentVisibility;
 use crate::prepared_chunk::AppendTailRequest;
 use crate::prepared_chunk::PreparedAppendChunks;
 use crate::prepared_chunk::PreparedChunk;
-use crate::prepared_chunk::PreparedChunkPayload;
 use crate::reader::OpenedSource;
 use crate::shared_message::DatatypeLocation;
 use crate::source::{OriginalSource, Source};
@@ -1186,8 +1185,7 @@ impl WriteEngine {
             fd.chunk_options.has_filters(allocation),
             allocation,
         )?;
-        let payload = PreparedChunkPayload::encode(
-            &fd.chunk_options,
+        let payload = fd.chunk_options.encode_payload(
             ctx,
             fd.ds.dimensions(),
             fill,
