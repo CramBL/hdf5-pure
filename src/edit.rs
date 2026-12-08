@@ -349,6 +349,7 @@ use crate::type_builders::ObjectRefTarget;
 use crate::width::FormatWidths;
 
 use self::aggregation::AggregateSpace;
+use self::commit::PagePublicationSuperblocks;
 use self::commit::PublicationState;
 use self::commit::plan::InvalidatedAddresses;
 #[cfg(test)]
@@ -692,6 +693,8 @@ pub(crate) struct WriteEngine {
     /// Explicit synchronization performs the same verification. Other publishers reset the
     /// state when beginning a new attempt.
     publication: PublicationState,
+    /// Expected superblock encodings for an unresolved nonpersistent PAGE publication.
+    page_publication_superblocks: Option<PagePublicationSuperblocks>,
     /// Whether a [`stage_atomically`](Self::stage_atomically) batch is open, so
     /// [`refuse_mid_batch`](Self::refuse_mid_batch) can keep
     /// [`StagedEdits::rewind`]'s truncation an exact undo.
@@ -1821,6 +1824,7 @@ impl WriteEngine {
             fsm_len: len,
             fsm_dirty: false,
             publication: PublicationState::Ready,
+            page_publication_superblocks: None,
             staging_batch: false,
             staged_generation: 0,
             held_status_flags: SuperblockStatusFlags::new(),
