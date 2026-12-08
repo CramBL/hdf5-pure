@@ -417,8 +417,8 @@
 //! the bounded backing by default, and passing [`MemoryStrategy::Mirrored`] selects a whole-file
 //! mirror.
 //!
-//! The SWMR writer is a restriction of the same immediate append engine - unfiltered, chunk-aligned
-//! appends only - chosen so a concurrent reader never observes a torn view.
+//! The SWMR writer uses the bounded backing and restricts the immediate append engine to
+//! unfiltered, chunk-aligned appends so a concurrent reader never observes a torn view.
 //!
 //! `repack` is the one operation that rewrites a file from scratch, and it never does so in place:
 //! it reads every surviving object and writes a fresh, compact copy at a separate destination path,

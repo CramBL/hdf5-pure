@@ -6,6 +6,7 @@ use hdf5_pure_space::__private::Extent;
 use hdf5_pure_space::__private::SessionSpace;
 use rstest::rstest;
 
+use crate::EditBacking;
 use crate::Error;
 use crate::File;
 use crate::FileBuilder;
@@ -202,6 +203,8 @@ fn fsm_aggregates_remain_disabled_for_swmr(#[values(false, true)] explicit: bool
     }
     builder.write(&path).unwrap();
     let engine = WriteEngine::open_swmr_writer(&path, SyncPolicy::Always).unwrap();
+    assert_eq!(engine.edit_backing(), EditBacking::Bounded);
+    assert!(!engine.batched_appends);
     assert!(engine.aggregation.is_none());
     assert!(engine.swmr_mode);
     assert!(!engine.immediate_reuse_allowed());

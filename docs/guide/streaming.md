@@ -152,7 +152,7 @@ let file = File::open_with_options(&path, access)?;
 # Ok::<(), hdf5_pure::Error>(())
 ```
 
-The chunk cache configured here is the file-wide default and applies to every dataset opened from this file. The metadata cache applies to opens that read metadata on demand: [`File::open_with_options`](crate::File::open_with_options), [`File::open_swmr_with_options`](crate::File::open_swmr_with_options), [`File::from_source_with_options`](crate::File::from_source_with_options), and a bounded [`File::open_rw_with_options`](crate::File::open_rw_with_options), because an in-memory open holds the whole file in one buffer.
+The chunk cache configured here is the file-wide default and applies to every dataset opened from this file. The metadata cache applies to opens that read metadata on demand: [`File::open_with_options`](crate::File::open_with_options), [`File::open_swmr_with_options`](crate::File::open_swmr_with_options), [`File::open_swmr_writer_with_options`](crate::File::open_swmr_writer_with_options), [`File::from_source_with_options`](crate::File::from_source_with_options), and a bounded [`File::open_rw_with_options`](crate::File::open_rw_with_options), because an in-memory open holds the whole file in one buffer.
 
 | Config | HDF5 analogue | Controls |
 | --- | --- | --- |

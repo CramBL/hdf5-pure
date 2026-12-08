@@ -655,12 +655,13 @@ pub(crate) struct WriteEngine {
     /// call. Set by [`open_rw_with_strategy`](Self::open_rw_with_strategy); see
     /// [`batch_elems`](Self::batch_elems).
     batched_appends: bool,
-    /// Whether this session reads through a handle rather than a whole-file
-    /// mirror. Set by [`open_rw_with_strategy`](Self::open_rw_with_strategy), and reported by
-    /// [`File::edit_backing`](crate::File::edit_backing) so a caller who
-    /// asked for [`MemoryStrategy::Auto`] can tell which one it got. Distinct
-    /// from [`batched_appends`](Self::batched_appends), which is a crash-atomicity
-    /// trade the bounded engine happens to make, not a statement about memory.
+    /// Whether this session reads through a file handle (`true`) or a whole-file mirror (`false`).
+    ///
+    /// Set by [`open_rw_prepared`](Self::open_rw_prepared) and
+    /// [`open_swmr_prepared`](Self::open_swmr_prepared), and reported by
+    /// [`File::edit_backing`](crate::File::edit_backing). Distinct from
+    /// [`batched_appends`](Self::batched_appends), which remains `false` for SWMR writers so each
+    /// append call publishes as one step.
     bounded: bool,
     /// The on-disk format this session may write, resolved from the fapl's
     /// [`FileAccessProperties::with_libver_bounds`]. `None` — the default —
@@ -746,19 +747,21 @@ pub(crate) struct WriteEngine {
 /// Configure this policy with
 /// [`FileAccessProperties::with_memory_strategy`](crate::FileAccessProperties::with_memory_strategy).
 /// Leaving it unset selects [`Auto`](Self::Auto) on [`File::open_rw`](crate::File::open_rw).
-/// Both `Auto` and [`Bounded`](Self::Bounded) select bounded positioned I/O for every file
-/// accepted for editing, including files with a version 0 or 1 superblock, a userblock, or
-/// nonpersistent [`FileSpaceStrategy::Page`] allocation.
+/// [`File::open_rw`](crate::File::open_rw) selects bounded positioned I/O under both `Auto` and
+/// [`Bounded`](Self::Bounded) for every file accepted for editing, including files with a version
+/// 0 or 1 superblock, a userblock, or nonpersistent [`FileSpaceStrategy::Page`] allocation.
 ///
-/// [`File::edit_backing`](crate::File::edit_backing) reports the resolved [`EditBacking`].
+/// [`File::open_swmr_writer`](crate::File::open_swmr_writer) ignores this policy and always
+/// selects bounded positioned I/O. [`File::edit_backing`](crate::File::edit_backing) reports the
+/// resolved [`EditBacking`].
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 #[non_exhaustive]
 pub enum MemoryStrategy {
-    /// Uses bounded positioned I/O and never builds a whole-file mirror.
+    /// Reads through bounded positioned I/O and never builds a whole-file mirror.
     Bounded,
     /// Selects bounded positioned I/O for every file supported for editing.
     ///
-    /// [`File::open_rw`](crate::File::open_rw) uses this policy when no strategy is configured.
+    /// [`File::open_rw`](crate::File::open_rw) selects this policy when no strategy is configured.
     Auto,
     /// Buffers the whole file in memory for the lifetime of the editing session.
     Mirrored,
@@ -1383,36 +1386,29 @@ impl WriteEngine {
         Ok(opened)
     }
 
-    /// Open an existing file for SWMR (single-writer/multiple-reader) writing:
-    /// take **no** OS lock at all and raise the superblock's SWMR-write
-    /// consistency flag. Backs [`File::open_swmr_writer`](crate::File::open_swmr_writer).
+    /// Opens an existing file for SWMR writing with bounded positioned I/O.
     ///
-    /// The no-lock is unconditional — `lock = None` never reaches
-    /// `acquire_exclusive`, so `HDF5_USE_FILE_LOCKING` cannot reintroduce a lock
-    /// that would block the concurrent readers SWMR exists to permit (fatally so
-    /// on Windows, where OS locks are mandatory). Requires a latest-format
-    /// (version-3 superblock) file with no userblock and no persisted
-    /// free-space, so the superblock can be rewritten in place.
-    ///
-    /// The version-3 requirement is the C library's (`H5F__super_read`: "superblock
-    /// version for SWMR is less than 3"), and it is what keeps the SWMR-write flag
-    /// meaningful: neither library reads the status-flags byte back on an older
-    /// superblock, so a flag raised there would announce a live writer to nobody.
-    /// This crate's writer emits version 3, so no file it produces is affected.
-    ///
+    /// Disables OS locking and raises the superblock's SWMR-write consistency flag through
+    /// [`open_swmr_prepared`](Self::open_swmr_prepared) with the default metadata cache.
     /// Discards pending reader metadata and returns the mutable engine.
+    ///
+    /// # Errors
+    ///
+    /// Returns the errors of [`open_swmr_prepared`](Self::open_swmr_prepared).
     #[cfg(any(test, doc))]
     pub(crate) fn open_swmr_writer<P: AsRef<Path>>(
         path: P,
         sync_policy: SyncPolicy,
     ) -> Result<Self, Error> {
-        Self::open_swmr_prepared(path, sync_policy).map(OpeningSession::into_engine)
+        Self::open_swmr_prepared(path, MetadataCacheConfig::default(), sync_policy)
+            .map(OpeningSession::into_engine)
     }
 
-    /// Opens a mirrored SWMR writer and invalidates opening facts before writing status flags.
+    /// Opens a bounded SWMR writer and invalidates opening facts before writing status flags.
     ///
-    /// OS locking is disabled. Reader construction reads shared-message metadata after the
-    /// flag write.
+    /// Disables OS locking and reads through positioned I/O with `cache`. Leaves
+    /// [`batched_appends`](Self::batched_appends) disabled so each append call publishes in one
+    /// step. Reader construction reads shared-message metadata after the flag write.
     ///
     /// # Errors
     ///
@@ -1422,15 +1418,17 @@ impl WriteEngine {
     /// [`set_consistency_flags`](Self::set_consistency_flags).
     pub(crate) fn open_swmr_prepared<P: AsRef<Path>>(
         path: P,
+        cache: MetadataCacheConfig,
         sync_policy: SyncPolicy,
     ) -> Result<OpeningSession, Error> {
         let mut opened = Self::open_prepared(
             path.as_ref(),
             None,
             PersistedFreeSpacePolicy::Tolerant,
-            |handle, _| Ok(Box::new(Self::read_mirror(handle)?)),
+            |handle, len| Ok(Self::handle_image(handle, len, cache)),
         )?;
         let session = &mut opened.session;
+        session.bounded = true;
         // Before the flag write below, which is a durability point like any
         // other: a caller who asked for no `fsync` gets none, and the flag still
         // reaches every other process, which reads it from the operating system.

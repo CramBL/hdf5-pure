@@ -39,7 +39,7 @@ builder.write(&path)?;
 
 ## Appending in place
 
-Open the existing file with [`File::open_swmr_writer`](crate::File::open_swmr_writer) and append through a [`Dataset`](crate::Dataset) handle. Each append call flushes durably, leaving the file valid for any concurrent reader throughout.
+Open the existing file with [`File::open_swmr_writer`](crate::File::open_swmr_writer) and append through a [`Dataset`](crate::Dataset) handle. The writer uses bounded positioned I/O without buffering the whole file, and [`File::open_swmr_writer_with_options`](crate::File::open_swmr_writer_with_options) applies configured metadata and chunk caches. Each append call flushes durably under the default [`SyncPolicy::Always`](crate::SyncPolicy::Always), leaving the file valid for any concurrent reader throughout.
 
 ```rust
 # let dir = tempfile::tempdir()?;
@@ -76,7 +76,7 @@ The append helpers are:
 
 [`append`](crate::Dataset::append) encodes its values as little-endian bytes and forwards to [`append_raw`](crate::Dataset::append_raw). With any of them, the appended length must be a whole number of chunks and the dataset's current length must already be chunk-aligned.
 
-**Appends must be chunk-aligned.** Both the dataset's current length and each appended length must be multiples of the chunk length. An append that is not chunk-aligned, or whose byte length is not a whole number of elements, returns an error and publishes nothing, so a reader still sees the prior consistent prefix. After such an error, drop the file: its in-memory mirror may have advanced past what reached disk.
+**Appends must be chunk-aligned.** Both the dataset's current length and each appended length must be multiples of the chunk length. An append that is not chunk-aligned, or whose byte length is not a whole number of elements, returns an error before writing, so the session stays valid and a reader sees the prior consistent prefix.
 
 ## Following a growing file
 

@@ -369,7 +369,8 @@ pub enum PersistedFreeSpacePolicy {
 /// [`Copy`] value with no handle to create or close, runtime property registry, or fallible setter.
 ///
 /// - The metadata cache (`H5Pset_mdc_config`) applies to positioned, custom-source, SWMR reader,
-///   and bounded read-write opens. An in-memory open holds the whole file in one buffer.
+///   SWMR writer, and bounded read-write opens. An in-memory open holds the whole file in one
+///   buffer.
 /// - The chunk cache (`H5Pset_cache`) is the file-wide default for datasets
 ///   opened from any backend, overridable per dataset with
 ///   [`DatasetAccessProperties`].
@@ -396,14 +397,14 @@ pub enum PersistedFreeSpacePolicy {
 /// | `H5Pset_fapl_core` / `H5Pset_file_image` | [`File::from_bytes`](crate::File::from_bytes) / [`FileBuilder::finish`](crate::FileBuilder::finish) | **Genuine** | Read an in-memory file image, or build one into a `Vec<u8>`. |
 /// | `H5Fopen(RDWR)` | [`File::open_rw`](crate::File::open_rw) / [`open_rw_with_options`](crate::File::open_rw_with_options) | **Genuine (read-write)** | Reads, appends, and staged edits with [`commit`](crate::File::commit). Uses bounded positioned I/O for every file supported for editing, including files with a pre-v2 superblock, a userblock, or non-persistent PAGE allocation. Non-persistent PAGE commits append in fresh typed pages and require a tree proved free of object references. |
 /// | `H5Fopen(RDWR)`, bounded memory | [`File::open_rw_with_options`](crate::File::open_rw_with_options) + [`MemoryStrategy::Bounded`] | **Genuine (read-write, bounded)** | [`File::open_rw`](crate::File::open_rw) selects bounded positioned I/O by default. Setting `Bounded` requires bounded positioned I/O explicitly and never builds a whole-file mirror. |
-/// | no C counterpart | [`with_memory_strategy`](Self::with_memory_strategy), [`MemoryStrategy`] | **Behavioral** | Selects how a read-write open backs the file in memory. `Bounded` and `Auto`, which [`File::open_rw`](crate::File::open_rw) uses when unset, both select bounded positioned I/O for every file supported for editing, including files with a pre-v2 superblock, a userblock, or non-persistent PAGE allocation. `Mirrored` buffers the whole file in memory. [`File::edit_backing`](crate::File::edit_backing) reports the resolved [`EditBacking`] (`Bounded` or `Mirrored`). libhdf5 has no analogue, because `H5Fopen` selects its own caching with no caller-visible memory contract. |
-/// | `H5F_ACC_SWMR_READ` / `H5F_ACC_SWMR_WRITE` | [`File::open_swmr`](crate::File::open_swmr) / [`open_swmr_writer`](crate::File::open_swmr_writer) (`*_with_options`) | **Genuine** | No OS lock. The reader uses positioned I/O without buffering the whole file, refreshes the file length and superblock on demand, and applies configured metadata caches. The writer raises the superblock SWMR-write flag (a v3 superblock is required, as in the C library) and appends alone. It always mirrors, so it accepts `MemoryStrategy::Auto` and `Mirrored` and rejects an explicit `Bounded`. |
+/// | no C counterpart | [`with_memory_strategy`](Self::with_memory_strategy), [`MemoryStrategy`] | **Behavioral** | Selects how a read-write open backs the file in memory. [`File::open_rw`](crate::File::open_rw) selects bounded positioned I/O under `Bounded` and `Auto` (the default when unset) for every file supported for editing, including files with a pre-v2 superblock, a userblock, or non-persistent PAGE allocation, and buffers the whole file in memory under `Mirrored`. [`File::edit_backing`](crate::File::edit_backing) reports the resolved [`EditBacking`] (`Bounded` or `Mirrored`). libhdf5 has no analogue, because `H5Fopen` selects its own caching with no caller-visible memory contract. |
+/// | `H5F_ACC_SWMR_READ` / `H5F_ACC_SWMR_WRITE` | [`File::open_swmr`](crate::File::open_swmr) / [`open_swmr_writer`](crate::File::open_swmr_writer) (`*_with_options`) | **Genuine** | No OS lock. The reader uses positioned I/O without buffering the whole file, refreshes the file length and superblock on demand, and applies configured metadata caches. The writer uses bounded positioned I/O, applies configured metadata caches, ignores `MemoryStrategy`, raises the superblock SWMR-write flag (a v3 superblock is required, as in the C library), and appends alone. |
 /// | superblock status flags (`h5clear --status`) | checked by [`File::open`](crate::File::open), [`from_source`](crate::File::from_source), [`open_rw`](crate::File::open_rw), [`open_swmr`](crate::File::open_swmr), and [`open_swmr_writer`](crate::File::open_swmr_writer), and cleared by [`File::clear_status_flags`](crate::File::clear_status_flags) | **Genuine** | Rejects a file marked as open for writing with [`Error::FileMarkedInUse`], as `H5Fopen` does. [`File::open_swmr`](crate::File::open_swmr) follows a SWMR-marked file and rejects a half-set mark. Applies to version-3 superblocks only, matching libhdf5. [`File::from_bytes`](crate::File::from_bytes) and [`mat::from_file`](crate::mat::from_file) skip this check because they parse an in-memory buffer. |
 /// | no C counterpart | [`with_write_mark_policy`](Self::with_write_mark_policy), [`WriteMarkPolicy`] | **Behavioral** | Whether a read-only open proceeds past a file marked open for write with write-access bit 0 set and SWMR-write bit 2 clear, which `File::open_swmr` rejects. `AllowSnapshot` accepts write-access alone and rejects files with SWMR-write set. The caller must ensure the writer has flushed ([`File::sync`](crate::File::sync) or a clean close). The snapshot open does not check this. It admits nothing else: a SWMR pair belongs to [`File::open_swmr`](crate::File::open_swmr), and [`File::open_rw`](crate::File::open_rw) and [`File::open_swmr_writer`](crate::File::open_swmr_writer) are rejected whatever it says. The default `Refuse` is what `H5Fopen` does (`H5F_open` in `H5Fint.c`, HDF5 2.2.0), and `H5Fopen` offers no override at all: `h5clear` is its one way through, and it edits the file. |
 /// | `H5Pset_file_locking` + `HDF5_USE_FILE_LOCKING` | [`with_locking`](Self::with_locking), [`FileLocking`] | **Genuine** | Exclusive advisory lock on both read-write paths, mirror and bounded, taken non-blocking, so a lock another process holds is [`Error::FileLocked`]. The environment-variable override recognizes the same values as the C library. Readers and the SWMR writer run without a lock by design and ignore the setting. |
 /// | `H5Fget_libver_bounds` (read) | [`File::libver_bound`](crate::File::libver_bound) | **Read-only** | Reports the low library-version bound the superblock version implies. |
 /// | `H5Pset_cache` (`rdcc`) / `H5Pset_chunk_cache` (`dapl`) | [`with_chunk_cache`](Self::with_chunk_cache), [`DatasetAccessProperties::with_chunk_cache`](crate::DatasetAccessProperties::with_chunk_cache) | **Genuine (all backends)** | A cache of decompressed chunks and parsed indexes, 1 MiB in 16 slots by default. `rdcc_nslots` and `rdcc_nbytes` map directly. There is no write coalescing, since a mutation clears the cache, and no `rdcc_w0`, for the reason below. [`Dataset::chunk_cache_stats`](crate::Dataset::chunk_cache_stats) reports what it did. |
-/// | `H5Pset_mdc_config` | [`with_metadata_cache`](Self::with_metadata_cache), [`MetadataCacheConfig`] | **Behavioral (partial)** | A byte budget for a metadata-read LRU on positioned, custom-source, SWMR reader, and bounded read-write opens, off by default. [`File::metadata_cache_stats`](crate::File::metadata_cache_stats) reports what it did (`H5Fget_mdc_hit_rate` and `H5Fget_mdc_size`) and [`File::reset_metadata_cache_stats`](crate::File::reset_metadata_cache_stats) clears the counters (`H5Freset_mdc_hit_rate_stats`). Of `H5AC_cache_config_t` this is `max_size`, and [the metadata cache](#the-metadata-cache-h5pset_mdc_config) below covers what the other 29 fields would mean here. |
+/// | `H5Pset_mdc_config` | [`with_metadata_cache`](Self::with_metadata_cache), [`MetadataCacheConfig`] | **Behavioral (partial)** | A byte budget for a metadata-read LRU on positioned, custom-source, SWMR reader, SWMR writer, and bounded read-write opens, off by default. [`File::metadata_cache_stats`](crate::File::metadata_cache_stats) reports what it did (`H5Fget_mdc_hit_rate` and `H5Fget_mdc_size`) and [`File::reset_metadata_cache_stats`](crate::File::reset_metadata_cache_stats) clears the counters (`H5Freset_mdc_hit_rate_stats`). Of `H5AC_cache_config_t` this is `max_size`, and [the metadata cache](#the-metadata-cache-h5pset_mdc_config) below covers what the other 29 fields would mean here. |
 /// | no C counterpart | [`with_sync_policy`](Self::with_sync_policy), [`SyncPolicy`], [`File::sync`](crate::File::sync) | **Behavioral** | `Always` requests durability at publication barriers. `OnClose` defers durability until explicit synchronization or session closure. Immediate appends preserve allocation and reference ordering under both policies, including with explicit page buffering. Page-buffered staged commits can retain writes after returning. |
 /// | `H5Pset_page_buffer_size` | [`with_page_buffer_size`](Self::with_page_buffer_size) | **Genuine** | A write buffer with a byte budget. Staged commit writes can remain buffered across operations. Immediate appends drain pending writes at allocation and reference publication boundaries. Requires `SyncPolicy::OnClose`, a version-3 superblock, a budget of at least one merge page, and persisted free space on PAGE files. SWMR writers reject it. The editor marks the file for the session lifetime. Off by default. |
 /// | `H5Pset_fapl_family` / `split` / `multi` / `mpio` / `direct` / `ros3` / `log` | none | **Unsupported** | Only two implicit drivers exist: an in-memory buffer and `Read + Seek` positioned I/O. A multi-file, parallel, or remote-object file is not opened. |
@@ -542,19 +543,14 @@ impl FileAccessProperties {
 
     /// Sets how a read-write open backs the file in memory.
     ///
-    /// Unset by default, so [`File::open_rw`] uses [`MemoryStrategy::Auto`]. Both
-    /// [`MemoryStrategy::Auto`] and [`MemoryStrategy::Bounded`] select bounded positioned I/O for
-    /// every file supported for editing, including files with a pre-v2 superblock, a userblock, or
-    /// non-persistent [`FileSpaceStrategy::Page`] allocation. [`MemoryStrategy::Mirrored`] buffers
-    /// the whole file in memory.
+    /// Unset by default, so [`File::open_rw`] defaults to [`MemoryStrategy::Auto`].
+    /// [`File::open_rw`] selects bounded positioned I/O under both [`MemoryStrategy::Auto`] and
+    /// [`MemoryStrategy::Bounded`] for every file supported for editing, including files with a
+    /// pre-v2 superblock, a userblock, or non-persistent [`FileSpaceStrategy::Page`] allocation,
+    /// and buffers the whole file in memory under [`MemoryStrategy::Mirrored`].
     ///
-    /// The read-only opens ignore this: they build no editing session at all, and
-    /// their own names say what memory they spend. [`File::open_swmr_writer`]
-    /// does build one, and always mirrors: it accepts
-    /// [`MemoryStrategy::Auto`] and [`MemoryStrategy::Mirrored`], both of which
-    /// the mirror satisfies, and refuses an explicit [`MemoryStrategy::Bounded`]
-    /// with [`Error::EditUnsupported`] rather than quietly not honoring it. Ask a
-    /// `File` which backend it resolved to with [`File::edit_backing`].
+    /// Read-only opens ignore this setting. [`File::open_swmr_writer`] also ignores it and always
+    /// selects bounded positioned I/O. [`File::edit_backing`] reports the resolved backend.
     pub const fn with_memory_strategy(mut self, memory_strategy: MemoryStrategy) -> Self {
         self.memory_strategy = Some(memory_strategy);
         self
@@ -1258,29 +1254,22 @@ impl FileInner {
         ))
     }
 
-    /// Open for SWMR writing: no OS lock, superblock SWMR-write flag raised.
+    /// Opens a bounded SWMR writer with no OS lock and the superblock SWMR-write flag raised.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`Error::Format`] if `properties` holds unsatisfiable library-version bounds, and
+    /// [`Error::EditUnsupported`] if the caller configures a page buffer or library-version bounds
+    /// below [`LibVer::V110`]. Returns the opening errors of [`WriteEngine::open_swmr_prepared`]
+    /// and the configuration or address errors of
+    /// [`from_opening_session`](Self::from_opening_session).
     fn open_swmr_writer<P: AsRef<std::path::Path>>(
         path: P,
         properties: FileAccessProperties,
     ) -> Result<Self, Error> {
-        // The SWMR writer always mirrors. `Auto` and unset are *satisfied* by
-        // that — they ask for the bounded engine where it applies and accept the
-        // mirror where it does not — but `Bounded` is a guarantee, and honoring a
-        // guarantee by ignoring it is how a caller ends up spending `O(file size)`
-        // memory it asked not to. Refusing is also the permissive direction to be
-        // wrong in: if this writer ever runs bounded, the refusal stops firing,
-        // which breaks nobody.
-        if properties.memory_strategy == Some(MemoryStrategy::Bounded) {
-            return Err(Error::EditUnsupported(
-                "the SWMR writer always holds the file in a whole-file mirror; leave \
-                 MemoryStrategy unset, or pass MemoryStrategy::Auto or MemoryStrategy::Mirrored, \
-                 to open it",
-            ));
-        }
-        // A library-version bound below 1.10 is the same shape of unhonorable
-        // guarantee. SWMR needs a version 3 superblock — neither library reads
-        // the SWMR-write flag back on an older one — so a caller asking for the
-        // 1.8 format here is asking for a file this writer cannot produce.
+        // SWMR requires a version 3 superblock because neither library reads
+        // the SWMR-write flag on older superblocks. Reject bounds that restrict
+        // output to the 1.8 format before writing status flags.
         if let Some((low, high)) = properties.libver_bounds
             && LibVer::resolve_writable(Some((low, high))).map_err(Error::Format)? < LibVer::V110
         {
@@ -1289,10 +1278,8 @@ impl FileInner {
                  raise the FileAccessProperties library-version bound to open it",
             ));
         }
-        // And a page buffer is the third. A SWMR reader follows the writer's
-        // ordered phases as they become visible, so coalescing those writes is
-        // not a slower or larger file but a reader that sees a state the phases
-        // exist to keep it from seeing.
+        // A SWMR reader follows the writer's ordered phases as they become
+        // visible, so coalescing writes would expose an inconsistent state.
         if properties.page_buffer_size != 0 {
             return Err(Error::EditUnsupported(
                 "the SWMR writer cannot buffer its writes: its readers observe the order they \
@@ -1300,7 +1287,11 @@ impl FileInner {
                  open it",
             ));
         }
-        let session = WriteEngine::open_swmr_prepared(path, properties.sync_policy)?;
+        let session = WriteEngine::open_swmr_prepared(
+            path,
+            properties.metadata_cache,
+            properties.sync_policy,
+        )?;
         let mut inner = Self::from_opening_session(session, properties)?;
         inner.swmr_write = true;
         Ok(inner)
@@ -1975,9 +1966,9 @@ impl FileInner {
         self.access_properties
     }
 
-    /// The backend this file's editing session resolved to, or `None` when there
-    /// is no editing session to ask. Always [`EditBacking::Mirrored`] for the
-    /// SWMR writer, which builds a session but does not dispatch on the strategy.
+    /// Returns the backend this file's editing session uses, or `None` for read-only opens.
+    ///
+    /// Returns `Some(`[`EditBacking::Bounded`]`)` for a SWMR writer.
     fn edit_backing(&self) -> Option<EditBacking> {
         match &self.backend {
             Backend::Edit(m) => Some(m.lock().unwrap_or_else(|e| e.into_inner()).edit_backing()),
@@ -3013,22 +3004,25 @@ impl File {
         Self::open_swmr_writer_with_options(path, FileAccessProperties::new())
     }
 
-    /// Open for SWMR appending with explicit access properties — see
+    /// Opens an existing file for SWMR appending with explicit access properties.
+    ///
+    /// Reads and writes through bounded positioned I/O without buffering the whole file, applies
+    /// the configured metadata cache, and applies the configured chunk cache as the file-wide
+    /// default for datasets opened from this file. Ignores the locking policy because SWMR
+    /// disables OS locking, and ignores [`MemoryStrategy`] because a SWMR writer always selects
+    /// [`EditBacking::Bounded`].
+    ///
+    /// Applies [`SyncPolicy`] to appends and to the superblock SWMR-write flag write. See
+    /// [`open_swmr_writer`](Self::open_swmr_writer) for file and dataset requirements.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`Error::EditUnsupported`] if the caller configures a page buffer or
+    /// library-version bounds below [`LibVer::V110`] in `properties`. Returns [`Error::Format`]
+    /// if `properties` holds unsatisfiable library-version bounds or the file metadata is
+    /// malformed, [`Error::Io`] if opening, reading, writing, or syncing fails, and
+    /// [`Error::SwmrAppendUnsupported`] or [`Error::FileMarkedInUse`] as documented on
     /// [`open_swmr_writer`](Self::open_swmr_writer).
-    ///
-    /// The properties' chunk cache is the file-wide default for datasets opened
-    /// from this file. Its locking policy is ignored, which costs the caller
-    /// nothing: SWMR takes no OS lock by design, which is stronger than any
-    /// locking a caller could ask for. Its memory strategy is *not* ignored the
-    /// same way — this writer always mirrors, so an explicit
-    /// [`MemoryStrategy::Bounded`] is a guarantee it cannot meet and is refused
-    /// with [`Error::EditUnsupported`]; [`MemoryStrategy::Auto`] and
-    /// [`MemoryStrategy::Mirrored`] are both satisfied by the mirror.
-    ///
-    /// Its [`SyncPolicy`] applies here as to any other
-    /// read-write session, the SWMR-write flag included; a reader on this
-    /// machine is unaffected either way, since the barriers carry the write
-    /// order across power loss rather than across processes.
     pub fn open_swmr_writer_with_options<P: AsRef<std::path::Path>>(
         path: P,
         properties: FileAccessProperties,
@@ -3648,8 +3642,8 @@ impl File {
     /// Returns `None` when no metadata cache is active: an in-memory open
     /// ([`from_bytes`](Self::from_bytes)), a mirrored read-write session, or an on-demand open
     /// ([`open`](Self::open), [`open_swmr`](Self::open_swmr),
-    /// [`from_source`](Self::from_source), or a bounded [`open_rw`](Self::open_rw))
-    /// whose metadata cache is left disabled.
+    /// [`open_swmr_writer`](Self::open_swmr_writer), [`from_source`](Self::from_source), or a
+    /// bounded [`open_rw`](Self::open_rw)) whose metadata cache is left disabled.
     ///
     /// # Examples
     ///
