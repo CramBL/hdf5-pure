@@ -1,7 +1,8 @@
 //! SWMR status flags across the writer's lifetime and recovery.
 
 use hdf5_pure::{
-    Error, File, FileAccessProperties, MetadataCacheConfig, ReadSeekSource, SuperblockStatusFlags,
+    EditBacking, Error, File, FileAccessProperties, MetadataCacheConfig, ReadSeekSource,
+    SuperblockStatusFlags,
 };
 use rstest::rstest;
 use test_util::superblock;
@@ -84,6 +85,7 @@ fn open_swmr_uses_positioned_io_and_invalidates_metadata_cache_on_refresh() {
     assert!(warmed.bytes() > 0);
 
     let writer = File::open_swmr_writer(&path).unwrap();
+    assert_eq!(writer.edit_backing(), Some(EditBacking::Bounded));
     writer
         .dataset("d")
         .unwrap()
@@ -136,6 +138,7 @@ fn swmr_reader_observes_concurrent_writer_appends_across_refreshes(#[case] cache
     Unlimited::new("d", &(0..INITIAL as i32).collect::<Vec<_>>(), 4).pure_create(&path);
 
     let writer = File::open_swmr_writer(&path).unwrap();
+    assert_eq!(writer.edit_backing(), Some(EditBacking::Bounded));
     let properties = if cached {
         FileAccessProperties::new().with_metadata_cache(MetadataCacheConfig::new(1 << 20))
     } else {
@@ -239,6 +242,7 @@ fn uncached_swmr_reader_reads_appended_chunks_after_external_growth_before_refre
     );
 
     let writer = File::open_swmr_writer(&path).unwrap();
+    assert_eq!(writer.edit_backing(), Some(EditBacking::Bounded));
     writer
         .dataset("d")
         .unwrap()

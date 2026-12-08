@@ -74,6 +74,12 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
   with a checked `EnumerationType` payload ([#1375](https://github.com/CramBL/hdf5-pure/pull/1375)).
 - **Breaking:** Removed the `std` Cargo feature from `hdf5-pure-core`. Its error types, including
   `FormatError`, implement `core::error::Error` in every configuration ([#1316](https://github.com/CramBL/hdf5-pure/pull/1316)).
+- `File::open_rw` and related read-write constructors edit files with version 0 or 1 superblocks,
+  userblocks, and nonpersistent paged file-space allocation through bounded positioned I/O. They
+  buffer the whole file in memory only when the caller selects a mirrored memory strategy.
+- `File::open_swmr_writer` and its options constructor edit files through bounded positioned I/O
+  without buffering a whole-file mirror, applying configured metadata caches and accepting every
+  memory strategy.
 - `Dataset::read_raw_region` and related region reads prune version 1 chunk B-tree traversal to
   intersecting subtrees when chunk index caching is disabled. Version 1 chunk B-tree reads also
   validate internal key order, chunk offset alignment, and zero trailing offsets across full and

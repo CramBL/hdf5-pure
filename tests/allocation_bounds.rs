@@ -3386,3 +3386,68 @@ fn file_open_swmr_and_refresh_bound_memory_without_buffering_the_file() {
         "{refresh_measured}"
     );
 }
+
+#[test]
+fn swmr_writer_keeps_memory_bounded_on_large_file_and_appends() {
+    const CHUNK_ELEMS: u64 = 1024;
+    const INITIAL_CHUNKS: usize = 2048;
+    const APPEND_BATCHES: usize = 16;
+
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("large_swmr_writer.h5");
+    {
+        let seed = vec![1.0_f64; (CHUNK_ELEMS as usize) * INITIAL_CHUNKS];
+        let mut builder = FileBuilder::new();
+        builder
+            .create_dataset("values")
+            .with_f64_data(&seed)
+            .with_shape(&[CHUNK_ELEMS * INITIAL_CHUNKS as u64])
+            .with_maxshape(&[MaxExtent::Unlimited])
+            .with_chunks(&[CHUNK_ELEMS]);
+        builder.write(&path).unwrap();
+    }
+    let file_len = std::fs::metadata(&path).unwrap().len();
+    assert!(file_len >= 16 * 1024 * 1024, "file_len={file_len}");
+
+    let batch: Vec<f64> = (0..CHUNK_ELEMS).map(|value| value as f64).collect();
+    let mut reader = File::open_swmr(&path).unwrap();
+
+    let (writer, measured) = allocation::measure("swmr_writer_large_file_appends", || {
+        let writer = File::open_swmr_writer_with_options(
+            &path,
+            FileAccessProperties::new()
+                .with_memory_strategy(MemoryStrategy::Bounded)
+                .with_sync_policy(SyncPolicy::OnClose),
+        )
+        .unwrap();
+        let mut dataset = writer.dataset("values").unwrap();
+        for _ in 0..APPEND_BATCHES {
+            dataset.append(&batch).unwrap();
+        }
+        drop(dataset);
+        writer
+    });
+
+    assert_eq!(writer.edit_backing(), Some(EditBacking::Bounded));
+    assert!(measured.blocks > 0, "{measured}");
+    assert!(
+        measured.bytes >= (APPEND_BATCHES as u64) * CHUNK_ELEMS * 8,
+        "{measured}"
+    );
+    assert!(measured.live_bytes < file_len / 16, "{measured}");
+    assert!(measured.peak_bytes < file_len / 8, "{measured}");
+    writer.close().unwrap();
+
+    reader.refresh().unwrap();
+    let expected_len = CHUNK_ELEMS * (INITIAL_CHUNKS + APPEND_BATCHES) as u64;
+    let dataset = reader.dataset("values").unwrap();
+    assert_eq!(dataset.shape().unwrap(), [expected_len]);
+    assert_eq!(
+        dataset
+            .read_f64_rows(expected_len - CHUNK_ELEMS, CHUNK_ELEMS)
+            .unwrap(),
+        batch
+    );
+    drop(dataset);
+    reader.close().unwrap();
+}
