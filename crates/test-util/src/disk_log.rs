@@ -70,7 +70,7 @@ pub struct Recording {
 pub enum FailurePoint {
     /// After resizing or synchronization succeeds.
     After,
-    /// Before calling [`File::set_len`], [`File::sync_all`], or [`File::sync_data`].
+    /// Before calling the resize or synchronization operation.
     Before,
 }
 
@@ -97,7 +97,7 @@ pub enum Synchronization {
 pub enum IoEvent {
     /// A request to change the file length.
     Resize {
-        /// The length passed to [`set_len`], in bytes.
+        /// The length passed to [`set_len`] or [`set_len_with`], in bytes.
         length: u64,
         outcome: IoOutcome,
         /// An index into [`Recording::operations`] if resizing completed, including before an error.
@@ -347,6 +347,18 @@ pub fn write_all(writer: &mut impl Write, offset: u64, bytes: &[u8]) -> io::Resu
 /// Returns an error from [`File::set_len`] if resizing fails, or [`io::ErrorKind::Other`]
 /// for a failure scheduled with [`fail_resize_after`].
 pub fn set_len(file: &File, length: u64) -> io::Result<()> {
+    set_len_with(length, || file.set_len(length))
+}
+
+/// Calls `resize` for `length` and records the result if this thread is recording.
+///
+/// Records a completed resize even when reporting an error scheduled with [`fail_resize_after`].
+///
+/// # Errors
+///
+/// Returns an error from `resize` if resizing fails, or [`io::ErrorKind::Other`] for a failure
+/// scheduled with [`fail_resize_after`].
+pub fn set_len_with(length: u64, resize: impl FnOnce() -> io::Result<()>) -> io::Result<()> {
     let point = RESIZE_FAILURE.with(|failure| {
         let mut failure = failure.borrow_mut();
         match failure.as_mut() {
@@ -366,7 +378,7 @@ pub fn set_len(file: &File, length: u64) -> io::Result<()> {
     let result = if point == Some(FailurePoint::Before) {
         Err(io::Error::other("injected disk resize failure"))
     } else {
-        file.set_len(length).and_then(|()| {
+        resize().and_then(|()| {
             completed = true;
             if point == Some(FailurePoint::After) {
                 Err(io::Error::other("injected disk resize failure"))
@@ -392,7 +404,8 @@ pub fn set_len(file: &File, length: u64) -> io::Result<()> {
     result
 }
 
-/// Skips `completed` calls to [`set_len`] before injecting one resize error on this thread.
+/// Skips `completed` calls to [`set_len`] or [`set_len_with`] before injecting one resize error
+/// on this thread.
 ///
 /// Replaces any previously scheduled resize failure. On the following call, reports
 /// [`io::ErrorKind::Other`] at `point`, independently of whether recording is enabled.
@@ -420,7 +433,8 @@ pub fn fail_resize_after(completed: usize, point: FailurePoint) {
     RESIZE_FAILURE.with(|failure| *failure.borrow_mut() = Some((completed, point)));
 }
 
-/// Skips `completed` calls to [`synchronize`] before injecting one synchronization error.
+/// Skips `completed` calls to [`synchronize`] or [`synchronize_with`] before injecting one
+/// synchronization error.
 ///
 /// Replaces any previously scheduled synchronization failure on this thread. On the following
 /// call, reports [`io::ErrorKind::Other`] at `point`, independently of whether recording is enabled.
@@ -450,7 +464,13 @@ pub fn clear_failures() {
     RESIZE_FAILURE.with(|failure| *failure.borrow_mut() = None);
 }
 
-fn synchronize_with(
+/// Calls `operation` for `kind` and records the reported outcome if this thread is recording.
+///
+/// # Errors
+///
+/// Returns an error from `operation` if synchronization fails, or [`io::ErrorKind::Other`] for
+/// a failure scheduled with [`fail_sync_after`].
+pub fn synchronize_with(
     kind: Synchronization,
     operation: impl FnOnce() -> io::Result<()>,
 ) -> io::Result<()> {
@@ -783,5 +803,48 @@ mod tests {
         assert_eq!(replay, bytes);
         super::write_all(&mut bytes, (completed * 4 + prefix) as u64, b"retry").unwrap();
         assert_eq!(&bytes[completed * 4 + prefix..], b"retry");
+    }
+
+    #[rstest]
+    #[case::before(FailurePoint::Before, 0)]
+    #[case::after(FailurePoint::After, 1)]
+    fn closure_resize_records_injected_failures_and_outcomes(
+        #[case] point: FailurePoint,
+        #[case] calls: usize,
+    ) {
+        let called = Cell::new(0);
+        super::start();
+        super::fail_resize_after(0, point);
+        let error = super::set_len_with(12, || {
+            called.set(called.get() + 1);
+            Ok(())
+        })
+        .unwrap_err();
+        assert_eq!(error.kind(), ErrorKind::Other);
+        assert_eq!(error.to_string(), "injected disk resize failure");
+        assert_eq!(called.get(), calls);
+        let completed = point == FailurePoint::After;
+        super::set_len_with(8, || {
+            called.set(called.get() + 1);
+            Ok(())
+        })
+        .unwrap();
+        assert_eq!(called.get(), calls + 1);
+        let recording = super::finish();
+        assert_eq!(
+            recording.events,
+            [
+                IoEvent::Resize {
+                    length: 12,
+                    outcome: IoOutcome::Failed(ErrorKind::Other),
+                    operation: completed.then_some(0),
+                },
+                IoEvent::Resize {
+                    length: 8,
+                    outcome: IoOutcome::Succeeded,
+                    operation: Some(usize::from(completed)),
+                },
+            ]
+        );
     }
 }
