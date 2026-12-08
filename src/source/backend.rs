@@ -1,25 +1,24 @@
 use alloc::collections::BTreeMap;
+use alloc::format;
+#[cfg(feature = "std")]
+use alloc::string::String;
 use alloc::vec::Vec;
-
-use hdf5_pure_core::__private::MetadataCacheStatsFields;
-use hdf5_pure_core::__private::{FileRange, MetadataBytesExt, ReadAt, ResidentReadAt};
-#[cfg(test)]
-use hdf5_pure_core::__private::{FileRegion, MetadataFrame};
-#[cfg(test)]
-use hdf5_pure_core::AddressRange;
-use hdf5_pure_core::MetadataBytes;
-use hdf5_pure_core::PhysicalAddress;
-pub use hdf5_pure_core::Source;
-pub use hdf5_pure_core::{MetadataCacheConfig, MetadataCacheStats};
+#[cfg(not(feature = "std"))]
+use core::cell::RefCell;
+#[cfg(feature = "std")]
+use std::io::{self, Read, Seek, SeekFrom};
+#[cfg(feature = "std")]
+use std::sync::{Mutex, PoisonError};
 
 #[cfg(test)]
-use crate::address::BaseAddressExt;
-#[cfg(any(test, doc))]
-use crate::address::StoredAddressExt;
+use hdf5_pure_core::__private::{BaseAddressExt, StoredAddressExt};
+use hdf5_pure_core::__private::{
+    FileRange, MetadataBytesExt, MetadataCacheStatsFields, ReadAt, ResidentReadAt,
+};
 #[cfg(test)]
-use crate::address::{BaseAddress, StoredAddress};
-use crate::convert::Narrow;
-use crate::error::FormatError;
+use hdf5_pure_core::{AddressRange, BaseAddress, StoredAddress};
+use hdf5_pure_core::{FormatError, MetadataBytes, PhysicalAddress};
+pub use hdf5_pure_core::{MetadataCacheConfig, MetadataCacheStats, Source};
 
 // ---------------------------------------------------------------------------
 // Caller-supplied sources
@@ -73,7 +72,7 @@ impl<S: Source> Source for ValidatedSource<S> {
         require_metadata_length(offset, len, bytes.len())?;
         let expected = metadata_range(self.metadata_origin()?, offset, len)?;
         if bytes.range() != expected {
-            return Err(FormatError::Source(alloc::format!(
+            return Err(FormatError::Source(format!(
                 "the source returned metadata at physical offset {} for a read at physical offset {}",
                 bytes.offset(),
                 expected.start().get()
@@ -116,7 +115,7 @@ impl<S: Source + ?Sized> Source for BaseOffsetSource<'_, S> {
             .read_at(self.base.resolve(StoredAddress::new(offset))?.get(), buffer)
     }
     fn read_exact_at(&self, offset: u64, length: usize) -> Result<Vec<u8>, FormatError> {
-        let range = AddressRange::new(StoredAddress::new(offset), length.to_u64())?;
+        let range = AddressRange::new(StoredAddress::new(offset), length as u64)?;
         if range.end().get() > self.len() {
             return Err(FormatError::UnexpectedSourceEof {
                 expected: range.end().get(),
@@ -208,13 +207,13 @@ impl<S: Source + ?Sized> Copy for SourceReader<'_, S> {}
 fn metadata_range(origin: u64, offset: u64, len: usize) -> Result<FileRange, FormatError> {
     FileRange::new(
         PhysicalAddress::new(origin).checked_add(offset)?,
-        len.to_u64(),
+        len as u64,
     )
 }
 
 fn require_metadata_length(offset: u64, len: usize, actual: usize) -> Result<(), FormatError> {
     if actual != len {
-        return Err(FormatError::Source(alloc::format!(
+        return Err(FormatError::Source(format!(
             "the source returned {actual} bytes for a {len}-byte read at offset {offset}"
         )));
     }
@@ -228,13 +227,13 @@ fn require_metadata_length(offset: u64, len: usize, actual: usize) -> Result<(),
 /// A [`Source`] over an owned or borrowed byte buffer.
 ///
 /// This backend is available without the `std` feature.
-#[derive(Debug, Clone, Copy)]
+#[derive(Clone, Copy, Debug)]
 pub struct BytesSource<T>(pub T);
 
 impl<T: AsRef<[u8]>> BytesSource<T> {
     /// Wraps an in-memory byte buffer.
     pub fn new(bytes: T) -> Self {
-        BytesSource(bytes)
+        Self(bytes)
     }
 }
 
@@ -244,26 +243,8 @@ impl<T: AsRef<[u8]>> Source for BytesSource<T> {
     }
 
     fn read_at(&self, offset: u64, buf: &mut [u8]) -> Result<(), FormatError> {
-        let bytes = self.0.as_ref();
-        let end = offset
-            .checked_add(buf.len().to_u64())
-            .ok_or(FormatError::OffsetOverflow {
-                offset,
-                length: buf.len() as u64,
-            })?;
-        if end > bytes.len().to_u64() {
-            return Err(FormatError::UnexpectedSourceEof {
-                expected: end,
-                available: bytes.len().to_u64(),
-            });
-        }
-        let region = bytes.get(offset.to_usize()?..end.to_usize()?).ok_or(
-            FormatError::UnexpectedSourceEof {
-                expected: end,
-                available: bytes.len().to_u64(),
-            },
-        )?;
-        buf.copy_from_slice(region);
+        let range = FileRange::new(PhysicalAddress::new(offset), buf.len() as u64)?;
+        buf.copy_from_slice(range.slice(self.0.as_ref())?);
         Ok(())
     }
     fn read_metadata(&self, offset: u64, len: usize) -> Result<MetadataBytes<'_>, FormatError> {
@@ -349,9 +330,9 @@ impl<S: Source> Source for MetadataCachingSource<S> {
 pub(crate) struct LockedMetadataCache {
     config: MetadataCacheConfig,
     #[cfg(feature = "std")]
-    cache: std::sync::Mutex<MetadataReadCache>,
+    cache: Mutex<MetadataReadCache>,
     #[cfg(not(feature = "std"))]
-    cache: core::cell::RefCell<MetadataReadCache>,
+    cache: RefCell<MetadataReadCache>,
 }
 
 impl LockedMetadataCache {
@@ -361,9 +342,9 @@ impl LockedMetadataCache {
         Self {
             config,
             #[cfg(feature = "std")]
-            cache: std::sync::Mutex::new(cache),
+            cache: Mutex::new(cache),
             #[cfg(not(feature = "std"))]
-            cache: core::cell::RefCell::new(cache),
+            cache: RefCell::new(cache),
         }
     }
 
@@ -442,10 +423,7 @@ impl LockedMetadataCache {
     fn with_cache<R>(&self, f: impl FnOnce(&mut MetadataReadCache) -> R) -> R {
         #[cfg(feature = "std")]
         {
-            let mut guard = self
-                .cache
-                .lock()
-                .unwrap_or_else(std::sync::PoisonError::into_inner);
+            let mut guard = self.cache.lock().unwrap_or_else(PoisonError::into_inner);
             f(&mut guard)
         }
         #[cfg(not(feature = "std"))]
@@ -643,6 +621,12 @@ impl MetadataReadCache {
     }
 }
 
+impl Default for MetadataReadCache {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
 struct CachedMetadataRead {
     bytes: MetadataBytes<'static>,
     last_access: u64,
@@ -658,12 +642,12 @@ struct CachedMetadataRead {
 /// with a [`std::sync::Mutex`].
 #[cfg(feature = "std")]
 pub struct ReadSeekSource<R> {
-    inner: std::sync::Mutex<R>,
+    inner: Mutex<R>,
     len: u64,
 }
 
 #[cfg(feature = "std")]
-impl<R: std::io::Read + std::io::Seek> ReadSeekSource<R> {
+impl<R: Read + Seek> ReadSeekSource<R> {
     /// Wraps a backend, measuring its length by seeking to the end.
     ///
     /// Leaves the cursor at the end. Each read seeks to its requested offset.
@@ -673,17 +657,17 @@ impl<R: std::io::Read + std::io::Seek> ReadSeekSource<R> {
     /// Returns [`FormatError::Source`] if seeking to the end fails.
     pub fn new(mut reader: R) -> Result<Self, FormatError> {
         let len = reader
-            .seek(std::io::SeekFrom::End(0))
+            .seek(SeekFrom::End(0))
             .map_err(|e| FormatError::Source(format_io(&e)))?;
-        Ok(ReadSeekSource {
-            inner: std::sync::Mutex::new(reader),
+        Ok(Self {
+            inner: Mutex::new(reader),
             len,
         })
     }
 }
 
 #[cfg(feature = "std")]
-impl<R: std::io::Read + std::io::Seek> Source for ReadSeekSource<R> {
+impl<R: Read + Seek> Source for ReadSeekSource<R> {
     fn len(&self) -> u64 {
         self.len
     }
@@ -702,12 +686,9 @@ impl<R: std::io::Read + std::io::Seek> Source for ReadSeekSource<R> {
                 available: self.len,
             });
         }
-        let mut guard = self
-            .inner
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        let mut guard = self.inner.lock().unwrap_or_else(PoisonError::into_inner);
         guard
-            .seek(std::io::SeekFrom::Start(offset))
+            .seek(SeekFrom::Start(offset))
             .map_err(|e| FormatError::Source(format_io(&e)))?;
         guard
             .read_exact(buf)
@@ -718,8 +699,8 @@ impl<R: std::io::Read + std::io::Seek> Source for ReadSeekSource<R> {
 
 /// Formats an [`std::io::Error`] for [`FormatError::Source`].
 #[cfg(feature = "std")]
-fn format_io(e: &std::io::Error) -> alloc::string::String {
-    alloc::format!("{e}")
+fn format_io(e: &io::Error) -> String {
+    format!("{e}")
 }
 
 #[cfg(test)]
@@ -728,18 +709,30 @@ mod tests {
     use alloc::format;
     use alloc::sync::Arc;
     use alloc::vec;
+    use alloc::vec::Vec;
     use core::cell::Cell;
+    #[cfg(all(feature = "std", any(target_arch = "x86_64", target_arch = "aarch64")))]
+    use core::hint;
     use core::sync::atomic::{AtomicUsize, Ordering};
     #[cfg(feature = "std")]
-    use std::io;
-    #[cfg(feature = "std")]
-    use std::io::{Read, Seek, SeekFrom};
+    use std::io::{self, Read, Seek, SeekFrom};
 
-    use hdf5_pure_core::PhysicalAddress;
-    use hdf5_pure_metadata::__private::RangeReader;
+    use hdf5_pure_core::__private::{
+        BaseAddressExt, FileRange, FileRegion, MetadataBytesExt, MetadataCacheStatsFields,
+        MetadataFrame, ReadAt,
+    };
+    use hdf5_pure_core::{
+        BaseAddress, FormatError, MetadataBytes, MetadataCacheConfig, MetadataCacheStats,
+        PhysicalAddress, Source,
+    };
     use rstest::rstest;
 
-    use super::*;
+    #[cfg(feature = "std")]
+    use super::ReadSeekSource;
+    use super::{
+        BaseOffsetSource, BytesSource, LockedMetadataCache, MetadataCachingSource,
+        MetadataReadCache, SourceReader, ValidatedSource,
+    };
 
     #[test]
     fn framed_metadata_preserves_borrow_and_resolves_nested_origins_once() {
@@ -764,9 +757,7 @@ mod tests {
         assert_eq!(legacy.bytes(), &[5, 6]);
 
         let frame = MetadataFrame::new(PhysicalAddress::new(3), &data[3..]).unwrap();
-        let framed = frame
-            .read_range(FileRange::new(PhysicalAddress::new(1), 2).unwrap())
-            .unwrap();
+        let framed = ReadAt::read_metadata(&frame, PhysicalAddress::new(1), 2).unwrap();
         assert_eq!(framed.offset(), bytes.offset());
         assert_eq!(framed.as_ptr(), bytes.as_ptr());
     }
@@ -830,7 +821,7 @@ mod tests {
         );
         let expected = &data[1..];
         let (copy, positive) =
-            test_util::allocation::measure(control, || std::hint::black_box(expected.to_vec()));
+            test_util::allocation::measure(control, || hint::black_box(expected.to_vec()));
         assert_eq!(copy, expected);
         assert!(positive.blocks > 0, "{positive}");
         assert!(positive.bytes >= length as u64, "{positive}");
@@ -903,9 +894,8 @@ mod tests {
             ReadSeekSource::new(io::Cursor::new(expected.clone())).unwrap(),
             MetadataCacheConfig::new(length).with_max_entry_bytes(length),
         );
-        let (copy, control) = test_util::allocation::measure(control_region, || {
-            std::hint::black_box(expected.clone())
-        });
+        let (copy, control) =
+            test_util::allocation::measure(control_region, || hint::black_box(expected.clone()));
         assert_eq!(copy, expected);
         assert!(control.blocks > 0, "{control}");
         assert!(control.bytes >= length as u64, "{control}");
@@ -980,11 +970,11 @@ mod tests {
 
     #[test]
     fn cached_metadata_keeps_high_physical_origins_across_nested_frames() {
-        struct PositionedSource {
-            last_read: Cell<Option<u64>>,
+        struct PositionedSource<'a> {
+            last_read: &'a Cell<Option<u64>>,
         }
 
-        impl Source for PositionedSource {
+        impl Source for PositionedSource<'_> {
             fn len(&self) -> u64 {
                 65_536
             }
@@ -1000,9 +990,10 @@ mod tests {
             }
         }
 
+        let last_read = Cell::new(None);
         let source = MetadataCachingSource::new(
             ValidatedSource::new(PositionedSource {
-                last_read: Cell::new(None),
+                last_read: &last_read,
             }),
             MetadataCacheConfig::new(32),
         );
@@ -1017,14 +1008,14 @@ mod tests {
         let range = FileRange::new(PhysicalAddress::new(17), 4).unwrap();
 
         let reader = SourceReader::new(&inner);
-        let first = reader.read_range(range).unwrap();
-        let second = reader.read_range(range).unwrap();
+        let first = reader.read_metadata(range.start(), 4).unwrap();
+        let second = reader.read_metadata(range.start(), 4).unwrap();
         assert_eq!(first.as_ref(), &[37; 4]);
         assert_eq!(second.as_ref(), first.as_ref());
         assert_eq!(first.offset(), 0x1_0000_1211);
         assert_eq!(second.offset(), first.offset());
         assert_eq!(first.as_ptr(), second.as_ptr());
-        assert_eq!(source.inner.0.last_read.get(), Some(4625));
+        assert_eq!(last_read.get(), Some(4625));
         let region = first.region();
         assert_eq!(region.range().start().get(), 0x1_0000_1211);
         let legacy = FileRegion::new(range, &first).unwrap();
@@ -1171,7 +1162,7 @@ mod tests {
         assert_eq!(
             src.read_exact_at(0, usize::MAX).unwrap_err(),
             FormatError::UnexpectedSourceEof {
-                expected: usize::MAX.to_u64(),
+                expected: usize::MAX as u64,
                 available: 4
             }
         );
@@ -1194,7 +1185,7 @@ mod tests {
                 .unwrap_err(),
             expected
         );
-        let error = FileRange::new(PhysicalAddress::new(offset), length.to_u64())
+        let error = FileRange::new(PhysicalAddress::new(offset), length as u64)
             .and_then(|range| range.slice(&bytes));
         assert_eq!(error.unwrap_err(), expected);
     }
