@@ -18,6 +18,7 @@ use hdf5_pure::FormatError;
 use hdf5_pure::LibVer;
 use hdf5_pure::MaxExtent;
 use hdf5_pure::MemoryStrategy;
+use hdf5_pure::MetadataCacheConfig;
 use hdf5_pure::SuperblockVersion;
 use hdf5_pure::SyncPolicy;
 use hdf5_pure::UserblockSize;
@@ -331,33 +332,60 @@ fn an_outcome_converts_back_into_the_request_that_pins_it() {
     );
 }
 
-/// The SWMR writer always mirrors. `Auto` and unset are *satisfied* by that, so
-/// they must keep opening; only `Bounded` is a guarantee it cannot meet, and
-/// meeting a guarantee by ignoring it is how a caller silently spends the memory
-/// it asked not to.
 #[rstest::rstest]
 #[case::default(None)]
 #[case::auto(Some(MemoryStrategy::Auto))]
+#[case::bounded(Some(MemoryStrategy::Bounded))]
 #[case::mirrored(Some(MemoryStrategy::Mirrored))]
-fn the_swmr_writer_refuses_a_bounded_guarantee_it_cannot_meet(
-    #[case] satisfied: Option<MemoryStrategy>,
+fn swmr_writer_opens_bounded_under_every_memory_strategy(
+    #[case] requested: Option<MemoryStrategy>,
 ) {
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("swmr.h5");
     plain_file(&path);
 
-    let err = File::open_swmr_writer_with_options(&path, with_strategy(MemoryStrategy::Bounded))
-        .expect_err("the SWMR writer cannot honor a bounded guarantee");
-    test_util_hdf5::assertion::edit_unsupported(
-        err,
-        "the SWMR writer always holds the file in a whole-file mirror; leave MemoryStrategy unset, or pass MemoryStrategy::Auto or MemoryStrategy::Mirrored, to open it",
-    );
-
-    let props = satisfied.map_or_else(FileAccessProperties::new, with_strategy);
-    let file = File::open_swmr_writer_with_options(&path, props)
-        .unwrap_or_else(|e| panic!("{satisfied:?} is satisfied by the mirror, got: {e}"));
-    assert_eq!(file.edit_backing(), Some(EditBacking::Mirrored));
+    let props = requested.map_or_else(FileAccessProperties::new, with_strategy);
+    let file = File::open_swmr_writer_with_options(&path, props).unwrap();
+    assert_eq!(file.edit_backing(), Some(EditBacking::Bounded));
+    let mut ds = file.dataset("d").unwrap();
+    ds.append(&[4i32, 5, 6]).unwrap();
+    drop(ds);
     file.close().unwrap();
+
+    let reopened = File::open(&path).unwrap();
+    assert_eq!(
+        reopened.dataset("d").unwrap().read_i32().unwrap(),
+        [1, 2, 3, 4, 5, 6]
+    );
+}
+
+#[test]
+fn swmr_writer_applies_configured_metadata_cache_and_stays_coherent_across_appends() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("swmr_cache.h5");
+    plain_file(&path);
+
+    let props = FileAccessProperties::new()
+        .with_memory_strategy(MemoryStrategy::Bounded)
+        .with_metadata_cache(MetadataCacheConfig::new(64 * 1024));
+    let writer = File::open_swmr_writer_with_options(&path, props).unwrap();
+    assert_eq!(writer.edit_backing(), Some(EditBacking::Bounded));
+    assert!(writer.metadata_cache_stats().is_some());
+
+    let mut ds = writer.dataset("d").unwrap();
+    assert_eq!(ds.read_i32().unwrap(), [1, 2, 3]);
+    let before = writer.metadata_cache_stats().unwrap();
+    assert!(before.entries() > 0);
+
+    ds.append(&[4i32, 5, 6]).unwrap();
+    assert_eq!(ds.shape().unwrap(), [6]);
+    assert_eq!(ds.read_i32().unwrap(), [1, 2, 3, 4, 5, 6]);
+    assert_eq!(
+        writer.dataset("d").unwrap().read_i32().unwrap(),
+        [1, 2, 3, 4, 5, 6]
+    );
+    drop(ds);
+    writer.close().unwrap();
 }
 
 #[test]
