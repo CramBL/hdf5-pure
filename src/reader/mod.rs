@@ -394,9 +394,9 @@ pub enum PersistedFreeSpacePolicy {
 /// | `H5Fopen(RDONLY)`, default sec2 | [`File::open`](crate::File::open) / [`open_with_options`](crate::File::open_with_options) | **Genuine (read-only, bounded)** | Positioned, on-demand metadata and chunk reads without a lock, keeping peak memory near one chunk. |
 /// | user-supplied read driver (cf. `H5Pset_driver`) | [`File::from_source`](crate::File::from_source) / [`from_source_with_options`](crate::File::from_source_with_options), over the [`Source`] trait | **Genuine (read-only, bounded)** | The same on-demand reads over bytes that are not a path: an object store addressed by range request, or a sandboxed guest handed byte ranges by its host. A read that comes back short is rejected. |
 /// | `H5Pset_fapl_core` / `H5Pset_file_image` | [`File::from_bytes`](crate::File::from_bytes) / [`FileBuilder::finish`](crate::FileBuilder::finish) | **Genuine** | Read an in-memory file image, or build one into a `Vec<u8>`. |
-/// | `H5Fopen(RDWR)` | [`File::open_rw`](crate::File::open_rw) / [`open_rw_with_options`](crate::File::open_rw_with_options) | **Genuine (read-write)** | Reads, appends, and staged edits with [`commit`](crate::File::commit). Uses bounded memory for eligible latest-format files. Files with a pre-v2 superblock, a userblock, or non-persistent PAGE allocation require the whole-file mirror. Non-persistent PAGE commits append in fresh typed pages and require a tree proved free of object references. |
-/// | `H5Fopen(RDWR)`, bounded memory | [`File::open_rw_with_options`](crate::File::open_rw_with_options) + [`MemoryStrategy::Bounded`] | **Genuine (read-write, bounded)** | [`File::open_rw`](crate::File::open_rw) picks the bounded backing itself. Stating `Bounded` makes it strict: a file the bounded engine cannot edit is rejected, and never mirrored. |
-/// | no C counterpart | [`with_memory_strategy`](Self::with_memory_strategy), [`MemoryStrategy`] | **Behavioral** | How much memory a read-write open may spend holding the file, overriding the dispatch above. `Bounded` rejects a file with a pre-v2 superblock, a userblock, or non-persistent PAGE allocation. `Auto`, which is what [`File::open_rw`](crate::File::open_rw) uses unset, falls back to the mirror, and `Mirrored` always mirrors. Non-persistent PAGE files support mirrored staged edits with the restrictions documented by [`File::open_rw`](crate::File::open_rw). [`File::edit_backing`](crate::File::edit_backing) reports which backend an open resolved to, as an [`EditBacking`] (`Bounded` or `Mirrored`), a separate type because `Auto` is a preference between the two and never an outcome. libhdf5 has no analogue: `H5Fopen` picks its own caching with no caller-visible memory contract. |
+/// | `H5Fopen(RDWR)` | [`File::open_rw`](crate::File::open_rw) / [`open_rw_with_options`](crate::File::open_rw_with_options) | **Genuine (read-write)** | Reads, appends, and staged edits with [`commit`](crate::File::commit). Uses bounded positioned I/O for every file supported for editing, including files with a pre-v2 superblock, a userblock, or non-persistent PAGE allocation. Non-persistent PAGE commits append in fresh typed pages and require a tree proved free of object references. |
+/// | `H5Fopen(RDWR)`, bounded memory | [`File::open_rw_with_options`](crate::File::open_rw_with_options) + [`MemoryStrategy::Bounded`] | **Genuine (read-write, bounded)** | [`File::open_rw`](crate::File::open_rw) selects bounded positioned I/O by default. Setting `Bounded` requires bounded positioned I/O explicitly and never builds a whole-file mirror. |
+/// | no C counterpart | [`with_memory_strategy`](Self::with_memory_strategy), [`MemoryStrategy`] | **Behavioral** | Selects how a read-write open backs the file in memory. `Bounded` and `Auto`, which [`File::open_rw`](crate::File::open_rw) uses when unset, both select bounded positioned I/O for every file supported for editing, including files with a pre-v2 superblock, a userblock, or non-persistent PAGE allocation. `Mirrored` buffers the whole file in memory. [`File::edit_backing`](crate::File::edit_backing) reports the resolved [`EditBacking`] (`Bounded` or `Mirrored`). libhdf5 has no analogue, because `H5Fopen` selects its own caching with no caller-visible memory contract. |
 /// | `H5F_ACC_SWMR_READ` / `H5F_ACC_SWMR_WRITE` | [`File::open_swmr`](crate::File::open_swmr) / [`open_swmr_writer`](crate::File::open_swmr_writer) (`*_with_options`) | **Genuine** | No OS lock. The reader uses positioned I/O without buffering the whole file, refreshes the file length and superblock on demand, and applies configured metadata caches. The writer raises the superblock SWMR-write flag (a v3 superblock is required, as in the C library) and appends alone. It always mirrors, so it accepts `MemoryStrategy::Auto` and `Mirrored` and rejects an explicit `Bounded`. |
 /// | superblock status flags (`h5clear --status`) | checked by [`File::open`](crate::File::open), [`from_source`](crate::File::from_source), [`open_rw`](crate::File::open_rw), [`open_swmr`](crate::File::open_swmr), and [`open_swmr_writer`](crate::File::open_swmr_writer), and cleared by [`File::clear_status_flags`](crate::File::clear_status_flags) | **Genuine** | Rejects a file marked as open for writing with [`Error::FileMarkedInUse`], as `H5Fopen` does. [`File::open_swmr`](crate::File::open_swmr) follows a SWMR-marked file and rejects a half-set mark. Applies to version-3 superblocks only, matching libhdf5. [`File::from_bytes`](crate::File::from_bytes) and [`mat::from_file`](crate::mat::from_file) skip this check because they parse an in-memory buffer. |
 /// | no C counterpart | [`with_write_mark_policy`](Self::with_write_mark_policy), [`WriteMarkPolicy`] | **Behavioral** | Whether a read-only open proceeds past a file marked open for write with write-access bit 0 set and SWMR-write bit 2 clear, which `File::open_swmr` rejects. `AllowSnapshot` accepts write-access alone and rejects files with SWMR-write set. The caller must ensure the writer has flushed ([`File::sync`](crate::File::sync) or a clean close). The snapshot open does not check this. It admits nothing else: a SWMR pair belongs to [`File::open_swmr`](crate::File::open_swmr), and [`File::open_rw`](crate::File::open_rw) and [`File::open_swmr_writer`](crate::File::open_swmr_writer) are rejected whatever it says. The default `Refuse` is what `H5Fopen` does (`H5F_open` in `H5Fint.c`, HDF5 2.2.0), and `H5Fopen` offers no override at all: `h5clear` is its one way through, and it edits the file. |
@@ -540,17 +540,13 @@ impl FileAccessProperties {
         self
     }
 
-    /// Set how much memory a read-write open may use to hold the file.
+    /// Sets how a read-write open backs the file in memory.
     ///
-    /// Unset by default, which lets the entry point choose:
-    /// [`File::open_rw`] uses [`MemoryStrategy::Auto`], preferring the bounded
-    /// engine and falling back to the whole-file mirror for a file it cannot
-    /// edit. Setting this overrides that default, in either direction, so
-    /// [`MemoryStrategy::Bounded`] refuses such a file rather than quietly
-    /// spending `O(file size)` memory on a caller who asked not to;
-    /// [`MemoryStrategy::Mirrored`] takes
-    /// the whole-file mirror unconditionally, as `open_rw` did before it learned
-    /// to dispatch.
+    /// Unset by default, so [`File::open_rw`] uses [`MemoryStrategy::Auto`]. Both
+    /// [`MemoryStrategy::Auto`] and [`MemoryStrategy::Bounded`] select bounded positioned I/O for
+    /// every file supported for editing, including files with a pre-v2 superblock, a userblock, or
+    /// non-persistent [`FileSpaceStrategy::Page`] allocation. [`MemoryStrategy::Mirrored`] buffers
+    /// the whole file in memory.
     ///
     /// The read-only opens ignore this: they build no editing session at all, and
     /// their own names say what memory they spend. [`File::open_swmr_writer`]
@@ -1193,11 +1189,12 @@ impl FileInner {
         Self::open_rw_with_default(path, properties, MemoryStrategy::Auto)
     }
 
-    /// Open read-write under the properties' memory strategy, falling back to
-    /// `default` when the caller expressed none. The two public read-write entry
-    /// [`File::open_rw`] passes [`MemoryStrategy::Auto`]: prefer the bounded
-    /// engine, but take the mirror for a file the bounded engine cannot edit
-    /// (issue #198, step 4). A caller who states a strategy overrides it.
+    /// Opens a read-write session under `properties.memory_strategy`, or `default` when unset.
+    ///
+    /// # Errors
+    ///
+    /// Returns the opening errors of [`WriteEngine::open_rw_prepared`] and the configuration or
+    /// address errors of [`from_opening_session`](Self::from_opening_session).
     fn open_rw_with_default<P: AsRef<std::path::Path>>(
         path: P,
         properties: FileAccessProperties,
@@ -2791,8 +2788,8 @@ impl File {
     /// eligible Extensible Array, Fixed Array, or Single Chunk dataset. See [`Dataset::append`] for
     /// dataset requirements. [`Dataset::append_staged`] supports other eligible chunk indexes.
     ///
-    /// A [`FileSpaceStrategy::Page`] file with persistence disabled supports staged edits
-    /// through the whole-file mirror. Allocations use fresh typed pages after the original
+    /// A [`FileSpaceStrategy::Page`] file with persistence disabled supports staged edits with
+    /// bounded or mirrored backing. Allocations use fresh typed pages after the original
     /// allocated region and physical extent, aligned relative to the effective base.
     /// Freed space remains unavailable, and persistence stays
     /// disabled. Commits require supported attribute storage and a tree proved free of object
@@ -2809,10 +2806,10 @@ impl File {
     ///
     /// # Memory
     ///
-    /// A file with a version 2 or 3 superblock and no userblock uses bounded memory, except under
-    /// nonpersistent [`FileSpaceStrategy::Page`] allocation. The editor retains metadata, caches,
-    /// and the content an edit builds. Other supported files use a whole-file mirror, including
-    /// pre-v2 superblocks, userblocks, and nonpersistent PAGE allocation.
+    /// The editor selects bounded positioned I/O by default for every file supported for editing,
+    /// including files with a pre-v2 superblock, a userblock, or nonpersistent
+    /// [`FileSpaceStrategy::Page`] allocation. The editor retains metadata, configured caches, and
+    /// the content an edit builds.
     ///
     /// The editor exposes the same operations with either backing. With bounded memory, it
     /// publishes a large immediate append in whole-chunk batches. An interruption between batches
@@ -2820,8 +2817,8 @@ impl File {
     /// publication ordering.
     ///
     /// [`Self::edit_backing`] reports the selected backing. Configure selection through
-    /// [`FileAccessProperties::with_memory_strategy`]. [`MemoryStrategy::Mirrored`] always selects
-    /// a whole-file mirror.
+    /// [`FileAccessProperties::with_memory_strategy`]. Passing [`MemoryStrategy::Mirrored`]
+    /// selects a whole-file mirror.
     ///
     /// # Errors
     ///
@@ -3098,12 +3095,13 @@ impl File {
     /// preserves those widths throughout subsequent appends and commits. A file created with
     /// [`FileSpaceStrategy::Page`] and persistence enabled supports
     /// immediate [`Dataset::append`] and staged commits. With persistence disabled, staged
-    /// edits require the mirror and the restrictions documented by [`File::open_rw`].
+    /// edits use bounded or mirrored backing under the restrictions documented by [`File::open_rw`].
     ///
     /// # Errors
     ///
     /// Returns [`Error::EditUnsupported`] if the creation and access properties cannot be used
-    /// together, such as bounded editing with a userblock or nonpersistent PAGE allocation.
+    /// together, such as a page buffer combined with [`SyncPolicy::Always`], nonpersistent PAGE
+    /// allocation, or bounds below [`LibVer::V110`].
     /// These combinations are rejected before writing. Returns [`Error::Format`] if content or
     /// allocation exceeds the selected widths. Other failures are the build, write, or
     /// [`File::open_rw_with_options`] errors.
@@ -3626,19 +3624,15 @@ impl File {
         self.inner.access_properties()
     }
 
-    /// Which backend this file's read-write session resolved to:
-    /// [`EditBacking::Bounded`] when it reads through a handle, or
-    /// [`EditBacking::Mirrored`] when it holds a whole-file image.
+    /// Returns the backend this file's editing session uses, or `None` for read-only opens.
     ///
-    /// This is how a caller who opened with [`MemoryStrategy::Auto`] finds out
-    /// whether the fallback was taken, and so whether memory scales with the
-    /// file. A read-only file opened with [`File::open`], [`File::from_bytes`],
-    /// [`File::from_source`], or [`File::open_swmr`] reports `None`.
+    /// Returns `Some(`[`EditBacking::Bounded`]`)` when the session reads through a file handle,
+    /// `Some(`[`EditBacking::Mirrored`]`)` when it buffers the whole file in memory, and `None`
+    /// for read-only opens ([`File::open`], [`File::from_bytes`], [`File::from_source`], and
+    /// [`File::open_swmr`]).
     ///
-    /// The answer is an [`EditBacking`] rather than the [`MemoryStrategy`] that
-    /// was asked for, because `Auto` is a preference between the two backends and
-    /// not an outcome either can report; `.into()` converts back when a later
-    /// reopen should be pinned to what this one got.
+    /// [`EditBacking`] converts into [`MemoryStrategy`] through `From`, so a caller can pin a
+    /// later reopen to the same backing.
     pub fn edit_backing(&self) -> Option<EditBacking> {
         self.inner.edit_backing()
     }

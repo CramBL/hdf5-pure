@@ -607,14 +607,7 @@ fn shared_and_committed_messages_resolve_after_native_file_relocation(
 #[case::zero_bounded(0, 0, MemoryStrategy::Bounded, None)]
 #[case::zero_mirrored(0, 0, MemoryStrategy::Mirrored, None)]
 #[case::userblock_mirrored(512, 512, MemoryStrategy::Mirrored, None)]
-#[case::userblock_bounded(
-    512,
-    512,
-    MemoryStrategy::Bounded,
-    Some(
-        "bounded read-write access does not support a file with a userblock (non-zero base address); leave MemoryStrategy unset, or pass MemoryStrategy::Auto, to fall back to the whole-file mirror here"
-    )
-)]
+#[case::userblock_bounded(512, 512, MemoryStrategy::Bounded, None)]
 #[case::forward_relocated(
     0,
     512,

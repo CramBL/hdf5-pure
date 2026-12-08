@@ -12,7 +12,7 @@ use test_util_hdf5::session;
     EditBacking::Bounded
 )]
 #[case::automatic_bounded(session::open_rw, None, None, EditBacking::Bounded)]
-#[case::automatic_mirrored(session::open_rw, None, Some(4096), EditBacking::Mirrored)]
+#[case::automatic_userblock_bounded(session::open_rw, None, Some(4096), EditBacking::Bounded)]
 fn editing_helpers_select_on_close_and_preserve_memory_strategy(
     #[case] open: fn(&Path) -> Result<File, Error>,
     #[case] strategy: Option<MemoryStrategy>,

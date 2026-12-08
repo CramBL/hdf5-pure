@@ -430,12 +430,14 @@ ownership before new references, as described under [publication ordering](#allo
 
 ### Nonpersistent PAGE editing
 
-Without persistence, staged edits require a whole-file mirror.
-[`MemoryStrategy::Auto`](crate::MemoryStrategy::Auto) selects it. Explicit bounded editing is rejected.
+Without persistence, the editor supports staged edits under both bounded and mirrored backing.
+[`File::open_rw`](crate::File::open_rw) selects bounded positioned I/O under
+[`MemoryStrategy::Auto`](crate::MemoryStrategy::Auto) and
+[`MemoryStrategy::Bounded`](crate::MemoryStrategy::Bounded).
 
 | Operation or feature | Nonpersistent PAGE |
 |---|---|
-| Staged edits | Mirrored only |
+| Staged edits | Bounded or mirrored |
 | Immediate append | Unsupported |
 | SWMR writing | Unsupported |
 | Page buffering | Unsupported |
@@ -469,8 +471,8 @@ Barriers follow the selected [synchronization policy](crate::_guide::editing#cho
 
 ### Userblocks
 
-PAGE alignment uses stored addresses relative to the effective base. Files with a userblock require
-the mirror, and staged commits preserve the prefix.
+PAGE alignment uses stored addresses relative to the effective base. The editor supports bounded
+and mirrored staged commits on files with a userblock, preserving the prefix.
 
 Immediate [`Dataset::append`](crate::Dataset::append) returns
 [`Error::AppendInPlaceUnsupported`](crate::Error::AppendInPlaceUnsupported) on these files.

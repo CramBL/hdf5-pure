@@ -16,13 +16,12 @@ $ cargo run --example edit_in_place
 
 ## Choosing a write path
 
-[`File::open_rw`](crate::File::open_rw) selects the backing from the file.
-Eligible latest-format files use bounded memory: the configured caches and the content an edit builds.
-
-Bounded editing requires a version 2 or 3 superblock at its base address and no userblock. Files
-with a pre-v2 superblock, a userblock, or non-persistent
-[`FileSpaceStrategy::Page`](crate::FileSpaceStrategy::Page) allocation require a whole-file mirror,
-using memory proportional to file size. File size alone does not affect the selection.
+[`File::open_rw`](crate::File::open_rw) selects bounded positioned I/O by default for every file
+supported for editing, including files with a pre-v2 superblock, a userblock, or non-persistent
+[`FileSpaceStrategy::Page`](crate::FileSpaceStrategy::Page) allocation. The session holds the
+configured caches and the content an edit builds. Opening with
+[`MemoryStrategy::Mirrored`](crate::MemoryStrategy::Mirrored) buffers the whole file in memory,
+using memory proportional to file size.
 
 The editor preserves independent address and length widths of 2, 4, or 8 bytes with either backing.
 Select widths for a new file through [`FileCreateProperties`](crate::FileCreateProperties).
@@ -44,9 +43,9 @@ unreferenced or yield an unreadable file when torn metadata writes occur.
 
 | [`MemoryStrategy`](crate::MemoryStrategy) | Effect |
 | --- | --- |
-| unset (the default) | Prefer bounded, and fall back to the mirror for a file the bounded engine cannot edit |
-| [`Bounded`](crate::MemoryStrategy::Bounded) | Never build a mirror, and reject such a file with [`Error::EditUnsupported`](crate::Error::EditUnsupported) |
-| [`Mirrored`](crate::MemoryStrategy::Mirrored) | Always build the mirror, whatever the file looks like |
+| unset (the default) or [`Auto`](crate::MemoryStrategy::Auto) | Use bounded positioned I/O for every file supported for editing |
+| [`Bounded`](crate::MemoryStrategy::Bounded) | Require bounded positioned I/O and never build a whole-file mirror |
+| [`Mirrored`](crate::MemoryStrategy::Mirrored) | Buffer the whole file in memory for the lifetime of the session |
 
 [`File::edit_backing()`](crate::File::edit_backing) reports an [`EditBacking`](crate::EditBacking), [`Bounded`](crate::EditBacking::Bounded) or [`Mirrored`](crate::EditBacking::Mirrored), where the caller supplied a [`MemoryStrategy`](crate::MemoryStrategy): [`Auto`](crate::MemoryStrategy::Auto) is a preference between the two backings and never an outcome. `.into()` converts an [`EditBacking`](crate::EditBacking) back into the [`MemoryStrategy`](crate::MemoryStrategy) that pins a later reopen to it.
 
@@ -64,9 +63,9 @@ The file's file-space strategy gates what an edit can do at all, whichever backi
 | [`Aggr`](crate::FileSpaceStrategy::Aggr) / [`None`](crate::FileSpaceStrategy::None), with persistence ignored | Yes | Yes |
 | [`FsmAggr`](crate::FileSpaceStrategy::FsmAggr) with `persist = true` | Yes: freed space is recorded on disk | Yes: managers rewritten at [`close`](crate::File::close) |
 | [`Page`](crate::FileSpaceStrategy::Page) with `persist = true` | Yes: page-aware commit, per-page-type managers rewritten | Yes: appends stay page-homogeneous |
-| [`Page`](crate::FileSpaceStrategy::Page) with `persist = false` | Mirrored only, in fresh typed pages, with the restrictions below | Rejected |
+| [`Page`](crate::FileSpaceStrategy::Page) with `persist = false` | Bounded or mirrored, in fresh typed pages, with the restrictions below | Rejected |
 
-With PAGE persistence disabled, [`File::open_rw`](crate::File::open_rw) selects the mirror. An explicit [`MemoryStrategy::Bounded`](crate::MemoryStrategy::Bounded) is rejected with [`Error::EditUnsupported`](crate::Error::EditUnsupported). Before writing or consuming staged edits, a commit requires supported attribute storage and a complete tree proved free of object references. Dense attributes are rejected. Immediate append, SWMR writing, and page buffering are unsupported.
+With PAGE persistence disabled, [`File::open_rw`](crate::File::open_rw) supports staged edits under both bounded and mirrored backing. Before writing or consuming staged edits, a commit requires supported attribute storage and a complete tree proved free of object references. Dense attributes are rejected. Immediate append, SWMR writing, and page buffering are unsupported.
 
 The editor appends allocations in typed pages at or beyond the first page boundary covering both the original EOA and physical extent, computed in stored addresses. All existing pages, holes, and tails remain unavailable for allocation. Deletion and replacement retain old bytes, including across repeated commits and reopen. The editor preserves the File Space Info message with `persist = false`, keeps the manager address list empty, and leaves the userblock unchanged. It writes new content before publishing the root and EOA through the superblock, using the selected synchronization policy. This mode can grow the file on each commit.
 
@@ -564,8 +563,8 @@ windows, including a whole unpaged data block when necessary.
 # use hdf5_pure::MaxExtent;
 use hdf5_pure::{EditBacking, File, FileAccessProperties, MemoryStrategy};
 
-// Bounded because the file allows it; add the hint to make it a requirement
-// rather than a preference.
+// File::open_rw uses bounded backing by default. Pass MemoryStrategy::Bounded
+// to require it explicitly.
 let file = File::open_rw_with_options(
     &path,
     FileAccessProperties::new().with_memory_strategy(MemoryStrategy::Bounded),
