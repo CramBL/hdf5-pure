@@ -153,6 +153,16 @@ impl LockedMetadataCache {
         self.with_cache(|cache| cache.invalidate_overlapping(offset, len));
     }
 
+    /// Removes all cached entries and adds the removed count to the invalidation counter.
+    ///
+    /// Skips cache access when caching is disabled.
+    pub fn invalidate_all(&self) {
+        if !self.config.is_enabled() {
+            return;
+        }
+        self.with_cache(MetadataReadCache::invalidate_all);
+    }
+
     /// Returns cache statistics, or `None` if caching is disabled.
     pub fn stats(&self) -> Option<MetadataCacheStats> {
         self.config
@@ -191,7 +201,7 @@ impl LockedMetadataCache {
 /// A bounded least-recently-used cache of owned metadata reads.
 ///
 /// Entries are indexed by their requested range and access order. In-place writers invalidate
-/// entries that overlap a write.
+/// entries that overlap a write, and refreshing readers invalidate all entries.
 pub struct MetadataReadCache {
     entries: BTreeMap<(u64, usize), CachedMetadataRead>,
     by_access: BTreeMap<u64, (u64, usize)>,
@@ -315,6 +325,21 @@ impl MetadataReadCache {
         for key in overlapping_keys {
             self.remove(key);
         }
+    }
+
+    /// Removes all cached entries and adds the removed count to the invalidation counter.
+    ///
+    /// Preserves hit, miss, oversize-read, and eviction counters.
+    pub fn invalidate_all(&mut self) {
+        let count = self.entries.len() as u64;
+        if count == 0 {
+            return;
+        }
+        self.invalidations += count;
+        self.entries.clear();
+        self.by_access.clear();
+        self.current_bytes = 0;
+        self.longest_entry = 0;
     }
 
     /// Resets cumulative counters, retaining cached entries and occupancy counts.

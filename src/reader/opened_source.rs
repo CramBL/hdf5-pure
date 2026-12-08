@@ -56,6 +56,13 @@ impl<'a> OpenedSource<'a> {
                 },
                 &file.superblock,
             ),
+            Backend::Swmr(source) => f(
+                &OpenedSource {
+                    backing: Backing::Source(source.as_ref()),
+                    format: ImageFormat::new(file.widths, file.address_map()),
+                },
+                &file.superblock,
+            ),
             Backend::Edit(engine) => {
                 let engine = engine
                     .lock()

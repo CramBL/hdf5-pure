@@ -293,7 +293,7 @@ impl Source for MetadataFrame<'_> {
 ///
 /// Bounds the bytes retained for metadata reads when a file is opened with
 /// `hdf5_pure::FileAccessProperties::with_metadata_cache`, including through
-/// `hdf5_pure::File::open_with_options` and
+/// `hdf5_pure::File::open_with_options`, `hdf5_pure::File::open_swmr_with_options`, and
 /// `hdf5_pure::File::from_source_with_options`. Raw dataset payload reads use
 /// [`Source::read_exact_at`] and are not admitted to this cache.
 ///
@@ -412,10 +412,11 @@ impl MetadataCacheStats {
         self.evictions
     }
 
-    /// Returns the number of entries invalidated by overlapping in-place writes.
+    /// Returns the number of entries invalidated by overlapping in-place writes or SWMR refreshes.
     ///
-    /// Returns zero for a read-only session. Increasing the byte budget does not prevent
-    /// invalidation when the caller rewrites cached metadata.
+    /// Returns zero for a non-refreshing read-only session. Increasing the byte budget does not
+    /// prevent invalidation when in-place writes overwrite cached metadata or
+    /// `hdf5_pure::File::refresh` clears the cache.
     pub const fn invalidations(&self) -> u64 {
         self.invalidations
     }
@@ -472,7 +473,7 @@ pub struct MetadataCacheStatsFields {
     pub oversize_reads: u64,
     /// Entries evicted to satisfy [`MetadataCacheConfig::max_bytes`].
     pub evictions: u64,
-    /// Entries invalidated by overlapping in-place writes.
+    /// Entries invalidated by overlapping in-place writes or SWMR refreshes.
     pub invalidations: u64,
     /// Entries currently retained in the cache.
     pub entries: usize,
