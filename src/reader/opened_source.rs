@@ -9,6 +9,7 @@ use crate::edit::WriteEngine;
 use crate::error::FormatError;
 use crate::image::FileImage;
 use crate::source::{BytesSource, MetadataCacheStats, OriginalSource, Source};
+use crate::superblock::Superblock;
 
 use super::{Backend, FileInner};
 
@@ -28,20 +29,38 @@ impl<'a> OpenedSource<'a> {
     /// For an editable backend, holds the engine lock during the callback. The callback uses
     /// the supplied source for accesses to this backend.
     pub(super) fn with_file<R>(file: &FileInner, f: impl FnOnce(&OpenedSource<'_>) -> R) -> R {
+        Self::with_file_and_superblock(file, |source, _| f(source))
+    }
+
+    /// Calls `f` with the file's original backend, image format, and current superblock.
+    ///
+    /// For an editable backend, locks the write engine during the callback and passes the
+    /// engine's current superblock. The callback uses the supplied source for accesses to this
+    /// backend.
+    pub(super) fn with_file_and_superblock<R>(
+        file: &FileInner,
+        f: impl FnOnce(&OpenedSource<'_>, &Superblock) -> R,
+    ) -> R {
         match &file.backend {
-            Backend::InMemory(bytes) => f(&OpenedSource {
-                backing: Backing::Bytes(BytesSource::new(bytes)),
-                format: ImageFormat::new(file.widths, file.address_map()),
-            }),
-            Backend::Streaming(source) => f(&OpenedSource {
-                backing: Backing::Source(source.as_ref()),
-                format: ImageFormat::new(file.widths, file.address_map()),
-            }),
+            Backend::InMemory(bytes) => f(
+                &OpenedSource {
+                    backing: Backing::Bytes(BytesSource::new(bytes)),
+                    format: ImageFormat::new(file.widths, file.address_map()),
+                },
+                &file.superblock,
+            ),
+            Backend::Streaming(source) => f(
+                &OpenedSource {
+                    backing: Backing::Source(source.as_ref()),
+                    format: ImageFormat::new(file.widths, file.address_map()),
+                },
+                &file.superblock,
+            ),
             Backend::Edit(engine) => {
                 let engine = engine
                     .lock()
                     .unwrap_or_else(std::sync::PoisonError::into_inner);
-                f(&OpenedSource::from_engine(&engine))
+                f(&OpenedSource::from_engine(&engine), engine.superblock())
             }
         }
     }

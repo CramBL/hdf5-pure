@@ -8,6 +8,9 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Added
 
+- `File::copy_from` accepts streaming, custom-source, and read-write files as copy sources in
+  addition to buffered files, reading the committed state of a read-write source
+  ([#1515](https://github.com/CramBL/hdf5-pure/pull/1515)).
 - `Box<S>` implements `Source` in `no_std` builds with `alloc`. `hdf5-pure-core` exports
   `Source` with its metadata-cache configuration and statistics types
   ([#1499](https://github.com/CramBL/hdf5-pure/pull/1499)).

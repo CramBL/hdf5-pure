@@ -92,10 +92,9 @@ Dataset reads are fully supported across every storage layout:
 | Chunked (fixed array index) | Yes |
 | Chunked (extensible array index) | Yes |
 
-The streaming backend resolves both group forms (v2 and v1 symbol-table) and reads compact, dense, shared, and variable-length attributes, same as [`File::open`](crate::File::open). Both backends support typed inspection through [`File::persisted_free_sections`](crate::File::persisted_free_sections). The remaining differences:
+The streaming backend resolves both group forms (v2 and v1 symbol-table) and reads compact, dense, shared, and variable-length attributes, same as [`File::open`](crate::File::open). Both backends support typed inspection through [`File::persisted_free_sections`](crate::File::persisted_free_sections) and serve as the source of cross-file copies through [`File::copy_from`](crate::File::copy_from). The remaining differences:
 
 - [`File::as_bytes`](crate::File::as_bytes) returns an empty slice, since there is no whole-file buffer.
-- A streaming file cannot be the **source** of a cross-file [`copy_from`](crate::File::copy_from): that copy requires a buffered source.
 - Chunk decompression is sequential.
 
 Streaming opens are read-only. To **append** to a file with the same bounded-memory discipline, open it with [`File::open_rw`](crate::File::open_rw), which edits a latest-format file bounded, the read-write sibling of [`open_streaming`](crate::File::open_streaming), sharing this backend's read capabilities and the [`FileAccessProperties`](crate::FileAccessProperties) cache budgets below. [Bounded-memory appends](crate::_guide::editing#bounded-memory-appends) has the detail.
