@@ -278,7 +278,7 @@
 
 use std::collections::HashMap;
 use std::fs;
-use std::io::{self, Read, Seek, SeekFrom};
+use std::io;
 use std::path::Path;
 use std::sync::OnceLock;
 
@@ -288,6 +288,7 @@ use hdf5_pure_core::__private::NonZeroByteLength;
 use hdf5_pure_core::PhysicalAddress;
 use hdf5_pure_format::__private::FreeSpaceManagerHeader;
 use hdf5_pure_format::__private::write;
+use hdf5_pure_fs::__private as os_fs;
 use hdf5_pure_metadata::__private::ObjectHeaderChunk;
 use hdf5_pure_space::__private as free_space;
 use hdf5_pure_space::__private::AllocationClass;
@@ -1672,13 +1673,6 @@ impl WriteEngine {
         ))
     }
 
-    fn read_all_bytes(handle: &mut fs::File) -> Result<Vec<u8>, Error> {
-        handle.seek(SeekFrom::Start(0)).map_err(Error::Io)?;
-        let mut data = Vec::new();
-        handle.read_to_end(&mut data).map_err(Error::Io)?;
-        Ok(data)
-    }
-
     /// Reads `handle` from offset 0 into a [`MirrorImage`] backed by [`OsFile`].
     ///
     /// Rewinds first because opening metadata reads leave the file cursor past offset 0.
@@ -1687,9 +1681,8 @@ impl WriteEngine {
     ///
     /// Returns [`Error::Io`] if seeking or reading the file fails.
     #[cfg(not(test))]
-    fn read_mirror(mut handle: fs::File) -> Result<MirrorImage<OsFile>, Error> {
-        let data = Self::read_all_bytes(&mut handle)?;
-        Ok(MirrorImage::new(OsFile::new(handle), data))
+    fn read_mirror(handle: fs::File) -> Result<MirrorImage<OsFile>, Error> {
+        os_fs::read_mirror(handle).map_err(Error::Io)
     }
 
     /// Reads `handle` from offset 0 into a [`MirrorImage`] backed by [`LoggedStore`] and
@@ -1704,7 +1697,7 @@ impl WriteEngine {
     pub(crate) fn read_mirror(
         mut handle: fs::File,
     ) -> Result<MirrorImage<LoggedStore<OsFile>>, Error> {
-        let data = Self::read_all_bytes(&mut handle)?;
+        let data = os_fs::read_all_from_start(&mut handle).map_err(Error::Io)?;
         Ok(MirrorImage::new(
             LoggedStore::new(OsFile::new(handle)),
             data,
@@ -1787,11 +1780,7 @@ impl WriteEngine {
         )
             -> Result<Box<dyn FileImage<Error = io::Error> + Send + Sync>, Error>,
     ) -> Result<OpeningSession, Error> {
-        let handle = fs::OpenOptions::new()
-            .read(true)
-            .write(true)
-            .open(path)
-            .map_err(Error::Io)?;
+        let handle = os_fs::open_read_write(path).map_err(Error::Io)?;
         // Acquire the exclusive lock before reading or mutating; the retained
         // `handle` holds it for the session's life. A `None` policy (SWMR) never
         // reaches `acquire_exclusive`, so no lock is ever taken.

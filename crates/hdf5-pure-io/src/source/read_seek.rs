@@ -24,10 +24,19 @@ impl<R: Read + Seek> ReadSeekSource<R> {
     /// # Errors
     ///
     /// Returns [`FormatError::Source`] if seeking to the end fails.
-    pub fn new(mut reader: R) -> Result<Self, FormatError> {
-        let len = reader
-            .seek(SeekFrom::End(0))
-            .map_err(|e| FormatError::Source(format_io(&e)))?;
+    pub fn new(reader: R) -> Result<Self, FormatError> {
+        Self::from_io(reader).map_err(|e| FormatError::Source(format_io(&e)))
+    }
+
+    /// Wraps `reader` as a [`ReadSeekSource`], measuring its length by seeking to the end.
+    ///
+    /// Leaves the cursor at the end. Each read seeks to its requested offset.
+    ///
+    /// # Errors
+    ///
+    /// Returns an [`io::Error`] if seeking to the end fails.
+    pub fn from_io(mut reader: R) -> io::Result<Self> {
+        let len = reader.seek(SeekFrom::End(0))?;
         Ok(Self {
             inner: Mutex::new(reader),
             len,
@@ -147,5 +156,63 @@ mod tests {
                 available: 4
             }
         );
+    }
+
+    #[test]
+    fn from_io_preserves_seek_error_and_new_formats_source_error() {
+        let Err(os_err) = ReadSeekSource::from_io(FailingSeekBackend::raw_os(29)) else {
+            panic!("expected from_io to reject unseekable backend");
+        };
+        assert_eq!(os_err.raw_os_error(), Some(29));
+
+        let Err(kind_err) = ReadSeekSource::from_io(FailingSeekBackend::unsupported()) else {
+            panic!("expected from_io to reject unsupported seek backend");
+        };
+        assert_eq!(kind_err.kind(), io::ErrorKind::Unsupported);
+        assert_eq!(kind_err.to_string(), "stream is not seekable");
+
+        let Err(format_err) = ReadSeekSource::new(FailingSeekBackend::unsupported()) else {
+            panic!("expected new to reject unsupported seek backend");
+        };
+        assert_eq!(
+            format_err,
+            FormatError::Source(String::from("stream is not seekable"))
+        );
+    }
+
+    struct FailingSeekBackend {
+        error: Option<io::Error>,
+    }
+
+    impl FailingSeekBackend {
+        fn raw_os(code: i32) -> Self {
+            Self {
+                error: Some(io::Error::from_raw_os_error(code)),
+            }
+        }
+
+        fn unsupported() -> Self {
+            Self {
+                error: Some(io::Error::new(
+                    io::ErrorKind::Unsupported,
+                    "stream is not seekable",
+                )),
+            }
+        }
+    }
+
+    impl Read for FailingSeekBackend {
+        fn read(&mut self, _buf: &mut [u8]) -> io::Result<usize> {
+            Err(io::Error::other("unexpected backend read"))
+        }
+    }
+
+    impl Seek for FailingSeekBackend {
+        fn seek(&mut self, _position: SeekFrom) -> io::Result<u64> {
+            Err(self
+                .error
+                .take()
+                .unwrap_or_else(|| io::Error::other("missing injected seek error")))
+        }
     }
 }

@@ -1,7 +1,6 @@
 //! Reading API: File, Dataset, and Group handles for reading HDF5 files.
 
 use std::collections::HashMap;
-use std::io::{Read, Seek, SeekFrom};
 use std::num::{NonZeroU64, NonZeroUsize};
 use std::path::Path;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
@@ -25,6 +24,7 @@ use hdf5_pure_core::__private::MetadataBytesExt;
 use hdf5_pure_core::__private::ReadAt;
 use hdf5_pure_core::MetadataBytes;
 use hdf5_pure_data::__private::{self as data, CheckedVlDescriptors, ElementDecoder};
+use hdf5_pure_fs::__private as os_fs;
 
 #[cfg(test)]
 use crate::FileSpacePageSize;
@@ -115,6 +115,7 @@ use crate::source::MetadataCacheConfig;
 use crate::source::MetadataCacheStats;
 use crate::source::MetadataCachingSource;
 use crate::source::PhysicalView;
+#[cfg(any(test, doc))]
 use crate::source::ReadSeekSource;
 use crate::source::Source;
 use crate::source::SourceReader;
@@ -902,8 +903,7 @@ impl DatasetAccessProperties {
 /// Returns an [`io::Error`](std::io::Error) if opening the file, seeking to its end, or reading
 /// it fails.
 pub fn is_hdf5<P: AsRef<std::path::Path>>(path: P) -> std::io::Result<bool> {
-    let handle = std::fs::File::open(path)?;
-    let source = ReadSeekSource::new(handle).map_err(std::io::Error::other)?;
+    let source = os_fs::open_read_seek(path)?;
     superblock::find_signature(&SourceReader::new(&source))
         .map(|address| address.is_some())
         .map_err(std::io::Error::other)
@@ -1041,7 +1041,7 @@ impl FileInner {
         path: P,
         properties: FileAccessProperties,
     ) -> Result<Self, Error> {
-        let bytes = std::fs::read(path.as_ref()).map_err(Error::Io)?;
+        let bytes = os_fs::read_file(path.as_ref()).map_err(Error::Io)?;
         let write_mark = properties.write_mark_policy;
         let inner = Self::from_bytes_with_options(bytes, properties)?;
         // The status-flag check belongs to every open that reads the live file
@@ -1087,8 +1087,7 @@ impl FileInner {
         path: P,
         properties: FileAccessProperties,
     ) -> Result<Self, Error> {
-        let handle = std::fs::File::open(path.as_ref()).map_err(Error::Io)?;
-        let source = ReadSeekSource::new(handle).map_err(Error::Format)?;
+        let source = os_fs::open_read_seek(path.as_ref()).map_err(Error::Io)?;
         Self::streaming(
             source,
             AccessMode::ReadOnly,
@@ -1105,8 +1104,7 @@ impl FileInner {
         path: &std::path::Path,
         access_mode: AccessMode,
     ) -> Result<Self, Error> {
-        let handle = std::fs::File::open(path).map_err(Error::Io)?;
-        let source = ReadSeekSource::new(handle).map_err(Error::Format)?;
+        let source = os_fs::open_read_seek(path).map_err(Error::Io)?;
         Self::streaming(
             source,
             access_mode,
@@ -1198,9 +1196,8 @@ impl FileInner {
         path: P,
         properties: FileAccessProperties,
     ) -> Result<Self, Error> {
-        let mut handle = std::fs::File::open(path.as_ref()).map_err(Error::Io)?;
-        let mut data = Vec::new();
-        handle.read_to_end(&mut data).map_err(Error::Io)?;
+        let mut handle = os_fs::open_read(path.as_ref()).map_err(Error::Io)?;
+        let data = os_fs::read_all_from_start(&mut handle).map_err(Error::Io)?;
         let (superblock, widths, opened) = Self::parse_superblock(data.as_slice())?;
         if superblock.version() != SWMR_SUPERBLOCK_VERSION {
             opened.require_complete(data.len() as u64)?;
@@ -1850,9 +1847,7 @@ impl FileInner {
         const MAX_ATTEMPTS: u32 = 100;
         let mut last_err = None;
         for attempt in 0..MAX_ATTEMPTS {
-            let mut data = Vec::new();
-            handle.seek(SeekFrom::Start(0)).map_err(Error::Io)?;
-            handle.read_to_end(&mut data).map_err(Error::Io)?;
+            let data = os_fs::read_all_from_start(handle).map_err(Error::Io)?;
             match Self::parse_superblock(data.as_slice()) {
                 Ok((superblock, widths, opened)) => {
                     self.backend = Backend::InMemory(data);
@@ -3133,7 +3128,7 @@ impl File {
         let mut builder = crate::writer::FileBuilder::new();
         builder.with_create_properties(create);
         let bytes = builder.finish()?;
-        std::fs::write(path.as_ref(), bytes).map_err(Error::Io)?;
+        os_fs::write_file(path.as_ref(), bytes).map_err(Error::Io)?;
         Self::open_rw_with_options(path, access)
     }
 
