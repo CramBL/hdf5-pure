@@ -1,4 +1,4 @@
-//! Portable HDF5 storage I/O traits, caching, and in-memory backends.
+//! Portable HDF5 storage I/O backends, caching, byte sinks, emission, and chunk-span reading.
 //!
 //! Builds with `no_std` and `alloc` by default, with an optional `std` feature, and performs no
 //! filesystem I/O.
@@ -55,6 +55,7 @@
 extern crate alloc;
 
 mod byte_sink;
+mod chunk_span;
 mod emission;
 mod metadata_cache;
 mod source;

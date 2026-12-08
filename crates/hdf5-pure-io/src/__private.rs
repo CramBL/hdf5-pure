@@ -5,6 +5,8 @@
 pub use crate::byte_sink::ByteSink;
 #[cfg(feature = "std")]
 pub use crate::byte_sink::WriteSink;
+pub use crate::chunk_span::ChunkSpanReader;
+pub use crate::chunk_span::MAX_SPAN_BYTES;
 pub use crate::emission::Emission;
 pub use crate::emission::EmissionError;
 pub use crate::emission::Reservation;
