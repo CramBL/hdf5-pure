@@ -1,4 +1,4 @@
-//! Store-backed [`FileImage`] without a whole-file memory mirror.
+//! Store-backed [`FileImage`] with positioned reads and a bounded metadata cache.
 
 use alloc::vec::Vec;
 
@@ -12,13 +12,11 @@ use super::file_image::FileImage;
 use super::store::{self, ByteStore, ImageError};
 use super::zeros;
 
-/// A store-backed image without a whole-file mirror: reads are positioned I/O
-/// against the backing store, served through a bounded metadata cache when one is
-/// configured.
+/// A store-backed image whose reads use positioned I/O against the backing store, served through
+/// a bounded metadata cache when one is configured.
 ///
-/// This is the backing a bounded read-write open uses,
-/// and the reason [`FileImage`] exists. Resident memory is the cache budget
-/// plus whatever the caller is parsing, independent of the file's size.
+/// Read-write opens use this backing. Resident memory is the cache budget plus whatever the caller
+/// is parsing, independent of the file's size.
 ///
 /// The end-of-file cursor is explicit ([`len`](Source::len)), seeded from the
 /// store's real length at open and advanced by [`append`](FileImage::append) and appending
@@ -29,8 +27,8 @@ use super::zeros;
 /// reaches the store, so a concurrent-looking read can miss a fresh byte but
 /// never return a stale one.
 ///
-/// Without a mirror, every read overlays pending writes from [`BufferedWrites`] onto bytes read
-/// from the backing store until those writes are flushed.
+/// Every read overlays pending writes from [`BufferedWrites`] onto bytes read from the backing
+/// store until those writes are flushed.
 pub struct HandleImage<S: ByteStore> {
     writes: BufferedWrites<S>,
     /// Logical end-of-file, initialized from the store length at open.
@@ -209,6 +207,4 @@ impl<S: ByteStore> FileImage for HandleImage<S> {
     fn set_write_buffering(&mut self, mode: WriteBuffering) -> Result<(), ImageError<S::Error>> {
         self.writes.set_mode(mode)
     }
-
-    // No `as_slice`: withholding the whole-file slice is what this image is for.
 }

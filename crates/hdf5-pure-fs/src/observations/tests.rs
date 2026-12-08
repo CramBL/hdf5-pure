@@ -3,31 +3,19 @@ use std::io;
 use std::path::Path;
 
 use hdf5_pure_core::MetadataCacheConfig;
-use hdf5_pure_io::__private::{FileImage, HandleImage, MirrorImage, WriteBuffering};
-use rstest::rstest;
+use hdf5_pure_io::__private::{FileImage, HandleImage, WriteBuffering};
 use test_util::disk_log::{self, DiskOp};
 use test_util::snapshot::text::Report;
 
 use crate::file_backend::FileBackend;
 use crate::test_util::LoggedStore;
 
-#[derive(Clone, Copy, Debug)]
-enum Backing {
-    Bounded,
-    Mirrored,
-}
-
-#[rstest]
-#[case::bounded(Backing::Bounded, "foundation_buffering_bounded")]
-#[case::mirrored(Backing::Mirrored, "foundation_buffering_mirrored")]
-fn foundation_buffering_observations_preserve_clean_gaps(
-    #[case] backing: Backing,
-    #[case] snapshot: &str,
-) {
+#[test]
+fn foundation_buffering_observations_preserve_clean_gaps() {
     let directory = tempfile::tempdir().unwrap();
     let path = directory.path().join("buffering.bin");
     let initial: Vec<u8> = (0_u8..128).collect();
-    let mut image = buffered_image(&path, &initial, backing);
+    let mut image = buffered_image(&path, &initial);
     let mut expected = initial.clone();
     expected[2..4].copy_from_slice(&[201, 202]);
     expected[42..44].copy_from_slice(&[203, 204]);
@@ -61,23 +49,21 @@ fn foundation_buffering_observations_preserve_clean_gaps(
         "Bytes",
         [("Offset", 2), ("Length", 42), ("Preserved gap", 38)],
     );
-    insta::assert_snapshot!(snapshot, report.finish());
+    insta::assert_snapshot!("foundation_buffering_bounded", report.finish());
 }
 
 #[cfg(any(target_arch = "x86_64", target_arch = "aarch64"))]
-#[rstest]
-#[case::bounded(Backing::Bounded)]
-#[case::mirrored(Backing::Mirrored)]
-fn flushing_sparse_writes_bounds_clean_gap_scratch(#[case] backing: Backing) {
+#[test]
+fn flushing_sparse_writes_bounds_clean_gap_scratch() {
     let directory = tempfile::tempdir().unwrap();
     let path = directory.path().join("buffering.bin");
     let initial: Vec<u8> = (0_u8..128).collect();
-    let mut image = buffered_image(&path, &initial, backing);
+    let mut image = buffered_image(&path, &initial);
     image.write_at(2, &[201, 202]).unwrap();
     image.write_at(42, &[203, 204]).unwrap();
 
-    let region = format!("flush_clean_gap_{backing:?}");
-    let ((), flushed) = test_util::allocation::measure(&region, || image.flush().unwrap());
+    let region = "flush_clean_gap";
+    let ((), flushed) = test_util::allocation::measure(region, || image.flush().unwrap());
     let (control, copied) =
         test_util::allocation::measure(&format!("{region}_control"), || initial.clone());
     assert_eq!(control, initial);
@@ -92,21 +78,14 @@ fn flushing_sparse_writes_bounds_clean_gap_scratch(#[case] backing: Backing) {
     assert_eq!(fs::read(&path).unwrap(), expected);
 }
 
-fn buffered_image(
-    path: &Path,
-    initial: &[u8],
-    backing: Backing,
-) -> Box<dyn FileImage<Error = io::Error>> {
+fn buffered_image(path: &Path, initial: &[u8]) -> Box<dyn FileImage<Error = io::Error>> {
     fs::write(path, initial).unwrap();
     let store = LoggedStore::new(FileBackend::open_rw(path).unwrap());
-    let mut image: Box<dyn FileImage<Error = io::Error>> = match backing {
-        Backing::Bounded => Box::new(HandleImage::new(
-            store,
-            initial.len() as u64,
-            MetadataCacheConfig::disabled(),
-        )),
-        Backing::Mirrored => Box::new(MirrorImage::new(store, initial.to_vec())),
-    };
+    let mut image: Box<dyn FileImage<Error = io::Error>> = Box::new(HandleImage::new(
+        store,
+        initial.len() as u64,
+        MetadataCacheConfig::disabled(),
+    ));
     image
         .set_write_buffering(WriteBuffering::Session {
             page_size: 4096,

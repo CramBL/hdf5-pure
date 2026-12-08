@@ -15,7 +15,6 @@ pub use crate::image::ByteStore;
 pub use crate::image::FileImage;
 pub use crate::image::HandleImage;
 pub use crate::image::ImageError;
-pub use crate::image::MirrorImage;
 pub use crate::image::WriteBuffering;
 pub use crate::image::checked_range_end;
 pub use crate::image::read_bounded;
