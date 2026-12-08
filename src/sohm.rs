@@ -25,11 +25,7 @@ mod tests {
     use crate::address::StoredAddressExt;
     use crate::error::FormatError;
     use crate::message_type::MessageType;
-    use crate::source::BytesSource;
-    use crate::source::MetadataCacheConfig;
-    use crate::source::MetadataCachingSource;
-    use crate::source::Source;
-    use crate::source::SourceReader;
+    use crate::source::{self, BytesSource, MetadataCacheConfig, MetadataCachingSource, Source};
     use crate::width::OffsetWidth;
 
     #[rstest]
@@ -60,7 +56,7 @@ mod tests {
         let source: &dyn Source = if owned { &allocating } else { &borrowed };
         let cached = MetadataCachingSource::new(source, MetadataCacheConfig::new(1024));
         let addresses = AddressMap::from_effective_base(BaseAddress::new(base as u64));
-        let stored = SourceReader::stored_view(&cached, addresses);
+        let stored = source::stored_view(&cached, addresses);
         let message = SharedMessageTableMessage {
             table_address: StoredAddress::new(64),
             index_count: 1,

@@ -5,11 +5,12 @@
 //! reads and passes a dataset's payload through to the inner source. Internal readers use
 //! [`PhysicalView`] and [`StoredView`] for coordinate-specific reads.
 
-#[cfg(test)]
-use crate::address::{AddressMap, BaseAddress, BaseAddressExt};
-
 mod backend;
 mod original;
+#[cfg(test)]
+mod test_views;
+#[cfg(test)]
+mod view_tests;
 
 #[cfg(test)]
 pub(crate) use hdf5_pure_metadata::__private::PhysicalBytes;
@@ -36,19 +37,5 @@ pub use backend::{MetadataCacheConfig, MetadataCacheStats, MetadataCachingSource
 #[cfg(any(feature = "std", test, doc))]
 pub(crate) use original::{OriginalSource, OriginalSourceReader};
 
-/// Borrows a stored-coordinate view of a source whose effective base is zero.
 #[cfg(test)]
-pub(crate) fn zero_base_source<S: Source + ?Sized>(source: &S) -> StoredView<SourceReader<'_, S>> {
-    SourceReader::stored_view(source, AddressMap::from_effective_base(BaseAddress::ZERO))
-}
-
-/// Borrows a resident stored-coordinate view of an image whose effective base is zero.
-#[cfg(test)]
-pub(crate) fn zero_base_bytes(bytes: &[u8]) -> StoredBytes<'_> {
-    PhysicalBytes::new(bytes, AddressMap::from_effective_base(BaseAddress::ZERO))
-        .stored()
-        .unwrap()
-}
-
-#[cfg(test)]
-mod view_tests;
+pub(crate) use test_views::{physical_view, stored_view, zero_base_bytes, zero_base_source};

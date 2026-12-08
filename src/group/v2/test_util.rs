@@ -14,8 +14,8 @@ use crate::link_info::LinkInfoMessage;
 use crate::message_type::MessageType;
 use crate::object_header::ObjectHeader;
 use crate::object_path::ObjectPath;
+use crate::source;
 use crate::source::PhysicalBytes;
-use crate::source::SourceReader;
 use crate::superblock::Superblock;
 use crate::width::FormatWidths;
 
@@ -61,7 +61,7 @@ pub(super) fn assert_dense_walk(bytes: Vec<u8>, region: &str) {
     assert_eq!(buffered.len(), COUNT, "the walk must still read every link");
     let source = ObservedSource::new(&bytes);
     let streamed = group_v2::resolve_dense_entries_from_source(
-        &SourceReader::stored_view(
+        &source::stored_view(
             &source,
             AddressMap::from_effective_base(BaseAddress::new(0)),
         ),

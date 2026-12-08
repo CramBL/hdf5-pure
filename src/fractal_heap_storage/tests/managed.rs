@@ -10,7 +10,7 @@ use test_util_hdf5::heap_allocations::{AllocationKind, Heap};
 
 use crate::address::{AddressMap, BaseAddress, BaseAddressExt, StoredAddress, StoredAddressExt};
 use crate::fractal_heap_storage::{self, FractalHeapAllocation};
-use crate::source::{BytesSource, SourceReader};
+use crate::source::{self, BytesSource};
 use crate::width::{LengthWidth, OffsetWidth};
 use crate::{AttrValue, FileBuilder};
 
@@ -91,7 +91,7 @@ fn pure_written_managed_heaps_have_exact_allocations(#[case] nested: bool) {
         )
     });
     let actual = fractal_heap_storage::collect_fractal_heap_storage_from_source(
-        &SourceReader::stored_view(
+        &source::stored_view(
             &BytesSource::new(&file),
             AddressMap::from_effective_base(BaseAddress::ZERO),
         ),

@@ -37,11 +37,7 @@ fn group_reads_preserve_metadata_ownership_and_cache_admission(
     use crate::address::{ImageFormat, StoredAddress, StoredAddressExt};
     use crate::datatype::CharacterSet;
     use crate::error::FormatError;
-    use crate::source::BytesSource;
-    use crate::source::MetadataCacheConfig;
-    use crate::source::MetadataCachingSource;
-    use crate::source::Source;
-    use crate::source::SourceReader;
+    use crate::source::{self, BytesSource, MetadataCacheConfig, MetadataCachingSource, Source};
 
     struct CountingSource {
         inner: BytesSource<Vec<u8>>,
@@ -124,8 +120,7 @@ fn group_reads_preserve_metadata_ownership_and_cache_admission(
     let source: &dyn Source = if owned { &allocating } else { &borrowed };
     let cached = MetadataCachingSource::new(source, MetadataCacheConfig::new(8192));
     let format_widths = FormatWidths::from_sizes(8, 8).unwrap();
-    let physical =
-        SourceReader::physical_view(&cached, ImageFormat::new(format_widths, addresses(base)));
+    let physical = source::physical_view(&cached, ImageFormat::new(format_widths, addresses(base)));
     let k = NonZeroU16::new(2);
     let first = resolve_v1_group_links(physical, &message, k).unwrap();
     assert_eq!(first, expected);

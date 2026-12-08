@@ -2537,7 +2537,7 @@ mod tests {
         } else {
             Box::new(BytesSource::new(file))
         };
-        let framed = source::SourceReader::stored_view(
+        let framed = source::stored_view(
             source.as_ref(),
             AddressMap::from_effective_base(BaseAddress::new(base.to_u64())),
         );
@@ -3459,7 +3459,7 @@ mod tests {
             inner: &cache,
             requests: RefCell::new(Vec::new()),
         };
-        let stored = source::SourceReader::stored_view(&observed, context.address_map());
+        let stored = source::stored_view(&observed, context.address_map());
         let dataspace = Dataspace::simple(
             vec![2],
             Some(vec![match kind {
@@ -5711,7 +5711,7 @@ mod tests {
         let spec = RawReadSpec::parse(&layout, &dataspace, &datatype, None, fill).unwrap();
 
         let recording = RecordingBytesSource::new(&tree.image);
-        let stored = source::SourceReader::physical_view(
+        let stored = source::physical_view(
             &recording,
             ImageFormat::new(
                 FORMAT_WIDTHS,

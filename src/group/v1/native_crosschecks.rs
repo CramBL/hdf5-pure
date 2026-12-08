@@ -27,7 +27,7 @@ use crate::link_message::LinkTarget;
 use crate::message_type::MessageType;
 use crate::object_path::LinkName;
 use crate::placed_source::PlacedSource;
-use crate::source::{PhysicalBytes, ReadSeekSource, SourceReader};
+use crate::source::{self, PhysicalBytes, ReadSeekSource};
 use crate::superblock::{self, LocatedSuperblock};
 use crate::symbol_table::SymbolTableMessage;
 
@@ -100,7 +100,7 @@ fn both_readers_read_the_links_libhdf5_writes_in_a_symbol_table_group() {
     let k = group_leaf_node_k(&superblock);
     let source = ReadSeekSource::new(std::fs::File::open(&path).unwrap()).unwrap();
     let physical = PhysicalBytes::new(&bytes, addresses);
-    let source = SourceReader::physical_view(&source, ImageFormat::new(widths, addresses));
+    let source = source::physical_view(&source, ImageFormat::new(widths, addresses));
 
     let buffered: Vec<_> = resolve_v1_group_links_from_bytes(physical, &table, widths, k)
         .unwrap()
