@@ -1878,7 +1878,7 @@ impl FileInner {
     ///
     /// Returns [`FormatError::OffsetOverflow`] if the root address plus the effective base exceeds
     /// [`u64::MAX`].
-    fn mirror_root_address(&self) -> Result<u64, FormatError> {
+    fn edit_root_address(&self) -> Result<u64, FormatError> {
         if let Backend::Edit(m) = &self.backend {
             let core = m.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
             return core
@@ -2820,7 +2820,7 @@ impl File {
     /// Returns [`Error::ReadOnly`] if the file has no editing session, or the snapshot read error.
     #[cfg(test)]
     pub(crate) fn page_publication_snapshot(&self) -> Result<Vec<u8>, Error> {
-        self.with_mirror_session(Change::Nothing, |session| {
+        self.with_edit_session(Change::Nothing, |session| {
             session.page_publication_snapshot()
         })
     }
@@ -2835,7 +2835,7 @@ impl File {
     #[cfg(test)]
     #[test_util_hdf5::hdf5_1_10_tests]
     pub(crate) fn group_inspection_snapshot(&self) -> Result<Vec<u8>, Error> {
-        self.with_mirror_session(Change::Nothing, |session| {
+        self.with_edit_session(Change::Nothing, |session| {
             let image = session.image();
             image
                 .read_metadata_at(0, image.len().to_usize()?)
@@ -3109,7 +3109,7 @@ impl File {
     /// - An error while updating stored object references, decreasing source reference counts,
     ///   or reclaiming the root header after publication. The batch's values remain committed.
     pub fn commit(&self) -> Result<(), Error> {
-        self.with_mirror_session(Change::Relocating, |session| session.commit())
+        self.with_edit_session(Change::Relocating, |session| session.commit())
     }
 
     /// Copy the object at `src` to `dst` within this file (the in-file
@@ -3134,7 +3134,7 @@ impl File {
     /// more than one hard link, as an alias or a cycle does, and [`Error::TraversalLimitExceeded`]
     /// if it reaches more objects or hard links than a copy reads.
     pub fn copy(&self, src: &str, dst: &str) -> Result<(), Error> {
-        self.with_mirror_session(Change::Relocating, |session| {
+        self.with_edit_session(Change::Relocating, |session| {
             session.copy(&ObjectPathBuf::parse(src), &ObjectPathBuf::parse(dst))
         })
     }
@@ -3169,7 +3169,7 @@ impl File {
         let src = ObjectPathBuf::parse(src);
         let dst = ObjectPathBuf::parse(dst);
         let tree = WriteEngine::prepare_copy_from(self.inner.widths(), source, &src, &dst)?;
-        self.with_mirror_session(Change::Relocating, |session| {
+        self.with_edit_session(Change::Relocating, |session| {
             session.stage_copy_from(dst, tree)
         })
     }
@@ -3283,7 +3283,7 @@ impl File {
     /// A failed recovery leaves later staged edits pending.
     #[doc(alias = "fsync")]
     pub fn sync(&self) -> Result<(), Error> {
-        self.with_mirror_session(Change::Nothing, |session| session.force_sync())
+        self.with_edit_session(Change::Nothing, |session| session.force_sync())
     }
 
     /// Commits any staged edits and seals this file. The exclusive OS lock is
@@ -3319,7 +3319,7 @@ impl File {
             }
             // Finalization preserves object addresses while updating free-space managers,
             // aggregate tails, and status flags. Existing handles remain readable.
-            self.with_mirror_session(Change::InPlace, |session| {
+            self.with_edit_session(Change::InPlace, |session| {
                 if !swmr {
                     session.finalize_persist()?;
                 }
@@ -3338,13 +3338,14 @@ impl File {
         Ok(())
     }
 
-    /// Run `f` with the locked write session of a read-write file. `staged`
-    /// distinguishes an edit applied by [`commit`](Self::commit) from an immediate
-    /// one. Returns [`Error::ReadOnly`] for a read-only file,
-    /// [`Error::FileClosed`] once the file is sealed by [`close`](Self::close),
-    /// and [`Error::SwmrStagedUnsupported`] for a staged edit on a SWMR-writer
-    /// file.
-    fn with_mirror_session<R>(
+    /// Runs `f` with the locked editing session and updates handle revisions for `change`.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`Error::ReadOnly`] for a read-only file, [`Error::FileClosed`] once the file is
+    /// sealed by [`close`](Self::close), [`Error::SwmrStagedUnsupported`] for [`Change::Relocating`]
+    /// on a SWMR-writer file, or the error returned by `f`.
+    fn with_edit_session<R>(
         &self,
         change: Change,
         f: impl FnOnce(&mut WriteEngine) -> Result<R, Error>,
@@ -5075,7 +5076,7 @@ impl Group {
     fn resolve_path(&self, path: &ObjectPath<'_>) -> Result<u64, Error> {
         let own = self.header_address()?;
         Ok(group_v2::resolve_link_path(
-            self.file.mirror_root_address()?,
+            self.file.edit_root_address()?,
             own,
             self.path.as_ref().unwrap_or(&ObjectPathBuf::root()),
             path,
