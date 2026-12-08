@@ -4,9 +4,7 @@ use std::num::NonZeroU64;
 use std::path::{Path, PathBuf};
 
 use hdf5_pure_core::{FormatError, MetadataCacheConfig, Source};
-use hdf5_pure_io::__private::{
-    BufferedWrites, FileImage, HandleImage, ImageError, MirrorImage, WriteBuffering,
-};
+use hdf5_pure_io::__private::{BufferedWrites, FileImage, HandleImage, ImageError, WriteBuffering};
 use rstest::rstest;
 use test_util::disk_log;
 use test_util::values::{GOLDEN_RATIO_SEED, Xorshift64};
@@ -14,35 +12,16 @@ use test_util::values::{GOLDEN_RATIO_SEED, Xorshift64};
 use crate::file_backend::FileBackend;
 use crate::test_util::LoggedStore;
 
-/// The two backings [`FileImage`] exists to make interchangeable. Every case
-/// below runs against both, because a primitive that holds for one and not
-/// the other is exactly the divergence this seam would otherwise hide.
-#[derive(Clone, Copy, Debug)]
-enum Backing {
-    Mirror,
-    Handle,
-}
-
-const BACKINGS: [Backing; 2] = [Backing::Mirror, Backing::Handle];
-
-/// Open a fresh file holding `initial`, wrapped in `backing`. The handle image
-/// caches metadata reads, so the cache stays active.
-fn image(
-    dir: &Path,
-    initial: &[u8],
-    backing: Backing,
-) -> (PathBuf, Box<dyn FileImage<Error = IoError>>) {
-    let path = dir.join(format!("{backing:?}.bin"));
+/// Opens a fresh file holding `initial`, wrapped in [`HandleImage`] with a metadata cache.
+fn image(dir: &Path, initial: &[u8]) -> (PathBuf, Box<dyn FileImage<Error = IoError>>) {
+    let path = dir.join("handle.bin");
     fs::write(&path, initial).unwrap();
     let store = LoggedStore::new(FileBackend::open_rw(&path).unwrap());
-    let img: Box<dyn FileImage<Error = IoError>> = match backing {
-        Backing::Mirror => Box::new(MirrorImage::new(store, initial.to_vec())),
-        Backing::Handle => Box::new(HandleImage::new(
-            store,
-            initial.len() as u64,
-            MetadataCacheConfig::new(64 * 1024),
-        )),
-    };
+    let img: Box<dyn FileImage<Error = IoError>> = Box::new(HandleImage::new(
+        store,
+        initial.len() as u64,
+        MetadataCacheConfig::new(64 * 1024),
+    ));
     (path, img)
 }
 
@@ -58,61 +37,42 @@ fn bytes(img: &dyn FileImage<Error = IoError>) -> Vec<u8> {
 /// image reports and what is on disk agree. A primitive that updates only
 /// one side is the defect that would otherwise surface as a corrupt file
 /// much later.
-fn assert_in_sync(path: &Path, img: &dyn FileImage<Error = IoError>, backing: Backing) {
+fn assert_in_sync(path: &Path, img: &dyn FileImage<Error = IoError>) {
     let on_disk = fs::read(path).unwrap();
     assert_eq!(
         img.len(),
         on_disk.len() as u64,
-        "{backing:?}: end-of-file disagrees with the file"
+        "end-of-file disagrees with the file"
     );
-    assert_eq!(
-        bytes(img),
-        on_disk,
-        "{backing:?}: reads disagree with the file"
-    );
-    if let Some(slice) = img.as_slice() {
-        assert_eq!(
-            slice,
-            &on_disk[..],
-            "{backing:?}: the slice disagrees with the file"
-        );
-    }
+    assert_eq!(bytes(img), on_disk, "reads disagree with the file");
 }
 
 #[test]
 fn append_returns_the_pre_append_end_and_extends_by_exactly_the_length() {
     let dir = tempfile::tempdir().unwrap();
-    for backing in BACKINGS {
-        let (path, mut img) = image(dir.path(), b"abcd", backing);
+    let (path, mut img) = image(dir.path(), b"abcd");
 
-        let addr = img.append(b"XYZ").unwrap();
+    let addr = img.append(b"XYZ").unwrap();
 
-        assert_eq!(addr, 4, "{backing:?}: append must report where it wrote");
-        assert_eq!(
-            img.len(),
-            7,
-            "{backing:?}: append must extend len by exactly bytes.len()"
-        );
-        assert_in_sync(&path, img.as_ref(), backing);
-    }
+    assert_eq!(addr, 4, "append must report where it wrote");
+    assert_eq!(
+        img.len(),
+        7,
+        "append must extend len by exactly bytes.len()"
+    );
+    assert_in_sync(&path, img.as_ref());
 }
 
 #[test]
 fn write_at_overwrites_both_sides_in_place() {
     let dir = tempfile::tempdir().unwrap();
-    for backing in BACKINGS {
-        let (path, mut img) = image(dir.path(), b"abcdef", backing);
+    let (path, mut img) = image(dir.path(), b"abcdef");
 
-        img.write_at(2, b"ZZ").unwrap();
+    img.write_at(2, b"ZZ").unwrap();
 
-        assert_eq!(bytes(img.as_ref()), b"abZZef");
-        assert_eq!(
-            img.len(),
-            6,
-            "{backing:?}: an in-place write must not move end-of-file"
-        );
-        assert_in_sync(&path, img.as_ref(), backing);
-    }
+    assert_eq!(bytes(img.as_ref()), b"abZZef");
+    assert_eq!(img.len(), 6, "an in-place write must not move end-of-file");
+    assert_in_sync(&path, img.as_ref());
 }
 
 #[rstest]
@@ -125,7 +85,7 @@ fn rejected_handle_writes_preserve_the_image(
     #[case] expected: FormatError,
 ) {
     let dir = tempfile::tempdir().unwrap();
-    let (path, mut img) = image(dir.path(), b"abcdef", Backing::Handle);
+    let (path, mut img) = image(dir.path(), b"abcdef");
     let error = img.write_at(offset, data).unwrap_err();
     let ImageError::Format(actual) = error else {
         panic!("expected a format error, got {error:?}");
@@ -141,15 +101,13 @@ fn rejected_handle_writes_preserve_the_image(
 #[test]
 fn truncate_shrinks_both_sides() {
     let dir = tempfile::tempdir().unwrap();
-    for backing in BACKINGS {
-        let (path, mut img) = image(dir.path(), b"abcdef", backing);
+    let (path, mut img) = image(dir.path(), b"abcdef");
 
-        img.truncate(2).unwrap();
+    img.truncate(2).unwrap();
 
-        assert_eq!(bytes(img.as_ref()), b"ab");
-        assert_eq!(img.len(), 2, "{backing:?}");
-        assert_in_sync(&path, img.as_ref(), backing);
-    }
+    assert_eq!(bytes(img.as_ref()), b"ab");
+    assert_eq!(img.len(), 2);
+    assert_in_sync(&path, img.as_ref());
 }
 
 /// A write following a truncate must land at the shortened end-of-file, not
@@ -157,16 +115,14 @@ fn truncate_shrinks_both_sides() {
 #[test]
 fn append_after_truncate_lands_at_the_new_end() {
     let dir = tempfile::tempdir().unwrap();
-    for backing in BACKINGS {
-        let (path, mut img) = image(dir.path(), b"abcdef", backing);
+    let (path, mut img) = image(dir.path(), b"abcdef");
 
-        img.truncate(3).unwrap();
-        let addr = img.append(b"Z").unwrap();
+    img.truncate(3).unwrap();
+    let addr = img.append(b"Z").unwrap();
 
-        assert_eq!(addr, 3, "{backing:?}");
-        assert_eq!(bytes(img.as_ref()), b"abcZ");
-        assert_in_sync(&path, img.as_ref(), backing);
-    }
+    assert_eq!(addr, 3);
+    assert_eq!(bytes(img.as_ref()), b"abcZ");
+    assert_in_sync(&path, img.as_ref());
 }
 
 /// Reads go through `Source`, so they must observe writes immediately because
@@ -174,38 +130,30 @@ fn append_after_truncate_lands_at_the_new_end() {
 #[test]
 fn reads_observe_writes_immediately() {
     let dir = tempfile::tempdir().unwrap();
-    for backing in BACKINGS {
-        let (_path, mut img) = image(dir.path(), b"abcdef", backing);
-        img.write_at(0, b"ZY").unwrap();
-        img.append(b"!").unwrap();
+    let (_path, mut img) = image(dir.path(), b"abcdef");
+    img.write_at(0, b"ZY").unwrap();
+    img.append(b"!").unwrap();
 
-        let mut buf = [0u8; 3];
-        img.read_at(0, &mut buf).unwrap();
-        assert_eq!(&buf, b"ZYc", "{backing:?}");
-        img.read_at(6, &mut buf[..1]).unwrap();
-        assert_eq!(buf[0], b'!', "{backing:?}");
-    }
+    let mut buf = [0u8; 3];
+    img.read_at(0, &mut buf).unwrap();
+    assert_eq!(&buf, b"ZYc");
+    img.read_at(6, &mut buf[..1]).unwrap();
+    assert_eq!(buf[0], b'!');
 }
 
-/// The same, through the *cached* read path: a metadata read taken before a
-/// write must not survive it. This is the handle image's own hazard, since the
-/// mirror has no cache to go stale, but it runs on both so the case is
-/// stated once.
 #[test]
 fn cached_reads_observe_writes_immediately() {
     let dir = tempfile::tempdir().unwrap();
-    for backing in BACKINGS {
-        let (_path, mut img) = image(dir.path(), b"abcdef", backing);
+    let (_path, mut img) = image(dir.path(), b"abcdef");
 
-        assert_eq!(img.read_metadata_at(0, 4).unwrap(), b"abcd", "{backing:?}");
-        img.write_at(1, b"ZZ").unwrap();
+    assert_eq!(img.read_metadata_at(0, 4).unwrap(), b"abcd");
+    img.write_at(1, b"ZZ").unwrap();
 
-        assert_eq!(
-            img.read_metadata_at(0, 4).unwrap(),
-            b"aZZd",
-            "{backing:?}: a cached read outlived the write that overwrote it"
-        );
-    }
+    assert_eq!(
+        img.read_metadata_at(0, 4).unwrap(),
+        b"aZZd",
+        "a cached read outlived the write that overwrote it"
+    );
 }
 
 #[rstest]
@@ -274,27 +222,23 @@ fn shared_handle_metadata_owners_survive_writes_and_cache_invalidation(
 #[test]
 fn a_cached_read_does_not_survive_being_truncated_and_appended_over() {
     let dir = tempfile::tempdir().unwrap();
-    for backing in BACKINGS {
-        let (_path, mut img) = image(dir.path(), b"abcdef", backing);
+    let (_path, mut img) = image(dir.path(), b"abcdef");
 
-        assert_eq!(img.read_metadata_at(4, 2).unwrap(), b"ef", "{backing:?}");
-        img.truncate(4).unwrap();
-        img.append(b"ZZ").unwrap();
+    assert_eq!(img.read_metadata_at(4, 2).unwrap(), b"ef");
+    img.truncate(4).unwrap();
+    img.append(b"ZZ").unwrap();
 
-        assert_eq!(
-            img.read_metadata_at(4, 2).unwrap(),
-            b"ZZ",
-            "{backing:?}: a read cached before the truncate survived the append"
-        );
-    }
+    assert_eq!(
+        img.read_metadata_at(4, 2).unwrap(),
+        b"ZZ",
+        "a read cached before the truncate survived the append"
+    );
 }
 
-#[rstest]
-fn reads_past_end_of_file_are_rejected(
-    #[values(Backing::Mirror, Backing::Handle)] backing: Backing,
-) {
+#[test]
+fn reads_past_end_of_file_are_rejected() {
     let dir = tempfile::tempdir().unwrap();
-    let (_path, img) = image(dir.path(), b"abcd", backing);
+    let (_path, img) = image(dir.path(), b"abcd");
     let mut buf = [0u8; 2];
     assert_eq!(
         img.read_at(3, &mut buf).unwrap_err(),
@@ -319,78 +263,62 @@ const GATHERED: WriteBuffering = WriteBuffering::Operation {
 fn gathering(
     dir: &Path,
     initial: &[u8],
-    backing: Backing,
     mode: WriteBuffering,
 ) -> (PathBuf, Box<dyn FileImage<Error = IoError>>) {
-    gathering_named(dir, "g", initial, backing, mode)
+    gathering_named(dir, "g", initial, mode)
 }
 
-/// The same, under a caller-chosen name. A test that holds two images at once
-/// needs it: [`image`] derives its file name from the backing alone, so two of them
-/// would share a path, and the first, still alive and still flushing on drop,
-/// would be writing into a file the second had truncated.
 fn gathering_named(
     dir: &Path,
     name: &str,
     initial: &[u8],
-    backing: Backing,
     mode: WriteBuffering,
 ) -> (PathBuf, Box<dyn FileImage<Error = IoError>>) {
-    let path = dir.join(format!("{name}_{backing:?}.bin"));
+    let path = dir.join(format!("{name}.bin"));
     fs::write(&path, initial).unwrap();
     let store = LoggedStore::new(FileBackend::open_rw(&path).unwrap());
-    let mut img: Box<dyn FileImage<Error = IoError>> = match backing {
-        Backing::Mirror => Box::new(MirrorImage::new(store, initial.to_vec())),
-        Backing::Handle => Box::new(HandleImage::new(
-            store,
-            initial.len() as u64,
-            MetadataCacheConfig::new(64 * 1024),
-        )),
-    };
+    let mut img: Box<dyn FileImage<Error = IoError>> = Box::new(HandleImage::new(
+        store,
+        initial.len() as u64,
+        MetadataCacheConfig::new(64 * 1024),
+    ));
     img.set_write_buffering(mode).unwrap();
     (path, img)
 }
 
-/// The engine plans its next edit against bytes it just wrote, so a gathered
-/// write has to read back through the image even while the file still holds
-/// the old ones. That divide is the whole hazard the gathering introduces,
-/// and it runs on both backings because they serve buffered reads differently:
-/// the mirror is already current, and the handle image overlays pending writes.
 #[test]
 fn a_gathered_write_reads_back_before_it_reaches_the_file() {
     let dir = tempfile::tempdir().unwrap();
-    for backing in BACKINGS {
-        let (path, mut img) = gathering(dir.path(), b"abcdef", backing, GATHERED);
+    let (path, mut img) = gathering(dir.path(), b"abcdef", GATHERED);
 
-        img.write_at(1, b"ZZ").unwrap();
-        img.append(b"gh").unwrap();
+    img.write_at(1, b"ZZ").unwrap();
+    img.append(b"gh").unwrap();
 
-        assert_eq!(bytes(img.as_ref()), b"aZZdefgh", "{backing:?}");
-        assert_eq!(
-            img.read_metadata_at(0, 4).unwrap(),
-            b"aZZd",
-            "{backing:?}: the cached read path must see it too"
-        );
-        assert_eq!(
-            fs::read(&path).unwrap(),
-            b"abcdef",
-            "{backing:?}: nothing was to be issued yet"
-        );
+    assert_eq!(bytes(img.as_ref()), b"aZZdefgh");
+    assert_eq!(
+        img.read_metadata_at(0, 4).unwrap(),
+        b"aZZd",
+        "the cached read path must see it too"
+    );
+    assert_eq!(
+        fs::read(&path).unwrap(),
+        b"abcdef",
+        "nothing was to be issued yet"
+    );
 
-        // A read that *starts inside* a pending run, not at or before it.
-        // The overlay has to walk back to the run covering the window's
-        // first byte. Starting the walk at the window would miss it, and the
-        // reader would get the stale byte off the disk.
-        let mut inner = [0u8; 1];
-        img.read_at(2, &mut inner).unwrap();
-        assert_eq!(
-            &inner, b"Z",
-            "{backing:?}: a read starting inside a pending run missed it"
-        );
+    // A read that *starts inside* a pending run, not at or before it.
+    // The overlay has to walk back to the run covering the window's
+    // first byte. Starting the walk at the window would miss it, and the
+    // reader would get the stale byte off the disk.
+    let mut inner = [0u8; 1];
+    img.read_at(2, &mut inner).unwrap();
+    assert_eq!(
+        &inner, b"Z",
+        "a read starting inside a pending run missed it"
+    );
 
-        img.ordering_barrier().unwrap();
-        assert_in_sync(&path, img.as_ref(), backing);
-    }
+    img.ordering_barrier().unwrap();
+    assert_in_sync(&path, img.as_ref());
 }
 
 /// Two writes into one page cost one write. The same two, one page apart,
@@ -400,46 +328,43 @@ fn a_gathered_write_reads_back_before_it_reaches_the_file() {
 #[test]
 fn writes_sharing_a_page_are_issued_as_one() {
     let dir = tempfile::tempdir().unwrap();
-    for backing in BACKINGS {
-        let initial: Vec<u8> = (0..PAGE as u8 * 3).collect();
+    let initial: Vec<u8> = (0..PAGE as u8 * 3).collect();
 
-        let (path, mut img) = gathering_named(dir.path(), "one_page", &initial, backing, GATHERED);
-        disk_log::start_write_ranges(1);
-        img.write_at(2, b"XX").unwrap();
-        img.write_at(40, b"YY").unwrap();
-        img.ordering_barrier().unwrap();
-        assert_eq!(
-            disk_log::take_write_ranges(),
-            [(2, 40)],
-            "{backing:?}: two writes in one page are one write"
-        );
-        let mut want = initial.clone();
-        want[2..4].copy_from_slice(b"XX");
-        want[40..42].copy_from_slice(b"YY");
-        assert_eq!(
-            fs::read(&path).unwrap(),
-            want,
-            "{backing:?}: joining two runs must not disturb the bytes between them"
-        );
-        drop(img);
+    let (path, mut img) = gathering_named(dir.path(), "one_page", &initial, GATHERED);
+    disk_log::start_write_ranges(1);
+    img.write_at(2, b"XX").unwrap();
+    img.write_at(40, b"YY").unwrap();
+    img.ordering_barrier().unwrap();
+    assert_eq!(
+        disk_log::take_write_ranges(),
+        [(2, 40)],
+        "two writes in one page are one write"
+    );
+    let mut want = initial.clone();
+    want[2..4].copy_from_slice(b"XX");
+    want[40..42].copy_from_slice(b"YY");
+    assert_eq!(
+        fs::read(&path).unwrap(),
+        want,
+        "joining two runs must not disturb the bytes between them"
+    );
+    drop(img);
 
-        let (path2, mut img2) =
-            gathering_named(dir.path(), "two_pages", &initial, backing, GATHERED);
-        disk_log::start_write_ranges(2);
-        img2.write_at(2, b"XX").unwrap();
-        img2.write_at(2 + PAGE, b"YY").unwrap();
-        img2.ordering_barrier().unwrap();
-        assert_eq!(
-            disk_log::take_write_ranges(),
-            [(2, 2), (2 + PAGE, 2)],
-            "{backing:?}: two writes a page apart stay two"
-        );
-        let mut want2 = initial.clone();
-        want2[2..4].copy_from_slice(b"XX");
-        want2[PAGE as usize + 2..PAGE as usize + 4].copy_from_slice(b"YY");
-        assert_eq!(fs::read(&path2).unwrap(), want2, "{backing:?}");
-        drop(img2);
-    }
+    let (path2, mut img2) = gathering_named(dir.path(), "two_pages", &initial, GATHERED);
+    disk_log::start_write_ranges(2);
+    img2.write_at(2, b"XX").unwrap();
+    img2.write_at(2 + PAGE, b"YY").unwrap();
+    img2.ordering_barrier().unwrap();
+    assert_eq!(
+        disk_log::take_write_ranges(),
+        [(2, 2), (2 + PAGE, 2)],
+        "two writes a page apart stay two"
+    );
+    let mut want2 = initial;
+    want2[2..4].copy_from_slice(b"XX");
+    want2[PAGE as usize + 2..PAGE as usize + 4].copy_from_slice(b"YY");
+    assert_eq!(fs::read(&path2).unwrap(), want2);
+    drop(img2);
 }
 
 /// A write over a gathered one replaces it without racing it to the
@@ -448,16 +373,14 @@ fn writes_sharing_a_page_are_issued_as_one() {
 #[test]
 fn a_later_write_wins_over_the_gathered_one_it_covers() {
     let dir = tempfile::tempdir().unwrap();
-    for backing in BACKINGS {
-        let (path, mut img) = gathering(dir.path(), b"abcdefgh", backing, GATHERED);
+    let (path, mut img) = gathering(dir.path(), b"abcdefgh", GATHERED);
 
-        img.write_at(2, b"1111").unwrap();
-        img.write_at(3, b"22").unwrap();
-        img.ordering_barrier().unwrap();
+    img.write_at(2, b"1111").unwrap();
+    img.write_at(3, b"22").unwrap();
+    img.ordering_barrier().unwrap();
 
-        assert_eq!(fs::read(&path).unwrap(), b"ab1221gh", "{backing:?}");
-        assert_in_sync(&path, img.as_ref(), backing);
-    }
+    assert_eq!(fs::read(&path).unwrap(), b"ab1221gh");
+    assert_in_sync(&path, img.as_ref());
 }
 
 /// Every durability barrier drains first, so what an `fsync` forces is
@@ -466,17 +389,15 @@ fn a_later_write_wins_over_the_gathered_one_it_covers() {
 #[test]
 fn a_barrier_issues_what_was_gathered() {
     let dir = tempfile::tempdir().unwrap();
-    for backing in BACKINGS {
-        let (path, mut img) = gathering(dir.path(), b"abcdef", backing, GATHERED);
-        img.write_at(0, b"Z").unwrap();
-        img.sync_data().unwrap();
-        assert_eq!(fs::read(&path).unwrap(), b"Zbcdef", "{backing:?}");
+    let (path, mut img) = gathering(dir.path(), b"abcdef", GATHERED);
+    img.write_at(0, b"Z").unwrap();
+    img.sync_data().unwrap();
+    assert_eq!(fs::read(&path).unwrap(), b"Zbcdef");
 
-        img.write_at(1, b"Y").unwrap();
-        img.sync_all().unwrap();
-        assert_eq!(fs::read(&path).unwrap(), b"ZYcdef", "{backing:?}");
-        drop(img);
-    }
+    img.write_at(1, b"Y").unwrap();
+    img.sync_all().unwrap();
+    assert_eq!(fs::read(&path).unwrap(), b"ZYcdef");
+    drop(img);
 }
 
 /// Truncation drops the gathered bytes it puts past end-of-file *without
@@ -490,34 +411,32 @@ fn a_barrier_issues_what_was_gathered() {
 #[test]
 fn truncate_discards_the_gathered_bytes_past_the_cut_rather_than_writing_them() {
     let dir = tempfile::tempdir().unwrap();
-    for backing in BACKINGS {
-        let (path, mut img) = gathering(dir.path(), b"abcdefgh", backing, GATHERED);
+    let (path, mut img) = gathering(dir.path(), b"abcdefgh", GATHERED);
 
-        img.append(&[9u8; 200]).unwrap();
-        disk_log::start_write_ranges(0);
-        img.truncate(8).unwrap();
+    img.append(&[9u8; 200]).unwrap();
+    disk_log::start_write_ranges(0);
+    img.truncate(8).unwrap();
 
-        assert!(
-            disk_log::take_write_ranges().is_empty(),
-            "{backing:?}: bytes about to stop existing were written out first"
-        );
-        assert_eq!(img.len(), 8, "{backing:?}");
-        assert_eq!(fs::read(&path).unwrap(), b"abcdefgh", "{backing:?}");
+    assert!(
+        disk_log::take_write_ranges().is_empty(),
+        "bytes about to stop existing were written out first"
+    );
+    assert_eq!(img.len(), 8);
+    assert_eq!(fs::read(&path).unwrap(), b"abcdefgh");
 
-        // A run straddling the cut keeps its half below it, and carries only
-        // that half. Here the write happens either way, so it is the *bytes*
-        // that say whether the doomed half rode along.
-        disk_log::start_write_ranges(1);
-        img.write_at(1, b"ZZZZZZ").unwrap();
-        img.truncate(4).unwrap();
-        assert_eq!(
-            disk_log::take_write_ranges(),
-            [(1, 3)],
-            "{backing:?}: the part of the run past the cut was written anyway"
-        );
-        assert_eq!(fs::read(&path).unwrap(), b"aZZZ", "{backing:?}");
-        assert_in_sync(&path, img.as_ref(), backing);
-    }
+    // A run straddling the cut keeps its half below it, and carries only
+    // that half. Here the write happens either way, so it is the *bytes*
+    // that say whether the doomed half rode along.
+    disk_log::start_write_ranges(1);
+    img.write_at(1, b"ZZZZZZ").unwrap();
+    img.truncate(4).unwrap();
+    assert_eq!(
+        disk_log::take_write_ranges(),
+        [(1, 3)],
+        "the part of the run past the cut was written anyway"
+    );
+    assert_eq!(fs::read(&path).unwrap(), b"aZZZ");
+    assert_in_sync(&path, img.as_ref());
 }
 
 /// After a truncate, the image's idea of the file's real length is the
@@ -531,18 +450,16 @@ fn truncate_discards_the_gathered_bytes_past_the_cut_rather_than_writing_them() 
 #[test]
 fn a_truncate_leaves_the_real_length_where_a_later_append_can_read_back() {
     let dir = tempfile::tempdir().unwrap();
-    for backing in BACKINGS {
-        let (_path, mut img) = gathering(dir.path(), b"abcdefgh", backing, GATHERED);
+    let (_path, mut img) = gathering(dir.path(), b"abcdefgh", GATHERED);
 
-        img.truncate(4).unwrap();
-        img.append(b"WXYZ").unwrap();
+    img.truncate(4).unwrap();
+    img.append(b"WXYZ").unwrap();
 
-        let mut buf = [0u8; 4];
-        img.read_at(4, &mut buf)
-            .unwrap_or_else(|e| panic!("{backing:?}: reading the appended range failed: {e}"));
-        assert_eq!(&buf, b"WXYZ", "{backing:?}");
-        assert_eq!(bytes(img.as_ref()), b"abcdWXYZ", "{backing:?}");
-    }
+    let mut buf = [0u8; 4];
+    img.read_at(4, &mut buf)
+        .unwrap_or_else(|e| panic!("reading the appended range failed: {e}"));
+    assert_eq!(&buf, b"WXYZ");
+    assert_eq!(bytes(img.as_ref()), b"abcdWXYZ");
 }
 
 /// In the general merge (the path taken when a write joins runs on both
@@ -556,29 +473,25 @@ fn a_truncate_leaves_the_real_length_where_a_later_append_can_read_back() {
 #[test]
 fn the_general_merge_also_lets_the_later_write_win() {
     let dir = tempfile::tempdir().unwrap();
-    for backing in BACKINGS {
-        let (path, mut img) = gathering(dir.path(), b"abcdefghij", backing, GATHERED);
+    let (path, mut img) = gathering(dir.path(), b"abcdefghij", GATHERED);
 
-        // Two runs with a hole between them, then one write that overlaps the
-        // tail of the first, spans the hole, and touches the second.
-        img.write_at(0, b"111").unwrap();
-        img.write_at(6, b"222").unwrap();
-        img.write_at(2, b"XXXXX").unwrap();
-        img.ordering_barrier().unwrap();
+    // Two runs with a hole between them, then one write that overlaps the
+    // tail of the first, spans the hole, and touches the second.
+    img.write_at(0, b"111").unwrap();
+    img.write_at(6, b"222").unwrap();
+    img.write_at(2, b"XXXXX").unwrap();
+    img.ordering_barrier().unwrap();
 
-        assert_eq!(
-            fs::read(&path).unwrap(),
-            b"11XXXXX22j",
-            "{backing:?}: the general merge must let the later write win"
-        );
-        assert_in_sync(&path, img.as_ref(), backing);
-    }
+    assert_eq!(
+        fs::read(&path).unwrap(),
+        b"11XXXXX22j",
+        "the general merge must let the later write win"
+    );
+    assert_in_sync(&path, img.as_ref());
 }
 
-#[rstest]
-#[case::mirror(Backing::Mirror)]
-#[case::bounded(Backing::Handle)]
-fn disk_inspection_preserves_pending_writes_and_reads_partial_growth(#[case] backing: Backing) {
+#[test]
+fn disk_inspection_preserves_pending_writes_and_reads_partial_growth() {
     let directory = tempfile::tempdir().unwrap();
     let path = directory.path().join("locked.bin");
     fs::write(&path, b"abcdef").unwrap();
@@ -589,10 +502,8 @@ fn disk_inspection_preserves_pending_writes_and_reads_partial_growth(#[case] bac
         .unwrap();
     handle.try_lock().unwrap();
     let store = LoggedStore::new(FileBackend::from_std(handle).unwrap());
-    let mut image: Box<dyn FileImage<Error = IoError>> = match backing {
-        Backing::Mirror => Box::new(MirrorImage::new(store, b"abcdef".to_vec())),
-        Backing::Handle => Box::new(HandleImage::new(store, 6, MetadataCacheConfig::new(4096))),
-    };
+    let mut image: Box<dyn FileImage<Error = IoError>> =
+        Box::new(HandleImage::new(store, 6, MetadataCacheConfig::new(4096)));
     image
         .set_write_buffering(WriteBuffering::Session {
             page_size: 4096,
@@ -632,17 +543,14 @@ fn disk_inspection_preserves_pending_writes_and_reads_partial_growth(#[case] bac
     directory.close().unwrap();
 }
 
-#[rstest]
-#[case::mirror(Backing::Mirror)]
-#[case::bounded(Backing::Handle)]
-fn explicit_flush_drains_session_buffering_without_changing_retention(#[case] backing: Backing) {
+#[test]
+fn explicit_flush_drains_session_buffering_without_changing_retention() {
     let directory = tempfile::tempdir().unwrap();
     let buffering = WriteBuffering::Session {
         page_size: PAGE,
         max_bytes: 4096,
     };
-    let (path, mut image) =
-        gathering_named(directory.path(), "flushed", b"abcdef", backing, buffering);
+    let (path, mut image) = gathering_named(directory.path(), "flushed", b"abcdef", buffering);
     image.write_at(0, b"Z").unwrap();
     image.ordering_barrier().unwrap();
     assert_eq!(fs::read(&path).unwrap(), b"abcdef");
@@ -662,36 +570,33 @@ fn explicit_flush_drains_session_buffering_without_changing_retention(#[case] ba
 #[test]
 fn session_retention_survives_an_ordering_barrier_and_operation_retention_does_not() {
     let dir = tempfile::tempdir().unwrap();
-    for backing in BACKINGS {
-        let held = WriteBuffering::Session {
-            page_size: PAGE,
-            max_bytes: 4096,
-        };
-        let (path, mut img) = gathering_named(dir.path(), "held", b"abcdef", backing, held);
-        img.write_at(0, b"Z").unwrap();
-        img.ordering_barrier().unwrap();
-        assert_eq!(
-            fs::read(&path).unwrap(),
-            b"abcdef",
-            "{backing:?}: a page buffer must survive an ordering barrier"
-        );
-        img.sync_all().unwrap();
-        assert_eq!(fs::read(&path).unwrap(), b"Zbcdef", "{backing:?}");
-        drop(img);
+    let held = WriteBuffering::Session {
+        page_size: PAGE,
+        max_bytes: 4096,
+    };
+    let (path, mut img) = gathering_named(dir.path(), "held", b"abcdef", held);
+    img.write_at(0, b"Z").unwrap();
+    img.ordering_barrier().unwrap();
+    assert_eq!(
+        fs::read(&path).unwrap(),
+        b"abcdef",
+        "a page buffer must survive an ordering barrier"
+    );
+    img.sync_all().unwrap();
+    assert_eq!(fs::read(&path).unwrap(), b"Zbcdef");
+    drop(img);
 
-        // The other half of the name, which is the default and the one the
-        // engine's barriers depend on.
-        let (released, mut img) =
-            gathering_named(dir.path(), "released", b"abcdef", backing, GATHERED);
-        img.write_at(0, b"Z").unwrap();
-        img.ordering_barrier().unwrap();
-        assert_eq!(
-            fs::read(&released).unwrap(),
-            b"Zbcdef",
-            "{backing:?}: operation retention must release at an ordering barrier"
-        );
-        drop(img);
-    }
+    // The other half of the name, which is the default and the one the
+    // engine's barriers depend on.
+    let (released, mut img) = gathering_named(dir.path(), "released", b"abcdef", GATHERED);
+    img.write_at(0, b"Z").unwrap();
+    img.ordering_barrier().unwrap();
+    assert_eq!(
+        fs::read(&released).unwrap(),
+        b"Zbcdef",
+        "operation retention must release at an ordering barrier"
+    );
+    drop(img);
 }
 
 /// The budget is a ceiling on what is held, not advice: a session-retained
@@ -700,28 +605,25 @@ fn session_retention_survives_an_ordering_barrier_and_operation_retention_does_n
 #[test]
 fn the_budget_drains_a_buffer_that_would_outgrow_it() {
     let dir = tempfile::tempdir().unwrap();
-    for backing in BACKINGS {
-        let (path, mut img) = gathering(
-            dir.path(),
-            &vec![0u8; 4096],
-            backing,
-            WriteBuffering::Session {
-                page_size: PAGE,
-                max_bytes: 100,
-            },
-        );
-        // Three separate pages, 64 bytes each: the third crosses 100 bytes.
-        for page in 0..3u64 {
-            img.write_at(page * PAGE, &[7u8; 40]).unwrap();
-        }
-        assert_ne!(
-            fs::read(&path).unwrap(),
-            vec![0u8; 4096],
-            "{backing:?}: the budget must have forced a drain"
-        );
-        img.sync_all().unwrap();
-        assert_in_sync(&path, img.as_ref(), backing);
+    let (path, mut img) = gathering(
+        dir.path(),
+        &vec![0u8; 4096],
+        WriteBuffering::Session {
+            page_size: PAGE,
+            max_bytes: 100,
+        },
+    );
+    // Three separate pages, 64 bytes each: the third crosses 100 bytes.
+    for page in 0..3u64 {
+        img.write_at(page * PAGE, &[7u8; 40]).unwrap();
     }
+    assert_ne!(
+        fs::read(&path).unwrap(),
+        vec![0u8; 4096],
+        "the budget must have forced a drain"
+    );
+    img.sync_all().unwrap();
+    assert_in_sync(&path, img.as_ref());
 }
 
 /// A truncate that **fails** keeps every write it would have discarded.
@@ -774,12 +676,9 @@ fn a_failed_truncate_keeps_the_writes_it_would_have_discarded() {
 #[case::before_write(0)]
 #[case::partial_write(3)]
 #[case::completed_write(usize::MAX)]
-fn discarded_pending_writes_are_excluded_from_teardown(
-    #[case] prefix: usize,
-    #[values(Backing::Mirror, Backing::Handle)] backing: Backing,
-) {
+fn discarded_pending_writes_are_excluded_from_teardown(#[case] prefix: usize) {
     let directory = tempfile::tempdir().unwrap();
-    let (path, mut image) = image(directory.path(), b"0123456789abcdef", backing);
+    let (path, mut image) = image(directory.path(), b"0123456789abcdef");
     image.set_write_buffering(GATHERED).unwrap();
     image.write_at(0, b"changed").unwrap();
     image.write_at(12, b"tail").unwrap();
@@ -799,23 +698,16 @@ fn discarded_pending_writes_are_excluded_from_teardown(
     assert_eq!(fs::read(&path).unwrap(), before);
 }
 
-/// A flush that cannot write leaves its writes **pending**, so the next one
-/// retries them and does not report success over a batch it lost.
-///
-/// This is the failure mode buffering introduces and straight-through writing
-/// cannot have: a write is accepted, reported as fine, and only fails later at
-/// the drain. If that drain then emptied the buffer, the `force_sync` on the
-/// close path would find nothing to do and return `Ok` over a file missing up
-/// to a whole budget of writes, turning "the commit errored" into "the commit
-/// errored and then close said fine".
-///
-/// A read-only handle is the cheapest write failure to arrange.
 #[test]
 fn a_failed_flush_keeps_its_writes_pending() {
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("readonly.bin");
     fs::write(&path, b"abcdefgh").unwrap();
-    let mut img = MirrorImage::new(FileBackend::open(&path).unwrap(), b"abcdefgh".to_vec());
+    let mut img = HandleImage::new(
+        FileBackend::open(&path).unwrap(),
+        8,
+        MetadataCacheConfig::disabled(),
+    );
     img.set_write_buffering(GATHERED).unwrap();
 
     let write_error = || Write::write(&mut File::open(&path).unwrap(), b"ZZ").unwrap_err();
@@ -829,14 +721,11 @@ fn a_failed_flush_keeps_its_writes_pending() {
     );
     drop(img);
 
-    // The other failure inside a flush is the read that fills the gap between
-    // two runs sharing a page. A write-only handle reaches exactly it: the
-    // mirror serves ordinary reads from memory, so this is the only read in
-    // play, and the writes must survive it just the same.
     let write_only = OpenOptions::new().write(true).open(&path).unwrap();
-    let mut gapped = MirrorImage::new(
+    let mut gapped = HandleImage::new(
         FileBackend::from_std(write_only).unwrap(),
-        b"abcdefgh".to_vec(),
+        8,
+        MetadataCacheConfig::disabled(),
     );
     gapped.set_write_buffering(GATHERED).unwrap();
     gapped.write_at(0, b"X").unwrap();
@@ -857,12 +746,6 @@ fn a_failed_flush_keeps_its_writes_pending() {
     );
     drop(gapped);
 
-    // A failed gap read must also leave the run at the length it had, not at
-    // the length the aborted read resized it to. Keeping the zero padding
-    // would leave the run *touching* its neighbor, so a retry would skip the
-    // gap read and write those zeros over the clean bytes between them.
-    // Asserted against the buffer directly: the retry cannot be run here (the
-    // handle still cannot read), and the state is the invariant.
     let write_only = OpenOptions::new().write(true).open(&path).unwrap();
     let mut w = BufferedWrites::new(FileBackend::from_std(write_only).unwrap(), 8);
     w.set_mode(GATHERED).unwrap();
@@ -881,10 +764,11 @@ fn a_failed_flush_keeps_its_writes_pending() {
     );
     drop(w);
 
-    // And once the obstacle is gone, the pending writes are still there to
-    // land, which is the point of keeping them and retrying.
-    let mut recovered =
-        MirrorImage::new(FileBackend::open_rw(&path).unwrap(), b"abcdefgh".to_vec());
+    let mut recovered = HandleImage::new(
+        FileBackend::open_rw(&path).unwrap(),
+        8,
+        MetadataCacheConfig::disabled(),
+    );
     recovered.set_write_buffering(GATHERED).unwrap();
     recovered.write_at(0, b"ZZ").unwrap();
     recovered.sync_all().unwrap();
@@ -892,31 +776,14 @@ fn a_failed_flush_keeps_its_writes_pending() {
     drop(recovered);
 }
 
-/// A session dropped without a teardown still lands its writes. The engine's
-/// own close syncs, so this covers the paths that do not: an unwind, and the
-/// bare engines the tests build.
 #[test]
 fn dropping_the_image_issues_what_it_still_holds() {
     let dir = tempfile::tempdir().unwrap();
-    for backing in BACKINGS {
-        let (path, mut img) = gathering(dir.path(), b"abcdef", backing, GATHERED);
-        img.write_at(0, b"Z").unwrap();
-        drop(img);
+    let (path, mut img) = gathering(dir.path(), b"abcdef", GATHERED);
+    img.write_at(0, b"Z").unwrap();
+    drop(img);
 
-        assert_eq!(fs::read(&path).unwrap(), b"Zbcdef", "{backing:?}");
-    }
-}
-
-/// Only the mirror lends its buffer out. The handle image withholds it, and
-/// that difference is the one the read paths branch on.
-#[test]
-fn only_the_mirror_offers_a_whole_file_slice() {
-    let dir = tempfile::tempdir().unwrap();
-    let (_p1, mirror) = image(dir.path(), b"abcdef", Backing::Mirror);
-    let (_p2, handle) = image(dir.path(), b"abcdef", Backing::Handle);
-
-    assert_eq!(mirror.as_slice(), Some(&b"abcdef"[..]));
-    assert!(handle.as_slice().is_none());
+    assert_eq!(fs::read(&path).unwrap(), b"Zbcdef");
 }
 
 // -----------------------------------------------------------------------
@@ -952,15 +819,13 @@ const MIXES: [WriteBuffering; 5] = [
 ];
 
 /// Random sequences of every primitive, against a `Vec<u8>` that models what
-/// the file should hold, on both backings and under every gathering
-/// configuration.
+/// the file should hold, on [`HandleImage`] under every gathering configuration.
 ///
 /// Two claims, checked after *every* operation, so a failure identifies the
 /// operation that caused it, not the one that happened to notice:
 ///
-/// - reads through the image equal the model, which for the handle backing
-///   means the overlay reassembles pending runs, clean bytes and the gaps
-///   between them correctly.
+/// - reads through the image equal the model, verifying that the overlay
+///   reassembles pending runs, clean bytes, and the gaps between them correctly.
 /// - at every ordering barrier the *file* equals the model too. The
 ///   gathering may delay a write, but never lose or reorder one across the
 ///   point that exists to bound it.
@@ -979,120 +844,99 @@ const MIXES: [WriteBuffering; 5] = [
 #[test]
 fn a_random_operation_sequence_matches_a_byte_model() {
     let dir = tempfile::tempdir().unwrap();
-    for backing in BACKINGS {
-        for (mi, mode) in MIXES.into_iter().enumerate() {
-            for seed in 0..8u64 {
-                let initial: Vec<u8> = (0..300u32).map(|i| (i % 251) as u8).collect();
-                let sub = dir.path().join(format!("m{mi}s{seed}"));
-                fs::create_dir_all(&sub).unwrap();
-                let (path, mut img) = gathering(&sub, &initial, backing, mode);
-                let mut model = initial.clone();
-                let mut rng = Xorshift64::new(
-                    NonZeroU64::new(GOLDEN_RATIO_SEED.get() ^ (seed << 32) ^ (mi as u64)).unwrap(),
-                );
-                let at = |step: u32| format!("{backing:?} mode {mi} seed {seed} step {step}");
-                // One step per configuration takes the durable barrier.
-                let fsync_at = (rng.next_u64() % 300) as u32;
+    for (mi, mode) in MIXES.into_iter().enumerate() {
+        for seed in 0..8u64 {
+            let initial: Vec<u8> = (0..300u32).map(|i| (i % 251) as u8).collect();
+            let sub = dir.path().join(format!("m{mi}s{seed}"));
+            fs::create_dir_all(&sub).unwrap();
+            let (path, mut img) = gathering(&sub, &initial, mode);
+            let mut model = initial.clone();
+            let mut rng = Xorshift64::new(
+                NonZeroU64::new(GOLDEN_RATIO_SEED.get() ^ (seed << 32) ^ (mi as u64)).unwrap(),
+            );
+            let at = |step: u32| format!("mode {mi} seed {seed} step {step}");
+            // One step per configuration takes the durable barrier.
+            let fsync_at = (rng.next_u64() % 300) as u32;
 
-                for step in 0..300u32 {
-                    match rng.next_u64() % 10 {
-                        0..=3 if !model.is_empty() => {
-                            let len = 1 + (rng.next_u64() % 48).min(model.len() as u64 - 1);
-                            let offset = rng.next_u64() % (model.len() as u64 - len + 1);
-                            let bytes = vec![(rng.next_u64() & 0xff) as u8; len as usize];
-                            img.write_at(offset, &bytes).unwrap();
-                            model[offset as usize..(offset + len) as usize].copy_from_slice(&bytes);
-                        }
-                        4..=6 => {
-                            let bytes = vec![
-                                (rng.next_u64() & 0xff) as u8;
-                                1 + (rng.next_u64() % 80) as usize
-                            ];
-                            let placed = img.append(&bytes).unwrap();
-                            assert_eq!(placed, model.len() as u64, "{}: append", at(step));
-                            model.extend_from_slice(&bytes);
-                        }
-                        7 => {
-                            let keep = rng.next_u64() % (model.len() as u64 + 1);
-                            img.truncate(keep).unwrap();
-                            model.truncate(keep as usize);
-                        }
-                        _ => {
-                            if step == fsync_at {
-                                img.sync_data().unwrap();
-                            } else {
-                                img.ordering_barrier().unwrap();
-                            }
-                            assert_eq!(
-                                fs::read(&path).unwrap(),
-                                model,
-                                "{}: a barrier left the file disagreeing with the model",
-                                at(step)
-                            );
-                        }
+            for step in 0..300u32 {
+                match rng.next_u64() % 10 {
+                    0..=3 if !model.is_empty() => {
+                        let len = 1 + (rng.next_u64() % 48).min(model.len() as u64 - 1);
+                        let offset = rng.next_u64() % (model.len() as u64 - len + 1);
+                        let bytes = vec![(rng.next_u64() & 0xff) as u8; len as usize];
+                        img.write_at(offset, &bytes).unwrap();
+                        model[offset as usize..(offset + len) as usize].copy_from_slice(&bytes);
                     }
-                    assert_eq!(img.len(), model.len() as u64, "{}: length", at(step));
-                    assert_eq!(bytes(img.as_ref()), model, "{}: reads", at(step));
-                    if let Some(slice) = img.as_slice() {
-                        assert_eq!(slice, &model[..], "{}: slice", at(step));
+                    4..=6 => {
+                        let bytes =
+                            vec![(rng.next_u64() & 0xff) as u8; 1 + (rng.next_u64() % 80) as usize];
+                        let placed = img.append(&bytes).unwrap();
+                        assert_eq!(placed, model.len() as u64, "{}: append", at(step));
+                        model.extend_from_slice(&bytes);
+                    }
+                    7 => {
+                        let keep = rng.next_u64() % (model.len() as u64 + 1);
+                        img.truncate(keep).unwrap();
+                        model.truncate(keep as usize);
+                    }
+                    _ => {
+                        if step == fsync_at {
+                            img.sync_data().unwrap();
+                        } else {
+                            img.ordering_barrier().unwrap();
+                        }
+                        assert_eq!(
+                            fs::read(&path).unwrap(),
+                            model,
+                            "{}: a barrier left the file disagreeing with the model",
+                            at(step)
+                        );
                     }
                 }
-
-                img.sync_all().unwrap();
-                assert_in_sync(&path, img.as_ref(), backing);
+                assert_eq!(img.len(), model.len() as u64, "{}: length", at(step));
+                assert_eq!(bytes(img.as_ref()), model, "{}: reads", at(step));
             }
+
+            img.sync_all().unwrap();
+            assert_in_sync(&path, img.as_ref());
         }
     }
 }
 
-/// Every window of a buffer holding several pending runs reads back as the
-/// model says, including the ones that make the overlay's bookkeeping
-/// awkward: a window entirely inside one run, one spanning a gap, one
-/// covering two runs that meet on the same byte, a single byte, an empty
-/// window, and one reaching past the file's real end into bytes that exist
-/// only as a pending append.
-///
-/// Exhaustive coverage of all windows. There are only a few thousand windows, and
-/// choosing a handful by hand is how an off-by-one at exactly one boundary
-/// survives.
 #[test]
 fn every_window_over_a_buffered_image_matches_the_model() {
     let dir = tempfile::tempdir().unwrap();
-    for backing in BACKINGS {
-        let initial: Vec<u8> = (0..200u32).map(|i| (i % 251) as u8).collect();
-        let (_, mut img) = gathering(dir.path(), &initial, backing, GATHERED);
-        let mut model = initial.clone();
+    let initial: Vec<u8> = (0..200u32).map(|i| (i % 251) as u8).collect();
+    let (_, mut img) = gathering(dir.path(), &initial, GATHERED);
+    let mut model = initial.clone();
 
-        // Runs chosen for their relationships: two that meet exactly at byte 40,
-        // one alone in the middle of a page, a single byte, and one that exists
-        // only as a pending append past the file's real end.
-        let put = |img: &mut Box<dyn FileImage<Error = IoError>>,
-                   model: &mut Vec<u8>,
-                   at: u64,
-                   b: &[u8]| {
+    // Runs chosen for their relationships: two that meet exactly at byte 40,
+    // one alone in the middle of a page, a single byte, and one that exists
+    // only as a pending append past the file's real end.
+    let put =
+        |img: &mut Box<dyn FileImage<Error = IoError>>, model: &mut Vec<u8>, at: u64, b: &[u8]| {
             img.write_at(at, b).unwrap();
             model[at as usize..at as usize + b.len()].copy_from_slice(b);
         };
-        put(&mut img, &mut model, 30, &[0xA1; 10]);
-        put(&mut img, &mut model, 40, &[0xA2; 10]);
-        put(&mut img, &mut model, 90, &[0xB0; 1]);
-        put(&mut img, &mut model, 130, &[0xC0; 20]);
-        let tail = [0xD0u8; 30];
-        img.append(&tail).unwrap();
-        model.extend_from_slice(&tail);
+    put(&mut img, &mut model, 30, &[0xA1; 10]);
+    put(&mut img, &mut model, 40, &[0xA2; 10]);
+    put(&mut img, &mut model, 90, &[0xB0; 1]);
+    put(&mut img, &mut model, 130, &[0xC0; 20]);
+    let tail = [0xD0u8; 30];
+    img.append(&tail).unwrap();
+    model.extend_from_slice(&tail);
 
-        let len = model.len() as u64;
-        assert_eq!(img.len(), len);
-        for start in 0..=len {
-            for end in start..=len {
-                let mut buf = vec![0u8; (end - start) as usize];
-                img.read_at(start, &mut buf).unwrap();
-                assert_eq!(
-                    buf,
-                    &model[start as usize..end as usize],
-                    "{backing:?}: window {start}..{end}"
-                );
-            }
+    let len = model.len() as u64;
+    assert_eq!(img.len(), len);
+    for start in 0..=len {
+        for end in start..=len {
+            let mut buf = vec![0u8; (end - start) as usize];
+            img.read_at(start, &mut buf).unwrap();
+            assert_eq!(
+                buf,
+                &model[start as usize..end as usize],
+                "window {start}..{end}"
+            );
         }
     }
 }

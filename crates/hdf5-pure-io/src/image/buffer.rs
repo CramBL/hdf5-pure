@@ -62,7 +62,7 @@ impl WriteBuffering {
 ///
 /// Pending writes are stored as disjoint byte runs and merged when they touch or overlap.
 /// Flushing joins runs within each dirty page, reading clean bytes between them before issuing
-/// the combined write. The same implementation is used by mirrored and bounded images.
+/// the combined write.
 ///
 /// Exceeding the byte budget drains every pending run. Operation buffering also drains at
 /// general ordering barriers. Session buffering retains bytes at those barriers, while append
@@ -252,7 +252,6 @@ impl<S: ByteStore> BufferedWrites<S> {
     /// Overlays pending writes onto `buf`, which holds bytes read starting at `offset`.
     ///
     /// An image whose reads go to the backing store calls this so reads observe buffered writes.
-    /// A mirrored image reads from its current in-memory buffer instead.
     pub fn overlay(&self, offset: u64, buf: &mut [u8]) {
         self.pending.overlay(offset, buf);
     }

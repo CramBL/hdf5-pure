@@ -53,6 +53,12 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Changed
 
+- **Breaking:** `File::open_rw` and related read-write and SWMR-writer constructors always edit
+  through bounded positioned I/O without buffering the whole file in memory, and read-write opens
+  support files with version 0 or 1 superblocks, userblocks, and nonpersistent paged file-space
+  allocation. Under every memory strategy, these sessions resolve to bounded backing, apply
+  configured metadata caches, and split large non-SWMR immediate appends into chunk-aligned
+  batches ([#1516](https://github.com/CramBL/hdf5-pure/pull/1516)).
 - **Breaking:** `File::open` and `File::open_with_options` read files on demand with positioned I/O
   without buffering the whole file in memory. Configured metadata caches apply, and reads fetch live
   regions as accessed ([#1515](https://github.com/CramBL/hdf5-pure/pull/1515)).
@@ -74,12 +80,6 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
   with a checked `EnumerationType` payload ([#1375](https://github.com/CramBL/hdf5-pure/pull/1375)).
 - **Breaking:** Removed the `std` Cargo feature from `hdf5-pure-core`. Its error types, including
   `FormatError`, implement `core::error::Error` in every configuration ([#1316](https://github.com/CramBL/hdf5-pure/pull/1316)).
-- `File::open_rw` and related read-write constructors edit files with version 0 or 1 superblocks,
-  userblocks, and nonpersistent paged file-space allocation through bounded positioned I/O. They
-  buffer the whole file in memory only when the caller selects a mirrored memory strategy.
-- `File::open_swmr_writer` and its options constructor edit files through bounded positioned I/O
-  without buffering a whole-file mirror, applying configured metadata caches and accepting every
-  memory strategy.
 - `Dataset::read_raw_region` and related region reads prune version 1 chunk B-tree traversal to
   intersecting subtrees when chunk index caching is disabled. Version 1 chunk B-tree reads also
   validate internal key order, chunk offset alignment, and zero trailing offsets across full and
