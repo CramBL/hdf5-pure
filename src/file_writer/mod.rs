@@ -60,7 +60,7 @@ use crate::attribute::AttributeMessage;
 use crate::attribute_info::AttributeInfoMessage;
 use crate::attribute_policy::AttributePolicy;
 use crate::attribute_policy::AttributeStorage;
-use crate::chunked_write::ByteSink;
+use crate::byte_sink::ByteSink;
 use crate::chunked_write::ChunkedLayout;
 use crate::chunked_write::CompressedChunkSet;
 use crate::convert::Narrow;

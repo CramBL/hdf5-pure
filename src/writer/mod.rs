@@ -2,8 +2,6 @@
 
 use std::io::Write;
 
-use hdf5_pure_core::PhysicalAddress;
-
 use crate::AttrValue;
 #[cfg(test)]
 use crate::DeflateLevel;
@@ -11,7 +9,7 @@ use crate::DeflateLevel;
 use crate::FileSpacePageSize;
 use crate::FileSpaceSettings;
 use crate::UserblockSize;
-use crate::chunked_write::ByteSink;
+use crate::byte_sink::WriteSink;
 use crate::file_emission::EmissionError;
 use crate::file_writer::FileWriter as FormatWriter;
 use crate::type_builders::{
@@ -511,54 +509,6 @@ impl Write for LazyFile {
             Some(f) => f.flush(),
             None => Ok(()),
         }
-    }
-}
-
-/// Tracks the output position of a [`Write`] sink during file assembly.
-///
-/// Returns the original [`std::io::Error`] from failed writes. [`FileBuilder::finish_to`] converts
-/// the sink failure to [`Error::Io`].
-pub(crate) struct WriteSink<W: Write> {
-    inner: W,
-    written: u64,
-}
-
-impl<W: Write> WriteSink<W> {
-    /// Starts tracking output at position zero.
-    pub(crate) fn new(inner: W) -> Self {
-        Self { inner, written: 0 }
-    }
-
-    /// Returns the writer after the recorded writes.
-    pub(crate) fn into_inner(self) -> W {
-        self.inner
-    }
-}
-
-impl<W: Write> ByteSink for WriteSink<W> {
-    type Error = std::io::Error;
-
-    fn put(&mut self, bytes: &[u8]) -> Result<(), Self::Error> {
-        self.inner.write_all(bytes)?;
-        self.written += bytes.len() as u64;
-        Ok(())
-    }
-
-    fn put_zeros(&mut self, n: usize) -> Result<(), Self::Error> {
-        // Emit padding in bounded blocks so a large userblock never allocates a
-        // matching buffer.
-        const ZEROS: [u8; 4096] = [0u8; 4096];
-        let mut remaining = n;
-        while remaining > 0 {
-            let take = remaining.min(ZEROS.len());
-            self.put(&ZEROS[..take])?;
-            remaining -= take;
-        }
-        Ok(())
-    }
-
-    fn position(&self) -> PhysicalAddress {
-        PhysicalAddress::new(self.written)
     }
 }
 

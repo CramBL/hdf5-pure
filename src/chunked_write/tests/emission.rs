@@ -6,7 +6,6 @@ use hdf5_pure_core::PhysicalAddress;
 use hdf5_pure_format::__private::DecodeFrame;
 use rstest::rstest;
 
-use super::super::ByteSink;
 use super::super::ChunkMeta;
 use super::super::ChunkOptions;
 use super::super::ChunkProvider;
@@ -18,6 +17,7 @@ use crate::DeflateLevel;
 use crate::FillTime;
 use crate::address::StoredAddress;
 use crate::address::StoredAddressExt;
+use crate::byte_sink::ByteSink;
 use crate::chunked_write;
 use crate::convert::{self, Narrow};
 use crate::data_layout::ChunkedLayoutFlags;

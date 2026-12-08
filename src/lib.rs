@@ -456,6 +456,7 @@ pub(crate) mod attribute_info;
 mod attribute_policy;
 pub(crate) mod attribute_request;
 pub(crate) mod btree;
+pub(crate) mod byte_sink;
 pub(crate) mod bytes;
 #[cfg(any(feature = "std", test))]
 pub(crate) mod checksum;

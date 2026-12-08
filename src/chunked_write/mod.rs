@@ -6,11 +6,8 @@ extern crate alloc;
 use alloc::borrow::Cow;
 #[cfg(not(feature = "std"))]
 use alloc::{format, vec, vec::Vec};
-use core::convert::Infallible;
 use core::num::{NonZeroU32, NonZeroUsize};
 
-use hdf5_pure_core::__private::ByteLength;
-use hdf5_pure_core::PhysicalAddress;
 use hdf5_pure_format::__private::ChunkIndexV4;
 use hdf5_pure_format::__private::ChunkRecord;
 #[cfg(test)]
@@ -29,6 +26,7 @@ use crate::FillTime;
 use crate::ZfpRate;
 use crate::address::StoredAddress;
 use crate::address::StoredAddressExt;
+use crate::byte_sink::ByteSink;
 use crate::chunk_grid::{ChunkGrid, GridOrder};
 use crate::chunked_read::LogicalChunkSize;
 use crate::convert::Narrow;
@@ -2158,78 +2156,6 @@ pub(crate) trait ChunkProvider: Send + Sync {
     ///
     /// Returns the provider's [`FormatError`] if the bytes cannot be supplied.
     fn chunk_bytes(&self, index: usize, out: &mut Vec<u8>) -> Result<(), FormatError>;
-}
-
-/// Sequential output for buffered and streaming file assembly.
-///
-/// Writes and padding return the sink's associated error. Capacity reservation returns a
-/// [`FormatError`] independently of the output error type. The buffered [`Vec<u8>`] implementation
-/// uses [`Infallible`] for writes and padding.
-pub(crate) trait ByteSink {
-    /// The error from writing bytes or padding.
-    type Error;
-    /// Appends `bytes` to the output.
-    ///
-    /// # Errors
-    ///
-    /// Returns [`Self::Error`] if writing the bytes fails.
-    fn put(&mut self, bytes: &[u8]) -> Result<(), Self::Error>;
-    /// Appends `n` zero bytes.
-    ///
-    /// # Errors
-    ///
-    /// Returns [`Self::Error`] if writing the padding fails.
-    fn put_zeros(&mut self, n: usize) -> Result<(), Self::Error>;
-    /// Returns the current physical position within the output image.
-    fn position(&self) -> PhysicalAddress;
-
-    /// Returns the byte distance from the current position to `end`.
-    ///
-    /// # Errors
-    ///
-    /// Returns [`FormatError::Internal`] if `end` precedes the current position.
-    fn remaining_to(&self, end: PhysicalAddress) -> Result<ByteLength, FormatError> {
-        end.checked_distance_from(self.position())
-            .map(ByteLength::new)
-            .ok_or_else(|| {
-                FormatError::Internal("output padding ends before the sink position".into())
-            })
-    }
-    /// Reserves capacity for additional output bytes when supported by the sink.
-    ///
-    /// Buffered sinks narrow the count when reserving memory. Streaming sinks may ignore it.
-    ///
-    /// # Errors
-    ///
-    /// Returns [`FormatError::ValueTooLargeForPlatform`] if a buffered sink cannot represent the
-    /// capacity as [`usize`].
-    ///
-    /// # Panics
-    ///
-    /// A buffered sink may panic if its capacity would exceed [`isize::MAX`].
-    fn reserve(&mut self, _additional: ByteLength) -> Result<(), FormatError> {
-        Ok(())
-    }
-}
-
-impl ByteSink for Vec<u8> {
-    type Error = Infallible;
-
-    fn put(&mut self, bytes: &[u8]) -> Result<(), Self::Error> {
-        self.extend_from_slice(bytes);
-        Ok(())
-    }
-    fn put_zeros(&mut self, n: usize) -> Result<(), Self::Error> {
-        self.resize(self.len() + n, 0u8);
-        Ok(())
-    }
-    fn position(&self) -> PhysicalAddress {
-        PhysicalAddress::new(self.len().to_u64())
-    }
-    fn reserve(&mut self, additional: ByteLength) -> Result<(), FormatError> {
-        Vec::reserve(self, additional.to_usize()?);
-        Ok(())
-    }
 }
 
 /// Prepared records and index geometry for existing encoded chunks.

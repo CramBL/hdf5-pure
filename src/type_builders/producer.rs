@@ -5,7 +5,8 @@ use alloc::vec::Vec;
 use core::num::{NonZeroU64, NonZeroUsize};
 use core::panic::AssertUnwindSafe;
 
-use crate::chunked_write::{ByteSink, StorageAllocation};
+use crate::byte_sink::ByteSink;
+use crate::chunked_write::StorageAllocation;
 use crate::convert::Narrow;
 use crate::datatype::Datatype;
 use crate::error::FormatError;
