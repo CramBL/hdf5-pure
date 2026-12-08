@@ -637,6 +637,74 @@ fn base_offset_source_forwards_cache_statistics_and_resets() {
     );
 }
 
+#[test]
+fn invalidate_all_clears_entries_counts_invalidations_and_preserves_other_counters() {
+    let disabled = LockedMetadataCache::new(MetadataCacheConfig::disabled());
+    disabled.invalidate_all();
+    assert_eq!(disabled.stats(), None);
+
+    let cache = LockedMetadataCache::new(MetadataCacheConfig::new(256));
+    cache.invalidate_all();
+    assert_eq!(cache.stats().unwrap(), MetadataCacheStats::default());
+
+    let first = cache
+        .read_through(0, 4, || MetadataBytes::from_vec(0, vec![1, 2, 3, 4]))
+        .unwrap();
+    assert_eq!(first.as_ref(), &[1, 2, 3, 4]);
+    let second = cache
+        .read_through(16, 4, || MetadataBytes::from_vec(16, vec![5, 6, 7, 8]))
+        .unwrap();
+    assert_eq!(second.as_ref(), &[5, 6, 7, 8]);
+    let hit = cache
+        .read_through(0, 4, || panic!("expected cached read"))
+        .unwrap();
+    assert_eq!(hit.as_ref(), &[1, 2, 3, 4]);
+
+    let before = cache.stats().unwrap();
+    assert_eq!(
+        (
+            before.hits(),
+            before.misses(),
+            before.invalidations(),
+            before.entries(),
+            before.bytes(),
+        ),
+        (1, 2, 0, 2, 8)
+    );
+
+    cache.invalidate_all();
+    let after = cache.stats().unwrap();
+    assert_eq!(
+        (
+            after.hits(),
+            after.misses(),
+            after.invalidations(),
+            after.entries(),
+            after.bytes(),
+        ),
+        (1, 2, 2, 0, 0)
+    );
+
+    cache.invalidate_all();
+    assert_eq!(cache.stats().unwrap(), after);
+
+    let reloaded = cache
+        .read_through(0, 4, || MetadataBytes::from_vec(0, vec![9, 8, 7, 6]))
+        .unwrap();
+    assert_eq!(reloaded.as_ref(), &[9, 8, 7, 6]);
+    let reloaded_stats = cache.stats().unwrap();
+    assert_eq!(
+        (
+            reloaded_stats.hits(),
+            reloaded_stats.misses(),
+            reloaded_stats.invalidations(),
+            reloaded_stats.entries(),
+            reloaded_stats.bytes(),
+        ),
+        (1, 3, 2, 1, 4)
+    );
+}
+
 fn assert_cache_unlocked(cache: &LockedMetadataCache) {
     #[cfg(feature = "std")]
     drop(cache.cache.try_lock().unwrap());

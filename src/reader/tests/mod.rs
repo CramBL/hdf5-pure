@@ -29,6 +29,7 @@ use crate::{DatatypeByteOrder, FileBuilder};
 mod commit_reads;
 mod opening;
 mod storage;
+mod swmr_refresh;
 
 #[rstest]
 #[case::source(true)]

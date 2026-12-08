@@ -16,7 +16,7 @@ The [`groups_and_attributes`](https://github.com/CramBL/hdf5-pure/blob/main/exam
 |---|---|---|
 | [`File::open(path)`](crate::File::open) | A file on disk | Reads metadata and dataset chunks on demand with positioned I/O without buffering the whole file. Requires the `std` filesystem. See [Streaming](crate::_guide::streaming). |
 | [`File::from_bytes(bytes)`](crate::File::from_bytes) | An in-memory `Vec<u8>` | The in-memory path, for WebAssembly and anywhere else without a filesystem. |
-| [`File::open_swmr(path)`](crate::File::open_swmr) | A file being appended to | Re-readable with [`refresh()`](crate::File::refresh) to pick up new data, the reader half of SWMR. |
+| [`File::open_swmr(path)`](crate::File::open_swmr) | A file being appended to | Reads on demand with positioned I/O and refreshes with [`refresh()`](crate::File::refresh) to observe appended data, the reader half of SWMR. |
 | [`File::from_source(source)`](crate::File::from_source) | Any [`Source`](crate::Source), bytes with no path | The streaming reader over an object store, a sandboxed host, anything that reports a length and returns the bytes at an offset. See [Streaming](crate::_guide::streaming). |
 
 [`File::open`](crate::File::open) and [`File::from_source`](crate::File::from_source) reject a file whose superblock marks it as held by a writer, with [`Error::FileMarkedInUse`](crate::Error::FileMarkedInUse). `H5Fopen` checks the same byte. Which reader gets at such a file depends on which mark it carries:
@@ -73,7 +73,7 @@ let x = file.dataset("x")?.read_f64()?;
 # Ok::<(), hdf5_pure::Error>(())
 ```
 
-[`File::open_with_options`](crate::File::open_with_options), [`File::from_bytes_with_options`](crate::File::from_bytes_with_options), [`File::from_source_with_options`](crate::File::from_source_with_options), and [`File::open_swmr_with_options`](crate::File::open_swmr_with_options) accept a [`FileAccessProperties`](crate::FileAccessProperties) whose chunk-cache budget bounds the decompressed chunks a dataset retains. [`File::open_with_options`](crate::File::open_with_options) and [`File::from_source_with_options`](crate::File::from_source_with_options) also apply the metadata-cache budget because they read metadata on demand. See [Streaming](crate::_guide::streaming) for [`MetadataCacheConfig`](crate::MetadataCacheConfig) and [`ChunkCacheConfig`](crate::ChunkCacheConfig).
+[`File::open_with_options`](crate::File::open_with_options), [`File::from_bytes_with_options`](crate::File::from_bytes_with_options), [`File::from_source_with_options`](crate::File::from_source_with_options), and [`File::open_swmr_with_options`](crate::File::open_swmr_with_options) accept a [`FileAccessProperties`](crate::FileAccessProperties) whose chunk-cache budget bounds the decompressed chunks a dataset retains. [`File::open_with_options`](crate::File::open_with_options), [`File::open_swmr_with_options`](crate::File::open_swmr_with_options), and [`File::from_source_with_options`](crate::File::from_source_with_options) also apply the metadata-cache budget because they read metadata on demand. See [Streaming](crate::_guide::streaming) for [`MetadataCacheConfig`](crate::MetadataCacheConfig) and [`ChunkCacheConfig`](crate::ChunkCacheConfig).
 
 ## Opening datasets
 

@@ -3312,3 +3312,77 @@ fn file_open_bounds_memory_without_buffering_the_file() {
     assert!(measured.peak_bytes < 64 * 1024, "{measured}");
     assert!(measured.live_bytes < 16 * 1024, "{measured}");
 }
+
+#[test]
+fn file_open_swmr_and_refresh_bound_memory_without_buffering_the_file() {
+    const ELEMENTS: usize = 512 * 1024;
+    const CHUNK: usize = 1024;
+    const PAYLOAD_BYTES: u64 = (ELEMENTS * core::mem::size_of::<f64>()) as u64;
+
+    let data: Vec<f64> = (0..ELEMENTS).map(|index| index as f64).collect();
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("positioned_swmr.h5");
+    let mut builder = FileBuilder::new();
+    builder
+        .create_dataset("values")
+        .with_f64_data(&data)
+        .with_shape(&[ELEMENTS as u64])
+        .with_maxshape(&[MaxExtent::Unlimited])
+        .with_chunks(&[CHUNK as u64]);
+    builder.write(&path).unwrap();
+    drop(data);
+
+    let (mut reader, opened_measured) = allocation::measure("file_open_swmr_positioned", || {
+        File::open_swmr(&path).unwrap()
+    });
+    assert!(reader.as_bytes().is_empty());
+    assert_eq!(
+        reader.dataset("values").unwrap().shape().unwrap(),
+        [ELEMENTS as u64]
+    );
+
+    let appended: Vec<f64> = (ELEMENTS..ELEMENTS + CHUNK)
+        .map(|index| index as f64)
+        .collect();
+    let writer = File::open_swmr_writer(&path).unwrap();
+    writer.dataset("values").unwrap().append(&appended).unwrap();
+    writer.close().unwrap();
+
+    let ((), refresh_measured) = allocation::measure("file_refresh_swmr_positioned", || {
+        reader.refresh().unwrap();
+    });
+    assert_eq!(
+        reader.dataset("values").unwrap().shape().unwrap(),
+        [(ELEMENTS + CHUNK) as u64]
+    );
+    assert_eq!(
+        reader
+            .dataset("values")
+            .unwrap()
+            .read_f64_rows(ELEMENTS as u64, CHUNK as u64)
+            .unwrap(),
+        appended
+    );
+    reader.close().unwrap();
+
+    let (in_memory, control) = allocation::measure("file_open_swmr_in_memory_control", || {
+        File::from_bytes(std::fs::read(&path).unwrap()).unwrap()
+    });
+    assert!(in_memory.as_bytes().len() as u64 >= PAYLOAD_BYTES);
+    in_memory.close().unwrap();
+
+    assert!(control.live_bytes >= PAYLOAD_BYTES, "{control}");
+    assert!(control.peak_bytes >= PAYLOAD_BYTES, "{control}");
+    assert!(opened_measured.blocks > 0, "{opened_measured}");
+    assert!(opened_measured.peak_bytes < 64 * 1024, "{opened_measured}");
+    assert!(opened_measured.live_bytes < 16 * 1024, "{opened_measured}");
+    assert!(refresh_measured.bytes < 64 * 1024, "{refresh_measured}");
+    assert!(
+        refresh_measured.peak_bytes < 64 * 1024,
+        "{refresh_measured}"
+    );
+    assert!(
+        refresh_measured.live_bytes < 16 * 1024,
+        "{refresh_measured}"
+    );
+}

@@ -10,7 +10,7 @@ It writes and then reads in one process to show the mechanics. In practice the w
 
 ## How it works
 
-The writer appends chunks and flushes them in dependency order, child structures before the parent metadata that references them, with a durability barrier after each step. The dataset's authoritative size (its dataspace dimension) is published last, as the single commit point: before it a reader sees the old length, after it the new one, and never a torn view. A reader therefore only ever observes a consistent prefix of the data. To pick up newly appended data, a reader re-reads with [`refresh()`](#following-a-growing-file).
+The writer appends chunks and flushes them in dependency order, child structures before the parent metadata that references them, with a durability barrier after each step. The dataset's authoritative size (its dataspace dimension) is published last, as the single commit point: before it a reader sees the old length, after it the new one, and never a torn view. A reader therefore only ever observes a consistent prefix of the data. To observe newly appended data, a reader refreshes with [`refresh()`](#following-a-growing-file).
 
 Because the on-disk format is standard HDF5, a reader opened by this crate can follow a file being written by libhdf5 or h5py in SWMR mode, and vice versa.
 
@@ -80,7 +80,7 @@ The append helpers are:
 
 ## Following a growing file
 
-Open the file for reading with [`File::open_swmr`](crate::File::open_swmr), which retains a live filesystem handle so the reader can re-read appended data. The initial view is a consistent snapshot. Call [`refresh()`](crate::File::refresh) to advance to a newer one after the writer appends.
+Open the file for reading with [`File::open_swmr`](crate::File::open_swmr), which reads metadata and dataset storage on demand with positioned I/O without buffering the whole file and retains a live filesystem handle. Call [`refresh()`](crate::File::refresh) after the writer appends to update the cached file length and superblock and invalidate any cached metadata.
 
 ```rust
 # let dir = tempfile::tempdir()?;
@@ -107,7 +107,7 @@ let n = file.dataset("log")?.shape()?[0];
 #     writer.close()?;
 # }
 // ... later, after the writer appends ...
-file.refresh()?;                         // re-read appended data
+file.refresh()?;                         // refresh superblock and metadata
 let ds = file.dataset("log")?;
 println!("now {} rows", ds.shape()?[0]);
 # assert_eq!(ds.shape()?[0], 6);
@@ -116,7 +116,7 @@ println!("now {} rows", ds.shape()?[0]);
 
 [`refresh()`](crate::File::refresh) is the SWMR reader's refresh primitive, the counterpart of the C library's `H5Drefresh` and h5py's `Dataset.refresh()`. After it returns, newly fetched [`Dataset`](crate::Dataset) and [`Group`](crate::Group) handles observe the appended chunks and extended dimensions. Handles are owned and keep the file open, so [`refresh()`](crate::File::refresh) needs exclusive access: drop any outstanding [`Dataset`](crate::Dataset) / [`Group`](crate::Group) handle, and any [`File`](crate::File) clone, before calling it, then re-fetch the handles afterward, as shown above. With one still outstanding it returns [`Error::HandlesOutstanding`](crate::Error::HandlesOutstanding). See [Reading files](crate::_guide::reading) for the dataset access APIs used here.
 
-Each [`refresh()`](crate::File::refresh) re-reads the entire file from disk (`O(file size)`) and re-validates the superblock checksum. A transient parse failure from catching a writer mid-flush is retried a bounded number of times. When following a large, steadily growing log, budget refresh frequency accordingly. [`refresh()`](crate::File::refresh) returns an error if the file was not opened with [`File::open_swmr`](crate::File::open_swmr) (the in-memory [`File::from_bytes`](crate::File::from_bytes) path cannot refresh).
+Each [`refresh()`](crate::File::refresh) queries the updated file length, re-validates the superblock checksum through positioned I/O without re-reading dataset storage, and invalidates any cached metadata configured through [`File::open_swmr_with_options`](crate::File::open_swmr_with_options). A transient parse failure from catching a writer mid-flush is retried a bounded number of times. If refreshing fails, the reader retains its previous length, superblock, and cached metadata. [`refresh()`](crate::File::refresh) returns [`Error::SwmrUnsupported`](crate::Error::SwmrUnsupported) if the file was not opened with [`File::open_swmr`](crate::File::open_swmr) or [`File::open_swmr_with_options`](crate::File::open_swmr_with_options).
 
 ## Recovering a flagged file
 

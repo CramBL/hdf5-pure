@@ -25,9 +25,10 @@ use crate::lock::{self, LockError, LockMode};
 /// unchanged. On Windows and other targets, they may move the cursor.
 ///
 /// [`Source::len`] and [`Source::read_at`] use a cached byte length initialized from file metadata
-/// at construction. [`ByteStore::write_all_at`], [`ByteStore::set_len`], and
-/// [`refresh_len`](Self::refresh_len) update the cached length. [`ByteStore::len`] queries file
-/// metadata directly.
+/// at construction. [`ByteStore::write_all_at`], [`ByteStore::set_len`],
+/// [`refresh_len`](Self::refresh_len), and [`try_refresh_len`](Self::try_refresh_len) update the
+/// cached length. [`ByteStore::len`] and [`live_len`](Self::live_len) query file metadata
+/// directly.
 #[derive(Debug)]
 pub struct FileBackend {
     file: fs::File,
@@ -97,6 +98,64 @@ impl FileBackend {
         Ok(len)
     }
 
+    /// Queries file metadata and calls `validate` with a [`Source`] bounded by the updated length,
+    /// committing the cached length only if `validate` returns `Ok`.
+    ///
+    /// When `validate` returns `Ok`, updates the cached length to the larger of the pre-validation
+    /// length and a subsequent metadata query.
+    ///
+    /// # Errors
+    ///
+    /// Returns an [`io::Error`] if reading the file's metadata fails.
+    pub fn try_refresh_len<T, E>(
+        &mut self,
+        validate: impl FnOnce(&dyn Source) -> Result<T, E>,
+    ) -> io::Result<Result<T, E>> {
+        let len = self.file.metadata()?.len();
+        let view = RefreshedLengthView { file: self, len };
+        let result = validate(&view);
+        if result.is_ok() {
+            self.len = len.max(self.file.metadata()?.len());
+        }
+        Ok(result)
+    }
+
+    /// Returns the current file length from file metadata, falling back to the cached length on
+    /// error.
+    pub fn live_len(&self) -> u64 {
+        ByteStore::len(self).unwrap_or(self.len)
+    }
+
+    /// Reads into `buf` at `offset`, checking current file metadata when the range extends past
+    /// the cached length without updating the cached length.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`FormatError::OffsetOverflow`] if `offset + buf.len()` overflows [`u64`],
+    /// [`FormatError::UnexpectedSourceEof`] if the range exceeds the current file length, or
+    /// [`FormatError::Source`] if reading file metadata or bytes fails.
+    pub fn read_at_live(&self, offset: u64, buf: &mut [u8]) -> Result<(), FormatError> {
+        let len = self.live_bound_for(offset, buf.len())?;
+        image_io::read_bounded(self, len, offset, buf).map_err(ImageError::into_format_error)
+    }
+
+    /// Reads `len` bytes at `offset` into a new vector, checking current file metadata when the
+    /// range extends past the cached length without updating the cached length.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`FormatError::OffsetOverflow`] if `offset + len` overflows [`u64`],
+    /// [`FormatError::UnexpectedSourceEof`] if the range exceeds the current file length, or
+    /// [`FormatError::Source`] if reading file metadata or bytes fails.
+    pub fn read_exact_at_live(&self, offset: u64, len: usize) -> Result<Vec<u8>, FormatError> {
+        let available = self.live_bound_for(offset, len)?;
+        image_io::checked_range_end(offset, len, available)?;
+        let mut buf = vec![0u8; len];
+        image_io::read_bounded(self, available, offset, &mut buf)
+            .map_err(ImageError::into_format_error)?;
+        Ok(buf)
+    }
+
     /// Attempts a non-blocking exclusive advisory lock on the file under `mode`.
     ///
     /// Returns `Ok(())` without locking when `mode` is [`LockMode::Disabled`], and ignores
@@ -114,6 +173,16 @@ impl FileBackend {
     /// Consumes the backend and returns the wrapped [`fs::File`].
     pub fn into_std(self) -> fs::File {
         self.file
+    }
+
+    fn live_bound_for(&self, offset: u64, len: usize) -> Result<u64, FormatError> {
+        match image_io::checked_range_end(offset, len, self.len) {
+            Ok(_) => Ok(self.len),
+            Err(FormatError::UnexpectedSourceEof { .. }) => {
+                ByteStore::len(self).map_err(|error| FormatError::Source(error.to_string()))
+            }
+            Err(error) => Err(error),
+        }
     }
 }
 
@@ -186,6 +255,22 @@ impl Source for FileBackend {
 
     fn read_at(&self, offset: u64, buf: &mut [u8]) -> Result<(), FormatError> {
         image_io::read_bounded(self, self.len, offset, buf).map_err(ImageError::into_format_error)
+    }
+}
+
+struct RefreshedLengthView<'a> {
+    file: &'a FileBackend,
+    len: u64,
+}
+
+impl Source for RefreshedLengthView<'_> {
+    fn len(&self) -> u64 {
+        self.len
+    }
+
+    fn read_at(&self, offset: u64, buf: &mut [u8]) -> Result<(), FormatError> {
+        image_io::read_bounded(self.file, self.len, offset, buf)
+            .map_err(ImageError::into_format_error)
     }
 }
 
@@ -409,6 +494,74 @@ mod tests {
             FormatError::UnexpectedSourceEof {
                 expected: 4,
                 available: 2,
+            }
+        );
+        drop(backend);
+    }
+
+    #[test]
+    fn try_refresh_len_commits_updated_length_only_on_success() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("try-refresh.bin");
+        fs::write(&path, b"abcd").unwrap();
+
+        let mut backend = FileBackend::open(&path).unwrap();
+        assert_eq!(Source::len(&backend), 4);
+
+        fs::write(&path, b"abcdefgh").unwrap();
+        let rejected = backend
+            .try_refresh_len(|view| -> Result<(), &'static str> {
+                assert_eq!(view.len(), 8);
+                assert_eq!(view.read_exact_at(4, 4).unwrap(), b"efgh");
+                Err("validation failed")
+            })
+            .unwrap();
+        assert_eq!(rejected, Err("validation failed"));
+        assert_eq!(Source::len(&backend), 4);
+
+        let accepted = backend
+            .try_refresh_len(|view| -> Result<Vec<u8>, FormatError> {
+                assert_eq!(view.len(), 8);
+                fs::write(&path, b"abcdefghij").unwrap();
+                view.read_exact_at(4, 4)
+            })
+            .unwrap();
+        assert_eq!(accepted.unwrap(), b"efgh");
+        assert_eq!(Source::len(&backend), 10);
+        assert_eq!(Source::read_exact_at(&backend, 4, 6).unwrap(), b"efghij");
+        drop(backend);
+    }
+
+    #[test]
+    fn live_reads_observe_external_growth_without_updating_cached_len() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("live-read.bin");
+        fs::write(&path, b"abcd").unwrap();
+
+        let backend = FileBackend::open(&path).unwrap();
+        assert_eq!(Source::len(&backend), 4);
+        assert_eq!(backend.live_len(), 4);
+
+        fs::write(&path, b"abcdefgh").unwrap();
+        assert_eq!(backend.live_len(), 8);
+        let mut buf = [0u8; 4];
+        backend.read_at_live(4, &mut buf).unwrap();
+        assert_eq!(&buf, b"efgh");
+        assert_eq!(backend.read_exact_at_live(4, 4).unwrap(), b"efgh");
+        assert_eq!(Source::len(&backend), 4);
+
+        assert_eq!(
+            backend.read_exact_at_live(6, 4).unwrap_err(),
+            FormatError::UnexpectedSourceEof {
+                expected: 10,
+                available: 8,
+            }
+        );
+        assert_eq!(
+            backend.read_at_live(u64::MAX, &mut [0u8; 1]).unwrap_err(),
+            FormatError::OffsetOverflow {
+                offset: u64::MAX,
+                length: 1,
             }
         );
         drop(backend);
