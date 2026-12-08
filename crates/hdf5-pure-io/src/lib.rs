@@ -55,6 +55,7 @@
 extern crate alloc;
 
 mod byte_sink;
+mod emission;
 mod metadata_cache;
 mod source;
 #[cfg(all(
