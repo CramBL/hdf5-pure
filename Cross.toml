@@ -1,5 +1,7 @@
 [build.env]
 passthrough = [
+    # Keeps intermediates in the mounted /target when a host config moves build-dir elsewhere.
+    "CARGO_BUILD_BUILD_DIR=/target",
     "CARGO_PROFILE_TEST_OPT_LEVEL",
     "CARGO_PROFILE_TEST_DEBUG_ASSERTIONS",
     "CARGO_PROFILE_TEST_OVERFLOW_CHECKS",
