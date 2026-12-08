@@ -14,8 +14,8 @@
 
 use std::path::Path;
 
-use hdf5_pure::mat::{self, Options};
 use hdf5_pure::{AttrValue, FileBuilder, LibVer};
+use hdf5_pure_mat::{self as mat, Options};
 use libhdf5::file::LibraryVersion;
 use libhdf5::types::{FixedAscii, VarLenArray};
 use libhdf5::{H5Type, ObjectReference, ObjectReference1, ReferencedObject};

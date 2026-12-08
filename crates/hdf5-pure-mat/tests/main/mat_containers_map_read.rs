@@ -4,10 +4,12 @@
 //! `tests/data/generators/test_maps_gen.m` and the `test_containermap.py` oracle.
 #![cfg(feature = "serde")]
 
-use hdf5_pure::mat;
-use serde::Deserialize;
 use std::collections::{BTreeMap, HashMap};
-use test_util_hdf5::mat_file;
+
+use hdf5_pure_mat as mat;
+use serde::Deserialize;
+
+use crate::support::mat_file;
 
 const FIXTURE: &str = "matlab/test_maps_v73.mat";
 

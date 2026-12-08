@@ -1,13 +1,12 @@
-//! Direct tests for the public `mat::MatBuilder` API.
+//! Direct tests for the public `MatBuilder` API.
 
-use hdf5_pure::DeflateLevel;
-use hdf5_pure::mat::{Compression, MatBuilder, MatClass, MatError, Options, StringClass};
-use hdf5_pure::{AttrValue, File, LibVer};
-
+use hdf5_pure::{AttrValue, DeflateLevel, File, LibVer};
+use hdf5_pure_mat::{Compression, MatBuilder, MatClass, MatError, Options, StringClass};
 use test_util::bytes;
 use test_util::superblock;
 use test_util::temp;
-use test_util_hdf5::mat_file;
+
+use crate::support::mat_file;
 
 #[test]
 fn scalar_numeric_classes() {
@@ -27,6 +26,7 @@ fn scalar_numeric_classes() {
     assert_eq!(mat_file::class(&f, "i").as_deref(), Some("int32"));
     assert_eq!(mat_file::class(&f, "b").as_deref(), Some("uint8"));
     assert_eq!(mat_file::class(&f, "flag").as_deref(), Some("logical"));
+    drop(f);
     std::fs::remove_file(path).unwrap();
 }
 
@@ -43,6 +43,8 @@ fn vector_round_trips_with_class() {
     let ds = f.dataset("v").unwrap();
     assert_eq!(ds.read_f64().unwrap(), vec![1.0, 2.0, 3.0, 4.0]);
     assert_eq!(mat_file::class(&f, "v").as_deref(), Some("double"));
+    drop(ds);
+    drop(f);
     std::fs::remove_file(path).unwrap();
 }
 
@@ -77,6 +79,7 @@ fn struct_with_fields() {
         mat_file::class(&f, "payload/label").as_deref(),
         Some("char")
     );
+    drop(f);
     std::fs::remove_file(path).unwrap();
 }
 
@@ -108,6 +111,7 @@ fn cell_with_mixed_elements() {
         mat_file::class(&f, "#refs#/ref_0000000000000002").as_deref(),
         Some("char")
     );
+    drop(f);
     std::fs::remove_file(path).unwrap();
 }
 
@@ -146,6 +150,7 @@ fn nested_struct_and_cell() {
         mat_file::class(&f, "#refs#/ref_0000000000000001").as_deref(),
         Some("uint32")
     );
+    drop(f);
     std::fs::remove_file(path).unwrap();
 }
 
@@ -178,13 +183,16 @@ fn string_object_emits_subsystem() {
     );
     // 5 helpers + 1 string payload = 6 entries total.
     assert_eq!(sub.shape().unwrap(), vec![1, 6]);
+    drop(sub);
+    drop(ds);
+    drop(f);
     std::fs::remove_file(path).unwrap();
 }
 
 #[test]
 fn name_sanitization_handles_keyword() {
     let mut options = Options::default();
-    options.invalid_name_policy = hdf5_pure::mat::InvalidNamePolicy::Sanitize;
+    options.invalid_name_policy = hdf5_pure_mat::InvalidNamePolicy::Sanitize;
     let mut mb = MatBuilder::new(options);
     mb.struct_("payload", |s| {
         // `end` is a MATLAB keyword and must be sanitized.
@@ -202,6 +210,7 @@ fn name_sanitization_handles_keyword() {
         mat_file::class(&f, "payload/end_").as_deref(),
         Some("uint32")
     );
+    drop(f);
     std::fs::remove_file(path).unwrap();
 }
 
@@ -244,6 +253,8 @@ fn empty_marker_data_as_dims_default() {
         other => panic!("unexpected: {other:?}"),
     };
     assert_eq!(empty, 1);
+    drop(ds);
+    drop(f);
     std::fs::remove_file(path).unwrap();
 }
 
@@ -298,18 +309,21 @@ fn compression_under_the_1_8_default_is_refused_by_name() {
         MatError::CompressionNeedsNewerFormat
     ));
 
-    // Raising the format is the documented way through, and it works.
-    let mut options = Options::default();
-    options.compression = Compression::Deflate {
-        level: DeflateLevel::Four,
-        shuffle: false,
-    };
-    options.libver = LibVer::V110;
-    let mut mb = MatBuilder::new(options);
-    mb.write_f64("values", &[3, 1], &[1.0, 2.0, 3.0]).unwrap();
-    let file = File::from_bytes(mb.finish().unwrap()).unwrap();
-    assert_eq!(
-        file.dataset("values").unwrap().read_f64().unwrap(),
-        vec![1.0, 2.0, 3.0]
-    );
+    #[cfg(feature = "deflate")]
+    {
+        // Raising the format is the documented way through, and it works.
+        let mut options = Options::default();
+        options.compression = Compression::Deflate {
+            level: DeflateLevel::Four,
+            shuffle: false,
+        };
+        options.libver = LibVer::V110;
+        let mut mb = MatBuilder::new(options);
+        mb.write_f64("values", &[3, 1], &[1.0, 2.0, 3.0]).unwrap();
+        let file = File::from_bytes(mb.finish().unwrap()).unwrap();
+        assert_eq!(
+            file.dataset("values").unwrap().read_f64().unwrap(),
+            vec![1.0, 2.0, 3.0]
+        );
+    }
 }

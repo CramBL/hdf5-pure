@@ -1,19 +1,19 @@
 //! MATLAB struct arrays deserialized from independent HDF5 images.
 //!
 //! Array fields contain object references, and scalar fields contain direct
-//! values. The byte builders and complete graph assertions also cover
-//! column-major dimensions, nested aliases, and MATLAB attributes.
+//! values.
 #![cfg(feature = "serde")]
 
-use hdf5_pure::mat;
-use rstest::rstest;
+use hdf5_pure_mat as mat;
 use serde::Deserialize;
 use serde::de::IgnoredAny;
 use test_util::mat_struct_array;
-use test_util_hdf5::reader::ReadBackend;
 
-#[derive(Deserialize, Debug, PartialEq)]
-#[allow(non_snake_case)]
+#[expect(
+    non_snake_case,
+    reason = "field names match the MATLAB struct fields in the fixture"
+)]
+#[derive(Debug, Deserialize, PartialEq)]
 struct Data {
     fieldA: u64,
     fieldB: String,
@@ -31,8 +31,11 @@ struct Inner {
     p: f64,
 }
 
-#[derive(Deserialize, Debug, PartialEq)]
-#[allow(non_snake_case)]
+#[expect(
+    non_snake_case,
+    reason = "field names match the MATLAB struct fields in the fixture"
+)]
+#[derive(Debug, Deserialize, PartialEq)]
 struct Nested {
     fieldA: f64,
     inner: Inner,
@@ -181,7 +184,10 @@ fn scalar_struct_is_not_treated_as_array() {
 fn struct_array_into_single_struct_errors() {
     #[derive(Deserialize, Debug)]
     struct File {
-        #[allow(dead_code)]
+        #[expect(
+            dead_code,
+            reason = "deserialization fails before the field can be read"
+        )]
         row: Data,
     }
     let bytes = mat_struct_array::struct_array();
@@ -190,28 +196,4 @@ fn struct_array_into_single_struct_errors() {
         panic!("expected Custom, got {err:?}");
     };
     assert_eq!(message, "expected map/struct, got struct array");
-}
-
-#[rstest]
-#[case::buffered(ReadBackend::Buffered)]
-#[case::bytes(ReadBackend::Bytes)]
-#[case::source(ReadBackend::Source)]
-#[case::streaming(ReadBackend::Streaming)]
-fn complete_struct_array_graph(#[case] backend: ReadBackend) {
-    let bytes = mat_struct_array::struct_array();
-    let file = backend.open_image(bytes.clone()).unwrap();
-    test_util_hdf5::mat_struct_array::assert_contents(&file, &bytes);
-    file.close().unwrap();
-}
-
-#[rstest]
-#[case::buffered(ReadBackend::Buffered)]
-#[case::bytes(ReadBackend::Bytes)]
-#[case::source(ReadBackend::Source)]
-#[case::streaming(ReadBackend::Streaming)]
-fn complete_mismatched_struct_array_graph(#[case] backend: ReadBackend) {
-    let bytes = mat_struct_array::mismatched_struct_array();
-    let file = backend.open_image(bytes.clone()).unwrap();
-    test_util_hdf5::mat_struct_array::assert_mismatched_contents(&file, &bytes);
-    file.close().unwrap();
 }

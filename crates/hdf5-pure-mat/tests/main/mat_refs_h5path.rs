@@ -12,9 +12,10 @@
 //! including both of its exceptions.
 
 use hdf5_pure::File;
-use hdf5_pure::mat::{self, EmptySequencePolicy, Options, StringClass};
+use hdf5_pure_mat::{self as mat, EmptySequencePolicy, Options, StringClass};
 use serde::Serialize;
-use test_util_hdf5::mat_file::{self, ObjectKind};
+
+use crate::support::mat_file::{self, ObjectKind};
 
 /// True for `#refs#/<name>` and nothing deeper.
 fn is_refs_member(path: &str) -> bool {
@@ -208,7 +209,7 @@ fn our_refs_objects_carry_their_own_path() {
         // Everything else — root variables, struct fields, `#subsystem#/MCOS`,
         // and the fields inside an interned struct — carries no H5PATH. MATLAB
         // stamps some of those, but with a value that is not their path (see
-        // `mat::builder::refs_h5path`), and a wrong path is worse than none.
+        // `builder::refs_h5path`), and a wrong path is worse than none.
         let stray: Vec<_> = objects
             .iter()
             .filter(|object| object.attrs.contains_key(H5PATH) && !is_refs_member(&object.path))

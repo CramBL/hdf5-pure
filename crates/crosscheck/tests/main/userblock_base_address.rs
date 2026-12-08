@@ -843,8 +843,9 @@ fn c_written_nested_dense_group_in_a_userblock_file() {
 #[cfg(feature = "serde")]
 #[test]
 fn a_mat_file_repacked_by_the_c_library_still_reads() {
-    use hdf5_pure::mat;
     use std::collections::BTreeMap;
+
+    use hdf5_pure_mat as mat;
 
     const VARS: usize = 12;
 

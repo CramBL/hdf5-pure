@@ -10,14 +10,14 @@ object metadata or malformed conditions. Ordinary tests never regenerate these f
 
 ## Consumers and retained observations
 
-| File | Direct consumer under `tests/main/` unless qualified | Invariant |
+| File | Direct consumer under `crates/hdf5-pure-mat/tests/main/` unless qualified | Invariant |
 |---|---|---|
 | `matjl_struct_table_datetime.mat` | `mat_opaque_real_read.rs` | Datetime double-double residual in version 1 compound `{real, imag}` storage |
 | `test_corrupted_mcos_object_metadata.mat` | `mat_opaque_real_read.rs` | Out-of-range MCOS object ID returns an error without panic |
 | `test_corrupted_subsystem.mat` | `mat_opaque_real_read.rs` | Complete decoded datetime for `var` despite subsystem damage |
 | `test_enum_v73.mat` | `mat_enum_read.rs`, `src/superblock/mod.rs` | Scalar enums, uint32 bases, arrays, nested enums, and user-block-relative parsing |
 | `test_maps_v73.mat` | `mat_containers_map_read.rs` | Map and dictionary keys and values, including nested mappings |
-| `test_string_v73.mat` | `mat_opaque_real_read.rs`, `edit_userblock.rs`, `edit_userblock_chunked.rs`, `crates/crosscheck/tests/main/edit_userblock.rs` | MCOS strings and user-block preservation |
+| `test_string_v73.mat` | `mat_opaque_real_read.rs`, `tests/main/edit_userblock.rs`, `tests/main/edit_userblock_chunked.rs`, `crates/crosscheck/tests/main/edit_userblock.rs` | MCOS strings and user-block preservation |
 | `test_struct_unset_field_v73.mat` | `mat_empty_marker_conformance.rs` | Unset structure field refers to the canonical empty placeholder |
 | `test_tables_v73.mat` | `mat_opaque_real_read.rs`, `mat_table_read.rs`, `mat_nested_mcos_read.rs` | Tables, timetables, categorical and nested MCOS columns, row and variable metadata |
 | `test_time_v73.mat` | `mat_opaque_real_read.rs` | Datetime and duration values, dimensions, classes, and timezone metadata |

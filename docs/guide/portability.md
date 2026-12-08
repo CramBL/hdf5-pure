@@ -154,7 +154,7 @@ library they link is 1.10 or newer and reads both formats.
 interop workflow builds, 1.8.23 included: the 1.10 format cannot be opened at
 all before 1.10, and the 1.8 format reads completely everywhere. That measures
 the format boundary, which is a different thing from a particular MathWorks
-build. Only MATLAB itself confirms one, and `examples/octave/check_format.m`
+build. Only MATLAB itself confirms one, and `crates/hdf5-pure-mat/examples/octave/check_format.m`
 runs that check under it.
 
 The [LZF filter](crate::_guide::compression) has independent decoder vectors

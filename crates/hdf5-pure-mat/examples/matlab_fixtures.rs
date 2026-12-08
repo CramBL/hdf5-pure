@@ -3,7 +3,7 @@
 //! Run with:
 //!
 //! ```bash
-//! cargo run --example matlab_fixtures --features serde
+//! cargo run -p hdf5-pure-mat --example matlab_fixtures --features serde
 //! ```
 //!
 //! Files are written to `./matlab_fixtures/` and printed to stdout with the
@@ -14,12 +14,13 @@
 //! % Then run the commands printed by the example.
 //! ```
 
-use hdf5_pure::mat::{
-    self, Complex32, Complex64, ComplexI16, EmptySequencePolicy, Matrix, OneDimensionalMode,
+use std::path::{Path, PathBuf};
+
+use hdf5_pure_mat::{
+    self as mat, Complex32, Complex64, ComplexI16, EmptySequencePolicy, Matrix, OneDimensionalMode,
     Options, StringClass,
 };
 use serde::{Deserialize, Serialize};
-use std::path::{Path, PathBuf};
 
 fn main() {
     let out = PathBuf::from("matlab_fixtures");
@@ -139,7 +140,7 @@ fn write_format_control(dir: &Path) {
 /// which makes both a build failure rather than a surprise on someone else's
 /// MATLAB.
 fn copy_octave_helpers(out: &Path) {
-    let src = Path::new("examples/octave");
+    let src = Path::new(env!("CARGO_MANIFEST_DIR")).join("examples/octave");
     let mut copied = std::collections::BTreeSet::new();
     for name in [
         "verify.m",
@@ -171,7 +172,7 @@ fn copy_octave_helpers(out: &Path) {
     // failure would land on whoever runs `verify` rather than on whoever added
     // it. Checked rather than assumed, because that is the mistake this list
     // invites.
-    let mut missed: Vec<String> = std::fs::read_dir(src)
+    let mut missed: Vec<String> = std::fs::read_dir(&src)
         .expect("the examples/octave directory")
         .filter_map(|e| e.ok())
         .map(|e| e.file_name().to_string_lossy().into_owned())

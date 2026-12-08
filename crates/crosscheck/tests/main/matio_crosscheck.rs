@@ -13,11 +13,10 @@
 // FFI bindings to system libmatio.
 // =======================================================================
 
-#[allow(
-    non_camel_case_types,
+#[expect(
     non_snake_case,
-    non_upper_case_globals,
-    dead_code
+    dead_code,
+    reason = "FFI declarations mirror C names and constants from matio.h"
 )]
 mod ffi {
     use std::ffi::{c_char, c_int, c_uint, c_void};
@@ -162,6 +161,8 @@ impl MatFile {
     /// Create a new empty v7.3 `.mat` file.
     pub fn create_v73(path: &Path) -> Self {
         let c = CString::new(path.to_str().unwrap()).unwrap();
+        // SAFETY: `c` is a valid NUL-terminated path string and a null header
+        // pointer requests matio's default v7.3 file header.
         let ptr = unsafe { ffi::Mat_CreateVer(c.as_ptr(), ptr::null(), ffi::MAT_FT_MAT73) };
         assert!(!ptr.is_null(), "Mat_CreateVer failed for {path:?}");
         Self { ptr }
@@ -170,6 +171,8 @@ impl MatFile {
     /// Open an existing `.mat` file for reading.
     pub fn open(path: &Path) -> Self {
         let c = CString::new(path.to_str().unwrap()).unwrap();
+        // SAFETY: `c` is a valid NUL-terminated path string and `MAT_ACC_RDONLY`
+        // opens the file for reading without mutating it.
         let ptr = unsafe { ffi::Mat_Open(c.as_ptr(), ffi::MAT_ACC_RDONLY) };
         assert!(!ptr.is_null(), "Mat_Open failed for {path:?}");
         Self { ptr }
@@ -178,6 +181,8 @@ impl MatFile {
     /// Read a named variable (fully, including data). Returns `None` if not found.
     pub fn read(&self, name: &str) -> Option<MatVar> {
         let c = CString::new(name).unwrap();
+        // SAFETY: `self.ptr` is an open `mat_t` handle owned by `self`, and `c`
+        // is a valid NUL-terminated variable name.
         let p = unsafe { ffi::Mat_VarRead(self.ptr, c.as_ptr()) };
         if p.is_null() {
             None
@@ -191,6 +196,8 @@ impl MatFile {
 
     /// Write a prepared MatVar to this file.
     pub fn write(&self, var: MatVar) {
+        // SAFETY: `self.ptr` is an open writable `mat_t` handle and `var.ptr` is
+        // a valid `matvar_t` constructed by matio.
         let rc = unsafe { ffi::Mat_VarWrite(self.ptr, var.ptr, ffi::MAT_COMPRESSION_NONE) };
         assert_eq!(rc, 0, "Mat_VarWrite failed ({rc})");
         // matio keeps a reference after Mat_VarWrite; still must free on our side.
@@ -200,7 +207,11 @@ impl MatFile {
 
 impl Drop for MatFile {
     fn drop(&mut self) {
-        unsafe { ffi::Mat_Close(self.ptr) };
+        // SAFETY: `self.ptr` is a live `mat_t` handle opened by `Mat_CreateVer`
+        // or `Mat_Open` and is closed once on drop.
+        unsafe {
+            ffi::Mat_Close(self.ptr);
+        }
     }
 }
 
@@ -223,6 +234,8 @@ impl MatVar {
         data: &[T],
     ) -> Self {
         let c = CString::new(name).unwrap();
+        // SAFETY: `c` is NUL-terminated, `dims` has `dims.len()` entries, and
+        // `data` points to the matching element buffer for `Mat_VarCreate`.
         let ptr = unsafe {
             ffi::Mat_VarCreate(
                 c.as_ptr(),
@@ -230,7 +243,7 @@ impl MatVar {
                 data_type,
                 dims.len() as i32,
                 dims.as_ptr(),
-                data.as_ptr() as *const c_void,
+                data.as_ptr().cast::<c_void>(),
                 0,
             )
         };
@@ -267,10 +280,15 @@ impl MatVar {
     ) -> Self {
         assert_eq!(re.len(), im.len());
         let c = CString::new(name).unwrap();
+        let mut re = re.to_vec();
+        let mut im = im.to_vec();
         let split = ffi::mat_complex_split_t {
-            Re: re.as_ptr() as *mut c_void,
-            Im: im.as_ptr() as *mut c_void,
+            Re: re.as_mut_ptr().cast::<c_void>(),
+            Im: im.as_mut_ptr().cast::<c_void>(),
         };
+        // SAFETY: `c` is NUL-terminated, `dims` has `dims.len()` entries, and
+        // `split` points to valid real and imaginary buffers for the duration
+        // of `Mat_VarCreate`.
         let ptr = unsafe {
             ffi::Mat_VarCreate(
                 c.as_ptr(),
@@ -278,7 +296,7 @@ impl MatVar {
                 data_type,
                 dims.len() as i32,
                 dims.as_ptr(),
-                std::ptr::from_ref(&split) as *const c_void,
+                std::ptr::from_ref(&split).cast::<c_void>(),
                 ffi::MAT_F_COMPLEX,
             )
         };
@@ -310,20 +328,25 @@ impl MatVar {
     // ---- accessors ----
 
     pub fn class_type(&self) -> i32 {
+        // SAFETY: `self.ptr` is a valid non-null `matvar_t` pointer while `self` is live.
         unsafe { (*self.ptr).class_type }
     }
     pub fn rank(&self) -> i32 {
+        // SAFETY: `self.ptr` is a valid non-null `matvar_t` pointer while `self` is live.
         unsafe { (*self.ptr).rank }
     }
     pub fn dims(&self) -> Vec<usize> {
         let r = self.rank() as usize;
+        // SAFETY: `self.ptr` is a valid `matvar_t` pointer while `self` is live.
         let dp = unsafe { (*self.ptr).dims };
+        // SAFETY: matio allocates `dims` with `r` entries for the lifetime of `self.ptr`.
         unsafe { std::slice::from_raw_parts(dp, r) }.to_vec()
     }
     pub fn nelements(&self) -> usize {
         self.dims().iter().product()
     }
     pub fn is_complex(&self) -> bool {
+        // SAFETY: `self.ptr` is a valid non-null `matvar_t` pointer while `self` is live.
         unsafe { (*self.ptr).is_complex != 0 }
     }
 
@@ -331,7 +354,9 @@ impl MatVar {
     /// matching the on-disk class.
     pub fn data_as<T: Copy>(&self) -> Vec<T> {
         let n = self.nelements();
-        let p = unsafe { (*self.ptr).data } as *const T;
+        // SAFETY: `self.ptr` is a valid `matvar_t` pointer while `self` is live.
+        let p = unsafe { (*self.ptr).data }.cast::<T>();
+        // SAFETY: the caller matches `T` to the variable's class and `n` is `nelements()`.
         unsafe { std::slice::from_raw_parts(p, n) }.to_vec()
     }
 
@@ -340,9 +365,12 @@ impl MatVar {
     pub fn complex_data_as<T: Copy>(&self) -> (Vec<T>, Vec<T>) {
         assert!(self.is_complex(), "variable is not complex");
         let n = self.nelements();
-        let split = unsafe { &*((*self.ptr).data as *const ffi::mat_complex_split_t) };
-        let re = unsafe { std::slice::from_raw_parts(split.Re as *const T, n) }.to_vec();
-        let im = unsafe { std::slice::from_raw_parts(split.Im as *const T, n) }.to_vec();
+        // SAFETY: `self.is_complex()` ensures matio stores a `mat_complex_split_t` in `data`.
+        let split = unsafe { &*((*self.ptr).data.cast::<ffi::mat_complex_split_t>()) };
+        // SAFETY: `split.Re` points to `n` initialized elements of component type `T`.
+        let re = unsafe { std::slice::from_raw_parts(split.Re.cast::<T>(), n) }.to_vec();
+        // SAFETY: `split.Im` points to `n` initialized elements of component type `T`.
+        let im = unsafe { std::slice::from_raw_parts(split.Im.cast::<T>(), n) }.to_vec();
         (re, im)
     }
 
@@ -366,6 +394,7 @@ impl MatVar {
     /// this parent is dropped; tests must not move the parent.
     pub fn field(&self, name: &str) -> Option<MatVar> {
         let c = CString::new(name).unwrap();
+        // SAFETY: `self.ptr` is a valid struct `matvar_t` and `c` is NUL-terminated.
         let p = unsafe { ffi::Mat_VarGetStructFieldByName(self.ptr, c.as_ptr(), 0) };
         if p.is_null() {
             None
@@ -393,6 +422,8 @@ impl MatVar {
         let mut cfield_ptrs: Vec<*const std::ffi::c_char> =
             cfields.iter().map(|c| c.as_ptr()).collect();
         cfield_ptrs.push(std::ptr::null());
+        // SAFETY: `c` is NUL-terminated, `dims` has 2 entries, and `cfield_ptrs`
+        // is a NULL-terminated array of valid C string pointers.
         let ptr = unsafe {
             ffi::Mat_VarCreateStruct2(c.as_ptr(), 2, dims.as_ptr(), cfield_ptrs.as_ptr())
         };
@@ -407,6 +438,8 @@ impl MatVar {
         let c = CString::new(name).unwrap();
         let dims = [0usize, 0];
         let field_ptrs: [*const std::ffi::c_char; 1] = [std::ptr::null()];
+        // SAFETY: `c` is NUL-terminated, `dims` has 2 entries, and `field_ptrs`
+        // is a NULL-terminated empty field list.
         let ptr =
             unsafe { ffi::Mat_VarCreateStruct2(c.as_ptr(), 2, dims.as_ptr(), field_ptrs.as_ptr()) };
         assert!(!ptr.is_null(), "Mat_VarCreateStruct2({name}) failed");
@@ -414,12 +447,14 @@ impl MatVar {
     }
 
     /// Attach `value` as the named field. Transfers ownership of `value`.
-    pub fn set_field(&mut self, name: &str, value: MatVar) {
+    pub fn set_field(&mut self, name: &str, mut value: MatVar) {
         let c = CString::new(name).unwrap();
         let raw = value.ptr;
-        // After transfer, the struct owns the child. Prevent our Drop from
-        // double-freeing.
-        std::mem::forget(value);
+        // After transfer, the struct owns the child. Mark `value` non-owning so
+        // its `Drop` does not double-free it.
+        value.owned = false;
+        // SAFETY: `self.ptr` is a valid struct `matvar_t`, `c` is NUL-terminated,
+        // and `raw` is a valid `matvar_t` whose ownership transfers to `self.ptr`.
         unsafe {
             ffi::Mat_VarSetStructFieldByName(self.ptr, c.as_ptr(), 0, raw);
         }
@@ -429,6 +464,7 @@ impl MatVar {
 impl Drop for MatVar {
     fn drop(&mut self) {
         if self.owned {
+            // SAFETY: `self.ptr` is an owned `matvar_t` not transferred to a parent struct.
             unsafe { ffi::Mat_VarFree(self.ptr) }
         }
     }
@@ -438,7 +474,7 @@ impl Drop for MatVar {
 // Tests
 // =======================================================================
 
-use hdf5_pure::mat::{self, ComplexI16, Matrix};
+use hdf5_pure_mat::{self as mat, ComplexI16, Matrix};
 use serde::{Deserialize, Serialize};
 
 use test_util_hdf5::lock;
@@ -717,7 +753,7 @@ fn full_roundtrip_via_matio() {
 /// datasets with a unit dimension into Vec1D and lose the orientation.
 #[test]
 fn hdf5_pure_reads_column_vector_matrix_from_matio() {
-    use hdf5_pure::mat::Matrix;
+    use hdf5_pure_mat::Matrix;
     let _g = lock::matio_lock();
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("colvec.mat");
@@ -740,7 +776,7 @@ fn hdf5_pure_reads_column_vector_matrix_from_matio() {
 /// Companion: row-vector matrix from matio round-trips as (1, N).
 #[test]
 fn hdf5_pure_reads_row_vector_matrix_from_matio() {
-    use hdf5_pure::mat::Matrix;
+    use hdf5_pure_mat::Matrix;
     let _g = lock::matio_lock();
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("rowvec.mat");
@@ -867,7 +903,7 @@ fn hdf5_pure_reads_complex_int16_written_by_matio() {
     // payload bytes come out identical to matio's, interleaved `(re, im)`
     // little-endian pairs.
     let ours = dir.path().join("ours_capture.mat");
-    let mut mb = hdf5_pure::mat::MatBuilder::new(hdf5_pure::mat::Options::default());
+    let mut mb = mat::MatBuilder::new(mat::Options::default());
     mb.write_complex_i16(
         "samples",
         &[1, 3],

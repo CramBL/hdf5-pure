@@ -19,9 +19,10 @@
 
 use std::collections::HashMap;
 
-use hdf5_pure::mat::{self, MatCategorical, MatDatetime, MatDuration, MatError};
+use hdf5_pure_mat::{self as mat, MatCategorical, MatDatetime, MatDuration, MatError};
 use serde::Deserialize;
-use test_util_hdf5::mat_file;
+
+use crate::support::mat_file;
 
 const TIME_FIXTURE: &str = "matlab/test_time_v73.mat";
 const TABLES_FIXTURE: &str = "matlab/test_tables_v73.mat";

@@ -4,9 +4,10 @@
 //! `tests/data/generators/test_enum_gen.m` and the `test_enum.py` oracle.
 #![cfg(feature = "serde")]
 
-use hdf5_pure::mat::{self, MatEnum};
+use hdf5_pure_mat::{self as mat, MatEnum};
 use serde::Deserialize;
-use test_util_hdf5::mat_file;
+
+use crate::support::mat_file;
 
 const FIXTURE: &str = "matlab/test_enum_v73.mat";
 

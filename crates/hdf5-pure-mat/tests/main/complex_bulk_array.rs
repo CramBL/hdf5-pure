@@ -1,5 +1,5 @@
 #![cfg(feature = "serde")]
-//! The bulk complex-array helpers in [`mat::complex`].
+//! The bulk complex-array helpers in [`hdf5_pure_mat::complex`].
 //!
 //! Serde has no bulk channel for a sequence, so a `Vec<ComplexI16>` pays a
 //! serializer dispatch per sample — about 26 ns, which for a capture-sized
@@ -11,15 +11,18 @@
 //! not what it produces. The one deliberate exception is the empty slice, and
 //! it has its own test below.
 
-use hdf5_pure::DeflateLevel;
-use hdf5_pure::mat::options::OneDimensionalMode;
-use hdf5_pure::mat::{
-    self, Complex32, Complex64, ComplexElement, ComplexI8, ComplexI16, ComplexI32, ComplexI64,
-    ComplexU8, ComplexU16, ComplexU32, ComplexU64, Compression, Options,
+use hdf5_pure::{AttrValue, File};
+#[cfg(feature = "deflate")]
+use hdf5_pure::{DeflateLevel, LibVer};
+#[cfg(feature = "deflate")]
+use hdf5_pure_mat::Compression;
+#[cfg(feature = "deflate")]
+use hdf5_pure_mat::options::OneDimensionalMode;
+use hdf5_pure_mat::{
+    self as mat, Complex32, Complex64, ComplexElement, ComplexI8, ComplexI16, ComplexI32,
+    ComplexI64, ComplexU8, ComplexU16, ComplexU32, ComplexU64, Options,
 };
-use hdf5_pure::{File, LibVer};
 use serde::{Deserialize, Serialize, Serializer};
-use test_util_hdf5::mat_file;
 
 /// A single pair, odd and even counts, and an element count past `u16::MAX`.
 /// The empty slice is deliberately absent — it is the one length where the two
@@ -116,6 +119,7 @@ fn a_bulk_written_array_reads_back_element_wise() {
 /// above run under the defaults only, which would not notice a bulk path that
 /// had grown a writer of its own and quietly stopped compressing or
 /// reorienting.
+#[cfg(feature = "deflate")]
 #[test]
 fn options_reach_a_bulk_array_the_same_way() {
     #[derive(Serialize)]
@@ -329,7 +333,7 @@ fn an_empty_bulk_array_keeps_its_component_class_where_the_element_wise_path_can
 /// MATLAB dimensions.
 ///
 /// They already drifted once over an empty `Vec` (`0x0` against `0x1`, see the
-/// note on `mat::dims::vector_dims`), and this feature reopened the same hole:
+/// note on `dims::vector_dims`), and this feature reopened the same hole:
 /// an empty `ComplexVec1D` was unreachable from the serializer until these
 /// helpers existed, so the default emitter's hardcoded `[1, n]` had never been
 /// asked for `n == 0`. `serde_roundtrip::both_emit_paths_produce_the_same_bytes`
@@ -413,7 +417,14 @@ fn dims_of(bytes: &[u8], name: &str) -> Vec<u64> {
 
 /// The `MATLAB_class` attribute of a top-level variable.
 fn class_of(bytes: &[u8], name: &str) -> Option<String> {
-    mat_file::class(&File::from_bytes(bytes.to_vec()).expect("open"), name)
+    let file = File::from_bytes(bytes.to_vec()).expect("open");
+    file.dataset(name)
+        .expect("dataset")
+        .attrs()
+        .expect("attrs")
+        .get("MATLAB_class")
+        .and_then(AttrValue::as_str)
+        .map(str::to_owned)
 }
 
 // ---------------------------------------------------------------------------
@@ -506,7 +517,8 @@ fn an_impl_that_lies_about_its_width_is_caught() {
         data: Wrong<'a>,
     }
 
-    let _ = mat::to_bytes(&Root {
+    mat::to_bytes(&Root {
         data: Wrong(&[TooWide { re: 1, im: 2 }]),
-    });
+    })
+    .ok();
 }

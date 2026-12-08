@@ -81,7 +81,7 @@ Runnable, self-checking examples live in [`examples/`](examples). The table high
 | `swmr`                  | Single-writer / multiple-reader append and refresh                       |
 | `file_space`            | File-space strategy and persistent free-space reuse across sessions      |
 
-The `matlab_fixtures` example (run with `--features serde`) writes `.mat` v7.3 files for verification in MATLAB/Octave.
+The `matlab_fixtures` example in `hdf5-pure-mat` (`cargo run -p hdf5-pure-mat --example matlab_fixtures --features serde`) writes `.mat` v7.3 files for verification in MATLAB/Octave.
 
 ## Installation
 

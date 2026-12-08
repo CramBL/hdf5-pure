@@ -528,6 +528,7 @@ dependencies = [
  "hdf5-pure",
  "hdf5-pure-core",
  "hdf5-pure-format",
+ "hdf5-pure-mat",
  "hdf5-pure-metadata",
  "hdf5-pure-space",
  "insta",
@@ -585,6 +586,8 @@ dependencies = [
  "rstest",
  "serde",
  "serde_json",
+ "tempfile",
+ "test-util",
 ]
 
 [[package]]

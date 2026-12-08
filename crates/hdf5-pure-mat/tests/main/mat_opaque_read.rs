@@ -15,10 +15,11 @@
 
 use std::collections::HashMap;
 
-use hdf5_pure::mat::{self, MatCategorical, MatDatetime, MatDuration, MatError};
+use hdf5_pure_mat::{self as mat, MatCategorical, MatDatetime, MatDuration, MatError};
 use serde::Deserialize;
 use test_util::mcos::{self, FileWrapper};
-use test_util_hdf5::mat_file::{self, Cell};
+
+use crate::support::mat_file::{self, Cell};
 
 #[test]
 fn datetime_decodes_millis_and_sub_ms() {
@@ -266,7 +267,10 @@ fn dangling_heap_reference_is_an_error_not_a_panic() {
 
     #[derive(Deserialize)]
     struct Doc {
-        #[allow(dead_code)]
+        #[expect(
+            dead_code,
+            reason = "deserialization fails before the field can be read"
+        )]
         ts: MatDatetime,
     }
     let result: Result<Doc, _> = mat::from_bytes(&bytes);

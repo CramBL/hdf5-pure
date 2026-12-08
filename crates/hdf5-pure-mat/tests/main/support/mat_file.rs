@@ -4,13 +4,16 @@
 use std::collections::{BTreeMap, HashMap};
 use std::path::Path;
 
-use hdf5_pure::{AttrValue, DatasetBuilder, File, FileBuilder};
+use hdf5_pure::{AttrValue, File};
+#[cfg(feature = "serde")]
+use hdf5_pure::{DatasetBuilder, FileBuilder};
 
 /// Reads the MAT fixture at `path` and passes its bytes to `decode`.
 ///
 /// # Panics
 ///
 /// Panics if the fixture cannot be read or `decode` rejects it.
+#[cfg(feature = "serde")]
 #[track_caller]
 pub fn decode_fixture<T, E>(path: impl AsRef<Path>, decode: impl FnOnce(&[u8]) -> Result<T, E>) -> T
 where
@@ -26,6 +29,7 @@ where
 /// # Panics
 ///
 /// Panics if the fixture cannot be read.
+#[cfg(feature = "serde")]
 #[track_caller]
 pub fn read_fixture(path: impl AsRef<Path>) -> Vec<u8> {
     let path = path.as_ref();
@@ -39,7 +43,7 @@ pub fn read_fixture(path: impl AsRef<Path>) -> Vec<u8> {
 #[track_caller]
 pub fn open(path: &Path) -> File {
     let bytes = std::fs::read(path).unwrap_or_else(|e| panic!("read {path:?}: {e}"));
-    hdf5_pure::mat::userblock::verify_header(&bytes)
+    hdf5_pure_mat::userblock::verify_header(&bytes)
         .unwrap_or_else(|e| panic!("{path:?} carries no MATLAB v7.3 userblock: {e}"));
     File::open(path).unwrap_or_else(|e| panic!("open {path:?}: {e}"))
 }
@@ -80,6 +84,7 @@ pub struct Object {
     pub attrs: BTreeMap<String, AttrValue>,
 }
 
+#[cfg(feature = "serde")]
 impl Object {
     pub fn string_attr(&self, attr_name: &str) -> Option<&str> {
         self.attrs.get(attr_name).and_then(AttrValue::as_str)
@@ -97,6 +102,7 @@ pub enum ObjectKind {
 ///
 /// `heap` is every MCOS cell from cell 0, the `FileWrapper__` blob. `aux` are the further
 /// `#refs#` datasets a cell reaches by reference but the MCOS array does not list.
+#[cfg(feature = "serde")]
 #[track_caller]
 pub fn object_file(
     var: &str,
@@ -110,6 +116,7 @@ pub fn object_file(
 
 /// A file holding several MATLAB objects, each a `(variable, class name, metadata)` triple, in
 /// one MCOS subsystem, as [`object_file`] holds one.
+#[cfg(feature = "serde")]
 #[track_caller]
 pub fn objects_file(
     variables: &[(&str, &str, &[u32])],
@@ -153,6 +160,7 @@ pub fn objects_file(
 }
 
 /// The contents of one MCOS cell, or of a further `#refs#` dataset a cell reaches.
+#[cfg(feature = "serde")]
 #[derive(Clone, Debug, PartialEq)]
 pub enum Cell {
     /// The `FileWrapper__` metadata blob, which [`test_util::mcos::FileWrapper`] builds.
@@ -171,6 +179,7 @@ pub enum Cell {
     U64(Vec<u64>),
 }
 
+#[cfg(feature = "serde")]
 impl Cell {
     /// Gives `dataset` this cell's values, as a row vector of the class MATLAB stores them in.
     pub fn write_to(&self, dataset: &mut DatasetBuilder) {
@@ -293,20 +302,23 @@ fn walk(file: &File, path: &str, found: &mut Vec<Object>) {
 pub const CLASS: &str = "MATLAB_class";
 
 /// The attribute that says how MATLAB decodes a variable that is an object.
+#[cfg(feature = "serde")]
 const OBJECT_DECODE: &str = "MATLAB_object_decode";
 
 /// The `MATLAB_object_decode` of an object the MCOS subsystem stores.
+#[cfg(feature = "serde")]
 const OBJECT_DECODE_OPAQUE: i32 = 3;
 
 /// The group MATLAB interns the values a cell array or an object reaches.
+#[cfg(feature = "serde")]
 const REFS: &str = "#refs#";
 
 #[cfg(test)]
 mod tests {
     use hdf5_pure::File;
-    use hdf5_pure::mat::{MatBuilder, Options};
+    use hdf5_pure_mat::{MatBuilder, Options};
 
-    use crate::mat_file::{self, ObjectKind};
+    use super::{self as mat_file, ObjectKind};
 
     #[test]
     fn the_walk_reaches_a_struct_field_and_reads_its_class() {

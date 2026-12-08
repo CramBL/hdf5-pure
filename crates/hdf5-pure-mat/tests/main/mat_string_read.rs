@@ -6,14 +6,10 @@
 //! variable, a `uint64` saveobj payload under `#refs#`, and a `#subsystem#/MCOS`
 //! `FileWrapper__` store. These tests round-trip such values through the
 //! pure-Rust reader, which resolves the object id against the MCOS store and
-//! decodes the UTF-16 saveobj payload. They use only `hdf5_pure` (no reference C
-//! library), so they run without cmake.
-//!
-//! Validation note: this proves the reader inverts *our own writer's* `string`
-//! layout (which mirrors MATLAB's). Confirming reads of `string` arrays written
-//! by real MATLAB still wants a checked-in MATLAB-produced fixture.
+//! decodes the UTF-16 saveobj payload. They use only `hdf5_pure_mat` and
+//! `hdf5_pure` (no reference C library), so they run without cmake.
 
-use hdf5_pure::mat::{self, Options};
+use hdf5_pure_mat::{self as mat, Options};
 use serde::{Deserialize, Serialize};
 
 fn modern_string_roundtrip<T>(value: &T) -> T
@@ -125,8 +121,8 @@ fn vec_of_strings_roundtrips_as_cell_of_string_objects() {
 
 #[test]
 fn unsupported_object_decode_is_refused_by_name() {
-    use hdf5_pure::mat::MatError;
     use hdf5_pure::{AttrValue, FileBuilder};
+    use hdf5_pure_mat::MatError;
 
     // `MATLAB_object_decode == 1` marks a function handle, whose on-disk layout
     // differs from MCOS opaque objects and is not yet decoded. It must refuse by
@@ -144,7 +140,10 @@ fn unsupported_object_decode_is_refused_by_name() {
 
     #[derive(Deserialize, Debug)]
     struct Root {
-        #[allow(dead_code)]
+        #[expect(
+            dead_code,
+            reason = "deserialization fails before the field can be read"
+        )]
         f: f64,
     }
     let err = mat::from_bytes::<Root>(&bytes).expect_err("function_handle is not yet supported");

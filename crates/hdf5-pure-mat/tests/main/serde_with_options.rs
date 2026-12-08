@@ -1,16 +1,17 @@
 #![cfg(feature = "serde")]
 //! Tests for the new `to_bytes_with_options` / `to_file_with_options` API.
 
-use hdf5_pure::DeflateLevel;
-use hdf5_pure::mat::{
-    self, Compression, EmptyMarkerEncoding, EmptySequencePolicy, InvalidNamePolicy, MatError,
+use hdf5_pure::{AttrValue, File};
+#[cfg(feature = "deflate")]
+use hdf5_pure::{DeflateLevel, LibVer};
+#[cfg(feature = "deflate")]
+use hdf5_pure_mat::Compression;
+use hdf5_pure_mat::{
+    self as mat, EmptyMarkerEncoding, EmptySequencePolicy, InvalidNamePolicy, MatError,
     OneDimensionalMode, Options, StringClass,
 };
-use hdf5_pure::{AttrValue, File, LibVer};
 use serde::{Deserialize, Serialize};
-
 use test_util::temp;
-use test_util_hdf5::mat_file;
 
 #[derive(Serialize, Deserialize, Debug, PartialEq)]
 struct Doc {
@@ -28,8 +29,9 @@ fn default_options_produce_char_strings() {
     let path = temp::temp_path_with_extension("default-char", "mat");
     std::fs::write(&path, &bytes).unwrap();
     let f = File::open(&path).unwrap();
-    assert_eq!(mat_file::class(&f, "name").as_deref(), Some("char"));
-    assert_eq!(mat_file::class(&f, "score").as_deref(), Some("double"));
+    assert_eq!(matlab_class(&f, "name").as_deref(), Some("char"));
+    assert_eq!(matlab_class(&f, "score").as_deref(), Some("double"));
+    drop(f);
     std::fs::remove_file(path).unwrap();
 }
 
@@ -45,11 +47,12 @@ fn string_class_option_produces_string_objects() {
     let path = temp::temp_path_with_extension("string-class", "mat");
     std::fs::write(&path, &bytes).unwrap();
     let f = File::open(&path).unwrap();
-    assert_eq!(mat_file::class(&f, "name").as_deref(), Some("string"));
+    assert_eq!(matlab_class(&f, "name").as_deref(), Some("string"));
     assert_eq!(
-        mat_file::class(&f, "#subsystem#/MCOS").as_deref(),
+        matlab_class(&f, "#subsystem#/MCOS").as_deref(),
         Some("FileWrapper__")
     );
+    drop(f);
     std::fs::remove_file(path).unwrap();
 }
 
@@ -67,7 +70,8 @@ fn sanitize_policy_rewrites_keywords() {
     let path = temp::temp_path_with_extension("sanitize", "mat");
     std::fs::write(&path, &bytes).unwrap();
     let f = File::open(&path).unwrap();
-    assert_eq!(mat_file::class(&f, "end_").as_deref(), Some("uint32"));
+    assert_eq!(matlab_class(&f, "end_").as_deref(), Some("uint32"));
+    drop(f);
     std::fs::remove_file(path).unwrap();
 }
 
@@ -83,11 +87,13 @@ fn error_policy_rejects_keywords() {
     assert_eq!(actual, "invalid MATLAB name: end");
 }
 
+#[cfg(feature = "deflate")]
 #[derive(Serialize)]
 struct Big {
     payload: Vec<f64>,
 }
 
+#[cfg(feature = "deflate")]
 #[test]
 fn deflate_compression_shrinks_repetitive_data() {
     // 1 MB of zeros should compress dramatically.
@@ -145,6 +151,8 @@ fn data_as_dims_empty_marker_encoding() {
     // 47 times against `0x1` once.
     let data = ds.read_u64().unwrap();
     assert_eq!(data, vec![0, 0]);
+    drop(ds);
+    drop(f);
     std::fs::remove_file(path).unwrap();
 }
 
@@ -203,7 +211,7 @@ fn the_one_dimensional_mode_orients_a_cell_array() {
         opts.one_dimensional_mode = mode;
         let f = File::from_bytes(mat::to_bytes_with_options(&doc, &opts).unwrap()).unwrap();
         assert_eq!(
-            mat_file::class(&f, "cells").as_deref(),
+            matlab_class(&f, "cells").as_deref(),
             Some("cell"),
             "{mode:?}: not a cell array"
         );
@@ -242,4 +250,13 @@ fn the_one_dimensional_mode_orients_a_cell_array() {
             "{mode:?}: empty cell is 0x0"
         );
     }
+}
+
+fn matlab_class(file: &File, path: &str) -> Option<String> {
+    file.dataset(path)
+        .and_then(|dataset| dataset.attrs())
+        .unwrap_or_else(|e| panic!("read the attributes of {path:?}: {e}"))
+        .get("MATLAB_class")
+        .and_then(AttrValue::as_str)
+        .map(str::to_owned)
 }
