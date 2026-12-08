@@ -2,6 +2,7 @@
 //! add, delete, and copy datasets and groups at any path.
 
 use core::num::NonZeroU32;
+use std::io::Cursor;
 use std::path::Path;
 
 use hdf5_pure::DeflateLevel;
@@ -10,7 +11,8 @@ use hdf5_pure::VariableLengthType;
 use hdf5_pure::ZfpRate;
 use hdf5_pure::{
     AttrValue, CharacterSet, CompoundTypeBuilder, DType, DatasetBuilder, Datatype, Error, File,
-    FileBuilder, FormatError, MaxExtent, Object, ReferenceType, ScaleOffset, StringPadding,
+    FileAccessProperties, FileBuilder, FormatError, LengthWidth, MaxExtent, MemoryStrategy, Object,
+    OffsetWidth, ReadSeekSource, ReferenceType, ScaleOffset, StringPadding, UserblockSize,
 };
 use rstest::rstest;
 
@@ -1762,26 +1764,447 @@ fn copy_from_file_rejects_destination_collision() {
     assert_eq!(std::fs::read(&dst_path).unwrap(), dst_before);
 }
 
-#[test]
-fn copy_from_file_rejects_streaming_source() {
-    // The source must be buffered so its bytes are addressable; a streaming reader
-    // is refused with a clear message.
-    let src_path = temp::temp_path("hdf5_pure_xcopy_src_stream.h5");
-    let dst_path = temp::temp_path("hdf5_pure_xcopy_dst_stream.h5");
+#[rstest]
+#[case::streaming(PositionedCopySource::Streaming)]
+#[case::from_source(PositionedCopySource::FromSource)]
+fn copy_from_positioned_source_matches_buffered_copy(#[case] source_kind: PositionedCopySource) {
+    let dir = tempfile::tempdir().unwrap();
+    let src_path = dir.path().join("source.h5");
+    let positioned_dst_path = dir.path().join("positioned_dst.h5");
+    let buffered_dst_path = dir.path().join("buffered_dst.h5");
     {
-        let mut b = FileBuilder::new();
-        b.create_dataset("payload").with_i32_data(&[1, 2, 3]);
-        b.write(&src_path).unwrap();
+        let mut builder = FileBuilder::new();
+        let payload = builder.create_dataset("payload");
+        payload.with_f64_data(&[1.5, 2.5, 3.5]);
+        payload.set_attr("label", AttrValue::String("alpha".into()));
+        payload.set_attr("scale", AttrValue::F64(2.5));
+        builder
+            .create_dataset("chunked")
+            .with_i32_data(&[10, 20, 30, 40])
+            .with_chunks(&[2]);
+        let mut template = builder.create_group("template");
+        template.set_attr("kind", AttrValue::String("run".into()));
+        template.create_dataset("a").with_i32_data(&[1, 2]);
+        let mut inner = template.create_group("inner");
+        inner.create_dataset("b").with_f64_data(&[9.0]);
+        template.add_group(inner.finish());
+        builder.add_group(template.finish());
+        builder.write(&src_path).unwrap();
+    }
+    let src_bytes = std::fs::read(&src_path).unwrap();
+    write_starter(&positioned_dst_path);
+    write_starter(&buffered_dst_path);
+
+    {
+        let source = source_kind.open(&src_path);
+        let destination = File::open_rw(&positioned_dst_path).unwrap();
+        destination
+            .copy_from(&source, "payload", "payload_copy")
+            .unwrap();
+        destination
+            .copy_from(&source, "chunked", "chunked_copy")
+            .unwrap();
+        destination
+            .copy_from(&source, "template", "template_copy")
+            .unwrap();
+        source.close().unwrap();
+        destination.commit().unwrap();
+        destination.close().unwrap();
+    }
+    {
+        let source = File::from_bytes(src_bytes.clone()).unwrap();
+        let destination = File::open_rw(&buffered_dst_path).unwrap();
+        destination
+            .copy_from(&source, "payload", "payload_copy")
+            .unwrap();
+        destination
+            .copy_from(&source, "chunked", "chunked_copy")
+            .unwrap();
+        destination
+            .copy_from(&source, "template", "template_copy")
+            .unwrap();
+        source.close().unwrap();
+        destination.commit().unwrap();
+        destination.close().unwrap();
+    }
+
+    assert_eq!(std::fs::read(&src_path).unwrap(), src_bytes);
+
+    let positioned = File::open(&positioned_dst_path).unwrap();
+    let buffered = File::open(&buffered_dst_path).unwrap();
+    assert_eq!(
+        positioned.dataset("original").unwrap().read_f64().unwrap(),
+        vec![1.0, 2.0, 3.0, 4.0]
+    );
+    assert_eq!(
+        positioned
+            .dataset("payload_copy")
+            .unwrap()
+            .read_f64()
+            .unwrap(),
+        buffered
+            .dataset("payload_copy")
+            .unwrap()
+            .read_f64()
+            .unwrap()
+    );
+    assert_eq!(
+        positioned
+            .dataset("payload_copy")
+            .unwrap()
+            .read_f64()
+            .unwrap(),
+        vec![1.5, 2.5, 3.5]
+    );
+    assert_eq!(
+        positioned.dataset("payload_copy").unwrap().attrs().unwrap(),
+        buffered.dataset("payload_copy").unwrap().attrs().unwrap()
+    );
+    assert_eq!(
+        positioned
+            .dataset("chunked_copy")
+            .unwrap()
+            .read_i32()
+            .unwrap(),
+        buffered
+            .dataset("chunked_copy")
+            .unwrap()
+            .read_i32()
+            .unwrap()
+    );
+    assert_eq!(
+        positioned
+            .dataset("chunked_copy")
+            .unwrap()
+            .read_i32()
+            .unwrap(),
+        vec![10, 20, 30, 40]
+    );
+    assert_eq!(
+        positioned.group("template_copy").unwrap().attrs().unwrap(),
+        buffered.group("template_copy").unwrap().attrs().unwrap()
+    );
+    assert_eq!(
+        positioned.group("template_copy").unwrap().groups().unwrap(),
+        vec!["inner".to_string()]
+    );
+    assert_eq!(
+        positioned
+            .dataset("template_copy/a")
+            .unwrap()
+            .read_i32()
+            .unwrap(),
+        buffered
+            .dataset("template_copy/a")
+            .unwrap()
+            .read_i32()
+            .unwrap()
+    );
+    assert_eq!(
+        positioned
+            .dataset("template_copy/inner/b")
+            .unwrap()
+            .read_f64()
+            .unwrap(),
+        buffered
+            .dataset("template_copy/inner/b")
+            .unwrap()
+            .read_f64()
+            .unwrap()
+    );
+    positioned.close().unwrap();
+    buffered.close().unwrap();
+}
+
+#[rstest]
+#[case::userblock(
+    UnsupportedPositionedCopyCase::Userblock,
+    "payload",
+    "dup",
+    "cross-file copy requires the source file to have no userblock (base address 0)"
+)]
+#[case::mismatched_widths(
+    UnsupportedPositionedCopyCase::MismatchedWidths,
+    "payload",
+    "dup",
+    "cross-file copy requires matching address and length widths"
+)]
+#[case::empty_source_path(
+    UnsupportedPositionedCopyCase::EmptySourcePath,
+    "",
+    "dup",
+    "cannot copy the root group"
+)]
+#[case::root_source_path(
+    UnsupportedPositionedCopyCase::RootSourcePath,
+    "/",
+    "dup",
+    "cannot copy the root group"
+)]
+#[case::empty_destination_path(
+    UnsupportedPositionedCopyCase::EmptyDestinationPath,
+    "payload",
+    "",
+    "copy destination path is empty"
+)]
+#[case::variable_length_attribute(
+    UnsupportedPositionedCopyCase::VariableLengthAttribute,
+    "payload",
+    "dup",
+    "variable-length or reference attributes cannot be copied to another file yet"
+)]
+#[case::reference_dataset(
+    UnsupportedPositionedCopyCase::ReferenceDataset,
+    "refs",
+    "dup",
+    "variable-length or reference datasets cannot be copied to another file yet"
+)]
+#[case::shared_header_message(
+    UnsupportedPositionedCopyCase::SharedHeaderMessage,
+    "shared",
+    "dup",
+    "a shared (committed/SOHM) object-header message cannot be copied to another file yet"
+)]
+fn copy_from_positioned_source_rejects_unsupported_sources_and_paths(
+    #[case] case: UnsupportedPositionedCopyCase,
+    #[case] source_object_path: &str,
+    #[case] destination_object_path: &str,
+    #[case] expected_reason: &str,
+    #[values(PositionedCopySource::Streaming, PositionedCopySource::FromSource)]
+    source_kind: PositionedCopySource,
+) {
+    let dir = tempfile::tempdir().unwrap();
+    let source_file_path = dir.path().join("source.h5");
+    let destination_file_path = dir.path().join("destination.h5");
+    {
+        let mut builder = FileBuilder::new();
+        match case {
+            UnsupportedPositionedCopyCase::Userblock => {
+                builder.with_userblock(UserblockSize::MIN);
+                builder.create_dataset("payload").with_i32_data(&[1, 2, 3]);
+            }
+            UnsupportedPositionedCopyCase::MismatchedWidths => {
+                builder
+                    .with_offset_width(OffsetWidth::Four)
+                    .with_length_width(LengthWidth::Four);
+                builder.create_dataset("payload").with_i32_data(&[1, 2, 3]);
+            }
+            UnsupportedPositionedCopyCase::EmptySourcePath
+            | UnsupportedPositionedCopyCase::RootSourcePath
+            | UnsupportedPositionedCopyCase::EmptyDestinationPath => {
+                builder.create_dataset("payload").with_i32_data(&[1, 2, 3]);
+            }
+            UnsupportedPositionedCopyCase::VariableLengthAttribute => {
+                let dataset = builder.create_dataset("payload");
+                dataset.with_i32_data(&[1, 2, 3]);
+                dataset.set_attr(
+                    "tags",
+                    AttrValue::VarLenAsciiCharArray(vec!["one".into(), "two".into()]),
+                );
+            }
+            UnsupportedPositionedCopyCase::ReferenceDataset => {
+                builder.create_dataset("target").with_i32_data(&[1, 2, 3]);
+                builder
+                    .create_dataset("refs")
+                    .with_path_references(&["target"]);
+            }
+            UnsupportedPositionedCopyCase::SharedHeaderMessage => {
+                builder.commit_datatype("integer_type", hdf5_pure::make_i32_type());
+                builder
+                    .create_dataset("shared")
+                    .with_i32_data(&[1, 2, 3])
+                    .with_committed_datatype("integer_type");
+            }
+        }
+        builder.write(&source_file_path).unwrap();
+    }
+    write_starter(&destination_file_path);
+    let dst_before = std::fs::read(&destination_file_path).unwrap();
+
+    let source = source_kind.open(&source_file_path);
+    let destination = File::open_rw(&destination_file_path).unwrap();
+    let err = destination
+        .copy_from(&source, source_object_path, destination_object_path)
+        .unwrap_err();
+    test_util_hdf5::assertion::edit_unsupported(err, expected_reason);
+    assert!(!destination.has_staged_edits());
+    source.close().unwrap();
+    destination.close().unwrap();
+    assert_eq!(std::fs::read(&destination_file_path).unwrap(), dst_before);
+}
+
+#[derive(Clone, Copy, Debug)]
+enum UnsupportedPositionedCopyCase {
+    EmptyDestinationPath,
+    EmptySourcePath,
+    MismatchedWidths,
+    ReferenceDataset,
+    RootSourcePath,
+    SharedHeaderMessage,
+    Userblock,
+    VariableLengthAttribute,
+}
+
+#[rstest]
+#[case::streaming(PositionedCopySource::Streaming)]
+#[case::from_source(PositionedCopySource::FromSource)]
+fn copy_from_positioned_source_rejects_missing_path(#[case] source_kind: PositionedCopySource) {
+    let dir = tempfile::tempdir().unwrap();
+    let src_path = dir.path().join("source.h5");
+    let dst_path = dir.path().join("destination.h5");
+    {
+        let mut builder = FileBuilder::new();
+        builder.create_dataset("present").with_i32_data(&[1]);
+        builder.write(&src_path).unwrap();
     }
     write_starter(&dst_path);
 
-    let source = File::open_streaming(&src_path).unwrap();
-    let session = File::open_rw(&dst_path).unwrap();
-    let err = session.copy_from(&source, "payload", "dup").unwrap_err();
+    let source = source_kind.open(&src_path);
+    let destination = File::open_rw(&dst_path).unwrap();
+    let err = destination
+        .copy_from(&source, "ghost", "copied")
+        .unwrap_err();
+    let Error::Format(FormatError::PathNotFound(missing)) = &err else {
+        panic!("expected PathNotFound, got {err:?}");
+    };
+    assert_eq!(missing, "ghost");
+    source.close().unwrap();
+    destination.close().unwrap();
+}
+
+#[rstest]
+#[case::streaming(PositionedCopySource::Streaming)]
+#[case::from_source(PositionedCopySource::FromSource)]
+fn copy_from_positioned_source_rejects_destination_collision(
+    #[case] source_kind: PositionedCopySource,
+) {
+    let dir = tempfile::tempdir().unwrap();
+    let src_path = dir.path().join("source.h5");
+    let dst_path = dir.path().join("destination.h5");
+    {
+        let mut builder = FileBuilder::new();
+        builder.create_dataset("payload").with_i32_data(&[1]);
+        builder.write(&src_path).unwrap();
+    }
+    write_starter(&dst_path);
+    let dst_before = std::fs::read(&dst_path).unwrap();
+
+    let source = source_kind.open(&src_path);
+    let destination = File::open_rw(&dst_path).unwrap();
+    destination
+        .copy_from(&source, "payload", "original")
+        .unwrap();
+    let err = destination.commit().unwrap_err();
     test_util_hdf5::assertion::edit_unsupported(
         err,
-        "cross-file copy requires a buffered source file (File::open or File::from_bytes), not a streaming one",
+        "a link with this name already exists in the target group",
     );
+    source.close().unwrap();
+    drop(destination);
+    assert_eq!(std::fs::read(&dst_path).unwrap(), dst_before);
+}
+
+#[derive(Clone, Copy, Debug)]
+enum PositionedCopySource {
+    FromSource,
+    Streaming,
+}
+
+impl PositionedCopySource {
+    fn open(self, path: &Path) -> File {
+        match self {
+            Self::FromSource => {
+                let bytes = std::fs::read(path).unwrap();
+                File::from_source(ReadSeekSource::new(Cursor::new(bytes)).unwrap()).unwrap()
+            }
+            Self::Streaming => File::open_streaming(path).unwrap(),
+        }
+    }
+}
+
+#[rstest]
+#[case::bounded(MemoryStrategy::Bounded)]
+#[case::mirrored(MemoryStrategy::Mirrored)]
+fn copy_from_same_read_write_file_and_clone_copies_dataset(#[case] strategy: MemoryStrategy) {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("self_copy.h5");
+    write_starter(&path);
+
+    let file = File::open_rw_with_options(
+        &path,
+        FileAccessProperties::new().with_memory_strategy(strategy),
+    )
+    .unwrap();
+    let cloned = file.clone();
+    file.copy_from(&file, "original", "copied_self").unwrap();
+    file.copy_from(&cloned, "original", "copied_clone").unwrap();
+    drop(cloned);
+    file.commit().unwrap();
+    file.close().unwrap();
+
+    let reopened = File::open(&path).unwrap();
+    assert_eq!(
+        reopened.dataset("original").unwrap().read_f64().unwrap(),
+        vec![1.0, 2.0, 3.0, 4.0]
+    );
+    assert_eq!(
+        reopened.dataset("copied_self").unwrap().read_f64().unwrap(),
+        vec![1.0, 2.0, 3.0, 4.0]
+    );
+    assert_eq!(
+        reopened
+            .dataset("copied_clone")
+            .unwrap()
+            .read_f64()
+            .unwrap(),
+        vec![1.0, 2.0, 3.0, 4.0]
+    );
+    reopened.close().unwrap();
+}
+
+#[rstest]
+#[case::bounded(MemoryStrategy::Bounded)]
+#[case::mirrored(MemoryStrategy::Mirrored)]
+fn copy_from_distinct_read_write_source_copies_committed_dataset(#[case] strategy: MemoryStrategy) {
+    let dir = tempfile::tempdir().unwrap();
+    let src_path = dir.path().join("source.h5");
+    let dst_path = dir.path().join("destination.h5");
+    write_starter(&src_path);
+    write_starter(&dst_path);
+
+    let source = File::open_rw_with_options(
+        &src_path,
+        FileAccessProperties::new().with_memory_strategy(strategy),
+    )
+    .unwrap();
+    source
+        .root()
+        .create_dataset("added", |builder| {
+            builder.with_i32_data(&[42, 43, 44]);
+            builder.set_attr("origin", AttrValue::String("rw".into()));
+        })
+        .unwrap();
+    source.commit().unwrap();
+
+    let destination = File::open_rw(&dst_path).unwrap();
+    destination.copy_from(&source, "added", "imported").unwrap();
+    destination.commit().unwrap();
+    source.close().unwrap();
+    destination.close().unwrap();
+
+    let reopened = File::open(&dst_path).unwrap();
+    let imported = reopened.dataset("imported").unwrap();
+    assert_eq!(imported.read_i32().unwrap(), vec![42, 43, 44]);
+    assert_eq!(
+        imported.attrs().unwrap().get("origin"),
+        Some(&AttrValue::String("rw".into()))
+    );
+    assert_eq!(
+        reopened.dataset("original").unwrap().read_f64().unwrap(),
+        vec![1.0, 2.0, 3.0, 4.0]
+    );
+    drop(imported);
+    reopened.close().unwrap();
 }
 
 #[test]

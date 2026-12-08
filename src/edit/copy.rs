@@ -37,7 +37,7 @@ use crate::object_graph::ObjectId;
 use crate::object_graph::ObjectTree;
 use crate::object_graph::TraversalBudget;
 use crate::object_path::ObjectPathBuf;
-use crate::reader::OpenedSource;
+use crate::reader::{File, OpenedSource};
 use crate::shared_message::SharedResolver;
 use crate::source::{OriginalSource, Source};
 use crate::width::{FormatWidths, OffsetWidth};
@@ -75,28 +75,51 @@ impl WriteEngine {
         Ok(())
     }
 
-    /// Reads a source subtree from another file and stages its copy at `dst`.
+    /// Reads a source subtree from `source` and stages its copy at `dst`.
     ///
     /// The subtree is read before this call returns. The destination is written by the next
     /// [`commit`](Self::commit), which checks destination collisions.
     ///
     /// # Errors
     ///
-    /// Returns [`Error::EditUnsupported`] if the source is streamed, uses a userblock or
-    /// widths that differ from the destination's, either path is the root, or a live buffered
-    /// appender overlaps `dst`. Returns the read or preparation error if the source subtree cannot
-    /// be resolved or reproduced without references to storage in the source file.
+    /// Returns [`Error::EditUnsupported`] if `source` has a userblock or widths that differ from
+    /// the destination's, if either path is the root, or if a live buffered appender overlaps
+    /// `dst`. Returns the read or preparation error if the source subtree cannot be resolved or
+    /// reproduced without references to storage in `source`.
+    #[cfg(test)]
     pub fn copy_from(
         &mut self,
-        source: &crate::reader::File,
+        source: &File,
         src: &ObjectPathBuf,
         dst: &ObjectPathBuf,
     ) -> Result<(), Error> {
-        source.in_memory_image().ok_or(Error::EditUnsupported(
-            "cross-file copy requires a buffered source file (File::open or File::from_bytes), not a streaming one",
-        ))?;
-        let src_sb = source.superblock();
-        require_copy_widths(self.context.widths(), source.widths())?;
+        let tree = Self::prepare_copy_from(self.context.widths(), source, src, dst)?;
+        self.stage_copy_from(dst.clone(), tree)
+    }
+
+    /// Reads and validates a source subtree into an owned [`CopyTree`] for cross-file staging.
+    ///
+    /// Runs without locking the destination engine, so the caller can read a buffered, streaming,
+    /// or read-write `source` (including the destination file itself) before locking the
+    /// destination to call [`stage_copy_from`](Self::stage_copy_from). Resolves `src` against
+    /// `source`'s current superblock and verifies that every object in the subtree can be
+    /// reproduced in another file.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`Error::EditUnsupported`] if `source` has a userblock or widths that differ from
+    /// `destination_widths`, if either path is the root, if traversing the source subtree reaches
+    /// one object through more than one hard link, or if the subtree uses storage that cannot be
+    /// reproduced in another file. Returns [`Error::TraversalLimitExceeded`] if traversing the
+    /// source subtree exceeds the copy traversal limit. Propagates path-resolution, read, and
+    /// parse errors.
+    pub(crate) fn prepare_copy_from(
+        destination_widths: FormatWidths,
+        source: &File,
+        src: &ObjectPathBuf,
+        dst: &ObjectPathBuf,
+    ) -> Result<CopyTree, Error> {
+        require_copy_widths(destination_widths, source.widths())?;
         if !source.base_address().is_zero() {
             return Err(Error::EditUnsupported(
                 "cross-file copy requires the source file to have no userblock (base address 0)",
@@ -110,18 +133,23 @@ impl WriteEngine {
             return Err(Error::EditUnsupported("copy destination path is empty"));
         }
 
-        let tree = source.with_opened_source(|opened| {
+        source.with_opened_source_and_superblock(|opened, superblock| {
             let physical = opened.physical_view();
-            let bytes = physical.resident().ok_or(Error::EditUnsupported(
-                "cross-file copy requires a buffered source file (File::open or File::from_bytes), not a streaming one",
-            ))?;
-            let src_addr = crate::group::v2::resolve_path_any_from_bytes(
-                bytes,
-                source.access_mode(),
-                src_sb,
-                source.widths(),
-                &src.as_path(),
-            )?;
+            let src_addr = match physical.resident() {
+                Some(bytes) => crate::group::v2::resolve_path_any_from_bytes(
+                    bytes,
+                    source.access_mode(),
+                    superblock,
+                    source.widths(),
+                    &src.as_path(),
+                )?,
+                None => crate::group::v2::resolve_path_any(
+                    physical,
+                    source.access_mode(),
+                    superblock,
+                    &src.as_path(),
+                )?,
+            };
             Self::read_copy_subtree(
                 opened,
                 source.access_mode(),
@@ -129,10 +157,28 @@ impl WriteEngine {
                 true,
                 source.widths(),
             )
-        })?;
-        self.refuse_if_claimed(dst)?;
-        self.staged
-            .push(StagedOp::CopyObjectFrom(dst.clone(), tree));
+        })
+    }
+
+    /// Stages a prepared [`CopyTree`] at `dst` for the next [`commit`](Self::commit).
+    ///
+    /// [`commit`](Self::commit) checks destination collisions and parent groups before
+    /// publication.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`Error::EditUnsupported`] if `dst` is the root or if a live buffered appender
+    /// overlaps `dst`.
+    pub(crate) fn stage_copy_from(
+        &mut self,
+        dst: ObjectPathBuf,
+        tree: CopyTree,
+    ) -> Result<(), Error> {
+        if dst.is_empty() {
+            return Err(Error::EditUnsupported("copy destination path is empty"));
+        }
+        self.refuse_if_claimed(&dst)?;
+        self.staged.push(StagedOp::CopyObjectFrom(dst, tree));
         Ok(())
     }
 
@@ -421,7 +467,7 @@ pub(super) enum ObjModel {
 /// The objects below the root are [`CopyNode`]s in one list, and a group's links target them by
 /// [`CopyNodeId`], so a tree of any depth is checked, written, and dropped in constant stack
 /// space.
-pub(super) struct CopyTree {
+pub(crate) struct CopyTree {
     /// Every node below the root, each after the nodes its links target.
     descendants: Vec<CopyNode>,
     root: CopyNode,

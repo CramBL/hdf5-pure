@@ -20,7 +20,12 @@ fn chunked_public_copy_bounds_header_allocations(
     #[case] lengths: LengthWidth,
     #[case] padding: usize,
     #[case] case: &str,
-    #[values(CopySource::SameFile, CopySource::OtherFile)] operation: CopySource,
+    #[values(
+        CopySource::SameFile,
+        CopySource::OtherFile,
+        CopySource::OtherFileStreaming
+    )]
+    operation: CopySource,
 ) {
     let directory = tempfile::tempdir().unwrap();
     let source_path = directory.path().join("source.h5");
@@ -37,15 +42,18 @@ fn chunked_public_copy_bounds_header_allocations(
     let source_bytes = fs::read(&source_path).unwrap();
     let source_header = dataset_header(&source_bytes, widths);
     assert!(source_header.len() >= padding);
-    let source = File::open(&source_path).unwrap();
+    let source = match operation {
+        CopySource::OtherFileStreaming => File::open_streaming(&source_path).unwrap(),
+        CopySource::SameFile | CopySource::OtherFile => File::open(&source_path).unwrap(),
+    };
     assert_values(&source, "values", &attribute);
     let empty = builder(widths).finish().unwrap();
     let baseline = match operation {
         CopySource::SameFile => &source_bytes,
-        CopySource::OtherFile => &empty,
+        CopySource::OtherFile | CopySource::OtherFileStreaming => &empty,
     };
 
-    let region = format!("public_chunked_copy_{case}_{operation:?}");
+    let region = format!("copy_{case}_{operation:?}");
     let (file, measured) = measure_copy(
         &destination_path,
         baseline,
@@ -77,7 +85,7 @@ fn chunked_public_copy_bounds_header_allocations(
             13 * header + 20 * 1024,
             4 * header + 12 * 1024,
         ),
-        CopySource::OtherFile => (
+        CopySource::OtherFile | CopySource::OtherFileStreaming => (
             4 * header + 8 * 1024,
             header + 4 * 1024,
             8 * header + 16 * 1024,
@@ -123,8 +131,9 @@ fn builder(widths: FormatWidths) -> FileBuilder {
 
 #[derive(Clone, Copy, Debug)]
 enum CopySource {
-    SameFile,
     OtherFile,
+    OtherFileStreaming,
+    SameFile,
 }
 
 #[derive(Debug)]
@@ -155,7 +164,9 @@ fn measure_copy(
     let ((), stage) = allocation::measure(&format!("{region}_stage"), || {
         match operation {
             CopySource::SameFile => file.copy("values", "copied"),
-            CopySource::OtherFile => file.copy_from(source, "values", "copied"),
+            CopySource::OtherFile | CopySource::OtherFileStreaming => {
+                file.copy_from(source, "values", "copied")
+            }
         }
         .unwrap();
     });
