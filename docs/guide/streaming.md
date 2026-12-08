@@ -73,7 +73,7 @@ let values = file.dataset("signal")?.read_f64()?;
 # Ok::<(), hdf5_pure::Error>(())
 ```
 
-A `Read + Seek` needs no implementation of its own: [`ReadSeekSource`](crate::ReadSeekSource) wraps one. (Doing that to a `std::fs::File` is exactly [`File::open_streaming`](crate::File::open_streaming), which wraps it for you.)
+A `Read + Seek` needs no implementation of its own: [`ReadSeekSource`](crate::ReadSeekSource) wraps one. For a filesystem path, use [`File::open_streaming`](crate::File::open_streaming) directly.
 
 Two things are worth knowing before pointing this at a remote store:
 

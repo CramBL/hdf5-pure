@@ -71,13 +71,13 @@ impl Source for BorrowedHandle<'_> {
 
 #[cfg(test)]
 mod tests {
+    use std::fs;
     use std::io::{self, ErrorKind};
 
     use hdf5_pure_core::{FormatError, Source};
     use hdf5_pure_io::__private::ByteStore;
 
     use super::BorrowedHandle;
-    use crate::file;
     use crate::file_backend::FileBackend;
 
     #[derive(Debug)]
@@ -102,7 +102,7 @@ mod tests {
     fn reads_within_bounds_and_exposes_borrowed_file() {
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join("probe.bin");
-        file::write_file(&path, b"01234567").unwrap();
+        fs::write(&path, b"01234567").unwrap();
 
         let backing = FileBackend::open(&path).unwrap();
         let handle = BorrowedHandle::new(&backing, 8);
@@ -116,7 +116,7 @@ mod tests {
     fn read_past_recorded_length_returns_unexpected_source_eof_without_io_error() {
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join("bounded.bin");
-        file::write_file(&path, b"01234567").unwrap();
+        fs::write(&path, b"01234567").unwrap();
 
         let backing = FileBackend::open(&path).unwrap();
         let handle = BorrowedHandle::new(&backing, 4);
@@ -139,7 +139,7 @@ mod tests {
     fn finish_restores_captured_io_error_once_on_short_backing_file() {
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join("truncated.bin");
-        file::write_file(&path, b"ab").unwrap();
+        fs::write(&path, b"ab").unwrap();
 
         let backing = FileBackend::open(&path).unwrap();
         let handle = BorrowedHandle::new(&backing, 8);

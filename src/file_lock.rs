@@ -13,17 +13,17 @@
 //! writer, including a page-buffered session. The caller must ensure that the writer has
 //! stopped, since the exclusive-lock attempt cannot exclude a live SWMR writer.
 
-use std::fs::File;
 use std::path::Path;
 
 use hdf5_pure_format::__private::write;
-use hdf5_pure_fs::__private::{self as os_fs, FileBackend, LockError, LockMode};
+use hdf5_pure_fs::__private::{BorrowedHandle, FileBackend, LockError, LockMode};
 
 use crate::SuperblockStatusFlag;
 use crate::SuperblockStatusFlags;
 use crate::SuperblockVersion;
 use crate::error::Error;
 use crate::image::ByteStore;
+use crate::source::SourceReader;
 use crate::superblock::{self, LocatedSuperblock, Superblock};
 
 /// Policy for OS advisory file locking when opening a file for editing.
@@ -59,18 +59,24 @@ impl From<FileLocking> for LockMode {
     }
 }
 
-/// Acquire an **exclusive** advisory lock on `handle` for a writer open.
+/// Attempts a non-blocking exclusive advisory lock on `file` for a writer open.
 ///
-/// Non-blocking: if another process holds a conflicting lock, this returns
-/// [`Error::FileLocked`] immediately rather than waiting. The lock is released
-/// when `handle` is dropped (or the process exits, including on a crash).
+/// Resolves `requested` against `HDF5_USE_FILE_LOCKING` before locking. The OS releases the lock
+/// when `file` is dropped or the process exits.
+///
+/// # Errors
+///
+/// Returns [`Error::FileLocked`] naming `path` if another handle holds a conflicting lock and the
+/// resolved mode is [`LockMode::Enabled`] or [`LockMode::BestEffort`], or [`Error::Io`] if locking
+/// fails with an I/O error and the resolved mode is [`LockMode::Enabled`].
 pub(crate) fn acquire_exclusive(
-    handle: &File,
+    file: &FileBackend,
     requested: FileLocking,
     path: &Path,
 ) -> Result<(), Error> {
     let mode = LockMode::from(requested).resolve_env();
-    os_fs::try_lock_exclusive(handle, mode).map_err(|error| map_lock_error(error, path))
+    file.try_lock_exclusive(mode)
+        .map_err(|error| map_lock_error(error, path))
 }
 
 fn map_lock_error(error: LockError, path: &Path) -> Error {
@@ -328,16 +334,17 @@ pub(crate) fn check_status_flags(
 /// Returns [`Error::FileLocked`], [`Error::Io`], or [`Error::Format`] under the conditions
 /// documented by [`crate::File::clear_status_flags`].
 pub(crate) fn clear_status_flags_at(path: &Path) -> Result<(), Error> {
-    let mut handle = os_fs::open_read_write(path).map_err(Error::Io)?;
+    let mut file = FileBackend::open_rw(path).map_err(Error::Io)?;
     // With locking enabled, a conflicting lock prevents clearing flags. A SWMR writer runs
     // without a lock, so the caller must ensure that it has stopped.
-    acquire_exclusive(&handle, FileLocking::Enabled, path)?;
-    let data = os_fs::read_all_from_start(&mut handle).map_err(Error::Io)?;
+    acquire_exclusive(&file, FileLocking::Enabled, path)?;
+    let len = file.refresh_len().map_err(Error::Io)?;
+    let probe = BorrowedHandle::new(&file, len);
     let LocatedSuperblock {
         address,
         superblock: mut sb,
         ..
-    } = superblock::read(data.as_slice())?;
+    } = probe.finish(superblock::read(&SourceReader::new(&probe)).map_err(Error::from))?;
     if matches!(
         sb.version(),
         SuperblockVersion::Zero | SuperblockVersion::One
@@ -352,7 +359,6 @@ pub(crate) fn clear_status_flags_at(path: &Path) -> Result<(), Error> {
     sb.set_consistency_flags(SuperblockStatusFlags::new())?;
     let mut bytes = [0; write::Superblock::MAX_ENCODED_SIZE];
     let len = write::Superblock::new(&sb)?.write_into(&mut bytes)?;
-    let mut file = FileBackend::from_std(handle).map_err(Error::Io)?;
     file.write_all_at(address.get(), &bytes[..len])
         .map_err(Error::Io)?;
     file.sync_data().map_err(Error::Io)?;
@@ -361,7 +367,6 @@ pub(crate) fn clear_status_flags_at(path: &Path) -> Result<(), Error> {
 
 #[cfg(test)]
 mod tests {
-    use std::fs::OpenOptions;
     use std::io;
 
     use hdf5_pure_core::__private::SuperblockFields;
@@ -409,20 +414,10 @@ mod tests {
     fn acquire_exclusive_reports_file_locked_on_contending_handle() {
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join("locked.h5");
-        let first = OpenOptions::new()
-            .create(true)
-            .truncate(true)
-            .read(true)
-            .write(true)
-            .open(&path)
-            .unwrap();
-        let second = OpenOptions::new()
-            .read(true)
-            .write(true)
-            .open(&path)
-            .unwrap();
+        let first = FileBackend::create(&path).unwrap();
+        let second = FileBackend::open_rw(&path).unwrap();
 
-        os_fs::try_lock_exclusive(&first, LockMode::Enabled).unwrap();
+        first.try_lock_exclusive(LockMode::Enabled).unwrap();
         let err = acquire_exclusive(&second, FileLocking::Enabled, &path).unwrap_err();
         assert_file_locked(err, &path);
         drop(second);
