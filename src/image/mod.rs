@@ -14,10 +14,10 @@ mod tests;
 
 pub(crate) use hdf5_pure_fs::__private::BorrowedHandle;
 pub(crate) use hdf5_pure_fs::__private::FileBackend;
-pub(crate) use hdf5_pure_io::__private::ByteStore;
+pub(crate) use hdf5_pure_io::__private::BufferedStorage;
 pub(crate) use hdf5_pure_io::__private::FileImage;
-pub(crate) use hdf5_pure_io::__private::HandleImage;
-pub(crate) use hdf5_pure_io::__private::ImageError;
+pub(crate) use hdf5_pure_io::__private::StorageBackend;
+pub(crate) use hdf5_pure_io::__private::StorageError;
 pub(crate) use hdf5_pure_io::__private::WriteBuffering;
 
 #[cfg(test)]

@@ -26,11 +26,11 @@ use crate::chunk_index_inplace::Store;
 use crate::edit::AppendBuilder;
 use crate::edit::AppendTarget;
 use crate::edit::WriteEngine;
+use crate::image::BufferedStorage;
 use crate::image::FileBackend;
 use crate::image::FileImage;
-use crate::image::HandleImage;
-use crate::image::ImageError;
 use crate::image::LoggedStore;
+use crate::image::StorageError;
 use crate::image::WriteBuffering;
 use crate::object_path::ObjectPathBuf;
 use crate::source::MetadataCacheConfig;
@@ -243,7 +243,7 @@ fn persistent_settlement_failure_preserves_publication_order(
     let failed = Arc::new(AtomicBool::new(false));
     let mut engine = WriteEngine::open_imaged(&path, Some(FileLocking::Enabled), |handle, len| {
         Ok(Box::new(FailingImage {
-            inner: HandleImage::new(
+            inner: BufferedStorage::new(
                 LoggedStore::new(handle),
                 len,
                 MetadataCacheConfig::disabled(),
@@ -363,7 +363,7 @@ fn ownership_publication_failure_preserves_known_free_space(
     let failed = Arc::new(AtomicBool::new(false));
     let mut engine = WriteEngine::open_imaged(&path, Some(FileLocking::Enabled), |handle, len| {
         Ok(Box::new(FailingImage {
-            inner: HandleImage::new(
+            inner: BufferedStorage::new(
                 LoggedStore::new(handle),
                 len,
                 MetadataCacheConfig::disabled(),
@@ -435,7 +435,7 @@ fn releasing_spare_for_a_deletion_preserves_ownership_on_failure(
     let failed = Arc::new(AtomicBool::new(false));
     let mut engine = WriteEngine::open_imaged(&path, Some(FileLocking::Enabled), |handle, len| {
         Ok(Box::new(FailingImage {
-            inner: HandleImage::new(
+            inner: BufferedStorage::new(
                 LoggedStore::new(handle),
                 len,
                 MetadataCacheConfig::disabled(),
@@ -511,7 +511,7 @@ enum Failure {
 }
 
 struct FailingImage {
-    inner: HandleImage<LoggedStore<FileBackend>>,
+    inner: BufferedStorage<LoggedStore<FileBackend>>,
     failure: Failure,
     armed: Arc<AtomicBool>,
     failed: Arc<AtomicBool>,
@@ -519,9 +519,9 @@ struct FailingImage {
 }
 
 impl FailingImage {
-    fn fail(&self) -> Result<(), ImageError<IoError>> {
+    fn fail(&self) -> Result<(), StorageError<IoError>> {
         self.failed.store(true, Ordering::Relaxed);
-        Err(ImageError::Storage(IoError::other(
+        Err(StorageError::Backend(IoError::other(
             "persistent aggregate settlement failure",
         )))
     }
@@ -534,7 +534,7 @@ impl FailingImage {
 impl FileImage for FailingImage {
     type Error = IoError;
 
-    fn disk_bytes(&self) -> Result<Vec<u8>, ImageError<IoError>> {
+    fn disk_bytes(&self) -> Result<Vec<u8>, StorageError<IoError>> {
         self.inner.disk_bytes()
     }
 
@@ -542,7 +542,7 @@ impl FileImage for FailingImage {
         self.inner.read_disk_at(offset, bytes)
     }
 
-    fn append(&mut self, bytes: &[u8]) -> Result<u64, ImageError<IoError>> {
+    fn append(&mut self, bytes: &[u8]) -> Result<u64, StorageError<IoError>> {
         if self.enabled()
             && (matches!(self.failure, Failure::TailWrite)
                 || (matches!(self.failure, Failure::ManagerWrite)
@@ -553,7 +553,7 @@ impl FileImage for FailingImage {
         self.inner.append(bytes)
     }
 
-    fn write_at(&mut self, offset: u64, bytes: &[u8]) -> Result<(), ImageError<IoError>> {
+    fn write_at(&mut self, offset: u64, bytes: &[u8]) -> Result<(), StorageError<IoError>> {
         if self.enabled() {
             if offset == 0 && matches!(self.failure, Failure::BeforePublish) {
                 return self.fail();
@@ -575,7 +575,7 @@ impl FileImage for FailingImage {
         Ok(())
     }
 
-    fn truncate(&mut self, length: u64) -> Result<(), ImageError<IoError>> {
+    fn truncate(&mut self, length: u64) -> Result<(), StorageError<IoError>> {
         if self.enabled() && matches!(self.failure, Failure::BeforeTruncate) {
             return self.fail();
         }
@@ -586,11 +586,11 @@ impl FileImage for FailingImage {
         Ok(())
     }
 
-    fn sync_data(&mut self) -> Result<(), ImageError<IoError>> {
+    fn sync_data(&mut self) -> Result<(), StorageError<IoError>> {
         self.inner.sync_data()
     }
 
-    fn sync_all(&mut self) -> Result<(), ImageError<IoError>> {
+    fn sync_all(&mut self) -> Result<(), StorageError<IoError>> {
         self.inner.sync_all()?;
         if self.enabled() && self.published && matches!(self.failure, Failure::Barrier) {
             return self.fail();
@@ -598,11 +598,11 @@ impl FileImage for FailingImage {
         Ok(())
     }
 
-    fn ordering_barrier(&mut self) -> Result<(), ImageError<IoError>> {
+    fn ordering_barrier(&mut self) -> Result<(), StorageError<IoError>> {
         self.inner.ordering_barrier()
     }
 
-    fn flush(&mut self) -> Result<(), ImageError<IoError>> {
+    fn flush(&mut self) -> Result<(), StorageError<IoError>> {
         self.inner.flush()
     }
 
@@ -610,7 +610,7 @@ impl FileImage for FailingImage {
         self.inner.discard_pending_writes();
     }
 
-    fn set_write_buffering(&mut self, mode: WriteBuffering) -> Result<(), ImageError<IoError>> {
+    fn set_write_buffering(&mut self, mode: WriteBuffering) -> Result<(), StorageError<IoError>> {
         self.inner.set_write_buffering(mode)
     }
 }

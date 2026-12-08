@@ -9,7 +9,7 @@ use crate::metadata_cache::LockedMetadataCache;
 
 use super::buffer::{BufferedWrites, WriteBuffering};
 use super::file_image::FileImage;
-use super::store::{self, ByteStore, ImageError};
+use super::storage::{self, StorageBackend, StorageError};
 use super::zeros;
 
 /// A store-backed image whose reads use positioned I/O against the backing store, served through
@@ -29,7 +29,7 @@ use super::zeros;
 ///
 /// Every read overlays pending writes from [`BufferedWrites`] onto bytes read from the backing
 /// store until those writes are flushed.
-pub struct HandleImage<S: ByteStore> {
+pub struct BufferedStorage<S: StorageBackend> {
     writes: BufferedWrites<S>,
     /// Logical end-of-file, initialized from the store length at open.
     ///
@@ -39,7 +39,7 @@ pub struct HandleImage<S: ByteStore> {
     metadata_cache: LockedMetadataCache,
 }
 
-impl<S: ByteStore> HandleImage<S> {
+impl<S: StorageBackend> BufferedStorage<S> {
     /// Wraps a backing `store` whose current length is `len`, caching metadata reads under
     /// `cache` (use [`MetadataCacheConfig::disabled`] to disable caching).
     pub fn new(store: S, len: u64, cache: MetadataCacheConfig) -> Self {
@@ -61,7 +61,7 @@ impl<S: ByteStore> HandleImage<S> {
     }
 }
 
-impl<S: ByteStore> Source for HandleImage<S> {
+impl<S: StorageBackend> Source for BufferedStorage<S> {
     fn len(&self) -> u64 {
         self.len
     }
@@ -74,7 +74,7 @@ impl<S: ByteStore> Source for HandleImage<S> {
     /// end of a store is an error, not a short read. Those addresses are covered
     /// by the pending writes that created them, which the overlay then supplies.
     fn read_at(&self, offset: u64, buf: &mut [u8]) -> Result<(), FormatError> {
-        let end = store::checked_range_end(offset, buf.len(), self.len)?;
+        let end = storage::checked_range_end(offset, buf.len(), self.len)?;
         let stored = self.writes.stored_len();
         // Where the backing store runs out inside this window: everything below comes
         // from the store, everything above it exists only as a pending write.
@@ -117,10 +117,10 @@ impl<S: ByteStore> Source for HandleImage<S> {
     }
 }
 
-impl<S: ByteStore> FileImage for HandleImage<S> {
+impl<S: StorageBackend> FileImage for BufferedStorage<S> {
     type Error = S::Error;
 
-    fn disk_bytes(&self) -> Result<Vec<u8>, ImageError<S::Error>> {
+    fn disk_bytes(&self) -> Result<Vec<u8>, StorageError<S::Error>> {
         self.writes.disk_bytes()
     }
 
@@ -128,7 +128,7 @@ impl<S: ByteStore> FileImage for HandleImage<S> {
         self.writes.read_stored_at(offset, bytes)
     }
 
-    fn append(&mut self, bytes: &[u8]) -> Result<u64, ImageError<S::Error>> {
+    fn append(&mut self, bytes: &[u8]) -> Result<u64, StorageError<S::Error>> {
         let addr = self.len;
         let new_len = addr
             .checked_add(bytes.len() as u64)
@@ -148,16 +148,16 @@ impl<S: ByteStore> FileImage for HandleImage<S> {
         Ok(addr)
     }
 
-    fn write_at(&mut self, offset: u64, bytes: &[u8]) -> Result<(), ImageError<S::Error>> {
+    fn write_at(&mut self, offset: u64, bytes: &[u8]) -> Result<(), StorageError<S::Error>> {
         // Reject ranges past `len` before writing so an out-of-bounds write cannot extend the
         // backing store behind the logical `len` cursor.
-        let end = store::checked_range_end(offset, bytes.len(), self.len)?;
+        let end = storage::checked_range_end(offset, bytes.len(), self.len)?;
         debug_assert!(end <= self.len);
         self.invalidate(offset, bytes.len() as u64);
         self.writes.write_at(offset, bytes)
     }
 
-    fn fill_zeros(&mut self, range: FileRange) -> Result<(), ImageError<S::Error>> {
+    fn fill_zeros(&mut self, range: FileRange) -> Result<(), StorageError<S::Error>> {
         let append = zeros::appends(range, self.len())?;
         let bypass = self.writes.begin_zero_range(range.length())?;
         zeros::emit(range, |offset, bytes| {
@@ -170,7 +170,7 @@ impl<S: ByteStore> FileImage for HandleImage<S> {
         })
     }
 
-    fn truncate(&mut self, len: u64) -> Result<(), ImageError<S::Error>> {
+    fn truncate(&mut self, len: u64) -> Result<(), StorageError<S::Error>> {
         if len > self.len {
             return Err(FormatError::UnexpectedSourceEof {
                 expected: len,
@@ -184,19 +184,19 @@ impl<S: ByteStore> FileImage for HandleImage<S> {
         Ok(())
     }
 
-    fn sync_data(&mut self) -> Result<(), ImageError<S::Error>> {
+    fn sync_data(&mut self) -> Result<(), StorageError<S::Error>> {
         self.writes.sync_data()
     }
 
-    fn sync_all(&mut self) -> Result<(), ImageError<S::Error>> {
+    fn sync_all(&mut self) -> Result<(), StorageError<S::Error>> {
         self.writes.sync_all()
     }
 
-    fn ordering_barrier(&mut self) -> Result<(), ImageError<S::Error>> {
+    fn ordering_barrier(&mut self) -> Result<(), StorageError<S::Error>> {
         self.writes.ordering_barrier()
     }
 
-    fn flush(&mut self) -> Result<(), ImageError<S::Error>> {
+    fn flush(&mut self) -> Result<(), StorageError<S::Error>> {
         self.writes.flush()
     }
 
@@ -204,7 +204,7 @@ impl<S: ByteStore> FileImage for HandleImage<S> {
         self.writes.discard_pending_writes();
     }
 
-    fn set_write_buffering(&mut self, mode: WriteBuffering) -> Result<(), ImageError<S::Error>> {
+    fn set_write_buffering(&mut self, mode: WriteBuffering) -> Result<(), StorageError<S::Error>> {
         self.writes.set_mode(mode)
     }
 }
