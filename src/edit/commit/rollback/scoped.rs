@@ -140,7 +140,7 @@ fn issue_writes(engine: &mut WriteEngine) -> Result<(), Error> {
 fn restore_issued_writes(engine: &mut WriteEngine, checkpoint: usize, refusal: Error) -> Error {
     let restore = engine
         .undo_inplace_since(checkpoint)
-        .and_then(|()| engine.image.flush());
+        .and_then(|()| engine.image.flush().map_err(Error::from));
     match restore {
         Ok(()) => refusal,
         Err(restore) => {

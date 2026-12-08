@@ -544,7 +544,6 @@ pub(crate) mod chunk_index_inplace;
 pub(crate) mod edit;
 #[cfg(feature = "std")]
 pub(crate) mod file_lock;
-#[cfg(feature = "std")]
 pub(crate) mod image;
 #[cfg(all(test, feature = "std"))]
 pub(crate) mod page_publication_failure;

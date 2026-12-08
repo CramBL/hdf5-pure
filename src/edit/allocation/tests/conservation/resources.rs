@@ -28,8 +28,6 @@ use crate::edit::WriteEngine;
 use crate::edit::allocation::State;
 use crate::file_lock::FileLocking;
 use crate::image::CountingImage;
-use crate::image::FileImage;
-use crate::image::HandleImage;
 use crate::image::WriteBuffering;
 use crate::source::MetadataCacheConfig;
 
@@ -349,12 +347,10 @@ fn open(
     calls: Arc<AtomicU64>,
 ) -> WriteEngine {
     let mut engine = WriteEngine::open_imaged(path, Some(FileLocking::Enabled), |handle, len| {
-        let image: Box<dyn FileImage> = match backing {
-            MemoryStrategy::Bounded => Box::new(HandleImage::new(
-                handle,
-                len,
-                MetadataCacheConfig::disabled(),
-            )),
+        let image = match backing {
+            MemoryStrategy::Bounded => {
+                WriteEngine::handle_image(handle, len, MetadataCacheConfig::disabled())
+            }
             MemoryStrategy::Mirrored => Box::new(WriteEngine::read_mirror(handle)?),
             MemoryStrategy::Auto => panic!("resource test requires an explicit backing"),
         };

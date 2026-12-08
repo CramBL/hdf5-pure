@@ -55,7 +55,6 @@ use crate::fractal_heap_storage::FractalHeapAllocation;
 use crate::free_space_manager;
 use crate::free_space_manager::EncodedManager;
 use crate::image::CountingImage;
-use crate::image::HandleImage;
 use crate::image::WriteBuffering;
 use crate::link_info::LinkInfoMessage;
 use crate::message_flags::MessageFlags;
@@ -374,11 +373,7 @@ pub(in crate::edit) fn open_counted_engine_with_bytes(
     let engine = WriteEngine::open_imaged(path, Some(FileLocking::Enabled), |handle, len| {
         Ok(Box::new(
             CountingImage::new(
-                Box::new(HandleImage::new(
-                    handle,
-                    len,
-                    MetadataCacheConfig::disabled(),
-                )),
+                WriteEngine::handle_image(handle, len, MetadataCacheConfig::disabled()),
                 bytes,
                 Arc::default(),
             )
@@ -402,12 +397,10 @@ pub(crate) fn open_observed_engine(
     reads: Arc<Mutex<Vec<FileRange>>>,
 ) -> WriteEngine {
     let mut session = WriteEngine::open_imaged(path, Some(FileLocking::Enabled), |handle, len| {
-        let image: Box<dyn crate::image::FileImage> = match backing {
-            EditBacking::Bounded => Box::new(HandleImage::new(
-                handle,
-                len,
-                MetadataCacheConfig::disabled(),
-            )),
+        let image = match backing {
+            EditBacking::Bounded => {
+                WriteEngine::handle_image(handle, len, MetadataCacheConfig::disabled())
+            }
             EditBacking::Mirrored => Box::new(WriteEngine::read_mirror(handle)?),
         };
         Ok(Box::new(
@@ -585,7 +578,7 @@ impl WriteEngine {
     /// Returns [`Error::Io`] if reading the length or bytes fails, or [`Error::Format`] if the
     /// length exceeds [`usize::MAX`].
     pub(crate) fn disk_bytes(&self) -> Result<Vec<u8>, Error> {
-        self.image.disk_bytes()
+        self.image.disk_bytes().map_err(Error::from)
     }
 
     /// Asserts complete ownership analysis and coverage of every selected allocation.

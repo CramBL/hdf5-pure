@@ -7,10 +7,10 @@ use rstest::rstest;
 use test_util::disk_log;
 use test_util::values::{GOLDEN_RATIO_SEED, Xorshift64};
 
-use super::persisted;
-use super::{
-    BorrowedHandle, BufferedWrites, FileImage, HandleImage, MirrorImage, SourceOnlyImage,
-    WriteBuffering,
+use super::super::store;
+use super::super::{
+    BorrowedHandle, BufferedWrites, ByteStore, FileImage, HandleImage, ImageError, LoggedStore,
+    MirrorImage, OsFile, SourceOnlyImage, WriteBuffering,
 };
 use crate::address::{AddressMap, ImageFormat};
 use crate::convert::Narrow;
@@ -29,10 +29,10 @@ fn handle_acquisition_distinguishes_source_bounds_and_io(
 
     let path = test_util::temp::temp_path("source.h5");
     fs::write(&path, []).unwrap();
-    let handle = fs::File::open(&path).unwrap();
-    let error =
-        persisted::read_at_handle_io(&handle, recorded_length, 0, &mut vec![0; read_length])
-            .unwrap_err();
+    let file = OsFile::new(fs::File::open(&path).unwrap());
+    let error = Error::from(
+        store::read_bounded(&file, recorded_length, 0, &mut vec![0; read_length]).unwrap_err(),
+    );
     if recorded_length == 0 {
         let Error::Format(FormatError::UnexpectedSourceEof {
             expected,
@@ -65,8 +65,8 @@ fn opening_sources_preserve_read_failures(
 
     let path = test_util::temp::temp_path("truncated.h5");
     fs::write(&path, []).unwrap();
-    let handle = fs::File::open(&path).unwrap();
-    let source = BorrowedHandle::new(&handle, recorded_length);
+    let file = OsFile::new(fs::File::open(&path).unwrap());
+    let source = BorrowedHandle::new(&file, recorded_length);
     let error = if probe {
         source.finish(source.read_exact_at(0, 4))
     } else {
@@ -131,8 +131,8 @@ fn completed_manager_acquisition_preserves_context_and_io(#[case] read: ManagerR
     bytes.truncate(actual_len);
     let path = test_util::temp::temp_path("acquisition.h5");
     fs::write(&path, bytes).unwrap();
-    let handle = fs::File::open(&path).unwrap();
-    let source = BorrowedHandle::new(&handle, recorded_len);
+    let file = OsFile::new(fs::File::open(&path).unwrap());
+    let source = BorrowedHandle::new(&file, recorded_len);
     let info = FileSpaceInfoFields {
         strategy: FileSpaceStrategy::FsmAggr,
         persist: true,
@@ -212,14 +212,13 @@ enum Backing {
 
 const BACKINGS: [Backing; 2] = [Backing::Mirror, Backing::Handle];
 
-/// Open a fresh file holding `initial`, wrapped in the given backing. The
-/// handle image caches metadata reads, so the cache is exercised rather
-/// than configured away.
+/// Open a fresh file holding `initial`, wrapped in `backing`. The handle image
+/// caches metadata reads, so the cache stays active.
 fn image(
     dir: &std::path::Path,
     initial: &[u8],
     backing: Backing,
-) -> (std::path::PathBuf, Box<dyn FileImage>) {
+) -> (std::path::PathBuf, Box<dyn FileImage<Error = IoError>>) {
     let path = dir.join(std::format!("{backing:?}.bin"));
     std::fs::write(&path, initial).unwrap();
     let handle = fs::OpenOptions::new()
@@ -227,10 +226,11 @@ fn image(
         .write(true)
         .open(&path)
         .unwrap();
-    let img: Box<dyn FileImage> = match backing {
-        Backing::Mirror => Box::new(MirrorImage::new(handle, initial.to_vec())),
+    let store = LoggedStore::new(OsFile::new(handle));
+    let img: Box<dyn FileImage<Error = IoError>> = match backing {
+        Backing::Mirror => Box::new(MirrorImage::new(store, initial.to_vec())),
         Backing::Handle => Box::new(HandleImage::new(
-            handle,
+            store,
             initial.len() as u64,
             MetadataCacheConfig::new(64 * 1024),
         )),
@@ -240,7 +240,7 @@ fn image(
 
 /// The whole image read back through [`Source`], which is the interface
 /// every parser above this layer uses.
-fn bytes(img: &dyn FileImage) -> Vec<u8> {
+fn bytes(img: &dyn FileImage<Error = IoError>) -> Vec<u8> {
     let mut buf = vec![0u8; img.len().to_usize().unwrap()];
     img.read_at(0, &mut buf).unwrap();
     buf
@@ -250,7 +250,7 @@ fn bytes(img: &dyn FileImage) -> Vec<u8> {
 /// image reports and what is on disk agree. A primitive that updates only
 /// one side is the defect that would otherwise surface as a corrupt file
 /// much later.
-fn assert_in_sync(path: &std::path::Path, img: &dyn FileImage, backing: Backing) {
+fn assert_in_sync(path: &std::path::Path, img: &dyn FileImage<Error = IoError>, backing: Backing) {
     let on_disk = std::fs::read(path).unwrap();
     assert_eq!(
         img.len(),
@@ -319,7 +319,7 @@ fn rejected_handle_writes_preserve_the_image(
     let dir = tempfile::tempdir().unwrap();
     let (path, mut img) = image(dir.path(), b"abcdef", Backing::Handle);
     let error = img.write_at(offset, data).unwrap_err();
-    let Error::Format(actual) = error else {
+    let ImageError::Format(actual) = error else {
         panic!("expected a format error, got {error:?}");
     };
     assert_eq!(actual, expected);
@@ -361,7 +361,7 @@ fn append_after_truncate_lands_at_the_new_end() {
     }
 }
 
-/// Reads go through `Source`, so they must observe writes immediately —
+/// Reads go through `Source`, so they must observe writes immediately because
 /// the engine plans its next edit against bytes it just wrote.
 #[test]
 fn reads_observe_writes_immediately() {
@@ -380,8 +380,8 @@ fn reads_observe_writes_immediately() {
 }
 
 /// The same, through the *cached* read path: a metadata read taken before a
-/// write must not survive it. This is the handle image's own hazard — the
-/// mirror has no cache to go stale — but it runs on both so the case is
+/// write must not survive it. This is the handle image's own hazard, since the
+/// mirror has no cache to go stale, but it runs on both so the case is
 /// stated once.
 #[test]
 fn cached_reads_observe_writes_immediately() {
@@ -413,7 +413,7 @@ fn shared_handle_metadata_owners_survive_writes_and_cache_invalidation(
         .write(true)
         .open(&path)
         .unwrap();
-    let mut image = HandleImage::new(handle, 8, MetadataCacheConfig::new(8));
+    let mut image = HandleImage::new(OsFile::new(handle), 8, MetadataCacheConfig::new(8));
     image.set_write_buffering(buffering).unwrap();
     let before = image.read_metadata(0, 4).unwrap().shared().unwrap();
     let untouched = image.read_metadata(4, 4).unwrap().shared().unwrap();
@@ -461,7 +461,7 @@ fn shared_handle_metadata_owners_survive_writes_and_cache_invalidation(
 /// and a read cached before the truncate must not resurface.
 ///
 /// What this pins is `truncate`'s invalidation, not `append`'s: for an image
-/// that refuses reads past end-of-file the two overlap, and deleting the call
+/// that rejects reads past end-of-file the two overlap, and deleting the call
 /// in `append` leaves this green. See the trait's `append` contract for why
 /// the call stays anyway.
 #[test]
@@ -514,13 +514,13 @@ fn gathering(
     initial: &[u8],
     backing: Backing,
     mode: WriteBuffering,
-) -> (std::path::PathBuf, Box<dyn FileImage>) {
+) -> (std::path::PathBuf, Box<dyn FileImage<Error = IoError>>) {
     gathering_named(dir, "g", initial, backing, mode)
 }
 
 /// The same, under a caller-chosen name. A test that holds two images at once
-/// needs it: [`image`] names its file after the backing alone, so two of them
-/// would share a path — and the first, still alive and still flushing on drop,
+/// needs it: [`image`] derives its file name from the backing alone, so two of them
+/// would share a path, and the first, still alive and still flushing on drop,
 /// would be writing into a file the second had truncated.
 fn gathering_named(
     dir: &std::path::Path,
@@ -528,7 +528,7 @@ fn gathering_named(
     initial: &[u8],
     backing: Backing,
     mode: WriteBuffering,
-) -> (std::path::PathBuf, Box<dyn FileImage>) {
+) -> (std::path::PathBuf, Box<dyn FileImage<Error = IoError>>) {
     let path = dir.join(std::format!("{name}_{backing:?}.bin"));
     std::fs::write(&path, initial).unwrap();
     let handle = fs::OpenOptions::new()
@@ -536,10 +536,11 @@ fn gathering_named(
         .write(true)
         .open(&path)
         .unwrap();
-    let mut img: Box<dyn FileImage> = match backing {
-        Backing::Mirror => Box::new(MirrorImage::new(handle, initial.to_vec())),
+    let store = LoggedStore::new(OsFile::new(handle));
+    let mut img: Box<dyn FileImage<Error = IoError>> = match backing {
+        Backing::Mirror => Box::new(MirrorImage::new(store, initial.to_vec())),
         Backing::Handle => Box::new(HandleImage::new(
-            handle,
+            store,
             initial.len() as u64,
             MetadataCacheConfig::new(64 * 1024),
         )),
@@ -551,8 +552,8 @@ fn gathering_named(
 /// The engine plans its next edit against bytes it just wrote, so a gathered
 /// write has to read back through the image even while the file still holds
 /// the old ones. That divide is the whole hazard the gathering introduces,
-/// and it runs on both backings because they answer it differently: the
-/// mirror is already current, the handle image overlays.
+/// and it runs on both backings because they serve buffered reads differently:
+/// the mirror is already current, and the handle image overlays pending writes.
 #[test]
 fn a_gathered_write_reads_back_before_it_reaches_the_file() {
     let dir = tempfile::tempdir().unwrap();
@@ -574,9 +575,9 @@ fn a_gathered_write_reads_back_before_it_reaches_the_file() {
             "{backing:?}: nothing was to be issued yet"
         );
 
-        // A read that *starts inside* a pending run, rather than at or before
-        // it. The overlay has to walk back to the run covering the window's
-        // first byte; starting the walk at the window would miss it, and the
+        // A read that *starts inside* a pending run, not at or before it.
+        // The overlay has to walk back to the run covering the window's
+        // first byte. Starting the walk at the window would miss it, and the
         // reader would get the stale byte off the disk.
         let mut inner = [0u8; 1];
         img.read_at(2, &mut inner).unwrap();
@@ -590,10 +591,10 @@ fn a_gathered_write_reads_back_before_it_reaches_the_file() {
     }
 }
 
-/// Two writes into one page cost one write; the same two, one page apart,
+/// Two writes into one page cost one write. The same two, one page apart,
 /// cost two. The join reads the clean bytes between them back, so it must
-/// leave them alone — the case where "one write per page" would otherwise be
-/// implemented by writing zeros over a neighbor.
+/// leave them alone. Otherwise, "one write per page" would write zeros over
+/// a neighbor.
 #[test]
 fn writes_sharing_a_page_are_issued_as_one() {
     let dir = tempfile::tempdir().unwrap();
@@ -637,7 +638,7 @@ fn writes_sharing_a_page_are_issued_as_one() {
     }
 }
 
-/// A write over a gathered one replaces it rather than racing it to the
+/// A write over a gathered one replaces it without racing it to the
 /// file: the superblock is rewritten twice within one in-place append, and
 /// the second is the one that must land.
 #[test]
@@ -678,7 +679,7 @@ fn a_barrier_issues_what_was_gathered() {
 ///
 /// The result alone cannot say this: writing a doomed run and then cutting it
 /// off leaves the same file, which is why the count is asserted. What it buys
-/// is real — a commit that appends and then trims can otherwise write out
+/// is real: a commit that appends and then trims can otherwise write out
 /// every byte it is about to discard, which is the write amplification this
 /// whole layer exists to remove.
 #[test]
@@ -715,7 +716,7 @@ fn truncate_discards_the_gathered_bytes_past_the_cut_rather_than_writing_them() 
 }
 
 /// After a truncate, the image's idea of the file's real length is the
-/// truncated one — so a later append reads back as what was appended, not as
+/// truncated one, so a later append reads back as what was appended, not as
 /// the end of a file that is no longer there.
 ///
 /// The bounded image serves a read by taking what exists on disk and patching
@@ -739,14 +740,13 @@ fn a_truncate_leaves_the_real_length_where_a_later_append_can_read_back() {
     }
 }
 
-/// In the general merge — the path taken when a write joins runs on both
-/// sides of it rather than landing inside one — the new bytes still win over
-/// the older run they overlap.
+/// In the general merge (the path taken when a write joins runs on both
+/// sides of it), the new bytes still win over the older run they overlap.
 ///
 /// `a_later_write_wins_over_the_gathered_one_it_covers` pins the same rule on
 /// the wholly-contained fast path. This is the other branch, and it needs a
 /// write that *partly* overlaps a held run and reaches a second one, which no
-/// engine path happens to produce — so nothing else distinguishes copying the
+/// engine path happens to produce. Nothing else distinguishes copying the
 /// absorbed runs before the new bytes from copying them after.
 #[test]
 fn the_general_merge_also_lets_the_later_write_win() {
@@ -783,9 +783,10 @@ fn disk_inspection_preserves_pending_writes_and_reads_partial_growth(#[case] bac
         .open(&path)
         .unwrap();
     handle.try_lock().unwrap();
-    let mut image: Box<dyn FileImage> = match backing {
-        Backing::Mirror => Box::new(MirrorImage::new(handle, b"abcdef".to_vec())),
-        Backing::Handle => Box::new(HandleImage::new(handle, 6, MetadataCacheConfig::new(4096))),
+    let store = LoggedStore::new(OsFile::new(handle));
+    let mut image: Box<dyn FileImage<Error = IoError>> = match backing {
+        Backing::Mirror => Box::new(MirrorImage::new(store, b"abcdef".to_vec())),
+        Backing::Handle => Box::new(HandleImage::new(store, 6, MetadataCacheConfig::new(4096))),
     };
     image
         .set_write_buffering(WriteBuffering::Session {
@@ -802,7 +803,7 @@ fn disk_inspection_preserves_pending_writes_and_reads_partial_growth(#[case] bac
     assert!(disk_log::finish().events.is_empty());
     disk_log::fail_write_after(0, 8);
     let error = image.flush().unwrap_err();
-    let Error::Io(error) = error else {
+    let ImageError::Storage(error) = error else {
         panic!("expected injected write failure, got {error:?}");
     };
     assert_eq!(error.kind(), ErrorKind::Other);
@@ -850,7 +851,7 @@ fn explicit_flush_drains_session_buffering_without_changing_retention(#[case] ba
     drop(image);
 }
 
-/// Operation retention drains at every ordering barrier; session retention
+/// Operation retention drains at every ordering barrier. Session retention
 /// does not, which is the whole difference between the default and an
 /// explicit page buffer.
 #[test]
@@ -926,17 +927,17 @@ fn the_budget_drains_a_buffer_that_would_outgrow_it() {
 /// satisfies both, since until it succeeds nothing is doomed.
 ///
 /// Asserted through a read-only handle, which is the cheapest `set_len`
-/// failure there is. No engine path reaches this today — the one
+/// failure there is. No engine path reaches this today: the one
 /// `FileImage::truncate` caller barriers first, so the buffer is always
-/// empty by the time it arrives — which is exactly why it needs a test: the
-/// suite cannot otherwise tell this order from the one that loses the write.
+/// empty by the time it arrives. That is why it needs a test: the suite
+/// cannot otherwise distinguish this order from the one that loses the write.
 #[test]
 fn a_failed_truncate_keeps_the_writes_it_would_have_discarded() {
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("read_only");
     std::fs::write(&path, b"abcdefgh").unwrap();
 
-    let mut writes = BufferedWrites::new(fs::File::open(&path).unwrap(), 8);
+    let mut writes = BufferedWrites::new(OsFile::new(fs::File::open(&path).unwrap()), 8);
     writes.set_mode(GATHERED).unwrap();
     writes.write_at(8, &[9u8; 200]).unwrap();
     assert_eq!(
@@ -976,7 +977,7 @@ fn discarded_pending_writes_are_excluded_from_teardown(
     image.write_at(12, b"tail").unwrap();
     disk_log::fail_write_after(0, prefix);
     let error = image.flush().unwrap_err();
-    let Error::Io(error) = error else {
+    let ImageError::Storage(error) = error else {
         panic!("expected injected write failure, got {error:?}");
     };
     assert_eq!(error.kind(), ErrorKind::Other);
@@ -991,13 +992,13 @@ fn discarded_pending_writes_are_excluded_from_teardown(
 }
 
 /// A flush that cannot write leaves its writes **pending**, so the next one
-/// retries them instead of reporting success over a batch it lost.
+/// retries them and does not report success over a batch it lost.
 ///
 /// This is the failure mode buffering introduces and straight-through writing
 /// cannot have: a write is accepted, reported as fine, and only fails later at
 /// the drain. If that drain then emptied the buffer, the `force_sync` on the
 /// close path would find nothing to do and return `Ok` over a file missing up
-/// to a whole budget of writes — turning "the commit errored" into "the commit
+/// to a whole budget of writes, turning "the commit errored" into "the commit
 /// errored and then close said fine".
 ///
 /// A read-only handle is the cheapest write failure to arrange.
@@ -1007,7 +1008,7 @@ fn a_failed_flush_keeps_its_writes_pending() {
     let path = dir.path().join("readonly.bin");
     std::fs::write(&path, b"abcdefgh").unwrap();
     let handle = fs::OpenOptions::new().read(true).open(&path).unwrap();
-    let mut img = MirrorImage::new(handle, b"abcdefgh".to_vec());
+    let mut img = MirrorImage::new(OsFile::new(handle), b"abcdefgh".to_vec());
     img.set_write_buffering(GATHERED).unwrap();
 
     let write_error = || Write::write(&mut fs::File::open(&path).unwrap(), b"ZZ").unwrap_err();
@@ -1025,7 +1026,7 @@ fn a_failed_flush_keeps_its_writes_pending() {
     // mirror serves ordinary reads from memory, so this is the only read in
     // play, and the writes must survive it just the same.
     let write_only = fs::OpenOptions::new().write(true).open(&path).unwrap();
-    let mut gapped = MirrorImage::new(write_only, b"abcdefgh".to_vec());
+    let mut gapped = MirrorImage::new(OsFile::new(write_only), b"abcdefgh".to_vec());
     gapped.set_write_buffering(GATHERED).unwrap();
     gapped.write_at(0, b"X").unwrap();
     gapped.write_at(4, b"Y").unwrap();
@@ -1046,12 +1047,11 @@ fn a_failed_flush_keeps_its_writes_pending() {
 
     // A failed gap read must also leave the run at the length it had, not at
     // the length the aborted read resized it to. Keeping the zero padding
-    // would leave the run *touching* its neighbour, so a retry would find no
-    // gap to read and would write those zeros over the clean bytes between
-    // them. Asserted against the buffer directly: the retry cannot be run
+    // would leave the run *touching* its neighbour, so a retry would skip the
+    // gap read and write those zeros over the clean bytes between them. Asserted against the buffer directly: the retry cannot be run
     // here (the handle still cannot read), and the state is the invariant.
     let write_only = fs::OpenOptions::new().write(true).open(&path).unwrap();
-    let mut w = BufferedWrites::new(write_only, 8);
+    let mut w = BufferedWrites::new(OsFile::new(write_only), 8);
     w.set_mode(GATHERED).unwrap();
     w.write_at(0, b"X").unwrap();
     w.write_at(4, b"Y").unwrap();
@@ -1068,13 +1068,13 @@ fn a_failed_flush_keeps_its_writes_pending() {
     );
 
     // And once the obstacle is gone, the pending writes are still there to
-    // land — the point of keeping them rather than merely reporting.
+    // land, which is the point of keeping them and retrying.
     let writable = fs::OpenOptions::new()
         .read(true)
         .write(true)
         .open(&path)
         .unwrap();
-    let mut recovered = MirrorImage::new(writable, b"abcdefgh".to_vec());
+    let mut recovered = MirrorImage::new(OsFile::new(writable), b"abcdefgh".to_vec());
     recovered.set_write_buffering(GATHERED).unwrap();
     recovered.write_at(0, b"ZZ").unwrap();
     recovered.sync_all().unwrap();
@@ -1082,7 +1082,7 @@ fn a_failed_flush_keeps_its_writes_pending() {
 }
 
 /// A session dropped without a teardown still lands its writes. The engine's
-/// own close syncs, so this covers the paths that do not — an unwind, and the
+/// own close syncs, so this covers the paths that do not: an unwind, and the
 /// bare engines the tests build.
 #[test]
 fn dropping_the_image_issues_what_it_still_holds() {
@@ -1096,7 +1096,7 @@ fn dropping_the_image_issues_what_it_still_holds() {
     }
 }
 
-/// Only the mirror lends its buffer out; the handle image withholds it, and
+/// Only the mirror lends its buffer out. The handle image withholds it, and
 /// that difference is the one the read paths branch on.
 #[test]
 fn only_the_mirror_offers_a_whole_file_slice() {
@@ -1119,7 +1119,7 @@ fn source_only_withholds_the_slice_but_reads_the_same() {
         .write(true)
         .open(&path)
         .unwrap();
-    let mut only = SourceOnlyImage::new(MirrorImage::new(handle, b"abcdef".to_vec()));
+    let mut only = SourceOnlyImage::new(MirrorImage::new(OsFile::new(handle), b"abcdef".to_vec()));
 
     assert!(only.as_slice().is_none(), "the slice must be withheld");
 
@@ -1141,7 +1141,7 @@ fn source_only_withholds_the_slice_but_reads_the_same() {
 /// The narrow ones are the point. `max_bytes` of 96 against writes of up to
 /// 80 bytes means a single write frequently exceeds the budget on its own,
 /// which is the bypass in [`BufferedWrites::write_at`] that flushes and
-/// issues rather than absorbing; a configuration generous enough never to
+/// issues directly without absorbing. A configuration generous enough never to
 /// reach it leaves that path untested. The 1-byte page is the degenerate end,
 /// where two writes merge only by touching.
 const MIXES: [WriteBuffering; 5] = [
@@ -1168,18 +1168,17 @@ const MIXES: [WriteBuffering; 5] = [
 /// the file should hold, on both backings and under every gathering
 /// configuration.
 ///
-/// Two claims, checked after *every* operation rather than at the end, so a
-/// failure names the operation that caused it rather than the one that
-/// happened to notice:
+/// Two claims, checked after *every* operation, so a failure identifies the
+/// operation that caused it, not the one that happened to notice:
 ///
 /// - reads through the image equal the model, which for the handle backing
 ///   means the overlay reassembles pending runs, clean bytes and the gaps
-///   between them correctly;
+///   between them correctly.
 /// - at every ordering barrier the *file* equals the model too. The
 ///   gathering may delay a write, but never lose or reorder one across the
 ///   point that exists to bound it.
 ///
-/// Sequences rather than cases, because what this shape catches is about
+/// This uses sequences, not single cases, because what this shape catches is about
 /// *history*: a run left touching its neighbour, a merge that copies the old
 /// bytes over the new, a trailing-run scan off by one at a page boundary.
 /// None of those is reachable by a single write.
@@ -1205,8 +1204,7 @@ fn a_random_operation_sequence_matches_a_byte_model() {
                     NonZeroU64::new(GOLDEN_RATIO_SEED.get() ^ (seed << 32) ^ (mi as u64)).unwrap(),
                 );
                 let at = |step: u32| std::format!("{backing:?} mode {mi} seed {seed} step {step}");
-                // One step per configuration takes the durable barrier
-                // instead of the ordering one.
+                // One step per configuration takes the durable barrier.
                 let fsync_at = (rng.next_u64() % 300) as u32;
 
                 for step in 0..300u32 {
@@ -1267,7 +1265,7 @@ fn a_random_operation_sequence_matches_a_byte_model() {
 /// window, and one reaching past the file's real end into bytes that exist
 /// only as a pending append.
 ///
-/// Exhaustive rather than sampled. There are only a few thousand windows, and
+/// Exhaustive coverage of all windows. There are only a few thousand windows, and
 /// choosing a handful by hand is how an off-by-one at exactly one boundary
 /// survives.
 #[test]
@@ -1278,11 +1276,13 @@ fn every_window_over_a_buffered_image_matches_the_model() {
         let (_, mut img) = gathering(dir.path(), &initial, backing, GATHERED);
         let mut model = initial.clone();
 
-        // Runs chosen for their relationships rather than their contents: two
-        // that meet exactly at byte 40, one alone in the middle of a page, a
-        // single byte, and one that exists only as a pending append past the
-        // file's real end.
-        let put = |img: &mut Box<dyn FileImage>, model: &mut Vec<u8>, at: u64, b: &[u8]| {
+        // Runs chosen for their relationships: two that meet exactly at byte 40,
+        // one alone in the middle of a page, a single byte, and one that exists
+        // only as a pending append past the file's real end.
+        let put = |img: &mut Box<dyn FileImage<Error = IoError>>,
+                   model: &mut Vec<u8>,
+                   at: u64,
+                   b: &[u8]| {
             img.write_at(at, b).unwrap();
             model[at as usize..at as usize + b.len()].copy_from_slice(b);
         };
@@ -1309,18 +1309,104 @@ fn every_window_over_a_buffered_image_matches_the_model() {
         }
     }
 }
+#[test]
+fn logged_store_records_operations_and_injects_faults_over_os_file() {
+    let directory = tempfile::tempdir().unwrap();
+    let path = directory.path().join("logged.bin");
+    fs::write(&path, b"abcdef").unwrap();
+    let handle = fs::OpenOptions::new()
+        .read(true)
+        .write(true)
+        .open(&path)
+        .unwrap();
+    let mut store = LoggedStore::new(OsFile::new(handle));
+
+    disk_log::start();
+    disk_log::start_read_ranges();
+    let mut read_buf = [0u8; 4];
+    store.read_exact_at(1, &mut read_buf).unwrap();
+    assert_eq!(&read_buf, b"bcde");
+    assert_eq!(disk_log::take_read_ranges(), [(1, 4)]);
+
+    store.write_all_at(2, b"ZZ").unwrap();
+    store.set_len(5).unwrap();
+    store.sync_data().unwrap();
+    store.sync_all().unwrap();
+
+    let recording = disk_log::finish();
+    assert_eq!(
+        recording.operations,
+        [
+            disk_log::DiskOp::Write {
+                offset: 2,
+                bytes: b"ZZ".to_vec(),
+            },
+            disk_log::DiskOp::SetLen(5),
+        ]
+    );
+    assert_eq!(
+        recording.events,
+        [
+            disk_log::IoEvent::Write {
+                offset: 2,
+                requested: 2,
+                written: 2,
+                outcome: disk_log::IoOutcome::Succeeded,
+                operation: Some(0),
+            },
+            disk_log::IoEvent::Resize {
+                length: 5,
+                outcome: disk_log::IoOutcome::Succeeded,
+                operation: Some(1),
+            },
+            disk_log::IoEvent::Synchronize {
+                kind: disk_log::Synchronization::Data,
+                outcome: disk_log::IoOutcome::Succeeded,
+            },
+            disk_log::IoEvent::Synchronize {
+                kind: disk_log::Synchronization::All,
+                outcome: disk_log::IoOutcome::Succeeded,
+            },
+        ]
+    );
+    assert_eq!(store.len().unwrap(), 5);
+
+    disk_log::fail_write_after(0, 1);
+    let write_err = store.write_all_at(0, b"XY").unwrap_err();
+    assert_eq!(write_err.kind(), ErrorKind::Other);
+    assert_eq!(write_err.to_string(), "injected disk write failure");
+
+    disk_log::fail_resize_after(0, disk_log::FailurePoint::Before);
+    let resize_err = store.set_len(2).unwrap_err();
+    assert_eq!(resize_err.kind(), ErrorKind::Other);
+    assert_eq!(resize_err.to_string(), "injected disk resize failure");
+
+    disk_log::fail_sync_after(0, disk_log::FailurePoint::Before);
+    let sync_err = store.sync_data().unwrap_err();
+    assert_eq!(sync_err.kind(), ErrorKind::Other);
+    assert_eq!(
+        sync_err.to_string(),
+        "injected disk synchronization failure"
+    );
+
+    disk_log::clear_failures();
+    drop(store);
+    assert_eq!(fs::read(&path).unwrap(), b"XbZZe");
+    directory.close().unwrap();
+}
+
 /// Asserts [`FormatError::Source`] with the complete message from `expected`.
-fn assert_source_error(error: Error, expected: IoError) {
-    let Error::Format(FormatError::Source(message)) = error else {
+fn assert_source_error(error: ImageError<IoError>, expected: IoError) {
+    let ImageError::Format(FormatError::Source(message)) = error else {
         panic!("expected source read error, got {error:?}");
     };
     assert!(expected.raw_os_error().is_some(), "{expected:?}");
     assert_eq!(message, expected.to_string());
 }
 
-/// Asserts [`Error::Io`] with the kind and raw OS code of `expected`.
-fn assert_io_error(error: Error, expected: IoError) {
-    let Error::Io(error) = error else {
+/// Asserts [`ImageError::Storage`] with the kind and raw OS code of `expected`.
+fn assert_io_error(error: ImageError<IoError>, expected: IoError) {
+    let ImageError::Storage(error) = error else {
         panic!("expected I/O error, got {error:?}");
     };
     assert!(expected.raw_os_error().is_some(), "{expected:?}");

@@ -1,10 +1,11 @@
 use std::fs::{self, OpenOptions};
+use std::io;
 
 use rstest::rstest;
 use test_util::disk_log::{self, DiskOp};
 use test_util::snapshot::text::Report;
 
-use crate::image::{FileImage, HandleImage, MirrorImage, WriteBuffering};
+use crate::image::{FileImage, HandleImage, LoggedStore, MirrorImage, OsFile, WriteBuffering};
 use crate::source::MetadataCacheConfig;
 
 #[derive(Clone, Copy, Debug)]
@@ -88,20 +89,25 @@ fn flushing_sparse_writes_bounds_clean_gap_scratch(#[case] backing: Backing) {
     assert_eq!(fs::read(&path).unwrap(), expected);
 }
 
-fn buffered_image(path: &std::path::Path, initial: &[u8], backing: Backing) -> Box<dyn FileImage> {
+fn buffered_image(
+    path: &std::path::Path,
+    initial: &[u8],
+    backing: Backing,
+) -> Box<dyn FileImage<Error = io::Error>> {
     fs::write(path, initial).unwrap();
     let handle = OpenOptions::new()
         .read(true)
         .write(true)
         .open(path)
         .unwrap();
-    let mut image: Box<dyn FileImage> = match backing {
+    let store = LoggedStore::new(OsFile::new(handle));
+    let mut image: Box<dyn FileImage<Error = io::Error>> = match backing {
         Backing::Bounded => Box::new(HandleImage::new(
-            handle,
+            store,
             initial.len() as u64,
             MetadataCacheConfig::disabled(),
         )),
-        Backing::Mirrored => Box::new(MirrorImage::new(handle, initial.to_vec())),
+        Backing::Mirrored => Box::new(MirrorImage::new(store, initial.to_vec())),
     };
     image
         .set_write_buffering(WriteBuffering::Session {

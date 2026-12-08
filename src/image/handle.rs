@@ -1,39 +1,39 @@
-use std::fs;
+//! Store-backed [`FileImage`] without a whole-file memory mirror.
 
-use hdf5_pure_core::__private::FileRange;
-use hdf5_pure_core::MetadataBytes;
+use alloc::vec::Vec;
 
-use crate::convert::Narrow;
-use crate::error::{Error, FormatError};
-use crate::source::{LockedMetadataCache, MetadataCacheConfig, MetadataCacheStats, Source};
+use hdf5_pure_core::__private::{ByteLength, FileRange};
+use hdf5_pure_core::{FormatError, MetadataBytes, MetadataCacheConfig, MetadataCacheStats, Source};
+
+use crate::source::LockedMetadataCache;
 
 use super::buffer::{BufferedWrites, WriteBuffering};
 use super::file_image::FileImage;
-use super::persisted;
+use super::store::{self, ByteStore, ImageError};
 use super::zeros;
 
-/// A file-backed image that holds no whole-file mirror: reads are positioned I/O
-/// against the handle, served through a bounded metadata cache when one is
-/// configured. This is the backing a bounded read-write open uses,
-/// and the reason [`FileImage`] exists — resident memory is the cache budget
+/// A store-backed image without a whole-file mirror: reads are positioned I/O
+/// against the backing store, served through a bounded metadata cache when one is
+/// configured.
+///
+/// This is the backing a bounded read-write open uses,
+/// and the reason [`FileImage`] exists. Resident memory is the cache budget
 /// plus whatever the caller is parsing, independent of the file's size.
 ///
 /// The end-of-file cursor is explicit ([`len`](Source::len)), seeded from the
-/// file's real length at open and advanced by [`append`](FileImage::append) and appending
-/// [`fill_zeros`](FileImage::fill_zeros). It is not re-read from the filesystem, so it stays the
-/// authority even if the handle's own cursor moves.
+/// store's real length at open and advanced by [`append`](FileImage::append) and appending
+/// [`fill_zeros`](FileImage::fill_zeros). It is not re-read from the backing store, so it stays
+/// the authority even if the backing cursor moves.
 ///
 /// Every mutation invalidates the cache entries it overlaps *before* the write
-/// reaches the disk, so a concurrent-looking read can miss a fresh byte but
+/// reaches the store, so a concurrent-looking read can miss a fresh byte but
 /// never return a stale one.
 ///
-/// Holding no mirror is also what makes this the image that has to *overlay* its
-/// pending writes onto every read: it has no second copy of the bytes to keep
-/// current, so a buffered write is visible only through [`BufferedWrites`] until
-/// it lands.
-pub(crate) struct HandleImage {
-    writes: BufferedWrites,
-    /// Logical end-of-file, initialized from the file length at open.
+/// Without a mirror, every read overlays pending writes from [`BufferedWrites`] onto bytes read
+/// from the backing store until those writes are flushed.
+pub(crate) struct HandleImage<S: ByteStore> {
+    writes: BufferedWrites<S>,
+    /// Logical end-of-file, initialized from the store length at open.
     ///
     /// Updated after accepted appends, including zero batches, and successful truncation.
     len: u64,
@@ -41,68 +41,59 @@ pub(crate) struct HandleImage {
     metadata_cache: LockedMetadataCache,
 }
 
-impl HandleImage {
-    /// Wrap an open read/write `handle` whose current length is `len`, caching
-    /// metadata reads under `cache` (see [`MetadataCacheConfig::disabled`] to
-    /// opt out).
-    pub(crate) fn new(handle: fs::File, len: u64, cache: MetadataCacheConfig) -> Self {
+impl<S: ByteStore> HandleImage<S> {
+    /// Wraps a backing `store` whose current length is `len`, caching metadata reads under
+    /// `cache` (use [`MetadataCacheConfig::disabled`] to disable caching).
+    pub(crate) fn new(store: S, len: u64, cache: MetadataCacheConfig) -> Self {
         Self {
-            writes: BufferedWrites::new(handle, len),
+            writes: BufferedWrites::new(store, len),
             len,
             metadata_cache: LockedMetadataCache::new(cache),
         }
     }
 
-    /// Drop every cached read overlapping `[offset, offset + len)`. Called before
-    /// each mutation; a no-op when caching is off or the range is empty.
+    /// Drops every cached read overlapping `[offset, offset + len)`.
+    ///
+    /// Called before each mutation. It is a no-op when caching is disabled or `len` is zero.
     fn invalidate(&self, offset: u64, len: u64) {
-        self.metadata_cache
-            .invalidate_overlapping(offset, len.to_usize().unwrap_or(usize::MAX));
+        self.metadata_cache.invalidate_overlapping(
+            offset,
+            ByteLength::new(len).to_usize().unwrap_or(usize::MAX),
+        );
     }
 }
 
-impl Source for HandleImage {
+impl<S: ByteStore> Source for HandleImage<S> {
     fn len(&self) -> u64 {
         self.len
     }
 
-    /// Bytes from the file, with every pending write patched over them.
+    /// Reads bytes from the backing store and overlays any pending writes.
     ///
-    /// The disk read is clamped to the file's *real* length rather than the
+    /// The backing read is clamped to the store's *real* length, not the
     /// image's: a pending append leaves addresses that are readable by this
-    /// image's contract but do not exist yet on disk, and `read_exact` past the
-    /// end of a file is an error, not a short read. Those addresses are covered
+    /// image's contract but do not exist yet in the store, and reading past the
+    /// end of a store is an error, not a short read. Those addresses are covered
     /// by the pending writes that created them, which the overlay then supplies.
     fn read_at(&self, offset: u64, buf: &mut [u8]) -> Result<(), FormatError> {
-        let end = offset
-            .checked_add(buf.len() as u64)
-            .ok_or(FormatError::OffsetOverflow {
-                offset,
-                length: buf.len() as u64,
-            })?;
-        if end > self.len {
-            return Err(FormatError::UnexpectedSourceEof {
-                expected: end,
-                available: self.len,
-            });
-        }
-        let on_disk = self.writes.on_disk_len();
-        // Where the disk runs out inside this window: everything below comes off
-        // the file, everything above it exists only as a pending write.
-        let disk_end = on_disk.clamp(offset, end);
+        let end = store::checked_range_end(offset, buf.len(), self.len)?;
+        let stored = self.writes.stored_len();
+        // Where the backing store runs out inside this window: everything below comes
+        // from the store, everything above it exists only as a pending write.
+        let stored_end = stored.clamp(offset, end);
         #[expect(
             clippy::cast_possible_truncation,
-            reason = "disk_end is clamped to [offset, offset + buf.len()), so this is at \
+            reason = "stored_end is clamped to [offset, offset + buf.len()), so this is at \
                       most buf.len()"
         )]
-        let take = (disk_end - offset) as usize;
+        let take = (stored_end - offset) as usize;
         if take > 0 {
-            persisted::read_at_handle(self.writes.handle(), on_disk, offset, &mut buf[..take])?;
+            self.writes.read_stored_at(offset, &mut buf[..take])?;
         }
         buf[take..].fill(0);
         debug_assert!(
-            disk_end >= end || self.writes.covers(disk_end, end),
-            "read of [{offset}, {end}) reaches past the file's {on_disk} bytes into a \
+            stored_end >= end || self.writes.covers(stored_end, end),
+            "read of [{offset}, {end}) reaches past the store's {stored} bytes into a \
              range no pending write covers, so it would return zeros"
         );
         self.writes.overlay(offset, buf);
@@ -128,22 +119,19 @@ impl Source for HandleImage {
     }
 }
 
-impl FileImage for HandleImage {
+impl<S: ByteStore> FileImage for HandleImage<S> {
+    type Error = S::Error;
+
     #[cfg(test)]
-    fn disk_bytes(&self) -> Result<Vec<u8>, Error> {
+    fn disk_bytes(&self) -> Result<Vec<u8>, ImageError<S::Error>> {
         self.writes.disk_bytes()
     }
 
     fn read_disk_at(&self, offset: u64, bytes: &mut [u8]) -> Result<(), FormatError> {
-        persisted::read_at_handle(
-            self.writes.handle(),
-            self.writes.on_disk_len(),
-            offset,
-            bytes,
-        )
+        self.writes.read_stored_at(offset, bytes)
     }
 
-    fn append(&mut self, bytes: &[u8]) -> Result<u64, Error> {
+    fn append(&mut self, bytes: &[u8]) -> Result<u64, ImageError<S::Error>> {
         let addr = self.len;
         // The trait requires this invalidation. It is redundant for *this*
         // image implementation because reads past end-of-file are rejected: the
@@ -157,31 +145,19 @@ impl FileImage for HandleImage {
         Ok(addr)
     }
 
-    fn write_at(&mut self, offset: u64, bytes: &[u8]) -> Result<(), Error> {
-        // The mirror image fails loudly on this in every build — it indexes its
-        // buffer — so this one must too rather than extend the file behind the
+    fn write_at(&mut self, offset: u64, bytes: &[u8]) -> Result<(), ImageError<S::Error>> {
+        // The mirror image fails loudly on this in every build because it indexes
+        // its buffer, so this one must too so it does not extend the store behind the
         // `len` cursor and leave a later `append` overwriting what was written.
         // A caller bug that is a panic on one backing and silent corruption on the
         // other is exactly what the two being interchangeable has to rule out.
-        let end = offset
-            .checked_add(bytes.len() as u64)
-            .ok_or(FormatError::OffsetOverflow {
-                offset,
-                length: bytes.len() as u64,
-            })?;
-        if end > self.len {
-            return Err(FormatError::UnexpectedSourceEof {
-                expected: end,
-                available: self.len,
-            }
-            .into());
-        }
+        let end = store::checked_range_end(offset, bytes.len(), self.len)?;
         debug_assert!(end <= self.len);
         self.invalidate(offset, bytes.len() as u64);
         self.writes.write_at(offset, bytes)
     }
 
-    fn fill_zeros(&mut self, range: FileRange) -> Result<(), Error> {
+    fn fill_zeros(&mut self, range: FileRange) -> Result<(), ImageError<S::Error>> {
         let append = zeros::appends(range, self.len())?;
         let bypass = self.writes.begin_zero_range(range.length())?;
         zeros::emit(range, |offset, bytes| {
@@ -194,7 +170,7 @@ impl FileImage for HandleImage {
         })
     }
 
-    fn truncate(&mut self, len: u64) -> Result<(), Error> {
+    fn truncate(&mut self, len: u64) -> Result<(), ImageError<S::Error>> {
         debug_assert!(
             len <= self.len,
             "truncate would grow the image: {len} > {}",
@@ -206,19 +182,19 @@ impl FileImage for HandleImage {
         Ok(())
     }
 
-    fn sync_data(&mut self) -> Result<(), Error> {
+    fn sync_data(&mut self) -> Result<(), ImageError<S::Error>> {
         self.writes.sync_data()
     }
 
-    fn sync_all(&mut self) -> Result<(), Error> {
+    fn sync_all(&mut self) -> Result<(), ImageError<S::Error>> {
         self.writes.sync_all()
     }
 
-    fn ordering_barrier(&mut self) -> Result<(), Error> {
+    fn ordering_barrier(&mut self) -> Result<(), ImageError<S::Error>> {
         self.writes.ordering_barrier()
     }
 
-    fn flush(&mut self) -> Result<(), Error> {
+    fn flush(&mut self) -> Result<(), ImageError<S::Error>> {
         self.writes.flush()
     }
 
@@ -226,7 +202,7 @@ impl FileImage for HandleImage {
         self.writes.discard_pending_writes();
     }
 
-    fn set_write_buffering(&mut self, mode: WriteBuffering) -> Result<(), Error> {
+    fn set_write_buffering(&mut self, mode: WriteBuffering) -> Result<(), ImageError<S::Error>> {
         self.writes.set_mode(mode)
     }
 

@@ -1,70 +1,39 @@
-//! The byte image a mutating session edits: the [`FileImage`] trait and its
-//! whole-file mirror backend.
+//! Mutable byte images for editing sessions: [`ByteStore`], [`FileImage`], and their backings.
 //!
-//! # Why this exists
-//!
-//! [`Source`](crate::source::Source) describes how the *reader* gets bytes out of a file. This is
-//! its write-side counterpart: what a [`WriteEngine`](crate::edit::WriteEngine)
-//! needs of the bytes it is editing — the same random-access reads, plus the
-//! four primitives a commit performs (append at end-of-file, overwrite in
-//! place, truncate, and force durability).
-//!
-//! Separating it from the engine is what lets one engine drive two very
-//! different backings (issue #198). Historically `File::open_rw` held the whole
-//! file in a `Vec<u8>` mirror and carried the full staged-edit vocabulary,
-//! while the bounded read-write open held no mirror and could therefore only read
-//! and append. *That* limitation is a property of where the bytes live, not of
-//! what edits are expressible, so it belongs behind this trait rather than in
-//! two engines.
-//!
-//! The trait abstracts residency and nothing else. Which files each backing can
-//! open at all still differs, the bounded one refusing a v0/v1 superblock, 4-byte
-//! offsets, and any userblock, but that is no longer a difference between two
-//! entry points: `File::open_rw` picks a backing per file and mirrors what the
-//! bounded one turns down (issue #198, step 4).
-//!
-//! # Reads
-//!
-//! [`FileImage`] extends [`Source`](crate::source::Source), so every parser the edit engine drives
-//! reads through the same interface it already uses. [`as_slice`](FileImage::as_slice)
-//! is the one concession to backing: a mirror can hand out its whole buffer,
-//! letting a slice-walking parser borrow rather than copy, and a file-backed
-//! image cannot. Callers that can exploit a slice should, and must have a
-//! `Source` path for when there is none.
+//! [`ByteStore`] abstracts positioned reads, writes, resizing, and durability barriers over a
+//! backing store. [`FileImage`] extends [`Source`](crate::source::Source) with the operations an
+//! editing session uses to read and mutate an image. [`MirrorImage`] keeps a whole-file buffer in
+//! memory beside the store, and [`HandleImage`] serves positioned reads directly from the store
+//! through a bounded metadata cache.
 //!
 //! # The end-of-file cursor
 //!
-//! [`Source::len`](crate::source::Source::len) is the image's end-of-file:
-//! [`append`](FileImage::append) places bytes there and extends it by exactly their length. For
-//! the mirror that is the buffer length; for a file-backed image it is a counter seeded
-//! from the file's real length at open.
-//!
-//! Callers depend on the exact-extension part, not just on monotonicity: the
-//! engine reads `len()`, builds a blob whose interior addresses assume it will
-//! land at that address, and only then appends. An implementation that inserted
-//! padding inside `append` would silently relocate every such blob, so padding
-//! belongs in a layer above this one.
+//! [`Source::len`](crate::source::Source::len) reports the image's end-of-file.
+//! [`FileImage::append`] writes bytes at that offset and extends it by `bytes.len()`. Callers
+//! compute interior addresses against `len()` before appending, so `append` writes bytes without
+//! padding.
 //!
 //! # Buffered writes
 //!
-//! Both images reach the disk through one [`BufferedWrites`], which gathers the
-//! many small writes a commit or an in-place append issues and emits one write
-//! per dirty page. Where the *bytes* live still differs between the two — that is
-//! what the images are — but how those bytes reach the operating system no longer
-//! does (issue #288).
-//!
-//! [`WriteBuffering`] says how long a write may sit in memory, and every image is
-//! built [`Unbuffered`](WriteBuffering::Unbuffered) until an entry point says
-//! otherwise, so a path that forgets to configure it is slow rather than wrong.
+//! Both [`MirrorImage`] and [`HandleImage`] issue writes to their [`ByteStore`] through
+//! [`BufferedWrites`], which merges adjacent writes and joins runs sharing a dirty page on flush
+//! when buffering is enabled. New images start in [`WriteBuffering::Unbuffered`], and callers
+//! configure [`WriteBuffering`] to control when buffered writes reach the backing store.
 
 mod buffer;
 mod file_image;
 mod handle;
+#[cfg(all(test, feature = "std"))]
+mod logged;
 mod mirror;
-#[cfg(test)]
+#[cfg(all(test, feature = "std"))]
 mod observations;
+#[cfg(feature = "std")]
+mod os_file;
+#[cfg(feature = "std")]
 mod persisted;
-#[cfg(test)]
+mod store;
+#[cfg(all(test, feature = "std"))]
 mod test_doubles;
 #[cfg(test)]
 mod tests;
@@ -72,12 +41,25 @@ pub(crate) mod zeros;
 
 #[cfg(any(test, doc))]
 pub(crate) use self::buffer::BufferedWrites;
+#[cfg(any(feature = "std", test, doc))]
 pub(crate) use self::buffer::WriteBuffering;
+#[cfg(any(feature = "std", test, doc))]
 pub(crate) use self::file_image::FileImage;
+#[cfg(any(feature = "std", test, doc))]
 pub(crate) use self::handle::HandleImage;
+#[cfg(all(test, feature = "std"))]
+pub(crate) use self::logged::LoggedStore;
+#[cfg(any(feature = "std", test, doc))]
 pub(crate) use self::mirror::MirrorImage;
+#[cfg(feature = "std")]
+pub(crate) use self::os_file::OsFile;
+#[cfg(feature = "std")]
 pub(crate) use self::persisted::BorrowedHandle;
-#[cfg(doc)]
+#[cfg(all(doc, feature = "std"))]
 pub(crate) use self::persisted::PersistedHandle;
-#[cfg(test)]
+#[cfg(any(feature = "std", test, doc))]
+pub(crate) use self::store::ByteStore;
+#[cfg(any(test, doc))]
+pub(crate) use self::store::ImageError;
+#[cfg(all(test, feature = "std"))]
 pub(crate) use self::test_doubles::{CountingImage, SourceOnlyImage, TornWriteImage};

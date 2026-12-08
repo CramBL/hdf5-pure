@@ -21,7 +21,10 @@ use crate::SyncPolicy;
 use crate::UserblockSize;
 use crate::edit::WriteEngine;
 use crate::image::FileImage;
+use crate::image::ImageError;
+use crate::image::LoggedStore;
 use crate::image::MirrorImage;
+use crate::image::OsFile;
 use crate::image::WriteBuffering;
 use crate::object_path::ObjectPathBuf;
 use crate::source::Source;
@@ -462,7 +465,7 @@ enum Failure {
 }
 
 struct FailingImage {
-    inner: MirrorImage,
+    inner: MirrorImage<LoggedStore<OsFile>>,
     failure: Failure,
     root: u64,
     tail: u64,
@@ -471,14 +474,18 @@ struct FailingImage {
 }
 
 impl FailingImage {
-    fn fail(failed: &mut bool) -> Result<(), Error> {
+    fn fail(failed: &mut bool) -> Result<(), ImageError<IoError>> {
         *failed = true;
-        Err(IoError::other("root reclamation failure").into())
+        Err(ImageError::Storage(IoError::other(
+            "root reclamation failure",
+        )))
     }
 }
 
 impl FileImage for FailingImage {
-    fn disk_bytes(&self) -> Result<Vec<u8>, Error> {
+    type Error = IoError;
+
+    fn disk_bytes(&self) -> Result<Vec<u8>, ImageError<IoError>> {
         self.inner.disk_bytes()
     }
 
@@ -486,11 +493,11 @@ impl FileImage for FailingImage {
         self.inner.read_disk_at(offset, bytes)
     }
 
-    fn append(&mut self, bytes: &[u8]) -> Result<u64, Error> {
+    fn append(&mut self, bytes: &[u8]) -> Result<u64, ImageError<IoError>> {
         self.inner.append(bytes)
     }
 
-    fn write_at(&mut self, offset: u64, bytes: &[u8]) -> Result<(), Error> {
+    fn write_at(&mut self, offset: u64, bytes: &[u8]) -> Result<(), ImageError<IoError>> {
         let Self {
             inner,
             failure,
@@ -526,7 +533,7 @@ impl FileImage for FailingImage {
         Ok(())
     }
 
-    fn truncate(&mut self, length: u64) -> Result<(), Error> {
+    fn truncate(&mut self, length: u64) -> Result<(), ImageError<IoError>> {
         let Self {
             inner,
             failure,
@@ -541,11 +548,11 @@ impl FileImage for FailingImage {
         inner.truncate(length)
     }
 
-    fn sync_data(&mut self) -> Result<(), Error> {
+    fn sync_data(&mut self) -> Result<(), ImageError<IoError>> {
         self.inner.sync_data()
     }
 
-    fn sync_all(&mut self) -> Result<(), Error> {
+    fn sync_all(&mut self) -> Result<(), ImageError<IoError>> {
         let Self {
             inner,
             failure,
@@ -568,11 +575,11 @@ impl FileImage for FailingImage {
         Ok(())
     }
 
-    fn ordering_barrier(&mut self) -> Result<(), Error> {
+    fn ordering_barrier(&mut self) -> Result<(), ImageError<IoError>> {
         self.inner.ordering_barrier()
     }
 
-    fn flush(&mut self) -> Result<(), Error> {
+    fn flush(&mut self) -> Result<(), ImageError<IoError>> {
         self.inner.flush()
     }
 
@@ -580,7 +587,7 @@ impl FileImage for FailingImage {
         self.inner.discard_pending_writes();
     }
 
-    fn set_write_buffering(&mut self, mode: WriteBuffering) -> Result<(), Error> {
+    fn set_write_buffering(&mut self, mode: WriteBuffering) -> Result<(), ImageError<IoError>> {
         self.inner.set_write_buffering(mode)
     }
 }

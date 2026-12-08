@@ -1,14 +1,17 @@
 //! Failure injection and barrier recording for PAGE publication tests.
 
+use std::io;
 use std::io::Error as IoError;
 use std::sync::{Arc, Mutex};
 
 use test_util::disk_log;
 
-use crate::Error;
 use crate::FormatError;
 use crate::image::FileImage;
+use crate::image::ImageError;
+use crate::image::LoggedStore;
 use crate::image::MirrorImage;
+use crate::image::OsFile;
 use crate::image::WriteBuffering;
 use crate::source::Source;
 
@@ -42,7 +45,7 @@ pub(crate) enum PagePublicationFailure {
 
 /// A mirror that injects errors during PAGE publication tests.
 pub(crate) struct PublicationFailureImage {
-    inner: MirrorImage,
+    inner: MirrorImage<LoggedStore<OsFile>>,
     /// The physical offset of the superblock signature.
     publication_offset: u64,
     failure: PagePublicationFailure,
@@ -54,7 +57,7 @@ pub(crate) struct PublicationFailureImage {
 impl PublicationFailureImage {
     /// Wraps a mirror to inject an error when publishing its superblock.
     pub(crate) fn new(
-        inner: MirrorImage,
+        inner: MirrorImage<LoggedStore<OsFile>>,
         publication_offset: u64,
         failure: PagePublicationFailure,
     ) -> Self {
@@ -72,7 +75,7 @@ impl PublicationFailureImage {
     ///
     /// Reads use the source interface. Truncation and data-only synchronization return errors.
     pub(crate) fn with_barriers(
-        inner: MirrorImage,
+        inner: MirrorImage<LoggedStore<OsFile>>,
         publication_offset: u64,
         failure: PagePublicationFailure,
         barriers: Arc<Mutex<Vec<BarrierRecord>>>,
@@ -86,8 +89,8 @@ impl PublicationFailureImage {
     ///
     /// # Errors
     ///
-    /// Returns [`Error::Io`] at the selected phase, or an error from the mirror's barrier.
-    fn barrier(&mut self, durable: bool) -> Result<(), Error> {
+    /// Returns [`ImageError::Storage`] at the selected phase, or an error from the mirror's barrier.
+    fn barrier(&mut self, durable: bool) -> Result<(), ImageError<io::Error>> {
         let index = self.barriers.as_ref().map(|barriers| {
             let mut barriers = barriers.lock().unwrap();
             let index = barriers.len();
@@ -132,14 +135,18 @@ impl PublicationFailureImage {
         Ok(())
     }
 
-    fn fail(&mut self) -> Result<(), Error> {
+    fn fail(&mut self) -> Result<(), ImageError<io::Error>> {
         self.failed = true;
-        Err(IoError::other("injected PAGE publication failure").into())
+        Err(ImageError::Storage(IoError::other(
+            "injected PAGE publication failure",
+        )))
     }
 }
 
 impl FileImage for PublicationFailureImage {
-    fn disk_bytes(&self) -> Result<Vec<u8>, Error> {
+    type Error = io::Error;
+
+    fn disk_bytes(&self) -> Result<Vec<u8>, ImageError<io::Error>> {
         self.inner.disk_bytes()
     }
 
@@ -152,7 +159,7 @@ impl FileImage for PublicationFailureImage {
         self.inner.read_disk_at(offset, bytes)
     }
 
-    fn append(&mut self, bytes: &[u8]) -> Result<u64, Error> {
+    fn append(&mut self, bytes: &[u8]) -> Result<u64, ImageError<io::Error>> {
         if !self.failed && matches!(self.failure, PagePublicationFailure::Append) {
             self.inner.append(&bytes[..bytes.len() / 2])?;
             self.fail()?;
@@ -160,7 +167,7 @@ impl FileImage for PublicationFailureImage {
         self.inner.append(bytes)
     }
 
-    fn write_at(&mut self, offset: u64, bytes: &[u8]) -> Result<(), Error> {
+    fn write_at(&mut self, offset: u64, bytes: &[u8]) -> Result<(), ImageError<io::Error>> {
         if !self.failed
             && offset == self.publication_offset
             && let PagePublicationFailure::PublicationWrite(prefix) = self.failure
@@ -185,29 +192,33 @@ impl FileImage for PublicationFailureImage {
         Ok(())
     }
 
-    fn truncate(&mut self, len: u64) -> Result<(), Error> {
+    fn truncate(&mut self, len: u64) -> Result<(), ImageError<io::Error>> {
         if self.barriers.is_some() {
-            return Err(IoError::other("unexpected PAGE truncation").into());
+            return Err(ImageError::Storage(IoError::other(
+                "unexpected PAGE truncation",
+            )));
         }
         self.inner.truncate(len)
     }
 
-    fn sync_data(&mut self) -> Result<(), Error> {
+    fn sync_data(&mut self) -> Result<(), ImageError<io::Error>> {
         if self.barriers.is_some() {
-            return Err(IoError::other("unexpected data-only PAGE synchronization").into());
+            return Err(ImageError::Storage(IoError::other(
+                "unexpected data-only PAGE synchronization",
+            )));
         }
         self.inner.sync_data()
     }
 
-    fn sync_all(&mut self) -> Result<(), Error> {
+    fn sync_all(&mut self) -> Result<(), ImageError<io::Error>> {
         self.barrier(true)
     }
 
-    fn ordering_barrier(&mut self) -> Result<(), Error> {
+    fn ordering_barrier(&mut self) -> Result<(), ImageError<io::Error>> {
         self.barrier(false)
     }
 
-    fn flush(&mut self) -> Result<(), Error> {
+    fn flush(&mut self) -> Result<(), ImageError<io::Error>> {
         self.inner.flush()
     }
 
@@ -215,7 +226,7 @@ impl FileImage for PublicationFailureImage {
         self.inner.discard_pending_writes();
     }
 
-    fn set_write_buffering(&mut self, mode: WriteBuffering) -> Result<(), Error> {
+    fn set_write_buffering(&mut self, mode: WriteBuffering) -> Result<(), ImageError<io::Error>> {
         self.inner.set_write_buffering(mode)
     }
 

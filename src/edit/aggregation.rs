@@ -1,5 +1,7 @@
 //! Classic aggregate reservations for staged edits and immediate appends.
 
+use std::io;
+
 use hdf5_pure_core::__private::ByteLength;
 use hdf5_pure_core::__private::FileRange;
 use hdf5_pure_core::__private::NonZeroByteLength;
@@ -45,7 +47,7 @@ impl AggregateSpace {
     /// Returns [`Error::Format`] if a local byte count exceeds `usize`. Returns [`Error::Io`]
     /// if writing the reservation or appending padding fails.
     pub(super) fn place(
-        image: &mut dyn FileImage,
+        image: &mut dyn FileImage<Error = io::Error>,
         address: u64,
         bytes: &[u8],
         end: u64,
@@ -241,7 +243,7 @@ impl AggregateSpace {
         }
     }
 
-    fn extend(image: &mut dyn FileImage, end: u64) -> Result<(), Error> {
+    fn extend(image: &mut dyn FileImage<Error = io::Error>, end: u64) -> Result<(), Error> {
         let padding = [0; 4096];
         while image.len() < end {
             let length = (end - image.len()).min(padding.len() as u64).to_usize()?;

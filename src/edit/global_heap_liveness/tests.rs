@@ -24,7 +24,7 @@ use crate::dataspace::Dataspace;
 use crate::edit::WriteEngine;
 use crate::edit::test_util as edit_test_util;
 use crate::error::FormatError;
-use crate::image::{CountingImage, HandleImage};
+use crate::image::CountingImage;
 use crate::link_info::LinkInfoMessage;
 use crate::width::{LengthWidth, OffsetWidth};
 use crate::{FileLocking, MetadataCacheConfig, StoredAddress};
@@ -245,11 +245,7 @@ fn failed_partial_descriptor_batch_preserves_prior_references() {
     let engine = WriteEngine::open_imaged(&path, Some(FileLocking::Enabled), |handle, len| {
         Ok(Box::new(
             CountingImage::new(
-                Box::new(HandleImage::new(
-                    handle,
-                    len,
-                    MetadataCacheConfig::disabled(),
-                )),
+                WriteEngine::handle_image(handle, len, MetadataCacheConfig::disabled()),
                 Arc::default(),
                 Arc::default(),
             )

@@ -1,4 +1,5 @@
 use std::fs;
+use std::io;
 use std::io::ErrorKind;
 use std::ops::Range;
 use std::path::{Path, PathBuf};
@@ -578,7 +579,7 @@ fn open_editor(path: &Path, target: HeapWrite) -> File {
 
 fn open_unbuffered(
     path: &Path,
-    build: impl FnOnce(fs::File) -> Result<Box<dyn FileImage>, Error>,
+    build: impl FnOnce(fs::File) -> Result<Box<dyn FileImage<Error = io::Error> + Send + Sync>, Error>,
 ) -> File {
     let mut engine =
         WriteEngine::open_imaged(path, Some(FileLocking::Disabled), |handle, _| build(handle))

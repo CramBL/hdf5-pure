@@ -382,7 +382,7 @@ impl WriteEngine {
             && let Err(error) = self.image.flush()
         {
             self.make_allocation_uncertain();
-            return Err(error);
+            return Err(error.into());
         }
         if self.persist.is_none() {
             return Ok(());
@@ -422,7 +422,7 @@ impl WriteEngine {
                 && let Err(error) = self.image.truncate(snapshot.length)
             {
                 self.make_allocation_uncertain();
-                return Err(error);
+                return Err(error.into());
             }
             self.space.restore_append(snapshot.space);
             self.aggregation = snapshot.aggregation;

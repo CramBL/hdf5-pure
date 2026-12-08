@@ -278,7 +278,7 @@
 
 use std::collections::HashMap;
 use std::fs;
-use std::io::{Read, Seek, SeekFrom};
+use std::io::{self, Read, Seek, SeekFrom};
 use std::path::Path;
 use std::sync::OnceLock;
 
@@ -328,7 +328,9 @@ use crate::free_sections::PersistedManagerSet;
 use crate::free_sections::ReusableSpaceStats;
 use crate::free_space_manager;
 use crate::free_space_manager::PersistedSections;
-use crate::image::{FileImage, HandleImage, MirrorImage, WriteBuffering};
+#[cfg(test)]
+use crate::image::LoggedStore;
+use crate::image::{ByteStore, FileImage, HandleImage, MirrorImage, OsFile, WriteBuffering};
 use crate::libver::{LibVer, WritableTarget};
 use crate::object_graph::ObjectId;
 use crate::object_path::ObjectPathBuf;
@@ -489,8 +491,8 @@ impl AppenderClaim {
 /// The in-place write engine behind the owned read-write [`File`](crate::File)
 /// (its `Backend::Edit`).
 ///
-/// Reads and edits the file through a [`FileImage`], which owns the writable
-/// handle and decides how much of the file is resident. It carries two commit
+/// Reads and edits the file through a [`FileImage`], which owns the backing
+/// store and controls how much of the file stays resident. It supports two commit
 /// models: staged tree edits applied by [`commit`](Self::commit), and immediate
 /// crash-atomic in-place appends ([`append_inplace_gathered`](Self::append_inplace_gathered)).
 pub(crate) struct WriteEngine {
@@ -500,10 +502,10 @@ pub(crate) struct WriteEngine {
     /// durability barriers — through its own primitives.
     ///
     /// Nothing in the engine assumes the whole file is resident, so one engine
-    /// serves both a whole-file mirror and a file-backed image that holds only
-    /// what it is reading (issue #198). [`image_slice`](Self::image_slice)
-    /// exposes the mirror's buffer where a caller can exploit it.
-    image: Box<dyn FileImage>,
+    /// serves both a whole-file mirror and a store-backed image that reads on
+    /// demand. [`image_slice`](Self::image_slice) exposes the mirror's buffer
+    /// where a caller can exploit it.
+    image: Box<dyn FileImage<Error = io::Error> + Send + Sync>,
     context: FileContext,
     /// Every edit this session has staged and not yet applied. Held as one
     /// value so that [`commit`](WriteEngine::commit) can take the whole set out
@@ -1025,11 +1027,15 @@ impl Placement {
 ///
 /// # Errors
 ///
-/// Returns [`Error::Io`] if the barrier fails.
-fn barrier_data(image: &mut dyn FileImage, sync_policy: SyncPolicy) -> Result<(), Error> {
+/// Returns [`Error::Io`] if writing or synchronizing fails, or [`Error::Format`] if reading or
+/// representing a clean gap between pending writes fails.
+fn barrier_data(
+    image: &mut dyn FileImage<Error = io::Error>,
+    sync_policy: SyncPolicy,
+) -> Result<(), Error> {
     match sync_policy {
-        SyncPolicy::Always => image.sync_data(),
-        SyncPolicy::OnClose => image.ordering_barrier(),
+        SyncPolicy::Always => image.sync_data().map_err(Error::from),
+        SyncPolicy::OnClose => image.ordering_barrier().map_err(Error::from),
     }
 }
 
@@ -1262,11 +1268,7 @@ impl WriteEngine {
             |handle, len| {
                 Ok(Box::new(
                     crate::image::CountingImage::new(
-                        Box::new(HandleImage::new(
-                            handle,
-                            len,
-                            MetadataCacheConfig::disabled(),
-                        )),
+                        Self::handle_image(handle, len, MetadataCacheConfig::disabled()),
                         bytes,
                         std::sync::Arc::default(),
                     )
@@ -1355,11 +1357,7 @@ impl WriteEngine {
     ) -> Result<Self, Error> {
         let mut session = Self::open_imaged(path, Some(FileLocking::Enabled), |handle, len| {
             Ok(Box::new(crate::image::CountingImage::new(
-                Box::new(HandleImage::new(
-                    handle,
-                    len,
-                    crate::source::MetadataCacheConfig::disabled(),
-                )),
+                Self::handle_image(handle, len, crate::source::MetadataCacheConfig::disabled()),
                 read_bytes,
                 std::sync::Arc::default(),
             )))
@@ -1384,11 +1382,7 @@ impl WriteEngine {
     ) -> Result<Self, Error> {
         let mut session = Self::open_imaged(path, Some(FileLocking::Enabled), |handle, len| {
             Ok(Box::new(crate::image::CountingImage::new(
-                Box::new(HandleImage::new(
-                    handle,
-                    len,
-                    crate::source::MetadataCacheConfig::disabled(),
-                )),
+                Self::handle_image(handle, len, crate::source::MetadataCacheConfig::disabled()),
                 std::sync::Arc::default(),
                 syncs,
             )))
@@ -1445,7 +1439,7 @@ impl WriteEngine {
             return Self::open_inner_with_policy(path, Some(locking), policy);
         }
         let mut opened = Self::open_prepared(path, Some(locking), policy, |handle, len| {
-            Ok(Box::new(HandleImage::new(handle, len, cache)))
+            Ok(Self::handle_image(handle, len, cache))
         })?;
         opened.session.batched_appends = true;
         opened.session.bounded = true;
@@ -1592,7 +1586,7 @@ impl WriteEngine {
     fn raise_crash_mark(&mut self) -> Result<(), Error> {
         let raised = self
             .set_consistency_flags(SuperblockStatusFlags::write_marked())
-            .and_then(|()| self.image.sync_all());
+            .and_then(|()| self.image.sync_all().map_err(Error::from));
         if raised.is_err() {
             self.set_consistency_flags(SuperblockStatusFlags::new())
                 .ok();
@@ -1623,7 +1617,7 @@ impl WriteEngine {
             return Ok(());
         }
         self.set_consistency_flags(SuperblockStatusFlags::new())?;
-        self.image.sync_all()
+        self.image.sync_all().map_err(Error::from)
     }
 
     /// Shared open path. `lock = Some(policy)` acquires an exclusive OS lock under
@@ -1652,19 +1646,67 @@ impl WriteEngine {
         })
     }
 
-    /// Read `handle` whole into a [`MirrorImage`]. The one place the engine
-    /// still assumes it can hold the file, kept behind a named constructor so
-    /// the mirrorless opens visibly do not call it.
-    ///
-    /// `read_to_end` reads from the handle's *current* cursor, and the open path
-    /// has already read the superblock through it, so this rewinds first. Reading
-    /// from wherever the last read landed would mirror a truncated file — with no
-    /// error to say so, since a short mirror is a valid `Vec<u8>`.
-    fn read_mirror(mut handle: fs::File) -> Result<MirrorImage, Error> {
+    /// Wraps `handle` in a store-backed [`HandleImage`] using [`OsFile`].
+    #[cfg(not(test))]
+    fn handle_image(
+        handle: fs::File,
+        len: u64,
+        cache: MetadataCacheConfig,
+    ) -> Box<dyn FileImage<Error = io::Error> + Send + Sync> {
+        Box::new(HandleImage::new(OsFile::new(handle), len, cache))
+    }
+
+    /// Wraps `handle` in a store-backed [`HandleImage`] using [`LoggedStore`] and [`OsFile`].
+    #[cfg(test)]
+    pub(crate) fn handle_image(
+        handle: fs::File,
+        len: u64,
+        cache: MetadataCacheConfig,
+    ) -> Box<dyn FileImage<Error = io::Error> + Send + Sync> {
+        Box::new(HandleImage::new(
+            LoggedStore::new(OsFile::new(handle)),
+            len,
+            cache,
+        ))
+    }
+
+    fn read_all_bytes(handle: &mut fs::File) -> Result<Vec<u8>, Error> {
         handle.seek(SeekFrom::Start(0)).map_err(Error::Io)?;
         let mut data = Vec::new();
         handle.read_to_end(&mut data).map_err(Error::Io)?;
-        Ok(MirrorImage::new(handle, data))
+        Ok(data)
+    }
+
+    /// Reads `handle` from offset 0 into a [`MirrorImage`] backed by [`OsFile`].
+    ///
+    /// Rewinds first because opening metadata reads leave the file cursor past offset 0.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`Error::Io`] if seeking or reading the file fails.
+    #[cfg(not(test))]
+    fn read_mirror(mut handle: fs::File) -> Result<MirrorImage<OsFile>, Error> {
+        let data = Self::read_all_bytes(&mut handle)?;
+        Ok(MirrorImage::new(OsFile::new(handle), data))
+    }
+
+    /// Reads `handle` from offset 0 into a [`MirrorImage`] backed by [`LoggedStore`] and
+    /// [`OsFile`].
+    ///
+    /// Rewinds first because opening metadata reads leave the file cursor past offset 0.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`Error::Io`] if seeking or reading the file fails.
+    #[cfg(test)]
+    pub(crate) fn read_mirror(
+        mut handle: fs::File,
+    ) -> Result<MirrorImage<LoggedStore<OsFile>>, Error> {
+        let data = Self::read_all_bytes(&mut handle)?;
+        Ok(MirrorImage::new(
+            LoggedStore::new(OsFile::new(handle)),
+            data,
+        ))
     }
 
     /// Opens a session with tolerant persisted free-space recovery.
@@ -1680,7 +1722,11 @@ impl WriteEngine {
     fn open_imaged(
         path: &Path,
         lock: Option<FileLocking>,
-        build: impl FnOnce(fs::File, u64) -> Result<Box<dyn FileImage>, Error>,
+        build: impl FnOnce(
+            fs::File,
+            u64,
+        )
+            -> Result<Box<dyn FileImage<Error = io::Error> + Send + Sync>, Error>,
     ) -> Result<Self, Error> {
         Self::open_imaged_with_policy(path, lock, PersistedFreeSpacePolicy::Tolerant, build)
     }
@@ -1705,7 +1751,11 @@ impl WriteEngine {
         path: &Path,
         lock: Option<FileLocking>,
         policy: PersistedFreeSpacePolicy,
-        build: impl FnOnce(fs::File, u64) -> Result<Box<dyn FileImage>, Error>,
+        build: impl FnOnce(
+            fs::File,
+            u64,
+        )
+            -> Result<Box<dyn FileImage<Error = io::Error> + Send + Sync>, Error>,
     ) -> Result<Self, Error> {
         Self::open_prepared(path, lock, policy, build).map(OpeningSession::into_engine)
     }
@@ -1729,7 +1779,11 @@ impl WriteEngine {
         path: &Path,
         lock: Option<FileLocking>,
         policy: PersistedFreeSpacePolicy,
-        build: impl FnOnce(fs::File, u64) -> Result<Box<dyn FileImage>, Error>,
+        build: impl FnOnce(
+            fs::File,
+            u64,
+        )
+            -> Result<Box<dyn FileImage<Error = io::Error> + Send + Sync>, Error>,
     ) -> Result<OpeningSession, Error> {
         let handle = fs::OpenOptions::new()
             .read(true)
@@ -1742,12 +1796,13 @@ impl WriteEngine {
         if let Some(policy) = lock {
             file_lock::acquire_exclusive(&handle, policy, path)?;
         }
-        let len = handle.metadata().map_err(Error::Io)?.len();
+        let file = OsFile::new(handle);
+        let len = file.len().map_err(Error::Io)?;
         // Read the superblock through the handle itself, before any image owns
         // it. `probe` borrows, so it is gone by the time `build` takes the
         // handle; it leaves the handle's cursor wherever its last read ended,
         // which is why the mirror positions the handle before reading it whole.
-        let probe = crate::image::BorrowedHandle::new(&handle, len);
+        let probe = crate::image::BorrowedHandle::new(&file, len);
         let located = match policy {
             PersistedFreeSpacePolicy::Strict => {
                 probe.finish(superblock::read(&SourceReader::new(&probe)))
@@ -1833,7 +1888,7 @@ impl WriteEngine {
             None
         };
 
-        let image = build(handle, len)?;
+        let image = build(file.into_inner(), len)?;
 
         let mut session = Self {
             image,
@@ -2013,10 +2068,12 @@ impl WriteEngine {
         // flushes, so the gatherer is empty when `set_write_buffering` flushes it
         // again — the one fallible step it takes.
         self.raise_crash_mark()?;
-        self.image.set_write_buffering(WriteBuffering::Session {
-            page_size,
-            max_bytes,
-        })
+        self.image
+            .set_write_buffering(WriteBuffering::Session {
+                page_size,
+                max_bytes,
+            })
+            .map_err(Error::from)
     }
 
     /// Configures reusable space and records allocations for persistent-manager rewrites.
@@ -2480,7 +2537,7 @@ impl WriteEngine {
     }
 
     /// Returns the session's file-image interface, including access to resident bytes.
-    pub(crate) fn file_image(&self) -> &dyn FileImage {
+    pub(crate) fn file_image(&self) -> &(dyn FileImage<Error = io::Error> + Send + Sync) {
         self.image.as_ref()
     }
 
@@ -2807,7 +2864,7 @@ impl WriteEngine {
     /// Propagates errors from [`FileImage::set_write_buffering`].
     #[cfg(test)]
     pub(crate) fn set_write_buffering(&mut self, mode: WriteBuffering) -> Result<(), Error> {
-        self.image.set_write_buffering(mode)
+        self.image.set_write_buffering(mode).map_err(Error::from)
     }
 
     /// The durability barrier a write path calls for, data and metadata both —
@@ -2844,8 +2901,8 @@ impl WriteEngine {
         // it means there.
         match self.sync_policy {
             // `sync_all` issues the gathered writes on its way to the disk.
-            SyncPolicy::Always => self.image.sync_all(),
-            SyncPolicy::OnClose => self.image.ordering_barrier(),
+            SyncPolicy::Always => self.image.sync_all().map_err(Error::from),
+            SyncPolicy::OnClose => self.image.ordering_barrier().map_err(Error::from),
         }
     }
 
@@ -2983,13 +3040,13 @@ impl WriteEngine {
             PhysicalAddress::new(self.image.len()),
             bytes.len() as u64,
         )?)?;
-        self.image.append(bytes)
+        self.image.append(bytes).map_err(Error::from)
     }
 
     /// Overwrites bytes in place at `offset`. The caller guarantees the range
     /// already exists.
     fn write_at(&mut self, offset: u64, bytes: &[u8]) -> Result<(), Error> {
-        self.image.write_at(offset, bytes)
+        self.image.write_at(offset, bytes).map_err(Error::from)
     }
 
     /// Ensure the next allocation begins in a page holding page type `ty`, on a
@@ -3379,7 +3436,7 @@ impl crate::reference_patch::PatchTarget for WriteEngine {
             .map_err(Error::Format)
     }
     fn write(&mut self, at: PhysicalAddress, bytes: &[u8]) -> Result<(), Error> {
-        self.image.write_at(at.get(), bytes)
+        self.image.write_at(at.get(), bytes).map_err(Error::from)
     }
 }
 

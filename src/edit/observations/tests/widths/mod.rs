@@ -23,7 +23,7 @@ use crate::MemoryStrategy;
 use crate::PersistedFreeSpacePolicy;
 use crate::SyncPolicy;
 use crate::edit::WriteEngine;
-use crate::image::{CountingImage, HandleImage, WriteBuffering};
+use crate::image::{CountingImage, WriteBuffering};
 use crate::source::MetadataCacheConfig;
 use crate::width::{FormatWidths, LengthWidth, OffsetWidth};
 
@@ -355,11 +355,7 @@ fn open_counted(
         |handle, len| {
             Ok(Box::new(
                 CountingImage::new(
-                    Box::new(HandleImage::new(
-                        handle,
-                        len,
-                        MetadataCacheConfig::disabled(),
-                    )),
+                    WriteEngine::handle_image(handle, len, MetadataCacheConfig::disabled()),
                     reads.clone(),
                     Arc::default(),
                 )

@@ -7,7 +7,7 @@ use core::fmt;
 #[cfg(feature = "std")]
 use std::fs::{self, OpenOptions};
 #[cfg(feature = "std")]
-use std::io::ErrorKind;
+use std::io::{self, ErrorKind};
 #[cfg(feature = "std")]
 use std::path::Path;
 
@@ -18,11 +18,11 @@ use rstest::rstest;
 use test_util::disk_log::{self, DiskOp, IoEvent};
 
 use super::{ZERO_BATCH_BYTES, ZeroEmitError};
-#[cfg(feature = "std")]
-use crate::error::Error;
 use crate::image::zeros;
 #[cfg(feature = "std")]
-use crate::image::{FileImage, HandleImage, MirrorImage, WriteBuffering};
+use crate::image::{
+    FileImage, HandleImage, ImageError, LoggedStore, MirrorImage, OsFile, WriteBuffering,
+};
 #[cfg(feature = "std")]
 use crate::source::MetadataCacheConfig;
 
@@ -122,7 +122,7 @@ fn zero_ranges_reject_growth_outside_append(
     disk_log::start();
     let error = image.fill_zeros(range(start, length)).unwrap_err();
     assert!(
-        matches!(error, Error::Format(FormatError::UnexpectedSourceEof { expected, available: 16 }) if expected == start + length),
+        matches!(error, ImageError::Format(FormatError::UnexpectedSourceEof { expected, available: 16 }) if expected == start + length),
         "{error:?}"
     );
     assert_eq!(image.len(), 16);
@@ -586,20 +586,21 @@ impl Buffering {
 }
 
 #[cfg(feature = "std")]
-fn image(path: &Path, initial: &[u8], backing: Backing) -> Box<dyn FileImage> {
+fn image(path: &Path, initial: &[u8], backing: Backing) -> Box<dyn FileImage<Error = io::Error>> {
     fs::write(path, initial).unwrap();
     let handle = OpenOptions::new()
         .read(true)
         .write(true)
         .open(path)
         .unwrap();
+    let store = LoggedStore::new(OsFile::new(handle));
     match backing {
         Backing::Bounded => Box::new(HandleImage::new(
-            handle,
+            store,
             initial.len() as u64,
             MetadataCacheConfig::new(64 * 1024),
         )),
-        Backing::Mirrored => Box::new(MirrorImage::new(handle, initial.to_vec())),
+        Backing::Mirrored => Box::new(MirrorImage::new(store, initial.to_vec())),
     }
 }
 
@@ -619,8 +620,8 @@ impl fmt::Display for SyntheticWriteError {
 impl CoreError for SyntheticWriteError {}
 
 #[cfg(feature = "std")]
-fn assert_injected(error: Error, message: &str) {
-    let Error::Io(error) = error else {
+fn assert_injected(error: ImageError<io::Error>, message: &str) {
+    let ImageError::Storage(error) = error else {
         panic!("expected injected I/O failure, got {error:?}");
     };
     assert_eq!(error.kind(), ErrorKind::Other);

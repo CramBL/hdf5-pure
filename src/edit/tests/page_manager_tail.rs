@@ -29,7 +29,7 @@ use crate::edit::commit::PublicationPurpose;
 use crate::edit::object_header as edit_header;
 use crate::edit::test_util as edit_test_util;
 use crate::edit::{TailPlacement, WriteEngine};
-use crate::image::{CountingImage, FileImage, HandleImage, WriteBuffering};
+use crate::image::{CountingImage, WriteBuffering};
 use crate::object_path::ObjectPathBuf;
 use crate::source::MetadataCacheConfig;
 use crate::source::OriginalSource;
@@ -648,12 +648,10 @@ fn a_page_publication_reads_each_protected_extension_chunk_once(#[case] memory: 
     let reads = Arc::new(AtomicU64::new(0));
     let calls = Arc::new(AtomicU64::new(0));
     let mut engine = WriteEngine::open_imaged(&path, Some(FileLocking::Enabled), |handle, len| {
-        let image: Box<dyn FileImage> = match memory {
-            MemoryStrategy::Bounded => Box::new(HandleImage::new(
-                handle,
-                len,
-                MetadataCacheConfig::disabled(),
-            )),
+        let image = match memory {
+            MemoryStrategy::Bounded => {
+                WriteEngine::handle_image(handle, len, MetadataCacheConfig::disabled())
+            }
             MemoryStrategy::Mirrored => Box::new(WriteEngine::read_mirror(handle)?),
             MemoryStrategy::Auto => panic!("read accounting requires an explicit backing"),
         };
