@@ -96,8 +96,7 @@ which, as shown above, is available on `wasm32-unknown-unknown`.
 | Build a whole file in memory | [`FileBuilder::new`](crate::FileBuilder::new) / [`FileBuilder::finish`](crate::FileBuilder::finish) | yes |
 | Parse a file from memory | [`File::from_bytes`](crate::File::from_bytes) | yes |
 | Streaming read from host-served byte ranges | [`File::from_source`](crate::File::from_source), [`Source`](crate::Source) | yes |
-| Open a file by path | [`File::open`](crate::File::open) | yes |
-| Streaming read by path | [`File::open_streaming`](crate::File::open_streaming) | yes |
+| Open a file by path (positioned I/O) | [`File::open`](crate::File::open) | yes |
 | SWMR follow read by path | [`File::open_swmr`](crate::File::open_swmr) | yes |
 | Write a file to a path | [`FileBuilder::write`](crate::FileBuilder::write) | yes |
 | Edit a file in place | [`File::open_rw`](crate::File::open_rw) | yes |
@@ -193,10 +192,10 @@ things sit outside it:
 The same crosscheck discipline extends to 32-bit hosts. Every offset and length
 read out of a file is narrowed through a checked conversion, so a 64-bit value
 that does not fit a 32-bit `usize` produces an error where a cast would
-truncate. A file too large for the 32-bit address space is therefore read with
-[`File::open_streaming`](crate::File::open_streaming), which [Streaming large
-files](crate::_guide::streaming) covers. CI exercises the suite on `i686` under
-QEMU.
+truncate. [`File::open`](crate::File::open) reads files on demand with positioned I/O, so
+a file larger than the 32-bit address space can be read without buffering it in
+memory, as [Streaming large files](crate::_guide::streaming) covers. CI
+exercises the suite on `i686` under QEMU.
 
 ### Memory safety
 

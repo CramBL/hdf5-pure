@@ -362,8 +362,8 @@ fn buffered_and_streaming_files_reject_a_root_header_past_the_end_alike(
     let image = header.eof_address(header.build().len() as u64).build();
     let path = tempfile::NamedTempFile::new().unwrap().into_temp_path();
     std::fs::write(&path, &image).unwrap();
-    let buffered = File::open(&path).unwrap();
-    let streaming = File::open_streaming(&path).unwrap();
+    let buffered = File::from_bytes(image.clone()).unwrap();
+    let streaming = File::open(&path).unwrap();
     let left = buffered.root().attrs().unwrap_err();
     let right = streaming.root().attrs().unwrap_err();
     for error in [&left, &right] {
@@ -413,8 +413,8 @@ fn group_attribute_heap_range_rejections_preserve_backend_diagnostics(#[case] he
     let image = image.build();
     let path = tempfile::NamedTempFile::new().unwrap().into_temp_path();
     std::fs::write(&path, &image).unwrap();
-    let buffered = File::open(&path).unwrap();
-    let streaming = File::open_streaming(&path).unwrap();
+    let buffered = File::from_bytes(image.clone()).unwrap();
+    let streaming = File::open(&path).unwrap();
     let left = buffered.root().attrs().unwrap_err();
     let right = streaming.root().attrs().unwrap_err();
     let Error::Format(actual) = &left else {
@@ -459,8 +459,8 @@ fn invalid_object_header_version_precedes_missing_alignment_padding() {
     .unwrap();
     let path = tempfile::NamedTempFile::new().unwrap().into_temp_path();
     std::fs::write(&path, &image).unwrap();
-    let buffered = File::open(&path).unwrap();
-    let streaming = File::open_streaming(&path).unwrap();
+    let buffered = File::from_bytes(image.clone()).unwrap();
+    let streaming = File::open(&path).unwrap();
     let left = buffered.root().attrs().unwrap_err();
     let right = streaming.root().attrs().unwrap_err();
     let Error::Format(left) = left else {
@@ -541,8 +541,8 @@ fn legacy_group_btree_header_truncation_precedes_an_invalid_signature() {
     assert_eq!(image.len() - 0x888, 18);
     let path = tempfile::NamedTempFile::new().unwrap().into_temp_path();
     std::fs::write(&path, &image).unwrap();
-    let buffered = File::open(&path).unwrap();
-    let streaming = File::open_streaming(&path).unwrap();
+    let buffered = File::from_bytes(image.clone()).unwrap();
+    let streaming = File::open(&path).unwrap();
     assert_eq!(buffered.superblock().offset_size.get(), 8);
     let left = buffered.root().datasets().unwrap_err();
     let right = streaming.root().datasets().unwrap_err();

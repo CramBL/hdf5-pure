@@ -19,14 +19,13 @@ use crate::reader::File;
 ///
 /// # Errors
 ///
-/// Returns the errors of [`File::open`], [`File::from_bytes`], [`File::from_source`], or
-/// [`File::open_streaming`] for the selected backend, and [`Error::Io`] for filesystem reads.
+/// Returns the errors of [`File::open`], [`File::from_bytes`], or [`File::from_source`] for the
+/// selected backend, and [`Error::Io`] for filesystem reads.
 pub(in crate::reader) fn open(path: &Path, backend: ReadBackend) -> Result<File, Error> {
     match backend {
-        ReadBackend::Buffered => File::open(path),
-        ReadBackend::Bytes => File::from_bytes(fs::read(path)?),
+        ReadBackend::Buffered | ReadBackend::Bytes => File::from_bytes(fs::read(path)?),
         ReadBackend::Source => File::from_source(ReadSeekSource::new(fs::File::open(path)?)?),
-        ReadBackend::Streaming => File::open_streaming(path),
+        ReadBackend::Streaming => File::open(path),
     }
 }
 
