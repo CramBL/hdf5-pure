@@ -196,10 +196,7 @@ fn a_complete_source_open_reads_the_extension_once(
                 superblock,
                 widths,
                 opened,
-                ReaderOpening {
-                    handle: None,
-                    extension: Some(empty),
-                },
+                Some(empty),
                 properties,
             ))
         });
@@ -303,10 +300,7 @@ fn a_complete_writable_open_reuses_prepared_extension_facts(
                 superblock,
                 widths,
                 opened,
-                ReaderOpening {
-                    handle: None,
-                    extension: Some(empty),
-                },
+                Some(empty),
                 properties,
             ))
         });
@@ -431,10 +425,7 @@ impl PreviousOpening {
             superblock,
             widths,
             opened,
-            ReaderOpening {
-                handle: None,
-                extension: Some(empty),
-            },
+            Some(empty),
             properties,
         ))
     }

@@ -155,7 +155,7 @@ let file = File::open_with_options(&path, access)?;
 # Ok::<(), hdf5_pure::Error>(())
 ```
 
-The chunk cache configured here is the file-wide default and applies to every dataset opened from this file. The metadata cache applies to opens that read metadata on demand: [`File::open_with_options`](crate::File::open_with_options), [`File::from_source_with_options`](crate::File::from_source_with_options), and a bounded [`File::open_rw_with_options`](crate::File::open_rw_with_options), because an in-memory open holds the whole file in one buffer.
+The chunk cache configured here is the file-wide default and applies to every dataset opened from this file. The metadata cache applies to opens that read metadata on demand: [`File::open_with_options`](crate::File::open_with_options), [`File::open_swmr_with_options`](crate::File::open_swmr_with_options), [`File::from_source_with_options`](crate::File::from_source_with_options), and a bounded [`File::open_rw_with_options`](crate::File::open_rw_with_options), because an in-memory open holds the whole file in one buffer.
 
 | Config | HDF5 analogue | Controls |
 | --- | --- | --- |
@@ -290,7 +290,7 @@ Which figure to read depends on the question:
 - **[`hit_rate`](crate::MetadataCacheStats::hit_rate)** is the headline: the fraction of eligible reads served without touching the file. `None` means no eligible read has happened yet, which is not the same as a cache that has missed everything.
 - **[`evictions`](crate::MetadataCacheStats::evictions)** counts removals needed to keep the cache within its budget. A low hit rate with frequent evictions can indicate insufficient capacity for reusable metadata. Without evictions, possible causes include one-time reads, invalidated entries, and borrowed bytes that the cache does not retain.
 - **[`oversize_reads`](crate::MetadataCacheStats::oversize_reads)** counts reads turned away, for exceeding [`max_entry_bytes`](crate::MetadataCacheConfig::max_entry_bytes) or the budget itself, before the cache saw them. A file with large fractal heaps or index blocks can be missing from the cache entirely for this reason while the hit rate looks healthy.
-- **[`invalidations`](crate::MetadataCacheStats::invalidations)** applies to a read-write session: entries dropped because a write overlapped them. Approaching the miss count, it means the session is rewriting the metadata it is caching.
+- **[`invalidations`](crate::MetadataCacheStats::invalidations)** counts entries dropped because an in-place write overlapped them or [`File::refresh`](crate::File::refresh) cleared a SWMR reader's cache. In a read-write session, a count approaching the miss count means the session is rewriting the metadata it is caching.
 
 [`reset_metadata_cache_stats`](crate::File::reset_metadata_cache_stats) clears the counters and evicts nothing, so occupancy carries across it.
 
