@@ -490,10 +490,8 @@ fn appends_report_the_cached_windows_they_invalidate() {
     assert_eq!(ds.read_i32().unwrap(), (0..6).collect::<Vec<_>>());
 }
 
-/// A mirrored session holds the whole file, so there is no metadata cache in
-/// front of it whatever the budget says.
 #[test]
-fn a_mirrored_session_reports_no_metadata_cache() {
+fn mirrored_strategy_session_honors_configured_metadata_cache() {
     let dir = tempfile::tempdir().unwrap();
     let p = dir.path().join("mdc_mirrored.h5");
     Unlimited::new("d", &(0..4).collect::<Vec<i32>>(), 4).pure_create(&p);
@@ -505,11 +503,23 @@ fn a_mirrored_session_reports_no_metadata_cache() {
             .with_metadata_cache(MetadataCacheConfig::new(256 * 1024)),
     )
     .unwrap();
-    assert_eq!(
-        file.dataset("d").unwrap().read_i32().unwrap(),
-        vec![0, 1, 2, 3]
+    assert_eq!(file.edit_backing(), Some(EditBacking::Bounded));
+    let mut ds = file.dataset("d").unwrap();
+    assert_eq!(ds.read_i32().unwrap(), vec![0, 1, 2, 3]);
+    let primed = file
+        .metadata_cache_stats()
+        .expect("every read-write session with a budget has a cache");
+    assert!(primed.entries() > 0, "the read filled it: {primed:?}");
+    assert_eq!(primed.invalidations(), 0, "nothing written yet");
+    ds.append(&[4i32, 5]).unwrap();
+    let after = file.metadata_cache_stats().unwrap();
+    assert!(
+        after.invalidations() > 0,
+        "the append patched the dataspace under a cached window: {after:?}"
     );
-    assert_eq!(file.metadata_cache_stats(), None);
+    assert_eq!(ds.read_i32().unwrap(), (0..6).collect::<Vec<_>>());
+    drop(ds);
+    file.close().unwrap();
 }
 
 #[test]

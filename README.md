@@ -151,8 +151,8 @@ for supported element types, coercion behavior, and examples.
 ### Editing in place
 
 `File::open_rw` opens an existing file for staged object edits and dataset appends without
-rewriting the file from scratch. It uses bounded positioned I/O by default, or buffers the whole
-file in memory when `MemoryStrategy::Mirrored` is requested through `FileAccessProperties`.
+rewriting the file from scratch. It uses bounded positioned I/O without buffering the whole
+file in memory.
 
 ```rust,no_run
 use hdf5_pure::File;
@@ -169,7 +169,7 @@ file.commit().unwrap();
 ```
 
 The [editing guide](https://docs.rs/hdf5-pure/latest/hdf5_pure/_guide/editing/index.html)
-covers the backing choice, append modes, durability, locking, space reuse, and format-specific
+covers memory bounds, append modes, durability, locking, space reuse, and format-specific
 rules. See the [compatibility matrix](docs/guide/compatibility.md) for the exact support status of
 on-disk structures such as dense storage and chunk indexes.
 
@@ -200,8 +200,8 @@ value records it. `File::file_space_settings` reads the recorded configuration a
 malformed metadata as an error.
 
 Persistent paged files support staged edits. Immediate appends also require a file without a
-userblock. Nonpersistent paged files support eligible staged edits under bounded or mirrored
-backing and reject immediate appends.
+userblock. Nonpersistent paged files support eligible staged edits through bounded positioned
+I/O and reject immediate appends.
 
 See the [file-space guide](https://docs.rs/hdf5-pure/latest/hdf5_pure/_guide/file_space/index.html)
 for strategy semantics, persisted free-space reuse, paged files, and editing behavior.

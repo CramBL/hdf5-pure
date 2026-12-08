@@ -95,11 +95,10 @@ fn attrs_preserves_numeric_decoding_errors(
 }
 
 #[rstest]
-#[case::bounded(MemoryStrategy::Bounded, EditBacking::Bounded)]
-#[case::mirrored(MemoryStrategy::Mirrored, EditBacking::Mirrored)]
+#[case::bounded(MemoryStrategy::Bounded)]
+#[case::mirrored(MemoryStrategy::Mirrored)]
 fn attrs_propagates_failures_and_values_from_edit_backends(
     #[case] strategy: MemoryStrategy,
-    #[case] backing: EditBacking,
     #[values(false, true)] dataset: bool,
     #[values(false, true)] damaged: bool,
 ) {
@@ -116,7 +115,7 @@ fn attrs_propagates_failures_and_values_from_edit_backends(
         FileAccessProperties::new().with_memory_strategy(strategy),
     )
     .unwrap();
-    assert_eq!(file.edit_backing(), Some(backing));
+    assert_eq!(file.edit_backing(), Some(EditBacking::Bounded));
     if damaged {
         assert_decode_error(
             attrs(&file, dataset).unwrap_err(),

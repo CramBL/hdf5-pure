@@ -382,10 +382,9 @@
 //! | **Repack** | [`repack`](fn@repack) | Reads a source file and writes a fresh, compact copy to a separate destination through `FileBuilder` |
 //!
 //! `File::open_rw` is an **append-and-patch** editor. It reads and patches every supported file
-//! through bounded positioned I/O by default, or buffers the whole file in memory when
-//! [`MemoryStrategy::Mirrored`] is requested. Both backings write only the new and patched bytes
-//! back. An immediate `Dataset::append` writes the new chunks, fills Extensible-Array index
-//! slots, and publishes the grown dataspace dimension last under `fsync` barriers, so each append
+//! through bounded positioned I/O without buffering the whole file in memory, writing only the new
+//! and patched bytes back. An immediate `Dataset::append` writes the new chunks, fills
+//! Extensible-Array index slots, and publishes the grown dataspace dimension last under `fsync` barriers, so each append
 //! is durable and crash-atomic before the call returns (`SyncPolicy::OnClose` keeps the order and
 //! drops the barriers, leaving durability to `File::sync`). Every other edit is staged and applied
 //! by one `commit()`: new data and new object headers are appended at the end of the file (or
@@ -405,19 +404,17 @@
 //! leaves the old object tree in place. (Same-length value overwrites patch live data blocks
 //! directly and are the one staged edit outside that gate.)
 //!
-//! The bounded backing is the same engine minus the mirror: reads use positioned I/O through
-//! bounded caches (the read-write sibling of [`File::open`]),
+//! Reads use positioned I/O through bounded caches (the read-write sibling of [`File::open`]),
 //! `Dataset::append` reads and patches only the metadata windows it touches with the same
 //! crash-atomicity (and under the same `SyncPolicy`), and `close()` rewrites the on-disk free-space
-//! managers of a file that persists them - including the per-page-type managers of a paged file,
-//! whose appends stay page-homogeneous. The staged edit surface works here too: it builds what the
-//! edit needs, not a copy of the file. Both backings accept every file supported for editing,
-//! including files with a pre-v2 superblock, a userblock, or nonpersistent
-//! [`FileSpaceStrategy::Page`] allocation, and preserve both widths. [`File::open_rw`] selects
-//! the bounded backing by default, and passing [`MemoryStrategy::Mirrored`] selects a whole-file
-//! mirror.
+//! managers of a file that persists them, including the per-page-type managers of a paged file,
+//! whose appends stay page-homogeneous. The staged edit surface builds what the edit needs without
+//! copying the whole file. Every read-write open uses bounded positioned I/O regardless of
+//! [`MemoryStrategy`], accepts every file supported for editing (including files with a pre-v2
+//! superblock, a userblock, or nonpersistent [`FileSpaceStrategy::Page`] allocation), and preserves
+//! both widths.
 //!
-//! The SWMR writer uses the bounded backing and restricts the immediate append engine to
+//! The SWMR writer also uses bounded positioned I/O and restricts the immediate append engine to
 //! unfiltered, chunk-aligned appends so a concurrent reader never observes a torn view.
 //!
 //! `repack` is the one operation that rewrites a file from scratch, and it never does so in place:

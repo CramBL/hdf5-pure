@@ -415,7 +415,6 @@ fn streamed_fixed_arrays_use_bounded_heap(
     use test_util::widths::Widths;
 
     let (_directory, mut engine) = engine(FileSpaceStrategy::None, 0);
-    assert!(engine.image.as_slice().is_none());
     engine
         .set_write_buffering(WriteBuffering::Unbuffered)
         .unwrap();
