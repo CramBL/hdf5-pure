@@ -481,17 +481,24 @@ impl FileBuilder {
     /// Returns [`Error::Io`] for storage errors, or [`Error::Format`] if the settings or data
     /// are invalid.
     pub fn write<P: AsRef<std::path::Path>>(self, path: P) -> Result<(), Error> {
-        self.finish_to(LazyFile {
-            path: path.as_ref().to_path_buf(),
-            file: None,
-        })
+        self.finish_to(LazyFile::new(path.as_ref()))
     }
 }
 
 /// A [`Write`] adapter that creates its destination on the first write call.
+#[derive(Debug)]
 pub(crate) struct LazyFile {
-    pub(crate) path: std::path::PathBuf,
-    pub(crate) file: Option<std::fs::File>,
+    path: std::path::PathBuf,
+    file: Option<std::fs::File>,
+}
+
+impl LazyFile {
+    pub(crate) fn new(path: impl Into<std::path::PathBuf>) -> Self {
+        Self {
+            path: path.into(),
+            file: None,
+        }
+    }
 }
 
 impl Write for LazyFile {

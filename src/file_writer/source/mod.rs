@@ -775,10 +775,7 @@ impl<S: ObjectSource> Plan<S> {
     ///
     /// Returns the errors of [`Self::finish_to`]. An emission failure can leave a partial file.
     pub(crate) fn write(self, path: impl AsRef<Path>) -> Result<(), Error> {
-        self.finish_to(LazyFile {
-            path: path.as_ref().to_path_buf(),
-            file: None,
-        })
+        self.finish_to(LazyFile::new(path.as_ref()))
     }
 
     /// Writes planned regions in address order.
