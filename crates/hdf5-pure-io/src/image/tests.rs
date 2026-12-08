@@ -11,7 +11,8 @@ use rstest::rstest;
 
 use super::storage;
 use super::{
-    BufferedStorage, BufferedWrites, FileImage, StorageBackend, StorageError, WriteBuffering,
+    BufferedStorage, BufferedWrites, FileImage, InMemoryBackend, StorageBackend, StorageError,
+    WriteBuffering,
 };
 
 #[test]
@@ -46,7 +47,7 @@ fn storage_error_preserves_display_source_and_format_conversion() {
 
 #[test]
 fn bounded_store_read_separates_bounds_and_backend_errors() {
-    let mut backing = MemoryStore::new(b"abcd");
+    let mut backing = RecordingBackend::new(b"abcd");
     let mut buf = [0u8; 4];
 
     let eof = storage::read_bounded(&backing, 2, 0, &mut buf).unwrap_err();
@@ -120,8 +121,8 @@ fn buffered_storage_supports_buffered_edits_zeros_and_truncation() {
 }
 
 #[test]
-fn buffered_writes_on_memory_store_preserve_pending_runs_on_storage_errors() {
-    let mut store = MemoryStore::new(b"abcdefgh");
+fn buffered_writes_preserve_pending_runs_on_storage_errors() {
+    let mut store = RecordingBackend::new(b"abcdefgh");
     store.fail_read = Some(StoreFailure("gap read failed"));
     let mut writes = BufferedWrites::new(store, 8);
     writes
@@ -140,12 +141,12 @@ fn buffered_writes_on_memory_store_preserve_pending_runs_on_storage_errors() {
     );
     assert_eq!(writes.pending_bytes(), 2);
     assert_eq!(writes.run_len(0), Some(1));
-    assert_eq!(writes.store().bytes.as_slice(), b"abcdefgh");
+    assert_eq!(writes.store().inner.as_slice(), b"abcdefgh");
 
     writes.discard_pending_writes();
     assert_eq!(writes.pending_bytes(), 0);
 
-    let mut failing_write = MemoryStore::new(b"abcdefgh");
+    let mut failing_write = RecordingBackend::new(b"abcdefgh");
     failing_write.fail_write = Some(StoreFailure("write rejected"));
     failing_write.fail_set_len = Some(StoreFailure("resize rejected"));
     failing_write.fail_sync = Some(StoreFailure("sync rejected"));
@@ -181,7 +182,7 @@ fn buffered_writes_on_memory_store_preserve_pending_runs_on_storage_errors() {
 #[test]
 fn buffered_writes_coalesce_same_page_runs_and_preserve_clean_gaps() {
     let initial: Vec<u8> = (0u8..64).collect();
-    let mut writes = BufferedWrites::new(MemoryStore::new(&initial), 64);
+    let mut writes = BufferedWrites::new(RecordingBackend::new(&initial), 64);
     writes
         .set_mode(WriteBuffering::Session {
             page_size: 32,
@@ -247,7 +248,7 @@ fn buffered_storage_rejects_truncation_past_end() {
 #[test]
 fn buffered_storage_append_rejects_length_overflow() {
     let mut image = BufferedStorage::new(
-        MemoryStore::new(b""),
+        RecordingBackend::new(b""),
         u64::MAX,
         MetadataCacheConfig::disabled(),
     );
@@ -263,7 +264,7 @@ fn buffered_storage_append_rejects_length_overflow() {
 
 #[test]
 fn buffered_writes_reject_overflowing_offsets_and_clamp_overlay() {
-    let mut unbuffered = BufferedWrites::new(MemoryStore::new(b"abcd"), 4);
+    let mut unbuffered = BufferedWrites::new(RecordingBackend::new(b"abcd"), 4);
     assert_eq!(
         unbuffered.write_at(u64::MAX, b"Z").unwrap_err(),
         StorageError::Format(FormatError::OffsetOverflow {
@@ -273,7 +274,7 @@ fn buffered_writes_reject_overflowing_offsets_and_clamp_overlay() {
     );
     assert!(unbuffered.store().write_ranges.is_empty());
 
-    let mut buffered = BufferedWrites::new(MemoryStore::new(b"abcd"), 4);
+    let mut buffered = BufferedWrites::new(RecordingBackend::new(b"abcd"), 4);
     buffered
         .set_mode(WriteBuffering::Operation {
             page_size: 16,
@@ -297,7 +298,7 @@ fn buffered_writes_reject_overflowing_offsets_and_clamp_overlay() {
 }
 
 fn portable_image(initial: &[u8]) -> Box<dyn FileImage<Error = StoreFailure>> {
-    let store = MemoryStore::new(initial);
+    let store = RecordingBackend::new(initial);
     Box::new(BufferedStorage::new(
         store,
         initial.len() as u64,
@@ -316,8 +317,8 @@ impl fmt::Display for StoreFailure {
 
 impl CoreError for StoreFailure {}
 
-struct MemoryStore {
-    bytes: Vec<u8>,
+struct RecordingBackend {
+    inner: InMemoryBackend,
     fail_read: Option<StoreFailure>,
     fail_write: Option<StoreFailure>,
     fail_set_len: Option<StoreFailure>,
@@ -328,10 +329,10 @@ struct MemoryStore {
     sync_all_calls: usize,
 }
 
-impl MemoryStore {
+impl RecordingBackend {
     fn new(initial: &[u8]) -> Self {
         Self {
-            bytes: initial.to_vec(),
+            inner: InMemoryBackend::from_vec(initial.to_vec()),
             fail_read: None,
             fail_write: None,
             fail_set_len: None,
@@ -344,11 +345,11 @@ impl MemoryStore {
     }
 }
 
-impl StorageBackend for MemoryStore {
+impl StorageBackend for RecordingBackend {
     type Error = StoreFailure;
 
     fn len(&self) -> Result<u64, StoreFailure> {
-        Ok(self.bytes.len() as u64)
+        Ok(Source::len(&self.inner))
     }
 
     fn read_exact_at(&self, offset: u64, buf: &mut [u8]) -> Result<(), StoreFailure> {
@@ -356,32 +357,17 @@ impl StorageBackend for MemoryStore {
         if let Some(error) = self.fail_read {
             return Err(error);
         }
-        let start =
-            usize::try_from(offset).map_err(|_error| StoreFailure("offset exceeds usize"))?;
-        let end = start
-            .checked_add(buf.len())
-            .ok_or(StoreFailure("read end overflows usize"))?;
-        let slice = self
-            .bytes
-            .get(start..end)
-            .ok_or(StoreFailure("unexpected end of memory store"))?;
-        buf.copy_from_slice(slice);
-        Ok(())
+        StorageBackend::read_exact_at(&self.inner, offset, buf)
+            .map_err(|_error| StoreFailure("memory backend read failed"))
     }
 
     fn write_all_at(&mut self, offset: u64, bytes: &[u8]) -> Result<(), StoreFailure> {
         if let Some(error) = self.fail_write {
             return Err(error);
         }
-        let start =
-            usize::try_from(offset).map_err(|_error| StoreFailure("offset exceeds usize"))?;
-        let end = start
-            .checked_add(bytes.len())
-            .ok_or(StoreFailure("write end overflows usize"))?;
-        if end > self.bytes.len() {
-            self.bytes.resize(end, 0);
-        }
-        self.bytes[start..end].copy_from_slice(bytes);
+        self.inner
+            .write_all_at(offset, bytes)
+            .map_err(|_error| StoreFailure("memory backend write failed"))?;
         self.write_ranges.push((offset, bytes.len()));
         Ok(())
     }
@@ -390,15 +376,18 @@ impl StorageBackend for MemoryStore {
         if let Some(error) = self.fail_set_len {
             return Err(error);
         }
-        let len = usize::try_from(len).map_err(|_error| StoreFailure("length exceeds usize"))?;
-        self.bytes.resize(len, 0);
-        Ok(())
+        self.inner
+            .set_len(len)
+            .map_err(|_error| StoreFailure("memory backend resize failed"))
     }
 
     fn sync_data(&mut self) -> Result<(), StoreFailure> {
         if let Some(error) = self.fail_sync {
             return Err(error);
         }
+        self.inner
+            .sync_data()
+            .map_err(|_error| StoreFailure("memory backend sync_data failed"))?;
         self.sync_data_calls += 1;
         Ok(())
     }
@@ -407,6 +396,9 @@ impl StorageBackend for MemoryStore {
         if let Some(error) = self.fail_sync {
             return Err(error);
         }
+        self.inner
+            .sync_all()
+            .map_err(|_error| StoreFailure("memory backend sync_all failed"))?;
         self.sync_all_calls += 1;
         Ok(())
     }

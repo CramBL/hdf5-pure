@@ -13,6 +13,7 @@ pub use crate::emission::Reservation;
 pub use crate::image::BufferedStorage;
 pub use crate::image::BufferedWrites;
 pub use crate::image::FileImage;
+pub use crate::image::InMemoryBackend;
 pub use crate::image::StorageBackend;
 pub use crate::image::StorageError;
 pub use crate::image::WriteBuffering;
