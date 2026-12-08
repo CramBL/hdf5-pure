@@ -223,9 +223,11 @@ fn a_file_with_no_editing_session_has_no_strategy_to_report() {
 
     assert_eq!(File::open(&path).unwrap().edit_backing(), None);
     assert_eq!(
-        File::open_streaming(&path).unwrap().edit_backing(),
+        File::from_bytes(std::fs::read(&path).unwrap())
+            .unwrap()
+            .edit_backing(),
         None,
-        "a streaming open builds no editing session either"
+        "an in-memory open builds no editing session either"
     );
 }
 

@@ -38,8 +38,8 @@ fn on_both_backends(build: impl FnOnce(&mut FileBuilder)) -> (File, File, tempfi
     build(&mut builder);
     builder.write(&path).unwrap();
 
-    let buffered = File::open(&path).unwrap();
-    let streaming = File::open_streaming(&path).unwrap();
+    let buffered = File::from_bytes(std::fs::read(&path).unwrap()).unwrap();
+    let streaming = File::open(&path).unwrap();
     (buffered, streaming, dir)
 }
 
@@ -453,9 +453,9 @@ fn high_row_windows_read_allocated_chunks_on_both_backends(
     let path = dir.path().join("high_rows.h5");
     std::fs::write(&path, &bytes).unwrap();
     let file = if streaming {
-        File::open_streaming(&path)
-    } else {
         File::open(&path)
+    } else {
+        File::from_bytes(std::fs::read(&path).unwrap())
     }
     .unwrap();
     let dataset = file.dataset("d").unwrap();
@@ -637,9 +637,9 @@ fn empty_row_windows_accept_large_extents(
     let path = dir.path().join("empty_rows.h5");
     std::fs::write(&path, bytes).unwrap();
     let file = if streaming {
-        File::open_streaming(&path)
-    } else {
         File::open(&path)
+    } else {
+        File::from_bytes(std::fs::read(&path).unwrap())
     }
     .unwrap();
     let dataset = file.dataset("d").unwrap();
@@ -661,9 +661,9 @@ fn zero_row_windows_return_empty_vectors_for_large_rows(#[values(false, true)] s
     let path = dir.path().join("zero_rows.h5");
     std::fs::write(&path, bytes).unwrap();
     let file = if streaming {
-        File::open_streaming(&path)
-    } else {
         File::open(&path)
+    } else {
+        File::from_bytes(std::fs::read(&path).unwrap())
     }
     .unwrap();
     assert_eq!(
@@ -683,9 +683,9 @@ fn nonempty_row_windows_report_the_materialized_byte_length(
     let path = dir.path().join("large_rows.h5");
     std::fs::write(&path, bytes).unwrap();
     let file = if streaming {
-        File::open_streaming(&path)
-    } else {
         File::open(&path)
+    } else {
+        File::from_bytes(std::fs::read(&path).unwrap())
     }
     .unwrap();
     let err = file.dataset("d").unwrap().read_raw_rows(1, 1).unwrap_err();

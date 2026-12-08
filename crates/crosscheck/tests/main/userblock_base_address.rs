@@ -642,10 +642,6 @@ fn names_via_every_backend(path: &std::path::Path) -> Vec<(&'static str, Vec<Str
     vec![
         ("open", sorted(&File::open(path).unwrap())),
         (
-            "open_streaming",
-            sorted(&File::open_streaming(path).unwrap()),
-        ),
-        (
             "from_bytes",
             sorted(&File::from_bytes(std::fs::read(path).unwrap()).unwrap()),
         ),
@@ -903,7 +899,6 @@ fn every_backend(path: &std::path::Path, what: &str, read: impl Fn(&File) -> Str
     let expected = read(&File::open(path).unwrap());
     for (backend, file) in [
         ("open", File::open(path).unwrap()),
-        ("open_streaming", File::open_streaming(path).unwrap()),
         (
             "from_bytes",
             File::from_bytes(std::fs::read(path).unwrap()).unwrap(),

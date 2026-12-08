@@ -181,7 +181,7 @@ fn both_readers_resolve_symbol_table_links_whose_addresses_match_libhdf5(
             .collect::<Vec<_>>()
     });
     assert_eq!(decoded.as_slice(), expected);
-    for file in [file, File::open_streaming(&path).unwrap()] {
+    for file in [file, File::from_bytes(bytes).unwrap()] {
         assert_eq!(file.superblock().version(), creation.superblock_version);
         assert_eq!(file.superblock().base_address.get(), creation.userblock);
         assert_group_members(&file, "/", links, "nested", 0);

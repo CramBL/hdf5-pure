@@ -277,7 +277,7 @@ impl Case {
     ///
     /// Returns [`Error`] if opening the file fails.
     pub fn open_read(&self, path: &Path, cache_bytes: usize) -> Result<File, Error> {
-        File::open_streaming_with_options(path, self.access(cache_bytes))
+        File::open_with_options(path, self.access(cache_bytes))
     }
 
     /// Checks the fixture's contents, schema, widths, and creation settings for `phase`.

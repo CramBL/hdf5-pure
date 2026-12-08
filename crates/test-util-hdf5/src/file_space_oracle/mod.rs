@@ -135,12 +135,9 @@ pub fn observe(path: &Path, case: &str, step: &str) -> FreeSpaceOracleCheckpoint
 #[track_caller]
 pub fn assert_persisted_sections(path: &Path) {
     let bytes = fs::read(path).unwrap();
-    let reader = File::open(path).unwrap();
+    let reader = File::from_bytes(bytes.clone()).unwrap();
     let report = reader.persisted_free_sections().unwrap();
-    let streamed = File::open_streaming(path)
-        .unwrap()
-        .persisted_free_sections()
-        .unwrap();
+    let streamed = File::open(path).unwrap().persisted_free_sections().unwrap();
     assert_eq!(report, streamed, "buffered/streamed sections; {path:?}");
     let configured = reader
         .file_space_info()

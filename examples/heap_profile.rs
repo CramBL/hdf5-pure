@@ -108,7 +108,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         builder.write(&labels)?;
     }
 
-    let numeric_file = File::open_streaming(&numeric)?;
+    let numeric_file = File::open(&numeric)?;
     let numeric_ds = numeric_file.dataset("t")?;
 
     let whole = {
@@ -134,7 +134,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     );
     drop(window);
 
-    let labels_file = File::open_streaming(&labels)?;
+    let labels_file = File::open(&labels)?;
     let labels_ds = labels_file.dataset("labels")?;
 
     let strings = {
@@ -188,7 +188,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 
     let many_file = {
         let _region = heapscope::region("open many objects");
-        File::open_streaming(&many)?
+        File::open(&many)?
     };
 
     let names = {

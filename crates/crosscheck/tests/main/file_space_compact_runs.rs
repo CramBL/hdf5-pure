@@ -146,7 +146,7 @@ fn native_fixture(path: &Path) -> Range<u64> {
 fn persisted(path: &Path) -> PersistedFreeSections {
     file_space_oracle::assert_persisted_sections(path);
     let metadata = file_space_oracle::assert_manager_metadata_bytes(path);
-    let file = File::open_streaming(path).unwrap();
+    let file = File::open(path).unwrap();
     let report = file.persisted_free_sections().unwrap().unwrap();
     assert_eq!(report.manager_metadata_bytes(), metadata);
     file.close().unwrap();
@@ -211,7 +211,7 @@ fn assert_manager_page_growth(
     report: &PersistedFreeSections,
 ) {
     let bytes = fs::read(path).unwrap();
-    let file = File::open_streaming(path).unwrap();
+    let file = File::open(path).unwrap();
     let base = file.superblock().base_address;
     let widths = FormatWidths {
         offsets: file.superblock().offset_size,
@@ -245,7 +245,7 @@ fn assert_manager_page_growth(
 }
 
 fn assert_pure_values(path: &Path, counter: i32) {
-    let file = File::open_streaming(path).unwrap();
+    let file = File::open(path).unwrap();
     assert_eq!(
         file.dataset("keep").unwrap().read_i32().unwrap(),
         keep_values()

@@ -279,9 +279,9 @@ enum Backend {
 impl Backend {
     fn open(self, path: &Path) -> File {
         match self {
-            Self::Buffered => File::open(path).unwrap(),
+            Self::Buffered => File::from_bytes(std::fs::read(path).unwrap()).unwrap(),
             Self::Edit => File::open_rw(path).unwrap(),
-            Self::Streaming => File::open_streaming(path).unwrap(),
+            Self::Streaming => File::open(path).unwrap(),
         }
     }
 }

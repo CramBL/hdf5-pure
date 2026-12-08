@@ -669,12 +669,12 @@ fn supported_copy_commits_preserve_native_values(
     .unwrap();
     match mode {
         CopySourceMode::OtherFileBuffered => {
-            let source = File::open(&source_path).unwrap();
+            let source = File::from_bytes(std::fs::read(&source_path).unwrap()).unwrap();
             destination.copy_from(&source, "tree", "copied").unwrap();
             source.close().unwrap();
         }
         CopySourceMode::OtherFileStreaming => {
-            let source = File::open_streaming(&source_path).unwrap();
+            let source = File::open(&source_path).unwrap();
             destination.copy_from(&source, "tree", "copied").unwrap();
             source.close().unwrap();
         }

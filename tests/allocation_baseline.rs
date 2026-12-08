@@ -89,7 +89,7 @@ fn writing_and_reading_a_chunked_dataset_matches_its_recorded_figures() {
     builder.write(&path).unwrap();
     drop(data);
 
-    let file = File::open_streaming(&path).unwrap();
+    let file = File::open(&path).unwrap();
     let all = file.dataset("t").unwrap().read_raw().unwrap();
     let read_len = all.len();
     let first_mismatch = all
@@ -243,7 +243,7 @@ fn chunked_dataset_operations_match_recorded_figures(profiler: &heapscope::Profi
     std::fs::write(&path, &image).unwrap();
     drop(image);
 
-    let file = File::open_streaming(&path).unwrap();
+    let file = File::open(&path).unwrap();
     let dataset = file.dataset("samples").unwrap();
     assert_eq!(dataset.shape().unwrap(), vec![ELEMENTS as u64]);
     assert_eq!(

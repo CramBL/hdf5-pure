@@ -472,7 +472,7 @@ fn the_streaming_backend_resolves_a_committed_datatype_too() {
     let path = dir.path().join("committed.h5");
     write_committed_fixture(&path, EVERYTHING);
 
-    let file = File::open_streaming(&path).unwrap();
+    let file = File::open(&path).unwrap();
     assert_eq!(
         file.root().attr_datatypes().unwrap().get("shared_attr"),
         Some(&committed_i32())

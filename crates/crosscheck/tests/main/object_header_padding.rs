@@ -90,7 +90,7 @@ fn owned_padding_survives_native_read_write_flush(
         7
     );
     native.close().unwrap();
-    let pure = File::open_streaming(&path).unwrap();
+    let pure = File::open(&path).unwrap();
     assert_eq!(
         pure.root().attrs().unwrap().get("audit_counter"),
         Some(&AttrValue::U32(7))
@@ -138,7 +138,7 @@ fn a_native_header_preserves_its_records_in_a_bounded_allocation(
         .write_scalar(&11)
         .unwrap();
     native.close().unwrap();
-    let pure = File::open_streaming(&source).unwrap();
+    let pure = File::open(&source).unwrap();
     let root = usize::try_from(pure.superblock().root_group_address.get()).unwrap();
     let widths = FormatWidths {
         offsets: pure.superblock().offset_size,
@@ -230,7 +230,7 @@ fn a_native_header_preserves_its_records_in_a_bounded_allocation(
         .unwrap();
     native.flush().unwrap();
     native.close().unwrap();
-    let pure = File::open_streaming(&output).unwrap();
+    let pure = File::open(&output).unwrap();
     let attrs = pure.root().attrs().unwrap();
     assert_eq!(attrs.len(), 2);
     assert_eq!(attrs.get("source_counter"), Some(&AttrValue::U32(11)));
@@ -269,7 +269,7 @@ fn empty_extension_chunks_survive_native_read_write_flush(
         .write_scalar(&7)
         .unwrap();
     native.close().unwrap();
-    let pure = File::open_streaming(&path).unwrap();
+    let pure = File::open(&path).unwrap();
     let root = pure.superblock().root_group_address.get();
     let widths = FormatWidths {
         offsets: pure.superblock().offset_size,
@@ -321,7 +321,7 @@ fn empty_extension_chunks_survive_native_read_write_flush(
         .unwrap();
     native.flush().unwrap();
     native.close().unwrap();
-    let pure = File::open_streaming(&path).unwrap();
+    let pure = File::open(&path).unwrap();
     assert_eq!(
         pure.root().attrs().unwrap().get("audit_counter"),
         Some(&AttrValue::U32(8))

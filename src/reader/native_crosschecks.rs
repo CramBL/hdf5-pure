@@ -187,9 +187,9 @@ fn typed_sweeps_read_reference_chunks_without_retaining_indexes(
     let expected = test_util_hdf5::numeric::write_chunked_sweep(&path, rows, sparse);
     let options = FileAccessProperties::new().with_chunk_cache(ChunkCacheConfig::disabled());
     let file = if streaming {
-        File::open_streaming_with_options(&path, options).unwrap()
-    } else {
         File::open_with_options(&path, options).unwrap()
+    } else {
+        File::from_bytes_with_options(std::fs::read(&path).unwrap(), options).unwrap()
     };
     let dataset = file.dataset("values").unwrap();
     assert_eq!(dataset.shape().unwrap(), [rows as u64, 3]);

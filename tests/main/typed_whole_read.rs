@@ -59,8 +59,8 @@ fn a_swept_read_of_a_chunked_dataset_matches_a_whole_one() {
     b.write(&path).unwrap();
 
     for file in [
+        File::from_bytes(std::fs::read(&path).unwrap()).unwrap(),
         File::open(&path).unwrap(),
-        File::open_streaming(&path).unwrap(),
     ] {
         let ds = file.dataset("t").unwrap();
         let values = ds.read_f64().unwrap();
@@ -83,7 +83,7 @@ fn a_swept_read_of_a_filtered_dataset_matches_a_whole_one() {
         .with_deflate(DeflateLevel::Four);
     b.write(&path).unwrap();
 
-    let file = File::open_streaming(&path).unwrap();
+    let file = File::open(&path).unwrap();
     let ds = file.dataset("t").unwrap();
     assert_eq!(ds.read_f64().unwrap(), data);
     sweep_matches_whole(&ds, N as u64);
@@ -108,7 +108,7 @@ fn a_swept_read_of_a_contiguous_dataset_matches_a_whole_one() {
         .with_shape(&[N as u64]);
     b.write(&path).unwrap();
 
-    let file = File::open_streaming(&path).unwrap();
+    let file = File::open(&path).unwrap();
     let ds = file.dataset("t").unwrap();
     assert_eq!(ds.read_i16().unwrap(), data);
     assert_eq!(ds.read_f64().unwrap().len(), N);
@@ -133,7 +133,7 @@ fn a_swept_read_of_an_inner_split_chunk_grid_matches_a_whole_one() {
         .with_chunks(&[64, 16, 4]);
     b.write(&path).unwrap();
 
-    let file = File::open_streaming(&path).unwrap();
+    let file = File::open(&path).unwrap();
     let ds = file.dataset("t").unwrap();
     assert_eq!(ds.read_f64().unwrap(), data);
     sweep_matches_whole(&ds, N0 as u64);
@@ -199,7 +199,7 @@ fn a_swept_read_agrees_across_backends_and_past_a_userblock() {
 
         // Buffered, streaming, and the edit session's read path, which serves
         // reads from a third source again.
-        let buffered = File::open(&path).unwrap();
+        let buffered = File::from_bytes(std::fs::read(&path).unwrap()).unwrap();
         assert_eq!(
             buffered.dataset("t").unwrap().read_f64().unwrap(),
             data,
@@ -207,7 +207,7 @@ fn a_swept_read_agrees_across_backends_and_past_a_userblock() {
         );
         drop(buffered);
 
-        let streaming = File::open_streaming(&path).unwrap();
+        let streaming = File::open(&path).unwrap();
         assert_eq!(
             streaming.dataset("t").unwrap().read_f64().unwrap(),
             data,
@@ -242,7 +242,7 @@ fn a_swept_read_of_a_two_dimensional_contiguous_dataset_matches_a_whole_one() {
         .with_shape(&[N0 as u64, ROW as u64]);
     b.write(&path).unwrap();
 
-    let file = File::open_streaming(&path).unwrap();
+    let file = File::open(&path).unwrap();
     let ds = file.dataset("t").unwrap();
     assert_eq!(ds.read_f64().unwrap(), data);
     sweep_matches_whole(&ds, N0 as u64);
