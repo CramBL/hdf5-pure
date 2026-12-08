@@ -11,7 +11,7 @@ use hdf5_pure_core::FormatError;
 use hdf5_pure_core::PhysicalAddress;
 use hdf5_pure_core::StoredAddress;
 
-use crate::byte_sink::ByteSink;
+use crate::byte_writer::ByteWriter;
 
 /// Merges reservation sources while retaining one pending reservation from each.
 ///
@@ -31,22 +31,22 @@ impl<'a, T, const N: usize> Emission<'a, T, N> {
 
     /// Writes reservations in physical-address order and pads the output to `eof`.
     ///
-    /// Calls `emit` once per reservation, with the sink positioned at its start. The callback
+    /// Calls `emit` once per reservation, with `writer` positioned at its start. The callback
     /// must write exactly the reserved length. Errors can leave partially written output.
     ///
     /// # Errors
     ///
     /// Returns [`EmissionError::Format`] with [`FormatError::Internal`] if a reservation precedes
-    /// the sink's position, extends past `eof`, or differs in length from the callback's output,
+    /// the writer's position, extends past `eof`, or differs in length from the callback's output,
     /// or if output begins past `eof`. Propagates source errors as [`EmissionError::Format`],
-    /// sink errors as [`EmissionError::Sink`], and callback errors unchanged.
-    pub fn emit<S: ByteSink>(
+    /// writer errors as [`EmissionError::Writer`], and callback errors unchanged.
+    pub fn emit<W: ByteWriter>(
         self,
-        sink: &mut S,
+        writer: &mut W,
         eof: PhysicalAddress,
-        mut emit: impl FnMut(&mut S, T) -> Result<(), EmissionError<S::Error>>,
-    ) -> Result<(), EmissionError<S::Error>> {
-        if sink.position() > eof {
+        mut emit: impl FnMut(&mut W, T) -> Result<(), EmissionError<W::Error>>,
+    ) -> Result<(), EmissionError<W::Error>> {
+        if writer.position() > eof {
             return Err(
                 FormatError::Internal("output begins beyond the end of the file".into()).into(),
             );
@@ -68,57 +68,58 @@ impl<'a, T, const N: usize> Emission<'a, T, N> {
                     FormatError::Internal("the selected output source is empty".into()).into(),
                 );
             };
-            if range.start() < sink.position() || range.end() > eof {
+            if range.start() < writer.position() || range.end() > eof {
                 return Err(FormatError::Internal(
                     "output reservations overlap or extend beyond the file".into(),
                 )
                 .into());
             }
-            Self::pad_to(sink, range.start())?;
-            emit(sink, value)?;
-            if sink.position() != range.end() {
+            Self::pad_to(writer, range.start())?;
+            emit(writer, value)?;
+            if writer.position() != range.end() {
                 return Err(FormatError::Internal(format!(
                     "output reservation ends at {}, but emission ends at {}",
                     range.end().get(),
-                    sink.position().get(),
+                    writer.position().get(),
                 ))
                 .into());
             }
             heads[index] = sources[index].next().transpose()?;
         }
-        Self::pad_to(sink, eof)
+        Self::pad_to(writer, eof)
     }
 
-    fn pad_to<S: ByteSink>(
-        sink: &mut S,
+    fn pad_to<W: ByteWriter>(
+        writer: &mut W,
         end: PhysicalAddress,
-    ) -> Result<(), EmissionError<S::Error>> {
-        while let Some(length) = sink.remaining_to(end)?.nonzero() {
-            sink.put_zeros(length.length().min(ByteLength::new(65_536)).to_usize()?)
-                .map_err(EmissionError::Sink)?;
+    ) -> Result<(), EmissionError<W::Error>> {
+        while let Some(length) = writer.remaining_to(end)?.nonzero() {
+            writer
+                .put_zeros(length.length().min(ByteLength::new(65_536)).to_usize()?)
+                .map_err(EmissionError::Writer)?;
         }
         Ok(())
     }
 }
 
-/// A failure during output planning, serialization, or sink operations.
+/// A failure during output planning, serialization, or writing.
 ///
-/// Format failures include capacity errors from [`ByteSink::reserve`]. Sink failures hold the
-/// original error from [`ByteSink::put`] or [`ByteSink::put_zeros`].
+/// Format failures include capacity errors from [`ByteWriter::reserve`]. Writer failures hold the
+/// original error from [`ByteWriter::put`] or [`ByteWriter::put_zeros`].
 #[derive(Debug, Eq, PartialEq)]
 pub enum EmissionError<E> {
     /// A planning or serialization failure.
     Format(FormatError),
     /// A failure to write output bytes or padding.
-    Sink(E),
+    Writer(E),
 }
 
 impl EmissionError<Infallible> {
-    /// Extracts the [`FormatError`] from an error whose sink error is [`Infallible`].
+    /// Extracts the [`FormatError`] when the writer error type is [`Infallible`].
     pub fn into_format(self) -> FormatError {
         match self {
             Self::Format(error) => error,
-            Self::Sink(error) => match error {},
+            Self::Writer(error) => match error {},
         }
     }
 }
@@ -185,7 +186,7 @@ mod tests {
     use super::Emission;
     use super::EmissionError;
     use super::Reservation;
-    use crate::byte_sink::ByteSink;
+    use crate::byte_writer::ByteWriter;
 
     #[rstest]
     #[case::base_zero(0)]
@@ -213,17 +214,17 @@ mod tests {
             ByteLength::new(3),
             b"abc".as_slice(),
         ));
-        let mut sink = vec![0xAB; base.get() as usize];
+        let mut writer = vec![0xAB; base.get() as usize];
         Emission::new([&mut first, &mut second])
             .emit(
-                &mut sink,
+                &mut writer,
                 PhysicalAddress::new(base.get() + 12),
-                |sink, bytes| sink.put(bytes).map_err(EmissionError::Sink),
+                |writer, bytes| writer.put(bytes).map_err(EmissionError::Writer),
             )
             .unwrap();
         let mut expected = vec![0xAB; base.get() as usize];
         expected.extend_from_slice(b"\0\0abc\0\0cd\0e\0");
-        assert_eq!(sink, expected);
+        assert_eq!(writer, expected);
     }
 
     #[rstest]
@@ -256,14 +257,15 @@ mod tests {
             ),
         ]
         .into_iter();
-        let mut sink = CountingSink {
+        let mut writer = CountingWriter {
             position,
-            ..CountingSink::default()
+            ..CountingWriter::default()
         };
         let error = Emission::new([&mut source])
-            .emit(&mut sink, PhysicalAddress::new(eof), |sink, length| {
-                sink.put_zeros(usize::try_from(length).unwrap())
-                    .map_err(EmissionError::Sink)
+            .emit(&mut writer, PhysicalAddress::new(eof), |writer, length| {
+                writer
+                    .put_zeros(usize::try_from(length).unwrap())
+                    .map_err(EmissionError::Writer)
             })
             .unwrap_err();
         assert_eq!(
@@ -272,7 +274,7 @@ mod tests {
                 "output reservations overlap or extend beyond the file".into()
             ))
         );
-        assert_eq!(sink.position, final_position);
+        assert_eq!(writer.position, final_position);
     }
 
     #[rstest]
@@ -317,8 +319,8 @@ mod tests {
             bytes,
         ));
         let error = Emission::new([&mut source])
-            .emit(&mut Vec::new(), PhysicalAddress::new(5), |sink, bytes| {
-                sink.put(bytes).map_err(EmissionError::Sink)
+            .emit(&mut Vec::new(), PhysicalAddress::new(5), |writer, bytes| {
+                writer.put(bytes).map_err(EmissionError::Writer)
             })
             .unwrap_err();
         assert_eq!(
@@ -339,17 +341,17 @@ mod tests {
             ByteLength::new(1),
             b"x".as_slice(),
         ));
-        let mut sink = CountingSink::default();
+        let mut writer = CountingWriter::default();
         Emission::new([&mut source])
             .emit(
-                &mut sink,
+                &mut writer,
                 PhysicalAddress::new(start + 515),
-                |sink, bytes| sink.put(bytes).map_err(EmissionError::Sink),
+                |writer, bytes| writer.put(bytes).map_err(EmissionError::Writer),
             )
             .unwrap();
-        assert_eq!(sink.position, start + 515);
-        assert_eq!(sink.writes, [(start + 512, 1)]);
-        assert_eq!(sink.largest_gap, 65_536);
+        assert_eq!(writer.position, start + 515);
+        assert_eq!(writer.writes, [(start + 512, 1)]);
+        assert_eq!(writer.largest_gap, 65_536);
     }
 
     #[rstest]
@@ -358,29 +360,29 @@ mod tests {
     #[case::at_eof(3, 3)]
     fn empty_sources_preserve_the_end(#[case] position: u64, #[case] eof: u64) {
         let mut source = core::iter::empty();
-        let mut sink = CountingSink {
+        let mut writer = CountingWriter {
             position,
-            ..CountingSink::default()
+            ..CountingWriter::default()
         };
         Emission::new([&mut source])
-            .emit(&mut sink, PhysicalAddress::new(eof), |_, ()| {
+            .emit(&mut writer, PhysicalAddress::new(eof), |_, ()| {
                 Err(FormatError::Internal("unexpected output reservation".into()).into())
             })
             .unwrap();
-        assert_eq!(sink.position, eof);
-        assert_eq!(sink.writes, []);
+        assert_eq!(writer.position, eof);
+        assert_eq!(writer.writes, []);
     }
 
     #[rstest]
     #[case::no_sources(0)]
     #[case::before_cursor(3)]
     fn an_end_before_the_cursor_is_rejected(#[case] position: u64) {
-        let mut sink = CountingSink {
+        let mut writer = CountingWriter {
             position: position + 1,
-            ..CountingSink::default()
+            ..CountingWriter::default()
         };
         let error = Emission::new([])
-            .emit(&mut sink, PhysicalAddress::new(position), |_, ()| Ok(()))
+            .emit(&mut writer, PhysicalAddress::new(position), |_, ()| Ok(()))
             .unwrap_err();
         assert_eq!(
             error,
@@ -408,24 +410,24 @@ mod tests {
         ]
         .into_iter();
         let mut calls = Vec::new();
-        let mut sink = CountingSink::default();
+        let mut writer = CountingWriter::default();
         let expected = FormatError::SerializationError("source failed".into());
         let error = Emission::new([&mut source])
-            .emit(&mut sink, PhysicalAddress::new(6), |_, index| {
+            .emit(&mut writer, PhysicalAddress::new(6), |_, index| {
                 calls.push(index);
                 Err(expected.clone().into())
             })
             .unwrap_err();
         assert_eq!(error, EmissionError::Format(expected));
         assert_eq!(calls, [1]);
-        assert_eq!(sink.position, 3);
+        assert_eq!(writer.position, 3);
     }
 
     #[rstest]
     #[case::padding(1, 0, 0, 0)]
     #[case::payload(0, 0, 0, 1)]
     #[case::trailing_padding(0, 1, 1, 1)]
-    fn sink_errors_stop_emission(
+    fn writer_errors_stop_emission(
         #[case] start: u64,
         #[case] accepted: usize,
         #[case] position: u64,
@@ -440,18 +442,18 @@ mod tests {
         let mut calls = 0;
         let error = Emission::new([&mut source])
             .emit(
-                &mut FailingSink {
+                &mut FailingWriter {
                     accepted,
                     position: 0,
                 },
                 PhysicalAddress::new(start + 2),
-                |sink, bytes| {
+                |writer, bytes| {
                     calls += 1;
-                    sink.put(bytes).map_err(EmissionError::Sink)
+                    writer.put(bytes).map_err(EmissionError::Writer)
                 },
             )
             .unwrap_err();
-        assert_eq!(error, EmissionError::Sink(SinkFailure { position }));
+        assert_eq!(error, EmissionError::Writer(WriterFailure { position }));
         assert_eq!(calls, expected_calls);
     }
 
@@ -475,19 +477,19 @@ mod tests {
     }
 
     #[derive(Debug, Eq, PartialEq)]
-    struct SinkFailure {
+    struct WriterFailure {
         position: u64,
     }
 
-    struct FailingSink {
+    struct FailingWriter {
         accepted: usize,
         position: u64,
     }
 
-    impl FailingSink {
-        fn accept(&mut self, length: usize) -> Result<(), SinkFailure> {
+    impl FailingWriter {
+        fn accept(&mut self, length: usize) -> Result<(), WriterFailure> {
             if self.accepted == 0 {
-                return Err(SinkFailure {
+                return Err(WriterFailure {
                     position: self.position,
                 });
             }
@@ -497,8 +499,8 @@ mod tests {
         }
     }
 
-    impl ByteSink for FailingSink {
-        type Error = SinkFailure;
+    impl ByteWriter for FailingWriter {
+        type Error = WriterFailure;
 
         fn put(&mut self, bytes: &[u8]) -> Result<(), Self::Error> {
             self.accept(bytes.len())
@@ -514,13 +516,13 @@ mod tests {
     }
 
     #[derive(Default)]
-    struct CountingSink {
+    struct CountingWriter {
         position: u64,
         largest_gap: usize,
         writes: Vec<(u64, usize)>,
     }
 
-    impl ByteSink for CountingSink {
+    impl ByteWriter for CountingWriter {
         type Error = FormatError;
         fn put(&mut self, bytes: &[u8]) -> Result<(), FormatError> {
             self.writes.push((self.position, bytes.len()));

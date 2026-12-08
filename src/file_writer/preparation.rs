@@ -15,7 +15,7 @@ use crate::address::StoredAddressExt;
 use crate::attribute::AttributeMessage;
 use crate::attribute_info::AttributeInfoMessage;
 use crate::attribute_request::PreparedAttributes as AttributeRequest;
-use crate::byte_sink::ByteSink;
+use crate::byte_writer::ByteWriter;
 use crate::chunked_write;
 use crate::chunked_write::ArrayMeasure;
 use crate::chunked_write::ChunkArrayKind;
@@ -861,46 +861,46 @@ pub(super) enum DsData<'a> {
 impl DsData<'_> {
     /// Writes payload bytes followed by array blocks at their stored addresses.
     ///
-    /// The caller positions `sink` at the payload start and assigns consecutive array addresses
+    /// The caller positions `writer` at the payload start and assigns consecutive array addresses
     /// after the payload. Resolves array addresses through `base`.
     ///
     /// # Errors
     ///
     /// Returns [`EmissionError::Format`] with [`FormatError::Internal`] if array addresses differ
-    /// from the sink position, or a streamed or produced region is paired with prepared storage
+    /// from the writer position, or a streamed or produced region is paired with prepared storage
     /// of another kind. Propagates address, provider, and serialization errors as
-    /// [`EmissionError::Format`] and output errors as [`EmissionError::Sink`].
-    pub(super) fn emit<S: ByteSink>(
+    /// [`EmissionError::Format`] and output errors as [`EmissionError::Writer`].
+    pub(super) fn emit<W: ByteWriter>(
         &self,
-        sink: &mut S,
+        writer: &mut W,
         base: BaseAddress,
         storage: &PreparedStorage,
-    ) -> Result<(), EmissionError<S::Error>> {
-        self.emit_payload(sink, storage)?;
-        self.emit_array(|address, bytes| put_array_block(sink, base, address, bytes))
+    ) -> Result<(), EmissionError<W::Error>> {
+        self.emit_payload(writer, storage)?;
+        self.emit_array(|address, bytes| put_array_block(writer, base, address, bytes))
             .map_err(flatten_emission_error)
     }
 
     /// Writes stored element bytes from retained chunks, an element buffer, or a provider.
     ///
-    /// The caller positions `sink` at the payload start. Provider-backed emission reuses one
+    /// The caller positions `writer` at the payload start. Provider-backed emission reuses one
     /// chunk or block buffer. Array metadata is emitted through [`Self::emit_array`].
     ///
     /// # Errors
     ///
     /// Returns [`EmissionError::Format`] with [`FormatError::Internal`] if a streamed or produced
     /// region is paired with prepared storage of another kind. Propagates provider and length
-    /// errors as [`EmissionError::Format`] and sink errors as [`EmissionError::Sink`].
-    pub(super) fn emit_payload<S: ByteSink>(
+    /// errors as [`EmissionError::Format`] and writer errors as [`EmissionError::Writer`].
+    pub(super) fn emit_payload<W: ByteWriter>(
         &self,
-        sink: &mut S,
+        writer: &mut W,
         storage: &PreparedStorage,
-    ) -> Result<(), EmissionError<S::Error>> {
+    ) -> Result<(), EmissionError<W::Error>> {
         match self {
             DsData::Encoded { chunks, .. } => {
-                chunks.emit_payload(sink).map_err(EmissionError::Sink)
+                chunks.emit_payload(writer).map_err(EmissionError::Writer)
             }
-            DsData::InMemory { .. } => sink.put(storage.raw()).map_err(EmissionError::Sink),
+            DsData::InMemory { .. } => writer.put(storage.raw()).map_err(EmissionError::Writer),
             DsData::Streamed { payload, .. } => {
                 let provider = storage
                     .chunks()
@@ -912,14 +912,14 @@ impl DsData<'_> {
                     .provider
                     .0
                     .as_ref();
-                payload.emit_payload(sink, provider)
+                payload.emit_payload(writer, provider)
             }
             #[cfg(feature = "std")]
             DsData::Produced { .. } => {
                 let payload = storage.produced().ok_or_else(|| {
                     FormatError::Internal("a produced region requires a prepared producer".into())
                 })?;
-                payload.emit(sink)
+                payload.emit(writer)
             }
         }
     }
@@ -932,7 +932,7 @@ impl DsData<'_> {
     ///
     /// # Errors
     ///
-    /// Returns callback errors as [`EmissionError::Sink`]. Propagates address, slot, and encoding
+    /// Returns callback errors as [`EmissionError::Writer`]. Propagates address, slot, and encoding
     /// errors as [`EmissionError::Format`].
     pub(super) fn emit_array<E>(
         &self,
@@ -952,15 +952,15 @@ impl DsData<'_> {
     /// Returns [`EmissionError::Format`] with [`FormatError::Internal`] if the first address
     /// differs from the prepared array root or a block overlaps earlier output. Propagates
     /// slot, placement, encoding, and physical-range errors as [`EmissionError::Format`] and
-    /// output errors as [`EmissionError::Sink`].
-    pub(super) fn emit_array_at<S: ByteSink>(
+    /// output errors as [`EmissionError::Writer`].
+    pub(super) fn emit_array_at<W: ByteWriter>(
         &self,
-        sink: &mut S,
+        writer: &mut W,
         base: BaseAddress,
         addresses: &[StoredAddress],
-    ) -> Result<(), EmissionError<S::Error>> {
+    ) -> Result<(), EmissionError<W::Error>> {
         self.emit_array_with(Some(addresses), |address, bytes| {
-            put_placed_array_block(sink, base, address, bytes)
+            put_placed_array_block(writer, base, address, bytes)
         })
         .map_err(flatten_emission_error)
     }
@@ -1065,95 +1065,95 @@ impl<'a> ArrayEmission<'a> {
     }
 }
 
-/// Writes an empty array through the checked sink adapter.
+/// Writes an empty array through the checked writer adapter.
 ///
 /// Builds block geometry for this emission from scalar index metadata.
 ///
 /// # Errors
 ///
-/// Returns sink errors as [`EmissionError::Sink`]. Propagates array planning, encoding, and
+/// Returns writer errors as [`EmissionError::Writer`]. Propagates array planning, encoding, and
 /// physical-range errors as [`EmissionError::Format`].
-pub(super) fn emit_empty_index<S: ByteSink>(
-    sink: &mut S,
+pub(super) fn emit_empty_index<W: ByteWriter>(
+    writer: &mut W,
     base: BaseAddress,
     index: EmptyChunkIndex,
     address: StoredAddress,
-) -> Result<(), EmissionError<S::Error>> {
+) -> Result<(), EmissionError<W::Error>> {
     index
         .write_at(address, |address, bytes| {
-            put_array_block(sink, base, address, bytes)
+            put_array_block(writer, base, address, bytes)
         })
         .map_err(flatten_emission_error)
 }
 
-/// Serializes consecutive array blocks through the checked sink adapter.
+/// Serializes consecutive array blocks through the checked writer adapter.
 ///
-/// The caller positions `sink` at the resolved physical start of `address`. A failure can leave
+/// The caller positions `writer` at the resolved physical start of `address`. A failure can leave
 /// partial output. Chunk records are supplied through `slots`. Payload providers remain separate.
 ///
 /// # Errors
 ///
-/// Returns output errors as [`EmissionError::Sink`]. Propagates array planning, slot, encoding,
+/// Returns output errors as [`EmissionError::Writer`]. Propagates array planning, slot, encoding,
 /// and physical-range errors as [`EmissionError::Format`].
-pub(super) fn emit_array<S: ByteSink>(
-    sink: &mut S,
+pub(super) fn emit_array<W: ByteWriter>(
+    writer: &mut W,
     base: BaseAddress,
     measure: &ArrayMeasure,
     slots: &IndexSlots<'_>,
     address: StoredAddress,
-) -> Result<(), EmissionError<S::Error>> {
+) -> Result<(), EmissionError<W::Error>> {
     measure
         .write_consecutive(slots, address, |address, bytes| {
-            put_array_block(sink, base, address, bytes)
+            put_array_block(writer, base, address, bytes)
         })
         .map_err(flatten_emission_error)
 }
 
 /// Writes individually placed array blocks, padding gaps in physical-address order.
 ///
-/// The caller supplies `addresses` in [`ArrayMeasure::visit_blocks`] order, with the sink at or
+/// The caller supplies `addresses` in [`ArrayMeasure::visit_blocks`] order, with `writer` at or
 /// before the first resolved address. A failure can leave partial output.
 ///
 /// # Errors
 ///
 /// Returns [`EmissionError::Format`] with [`FormatError::Internal`] if a block overlaps earlier
 /// output. Propagates planning, placement, slot, encoding, and physical-range errors as
-/// [`EmissionError::Format`] and output errors as [`EmissionError::Sink`].
+/// [`EmissionError::Format`] and output errors as [`EmissionError::Writer`].
 #[cfg(feature = "std")]
-pub(super) fn emit_array_at<S: ByteSink>(
-    sink: &mut S,
+pub(super) fn emit_array_at<W: ByteWriter>(
+    writer: &mut W,
     base: BaseAddress,
     measure: &ArrayMeasure,
     slots: &IndexSlots<'_>,
     addresses: &[StoredAddress],
-) -> Result<(), EmissionError<S::Error>> {
+) -> Result<(), EmissionError<W::Error>> {
     measure
         .write_at(slots, addresses, |address, bytes| {
-            put_placed_array_block(sink, base, address, bytes)
+            put_placed_array_block(writer, base, address, bytes)
         })
         .map_err(flatten_emission_error)
 }
 
 /// Writes an empty array at individual block addresses using scalar index geometry.
 ///
-/// The writer constructs block geometry for this emission and pads gaps between blocks.
+/// Builds block geometry for this emission and pads gaps between blocks.
 /// A failure can leave partial output.
 ///
 /// # Errors
 ///
-/// Returns output errors as [`EmissionError::Sink`]. Propagates planning, placement, slot,
+/// Returns output errors as [`EmissionError::Writer`]. Propagates planning, placement, slot,
 /// encoding, and physical-range errors as [`EmissionError::Format`]. Returns
 /// [`EmissionError::Format`] with [`FormatError::Internal`] if a block overlaps earlier output.
 #[cfg(feature = "std")]
-pub(super) fn emit_empty_index_at<S: ByteSink>(
-    sink: &mut S,
+pub(super) fn emit_empty_index_at<W: ByteWriter>(
+    writer: &mut W,
     base: BaseAddress,
     index: EmptyChunkIndex,
     addresses: &[StoredAddress],
-) -> Result<(), EmissionError<S::Error>> {
+) -> Result<(), EmissionError<W::Error>> {
     index
         .write_blocks_at(addresses, |address, bytes| {
-            put_placed_array_block(sink, base, address, bytes)
+            put_placed_array_block(writer, base, address, bytes)
         })
         .map_err(flatten_emission_error)
 }
@@ -1163,52 +1163,53 @@ pub(super) fn emit_empty_index_at<S: ByteSink>(
 /// # Errors
 ///
 /// Returns [`EmissionError::Format`] with [`FormatError::OffsetOverflow`] if address resolution
-/// overflows, or [`FormatError::Internal`] if the block starts before the sink's position.
-/// Returns padding and write errors as [`EmissionError::Sink`].
-fn put_placed_array_block<S: ByteSink>(
-    sink: &mut S,
+/// overflows, or [`FormatError::Internal`] if the block starts before the writer's position.
+/// Returns padding and write errors as [`EmissionError::Writer`].
+fn put_placed_array_block<W: ByteWriter>(
+    writer: &mut W,
     base: BaseAddress,
     address: StoredAddress,
     bytes: &[u8],
-) -> Result<(), EmissionError<S::Error>> {
+) -> Result<(), EmissionError<W::Error>> {
     let start = Reservation::new(base, address, ByteLength::new(bytes.len().to_u64()), ())?.start();
-    if sink.position() > start {
+    if writer.position() > start {
         return Err(FormatError::Internal("array blocks overlap earlier output".into()).into());
     }
-    while let Some(length) = sink.remaining_to(start)?.nonzero() {
-        sink.put_zeros(length.length().min(ByteLength::new(65_536)).to_usize()?)
-            .map_err(EmissionError::Sink)?;
+    while let Some(length) = writer.remaining_to(start)?.nonzero() {
+        writer
+            .put_zeros(length.length().min(ByteLength::new(65_536)).to_usize()?)
+            .map_err(EmissionError::Writer)?;
     }
-    put_array_block(sink, base, address, bytes)
+    put_array_block(writer, base, address, bytes)
 }
 
-/// Writes one block after checking its complete physical range and sink position.
+/// Writes one block after checking its complete physical range and writer position.
 ///
 /// # Errors
 ///
 /// Returns [`EmissionError::Format`] with [`FormatError::OffsetOverflow`] if resolving the range
-/// overflows, or [`FormatError::Internal`] if the sink position differs from the resolved start.
-/// Returns output errors as [`EmissionError::Sink`].
-fn put_array_block<S: ByteSink>(
-    sink: &mut S,
+/// overflows, or [`FormatError::Internal`] if the writer position differs from the resolved start.
+/// Returns output errors as [`EmissionError::Writer`].
+fn put_array_block<W: ByteWriter>(
+    writer: &mut W,
     base: BaseAddress,
     address: StoredAddress,
     bytes: &[u8],
-) -> Result<(), EmissionError<S::Error>> {
+) -> Result<(), EmissionError<W::Error>> {
     let reservation = Reservation::new(base, address, ByteLength::new(bytes.len().to_u64()), ())?;
-    if sink.position() != reservation.start() {
+    if writer.position() != reservation.start() {
         return Err(
             FormatError::Internal("array output differs from its stored address".into()).into(),
         );
     }
-    sink.put(bytes).map_err(EmissionError::Sink)
+    writer.put(bytes).map_err(EmissionError::Writer)
 }
 
-/// Removes one callback-error layer, preserving format and sink errors.
+/// Removes one callback-error layer, preserving format and writer errors.
 fn flatten_emission_error<E>(error: EmissionError<EmissionError<E>>) -> EmissionError<E> {
     match error {
         EmissionError::Format(error) => EmissionError::Format(error),
-        EmissionError::Sink(error) => error,
+        EmissionError::Writer(error) => error,
     }
 }
 
@@ -1420,7 +1421,7 @@ mod tests {
     use crate::address::StoredAddress;
     use crate::address::StoredAddressExt;
     use crate::attribute::AttributeMessage;
-    use crate::byte_sink::ByteSink;
+    use crate::byte_writer::ByteWriter;
     use crate::chunked_write;
     use crate::chunked_write::{ChunkMeta, ChunkProvider};
     use crate::convert::Narrow;
@@ -1783,7 +1784,7 @@ mod tests {
                 Err(17_u8)
             })
             .unwrap_err();
-        assert!(matches!(error, EmissionError::Sink(17)), "{error:?}");
+        assert!(matches!(error, EmissionError::Writer(17)), "{error:?}");
         assert_eq!(callbacks, 1);
         assert_eq!(reads.load(Ordering::Relaxed), 0);
         let mut array = Vec::new();
@@ -2182,24 +2183,24 @@ mod tests {
         #[case] position: u64,
         #[case] expected: Option<FormatError>,
     ) {
-        let mut sink = PositionedBytes {
+        let mut writer = PositionedBytes {
             position,
             bytes: Vec::new(),
         };
         let result = super::put_placed_array_block(
-            &mut sink,
+            &mut writer,
             BaseAddress::new(base),
             StoredAddress::new(address),
             b"abc",
         );
         if let Some(expected) = expected {
             assert_eq!(result.unwrap_err().into_format(), expected);
-            assert!(sink.bytes.is_empty());
-            assert_eq!(sink.position, position);
+            assert!(writer.bytes.is_empty());
+            assert_eq!(writer.position, position);
         } else {
             result.unwrap();
-            assert_eq!(sink.position, 10);
-            assert_eq!(sink.bytes, [0, 0, 0, 0, b'a', b'b', b'c']);
+            assert_eq!(writer.position, 10);
+            assert_eq!(writer.bytes, [0, 0, 0, 0, b'a', b'b', b'c']);
         }
     }
 
@@ -2208,7 +2209,7 @@ mod tests {
         bytes: Vec<u8>,
     }
 
-    impl ByteSink for PositionedBytes {
+    impl ByteWriter for PositionedBytes {
         type Error = core::convert::Infallible;
 
         fn put(&mut self, bytes: &[u8]) -> Result<(), Self::Error> {

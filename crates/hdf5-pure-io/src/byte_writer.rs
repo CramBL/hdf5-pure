@@ -1,7 +1,7 @@
-//! Sequential byte sinks for file assembly: the [`ByteSink`] trait and its implementations.
+//! Sequential byte writers for file assembly: the [`ByteWriter`] trait and its implementations.
 //!
-//! [`Vec<u8>`] implements a buffered sink with [`Infallible`] writes and padding, and
-//! `WriteSink` adapts any `std::io::Write` writer when the `std` feature is enabled.
+//! [`Vec<u8>`] implements a buffered writer with [`Infallible`] writes and padding, and
+//! `IoWriter` adapts any `std::io::Write` implementation when the `std` feature is enabled.
 
 use alloc::vec::Vec;
 use core::convert::Infallible;
@@ -14,10 +14,10 @@ use hdf5_pure_core::PhysicalAddress;
 
 /// Sequential output for buffered and streaming file assembly.
 ///
-/// Writes and padding return the sink's associated error. Capacity reservation returns a
+/// Writes and padding return the writer's associated error. Capacity reservation returns a
 /// [`FormatError`] independently of the output error type. The buffered [`Vec<u8>`] implementation
 /// uses [`Infallible`] for writes and padding.
-pub trait ByteSink {
+pub trait ByteWriter {
     /// The error from writing bytes or padding.
     type Error;
     /// Appends `bytes` to the output.
@@ -44,27 +44,27 @@ pub trait ByteSink {
         end.checked_distance_from(self.position())
             .map(ByteLength::new)
             .ok_or_else(|| {
-                FormatError::Internal("output padding ends before the sink position".into())
+                FormatError::Internal("output padding ends before the writer position".into())
             })
     }
-    /// Reserves capacity for additional output bytes when supported by the sink.
+    /// Reserves capacity for additional output bytes when supported by the writer.
     ///
-    /// Buffered sinks narrow the count when reserving memory. Streaming sinks may ignore it.
+    /// Buffered writers narrow the count when reserving memory. Streaming writers may ignore it.
     ///
     /// # Errors
     ///
-    /// Returns [`FormatError::ValueTooLargeForPlatform`] if a buffered sink cannot represent the
+    /// Returns [`FormatError::ValueTooLargeForPlatform`] if a buffered writer cannot represent the
     /// capacity as [`usize`].
     ///
     /// # Panics
     ///
-    /// A buffered sink may panic if its capacity would exceed [`isize::MAX`].
+    /// A buffered writer may panic if its capacity would exceed [`isize::MAX`].
     fn reserve(&mut self, _additional: ByteLength) -> Result<(), FormatError> {
         Ok(())
     }
 }
 
-impl ByteSink for Vec<u8> {
+impl ByteWriter for Vec<u8> {
     type Error = Infallible;
 
     fn put(&mut self, bytes: &[u8]) -> Result<(), Self::Error> {
@@ -84,32 +84,32 @@ impl ByteSink for Vec<u8> {
     }
 }
 
-/// A [`ByteSink`] backed by a [`Write`] writer.
+/// A [`ByteWriter`] backed by a [`Write`] writer.
 ///
 /// Tracks the physical output position across writes, forwards bytes through [`Write::write_all`],
-/// and writes zero padding in 4 KiB blocks without flushing the wrapped writer. [`ByteSink::put`]
-/// and [`ByteSink::put_zeros`] return the underlying [`std::io::Error`] on failure.
+/// and writes zero padding in 4 KiB blocks without flushing the wrapped writer. [`ByteWriter::put`]
+/// and [`ByteWriter::put_zeros`] return the underlying [`std::io::Error`] on failure.
 #[cfg(feature = "std")]
-pub struct WriteSink<W: Write> {
+pub struct IoWriter<W: Write> {
     inner: W,
     written: u64,
 }
 
 #[cfg(feature = "std")]
-impl<W: Write> WriteSink<W> {
-    /// Wraps `inner` as a [`ByteSink`] starting at position zero.
+impl<W: Write> IoWriter<W> {
+    /// Wraps `inner` as a [`ByteWriter`] starting at position zero.
     pub fn new(inner: W) -> Self {
         Self { inner, written: 0 }
     }
 
-    /// Consumes the sink and returns the wrapped writer.
+    /// Consumes this [`IoWriter`] and returns the wrapped writer.
     pub fn into_inner(self) -> W {
         self.inner
     }
 }
 
 #[cfg(feature = "std")]
-impl<W: Write> ByteSink for WriteSink<W> {
+impl<W: Write> ByteWriter for IoWriter<W> {
     type Error = std::io::Error;
 
     fn put(&mut self, bytes: &[u8]) -> Result<(), Self::Error> {
@@ -148,141 +148,141 @@ mod tests {
     use hdf5_pure_core::FormatError;
     use hdf5_pure_core::PhysicalAddress;
 
-    use super::ByteSink;
+    use super::ByteWriter;
     #[cfg(feature = "std")]
-    use super::WriteSink;
+    use super::IoWriter;
 
     #[test]
-    fn vec_sink_appends_bytes_zeros_and_tracks_position() {
-        let mut sink = Vec::new();
-        assert_eq!(sink.position(), PhysicalAddress::new(0));
+    fn vec_writer_appends_bytes_zeros_and_tracks_position() {
+        let mut writer = Vec::new();
+        assert_eq!(writer.position(), PhysicalAddress::new(0));
 
-        sink.put(b"abc").unwrap();
-        assert_eq!(sink.position(), PhysicalAddress::new(3));
+        writer.put(b"abc").unwrap();
+        assert_eq!(writer.position(), PhysicalAddress::new(3));
 
-        sink.put_zeros(0).unwrap();
-        assert_eq!(sink.position(), PhysicalAddress::new(3));
+        writer.put_zeros(0).unwrap();
+        assert_eq!(writer.position(), PhysicalAddress::new(3));
 
-        sink.put_zeros(4).unwrap();
-        assert_eq!(sink.position(), PhysicalAddress::new(7));
+        writer.put_zeros(4).unwrap();
+        assert_eq!(writer.position(), PhysicalAddress::new(7));
 
-        sink.put(b"xy").unwrap();
-        assert_eq!(sink.position(), PhysicalAddress::new(9));
-        assert_eq!(sink, b"abc\0\0\0\0xy");
+        writer.put(b"xy").unwrap();
+        assert_eq!(writer.position(), PhysicalAddress::new(9));
+        assert_eq!(writer, b"abc\0\0\0\0xy");
     }
 
     #[test]
-    fn vec_sink_remaining_to_returns_distance_and_rejects_earlier_end() {
-        let mut sink = Vec::new();
-        sink.put(b"abcd").unwrap();
+    fn vec_writer_remaining_to_returns_distance_and_rejects_earlier_end() {
+        let mut writer = Vec::new();
+        writer.put(b"abcd").unwrap();
 
         assert_eq!(
-            sink.remaining_to(PhysicalAddress::new(4)).unwrap(),
+            writer.remaining_to(PhysicalAddress::new(4)).unwrap(),
             ByteLength::new(0)
         );
         assert_eq!(
-            sink.remaining_to(PhysicalAddress::new(10)).unwrap(),
+            writer.remaining_to(PhysicalAddress::new(10)).unwrap(),
             ByteLength::new(6)
         );
 
-        let err = sink.remaining_to(PhysicalAddress::new(3)).unwrap_err();
+        let err = writer.remaining_to(PhysicalAddress::new(3)).unwrap_err();
         assert_eq!(
             err,
-            FormatError::Internal("output padding ends before the sink position".into())
+            FormatError::Internal("output padding ends before the writer position".into())
         );
     }
 
     #[test]
-    fn vec_sink_reserve_grows_capacity_without_changing_position() {
-        let mut sink = Vec::new();
-        sink.put(b"hi").unwrap();
-        ByteSink::reserve(&mut sink, ByteLength::new(1_024)).unwrap();
+    fn vec_writer_reserve_grows_capacity_without_changing_position() {
+        let mut writer = Vec::new();
+        writer.put(b"hi").unwrap();
+        ByteWriter::reserve(&mut writer, ByteLength::new(1_024)).unwrap();
 
-        assert!(sink.capacity() >= 1_026);
-        assert_eq!(sink.position(), PhysicalAddress::new(2));
-        assert_eq!(sink, b"hi");
+        assert!(writer.capacity() >= 1_026);
+        assert_eq!(writer.position(), PhysicalAddress::new(2));
+        assert_eq!(writer, b"hi");
     }
 
     #[cfg(feature = "std")]
     #[test]
-    fn write_sink_writes_through_short_writes_without_flushing() {
-        let mut sink = WriteSink::new(ShortWriter {
+    fn io_writer_writes_through_short_writes_without_flushing() {
+        let mut writer = IoWriter::new(ShortWriter {
             bytes: Vec::new(),
             max_write: 3,
             flushes: 0,
         });
-        assert_eq!(sink.position(), PhysicalAddress::new(0));
+        assert_eq!(writer.position(), PhysicalAddress::new(0));
 
-        sink.put(b"abcdefghij").unwrap();
-        assert_eq!(sink.position(), PhysicalAddress::new(10));
+        writer.put(b"abcdefghij").unwrap();
+        assert_eq!(writer.position(), PhysicalAddress::new(10));
 
-        let inner = sink.into_inner();
+        let inner = writer.into_inner();
         assert_eq!(inner.bytes, b"abcdefghij");
         assert_eq!(inner.flushes, 0);
     }
 
     #[cfg(feature = "std")]
     #[test]
-    fn write_sink_put_zeros_emits_bounded_blocks_and_tracks_position() {
-        let mut sink = WriteSink::new(BoundedZeroRecorder {
+    fn io_writer_put_zeros_emits_bounded_blocks_and_tracks_position() {
+        let mut writer = IoWriter::new(BoundedZeroRecorder {
             bytes: Vec::new(),
             largest_write: 0,
         });
 
-        sink.put_zeros(0).unwrap();
-        assert_eq!(sink.position(), PhysicalAddress::new(0));
+        writer.put_zeros(0).unwrap();
+        assert_eq!(writer.position(), PhysicalAddress::new(0));
 
         let total = 4_096 * 2 + 13;
-        sink.put_zeros(total).unwrap();
-        assert_eq!(sink.position(), PhysicalAddress::new(total as u64));
+        writer.put_zeros(total).unwrap();
+        assert_eq!(writer.position(), PhysicalAddress::new(total as u64));
 
-        let inner = sink.into_inner();
+        let inner = writer.into_inner();
         assert_eq!(inner.bytes, vec![0u8; total]);
         assert_eq!(inner.largest_write, 4_096);
     }
 
     #[cfg(feature = "std")]
     #[test]
-    fn write_sink_reserve_preserves_position_and_remaining_to_checks_end() {
-        let mut sink = WriteSink::new(Vec::new());
-        sink.put(b"12345").unwrap();
-        sink.reserve(ByteLength::new(65_536)).unwrap();
+    fn io_writer_reserve_preserves_position_and_remaining_to_checks_end() {
+        let mut writer = IoWriter::new(Vec::new());
+        writer.put(b"12345").unwrap();
+        writer.reserve(ByteLength::new(65_536)).unwrap();
 
-        assert_eq!(sink.position(), PhysicalAddress::new(5));
+        assert_eq!(writer.position(), PhysicalAddress::new(5));
         assert_eq!(
-            sink.remaining_to(PhysicalAddress::new(8)).unwrap(),
+            writer.remaining_to(PhysicalAddress::new(8)).unwrap(),
             ByteLength::new(3)
         );
-        let err = sink.remaining_to(PhysicalAddress::new(4)).unwrap_err();
+        let err = writer.remaining_to(PhysicalAddress::new(4)).unwrap_err();
         assert_eq!(
             err,
-            FormatError::Internal("output padding ends before the sink position".into())
+            FormatError::Internal("output padding ends before the writer position".into())
         );
-        assert_eq!(sink.into_inner(), b"12345");
+        assert_eq!(writer.into_inner(), b"12345");
     }
 
     #[cfg(feature = "std")]
     #[test]
-    fn write_sink_put_preserves_io_error_and_position() {
-        let mut sink = WriteSink::new(FailingWriter {
+    fn io_writer_put_preserves_io_error_and_position() {
+        let mut writer = IoWriter::new(FailingWriter {
             remaining: 2,
             raw_os_error: 28,
         });
-        let err = sink.put(b"abcdef").unwrap_err();
+        let err = writer.put(b"abcdef").unwrap_err();
         assert_eq!(err.raw_os_error(), Some(28));
-        assert_eq!(sink.position(), PhysicalAddress::new(0));
+        assert_eq!(writer.position(), PhysicalAddress::new(0));
     }
 
     #[cfg(feature = "std")]
     #[test]
-    fn write_sink_put_zeros_preserves_io_error_and_completed_position() {
-        let mut sink = WriteSink::new(FailingWriter {
+    fn io_writer_put_zeros_preserves_io_error_and_completed_position() {
+        let mut writer = IoWriter::new(FailingWriter {
             remaining: 4_096,
             raw_os_error: 32,
         });
-        let err = sink.put_zeros(4_096 + 64).unwrap_err();
+        let err = writer.put_zeros(4_096 + 64).unwrap_err();
         assert_eq!(err.raw_os_error(), Some(32));
-        assert_eq!(sink.position(), PhysicalAddress::new(4_096));
+        assert_eq!(writer.position(), PhysicalAddress::new(4_096));
     }
 
     #[cfg(feature = "std")]

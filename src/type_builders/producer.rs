@@ -5,7 +5,7 @@ use alloc::vec::Vec;
 use core::num::{NonZeroU64, NonZeroUsize};
 use core::panic::AssertUnwindSafe;
 
-use crate::byte_sink::ByteSink;
+use crate::byte_writer::ByteWriter;
 use crate::chunked_write::StorageAllocation;
 use crate::convert::Narrow;
 use crate::datatype::Datatype;
@@ -376,17 +376,20 @@ impl ProducedPayload {
         &self.plan
     }
 
-    pub(crate) fn emit<S: ByteSink>(&self, sink: &mut S) -> Result<(), EmissionError<S::Error>> {
-        emit_planned_data(sink, &self.plan, self.producer.0.as_ref())
+    pub(crate) fn emit<W: ByteWriter>(
+        &self,
+        writer: &mut W,
+    ) -> Result<(), EmissionError<W::Error>> {
+        emit_planned_data(writer, &self.plan, self.producer.0.as_ref())
     }
 }
 
 /// Writes a contiguous dataset from a [`DatasetDataProducer`] using one reusable buffer.
-fn emit_planned_data<S: ByteSink>(
-    sink: &mut S,
+fn emit_planned_data<W: ByteWriter>(
+    writer: &mut W,
     plan: &ContiguousProductionPlan,
     producer: &dyn DatasetDataProducer,
-) -> Result<(), EmissionError<S::Error>> {
+) -> Result<(), EmissionError<W::Error>> {
     let mut buffer = Vec::new();
     for index in 0..plan.block_count() {
         let block = plan.block(index).ok_or_else(|| {
@@ -401,7 +404,7 @@ fn emit_planned_data<S: ByteSink>(
             }
             .into());
         }
-        sink.put(&buffer).map_err(EmissionError::Sink)?;
+        writer.put(&buffer).map_err(EmissionError::Writer)?;
     }
     Ok(())
 }

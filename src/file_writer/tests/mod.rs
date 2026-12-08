@@ -140,7 +140,10 @@ fn native_complex_attribute_creation_honors_explicit_content_ceilings(
     writer.add_group(group.finish());
     if let Some(ceiling) = ceiling {
         let mut bytes = b"previous bytes".to_vec();
-        let error = writer.finish_to_sink(&mut bytes).unwrap_err().into_format();
+        let error = writer
+            .finish_to_writer(&mut bytes)
+            .unwrap_err()
+            .into_format();
         assert_eq!(
             error,
             FormatError::LibverTooOldForContent {
@@ -166,7 +169,7 @@ fn native_complex_attribute_creation_honors_explicit_content_ceilings(
 #[case::empty("", None)]
 #[case::nul("prefix\0suffix", None)]
 #[case::too_long(&"x".repeat(usize::from(u16::MAX)), Some(usize::from(u16::MAX) + 1))]
-fn rejects_attribute_names_before_sink_output(
+fn rejects_attribute_names_before_writer_output(
     #[case] name: &str,
     #[case] encoded_size: Option<usize>,
     #[values(
@@ -208,7 +211,10 @@ fn rejects_attribute_names_before_sink_output(
     }
     writer.add_group(group.finish());
     let mut bytes = b"previous bytes".to_vec();
-    let error = writer.finish_to_sink(&mut bytes).unwrap_err().into_format();
+    let error = writer
+        .finish_to_writer(&mut bytes)
+        .unwrap_err()
+        .into_format();
     let expected = match encoded_size {
         Some(size) => FormatError::AttributeFieldTooLong {
             name: name.into(),
@@ -608,17 +614,17 @@ fn small_paged_collections_can_place_metadata_above_four_gibibytes() {
     for name in ["first", "second", "third"] {
         writer.set_root_attr(name, unshared_string(name));
     }
-    let mut sink = SparseSink {
+    let mut output = SparseWriter {
         position: 0,
         chunks: Vec::new(),
     };
-    writer.finish_to_sink(&mut sink).unwrap();
-    let superblock = crate::superblock::read(sink.chunks[0].1.as_slice())
+    writer.finish_to_writer(&mut output).unwrap();
+    let superblock = crate::superblock::read(output.chunks[0].1.as_slice())
         .unwrap()
         .superblock;
     assert_eq!(superblock.root_group_address.get(), 1u64 << 32);
-    assert_eq!(superblock.eof_address, sink.position);
-    let collections: Vec<u64> = sink
+    assert_eq!(superblock.eof_address, output.position);
+    let collections: Vec<u64> = output
         .chunks
         .iter()
         .filter(|(_, bytes)| {
@@ -628,7 +634,7 @@ fn small_paged_collections_can_place_metadata_above_four_gibibytes() {
         .map(|(position, _)| *position)
         .collect();
     assert_eq!(collections, [1u64 << 30, 2u64 << 30, 3u64 << 30]);
-    let root = sink
+    let root = output
         .chunks
         .iter()
         .find(|(position, _)| *position == 1u64 << 32)
@@ -638,7 +644,8 @@ fn small_paged_collections_can_place_metadata_above_four_gibibytes() {
         Some(OBJECT_HEADER_V2_SIGNATURE)
     );
     assert!(
-        sink.chunks
+        output
+            .chunks
             .iter()
             .map(|(_, bytes)| bytes.len())
             .sum::<usize>()
@@ -699,12 +706,12 @@ fn paged_global_heaps_use_pages_disjoint_from_object_headers(
     }
 }
 
-struct SparseSink {
+struct SparseWriter {
     position: u64,
     chunks: Vec<(u64, Vec<u8>)>,
 }
 
-impl ByteSink for SparseSink {
+impl ByteWriter for SparseWriter {
     type Error = FormatError;
 
     fn put(&mut self, bytes: &[u8]) -> Result<(), FormatError> {
@@ -1339,17 +1346,17 @@ fn dense_link_addresses_exceed_four_gibibytes(#[case] nested: bool) {
     for name in ["first", "second", "third"] {
         writer.set_root_attr(name, unshared_string(name));
     }
-    let mut sink = SparseSink {
+    let mut output = SparseWriter {
         position: 0,
         chunks: Vec::new(),
     };
-    writer.finish_to_sink(&mut sink).unwrap();
-    let superblock = crate::superblock::read(sink.chunks[0].1.as_slice())
+    writer.finish_to_writer(&mut output).unwrap();
+    let superblock = crate::superblock::read(output.chunks[0].1.as_slice())
         .unwrap()
         .superblock;
     assert_eq!(superblock.root_group_address.get(), 1u64 << 32);
-    assert_eq!(superblock.eof_address, sink.position);
-    let (_, bytes) = sink
+    assert_eq!(superblock.eof_address, output.position);
+    let (_, bytes) = output
         .chunks
         .iter()
         .find(|(_, bytes)| bytes.starts_with(FRACTAL_HEAP_SIGNATURE))
@@ -1358,10 +1365,11 @@ fn dense_link_addresses_exceed_four_gibibytes(#[case] nested: bool) {
     assert!(heap.root_block_address.get() > u64::from(u32::MAX));
     assert_eq!(heap.managed_objects_count, 9);
     assert!(
-        sink.chunks
+        output
+            .chunks
             .iter()
             .filter(|(position, _)| *position >= 1u64 << 32)
-            .all(|(position, bytes)| position + bytes.len().to_u64() <= sink.position)
+            .all(|(position, bytes)| position + bytes.len().to_u64() <= output.position)
     );
 }
 

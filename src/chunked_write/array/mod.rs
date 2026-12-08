@@ -95,7 +95,7 @@ impl ArrayMeasure {
     ///
     /// # Errors
     ///
-    /// Returns callback errors as [`EmissionError::Sink`]. Propagates allocation, address,
+    /// Returns callback errors as [`EmissionError::Writer`]. Propagates allocation, address,
     /// planning, slot, and encoding errors as [`EmissionError::Format`].
     pub(crate) fn write_consecutive<E>(
         &self,
@@ -113,12 +113,12 @@ impl ArrayMeasure {
     ///
     /// The caller supplies `addresses` in [`Self::visit_blocks`] order and `slots` with the
     /// planned slot span and occupied slots. Calls `emit` in that order, stopping at the first
-    /// error. A failure can leave partial output. The writer reuses one block buffer for an
-    /// extensible array and buffers both fixed-array blocks.
+    /// error. A failure can leave partial output. Reuses one block buffer for an extensible array
+    /// and buffers both fixed-array blocks.
     ///
     /// # Errors
     ///
-    /// Returns [`EmissionError::Sink`] if `emit` fails. Returns [`EmissionError::Format`] with
+    /// Returns [`EmissionError::Writer`] if `emit` fails. Returns [`EmissionError::Format`] with
     /// [`FormatError::Internal`] if a fixed array has other than two addresses or
     /// [`FormatError::AllocationFailed`] if reserving an extensible array block buffer fails.
     /// Propagates array planning, placement, slot, and encoding errors as [`EmissionError::Format`].
@@ -137,7 +137,7 @@ impl ArrayMeasure {
                 for block in encoding.blocks() {
                     bytes::resize_buffer(&mut buffer, block.encoded_size())?;
                     let written = block.write_into(&mut buffer)?;
-                    emit(block.address(), &buffer[..written]).map_err(EmissionError::Sink)?;
+                    emit(block.address(), &buffer[..written]).map_err(EmissionError::Writer)?;
                 }
                 Ok(())
             }
@@ -149,7 +149,7 @@ impl ArrayMeasure {
                     .into());
                 };
                 for (address, bytes) in plan.place(*header, *data)?.serialize_blocks(slots)? {
-                    emit(address, &bytes).map_err(EmissionError::Sink)?;
+                    emit(address, &bytes).map_err(EmissionError::Writer)?;
                 }
                 Ok(())
             }
