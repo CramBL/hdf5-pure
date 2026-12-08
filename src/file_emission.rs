@@ -12,7 +12,7 @@ use hdf5_pure_core::PhysicalAddress;
 use crate::address::BaseAddress;
 use crate::address::BaseAddressExt;
 use crate::address::StoredAddress;
-use crate::chunked_write::ByteSink;
+use crate::byte_sink::ByteSink;
 use crate::error::FormatError;
 
 /// Merges reservation sources while retaining one pending reservation from each.
@@ -183,7 +183,7 @@ mod tests {
     use crate::address::BaseAddressExt;
     use crate::address::StoredAddress;
     use crate::address::StoredAddressExt;
-    use crate::chunked_write::ByteSink;
+    use crate::byte_sink::ByteSink;
     use crate::error::FormatError;
 
     #[rstest]

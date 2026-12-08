@@ -45,7 +45,7 @@ use crate::address::StoredAddress;
 use crate::address::StoredAddressExt;
 use crate::attribute::AttributeMessage;
 use crate::attribute_info::AttributeInfoMessage;
-use crate::chunked_write::ByteSink;
+use crate::byte_sink::{ByteSink, WriteSink};
 use crate::chunked_write::ChunkedMeasure;
 use crate::chunked_write::CompressedChunkSet;
 use crate::chunked_write::EmptyChunkIndex;
@@ -75,7 +75,6 @@ use crate::type_builders::ObjectRefTarget;
 use crate::type_builders::SharedHeapCollections;
 use crate::width::OffsetWidth;
 use crate::writer::LazyFile;
-use crate::writer::WriteSink;
 
 mod inherited;
 
