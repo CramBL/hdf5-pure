@@ -88,7 +88,7 @@ pub(crate) trait FileImage: Source {
     ///
     /// Zero scratch is at most 64 KiB. Pending writes, flush buffers, clean-gap reads, and
     /// mirror storage require separate memory. Images backed by
-    /// [`BufferedWrites`](super::buffer::BufferedWrites) drain pending writes once before
+    /// [`BufferedWrites`](super::BufferedWrites) drain pending writes once before
     /// issuing a request at least as large as the byte budget directly. Unbuffered and bypassed
     /// fills may issue one store write per batch. Smaller buffered requests use the ordinary
     /// adjacent-write coalescing policy.
@@ -119,7 +119,7 @@ pub(crate) trait FileImage: Source {
     /// Issues buffered writes and synchronizes store data to durable storage.
     ///
     /// File-length changes require [`sync_all`](Self::sync_all). Callers using
-    /// [`SyncPolicy::OnClose`](crate::SyncPolicy::OnClose) use [`flush`](Self::flush) for append
+    /// `SyncPolicy::OnClose` use [`flush`](Self::flush) for append
     /// ordering without requesting durability.
     ///
     /// # Errors
@@ -131,7 +131,7 @@ pub(crate) trait FileImage: Source {
     /// Issues buffered writes and synchronizes store data and metadata to durable storage.
     ///
     /// Allocation publication uses this after changing the file's recorded EOF under
-    /// [`SyncPolicy::Always`](crate::SyncPolicy::Always).
+    /// `SyncPolicy::Always`.
     ///
     /// # Errors
     ///

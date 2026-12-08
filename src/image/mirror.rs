@@ -9,18 +9,16 @@ use crate::source::BytesSource;
 
 use super::buffer::{BufferedWrites, WriteBuffering};
 use super::file_image::FileImage;
-use super::store::{ByteStore, ImageError};
+use super::store::{self, ByteStore, ImageError};
 use super::zeros;
 
 /// A whole-file in-memory mirror plus the backing store it mirrors, kept
 /// byte-for-byte in sync.
 ///
-/// This is the backing
-/// [`File::open_rw`](crate::File::open_rw) falls back to for a file the bounded
-/// engine cannot edit, and the one
-/// [`MemoryStrategy::Mirrored`](crate::MemoryStrategy) always takes: reads access
-/// the in-memory slice without reading from the backing store, at the cost of holding
-/// the entire file resident.
+/// This is the backing `File::open_rw` falls back to for a file the bounded
+/// engine cannot edit, and the one `MemoryStrategy::Mirrored` always takes:
+/// reads access the in-memory slice without reading from the backing store,
+/// at the cost of holding the entire file resident.
 ///
 /// Every mutation reaches the store *before* updating the mirror, so a failed
 /// write can leave the mirror behind the store but never ahead of it. That
@@ -87,17 +85,13 @@ impl<S: ByteStore> FileImage for MirrorImage<S> {
     }
 
     fn write_at(&mut self, offset: u64, bytes: &[u8]) -> Result<(), ImageError<S::Error>> {
-        debug_assert!(
-            offset.saturating_add(bytes.len() as u64) <= self.len(),
-            "write_at past end-of-file: {offset}+{} > {}",
-            bytes.len(),
-            self.len()
-        );
+        let end = store::checked_range_end(offset, bytes.len(), self.len())?;
         // Convert before touching the store so a failure leaves both sides
         // untouched and never leaves the mirror behind the store.
         let offset_usize = ByteLength::new(offset).to_usize()?;
+        let end_usize = ByteLength::new(end).to_usize()?;
         self.writes.write_at(offset, bytes)?;
-        self.data[offset_usize..offset_usize + bytes.len()].copy_from_slice(bytes);
+        self.data[offset_usize..end_usize].copy_from_slice(bytes);
         Ok(())
     }
 
@@ -120,11 +114,13 @@ impl<S: ByteStore> FileImage for MirrorImage<S> {
     }
 
     fn truncate(&mut self, len: u64) -> Result<(), ImageError<S::Error>> {
-        debug_assert!(
-            len <= self.len(),
-            "truncate would grow the image: {len} > {}",
-            self.len()
-        );
+        if len > self.len() {
+            return Err(FormatError::UnexpectedSourceEof {
+                expected: len,
+                available: self.len(),
+            }
+            .into());
+        }
         // `set_len` grows a store where `Vec::truncate` no-ops, and a failed
         // conversion after `set_len` would leave the mirror longer than the
         // store. Convert first so neither side moves unless both can.

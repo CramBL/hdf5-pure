@@ -16,6 +16,8 @@ use crate::address::StoredAddress;
 #[cfg(feature = "std")]
 use crate::free_sections::FreeSectionsError;
 #[cfg(feature = "std")]
+use crate::image::ImageError;
+#[cfg(feature = "std")]
 use crate::message_type::MessageType;
 #[cfg(feature = "std")]
 use crate::object_graph::TraversalError;
@@ -525,6 +527,16 @@ impl From<FreeSectionsError> for Error {
                 previous_address,
                 previous_length,
             },
+        }
+    }
+}
+
+#[cfg(feature = "std")]
+impl From<ImageError<std::io::Error>> for Error {
+    fn from(error: ImageError<std::io::Error>) -> Self {
+        match error {
+            ImageError::Format(error) => Self::Format(error),
+            ImageError::Storage(error) => Self::Io(error),
         }
     }
 }

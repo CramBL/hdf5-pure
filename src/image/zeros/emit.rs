@@ -150,4 +150,4 @@ fn bounded_length(remaining: u64, limit: usize) -> usize {
 }
 
 /// The maximum scratch buffer length allocated by [`emit`].
-pub(super) const ZERO_BATCH_BYTES: usize = 64 * 1024;
+pub(crate) const ZERO_BATCH_BYTES: usize = 64 * 1024;

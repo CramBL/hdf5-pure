@@ -3,20 +3,15 @@
 use alloc::format;
 use core::error::Error as CoreError;
 use core::fmt;
-#[cfg(feature = "std")]
-use std::io;
 
 use hdf5_pure_core::FormatError;
-
-#[cfg(feature = "std")]
-use crate::error::Error;
 
 /// A random-access, mutable byte backing store.
 ///
 /// Offsets are absolute byte positions measured from the start of the store. Implementations
 /// supply positioned reads, writes, resizing, and durability barriers for
-/// [`BufferedWrites`](super::buffer::BufferedWrites) and the
-/// [`FileImage`](super::file_image::FileImage) backings.
+/// [`BufferedWrites`](super::BufferedWrites) and the
+/// [`FileImage`](super::FileImage) backings.
 pub(crate) trait ByteStore {
     /// The error type returned by storage operations.
     type Error: fmt::Display;
@@ -89,16 +84,6 @@ impl<E: fmt::Display> ImageError<E> {
 impl<E> From<FormatError> for ImageError<E> {
     fn from(error: FormatError) -> Self {
         Self::Format(error)
-    }
-}
-
-#[cfg(feature = "std")]
-impl From<ImageError<io::Error>> for Error {
-    fn from(error: ImageError<io::Error>) -> Self {
-        match error {
-            ImageError::Format(error) => Self::Format(error),
-            ImageError::Storage(error) => Self::Io(error),
-        }
     }
 }
 
