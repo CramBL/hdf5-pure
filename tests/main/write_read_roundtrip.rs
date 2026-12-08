@@ -1431,13 +1431,13 @@ fn userblock_chunked_deflate_streaming_read() {
         .with_deflate(DeflateLevel::Six);
     std::fs::write(&path, b.finish().unwrap()).unwrap();
 
-    let buffered = File::open(&path)
+    let buffered = File::from_bytes(std::fs::read(&path).unwrap())
         .unwrap()
         .dataset("d")
         .unwrap()
         .read_f64()
         .unwrap();
-    let streamed = File::open_streaming(&path)
+    let streamed = File::open(&path)
         .unwrap()
         .dataset("d")
         .unwrap()

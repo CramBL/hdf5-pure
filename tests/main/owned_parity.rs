@@ -67,7 +67,7 @@ fn copy_from_another_file() {
     }
     file_builder::write_i32_dataset(&dst_path, "d", &[1, 2, 3]);
 
-    let source = File::open(&src_path).unwrap();
+    let source = File::from_bytes(std::fs::read(&src_path).unwrap()).unwrap();
     let file = File::open_rw(&dst_path).unwrap();
     file.copy_from(&source, "cal", "cal_copy").unwrap();
     file.commit().unwrap();
@@ -77,7 +77,7 @@ fn copy_from_another_file() {
     );
     source.close().unwrap();
 
-    let streaming = File::open_streaming(&src_path).unwrap();
+    let streaming = File::open(&src_path).unwrap();
     file.copy_from(&streaming, "cal", "cal_copy2").unwrap();
     file.commit().unwrap();
     assert_eq!(

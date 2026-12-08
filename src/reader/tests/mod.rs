@@ -1598,7 +1598,7 @@ fn the_streaming_walk_names_the_object_that_stopped_it_too() {
     let path = dir.path().join("nested.h5");
     std::fs::write(&path, nested_dataset_bytes()).unwrap();
 
-    let file = File::open_streaming(&path).unwrap();
+    let file = File::open(&path).unwrap();
     for (asked, stopper) in [("plain/sub", "plain"), ("g/inner/deeper", "g/inner")] {
         let got = file.group(asked).map(|_| ());
         assert!(

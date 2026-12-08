@@ -196,8 +196,8 @@ fn profile_path() -> Result<PathBuf, Box<dyn StdError>> {
     reason = "the profile checks repacked values and metadata"
 )]
 fn verify(src: &Path, dst: &Path, subtrees: usize) -> Result<(), Box<dyn StdError>> {
-    let source = File::open_streaming(src)?;
-    let output = File::open_streaming(dst)?;
+    let source = File::open(src)?;
+    let output = File::open(dst)?;
     let mut source_bytes = FsFile::open(src)?;
     let mut output_bytes = FsFile::open(dst)?;
     assert_eq!(output.root().groups()?, source.root().groups()?);

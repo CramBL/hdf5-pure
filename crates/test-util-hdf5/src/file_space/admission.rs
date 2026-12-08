@@ -230,7 +230,7 @@ impl Fixture {
             Origin::Native => chain.write_native(path),
             Origin::Pure => chain.write_pure(path),
         }
-        let file = File::open_streaming(path).unwrap();
+        let file = File::open(path).unwrap();
         assert_eq!(file.superblock().base_address.get(), 0);
         let chunks = file.dataset("chunks").unwrap().chunks().unwrap();
         assert_eq!(chunks.len(), chain.chunks());
@@ -431,7 +431,7 @@ impl Fixture {
         } = self;
         let image = fs::read(path).unwrap();
         let final_bytes = u64::try_from(image.len()).unwrap();
-        let reopened = File::open_streaming(path).unwrap();
+        let reopened = File::open(path).unwrap();
         assert_eq!(reopened.superblock().eof_address, final_bytes);
         let report = reopened.persisted_free_sections().unwrap().unwrap();
         let sections: Vec<_> = report

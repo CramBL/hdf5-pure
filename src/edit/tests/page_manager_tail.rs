@@ -1044,7 +1044,7 @@ fn fragmented_page_file_with_page(path: &Path, scale: FragmentedSections, page: 
         FragmentedSections::Large => 1_600_000,
     };
     let mut fixture = PersistedImage::new(path, PersistedStrategy::Page, 1);
-    let file = File::open_streaming(path).unwrap();
+    let file = File::open(path).unwrap();
     let mut superblock = file.superblock().clone();
     file.close().unwrap();
     let sections = (0..count)

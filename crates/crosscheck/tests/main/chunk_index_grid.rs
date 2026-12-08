@@ -304,17 +304,17 @@ fn pure_reads_an_implicit_index_numbered_over_the_maximum_grid() {
             .unwrap(),
         Some(ChunkIndex::Implicit)
     );
-    assert_eq!(pure_read(&src), expected, "buffered reader");
     assert_eq!(
-        hdf5_pure::File::open_streaming(&src)
+        File::from_bytes(std::fs::read(&src).unwrap())
             .unwrap()
             .dataset("d")
             .unwrap()
             .read_u32()
             .unwrap(),
         expected,
-        "streaming reader"
+        "buffered reader"
     );
+    assert_eq!(pure_read(&src), expected, "streaming reader");
 
     hdf5_pure::repack(&src, &dst, &hdf5_pure::RepackOptions::new()).unwrap();
     assert_eq!(pure_read(&dst), expected, "pure read of the repacked file");
@@ -739,7 +739,7 @@ fn pure_reads_a_c_written_block_whose_pages_are_not_leading() {
     );
 
     assert_eq!(
-        hdf5_pure::File::open(&path)
+        hdf5_pure::File::from_bytes(std::fs::read(&path).unwrap())
             .unwrap()
             .dataset("d")
             .unwrap()
@@ -749,7 +749,7 @@ fn pure_reads_a_c_written_block_whose_pages_are_not_leading() {
         "buffered reader"
     );
     assert_eq!(
-        hdf5_pure::File::open_streaming(&path)
+        hdf5_pure::File::open(&path)
             .unwrap()
             .dataset("d")
             .unwrap()

@@ -956,9 +956,9 @@ fn row_windows_read_large_chunked_extents_written_by_the_c_library(
     let file_bytes = std::fs::metadata(&path).unwrap().len();
     assert!(file_bytes < 1_048_576, "fixture has {file_bytes} bytes");
     let file = if streaming {
-        File::open_streaming(&path)
-    } else {
         File::open(&path)
+    } else {
+        File::from_bytes(std::fs::read(&path).unwrap())
     }
     .unwrap();
     assert_eq!(
@@ -1006,9 +1006,9 @@ fn high_row_windows_read_chunks_written_by_the_c_library(
     let file_bytes = std::fs::metadata(&path).unwrap().len();
     assert!(file_bytes < 1_048_576, "fixture has {file_bytes} bytes");
     let file = if streaming {
-        File::open_streaming(&path)
-    } else {
         File::open(&path)
+    } else {
+        File::from_bytes(std::fs::read(&path).unwrap())
     }
     .unwrap();
     let dataset = file.dataset("d").unwrap();
@@ -1062,9 +1062,9 @@ fn empty_row_windows_read_large_extents_written_by_the_c_library(
         file.close().unwrap();
     }
     let file = if streaming {
-        File::open_streaming(&path)
-    } else {
         File::open(&path)
+    } else {
+        File::from_bytes(std::fs::read(&path).unwrap())
     }
     .unwrap();
     let dataset = file.dataset("values").unwrap();

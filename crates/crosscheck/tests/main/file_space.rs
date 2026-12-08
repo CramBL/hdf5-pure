@@ -993,7 +993,7 @@ fn paged_manager_capacity_survives_reference_library_mutation(
 
 fn extension_padding_bytes(path: &Path) -> u64 {
     let bytes = std::fs::read(path).unwrap();
-    let file = File::open_streaming(path).unwrap();
+    let file = File::open(path).unwrap();
     let address = file
         .resolve_address(file.superblock().superblock_extension_address.unwrap())
         .unwrap();
@@ -1792,9 +1792,9 @@ fn recorded_settings_are_equivalent_for_rust_and_libhdf5_files(
         file.close().unwrap();
     }
     let file = if streaming {
-        File::open_streaming(&path).unwrap()
-    } else {
         File::open(&path).unwrap()
+    } else {
+        File::from_bytes(std::fs::read(&path).unwrap()).unwrap()
     };
     assert_eq!(file.file_space_settings().unwrap(), Some(expected));
     let info = file.file_space_info().unwrap().unwrap();
@@ -3651,9 +3651,9 @@ fn a_version_0_strategy_reads_as_libhdf5_maps_it(
     );
     drop(f);
     let f = if streaming {
-        File::open_streaming(&path).unwrap()
-    } else {
         File::open(&path).unwrap()
+    } else {
+        File::from_bytes(std::fs::read(&path).unwrap()).unwrap()
     };
     assert_eq!(
         f.file_space_info().unwrap(),
@@ -3714,13 +3714,13 @@ fn assert_version_0_free_space_reads_as_libhdf5_reads_it(
     );
     let free_c = f.free_space();
     drop(f);
-    let f = File::open(&path).unwrap();
+    let f = File::from_bytes(std::fs::read(&path).unwrap()).unwrap();
     let (version_0_managers, _) = version_1
         .manager_addrs
         .split_at(file_space_info::VERSION_0_MANAGERS);
     let settings = Some(FileSpaceSettings::new(FileSpaceStrategy::FsmAggr).with_persistence(true));
     assert_eq!(f.file_space_settings().unwrap(), settings);
-    let streamed = File::open_streaming(&path).unwrap();
+    let streamed = File::open(&path).unwrap();
     assert_eq!(streamed.file_space_settings().unwrap(), settings);
     assert_eq!(
         streamed.file_space_info().unwrap(),
@@ -6176,12 +6176,12 @@ fn covered_free_bytes(sections: &FreeSections<StoredAddress>, extent: &Range<u64
 }
 
 fn assert_supported_free_sections(path: &Path) -> PersistedFreeSections {
-    let buffered = File::open(path)
+    let buffered = File::from_bytes(std::fs::read(path).unwrap())
         .unwrap()
         .persisted_free_sections()
         .unwrap()
         .unwrap();
-    let streamed = File::open_streaming(path)
+    let streamed = File::open(path)
         .unwrap()
         .persisted_free_sections()
         .unwrap()

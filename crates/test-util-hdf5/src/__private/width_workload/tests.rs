@@ -122,7 +122,7 @@ fn space_observations_reject_files_without_persistent_managers() {
     let directory = tempfile::tempdir().unwrap();
     let path = directory.path().join("nonpersistent.h5");
     FileBuilder::new().write(&path).unwrap();
-    let file = File::open_streaming(&path).unwrap();
+    let file = File::open(&path).unwrap();
     let error = case().observe(&file).unwrap_err();
     assert!(
         matches!(
@@ -285,7 +285,7 @@ fn lifecycle(case: Case) {
 
 fn assert_dense_storage(path: &Path) {
     let bytes = std::fs::read(path).unwrap();
-    let file = File::open_streaming(path).unwrap();
+    let file = File::open(path).unwrap();
     let address = storage::root_object_address(&file, &bytes, "metadata");
     let header = hdf5_pure_metadata::__private::object_header::parse(
         &bytes,

@@ -120,7 +120,7 @@ fn shared_metadata_reads_preserve_native_values_and_userblock_coordinates(
             properties,
         )
     } else {
-        File::open_streaming_with_options(&path, properties)
+        File::open_with_options(&path, properties)
     }
     .unwrap();
     assert_eq!(file.superblock().base_address.get(), userblock);

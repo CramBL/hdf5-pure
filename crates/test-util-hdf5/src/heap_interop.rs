@@ -14,8 +14,8 @@ use libhdf5::plist::link_create::CharEncoding;
 ///
 /// Panics if a file operation fails or a dataset differs from its expected value.
 pub fn assert_links_resolve(path: &Path, names: &[String]) {
-    let buffered = File::open(path).unwrap();
-    let streaming = File::open_streaming(path).unwrap();
+    let buffered = File::from_bytes(std::fs::read(path).unwrap()).unwrap();
+    let streaming = File::open(path).unwrap();
     let reference = libhdf5::File::open(path).unwrap();
     for (i, name) in names.iter().enumerate() {
         let p = format!("g/{name}");
