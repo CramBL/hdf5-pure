@@ -409,7 +409,6 @@ pub(crate) fn open_observed_engine(
     })
     .unwrap();
     if backing == EditBacking::Bounded {
-        assert!(super::bounded_only_limitation(&session).is_none());
         session.bounded = true;
         session.batched_appends = true;
     }

@@ -415,20 +415,26 @@ fn finite_all_ones_maxima_remain_finite_in_both_libraries(
 #[case::eight_two(OffsetWidth::Eight, LengthWidth::Two)]
 #[case::eight_four(OffsetWidth::Eight, LengthWidth::Four)]
 #[case::eight_eight(OffsetWidth::Eight, LengthWidth::Eight)]
-fn mirrored_variants_preserve_narrow_native_values_and_domains(
+fn nonpersistent_page_and_userblock_preserve_narrow_native_values_and_domains(
     #[case] offsets: OffsetWidth,
     #[case] lengths: LengthWidth,
-    #[values(MirroredCase::NonpersistentPage, MirroredCase::Userblock)] layout: MirroredCase,
-    #[values(MemoryStrategy::Auto, MemoryStrategy::Mirrored)] backing: MemoryStrategy,
+    #[values(StagedOnlyLayout::NonpersistentPage, StagedOnlyLayout::Userblock)]
+    layout: StagedOnlyLayout,
+    #[values(
+        MemoryStrategy::Bounded,
+        MemoryStrategy::Auto,
+        MemoryStrategy::Mirrored
+    )]
+    backing: MemoryStrategy,
     #[values(Producer::Native, Producer::Rust)] producer: Producer,
 ) {
     let directory = tempfile::tempdir().unwrap();
     let path = directory.path().join("mirrored.h5");
     let (settings, base) = match layout {
-        MirroredCase::NonpersistentPage => {
+        StagedOnlyLayout::NonpersistentPage => {
             (settings(FileSpaceStrategy::Page).with_persistence(false), 0)
         }
-        MirroredCase::Userblock => (settings(FileSpaceStrategy::FsmAggr), 512),
+        StagedOnlyLayout::Userblock => (settings(FileSpaceStrategy::FsmAggr), 512),
     };
     create_with_base(
         &path,
@@ -446,7 +452,11 @@ fn mirrored_variants_preserve_narrow_native_values_and_domains(
             FileAccessProperties::new().with_memory_strategy(backing),
         )
         .unwrap();
-        assert_eq!(file.edit_backing(), Some(EditBacking::Mirrored));
+        let expected_backing = match backing {
+            MemoryStrategy::Mirrored => EditBacking::Mirrored,
+            _ => EditBacking::Bounded,
+        };
+        assert_eq!(file.edit_backing(), Some(expected_backing));
         let mut target = file.dataset("series").unwrap();
         target
             .append_staged(|append| {
@@ -481,7 +491,7 @@ fn mirrored_variants_preserve_narrow_native_values_and_domains(
 }
 
 #[derive(Clone, Copy, Debug)]
-enum MirroredCase {
+enum StagedOnlyLayout {
     NonpersistentPage,
     Userblock,
 }

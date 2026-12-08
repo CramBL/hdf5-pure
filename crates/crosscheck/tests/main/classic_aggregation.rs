@@ -395,7 +395,12 @@ fn libhdf5_reads_the_workload_hdf5_pure_writes(
 #[case::block_edges(aggregation::BLOCK_EDGES)]
 fn libhdf5_reads_and_mutates_its_classic_file_after_staged_edits(
     #[case] workload: Workload,
-    #[values((MemoryStrategy::Mirrored, 0), (MemoryStrategy::Bounded, 0), (MemoryStrategy::Mirrored, 512))]
+    #[values(
+        (MemoryStrategy::Mirrored, 0),
+        (MemoryStrategy::Bounded, 0),
+        (MemoryStrategy::Mirrored, 512),
+        (MemoryStrategy::Bounded, 512),
+    )]
     (backing, userblock): (MemoryStrategy, u64),
     #[values(AGGR, FSM_AGGR, PERSISTENT_FSM_AGGR)] strategy: CStrategy,
 ) {
