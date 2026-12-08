@@ -25,12 +25,11 @@ fn dense_link_edits_select_storage_from_the_final_count(
     #[case] thresholds: Option<(u32, u32)>,
     #[case] dense: bool,
     #[values("/", "/outer/g")] group_path: &str,
-    #[values(false, true)] source_only: bool,
 ) {
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("links.h5");
     dense_links::write_edit_fixture(&path, group_path, count, thresholds);
-    let file = group_inspection::open_group_inspection(&path, source_only).unwrap();
+    let file = group_inspection::open_group_inspection(&path).unwrap();
     let group = file.group(group_path).unwrap();
     for index in 0..removed {
         group.delete(&format!("link_{index:04}")).unwrap();
@@ -50,13 +49,12 @@ fn dense_link_edits_select_storage_from_the_final_count(
 #[case::nested("/outer/g")]
 fn dense_link_mutation_preserves_multilevel_indexes_collisions_and_symbolic_targets(
     #[case] group_path: &str,
-    #[values(false, true)] source_only: bool,
 ) {
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("large.h5");
     dense_links::write_collision_edit_fixture(&path, group_path);
-    let before = group_inspection::inspect_group_links(&path, group_path, source_only).unwrap();
-    let file = group_inspection::open_group_inspection(&path, source_only).unwrap();
+    let before = group_inspection::inspect_group_links(&path, group_path).unwrap();
+    let file = group_inspection::open_group_inspection(&path).unwrap();
     let group = file.group(group_path).unwrap();
     group.delete("link_0000").unwrap();
     group.create_group("added_λ").unwrap();
@@ -66,7 +64,7 @@ fn dense_link_mutation_preserves_multilevel_indexes_collisions_and_symbolic_targ
     file.commit().unwrap();
     drop(group);
     drop(file);
-    let after = group_inspection::inspect_group_links(&path, group_path, source_only).unwrap();
+    let after = group_inspection::inspect_group_links(&path, group_path).unwrap();
     let mut expected = before
         .links
         .links()
@@ -104,14 +102,12 @@ fn dense_link_mutation_preserves_multilevel_indexes_collisions_and_symbolic_targ
     dir.close().unwrap();
 }
 
-#[rstest]
-fn editing_a_descendant_relocates_targets_through_dense_ancestors(
-    #[values(false, true)] source_only: bool,
-) {
+#[test]
+fn editing_a_descendant_relocates_targets_through_dense_ancestors() {
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("ancestors.h5");
     dense_links::write_descendant_edit_fixture(&path);
-    let file = group_inspection::open_group_inspection(&path, source_only).unwrap();
+    let file = group_inspection::open_group_inspection(&path).unwrap();
     file.group("child").unwrap().create_group("nested").unwrap();
     file.dataset("child/link_0005")
         .unwrap()
@@ -126,13 +122,12 @@ fn editing_a_descendant_relocates_targets_through_dense_ancestors(
 
 #[rstest]
 fn dense_link_and_attribute_storage_remain_independent(
-    #[values(false, true)] source_only: bool,
     #[values(false, true)] edit_attributes: bool,
 ) {
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("attributes.h5");
     dense_links::write_attribute_edit_fixture(&path);
-    let file = group_inspection::open_group_inspection(&path, source_only).unwrap();
+    let file = group_inspection::open_group_inspection(&path).unwrap();
     let group = file.group("g").unwrap();
     group.create_group("added").unwrap();
     if edit_attributes {
@@ -145,15 +140,13 @@ fn dense_link_and_attribute_storage_remain_independent(
     dir.close().unwrap();
 }
 
-#[rstest]
-fn unsupported_dense_conversion_rejects_the_batch_before_writing(
-    #[values(false, true)] source_only: bool,
-) {
+#[test]
+fn unsupported_dense_conversion_rejects_the_batch_before_writing() {
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("unsupported.h5");
     dense_links::write_edit_fixture(&path, "/", 8, None);
     let original = std::fs::read(&path).unwrap();
-    let file = group_inspection::open_group_inspection(&path, source_only).unwrap();
+    let file = group_inspection::open_group_inspection(&path).unwrap();
     file.root().create_group(&"x".repeat(5000)).unwrap();
     let error = file.commit().unwrap_err();
     assert!(
@@ -175,15 +168,12 @@ fn unsupported_dense_conversion_rejects_the_batch_before_writing(
 #[rstest]
 #[case::group(false)]
 #[case::dataset(true)]
-fn dense_mutation_retains_single_hard_link_relocation_constraints(
-    #[case] dataset: bool,
-    #[values(false, true)] source_only: bool,
-) {
+fn dense_mutation_retains_single_hard_link_relocation_constraints(#[case] dataset: bool) {
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("alias.h5");
     dense_links::write_alias_edit_fixture(&path, dataset);
     let original = std::fs::read(&path).unwrap();
-    let file = group_inspection::open_group_inspection(&path, source_only).unwrap();
+    let file = group_inspection::open_group_inspection(&path).unwrap();
     if dataset {
         file.dataset("g/link_0000")
             .unwrap()
@@ -210,21 +200,19 @@ fn dense_mutation_retains_single_hard_link_relocation_constraints(
     dir.close().unwrap();
 }
 
-#[rstest]
-fn symbolic_targets_and_name_encoding_survive_both_storage_transitions(
-    #[values(false, true)] source_only: bool,
-) {
+#[test]
+fn symbolic_targets_and_name_encoding_survive_both_storage_transitions() {
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("symbolic.h5");
     dense_links::write_symbolic_edit_fixture(&path);
-    let before = group_inspection::inspect_group_links(&path, "/", source_only).unwrap();
-    let file = group_inspection::open_group_inspection(&path, source_only).unwrap();
+    let before = group_inspection::inspect_group_links(&path, "/").unwrap();
+    let file = group_inspection::open_group_inspection(&path).unwrap();
     for index in 0..9 {
         file.root().delete(&format!("link_{index:04}")).unwrap();
     }
     file.commit().unwrap();
     drop(file);
-    let compact = group_inspection::inspect_group_links(&path, "/", source_only).unwrap();
+    let compact = group_inspection::inspect_group_links(&path, "/").unwrap();
     assert!(compact.links.info().fractal_heap_address().is_none());
     assert_symbolic_targets_and_encoding(&compact.links);
     let mut expected = before
@@ -239,13 +227,13 @@ fn symbolic_targets_and_name_encoding_survive_both_storage_transitions(
     actual.sort_by(|a, b| a.name().cmp(b.name()));
     assert_eq!(actual, expected);
     dense_links::assert_compact_symbolic_edit(&path);
-    let file = group_inspection::open_group_inspection(&path, source_only).unwrap();
+    let file = group_inspection::open_group_inspection(&path).unwrap();
     for index in 0..6 {
         file.root().create_group(&format!("added_{index}")).unwrap();
     }
     file.commit().unwrap();
     drop(file);
-    let dense = group_inspection::inspect_group_links(&path, "/", source_only).unwrap();
+    let dense = group_inspection::inspect_group_links(&path, "/").unwrap();
     assert!(dense.links.info().fractal_heap_address().is_some());
     assert_symbolic_targets_and_encoding(&dense.links);
     let mut actual = dense
@@ -261,20 +249,18 @@ fn symbolic_targets_and_name_encoding_survive_both_storage_transitions(
     dir.close().unwrap();
 }
 
-#[rstest]
-fn dense_root_mutation_resolves_stored_addresses_in_a_userblock_file(
-    #[values(false, true)] source_only: bool,
-) {
+#[test]
+fn dense_root_mutation_resolves_stored_addresses_in_a_userblock_file() {
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("userblock.h5");
     dense_links::write_inspection_fixture(&path, dense_links::GroupOrder::Untracked);
-    let before = group_inspection::inspect_group_links(&path, "/", source_only).unwrap();
+    let before = group_inspection::inspect_group_links(&path, "/").unwrap();
     assert!(before.links.info().fractal_heap_address().is_some());
-    let file = group_inspection::open_group_inspection(&path, source_only).unwrap();
+    let file = group_inspection::open_group_inspection(&path).unwrap();
     file.root().create_group("added").unwrap();
     file.commit().unwrap();
     drop(file);
-    let after = group_inspection::inspect_group_links(&path, "/", source_only).unwrap();
+    let after = group_inspection::inspect_group_links(&path, "/").unwrap();
     assert_eq!(after.links.links().len(), before.links.links().len() + 1);
     let mut actual = after
         .links

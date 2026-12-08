@@ -638,23 +638,15 @@ fn extension_capacity_is_recovered_and_reclaimed_across_repeated_commits(
     insta::assert_snapshot!("owned_page_extension", report.finish());
 }
 
-#[rstest]
-#[case::bounded(MemoryStrategy::Bounded)]
-#[case::mirrored(MemoryStrategy::Mirrored)]
-fn a_page_publication_reads_each_protected_extension_chunk_once(#[case] memory: MemoryStrategy) {
+#[test]
+fn a_page_publication_reads_each_protected_extension_chunk_once() {
     let directory = tempfile::tempdir().unwrap();
     let path = directory.path().join("extension-read-cost.h5");
     fragmented_page_file(&path, FragmentedSections::Continued);
     let reads = Arc::new(AtomicU64::new(0));
     let calls = Arc::new(AtomicU64::new(0));
     let mut engine = WriteEngine::open_imaged(&path, Some(FileLocking::Enabled), |handle, len| {
-        let image = match memory {
-            MemoryStrategy::Bounded => {
-                WriteEngine::handle_image(handle, len, MetadataCacheConfig::disabled())
-            }
-            MemoryStrategy::Mirrored => Box::new(WriteEngine::read_mirror(handle)?),
-            MemoryStrategy::Auto => panic!("read accounting requires an explicit backing"),
-        };
+        let image = WriteEngine::handle_image(handle, len, MetadataCacheConfig::disabled());
         Ok(Box::new(
             CountingImage::new(image, reads.clone(), Arc::default()).with_read_calls(calls.clone()),
         ))
@@ -713,7 +705,7 @@ fn a_page_publication_reads_each_protected_extension_chunk_once(#[case] memory: 
     );
     assert_eq!(reads.load(Ordering::Relaxed), source_bytes);
     eprintln!(
-        "{memory:?}: predecessor {} chunks, {} source calls, {} source bytes",
+        "predecessor {} chunks, {} source calls, {} source bytes",
         chunks.len(),
         calls.load(Ordering::Relaxed),
         source_bytes
@@ -725,7 +717,7 @@ fn a_page_publication_reads_each_protected_extension_chunk_once(#[case] memory: 
         &path,
         MetadataCacheConfig::disabled(),
         FileLocking::Enabled,
-        memory,
+        MemoryStrategy::Bounded,
         PersistedFreeSpacePolicy::Strict,
     )
     .unwrap();

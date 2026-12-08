@@ -1697,35 +1697,33 @@ fn sorted(attrs: Result<HashMap<String, AttrValue>, Error>) -> Vec<String> {
     }
 }
 
-/// Checks identical observations from mirrored and source-backed editing sessions.
+/// Checks identical observations from an in-memory read-only open and a read-write session.
 fn assert_both_read_paths_agree(bytes: &[u8], what: &str) {
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("both.h5");
     std::fs::write(&path, bytes).unwrap();
 
-    // One session at a time: `open_rw` takes an exclusive lock, and holding
-    // two over one path fails outright where OS locks are mandatory.
-    let via_mirror = {
-        let f = File::open_rw(&path).unwrap();
+    let via_memory = {
+        let f = File::from_bytes(bytes.to_vec()).unwrap();
         read_everything(&f)
     };
     let via_source = {
-        let f = File::open_rw_source_only(&path).unwrap();
+        let f = File::open_rw(&path).unwrap();
         read_everything(&f)
     };
 
     assert_eq!(
-        via_mirror.len(),
+        via_memory.len(),
         via_source.len(),
         "{what}: the two read paths produced different numbers of results"
     );
-    for (m, s) in via_mirror.iter().zip(&via_source) {
+    for (m, s) in via_memory.iter().zip(&via_source) {
         assert_eq!(m, s, "{what}: slice and Source read paths disagree");
     }
     // Guard the guard: a helper that read nothing would make the comparison
     // vacuous, and a file whose datasets all failed to open would too.
     assert!(
-        via_mirror.iter().any(|r| r.contains("all Ok(")),
+        via_memory.iter().any(|r| r.contains("all Ok(")),
         "{what}: no dataset read succeeded, so this compared nothing"
     );
 }

@@ -34,9 +34,13 @@ fn strict_persisted_later_failure_precedes_allocator_construction() {
         &path,
         Some(FileLocking::Enabled),
         PersistedFreeSpacePolicy::Strict,
-        |handle, _| {
+        |handle, len| {
             built.set(true);
-            Ok(Box::new(WriteEngine::read_mirror(handle)?))
+            Ok(WriteEngine::handle_image(
+                handle,
+                len,
+                MetadataCacheConfig::disabled(),
+            ))
         },
     ) else {
         panic!("expected invalid section geometry")

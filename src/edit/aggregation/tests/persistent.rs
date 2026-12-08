@@ -29,9 +29,9 @@ use crate::edit::AppendTarget;
 use crate::edit::WriteEngine;
 use crate::image::FileBackend;
 use crate::image::FileImage;
+use crate::image::HandleImage;
 use crate::image::ImageError;
 use crate::image::LoggedStore;
-use crate::image::MirrorImage;
 use crate::image::WriteBuffering;
 use crate::object_path::ObjectPathBuf;
 use crate::source::MetadataCacheConfig;
@@ -255,9 +255,13 @@ fn persistent_settlement_failure_preserves_publication_order(
     write_file(&path, 0);
     let armed = Arc::new(AtomicBool::new(false));
     let failed = Arc::new(AtomicBool::new(false));
-    let mut engine = WriteEngine::open_imaged(&path, Some(FileLocking::Enabled), |handle, _| {
+    let mut engine = WriteEngine::open_imaged(&path, Some(FileLocking::Enabled), |handle, len| {
         Ok(Box::new(FailingImage {
-            inner: WriteEngine::read_mirror(handle)?,
+            inner: HandleImage::new(
+                LoggedStore::new(handle),
+                len,
+                MetadataCacheConfig::disabled(),
+            ),
             failure,
             armed: armed.clone(),
             failed: failed.clone(),
@@ -371,9 +375,13 @@ fn ownership_publication_failure_preserves_known_free_space(
     write_file(&path, 0);
     let armed = Arc::new(AtomicBool::new(false));
     let failed = Arc::new(AtomicBool::new(false));
-    let mut engine = WriteEngine::open_imaged(&path, Some(FileLocking::Enabled), |handle, _| {
+    let mut engine = WriteEngine::open_imaged(&path, Some(FileLocking::Enabled), |handle, len| {
         Ok(Box::new(FailingImage {
-            inner: WriteEngine::read_mirror(handle)?,
+            inner: HandleImage::new(
+                LoggedStore::new(handle),
+                len,
+                MetadataCacheConfig::disabled(),
+            ),
             failure,
             armed: armed.clone(),
             failed: failed.clone(),
@@ -439,9 +447,13 @@ fn releasing_spare_for_a_deletion_preserves_ownership_on_failure(
     write_file(&path, 0);
     let armed = Arc::new(AtomicBool::new(false));
     let failed = Arc::new(AtomicBool::new(false));
-    let mut engine = WriteEngine::open_imaged(&path, Some(FileLocking::Enabled), |handle, _| {
+    let mut engine = WriteEngine::open_imaged(&path, Some(FileLocking::Enabled), |handle, len| {
         Ok(Box::new(FailingImage {
-            inner: WriteEngine::read_mirror(handle)?,
+            inner: HandleImage::new(
+                LoggedStore::new(handle),
+                len,
+                MetadataCacheConfig::disabled(),
+            ),
             failure,
             armed: armed.clone(),
             failed: failed.clone(),
@@ -513,7 +525,7 @@ enum Failure {
 }
 
 struct FailingImage {
-    inner: MirrorImage<LoggedStore<FileBackend>>,
+    inner: HandleImage<LoggedStore<FileBackend>>,
     failure: Failure,
     armed: Arc<AtomicBool>,
     failed: Arc<AtomicBool>,

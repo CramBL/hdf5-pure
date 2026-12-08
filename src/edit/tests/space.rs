@@ -179,9 +179,13 @@ fn strict_persisted_failure_precedes_image_construction() {
         &path,
         Some(FileLocking::Enabled),
         PersistedFreeSpacePolicy::Strict,
-        |handle, _| {
+        |handle, len| {
             built.set(true);
-            Ok(Box::new(WriteEngine::read_mirror(handle)?))
+            Ok(WriteEngine::handle_image(
+                handle,
+                len,
+                MetadataCacheConfig::disabled(),
+            ))
         },
     ) else {
         panic!("expected a manager checksum error");

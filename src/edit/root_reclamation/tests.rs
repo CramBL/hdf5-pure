@@ -22,12 +22,12 @@ use crate::UserblockSize;
 use crate::edit::WriteEngine;
 use crate::image::FileBackend;
 use crate::image::FileImage;
+use crate::image::HandleImage;
 use crate::image::ImageError;
 use crate::image::LoggedStore;
-use crate::image::MirrorImage;
 use crate::image::WriteBuffering;
 use crate::object_path::ObjectPathBuf;
-use crate::source::Source;
+use crate::source::{MetadataCacheConfig, Source};
 use crate::type_builders::DatasetBuilder;
 
 #[rstest]
@@ -227,9 +227,13 @@ fn root_reclamation_failure_preserves_a_readable_committed_root(
         .unwrap()
         .get();
     drop(file);
-    let mut engine = WriteEngine::open_imaged(&path, Some(FileLocking::Enabled), |handle, _| {
+    let mut engine = WriteEngine::open_imaged(&path, Some(FileLocking::Enabled), |handle, len| {
         Ok(Box::new(FailingImage {
-            inner: WriteEngine::read_mirror(handle)?,
+            inner: HandleImage::new(
+                LoggedStore::new(handle),
+                len,
+                MetadataCacheConfig::disabled(),
+            ),
             failure,
             root: root.get(),
             tail,
@@ -349,9 +353,13 @@ fn tail_recycling_failure_preserves_committed_manager_sections(
         manager
     };
     drop(file);
-    let mut engine = WriteEngine::open_imaged(&path, Some(FileLocking::Enabled), |handle, _| {
+    let mut engine = WriteEngine::open_imaged(&path, Some(FileLocking::Enabled), |handle, len| {
         Ok(Box::new(FailingImage {
-            inner: WriteEngine::read_mirror(handle)?,
+            inner: HandleImage::new(
+                LoggedStore::new(handle),
+                len,
+                MetadataCacheConfig::disabled(),
+            ),
             failure,
             root,
             tail,
@@ -466,7 +474,7 @@ enum Failure {
 }
 
 struct FailingImage {
-    inner: MirrorImage<LoggedStore<FileBackend>>,
+    inner: HandleImage<LoggedStore<FileBackend>>,
     failure: Failure,
     root: u64,
     tail: u64,

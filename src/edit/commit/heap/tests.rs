@@ -46,9 +46,8 @@ fn rootless(engine: &mut WriteEngine, plans: &[GlobalHeapCompaction]) -> Result<
 fn copies_complete_overlapping_records_and_only_the_free_header(
     #[case] removed: &[u16],
     #[values(false, true)] session: bool,
-    #[values(false, true)] mirror: bool,
 ) {
-    let (_path, mut engine, start, original) = fixture(session, mirror);
+    let (_path, mut engine, start, original) = fixture(session);
     let plan = compaction(start, &original, removed);
     let mut expected = original.clone();
     for movement in plan.moves() {
@@ -128,12 +127,9 @@ fn copies_complete_overlapping_records_and_only_the_free_header(
 #[case::restore(Failure::Restore)]
 #[case::restore_issue(Failure::RestoreIssue)]
 #[case::restore_sync(Failure::RestoreBarrier)]
-fn failure_restores_parent_and_descriptors_or_seals_uncertainty(
-    #[case] failure: Failure,
-    #[values(false, true)] mirror: bool,
-) {
+fn failure_restores_parent_and_descriptors_or_seals_uncertainty(#[case] failure: Failure) {
     let session = matches!(failure, Failure::Issue | Failure::RestoreIssue);
-    let (_path, mut engine, start, original) = fixture(session, mirror);
+    let (_path, mut engine, start, original) = fixture(session);
     if matches!(failure, Failure::Barrier | Failure::RestoreBarrier) {
         engine.set_sync_policy(SyncPolicy::Always);
     }
@@ -226,7 +222,7 @@ fn failure_restores_parent_and_descriptors_or_seals_uncertainty(
 
 #[test]
 fn streamed_source_and_undo_reads_have_separate_byte_costs() {
-    let (path, engine, start, original) = fixture(false, false);
+    let (path, engine, start, original) = fixture(false);
     drop(engine);
     let reads = Arc::new(AtomicU64::new(0));
     let mut engine = WriteEngine::open_bounded_counting(&path, reads.clone()).unwrap();
@@ -264,7 +260,7 @@ fn streamed_source_and_undo_reads_have_separate_byte_costs() {
 
 #[test]
 fn source_read_failure_precedes_any_destination_write() {
-    let (path, mut engine, start, original) = fixture(false, false);
+    let (path, mut engine, start, original) = fixture(false);
     let plan = compaction(start, &original, &[1]);
     std::fs::OpenOptions::new()
         .write(true)
@@ -284,7 +280,7 @@ fn source_read_failure_precedes_any_destination_write() {
 
 #[test]
 fn later_parent_failure_preserves_a_published_prefix_and_the_prior_journal() {
-    let (_path, mut engine, start, original) = fixture(false, false);
+    let (_path, mut engine, start, original) = fixture(false);
     let plan = compaction(start, &original, &[1]);
     let invalid = compaction(
         start
@@ -340,7 +336,7 @@ fn later_parent_failure_preserves_a_published_prefix_and_the_prior_journal() {
 
 #[test]
 fn lost_postpublication_permission_preserves_bytes_and_records_uncertainty() {
-    let (_path, mut engine, start, original) = fixture(false, false);
+    let (_path, mut engine, start, original) = fixture(false);
     let plan = compaction(start, &original, &[1]);
     let end = engine.image().len();
     engine.make_allocation_uncertain();
@@ -363,7 +359,7 @@ fn lost_postpublication_permission_preserves_bytes_and_records_uncertainty() {
 
 #[test]
 fn later_rootless_failure_restores_every_parent_before_original_descriptors() {
-    let (_path, mut engine, start, original) = fixture(true, false);
+    let (_path, mut engine, start, original) = fixture(true);
     let descriptor = start
         .checked_add(u64::try_from(original.len()).unwrap())
         .unwrap();
@@ -407,7 +403,7 @@ fn assert_no_pending_writes(engine: &mut WriteEngine) {
     assert!(disk_log::take().is_empty());
 }
 
-fn fixture(session: bool, mirror: bool) -> (TempPath, WriteEngine, PhysicalAddress, Vec<u8>) {
+fn fixture(session: bool) -> (TempPath, WriteEngine, PhysicalAddress, Vec<u8>) {
     let payload = (0..12_000)
         .map(|n| u8::try_from(n % 251).unwrap())
         .collect::<Vec<_>>();
@@ -441,12 +437,9 @@ fn fixture(session: bool, mirror: bool) -> (TempPath, WriteEngine, PhysicalAddre
         };
         PhysicalAddress::new(start)
     };
-    let mut engine = if mirror {
-        WriteEngine::open_source_only(&path).unwrap()
-    } else {
+    let mut engine =
         WriteEngine::open_sync_counting(&path, SyncPolicy::OnClose, Arc::new(AtomicU64::new(0)))
-            .unwrap()
-    };
+            .unwrap();
     engine.set_sync_policy(SyncPolicy::OnClose);
     engine
         .set_write_buffering(if session {

@@ -44,12 +44,11 @@ fn tracked_storage_transitions_preserve_indexes_and_the_next_counter(
     #[case] dense: bool,
     #[values(Indexing::No, Indexing::Yes)] indexing: Indexing,
     #[values("/", "/parent/g")] group_path: &str,
-    #[values(false, true)] source_only: bool,
 ) {
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("transition.h5");
     creation_order::write_link_fixture(&path, group_path, count, indexing, thresholds);
-    let file = group_inspection::open_group_inspection(&path, source_only).unwrap();
+    let file = group_inspection::open_group_inspection(&path).unwrap();
     let group = file.group(group_path).unwrap();
     for index in 0..removed {
         group.delete(&format!("link_{index:04}")).unwrap();
@@ -76,7 +75,6 @@ fn tracked_storage_transitions_preserve_indexes_and_the_next_counter(
         u64::try_from(count + added).unwrap(),
         indexing,
         dense,
-        source_only,
     );
     creation_order::assert_link_dataset_values(&path, group_path, removed, count);
     dir.close().unwrap();
@@ -94,14 +92,13 @@ fn staged_link_limits_preserve_native_tracking_and_allow_retry(
     #[values(4, 9)] count: usize,
     #[values(Indexing::No, Indexing::Yes)] indexing: Indexing,
     #[values("/", "/parent/g")] group_path: &str,
-    #[values(false, true)] source_only: bool,
 ) {
     let directory = tempfile::tempdir().unwrap();
     let path = directory.path().join("link-limit.h5");
     creation_order::write_link_fixture(&path, group_path, count, indexing, (4, 3));
     let before = std::fs::read(&path).unwrap();
-    let original = group_inspection::inspect_group_links(&path, group_path, source_only).unwrap();
-    let file = group_inspection::open_group_inspection(&path, source_only).unwrap();
+    let original = group_inspection::inspect_group_links(&path, group_path).unwrap();
+    let file = group_inspection::open_group_inspection(&path).unwrap();
     let group = file.group(group_path).unwrap();
     group
         .create_group("retained")
@@ -129,7 +126,7 @@ fn staged_link_limits_preserve_native_tracking_and_allow_retry(
     file.commit().unwrap();
     drop(group);
     drop(file);
-    let after = group_inspection::inspect_group_links(&path, group_path, source_only).unwrap();
+    let after = group_inspection::inspect_group_links(&path, group_path).unwrap();
     assert_eq!(after.group_info, original.group_info);
     let mut retained = after
         .links
@@ -144,15 +141,7 @@ fn staged_link_limits_preserve_native_tracking_and_allow_retry(
     let next = u64::try_from(count).unwrap();
     let mut expected = indexes(&original.links);
     expected.push(("retained".into(), next));
-    assert_group(
-        &path,
-        group_path,
-        &expected,
-        next + 1,
-        indexing,
-        true,
-        source_only,
-    );
+    assert_group(&path, group_path, &expected, next + 1, indexing, true);
     creation_order::assert_link_dataset_values(&path, group_path, 0, count);
     let native = file::libhdf5_open(&path);
     let payload = format!("{}/retained/payload", group_path.trim_end_matches('/'));
@@ -167,12 +156,11 @@ fn staged_link_limits_preserve_native_tracking_and_allow_retry(
 #[rstest]
 fn tracked_creation_indexes_keep_deletion_gaps_across_repeated_transitions(
     #[values(Indexing::No, Indexing::Yes)] indexing: Indexing,
-    #[values(false, true)] source_only: bool,
 ) {
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("gaps.h5");
     creation_order::write_link_fixture(&path, "/", 9, indexing, (8, 6));
-    let file = group_inspection::open_group_inspection(&path, source_only).unwrap();
+    let file = group_inspection::open_group_inspection(&path).unwrap();
     for index in 1..6 {
         file.root().delete(&format!("link_{index:04}")).unwrap();
     }
@@ -182,8 +170,8 @@ fn tracked_creation_indexes_keep_deletion_gaps_across_repeated_transitions(
         .into_iter()
         .map(|index| (format!("link_{index:04}"), index))
         .collect::<Vec<_>>();
-    assert_group(&path, "/", &expected, 9, indexing, false, source_only);
-    let file = group_inspection::open_group_inspection(&path, source_only).unwrap();
+    assert_group(&path, "/", &expected, 9, indexing, false);
+    let file = group_inspection::open_group_inspection(&path).unwrap();
     file.root().delete("link_0008").unwrap();
     file.commit().unwrap();
     for index in 0..5 {
@@ -195,16 +183,16 @@ fn tracked_creation_indexes_keep_deletion_gaps_across_repeated_transitions(
     drop(file);
     expected.pop();
     expected.extend((0..5).map(|index| (format!("added_{index:04}"), 9 + index)));
-    assert_group(&path, "/", &expected, 14, indexing, false, source_only);
-    let file = group_inspection::open_group_inspection(&path, source_only).unwrap();
+    assert_group(&path, "/", &expected, 14, indexing, false);
+    let file = group_inspection::open_group_inspection(&path).unwrap();
     file.root().create_group("last").unwrap();
     file.commit().unwrap();
     drop(file);
     expected.push(("last".into(), 14));
-    assert_group(&path, "/", &expected, 15, indexing, true, source_only);
+    assert_group(&path, "/", &expected, 15, indexing, true);
     creation_order::add_reference_group(&path, "from_libhdf5");
     expected.push(("from_libhdf5".into(), 15));
-    assert_group(&path, "/", &expected, 16, indexing, true, source_only);
+    assert_group(&path, "/", &expected, 16, indexing, true);
     dir.close().unwrap();
 }
 
@@ -212,7 +200,6 @@ fn tracked_creation_indexes_keep_deletion_gaps_across_repeated_transitions(
 fn tracked_group_additions_and_replacements_assign_monotonic_indexes(
     #[values(4, 9)] count: usize,
     #[values(Indexing::No, Indexing::Yes)] indexing: Indexing,
-    #[values(false, true)] source_only: bool,
 ) {
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("additions.h5");
@@ -222,7 +209,7 @@ fn tracked_group_additions_and_replacements_assign_monotonic_indexes(
     builder.create_dataset("source").with_i32_data(&[17, 23]);
     builder.write(&source_path).unwrap();
     let source = File::open(&source_path).unwrap();
-    let file = group_inspection::open_group_inspection(&path, source_only).unwrap();
+    let file = group_inspection::open_group_inspection(&path).unwrap();
     file.root().delete("link_0000").unwrap();
     file.root()
         .create_dataset("link_0000", |dataset| {
@@ -257,7 +244,7 @@ fn tracked_group_additions_and_replacements_assign_monotonic_indexes(
         ("refs".into(), next + 4),
         ("added".into(), next + 5),
     ]);
-    assert_group(&path, "/", &expected, next + 6, indexing, true, source_only);
+    assert_group(&path, "/", &expected, next + 6, indexing, true);
     let reference = file::libhdf5_open(&path);
     assert_eq!(
         reference
@@ -291,22 +278,21 @@ fn tracked_group_additions_and_replacements_assign_monotonic_indexes(
 #[rstest]
 fn tracked_dense_ancestors_preserve_indexes_when_a_dataset_header_moves(
     #[values(Indexing::No, Indexing::Yes)] indexing: Indexing,
-    #[values(false, true)] source_only: bool,
 ) {
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("ancestors.h5");
     creation_order::write_link_ancestor_fixture(&path, indexing);
-    let before_root = group_inspection::inspect_group_links(&path, "/", source_only).unwrap();
-    let before_child = group_inspection::inspect_group_links(&path, "/child", source_only).unwrap();
-    let file = group_inspection::open_group_inspection(&path, source_only).unwrap();
+    let before_root = group_inspection::inspect_group_links(&path, "/").unwrap();
+    let before_child = group_inspection::inspect_group_links(&path, "/child").unwrap();
+    let file = group_inspection::open_group_inspection(&path).unwrap();
     file.dataset("child/link_0003")
         .unwrap()
         .set_attr("added", AttrValue::I64(99))
         .unwrap();
     file.commit().unwrap();
     drop(file);
-    let root = group_inspection::inspect_group_links(&path, "/", source_only).unwrap();
-    let child = group_inspection::inspect_group_links(&path, "/child", source_only).unwrap();
+    let root = group_inspection::inspect_group_links(&path, "/").unwrap();
+    let child = group_inspection::inspect_group_links(&path, "/child").unwrap();
     assert_ne!(
         root.object_header_address,
         before_root.object_header_address
@@ -324,7 +310,6 @@ fn tracked_dense_ancestors_preserve_indexes_when_a_dataset_header_moves(
 #[rstest]
 fn tracked_multilevel_indexes_preserve_symbolic_links_and_creation_order(
     #[values(Indexing::No, Indexing::Yes)] indexing: Indexing,
-    #[values(false, true)] source_only: bool,
 ) {
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("multilevel.h5");
@@ -335,7 +320,7 @@ fn tracked_multilevel_indexes_preserve_symbolic_links_and_creation_order(
     };
     test_util_hdf5::dense_links::write_inspection_fixture(&path, order);
     let group_path = format!("dense_{}", order.label());
-    let before = group_inspection::inspect_group_links(&path, &group_path, source_only).unwrap();
+    let before = group_inspection::inspect_group_links(&path, &group_path).unwrap();
     let mut expected = before
         .links
         .links()
@@ -344,14 +329,14 @@ fn tracked_multilevel_indexes_preserve_symbolic_links_and_creation_order(
         .cloned()
         .collect::<Vec<_>>();
     let next = before.links.info().max_creation_order().unwrap();
-    let file = group_inspection::open_group_inspection(&path, source_only).unwrap();
+    let file = group_inspection::open_group_inspection(&path).unwrap();
     let group = file.group(&group_path).unwrap();
     group.delete("hard").unwrap();
     group.create_group("added").unwrap();
     file.commit().unwrap();
     drop(group);
     drop(file);
-    let after = group_inspection::inspect_group_links(&path, &group_path, source_only).unwrap();
+    let after = group_inspection::inspect_group_links(&path, &group_path).unwrap();
     let added = after
         .links
         .links()
@@ -395,15 +380,7 @@ fn tracked_multilevel_indexes_preserve_symbolic_links_and_creation_order(
     assert_eq!(unicode.charset(), CharacterSet::Utf8);
     let mut ordered = indexes(&after.links);
     ordered.sort_by_key(|link| link.1);
-    assert_group(
-        &path,
-        &group_path,
-        &ordered,
-        next + 1,
-        indexing,
-        true,
-        source_only,
-    );
+    assert_group(&path, &group_path, &ordered, next + 1, indexing, true);
     let bytes = std::fs::read(&path).unwrap();
     let info = after.links.info();
     let name_index = BTreeV2Header::parse_at(
@@ -430,12 +407,11 @@ fn tracked_multilevel_indexes_preserve_symbolic_links_and_creation_order(
 #[rstest]
 fn exhausted_dense_creation_counters_reject_the_batch_before_writing(
     #[values(Indexing::No, Indexing::Yes)] indexing: Indexing,
-    #[values(false, true)] source_only: bool,
 ) {
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("exhausted.h5");
     creation_order::write_link_fixture(&path, "/", 12, indexing, (8, 6));
-    let inspection = group_inspection::inspect_group_links(&path, "/", source_only).unwrap();
+    let inspection = group_inspection::inspect_group_links(&path, "/").unwrap();
     let mut bytes = std::fs::read(&path).unwrap();
     let root = 512 + usize::try_from(inspection.object_header_address.get()).unwrap();
     let prefix = ParsedObjectHeaderPrefix::parse_prefix(&bytes[root..]).unwrap();
@@ -466,7 +442,7 @@ fn exhausted_dense_creation_counters_reject_the_batch_before_writing(
     assert!(replaced);
     test_util::checksum::restamp(&mut bytes, root, end + test_util::checksum::CHECKSUM - root);
     std::fs::write(&path, &bytes).unwrap();
-    let file = group_inspection::open_group_inspection(&path, source_only).unwrap();
+    let file = group_inspection::open_group_inspection(&path).unwrap();
     file.root().delete("link_0000").unwrap();
     file.root().create_group("added").unwrap();
     let error = file.commit().unwrap_err();
@@ -508,9 +484,8 @@ fn assert_group(
     next: u64,
     indexing: Indexing,
     dense: bool,
-    source_only: bool,
 ) {
-    let inspection = group_inspection::inspect_group_links(path, group_path, source_only).unwrap();
+    let inspection = group_inspection::inspect_group_links(path, group_path).unwrap();
     assert_eq!(indexes(&inspection.links), expected);
     let info = inspection.links.info();
     assert_eq!(info.max_creation_order(), Some(next));

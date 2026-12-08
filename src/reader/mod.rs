@@ -2881,11 +2881,11 @@ impl File {
         })
     }
 
-    /// Opens a mirrored PAGE crosscheck session with one injected publication error.
+    /// Opens a handle-backed PAGE crosscheck session with one injected publication error.
     ///
     /// # Errors
     ///
-    /// Returns [`Error::EditUnsupported`] unless the file uses non-persistent PAGE allocation.
+    /// Returns [`Error::EditUnsupported`] unless the file uses nonpersistent PAGE allocation.
     /// Returns the opening or configuration error if the session cannot be created.
     #[cfg(test)]
     pub(crate) fn open_page_publication_failure(
@@ -2945,22 +2945,6 @@ impl File {
                 .read_metadata_at(0, image.len().to_usize()?)
                 .map_err(Error::from)
         })
-    }
-
-    /// Opens a complete file mirror for editing through the source read interface.
-    ///
-    /// The reader uses [`Source::read_at`] for every read.
-    ///
-    /// # Errors
-    ///
-    /// Returns [`Error::Io`] if `path` cannot be opened for reading and writing. Returns the
-    /// locking, format, and configuration errors of [`Self::open_rw`].
-    #[cfg(test)]
-    pub(crate) fn open_rw_source_only(path: &std::path::Path) -> Result<Self, Error> {
-        Self::from_test_edit_session(
-            WriteEngine::open_source_only(path)?,
-            FileAccessProperties::new(),
-        )
     }
 
     #[cfg(test)]

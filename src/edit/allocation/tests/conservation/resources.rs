@@ -35,27 +35,16 @@ use super::CHUNK;
 use super::Observation;
 
 #[rstest]
-#[case::bounded_flat(MemoryStrategy::Bounded, false)]
-#[case::bounded_page(MemoryStrategy::Bounded, true)]
-#[case::mirrored_flat(MemoryStrategy::Mirrored, false)]
-#[case::mirrored_page(MemoryStrategy::Mirrored, true)]
+#[case::flat(false)]
+#[case::page(true)]
 fn append_reads_and_publication_state_remain_bounded_as_the_session_grows(
-    #[case] backing: MemoryStrategy,
     #[case] paged: bool,
     #[values(false, true)] deferred: bool,
 ) {
     let directory = tempfile::tempdir().unwrap();
-    let short = run(
-        &directory.path().join("short.h5"),
-        backing,
-        paged,
-        deferred,
-        32,
-        16,
-    );
+    let short = run(&directory.path().join("short.h5"), paged, deferred, 32, 16);
     let long = run(
         &directory.path().join("long.h5"),
-        backing,
         paged,
         deferred,
         2048,
@@ -145,7 +134,7 @@ fn recover_interrupted_sessions(
         let reads = Arc::new(AtomicU64::new(0));
         let calls = Arc::new(AtomicU64::new(0));
         let workload = super::Workload::record_with(path, 1, |values| {
-            let mut engine = open(path, backing, Arc::clone(&reads), Arc::clone(&calls));
+            let mut engine = open(path, Arc::clone(&reads), Arc::clone(&calls));
             engine
                 .set_write_buffering(WriteBuffering::Session {
                     page_size: 4096,
@@ -202,25 +191,13 @@ fn recover_interrupted_sessions(
 ///
 /// Excludes fixture construction, initial appends, free-section queries, and final ownership
 /// inspection from the read totals. Checks publication state after each measured append.
-fn run(
-    path: &Path,
-    backing: MemoryStrategy,
-    paged: bool,
-    deferred: bool,
-    retained_chunks: usize,
-    appends: usize,
-) -> Reads {
+fn run(path: &Path, paged: bool, deferred: bool, retained_chunks: usize, appends: usize) -> Reads {
     super::pure_fixture_with_threshold(path, paged, deferred, 4096, |_| {});
     let initial = if deferred { 0 } else { CHUNK };
     let mut next = initial;
     let read_bytes = Arc::new(AtomicU64::new(0));
     let read_calls = Arc::new(AtomicU64::new(0));
-    let mut engine = open(
-        path,
-        backing,
-        Arc::clone(&read_bytes),
-        Arc::clone(&read_calls),
-    );
+    let mut engine = open(path, Arc::clone(&read_bytes), Arc::clone(&read_calls));
     let first = read_bytes.load(Ordering::Relaxed);
     engine
         .append_inplace_i32(
@@ -318,7 +295,7 @@ fn run(
             .iter()
             .all(|fact| fact.range.end() <= observation.eof)
     );
-    eprintln!("{backing:?}/{paged}/{deferred}/{retained_chunks}/{appends}: {reads:?}");
+    eprintln!("{paged}/{deferred}/{retained_chunks}/{appends}: {reads:?}");
     reads
 }
 
@@ -340,20 +317,9 @@ struct Reads {
 }
 
 /// Opens an unbuffered engine with read counters and the image metadata cache disabled.
-fn open(
-    path: &Path,
-    backing: MemoryStrategy,
-    reads: Arc<AtomicU64>,
-    calls: Arc<AtomicU64>,
-) -> WriteEngine {
+fn open(path: &Path, reads: Arc<AtomicU64>, calls: Arc<AtomicU64>) -> WriteEngine {
     let mut engine = WriteEngine::open_imaged(path, Some(FileLocking::Enabled), |handle, len| {
-        let image = match backing {
-            MemoryStrategy::Bounded => {
-                WriteEngine::handle_image(handle, len, MetadataCacheConfig::disabled())
-            }
-            MemoryStrategy::Mirrored => Box::new(WriteEngine::read_mirror(handle)?),
-            MemoryStrategy::Auto => panic!("resource test requires an explicit backing"),
-        };
+        let image = WriteEngine::handle_image(handle, len, MetadataCacheConfig::disabled());
         Ok(Box::new(
             CountingImage::new(image, reads, Arc::default()).with_read_calls(calls),
         ))

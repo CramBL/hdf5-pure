@@ -28,9 +28,9 @@ use crate::error::FormatError;
 use crate::extensible_array::test_allocations::BlockAllocations;
 use crate::image::FileBackend;
 use crate::image::FileImage;
+use crate::image::HandleImage;
 use crate::image::ImageError;
 use crate::image::LoggedStore;
-use crate::image::MirrorImage;
 use crate::image::WriteBuffering;
 use crate::object_path::ObjectPathBuf;
 use crate::source::MetadataCacheConfig;
@@ -310,14 +310,18 @@ fn failed_immediate_append_preserves_consumed_space(
     let header = state.ea_addr.get() + HEADER_STATISTICS_OFFSET;
     let dimension = state.dimension_offset();
     drop(engine);
-    let mut engine = WriteEngine::open_imaged(&path, Some(FileLocking::Enabled), |handle, _| {
+    let mut engine = WriteEngine::open_imaged(&path, Some(FileLocking::Enabled), |handle, len| {
         Ok(Box::new(FailureImage {
-            inner: WriteEngine::read_mirror(handle)?,
+            inner: HandleImage::new(
+                LoggedStore::new(handle),
+                len,
+                MetadataCacheConfig::disabled(),
+            ),
             target,
             mode,
             armed: false,
             failed: false,
-            eof: std::fs::metadata(&path).unwrap().len(),
+            eof: len,
             index: index..index + 200,
             header,
             dimension,
@@ -336,7 +340,11 @@ fn failed_immediate_append_preserves_consumed_space(
     };
     assert_eq!(error.kind(), ErrorKind::Other);
     assert!(!engine.aggregation.unwrap().publication_confirmed);
-    let published = File::from_bytes(engine.image.as_slice().unwrap().to_vec()).unwrap();
+    let snapshot = engine
+        .image
+        .read_exact_at(0, usize::try_from(engine.image.len()).unwrap())
+        .unwrap();
+    let published = File::from_bytes(snapshot.clone()).unwrap();
     let expected = published.dataset("values").unwrap().read_i32().unwrap();
     let new_dimension =
         matches!(target, FailureTarget::Dimension) && !matches!(mode, FailureMode::WriteBefore);
@@ -345,7 +353,7 @@ fn failed_immediate_append_preserves_consumed_space(
         (0..if new_dimension { 12 } else { 4 }).collect::<Vec<_>>()
     );
     let physical_length = engine.image.len();
-    let before = engine.image.as_slice().unwrap().to_vec();
+    let before = snapshot;
     let error = engine.finalize_persist().unwrap_err();
     assert!(
         matches!(error, Error::AllocationPublicationUncertain),
@@ -367,7 +375,13 @@ fn failed_immediate_append_preserves_consumed_space(
             "{error:?}"
         );
     }
-    assert_eq!(engine.image.as_slice().unwrap(), before);
+    assert_eq!(
+        engine
+            .image
+            .read_exact_at(0, usize::try_from(engine.image.len()).unwrap())
+            .unwrap(),
+        before
+    );
     drop(engine);
     if !matches!(next, Continuation::Drop) {
         let mut engine = open_engine(&path, MemoryStrategy::Mirrored);
@@ -400,9 +414,13 @@ fn failed_commit_restores_spare_returned_during_refill() {
     let path = directory.path().join("failed_refill.h5");
     FileBuilder::new().write(&path).unwrap();
     let start = std::fs::metadata(&path).unwrap().len();
-    let mut engine = WriteEngine::open_imaged(&path, Some(FileLocking::Enabled), |handle, _| {
+    let mut engine = WriteEngine::open_imaged(&path, Some(FileLocking::Enabled), |handle, len| {
         Ok(Box::new(FailureImage {
-            inner: WriteEngine::read_mirror(handle)?,
+            inner: HandleImage::new(
+                LoggedStore::new(handle),
+                len,
+                MetadataCacheConfig::disabled(),
+            ),
             target: FailureTarget::Raw,
             mode: FailureMode::WriteBefore,
             armed: false,
@@ -498,7 +516,7 @@ enum FailureMode {
 }
 
 struct FailureImage {
-    inner: MirrorImage<LoggedStore<FileBackend>>,
+    inner: HandleImage<LoggedStore<FileBackend>>,
     target: FailureTarget,
     mode: FailureMode,
     armed: bool,
@@ -612,10 +630,6 @@ impl FileImage for FailureImage {
 
     fn discard_pending_writes(&mut self) {
         self.inner.discard_pending_writes();
-    }
-
-    fn as_slice(&self) -> Option<&[u8]> {
-        self.inner.as_slice()
     }
 
     fn set_write_buffering(&mut self, mode: WriteBuffering) -> Result<(), ImageError<IoError>> {

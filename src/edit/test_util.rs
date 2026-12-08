@@ -40,7 +40,6 @@ use crate::address::DecodedStoredAddress;
 use crate::address::ImageFormat;
 use crate::address::StoredAddress;
 use crate::address::StoredAddressExt;
-use crate::edit::EditBacking;
 use crate::edit::MemoryStrategy;
 use crate::edit::SpaceOwnership;
 use crate::edit::WriteEngine;
@@ -65,7 +64,6 @@ use crate::object_path::ObjectPathBuf;
 use crate::reader::File;
 use crate::source::MetadataCacheConfig;
 use crate::source::OriginalSource;
-use crate::source::PhysicalBytes;
 use crate::source::PhysicalView;
 use crate::source::Source;
 use crate::source::SourceReader;
@@ -391,27 +389,16 @@ pub(in crate::edit) fn open_counted_engine_with_bytes(
 /// # Panics
 ///
 /// Panics if the fixture cannot be opened for editing.
-pub(crate) fn open_observed_engine(
-    path: &Path,
-    backing: EditBacking,
-    reads: Arc<Mutex<Vec<FileRange>>>,
-) -> WriteEngine {
+pub(crate) fn open_observed_engine(path: &Path, reads: Arc<Mutex<Vec<FileRange>>>) -> WriteEngine {
     let mut session = WriteEngine::open_imaged(path, Some(FileLocking::Enabled), |handle, len| {
-        let image = match backing {
-            EditBacking::Bounded => {
-                WriteEngine::handle_image(handle, len, MetadataCacheConfig::disabled())
-            }
-            EditBacking::Mirrored => Box::new(WriteEngine::read_mirror(handle)?),
-        };
+        let image = WriteEngine::handle_image(handle, len, MetadataCacheConfig::disabled());
         Ok(Box::new(
             CountingImage::new(image, Arc::default(), Arc::default()).with_read_ranges(reads),
         ))
     })
     .unwrap();
-    if backing == EditBacking::Bounded {
-        session.bounded = true;
-        session.batched_appends = true;
-    }
+    session.bounded = true;
+    session.batched_appends = true;
     session
 }
 
@@ -799,14 +786,10 @@ pub(in crate::edit) fn assert_index_reclamation(path: &Path, order: DatatypeByte
     let mut s = WriteEngine::open_with_locking(path, FileLocking::Enabled).unwrap();
     let page_size = s.space.page_size().expect("a paged file has a page size");
     assert_eq!(page_size.get(), PAGE);
-    let victim_addr = crate::group::v2::resolve_path_any_from_bytes(
-        PhysicalBytes::new(
-            s.image.as_slice().unwrap(),
-            AddressMap::from_effective_base(s.context.superblock().base_address),
-        ),
+    let victim_addr = crate::group::v2::resolve_path_any(
+        s.opened_source().physical_view(),
         AccessMode::ReadWrite,
         s.context.superblock(),
-        s.context.widths(),
         &ObjectPath::parse("victim"),
     )
     .unwrap();
