@@ -2,7 +2,7 @@
 
 use std::io::Write;
 
-use hdf5_pure_fs::__private::LazyFile;
+use hdf5_pure_fs::__private::DeferredFileWriter;
 
 use crate::AttrValue;
 #[cfg(test)]
@@ -483,7 +483,7 @@ impl FileBuilder {
     /// Returns [`Error::Io`] for storage errors, or [`Error::Format`] if the settings or data
     /// are invalid.
     pub fn write<P: AsRef<std::path::Path>>(self, path: P) -> Result<(), Error> {
-        self.finish_to(LazyFile::new(path.as_ref()))
+        self.finish_to(DeferredFileWriter::new(path.as_ref()))
     }
 }
 

@@ -28,7 +28,7 @@ use hdf5_pure_format::__private::ModernSuperblockLayout;
 use hdf5_pure_format::__private::OwnedLink;
 use hdf5_pure_format::__private::OwnedLinkTarget;
 use hdf5_pure_format::__private::write;
-use hdf5_pure_fs::__private::LazyFile;
+use hdf5_pure_fs::__private::DeferredFileWriter;
 use hdf5_pure_space::__private::AllocationClass;
 
 use super::layout;
@@ -775,7 +775,7 @@ impl<S: ObjectSource> Plan<S> {
     ///
     /// Returns the errors of [`Self::finish_to`]. An emission failure can leave a partial file.
     pub(crate) fn write(self, path: impl AsRef<Path>) -> Result<(), Error> {
-        self.finish_to(LazyFile::new(path.as_ref()))
+        self.finish_to(DeferredFileWriter::new(path.as_ref()))
     }
 
     /// Writes planned regions in address order.
