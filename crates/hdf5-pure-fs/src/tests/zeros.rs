@@ -1,4 +1,4 @@
-use std::fs::{self, OpenOptions};
+use std::fs;
 use std::io::{self, ErrorKind};
 use std::path::Path;
 
@@ -9,7 +9,7 @@ use hdf5_pure_io::__private::{FileImage, HandleImage, ImageError, MirrorImage, W
 use rstest::rstest;
 use test_util::disk_log::{self, DiskOp, IoEvent};
 
-use crate::os_file::OsFile;
+use crate::file_backend::FileBackend;
 use crate::test_util::LoggedStore;
 
 #[rstest]
@@ -316,12 +316,7 @@ impl Buffering {
 
 fn image(path: &Path, initial: &[u8], backing: Backing) -> Box<dyn FileImage<Error = io::Error>> {
     fs::write(path, initial).unwrap();
-    let handle = OpenOptions::new()
-        .read(true)
-        .write(true)
-        .open(path)
-        .unwrap();
-    let store = LoggedStore::new(OsFile::new(handle));
+    let store = LoggedStore::new(FileBackend::open_rw(path).unwrap());
     match backing {
         Backing::Bounded => Box::new(HandleImage::new(
             store,

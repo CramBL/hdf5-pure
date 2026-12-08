@@ -17,7 +17,7 @@ use std::fs::File;
 use std::path::Path;
 
 use hdf5_pure_format::__private::write;
-use hdf5_pure_fs::__private::{self as os_fs, LockError, LockMode, OsFile};
+use hdf5_pure_fs::__private::{self as os_fs, FileBackend, LockError, LockMode};
 
 use crate::SuperblockStatusFlag;
 use crate::SuperblockStatusFlags;
@@ -352,7 +352,7 @@ pub(crate) fn clear_status_flags_at(path: &Path) -> Result<(), Error> {
     sb.set_consistency_flags(SuperblockStatusFlags::new())?;
     let mut bytes = [0; write::Superblock::MAX_ENCODED_SIZE];
     let len = write::Superblock::new(&sb)?.write_into(&mut bytes)?;
-    let mut file = OsFile::new(handle);
+    let mut file = FileBackend::from_std(handle).map_err(Error::Io)?;
     file.write_all_at(address.get(), &bytes[..len])
         .map_err(Error::Io)?;
     file.sync_data().map_err(Error::Io)?;

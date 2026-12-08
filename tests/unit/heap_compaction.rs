@@ -13,7 +13,7 @@ use test_util::widths::Widths;
 use test_util_hdf5::global_heap_fixture::{self, Fixture, Form};
 
 use crate::edit::WriteEngine;
-use crate::image::{CountingImage, FileImage, WriteBuffering};
+use crate::image::{CountingImage, FileBackend, FileImage, WriteBuffering};
 use crate::{
     AttrValue, Error, File, FileAccessProperties, FileLocking, FormatError, HeapCompactionState,
 };
@@ -579,7 +579,9 @@ fn open_editor(path: &Path, target: HeapWrite) -> File {
 
 fn open_unbuffered(
     path: &Path,
-    build: impl FnOnce(fs::File) -> Result<Box<dyn FileImage<Error = io::Error> + Send + Sync>, Error>,
+    build: impl FnOnce(
+        FileBackend,
+    ) -> Result<Box<dyn FileImage<Error = io::Error> + Send + Sync>, Error>,
 ) -> File {
     let mut engine =
         WriteEngine::open_imaged(path, Some(FileLocking::Disabled), |handle, _| build(handle))

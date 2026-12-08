@@ -6,7 +6,7 @@ use std::path::Path;
 
 use hdf5_pure_io::__private::{MirrorImage, ReadSeekSource};
 
-use crate::os_file::OsFile;
+use crate::file_backend::FileBackend;
 
 /// Opens `path` read-only and wraps it in a [`ReadSeekSource`].
 ///
@@ -57,16 +57,16 @@ pub fn write_file(path: impl AsRef<Path>, bytes: impl AsRef<[u8]>) -> io::Result
     fs::write(path, bytes)
 }
 
-/// Reads `file` from offset 0 into a [`MirrorImage`] backed by [`OsFile`].
+/// Reads `file` from offset 0 into a [`MirrorImage`] backed by [`FileBackend`].
 ///
 /// Seeks `file` to offset 0 before reading, regardless of its current cursor position.
 ///
 /// # Errors
 ///
 /// Returns an [`io::Error`] if seeking to offset 0 or reading `file` fails.
-pub fn read_mirror(mut file: File) -> io::Result<MirrorImage<OsFile>> {
+pub fn read_mirror(mut file: File) -> io::Result<MirrorImage<FileBackend>> {
     let bytes = read_all_from_start(&mut file)?;
-    Ok(MirrorImage::new(OsFile::new(file), bytes))
+    Ok(MirrorImage::new(FileBackend::from_std(file)?, bytes))
 }
 
 /// Seeks `file` to offset 0 and reads its entire contents into a byte vector.

@@ -26,11 +26,11 @@ use crate::edit::WriteEngine;
 use crate::error::Error;
 use crate::error::FormatError;
 use crate::extensible_array::test_allocations::BlockAllocations;
+use crate::image::FileBackend;
 use crate::image::FileImage;
 use crate::image::ImageError;
 use crate::image::LoggedStore;
 use crate::image::MirrorImage;
-use crate::image::OsFile;
 use crate::image::WriteBuffering;
 use crate::object_path::ObjectPathBuf;
 use crate::source::MetadataCacheConfig;
@@ -498,7 +498,7 @@ enum FailureMode {
 }
 
 struct FailureImage {
-    inner: MirrorImage<LoggedStore<OsFile>>,
+    inner: MirrorImage<LoggedStore<FileBackend>>,
     target: FailureTarget,
     mode: FailureMode,
     armed: bool,

@@ -7,11 +7,11 @@ use std::sync::{Arc, Mutex};
 use test_util::disk_log;
 
 use crate::FormatError;
+use crate::image::FileBackend;
 use crate::image::FileImage;
 use crate::image::ImageError;
 use crate::image::LoggedStore;
 use crate::image::MirrorImage;
-use crate::image::OsFile;
 use crate::image::WriteBuffering;
 use crate::source::Source;
 
@@ -45,7 +45,7 @@ pub(crate) enum PagePublicationFailure {
 
 /// A mirror that injects errors during PAGE publication tests.
 pub(crate) struct PublicationFailureImage {
-    inner: MirrorImage<LoggedStore<OsFile>>,
+    inner: MirrorImage<LoggedStore<FileBackend>>,
     /// The physical offset of the superblock signature.
     publication_offset: u64,
     failure: PagePublicationFailure,
@@ -57,7 +57,7 @@ pub(crate) struct PublicationFailureImage {
 impl PublicationFailureImage {
     /// Wraps a mirror to inject an error when publishing its superblock.
     pub(crate) fn new(
-        inner: MirrorImage<LoggedStore<OsFile>>,
+        inner: MirrorImage<LoggedStore<FileBackend>>,
         publication_offset: u64,
         failure: PagePublicationFailure,
     ) -> Self {
@@ -75,7 +75,7 @@ impl PublicationFailureImage {
     ///
     /// Reads use the source interface. Truncation and data-only synchronization return errors.
     pub(crate) fn with_barriers(
-        inner: MirrorImage<LoggedStore<OsFile>>,
+        inner: MirrorImage<LoggedStore<FileBackend>>,
         publication_offset: u64,
         failure: PagePublicationFailure,
         barriers: Arc<Mutex<Vec<BarrierRecord>>>,

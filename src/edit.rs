@@ -277,7 +277,6 @@
 #![allow(clippy::self_named_module_files)]
 
 use std::collections::HashMap;
-use std::fs;
 use std::io;
 use std::path::Path;
 use std::sync::OnceLock;
@@ -332,7 +331,7 @@ use crate::free_space_manager::PersistedSections;
 #[cfg(test)]
 use crate::image::LoggedStore;
 use crate::image::{
-    ByteStore, FileImage, HandleImage, MirrorImage, OsFile, PersistedHandle, WriteBuffering,
+    ByteStore, FileBackend, FileImage, HandleImage, MirrorImage, PersistedHandle, WriteBuffering,
 };
 use crate::libver::{LibVer, WritableTarget};
 use crate::object_graph::ObjectId;
@@ -1649,31 +1648,27 @@ impl WriteEngine {
         })
     }
 
-    /// Wraps `handle` in a store-backed [`HandleImage`] using [`OsFile`].
+    /// Wraps `file` in a store-backed [`HandleImage`] using [`FileBackend`].
     #[cfg(not(test))]
     fn handle_image(
-        handle: fs::File,
+        file: FileBackend,
         len: u64,
         cache: MetadataCacheConfig,
     ) -> Box<dyn FileImage<Error = io::Error> + Send + Sync> {
-        Box::new(HandleImage::new(OsFile::new(handle), len, cache))
+        Box::new(HandleImage::new(file, len, cache))
     }
 
-    /// Wraps `handle` in a store-backed [`HandleImage`] using [`LoggedStore`] and [`OsFile`].
+    /// Wraps `file` in a store-backed [`HandleImage`] using [`LoggedStore`] and [`FileBackend`].
     #[cfg(test)]
     pub(crate) fn handle_image(
-        handle: fs::File,
+        file: FileBackend,
         len: u64,
         cache: MetadataCacheConfig,
     ) -> Box<dyn FileImage<Error = io::Error> + Send + Sync> {
-        Box::new(HandleImage::new(
-            LoggedStore::new(OsFile::new(handle)),
-            len,
-            cache,
-        ))
+        Box::new(HandleImage::new(LoggedStore::new(file), len, cache))
     }
 
-    /// Reads `handle` from offset 0 into a [`MirrorImage`] backed by [`OsFile`].
+    /// Reads `file` from offset 0 into a [`MirrorImage`] backed by [`FileBackend`].
     ///
     /// Rewinds first because opening metadata reads leave the file cursor past offset 0.
     ///
@@ -1681,12 +1676,12 @@ impl WriteEngine {
     ///
     /// Returns [`Error::Io`] if seeking or reading the file fails.
     #[cfg(not(test))]
-    fn read_mirror(handle: fs::File) -> Result<MirrorImage<OsFile>, Error> {
-        os_fs::read_mirror(handle).map_err(Error::Io)
+    fn read_mirror(file: FileBackend) -> Result<MirrorImage<FileBackend>, Error> {
+        os_fs::read_mirror(file.into_std()).map_err(Error::Io)
     }
 
-    /// Reads `handle` from offset 0 into a [`MirrorImage`] backed by [`LoggedStore`] and
-    /// [`OsFile`].
+    /// Reads `file` from offset 0 into a [`MirrorImage`] backed by [`LoggedStore`] and
+    /// [`FileBackend`].
     ///
     /// Rewinds first because opening metadata reads leave the file cursor past offset 0.
     ///
@@ -1695,11 +1690,12 @@ impl WriteEngine {
     /// Returns [`Error::Io`] if seeking or reading the file fails.
     #[cfg(test)]
     pub(crate) fn read_mirror(
-        mut handle: fs::File,
-    ) -> Result<MirrorImage<LoggedStore<OsFile>>, Error> {
+        file: FileBackend,
+    ) -> Result<MirrorImage<LoggedStore<FileBackend>>, Error> {
+        let mut handle = file.into_std();
         let data = os_fs::read_all_from_start(&mut handle).map_err(Error::Io)?;
         Ok(MirrorImage::new(
-            LoggedStore::new(OsFile::new(handle)),
+            LoggedStore::new(FileBackend::from_std(handle).map_err(Error::Io)?),
             data,
         ))
     }
@@ -1718,7 +1714,7 @@ impl WriteEngine {
         path: &Path,
         lock: Option<FileLocking>,
         build: impl FnOnce(
-            fs::File,
+            FileBackend,
             u64,
         )
             -> Result<Box<dyn FileImage<Error = io::Error> + Send + Sync>, Error>,
@@ -1747,7 +1743,7 @@ impl WriteEngine {
         lock: Option<FileLocking>,
         policy: PersistedFreeSpacePolicy,
         build: impl FnOnce(
-            fs::File,
+            FileBackend,
             u64,
         )
             -> Result<Box<dyn FileImage<Error = io::Error> + Send + Sync>, Error>,
@@ -1775,7 +1771,7 @@ impl WriteEngine {
         lock: Option<FileLocking>,
         policy: PersistedFreeSpacePolicy,
         build: impl FnOnce(
-            fs::File,
+            FileBackend,
             u64,
         )
             -> Result<Box<dyn FileImage<Error = io::Error> + Send + Sync>, Error>,
@@ -1787,8 +1783,8 @@ impl WriteEngine {
         if let Some(policy) = lock {
             file_lock::acquire_exclusive(&handle, policy, path)?;
         }
-        let file = OsFile::new(handle);
-        let len = file.len().map_err(Error::Io)?;
+        let file = FileBackend::from_std(handle).map_err(Error::Io)?;
+        let len = ByteStore::len(&file).map_err(Error::Io)?;
         // Read the superblock through the handle itself, before any image owns
         // it. `probe` borrows, so it is gone by the time `build` takes the
         // handle; it leaves the handle's cursor wherever its last read ended,
@@ -1879,7 +1875,7 @@ impl WriteEngine {
             None
         };
 
-        let image = build(file.into_inner(), len)?;
+        let image = build(file, len)?;
 
         let mut session = Self {
             image,

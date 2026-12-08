@@ -1,7 +1,7 @@
 //! File-image re-exports from `hdf5-pure-fs` and `hdf5-pure-io`, with the [`PersistedHandle`]
 //! adapter.
 //!
-//! [`PersistedHandle`] borrows an [`OsFile`] to read persisted free-space managers while opening
+//! [`PersistedHandle`] borrows a [`FileBackend`] to read persisted free-space managers while opening
 //! an editing session.
 
 #[cfg(test)]
@@ -13,7 +13,7 @@ mod test_doubles;
 mod tests;
 
 pub(crate) use hdf5_pure_fs::__private::BorrowedHandle;
-pub(crate) use hdf5_pure_fs::__private::OsFile;
+pub(crate) use hdf5_pure_fs::__private::FileBackend;
 pub(crate) use hdf5_pure_io::__private::ByteStore;
 pub(crate) use hdf5_pure_io::__private::FileImage;
 pub(crate) use hdf5_pure_io::__private::HandleImage;

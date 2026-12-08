@@ -1,0 +1,611 @@
+//! Operating-system file backend implementing [`ByteStore`] and [`Source`] with positioned I/O.
+
+use std::fs::{self, OpenOptions};
+#[cfg(not(any(unix, windows)))]
+use std::io::{self, Read, Seek, SeekFrom, Write};
+#[cfg(any(unix, windows))]
+use std::io::{self, Write};
+#[cfg(unix)]
+use std::os::unix::fs::FileExt;
+#[cfg(windows)]
+use std::os::windows::fs::FileExt;
+use std::path::Path;
+#[cfg(not(any(unix, windows)))]
+use std::sync::{Mutex, PoisonError};
+
+use hdf5_pure_core::{FormatError, Source};
+use hdf5_pure_io::__private::{self as image_io, ByteStore, ImageError};
+
+use crate::lock::{self, LockError, LockMode};
+
+/// An operating-system file implementing [`ByteStore`] and [`Source`] with positioned I/O.
+///
+/// Performs positioned reads and writes on Unix and Windows, and falls back to seeking reads and
+/// writes on other targets. On Unix, positioned reads and writes leave the [`fs::File`] cursor
+/// unchanged. On Windows and other targets, they may move the cursor.
+///
+/// [`Source::len`] and [`Source::read_at`] use a cached byte length initialized from file metadata
+/// at construction. [`ByteStore::write_all_at`], [`ByteStore::set_len`], and
+/// [`refresh_len`](Self::refresh_len) update the cached length. [`ByteStore::len`] queries file
+/// metadata directly.
+#[derive(Debug)]
+pub struct FileBackend {
+    file: fs::File,
+    len: u64,
+    #[cfg(not(any(unix, windows)))]
+    seek_lock: Mutex<()>,
+}
+
+impl FileBackend {
+    /// Opens `path` in read-only mode.
+    ///
+    /// # Errors
+    ///
+    /// Returns an [`io::Error`] if opening `path` or reading its metadata fails.
+    pub fn open(path: impl AsRef<Path>) -> io::Result<Self> {
+        Self::from_std(fs::File::open(path)?)
+    }
+
+    /// Opens an existing file at `path` for reading and writing without truncating it.
+    ///
+    /// # Errors
+    ///
+    /// Returns an [`io::Error`] if opening `path` or reading its metadata fails.
+    pub fn open_rw(path: impl AsRef<Path>) -> io::Result<Self> {
+        Self::from_std(OpenOptions::new().read(true).write(true).open(path)?)
+    }
+
+    /// Creates a new file at `path` for reading and writing, truncating any existing file.
+    ///
+    /// # Errors
+    ///
+    /// Returns an [`io::Error`] if creating `path` or reading its metadata fails.
+    pub fn create(path: impl AsRef<Path>) -> io::Result<Self> {
+        Self::from_std(
+            OpenOptions::new()
+                .read(true)
+                .write(true)
+                .create(true)
+                .truncate(true)
+                .open(path)?,
+        )
+    }
+
+    /// Wraps an open [`fs::File`] and records its current byte length from file metadata.
+    ///
+    /// # Errors
+    ///
+    /// Returns an [`io::Error`] if reading `file`'s metadata fails.
+    pub fn from_std(file: fs::File) -> io::Result<Self> {
+        let len = file.metadata()?.len();
+        Ok(Self {
+            file,
+            len,
+            #[cfg(not(any(unix, windows)))]
+            seek_lock: Mutex::new(()),
+        })
+    }
+
+    /// Queries file metadata to update and return the cached byte length used by [`Source`].
+    ///
+    /// # Errors
+    ///
+    /// Returns an [`io::Error`] if reading the file's metadata fails.
+    pub fn refresh_len(&mut self) -> io::Result<u64> {
+        let len = self.file.metadata()?.len();
+        self.len = len;
+        Ok(len)
+    }
+
+    /// Attempts a non-blocking exclusive advisory lock on the file under `mode`.
+    ///
+    /// Returns `Ok(())` without locking when `mode` is [`LockMode::Disabled`], and ignores
+    /// non-contention locking errors when `mode` is [`LockMode::BestEffort`].
+    ///
+    /// # Errors
+    ///
+    /// Returns [`LockError::WouldBlock`] if another handle holds a conflicting lock and `mode` is
+    /// [`LockMode::Enabled`] or [`LockMode::BestEffort`]. Returns [`LockError::Io`] if locking
+    /// fails with an I/O error and `mode` is [`LockMode::Enabled`].
+    pub fn try_lock_exclusive(&self, mode: LockMode) -> Result<(), LockError> {
+        lock::try_lock_exclusive(&self.file, mode)
+    }
+
+    /// Consumes the backend and returns the wrapped [`fs::File`].
+    pub fn into_std(self) -> fs::File {
+        self.file
+    }
+}
+
+impl ByteStore for FileBackend {
+    type Error = io::Error;
+
+    fn len(&self) -> io::Result<u64> {
+        self.file.metadata().map(|metadata| metadata.len())
+    }
+
+    fn read_exact_at(&self, offset: u64, buf: &mut [u8]) -> io::Result<()> {
+        #[cfg(unix)]
+        {
+            self.file.read_exact_at(buf, offset)
+        }
+        #[cfg(windows)]
+        {
+            read_exact_loop(offset, buf, |chunk, pos| self.file.seek_read(chunk, pos))
+        }
+        #[cfg(not(any(unix, windows)))]
+        {
+            let _guard = self
+                .seek_lock
+                .lock()
+                .unwrap_or_else(PoisonError::into_inner);
+            let mut file = &self.file;
+            file.seek(SeekFrom::Start(offset))?;
+            file.read_exact(buf)
+        }
+    }
+
+    fn write_all_at(&mut self, offset: u64, bytes: &[u8]) -> io::Result<()> {
+        match write_all_at_file(&self.file, offset, bytes) {
+            Ok(()) => {
+                if !bytes.is_empty() {
+                    self.len = self.len.max(offset.saturating_add(bytes.len() as u64));
+                }
+                Ok(())
+            }
+            Err(error) => {
+                if let Ok(metadata) = self.file.metadata() {
+                    self.len = metadata.len();
+                }
+                Err(error)
+            }
+        }
+    }
+
+    fn set_len(&mut self, len: u64) -> io::Result<()> {
+        self.file.set_len(len)?;
+        self.len = len;
+        Ok(())
+    }
+
+    fn sync_data(&mut self) -> io::Result<()> {
+        self.file.flush()?;
+        self.file.sync_data()
+    }
+
+    fn sync_all(&mut self) -> io::Result<()> {
+        self.file.flush()?;
+        self.file.sync_all()
+    }
+}
+
+impl Source for FileBackend {
+    fn len(&self) -> u64 {
+        self.len
+    }
+
+    fn read_at(&self, offset: u64, buf: &mut [u8]) -> Result<(), FormatError> {
+        image_io::read_bounded(self, self.len, offset, buf).map_err(ImageError::into_format_error)
+    }
+}
+
+#[cfg(unix)]
+fn write_all_at_file(file: &fs::File, offset: u64, bytes: &[u8]) -> io::Result<()> {
+    file.write_all_at(bytes, offset)
+}
+
+#[cfg(windows)]
+fn write_all_at_file(file: &fs::File, offset: u64, bytes: &[u8]) -> io::Result<()> {
+    write_all_loop(offset, bytes, |chunk, pos| file.seek_write(chunk, pos))
+}
+
+#[cfg(not(any(unix, windows)))]
+fn write_all_at_file(mut file: &fs::File, offset: u64, bytes: &[u8]) -> io::Result<()> {
+    file.seek(SeekFrom::Start(offset))?;
+    file.write_all(bytes)
+}
+
+#[cfg(any(windows, test))]
+fn read_exact_loop(
+    mut offset: u64,
+    mut buf: &mut [u8],
+    mut read_at: impl FnMut(&mut [u8], u64) -> io::Result<usize>,
+) -> io::Result<()> {
+    while !buf.is_empty() {
+        match read_at(buf, offset) {
+            Ok(0) => {
+                return Err(io::Error::new(
+                    io::ErrorKind::UnexpectedEof,
+                    "failed to fill whole buffer",
+                ));
+            }
+            Ok(read) => {
+                buf = buf.get_mut(read..).ok_or_else(|| {
+                    io::Error::other("platform read returned more bytes than requested")
+                })?;
+                offset = offset.checked_add(read as u64).ok_or_else(|| {
+                    io::Error::new(io::ErrorKind::InvalidInput, "file offset overflow")
+                })?;
+            }
+            Err(error) if error.kind() == io::ErrorKind::Interrupted => {}
+            Err(error) => return Err(error),
+        }
+    }
+    Ok(())
+}
+
+#[cfg(any(windows, test))]
+fn write_all_loop(
+    mut offset: u64,
+    mut bytes: &[u8],
+    mut write_at: impl FnMut(&[u8], u64) -> io::Result<usize>,
+) -> io::Result<()> {
+    while !bytes.is_empty() {
+        match write_at(bytes, offset) {
+            Ok(0) => {
+                return Err(io::Error::new(
+                    io::ErrorKind::WriteZero,
+                    "failed to write whole buffer",
+                ));
+            }
+            Ok(written) => {
+                bytes = bytes.get(written..).ok_or_else(|| {
+                    io::Error::other("platform write returned more bytes than provided")
+                })?;
+                offset = offset.checked_add(written as u64).ok_or_else(|| {
+                    io::Error::new(io::ErrorKind::InvalidInput, "file offset overflow")
+                })?;
+            }
+            Err(error) if error.kind() == io::ErrorKind::Interrupted => {}
+            Err(error) => return Err(error),
+        }
+    }
+    Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use std::fs;
+    use std::io::{self, ErrorKind, Read, Seek, SeekFrom, Write};
+
+    use hdf5_pure_core::{FormatError, Source};
+    use hdf5_pure_io::__private::ByteStore;
+
+    use super::FileBackend;
+    use crate::lock::{LockError, LockMode};
+
+    #[test]
+    fn open_and_open_rw_reject_missing_paths_with_not_found() {
+        let dir = tempfile::tempdir().unwrap();
+        let missing = dir.path().join("missing.bin");
+
+        let read_err = FileBackend::open(&missing).unwrap_err();
+        assert_eq!(read_err.kind(), ErrorKind::NotFound);
+
+        let rw_err = FileBackend::open_rw(&missing).unwrap_err();
+        assert_eq!(rw_err.kind(), ErrorKind::NotFound);
+    }
+
+    #[test]
+    fn open_reads_existing_bytes_and_rejects_writes() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("readonly.bin");
+        fs::write(&path, b"abcdef").unwrap();
+
+        let mut backend = FileBackend::open(&path).unwrap();
+        assert_eq!(Source::len(&backend), 6);
+        assert_eq!(Source::read_exact_at(&backend, 1, 4).unwrap(), b"bcde");
+
+        let err = backend.write_all_at(0, b"ZZ").unwrap_err();
+        let expected = Write::write(&mut fs::File::open(&path).unwrap(), b"ZZ").unwrap_err();
+        assert_eq!(err.kind(), expected.kind());
+        assert_eq!(err.raw_os_error(), expected.raw_os_error());
+        drop(backend);
+        assert_eq!(fs::read(&path).unwrap(), b"abcdef");
+    }
+
+    #[test]
+    fn open_rw_preserves_existing_bytes_and_supports_in_place_updates() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("editable.bin");
+        fs::write(&path, b"abcdef").unwrap();
+
+        let mut backend = FileBackend::open_rw(&path).unwrap();
+        assert_eq!(Source::len(&backend), 6);
+        assert_eq!(Source::read_exact_at(&backend, 0, 6).unwrap(), b"abcdef");
+
+        backend.write_all_at(2, b"ZZ").unwrap();
+        assert_eq!(Source::len(&backend), 6);
+        drop(backend);
+
+        assert_eq!(fs::read(&path).unwrap(), b"abZZef");
+    }
+
+    #[test]
+    fn create_creates_new_file_and_truncates_existing_file_read_write() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("created.bin");
+
+        let mut created = FileBackend::create(&path).unwrap();
+        assert_eq!(Source::len(&created), 0);
+        created.write_all_at(0, b"initial contents").unwrap();
+        assert_eq!(Source::len(&created), 16);
+        assert_eq!(
+            Source::read_exact_at(&created, 0, 16).unwrap(),
+            b"initial contents"
+        );
+        drop(created);
+
+        let mut truncated = FileBackend::create(&path).unwrap();
+        assert_eq!(Source::len(&truncated), 0);
+        assert_eq!(ByteStore::len(&truncated).unwrap(), 0);
+        truncated.write_all_at(0, b"short").unwrap();
+        assert_eq!(Source::read_exact_at(&truncated, 0, 5).unwrap(), b"short");
+        drop(truncated);
+
+        assert_eq!(fs::read(&path).unwrap(), b"short");
+    }
+
+    #[test]
+    fn byte_store_reads_writes_resizes_syncs_and_updates_cached_length() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("store.bin");
+        fs::write(&path, b"abcdef").unwrap();
+
+        let mut store = FileBackend::open_rw(&path).unwrap();
+        assert_eq!(ByteStore::len(&store).unwrap(), 6);
+        assert_eq!(Source::len(&store), 6);
+
+        let mut buf = [0u8; 3];
+        ByteStore::read_exact_at(&store, 2, &mut buf).unwrap();
+        assert_eq!(&buf, b"cde");
+
+        store.write_all_at(1, b"ZZ").unwrap();
+        assert_eq!(Source::len(&store), 6);
+
+        store.write_all_at(10, b"").unwrap();
+        assert_eq!(Source::len(&store), 6);
+        assert_eq!(ByteStore::len(&store).unwrap(), 6);
+
+        store.write_all_at(6, b"gh").unwrap();
+        assert_eq!(ByteStore::len(&store).unwrap(), 8);
+        assert_eq!(Source::len(&store), 8);
+        store.sync_data().unwrap();
+
+        store.set_len(5).unwrap();
+        assert_eq!(ByteStore::len(&store).unwrap(), 5);
+        assert_eq!(Source::len(&store), 5);
+
+        store.set_len(7).unwrap();
+        assert_eq!(ByteStore::len(&store).unwrap(), 7);
+        assert_eq!(Source::len(&store), 7);
+        assert_eq!(Source::read_exact_at(&store, 0, 7).unwrap(), b"aZZde\0\0");
+        store.sync_all().unwrap();
+        drop(store);
+
+        assert_eq!(fs::read(&path).unwrap(), b"aZZde\0\0");
+    }
+
+    #[test]
+    fn refresh_len_updates_source_length_after_external_growth_and_truncation() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("refresh.bin");
+        fs::write(&path, b"abcd").unwrap();
+
+        let mut backend = FileBackend::open(&path).unwrap();
+        assert_eq!(Source::len(&backend), 4);
+
+        fs::write(&path, b"abcdefgh").unwrap();
+        assert_eq!(Source::len(&backend), 4);
+        assert_eq!(backend.refresh_len().unwrap(), 8);
+        assert_eq!(Source::len(&backend), 8);
+        assert_eq!(Source::read_exact_at(&backend, 4, 4).unwrap(), b"efgh");
+
+        fs::write(&path, b"ab").unwrap();
+        assert_eq!(backend.refresh_len().unwrap(), 2);
+        assert_eq!(Source::len(&backend), 2);
+        assert_eq!(
+            backend.read_at(0, &mut [0u8; 4]).unwrap_err(),
+            FormatError::UnexpectedSourceEof {
+                expected: 4,
+                available: 2,
+            }
+        );
+        drop(backend);
+    }
+
+    #[test]
+    fn try_lock_exclusive_rejects_contending_backend_unless_disabled() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("lock.bin");
+        let first = FileBackend::create(&path).unwrap();
+        let second = FileBackend::open_rw(&path).unwrap();
+
+        first.try_lock_exclusive(LockMode::Enabled).unwrap();
+        for mode in [LockMode::Enabled, LockMode::BestEffort] {
+            let err = second.try_lock_exclusive(mode).unwrap_err();
+            assert!(matches!(err, LockError::WouldBlock), "{err:?}");
+        }
+        second.try_lock_exclusive(LockMode::Disabled).unwrap();
+
+        drop(first);
+        second.try_lock_exclusive(LockMode::Enabled).unwrap();
+        drop(second);
+    }
+
+    #[test]
+    fn read_exact_at_past_eof_returns_unexpected_eof() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("short.bin");
+        fs::write(&path, b"ab").unwrap();
+
+        let store = FileBackend::open_rw(&path).unwrap();
+        let mut buf = [0u8; 4];
+        let err = ByteStore::read_exact_at(&store, 0, &mut buf).unwrap_err();
+        drop(store);
+        assert_eq!(err.kind(), ErrorKind::UnexpectedEof);
+    }
+
+    #[test]
+    fn source_read_at_enforces_overflow_eof_and_backing_truncation() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("source.bin");
+        fs::write(&path, b"012345").unwrap();
+
+        let backend = FileBackend::open(&path).unwrap();
+        let mut empty = [];
+        backend.read_at(6, &mut empty).unwrap();
+        assert_eq!(
+            backend.read_at(7, &mut empty).unwrap_err(),
+            FormatError::UnexpectedSourceEof {
+                expected: 7,
+                available: 6,
+            }
+        );
+
+        let mut buf = [0u8; 4];
+        assert_eq!(
+            backend.read_at(4, &mut buf).unwrap_err(),
+            FormatError::UnexpectedSourceEof {
+                expected: 8,
+                available: 6,
+            }
+        );
+        assert_eq!(
+            backend.read_at(u64::MAX, &mut [0u8; 1]).unwrap_err(),
+            FormatError::OffsetOverflow {
+                offset: u64::MAX,
+                length: 1,
+            }
+        );
+
+        fs::write(&path, b"01").unwrap();
+        let err = backend.read_at(0, &mut buf).unwrap_err();
+        let expected = ByteStore::read_exact_at(&backend, 0, &mut buf).unwrap_err();
+        drop(backend);
+        assert_eq!(expected.kind(), ErrorKind::UnexpectedEof);
+        assert_eq!(err, FormatError::Source(expected.to_string()));
+    }
+
+    #[test]
+    fn from_std_and_into_std_preserve_file_handle_and_positioned_io_is_cursor_independent() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("cursor.bin");
+        fs::write(&path, b"0123456789").unwrap();
+
+        let mut handle = fs::OpenOptions::new()
+            .read(true)
+            .write(true)
+            .open(&path)
+            .unwrap();
+        handle.seek(SeekFrom::Start(3)).unwrap();
+
+        let mut backend = FileBackend::from_std(handle).unwrap();
+        assert_eq!(Source::len(&backend), 10);
+
+        let mut read_buf = [0u8; 3];
+        ByteStore::read_exact_at(&backend, 6, &mut read_buf).unwrap();
+        assert_eq!(&read_buf, b"678");
+
+        backend.write_all_at(1, b"AB").unwrap();
+
+        let mut source_buf = [0u8; 4];
+        backend.read_at(0, &mut source_buf).unwrap();
+        assert_eq!(&source_buf, b"0AB3");
+
+        let mut handle = backend.into_std();
+        #[cfg(unix)]
+        {
+            assert_eq!(handle.stream_position().unwrap(), 3);
+            let mut next = [0u8; 2];
+            handle.read_exact(&mut next).unwrap();
+            assert_eq!(&next, b"34");
+        }
+        handle.seek(SeekFrom::Start(0)).unwrap();
+        let mut all = Vec::new();
+        handle.read_to_end(&mut all).unwrap();
+        drop(handle);
+        assert_eq!(all, b"0AB3456789");
+    }
+
+    #[test]
+    fn read_exact_loop_completes_partial_and_interrupted_reads_and_reports_errors() {
+        let data = b"abcdef";
+        let mut calls = 0usize;
+        let mut out = [0u8; 4];
+        super::read_exact_loop(1, &mut out, |buf, offset| {
+            calls += 1;
+            match calls {
+                1 => {
+                    assert_eq!(offset, 1);
+                    buf[..2].copy_from_slice(&data[1..3]);
+                    Ok(2)
+                }
+                2 => Err(io::Error::new(ErrorKind::Interrupted, "retry")),
+                3 => {
+                    assert_eq!(offset, 3);
+                    buf[..2].copy_from_slice(&data[3..5]);
+                    Ok(2)
+                }
+                _ => panic!("unexpected call {calls}"),
+            }
+        })
+        .unwrap();
+        assert_eq!(&out, b"bcde");
+
+        let eof = super::read_exact_loop(0, &mut out, |_, _| Ok(0)).unwrap_err();
+        assert_eq!(eof.kind(), ErrorKind::UnexpectedEof);
+
+        let over = super::read_exact_loop(0, &mut out, |buf, _| Ok(buf.len() + 1)).unwrap_err();
+        assert_eq!(over.kind(), ErrorKind::Other);
+
+        let overflow = super::read_exact_loop(u64::MAX, &mut [0u8; 1], |_, _| Ok(1)).unwrap_err();
+        assert_eq!(overflow.kind(), ErrorKind::InvalidInput);
+
+        let denied = super::read_exact_loop(0, &mut out, |_, _| {
+            Err(io::Error::new(ErrorKind::PermissionDenied, "denied"))
+        })
+        .unwrap_err();
+        assert_eq!(denied.kind(), ErrorKind::PermissionDenied);
+    }
+
+    #[test]
+    fn write_all_loop_completes_partial_and_interrupted_writes_and_reports_errors() {
+        let mut recorded = Vec::new();
+        let mut calls = 0usize;
+        super::write_all_loop(10, b"wxyz", |buf, offset| {
+            calls += 1;
+            match calls {
+                1 => {
+                    assert_eq!(offset, 10);
+                    recorded.extend_from_slice(&buf[..2]);
+                    Ok(2)
+                }
+                2 => Err(io::Error::new(ErrorKind::Interrupted, "retry")),
+                3 => {
+                    assert_eq!(offset, 12);
+                    recorded.extend_from_slice(buf);
+                    Ok(buf.len())
+                }
+                _ => panic!("unexpected call {calls}"),
+            }
+        })
+        .unwrap();
+        assert_eq!(recorded, b"wxyz");
+
+        let zero = super::write_all_loop(0, b"abc", |_, _| Ok(0)).unwrap_err();
+        assert_eq!(zero.kind(), ErrorKind::WriteZero);
+
+        let over = super::write_all_loop(0, b"abc", |buf, _| Ok(buf.len() + 1)).unwrap_err();
+        assert_eq!(over.kind(), ErrorKind::Other);
+
+        let overflow = super::write_all_loop(u64::MAX, b"a", |_, _| Ok(1)).unwrap_err();
+        assert_eq!(overflow.kind(), ErrorKind::InvalidInput);
+
+        let denied = super::write_all_loop(0, b"abc", |_, _| {
+            Err(io::Error::new(ErrorKind::PermissionDenied, "denied"))
+        })
+        .unwrap_err();
+        assert_eq!(denied.kind(), ErrorKind::PermissionDenied);
+    }
+}

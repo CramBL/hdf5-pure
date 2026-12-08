@@ -11,7 +11,7 @@ use rstest::rstest;
 use test_util::disk_log;
 use test_util::values::{GOLDEN_RATIO_SEED, Xorshift64};
 
-use crate::os_file::OsFile;
+use crate::file_backend::FileBackend;
 use crate::test_util::LoggedStore;
 
 /// The two backings [`FileImage`] exists to make interchangeable. Every case
@@ -34,12 +34,7 @@ fn image(
 ) -> (PathBuf, Box<dyn FileImage<Error = IoError>>) {
     let path = dir.join(format!("{backing:?}.bin"));
     fs::write(&path, initial).unwrap();
-    let handle = OpenOptions::new()
-        .read(true)
-        .write(true)
-        .open(&path)
-        .unwrap();
-    let store = LoggedStore::new(OsFile::new(handle));
+    let store = LoggedStore::new(FileBackend::open_rw(&path).unwrap());
     let img: Box<dyn FileImage<Error = IoError>> = match backing {
         Backing::Mirror => Box::new(MirrorImage::new(store, initial.to_vec())),
         Backing::Handle => Box::new(HandleImage::new(
@@ -221,12 +216,11 @@ fn shared_handle_metadata_owners_survive_writes_and_cache_invalidation(
 ) {
     let path = test_util::temp::temp_path("shared-metadata.bin");
     fs::write(&path, b"abcdefgh").unwrap();
-    let handle = OpenOptions::new()
-        .read(true)
-        .write(true)
-        .open(&path)
-        .unwrap();
-    let mut image = HandleImage::new(OsFile::new(handle), 8, MetadataCacheConfig::new(8));
+    let mut image = HandleImage::new(
+        FileBackend::open_rw(&path).unwrap(),
+        8,
+        MetadataCacheConfig::new(8),
+    );
     image.set_write_buffering(buffering).unwrap();
     let before = image.read_metadata(0, 4).unwrap().shared().unwrap();
     let untouched = image.read_metadata(4, 4).unwrap().shared().unwrap();
@@ -344,12 +338,7 @@ fn gathering_named(
 ) -> (PathBuf, Box<dyn FileImage<Error = IoError>>) {
     let path = dir.join(format!("{name}_{backing:?}.bin"));
     fs::write(&path, initial).unwrap();
-    let handle = OpenOptions::new()
-        .read(true)
-        .write(true)
-        .open(&path)
-        .unwrap();
-    let store = LoggedStore::new(OsFile::new(handle));
+    let store = LoggedStore::new(FileBackend::open_rw(&path).unwrap());
     let mut img: Box<dyn FileImage<Error = IoError>> = match backing {
         Backing::Mirror => Box::new(MirrorImage::new(store, initial.to_vec())),
         Backing::Handle => Box::new(HandleImage::new(
@@ -599,7 +588,7 @@ fn disk_inspection_preserves_pending_writes_and_reads_partial_growth(#[case] bac
         .open(&path)
         .unwrap();
     handle.try_lock().unwrap();
-    let store = LoggedStore::new(OsFile::new(handle));
+    let store = LoggedStore::new(FileBackend::from_std(handle).unwrap());
     let mut image: Box<dyn FileImage<Error = IoError>> = match backing {
         Backing::Mirror => Box::new(MirrorImage::new(store, b"abcdef".to_vec())),
         Backing::Handle => Box::new(HandleImage::new(store, 6, MetadataCacheConfig::new(4096))),
@@ -755,7 +744,7 @@ fn a_failed_truncate_keeps_the_writes_it_would_have_discarded() {
     let path = dir.path().join("read_only");
     fs::write(&path, b"abcdefgh").unwrap();
 
-    let mut writes = BufferedWrites::new(OsFile::new(File::open(&path).unwrap()), 8);
+    let mut writes = BufferedWrites::new(FileBackend::open(&path).unwrap(), 8);
     writes.set_mode(GATHERED).unwrap();
     writes.write_at(8, &[9u8; 200]).unwrap();
     assert_eq!(
@@ -826,8 +815,7 @@ fn a_failed_flush_keeps_its_writes_pending() {
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("readonly.bin");
     fs::write(&path, b"abcdefgh").unwrap();
-    let handle = OpenOptions::new().read(true).open(&path).unwrap();
-    let mut img = MirrorImage::new(OsFile::new(handle), b"abcdefgh".to_vec());
+    let mut img = MirrorImage::new(FileBackend::open(&path).unwrap(), b"abcdefgh".to_vec());
     img.set_write_buffering(GATHERED).unwrap();
 
     let write_error = || Write::write(&mut File::open(&path).unwrap(), b"ZZ").unwrap_err();
@@ -846,7 +834,10 @@ fn a_failed_flush_keeps_its_writes_pending() {
     // mirror serves ordinary reads from memory, so this is the only read in
     // play, and the writes must survive it just the same.
     let write_only = OpenOptions::new().write(true).open(&path).unwrap();
-    let mut gapped = MirrorImage::new(OsFile::new(write_only), b"abcdefgh".to_vec());
+    let mut gapped = MirrorImage::new(
+        FileBackend::from_std(write_only).unwrap(),
+        b"abcdefgh".to_vec(),
+    );
     gapped.set_write_buffering(GATHERED).unwrap();
     gapped.write_at(0, b"X").unwrap();
     gapped.write_at(4, b"Y").unwrap();
@@ -873,7 +864,7 @@ fn a_failed_flush_keeps_its_writes_pending() {
     // Asserted against the buffer directly: the retry cannot be run here (the
     // handle still cannot read), and the state is the invariant.
     let write_only = OpenOptions::new().write(true).open(&path).unwrap();
-    let mut w = BufferedWrites::new(OsFile::new(write_only), 8);
+    let mut w = BufferedWrites::new(FileBackend::from_std(write_only).unwrap(), 8);
     w.set_mode(GATHERED).unwrap();
     w.write_at(0, b"X").unwrap();
     w.write_at(4, b"Y").unwrap();
@@ -892,12 +883,8 @@ fn a_failed_flush_keeps_its_writes_pending() {
 
     // And once the obstacle is gone, the pending writes are still there to
     // land, which is the point of keeping them and retrying.
-    let writable = OpenOptions::new()
-        .read(true)
-        .write(true)
-        .open(&path)
-        .unwrap();
-    let mut recovered = MirrorImage::new(OsFile::new(writable), b"abcdefgh".to_vec());
+    let mut recovered =
+        MirrorImage::new(FileBackend::open_rw(&path).unwrap(), b"abcdefgh".to_vec());
     recovered.set_write_buffering(GATHERED).unwrap();
     recovered.write_at(0, b"ZZ").unwrap();
     recovered.sync_all().unwrap();
