@@ -15,7 +15,7 @@ use crate::SyncPolicy;
 use crate::chunk_index_inplace::Store;
 use crate::edit::WriteEngine;
 use crate::error::{Error, FormatError};
-use crate::image::{FileImage, ImageError, LoggedStore, MirrorImage, OsFile, WriteBuffering};
+use crate::image::{FileBackend, FileImage, ImageError, LoggedStore, MirrorImage, WriteBuffering};
 use crate::object_path::ObjectPathBuf;
 use crate::source::Source;
 
@@ -328,7 +328,7 @@ fn open(
 }
 
 struct BoundaryImage {
-    inner: MirrorImage<LoggedStore<OsFile>>,
+    inner: MirrorImage<LoggedStore<FileBackend>>,
     failure: Failure,
     published: bool,
     events: Arc<Mutex<Vec<Event>>>,

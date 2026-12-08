@@ -1,4 +1,4 @@
-use std::fs::{self, OpenOptions};
+use std::fs;
 use std::io;
 use std::path::Path;
 
@@ -8,7 +8,7 @@ use rstest::rstest;
 use test_util::disk_log::{self, DiskOp};
 use test_util::snapshot::text::Report;
 
-use crate::os_file::OsFile;
+use crate::file_backend::FileBackend;
 use crate::test_util::LoggedStore;
 
 #[derive(Clone, Copy, Debug)]
@@ -98,12 +98,7 @@ fn buffered_image(
     backing: Backing,
 ) -> Box<dyn FileImage<Error = io::Error>> {
     fs::write(path, initial).unwrap();
-    let handle = OpenOptions::new()
-        .read(true)
-        .write(true)
-        .open(path)
-        .unwrap();
-    let store = LoggedStore::new(OsFile::new(handle));
+    let store = LoggedStore::new(FileBackend::open_rw(path).unwrap());
     let mut image: Box<dyn FileImage<Error = io::Error>> = match backing {
         Backing::Bounded => Box::new(HandleImage::new(
             store,

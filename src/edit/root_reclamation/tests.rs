@@ -20,11 +20,11 @@ use crate::Object;
 use crate::SyncPolicy;
 use crate::UserblockSize;
 use crate::edit::WriteEngine;
+use crate::image::FileBackend;
 use crate::image::FileImage;
 use crate::image::ImageError;
 use crate::image::LoggedStore;
 use crate::image::MirrorImage;
-use crate::image::OsFile;
 use crate::image::WriteBuffering;
 use crate::object_path::ObjectPathBuf;
 use crate::source::Source;
@@ -465,7 +465,7 @@ enum Failure {
 }
 
 struct FailingImage {
-    inner: MirrorImage<LoggedStore<OsFile>>,
+    inner: MirrorImage<LoggedStore<FileBackend>>,
     failure: Failure,
     root: u64,
     tail: u64,

@@ -1,5 +1,5 @@
 use std::error::Error as StdError;
-use std::fs::{self, OpenOptions};
+use std::fs;
 use std::io::Error as IoError;
 use std::io::ErrorKind;
 
@@ -11,7 +11,7 @@ use rstest::rstest;
 use test_util::disk_log;
 
 use super::{
-    BorrowedHandle, ByteStore, FileImage, LoggedStore, MirrorImage, OsFile, PersistedHandle,
+    BorrowedHandle, ByteStore, FileBackend, FileImage, LoggedStore, MirrorImage, PersistedHandle,
     SourceOnlyImage,
 };
 use crate::BaseAddress;
@@ -33,7 +33,7 @@ fn handle_acquisition_distinguishes_source_bounds_and_io(
 ) {
     let path = test_util::temp::temp_path("source.h5");
     fs::write(&path, []).unwrap();
-    let file = OsFile::new(fs::File::open(&path).unwrap());
+    let file = FileBackend::open(&path).unwrap();
     let error = Error::from(
         image_io::read_bounded(&file, recorded_length, 0, &mut vec![0; read_length]).unwrap_err(),
     );
@@ -62,7 +62,7 @@ fn opening_sources_preserve_read_failures(
 ) {
     let path = test_util::temp::temp_path("truncated.h5");
     fs::write(&path, []).unwrap();
-    let file = OsFile::new(fs::File::open(&path).unwrap());
+    let file = FileBackend::open(&path).unwrap();
     let source = BorrowedHandle::new(&file, recorded_length);
     let error = if probe {
         source.finish(source.read_exact_at(0, 4).map_err(Error::from))
@@ -112,7 +112,7 @@ fn completed_manager_acquisition_preserves_context_and_io(#[case] read: ManagerR
     bytes.truncate(actual_len);
     let path = test_util::temp::temp_path("acquisition.h5");
     fs::write(&path, bytes).unwrap();
-    let file = OsFile::new(fs::File::open(&path).unwrap());
+    let file = FileBackend::open(&path).unwrap();
     let source = BorrowedHandle::new(&file, recorded_len);
     let info = FileSpaceInfoFields {
         strategy: FileSpaceStrategy::FsmAggr,
@@ -183,12 +183,10 @@ fn source_only_withholds_the_slice_but_reads_the_same() {
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("source_only.bin");
     fs::write(&path, b"abcdef").unwrap();
-    let handle = OpenOptions::new()
-        .read(true)
-        .write(true)
-        .open(&path)
-        .unwrap();
-    let mut only = SourceOnlyImage::new(MirrorImage::new(OsFile::new(handle), b"abcdef".to_vec()));
+    let mut only = SourceOnlyImage::new(MirrorImage::new(
+        FileBackend::open_rw(&path).unwrap(),
+        b"abcdef".to_vec(),
+    ));
 
     assert!(only.as_slice().is_none(), "the slice must be withheld");
 
@@ -203,16 +201,11 @@ fn source_only_withholds_the_slice_but_reads_the_same() {
 }
 
 #[test]
-fn logged_store_records_operations_and_injects_faults_over_os_file() {
+fn logged_store_records_operations_and_injects_faults_over_file_backend() {
     let directory = tempfile::tempdir().unwrap();
     let path = directory.path().join("logged.bin");
     fs::write(&path, b"abcdef").unwrap();
-    let handle = OpenOptions::new()
-        .read(true)
-        .write(true)
-        .open(&path)
-        .unwrap();
-    let mut store = LoggedStore::new(OsFile::new(handle));
+    let mut store = LoggedStore::new(FileBackend::open_rw(&path).unwrap());
 
     disk_log::start();
     disk_log::start_read_ranges();

@@ -1,4 +1,4 @@
-//! Borrowed [`OsFile`] adapter implementing [`Source`] with I/O error capture.
+//! Borrowed [`FileBackend`] adapter implementing [`Source`] with I/O error capture.
 
 use core::cell::RefCell;
 use std::io;
@@ -6,22 +6,21 @@ use std::io;
 use hdf5_pure_core::{FormatError, Source};
 use hdf5_pure_io::__private::{self as image_io, ImageError};
 
-use crate::os_file::OsFile;
+use crate::file_backend::FileBackend;
 
-/// A borrowed file source for parsing before an editing image is built.
+/// A borrowed [`FileBackend`] implementing [`Source`] with I/O error capture.
 ///
-/// Reads through the shared file cursor. Call [`finish`](Self::finish) after a fallible
-/// traversal to recover any captured I/O error. The caller must reposition the handle before
-/// subsequent sequential reads.
+/// Performs positioned reads through the borrowed [`FileBackend`] within the recorded byte length.
+/// Call [`finish`](Self::finish) after a fallible traversal to recover any captured [`io::Error`].
 pub struct BorrowedHandle<'a> {
-    file: &'a OsFile,
+    file: &'a FileBackend,
     len: u64,
     io_error: RefCell<Option<io::Error>>,
 }
 
 impl<'a> BorrowedHandle<'a> {
     /// Borrows `file` for reading up to `len` bytes.
-    pub fn new(file: &'a OsFile, len: u64) -> Self {
+    pub fn new(file: &'a FileBackend, len: u64) -> Self {
         Self {
             file,
             len,
@@ -29,8 +28,8 @@ impl<'a> BorrowedHandle<'a> {
         }
     }
 
-    /// Returns the borrowed [`OsFile`] handle.
-    pub fn file(&self) -> &'a OsFile {
+    /// Returns the borrowed [`FileBackend`] handle.
+    pub fn file(&self) -> &'a FileBackend {
         self.file
     }
 
@@ -79,7 +78,7 @@ mod tests {
 
     use super::BorrowedHandle;
     use crate::file;
-    use crate::os_file::OsFile;
+    use crate::file_backend::FileBackend;
 
     #[derive(Debug)]
     enum ProbeError {
@@ -105,10 +104,10 @@ mod tests {
         let path = dir.path().join("probe.bin");
         file::write_file(&path, b"01234567").unwrap();
 
-        let backing = OsFile::new(file::open_read(&path).unwrap());
+        let backing = FileBackend::open(&path).unwrap();
         let handle = BorrowedHandle::new(&backing, 8);
         assert_eq!(handle.len(), 8);
-        assert_eq!(handle.file().len().unwrap(), 8);
+        assert_eq!(ByteStore::len(handle.file()).unwrap(), 8);
         assert_eq!(handle.read_exact_at(2, 4).unwrap(), b"2345");
         drop(backing);
     }
@@ -119,7 +118,7 @@ mod tests {
         let path = dir.path().join("bounded.bin");
         file::write_file(&path, b"01234567").unwrap();
 
-        let backing = OsFile::new(file::open_read(&path).unwrap());
+        let backing = FileBackend::open(&path).unwrap();
         let handle = BorrowedHandle::new(&backing, 4);
         let err = handle
             .finish(handle.read_exact_at(2, 4).map_err(ProbeError::from))
@@ -142,7 +141,7 @@ mod tests {
         let path = dir.path().join("truncated.bin");
         file::write_file(&path, b"ab").unwrap();
 
-        let backing = OsFile::new(file::open_read(&path).unwrap());
+        let backing = FileBackend::open(&path).unwrap();
         let handle = BorrowedHandle::new(&backing, 8);
         let raw = handle.read_exact_at(0, 4);
         let err = handle.finish(raw.map_err(ProbeError::from)).unwrap_err();

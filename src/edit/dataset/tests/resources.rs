@@ -1,6 +1,5 @@
 //! Allocation and I/O bounds for complete creation operations and repeated edits.
 
-use std::io::Read;
 use std::path::Path;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -13,7 +12,7 @@ use test_util_hdf5::file_space::persisted::PersistedStrategy;
 
 use crate::dataspace::MaxExtent;
 use crate::edit::WriteEngine;
-use crate::image::{CountingImage, FileImage, LoggedStore, MirrorImage, OsFile, WriteBuffering};
+use crate::image::{ByteStore, CountingImage, FileImage, LoggedStore, MirrorImage, WriteBuffering};
 use crate::{
     ChunkIndex, File, FileAccessProperties, FileBuilder, FileLocking, FileSpaceSettings,
     FileSpaceStrategy, MemoryStrategy, MetadataCacheConfig, PersistedFreeSpacePolicy, SyncPolicy,
@@ -207,22 +206,18 @@ fn open_counted(path: &Path, budget: usize, backing: MemoryStrategy) -> (File, R
         path,
         Some(FileLocking::Enabled),
         PersistedFreeSpacePolicy::Tolerant,
-        |mut handle, length| {
+        |file, length| {
             let image: Box<dyn FileImage<Error = std::io::Error> + Send + Sync> =
                 if backing == MemoryStrategy::Mirrored {
-                    use std::io::{Seek, SeekFrom};
-
-                    handle.seek(SeekFrom::Start(0)).map_err(crate::Error::Io)?;
+                    let len = usize::try_from(length).unwrap();
                     // Supply mirror capacity at setup so the allocation interval measures creation
                     // and buffering, independent of the mirror's growth policy.
-                    let mut data = Vec::with_capacity(usize::try_from(length).unwrap() + 1_048_576);
-                    handle.read_to_end(&mut data).map_err(crate::Error::Io)?;
-                    Box::new(MirrorImage::new(
-                        LoggedStore::new(OsFile::new(handle)),
-                        data,
-                    ))
+                    let mut data = Vec::with_capacity(len + 1_048_576);
+                    data.resize(len, 0);
+                    file.read_exact_at(0, &mut data).map_err(crate::Error::Io)?;
+                    Box::new(MirrorImage::new(LoggedStore::new(file), data))
                 } else {
-                    WriteEngine::handle_image(handle, length, MetadataCacheConfig::disabled())
+                    WriteEngine::handle_image(file, length, MetadataCacheConfig::disabled())
                 };
             Ok(Box::new(
                 CountingImage::new(image, reads.bytes.clone(), Arc::default())

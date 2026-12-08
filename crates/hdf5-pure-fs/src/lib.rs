@@ -48,8 +48,8 @@
 mod borrowed_handle;
 mod deferred_file_writer;
 mod file;
+mod file_backend;
 mod lock;
-mod os_file;
 
 #[doc(hidden)]
 pub mod __private;

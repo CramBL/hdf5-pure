@@ -17,11 +17,11 @@ use crate::UserblockSize;
 use crate::address::{AddressMap, BaseAddress, BaseAddressExt, StoredAddress, StoredAddressExt};
 use crate::error::Error;
 use crate::error::FormatError;
+use crate::image::FileBackend;
 use crate::image::FileImage;
 use crate::image::ImageError;
 use crate::image::LoggedStore;
 use crate::image::MirrorImage;
-use crate::image::OsFile;
 use crate::image::WriteBuffering;
 use crate::object_path::ObjectPathBuf;
 use crate::reader::File;
@@ -496,7 +496,7 @@ fn immediate_growth_keeps_previous_reserves_disjoint() {
 }
 
 struct TransientPublicationImage {
-    inner: MirrorImage<LoggedStore<OsFile>>,
+    inner: MirrorImage<LoggedStore<FileBackend>>,
     failure: PublicationFailure,
     publication_written: bool,
     failed: bool,

@@ -1,6 +1,6 @@
-//! Borrowed [`OsFile`] manager source used while opening an editing session.
+//! Borrowed [`FileBackend`] manager source used while opening an editing session.
 //!
-//! [`PersistedHandle`] adapts the [`OsFile`] and length from an `hdf5-pure-fs` [`BorrowedHandle`]
+//! [`PersistedHandle`] adapts the [`FileBackend`] and length from an `hdf5-pure-fs` [`BorrowedHandle`]
 //! to [`free_sections::PersistedManagerSource`].
 
 use hdf5_pure_core::__private::{ByteLength, FileRange};
@@ -10,16 +10,16 @@ use hdf5_pure_io::__private as image_io;
 use crate::error::Error;
 use crate::free_sections::{self, ManagerLocation};
 
-use super::{BorrowedHandle, OsFile};
+use super::{BorrowedHandle, FileBackend};
 
 /// A borrowed physical manager source that preserves I/O causes.
 pub(crate) struct PersistedHandle<'a> {
-    file: &'a OsFile,
+    file: &'a FileBackend,
     len: u64,
 }
 
 impl<'a> PersistedHandle<'a> {
-    /// Borrows the [`OsFile`] and recorded length from `source` for reading persisted free-space
+    /// Borrows the [`FileBackend`] and recorded length from `source` for reading persisted free-space
     /// managers.
     pub(crate) fn from_borrowed(source: &BorrowedHandle<'a>) -> Self {
         Self {
