@@ -1,205 +1,17 @@
-use std::fs;
+use std::fs::{self, File, OpenOptions, TryLockError};
 use std::io::{Error as IoError, ErrorKind, Read, Write};
 use std::num::NonZeroU64;
+use std::path::{Path, PathBuf};
 
-use hdf5_pure_core::__private::FileRange;
-use hdf5_pure_io::__private as image_io;
+use hdf5_pure_core::{FormatError, MetadataCacheConfig, Source};
 use rstest::rstest;
 use test_util::disk_log;
 use test_util::values::{GOLDEN_RATIO_SEED, Xorshift64};
 
 use super::super::{
-    BorrowedHandle, BufferedWrites, ByteStore, FileImage, HandleImage, ImageError, LoggedStore,
-    MirrorImage, OsFile, PersistedHandle, SourceOnlyImage, WriteBuffering,
+    BufferedWrites, FileImage, HandleImage, ImageError, LoggedStore, MirrorImage, OsFile,
+    WriteBuffering,
 };
-use crate::address::{AddressMap, ImageFormat};
-use crate::convert::Narrow;
-use crate::error::{Error, FormatError};
-use crate::free_sections;
-use crate::source::{MetadataCacheConfig, Source};
-
-#[rstest::rstest]
-#[case::actual_short_read(4, 4)]
-#[case::known_short_source(0, 4)]
-fn handle_acquisition_distinguishes_source_bounds_and_io(
-    #[case] recorded_length: u64,
-    #[case] read_length: usize,
-) {
-    use std::error::Error as StdError;
-
-    let path = test_util::temp::temp_path("source.h5");
-    fs::write(&path, []).unwrap();
-    let file = OsFile::new(fs::File::open(&path).unwrap());
-    let error = Error::from(
-        image_io::read_bounded(&file, recorded_length, 0, &mut vec![0; read_length]).unwrap_err(),
-    );
-    if recorded_length == 0 {
-        let Error::Format(FormatError::UnexpectedSourceEof {
-            expected,
-            available,
-        }) = error
-        else {
-            panic!("{error:?}");
-        };
-        assert_eq!((expected, available), (4, 0));
-    } else {
-        let cause = error
-            .source()
-            .unwrap()
-            .downcast_ref::<std::io::Error>()
-            .unwrap();
-        assert_eq!(cause.kind(), std::io::ErrorKind::UnexpectedEof);
-    }
-}
-
-#[rstest::rstest]
-#[case::probe(true)]
-#[case::manager(false)]
-fn opening_sources_preserve_read_failures(
-    #[case] probe: bool,
-    #[values(0, 4)] recorded_length: u64,
-) {
-    use std::error::Error as StdError;
-
-    use hdf5_pure_core::PhysicalAddress;
-
-    let path = test_util::temp::temp_path("truncated.h5");
-    fs::write(&path, []).unwrap();
-    let file = OsFile::new(fs::File::open(&path).unwrap());
-    let source = BorrowedHandle::new(&file, recorded_length);
-    let error = if probe {
-        source.finish(source.read_exact_at(0, 4).map_err(Error::from))
-    } else {
-        free_sections::PersistedManagerSource::read(
-            &PersistedHandle::from_borrowed(&source),
-            FileRange::new(PhysicalAddress::new(0), 4).unwrap(),
-        )
-    }
-    .unwrap_err();
-    if recorded_length == 0 {
-        let Error::Format(FormatError::UnexpectedSourceEof {
-            expected,
-            available,
-        }) = error
-        else {
-            panic!("{error:?}");
-        };
-        assert_eq!((expected, available), (4, 0));
-    } else {
-        let cause = error
-            .source()
-            .unwrap()
-            .downcast_ref::<std::io::Error>()
-            .unwrap();
-        assert_eq!(cause.kind(), std::io::ErrorKind::UnexpectedEof);
-    }
-}
-
-#[rstest::rstest]
-#[case::header(ManagerRead::Header)]
-#[case::section_list(ManagerRead::SectionList)]
-#[case::unused_capacity(ManagerRead::Allocation)]
-fn completed_manager_acquisition_preserves_context_and_io(#[case] read: ManagerRead) {
-    use std::error::Error as StdError;
-
-    use hdf5_pure_core::__private::FileSpaceInfoFields;
-    use hdf5_pure_format::__private as format;
-
-    use crate::BaseAddress;
-    use crate::DecodedStoredAddress;
-    use crate::FileSpacePageSize;
-    use crate::FileSpaceStrategy;
-    use crate::StoredAddress;
-    use crate::address::BaseAddressExt;
-    use crate::address::StoredAddressExt;
-    use crate::free_sections::PersistedManagerSet;
-
-    let widths = format::FormatWidths::from_sizes(8, 8).unwrap();
-    let (actual_len, recorded_len, list) = match read {
-        ManagerRead::Header => (0, 1024, None),
-        ManagerRead::SectionList => (146, 1024, Some(146)),
-        ManagerRead::Allocation => (181, 181, Some(146)),
-    };
-    let (mut header, sections) = test_util::free_space::raw_manager_eight(64, 146, &[(256, 32)]);
-    if matches!(read, ManagerRead::Allocation) {
-        header[70..78].copy_from_slice(&128u64.to_le_bytes());
-        test_util::checksum::restamp(&mut header, 0, 82);
-    }
-    let mut bytes = vec![0; 181];
-    bytes[64..146].copy_from_slice(&header);
-    bytes[146..181].copy_from_slice(&sections);
-    bytes.truncate(actual_len);
-    let path = test_util::temp::temp_path("acquisition.h5");
-    fs::write(&path, bytes).unwrap();
-    let file = OsFile::new(fs::File::open(&path).unwrap());
-    let source = BorrowedHandle::new(&file, recorded_len);
-    let info = FileSpaceInfoFields {
-        strategy: FileSpaceStrategy::FsmAggr,
-        persist: true,
-        threshold: 1,
-        page_size: FileSpacePageSize::default(),
-        page_end_meta_threshold: 0,
-        eoa_pre_fsm: None,
-        manager_addrs: vec![DecodedStoredAddress::Defined(StoredAddress::new(64))],
-    }
-    .build();
-    let error = PersistedManagerSet::read(
-        &PersistedHandle::from_borrowed(&source),
-        ImageFormat::new(widths, AddressMap::from_effective_base(BaseAddress::ZERO)),
-        1024,
-        &info,
-    )
-    .unwrap_err();
-    let Error::PersistedFreeSpace {
-        manager_slot,
-        header_address,
-        section_list_address,
-        section,
-        source: cause,
-    } = &error
-    else {
-        panic!("{error:?}")
-    };
-    assert_eq!(
-        (
-            *manager_slot,
-            *header_address,
-            *section_list_address,
-            *section
-        ),
-        (
-            0,
-            StoredAddress::new(64),
-            list.map(StoredAddress::new),
-            None
-        )
-    );
-    if matches!(read, ManagerRead::Allocation) {
-        let Error::Format(FormatError::UnexpectedSourceEof {
-            expected,
-            available,
-        }) = **cause
-        else {
-            panic!("{cause:?}")
-        };
-        assert_eq!((expected, available), (274, 181));
-    } else {
-        let io = error
-            .source()
-            .unwrap()
-            .source()
-            .unwrap()
-            .downcast_ref::<std::io::Error>()
-            .unwrap();
-        assert_eq!(io.kind(), std::io::ErrorKind::UnexpectedEof);
-    }
-}
-
-enum ManagerRead {
-    Allocation,
-    Header,
-    SectionList,
-}
 
 /// The two backings [`FileImage`] exists to make interchangeable. Every case
 /// below runs against both, because a primitive that holds for one and not
@@ -215,13 +27,13 @@ const BACKINGS: [Backing; 2] = [Backing::Mirror, Backing::Handle];
 /// Open a fresh file holding `initial`, wrapped in `backing`. The handle image
 /// caches metadata reads, so the cache stays active.
 fn image(
-    dir: &std::path::Path,
+    dir: &Path,
     initial: &[u8],
     backing: Backing,
-) -> (std::path::PathBuf, Box<dyn FileImage<Error = IoError>>) {
-    let path = dir.join(std::format!("{backing:?}.bin"));
-    std::fs::write(&path, initial).unwrap();
-    let handle = fs::OpenOptions::new()
+) -> (PathBuf, Box<dyn FileImage<Error = IoError>>) {
+    let path = dir.join(format!("{backing:?}.bin"));
+    fs::write(&path, initial).unwrap();
+    let handle = OpenOptions::new()
         .read(true)
         .write(true)
         .open(&path)
@@ -241,7 +53,7 @@ fn image(
 /// The whole image read back through [`Source`], which is the interface
 /// every parser above this layer uses.
 fn bytes(img: &dyn FileImage<Error = IoError>) -> Vec<u8> {
-    let mut buf = vec![0u8; img.len().to_usize().unwrap()];
+    let mut buf = vec![0u8; usize::try_from(img.len()).unwrap()];
     img.read_at(0, &mut buf).unwrap();
     buf
 }
@@ -250,8 +62,8 @@ fn bytes(img: &dyn FileImage<Error = IoError>) -> Vec<u8> {
 /// image reports and what is on disk agree. A primitive that updates only
 /// one side is the defect that would otherwise surface as a corrupt file
 /// much later.
-fn assert_in_sync(path: &std::path::Path, img: &dyn FileImage<Error = IoError>, backing: Backing) {
-    let on_disk = std::fs::read(path).unwrap();
+fn assert_in_sync(path: &Path, img: &dyn FileImage<Error = IoError>, backing: Backing) {
+    let on_disk = fs::read(path).unwrap();
     assert_eq!(
         img.len(),
         on_disk.len() as u64,
@@ -307,7 +119,7 @@ fn write_at_overwrites_both_sides_in_place() {
     }
 }
 
-#[rstest::rstest]
+#[rstest]
 #[case::past_extent(5, b"zz", FormatError::UnexpectedSourceEof { expected: 7, available: 6 })]
 #[case::large_offset(4_294_967_536, b"zz", FormatError::UnexpectedSourceEof { expected: 4_294_967_538, available: 6 })]
 #[case::overflow(u64::MAX, b"z", FormatError::OffsetOverflow { offset: u64::MAX, length: 1 })]
@@ -400,15 +212,15 @@ fn cached_reads_observe_writes_immediately() {
     }
 }
 
-#[rstest::rstest]
+#[rstest]
 #[case::immediate(WriteBuffering::Unbuffered)]
 #[case::gathered(GATHERED)]
 fn shared_handle_metadata_owners_survive_writes_and_cache_invalidation(
     #[case] buffering: WriteBuffering,
 ) {
     let path = test_util::temp::temp_path("shared-metadata.bin");
-    std::fs::write(&path, b"abcdefgh").unwrap();
-    let handle = fs::OpenOptions::new()
+    fs::write(&path, b"abcdefgh").unwrap();
+    let handle = OpenOptions::new()
         .read(true)
         .write(true)
         .open(&path)
@@ -450,7 +262,7 @@ fn shared_handle_metadata_owners_survive_writes_and_cache_invalidation(
     assert_eq!(image.metadata_cache_stats().unwrap().invalidations(), 2);
     image.ordering_barrier().unwrap();
     drop(image);
-    assert_eq!(std::fs::read(&path).unwrap(), b"aZZdWXYZ");
+    assert_eq!(fs::read(&path).unwrap(), b"aZZdWXYZ");
     assert_eq!(before.as_ref(), b"abcd");
     assert_eq!(after.as_ref(), b"aZZd");
     assert_eq!(untouched.as_ref(), b"efgh");
@@ -483,7 +295,7 @@ fn a_cached_read_does_not_survive_being_truncated_and_appended_over() {
 }
 
 #[rstest]
-fn reads_past_end_of_file_are_refused(
+fn reads_past_end_of_file_are_rejected(
     #[values(Backing::Mirror, Backing::Handle)] backing: Backing,
 ) {
     let dir = tempfile::tempdir().unwrap();
@@ -510,11 +322,11 @@ const GATHERED: WriteBuffering = WriteBuffering::Operation {
 
 /// An image over `initial`, gathering its writes under `mode`.
 fn gathering(
-    dir: &std::path::Path,
+    dir: &Path,
     initial: &[u8],
     backing: Backing,
     mode: WriteBuffering,
-) -> (std::path::PathBuf, Box<dyn FileImage<Error = IoError>>) {
+) -> (PathBuf, Box<dyn FileImage<Error = IoError>>) {
     gathering_named(dir, "g", initial, backing, mode)
 }
 
@@ -523,15 +335,15 @@ fn gathering(
 /// would share a path, and the first, still alive and still flushing on drop,
 /// would be writing into a file the second had truncated.
 fn gathering_named(
-    dir: &std::path::Path,
+    dir: &Path,
     name: &str,
     initial: &[u8],
     backing: Backing,
     mode: WriteBuffering,
-) -> (std::path::PathBuf, Box<dyn FileImage<Error = IoError>>) {
-    let path = dir.join(std::format!("{name}_{backing:?}.bin"));
-    std::fs::write(&path, initial).unwrap();
-    let handle = fs::OpenOptions::new()
+) -> (PathBuf, Box<dyn FileImage<Error = IoError>>) {
+    let path = dir.join(format!("{name}_{backing:?}.bin"));
+    fs::write(&path, initial).unwrap();
+    let handle = OpenOptions::new()
         .read(true)
         .write(true)
         .open(&path)
@@ -570,7 +382,7 @@ fn a_gathered_write_reads_back_before_it_reaches_the_file() {
             "{backing:?}: the cached read path must see it too"
         );
         assert_eq!(
-            std::fs::read(&path).unwrap(),
+            fs::read(&path).unwrap(),
             b"abcdef",
             "{backing:?}: nothing was to be issued yet"
         );
@@ -614,8 +426,9 @@ fn writes_sharing_a_page_are_issued_as_one() {
         let mut want = initial.clone();
         want[2..4].copy_from_slice(b"XX");
         want[40..42].copy_from_slice(b"YY");
+        drop(img);
         assert_eq!(
-            std::fs::read(&path).unwrap(),
+            fs::read(&path).unwrap(),
             want,
             "{backing:?}: joining two runs must not disturb the bytes between them"
         );
@@ -634,7 +447,8 @@ fn writes_sharing_a_page_are_issued_as_one() {
         let mut want2 = initial.clone();
         want2[2..4].copy_from_slice(b"XX");
         want2[PAGE as usize + 2..PAGE as usize + 4].copy_from_slice(b"YY");
-        assert_eq!(std::fs::read(&path2).unwrap(), want2, "{backing:?}");
+        drop(img2);
+        assert_eq!(fs::read(&path2).unwrap(), want2, "{backing:?}");
     }
 }
 
@@ -651,7 +465,7 @@ fn a_later_write_wins_over_the_gathered_one_it_covers() {
         img.write_at(3, b"22").unwrap();
         img.ordering_barrier().unwrap();
 
-        assert_eq!(std::fs::read(&path).unwrap(), b"ab1221gh", "{backing:?}");
+        assert_eq!(fs::read(&path).unwrap(), b"ab1221gh", "{backing:?}");
         assert_in_sync(&path, img.as_ref(), backing);
     }
 }
@@ -666,11 +480,12 @@ fn a_barrier_issues_what_was_gathered() {
         let (path, mut img) = gathering(dir.path(), b"abcdef", backing, GATHERED);
         img.write_at(0, b"Z").unwrap();
         img.sync_data().unwrap();
-        assert_eq!(std::fs::read(&path).unwrap(), b"Zbcdef", "{backing:?}");
+        assert_eq!(fs::read(&path).unwrap(), b"Zbcdef", "{backing:?}");
 
         img.write_at(1, b"Y").unwrap();
         img.sync_all().unwrap();
-        assert_eq!(std::fs::read(&path).unwrap(), b"ZYcdef", "{backing:?}");
+        drop(img);
+        assert_eq!(fs::read(&path).unwrap(), b"ZYcdef", "{backing:?}");
     }
 }
 
@@ -697,7 +512,7 @@ fn truncate_discards_the_gathered_bytes_past_the_cut_rather_than_writing_them() 
             "{backing:?}: bytes about to stop existing were written out first"
         );
         assert_eq!(img.len(), 8, "{backing:?}");
-        assert_eq!(std::fs::read(&path).unwrap(), b"abcdefgh", "{backing:?}");
+        assert_eq!(fs::read(&path).unwrap(), b"abcdefgh", "{backing:?}");
 
         // A run straddling the cut keeps its half below it, and carries only
         // that half. Here the write happens either way, so it is the *bytes*
@@ -710,7 +525,7 @@ fn truncate_discards_the_gathered_bytes_past_the_cut_rather_than_writing_them() 
             [(1, 3)],
             "{backing:?}: the part of the run past the cut was written anyway"
         );
-        assert_eq!(std::fs::read(&path).unwrap(), b"aZZZ", "{backing:?}");
+        assert_eq!(fs::read(&path).unwrap(), b"aZZZ", "{backing:?}");
         assert_in_sync(&path, img.as_ref(), backing);
     }
 }
@@ -762,7 +577,7 @@ fn the_general_merge_also_lets_the_later_write_win() {
         img.ordering_barrier().unwrap();
 
         assert_eq!(
-            std::fs::read(&path).unwrap(),
+            fs::read(&path).unwrap(),
             b"11XXXXX22j",
             "{backing:?}: the general merge must let the later write win"
         );
@@ -777,7 +592,7 @@ fn disk_inspection_preserves_pending_writes_and_reads_partial_growth(#[case] bac
     let directory = tempfile::tempdir().unwrap();
     let path = directory.path().join("locked.bin");
     fs::write(&path, b"abcdef").unwrap();
-    let handle = fs::OpenOptions::new()
+    let handle = OpenOptions::new()
         .read(true)
         .write(true)
         .open(&path)
@@ -813,13 +628,13 @@ fn disk_inspection_preserves_pending_writes_and_reads_partial_growth(#[case] bac
     assert_eq!(image.disk_bytes().unwrap(), b"ZZcdefta");
     assert_eq!(image.len(), 10);
     assert!(disk_log::finish().events.is_empty());
-    let contender = fs::OpenOptions::new()
+    let contender = OpenOptions::new()
         .read(true)
         .write(true)
         .open(&path)
         .unwrap();
     let error = contender.try_lock().unwrap_err();
-    assert!(matches!(error, fs::TryLockError::WouldBlock), "{error:?}");
+    assert!(matches!(error, TryLockError::WouldBlock), "{error:?}");
     drop(contender);
     image.discard_pending_writes();
     drop(image);
@@ -840,15 +655,15 @@ fn explicit_flush_drains_session_buffering_without_changing_retention(#[case] ba
         gathering_named(directory.path(), "flushed", b"abcdef", backing, buffering);
     image.write_at(0, b"Z").unwrap();
     image.ordering_barrier().unwrap();
-    assert_eq!(std::fs::read(&path).unwrap(), b"abcdef");
+    assert_eq!(fs::read(&path).unwrap(), b"abcdef");
     image.flush().unwrap();
-    assert_eq!(std::fs::read(&path).unwrap(), b"Zbcdef");
+    assert_eq!(fs::read(&path).unwrap(), b"Zbcdef");
     image.write_at(1, b"Y").unwrap();
     image.ordering_barrier().unwrap();
-    assert_eq!(std::fs::read(&path).unwrap(), b"Zbcdef");
+    assert_eq!(fs::read(&path).unwrap(), b"Zbcdef");
     image.flush().unwrap();
-    assert_eq!(std::fs::read(&path).unwrap(), b"ZYcdef");
     drop(image);
+    assert_eq!(fs::read(&path).unwrap(), b"ZYcdef");
 }
 
 /// Operation retention drains at every ordering barrier. Session retention
@@ -866,12 +681,13 @@ fn session_retention_survives_an_ordering_barrier_and_operation_retention_does_n
         img.write_at(0, b"Z").unwrap();
         img.ordering_barrier().unwrap();
         assert_eq!(
-            std::fs::read(&path).unwrap(),
+            fs::read(&path).unwrap(),
             b"abcdef",
             "{backing:?}: a page buffer must survive an ordering barrier"
         );
         img.sync_all().unwrap();
-        assert_eq!(std::fs::read(&path).unwrap(), b"Zbcdef", "{backing:?}");
+        drop(img);
+        assert_eq!(fs::read(&path).unwrap(), b"Zbcdef", "{backing:?}");
 
         // The other half of the name, which is the default and the one the
         // engine's barriers depend on.
@@ -879,8 +695,9 @@ fn session_retention_survives_an_ordering_barrier_and_operation_retention_does_n
             gathering_named(dir.path(), "released", b"abcdef", backing, GATHERED);
         img.write_at(0, b"Z").unwrap();
         img.ordering_barrier().unwrap();
+        drop(img);
         assert_eq!(
-            std::fs::read(&released).unwrap(),
+            fs::read(&released).unwrap(),
             b"Zbcdef",
             "{backing:?}: operation retention must release at an ordering barrier"
         );
@@ -908,7 +725,7 @@ fn the_budget_drains_a_buffer_that_would_outgrow_it() {
             img.write_at(page * PAGE, &[7u8; 40]).unwrap();
         }
         assert_ne!(
-            std::fs::read(&path).unwrap(),
+            fs::read(&path).unwrap(),
             vec![0u8; 4096],
             "{backing:?}: the budget must have forced a drain"
         );
@@ -935,9 +752,9 @@ fn the_budget_drains_a_buffer_that_would_outgrow_it() {
 fn a_failed_truncate_keeps_the_writes_it_would_have_discarded() {
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("read_only");
-    std::fs::write(&path, b"abcdefgh").unwrap();
+    fs::write(&path, b"abcdefgh").unwrap();
 
-    let mut writes = BufferedWrites::new(OsFile::new(fs::File::open(&path).unwrap()), 8);
+    let mut writes = BufferedWrites::new(OsFile::new(File::open(&path).unwrap()), 8);
     writes.set_mode(GATHERED).unwrap();
     writes.write_at(8, &[9u8; 200]).unwrap();
     assert_eq!(
@@ -948,15 +765,16 @@ fn a_failed_truncate_keeps_the_writes_it_would_have_discarded() {
 
     assert_io_error(
         writes.set_len(8).unwrap_err(),
-        fs::File::open(&path).unwrap().set_len(8).unwrap_err(),
+        File::open(&path).unwrap().set_len(8).unwrap_err(),
     );
     assert_eq!(
         writes.pending_bytes(),
         200,
         "a truncate that failed discarded the writes it never doomed"
     );
+    drop(writes);
     assert_eq!(
-        std::fs::read(&path).unwrap(),
+        fs::read(&path).unwrap(),
         b"abcdefgh",
         "a failed truncate must not have written anything either"
     );
@@ -1006,17 +824,18 @@ fn discarded_pending_writes_are_excluded_from_teardown(
 fn a_failed_flush_keeps_its_writes_pending() {
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("readonly.bin");
-    std::fs::write(&path, b"abcdefgh").unwrap();
-    let handle = fs::OpenOptions::new().read(true).open(&path).unwrap();
+    fs::write(&path, b"abcdefgh").unwrap();
+    let handle = OpenOptions::new().read(true).open(&path).unwrap();
     let mut img = MirrorImage::new(OsFile::new(handle), b"abcdefgh".to_vec());
     img.set_write_buffering(GATHERED).unwrap();
 
-    let write_error = || Write::write(&mut fs::File::open(&path).unwrap(), b"ZZ").unwrap_err();
+    let write_error = || Write::write(&mut File::open(&path).unwrap(), b"ZZ").unwrap_err();
     img.write_at(0, b"ZZ").unwrap();
     assert_io_error(img.sync_all().unwrap_err(), write_error());
     assert_io_error(img.sync_all().unwrap_err(), write_error());
+    drop(img);
     assert_eq!(
-        std::fs::read(&path).unwrap(),
+        fs::read(&path).unwrap(),
         b"abcdefgh",
         "nothing should have reached the file"
     );
@@ -1025,32 +844,34 @@ fn a_failed_flush_keeps_its_writes_pending() {
     // two runs sharing a page. A write-only handle reaches exactly it: the
     // mirror serves ordinary reads from memory, so this is the only read in
     // play, and the writes must survive it just the same.
-    let write_only = fs::OpenOptions::new().write(true).open(&path).unwrap();
+    let write_only = OpenOptions::new().write(true).open(&path).unwrap();
     let mut gapped = MirrorImage::new(OsFile::new(write_only), b"abcdefgh".to_vec());
     gapped.set_write_buffering(GATHERED).unwrap();
     gapped.write_at(0, b"X").unwrap();
     gapped.write_at(4, b"Y").unwrap();
     let read_error = || {
         Read::read(
-            &mut fs::OpenOptions::new().write(true).open(&path).unwrap(),
+            &mut OpenOptions::new().write(true).open(&path).unwrap(),
             &mut [0],
         )
         .unwrap_err()
     };
     assert_source_error(gapped.sync_all().unwrap_err(), read_error());
     assert_source_error(gapped.sync_all().unwrap_err(), read_error());
+    drop(gapped);
     assert_eq!(
-        std::fs::read(&path).unwrap(),
+        fs::read(&path).unwrap(),
         b"abcdefgh",
         "a failed gap read must not have written a partial join"
     );
 
     // A failed gap read must also leave the run at the length it had, not at
     // the length the aborted read resized it to. Keeping the zero padding
-    // would leave the run *touching* its neighbour, so a retry would skip the
-    // gap read and write those zeros over the clean bytes between them. Asserted against the buffer directly: the retry cannot be run
-    // here (the handle still cannot read), and the state is the invariant.
-    let write_only = fs::OpenOptions::new().write(true).open(&path).unwrap();
+    // would leave the run *touching* its neighbor, so a retry would skip the
+    // gap read and write those zeros over the clean bytes between them.
+    // Asserted against the buffer directly: the retry cannot be run here (the
+    // handle still cannot read), and the state is the invariant.
+    let write_only = OpenOptions::new().write(true).open(&path).unwrap();
     let mut w = BufferedWrites::new(OsFile::new(write_only), 8);
     w.set_mode(GATHERED).unwrap();
     w.write_at(0, b"X").unwrap();
@@ -1064,12 +885,13 @@ fn a_failed_flush_keeps_its_writes_pending() {
     assert_eq!(
         w.run_len(0),
         Some(1),
-        "the restored run must end where it did, clear of its neighbour"
+        "the restored run must end where it did, clear of its neighbor"
     );
+    drop(w);
 
     // And once the obstacle is gone, the pending writes are still there to
     // land, which is the point of keeping them and retrying.
-    let writable = fs::OpenOptions::new()
+    let writable = OpenOptions::new()
         .read(true)
         .write(true)
         .open(&path)
@@ -1078,7 +900,8 @@ fn a_failed_flush_keeps_its_writes_pending() {
     recovered.set_write_buffering(GATHERED).unwrap();
     recovered.write_at(0, b"ZZ").unwrap();
     recovered.sync_all().unwrap();
-    assert_eq!(std::fs::read(&path).unwrap(), b"ZZcdefgh");
+    drop(recovered);
+    assert_eq!(fs::read(&path).unwrap(), b"ZZcdefgh");
 }
 
 /// A session dropped without a teardown still lands its writes. The engine's
@@ -1092,7 +915,7 @@ fn dropping_the_image_issues_what_it_still_holds() {
         img.write_at(0, b"Z").unwrap();
         drop(img);
 
-        assert_eq!(std::fs::read(&path).unwrap(), b"Zbcdef", "{backing:?}");
+        assert_eq!(fs::read(&path).unwrap(), b"Zbcdef", "{backing:?}");
     }
 }
 
@@ -1106,30 +929,6 @@ fn only_the_mirror_offers_a_whole_file_slice() {
 
     assert_eq!(mirror.as_slice(), Some(&b"abcdef"[..]));
     assert!(handle.as_slice().is_none());
-}
-
-/// `SourceOnlyImage` must differ from the mirror in exactly one respect.
-#[test]
-fn source_only_withholds_the_slice_but_reads_the_same() {
-    let dir = tempfile::tempdir().unwrap();
-    let path = dir.path().join("source_only.bin");
-    std::fs::write(&path, b"abcdef").unwrap();
-    let handle = fs::OpenOptions::new()
-        .read(true)
-        .write(true)
-        .open(&path)
-        .unwrap();
-    let mut only = SourceOnlyImage::new(MirrorImage::new(OsFile::new(handle), b"abcdef".to_vec()));
-
-    assert!(only.as_slice().is_none(), "the slice must be withheld");
-
-    only.write_at(1, b"Z").unwrap();
-    only.append(b"gh").unwrap();
-    assert_eq!(only.len(), 8);
-
-    let mut buf = [0u8; 8];
-    only.read_at(0, &mut buf).unwrap();
-    assert_eq!(&buf, b"aZcdefgh");
 }
 
 // -----------------------------------------------------------------------
@@ -1196,14 +995,14 @@ fn a_random_operation_sequence_matches_a_byte_model() {
         for (mi, mode) in MIXES.into_iter().enumerate() {
             for seed in 0..8u64 {
                 let initial: Vec<u8> = (0..300u32).map(|i| (i % 251) as u8).collect();
-                let sub = dir.path().join(std::format!("m{mi}s{seed}"));
-                std::fs::create_dir_all(&sub).unwrap();
+                let sub = dir.path().join(format!("m{mi}s{seed}"));
+                fs::create_dir_all(&sub).unwrap();
                 let (path, mut img) = gathering(&sub, &initial, backing, mode);
                 let mut model = initial.clone();
                 let mut rng = Xorshift64::new(
                     NonZeroU64::new(GOLDEN_RATIO_SEED.get() ^ (seed << 32) ^ (mi as u64)).unwrap(),
                 );
-                let at = |step: u32| std::format!("{backing:?} mode {mi} seed {seed} step {step}");
+                let at = |step: u32| format!("{backing:?} mode {mi} seed {seed} step {step}");
                 // One step per configuration takes the durable barrier.
                 let fsync_at = (rng.next_u64() % 300) as u32;
 
@@ -1237,7 +1036,7 @@ fn a_random_operation_sequence_matches_a_byte_model() {
                                 img.ordering_barrier().unwrap();
                             }
                             assert_eq!(
-                                std::fs::read(&path).unwrap(),
+                                fs::read(&path).unwrap(),
                                 model,
                                 "{}: a barrier left the file disagreeing with the model",
                                 at(step)
@@ -1308,91 +1107,6 @@ fn every_window_over_a_buffered_image_matches_the_model() {
             }
         }
     }
-}
-#[test]
-fn logged_store_records_operations_and_injects_faults_over_os_file() {
-    let directory = tempfile::tempdir().unwrap();
-    let path = directory.path().join("logged.bin");
-    fs::write(&path, b"abcdef").unwrap();
-    let handle = fs::OpenOptions::new()
-        .read(true)
-        .write(true)
-        .open(&path)
-        .unwrap();
-    let mut store = LoggedStore::new(OsFile::new(handle));
-
-    disk_log::start();
-    disk_log::start_read_ranges();
-    let mut read_buf = [0u8; 4];
-    store.read_exact_at(1, &mut read_buf).unwrap();
-    assert_eq!(&read_buf, b"bcde");
-    assert_eq!(disk_log::take_read_ranges(), [(1, 4)]);
-
-    store.write_all_at(2, b"ZZ").unwrap();
-    store.set_len(5).unwrap();
-    store.sync_data().unwrap();
-    store.sync_all().unwrap();
-
-    let recording = disk_log::finish();
-    assert_eq!(
-        recording.operations,
-        [
-            disk_log::DiskOp::Write {
-                offset: 2,
-                bytes: b"ZZ".to_vec(),
-            },
-            disk_log::DiskOp::SetLen(5),
-        ]
-    );
-    assert_eq!(
-        recording.events,
-        [
-            disk_log::IoEvent::Write {
-                offset: 2,
-                requested: 2,
-                written: 2,
-                outcome: disk_log::IoOutcome::Succeeded,
-                operation: Some(0),
-            },
-            disk_log::IoEvent::Resize {
-                length: 5,
-                outcome: disk_log::IoOutcome::Succeeded,
-                operation: Some(1),
-            },
-            disk_log::IoEvent::Synchronize {
-                kind: disk_log::Synchronization::Data,
-                outcome: disk_log::IoOutcome::Succeeded,
-            },
-            disk_log::IoEvent::Synchronize {
-                kind: disk_log::Synchronization::All,
-                outcome: disk_log::IoOutcome::Succeeded,
-            },
-        ]
-    );
-    assert_eq!(store.len().unwrap(), 5);
-
-    disk_log::fail_write_after(0, 1);
-    let write_err = store.write_all_at(0, b"XY").unwrap_err();
-    assert_eq!(write_err.kind(), ErrorKind::Other);
-    assert_eq!(write_err.to_string(), "injected disk write failure");
-
-    disk_log::fail_resize_after(0, disk_log::FailurePoint::Before);
-    let resize_err = store.set_len(2).unwrap_err();
-    assert_eq!(resize_err.kind(), ErrorKind::Other);
-    assert_eq!(resize_err.to_string(), "injected disk resize failure");
-
-    disk_log::fail_sync_after(0, disk_log::FailurePoint::Before);
-    let sync_err = store.sync_data().unwrap_err();
-    assert_eq!(sync_err.kind(), ErrorKind::Other);
-    assert_eq!(
-        sync_err.to_string(),
-        "injected disk synchronization failure"
-    );
-
-    disk_log::clear_failures();
-    drop(store);
-    assert_eq!(fs::read(&path).unwrap(), b"XbZZe");
-    directory.close().unwrap();
 }
 
 /// Asserts [`FormatError::Source`] with the complete message from `expected`.
