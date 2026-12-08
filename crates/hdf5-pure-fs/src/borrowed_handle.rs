@@ -69,3 +69,104 @@ impl Source for BorrowedHandle<'_> {
         })
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use std::io::{self, ErrorKind};
+
+    use hdf5_pure_core::{FormatError, Source};
+    use hdf5_pure_io::__private::ByteStore;
+
+    use super::BorrowedHandle;
+    use crate::file;
+    use crate::os_file::OsFile;
+
+    #[derive(Debug)]
+    enum ProbeError {
+        Format(FormatError),
+        Io(io::Error),
+    }
+
+    impl From<FormatError> for ProbeError {
+        fn from(error: FormatError) -> Self {
+            Self::Format(error)
+        }
+    }
+
+    impl From<io::Error> for ProbeError {
+        fn from(error: io::Error) -> Self {
+            Self::Io(error)
+        }
+    }
+
+    #[test]
+    fn reads_within_bounds_and_exposes_borrowed_file() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("probe.bin");
+        file::write_file(&path, b"01234567").unwrap();
+
+        let backing = OsFile::new(file::open_read(&path).unwrap());
+        let handle = BorrowedHandle::new(&backing, 8);
+        assert_eq!(handle.len(), 8);
+        assert_eq!(handle.file().len().unwrap(), 8);
+        assert_eq!(handle.read_exact_at(2, 4).unwrap(), b"2345");
+        drop(backing);
+    }
+
+    #[test]
+    fn read_past_recorded_length_returns_unexpected_source_eof_without_io_error() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("bounded.bin");
+        file::write_file(&path, b"01234567").unwrap();
+
+        let backing = OsFile::new(file::open_read(&path).unwrap());
+        let handle = BorrowedHandle::new(&backing, 4);
+        let err = handle
+            .finish(handle.read_exact_at(2, 4).map_err(ProbeError::from))
+            .unwrap_err();
+        drop(backing);
+
+        let ProbeError::Format(FormatError::UnexpectedSourceEof {
+            expected,
+            available,
+        }) = err
+        else {
+            panic!("expected UnexpectedSourceEof, got {err:?}");
+        };
+        assert_eq!((expected, available), (6, 4));
+    }
+
+    #[test]
+    fn finish_restores_captured_io_error_once_on_short_backing_file() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("truncated.bin");
+        file::write_file(&path, b"ab").unwrap();
+
+        let backing = OsFile::new(file::open_read(&path).unwrap());
+        let handle = BorrowedHandle::new(&backing, 8);
+        let raw = handle.read_exact_at(0, 4);
+        let err = handle.finish(raw.map_err(ProbeError::from)).unwrap_err();
+        let ProbeError::Io(io_err) = err else {
+            panic!("expected ProbeError::Io, got {err:?}");
+        };
+        assert_eq!(io_err.kind(), ErrorKind::UnexpectedEof);
+
+        let follow_up = handle
+            .finish::<(), ProbeError>(Err(ProbeError::Format(FormatError::UnexpectedSourceEof {
+                expected: 9,
+                available: 8,
+            })))
+            .unwrap_err();
+        drop(backing);
+        let ProbeError::Format(FormatError::UnexpectedSourceEof {
+            expected,
+            available,
+        }) = follow_up
+        else {
+            panic!(
+                "expected ProbeError::Format after captured I/O error was taken, got {follow_up:?}"
+            );
+        };
+        assert_eq!((expected, available), (9, 8));
+    }
+}

@@ -57,3 +57,65 @@ impl ByteStore for OsFile {
         self.file.sync_all()
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use std::fs;
+    use std::io::ErrorKind;
+
+    use hdf5_pure_io::__private::ByteStore;
+
+    use super::OsFile;
+    use crate::file;
+
+    #[test]
+    fn byte_store_reads_writes_resizes_and_syncs() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("store.bin");
+        file::write_file(&path, b"abcdef").unwrap();
+
+        let mut store = OsFile::new(file::open_read_write(&path).unwrap());
+        assert_eq!(store.len().unwrap(), 6);
+
+        let mut buf = [0u8; 3];
+        store.read_exact_at(2, &mut buf).unwrap();
+        assert_eq!(&buf, b"cde");
+
+        store.write_all_at(1, b"ZZ").unwrap();
+        store.write_all_at(6, b"gh").unwrap();
+        assert_eq!(store.len().unwrap(), 8);
+        store.sync_data().unwrap();
+
+        store.set_len(5).unwrap();
+        assert_eq!(store.len().unwrap(), 5);
+        store.sync_all().unwrap();
+        drop(store);
+
+        assert_eq!(fs::read(&path).unwrap(), b"aZZde");
+    }
+
+    #[test]
+    fn read_exact_at_past_eof_returns_unexpected_eof() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("short.bin");
+        file::write_file(&path, b"ab").unwrap();
+
+        let store = OsFile::new(file::open_read_write(&path).unwrap());
+        let mut buf = [0u8; 4];
+        let err = store.read_exact_at(0, &mut buf).unwrap_err();
+        drop(store);
+        assert_eq!(err.kind(), ErrorKind::UnexpectedEof);
+    }
+
+    #[test]
+    fn into_inner_returns_wrapped_file_handle() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("inner.bin");
+        file::write_file(&path, b"payload").unwrap();
+
+        let store = OsFile::new(file::open_read_write(&path).unwrap());
+        let mut handle = store.into_inner();
+        assert_eq!(file::read_all_from_start(&mut handle).unwrap(), b"payload");
+        drop(handle);
+    }
+}
