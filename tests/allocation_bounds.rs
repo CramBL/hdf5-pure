@@ -1120,7 +1120,7 @@ fn windowed_vlen_string_read_allocates_on_the_order_of_the_window() {
 }
 
 /// A dataset whose chunks lie end to end for its whole length is what the
-/// coalescing reader (`src/chunk_span.rs`) exists for, and the worst case for
+/// coalescing reader (`crates/hdf5-pure-io/src/chunk_span.rs`) exists for, and the worst case for
 /// its memory bound: a coalescer with no budget would merge all 2,048 chunks
 /// into a single 8 MiB span and hold the dataset a second time to serve them.
 /// The 256 KiB budget is what keeps the span a constant beside the read rather
