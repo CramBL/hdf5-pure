@@ -7,4 +7,3 @@ pub use crate::file_backend::FileBackend;
 pub use crate::lock::LockError;
 pub use crate::lock::LockMode;
 pub use crate::lock::try_lock_exclusive;
-pub use crate::probing_source::ProbingSource;

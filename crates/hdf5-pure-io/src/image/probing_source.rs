@@ -1,9 +1,11 @@
 //! Borrowed [`StorageBackend`] adapter implementing [`Source`] with backend error capture.
 
+use alloc::format;
 use core::cell::RefCell;
 
 use hdf5_pure_core::{FormatError, Source};
-use hdf5_pure_io::__private::{self as storage, StorageBackend, StorageError};
+
+use super::storage::{self, StorageBackend, StorageError};
 
 /// A borrowed [`StorageBackend`] implementing [`Source`] with backend error capture.
 ///
@@ -74,12 +76,13 @@ impl<S: StorageBackend> Source for ProbingSource<'_, S> {
 
 #[cfg(test)]
 mod tests {
+    use alloc::format;
     use core::fmt;
 
     use hdf5_pure_core::{FormatError, Source};
-    use hdf5_pure_io::__private::{InMemoryBackend, StorageBackend};
 
     use super::ProbingSource;
+    use crate::image::{InMemoryBackend, StorageBackend};
 
     #[test]
     fn probing_source_reads_within_bounds_and_exposes_in_memory_backend() {

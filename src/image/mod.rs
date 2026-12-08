@@ -13,9 +13,9 @@ mod test_doubles;
 mod tests;
 
 pub(crate) use hdf5_pure_fs::__private::FileBackend;
-pub(crate) use hdf5_pure_fs::__private::ProbingSource;
 pub(crate) use hdf5_pure_io::__private::BufferedStorage;
 pub(crate) use hdf5_pure_io::__private::FileImage;
+pub(crate) use hdf5_pure_io::__private::ProbingSource;
 pub(crate) use hdf5_pure_io::__private::StorageBackend;
 pub(crate) use hdf5_pure_io::__private::StorageError;
 pub(crate) use hdf5_pure_io::__private::WriteBuffering;

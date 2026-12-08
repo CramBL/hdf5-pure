@@ -16,13 +16,13 @@
 use std::path::Path;
 
 use hdf5_pure_format::__private::write;
-use hdf5_pure_fs::__private::{FileBackend, LockError, LockMode, ProbingSource};
+use hdf5_pure_fs::__private::{FileBackend, LockError, LockMode};
 
 use crate::SuperblockStatusFlag;
 use crate::SuperblockStatusFlags;
 use crate::SuperblockVersion;
 use crate::error::Error;
-use crate::image::StorageBackend;
+use crate::image::{ProbingSource, StorageBackend};
 use crate::source::SourceReader;
 use crate::superblock::{self, LocatedSuperblock, Superblock};
 
