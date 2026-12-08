@@ -3,11 +3,13 @@ use std::io;
 use std::path::Path;
 
 use hdf5_pure_core::MetadataCacheConfig;
+use hdf5_pure_io::__private::{FileImage, HandleImage, MirrorImage, WriteBuffering};
 use rstest::rstest;
 use test_util::disk_log::{self, DiskOp};
 use test_util::snapshot::text::Report;
 
-use crate::image::{FileImage, HandleImage, LoggedStore, MirrorImage, OsFile, WriteBuffering};
+use crate::os_file::OsFile;
+use crate::test_util::LoggedStore;
 
 #[derive(Clone, Copy, Debug)]
 enum Backing {

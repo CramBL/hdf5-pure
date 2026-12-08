@@ -1,5 +1,5 @@
 ---
-source: src/image/observations/tests.rs
+source: crates/hdf5-pure-fs/src/observations/tests.rs
 expression: report.finish()
 ---
 Buffering configuration
