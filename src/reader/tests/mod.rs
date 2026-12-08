@@ -216,7 +216,7 @@ fn buffered_replacement_failure_keeps_landed_prefix_and_live_storage(
     std::fs::write(&control_path, &original).unwrap();
     let control = File::open_rw(&control_path).unwrap();
     control
-        .with_mirror_session(Change::Nothing, |engine| {
+        .with_edit_session(Change::Nothing, |engine| {
             engine.set_write_buffering(WriteBuffering::Unbuffered)
         })
         .unwrap();
@@ -260,7 +260,7 @@ fn buffered_replacement_failure_keeps_landed_prefix_and_live_storage(
         .unwrap();
     control.close().unwrap();
     let file = File::open_rw(&path).unwrap();
-    file.with_mirror_session(Change::Nothing, |engine| {
+    file.with_edit_session(Change::Nothing, |engine| {
         engine.set_write_buffering(WriteBuffering::Unbuffered)
     })
     .unwrap();
@@ -303,7 +303,7 @@ fn buffered_replacement_failure_keeps_landed_prefix_and_live_storage(
         dataset.read_i32().unwrap(),
         (0..i32::try_from(3 + landed).unwrap()).collect::<Vec<_>>()
     );
-    file.with_mirror_session(Change::Nothing, |engine| {
+    file.with_edit_session(Change::Nothing, |engine| {
         let ownership = engine.storage_snapshot();
         let predecessor_ranges = if extent {
             &ownership.reusable_free_space
