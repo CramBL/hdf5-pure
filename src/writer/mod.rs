@@ -11,7 +11,7 @@ use crate::DeflateLevel;
 use crate::FileSpacePageSize;
 use crate::FileSpaceSettings;
 use crate::UserblockSize;
-use crate::byte_sink::WriteSink;
+use crate::byte_writer::IoWriter;
 use crate::file_emission::EmissionError;
 use crate::file_writer::FileWriter as FormatWriter;
 use crate::type_builders::{
@@ -461,14 +461,14 @@ impl FileBuilder {
     /// assert_eq!(build().finish().unwrap(), streamed);
     /// ```
     pub fn finish_to<W: Write>(self, w: W) -> Result<(), Error> {
-        let mut sink = WriteSink::new(std::io::BufWriter::new(w));
+        let mut writer = IoWriter::new(std::io::BufWriter::new(w));
         self.writer
-            .finish_to_sink(&mut sink)
+            .finish_to_writer(&mut writer)
             .map_err(|error| match error {
                 EmissionError::Format(error) => Error::Format(error),
-                EmissionError::Sink(error) => Error::Io(error),
+                EmissionError::Writer(error) => Error::Io(error),
             })?;
-        sink.into_inner().flush().map_err(Error::Io)
+        writer.into_inner().flush().map_err(Error::Io)
     }
 
     /// Serializes the file to `path`.

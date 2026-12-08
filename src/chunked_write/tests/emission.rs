@@ -17,7 +17,7 @@ use crate::DeflateLevel;
 use crate::FillTime;
 use crate::address::StoredAddress;
 use crate::address::StoredAddressExt;
-use crate::byte_sink::ByteSink;
+use crate::byte_writer::ByteWriter;
 use crate::chunked_write;
 use crate::convert::{self, Narrow};
 use crate::data_layout::ChunkedLayoutFlags;
@@ -33,34 +33,34 @@ use crate::filters;
 #[case::empty(5, 5, 0)]
 #[case::gap(5, 7, 2)]
 #[case::limit(u64::MAX - 1, u64::MAX, 1)]
-fn sink_padding_measures_physical_distances(
+fn writer_padding_measures_physical_distances(
     #[case] position: u64,
     #[case] end: u64,
     #[case] expected: u64,
 ) {
-    let sink = PositionedSink {
+    let writer = PositionedWriter {
         position,
-        ..PositionedSink::default()
+        ..PositionedWriter::default()
     };
     assert_eq!(
-        sink.remaining_to(PhysicalAddress::new(end)).unwrap(),
+        writer.remaining_to(PhysicalAddress::new(end)).unwrap(),
         ByteLength::new(expected)
     );
-    assert!(sink.writes.is_empty());
+    assert!(writer.writes.is_empty());
 }
 
 #[test]
-fn sink_padding_rejects_an_end_before_its_position() {
-    let sink = PositionedSink {
+fn writer_padding_rejects_an_end_before_its_position() {
+    let writer = PositionedWriter {
         position: 5,
-        ..PositionedSink::default()
+        ..PositionedWriter::default()
     };
     assert_eq!(
-        sink.remaining_to(PhysicalAddress::new(4)).unwrap_err(),
-        FormatError::Internal("output padding ends before the sink position".into())
+        writer.remaining_to(PhysicalAddress::new(4)).unwrap_err(),
+        FormatError::Internal("output padding ends before the writer position".into())
     );
-    assert_eq!(sink.position, 5);
-    assert!(sink.writes.is_empty());
+    assert_eq!(writer.position, 5);
+    assert!(writer.writes.is_empty());
 }
 
 #[rstest]
@@ -320,11 +320,11 @@ fn direct_emission_uses_retained_chunks_and_matches_assembly(
     let measured = chunked_write::measure_chunked_at(&set, address).unwrap();
     let plan = chunked_write::plan_chunked_at(&set, address).unwrap();
     let assembled = chunked_write::assemble_chunked_at(&set, address).unwrap();
-    let mut sink = ChunkSlices::default();
-    chunked_write::emit_chunked_data(&mut sink, &plan).unwrap();
-    assert_eq!(sink.bytes, assembled.data_bytes);
+    let mut writer = ChunkSlices::default();
+    chunked_write::emit_chunked_data(&mut writer, &plan).unwrap();
+    assert_eq!(writer.bytes, assembled.data_bytes);
     assert_eq!(measured.data_len, plan.data_len);
-    assert_eq!(plan.data_len, sink.position().get());
+    assert_eq!(plan.data_len, writer.position().get());
     assert_eq!(plan.layout.to_bytes(), assembled.layout_message);
     assert_eq!(plan.layout, measured.layout);
     assert_eq!(plan.pipeline_message, assembled.pipeline_message);
@@ -335,7 +335,7 @@ fn direct_emission_uses_retained_chunks_and_matches_assembly(
         .map(|chunk| (chunk.bytes().as_ptr(), chunk.bytes().len()))
         .chain(core::iter::once((plan.index.as_ptr(), plan.index.len())))
         .collect();
-    assert_eq!(sink.slices, expected);
+    assert_eq!(writer.slices, expected);
 }
 
 #[rstest]
@@ -387,7 +387,7 @@ fn chunk_planning_rejects_region_address_overflow(#[case] indexed: bool) {
 #[case::first_chunk(0)]
 #[case::second_chunk(1)]
 #[case::index(2)]
-fn chunk_emission_stops_at_the_sink_error(
+fn chunk_emission_stops_at_the_writer_error(
     #[case] fail_at: usize,
     #[values(false, true)] verbatim: bool,
 ) {
@@ -404,7 +404,7 @@ fn chunk_emission_stops_at_the_sink_error(
     )
     .unwrap();
     let plan = chunked_write::plan_chunked_at(&set, StoredAddress::new(64)).unwrap();
-    let mut sink = FailingChunkSink {
+    let mut writer = FailingChunkWriter {
         accepted: 0,
         fail_at,
     };
@@ -424,22 +424,25 @@ fn chunk_emission_stops_at_the_sink_error(
             None,
         )
         .unwrap();
-        chunked_write::emit_chunked_data_verbatim(&mut sink, &layout.plan, &EightByteChunks)
+        chunked_write::emit_chunked_data_verbatim(&mut writer, &layout.plan, &EightByteChunks)
             .unwrap_err()
     } else {
-        chunked_write::emit_chunked_data(&mut sink, &plan).unwrap_err()
+        chunked_write::emit_chunked_data(&mut writer, &plan).unwrap_err()
     };
-    assert_eq!(error, EmissionError::Sink(ChunkSinkFailure::Write(fail_at)));
-    assert_eq!(sink.accepted, fail_at);
+    assert_eq!(
+        error,
+        EmissionError::Writer(ChunkWriterFailure::Write(fail_at))
+    );
+    assert_eq!(writer.accepted, fail_at);
 }
 
 #[derive(Default)]
-struct PositionedSink {
+struct PositionedWriter {
     position: u64,
     writes: Vec<usize>,
 }
 
-impl ByteSink for PositionedSink {
+impl ByteWriter for PositionedWriter {
     type Error = FormatError;
 
     fn put(&mut self, bytes: &[u8]) -> Result<(), FormatError> {
@@ -464,7 +467,7 @@ struct ChunkSlices {
     bytes: Vec<u8>,
 }
 
-impl ByteSink for ChunkSlices {
+impl ByteWriter for ChunkSlices {
     type Error = FormatError;
 
     fn put(&mut self, bytes: &[u8]) -> Result<(), Self::Error> {
@@ -492,29 +495,29 @@ impl ChunkProvider for EightByteChunks {
 }
 
 #[derive(Debug, PartialEq)]
-enum ChunkSinkFailure {
+enum ChunkWriterFailure {
     Padding,
     Write(usize),
 }
 
-struct FailingChunkSink {
+struct FailingChunkWriter {
     accepted: usize,
     fail_at: usize,
 }
 
-impl ByteSink for FailingChunkSink {
-    type Error = ChunkSinkFailure;
+impl ByteWriter for FailingChunkWriter {
+    type Error = ChunkWriterFailure;
 
     fn put(&mut self, _: &[u8]) -> Result<(), Self::Error> {
         if self.accepted == self.fail_at {
-            return Err(ChunkSinkFailure::Write(self.fail_at));
+            return Err(ChunkWriterFailure::Write(self.fail_at));
         }
         self.accepted += 1;
         Ok(())
     }
 
     fn put_zeros(&mut self, _: usize) -> Result<(), Self::Error> {
-        Err(ChunkSinkFailure::Padding)
+        Err(ChunkWriterFailure::Padding)
     }
 
     fn position(&self) -> PhysicalAddress {
