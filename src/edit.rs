@@ -1194,7 +1194,13 @@ impl WriteEngine {
     /// library.
     #[cfg(any(test, doc))]
     pub fn open_with_locking<P: AsRef<Path>>(path: P, locking: FileLocking) -> Result<Self, Error> {
-        Self::open_inner(path.as_ref(), Some(locking))
+        Self::open_imaged(path.as_ref(), Some(locking), |handle, len| {
+            Ok(Self::handle_image(
+                handle,
+                len,
+                MetadataCacheConfig::default(),
+            ))
+        })
     }
 
     /// Opens a strict bounded session with shared image-read counters.
@@ -1226,20 +1232,24 @@ impl WriteEngine {
         )
     }
 
-    /// Opens a PAGE mirror configured to inject one publication error.
+    /// Opens a handle-backed PAGE session configured to inject one publication error.
     ///
     /// # Errors
     ///
-    /// Returns [`Error::EditUnsupported`] unless the file uses non-persistent PAGE allocation.
-    /// Returns the opening or buffering error if the mirror cannot be configured.
+    /// Returns [`Error::EditUnsupported`] unless the file uses nonpersistent PAGE allocation.
+    /// Returns the opening or buffering error if the session cannot be configured.
     #[cfg(test)]
     pub(crate) fn open_page_publication_failure(
         path: &Path,
         failure: PagePublicationFailure,
         gathered: bool,
     ) -> Result<Self, Error> {
-        let mut session = Self::open_imaged(path, Some(FileLocking::Enabled), |handle, _| {
-            let inner = Self::read_mirror(handle)?;
+        let mut session = Self::open_imaged(path, Some(FileLocking::Enabled), |handle, len| {
+            let inner = HandleImage::new(
+                LoggedStore::new(handle),
+                len,
+                MetadataCacheConfig::disabled(),
+            );
             let publication_offset = superblock::read(&SourceReader::new(&inner))?.address.get();
             Ok(Box::new(PublicationFailureImage::new(
                 inner,
@@ -1260,23 +1270,6 @@ impl WriteEngine {
         Ok(session)
     }
 
-    /// Opens a complete file mirror with reads through [`Source`].
-    ///
-    /// Requests [`FileLocking::Enabled`] and retains the complete file in memory.
-    ///
-    /// # Errors
-    ///
-    /// Returns [`Error::Io`] if `path` cannot be opened for reading and writing. Returns the
-    /// locking and format errors of [`Self::open_with_locking`].
-    #[cfg(test)]
-    pub(crate) fn open_source_only(path: &Path) -> Result<Self, Error> {
-        Self::open_imaged(path, Some(FileLocking::Enabled), |handle, _len| {
-            Ok(Box::new(crate::image::SourceOnlyImage::new(
-                Self::read_mirror(handle)?,
-            )))
-        })
-    }
-
     /// Open exactly as [`open_with_locking`](Self::open_with_locking) does, but
     /// behind an image whose writes into `fails` behave like a dying device:
     /// the first alters the file and then errors, the rest are refused
@@ -1287,9 +1280,13 @@ impl WriteEngine {
         path: &Path,
         fails: core::ops::Range<u64>,
     ) -> Result<Self, Error> {
-        Self::open_imaged(path, Some(FileLocking::Enabled), |handle, _len| {
+        Self::open_imaged(path, Some(FileLocking::Enabled), |handle, len| {
             Ok(Box::new(crate::image::TornWriteImage::new(
-                Self::read_mirror(handle)?,
+                HandleImage::new(
+                    LoggedStore::new(handle),
+                    len,
+                    MetadataCacheConfig::disabled(),
+                ),
                 fails,
             )))
         })
@@ -1542,16 +1539,6 @@ impl WriteEngine {
         }
         self.set_consistency_flags(SuperblockStatusFlags::new())?;
         self.image.sync_all().map_err(Error::from)
-    }
-
-    /// Shared open path. `lock = Some(policy)` acquires an exclusive OS lock under
-    /// that policy (the ordinary read-write session); `lock = None` takes no lock
-    /// at all (the SWMR writer — see [`open_swmr_writer`](Self::open_swmr_writer)).
-    #[cfg(any(test, doc))]
-    fn open_inner(path: &Path, lock: Option<FileLocking>) -> Result<Self, Error> {
-        Self::open_imaged(path, lock, |handle, _len| {
-            Ok(Box::new(Self::read_mirror(handle)?))
-        })
     }
 
     /// Opens a mirrored session with the selected persisted-manager policy.

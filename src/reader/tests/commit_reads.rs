@@ -210,7 +210,6 @@ enum DescriptorPattern {
 #[case::distinct(DescriptorPattern::Distinct)]
 fn heap_bearing_commit_bounds_descriptor_reads_and_skips_numeric_payload(
     #[case] pattern: DescriptorPattern,
-    #[values(EditBacking::Bounded, EditBacking::Mirrored)] backing: EditBacking,
 ) {
     let path = test_util::temp::temp_path("heap-bearing-commit-reads.h5");
     let (count, values) = match pattern {
@@ -255,13 +254,10 @@ fn heap_bearing_commit_bounds_descriptor_reads_and_skips_numeric_payload(
     ));
     fixture.object("large", messages);
     fixture.write(&path);
-    #[cfg(any(target_arch = "x86_64", target_arch = "aarch64"))]
-    let input_bytes = std::fs::metadata(&path).unwrap().len();
-
     let read_capacity = 1_024;
     let reads = Arc::new(Mutex::new(Vec::with_capacity(read_capacity)));
-    let file = open_observed_file_with_backing(&path, backing, &reads);
-    assert_eq!(file.edit_backing(), Some(backing));
+    let file = open_observed_file(&path, &reads);
+    assert_eq!(file.edit_backing(), Some(EditBacking::Bounded));
     let descriptors = extent(&file, "labels");
     let numbers = extent(&file, "large");
     assert_eq!(descriptors.length(), u64::try_from(labels.len()).unwrap());
@@ -272,10 +268,7 @@ fn heap_bearing_commit_bounds_descriptor_reads_and_skips_numeric_payload(
 
     let commit = || file.commit().unwrap();
     #[cfg(any(target_arch = "x86_64", target_arch = "aarch64"))]
-    let ((), measured) = allocation::measure(
-        &format!("descriptor_commit_{pattern:?}_{backing:?}"),
-        commit,
-    );
+    let ((), measured) = allocation::measure(&format!("descriptor_commit_{pattern:?}"), commit);
     #[cfg(not(any(target_arch = "x86_64", target_arch = "aarch64")))]
     commit();
     let requested = mem::take(&mut *reads.lock().unwrap());
@@ -306,28 +299,17 @@ fn heap_bearing_commit_bounds_descriptor_reads_and_skips_numeric_payload(
     assert!(largest_read <= 64 * 1024, "{largest_read}");
     #[cfg(any(target_arch = "x86_64", target_arch = "aarch64"))]
     {
-        // The mirror can grow when the commit places the new root past the input extent.
-        let image_growth = match backing {
-            EditBacking::Bounded => 0,
-            EditBacking::Mirrored => 2 * input_bytes,
-        };
         let (cumulative_limit, peak_limit, block_limit) = match pattern {
             DescriptorPattern::Repeated => (160 * 1024, 96 * 1024, 448),
             DescriptorPattern::Distinct => (2_816 * 1024, 1_664 * 1024, 8_000),
         };
-        assert!(
-            measured.bytes <= image_growth + cumulative_limit,
-            "{measured}"
-        );
-        assert!(
-            measured.peak_bytes <= image_growth + peak_limit,
-            "{measured}"
-        );
-        assert!(measured.live_bytes <= image_growth + 8 * 1024, "{measured}");
+        assert!(measured.bytes <= cumulative_limit, "{measured}");
+        assert!(measured.peak_bytes <= peak_limit, "{measured}");
+        assert!(measured.live_bytes <= 8 * 1024, "{measured}");
         assert!((1..=block_limit).contains(&measured.blocks), "{measured}");
     }
     eprintln!(
-        "{pattern:?} {backing:?}: {} requests, {requested_bytes} bytes, largest {largest_read}; {} descriptor requests, {scan_bytes} bytes",
+        "{pattern:?}: {} requests, {requested_bytes} bytes, largest {largest_read}; {} descriptor requests, {scan_bytes} bytes",
         requested.len(),
         scans.len()
     );
@@ -358,10 +340,8 @@ fn heap_bearing_commit_bounds_descriptor_reads_and_skips_numeric_payload(
     reads.lock().unwrap().clear();
     let read_values = || large.read_u8().unwrap();
     #[cfg(any(target_arch = "x86_64", target_arch = "aarch64"))]
-    let (result, positive) = allocation::measure(
-        &format!("descriptor_control_{pattern:?}_{backing:?}"),
-        read_values,
-    );
+    let (result, positive) =
+        allocation::measure(&format!("descriptor_control_{pattern:?}"), read_values);
     #[cfg(not(any(target_arch = "x86_64", target_arch = "aarch64")))]
     let result = read_values();
     #[cfg(any(target_arch = "x86_64", target_arch = "aarch64"))]
@@ -385,10 +365,7 @@ enum DescriptorOverwrite {
 #[rstest]
 #[case::in_place(DescriptorOverwrite::InPlace)]
 #[case::reconstructed(DescriptorOverwrite::Reconstructed)]
-fn descriptor_overwrite_observes_new_heap_members(
-    #[case] overwrite: DescriptorOverwrite,
-    #[values(EditBacking::Bounded, EditBacking::Mirrored)] backing: EditBacking,
-) {
+fn descriptor_overwrite_observes_new_heap_members(#[case] overwrite: DescriptorOverwrite) {
     let path = test_util::temp::temp_path("heap-bearing-overwrite.h5");
     let mut fixture = Fixture::new();
     let first = Object::new(91, b"original");
@@ -413,8 +390,8 @@ fn descriptor_overwrite_observes_new_heap_members(
     fixture.write(&path);
 
     let reads = Arc::new(Mutex::new(Vec::new()));
-    let file = open_observed_file_with_backing(&path, backing, &reads);
-    assert_eq!(file.edit_backing(), Some(backing));
+    let file = open_observed_file(&path, &reads);
+    assert_eq!(file.edit_backing(), Some(EditBacking::Bounded));
     let mut labels = file.dataset("labels").unwrap();
     let header = labels.header_address().unwrap();
     let layout = labels.layout().unwrap();
@@ -602,16 +579,8 @@ fn heap_compaction_leaves_large_stationary_payloads_unread() {
 }
 
 fn open_observed_file(path: &Path, reads: &Arc<Mutex<Vec<FileRange>>>) -> File {
-    open_observed_file_with_backing(path, EditBacking::Bounded, reads)
-}
-
-fn open_observed_file_with_backing(
-    path: &Path,
-    backing: EditBacking,
-    reads: &Arc<Mutex<Vec<FileRange>>>,
-) -> File {
     File::from_test_edit_session(
-        open_observed_engine(path, backing, Arc::clone(reads)),
+        open_observed_engine(path, Arc::clone(reads)),
         FileAccessProperties::new()
             .with_metadata_cache(MetadataCacheConfig::disabled())
             .with_sync_policy(SyncPolicy::OnClose),

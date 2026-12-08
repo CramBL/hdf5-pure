@@ -14,6 +14,7 @@ use test_util_hdf5::global_heap_fixture::{self, Fixture, Form};
 
 use crate::edit::WriteEngine;
 use crate::image::{CountingImage, FileBackend, FileImage, WriteBuffering};
+use crate::source::MetadataCacheConfig;
 use crate::{
     AttrValue, Error, File, FileAccessProperties, FileLocking, FormatError, HeapCompactionState,
 };
@@ -495,11 +496,10 @@ fn open_read_fault(
     path: &Path,
     fault: impl Fn(FileRange) -> Result<(), FormatError> + Send + Sync + 'static,
 ) -> File {
-    open_unbuffered(path, |handle| {
-        let image = WriteEngine::read_mirror(handle)?;
+    open_unbuffered(path, |handle, len| {
+        let image = WriteEngine::handle_image(handle, len, MetadataCacheConfig::disabled());
         Ok(Box::new(
-            CountingImage::new(Box::new(image), Arc::default(), Arc::default())
-                .with_read_fault(fault),
+            CountingImage::new(image, Arc::default(), Arc::default()).with_read_fault(fault),
         ))
     })
 }
@@ -571,8 +571,12 @@ fn open_editor(path: &Path, target: HeapWrite) -> File {
     if matches!(target, HeapWrite::Gathered) {
         File::open_rw_with_options(path, editor_options()).unwrap()
     } else {
-        open_unbuffered(path, |handle| {
-            Ok(Box::new(WriteEngine::read_mirror(handle)?))
+        open_unbuffered(path, |handle, len| {
+            Ok(WriteEngine::handle_image(
+                handle,
+                len,
+                MetadataCacheConfig::disabled(),
+            ))
         })
     }
 }
@@ -581,11 +585,10 @@ fn open_unbuffered(
     path: &Path,
     build: impl FnOnce(
         FileBackend,
+        u64,
     ) -> Result<Box<dyn FileImage<Error = io::Error> + Send + Sync>, Error>,
 ) -> File {
-    let mut engine =
-        WriteEngine::open_imaged(path, Some(FileLocking::Disabled), |handle, _| build(handle))
-            .unwrap();
+    let mut engine = WriteEngine::open_imaged(path, Some(FileLocking::Disabled), build).unwrap();
     engine
         .set_write_buffering(WriteBuffering::Unbuffered)
         .unwrap();

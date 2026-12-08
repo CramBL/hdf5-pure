@@ -16,17 +16,16 @@ use crate::edit::group_inspection;
 fn batched_link_relocations_preserve_native_values_and_creation_metadata(
     #[case] count: usize,
     #[values("/", "/parent/g")] group_path: &str,
-    #[values(false, true)] source_only: bool,
 ) {
     let directory = tempfile::tempdir().unwrap();
     let path = directory.path().join("batch-links.h5");
     creation_order::write_link_relocation_fixture(&path, group_path, count);
-    let before = group_inspection::inspect_group_links(&path, group_path, source_only).unwrap();
+    let before = group_inspection::inspect_group_links(&path, group_path).unwrap();
     assert_eq!(
         before.links.info().fractal_heap_address().is_some(),
         count > 4
     );
-    let session = group_inspection::open_group_inspection(&path, source_only).unwrap();
+    let session = group_inspection::open_group_inspection(&path).unwrap();
     let group = session.group(group_path).unwrap();
     for index in 0..count - 1 {
         group
@@ -49,7 +48,7 @@ fn batched_link_relocations_preserve_native_values_and_creation_metadata(
     session.commit().unwrap();
     drop(group);
     drop(session);
-    let after = group_inspection::inspect_group_links(&path, group_path, source_only).unwrap();
+    let after = group_inspection::inspect_group_links(&path, group_path).unwrap();
     assert_eq!(
         after.links.info().fractal_heap_address().is_some(),
         count > 4

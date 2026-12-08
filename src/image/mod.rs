@@ -25,4 +25,4 @@ pub(crate) use hdf5_pure_io::__private::WriteBuffering;
 pub(crate) use self::logged::LoggedStore;
 pub(crate) use self::persisted::PersistedHandle;
 #[cfg(test)]
-pub(crate) use self::test_doubles::{CountingImage, SourceOnlyImage, TornWriteImage};
+pub(crate) use self::test_doubles::{CountingImage, TornWriteImage};

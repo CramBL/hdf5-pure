@@ -7,7 +7,7 @@ use std::sync::{Arc, Mutex};
 use hdf5_pure_core::__private::FileRange;
 use hdf5_pure_core::{FormatError, PhysicalAddress, Source};
 
-use super::{ByteStore, FileImage, ImageError, MirrorImage, WriteBuffering};
+use super::{ByteStore, FileImage, HandleImage, ImageError, WriteBuffering};
 
 type ReadFault = dyn Fn(FileRange) -> Result<(), FormatError> + Send + Sync;
 
@@ -168,13 +168,9 @@ impl FileImage for CountingImage {
     fn set_write_buffering(&mut self, mode: WriteBuffering) -> Result<(), ImageError<io::Error>> {
         self.inner.set_write_buffering(mode)
     }
-
-    fn as_slice(&self) -> Option<&[u8]> {
-        self.inner.as_slice()
-    }
 }
 
-/// A [`MirrorImage`] whose writes into one byte range fail the way a dying
+/// A [`HandleImage`] whose writes into one byte range fail the way a dying
 /// device does: the first such write **alters the file and then reports an
 /// error**, and every one after it is rejected outright, having changed nothing.
 ///
@@ -189,13 +185,13 @@ impl FileImage for CountingImage {
 /// Writes outside the range are ordinary writes, so a commit can be given one
 /// overwrite that survives its rollback and one that does not.
 pub(crate) struct TornWriteImage<S: ByteStore<Error = io::Error>> {
-    inner: MirrorImage<S>,
+    inner: HandleImage<S>,
     fails: core::ops::Range<u64>,
     struck: bool,
 }
 
 impl<S: ByteStore<Error = io::Error>> TornWriteImage<S> {
-    pub(crate) fn new(inner: MirrorImage<S>, fails: core::ops::Range<u64>) -> Self {
+    pub(crate) fn new(inner: HandleImage<S>, fails: core::ops::Range<u64>) -> Self {
         Self {
             inner,
             fails,
@@ -277,82 +273,5 @@ impl<S: ByteStore<Error = io::Error>> FileImage for TornWriteImage<S> {
 
     fn set_write_buffering(&mut self, mode: WriteBuffering) -> Result<(), ImageError<io::Error>> {
         self.inner.set_write_buffering(mode)
-    }
-
-    fn as_slice(&self) -> Option<&[u8]> {
-        self.inner.as_slice()
-    }
-}
-
-/// A whole-file mirror for reads through [`Source`].
-///
-/// The reader uses [`Source::read_at`] for every read.
-pub(crate) struct SourceOnlyImage<S: ByteStore>(MirrorImage<S>);
-
-impl<S: ByteStore> SourceOnlyImage<S> {
-    pub(crate) fn new(inner: MirrorImage<S>) -> Self {
-        Self(inner)
-    }
-}
-
-impl<S: ByteStore> Source for SourceOnlyImage<S> {
-    fn len(&self) -> u64 {
-        self.0.len()
-    }
-
-    fn read_at(&self, offset: u64, buf: &mut [u8]) -> Result<(), FormatError> {
-        self.0.read_at(offset, buf)
-    }
-}
-
-impl<S: ByteStore> FileImage for SourceOnlyImage<S> {
-    type Error = S::Error;
-
-    fn disk_bytes(&self) -> Result<Vec<u8>, ImageError<S::Error>> {
-        self.0.disk_bytes()
-    }
-
-    fn read_disk_at(&self, offset: u64, bytes: &mut [u8]) -> Result<(), FormatError> {
-        self.0.read_disk_at(offset, bytes)
-    }
-
-    fn append(&mut self, bytes: &[u8]) -> Result<u64, ImageError<S::Error>> {
-        self.0.append(bytes)
-    }
-
-    fn write_at(&mut self, offset: u64, bytes: &[u8]) -> Result<(), ImageError<S::Error>> {
-        self.0.write_at(offset, bytes)
-    }
-
-    fn fill_zeros(&mut self, range: FileRange) -> Result<(), ImageError<S::Error>> {
-        self.0.fill_zeros(range)
-    }
-
-    fn truncate(&mut self, len: u64) -> Result<(), ImageError<S::Error>> {
-        self.0.truncate(len)
-    }
-
-    fn sync_data(&mut self) -> Result<(), ImageError<S::Error>> {
-        self.0.sync_data()
-    }
-
-    fn sync_all(&mut self) -> Result<(), ImageError<S::Error>> {
-        self.0.sync_all()
-    }
-
-    fn ordering_barrier(&mut self) -> Result<(), ImageError<S::Error>> {
-        self.0.ordering_barrier()
-    }
-
-    fn flush(&mut self) -> Result<(), ImageError<S::Error>> {
-        self.0.flush()
-    }
-
-    fn discard_pending_writes(&mut self) {
-        self.0.discard_pending_writes();
-    }
-
-    fn set_write_buffering(&mut self, mode: WriteBuffering) -> Result<(), ImageError<S::Error>> {
-        self.0.set_write_buffering(mode)
     }
 }
