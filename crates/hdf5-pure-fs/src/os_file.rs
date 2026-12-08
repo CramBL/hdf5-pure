@@ -3,24 +3,24 @@
 use std::fs;
 use std::io::{self, Read, Seek, SeekFrom, Write};
 
-use super::ByteStore;
+use hdf5_pure_io::__private::ByteStore;
 
 /// A [`ByteStore`] backed by a [`fs::File`].
 ///
 /// Positioned reads and writes seek the wrapped [`fs::File`] before performing I/O, moving its
 /// file cursor on each call.
-pub(crate) struct OsFile {
+pub struct OsFile {
     file: fs::File,
 }
 
 impl OsFile {
     /// Wraps an open [`fs::File`] as a [`ByteStore`].
-    pub(crate) fn new(file: fs::File) -> Self {
+    pub fn new(file: fs::File) -> Self {
         Self { file }
     }
 
     /// Consumes the adapter and returns the wrapped [`fs::File`].
-    pub(crate) fn into_inner(self) -> fs::File {
+    pub fn into_inner(self) -> fs::File {
         self.file
     }
 }

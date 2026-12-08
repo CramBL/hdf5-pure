@@ -2,6 +2,8 @@
 
 use std::io::Write;
 
+use hdf5_pure_fs::__private::LazyFile;
+
 use crate::AttrValue;
 #[cfg(test)]
 use crate::DeflateLevel;
@@ -482,40 +484,6 @@ impl FileBuilder {
     /// are invalid.
     pub fn write<P: AsRef<std::path::Path>>(self, path: P) -> Result<(), Error> {
         self.finish_to(LazyFile::new(path.as_ref()))
-    }
-}
-
-/// A [`Write`] adapter that creates its destination on the first write call.
-#[derive(Debug)]
-pub(crate) struct LazyFile {
-    path: std::path::PathBuf,
-    file: Option<std::fs::File>,
-}
-
-impl LazyFile {
-    pub(crate) fn new(path: impl Into<std::path::PathBuf>) -> Self {
-        Self {
-            path: path.into(),
-            file: None,
-        }
-    }
-}
-
-impl Write for LazyFile {
-    fn write(&mut self, buf: &[u8]) -> std::io::Result<usize> {
-        let file = match &mut self.file {
-            Some(f) => f,
-            slot => slot.insert(std::fs::File::create(&self.path)?),
-        };
-        file.write(buf)
-    }
-
-    fn flush(&mut self) -> std::io::Result<()> {
-        // Flushing an unopened destination must not create or truncate it.
-        match &mut self.file {
-            Some(f) => f.flush(),
-            None => Ok(()),
-        }
     }
 }
 

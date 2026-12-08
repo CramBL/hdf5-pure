@@ -44,5 +44,10 @@
     )
 )]
 
+mod borrowed_handle;
+mod lazy_file;
+mod lock;
+mod os_file;
+
 #[doc(hidden)]
 pub mod __private;
