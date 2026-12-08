@@ -16,7 +16,7 @@ use super::store::{self, ByteStore, ImageError};
 /// intermediate states another reader can observe and, for [`Session`](Self::Session), the order
 /// in which writes reach the store.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub(crate) enum WriteBuffering {
+pub enum WriteBuffering {
     /// Issues every write to the backing store immediately in call order.
     ///
     /// Lock-free SWMR sessions use this mode because concurrent readers depend on the exact order
@@ -32,15 +32,12 @@ pub(crate) enum WriteBuffering {
     /// Structures requiring atomic checksum updates are emitted in a single write by the edit
     /// engine, independently of the page size.
     Operation { page_size: u64, max_bytes: usize },
-    /// Retains dirty bytes across general editor ordering barriers.
+    /// Retains dirty bytes across general ordering barriers.
     ///
-    /// The buffer is drained when its budget is reached, when synchronization is requested, or
-    /// when the session closes. Immediate appends also drain it at allocation and reference
-    /// publication boundaries. Staged commits can retain bytes after returning.
-    ///
-    /// The engine requires `SyncPolicy::OnClose` and marks the
-    /// superblock for the session's lifetime. The requirements and recovery limits are described
-    /// by `FileAccessProperties::with_page_buffer_size`.
+    /// Pending runs drain when the byte budget is exceeded, when [`BufferedWrites::flush`] or a
+    /// synchronization method runs, or when the buffer is dropped. Callers using this mode defer
+    /// durability until session close and track session-lifetime recovery at a higher layer,
+    /// because dirty bytes can remain buffered after an operation returns.
     Session { page_size: u64, max_bytes: usize },
 }
 
@@ -70,7 +67,7 @@ impl WriteBuffering {
 /// Exceeding the byte budget drains every pending run. Operation buffering also drains at
 /// general ordering barriers. Session buffering retains bytes at those barriers, while append
 /// publication and explicit synchronization drain both modes.
-pub(crate) struct BufferedWrites<S: ByteStore> {
+pub struct BufferedWrites<S: ByteStore> {
     store: S,
     mode: WriteBuffering,
     pending: PendingWrites,
@@ -86,7 +83,7 @@ pub(crate) struct BufferedWrites<S: ByteStore> {
 impl<S: ByteStore> BufferedWrites<S> {
     /// Wraps `store`, whose current length is `stored_len`, starting in
     /// [`WriteBuffering::Unbuffered`].
-    pub(crate) fn new(store: S, stored_len: u64) -> Self {
+    pub fn new(store: S, stored_len: u64) -> Self {
         Self {
             store,
             mode: WriteBuffering::Unbuffered,
@@ -103,21 +100,20 @@ impl<S: ByteStore> BufferedWrites<S> {
     ///
     /// Returns [`ImageError::Storage`] if reading the length or bytes fails, or
     /// [`ImageError::Format`] if the length exceeds [`usize::MAX`].
-    #[cfg(test)]
-    pub(super) fn disk_bytes(&self) -> Result<Vec<u8>, ImageError<S::Error>> {
+    pub fn disk_bytes(&self) -> Result<Vec<u8>, ImageError<S::Error>> {
         let length = self.store.len().map_err(ImageError::Storage)?;
         let mut bytes = vec![0; ByteLength::new(length).to_usize()?];
         store::read_bounded(&self.store, length, 0, &mut bytes)?;
         Ok(bytes)
     }
 
-    #[cfg(test)]
-    pub(super) fn store(&self) -> &S {
+    /// Returns a shared reference to the backing store.
+    pub fn store(&self) -> &S {
         &self.store
     }
 
     /// Returns the store's recorded physical length after all issued writes and resizes.
-    pub(crate) fn stored_len(&self) -> u64 {
+    pub fn stored_len(&self) -> u64 {
         self.stored_len
     }
 
@@ -130,18 +126,20 @@ impl<S: ByteStore> BufferedWrites<S> {
     /// Returns [`FormatError::OffsetOverflow`] if `offset + buf.len()` overflows `u64`,
     /// [`FormatError::UnexpectedSourceEof`] if the range exceeds [`stored_len`](Self::stored_len),
     /// or [`FormatError::Source`] if reading from the store fails.
-    pub(super) fn read_stored_at(&self, offset: u64, buf: &mut [u8]) -> Result<(), FormatError> {
+    pub fn read_stored_at(&self, offset: u64, buf: &mut [u8]) -> Result<(), FormatError> {
         store::read_bounded(&self.store, self.stored_len, offset, buf)
             .map_err(ImageError::into_format_error)
     }
 
-    #[cfg(test)]
-    pub(super) fn pending_bytes(&self) -> usize {
+    /// Returns the total byte length of all pending writes.
+    pub fn pending_bytes(&self) -> usize {
         self.pending.pending_bytes()
     }
 
-    #[cfg(test)]
-    pub(super) fn run_len(&self, offset: u64) -> Option<usize> {
+    /// Returns the length in bytes of the pending run starting at `offset`.
+    ///
+    /// Returns `None` if `offset` is not the start of a pending run.
+    pub fn run_len(&self, offset: u64) -> Option<usize> {
         self.pending.run_len(offset)
     }
 
@@ -151,7 +149,7 @@ impl<S: ByteStore> BufferedWrites<S> {
     ///
     /// Returns [`ImageError::Storage`] if flushing pending writes fails, or [`ImageError::Format`]
     /// if reading or representing a clean gap between pending writes fails.
-    pub(crate) fn set_mode(&mut self, mode: WriteBuffering) -> Result<(), ImageError<S::Error>> {
+    pub fn set_mode(&mut self, mode: WriteBuffering) -> Result<(), ImageError<S::Error>> {
         self.flush()?;
         self.mode = mode;
         Ok(())
@@ -162,12 +160,9 @@ impl<S: ByteStore> BufferedWrites<S> {
     /// # Errors
     ///
     /// Returns [`ImageError::Storage`] if issuing writes fails, or [`ImageError::Format`] if
-    /// reading or representing a clean gap between pending writes fails.
-    pub(crate) fn write_at(
-        &mut self,
-        offset: u64,
-        bytes: &[u8],
-    ) -> Result<(), ImageError<S::Error>> {
+    /// `offset + bytes.len()` overflows `u64`, a merged run exceeds [`usize::MAX`], or reading or
+    /// representing a clean gap between pending writes fails.
+    pub fn write_at(&mut self, offset: u64, bytes: &[u8]) -> Result<(), ImageError<S::Error>> {
         // Above the mode check: an empty write is a no-op under every mode,
         // so returning early avoids a redundant seek and write.
         if bytes.is_empty() {
@@ -258,7 +253,7 @@ impl<S: ByteStore> BufferedWrites<S> {
     ///
     /// An image whose reads go to the backing store calls this so reads observe buffered writes.
     /// A mirrored image reads from its current in-memory buffer instead.
-    pub(crate) fn overlay(&self, offset: u64, buf: &mut [u8]) {
+    pub fn overlay(&self, offset: u64, buf: &mut [u8]) {
         self.pending.overlay(offset, buf);
     }
 
@@ -268,7 +263,7 @@ impl<S: ByteStore> BufferedWrites<S> {
     ///
     /// Returns [`ImageError::Storage`] if issuing gathered writes fails, or [`ImageError::Format`]
     /// if reading or representing a clean gap between pending ranges fails.
-    pub(crate) fn ordering_barrier(&mut self) -> Result<(), ImageError<S::Error>> {
+    pub fn ordering_barrier(&mut self) -> Result<(), ImageError<S::Error>> {
         match self.mode {
             WriteBuffering::Unbuffered | WriteBuffering::Session { .. } => Ok(()),
             WriteBuffering::Operation { .. } => self.flush(),
@@ -277,19 +272,15 @@ impl<S: ByteStore> BufferedWrites<S> {
 
     /// Issues every pending run, joining those that share a page into one write.
     ///
-    /// A run is removed from the map only once it has been issued, and a run that
-    /// cannot be is put back. Taking the whole map up front and returning on the
-    /// first error would drop everything not yet written *and* leave
-    /// pending bytes at zero, so the next flush (including the one
-    /// `File::close` makes) would find an empty buffer and
-    /// report success over a batch it had silently lost. On error, unissued writes
-    /// remain pending for retry or reporting.
+    /// Removes each run from the pending map only after its write succeeds. If a clean-gap read
+    /// or write fails, restores the unissued run so a later flush can retry or report the
+    /// unwritten bytes.
     ///
     /// # Errors
     ///
     /// Returns [`ImageError::Storage`] if issuing writes fails, or [`ImageError::Format`] if
     /// reading or representing a clean gap between pending ranges fails.
-    pub(crate) fn flush(&mut self) -> Result<(), ImageError<S::Error>> {
+    pub fn flush(&mut self) -> Result<(), ImageError<S::Error>> {
         // A flush is where the page size is spent. An unbuffered image never
         // reaches here with runs, and a mode change flushes under the old size.
         let page_size = self.mode.budget().map_or(1, |(p, _)| p).max(1);
@@ -341,7 +332,7 @@ impl<S: ByteStore> BufferedWrites<S> {
     }
 
     /// Removes every queued write without changing the store or its recorded length.
-    pub(crate) fn discard_pending_writes(&mut self) {
+    pub fn discard_pending_writes(&mut self) {
         self.pending.clear();
     }
 
@@ -375,7 +366,7 @@ impl<S: ByteStore> BufferedWrites<S> {
     ///
     /// Returns [`ImageError::Storage`] if resizing fails. Propagates errors from flushing queued
     /// writes.
-    pub(crate) fn set_len(&mut self, len: u64) -> Result<(), ImageError<S::Error>> {
+    pub fn set_len(&mut self, len: u64) -> Result<(), ImageError<S::Error>> {
         self.store.set_len(len).map_err(ImageError::Storage)?;
         self.pending.discard_from(len);
         self.stored_len = len;
@@ -389,7 +380,7 @@ impl<S: ByteStore> BufferedWrites<S> {
     ///
     /// Returns [`ImageError::Storage`] if flushing or synchronizing fails, or
     /// [`ImageError::Format`] if reading or representing a clean gap between pending writes fails.
-    pub(crate) fn sync_data(&mut self) -> Result<(), ImageError<S::Error>> {
+    pub fn sync_data(&mut self) -> Result<(), ImageError<S::Error>> {
         self.flush()?;
         self.store.sync_data().map_err(ImageError::Storage)
     }
@@ -400,7 +391,7 @@ impl<S: ByteStore> BufferedWrites<S> {
     ///
     /// Returns [`ImageError::Storage`] if flushing or synchronizing fails, or
     /// [`ImageError::Format`] if reading or representing a clean gap between pending writes fails.
-    pub(crate) fn sync_all(&mut self) -> Result<(), ImageError<S::Error>> {
+    pub fn sync_all(&mut self) -> Result<(), ImageError<S::Error>> {
         self.flush()?;
         self.store.sync_all().map_err(ImageError::Storage)
     }
@@ -550,7 +541,6 @@ impl PendingWrites {
         self.pending_bytes
     }
 
-    #[cfg(test)]
     fn run_len(&self, offset: u64) -> Option<usize> {
         self.runs.get(&offset).map(Vec::len)
     }

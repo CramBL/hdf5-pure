@@ -1,6 +1,5 @@
 //! The [`FileImage`] trait for reading and mutating an editing session's bytes.
 
-#[cfg(test)]
 use alloc::vec::Vec;
 
 use hdf5_pure_core::__private::FileRange;
@@ -15,7 +14,7 @@ use super::zeros;
 /// Implementations keep the image and the backing store consistent, and are free to
 /// choose the order in which they update them. See [`MirrorImage`](super::MirrorImage) for why
 /// the mirror writes to the store first.
-pub(crate) trait FileImage: Source {
+pub trait FileImage: Source {
     /// The storage error type wrapped by [`ImageError::Storage`].
     type Error;
 
@@ -38,13 +37,12 @@ pub(crate) trait FileImage: Source {
     ///
     /// Returns [`ImageError::Storage`] if reading the length or bytes fails, or
     /// [`ImageError::Format`] if the length exceeds [`usize::MAX`].
-    #[cfg(test)]
     fn disk_bytes(&self) -> Result<Vec<u8>, ImageError<Self::Error>>;
 
     /// Appends `bytes` at end-of-file and returns the pre-call [`Source::len`].
     ///
-    /// Extends [`Source::len`] by `bytes.len()`. See [`crate::image`] for why callers rely on
-    /// exact extension.
+    /// Extends [`Source::len`] by `bytes.len()` without padding, since callers compute interior
+    /// addresses against `len()` before appending.
     ///
     /// An implementation that caches reads must invalidate any entry covering the appended range.
     /// A preceding [`truncate`](Self::truncate) can make an address readable, then cached, then
@@ -54,19 +52,23 @@ pub(crate) trait FileImage: Source {
     ///
     /// # Errors
     ///
-    /// Returns [`ImageError::Storage`] if writing fails, or [`ImageError::Format`] if reading or
+    /// Returns [`ImageError::Storage`] if writing fails, or [`ImageError::Format`] if extending
+    /// the length overflows `u64`, a merged pending run exceeds [`usize::MAX`], or reading or
     /// representing a clean gap between pending writes fails.
     fn append(&mut self, bytes: &[u8]) -> Result<u64, ImageError<Self::Error>>;
 
-    /// Overwrites `[offset, offset + bytes.len())` in place.
+    /// Overwrites `[offset, offset + bytes.len())` in place within [`Source::len`].
     ///
-    /// The range must already exist. The engine computes it from its own allocation, so a range
-    /// past end-of-file is a caller bug, and implementations may assert it.
+    /// Rejects ranges that overflow `u64` or extend past [`Source::len`] without modifying the
+    /// image or backing store.
     ///
     /// # Errors
     ///
-    /// Returns [`ImageError::Storage`] if writing fails, or [`ImageError::Format`] if the range
-    /// overflows, exceeds [`Source::len`], cannot be represented, or a clean-gap read fails.
+    /// Returns [`ImageError::Format`] with [`FormatError::OffsetOverflow`] if
+    /// `offset + bytes.len()` overflows `u64`, with [`FormatError::UnexpectedSourceEof`] if the
+    /// range exceeds [`Source::len`], or with another [`FormatError`] if the range or a clean gap
+    /// between pending writes cannot be represented or read. Returns [`ImageError::Storage`] if
+    /// writing fails.
     fn write_at(&mut self, offset: u64, bytes: &[u8]) -> Result<(), ImageError<Self::Error>>;
 
     /// Appends or overwrites zeros using a bounded scratch buffer.
@@ -106,21 +108,22 @@ pub(crate) trait FileImage: Source {
 
     /// Shrinks the image to `len` bytes and resizes the backing store.
     ///
-    /// `len` must not exceed the current [`Source::len`]. This operation cannot grow an image,
-    /// and implementations may assert that precondition. The same cache-invalidation obligation
-    /// as [`append`](Self::append) applies to the discarded range.
+    /// Rejects `len` greater than the current [`Source::len`] without modifying the image or
+    /// backing store. The same cache-invalidation obligation as [`append`](Self::append) applies
+    /// to the discarded range.
     ///
     /// # Errors
     ///
-    /// Returns [`ImageError::Storage`] if resizing or flushing surviving writes fails, or
-    /// [`ImageError::Format`] if `len` cannot be represented or reading a clean gap fails.
+    /// Returns [`ImageError::Format`] with [`FormatError::UnexpectedSourceEof`] if `len` exceeds
+    /// [`Source::len`], or with another [`FormatError`] if `len` or a clean gap between surviving
+    /// pending writes cannot be represented or read. Returns [`ImageError::Storage`] if resizing
+    /// or flushing surviving writes fails.
     fn truncate(&mut self, len: u64) -> Result<(), ImageError<Self::Error>>;
 
     /// Issues buffered writes and synchronizes store data to durable storage.
     ///
-    /// File-length changes require [`sync_all`](Self::sync_all). Callers using
-    /// `SyncPolicy::OnClose` use [`flush`](Self::flush) for append
-    /// ordering without requesting durability.
+    /// File-length changes require [`sync_all`](Self::sync_all). Callers that defer durability
+    /// until close use [`flush`](Self::flush) for append ordering without synchronizing storage.
     ///
     /// # Errors
     ///
@@ -130,8 +133,7 @@ pub(crate) trait FileImage: Source {
 
     /// Issues buffered writes and synchronizes store data and metadata to durable storage.
     ///
-    /// Allocation publication uses this after changing the file's recorded EOF under
-    /// `SyncPolicy::Always`.
+    /// Callers that synchronize each publication use this after changing the file's recorded EOF.
     ///
     /// # Errors
     ///

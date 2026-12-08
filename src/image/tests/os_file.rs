@@ -3,11 +3,11 @@ use std::io::{Error as IoError, ErrorKind, Read, Write};
 use std::num::NonZeroU64;
 
 use hdf5_pure_core::__private::FileRange;
+use hdf5_pure_io::__private as image_io;
 use rstest::rstest;
 use test_util::disk_log;
 use test_util::values::{GOLDEN_RATIO_SEED, Xorshift64};
 
-use super::super::store;
 use super::super::{
     BorrowedHandle, BufferedWrites, ByteStore, FileImage, HandleImage, ImageError, LoggedStore,
     MirrorImage, OsFile, SourceOnlyImage, WriteBuffering,
@@ -31,7 +31,7 @@ fn handle_acquisition_distinguishes_source_bounds_and_io(
     fs::write(&path, []).unwrap();
     let file = OsFile::new(fs::File::open(&path).unwrap());
     let error = Error::from(
-        store::read_bounded(&file, recorded_length, 0, &mut vec![0; read_length]).unwrap_err(),
+        image_io::read_bounded(&file, recorded_length, 0, &mut vec![0; read_length]).unwrap_err(),
     );
     if recorded_length == 0 {
         let Error::Format(FormatError::UnexpectedSourceEof {

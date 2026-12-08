@@ -16,8 +16,8 @@ pub(crate) use hdf5_pure_core::Source;
 pub(crate) use hdf5_pure_core::{MetadataCacheConfig, MetadataCacheStats};
 #[cfg(test)]
 pub(crate) use hdf5_pure_io::__private::BaseOffsetSource;
+#[cfg(any(feature = "std", test, doc))]
 pub(crate) use hdf5_pure_io::__private::BytesSource;
-pub(crate) use hdf5_pure_io::__private::LockedMetadataCache;
 #[cfg(any(feature = "std", test, doc))]
 pub(crate) use hdf5_pure_io::__private::MetadataCachingSource;
 pub(crate) use hdf5_pure_io::__private::SourceReader;

@@ -7,10 +7,7 @@ use std::sync::{Arc, Mutex};
 use hdf5_pure_core::__private::FileRange;
 use hdf5_pure_core::{FormatError, PhysicalAddress, Source};
 
-use super::buffer::WriteBuffering;
-use super::file_image::FileImage;
-use super::mirror::MirrorImage;
-use super::store::{ByteStore, ImageError};
+use super::{ByteStore, FileImage, ImageError, MirrorImage, WriteBuffering};
 
 type ReadFault = dyn Fn(FileRange) -> Result<(), FormatError> + Send + Sync;
 

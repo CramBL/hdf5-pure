@@ -5,7 +5,7 @@ use alloc::vec::Vec;
 use hdf5_pure_core::__private::{ByteLength, FileRange};
 use hdf5_pure_core::{FormatError, MetadataBytes, MetadataCacheConfig, MetadataCacheStats, Source};
 
-use crate::source::LockedMetadataCache;
+use crate::metadata_cache::LockedMetadataCache;
 
 use super::buffer::{BufferedWrites, WriteBuffering};
 use super::file_image::FileImage;
@@ -31,7 +31,7 @@ use super::zeros;
 ///
 /// Without a mirror, every read overlays pending writes from [`BufferedWrites`] onto bytes read
 /// from the backing store until those writes are flushed.
-pub(crate) struct HandleImage<S: ByteStore> {
+pub struct HandleImage<S: ByteStore> {
     writes: BufferedWrites<S>,
     /// Logical end-of-file, initialized from the store length at open.
     ///
@@ -44,7 +44,7 @@ pub(crate) struct HandleImage<S: ByteStore> {
 impl<S: ByteStore> HandleImage<S> {
     /// Wraps a backing `store` whose current length is `len`, caching metadata reads under
     /// `cache` (use [`MetadataCacheConfig::disabled`] to disable caching).
-    pub(crate) fn new(store: S, len: u64, cache: MetadataCacheConfig) -> Self {
+    pub fn new(store: S, len: u64, cache: MetadataCacheConfig) -> Self {
         Self {
             writes: BufferedWrites::new(store, len),
             len,
@@ -122,7 +122,6 @@ impl<S: ByteStore> Source for HandleImage<S> {
 impl<S: ByteStore> FileImage for HandleImage<S> {
     type Error = S::Error;
 
-    #[cfg(test)]
     fn disk_bytes(&self) -> Result<Vec<u8>, ImageError<S::Error>> {
         self.writes.disk_bytes()
     }
@@ -152,11 +151,8 @@ impl<S: ByteStore> FileImage for HandleImage<S> {
     }
 
     fn write_at(&mut self, offset: u64, bytes: &[u8]) -> Result<(), ImageError<S::Error>> {
-        // The mirror image fails loudly on this in every build because it indexes
-        // its buffer, so this one must too so it does not extend the store behind the
-        // `len` cursor and leave a later `append` overwriting what was written.
-        // A caller bug that is a panic on one backing and silent corruption on the
-        // other is exactly what the two being interchangeable has to rule out.
+        // Reject ranges past `len` before writing so an out-of-bounds write cannot extend the
+        // backing store behind the logical `len` cursor.
         let end = store::checked_range_end(offset, bytes.len(), self.len)?;
         debug_assert!(end <= self.len);
         self.invalidate(offset, bytes.len() as u64);
