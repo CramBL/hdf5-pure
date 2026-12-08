@@ -1694,6 +1694,17 @@ impl FileInner {
         OpenedSource::with_file(self, f)
     }
 
+    /// Calls `f` with the original backend, image format, and current superblock.
+    ///
+    /// Locks the write engine for editable backends during the callback and passes the engine's
+    /// current superblock. The callback uses the supplied source for accesses to this backend.
+    fn with_opened_source_and_superblock<R>(
+        &self,
+        f: impl FnOnce(&OpenedSource<'_>, &Superblock) -> R,
+    ) -> R {
+        OpenedSource::with_file_and_superblock(self, f)
+    }
+
     /// Run a read against a read-write session's file image, choosing the form
     /// its backing can serve: `on_slice` when the session holds the whole file
     /// in memory, so a slice-walking parser borrows the bytes instead of copying
@@ -1997,18 +2008,6 @@ impl FileInner {
     /// Returns the address and length widths validated when this file was opened.
     pub(crate) const fn widths(&self) -> FormatWidths {
         self.widths
-    }
-
-    /// The whole-file byte image when this file is buffered in memory
-    /// ([`open`](Self::open) / [`from_bytes`](Self::from_bytes)); `None` for a
-    /// streaming file ([`open_streaming`](Self::open_streaming)). Cross-file
-    /// object copy ([`File::copy_from`](crate::File::copy_from)) uses this to read
-    /// source objects by absolute address.
-    pub(crate) fn in_memory_image(&self) -> Option<&[u8]> {
-        match &self.backend {
-            Backend::InMemory(data) => Some(data),
-            Backend::Streaming(_) | Backend::Edit(_) => None,
-        }
     }
 
     /// Returns the effective base used to interpret stored addresses in this image.
@@ -3241,8 +3240,12 @@ impl File {
         })
     }
 
-    /// Stages a copy of `src` from a separate buffered file at `dst`.
+    /// Stages a deep copy of the object at `src` in `source` at `dst` for the next
+    /// [`commit`](Self::commit).
     ///
+    /// Accepts any open [`File`] as `source`, including buffered ([`File::open`],
+    /// [`File::from_bytes`]), streaming ([`File::open_streaming`], [`File::from_source`]), and
+    /// read-write ([`File::open_rw`]) files. For a read-write source, reads its committed state.
     /// The source must have the same address and length widths as the destination and no
     /// userblock. Reads the source subtree before returning, so `source` need not outlive this
     /// call. Unsupported source storage is rejected here. [`File::commit`] checks destination
@@ -3254,19 +3257,21 @@ impl File {
     ///
     /// # Errors
     ///
-    /// Returns [`Error::EditUnsupported`] if the source reaches one object through more than one
-    /// hard link, as an alias or a cycle does, [`Error::TraversalLimitExceeded`] if it reaches
-    /// more objects or hard links than a copy reads, and [`Error::ReadOnly`] if this file is
-    /// read-only. Returns [`Error::EditUnsupported`] if the source is streamed, has a userblock,
-    /// has different file widths, or uses source storage that cannot be reproduced. Propagates
-    /// source-read and preparation errors.
+    /// Returns [`Error::ReadOnly`] if this file is read-only, [`Error::FileClosed`] if this file
+    /// has been closed, and [`Error::SwmrStagedUnsupported`] if this file is a SWMR writer.
+    /// Returns [`Error::EditUnsupported`] if `source` has a userblock, has different file
+    /// widths, or uses source storage that cannot be reproduced, if traversing the source subtree
+    /// reaches one object through more than one hard link (as an alias or a cycle does), if
+    /// either path is the root, or if a live buffered appender overlaps `dst`. Returns
+    /// [`Error::TraversalLimitExceeded`] if traversing the source subtree reaches more objects or
+    /// hard links than a copy reads. Propagates source-read and preparation errors.
     pub fn copy_from(&self, source: &File, src: &str, dst: &str) -> Result<(), Error> {
+        self.inner.check_staged_writable()?;
+        let src = ObjectPathBuf::parse(src);
+        let dst = ObjectPathBuf::parse(dst);
+        let tree = WriteEngine::prepare_copy_from(self.inner.widths(), source, &src, &dst)?;
         self.with_mirror_session(Change::Relocating, |session| {
-            session.copy_from(
-                source,
-                &ObjectPathBuf::parse(src),
-                &ObjectPathBuf::parse(dst),
-            )
+            session.stage_copy_from(dst, tree)
         })
     }
 
@@ -4065,14 +4070,20 @@ impl File {
     ///
     /// Holds the write-engine lock for editable backends during the callback. The callback uses
     /// the supplied source for accesses to this backend.
+    #[cfg(test)]
     pub(crate) fn with_opened_source<R>(&self, f: impl FnOnce(&OpenedSource<'_>) -> R) -> R {
         self.inner.with_opened_source(f)
     }
 
-    /// The whole-file byte image when this file is buffered in memory; `None`
-    /// for a streaming file. Used by cross-file object copy.
-    pub(crate) fn in_memory_image(&self) -> Option<&[u8]> {
-        self.inner.in_memory_image()
+    /// Calls `f` with the original backend, image format, and current superblock.
+    ///
+    /// Locks the write engine for editable backends during the callback and passes the engine's
+    /// current superblock. The callback uses the supplied source for accesses to this backend.
+    pub(crate) fn with_opened_source_and_superblock<R>(
+        &self,
+        f: impl FnOnce(&OpenedSource<'_>, &Superblock) -> R,
+    ) -> R {
+        self.inner.with_opened_source_and_superblock(f)
     }
 
     /// The access mode this file was opened under, which a cross-file copy passes
