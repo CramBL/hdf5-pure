@@ -1,19 +1,18 @@
 # hdf5-pure-fs
 
-Implements operating-system file backends, deferred file creation, advisory file locking, and
-file helpers for [hdf5-pure][facade]. Shared definitions come from [hdf5-pure-core][core], and
-portable storage traits, caching, and mutable byte images come from [hdf5-pure-io][io].
+Implements operating-system file backends, deferred file creation, and advisory file locking for
+[hdf5-pure][facade]. Shared definitions come from [hdf5-pure-core][core], and portable storage
+traits, caching, and mutable byte images come from [hdf5-pure-io][io].
 
 Use [hdf5-pure][facade] in applications. This package exports only the hidden
 [`__private`][private] module, which is internal and may change in any release.
 
 ## Scope
 
-This crate requires `std` and performs operating-system file I/O. Its scope covers file-backed
-storage backends and borrowed file readers, deferred file creation, non-blocking advisory file
-locking, and file helpers for opening, reading, writing, and loading mirror images. HDF5 file
-sessions, crash ordering, and format semantics stay in [hdf5-pure][facade] and the portable
-implementation crates.
+This crate requires `std` and performs operating-system file I/O. Its scope covers positioned
+file-backed storage backends, borrowed file readers, deferred file creation, and non-blocking
+advisory file locking. HDF5 file sessions, crash ordering, and format semantics stay in
+[hdf5-pure][facade] and the portable implementation crates.
 
 ## Shared requirements
 

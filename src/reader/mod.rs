@@ -1,6 +1,8 @@
 //! Reading API: File, Dataset, and Group handles for reading HDF5 files.
 
 use std::collections::HashMap;
+use std::fs;
+use std::io::{Read, Seek, SeekFrom};
 use std::num::{NonZeroU64, NonZeroUsize};
 use std::path::Path;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
@@ -24,7 +26,7 @@ use hdf5_pure_core::__private::MetadataBytesExt;
 use hdf5_pure_core::__private::ReadAt;
 use hdf5_pure_core::MetadataBytes;
 use hdf5_pure_data::__private::{self as data, CheckedVlDescriptors, ElementDecoder};
-use hdf5_pure_fs::__private as os_fs;
+use hdf5_pure_fs::__private::FileBackend;
 
 #[cfg(test)]
 use crate::FileSpacePageSize;
@@ -900,10 +902,10 @@ impl DatasetAccessProperties {
 ///
 /// # Errors
 ///
-/// Returns an [`io::Error`](std::io::Error) if opening the file, seeking to its end, or reading
+/// Returns an [`io::Error`](std::io::Error) if opening the file, reading its metadata, or reading
 /// it fails.
 pub fn is_hdf5<P: AsRef<std::path::Path>>(path: P) -> std::io::Result<bool> {
-    let source = os_fs::open_read_seek(path)?;
+    let source = FileBackend::open(path)?;
     superblock::find_signature(&SourceReader::new(&source))
         .map(|address| address.is_some())
         .map_err(std::io::Error::other)
@@ -1041,7 +1043,7 @@ impl FileInner {
         path: P,
         properties: FileAccessProperties,
     ) -> Result<Self, Error> {
-        let bytes = os_fs::read_file(path.as_ref()).map_err(Error::Io)?;
+        let bytes = fs::read(path.as_ref()).map_err(Error::Io)?;
         let write_mark = properties.write_mark_policy;
         let inner = Self::from_bytes_with_options(bytes, properties)?;
         // The status-flag check belongs to every open that reads the live file
@@ -1064,7 +1066,7 @@ impl FileInner {
     ///
     /// This lets a host read a file larger than its address space — the original
     /// motivation being 32-bit targets reading multi-gigabyte files (issue #27).
-    /// Metadata and dataset chunks are read through a `ReadSeekSource`, so peak
+    /// Metadata and dataset chunks are read through [`FileBackend`], so peak
     /// memory stays close to one chunk plus the metadata being parsed. Chunks
     /// that sit next to each other on disk are fetched together, in reads of at
     /// most 256 KiB (a larger chunk is read on its own), which is what makes a
@@ -1087,7 +1089,7 @@ impl FileInner {
         path: P,
         properties: FileAccessProperties,
     ) -> Result<Self, Error> {
-        let source = os_fs::open_read_seek(path.as_ref()).map_err(Error::Io)?;
+        let source = FileBackend::open(path.as_ref()).map_err(Error::Io)?;
         Self::streaming(
             source,
             AccessMode::ReadOnly,
@@ -1104,7 +1106,7 @@ impl FileInner {
         path: &std::path::Path,
         access_mode: AccessMode,
     ) -> Result<Self, Error> {
-        let source = os_fs::open_read_seek(path).map_err(Error::Io)?;
+        let source = FileBackend::open(path).map_err(Error::Io)?;
         Self::streaming(
             source,
             access_mode,
@@ -1196,8 +1198,8 @@ impl FileInner {
         path: P,
         properties: FileAccessProperties,
     ) -> Result<Self, Error> {
-        let mut handle = os_fs::open_read(path.as_ref()).map_err(Error::Io)?;
-        let data = os_fs::read_all_from_start(&mut handle).map_err(Error::Io)?;
+        let mut handle = fs::File::open(path.as_ref()).map_err(Error::Io)?;
+        let data = read_all_from_start(&mut handle).map_err(Error::Io)?;
         let (superblock, widths, opened) = Self::parse_superblock(data.as_slice())?;
         if superblock.version() != SWMR_SUPERBLOCK_VERSION {
             opened.require_complete(data.len() as u64)?;
@@ -1847,7 +1849,7 @@ impl FileInner {
         const MAX_ATTEMPTS: u32 = 100;
         let mut last_err = None;
         for attempt in 0..MAX_ATTEMPTS {
-            let data = os_fs::read_all_from_start(handle).map_err(Error::Io)?;
+            let data = read_all_from_start(handle).map_err(Error::Io)?;
             match Self::parse_superblock(data.as_slice()) {
                 Ok((superblock, widths, opened)) => {
                     self.backend = Backend::InMemory(data);
@@ -2554,9 +2556,9 @@ impl File {
 
     /// Opens the HDF5 file at `path`, fetching metadata and data on demand.
     ///
-    /// Metadata and dataset chunks are read through [`ReadSeekSource`], so memory use depends on
-    /// the metadata being parsed and the chunks being read. The file may be larger than the
-    /// process address space.
+    /// Metadata and dataset chunks are read directly from the file with positioned reads, so
+    /// memory use depends on the metadata being parsed and the chunks being read. The file may be
+    /// larger than the process address space.
     ///
     /// # Errors
     ///
@@ -2660,9 +2662,8 @@ impl File {
     /// # Ok::<(), hdf5_pure::Error>(())
     /// ```
     ///
-    /// A `Read + Seek` needs none of that: wrap it in [`ReadSeekSource`].
-    /// Reading a *file* that way is [`open_streaming`](Self::open_streaming),
-    /// which does the wrapping for you.
+    /// A `Read + Seek` needs none of that: wrap it in [`ReadSeekSource`]. For a
+    /// filesystem path, use [`open_streaming`](Self::open_streaming).
     pub fn from_source<S: Source + Send + Sync + 'static>(source: S) -> Result<Self, Error> {
         Ok(File {
             inner: Arc::new(FileInner::from_source(source)?),
@@ -3128,7 +3129,7 @@ impl File {
         let mut builder = crate::writer::FileBuilder::new();
         builder.with_create_properties(create);
         let bytes = builder.finish()?;
-        os_fs::write_file(path.as_ref(), bytes).map_err(Error::Io)?;
+        fs::write(path.as_ref(), bytes).map_err(Error::Io)?;
         Self::open_rw_with_options(path, access)
     }
 
@@ -8495,6 +8496,13 @@ fn repack_link_error(error: LinkStorageError) -> Error {
             "a group's links or link-info metadata cannot be reproduced".into(),
         ),
     }
+}
+
+fn read_all_from_start(file: &mut fs::File) -> std::io::Result<Vec<u8>> {
+    file.seek(SeekFrom::Start(0))?;
+    let mut bytes = Vec::new();
+    file.read_to_end(&mut bytes)?;
+    Ok(bytes)
 }
 
 /// Returns the root-relative path an error reports an object by, and the empty string for a

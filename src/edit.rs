@@ -287,7 +287,6 @@ use hdf5_pure_core::__private::NonZeroByteLength;
 use hdf5_pure_core::PhysicalAddress;
 use hdf5_pure_format::__private::FreeSpaceManagerHeader;
 use hdf5_pure_format::__private::write;
-use hdf5_pure_fs::__private as os_fs;
 use hdf5_pure_metadata::__private::ObjectHeaderChunk;
 use hdf5_pure_space::__private as free_space;
 use hdf5_pure_space::__private::AllocationClass;
@@ -1670,34 +1669,31 @@ impl WriteEngine {
 
     /// Reads `file` from offset 0 into a [`MirrorImage`] backed by [`FileBackend`].
     ///
-    /// Rewinds first because opening metadata reads leave the file cursor past offset 0.
-    ///
     /// # Errors
     ///
-    /// Returns [`Error::Io`] if seeking or reading the file fails.
+    /// Returns [`Error::Io`] if querying file metadata or reading the file fails, or
+    /// [`Error::Format`] with [`FormatError::ValueTooLargeForPlatform`] if the file length exceeds
+    /// `usize::MAX`.
     #[cfg(not(test))]
     fn read_mirror(file: FileBackend) -> Result<MirrorImage<FileBackend>, Error> {
-        os_fs::read_mirror(file.into_std()).map_err(Error::Io)
+        let data = read_backend_bytes(&file)?;
+        Ok(MirrorImage::new(file, data))
     }
 
     /// Reads `file` from offset 0 into a [`MirrorImage`] backed by [`LoggedStore`] and
     /// [`FileBackend`].
     ///
-    /// Rewinds first because opening metadata reads leave the file cursor past offset 0.
-    ///
     /// # Errors
     ///
-    /// Returns [`Error::Io`] if seeking or reading the file fails.
+    /// Returns [`Error::Io`] if querying file metadata or reading the file fails, or
+    /// [`Error::Format`] with [`FormatError::ValueTooLargeForPlatform`] if the file length exceeds
+    /// `usize::MAX`.
     #[cfg(test)]
     pub(crate) fn read_mirror(
         file: FileBackend,
     ) -> Result<MirrorImage<LoggedStore<FileBackend>>, Error> {
-        let mut handle = file.into_std();
-        let data = os_fs::read_all_from_start(&mut handle).map_err(Error::Io)?;
-        Ok(MirrorImage::new(
-            LoggedStore::new(FileBackend::from_std(handle).map_err(Error::Io)?),
-            data,
-        ))
+        let data = read_backend_bytes(&file)?;
+        Ok(MirrorImage::new(LoggedStore::new(file), data))
     }
 
     /// Opens a session with tolerant persisted free-space recovery.
@@ -1776,19 +1772,16 @@ impl WriteEngine {
         )
             -> Result<Box<dyn FileImage<Error = io::Error> + Send + Sync>, Error>,
     ) -> Result<OpeningSession, Error> {
-        let handle = os_fs::open_read_write(path).map_err(Error::Io)?;
+        let mut file = FileBackend::open_rw(path).map_err(Error::Io)?;
         // Acquire the exclusive lock before reading or mutating; the retained
-        // `handle` holds it for the session's life. A `None` policy (SWMR) never
+        // `file` holds it for the session's life. A `None` policy (SWMR) never
         // reaches `acquire_exclusive`, so no lock is ever taken.
         if let Some(policy) = lock {
-            file_lock::acquire_exclusive(&handle, policy, path)?;
+            file_lock::acquire_exclusive(&file, policy, path)?;
         }
-        let file = FileBackend::from_std(handle).map_err(Error::Io)?;
-        let len = ByteStore::len(&file).map_err(Error::Io)?;
-        // Read the superblock through the handle itself, before any image owns
-        // it. `probe` borrows, so it is gone by the time `build` takes the
-        // handle; it leaves the handle's cursor wherever its last read ended,
-        // which is why the mirror positions the handle before reading it whole.
+        let len = file.refresh_len().map_err(Error::Io)?;
+        // Read opening metadata through `file` before handing ownership to `build`.
+        // `probe` borrows `file` for positioned reads and ends before `build` takes it.
         let probe = crate::image::BorrowedHandle::new(&file, len);
         let located = match policy {
             PersistedFreeSpacePolicy::Strict => {
@@ -3425,6 +3418,13 @@ impl crate::reference_patch::PatchTarget for WriteEngine {
     fn write(&mut self, at: PhysicalAddress, bytes: &[u8]) -> Result<(), Error> {
         self.image.write_at(at.get(), bytes).map_err(Error::from)
     }
+}
+
+fn read_backend_bytes(file: &FileBackend) -> Result<Vec<u8>, Error> {
+    let len = ByteLength::new(ByteStore::len(file).map_err(Error::Io)?).to_usize()?;
+    let mut data = vec![0; len];
+    ByteStore::read_exact_at(file, 0, &mut data).map_err(Error::Io)?;
+    Ok(data)
 }
 
 #[cfg(test)]

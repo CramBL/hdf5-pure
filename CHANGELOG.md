@@ -73,7 +73,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 ### Fixed
 
 - Fixed `File::open_streaming` and related file-opening operations reporting a format error or
-  losing I/O error details when seeking to the end of the file fails
+  losing I/O error details when determining the file length fails
   ([#1513](https://github.com/CramBL/hdf5-pure/pull/1513)).
 - Fixed `Dataset::fill_time` and related reads accepting trailing bytes after a fill value or
   filter pipeline stored in the shared-message heap ([#1439](https://github.com/CramBL/hdf5-pure/pull/1439)).
