@@ -12,13 +12,10 @@ use super::file_image::FileImage;
 use super::store::{self, ByteStore, ImageError};
 use super::zeros;
 
-/// A whole-file in-memory mirror plus the backing store it mirrors, kept
-/// byte-for-byte in sync.
+/// A whole-file in-memory mirror paired with the [`ByteStore`] it mirrors.
 ///
-/// This is the backing `File::open_rw` falls back to for a file the bounded
-/// engine cannot edit, and the one `MemoryStrategy::Mirrored` always takes:
-/// reads access the in-memory slice without reading from the backing store,
-/// at the cost of holding the entire file resident.
+/// Reads come from the in-memory slice without reading from the backing store, at the cost of
+/// holding the entire file resident. [`FileImage::as_slice`] returns that slice directly.
 ///
 /// Every mutation reaches the store *before* updating the mirror, so a failed
 /// write can leave the mirror behind the store but never ahead of it. That
@@ -32,7 +29,7 @@ use super::zeros;
 /// updated after the write is accepted, so a rejected write never enters it,
 /// and the reads that plan the next edit come from the mirror, which is current
 /// by construction.
-pub(crate) struct MirrorImage<S: ByteStore> {
+pub struct MirrorImage<S: ByteStore> {
     writes: BufferedWrites<S>,
     data: Vec<u8>,
 }
@@ -41,7 +38,7 @@ impl<S: ByteStore> MirrorImage<S> {
     /// Wraps a backing `store` and the `data` already read from it.
     ///
     /// The caller is responsible for ensuring that `data` matches the store contents.
-    pub(crate) fn new(store: S, data: Vec<u8>) -> Self {
+    pub fn new(store: S, data: Vec<u8>) -> Self {
         let stored_len = data.len() as u64;
         Self {
             writes: BufferedWrites::new(store, stored_len),
@@ -68,7 +65,6 @@ impl<S: ByteStore> Source for MirrorImage<S> {
 impl<S: ByteStore> FileImage for MirrorImage<S> {
     type Error = S::Error;
 
-    #[cfg(test)]
     fn disk_bytes(&self) -> Result<Vec<u8>, ImageError<S::Error>> {
         self.writes.disk_bytes()
     }

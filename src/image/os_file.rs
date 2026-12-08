@@ -3,7 +3,7 @@
 use std::fs;
 use std::io::{self, Read, Seek, SeekFrom, Write};
 
-use super::store::ByteStore;
+use super::ByteStore;
 
 /// A [`ByteStore`] backed by a [`fs::File`].
 ///

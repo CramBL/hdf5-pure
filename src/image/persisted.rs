@@ -5,12 +5,13 @@ use std::io;
 
 use hdf5_pure_core::__private::{ByteLength, FileRange};
 use hdf5_pure_core::{FormatError, Source};
+use hdf5_pure_io::__private as image_io;
 
 use crate::error::Error;
 use crate::free_sections::{self, ManagerLocation};
 
+use super::ImageError;
 use super::os_file::OsFile;
-use super::store::{self, ImageError};
 
 /// A borrowed file source for parsing before an editing image is built.
 ///
@@ -70,7 +71,7 @@ impl Source for BorrowedHandle<'_> {
             len,
             io_error,
         } = self;
-        store::read_bounded(*file, *len, offset, buf).map_err(|error| match error {
+        image_io::read_bounded(*file, *len, offset, buf).map_err(|error| match error {
             ImageError::Format(error) => error,
             ImageError::Storage(error) => {
                 let message = error.to_string();
@@ -111,7 +112,7 @@ impl free_sections::PersistedManagerSource for PersistedHandle<'_> {
             .into());
         }
         let mut bytes = vec![0; ByteLength::new(range.length()).to_usize()?];
-        store::read_bounded(file, len, range.start().get(), &mut bytes)?;
+        image_io::read_bounded(file, len, range.start().get(), &mut bytes)?;
         Ok(bytes)
     }
 

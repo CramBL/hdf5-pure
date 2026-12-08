@@ -9,8 +9,8 @@ use hdf5_pure_core::__private::FileRange;
 use hdf5_pure_core::{FormatError, MetadataCacheConfig, PhysicalAddress, Source};
 use rstest::rstest;
 
-use super::super::store;
-use super::super::{
+use super::store;
+use super::{
     BufferedWrites, ByteStore, FileImage, HandleImage, ImageError, MirrorImage, WriteBuffering,
 };
 

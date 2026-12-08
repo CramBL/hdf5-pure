@@ -12,7 +12,12 @@ use hdf5_pure_core::FormatError;
 /// supply positioned reads, writes, resizing, and durability barriers for
 /// [`BufferedWrites`](super::BufferedWrites) and the
 /// [`FileImage`](super::FileImage) backings.
-pub(crate) trait ByteStore {
+#[expect(
+    clippy::len_without_is_empty,
+    reason = "ByteStore::len queries the backing store's byte length, and callers do not query \
+              emptiness separately"
+)]
+pub trait ByteStore {
     /// The error type returned by storage operations.
     type Error: fmt::Display;
 
@@ -63,7 +68,7 @@ pub(crate) trait ByteStore {
 
 /// An error from an editing image or its backing [`ByteStore`].
 #[derive(Clone, Debug, Eq, PartialEq)]
-pub(crate) enum ImageError<E> {
+pub enum ImageError<E> {
     /// A [`FormatError`] from the image layer, including bounds checks and clean-gap reads.
     Format(FormatError),
     /// An error returned by the backing [`ByteStore`].
@@ -73,7 +78,7 @@ pub(crate) enum ImageError<E> {
 impl<E: fmt::Display> ImageError<E> {
     /// Converts this error into a [`FormatError`], formatting a storage error into
     /// [`FormatError::Source`].
-    pub(crate) fn into_format_error(self) -> FormatError {
+    pub fn into_format_error(self) -> FormatError {
         match self {
             Self::Format(error) => error,
             Self::Storage(error) => FormatError::Source(format!("{error}")),
@@ -111,7 +116,7 @@ impl<E: CoreError + 'static> CoreError for ImageError<E> {
 ///
 /// Returns [`ImageError::Format`] if the range overflows `u64` or exceeds `available`. Returns
 /// [`ImageError::Storage`] if [`ByteStore::read_exact_at`] fails.
-pub(super) fn read_bounded<S: ByteStore>(
+pub fn read_bounded<S: ByteStore>(
     store: &S,
     available: u64,
     offset: u64,
@@ -129,11 +134,7 @@ pub(super) fn read_bounded<S: ByteStore>(
 ///
 /// Returns [`FormatError::OffsetOverflow`] if `offset + len` overflows `u64`, or
 /// [`FormatError::UnexpectedSourceEof`] if the end exceeds `available`.
-pub(super) fn checked_range_end(
-    offset: u64,
-    len: usize,
-    available: u64,
-) -> Result<u64, FormatError> {
+pub fn checked_range_end(offset: u64, len: usize, available: u64) -> Result<u64, FormatError> {
     let end = offset
         .checked_add(len as u64)
         .ok_or(FormatError::OffsetOverflow {

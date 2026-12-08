@@ -4,10 +4,10 @@ use std::path::Path;
 
 use hdf5_pure_core::__private::FileRange;
 use hdf5_pure_core::{FormatError, PhysicalAddress};
+use hdf5_pure_io::__private::zeros::ZERO_BATCH_BYTES;
 use rstest::rstest;
 use test_util::disk_log::{self, DiskOp, IoEvent};
 
-use super::super::zeros::ZERO_BATCH_BYTES;
 use super::super::{
     FileImage, HandleImage, ImageError, LoggedStore, MirrorImage, OsFile, WriteBuffering,
 };

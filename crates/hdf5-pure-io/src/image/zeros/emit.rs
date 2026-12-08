@@ -6,15 +6,8 @@ use hdf5_pure_core::__private::FileRange;
 use hdf5_pure_core::FormatError;
 
 /// Errors returned by [`emit_with_scratch`].
-#[cfg_attr(
-    not(test),
-    expect(
-        dead_code,
-        reason = "error type for emit_with_scratch; current library callers use emit"
-    )
-)]
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub(crate) enum ZeroEmitError<E> {
+pub enum ZeroEmitError<E> {
     /// The caller passed an empty scratch buffer for a nonempty range.
     EmptyScratch,
     /// The write callback returned an error.
@@ -47,7 +40,7 @@ impl<E: CoreError + 'static> CoreError for ZeroEmitError<E> {
 ///
 /// Returns [`FormatError::UnexpectedSourceEof`] if a nonempty range extends beyond `length`
 /// without starting there.
-pub(crate) fn appends(range: FileRange, length: u64) -> Result<bool, FormatError> {
+pub fn appends(range: FileRange, length: u64) -> Result<bool, FormatError> {
     if range.length() == 0 {
         return Ok(false);
     }
@@ -71,10 +64,7 @@ pub(crate) fn appends(range: FileRange, length: u64) -> Result<bool, FormatError
 /// # Errors
 ///
 /// Returns the callback's error if writing a batch fails. Stops calling `write` after that error.
-pub(crate) fn emit<E>(
-    range: FileRange,
-    write: impl FnMut(u64, &[u8]) -> Result<(), E>,
-) -> Result<(), E> {
+pub fn emit<E>(range: FileRange, write: impl FnMut(u64, &[u8]) -> Result<(), E>) -> Result<(), E> {
     if range.length() == 0 {
         return Ok(());
     }
@@ -92,14 +82,7 @@ pub(crate) fn emit<E>(
 ///
 /// Returns [`ZeroEmitError::EmptyScratch`] if `range` is nonempty and `scratch` is empty.
 /// Returns [`ZeroEmitError::Write`] if `write` returns an error, stopping after that batch.
-#[cfg_attr(
-    not(test),
-    expect(
-        dead_code,
-        reason = "entry point for caller-supplied scratch buffers; current library callers use emit"
-    )
-)]
-pub(crate) fn emit_with_scratch<E>(
+pub fn emit_with_scratch<E>(
     range: FileRange,
     scratch: &mut [u8],
     write: impl FnMut(u64, &[u8]) -> Result<(), E>,
@@ -150,4 +133,4 @@ fn bounded_length(remaining: u64, limit: usize) -> usize {
 }
 
 /// The maximum scratch buffer length allocated by [`emit`].
-pub(crate) const ZERO_BATCH_BYTES: usize = 64 * 1024;
+pub const ZERO_BATCH_BYTES: usize = 64 * 1024;

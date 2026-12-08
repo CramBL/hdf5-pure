@@ -1,18 +1,18 @@
 # hdf5-pure-io
 
-Implements portable HDF5 storage I/O traits, read caching, and in-memory backends for
-[hdf5-pure][facade]. Shared definitions come from [hdf5-pure-core][core]. Filesystem storage,
-file locking, and crash-safe durability belong to [hdf5-pure-fs][fs].
+Implements portable HDF5 storage I/O traits, read caching, sequential emission, and mutable byte
+images for [hdf5-pure][facade]. Shared definitions come from [hdf5-pure-core][core]. Filesystem
+storage, file locking, and crash-safe durability belong to [hdf5-pure-fs][fs].
 
 Use [hdf5-pure][facade] in applications. This package exports only the hidden
 [`__private`][private] module, which is internal and may change in any release.
 
 ## Scope
 
-This crate defines random-access byte sources and sinks, bounded metadata caching, and in-memory
-storage implementations over caller-supplied buffers or abstract I/O adapters. It builds with
-`no_std` and `alloc` by default, with an optional `std` feature for `std::io` adapters, and
-performs no filesystem I/O.
+This crate defines random-access byte sources, bounded metadata caching, coalesced chunk reads,
+sequential byte sinks and emission, and mutable byte images with write buffering over abstract
+backing stores. It builds with `no_std` and `alloc` by default, with an optional `std` feature for
+`std::io` adapters, and performs no filesystem I/O.
 
 ## Shared requirements
 

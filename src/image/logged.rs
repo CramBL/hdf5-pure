@@ -5,7 +5,7 @@ use std::io::{self, Write};
 
 use test_util::disk_log;
 
-use super::store::ByteStore;
+use super::ByteStore;
 
 /// A [`ByteStore`] wrapper that routes reads, writes, resizes, and synchronizations through
 /// [`test_util::disk_log`].
