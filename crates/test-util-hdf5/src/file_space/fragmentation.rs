@@ -123,7 +123,7 @@ pub fn bounded_options(policy: PersistedFreeSpacePolicy) -> FileAccessProperties
 ///
 /// Panics if opening, reading, or closing fails, or the file has no persisted-manager report.
 pub fn persisted(path: &Path) -> PersistedFreeSections {
-    let file = File::open_streaming(path).unwrap();
+    let file = File::open(path).unwrap();
     let report = file.persisted_free_sections().unwrap().unwrap();
     file.close().unwrap();
     report

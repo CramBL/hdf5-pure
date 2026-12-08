@@ -253,7 +253,7 @@ fn byte_array_appends_preserve_big_endian_base_metadata<const N: usize>(
         assert_eq!(target.datatype().unwrap(), datatype);
         assert_eq!(target.read::<[u8; N]>().unwrap(), values);
     }
-    let file = File::open_streaming(&path).unwrap();
+    let file = File::open(&path).unwrap();
     let target = file.dataset("values").unwrap();
     assert_eq!(target.datatype().unwrap(), datatype);
     assert_eq!(target.read::<[u8; N]>().unwrap(), values);

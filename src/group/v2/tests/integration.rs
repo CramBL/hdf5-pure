@@ -369,7 +369,7 @@ fn a_link_target_that_overflows_the_base_address_is_refused() {
     std::fs::write(&path, &bytes).unwrap();
     for read in [
         crate::reader::File::from_bytes(bytes.clone()).unwrap(),
-        crate::reader::File::open_streaming(&path).unwrap(),
+        crate::reader::File::open(&path).unwrap(),
     ] {
         assert_eq!(read.dataset("d").unwrap().read::<i32>().unwrap(), [1, 2, 3]);
     }
@@ -391,10 +391,7 @@ fn a_link_target_that_overflows_the_base_address_is_refused() {
 
     for (backend, file) in [
         ("buffered", crate::reader::File::from_bytes(bytes).unwrap()),
-        (
-            "streaming",
-            crate::reader::File::open_streaming(&path).unwrap(),
-        ),
+        ("streaming", crate::reader::File::open(&path).unwrap()),
     ] {
         let err = file.dataset("d").unwrap_err();
         assert!(

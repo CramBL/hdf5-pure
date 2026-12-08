@@ -93,7 +93,7 @@ fn root_relocation_stores_relative_address_in_userblock_image(#[case] libver: Li
     let encoded = std::fs::read(&path).unwrap();
     assert_ne!(superblock::root_header_address(&encoded, 512), before);
     assert_eq!(&encoded[..512], vec![0; 512]);
-    let file = File::open_streaming(&path).unwrap();
+    let file = File::open(&path).unwrap();
     assert_eq!(
         file.superblock().root_group_address.get(),
         superblock::root_header_address(&encoded, 512)

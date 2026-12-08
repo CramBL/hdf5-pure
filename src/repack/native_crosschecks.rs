@@ -165,9 +165,9 @@ fn repack_rejects_unsupported_link_storage_before_publication_and_can_drop_it(
         "filtered"
     };
     let source = if streaming {
-        File::open_streaming(&path)
-    } else {
         File::open(&path)
+    } else {
+        File::from_bytes(std::fs::read(&path).unwrap())
     }
     .unwrap();
     let header = source.group(group_path).unwrap().header_address().unwrap();
@@ -401,9 +401,9 @@ fn repack_preserves_complete_link_metadata(
     let destination = directory.path().join("repacked.h5");
     dense_links::write_repack_link_fixture(&source_path, order, group_path, count);
     let source = if streaming {
-        File::open_streaming(&source_path)
-    } else {
         File::open(&source_path)
+    } else {
+        File::from_bytes(std::fs::read(&source_path).unwrap())
     }
     .unwrap();
     let before = read_links(&source, group_path);

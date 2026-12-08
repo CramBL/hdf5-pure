@@ -126,7 +126,7 @@ fn repack_rebuilds_a_native_persistent_page_files_allocation_policy(
             .with_threshold(0)
             .with_page_size(FileSpacePageSize::try_from(8192).unwrap())
     });
-    let source = File::open_streaming(&src).unwrap();
+    let source = File::open(&src).unwrap();
     assert_eq!(source.file_space_settings().unwrap(), Some(source_settings));
     let source_info = source.file_space_info().unwrap().unwrap();
     assert!(
@@ -149,7 +149,7 @@ fn repack_rebuilds_a_native_persistent_page_files_allocation_policy(
         options = options.with_file_space_settings(expected);
     }
     hdf5_pure::repack(&src, &dst, &options).unwrap();
-    let output = File::open_streaming(&dst).unwrap();
+    let output = File::open(&dst).unwrap();
     assert_eq!(output.file_space_settings().unwrap(), Some(expected));
     let output_info = output.file_space_info().unwrap().unwrap();
     let dataset = output.dataset("values").unwrap();
@@ -270,7 +270,7 @@ fn repack_policy_overrides_preserve_native_encoded_chunks_with_skipped_filters(
 
 fn encoded_chunks(path: &Path, dataset_path: &str) -> Vec<(Vec<u64>, u32, Vec<u8>)> {
     let bytes = std::fs::read(path).unwrap();
-    let file = File::open_streaming(path).unwrap();
+    let file = File::open(path).unwrap();
     let dataset = file.dataset(dataset_path).unwrap();
     let mut chunks = dataset.chunks().unwrap();
     chunks.sort_by(|left, right| left.offset.cmp(&right.offset));
@@ -2835,8 +2835,8 @@ fn assert_native_metadata_tree(
     settings: Option<FileSpaceSettings>,
     values: &[i32],
 ) {
-    let source = File::open_streaming(source_path).unwrap();
-    let output = File::open_streaming(output_path).unwrap();
+    let source = File::open(source_path).unwrap();
+    let output = File::open(output_path).unwrap();
     let native = libhdf5::File::open(output_path).unwrap();
     let native_source = libhdf5::File::open(source_path).unwrap();
     assert_eq!(source.file_space_settings().unwrap(), settings);

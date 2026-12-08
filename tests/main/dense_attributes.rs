@@ -91,8 +91,8 @@ fn node_checksums(image: &[u8], corruption: NodeCorruption) -> (u32, u32) {
 fn assert_node_error(image: &[u8], expected: FormatError) {
     let path = temp::temp_path("malformed_dense_attributes.h5");
     std::fs::write(&path, image).unwrap();
-    let buffered = File::open(&path).unwrap();
-    let streaming = File::open_streaming(&path).unwrap();
+    let buffered = File::from_bytes(image.to_vec()).unwrap();
+    let streaming = File::open(&path).unwrap();
     let buffered_dataset = buffered.dataset("data").unwrap();
     let streaming_dataset = streaming.dataset("data").unwrap();
     let buffered_error = buffered_dataset.attrs().unwrap_err();

@@ -288,7 +288,7 @@ fn a_list_indexed_shared_message_file_reads_back_whole() {
 #[cfg(target_endian = "little")]
 fn the_streaming_backend_resolves_shared_messages_too() {
     let fixture = list_fixture(3);
-    let file = File::open_streaming(&fixture.path).expect("streaming open");
+    let file = File::open(&fixture.path).expect("streaming open");
     for i in 0..3i32 {
         let group = file.group(&format!("g{i}")).unwrap();
         assert_eq!(

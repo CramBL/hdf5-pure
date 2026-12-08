@@ -2511,27 +2511,28 @@ impl File {
         })
     }
 
-    /// Opens the HDF5 file at `path`, fetching metadata and data on demand.
+    /// Opens the HDF5 file at `path`, delegating to [`File::open`].
     ///
-    /// Metadata and dataset chunks are read directly from the file with positioned reads, so
-    /// memory use depends on the metadata being parsed and the chunks being read. The file may be
-    /// larger than the process address space.
+    /// Deprecated alias for [`File::open`], which reads metadata and dataset storage on demand
+    /// with positioned I/O.
     ///
     /// # Errors
     ///
-    /// Returns [`FormatError::TruncatedFile`] through [`Error::Format`] if the physical file is
-    /// shorter than the recorded EOF after relocation. Bytes after that position are permitted.
-    /// Returns [`Error::FileMarkedInUse`] if the version-3 superblock's status flags mark the file
-    /// as open for writing.
+    /// Returns the same errors as [`File::open`].
+    #[deprecated(note = "use `File::open` instead")]
     pub fn open_streaming<P: AsRef<std::path::Path>>(path: P) -> Result<Self, Error> {
         Self::open(path)
     }
 
-    /// Opens the HDF5 file at `path` for on-demand reads with explicit access properties.
+    /// Opens the HDF5 file at `path` with explicit access properties, delegating to
+    /// [`File::open_with_options`].
+    ///
+    /// Deprecated alias for [`File::open_with_options`].
     ///
     /// # Errors
     ///
-    /// Returns the same errors as [`File::open_streaming`], subject to `properties`.
+    /// Returns the same errors as [`File::open_with_options`].
+    #[deprecated(note = "use `File::open_with_options` instead")]
     pub fn open_streaming_with_options<P: AsRef<std::path::Path>>(
         path: P,
         properties: FileAccessProperties,

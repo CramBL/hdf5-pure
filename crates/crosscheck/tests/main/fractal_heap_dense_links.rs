@@ -67,7 +67,7 @@ fn reads_c_written_dense_link_groups_across_sizes() {
         write_dense_group(&path, n);
 
         // Buffered reader: every link resolves to the right dataset value.
-        let buffered = File::open(&path).unwrap();
+        let buffered = File::from_bytes(std::fs::read(&path).unwrap()).unwrap();
         for i in 0..n {
             let v = buffered
                 .dataset(format!("g/d{i}").as_str())
@@ -79,7 +79,7 @@ fn reads_c_written_dense_link_groups_across_sizes() {
 
         // Streaming reader: exercises the on-demand indirect-block window sizing
         // (`indirect_block_entries_len`), which shares the same row classifier.
-        let streaming = File::open_streaming(&path).unwrap();
+        let streaming = File::open(&path).unwrap();
         for i in 0..n {
             let v = streaming
                 .dataset(format!("g/d{i}").as_str())
@@ -719,9 +719,9 @@ impl Source for DenseNodeCountingSource {
 
 fn open_dense_reader(path: &Path, streaming: bool) -> File {
     if streaming {
-        File::open_streaming(path)
-    } else {
         File::open(path)
+    } else {
+        File::from_bytes(std::fs::read(path).unwrap())
     }
     .unwrap()
 }
@@ -850,9 +850,9 @@ fn caller_supplied_regions_parse_c_written_heap_blocks(
         assert_eq!(header.managed_objects_count, count as u64);
     }
     let reader = if streaming {
-        File::open_streaming(&path)
-    } else {
         File::open(&path)
+    } else {
+        File::from_bytes(std::fs::read(&path).unwrap())
     }
     .unwrap();
     let group = reader.group("g").unwrap();
@@ -934,7 +934,7 @@ fn edits_reject_corrupt_checksummed_direct_blocks() {
     let computed = hdf5_pure_format::__private::jenkins_lookup3(&zeroed);
     std::fs::write(&path, &bytes).unwrap();
     assert_eq!(
-        File::open(&path)
+        File::from_bytes(bytes.clone())
             .unwrap()
             .dataset("g/d0")
             .unwrap()
@@ -943,7 +943,7 @@ fn edits_reject_corrupt_checksummed_direct_blocks() {
         vec![0]
     );
     assert_eq!(
-        File::open_streaming(&path)
+        File::open(&path)
             .unwrap()
             .dataset("g/d0")
             .unwrap()

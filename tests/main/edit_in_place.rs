@@ -2117,7 +2117,7 @@ impl PositionedCopySource {
                 let bytes = std::fs::read(path).unwrap();
                 File::from_source(ReadSeekSource::new(Cursor::new(bytes)).unwrap()).unwrap()
             }
-            Self::Streaming => File::open_streaming(path).unwrap(),
+            Self::Streaming => File::open(path).unwrap(),
         }
     }
 }

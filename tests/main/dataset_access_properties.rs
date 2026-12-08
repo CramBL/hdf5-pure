@@ -127,7 +127,7 @@ fn streaming_backend_honors_per_dataset_override() {
     let (_dir, path) = write_fixture();
     let expected: Vec<i32> = (0..256).collect();
     let override_cfg = ChunkCacheConfig::disabled();
-    let file = File::open_streaming(&path).unwrap();
+    let file = File::open(&path).unwrap();
 
     let ds = file
         .dataset_with_options(

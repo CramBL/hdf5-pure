@@ -1,21 +1,22 @@
-//! End-to-end tests for `File::open_streaming` (issue #27).
+//! End-to-end tests for positioned on-demand reads through `File::open` and
+//! `File::from_source`.
 //!
-//! Writes a real HDF5 file, then reads every dataset both via the buffered
-//! `File::open` and the lazy `File::open_streaming`, asserting identical
-//! results. This exercises the whole streaming stack end to end: superblock
-//! detection, v2 group path resolution, object-header parsing, and contiguous /
-//! Fixed-Array / Extensible-Array chunked data reads — all from a `Read + Seek`
-//! source that never buffers the whole file.
+//! Compares positioned path reads against in-memory `File::from_bytes` reads
+//! across contiguous, Fixed-Array, and Extensible-Array datasets, groups,
+//! attributes, and metadata-cache budgets.
+
+use std::io::ErrorKind;
 
 use hdf5_pure::{
-    ChunkCacheConfig, Error, File, FileAccessProperties, FileBuilder, MetadataCacheConfig,
+    ChunkCacheConfig, Error, File, FileAccessProperties, FileBuilder, FormatError,
+    MetadataCacheConfig,
 };
 use rstest::rstest;
 use test_util::dense_attributes::Fixture as DenseAttributeFixture;
 use test_util_hdf5::dataset::Unlimited;
 
 #[test]
-fn open_streaming_matches_buffered() {
+fn file_open_matches_in_memory_reads() {
     let path = test_util::temp::temp_path("streaming.h5");
 
     let contig: Vec<f64> = (0..100).map(|i| i as f64 * 1.5).collect();
@@ -104,7 +105,7 @@ fn open_streaming_matches_buffered() {
 }
 
 #[test]
-fn open_streaming_with_access_properties_reads_chunked_data() {
+fn file_open_with_options_reads_chunked_data() {
     let path = test_util::temp::temp_path("streaming_options.h5");
     let data: Vec<i32> = (0..256).map(|i| i * 2).collect();
 
@@ -519,9 +520,6 @@ fn a_source_that_returns_a_short_buffer_is_refused() {
 
 #[test]
 fn file_open_rejects_missing_and_truncated_files() {
-    use hdf5_pure::FormatError;
-    use std::io::ErrorKind;
-
     let dir = tempfile::tempdir().unwrap();
     let missing = dir.path().join("absent.h5");
     let err = File::open(&missing).unwrap_err();
@@ -548,4 +546,53 @@ fn file_open_rejects_missing_and_truncated_files() {
     };
     assert_eq!(expected_eof, bytes.len() as u64);
     assert_eq!(actual_len, truncated_len as u64);
+    dir.close().unwrap();
+}
+
+#[test]
+#[expect(
+    deprecated,
+    reason = "verifies deprecated open_streaming aliases delegate to File::open"
+)]
+fn deprecated_open_streaming_constructors_delegate_to_file_open() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("deprecated_alias.h5");
+    let mut builder = FileBuilder::new();
+    builder
+        .create_dataset("values")
+        .with_i32_data(&[10, 20, 30]);
+    builder.write(&path).unwrap();
+
+    let plain = File::open_streaming(&path).unwrap();
+    assert!(plain.as_bytes().is_empty());
+    assert_eq!(plain.access_properties(), FileAccessProperties::new());
+    assert_eq!(plain.metadata_cache_stats(), None);
+    assert_eq!(
+        plain.dataset("values").unwrap().read_i32().unwrap(),
+        [10, 20, 30]
+    );
+    plain.close().unwrap();
+
+    let properties =
+        FileAccessProperties::new().with_metadata_cache(MetadataCacheConfig::new(64 * 1024));
+    let with_options = File::open_streaming_with_options(&path, properties).unwrap();
+    assert!(with_options.as_bytes().is_empty());
+    assert_eq!(with_options.access_properties(), properties);
+    assert_eq!(
+        with_options.dataset("values").unwrap().read_i32().unwrap(),
+        [10, 20, 30]
+    );
+    let stats = with_options
+        .metadata_cache_stats()
+        .expect("configured metadata cache must report stats");
+    assert!(stats.reads() > 0);
+    with_options.close().unwrap();
+
+    let missing = dir.path().join("missing.h5");
+    let err = File::open_streaming(&missing).unwrap_err();
+    let Error::Io(io_err) = err else {
+        panic!("expected Io error for missing file, got {err:?}");
+    };
+    assert_eq!(io_err.kind(), ErrorKind::NotFound);
+    dir.close().unwrap();
 }

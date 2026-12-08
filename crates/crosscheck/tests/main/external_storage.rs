@@ -116,7 +116,7 @@ fn every_read_path_refuses_external_data_storage() {
         other => panic!("{what}: expected UnsupportedExternalStorage, got {other:?}"),
     };
 
-    let f = File::open(&src).unwrap();
+    let f = File::from_bytes(std::fs::read(&src).unwrap()).unwrap();
     let d = f.dataset("d").unwrap();
     refusal("read_raw", d.read_raw().unwrap_err());
     refusal("read_i32", d.read_i32().unwrap_err());
@@ -124,7 +124,7 @@ fn every_read_path_refuses_external_data_storage() {
     drop(f);
 
     // The streaming reader uses a different backend.
-    let s = File::open_streaming(&src).unwrap();
+    let s = File::open(&src).unwrap();
     refusal(
         "streaming read_i32",
         s.dataset("d").unwrap().read_i32().unwrap_err(),

@@ -203,11 +203,11 @@ fn stored_and_reusable_views_have_distinct_coordinates(
         );
     }
     let before_inspection = std::fs::read(&path).unwrap();
-    let buffered = File::open(&path).unwrap();
+    let buffered = File::from_bytes(before_inspection.clone()).unwrap();
     let report = buffered.persisted_free_sections().unwrap().unwrap();
     assert_eq!(
         report,
-        File::open_streaming(&path)
+        File::open(&path)
             .unwrap()
             .persisted_free_sections()
             .unwrap()
@@ -389,9 +389,9 @@ fn malformed_file_space_info_is_reported(
     body[byte] = value;
     file_space_info::replace_message(&path, extension, &body);
     let file = if streaming {
-        File::open_streaming(&path).unwrap()
-    } else {
         File::open(&path).unwrap()
+    } else {
+        File::from_bytes(std::fs::read(&path).unwrap()).unwrap()
     };
     let Error::Format(error) = file.file_space_info().unwrap_err() else {
         panic!("expected a File Space Info format error");

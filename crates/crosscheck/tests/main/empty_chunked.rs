@@ -311,7 +311,7 @@ fn pure_reads_unallocated_empty_chunked_datasets_the_c_library_wrote() {
             // Both readers: the buffered one and the streaming one reach
             // different functions, and only one of them was covered when this
             // was written.
-            let file = File::open(&path).unwrap();
+            let file = File::from_bytes(std::fs::read(&path).unwrap()).unwrap();
             let ds = file.dataset("col").unwrap();
             assert_eq!(ds.shape().unwrap(), vec![0], "[{label}] buffered");
             assert_eq!(
@@ -321,7 +321,7 @@ fn pure_reads_unallocated_empty_chunked_datasets_the_c_library_wrote() {
             );
             drop(file);
 
-            let file = File::open_streaming(&path).unwrap();
+            let file = File::open(&path).unwrap();
             let ds = file.dataset("col").unwrap();
             assert_eq!(ds.shape().unwrap(), vec![0], "[{label}] streaming");
             assert_eq!(
@@ -376,9 +376,9 @@ fn pure_materializes_an_unallocated_dataset_that_owns_elements() {
 
             for streaming in [false, true] {
                 let file = if streaming {
-                    File::open_streaming(&path).unwrap()
-                } else {
                     File::open(&path).unwrap()
+                } else {
+                    File::from_bytes(std::fs::read(&path).unwrap()).unwrap()
                 };
                 let ds = file.dataset("col").unwrap();
                 assert_eq!(
@@ -431,9 +431,9 @@ fn pure_fills_the_gaps_of_a_partially_written_chunked_dataset() {
 
         for streaming in [false, true] {
             let file = if streaming {
-                File::open_streaming(&path).unwrap()
-            } else {
                 File::open(&path).unwrap()
+            } else {
+                File::from_bytes(std::fs::read(&path).unwrap()).unwrap()
             };
             let ds = file.dataset("col").unwrap();
             assert_eq!(
@@ -506,9 +506,9 @@ fn a_fill_value_the_file_says_is_never_written_reads_as_zeros() {
 
         for streaming in [false, true] {
             let file = if streaming {
-                File::open_streaming(&path).unwrap()
-            } else {
                 File::open(&path).unwrap()
+            } else {
+                File::from_bytes(std::fs::read(&path).unwrap()).unwrap()
             };
             let ds = file.dataset("col").unwrap();
             assert_eq!(
@@ -663,7 +663,7 @@ fn a_swept_typed_read_of_lazily_allocated_storage_reads_holes_as_fill() {
     }
 
     for (path, expected) in [(&never, &expected_never), (&partly, &expected_partly)] {
-        let file = File::open_streaming(path).unwrap();
+        let file = File::open(path).unwrap();
         let ds = file.dataset("col").unwrap();
         assert_eq!(
             &ds.read_i32().unwrap(),
