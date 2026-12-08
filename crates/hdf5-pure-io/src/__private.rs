@@ -2,6 +2,9 @@
 //!
 //! This module sits outside the crate's compatibility guarantee and may change in any release.
 
+pub use crate::byte_sink::ByteSink;
+#[cfg(feature = "std")]
+pub use crate::byte_sink::WriteSink;
 pub use crate::metadata_cache::LockedMetadataCache;
 pub use crate::metadata_cache::MetadataCachingSource;
 pub use crate::metadata_cache::MetadataReadCache;
