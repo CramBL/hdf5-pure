@@ -28,6 +28,7 @@ use hdf5_pure_format::__private::ModernSuperblockLayout;
 use hdf5_pure_format::__private::OwnedLink;
 use hdf5_pure_format::__private::OwnedLinkTarget;
 use hdf5_pure_format::__private::write;
+use hdf5_pure_fs::__private::LazyFile;
 use hdf5_pure_space::__private::AllocationClass;
 
 use super::layout;
@@ -74,7 +75,6 @@ use crate::type_builders::DatasetBuilder;
 use crate::type_builders::ObjectRefTarget;
 use crate::type_builders::SharedHeapCollections;
 use crate::width::OffsetWidth;
-use crate::writer::LazyFile;
 
 mod inherited;
 

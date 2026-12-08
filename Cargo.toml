@@ -42,11 +42,6 @@ members = ["crates/*"]
 exclude = ["fuzz"]
 resolver = "3"
 
-# Ignore workspace dependencies with no workspace consumer and empty crate shells.
-[workspace.metadata.cargo-shear]
-ignored = ["hdf5-pure-fs"]
-ignored-paths = ["crates/hdf5-pure-fs/src/__private.rs"]
-
 # The metadata every published crate shares. The release tooling writes the version here and below.
 [workspace.package]
 version = "0.48.0"
@@ -366,7 +361,7 @@ unescaped_backticks = "deny"
 
 [features]
 default = ["std", "checksum", "deflate"]
-std = ["hdf5-pure-filter/std", "hdf5-pure-io/std"]
+std = ["dep:hdf5-pure-fs", "hdf5-pure-filter/std", "hdf5-pure-io/std"]
 checksum = ["hdf5-pure-format/checksum", "hdf5-pure-metadata/checksum"]
 deflate = [
     "hdf5-pure-data/deflate",
@@ -400,6 +395,7 @@ hdf5-pure-core.workspace = true
 hdf5-pure-data.workspace = true
 hdf5-pure-filter.workspace = true
 hdf5-pure-format.workspace = true
+hdf5-pure-fs = { workspace = true, optional = true }
 hdf5-pure-io.workspace = true
 hdf5-pure-metadata.workspace = true
 hdf5-pure-space.workspace = true
