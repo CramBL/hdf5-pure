@@ -4,14 +4,15 @@ use std::num::NonZeroU64;
 use std::path::{Path, PathBuf};
 
 use hdf5_pure_core::{FormatError, MetadataCacheConfig, Source};
+use hdf5_pure_io::__private::{
+    BufferedWrites, FileImage, HandleImage, ImageError, MirrorImage, WriteBuffering,
+};
 use rstest::rstest;
 use test_util::disk_log;
 use test_util::values::{GOLDEN_RATIO_SEED, Xorshift64};
 
-use super::super::{
-    BufferedWrites, FileImage, HandleImage, ImageError, LoggedStore, MirrorImage, OsFile,
-    WriteBuffering,
-};
+use crate::os_file::OsFile;
+use crate::test_util::LoggedStore;
 
 /// The two backings [`FileImage`] exists to make interchangeable. Every case
 /// below runs against both, because a primitive that holds for one and not
@@ -426,12 +427,12 @@ fn writes_sharing_a_page_are_issued_as_one() {
         let mut want = initial.clone();
         want[2..4].copy_from_slice(b"XX");
         want[40..42].copy_from_slice(b"YY");
-        drop(img);
         assert_eq!(
             fs::read(&path).unwrap(),
             want,
             "{backing:?}: joining two runs must not disturb the bytes between them"
         );
+        drop(img);
 
         let (path2, mut img2) =
             gathering_named(dir.path(), "two_pages", &initial, backing, GATHERED);
@@ -447,8 +448,8 @@ fn writes_sharing_a_page_are_issued_as_one() {
         let mut want2 = initial.clone();
         want2[2..4].copy_from_slice(b"XX");
         want2[PAGE as usize + 2..PAGE as usize + 4].copy_from_slice(b"YY");
-        drop(img2);
         assert_eq!(fs::read(&path2).unwrap(), want2, "{backing:?}");
+        drop(img2);
     }
 }
 
@@ -484,8 +485,8 @@ fn a_barrier_issues_what_was_gathered() {
 
         img.write_at(1, b"Y").unwrap();
         img.sync_all().unwrap();
-        drop(img);
         assert_eq!(fs::read(&path).unwrap(), b"ZYcdef", "{backing:?}");
+        drop(img);
     }
 }
 
@@ -662,8 +663,8 @@ fn explicit_flush_drains_session_buffering_without_changing_retention(#[case] ba
     image.ordering_barrier().unwrap();
     assert_eq!(fs::read(&path).unwrap(), b"Zbcdef");
     image.flush().unwrap();
-    drop(image);
     assert_eq!(fs::read(&path).unwrap(), b"ZYcdef");
+    drop(image);
 }
 
 /// Operation retention drains at every ordering barrier. Session retention
@@ -686,8 +687,8 @@ fn session_retention_survives_an_ordering_barrier_and_operation_retention_does_n
             "{backing:?}: a page buffer must survive an ordering barrier"
         );
         img.sync_all().unwrap();
-        drop(img);
         assert_eq!(fs::read(&path).unwrap(), b"Zbcdef", "{backing:?}");
+        drop(img);
 
         // The other half of the name, which is the default and the one the
         // engine's barriers depend on.
@@ -695,12 +696,12 @@ fn session_retention_survives_an_ordering_barrier_and_operation_retention_does_n
             gathering_named(dir.path(), "released", b"abcdef", backing, GATHERED);
         img.write_at(0, b"Z").unwrap();
         img.ordering_barrier().unwrap();
-        drop(img);
         assert_eq!(
             fs::read(&released).unwrap(),
             b"Zbcdef",
             "{backing:?}: operation retention must release at an ordering barrier"
         );
+        drop(img);
     }
 }
 
@@ -772,12 +773,12 @@ fn a_failed_truncate_keeps_the_writes_it_would_have_discarded() {
         200,
         "a truncate that failed discarded the writes it never doomed"
     );
-    drop(writes);
     assert_eq!(
         fs::read(&path).unwrap(),
         b"abcdefgh",
         "a failed truncate must not have written anything either"
     );
+    drop(writes);
 }
 
 #[rstest]
@@ -833,12 +834,12 @@ fn a_failed_flush_keeps_its_writes_pending() {
     img.write_at(0, b"ZZ").unwrap();
     assert_io_error(img.sync_all().unwrap_err(), write_error());
     assert_io_error(img.sync_all().unwrap_err(), write_error());
-    drop(img);
     assert_eq!(
         fs::read(&path).unwrap(),
         b"abcdefgh",
         "nothing should have reached the file"
     );
+    drop(img);
 
     // The other failure inside a flush is the read that fills the gap between
     // two runs sharing a page. A write-only handle reaches exactly it: the
@@ -858,12 +859,12 @@ fn a_failed_flush_keeps_its_writes_pending() {
     };
     assert_source_error(gapped.sync_all().unwrap_err(), read_error());
     assert_source_error(gapped.sync_all().unwrap_err(), read_error());
-    drop(gapped);
     assert_eq!(
         fs::read(&path).unwrap(),
         b"abcdefgh",
         "a failed gap read must not have written a partial join"
     );
+    drop(gapped);
 
     // A failed gap read must also leave the run at the length it had, not at
     // the length the aborted read resized it to. Keeping the zero padding
@@ -900,8 +901,8 @@ fn a_failed_flush_keeps_its_writes_pending() {
     recovered.set_write_buffering(GATHERED).unwrap();
     recovered.write_at(0, b"ZZ").unwrap();
     recovered.sync_all().unwrap();
-    drop(recovered);
     assert_eq!(fs::read(&path).unwrap(), b"ZZcdefgh");
+    drop(recovered);
 }
 
 /// A session dropped without a teardown still lands its writes. The engine's

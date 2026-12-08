@@ -15,8 +15,13 @@ hdf5-pure-core.workspace = true
 hdf5-pure-io = { workspace = true, features = ["std"] }
 
 [dev-dependencies]
+insta.workspace = true
 rstest.workspace = true
 tempfile.workspace = true
+test-util.workspace = true
+
+[target.'cfg(any(target_arch = "x86_64", target_arch = "aarch64"))'.dev-dependencies]
+heapscope.workspace = true
 
 [lints]
 workspace = true

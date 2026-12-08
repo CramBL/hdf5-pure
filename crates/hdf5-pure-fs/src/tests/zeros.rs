@@ -5,12 +5,12 @@ use std::path::Path;
 use hdf5_pure_core::__private::FileRange;
 use hdf5_pure_core::{FormatError, MetadataCacheConfig, PhysicalAddress};
 use hdf5_pure_io::__private::zeros::ZERO_BATCH_BYTES;
+use hdf5_pure_io::__private::{FileImage, HandleImage, ImageError, MirrorImage, WriteBuffering};
 use rstest::rstest;
 use test_util::disk_log::{self, DiskOp, IoEvent};
 
-use super::super::{
-    FileImage, HandleImage, ImageError, LoggedStore, MirrorImage, OsFile, WriteBuffering,
-};
+use crate::os_file::OsFile;
+use crate::test_util::LoggedStore;
 
 #[rstest]
 #[case::empty(0)]

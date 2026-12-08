@@ -1,4 +1,5 @@
-//! HDF5 filesystem storage, file locking, and crash-safe durability.
+//! HDF5 filesystem storage: OS file backends, deferred file creation, advisory file locking, and
+//! file helpers.
 //!
 //! Requires `std` and performs operating-system file I/O.
 //!
@@ -52,3 +53,10 @@ mod os_file;
 
 #[doc(hidden)]
 pub mod __private;
+
+#[cfg(test)]
+mod observations;
+#[cfg(test)]
+mod test_util;
+#[cfg(test)]
+mod tests;

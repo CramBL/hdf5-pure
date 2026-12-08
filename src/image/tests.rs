@@ -10,7 +10,7 @@ use hdf5_pure_io::__private as image_io;
 use rstest::rstest;
 use test_util::disk_log;
 
-use super::super::{
+use super::{
     BorrowedHandle, ByteStore, FileImage, LoggedStore, MirrorImage, OsFile, PersistedHandle,
     SourceOnlyImage,
 };
@@ -178,7 +178,6 @@ fn completed_manager_acquisition_preserves_context_and_io(#[case] read: ManagerR
     }
 }
 
-/// `SourceOnlyImage` must differ from the mirror in exactly one respect.
 #[test]
 fn source_only_withholds_the_slice_but_reads_the_same() {
     let dir = tempfile::tempdir().unwrap();
