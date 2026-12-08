@@ -203,12 +203,10 @@ impl ProposedSuperblock {
     ///
     /// Returns [`Error::Format`] if the superblock cannot be encoded.
     pub(super) fn encode(self) -> Result<SuperblockPublication, Error> {
-        let mut bytes = [0; write::Superblock::MAX_ENCODED_SIZE];
-        let len = write::Superblock::new(&self.superblock)?.write_into(&mut bytes)?;
+        let encoded = EncodedSuperblock::encode(&self.superblock)?;
         Ok(SuperblockPublication {
             proposed: self,
-            bytes,
-            len,
+            encoded,
         })
     }
 }
@@ -216,8 +214,7 @@ impl ProposedSuperblock {
 /// A checked superblock paired with its serialized bytes.
 pub(super) struct SuperblockPublication {
     proposed: ProposedSuperblock,
-    bytes: [u8; write::Superblock::MAX_ENCODED_SIZE],
-    len: usize,
+    encoded: EncodedSuperblock,
 }
 
 impl SuperblockPublication {
@@ -227,6 +224,36 @@ impl SuperblockPublication {
     }
 
     /// Returns the complete serialized superblock for a publication write.
+    pub(super) fn bytes(&self) -> &[u8] {
+        self.encoded.bytes()
+    }
+
+    /// Returns the encoded superblock as a copyable fixed-size buffer.
+    pub(super) fn encoded(&self) -> EncodedSuperblock {
+        self.encoded
+    }
+}
+
+/// Serialized bytes of a superblock stored in a fixed-size stack buffer.
+#[derive(Clone, Copy)]
+pub(super) struct EncodedSuperblock {
+    bytes: [u8; write::Superblock::MAX_ENCODED_SIZE],
+    len: usize,
+}
+
+impl EncodedSuperblock {
+    /// Serializes `superblock` into a fixed-size buffer.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`Error::Format`] if `superblock` cannot be serialized.
+    pub(super) fn encode(superblock: &Superblock) -> Result<Self, Error> {
+        let mut bytes = [0; write::Superblock::MAX_ENCODED_SIZE];
+        let len = write::Superblock::new(superblock)?.write_into(&mut bytes)?;
+        Ok(Self { bytes, len })
+    }
+
+    /// Returns the serialized superblock bytes.
     pub(super) fn bytes(&self) -> &[u8] {
         &self.bytes[..self.len]
     }

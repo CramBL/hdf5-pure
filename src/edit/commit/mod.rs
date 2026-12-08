@@ -14,6 +14,7 @@ pub(in crate::edit) use self::plan::inventory::storage::{
     OriginalStorage, SpaceClaim, StorageConflict,
 };
 use self::plan::inventory::{InventoryPreparation, PreparedEditInventory};
+pub(in crate::edit) use self::publish::PagePublicationSuperblocks;
 pub(in crate::edit) use self::publish::PublicationError;
 pub(super) use self::publish::PublishedTree;
 use self::rollback::FreeSnapshot;
@@ -181,6 +182,7 @@ impl WriteEngine {
         self.synchronize_aggregates()?;
         let snapshot = self.snapshot_free();
         self.publication = PublicationState::Ready;
+        self.page_publication_superblocks = None;
         self.inplace_undo.clear();
         let staged = std::mem::take(&mut self.staged);
         let outcome = self.commit_inner(staged);
@@ -257,6 +259,7 @@ impl WriteEngine {
         if self.fresh_page_boundary.is_some() && self.publication.attempted() {
             if result.is_ok() || completed {
                 self.publication = PublicationState::Ready;
+                self.page_publication_superblocks = None;
             } else {
                 // A failed barrier can leave the new root on disk. Pending writes and uncertain
                 // bytes remain owned until a later commit completes the barrier and recovery.
