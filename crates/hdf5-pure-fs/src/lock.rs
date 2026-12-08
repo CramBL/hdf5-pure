@@ -132,7 +132,7 @@ mod tests {
     use std::fs::{OpenOptions, TryLockError};
     use std::io;
 
-    use super::{LockError, LockMode, try_lock_exclusive};
+    use super::{LockError, LockMode};
 
     #[test]
     fn parse_env_recognizes_disable_values() {
@@ -259,15 +259,15 @@ mod tests {
             .open(&path)
             .unwrap();
 
-        try_lock_exclusive(&first, LockMode::Enabled).unwrap();
+        super::try_lock_exclusive(&first, LockMode::Enabled).unwrap();
         for mode in [LockMode::Enabled, LockMode::BestEffort] {
-            let err = try_lock_exclusive(&second, mode).unwrap_err();
+            let err = super::try_lock_exclusive(&second, mode).unwrap_err();
             assert!(matches!(err, LockError::WouldBlock), "{err:?}");
         }
-        try_lock_exclusive(&second, LockMode::Disabled).unwrap();
+        super::try_lock_exclusive(&second, LockMode::Disabled).unwrap();
 
         drop(first);
-        try_lock_exclusive(&second, LockMode::Enabled).unwrap();
+        super::try_lock_exclusive(&second, LockMode::Enabled).unwrap();
         drop(second);
     }
 }
