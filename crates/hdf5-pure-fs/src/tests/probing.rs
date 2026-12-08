@@ -2,10 +2,9 @@ use std::fs;
 use std::io::{self, ErrorKind};
 
 use hdf5_pure_core::{FormatError, Source};
-use hdf5_pure_io::__private::StorageBackend;
+use hdf5_pure_io::__private::{ProbingSource, StorageBackend};
 
 use crate::file_backend::FileBackend;
-use crate::probing_source::ProbingSource;
 
 #[derive(Debug)]
 enum ProbeError {

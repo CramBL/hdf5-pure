@@ -10,9 +10,9 @@ Use [hdf5-pure][facade] in applications. This package exports only the hidden
 ## Scope
 
 This crate requires `std` and performs operating-system file I/O. Its scope covers positioned
-file-backed storage backends, borrowed file readers, deferred file creation, and non-blocking
-advisory file locking. HDF5 file sessions, crash ordering, and format semantics stay in
-[hdf5-pure][facade] and the portable implementation crates.
+file-backed storage backends, deferred file creation, and non-blocking advisory file locking.
+HDF5 file sessions, crash ordering, and format semantics stay in [hdf5-pure][facade] and the
+portable implementation crates.
 
 ## Shared requirements
 
