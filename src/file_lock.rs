@@ -17,13 +17,14 @@ use std::fs::File;
 use std::path::Path;
 
 use hdf5_pure_format::__private::write;
-use hdf5_pure_fs::__private::{self as fs_lock, LockError, LockMode};
+use hdf5_pure_fs::__private::{self as os_fs, LockError, LockMode, OsFile};
 
 use crate::SuperblockStatusFlag;
 use crate::SuperblockStatusFlags;
 use crate::SuperblockVersion;
 use crate::error::Error;
-use crate::superblock::Superblock;
+use crate::image::ByteStore;
+use crate::superblock::{self, LocatedSuperblock, Superblock};
 
 /// Policy for OS advisory file locking when opening a file for editing.
 ///
@@ -69,7 +70,7 @@ pub(crate) fn acquire_exclusive(
     path: &Path,
 ) -> Result<(), Error> {
     let mode = LockMode::from(requested).resolve_env();
-    fs_lock::try_lock_exclusive(handle, mode).map_err(|error| map_lock_error(error, path))
+    os_fs::try_lock_exclusive(handle, mode).map_err(|error| map_lock_error(error, path))
 }
 
 fn map_lock_error(error: LockError, path: &Path) -> Error {
@@ -327,22 +328,11 @@ pub(crate) fn check_status_flags(
 /// Returns [`Error::FileLocked`], [`Error::Io`], or [`Error::Format`] under the conditions
 /// documented by [`crate::File::clear_status_flags`].
 pub(crate) fn clear_status_flags_at(path: &Path) -> Result<(), Error> {
-    use std::fs::OpenOptions;
-    use std::io::{Read, Seek, SeekFrom, Write};
-
-    use crate::superblock;
-    use crate::superblock::LocatedSuperblock;
-
-    let mut w = OpenOptions::new()
-        .read(true)
-        .write(true)
-        .open(path)
-        .map_err(Error::Io)?;
+    let mut handle = os_fs::open_read_write(path).map_err(Error::Io)?;
     // With locking enabled, a conflicting lock prevents clearing flags. A SWMR writer runs
     // without a lock, so the caller must ensure that it has stopped.
-    acquire_exclusive(&w, FileLocking::Enabled, path)?;
-    let mut data = Vec::new();
-    w.read_to_end(&mut data).map_err(Error::Io)?;
+    acquire_exclusive(&handle, FileLocking::Enabled, path)?;
+    let data = os_fs::read_all_from_start(&mut handle).map_err(Error::Io)?;
     let LocatedSuperblock {
         address,
         superblock: mut sb,
@@ -362,9 +352,10 @@ pub(crate) fn clear_status_flags_at(path: &Path) -> Result<(), Error> {
     sb.set_consistency_flags(SuperblockStatusFlags::new())?;
     let mut bytes = [0; write::Superblock::MAX_ENCODED_SIZE];
     let len = write::Superblock::new(&sb)?.write_into(&mut bytes)?;
-    w.seek(SeekFrom::Start(address.get())).map_err(Error::Io)?;
-    w.write_all(&bytes[..len]).map_err(Error::Io)?;
-    w.sync_data().map_err(Error::Io)?;
+    let mut file = OsFile::new(handle);
+    file.write_all_at(address.get(), &bytes[..len])
+        .map_err(Error::Io)?;
+    file.sync_data().map_err(Error::Io)?;
     Ok(())
 }
 
@@ -431,7 +422,7 @@ mod tests {
             .open(&path)
             .unwrap();
 
-        fs_lock::try_lock_exclusive(&first, LockMode::Enabled).unwrap();
+        os_fs::try_lock_exclusive(&first, LockMode::Enabled).unwrap();
         let err = acquire_exclusive(&second, FileLocking::Enabled, &path).unwrap_err();
         assert_file_locked(err, &path);
         drop(second);

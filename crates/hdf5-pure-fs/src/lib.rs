@@ -45,6 +45,7 @@
 )]
 
 mod borrowed_handle;
+mod file;
 mod lazy_file;
 mod lock;
 mod os_file;
