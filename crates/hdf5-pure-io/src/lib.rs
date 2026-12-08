@@ -54,5 +54,14 @@
 
 extern crate alloc;
 
+mod metadata_cache;
+mod source;
+#[cfg(all(
+    test,
+    feature = "std",
+    any(target_arch = "x86_64", target_arch = "aarch64")
+))]
+mod test_util;
+
 #[doc(hidden)]
 pub mod __private;
