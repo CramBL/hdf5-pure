@@ -58,7 +58,6 @@ use crate::source::MetadataCacheConfig;
 use crate::source::MetadataCachingSource;
 #[cfg(feature = "std")]
 use crate::source::Source;
-use crate::source::SourceReader;
 use crate::width::FormatWidths;
 #[cfg(feature = "std")]
 use crate::width::OffsetWidth;
@@ -175,7 +174,7 @@ fn dense_visits_preserve_metadata_owners_ranges_and_cache_admission(
     let source: &dyn Source = if owned { &allocating } else { &borrowed };
     let cached = MetadataCachingSource::new(source, MetadataCacheConfig::new(4096));
     let addresses = AddressMap::from_effective_base(BaseAddress::new(base as u64));
-    let stored = SourceReader::stored_view(&cached, addresses);
+    let stored = source::stored_view(&cached, addresses);
     let table = attribute_shared_table(Some(StoredAddress::new(0)));
     let mut observed = Vec::new();
     let mut visit = || {
@@ -331,7 +330,7 @@ fn a_dense_attribute_walk_requests_its_huge_index_once() {
     assert_eq!(heap.huge_objects_count, COUNT as u64);
     let source = ObservedSource::new(&bytes);
     let streamed = extract_stored_attributes(
-        SourceReader::physical_view(
+        source::physical_view(
             &source,
             ImageFormat::new(widths, AddressMap::from_effective_base(BaseAddress::ZERO)),
         ),
@@ -396,7 +395,7 @@ fn a_managed_dense_walk_ignores_an_unreadable_huge_tracker() {
     .unwrap();
     let source = ObservedSource::new(&bytes);
     let streamed = extract_stored_attributes(
-        SourceReader::physical_view(
+        source::physical_view(
             &source,
             ImageFormat::new(widths, AddressMap::from_effective_base(BaseAddress::ZERO)),
         ),

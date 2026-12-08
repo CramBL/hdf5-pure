@@ -81,10 +81,7 @@ use crate::free_space_manager;
 use crate::object_graph::ObjectId;
 use crate::object_path::ObjectPath;
 use crate::object_path::ObjectPathBuf;
-use crate::source::BytesSource;
-use crate::source::MetadataCacheConfig;
-use crate::source::OriginalSource;
-use crate::source::SourceReader;
+use crate::source::{self, BytesSource, MetadataCacheConfig, OriginalSource};
 use crate::width::FormatWidths;
 use crate::width::LengthWidth;
 use crate::width::OffsetWidth;
@@ -708,7 +705,7 @@ fn deleting_a_filtered_heap_with_huge_objects_reclaims_its_encoded_allocations(
     assert!(encoded_node.len() <= tree.node_size as usize);
     bytes[node_at..node_at + encoded_node.len()].copy_from_slice(&encoded_node);
     let heap = crate::fractal_heap_storage::collect_fractal_heap_storage_from_source(
-        &SourceReader::stored_view(
+        &source::stored_view(
             &BytesSource::new(&bytes),
             AddressMap::from_effective_base(BaseAddress::new(userblock)),
         ),
@@ -2633,7 +2630,7 @@ fn write_rejected_heap_owner(
         }
     };
     let err = crate::fractal_heap_storage::collect_fractal_heap_storage_from_source(
-        &SourceReader::stored_view(
+        &source::stored_view(
             &BytesSource::new(bytes.as_slice()),
             AddressMap::from_effective_base(BaseAddress::ZERO),
         ),

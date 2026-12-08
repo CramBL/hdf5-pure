@@ -28,7 +28,6 @@ use crate::source;
 #[cfg(feature = "std")]
 use crate::source::{
     BytesSource, MetadataCacheConfig, MetadataCachingSource, PhysicalBytes, ReadSeekSource, Source,
-    SourceReader,
 };
 use crate::width::{FormatWidths, LengthWidth, OffsetWidth};
 
@@ -72,7 +71,7 @@ fn metadata_reads_preserve_physical_ranges_borrowing_and_cache_owners(
         },
     );
     let addresses = AddressMap::from_effective_base(BaseAddress::new(base));
-    let stored = SourceReader::stored_view(&cached, addresses);
+    let stored = source::stored_view(&cached, addresses);
     let source = if resident {
         HeapSource::resident(PhysicalBytes::new(&bytes, addresses).stored().unwrap())
     } else {

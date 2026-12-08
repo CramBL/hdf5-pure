@@ -10,10 +10,6 @@ use crate::error::FormatError;
 use super::PhysicalView;
 use super::Source;
 use super::SourceReader;
-#[cfg(test)]
-use super::StoredView;
-#[cfg(test)]
-use crate::width::FormatWidths;
 
 /// An opened backend in its original source coordinates, paired with its [`ImageFormat`].
 ///
@@ -104,19 +100,6 @@ impl<S: OriginalSource + ?Sized> Clone for OriginalSourceReader<'_, S> {
 }
 
 impl<S: OriginalSource + ?Sized> Copy for OriginalSourceReader<'_, S> {}
-
-#[cfg(test)]
-impl<'a, S: Source + ?Sized> SourceReader<'a, S> {
-    /// Pairs a borrowed [`Source`] with `format` in a [`PhysicalView`].
-    pub(crate) const fn physical_view(inner: &'a S, format: ImageFormat) -> PhysicalView<Self> {
-        PhysicalView::with_format(Self::new(inner), format)
-    }
-
-    /// Borrows `inner` as a [`StoredView`] using [`FormatWidths::EIGHT`] and `address_map`.
-    pub(crate) const fn stored_view(inner: &'a S, address_map: AddressMap) -> StoredView<Self> {
-        Self::physical_view(inner, ImageFormat::new(FormatWidths::EIGHT, address_map)).stored()
-    }
-}
 
 mod sealed {
     #[cfg(feature = "std")]

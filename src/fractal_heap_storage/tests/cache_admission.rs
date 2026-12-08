@@ -16,7 +16,7 @@ use crate::address::{AddressMap, BaseAddress, BaseAddressExt, StoredAddress, Sto
 use crate::convert::Narrow;
 use crate::error::FormatError;
 use crate::fractal_heap_storage::{self, FractalHeapAllocation};
-use crate::source::{MetadataCacheConfig, MetadataCachingSource, Source, SourceReader};
+use crate::source::{self, MetadataCacheConfig, MetadataCachingSource, Source};
 use crate::width::{LengthWidth, OffsetWidth};
 
 const FORMAT_WIDTHS: FormatWidths = FormatWidths {
@@ -263,7 +263,7 @@ fn storage_reads_preserve_metadata_ownership_and_cache_admission(
     };
     let retained = {
         let cached = MetadataCachingSource::new(&source, MetadataCacheConfig::new(8192));
-        let stored = SourceReader::stored_view(
+        let stored = source::stored_view(
             &cached,
             AddressMap::from_effective_base(BaseAddress::new(base)),
         );

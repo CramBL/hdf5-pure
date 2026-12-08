@@ -12,7 +12,7 @@ use crate::address::{AddressMap, BaseAddress, BaseAddressExt, StoredAddress, Sto
 use crate::convert::Narrow;
 use crate::error::FormatError;
 use crate::source::{
-    BytesSource, MetadataCacheConfig, MetadataCachingSource, ReadSeekSource, Source, SourceReader,
+    self, BytesSource, MetadataCacheConfig, MetadataCachingSource, ReadSeekSource, Source,
 };
 use crate::width::{FormatWidths, LengthWidth, OffsetWidth};
 
@@ -28,7 +28,7 @@ fn indexed_comparison_can_read_through_the_same_metadata_cache() {
     let addresses = AddressMap::from_effective_base(BaseAddress::ZERO);
     assert_eq!(
         search_btree_v2(
-            &SourceReader::stored_view(&source, addresses),
+            &source::stored_view(&source, addresses),
             &layout,
             |record| {
                 assert_eq!(
@@ -42,11 +42,9 @@ fn indexed_comparison_can_read_through_the_same_metadata_cache() {
         Some(rec(0))
     );
     assert_eq!(
-        search_btree_v2(
-            &SourceReader::stored_view(&source, addresses),
-            &layout,
-            |_| Err(FormatError::InvalidLinkType(99))
-        )
+        search_btree_v2(&source::stored_view(&source, addresses), &layout, |_| Err(
+            FormatError::InvalidLinkType(99)
+        ))
         .unwrap_err(),
         FormatError::InvalidLinkType(99)
     );

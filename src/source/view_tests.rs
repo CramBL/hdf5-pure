@@ -27,7 +27,7 @@ fn streaming_metadata_keeps_its_owner_and_cache(#[case] base: u64) {
         MetadataCacheConfig::new(128),
     );
     let context = ImageBounds::reconcile(BaseAddress::new(base), 1024, base).unwrap();
-    let stored = SourceReader::stored_view(&source, context.address_map());
+    let stored = super::stored_view(&source, context.address_map());
     let first = stored.read_metadata(StoredAddress::new(4), 3).unwrap();
     let second = stored.read_metadata(StoredAddress::new(4), 3).unwrap();
     assert_eq!(first.offset(), base + 4);
@@ -88,7 +88,7 @@ fn stored_metadata_borrows_without_copying_or_cache_admission() {
         MetadataCacheConfig::new(data.len()).with_max_entry_bytes(data.len()),
     );
     let addresses = AddressMap::from_effective_base(BaseAddress::new(512));
-    let stored = SourceReader::stored_view(&source, addresses);
+    let stored = super::stored_view(&source, addresses);
     assert_eq!(
         source.metadata_cache_stats().unwrap(),
         MetadataCacheStats::default()
@@ -182,7 +182,7 @@ fn metadata_reads_preserve_backend_overflow_errors(
         MetadataOverflowSource::Frame => &frame,
     };
     let base = BaseAddress::new(512);
-    let stored = SourceReader::stored_view(source, AddressMap::from_effective_base(base));
+    let stored = super::stored_view(source, AddressMap::from_effective_base(base));
     assert_eq!(
         stored
             .read_metadata(StoredAddress::new(offset), length)
