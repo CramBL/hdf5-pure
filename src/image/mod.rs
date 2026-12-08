@@ -59,7 +59,7 @@ pub(crate) use self::persisted::BorrowedHandle;
 pub(crate) use self::persisted::PersistedHandle;
 #[cfg(any(feature = "std", test, doc))]
 pub(crate) use self::store::ByteStore;
-#[cfg(any(test, doc))]
+#[cfg(any(feature = "std", test, doc))]
 pub(crate) use self::store::ImageError;
 #[cfg(all(test, feature = "std"))]
 pub(crate) use self::test_doubles::{CountingImage, SourceOnlyImage, TornWriteImage};

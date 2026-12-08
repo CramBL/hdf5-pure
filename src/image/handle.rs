@@ -133,6 +133,12 @@ impl<S: ByteStore> FileImage for HandleImage<S> {
 
     fn append(&mut self, bytes: &[u8]) -> Result<u64, ImageError<S::Error>> {
         let addr = self.len;
+        let new_len = addr
+            .checked_add(bytes.len() as u64)
+            .ok_or(FormatError::OffsetOverflow {
+                offset: addr,
+                length: bytes.len() as u64,
+            })?;
         // The trait requires this invalidation. It is redundant for *this*
         // image implementation because reads past end-of-file are rejected: the
         // only way a cached entry can cover an address an append reuses is a
@@ -141,7 +147,7 @@ impl<S: ByteStore> FileImage for HandleImage<S> {
         // not to this implementation's read-bounds policy.
         self.invalidate(addr, bytes.len() as u64);
         self.writes.write_at(addr, bytes)?;
-        self.len += bytes.len() as u64;
+        self.len = new_len;
         Ok(addr)
     }
 
@@ -171,12 +177,14 @@ impl<S: ByteStore> FileImage for HandleImage<S> {
     }
 
     fn truncate(&mut self, len: u64) -> Result<(), ImageError<S::Error>> {
-        debug_assert!(
-            len <= self.len,
-            "truncate would grow the image: {len} > {}",
-            self.len
-        );
-        self.invalidate(len, self.len.saturating_sub(len));
+        if len > self.len {
+            return Err(FormatError::UnexpectedSourceEof {
+                expected: len,
+                available: self.len,
+            }
+            .into());
+        }
+        self.invalidate(len, self.len - len);
         self.writes.set_len(len)?;
         self.len = len;
         Ok(())

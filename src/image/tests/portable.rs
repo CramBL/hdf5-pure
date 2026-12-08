@@ -1,5 +1,5 @@
 use alloc::boxed::Box;
-use alloc::string::ToString;
+use alloc::string::{String, ToString};
 use alloc::vec::Vec;
 use core::cell::RefCell;
 use core::error::Error as CoreError;
@@ -40,7 +40,7 @@ fn image_error_preserves_display_source_and_format_conversion() {
     );
     assert_eq!(
         from_storage.into_format_error(),
-        FormatError::Source("flash write rejected".to_string())
+        FormatError::Source(String::from("flash write rejected"))
     );
 }
 
@@ -142,7 +142,7 @@ fn buffered_writes_on_memory_store_preserve_pending_runs_on_storage_errors() {
     let gap_error = writes.flush().unwrap_err();
     assert_eq!(
         gap_error,
-        ImageError::Format(FormatError::Source("gap read failed".to_string()))
+        ImageError::Format(FormatError::Source(String::from("gap read failed")))
     );
     assert_eq!(writes.pending_bytes(), 2);
     assert_eq!(writes.run_len(0), Some(1));
@@ -215,6 +215,94 @@ fn buffered_writes_coalesce_same_page_runs_and_preserve_clean_gaps() {
     expected[10..12].copy_from_slice(b"BB");
     expected[40..42].copy_from_slice(b"CC");
     assert_eq!(writes.disk_bytes().unwrap(), expected);
+}
+
+#[rstest]
+#[case::past_end(5, b"ZZ", FormatError::UnexpectedSourceEof { expected: 7, available: 6 })]
+#[case::overflow(u64::MAX, b"Z", FormatError::OffsetOverflow { offset: u64::MAX, length: 1 })]
+fn portable_images_reject_out_of_bounds_write_at(
+    #[case] offset: u64,
+    #[case] bytes: &[u8],
+    #[case] expected: FormatError,
+    #[values(Backing::Handle, Backing::Mirror)] backing: Backing,
+) {
+    let mut image = portable_image(b"abcdef", backing);
+    assert_eq!(
+        image.write_at(offset, bytes).unwrap_err(),
+        ImageError::Format(expected)
+    );
+    assert_eq!(image.len(), 6);
+    assert_eq!(image.read_exact_at(0, 6).unwrap(), b"abcdef");
+    assert_eq!(image.disk_bytes().unwrap(), b"abcdef");
+}
+
+#[rstest]
+#[case::handle(Backing::Handle)]
+#[case::mirror(Backing::Mirror)]
+fn portable_images_reject_truncation_past_end(#[case] backing: Backing) {
+    let mut image = portable_image(b"abcdef", backing);
+    assert_eq!(
+        image.truncate(7).unwrap_err(),
+        ImageError::Format(FormatError::UnexpectedSourceEof {
+            expected: 7,
+            available: 6,
+        })
+    );
+    assert_eq!(image.len(), 6);
+    assert_eq!(image.read_exact_at(0, 6).unwrap(), b"abcdef");
+    assert_eq!(image.disk_bytes().unwrap(), b"abcdef");
+}
+
+#[test]
+fn handle_image_append_rejects_length_overflow() {
+    let mut image = HandleImage::new(
+        MemoryStore::new(b""),
+        u64::MAX,
+        MetadataCacheConfig::disabled(),
+    );
+    assert_eq!(
+        image.append(b"Z").unwrap_err(),
+        ImageError::Format(FormatError::OffsetOverflow {
+            offset: u64::MAX,
+            length: 1,
+        })
+    );
+    assert_eq!(image.len(), u64::MAX);
+}
+
+#[test]
+fn buffered_writes_reject_overflowing_offsets_and_clamp_overlay() {
+    let mut unbuffered = BufferedWrites::new(MemoryStore::new(b"abcd"), 4);
+    assert_eq!(
+        unbuffered.write_at(u64::MAX, b"Z").unwrap_err(),
+        ImageError::Format(FormatError::OffsetOverflow {
+            offset: u64::MAX,
+            length: 1,
+        })
+    );
+    assert!(unbuffered.store().write_ranges.is_empty());
+
+    let mut buffered = BufferedWrites::new(MemoryStore::new(b"abcd"), 4);
+    buffered
+        .set_mode(WriteBuffering::Operation {
+            page_size: 16,
+            max_bytes: 64,
+        })
+        .unwrap();
+    assert_eq!(
+        buffered.write_at(u64::MAX, b"Z").unwrap_err(),
+        ImageError::Format(FormatError::OffsetOverflow {
+            offset: u64::MAX,
+            length: 1,
+        })
+    );
+    assert_eq!(buffered.pending_bytes(), 0);
+
+    buffered.write_at(u64::MAX - 2, b"XY").unwrap();
+    let mut buf = *b"0123";
+    buffered.overlay(u64::MAX - 2, &mut buf);
+    assert_eq!(&buf, b"XY23");
+    buffered.discard_pending_writes();
 }
 
 fn portable_image(initial: &[u8], backing: Backing) -> Box<dyn FileImage<Error = StoreFailure>> {
