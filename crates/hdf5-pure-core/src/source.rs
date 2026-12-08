@@ -293,7 +293,7 @@ impl Source for MetadataFrame<'_> {
 ///
 /// Bounds the bytes retained for metadata reads when a file is opened with
 /// `hdf5_pure::FileAccessProperties::with_metadata_cache`, including through
-/// `hdf5_pure::File::open_streaming_with_options` and
+/// `hdf5_pure::File::open_with_options` and
 /// `hdf5_pure::File::from_source_with_options`. Raw dataset payload reads use
 /// [`Source::read_exact_at`] and are not admitted to this cache.
 ///

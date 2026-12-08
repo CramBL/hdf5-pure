@@ -143,8 +143,9 @@ mod native_crosschecks;
 // File
 // ---------------------------------------------------------------------------
 
-/// Backing store for a [`File`]: either the whole file buffered in memory, or a
-/// lazy [`Source`] that reads regions on demand (see [`File::open_streaming`]).
+/// Backing store for a [`File`]: an in-memory buffer ([`File::from_bytes`]), a
+/// [`Source`] that reads regions on demand ([`File::open`], [`File::from_source`]), or an editing
+/// session ([`File::open_rw`]).
 enum Backend {
     InMemory(Vec<u8>),
     Streaming(Box<dyn Source + Send + Sync>),
@@ -374,15 +375,14 @@ pub enum PersistedFreeSpacePolicy {
 ///
 /// | HDF5 property / driver | `hdf5-pure` | Status | Behavior |
 /// |---|---|---|---|
-/// | `H5Fopen(RDONLY)`, default sec2 | [`File::open`](crate::File::open) | **Genuine (read-only)** | Whole-file buffered read, without a lock. |
-/// | positioned / on-demand reads | [`File::open_streaming`](crate::File::open_streaming) | **Genuine (read-only, bounded)** | Fetches metadata and chunks on demand, with peak memory near one chunk. |
+/// | `H5Fopen(RDONLY)`, default sec2 | [`File::open`](crate::File::open) / [`open_with_options`](crate::File::open_with_options) | **Genuine (read-only, bounded)** | Positioned, on-demand metadata and chunk reads without a lock, keeping peak memory near one chunk. |
 /// | user-supplied read driver (cf. `H5Pset_driver`) | [`File::from_source`](crate::File::from_source) / [`from_source_with_options`](crate::File::from_source_with_options), over the [`Source`] trait | **Genuine (read-only, bounded)** | The same on-demand reads over bytes that are not a path: an object store addressed by range request, or a sandboxed guest handed byte ranges by its host. A read that comes back short is rejected. |
 /// | `H5Pset_fapl_core` / `H5Pset_file_image` | [`File::from_bytes`](crate::File::from_bytes) / [`FileBuilder::finish`](crate::FileBuilder::finish) | **Genuine** | Read an in-memory file image, or build one into a `Vec<u8>`. |
 /// | `H5Fopen(RDWR)` | [`File::open_rw`](crate::File::open_rw) / [`open_rw_with_options`](crate::File::open_rw_with_options) | **Genuine (read-write)** | Reads, appends, and staged edits with [`commit`](crate::File::commit). Uses bounded memory for eligible latest-format files. Files with a pre-v2 superblock, a userblock, or non-persistent PAGE allocation require the whole-file mirror. Non-persistent PAGE commits append in fresh typed pages and require a tree proved free of object references. |
 /// | `H5Fopen(RDWR)`, bounded memory | [`File::open_rw_with_options`](crate::File::open_rw_with_options) + [`MemoryStrategy::Bounded`] | **Genuine (read-write, bounded)** | [`File::open_rw`](crate::File::open_rw) picks the bounded backing itself. Stating `Bounded` makes it strict: a file the bounded engine cannot edit is rejected, and never mirrored. |
 /// | no C counterpart | [`with_memory_strategy`](Self::with_memory_strategy), [`MemoryStrategy`] | **Behavioral** | How much memory a read-write open may spend holding the file, overriding the dispatch above. `Bounded` rejects a file with a pre-v2 superblock, a userblock, or non-persistent PAGE allocation. `Auto`, which is what [`File::open_rw`](crate::File::open_rw) uses unset, falls back to the mirror, and `Mirrored` always mirrors. Non-persistent PAGE files support mirrored staged edits with the restrictions documented by [`File::open_rw`](crate::File::open_rw). [`File::edit_backing`](crate::File::edit_backing) reports which backend an open resolved to, as an [`EditBacking`] (`Bounded` or `Mirrored`), a separate type because `Auto` is a preference between the two and never an outcome. libhdf5 has no analogue: `H5Fopen` picks its own caching with no caller-visible memory contract. |
 /// | `H5F_ACC_SWMR_READ` / `H5F_ACC_SWMR_WRITE` | [`File::open_swmr`](crate::File::open_swmr) / [`open_swmr_writer`](crate::File::open_swmr_writer) (`*_with_options`) | **Genuine** | No OS lock. The writer raises the superblock SWMR-write flag (a v3 superblock is required, as in the C library) and appends alone. It always mirrors, so it accepts `MemoryStrategy::Auto` and `Mirrored` and rejects an explicit `Bounded`. |
-/// | superblock status flags (`h5clear --status`) | checked by [`File::open`](crate::File::open), [`open_streaming`](crate::File::open_streaming), [`from_source`](crate::File::from_source), [`open_rw`](crate::File::open_rw), [`open_swmr`](crate::File::open_swmr) and [`open_swmr_writer`](crate::File::open_swmr_writer), and cleared by [`File::clear_status_flags`](crate::File::clear_status_flags) | **Genuine** | A file the byte marks as held by a writer is rejected with [`Error::FileMarkedInUse`], as `H5Fopen` rejects it. [`File::open_swmr`](crate::File::open_swmr) follows such a file, and rejects a half-set mark alone. Version-3 superblocks only, which is where the C library checks. [`File::from_bytes`](crate::File::from_bytes) does not consult the byte, and neither, therefore, does [`mat::from_file`](crate::mat::from_file), so a caller holding the bytes can still read a flagged file, at the cost of a copy of it. |
+/// | superblock status flags (`h5clear --status`) | checked by [`File::open`](crate::File::open), [`from_source`](crate::File::from_source), [`open_rw`](crate::File::open_rw), [`open_swmr`](crate::File::open_swmr), and [`open_swmr_writer`](crate::File::open_swmr_writer), and cleared by [`File::clear_status_flags`](crate::File::clear_status_flags) | **Genuine** | Rejects a file marked as open for writing with [`Error::FileMarkedInUse`], as `H5Fopen` does. [`File::open_swmr`](crate::File::open_swmr) follows a SWMR-marked file and rejects a half-set mark. Applies to version-3 superblocks only, matching libhdf5. [`File::from_bytes`](crate::File::from_bytes) and [`mat::from_file`](crate::mat::from_file) skip this check because they parse an in-memory buffer. |
 /// | no C counterpart | [`with_write_mark_policy`](Self::with_write_mark_policy), [`WriteMarkPolicy`] | **Behavioral** | Whether a read-only open proceeds past a file marked open for write with write-access bit 0 set and SWMR-write bit 2 clear, which `File::open_swmr` rejects. `AllowSnapshot` accepts write-access alone and rejects files with SWMR-write set. The caller must ensure the writer has flushed ([`File::sync`](crate::File::sync) or a clean close). The snapshot open does not check this. It admits nothing else: a SWMR pair belongs to [`File::open_swmr`](crate::File::open_swmr), and [`File::open_rw`](crate::File::open_rw) and [`File::open_swmr_writer`](crate::File::open_swmr_writer) are rejected whatever it says. The default `Refuse` is what `H5Fopen` does (`H5F_open` in `H5Fint.c`, HDF5 2.2.0), and `H5Fopen` offers no override at all: `h5clear` is its one way through, and it edits the file. |
 /// | `H5Pset_file_locking` + `HDF5_USE_FILE_LOCKING` | [`with_locking`](Self::with_locking), [`FileLocking`] | **Genuine** | Exclusive advisory lock on both read-write paths, mirror and bounded, taken non-blocking, so a lock another process holds is [`Error::FileLocked`]. The environment-variable override recognizes the same values as the C library. Readers and the SWMR writer run without a lock by design and ignore the setting. |
 /// | `H5Fget_libver_bounds` (read) | [`File::libver_bound`](crate::File::libver_bound) | **Read-only** | Reports the low library-version bound the superblock version implies. |
@@ -675,11 +675,10 @@ impl FileAccessProperties {
     /// [`with_page_buffer_size`](Self::with_page_buffer_size) raises for a
     /// session's whole life.
     ///
-    /// Defaults to [`WriteMarkPolicy::Refuse`], which is what `H5Fopen` does with
-    /// the same byte: [`File::open`], [`File::open_streaming`] and
-    /// [`File::from_source`] all report [`Error::FileMarkedInUse`].
-    /// [`WriteMarkPolicy::AllowSnapshot`] reads the file as it stands instead,
-    /// through whichever of those opens is passed these properties.
+    /// Defaults to [`WriteMarkPolicy::Refuse`], which matches `H5Fopen`:
+    /// [`File::open`] and [`File::from_source`] report [`Error::FileMarkedInUse`].
+    /// With [`WriteMarkPolicy::AllowSnapshot`], [`File::open_with_options`] and
+    /// [`File::from_source_with_options`] open the file for reading instead.
     ///
     /// # What the caller is asserting
     ///
@@ -697,12 +696,12 @@ impl FileAccessProperties {
     /// dataset that reads clean and returns fill values, with every checksum
     /// verifying.
     ///
-    /// The snapshot is of the bytes on disk at open. A buffered open takes it
-    /// whole; a streaming open reads regions on demand, so a writer that carries
-    /// on writing can move bytes under it — reach for
-    /// [`File::open_with_options`] when the writer may continue, and for
-    /// [`File::open_streaming_with_options`] when it has stopped and the file is
-    /// too large to buffer.
+    /// [`File::open_with_options`] and [`File::from_source_with_options`] read
+    /// regions on demand, so concurrent writes from an active writer can modify
+    /// bytes under subsequent reads. Ensure the writer has stopped modifying the
+    /// file before reading through positioned I/O, or copy the file bytes into
+    /// memory and pass them to [`File::from_bytes`] when a point-in-time copy is
+    /// required.
     ///
     /// # What it does not unlock
     ///
@@ -1029,63 +1028,14 @@ impl Drop for FileInner {
 }
 
 impl FileInner {
-    /// Opens the HDF5 file at `path` and reads it into memory.
+    /// Opens the HDF5 file at `path` for positioned, on-demand reads.
     pub fn open<P: AsRef<std::path::Path>>(path: P) -> Result<Self, Error> {
         Self::open_with_options(path, FileAccessProperties::new())
     }
 
-    /// Open an HDF5 file from a filesystem path with explicit access properties.
-    ///
-    /// Like [`open`](Self::open), this buffers the whole file in memory. Use
-    /// [`open_streaming_with_options`](Self::open_streaming_with_options) when
-    /// the metadata cache budget should apply to lazy metadata reads.
+    /// Opens the HDF5 file at `path` for positioned, on-demand reads with explicit access
+    /// properties.
     pub fn open_with_options<P: AsRef<std::path::Path>>(
-        path: P,
-        properties: FileAccessProperties,
-    ) -> Result<Self, Error> {
-        let bytes = fs::read(path.as_ref()).map_err(Error::Io)?;
-        let write_mark = properties.write_mark_policy;
-        let inner = Self::from_bytes_with_options(bytes, properties)?;
-        // The status-flag check belongs to every open that reads the live file
-        // — this one, `open_streaming` and `from_source` — and not to
-        // `from_bytes_with_options` (issue #245). The line is snapshot against
-        // live, not path against no path: a caller who already holds the bytes
-        // has taken its own snapshot, and there is no live file left to
-        // coordinate over. This is a deliberate divergence from the C library,
-        // which checks under its in-memory core driver too.
-        file_lock::check_status_flags(
-            &inner.superblock,
-            OpenIntent::Read(write_mark),
-            OpenTarget::Path(path.as_ref()),
-        )?;
-        Ok(inner)
-    }
-
-    /// Open an HDF5 file for **streaming** reads, fetching regions on demand from
-    /// the file instead of buffering it whole.
-    ///
-    /// This lets a host read a file larger than its address space — the original
-    /// motivation being 32-bit targets reading multi-gigabyte files (issue #27).
-    /// Metadata and dataset chunks are read through [`FileBackend`], so peak
-    /// memory stays close to one chunk plus the metadata being parsed. Chunks
-    /// that sit next to each other on disk are fetched together, in reads of at
-    /// most 256 KiB (a larger chunk is read on its own), which is what makes a
-    /// file written a row at a time — thousands of chunks of a few dozen bytes
-    /// — read at a sensible speed. See [`crate::chunk_span`].
-    ///
-    /// Reads match the buffered [`File::open`]: every storage layout and chunk
-    /// index type, both group forms (v2 and v1 symbol-table), and compact,
-    /// dense, shared, and variable-length attributes. What differs:
-    /// [`as_bytes`](Self::as_bytes) returns an empty slice (there is no
-    /// whole-file buffer), a streaming file cannot be the *source* of a
-    /// cross-file copy, and chunk decompression is sequential (the `parallel`
-    /// feature accelerates only buffered reads).
-    pub fn open_streaming<P: AsRef<std::path::Path>>(path: P) -> Result<Self, Error> {
-        Self::open_streaming_with_options(path, FileAccessProperties::new())
-    }
-
-    /// Open an HDF5 file for streaming reads with explicit access properties.
-    pub fn open_streaming_with_options<P: AsRef<std::path::Path>>(
         path: P,
         properties: FileAccessProperties,
     ) -> Result<Self, Error> {
@@ -1102,7 +1052,7 @@ impl FileInner {
     /// made under `access_mode`. A parse under [`AccessMode::ReadWrite`] rejects a
     /// message of a type this crate cannot name that a decoder with write access
     /// must understand.
-    pub(crate) fn open_streaming_with_access_mode(
+    pub(crate) fn open_with_access_mode(
         path: &std::path::Path,
         access_mode: AccessMode,
     ) -> Result<Self, Error> {
@@ -1116,7 +1066,7 @@ impl FileInner {
     }
 
     /// Open an HDF5 file from any [`Source`], reading metadata and chunks on
-    /// demand as [`open_streaming`](Self::open_streaming) does.
+    /// demand as [`open`](Self::open) does.
     pub fn from_source<S: Source + Send + Sync + 'static>(source: S) -> Result<Self, Error> {
         Self::from_source_with_options(source, FileAccessProperties::new())
     }
@@ -1963,8 +1913,8 @@ impl FileInner {
             .map(PhysicalAddress::get)
     }
 
-    /// Returns the raw file bytes for an in-memory file, or an empty slice for a
-    /// streaming file (which has no whole-file buffer).
+    /// Returns the raw file bytes for an in-memory file, or an empty slice when no borrowable
+    /// whole-file buffer is held.
     pub fn as_bytes(&self) -> &[u8] {
         match &self.backend {
             Backend::InMemory(v) => v,
@@ -2516,12 +2466,17 @@ impl std::fmt::Debug for File {
 }
 
 impl File {
-    /// Opens the HDF5 file at `path` and reads it into memory.
+    /// Opens the HDF5 file at `path`, reading metadata and dataset storage on demand.
     ///
-    /// [`File::open_streaming`] reads a file larger than memory without buffering it, and
+    /// Uses positioned I/O without buffering the whole file in memory, so memory use scales with
+    /// the metadata parsed and the dataset regions read. Files larger than the process address
+    /// space can be opened directly. [`File::from_bytes`] reads an in-memory byte vector, and
     /// [`File::open_swmr`] follows a file that a concurrent writer is appending to.
     ///
     /// # Errors
+    ///
+    /// Returns [`Error::Io`] if opening `path` or reading its metadata fails, and
+    /// [`FormatError::Source`] through [`Error::Format`] if reading the file fails.
     ///
     /// Returns [`FormatError::TruncatedFile`] through [`Error::Format`] if the physical file is
     /// shorter than the recorded EOF after relocation. Bytes after that position are permitted.
@@ -2539,7 +2494,10 @@ impl File {
         })
     }
 
-    /// Opens the HDF5 file at `path` with explicit access properties.
+    /// Opens the HDF5 file at `path` for on-demand reads with explicit access properties.
+    ///
+    /// [`MetadataCacheConfig`] controls caching of metadata reads, and [`ChunkCacheConfig`]
+    /// sets the file-wide default for dataset chunk caches.
     ///
     /// # Errors
     ///
@@ -2566,9 +2524,7 @@ impl File {
     /// Returns [`Error::FileMarkedInUse`] if the version-3 superblock's status flags mark the file
     /// as open for writing.
     pub fn open_streaming<P: AsRef<std::path::Path>>(path: P) -> Result<Self, Error> {
-        Ok(File {
-            inner: Arc::new(FileInner::open_streaming(path)?),
-        })
+        Self::open(path)
     }
 
     /// Opens the HDF5 file at `path` for on-demand reads with explicit access properties.
@@ -2580,23 +2536,18 @@ impl File {
         path: P,
         properties: FileAccessProperties,
     ) -> Result<Self, Error> {
-        Ok(File {
-            inner: Arc::new(FileInner::open_streaming_with_options(path, properties)?),
-        })
+        Self::open_with_options(path, properties)
     }
 
     /// Opens the file at `path` for the streaming reads of a repack, whose object
     /// header parses are made under the `access_mode` the caller's
     /// [`RepackOptions`](crate::RepackOptions) gives.
-    pub(crate) fn open_streaming_with_access_mode(
+    pub(crate) fn open_with_access_mode(
         path: &std::path::Path,
         access_mode: AccessMode,
     ) -> Result<Self, Error> {
         Ok(File {
-            inner: Arc::new(FileInner::open_streaming_with_access_mode(
-                path,
-                access_mode,
-            )?),
+            inner: Arc::new(FileInner::open_with_access_mode(path, access_mode)?),
         })
     }
 
@@ -2611,7 +2562,7 @@ impl File {
     /// [`ReadSeekSource`] rather than writing that impl again.
     ///
     /// A file marked as held by a writer is rejected here as it is by
-    /// [`open_streaming`](Self::open_streaming); with no path to report, the
+    /// [`open`](Self::open). Because there is no path to report, the
     /// error names the source instead. Recovering such a file in place needs a
     /// path, through [`File::clear_status_flags`], so a caller that has none is
     /// left with [`File::from_bytes`](Self::from_bytes) and the whole file in
@@ -2662,7 +2613,7 @@ impl File {
     /// ```
     ///
     /// A `Read + Seek` needs none of that: wrap it in [`ReadSeekSource`]. For a
-    /// filesystem path, use [`open_streaming`](Self::open_streaming).
+    /// filesystem path, use [`open`](Self::open).
     pub fn from_source<S: Source + Send + Sync + 'static>(source: S) -> Result<Self, Error> {
         Ok(File {
             inner: Arc::new(FileInner::from_source(source)?),
@@ -2748,7 +2699,7 @@ impl File {
 
     /// Opens an existing HDF5 file for reading and editing.
     ///
-    /// Unlike [`open`](Self::open) (read-only, buffered), this takes an exclusive
+    /// Unlike [`open`](Self::open) (read-only), this takes an exclusive
     /// OS file lock held for the file's life and lets owned handles modify the
     /// file — immediate [`Dataset::append`]s, plus [`Dataset::write`]/`set_attr`,
     /// [`Group::create_dataset`]/`create_group`/`delete`/`set_attr`, and
@@ -3243,9 +3194,9 @@ impl File {
     /// Stages a deep copy of the object at `src` in `source` at `dst` for the next
     /// [`commit`](Self::commit).
     ///
-    /// Accepts any open [`File`] as `source`, including buffered ([`File::open`],
-    /// [`File::from_bytes`]), streaming ([`File::open_streaming`], [`File::from_source`]), and
-    /// read-write ([`File::open_rw`]) files. For a read-write source, reads its committed state.
+    /// Accepts any open [`File`] as `source`, including positioned ([`File::open`]), in-memory
+    /// ([`File::from_bytes`]), custom-source ([`File::from_source`]), and read-write
+    /// ([`File::open_rw`]) files. For a read-write source, reads its committed state.
     /// The source must have the same address and length widths as the destination and no
     /// userblock. Reads the source subtree before returning, so `source` need not outlive this
     /// call. Unsupported source storage is rejected here. [`File::commit`] checks destination
@@ -3582,8 +3533,12 @@ impl File {
 
     // --- delegating value getters (forward to the shared inner state) ---
 
-    /// Returns the raw file bytes for an in-memory file, or an empty slice for a
-    /// streaming file (which has no whole-file buffer).
+    /// Returns the raw file bytes for an in-memory file, or an empty slice when no borrowable
+    /// whole-file buffer is held.
+    ///
+    /// Files opened with [`File::from_bytes`] or [`File::open_swmr`] return their in-memory
+    /// buffer. Files opened with [`File::open`], [`File::from_source`], [`File::open_rw`], or
+    /// [`File::open_swmr_writer`] return an empty slice.
     pub fn as_bytes(&self) -> &[u8] {
         self.inner.as_bytes()
     }
@@ -3601,8 +3556,8 @@ impl File {
     ///
     /// This is how a caller who opened with [`MemoryStrategy::Auto`] finds out
     /// whether the fallback was taken, and so whether memory scales with the
-    /// file. A file with no editing session — a read-only open, a streaming open
-    /// — reports `None`.
+    /// file. A read-only file opened with [`File::open`], [`File::from_bytes`],
+    /// [`File::from_source`], or [`File::open_swmr`] reports `None`.
     ///
     /// The answer is an [`EditBacking`] rather than the [`MemoryStrategy`] that
     /// was asked for, because `Auto` is a preference between the two backends and
@@ -3620,26 +3575,33 @@ impl File {
     /// question. Together the two are the `hdf5-pure` counterpart of HDF5's
     /// `H5Fget_mdc_hit_rate` and `H5Fget_mdc_size`.
     ///
-    /// `None` where there is no metadata cache to report on: a buffered
-    /// [`open`](Self::open) or [`from_bytes`](Self::from_bytes), which already
-    /// holds the whole file; a mirrored read-write session, for the same reason;
-    /// or a streaming or bounded open left at the default disabled budget.
+    /// Returns `None` when no metadata cache is active: an in-memory open
+    /// ([`from_bytes`](Self::from_bytes) or [`open_swmr`](Self::open_swmr)), a
+    /// mirrored read-write session, or an on-demand open ([`open`](Self::open),
+    /// [`from_source`](Self::from_source), or a bounded [`open_rw`](Self::open_rw))
+    /// whose metadata cache is left disabled.
     ///
-    /// ```no_run
-    /// # fn main() -> Result<(), hdf5_pure::Error> {
+    /// # Examples
+    ///
+    /// ```
+    /// # let dir = tempfile::tempdir()?;
+    /// # let path = dir.path().join("data.h5");
+    /// # let mut builder = hdf5_pure::FileBuilder::new();
+    /// # builder.create_dataset("a").with_f64_data(&[1.0, 2.0]);
+    /// # builder.write(&path)?;
     /// use hdf5_pure::{File, FileAccessProperties, MetadataCacheConfig};
     ///
     /// let properties =
     ///     FileAccessProperties::new().with_metadata_cache(MetadataCacheConfig::new(8 << 20));
-    /// let file = File::open_streaming_with_options("data.h5", properties)?;
+    /// let file = File::open_with_options(&path, properties)?;
     /// for name in file.root().datasets()? {
     ///     let _ = file.dataset(&name)?.read_raw()?;
     /// }
     ///
     /// let stats = file.metadata_cache_stats().expect("the budget enabled a cache");
-    /// println!("{:?} over {} reads, {} evicted", stats.hit_rate(), stats.reads(), stats.evictions());
-    /// # Ok(())
-    /// # }
+    /// assert!(stats.reads() > 0);
+    /// file.close()?;
+    /// # Ok::<(), hdf5_pure::Error>(())
     /// ```
     pub fn metadata_cache_stats(&self) -> Option<MetadataCacheStats> {
         self.inner.metadata_cache_stats()
@@ -3944,7 +3906,7 @@ impl File {
     /// #     file.commit()?;
     /// # }
     ///
-    /// let file = File::open_streaming(&path)?;
+    /// let file = File::open(&path)?;
     /// let report = file.persisted_free_sections()?.expect("persistence is configured");
     /// let sections = report.free_sections();
     /// println!("Free section bytes: {}", sections.free_bytes());
@@ -8222,7 +8184,7 @@ the same commit to replace it",
     /// # builder.write(&path)?;
     /// use hdf5_pure::File;
     ///
-    /// let file = File::open_streaming(&path)?;
+    /// let file = File::open(&path)?;
     /// let dataset = file.dataset("labels")?;
     /// let labels = dataset.read_string_region(&[0, 1], &[2, 2])?;
     /// assert_eq!(labels, ["south", "east", "up", "down"]);

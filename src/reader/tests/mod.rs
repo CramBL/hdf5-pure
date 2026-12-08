@@ -1831,11 +1831,20 @@ fn typed_sweeps_load_the_index_once_and_respect_cache_retention(#[case] config: 
     assert_eq!(stats.cached_chunks() != 0, config.max_slots() != 0);
 }
 
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+enum SweepOpen {
+    Bounded,
+    InMemory,
+    Mirrored,
+    Positioned,
+}
+
 #[rstest]
-#[case::buffered(None)]
-#[case::mirrored(Some(MemoryStrategy::Mirrored))]
-#[case::bounded(Some(MemoryStrategy::Bounded))]
-fn typed_sweeps_preserve_backend_address_framing(#[case] strategy: Option<MemoryStrategy>) {
+#[case::in_memory(SweepOpen::InMemory)]
+#[case::positioned(SweepOpen::Positioned)]
+#[case::mirrored(SweepOpen::Mirrored)]
+#[case::bounded(SweepOpen::Bounded)]
+fn typed_sweeps_preserve_backend_address_framing(#[case] open: SweepOpen) {
     let path = temp::temp_path("sweep.h5");
     let n = 131_077;
     let expected: Vec<f64> = (0..n).map(f64::from).collect();
@@ -1845,16 +1854,25 @@ fn typed_sweeps_preserve_backend_address_framing(#[case] strategy: Option<Memory
         .with_f64_data(&expected)
         .with_shape(&[n as u64])
         .with_chunks(&[128]);
-    if strategy != Some(MemoryStrategy::Bounded) {
+    if open != SweepOpen::Bounded {
         builder.with_userblock(UserblockSize::try_from(512).unwrap());
     }
     builder.write(&path).unwrap();
     let options = FileAccessProperties::new().with_chunk_cache(ChunkCacheConfig::disabled());
-    let file = match strategy {
-        Some(strategy) => {
-            File::open_rw_with_options(&path, options.with_memory_strategy(strategy)).unwrap()
+    let file = match open {
+        SweepOpen::Bounded => {
+            File::open_rw_with_options(&path, options.with_memory_strategy(MemoryStrategy::Bounded))
+                .unwrap()
         }
-        None => File::open_with_options(&path, options).unwrap(),
+        SweepOpen::InMemory => {
+            File::from_bytes_with_options(std::fs::read(&path).unwrap(), options).unwrap()
+        }
+        SweepOpen::Mirrored => File::open_rw_with_options(
+            &path,
+            options.with_memory_strategy(MemoryStrategy::Mirrored),
+        )
+        .unwrap(),
+        SweepOpen::Positioned => File::open_with_options(&path, options).unwrap(),
     };
     assert_eq!(file.dataset("d").unwrap().read_f64().unwrap(), expected);
     file.close().unwrap();

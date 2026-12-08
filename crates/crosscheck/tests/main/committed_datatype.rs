@@ -192,14 +192,16 @@ fn write_attr(
 /// An attribute whose datatype is a committed one reports the type it names, on
 /// the root group and on a dataset alike — and reports its value, which the
 /// zero-width type the reference used to decode as made unreadable.
-#[test]
+#[rstest]
 #[cfg(target_endian = "little")]
-fn a_committed_attribute_datatype_resolves_to_the_type_it_names() {
+fn a_committed_attribute_datatype_resolves_to_the_type_it_names(
+    #[values(ReadBackend::Buffered, ReadBackend::Streaming)] backend: ReadBackend,
+) {
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("committed.h5");
     write_committed_fixture(&path, EVERYTHING);
 
-    let file = File::open(&path).unwrap();
+    let file = backend.open(&path).unwrap();
     for (owner, datatypes, attrs) in [
         (
             "root group",
@@ -230,22 +232,27 @@ fn a_committed_attribute_datatype_resolves_to_the_type_it_names() {
             "{owner}: an inline attribute changed"
         );
     }
+    file.close().unwrap();
 }
 
 /// A dataset whose element type is committed reads its elements. The old decode
 /// produced a zero-width type, which is the one thing that cannot hold any data
 /// at all.
-#[test]
+#[rstest]
 #[cfg(target_endian = "little")]
-fn a_committed_dataset_datatype_resolves_and_its_data_reads() {
+fn a_committed_dataset_datatype_resolves_and_its_data_reads(
+    #[values(ReadBackend::Buffered, ReadBackend::Streaming)] backend: ReadBackend,
+) {
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("committed.h5");
     write_committed_fixture(&path, EVERYTHING);
 
-    let file = File::open(&path).unwrap();
+    let file = backend.open(&path).unwrap();
     let typed = file.dataset("typed").unwrap();
     assert_eq!(typed.datatype().unwrap(), committed_i32());
     assert_eq!(typed.read_i32().unwrap(), DATASET_VALUES);
+    drop(typed);
+    file.close().unwrap();
 }
 
 #[rstest]

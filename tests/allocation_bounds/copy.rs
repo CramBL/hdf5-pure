@@ -43,8 +43,10 @@ fn chunked_public_copy_bounds_header_allocations(
     let source_header = dataset_header(&source_bytes, widths);
     assert!(source_header.len() >= padding);
     let source = match operation {
-        CopySource::OtherFileStreaming => File::open_streaming(&source_path).unwrap(),
-        CopySource::SameFile | CopySource::OtherFile => File::open(&source_path).unwrap(),
+        CopySource::OtherFileStreaming => File::open(&source_path).unwrap(),
+        CopySource::SameFile | CopySource::OtherFile => {
+            File::from_bytes(source_bytes.clone()).unwrap()
+        }
     };
     assert_values(&source, "values", &attribute);
     let empty = builder(widths).finish().unwrap();
@@ -180,9 +182,8 @@ fn measure_copy(
     drop(retained);
     assert!(!file.has_staged_edits());
     let ((), close) = allocation::measure(&format!("{region}_close"), || file.close().unwrap());
-    let (reopened, reopen) = allocation::measure(&format!("{region}_reopen"), || {
-        File::open_streaming(path).unwrap()
-    });
+    let (reopened, reopen) =
+        allocation::measure(&format!("{region}_reopen"), || File::open(path).unwrap());
     (
         reopened,
         MeasuredCopy {

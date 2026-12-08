@@ -1226,9 +1226,9 @@ fn a_warm_whole_read_lists_its_chunks_without_an_allocation_per_chunk(
     let access = FileAccessProperties::new()
         .with_chunk_cache(ChunkCacheConfig::new().with_max_bytes(0).with_max_slots(0));
     let file = if streaming {
-        File::open_streaming_with_options(&path, access)
-    } else {
         File::open_with_options(&path, access)
+    } else {
+        File::from_bytes_with_options(std::fs::read(&path).unwrap(), access)
     }
     .unwrap();
     let ds = file.dataset("t").unwrap();
@@ -1280,7 +1280,7 @@ fn resident_whole_reads_borrow_large_unfiltered_chunks(
     let file = if writable {
         File::open_rw_with_options(&path, access)
     } else {
-        File::open_with_options(&path, access)
+        File::from_bytes_with_options(std::fs::read(&path).unwrap(), access)
     }
     .unwrap();
     if writable {
@@ -1411,9 +1411,9 @@ fn a_cold_implicit_read_bounds_extra_allocations_beyond_a_warm_read(
     let access = FileAccessProperties::new()
         .with_chunk_cache(ChunkCacheConfig::new().with_max_bytes(0).with_max_slots(0));
     let file = if streaming {
-        File::open_streaming_with_options(&path, access)
-    } else {
         File::open_with_options(&path, access)
+    } else {
+        File::from_bytes_with_options(std::fs::read(&path).unwrap(), access)
     }
     .unwrap();
     let ds = file.dataset("data").unwrap();
@@ -1711,10 +1711,10 @@ fn filtered_read_does_not_build_a_decompressor_per_chunk() {
 /// (issue #228).
 ///
 /// Three measurements, because the lookup is reached by three routes that are
-/// separate code: a path from the file and a name within an opened group, and
-/// each of those over a streaming file and a buffered one — `File::open`, the
-/// default entry point, resolves through a different function than
-/// `File::open_streaming` does, and a bound on one says nothing about the other.
+/// separate code: a path from the file and a name within an opened group over
+/// positioned I/O (`File::open`), and a path over an in-memory image
+/// (`File::from_bytes`). Each route resolves through its own lookup path, so a
+/// bound on one does not cover the other.
 #[test]
 fn opening_one_child_does_not_allocate_per_child_of_the_group() {
     const OBJECTS: usize = 1024;
@@ -1733,10 +1733,8 @@ fn opening_one_child_does_not_allocate_per_child_of_the_group() {
     // case for a lookup that stops at its match, and the one where a per-child
     // cost cannot hide behind an early hit.
     let last = format!("d{:05}", OBJECTS - 1);
-    let file = File::open_streaming(&path).unwrap();
-    // Opened before the measurements: a buffered open reads the whole file, and
-    // what is being measured is the lookup inside it.
-    let buffered = File::open(&path).unwrap();
+    let file = File::open(&path).unwrap();
+    let buffered = File::from_bytes(std::fs::read(&path).unwrap()).unwrap();
 
     let (by_path, path_measured) =
         allocation::measure("child_by_path", || file.dataset(&last).unwrap());
@@ -3274,4 +3272,43 @@ fn large_page_small_creation_bounds_padding_allocation(#[case] page: u64) {
             > page
     );
     file.close().unwrap();
+}
+
+#[test]
+fn file_open_bounds_memory_without_buffering_the_file() {
+    const ELEMENTS: usize = 512 * 1024;
+    const PAYLOAD_BYTES: u64 = (ELEMENTS * core::mem::size_of::<f64>()) as u64;
+
+    let data: Vec<f64> = (0..ELEMENTS).map(|index| index as f64).collect();
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("positioned_open.h5");
+    let mut builder = FileBuilder::new();
+    builder
+        .create_dataset("values")
+        .with_f64_data(&data)
+        .with_shape(&[ELEMENTS as u64])
+        .with_chunks(&[1024]);
+    builder.write(&path).unwrap();
+    drop(data);
+
+    let (opened, measured) =
+        allocation::measure("file_open_positioned", || File::open(&path).unwrap());
+    assert!(opened.as_bytes().is_empty());
+    assert_eq!(
+        opened.dataset("values").unwrap().shape().unwrap(),
+        [ELEMENTS as u64]
+    );
+    opened.close().unwrap();
+
+    let (in_memory, control) = allocation::measure("file_open_in_memory_control", || {
+        File::from_bytes(std::fs::read(&path).unwrap()).unwrap()
+    });
+    assert!(in_memory.as_bytes().len() as u64 >= PAYLOAD_BYTES);
+    in_memory.close().unwrap();
+
+    assert!(control.live_bytes >= PAYLOAD_BYTES, "{control}");
+    assert!(control.peak_bytes >= PAYLOAD_BYTES, "{control}");
+    assert!(measured.blocks > 0, "{measured}");
+    assert!(measured.peak_bytes < 64 * 1024, "{measured}");
+    assert!(measured.live_bytes < 16 * 1024, "{measured}");
 }

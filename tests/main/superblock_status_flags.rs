@@ -403,7 +403,6 @@ fn live_page_buffered_writer(path: &std::path::Path) {
 /// at a recovery that exists rather than at `File::open_swmr`, which refuses the
 /// same mark itself.
 #[rstest::rstest]
-#[case::buffered(ReadBackend::Buffered)]
 #[case::streaming(ReadBackend::Streaming)]
 #[case::source(ReadBackend::Source)]
 fn a_write_marked_file_names_a_recovery_that_works(#[case] backend: ReadBackend) {

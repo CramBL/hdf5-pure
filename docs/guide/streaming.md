@@ -1,10 +1,10 @@
-This page covers working with HDF5 files that are too large to buffer in memory, in both directions. Reading comes first: [`File::open`](crate::File::open) loads the whole file into RAM, while [`File::open_streaming`](crate::File::open_streaming) fetches metadata and dataset chunks from disk on demand, so peak memory tracks the data you actually read and not the size of the file. [Writing without buffering](#writing-without-buffering) covers the other direction.
+This page covers working with HDF5 files that are too large to buffer in memory, in both directions. Reading comes first: [`File::open`](crate::File::open) reads metadata and dataset chunks from disk on demand with positioned I/O, so peak memory tracks the data read and not the size of the file. [Writing without buffering](#writing-without-buffering) covers the other direction.
 
-## Why stream
+## On-demand file reads
 
-[`File::open(path)`](crate::File::open) reads the entire file into memory before you touch any dataset. That is simple and fast for files that comfortably fit in RAM, but it does not scale to files that exceed available memory, for example a multi-gigabyte file produced on a 32-bit host where it exceeds the address space.
+Buffering a whole file in memory with [`File::from_bytes`](crate::File::from_bytes) requires the entire image to fit in RAM and in the process address space, which does not scale to multi-gigabyte files on 32-bit hosts or memory-constrained systems.
 
-[`File::open_streaming(path)`](crate::File::open_streaming) opens the same file with a lazy backing store. It fetches metadata and dataset chunks from the file as they are needed and never holds the entire file in memory at once. Peak memory tracks what you actually read: one dataset, decompressed, with its chunks fetched on demand, plus the metadata being parsed.
+[`File::open(path)`](crate::File::open) opens a file on disk with positioned I/O. It reads metadata and dataset chunks as they are needed without holding the entire file in memory. Peak memory tracks what you read: the dataset or window materialized in memory, its chunk decode buffers, and the metadata being parsed.
 
 Chunks that lie next to each other on disk are fetched together, in reads of at most 256 KiB. This is what makes a file written a row at a time readable at a sensible speed: such a file carries one small chunk per row, so fetching them one at a time costs thousands of reads where a handful would do. A recording of 73 datasets over 280 rows holds 20,440 chunks of 32 bytes, which the streaming reader fetches in 73 reads. A read never fetches bytes outside the chunks it needs, so what this trades is read count, not read volume. A chunk larger than 256 KiB is read on its own.
 
@@ -16,16 +16,16 @@ Chunks that lie next to each other on disk are fetched together, in reads of at 
 # builder.write(&path)?;
 use hdf5_pure::File;
 
-let file = File::open_streaming(&path)?;
+let file = File::open(&path)?;
 let ds = file.dataset("signal")?;
 let values = ds.read_f64()?;  // only this dataset's chunks are read
 # assert_eq!(values, vec![1.0, 2.0, 3.0]);
 # Ok::<(), hdf5_pure::Error>(())
 ```
 
-The reading API is identical to [`File::open`](crate::File::open), and only the backing store differs. Everything you can do with an in-memory file (see [Reading datasets](crate::_guide::reading)) applies here too.
+The reading API is identical to [`File::from_bytes`](crate::File::from_bytes), and only the backing store differs. Everything you can do with an in-memory file (see [Reading datasets](crate::_guide::reading)) applies here too.
 
-[`File::open_streaming`](crate::File::open_streaming) needs the `std` filesystem, so a `no_std` build cannot reach it. [Cargo features](crate#cargo-features) has the feature matrix.
+[`File::open`](crate::File::open) requires the `std` filesystem, so a `no_std` build cannot reach it. [Cargo features](crate#cargo-features) has the feature matrix.
 
 ## Streaming from something that is not a path
 
@@ -73,7 +73,7 @@ let values = file.dataset("signal")?.read_f64()?;
 # Ok::<(), hdf5_pure::Error>(())
 ```
 
-A `Read + Seek` needs no implementation of its own: [`ReadSeekSource`](crate::ReadSeekSource) wraps one. For a filesystem path, use [`File::open_streaming`](crate::File::open_streaming) directly.
+A `Read + Seek` needs no implementation of its own: [`ReadSeekSource`](crate::ReadSeekSource) wraps one. For a filesystem path, use [`File::open`](crate::File::open) directly.
 
 Two things are worth knowing before pointing this at a remote store:
 
@@ -92,12 +92,12 @@ Dataset reads are fully supported across every storage layout:
 | Chunked (fixed array index) | Yes |
 | Chunked (extensible array index) | Yes |
 
-The streaming backend resolves both group forms (v2 and v1 symbol-table) and reads compact, dense, shared, and variable-length attributes, same as [`File::open`](crate::File::open). Both backends support typed inspection through [`File::persisted_free_sections`](crate::File::persisted_free_sections) and serve as the source of cross-file copies through [`File::copy_from`](crate::File::copy_from). The remaining differences:
+Positioned and custom-source opens resolve both group forms (v2 and v1 symbol-table) and read compact, dense, shared, and variable-length attributes, matching [`File::from_bytes`](crate::File::from_bytes). Both backends support typed inspection through [`File::persisted_free_sections`](crate::File::persisted_free_sections) and serve as the source of cross-file copies through [`File::copy_from`](crate::File::copy_from). The remaining differences:
 
 - [`File::as_bytes`](crate::File::as_bytes) returns an empty slice, since there is no whole-file buffer.
 - Chunk decompression is sequential.
 
-Streaming opens are read-only. To **append** to a file with the same bounded-memory discipline, open it with [`File::open_rw`](crate::File::open_rw), which edits a latest-format file bounded, the read-write sibling of [`open_streaming`](crate::File::open_streaming), sharing this backend's read capabilities and the [`FileAccessProperties`](crate::FileAccessProperties) cache budgets below. [Bounded-memory appends](crate::_guide::editing#bounded-memory-appends) has the detail.
+[`File::open`](crate::File::open) and [`File::from_source`](crate::File::from_source) are read-only. To **append** to a file with the same bounded-memory discipline, open it with [`File::open_rw`](crate::File::open_rw), which edits a latest-format file with positioned I/O and shares this backend's read capabilities and the [`FileAccessProperties`](crate::FileAccessProperties) cache budgets below. [Bounded-memory appends](crate::_guide::editing#bounded-memory-appends) has the detail.
 
 ## Reading a region
 
@@ -116,7 +116,7 @@ The whole-dataset reads above materialize one dataset in full. When a single dat
 # builder.write(&path)?;
 use hdf5_pure::File;
 
-let file = File::open_streaming(&path)?;
+let file = File::open(&path)?;
 let ds = file.dataset("signal")?;
 let rows = ds.shape()?[0];
 
@@ -133,7 +133,7 @@ The window is clamped to the dataset, so the final short window needs no special
 
 ## Tuning retained memory
 
-[`File::open_streaming_with_options(path, FileAccessProperties)`](crate::File::open_streaming_with_options) bounds the memory the streaming backend retains. [`FileAccessProperties::new()`](crate::FileAccessProperties::new) returns the crate's default access behavior, and its builder methods layer on two independent caches.
+[`File::open_with_options(path, FileAccessProperties)`](crate::File::open_with_options) bounds the memory the positioned-I/O backend retains. [`FileAccessProperties::new()`](crate::FileAccessProperties::new) returns the crate's default access behavior, and its builder methods layer on two independent caches.
 
 [`MetadataCacheConfig`](crate::MetadataCacheConfig) mirrors the memory-budget role of `H5Pset_mdc_config`: it caps the bytes retained for parsed metadata reads. [`MetadataCacheConfig::new(max_bytes)`](crate::MetadataCacheConfig::new) sets the total byte budget, and [`.with_max_entry_bytes(...)`](crate::MetadataCacheConfig::with_max_entry_bytes) caps the size of any single cached metadata read so one large heap or index block cannot monopolize the cache. It is disabled until a caller turns it on, which pays off on a file holding many datasets: opening one walks the root group's link storage, and every dataset repeats that walk. Entries are indexed and never searched, so raising the budget costs memory alone.
 
@@ -150,12 +150,12 @@ use hdf5_pure::{ChunkCacheConfig, File, FileAccessProperties, MetadataCacheConfi
 let access = FileAccessProperties::new()
     .with_metadata_cache(MetadataCacheConfig::new(8 * 1024 * 1024).with_max_entry_bytes(64 * 1024))
     .with_chunk_cache(ChunkCacheConfig::from_h5p_cache(521, 256 * 1024));
-let file = File::open_streaming_with_options(&path, access)?;
+let file = File::open_with_options(&path, access)?;
 # assert_eq!(file.dataset("signal")?.read_f64()?, vec![1.0, 2.0, 3.0]);
 # Ok::<(), hdf5_pure::Error>(())
 ```
 
-The chunk cache configured here is the file-wide default and applies to every dataset opened from this file. The metadata cache reaches the opens that read metadata lazily, the streaming opens here and a bounded [`File::open_rw`](crate::File::open_rw), since an in-memory open already holds the whole file in one buffer.
+The chunk cache configured here is the file-wide default and applies to every dataset opened from this file. The metadata cache applies to opens that read metadata on demand: [`File::open_with_options`](crate::File::open_with_options), [`File::from_source_with_options`](crate::File::from_source_with_options), and a bounded [`File::open_rw_with_options`](crate::File::open_rw_with_options), because an in-memory open holds the whole file in one buffer.
 
 | Config | HDF5 analogue | Controls |
 | --- | --- | --- |
@@ -268,7 +268,7 @@ A cache budget is a number chosen before a single read has happened. [`File::met
 use hdf5_pure::{File, FileAccessProperties, MetadataCacheConfig};
 
 let access = FileAccessProperties::new().with_metadata_cache(MetadataCacheConfig::new(8 << 20));
-let file = File::open_streaming_with_options(&path, access)?;
+let file = File::open_with_options(&path, access)?;
 
 // The reads that fill a cache miss by definition, so a rate measured over the
 // whole run charges the steady state for the warm-up.

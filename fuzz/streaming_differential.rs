@@ -1,7 +1,9 @@
-//! Buffered and streaming metadata comparison shared by fuzzing and regression tests.
+//! In-memory and positioned-I/O metadata comparison shared by fuzzing and regression tests.
 //!
-//! Both readers open the same file path. Outcomes are compared at corresponding operations,
-//! with one classification for backend-specific failures outside the input range.
+//! Opens the same image through `File::from_bytes` and through `File::open` on a temporary file.
+//! Outcomes are compared at corresponding operations, with one classification for backend-specific
+//! failures outside the input range, and write-marked version-3 superblocks rejected only by
+//! `File::open` are verified and treated as rejected.
 //!
 //! Visits descend through at most two subgroup levels and select at most eight dataset names
 //! and eight subgroup names per visited group. Name lists are collected and compared in full
@@ -12,7 +14,9 @@ use core::mem;
 use core::mem::Discriminant;
 use std::collections::HashMap;
 
-use hdf5_pure::{AttrValue, Dataset, Error, File, FormatError, Group};
+use hdf5_pure::{
+    AttrValue, Dataset, Error, File, FormatError, Group, SuperblockStatusFlag, SuperblockVersion,
+};
 use tempfile::NamedTempFile;
 
 /// Compares both readers using a temporary file containing `data`.
@@ -27,11 +31,19 @@ pub(crate) fn compare(data: &[u8]) -> Comparison {
         .into_temp_path();
     std::fs::write(&path, data)
         .unwrap_or_else(|error| panic!("write differential fixture {path:?}: {error}"));
-    let Some((buffered, streaming)) = matched(
-        Operation::FileOpen,
-        File::open(&path),
-        File::open_streaming(&path),
-    ) else {
+    let buffered = File::from_bytes(data.to_vec());
+    let streaming = File::open(&path);
+    if let (Ok(file), Err(Error::FileMarkedInUse(_))) = (&buffered, &streaming) {
+        let flags = file.superblock().consistency_flags();
+        assert_eq!(file.superblock().version(), SuperblockVersion::Three);
+        assert!(
+            flags.contains(SuperblockStatusFlag::WriteAccess)
+                || flags.contains(SuperblockStatusFlag::SwmrWriteAccess),
+            "unexpected FileMarkedInUse without a write mark: {flags:?}"
+        );
+        return Comparison::Rejected;
+    }
+    let Some((buffered, streaming)) = matched(Operation::FileOpen, buffered, streaming) else {
         return Comparison::Rejected;
     };
     assert_eq!(buffered.file_size(), streaming.file_size());
