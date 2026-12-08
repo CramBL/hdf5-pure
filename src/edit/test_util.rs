@@ -397,7 +397,6 @@ pub(crate) fn open_observed_engine(path: &Path, reads: Arc<Mutex<Vec<FileRange>>
         ))
     })
     .unwrap();
-    session.bounded = true;
     session.batched_appends = true;
     session
 }

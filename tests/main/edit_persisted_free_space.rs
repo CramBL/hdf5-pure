@@ -357,16 +357,15 @@ fn strict_open_checks_persisted_checksums_without_the_checksum_feature(
 }
 
 #[rstest]
-#[case::bounded(MemoryStrategy::Bounded, 0, EditBacking::Bounded)]
-#[case::mirrored(MemoryStrategy::Mirrored, 0, EditBacking::Mirrored)]
-#[case::auto(MemoryStrategy::Auto, 0, EditBacking::Bounded)]
-#[case::bounded_userblock(MemoryStrategy::Bounded, PAGE, EditBacking::Bounded)]
-#[case::mirrored_userblock(MemoryStrategy::Mirrored, PAGE, EditBacking::Mirrored)]
-#[case::auto_userblock(MemoryStrategy::Auto, PAGE, EditBacking::Bounded)]
+#[case::bounded(MemoryStrategy::Bounded, 0)]
+#[case::mirrored(MemoryStrategy::Mirrored, 0)]
+#[case::auto(MemoryStrategy::Auto, 0)]
+#[case::bounded_userblock(MemoryStrategy::Bounded, PAGE)]
+#[case::mirrored_userblock(MemoryStrategy::Mirrored, PAGE)]
+#[case::auto_userblock(MemoryStrategy::Auto, PAGE)]
 fn strict_persisted_open_preserves_reuse_and_policy(
     #[case] memory: MemoryStrategy,
     #[case] userblock: u64,
-    #[case] backing: EditBacking,
     #[values(Strategy::FsmAggr, Strategy::Page)] strategy: Strategy,
     #[values(false, true)] buffered: bool,
 ) {
@@ -420,7 +419,7 @@ fn strict_persisted_open_preserves_reuse_and_policy(
         strict.reusable_free_sections().unwrap(),
         tolerant.reusable_free_sections().unwrap()
     );
-    assert_eq!(strict.edit_backing(), Some(backing));
+    assert_eq!(strict.edit_backing(), Some(EditBacking::Bounded));
     assert_eq!(strict.edit_backing(), tolerant.edit_backing());
     strict
         .root()

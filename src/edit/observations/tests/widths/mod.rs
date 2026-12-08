@@ -365,7 +365,6 @@ fn open_counted(
         },
     )
     .unwrap();
-    engine.bounded = true;
     engine.batched_appends = true;
     engine
         .set_write_buffering(WriteBuffering::Unbuffered)

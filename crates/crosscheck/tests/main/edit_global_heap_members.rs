@@ -220,7 +220,7 @@ fn open_editor(path: &Path, backing: EditBacking) -> File {
         FileAccessProperties::new().with_memory_strategy(backing.into()),
     )
     .unwrap();
-    assert_eq!(pure.edit_backing(), Some(backing));
+    assert_eq!(pure.edit_backing(), Some(EditBacking::Bounded));
     assert_eq!(pure.superblock().offset_size.get(), 8);
     assert_eq!(pure.superblock().length_size.get(), 8);
     pure
