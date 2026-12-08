@@ -6,14 +6,14 @@ use hdf5_pure_core::__private::FileRange;
 use hdf5_pure_core::{FormatError, Source};
 
 use super::buffer::WriteBuffering;
-use super::store::ImageError;
+use super::storage::StorageError;
 use super::zeros;
 
 /// The file bytes a mutating session works on.
 ///
 /// Implementations keep the image and the backing store consistent.
 pub trait FileImage: Source {
-    /// The storage error type wrapped by [`ImageError::Storage`].
+    /// The storage error type wrapped by [`StorageError::Backend`].
     type Error;
 
     /// Reads file bytes directly through the backing store.
@@ -33,9 +33,9 @@ pub trait FileImage: Source {
     ///
     /// # Errors
     ///
-    /// Returns [`ImageError::Storage`] if reading the length or bytes fails, or
-    /// [`ImageError::Format`] if the length exceeds [`usize::MAX`].
-    fn disk_bytes(&self) -> Result<Vec<u8>, ImageError<Self::Error>>;
+    /// Returns [`StorageError::Backend`] if reading the length or bytes fails, or
+    /// [`StorageError::Format`] if the length exceeds [`usize::MAX`].
+    fn disk_bytes(&self) -> Result<Vec<u8>, StorageError<Self::Error>>;
 
     /// Appends `bytes` at end-of-file and returns the pre-call [`Source::len`].
     ///
@@ -50,10 +50,10 @@ pub trait FileImage: Source {
     ///
     /// # Errors
     ///
-    /// Returns [`ImageError::Storage`] if writing fails, or [`ImageError::Format`] if extending
+    /// Returns [`StorageError::Backend`] if writing fails, or [`StorageError::Format`] if extending
     /// the length overflows `u64`, a merged pending run exceeds [`usize::MAX`], or reading or
     /// representing a clean gap between pending writes fails.
-    fn append(&mut self, bytes: &[u8]) -> Result<u64, ImageError<Self::Error>>;
+    fn append(&mut self, bytes: &[u8]) -> Result<u64, StorageError<Self::Error>>;
 
     /// Overwrites `[offset, offset + bytes.len())` in place within [`Source::len`].
     ///
@@ -62,12 +62,12 @@ pub trait FileImage: Source {
     ///
     /// # Errors
     ///
-    /// Returns [`ImageError::Format`] with [`FormatError::OffsetOverflow`] if
+    /// Returns [`StorageError::Format`] with [`FormatError::OffsetOverflow`] if
     /// `offset + bytes.len()` overflows `u64`, with [`FormatError::UnexpectedSourceEof`] if the
     /// range exceeds [`Source::len`], or with another [`FormatError`] if the range or a clean gap
-    /// between pending writes cannot be represented or read. Returns [`ImageError::Storage`] if
+    /// between pending writes cannot be represented or read. Returns [`StorageError::Backend`] if
     /// writing fails.
-    fn write_at(&mut self, offset: u64, bytes: &[u8]) -> Result<(), ImageError<Self::Error>>;
+    fn write_at(&mut self, offset: u64, bytes: &[u8]) -> Result<(), StorageError<Self::Error>>;
 
     /// Appends or overwrites zeros using a bounded scratch buffer.
     ///
@@ -79,10 +79,10 @@ pub trait FileImage: Source {
     ///
     /// # Errors
     ///
-    /// Returns [`ImageError::Format`] wrapping [`FormatError::UnexpectedSourceEof`] if a nonempty
-    /// range exceeds the current length without starting there. Returns [`ImageError::Format`] if
+    /// Returns [`StorageError::Format`] wrapping [`FormatError::UnexpectedSourceEof`] if a nonempty
+    /// range exceeds the current length without starting there. Returns [`StorageError::Format`] if
     /// reading or representing a clean gap between pending writes fails. Returns
-    /// [`ImageError::Storage`] if writing fails.
+    /// [`StorageError::Backend`] if writing fails.
     ///
     /// # Performance
     ///
@@ -91,7 +91,7 @@ pub trait FileImage: Source {
     /// writes once before issuing a request at least as large as the byte budget directly. Unbuffered and bypassed
     /// fills may issue one store write per batch. Smaller buffered requests use the ordinary
     /// adjacent-write coalescing policy.
-    fn fill_zeros(&mut self, range: FileRange) -> Result<(), ImageError<Self::Error>> {
+    fn fill_zeros(&mut self, range: FileRange) -> Result<(), StorageError<Self::Error>> {
         let append = zeros::appends(range, self.len())?;
         zeros::emit(range, |offset, bytes| {
             if append {
@@ -111,11 +111,11 @@ pub trait FileImage: Source {
     ///
     /// # Errors
     ///
-    /// Returns [`ImageError::Format`] with [`FormatError::UnexpectedSourceEof`] if `len` exceeds
+    /// Returns [`StorageError::Format`] with [`FormatError::UnexpectedSourceEof`] if `len` exceeds
     /// [`Source::len`], or with another [`FormatError`] if `len` or a clean gap between surviving
-    /// pending writes cannot be represented or read. Returns [`ImageError::Storage`] if resizing
+    /// pending writes cannot be represented or read. Returns [`StorageError::Backend`] if resizing
     /// or flushing surviving writes fails.
-    fn truncate(&mut self, len: u64) -> Result<(), ImageError<Self::Error>>;
+    fn truncate(&mut self, len: u64) -> Result<(), StorageError<Self::Error>>;
 
     /// Issues buffered writes and synchronizes store data to durable storage.
     ///
@@ -124,9 +124,9 @@ pub trait FileImage: Source {
     ///
     /// # Errors
     ///
-    /// Returns [`ImageError::Storage`] if writing or synchronizing content fails, or
-    /// [`ImageError::Format`] if reading or representing a clean gap between pending ranges fails.
-    fn sync_data(&mut self) -> Result<(), ImageError<Self::Error>>;
+    /// Returns [`StorageError::Backend`] if writing or synchronizing content fails, or
+    /// [`StorageError::Format`] if reading or representing a clean gap between pending ranges fails.
+    fn sync_data(&mut self) -> Result<(), StorageError<Self::Error>>;
 
     /// Issues buffered writes and synchronizes store data and metadata to durable storage.
     ///
@@ -134,9 +134,9 @@ pub trait FileImage: Source {
     ///
     /// # Errors
     ///
-    /// Returns [`ImageError::Storage`] if writing or synchronizing content or metadata fails, or
-    /// [`ImageError::Format`] if reading or representing a clean gap between pending ranges fails.
-    fn sync_all(&mut self) -> Result<(), ImageError<Self::Error>>;
+    /// Returns [`StorageError::Backend`] if writing or synchronizing content or metadata fails, or
+    /// [`StorageError::Format`] if reading or representing a clean gap between pending ranges fails.
+    fn sync_all(&mut self) -> Result<(), StorageError<Self::Error>>;
 
     /// Drains operation buffering at a general editor ordering point.
     ///
@@ -145,9 +145,9 @@ pub trait FileImage: Source {
     ///
     /// # Errors
     ///
-    /// Returns [`ImageError::Storage`] if issuing operation-buffered writes fails, or
-    /// [`ImageError::Format`] if reading or representing a clean gap between pending ranges fails.
-    fn ordering_barrier(&mut self) -> Result<(), ImageError<Self::Error>>;
+    /// Returns [`StorageError::Backend`] if issuing operation-buffered writes fails, or
+    /// [`StorageError::Format`] if reading or representing a clean gap between pending ranges fails.
+    fn ordering_barrier(&mut self) -> Result<(), StorageError<Self::Error>>;
 
     /// Issues every pending write without requesting durability.
     ///
@@ -156,9 +156,9 @@ pub trait FileImage: Source {
     ///
     /// # Errors
     ///
-    /// Returns [`ImageError::Storage`] if issuing pending writes fails, or [`ImageError::Format`]
+    /// Returns [`StorageError::Backend`] if issuing pending writes fails, or [`StorageError::Format`]
     /// if reading or representing a clean gap between pending ranges fails.
-    fn flush(&mut self) -> Result<(), ImageError<Self::Error>>;
+    fn flush(&mut self) -> Result<(), StorageError<Self::Error>>;
 
     /// Discards queued writes without issuing them.
     ///
@@ -173,7 +173,10 @@ pub trait FileImage: Source {
     ///
     /// # Errors
     ///
-    /// Returns [`ImageError::Storage`] if flushing pending writes fails, or [`ImageError::Format`]
+    /// Returns [`StorageError::Backend`] if flushing pending writes fails, or [`StorageError::Format`]
     /// if reading or representing a clean gap between pending ranges fails.
-    fn set_write_buffering(&mut self, mode: WriteBuffering) -> Result<(), ImageError<Self::Error>>;
+    fn set_write_buffering(
+        &mut self,
+        mode: WriteBuffering,
+    ) -> Result<(), StorageError<Self::Error>>;
 }

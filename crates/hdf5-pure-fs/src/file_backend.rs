@@ -1,4 +1,4 @@
-//! Operating-system file backend implementing [`ByteStore`] and [`Source`] with positioned I/O.
+//! Operating-system file backend implementing [`StorageBackend`] and [`Source`] with positioned I/O.
 
 use std::fs::{self, OpenOptions};
 #[cfg(not(any(unix, windows)))]
@@ -14,20 +14,20 @@ use std::path::Path;
 use std::sync::{Mutex, PoisonError};
 
 use hdf5_pure_core::{FormatError, Source};
-use hdf5_pure_io::__private::{self as image_io, ByteStore, ImageError};
+use hdf5_pure_io::__private::{self as image_io, StorageBackend, StorageError};
 
 use crate::lock::{self, LockError, LockMode};
 
-/// An operating-system file implementing [`ByteStore`] and [`Source`] with positioned I/O.
+/// An operating-system file implementing [`StorageBackend`] and [`Source`] with positioned I/O.
 ///
 /// Performs positioned reads and writes on Unix and Windows, and falls back to seeking reads and
 /// writes on other targets. On Unix, positioned reads and writes leave the [`fs::File`] cursor
 /// unchanged. On Windows and other targets, they may move the cursor.
 ///
 /// [`Source::len`] and [`Source::read_at`] use a cached byte length initialized from file metadata
-/// at construction. [`ByteStore::write_all_at`], [`ByteStore::set_len`],
+/// at construction. [`StorageBackend::write_all_at`], [`StorageBackend::set_len`],
 /// [`refresh_len`](Self::refresh_len), and [`try_refresh_len`](Self::try_refresh_len) update the
-/// cached length. [`ByteStore::len`] and [`live_len`](Self::live_len) query file metadata
+/// cached length. [`StorageBackend::len`] and [`live_len`](Self::live_len) query file metadata
 /// directly.
 #[derive(Debug)]
 pub struct FileBackend {
@@ -123,7 +123,7 @@ impl FileBackend {
     /// Returns the current file length from file metadata, falling back to the cached length on
     /// error.
     pub fn live_len(&self) -> u64 {
-        ByteStore::len(self).unwrap_or(self.len)
+        StorageBackend::len(self).unwrap_or(self.len)
     }
 
     /// Reads into `buf` at `offset`, checking current file metadata when the range extends past
@@ -136,7 +136,7 @@ impl FileBackend {
     /// [`FormatError::Source`] if reading file metadata or bytes fails.
     pub fn read_at_live(&self, offset: u64, buf: &mut [u8]) -> Result<(), FormatError> {
         let len = self.live_bound_for(offset, buf.len())?;
-        image_io::read_bounded(self, len, offset, buf).map_err(ImageError::into_format_error)
+        image_io::read_bounded(self, len, offset, buf).map_err(StorageError::into_format_error)
     }
 
     /// Reads `len` bytes at `offset` into a new vector, checking current file metadata when the
@@ -152,7 +152,7 @@ impl FileBackend {
         image_io::checked_range_end(offset, len, available)?;
         let mut buf = vec![0u8; len];
         image_io::read_bounded(self, available, offset, &mut buf)
-            .map_err(ImageError::into_format_error)?;
+            .map_err(StorageError::into_format_error)?;
         Ok(buf)
     }
 
@@ -179,14 +179,14 @@ impl FileBackend {
         match image_io::checked_range_end(offset, len, self.len) {
             Ok(_) => Ok(self.len),
             Err(FormatError::UnexpectedSourceEof { .. }) => {
-                ByteStore::len(self).map_err(|error| FormatError::Source(error.to_string()))
+                StorageBackend::len(self).map_err(|error| FormatError::Source(error.to_string()))
             }
             Err(error) => Err(error),
         }
     }
 }
 
-impl ByteStore for FileBackend {
+impl StorageBackend for FileBackend {
     type Error = io::Error;
 
     fn len(&self) -> io::Result<u64> {
@@ -254,7 +254,7 @@ impl Source for FileBackend {
     }
 
     fn read_at(&self, offset: u64, buf: &mut [u8]) -> Result<(), FormatError> {
-        image_io::read_bounded(self, self.len, offset, buf).map_err(ImageError::into_format_error)
+        image_io::read_bounded(self, self.len, offset, buf).map_err(StorageError::into_format_error)
     }
 }
 
@@ -270,7 +270,7 @@ impl Source for RefreshedLengthView<'_> {
 
     fn read_at(&self, offset: u64, buf: &mut [u8]) -> Result<(), FormatError> {
         image_io::read_bounded(self.file, self.len, offset, buf)
-            .map_err(ImageError::into_format_error)
+            .map_err(StorageError::into_format_error)
     }
 }
 
@@ -354,7 +354,7 @@ mod tests {
     use std::io::{self, ErrorKind, Read, Seek, SeekFrom, Write};
 
     use hdf5_pure_core::{FormatError, Source};
-    use hdf5_pure_io::__private::ByteStore;
+    use hdf5_pure_io::__private::StorageBackend;
 
     use super::FileBackend;
     use crate::lock::{LockError, LockMode};
@@ -423,7 +423,7 @@ mod tests {
 
         let mut truncated = FileBackend::create(&path).unwrap();
         assert_eq!(Source::len(&truncated), 0);
-        assert_eq!(ByteStore::len(&truncated).unwrap(), 0);
+        assert_eq!(StorageBackend::len(&truncated).unwrap(), 0);
         truncated.write_all_at(0, b"short").unwrap();
         assert_eq!(Source::read_exact_at(&truncated, 0, 5).unwrap(), b"short");
         drop(truncated);
@@ -432,17 +432,17 @@ mod tests {
     }
 
     #[test]
-    fn byte_store_reads_writes_resizes_syncs_and_updates_cached_length() {
+    fn storage_backend_reads_writes_resizes_syncs_and_updates_cached_length() {
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join("store.bin");
         fs::write(&path, b"abcdef").unwrap();
 
         let mut store = FileBackend::open_rw(&path).unwrap();
-        assert_eq!(ByteStore::len(&store).unwrap(), 6);
+        assert_eq!(StorageBackend::len(&store).unwrap(), 6);
         assert_eq!(Source::len(&store), 6);
 
         let mut buf = [0u8; 3];
-        ByteStore::read_exact_at(&store, 2, &mut buf).unwrap();
+        StorageBackend::read_exact_at(&store, 2, &mut buf).unwrap();
         assert_eq!(&buf, b"cde");
 
         store.write_all_at(1, b"ZZ").unwrap();
@@ -450,19 +450,19 @@ mod tests {
 
         store.write_all_at(10, b"").unwrap();
         assert_eq!(Source::len(&store), 6);
-        assert_eq!(ByteStore::len(&store).unwrap(), 6);
+        assert_eq!(StorageBackend::len(&store).unwrap(), 6);
 
         store.write_all_at(6, b"gh").unwrap();
-        assert_eq!(ByteStore::len(&store).unwrap(), 8);
+        assert_eq!(StorageBackend::len(&store).unwrap(), 8);
         assert_eq!(Source::len(&store), 8);
         store.sync_data().unwrap();
 
         store.set_len(5).unwrap();
-        assert_eq!(ByteStore::len(&store).unwrap(), 5);
+        assert_eq!(StorageBackend::len(&store).unwrap(), 5);
         assert_eq!(Source::len(&store), 5);
 
         store.set_len(7).unwrap();
-        assert_eq!(ByteStore::len(&store).unwrap(), 7);
+        assert_eq!(StorageBackend::len(&store).unwrap(), 7);
         assert_eq!(Source::len(&store), 7);
         assert_eq!(Source::read_exact_at(&store, 0, 7).unwrap(), b"aZZde\0\0");
         store.sync_all().unwrap();
@@ -594,7 +594,7 @@ mod tests {
 
         let store = FileBackend::open_rw(&path).unwrap();
         let mut buf = [0u8; 4];
-        let err = ByteStore::read_exact_at(&store, 0, &mut buf).unwrap_err();
+        let err = StorageBackend::read_exact_at(&store, 0, &mut buf).unwrap_err();
         drop(store);
         assert_eq!(err.kind(), ErrorKind::UnexpectedEof);
     }
@@ -634,7 +634,7 @@ mod tests {
 
         fs::write(&path, b"01").unwrap();
         let err = backend.read_at(0, &mut buf).unwrap_err();
-        let expected = ByteStore::read_exact_at(&backend, 0, &mut buf).unwrap_err();
+        let expected = StorageBackend::read_exact_at(&backend, 0, &mut buf).unwrap_err();
         drop(backend);
         assert_eq!(expected.kind(), ErrorKind::UnexpectedEof);
         assert_eq!(err, FormatError::Source(expected.to_string()));
@@ -657,7 +657,7 @@ mod tests {
         assert_eq!(Source::len(&backend), 10);
 
         let mut read_buf = [0u8; 3];
-        ByteStore::read_exact_at(&backend, 6, &mut read_buf).unwrap();
+        StorageBackend::read_exact_at(&backend, 6, &mut read_buf).unwrap();
         assert_eq!(&read_buf, b"678");
 
         backend.write_all_at(1, b"AB").unwrap();

@@ -10,7 +10,7 @@ use hdf5_pure_io::__private as image_io;
 use rstest::rstest;
 use test_util::disk_log;
 
-use super::{BorrowedHandle, ByteStore, FileBackend, LoggedStore, PersistedHandle};
+use super::{BorrowedHandle, FileBackend, LoggedStore, PersistedHandle, StorageBackend};
 use crate::BaseAddress;
 use crate::DecodedStoredAddress;
 use crate::FileSpacePageSize;
