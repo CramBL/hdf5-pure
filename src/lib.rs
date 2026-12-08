@@ -148,13 +148,12 @@
 //!
 //! # Streaming large files
 //!
-//! [`File::open`] reads the whole file into memory. To read a file too large to
-//! buffer (for example a multi-gigabyte file on a 32-bit host, where it exceeds
-//! the address space), use [`File::open_streaming`], which fetches metadata and
-//! dataset chunks from the file on demand instead of buffering it whole. The
-//! reading API is identical; only the backing store differs. Contiguous,
-//! compact, and every chunked layout read the same way, as do both group forms
-//! and attributes.
+//! [`File::open`] reads metadata and dataset storage from disk on demand with
+//! positioned I/O without buffering the whole file in memory, so a host can read
+//! a file larger than its address space (such as a multi-gigabyte file on a
+//! 32-bit host). Contiguous, compact, and every chunked layout read through the
+//! same API, as do both group forms and attributes. Use
+//! [`File::open_with_options`] to configure metadata and chunk cache budgets.
 //!
 //! ```rust
 //! # let dir = tempfile::tempdir()?;
@@ -162,9 +161,11 @@
 //! # let mut builder = hdf5_pure::FileBuilder::new();
 //! # builder.create_dataset("signal").with_f64_data(&[1.0, 2.0, 3.0]);
 //! # builder.write(&path)?;
-//! use hdf5_pure::File;
+//! use hdf5_pure::{File, FileAccessProperties, MetadataCacheConfig};
 //!
-//! let file = File::open_streaming(&path)?;
+//! let props = FileAccessProperties::new()
+//!     .with_metadata_cache(MetadataCacheConfig::new(8 << 20));
+//! let file = File::open_with_options(&path, props)?;
 //! let values = file.dataset("signal")?.read_f64()?;
 //! # assert_eq!(values, vec![1.0, 2.0, 3.0]);
 //! # Ok::<(), hdf5_pure::Error>(())
@@ -227,7 +228,7 @@
 //! [`File`], [`FileBuilder`], [`Group`], [`Dataset`], [`File::open_rw`],
 //! [`File::open_swmr_writer`], [`Dataset::append`], [`repack`](fn@repack), the [`mat`] module, and
 //! the in-memory, filesystem, and caller-supplied-source entry points ([`FileBuilder::finish`],
-//! [`File::from_bytes`], [`File::open`], [`File::open_streaming`], [`File::from_source`],
+//! [`File::from_bytes`], [`File::open`], [`File::from_source`],
 //! [`FileBuilder::write`]). The whole high-level API is `std`-gated: with `std` disabled the crate
 //! is `no_std` and exposes the lower-level datatype and builder primitives alone. `std` is
 //! available on `wasm32-unknown-unknown`, so a WASM build keeps it, which [Platform
@@ -405,8 +406,8 @@
 //! leaves the old object tree in place. (Same-length value overwrites patch live data blocks
 //! directly and are the one staged edit outside that gate.)
 //!
-//! The bounded backing is the same engine minus the mirror: reads are positioned I/O through
-//! bounded caches (the read-write sibling of [`File::open_streaming`]),
+//! The bounded backing is the same engine minus the mirror: reads use positioned I/O through
+//! bounded caches (the read-write sibling of [`File::open`]),
 //! `Dataset::append` reads and patches only the metadata windows it touches with the same
 //! crash-atomicity (and under the same `SyncPolicy`), and `close()` rewrites the on-disk free-space
 //! managers of a file that persists them - including the per-page-type managers of a paged file,

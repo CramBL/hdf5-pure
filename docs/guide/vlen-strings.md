@@ -97,7 +97,7 @@ To process a large dataset without ever holding every decoded string at once, us
 # builder.write(&path)?;
 use hdf5_pure::{File, VlenStringReadOptions};
 
-let file = File::open_streaming(&path)?;
+let file = File::open(&path)?;
 let dataset = file.dataset("names")?;
 
 let mut longest = 0usize;
@@ -116,7 +116,7 @@ Because the slice handed to the closure is valid only for that call, this is the
 
 Variable-length elements reference objects in the file's global heap, and many elements typically share a heap collection. The reader indexes each shared global heap collection once per read and then fetches only the object payloads the dataset's elements actually reference, so duplicated or shared storage is not read repeatedly.
 
-This holds for both backends. Everything on this page works the same with [`File::open`](crate::File::open) (whole file in memory) and [`File::open_streaming`](crate::File::open_streaming) (metadata and chunks fetched on demand), so the bounding and streaming-visit pattern is exactly what you want for a multi-gigabyte file opened with the streaming reader.
+This holds for both backends. Everything on this page works the same with [`File::from_bytes`](crate::File::from_bytes) (whole file in memory) and [`File::open`](crate::File::open) or [`File::from_source`](crate::File::from_source) (metadata and chunks read on demand), so the bounding and streaming-visit pattern applies directly to a multi-gigabyte file.
 
 ## Scope
 

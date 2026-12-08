@@ -116,7 +116,8 @@
 //! preparation work. The writer retains parsed discovery headers within a 16 MiB budget for
 //! initial planning. The budget includes cache entry, message-vector, and message-body capacities.
 //! Cached headers are consumed during planning, and remaining cache storage is released before
-//! final layout checks and emission. [`File::open_streaming`] reads the source on demand.
+//! final layout checks and emission. [`repack`](fn@repack) opens the source with positioned I/O
+//! and reads it on demand.
 
 use std::collections::BTreeSet;
 use std::io::Write;
@@ -460,7 +461,7 @@ pub fn repack<P: AsRef<Path>, Q: AsRef<Path>>(
     options: &RepackOptions,
 ) -> Result<(), Error> {
     // Read source metadata and payloads on demand.
-    let source = File::open_streaming_with_access_mode(src.as_ref(), options.source_access_mode())?;
+    let source = File::open_with_access_mode(src.as_ref(), options.source_access_mode())?;
     stage(&source, options, REPACK_BUDGET)?.write(dst)
 }
 
@@ -493,7 +494,7 @@ pub fn repack<P: AsRef<Path>, Q: AsRef<Path>>(
 /// use hdf5_pure::{File, RepackOptions, repack_into};
 ///
 /// // Repacks into memory, leaving out `drop`.
-/// let source = File::open_streaming(&path)?;
+/// let source = File::open(&path)?;
 /// let mut bytes = Vec::new();
 /// repack_into(&source, &mut bytes, &RepackOptions::new().drop_path("drop"))?;
 ///

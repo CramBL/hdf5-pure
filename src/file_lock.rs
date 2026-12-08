@@ -142,8 +142,8 @@ pub enum WriteMarkPolicy {
 /// combinations [`check_status_flags`] refuses.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum OpenIntent {
-    /// A plain read — [`crate::File::open`] and
-    /// [`crate::File::open_streaming`], the C library's `H5F_ACC_RDONLY`.
+    /// A read-only open through [`crate::File::open`] or [`crate::File::from_source`],
+    /// matching libhdf5's `H5F_ACC_RDONLY`.
     ///
     /// Carries the caller's [`WriteMarkPolicy`], which is the one intent it can
     /// mean anything for: the other two have no snapshot to take.
