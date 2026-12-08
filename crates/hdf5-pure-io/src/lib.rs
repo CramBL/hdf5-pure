@@ -1,5 +1,5 @@
-//! Portable HDF5 storage I/O: sources, caching, byte sinks, emission, chunk-span reading, mutable
-//! byte images, write buffering, and zero emission.
+//! Portable HDF5 storage I/O: sources, caching, byte writers, emission, chunk-span reading,
+//! mutable byte images, write buffering, and zero emission.
 //!
 //! Builds with `no_std` and `alloc` by default, with an optional `std` feature, and performs no
 //! filesystem I/O.
@@ -55,7 +55,7 @@
 
 extern crate alloc;
 
-mod byte_sink;
+mod byte_writer;
 mod chunk_span;
 mod emission;
 mod image;

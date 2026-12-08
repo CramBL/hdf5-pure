@@ -415,10 +415,10 @@ fn streaming_results_preserve_io_causes(
     } else {
         let error = builder
             .writer
-            .finish_to_sink(&mut WriteSink::new(output))
+            .finish_to_writer(&mut IoWriter::new(output))
             .unwrap_err();
-        let EmissionError::Sink(error) = error else {
-            panic!("expected Sink, got {error:?}");
+        let EmissionError::Writer(error) = error else {
+            panic!("expected Writer, got {error:?}");
         };
         error
     };

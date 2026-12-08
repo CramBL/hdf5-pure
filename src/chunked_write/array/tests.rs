@@ -219,7 +219,7 @@ fn callback_errors_stop_block_emission(
             }
         })
         .unwrap_err();
-    let EmissionError::Sink(actual) = error else {
+    let EmissionError::Writer(actual) = error else {
         panic!("expected a callback error, got {error:?}");
     };
     assert_eq!(actual, failure);

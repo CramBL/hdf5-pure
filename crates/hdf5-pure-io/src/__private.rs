@@ -2,9 +2,9 @@
 //!
 //! This module sits outside the crate's compatibility guarantee and may change in any release.
 
-pub use crate::byte_sink::ByteSink;
+pub use crate::byte_writer::ByteWriter;
 #[cfg(feature = "std")]
-pub use crate::byte_sink::WriteSink;
+pub use crate::byte_writer::IoWriter;
 pub use crate::chunk_span::ChunkSpanReader;
 pub use crate::chunk_span::MAX_SPAN_BYTES;
 pub use crate::emission::Emission;
