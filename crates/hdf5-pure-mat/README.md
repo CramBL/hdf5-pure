@@ -1,7 +1,8 @@
 # hdf5-pure-mat
 
 Provides MATLAB v7.3 (`.mat`) file conventions, layout helpers, and writers on top of
-[hdf5-pure][facade]. Low-level HDF5 file reading and writing stay in the facade.
+[hdf5-pure][facade], with optional `serde` serialization, deserialization, and typed value
+models. Low-level HDF5 file reading and writing stay in the facade.
 
 ## Shared requirements
 
