@@ -496,6 +496,7 @@ dependencies = [
  "hdf5-pure-data",
  "hdf5-pure-filter",
  "hdf5-pure-format",
+ "hdf5-pure-io",
  "hdf5-pure-metadata",
  "hdf5-pure-space",
  "heapscope",
@@ -589,6 +590,9 @@ name = "hdf5-pure-io"
 version = "0.0.0"
 dependencies = [
  "hdf5-pure-core",
+ "heapscope",
+ "rstest",
+ "test-util",
 ]
 
 [[package]]

@@ -17,9 +17,12 @@ std = []
 [dependencies]
 hdf5-pure-core.workspace = true
 
-# Ignore declared dependencies with no source references.
-[package.metadata.cargo-shear]
-ignored = ["hdf5-pure-core"]
+[dev-dependencies]
+rstest.workspace = true
+
+[target.'cfg(any(target_arch = "x86_64", target_arch = "aarch64"))'.dev-dependencies]
+heapscope.workspace = true
+test-util.workspace = true
 
 [lints]
 workspace = true

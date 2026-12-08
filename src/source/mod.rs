@@ -5,13 +5,24 @@
 //! reads and passes a dataset's payload through to the inner source. Internal readers use
 //! [`PhysicalView`] and [`StoredView`] for coordinate-specific reads.
 
+#[cfg(feature = "std")]
 mod backend;
 mod original;
 #[cfg(test)]
 mod test_views;
-#[cfg(test)]
-mod view_tests;
 
+pub(crate) use hdf5_pure_core::Source;
+#[cfg(any(feature = "std", test, doc))]
+pub(crate) use hdf5_pure_core::{MetadataCacheConfig, MetadataCacheStats};
+#[cfg(test)]
+pub(crate) use hdf5_pure_io::__private::BaseOffsetSource;
+pub(crate) use hdf5_pure_io::__private::BytesSource;
+pub(crate) use hdf5_pure_io::__private::LockedMetadataCache;
+#[cfg(any(feature = "std", test, doc))]
+pub(crate) use hdf5_pure_io::__private::MetadataCachingSource;
+pub(crate) use hdf5_pure_io::__private::SourceReader;
+#[cfg(any(feature = "std", test, doc))]
+pub(crate) use hdf5_pure_io::__private::ValidatedSource;
 #[cfg(test)]
 pub(crate) use hdf5_pure_metadata::__private::PhysicalBytes;
 pub(crate) use hdf5_pure_metadata::__private::PhysicalView;
@@ -21,21 +32,14 @@ pub(crate) use hdf5_pure_metadata::__private::StoredBytes;
 #[cfg(any(test, doc))]
 pub(crate) use hdf5_pure_metadata::__private::StoredView;
 
-#[cfg(test)]
-pub(crate) use backend::BaseOffsetSource;
-pub(crate) use backend::BytesSource;
-pub(crate) use backend::LockedMetadataCache;
 #[cfg(feature = "std")]
 pub use backend::ReadSeekSource;
-pub use backend::Source;
-pub(crate) use backend::SourceReader;
-#[cfg(any(feature = "std", test, doc))]
-pub(crate) use backend::ValidatedSource;
-#[cfg(any(feature = "std", test, doc))]
-pub use backend::{MetadataCacheConfig, MetadataCacheStats, MetadataCachingSource};
 
 #[cfg(any(feature = "std", test, doc))]
 pub(crate) use original::{OriginalSource, OriginalSourceReader};
 
 #[cfg(test)]
 pub(crate) use test_views::{physical_view, stored_view, zero_base_bytes, zero_base_source};
+
+#[cfg(test)]
+mod view_tests;
