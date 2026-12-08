@@ -1,19 +1,17 @@
 //! Address-ordered output from sorted reservation iterators.
 
-#[cfg(not(feature = "std"))]
 use alloc::format;
-
 use core::convert::Infallible;
 
+use hdf5_pure_core::__private::BaseAddressExt;
 use hdf5_pure_core::__private::ByteLength;
 use hdf5_pure_core::__private::FileRange;
+use hdf5_pure_core::BaseAddress;
+use hdf5_pure_core::FormatError;
 use hdf5_pure_core::PhysicalAddress;
+use hdf5_pure_core::StoredAddress;
 
-use crate::address::BaseAddress;
-use crate::address::BaseAddressExt;
-use crate::address::StoredAddress;
 use crate::byte_sink::ByteSink;
-use crate::error::FormatError;
 
 /// Merges reservation sources while retaining one pending reservation from each.
 ///
@@ -107,7 +105,7 @@ impl<'a, T, const N: usize> Emission<'a, T, N> {
 ///
 /// Format failures include capacity errors from [`ByteSink::reserve`]. Sink failures hold the
 /// original error from [`ByteSink::put`] or [`ByteSink::put_zeros`].
-#[derive(Debug, PartialEq)]
+#[derive(Debug, Eq, PartialEq)]
 pub(crate) enum EmissionError<E> {
     /// A planning or serialization failure.
     Format(FormatError),
@@ -159,7 +157,6 @@ impl<T> Reservation<T> {
         self.range.start()
     }
 
-    #[cfg(feature = "std")]
     pub(crate) fn into_parts(self) -> (FileRange, T) {
         let Self { range, value } = self;
         (range, value)
@@ -172,19 +169,20 @@ mod tests {
     use alloc::vec;
     use alloc::vec::Vec;
 
+    use hdf5_pure_core::__private::BaseAddressExt;
     use hdf5_pure_core::__private::ByteLength;
+    use hdf5_pure_core::__private::FileRange;
+    use hdf5_pure_core::__private::StoredAddressExt;
+    use hdf5_pure_core::BaseAddress;
+    use hdf5_pure_core::FormatError;
     use hdf5_pure_core::PhysicalAddress;
+    use hdf5_pure_core::StoredAddress;
     use rstest::rstest;
 
     use super::Emission;
     use super::EmissionError;
     use super::Reservation;
-    use crate::address::BaseAddress;
-    use crate::address::BaseAddressExt;
-    use crate::address::StoredAddress;
-    use crate::address::StoredAddressExt;
     use crate::byte_sink::ByteSink;
-    use crate::error::FormatError;
 
     #[rstest]
     #[case::base_zero(0)]
@@ -454,7 +452,26 @@ mod tests {
         assert_eq!(calls, expected_calls);
     }
 
-    #[derive(Debug, PartialEq)]
+    #[test]
+    fn reservation_start_and_into_parts_preserve_resolved_range_and_value() {
+        let reservation = Reservation::new(
+            BaseAddress::new(512),
+            StoredAddress::new(64),
+            ByteLength::new(16),
+            b"payload",
+        )
+        .unwrap();
+        assert_eq!(reservation.start(), PhysicalAddress::new(576));
+        assert_eq!(
+            reservation.into_parts(),
+            (
+                FileRange::new(PhysicalAddress::new(576), 16).unwrap(),
+                b"payload"
+            )
+        );
+    }
+
+    #[derive(Debug, Eq, PartialEq)]
     struct SinkFailure {
         position: u64,
     }
