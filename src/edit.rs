@@ -330,7 +330,9 @@ use crate::free_space_manager;
 use crate::free_space_manager::PersistedSections;
 #[cfg(test)]
 use crate::image::LoggedStore;
-use crate::image::{ByteStore, FileImage, HandleImage, MirrorImage, OsFile, WriteBuffering};
+use crate::image::{
+    ByteStore, FileImage, HandleImage, MirrorImage, OsFile, PersistedHandle, WriteBuffering,
+};
 use crate::libver::{LibVer, WritableTarget};
 use crate::object_graph::ObjectId;
 use crate::object_path::ObjectPathBuf;
@@ -1211,7 +1213,7 @@ impl PersistedRecovery {
         let stored_eof =
             addresses.to_stored(PhysicalAddress::new(context.superblock().eof_address))?;
         let managers = PersistedManagerSet::read(
-            &source.manager_source(),
+            &PersistedHandle::from_borrowed(source),
             ImageFormat::new(context.widths(), addresses),
             stored_eof.get(),
             info,
@@ -1805,7 +1807,7 @@ impl WriteEngine {
         let probe = crate::image::BorrowedHandle::new(&file, len);
         let located = match policy {
             PersistedFreeSpacePolicy::Strict => {
-                probe.finish(superblock::read(&SourceReader::new(&probe)))
+                probe.finish(superblock::read(&SourceReader::new(&probe)).map_err(Error::from))
             }
             PersistedFreeSpacePolicy::Tolerant => {
                 superblock::read(&SourceReader::new(&probe)).map_err(Error::from)
@@ -1829,7 +1831,7 @@ impl WriteEngine {
             shared_table,
         } = match policy {
             PersistedFreeSpacePolicy::Strict => {
-                probe.finish(OpeningExtension::read(&probe, &context))
+                probe.finish(OpeningExtension::read(&probe, &context).map_err(Error::from))
             }
             PersistedFreeSpacePolicy::Tolerant => {
                 OpeningExtension::read(&probe, &context).map_err(Error::from)

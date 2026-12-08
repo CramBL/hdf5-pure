@@ -34,29 +34,21 @@ impl<'a> BorrowedHandle<'a> {
         }
     }
 
-    /// Returns a manager source that retains I/O errors and decoded manager context.
-    pub(crate) fn manager_source(&self) -> PersistedHandle<'_> {
-        let Self {
-            file,
-            len,
-            io_error: _,
-        } = *self;
-        PersistedHandle::new(file, len)
+    pub(crate) fn file(&self) -> &'a OsFile {
+        self.file
     }
 
-    /// Converts a traversal failure while restoring a captured I/O error.
+    /// Replaces a traversal failure with a captured I/O error if one was recorded.
     ///
     /// # Errors
     ///
-    /// Returns [`Error::Io`] for a failed traversal if an I/O error was captured. Otherwise,
-    /// converts the traversal's error.
-    pub(crate) fn finish<T>(&self, result: Result<T, impl Into<Error>>) -> Result<T, Error> {
-        result.map_err(|error| {
-            self.io_error
-                .borrow_mut()
-                .take()
-                .map_or_else(|| error.into(), Error::Io)
-        })
+    /// Converts a captured [`io::Error`] into `E` for a failed traversal. Otherwise, returns the
+    /// traversal's error.
+    pub(crate) fn finish<T, E>(&self, result: Result<T, E>) -> Result<T, E>
+    where
+        E: From<io::Error>,
+    {
+        result.map_err(|error| self.io_error.borrow_mut().take().map_or(error, E::from))
     }
 }
 
@@ -89,9 +81,13 @@ pub(crate) struct PersistedHandle<'a> {
 }
 
 impl<'a> PersistedHandle<'a> {
-    /// Borrows `file` for reading persisted free-space managers up to `len` bytes.
-    pub(crate) fn new(file: &'a OsFile, len: u64) -> Self {
-        Self { file, len }
+    /// Borrows the [`OsFile`] and recorded length from `source` for reading persisted free-space
+    /// managers.
+    pub(crate) fn from_borrowed(source: &BorrowedHandle<'a>) -> Self {
+        Self {
+            file: source.file(),
+            len: source.len(),
+        }
     }
 }
 

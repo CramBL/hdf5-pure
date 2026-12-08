@@ -10,7 +10,7 @@ use test_util::values::{GOLDEN_RATIO_SEED, Xorshift64};
 
 use super::super::{
     BorrowedHandle, BufferedWrites, ByteStore, FileImage, HandleImage, ImageError, LoggedStore,
-    MirrorImage, OsFile, SourceOnlyImage, WriteBuffering,
+    MirrorImage, OsFile, PersistedHandle, SourceOnlyImage, WriteBuffering,
 };
 use crate::address::{AddressMap, ImageFormat};
 use crate::convert::Narrow;
@@ -68,10 +68,10 @@ fn opening_sources_preserve_read_failures(
     let file = OsFile::new(fs::File::open(&path).unwrap());
     let source = BorrowedHandle::new(&file, recorded_length);
     let error = if probe {
-        source.finish(source.read_exact_at(0, 4))
+        source.finish(source.read_exact_at(0, 4).map_err(Error::from))
     } else {
         free_sections::PersistedManagerSource::read(
-            &source.manager_source(),
+            &PersistedHandle::from_borrowed(&source),
             FileRange::new(PhysicalAddress::new(0), 4).unwrap(),
         )
     }
@@ -144,7 +144,7 @@ fn completed_manager_acquisition_preserves_context_and_io(#[case] read: ManagerR
     }
     .build();
     let error = PersistedManagerSet::read(
-        &source.manager_source(),
+        &PersistedHandle::from_borrowed(&source),
         ImageFormat::new(widths, AddressMap::from_effective_base(BaseAddress::ZERO)),
         1024,
         &info,
