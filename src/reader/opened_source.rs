@@ -1,5 +1,7 @@
 //! Original backend reads paired with the opened image's format and address map.
 
+use std::io;
+
 use hdf5_pure_core::MetadataBytes;
 
 use crate::address::ImageFormat;
@@ -114,7 +116,7 @@ impl Source for OpenedSource<'_> {
 #[derive(Clone, Copy)]
 enum Backing<'a> {
     Bytes(BytesSource<&'a [u8]>),
-    Image(&'a dyn FileImage),
+    Image(&'a (dyn FileImage<Error = io::Error> + Send + Sync)),
     Source(&'a dyn Source),
 }
 

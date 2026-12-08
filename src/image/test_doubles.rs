@@ -1,30 +1,30 @@
+//! Test wrappers around [`FileImage`] for read counting and fault injection.
+
+use std::io;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 
 use hdf5_pure_core::__private::FileRange;
-use hdf5_pure_core::PhysicalAddress;
-
-use crate::convert::Narrow;
-use crate::error::{Error, FormatError};
-use crate::source::Source;
+use hdf5_pure_core::{FormatError, PhysicalAddress, Source};
 
 use super::buffer::WriteBuffering;
 use super::file_image::FileImage;
 use super::mirror::MirrorImage;
+use super::store::{ByteStore, ImageError};
 
 type ReadFault = dyn Fn(FileRange) -> Result<(), FormatError> + Send + Sync;
 
 /// Counts requested read bytes and synchronization calls through a wrapped image.
 ///
 /// The reader uses the default [`Source`] metadata methods, which call [`Source::read_at`].
-/// Tests disable the inner image's metadata cache. Direct disk reads through
+/// Tests disable the inner image's metadata cache. Direct store reads through
 /// [`FileImage::read_disk_at`] are excluded.
 ///
 /// Both synchronization methods increment the same counter before calling the inner image,
 /// including requests that return an error. Tests that distinguish synchronization kinds and
 /// reported outcomes use [`test_util::disk_log`].
 pub(crate) struct CountingImage {
-    inner: Box<dyn FileImage>,
+    inner: Box<dyn FileImage<Error = io::Error> + Send + Sync>,
     read_bytes: Arc<AtomicU64>,
     /// Optional counter for read attempts, including failures and empty reads.
     read_calls: Option<Arc<AtomicU64>>,
@@ -38,7 +38,7 @@ pub(crate) struct CountingImage {
 
 impl CountingImage {
     pub(crate) fn new(
-        inner: Box<dyn FileImage>,
+        inner: Box<dyn FileImage<Error = io::Error> + Send + Sync>,
         read_bytes: Arc<AtomicU64>,
         syncs: Arc<AtomicU64>,
     ) -> Self {
@@ -98,7 +98,7 @@ impl Source for CountingImage {
         if let Some(reads) = &self.reads {
             reads.lock().unwrap().push(FileRange::new(
                 PhysicalAddress::new(offset),
-                buf.len().to_u64(),
+                buf.len() as u64,
             )?);
         }
         if let Some(peak) = &self.read_peak {
@@ -112,7 +112,7 @@ impl Source for CountingImage {
         if let Some(fault) = &self.read_fault {
             fault(FileRange::new(
                 PhysicalAddress::new(offset),
-                buf.len().to_u64(),
+                buf.len() as u64,
             )?)?;
         }
         self.inner.read_at(offset, buf)
@@ -120,7 +120,9 @@ impl Source for CountingImage {
 }
 
 impl FileImage for CountingImage {
-    fn disk_bytes(&self) -> Result<Vec<u8>, Error> {
+    type Error = io::Error;
+
+    fn disk_bytes(&self) -> Result<Vec<u8>, ImageError<io::Error>> {
         self.inner.disk_bytes()
     }
 
@@ -128,37 +130,37 @@ impl FileImage for CountingImage {
         self.inner.read_disk_at(offset, bytes)
     }
 
-    fn append(&mut self, bytes: &[u8]) -> Result<u64, Error> {
+    fn append(&mut self, bytes: &[u8]) -> Result<u64, ImageError<io::Error>> {
         self.inner.append(bytes)
     }
 
-    fn write_at(&mut self, offset: u64, bytes: &[u8]) -> Result<(), Error> {
+    fn write_at(&mut self, offset: u64, bytes: &[u8]) -> Result<(), ImageError<io::Error>> {
         self.inner.write_at(offset, bytes)
     }
 
-    fn fill_zeros(&mut self, range: FileRange) -> Result<(), Error> {
+    fn fill_zeros(&mut self, range: FileRange) -> Result<(), ImageError<io::Error>> {
         self.inner.fill_zeros(range)
     }
 
-    fn truncate(&mut self, len: u64) -> Result<(), Error> {
+    fn truncate(&mut self, len: u64) -> Result<(), ImageError<io::Error>> {
         self.inner.truncate(len)
     }
 
-    fn sync_data(&mut self) -> Result<(), Error> {
+    fn sync_data(&mut self) -> Result<(), ImageError<io::Error>> {
         self.count_sync();
         self.inner.sync_data()
     }
 
-    fn sync_all(&mut self) -> Result<(), Error> {
+    fn sync_all(&mut self) -> Result<(), ImageError<io::Error>> {
         self.count_sync();
         self.inner.sync_all()
     }
 
-    fn ordering_barrier(&mut self) -> Result<(), Error> {
+    fn ordering_barrier(&mut self) -> Result<(), ImageError<io::Error>> {
         self.inner.ordering_barrier()
     }
 
-    fn flush(&mut self) -> Result<(), Error> {
+    fn flush(&mut self) -> Result<(), ImageError<io::Error>> {
         self.inner.flush()
     }
 
@@ -166,7 +168,7 @@ impl FileImage for CountingImage {
         self.inner.discard_pending_writes();
     }
 
-    fn set_write_buffering(&mut self, mode: WriteBuffering) -> Result<(), Error> {
+    fn set_write_buffering(&mut self, mode: WriteBuffering) -> Result<(), ImageError<io::Error>> {
         self.inner.set_write_buffering(mode)
     }
 
@@ -177,26 +179,26 @@ impl FileImage for CountingImage {
 
 /// A [`MirrorImage`] whose writes into one byte range fail the way a dying
 /// device does: the first such write **alters the file and then reports an
-/// error**, and every one after it is refused outright, having changed nothing.
+/// error**, and every one after it is rejected outright, having changed nothing.
 ///
-/// Both halves are needed to reach the single state that a refused commit
+/// Both halves are needed to reach the single state that a rejected commit
 /// cannot repair (issue #344). The first makes the commit's in-place overwrite
-/// land while failing the commit; the second makes the undo that would put the
+/// land while failing the commit. The second makes the undo that would put the
 /// prior bytes back fail in turn, so the file keeps a value from a batch that
-/// was refused. A fake that merely refused the write would leave the file intact
+/// was rejected. A fake that merely rejected the write would leave the file intact
 /// and prove nothing about that state, and one that applied the write without
 /// reporting an error would not fail the commit at all.
 ///
 /// Writes outside the range are ordinary writes, so a commit can be given one
 /// overwrite that survives its rollback and one that does not.
-pub(crate) struct TornWriteImage {
-    inner: MirrorImage,
+pub(crate) struct TornWriteImage<S: ByteStore<Error = io::Error>> {
+    inner: MirrorImage<S>,
     fails: core::ops::Range<u64>,
     struck: bool,
 }
 
-impl TornWriteImage {
-    pub(crate) fn new(inner: MirrorImage, fails: core::ops::Range<u64>) -> Self {
+impl<S: ByteStore<Error = io::Error>> TornWriteImage<S> {
+    pub(crate) fn new(inner: MirrorImage<S>, fails: core::ops::Range<u64>) -> Self {
         Self {
             inner,
             fails,
@@ -209,12 +211,12 @@ impl TornWriteImage {
         offset < self.fails.end && self.fails.start < offset.saturating_add(len as u64)
     }
 
-    fn failure() -> Error {
-        Error::Io(std::io::Error::other("simulated device write failure"))
+    fn failure() -> ImageError<io::Error> {
+        ImageError::Storage(io::Error::other("simulated device write failure"))
     }
 }
 
-impl Source for TornWriteImage {
+impl<S: ByteStore<Error = io::Error>> Source for TornWriteImage<S> {
     fn len(&self) -> u64 {
         self.inner.len()
     }
@@ -224,8 +226,10 @@ impl Source for TornWriteImage {
     }
 }
 
-impl FileImage for TornWriteImage {
-    fn disk_bytes(&self) -> Result<Vec<u8>, Error> {
+impl<S: ByteStore<Error = io::Error>> FileImage for TornWriteImage<S> {
+    type Error = io::Error;
+
+    fn disk_bytes(&self) -> Result<Vec<u8>, ImageError<io::Error>> {
         self.inner.disk_bytes()
     }
 
@@ -233,11 +237,11 @@ impl FileImage for TornWriteImage {
         self.inner.read_disk_at(offset, bytes)
     }
 
-    fn append(&mut self, bytes: &[u8]) -> Result<u64, Error> {
+    fn append(&mut self, bytes: &[u8]) -> Result<u64, ImageError<io::Error>> {
         self.inner.append(bytes)
     }
 
-    fn write_at(&mut self, offset: u64, bytes: &[u8]) -> Result<(), Error> {
+    fn write_at(&mut self, offset: u64, bytes: &[u8]) -> Result<(), ImageError<io::Error>> {
         if !self.hits(offset, bytes.len()) {
             return self.inner.write_at(offset, bytes);
         }
@@ -250,23 +254,23 @@ impl FileImage for TornWriteImage {
         Err(Self::failure())
     }
 
-    fn truncate(&mut self, len: u64) -> Result<(), Error> {
+    fn truncate(&mut self, len: u64) -> Result<(), ImageError<io::Error>> {
         self.inner.truncate(len)
     }
 
-    fn sync_data(&mut self) -> Result<(), Error> {
+    fn sync_data(&mut self) -> Result<(), ImageError<io::Error>> {
         self.inner.sync_data()
     }
 
-    fn sync_all(&mut self) -> Result<(), Error> {
+    fn sync_all(&mut self) -> Result<(), ImageError<io::Error>> {
         self.inner.sync_all()
     }
 
-    fn ordering_barrier(&mut self) -> Result<(), Error> {
+    fn ordering_barrier(&mut self) -> Result<(), ImageError<io::Error>> {
         self.inner.ordering_barrier()
     }
 
-    fn flush(&mut self) -> Result<(), Error> {
+    fn flush(&mut self) -> Result<(), ImageError<io::Error>> {
         self.inner.flush()
     }
 
@@ -274,7 +278,7 @@ impl FileImage for TornWriteImage {
         self.inner.discard_pending_writes();
     }
 
-    fn set_write_buffering(&mut self, mode: WriteBuffering) -> Result<(), Error> {
+    fn set_write_buffering(&mut self, mode: WriteBuffering) -> Result<(), ImageError<io::Error>> {
         self.inner.set_write_buffering(mode)
     }
 
@@ -286,15 +290,15 @@ impl FileImage for TornWriteImage {
 /// A whole-file mirror for reads through [`Source`].
 ///
 /// The reader uses [`Source::read_at`] for every read.
-pub(crate) struct SourceOnlyImage(MirrorImage);
+pub(crate) struct SourceOnlyImage<S: ByteStore>(MirrorImage<S>);
 
-impl SourceOnlyImage {
-    pub(crate) fn new(inner: MirrorImage) -> Self {
+impl<S: ByteStore> SourceOnlyImage<S> {
+    pub(crate) fn new(inner: MirrorImage<S>) -> Self {
         Self(inner)
     }
 }
 
-impl Source for SourceOnlyImage {
+impl<S: ByteStore> Source for SourceOnlyImage<S> {
     fn len(&self) -> u64 {
         self.0.len()
     }
@@ -304,8 +308,10 @@ impl Source for SourceOnlyImage {
     }
 }
 
-impl FileImage for SourceOnlyImage {
-    fn disk_bytes(&self) -> Result<Vec<u8>, Error> {
+impl<S: ByteStore> FileImage for SourceOnlyImage<S> {
+    type Error = S::Error;
+
+    fn disk_bytes(&self) -> Result<Vec<u8>, ImageError<S::Error>> {
         self.0.disk_bytes()
     }
 
@@ -313,35 +319,35 @@ impl FileImage for SourceOnlyImage {
         self.0.read_disk_at(offset, bytes)
     }
 
-    fn append(&mut self, bytes: &[u8]) -> Result<u64, Error> {
+    fn append(&mut self, bytes: &[u8]) -> Result<u64, ImageError<S::Error>> {
         self.0.append(bytes)
     }
 
-    fn write_at(&mut self, offset: u64, bytes: &[u8]) -> Result<(), Error> {
+    fn write_at(&mut self, offset: u64, bytes: &[u8]) -> Result<(), ImageError<S::Error>> {
         self.0.write_at(offset, bytes)
     }
 
-    fn fill_zeros(&mut self, range: FileRange) -> Result<(), Error> {
+    fn fill_zeros(&mut self, range: FileRange) -> Result<(), ImageError<S::Error>> {
         self.0.fill_zeros(range)
     }
 
-    fn truncate(&mut self, len: u64) -> Result<(), Error> {
+    fn truncate(&mut self, len: u64) -> Result<(), ImageError<S::Error>> {
         self.0.truncate(len)
     }
 
-    fn sync_data(&mut self) -> Result<(), Error> {
+    fn sync_data(&mut self) -> Result<(), ImageError<S::Error>> {
         self.0.sync_data()
     }
 
-    fn sync_all(&mut self) -> Result<(), Error> {
+    fn sync_all(&mut self) -> Result<(), ImageError<S::Error>> {
         self.0.sync_all()
     }
 
-    fn ordering_barrier(&mut self) -> Result<(), Error> {
+    fn ordering_barrier(&mut self) -> Result<(), ImageError<S::Error>> {
         self.0.ordering_barrier()
     }
 
-    fn flush(&mut self) -> Result<(), Error> {
+    fn flush(&mut self) -> Result<(), ImageError<S::Error>> {
         self.0.flush()
     }
 
@@ -349,7 +355,7 @@ impl FileImage for SourceOnlyImage {
         self.0.discard_pending_writes();
     }
 
-    fn set_write_buffering(&mut self, mode: WriteBuffering) -> Result<(), Error> {
+    fn set_write_buffering(&mut self, mode: WriteBuffering) -> Result<(), ImageError<S::Error>> {
         self.0.set_write_buffering(mode)
     }
 }

@@ -1373,7 +1373,9 @@ impl WriteEngine {
     /// Returns the buffered-write or synchronization error.
     fn persistence_barrier(&mut self, purpose: PublicationPurpose) -> Result<(), Error> {
         match (purpose, self.sync_policy) {
-            (PublicationPurpose::Allocation, SyncPolicy::OnClose) => self.image.flush(),
+            (PublicationPurpose::Allocation, SyncPolicy::OnClose) => {
+                self.image.flush().map_err(Error::from)
+            }
             _ => self.barrier(),
         }
     }

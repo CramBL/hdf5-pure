@@ -97,6 +97,7 @@ impl WriteEngine {
         let result = self
             .image
             .sync_all()
+            .map_err(Error::from)
             .and_then(|()| self.complete_page_publication());
         if result.is_err() && self.fresh_page_boundary.is_none() {
             self.make_allocation_uncertain();

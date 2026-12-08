@@ -36,7 +36,6 @@ use crate::error::{Error, FormatError};
 use crate::file_lock::FileLocking;
 use crate::file_space_info::FileSpacePageSize;
 use crate::file_space_info::FileSpaceStrategy;
-use crate::image::HandleImage;
 use crate::image::WriteBuffering;
 use crate::object_graph::ObjectId;
 use crate::object_path::ObjectPathBuf;
@@ -821,11 +820,11 @@ fn open_rejection_precedes_image_construction() {
         let built = std::cell::Cell::new(false);
         let err = match WriteEngine::open_imaged(path, Some(FileLocking::Enabled), |h, len| {
             built.set(true);
-            Ok(Box::new(HandleImage::new(
+            Ok(WriteEngine::handle_image(
                 h,
                 len,
                 MetadataCacheConfig::disabled(),
-            )))
+            ))
         }) {
             Err(e) => e,
             Ok(_) => panic!("{} must be refused", path.display()),
