@@ -1,13 +1,10 @@
 //! Original backend reads paired with the opened image's format and address map.
 
-use std::io;
-
 use hdf5_pure_core::MetadataBytes;
 
 use crate::address::ImageFormat;
 use crate::edit::WriteEngine;
 use crate::error::FormatError;
-use crate::image::FileImage;
 use crate::source::{BytesSource, MetadataCacheStats, OriginalSource, Source};
 use crate::superblock::Superblock;
 
@@ -75,7 +72,7 @@ impl<'a> OpenedSource<'a> {
     /// Borrows the write engine's image with its format widths and effective address map.
     pub(crate) fn from_engine(engine: &'a WriteEngine) -> Self {
         Self {
-            backing: Backing::Image(engine.file_image()),
+            backing: Backing::Source(engine.image()),
             format: ImageFormat::new(engine.widths(), engine.address_map()),
         }
     }
@@ -93,7 +90,6 @@ impl<'a> OpenedSource<'a> {
         match &self.backing {
             Backing::Bytes(bytes) => bytes,
             Backing::Source(source) => *source,
-            Backing::Image(image) => *image,
         }
     }
 }
@@ -107,7 +103,6 @@ impl OriginalSource for OpenedSource<'_> {
         match self.backing {
             Backing::Bytes(bytes) => Some(bytes.0),
             Backing::Source(_) => None,
-            Backing::Image(image) => image.as_slice(),
         }
     }
 }
@@ -142,7 +137,6 @@ impl Source for OpenedSource<'_> {
 #[derive(Clone, Copy)]
 enum Backing<'a> {
     Bytes(BytesSource<&'a [u8]>),
-    Image(&'a (dyn FileImage<Error = io::Error> + Send + Sync)),
     Source(&'a dyn Source),
 }
 
@@ -196,12 +190,11 @@ mod tests {
     }
 
     #[rstest]
-    #[case::handle(0, MemoryStrategy::Bounded, false)]
-    #[case::mirror(512, MemoryStrategy::Mirrored, true)]
+    #[case::zero_base(0, MemoryStrategy::Bounded)]
+    #[case::userblock(512, MemoryStrategy::Mirrored)]
     fn writable_images_establish_original_sources_from_their_opened_engine(
         #[case] base: u64,
         #[case] strategy: MemoryStrategy,
-        #[case] resident: bool,
     ) {
         let directory = tempfile::tempdir().unwrap();
         let path = directory.path().join("opened-image.h5");
@@ -217,7 +210,7 @@ mod tests {
             FileAccessProperties::new().with_memory_strategy(strategy),
         )
         .unwrap();
-        file.with_opened_source(|source| assert_opened_views(source, base, expected, resident));
+        file.with_opened_source(|source| assert_opened_views(source, base, expected, false));
         file.close().unwrap();
     }
 

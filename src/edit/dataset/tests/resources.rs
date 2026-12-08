@@ -216,7 +216,6 @@ fn open_counted(path: &Path, budget: usize) -> (File, Reads) {
     .unwrap()
     .into_engine();
     engine.batched_appends = true;
-    engine.bounded = true;
     engine.sync_policy = SyncPolicy::OnClose;
     engine
         .set_write_buffering(if budget == 0 {

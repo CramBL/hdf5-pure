@@ -124,10 +124,6 @@ fn large_page_reservations_preserve_padding_and_buffering_limits(
             assert_eq!(writes as u64, 3 + 2 * page.div_ceil(65_536));
         }
     }
-    assert_eq!(
-        engine.image.as_slice().map(|mirror| mirror.len() as u64),
-        (backing == MemoryStrategy::Mirrored).then_some(end)
-    );
     let mut expected = vec![0; usize::try_from(end - start).unwrap()];
     expected[..16].fill(7);
     expected[page as usize..page as usize + 48].fill(8);

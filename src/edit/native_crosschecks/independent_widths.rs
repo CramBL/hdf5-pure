@@ -452,11 +452,7 @@ fn nonpersistent_page_and_userblock_preserve_narrow_native_values_and_domains(
             FileAccessProperties::new().with_memory_strategy(backing),
         )
         .unwrap();
-        let expected_backing = match backing {
-            MemoryStrategy::Mirrored => EditBacking::Mirrored,
-            _ => EditBacking::Bounded,
-        };
-        assert_eq!(file.edit_backing(), Some(expected_backing));
+        assert_eq!(file.edit_backing(), Some(EditBacking::Bounded));
         let mut target = file.dataset("series").unwrap();
         target
             .append_staged(|append| {

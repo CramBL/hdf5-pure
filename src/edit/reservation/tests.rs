@@ -706,7 +706,6 @@ fn bounded_unbuffered_emission_keeps_heap_below_payload_size(#[case] count: usiz
     let writes = disk_log::take_write_ranges();
     assert_eq!(writes.len(), count);
     assert_eq!(writes.iter().map(|&(_, bytes)| bytes).sum::<u64>(), length);
-    assert!(plan.engine.image.as_slice().is_none());
     assert!(measured.live_bytes < 4_096, "{measured}");
     assert!(
         measured.peak_bytes < length / 4,

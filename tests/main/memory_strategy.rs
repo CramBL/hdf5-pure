@@ -1,9 +1,8 @@
 //! Integration tests for [`MemoryStrategy`] and [`EditBacking`].
 //!
-//! [`File::open_rw`] selects [`EditBacking::Bounded`] under default, [`MemoryStrategy::Auto`], and
-//! [`MemoryStrategy::Bounded`] access properties for every editable file, including pre-v2
-//! superblocks, userblocks, and nonpersistent paged files. Passing [`MemoryStrategy::Mirrored`]
-//! selects a whole-file mirror.
+//! [`File::open_rw`] selects [`EditBacking::Bounded`] under default, [`MemoryStrategy::Auto`],
+//! [`MemoryStrategy::Bounded`], and [`MemoryStrategy::Mirrored`] access properties for every
+//! editable file, including pre-v2 superblocks, userblocks, and nonpersistent paged files.
 
 use hdf5_pure::EditBacking;
 use hdf5_pure::Error;
@@ -130,19 +129,37 @@ fn bounded_edits_a_userblock_file_and_persists_staged_changes() {
 }
 
 #[test]
-fn mirrored_takes_the_mirror_even_on_a_bounded_capable_file() {
+fn mirrored_strategy_opens_bounded_and_honors_metadata_cache() {
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("plain_mirrored.h5");
     plain_file(&path);
 
-    let file = File::open_rw_with_options(&path, with_strategy(MemoryStrategy::Mirrored)).unwrap();
-    assert_eq!(file.edit_backing(), Some(EditBacking::Mirrored));
-    file.dataset("d").unwrap().append(&[4i32]).unwrap();
+    let props = with_strategy(MemoryStrategy::Mirrored)
+        .with_metadata_cache(MetadataCacheConfig::new(64 * 1024));
+    let file = File::open_rw_with_options(&path, props).unwrap();
+    assert_eq!(file.edit_backing(), Some(EditBacking::Bounded));
+    assert!(file.metadata_cache_stats().is_some());
+    let mut ds = file.dataset("d").unwrap();
+    assert_eq!(ds.read_i32().unwrap(), [1, 2, 3]);
+    assert!(file.metadata_cache_stats().unwrap().entries() > 0);
+    ds.append(&[4i32]).unwrap();
+    assert!(file.metadata_cache_stats().unwrap().invalidations() > 0);
+    drop(ds);
     file.close().unwrap();
+
+    assert_eq!(
+        File::open(&path)
+            .unwrap()
+            .dataset("d")
+            .unwrap()
+            .read_i32()
+            .unwrap(),
+        [1, 2, 3, 4]
+    );
 }
 
 #[test]
-fn explicit_memory_strategy_selects_bounded_or_mirrored_on_userblock_file() {
+fn every_memory_strategy_selects_bounded_on_userblock_file() {
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("ub_override.h5");
     userblock_file(&path);
@@ -158,7 +175,7 @@ fn explicit_memory_strategy_selects_bounded_or_mirrored_on_userblock_file() {
 
     let mirrored =
         File::open_rw_with_options(&path, with_strategy(MemoryStrategy::Mirrored)).unwrap();
-    assert_eq!(mirrored.edit_backing(), Some(EditBacking::Mirrored));
+    assert_eq!(mirrored.edit_backing(), Some(EditBacking::Bounded));
     mirrored.close().unwrap();
 }
 
@@ -166,6 +183,7 @@ fn explicit_memory_strategy_selects_bounded_or_mirrored_on_userblock_file() {
 #[case::default(None)]
 #[case::auto(Some(MemoryStrategy::Auto))]
 #[case::bounded(Some(MemoryStrategy::Bounded))]
+#[case::mirrored(Some(MemoryStrategy::Mirrored))]
 fn nonpersistent_page_opens_bounded_and_commits_staged_edits(
     #[case] strategy: Option<MemoryStrategy>,
 ) {
@@ -231,8 +249,10 @@ fn nonpersistent_page_with_userblock_opens_bounded(#[case] strategy: Option<Memo
 #[rstest::rstest]
 #[case::v0_bounded(PreV2Superblock::Zero, MemoryStrategy::Bounded)]
 #[case::v0_auto(PreV2Superblock::Zero, MemoryStrategy::Auto)]
+#[case::v0_mirrored(PreV2Superblock::Zero, MemoryStrategy::Mirrored)]
 #[case::v1_bounded(PreV2Superblock::One, MemoryStrategy::Bounded)]
 #[case::v1_auto(PreV2Superblock::One, MemoryStrategy::Auto)]
+#[case::v1_mirrored(PreV2Superblock::One, MemoryStrategy::Mirrored)]
 fn pre_v2_superblock_opens_bounded_and_commits_staged_edits(
     #[case] fixture: PreV2Superblock,
     #[case] strategy: MemoryStrategy,
@@ -714,7 +734,7 @@ fn create_with_options_of_a_persisting_fsm_file_opens_bounded() {
                         .with_page_size(FileSpacePageSize::DEFAULT),
                 ))]
 #[case::libver_1_8(FileCreateProperties::new().with_libver_bounds(LibVer::Earliest, LibVer::V18))]
-fn auto_and_bounded_both_select_bounded_backing_for_all_creation_properties(
+fn every_memory_strategy_selects_bounded_backing_for_all_creation_properties(
     #[case] create: FileCreateProperties,
 ) {
     let access = |strategy| {
@@ -747,6 +767,10 @@ fn auto_and_bounded_both_select_bounded_backing_for_all_creation_properties(
         .map(backing_of)
         .unwrap();
     assert_eq!(bounded, Some(EditBacking::Bounded));
+    let mirrored = File::open_rw_with_options(&path, access(MemoryStrategy::Mirrored))
+        .map(backing_of)
+        .unwrap();
+    assert_eq!(mirrored, Some(EditBacking::Bounded));
 }
 
 #[derive(Clone, Copy)]

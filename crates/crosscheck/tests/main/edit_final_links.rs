@@ -568,13 +568,7 @@ impl Session {
                 .with_persisted_free_space_policy(PersistedFreeSpacePolicy::Strict),
         )
         .unwrap();
-        assert_eq!(
-            file.edit_backing(),
-            Some(match self {
-                Self::BoundedFsm | Self::BoundedPage => EditBacking::Bounded,
-                Self::MirroredFsm | Self::MirroredPage => EditBacking::Mirrored,
-            })
-        );
+        assert_eq!(file.edit_backing(), Some(EditBacking::Bounded));
         let settings = file.file_space_settings().unwrap().unwrap();
         assert!(settings.persist());
         assert_eq!(settings.threshold(), 1);

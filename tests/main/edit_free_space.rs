@@ -1137,12 +1137,7 @@ fn persisted_chunked_free_space_is_reused_after_a_reopen() {
 }
 
 #[test]
-fn both_read_write_backings_reuse_a_freed_hole_alike() {
-    // One engine drives two backings (issue #198): the bounded one writes through
-    // a handle, the mirrored one through a whole-file buffer. `File::open_rw`
-    // prefers bounded, so every test above exercises that half; this one pins the
-    // other, since a hole is reused by writing into the middle of the image and
-    // that is precisely where the two backings differ.
+fn bounded_and_mirrored_strategies_reuse_a_freed_hole_alike() {
     const ELEMS: usize = 16384;
     for (name, strategy) in [
         ("hdf5_pure_fs_backing_bounded.h5", MemoryStrategy::Bounded),
@@ -1165,11 +1160,8 @@ fn both_read_write_backings_reuse_a_freed_hole_alike() {
             .unwrap();
             assert_eq!(
                 s.edit_backing(),
-                Some(match strategy {
-                    MemoryStrategy::Bounded => EditBacking::Bounded,
-                    _ => EditBacking::Mirrored,
-                }),
-                "{name}: the requested backing is the one under test"
+                Some(EditBacking::Bounded),
+                "{name}: every read-write open uses bounded positioned I/O"
             );
             s.root().delete("big").unwrap();
             s.commit().unwrap();

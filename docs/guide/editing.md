@@ -16,20 +16,19 @@ $ cargo run --example edit_in_place
 
 ## Choosing a write path
 
-[`File::open_rw`](crate::File::open_rw) selects bounded positioned I/O by default for every file
-supported for editing, including files with a pre-v2 superblock, a userblock, or non-persistent
-[`FileSpaceStrategy::Page`](crate::FileSpaceStrategy::Page) allocation. The session holds the
-configured caches and the content an edit builds. Opening with
-[`MemoryStrategy::Mirrored`](crate::MemoryStrategy::Mirrored) buffers the whole file in memory,
-using memory proportional to file size.
+[`File::open_rw`](crate::File::open_rw) uses bounded positioned I/O for every file supported for
+editing under every [`MemoryStrategy`](crate::MemoryStrategy), including files with a pre-v2
+superblock, a userblock, or nonpersistent
+[`FileSpaceStrategy::Page`](crate::FileSpaceStrategy::Page) allocation. The session holds
+configured caches and the content an edit builds without buffering the whole file in memory.
 
-The editor preserves independent address and length widths of 2, 4, or 8 bytes with either backing.
+The editor preserves independent address and length widths of 2, 4, or 8 bytes.
 Select widths for a new file through [`FileCreateProperties`](crate::FileCreateProperties).
 The writer checks addresses and complete allocations against the offset width and encoded lengths
 against the length width. At 2- and 4-byte lengths, it stores an unlimited maximum extent as the
 largest length the width holds.
 
-Both backings allocate according to the file-space strategy and publish rebuilt trees through the
+The editor allocates according to the file-space strategy and publishes rebuilt trees through the
 superblock. Tail truncation and hole reuse depend on the allocation strategy: under persistent
 managers, tail truncation and manager rewriting coexist.
 Nonpersistent [`Aggr`](crate::FileSpaceStrategy::Aggr) and [`None`](crate::FileSpaceStrategy::None)
@@ -39,23 +38,21 @@ Durability guarantees depend on publication ordering, synchronization policy, pa
 lossy-tail settings, and uncertain outcomes. An interrupted write can leave preceding allocations
 unreferenced or yield an unreadable file when torn metadata writes occur.
 
-[`File::edit_backing()`](crate::File::edit_backing) reports the backing a file got, and [`FileAccessProperties::with_memory_strategy`](crate::FileAccessProperties::with_memory_strategy) demands one:
+[`File::edit_backing()`](crate::File::edit_backing) reports [`EditBacking::Bounded`](crate::EditBacking::Bounded) for every read-write session regardless of the [`MemoryStrategy`](crate::MemoryStrategy) passed through [`FileAccessProperties::with_memory_strategy`](crate::FileAccessProperties::with_memory_strategy):
 
 | [`MemoryStrategy`](crate::MemoryStrategy) | Effect |
 | --- | --- |
 | unset (the default) or [`Auto`](crate::MemoryStrategy::Auto) | Use bounded positioned I/O for every file supported for editing |
-| [`Bounded`](crate::MemoryStrategy::Bounded) | Require bounded positioned I/O and never build a whole-file mirror |
-| [`Mirrored`](crate::MemoryStrategy::Mirrored) | Buffer the whole file in memory for the lifetime of the session |
+| [`Bounded`](crate::MemoryStrategy::Bounded) | Use bounded positioned I/O without buffering the whole file in memory |
+| [`Mirrored`](crate::MemoryStrategy::Mirrored) | Use bounded positioned I/O without buffering the whole file in memory |
 
-[`File::edit_backing()`](crate::File::edit_backing) reports an [`EditBacking`](crate::EditBacking), [`Bounded`](crate::EditBacking::Bounded) or [`Mirrored`](crate::EditBacking::Mirrored), where the caller supplied a [`MemoryStrategy`](crate::MemoryStrategy): [`Auto`](crate::MemoryStrategy::Auto) is a preference between the two backings and never an outcome. `.into()` converts an [`EditBacking`](crate::EditBacking) back into the [`MemoryStrategy`](crate::MemoryStrategy) that pins a later reopen to it.
+[`File::open_swmr_writer`](crate::File::open_swmr_writer) also uses bounded positioned I/O, ignores [`MemoryStrategy`](crate::MemoryStrategy), and applies configured metadata caches through [`File::open_swmr_writer_with_options`](crate::File::open_swmr_writer_with_options).
 
-[`File::open_swmr_writer`](crate::File::open_swmr_writer) always uses bounded positioned I/O, ignores [`MemoryStrategy`](crate::MemoryStrategy), and applies configured metadata caches through [`File::open_swmr_writer_with_options`](crate::File::open_swmr_writer_with_options).
+One bounded engine serves the complete edit vocabulary: reads, immediate [`Dataset::append`](crate::Dataset::append) / [`append_raw`](crate::Dataset::append_raw), buffered [`Dataset::buffered_appender`](crate::Dataset::buffered_appender), [`Dataset::write`](crate::Dataset::write), [`append_staged`](crate::Dataset::append_staged), [`set_attr`](crate::Dataset::set_attr) / [`remove_attr`](crate::Dataset::remove_attr), [`Group::create_dataset`](crate::Group::create_dataset) / [`create_group`](crate::Group::create_group) / [`create_group_with`](crate::Group::create_group_with) / [`delete`](crate::Group::delete), [`File::copy`](crate::File::copy) / [`copy_from`](crate::File::copy_from), [`commit`](crate::File::commit), [`reusable_space_stats`](crate::File::reusable_space_stats), and [`reusable_free_sections`](crate::File::reusable_free_sections). A large [`Dataset::append`](crate::Dataset::append) runs in ~1 MiB whole-chunk batches, so a crash mid-call leaves a valid shorter dataset. A commit's resident memory scales with the edit, independent of file size, with [`File::copy`](crate::File::copy) as the exception because copying an object reads the whole object into memory first.
 
-The two backings are the same engine and the same edit vocabulary, reads, immediate [`Dataset::append`](crate::Dataset::append) / [`append_raw`](crate::Dataset::append_raw), buffered [`Dataset::buffered_appender`](crate::Dataset::buffered_appender), [`Dataset::write`](crate::Dataset::write), [`append_staged`](crate::Dataset::append_staged), [`set_attr`](crate::Dataset::set_attr) / [`remove_attr`](crate::Dataset::remove_attr), [`Group::create_dataset`](crate::Group::create_dataset) / [`create_group`](crate::Group::create_group) / [`create_group_with`](crate::Group::create_group_with) / [`delete`](crate::Group::delete), [`File::copy`](crate::File::copy) / [`copy_from`](crate::File::copy_from), [`commit`](crate::File::commit), [`reusable_space_stats`](crate::File::reusable_space_stats), and [`reusable_free_sections`](crate::File::reusable_free_sections), with one trade between them. A large [`Dataset::append`](crate::Dataset::append) is one crash-atomic apply on the mirror and several ~1 MiB whole-chunk batches when bounded, so a crash mid-call there leaves a valid shorter dataset. A commit's resident memory follows the backing too: the edit bounds it, and the file's size does not, with [`File::copy`](crate::File::copy) the exception, since copying an object reads the whole of it into memory first.
+Immediate [`Dataset::append`](crate::Dataset::append) is stricter than the staged surface. It requires a latest-format (v2/v3-superblock) file with no userblock, and the error it returns ([`Error::AppendInPlaceUnsupported`](crate::Error::AppendInPlaceUnsupported)) points at [`Dataset::append_staged`](crate::Dataset::append_staged) as the fallback.
 
-One caveat inside either backing: the immediate [`Dataset::append`](crate::Dataset::append) is stricter than the staged surface. It needs a latest-format (v2/v3-superblock) file with no userblock, and the error it returns ([`Error::AppendInPlaceUnsupported`](crate::Error::AppendInPlaceUnsupported)) points at [`Dataset::append_staged`](crate::Dataset::append_staged) as the fallback.
-
-The file's file-space strategy gates what an edit can do at all, whichever backing holds it:
+The file's file-space strategy gates which edit operations a session supports:
 
 | File-space strategy | Staged edits + [`commit`](crate::File::commit) | Immediate append |
 | --- | --- | --- |
@@ -63,9 +60,9 @@ The file's file-space strategy gates what an edit can do at all, whichever backi
 | [`Aggr`](crate::FileSpaceStrategy::Aggr) / [`None`](crate::FileSpaceStrategy::None), with persistence ignored | Yes | Yes |
 | [`FsmAggr`](crate::FileSpaceStrategy::FsmAggr) with `persist = true` | Yes: freed space is recorded on disk | Yes: managers rewritten at [`close`](crate::File::close) |
 | [`Page`](crate::FileSpaceStrategy::Page) with `persist = true` | Yes: page-aware commit, per-page-type managers rewritten | Yes: appends stay page-homogeneous |
-| [`Page`](crate::FileSpaceStrategy::Page) with `persist = false` | Bounded or mirrored, in fresh typed pages, with the restrictions below | Rejected |
+| [`Page`](crate::FileSpaceStrategy::Page) with `persist = false` | Yes, in fresh typed pages, with the restrictions below | Rejected |
 
-With PAGE persistence disabled, [`File::open_rw`](crate::File::open_rw) supports staged edits under both bounded and mirrored backing. Before writing or consuming staged edits, a commit requires supported attribute storage and a complete tree proved free of object references. Dense attributes are rejected. Immediate append, SWMR writing, and page buffering are unsupported.
+With PAGE persistence disabled, [`File::open_rw`](crate::File::open_rw) supports staged edits through bounded positioned I/O. Before writing or consuming staged edits, a commit requires supported attribute storage and a complete tree proved free of object references. Dense attributes are rejected. Immediate append, SWMR writing, and page buffering are unsupported.
 
 The editor appends allocations in typed pages at or beyond the first page boundary covering both the original EOA and physical extent, computed in stored addresses. All existing pages, holes, and tails remain unavailable for allocation. Deletion and replacement retain old bytes, including across repeated commits and reopen. The editor preserves the File Space Info message with `persist = false`, keeps the manager address list empty, and leaves the userblock unchanged. It writes new content before publishing the root and EOA through the superblock, using the selected synchronization policy. This mode can grow the file on each commit.
 
@@ -563,8 +560,7 @@ windows, including a whole unpaged data block when necessary.
 # use hdf5_pure::MaxExtent;
 use hdf5_pure::{EditBacking, File, FileAccessProperties, MemoryStrategy};
 
-// File::open_rw uses bounded backing by default. Pass MemoryStrategy::Bounded
-// to require it explicitly.
+// File::open_rw uses bounded positioned I/O under every MemoryStrategy.
 let file = File::open_rw_with_options(
     &path,
     FileAccessProperties::new().with_memory_strategy(MemoryStrategy::Bounded),

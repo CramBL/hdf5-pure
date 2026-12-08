@@ -822,10 +822,6 @@ fn page_manager_emission_orders_large_lists_before_later_continuations(
         (appended..=appended + 4_096).contains(&written),
         "{written}"
     );
-    assert_eq!(
-        engine.image.as_slice().map(|mirror| mirror.len() as u64),
-        (memory == MemoryStrategy::Mirrored).then_some(end)
-    );
     assert_manager_allocations_owned(&engine);
 }
 

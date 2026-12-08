@@ -378,7 +378,7 @@ struct PersistentAppendMemory {
 
 /// Measures first and repeated 256-byte appends into an interior free hole.
 ///
-/// Excludes fixture creation, file opening, mirror residency, free-section queries, and value
+/// Excludes fixture creation, file opening, free-section queries, and value
 /// checks from both regions. The persistence threshold is 4096 bytes, and the free-section count
 /// is bounded before and after the loop. The separate copy control allocates the large dataset's
 /// payload and exceeds the permitted peak and retained-memory growth.
@@ -426,14 +426,7 @@ fn measure_persistent_appends(
         assert_resource_index_unallocated(path);
     }
     let file = File::open_rw_with_options(path, options).unwrap();
-    assert_eq!(
-        file.edit_backing().unwrap(),
-        match backing {
-            MemoryStrategy::Bounded => EditBacking::Bounded,
-            MemoryStrategy::Mirrored => EditBacking::Mirrored,
-            _ => panic!("resource test requires an explicit backing"),
-        }
-    );
+    assert_eq!(file.edit_backing().unwrap(), EditBacking::Bounded);
     let ((mut dataset, mut buffer), first) =
         allocation::measure(&format!("{region}_first"), || {
             let mut dataset = file.dataset("d").unwrap();
@@ -1251,12 +1244,10 @@ fn a_warm_whole_read_lists_its_chunks_without_an_allocation_per_chunk(
 }
 
 #[rstest]
-#[case::buffered_zero(UserblockSize::NONE, false, "large_chunk_buffered_zero")]
-#[case::buffered_userblock(UserblockSize::MIN, false, "large_chunk_buffered_userblock")]
-#[case::mirrored_userblock(UserblockSize::MIN, true, "large_chunk_mirrored_userblock")]
+#[case::buffered_zero(UserblockSize::NONE, "large_chunk_buffered_zero")]
+#[case::buffered_userblock(UserblockSize::MIN, "large_chunk_buffered_userblock")]
 fn resident_whole_reads_borrow_large_unfiltered_chunks(
     #[case] userblock: UserblockSize,
-    #[case] writable: bool,
     #[case] region: &str,
 ) {
     const CHUNK_ELEMENTS: u64 = 1_048_576;
@@ -1275,17 +1266,8 @@ fn resident_whole_reads_borrow_large_unfiltered_chunks(
         .with_chunks(&[CHUNK_ELEMENTS]);
     builder.write(&path).unwrap();
     let access = FileAccessProperties::new()
-        .with_chunk_cache(ChunkCacheConfig::new().with_max_bytes(0).with_max_slots(0))
-        .with_memory_strategy(MemoryStrategy::Mirrored);
-    let file = if writable {
-        File::open_rw_with_options(&path, access)
-    } else {
-        File::from_bytes_with_options(std::fs::read(&path).unwrap(), access)
-    }
-    .unwrap();
-    if writable {
-        assert_eq!(file.edit_backing(), Some(EditBacking::Mirrored));
-    }
+        .with_chunk_cache(ChunkCacheConfig::new().with_max_bytes(0).with_max_slots(0));
+    let file = File::from_bytes_with_options(std::fs::read(&path).unwrap(), access).unwrap();
     let dataset = file.dataset("data").unwrap();
     assert_eq!(dataset.chunk_shape().unwrap(), Some(vec![CHUNK_ELEMENTS]));
     let chunks = dataset.chunks().unwrap();
@@ -2150,14 +2132,9 @@ fn a_write_larger_than_the_gather_budget_is_not_copied_into_it() {
     );
 }
 
-/// A bounded read-write open holds a metadata-sized amount of the file, not a
-/// copy of it — and the mirror beside it is what makes that a measurement rather
-/// than a hope (issue #389).
-///
-/// This is the rule behind `MemoryStrategy::Auto` preferring the bounded engine:
-/// the choice is only worth making if the two backings really differ by the size
-/// of the file. The contrast is measured on the same file through the same
-/// appends, so nothing but the strategy separates the two figures.
+/// Verifies that opening and appending to a persisting FSM file keeps resident and peak memory
+/// well below the file size under both `MemoryStrategy::Auto` and `MemoryStrategy::Mirrored`,
+/// contrasted against a whole-file read control (issue #389).
 #[test]
 fn open_rw_of_a_persisting_fsm_file_does_not_allocate_the_file() {
     // 16 MiB in 32 KiB chunks, persisting its free-space managers under the
@@ -2243,11 +2220,7 @@ fn open_rw_of_a_persisting_fsm_file_does_not_allocate_the_file() {
          of the work it names: {bounded}"
     );
 
-    // What a bounded session keeps is the metadata it is holding plus whatever an
-    // append is building — a figure with no term in the file's length. Measured
-    // at 3.9 KiB live and 101 KiB at peak against a 16 MiB file, where the mirror
-    // below holds 32 MiB live, so a sixteenth of the file is orders above the one
-    // and orders below the other.
+    // A bounded session holds metadata plus the current append batch, independent of file length.
     assert!(
         bounded.live_bytes < file_len / 16,
         "a bounded session must not retain a copy of the {file_len}-byte file: \
@@ -2259,20 +2232,34 @@ fn open_rw_of_a_persisting_fsm_file_does_not_allocate_the_file() {
          transiently: {bounded}"
     );
 
-    // The contrast that makes the ceilings above mean something: the same file,
-    // the same appends, one strategy apart.
-    let (backing, mirrored) = open_and_append(
-        "mirrored_open_rw_of_a_large_file",
+    let (backing, requested_mirrored) = open_and_append(
+        "mirrored_strategy_open_rw_of_a_large_file",
         MemoryStrategy::Mirrored,
         APPENDS * 2,
     );
-    assert_eq!(backing, Some(EditBacking::Mirrored));
+    assert_eq!(backing, Some(EditBacking::Bounded));
     assert!(
-        mirrored.live_bytes > file_len,
-        "the mirror is supposed to hold the whole {file_len}-byte file, so a \
-         measurement below that is not measuring the mirror and the bounded \
-         bounds above are not a contrast with anything: {mirrored}"
+        requested_mirrored.live_bytes < file_len / 16,
+        "MemoryStrategy::Mirrored opens bounded and must not retain the {file_len}-byte file: \
+         {requested_mirrored}"
     );
+    assert!(
+        requested_mirrored.peak_bytes < file_len / 8,
+        "MemoryStrategy::Mirrored opens bounded and must not copy the {file_len}-byte file: \
+         {requested_mirrored}"
+    );
+
+    let (whole_file, control) =
+        allocation::measure("whole_file_copy_control", || std::fs::read(&path).unwrap());
+    assert_eq!(
+        whole_file.len() as u64,
+        std::fs::metadata(&path).unwrap().len()
+    );
+    assert!(
+        control.live_bytes > file_len,
+        "whole-file read control must exceed {file_len} bytes: {control}"
+    );
+    drop(whole_file);
 }
 
 /// Repeated staged appends do not retain memory per commit (issue #412).
@@ -2285,10 +2272,6 @@ fn open_rw_of_a_persisting_fsm_file_does_not_allocate_the_file() {
 /// so what is live after a run of commits must not scale with their number, and
 /// the peak of that run must be the scratch of *one* commit rather than the sum
 /// of them.
-///
-/// The mirror is the other backing and has its own rule below: it holds the file,
-/// so its retained memory scales with the file and must not scale with anything
-/// else.
 #[test]
 fn repeated_staged_append_commits_retain_nothing_per_commit() {
     const DATASETS: usize = 4;
@@ -2357,75 +2340,6 @@ fn repeated_staged_append_commits_retain_nothing_per_commit() {
         CHUNK_ELEMS,
         WARMUP_COMMITS + MEASURED_COMMITS,
     );
-}
-
-/// The whole-file mirror holds the file and nothing that grows with the number
-/// of commits made through it (issue #412).
-///
-/// Its memory scales with the file by design — that is the cost
-/// [`MemoryStrategy::Mirrored`] states — so the rule is stated against the file
-/// the run ends with: the image, with the headroom its growth leaves, and the
-/// scratch of the last commit. An image that kept its superseded bytes, or a
-/// commit that held on to a copy of it, would put the run's retained and peak
-/// memory at a multiple of the file these ceilings do not allow.
-#[test]
-fn the_mirror_retains_the_file_not_the_commits_made_through_it() {
-    const DATASETS: usize = 4;
-    const CHUNK_ELEMS: u64 = 512;
-    const COMMITS: usize = 192;
-
-    let dir = tempfile::tempdir().unwrap();
-    let path = dir.path().join("growing.h5");
-    let batch = write_growing_fixture(&path, DATASETS, CHUNK_ELEMS);
-
-    // The open is inside the region so the image itself is in the measurement,
-    // and the file is handed back out of it so that image is still live when the
-    // region closes.
-    let (file, measured) = allocation::measure("mirrored_staged_append_commits", || {
-        let file = File::open_rw_with_options(
-            &path,
-            FileAccessProperties::new()
-                .with_sync_policy(SyncPolicy::OnClose)
-                .with_memory_strategy(MemoryStrategy::Mirrored),
-        )
-        .unwrap();
-        assert_eq!(file.edit_backing(), Some(EditBacking::Mirrored));
-        for _ in 0..COMMITS {
-            commit_one_batch_per_dataset(&file, DATASETS, &batch);
-        }
-        file
-    });
-    let file_size = file.file_size();
-
-    // The image is the floor: a measurement that does not contain the file is
-    // measuring something other than the mirror.
-    assert!(
-        measured.live_bytes >= file_size,
-        "the mirror's image of the {file_size}-byte file is not in its own \
-         measurement, so the ceilings below are bounding something else: {measured}"
-    );
-
-    // Measured at 1.5 file sizes live and at peak for a 3.2 MiB file. The image
-    // grows in steps, so up to two file sizes is the image alone, and a growth
-    // step holds the old and new image together; a mirror that kept one
-    // superseded image per commit would hold hundreds. The peak ceiling is not
-    // tight enough to see one transient copy of the image inside a commit — that
-    // fits under the growth step's headroom — only copies that accumulate.
-    assert!(
-        measured.live_bytes < 3 * file_size,
-        "the mirror must retain its image of the {file_size}-byte file and the \
-         headroom of that image's growth, not what {COMMITS} commits made through \
-         it: measured {measured}"
-    );
-    assert!(
-        measured.peak_bytes < 4 * file_size,
-        "the peak over {COMMITS} mirrored commits must be a small multiple of the \
-         {file_size}-byte image, not the images those commits built together: \
-         measured {measured}"
-    );
-
-    drop(file);
-    assert_growing_fixture_contents(&path, DATASETS, CHUNK_ELEMS, COMMITS);
 }
 
 /// `datasets` rank-1 unlimited f64 datasets of one `chunk_elems` chunk each, and
@@ -3093,7 +3007,7 @@ fn repack_resource_values(index: usize) -> Vec<i32> {
 #[rstest]
 #[case::small(4)]
 #[case::large(64)]
-fn page_commit_memory_accounts_for_extension_reads_and_mirrored_storage(
+fn page_commit_memory_accounts_for_extension_reads(
     #[case] chunks: usize,
     #[values(MemoryStrategy::Bounded, MemoryStrategy::Mirrored)] backing: MemoryStrategy,
 ) {
@@ -3119,23 +3033,9 @@ fn page_commit_memory_accounts_for_extension_reads_and_mirrored_storage(
     let ((), measured) = allocation::measure(&name, || file.commit().unwrap());
     assert!(measured.blocks > 0, "{measured}");
     assert!(measured.bytes >= capacity, "{measured}");
-    let mirrored_capacity = if backing == MemoryStrategy::Mirrored {
-        2 * capacity
-    } else {
-        0
-    };
-    assert!(
-        measured.bytes < 2 * capacity + mirrored_capacity + 350_000,
-        "{measured}"
-    );
-    assert!(
-        measured.peak_bytes < mirrored_capacity + 350_000,
-        "{measured}"
-    );
-    assert!(
-        measured.live_bytes < mirrored_capacity + 32_768,
-        "{measured}"
-    );
+    assert!(measured.bytes < 2 * capacity + 350_000, "{measured}");
+    assert!(measured.peak_bytes < 350_000, "{measured}");
+    assert!(measured.live_bytes < 32_768, "{measured}");
     assert_eq!(dataset.read_i32().unwrap(), [1, 2, 3, 4]);
     drop(dataset);
     file.close().unwrap();
