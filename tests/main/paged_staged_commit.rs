@@ -71,11 +71,11 @@ fn paged_staged_commit_keeps_pages_homogeneous() {
 }
 
 #[test]
-fn paged_without_persist_uses_mirrored_staged_edits() {
+fn paged_without_persist_uses_bounded_staged_edits() {
     let path = temp::repo_temp_path("pure_paged_staged_nopersist.h5");
     paged::write_contiguous_i32(&path, PAGE, false, 64);
     let file = File::open_rw(&path).unwrap();
-    assert_eq!(file.edit_backing(), Some(EditBacking::Mirrored));
+    assert_eq!(file.edit_backing(), Some(EditBacking::Bounded));
     file.root()
         .create_dataset("added", |b| {
             b.with_i32_data(&[1, 2, 3]);

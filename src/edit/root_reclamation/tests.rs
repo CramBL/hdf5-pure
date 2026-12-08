@@ -33,7 +33,8 @@ use crate::type_builders::DatasetBuilder;
 #[rstest]
 #[case::mirrored(MemoryStrategy::Mirrored, 0, false)]
 #[case::bounded(MemoryStrategy::Bounded, 0, false)]
-#[case::userblock(MemoryStrategy::Mirrored, 512, false)]
+#[case::userblock_mirrored(MemoryStrategy::Mirrored, 512, false)]
+#[case::userblock_bounded(MemoryStrategy::Bounded, 512, false)]
 #[case::tracked_space(MemoryStrategy::Mirrored, 0, true)]
 fn fixed_width_root_updates_reach_stable_physical_length(
     #[case] backing: MemoryStrategy,

@@ -2644,6 +2644,7 @@ fn libhdf5_truncates_the_maximum_section_size_and_writes_section_sizes_as_wide_a
 #[case::bounded(MemoryStrategy::Bounded, 0)]
 #[case::mirrored(MemoryStrategy::Mirrored, 0)]
 #[case::auto(MemoryStrategy::Auto, 0)]
+#[case::bounded_userblock(MemoryStrategy::Bounded, 4096)]
 #[case::mirrored_userblock(MemoryStrategy::Mirrored, 4096)]
 #[case::auto_userblock(MemoryStrategy::Auto, 4096)]
 fn strict_persisted_open_recovers_libhdf5_managers(

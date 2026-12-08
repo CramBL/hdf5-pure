@@ -104,11 +104,10 @@
 //! scratch. New data and rebuilt object headers are allocated according to the
 //! file-space strategy and the superblock is repointed last. It edits files
 //! written by this crate, the reference HDF5 C library, and h5py across all of
-//! their on-disk formats. Backing selection depends on the file structure: bounded
-//! editing requires a version 2 or 3 superblock at its base address and no userblock. Address and
-//! length widths are independently 2, 4, or 8 bytes and are preserved during editing.
-//! Files with a pre-v2 superblock, a userblock, or nonpersistent [`FileSpaceStrategy::Page`]
-//! require a whole-file mirror. Space reuse and tail truncation follow the allocation strategy:
+//! their on-disk formats. [`File::open_rw`] selects bounded positioned I/O by default for every
+//! file supported for editing, including files with a pre-v2 superblock, a userblock, or
+//! nonpersistent [`FileSpaceStrategy::Page`] allocation. Address and length widths are independently 2, 4, or
+//! 8 bytes and are preserved during editing. Space reuse and tail truncation follow the allocation strategy:
 //! under persistent managers, tail truncation and manager rewriting coexist, while
 //! nonpersistent [`FileSpaceStrategy::Aggr`] and [`FileSpaceStrategy::None`]
 //! discard freed interior space without truncation.
@@ -382,9 +381,9 @@
 //! | **In-place editor** | [`File::open_rw`] | Appends new bytes to the existing file and patches a small, fixed set of locations |
 //! | **Repack** | [`repack`](fn@repack) | Reads a source file and writes a fresh, compact copy to a separate destination through `FileBuilder` |
 //!
-//! `File::open_rw` is an **append-and-patch** editor. It reads and patches a latest-format file
-//! with no userblock where it lies, through positioned I/O, and mirrors any other file whole in
-//! memory (`O(file size)`), which is a statement about *memory*, not about what gets written
+//! `File::open_rw` is an **append-and-patch** editor. It reads and patches every supported file
+//! through bounded positioned I/O by default, or buffers the whole file in memory when
+//! [`MemoryStrategy::Mirrored`] is requested. Both backings write only the new and patched bytes
 //! back. An immediate `Dataset::append` writes the new chunks, fills Extensible-Array index
 //! slots, and publishes the grown dataspace dimension last under `fsync` barriers, so each append
 //! is durable and crash-atomic before the call returns (`SyncPolicy::OnClose` keeps the order and
@@ -412,10 +411,11 @@
 //! crash-atomicity (and under the same `SyncPolicy`), and `close()` rewrites the on-disk free-space
 //! managers of a file that persists them - including the per-page-type managers of a paged file,
 //! whose appends stay page-homogeneous. The staged edit surface works here too: it builds what the
-//! edit needs, not a copy of the file. What separates the two backings is which files they accept -
-//! bounded editing requires a version 2 or 3 superblock at base address zero and excludes
-//! nonpersistent [`FileSpaceStrategy::Page`] allocation. The editor preserves both widths
-//! with either backing. [`File::open_rw`] selects a mirror for other supported files.
+//! edit needs, not a copy of the file. Both backings accept every file supported for editing,
+//! including files with a pre-v2 superblock, a userblock, or nonpersistent
+//! [`FileSpaceStrategy::Page`] allocation, and preserve both widths. [`File::open_rw`] selects
+//! the bounded backing by default, and passing [`MemoryStrategy::Mirrored`] selects a whole-file
+//! mirror.
 //!
 //! The SWMR writer is a restriction of the same immediate append engine - unfiltered, chunk-aligned
 //! appends only - chosen so a concurrent reader never observes a torn view.

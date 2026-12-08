@@ -222,8 +222,6 @@ fn creation_returns_an_editable_handle_at_independent_widths(
 fn creation_preflight_preserves_a_destination_for_unsupported_access(
     #[case] offsets: OffsetWidth,
     #[case] lengths: LengthWidth,
-    #[values(AccessConflict::NonpersistentPage, AccessConflict::Userblock)]
-    conflict: AccessConflict,
 ) {
     let directory = tempfile::tempdir().unwrap();
     let path = directory.path().join("preserved.h5");
@@ -232,36 +230,52 @@ fn creation_preflight_preserves_a_destination_for_unsupported_access(
     let properties = FileCreateProperties::new()
         .with_offset_width(offsets)
         .with_length_width(lengths);
-    let (properties, expected) = match conflict {
-        AccessConflict::NonpersistentPage => (
-            properties.with_file_space_settings(
-                FileSpaceSettings::new(FileSpaceStrategy::Page).with_persistence(false),
-            ),
-            "bounded editing of PAGE files without persisted free space is unsupported; use MemoryStrategy::Auto or MemoryStrategy::Mirrored for staged edits",
-        ),
-        AccessConflict::Userblock => (
-            properties.with_userblock(UserblockSize::try_from(512).unwrap()),
-            "a userblock cannot be combined with MemoryStrategy::Bounded: the bounded engine cannot edit a file with a non-zero base address, so creating one this way would write the file and then refuse to open it; drop the userblock, or leave MemoryStrategy unset to mirror this file",
-        ),
-    };
     let error = File::create_with_options(
         &path,
         properties,
-        FileAccessProperties::new().with_memory_strategy(MemoryStrategy::Bounded),
+        FileAccessProperties::new().with_page_buffer_size(4096),
     )
     .unwrap_err();
     let Error::EditUnsupported(reason) = error else {
         panic!("expected EditUnsupported, got {error:?}")
     };
-    assert_eq!(reason, expected);
+    assert_eq!(
+        reason,
+        "a page buffer does nothing under the default SyncPolicy::Always, whose every barrier is an fsync that flushes it, so creating one this way would write the file and then fail to open it; add with_sync_policy(SyncPolicy::OnClose) to the access properties, or drop the page buffer"
+    );
     assert_eq!(std::fs::read(&path).unwrap(), original);
+}
+
+#[rstest]
+#[case::offset_two(OffsetWidth::Two, LengthWidth::Eight)]
+#[case::length_two(OffsetWidth::Eight, LengthWidth::Two)]
+#[case::both_four(OffsetWidth::Four, LengthWidth::Four)]
+fn bounded_creation_supports_nonpersistent_page_and_userblock_widths(
+    #[case] offsets: OffsetWidth,
+    #[case] lengths: LengthWidth,
+    #[values(BoundedLayout::NonpersistentPage, BoundedLayout::Userblock)] layout: BoundedLayout,
+    #[values(MemoryStrategy::Bounded, MemoryStrategy::Auto)] strategy: MemoryStrategy,
+) {
+    let directory = tempfile::tempdir().unwrap();
+    let path = directory.path().join("created.h5");
+    let properties = FileCreateProperties::new()
+        .with_offset_width(offsets)
+        .with_length_width(lengths);
+    let properties = match layout {
+        BoundedLayout::NonpersistentPage => properties.with_file_space_settings(
+            FileSpaceSettings::new(FileSpaceStrategy::Page).with_persistence(false),
+        ),
+        BoundedLayout::Userblock => {
+            properties.with_userblock(UserblockSize::try_from(512).unwrap())
+        }
+    };
     let file = File::create_with_options(
         &path,
         properties,
-        FileAccessProperties::new().with_memory_strategy(MemoryStrategy::Auto),
+        FileAccessProperties::new().with_memory_strategy(strategy),
     )
     .unwrap();
-    assert_eq!(file.edit_backing(), Some(EditBacking::Mirrored));
+    assert_eq!(file.edit_backing(), Some(EditBacking::Bounded));
     file.root()
         .create_dataset("d", |dataset| {
             dataset.with_i32_data(&[11, 13]);
@@ -277,7 +291,7 @@ fn creation_preflight_preserves_a_destination_for_unsupported_access(
 }
 
 #[derive(Clone, Copy, Debug)]
-enum AccessConflict {
+enum BoundedLayout {
     NonpersistentPage,
     Userblock,
 }

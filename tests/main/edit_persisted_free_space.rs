@@ -360,8 +360,9 @@ fn strict_open_checks_persisted_checksums_without_the_checksum_feature(
 #[case::bounded(MemoryStrategy::Bounded, 0, EditBacking::Bounded)]
 #[case::mirrored(MemoryStrategy::Mirrored, 0, EditBacking::Mirrored)]
 #[case::auto(MemoryStrategy::Auto, 0, EditBacking::Bounded)]
+#[case::bounded_userblock(MemoryStrategy::Bounded, PAGE, EditBacking::Bounded)]
 #[case::mirrored_userblock(MemoryStrategy::Mirrored, PAGE, EditBacking::Mirrored)]
-#[case::auto_userblock(MemoryStrategy::Auto, PAGE, EditBacking::Mirrored)]
+#[case::auto_userblock(MemoryStrategy::Auto, PAGE, EditBacking::Bounded)]
 fn strict_persisted_open_preserves_reuse_and_policy(
     #[case] memory: MemoryStrategy,
     #[case] userblock: u64,

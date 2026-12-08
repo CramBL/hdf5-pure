@@ -317,13 +317,19 @@ fn failed_flag_publication_preserves_the_confirmed_context(
 }
 
 #[rstest]
-#[case::legacy(
+#[case::legacy_mirrored(
     "c/1.8/v1_superblock.h5",
     SuperblockVersion::One,
     MemoryStrategy::Mirrored,
     0
 )]
-#[case::modern(
+#[case::legacy_bounded(
+    "c/1.8/v1_superblock.h5",
+    SuperblockVersion::One,
+    MemoryStrategy::Bounded,
+    0
+)]
+#[case::modern_mirrored(
     "c/1.8/v2_superblock.h5",
     SuperblockVersion::Two,
     MemoryStrategy::Mirrored,
@@ -335,10 +341,16 @@ fn failed_flag_publication_preserves_the_confirmed_context(
     MemoryStrategy::Bounded,
     0
 )]
-#[case::modern_userblock(
+#[case::modern_userblock_mirrored(
     "c/1.8/v2_superblock.h5",
     SuperblockVersion::Two,
     MemoryStrategy::Mirrored,
+    512
+)]
+#[case::modern_userblock_bounded(
+    "c/1.8/v2_superblock.h5",
+    SuperblockVersion::Two,
+    MemoryStrategy::Bounded,
     512
 )]
 fn publication_encodes_the_physical_root_once(

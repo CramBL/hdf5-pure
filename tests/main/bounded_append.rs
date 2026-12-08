@@ -7,8 +7,8 @@ use hdf5_pure::FileSpacePageSize;
 use hdf5_pure::FileSpaceSettings;
 use hdf5_pure::UserblockSize;
 use hdf5_pure::{
-    AttrValue, Error, File, FileAccessProperties, FileBuilder, FileSpaceStrategy, MemoryStrategy,
-    MetadataCacheConfig, SyncPolicy,
+    AttrValue, EditBacking, Error, File, FileAccessProperties, FileBuilder, FileSpaceStrategy,
+    MemoryStrategy, MetadataCacheConfig, SyncPolicy,
 };
 
 use test_util_hdf5::{
@@ -224,20 +224,41 @@ fn bounded_open_takes_the_exclusive_lock() {
 }
 
 #[test]
-fn userblock_file_is_refused_at_open() {
+fn userblock_file_opens_bounded_and_rejects_immediate_append() {
     let dir = tempfile::tempdir().unwrap();
     let p = dir.path().join("userblock.h5");
     let mut b = FileBuilder::new();
     b.with_userblock(UserblockSize::MIN);
     Unlimited::new("d", &[1, 2, 3], 2).add_to(&mut b);
     b.write(&p).unwrap();
-    let err = session::open_bounded(&p).unwrap_err();
-    let Error::EditUnsupported(actual) = err else {
+
+    let file = session::open_bounded(&p).unwrap();
+    assert_eq!(file.edit_backing(), Some(EditBacking::Bounded));
+    let mut ds = file.dataset("d").unwrap();
+    let err = ds.append(&[4i32]).unwrap_err();
+    let Error::AppendInPlaceUnsupported(actual) = err else {
         panic!("{err:?}");
     };
     assert_eq!(
         actual,
-        "bounded read-write access does not support a file with a userblock (non-zero base address); leave MemoryStrategy unset, or pass MemoryStrategy::Auto, to fall back to the whole-file mirror here"
+        "in-place append does not support a file with a userblock (non-zero base address); use Dataset::append_staged"
+    );
+    ds.append_staged(|append| {
+        append.append_i32(&[4, 5]);
+    })
+    .unwrap();
+    drop(ds);
+    file.commit().unwrap();
+    file.close().unwrap();
+
+    assert_eq!(
+        File::open(&p)
+            .unwrap()
+            .dataset("d")
+            .unwrap()
+            .read_i32()
+            .unwrap(),
+        [1, 2, 3, 4, 5]
     );
 }
 
@@ -372,13 +393,8 @@ fn persisted_free_space_noop_close_does_not_grow() {
     assert_eq!(std::fs::metadata(&p).unwrap().len(), before);
 }
 
-/// A paged file that does NOT persist its free space is refused by the bounded
-/// backend (issue #173 Phase 2): without on-disk managers there is no record of
-/// which pages are metadata vs raw, so bounded appends cannot keep the paging
-/// segregated. A paged file that *does* persist is supported (see
-/// `tests/main/paged_mutation.rs`).
 #[test]
-fn paged_non_persist_is_refused_at_open() {
+fn paged_non_persist_opens_bounded_and_rejects_immediate_append() {
     let dir = tempfile::tempdir().unwrap();
     let p = dir.path().join("paged_plain.h5");
     let mut b = FileBuilder::new();
@@ -389,13 +405,34 @@ fn paged_non_persist_is_refused_at_open() {
     );
     Unlimited::new("d", &[1, 2, 3], 2).add_to(&mut b);
     b.write(&p).unwrap();
-    let err = session::open_bounded(&p).unwrap_err();
-    let Error::EditUnsupported(actual) = err else {
+
+    let file = session::open_bounded(&p).unwrap();
+    assert_eq!(file.edit_backing(), Some(EditBacking::Bounded));
+    let mut ds = file.dataset("d").unwrap();
+    let err = ds.append(&[4i32]).unwrap_err();
+    let Error::AppendInPlaceUnsupported(actual) = err else {
         panic!("unexpected error: {err:?}");
     };
     assert_eq!(
         actual,
-        "bounded editing of PAGE files without persisted free space is unsupported; use MemoryStrategy::Auto or MemoryStrategy::Mirrored for staged edits"
+        "in-place append is not supported on a paged file (H5F_FSPACE_STRATEGY_PAGE) without persisted free space; recreate the file with with_file_space_settings(FileSpaceSettings::new(FileSpaceStrategy::Page).with_persistence(true))"
+    );
+    ds.append_staged(|append| {
+        append.append_i32(&[4, 5]);
+    })
+    .unwrap();
+    drop(ds);
+    file.commit().unwrap();
+    file.close().unwrap();
+
+    assert_eq!(
+        File::open(&p)
+            .unwrap()
+            .dataset("d")
+            .unwrap()
+            .read_i32()
+            .unwrap(),
+        [1, 2, 3, 4, 5]
     );
 }
 

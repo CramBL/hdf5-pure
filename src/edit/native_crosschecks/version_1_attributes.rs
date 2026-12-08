@@ -17,6 +17,7 @@ use test_util_hdf5::numeric::ByteOrder;
 
 use crate::AttrValue;
 use crate::Datatype;
+use crate::EditBacking;
 use crate::Error;
 use crate::File;
 use crate::FileAccessProperties;
@@ -324,24 +325,30 @@ fn an_unreconstructed_legacy_group_retains_its_dense_attributes(
 }
 
 #[test]
-fn a_version_0_superblock_rejects_bounded_open() {
+fn a_version_0_superblock_opens_bounded_and_commits_staged_edits() {
     let directory = tempfile::tempdir().unwrap();
     let path = directory.path().join("bounded-legacy.h5");
-    write_fixture(&path, Storage::Dense);
-    let error = File::open_rw_with_options(
+    write_fixture(&path, Storage::Inline);
+    let file = File::open_rw_with_options(
         &path,
         FileAccessProperties::new().with_memory_strategy(MemoryStrategy::Bounded),
     )
-    .unwrap_err();
-    let Error::EditUnsupported(reason) = error else {
-        panic!("expected EditUnsupported, got {error:?}")
-    };
+    .unwrap();
+    assert_eq!(file.edit_backing(), Some(EditBacking::Bounded));
+    file.root()
+        .create_dataset("added", |dataset| {
+            dataset.with_i32_data(&[41]);
+        })
+        .unwrap();
+    file.commit().unwrap();
+    file.close().unwrap();
+
+    let native = file::libhdf5_open(&path);
     assert_eq!(
-        reason,
-        "bounded read-write access requires a latest-format file (v2/v3 superblock); \
-         leave MemoryStrategy unset, or pass MemoryStrategy::Auto, to fall back to \
-         the whole-file mirror here"
+        native.dataset("added").unwrap().read_raw::<i32>().unwrap(),
+        [41]
     );
+    native.close().unwrap();
     directory.close().unwrap();
 }
 

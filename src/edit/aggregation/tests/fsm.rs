@@ -38,7 +38,8 @@ use crate::edit::aggregation::WriteEngine;
 #[rstest]
 #[case::staged_mirror(false, MemoryStrategy::Mirrored, 0)]
 #[case::staged_bounded(false, MemoryStrategy::Bounded, 0)]
-#[case::staged_userblock(false, MemoryStrategy::Mirrored, 512)]
+#[case::staged_userblock_mirror(false, MemoryStrategy::Mirrored, 512)]
+#[case::staged_userblock_bounded(false, MemoryStrategy::Bounded, 512)]
 #[case::immediate_mirror(true, MemoryStrategy::Mirrored, 0)]
 #[case::immediate_bounded(true, MemoryStrategy::Bounded, 0)]
 fn reusable_sections_precede_retained_aggregate_windows(
@@ -282,7 +283,12 @@ fn rollback_restores_spare_returned_during_refill() {
 
 #[rstest]
 fn teardown_preserves_retained_interior_spare(
-    #[values((MemoryStrategy::Mirrored, 0), (MemoryStrategy::Bounded, 0), (MemoryStrategy::Mirrored, 512))]
+    #[values(
+        (MemoryStrategy::Mirrored, 0),
+        (MemoryStrategy::Bounded, 0),
+        (MemoryStrategy::Mirrored, 512),
+        (MemoryStrategy::Bounded, 512),
+    )]
     (backing, userblock): (MemoryStrategy, u64),
 ) {
     let directory = tempfile::tempdir().unwrap();

@@ -45,7 +45,8 @@ use crate::edit::aggregation::Extent;
 #[rstest]
 #[case::mirror(MemoryStrategy::Mirrored, 0)]
 #[case::bounded(MemoryStrategy::Bounded, 0)]
-#[case::userblock(MemoryStrategy::Mirrored, 512)]
+#[case::userblock_mirror(MemoryStrategy::Mirrored, 512)]
+#[case::userblock_bounded(MemoryStrategy::Bounded, 512)]
 fn persistent_reuse_precedes_aggregates(
     #[case] backing: MemoryStrategy,
     #[case] userblock: u64,
@@ -108,7 +109,8 @@ fn persistent_reuse_precedes_aggregates(
 #[rstest]
 #[case::mirror(MemoryStrategy::Mirrored, 0)]
 #[case::bounded(MemoryStrategy::Bounded, 0)]
-#[case::userblock(MemoryStrategy::Mirrored, 512)]
+#[case::userblock_mirror(MemoryStrategy::Mirrored, 512)]
+#[case::userblock_bounded(MemoryStrategy::Bounded, 512)]
 fn active_spare_is_excluded_until_persistent_settlement(
     #[case] backing: MemoryStrategy,
     #[case] userblock: u64,

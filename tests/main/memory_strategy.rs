@@ -1,19 +1,9 @@
-//! `MemoryStrategy`: what a read-write open is allowed to spend on holding the
-//! file, who decides, and how a caller finds out what it got (issue #198,
-//! steps 3 and 4).
+//! Integration tests for [`MemoryStrategy`] and [`EditBacking`].
 //!
-//! `File::open_rw` picks its backing from the file rather than making the caller
-//! pick a function. The bounded engine cannot edit every file — a userblock still
-//! needs the whole-file mirror — and these tests pin what happens then: `open_rw`
-//! falls back, an explicit `Bounded` refuses, and either way the resulting `File`
-//! says which one it is, because "bounded" is a memory guarantee and a caller who
-//! was quietly given the mirror instead has no other way to notice.
-//!
-//! The other half is that the fallback set stays *small*, since every file added
-//! to it is a caller who silently pays `O(file size)` for a file the bounded
-//! engine could have edited (issue #389). The matrix at the end of this file
-//! pins it as a biconditional over the creation properties rather than as a list
-//! of examples: `Auto` mirrors a file if and only if `Bounded` refuses it.
+//! [`File::open_rw`] selects [`EditBacking::Bounded`] under default, [`MemoryStrategy::Auto`], and
+//! [`MemoryStrategy::Bounded`] access properties for every editable file, including pre-v2
+//! superblocks, userblocks, and nonpersistent paged files. Passing [`MemoryStrategy::Mirrored`]
+//! selects a whole-file mirror.
 
 use hdf5_pure::EditBacking;
 use hdf5_pure::Error;
@@ -28,6 +18,7 @@ use hdf5_pure::FormatError;
 use hdf5_pure::LibVer;
 use hdf5_pure::MaxExtent;
 use hdf5_pure::MemoryStrategy;
+use hdf5_pure::SuperblockVersion;
 use hdf5_pure::SyncPolicy;
 use hdf5_pure::UserblockSize;
 use test_util_hdf5::dataset::Unlimited;
@@ -41,7 +32,7 @@ fn plain_file(path: &std::path::Path) {
     Unlimited::new("d", &[1i32, 2, 3], 3).pure_create(path);
 }
 
-/// The same file behind a 512-byte userblock, which the bounded engine refuses.
+/// Writes the same dataset behind a 512-byte userblock.
 fn userblock_file(path: &std::path::Path) {
     let mut b = FileBuilder::new();
     b.with_userblock(UserblockSize::MIN);
@@ -49,7 +40,7 @@ fn userblock_file(path: &std::path::Path) {
     b.write(path).unwrap();
 }
 
-/// Writes a non-persistent PAGE file that requires mirrored staged editing.
+/// Writes a non-persistent PAGE file with a single chunked dataset.
 fn paged_nonpersist_file(path: &std::path::Path) {
     let mut b = FileBuilder::new();
     b.with_file_space_settings(FileSpaceSettings::new(FileSpaceStrategy::Page).with_threshold(0));
@@ -82,26 +73,15 @@ fn open_rw_edits_an_ordinary_file_bounded() {
     );
 }
 
-/// And it keeps working on a file the bounded engine cannot edit, which is what
-/// makes the dispatch safe to put behind the unqualified entry point.
 #[test]
-fn open_rw_falls_back_to_the_mirror_and_says_so() {
+fn open_rw_edits_a_userblock_file_bounded() {
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("ub.h5");
     userblock_file(&path);
 
     let file = File::open_rw(&path).unwrap();
+    assert_eq!(file.edit_backing(), Some(EditBacking::Bounded));
 
-    // The whole point of the observable: a caller learns the fallback was taken
-    // and memory now scales with the file.
-    assert_eq!(file.edit_backing(), Some(EditBacking::Mirrored));
-
-    // And it is a real editing session, not just an open that succeeded.
-    //
-    // Through the *staged* path, because a userblock defeats the immediate
-    // in-place append on either engine — the mirror buys the staged edit surface
-    // here, not in-place append. `Dataset::append` still refuses, naming
-    // `append_staged`.
     let mut ds = file.dataset("d").unwrap();
     let err = ds
         .append(&[4i32])
@@ -114,9 +94,6 @@ fn open_rw_falls_back_to_the_mirror_and_says_so() {
         b.append_i32(&[4, 5]);
     })
     .unwrap();
-    // Drop the dataset handle before closing: it holds a clone of the same inner
-    // file, so the exclusive lock outlives `close` while it is alive, and the
-    // read below fails on Windows (os error 33) where OS locks are mandatory.
     drop(ds);
     file.close().unwrap();
 
@@ -128,21 +105,29 @@ fn open_rw_falls_back_to_the_mirror_and_says_so() {
 }
 
 #[test]
-fn bounded_refuses_the_file_open_rw_would_mirror() {
+fn bounded_edits_a_userblock_file_and_persists_staged_changes() {
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("ub_strict.h5");
     userblock_file(&path);
 
-    let err = File::open_rw_with_options(&path, with_strategy(MemoryStrategy::Bounded))
-        .expect_err("Bounded must not silently spend O(file size) memory");
-    test_util_hdf5::assertion::edit_unsupported(
-        err,
-        "bounded read-write access does not support a file with a userblock (non-zero base address); leave MemoryStrategy unset, or pass MemoryStrategy::Auto, to fall back to the whole-file mirror here",
+    let file = File::open_rw_with_options(&path, with_strategy(MemoryStrategy::Bounded)).unwrap();
+    assert_eq!(file.edit_backing(), Some(EditBacking::Bounded));
+    let mut ds = file.dataset("d").unwrap();
+    ds.append_staged(|b| {
+        b.append_i32(&[4, 5]);
+    })
+    .unwrap();
+    drop(ds);
+    file.commit().unwrap();
+    file.close().unwrap();
+
+    let reopened = File::open(&path).unwrap();
+    assert_eq!(
+        reopened.dataset("d").unwrap().read_i32().unwrap(),
+        vec![1, 2, 3, 4, 5]
     );
 }
 
-/// `Mirrored` is the escape hatch back to what `open_rw` did before it learned to
-/// dispatch: whole-file mirror, whatever the file looks like.
 #[test]
 fn mirrored_takes_the_mirror_even_on_a_bounded_capable_file() {
     let dir = tempfile::tempdir().unwrap();
@@ -155,46 +140,64 @@ fn mirrored_takes_the_mirror_even_on_a_bounded_capable_file() {
     file.close().unwrap();
 }
 
-/// An explicit strategy overrides the entry point's own default in *both*
-/// directions, which is what makes the deprecated function a pure default and not
-/// a separate capability.
 #[test]
-fn an_explicit_strategy_overrides_either_entry_point() {
+fn explicit_memory_strategy_selects_bounded_or_mirrored_on_userblock_file() {
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("ub_override.h5");
     userblock_file(&path);
 
-    // open_rw defaults to falling back; asking for Bounded refuses instead.
-    let err = File::open_rw_with_options(&path, with_strategy(MemoryStrategy::Bounded))
-        .expect_err("an explicit Bounded must override open_rw's fallback");
-    test_util_hdf5::assertion::edit_unsupported(
-        err,
-        "bounded read-write access does not support a file with a userblock (non-zero base address); leave MemoryStrategy unset, or pass MemoryStrategy::Auto, to fall back to the whole-file mirror here",
-    );
+    let bounded =
+        File::open_rw_with_options(&path, with_strategy(MemoryStrategy::Bounded)).unwrap();
+    assert_eq!(bounded.edit_backing(), Some(EditBacking::Bounded));
+    bounded.close().unwrap();
 
-    // ...and an explicit Auto falls back where Bounded refuses.
-    let file = File::open_rw_with_options(&path, with_strategy(MemoryStrategy::Auto)).unwrap();
-    assert_eq!(file.edit_backing(), Some(EditBacking::Mirrored));
+    let auto = File::open_rw_with_options(&path, with_strategy(MemoryStrategy::Auto)).unwrap();
+    assert_eq!(auto.edit_backing(), Some(EditBacking::Bounded));
+    auto.close().unwrap();
+
+    let mirrored =
+        File::open_rw_with_options(&path, with_strategy(MemoryStrategy::Mirrored)).unwrap();
+    assert_eq!(mirrored.edit_backing(), Some(EditBacking::Mirrored));
+    mirrored.close().unwrap();
 }
 
-#[test]
-fn nonpersistent_page_uses_the_mirror_unless_bounded_is_required() {
+#[rstest::rstest]
+#[case::default(None)]
+#[case::auto(Some(MemoryStrategy::Auto))]
+#[case::bounded(Some(MemoryStrategy::Bounded))]
+fn nonpersistent_page_opens_bounded_and_commits_staged_edits(
+    #[case] strategy: Option<MemoryStrategy>,
+) {
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("paged.h5");
     paged_nonpersist_file(&path);
-    let error =
-        File::open_rw_with_options(&path, with_strategy(MemoryStrategy::Bounded)).unwrap_err();
-    test_util_hdf5::assertion::edit_unsupported(
-        error,
-        "bounded editing of PAGE files without persisted free space is unsupported; use MemoryStrategy::Auto or MemoryStrategy::Mirrored for staged edits",
-    );
-    let file = File::open_rw(&path).unwrap();
-    assert_eq!(file.edit_backing(), Some(EditBacking::Mirrored));
+    let props = strategy.map_or_else(FileAccessProperties::new, with_strategy);
+    let file = File::open_rw_with_options(&path, props).unwrap();
+    assert_eq!(file.edit_backing(), Some(EditBacking::Bounded));
     assert_eq!(file.dataset("d").unwrap().read_i32().unwrap(), [1, 2, 3]);
+    file.root()
+        .create_dataset("added", |builder| {
+            builder.with_i32_data(&[7, 8]);
+        })
+        .unwrap();
+    file.commit().unwrap();
+    file.close().unwrap();
+
+    let reopened = File::open(&path).unwrap();
+    assert_eq!(
+        reopened.dataset("d").unwrap().read_i32().unwrap(),
+        [1, 2, 3]
+    );
+    assert_eq!(
+        reopened.dataset("added").unwrap().read_i32().unwrap(),
+        [7, 8]
+    );
 }
 
-#[test]
-fn nonpersistent_page_with_userblock_uses_the_mirror() {
+#[rstest::rstest]
+#[case::default(None)]
+#[case::bounded(Some(MemoryStrategy::Bounded))]
+fn nonpersistent_page_with_userblock_opens_bounded(#[case] strategy: Option<MemoryStrategy>) {
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("ub_paged.h5");
     let mut b = FileBuilder::new();
@@ -205,14 +208,64 @@ fn nonpersistent_page_with_userblock_uses_the_mirror() {
         .with_shape(&[3]);
     b.write(&path).unwrap();
 
-    let file = File::open_rw(&path).unwrap();
-    assert_eq!(file.edit_backing(), Some(EditBacking::Mirrored));
+    let props = strategy.map_or_else(FileAccessProperties::new, with_strategy);
+    let file = File::open_rw_with_options(&path, props).unwrap();
+    assert_eq!(file.edit_backing(), Some(EditBacking::Bounded));
     file.root()
         .create_dataset("added", |builder| {
             builder.with_i32_data(&[4]);
         })
         .unwrap();
     file.commit().unwrap();
+    file.close().unwrap();
+
+    let reopened = File::open(&path).unwrap();
+    assert_eq!(
+        reopened.dataset("d").unwrap().read_i32().unwrap(),
+        [1, 2, 3]
+    );
+    assert_eq!(reopened.dataset("added").unwrap().read_i32().unwrap(), [4]);
+}
+
+#[rstest::rstest]
+#[case::v0_bounded(PreV2Superblock::Zero, MemoryStrategy::Bounded)]
+#[case::v0_auto(PreV2Superblock::Zero, MemoryStrategy::Auto)]
+#[case::v1_bounded(PreV2Superblock::One, MemoryStrategy::Bounded)]
+#[case::v1_auto(PreV2Superblock::One, MemoryStrategy::Auto)]
+fn pre_v2_superblock_opens_bounded_and_commits_staged_edits(
+    #[case] fixture: PreV2Superblock,
+    #[case] strategy: MemoryStrategy,
+) {
+    let dir = tempfile::tempdir().unwrap();
+    let (expected_version, path) = match fixture {
+        PreV2Superblock::Zero => {
+            let path = dir.path().join("v0.h5");
+            std::fs::write(&path, test_util::legacy::simple_dataset()).unwrap();
+            (SuperblockVersion::Zero, path)
+        }
+        PreV2Superblock::One => (
+            SuperblockVersion::One,
+            test_util::copy_data("c/1.8/v1_superblock.h5", dir.path()),
+        ),
+    };
+
+    let file = File::open_rw_with_options(&path, with_strategy(strategy)).unwrap();
+    assert_eq!(file.superblock().version(), expected_version);
+    assert_eq!(file.edit_backing(), Some(EditBacking::Bounded));
+    file.root()
+        .create_dataset("added", |builder| {
+            builder.with_i32_data(&[10, 20, 30]);
+        })
+        .unwrap();
+    file.commit().unwrap();
+    file.close().unwrap();
+
+    let reopened = File::open(&path).unwrap();
+    assert_eq!(reopened.superblock().version(), expected_version);
+    assert_eq!(
+        reopened.dataset("added").unwrap().read_i32().unwrap(),
+        [10, 20, 30]
+    );
 }
 
 #[test]
@@ -251,7 +304,7 @@ fn the_requested_strategy_survives_on_the_properties() {
         file.access_properties().memory_strategy(),
         Some(MemoryStrategy::Auto)
     );
-    assert_eq!(file.edit_backing(), Some(EditBacking::Mirrored));
+    assert_eq!(file.edit_backing(), Some(EditBacking::Bounded));
 }
 
 /// The request type and the outcome type are deliberately distinct, so that
@@ -307,60 +360,91 @@ fn the_swmr_writer_refuses_a_bounded_guarantee_it_cannot_meet(
     file.close().unwrap();
 }
 
-/// `create_with_options` promises a file *and* an open handle. A pair that the
-/// reopen would refuse has to fail before the write, or the call leaves a file on
-/// disk and returns `Err` — which reads like a failed create but is not one.
 #[test]
-fn create_refuses_a_pair_it_could_not_reopen_before_writing_anything() {
+fn create_with_options_opens_bounded_for_userblock_and_nonpersistent_page_and_rejects_invalid_page_buffers()
+ {
     let dir = tempfile::tempdir().unwrap();
 
-    // Non-persistent PAGE editing requires the mirror.
     let paged = dir.path().join("paged.h5");
-    let err = File::create_with_options(
+    let file = File::create_with_options(
         &paged,
         FileCreateProperties::new()
             .with_file_space_settings(FileSpaceSettings::new(FileSpaceStrategy::Page)),
         with_strategy(MemoryStrategy::Bounded),
     )
-    .expect_err("bounded editing requires persisted PAGE managers");
-    let Error::EditUnsupported(reason) = err else {
-        panic!("expected EditUnsupported, got {err:?}");
-    };
+    .unwrap();
+    assert_eq!(file.edit_backing(), Some(EditBacking::Bounded));
+    file.root()
+        .create_dataset("d", |builder| {
+            builder.with_i32_data(&[1, 2]);
+        })
+        .unwrap();
+    file.commit().unwrap();
+    file.close().unwrap();
     assert_eq!(
-        reason,
-        "bounded editing of PAGE files without persisted free space is unsupported; \
-        use MemoryStrategy::Auto or MemoryStrategy::Mirrored for staged edits"
-    );
-    assert!(
-        !paged.exists(),
-        "the file must not be written when the reopen is known to fail"
+        File::open(&paged)
+            .unwrap()
+            .dataset("d")
+            .unwrap()
+            .read_i32()
+            .unwrap(),
+        [1, 2]
     );
 
-    // Refused by the bounded backing only, which is a property *pair* rather than
-    // a property: the same fcpl is fine under any other strategy.
     let ub = dir.path().join("ub.h5");
-    let err = File::create_with_options(
+    let file = File::create_with_options(
         &ub,
         FileCreateProperties::new().with_userblock(UserblockSize::MIN),
-        FileAccessProperties::new().with_memory_strategy(MemoryStrategy::Bounded),
-    )
-    .expect_err("a userblock and a bounded guarantee cannot both hold");
-    test_util_hdf5::assertion::edit_unsupported(
-        err,
-        "a userblock cannot be combined with MemoryStrategy::Bounded: the bounded engine cannot edit a file with a non-zero base address, so creating one this way would write the file and then refuse to open it; drop the userblock, or leave MemoryStrategy unset to mirror this file",
-    );
-    assert!(!ub.exists(), "nothing may be written for a refused pair");
-
-    // And the same userblock creates fine when nothing demands the bounded
-    // engine, so the check is on the pair and not on the userblock alone.
-    let ok = dir.path().join("ok.h5");
-    let file = File::create_with_options(
-        &ok,
-        FileCreateProperties::new().with_userblock(UserblockSize::MIN),
-        FileAccessProperties::new(),
+        with_strategy(MemoryStrategy::Bounded),
     )
     .unwrap();
-    assert_eq!(file.edit_backing(), Some(EditBacking::Mirrored));
+    assert_eq!(file.edit_backing(), Some(EditBacking::Bounded));
+    file.root()
+        .create_dataset("d", |builder| {
+            builder.with_i32_data(&[3, 4]);
+        })
+        .unwrap();
+    file.commit().unwrap();
+    file.close().unwrap();
+    assert_eq!(
+        File::open(&ub)
+            .unwrap()
+            .dataset("d")
+            .unwrap()
+            .read_i32()
+            .unwrap(),
+        [3, 4]
+    );
+
+    let rejected = dir.path().join("rejected_page_buffer.h5");
+    let err = File::create_with_options(
+        &rejected,
+        FileCreateProperties::new(),
+        FileAccessProperties::new().with_page_buffer_size(4096),
+    )
+    .unwrap_err();
+    test_util_hdf5::assertion::edit_unsupported(
+        err,
+        "a page buffer does nothing under the default SyncPolicy::Always, whose every barrier is an fsync that flushes it, so creating one this way would write the file and then fail to open it; add with_sync_policy(SyncPolicy::OnClose) to the access properties, or drop the page buffer",
+    );
+    assert!(!rejected.exists());
+
+    let rejected_nonpersistent = dir.path().join("rejected_nonpersistent_page_buffer.h5");
+    let err = File::create_with_options(
+        &rejected_nonpersistent,
+        FileCreateProperties::new()
+            .with_file_space_settings(FileSpaceSettings::new(FileSpaceStrategy::Page)),
+        FileAccessProperties::new()
+            .with_memory_strategy(MemoryStrategy::Bounded)
+            .with_sync_policy(SyncPolicy::OnClose)
+            .with_page_buffer_size(4096),
+    )
+    .unwrap_err();
+    test_util_hdf5::assertion::edit_unsupported(
+        err,
+        "a page buffer on a paged file requires persisted free space, so creating one this way would write the file and then fail to open it; enable with_persistence(true) on FileSpaceSettings, or drop the page buffer",
+    );
+    assert!(!rejected_nonpersistent.exists());
 }
 
 #[test]
@@ -373,7 +457,7 @@ fn create_with_options_writes_a_paged_file_with_a_userblock_that_reopens_read_wr
         FileAccessProperties::new(),
     )
     .unwrap();
-    assert_eq!(file.edit_backing(), Some(EditBacking::Mirrored));
+    assert_eq!(file.edit_backing(), Some(EditBacking::Bounded));
     file.root()
         .create_dataset("d", |b| {
             b.with_i32_data(&[1, 2, 3]);
@@ -382,27 +466,18 @@ fn create_with_options_writes_a_paged_file_with_a_userblock_that_reopens_read_wr
     file.commit().unwrap();
     file.close().unwrap();
 
-    let err =
-        File::open_rw_with_options(&path, with_strategy(MemoryStrategy::Bounded)).unwrap_err();
-    assert!(
-        matches!(
-            err,
-            Error::EditUnsupported(
-                "bounded read-write access does not support a file with a userblock (non-zero \
-                 base address); leave MemoryStrategy unset, or pass MemoryStrategy::Auto, to \
-                 fall back to the whole-file mirror here"
-            )
-        ),
-        "{err:?}"
-    );
-    let file = File::open_rw(&path).unwrap();
-    assert_eq!(file.edit_backing(), Some(EditBacking::Mirrored));
+    let file = File::open_rw_with_options(&path, with_strategy(MemoryStrategy::Bounded)).unwrap();
+    assert_eq!(file.edit_backing(), Some(EditBacking::Bounded));
     file.root()
         .create_dataset("e", |b| {
             b.with_i32_data(&[4, 5]);
         })
         .unwrap();
     file.commit().unwrap();
+    file.close().unwrap();
+
+    let file = File::open_rw(&path).unwrap();
+    assert_eq!(file.edit_backing(), Some(EditBacking::Bounded));
     file.close().unwrap();
 
     let file = File::open(&path).unwrap();
@@ -458,10 +533,6 @@ fn fsm_persisting_file(path: &std::path::Path) {
     b.write(path).unwrap();
 }
 
-/// Persisting free space is not a bounded-only limitation, so `open_rw` must
-/// edit such a file through the bounded engine rather than the whole-file mirror
-/// (issue #389). The mirror is for a pre-v2 superblock or a userblock, and this
-/// file is neither.
 #[test]
 fn open_rw_edits_a_persisting_fsm_file_bounded() {
     let dir = tempfile::tempdir().unwrap();
@@ -568,47 +639,44 @@ fn create_with_options_of_a_persisting_fsm_file_opens_bounded() {
     );
 }
 
-/// Creation and reopening agree on the backing selected by `Auto`.
-///
-/// Each case specifies whether the bounded engine accepts its creation properties.
 #[rstest::rstest]
-#[case::default(FileCreateProperties::new(), BoundedOutcome::Eligible)]
+#[case::default(FileCreateProperties::new())]
 #[case::fsm_aggr_persisting(FileCreateProperties::new().with_file_space_settings(
                 FileSpaceSettings::new(FileSpaceStrategy::FsmAggr)
                     .with_persistence(true)
                     .with_threshold(0),
-            ), BoundedOutcome::Eligible)]
+            ))]
 #[case::fsm_aggr_transient(FileCreateProperties::new().with_file_space_settings(
                 FileSpaceSettings::new(FileSpaceStrategy::FsmAggr).with_threshold(0),
-            ), BoundedOutcome::Eligible)]
+            ))]
 #[case::aggr_persisting(FileCreateProperties::new().with_file_space_settings(
                 FileSpaceSettings::new(FileSpaceStrategy::Aggr)
                     .with_persistence(true)
                     .with_threshold(0),
-            ), BoundedOutcome::Eligible)]
+            ))]
 #[case::aggr_transient(FileCreateProperties::new().with_file_space_settings(
                 FileSpaceSettings::new(FileSpaceStrategy::Aggr).with_threshold(0),
-            ), BoundedOutcome::Eligible)]
+            ))]
 #[case::none_persisting(FileCreateProperties::new().with_file_space_settings(
                 FileSpaceSettings::new(FileSpaceStrategy::None)
                     .with_persistence(true)
                     .with_threshold(0),
-            ), BoundedOutcome::Eligible)]
+            ))]
 #[case::none_transient(FileCreateProperties::new().with_file_space_settings(
                 FileSpaceSettings::new(FileSpaceStrategy::None).with_threshold(0),
-            ), BoundedOutcome::Eligible)]
+            ))]
 #[case::page_persisting(FileCreateProperties::new().with_file_space_settings(
                 FileSpaceSettings::new(FileSpaceStrategy::Page)
                     .with_persistence(true)
                     .with_threshold(0)
                     .with_page_size(FileSpacePageSize::DEFAULT),
-            ), BoundedOutcome::Eligible)]
+            ))]
 #[case::page_transient(FileCreateProperties::new().with_file_space_settings(
                 FileSpaceSettings::new(FileSpaceStrategy::Page)
                     .with_threshold(0)
                     .with_page_size(FileSpacePageSize::DEFAULT),
-            ), BoundedOutcome::NonpersistentPage)]
-#[case::userblock(FileCreateProperties::new().with_userblock(UserblockSize::MIN), BoundedOutcome::Userblock)]
+            ))]
+#[case::userblock(FileCreateProperties::new().with_userblock(UserblockSize::MIN))]
 #[case::page_persisting_userblock(FileCreateProperties::new()
                 .with_userblock(UserblockSize::try_from(4096).unwrap())
                 .with_file_space_settings(
@@ -616,11 +684,10 @@ fn create_with_options_of_a_persisting_fsm_file_opens_bounded() {
                         .with_persistence(true)
                         .with_threshold(0)
                         .with_page_size(FileSpacePageSize::DEFAULT),
-                ), BoundedOutcome::Userblock)]
-#[case::libver_1_8(FileCreateProperties::new().with_libver_bounds(LibVer::Earliest, LibVer::V18), BoundedOutcome::Eligible)]
-fn auto_matches_bounded_on_every_pair_bounded_accepts(
+                ))]
+#[case::libver_1_8(FileCreateProperties::new().with_libver_bounds(LibVer::Earliest, LibVer::V18))]
+fn auto_and_bounded_both_select_bounded_backing_for_all_creation_properties(
     #[case] create: FileCreateProperties,
-    #[case] outcome: BoundedOutcome,
 ) {
     let access = |strategy| {
         FileAccessProperties::new()
@@ -635,83 +702,27 @@ fn auto_matches_bounded_on_every_pair_bounded_accepts(
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("auto.h5");
     let bounded_path = dir.path().join("bounded.h5");
-    let expected = match outcome {
-        BoundedOutcome::Eligible => EditBacking::Bounded,
-        BoundedOutcome::NonpersistentPage | BoundedOutcome::Userblock => EditBacking::Mirrored,
-    };
     let auto = File::create_with_options(&path, create, access(MemoryStrategy::Auto))
         .map(backing_of)
         .unwrap();
-    assert_eq!(auto, Some(expected));
+    assert_eq!(auto, Some(EditBacking::Bounded));
     let bounded = File::create_with_options(&bounded_path, create, access(MemoryStrategy::Bounded))
-        .map(backing_of);
-    outcome.assert_created(bounded);
-    assert_eq!(
-        bounded_path.exists(),
-        matches!(outcome, BoundedOutcome::Eligible)
-    );
+        .map(backing_of)
+        .unwrap();
+    assert_eq!(bounded, Some(EditBacking::Bounded));
+    assert!(bounded_path.exists());
     let reopened = File::open_rw_with_options(&path, access(MemoryStrategy::Auto))
         .map(backing_of)
         .unwrap();
-    assert_eq!(reopened, Some(expected));
-    let bounded =
-        File::open_rw_with_options(&path, access(MemoryStrategy::Bounded)).map(backing_of);
-    outcome.assert_opened(bounded);
+    assert_eq!(reopened, Some(EditBacking::Bounded));
+    let bounded = File::open_rw_with_options(&path, access(MemoryStrategy::Bounded))
+        .map(backing_of)
+        .unwrap();
+    assert_eq!(bounded, Some(EditBacking::Bounded));
 }
 
-/// The expected bounded-engine result for a creation-property case.
 #[derive(Clone, Copy)]
-enum BoundedOutcome {
-    /// The bounded engine can create and reopen the file.
-    Eligible,
-    /// PAGE allocation without persisted free-space managers.
-    NonpersistentPage,
-    /// A nonzero userblock before the HDF5 superblock.
-    Userblock,
-}
-
-impl BoundedOutcome {
-    /// Asserts a bounded backing or the complete creation rejection for this case.
-    ///
-    /// # Panics
-    ///
-    /// Panics if an eligible case does not return a bounded backing, or if an ineligible case
-    /// does not return [`Error::EditUnsupported`] with the expected reason.
-    fn assert_created(self, result: Result<Option<EditBacking>, Error>) {
-        let reason = match self {
-            Self::Eligible => {
-                assert_eq!(result.unwrap(), Some(EditBacking::Bounded));
-                return;
-            }
-            Self::NonpersistentPage => {
-                "bounded editing of PAGE files without persisted free space is unsupported; use MemoryStrategy::Auto or MemoryStrategy::Mirrored for staged edits"
-            }
-            Self::Userblock => {
-                "a userblock cannot be combined with MemoryStrategy::Bounded: the bounded engine cannot edit a file with a non-zero base address, so creating one this way would write the file and then refuse to open it; drop the userblock, or leave MemoryStrategy unset to mirror this file"
-            }
-        };
-        test_util_hdf5::assertion::edit_unsupported(result.unwrap_err(), reason);
-    }
-
-    /// Asserts a bounded backing or the complete reopen rejection for this case.
-    ///
-    /// # Panics
-    ///
-    /// Panics if an eligible case does not return a bounded backing, or if an ineligible case
-    /// does not return [`Error::EditUnsupported`] with the expected reason.
-    fn assert_opened(self, result: Result<Option<EditBacking>, Error>) {
-        let reason = match self {
-            Self::Eligible => {
-                assert_eq!(result.unwrap(), Some(EditBacking::Bounded));
-                return;
-            }
-            Self::NonpersistentPage => {
-                "bounded editing of PAGE files without persisted free space is unsupported; use MemoryStrategy::Auto or MemoryStrategy::Mirrored for staged edits"
-            }
-            Self::Userblock => {
-                "bounded read-write access does not support a file with a userblock (non-zero base address); leave MemoryStrategy unset, or pass MemoryStrategy::Auto, to fall back to the whole-file mirror here"
-            }
-        };
-        test_util_hdf5::assertion::edit_unsupported(result.unwrap_err(), reason);
-    }
+enum PreV2Superblock {
+    Zero,
+    One,
 }

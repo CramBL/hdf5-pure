@@ -3314,7 +3314,7 @@ fn a_page_buffer_is_rejected_where_it_cannot_be_honored() {
         .with_shape(&[4]);
     b.write(&paged_userblock).unwrap();
     let accepted = File::open_rw_with_options(&paged_userblock, buffered(1 << 20)).unwrap();
-    assert_eq!(accepted.edit_backing(), Some(EditBacking::Mirrored));
+    assert_eq!(accepted.edit_backing(), Some(EditBacking::Bounded));
     assert_eq!(
         accepted.dataset("d").unwrap().read_i32().unwrap(),
         [1, 2, 3, 4]
@@ -3404,6 +3404,13 @@ fn default_access_properties_open_without_a_page_buffer(#[case] mode: DefaultOpe
     paged_create_properties(FileSpacePageSize::try_from(16 * 1024).unwrap()),
     1 << 20, SyncPolicy::Always,
     "a page buffer does nothing under the default SyncPolicy::Always, whose every barrier is an fsync that flushes it, so creating one this way would write the file and then fail to open it; add with_sync_policy(SyncPolicy::OnClose) to the access properties, or drop the page buffer",
+)]
+#[case::nonpersistent_page(
+    crate::FileCreateProperties::new().with_file_space_settings(
+        FileSpaceSettings::new(FileSpaceStrategy::Page).with_persistence(false),
+    ),
+    1 << 20, SyncPolicy::OnClose,
+    "a page buffer on a paged file requires persisted free space, so creating one this way would write the file and then fail to open it; enable with_persistence(true) on FileSpaceSettings, or drop the page buffer",
 )]
 fn create_with_options_rejects_a_page_buffer_it_could_not_reopen_with(
     #[case] create: crate::FileCreateProperties,
