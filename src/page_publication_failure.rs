@@ -9,9 +9,9 @@ use test_util::disk_log;
 use crate::FormatError;
 use crate::image::FileBackend;
 use crate::image::FileImage;
+use crate::image::HandleImage;
 use crate::image::ImageError;
 use crate::image::LoggedStore;
-use crate::image::MirrorImage;
 use crate::image::WriteBuffering;
 use crate::source::Source;
 
@@ -43,9 +43,9 @@ pub(crate) enum PagePublicationFailure {
     RepeatedPublishedSync,
 }
 
-/// A mirror that injects errors during PAGE publication tests.
+/// A [`HandleImage`] that injects errors during PAGE publication tests.
 pub(crate) struct PublicationFailureImage {
-    inner: MirrorImage<LoggedStore<FileBackend>>,
+    inner: HandleImage<LoggedStore<FileBackend>>,
     /// The physical offset of the superblock signature.
     publication_offset: u64,
     failure: PagePublicationFailure,
@@ -55,9 +55,9 @@ pub(crate) struct PublicationFailureImage {
 }
 
 impl PublicationFailureImage {
-    /// Wraps a mirror to inject an error when publishing its superblock.
+    /// Wraps a handle image to inject an error when publishing its superblock.
     pub(crate) fn new(
-        inner: MirrorImage<LoggedStore<FileBackend>>,
+        inner: HandleImage<LoggedStore<FileBackend>>,
         publication_offset: u64,
         failure: PagePublicationFailure,
     ) -> Self {
@@ -71,11 +71,11 @@ impl PublicationFailureImage {
         }
     }
 
-    /// Wraps a mirror and records the caller's barrier attempts.
+    /// Wraps a handle image and records the caller's barrier attempts.
     ///
     /// Reads use the source interface. Truncation and data-only synchronization return errors.
     pub(crate) fn with_barriers(
-        inner: MirrorImage<LoggedStore<FileBackend>>,
+        inner: HandleImage<LoggedStore<FileBackend>>,
         publication_offset: u64,
         failure: PagePublicationFailure,
         barriers: Arc<Mutex<Vec<BarrierRecord>>>,
@@ -89,7 +89,8 @@ impl PublicationFailureImage {
     ///
     /// # Errors
     ///
-    /// Returns [`ImageError::Storage`] at the selected phase, or an error from the mirror's barrier.
+    /// Returns [`ImageError::Storage`] at the selected phase, or an error from the inner image's
+    /// barrier.
     fn barrier(&mut self, durable: bool) -> Result<(), ImageError<io::Error>> {
         let index = self.barriers.as_ref().map(|barriers| {
             let mut barriers = barriers.lock().unwrap();
@@ -228,13 +229,6 @@ impl FileImage for PublicationFailureImage {
 
     fn set_write_buffering(&mut self, mode: WriteBuffering) -> Result<(), ImageError<io::Error>> {
         self.inner.set_write_buffering(mode)
-    }
-
-    fn as_slice(&self) -> Option<&[u8]> {
-        if self.barriers.is_some() {
-            return None;
-        }
-        self.inner.as_slice()
     }
 }
 

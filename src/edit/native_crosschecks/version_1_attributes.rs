@@ -25,7 +25,6 @@ use crate::FixedPointType;
 use crate::MemoryStrategy;
 use crate::access_mode::AccessMode;
 use crate::attribute_info::AttributeInfoMessage;
-use crate::edit::WriteEngine;
 use crate::edit::group_inspection;
 use crate::edit::test_util as edit_test_util;
 use crate::object_path::ObjectPathBuf;
@@ -39,7 +38,6 @@ use crate::type_builders::DatasetBuilder;
 fn conversion_rejection_preserves_bytes_values_and_staged_inputs(
     #[case] storage: Storage,
     #[case] destination: Destination,
-    #[values(false, true)] source_only: bool,
 ) {
     let directory = tempfile::tempdir().unwrap();
     let path = directory.path().join("legacy-dense.h5");
@@ -51,11 +49,7 @@ fn conversion_rejection_preserves_bytes_values_and_staged_inputs(
     let geometry = reader.superblock().clone();
     assert_eq!(reader.file_size(), u64::try_from(before.len()).unwrap());
     drop(reader);
-    let mut engine = if source_only {
-        WriteEngine::open_source_only(&path).unwrap()
-    } else {
-        edit_test_util::open_engine(&path)
-    };
+    let mut engine = edit_test_util::open_engine(&path);
     engine
         .stage_created_dataset(&ObjectPathBuf::parse("valid"), i32_dataset(&[23]))
         .unwrap();
@@ -131,13 +125,13 @@ fn conversion_rejection_preserves_bytes_values_and_staged_inputs(
     directory.close().unwrap();
 }
 
-#[rstest]
-fn public_commit_rejection_retains_both_staged_datasets(#[values(false, true)] source_only: bool) {
+#[test]
+fn public_commit_rejection_retains_both_staged_datasets() {
     let directory = tempfile::tempdir().unwrap();
     let path = directory.path().join("public-rejection.h5");
     write_fixture(&path, Storage::Dense);
     let before = std::fs::read(&path).unwrap();
-    let session = group_inspection::open_group_inspection(&path, source_only).unwrap();
+    let session = group_inspection::open_group_inspection(&path).unwrap();
     session
         .group("g")
         .unwrap()
@@ -212,14 +206,11 @@ fn native_and_pure_readers_report_different_version_1_dense_attributes() {
 #[rstest]
 #[case::inline(Storage::Inline)]
 #[case::dense_version_2(Storage::Modern)]
-fn supported_attribute_storage_remains_editable(
-    #[case] storage: Storage,
-    #[values(false, true)] source_only: bool,
-) {
+fn supported_attribute_storage_remains_editable(#[case] storage: Storage) {
     let directory = tempfile::tempdir().unwrap();
     let path = directory.path().join("supported-conversion.h5");
     write_fixture(&path, storage);
-    let session = group_inspection::open_group_inspection(&path, source_only).unwrap();
+    let session = group_inspection::open_group_inspection(&path).unwrap();
     session
         .group("g")
         .unwrap()
@@ -263,10 +254,7 @@ fn supported_attribute_storage_remains_editable(
 #[case::read_only(Unrelated::Read)]
 #[case::root_link(Unrelated::RootLink)]
 #[case::in_place_values(Unrelated::Values)]
-fn an_unreconstructed_legacy_group_retains_its_dense_attributes(
-    #[case] operation: Unrelated,
-    #[values(false, true)] source_only: bool,
-) {
+fn an_unreconstructed_legacy_group_retains_its_dense_attributes(#[case] operation: Unrelated) {
     let directory = tempfile::tempdir().unwrap();
     let path = directory.path().join("unrelated-group.h5");
     write_fixture(&path, Storage::Dense);
@@ -278,7 +266,7 @@ fn an_unreconstructed_legacy_group_retains_its_dense_attributes(
         Storage::Dense.attrs()
     );
     reader.close().unwrap();
-    let session = group_inspection::open_group_inspection(&path, source_only).unwrap();
+    let session = group_inspection::open_group_inspection(&path).unwrap();
     match operation {
         Unrelated::Read => {}
         Unrelated::RootLink => {

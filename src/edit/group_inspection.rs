@@ -30,9 +30,7 @@ pub(super) struct GroupLinkInspection {
 
 /// Opens a file and reads a group's links and storage metadata for crosschecks.
 ///
-/// The editor retains a complete file mirror in both modes. With `source_only` set, the reader
-/// uses [`crate::Source`] for each read. With it cleared, the reader can borrow the mirror's
-/// whole-file slice. Resolves `group_path` through hard links.
+/// Resolves `group_path` through hard links.
 ///
 /// # Errors
 ///
@@ -43,13 +41,8 @@ pub(super) struct GroupLinkInspection {
 pub(super) fn inspect_group_links(
     path: &Path,
     group_path: &str,
-    source_only: bool,
 ) -> Result<GroupLinkInspection, Error> {
-    let engine = if source_only {
-        WriteEngine::open_source_only(path)?
-    } else {
-        WriteEngine::open_with_locking(path, FileLocking::Enabled)?
-    };
+    let engine = WriteEngine::open_with_locking(path, FileLocking::Enabled)?;
     let address = group_v2::resolve_path_any(
         engine.opened_source().physical_view(),
         AccessMode::ReadWrite,
@@ -73,19 +66,12 @@ pub(super) fn inspect_group_links(
     Err(FormatError::Internal("inspected group has no Group Info message".into()).into())
 }
 
-/// Opens an editing session with the read access used by the group-link crosschecks.
-///
-/// When `source_only` is true, the editor retains a complete mirror and the reader uses
-/// [`crate::Source`] for each read. When it is false, opens through [`File::open_rw`].
+/// Opens an editing session for the group-link crosschecks.
 ///
 /// # Errors
 ///
 /// Returns [`Error::Io`] if `path` cannot be opened for reading and writing. Returns locking,
 /// format, and configuration errors from the editor.
-pub(super) fn open_group_inspection(path: &Path, source_only: bool) -> Result<File, Error> {
-    if source_only {
-        File::open_rw_source_only(path)
-    } else {
-        File::open_rw(path)
-    }
+pub(super) fn open_group_inspection(path: &Path) -> Result<File, Error> {
+    File::open_rw(path)
 }

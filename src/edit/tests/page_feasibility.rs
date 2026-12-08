@@ -33,7 +33,7 @@ use crate::edit::retirement::RootRetirement;
 use crate::error::{Error, FormatError};
 use crate::file_space_info::FileSpacePageSize;
 use crate::file_writer;
-use crate::image::WriteBuffering;
+use crate::image::{HandleImage, LoggedStore, WriteBuffering};
 use crate::object_graph::ObjectId;
 use crate::object_path::{LinkNameBuf, ObjectPathBuf};
 use crate::page_publication_failure::{
@@ -781,43 +781,39 @@ fn publication_write_errors_require_verified_session_bytes(
             },
         );
     }
-    if !gathered && changes_addresses {
+    if !gathered && matches!(prefix, SUPERBLOCK_EOF_END | SUPERBLOCK_ROOT_END) {
         engine.assert_page_publication_rejected();
         drop(engine);
         assert_eq!(fs::read(&path).unwrap(), replay);
-        if matches!(prefix, SUPERBLOCK_EOF_END | SUPERBLOCK_ROOT_END) {
-            #[cfg(feature = "checksum")]
-            {
-                let error = File::open(&path).unwrap_err();
-                let Error::Format(FormatError::ChecksumMismatch {
-                    expected: stored,
-                    computed,
-                }) = error
-                else {
-                    panic!("expected mixed-superblock checksum error, got {error:?}");
-                };
-                let end = expected.len() - CHECKSUM;
-                assert_eq!(stored, u32::from_le_bytes(mixed[end..].try_into().unwrap()));
-                assert_eq!(computed, crate::checksum::jenkins_lookup3(&mixed[..end]));
-                assert_ne!(stored, computed);
-            }
-            return;
+        #[cfg(feature = "checksum")]
+        {
+            let error = File::open(&path).unwrap_err();
+            let Error::Format(FormatError::ChecksumMismatch {
+                expected: stored,
+                computed,
+            }) = error
+            else {
+                panic!("expected mixed-superblock checksum error, got {error:?}");
+            };
+            let end = expected.len() - CHECKSUM;
+            assert_eq!(stored, u32::from_le_bytes(mixed[end..].try_into().unwrap()));
+            assert_eq!(computed, crate::checksum::jenkins_lookup3(&mixed[..end]));
+            assert_ne!(stored, computed);
         }
-        let file = File::open(&path).unwrap();
-        Failure::AfterPublish.assert_page_datasets(&file, None);
-        drop(file);
-        engine = WriteEngine::open_with_locking(&path, FileLocking::Enabled).unwrap();
-        engine.set_sync_policy(sync);
-        let boundary = replay.len() as u64;
-        engine.assert_page_retry(&path, &original, replay, boundary, Failure::AfterPublish);
         return;
     }
+    let published = gathered || changes_addresses;
+    let boundary = if !gathered && changes_addresses {
+        replay.len() as u64
+    } else {
+        original.len() as u64
+    };
     engine.assert_page_retry(
         &path,
         &original,
         replay,
-        original.len() as u64,
-        if gathered {
+        boundary,
+        if published {
             Failure::AfterPublish
         } else {
             Failure::BeforePublish
@@ -960,7 +956,7 @@ fn write_page_failure_fixture(path: &Path, userblock: u64) -> Vec<u8> {
 }
 
 impl WriteEngine {
-    /// Opens a mirror with injected I/O failures and records its barrier attempts.
+    /// Opens a handle-backed session with injected I/O failures and records its barrier attempts.
     fn open_with_page_failure(
         path: &Path,
         failure: Failure,
@@ -968,8 +964,12 @@ impl WriteEngine {
         gathered: bool,
         barriers: &Arc<Mutex<Vec<BarrierRecord>>>,
     ) -> Self {
-        let mut engine = Self::open_imaged(path, Some(FileLocking::Enabled), |handle, _| {
-            let inner = WriteEngine::read_mirror(handle)?;
+        let mut engine = Self::open_imaged(path, Some(FileLocking::Enabled), |handle, len| {
+            let inner = HandleImage::new(
+                LoggedStore::new(handle),
+                len,
+                MetadataCacheConfig::disabled(),
+            );
             let publication_offset = superblock::read(&SourceReader::new(&inner))?.address.get();
             Ok(Box::new(PublicationFailureImage::with_barriers(
                 inner,
