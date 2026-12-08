@@ -1,12 +1,13 @@
 use std::fs::{self, OpenOptions};
 use std::io;
+use std::path::Path;
 
+use hdf5_pure_core::MetadataCacheConfig;
 use rstest::rstest;
 use test_util::disk_log::{self, DiskOp};
 use test_util::snapshot::text::Report;
 
 use crate::image::{FileImage, HandleImage, LoggedStore, MirrorImage, OsFile, WriteBuffering};
-use crate::source::MetadataCacheConfig;
 
 #[derive(Clone, Copy, Debug)]
 enum Backing {
@@ -90,7 +91,7 @@ fn flushing_sparse_writes_bounds_clean_gap_scratch(#[case] backing: Backing) {
 }
 
 fn buffered_image(
-    path: &std::path::Path,
+    path: &Path,
     initial: &[u8],
     backing: Backing,
 ) -> Box<dyn FileImage<Error = io::Error>> {

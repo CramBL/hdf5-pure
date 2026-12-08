@@ -3,7 +3,7 @@ use std::io::{self, ErrorKind};
 use std::path::Path;
 
 use hdf5_pure_core::__private::FileRange;
-use hdf5_pure_core::{FormatError, PhysicalAddress};
+use hdf5_pure_core::{FormatError, MetadataCacheConfig, PhysicalAddress};
 use hdf5_pure_io::__private::zeros::ZERO_BATCH_BYTES;
 use rstest::rstest;
 use test_util::disk_log::{self, DiskOp, IoEvent};
@@ -11,7 +11,6 @@ use test_util::disk_log::{self, DiskOp, IoEvent};
 use super::super::{
     FileImage, HandleImage, ImageError, LoggedStore, MirrorImage, OsFile, WriteBuffering,
 };
-use crate::source::MetadataCacheConfig;
 
 #[rstest]
 #[case::empty(0)]
@@ -86,7 +85,7 @@ fn zero_ranges_preserve_contents_lengths_and_visibility(
         );
     }
     assert_eq!(
-        image.as_slice().map(|mirror| mirror.len()),
+        image.as_slice().map(<[u8]>::len),
         matches!(backing, Backing::Mirrored).then_some(expected.len())
     );
     drop(image);
