@@ -16,7 +16,7 @@
 use std::path::Path;
 
 use hdf5_pure_format::__private::write;
-use hdf5_pure_fs::__private::{BorrowedHandle, FileBackend, LockError, LockMode};
+use hdf5_pure_fs::__private::{FileBackend, LockError, LockMode, ProbingSource};
 
 use crate::SuperblockStatusFlag;
 use crate::SuperblockStatusFlags;
@@ -339,7 +339,7 @@ pub(crate) fn clear_status_flags_at(path: &Path) -> Result<(), Error> {
     // without a lock, so the caller must ensure that it has stopped.
     acquire_exclusive(&file, FileLocking::Enabled, path)?;
     let len = file.refresh_len().map_err(Error::Io)?;
-    let probe = BorrowedHandle::new(&file, len);
+    let probe = ProbingSource::new(&file, len);
     let LocatedSuperblock {
         address,
         superblock: mut sb,

@@ -44,10 +44,10 @@
     )
 )]
 
-mod borrowed_handle;
 mod deferred_file_writer;
 mod file_backend;
 mod lock;
+mod probing_source;
 
 #[doc(hidden)]
 pub mod __private;
