@@ -1,11 +1,13 @@
-use std::collections::BTreeMap;
+use alloc::collections::BTreeMap;
+use alloc::vec;
+use alloc::vec::Vec;
 use std::fs;
 use std::io::{Seek, SeekFrom, Write};
 
+use hdf5_pure_core::__private::ByteLength;
 #[cfg(test)]
 use test_util::disk_log;
 
-use crate::convert::Narrow;
 use crate::error::Error;
 
 use super::persisted;
@@ -97,22 +99,7 @@ impl WriteBuffering {
 pub(crate) struct BufferedWrites {
     handle: fs::File,
     mode: WriteBuffering,
-    /// Pending writes keyed by start offset. Disjoint and non-touching: two runs
-    /// that met would have been merged when the second was inserted, which is
-    /// what lets a flush walk them in order and lets [`overlay`](Self::overlay)
-    /// stop at the first run past its range.
-    pub(super) runs: BTreeMap<u64, Vec<u8>>,
-    /// The total length of every pending run, maintained by hand at each site
-    /// that inserts, extends, merges or drops one.
-    ///
-    /// Under-counting already fails loudly: `flush` subtracts a run's length
-    /// from this, so too small a value underflows a `usize` and panics. Over-
-    /// counting is silent, and what it costs is the budget in
-    /// [`set_mode`](Self::set_mode) firing early — this gatherer quietly
-    /// reverting toward one write per patch, which no byte comparison and no
-    /// write-count ratio in the suite is tight enough to see. That asymmetry is
-    /// why [`invariants_hold`](Self::invariants_hold) exists.
-    pub(super) pending_bytes: usize,
+    pending: PendingWrites,
     /// The file's real length on disk, moved by every write this issues and by
     /// [`set_len`](Self::set_len), and by nothing else.
     ///
@@ -129,8 +116,7 @@ impl BufferedWrites {
         Self {
             handle,
             mode: WriteBuffering::Unbuffered,
-            runs: BTreeMap::new(),
-            pending_bytes: 0,
+            pending: PendingWrites::new(),
             on_disk_len,
         }
     }
@@ -146,7 +132,7 @@ impl BufferedWrites {
     #[cfg(test)]
     pub(super) fn disk_bytes(&self) -> Result<Vec<u8>, Error> {
         let length = self.handle.metadata()?.len();
-        let mut bytes = vec![0; length.to_usize()?];
+        let mut bytes = vec![0; ByteLength::new(length).to_usize()?];
         persisted::read_at_handle_io(&self.handle, length, 0, &mut bytes)?;
         Ok(bytes)
     }
@@ -160,6 +146,16 @@ impl BufferedWrites {
     /// end-of-file by exactly the appends still pending.
     pub(crate) fn on_disk_len(&self) -> u64 {
         self.on_disk_len
+    }
+
+    #[cfg(test)]
+    pub(super) fn pending_bytes(&self) -> usize {
+        self.pending.pending_bytes()
+    }
+
+    #[cfg(test)]
+    pub(super) fn run_len(&self, offset: u64) -> Option<usize> {
+        self.pending.run_len(offset)
     }
 
     /// Adopt `mode`, flushing first so nothing gathered under the old rules
@@ -207,8 +203,8 @@ impl BufferedWrites {
             self.flush()?;
             return self.issue(offset, bytes);
         }
-        self.absorb(offset, bytes);
-        if self.pending_bytes > max_bytes {
+        self.pending.insert(offset, bytes);
+        if self.pending.pending_bytes() > max_bytes {
             self.flush()?;
         }
         Ok(())
@@ -254,219 +250,15 @@ impl BufferedWrites {
         }
     }
 
-    /// Every run is non-empty, the runs are disjoint *and* non-touching in
-    /// address order, and [`pending_bytes`](Self::pending_bytes) is exactly their
-    /// total length.
-    ///
-    /// Not gated on `cfg(debug_assertions)`, because `debug_assert!` type-checks
-    /// its argument in every profile: a gated helper called from one compiles in
-    /// debug and fails every release build, which is the trap the `Check
-    /// (release)` CI job exists to catch.
-    fn invariants_hold(&self) -> bool {
-        let mut total = 0usize;
-        let mut prev_end: Option<u64> = None;
-        for (&k, v) in &self.runs {
-            if v.is_empty() {
-                return false;
-            }
-            // Touching is a violation, not just overlapping: two runs that meet
-            // exactly should have been merged into one by `absorb`.
-            if prev_end.is_some_and(|end| k <= end) {
-                return false;
-            }
-            total += v.len();
-            prev_end = Some(k + v.len() as u64);
-        }
-        total == self.pending_bytes
-    }
-
-    /// Merge `bytes` at `offset` into the pending runs, joining every run it
-    /// touches or overlaps into one.
-    ///
-    /// The two fast paths below are not tuning. The general merge allocates a
-    /// buffer the size of the whole joined span and copies the old runs into it,
-    /// so without them the gathering is **quadratic in the writes it holds**,
-    /// against a run grown to the byte budget.
-    ///
-    /// The extension path is the one an operation reaches by itself, and the
-    /// expensive one to lose: measured on a four-megabyte append, whose batches
-    /// each grow a run at end-of-file to the budget, disabling it costs 553 MB of
-    /// copying against 22 MB with it.
-    ///
-    /// The containment path costs almost nothing in that same append, because the
-    /// patches land in the header and index runs rather than in the long one at
-    /// end-of-file. It is reached instead by a buffer held *across* operations —
-    /// [`WriteBuffering::Session`] — where a patch lands inside a run already
-    /// grown to the budget: measured over 256 appends into a one-megabyte page
-    /// buffer, 407 MB of copying against 7.7 MB, to write one megabyte.
-    ///
-    /// One test per path, each through the one configuration that reaches it:
-    /// `gathering_writes_does_not_recopy_what_it_holds` bounds the extension
-    /// path, and `a_page_buffer_does_not_recopy_what_it_holds_across_operations`
-    /// the containment path — the only test in the suite that fails when that
-    /// one is disabled.
-    fn absorb(&mut self, offset: u64, bytes: &[u8]) {
-        let mut lo = offset;
-        let mut hi = offset + bytes.len() as u64;
-        // A write wholly inside a run already held — an index element patched
-        // into a block this same operation appended, a superblock rewritten a
-        // second time — is that run's own bytes changing.
-        if let Some(k) = self.run_containing(offset, hi) {
-            let run = self.runs.get_mut(&k).expect("just enumerated");
-            #[expect(
-                clippy::cast_possible_truncation,
-                reason = "run_containing proved k <= offset and that the run reaches \
-                          offset + bytes.len(), so this is an index into a buffer already \
-                          resident, and a resident buffer's length is a usize"
-            )]
-            let at = (offset - k) as usize;
-            run[at..at + bytes.len()].copy_from_slice(bytes);
-            return;
-        }
-        // A write that continues the run before it and reaches no run after it is
-        // what a sequence of appends at end-of-file is.
-        if let Some(k) = self.run_ending_at(offset, hi) {
-            let run = self.runs.get_mut(&k).expect("just enumerated");
-            run.extend_from_slice(bytes);
-            self.pending_bytes += bytes.len();
-            debug_assert!(self.invariants_hold(), "absorb: extension path");
-            return;
-        }
-        // The run that starts before this write and may reach it. Taking its end
-        // into `hi` matters for a write that lands wholly inside a longer run.
-        if let Some((&k, v)) = self.runs.range(..lo).next_back() {
-            let end = k + v.len() as u64;
-            if end >= lo {
-                lo = k;
-                hi = hi.max(end);
-            }
-        }
-        // Runs starting at or after `lo`, in order, while each still touches what
-        // has been gathered. They are disjoint, so one pass settles `hi`.
-        let mut absorbed: Vec<u64> = Vec::new();
-        for (&k, v) in self.runs.range(lo..) {
-            if k > hi {
-                break;
-            }
-            hi = hi.max(k + v.len() as u64);
-            absorbed.push(k);
-        }
-        debug_assert!(
-            lo <= offset && hi >= offset + bytes.len() as u64,
-            "the merged span must contain the write that caused it"
-        );
-        // `[lo, hi)` is the union of the new write and the runs it touches, all of
-        // which are already resident, so its length is the sum of some `usize`
-        // lengths and cannot fail to be one.
-        let span = (hi - lo)
-            .to_usize()
-            .expect("a merged run is the union of buffers already in memory");
-        let mut merged = vec![0u8; span];
-        for k in absorbed {
-            let old = self.runs.remove(&k).expect("just enumerated");
-            self.pending_bytes -= old.len();
-            #[expect(
-                clippy::cast_possible_truncation,
-                reason = "every absorbed run starts within [lo, hi), which `merged` spans, \
-                          so this indexes `merged`"
-            )]
-            let at = (k - lo) as usize;
-            merged[at..at + old.len()].copy_from_slice(&old);
-        }
-        #[expect(
-            clippy::cast_possible_truncation,
-            reason = "lo <= offset, asserted above, and `merged` spans [lo, hi) which \
-                      contains the write"
-        )]
-        let at = (offset - lo) as usize;
-        merged[at..at + bytes.len()].copy_from_slice(bytes);
-        self.pending_bytes += merged.len();
-        self.runs.insert(lo, merged);
-        debug_assert!(self.invariants_hold(), "absorb: general merge");
-    }
-
-    /// The start offset of the pending run that wholly contains `[offset, end)`,
-    /// so the write can be patched into it in place.
-    fn run_containing(&self, offset: u64, end: u64) -> Option<u64> {
-        let (&k, v) = self.runs.range(..=offset).next_back()?;
-        (k + v.len() as u64 >= end).then_some(k)
-    }
-
-    /// The start offset of the pending run that ends exactly at `offset` when
-    /// `[offset, end)` touches nothing after it, so the write can be appended to
-    /// that run in place rather than merged into a fresh one.
-    fn run_ending_at(&self, offset: u64, end: u64) -> Option<u64> {
-        let (&k, v) = self.runs.range(..offset).next_back()?;
-        (k + v.len() as u64 == offset && self.runs.range(offset..=end).next().is_none())
-            .then_some(k)
-    }
-
-    /// Where a walk that must see every run reaching `offset` has to start: the
-    /// run before it can still reach into the window, and a walk from `offset`
-    /// would step over it.
-    fn walk_from(&self, offset: u64) -> u64 {
-        self.runs
-            .range(..=offset)
-            .next_back()
-            .map_or(offset, |(&k, _)| k)
-    }
-
-    /// Whether the pending runs wholly cover `[offset, end)`.
-    ///
-    /// Only a debug assertion asks this. It is the one way a buffered read can
-    /// go wrong *quietly*: an address past the file's real length reads as zeros
-    /// and is then patched by the overlay, so a range the overlay does not reach
-    /// returns zeros rather than an error, and zeros parse.
-    ///
-    /// Not `cfg(debug_assertions)`: `debug_assert!` type-checks its argument in
-    /// every profile and only skips *running* it, so gating this would compile in
-    /// a debug build and fail every release one.
     pub(super) fn covers(&self, offset: u64, end: u64) -> bool {
-        let mut at = offset;
-        for (&k, v) in self.runs.range(self.walk_from(offset)..) {
-            if at >= end {
-                return true;
-            }
-            if k > at {
-                return false;
-            }
-            at = at.max(k + v.len() as u64);
-        }
-        at >= end
+        self.pending.covers(offset, end)
     }
 
     /// Patch pending bytes over `buf`, which the caller filled from `offset` on
     /// disk. An image whose reads go to the disk must call this or read stale
     /// bytes; one that reads from its own current mirror must not need to.
     pub(crate) fn overlay(&self, offset: u64, buf: &mut [u8]) {
-        if self.runs.is_empty() || buf.is_empty() {
-            return;
-        }
-        let end = offset + buf.len() as u64;
-        for (&k, v) in self.runs.range(self.walk_from(offset)..) {
-            if k >= end {
-                break;
-            }
-            let run_end = k + v.len() as u64;
-            if run_end <= offset {
-                continue;
-            }
-            let from = k.max(offset);
-            let to = run_end.min(end);
-            #[expect(
-                clippy::cast_possible_truncation,
-                reason = "from and to are clamped to both the read window and the run, so \
-                          each delta is at most buf.len() or v.len() — lengths of buffers \
-                          already in memory"
-            )]
-            let (buf_from, buf_to, run_from, run_to) = (
-                (from - offset) as usize,
-                (to - offset) as usize,
-                (from - k) as usize,
-                (to - k) as usize,
-            );
-            buf[buf_from..buf_to].copy_from_slice(&v[run_from..run_to]);
-        }
+        self.pending.overlay(offset, buf);
     }
 
     /// Drains operation buffering while retaining session buffering.
@@ -501,17 +293,15 @@ impl BufferedWrites {
         // A flush is where the page size is spent; an unbuffered image never
         // reaches here with runs, and a mode change flushes under the old size.
         let page_size = self.mode.budget().map_or(1, |(p, _)| p).max(1);
-        while let Some((start, mut bytes)) = self.runs.pop_first() {
-            self.pending_bytes -= bytes.len();
+        while let Some((start, mut bytes)) = self.pending.pop_first() {
             // Join every following run sharing a page with this one's last byte,
             // reading back the clean bytes between them so the join is one write
             // rather than a lie.
-            while let Some((&next, _)) = self.runs.first_key_value() {
-                if next > self.on_disk_len
-                    || !same_page(start + bytes.len() as u64 - 1, next, page_size)
-                {
-                    break;
-                }
+            while let Some(next) = self.pending.next_page_offset(
+                start + bytes.len() as u64,
+                page_size,
+                self.on_disk_len,
+            ) {
                 let gap_at = start + bytes.len() as u64;
                 if gap_at < next {
                     let filled = bytes.len();
@@ -519,10 +309,10 @@ impl BufferedWrites {
                     // memory: it is the hole between two runs sharing a page, so
                     // it is bounded by the page size, which is the file's to
                     // choose. Checked rather than asserted for that reason.
-                    let gap = match (next - gap_at).to_usize() {
+                    let gap = match ByteLength::new(next - gap_at).to_usize() {
                         Ok(gap) => gap,
                         Err(e) => {
-                            self.restore(start, bytes);
+                            self.pending.restore(start, bytes);
                             return Err(Error::Format(e));
                         }
                     };
@@ -536,16 +326,14 @@ impl BufferedWrites {
                         // Give back the run as it stood before the gap read, so it
                         // still ends short of `next` and the runs stay disjoint.
                         bytes.truncate(filled);
-                        self.restore(start, bytes);
+                        self.pending.restore(start, bytes);
                         return Err(Error::Format(e));
                     }
                 }
-                let (_, tail) = self.runs.pop_first().expect("just peeked");
-                self.pending_bytes -= tail.len();
-                bytes.extend_from_slice(&tail);
+                self.pending.append_first(&mut bytes);
             }
             if let Err(e) = self.issue(start, &bytes) {
-                self.restore(start, bytes);
+                self.pending.restore(start, bytes);
                 return Err(e);
             }
         }
@@ -554,14 +342,7 @@ impl BufferedWrites {
 
     /// Removes every queued write without changing the file or its recorded length.
     pub(crate) fn discard_pending_writes(&mut self) {
-        self.runs.clear();
-        self.pending_bytes = 0;
-    }
-
-    /// Put a run that could not be issued back in the map, pending again.
-    fn restore(&mut self, start: u64, bytes: Vec<u8>) {
-        self.pending_bytes += bytes.len();
-        self.runs.insert(start, bytes);
+        self.pending.clear();
     }
 
     /// Write `bytes` at `offset` through to the operating system now.
@@ -594,32 +375,10 @@ impl BufferedWrites {
         self.handle.set_len(len).map_err(Error::Io)?;
         #[cfg(test)]
         disk_log::set_len(&self.handle, len).map_err(Error::Io)?;
-        self.discard_from(len);
+        self.pending.discard_from(len);
         self.on_disk_len = len;
         self.flush()?;
         Ok(())
-    }
-
-    /// Discards every pending byte at or past `len`, trimming a run that crosses the boundary.
-    fn discard_from(&mut self, len: u64) {
-        let doomed: Vec<u64> = self.runs.range(len..).map(|(&k, _)| k).collect();
-        for k in doomed {
-            let v = self.runs.remove(&k).expect("just enumerated");
-            self.pending_bytes -= v.len();
-        }
-        if let Some((&k, _)) = self.runs.range(..len).next_back() {
-            let v = self.runs.get_mut(&k).expect("just enumerated");
-            // Saturating rather than `as`: a gap wider than this platform's
-            // `usize` cannot be shorter than the run, so saturation keeps the run
-            // whole, which is the answer. Truncating would trim — or at an exact
-            // multiple of the word size empty — a run that must be kept.
-            let keep = (len - k).to_usize().unwrap_or(usize::MAX);
-            if keep < v.len() {
-                self.pending_bytes -= v.len() - keep;
-                v.truncate(keep);
-            }
-        }
-        debug_assert!(self.invariants_hold(), "discard_from");
     }
 
     /// Flush, then force the file's data to durable storage.
@@ -651,7 +410,225 @@ impl Drop for BufferedWrites {
     /// The editor discards queued writes after uncertain allocation publication, excluding them
     /// from this flush.
     fn drop(&mut self) {
-        let _ = self.flush();
+        self.flush().ok();
+    }
+}
+
+/// Disjoint, nonempty pending byte runs queued for [`BufferedWrites`].
+///
+/// Adjacent and overlapping inserts merge into one run, keeping every stored run separated by at
+/// least one byte. `pending_bytes` equals the total byte length of all runs in `runs`.
+struct PendingWrites {
+    runs: BTreeMap<u64, Vec<u8>>,
+    pending_bytes: usize,
+}
+
+impl PendingWrites {
+    fn new() -> Self {
+        Self {
+            runs: BTreeMap::new(),
+            pending_bytes: 0,
+        }
+    }
+
+    fn insert(&mut self, offset: u64, bytes: &[u8]) {
+        let mut lo = offset;
+        let mut hi = offset + bytes.len() as u64;
+        if let Some(k) = self.run_containing(offset, hi) {
+            let run = self.runs.get_mut(&k).expect("just enumerated");
+            #[expect(
+                clippy::cast_possible_truncation,
+                reason = "run_containing proved k <= offset and that the run reaches \
+                          offset + bytes.len(), so this is an index into a buffer already \
+                          resident, and a resident buffer's length is a usize"
+            )]
+            let at = (offset - k) as usize;
+            run[at..at + bytes.len()].copy_from_slice(bytes);
+            return;
+        }
+        if let Some(k) = self.run_ending_at(offset, hi) {
+            let run = self.runs.get_mut(&k).expect("just enumerated");
+            run.extend_from_slice(bytes);
+            self.pending_bytes += bytes.len();
+            debug_assert!(self.invariants_hold(), "insert: extension path");
+            return;
+        }
+        if let Some((&k, v)) = self.runs.range(..lo).next_back() {
+            let end = k + v.len() as u64;
+            if end >= lo {
+                lo = k;
+                hi = hi.max(end);
+            }
+        }
+        let mut absorbed: Vec<u64> = Vec::new();
+        for (&k, v) in self.runs.range(lo..) {
+            if k > hi {
+                break;
+            }
+            hi = hi.max(k + v.len() as u64);
+            absorbed.push(k);
+        }
+        debug_assert!(
+            lo <= offset && hi >= offset + bytes.len() as u64,
+            "the merged span must contain the write that caused it"
+        );
+        let span = ByteLength::new(hi - lo)
+            .to_usize()
+            .expect("a merged run is the union of buffers already in memory");
+        let mut merged = vec![0u8; span];
+        for k in absorbed {
+            let old = self.runs.remove(&k).expect("just enumerated");
+            self.pending_bytes -= old.len();
+            #[expect(
+                clippy::cast_possible_truncation,
+                reason = "every absorbed run starts within [lo, hi), which `merged` spans, \
+                          so this indexes `merged`"
+            )]
+            let at = (k - lo) as usize;
+            merged[at..at + old.len()].copy_from_slice(&old);
+        }
+        #[expect(
+            clippy::cast_possible_truncation,
+            reason = "lo <= offset, asserted above, and `merged` spans [lo, hi) which \
+                      contains the write"
+        )]
+        let at = (offset - lo) as usize;
+        merged[at..at + bytes.len()].copy_from_slice(bytes);
+        self.pending_bytes += merged.len();
+        self.runs.insert(lo, merged);
+        debug_assert!(self.invariants_hold(), "insert: general merge");
+    }
+
+    fn pop_first(&mut self) -> Option<(u64, Vec<u8>)> {
+        let (start, bytes) = self.runs.pop_first()?;
+        self.pending_bytes -= bytes.len();
+        Some((start, bytes))
+    }
+
+    fn append_first(&mut self, bytes: &mut Vec<u8>) {
+        let (_, tail) = self.runs.pop_first().expect("just peeked");
+        self.pending_bytes -= tail.len();
+        bytes.extend_from_slice(&tail);
+    }
+
+    fn restore(&mut self, start: u64, bytes: Vec<u8>) {
+        self.pending_bytes += bytes.len();
+        self.runs.insert(start, bytes);
+    }
+
+    fn discard_from(&mut self, len: u64) {
+        let doomed: Vec<u64> = self.runs.range(len..).map(|(&k, _)| k).collect();
+        for k in doomed {
+            let v = self.runs.remove(&k).expect("just enumerated");
+            self.pending_bytes -= v.len();
+        }
+        if let Some((&k, _)) = self.runs.range(..len).next_back() {
+            let v = self.runs.get_mut(&k).expect("just enumerated");
+            let keep = ByteLength::new(len - k).to_usize().unwrap_or(usize::MAX);
+            if keep < v.len() {
+                self.pending_bytes -= v.len() - keep;
+                v.truncate(keep);
+            }
+        }
+        debug_assert!(self.invariants_hold(), "discard_from");
+    }
+
+    fn clear(&mut self) {
+        self.runs.clear();
+        self.pending_bytes = 0;
+    }
+
+    fn pending_bytes(&self) -> usize {
+        self.pending_bytes
+    }
+
+    #[cfg(test)]
+    fn run_len(&self, offset: u64) -> Option<usize> {
+        self.runs.get(&offset).map(Vec::len)
+    }
+
+    fn next_page_offset(&self, run_end: u64, page_size: u64, stored_len: u64) -> Option<u64> {
+        let (&next, _) = self.runs.first_key_value()?;
+        (next <= stored_len && same_page(run_end - 1, next, page_size)).then_some(next)
+    }
+
+    fn covers(&self, offset: u64, end: u64) -> bool {
+        let mut at = offset;
+        for (&k, v) in self.runs.range(self.walk_from(offset)..) {
+            if at >= end {
+                return true;
+            }
+            if k > at {
+                return false;
+            }
+            at = at.max(k + v.len() as u64);
+        }
+        at >= end
+    }
+
+    fn overlay(&self, offset: u64, buf: &mut [u8]) {
+        if self.runs.is_empty() || buf.is_empty() {
+            return;
+        }
+        let end = offset + buf.len() as u64;
+        for (&k, v) in self.runs.range(self.walk_from(offset)..) {
+            if k >= end {
+                break;
+            }
+            let run_end = k + v.len() as u64;
+            if run_end <= offset {
+                continue;
+            }
+            let from = k.max(offset);
+            let to = run_end.min(end);
+            #[expect(
+                clippy::cast_possible_truncation,
+                reason = "from and to are clamped to both the read window and the run, so \
+                          each delta is at most buf.len() or v.len() — lengths of buffers \
+                          already in memory"
+            )]
+            let (buf_from, buf_to, run_from, run_to) = (
+                (from - offset) as usize,
+                (to - offset) as usize,
+                (from - k) as usize,
+                (to - k) as usize,
+            );
+            buf[buf_from..buf_to].copy_from_slice(&v[run_from..run_to]);
+        }
+    }
+
+    fn invariants_hold(&self) -> bool {
+        let mut total = 0usize;
+        let mut prev_end: Option<u64> = None;
+        for (&k, v) in &self.runs {
+            if v.is_empty() {
+                return false;
+            }
+            if prev_end.is_some_and(|end| k <= end) {
+                return false;
+            }
+            total += v.len();
+            prev_end = Some(k + v.len() as u64);
+        }
+        total == self.pending_bytes
+    }
+
+    fn run_containing(&self, offset: u64, end: u64) -> Option<u64> {
+        let (&k, v) = self.runs.range(..=offset).next_back()?;
+        (k + v.len() as u64 >= end).then_some(k)
+    }
+
+    fn run_ending_at(&self, offset: u64, end: u64) -> Option<u64> {
+        let (&k, v) = self.runs.range(..offset).next_back()?;
+        (k + v.len() as u64 == offset && self.runs.range(offset..=end).next().is_none())
+            .then_some(k)
+    }
+
+    fn walk_from(&self, offset: u64) -> u64 {
+        self.runs
+            .range(..=offset)
+            .next_back()
+            .map_or(offset, |(&k, _)| k)
     }
 }
 

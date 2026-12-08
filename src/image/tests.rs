@@ -940,7 +940,8 @@ fn a_failed_truncate_keeps_the_writes_it_would_have_discarded() {
     writes.set_mode(GATHERED).unwrap();
     writes.write_at(8, &[9u8; 200]).unwrap();
     assert_eq!(
-        writes.pending_bytes, 200,
+        writes.pending_bytes(),
+        200,
         "the write must be held, not issued"
     );
 
@@ -949,7 +950,8 @@ fn a_failed_truncate_keeps_the_writes_it_would_have_discarded() {
         fs::File::open(&path).unwrap().set_len(8).unwrap_err(),
     );
     assert_eq!(
-        writes.pending_bytes, 200,
+        writes.pending_bytes(),
+        200,
         "a truncate that failed discarded the writes it never doomed"
     );
     assert_eq!(
@@ -1055,11 +1057,12 @@ fn a_failed_flush_keeps_its_writes_pending() {
     w.write_at(4, b"Y").unwrap();
     assert_source_error(w.flush().unwrap_err(), read_error());
     assert_eq!(
-        w.pending_bytes, 2,
+        w.pending_bytes(),
+        2,
         "the run kept the padding the failed gap read added"
     );
     assert_eq!(
-        w.runs.get(&0).map(Vec::len),
+        w.run_len(0),
         Some(1),
         "the restored run must end where it did, clear of its neighbour"
     );
