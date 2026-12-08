@@ -3,7 +3,7 @@ use std::io;
 use std::path::Path;
 
 use hdf5_pure_core::MetadataCacheConfig;
-use hdf5_pure_io::__private::{FileImage, HandleImage, WriteBuffering};
+use hdf5_pure_io::__private::{BufferedStorage, FileImage, WriteBuffering};
 use test_util::disk_log::{self, DiskOp};
 use test_util::snapshot::text::Report;
 
@@ -81,7 +81,7 @@ fn flushing_sparse_writes_bounds_clean_gap_scratch() {
 fn buffered_image(path: &Path, initial: &[u8]) -> Box<dyn FileImage<Error = io::Error>> {
     fs::write(path, initial).unwrap();
     let store = LoggedStore::new(FileBackend::open_rw(path).unwrap());
-    let mut image: Box<dyn FileImage<Error = io::Error>> = Box::new(HandleImage::new(
+    let mut image: Box<dyn FileImage<Error = io::Error>> = Box::new(BufferedStorage::new(
         store,
         initial.len() as u64,
         MetadataCacheConfig::disabled(),

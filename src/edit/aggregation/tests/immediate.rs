@@ -25,11 +25,11 @@ use crate::edit::WriteEngine;
 use crate::error::Error;
 use crate::error::FormatError;
 use crate::extensible_array::test_allocations::BlockAllocations;
+use crate::image::BufferedStorage;
 use crate::image::FileBackend;
 use crate::image::FileImage;
-use crate::image::HandleImage;
-use crate::image::ImageError;
 use crate::image::LoggedStore;
+use crate::image::StorageError;
 use crate::image::WriteBuffering;
 use crate::object_path::ObjectPathBuf;
 use crate::source::MetadataCacheConfig;
@@ -308,7 +308,7 @@ fn failed_immediate_append_preserves_consumed_space(
     drop(engine);
     let mut engine = WriteEngine::open_imaged(&path, Some(FileLocking::Enabled), |handle, len| {
         Ok(Box::new(FailureImage {
-            inner: HandleImage::new(
+            inner: BufferedStorage::new(
                 LoggedStore::new(handle),
                 len,
                 MetadataCacheConfig::disabled(),
@@ -412,7 +412,7 @@ fn failed_commit_restores_spare_returned_during_refill() {
     let start = std::fs::metadata(&path).unwrap().len();
     let mut engine = WriteEngine::open_imaged(&path, Some(FileLocking::Enabled), |handle, len| {
         Ok(Box::new(FailureImage {
-            inner: HandleImage::new(
+            inner: BufferedStorage::new(
                 LoggedStore::new(handle),
                 len,
                 MetadataCacheConfig::disabled(),
@@ -511,7 +511,7 @@ enum FailureMode {
 }
 
 struct FailureImage {
-    inner: HandleImage<LoggedStore<FileBackend>>,
+    inner: BufferedStorage<LoggedStore<FileBackend>>,
     target: FailureTarget,
     mode: FailureMode,
     armed: bool,
@@ -524,7 +524,7 @@ struct FailureImage {
 }
 
 impl FailureImage {
-    fn before_write(&mut self, offset: u64, bytes: &[u8]) -> Result<bool, ImageError<IoError>> {
+    fn before_write(&mut self, offset: u64, bytes: &[u8]) -> Result<bool, StorageError<IoError>> {
         if offset == 0 {
             self.eof_writes += 1;
         }
@@ -542,7 +542,7 @@ impl FailureImage {
             self.armed = true;
             if matches!(self.mode, FailureMode::WriteBefore) {
                 self.failed = true;
-                return Err(ImageError::Storage(IoError::other(
+                return Err(StorageError::Backend(IoError::other(
                     "injected immediate write failure",
                 )));
             }
@@ -551,27 +551,27 @@ impl FailureImage {
         Ok(false)
     }
 
-    fn after_write(&mut self, target: bool) -> Result<(), ImageError<IoError>> {
+    fn after_write(&mut self, target: bool) -> Result<(), StorageError<IoError>> {
         if target && matches!(self.mode, FailureMode::WriteAfter) {
             self.failed = true;
-            return Err(ImageError::Storage(IoError::other(
+            return Err(StorageError::Backend(IoError::other(
                 "injected immediate write failure",
             )));
         }
         Ok(())
     }
 
-    fn sync(&mut self) -> Result<(), ImageError<IoError>> {
+    fn sync(&mut self) -> Result<(), StorageError<IoError>> {
         if self.armed && !self.failed && matches!(self.mode, FailureMode::BarrierBefore) {
             self.failed = true;
-            return Err(ImageError::Storage(IoError::other(
+            return Err(StorageError::Backend(IoError::other(
                 "injected immediate barrier failure",
             )));
         }
         self.inner.sync_data()?;
         if self.armed && !self.failed && matches!(self.mode, FailureMode::BarrierAfter) {
             self.failed = true;
-            return Err(ImageError::Storage(IoError::other(
+            return Err(StorageError::Backend(IoError::other(
                 "injected immediate barrier failure",
             )));
         }
@@ -582,7 +582,7 @@ impl FailureImage {
 impl FileImage for FailureImage {
     type Error = IoError;
 
-    fn disk_bytes(&self) -> Result<Vec<u8>, ImageError<IoError>> {
+    fn disk_bytes(&self) -> Result<Vec<u8>, StorageError<IoError>> {
         self.inner.disk_bytes()
     }
 
@@ -590,36 +590,36 @@ impl FileImage for FailureImage {
         self.inner.read_disk_at(offset, bytes)
     }
 
-    fn append(&mut self, bytes: &[u8]) -> Result<u64, ImageError<IoError>> {
+    fn append(&mut self, bytes: &[u8]) -> Result<u64, StorageError<IoError>> {
         let target = self.before_write(self.inner.len(), bytes)?;
         let offset = self.inner.append(bytes)?;
         self.after_write(target)?;
         Ok(offset)
     }
 
-    fn write_at(&mut self, offset: u64, bytes: &[u8]) -> Result<(), ImageError<IoError>> {
+    fn write_at(&mut self, offset: u64, bytes: &[u8]) -> Result<(), StorageError<IoError>> {
         let target = self.before_write(offset, bytes)?;
         self.inner.write_at(offset, bytes)?;
         self.after_write(target)
     }
 
-    fn truncate(&mut self, length: u64) -> Result<(), ImageError<IoError>> {
+    fn truncate(&mut self, length: u64) -> Result<(), StorageError<IoError>> {
         self.inner.truncate(length)
     }
 
-    fn sync_data(&mut self) -> Result<(), ImageError<IoError>> {
+    fn sync_data(&mut self) -> Result<(), StorageError<IoError>> {
         self.sync()
     }
 
-    fn sync_all(&mut self) -> Result<(), ImageError<IoError>> {
+    fn sync_all(&mut self) -> Result<(), StorageError<IoError>> {
         self.sync()
     }
 
-    fn ordering_barrier(&mut self) -> Result<(), ImageError<IoError>> {
+    fn ordering_barrier(&mut self) -> Result<(), StorageError<IoError>> {
         self.sync()
     }
 
-    fn flush(&mut self) -> Result<(), ImageError<IoError>> {
+    fn flush(&mut self) -> Result<(), StorageError<IoError>> {
         self.sync()
     }
 
@@ -627,7 +627,7 @@ impl FileImage for FailureImage {
         self.inner.discard_pending_writes();
     }
 
-    fn set_write_buffering(&mut self, mode: WriteBuffering) -> Result<(), ImageError<IoError>> {
+    fn set_write_buffering(&mut self, mode: WriteBuffering) -> Result<(), StorageError<IoError>> {
         self.inner.set_write_buffering(mode)
     }
 }

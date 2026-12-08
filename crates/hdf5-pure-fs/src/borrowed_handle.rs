@@ -4,7 +4,7 @@ use core::cell::RefCell;
 use std::io;
 
 use hdf5_pure_core::{FormatError, Source};
-use hdf5_pure_io::__private::{self as image_io, ImageError};
+use hdf5_pure_io::__private::{self as image_io, StorageError};
 
 use crate::file_backend::FileBackend;
 
@@ -59,12 +59,12 @@ impl Source for BorrowedHandle<'_> {
             io_error,
         } = self;
         image_io::read_bounded(*file, *len, offset, buf).map_err(|error| match error {
-            ImageError::Format(error) => error,
-            ImageError::Storage(error) => {
+            StorageError::Backend(error) => {
                 let message = error.to_string();
                 *io_error.borrow_mut() = Some(error);
                 FormatError::Source(message)
             }
+            StorageError::Format(error) => error,
         })
     }
 }
@@ -75,7 +75,7 @@ mod tests {
     use std::io::{self, ErrorKind};
 
     use hdf5_pure_core::{FormatError, Source};
-    use hdf5_pure_io::__private::ByteStore;
+    use hdf5_pure_io::__private::StorageBackend;
 
     use super::BorrowedHandle;
     use crate::file_backend::FileBackend;
@@ -107,7 +107,7 @@ mod tests {
         let backing = FileBackend::open(&path).unwrap();
         let handle = BorrowedHandle::new(&backing, 8);
         assert_eq!(handle.len(), 8);
-        assert_eq!(ByteStore::len(handle.file()).unwrap(), 8);
+        assert_eq!(StorageBackend::len(handle.file()).unwrap(), 8);
         assert_eq!(handle.read_exact_at(2, 4).unwrap(), b"2345");
         drop(backing);
     }

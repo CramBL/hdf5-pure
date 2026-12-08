@@ -327,7 +327,7 @@ use crate::free_space_manager;
 use crate::free_space_manager::PersistedSections;
 #[cfg(test)]
 use crate::image::LoggedStore;
-use crate::image::{FileBackend, FileImage, HandleImage, PersistedHandle, WriteBuffering};
+use crate::image::{BufferedStorage, FileBackend, FileImage, PersistedHandle, WriteBuffering};
 use crate::libver::{LibVer, WritableTarget};
 use crate::object_graph::ObjectId;
 use crate::object_path::ObjectPathBuf;
@@ -1172,7 +1172,7 @@ impl WriteEngine {
         gathered: bool,
     ) -> Result<Self, Error> {
         let mut session = Self::open_imaged(path, Some(FileLocking::Enabled), |handle, len| {
-            let inner = HandleImage::new(
+            let inner = BufferedStorage::new(
                 LoggedStore::new(handle),
                 len,
                 MetadataCacheConfig::disabled(),
@@ -1209,7 +1209,7 @@ impl WriteEngine {
     ) -> Result<Self, Error> {
         Self::open_imaged(path, Some(FileLocking::Enabled), |handle, len| {
             Ok(Box::new(crate::image::TornWriteImage::new(
-                HandleImage::new(
+                BufferedStorage::new(
                     LoggedStore::new(handle),
                     len,
                     MetadataCacheConfig::disabled(),
@@ -1456,24 +1456,24 @@ impl WriteEngine {
         self.image.sync_all().map_err(Error::from)
     }
 
-    /// Wraps `file` in a store-backed [`HandleImage`] using [`FileBackend`].
+    /// Wraps `file` in a store-backed [`BufferedStorage`] using [`FileBackend`].
     #[cfg(not(test))]
     fn handle_image(
         file: FileBackend,
         len: u64,
         cache: MetadataCacheConfig,
     ) -> Box<dyn FileImage<Error = io::Error> + Send + Sync> {
-        Box::new(HandleImage::new(file, len, cache))
+        Box::new(BufferedStorage::new(file, len, cache))
     }
 
-    /// Wraps `file` in a store-backed [`HandleImage`] using [`LoggedStore`] and [`FileBackend`].
+    /// Wraps `file` in a store-backed [`BufferedStorage`] using [`LoggedStore`] and [`FileBackend`].
     #[cfg(test)]
     pub(crate) fn handle_image(
         file: FileBackend,
         len: u64,
         cache: MetadataCacheConfig,
     ) -> Box<dyn FileImage<Error = io::Error> + Send + Sync> {
-        Box::new(HandleImage::new(LoggedStore::new(file), len, cache))
+        Box::new(BufferedStorage::new(LoggedStore::new(file), len, cache))
     }
 
     /// Opens a session with tolerant persisted free-space recovery.

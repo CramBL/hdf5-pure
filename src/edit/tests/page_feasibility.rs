@@ -33,7 +33,7 @@ use crate::edit::retirement::RootRetirement;
 use crate::error::{Error, FormatError};
 use crate::file_space_info::FileSpacePageSize;
 use crate::file_writer;
-use crate::image::{HandleImage, LoggedStore, WriteBuffering};
+use crate::image::{BufferedStorage, LoggedStore, WriteBuffering};
 use crate::object_graph::ObjectId;
 use crate::object_path::{LinkNameBuf, ObjectPathBuf};
 use crate::page_publication_failure::{
@@ -964,7 +964,7 @@ impl WriteEngine {
         barriers: &Arc<Mutex<Vec<BarrierRecord>>>,
     ) -> Self {
         let mut engine = Self::open_imaged(path, Some(FileLocking::Enabled), |handle, len| {
-            let inner = HandleImage::new(
+            let inner = BufferedStorage::new(
                 LoggedStore::new(handle),
                 len,
                 MetadataCacheConfig::disabled(),

@@ -16,7 +16,7 @@ use crate::address::StoredAddress;
 #[cfg(feature = "std")]
 use crate::free_sections::FreeSectionsError;
 #[cfg(feature = "std")]
-use crate::image::ImageError;
+use crate::image::StorageError;
 #[cfg(feature = "std")]
 use crate::message_type::MessageType;
 #[cfg(feature = "std")]
@@ -532,11 +532,11 @@ impl From<FreeSectionsError> for Error {
 }
 
 #[cfg(feature = "std")]
-impl From<ImageError<std::io::Error>> for Error {
-    fn from(error: ImageError<std::io::Error>) -> Self {
+impl From<StorageError<std::io::Error>> for Error {
+    fn from(error: StorageError<std::io::Error>) -> Self {
         match error {
-            ImageError::Format(error) => Self::Format(error),
-            ImageError::Storage(error) => Self::Io(error),
+            StorageError::Backend(error) => Self::Io(error),
+            StorageError::Format(error) => Self::Format(error),
         }
     }
 }

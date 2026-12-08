@@ -1,13 +1,13 @@
-//! Test-only [`ByteStore`] wrapper that records operations and injects faults
+//! Test-only [`StorageBackend`] wrapper that records operations and injects faults
 //! through [`test_util::disk_log`].
 
 use std::io::{self, Write};
 
 use test_util::disk_log;
 
-use super::ByteStore;
+use super::StorageBackend;
 
-/// A [`ByteStore`] wrapper that routes reads, writes, resizes, and synchronizations through
+/// A [`StorageBackend`] wrapper that routes reads, writes, resizes, and synchronizations through
 /// [`test_util::disk_log`].
 pub(crate) struct LoggedStore<S> {
     inner: S,
@@ -21,7 +21,7 @@ impl<S> LoggedStore<S> {
     }
 }
 
-impl<S: ByteStore<Error = io::Error>> ByteStore for LoggedStore<S> {
+impl<S: StorageBackend<Error = io::Error>> StorageBackend for LoggedStore<S> {
     type Error = io::Error;
 
     fn len(&self) -> io::Result<u64> {
@@ -59,7 +59,7 @@ struct StoreWriter<'a, S> {
     offset: u64,
 }
 
-impl<S: ByteStore<Error = io::Error>> Write for StoreWriter<'_, S> {
+impl<S: StorageBackend<Error = io::Error>> Write for StoreWriter<'_, S> {
     fn write(&mut self, bytes: &[u8]) -> io::Result<usize> {
         self.store.write_all_at(self.offset, bytes)?;
         self.offset += bytes.len() as u64;

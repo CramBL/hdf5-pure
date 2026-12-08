@@ -4,7 +4,9 @@ use std::num::NonZeroU64;
 use std::path::{Path, PathBuf};
 
 use hdf5_pure_core::{FormatError, MetadataCacheConfig, Source};
-use hdf5_pure_io::__private::{BufferedWrites, FileImage, HandleImage, ImageError, WriteBuffering};
+use hdf5_pure_io::__private::{
+    BufferedStorage, BufferedWrites, FileImage, StorageError, WriteBuffering,
+};
 use rstest::rstest;
 use test_util::disk_log;
 use test_util::values::{GOLDEN_RATIO_SEED, Xorshift64};
@@ -12,12 +14,12 @@ use test_util::values::{GOLDEN_RATIO_SEED, Xorshift64};
 use crate::file_backend::FileBackend;
 use crate::test_util::LoggedStore;
 
-/// Opens a fresh file holding `initial`, wrapped in [`HandleImage`] with a metadata cache.
+/// Opens a fresh file holding `initial`, wrapped in [`BufferedStorage`] with a metadata cache.
 fn image(dir: &Path, initial: &[u8]) -> (PathBuf, Box<dyn FileImage<Error = IoError>>) {
     let path = dir.join("handle.bin");
     fs::write(&path, initial).unwrap();
     let store = LoggedStore::new(FileBackend::open_rw(&path).unwrap());
-    let img: Box<dyn FileImage<Error = IoError>> = Box::new(HandleImage::new(
+    let img: Box<dyn FileImage<Error = IoError>> = Box::new(BufferedStorage::new(
         store,
         initial.len() as u64,
         MetadataCacheConfig::new(64 * 1024),
@@ -87,7 +89,7 @@ fn rejected_handle_writes_preserve_the_image(
     let dir = tempfile::tempdir().unwrap();
     let (path, mut img) = image(dir.path(), b"abcdef");
     let error = img.write_at(offset, data).unwrap_err();
-    let ImageError::Format(actual) = error else {
+    let StorageError::Format(actual) = error else {
         panic!("expected a format error, got {error:?}");
     };
     assert_eq!(actual, expected);
@@ -164,7 +166,7 @@ fn shared_handle_metadata_owners_survive_writes_and_cache_invalidation(
 ) {
     let path = test_util::temp::temp_path("shared-metadata.bin");
     fs::write(&path, b"abcdefgh").unwrap();
-    let mut image = HandleImage::new(
+    let mut image = BufferedStorage::new(
         FileBackend::open_rw(&path).unwrap(),
         8,
         MetadataCacheConfig::new(8),
@@ -277,7 +279,7 @@ fn gathering_named(
     let path = dir.join(format!("{name}.bin"));
     fs::write(&path, initial).unwrap();
     let store = LoggedStore::new(FileBackend::open_rw(&path).unwrap());
-    let mut img: Box<dyn FileImage<Error = IoError>> = Box::new(HandleImage::new(
+    let mut img: Box<dyn FileImage<Error = IoError>> = Box::new(BufferedStorage::new(
         store,
         initial.len() as u64,
         MetadataCacheConfig::new(64 * 1024),
@@ -502,8 +504,11 @@ fn disk_inspection_preserves_pending_writes_and_reads_partial_growth() {
         .unwrap();
     handle.try_lock().unwrap();
     let store = LoggedStore::new(FileBackend::from_std(handle).unwrap());
-    let mut image: Box<dyn FileImage<Error = IoError>> =
-        Box::new(HandleImage::new(store, 6, MetadataCacheConfig::new(4096)));
+    let mut image: Box<dyn FileImage<Error = IoError>> = Box::new(BufferedStorage::new(
+        store,
+        6,
+        MetadataCacheConfig::new(4096),
+    ));
     image
         .set_write_buffering(WriteBuffering::Session {
             page_size: 4096,
@@ -519,7 +524,7 @@ fn disk_inspection_preserves_pending_writes_and_reads_partial_growth() {
     assert!(disk_log::finish().events.is_empty());
     disk_log::fail_write_after(0, 8);
     let error = image.flush().unwrap_err();
-    let ImageError::Storage(error) = error else {
+    let StorageError::Backend(error) = error else {
         panic!("expected injected write failure, got {error:?}");
     };
     assert_eq!(error.kind(), ErrorKind::Other);
@@ -684,7 +689,7 @@ fn discarded_pending_writes_are_excluded_from_teardown(#[case] prefix: usize) {
     image.write_at(12, b"tail").unwrap();
     disk_log::fail_write_after(0, prefix);
     let error = image.flush().unwrap_err();
-    let ImageError::Storage(error) = error else {
+    let StorageError::Backend(error) = error else {
         panic!("expected injected write failure, got {error:?}");
     };
     assert_eq!(error.kind(), ErrorKind::Other);
@@ -703,7 +708,7 @@ fn a_failed_flush_keeps_its_writes_pending() {
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("readonly.bin");
     fs::write(&path, b"abcdefgh").unwrap();
-    let mut img = HandleImage::new(
+    let mut img = BufferedStorage::new(
         FileBackend::open(&path).unwrap(),
         8,
         MetadataCacheConfig::disabled(),
@@ -722,7 +727,7 @@ fn a_failed_flush_keeps_its_writes_pending() {
     drop(img);
 
     let write_only = OpenOptions::new().write(true).open(&path).unwrap();
-    let mut gapped = HandleImage::new(
+    let mut gapped = BufferedStorage::new(
         FileBackend::from_std(write_only).unwrap(),
         8,
         MetadataCacheConfig::disabled(),
@@ -764,7 +769,7 @@ fn a_failed_flush_keeps_its_writes_pending() {
     );
     drop(w);
 
-    let mut recovered = HandleImage::new(
+    let mut recovered = BufferedStorage::new(
         FileBackend::open_rw(&path).unwrap(),
         8,
         MetadataCacheConfig::disabled(),
@@ -819,7 +824,7 @@ const MIXES: [WriteBuffering; 5] = [
 ];
 
 /// Random sequences of every primitive, against a `Vec<u8>` that models what
-/// the file should hold, on [`HandleImage`] under every gathering configuration.
+/// the file should hold, on [`BufferedStorage`] under every gathering configuration.
 ///
 /// Two claims, checked after *every* operation, so a failure identifies the
 /// operation that caused it, not the one that happened to notice:
@@ -942,17 +947,17 @@ fn every_window_over_a_buffered_image_matches_the_model() {
 }
 
 /// Asserts [`FormatError::Source`] with the complete message from `expected`.
-fn assert_source_error(error: ImageError<IoError>, expected: IoError) {
-    let ImageError::Format(FormatError::Source(message)) = error else {
+fn assert_source_error(error: StorageError<IoError>, expected: IoError) {
+    let StorageError::Format(FormatError::Source(message)) = error else {
         panic!("expected source read error, got {error:?}");
     };
     assert!(expected.raw_os_error().is_some(), "{expected:?}");
     assert_eq!(message, expected.to_string());
 }
 
-/// Asserts [`ImageError::Storage`] with the kind and raw OS code of `expected`.
-fn assert_io_error(error: ImageError<IoError>, expected: IoError) {
-    let ImageError::Storage(error) = error else {
+/// Asserts [`StorageError::Backend`] with the kind and raw OS code of `expected`.
+fn assert_io_error(error: StorageError<IoError>, expected: IoError) {
+    let StorageError::Backend(error) = error else {
         panic!("expected I/O error, got {error:?}");
     };
     assert!(expected.raw_os_error().is_some(), "{expected:?}");

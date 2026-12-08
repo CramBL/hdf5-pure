@@ -7,7 +7,7 @@ use std::sync::{Arc, Mutex};
 use hdf5_pure_core::__private::FileRange;
 use hdf5_pure_core::{FormatError, PhysicalAddress, Source};
 
-use super::{ByteStore, FileImage, HandleImage, ImageError, WriteBuffering};
+use super::{BufferedStorage, FileImage, StorageBackend, StorageError, WriteBuffering};
 
 type ReadFault = dyn Fn(FileRange) -> Result<(), FormatError> + Send + Sync;
 
@@ -119,7 +119,7 @@ impl Source for CountingImage {
 impl FileImage for CountingImage {
     type Error = io::Error;
 
-    fn disk_bytes(&self) -> Result<Vec<u8>, ImageError<io::Error>> {
+    fn disk_bytes(&self) -> Result<Vec<u8>, StorageError<io::Error>> {
         self.inner.disk_bytes()
     }
 
@@ -127,37 +127,37 @@ impl FileImage for CountingImage {
         self.inner.read_disk_at(offset, bytes)
     }
 
-    fn append(&mut self, bytes: &[u8]) -> Result<u64, ImageError<io::Error>> {
+    fn append(&mut self, bytes: &[u8]) -> Result<u64, StorageError<io::Error>> {
         self.inner.append(bytes)
     }
 
-    fn write_at(&mut self, offset: u64, bytes: &[u8]) -> Result<(), ImageError<io::Error>> {
+    fn write_at(&mut self, offset: u64, bytes: &[u8]) -> Result<(), StorageError<io::Error>> {
         self.inner.write_at(offset, bytes)
     }
 
-    fn fill_zeros(&mut self, range: FileRange) -> Result<(), ImageError<io::Error>> {
+    fn fill_zeros(&mut self, range: FileRange) -> Result<(), StorageError<io::Error>> {
         self.inner.fill_zeros(range)
     }
 
-    fn truncate(&mut self, len: u64) -> Result<(), ImageError<io::Error>> {
+    fn truncate(&mut self, len: u64) -> Result<(), StorageError<io::Error>> {
         self.inner.truncate(len)
     }
 
-    fn sync_data(&mut self) -> Result<(), ImageError<io::Error>> {
+    fn sync_data(&mut self) -> Result<(), StorageError<io::Error>> {
         self.count_sync();
         self.inner.sync_data()
     }
 
-    fn sync_all(&mut self) -> Result<(), ImageError<io::Error>> {
+    fn sync_all(&mut self) -> Result<(), StorageError<io::Error>> {
         self.count_sync();
         self.inner.sync_all()
     }
 
-    fn ordering_barrier(&mut self) -> Result<(), ImageError<io::Error>> {
+    fn ordering_barrier(&mut self) -> Result<(), StorageError<io::Error>> {
         self.inner.ordering_barrier()
     }
 
-    fn flush(&mut self) -> Result<(), ImageError<io::Error>> {
+    fn flush(&mut self) -> Result<(), StorageError<io::Error>> {
         self.inner.flush()
     }
 
@@ -165,12 +165,12 @@ impl FileImage for CountingImage {
         self.inner.discard_pending_writes();
     }
 
-    fn set_write_buffering(&mut self, mode: WriteBuffering) -> Result<(), ImageError<io::Error>> {
+    fn set_write_buffering(&mut self, mode: WriteBuffering) -> Result<(), StorageError<io::Error>> {
         self.inner.set_write_buffering(mode)
     }
 }
 
-/// A [`HandleImage`] whose writes into one byte range fail the way a dying
+/// A [`BufferedStorage`] whose writes into one byte range fail the way a dying
 /// device does: the first such write **alters the file and then reports an
 /// error**, and every one after it is rejected outright, having changed nothing.
 ///
@@ -184,14 +184,14 @@ impl FileImage for CountingImage {
 ///
 /// Writes outside the range are ordinary writes, so a commit can be given one
 /// overwrite that survives its rollback and one that does not.
-pub(crate) struct TornWriteImage<S: ByteStore<Error = io::Error>> {
-    inner: HandleImage<S>,
+pub(crate) struct TornWriteImage<S: StorageBackend<Error = io::Error>> {
+    inner: BufferedStorage<S>,
     fails: core::ops::Range<u64>,
     struck: bool,
 }
 
-impl<S: ByteStore<Error = io::Error>> TornWriteImage<S> {
-    pub(crate) fn new(inner: HandleImage<S>, fails: core::ops::Range<u64>) -> Self {
+impl<S: StorageBackend<Error = io::Error>> TornWriteImage<S> {
+    pub(crate) fn new(inner: BufferedStorage<S>, fails: core::ops::Range<u64>) -> Self {
         Self {
             inner,
             fails,
@@ -204,12 +204,12 @@ impl<S: ByteStore<Error = io::Error>> TornWriteImage<S> {
         offset < self.fails.end && self.fails.start < offset.saturating_add(len as u64)
     }
 
-    fn failure() -> ImageError<io::Error> {
-        ImageError::Storage(io::Error::other("simulated device write failure"))
+    fn failure() -> StorageError<io::Error> {
+        StorageError::Backend(io::Error::other("simulated device write failure"))
     }
 }
 
-impl<S: ByteStore<Error = io::Error>> Source for TornWriteImage<S> {
+impl<S: StorageBackend<Error = io::Error>> Source for TornWriteImage<S> {
     fn len(&self) -> u64 {
         self.inner.len()
     }
@@ -219,10 +219,10 @@ impl<S: ByteStore<Error = io::Error>> Source for TornWriteImage<S> {
     }
 }
 
-impl<S: ByteStore<Error = io::Error>> FileImage for TornWriteImage<S> {
+impl<S: StorageBackend<Error = io::Error>> FileImage for TornWriteImage<S> {
     type Error = io::Error;
 
-    fn disk_bytes(&self) -> Result<Vec<u8>, ImageError<io::Error>> {
+    fn disk_bytes(&self) -> Result<Vec<u8>, StorageError<io::Error>> {
         self.inner.disk_bytes()
     }
 
@@ -230,11 +230,11 @@ impl<S: ByteStore<Error = io::Error>> FileImage for TornWriteImage<S> {
         self.inner.read_disk_at(offset, bytes)
     }
 
-    fn append(&mut self, bytes: &[u8]) -> Result<u64, ImageError<io::Error>> {
+    fn append(&mut self, bytes: &[u8]) -> Result<u64, StorageError<io::Error>> {
         self.inner.append(bytes)
     }
 
-    fn write_at(&mut self, offset: u64, bytes: &[u8]) -> Result<(), ImageError<io::Error>> {
+    fn write_at(&mut self, offset: u64, bytes: &[u8]) -> Result<(), StorageError<io::Error>> {
         if !self.hits(offset, bytes.len()) {
             return self.inner.write_at(offset, bytes);
         }
@@ -247,23 +247,23 @@ impl<S: ByteStore<Error = io::Error>> FileImage for TornWriteImage<S> {
         Err(Self::failure())
     }
 
-    fn truncate(&mut self, len: u64) -> Result<(), ImageError<io::Error>> {
+    fn truncate(&mut self, len: u64) -> Result<(), StorageError<io::Error>> {
         self.inner.truncate(len)
     }
 
-    fn sync_data(&mut self) -> Result<(), ImageError<io::Error>> {
+    fn sync_data(&mut self) -> Result<(), StorageError<io::Error>> {
         self.inner.sync_data()
     }
 
-    fn sync_all(&mut self) -> Result<(), ImageError<io::Error>> {
+    fn sync_all(&mut self) -> Result<(), StorageError<io::Error>> {
         self.inner.sync_all()
     }
 
-    fn ordering_barrier(&mut self) -> Result<(), ImageError<io::Error>> {
+    fn ordering_barrier(&mut self) -> Result<(), StorageError<io::Error>> {
         self.inner.ordering_barrier()
     }
 
-    fn flush(&mut self) -> Result<(), ImageError<io::Error>> {
+    fn flush(&mut self) -> Result<(), StorageError<io::Error>> {
         self.inner.flush()
     }
 
@@ -271,7 +271,7 @@ impl<S: ByteStore<Error = io::Error>> FileImage for TornWriteImage<S> {
         self.inner.discard_pending_writes();
     }
 
-    fn set_write_buffering(&mut self, mode: WriteBuffering) -> Result<(), ImageError<io::Error>> {
+    fn set_write_buffering(&mut self, mode: WriteBuffering) -> Result<(), StorageError<io::Error>> {
         self.inner.set_write_buffering(mode)
     }
 }

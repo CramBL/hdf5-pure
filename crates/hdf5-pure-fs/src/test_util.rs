@@ -1,8 +1,8 @@
-//! Unit-test helpers for allocation tracking and logged [`ByteStore`] operations.
+//! Unit-test helpers for allocation tracking and logged [`StorageBackend`] operations.
 
 use std::io::{self, Write};
 
-use hdf5_pure_io::__private::ByteStore;
+use hdf5_pure_io::__private::StorageBackend;
 #[cfg(any(target_arch = "x86_64", target_arch = "aarch64"))]
 use heapscope::Alloc;
 use test_util::disk_log;
@@ -11,20 +11,20 @@ use test_util::disk_log;
 #[global_allocator]
 static ALLOC: Alloc = Alloc::system();
 
-/// A [`ByteStore`] wrapper that routes reads, writes, resizes, and synchronizations through
+/// A [`StorageBackend`] wrapper that routes reads, writes, resizes, and synchronizations through
 /// [`disk_log`] for recording and fault injection.
 pub(crate) struct LoggedStore<S> {
     inner: S,
 }
 
 impl<S> LoggedStore<S> {
-    /// Wraps `inner` as a logged [`ByteStore`].
+    /// Wraps `inner` as a logged [`StorageBackend`].
     pub(crate) fn new(inner: S) -> Self {
         Self { inner }
     }
 }
 
-impl<S: ByteStore<Error = io::Error>> ByteStore for LoggedStore<S> {
+impl<S: StorageBackend<Error = io::Error>> StorageBackend for LoggedStore<S> {
     type Error = io::Error;
 
     fn len(&self) -> io::Result<u64> {
@@ -62,7 +62,7 @@ struct StoreWriter<'a, S> {
     offset: u64,
 }
 
-impl<S: ByteStore<Error = io::Error>> Write for StoreWriter<'_, S> {
+impl<S: StorageBackend<Error = io::Error>> Write for StoreWriter<'_, S> {
     fn write(&mut self, bytes: &[u8]) -> io::Result<usize> {
         self.store.write_all_at(self.offset, bytes)?;
         self.offset += bytes.len() as u64;

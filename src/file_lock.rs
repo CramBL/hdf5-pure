@@ -22,7 +22,7 @@ use crate::SuperblockStatusFlag;
 use crate::SuperblockStatusFlags;
 use crate::SuperblockVersion;
 use crate::error::Error;
-use crate::image::ByteStore;
+use crate::image::StorageBackend;
 use crate::source::SourceReader;
 use crate::superblock::{self, LocatedSuperblock, Superblock};
 

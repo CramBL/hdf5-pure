@@ -1,4 +1,4 @@
-//! Portable byte-store trait, image error type, and bounded read helpers.
+//! Portable [`StorageBackend`] trait, [`StorageError`], and bounded read helpers.
 
 use alloc::format;
 use core::error::Error as CoreError;
@@ -14,10 +14,10 @@ use hdf5_pure_core::FormatError;
 /// [`FileImage`](super::FileImage) backings.
 #[expect(
     clippy::len_without_is_empty,
-    reason = "ByteStore::len queries the backing store's byte length, and callers do not query \
-              emptiness separately"
+    reason = "StorageBackend::len queries the backing store's byte length, and callers do not \
+              query emptiness separately"
 )]
-pub trait ByteStore {
+pub trait StorageBackend {
     /// The error type returned by storage operations.
     type Error: fmt::Display;
 
@@ -66,66 +66,66 @@ pub trait ByteStore {
     fn sync_all(&mut self) -> Result<(), Self::Error>;
 }
 
-/// An error from an editing image or its backing [`ByteStore`].
+/// An error from an editing image or its backing [`StorageBackend`].
 #[derive(Clone, Debug, Eq, PartialEq)]
-pub enum ImageError<E> {
+pub enum StorageError<E> {
+    /// An error returned by the backing [`StorageBackend`].
+    Backend(E),
     /// A [`FormatError`] from the image layer, including bounds checks and clean-gap reads.
     Format(FormatError),
-    /// An error returned by the backing [`ByteStore`].
-    Storage(E),
 }
 
-impl<E: fmt::Display> ImageError<E> {
-    /// Converts this error into a [`FormatError`], formatting a storage error into
+impl<E: fmt::Display> StorageError<E> {
+    /// Converts this error into a [`FormatError`], formatting [`StorageError::Backend`] into
     /// [`FormatError::Source`].
     pub fn into_format_error(self) -> FormatError {
         match self {
+            Self::Backend(error) => FormatError::Source(format!("{error}")),
             Self::Format(error) => error,
-            Self::Storage(error) => FormatError::Source(format!("{error}")),
         }
     }
 }
 
-impl<E> From<FormatError> for ImageError<E> {
+impl<E> From<FormatError> for StorageError<E> {
     fn from(error: FormatError) -> Self {
         Self::Format(error)
     }
 }
 
-impl<E: fmt::Display> fmt::Display for ImageError<E> {
+impl<E: fmt::Display> fmt::Display for StorageError<E> {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
+            Self::Backend(error) => fmt::Display::fmt(error, f),
             Self::Format(error) => fmt::Display::fmt(error, f),
-            Self::Storage(error) => fmt::Display::fmt(error, f),
         }
     }
 }
 
-impl<E: CoreError + 'static> CoreError for ImageError<E> {
+impl<E: CoreError + 'static> CoreError for StorageError<E> {
     fn source(&self) -> Option<&(dyn CoreError + 'static)> {
         match self {
+            Self::Backend(error) => Some(error),
             Self::Format(error) => Some(error),
-            Self::Storage(error) => Some(error),
         }
     }
 }
 
-/// Reads `buf` from `store` at `offset` after checking that the range fits within `available`.
+/// Reads `buf` from `backend` at `offset` after checking that the range fits within `available`.
 ///
 /// # Errors
 ///
-/// Returns [`ImageError::Format`] if the range overflows `u64` or exceeds `available`. Returns
-/// [`ImageError::Storage`] if [`ByteStore::read_exact_at`] fails.
-pub fn read_bounded<S: ByteStore>(
-    store: &S,
+/// Returns [`StorageError::Format`] if the range overflows `u64` or exceeds `available`. Returns
+/// [`StorageError::Backend`] if [`StorageBackend::read_exact_at`] fails.
+pub fn read_bounded<S: StorageBackend>(
+    backend: &S,
     available: u64,
     offset: u64,
     buf: &mut [u8],
-) -> Result<(), ImageError<S::Error>> {
+) -> Result<(), StorageError<S::Error>> {
     checked_range_end(offset, buf.len(), available)?;
-    store
+    backend
         .read_exact_at(offset, buf)
-        .map_err(ImageError::Storage)
+        .map_err(StorageError::Backend)
 }
 
 /// Computes `offset + len` and checks that it does not exceed `available`.
