@@ -11,8 +11,8 @@ use hdf5_pure::VariableLengthType;
 use hdf5_pure::ZfpRate;
 use hdf5_pure::{
     AttrValue, CharacterSet, CompoundTypeBuilder, DType, DatasetBuilder, Datatype, Error, File,
-    FileAccessProperties, FileBuilder, FormatError, LengthWidth, MaxExtent, MemoryStrategy, Object,
-    OffsetWidth, ReadSeekSource, ReferenceType, ScaleOffset, StringPadding, UserblockSize,
+    FileBuilder, FormatError, LengthWidth, MaxExtent, Object, OffsetWidth, ReadSeekSource,
+    ReferenceType, ScaleOffset, StringPadding, UserblockSize,
 };
 use rstest::rstest;
 
@@ -2122,19 +2122,13 @@ impl PositionedCopySource {
     }
 }
 
-#[rstest]
-#[case::bounded(MemoryStrategy::Bounded)]
-#[case::mirrored(MemoryStrategy::Mirrored)]
-fn copy_from_same_read_write_file_and_clone_copies_dataset(#[case] strategy: MemoryStrategy) {
+#[test]
+fn copy_from_same_read_write_file_and_clone_copies_dataset() {
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("self_copy.h5");
     write_starter(&path);
 
-    let file = File::open_rw_with_options(
-        &path,
-        FileAccessProperties::new().with_memory_strategy(strategy),
-    )
-    .unwrap();
+    let file = File::open_rw(&path).unwrap();
     let cloned = file.clone();
     file.copy_from(&file, "original", "copied_self").unwrap();
     file.copy_from(&cloned, "original", "copied_clone").unwrap();
@@ -2162,21 +2156,15 @@ fn copy_from_same_read_write_file_and_clone_copies_dataset(#[case] strategy: Mem
     reopened.close().unwrap();
 }
 
-#[rstest]
-#[case::bounded(MemoryStrategy::Bounded)]
-#[case::mirrored(MemoryStrategy::Mirrored)]
-fn copy_from_distinct_read_write_source_copies_committed_dataset(#[case] strategy: MemoryStrategy) {
+#[test]
+fn copy_from_distinct_read_write_source_copies_committed_dataset() {
     let dir = tempfile::tempdir().unwrap();
     let src_path = dir.path().join("source.h5");
     let dst_path = dir.path().join("destination.h5");
     write_starter(&src_path);
     write_starter(&dst_path);
 
-    let source = File::open_rw_with_options(
-        &src_path,
-        FileAccessProperties::new().with_memory_strategy(strategy),
-    )
-    .unwrap();
+    let source = File::open_rw(&src_path).unwrap();
     source
         .root()
         .create_dataset("added", |builder| {

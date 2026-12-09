@@ -3,7 +3,6 @@ use std::path::Path;
 
 use hdf5_pure::AddressRange;
 use hdf5_pure::AttrValue;
-use hdf5_pure::EditBacking;
 use hdf5_pure::Error;
 use hdf5_pure::File;
 use hdf5_pure::FileAccessProperties;
@@ -12,7 +11,6 @@ use hdf5_pure::FileSpacePageSize;
 use hdf5_pure::FileSpaceSettings;
 use hdf5_pure::FileSpaceStrategy;
 use hdf5_pure::FormatError;
-use hdf5_pure::MemoryStrategy;
 use hdf5_pure::PersistedFreeSpacePolicy;
 use hdf5_pure::PhysicalAddress;
 use hdf5_pure::StoredAddress;
@@ -51,12 +49,6 @@ use test_util_hdf5::storage;
 #[case::invalid_class(Damage::InvalidClass)]
 fn strict_persisted_corruption_has_context_and_preserves_the_file(
     #[case] damage: Damage,
-    #[values(
-        MemoryStrategy::Bounded,
-        MemoryStrategy::Mirrored,
-        MemoryStrategy::Auto
-    )]
-    memory: MemoryStrategy,
     #[values(false, true)] buffered: bool,
 ) {
     let path = temp::temp_path("corrupt.h5");
@@ -195,7 +187,6 @@ fn strict_persisted_corruption_has_context_and_preserves_the_file(
     let error = File::open_rw_with_options(
         &path,
         FileAccessProperties::new()
-            .with_memory_strategy(memory)
             .with_page_buffer_size(if buffered { 1 << 20 } else { 0 })
             .with_persisted_free_space_policy(PersistedFreeSpacePolicy::Strict),
     )
@@ -274,12 +265,6 @@ fn strict_persisted_corruption_has_context_and_preserves_the_file(
 #[rstest]
 fn strict_open_checks_persisted_checksums_without_the_checksum_feature(
     #[values(false, true)] header: bool,
-    #[values(
-        MemoryStrategy::Bounded,
-        MemoryStrategy::Mirrored,
-        MemoryStrategy::Auto
-    )]
-    memory: MemoryStrategy,
 ) {
     let path = temp::temp_path("checksums.h5");
     let mut builder = FileBuilder::new();
@@ -316,7 +301,6 @@ fn strict_open_checks_persisted_checksums_without_the_checksum_feature(
     let opened = File::open_rw_with_options(
         &path,
         FileAccessProperties::new()
-            .with_memory_strategy(memory)
             .with_persisted_free_space_policy(PersistedFreeSpacePolicy::Strict),
     );
     let error = opened.unwrap_err();
@@ -357,14 +341,9 @@ fn strict_open_checks_persisted_checksums_without_the_checksum_feature(
 }
 
 #[rstest]
-#[case::bounded(MemoryStrategy::Bounded, 0)]
-#[case::mirrored(MemoryStrategy::Mirrored, 0)]
-#[case::auto(MemoryStrategy::Auto, 0)]
-#[case::bounded_userblock(MemoryStrategy::Bounded, PAGE)]
-#[case::mirrored_userblock(MemoryStrategy::Mirrored, PAGE)]
-#[case::auto_userblock(MemoryStrategy::Auto, PAGE)]
+#[case::zero_base(0)]
+#[case::userblock(PAGE)]
 fn strict_persisted_open_preserves_reuse_and_policy(
-    #[case] memory: MemoryStrategy,
     #[case] userblock: u64,
     #[values(Strategy::FsmAggr, Strategy::Page)] strategy: Strategy,
     #[values(false, true)] buffered: bool,
@@ -398,7 +377,6 @@ fn strict_persisted_open_preserves_reuse_and_policy(
         .unwrap();
     std::fs::copy(&path, &tolerant_path).unwrap();
     let properties = FileAccessProperties::new()
-        .with_memory_strategy(memory)
         .with_sync_policy(SyncPolicy::OnClose)
         .with_page_buffer_size(if buffered { 1 << 20 } else { 0 });
     let tolerant = File::open_rw_with_options(&tolerant_path, properties).unwrap();
@@ -419,8 +397,6 @@ fn strict_persisted_open_preserves_reuse_and_policy(
         strict.reusable_free_sections().unwrap(),
         tolerant.reusable_free_sections().unwrap()
     );
-    assert_eq!(strict.edit_backing(), Some(EditBacking::Bounded));
-    assert_eq!(strict.edit_backing(), tolerant.edit_backing());
     strict
         .root()
         .create_dataset("d", |builder| {
@@ -453,13 +429,9 @@ fn strict_persisted_open_preserves_reuse_and_policy(
 }
 
 #[rstest]
-#[case::bounded(MemoryStrategy::Bounded, 0)]
-#[case::mirrored(MemoryStrategy::Mirrored, 0)]
-#[case::auto(MemoryStrategy::Auto, 0)]
-#[case::mirrored_userblock(MemoryStrategy::Mirrored, PAGE)]
-#[case::auto_userblock(MemoryStrategy::Auto, PAGE)]
+#[case::zero_base(0)]
+#[case::userblock(PAGE)]
 fn strict_persisted_open_rejects_invalid_checksums_without_writes(
-    #[case] memory: MemoryStrategy,
     #[case] userblock: u64,
     #[values(Strategy::FsmAggr, Strategy::Page)] strategy: Strategy,
     #[values(false, true)] header: bool,
@@ -509,7 +481,6 @@ fn strict_persisted_open_rejects_invalid_checksums_without_writes(
     bytes[checksum_at] ^= 1;
     std::fs::write(&path, &bytes).unwrap();
     let properties = FileAccessProperties::new()
-        .with_memory_strategy(memory)
         .with_persisted_free_space_policy(PersistedFreeSpacePolicy::Strict)
         .with_sync_policy(SyncPolicy::OnClose)
         .with_page_buffer_size(if buffered { 1 << 20 } else { 0 });
@@ -549,15 +520,8 @@ fn strict_persisted_open_rejects_invalid_checksums_without_writes(
     );
 }
 
-#[rstest]
-fn strict_persisted_open_rejects_a_truncated_logical_file(
-    #[values(
-        MemoryStrategy::Bounded,
-        MemoryStrategy::Mirrored,
-        MemoryStrategy::Auto
-    )]
-    memory: MemoryStrategy,
-) {
+#[test]
+fn strict_persisted_open_rejects_a_truncated_logical_file() {
     let path = temp::temp_path("missing-tail.h5");
     file_space::write_persisted_interior_hole(&path);
     let reader = File::open(&path).unwrap();
@@ -575,7 +539,6 @@ fn strict_persisted_open_rejects_a_truncated_logical_file(
     let error = File::open_rw_with_options(
         &path,
         FileAccessProperties::new()
-            .with_memory_strategy(memory)
             .with_persisted_free_space_policy(PersistedFreeSpacePolicy::Strict),
     )
     .unwrap_err();
@@ -691,10 +654,9 @@ fn persisted_inspection_reports_overlapping_extents(
 }
 
 #[rstest]
-#[case::bounded(MemoryStrategy::Bounded, 0)]
-#[case::mirrored(MemoryStrategy::Mirrored, 0)]
-#[case::userblock(MemoryStrategy::Mirrored, 4_096)]
-fn paged_manager_tail_survives_reopen(#[case] memory: MemoryStrategy, #[case] userblock: u64) {
+#[case::zero_base(0)]
+#[case::userblock(4_096)]
+fn paged_manager_tail_survives_reopen(#[case] userblock: u64) {
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("paged.h5");
     let mut builder = userblock_builder(userblock);
@@ -703,11 +665,7 @@ fn paged_manager_tail_survives_reopen(#[case] memory: MemoryStrategy, #[case] us
         FileSpaceSettings::new(FileSpaceStrategy::Page).with_persistence(true),
     );
     builder.write(&path).unwrap();
-    let file = File::open_rw_with_options(
-        &path,
-        FileAccessProperties::new().with_memory_strategy(memory),
-    )
-    .unwrap();
+    let file = File::open_rw(&path).unwrap();
     for i in 0..60 {
         file.root()
             .create_dataset(&format!("b{i}"), |b| {

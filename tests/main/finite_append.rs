@@ -7,7 +7,6 @@ use hdf5_pure::FileLocking;
 use hdf5_pure::FileSpaceSettings;
 use hdf5_pure::FileSpaceStrategy;
 use hdf5_pure::Layout;
-use hdf5_pure::MemoryStrategy;
 use rstest::rstest;
 use test_util_hdf5::dataset;
 use test_util_hdf5::dataset::FiniteChunkIndex;
@@ -20,7 +19,6 @@ use test_util_hdf5::dataset::FiniteChunkIndex;
 fn finite_chunk_appends_preserve_extents_after_reopening(
     #[case] strategy: FileSpaceStrategy,
     #[values(FiniteChunkIndex::Fixed, FiniteChunkIndex::Single)] index: FiniteChunkIndex,
-    #[values(MemoryStrategy::Bounded, MemoryStrategy::Mirrored)] backing: MemoryStrategy,
     #[values(false, true)] filtered: bool,
     #[values(
         Operation::Immediate,
@@ -43,7 +41,7 @@ fn finite_chunk_appends_preserve_extents_after_reopening(
     );
     let maximum = i32::try_from(index.maximum()).unwrap();
     let expected = (0..maximum).collect::<Vec<_>>();
-    let access = byte_observation_access(backing);
+    let access = byte_observation_access();
     let file = File::open_rw_with_options(&path, access).unwrap();
     let mut target = file.dataset("d").unwrap();
     match operation {
@@ -103,8 +101,7 @@ fn finite_maximum_rejection_preserves_pending_input_and_published_values(
     let directory = tempfile::tempdir().unwrap();
     let path = directory.path().join("maximum.h5");
     dataset::write_single_chunk_i32(&path, FileSpaceSettings::default(), false);
-    let file =
-        File::open_rw_with_options(&path, byte_observation_access(MemoryStrategy::Auto)).unwrap();
+    let file = File::open_rw_with_options(&path, byte_observation_access()).unwrap();
     let mut target = file.dataset("d").unwrap();
     let before = fs::read(&path).unwrap();
     let expected_pending = 1_i32.to_le_bytes();
@@ -168,8 +165,7 @@ fn buffered_finite_capacity_accounts_for_other_handle_appends() {
     let directory = tempfile::tempdir().unwrap();
     let path = directory.path().join("other-handle.h5");
     dataset::write_single_chunk_i32(&path, FileSpaceSettings::default(), false);
-    let file =
-        File::open_rw_with_options(&path, byte_observation_access(MemoryStrategy::Auto)).unwrap();
+    let file = File::open_rw_with_options(&path, byte_observation_access()).unwrap();
     let mut target = file.dataset("d").unwrap();
     let mut other = file.dataset("d").unwrap();
     let mut appender = target.buffered_appender().unwrap();
@@ -202,8 +198,6 @@ enum Operation {
 }
 
 /// Returns fixture access properties with locking disabled for live byte snapshots.
-fn byte_observation_access(memory: MemoryStrategy) -> FileAccessProperties {
-    FileAccessProperties::new()
-        .with_memory_strategy(memory)
-        .with_locking(FileLocking::Disabled)
+fn byte_observation_access() -> FileAccessProperties {
+    FileAccessProperties::new().with_locking(FileLocking::Disabled)
 }

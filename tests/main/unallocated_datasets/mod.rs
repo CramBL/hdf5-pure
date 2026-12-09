@@ -15,7 +15,6 @@ use hdf5_pure::FormatError;
 use hdf5_pure::H5Element;
 use hdf5_pure::Layout;
 use hdf5_pure::MaxExtent;
-use hdf5_pure::MemoryStrategy;
 use hdf5_pure::MessageType;
 use hdf5_pure::ScaleOffset;
 use hdf5_pure::SyncPolicy;
@@ -40,7 +39,6 @@ fn first_and_subsequent_appends_materialize_deferred_indexes(
     #[case] operation: AppendMode,
     #[values(false, true)] filtered: bool,
     #[values(FileSpaceStrategy::FsmAggr, FileSpaceStrategy::Page)] strategy: FileSpaceStrategy,
-    #[values(MemoryStrategy::Mirrored, MemoryStrategy::Bounded)] backing: MemoryStrategy,
     #[values(SyncPolicy::Always, SyncPolicy::OnClose)] sync: SyncPolicy,
     #[values(
         SchemaCreation::Buffered,
@@ -66,13 +64,9 @@ fn first_and_subsequent_appends_materialize_deferred_indexes(
         },
     );
     assert_deferred_layout(&std::fs::read(&path).unwrap());
-    let file = File::open_rw_with_options(
-        &path,
-        FileAccessProperties::new()
-            .with_memory_strategy(backing)
-            .with_sync_policy(sync),
-    )
-    .unwrap();
+    let file =
+        File::open_rw_with_options(&path, FileAccessProperties::new().with_sync_policy(sync))
+            .unwrap();
     operation
         .append(
             &file,
@@ -267,7 +261,6 @@ fn empty_append_operations_preserve_index_storage(
     #[case] operation: EmptyAppendOperation,
     #[values(false, true)] unallocated: bool,
     #[values(false, true)] filtered: bool,
-    #[values(MemoryStrategy::Mirrored, MemoryStrategy::Bounded)] backing: MemoryStrategy,
     #[values(
         SchemaCreation::Buffered,
         SchemaCreation::Streaming,
@@ -298,11 +291,7 @@ fn empty_append_operations_preserve_index_storage(
     if unallocated {
         assert_deferred_layout(&original);
     }
-    let file = File::open_rw_with_options(
-        &path,
-        FileAccessProperties::new().with_memory_strategy(backing),
-    )
-    .unwrap();
+    let file = File::open_rw(&path).unwrap();
     let free = File::from_bytes(original.clone())
         .unwrap()
         .persisted_free_sections()

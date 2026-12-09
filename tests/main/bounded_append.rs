@@ -6,8 +6,8 @@ use hdf5_pure::FileSpacePageSize;
 use hdf5_pure::FileSpaceSettings;
 use hdf5_pure::UserblockSize;
 use hdf5_pure::{
-    AttrValue, EditBacking, Error, File, FileAccessProperties, FileBuilder, FileSpaceStrategy,
-    MemoryStrategy, MetadataCacheConfig, SyncPolicy,
+    AttrValue, Error, File, FileAccessProperties, FileBuilder, FileSpaceStrategy,
+    MetadataCacheConfig, SyncPolicy,
 };
 
 use test_util_hdf5::{
@@ -219,7 +219,7 @@ fn bounded_open_takes_the_exclusive_lock() {
 }
 
 #[test]
-fn userblock_file_opens_bounded_and_rejects_immediate_append() {
+fn userblock_file_rejects_immediate_append_and_commits_staged_append() {
     let dir = tempfile::tempdir().unwrap();
     let p = dir.path().join("userblock.h5");
     let mut b = FileBuilder::new();
@@ -228,7 +228,6 @@ fn userblock_file_opens_bounded_and_rejects_immediate_append() {
     b.write(&p).unwrap();
 
     let file = session::open_rw(&p).unwrap();
-    assert_eq!(file.edit_backing(), Some(EditBacking::Bounded));
     let mut ds = file.dataset("d").unwrap();
     let err = ds.append(&[4i32]).unwrap_err();
     let Error::AppendInPlaceUnsupported(actual) = err else {
@@ -389,7 +388,7 @@ fn persisted_free_space_noop_close_does_not_grow() {
 }
 
 #[test]
-fn paged_non_persist_opens_bounded_and_rejects_immediate_append() {
+fn paged_non_persist_rejects_immediate_append_and_commits_staged_append() {
     let dir = tempfile::tempdir().unwrap();
     let p = dir.path().join("paged_plain.h5");
     let mut b = FileBuilder::new();
@@ -402,7 +401,6 @@ fn paged_non_persist_opens_bounded_and_rejects_immediate_append() {
     b.write(&p).unwrap();
 
     let file = session::open_rw(&p).unwrap();
-    assert_eq!(file.edit_backing(), Some(EditBacking::Bounded));
     let mut ds = file.dataset("d").unwrap();
     let err = ds.append(&[4i32]).unwrap_err();
     let Error::AppendInPlaceUnsupported(actual) = err else {
@@ -436,9 +434,8 @@ fn metadata_cache_stays_coherent_across_appends() {
     let dir = tempfile::tempdir().unwrap();
     let p = dir.path().join("cache.h5");
     Unlimited::new("d", &(0..4).collect::<Vec<i32>>(), 4).pure_create(&p);
-    let properties = FileAccessProperties::new()
-        .with_memory_strategy(MemoryStrategy::Bounded)
-        .with_metadata_cache(MetadataCacheConfig::new(256 * 1024));
+    let properties =
+        FileAccessProperties::new().with_metadata_cache(MetadataCacheConfig::new(256 * 1024));
     let file = File::open_rw_with_options(&p, properties).unwrap();
     let mut ds = file.dataset("d").unwrap();
     // Prime the metadata cache with the object-header windows.
@@ -462,7 +459,6 @@ fn appends_report_the_cached_windows_they_invalidate() {
     let p = dir.path().join("mdc_invalidations.h5");
     Unlimited::new("d", &(0..4).collect::<Vec<i32>>(), 4).pure_create(&p);
     let properties = FileAccessProperties::new()
-        .with_memory_strategy(MemoryStrategy::Bounded)
         .with_sync_policy(SyncPolicy::OnClose)
         .with_metadata_cache(MetadataCacheConfig::new(256 * 1024));
     let file = File::open_rw_with_options(&p, properties).unwrap();
@@ -483,38 +479,6 @@ fn appends_report_the_cached_windows_they_invalidate() {
         "the append patched the dataspace under a cached window: {after:?}"
     );
     assert_eq!(ds.read_i32().unwrap(), (0..6).collect::<Vec<_>>());
-}
-
-#[test]
-fn mirrored_strategy_session_honors_configured_metadata_cache() {
-    let dir = tempfile::tempdir().unwrap();
-    let p = dir.path().join("mdc_mirrored.h5");
-    Unlimited::new("d", &(0..4).collect::<Vec<i32>>(), 4).pure_create(&p);
-    let file = File::open_rw_with_options(
-        &p,
-        FileAccessProperties::new()
-            .with_memory_strategy(MemoryStrategy::Mirrored)
-            .with_sync_policy(SyncPolicy::OnClose)
-            .with_metadata_cache(MetadataCacheConfig::new(256 * 1024)),
-    )
-    .unwrap();
-    assert_eq!(file.edit_backing(), Some(EditBacking::Bounded));
-    let mut ds = file.dataset("d").unwrap();
-    assert_eq!(ds.read_i32().unwrap(), vec![0, 1, 2, 3]);
-    let primed = file
-        .metadata_cache_stats()
-        .expect("every read-write session with a budget has a cache");
-    assert!(primed.entries() > 0, "the read filled it: {primed:?}");
-    assert_eq!(primed.invalidations(), 0, "nothing written yet");
-    ds.append(&[4i32, 5]).unwrap();
-    let after = file.metadata_cache_stats().unwrap();
-    assert!(
-        after.invalidations() > 0,
-        "the append patched the dataspace under a cached window: {after:?}"
-    );
-    assert_eq!(ds.read_i32().unwrap(), (0..6).collect::<Vec<_>>());
-    drop(ds);
-    file.close().unwrap();
 }
 
 #[test]

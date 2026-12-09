@@ -3,7 +3,7 @@ use std::path::Path;
 use hdf5_pure::{
     AppendOptions, Chunk, DatasetCreateProperties, DeflateLevel, File, FileAccessProperties,
     FileBuilder, FileSpaceSettings, FileSpaceStrategy, LossyTailReencoding, MaxExtent,
-    MemoryStrategy, PartialEdgeFiltering, ScaleOffset, SyncPolicy,
+    PartialEdgeFiltering, ScaleOffset, SyncPolicy,
 };
 use rstest::rstest;
 
@@ -29,19 +29,14 @@ fn partial_tail_retirement_bounds_unreclaimed_storage_after_deletion(#[case] ent
 #[case::lossy_skip(Encoding::LossySkip)]
 fn replacements_preserve_reusable_storage_across_commit_and_reopen(
     #[case] encoding: Encoding,
-    #[values(MemoryStrategy::Bounded, MemoryStrategy::Mirrored)] memory: MemoryStrategy,
     #[values(SyncPolicy::Always, SyncPolicy::OnClose)] sync: SyncPolicy,
     #[values(FileSpaceStrategy::FsmAggr, FileSpaceStrategy::Page)] strategy: FileSpaceStrategy,
 ) {
     let path = test_util::temp::temp_path("retirement.h5");
     create(&path, strategy, encoding, &[1.5, 2.5, 3.5]);
-    let file = File::open_rw_with_options(
-        &path,
-        FileAccessProperties::new()
-            .with_memory_strategy(memory)
-            .with_sync_policy(sync),
-    )
-    .unwrap();
+    let file =
+        File::open_rw_with_options(&path, FileAccessProperties::new().with_sync_policy(sync))
+            .unwrap();
     let options = AppendOptions::new().with_lossy_tail_reencoding(LossyTailReencoding::Allow);
     for value in 0..37 {
         file.dataset("d")
@@ -127,16 +122,13 @@ fn buffered_flush_modes_retire_replaced_tails(#[case] owned: bool) {
     assert_eq!(file.dataset("d").unwrap().read_f64().unwrap(), expected);
 }
 
-#[rstest]
-fn page_buffered_replacements_survive_sync_and_reopen(
-    #[values(MemoryStrategy::Bounded, MemoryStrategy::Mirrored)] memory: MemoryStrategy,
-) {
+#[test]
+fn page_buffered_replacements_survive_sync_and_reopen() {
     let path = test_util::temp::temp_path("page-buffered-retirement.h5");
     create(&path, FileSpaceStrategy::Page, Encoding::Unfiltered, &[1.0]);
     let file = File::open_rw_with_options(
         &path,
         FileAccessProperties::new()
-            .with_memory_strategy(memory)
             .with_sync_policy(SyncPolicy::OnClose)
             .with_page_buffer_size(1 << 20),
     )
@@ -195,9 +187,7 @@ fn retained_after_deletion(path: &Path, flushes: usize, entry: EntryPoint) -> u6
     create(path, FileSpaceStrategy::FsmAggr, Encoding::Unfiltered, &[]);
     let file = File::open_rw_with_options(
         path,
-        FileAccessProperties::new()
-            .with_memory_strategy(MemoryStrategy::Bounded)
-            .with_sync_policy(SyncPolicy::OnClose),
+        FileAccessProperties::new().with_sync_policy(SyncPolicy::OnClose),
     )
     .unwrap();
     let values = [0.0_f64; 64];

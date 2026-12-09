@@ -1,4 +1,3 @@
-use hdf5_pure::EditBacking;
 use hdf5_pure::Error;
 use hdf5_pure::File;
 use hdf5_pure::FileAccessProperties;
@@ -9,7 +8,6 @@ use hdf5_pure::FileSpaceSettings;
 use hdf5_pure::FileSpaceStrategy;
 use hdf5_pure::FormatError;
 use hdf5_pure::LibVer;
-use hdf5_pure::MemoryStrategy;
 use hdf5_pure::UserblockSize;
 use rstest::rstest;
 
@@ -156,17 +154,16 @@ fn settings_require_the_1_10_format(#[case] strategy: FileSpaceStrategy) {
 }
 
 #[test]
-fn bounded_creation_opens_nonpersistent_page_and_commits_staged_edits() {
+fn create_with_options_opens_nonpersistent_page_and_commits_staged_edits() {
     let directory = tempfile::tempdir().unwrap();
     let path = directory.path().join("bounded.h5");
     let file = File::create_with_options(
         &path,
         FileCreateProperties::new()
             .with_file_space_settings(FileSpaceSettings::new(FileSpaceStrategy::Page)),
-        FileAccessProperties::new().with_memory_strategy(MemoryStrategy::Bounded),
+        FileAccessProperties::new(),
     )
     .unwrap();
-    assert_eq!(file.edit_backing(), Some(EditBacking::Bounded));
     file.root()
         .create_dataset("added", |builder| {
             builder.with_i32_data(&[1, 2, 3]);

@@ -2,7 +2,7 @@ use std::fs;
 use std::ops::Range;
 use std::path::Path;
 
-use hdf5_pure::{AttrValue, File, FileAccessProperties, FileLocking, MemoryStrategy, SyncPolicy};
+use hdf5_pure::{AttrValue, File, FileAccessProperties, FileLocking, SyncPolicy};
 use rstest::rstest;
 use test_util::attribute::Attribute;
 use test_util::dataspace;
@@ -40,7 +40,6 @@ impl Tail {
 fn grouped_attribute_removals_preserve_member_records_and_parent_capacity(
     #[case] tail: Tail,
     #[values(1, 3)] count: usize,
-    #[values(MemoryStrategy::Bounded, MemoryStrategy::Mirrored)] memory: MemoryStrategy,
     #[values(0, 65_536)] buffer_size: usize,
 ) {
     let path = test_util::temp::temp_path("member-layouts.h5");
@@ -107,7 +106,6 @@ fn grouped_attribute_removals_preserve_member_records_and_parent_capacity(
     let file = File::open_rw_with_options(
         &path,
         FileAccessProperties::new()
-            .with_memory_strategy(memory)
             .with_sync_policy(SyncPolicy::OnClose)
             .with_page_buffer_size(buffer_size),
     )
@@ -150,10 +148,7 @@ enum Edit {
 #[case::attribute_replacement(Edit::ReplaceAttribute)]
 #[case::dataset_overwrite(Edit::OverwriteDataset)]
 #[case::dataset_deletion(Edit::DeleteDataset)]
-fn public_edit_variants_remove_only_obsolete_members(
-    #[case] edit: Edit,
-    #[values(MemoryStrategy::Bounded, MemoryStrategy::Mirrored)] memory: MemoryStrategy,
-) {
+fn public_edit_variants_remove_only_obsolete_members(#[case] edit: Edit) {
     let path = test_util::temp::temp_path("member-edit-variants.h5");
     let mut fixture = Fixture::new();
     let parent = Parent::append(
@@ -199,11 +194,7 @@ fn public_edit_variants_remove_only_obsolete_members(
     );
     fixture.object("keep", messages);
     fixture.write(&path);
-    let file = File::open_rw_with_options(
-        &path,
-        FileAccessProperties::new().with_memory_strategy(memory),
-    )
-    .unwrap();
+    let file = File::open_rw(&path).unwrap();
     match edit {
         Edit::RemoveAttribute => file.dataset("value").unwrap().remove_attr("a").unwrap(),
         Edit::ReplaceAttribute => file
@@ -316,7 +307,6 @@ impl Parent {
 fn whole_parent_reuse_preserves_compacted_and_untouched_neighbors(
     #[case] capacity: usize,
     #[values(1, 3)] count: usize,
-    #[values(MemoryStrategy::Bounded, MemoryStrategy::Mirrored)] memory: MemoryStrategy,
 ) {
     let path = test_util::temp::temp_path("whole-parent-reuse.h5");
     let fixture = ReclamationFixture::write(&path, capacity, count);
@@ -324,9 +314,7 @@ fn whole_parent_reuse_preserves_compacted_and_untouched_neighbors(
     fixture.assert_source(&before);
     let file = File::open_rw_with_options(
         &path,
-        FileAccessProperties::new()
-            .with_memory_strategy(memory)
-            .with_locking(FileLocking::Disabled),
+        FileAccessProperties::new().with_locking(FileLocking::Disabled),
     )
     .unwrap();
     let mut owner = file.dataset("owner").unwrap();
@@ -547,13 +535,10 @@ fn overlaps(first: &Range<u64>, second: &Range<u64>) -> bool {
 #[case::attribute(Lifetime::Attribute(LastReference::Kept))]
 #[case::fill(Lifetime::Fill(LastReference::Kept))]
 #[case::empty(Lifetime::Empty(LastReference::Kept))]
-fn heap_member_survives_a_remaining_reference(
-    #[case] lifetime: Lifetime,
-    #[values(MemoryStrategy::Bounded, MemoryStrategy::Mirrored)] memory: MemoryStrategy,
-) {
+fn heap_member_survives_a_remaining_reference(#[case] lifetime: Lifetime) {
     let path = test_util::temp::temp_path("shared-member.h5");
     let fixture = LifetimeFixture::write(&path, lifetime);
-    let file = open_lifetime(&path, lifetime, memory);
+    let file = open_lifetime(&path, lifetime);
 
     file.root().delete("value").unwrap();
     fixture.commit_lifetime(&file, lifetime);
@@ -568,13 +553,10 @@ fn heap_member_survives_a_remaining_reference(
 #[case::fill(Lifetime::Fill(LastReference::Removed))]
 #[case::alias(Lifetime::Alias(LastReference::Removed))]
 #[case::empty(Lifetime::Empty(LastReference::Removed))]
-fn deleting_the_final_dataset_link_compacts_the_member(
-    #[case] lifetime: Lifetime,
-    #[values(MemoryStrategy::Bounded, MemoryStrategy::Mirrored)] memory: MemoryStrategy,
-) {
+fn deleting_the_final_dataset_link_compacts_the_member(#[case] lifetime: Lifetime) {
     let path = test_util::temp::temp_path("final-dataset-link.h5");
     let fixture = LifetimeFixture::write(&path, lifetime);
-    let file = open_lifetime(&path, lifetime, memory);
+    let file = open_lifetime(&path, lifetime);
 
     file.root().delete("value").unwrap();
     file.root().delete("share").unwrap();
@@ -585,14 +567,12 @@ fn deleting_the_final_dataset_link_compacts_the_member(
     lifetime.assert_values(&File::open(&path).unwrap());
 }
 
-#[rstest]
-fn removing_the_final_attribute_reference_compacts_the_member(
-    #[values(MemoryStrategy::Bounded, MemoryStrategy::Mirrored)] memory: MemoryStrategy,
-) {
+#[test]
+fn removing_the_final_attribute_reference_compacts_the_member() {
     let path = test_util::temp::temp_path("final-attribute-reference.h5");
     let lifetime = Lifetime::Attribute(LastReference::Removed);
     let fixture = LifetimeFixture::write(&path, lifetime);
-    let file = open_lifetime(&path, lifetime, memory);
+    let file = open_lifetime(&path, lifetime);
 
     file.root().delete("value").unwrap();
     file.dataset("share").unwrap().remove_attr("a").unwrap();
@@ -606,14 +586,11 @@ fn removing_the_final_attribute_reference_compacts_the_member(
 #[rstest]
 #[case::surviving_alias(Lifetime::Alias(LastReference::Kept))]
 #[case::anonymous_owner(Lifetime::Anonymous)]
-fn decreasing_a_protected_owner_count_keeps_the_heap_member(
-    #[case] lifetime: Lifetime,
-    #[values(MemoryStrategy::Bounded, MemoryStrategy::Mirrored)] memory: MemoryStrategy,
-) {
+fn decreasing_a_protected_owner_count_keeps_the_heap_member(#[case] lifetime: Lifetime) {
     let path = test_util::temp::temp_path("protected-count.h5");
     let fixture = LifetimeFixture::write(&path, lifetime);
     let mut expected = fs::read(&path).unwrap();
-    let file = open_lifetime(&path, lifetime, memory);
+    let file = open_lifetime(&path, lifetime);
     test_util::object_header::v2::replace_message(
         &mut expected,
         usize::try_from(fixture.owner).unwrap(),
@@ -630,15 +607,13 @@ fn decreasing_a_protected_owner_count_keeps_the_heap_member(
     lifetime.assert_values(&File::open(&path).unwrap());
 }
 
-#[rstest]
-fn a_detached_owner_keeps_the_heap_member(
-    #[values(MemoryStrategy::Bounded, MemoryStrategy::Mirrored)] memory: MemoryStrategy,
-) {
+#[test]
+fn a_detached_owner_keeps_the_heap_member() {
     let path = test_util::temp::temp_path("detached-owner.h5");
     let lifetime = Lifetime::Detached;
     let fixture = LifetimeFixture::write(&path, lifetime);
     let before = fs::read(&path).unwrap();
-    let file = open_lifetime(&path, lifetime, memory);
+    let file = open_lifetime(&path, lifetime);
 
     file.root().delete("value").unwrap();
     fixture.commit_lifetime(&file, lifetime);
@@ -649,15 +624,13 @@ fn a_detached_owner_keeps_the_heap_member(
     lifetime.assert_values(&File::open(&path).unwrap());
 }
 
-#[rstest]
-fn a_deleted_committed_type_keeps_its_heap_member(
-    #[values(MemoryStrategy::Bounded, MemoryStrategy::Mirrored)] memory: MemoryStrategy,
-) {
+#[test]
+fn a_deleted_committed_type_keeps_its_heap_member() {
     let path = test_util::temp::temp_path("committed-owner.h5");
     let lifetime = Lifetime::Committed;
     let fixture = LifetimeFixture::write(&path, lifetime);
     let before = fs::read(&path).unwrap();
-    let file = open_lifetime(&path, lifetime, memory);
+    let file = open_lifetime(&path, lifetime);
     assert_eq!(file.root().named_datatype_references("type").unwrap(), 1);
 
     file.root().delete("value").unwrap();
@@ -670,14 +643,12 @@ fn a_deleted_committed_type_keeps_its_heap_member(
     lifetime.assert_values(&File::open(&path).unwrap());
 }
 
-#[rstest]
-fn compaction_keeps_an_unobserved_member(
-    #[values(MemoryStrategy::Bounded, MemoryStrategy::Mirrored)] memory: MemoryStrategy,
-) {
+#[test]
+fn compaction_keeps_an_unobserved_member() {
     let path = test_util::temp::temp_path("unobserved-member.h5");
     let lifetime = Lifetime::Unobserved;
     let fixture = LifetimeFixture::write(&path, lifetime);
-    let file = open_lifetime(&path, lifetime, memory);
+    let file = open_lifetime(&path, lifetime);
 
     file.root().delete("value").unwrap();
     fixture.commit_lifetime(&file, lifetime);
@@ -687,12 +658,8 @@ fn compaction_keeps_an_unobserved_member(
     lifetime.assert_values(&File::open(&path).unwrap());
 }
 
-fn open_lifetime(path: &Path, lifetime: Lifetime, memory: MemoryStrategy) -> File {
-    let file = File::open_rw_with_options(
-        path,
-        FileAccessProperties::new().with_memory_strategy(memory),
-    )
-    .unwrap();
+fn open_lifetime(path: &Path, lifetime: Lifetime) -> File {
+    let file = File::open_rw(path).unwrap();
     assert_eq!(
         file.dataset("value").unwrap().read_string().unwrap(),
         [lifetime.value()]

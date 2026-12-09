@@ -4,7 +4,6 @@ use hdf5_pure::AttrValue;
 use hdf5_pure::DatasetBuilder;
 use hdf5_pure::Error;
 use hdf5_pure::File;
-use hdf5_pure::FileAccessProperties;
 use hdf5_pure::FileBuilder;
 use hdf5_pure::FileSpaceSettings;
 use hdf5_pure::FillTime;
@@ -15,7 +14,6 @@ use hdf5_pure::H5Element;
 use hdf5_pure::Layout;
 use hdf5_pure::LibVer;
 use hdf5_pure::MaxExtent;
-use hdf5_pure::MemoryStrategy;
 use rstest::rstest;
 
 use super::SchemaCreation;
@@ -163,7 +161,6 @@ fn invalid_typed_declarations_preserve_edit_state(
     #[case] configure: fn(&mut DatasetBuilder) -> &mut DatasetBuilder,
     #[case] expected: FormatError,
     #[values(false, true)] nested: bool,
-    #[values(MemoryStrategy::Mirrored, MemoryStrategy::Bounded)] backing: MemoryStrategy,
 ) {
     let directory = tempfile::tempdir().unwrap();
     let path = directory.path().join("typed.h5");
@@ -175,11 +172,7 @@ fn invalid_typed_declarations_preserve_edit_state(
     builder.add_group(group.finish());
     builder.write(&path).unwrap();
     let before = std::fs::read(&path).unwrap();
-    let file = File::open_rw_with_options(
-        &path,
-        FileAccessProperties::new().with_memory_strategy(backing),
-    )
-    .unwrap();
+    let file = File::open_rw(&path).unwrap();
     let parent = if nested {
         file.group("nested").unwrap()
     } else {

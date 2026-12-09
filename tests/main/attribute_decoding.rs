@@ -2,9 +2,9 @@ use std::collections::HashMap;
 use std::error::Error as StdError;
 use std::io::Cursor;
 
-use hdf5_pure::{AttrValue, EditBacking, Error, File, FileAccessProperties, FormatError};
+use hdf5_pure::{AttrValue, Error, File, FormatError};
 use hdf5_pure::{CharacterSet, Datatype, DatatypeByteOrder, FloatingPointType, StringPadding};
-use hdf5_pure::{MemoryStrategy, ReadSeekSource, Source};
+use hdf5_pure::{ReadSeekSource, Source};
 use hdf5_pure::{VariableLengthStringType, VariableLengthType};
 use rstest::rstest;
 use test_util::attribute_values::{self, Damage, Value};
@@ -95,10 +95,7 @@ fn attrs_preserves_numeric_decoding_errors(
 }
 
 #[rstest]
-#[case::bounded(MemoryStrategy::Bounded)]
-#[case::mirrored(MemoryStrategy::Mirrored)]
-fn attrs_propagates_failures_and_values_from_edit_backends(
-    #[case] strategy: MemoryStrategy,
+fn attrs_propagates_failures_and_values_from_edit_sessions(
     #[values(false, true)] dataset: bool,
     #[values(false, true)] damaged: bool,
 ) {
@@ -110,12 +107,7 @@ fn attrs_propagates_failures_and_values_from_edit_backends(
         attribute_values::file(Value::ImpliedTail)
     };
     std::fs::write(&path, image).unwrap();
-    let file = File::open_rw_with_options(
-        &path,
-        FileAccessProperties::new().with_memory_strategy(strategy),
-    )
-    .unwrap();
-    assert_eq!(file.edit_backing(), Some(EditBacking::Bounded));
+    let file = File::open_rw(&path).unwrap();
     if damaged {
         assert_decode_error(
             attrs(&file, dataset).unwrap_err(),

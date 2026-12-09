@@ -15,7 +15,6 @@ use hdf5_pure::FileSpaceStrategy;
 use hdf5_pure::FormatError;
 use hdf5_pure::FreeSections;
 use hdf5_pure::MaxExtent;
-use hdf5_pure::MemoryStrategy;
 use hdf5_pure::PhysicalAddress;
 use hdf5_pure::UserblockSize;
 use rstest::rstest;
@@ -35,10 +34,8 @@ use test_util_hdf5::global_heap_fixture::Fixture;
 use test_util_hdf5::global_heap_fixture::Form;
 use test_util_hdf5::paged;
 
-#[rstest]
-fn damaged_collection_does_not_release_a_residual_groups_predecessor(
-    #[values(MemoryStrategy::Bounded, MemoryStrategy::Mirrored)] memory: MemoryStrategy,
-) {
+#[test]
+fn damaged_collection_does_not_release_a_residual_groups_predecessor() {
     let mut fixture = Fixture::new();
     let damaged = fixture.collection(&[Object::new(7, b"broken")]);
     fixture.image.place(
@@ -81,9 +78,7 @@ fn damaged_collection_does_not_release_a_residual_groups_predecessor(
 
     let file = File::open_rw_with_options(
         &path,
-        FileAccessProperties::new()
-            .with_locking(FileLocking::Disabled)
-            .with_memory_strategy(memory),
+        FileAccessProperties::new().with_locking(FileLocking::Disabled),
     )
     .unwrap();
     let before = std::fs::read(&path).unwrap();
@@ -148,15 +143,13 @@ fn damaged_collection_does_not_release_a_residual_groups_predecessor(
     assert_eq!(keeper.attrs().unwrap()["a"], AttrValue::I64(9));
 }
 
-#[rstest]
-fn partial_append_retires_the_original_tail_with_complete_release_evidence(
-    #[values(MemoryStrategy::Bounded, MemoryStrategy::Mirrored)] memory: MemoryStrategy,
-) {
+#[test]
+fn partial_append_retires_the_original_tail_with_complete_release_evidence() {
     let source = partial_append_source();
     let path = temp::temp_path("captured-partial-append.h5");
     source.fixture.write(&path);
     let before = std::fs::read(&path).unwrap();
-    let file = append_to_partial_chunk(&path, memory, &before, &source.tail);
+    let file = append_to_partial_chunk(&path, &before, &source.tail);
 
     let protected = [minimum_collection(source.neighbor)];
     assert_protected_bytes(&file, &path, &before, &protected);
@@ -169,10 +162,8 @@ fn partial_append_retires_the_original_tail_with_complete_release_evidence(
     );
 }
 
-#[rstest]
-fn partial_append_preserves_the_original_tail_when_release_evidence_is_unavailable(
-    #[values(MemoryStrategy::Bounded, MemoryStrategy::Mirrored)] memory: MemoryStrategy,
-) {
+#[test]
+fn partial_append_preserves_the_original_tail_when_release_evidence_is_unavailable() {
     let mut source = partial_append_source();
     source.fixture.image.place(
         usize::try_from(source.neighbor).unwrap() + global_heap::VERSION_OFFSET,
@@ -189,7 +180,7 @@ fn partial_append_preserves_the_original_tail_when_release_evidence_is_unavailab
     let path = temp::temp_path("captured-partial-append.h5");
     source.fixture.write(&path);
     let before = std::fs::read(&path).unwrap();
-    let file = append_to_partial_chunk(&path, memory, &before, &source.tail);
+    let file = append_to_partial_chunk(&path, &before, &source.tail);
 
     let protected = [
         minimum_collection(source.neighbor),
@@ -260,19 +251,12 @@ fn partial_append_source() -> PartialAppendSource {
     }
 }
 
-fn append_to_partial_chunk(
-    path: &Path,
-    memory: MemoryStrategy,
-    before: &[u8],
-    original_tail: &Range<u64>,
-) -> File {
+fn append_to_partial_chunk(path: &Path, before: &[u8], original_tail: &Range<u64>) -> File {
     let tail = original_tail.start;
     let tail_end = original_tail.end;
     let file = File::open_rw_with_options(
         path,
-        FileAccessProperties::new()
-            .with_locking(FileLocking::Disabled)
-            .with_memory_strategy(memory),
+        FileAccessProperties::new().with_locking(FileLocking::Disabled),
     )
     .unwrap();
     let original_chunk = [17_i32, 18, 0, 0].map(i32::to_le_bytes).concat();

@@ -2,7 +2,7 @@ use std::fs;
 use std::ops::Range;
 use std::path::Path;
 
-use hdf5_pure::{AttrValue, File, FileAccessProperties, MemoryStrategy};
+use hdf5_pure::{AttrValue, File};
 use rstest::rstest;
 use test_util::global_heap::{self, Object};
 use test_util::group_info;
@@ -21,10 +21,9 @@ const GROUP_LIMIT: usize = 64;
 fn qualified_residual_links_allow_the_heap_parent_to_be_released(
     #[case] residual: Residual,
     #[values(KeeperEdit::Unchanged, KeeperEdit::Reconstruct)] keeper: KeeperEdit,
-    #[values(MemoryStrategy::Bounded, MemoryStrategy::Mirrored)] memory: MemoryStrategy,
 ) {
     let path = test_util::temp::temp_path("qualified-residual.h5");
-    let edit = ResidualEdit::open(&path, residual, memory);
+    let edit = ResidualEdit::open(&path, residual);
     keeper.stage(&edit.file);
     edit.commit();
     let parent = edit.parent();
@@ -52,10 +51,9 @@ fn qualified_residual_links_allow_the_heap_parent_to_be_released(
 fn unqualified_residual_links_preserve_the_heap_and_old_keeper(
     #[case] residual: Residual,
     #[values(KeeperEdit::Unchanged, KeeperEdit::Reconstruct)] keeper: KeeperEdit,
-    #[values(MemoryStrategy::Bounded, MemoryStrategy::Mirrored)] memory: MemoryStrategy,
 ) {
     let path = test_util::temp::temp_path("unqualified-residual.h5");
-    let edit = ResidualEdit::open(&path, residual, memory);
+    let edit = ResidualEdit::open(&path, residual);
     keeper.stage(&edit.file);
     edit.commit();
     edit.assert_parent_retained();
@@ -66,12 +64,9 @@ fn unqualified_residual_links_preserve_the_heap_and_old_keeper(
 #[rstest]
 #[case::removed_target(Residual::Gone)]
 #[case::cycle_to_removed_owner(Residual::Links(GroupLinks::CycleToRemovedOwner))]
-fn a_residual_link_preserves_the_deleted_heap_owner(
-    #[case] residual: Residual,
-    #[values(MemoryStrategy::Bounded, MemoryStrategy::Mirrored)] memory: MemoryStrategy,
-) {
+fn a_residual_link_preserves_the_deleted_heap_owner(#[case] residual: Residual) {
     let path = test_util::temp::temp_path("residual-owner.h5");
-    let edit = ResidualEdit::open(&path, residual, memory);
+    let edit = ResidualEdit::open(&path, residual);
     edit.commit();
     edit.assert_parent_retained();
     let protected = [
@@ -87,10 +82,9 @@ fn a_residual_link_preserves_the_deleted_heap_owner(
 #[case::cycle_to_removed_owner(Residual::Links(GroupLinks::CycleToRemovedOwner))]
 fn reconstructing_an_unreferenced_keeper_preserves_the_residual_heap_owner(
     #[case] residual: Residual,
-    #[values(MemoryStrategy::Bounded, MemoryStrategy::Mirrored)] memory: MemoryStrategy,
 ) {
     let path = test_util::temp::temp_path("residual-owner-replaced-keeper.h5");
-    let edit = ResidualEdit::open(&path, residual, memory);
+    let edit = ResidualEdit::open(&path, residual);
     KeeperEdit::Reconstruct.stage(&edit.file);
     edit.commit();
     edit.assert_parent_retained();
@@ -130,15 +124,11 @@ struct ResidualEdit {
 }
 
 impl ResidualEdit {
-    fn open(path: &Path, residual: Residual, memory: MemoryStrategy) -> Self {
+    fn open(path: &Path, residual: Residual) -> Self {
         let source = ResidualSource::write(path, residual);
         let before = fs::read(path).unwrap();
         source.assert_layout(&before, residual);
-        let file = File::open_rw_with_options(
-            path,
-            FileAccessProperties::new().with_memory_strategy(memory),
-        )
-        .unwrap();
+        let file = File::open_rw(path).unwrap();
         assert_eq!(
             file.dataset("gone").unwrap().read_string().unwrap(),
             ["removed"]
