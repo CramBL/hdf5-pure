@@ -5,6 +5,7 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
 
 use hdf5_pure_fs::__private::FileBackend;
+use rstest::rstest;
 use test_util::temp;
 use test_util_hdf5::dataset::Unlimited;
 
@@ -81,12 +82,17 @@ fn swmr_refresh_bounds_read_bytes_and_calls_on_large_dataset() {
     file.close().unwrap();
 }
 
-#[test]
-fn swmr_refresh_retries_transient_superblock_checksum_failures() {
-    let path = temp::temp_path("swmr-refresh-transient-checksum.h5");
+#[rstest]
+#[cfg_attr(
+    feature = "checksum",
+    case::checksum_mismatch(SuperblockFault::ChecksumMismatch)
+)]
+#[case::truncated(SuperblockFault::Truncated)]
+fn swmr_refresh_retries_transient_superblock_parse_failures(#[case] fault: SuperblockFault) {
+    let path = temp::temp_path("swmr-refresh-transient-superblock.h5");
     Unlimited::new("values", &(0..8).collect::<Vec<i32>>(), 4).pure_create(&path);
 
-    let (corrupt_bytes, _, _) = corrupted_superblock_bytes(&path);
+    let (corrupt_bytes, _) = fault.corrupted_superblock_bytes(&path);
     let attempts = Arc::new(AtomicUsize::new(0));
     let backend = FaultySwmrBackend {
         inner: FileBackend::open(&path).unwrap(),
@@ -133,13 +139,19 @@ fn swmr_refresh_retries_transient_superblock_checksum_failures() {
     file.close().unwrap();
 }
 
-#[test]
-fn swmr_refresh_preserves_previous_state_after_exhausted_checksum_retries() {
-    let path = temp::temp_path("swmr-refresh-exhausted-checksum.h5");
+#[rstest]
+#[cfg_attr(
+    feature = "checksum",
+    case::checksum_mismatch(SuperblockFault::ChecksumMismatch)
+)]
+#[case::truncated(SuperblockFault::Truncated)]
+fn swmr_refresh_preserves_previous_state_after_exhausted_superblock_parse_retries(
+    #[case] fault: SuperblockFault,
+) {
+    let path = temp::temp_path("swmr-refresh-exhausted-superblock.h5");
     Unlimited::new("values", &(0..8).collect::<Vec<i32>>(), 4).pure_create(&path);
 
-    let (mut corrupt_bytes, expected, computed) = corrupted_superblock_bytes(&path);
-    corrupt_bytes.truncate(64);
+    let (corrupt_bytes, expected_error) = fault.corrupted_superblock_bytes(&path);
     let attempts = Arc::new(AtomicUsize::new(0));
     let backend = FaultySwmrBackend {
         inner: FileBackend::open(&path).unwrap(),
@@ -168,12 +180,9 @@ fn swmr_refresh_preserves_previous_state_after_exhausted_checksum_retries() {
 
     let err = file.refresh().unwrap_err();
     let Error::Format(format_err) = err else {
-        panic!("expected FormatError::ChecksumMismatch, got {err:?}");
+        panic!("expected Error::Format({expected_error:?}), got {err:?}");
     };
-    assert_eq!(
-        format_err,
-        FormatError::ChecksumMismatch { expected, computed }
-    );
+    assert_eq!(format_err, expected_error);
     assert_eq!(attempts.load(Ordering::Relaxed), 100);
     assert_eq!(file.file_size(), before_size);
     assert_eq!(file.superblock().eof_address, before_eof);
@@ -228,12 +237,43 @@ fn swmr_refresh_preserves_previous_state_on_metadata_io_error() {
     file.close().unwrap();
 }
 
-fn corrupted_superblock_bytes(path: &Path) -> (Vec<u8>, u32, u32) {
-    let mut bytes = fs::read(path).unwrap();
-    let computed = u32::from_le_bytes(bytes[44..48].try_into().unwrap());
-    bytes[44] ^= 0xff;
-    let expected = u32::from_le_bytes(bytes[44..48].try_into().unwrap());
-    (bytes, expected, computed)
+#[derive(Clone, Copy, Debug)]
+enum SuperblockFault {
+    #[cfg(feature = "checksum")]
+    ChecksumMismatch,
+    Truncated,
+}
+
+impl SuperblockFault {
+    fn corrupted_superblock_bytes(self, path: &Path) -> (Vec<u8>, FormatError) {
+        let mut bytes = fs::read(path).unwrap();
+        assert!(bytes.len() >= Self::SUPERBLOCK_LEN);
+        match self {
+            #[cfg(feature = "checksum")]
+            Self::ChecksumMismatch => {
+                bytes.truncate(Self::SUPERBLOCK_LEN);
+                let computed = u32::from_le_bytes(*bytes.last_chunk().unwrap());
+                bytes[Self::SUPERBLOCK_LEN - 4] ^= 0xff;
+                let expected = u32::from_le_bytes(*bytes.last_chunk().unwrap());
+                (bytes, FormatError::ChecksumMismatch { expected, computed })
+            }
+            Self::Truncated => {
+                bytes.truncate(Self::TRUNCATED_LEN);
+                (
+                    bytes,
+                    FormatError::UnexpectedSourceEof {
+                        expected: Self::SUPERBLOCK_LEN as u64,
+                        available: Self::TRUNCATED_LEN as u64,
+                    },
+                )
+            }
+        }
+    }
+
+    // A version 3 superblock with 8-byte offsets and lengths is 48 bytes.
+    const SUPERBLOCK_LEN: usize = 48;
+    // Past the 15-byte candidate prefix and shorter than the 48-byte superblock.
+    const TRUNCATED_LEN: usize = 30;
 }
 
 #[derive(Default)]
