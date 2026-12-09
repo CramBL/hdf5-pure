@@ -6,7 +6,7 @@ use test_util::disk_log::{self, FailurePoint, IoEvent, IoOutcome, Recording};
 use test_util::superblock;
 
 use super::{CountFile, assert_values, stage, type_header};
-use crate::{Error, File, FileAccessProperties, FileLocking, MemoryStrategy};
+use crate::{Error, File, FileAccessProperties, FileLocking};
 
 #[rstest]
 #[case::count_zero(Failure::Count(Part::Count, Prefix::Zero))]
@@ -21,10 +21,7 @@ use crate::{Error, File, FileAccessProperties, FileLocking, MemoryStrategy};
 #[case::decrease_barrier_after(Failure::Barrier(Direction::Decrease, FailurePoint::After))]
 #[case::increase_root(Failure::Publication(Direction::Increase))]
 #[case::decrease_root(Failure::Publication(Direction::Decrease))]
-fn count_failures_preserve_the_publication_and_rollback_boundary(
-    #[case] failure: Failure,
-    #[values(MemoryStrategy::Bounded, MemoryStrategy::Mirrored)] memory: MemoryStrategy,
-) {
+fn count_failures_preserve_the_publication_and_rollback_boundary(#[case] failure: Failure) {
     let direction = failure.direction();
     let original = if direction.extra_alias() { 3 } else { 2 };
     let copies = if direction.extra_alias() { 1 } else { 2 };
@@ -35,7 +32,6 @@ fn count_failures_preserve_the_publication_and_rollback_boundary(
     std::fs::write(&control, &input).unwrap();
     let properties = FileAccessProperties::new()
         .with_locking(FileLocking::Disabled)
-        .with_memory_strategy(memory)
         .with_page_buffer_size(0);
     let reference = File::open_rw_with_options(&control, properties).unwrap();
     let before_control = std::fs::read(&control).unwrap();

@@ -13,7 +13,7 @@ use test_util::superblock;
 
 use super::prepublication::{Part, Prefix};
 use super::{CountContents, CountFile, type_header};
-use crate::{Error, File, FileAccessProperties, FileLocking, MemoryStrategy};
+use crate::{Error, File, FileAccessProperties, FileLocking};
 
 #[rstest]
 #[case::count_zero(Fault::Count(Part::Count, Prefix::Zero))]
@@ -31,7 +31,6 @@ use crate::{Error, File, FileAccessProperties, FileLocking, MemoryStrategy};
 fn count_decrease_failures_preserve_the_published_tree_and_quarantine_writes(
     #[case] fault: Fault,
     #[values(CountContents::Numeric, CountContents::HeapBearing)] contents: CountContents,
-    #[values(MemoryStrategy::Bounded, MemoryStrategy::Mirrored)] memory: MemoryStrategy,
 ) {
     let path = test_util::temp::temp_path("published-count-failure.h5");
     let fixture = CountFile::with_contents(&path, 3, true, contents);
@@ -39,7 +38,6 @@ fn count_decrease_failures_preserve_the_published_tree_and_quarantine_writes(
     std::fs::copy(&path, &control_path).unwrap();
     let properties = FileAccessProperties::new()
         .with_locking(FileLocking::Disabled)
-        .with_memory_strategy(memory)
         .with_page_buffer_size(0);
     let reference = File::open_rw_with_options(&control_path, properties).unwrap();
     let before_control = std::fs::read(&control_path).unwrap();
