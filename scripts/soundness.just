@@ -44,11 +44,11 @@ miri $MIRIFLAGS="-Zmiri-strict-provenance": miri-toolchain
     CARGO_TARGET_DIR="target/{{ NIGHTLY }}" cargo +{{ NIGHTLY }} miri test --locked \
         -p hdf5-pure --no-default-features --features {{ MIRI_MAT_FEATURES }} --lib -- \
         {{ MIRI_MAT_FAMILIES }}
-    # Check primitive copies into initialized vectors and their spare capacity, and primitive encoding
-    # through dataset, attribute, and append callers.
+    # Check the single-threaded cache lock in `hdf5-pure`.
     CARGO_TARGET_DIR="target/{{ NIGHTLY }}" cargo +{{ NIGHTLY }} miri test --locked \
         -p hdf5-pure --no-default-features --features {{ MIRI_MEMORY_FEATURES }} --lib -- \
         {{ MIRI_MEMORY_FAMILIES }}
+    # Check primitive byte copies, numeric conversion, and dense assembly in `hdf5-pure-data`.
     CARGO_TARGET_DIR="target/{{ NIGHTLY }}" cargo +{{ NIGHTLY }} miri test --locked \
         -p hdf5-pure-data --no-default-features --lib -- \
         {{ MIRI_DATA_FAMILIES }}
