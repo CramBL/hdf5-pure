@@ -54,14 +54,12 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 ### Changed
 
 - **Breaking:** `File::open` and `File::open_with_options` read files on demand with positioned I/O
-  without buffering the whole file in memory. `File::as_bytes` returns an empty slice for files
-  opened through them, configured metadata caches apply, and reads fetch live regions as accessed
-  ([#1515](https://github.com/CramBL/hdf5-pure/pull/1515)).
+  without buffering the whole file in memory. Configured metadata caches apply, and reads fetch live
+  regions as accessed ([#1515](https://github.com/CramBL/hdf5-pure/pull/1515)).
 - **Breaking:** `File::open_swmr` and `File::open_swmr_with_options` read files on demand with
-  positioned I/O without buffering the whole file in memory. `File::as_bytes` returns an empty
-  slice for SWMR readers, configured metadata caches apply, and `File::refresh` updates the file
-  length and superblock without re-reading dataset storage while invalidating cached metadata on
-  success ([#1515](https://github.com/CramBL/hdf5-pure/pull/1515)).
+  positioned I/O without buffering the whole file in memory. Configured metadata caches apply, and
+  `File::refresh` updates the file length and superblock without re-reading dataset storage while
+  invalidating cached metadata on success ([#1515](https://github.com/CramBL/hdf5-pure/pull/1515)).
 - **Breaking:** `FilterDisposition::BypassedRaw` is renamed to `PipelineBypassed`
   ([#1474](https://github.com/CramBL/hdf5-pure/pull/1474)).
 - **Breaking:** `MessageRecordLayout::PLAIN` is renamed to `CREATION_ORDER_UNTRACKED`, and
@@ -86,6 +84,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 - `File::open_streaming` and its options constructor are deprecated aliases for `File::open`
   ([#1515](https://github.com/CramBL/hdf5-pure/pull/1515)).
+
+### Removed
+
+- **Breaking:** `File::as_bytes` is removed ([#1515](https://github.com/CramBL/hdf5-pure/pull/1515)).
 
 ### Fixed
 

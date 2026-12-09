@@ -75,7 +75,7 @@ fn resident_opening_preserves_complete_extension_values(
             [11, 22, 33, 44]
         );
     }
-    assert_eq!(file.as_bytes(), fixture.bytes);
+    assert_in_memory_bytes(&file, &fixture.bytes);
     file.close().unwrap();
 }
 
@@ -135,11 +135,11 @@ fn a_complete_resident_open_retains_only_selected_extension_facts(#[case] versio
     );
     eprintln!("{version:?}: complete resident opening {measured}; prior {control}");
     assert_file(&current, &fixture.info);
-    assert_eq!(current.as_bytes(), fixture.bytes);
+    assert_in_memory_bytes(&current, &fixture.bytes);
     assert_eq!(prior.cached_info.as_ref(), Some(&fixture.info));
     let prior = prior.into_file();
     assert_file(&prior, &fixture.info);
-    assert_eq!(prior.as_bytes(), fixture.bytes);
+    assert_in_memory_bytes(&prior, &fixture.bytes);
     current.close().unwrap();
     prior.close().unwrap();
 }
@@ -480,6 +480,13 @@ fn assert_file(file: &File, info: &FileSpaceInfo) {
             }],
         })
     );
+}
+
+fn assert_in_memory_bytes(file: &File, expected: &[u8]) {
+    let Backend::InMemory(bytes) = &file.inner.backend else {
+        panic!("expected in-memory backend");
+    };
+    assert_eq!(bytes, expected);
 }
 
 #[cfg(any(target_arch = "x86_64", target_arch = "aarch64"))]
