@@ -4,8 +4,7 @@ expression: report
 ---
 Configuration
   Property                   Value
-  -------------------------  -------
-  Memory strategy            Bounded
+  -------------------------  -----
   Attribute owner            Group
   Initial attribute storage  Dense
 
