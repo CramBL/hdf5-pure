@@ -41,7 +41,7 @@ fn published_count_failures_restore_complete_v1_v2_headers_and_earlier_batch_ent
         .with_locking(FileLocking::Disabled)
         .with_page_buffer_size(0);
     let reference = File::open_rw_with_options(&control_path, properties).unwrap();
-    let before_control = std::fs::read(&control_path).unwrap();
+    let before_control = reference.disk_bytes().unwrap();
     for &address in &addresses {
         version.assert_header(&before_control, address, &version.header(3));
     }
@@ -49,7 +49,7 @@ fn published_count_failures_restore_complete_v1_v2_headers_and_earlier_batch_ent
     disk_log::start();
     reference.commit().unwrap();
     let recording = disk_log::finish();
-    let published = std::fs::read(&control_path).unwrap();
+    let published = reference.disk_bytes().unwrap();
     let publication = recording
         .events
         .iter()
@@ -105,7 +105,7 @@ fn published_count_failures_restore_complete_v1_v2_headers_and_earlier_batch_ent
     };
     assert!(schedule.event() > publication);
     let file = File::open_rw_with_options(&path, properties).unwrap();
-    let before = std::fs::read(&path).unwrap();
+    let before = file.disk_bytes().unwrap();
     stage_batch(&file, targets);
     disk_log::start();
     schedule.inject(&recording);
@@ -152,7 +152,7 @@ fn published_count_failures_restore_complete_v1_v2_headers_and_earlier_batch_ent
         }
     }
     version.assert_header(&issued, last, &expected);
-    let after = std::fs::read(&path).unwrap();
+    let after = file.disk_bytes().unwrap();
     let mut replay = before;
     for operation in &failed.operations {
         operation.apply(&mut replay);
@@ -206,7 +206,7 @@ fn published_count_failures_restore_complete_v1_v2_headers_and_earlier_batch_ent
         }
     );
     assert_batch_values(&file, targets);
-    postpublication::assert_quarantined(&file, &path, &after);
+    postpublication::assert_quarantined(&file, &after);
     drop(file);
     File::clear_status_flags(&path).unwrap();
     let reopened = File::open(&path).unwrap();

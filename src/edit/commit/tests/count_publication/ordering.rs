@@ -25,7 +25,7 @@ fn public_commits_order_source_counts_around_tree_publication(
             .with_page_buffer_size(0),
     )
     .unwrap();
-    let before = std::fs::read(&path).unwrap();
+    let before = file.disk_bytes().unwrap();
     fixture.assert_header(&before, original);
     assert_eq!(file.dataset("source").unwrap().read_f64().unwrap(), [17.0]);
     support::stage(&file, copies, extra_alias, remove_source);
@@ -33,7 +33,7 @@ fn public_commits_order_source_counts_around_tree_publication(
     file.commit().unwrap();
     let recording = disk_log::finish();
     assert!(!file.has_staged_edits());
-    let after = std::fs::read(&path).unwrap();
+    let after = file.disk_bytes().unwrap();
     fixture.assert_publication(&before, &recording.operations, &after, count);
     let sections = file.reusable_free_sections().unwrap();
     assert!(sections.sections().iter().all(|section| {

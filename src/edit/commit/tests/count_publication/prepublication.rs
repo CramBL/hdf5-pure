@@ -34,7 +34,7 @@ fn count_failures_preserve_the_publication_and_rollback_boundary(#[case] failure
         .with_locking(FileLocking::Disabled)
         .with_page_buffer_size(0);
     let reference = File::open_rw_with_options(&control, properties).unwrap();
-    let before_control = std::fs::read(&control).unwrap();
+    let before_control = reference.disk_bytes().unwrap();
     support::stage(&reference, copies, direction.extra_alias(), false);
     disk_log::start();
     reference.commit().unwrap();
@@ -42,14 +42,14 @@ fn count_failures_preserve_the_publication_and_rollback_boundary(#[case] failure
     fixture.assert_publication(
         &before_control,
         &recording.operations,
-        &std::fs::read(&control).unwrap(),
+        &reference.disk_bytes().unwrap(),
         if direction.extra_alias() { 2 } else { 3 },
     );
     let schedule = Schedule::new(&recording, &fixture, failure);
     reference.close().unwrap();
 
     let file = File::open_rw_with_options(&path, properties).unwrap();
-    let before = std::fs::read(&path).unwrap();
+    let before = file.disk_bytes().unwrap();
     let free = file.reusable_free_sections().unwrap();
     support::stage(&file, copies, direction.extra_alias(), false);
     disk_log::start();
@@ -100,7 +100,7 @@ fn count_failures_preserve_the_publication_and_rollback_boundary(#[case] failure
     } else {
         assert_eq!(sections, free);
     }
-    let after = std::fs::read(&path).unwrap();
+    let after = file.disk_bytes().unwrap();
     let mut replay = before.clone();
     for operation in &failed.operations {
         operation.apply(&mut replay);
@@ -133,7 +133,7 @@ fn count_failures_preserve_the_publication_and_rollback_boundary(#[case] failure
         );
         assert!(file.has_staged_edits());
         assert!(disk_log::finish().events.is_empty());
-        assert_eq!(std::fs::read(&path).unwrap(), after);
+        assert_eq!(file.disk_bytes().unwrap(), after);
         drop(file);
         File::clear_status_flags(&path).unwrap();
         let file = File::open(&path).unwrap();

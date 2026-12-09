@@ -20,7 +20,7 @@ fn public_heap_later_failure_allows_fresh_heap_reclamation_in_the_same_editor() 
     let (original, published, control) =
         support::successful_commit(&control_path, &parents, HeapWrite::Move);
     let file = support::open_editor(&path, HeapWrite::Move);
-    assert_eq!(fs::read(&path).unwrap(), original);
+    assert_eq!(file.disk_bytes().unwrap(), original);
     support::assert_original_values(&file);
     let mut labels = file.dataset("keep").unwrap();
     let mut numbers = file.dataset("numbers").unwrap();
@@ -51,7 +51,7 @@ fn public_heap_later_failure_allows_fresh_heap_reclamation_in_the_same_editor() 
     support::assert_io(*source, "injected disk write failure");
     assert_later_failure(&control, &failed, event, &original, completed, restored);
 
-    let after_failure = fs::read(&path).unwrap();
+    let after_failure = file.disk_bytes().unwrap();
     assert_eq!(
         support::replay_prefix(&failed, &original, failed.events.len()),
         after_failure
@@ -71,7 +71,7 @@ fn public_heap_later_failure_allows_fresh_heap_reclamation_in_the_same_editor() 
     disk_log::start();
     file.commit().unwrap();
     assert!(disk_log::finish().events.is_empty());
-    assert_eq!(fs::read(&path).unwrap(), after_failure);
+    assert_eq!(file.disk_bytes().unwrap(), after_failure);
 
     let replacement = [
         global_heap_fixture::reference(8, completed, 91),
@@ -96,7 +96,7 @@ fn public_heap_later_failure_allows_fresh_heap_reclamation_in_the_same_editor() 
     let new_commit = disk_log::finish();
     assert!(!new_commit.operations.is_empty());
     assert!(!file.has_staged_edits());
-    let after_followup = fs::read(&path).unwrap();
+    let after_followup = file.disk_bytes().unwrap();
     assert_eq!(
         support::replay_prefix(&new_commit, &after_failure, new_commit.events.len()),
         after_followup
