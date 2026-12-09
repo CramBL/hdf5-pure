@@ -2,9 +2,10 @@
 
 use test_util::snapshot::text::{Report, Value};
 
-use super::{
-    ChurnReport, Coverage, DeletionWave, FinalState, HEADROOM_BYTES, HIGH_WATER_BYTES,
-    LOW_WATER_BYTES, MAX_FILE_BYTES, ReopenCheckpoint,
+use super::epoch::Coverage;
+use super::workload::{
+    ChurnReport, DeletionWave, FinalState, HEADROOM_BYTES, HIGH_WATER_BYTES, LOW_WATER_BYTES,
+    MAX_FILE_BYTES, ReopenCheckpoint,
 };
 
 impl ChurnReport {
