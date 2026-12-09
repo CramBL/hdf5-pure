@@ -74,7 +74,7 @@ const ROWS: u64 = CHUNK_ROWS * CHUNKS;
 /// A dataset of 128 chunks of 8 KiB: eight times the default 16 slots, and
 /// exactly the default 1 MiB, so the slot count is what binds.
 fn oversized_file_bytes() -> Vec<u8> {
-    let data: Vec<f64> = (0..(ROWS * COLS)).map(|i| i as f64).collect();
+    let data = oversized_values();
     let mut b = FileBuilder::new();
     b.create_dataset("grid")
         .with_f64_data(&data)
@@ -91,6 +91,10 @@ fn oversized_file() -> File {
     .unwrap()
 }
 
+fn oversized_values() -> Vec<f64> {
+    (0..(ROWS * COLS)).map(|i| i as f64).collect()
+}
+
 /// The figure the eviction count cannot give.
 ///
 /// A read visits each of its chunks once and stops offering once it has filled
@@ -101,7 +105,7 @@ fn oversized_file() -> File {
 fn a_read_larger_than_the_cache_reports_rejections_and_no_evictions() {
     let file = oversized_file();
     let ds = file.dataset("grid").unwrap();
-    let _ = ds.read_f64().unwrap();
+    assert_eq!(ds.read_f64().unwrap(), oversized_values());
 
     let stats = ds.chunk_cache_stats();
     let slots = ds.chunk_cache_config().max_slots() as u64;
@@ -128,12 +132,14 @@ fn a_windowed_read_reports_the_reverse_of_a_whole_one() {
     let ds = file.dataset("grid").unwrap();
     let slots = ds.chunk_cache_config().max_slots() as u64;
 
+    let mut read = Vec::with_capacity(usize::try_from(ROWS * COLS).unwrap());
     let mut row = 0;
     while row < ROWS {
         let n = 40.min(ROWS - row);
-        let _ = ds.read_f64_rows(row, n).unwrap();
+        read.extend(ds.read_f64_rows(row, n).unwrap());
         row += n;
     }
+    assert_eq!(read, oversized_values());
 
     let stats = ds.chunk_cache_stats();
     // Every chunk is placed once; all but the last `max_slots` are then evicted.
@@ -153,12 +159,13 @@ fn a_windowed_read_reports_the_reverse_of_a_whole_one() {
 fn a_repeat_read_hits_every_chunk_the_first_read_retained() {
     let file = oversized_file();
     let ds = file.dataset("grid").unwrap();
-    let _ = ds.read_f64().unwrap();
+    let expected = oversized_values();
+    assert_eq!(ds.read_f64().unwrap(), expected);
     let slots = ds.chunk_cache_config().max_slots() as u64;
     assert_eq!(ds.chunk_cache_stats().cached_chunks() as u64, slots);
 
     ds.reset_chunk_cache_stats();
-    let _ = ds.read_f64().unwrap();
+    assert_eq!(ds.read_f64().unwrap(), expected);
 
     let stats = ds.chunk_cache_stats();
     assert_eq!(stats.hits(), slots);
@@ -181,11 +188,12 @@ fn a_dataset_read_over_and_over_keeps_hitting_what_it_retained() {
     let file = oversized_file();
     let ds = file.dataset("grid").unwrap();
     let slots = ds.chunk_cache_config().max_slots() as u64;
-    let _ = ds.read_f64().unwrap();
+    let expected = oversized_values();
+    assert_eq!(ds.read_f64().unwrap(), expected);
 
     for pass in 2..=5 {
         ds.reset_chunk_cache_stats();
-        let _ = ds.read_f64().unwrap();
+        assert_eq!(ds.read_f64().unwrap(), expected);
         let stats = ds.chunk_cache_stats();
         assert_eq!(stats.hits(), slots, "read {pass} hit a different count");
         // Steady state costs nothing: no chunk is placed and none given up.
@@ -206,14 +214,20 @@ fn a_read_that_wants_different_chunks_still_takes_the_slots() {
     let ds = file.dataset("grid").unwrap();
     let slots = ds.chunk_cache_config().max_slots() as u64;
 
+    let expected = oversized_values();
+
     // Fill from the head of the dataset, repeatedly, so the set is settled.
-    let _ = ds.read_f64().unwrap();
-    let _ = ds.read_f64().unwrap();
+    assert_eq!(ds.read_f64().unwrap(), expected);
+    assert_eq!(ds.read_f64().unwrap(), expected);
     assert_eq!(ds.chunk_cache_stats().cached_chunks() as u64, slots);
 
     // Now ask for the far end, which none of that retained.
     ds.reset_chunk_cache_stats();
-    let _ = ds.read_f64_rows(ROWS - 200, 200).unwrap();
+    let tail_start = usize::try_from((ROWS - 200) * COLS).unwrap();
+    assert_eq!(
+        ds.read_f64_rows(ROWS - 200, 200).unwrap(),
+        expected[tail_start..]
+    );
 
     let stats = ds.chunk_cache_stats();
     assert_eq!(
@@ -237,7 +251,7 @@ fn a_chunk_larger_than_the_byte_budget_is_counted_apart_from_rejections() {
     )
     .unwrap();
     let ds = file.dataset("chunked").unwrap();
-    let _ = ds.read_i32().unwrap();
+    assert_eq!(ds.read_i32().unwrap(), (0..256).collect::<Vec<i32>>());
 
     let stats = ds.chunk_cache_stats();
     assert_eq!(stats.cached_chunks(), 0);
@@ -255,7 +269,7 @@ fn a_disabled_cache_counts_no_rejections_for_chunks_it_never_wanted() {
     )
     .unwrap();
     let ds = file.dataset("chunked").unwrap();
-    let _ = ds.read_i32().unwrap();
+    assert_eq!(ds.read_i32().unwrap(), (0..256).collect::<Vec<i32>>());
 
     let stats = ds.chunk_cache_stats();
     assert_eq!(stats.misses(), 8);
@@ -268,7 +282,7 @@ fn a_disabled_cache_counts_no_rejections_for_chunks_it_never_wanted() {
 fn resetting_the_counters_leaves_the_retained_chunks_in_place() {
     let file = oversized_file();
     let ds = file.dataset("grid").unwrap();
-    let _ = ds.read_f64().unwrap();
+    assert_eq!(ds.read_f64().unwrap(), oversized_values());
 
     let before = ds.chunk_cache_stats();
     assert!(before.misses() > 0);

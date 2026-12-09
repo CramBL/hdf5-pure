@@ -17,13 +17,13 @@ const MAX_READ_BYTES: u64 = 1 << 20; // 1 MiB
 
 fuzz_target!(|data: &[u8]| {
     if let Ok(file) = File::from_bytes(data.to_vec()) {
-        let _ = file.superblock();
+        std::hint::black_box(file.superblock());
         exercise_group(&file, &file.root(), "", 0);
     }
 });
 
 fn exercise_group(file: &File, group: &Group, path: &str, depth: usize) {
-    let _ = group.attrs();
+    group.attrs().ok();
 
     if let Ok(datasets) = group.datasets() {
         for name in datasets.iter().take(MAX_CHILDREN_PER_GROUP) {
@@ -55,8 +55,8 @@ fn exercise_group(file: &File, group: &Group, path: &str, depth: usize) {
 fn exercise_dataset(dataset: &Dataset) {
     let shape = dataset.shape();
     let dtype = dataset.dtype();
-    let _ = dataset.attrs();
-    let _ = dataset.chunk_cache_stats();
+    dataset.attrs().ok();
+    std::hint::black_box(dataset.chunk_cache_stats());
 
     let Ok(shape) = shape else {
         return;
@@ -88,37 +88,37 @@ fn exercise_dataset(dataset: &Dataset) {
 
     match dtype {
         DType::F32 => {
-            let _ = dataset.read_f32();
+            dataset.read_f32().ok();
         }
         DType::F64 => {
-            let _ = dataset.read_f64();
+            dataset.read_f64().ok();
         }
         DType::I8 => {
-            let _ = dataset.read_i8();
+            dataset.read_i8().ok();
         }
         DType::I16 => {
-            let _ = dataset.read_i16();
+            dataset.read_i16().ok();
         }
         DType::I32 => {
-            let _ = dataset.read_i32();
+            dataset.read_i32().ok();
         }
         DType::I64 => {
-            let _ = dataset.read_i64();
+            dataset.read_i64().ok();
         }
         DType::U8 => {
-            let _ = dataset.read_u8();
+            dataset.read_u8().ok();
         }
         DType::U16 => {
-            let _ = dataset.read_u16();
+            dataset.read_u16().ok();
         }
         DType::U32 => {
-            let _ = dataset.read_u32();
+            dataset.read_u32().ok();
         }
         DType::U64 => {
-            let _ = dataset.read_u64();
+            dataset.read_u64().ok();
         }
         DType::String => {
-            let _ = dataset.read_string();
+            dataset.read_string().ok();
         }
         _ => {}
     }
