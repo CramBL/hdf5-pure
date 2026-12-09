@@ -142,8 +142,11 @@ fn std_message_type_reexport_and_base_address_get_are_public() {
 }
 
 #[cfg(feature = "std")]
+#[expect(
+    deprecated,
+    reason = "checks that deprecated MessageType names remain usable"
+)]
 #[test]
-#[allow(deprecated)]
 fn deprecated_message_type_names_remain_usable() {
     let named: hdf5_pure::MessageType = hdf5_pure::MessageType::Datatype;
     let unknown: hdf5_pure::MessageType = hdf5_pure::MessageType::Unknown(0x00FF);
