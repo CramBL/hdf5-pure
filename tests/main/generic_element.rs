@@ -133,13 +133,6 @@ fn store_group<T: H5Element>(g: &mut hdf5_pure::GroupBuilder, name: &str, values
     g.create_dataset(name).with_data(values);
 }
 
-/// `_ = Dataset::read` keeps the import used even if the inherent method is
-/// renamed; serves as a compile-time signature check.
-#[allow(dead_code)]
-fn signature_check(ds: &Dataset) -> Result<Vec<u8>, Error> {
-    ds.read::<u8>()
-}
-
 #[rstest]
 #[case::unsigned_big_endian(false, DatatypeByteOrder::BigEndian, &[0, 42, 1, 0], &[42, 255], &[42, 127])]
 #[case::unsigned_little_endian(false, DatatypeByteOrder::LittleEndian, &[42, 0, 0, 1], &[42, 255], &[42, 127])]
@@ -329,3 +322,4 @@ fn byte_array_type(width: u32) -> Datatype {
 }
 
 const ARRAY_CLASS: u8 = 10;
+const _: fn(&Dataset) -> Result<Vec<u8>, Error> = Dataset::read::<u8>;
