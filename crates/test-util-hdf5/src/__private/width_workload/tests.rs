@@ -16,6 +16,7 @@ use hdf5_pure_format::__private::LinkInfoMessage;
 use rstest::rstest;
 use test_util::range;
 
+use super::case;
 use crate::__private::width_workload::{Case, Index, Phase, Unsupported};
 use crate::file_space::persisted::PersistedStrategy;
 use crate::storage;
@@ -166,7 +167,7 @@ fn schema_validation_detects_equal_values_with_a_different_datatype() {
     let file = File::open(&path).unwrap();
     let dataset = file.dataset("different").unwrap();
     assert_eq!(dataset.read_i32().unwrap(), [13; 32]);
-    super::assert_schema(&dataset, Datatype::FixedPoint(FixedPointType::i32()), 32);
+    case::assert_schema(&dataset, Datatype::FixedPoint(FixedPointType::i32()), 32);
 }
 
 #[test]
@@ -183,7 +184,7 @@ fn schema_validation_detects_equal_values_with_a_different_shape() {
     let file = File::open(&path).unwrap();
     let dataset = file.dataset("different").unwrap();
     assert_eq!(dataset.read_i32().unwrap(), [13; 32]);
-    super::assert_schema(&dataset, Datatype::FixedPoint(FixedPointType::i32()), 32);
+    case::assert_schema(&dataset, Datatype::FixedPoint(FixedPointType::i32()), 32);
 }
 
 fn lifecycle(case: Case) {
