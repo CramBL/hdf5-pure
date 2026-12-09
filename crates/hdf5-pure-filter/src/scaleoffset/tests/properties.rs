@@ -11,8 +11,8 @@ use proptest::prelude::*;
 use proptest::test_runner::FileFailurePersistence;
 use rstest::rstest;
 
-use super as tests;
 use super::super::{self as scaleoffset, ScaleOffsetByteOrder};
+use super::support;
 
 proptest! {
     #![proptest_config(ProptestConfig {
@@ -81,9 +81,9 @@ proptest! {
         decimals in 1i32..=5,
     ) {
         let raw: Vec<u8> = values.iter().flat_map(|value| value.to_le_bytes()).collect();
-        let filter = tests::float_filter(8, decimals, scaleoffset::ORDER_LE, u32::try_from(values.len()).unwrap());
-        let encoded = tests::compress(&raw, &filter).unwrap();
-        let decoded = tests::decompress(&encoded, &filter, None).unwrap();
+        let filter = support::float_filter(8, decimals, scaleoffset::ORDER_LE, u32::try_from(values.len()).unwrap());
+        let encoded = support::compress(&raw, &filter).unwrap();
+        let decoded = support::decompress(&encoded, &filter, None).unwrap();
         prop_assert_eq!(decoded.len(), raw.len());
         let (chunks, remainder) = decoded.as_chunks::<8>();
         prop_assert!(remainder.is_empty());
@@ -129,7 +129,7 @@ fn packed_offset_boundaries(
 #[case::i64_full_range(IntegerValues::I64(vec![i64::MIN, i64::MAX]), 64)]
 fn integer_roundtrip_boundaries(#[case] values: IntegerValues, #[case] minbits: u32) {
     let (raw, filter) = values.encode();
-    let encoded = tests::compress(&raw, &filter).unwrap();
+    let encoded = support::compress(&raw, &filter).unwrap();
     assert_eq!(
         u32::from_le_bytes(encoded[..4].try_into().unwrap()),
         minbits
@@ -137,7 +137,7 @@ fn integer_roundtrip_boundaries(#[case] values: IntegerValues, #[case] minbits: 
     if minbits == filter[scaleoffset::PARM_SIZE] * 8 {
         assert_eq!(&encoded[scaleoffset::HEADER_LEN..], raw);
     }
-    assert_eq!(tests::decompress(&encoded, &filter, None).unwrap(), raw);
+    assert_eq!(support::decompress(&encoded, &filter, None).unwrap(), raw);
 }
 
 /// Integer payloads with matching signedness, width, and byte order.
@@ -155,8 +155,8 @@ enum IntegerValues {
 impl IntegerValues {
     fn assert_roundtrip(&self) {
         let (raw, filter) = self.encode();
-        let encoded = tests::compress(&raw, &filter).unwrap();
-        assert_eq!(tests::decompress(&encoded, &filter, None).unwrap(), raw);
+        let encoded = support::compress(&raw, &filter).unwrap();
+        assert_eq!(support::decompress(&encoded, &filter, None).unwrap(), raw);
     }
 
     /// Returns element bytes and lossless filter parameters for the selected scalar type.
@@ -205,7 +205,7 @@ impl IntegerValues {
         };
         (
             raw,
-            tests::int_filter(size, signed, order, u32::try_from(len).unwrap()),
+            support::int_filter(size, signed, order, u32::try_from(len).unwrap()),
         )
     }
 }
