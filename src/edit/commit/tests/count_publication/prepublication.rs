@@ -5,7 +5,7 @@ use rstest::rstest;
 use test_util::disk_log::{self, FailurePoint, IoEvent, IoOutcome, Recording};
 use test_util::superblock;
 
-use super::{CountFile, assert_values, stage, type_header};
+use super::support::{self, CountFile};
 use crate::{Error, File, FileAccessProperties, FileLocking};
 
 #[rstest]
@@ -35,7 +35,7 @@ fn count_failures_preserve_the_publication_and_rollback_boundary(#[case] failure
         .with_page_buffer_size(0);
     let reference = File::open_rw_with_options(&control, properties).unwrap();
     let before_control = std::fs::read(&control).unwrap();
-    stage(&reference, copies, direction.extra_alias(), false);
+    support::stage(&reference, copies, direction.extra_alias(), false);
     disk_log::start();
     reference.commit().unwrap();
     let recording = disk_log::finish();
@@ -51,7 +51,7 @@ fn count_failures_preserve_the_publication_and_rollback_boundary(#[case] failure
     let file = File::open_rw_with_options(&path, properties).unwrap();
     let before = std::fs::read(&path).unwrap();
     let free = file.reusable_free_sections().unwrap();
-    stage(&file, copies, direction.extra_alias(), false);
+    support::stage(&file, copies, direction.extra_alias(), false);
     disk_log::start();
     schedule.inject(&recording);
     let error = file.commit().unwrap_err();
@@ -64,10 +64,10 @@ fn count_failures_preserve_the_publication_and_rollback_boundary(#[case] failure
             failed.operations[operation].apply(&mut issued);
         }
     }
-    let mut expected = type_header(original);
+    let mut expected = support::type_header(original);
     match failure {
         Failure::Count(part, prefix) => {
-            let updated = type_header(3);
+            let updated = support::type_header(3);
             let field = match part {
                 Part::Checksum => {
                     expected[12..16].copy_from_slice(&updated[12..16]);
@@ -78,7 +78,7 @@ fn count_failures_preserve_the_publication_and_rollback_boundary(#[case] failure
             expected[field..field + prefix.bytes()]
                 .copy_from_slice(&updated[field..field + prefix.bytes()]);
         }
-        Failure::Barrier(_, _) | Failure::Publication(_) => expected = type_header(3),
+        Failure::Barrier(_, _) | Failure::Publication(_) => expected = support::type_header(3),
     }
     let start = usize::try_from(fixture.target).unwrap();
     assert_eq!(&issued[start..start + expected.len()], expected);
@@ -161,16 +161,16 @@ fn count_failures_preserve_the_publication_and_rollback_boundary(#[case] failure
     } else {
         assert_eq!(&after[..before.len()], before);
         file.commit().unwrap();
-        stage(&file, copies, direction.extra_alias(), false);
+        support::stage(&file, copies, direction.extra_alias(), false);
         file.commit().unwrap();
-        assert_values(&file, copies, false);
+        support::assert_values(&file, copies, false);
         file.close().unwrap();
         fixture.assert_header(
             &std::fs::read(&path).unwrap(),
             if direction.extra_alias() { 2 } else { 3 },
         );
         let file = File::open(&path).unwrap();
-        assert_values(&file, copies, false);
+        support::assert_values(&file, copies, false);
         file.close().unwrap();
     }
 }
@@ -250,7 +250,7 @@ impl Schedule {
             Failure::Count(part, prefix) => {
                 let field = fixture.target
                     + match part {
-                        Part::Checksum => type_header(fixture.original).len() as u64 - 4,
+                        Part::Checksum => support::type_header(fixture.original).len() as u64 - 4,
                         Part::Count => 12,
                     };
                 let (event, relative) = recording.events[..publication]
