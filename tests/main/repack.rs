@@ -11,7 +11,6 @@ use hdf5_pure::FileAccessProperties;
 use hdf5_pure::FileSpacePageSize;
 use hdf5_pure::FileSpaceSettings;
 use hdf5_pure::FormatError;
-use hdf5_pure::MemoryStrategy;
 use hdf5_pure::PartialEdgeFiltering;
 use hdf5_pure::PersistedFreeSpacePolicy;
 use hdf5_pure::SuperblockVersion;
@@ -781,7 +780,7 @@ fn output_settings_follow_the_override_then_source_then_builder_default(
 #[rstest]
 #[case::preserved(None)]
 #[case::new_page_size(Some(8192))]
-fn persistent_page_output_supports_strict_bounded_editing(#[case] page_size: Option<u64>) {
+fn persistent_page_output_supports_strict_editing(#[case] page_size: Option<u64>) {
     let dir = tempfile::tempdir().unwrap();
     let src = dir.path().join("src.h5");
     let dst = dir.path().join("dst.h5");
@@ -807,7 +806,6 @@ fn persistent_page_output_supports_strict_bounded_editing(#[case] page_size: Opt
     let file = File::open_rw_with_options(
         &dst,
         FileAccessProperties::new()
-            .with_memory_strategy(MemoryStrategy::Bounded)
             .with_persisted_free_space_policy(PersistedFreeSpacePolicy::Strict),
     )
     .unwrap();
