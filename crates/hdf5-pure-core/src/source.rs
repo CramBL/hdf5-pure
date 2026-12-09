@@ -412,11 +412,12 @@ impl MetadataCacheStats {
         self.evictions
     }
 
-    /// Returns the number of entries invalidated by overlapping in-place writes or SWMR refreshes.
+    /// Returns the number of entries invalidated by overlapping in-place writes, SWMR refreshes,
+    /// or SWMR checksum-mismatch retries.
     ///
-    /// Returns zero for a non-refreshing read-only session. Increasing the byte budget does not
-    /// prevent invalidation when in-place writes overwrite cached metadata or
-    /// `hdf5_pure::File::refresh` clears the cache.
+    /// Returns zero for a non-SWMR read-only session. Increasing the byte budget does not prevent
+    /// invalidation when in-place writes overwrite cached metadata or a SWMR reader clears the
+    /// cache on `hdf5_pure::File::refresh` or a metadata checksum mismatch.
     pub const fn invalidations(&self) -> u64 {
         self.invalidations
     }

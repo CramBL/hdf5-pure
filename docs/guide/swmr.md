@@ -118,6 +118,8 @@ println!("now {} rows", ds.shape()?[0]);
 
 Each [`refresh()`](crate::File::refresh) queries the updated file length, re-validates the superblock checksum through positioned I/O without re-reading dataset storage, and invalidates any cached metadata configured through [`File::open_swmr_with_options`](crate::File::open_swmr_with_options). A transient parse failure from catching a writer mid-flush is retried a bounded number of times. If refreshing fails, the reader retains its previous length, superblock, and cached metadata. [`refresh()`](crate::File::refresh) returns [`Error::SwmrUnsupported`](crate::Error::SwmrUnsupported) if the file was not opened with [`File::open_swmr`](crate::File::open_swmr) or [`File::open_swmr_with_options`](crate::File::open_swmr_with_options).
 
+During open and subsequent reads, the reader also retries metadata reads that fail with [`FormatError::ChecksumMismatch`](crate::FormatError::ChecksumMismatch) a bounded number of times, invalidating any cached metadata on each mismatch.
+
 ## Recovering a flagged file
 
 While a [`File::open_swmr_writer`](crate::File::open_swmr_writer) is open, the file's superblock carries an active-SWMR-writer flag (matching libhdf5 and h5py) so concurrent readers may open it accordingly. [`close()`](crate::File::close) or dropping the writer clears it. If a writer process exits without a clean close, the file is left flagged.

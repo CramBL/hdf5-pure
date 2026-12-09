@@ -1,6 +1,8 @@
 //! Positioned-I/O source for SWMR readers.
 
 use std::io;
+use std::thread;
+use std::time::Duration;
 
 use hdf5_pure_core::__private::{FileRange, MetadataBytesExt};
 use hdf5_pure_core::{MetadataBytes, PhysicalAddress};
@@ -21,7 +23,7 @@ use crate::width::FormatWidths;
 /// [`refreshed_len`](Self::refreshed_len) returns the byte length observed at open or during the
 /// last successful [`try_refresh`](Self::try_refresh). Metadata reads use the cache when enabled,
 /// and [`invalidate_metadata_cache`](Self::invalidate_metadata_cache) removes all cached entries
-/// after a refresh.
+/// after a refresh or a checksum mismatch.
 pub(super) struct SwmrSource {
     source: Box<dyn RefreshableSource>,
     cache: Option<LockedMetadataCache>,
@@ -53,6 +55,36 @@ impl SwmrSource {
         mut validate: impl FnMut(&dyn Source) -> Result<RefreshedSuperblock, Error>,
     ) -> io::Result<Result<RefreshedSuperblock, Error>> {
         self.source.try_refresh(&mut validate)
+    }
+
+    /// Runs `read`, making up to [`SWMR_METADATA_READ_ATTEMPTS`] attempts on checksum mismatches.
+    ///
+    /// Invalidates the metadata cache on each checksum mismatch and pauses between attempts with
+    /// [`sleep_before_retry`].
+    ///
+    /// # Errors
+    ///
+    /// Returns the error from `read` on the first error that is not a checksum mismatch, or after
+    /// [`SWMR_METADATA_READ_ATTEMPTS`] checksum mismatches.
+    pub(super) fn retry_checksum_read<T, E: ChecksumMismatchError>(
+        &self,
+        mut read: impl FnMut(&Self) -> Result<T, E>,
+    ) -> Result<T, E> {
+        let mut attempt = 0;
+        loop {
+            match read(self) {
+                Ok(value) => return Ok(value),
+                Err(error) if error.is_checksum_mismatch() => {
+                    self.invalidate_metadata_cache();
+                    attempt += 1;
+                    if attempt >= SWMR_METADATA_READ_ATTEMPTS {
+                        return Err(error);
+                    }
+                    sleep_before_retry(attempt);
+                }
+                Err(error) => return Err(error),
+            }
+        }
     }
 
     /// Removes all entries from the metadata cache when caching is enabled.
@@ -194,3 +226,44 @@ pub(super) struct RefreshedSuperblock {
     pub(super) widths: FormatWidths,
     pub(super) opened: ImageBounds,
 }
+
+/// Classifies an error as a metadata checksum mismatch eligible for SWMR retry.
+pub(super) trait ChecksumMismatchError {
+    /// Returns `true` if this error is or wraps [`FormatError::ChecksumMismatch`].
+    fn is_checksum_mismatch(&self) -> bool;
+}
+
+impl ChecksumMismatchError for FormatError {
+    fn is_checksum_mismatch(&self) -> bool {
+        matches!(self, Self::ChecksumMismatch { .. })
+    }
+}
+
+impl ChecksumMismatchError for Error {
+    fn is_checksum_mismatch(&self) -> bool {
+        match self {
+            Self::Format(error)
+            | Self::AttributeDecode { source: error, .. }
+            | Self::CopyScreenUnreadable { source: error, .. } => error.is_checksum_mismatch(),
+            Self::PersistedFreeSpace { source, .. } => source.is_checksum_mismatch(),
+            _ => false,
+        }
+    }
+}
+
+/// Pauses for a linear microsecond delay before the next SWMR retry attempt.
+///
+/// Sleeps for `attempt` multiples of [`SWMR_RETRY_BACKOFF_STEP_MICROS`] microseconds.
+pub(super) fn sleep_before_retry(attempt: u32) {
+    thread::sleep(Duration::from_micros(
+        SWMR_RETRY_BACKOFF_STEP_MICROS * u64::from(attempt),
+    ));
+}
+
+/// The maximum number of attempts for a SWMR metadata read or superblock refresh.
+///
+/// libhdf5 defaults to 100 read attempts for checksummed SWMR metadata
+/// (`H5F_SWMR_METADATA_READ_ATTEMPTS` in `H5Fprivate.h` and `H5C__load_entry` in `H5Centry.c`,
+/// HDF5 2.2.0).
+pub(super) const SWMR_METADATA_READ_ATTEMPTS: u32 = 100;
+const SWMR_RETRY_BACKOFF_STEP_MICROS: u64 = 50;

@@ -4,10 +4,23 @@ use std::path::Path;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
 
+#[cfg(feature = "checksum")]
+use hdf5_pure_format::__private::{Encode, ExtensibleArrayHeader, SohmIndexKind, write};
 use hdf5_pure_fs::__private::FileBackend;
 use rstest::rstest;
+#[cfg(feature = "checksum")]
+use test_util::object_header::{Message, MessageType as WireType, v2};
+#[cfg(feature = "checksum")]
+use test_util::sohm;
 use test_util::temp;
+#[cfg(feature = "checksum")]
+use test_util::widths::Widths;
 use test_util_hdf5::dataset::Unlimited;
+
+#[cfg(feature = "checksum")]
+use crate::FileBuilder;
+#[cfg(feature = "checksum")]
+use crate::sohm::{SohmIndexHeader, SohmTable};
 
 use super::*;
 
@@ -237,6 +250,432 @@ fn swmr_refresh_preserves_previous_state_on_metadata_io_error() {
     file.close().unwrap();
 }
 
+#[cfg(feature = "checksum")]
+#[rstest]
+#[case::uncached(false)]
+#[case::cached(true)]
+fn swmr_open_retries_transient_superblock_checksum_mismatch(#[case] cached: bool) {
+    let path = temp::temp_path("swmr-open-transient-superblock.h5");
+    Unlimited::new("values", &(0..16).collect::<Vec<i32>>(), 4).pure_create(&path);
+
+    let fault_reads = Arc::new(AtomicUsize::new(0));
+    let backend = ReadFaultBackend::flip_byte(
+        FileBackend::open(&path).unwrap(),
+        SuperblockFault::CHECKSUM_OFFSET,
+        3,
+        Arc::clone(&fault_reads),
+    );
+    let file = File {
+        inner: Arc::new(
+            FileInner::open_swmr_source(
+                backend,
+                swmr_access_properties(cached),
+                OpenTarget::Path(&path),
+            )
+            .unwrap(),
+        ),
+    };
+    assert_eq!(fault_reads.load(Ordering::Relaxed), 4);
+    if cached {
+        let stats = file.metadata_cache_stats().unwrap();
+        assert!(stats.invalidations() >= 3);
+        assert!(stats.entries() > 0);
+    } else {
+        assert_eq!(file.metadata_cache_stats(), None);
+    }
+    assert_eq!(
+        file.dataset("values").unwrap().read_i32().unwrap(),
+        (0..16).collect::<Vec<_>>()
+    );
+    file.close().unwrap();
+}
+
+#[cfg(feature = "checksum")]
+#[rstest]
+#[case::uncached(false)]
+#[case::cached(true)]
+fn swmr_open_exhausts_retries_on_persistent_superblock_checksum_mismatch(#[case] cached: bool) {
+    let path = temp::temp_path("swmr-open-exhausted-superblock.h5");
+    Unlimited::new("values", &(0..16).collect::<Vec<i32>>(), 4).pure_create(&path);
+
+    let expected_error = corrupted_checksum_error(&path, SuperblockFault::CHECKSUM_OFFSET);
+    let fault_reads = Arc::new(AtomicUsize::new(0));
+    let backend = ReadFaultBackend::flip_byte(
+        FileBackend::open(&path).unwrap(),
+        SuperblockFault::CHECKSUM_OFFSET,
+        usize::MAX,
+        Arc::clone(&fault_reads),
+    );
+    let err = match FileInner::open_swmr_source(
+        backend,
+        swmr_access_properties(cached),
+        OpenTarget::Path(&path),
+    ) {
+        Ok(_) => panic!("expected Error::Format({expected_error:?}), got Ok"),
+        Err(err) => err,
+    };
+    let Error::Format(format_err) = err else {
+        panic!("expected Error::Format({expected_error:?}), got {err:?}");
+    };
+    assert_eq!(format_err, expected_error);
+    assert_eq!(fault_reads.load(Ordering::Relaxed), 100);
+}
+
+#[cfg(feature = "checksum")]
+#[rstest]
+#[case::uncached(false)]
+#[case::cached(true)]
+fn swmr_dataset_read_retries_transient_chunk_index_checksum_mismatch(#[case] cached: bool) {
+    let path = temp::temp_path("swmr-read-transient-chunk-index.h5");
+    Unlimited::new("values", &(0..16).collect::<Vec<i32>>(), 4).pure_create(&path);
+
+    let checksum_offset = extensible_array_header_checksum_offset(&path);
+    let fault_reads = Arc::new(AtomicUsize::new(0));
+    let backend = ReadFaultBackend::flip_byte(
+        FileBackend::open(&path).unwrap(),
+        checksum_offset,
+        3,
+        Arc::clone(&fault_reads),
+    );
+    let file = File {
+        inner: Arc::new(
+            FileInner::open_swmr_source(
+                backend,
+                swmr_access_properties(cached),
+                OpenTarget::Path(&path),
+            )
+            .unwrap(),
+        ),
+    };
+    assert_eq!(
+        file.dataset("values").unwrap().read_i32().unwrap(),
+        (0..16).collect::<Vec<_>>()
+    );
+    assert_eq!(fault_reads.load(Ordering::Relaxed), 4);
+    if cached {
+        let after_retry = file.metadata_cache_stats().unwrap();
+        assert!(after_retry.invalidations() >= 3);
+        assert!(after_retry.entries() > 0);
+        assert_eq!(
+            file.dataset("values").unwrap().read_i32().unwrap(),
+            (0..16).collect::<Vec<_>>()
+        );
+        assert_eq!(fault_reads.load(Ordering::Relaxed), 4);
+        assert!(file.metadata_cache_stats().unwrap().hits() > after_retry.hits());
+    } else {
+        assert_eq!(file.metadata_cache_stats(), None);
+    }
+    file.close().unwrap();
+}
+
+#[cfg(feature = "checksum")]
+#[rstest]
+#[case::uncached(false)]
+#[case::cached(true)]
+fn swmr_object_header_read_retries_transient_checksum_mismatch(#[case] cached: bool) {
+    let path = temp::temp_path("swmr-read-transient-object-header.h5");
+    Unlimited::new("values", &(0..16).collect::<Vec<i32>>(), 4).pure_create(&path);
+
+    let checksum_offset = dataset_object_header_checksum_offset(&path, "values");
+    let fault_reads = Arc::new(AtomicUsize::new(0));
+    let backend = ReadFaultBackend::flip_byte(
+        FileBackend::open(&path).unwrap(),
+        checksum_offset,
+        3,
+        Arc::clone(&fault_reads),
+    );
+    let file = File {
+        inner: Arc::new(
+            FileInner::open_swmr_source(
+                backend,
+                swmr_access_properties(cached),
+                OpenTarget::Path(&path),
+            )
+            .unwrap(),
+        ),
+    };
+    assert_eq!(file.dataset("values").unwrap().shape().unwrap(), vec![16]);
+    assert_eq!(fault_reads.load(Ordering::Relaxed), 4);
+    if cached {
+        let stats = file.metadata_cache_stats().unwrap();
+        assert!(stats.invalidations() >= 3);
+        assert!(stats.entries() > 0);
+    } else {
+        assert_eq!(file.metadata_cache_stats(), None);
+    }
+    file.close().unwrap();
+}
+
+#[cfg(feature = "checksum")]
+#[rstest]
+#[case::uncached(false)]
+#[case::cached(true)]
+fn swmr_dataset_read_exhausts_retries_on_persistent_chunk_index_checksum_mismatch(
+    #[case] cached: bool,
+) {
+    let path = temp::temp_path("swmr-read-exhausted-chunk-index.h5");
+    Unlimited::new("values", &(0..16).collect::<Vec<i32>>(), 4).pure_create(&path);
+
+    let checksum_offset = extensible_array_header_checksum_offset(&path);
+    let expected_error = corrupted_checksum_error(&path, checksum_offset);
+    let fault_reads = Arc::new(AtomicUsize::new(0));
+    let backend = ReadFaultBackend::flip_byte(
+        FileBackend::open(&path).unwrap(),
+        checksum_offset,
+        usize::MAX,
+        Arc::clone(&fault_reads),
+    );
+    let file = File {
+        inner: Arc::new(
+            FileInner::open_swmr_source(
+                backend,
+                swmr_access_properties(cached),
+                OpenTarget::Path(&path),
+            )
+            .unwrap(),
+        ),
+    };
+    let err = file.dataset("values").unwrap().read_i32().unwrap_err();
+    let Error::Format(format_err) = err else {
+        panic!("expected Error::Format({expected_error:?}), got {err:?}");
+    };
+    assert_eq!(format_err, expected_error);
+    assert_eq!(fault_reads.load(Ordering::Relaxed), 100);
+    if cached {
+        let stats = file.metadata_cache_stats().unwrap();
+        assert_eq!(stats.entries(), 0);
+        assert!(stats.invalidations() >= 100);
+    } else {
+        assert_eq!(file.metadata_cache_stats(), None);
+    }
+    file.close().unwrap();
+}
+
+#[cfg(feature = "checksum")]
+#[rstest]
+#[case::uncached(false)]
+#[case::cached(true)]
+fn swmr_open_retries_transient_sohm_table_checksum_mismatch(#[case] cached: bool) {
+    let path = temp::temp_path("swmr-open-transient-sohm.h5");
+    let sohm_checksum_offset = write_v3_file_with_sohm_table(&path);
+
+    let fault_reads = Arc::new(AtomicUsize::new(0));
+    let backend = ReadFaultBackend::flip_byte(
+        FileBackend::open(&path).unwrap(),
+        sohm_checksum_offset,
+        3,
+        Arc::clone(&fault_reads),
+    );
+    let file = File {
+        inner: Arc::new(
+            FileInner::open_swmr_source(
+                backend,
+                swmr_access_properties(cached),
+                OpenTarget::Path(&path),
+            )
+            .unwrap(),
+        ),
+    };
+    let table = file.inner.sohm_table.as_deref().expect("SOHM table loaded");
+    assert_eq!(
+        table,
+        &SohmTable {
+            indexes: vec![SohmIndexHeader {
+                message_type_flags: 1 << WireType::DATATYPE.0,
+                min_message_size: 8,
+                list_max: 4,
+                btree_min: 2,
+                message_count: 0,
+                kind: SohmIndexKind::List,
+                index_address: None,
+                heap_address: None,
+            }],
+        }
+    );
+    assert_eq!(fault_reads.load(Ordering::Relaxed), 4);
+    if cached {
+        let stats = file.metadata_cache_stats().unwrap();
+        assert!(stats.invalidations() >= 3);
+        assert!(stats.entries() > 0);
+    } else {
+        assert_eq!(file.metadata_cache_stats(), None);
+    }
+    file.close().unwrap();
+}
+
+#[test]
+fn swmr_post_open_read_stops_on_first_io_error() {
+    let path = temp::temp_path("swmr-post-open-io-error.h5");
+    Unlimited::new("values", &(0..16).collect::<Vec<i32>>(), 4).pure_create(&path);
+
+    let (index_address, _) = extensible_array_header_address(&path);
+    let fault_reads = Arc::new(AtomicUsize::new(0));
+    let backend = ReadFaultBackend::io_error(
+        FileBackend::open(&path).unwrap(),
+        index_address,
+        Arc::clone(&fault_reads),
+    );
+    let file = File {
+        inner: Arc::new(
+            FileInner::open_swmr_source(
+                backend,
+                swmr_access_properties(true),
+                OpenTarget::Path(&path),
+            )
+            .unwrap(),
+        ),
+    };
+    let err = file.dataset("values").unwrap().read_i32().unwrap_err();
+    let Error::Format(FormatError::Source(message)) = err else {
+        panic!("expected FormatError::Source, got {err:?}");
+    };
+    assert_eq!(message, "injected metadata read failure");
+    assert_eq!(fault_reads.load(Ordering::Relaxed), 1);
+    file.close().unwrap();
+}
+
+#[test]
+fn swmr_post_open_read_stops_on_first_invalid_extensible_array_signature() {
+    let path = temp::temp_path("swmr-post-open-invalid-signature.h5");
+    Unlimited::new("values", &(0..16).collect::<Vec<i32>>(), 4).pure_create(&path);
+
+    let (index_address, _) = extensible_array_header_address(&path);
+    let fault_reads = Arc::new(AtomicUsize::new(0));
+    let backend = ReadFaultBackend::flip_byte(
+        FileBackend::open(&path).unwrap(),
+        index_address,
+        usize::MAX,
+        Arc::clone(&fault_reads),
+    );
+    let file = File {
+        inner: Arc::new(
+            FileInner::open_swmr_source(
+                backend,
+                swmr_access_properties(true),
+                OpenTarget::Path(&path),
+            )
+            .unwrap(),
+        ),
+    };
+    let err = file.dataset("values").unwrap().read_i32().unwrap_err();
+    assert!(
+        matches!(
+            err,
+            Error::Format(FormatError::InvalidExtensibleArraySignature)
+        ),
+        "{err:?}"
+    );
+    assert_eq!(fault_reads.load(Ordering::Relaxed), 1);
+    file.close().unwrap();
+}
+
+#[test]
+fn swmr_open_stops_on_first_io_error() {
+    let path = temp::temp_path("swmr-open-io-error.h5");
+    Unlimited::new("values", &(0..16).collect::<Vec<i32>>(), 4).pure_create(&path);
+
+    let fault_reads = Arc::new(AtomicUsize::new(0));
+    let backend = ReadFaultBackend::io_error(
+        FileBackend::open(&path).unwrap(),
+        0,
+        Arc::clone(&fault_reads),
+    );
+    let err = match FileInner::open_swmr_source(
+        backend,
+        swmr_access_properties(true),
+        OpenTarget::Path(&path),
+    ) {
+        Ok(_) => panic!("expected FormatError::Source, got Ok"),
+        Err(err) => err,
+    };
+    let Error::Format(FormatError::Source(message)) = err else {
+        panic!("expected FormatError::Source, got {err:?}");
+    };
+    assert_eq!(message, "injected metadata read failure");
+    assert_eq!(fault_reads.load(Ordering::Relaxed), 1);
+}
+
+#[cfg(feature = "checksum")]
+#[test]
+fn non_swmr_opens_stop_on_first_checksum_mismatch() {
+    let path = temp::temp_path("non-swmr-checksum-no-retry.h5");
+    Unlimited::new("values", &(0..16).collect::<Vec<i32>>(), 4).pure_create(&path);
+
+    let superblock_error = corrupted_checksum_error(&path, SuperblockFault::CHECKSUM_OFFSET);
+    let open_reads = Arc::new(AtomicUsize::new(0));
+    let open_source = ReadFaultBackend::flip_byte(
+        FileBackend::open(&path).unwrap(),
+        SuperblockFault::CHECKSUM_OFFSET,
+        1,
+        Arc::clone(&open_reads),
+    );
+    let err = match File::from_source(open_source) {
+        Ok(_) => panic!("expected Error::Format({superblock_error:?}), got Ok"),
+        Err(err) => err,
+    };
+    let Error::Format(format_err) = err else {
+        panic!("expected Error::Format({superblock_error:?}), got {err:?}");
+    };
+    assert_eq!(format_err, superblock_error);
+    assert_eq!(open_reads.load(Ordering::Relaxed), 1);
+
+    let index_checksum_offset = extensible_array_header_checksum_offset(&path);
+    let index_error = corrupted_checksum_error(&path, index_checksum_offset);
+    let read_faults = Arc::new(AtomicUsize::new(0));
+    let read_source = ReadFaultBackend::flip_byte(
+        FileBackend::open(&path).unwrap(),
+        index_checksum_offset,
+        1,
+        Arc::clone(&read_faults),
+    );
+    let from_source =
+        File::from_source_with_options(read_source, swmr_access_properties(true)).unwrap();
+    let err = from_source
+        .dataset("values")
+        .unwrap()
+        .read_i32()
+        .unwrap_err();
+    let Error::Format(format_err) = err else {
+        panic!("expected Error::Format({index_error:?}), got {err:?}");
+    };
+    assert_eq!(format_err, index_error);
+    assert_eq!(read_faults.load(Ordering::Relaxed), 1);
+    from_source.close().unwrap();
+
+    let mut corrupt_index = fs::read(&path).unwrap();
+    corrupt_index[usize::try_from(index_checksum_offset).unwrap()] ^= 0xff;
+    let corrupt_index_path = temp::temp_path("non-swmr-corrupt-index.h5");
+    fs::write(&corrupt_index_path, &corrupt_index).unwrap();
+
+    let from_bytes = File::from_bytes(corrupt_index).unwrap();
+    let err = from_bytes
+        .dataset("values")
+        .unwrap()
+        .read_i32()
+        .unwrap_err();
+    let Error::Format(format_err) = err else {
+        panic!("expected Error::Format({index_error:?}), got {err:?}");
+    };
+    assert_eq!(format_err, index_error);
+    from_bytes.close().unwrap();
+
+    let opened = File::open(&corrupt_index_path).unwrap();
+    let err = opened.dataset("values").unwrap().read_i32().unwrap_err();
+    let Error::Format(format_err) = err else {
+        panic!("expected Error::Format({index_error:?}), got {err:?}");
+    };
+    assert_eq!(format_err, index_error);
+    opened.close().unwrap();
+
+    let rw = File::open_rw(&corrupt_index_path).unwrap();
+    let err = rw.dataset("values").unwrap().read_i32().unwrap_err();
+    let Error::Format(format_err) = err else {
+        panic!("expected Error::Format({index_error:?}), got {err:?}");
+    };
+    assert_eq!(format_err, index_error);
+    rw.close().unwrap();
+}
+
 #[derive(Clone, Copy, Debug)]
 enum SuperblockFault {
     #[cfg(feature = "checksum")]
@@ -274,6 +713,117 @@ impl SuperblockFault {
     const SUPERBLOCK_LEN: usize = 48;
     // Past the 15-byte candidate prefix and shorter than the 48-byte superblock.
     const TRUNCATED_LEN: usize = 30;
+    #[cfg(feature = "checksum")]
+    const CHECKSUM_OFFSET: u64 = (Self::SUPERBLOCK_LEN - 4) as u64;
+}
+
+fn swmr_access_properties(cached: bool) -> FileAccessProperties {
+    if cached {
+        FileAccessProperties::new().with_metadata_cache(MetadataCacheConfig::new(1 << 20))
+    } else {
+        FileAccessProperties::new()
+    }
+}
+
+fn extensible_array_header_address(path: &Path) -> (u64, FormatWidths) {
+    let file = File::open(path).unwrap();
+    let widths = file.widths();
+    let layout = file.dataset("values").unwrap().data_layout().unwrap();
+    let DataLayout::Chunked { index, .. } = layout else {
+        panic!("expected chunked layout, got {layout:?}");
+    };
+    let stored = index.address().expect("chunk index address is defined");
+    let physical = file.address_map().to_physical(stored).unwrap().get();
+    file.close().unwrap();
+    (physical, widths)
+}
+
+#[cfg(feature = "checksum")]
+fn extensible_array_header_checksum_offset(path: &Path) -> u64 {
+    let (address, widths) = extensible_array_header_address(path);
+    address + u64::try_from(ExtensibleArrayHeader::serialized_size(widths) - 4).unwrap()
+}
+
+#[cfg(feature = "checksum")]
+fn dataset_object_header_checksum_offset(path: &Path, dataset_path: &str) -> u64 {
+    let file = File::open(path).unwrap();
+    let object_path = ObjectPath::parse(dataset_path);
+    let address = file.inner.resolve_path(&object_path).unwrap();
+    let mut chunk_end = None;
+    file.with_opened_source(|source| {
+        crate::object_header::parse_from_source_with_chunk_observer(
+            &SourceReader::new(source),
+            file.access_mode(),
+            PhysicalAddress::new(address),
+            file.widths(),
+            file.base_address(),
+            MessageFilter::All,
+            &mut |chunk| {
+                if chunk_end.is_none() {
+                    chunk_end = Some(chunk.allocation().end().get());
+                }
+            },
+        )
+        .unwrap();
+    });
+    file.close().unwrap();
+    chunk_end.expect("dataset header has chunk 0") - 4
+}
+
+#[cfg(feature = "checksum")]
+fn corrupted_checksum_error(path: &Path, checksum_offset: u64) -> FormatError {
+    let bytes = fs::read(path).unwrap();
+    let offset = usize::try_from(checksum_offset).unwrap();
+    let mut raw: [u8; 4] = bytes[offset..offset + 4].try_into().unwrap();
+    let computed = u32::from_le_bytes(raw);
+    raw[0] ^= 0xff;
+    let expected = u32::from_le_bytes(raw);
+    FormatError::ChecksumMismatch { expected, computed }
+}
+
+#[cfg(feature = "checksum")]
+fn write_v3_file_with_sohm_table(path: &Path) -> u64 {
+    let mut builder = FileBuilder::new();
+    builder
+        .create_dataset("values")
+        .with_i32_data(&[1, 2, 3, 4]);
+    let mut bytes = builder.finish().unwrap();
+    let original = File::from_bytes(bytes.clone()).unwrap();
+    let mut block = original.superblock().clone();
+    original.close().unwrap();
+
+    let table = sohm::table(
+        &[sohm::Index {
+            kind: sohm::Kind::LIST,
+            message_type_flags: 1 << WireType::DATATYPE.0,
+            min_message_size: 8,
+            list_max: 4,
+            btree_min: 2,
+            message_count: 0,
+            index_address: None,
+            heap_address: None,
+        }],
+        Widths::EIGHT,
+    );
+    let table_offset = bytes.len();
+    bytes.extend_from_slice(&table);
+
+    let extension_offset = bytes.len();
+    let extension = v2::Header::new()
+        .message(Message::new(
+            WireType::SHARED_MESSAGE_TABLE,
+            &sohm::table_message(u64::try_from(table_offset).unwrap(), 1, Widths::EIGHT),
+        ))
+        .build();
+    bytes.extend_from_slice(&extension);
+
+    block.superblock_extension_address =
+        Some(StoredAddress::new(u64::try_from(extension_offset).unwrap()));
+    block.eof_address = u64::try_from(bytes.len()).unwrap();
+    let header = write::Superblock::new(&block).unwrap().to_bytes().unwrap();
+    bytes[..header.len()].copy_from_slice(&header);
+    fs::write(path, &bytes).unwrap();
+    u64::try_from(table_offset + table.len() - 4).unwrap()
 }
 
 #[derive(Default)]
@@ -401,5 +951,80 @@ impl RefreshableSource for FaultySwmrBackend {
                 "injected stat failure",
             )),
         }
+    }
+}
+
+enum ReadFault {
+    FlipByte { offset: u64, failures: usize },
+    IoErrorAt { offset: u64 },
+}
+
+struct ReadFaultBackend {
+    inner: FileBackend,
+    fault: ReadFault,
+    fault_reads: Arc<AtomicUsize>,
+}
+
+impl ReadFaultBackend {
+    fn flip_byte(
+        inner: FileBackend,
+        offset: u64,
+        failures: usize,
+        fault_reads: Arc<AtomicUsize>,
+    ) -> Self {
+        Self {
+            inner,
+            fault: ReadFault::FlipByte { offset, failures },
+            fault_reads,
+        }
+    }
+
+    fn io_error(inner: FileBackend, offset: u64, fault_reads: Arc<AtomicUsize>) -> Self {
+        Self {
+            inner,
+            fault: ReadFault::IoErrorAt { offset },
+            fault_reads,
+        }
+    }
+}
+
+impl Source for ReadFaultBackend {
+    fn len(&self) -> u64 {
+        self.inner.len()
+    }
+
+    fn read_at(&self, offset: u64, buf: &mut [u8]) -> Result<(), FormatError> {
+        let end = offset.saturating_add(buf.len() as u64);
+        match &self.fault {
+            ReadFault::FlipByte {
+                offset: target,
+                failures,
+            } => {
+                self.inner.read_at(offset, buf)?;
+                if *target >= offset && *target < end {
+                    let read_index = self.fault_reads.fetch_add(1, Ordering::Relaxed);
+                    if read_index < *failures {
+                        buf[usize::try_from(*target - offset).unwrap()] ^= 0xff;
+                    }
+                }
+                Ok(())
+            }
+            ReadFault::IoErrorAt { offset: target } => {
+                if *target >= offset && *target < end {
+                    self.fault_reads.fetch_add(1, Ordering::Relaxed);
+                    return Err(FormatError::Source("injected metadata read failure".into()));
+                }
+                self.inner.read_at(offset, buf)
+            }
+        }
+    }
+}
+
+impl RefreshableSource for ReadFaultBackend {
+    fn try_refresh(
+        &mut self,
+        validate: &mut dyn FnMut(&dyn Source) -> Result<RefreshedSuperblock, Error>,
+    ) -> io::Result<Result<RefreshedSuperblock, Error>> {
+        self.inner.try_refresh_len(validate)
     }
 }
