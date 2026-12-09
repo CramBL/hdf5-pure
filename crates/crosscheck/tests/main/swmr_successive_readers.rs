@@ -9,13 +9,11 @@ use std::path::Path;
 use std::time::Duration;
 
 use hdf5_pure::{File, SuperblockStatusFlags};
-
+use hdf5_pure_crosscheck::swmr_reader::{self, Mode, Observation};
 use test_util::process::{self, Fixture};
 use test_util::superblock;
 use test_util::temp;
 use test_util_hdf5::dataset::Unlimited;
-
-use crate::test_util::swmr_reader::{self, Mode, Observation};
 
 #[test]
 fn successive_native_readers_observe_pure_appends() {
