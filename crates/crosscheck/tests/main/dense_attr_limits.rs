@@ -11,19 +11,16 @@ use std::path::Path;
 use std::time::Duration;
 
 use hdf5_pure::{AttrValue, FileBuilder};
+use hdf5_pure_crosscheck::dense_attributes::{
+    self, AbortPolicy, Attribute, Lookup, Operation, Outcome, Rejection, Response, Stage,
+};
 use rstest::rstest;
-
 use test_util::btree::v2 as btree_v2;
 use test_util::bytes;
 use test_util::checksum;
 use test_util::fractal_heap;
-use test_util_hdf5::dense_attr;
-
 use test_util::process::{self, Fixture};
-
-use crate::test_util::dense_attributes::{
-    self, AbortPolicy, Attribute, Lookup, Operation, Outcome, Rejection, Response, Stage,
-};
+use test_util_hdf5::dense_attr;
 
 #[derive(Debug, PartialEq, Eq)]
 enum CReads {

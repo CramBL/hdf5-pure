@@ -4,10 +4,7 @@ use std::env;
 use std::error::Error as StdError;
 use std::io::{self, Write};
 
-use protocol::{Mode, Observation};
-
-#[path = "swmr_reader/protocol.rs"]
-mod protocol;
+use hdf5_pure_crosscheck::swmr_reader::{self, Mode, Observation};
 
 fn main() -> Result<(), Box<dyn StdError>> {
     let mut args = env::args_os().skip(1);
@@ -17,7 +14,7 @@ fn main() -> Result<(), Box<dyn StdError>> {
     if args.next().is_some() {
         return Err("unexpected fixture argument".into());
     }
-    io::stdout().write_all(protocol::START)?;
+    io::stdout().write_all(swmr_reader::START)?;
     io::stdout().flush()?;
     let file = libhdf5::File::open_as(
         path,
