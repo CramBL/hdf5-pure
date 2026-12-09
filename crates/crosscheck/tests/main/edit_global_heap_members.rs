@@ -6,8 +6,8 @@ use std::ops::Range;
 use std::path::Path;
 
 use hdf5_pure::{
-    AttrValue, EditBacking, File, FileAccessProperties, FileSpaceStrategy, FreeSections, Layout,
-    MemoryStrategy, PhysicalAddress, SyncPolicy,
+    AttrValue, File, FileAccessProperties, FileSpaceStrategy, FreeSections, Layout,
+    PhysicalAddress, SyncPolicy,
 };
 use hdf5_pure_core::__private::FileRange;
 use libhdf5::file::LibraryVersion;
@@ -28,10 +28,7 @@ use test_util_hdf5::{file, file_space_oracle};
 #[case::explicit(Tail::Explicit)]
 #[case::full(Tail::Full)]
 #[case::implied(Tail::Implied)]
-fn native_attribute_removal_compacts_the_shared_parent(
-    #[case] tail: Tail,
-    #[values(EditBacking::Bounded, EditBacking::Mirrored)] backing: EditBacking,
-) {
+fn native_attribute_removal_compacts_the_shared_parent(#[case] tail: Tail) {
     let path = test_util::temp::temp_path("native-heap-member-compaction.h5");
     let retained = "r".repeat(CAPACITY - 4 * HEADER_SIZE - 2 * ALIGNMENT - tail.bytes());
     write_native(&path, &retained);
@@ -47,7 +44,7 @@ fn native_attribute_removal_compacts_the_shared_parent(
             .collect::<Vec<_>>(),
         [b"left".as_slice(), b"middle", retained.as_bytes()]
     );
-    let pure = open_editor(&path, backing);
+    let pure = open_editor(&path);
     let settings = pure.file_space_settings().unwrap().unwrap();
     assert_eq!(settings.strategy(), FileSpaceStrategy::FsmAggr);
     assert!(settings.persist());
@@ -133,10 +130,8 @@ fn write_native(path: &Path, retained: &str) {
     native.close().unwrap();
 }
 
-#[rstest]
-fn native_readers_resolve_sparse_members_after_compaction(
-    #[values(EditBacking::Bounded, EditBacking::Mirrored)] backing: EditBacking,
-) {
+#[test]
+fn native_readers_resolve_sparse_members_after_compaction() {
     let path = test_util::temp::temp_path("native-sparse-heap-members.h5");
     let objects = [
         Object::new(400, b"removed"),
@@ -160,7 +155,7 @@ fn native_readers_resolve_sparse_members_after_compaction(
     assert_eq!(parent.members[3].bytes.last(), Some(&RECORD_PADDING));
     assert_native_sparse(&path, &[("first", "removed"), ("second", "obsolete")]);
 
-    let pure = open_editor(&path, backing);
+    let pure = open_editor(&path);
     assert_eq!(pure.dataset("keep").unwrap().read_string().unwrap(), KEPT);
     let mut data = pure.dataset("data").unwrap();
     let attrs = data.attrs().unwrap();
@@ -214,13 +209,8 @@ fn assert_native_sparse(path: &Path, attrs: &[(&str, &str)]) {
     native.close().unwrap();
 }
 
-fn open_editor(path: &Path, backing: EditBacking) -> File {
-    let pure = File::open_rw_with_options(
-        path,
-        FileAccessProperties::new().with_memory_strategy(backing.into()),
-    )
-    .unwrap();
-    assert_eq!(pure.edit_backing(), Some(EditBacking::Bounded));
+fn open_editor(path: &Path) -> File {
+    let pure = File::open_rw(path).unwrap();
     assert_eq!(pure.superblock().offset_size.get(), 8);
     assert_eq!(pure.superblock().length_size.get(), 8);
     pure
@@ -320,11 +310,10 @@ fn native_compaction_preserves_members_without_an_in_file_reference(
 }
 
 #[rstest]
-#[case::removed_bounded(None, MemoryStrategy::Bounded)]
-#[case::replaced_mirrored(Some("after"), MemoryStrategy::Mirrored)]
+#[case::removed(None)]
+#[case::replaced(Some("after"))]
 fn distinct_heap_members_remain_reclaimable_after_partial_edit_and_reopen(
     #[case] replacement: Option<&str>,
-    #[case] memory: MemoryStrategy,
 ) {
     let path = test_util::temp::temp_path("partial-heap-member-lifecycle.h5");
     heap_members::write_persisted(&path);
@@ -344,13 +333,7 @@ fn distinct_heap_members_remain_reclaimable_after_partial_edit_and_reopen(
         original_parent.range.end - original_parent.range.start,
     )
     .unwrap();
-    let open = || {
-        File::open_rw_with_options(
-            &path,
-            FileAccessProperties::new().with_memory_strategy(memory),
-        )
-        .unwrap()
-    };
+    let open = || File::open_rw(&path).unwrap();
     let pure = open();
     match replacement {
         Some(value) => pure

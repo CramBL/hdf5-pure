@@ -4,8 +4,7 @@ expression: report
 ---
 Configuration
   Property                   Value
-  -------------------------  --------
-  Memory strategy            Mirrored
+  -------------------------  -------
   Attribute owner            Root
   Initial attribute storage  Compact
 

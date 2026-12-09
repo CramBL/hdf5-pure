@@ -24,11 +24,9 @@ use test_util_hdf5::file;
 use test_util_hdf5::session;
 
 #[rstest]
-#[case::flat_mirror(false, false)]
-#[case::flat_bounded(false, true)]
-#[case::paged_mirror(true, false)]
-#[case::paged_bounded(true, true)]
-fn libhdf5_reads_appends_across_new_array_blocks(#[case] paged: bool, #[case] bounded: bool) {
+#[case::flat(false)]
+#[case::paged(true)]
+fn libhdf5_reads_appends_across_new_array_blocks(#[case] paged: bool) {
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("array_blocks.h5");
     let expected: Vec<String> = (0..340).map(|value| format!("{value:03}")).collect();
@@ -60,11 +58,7 @@ fn libhdf5_reads_appends_across_new_array_blocks(#[case] paged: bool, #[case] bo
             .unwrap();
     }
     {
-        let editable = if bounded {
-            session::open_rw(&path).unwrap()
-        } else {
-            File::open_rw(&path).unwrap()
-        };
+        let editable = session::open_rw(&path).unwrap();
         {
             let mut dataset = editable.dataset("d").unwrap();
             dataset
@@ -74,11 +68,7 @@ fn libhdf5_reads_appends_across_new_array_blocks(#[case] paged: bool, #[case] bo
         editable.close().unwrap();
     }
     {
-        let editable = if bounded {
-            session::open_rw(&path).unwrap()
-        } else {
-            File::open_rw(&path).unwrap()
-        };
+        let editable = session::open_rw(&path).unwrap();
         {
             let mut dataset = editable.dataset("d").unwrap();
             dataset
