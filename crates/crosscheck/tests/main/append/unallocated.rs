@@ -3,7 +3,7 @@ use std::path::Path;
 
 use hdf5_pure::{
     Dataset, DatasetBuilder, DeflateLevel, Error, File, FileAccessProperties, FileBuilder,
-    FileSpaceSettings, FileSpaceStrategy, MaxExtent, MemoryStrategy, SyncPolicy,
+    FileSpaceSettings, FileSpaceStrategy, MaxExtent, SyncPolicy,
 };
 use rstest::rstest;
 use test_util::extensible_array;
@@ -24,7 +24,6 @@ fn deferred_indexes_initialize_and_resume_through_both_libraries(
     #[case] operation: AppendMethod,
     #[values(false, true)] filtered: bool,
     #[values(false, true)] paged: bool,
-    #[values(MemoryStrategy::Mirrored, MemoryStrategy::Bounded)] backing: MemoryStrategy,
     #[values(
         Fixture::NativeDefault,
         Fixture::NativeCustom,
@@ -39,9 +38,7 @@ fn deferred_indexes_initialize_and_resume_through_both_libraries(
     let (header, parameters) = fixture.write(&path, filtered, paged);
     let file = File::open_rw_with_options(
         &path,
-        FileAccessProperties::new()
-            .with_memory_strategy(backing)
-            .with_sync_policy(SyncPolicy::OnClose),
+        FileAccessProperties::new().with_sync_policy(SyncPolicy::OnClose),
     )
     .unwrap();
     let count = operation.run(file.dataset("d").unwrap());
@@ -148,7 +145,6 @@ fn deferred_indexes_preserve_storage_during_read_only_append_operations(
     #[case] operation: EmptyOperation,
     #[values(false, true)] filtered: bool,
     #[values(false, true)] paged: bool,
-    #[values(MemoryStrategy::Mirrored, MemoryStrategy::Bounded)] backing: MemoryStrategy,
     #[values(
         Fixture::NativeDefault,
         Fixture::NativeCustom,
@@ -166,9 +162,7 @@ fn deferred_indexes_preserve_storage_during_read_only_append_operations(
     file_space_oracle::assert_persisted_sections(&path);
     let file = File::open_rw_with_options(
         &path,
-        FileAccessProperties::new()
-            .with_memory_strategy(backing)
-            .with_sync_policy(SyncPolicy::OnClose),
+        FileAccessProperties::new().with_sync_policy(SyncPolicy::OnClose),
     )
     .unwrap();
     let sections = File::from_bytes(original.clone())

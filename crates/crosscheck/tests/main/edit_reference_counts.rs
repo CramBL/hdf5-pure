@@ -2,7 +2,7 @@
 
 use std::path::Path;
 
-use hdf5_pure::{File, FileAccessProperties, FileLocking, MemoryStrategy};
+use hdf5_pure::{File, FileAccessProperties, FileLocking};
 use hdf5_pure_format::__private::{AccessMode, FormatWidths, ParsedObjectHeaderPrefix};
 use libhdf5::LocationToken;
 use libhdf5::file::LibraryVersion;
@@ -20,10 +20,7 @@ use test_util_hdf5::numeric::ByteOrder;
 #[case::removed_dataset_user(Edit::RemovedUser)]
 #[case::retained_name(Edit::RetainName)]
 #[case::anonymous(Edit::Anonymous)]
-fn public_copy_and_delete_commits_preserve_native_count_owners(
-    #[case] edit: Edit,
-    #[values(MemoryStrategy::Bounded, MemoryStrategy::Mirrored)] memory: MemoryStrategy,
-) {
+fn public_copy_and_delete_commits_preserve_native_count_owners(#[case] edit: Edit) {
     let path = test_util::temp::temp_path("native-public-count-owners.h5");
     write_native(&path, edit);
     let original_count = match edit {
@@ -89,9 +86,7 @@ fn public_copy_and_delete_commits_preserve_native_count_owners(
     );
     let pure = File::open_rw_with_options(
         &path,
-        FileAccessProperties::new()
-            .with_locking(FileLocking::Disabled)
-            .with_memory_strategy(memory),
+        FileAccessProperties::new().with_locking(FileLocking::Disabled),
     )
     .unwrap();
     for index in 0..edit.copies() {

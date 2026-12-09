@@ -11,23 +11,19 @@ use hdf5_pure::AttrValue;
 use hdf5_pure::File;
 use hdf5_pure::FileAccessProperties;
 use hdf5_pure::FreeSpaceManagerRole;
-use hdf5_pure::MemoryStrategy;
 use hdf5_pure::PersistedFreeSections;
 use hdf5_pure::SyncPolicy;
 use hdf5_pure_core::__private::BaseAddressExt;
 use hdf5_pure_format::__private as format;
 use hdf5_pure_format::__private::{FormatWidths, FreeSpaceManagerHeader};
 use libhdf5::plist::file_create::FileSpaceStrategy as NativeStrategy;
-use rstest::rstest;
 use test_util::snapshot::text::{Report, Value};
 use test_util_hdf5::file_space_oracle;
 
 use crate::test_util::file_space;
 
-#[rstest]
-#[case::bounded(MemoryStrategy::Bounded)]
-#[case::mirrored(MemoryStrategy::Mirrored)]
-fn a_metadata_edit_preserves_native_multi_page_hole_reuse(#[case] memory: MemoryStrategy) {
+#[test]
+fn a_metadata_edit_preserves_native_multi_page_hole_reuse() {
     let directory = tempfile::tempdir().unwrap();
     let template = directory.path().join("template.h5");
     let control = directory.path().join("control.h5");
@@ -42,9 +38,7 @@ fn a_metadata_edit_preserves_native_multi_page_hole_reuse(#[case] memory: Memory
 
     let file = File::open_rw_with_options(
         &edited,
-        FileAccessProperties::new()
-            .with_memory_strategy(memory)
-            .with_sync_policy(SyncPolicy::OnClose),
+        FileAccessProperties::new().with_sync_policy(SyncPolicy::OnClose),
     )
     .unwrap();
     file.root()

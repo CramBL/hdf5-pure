@@ -9,7 +9,6 @@ use hdf5_pure::File;
 use hdf5_pure::FileAccessProperties;
 use hdf5_pure::FileSpacePageSize;
 use hdf5_pure::FileSpaceStrategy;
-use hdf5_pure::MemoryStrategy;
 use hdf5_pure::MessageType;
 use hdf5_pure::PersistedFreeSpacePolicy;
 use hdf5_pure::SyncPolicy;
@@ -71,27 +70,21 @@ fn native_attribute_edits_retire_complete_original_collections(
 
 #[rstest]
 fn attribute_collection_cycles_reuse_storage_through_persistent_reopen(
-    #[values(
-        Session::BoundedFsm,
-        Session::BoundedPage,
-        Session::MirroredFsm,
-        Session::MirroredPage
-    )]
-    session: Session,
+    #[values(PersistedStrategy::FsmAggr, PersistedStrategy::Page)] strategy: PersistedStrategy,
     #[values(Owner::Dataset, Owner::Group, Owner::Root)] owner: Owner,
     #[values(Storage::Compact, Storage::Dense)] storage: Storage,
 ) {
     let path = test_util::temp::temp_path("attribute-collection-cycles.h5");
-    fixture::write_persisted(&path, owner, storage, session.strategy());
+    fixture::write_persisted(&path, owner, storage, strategy);
     fixture::assert_contents(&path, owner, storage, Label::Ascii("before"));
     assert_storage(&path, owner, storage);
-    let mut file = File::open_rw_with_options(&path, session.access()).unwrap();
+    let mut file = File::open_rw_with_options(&path, access_properties()).unwrap();
     let settings = file.file_space_settings().unwrap().unwrap();
     assert_eq!(settings.threshold(), 1);
     assert!(settings.persist());
     assert_eq!(
         settings.strategy(),
-        match session.strategy() {
+        match strategy {
             PersistedStrategy::FsmAggr => FileSpaceStrategy::FsmAggr,
             PersistedStrategy::Page => FileSpaceStrategy::Page,
         }
@@ -118,7 +111,7 @@ fn attribute_collection_cycles_reuse_storage_through_persistent_reopen(
             file.close().unwrap();
             file_space_oracle::assert_persisted_sections(&path);
             fixture::assert_contents(&path, owner, storage, Label::Ascii(&value));
-            file = File::open_rw_with_options(&path, session.access()).unwrap();
+            file = File::open_rw_with_options(&path, access_properties()).unwrap();
             checkpoints.push(Checkpoint::read("six and reopen", &file));
         }
     }
@@ -142,7 +135,7 @@ fn attribute_collection_cycles_reuse_storage_through_persistent_reopen(
     file.close().unwrap();
     file_space_oracle::assert_persisted_sections(&path);
     fixture::assert_contents(&path, owner, storage, Label::Missing);
-    let file = File::open_rw_with_options(&path, session.access()).unwrap();
+    let file = File::open_rw_with_options(&path, access_properties()).unwrap();
     set(
         &file,
         owner,
@@ -155,16 +148,12 @@ fn attribute_collection_cycles_reuse_storage_through_persistent_reopen(
     file.close().unwrap();
     fixture::assert_contents(&path, owner, storage, Label::Ascii(&payload(REPLACEMENTS)));
     let observation = file_space_oracle::observe(&path, "attribute collection reuse", "restored");
-    if let Some(name) = session.snapshot(owner, storage) {
+    if let Some(name) = snapshot_name(strategy, owner, storage) {
         let mut report = Report::new();
         report.table(
             "Configuration",
             ["Property", "Value"],
             [
-                [
-                    Value::text("Memory strategy"),
-                    Value::text(format!("{:?}", session.memory())),
-                ],
                 [
                     Value::text("Attribute owner"),
                     Value::text(format!("{owner:?}")),
@@ -231,52 +220,31 @@ impl Checkpoint {
     }
 }
 
-#[derive(Clone, Copy, Debug)]
-enum Session {
-    BoundedFsm,
-    BoundedPage,
-    MirroredFsm,
-    MirroredPage,
+fn access_properties() -> FileAccessProperties {
+    FileAccessProperties::new()
+        .with_persisted_free_space_policy(PersistedFreeSpacePolicy::Strict)
+        .with_sync_policy(SyncPolicy::OnClose)
 }
 
-impl Session {
-    fn strategy(self) -> PersistedStrategy {
-        match self {
-            Self::BoundedFsm | Self::MirroredFsm => PersistedStrategy::FsmAggr,
-            Self::BoundedPage | Self::MirroredPage => PersistedStrategy::Page,
+fn snapshot_name(
+    strategy: PersistedStrategy,
+    owner: Owner,
+    storage: Storage,
+) -> Option<&'static str> {
+    match (strategy, owner, storage) {
+        (PersistedStrategy::FsmAggr, Owner::Root, Storage::Compact) => {
+            Some("attribute_reuse_fsm_root_compact")
         }
-    }
-
-    fn memory(self) -> MemoryStrategy {
-        match self {
-            Self::BoundedFsm | Self::BoundedPage => MemoryStrategy::Bounded,
-            Self::MirroredFsm | Self::MirroredPage => MemoryStrategy::Mirrored,
+        (PersistedStrategy::FsmAggr, Owner::Dataset, Storage::Dense) => {
+            Some("attribute_reuse_fsm_dataset_dense")
         }
-    }
-
-    fn access(self) -> FileAccessProperties {
-        FileAccessProperties::new()
-            .with_memory_strategy(self.memory())
-            .with_persisted_free_space_policy(PersistedFreeSpacePolicy::Strict)
-            .with_sync_policy(SyncPolicy::OnClose)
-    }
-
-    fn snapshot(self, owner: Owner, storage: Storage) -> Option<&'static str> {
-        match (self, owner, storage) {
-            (Self::BoundedFsm, Owner::Root, Storage::Compact) => {
-                Some("attribute_reuse_fsm_bounded")
-            }
-            (Self::MirroredFsm, Owner::Dataset, Storage::Dense) => {
-                Some("attribute_reuse_fsm_mirrored")
-            }
-            (Self::BoundedPage, Owner::Group, Storage::Dense) => {
-                Some("attribute_reuse_page_bounded")
-            }
-            (Self::MirroredPage, Owner::Root, Storage::Compact) => {
-                Some("attribute_reuse_page_mirrored")
-            }
-            _ => None,
+        (PersistedStrategy::Page, Owner::Group, Storage::Dense) => {
+            Some("attribute_reuse_page_group_dense")
         }
+        (PersistedStrategy::Page, Owner::Root, Storage::Compact) => {
+            Some("attribute_reuse_page_root_compact")
+        }
+        _ => None,
     }
 }
 

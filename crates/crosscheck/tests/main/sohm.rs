@@ -22,13 +22,9 @@ use std::path::{Path, PathBuf};
 
 #[cfg(target_endian = "little")]
 use hdf5_pure::Error;
-#[cfg(target_endian = "little")]
-use hdf5_pure::FileAccessProperties;
 use hdf5_pure::FixedPointType;
 #[cfg(target_endian = "little")]
 use hdf5_pure::FormatError;
-#[cfg(target_endian = "little")]
-use hdf5_pure::MemoryStrategy;
 use hdf5_pure::{AttrValue, Datatype, DatatypeByteOrder, File};
 #[cfg(target_endian = "little")]
 use hdf5_pure_core::__private::StoredAddressExt;
@@ -604,27 +600,22 @@ fn shared_and_committed_messages_resolve_after_native_file_relocation(
 }
 
 #[rstest]
-#[case::zero_bounded(0, 0, MemoryStrategy::Bounded, None)]
-#[case::zero_mirrored(0, 0, MemoryStrategy::Mirrored, None)]
-#[case::userblock_mirrored(512, 512, MemoryStrategy::Mirrored, None)]
-#[case::userblock_bounded(512, 512, MemoryStrategy::Bounded, None)]
+#[case::zero_base(0, 0, None)]
+#[case::userblock(512, 512, None)]
 #[case::forward_relocated(
     0,
     512,
-    MemoryStrategy::Mirrored,
     Some("a file whose superblock is not located at its base address is not editable in place")
 )]
 #[case::backward_relocated(
     512,
     0,
-    MemoryStrategy::Mirrored,
     Some("a file whose superblock is not located at its base address is not editable in place")
 )]
 #[cfg(target_endian = "little")]
 fn writable_shared_and_committed_messages_retain_the_opened_frame(
     #[case] encoded_base: usize,
     #[case] effective_base: usize,
-    #[case] strategy: MemoryStrategy,
     #[case] rejected: Option<&str>,
 ) {
     let directory = tempfile::tempdir().unwrap();
@@ -634,10 +625,7 @@ fn writable_shared_and_committed_messages_retain_the_opened_frame(
     let mut relocated = vec![0; effective_base];
     relocated.extend_from_slice(&image[encoded_base..]);
     fs::write(&path, relocated).unwrap();
-    let opened = File::open_rw_with_options(
-        &path,
-        FileAccessProperties::new().with_memory_strategy(strategy),
-    );
+    let opened = File::open_rw(&path);
     if let Some(expected) = rejected {
         let error = opened.unwrap_err();
         let Error::EditUnsupported(reason) = error else {
@@ -839,13 +827,11 @@ fn assert_shared_committed_messages(file: &File) {
 }
 
 #[rstest]
-#[case::zero_bounded(0, MemoryStrategy::Bounded)]
-#[case::zero_mirrored(0, MemoryStrategy::Mirrored)]
-#[case::userblock_mirrored(512, MemoryStrategy::Mirrored)]
+#[case::zero_base(0)]
+#[case::userblock(512)]
 #[cfg(target_endian = "little")]
 fn unreadable_shared_tables_are_best_effort_for_reads_and_strict_for_edits(
     #[case] base: usize,
-    #[case] strategy: MemoryStrategy,
     #[values(ReadBackend::Bytes, ReadBackend::Source)] backend: ReadBackend,
 ) {
     let directory = tempfile::tempdir().unwrap();
@@ -863,11 +849,7 @@ fn unreadable_shared_tables_are_best_effort_for_reads_and_strict_for_edits(
         "{error:?}"
     );
     file.close().unwrap();
-    let file = File::open_rw_with_options(
-        &path,
-        FileAccessProperties::new().with_memory_strategy(strategy),
-    )
-    .unwrap();
+    let file = File::open_rw(&path).unwrap();
     file.root().create_group("added").unwrap();
     let error = file.commit().unwrap_err();
     assert!(
