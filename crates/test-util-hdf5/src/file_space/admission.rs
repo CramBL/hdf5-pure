@@ -14,7 +14,6 @@ use hdf5_pure::FileBuilder;
 use hdf5_pure::FileSpaceSettings;
 use hdf5_pure::FileSpaceStrategy;
 use hdf5_pure::FreeSections;
-use hdf5_pure::MemoryStrategy;
 use hdf5_pure::PhysicalAddress;
 use hdf5_pure::SyncPolicy;
 use hdf5_pure_core::__private::FileRange;
@@ -211,7 +210,6 @@ impl Fixture {
     /// # Examples
     ///
     /// ```
-    /// use hdf5_pure::MemoryStrategy;
     /// use test_util_hdf5::file_space::admission::{Chain, Fixture, Origin, Scale, Threshold};
     ///
     /// # let directory = tempfile::tempdir()?;
@@ -221,7 +219,7 @@ impl Fixture {
     ///     Origin::Native,
     ///     Chain::Flat { scale: Scale::TwoThousand, threshold: Threshold::Allocation },
     /// );
-    /// let result = fixture.commit(&path, MemoryStrategy::Bounded);
+    /// let result = fixture.commit(&path);
     /// assert!(!result.free.is_empty());
     /// # Ok::<(), Box<dyn std::error::Error>>(())
     /// ```
@@ -378,12 +376,10 @@ impl Fixture {
     /// # Panics
     ///
     /// Panics if a file operation fails or a publication, accounting, or recovery check fails.
-    pub fn commit(self, path: &Path, memory: MemoryStrategy) -> Observation {
+    pub fn commit(self, path: &Path) -> Observation {
         let file = File::open_rw_with_options(
             path,
-            FileAccessProperties::new()
-                .with_memory_strategy(memory)
-                .with_sync_policy(SyncPolicy::OnClose),
+            FileAccessProperties::new().with_sync_policy(SyncPolicy::OnClose),
         )
         .unwrap();
         let before = file.reusable_free_sections().unwrap();
@@ -410,13 +406,12 @@ impl Fixture {
             admitted.free_bytes()
         );
         file.close().unwrap();
-        self.inspect(path, memory, elapsed, admitted, unclassified)
+        self.inspect(path, elapsed, admitted, unclassified)
     }
 
     fn inspect(
         self,
         path: &Path,
-        memory: MemoryStrategy,
         elapsed: Duration,
         admitted: FreeSections<PhysicalAddress>,
         unclassified: Coverage,
@@ -508,9 +503,7 @@ impl Fixture {
         reopened.close().unwrap();
         let recovered = File::open_rw_with_options(
             path,
-            FileAccessProperties::new()
-                .with_memory_strategy(memory)
-                .with_sync_policy(SyncPolicy::OnClose),
+            FileAccessProperties::new().with_sync_policy(SyncPolicy::OnClose),
         )
         .unwrap();
         assert_eq!(recovered.reusable_free_sections().unwrap(), admitted);

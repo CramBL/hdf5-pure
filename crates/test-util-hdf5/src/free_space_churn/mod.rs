@@ -11,7 +11,6 @@ use hdf5_pure::ChunkIndex;
 use hdf5_pure::DeflateLevel;
 use hdf5_pure::Error;
 use hdf5_pure::File;
-use hdf5_pure::FileAccessProperties;
 use hdf5_pure::FileBuilder;
 use hdf5_pure::FileSpacePageSize;
 use hdf5_pure::FileSpaceSettings;
@@ -21,12 +20,10 @@ use hdf5_pure::FormatError;
 use hdf5_pure::FreeSections;
 use hdf5_pure::Layout;
 use hdf5_pure::MaxExtent;
-use hdf5_pure::MemoryStrategy;
 use hdf5_pure::PersistedFreeSections;
 use hdf5_pure::PhysicalAddress;
 use hdf5_pure::ReusableSpaceStats;
 use hdf5_pure::ScaleOffset;
-use hdf5_pure::SyncPolicy;
 use hdf5_pure::UserblockSize;
 use test_util::temp;
 
@@ -1214,8 +1211,7 @@ impl EpochFlavor {
 
 /// The userblock configuration for a churn file.
 ///
-/// Reports subtract the userblock length from physical and logical file sizes. Files with a
-/// userblock use mirrored editing. Files with a zero base use bounded editing.
+/// Reports subtract the userblock length from physical and logical file sizes.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Base {
     /// Reserves a page for a stamped userblock.
@@ -1258,16 +1254,7 @@ impl Base {
     }
 
     fn open(self, path: &Path) -> File {
-        let file = match self {
-            Self::Userblock => File::open_rw_with_options(
-                path,
-                FileAccessProperties::new()
-                    .with_memory_strategy(MemoryStrategy::Mirrored)
-                    .with_sync_policy(SyncPolicy::OnClose),
-            )
-            .unwrap(),
-            Self::Zero => session::open_bounded(path).unwrap(),
-        };
+        let file = session::open_rw(path).unwrap();
         assert_eq!(file.superblock().base_address.get(), self.userblock());
         file
     }

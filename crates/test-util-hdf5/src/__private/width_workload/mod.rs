@@ -21,7 +21,6 @@ use hdf5_pure::FormatError;
 use hdf5_pure::Layout;
 use hdf5_pure::LengthWidth;
 use hdf5_pure::MaxExtent;
-use hdf5_pure::MemoryStrategy;
 use hdf5_pure::MetadataCacheConfig;
 use hdf5_pure::MetadataCacheStats;
 use hdf5_pure::OffsetWidth;
@@ -250,19 +249,18 @@ impl Case {
         .with_page_size(FileSpacePageSize::MIN)
     }
 
-    /// Returns access settings for bounded editing and metadata reads.
+    /// Returns access settings for editing and metadata reads.
     ///
     /// Persisted-space recovery is strict, synchronization uses [`SyncPolicy::OnClose`], and
     /// the metadata-read-cache budget is `cache_bytes`.
     pub fn access(&self, cache_bytes: usize) -> FileAccessProperties {
         FileAccessProperties::new()
-            .with_memory_strategy(MemoryStrategy::Bounded)
             .with_sync_policy(SyncPolicy::OnClose)
             .with_persisted_free_space_policy(PersistedFreeSpacePolicy::Strict)
             .with_metadata_cache(MetadataCacheConfig::new(cache_bytes))
     }
 
-    /// Opens the fixture for bounded editing with a metadata-cache budget of `cache_bytes`.
+    /// Opens the fixture for editing with a metadata-cache budget of `cache_bytes`.
     ///
     /// # Errors
     ///

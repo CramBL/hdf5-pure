@@ -26,7 +26,7 @@ fn native_fragmentation_preserves_managers_survivors_and_publication(
     let size = std::fs::metadata(&path).unwrap().len();
     for _ in 0..3 {
         let file =
-            File::open_rw_with_options(&path, fragmentation::bounded_options(policy)).unwrap();
+            File::open_rw_with_options(&path, fragmentation::access_properties(policy)).unwrap();
         assert!(
             file.reusable_space_stats().unwrap().reusable_free_bytes() >= scale.raw_free_bytes()
         );
@@ -36,7 +36,7 @@ fn native_fragmentation_preserves_managers_survivors_and_publication(
     }
     scale.assert_native_survivors(&path);
     let replacement = vec![0xA5_u32; fragmentation::PAGE_ELEMENTS];
-    let file = File::open_rw_with_options(&path, fragmentation::bounded_options(policy)).unwrap();
+    let file = File::open_rw_with_options(&path, fragmentation::access_properties(policy)).unwrap();
     file.root()
         .create_dataset("replacement", |builder| {
             builder.with_u32_data(&replacement);
@@ -68,7 +68,7 @@ fn native_fragmentation_preserves_managers_survivors_and_publication(
     native.close().unwrap();
     scale.assert_native_survivors(&path);
     file_space_oracle::assert_persisted_sections(&path);
-    let file = File::open_rw_with_options(&path, fragmentation::bounded_options(policy)).unwrap();
+    let file = File::open_rw_with_options(&path, fragmentation::access_properties(policy)).unwrap();
     assert_eq!(
         file.dataset("replacement").unwrap().read_u32().unwrap(),
         replacement
