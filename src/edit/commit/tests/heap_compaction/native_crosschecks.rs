@@ -7,10 +7,9 @@ use test_util_hdf5::file;
 use test_util_hdf5::global_heap::attributes;
 use test_util_hdf5::numeric::ByteOrder;
 
+use super::support::{self, HEADER, HeapWrite, RECORD};
 use crate::page_publication_failure::PagePublicationFailure;
 use crate::{AttrValue, File, FileSpacePageSize, FileSpaceStrategy, SyncPolicy, UserblockSize};
-
-use super::{HEADER, HeapWrite, RECORD, assert_io, editor_options, heap_write, replay_prefix};
 
 #[test]
 fn native_page_heap_candidates_survive_publication_recovery() {
@@ -48,7 +47,7 @@ fn native_page_heap_candidates_survive_publication_recovery() {
         b"retained"
     );
 
-    let control = File::open_rw_with_options(&control_path, editor_options()).unwrap();
+    let control = File::open_rw_with_options(&control_path, support::editor_options()).unwrap();
     let settings = control.file_space_settings().unwrap().unwrap();
     assert_eq!(settings.strategy(), FileSpaceStrategy::Page);
     assert!(!settings.persist());
@@ -63,7 +62,7 @@ fn native_page_heap_candidates_survive_publication_recovery() {
     );
     assert_values(&control, false);
     control.close().unwrap();
-    let compaction = heap_write(&recording, parent.start, HeapWrite::Gathered);
+    let compaction = support::heap_write(&recording, parent.start, HeapWrite::Gathered);
     let publication = recording
         .events
         .iter()
@@ -92,7 +91,7 @@ fn native_page_heap_candidates_survive_publication_recovery() {
     );
     stage(&file);
     disk_log::start();
-    assert_io(
+    support::assert_io(
         file.commit().unwrap_err(),
         "injected PAGE publication failure",
     );
@@ -101,7 +100,7 @@ fn native_page_heap_candidates_survive_publication_recovery() {
     let published = file.disk_bytes().unwrap();
     assert_eq!(
         published,
-        replay_prefix(&recording, &original, publication + 1)
+        support::replay_prefix(&recording, &original, publication + 1)
     );
     assert_eq!(&published[range.clone()], original_parent);
     assert!(!file.has_staged_edits());

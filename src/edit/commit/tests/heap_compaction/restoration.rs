@@ -5,13 +5,8 @@ use std::path::{Path, PathBuf};
 use rstest::rstest;
 use test_util::disk_log::{self, FailurePoint, IoEvent, IoOutcome, Recording, Synchronization};
 
+use super::support::{self, HEADER, HeapWrite, Prefix, RECORD};
 use crate::{Error, File, FormatError, HeapCompactionState};
-
-use super::{
-    HEADER, HeapWrite, Prefix, RECORD, assert_failed_write, assert_io, assert_issued_write,
-    assert_original_values, assert_published_scalars, assert_published_values, heap_write,
-    open_editor, parent_range, replay_prefix, stage, successful_commit, write_source,
-};
 
 #[test]
 fn unwritten_heap_restoration_quarantines_the_session_and_leaves_a_duplicate_member() {
@@ -20,7 +15,7 @@ fn unwritten_heap_restoration_quarantines_the_session_and_leaves_a_duplicate_mem
     let parent = source.parents[0];
     let failed = source.fail_restore_write(0);
     let reopened = source.assert_quarantined_and_reopen(&failed, 0);
-    assert_published_scalars(&reopened);
+    support::assert_published_scalars(&reopened);
     assert_untouched_labels(&reopened);
     let error = reopened
         .dataset("keep")
@@ -51,7 +46,7 @@ fn failed_heap_restoration_write_quarantines_the_session_with_readable_values(
     let restored = prefix.bytes(RECORD);
     let failed = source.fail_restore_write(restored);
     let reopened = source.assert_quarantined_and_reopen(&failed, restored);
-    assert_published_values(&reopened);
+    support::assert_published_values(&reopened);
     reopened.close().unwrap();
 }
 
@@ -60,7 +55,7 @@ fn failed_heap_restoration_barrier_quarantines_the_session_after_undo_writes() {
     let directory = tempfile::tempdir().unwrap();
     let source = RestorationSource::prepare(directory.path());
     let parent = source.parents[0];
-    let boundary = heap_write(&source.control, parent, HeapWrite::FreeHeader);
+    let boundary = support::heap_write(&source.control, parent, HeapWrite::FreeHeader);
     disk_log::start();
     let writes = source.control.events[..boundary]
         .iter()
@@ -71,13 +66,13 @@ fn failed_heap_restoration_barrier_quarantines_the_session_after_undo_writes() {
 
     let failed = source.commit_failure(WRITE_FAILURE, SYNC_FAILURE);
     source.assert_control_prefix(&failed, boundary);
-    assert_failed_write(
+    support::assert_failed_write(
         &source.control,
         &failed,
         boundary,
         HEADER,
         &source.original,
-        parent_range(parent),
+        support::parent_range(parent),
     );
     source.assert_undo_writes(&failed, boundary + 1, RECORD, IoOutcome::Succeeded);
     assert_eq!(
@@ -90,7 +85,7 @@ fn failed_heap_restoration_barrier_quarantines_the_session_after_undo_writes() {
     assert_eq!(failed.events.len(), boundary + 4);
 
     let reopened = source.assert_quarantined_and_reopen(&failed, RECORD);
-    assert_published_values(&reopened);
+    support::assert_published_values(&reopened);
     reopened.close().unwrap();
 }
 
@@ -107,14 +102,14 @@ impl RestorationSource {
     fn prepare(directory: &Path) -> Self {
         let path = directory.join("failure.h5");
         let control_path = directory.join("control.h5");
-        let parents = write_source(&path);
+        let parents = support::write_source(&path);
         fs::copy(&path, &control_path).unwrap();
         let (original, published, control) =
-            successful_commit(&control_path, &parents, HeapWrite::Move);
-        let file = open_editor(&path, HeapWrite::Move);
+            support::successful_commit(&control_path, &parents, HeapWrite::Move);
+        let file = support::open_editor(&path, HeapWrite::Move);
         assert_eq!(fs::read(&path).unwrap(), original);
-        assert_original_values(&file);
-        stage(&file);
+        support::assert_original_values(&file);
+        support::stage(&file);
         assert!(file.has_staged_edits());
         Self {
             path,
@@ -127,7 +122,7 @@ impl RestorationSource {
     }
 
     fn fail_restore_write(&self, restored: usize) -> Recording {
-        let free = heap_write(&self.control, self.parents[0], HeapWrite::FreeHeader);
+        let free = support::heap_write(&self.control, self.parents[0], HeapWrite::FreeHeader);
         let boundary = free + 1;
         assert_eq!(
             self.control.events[boundary],
@@ -188,8 +183,8 @@ impl RestorationSource {
         let Error::CommitPartiallyApplied { refusal, restore } = *source else {
             panic!("expected an uncertain restoration, got {source:?}");
         };
-        assert_io(*refusal, expected_refusal);
-        assert_io(*restore, expected_restore);
+        support::assert_io(*refusal, expected_refusal);
+        support::assert_io(*restore, expected_restore);
         assert!(!self.file.has_staged_edits());
         failed
     }
@@ -197,8 +192,8 @@ impl RestorationSource {
     fn assert_control_prefix(&self, failed: &Recording, boundary: usize) {
         assert_eq!(failed.events[..boundary], self.control.events[..boundary]);
         assert_eq!(
-            replay_prefix(failed, &self.original, boundary),
-            replay_prefix(&self.control, &self.original, boundary),
+            support::replay_prefix(failed, &self.original, boundary),
+            support::replay_prefix(&self.control, &self.original, boundary),
         );
     }
 
@@ -214,7 +209,7 @@ impl RestorationSource {
         let free_at = HeapWrite::FreeHeader.offset(parent);
         let movement = usize::try_from(move_at).unwrap();
         let free = usize::try_from(free_at).unwrap();
-        assert_issued_write(
+        support::assert_issued_write(
             failed,
             event,
             free_at,
@@ -222,7 +217,7 @@ impl RestorationSource {
             HEADER,
             IoOutcome::Succeeded,
         );
-        assert_issued_write(
+        support::assert_issued_write(
             failed,
             event + 1,
             move_at,
@@ -234,10 +229,10 @@ impl RestorationSource {
 
     fn assert_quarantined_and_reopen(self, failed: &Recording, restored: usize) -> File {
         let expected = self.expected_image(restored);
-        let issued = replay_prefix(failed, &self.original, failed.events.len());
+        let issued = support::replay_prefix(failed, &self.original, failed.events.len());
         assert_eq!(fs::read(&self.path).unwrap(), expected);
         assert_eq!(issued, expected);
-        assert_published_scalars(&self.file);
+        support::assert_published_scalars(&self.file);
         assert_untouched_labels(&self.file);
 
         disk_log::start();
@@ -259,10 +254,10 @@ impl RestorationSource {
     fn expected_image(&self, restored: usize) -> Vec<u8> {
         let mut published = self.published.clone();
         for &parent in &self.parents {
-            let range = parent_range(parent);
+            let range = support::parent_range(parent);
             published[range.clone()].copy_from_slice(&self.original[range]);
         }
-        let start = parent_range(self.parents[0]).start + HEADER;
+        let start = support::parent_range(self.parents[0]).start + HEADER;
         let suffix = start + restored..start + RECORD;
         let moved = &self.original[start + RECORD + restored..start + 2 * RECORD];
         if restored < RECORD {

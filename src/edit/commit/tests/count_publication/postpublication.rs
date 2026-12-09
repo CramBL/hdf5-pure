@@ -12,7 +12,7 @@ use test_util::object_header::v2::HeaderFlags;
 use test_util::superblock;
 
 use super::prepublication::{Part, Prefix};
-use super::{CountContents, CountFile, type_header};
+use super::support::{self, CountContents, CountFile};
 use crate::{Error, File, FileAccessProperties, FileLocking};
 
 #[rstest]
@@ -68,8 +68,8 @@ fn count_decrease_failures_preserve_the_published_tree_and_quarantine_writes(
     {
         failed.operations[operation].apply(&mut issued);
     }
-    let mut expected = type_header(3);
-    let updated = type_header(2);
+    let mut expected = support::type_header(3);
+    let updated = support::type_header(2);
     let selection = match fault {
         Fault::Count(part, prefix) => Some((part, prefix)),
         Fault::RestoreBarrier(_) => Some((Part::Count, Prefix::Half)),
@@ -111,7 +111,7 @@ fn count_decrease_failures_preserve_the_published_tree_and_quarantine_writes(
     let root = root_range(&published);
     assert_eq!(&after[root.clone()], &published[root.clone()]);
     let sections = file.reusable_free_sections().unwrap();
-    for range in [start..start + type_header(3).len(), root] {
+    for range in [start..start + support::type_header(3).len(), root] {
         assert!(sections.sections().iter().all(|section| {
             section.end_address().get() <= range.start as u64
                 || section.address().get() >= range.end as u64
@@ -194,7 +194,7 @@ impl<'a> Control<'a> {
         let checksum = FieldWrite::find(
             recording,
             publication,
-            target + type_header(3).len() as u64 - 4,
+            target + support::type_header(3).len() as u64 - 4,
         );
         assert_eq!(count.event, checksum.event);
         let Some(DiskOp::Write { bytes, .. }) = recording.events[count.event]
