@@ -3293,7 +3293,7 @@ fn file_open_bounds_memory_without_buffering_the_file() {
 
     let (opened, measured) =
         allocation::measure("file_open_positioned", || File::open(&path).unwrap());
-    assert!(opened.as_bytes().is_empty());
+    assert!(opened.file_size() >= PAYLOAD_BYTES);
     assert_eq!(
         opened.dataset("values").unwrap().shape().unwrap(),
         [ELEMENTS as u64]
@@ -3303,7 +3303,7 @@ fn file_open_bounds_memory_without_buffering_the_file() {
     let (in_memory, control) = allocation::measure("file_open_in_memory_control", || {
         File::from_bytes(std::fs::read(&path).unwrap()).unwrap()
     });
-    assert!(in_memory.as_bytes().len() as u64 >= PAYLOAD_BYTES);
+    assert!(in_memory.file_size() >= PAYLOAD_BYTES);
     in_memory.close().unwrap();
 
     assert!(control.live_bytes >= PAYLOAD_BYTES, "{control}");
@@ -3335,7 +3335,7 @@ fn file_open_swmr_and_refresh_bound_memory_without_buffering_the_file() {
     let (mut reader, opened_measured) = allocation::measure("file_open_swmr_positioned", || {
         File::open_swmr(&path).unwrap()
     });
-    assert!(reader.as_bytes().is_empty());
+    assert!(reader.file_size() >= PAYLOAD_BYTES);
     assert_eq!(
         reader.dataset("values").unwrap().shape().unwrap(),
         [ELEMENTS as u64]
@@ -3368,7 +3368,7 @@ fn file_open_swmr_and_refresh_bound_memory_without_buffering_the_file() {
     let (in_memory, control) = allocation::measure("file_open_swmr_in_memory_control", || {
         File::from_bytes(std::fs::read(&path).unwrap()).unwrap()
     });
-    assert!(in_memory.as_bytes().len() as u64 >= PAYLOAD_BYTES);
+    assert!(in_memory.file_size() >= PAYLOAD_BYTES);
     in_memory.close().unwrap();
 
     assert!(control.live_bytes >= PAYLOAD_BYTES, "{control}");

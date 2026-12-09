@@ -1973,17 +1973,6 @@ impl FileInner {
             .map(PhysicalAddress::get)
     }
 
-    /// Returns the raw file bytes for an in-memory file, or an empty slice when no borrowable
-    /// whole-file buffer is held.
-    pub fn as_bytes(&self) -> &[u8] {
-        match &self.backend {
-            Backend::InMemory(v) => v,
-            // A streaming, SWMR, mirror, or bounded file has no borrowable whole-file
-            // buffer.
-            Backend::Streaming(_) | Backend::Swmr(_) | Backend::Edit(_) => &[],
-        }
-    }
-
     /// Returns the access properties this file was opened with.
     pub const fn access_properties(&self) -> FileAccessProperties {
         self.access_properties
@@ -3629,16 +3618,6 @@ impl File {
     }
 
     // --- delegating value getters (forward to the shared inner state) ---
-
-    /// Returns the raw file bytes for an in-memory file, or an empty slice when no borrowable
-    /// whole-file buffer is held.
-    ///
-    /// Files opened with [`File::from_bytes`] return their in-memory buffer. Files opened with
-    /// [`File::open`], [`File::from_source`], [`File::open_swmr`], [`File::open_rw`], or
-    /// [`File::open_swmr_writer`] return an empty slice.
-    pub fn as_bytes(&self) -> &[u8] {
-        self.inner.as_bytes()
-    }
 
     /// Returns the access properties this file was opened with.
     ///
