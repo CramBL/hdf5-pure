@@ -47,8 +47,7 @@ fn file_open_matches_in_memory_reads() {
 
     let buffered = File::from_bytes(std::fs::read(&path).unwrap()).unwrap();
     let streaming = File::open(&path).unwrap();
-    assert!(!buffered.as_bytes().is_empty());
-    assert!(streaming.as_bytes().is_empty());
+    assert_eq!(streaming.file_size(), buffered.file_size());
 
     for name in ["contig", "fixed_chunked", "unlimited_chunked", "grp/inner"] {
         let b_shape = buffered.dataset(name).unwrap().shape().unwrap();
@@ -123,7 +122,7 @@ fn file_open_with_options_reads_chunked_data() {
         .with_chunk_cache(ChunkCacheConfig::disabled());
     let file = File::open_with_options(&path, properties).unwrap();
     assert_eq!(file.access_properties(), properties);
-    assert!(file.as_bytes().is_empty());
+    assert!(file.metadata_cache_stats().is_some());
 
     let dataset = file.dataset("chunked").unwrap();
     assert_eq!(dataset.read_i32().unwrap(), data);
@@ -564,7 +563,6 @@ fn deprecated_open_streaming_constructors_delegate_to_file_open() {
     builder.write(&path).unwrap();
 
     let plain = File::open_streaming(&path).unwrap();
-    assert!(plain.as_bytes().is_empty());
     assert_eq!(plain.access_properties(), FileAccessProperties::new());
     assert_eq!(plain.metadata_cache_stats(), None);
     assert_eq!(
@@ -576,7 +574,6 @@ fn deprecated_open_streaming_constructors_delegate_to_file_open() {
     let properties =
         FileAccessProperties::new().with_metadata_cache(MetadataCacheConfig::new(64 * 1024));
     let with_options = File::open_streaming_with_options(&path, properties).unwrap();
-    assert!(with_options.as_bytes().is_empty());
     assert_eq!(with_options.access_properties(), properties);
     assert_eq!(
         with_options.dataset("values").unwrap().read_i32().unwrap(),

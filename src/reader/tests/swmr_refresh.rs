@@ -49,7 +49,7 @@ fn swmr_refresh_bounds_read_bytes_and_calls_on_large_dataset() {
             .unwrap(),
         ),
     };
-    assert!(file.as_bytes().is_empty());
+    assert!(matches!(file.inner.backend, Backend::Swmr(_)));
     assert_eq!(file.file_size(), initial_file_len);
     assert!(reads.bytes() > 0);
     assert!(

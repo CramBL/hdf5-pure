@@ -92,10 +92,7 @@ Dataset reads are fully supported across every storage layout:
 | Chunked (fixed array index) | Yes |
 | Chunked (extensible array index) | Yes |
 
-Positioned and custom-source opens resolve both group forms (v2 and v1 symbol-table) and read compact, dense, shared, and variable-length attributes, matching [`File::from_bytes`](crate::File::from_bytes). Both backends support typed inspection through [`File::persisted_free_sections`](crate::File::persisted_free_sections) and serve as the source of cross-file copies through [`File::copy_from`](crate::File::copy_from). The remaining differences:
-
-- [`File::as_bytes`](crate::File::as_bytes) returns an empty slice, since there is no whole-file buffer.
-- Chunk decompression is sequential.
+Positioned and custom-source opens resolve both group forms (v2 and v1 symbol-table) and read compact, dense, shared, and variable-length attributes, matching [`File::from_bytes`](crate::File::from_bytes). Both backends support typed inspection through [`File::persisted_free_sections`](crate::File::persisted_free_sections), serve as the source of cross-file copies through [`File::copy_from`](crate::File::copy_from), and decompress chunks sequentially.
 
 [`File::open`](crate::File::open) and [`File::from_source`](crate::File::from_source) are read-only. To **append** to a file with the same bounded-memory discipline, open it with [`File::open_rw`](crate::File::open_rw), which edits a latest-format file with positioned I/O and shares this backend's read capabilities and the [`FileAccessProperties`](crate::FileAccessProperties) cache budgets below. [Bounded-memory appends](crate::_guide::editing#bounded-memory-appends) has the detail.
 

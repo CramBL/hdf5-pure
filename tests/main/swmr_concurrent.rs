@@ -69,13 +69,11 @@ fn open_swmr_uses_positioned_io_and_invalidates_metadata_cache_on_refresh() {
     Unlimited::new("d", &(0..10).collect::<Vec<i32>>(), 2).pure_create(&path);
 
     let mut uncached = File::open_swmr(&path).unwrap();
-    assert!(uncached.as_bytes().is_empty());
     assert_eq!(uncached.metadata_cache_stats(), None);
 
     let properties =
         FileAccessProperties::new().with_metadata_cache(MetadataCacheConfig::new(1 << 20));
     let mut cached = File::open_swmr_with_options(&path, properties).unwrap();
-    assert!(cached.as_bytes().is_empty());
     assert!(cached.metadata_cache_stats().is_some());
     assert_eq!(
         cached.dataset("d").unwrap().read_i32().unwrap(),
@@ -144,7 +142,6 @@ fn swmr_reader_observes_concurrent_writer_appends_across_refreshes(#[case] cache
         FileAccessProperties::new()
     };
     let mut reader = File::open_swmr_with_options(&path, properties).unwrap();
-    assert!(reader.as_bytes().is_empty());
 
     let writer_thread = std::thread::spawn(move || {
         let mut dataset = writer.dataset("d").unwrap();

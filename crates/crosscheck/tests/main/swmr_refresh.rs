@@ -31,7 +31,6 @@ fn refresh_follows_external_appends() {
     Unlimited::new("d", &(0..100).collect::<Vec<i32>>(), 1).libhdf5_create(&path);
 
     let mut file = File::open_swmr(&path).unwrap();
-    assert!(file.as_bytes().is_empty());
     assert_eq!(file.metadata_cache_stats(), None);
     let initial_size = file.file_size();
     let initial_eof = file.superblock().eof_address;
@@ -79,7 +78,6 @@ fn refresh_invalidates_cached_metadata_after_external_appends() {
     let properties =
         FileAccessProperties::new().with_metadata_cache(MetadataCacheConfig::new(1 << 20));
     let mut file = File::open_swmr_with_options(&path, properties).unwrap();
-    assert!(file.as_bytes().is_empty());
     assert!(file.metadata_cache_stats().is_some());
     let initial_size = file.file_size();
     let initial_eof = file.superblock().eof_address;
