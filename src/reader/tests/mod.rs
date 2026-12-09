@@ -1032,7 +1032,10 @@ fn every_write_entry_point_declares_what_it_changes() {
             f.sync().unwrap();
         }),
         ("Dataset::chunk_cache_stats", Change::Nothing, |f| {
-            let _ = f.dataset("log").unwrap().chunk_cache_stats();
+            assert_eq!(
+                f.dataset("log").unwrap().chunk_cache_stats(),
+                ChunkCacheStats::default()
+            );
         }),
         ("Dataset::reset_chunk_cache_stats", Change::Nothing, |f| {
             f.dataset("log").unwrap().reset_chunk_cache_stats();
@@ -1279,12 +1282,35 @@ fn reading_never_moves_the_file_on() {
     revalidation_fixture(&path);
 
     let file = File::open(&path).unwrap();
-    let _ = read_everything(&file);
+    assert_eq!(
+        read_everything(&file),
+        [
+            r#"root groups: Ok(["g"])"#,
+            r#"root datasets: Ok(["log", "other", "plain"])"#,
+            "root attrs: []",
+            "plain: shape Ok([3])",
+            "plain: attrs []",
+            "plain: all Ok([7, 8, 9])",
+            "plain: rows Ok([8, 9])",
+            "plain: raw rows Ok([7, 0, 0, 0])",
+            "g/nested: error HDF5 format error: path not found: g/nested",
+            "many_attrs: error HDF5 format error: path not found: many_attrs",
+            "missing: error HDF5 format error: path not found: missing",
+            "g/missing: error HDF5 format error: path not found: g/missing",
+            "plain/nope: error not a group: plain",
+        ]
+    );
     let ds = file.dataset("log").unwrap();
-    let _ = ds.read_i32().unwrap();
-    let _ = ds.attrs().unwrap();
-    let _ = ds.layout().unwrap();
-    let _ = file.root().groups().unwrap();
+    assert_eq!(ds.read_i32().unwrap(), vec![0, 1]);
+    assert!(ds.attrs().unwrap().is_empty());
+    assert_eq!(
+        ds.layout().unwrap(),
+        Layout::Chunked {
+            chunk_shape: vec![4],
+            index: ChunkIndex::ExtensibleArray,
+        }
+    );
+    assert_eq!(file.root().groups().unwrap(), vec!["g"]);
     assert_eq!(
         (file.inner.content_revision(), file.inner.address_revision()),
         (0, 0),

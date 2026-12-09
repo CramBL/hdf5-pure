@@ -24,7 +24,7 @@ fn without_deadlocking(what: &str, body: impl FnOnce() + Send + 'static) {
     let (tx, rx) = mpsc::channel();
     let handle = thread::spawn(move || {
         body();
-        let _ = tx.send(());
+        tx.send(()).ok();
     });
     match rx.recv_timeout(Duration::from_secs(20)) {
         Ok(()) => handle.join().expect("worker panicked"),
