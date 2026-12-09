@@ -1,4 +1,3 @@
-use std::fs;
 use std::io::{self, ErrorKind};
 use std::ops::Range;
 use std::path::Path;
@@ -157,12 +156,12 @@ pub(super) fn successful_commit(
     target: HeapWrite,
 ) -> (Vec<u8>, Vec<u8>, Recording) {
     let file = open_editor(path, target);
-    let original = fs::read(path).unwrap();
+    let original = file.disk_bytes().unwrap();
     stage(&file);
     disk_log::start();
     file.commit().unwrap();
     let recording = disk_log::finish();
-    let published = fs::read(path).unwrap();
+    let published = file.disk_bytes().unwrap();
     assert_published_values(&file);
     assert_parents(parents, &original, &published, parents.len());
     assert_allocated(&file, parents);
