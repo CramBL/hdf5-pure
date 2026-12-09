@@ -6,24 +6,9 @@
 
 use std::path::Path;
 
-use hdf5_pure::{Error, File, FileAccessProperties, FileLocking, MemoryStrategy, SyncPolicy};
+use hdf5_pure::{Error, File, FileAccessProperties, FileLocking, SyncPolicy};
 
-/// Opens a file for editing with bounded memory and no mirror fallback.
-///
-/// # Errors
-///
-/// Returns [`Error::EditUnsupported`] if the file requires a mirror. Other opening errors are
-/// documented in [`File::open_rw`].
-pub fn open_bounded(path: &Path) -> Result<File, Error> {
-    File::open_rw_with_options(
-        path,
-        FileAccessProperties::new()
-            .with_memory_strategy(MemoryStrategy::Bounded)
-            .with_sync_policy(SyncPolicy::OnClose),
-    )
-}
-
-/// Opens a file for editing with automatic memory strategy selection.
+/// Opens a file for editing with [`SyncPolicy::OnClose`].
 ///
 /// # Errors
 ///

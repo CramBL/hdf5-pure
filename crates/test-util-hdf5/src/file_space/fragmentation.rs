@@ -4,7 +4,6 @@ use std::path::Path;
 
 use hdf5_pure::File;
 use hdf5_pure::FileAccessProperties;
-use hdf5_pure::MemoryStrategy;
 use hdf5_pure::PersistedFreeSections;
 use hdf5_pure::PersistedFreeSpacePolicy;
 use hdf5_pure::SyncPolicy;
@@ -109,10 +108,9 @@ impl Fragmentation {
     }
 }
 
-/// Selects bounded writable opening with `policy` and [`SyncPolicy::OnClose`].
-pub fn bounded_options(policy: PersistedFreeSpacePolicy) -> FileAccessProperties {
+/// Returns access properties with `policy` and [`SyncPolicy::OnClose`].
+pub fn access_properties(policy: PersistedFreeSpacePolicy) -> FileAccessProperties {
     FileAccessProperties::new()
-        .with_memory_strategy(MemoryStrategy::Bounded)
         .with_sync_policy(SyncPolicy::OnClose)
         .with_persisted_free_space_policy(policy)
 }

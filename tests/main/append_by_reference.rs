@@ -48,15 +48,13 @@ fn a_dereferenced_handle_can_append() {
     );
 }
 
-/// The same on a bounded file, which is where this capability existed before the
-/// engines were merged.
 #[test]
-fn a_dereferenced_handle_can_append_on_a_bounded_file() {
+fn a_dereferenced_handle_can_append_with_on_close_sync() {
     let dir = tempfile::tempdir().unwrap();
     let p = dir.path().join("byref_bounded.h5");
     build(&p);
     {
-        let file = session::open_bounded(&p).unwrap();
+        let file = session::open_rw(&p).unwrap();
         let mut by_ref = deref_dataset(&file);
         by_ref.append(&[8i32, 9, 10, 11]).unwrap();
         file.close().unwrap();

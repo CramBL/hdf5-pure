@@ -4503,7 +4503,7 @@ fn c_library_reads_our_bounded_mutated_paged_file() {
     // Create with one chunk, then bounded-append to 5000 rows.
     paged::write_unlimited_i32(&path, 4096, true, 64, 64);
     {
-        let file = session::open_bounded(&path).unwrap();
+        let file = session::open_rw(&path).unwrap();
         let mut ds = file.dataset("d").unwrap();
         ds.append(&(64..5000).collect::<Vec<i32>>()).unwrap();
         file.close().unwrap();
@@ -4908,7 +4908,7 @@ fn pure_bounded_mutates_c_created_paged_file() {
 
     // hdf5-pure grows the C-created paged file.
     {
-        let file = session::open_bounded(&path).unwrap();
+        let file = session::open_rw(&path).unwrap();
         let mut ds = file.dataset("d").unwrap();
         ds.append(&(64..4000).collect::<Vec<i32>>()).unwrap();
         file.close().unwrap();

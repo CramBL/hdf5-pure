@@ -61,7 +61,7 @@ fn libhdf5_reads_appends_across_new_array_blocks(#[case] paged: bool, #[case] bo
     }
     {
         let editable = if bounded {
-            session::open_bounded(&path).unwrap()
+            session::open_rw(&path).unwrap()
         } else {
             File::open_rw(&path).unwrap()
         };
@@ -75,7 +75,7 @@ fn libhdf5_reads_appends_across_new_array_blocks(#[case] paged: bool, #[case] bo
     }
     {
         let editable = if bounded {
-            session::open_bounded(&path).unwrap()
+            session::open_rw(&path).unwrap()
         } else {
             File::open_rw(&path).unwrap()
         };
