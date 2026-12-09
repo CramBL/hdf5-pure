@@ -2,7 +2,6 @@
 
 use hdf5_pure::File;
 use hdf5_pure::FileAccessProperties;
-use hdf5_pure::MemoryStrategy;
 use hdf5_pure::SyncPolicy;
 use rstest::rstest;
 use test_util::allocation_oracle::Coverage;
@@ -23,20 +22,17 @@ use test_util_hdf5::file_space_oracle;
 fn seeded_chunk_deletion_preserves_publication_reopen_and_reuse(
     #[case] origin: Origin,
     #[case] chain: Chain,
-    #[values(MemoryStrategy::Bounded, MemoryStrategy::Mirrored)] memory: MemoryStrategy,
 ) {
     let directory = tempfile::tempdir().unwrap();
     let path = directory.path().join("admission.h5");
-    let result = Fixture::create(&path, origin, chain).commit(&path, memory);
+    let result = Fixture::create(&path, origin, chain).commit(&path);
     assert!(!result.free.is_empty());
     assert!(result.sections > 0);
     assert!(result.manager_bytes > 0);
     let values = vec![19_u8; 65_536];
     let file = File::open_rw_with_options(
         &path,
-        FileAccessProperties::new()
-            .with_memory_strategy(memory)
-            .with_sync_policy(SyncPolicy::OnClose),
+        FileAccessProperties::new().with_sync_policy(SyncPolicy::OnClose),
     )
     .unwrap();
     file.root()

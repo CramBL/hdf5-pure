@@ -26,15 +26,14 @@ use hdf5_pure::FileBuilder;
 use hdf5_pure::FileSpaceSettings;
 use hdf5_pure::FileSpaceStrategy;
 use hdf5_pure::MaxExtent;
-use hdf5_pure::MemoryStrategy;
 use hdf5_pure::SyncPolicy;
 
 use crate::file_space;
 
 /// Creates a writable fixture with a 4 MiB reusable hole below a live dataset.
 ///
-/// Uses persistent [`FileSpaceStrategy::FsmAggr`] with a threshold of one byte,
-/// [`MemoryStrategy::Bounded`], and [`SyncPolicy::OnClose`]. Dataset `d` contains one
+/// Uses persistent [`FileSpaceStrategy::FsmAggr`] with a threshold of one byte
+/// and [`SyncPolicy::OnClose`]. Dataset `d` contains one
 /// [`CHUNK`] of consecutive integers starting at zero and has an unlimited extent.
 /// Dataset `ceiling` contains 8192 bytes equal to nine above the reusable hole.
 ///
@@ -126,9 +125,7 @@ pub fn verify(path: &Path, chunks: usize) {
 fn open(path: &Path) -> File {
     File::open_rw_with_options(
         path,
-        FileAccessProperties::new()
-            .with_sync_policy(SyncPolicy::OnClose)
-            .with_memory_strategy(MemoryStrategy::Bounded),
+        FileAccessProperties::new().with_sync_policy(SyncPolicy::OnClose),
     )
     .unwrap()
 }

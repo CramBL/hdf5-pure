@@ -21,7 +21,7 @@ fn bounded_append_to_c_dataset_both_read() {
     Unlimited::new("d", &(0..8).collect::<Vec<i32>>(), 4).libhdf5_create(&path);
 
     {
-        let file = session::open_bounded(&path).unwrap();
+        let file = session::open_rw(&path).unwrap();
         let mut ds = file.dataset("d").unwrap();
         ds.append(&[8i32, 9, 10, 11, 12]).unwrap(); // any length (unfiltered)
         ds.append(&[13i32]).unwrap();
@@ -41,7 +41,7 @@ fn bounded_filtered_append_reads_back_in_c() {
         .pure_create(&path);
 
     {
-        let file = session::open_bounded(&path).unwrap();
+        let file = session::open_rw(&path).unwrap();
         let mut ds = file.dataset("d").unwrap();
         ds.append(&[8i32, 9, 10, 11]).unwrap(); // whole chunks only when filtered
         ds.append(&[12i32, 13, 14, 15]).unwrap();
@@ -63,7 +63,7 @@ fn bounded_batched_large_append_reads_back_in_c() {
     // crash-atomic batches.
     let total = 400_000i32;
     {
-        let file = session::open_bounded(&path).unwrap();
+        let file = session::open_rw(&path).unwrap();
         let mut ds = file.dataset("d").unwrap();
         ds.append(&(3..total).collect::<Vec<i32>>()).unwrap();
     }
@@ -85,7 +85,7 @@ fn bounded_persist_finalize_reads_back_in_c() {
     file_space::write_persisting_unlimited_i32(&path, 10, 4, 1);
 
     {
-        let file = session::open_bounded(&path).unwrap();
+        let file = session::open_rw(&path).unwrap();
         let mut ds = file.dataset("d").unwrap();
         ds.append(&(10..30).collect::<Vec<i32>>()).unwrap();
         file.close().unwrap();
@@ -146,7 +146,7 @@ fn bounded_persist_on_c_created_file_reads_back() {
     }
 
     {
-        let file = session::open_bounded(&path).unwrap();
+        let file = session::open_rw(&path).unwrap();
         let mut ds = file.dataset("d").unwrap();
         ds.append(&(8..20).collect::<Vec<i32>>()).unwrap();
         file.close().unwrap();
@@ -157,13 +157,9 @@ fn bounded_persist_on_c_created_file_reads_back() {
     assert_eq!(dataset::read_libhdf5::<i32>(&path, "d"), expected);
 }
 
-/// Variable-length string reads route through the file source; on read-write
-/// backends (bounded AND mirror) that must reach the real bytes through the
-/// engine, not the empty borrowed view (which made every heap-backed VL read
-/// fail with UnexpectedEof).
 #[test]
 #[cfg(target_endian = "little")]
-fn vlen_strings_read_on_bounded_and_mirror_files() {
+fn vlen_strings_read_in_rw_sessions_across_append() {
     use libhdf5::types::VarLenUnicode;
     use std::str::FromStr;
 
@@ -194,7 +190,7 @@ fn vlen_strings_read_on_bounded_and_mirror_files() {
     let expected: Vec<String> = words.iter().map(|s| s.to_string()).collect();
 
     {
-        let file = session::open_bounded(&path).unwrap();
+        let file = session::open_rw(&path).unwrap();
         let labels = file.dataset("labels").unwrap();
         assert_eq!(labels.read_string().unwrap(), expected);
         // Interleave an append, then read the heap-backed strings again.
@@ -229,7 +225,7 @@ fn bounded_staged_commit_reads_back_in_c() {
     Unlimited::new("d", &(0..8).collect::<Vec<i32>>(), 4).libhdf5_create(&path);
 
     {
-        let file = session::open_bounded(&path).unwrap();
+        let file = session::open_rw(&path).unwrap();
         let mut ds = file.dataset("d").unwrap();
         ds.write(&(100..108).collect::<Vec<i32>>()).unwrap();
         let root = file.root();
@@ -272,17 +268,8 @@ fn bounded_staged_commit_reads_back_in_c() {
     f.close().unwrap();
 }
 
-/// A file that persists its free space can now be grown by an **immediate**
-/// in-place append from either entry point, not only the bounded one: the
-/// managers are re-homed at close by the same tail a commit writes.
-///
-/// What this pins is that the C library reads back rows this crate could not
-/// previously write. The `H5Fget_freespace` call below only shows the C library
-/// did not error, and it tolerates stale mid-file managers, so it does not prove
-/// the re-homing happened — `edit_append_inplace::persisting_file_takes_both_inplace_and_staged_appends`
-/// is what covers that, by comparing the recorded free space across the close.
 #[test]
-fn mirror_inplace_append_to_a_persisting_file_reads_back_in_c() {
+fn open_rw_inplace_append_to_a_persisting_file_reads_back_in_c() {
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("persist_mirror.h5");
 
@@ -309,12 +296,8 @@ fn mirror_inplace_append_to_a_persisting_file_reads_back_in_c() {
     );
 }
 
-/// The same for a genuine **paged** persisting file, which the whole-file editor
-/// refused to append to in place before issue #198 because its page-type state
-/// was reachable only from the commit path. The file must stay page-aligned and
-/// C-readable.
 #[test]
-fn mirror_inplace_append_to_a_paged_file_stays_page_aligned() {
+fn open_rw_inplace_append_to_a_paged_file_stays_page_aligned() {
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("persist_paged.h5");
 

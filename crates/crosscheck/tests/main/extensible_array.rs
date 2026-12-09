@@ -347,7 +347,7 @@ fn nondefault_geometry_round_trips_through_rust_append_and_c_mutation(
     }
     {
         let file = if bounded {
-            session::open_bounded(&path).unwrap()
+            session::open_rw(&path).unwrap()
         } else {
             File::open_rw(&path).unwrap()
         };
@@ -527,7 +527,7 @@ fn sparse_append_statistics_match_allocated_blocks(
     }
     {
         let file = if bounded {
-            session::open_bounded(&path).unwrap()
+            session::open_rw(&path).unwrap()
         } else {
             File::open_rw(&path).unwrap()
         };
@@ -626,7 +626,7 @@ fn sparse_partial_tail_statistics_match_c_across_append_sessions(
     }
     let open = || {
         if bounded {
-            session::open_bounded(&path).unwrap()
+            session::open_rw(&path).unwrap()
         } else {
             File::open_rw(&path).unwrap()
         }
@@ -702,7 +702,7 @@ fn sparse_geometry_overflow_is_rejected_before_append_writes(
     assert!(image.len() < 16_384);
     {
         let file = if bounded {
-            session::open_bounded(&path).unwrap()
+            session::open_rw(&path).unwrap()
         } else {
             File::open_rw(&path).unwrap()
         };
