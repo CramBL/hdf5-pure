@@ -79,7 +79,7 @@ use crate::data_read::{NumericDecoder, NumericReadTarget};
 use crate::dataspace::{Dataspace, MaxExtent};
 use crate::datatype::{Datatype, ReferenceType};
 use crate::error::{Error, FormatError};
-use crate::extension::OpeningMetadata;
+use crate::extension::{OpeningMetadata, SharedTableSummary};
 use crate::file_create_properties::FileCreateProperties;
 use crate::file_lock::{self, FileLocking, OpenIntent, OpenTarget, WriteMarkPolicy};
 use crate::file_space_info::FileSpaceInfo;
@@ -115,6 +115,7 @@ use crate::source::BytesSource;
 use crate::source::MetadataCacheConfig;
 use crate::source::MetadataCacheStats;
 use crate::source::MetadataCachingSource;
+#[cfg(test)]
 use crate::source::PhysicalView;
 #[cfg(any(test, doc))]
 use crate::source::ReadSeekSource;
@@ -131,7 +132,10 @@ mod opened_source;
 mod swmr_source;
 
 pub(crate) use opened_source::OpenedSource;
-use swmr_source::{RefreshableSource, RefreshedSuperblock, SwmrSource};
+use swmr_source::{
+    ChecksumMismatchError, RefreshableSource, RefreshedSuperblock, SWMR_METADATA_READ_ATTEMPTS,
+    SwmrSource,
+};
 
 #[cfg(test)]
 pub(crate) mod test_util;
@@ -416,7 +420,7 @@ pub enum PersistedFreeSpacePolicy {
 /// |---|---|---|
 /// | `max_size` | 1 | **Modeled**, as [`MetadataCacheConfig::max_bytes`](crate::MetadataCacheConfig::max_bytes). |
 /// | Adaptive resize: `min_size`, `epoch_length`, `incr_mode` + 4, `flash_incr_mode` + 2, `decr_mode` + 7 | 18 | Not modeled: they are one feature, and not 18 separate settings. See below. |
-/// | Dirty-data and parallel: `min_clean_fraction`, `dirty_bytes_threshold`, `metadata_write_strategy` | 3 | **Never.** This cache holds bytes read alone, so there is no dirty entry to keep clean, flush, or write. A read-write session drops the ranges its writes overlap, and [`File::refresh`](crate::File::refresh) clears cached entries on a SWMR reader, both of which [`MetadataCacheStats::invalidations`](crate::MetadataCacheStats::invalidations) counts. |
+/// | Dirty-data and parallel: `min_clean_fraction`, `dirty_bytes_threshold`, `metadata_write_strategy` | 3 | **Never.** This cache holds bytes read alone, so there is no dirty entry to keep clean, flush, or write. A read-write session drops the ranges its writes overlap, and a SWMR reader clears cached entries on [`File::refresh`](crate::File::refresh) and on metadata checksum mismatches. [`MetadataCacheStats::invalidations`](crate::MetadataCacheStats::invalidations) counts every invalidated entry. |
 /// | Diagnostics: `version`, `rpt_fcn_enabled`, `open_trace_file`, `close_trace_file`, `trace_file_name` | 5 | No. `version` is C ABI evolution, and the rest are a trace-file facility this crate has no counterpart to. [`File::metadata_cache_stats`](crate::File::metadata_cache_stats) reports what they were for. |
 /// | Initial sizing: `set_initial_size`, `initial_size` | 2 | No effect to have. There is no arena allocated up front: entries are allocated as reads admit them, so the initial size is zero and the maximum is the only bound. |
 /// | `evictions_enabled` | 1 | Expressible already, as a budget larger than the metadata a session reads. A separate flag would be a second way to say it, and one that silently uncaps memory. |
@@ -1139,7 +1143,8 @@ impl FileInner {
         target: OpenTarget<'_>,
     ) -> Result<Self, Error> {
         let swmr = SwmrSource::new(source, properties.metadata_cache);
-        let (superblock, widths, opened) = Self::parse_superblock(&SourceReader::new(&swmr))?;
+        let (superblock, widths, opened) =
+            swmr.retry_checksum_read(|source| Self::parse_superblock(&SourceReader::new(source)))?;
         if superblock.version() != SWMR_SUPERBLOCK_VERSION {
             opened.require_complete(swmr.refreshed_len())?;
         }
@@ -1628,15 +1633,65 @@ impl FileInner {
         OpenedSource::with_file(self, f)
     }
 
-    /// Calls `f` with the original backend, image format, and current superblock.
+    /// Calls `f` through [`with_source`](Self::with_source), retrying SWMR checksum mismatches.
     ///
-    /// Locks the write engine for editable backends during the callback and passes the engine's
-    /// current superblock. The callback uses the supplied source for accesses to this backend.
-    fn with_opened_source_and_superblock<R>(
+    /// # Errors
+    ///
+    /// Propagates the error from `f` after any retry performed by
+    /// [`retry_swmr_checksum`](Self::retry_swmr_checksum).
+    fn try_with_source<R, E: ChecksumMismatchError>(
         &self,
-        f: impl FnOnce(&OpenedSource<'_>, &Superblock) -> R,
-    ) -> R {
-        OpenedSource::with_file_and_superblock(self, f)
+        mut f: impl FnMut(&dyn Source) -> Result<R, E>,
+    ) -> Result<R, E> {
+        self.retry_swmr_checksum(|| self.with_source(&mut f))
+    }
+
+    /// Calls `f` through [`with_opened_source`](Self::with_opened_source), retrying SWMR checksum
+    /// mismatches.
+    ///
+    /// # Errors
+    ///
+    /// Propagates the error from `f` after any retry performed by
+    /// [`retry_swmr_checksum`](Self::retry_swmr_checksum).
+    fn try_with_opened_source<R, E: ChecksumMismatchError>(
+        &self,
+        mut f: impl FnMut(&OpenedSource<'_>) -> Result<R, E>,
+    ) -> Result<R, E> {
+        self.retry_swmr_checksum(|| self.with_opened_source(&mut f))
+    }
+
+    /// Calls `f` with the original backend, image format, and current superblock, retrying SWMR
+    /// checksum mismatches.
+    ///
+    /// Locks the write engine for editable backends during `f` and passes the engine's current
+    /// superblock.
+    ///
+    /// # Errors
+    ///
+    /// Propagates the error from `f` after any retry performed by
+    /// [`retry_swmr_checksum`](Self::retry_swmr_checksum).
+    fn try_with_opened_source_and_superblock<R, E: ChecksumMismatchError>(
+        &self,
+        mut f: impl FnMut(&OpenedSource<'_>, &Superblock) -> Result<R, E>,
+    ) -> Result<R, E> {
+        self.retry_swmr_checksum(|| OpenedSource::with_file_and_superblock(self, &mut f))
+    }
+
+    /// Runs `f` once on non-SWMR backends and through [`SwmrSource::retry_checksum_read`] on a
+    /// SWMR backend.
+    ///
+    /// # Errors
+    ///
+    /// Returns the error from `f` on non-SWMR backends, on the first error that is not a checksum
+    /// mismatch, or after [`SWMR_METADATA_READ_ATTEMPTS`] checksum mismatches on a SWMR backend.
+    fn retry_swmr_checksum<R, E: ChecksumMismatchError>(
+        &self,
+        mut f: impl FnMut() -> Result<R, E>,
+    ) -> Result<R, E> {
+        match &self.backend {
+            Backend::Swmr(swmr) => swmr.retry_checksum_read(|_| f()),
+            Backend::InMemory(_) | Backend::Streaming(_) | Backend::Edit(_) => f(),
+        }
     }
 
     /// Run a read against a read-write session's file image, choosing the form
@@ -1752,13 +1807,43 @@ impl FileInner {
 
     /// Reads the shared-message master table declared in the superblock extension.
     ///
+    /// On a SWMR backend, retries checksum mismatches while reading the extension and table.
     /// Returns `None` if the extension, message, or table cannot be read. The caller can read
     /// objects with inline metadata when the shared-message table is unavailable.
     fn read_sohm_table(&self) -> Option<Box<crate::sohm::SohmTable>> {
-        self.with_opened_source(|source| {
-            OpeningMetadata::read(source.physical_view(), self.access_mode, &self.superblock)
-                .into_table()
-        })
+        match &self.backend {
+            Backend::Swmr(_) => self
+                .try_with_opened_source(|source| {
+                    let physical = source.physical_view();
+                    let widths = physical.widths();
+                    let Some(address) = self
+                        .superblock
+                        .superblock_extension_address
+                        .filter(|address| !address.is_undefined(widths.offsets))
+                    else {
+                        return Ok(None);
+                    };
+                    let address = physical.address_map().to_physical(address)?;
+                    let Some(message) =
+                        SharedTableSummary::read(physical, self.access_mode, address)?
+                            .into_message()?
+                    else {
+                        return Ok(None);
+                    };
+                    crate::sohm::SohmTable::read_from_source(
+                        &physical.stored(),
+                        &message,
+                        widths.offsets,
+                    )
+                    .map(|table| Some(Box::new(table)))
+                })
+                .ok()
+                .flatten(),
+            _ => self.with_opened_source(|source| {
+                OpeningMetadata::read(source.physical_view(), self.access_mode, &self.superblock)
+                    .into_table()
+            }),
+        }
     }
 
     /// Refreshes the file's length, superblock, and metadata cache from disk after a concurrent
@@ -1780,7 +1865,6 @@ impl FileInner {
             return Err(Error::SwmrUnsupported);
         };
 
-        const MAX_ATTEMPTS: u32 = 100;
         let mut attempt = 0;
         loop {
             let parsed = swmr
@@ -1811,10 +1895,10 @@ impl FileInner {
                 }
                 Err(error) => {
                     attempt += 1;
-                    if attempt >= MAX_ATTEMPTS {
+                    if attempt >= SWMR_METADATA_READ_ATTEMPTS {
                         return Err(error);
                     }
-                    std::thread::sleep(std::time::Duration::from_micros(50 * u64::from(attempt)));
+                    swmr_source::sleep_before_retry(attempt);
                 }
             }
         }
@@ -1848,7 +1932,7 @@ impl FileInner {
                     }
                 }
             }
-            _ => self.with_opened_source(|source| {
+            _ => self.try_with_opened_source(|source| {
                 let physical = source.physical_view();
                 match physical.resident() {
                     Some(bytes) => group_v2::resolve_read_path_any_from_bytes(
@@ -1862,6 +1946,7 @@ impl FileInner {
                         group_v2::resolve_read_path_any(physical, access, &self.superblock, path)
                     }
                 }
+                .map_err(Error::from)
             })?,
         })
     }
@@ -2013,13 +2098,15 @@ impl FileInner {
                 self.widths,
                 self.address_map().effective_base(),
             ),
-            Backend::Swmr(s) => crate::object_header::parse_from_source(
-                &SourceReader::new(s.as_ref()),
-                access,
-                address,
-                self.widths,
-                self.address_map().effective_base(),
-            ),
+            Backend::Swmr(s) => s.retry_checksum_read(|source| {
+                crate::object_header::parse_from_source(
+                    &SourceReader::new(source),
+                    access,
+                    address,
+                    self.widths,
+                    self.address_map().effective_base(),
+                )
+            }),
             Backend::Edit(m) => Self::with_engine(
                 m,
                 |d| {
@@ -2099,7 +2186,7 @@ impl FileInner {
         projection: group_v2::GroupEntryProjection,
     ) -> Result<Vec<GroupEntry>, Error> {
         let k = group_v1::group_leaf_node_k(&self.superblock);
-        self.with_opened_source(|source| {
+        self.try_with_opened_source(|source| {
             let physical = source.physical_view();
             match physical.resident() {
                 Some(bytes) => group_v2::resolve_group_entries_from_bytes(
@@ -2148,17 +2235,16 @@ impl FileInner {
     /// inconsistent link metadata, or a compact group's nonempty Filter Pipeline message.
     /// Propagates source, address, and parsing errors.
     fn group_link_storage(&self, header: &ObjectHeader) -> Result<GroupLinkStorage, Error> {
-        let inspection = self
-            .with_opened_source(|source| {
-                group_v2::storage::inspect_group_links(
-                    source.physical_view(),
-                    self.access_mode(),
-                    header,
-                    group_v1::group_leaf_node_k(&self.superblock),
-                    self.sohm_table.as_deref(),
-                )
-            })
-            .map_err(repack_group_link_error)?;
+        let inspection = self.try_with_opened_source(|source| {
+            group_v2::storage::inspect_group_links(
+                source.physical_view(),
+                self.access_mode(),
+                header,
+                group_v1::group_leaf_node_k(&self.superblock),
+                self.sohm_table.as_deref(),
+            )
+            .map_err(repack_group_link_error)
+        })?;
         if inspection.has_nonempty_filter_pipeline {
             return Err(Error::RepackUnsupported(
                 "a compact group's link filters cannot be reproduced".into(),
@@ -2196,7 +2282,7 @@ impl FileInner {
     ) -> Result<ChildLookup, FormatError> {
         let k = group_v1::group_leaf_node_k(&self.superblock);
         let access = self.access_mode();
-        self.with_opened_source(|source| {
+        self.try_with_opened_source(|source| {
             let physical = source.physical_view();
             match physical.resident() {
                 Some(bytes) => group_v2::find_child_target_from_bytes(
@@ -2227,7 +2313,9 @@ impl FileInner {
                 |d| types::attrs_to_map(&attr_msgs, &BytesSource::new(d), widths, base),
                 |s| types::attrs_to_map(&attr_msgs, s, widths, base),
             ),
-            _ => types::attrs_to_map(&attr_msgs, &self.source(), widths, base),
+            _ => self.retry_swmr_checksum(|| {
+                types::attrs_to_map(&attr_msgs, &self.source(), widths, base)
+            }),
         }
     }
 
@@ -2249,7 +2337,7 @@ impl FileInner {
             return Ok(ResolvedBody::Inline(body));
         }
         let reference = body.decode::<SharedMessageRef>(self.widths)?;
-        let resolved = self.with_opened_source(|source| {
+        let resolved = self.try_with_opened_source(|source| {
             SourceResolver::with_resident(
                 source.physical_view(),
                 self.access_mode(),
@@ -2295,7 +2383,7 @@ impl FileInner {
         &self,
         hdr: &ObjectHeader,
     ) -> Result<Vec<crate::attribute::AttributeMessage>, Error> {
-        self.with_opened_source(|source| {
+        self.try_with_opened_source(|source| {
             let physical = source.physical_view();
             match physical.resident() {
                 Some(bytes) => attribute::extract_attributes_full_from_bytes(
@@ -2325,7 +2413,7 @@ impl FileInner {
         &self,
         header: &ObjectHeader,
     ) -> Result<AttributeReconstruction, Error> {
-        let stored = self.with_opened_source(|source| {
+        let stored = self.try_with_opened_source(|source| {
             attribute::extract_stored_attributes(
                 source.physical_view(),
                 self.access_mode(),
@@ -2342,7 +2430,7 @@ impl FileInner {
         spec: RawReadSpec<'_>,
         cache: &ChunkCache,
     ) -> Result<Vec<u8>, FormatError> {
-        self.with_opened_source(|source| {
+        self.try_with_opened_source(|source| {
             let physical = source.physical_view();
             match physical.resident() {
                 Some(bytes) => {
@@ -2367,7 +2455,7 @@ impl FileInner {
         if region.is_whole() {
             return self.read_dataset_raw(region.spec(), cache);
         }
-        self.with_opened_source(|source| {
+        self.try_with_opened_source(|source| {
             let physical = source.physical_view();
             match physical.resident() {
                 Some(bytes) => {
@@ -2630,10 +2718,17 @@ impl File {
     /// version-3 superblock, the physical file may be shorter than the recorded EOF while the
     /// writer extends it. Each metadata or data read must have its requested bytes available.
     ///
+    /// During open and subsequent reads, the reader retries metadata reads that fail with
+    /// [`FormatError::ChecksumMismatch`] up to a bounded number of attempts with linear
+    /// microsecond pauses, invalidating cached metadata on each mismatch. It returns any other
+    /// error on the first attempt.
+    ///
     /// # Errors
     ///
     /// Returns [`Error::Io`] if opening `path` or querying its length fails, and
     /// [`FormatError::Source`] through [`Error::Format`] if reading the file fails.
+    /// Returns [`FormatError::ChecksumMismatch`] through [`Error::Format`] if superblock checksum
+    /// validation fails across all attempts.
     /// Returns [`FormatError::TruncatedFile`] through [`Error::Format`] if the superblock version
     /// is 0, 1, or 2 and the physical file is shorter than the recorded EOF after relocation.
     /// Returns [`Error::FileMarkedInUse`] if exactly one of the version-3 superblock's write-access
@@ -2650,7 +2745,8 @@ impl File {
     ///
     /// [`MetadataCacheConfig`] controls caching of metadata reads, and [`ChunkCacheConfig`] sets
     /// the file-wide default for dataset chunk caches. [`File::refresh`] invalidates cached
-    /// metadata entries after validating the updated superblock.
+    /// metadata entries after validating the updated superblock, and the reader also invalidates
+    /// them on each metadata checksum mismatch during open or subsequent reads.
     ///
     /// # Errors
     ///
@@ -3943,14 +4039,10 @@ impl File {
                     "the end of file is below the stored base address".into(),
                 )
             })?;
-        Ok(Some(PersistedFreeSections::read(
-            PhysicalView::with_format(
-                SourceReader::new(&self.inner.source()),
-                ImageFormat::new(self.inner.widths, self.inner.address_map()),
-            ),
-            stored_eof,
-            &info,
-        )?))
+        Ok(Some(self.inner.try_with_opened_source(|source| {
+            PersistedFreeSections::read(source.physical_view(), stored_eof, &info)
+                .map_err(Error::from)
+        })?))
     }
 
     /// Returns the free sections currently reusable by this editing session.
@@ -4039,15 +4131,22 @@ impl File {
         self.inner.with_opened_source(f)
     }
 
-    /// Calls `f` with the original backend, image format, and current superblock.
+    /// Calls `f` with the original backend, image format, and current superblock, retrying SWMR
+    /// checksum mismatches.
     ///
-    /// Locks the write engine for editable backends during the callback and passes the engine's
-    /// current superblock. The callback uses the supplied source for accesses to this backend.
+    /// Locks the write engine for editable backends during `f` and passes the engine's current
+    /// superblock. On a SWMR backend, retries `f` on a checksum mismatch up to
+    /// [`SWMR_METADATA_READ_ATTEMPTS`] attempts while invalidating cached metadata.
+    ///
+    /// # Errors
+    ///
+    /// Returns the error from `f` on non-SWMR backends, on the first error that is not a checksum
+    /// mismatch, or after [`SWMR_METADATA_READ_ATTEMPTS`] checksum mismatches on a SWMR backend.
     pub(crate) fn with_opened_source_and_superblock<R>(
         &self,
-        f: impl FnOnce(&OpenedSource<'_>, &Superblock) -> R,
-    ) -> R {
-        self.inner.with_opened_source_and_superblock(f)
+        f: impl FnMut(&OpenedSource<'_>, &Superblock) -> Result<R, Error>,
+    ) -> Result<R, Error> {
+        self.inner.try_with_opened_source_and_superblock(f)
     }
 
     /// The access mode this file was opened under, which a cross-file copy passes
@@ -4151,21 +4250,23 @@ impl File {
             .flatten();
         let header = match (parsed, self.inner.backend.positioned_source()) {
             (Some(parsed), _) => parsed,
-            (None, Some(source)) => crate::object_header::parse_from_source_filtered(
-                &SourceReader::new(source),
-                self.inner.access_mode(),
-                header.get(),
-                self.inner.widths,
-                self.inner.address_map().effective_base(),
-                MessageFilter::Only(&mut |message_type, _| {
-                    matches!(
-                        message_type,
-                        MessageType::ATTRIBUTE
-                            | MessageType::ATTRIBUTE_INFO
-                            | MessageType::GROUP_INFO
-                    )
-                }),
-            )?,
+            (None, Some(source)) => self.inner.retry_swmr_checksum(|| {
+                crate::object_header::parse_from_source_filtered(
+                    &SourceReader::new(source),
+                    self.inner.access_mode(),
+                    header.get(),
+                    self.inner.widths,
+                    self.inner.address_map().effective_base(),
+                    MessageFilter::Only(&mut |message_type, _| {
+                        matches!(
+                            message_type,
+                            MessageType::ATTRIBUTE
+                                | MessageType::ATTRIBUTE_INFO
+                                | MessageType::GROUP_INFO
+                        )
+                    }),
+                )
+            })?,
             (None, None) => self.inner.parse_header(header.get())?,
         };
         Ok((
@@ -7229,12 +7330,12 @@ the same commit to replace it",
         // it is read whole.
         let decoded_width = D::decoded_width(&dt);
 
-        let mut out = Vec::new();
         let n0 = ds.dimensions().first().copied().unwrap_or(1);
         let rows = typed_window_rows(&dl, &ds, elem_size)?.get();
         if n0 <= rows || decoded_width != dt.type_size() {
             // No reservation here: the decoder sizes the output from the bytes it
             // was handed, which is exact.
+            let mut out = Vec::new();
             let raw = self.file.read_dataset_raw(spec, &self.chunk_cache)?;
             D::parse_decoder(&dt)?.append_values(&raw, &mut out)?;
             return Ok(out);
@@ -7247,8 +7348,9 @@ the same commit to replace it",
         // already full would copy and evict with no later reader for either. The
         // cache ends up holding what a whole read would have left it — the
         // chunks reached first. See [`CachePass`].
-        let pass = self.chunk_cache.begin_pass();
-        self.file.with_opened_source(|source| {
+        self.file.try_with_opened_source(|source| {
+            let mut out = Vec::new();
+            let pass = self.chunk_cache.begin_pass();
             let indexes = source.physical_view().stored();
 
             let mut chunks = matches!(spec.storage(), RawReadStorage::Chunked { .. })
@@ -7383,17 +7485,17 @@ the same commit to replace it",
     /// Both limits are checked before any string payload is materialized.
     pub fn read_vlen_strings(&self, options: VlenStringReadOptions) -> Result<Vec<String>, Error> {
         let descriptors = self.read_vlen_string_descriptors(options)?;
-        let mut strings = Vec::with_capacity(descriptors.len());
-        self.file.with_source(|source| {
+        Ok(self.file.try_with_source(|source| {
+            let mut strings = Vec::with_capacity(descriptors.len());
             global_heap::visit_descriptor_payloads(
                 &SourceReader::new(source),
                 self.file.image_format(),
                 descriptors.as_slice(),
                 1,
                 |payload| strings.push(data::decode_vl_string_owned(payload.into_bytes())),
-            )
-        })?;
-        Ok(strings)
+            )?;
+            Ok::<Vec<String>, FormatError>(strings)
+        })?)
     }
 
     /// Visit a VL string dataset one element at a time.
@@ -7414,7 +7516,7 @@ the same commit to replace it",
         F: FnMut(&str),
     {
         let descriptors = self.read_vlen_string_descriptors(options)?;
-        self.file.with_source(|source| {
+        self.file.try_with_source(|source| {
             Ok(global_heap::visit_descriptor_payloads(
                 &SourceReader::new(source),
                 self.file.image_format(),
@@ -7437,17 +7539,17 @@ the same commit to replace it",
         options: VlenStringReadOptions,
     ) -> Result<Vec<data::VlByteObject>, Error> {
         let descriptors = self.read_vlen_string_descriptors(options)?;
-        let mut objects = Vec::with_capacity(descriptors.len());
-        self.file.with_source(|source| {
+        Ok(self.file.try_with_source(|source| {
+            let mut objects = Vec::with_capacity(descriptors.len());
             global_heap::visit_descriptor_payloads(
                 &SourceReader::new(source),
                 self.file.image_format(),
                 descriptors.as_slice(),
                 1,
                 |payload| objects.push(data::vl_byte_object(payload.into_bytes())),
-            )
-        })?;
-        Ok(objects)
+            )?;
+            Ok::<Vec<data::VlByteObject>, FormatError>(objects)
+        })?)
     }
 
     fn read_vlen_string_descriptors(
@@ -7516,15 +7618,16 @@ the same commit to replace it",
         let raw = self.read_raw()?;
         let descriptors =
             CheckedVlDescriptors::parse(&raw, count, self.file.widths.offsets, options)?;
-        let mut objects = Vec::with_capacity(descriptors.len());
-        self.file.with_source(|source| {
+        let objects = self.file.try_with_source(|source| {
+            let mut objects = Vec::with_capacity(descriptors.len());
             global_heap::visit_descriptor_payloads(
                 &SourceReader::new(source),
                 self.file.image_format(),
                 descriptors.as_slice(),
                 element_size,
                 |payload| objects.push(data::vl_byte_object(payload.into_bytes())),
-            )
+            )?;
+            Ok::<Vec<data::VlByteObject>, FormatError>(objects)
         })?;
         Ok((objects, element_size))
     }
@@ -7564,8 +7667,8 @@ the same commit to replace it",
             self.read_raw()?
         };
         let extracted = data::extract_embedded_vl_descriptors(&raw, slots, n, options)?;
-        let mut objects = Vec::with_capacity(extracted.offsets.len());
-        self.file.with_source(|source| {
+        let objects = self.file.try_with_source(|source| {
+            let mut objects = Vec::with_capacity(extracted.offsets.len());
             let reader = SourceReader::new(source);
             let format = self.file.image_format();
             for slot in &extracted.slots {
@@ -7577,7 +7680,7 @@ the same commit to replace it",
                     |payload| objects.push(data::vl_byte_object(payload.into_bytes())),
                 )?;
             }
-            Ok::<(), FormatError>(())
+            Ok::<Vec<data::VlByteObject>, FormatError>(objects)
         })?;
         Ok(data::EmbeddedVlData {
             raw,
@@ -7792,7 +7895,7 @@ the same commit to replace it",
         // The chunk index stores base-relative addresses, in its root and in every internal
         // node, so the walk runs over a view of the file framed at the base. Every address it
         // reports stays in that frame.
-        self.file.with_opened_source(|source| {
+        self.file.try_with_opened_source(|source| {
             let indexes = source.physical_view().stored();
             Ok(crate::chunk_index::collect_chunks_for_layout(
                 &indexes,
@@ -8334,17 +8437,18 @@ the same commit to replace it",
             self.file.widths.offsets,
             VlenStringReadOptions::default(),
         )?;
-        let mut strings = Vec::with_capacity(descriptors.len());
-        self.file.with_source(|source| -> Result<(), Error> {
-            Ok(global_heap::visit_descriptor_payloads(
-                &SourceReader::new(source),
-                self.file.image_format(),
-                descriptors.as_slice(),
-                1,
-                |payload| strings.push(data::decode_vl_string_owned(payload.into_bytes())),
-            )?)
-        })?;
-        Ok(strings)
+        self.file
+            .try_with_source(|source| -> Result<Vec<String>, Error> {
+                let mut strings = Vec::with_capacity(descriptors.len());
+                global_heap::visit_descriptor_payloads(
+                    &SourceReader::new(source),
+                    self.file.image_format(),
+                    descriptors.as_slice(),
+                    1,
+                    |payload| strings.push(data::decode_vl_string_owned(payload.into_bytes())),
+                )?;
+                Ok(strings)
+            })
     }
 }
 
