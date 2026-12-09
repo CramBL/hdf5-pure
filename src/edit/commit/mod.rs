@@ -339,12 +339,4 @@ impl WriteEngine {
 }
 
 #[cfg(test)]
-#[path = "../../../tests/unit/count_publication/mod.rs"]
-mod public_counts;
-
-#[cfg(test)]
-#[path = "../../../tests/unit/heap_compaction.rs"]
-mod public_heap_compaction;
-
-#[cfg(test)]
 mod tests;
