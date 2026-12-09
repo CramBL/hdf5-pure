@@ -2,8 +2,8 @@ use core::fmt::Debug;
 
 use hdf5_pure::{
     CharacterSet, DatasetBuilder, Datatype, DatatypeByteOrder, Error, File, FileAccessProperties,
-    FileBuilder, FixedAscii, FixedPointType, FormatError, H5Element, MaxExtent, MemoryStrategy,
-    StringPadding, SyncPolicy,
+    FileBuilder, FixedAscii, FixedPointType, FormatError, H5Element, MaxExtent, StringPadding,
+    SyncPolicy,
 };
 use rstest::rstest;
 
@@ -35,9 +35,7 @@ fn fixed_elements_append_and_reopen<T: H5Element + Debug + PartialEq>(
     let datatype = {
         let file = File::open_rw_with_options(
             &path,
-            FileAccessProperties::new()
-                .with_memory_strategy(MemoryStrategy::Bounded)
-                .with_sync_policy(SyncPolicy::OnClose),
+            FileAccessProperties::new().with_sync_policy(SyncPolicy::OnClose),
         )
         .unwrap();
         let mut target = file.dataset("values").unwrap();

@@ -2,18 +2,16 @@ use std::fs;
 use std::ops::Range;
 use std::path::Path;
 
-use hdf5_pure::{AttrValue, Error, File, FileAccessProperties, FormatError, MemoryStrategy};
+use hdf5_pure::{AttrValue, Error, File, FormatError};
 use rstest::rstest;
 use test_util::global_heap::{self, Object};
 use test_util_hdf5::global_heap_fixture::{self, Fixture, Form};
 
-#[rstest]
-fn bounded_damaged_members_permit_neighbor_compaction(
-    #[values(MemoryStrategy::Bounded, MemoryStrategy::Mirrored)] memory: MemoryStrategy,
-) {
+#[test]
+fn bounded_damaged_members_permit_neighbor_compaction() {
     let path = test_util::temp::temp_path("compact-healthy-neighbor.h5");
     let source = Neighbor::write(&path, Damage::Members, Keeper::HeapMember);
-    let file = source.delete_victim(&path, memory);
+    let file = source.delete_victim(&path);
     assert_excluded(&file, parent_range(source.healthy));
 
     let after = source.commit_again_and_reopen(file, &path);
@@ -27,13 +25,11 @@ fn bounded_damaged_members_permit_neighbor_compaction(
     assert_eq!(&after[healthy], expected);
 }
 
-#[rstest]
-fn bounded_damaged_members_permit_whole_neighbor_retirement(
-    #[values(MemoryStrategy::Bounded, MemoryStrategy::Mirrored)] memory: MemoryStrategy,
-) {
+#[test]
+fn bounded_damaged_members_permit_whole_neighbor_retirement() {
     let path = test_util::temp::temp_path("retire-healthy-neighbor.h5");
     let source = Neighbor::write(&path, Damage::Members, Keeper::Scalar);
-    let file = source.delete_victim(&path, memory);
+    let file = source.delete_victim(&path);
     let range = parent_range(source.healthy);
     let free = file.reusable_free_sections().unwrap();
     assert!(
@@ -53,11 +49,10 @@ fn bounded_damaged_members_permit_whole_neighbor_retirement(
 fn unbounded_damage_keeps_the_healthy_neighbor(
     #[case] damage: Damage,
     #[values(Keeper::HeapMember, Keeper::Scalar)] keeper: Keeper,
-    #[values(MemoryStrategy::Bounded, MemoryStrategy::Mirrored)] memory: MemoryStrategy,
 ) {
     let path = test_util::temp::temp_path("retain-healthy-neighbor.h5");
     let source = Neighbor::write(&path, damage, keeper);
-    let file = source.delete_victim(&path, memory);
+    let file = source.delete_victim(&path);
     assert_excluded(&file, parent_range(source.healthy));
 
     let after = source.commit_again_and_reopen(file, &path);
@@ -122,12 +117,8 @@ impl Neighbor {
         }
     }
 
-    fn delete_victim(&self, path: &Path, memory: MemoryStrategy) -> File {
-        let file = File::open_rw_with_options(
-            path,
-            FileAccessProperties::new().with_memory_strategy(memory),
-        )
-        .unwrap();
+    fn delete_victim(&self, path: &Path) -> File {
+        let file = File::open_rw(path).unwrap();
         self.damage.assert_error(
             file.dataset("damaged").unwrap().read_string().unwrap_err(),
             self.damaged,

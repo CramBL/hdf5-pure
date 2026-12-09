@@ -2,7 +2,6 @@ use std::path::Path;
 
 use hdf5_pure::{
     AttrValue, Datatype, Error, File, FileAccessProperties, FileLocking, FixedPointType,
-    MemoryStrategy,
 };
 use rstest::rstest;
 use test_util::datatype;
@@ -121,7 +120,6 @@ fn public_count_contradictions_preserve_bytes_and_staged_retry(#[case] original:
 fn committed_type_copies_check_original_links_before_final_net_counts(
     #[case] boundary: CopyCountBoundary,
     #[values(CopyCountRoute::CandidateFree, CopyCountRoute::Captured)] route: CopyCountRoute,
-    #[values(MemoryStrategy::Bounded, MemoryStrategy::Mirrored)] memory: MemoryStrategy,
 ) {
     let path = test_util::temp::temp_path("public-copy-count-boundaries.h5");
     let original = match boundary {
@@ -151,9 +149,7 @@ fn committed_type_copies_check_original_links_before_final_net_counts(
     fixture.write(&path);
     let file = File::open_rw_with_options(
         &path,
-        FileAccessProperties::new()
-            .with_locking(FileLocking::Disabled)
-            .with_memory_strategy(memory),
+        FileAccessProperties::new().with_locking(FileLocking::Disabled),
     )
     .unwrap();
     let before = std::fs::read(&path).unwrap();
@@ -262,10 +258,8 @@ fn committed_type_copies_check_original_links_before_final_net_counts(
     file.close().unwrap();
 }
 
-#[rstest]
-fn public_commits_project_root_counts_and_update_retained_type_users_together(
-    #[values(MemoryStrategy::Bounded, MemoryStrategy::Mirrored)] memory: MemoryStrategy,
-) {
+#[test]
+fn public_commits_project_root_counts_and_update_retained_type_users_together() {
     let path = test_util::temp::temp_path("joint-root-and-source-counts.h5");
     let (fixture, target, original) = committed_type_user(3);
     let mut fixture = fixture.with_root_reference_count(core::num::NonZeroU32::new(2).unwrap());
@@ -273,9 +267,7 @@ fn public_commits_project_root_counts_and_update_retained_type_users_together(
     fixture.write(&path);
     let file = File::open_rw_with_options(
         &path,
-        FileAccessProperties::new()
-            .with_locking(FileLocking::Disabled)
-            .with_memory_strategy(memory),
+        FileAccessProperties::new().with_locking(FileLocking::Disabled),
     )
     .unwrap();
     assert_eq!(file.root().groups().unwrap(), ["self"]);
@@ -348,7 +340,6 @@ enum CopyCountRoute {
 #[case::containing_group(true)]
 fn unlinking_retained_objects_preserves_their_allocations_and_heap_roots(
     #[case] containing_group: bool,
-    #[values(MemoryStrategy::Bounded, MemoryStrategy::Mirrored)] memory: MemoryStrategy,
     #[values(Some(1), None)] count: Option<u32>,
 ) {
     let path = test_util::temp::temp_path("retained-unlink.h5");
@@ -379,8 +370,7 @@ fn unlinking_retained_objects_preserves_their_allocations_and_heap_roots(
     fixture.object("survivor", survivor);
     fixture.write(&path);
     let before = std::fs::read(&path).unwrap();
-    let options = FileAccessProperties::new().with_memory_strategy(memory);
-    let file = File::open_rw_with_options(&path, options).unwrap();
+    let file = File::open_rw(&path).unwrap();
     let group = if containing_group {
         file.group("links").unwrap()
     } else {
@@ -414,7 +404,7 @@ fn unlinking_retained_objects_preserves_their_allocations_and_heap_roots(
         let end = usize::try_from(extent.end).unwrap();
         assert_eq!(&after[start..end], &before[start..end]);
     }
-    let file = File::open_rw_with_options(&path, options).unwrap();
+    let file = File::open_rw(&path).unwrap();
     assert_eq!(file.root().datasets().unwrap(), ["survivor"]);
     assert!(file.root().groups().unwrap().is_empty());
     assert!(file.root().named_datatypes().unwrap().is_empty());
@@ -428,7 +418,6 @@ fn unlinking_retained_objects_preserves_their_allocations_and_heap_roots(
 fn retained_object_count_contradictions_preserve_the_original_file(
     #[case] observed: u32,
     #[case] minimum: u64,
-    #[values(MemoryStrategy::Bounded, MemoryStrategy::Mirrored)] memory: MemoryStrategy,
 ) {
     let path = test_util::temp::temp_path("retained-count-contradiction.h5");
     let mut fixture = Fixture::new();
@@ -442,11 +431,7 @@ fn retained_object_count_contradictions_preserve_the_original_file(
     }
     fixture.write(&path);
     let before = std::fs::read(&path).unwrap();
-    let file = File::open_rw_with_options(
-        &path,
-        FileAccessProperties::new().with_memory_strategy(memory),
-    )
-    .unwrap();
+    let file = File::open_rw(&path).unwrap();
     let free = file.reusable_free_sections().unwrap();
     file.root().delete("type").unwrap();
     let error = file.commit().unwrap_err();

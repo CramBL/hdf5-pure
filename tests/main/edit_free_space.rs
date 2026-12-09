@@ -8,7 +8,6 @@
 
 use hdf5_pure::AttrValue;
 use hdf5_pure::DeflateLevel;
-use hdf5_pure::EditBacking;
 use hdf5_pure::Error;
 use hdf5_pure::File;
 use hdf5_pure::FileAccessProperties;
@@ -19,7 +18,6 @@ use hdf5_pure::FileSpaceStrategy;
 use hdf5_pure::FormatError;
 use hdf5_pure::FreeSpaceManagerRole;
 use hdf5_pure::MaxExtent;
-use hdf5_pure::MemoryStrategy;
 use hdf5_pure::StoredAddress;
 use hdf5_pure::SyncPolicy;
 use hdf5_pure_core::__private::BaseAddressExt;
@@ -1137,56 +1135,41 @@ fn persisted_chunked_free_space_is_reused_after_a_reopen() {
 }
 
 #[test]
-fn bounded_and_mirrored_strategies_reuse_a_freed_hole_alike() {
+fn edit_session_reuses_a_freed_hole() {
     const ELEMS: usize = 16384;
-    for (name, strategy) in [
-        ("hdf5_pure_fs_backing_bounded.h5", MemoryStrategy::Bounded),
-        ("hdf5_pure_fs_backing_mirrored.h5", MemoryStrategy::Mirrored),
-    ] {
-        let path = temp::temp_path(name);
-        let mut b = FileBuilder::new();
-        b.create_dataset("big")
-            .with_f64_data(&vec![1.0; ELEMS])
-            .with_chunks(&[2048]);
-        b.create_dataset("tail").with_i32_data(&[9; 16]);
-        b.write(&path).unwrap();
-        let start = std::fs::metadata(&path).unwrap().len();
+    let path = temp::temp_path("hdf5_pure_fs_reuse_hole.h5");
+    let mut b = FileBuilder::new();
+    b.create_dataset("big")
+        .with_f64_data(&vec![1.0; ELEMS])
+        .with_chunks(&[2048]);
+    b.create_dataset("tail").with_i32_data(&[9; 16]);
+    b.write(&path).unwrap();
+    let start = std::fs::metadata(&path).unwrap().len();
 
-        {
-            let s = File::open_rw_with_options(
-                &path,
-                FileAccessProperties::new().with_memory_strategy(strategy),
-            )
+    {
+        let s = File::open_rw(&path).unwrap();
+        s.root().delete("big").unwrap();
+        s.commit().unwrap();
+        s.root()
+            .create_dataset("big2", |b| {
+                b.with_f64_data(&vec![2.0; ELEMS]).with_chunks(&[2048]);
+            })
             .unwrap();
-            assert_eq!(
-                s.edit_backing(),
-                Some(EditBacking::Bounded),
-                "{name}: every read-write open uses bounded positioned I/O"
-            );
-            s.root().delete("big").unwrap();
-            s.commit().unwrap();
-            s.root()
-                .create_dataset("big2", |b| {
-                    b.with_f64_data(&vec![2.0; ELEMS]).with_chunks(&[2048]);
-                })
-                .unwrap();
-            s.commit().unwrap();
-        }
-
-        let end = std::fs::metadata(&path).unwrap().len();
-        assert!(
-            end < start + f64_data_bytes(ELEMS) / 10,
-            "{name}: the replacement should reuse the freed hole \
-             (start={start}, end={end})"
-        );
-        file_space::assert_eof_matches_physical_size(&path);
-        let f = File::open(&path).unwrap();
-        assert_eq!(
-            f.dataset("big2").unwrap().read_f64().unwrap(),
-            vec![2.0; ELEMS]
-        );
-        assert_eq!(f.dataset("tail").unwrap().read_i32().unwrap(), vec![9; 16]);
+        s.commit().unwrap();
     }
+
+    let end = std::fs::metadata(&path).unwrap().len();
+    assert!(
+        end < start + f64_data_bytes(ELEMS) / 10,
+        "the replacement should reuse the freed hole (start={start}, end={end})"
+    );
+    file_space::assert_eof_matches_physical_size(&path);
+    let f = File::open(&path).unwrap();
+    assert_eq!(
+        f.dataset("big2").unwrap().read_f64().unwrap(),
+        vec![2.0; ELEMS]
+    );
+    assert_eq!(f.dataset("tail").unwrap().read_i32().unwrap(), vec![9; 16]);
 }
 
 #[test]
