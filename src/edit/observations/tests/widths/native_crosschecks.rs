@@ -2,6 +2,7 @@ use rstest::rstest;
 use test_util_hdf5::file;
 use test_util_hdf5::file_space_oracle;
 
+use super::workload;
 use crate::FileSpaceStrategy;
 use crate::width::{FormatWidths, LengthWidth, OffsetWidth};
 
@@ -16,7 +17,7 @@ fn fragmented_repeated_commits_preserve_native_values_and_accounting(
     #[values(false, true)] mixed: bool,
     #[values(4, 12)] holes: usize,
 ) {
-    let fixture = super::run(FormatWidths { offsets, lengths }, strategy, mixed, holes);
+    let fixture = workload::run(FormatWidths { offsets, lengths }, strategy, mixed, holes);
     file_space_oracle::assert_persisted_sections(&fixture.path);
     file_space_oracle::assert_manager_metadata_bytes(&fixture.path);
     let native = file::libhdf5_open(&fixture.path);

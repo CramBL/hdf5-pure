@@ -16,7 +16,7 @@ use hdf5_pure::LibVer;
 use hdf5_pure::MaxExtent;
 use rstest::rstest;
 
-use super::SchemaCreation;
+use super::support::{self, SchemaCreation};
 
 #[rstest]
 #[case::numeric(-7_i32)]
@@ -226,7 +226,7 @@ fn typed_declarations_preserve_storage_conflicts(
         }
     };
     let error = match creation {
-        SchemaCreation::Edit => super::edit_schema(configure).unwrap_err(),
+        SchemaCreation::Edit => support::edit_schema(configure).unwrap_err(),
         SchemaCreation::Buffered | SchemaCreation::Streaming => {
             let mut builder = FileBuilder::new();
             configure(builder.create_dataset("schema"));

@@ -1,5 +1,5 @@
 ---
-source: src/reader/tests/storage/classic_aggregation/mod.rs
+source: src/reader/tests/storage/classic_aggregation/workloads.rs
 expression: report
 ---
 PAGE allocation workload: freed_extent
