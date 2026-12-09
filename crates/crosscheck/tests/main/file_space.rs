@@ -5934,46 +5934,72 @@ fn a_paged_persisting_edit_that_tracks_no_free_space_records_the_end_of_allocati
     );
     b.write(&base).unwrap();
 
-    let filled = (0..PAGE_SIZE).find(|&len| {
-        std::fs::copy(&base, &path).unwrap();
-        {
-            let file = File::open_rw(&path).unwrap();
-            file.root()
-                .set_attr("fill", AttrValue::U8Array(vec![0; len as usize]))
-                .unwrap();
-            file.commit().unwrap();
-        }
-        File::open(&path)
+    let base_bytes = std::fs::read(&base).unwrap();
+    let options = FileAccessProperties::new().with_sync_policy(SyncPolicy::OnClose);
+    let write_fill_attribute = |fill_len: u64| {
+        std::fs::write(&path, &base_bytes).unwrap();
+        let file = File::open_rw_with_options(&path, options).unwrap();
+        file.root()
+            .set_attr(
+                "fill",
+                AttrValue::U8Array(vec![0; usize::try_from(fill_len).unwrap()]),
+            )
+            .unwrap();
+        file.commit().unwrap();
+        file.close().unwrap();
+    };
+
+    let base_ext_len = {
+        let file = File::open(&base).unwrap();
+        let ext_addr = file
+            .superblock()
+            .superblock_extension_address
             .unwrap()
-            .persisted_free_sections()
-            .unwrap()
-            .unwrap()
-            .free_sections()
-            .section_count()
-            == 0
-    });
+            .get();
+        file.close().unwrap();
+        parse_v2_object_header_len(&base_bytes, ext_addr)
+    };
+    // Probe at `TWO_BYTE_CHUNK0_THRESHOLD` so the writer uses a 2-byte "Size of Chunk #0" field
+    // for both the probe and the final root object header.
+    write_fill_attribute(TWO_BYTE_CHUNK0_THRESHOLD);
+    let fill_len = {
+        let probe_bytes = std::fs::read(&path).unwrap();
+        let file = File::open(&path).unwrap();
+        let root_addr = file.superblock().root_group_address.get();
+        file.close().unwrap();
+        let root_end = root_addr + parse_v2_object_header_len(&probe_bytes, root_addr);
+        let remaining = PAGE_SIZE
+            .checked_sub(root_end + base_ext_len)
+            .expect("probe root header and extension must fit within the first page");
+        TWO_BYTE_CHUNK0_THRESHOLD + remaining
+    };
+    write_fill_attribute(fill_len);
 
     let (eoa_pre_fsm, manager_addrs, free, eof) = {
         let file = File::open(&path).unwrap();
         let info = file.file_space_info().unwrap().unwrap();
-        (
+        let result = (
             info.eoa_pre_fsm,
             info.manager_addrs.clone(),
             file.persisted_free_sections().unwrap().unwrap(),
             file.superblock().eof_address,
-        )
+        );
+        file.close().unwrap();
+        result
     };
     let len = std::fs::metadata(&path).unwrap().len();
     let c_file = libhdf5::File::open(&path).unwrap();
-    assert!(filled.is_some(), "no attribute fills the free space");
+    let c_values = c_file.dataset("a").unwrap().read_raw::<i32>().unwrap();
+    let c_free_space = c_file.free_space();
+    c_file.close().unwrap();
     assert_eq!(
         (
             eoa_pre_fsm,
             eof,
             manager_addrs,
             free.free_sections().section_count(),
-            c_file.dataset("a").unwrap().read_raw::<i32>().unwrap(),
-            c_file.free_space(),
+            c_values,
+            c_free_space,
         ),
         (
             Some(hdf5_pure::DecodedStoredAddress::Defined(
@@ -6094,10 +6120,15 @@ fn header_extent(path: &Path, file: &File, link_name: &str) -> Range<u64> {
             target => panic!("expected a hard link, got {target:?}"),
         })
         .unwrap();
+    address..address + parse_v2_object_header_len(&bytes, address)
+}
+
+/// Returns the byte length of a single-chunk version 2 object header at `address`.
+fn parse_v2_object_header_len(bytes: &[u8], address: u64) -> u64 {
     let prefix =
         ParsedObjectHeaderPrefix::parse_prefix(&bytes[usize::try_from(address).unwrap()..])
             .unwrap();
-    address..address + prefix.consumed() as u64 + prefix.chunk0_size() + CHECKSUM_LEN
+    u64::try_from(prefix.consumed()).unwrap() + prefix.chunk0_size() + CHECKSUM_LEN
 }
 
 fn page_tail(extent: &Range<u64>) -> Range<u64> {
@@ -6238,6 +6269,9 @@ const SUB_THRESHOLD_LEN: u64 = (SUB_THRESHOLD_ELEMENTS * size_of::<i32>()) as u6
 const THRESHOLD_ABOVE_EVERY_EXTENT: u64 = 1 << 20;
 const PAGE_SIZE: u64 = 4096;
 const PAGE_ELEMENTS: usize = PAGE_SIZE as usize / size_of::<i32>();
+/// The smallest value that requires a 2-byte "Size of Chunk #0" field in a version 2 object
+/// header prefix.
+const TWO_BYTE_CHUNK0_THRESHOLD: u64 = u8::MAX as u64 + 1;
 const CHECKSUM_LEN: u64 = 4;
 const EXTENT_ELEMENTS: usize = 100;
 const EXTENT_LEN: u64 = (EXTENT_ELEMENTS * size_of::<i32>()) as u64;
