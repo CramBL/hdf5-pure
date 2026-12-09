@@ -17,7 +17,7 @@ use super::v0;
 /// or ends before the version byte.
 #[track_caller]
 pub fn version(path: impl AsRef<Path>) -> u8 {
-    let (file, at) = located(path.as_ref());
+    let (file, at) = read_and_locate_superblock(path.as_ref());
     version_at(&file, at)
 }
 
@@ -36,7 +36,7 @@ pub fn version(path: impl AsRef<Path>) -> u8 {
 #[track_caller]
 pub fn consistency_flags(path: impl AsRef<Path>) -> u32 {
     let path = path.as_ref();
-    let (file, at) = located(path);
+    let (file, at) = read_and_locate_superblock(path);
     match version_at(&file, at) {
         // Signature(8) + version(1) + free-space version(1) + root symbol-table entry version(1) +
         // reserved(1) + shared-header-message version(1) + size of offsets(1) + size of lengths(1)
@@ -90,9 +90,8 @@ pub fn version_at(file: &[u8], at: usize) -> u8 {
     bytes::u8_at(file, at + SIGNATURE.len())
 }
 
-// Reads the file and locates its superblock offset.
 #[track_caller]
-fn located(path: &Path) -> (Vec<u8>, usize) {
+fn read_and_locate_superblock(path: &Path) -> (Vec<u8>, usize) {
     let file = crate::read_file(path);
     // "Format Signature and Superblock" of the format specification, version 4.0, defines the
     // valid superblock offsets as 0, 512, and successive powers of two.
