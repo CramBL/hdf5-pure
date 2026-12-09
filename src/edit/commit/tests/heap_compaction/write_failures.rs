@@ -45,7 +45,7 @@ fn restored_heap_compaction_failure_allows_another_edit(
     support::assert_parents(
         &commit.parents,
         &commit.original,
-        &fs::read(&commit.path).unwrap(),
+        &commit.file.disk_bytes().unwrap(),
         parent,
     );
     commit.file.close().unwrap();
@@ -79,13 +79,17 @@ fn unconfirmed_heap_compaction_restoration_quarantines_the_editor() {
     };
     support::assert_io(*restore, "injected disk synchronization failure");
     support::assert_io(*refusal, "injected disk write failure");
-    assert!(matches!(
-        failed.events.last(),
-        Some(IoEvent::Synchronize {
-            outcome: IoOutcome::Failed(ErrorKind::Other),
-            ..
-        })
-    ));
+    assert!(
+        matches!(
+            failed.events.last(),
+            Some(IoEvent::Synchronize {
+                outcome: IoOutcome::Failed(ErrorKind::Other),
+                ..
+            })
+        ),
+        "{:?}",
+        failed.events.last()
+    );
 
     let after = commit.assert_published(&failed, PARTIAL);
     commit
@@ -94,14 +98,17 @@ fn unconfirmed_heap_compaction_restoration_quarantines_the_editor() {
         .set_attr("after", AttrValue::I64(31))
         .unwrap();
     disk_log::start();
-    for result in [commit.file.commit(), commit.file.sync()] {
-        assert!(matches!(
-            result.unwrap_err(),
-            Error::AllocationPublicationUncertain
-        ));
+    for error in [
+        commit.file.commit().unwrap_err(),
+        commit.file.sync().unwrap_err(),
+    ] {
+        assert!(
+            matches!(error, Error::AllocationPublicationUncertain),
+            "{error:?}"
+        );
     }
     assert!(disk_log::finish().events.is_empty());
-    assert_eq!(fs::read(&commit.path).unwrap(), after);
+    assert_eq!(commit.file.disk_bytes().unwrap(), after);
     drop(commit.file);
     File::clear_status_flags(&commit.path).unwrap();
 
@@ -134,7 +141,7 @@ impl FaultCommit {
         let event = support::heap_write(&recording, parents[parent], write);
 
         let file = support::open_editor(&path, write);
-        let before = fs::read(&path).unwrap();
+        let before = file.disk_bytes().unwrap();
         assert_eq!(before, original);
         support::assert_original_values(&file);
         support::stage(&file);
@@ -172,7 +179,7 @@ impl FaultCommit {
             support::parent_range(self.parents[self.parent]),
         );
 
-        let after = fs::read(&self.path).unwrap();
+        let after = self.file.disk_bytes().unwrap();
         assert_eq!(
             after[..Fixture::ROOT as usize],
             self.published[..Fixture::ROOT as usize]

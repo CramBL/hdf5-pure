@@ -25,7 +25,7 @@ fn preflight_heap_read_failure_preserves_staging_for_retry() {
     let (error, failed) = fail_commit_read(&file, &armed);
     assert_read_error(error);
     assert!(failed.events.is_empty());
-    assert_eq!(fs::read(&source.path).unwrap(), source.original);
+    assert_eq!(file.disk_bytes().unwrap(), source.original);
     assert_eq!(file.reusable_free_sections().unwrap(), original_free);
     assert!(file.has_staged_edits());
     support::assert_original_values(&file);
@@ -70,7 +70,7 @@ fn postpublication_heap_read_failure_restores_the_parent(#[case] write: HeapWrit
             }
         );
     }
-    let after = fs::read(&source.path).unwrap();
+    let after = file.disk_bytes().unwrap();
     assert_eq!(
         after[..Fixture::ROOT as usize],
         source.published[..Fixture::ROOT as usize]
@@ -119,7 +119,7 @@ impl HeapReadSource {
             }
             Ok(())
         });
-        assert_eq!(fs::read(&self.path).unwrap(), self.original);
+        assert_eq!(file.disk_bytes().unwrap(), self.original);
         support::assert_original_values(&file);
         (file, armed)
     }

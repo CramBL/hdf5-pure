@@ -52,7 +52,7 @@ fn page_count_failures_distinguish_confirmed_restoration_from_quarantine(#[case]
     disk_log::start();
     reference.commit().unwrap();
     let recording = disk_log::finish();
-    let published = std::fs::read(&control_path).unwrap();
+    let published = reference.disk_bytes().unwrap();
     let start = usize::try_from(target).unwrap();
     assert_eq!(
         &published[start..start + support::type_header(2).len()],
@@ -62,7 +62,7 @@ fn page_count_failures_distinguish_confirmed_restoration_from_quarantine(#[case]
     let control = Control::new(&recording, target);
     reference.close().unwrap();
     let file = File::open_rw_with_options(&path, properties).unwrap();
-    let before = std::fs::read(&path).unwrap();
+    let before = file.disk_bytes().unwrap();
     support::stage(&file, 1, true, false);
     disk_log::start();
     let event = control.inject(fault);
@@ -72,7 +72,7 @@ fn page_count_failures_distinguish_confirmed_restoration_from_quarantine(#[case]
     control.assert_failed(fault, event, &failed);
     fault.assert_error(&error);
     assert!(!file.has_staged_edits());
-    let after = std::fs::read(&path).unwrap();
+    let after = file.disk_bytes().unwrap();
     let mut replay = before;
     for operation in &failed.operations {
         operation.apply(&mut replay);
@@ -103,7 +103,7 @@ fn page_count_failures_distinguish_confirmed_restoration_from_quarantine(#[case]
     support::assert_values(&file, 1, false);
     let partial = matches!(fault, Fault::RestoreWrite(_) | Fault::RestoreBarrier(_));
     if partial {
-        postpublication::assert_quarantined(&file, &path, &after);
+        postpublication::assert_quarantined(&file, &after);
         drop(file);
         File::clear_status_flags(&path).unwrap();
     } else {

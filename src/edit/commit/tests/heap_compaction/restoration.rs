@@ -107,7 +107,7 @@ impl RestorationSource {
         let (original, published, control) =
             support::successful_commit(&control_path, &parents, HeapWrite::Move);
         let file = support::open_editor(&path, HeapWrite::Move);
-        assert_eq!(fs::read(&path).unwrap(), original);
+        assert_eq!(file.disk_bytes().unwrap(), original);
         support::assert_original_values(&file);
         support::stage(&file);
         assert!(file.has_staged_edits());
@@ -230,7 +230,7 @@ impl RestorationSource {
     fn assert_quarantined_and_reopen(self, failed: &Recording, restored: usize) -> File {
         let expected = self.expected_image(restored);
         let issued = support::replay_prefix(failed, &self.original, failed.events.len());
-        assert_eq!(fs::read(&self.path).unwrap(), expected);
+        assert_eq!(self.file.disk_bytes().unwrap(), expected);
         assert_eq!(issued, expected);
         support::assert_published_scalars(&self.file);
         assert_untouched_labels(&self.file);
@@ -269,10 +269,11 @@ impl RestorationSource {
 }
 
 fn assert_uncertain(result: Result<(), Error>) {
-    assert!(matches!(
-        result.unwrap_err(),
-        Error::AllocationPublicationUncertain
-    ));
+    let error = result.unwrap_err();
+    assert!(
+        matches!(error, Error::AllocationPublicationUncertain),
+        "{error:?}"
+    );
 }
 
 fn assert_untouched_labels(file: &File) {

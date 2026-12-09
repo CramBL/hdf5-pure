@@ -1,4 +1,5 @@
 use std::fs;
+use std::path::Path;
 
 use rstest::rstest;
 use test_util::bytes;
@@ -120,6 +121,7 @@ fn continued_count_decrease_uses_physical_addresses_and_preserves_the_allocation
         reopened.dataset("kept").unwrap().read_f64().unwrap(),
         [17.0]
     );
+    reopened.close().unwrap();
 }
 
 #[test]
@@ -149,7 +151,7 @@ fn overlapping_count_continuations_are_rejected_without_writes() {
         assert!(recording.operations.is_empty());
         assert!(file.has_staged_edits());
         assert_eq!(file.reusable_free_sections().unwrap(), free);
-        assert_eq!(fs::read(&path).unwrap(), fixture.before);
+        assert_eq!(file.disk_bytes().unwrap(), fixture.before);
         assert_values(&file, fixture.targets, true);
     }
     drop(file);
@@ -157,7 +159,9 @@ fn overlapping_count_continuations_are_rejected_without_writes() {
     let after = fs::read(&path).unwrap();
     assert_eq!(after, fixture.before);
     fixture.assert_headers_and_chunks(&after, &fixture.original);
-    assert_values(&File::open(&path).unwrap(), fixture.targets, true);
+    let reopened = File::open(&path).unwrap();
+    assert_values(&reopened, fixture.targets, true);
+    reopened.close().unwrap();
 }
 
 #[test]
@@ -193,7 +197,9 @@ fn separate_count_continuations_publish_both_decreases() {
     file.close().unwrap();
 
     fixture.assert_headers_and_chunks(&fs::read(&path).unwrap(), &count_chunk(1));
-    assert_values(&File::open(&path).unwrap(), fixture.targets, false);
+    let reopened = File::open(&path).unwrap();
+    assert_values(&reopened, fixture.targets, false);
+    reopened.close().unwrap();
 }
 
 fn stage_count_decreases(file: &File) {
@@ -203,8 +209,8 @@ fn stage_count_decreases(file: &File) {
 }
 
 enum CountStorage {
-    Shared,
     Separate,
+    Shared,
 }
 
 struct ContinuationFixture {
@@ -216,7 +222,7 @@ struct ContinuationFixture {
 }
 
 impl ContinuationFixture {
-    fn open(path: &std::path::Path, storage: CountStorage) -> (Self, File) {
+    fn open(path: &Path, storage: CountStorage) -> (Self, File) {
         let original = count_chunk(2);
         let mut fixture = Fixture::new();
         let first = fixture.image.append(&original);
@@ -244,7 +250,7 @@ impl ContinuationFixture {
             FileAccessProperties::new().with_locking(FileLocking::Disabled),
         )
         .unwrap();
-        let before = fs::read(path).unwrap();
+        let before = file.disk_bytes().unwrap();
         assert_values(&file, targets, true);
         for at in continuations {
             assert_eq!(&before[at..at + original.len()], original);
