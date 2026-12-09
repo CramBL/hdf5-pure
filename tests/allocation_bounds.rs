@@ -44,8 +44,8 @@ use hdf5_pure::StoredAddress;
 use hdf5_pure::StringPadding;
 use hdf5_pure::UserblockSize;
 use hdf5_pure::{
-    ChunkCacheStats, EditBacking, File, FileAccessProperties, FileBuilder, FileSpaceStrategy,
-    MaxExtent, MemoryStrategy, SyncPolicy,
+    ChunkCacheStats, File, FileAccessProperties, FileBuilder, FileSpaceStrategy, MaxExtent,
+    SyncPolicy,
 };
 use hdf5_pure_core::__private::{BaseAddressExt, StoredAddressExt};
 use hdf5_pure_core::{BaseAddress, PhysicalAddress, SuperblockStatus};
@@ -247,9 +247,7 @@ fn measure_partial_replacements(
     builder.write(path).unwrap();
     let file = File::open_rw_with_options(
         path,
-        FileAccessProperties::new()
-            .with_memory_strategy(MemoryStrategy::Bounded)
-            .with_sync_policy(SyncPolicy::OnClose),
+        FileAccessProperties::new().with_sync_policy(SyncPolicy::OnClose),
     )
     .unwrap();
     let mut dataset = file.dataset("d").unwrap();
@@ -266,12 +264,9 @@ fn measure_partial_replacements(
 }
 
 #[rstest]
-#[case::bounded_flat(MemoryStrategy::Bounded, FileSpaceStrategy::FsmAggr, "bounded_flat")]
-#[case::bounded_page(MemoryStrategy::Bounded, FileSpaceStrategy::Page, "bounded_page")]
-#[case::mirrored_flat(MemoryStrategy::Mirrored, FileSpaceStrategy::FsmAggr, "mirrored_flat")]
-#[case::mirrored_page(MemoryStrategy::Mirrored, FileSpaceStrategy::Page, "mirrored_page")]
+#[case::flat(FileSpaceStrategy::FsmAggr, "flat")]
+#[case::page(FileSpaceStrategy::Page, "page")]
 fn persistent_append_memory_is_bounded_as_data_and_session_duration_grow(
-    #[case] backing: MemoryStrategy,
     #[case] strategy: FileSpaceStrategy,
     #[case] region: &str,
     #[values(false, true)] active: bool,
@@ -282,7 +277,6 @@ fn persistent_append_memory_is_bounded_as_data_and_session_duration_grow(
         warm: small,
     } = measure_persistent_appends(
         &directory.path().join("small.h5"),
-        backing,
         strategy,
         active,
         32,
@@ -294,7 +288,6 @@ fn persistent_append_memory_is_bounded_as_data_and_session_duration_grow(
         warm: large,
     } = measure_persistent_appends(
         &directory.path().join("large.h5"),
-        backing,
         strategy,
         active,
         8192,
@@ -305,7 +298,6 @@ fn persistent_append_memory_is_bounded_as_data_and_session_duration_grow(
         first: deferred, ..
     } = measure_persistent_appends(
         &directory.path().join("deferred.h5"),
-        backing,
         strategy,
         active,
         0,
@@ -384,7 +376,6 @@ struct PersistentAppendMemory {
 /// payload and exceeds the permitted peak and retained-memory growth.
 fn measure_persistent_appends(
     path: &Path,
-    backing: MemoryStrategy,
     strategy: FileSpaceStrategy,
     active: bool,
     chunks: usize,
@@ -415,7 +406,6 @@ fn measure_persistent_appends(
     builder.create_dataset("ceiling").with_u8_data(&[9; 8192]);
     builder.write(path).unwrap();
     let options = FileAccessProperties::new()
-        .with_memory_strategy(backing)
         .with_chunk_cache(ChunkCacheConfig::disabled())
         .with_sync_policy(SyncPolicy::OnClose);
     let file = File::open_rw_with_options(path, options).unwrap();
@@ -426,7 +416,6 @@ fn measure_persistent_appends(
         assert_resource_index_unallocated(path);
     }
     let file = File::open_rw_with_options(path, options).unwrap();
-    assert_eq!(file.edit_backing().unwrap(), EditBacking::Bounded);
     let ((mut dataset, mut buffer), first) =
         allocation::measure(&format!("{region}_first"), || {
             let mut dataset = file.dataset("d").unwrap();
@@ -880,9 +869,7 @@ fn fixed_element_appends_bound_memory_to_one_batch<T>(
     Unlimited::new("values", &values[..1], 4_096).pure_create(&path);
     let file = File::open_rw_with_options(
         &path,
-        FileAccessProperties::new()
-            .with_memory_strategy(MemoryStrategy::Bounded)
-            .with_sync_policy(SyncPolicy::OnClose),
+        FileAccessProperties::new().with_sync_policy(SyncPolicy::OnClose),
     )
     .unwrap();
     let mut target = file.dataset("values").unwrap();
@@ -923,9 +910,7 @@ fn byte_array_appends_borrow_input_instead_of_packing_a_full_batch() {
         Unlimited::new("values", &values[..0], 4_096).pure_create(&path);
         let file = File::open_rw_with_options(
             &path,
-            FileAccessProperties::new()
-                .with_memory_strategy(MemoryStrategy::Mirrored)
-                .with_sync_policy(SyncPolicy::OnClose),
+            FileAccessProperties::new().with_sync_policy(SyncPolicy::OnClose),
         )
         .unwrap();
         let mut target = file.dataset("values").unwrap();
@@ -2133,8 +2118,7 @@ fn a_write_larger_than_the_gather_budget_is_not_copied_into_it() {
 }
 
 /// Verifies that opening and appending to a persisting FSM file keeps resident and peak memory
-/// well below the file size under both `MemoryStrategy::Auto` and `MemoryStrategy::Mirrored`,
-/// contrasted against a whole-file read control (issue #389).
+/// well below the file size, contrasted against a whole-file read control (issue #389).
 #[test]
 fn open_rw_of_a_persisting_fsm_file_does_not_allocate_the_file() {
     // 16 MiB in 32 KiB chunks, persisting its free-space managers under the
@@ -2167,44 +2151,25 @@ fn open_rw_of_a_persisting_fsm_file_does_not_allocate_the_file() {
 
     // One barrier at close rather than one per append; this test measures
     // allocations, not `fsync` cadence.
-    let access = |strategy| {
-        FileAccessProperties::new()
-            .with_sync_policy(SyncPolicy::OnClose)
-            .with_memory_strategy(strategy)
-    };
+    let access = FileAccessProperties::new().with_sync_policy(SyncPolicy::OnClose);
 
-    let open_and_append = |name: &'static str, strategy, batches| {
-        let (file, measured) = allocation::measure(name, || {
-            let file = File::open_rw_with_options(&path, access(strategy)).unwrap();
-            let mut ds = file.dataset("samples").unwrap();
-            for _ in 0..APPENDS {
-                ds.append(&batch).unwrap();
-            }
-            drop(ds);
-            file
-        });
-        let backing = file.edit_backing();
-        file.close().unwrap();
-        let file = File::open(&path).unwrap();
-        let dataset = file.dataset("samples").unwrap();
-        let mut expected: Vec<_> = (0..(CHUNK_ELEMS * CHUNKS) as u64).collect();
-        expected.extend(batch.repeat(batches));
-        assert_eq!(dataset.shape().unwrap(), &[expected.len() as u64]);
-        assert_eq!(dataset.read_u64().unwrap(), expected);
-        (backing, measured)
-    };
-
-    let (backing, bounded) = open_and_append(
-        "bounded_open_rw_of_a_large_file",
-        MemoryStrategy::Auto,
-        APPENDS,
-    );
-    assert_eq!(
-        backing,
-        Some(EditBacking::Bounded),
-        "Auto must reach the bounded engine on this file, or the bounds below are \
-         measuring the mirror"
-    );
+    let (file, bounded) = allocation::measure("bounded_open_rw_of_a_large_file", || {
+        let file = File::open_rw_with_options(&path, access).unwrap();
+        let mut ds = file.dataset("samples").unwrap();
+        for _ in 0..APPENDS {
+            ds.append(&batch).unwrap();
+        }
+        drop(ds);
+        file
+    });
+    file.close().unwrap();
+    let reopened = File::open(&path).unwrap();
+    let dataset = reopened.dataset("samples").unwrap();
+    let mut expected: Vec<_> = (0..(CHUNK_ELEMS * CHUNKS) as u64).collect();
+    expected.extend(batch.repeat(APPENDS));
+    assert_eq!(dataset.shape().unwrap(), &[expected.len() as u64]);
+    assert_eq!(dataset.read_u64().unwrap(), expected);
+    reopened.close().unwrap();
 
     // The appended batches are staged inside this measurement, so their bytes are
     // a floor a measurement of nothing cannot reach — and the session itself is
@@ -2230,23 +2195,6 @@ fn open_rw_of_a_persisting_fsm_file_does_not_allocate_the_file() {
         bounded.peak_bytes < file_len / 8,
         "a bounded session must not build a copy of the {file_len}-byte file even \
          transiently: {bounded}"
-    );
-
-    let (backing, requested_mirrored) = open_and_append(
-        "mirrored_strategy_open_rw_of_a_large_file",
-        MemoryStrategy::Mirrored,
-        APPENDS * 2,
-    );
-    assert_eq!(backing, Some(EditBacking::Bounded));
-    assert!(
-        requested_mirrored.live_bytes < file_len / 16,
-        "MemoryStrategy::Mirrored opens bounded and must not retain the {file_len}-byte file: \
-         {requested_mirrored}"
-    );
-    assert!(
-        requested_mirrored.peak_bytes < file_len / 8,
-        "MemoryStrategy::Mirrored opens bounded and must not copy the {file_len}-byte file: \
-         {requested_mirrored}"
     );
 
     let (whole_file, control) =
@@ -2290,7 +2238,6 @@ fn repeated_staged_append_commits_retain_nothing_per_commit() {
             FileAccessProperties::new().with_sync_policy(SyncPolicy::OnClose),
         )
         .unwrap();
-        assert_eq!(file.edit_backing(), Some(EditBacking::Bounded));
         for _ in 0..WARMUP_COMMITS {
             commit_one_batch_per_dataset(&file, DATASETS, &batch);
         }
@@ -3007,10 +2954,7 @@ fn repack_resource_values(index: usize) -> Vec<i32> {
 #[rstest]
 #[case::small(4)]
 #[case::large(64)]
-fn page_commit_memory_accounts_for_extension_reads(
-    #[case] chunks: usize,
-    #[values(MemoryStrategy::Bounded, MemoryStrategy::Mirrored)] backing: MemoryStrategy,
-) {
+fn page_commit_memory_accounts_for_extension_reads(#[case] chunks: usize) {
     let directory = tempfile::tempdir().unwrap();
     let path = directory.path().join("padded-extension.h5");
     let mut builder = FileBuilder::new();
@@ -3022,14 +2966,12 @@ fn page_commit_memory_accounts_for_extension_reads(
     let capacity = pad_page_extension(&path, chunks);
     let file = File::open_rw_with_options(
         &path,
-        FileAccessProperties::new()
-            .with_memory_strategy(backing)
-            .with_sync_policy(SyncPolicy::OnClose),
+        FileAccessProperties::new().with_sync_policy(SyncPolicy::OnClose),
     )
     .unwrap();
     let mut dataset = file.dataset("keep").unwrap();
     dataset.set_attr("audit", AttrValue::I32(7)).unwrap();
-    let name = format!("padded_page_commit_{chunks}_{backing:?}");
+    let name = format!("padded_page_commit_{chunks}");
     let ((), measured) = allocation::measure(&name, || file.commit().unwrap());
     assert!(measured.blocks > 0, "{measured}");
     assert!(measured.bytes >= capacity, "{measured}");
@@ -3139,9 +3081,7 @@ fn large_page_small_creation_bounds_padding_allocation(#[case] page: u64) {
     builder.write(&path).unwrap();
     let file = File::open_rw_with_options(
         &path,
-        FileAccessProperties::new()
-            .with_memory_strategy(MemoryStrategy::Bounded)
-            .with_sync_policy(SyncPolicy::OnClose),
+        FileAccessProperties::new().with_sync_policy(SyncPolicy::OnClose),
     )
     .unwrap();
     file.root()
@@ -3315,9 +3255,7 @@ fn swmr_writer_keeps_memory_bounded_on_large_file_and_appends() {
     let (writer, measured) = allocation::measure("swmr_writer_large_file_appends", || {
         let writer = File::open_swmr_writer_with_options(
             &path,
-            FileAccessProperties::new()
-                .with_memory_strategy(MemoryStrategy::Bounded)
-                .with_sync_policy(SyncPolicy::OnClose),
+            FileAccessProperties::new().with_sync_policy(SyncPolicy::OnClose),
         )
         .unwrap();
         let mut dataset = writer.dataset("values").unwrap();
@@ -3328,7 +3266,6 @@ fn swmr_writer_keeps_memory_bounded_on_large_file_and_appends() {
         writer
     });
 
-    assert_eq!(writer.edit_backing(), Some(EditBacking::Bounded));
     assert!(measured.blocks > 0, "{measured}");
     assert!(
         measured.bytes >= (APPEND_BATCHES as u64) * CHUNK_ELEMS * 8,

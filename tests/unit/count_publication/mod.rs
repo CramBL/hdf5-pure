@@ -9,7 +9,7 @@ use test_util::object_header::{Message, MessageFlags, MessageType};
 use test_util::superblock;
 use test_util_hdf5::global_heap_fixture::{Fixture, Form};
 
-use crate::{AttrValue, File, FileAccessProperties, FileLocking, MemoryStrategy};
+use crate::{AttrValue, File, FileAccessProperties, FileLocking};
 
 mod batch;
 mod continuation;
@@ -29,7 +29,6 @@ fn public_commits_order_source_counts_around_tree_publication(
     #[case] extra_alias: bool,
     #[case] remove_source: bool,
     #[case] count: u32,
-    #[values(MemoryStrategy::Bounded, MemoryStrategy::Mirrored)] memory: MemoryStrategy,
 ) {
     let path = test_util::temp::temp_path("public-count-ordering.h5");
     let original = if extra_alias { 3 } else { 2 };
@@ -38,7 +37,6 @@ fn public_commits_order_source_counts_around_tree_publication(
         &path,
         FileAccessProperties::new()
             .with_locking(FileLocking::Disabled)
-            .with_memory_strategy(memory)
             .with_page_buffer_size(0),
     )
     .unwrap();

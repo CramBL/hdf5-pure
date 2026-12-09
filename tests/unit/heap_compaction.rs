@@ -17,8 +17,8 @@ use crate::image::{CountingImage, FileBackend, FileImage, WriteBuffering};
 use crate::source::MetadataCacheConfig;
 use crate::{
     AttrValue, Error, File, FileAccessProperties, FileLocking, FormatError, HeapCompactionState,
+    SyncPolicy,
 };
-use crate::{MemoryStrategy, SyncPolicy};
 
 #[path = "heap_compaction/buffering.rs"]
 mod buffering;
@@ -598,7 +598,6 @@ fn open_unbuffered(
 fn editor_options() -> FileAccessProperties {
     FileAccessProperties::new()
         .with_locking(FileLocking::Disabled)
-        .with_memory_strategy(MemoryStrategy::Mirrored)
         .with_page_buffer_size(0)
         .with_sync_policy(SyncPolicy::Always)
 }

@@ -8,8 +8,7 @@ use test_util::disk_log::{
 };
 
 use crate::{
-    AttrValue, EditBacking, Error, File, FileAccessProperties, HeapCompactionState, Layout,
-    SyncPolicy,
+    AttrValue, Error, File, FileAccessProperties, HeapCompactionState, Layout, SyncPolicy,
 };
 
 use super::{
@@ -22,7 +21,6 @@ use super::{
 fn session_buffered_heap_write_failure_drains_the_remaining_published_write() {
     let directory = tempfile::tempdir().unwrap();
     let options = editor_options()
-        .with_memory_strategy(EditBacking::Bounded.into())
         .with_sync_policy(SyncPolicy::OnClose)
         .with_page_buffer_size(64 * 1024);
     let commit = BufferedCommit::prepare(directory.path(), options);
@@ -79,7 +77,6 @@ fn session_buffered_heap_write_failure_drains_the_remaining_published_write() {
 fn operation_buffered_heap_barrier_failure_syncs_the_restored_parent() {
     let directory = tempfile::tempdir().unwrap();
     let options = editor_options()
-        .with_memory_strategy(EditBacking::Bounded.into())
         .with_sync_policy(SyncPolicy::Always)
         .with_page_buffer_size(0);
     let commit = BufferedCommit::prepare(directory.path(), options);
@@ -139,7 +136,6 @@ impl BufferedCommit {
         let parents = write_source_with_gap(&path, 4096);
         fs::copy(&path, &control_path).unwrap();
         let control = File::open_rw_with_options(&control_path, options).unwrap();
-        assert_eq!(control.edit_backing(), Some(EditBacking::Bounded));
         let original = control.disk_bytes().unwrap();
         stage(&control);
         disk_log::start();
@@ -151,7 +147,6 @@ impl BufferedCommit {
         control.close().unwrap();
 
         let file = File::open_rw_with_options(&path, options).unwrap();
-        assert_eq!(file.edit_backing(), Some(EditBacking::Bounded));
         assert_eq!(file.disk_bytes().unwrap(), original);
         assert_original_values(&file);
         stage(&file);

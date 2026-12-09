@@ -8,7 +8,7 @@ use test_util::object_header::{Message, MessageType, v1};
 use super::postpublication::{FieldWrite, assert_quarantined, root_range};
 use super::prepublication::{Prefix, Schedule};
 use super::{stage, type_header, write_count_users};
-use crate::{Error, File, FileAccessProperties, FileLocking, MemoryStrategy};
+use crate::{Error, File, FileAccessProperties, FileLocking};
 
 #[rstest]
 #[case::v1_single_zero(Case::Count(Version::One, Targets::One, Prefix::Zero))]
@@ -29,7 +29,6 @@ use crate::{Error, File, FileAccessProperties, FileLocking, MemoryStrategy};
 #[case::v2_batch_barrier_after(Case::Barrier(Version::Two, FailurePoint::After))]
 fn published_count_failures_restore_complete_v1_v2_headers_and_earlier_batch_entries(
     #[case] case: Case,
-    #[values(MemoryStrategy::Bounded, MemoryStrategy::Mirrored)] memory: MemoryStrategy,
 ) {
     let version = case.version();
     let targets = case.targets();
@@ -40,7 +39,6 @@ fn published_count_failures_restore_complete_v1_v2_headers_and_earlier_batch_ent
     std::fs::copy(&path, &control_path).unwrap();
     let properties = FileAccessProperties::new()
         .with_locking(FileLocking::Disabled)
-        .with_memory_strategy(memory)
         .with_page_buffer_size(0);
     let reference = File::open_rw_with_options(&control_path, properties).unwrap();
     let before_control = std::fs::read(&control_path).unwrap();
