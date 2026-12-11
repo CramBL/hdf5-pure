@@ -1,0 +1,21 @@
+# `groma` configuration. Only keys that differ from the defaults need to be listed.
+# See https://github.com/CramBL/groma#configuration for every key.
+schema_version = 1
+
+# This list replaces the default test paths, so it restates the two defaults it extends.
+# The crates below exist only to test, benchmark or cross-check the published ones. They all
+# set `publish = false`, so a change under these paths is test code and never counts as
+# production. `fuzz` keeps its own lockfile and is excluded from the workspace.
+[paths]
+tests = [
+  "**/tests/**",
+  "**/tests.rs",
+  "crates/test-util/**",
+  "crates/test-util-hdf5/**",
+  "crates/test-util-macros/**",
+  "crates/benchmark-util/**",
+  "crates/crosscheck/**",
+  "crates/wasm-test/**",
+  "fuzz/**",
+]
+
