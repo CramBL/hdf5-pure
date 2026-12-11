@@ -1,0 +1,52 @@
+# Step 1 of 2: analyze pull requests, including those from forks.
+# Runs with a read-only token and uploads the analysis for groma-publish.yml.
+# Pair it with groma-publish.yml. `groma` never executes code from the pull request.
+name: groma analyze
+
+on:
+  pull_request:
+    # `edited` re-runs when a pull request is retargeted, for example after the
+    # parent of a stacked pull request merges. `stacked` fires when a pull
+    # request joins a GitHub stack. Drop it if your GitHub version rejects it.
+    types: [opened, synchronize, reopened, edited, stacked]
+
+permissions: {}
+
+concurrency:
+  group: groma-analyze-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+jobs:
+  analyze:
+    name: Analyze pull request
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      contents: read
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Install groma
+        uses: taiki-e/install-action@8cca0918f8471c33515202b73f56ab27f2bed283 # v2.87.29
+        with:
+          tool: groma@0.3.0
+
+      # `groma` reads BASE_REF, HEAD_SHA and PULL_REQUEST_NUMBER from the environment.
+      - name: Analyze
+        env:
+          BASE_REF: ${{ github.event.pull_request.base.ref }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+          PULL_REQUEST_NUMBER: ${{ github.event.pull_request.number }}
+        run: groma analyze --output groma-analysis.json
+
+      - name: Upload analysis
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: groma-analysis
+          path: groma-analysis.json
+          retention-days: 1

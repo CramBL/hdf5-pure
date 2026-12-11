@@ -1,0 +1,60 @@
+# Step 2 of 2: apply labels and the summary comment after groma-analyze.yml finished.
+# Runs from the default branch with a write token and the trusted .github/groma.toml.
+# It only reads facts from the uploaded analysis and recomputes everything else,
+# and it rejects analyses that were not produced for the triggering commit.
+name: groma publish
+
+on:
+  # Safe here: no pull request code is checked out or run, the artifact stays outside
+  # the workspace, and --expected-head binds it to the commit GitHub reports.
+  workflow_run: # zizmor: ignore[dangerous-triggers]
+    workflows: [groma analyze]
+    types: [completed]
+
+permissions: {}
+
+concurrency:
+  group: groma-publish-${{ github.event.workflow_run.head_repository.full_name }}-${{ github.event.workflow_run.head_branch }}
+  cancel-in-progress: true
+
+jobs:
+  publish:
+    name: Publish labels and summary comment
+    if: >-
+      github.event.workflow_run.event == 'pull_request' &&
+      github.event.workflow_run.conclusion == 'success'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      actions: read # download the artifact from the analyze run
+      contents: read
+      issues: write # create missing labels in the repository
+      pull-requests: write # set labels and the summary comment on the pull request
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      # Download outside the checkout so an untrusted artifact cannot replace the trusted config.
+      - name: Download analysis
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: groma-analysis
+          path: ${{ runner.temp }}/groma-analysis
+          run-id: ${{ github.event.workflow_run.id }}
+          github-token: ${{ github.token }}
+
+      - name: Install groma
+        uses: taiki-e/install-action@8cca0918f8471c33515202b73f56ab27f2bed283 # v2.87.29
+        with:
+          tool: groma@0.3.0
+
+      - name: Publish
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          HEAD_SHA: ${{ github.event.workflow_run.head_sha }}
+        run: >-
+          groma publish
+          --artifact "$RUNNER_TEMP/groma-analysis/groma-analysis.json"
+          --expected-head "$HEAD_SHA"
