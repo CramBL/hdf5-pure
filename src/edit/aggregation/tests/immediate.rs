@@ -17,7 +17,6 @@ use crate::FileLocking;
 use crate::FileSpaceSettings;
 use crate::FileSpaceStrategy;
 use crate::MaxExtent;
-use crate::MemoryStrategy;
 use crate::PersistedFreeSpacePolicy;
 use crate::PhysicalAddress;
 use crate::SyncPolicy;
@@ -47,13 +46,12 @@ fn staged_and_immediate_edits_share_aggregate_windows(
     #[case] initial: i32,
     #[case] chunk: u64,
     #[case] end: i32,
-    #[values(MemoryStrategy::Mirrored, MemoryStrategy::Bounded)] backing: MemoryStrategy,
     #[values(FileSpaceStrategy::Aggr, FileSpaceStrategy::FsmAggr)] strategy: FileSpaceStrategy,
 ) {
     let directory = tempfile::tempdir().unwrap();
     let path = directory.path().join("interleaved.h5");
     write_appendable(&path, initial, chunk, false, strategy);
-    let mut engine = open_engine(&path, backing);
+    let mut engine = open_engine(&path);
     let mut first = DatasetBuilder::new("");
     first.with_i32_data(&[41; 16]);
     engine
@@ -132,7 +130,6 @@ fn staged_and_immediate_edits_share_aggregate_windows(
 
 #[rstest]
 fn reopened_aggregate_appends_keep_published_chunk_allocations_excluded(
-    #[values(MemoryStrategy::Mirrored, MemoryStrategy::Bounded)] backing: MemoryStrategy,
     #[values(false, true)] filtered: bool,
     #[values(FileSpaceStrategy::Aggr, FileSpaceStrategy::FsmAggr)] strategy: FileSpaceStrategy,
 ) {
@@ -145,7 +142,6 @@ fn reopened_aggregate_appends_keep_published_chunk_allocations_excluded(
             &path,
             FileAccessProperties::new()
                 .with_locking(FileLocking::Disabled)
-                .with_memory_strategy(backing)
                 .with_sync_policy(SyncPolicy::Always),
         )
         .unwrap()
@@ -258,7 +254,7 @@ fn bounded_immediate_batches_share_aggregate_state(
     let directory = tempfile::tempdir().unwrap();
     let path = directory.path().join("batches.h5");
     write_appendable(&path, 6, 512, filtered, strategy);
-    let mut engine = open_engine(&path, MemoryStrategy::Bounded);
+    let mut engine = open_engine(&path);
     let end = 600_000;
     engine
         .append_inplace_i32("values", &(6..end).collect::<Vec<_>>())
@@ -301,7 +297,7 @@ fn failed_immediate_append_preserves_consumed_space(
     let directory = tempfile::tempdir().unwrap();
     let path = directory.path().join("failure.h5");
     write_appendable(&path, 4, 1, false, strategy);
-    let mut engine = open_engine(&path, MemoryStrategy::Mirrored);
+    let mut engine = open_engine(&path);
     let address = engine
         .append_prepare(AppendTarget::Path(&ObjectPathBuf::parse("values")))
         .unwrap();
@@ -384,7 +380,7 @@ fn failed_immediate_append_preserves_consumed_space(
     );
     drop(engine);
     if !matches!(next, Continuation::Drop) {
-        let mut engine = open_engine(&path, MemoryStrategy::Mirrored);
+        let mut engine = open_engine(&path);
         if matches!(next, Continuation::Commit) {
             engine.create_group(&ObjectPathBuf::parse("after")).unwrap();
             engine.commit().unwrap();
@@ -477,12 +473,11 @@ fn write_appendable(
     builder.write(path).unwrap();
 }
 
-fn open_engine(path: &Path, backing: MemoryStrategy) -> WriteEngine {
-    WriteEngine::open_rw_with_strategy(
+fn open_engine(path: &Path) -> WriteEngine {
+    WriteEngine::open_rw(
         path,
         MetadataCacheConfig::default(),
         FileLocking::Enabled,
-        backing,
         PersistedFreeSpacePolicy::Tolerant,
     )
     .unwrap()

@@ -15,7 +15,7 @@ use crate::edit::WriteEngine;
 use crate::image::{CountingImage, WriteBuffering};
 use crate::{
     ChunkIndex, File, FileAccessProperties, FileBuilder, FileLocking, FileSpaceSettings,
-    FileSpaceStrategy, MemoryStrategy, MetadataCacheConfig, PersistedFreeSpacePolicy, SyncPolicy,
+    FileSpaceStrategy, MetadataCacheConfig, PersistedFreeSpacePolicy, SyncPolicy,
 };
 
 #[rstest]
@@ -231,7 +231,6 @@ fn open_counted(path: &Path, budget: usize) -> (File, Reads) {
         engine,
         FileAccessProperties::new()
             .with_locking(FileLocking::Enabled)
-            .with_memory_strategy(MemoryStrategy::Bounded)
             .with_sync_policy(SyncPolicy::OnClose),
     )
     .unwrap();
@@ -263,11 +262,7 @@ fn small_creation_bounds_allocation_and_places_complete_chunks(
         .with_u8_data(&vec![13; 65_536]);
     builder.create_dataset("kept").with_u8_data(&[31; 1_024]);
     builder.write(&path).unwrap();
-    let file = File::open_rw_with_options(
-        &path,
-        FileAccessProperties::new().with_memory_strategy(MemoryStrategy::Bounded),
-    )
-    .unwrap();
+    let file = File::open_rw(&path).unwrap();
     if reuse {
         file.root().delete("scratch").unwrap();
         file.commit().unwrap();

@@ -17,7 +17,6 @@ use crate::File;
 use crate::FileAccessProperties;
 use crate::FileSpacePageSize;
 use crate::FilterDisposition;
-use crate::MemoryStrategy;
 use crate::PartialEdgeFiltering;
 use crate::SyncPolicy;
 use crate::UserblockSize;
@@ -36,7 +35,6 @@ fn creation_reuses_native_holes_and_preserves_survivors_and_chunk_records(
     #[values(false, true)] filtered: bool,
     #[values(HoleLayout::Contiguous, HoleLayout::Fragmented, HoleLayout::WholePages)]
     layout: HoleLayout,
-    #[values(MemoryStrategy::Mirrored, MemoryStrategy::Bounded)] backing: MemoryStrategy,
 ) {
     let directory = tempfile::tempdir().unwrap();
     let path = directory.path().join("native-holes.h5");
@@ -57,9 +55,7 @@ fn creation_reuses_native_holes_and_preserves_survivors_and_chunk_records(
         .collect();
     let pure = File::open_rw_with_options(
         &path,
-        FileAccessProperties::new()
-            .with_memory_strategy(backing)
-            .with_sync_policy(SyncPolicy::OnClose),
+        FileAccessProperties::new().with_sync_policy(SyncPolicy::OnClose),
     )
     .unwrap();
     let available = pure

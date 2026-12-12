@@ -409,10 +409,9 @@
 //! crash-atomicity (and under the same `SyncPolicy`), and `close()` rewrites the on-disk free-space
 //! managers of a file that persists them, including the per-page-type managers of a paged file,
 //! whose appends stay page-homogeneous. The staged edit surface builds what the edit needs without
-//! copying the whole file. Every read-write open uses bounded positioned I/O regardless of
-//! [`MemoryStrategy`], accepts every file supported for editing (including files with a pre-v2
-//! superblock, a userblock, or nonpersistent [`FileSpaceStrategy::Page`] allocation), and preserves
-//! both widths.
+//! copying the whole file. Every read-write open uses bounded positioned I/O, including on files
+//! with a pre-v2 superblock, a userblock, or nonpersistent [`FileSpaceStrategy::Page`]
+//! allocation, and preserves both widths.
 //!
 //! The SWMR writer also uses bounded positioned I/O and restricts the immediate append engine to
 //! unfiltered, chunk-aligned appends so a concurrent reader never observes a torn view.
@@ -663,9 +662,7 @@ pub use writer::FileBuilder;
 pub use appender::{BufferedAppender, OwnedBufferedAppender};
 
 #[cfg(feature = "std")]
-pub use edit::{
-    AppendBuilder, AppendOptions, EditBacking, LossyTailReencoding, MemoryStrategy, SyncPolicy,
-};
+pub use edit::{AppendBuilder, AppendOptions, LossyTailReencoding, SyncPolicy};
 
 #[cfg(feature = "std")]
 pub use repack::{RepackOptions, repack, repack_into, repack_to_path};

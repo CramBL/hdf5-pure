@@ -84,11 +84,8 @@ fn resident_opening_preserves_complete_extension_values(
 #[case::over_limit(33, false)]
 fn streaming_opening_preserves_v1_continuation_depth(#[case] depth: usize, #[case] readable: bool) {
     let fixture = Fixture::new(HeaderVersion::NestedOne(depth), 1);
-    let file = File::from_source_with_options(
-        BytesSource::new(fixture.bytes),
-        properties(MemoryStrategy::Bounded),
-    )
-    .unwrap();
+    let file =
+        File::from_source_with_options(BytesSource::new(fixture.bytes), properties()).unwrap();
     if readable {
         assert_file(&file, &fixture.info);
     } else {
@@ -112,7 +109,7 @@ fn streaming_opening_preserves_v1_continuation_depth(#[case] depth: usize, #[cas
 #[case::v2(HeaderVersion::Two)]
 fn a_complete_resident_open_retains_only_selected_extension_facts(#[case] version: HeaderVersion) {
     let fixture = Fixture::new(version, 8);
-    let properties = properties(MemoryStrategy::Mirrored);
+    let properties = properties();
     let (current, measured) =
         allocation::measure(&format!("complete_resident_{version:?}"), || {
             File::from_bytes_with_options(fixture.bytes.clone(), properties).unwrap()
@@ -159,7 +156,7 @@ fn a_complete_source_open_reads_the_extension_once(
     std::fs::write(&prior_path, &fixture.bytes).unwrap();
     let current_counts = Arc::new(Reads::default());
     let prior_counts = Arc::new(Reads::default());
-    let properties = properties(MemoryStrategy::Bounded);
+    let properties = properties();
     let (current, measured) =
         allocation::measure(&format!("complete_source_{version:?}_{chunks}"), || {
             File::from_source_with_options(
@@ -253,57 +250,49 @@ fn a_complete_source_open_reads_the_extension_once(
 
 #[cfg(any(target_arch = "x86_64", target_arch = "aarch64"))]
 #[rstest]
-#[case::bounded(MemoryStrategy::Bounded)]
-#[case::mirrored(MemoryStrategy::Mirrored)]
-fn a_complete_writable_open_reuses_prepared_extension_facts(
-    #[case] memory: MemoryStrategy,
-    #[values(1, 8)] chunks: usize,
-) {
+fn a_complete_writable_open_reuses_prepared_extension_facts(#[values(1, 8)] chunks: usize) {
     let fixture = Fixture::new(HeaderVersion::Two, chunks);
     let current_path = temp::temp_path("shared-writer-open.h5");
     let prior_path = temp::temp_path("prior-writer-open.h5");
     std::fs::write(&current_path, &fixture.bytes).unwrap();
     std::fs::write(&prior_path, &fixture.bytes).unwrap();
-    let properties = properties(memory);
-    let (current, measured) =
-        allocation::measure(&format!("complete_writer_{memory:?}_{chunks}"), || {
-            File::open_rw_with_options(&current_path, properties).unwrap()
-        });
-    let (prior, control) =
-        allocation::measure(&format!("prior_writer_{memory:?}_{chunks}"), || {
-            let mut session = WriteEngine::open_rw_with_strategy(
-                &prior_path,
-                properties.metadata_cache,
-                properties.locking,
-                memory,
-                properties.persisted_free_space_policy,
-            )
+    let properties = properties();
+    let (current, measured) = allocation::measure(&format!("complete_writer_{chunks}"), || {
+        File::open_rw_with_options(&current_path, properties).unwrap()
+    });
+    let (prior, control) = allocation::measure(&format!("prior_writer_{chunks}"), || {
+        let mut session = WriteEngine::open_rw(
+            &prior_path,
+            properties.metadata_cache,
+            properties.locking,
+            properties.persisted_free_space_policy,
+        )
+        .unwrap();
+        session.set_libver_bounds(properties.libver_bounds).unwrap();
+        session.set_sync_policy(properties.sync_policy);
+        session
+            .set_page_buffer_size(properties.page_buffer_size)
             .unwrap();
-            session.set_libver_bounds(properties.libver_bounds).unwrap();
-            session.set_sync_policy(properties.sync_policy);
-            session
-                .set_page_buffer_size(properties.page_buffer_size)
-                .unwrap();
-            let superblock = session.superblock().clone();
-            let widths = session.widths();
-            let opened = ImageBounds::reconcile(
-                superblock.base_address,
-                superblock.eof_address,
-                session.address_map().effective_base().get(),
-            )
-            .unwrap();
-            let empty =
-                OpeningMetadata::from_message(session.opened_source().physical_view(), Ok(None));
-            PreviousOpening::new(FileInner::from_parts(
-                Backend::Edit(Box::new(Mutex::new(session))),
-                AccessMode::ReadWrite,
-                superblock,
-                widths,
-                opened,
-                Some(empty),
-                properties,
-            ))
-        });
+        let superblock = session.superblock().clone();
+        let widths = session.widths();
+        let opened = ImageBounds::reconcile(
+            superblock.base_address,
+            superblock.eof_address,
+            session.address_map().effective_base().get(),
+        )
+        .unwrap();
+        let empty =
+            OpeningMetadata::from_message(session.opened_source().physical_view(), Ok(None));
+        PreviousOpening::new(FileInner::from_parts(
+            Backend::Edit(Box::new(Mutex::new(session))),
+            AccessMode::ReadWrite,
+            superblock,
+            widths,
+            opened,
+            Some(empty),
+            properties,
+        ))
+    });
     assert!(control.blocks > 0, "{control}");
     assert!(
         measured.blocks < control.blocks,
@@ -317,7 +306,7 @@ fn a_complete_writable_open_reuses_prepared_extension_facts(
         measured.live_bytes < control.live_bytes,
         "{measured} versus {control}"
     );
-    eprintln!("{memory:?}, {chunks} chunks: complete opening {measured}; prior {control}");
+    eprintln!("{chunks} chunks: complete opening {measured}; prior {control}");
     assert_eq!(current.disk_bytes().unwrap(), fixture.bytes);
     assert_file(&current, &fixture.info);
     assert_eq!(prior.cached_info.as_ref(), Some(&fixture.info));
@@ -345,7 +334,7 @@ fn reader_construction_reloads_after_an_opening_write(#[case] page_buffer: usize
         inner: Arc::new(
             FileInner::from_opening_session(
                 opening,
-                properties(MemoryStrategy::Bounded).with_page_buffer_size(page_buffer),
+                properties().with_page_buffer_size(page_buffer),
             )
             .unwrap(),
         ),
@@ -373,7 +362,7 @@ fn public_file_space_queries_observe_publication_after_opening() {
         .with_i32_data(&[11, 22, 33, 44]);
     builder.create_dataset("remove").with_u8_data(&[7; 8_192]);
     builder.write(&path).unwrap();
-    let file = File::open_rw_with_options(&path, properties(MemoryStrategy::Bounded)).unwrap();
+    let file = File::open_rw_with_options(&path, properties()).unwrap();
     let before = file.file_space_info().unwrap().unwrap();
     file.root().delete("remove").unwrap();
     file.commit().unwrap();
@@ -391,9 +380,8 @@ fn public_file_space_queries_observe_publication_after_opening() {
     file.close().unwrap();
 }
 
-fn properties(memory: MemoryStrategy) -> FileAccessProperties {
+fn properties() -> FileAccessProperties {
     FileAccessProperties::new()
-        .with_memory_strategy(memory)
         .with_sync_policy(SyncPolicy::OnClose)
         .with_metadata_cache(MetadataCacheConfig::disabled())
         .with_persisted_free_space_policy(PersistedFreeSpacePolicy::Strict)

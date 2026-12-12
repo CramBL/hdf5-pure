@@ -6,7 +6,6 @@ use crate::FileSpaceSettings;
 use crate::PersistedFreeSpacePolicy;
 use crate::access_mode::AccessMode;
 use crate::dataspace::MaxExtent;
-use crate::edit::MemoryStrategy;
 use crate::edit::WriteEngine;
 use crate::error::Error;
 use crate::file_lock::FileLocking;
@@ -29,11 +28,10 @@ pub(super) fn build_appendable(path: &Path, n: i32, chunk: u64) {
 
 /// Opens a bounded editor with locking enabled and the metadata cache disabled.
 pub(super) fn open_bounded_session(path: &Path) -> WriteEngine {
-    WriteEngine::open_rw_with_strategy(
+    WriteEngine::open_rw(
         path,
         crate::source::MetadataCacheConfig::disabled(),
         FileLocking::Enabled,
-        MemoryStrategy::Bounded,
         PersistedFreeSpacePolicy::Tolerant,
     )
     .unwrap()

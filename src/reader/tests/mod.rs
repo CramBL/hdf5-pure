@@ -665,7 +665,6 @@ fn assert_failed_page_recovery_sync(
 #[rstest]
 fn ordinary_sync_preserves_reference_handles_and_staged_edits(
     #[values(SyncPolicy::Always, SyncPolicy::OnClose)] sync: SyncPolicy,
-    #[values(MemoryStrategy::Bounded, MemoryStrategy::Mirrored)] memory: MemoryStrategy,
 ) {
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("ordinary_sync.h5");
@@ -675,13 +674,9 @@ fn ordinary_sync_preserves_reference_handles_and_staged_edits(
         .create_dataset("refs")
         .with_path_references(&["keep"]);
     builder.write(&path).unwrap();
-    let file = File::open_rw_with_options(
-        &path,
-        FileAccessProperties::new()
-            .with_sync_policy(sync)
-            .with_memory_strategy(memory),
-    )
-    .unwrap();
+    let file =
+        File::open_rw_with_options(&path, FileAccessProperties::new().with_sync_policy(sync))
+            .unwrap();
     let reference = file
         .dataset("refs")
         .unwrap()
@@ -1832,17 +1827,17 @@ fn typed_sweeps_load_the_index_once_and_respect_cache_retention(#[case] config: 
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 enum SweepOpen {
-    Bounded,
     InMemory,
-    Mirrored,
     Positioned,
+    ReadWrite,
+    ReadWriteUserblock,
 }
 
 #[rstest]
 #[case::in_memory(SweepOpen::InMemory)]
 #[case::positioned(SweepOpen::Positioned)]
-#[case::mirrored(SweepOpen::Mirrored)]
-#[case::bounded(SweepOpen::Bounded)]
+#[case::read_write_userblock(SweepOpen::ReadWriteUserblock)]
+#[case::read_write(SweepOpen::ReadWrite)]
 fn typed_sweeps_preserve_backend_address_framing(#[case] open: SweepOpen) {
     let path = temp::temp_path("sweep.h5");
     let n = 131_077;
@@ -1853,25 +1848,19 @@ fn typed_sweeps_preserve_backend_address_framing(#[case] open: SweepOpen) {
         .with_f64_data(&expected)
         .with_shape(&[n as u64])
         .with_chunks(&[128]);
-    if open != SweepOpen::Bounded {
+    if open != SweepOpen::ReadWrite {
         builder.with_userblock(UserblockSize::try_from(512).unwrap());
     }
     builder.write(&path).unwrap();
     let options = FileAccessProperties::new().with_chunk_cache(ChunkCacheConfig::disabled());
     let file = match open {
-        SweepOpen::Bounded => {
-            File::open_rw_with_options(&path, options.with_memory_strategy(MemoryStrategy::Bounded))
-                .unwrap()
-        }
         SweepOpen::InMemory => {
             File::from_bytes_with_options(std::fs::read(&path).unwrap(), options).unwrap()
         }
-        SweepOpen::Mirrored => File::open_rw_with_options(
-            &path,
-            options.with_memory_strategy(MemoryStrategy::Mirrored),
-        )
-        .unwrap(),
         SweepOpen::Positioned => File::open_with_options(&path, options).unwrap(),
+        SweepOpen::ReadWrite | SweepOpen::ReadWriteUserblock => {
+            File::open_rw_with_options(&path, options).unwrap()
+        }
     };
     assert_eq!(file.dataset("d").unwrap().read_f64().unwrap(), expected);
     file.close().unwrap();
@@ -3126,17 +3115,6 @@ fn every_read_write_open_carries_the_fapl_sync_policy() {
         "File::open_swmr_writer"
     );
     drop(swmr);
-
-    let bounded = File::open_rw_with_options(
-        fixture("bounded.h5"),
-        props().with_memory_strategy(MemoryStrategy::Bounded),
-    )
-    .unwrap();
-    assert_eq!(
-        policy_of(&bounded),
-        SyncPolicy::OnClose,
-        "File::open_rw_with_options (bounded)"
-    );
 }
 
 #[test]
@@ -3279,10 +3257,7 @@ fn a_page_buffer_is_rejected_where_it_cannot_be_honored() {
         .with_shape(&[4]);
     b.write(&no_persist).unwrap();
     let before = std::fs::read(&no_persist).unwrap();
-    let refused = File::open_rw_with_options(
-        &no_persist,
-        buffered(1 << 20).with_memory_strategy(MemoryStrategy::Mirrored),
-    );
+    let refused = File::open_rw_with_options(&no_persist, buffered(1 << 20));
     assert!(
         matches!(
             &refused,
@@ -3312,7 +3287,6 @@ fn a_page_buffer_is_rejected_where_it_cannot_be_honored() {
         .with_shape(&[4]);
     b.write(&paged_userblock).unwrap();
     let accepted = File::open_rw_with_options(&paged_userblock, buffered(1 << 20)).unwrap();
-    assert_eq!(accepted.edit_backing(), Some(EditBacking::Bounded));
     assert_eq!(
         accepted.dataset("d").unwrap().read_i32().unwrap(),
         [1, 2, 3, 4]
@@ -3366,9 +3340,7 @@ fn default_access_properties_open_without_a_page_buffer(#[case] mode: DefaultOpe
         DefaultOpen::Swmr => {
             File::open_swmr_writer_with_options(&path, FileAccessProperties::new())
         }
-        DefaultOpen::Paged | DefaultOpen::Unpaged => {
-            File::open_rw_with_options(&path, FileAccessProperties::new())
-        }
+        DefaultOpen::Paged | DefaultOpen::Unpaged => File::open_rw(&path),
     }
     .unwrap();
     assert_eq!(file.dataset("d").unwrap().read_i32().unwrap(), [1, 2, 3, 4]);

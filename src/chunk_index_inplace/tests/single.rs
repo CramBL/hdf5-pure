@@ -11,7 +11,6 @@ use super::*;
 use crate::File;
 use crate::FileLocking;
 use crate::Layout;
-use crate::MemoryStrategy;
 use crate::MetadataCacheConfig;
 use crate::PersistedFreeSpacePolicy;
 use crate::PhysicalAddress;
@@ -522,11 +521,10 @@ fn single_chunk_storage_requires_complete_reachable_ownership(#[case] ownership:
     let directory = tempfile::tempdir().unwrap();
     let path = directory.path().join("ownership.h5");
     std::fs::write(&path, &before).unwrap();
-    let mut engine = WriteEngine::open_rw_with_strategy(
+    let mut engine = WriteEngine::open_rw(
         &path,
         MetadataCacheConfig::disabled(),
         FileLocking::Enabled,
-        MemoryStrategy::Bounded,
         PersistedFreeSpacePolicy::Tolerant,
     )
     .unwrap();

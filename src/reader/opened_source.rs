@@ -150,12 +150,14 @@ mod tests {
 
     use super::*;
     use crate::address::{StoredAddress, StoredAddressExt};
+    use crate::reader::File;
+    #[cfg(all(feature = "std", any(target_arch = "x86_64", target_arch = "aarch64")))]
+    use crate::reader::FileAccessProperties;
     use crate::reader::test_util as reader_test_util;
-    use crate::reader::{File, FileAccessProperties};
     use crate::source::RangeReader;
     #[cfg(all(feature = "std", any(target_arch = "x86_64", target_arch = "aarch64")))]
     use crate::source::{BytesSource, MetadataCacheConfig};
-    use crate::{FileBuilder, MemoryStrategy, UserblockSize};
+    use crate::{FileBuilder, UserblockSize};
 
     #[rstest]
     #[case::zero_base(0, 0)]
@@ -190,12 +192,9 @@ mod tests {
     }
 
     #[rstest]
-    #[case::zero_base(0, MemoryStrategy::Bounded)]
-    #[case::userblock(512, MemoryStrategy::Mirrored)]
-    fn writable_images_establish_original_sources_from_their_opened_engine(
-        #[case] base: u64,
-        #[case] strategy: MemoryStrategy,
-    ) {
+    #[case::zero_base(0)]
+    #[case::userblock(512)]
+    fn writable_images_establish_original_sources_from_their_opened_engine(#[case] base: u64) {
         let directory = tempfile::tempdir().unwrap();
         let path = directory.path().join("opened-image.h5");
         let mut builder = FileBuilder::new();
@@ -205,11 +204,7 @@ mod tests {
         let image = std::fs::read(&path).unwrap();
         let base = usize::try_from(base).unwrap();
         let expected = &image[base..base + HDF5_SIGNATURE.len()];
-        let file = File::open_rw_with_options(
-            &path,
-            FileAccessProperties::new().with_memory_strategy(strategy),
-        )
-        .unwrap();
+        let file = File::open_rw(&path).unwrap();
         file.with_opened_source(|source| assert_opened_views(source, base, expected, false));
         file.close().unwrap();
     }

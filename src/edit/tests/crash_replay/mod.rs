@@ -26,7 +26,7 @@ use crate::access_mode::AccessMode;
 use crate::address::{BaseAddress, BaseAddressExt};
 use crate::data_layout::{ChunkIndexLayout, DataLayout};
 use crate::dataspace::MaxExtent;
-use crate::edit::{AppendBuilder, AppendTarget, MemoryStrategy, SyncPolicy, WriteEngine};
+use crate::edit::{AppendBuilder, AppendTarget, SyncPolicy, WriteEngine};
 use crate::error::{Error, FormatError};
 use crate::extensible_array::test_allocations::BlockAllocations;
 use crate::file_lock::FileLocking;
@@ -334,7 +334,6 @@ fn deferred_initialization_survives_every_completed_write(
     #[values(false, true)] staged_creation: bool,
     #[values(false, true)] filtered: bool,
     #[values(false, true)] paged: bool,
-    #[values(MemoryStrategy::Mirrored, MemoryStrategy::Bounded)] backing: MemoryStrategy,
     #[values(SyncPolicy::Always, SyncPolicy::OnClose)] sync: SyncPolicy,
 ) {
     let directory = tempfile::tempdir().unwrap();
@@ -343,9 +342,7 @@ fn deferred_initialization_survives_every_completed_write(
     let recording = Recording::of("initialize", &path, |path| {
         let file = crate::File::open_rw_with_options(
             path,
-            crate::FileAccessProperties::new()
-                .with_memory_strategy(backing)
-                .with_sync_policy(sync),
+            crate::FileAccessProperties::new().with_sync_policy(sync),
         )
         .unwrap();
         operation.run(file.dataset("d").unwrap());
@@ -1442,30 +1439,30 @@ fn churn(s: &mut WriteEngine, r: i32) {
     assert!(!s.has_staged_edits(), "the commit left edits staged");
 }
 
-/// The staged-commit path, swept over both backings and both file-space
-/// strategies. A commit's publish point is the superblock at address zero, which
-/// is the lowest address in the file and therefore the first thing gathering
-/// wants to issue.
+/// The staged-commit path, swept over both file-space strategies and two opens:
+/// [`WriteEngine::open_rw`] with a metadata cache, and
+/// [`WriteEngine::open_with_locking`] without one. A commit's publish point is
+/// the superblock at address zero, which is the lowest address in the file and
+/// therefore the first write that gathering issues.
 #[test]
 fn committing_survives_a_crash_at_every_write() {
     for paged in [false, true] {
-        for bounded in [false, true] {
+        for cached in [false, true] {
             let dir = tempfile::tempdir().unwrap();
             let path = dir.path().join("commit.h5");
             commit_base(&path, paged);
             let label = std::format!(
                 "commit-{}-{}",
                 if paged { "paged" } else { "plain" },
-                if bounded { "bounded" } else { "mirrored" }
+                if cached { "cached" } else { "uncached" }
             );
 
             let rec = Recording::of(&label, &path, |p| {
-                let mut s = if bounded {
-                    WriteEngine::open_rw_with_strategy(
+                let mut s = if cached {
+                    WriteEngine::open_rw(
                         p,
                         MetadataCacheConfig::new(64 * 1024),
                         FileLocking::Enabled,
-                        MemoryStrategy::Bounded,
                         PersistedFreeSpacePolicy::Tolerant,
                     )
                     .unwrap()

@@ -22,7 +22,6 @@ use crate::DatasetBuilder;
 use crate::Error;
 use crate::File;
 use crate::FileAccessProperties;
-use crate::MemoryStrategy;
 use crate::OwnedBufferedAppender;
 use crate::SyncPolicy;
 use crate::edit::WriteEngine;
@@ -477,13 +476,7 @@ impl Fault {
 }
 
 fn open(path: &Path, policy: SyncPolicy) -> File {
-    File::open_rw_with_options(
-        path,
-        FileAccessProperties::new()
-            .with_sync_policy(policy)
-            .with_memory_strategy(MemoryStrategy::Bounded),
-    )
-    .unwrap()
+    File::open_rw_with_options(path, FileAccessProperties::new().with_sync_policy(policy)).unwrap()
 }
 
 fn assert_io(error: Error, synchronization: bool) {

@@ -27,7 +27,6 @@ use crate::DeflateLevel;
 use crate::Error;
 use crate::File;
 use crate::FileAccessProperties;
-use crate::MemoryStrategy;
 use crate::OwnedBufferedAppender;
 #[cfg(feature = "deflate")]
 use crate::PartialEdgeFiltering;
@@ -235,9 +234,7 @@ impl WritePath {
     fn run(self, path: &Path, mut checkpoint: impl FnMut()) {
         let file = File::open_rw_with_options(
             path,
-            FileAccessProperties::new()
-                .with_sync_policy(SyncPolicy::OnClose)
-                .with_memory_strategy(MemoryStrategy::Bounded),
+            FileAccessProperties::new().with_sync_policy(SyncPolicy::OnClose),
         )
         .unwrap();
         let initial = Observation::read(&file.disk_bytes().unwrap()).values.len();

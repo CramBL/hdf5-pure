@@ -11,7 +11,7 @@ use crate::source::MetadataCacheConfig;
 use crate::type_builders::DatasetBuilder;
 use crate::{
     File, FileAccessProperties, FileBuilder, FileLocking, FileSpacePageSize, FileSpaceSettings,
-    FileSpaceStrategy, MemoryStrategy, PersistedFreeSpacePolicy, SyncPolicy,
+    FileSpaceStrategy, PersistedFreeSpacePolicy, SyncPolicy,
 };
 
 #[rstest]
@@ -19,17 +19,15 @@ use crate::{
 #[case::native(true)]
 fn large_page_small_commits_preserve_native_values_and_free_sections(
     #[case] native: bool,
-    #[values(MemoryStrategy::Bounded, MemoryStrategy::Mirrored)] backing: MemoryStrategy,
     #[values(Buffering::Unbuffered, Buffering::Operation, Buffering::Session)] buffering: Buffering,
 ) {
     let directory = tempfile::tempdir().unwrap();
     let path = directory.path().join("reopen.h5");
     build(&path, native);
-    let mut engine = WriteEngine::open_rw_with_strategy(
+    let mut engine = WriteEngine::open_rw(
         &path,
         MetadataCacheConfig::disabled(),
         FileLocking::Enabled,
-        backing,
         PersistedFreeSpacePolicy::Strict,
     )
     .unwrap();
@@ -105,7 +103,6 @@ fn large_page_small_commits_preserve_native_values_and_free_sections(
     let reopened = File::open_rw_with_options(
         &path,
         FileAccessProperties::new()
-            .with_memory_strategy(backing)
             .with_persisted_free_space_policy(PersistedFreeSpacePolicy::Strict)
             .with_sync_policy(SyncPolicy::OnClose),
     )

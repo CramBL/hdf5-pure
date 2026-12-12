@@ -27,10 +27,10 @@ Both files contain:
 | File | Consumer | Retained observation |
 |---|---|---|
 | Both | `tests/main/c_1_8_read_compat.rs` | Complete values and attributes under both superblock versions, including non-native target execution |
-| Both | `src/edit/tests/publication.rs` | Physical root publication with mirrored backing |
+| Both | `src/edit/tests/publication.rs` | Physical root publication under both superblock versions |
 | `v1_superblock.h5` | `crates/hdf5-pure-format/src/superblock.rs` | Parsed K values, flags, and widths |
 | `v1_superblock.h5` | `tests/main/public_api_surface.rs` | Public superblock observations |
-| `v2_superblock.h5` | `src/edit/tests/publication.rs` | Bounded backing and derived user-block/base-address cases |
+| `v2_superblock.h5` | `src/edit/tests/publication.rs` | Physical root publication behind a 512-byte userblock, and a rejected root below the base address |
 
 ## Retention and licensing
 

@@ -13,7 +13,6 @@ use crate::FileBuilder;
 use crate::FileCreateProperties;
 use crate::FileSpaceSettings;
 use crate::FileSpaceStrategy;
-use crate::MemoryStrategy;
 use crate::PhysicalAddress;
 use crate::UserblockSize;
 use crate::edit::SpaceOwnership;
@@ -22,12 +21,8 @@ use crate::reader::test_util as reader_test_util;
 mod report;
 
 #[rstest]
-#[case::mirror(MemoryStrategy::Mirrored, 0)]
-#[case::bounded(MemoryStrategy::Bounded, 0)]
-#[case::userblock(MemoryStrategy::Mirrored, 512)]
 fn persistent_creation_recovers_settled_spare_and_reuses_it_after_reopen(
-    #[case] backing: MemoryStrategy,
-    #[case] userblock: u64,
+    #[values(0, 512)] userblock: u64,
     #[values(1, 4_096, u64::MAX)] threshold: u64,
 ) {
     let has_manager = threshold == 1;
@@ -55,8 +50,7 @@ fn persistent_creation_recovers_settled_spare_and_reuses_it_after_reopen(
         assert_eq!(before.unclassified_space, []);
     }
     file.close().unwrap();
-    let properties = FileAccessProperties::new().with_memory_strategy(backing);
-    let file = File::open_rw_with_options(&path, properties).unwrap();
+    let file = File::open_rw(&path).unwrap();
     let reusable = file.reusable_free_sections().unwrap();
     assert_eq!(reusable.section_count() > 0, has_manager);
     file.root()
@@ -76,7 +70,7 @@ fn persistent_creation_recovers_settled_spare_and_reuses_it_after_reopen(
         );
     }
     file.close().unwrap();
-    let file = File::open_rw_with_options(&path, properties).unwrap();
+    let file = File::open_rw(&path).unwrap();
     file.root()
         .create_dataset("third", |builder| {
             builder.with_i32_data(&[29; 16]);
@@ -223,12 +217,8 @@ fn hdf5_pure_places_a_workload_under_page_as_recorded(
 }
 
 #[rstest]
-#[case::mirror(MemoryStrategy::Mirrored, 0)]
-#[case::bounded(MemoryStrategy::Bounded, 0)]
-#[case::userblock(MemoryStrategy::Mirrored, 512)]
 fn staged_aggr_allocations_reuse_session_windows(
-    #[case] backing: MemoryStrategy,
-    #[case] userblock: u64,
+    #[values(0, 512)] userblock: u64,
     #[values(false, true)] reopen: bool,
 ) {
     let directory = tempfile::tempdir().unwrap();
@@ -237,8 +227,7 @@ fn staged_aggr_allocations_reuse_session_windows(
     builder.with_file_space_settings(FileSpaceSettings::new(FileSpaceStrategy::Aggr));
     builder.with_userblock(UserblockSize::try_from(userblock).unwrap());
     builder.write(&path).unwrap();
-    let properties = FileAccessProperties::new().with_memory_strategy(backing);
-    let mut file = File::open_rw_with_options(&path, properties).unwrap();
+    let mut file = File::open_rw(&path).unwrap();
     let original_end = reader_test_util::ownership(&file).unwrap().logical_size;
     file.root()
         .create_dataset("first", |builder| {
@@ -265,7 +254,7 @@ fn staged_aggr_allocations_reuse_session_windows(
     );
     if reopen {
         file.close().unwrap();
-        file = File::open_rw_with_options(&path, properties).unwrap();
+        file = File::open_rw(&path).unwrap();
         assert_eq!(file.reusable_free_sections().unwrap().section_count(), 0);
     }
     let before_second = reader_test_util::ownership(&file).unwrap().logical_size;

@@ -30,8 +30,6 @@ use crate::FileSpacePageSize;
 use crate::FileSpaceSettings;
 use crate::FileSpaceStrategy;
 #[cfg(any(target_arch = "x86_64", target_arch = "aarch64"))]
-use crate::MemoryStrategy;
-#[cfg(any(target_arch = "x86_64", target_arch = "aarch64"))]
 use crate::PersistedFreeSpacePolicy;
 use crate::PhysicalAddress;
 use crate::SyncPolicy;
@@ -379,11 +377,10 @@ fn extensible_array_emission_keeps_one_block_buffer(#[case] count: usize) {
     );
     builder.create_dataset("d").with_i32_data(&[1; 16]);
     builder.write(&path).unwrap();
-    let mut engine = WriteEngine::open_rw_with_strategy(
+    let mut engine = WriteEngine::open_rw(
         &path,
         MetadataCacheConfig::disabled(),
         FileLocking::Enabled,
-        MemoryStrategy::Bounded,
         PersistedFreeSpacePolicy::Strict,
     )
     .unwrap();

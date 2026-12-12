@@ -47,7 +47,7 @@ use crate::source::SourceReader;
 use crate::superblock;
 use crate::type_builders::DatasetBuilder;
 use crate::writer::FileBuilder;
-use crate::{FileLocking, FileSpaceStrategy, Layout, MemoryStrategy, SyncPolicy};
+use crate::{FileLocking, FileSpaceStrategy, Layout, SyncPolicy};
 
 #[rstest]
 #[case::plain(4096, 0, 0, SyncPolicy::Always)]
@@ -357,11 +357,10 @@ fn staged_commits_preserve_preexisting_bytes_outside_the_superblock(
         userblock::prepend(&path, &vec![0xA5; usize::try_from(userblock).unwrap()]);
     }
     let original = fs::read(&path).unwrap();
-    let mut engine = WriteEngine::open_rw_with_strategy(
+    let mut engine = WriteEngine::open_rw(
         &path,
         MetadataCacheConfig::default(),
         FileLocking::Enabled,
-        MemoryStrategy::Auto,
         PersistedFreeSpacePolicy::Tolerant,
     )
     .unwrap();

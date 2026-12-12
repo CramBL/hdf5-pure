@@ -10,13 +10,11 @@ use test_util::object_header::v2;
 use crate::Dataset;
 use crate::Error;
 use crate::File;
-use crate::FileAccessProperties;
 use crate::FileBuilder;
 use crate::FileSpaceSettings;
 use crate::FileSpaceStrategy;
 use crate::FormatError;
 use crate::MaxExtent;
-use crate::MemoryStrategy;
 use crate::MessageType;
 use crate::ScaleOffset;
 use crate::type_builders;
@@ -88,7 +86,6 @@ fn empty_append_operations_preserve_issued_bytes(
     #[case] operation: EmptyAppendOperation,
     #[values(false, true)] unallocated: bool,
     #[values(false, true)] filtered: bool,
-    #[values(MemoryStrategy::Mirrored, MemoryStrategy::Bounded)] backing: MemoryStrategy,
 ) {
     let directory = tempfile::tempdir().unwrap();
     let path = directory.path().join("schema.h5");
@@ -111,11 +108,7 @@ fn empty_append_operations_preserve_issued_bytes(
     builder.write(&path).unwrap();
     let original = std::fs::read(&path).unwrap();
     assert_index_allocation(&original, !unallocated);
-    let file = File::open_rw_with_options(
-        &path,
-        FileAccessProperties::new().with_memory_strategy(backing),
-    )
-    .unwrap();
+    let file = File::open_rw(&path).unwrap();
     let free = File::from_bytes(original.clone())
         .unwrap()
         .persisted_free_sections()

@@ -20,7 +20,6 @@ use crate::Error;
 use crate::File;
 use crate::FileAccessProperties;
 use crate::FormatError;
-use crate::MemoryStrategy;
 use crate::PersistedFreeSpacePolicy;
 use crate::address::ImageFormat;
 use crate::address::StoredAddressExt;
@@ -486,7 +485,5 @@ fn region(bytes: &[u8], range: FileRange) -> FileRegion<'_> {
 }
 
 fn options() -> FileAccessProperties {
-    FileAccessProperties::new()
-        .with_memory_strategy(MemoryStrategy::Bounded)
-        .with_persisted_free_space_policy(PersistedFreeSpacePolicy::Tolerant)
+    FileAccessProperties::new().with_persisted_free_space_policy(PersistedFreeSpacePolicy::Tolerant)
 }

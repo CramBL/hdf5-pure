@@ -40,7 +40,6 @@ use crate::AddressRange;
 use crate::AttrValue;
 use crate::DatatypeByteOrder;
 use crate::FileSpaceSettings;
-use crate::MemoryStrategy;
 use crate::PersistedFreeSpacePolicy;
 use crate::PhysicalAddress;
 use crate::UserblockSize;
@@ -130,11 +129,10 @@ fn strict_persisted_recovery_retains_complete_metadata_allocations() {
         (list_at, capacity),
     ]));
     expected.sort_unstable();
-    let engine = WriteEngine::open_rw_with_strategy(
+    let engine = WriteEngine::open_rw(
         &path,
         MetadataCacheConfig::disabled(),
         FileLocking::Enabled,
-        MemoryStrategy::Bounded,
         PersistedFreeSpacePolicy::Strict,
     )
     .unwrap();
@@ -1175,11 +1173,10 @@ fn paged_open_seeds_each_manager_by_slot(
         .free_sections()
         .free_bytes();
 
-    let s = WriteEngine::open_rw_with_strategy(
+    let s = WriteEngine::open_rw(
         &path,
         MetadataCacheConfig::disabled(),
         FileLocking::Enabled,
-        MemoryStrategy::Bounded,
         policy,
     )
     .unwrap();

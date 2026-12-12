@@ -35,7 +35,6 @@ use test_util::publication_order::Publication;
 use crate::Error;
 use crate::File;
 use crate::FormatError;
-use crate::MemoryStrategy;
 use crate::PersistedFreeSpacePolicy;
 use crate::PhysicalAddress;
 use crate::SyncPolicy;
@@ -1624,11 +1623,10 @@ fn record(
 }
 
 fn open(path: &Path, policy: SyncPolicy, buffered: bool) -> WriteEngine {
-    let mut engine = WriteEngine::open_rw_with_strategy(
+    let mut engine = WriteEngine::open_rw(
         path,
         MetadataCacheConfig::disabled(),
         FileLocking::Enabled,
-        MemoryStrategy::Bounded,
         PersistedFreeSpacePolicy::Strict,
     )
     .unwrap();

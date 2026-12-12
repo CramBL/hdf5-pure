@@ -13,8 +13,8 @@ use test_util_hdf5::global_heap_fixture::{self, Fixture, Form};
 use super::{File, FileAccessProperties};
 use crate::edit::open_observed_engine;
 use crate::{
-    AttrValue, EditBacking, FileBuilder, FileSpaceSettings, FileSpaceStrategy, Layout,
-    MetadataCacheConfig, PhysicalAddress, SyncPolicy,
+    AttrValue, FileBuilder, FileSpaceSettings, FileSpaceStrategy, Layout, MetadataCacheConfig,
+    PhysicalAddress, SyncPolicy,
 };
 
 #[rstest]
@@ -257,7 +257,6 @@ fn heap_bearing_commit_bounds_descriptor_reads_and_skips_numeric_payload(
     let read_capacity = 1_024;
     let reads = Arc::new(Mutex::new(Vec::with_capacity(read_capacity)));
     let file = open_observed_file(&path, &reads);
-    assert_eq!(file.edit_backing(), Some(EditBacking::Bounded));
     let descriptors = extent(&file, "labels");
     let numbers = extent(&file, "large");
     assert_eq!(descriptors.length(), u64::try_from(labels.len()).unwrap());
@@ -391,7 +390,6 @@ fn descriptor_overwrite_observes_new_heap_members(#[case] overwrite: DescriptorO
 
     let reads = Arc::new(Mutex::new(Vec::new()));
     let file = open_observed_file(&path, &reads);
-    assert_eq!(file.edit_backing(), Some(EditBacking::Bounded));
     let mut labels = file.dataset("labels").unwrap();
     let header = labels.header_address().unwrap();
     let layout = labels.layout().unwrap();

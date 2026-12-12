@@ -10,7 +10,7 @@ use crate::image::WriteBuffering;
 use crate::source::{MetadataCacheConfig, Source};
 use crate::{
     FileBuilder, FileLocking, FileSpacePageSize, FileSpaceSettings, FileSpaceStrategy,
-    MemoryStrategy, PersistedFreeSpacePolicy,
+    PersistedFreeSpacePolicy,
 };
 
 #[rstest]
@@ -18,7 +18,6 @@ use crate::{
 #[case::four_megabytes(4_194_304)]
 fn large_page_reservations_preserve_padding_and_buffering_limits(
     #[case] page: u64,
-    #[values(MemoryStrategy::Bounded, MemoryStrategy::Mirrored)] backing: MemoryStrategy,
     #[values(Buffering::Unbuffered, Buffering::Operation, Buffering::Session)] buffering: Buffering,
     #[values(false, true)] ample: bool,
 ) {
@@ -32,11 +31,10 @@ fn large_page_reservations_preserve_padding_and_buffering_limits(
             .with_page_size(page_size),
     );
     builder.write(&path).unwrap();
-    let mut engine = WriteEngine::open_rw_with_strategy(
+    let mut engine = WriteEngine::open_rw(
         &path,
         MetadataCacheConfig::disabled(),
         FileLocking::Enabled,
-        backing,
         PersistedFreeSpacePolicy::Strict,
     )
     .unwrap();
@@ -143,7 +141,7 @@ fn large_page_reservations_preserve_padding_and_buffering_limits(
 fn large_page_commit_bounds_padding_allocations() {
     use test_util::allocation;
 
-    use crate::{File, FileAccessProperties};
+    use crate::File;
 
     const PAGE: usize = 4 * 1024 * 1024;
     let directory = tempfile::tempdir().unwrap();
@@ -156,11 +154,7 @@ fn large_page_commit_bounds_padding_allocations() {
     );
     builder.write(&path).unwrap();
     let original_len = std::fs::metadata(&path).unwrap().len() as usize;
-    let file = File::open_rw_with_options(
-        &path,
-        FileAccessProperties::new().with_memory_strategy(MemoryStrategy::Bounded),
-    )
-    .unwrap();
+    let file = File::open_rw(&path).unwrap();
     let expected = [17, 23, 41, 59];
     file.root()
         .create_dataset("numbers", |builder| {
