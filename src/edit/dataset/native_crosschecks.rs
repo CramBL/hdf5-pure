@@ -32,8 +32,8 @@ use crate::superblock;
 use crate::type_builders;
 use crate::width::{FormatWidths, LengthWidth, OffsetWidth};
 use crate::{
-    AttrValue, DatasetBuilder, DeflateLevel, File, FileAccessProperties, FileBuilder,
-    FileSpaceSettings, FileSpaceStrategy, LibVer, MaxExtent, MemoryStrategy, StoredAddress,
+    AttrValue, DatasetBuilder, DeflateLevel, File, FileBuilder, FileSpaceSettings,
+    FileSpaceStrategy, LibVer, MaxExtent, StoredAddress,
 };
 
 use super::MovingWrite;
@@ -554,7 +554,6 @@ fn finite_staged_commits_preserve_native_values(
     #[case] index: IndexCase,
     #[values(false, true)] filtered: bool,
     #[values(false, true)] paged: bool,
-    #[values(MemoryStrategy::Mirrored, MemoryStrategy::Bounded)] backing: MemoryStrategy,
 ) {
     let directory = tempfile::tempdir().unwrap();
     let path = directory.path().join("commit.h5");
@@ -589,11 +588,7 @@ fn finite_staged_commits_preserve_native_values(
             (1..=u32::try_from(index.initial()).unwrap()).collect::<Vec<_>>()
         );
     }
-    let edited = File::open_rw_with_options(
-        &path,
-        FileAccessProperties::new().with_memory_strategy(backing),
-    )
-    .unwrap();
+    let edited = File::open_rw(&path).unwrap();
     let mut target = edited.dataset("values").unwrap();
     target
         .append_staged(|append| {

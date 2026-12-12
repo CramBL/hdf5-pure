@@ -2,7 +2,7 @@ use std::fs;
 use std::ops::Range;
 use std::path::Path;
 
-use hdf5_pure::{AttrValue, File, FileAccessProperties, MemoryStrategy};
+use hdf5_pure::{AttrValue, File};
 use rstest::rstest;
 use test_util::global_heap::Object;
 use test_util::group_info;
@@ -18,7 +18,6 @@ use test_util_hdf5::global_heap_fixture::{self, Fixture, Form};
 fn root_edits_preserve_retained_continuations_and_their_heap_values(
     #[case] owner: Owner,
     #[case] edit: Edit,
-    #[values(MemoryStrategy::Bounded, MemoryStrategy::Mirrored)] memory: MemoryStrategy,
 ) {
     let path = test_util::temp::temp_path("retained-continuation-values.h5");
     let source = ContinuedOwner::write(&path, owner);
@@ -32,11 +31,7 @@ fn root_edits_preserve_retained_continuations_and_their_heap_values(
             .windows(80)
             .any(|bytes| bytes == [0xa5; 80])
     );
-    let file = File::open_rw_with_options(
-        &path,
-        FileAccessProperties::new().with_memory_strategy(memory),
-    )
-    .unwrap();
+    let file = File::open_rw(&path).unwrap();
     if matches!(owner, Owner::AliasedRoot) {
         assert_eq!(
             file.resolve_address(file.superblock().root_group_address)

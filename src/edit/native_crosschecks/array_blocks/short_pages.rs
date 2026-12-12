@@ -14,7 +14,6 @@ use test_util_hdf5::file_space_oracle;
 use crate::File;
 use crate::FileAccessProperties;
 use crate::FileSpacePageSize;
-use crate::MemoryStrategy;
 use crate::PhysicalAddress;
 use crate::SyncPolicy;
 use crate::edit::test_util;
@@ -28,7 +27,6 @@ fn short_array_pages_preserve_values_with_supported_native_buffered_reads(
     #[case] growth: Growth,
     #[values(false, true)] filtered: bool,
     #[values(512, 4_096)] page: u64,
-    #[values(MemoryStrategy::Mirrored, MemoryStrategy::Bounded)] backing: MemoryStrategy,
     #[values(SyncPolicy::Always, SyncPolicy::OnClose)] sync: SyncPolicy,
 ) {
     let directory = tempfile::tempdir().unwrap();
@@ -42,13 +40,9 @@ fn short_array_pages_preserve_values_with_supported_native_buffered_reads(
         .map(|index| index * 7_919 + 17)
         .collect();
     unallocated_append::write_values(&native, &expected);
-    let file = File::open_rw_with_options(
-        &pure,
-        FileAccessProperties::new()
-            .with_memory_strategy(backing)
-            .with_sync_policy(sync),
-    )
-    .unwrap();
+    let file =
+        File::open_rw_with_options(&pure, FileAccessProperties::new().with_sync_policy(sync))
+            .unwrap();
     let mut target = file.dataset("d").unwrap();
     target.append(&expected).unwrap();
     assert_eq!(target.read_i32().unwrap(), expected);

@@ -1,9 +1,7 @@
 use hdf5_pure::File;
-use hdf5_pure::FileAccessProperties;
 use hdf5_pure::FileBuilder;
 use hdf5_pure::FileSpaceSettings;
 use hdf5_pure::FileSpaceStrategy;
-use hdf5_pure::MemoryStrategy;
 use hdf5_pure::UserblockSize;
 use rstest::rstest;
 
@@ -15,11 +13,9 @@ use test_util_hdf5::file_space;
 use test_util_hdf5::storage;
 
 #[rstest]
-#[case::mirror(MemoryStrategy::Mirrored, 0)]
-#[case::bounded(MemoryStrategy::Bounded, 0)]
-#[case::userblock(MemoryStrategy::Mirrored, 512)]
+#[case::zero_base(0)]
+#[case::userblock(512)]
 fn persistent_creation_recovers_settled_spare_and_reuses_it_after_reopen(
-    #[case] backing: MemoryStrategy,
     #[case] userblock: u64,
     #[values(1, 4_096, u64::MAX)] threshold: u64,
 ) {
@@ -52,8 +48,7 @@ fn persistent_creation_recovers_settled_spare_and_reuses_it_after_reopen(
         has_manager
     );
     file.close().unwrap();
-    let properties = FileAccessProperties::new().with_memory_strategy(backing);
-    let file = File::open_rw_with_options(&path, properties).unwrap();
+    let file = File::open_rw(&path).unwrap();
     let reusable = file.reusable_free_sections().unwrap();
     assert_eq!(reusable.section_count() > 0, has_manager);
     file.root()
@@ -73,7 +68,7 @@ fn persistent_creation_recovers_settled_spare_and_reuses_it_after_reopen(
         );
     }
     file.close().unwrap();
-    let file = File::open_rw_with_options(&path, properties).unwrap();
+    let file = File::open_rw(&path).unwrap();
     file.root()
         .create_dataset("third", |builder| {
             builder.with_i32_data(&[29; 16]);
@@ -220,11 +215,9 @@ fn paged_workloads_preserve_survivors_after_reopen(
 }
 
 #[rstest]
-#[case::mirror(MemoryStrategy::Mirrored, 0)]
-#[case::bounded(MemoryStrategy::Bounded, 0)]
-#[case::userblock(MemoryStrategy::Mirrored, 512)]
+#[case::zero_base(0)]
+#[case::userblock(512)]
 fn staged_aggr_allocations_reuse_session_windows(
-    #[case] backing: MemoryStrategy,
     #[case] userblock: u64,
     #[values(false, true)] reopen: bool,
 ) {
@@ -234,8 +227,7 @@ fn staged_aggr_allocations_reuse_session_windows(
     builder.with_file_space_settings(FileSpaceSettings::new(FileSpaceStrategy::Aggr));
     builder.with_userblock(UserblockSize::try_from(userblock).unwrap());
     builder.write(&path).unwrap();
-    let properties = FileAccessProperties::new().with_memory_strategy(backing);
-    let mut file = File::open_rw_with_options(&path, properties).unwrap();
+    let mut file = File::open_rw(&path).unwrap();
     let original_end = file.file_size();
     file.root()
         .create_dataset("first", |builder| {
@@ -255,7 +247,7 @@ fn staged_aggr_allocations_reuse_session_windows(
     assert!(sections.section_count() > 0);
     if reopen {
         file.close().unwrap();
-        file = File::open_rw_with_options(&path, properties).unwrap();
+        file = File::open_rw(&path).unwrap();
         assert_eq!(file.reusable_free_sections().unwrap().section_count(), 0);
     }
     let before_second = file.file_size();

@@ -6,7 +6,7 @@ use hdf5_pure::FileSpaceSettings;
 use hdf5_pure::UserblockSize;
 use hdf5_pure::{
     ChunkCacheConfig, Error, File, FileAccessProperties, FileBuilder, FileCreateProperties,
-    FileLocking, FileSpaceStrategy, FormatError, LibVer, MemoryStrategy,
+    FileLocking, FileSpaceStrategy, FormatError, LibVer,
 };
 use test_util::superblock;
 
@@ -47,21 +47,8 @@ fn one_properties_value_serves_read_and_read_write_opens() {
             4096
         );
     }
-    // Read-write path again, this time with the bounded engine demanded: the
-    // same value carries the memory strategy alongside everything else.
-    {
-        let bounded = properties.with_memory_strategy(MemoryStrategy::Bounded);
-        let file = File::open_rw_with_options(&path, bounded).unwrap();
-        assert_eq!(
-            file.dataset("data").unwrap().read_f64().unwrap().len(),
-            4096
-        );
-    }
 }
 
-/// The mirror backend previously discarded access properties entirely
-/// (`from_rw_session` hardcoded the defaults), so a chunk cache configured for
-/// `open_rw` did nothing. It now applies.
 #[test]
 fn open_rw_honors_the_configured_chunk_cache() {
     let dir = tempfile::tempdir().unwrap();
@@ -94,34 +81,28 @@ fn open_rw_honors_the_configured_chunk_cache() {
     }
 }
 
-/// The bounded backend hardcoded `FileLocking::Enabled`, so it could not be used
-/// where OS locking is unavailable. The policy now comes from the properties, and
-/// applies whichever engine the memory strategy selects.
 #[test]
-fn the_bounded_engine_honors_the_locking_policy() {
+fn open_rw_honors_the_locking_policy() {
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("bounded_lock.h5");
     write_chunked(&path);
 
-    let unlocked = FileAccessProperties::new()
-        .with_locking(FileLocking::Disabled)
-        .with_memory_strategy(MemoryStrategy::Bounded);
+    let unlocked = FileAccessProperties::new().with_locking(FileLocking::Disabled);
     let _first = File::open_rw_with_options(&path, unlocked).unwrap();
-    // Nothing is locked, so a second bounded open and a plain read both succeed.
+    // Nothing is locked, so a second read-write open and a plain read both succeed.
     File::open_rw_with_options(&path, unlocked)
         .expect("a second Disabled bounded open should succeed: neither took a lock");
     File::open(&path).expect("a reader should succeed against a Disabled bounded writer");
 }
 
 #[test]
-fn the_bounded_engine_still_locks_by_default() {
+fn open_rw_locks_by_default() {
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("bounded_default.h5");
     write_chunked(&path);
 
-    let bounded = FileAccessProperties::new().with_memory_strategy(MemoryStrategy::Bounded);
-    let _held = File::open_rw_with_options(&path, bounded).unwrap();
-    let error = File::open_rw_with_options(&path, bounded).unwrap_err();
+    let _held = File::open_rw(&path).unwrap();
+    let error = File::open_rw(&path).unwrap_err();
     test_util_hdf5::assertion::file_locked(error, &path);
 }
 

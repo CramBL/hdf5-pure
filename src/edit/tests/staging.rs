@@ -11,7 +11,6 @@ use crate::PersistedFreeSpacePolicy;
 use crate::access_mode::AccessMode;
 use crate::dataspace::MaxExtent;
 use crate::edit::AppendBuilder;
-use crate::edit::MemoryStrategy;
 use crate::edit::WriteEngine;
 use crate::edit::staging::StagedKind;
 use crate::error::Error;
@@ -325,11 +324,10 @@ fn deleting_an_ancestor_alone_preserves_committed_child_visibility() {
     b.add_group(g.finish());
     b.write(&path).unwrap();
 
-    let mut e = WriteEngine::open_rw_with_strategy(
+    let mut e = WriteEngine::open_rw(
         &path,
         crate::source::MetadataCacheConfig::disabled(),
         FileLocking::Enabled,
-        MemoryStrategy::Mirrored,
         PersistedFreeSpacePolicy::Tolerant,
     )
     .unwrap();
@@ -365,11 +363,10 @@ fn recreating_a_deleted_group_makes_staged_children_visible() {
     b.add_group(g.finish());
     b.write(&path).unwrap();
 
-    let mut e = WriteEngine::open_rw_with_strategy(
+    let mut e = WriteEngine::open_rw(
         &path,
         crate::source::MetadataCacheConfig::disabled(),
         FileLocking::Enabled,
-        MemoryStrategy::Mirrored,
         PersistedFreeSpacePolicy::Tolerant,
     )
     .unwrap();
@@ -690,16 +687,15 @@ fn an_edit_that_changes_staged_work_is_rejected_inside_a_batch() {
     );
 }
 
-/// Writes dataset `existing` and opens a mirrored editor with its metadata cache disabled.
+/// Writes dataset `existing` and opens an editor with its metadata cache disabled.
 fn open_session(path: &Path) -> WriteEngine {
     let mut b = crate::writer::FileBuilder::new();
     b.create_dataset("existing").with_i32_data(&[1, 2, 3]);
     b.write(path).unwrap();
-    WriteEngine::open_rw_with_strategy(
+    WriteEngine::open_rw(
         path,
         crate::source::MetadataCacheConfig::disabled(),
         FileLocking::Enabled,
-        MemoryStrategy::Mirrored,
         PersistedFreeSpacePolicy::Tolerant,
     )
     .unwrap()

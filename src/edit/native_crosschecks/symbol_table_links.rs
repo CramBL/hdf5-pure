@@ -16,10 +16,8 @@ use crate::address::StoredAddressExt;
 use crate::edit::group_inspection;
 use crate::file_writer::compact_link_info;
 
-#[rstest]
-fn both_readers_convert_the_links_libhdf5_writes_in_a_symbol_table_group(
-    #[values(false, true)] source_only: bool,
-) {
+#[test]
+fn reader_converts_the_links_libhdf5_writes_in_a_symbol_table_group() {
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("symbol_table_links.h5");
     GroupFormat::SymbolTable.generate(&path);
@@ -45,7 +43,7 @@ fn both_readers_convert_the_links_libhdf5_writes_in_a_symbol_table_group(
             OwnedLink::new(name.into_bytes(), CharacterSet::Ascii, target, None).unwrap()
         })
         .collect();
-    let converted = group_inspection::inspect_group_links(&path, "links", source_only).unwrap();
+    let converted = group_inspection::inspect_group_links(&path, "links").unwrap();
     assert_eq!(converted.links.links(), expected);
     assert_eq!(
         converted.links.info(),
@@ -54,8 +52,8 @@ fn both_readers_convert_the_links_libhdf5_writes_in_a_symbol_table_group(
     dir.close().unwrap();
 }
 
-#[rstest]
-fn a_link_longer_than_a_link_message_is_rejected(#[values(false, true)] source_only: bool) {
+#[test]
+fn a_link_longer_than_a_link_message_is_rejected() {
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("long_link.h5");
     {
@@ -70,7 +68,7 @@ fn a_link_longer_than_a_link_message_is_rejected(#[values(false, true)] source_o
             .unwrap();
         file.close().unwrap();
     }
-    let Err(error) = group_inspection::inspect_group_links(&path, "/", source_only) else {
+    let Err(error) = group_inspection::inspect_group_links(&path, "/") else {
         panic!("expected the conversion to reject the link");
     };
     assert!(
@@ -86,7 +84,6 @@ fn a_link_longer_than_a_link_message_is_rejected(#[values(false, true)] source_o
 #[rstest]
 fn oversized_new_links_leave_legacy_groups_available_for_retry(
     #[values("/", "/parent")] group_path: &str,
-    #[values(false, true)] source_only: bool,
 ) {
     let directory = tempfile::tempdir().unwrap();
     let path = directory.path().join("legacy-limit.h5");
@@ -125,7 +122,7 @@ fn oversized_new_links_leave_legacy_groups_available_for_retry(
             .any(|message| message.msg_type == MessageType::SYMBOL_TABLE)
     );
     drop(reader);
-    let session = group_inspection::open_group_inspection(&path, source_only).unwrap();
+    let session = group_inspection::open_group_inspection(&path).unwrap();
     let group = session.group(group_path).unwrap();
     group.create_group("retained").unwrap();
     let name = "x".repeat(65_532);

@@ -94,7 +94,7 @@ Dataset reads are fully supported across every storage layout:
 
 Positioned and custom-source opens resolve both group forms (v2 and v1 symbol-table) and read compact, dense, shared, and variable-length attributes, matching [`File::from_bytes`](crate::File::from_bytes). Both backends support typed inspection through [`File::persisted_free_sections`](crate::File::persisted_free_sections), serve as the source of cross-file copies through [`File::copy_from`](crate::File::copy_from), and decompress chunks sequentially.
 
-[`File::open`](crate::File::open) and [`File::from_source`](crate::File::from_source) are read-only. To **append** to a file with the same bounded-memory discipline, open it with [`File::open_rw`](crate::File::open_rw), which edits a latest-format file with positioned I/O and shares this backend's read capabilities and the [`FileAccessProperties`](crate::FileAccessProperties) cache budgets below. [Bounded-memory appends](crate::_guide::editing#bounded-memory-appends) has the detail.
+[`File::open`](crate::File::open) and [`File::from_source`](crate::File::from_source) are read-only. To **append** or edit a file with the same bounded-memory discipline, open it with [`File::open_rw`](crate::File::open_rw), which edits supported files with positioned I/O and shares this backend's read capabilities and the [`FileAccessProperties`](crate::FileAccessProperties) cache budgets below. [Bounded-memory appends](crate::_guide::editing#bounded-memory-appends) has the detail.
 
 ## Reading a region
 
@@ -152,7 +152,7 @@ let file = File::open_with_options(&path, access)?;
 # Ok::<(), hdf5_pure::Error>(())
 ```
 
-The chunk cache configured here is the file-wide default and applies to every dataset opened from this file. The metadata cache applies to opens that read metadata on demand: [`File::open_with_options`](crate::File::open_with_options), [`File::open_swmr_with_options`](crate::File::open_swmr_with_options), [`File::from_source_with_options`](crate::File::from_source_with_options), and a bounded [`File::open_rw_with_options`](crate::File::open_rw_with_options), because an in-memory open holds the whole file in one buffer.
+The chunk cache configured here is the file-wide default and applies to every dataset opened from this file. The metadata cache applies to opens that read metadata on demand: [`File::open_with_options`](crate::File::open_with_options), [`File::open_swmr_with_options`](crate::File::open_swmr_with_options), [`File::open_swmr_writer_with_options`](crate::File::open_swmr_writer_with_options), [`File::from_source_with_options`](crate::File::from_source_with_options), and a bounded [`File::open_rw_with_options`](crate::File::open_rw_with_options), because an in-memory open holds the whole file in one buffer.
 
 | Config | HDF5 analogue | Controls |
 | --- | --- | --- |

@@ -17,7 +17,6 @@ use crate::FileLocking;
 use crate::FileSpaceSettings;
 use crate::FileSpaceStrategy;
 use crate::MaxExtent;
-use crate::MemoryStrategy;
 use crate::PersistedFreeSpacePolicy;
 use crate::PhysicalAddress;
 use crate::SyncPolicy;
@@ -28,9 +27,9 @@ use crate::error::FormatError;
 use crate::extensible_array::test_allocations::BlockAllocations;
 use crate::image::FileBackend;
 use crate::image::FileImage;
+use crate::image::HandleImage;
 use crate::image::ImageError;
 use crate::image::LoggedStore;
-use crate::image::MirrorImage;
 use crate::image::WriteBuffering;
 use crate::object_path::ObjectPathBuf;
 use crate::source::MetadataCacheConfig;
@@ -47,13 +46,12 @@ fn staged_and_immediate_edits_share_aggregate_windows(
     #[case] initial: i32,
     #[case] chunk: u64,
     #[case] end: i32,
-    #[values(MemoryStrategy::Mirrored, MemoryStrategy::Bounded)] backing: MemoryStrategy,
     #[values(FileSpaceStrategy::Aggr, FileSpaceStrategy::FsmAggr)] strategy: FileSpaceStrategy,
 ) {
     let directory = tempfile::tempdir().unwrap();
     let path = directory.path().join("interleaved.h5");
     write_appendable(&path, initial, chunk, false, strategy);
-    let mut engine = open_engine(&path, backing);
+    let mut engine = open_engine(&path);
     let mut first = DatasetBuilder::new("");
     first.with_i32_data(&[41; 16]);
     engine
@@ -132,7 +130,6 @@ fn staged_and_immediate_edits_share_aggregate_windows(
 
 #[rstest]
 fn reopened_aggregate_appends_keep_published_chunk_allocations_excluded(
-    #[values(MemoryStrategy::Mirrored, MemoryStrategy::Bounded)] backing: MemoryStrategy,
     #[values(false, true)] filtered: bool,
     #[values(FileSpaceStrategy::Aggr, FileSpaceStrategy::FsmAggr)] strategy: FileSpaceStrategy,
 ) {
@@ -145,7 +142,6 @@ fn reopened_aggregate_appends_keep_published_chunk_allocations_excluded(
             &path,
             FileAccessProperties::new()
                 .with_locking(FileLocking::Disabled)
-                .with_memory_strategy(backing)
                 .with_sync_policy(SyncPolicy::Always),
         )
         .unwrap()
@@ -258,7 +254,7 @@ fn bounded_immediate_batches_share_aggregate_state(
     let directory = tempfile::tempdir().unwrap();
     let path = directory.path().join("batches.h5");
     write_appendable(&path, 6, 512, filtered, strategy);
-    let mut engine = open_engine(&path, MemoryStrategy::Bounded);
+    let mut engine = open_engine(&path);
     let end = 600_000;
     engine
         .append_inplace_i32("values", &(6..end).collect::<Vec<_>>())
@@ -301,7 +297,7 @@ fn failed_immediate_append_preserves_consumed_space(
     let directory = tempfile::tempdir().unwrap();
     let path = directory.path().join("failure.h5");
     write_appendable(&path, 4, 1, false, strategy);
-    let mut engine = open_engine(&path, MemoryStrategy::Mirrored);
+    let mut engine = open_engine(&path);
     let address = engine
         .append_prepare(AppendTarget::Path(&ObjectPathBuf::parse("values")))
         .unwrap();
@@ -310,14 +306,18 @@ fn failed_immediate_append_preserves_consumed_space(
     let header = state.ea_addr.get() + HEADER_STATISTICS_OFFSET;
     let dimension = state.dimension_offset();
     drop(engine);
-    let mut engine = WriteEngine::open_imaged(&path, Some(FileLocking::Enabled), |handle, _| {
+    let mut engine = WriteEngine::open_imaged(&path, Some(FileLocking::Enabled), |handle, len| {
         Ok(Box::new(FailureImage {
-            inner: WriteEngine::read_mirror(handle)?,
+            inner: HandleImage::new(
+                LoggedStore::new(handle),
+                len,
+                MetadataCacheConfig::disabled(),
+            ),
             target,
             mode,
             armed: false,
             failed: false,
-            eof: std::fs::metadata(&path).unwrap().len(),
+            eof: len,
             index: index..index + 200,
             header,
             dimension,
@@ -336,7 +336,11 @@ fn failed_immediate_append_preserves_consumed_space(
     };
     assert_eq!(error.kind(), ErrorKind::Other);
     assert!(!engine.aggregation.unwrap().publication_confirmed);
-    let published = File::from_bytes(engine.image.as_slice().unwrap().to_vec()).unwrap();
+    let snapshot = engine
+        .image
+        .read_exact_at(0, usize::try_from(engine.image.len()).unwrap())
+        .unwrap();
+    let published = File::from_bytes(snapshot.clone()).unwrap();
     let expected = published.dataset("values").unwrap().read_i32().unwrap();
     let new_dimension =
         matches!(target, FailureTarget::Dimension) && !matches!(mode, FailureMode::WriteBefore);
@@ -345,7 +349,7 @@ fn failed_immediate_append_preserves_consumed_space(
         (0..if new_dimension { 12 } else { 4 }).collect::<Vec<_>>()
     );
     let physical_length = engine.image.len();
-    let before = engine.image.as_slice().unwrap().to_vec();
+    let before = snapshot;
     let error = engine.finalize_persist().unwrap_err();
     assert!(
         matches!(error, Error::AllocationPublicationUncertain),
@@ -367,10 +371,16 @@ fn failed_immediate_append_preserves_consumed_space(
             "{error:?}"
         );
     }
-    assert_eq!(engine.image.as_slice().unwrap(), before);
+    assert_eq!(
+        engine
+            .image
+            .read_exact_at(0, usize::try_from(engine.image.len()).unwrap())
+            .unwrap(),
+        before
+    );
     drop(engine);
     if !matches!(next, Continuation::Drop) {
-        let mut engine = open_engine(&path, MemoryStrategy::Mirrored);
+        let mut engine = open_engine(&path);
         if matches!(next, Continuation::Commit) {
             engine.create_group(&ObjectPathBuf::parse("after")).unwrap();
             engine.commit().unwrap();
@@ -400,9 +410,13 @@ fn failed_commit_restores_spare_returned_during_refill() {
     let path = directory.path().join("failed_refill.h5");
     FileBuilder::new().write(&path).unwrap();
     let start = std::fs::metadata(&path).unwrap().len();
-    let mut engine = WriteEngine::open_imaged(&path, Some(FileLocking::Enabled), |handle, _| {
+    let mut engine = WriteEngine::open_imaged(&path, Some(FileLocking::Enabled), |handle, len| {
         Ok(Box::new(FailureImage {
-            inner: WriteEngine::read_mirror(handle)?,
+            inner: HandleImage::new(
+                LoggedStore::new(handle),
+                len,
+                MetadataCacheConfig::disabled(),
+            ),
             target: FailureTarget::Raw,
             mode: FailureMode::WriteBefore,
             armed: false,
@@ -459,12 +473,11 @@ fn write_appendable(
     builder.write(path).unwrap();
 }
 
-fn open_engine(path: &Path, backing: MemoryStrategy) -> WriteEngine {
-    WriteEngine::open_rw_with_strategy(
+fn open_engine(path: &Path) -> WriteEngine {
+    WriteEngine::open_rw(
         path,
         MetadataCacheConfig::default(),
         FileLocking::Enabled,
-        backing,
         PersistedFreeSpacePolicy::Tolerant,
     )
     .unwrap()
@@ -498,7 +511,7 @@ enum FailureMode {
 }
 
 struct FailureImage {
-    inner: MirrorImage<LoggedStore<FileBackend>>,
+    inner: HandleImage<LoggedStore<FileBackend>>,
     target: FailureTarget,
     mode: FailureMode,
     armed: bool,
@@ -612,10 +625,6 @@ impl FileImage for FailureImage {
 
     fn discard_pending_writes(&mut self) {
         self.inner.discard_pending_writes();
-    }
-
-    fn as_slice(&self) -> Option<&[u8]> {
-        self.inner.as_slice()
     }
 
     fn set_write_buffering(&mut self, mode: WriteBuffering) -> Result<(), ImageError<IoError>> {

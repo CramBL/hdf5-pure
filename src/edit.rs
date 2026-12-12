@@ -62,13 +62,13 @@
 //!
 //! # Scope
 //!
-//! Non-persistent PAGE sessions require mirrored staged editing. They append in fresh typed pages
-//! and relocate value replacements. Staged commits require supported attribute storage and a
-//! complete tree proved free of object references. These sessions retain all old bytes except
-//! for superblock publication, leave freed extents unavailable for reuse or truncation, and
-//! preserve the File Space Info message. New content is written before publication through the
-//! superblock. Immediate append, SWMR writing, and page buffering are unsupported. The in-place
-//! writes and space reuse described here apply to other sessions.
+//! Nonpersistent PAGE sessions support staged editing with bounded positioned I/O. They
+//! append in fresh typed pages and relocate value replacements. Staged commits require supported
+//! attribute storage and a complete tree proved free of object references. These sessions retain
+//! all old bytes except for superblock publication, leave freed extents unavailable for reuse or
+//! truncation, and preserve the File Space Info message. New content is written before
+//! publication through the superblock. Immediate append, SWMR writing, and page buffering are
+//! unsupported. The in-place writes and space reuse described here apply to other sessions.
 //!
 //! It is deliberately strict: rather than silently produce a degraded file, it
 //! refuses with [`Error::EditUnsupported`] any case it cannot reproduce
@@ -83,8 +83,7 @@
 //!   storage reclaimed), object deletion (with base-aware subtree reclaim), in-file copy,
 //!   cross-file copy into a userblock destination, group creation, compact attributes, and
 //!   free-space reuse. The engine counts a paged file's pages from the base address, so page 0
-//!   holds the superblock. An open under [`MemoryStrategy::Bounded`] rejects a file with a
-//!   userblock, and a cross-file copy requires a source without a userblock (see
+//!   holds the superblock. A cross-file copy requires a source without a userblock (see
 //!   [`copy_from`](crate::File::copy_from)).
 //!   Any superblock version (0–3) is accepted: a version 0/1
 //!   (symbol-table) file is edited by converting each group on the edited path
@@ -299,7 +298,6 @@ use hdf5_pure_space::__private::{
 
 use crate::SuperblockStatusFlags;
 use crate::SuperblockVersion;
-use crate::UserblockSize;
 use crate::access_mode::AccessMode;
 use crate::address::AddressMap;
 use crate::address::BaseAddressExt;
@@ -329,9 +327,7 @@ use crate::free_space_manager;
 use crate::free_space_manager::PersistedSections;
 #[cfg(test)]
 use crate::image::LoggedStore;
-use crate::image::{
-    ByteStore, FileBackend, FileImage, HandleImage, MirrorImage, PersistedHandle, WriteBuffering,
-};
+use crate::image::{FileBackend, FileImage, HandleImage, PersistedHandle, WriteBuffering};
 use crate::libver::{LibVer, WritableTarget};
 use crate::object_graph::ObjectId;
 use crate::object_path::ObjectPathBuf;
@@ -351,6 +347,7 @@ use crate::type_builders::ObjectRefTarget;
 use crate::width::FormatWidths;
 
 use self::aggregation::AggregateSpace;
+use self::commit::PagePublicationSuperblocks;
 use self::commit::PublicationState;
 use self::commit::plan::InvalidatedAddresses;
 #[cfg(test)]
@@ -502,10 +499,8 @@ pub(crate) struct WriteEngine {
     /// the end-of-file cursor, `append`, `write_at`, `truncate`, and the
     /// durability barriers — through its own primitives.
     ///
-    /// Nothing in the engine assumes the whole file is resident, so one engine
-    /// serves both a whole-file mirror and a store-backed image that reads on
-    /// demand. [`image_slice`](Self::image_slice) exposes the mirror's buffer
-    /// where a caller can exploit it.
+    /// Nothing in the engine assumes the whole file is resident, so reads and writes
+    /// go through the store-backed image on demand.
     image: Box<dyn FileImage<Error = io::Error> + Send + Sync>,
     context: FileContext,
     /// Every edit this session has staged and not yet applied. Held as one
@@ -652,18 +647,12 @@ pub(crate) struct WriteEngine {
     /// [`located`](Self::located) can be keyed by address and survive appends —
     /// so only a commit can stale an entry, and it clears both together.
     resolved: HashMap<ObjectPathBuf, ObjectId>,
-    /// Whether this session splits a large in-place append into batches, trading
-    /// whole-call crash atomicity for a peak memory that does not scale with the
-    /// call. Set by [`open_rw_with_strategy`](Self::open_rw_with_strategy); see
+    /// Whether this session splits a large in-place append into batches so peak memory stays
+    /// bounded by the batch budget.
+    ///
+    /// Enabled by [`open_rw_prepared`](Self::open_rw_prepared) and disabled for SWMR writers. See
     /// [`batch_elems`](Self::batch_elems).
     batched_appends: bool,
-    /// Whether this session reads through a handle rather than a whole-file
-    /// mirror. Set by [`open_rw_with_strategy`](Self::open_rw_with_strategy), and reported by
-    /// [`File::edit_backing`](crate::File::edit_backing) so a caller who
-    /// asked for [`MemoryStrategy::Auto`] can tell which one it got. Distinct
-    /// from [`batched_appends`](Self::batched_appends), which is a crash-atomicity
-    /// trade the bounded engine happens to make, not a statement about memory.
-    bounded: bool,
     /// The on-disk format this session may write, resolved from the fapl's
     /// [`FileAccessProperties::with_libver_bounds`]. `None` — the default —
     /// means unconstrained: the session adds whatever the content needs, which
@@ -693,6 +682,8 @@ pub(crate) struct WriteEngine {
     /// Explicit synchronization performs the same verification. Other publishers reset the
     /// state when beginning a new attempt.
     publication: PublicationState,
+    /// Expected superblock encodings for an unresolved nonpersistent PAGE publication.
+    page_publication_superblocks: Option<PagePublicationSuperblocks>,
     /// Whether a [`stage_atomically`](Self::stage_atomically) batch is open, so
     /// [`refuse_mid_batch`](Self::refuse_mid_batch) can keep
     /// [`StagedEdits::rewind`]'s truncation an exact undo.
@@ -740,82 +731,6 @@ pub(crate) struct WriteEngine {
     sync_policy: SyncPolicy,
 }
 
-/// How much memory a read-write open may use to hold the file being edited.
-///
-/// A bounded session reads through a handle and holds what a commit is building.
-/// A mirrored session holds the whole file in memory. Editing a file with a pre-v2
-/// superblock, a userblock, or non-persistent [`FileSpaceStrategy::Page`] allocation
-/// requires the mirror.
-///
-/// This is what a caller says about that trade-off, on
-/// [`FileAccessProperties::with_memory_strategy`](crate::FileAccessProperties::with_memory_strategy).
-/// Leaving it unset lets the entry point decide: [`File::open_rw`](crate::File::open_rw)
-/// prefers the bounded engine and falls back to the mirror ([`Auto`](Self::Auto)).
-/// Selecting [`Bounded`](Self::Bounded) rejects a file that requires the mirror.
-///
-/// This is a *request*, so it is deliberately not the type a file answers with:
-/// [`File::edit_backing`](crate::File::edit_backing) returns an [`EditBacking`],
-/// which cannot express [`Auto`](Self::Auto).
-///
-/// Sealed: unlike [`FileLocking`] or [`FileSpaceStrategy`], whose variant sets
-/// mirror a closed C-library enum, this is a policy this crate invented, so a
-/// fourth strategy must not be a breaking change.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-#[non_exhaustive]
-pub enum MemoryStrategy {
-    /// Never build a whole-file mirror. A file the bounded engine cannot edit is
-    /// refused at open with [`Error::EditUnsupported`], before anything is
-    /// staged.
-    Bounded,
-    /// Prefer the bounded engine, but fall back to the whole-file mirror for a
-    /// file it cannot edit, rather than refusing. Memory then scales with the
-    /// file, which is the cost of the file opening at all. What
-    /// [`File::open_rw`](crate::File::open_rw) uses when nothing is asked for.
-    ///
-    /// Falls back for a pre-v2 superblock, a userblock, or [`FileSpaceStrategy::Page`]
-    /// with persistence disabled. Every other file accepted for editing uses the bounded
-    /// backing, regardless of size. Wherever [`Bounded`](Self::Bounded) opens a file,
-    /// `Auto` selects the same backing.
-    Auto,
-    /// Always build the whole-file mirror, whatever the file looks like. What
-    /// [`File::open_rw`](crate::File::open_rw) did before it learned to dispatch.
-    Mirrored,
-}
-
-/// Which of the two read-write backends a file's editing session is actually
-/// using, from [`File::edit_backing`](crate::File::edit_backing).
-///
-/// Deliberately a different type from [`MemoryStrategy`]: that one is what a
-/// caller *asks* for and includes [`Auto`](MemoryStrategy::Auto), which is a
-/// preference between these two rather than a third thing a session can be. A
-/// single shared type would make `file.backing() == Auto` a comparison that
-/// compiles and is false forever.
-///
-/// The two also evolve at different rates. A future `MemoryStrategy` may name a
-/// new *policy* — a byte budget, a size threshold — without the set of backends
-/// changing at all. Sealed for the rarer case that a third backend does appear.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-#[non_exhaustive]
-pub enum EditBacking {
-    /// Reads through a file handle, holding only what a commit is building.
-    /// Memory does not scale with the file.
-    Bounded,
-    /// Holds the whole file in memory for the life of the session.
-    Mirrored,
-}
-
-impl From<EditBacking> for MemoryStrategy {
-    /// Turns an outcome back into the request that pins it, so a caller can
-    /// reopen a file onto the backing it got the first time:
-    /// `with_memory_strategy(file.edit_backing().unwrap().into())`.
-    fn from(backing: EditBacking) -> Self {
-        match backing {
-            EditBacking::Bounded => Self::Bounded,
-            EditBacking::Mirrored => Self::Mirrored,
-        }
-    }
-}
-
 /// The durability policy for a read-write editing session.
 ///
 /// With ordinary buffering, successful commits and appends have issued their writes to the
@@ -849,69 +764,19 @@ pub enum SyncPolicy {
     OnClose,
 }
 
-/// Returns the reason editing a file requires the whole-file mirror, if any.
-fn bounded_only_limitation(session: &WriteEngine) -> Option<&'static str> {
-    if session.fresh_page_boundary.is_some() {
-        return Some(
-            "bounded editing of PAGE files without persisted free space is unsupported; \
-             use MemoryStrategy::Auto or MemoryStrategy::Mirrored for staged edits",
-        );
-    }
-
-    if matches!(
-        session.context.superblock().version(),
-        SuperblockVersion::Zero | SuperblockVersion::One
-    ) {
-        return Some(
-            "bounded read-write access requires a latest-format file (v2/v3 superblock); \
-             leave MemoryStrategy unset, or pass MemoryStrategy::Auto, to fall back to \
-             the whole-file mirror here",
-        );
-    }
-    if !session.context.superblock().base_address.is_zero() {
-        return Some(
-            "bounded read-write access does not support a file with a userblock \
-             (non-zero base address); leave MemoryStrategy unset, or pass \
-             MemoryStrategy::Auto, to fall back to the whole-file mirror here",
-        );
-    }
-    None
-}
-
-/// Whether a file built from `create` could not then be opened read-write under
-/// `access`, and why.
+/// Returns the rejection message if a file built from `create` cannot open read-write under
+/// `access`.
 ///
-/// [`File::create_with_options`](crate::File::create_with_options) writes a file
-/// and hands back an open read-write handle, so a creation/access pair that
-/// cannot survive that second half must be caught *before* the write — otherwise
-/// the call leaves a file on disk and returns `Err`, which reads like a failed
-/// create but is not one.
+/// [`File::create_with_options`](crate::File::create_with_options) writes a file and opens it
+/// read-write. Checking incompatible combinations before writing avoids leaving a new file on
+/// disk when opening would fail.
 ///
-/// Checks the creation properties against [`bounded_only_limitation`] and the page-buffer
-/// requirements in [`set_page_buffer_size`](WriteEngine::set_page_buffer_size).
+/// Checks `create` and `access` against the page-buffer requirements in
+/// [`set_page_buffer_size`](WriteEngine::set_page_buffer_size).
 pub(crate) fn create_would_refuse_reopen(
     create: &FileCreateProperties,
     access: &FileAccessProperties,
 ) -> Option<&'static str> {
-    if create.file_space_settings().is_some_and(|settings| {
-        settings.strategy() == FileSpaceStrategy::Page && !settings.persist()
-    }) && access.memory_strategy() == Some(MemoryStrategy::Bounded)
-    {
-        return Some(
-            "bounded editing of PAGE files without persisted free space is unsupported; \
-             use MemoryStrategy::Auto or MemoryStrategy::Mirrored for staged edits",
-        );
-    }
-    if create.userblock() != UserblockSize::NONE
-        && access.memory_strategy() == Some(MemoryStrategy::Bounded)
-    {
-        return Some(
-            "a userblock cannot be combined with MemoryStrategy::Bounded: the bounded engine \
-             cannot edit a file with a non-zero base address, so creating one this way would \
-             write the file and then refuse to open it; drop the userblock, or leave \
-             MemoryStrategy unset to mirror this file",
-        );
-    }
     // The page-buffer refusals `set_page_buffer_size` makes at open, restated as
     // the creation pair that would walk into them. They are phrased as something
     // to *add* to the properties in hand rather than as something to recreate the
@@ -924,6 +789,15 @@ pub(crate) fn create_would_refuse_reopen(
                  file and then fail to open it; add \
                  with_sync_policy(SyncPolicy::OnClose) to the access properties, or drop the \
                  page buffer",
+            );
+        }
+        if create.file_space_settings().is_some_and(|settings| {
+            settings.strategy() == FileSpaceStrategy::Page && !settings.persist()
+        }) {
+            return Some(
+                "a page buffer on a paged file requires persisted free space, so creating one \
+                 this way would write the file and then fail to open it; enable \
+                 with_persistence(true) on FileSpaceSettings, or drop the page buffer",
             );
         }
         // The version-3 counterpart. It used to need none: a page buffer required
@@ -1233,10 +1107,10 @@ impl PersistedRecovery {
 }
 
 impl WriteEngine {
-    /// Open an existing HDF5 file for in-place editing under an explicit
+    /// Opens an existing HDF5 file for in-place editing under an explicit
     /// file-locking policy.
     ///
-    /// Reads the file into memory and retains a read/write handle. Under
+    /// Retains a read/write handle and reads through it with positioned I/O. Under
     /// [`FileLocking::Enabled`] it takes an exclusive OS advisory lock so the file
     /// cannot be opened concurrently by another writer or reader; the lock is
     /// released automatically when the session is dropped or the process exits
@@ -1247,7 +1121,13 @@ impl WriteEngine {
     /// library.
     #[cfg(any(test, doc))]
     pub fn open_with_locking<P: AsRef<Path>>(path: P, locking: FileLocking) -> Result<Self, Error> {
-        Self::open_inner(path.as_ref(), Some(locking))
+        Self::open_imaged(path.as_ref(), Some(locking), |handle, len| {
+            Ok(Self::handle_image(
+                handle,
+                len,
+                MetadataCacheConfig::default(),
+            ))
+        })
     }
 
     /// Opens a strict bounded session with shared image-read counters.
@@ -1279,20 +1159,24 @@ impl WriteEngine {
         )
     }
 
-    /// Opens a PAGE mirror configured to inject one publication error.
+    /// Opens a handle-backed PAGE session configured to inject one publication error.
     ///
     /// # Errors
     ///
-    /// Returns [`Error::EditUnsupported`] unless the file uses non-persistent PAGE allocation.
-    /// Returns the opening or buffering error if the mirror cannot be configured.
+    /// Returns [`Error::EditUnsupported`] unless the file uses nonpersistent PAGE allocation.
+    /// Returns the opening or buffering error if the session cannot be configured.
     #[cfg(test)]
     pub(crate) fn open_page_publication_failure(
         path: &Path,
         failure: PagePublicationFailure,
         gathered: bool,
     ) -> Result<Self, Error> {
-        let mut session = Self::open_imaged(path, Some(FileLocking::Enabled), |handle, _| {
-            let inner = Self::read_mirror(handle)?;
+        let mut session = Self::open_imaged(path, Some(FileLocking::Enabled), |handle, len| {
+            let inner = HandleImage::new(
+                LoggedStore::new(handle),
+                len,
+                MetadataCacheConfig::disabled(),
+            );
             let publication_offset = superblock::read(&SourceReader::new(&inner))?.address.get();
             Ok(Box::new(PublicationFailureImage::new(
                 inner,
@@ -1313,23 +1197,6 @@ impl WriteEngine {
         Ok(session)
     }
 
-    /// Opens a complete file mirror with reads through [`Source`].
-    ///
-    /// Requests [`FileLocking::Enabled`] and retains the complete file in memory.
-    ///
-    /// # Errors
-    ///
-    /// Returns [`Error::Io`] if `path` cannot be opened for reading and writing. Returns the
-    /// locking and format errors of [`Self::open_with_locking`].
-    #[cfg(test)]
-    pub(crate) fn open_source_only(path: &Path) -> Result<Self, Error> {
-        Self::open_imaged(path, Some(FileLocking::Enabled), |handle, _len| {
-            Ok(Box::new(crate::image::SourceOnlyImage::new(
-                Self::read_mirror(handle)?,
-            )))
-        })
-    }
-
     /// Open exactly as [`open_with_locking`](Self::open_with_locking) does, but
     /// behind an image whose writes into `fails` behave like a dying device:
     /// the first alters the file and then errors, the rest are refused
@@ -1340,9 +1207,13 @@ impl WriteEngine {
         path: &Path,
         fails: core::ops::Range<u64>,
     ) -> Result<Self, Error> {
-        Self::open_imaged(path, Some(FileLocking::Enabled), |handle, _len| {
+        Self::open_imaged(path, Some(FileLocking::Enabled), |handle, len| {
             Ok(Box::new(crate::image::TornWriteImage::new(
-                Self::read_mirror(handle)?,
+                HandleImage::new(
+                    LoggedStore::new(handle),
+                    len,
+                    MetadataCacheConfig::disabled(),
+                ),
                 fails,
             )))
         })
@@ -1389,108 +1260,71 @@ impl WriteEngine {
             )))
         })?;
         session.batched_appends = true;
-        session.bounded = true;
         session.set_sync_policy(policy);
         Ok(session)
     }
 
-    /// Opens a writable session under the selected backing and persisted-manager policies.
+    /// Opens a writable session under the selected persisted-manager policy.
     ///
-    /// Falls back to a mirror only for [`bounded_only_limitation`]. Metadata and acquisition
-    /// errors are returned directly. Preserves the persisted-manager policy when reopening
-    /// the file through a mirror under [`MemoryStrategy::Auto`]. Discards pending reader metadata
+    /// Metadata and acquisition errors are returned directly. Discards pending reader metadata
     /// and returns the mutable engine.
     ///
     /// # Errors
     ///
-    /// Returns [`Error::EditUnsupported`] for unsupported layouts, including
-    /// a backing that cannot satisfy [`MemoryStrategy::Bounded`]. Other failures are the errors
-    /// of [`open_imaged_with_policy`](Self::open_imaged_with_policy).
+    /// Returns [`Error::EditUnsupported`] for unsupported layouts and the other errors of
+    /// [`open_rw_prepared`](Self::open_rw_prepared).
     #[cfg(any(test, doc))]
-    pub(crate) fn open_rw_with_strategy(
+    pub(crate) fn open_rw(
         path: &Path,
         cache: MetadataCacheConfig,
         locking: FileLocking,
-        strategy: MemoryStrategy,
         policy: PersistedFreeSpacePolicy,
     ) -> Result<Self, Error> {
-        Self::open_rw_prepared(path, cache, locking, strategy, policy)
-            .map(OpeningSession::into_engine)
+        Self::open_rw_prepared(path, cache, locking, policy).map(OpeningSession::into_engine)
     }
 
-    /// Opens a writable session with pending extension facts under the selected backing policy.
-    ///
-    /// Under [`MemoryStrategy::Auto`], falls back only for [`bounded_only_limitation`]. The
-    /// mirrored attempt reacquires the handle and reads its own opening metadata.
+    /// Opens a handle-backed writable session with pending extension facts.
     ///
     /// # Errors
     ///
-    /// Returns [`Error::EditUnsupported`] if the file is unsupported under
-    /// [`MemoryStrategy::Bounded`].
     /// Returns acquisition, metadata, and backing errors from
     /// [`open_prepared`](Self::open_prepared).
     pub(crate) fn open_rw_prepared(
         path: &Path,
         cache: MetadataCacheConfig,
         locking: FileLocking,
-        strategy: MemoryStrategy,
         policy: PersistedFreeSpacePolicy,
     ) -> Result<OpeningSession, Error> {
-        if strategy == MemoryStrategy::Mirrored {
-            return Self::open_inner_with_policy(path, Some(locking), policy);
-        }
         let mut opened = Self::open_prepared(path, Some(locking), policy, |handle, len| {
             Ok(Self::handle_image(handle, len, cache))
         })?;
         opened.session.batched_appends = true;
-        opened.session.bounded = true;
-        if let Some(reason) = bounded_only_limitation(&opened.session) {
-            if strategy == MemoryStrategy::Bounded {
-                return Err(Error::EditUnsupported(reason));
-            }
-            // Release the handle and its exclusive lock before reopening, or the
-            // mirrored open would contend with the probe we are discarding —
-            // fatally so on Windows, where the OS lock is mandatory. Dropping a
-            // bare `WriteEngine` writes nothing: the free-space finalize that a
-            // dropped writer owes lives on `FileInner`, which this is not yet.
-            // Another writer can take the lock in that window; the reopen then
-            // reports `Error::FileLocked`, which is the truthful answer.
-            drop(opened);
-            return Self::open_inner_with_policy(path, Some(locking), policy);
-        }
         Ok(opened)
     }
 
-    /// Open an existing file for SWMR (single-writer/multiple-reader) writing:
-    /// take **no** OS lock at all and raise the superblock's SWMR-write
-    /// consistency flag. Backs [`File::open_swmr_writer`](crate::File::open_swmr_writer).
+    /// Opens an existing file for SWMR writing with bounded positioned I/O.
     ///
-    /// The no-lock is unconditional — `lock = None` never reaches
-    /// `acquire_exclusive`, so `HDF5_USE_FILE_LOCKING` cannot reintroduce a lock
-    /// that would block the concurrent readers SWMR exists to permit (fatally so
-    /// on Windows, where OS locks are mandatory). Requires a latest-format
-    /// (version-3 superblock) file with no userblock and no persisted
-    /// free-space, so the superblock can be rewritten in place.
-    ///
-    /// The version-3 requirement is the C library's (`H5F__super_read`: "superblock
-    /// version for SWMR is less than 3"), and it is what keeps the SWMR-write flag
-    /// meaningful: neither library reads the status-flags byte back on an older
-    /// superblock, so a flag raised there would announce a live writer to nobody.
-    /// This crate's writer emits version 3, so no file it produces is affected.
-    ///
+    /// Disables OS locking and raises the superblock's SWMR-write consistency flag through
+    /// [`open_swmr_prepared`](Self::open_swmr_prepared) with the default metadata cache.
     /// Discards pending reader metadata and returns the mutable engine.
+    ///
+    /// # Errors
+    ///
+    /// Returns the errors of [`open_swmr_prepared`](Self::open_swmr_prepared).
     #[cfg(any(test, doc))]
     pub(crate) fn open_swmr_writer<P: AsRef<Path>>(
         path: P,
         sync_policy: SyncPolicy,
     ) -> Result<Self, Error> {
-        Self::open_swmr_prepared(path, sync_policy).map(OpeningSession::into_engine)
+        Self::open_swmr_prepared(path, MetadataCacheConfig::default(), sync_policy)
+            .map(OpeningSession::into_engine)
     }
 
-    /// Opens a mirrored SWMR writer and invalidates opening facts before writing status flags.
+    /// Opens a bounded SWMR writer and invalidates opening facts before writing status flags.
     ///
-    /// OS locking is disabled. Reader construction reads shared-message metadata after the
-    /// flag write.
+    /// Disables OS locking and reads through positioned I/O with `cache`. Leaves
+    /// [`batched_appends`](Self::batched_appends) disabled so each append call publishes in one
+    /// step. Reader construction reads shared-message metadata after the flag write.
     ///
     /// # Errors
     ///
@@ -1500,13 +1334,14 @@ impl WriteEngine {
     /// [`set_consistency_flags`](Self::set_consistency_flags).
     pub(crate) fn open_swmr_prepared<P: AsRef<Path>>(
         path: P,
+        cache: MetadataCacheConfig,
         sync_policy: SyncPolicy,
     ) -> Result<OpeningSession, Error> {
         let mut opened = Self::open_prepared(
             path.as_ref(),
             None,
             PersistedFreeSpacePolicy::Tolerant,
-            |handle, _| Ok(Box::new(Self::read_mirror(handle)?)),
+            |handle, len| Ok(Self::handle_image(handle, len, cache)),
         )?;
         let session = &mut opened.session;
         // Before the flag write below, which is a durability point like any
@@ -1621,32 +1456,6 @@ impl WriteEngine {
         self.image.sync_all().map_err(Error::from)
     }
 
-    /// Shared open path. `lock = Some(policy)` acquires an exclusive OS lock under
-    /// that policy (the ordinary read-write session); `lock = None` takes no lock
-    /// at all (the SWMR writer — see [`open_swmr_writer`](Self::open_swmr_writer)).
-    #[cfg(any(test, doc))]
-    fn open_inner(path: &Path, lock: Option<FileLocking>) -> Result<Self, Error> {
-        Self::open_imaged(path, lock, |handle, _len| {
-            Ok(Box::new(Self::read_mirror(handle)?))
-        })
-    }
-
-    /// Opens a mirrored session with the selected persisted-manager policy.
-    ///
-    /// # Errors
-    ///
-    /// Returns the acquisition and parsing errors of
-    /// [`open_imaged_with_policy`](Self::open_imaged_with_policy).
-    fn open_inner_with_policy(
-        path: &Path,
-        lock: Option<FileLocking>,
-        policy: PersistedFreeSpacePolicy,
-    ) -> Result<OpeningSession, Error> {
-        Self::open_prepared(path, lock, policy, |handle, _len| {
-            Ok(Box::new(Self::read_mirror(handle)?))
-        })
-    }
-
     /// Wraps `file` in a store-backed [`HandleImage`] using [`FileBackend`].
     #[cfg(not(test))]
     fn handle_image(
@@ -1665,35 +1474,6 @@ impl WriteEngine {
         cache: MetadataCacheConfig,
     ) -> Box<dyn FileImage<Error = io::Error> + Send + Sync> {
         Box::new(HandleImage::new(LoggedStore::new(file), len, cache))
-    }
-
-    /// Reads `file` from offset 0 into a [`MirrorImage`] backed by [`FileBackend`].
-    ///
-    /// # Errors
-    ///
-    /// Returns [`Error::Io`] if querying file metadata or reading the file fails, or
-    /// [`Error::Format`] with [`FormatError::ValueTooLargeForPlatform`] if the file length exceeds
-    /// `usize::MAX`.
-    #[cfg(not(test))]
-    fn read_mirror(file: FileBackend) -> Result<MirrorImage<FileBackend>, Error> {
-        let data = read_backend_bytes(&file)?;
-        Ok(MirrorImage::new(file, data))
-    }
-
-    /// Reads `file` from offset 0 into a [`MirrorImage`] backed by [`LoggedStore`] and
-    /// [`FileBackend`].
-    ///
-    /// # Errors
-    ///
-    /// Returns [`Error::Io`] if querying file metadata or reading the file fails, or
-    /// [`Error::Format`] with [`FormatError::ValueTooLargeForPlatform`] if the file length exceeds
-    /// `usize::MAX`.
-    #[cfg(test)]
-    pub(crate) fn read_mirror(
-        file: FileBackend,
-    ) -> Result<MirrorImage<LoggedStore<FileBackend>>, Error> {
-        let data = read_backend_bytes(&file)?;
-        Ok(MirrorImage::new(LoggedStore::new(file), data))
     }
 
     /// Opens a session with tolerant persisted free-space recovery.
@@ -1896,11 +1676,11 @@ impl WriteEngine {
             committed: false,
             resolved: HashMap::new(),
             batched_appends: false,
-            bounded: false,
             libver_ceiling: None,
             fsm_len: len,
             fsm_dirty: false,
             publication: PublicationState::Ready,
+            page_publication_superblocks: None,
             staging_batch: false,
             staged_generation: 0,
             held_status_flags: SuperblockStatusFlags::new(),
@@ -2495,29 +2275,11 @@ impl WriteEngine {
         self.swmr_mode
     }
 
-    /// This session's file image as one slice, when its backing holds the whole
-    /// file in memory; `None` for a file-backed image.
+    /// Returns a random-access [`Source`] view of this session's file image.
     ///
-    /// The slice reflects committed state plus immediate in-place appends, not
-    /// edits still staged for `commit`. The owned read-write
-    /// [`File`](crate::File) uses it to serve reads by borrowing rather than
-    /// copying, and falls back to [`image`](Self::image) when it is absent.
-    pub(crate) fn image_slice(&self) -> Option<&[u8]> {
-        self.image.as_slice()
-    }
-
-    /// A random-access [`Source`] view of this session's file image, for the
-    /// parsers the edit engine drives.
-    ///
-    /// Every read the engine performs against the file goes through this, so the
-    /// image needs to be no more than a source of bytes — whole-file mirror or
-    /// not — without the parsers knowing which (issue #198).
+    /// Every read the edit engine performs goes through this view, keeping parsers independent of
+    /// the concrete [`FileImage`] implementation.
     pub(crate) fn image(&self) -> &dyn Source {
-        self.image.as_ref()
-    }
-
-    /// Returns the session's file-image interface, including access to resident bytes.
-    pub(crate) fn file_image(&self) -> &(dyn FileImage<Error = io::Error> + Send + Sync) {
         self.image.as_ref()
     }
 
@@ -2724,19 +2486,6 @@ impl WriteEngine {
             .into());
         }
         Ok(())
-    }
-
-    /// Which backend this session resolved to: [`Bounded`] when it reads through
-    /// a handle, [`Mirrored`] when it holds a whole-file image.
-    ///
-    /// [`Bounded`]: EditBacking::Bounded
-    /// [`Mirrored`]: EditBacking::Mirrored
-    pub(crate) fn edit_backing(&self) -> EditBacking {
-        if self.bounded {
-            EditBacking::Bounded
-        } else {
-            EditBacking::Mirrored
-        }
     }
 
     /// Returns the logical size and reusable bytes from cached session counters.
@@ -3418,13 +3167,6 @@ impl crate::reference_patch::PatchTarget for WriteEngine {
     fn write(&mut self, at: PhysicalAddress, bytes: &[u8]) -> Result<(), Error> {
         self.image.write_at(at.get(), bytes).map_err(Error::from)
     }
-}
-
-fn read_backend_bytes(file: &FileBackend) -> Result<Vec<u8>, Error> {
-    let len = ByteLength::new(ByteStore::len(file).map_err(Error::Io)?).to_usize()?;
-    let mut data = vec![0; len];
-    ByteStore::read_exact_at(file, 0, &mut data).map_err(Error::Io)?;
-    Ok(data)
 }
 
 #[cfg(test)]

@@ -1,13 +1,12 @@
-//! Bounded-memory read-write backend (issue #147): reads, immediate appends,
-//! internal batching, cache coherence, and the typed refusals for everything
-//! mirror-only.
+//! Read-write sessions: reads, immediate appends, staged edits, internal
+//! batching, cache coherence, and unsupported in-place appends.
 
 use hdf5_pure::DeflateLevel;
 use hdf5_pure::FileSpacePageSize;
 use hdf5_pure::FileSpaceSettings;
 use hdf5_pure::UserblockSize;
 use hdf5_pure::{
-    AttrValue, Error, File, FileAccessProperties, FileBuilder, FileSpaceStrategy, MemoryStrategy,
+    AttrValue, Error, File, FileAccessProperties, FileBuilder, FileSpaceStrategy,
     MetadataCacheConfig, SyncPolicy,
 };
 
@@ -22,7 +21,7 @@ fn append_and_read_through_one_handle() {
     let p = dir.path().join("a.h5");
     Unlimited::new("d", &(0..6).collect::<Vec<i32>>(), 4).pure_create(&p);
     {
-        let file = session::open_bounded(&p).unwrap();
+        let file = session::open_rw(&p).unwrap();
         let mut ds = file.dataset("d").unwrap();
         ds.append(&[6i32, 7, 8]).unwrap();
         // The appending handle observes the new length immediately.
@@ -44,7 +43,7 @@ fn many_appends_across_calls_stay_o1() {
     let p = dir.path().join("many.h5");
     Unlimited::<i32>::new("d", &[], 8).pure_create(&p);
     {
-        let file = session::open_bounded(&p).unwrap();
+        let file = session::open_rw(&p).unwrap();
         let mut ds = file.dataset("d").unwrap();
         let mut next = 0i32;
         for _ in 0..200 {
@@ -65,7 +64,7 @@ fn refetched_handle_observes_appends() {
     let dir = tempfile::tempdir().unwrap();
     let p = dir.path().join("refetch.h5");
     Unlimited::new("d", &(0..4).collect::<Vec<i32>>(), 4).pure_create(&p);
-    let file = session::open_bounded(&p).unwrap();
+    let file = session::open_rw(&p).unwrap();
     let mut ds = file.dataset("d").unwrap();
     ds.append(&[4i32, 5, 6, 7]).unwrap();
     let fresh = file.dataset("d").unwrap();
@@ -81,7 +80,7 @@ fn filtered_appends_start_and_end_at_any_length() {
         .filters(&[Filter::Deflate(DeflateLevel::Six)])
         .pure_create(&p);
     {
-        let file = session::open_bounded(&p).unwrap();
+        let file = session::open_rw(&p).unwrap();
         let mut ds = file.dataset("d").unwrap();
         // Chunk-aligned.
         ds.append(&[8i32, 9, 10, 11]).unwrap();
@@ -111,7 +110,7 @@ fn large_append_batches_internally() {
     // batches + a trailing remainder.
     let total = 655_360i32 + 7;
     {
-        let file = session::open_bounded(&p).unwrap();
+        let file = session::open_rw(&p).unwrap();
         let mut ds = file.dataset("d").unwrap();
         let batch: Vec<i32> = (3..total).collect();
         ds.append(&batch).unwrap();
@@ -122,17 +121,13 @@ fn large_append_batches_internally() {
     assert!(got.iter().enumerate().all(|(i, &v)| v == i as i32));
 }
 
-/// The whole staged edit surface now runs on a bounded file: it is the same
-/// engine as `open_rw`, differing only in how it holds the file's bytes (issue
-/// #198). Each operation is exercised and its effect read back, so the test
-/// fails if any of them silently no-ops rather than merely returning `Ok`.
 #[test]
-fn staged_surface_works_on_a_bounded_file() {
+fn staged_edit_operations_commit_and_read_back() {
     let dir = tempfile::tempdir().unwrap();
     let p = dir.path().join("staged.h5");
     Unlimited::new("d", &(0..4).collect::<Vec<i32>>(), 4).pure_create(&p);
     {
-        let file = session::open_bounded(&p).unwrap();
+        let file = session::open_rw(&p).unwrap();
         let mut ds = file.dataset("d").unwrap();
         let root = file.root();
 
@@ -202,7 +197,7 @@ fn close_seals_writes_but_not_reads() {
     let dir = tempfile::tempdir().unwrap();
     let p = dir.path().join("close.h5");
     Unlimited::new("d", &(0..4).collect::<Vec<i32>>(), 4).pure_create(&p);
-    let file = session::open_bounded(&p).unwrap();
+    let file = session::open_rw(&p).unwrap();
     let mut ds = file.dataset("d").unwrap();
     ds.append(&[4i32]).unwrap();
     file.clone().close().unwrap();
@@ -216,7 +211,7 @@ fn bounded_open_takes_the_exclusive_lock() {
     let dir = tempfile::tempdir().unwrap();
     let p = dir.path().join("lock.h5");
     Unlimited::new("d", &(0..4).collect::<Vec<i32>>(), 4).pure_create(&p);
-    let bounded = session::open_bounded(&p).unwrap();
+    let bounded = session::open_rw(&p).unwrap();
     let err = File::open_rw(&p).unwrap_err();
     test_util_hdf5::assertion::file_locked(err, &p);
     drop(bounded);
@@ -224,20 +219,40 @@ fn bounded_open_takes_the_exclusive_lock() {
 }
 
 #[test]
-fn userblock_file_is_refused_at_open() {
+fn userblock_file_rejects_immediate_append_and_commits_staged_append() {
     let dir = tempfile::tempdir().unwrap();
     let p = dir.path().join("userblock.h5");
     let mut b = FileBuilder::new();
     b.with_userblock(UserblockSize::MIN);
     Unlimited::new("d", &[1, 2, 3], 2).add_to(&mut b);
     b.write(&p).unwrap();
-    let err = session::open_bounded(&p).unwrap_err();
-    let Error::EditUnsupported(actual) = err else {
+
+    let file = session::open_rw(&p).unwrap();
+    let mut ds = file.dataset("d").unwrap();
+    let err = ds.append(&[4i32]).unwrap_err();
+    let Error::AppendInPlaceUnsupported(actual) = err else {
         panic!("{err:?}");
     };
     assert_eq!(
         actual,
-        "bounded read-write access does not support a file with a userblock (non-zero base address); leave MemoryStrategy unset, or pass MemoryStrategy::Auto, to fall back to the whole-file mirror here"
+        "in-place append does not support a file with a userblock (non-zero base address); use Dataset::append_staged"
+    );
+    ds.append_staged(|append| {
+        append.append_i32(&[4, 5]);
+    })
+    .unwrap();
+    drop(ds);
+    file.commit().unwrap();
+    file.close().unwrap();
+
+    assert_eq!(
+        File::open(&p)
+            .unwrap()
+            .dataset("d")
+            .unwrap()
+            .read_i32()
+            .unwrap(),
+        [1, 2, 3, 4, 5]
     );
 }
 
@@ -251,7 +266,7 @@ fn persisted_free_space_file_appends_and_finalizes() {
     file_space::write_persisting_unlimited_i32(&p, 10, 4, 1);
 
     {
-        let file = session::open_bounded(&p).unwrap();
+        let file = session::open_rw(&p).unwrap();
         let mut ds = file.dataset("d").unwrap();
         ds.append(&(10..25).collect::<Vec<i32>>()).unwrap();
         file.close().unwrap();
@@ -296,7 +311,7 @@ fn persisted_free_space_many_appends_one_finalize() {
     file_space::write_persisting_unlimited_i32(&p, 1, 16, 3);
 
     {
-        let file = session::open_bounded(&p).unwrap();
+        let file = session::open_rw(&p).unwrap();
         let mut ds = file.dataset("d").unwrap();
         for start in (1..200).step_by(20) {
             let end = (start + 20).min(200);
@@ -321,7 +336,7 @@ fn persisted_free_space_drop_finalizes() {
     file_space::write_persisting_unlimited_i32(&p, 8, 4, 1);
 
     {
-        let file = session::open_bounded(&p).unwrap();
+        let file = session::open_rw(&p).unwrap();
         let mut ds = file.dataset("d").unwrap();
         ds.append(&(8..16).collect::<Vec<i32>>()).unwrap();
         // Drop without close: the Drop guard runs the finalize best-effort.
@@ -359,7 +374,7 @@ fn persisted_free_space_noop_close_does_not_grow() {
     file_space::write_persisting_unlimited_i32(&p, 8, 4, 1);
     let before = std::fs::metadata(&p).unwrap().len();
 
-    session::open_bounded(&p).unwrap().close().unwrap();
+    session::open_rw(&p).unwrap().close().unwrap();
     assert_eq!(
         std::fs::metadata(&p).unwrap().len(),
         before,
@@ -367,18 +382,13 @@ fn persisted_free_space_noop_close_does_not_grow() {
     );
     // Repeated open/close cycles also leave the size fixed.
     for _ in 0..3 {
-        session::open_bounded(&p).unwrap().close().unwrap();
+        session::open_rw(&p).unwrap().close().unwrap();
     }
     assert_eq!(std::fs::metadata(&p).unwrap().len(), before);
 }
 
-/// A paged file that does NOT persist its free space is refused by the bounded
-/// backend (issue #173 Phase 2): without on-disk managers there is no record of
-/// which pages are metadata vs raw, so bounded appends cannot keep the paging
-/// segregated. A paged file that *does* persist is supported (see
-/// `tests/main/paged_mutation.rs`).
 #[test]
-fn paged_non_persist_is_refused_at_open() {
+fn paged_non_persist_rejects_immediate_append_and_commits_staged_append() {
     let dir = tempfile::tempdir().unwrap();
     let p = dir.path().join("paged_plain.h5");
     let mut b = FileBuilder::new();
@@ -389,13 +399,33 @@ fn paged_non_persist_is_refused_at_open() {
     );
     Unlimited::new("d", &[1, 2, 3], 2).add_to(&mut b);
     b.write(&p).unwrap();
-    let err = session::open_bounded(&p).unwrap_err();
-    let Error::EditUnsupported(actual) = err else {
+
+    let file = session::open_rw(&p).unwrap();
+    let mut ds = file.dataset("d").unwrap();
+    let err = ds.append(&[4i32]).unwrap_err();
+    let Error::AppendInPlaceUnsupported(actual) = err else {
         panic!("unexpected error: {err:?}");
     };
     assert_eq!(
         actual,
-        "bounded editing of PAGE files without persisted free space is unsupported; use MemoryStrategy::Auto or MemoryStrategy::Mirrored for staged edits"
+        "in-place append is not supported on a paged file (H5F_FSPACE_STRATEGY_PAGE) without persisted free space; recreate the file with with_file_space_settings(FileSpaceSettings::new(FileSpaceStrategy::Page).with_persistence(true))"
+    );
+    ds.append_staged(|append| {
+        append.append_i32(&[4, 5]);
+    })
+    .unwrap();
+    drop(ds);
+    file.commit().unwrap();
+    file.close().unwrap();
+
+    assert_eq!(
+        File::open(&p)
+            .unwrap()
+            .dataset("d")
+            .unwrap()
+            .read_i32()
+            .unwrap(),
+        [1, 2, 3, 4, 5]
     );
 }
 
@@ -404,9 +434,8 @@ fn metadata_cache_stays_coherent_across_appends() {
     let dir = tempfile::tempdir().unwrap();
     let p = dir.path().join("cache.h5");
     Unlimited::new("d", &(0..4).collect::<Vec<i32>>(), 4).pure_create(&p);
-    let properties = FileAccessProperties::new()
-        .with_memory_strategy(MemoryStrategy::Bounded)
-        .with_metadata_cache(MetadataCacheConfig::new(256 * 1024));
+    let properties =
+        FileAccessProperties::new().with_metadata_cache(MetadataCacheConfig::new(256 * 1024));
     let file = File::open_rw_with_options(&p, properties).unwrap();
     let mut ds = file.dataset("d").unwrap();
     // Prime the metadata cache with the object-header windows.
@@ -430,7 +459,6 @@ fn appends_report_the_cached_windows_they_invalidate() {
     let p = dir.path().join("mdc_invalidations.h5");
     Unlimited::new("d", &(0..4).collect::<Vec<i32>>(), 4).pure_create(&p);
     let properties = FileAccessProperties::new()
-        .with_memory_strategy(MemoryStrategy::Bounded)
         .with_sync_policy(SyncPolicy::OnClose)
         .with_metadata_cache(MetadataCacheConfig::new(256 * 1024));
     let file = File::open_rw_with_options(&p, properties).unwrap();
@@ -453,28 +481,6 @@ fn appends_report_the_cached_windows_they_invalidate() {
     assert_eq!(ds.read_i32().unwrap(), (0..6).collect::<Vec<_>>());
 }
 
-/// A mirrored session holds the whole file, so there is no metadata cache in
-/// front of it whatever the budget says.
-#[test]
-fn a_mirrored_session_reports_no_metadata_cache() {
-    let dir = tempfile::tempdir().unwrap();
-    let p = dir.path().join("mdc_mirrored.h5");
-    Unlimited::new("d", &(0..4).collect::<Vec<i32>>(), 4).pure_create(&p);
-    let file = File::open_rw_with_options(
-        &p,
-        FileAccessProperties::new()
-            .with_memory_strategy(MemoryStrategy::Mirrored)
-            .with_sync_policy(SyncPolicy::OnClose)
-            .with_metadata_cache(MetadataCacheConfig::new(256 * 1024)),
-    )
-    .unwrap();
-    assert_eq!(
-        file.dataset("d").unwrap().read_i32().unwrap(),
-        vec![0, 1, 2, 3]
-    );
-    assert_eq!(file.metadata_cache_stats(), None);
-}
-
 #[test]
 fn reads_match_streaming_capabilities() {
     let dir = tempfile::tempdir().unwrap();
@@ -488,7 +494,7 @@ fn reads_match_streaming_capabilities() {
     b.add_group(grp.finish());
     b.write(&p).unwrap();
 
-    let file = session::open_bounded(&p).unwrap();
+    let file = session::open_rw(&p).unwrap();
     // Groups, nested paths, and non-append datasets all read.
     assert_eq!(
         file.dataset("grp/nested").unwrap().read_f64().unwrap(),
@@ -516,7 +522,7 @@ fn unaligned_filtered_multi_batch_append_lands_every_element() {
         .pure_create(&p); // one element past a chunk boundary
     const ADDED: i32 = 524_288; // ~2 MiB of i32, several batches
     {
-        let file = session::open_bounded(&p).unwrap();
+        let file = session::open_rw(&p).unwrap();
         let mut ds = file.dataset("d").unwrap();
         ds.append(&(257..257 + ADDED).collect::<Vec<i32>>())
             .unwrap();
@@ -531,7 +537,7 @@ fn unaligned_filtered_multi_batch_append_lands_every_element() {
     // refused before any batch applies, so the file is untouched.
     let before = std::fs::read(&p).unwrap();
     {
-        let file = session::open_bounded(&p).unwrap();
+        let file = session::open_rw(&p).unwrap();
         let mut ds = file.dataset("d").unwrap();
         let mut bytes = vec![0u8; 2 * 1024 * 1024];
         bytes.push(0); // not a whole i32
@@ -548,14 +554,11 @@ fn unaligned_filtered_multi_batch_append_lands_every_element() {
 }
 
 #[test]
-fn chunk_introspection_works_on_bounded_files() {
-    // chunks() walks the chunk index through the file source; on a bounded
-    // (and mirror) file that must go through the engine's store, not the
-    // empty borrowed view.
+fn chunk_introspection_works_on_rw_files() {
     let dir = tempfile::tempdir().unwrap();
     let p = dir.path().join("chunks.h5");
     Unlimited::new("d", &(0..8).collect::<Vec<i32>>(), 4).pure_create(&p);
-    let file = session::open_bounded(&p).unwrap();
+    let file = session::open_rw(&p).unwrap();
     let mut ds = file.dataset("d").unwrap();
     let chunks = ds.chunks().unwrap();
     assert_eq!(chunks.len(), 2);
@@ -564,21 +567,15 @@ fn chunk_introspection_works_on_bounded_files() {
     assert_eq!(chunks.len(), 3);
 }
 
-/// A bounded commit that frees a run reaching end-of-file truncates the file,
-/// which is the one `FileImage` primitive the bounded backing never exercised
-/// before it shared the edit engine: the old bounded store had no `truncate` at
-/// all. The mirror side has a dozen tests for this; this is the bounded one.
-///
-/// Both commits run in one session, because that is what makes the freed run
-/// reach the end: reuse draws only on regions this session freed.
+/// Both commits run in one session so the second commit frees the trailing dataset at EOF.
 #[test]
-fn a_bounded_commit_truncates_when_the_freed_run_reaches_the_end() {
+fn a_commit_truncates_when_the_freed_run_reaches_the_end() {
     let dir = tempfile::tempdir().unwrap();
     let p = dir.path().join("truncate.h5");
     Unlimited::new("d", &(0..4).collect::<Vec<i32>>(), 4).pure_create(&p);
 
     let (grown, shrunk) = {
-        let file = session::open_bounded(&p).unwrap();
+        let file = session::open_rw(&p).unwrap();
         file.root()
             .create_dataset("big", |b| {
                 b.with_i32_data(&(0..2000).collect::<Vec<i32>>())

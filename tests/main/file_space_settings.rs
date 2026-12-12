@@ -8,7 +8,6 @@ use hdf5_pure::FileSpaceSettings;
 use hdf5_pure::FileSpaceStrategy;
 use hdf5_pure::FormatError;
 use hdf5_pure::LibVer;
-use hdf5_pure::MemoryStrategy;
 use hdf5_pure::UserblockSize;
 use rstest::rstest;
 
@@ -155,22 +154,27 @@ fn settings_require_the_1_10_format(#[case] strategy: FileSpaceStrategy) {
 }
 
 #[test]
-fn bounded_creation_rejects_nonpersistent_page_settings_before_writing() {
+fn create_with_options_opens_nonpersistent_page_and_commits_staged_edits() {
     let directory = tempfile::tempdir().unwrap();
     let path = directory.path().join("bounded.h5");
-    let error = File::create_with_options(
+    let file = File::create_with_options(
         &path,
         FileCreateProperties::new()
             .with_file_space_settings(FileSpaceSettings::new(FileSpaceStrategy::Page)),
-        FileAccessProperties::new().with_memory_strategy(MemoryStrategy::Bounded),
+        FileAccessProperties::new(),
     )
-    .unwrap_err();
-    let Error::EditUnsupported(reason) = error else {
-        panic!("expected EditUnsupported, got {error:?}");
-    };
+    .unwrap();
+    file.root()
+        .create_dataset("added", |builder| {
+            builder.with_i32_data(&[1, 2, 3]);
+        })
+        .unwrap();
+    file.commit().unwrap();
+    file.close().unwrap();
+
+    let reopened = File::open(&path).unwrap();
     assert_eq!(
-        reason,
-        "bounded editing of PAGE files without persisted free space is unsupported; use MemoryStrategy::Auto or MemoryStrategy::Mirrored for staged edits"
+        reopened.dataset("added").unwrap().read_i32().unwrap(),
+        [1, 2, 3]
     );
-    assert!(!path.exists());
 }

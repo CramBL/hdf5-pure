@@ -3,8 +3,7 @@ use std::path::Path;
 
 use hdf5_pure::{
     AttrValue, DatasetBuilder, File, FileAccessProperties, FileBuilder, FileSpaceSettings,
-    FileSpaceStrategy, FillTime, FixedAscii, H5Element, Layout, MaxExtent, MemoryStrategy,
-    SyncPolicy,
+    FileSpaceStrategy, FillTime, FixedAscii, H5Element, Layout, MaxExtent, SyncPolicy,
 };
 use libhdf5::Extent;
 use libhdf5::H5Type;
@@ -130,17 +129,16 @@ fn typed_schemas_match_explicit_and_native_storage<T, N>(
 #[rstest]
 #[case::byte_array(
     vec![[0_u8, 128, 255], [1, 2, 3], [4, 5, 6], [7, 8, 9], [10, 11, 12], [13, 14, 15], [16, 17, 18]],
-    core::convert::identity::<[u8; 3]>, FileSpaceStrategy::FsmAggr, MemoryStrategy::Mirrored, SyncPolicy::Always
+    core::convert::identity::<[u8; 3]>, FileSpaceStrategy::FsmAggr, SyncPolicy::Always
 )]
 #[case::ascii(
     ["ab", "", "a\0b", "wxyz", "A", "\x7f", "last"].map(|text| FixedAscii::<4>::new(text).unwrap()).to_vec(),
-    native_ascii, FileSpaceStrategy::Page, MemoryStrategy::Bounded, SyncPolicy::OnClose
+    native_ascii, FileSpaceStrategy::Page, SyncPolicy::OnClose
 )]
 fn typed_fixed_elements_initialize_and_append_batches<T, N>(
     #[case] values: Vec<T>,
     #[case] native_value: fn(T) -> N,
     #[case] strategy: FileSpaceStrategy,
-    #[case] backing: MemoryStrategy,
     #[case] sync: SyncPolicy,
     #[values(
         AppendMode::Immediate,
@@ -187,11 +185,7 @@ fn typed_fixed_elements_initialize_and_append_batches<T, N>(
     }
     let original = std::fs::read(&path).unwrap();
     super::assert_deferred_layout(&path, "schema");
-    let access = || {
-        FileAccessProperties::new()
-            .with_memory_strategy(backing)
-            .with_sync_policy(sync)
-    };
+    let access = || FileAccessProperties::new().with_sync_policy(sync);
     let file = File::open_rw_with_options(&path, access()).unwrap();
     let mut dataset = file.dataset("schema").unwrap();
     let reusable = file.reusable_space_stats().unwrap();

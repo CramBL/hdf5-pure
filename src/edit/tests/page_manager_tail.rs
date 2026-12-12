@@ -22,6 +22,7 @@ use crate::FileSpacePageSize;
 #[cfg(test)]
 use crate::FileSpaceSettings;
 use crate::FormatError;
+use crate::PersistedFreeSpacePolicy;
 use crate::UserblockSize;
 use crate::address::{DecodedStoredAddress, StoredAddress, StoredAddressExt};
 use crate::chunk_index_inplace::Store;
@@ -35,7 +36,6 @@ use crate::source::MetadataCacheConfig;
 use crate::source::OriginalSource;
 use crate::type_builders::DatasetBuilder;
 use crate::{AttrValue, Error, File, FileBuilder, FileLocking, FileSpaceStrategy, SyncPolicy};
-use crate::{MemoryStrategy, PersistedFreeSpacePolicy};
 
 #[rstest]
 #[case::small(512, 0, 1)]
@@ -415,11 +415,10 @@ fn large_measured_manager_lists_do_not_require_page_proportional_header_padding(
     let directory = tempfile::tempdir().unwrap();
     let path = directory.path().join("large-manager.h5");
     fragmented_page_file(&path, FragmentedSections::Large);
-    let mut engine = WriteEngine::open_rw_with_strategy(
+    let mut engine = WriteEngine::open_rw(
         &path,
         MetadataCacheConfig::disabled(),
         FileLocking::Enabled,
-        MemoryStrategy::Bounded,
         PersistedFreeSpacePolicy::Strict,
     )
     .unwrap();
@@ -455,21 +454,16 @@ fn large_measured_manager_lists_do_not_require_page_proportional_header_padding(
     assert_eq!(normalized_owned(reopened_owned), normalized_owned(owned));
 }
 
-#[rstest]
-#[case::bounded(MemoryStrategy::Bounded)]
-#[case::mirrored(MemoryStrategy::Mirrored)]
-fn extension_capacity_is_recovered_and_reclaimed_across_repeated_commits(
-    #[case] memory: MemoryStrategy,
-) {
+#[test]
+fn extension_capacity_is_recovered_and_reclaimed_across_repeated_commits() {
     let directory = tempfile::tempdir().unwrap();
     let path = directory.path().join("owned-extension.h5");
     fragmented_page_file(&path, FragmentedSections::Continued);
     let open = || {
-        WriteEngine::open_rw_with_strategy(
+        WriteEngine::open_rw(
             &path,
             MetadataCacheConfig::disabled(),
             FileLocking::Enabled,
-            memory,
             PersistedFreeSpacePolicy::Strict,
         )
         .unwrap()
@@ -638,23 +632,15 @@ fn extension_capacity_is_recovered_and_reclaimed_across_repeated_commits(
     insta::assert_snapshot!("owned_page_extension", report.finish());
 }
 
-#[rstest]
-#[case::bounded(MemoryStrategy::Bounded)]
-#[case::mirrored(MemoryStrategy::Mirrored)]
-fn a_page_publication_reads_each_protected_extension_chunk_once(#[case] memory: MemoryStrategy) {
+#[test]
+fn a_page_publication_reads_each_protected_extension_chunk_once() {
     let directory = tempfile::tempdir().unwrap();
     let path = directory.path().join("extension-read-cost.h5");
     fragmented_page_file(&path, FragmentedSections::Continued);
     let reads = Arc::new(AtomicU64::new(0));
     let calls = Arc::new(AtomicU64::new(0));
     let mut engine = WriteEngine::open_imaged(&path, Some(FileLocking::Enabled), |handle, len| {
-        let image = match memory {
-            MemoryStrategy::Bounded => {
-                WriteEngine::handle_image(handle, len, MetadataCacheConfig::disabled())
-            }
-            MemoryStrategy::Mirrored => Box::new(WriteEngine::read_mirror(handle)?),
-            MemoryStrategy::Auto => panic!("read accounting requires an explicit backing"),
-        };
+        let image = WriteEngine::handle_image(handle, len, MetadataCacheConfig::disabled());
         Ok(Box::new(
             CountingImage::new(image, reads.clone(), Arc::default()).with_read_calls(calls.clone()),
         ))
@@ -713,7 +699,7 @@ fn a_page_publication_reads_each_protected_extension_chunk_once(#[case] memory: 
     );
     assert_eq!(reads.load(Ordering::Relaxed), source_bytes);
     eprintln!(
-        "{memory:?}: predecessor {} chunks, {} source calls, {} source bytes",
+        "predecessor {} chunks, {} source calls, {} source bytes",
         chunks.len(),
         calls.load(Ordering::Relaxed),
         source_bytes
@@ -721,11 +707,10 @@ fn a_page_publication_reads_each_protected_extension_chunk_once(#[case] memory: 
     assert_manager_allocations_owned(&engine);
     engine.force_sync().unwrap();
     drop(engine);
-    let reopened = WriteEngine::open_rw_with_strategy(
+    let reopened = WriteEngine::open_rw(
         &path,
         MetadataCacheConfig::disabled(),
         FileLocking::Enabled,
-        memory,
         PersistedFreeSpacePolicy::Strict,
     )
     .unwrap();
@@ -737,19 +722,15 @@ fn a_page_publication_reads_each_protected_extension_chunk_once(#[case] memory: 
 #[rstest]
 #[case::operation(false)]
 #[case::session(true)]
-fn page_manager_emission_orders_large_lists_before_later_continuations(
-    #[case] session: bool,
-    #[values(MemoryStrategy::Bounded, MemoryStrategy::Mirrored)] memory: MemoryStrategy,
-) {
+fn page_manager_emission_orders_large_lists_before_later_continuations(#[case] session: bool) {
     let directory = tempfile::tempdir().unwrap();
     let path = directory.path().join("manager-emission.h5");
     let page = 131_072;
     fragmented_page_file_with_page(&path, FragmentedSections::Continued, page);
-    let mut engine = WriteEngine::open_rw_with_strategy(
+    let mut engine = WriteEngine::open_rw(
         &path,
         MetadataCacheConfig::disabled(),
         FileLocking::Enabled,
-        memory,
         PersistedFreeSpacePolicy::Strict,
     )
     .unwrap();
@@ -829,10 +810,6 @@ fn page_manager_emission_orders_large_lists_before_later_continuations(
     assert!(
         (appended..=appended + 4_096).contains(&written),
         "{written}"
-    );
-    assert_eq!(
-        engine.image.as_slice().map(|mirror| mirror.len() as u64),
-        (memory == MemoryStrategy::Mirrored).then_some(end)
     );
     assert_manager_allocations_owned(&engine);
 }

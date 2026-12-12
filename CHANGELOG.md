@@ -53,6 +53,11 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Changed
 
+- **Breaking:** `File::open_rw` and related read-write and SWMR-writer constructors always edit
+  through bounded positioned I/O without buffering the whole file in memory, and read-write opens
+  support files with version 0 or 1 superblocks, userblocks, and nonpersistent paged file-space
+  allocation. These sessions apply configured metadata caches and split large non-SWMR immediate
+  appends into chunk-aligned batches ([#1516](https://github.com/CramBL/hdf5-pure/pull/1516)).
 - **Breaking:** `File::open` and `File::open_with_options` read files on demand with positioned I/O
   without buffering the whole file in memory. Configured metadata caches apply, and reads fetch live
   regions as accessed ([#1515](https://github.com/CramBL/hdf5-pure/pull/1515)).
@@ -87,6 +92,9 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Removed
 
+- **Breaking:** `MemoryStrategy` is removed, with its access property and the type and `File`
+  method that reported a session's backing
+  ([#1516](https://github.com/CramBL/hdf5-pure/pull/1516)).
 - **Breaking:** `File::as_bytes` is removed ([#1515](https://github.com/CramBL/hdf5-pure/pull/1515)).
 
 ### Fixed

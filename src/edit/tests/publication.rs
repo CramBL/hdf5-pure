@@ -27,7 +27,6 @@ use crate::address::StoredAddressExt;
 use crate::dataspace::MaxExtent;
 use crate::edit::AppendBuilder;
 use crate::edit::AppendTarget;
-use crate::edit::MemoryStrategy;
 use crate::edit::SWMR_WRITE_FLAGS;
 use crate::edit::SyncPolicy;
 use crate::edit::WRITE_GATHER_BYTES;
@@ -45,10 +44,8 @@ use crate::superblock::LocatedSuperblock;
 use crate::type_builders::DatasetBuilder;
 use crate::writer::FileBuilder;
 
-#[rstest]
-fn failed_chunk_reservations_preserve_the_published_tree_and_reusable_space(
-    #[values(MemoryStrategy::Bounded, MemoryStrategy::Mirrored)] memory: MemoryStrategy,
-) {
+#[test]
+fn failed_chunk_reservations_preserve_the_published_tree_and_reusable_space() {
     use crate::{FileAccessProperties, OffsetWidth};
     use test_util::disk_log::IoEvent;
 
@@ -67,9 +64,7 @@ fn failed_chunk_reservations_preserve_the_published_tree_and_reusable_space(
     builder.write(&path).unwrap();
     let file = File::open_rw_with_options(
         &path,
-        FileAccessProperties::new()
-            .with_locking(FileLocking::Disabled)
-            .with_memory_strategy(memory),
+        FileAccessProperties::new().with_locking(FileLocking::Disabled),
     )
     .unwrap();
     let Layout::Contiguous {
@@ -239,18 +234,16 @@ fn failed_mixed_overwrites_restore_old_values_before_publication_and_keep_new_va
 fn failed_flag_publication_preserves_the_confirmed_context(
     #[case] prefix: usize,
     #[case] clearing: bool,
-    #[values(MemoryStrategy::Mirrored, MemoryStrategy::Bounded)] backing: MemoryStrategy,
     #[values(false, true)] gathered: bool,
 ) {
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("flags.h5");
     common::build_appendable(&path, 4, 4);
     let original = std::fs::read(&path).unwrap();
-    let mut engine = WriteEngine::open_rw_with_strategy(
+    let mut engine = WriteEngine::open_rw(
         &path,
         MetadataCacheConfig::disabled(),
         FileLocking::Enabled,
-        backing,
         PersistedFreeSpacePolicy::Tolerant,
     )
     .unwrap();
@@ -317,34 +310,12 @@ fn failed_flag_publication_preserves_the_confirmed_context(
 }
 
 #[rstest]
-#[case::legacy(
-    "c/1.8/v1_superblock.h5",
-    SuperblockVersion::One,
-    MemoryStrategy::Mirrored,
-    0
-)]
-#[case::modern(
-    "c/1.8/v2_superblock.h5",
-    SuperblockVersion::Two,
-    MemoryStrategy::Mirrored,
-    0
-)]
-#[case::modern_bounded(
-    "c/1.8/v2_superblock.h5",
-    SuperblockVersion::Two,
-    MemoryStrategy::Bounded,
-    0
-)]
-#[case::modern_userblock(
-    "c/1.8/v2_superblock.h5",
-    SuperblockVersion::Two,
-    MemoryStrategy::Mirrored,
-    512
-)]
+#[case::legacy("c/1.8/v1_superblock.h5", SuperblockVersion::One, 0)]
+#[case::modern("c/1.8/v2_superblock.h5", SuperblockVersion::Two, 0)]
+#[case::modern_userblock("c/1.8/v2_superblock.h5", SuperblockVersion::Two, 512)]
 fn publication_encodes_the_physical_root_once(
     #[case] fixture: &str,
     #[case] version: SuperblockVersion,
-    #[case] backing: MemoryStrategy,
     #[case] userblock: usize,
 ) {
     let directory = tempfile::tempdir().unwrap();
@@ -352,11 +323,10 @@ fn publication_encodes_the_physical_root_once(
     if userblock != 0 {
         test_util_hdf5::userblock::prepend(&path, &vec![0xA5; userblock]);
     }
-    let mut engine = WriteEngine::open_rw_with_strategy(
+    let mut engine = WriteEngine::open_rw(
         &path,
         MetadataCacheConfig::disabled(),
         FileLocking::Enabled,
-        backing,
         PersistedFreeSpacePolicy::Tolerant,
     )
     .unwrap();
@@ -416,17 +386,15 @@ fn publication_rejects_a_physical_root_below_base(#[case] root: u64) {
 
 #[rstest]
 fn context_tracks_root_publication_and_ordered_append(
-    #[values(MemoryStrategy::Mirrored, MemoryStrategy::Bounded)] backing: MemoryStrategy,
     #[values(SyncPolicy::Always, SyncPolicy::OnClose)] sync: SyncPolicy,
 ) {
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("published_context.h5");
     common::build_appendable(&path, 4, 4);
-    let mut engine = WriteEngine::open_rw_with_strategy(
+    let mut engine = WriteEngine::open_rw(
         &path,
         MetadataCacheConfig::disabled(),
         FileLocking::Enabled,
-        backing,
         PersistedFreeSpacePolicy::Tolerant,
     )
     .unwrap();
@@ -1509,14 +1477,8 @@ fn a_page_buffer_changes_no_byte_through_the_bounded_backing() {
         {
             let props = crate::FileAccessProperties::new()
                 .with_sync_policy(SyncPolicy::OnClose)
-                .with_memory_strategy(MemoryStrategy::Bounded)
                 .with_page_buffer_size(page_buffer);
             let file = File::open_rw_with_options(&path, props).unwrap();
-            assert_eq!(
-                file.edit_backing(),
-                Some(crate::EditBacking::Bounded),
-                "{name}: this must exercise the mirrorless backing"
-            );
             let root = file.root();
             for round in 0..4u8 {
                 for t in 0..4 {

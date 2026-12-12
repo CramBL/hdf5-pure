@@ -4,11 +4,9 @@ use std::fs;
 use std::ops::Range;
 use std::path::Path;
 
-use hdf5_pure::EditBacking;
 use hdf5_pure::File;
 use hdf5_pure::FileAccessProperties;
 use hdf5_pure::FileSpaceStrategy;
-use hdf5_pure::MemoryStrategy;
 use hdf5_pure::PersistedFreeSpacePolicy;
 use hdf5_pure::PhysicalAddress;
 use libhdf5::dataset::Layout as NativeLayout;
@@ -28,13 +26,7 @@ use test_util_hdf5::storage;
 #[case::surviving_alias(Removal::SurvivingAlias)]
 fn final_link_commits_reuse_the_original_contiguous_allocation_after_reopen(
     #[case] removal: Removal,
-    #[values(
-        Session::BoundedFsm,
-        Session::BoundedPage,
-        Session::MirroredFsm,
-        Session::MirroredPage
-    )]
-    session: Session,
+    #[values(Session::Fsm, Session::Page)] session: Session,
 ) {
     let path = test_util::temp::temp_path("native-final-links.h5");
     let extent = fixture(&path, session, removal);
@@ -140,8 +132,8 @@ fn final_link_commits_reuse_the_original_contiguous_allocation_after_reopen(
 #[case::containing_group(true)]
 fn unused_named_datatype_unlinks_retain_storage_and_apply_other_count_updates(
     #[case] containing_group: bool,
-    #[values(Session::BoundedFsm, Session::MirroredFsm)] session: Session,
 ) {
+    let session = Session::Fsm;
     let path = test_util::temp::temp_path("native-retained-unlink.h5");
     let native = libhdf5::File::with_options()
         .with_fapl(|properties| {
@@ -250,10 +242,8 @@ fn unused_named_datatype_unlinks_retain_storage_and_apply_other_count_updates(
 #[rstest]
 #[case::dataset(false)]
 #[case::group(true)]
-fn copied_aliases_reclaim_the_complete_independent_payload_after_reopen(
-    #[case] grouped: bool,
-    #[values(Session::BoundedFsm, Session::MirroredFsm)] session: Session,
-) {
+fn copied_aliases_reclaim_the_complete_independent_payload_after_reopen(#[case] grouped: bool) {
+    let session = Session::Fsm;
     let path = test_util::temp::temp_path("native-copied-alias.h5");
     let values = (0..1_024).collect::<Vec<i32>>();
     let native = libhdf5::File::with_options()
@@ -549,32 +539,18 @@ enum Removal {
 
 #[derive(Clone, Copy, Debug)]
 enum Session {
-    BoundedFsm,
-    BoundedPage,
-    MirroredFsm,
-    MirroredPage,
+    Fsm,
+    Page,
 }
 
 impl Session {
     fn open(self, path: &Path) -> File {
-        let memory = match self {
-            Self::BoundedFsm | Self::BoundedPage => MemoryStrategy::Bounded,
-            Self::MirroredFsm | Self::MirroredPage => MemoryStrategy::Mirrored,
-        };
         let file = File::open_rw_with_options(
             path,
             FileAccessProperties::new()
-                .with_memory_strategy(memory)
                 .with_persisted_free_space_policy(PersistedFreeSpacePolicy::Strict),
         )
         .unwrap();
-        assert_eq!(
-            file.edit_backing(),
-            Some(match self {
-                Self::BoundedFsm | Self::BoundedPage => EditBacking::Bounded,
-                Self::MirroredFsm | Self::MirroredPage => EditBacking::Mirrored,
-            })
-        );
         let settings = file.file_space_settings().unwrap().unwrap();
         assert!(settings.persist());
         assert_eq!(settings.threshold(), 1);
@@ -590,7 +566,7 @@ impl Session {
     }
 
     fn paged(self) -> bool {
-        matches!(self, Self::BoundedPage | Self::MirroredPage)
+        matches!(self, Self::Page)
     }
 }
 

@@ -6,11 +6,9 @@ use hdf5_pure::Dataset;
 use hdf5_pure::DatasetCreateProperties;
 use hdf5_pure::Error;
 use hdf5_pure::File;
-use hdf5_pure::FileAccessProperties;
 use hdf5_pure::FileBuilder;
 use hdf5_pure::LossyTailReencoding;
 use hdf5_pure::MaxExtent;
-use hdf5_pure::MemoryStrategy;
 use hdf5_pure::PartialEdgeFiltering;
 use hdf5_pure::ScaleOffset;
 #[cfg(feature = "zfp")]
@@ -136,14 +134,13 @@ fn filtered_lossy_tails_reencode_after_reopening_with_explicit_options(
         AppendWithOptions::StagedRaw
     )]
     append: AppendWithOptions,
-    #[values(MemoryStrategy::Bounded, MemoryStrategy::Mirrored)] memory: MemoryStrategy,
 ) {
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("reencoded_tail.h5");
     filter.create(&path, PartialEdgeFiltering::Apply, &[]);
     let options = AppendOptions::new().with_lossy_tail_reencoding(LossyTailReencoding::Allow);
-    append.reopen(&path, memory, AppendOptions::new(), &[1.5]);
-    append.reopen(&path, memory, options, &[2.5]);
+    append.reopen(&path, AppendOptions::new(), &[1.5]);
+    append.reopen(&path, options, &[2.5]);
     assert_eq!(
         File::open(&path)
             .unwrap()
@@ -153,7 +150,7 @@ fn filtered_lossy_tails_reencode_after_reopening_with_explicit_options(
             .unwrap(),
         [1.5, 2.5]
     );
-    append.reopen(&path, memory, options, &[1.0, 2.0, 3.5]);
+    append.reopen(&path, options, &[1.0, 2.0, 3.5]);
     let completed = File::open(&path)
         .unwrap()
         .dataset("d")
@@ -161,7 +158,7 @@ fn filtered_lossy_tails_reencode_after_reopening_with_explicit_options(
         .chunks()
         .unwrap()[0]
         .clone();
-    append.reopen(&path, memory, options, &[4.5]);
+    append.reopen(&path, options, &[4.5]);
     let file = File::open(&path).unwrap();
     let dataset = file.dataset("d").unwrap();
     assert_eq!(dataset.read_f64().unwrap(), [1.5, 2.5, 1.0, 2.0, 3.5, 4.5]);
@@ -313,7 +310,6 @@ fn lossy_tail_options_preserve_raw_and_lossless_tail_support(#[case] raw_lossy: 
 fn buffered_lossy_tails_reencode_after_flushes_reopening_and_automatic_writes(
     #[case] filter: Filter,
     #[values(BufferedInput::Raw, BufferedInput::Typed)] input: BufferedInput,
-    #[values(MemoryStrategy::Bounded, MemoryStrategy::Mirrored)] memory: MemoryStrategy,
     #[values(false, true)] finish: bool,
 ) {
     let dir = tempfile::tempdir().unwrap();
@@ -322,11 +318,7 @@ fn buffered_lossy_tails_reencode_after_flushes_reopening_and_automatic_writes(
     let options = AppendOptions::new().with_lossy_tail_reencoding(LossyTailReencoding::Allow);
     let complete;
     {
-        let file = File::open_rw_with_options(
-            &path,
-            FileAccessProperties::new().with_memory_strategy(memory),
-        )
-        .unwrap();
+        let file = File::open_rw(&path).unwrap();
         let mut dataset = file.dataset("d").unwrap();
         let mut appender = dataset.buffered_appender_with_options(options).unwrap();
         input.write(&mut appender, &[1.5]).unwrap();
@@ -584,12 +576,8 @@ enum AppendWithOptions {
 }
 
 impl AppendWithOptions {
-    fn reopen(self, path: &Path, memory: MemoryStrategy, options: AppendOptions, values: &[f64]) {
-        let file = File::open_rw_with_options(
-            path,
-            FileAccessProperties::new().with_memory_strategy(memory),
-        )
-        .unwrap();
+    fn reopen(self, path: &Path, options: AppendOptions, values: &[f64]) {
+        let file = File::open_rw(path).unwrap();
         self.write(&file, options, values).unwrap();
     }
 

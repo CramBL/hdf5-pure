@@ -2,8 +2,8 @@ use std::fs;
 use std::path::Path;
 
 use hdf5_pure::{
-    AttrValue, ChunkIndex, EditBacking, File, FileAccessProperties, FileBuilder, FileSpaceSettings,
-    FileSpaceStrategy, Layout, LengthWidth, MemoryStrategy, OffsetWidth, SyncPolicy,
+    AttrValue, ChunkIndex, File, FileAccessProperties, FileBuilder, FileSpaceSettings,
+    FileSpaceStrategy, Layout, LengthWidth, OffsetWidth, SyncPolicy,
 };
 use hdf5_pure_format::__private::{AccessMode, FormatWidths, ParsedObjectHeaderPrefix};
 use rstest::rstest;
@@ -157,12 +157,9 @@ fn measure_copy(
     fs::write(path, baseline).unwrap();
     let file = File::open_rw_with_options(
         path,
-        FileAccessProperties::new()
-            .with_memory_strategy(MemoryStrategy::Bounded)
-            .with_sync_policy(SyncPolicy::OnClose),
+        FileAccessProperties::new().with_sync_policy(SyncPolicy::OnClose),
     )
     .unwrap();
-    assert_eq!(file.edit_backing(), Some(EditBacking::Bounded));
     let ((), stage) = allocation::measure(&format!("{region}_stage"), || {
         match operation {
             CopySource::SameFile => file.copy("values", "copied"),

@@ -28,7 +28,7 @@ use crate::SuperblockVersion;
 use crate::address::{DecodedStoredAddress, StoredAddress, StoredAddressExt};
 use crate::edit::SyncPolicy;
 use crate::edit::analysis::ProtectedCounts;
-use crate::edit::context::SuperblockPublication;
+use crate::edit::context::{EncodedSuperblock, SuperblockPublication};
 use crate::edit::free_snapshot::{FlatProjection, FlatTailLayout};
 use crate::edit::object_header;
 use crate::edit::retirement::{PendingRootFrees, RootRetirement};
@@ -40,10 +40,52 @@ use crate::free_space_manager::EncodedManager;
 use crate::free_space_manager::ManagerProjection;
 use crate::object_graph::ObjectId;
 use crate::source::Source;
+use crate::superblock::Superblock;
 use crate::width::FormatWidths;
 
 mod completion;
 mod storage;
+
+/// Encoded superblock images accepted while verifying a nonpersistent PAGE publication.
+#[derive(Clone, Copy)]
+pub(in crate::edit) enum PagePublicationSuperblocks {
+    /// A publication write is in progress or its barrier failed, so disk bytes may match either
+    /// the pre-publication superblock or the proposed superblock.
+    Attempted {
+        previous: EncodedSuperblock,
+        proposed: EncodedSuperblock,
+    },
+    /// The publication barrier succeeded, so disk bytes must match the published superblock.
+    Published(EncodedSuperblock),
+}
+
+impl PagePublicationSuperblocks {
+    /// Serializes `previous` and pairs it with `publication`'s bytes for an in-progress attempt.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`Error::Format`] if `previous` cannot be serialized.
+    fn from_publication(
+        previous: &Superblock,
+        publication: &SuperblockPublication,
+    ) -> Result<Self, Error> {
+        Ok(Self::Attempted {
+            previous: EncodedSuperblock::encode(previous)?,
+            proposed: publication.encoded(),
+        })
+    }
+
+    /// Returns `true` if `bytes` matches an expected superblock encoding for this publication
+    /// state.
+    fn contains(self, bytes: &[u8]) -> bool {
+        match self {
+            Self::Attempted { previous, proposed } => {
+                bytes == previous.bytes() || bytes == proposed.bytes()
+            }
+            Self::Published(proposed) => bytes == proposed.bytes(),
+        }
+    }
+}
 
 /// Stores the root and address changes after replacement objects have been written.
 pub(super) struct AppliedTree {
@@ -350,6 +392,7 @@ impl WriteEngine {
         if self.fresh_page_boundary.is_some() && self.publication.attempted() {
             self.recover_page_publication()?;
             self.publication = PublicationState::Ready;
+            self.page_publication_superblocks = None;
         }
         Ok(())
     }
@@ -372,7 +415,10 @@ impl WriteEngine {
         let published = &mut bytes[..len];
         self.image
             .read_disk_at(self.context.signature().get(), published)?;
-        if *published != accepted {
+        let authorized = self
+            .page_publication_superblocks
+            .is_some_and(|expected| expected.contains(published));
+        if *published != accepted || !authorized {
             return Err(Error::EditUnsupported(
                 "PAGE publication bytes differ from the session image after a failed write; \
                  close and reopen the file before editing again",
@@ -1330,11 +1376,25 @@ impl WriteEngine {
         publication: SuperblockPublication,
         purpose: PublicationPurpose,
     ) -> Result<(), Error> {
+        let page_superblocks = if self.fresh_page_boundary.is_some() {
+            Some(PagePublicationSuperblocks::from_publication(
+                self.context.superblock(),
+                &publication,
+            )?)
+        } else {
+            None
+        };
+        let proposed = publication.encoded();
         self.publication = PublicationState::Uncertain;
+        self.page_publication_superblocks = page_superblocks;
         self.write_at(self.context.signature().get(), publication.bytes())?;
         self.persistence_barrier(purpose)?;
         self.context.adopt(publication.into_proposed())?;
         self.publication = PublicationState::Published;
+        if self.fresh_page_boundary.is_some() {
+            self.page_publication_superblocks =
+                Some(PagePublicationSuperblocks::Published(proposed));
+        }
         Ok(())
     }
 

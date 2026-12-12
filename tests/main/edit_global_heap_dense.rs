@@ -2,7 +2,7 @@ use std::fs;
 use std::ops::Range;
 use std::path::Path;
 
-use hdf5_pure::{AttrValue, File, FileAccessProperties, MemoryStrategy};
+use hdf5_pure::{AttrValue, File};
 use rstest::rstest;
 use test_util::attribute::{self, Attribute};
 use test_util::bytes;
@@ -26,27 +26,18 @@ const PARENT: u64 = 8_192;
 fn dense_attribute_members_survive_compaction_and_later_root_edits(
     #[case] owner: Owner,
     #[case] removal: Removal,
-    #[values(MemoryStrategy::Bounded, MemoryStrategy::Mirrored)] memory: MemoryStrategy,
 ) {
-    edit_dense_owner(owner, removal, memory, Accounting::Complete);
+    edit_dense_owner(owner, removal, Accounting::Complete);
 }
 
 #[rstest]
 #[case::group(Owner::Group)]
 #[case::dataset(Owner::Dataset)]
-fn contradictory_dense_accounting_retains_the_original_parent(
-    #[case] owner: Owner,
-    #[values(MemoryStrategy::Bounded, MemoryStrategy::Mirrored)] memory: MemoryStrategy,
-) {
-    edit_dense_owner(owner, Removal::Dataset, memory, Accounting::Contradictory);
+fn contradictory_dense_accounting_retains_the_original_parent(#[case] owner: Owner) {
+    edit_dense_owner(owner, Removal::Dataset, Accounting::Contradictory);
 }
 
-fn edit_dense_owner(
-    owner: Owner,
-    removal: Removal,
-    memory: MemoryStrategy,
-    accounting: Accounting,
-) {
+fn edit_dense_owner(owner: Owner, removal: Removal, accounting: Accounting) {
     let path = test_util::temp::temp_path("dense-member-retention.h5");
     let source = DenseOwner::write(&path, owner, removal, accounting);
     let original = fs::read(&path).unwrap();
@@ -62,11 +53,7 @@ fn edit_dense_owner(
             .iter()
             .all(|byte| *byte == 0xcc)
     );
-    let file = File::open_rw_with_options(
-        &path,
-        FileAccessProperties::new().with_memory_strategy(memory),
-    )
-    .unwrap();
+    let file = File::open_rw(&path).unwrap();
     source.assert_values(&file);
     match removal {
         Removal::Dataset => {

@@ -10,7 +10,6 @@ use hdf5_pure::FileSpacePageSize;
 use hdf5_pure::FileSpaceSettings;
 use hdf5_pure::FileSpaceStrategy;
 use hdf5_pure::FilterId;
-use hdf5_pure::MemoryStrategy;
 use hdf5_pure::PersistedFreeSpacePolicy;
 use hdf5_pure::TraversalLimit;
 use hdf5_pure::VariableLengthType;
@@ -208,7 +207,6 @@ fn repack_rebuilds_a_native_persistent_page_files_allocation_policy(
     let output = File::open_rw_with_options(
         &dst,
         FileAccessProperties::new()
-            .with_memory_strategy(MemoryStrategy::Bounded)
             .with_persisted_free_space_policy(PersistedFreeSpacePolicy::Strict),
     )
     .unwrap();

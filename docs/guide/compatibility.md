@@ -277,7 +277,7 @@ The MATLAB complex helpers use the class-6 compound `{real, imag}` convention.
 | Feature | Read | Configure | Detail |
 |---|:---:|:---:|---|
 | `H5F_FSPACE_STRATEGY_FSM_AGGR` | ✅ | ✅ | Aggregation is unavailable in SWMR sessions. |
-| `H5F_FSPACE_STRATEGY_PAGE` | ✅ | ✅ | Without persistence: mirrored staged edits only, with supported attribute storage. Object references, page buffering, and space reuse are unsupported. |
+| `H5F_FSPACE_STRATEGY_PAGE` | ✅ | ✅ | Without persistence: staged edits only, with supported attribute storage. Object references, page buffering, and space reuse are unsupported. |
 | `H5F_FSPACE_STRATEGY_AGGR` | ✅ | ✅ | Deleted object storage remains unavailable for reuse. |
 | `H5F_FSPACE_STRATEGY_NONE` | ✅ | ✅ | Freed storage remains allocated. |
 | Aggregators | ✅ | ✅ | `FsmAggr` and `Aggr` only. Disabled in SWMR under `FsmAggr`. |

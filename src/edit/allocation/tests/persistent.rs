@@ -19,17 +19,16 @@ use crate::source::{BytesSource, MetadataCacheConfig};
 use crate::type_builders::DatasetBuilder;
 use crate::{
     Error, File, FileBuilder, FileLocking, FileSpaceSettings, FileSpaceStrategy, FormatError,
-    MaxExtent, MemoryStrategy, PersistedFreeSpacePolicy, SyncPolicy,
+    MaxExtent, PersistedFreeSpacePolicy, SyncPolicy,
 };
 
 #[rstest]
-#[case::flat_mirror(PersistentStrategy::Flat, MemoryStrategy::Mirrored, SyncPolicy::Always)]
-#[case::flat_bounded(PersistentStrategy::Flat, MemoryStrategy::Bounded, SyncPolicy::OnClose)]
-#[case::page_mirror(PersistentStrategy::Page, MemoryStrategy::Mirrored, SyncPolicy::Always)]
-#[case::page_bounded(PersistentStrategy::Page, MemoryStrategy::Bounded, SyncPolicy::OnClose)]
+#[case::flat_always(PersistentStrategy::Flat, SyncPolicy::Always)]
+#[case::flat_on_close(PersistentStrategy::Flat, SyncPolicy::OnClose)]
+#[case::page_always(PersistentStrategy::Page, SyncPolicy::Always)]
+#[case::page_on_close(PersistentStrategy::Page, SyncPolicy::OnClose)]
 fn provisional_ownership_preserves_every_unissued_hole_interval(
     #[case] strategy: PersistentStrategy,
-    #[case] backing: MemoryStrategy,
     #[case] policy: SyncPolicy,
 ) {
     let directory = tempfile::tempdir().unwrap();
@@ -37,7 +36,7 @@ fn provisional_ownership_preserves_every_unissued_hole_interval(
     let hole = fixture(&path, strategy);
     let mut allocations = Vec::new();
     for cycle in 0..3 {
-        let mut engine = open(&path, backing, policy);
+        let mut engine = open(&path, policy);
         let root = engine.context.superblock().root_group_address;
         let mut store = engine.store();
         let payload = vec![u8::try_from(cycle + 1).unwrap(); 8192];
@@ -79,7 +78,7 @@ fn provisional_ownership_preserves_every_unissued_hole_interval(
             [9; 8192]
         );
         drop(file);
-        let mut reopened = open(&interrupted, backing, policy);
+        let mut reopened = open(&interrupted, policy);
         let mut allocation_store = reopened.store();
         let reused = allocation_store
             .allocate(&vec![41; payload.len()], AllocationClass::Raw)
@@ -135,7 +134,7 @@ fn provisional_ownership_preserves_every_unissued_hole_interval(
             .all(|&range| range == candidate || range.1 - range.0 < length),
         "the fixture has another fitting interval: {free:?}"
     );
-    let mut engine = open(&path, backing, policy);
+    let mut engine = open(&path, policy);
     let mut store = engine.store();
     let allocation = store
         .allocate(
@@ -158,7 +157,7 @@ fn manager_publication_preserves_unrelated_staged_edits(#[case] strategy: Persis
     let directory = tempfile::tempdir().unwrap();
     let path = directory.path().join("staged.h5");
     fixture(&path, strategy);
-    let mut engine = open(&path, MemoryStrategy::Bounded, SyncPolicy::OnClose);
+    let mut engine = open(&path, SyncPolicy::OnClose);
     engine
         .create_group(&ObjectPathBuf::parse("pending"))
         .unwrap();
@@ -187,7 +186,7 @@ fn a_prior_page_buffered_commit_is_issued_before_reuse(#[case] strategy: Persist
     let directory = tempfile::tempdir().unwrap();
     let path = directory.path().join("prior-publication.h5");
     fixture(&path, strategy);
-    let mut engine = open(&path, MemoryStrategy::Bounded, SyncPolicy::OnClose);
+    let mut engine = open(&path, SyncPolicy::OnClose);
     engine.set_page_buffer_size(1 << 20).unwrap();
     let old = crate::superblock::read(engine.disk_bytes().unwrap().as_slice())
         .unwrap()
@@ -253,7 +252,7 @@ fn lifecycle_operations_require_pending_allocation_confirmation(
     let directory = tempfile::tempdir().unwrap();
     let path = directory.path().join("pending-lifecycle.h5");
     fixture(&path, strategy);
-    let mut engine = open(&path, MemoryStrategy::Bounded, SyncPolicy::OnClose);
+    let mut engine = open(&path, SyncPolicy::OnClose);
     engine
         .create_group(&ObjectPathBuf::parse("pending"))
         .unwrap();
@@ -527,12 +526,11 @@ pub(super) fn fixture(path: &Path, strategy: PersistentStrategy) -> (u64, u64) {
     hole
 }
 
-pub(super) fn open(path: &Path, backing: MemoryStrategy, policy: SyncPolicy) -> WriteEngine {
-    let mut engine = WriteEngine::open_rw_with_strategy(
+pub(super) fn open(path: &Path, policy: SyncPolicy) -> WriteEngine {
+    let mut engine = WriteEngine::open_rw(
         path,
         MetadataCacheConfig::disabled(),
         FileLocking::Enabled,
-        backing,
         PersistedFreeSpacePolicy::Strict,
     )
     .unwrap();

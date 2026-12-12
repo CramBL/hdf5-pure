@@ -22,7 +22,6 @@ use test_util_hdf5::file_space::publication;
 
 use crate::File;
 use crate::FileAccessProperties;
-use crate::MemoryStrategy;
 use crate::SyncPolicy;
 use crate::edit::WriteEngine;
 use crate::edit::allocation::State;
@@ -35,27 +34,16 @@ use super::CHUNK;
 use super::Observation;
 
 #[rstest]
-#[case::bounded_flat(MemoryStrategy::Bounded, false)]
-#[case::bounded_page(MemoryStrategy::Bounded, true)]
-#[case::mirrored_flat(MemoryStrategy::Mirrored, false)]
-#[case::mirrored_page(MemoryStrategy::Mirrored, true)]
+#[case::flat(false)]
+#[case::page(true)]
 fn append_reads_and_publication_state_remain_bounded_as_the_session_grows(
-    #[case] backing: MemoryStrategy,
     #[case] paged: bool,
     #[values(false, true)] deferred: bool,
 ) {
     let directory = tempfile::tempdir().unwrap();
-    let short = run(
-        &directory.path().join("short.h5"),
-        backing,
-        paged,
-        deferred,
-        32,
-        16,
-    );
+    let short = run(&directory.path().join("short.h5"), paged, deferred, 32, 16);
     let long = run(
         &directory.path().join("long.h5"),
-        backing,
         paged,
         deferred,
         2048,
@@ -85,10 +73,7 @@ fn append_reads_and_publication_state_remain_bounded_as_the_session_grows(
 }
 
 #[rstest]
-#[case::bounded(MemoryStrategy::Bounded)]
-#[case::mirrored(MemoryStrategy::Mirrored)]
 fn repeated_interrupted_reopens_bound_resources_and_protect_reachable_storage(
-    #[case] backing: MemoryStrategy,
     #[values(false, true)] paged: bool,
     #[values(false, true)] deferred: bool,
 ) {
@@ -96,11 +81,11 @@ fn repeated_interrupted_reopens_bound_resources_and_protect_reachable_storage(
     let path = directory.path().join("reopen.h5");
     let hole = super::pure_fixture(&path, paged, deferred, false);
     let initial = if deferred { 0 } else { CHUNK };
-    let reopen = || recover_interrupted_sessions(&path, &hole, initial, backing);
+    let reopen = || recover_interrupted_sessions(&path, &hole, initial);
     #[cfg(any(target_arch = "x86_64", target_arch = "aarch64"))]
     {
         use test_util::allocation;
-        let region = format!("interrupted_append_{backing:?}_{paged}_{deferred}");
+        let region = format!("interrupted_append_{paged}_{deferred}");
         let ((), measured) = allocation::measure(&region, reopen);
         assert!(measured.live_bytes < 256, "{measured}");
         let (retained, control) =
@@ -111,11 +96,7 @@ fn repeated_interrupted_reopens_bound_resources_and_protect_reachable_storage(
     #[cfg(not(any(target_arch = "x86_64", target_arch = "aarch64")))]
     reopen();
 
-    let file = File::open_rw_with_options(
-        &path,
-        FileAccessProperties::new().with_memory_strategy(backing),
-    )
-    .unwrap();
+    let file = File::open_rw(&path).unwrap();
     let expected: Vec<i32> = (0..i32::try_from(initial + CHUNK).unwrap()).collect();
     file.dataset("d")
         .unwrap()
@@ -132,12 +113,7 @@ fn repeated_interrupted_reopens_bound_resources_and_protect_reachable_storage(
     );
 }
 
-fn recover_interrupted_sessions(
-    path: &Path,
-    hole: &Coverage,
-    initial: usize,
-    backing: MemoryStrategy,
-) {
+fn recover_interrupted_sessions(path: &Path, hole: &Coverage, initial: usize) {
     let root = File::open(path).unwrap().superblock().root_group_address;
     let expected: Vec<i32> = (0..i32::try_from(initial).unwrap()).collect();
     let mut history = Vec::new();
@@ -145,7 +121,7 @@ fn recover_interrupted_sessions(
         let reads = Arc::new(AtomicU64::new(0));
         let calls = Arc::new(AtomicU64::new(0));
         let workload = super::Workload::record_with(path, 1, |values| {
-            let mut engine = open(path, backing, Arc::clone(&reads), Arc::clone(&calls));
+            let mut engine = open(path, Arc::clone(&reads), Arc::clone(&calls));
             engine
                 .set_write_buffering(WriteBuffering::Session {
                     page_size: 4096,
@@ -156,8 +132,7 @@ fn recover_interrupted_sessions(
                 engine,
                 FileAccessProperties::new()
                     .with_metadata_cache(MetadataCacheConfig::disabled())
-                    .with_sync_policy(SyncPolicy::OnClose)
-                    .with_memory_strategy(backing),
+                    .with_sync_policy(SyncPolicy::OnClose),
             )
             .unwrap();
             file.dataset("d").unwrap().append(values).unwrap();
@@ -202,25 +177,13 @@ fn recover_interrupted_sessions(
 ///
 /// Excludes fixture construction, initial appends, free-section queries, and final ownership
 /// inspection from the read totals. Checks publication state after each measured append.
-fn run(
-    path: &Path,
-    backing: MemoryStrategy,
-    paged: bool,
-    deferred: bool,
-    retained_chunks: usize,
-    appends: usize,
-) -> Reads {
+fn run(path: &Path, paged: bool, deferred: bool, retained_chunks: usize, appends: usize) -> Reads {
     super::pure_fixture_with_threshold(path, paged, deferred, 4096, |_| {});
     let initial = if deferred { 0 } else { CHUNK };
     let mut next = initial;
     let read_bytes = Arc::new(AtomicU64::new(0));
     let read_calls = Arc::new(AtomicU64::new(0));
-    let mut engine = open(
-        path,
-        backing,
-        Arc::clone(&read_bytes),
-        Arc::clone(&read_calls),
-    );
+    let mut engine = open(path, Arc::clone(&read_bytes), Arc::clone(&read_calls));
     let first = read_bytes.load(Ordering::Relaxed);
     engine
         .append_inplace_i32(
@@ -318,7 +281,7 @@ fn run(
             .iter()
             .all(|fact| fact.range.end() <= observation.eof)
     );
-    eprintln!("{backing:?}/{paged}/{deferred}/{retained_chunks}/{appends}: {reads:?}");
+    eprintln!("{paged}/{deferred}/{retained_chunks}/{appends}: {reads:?}");
     reads
 }
 
@@ -340,20 +303,9 @@ struct Reads {
 }
 
 /// Opens an unbuffered engine with read counters and the image metadata cache disabled.
-fn open(
-    path: &Path,
-    backing: MemoryStrategy,
-    reads: Arc<AtomicU64>,
-    calls: Arc<AtomicU64>,
-) -> WriteEngine {
+fn open(path: &Path, reads: Arc<AtomicU64>, calls: Arc<AtomicU64>) -> WriteEngine {
     let mut engine = WriteEngine::open_imaged(path, Some(FileLocking::Enabled), |handle, len| {
-        let image = match backing {
-            MemoryStrategy::Bounded => {
-                WriteEngine::handle_image(handle, len, MetadataCacheConfig::disabled())
-            }
-            MemoryStrategy::Mirrored => Box::new(WriteEngine::read_mirror(handle)?),
-            MemoryStrategy::Auto => panic!("resource test requires an explicit backing"),
-        };
+        let image = WriteEngine::handle_image(handle, len, MetadataCacheConfig::disabled());
         Ok(Box::new(
             CountingImage::new(image, reads, Arc::default()).with_read_calls(calls),
         ))
@@ -403,9 +355,7 @@ pub(super) fn threshold_one_workload(path: &Path, chunks: usize, batch: usize) {
     let initial = Observation::read(&fs::read(path).unwrap());
     let file = File::open_rw_with_options(
         path,
-        FileAccessProperties::new()
-            .with_sync_policy(SyncPolicy::OnClose)
-            .with_memory_strategy(MemoryStrategy::Bounded),
+        FileAccessProperties::new().with_sync_policy(SyncPolicy::OnClose),
     )
     .unwrap();
     let initial_sections = file.reusable_free_sections().unwrap().section_count();

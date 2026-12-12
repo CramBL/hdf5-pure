@@ -1,5 +1,4 @@
 use hdf5_pure::Datatype;
-use hdf5_pure::EditBacking;
 use hdf5_pure::Error;
 use hdf5_pure::File;
 use hdf5_pure::FileAccessProperties;
@@ -12,7 +11,6 @@ use hdf5_pure::FormatError;
 use hdf5_pure::LengthWidth;
 use hdf5_pure::LibVer;
 use hdf5_pure::MaxExtent;
-use hdf5_pure::MemoryStrategy;
 use hdf5_pure::OffsetWidth;
 use hdf5_pure::ReferenceType;
 use hdf5_pure::UserblockSize;
@@ -159,12 +157,6 @@ fn creation_returns_an_editable_handle_at_independent_widths(
     #[case] offsets: OffsetWidth,
     #[case] lengths: LengthWidth,
     #[values(
-        MemoryStrategy::Auto,
-        MemoryStrategy::Mirrored,
-        MemoryStrategy::Bounded
-    )]
-    memory: MemoryStrategy,
-    #[values(
         FileSpaceStrategy::None,
         FileSpaceStrategy::Aggr,
         FileSpaceStrategy::FsmAggr,
@@ -183,7 +175,7 @@ fn creation_returns_an_editable_handle_at_independent_widths(
                 strategy,
                 FileSpaceStrategy::FsmAggr | FileSpaceStrategy::Page
             ))),
-        FileAccessProperties::new().with_memory_strategy(memory),
+        FileAccessProperties::new(),
     )
     .unwrap();
     file.root()
@@ -222,8 +214,6 @@ fn creation_returns_an_editable_handle_at_independent_widths(
 fn creation_preflight_preserves_a_destination_for_unsupported_access(
     #[case] offsets: OffsetWidth,
     #[case] lengths: LengthWidth,
-    #[values(AccessConflict::NonpersistentPage, AccessConflict::Userblock)]
-    conflict: AccessConflict,
 ) {
     let directory = tempfile::tempdir().unwrap();
     let path = directory.path().join("preserved.h5");
@@ -232,36 +222,45 @@ fn creation_preflight_preserves_a_destination_for_unsupported_access(
     let properties = FileCreateProperties::new()
         .with_offset_width(offsets)
         .with_length_width(lengths);
-    let (properties, expected) = match conflict {
-        AccessConflict::NonpersistentPage => (
-            properties.with_file_space_settings(
-                FileSpaceSettings::new(FileSpaceStrategy::Page).with_persistence(false),
-            ),
-            "bounded editing of PAGE files without persisted free space is unsupported; use MemoryStrategy::Auto or MemoryStrategy::Mirrored for staged edits",
-        ),
-        AccessConflict::Userblock => (
-            properties.with_userblock(UserblockSize::try_from(512).unwrap()),
-            "a userblock cannot be combined with MemoryStrategy::Bounded: the bounded engine cannot edit a file with a non-zero base address, so creating one this way would write the file and then refuse to open it; drop the userblock, or leave MemoryStrategy unset to mirror this file",
-        ),
-    };
     let error = File::create_with_options(
         &path,
         properties,
-        FileAccessProperties::new().with_memory_strategy(MemoryStrategy::Bounded),
+        FileAccessProperties::new().with_page_buffer_size(4096),
     )
     .unwrap_err();
     let Error::EditUnsupported(reason) = error else {
         panic!("expected EditUnsupported, got {error:?}")
     };
-    assert_eq!(reason, expected);
+    assert_eq!(
+        reason,
+        "a page buffer does nothing under the default SyncPolicy::Always, whose every barrier is an fsync that flushes it, so creating one this way would write the file and then fail to open it; add with_sync_policy(SyncPolicy::OnClose) to the access properties, or drop the page buffer"
+    );
     assert_eq!(std::fs::read(&path).unwrap(), original);
-    let file = File::create_with_options(
-        &path,
-        properties,
-        FileAccessProperties::new().with_memory_strategy(MemoryStrategy::Auto),
-    )
-    .unwrap();
-    assert_eq!(file.edit_backing(), Some(EditBacking::Mirrored));
+}
+
+#[rstest]
+#[case::offset_two(OffsetWidth::Two, LengthWidth::Eight)]
+#[case::length_two(OffsetWidth::Eight, LengthWidth::Two)]
+#[case::both_four(OffsetWidth::Four, LengthWidth::Four)]
+fn creation_supports_nonpersistent_page_and_userblock_widths(
+    #[case] offsets: OffsetWidth,
+    #[case] lengths: LengthWidth,
+    #[values(CreationLayout::NonpersistentPage, CreationLayout::Userblock)] layout: CreationLayout,
+) {
+    let directory = tempfile::tempdir().unwrap();
+    let path = directory.path().join("created.h5");
+    let properties = FileCreateProperties::new()
+        .with_offset_width(offsets)
+        .with_length_width(lengths);
+    let properties = match layout {
+        CreationLayout::NonpersistentPage => properties.with_file_space_settings(
+            FileSpaceSettings::new(FileSpaceStrategy::Page).with_persistence(false),
+        ),
+        CreationLayout::Userblock => {
+            properties.with_userblock(UserblockSize::try_from(512).unwrap())
+        }
+    };
+    let file = File::create_with_options(&path, properties, FileAccessProperties::new()).unwrap();
     file.root()
         .create_dataset("d", |dataset| {
             dataset.with_i32_data(&[11, 13]);
@@ -277,7 +276,7 @@ fn creation_preflight_preserves_a_destination_for_unsupported_access(
 }
 
 #[derive(Clone, Copy, Debug)]
-enum AccessConflict {
+enum CreationLayout {
     NonpersistentPage,
     Userblock,
 }
@@ -289,7 +288,6 @@ fn staged_length_failures_preserve_published_content(
     #[case] failure: LengthFailure,
     #[values(LengthWidth::Two, LengthWidth::Four)] lengths: LengthWidth,
     #[values(OffsetWidth::Two, OffsetWidth::Four, OffsetWidth::Eight)] offsets: OffsetWidth,
-    #[values(MemoryStrategy::Mirrored, MemoryStrategy::Bounded)] memory: MemoryStrategy,
 ) {
     let directory = tempfile::tempdir().unwrap();
     let path = directory.path().join("length-boundary.h5");
@@ -304,7 +302,7 @@ fn staged_length_failures_preserve_published_content(
             .with_offset_width(offsets)
             .with_length_width(lengths)
             .with_file_space_settings(FileSpaceSettings::new(FileSpaceStrategy::None)),
-        FileAccessProperties::new().with_memory_strategy(memory),
+        FileAccessProperties::new(),
     )
     .unwrap();
     file.root()
@@ -315,11 +313,7 @@ fn staged_length_failures_preserve_published_content(
     file.commit().unwrap();
     file.close().unwrap();
     let before = std::fs::read(&path).unwrap();
-    let file = File::open_rw_with_options(
-        &path,
-        FileAccessProperties::new().with_memory_strategy(memory),
-    )
-    .unwrap();
+    let file = File::open_rw(&path).unwrap();
     let error = file
         .root()
         .create_dataset("oversized", |dataset| {
@@ -732,10 +726,7 @@ enum LengthFailure {
 #[rstest]
 #[case::two(LengthWidth::Two)]
 #[case::eight(LengthWidth::Eight)]
-fn oversized_commit_reservations_preserve_the_published_root(
-    #[case] lengths: LengthWidth,
-    #[values(MemoryStrategy::Mirrored, MemoryStrategy::Bounded)] memory: MemoryStrategy,
-) {
+fn oversized_commit_reservations_preserve_the_published_root(#[case] lengths: LengthWidth) {
     let directory = tempfile::tempdir().unwrap();
     let path = directory.path().join("address-boundary.h5");
     let mut builder = FileBuilder::new();
@@ -746,11 +737,7 @@ fn oversized_commit_reservations_preserve_the_published_root(
     builder.create_dataset("kept").with_u8_data(&[11, 13]);
     builder.write(&path).unwrap();
     let before = std::fs::read(&path).unwrap();
-    let file = File::open_rw_with_options(
-        &path,
-        FileAccessProperties::new().with_memory_strategy(memory),
-    )
-    .unwrap();
+    let file = File::open_rw(&path).unwrap();
     let root = file.superblock().root_group_address;
     file.root()
         .create_dataset("oversized", |dataset| {
@@ -789,7 +776,6 @@ fn mismatched_cross_file_copies_preserve_the_destination(
     #[case] offsets: OffsetWidth,
     #[case] lengths: LengthWidth,
     #[values(WidthAxis::Offsets, WidthAxis::Lengths)] axis: WidthAxis,
-    #[values(MemoryStrategy::Mirrored, MemoryStrategy::Bounded)] memory: MemoryStrategy,
 ) {
     let directory = tempfile::tempdir().unwrap();
     let path = directory.path().join("destination.h5");
@@ -799,7 +785,7 @@ fn mismatched_cross_file_copies_preserve_the_destination(
             .with_offset_width(offsets)
             .with_length_width(lengths)
             .with_file_space_settings(FileSpaceSettings::new(FileSpaceStrategy::None)),
-        FileAccessProperties::new().with_memory_strategy(memory),
+        FileAccessProperties::new(),
     )
     .unwrap();
     destination
@@ -811,11 +797,7 @@ fn mismatched_cross_file_copies_preserve_the_destination(
     destination.commit().unwrap();
     destination.close().unwrap();
     let before = std::fs::read(&path).unwrap();
-    let destination = File::open_rw_with_options(
-        &path,
-        FileAccessProperties::new().with_memory_strategy(memory),
-    )
-    .unwrap();
+    let destination = File::open_rw(&path).unwrap();
     let mut source = FileBuilder::new();
     source.with_offset_width(offsets).with_length_width(lengths);
     match axis {

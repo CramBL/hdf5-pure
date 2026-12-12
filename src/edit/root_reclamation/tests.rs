@@ -15,28 +15,25 @@ use crate::FileLocking;
 use crate::FileSpaceSettings;
 use crate::FileSpaceStrategy;
 use crate::FormatError;
-use crate::MemoryStrategy;
 use crate::Object;
 use crate::SyncPolicy;
 use crate::UserblockSize;
 use crate::edit::WriteEngine;
 use crate::image::FileBackend;
 use crate::image::FileImage;
+use crate::image::HandleImage;
 use crate::image::ImageError;
 use crate::image::LoggedStore;
-use crate::image::MirrorImage;
 use crate::image::WriteBuffering;
 use crate::object_path::ObjectPathBuf;
-use crate::source::Source;
+use crate::source::{MetadataCacheConfig, Source};
 use crate::type_builders::DatasetBuilder;
 
 #[rstest]
-#[case::mirrored(MemoryStrategy::Mirrored, 0, false)]
-#[case::bounded(MemoryStrategy::Bounded, 0, false)]
-#[case::userblock(MemoryStrategy::Mirrored, 512, false)]
-#[case::tracked_space(MemoryStrategy::Mirrored, 0, true)]
+#[case::zero_base(0, false)]
+#[case::userblock(512, false)]
+#[case::tracked_space(0, true)]
 fn fixed_width_root_updates_reach_stable_physical_length(
-    #[case] backing: MemoryStrategy,
     #[case] userblock: u64,
     #[case] tracked: bool,
     #[values(1, 200, 4_096, u64::MAX)] threshold: u64,
@@ -59,9 +56,7 @@ fn fixed_width_root_updates_reach_stable_physical_length(
     }
     builder.write(&path).unwrap();
     let original = fs::read(&path).unwrap();
-    let options = FileAccessProperties::new()
-        .with_memory_strategy(backing)
-        .with_sync_policy(SyncPolicy::OnClose);
+    let options = FileAccessProperties::new().with_sync_policy(SyncPolicy::OnClose);
     let mut file = File::open_rw_with_options(&path, options).unwrap();
     if tracked {
         file.root().delete("hole").unwrap();
@@ -226,9 +221,13 @@ fn root_reclamation_failure_preserves_a_readable_committed_root(
         .unwrap()
         .get();
     drop(file);
-    let mut engine = WriteEngine::open_imaged(&path, Some(FileLocking::Enabled), |handle, _| {
+    let mut engine = WriteEngine::open_imaged(&path, Some(FileLocking::Enabled), |handle, len| {
         Ok(Box::new(FailingImage {
-            inner: WriteEngine::read_mirror(handle)?,
+            inner: HandleImage::new(
+                LoggedStore::new(handle),
+                len,
+                MetadataCacheConfig::disabled(),
+            ),
             failure,
             root: root.get(),
             tail,
@@ -348,9 +347,13 @@ fn tail_recycling_failure_preserves_committed_manager_sections(
         manager
     };
     drop(file);
-    let mut engine = WriteEngine::open_imaged(&path, Some(FileLocking::Enabled), |handle, _| {
+    let mut engine = WriteEngine::open_imaged(&path, Some(FileLocking::Enabled), |handle, len| {
         Ok(Box::new(FailingImage {
-            inner: WriteEngine::read_mirror(handle)?,
+            inner: HandleImage::new(
+                LoggedStore::new(handle),
+                len,
+                MetadataCacheConfig::disabled(),
+            ),
             failure,
             root,
             tail,
@@ -465,7 +468,7 @@ enum Failure {
 }
 
 struct FailingImage {
-    inner: MirrorImage<LoggedStore<FileBackend>>,
+    inner: HandleImage<LoggedStore<FileBackend>>,
     failure: Failure,
     root: u64,
     tail: u64,

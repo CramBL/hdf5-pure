@@ -9,13 +9,11 @@ use hdf5_pure::AttrValue;
 use hdf5_pure::DeflateLevel;
 use hdf5_pure::Error;
 use hdf5_pure::File;
-use hdf5_pure::FileAccessProperties;
 use hdf5_pure::FileBuilder;
 use hdf5_pure::FileSpaceSettings;
 use hdf5_pure::FileSpaceStrategy;
 use hdf5_pure::Layout;
 use hdf5_pure::MaxExtent;
-use hdf5_pure::MemoryStrategy;
 use hdf5_pure::PhysicalAddress;
 use hdf5_pure::StoredAddress;
 use hdf5_pure::UserblockSize;
@@ -395,8 +393,7 @@ fn libhdf5_reads_the_workload_hdf5_pure_writes(
 #[case::block_edges(aggregation::BLOCK_EDGES)]
 fn libhdf5_reads_and_mutates_its_classic_file_after_staged_edits(
     #[case] workload: Workload,
-    #[values((MemoryStrategy::Mirrored, 0), (MemoryStrategy::Bounded, 0), (MemoryStrategy::Mirrored, 512))]
-    (backing, userblock): (MemoryStrategy, u64),
+    #[values(0, 512)] userblock: u64,
     #[values(AGGR, FSM_AGGR, PERSISTENT_FSM_AGGR)] strategy: CStrategy,
 ) {
     let directory = tempfile::tempdir().unwrap();
@@ -417,11 +414,7 @@ fn libhdf5_reads_and_mutates_its_classic_file_after_staged_edits(
         .write(&[17])
         .unwrap();
     seed.close().unwrap();
-    let file = File::open_rw_with_options(
-        &path,
-        FileAccessProperties::new().with_memory_strategy(backing),
-    )
-    .unwrap();
+    let file = File::open_rw(&path).unwrap();
     for step in workload.steps {
         step.apply(&file);
         if strategy != PERSISTENT_FSM_AGGR {
@@ -482,7 +475,6 @@ fn libhdf5_reads_and_extends_its_classic_file_after_immediate_appends(
     #[case] initial: usize,
     #[case] chunk: usize,
     #[case] end: usize,
-    #[values(MemoryStrategy::Mirrored, MemoryStrategy::Bounded)] backing: MemoryStrategy,
     #[values(false, true)] filtered: bool,
     #[values(AGGR, FSM_AGGR, PERSISTENT_FSM_AGGR)] strategy: CStrategy,
 ) {
@@ -508,11 +500,7 @@ fn libhdf5_reads_and_extends_its_classic_file_after_immediate_appends(
     dataset.write(&expected[..initial]).unwrap();
     drop(dataset);
     seed.close().unwrap();
-    let file = File::open_rw_with_options(
-        &path,
-        FileAccessProperties::new().with_memory_strategy(backing),
-    )
-    .unwrap();
+    let file = File::open_rw(&path).unwrap();
     file.root()
         .create_dataset("first", |dataset| {
             dataset.with_u8_data(&[17; 16]);
@@ -609,7 +597,6 @@ fn libhdf5_reads_and_extends_its_classic_file_after_immediate_appends(
 
 #[rstest]
 fn libhdf5_fsm_file_reuses_deleted_storage_before_aggregate_spare(
-    #[values(MemoryStrategy::Mirrored, MemoryStrategy::Bounded)] backing: MemoryStrategy,
     #[values(FSM_AGGR, PERSISTENT_FSM_AGGR)] strategy: CStrategy,
 ) {
     let directory = tempfile::tempdir().unwrap();
@@ -642,11 +629,7 @@ fn libhdf5_fsm_file_reuses_deleted_storage_before_aggregate_spare(
         .unwrap();
     seed.link_hard("keep", "alias").unwrap();
     seed.close().unwrap();
-    let file = File::open_rw_with_options(
-        &path,
-        FileAccessProperties::new().with_memory_strategy(backing),
-    )
-    .unwrap();
+    let file = File::open_rw(&path).unwrap();
     file.root()
         .create_dataset("first", |dataset| {
             dataset.with_u8_data(&[17; 64]);

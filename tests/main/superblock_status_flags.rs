@@ -12,8 +12,7 @@ use hdf5_pure::FileSpacePageSize;
 use hdf5_pure::FileSpaceSettings;
 use hdf5_pure::SuperblockStatusFlags;
 use hdf5_pure::{
-    File, FileAccessProperties, FileBuilder, FileLocking, FileSpaceStrategy, MemoryStrategy,
-    WriteMarkPolicy,
+    File, FileAccessProperties, FileBuilder, FileLocking, FileSpaceStrategy, WriteMarkPolicy,
 };
 
 use test_util::superblock;
@@ -73,25 +72,6 @@ fn a_flagged_file_is_refused_by_the_reading_and_writing_opens() {
         err,
         SuperblockStatusFlags::swmr_write_marked(),
         StatusOpen::SourceRead,
-    );
-}
-
-/// The bounded editor reaches the same refusal as the mirrored one: both open the
-/// same engine, and a strategy that picks a backing must not pick a rule.
-#[rstest::rstest]
-#[case::bounded(MemoryStrategy::Bounded)]
-#[case::mirrored(MemoryStrategy::Mirrored)]
-fn both_edit_backings_refuse_a_flagged_file(#[case] strategy: MemoryStrategy) {
-    let dir = tempfile::tempdir().unwrap();
-    let path = dir.path().join("flagged.h5");
-    build_swmr(&path);
-    flag_as_if_crashed(&path);
-
-    let props = FileAccessProperties::new().with_memory_strategy(strategy);
-    test_util_hdf5::assertion::file_marked_in_use(
-        File::open_rw_with_options(&path, props).unwrap_err(),
-        SuperblockStatusFlags::swmr_write_marked(),
-        StatusOpen::Write(&path),
     );
 }
 
@@ -448,8 +428,6 @@ fn the_opt_in_reads_a_flushed_write_marked_file() {
     }
 }
 
-/// The opt-in is a *reader's*. It does not let a second writer join a file a
-/// writer holds, whichever backing that writer would take.
 #[test]
 fn the_opt_in_does_not_unlock_a_read_write_open() {
     let dir = tempfile::tempdir().unwrap();
@@ -461,12 +439,6 @@ fn the_opt_in_does_not_unlock_a_read_write_open() {
     let props = snapshot().with_locking(FileLocking::Disabled);
     test_util_hdf5::assertion::file_marked_in_use(
         File::open_rw_with_options(&path, props).unwrap_err(),
-        SuperblockStatusFlags::write_marked(),
-        StatusOpen::Write(&path),
-    );
-    test_util_hdf5::assertion::file_marked_in_use(
-        File::open_rw_with_options(&path, props.with_memory_strategy(MemoryStrategy::Mirrored))
-            .unwrap_err(),
         SuperblockStatusFlags::write_marked(),
         StatusOpen::Write(&path),
     );

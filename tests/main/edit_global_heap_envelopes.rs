@@ -4,7 +4,7 @@ use std::path::Path;
 
 use hdf5_pure::{
     AddressRange, EditStorageConflict, Error, File, FileAccessProperties, FileLocking, FormatError,
-    MemoryStrategy, PhysicalAddress,
+    PhysicalAddress,
 };
 use rstest::rstest;
 use test_util::global_heap::{self, MIN_COLLECTION_SIZE, Object};
@@ -15,17 +15,12 @@ use test_util_hdf5::global_heap_fixture::{self, Fixture, Form};
 #[rstest]
 #[case::overlapping_collections(Conflict::Overlap)]
 #[case::collection_beyond_source(Conflict::BeyondSource)]
-fn conflicting_heap_envelopes_reject_edits_without_changing_storage(
-    #[case] conflict: Conflict,
-    #[values(MemoryStrategy::Bounded, MemoryStrategy::Mirrored)] memory: MemoryStrategy,
-) {
+fn conflicting_heap_envelopes_reject_edits_without_changing_storage(#[case] conflict: Conflict) {
     let path = test_util::temp::temp_path("conflicting-heap-envelopes.h5");
     let source = Source::write(&path, conflict);
     let file = File::open_rw_with_options(
         &path,
-        FileAccessProperties::new()
-            .with_memory_strategy(memory)
-            .with_locking(FileLocking::Disabled),
+        FileAccessProperties::new().with_locking(FileLocking::Disabled),
     )
     .unwrap();
     let before = fs::read(&path).unwrap();

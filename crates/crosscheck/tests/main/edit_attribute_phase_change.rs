@@ -4,10 +4,7 @@ use std::collections::{BTreeMap, HashMap};
 use std::path::Path;
 use std::str::FromStr;
 
-use hdf5_pure::{
-    AttrValue, Error, File, FileAccessProperties, FormatError, MemoryStrategy, MessageType,
-    PhysicalAddress,
-};
+use hdf5_pure::{AttrValue, Error, File, FormatError, MessageType, PhysicalAddress};
 use hdf5_pure_core::__private::{BaseAddressExt, StoredAddressExt};
 use hdf5_pure_core::BaseAddress;
 use hdf5_pure_core::OffsetWidth;
@@ -304,7 +301,6 @@ fn dense_attribute_deletions_use_stored_policy(
         AttrCreationOrder::Indexed
     )]
     order: AttrCreationOrder,
-    #[values(MemoryStrategy::Bounded, MemoryStrategy::Mirrored)] memory: MemoryStrategy,
 ) {
     let directory = tempfile::tempdir().unwrap();
     let path = directory.path().join("reversion.h5");
@@ -329,11 +325,7 @@ fn dense_attribute_deletions_use_stored_policy(
         .collect();
     removed.sort_unstable();
     {
-        let file = File::open_rw_with_options(
-            &path,
-            FileAccessProperties::new().with_memory_strategy(memory),
-        )
-        .unwrap();
+        let file = File::open_rw(&path).unwrap();
         for &index in &removed {
             owner.remove_attribute(&file, &attr_name(index));
         }
@@ -460,7 +452,6 @@ fn oversized_survivor_keeps_dense_attribute_storage(
         AttrCreationOrder::Indexed
     )]
     order: AttrCreationOrder,
-    #[values(MemoryStrategy::Bounded, MemoryStrategy::Mirrored)] memory: MemoryStrategy,
 ) {
     let directory = tempfile::tempdir().unwrap();
     let path = directory.path().join("oversized-survivor.h5");
@@ -489,11 +480,7 @@ fn oversized_survivor_keeps_dense_attribute_storage(
     expected.insert("large".into(), AttrValue::I64Array(big.clone()));
     assert_eq!(owner.attributes(&File::open(&path).unwrap()), expected);
     {
-        let file = File::open_rw_with_options(
-            &path,
-            FileAccessProperties::new().with_memory_strategy(memory),
-        )
-        .unwrap();
+        let file = File::open_rw(&path).unwrap();
         for index in 0..7 {
             owner.remove_attribute(&file, &attr_name(index));
             expected.remove(&attr_name(index));
@@ -816,10 +803,8 @@ fn repack_preserves_vlen_committed_types_and_nonlexical_creation_order(
     #[case] removed: usize,
     #[values(Owner::Root, Owner::Group, Owner::Dataset)] owner: Owner,
     #[values(
-        Session::BoundedFsm,
-        Session::BoundedPage,
-        Session::MirroredFsm,
-        Session::MirroredPage,
+        Session::Fsm,
+        Session::Page,
         Session::UserblockFsm,
         Session::UserblockPage
     )]
@@ -854,7 +839,7 @@ fn repack_preserves_vlen_committed_types_and_nonlexical_creation_order(
     }
     let settings;
     {
-        let file = File::open_rw_with_options(&source, session.access()).unwrap();
+        let file = File::open_rw(&source).unwrap();
         let value = Value::Ascii("prepared payload".into());
         owner.set_attribute(&file, "a032", value.pure());
         values.insert("a032".into(), value);
@@ -899,7 +884,7 @@ fn repack_preserves_vlen_committed_types_and_nonlexical_creation_order(
     let mut live = Vec::new();
     for round in 0..4 {
         {
-            let file = File::open_rw_with_options(&destination, session.access()).unwrap();
+            let file = File::open_rw(&destination).unwrap();
             for name in &removals {
                 owner.remove_attribute(&file, name);
                 values.remove(name).unwrap();
@@ -918,7 +903,7 @@ fn repack_preserves_vlen_committed_types_and_nonlexical_creation_order(
             .map(|index| format!("repacked{round}_{index}"))
             .collect();
         {
-            let file = File::open_rw_with_options(&destination, session.access()).unwrap();
+            let file = File::open_rw(&destination).unwrap();
             for name in &removals {
                 let value = Value::Integer(i64::try_from(next).unwrap());
                 owner.set_attribute(&file, name, value.pure());
@@ -1024,10 +1009,8 @@ fn repack_keeps_an_oversized_survivor_dense_until_it_is_removed(
 fn attribute_cycles_preserve_values_identity_and_reusable_storage(
     #[values(Owner::Root, Owner::Group, Owner::Dataset)] owner: Owner,
     #[values(
-        Session::BoundedFsm,
-        Session::MirroredFsm,
-        Session::BoundedPage,
-        Session::MirroredPage,
+        Session::Fsm,
+        Session::Page,
         Session::UserblockFsm,
         Session::UserblockPage
     )]
@@ -1041,7 +1024,7 @@ fn attribute_cycles_preserve_values_identity_and_reusable_storage(
     let mut dense_live = Vec::new();
     for round in 0..8 {
         {
-            let file = File::open_rw_with_options(&path, session.access()).unwrap();
+            let file = File::open_rw(&path).unwrap();
             for name in &removals {
                 owner.remove_attribute(&file, name);
                 values.remove(name).unwrap();
@@ -1062,7 +1045,7 @@ fn attribute_cycles_preserve_values_identity_and_reusable_storage(
         let preserved = compact_records(&path, owner);
         let compact_live;
         {
-            let file = File::open_rw_with_options(&path, session.access()).unwrap();
+            let file = File::open_rw(&path).unwrap();
             let value = Value::Integer(i64::try_from(round).unwrap() + 100);
             owner.set_attribute(&file, "a029", value.pure());
             values.insert("a029".into(), value);
@@ -1084,7 +1067,7 @@ fn attribute_cycles_preserve_values_identity_and_reusable_storage(
             .map(|index| format!("cycle{round}_{index:02}"))
             .collect();
         {
-            let file = File::open_rw_with_options(&path, session.access()).unwrap();
+            let file = File::open_rw(&path).unwrap();
             for (index, name) in removals.iter().enumerate() {
                 let value = Value::Integer(i64::try_from(index).unwrap());
                 owner.set_attribute(&file, name, value.pure());
@@ -1112,7 +1095,7 @@ fn attribute_cycles_preserve_values_identity_and_reusable_storage(
 #[rstest]
 fn compact_reversion_preserves_references_and_rejects_dense_promotion(
     #[values(Owner::Root, Owner::Group, Owner::Dataset)] owner: Owner,
-    #[values(Session::BoundedFsm, Session::MirroredPage, Session::UserblockPage)] session: Session,
+    #[values(Session::Fsm, Session::Page, Session::UserblockPage)] session: Session,
 ) {
     let directory = tempfile::tempdir().unwrap();
     let path = directory.path().join("reference-reversion.h5");
@@ -1133,7 +1116,7 @@ fn compact_reversion_preserves_references_and_rejects_dense_promotion(
         Some((32, 24))
     );
     {
-        let file = File::open_rw_with_options(&path, session.access()).unwrap();
+        let file = File::open_rw(&path).unwrap();
         for index in 0..12 {
             owner.remove_attribute(&file, &attr_name(index));
             values.remove(&attr_name(index)).unwrap();
@@ -1189,7 +1172,7 @@ fn compact_reversion_preserves_references_and_rejects_dense_promotion(
         drop(location);
         native.close().unwrap();
     }
-    let file = File::open_rw_with_options(&path, session.access()).unwrap();
+    let file = File::open_rw(&path).unwrap();
     for index in 0..11 {
         owner.set_attribute(
             &file,
@@ -1215,10 +1198,7 @@ fn compact_reversion_preserves_references_and_rejects_dense_promotion(
 #[rstest]
 #[case::compact(false)]
 #[case::dense(true)]
-fn shared_attributes_reject_edits_without_changing_file_bytes(
-    #[case] dense: bool,
-    #[values(MemoryStrategy::Bounded, MemoryStrategy::Mirrored)] memory: MemoryStrategy,
-) {
+fn shared_attributes_reject_edits_without_changing_file_bytes(#[case] dense: bool) {
     let directory = tempfile::tempdir().unwrap();
     let path = directory.path().join("shared-refusal.h5");
     space_ownership::libhdf5_write_shared_storage(&path, SharedStorage::Attribute, dense);
@@ -1250,11 +1230,7 @@ fn shared_attributes_reject_edits_without_changing_file_bytes(
         );
     }
     let before = std::fs::read(&path).unwrap();
-    let file = File::open_rw_with_options(
-        &path,
-        FileAccessProperties::new().with_memory_strategy(memory),
-    )
-    .unwrap();
+    let file = File::open_rw(&path).unwrap();
     file.group("g1").unwrap().remove_attr("shared").unwrap();
     let error = file.commit().unwrap_err();
     if dense {
@@ -1300,27 +1276,15 @@ const SHARED_ELEMENTS: usize = 8_192;
 
 #[derive(Clone, Copy, Debug)]
 enum Session {
-    BoundedFsm,
-    BoundedPage,
-    MirroredFsm,
-    MirroredPage,
+    Fsm,
+    Page,
     UserblockFsm,
     UserblockPage,
 }
 
 impl Session {
-    fn access(self) -> FileAccessProperties {
-        FileAccessProperties::new().with_memory_strategy(match self {
-            Self::BoundedFsm | Self::BoundedPage => MemoryStrategy::Bounded,
-            _ => MemoryStrategy::Mirrored,
-        })
-    }
-
     fn paged(self) -> bool {
-        matches!(
-            self,
-            Self::BoundedPage | Self::MirroredPage | Self::UserblockPage
-        )
+        matches!(self, Self::Page | Self::UserblockPage)
     }
 
     fn userblock(self) -> bool {

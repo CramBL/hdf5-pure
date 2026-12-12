@@ -18,7 +18,6 @@ use crate::FileSpaceSettings;
 use crate::FileSpaceStrategy;
 use crate::FormatError;
 use crate::MaxExtent;
-use crate::MemoryStrategy;
 use crate::PersistedFreeSpacePolicy;
 use crate::UserblockSize;
 use crate::address::StoredAddress;
@@ -29,9 +28,9 @@ use crate::edit::AppendTarget;
 use crate::edit::WriteEngine;
 use crate::image::FileBackend;
 use crate::image::FileImage;
+use crate::image::HandleImage;
 use crate::image::ImageError;
 use crate::image::LoggedStore;
-use crate::image::MirrorImage;
 use crate::image::WriteBuffering;
 use crate::object_path::ObjectPathBuf;
 use crate::source::MetadataCacheConfig;
@@ -43,19 +42,15 @@ use crate::edit::aggregation::ClassicAggregators;
 use crate::edit::aggregation::Extent;
 
 #[rstest]
-#[case::mirror(MemoryStrategy::Mirrored, 0)]
-#[case::bounded(MemoryStrategy::Bounded, 0)]
-#[case::userblock(MemoryStrategy::Mirrored, 512)]
 fn persistent_reuse_precedes_aggregates(
-    #[case] backing: MemoryStrategy,
-    #[case] userblock: u64,
+    #[values(0, 512)] userblock: u64,
     #[values(false, true)] immediate: bool,
     #[values(AllocationClass::Metadata, AllocationClass::Raw)] class: AllocationClass,
 ) {
     let directory = tempfile::tempdir().unwrap();
     let path = directory.path().join("precedence.h5");
     write_file(&path, userblock);
-    let mut engine = open_engine(&path, backing);
+    let mut engine = open_engine(&path);
     engine.delete(&ObjectPathBuf::parse("scratch")).unwrap();
     engine.commit().unwrap();
     let expected = engine.space.allocate(ByteLength::new(64), class).unwrap();
@@ -106,13 +101,7 @@ fn persistent_reuse_precedes_aggregates(
 }
 
 #[rstest]
-#[case::mirror(MemoryStrategy::Mirrored, 0)]
-#[case::bounded(MemoryStrategy::Bounded, 0)]
-#[case::userblock(MemoryStrategy::Mirrored, 512)]
-fn active_spare_is_excluded_until_persistent_settlement(
-    #[case] backing: MemoryStrategy,
-    #[case] userblock: u64,
-) {
+fn active_spare_is_excluded_until_persistent_settlement(#[values(0, 512)] userblock: u64) {
     let directory = tempfile::tempdir().unwrap();
     let path = directory.path().join("settlement.h5");
     let mut builder = FileBuilder::new();
@@ -121,7 +110,7 @@ fn active_spare_is_excluded_until_persistent_settlement(
     );
     builder.with_userblock(UserblockSize::try_from(userblock).unwrap());
     builder.write(&path).unwrap();
-    let mut engine = open_engine(&path, backing);
+    let mut engine = open_engine(&path);
     stage_dataset(&mut engine, "first", 37);
     engine.commit().unwrap();
     let spare = engine.aggregation.unwrap().unused().collect::<Vec<_>>();
@@ -183,7 +172,6 @@ fn active_spare_is_excluded_until_persistent_settlement(
 fn persistent_staged_edits_and_immediate_appends_survive_reopen(
     #[case] chunk: usize,
     #[case] end: usize,
-    #[values(MemoryStrategy::Mirrored, MemoryStrategy::Bounded)] backing: MemoryStrategy,
 ) {
     let directory = tempfile::tempdir().unwrap();
     let path = directory.path().join("lifecycle.h5");
@@ -198,7 +186,7 @@ fn persistent_staged_edits_and_immediate_appends_survive_reopen(
         .with_maxshape(&[MaxExtent::Unlimited])
         .with_chunks(&[chunk as u64]);
     builder.write(&path).unwrap();
-    let mut engine = open_engine(&path, backing);
+    let mut engine = open_engine(&path);
     stage_dataset(&mut engine, "first", 37);
     engine.commit().unwrap();
     let mut batch = AppendBuilder::new();
@@ -225,7 +213,7 @@ fn persistent_staged_edits_and_immediate_appends_survive_reopen(
     expected.extend(vec![11; end - chunk]);
     assert_eq!(file.dataset("values").unwrap().read_u8().unwrap(), expected);
     drop(file);
-    let mut engine = open_engine(&path, backing);
+    let mut engine = open_engine(&path);
     engine.delete(&ObjectPathBuf::parse("first")).unwrap();
     engine.commit().unwrap();
     engine.finalize_persist().unwrap();
@@ -253,9 +241,13 @@ fn persistent_settlement_failure_preserves_publication_order(
     write_file(&path, 0);
     let armed = Arc::new(AtomicBool::new(false));
     let failed = Arc::new(AtomicBool::new(false));
-    let mut engine = WriteEngine::open_imaged(&path, Some(FileLocking::Enabled), |handle, _| {
+    let mut engine = WriteEngine::open_imaged(&path, Some(FileLocking::Enabled), |handle, len| {
         Ok(Box::new(FailingImage {
-            inner: WriteEngine::read_mirror(handle)?,
+            inner: HandleImage::new(
+                LoggedStore::new(handle),
+                len,
+                MetadataCacheConfig::disabled(),
+            ),
             failure,
             armed: armed.clone(),
             failed: failed.clone(),
@@ -323,7 +315,7 @@ fn abandoned_persistent_spare_uses_threshold(#[case] threshold: u64, #[case] tra
             .with_threshold(threshold),
     );
     builder.write(&path).unwrap();
-    let mut engine = open_engine(&path, MemoryStrategy::Mirrored);
+    let mut engine = open_engine(&path);
     let start = engine.image.len();
     for (class, bytes) in [
         (AllocationClass::Metadata, vec![19; 2000]),
@@ -369,9 +361,13 @@ fn ownership_publication_failure_preserves_known_free_space(
     write_file(&path, 0);
     let armed = Arc::new(AtomicBool::new(false));
     let failed = Arc::new(AtomicBool::new(false));
-    let mut engine = WriteEngine::open_imaged(&path, Some(FileLocking::Enabled), |handle, _| {
+    let mut engine = WriteEngine::open_imaged(&path, Some(FileLocking::Enabled), |handle, len| {
         Ok(Box::new(FailingImage {
-            inner: WriteEngine::read_mirror(handle)?,
+            inner: HandleImage::new(
+                LoggedStore::new(handle),
+                len,
+                MetadataCacheConfig::disabled(),
+            ),
             failure,
             armed: armed.clone(),
             failed: failed.clone(),
@@ -437,9 +433,13 @@ fn releasing_spare_for_a_deletion_preserves_ownership_on_failure(
     write_file(&path, 0);
     let armed = Arc::new(AtomicBool::new(false));
     let failed = Arc::new(AtomicBool::new(false));
-    let mut engine = WriteEngine::open_imaged(&path, Some(FileLocking::Enabled), |handle, _| {
+    let mut engine = WriteEngine::open_imaged(&path, Some(FileLocking::Enabled), |handle, len| {
         Ok(Box::new(FailingImage {
-            inner: WriteEngine::read_mirror(handle)?,
+            inner: HandleImage::new(
+                LoggedStore::new(handle),
+                len,
+                MetadataCacheConfig::disabled(),
+            ),
             failure,
             armed: armed.clone(),
             failed: failed.clone(),
@@ -511,7 +511,7 @@ enum Failure {
 }
 
 struct FailingImage {
-    inner: MirrorImage<LoggedStore<FileBackend>>,
+    inner: HandleImage<LoggedStore<FileBackend>>,
     failure: Failure,
     armed: Arc<AtomicBool>,
     failed: Arc<AtomicBool>,
@@ -678,12 +678,11 @@ fn write_file(path: &Path, userblock: u64) {
     builder.write(path).unwrap();
 }
 
-fn open_engine(path: &Path, backing: MemoryStrategy) -> WriteEngine {
-    WriteEngine::open_rw_with_strategy(
+fn open_engine(path: &Path) -> WriteEngine {
+    WriteEngine::open_rw(
         path,
         MetadataCacheConfig::default(),
         FileLocking::Enabled,
-        backing,
         PersistedFreeSpacePolicy::Tolerant,
     )
     .unwrap()

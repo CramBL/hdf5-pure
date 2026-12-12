@@ -17,7 +17,6 @@ use crate::FileLocking;
 use crate::FileSpacePageSize;
 use crate::FileSpaceSettings;
 use crate::FileSpaceStrategy;
-use crate::MemoryStrategy;
 use crate::PersistedFreeSpacePolicy;
 use crate::PhysicalAddress;
 use crate::SyncPolicy;
@@ -280,7 +279,6 @@ fn provider_emission_reuses_one_buffer_without_collecting_payloads(#[case] count
         [],
     )
     .unwrap();
-    assert!(engine.image.as_slice().is_none());
     let provider = Provider::new(count, 1_024, ProviderFailure::None);
     let prepared = prepared(count, 1_024);
     let (message, measured) =
@@ -346,11 +344,10 @@ fn engine() -> (tempfile::TempDir, WriteEngine, Vec<Extent>) {
     );
     builder.create_dataset("kept").with_i32_data(&[31; 16]);
     builder.write(&path).unwrap();
-    let mut engine = WriteEngine::open_rw_with_strategy(
+    let mut engine = WriteEngine::open_rw(
         &path,
         MetadataCacheConfig::disabled(),
         FileLocking::Enabled,
-        MemoryStrategy::Bounded,
         PersistedFreeSpacePolicy::Strict,
     )
     .unwrap();

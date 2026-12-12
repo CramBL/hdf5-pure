@@ -13,8 +13,8 @@ use hdf5_pure::FileSpaceSettings;
 use hdf5_pure::FixedPointType;
 use hdf5_pure::UserblockSize;
 use hdf5_pure::{
-    AttrValue, CompoundTypeBuilder, Datatype, DatatypeByteOrder, File, FileAccessProperties,
-    FileBuilder, FileSpaceStrategy, Group, MemoryStrategy, Object, ReferenceType,
+    AttrValue, CompoundTypeBuilder, Datatype, DatatypeByteOrder, File, FileBuilder,
+    FileSpaceStrategy, Group, Object, ReferenceType,
 };
 
 use rstest::rstest;
@@ -83,10 +83,7 @@ fn a_reference_to_a_group_follows_it_when_the_group_gains_a_child() {
 #[rstest]
 #[case::without_heap_candidate(false)]
 #[case::with_heap_candidate(true)]
-fn a_reference_to_a_dataset_follows_its_relocating_attribute_edit(
-    #[case] heap_candidate: bool,
-    #[values(MemoryStrategy::Bounded, MemoryStrategy::Mirrored)] backing: MemoryStrategy,
-) {
+fn a_reference_to_a_dataset_follows_its_relocating_attribute_edit(#[case] heap_candidate: bool) {
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("dataset_target.h5");
 
@@ -99,11 +96,7 @@ fn a_reference_to_a_dataset_follows_its_relocating_attribute_edit(
     b.write(&path).unwrap();
 
     // An attribute edit rewrites the dataset's header elsewhere.
-    let session = File::open_rw_with_options(
-        &path,
-        FileAccessProperties::new().with_memory_strategy(backing),
-    )
-    .unwrap();
+    let session = File::open_rw(&path).unwrap();
     let original = session.dataset("refs").unwrap().read_raw().unwrap();
     session
         .dataset("target")

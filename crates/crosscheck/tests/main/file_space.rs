@@ -25,7 +25,6 @@ use hdf5_pure::FreeSections;
 use hdf5_pure::FreeSpaceManagerRole;
 use hdf5_pure::Layout;
 use hdf5_pure::MaxExtent;
-use hdf5_pure::MemoryStrategy;
 use hdf5_pure::MessageType;
 use hdf5_pure::PersistedFreeSections;
 use hdf5_pure::PersistedFreeSpacePolicy;
@@ -451,7 +450,6 @@ enum RootContent {
 #[case::dataset_string(RootContent::DatasetString)]
 fn deleting_a_native_root_self_link_preserves_live_values_and_heap_bytes(
     #[case] content: RootContent,
-    #[values(MemoryStrategy::Bounded, MemoryStrategy::Mirrored)] memory: MemoryStrategy,
 ) {
     let directory = tempfile::tempdir().unwrap();
     let path = directory.path().join("delete-root-self-link.h5");
@@ -490,8 +488,7 @@ fn deleting_a_native_root_self_link_preserves_live_values_and_heap_bytes(
         usize::from(!matches!(content, RootContent::Numeric))
     );
 
-    let properties = FileAccessProperties::new().with_memory_strategy(memory);
-    let file = File::open_rw_with_options(&path, properties).unwrap();
+    let file = File::open_rw(&path).unwrap();
     file.root().delete("self").unwrap();
     file.commit().unwrap();
     assert!(!file.has_staged_edits());
@@ -2641,13 +2638,9 @@ fn libhdf5_truncates_the_maximum_section_size_and_writes_section_sizes_as_wide_a
 }
 
 #[rstest]
-#[case::bounded(MemoryStrategy::Bounded, 0)]
-#[case::mirrored(MemoryStrategy::Mirrored, 0)]
-#[case::auto(MemoryStrategy::Auto, 0)]
-#[case::mirrored_userblock(MemoryStrategy::Mirrored, 4096)]
-#[case::auto_userblock(MemoryStrategy::Auto, 4096)]
+#[case::zero_base(0)]
+#[case::userblock(4096)]
 fn strict_persisted_open_recovers_libhdf5_managers(
-    #[case] memory: MemoryStrategy,
     #[case] userblock: u64,
     #[values(false, true)] paged: bool,
 ) {
@@ -2686,11 +2679,11 @@ fn strict_persisted_open_recovers_libhdf5_managers(
     native.unlink("b").unwrap();
     native.close().unwrap();
     std::fs::copy(&path, &tolerant_path).unwrap();
-    let properties = FileAccessProperties::new().with_memory_strategy(memory);
-    let tolerant = File::open_rw_with_options(&tolerant_path, properties).unwrap();
+    let tolerant = File::open_rw(&tolerant_path).unwrap();
     let strict = File::open_rw_with_options(
         &path,
-        properties.with_persisted_free_space_policy(PersistedFreeSpacePolicy::Strict),
+        FileAccessProperties::new()
+            .with_persisted_free_space_policy(PersistedFreeSpacePolicy::Strict),
     )
     .unwrap();
     let reusable = strict.reusable_free_sections().unwrap();
@@ -4502,7 +4495,7 @@ fn c_library_reads_our_bounded_mutated_paged_file() {
     // Create with one chunk, then bounded-append to 5000 rows.
     paged::write_unlimited_i32(&path, 4096, true, 64, 64);
     {
-        let file = session::open_bounded(&path).unwrap();
+        let file = session::open_rw(&path).unwrap();
         let mut ds = file.dataset("d").unwrap();
         ds.append(&(64..5000).collect::<Vec<i32>>()).unwrap();
         file.close().unwrap();
@@ -4907,7 +4900,7 @@ fn pure_bounded_mutates_c_created_paged_file() {
 
     // hdf5-pure grows the C-created paged file.
     {
-        let file = session::open_bounded(&path).unwrap();
+        let file = session::open_rw(&path).unwrap();
         let mut ds = file.dataset("d").unwrap();
         ds.append(&(64..4000).collect::<Vec<i32>>()).unwrap();
         file.close().unwrap();

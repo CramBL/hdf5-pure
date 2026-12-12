@@ -16,7 +16,6 @@ use test_util_hdf5::object_copy::{self, ReferenceSite};
 use crate::AttrValue;
 use crate::ChunkIndex;
 use crate::DeflateLevel;
-use crate::EditBacking;
 use crate::Error;
 use crate::File;
 use crate::FileAccessProperties;
@@ -29,7 +28,6 @@ use crate::FormatError;
 use crate::Layout;
 use crate::LibVer;
 use crate::MaxExtent;
-use crate::MemoryStrategy;
 use crate::PersistedFreeSpacePolicy;
 use crate::PhysicalAddress;
 use crate::SuperblockVersion;
@@ -55,7 +53,6 @@ use crate::width::{FormatWidths, LengthWidth, OffsetWidth};
 fn finite_mutations_preserve_native_values_widths_and_space(
     #[case] offsets: OffsetWidth,
     #[case] lengths: LengthWidth,
-    #[values(MemoryStrategy::Mirrored, MemoryStrategy::Bounded)] backing: MemoryStrategy,
     #[values(
         FileSpaceStrategy::None,
         FileSpaceStrategy::Aggr,
@@ -69,7 +66,6 @@ fn finite_mutations_preserve_native_values_widths_and_space(
 ) {
     numeric_lifecycle(
         FormatWidths { offsets, lengths },
-        backing,
         strategy,
         producer,
         Index::Finite(index),
@@ -83,7 +79,6 @@ fn finite_mutations_preserve_native_values_widths_and_space(
 #[case::eight(OffsetWidth::Eight)]
 fn extensible_mutations_preserve_native_values_widths_and_space(
     #[case] offsets: OffsetWidth,
-    #[values(MemoryStrategy::Mirrored, MemoryStrategy::Bounded)] backing: MemoryStrategy,
     #[values(
         FileSpaceStrategy::None,
         FileSpaceStrategy::Aggr,
@@ -99,7 +94,6 @@ fn extensible_mutations_preserve_native_values_widths_and_space(
             offsets,
             lengths: LengthWidth::Eight,
         },
-        backing,
         strategy,
         producer,
         Index::Extensible,
@@ -120,7 +114,6 @@ fn extensible_mutations_preserve_native_values_widths_and_space(
 fn dense_metadata_copies_and_heaps_preserve_native_values_and_widths(
     #[case] offsets: OffsetWidth,
     #[case] lengths: LengthWidth,
-    #[values(MemoryStrategy::Mirrored, MemoryStrategy::Bounded)] backing: MemoryStrategy,
     #[values(FileSpaceStrategy::FsmAggr, FileSpaceStrategy::Page)] strategy: FileSpaceStrategy,
     #[values(Producer::Native, Producer::Rust)] producer: Producer,
 ) {
@@ -142,7 +135,6 @@ fn dense_metadata_copies_and_heaps_preserve_native_values_and_widths(
     source.write(&source_path).unwrap();
     let source = File::open(&source_path).unwrap();
     let access = FileAccessProperties::new()
-        .with_memory_strategy(backing)
         .with_persisted_free_space_policy(PersistedFreeSpacePolicy::Strict);
     let file = File::open_rw_with_options(&path, access).unwrap();
     let group = file.group("g").unwrap();
@@ -415,20 +407,20 @@ fn finite_all_ones_maxima_remain_finite_in_both_libraries(
 #[case::eight_two(OffsetWidth::Eight, LengthWidth::Two)]
 #[case::eight_four(OffsetWidth::Eight, LengthWidth::Four)]
 #[case::eight_eight(OffsetWidth::Eight, LengthWidth::Eight)]
-fn mirrored_variants_preserve_narrow_native_values_and_domains(
+fn nonpersistent_page_and_userblock_preserve_narrow_native_values_and_domains(
     #[case] offsets: OffsetWidth,
     #[case] lengths: LengthWidth,
-    #[values(MirroredCase::NonpersistentPage, MirroredCase::Userblock)] layout: MirroredCase,
-    #[values(MemoryStrategy::Auto, MemoryStrategy::Mirrored)] backing: MemoryStrategy,
+    #[values(StagedOnlyLayout::NonpersistentPage, StagedOnlyLayout::Userblock)]
+    layout: StagedOnlyLayout,
     #[values(Producer::Native, Producer::Rust)] producer: Producer,
 ) {
     let directory = tempfile::tempdir().unwrap();
-    let path = directory.path().join("mirrored.h5");
+    let path = directory.path().join("staged-only.h5");
     let (settings, base) = match layout {
-        MirroredCase::NonpersistentPage => {
+        StagedOnlyLayout::NonpersistentPage => {
             (settings(FileSpaceStrategy::Page).with_persistence(false), 0)
         }
-        MirroredCase::Userblock => (settings(FileSpaceStrategy::FsmAggr), 512),
+        StagedOnlyLayout::Userblock => (settings(FileSpaceStrategy::FsmAggr), 512),
     };
     create_with_base(
         &path,
@@ -441,12 +433,7 @@ fn mirrored_variants_preserve_narrow_native_values_and_domains(
     );
     let mut end = 1;
     for cycle in 0_u32..2 {
-        let file = File::open_rw_with_options(
-            &path,
-            FileAccessProperties::new().with_memory_strategy(backing),
-        )
-        .unwrap();
-        assert_eq!(file.edit_backing(), Some(EditBacking::Mirrored));
+        let file = File::open_rw(&path).unwrap();
         let mut target = file.dataset("series").unwrap();
         target
             .append_staged(|append| {
@@ -481,7 +468,7 @@ fn mirrored_variants_preserve_narrow_native_values_and_domains(
 }
 
 #[derive(Clone, Copy, Debug)]
-enum MirroredCase {
+enum StagedOnlyLayout {
     NonpersistentPage,
     Userblock,
 }
@@ -496,13 +483,12 @@ enum MirroredCase {
 #[case::eight_two(OffsetWidth::Eight, LengthWidth::Two)]
 #[case::eight_four(OffsetWidth::Eight, LengthWidth::Four)]
 #[case::eight_eight(OffsetWidth::Eight, LengthWidth::Eight)]
-fn legacy_reference_copy_policies_preserve_the_native_source(
+fn legacy_reference_copies_preserve_the_native_source(
     #[case] offsets: OffsetWidth,
     #[case] lengths: LengthWidth,
-    #[values(MemoryStrategy::Mirrored, MemoryStrategy::Bounded)] backing: MemoryStrategy,
     #[values(ReferenceSite::Dataset, ReferenceSite::Attribute)] site: ReferenceSite,
 ) {
-    legacy_reference_copy(FormatWidths { offsets, lengths }, backing, site);
+    legacy_reference_copy(FormatWidths { offsets, lengths }, site);
 }
 
 #[rstest]
@@ -518,7 +504,6 @@ fn legacy_reference_copy_policies_preserve_the_native_source(
 fn failed_narrow_commits_keep_the_published_root_and_live_values(
     #[case] offsets: OffsetWidth,
     #[case] lengths: LengthWidth,
-    #[values(MemoryStrategy::Mirrored, MemoryStrategy::Bounded)] backing: MemoryStrategy,
     #[values(FileSpaceStrategy::FsmAggr, FileSpaceStrategy::Page)] strategy: FileSpaceStrategy,
     #[values(Producer::Native, Producer::Rust)] producer: Producer,
 ) {
@@ -533,7 +518,6 @@ fn failed_narrow_commits_keep_the_published_root_and_live_values(
         false,
     );
     let access = FileAccessProperties::new()
-        .with_memory_strategy(backing)
         .with_persisted_free_space_policy(PersistedFreeSpacePolicy::Strict);
     let edited = File::open_rw_with_options(&path, access).unwrap();
     edited
@@ -641,21 +625,17 @@ fn failed_narrow_commits_keep_the_published_root_and_live_values(
 #[case::two(OffsetWidth::Two)]
 #[case::four(OffsetWidth::Four)]
 #[case::eight(OffsetWidth::Eight)]
-fn dense_legacy_reference_copy_policies_preserve_the_native_source(
-    #[case] offsets: OffsetWidth,
-    #[values(MemoryStrategy::Mirrored, MemoryStrategy::Bounded)] backing: MemoryStrategy,
-) {
+fn dense_legacy_reference_copies_preserve_the_native_source(#[case] offsets: OffsetWidth) {
     legacy_reference_copy(
         FormatWidths {
             offsets,
             lengths: LengthWidth::Eight,
         },
-        backing,
         ReferenceSite::DenseAttribute,
     );
 }
 
-fn legacy_reference_copy(widths: FormatWidths, backing: MemoryStrategy, site: ReferenceSite) {
+fn legacy_reference_copy(widths: FormatWidths, site: ReferenceSite) {
     let FormatWidths { offsets, lengths } = widths;
     let directory = tempfile::tempdir().unwrap();
     let path = directory.path().join("references.h5");
@@ -671,11 +651,7 @@ fn legacy_reference_copy(widths: FormatWidths, backing: MemoryStrategy, site: Re
     }
     object_copy::assert_legacy_reference(&path, site, 7);
     let before = std::fs::read(&path).unwrap();
-    let edited = File::open_rw_with_options(
-        &path,
-        FileAccessProperties::new().with_memory_strategy(backing),
-    )
-    .unwrap();
+    let edited = File::open_rw(&path).unwrap();
     assert_reference_attribute_storage(&edited, &before, site);
     edited.copy("target", "copied").unwrap();
     if offsets == OffsetWidth::Eight {
@@ -756,7 +732,6 @@ fn assert_reference_attribute_storage(file: &File, bytes: &[u8], site: Reference
 fn version_two_files_preserve_independent_widths_during_public_edits(
     #[case] offsets: OffsetWidth,
     #[case] lengths: LengthWidth,
-    #[values(MemoryStrategy::Mirrored, MemoryStrategy::Bounded)] backing: MemoryStrategy,
     #[values(Producer::Native, Producer::Rust)] producer: Producer,
 ) {
     let directory = tempfile::tempdir().unwrap();
@@ -781,11 +756,7 @@ fn version_two_files_preserve_independent_widths_during_public_edits(
             builder.write(&path).unwrap();
         }
     }
-    let edited = File::open_rw_with_options(
-        &path,
-        FileAccessProperties::new().with_memory_strategy(backing),
-    )
-    .unwrap();
+    let edited = File::open_rw(&path).unwrap();
     assert_eq!(edited.superblock().version(), SuperblockVersion::Two);
     edited
         .root()
@@ -889,7 +860,6 @@ fn assert_dense(file: &File, dense: bool) {
 
 fn numeric_lifecycle(
     widths: FormatWidths,
-    backing: MemoryStrategy,
     strategy: FileSpaceStrategy,
     producer: Producer,
     index: Index,
@@ -908,7 +878,6 @@ fn numeric_lifecycle(
         let edited = File::open_rw_with_options(
             &path,
             FileAccessProperties::new()
-                .with_memory_strategy(backing)
                 .with_persisted_free_space_policy(PersistedFreeSpacePolicy::Strict),
         )
         .unwrap();

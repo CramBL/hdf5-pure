@@ -64,8 +64,7 @@ use crate::width::{FormatWidths, LengthWidth, OffsetWidth};
 ///
 /// A `*Properties` type models one whole HDF5 property list, so every setting on it is looked up
 /// in the type's table, the few with no C counterpart at all included
-/// ([`with_memory_strategy`](crate::FileAccessProperties::with_memory_strategy),
-/// [`with_sync_policy`](crate::FileAccessProperties::with_sync_policy)), which the tables mark as
+/// ([`with_sync_policy`](crate::FileAccessProperties::with_sync_policy)), which the tables mark as
 /// such. Four types end in that suffix: [`FileCreateProperties`](Self) (`fcpl`),
 /// [`FileAccessProperties`](crate::FileAccessProperties) (`fapl`),
 /// [`DatasetCreateProperties`](crate::DatasetCreateProperties) (`dcpl`), and
@@ -115,10 +114,10 @@ use crate::width::{FormatWidths, LengthWidth, OffsetWidth};
 /// [`FileBuilder::with_create_properties`](crate::FileBuilder::with_create_properties).
 /// [`File::create_with_options(path, fcpl, fapl)`](crate::File::create_with_options) applies them
 /// on the owned-handle path, mirroring `H5Fcreate(name, flags, fcpl_id, fapl_id)`. It returns an
-/// open read-write handle. The constructor rejects
-/// [`MemoryStrategy::Bounded`](crate::MemoryStrategy::Bounded) combined with nonpersistent paged
-/// settings or a userblock before writing. The editor preserves the selected address and length
-/// widths.
+/// open read-write handle. The constructor rejects incompatible page-buffer combinations before
+/// writing, including a page buffer with [`SyncPolicy::Always`](crate::SyncPolicy::Always),
+/// nonpersistent paged settings, or bounds below [`LibVer::V110`]. The
+/// editor preserves the selected address and length widths.
 ///
 /// [`FileSpaceSettings`] configures the file-space rows below. Apply the value with
 /// [`with_file_space_settings`](Self::with_file_space_settings). The writer uses separate metadata
@@ -162,11 +161,11 @@ use crate::width::{FormatWidths, LengthWidth, OffsetWidth};
 ///
 /// The limits that come with it:
 ///
-/// - Persistent paged files support staged commits and immediate appends through mirrored or
-///   bounded editing, subject to the access-mode restrictions. Nonpersistent paged files require
-///   mirrored editing and support eligible staged commits, with new allocations in fresh pages.
-///   Immediate appends are unsupported. The [editing guide](crate::_guide::editing) gives the
-///   attribute-storage and object-reference restrictions.
+/// - Persistent paged files support staged commits and immediate appends, subject to the
+///   access-mode restrictions. Nonpersistent paged files support eligible staged commits, with
+///   new allocations in fresh pages. Immediate appends are unsupported. The
+///   [editing guide](crate::_guide::editing) gives the attribute-storage and object-reference
+///   restrictions.
 /// - Persisted free sections and session-reusable space have separate inspection methods:
 ///   [`File::persisted_free_sections`](crate::File::persisted_free_sections) and
 ///   [`File::reusable_free_sections`](crate::File::reusable_free_sections). Their sections and

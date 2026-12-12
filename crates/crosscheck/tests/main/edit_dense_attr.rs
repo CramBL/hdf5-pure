@@ -10,8 +10,7 @@
 //! library, since a heap this crate alone can read is not the point.
 
 use hdf5_pure::{
-    AttrValue, Error, File, FileAccessProperties, FileBuilder, FormatError, MaxExtent,
-    MemoryStrategy, SyncPolicy,
+    AttrValue, Error, File, FileAccessProperties, FileBuilder, FormatError, MaxExtent, SyncPolicy,
 };
 
 use test_util::fractal_heap;
@@ -566,11 +565,8 @@ fn a_dense_edit_keeps_a_chunked_dataset_readable() {
     );
 }
 
-/// The bounded-memory backing commits through the same engine, but it mirrors a
-/// window of the file rather than holding all of it, so a heap it places and a
-/// heap it reads back are two different paths through that window.
 #[test]
-fn a_bounded_session_edits_a_dense_attribute_set() {
+fn an_on_close_session_edits_a_dense_attribute_set() {
     let dir = tempfile::tempdir().unwrap();
     let p = dir.path().join("d.h5");
     write_dense(&p);
@@ -578,9 +574,7 @@ fn a_bounded_session_edits_a_dense_attribute_set() {
     {
         let s = File::open_rw_with_options(
             &p,
-            FileAccessProperties::new()
-                .with_memory_strategy(MemoryStrategy::Bounded)
-                .with_sync_policy(SyncPolicy::OnClose),
+            FileAccessProperties::new().with_sync_policy(SyncPolicy::OnClose),
         )
         .unwrap();
         s.dataset("d")

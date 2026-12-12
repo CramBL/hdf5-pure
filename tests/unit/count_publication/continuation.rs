@@ -13,7 +13,7 @@ use test_util::superblock::v2::Superblock;
 use test_util::widths::Widths;
 use test_util_hdf5::global_heap_fixture::Fixture;
 
-use crate::{Error, File, FileAccessProperties, FileLocking, MemoryStrategy};
+use crate::{Error, File, FileAccessProperties, FileLocking};
 
 #[rstest]
 #[case::two_bytes(Widths::new(2, 2))]
@@ -57,11 +57,7 @@ fn continued_count_decrease_uses_physical_addresses_and_preserves_the_allocation
     image.place(BASE, &superblock);
     fs::write(&path, image.as_bytes()).unwrap();
 
-    let file = File::open_rw_with_options(
-        &path,
-        FileAccessProperties::new().with_memory_strategy(MemoryStrategy::Mirrored),
-    )
-    .unwrap();
+    let file = File::open_rw(&path).unwrap();
     assert_eq!(file.superblock().base_address.get(), BASE as u64);
     assert_eq!(
         file.dataset("kept").unwrap().header_address().unwrap(),
@@ -126,12 +122,10 @@ fn continued_count_decrease_uses_physical_addresses_and_preserves_the_allocation
     );
 }
 
-#[rstest]
-fn overlapping_count_continuations_are_rejected_without_writes(
-    #[values(MemoryStrategy::Bounded, MemoryStrategy::Mirrored)] memory: MemoryStrategy,
-) {
+#[test]
+fn overlapping_count_continuations_are_rejected_without_writes() {
     let path = test_util::temp::temp_path("count-continuation-overlap.h5");
-    let (fixture, file) = ContinuationFixture::open(&path, CountStorage::Shared, memory);
+    let (fixture, file) = ContinuationFixture::open(&path, CountStorage::Shared);
     let free = file.reusable_free_sections().unwrap();
 
     stage_count_decreases(&file);
@@ -166,12 +160,10 @@ fn overlapping_count_continuations_are_rejected_without_writes(
     assert_values(&File::open(&path).unwrap(), fixture.targets, true);
 }
 
-#[rstest]
-fn separate_count_continuations_publish_both_decreases(
-    #[values(MemoryStrategy::Bounded, MemoryStrategy::Mirrored)] memory: MemoryStrategy,
-) {
+#[test]
+fn separate_count_continuations_publish_both_decreases() {
     let path = test_util::temp::temp_path("separate-count-continuations.h5");
-    let (fixture, file) = ContinuationFixture::open(&path, CountStorage::Separate, memory);
+    let (fixture, file) = ContinuationFixture::open(&path, CountStorage::Separate);
 
     stage_count_decreases(&file);
     disk_log::start();
@@ -224,7 +216,7 @@ struct ContinuationFixture {
 }
 
 impl ContinuationFixture {
-    fn open(path: &std::path::Path, storage: CountStorage, memory: MemoryStrategy) -> (Self, File) {
+    fn open(path: &std::path::Path, storage: CountStorage) -> (Self, File) {
         let original = count_chunk(2);
         let mut fixture = Fixture::new();
         let first = fixture.image.append(&original);
@@ -249,9 +241,7 @@ impl ContinuationFixture {
 
         let file = File::open_rw_with_options(
             path,
-            FileAccessProperties::new()
-                .with_locking(FileLocking::Disabled)
-                .with_memory_strategy(memory),
+            FileAccessProperties::new().with_locking(FileLocking::Disabled),
         )
         .unwrap();
         let before = fs::read(path).unwrap();

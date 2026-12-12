@@ -19,7 +19,6 @@ use crate::FileSpaceSettings;
 use crate::FileSpaceStrategy;
 use crate::Layout;
 use crate::MaxExtent;
-use crate::MemoryStrategy;
 use crate::PersistedFreeSpacePolicy;
 use crate::SyncPolicy;
 use crate::edit::WriteEngine;
@@ -337,7 +336,6 @@ fn append_and_replace(file: &File, values: &[i32], cycle: usize) {
 fn properties() -> FileAccessProperties {
     FileAccessProperties::new()
         .with_locking(FileLocking::Enabled)
-        .with_memory_strategy(MemoryStrategy::Bounded)
         .with_persisted_free_space_policy(PersistedFreeSpacePolicy::Strict)
         .with_sync_policy(SyncPolicy::OnClose)
 }
@@ -365,7 +363,6 @@ fn open_counted(
         },
     )
     .unwrap();
-    engine.bounded = true;
     engine.batched_appends = true;
     engine
         .set_write_buffering(WriteBuffering::Unbuffered)

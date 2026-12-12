@@ -12,10 +12,10 @@ use test_util_hdf5::file_space::persisted::PersistedStrategy;
 
 use crate::dataspace::MaxExtent;
 use crate::edit::WriteEngine;
-use crate::image::{ByteStore, CountingImage, FileImage, LoggedStore, MirrorImage, WriteBuffering};
+use crate::image::{CountingImage, WriteBuffering};
 use crate::{
     ChunkIndex, File, FileAccessProperties, FileBuilder, FileLocking, FileSpaceSettings,
-    FileSpaceStrategy, MemoryStrategy, MetadataCacheConfig, PersistedFreeSpacePolicy, SyncPolicy,
+    FileSpaceStrategy, MetadataCacheConfig, PersistedFreeSpacePolicy, SyncPolicy,
 };
 
 #[rstest]
@@ -29,7 +29,6 @@ fn fragmented_creation_bounds_complete_operation_storage_and_io(
     #[case] count: usize,
     #[case] budget: usize,
     #[values(false, true)] paged: bool,
-    #[values(MemoryStrategy::Bounded, MemoryStrategy::Mirrored)] backing: MemoryStrategy,
 ) {
     let directory = tempfile::tempdir().unwrap();
     let path = directory.path().join("resources.h5");
@@ -65,7 +64,7 @@ fn fragmented_creation_bounds_complete_operation_storage_and_io(
     let expected = (0..payload)
         .map(|index| (index % 251) as u8)
         .collect::<Vec<_>>();
-    let (file, reads) = open_counted(&path, budget, backing);
+    let (file, reads) = open_counted(&path, budget);
     let available = file.reusable_free_sections().unwrap();
     assert!(
         available
@@ -79,7 +78,7 @@ fn fragmented_creation_bounds_complete_operation_storage_and_io(
     let metadata_budget = count as u64 * 1_088 + available_sections * 2_048 + 262_144;
     reads.bytes.store(0, Ordering::Relaxed);
     reads.calls.store(0, Ordering::Relaxed);
-    let region = format!("fragmented_operation_{count}_{budget}_{paged}_{backing:?}");
+    let region = format!("fragmented_operation_{count}_{budget}_{paged}");
     let ((), measured) = allocation::measure(&region, || create_replacement(&file, &expected));
     let read_bytes = reads.bytes.load(Ordering::Relaxed);
     let read_calls = reads.calls.load(Ordering::Relaxed);
@@ -105,7 +104,7 @@ fn fragmented_creation_bounds_complete_operation_storage_and_io(
 
     // Recording keeps copies of the writes. Use the same fixture in a separate run, outside
     // the allocation interval.
-    let (file, _) = open_counted(&trace_path, budget, backing);
+    let (file, _) = open_counted(&trace_path, budget);
     assert_eq!(available, file.reusable_free_sections().unwrap());
     disk_log::start();
     create_replacement(&file, &expected);
@@ -200,25 +199,14 @@ struct Reads {
     calls: Arc<AtomicU64>,
 }
 
-fn open_counted(path: &Path, budget: usize, backing: MemoryStrategy) -> (File, Reads) {
+fn open_counted(path: &Path, budget: usize) -> (File, Reads) {
     let reads = Reads::default();
     let mut engine = WriteEngine::open_prepared(
         path,
         Some(FileLocking::Enabled),
         PersistedFreeSpacePolicy::Tolerant,
         |file, length| {
-            let image: Box<dyn FileImage<Error = std::io::Error> + Send + Sync> =
-                if backing == MemoryStrategy::Mirrored {
-                    let len = usize::try_from(length).unwrap();
-                    // Supply mirror capacity at setup so the allocation interval measures creation
-                    // and buffering, independent of the mirror's growth policy.
-                    let mut data = Vec::with_capacity(len + 1_048_576);
-                    data.resize(len, 0);
-                    file.read_exact_at(0, &mut data).map_err(crate::Error::Io)?;
-                    Box::new(MirrorImage::new(LoggedStore::new(file), data))
-                } else {
-                    WriteEngine::handle_image(file, length, MetadataCacheConfig::disabled())
-                };
+            let image = WriteEngine::handle_image(file, length, MetadataCacheConfig::disabled());
             Ok(Box::new(
                 CountingImage::new(image, reads.bytes.clone(), Arc::default())
                     .with_read_calls(reads.calls.clone()),
@@ -228,7 +216,6 @@ fn open_counted(path: &Path, budget: usize, backing: MemoryStrategy) -> (File, R
     .unwrap()
     .into_engine();
     engine.batched_appends = true;
-    engine.bounded = backing == MemoryStrategy::Bounded;
     engine.sync_policy = SyncPolicy::OnClose;
     engine
         .set_write_buffering(if budget == 0 {
@@ -244,7 +231,6 @@ fn open_counted(path: &Path, budget: usize, backing: MemoryStrategy) -> (File, R
         engine,
         FileAccessProperties::new()
             .with_locking(FileLocking::Enabled)
-            .with_memory_strategy(backing)
             .with_sync_policy(SyncPolicy::OnClose),
     )
     .unwrap();
@@ -276,11 +262,7 @@ fn small_creation_bounds_allocation_and_places_complete_chunks(
         .with_u8_data(&vec![13; 65_536]);
     builder.create_dataset("kept").with_u8_data(&[31; 1_024]);
     builder.write(&path).unwrap();
-    let file = File::open_rw_with_options(
-        &path,
-        FileAccessProperties::new().with_memory_strategy(MemoryStrategy::Bounded),
-    )
-    .unwrap();
+    let file = File::open_rw(&path).unwrap();
     if reuse {
         file.root().delete("scratch").unwrap();
         file.commit().unwrap();

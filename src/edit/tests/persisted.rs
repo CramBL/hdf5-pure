@@ -14,7 +14,6 @@ use test_util_hdf5::file_space::persisted::{
 
 use crate::Error;
 use crate::FormatError;
-use crate::MemoryStrategy;
 use crate::PersistedFreeSpacePolicy;
 use crate::StoredAddress;
 use crate::address::StoredAddressExt;
@@ -34,9 +33,13 @@ fn strict_persisted_later_failure_precedes_allocator_construction() {
         &path,
         Some(FileLocking::Enabled),
         PersistedFreeSpacePolicy::Strict,
-        |handle, _| {
+        |handle, len| {
             built.set(true);
-            Ok(Box::new(WriteEngine::read_mirror(handle)?))
+            Ok(WriteEngine::handle_image(
+                handle,
+                len,
+                MetadataCacheConfig::disabled(),
+            ))
         },
     ) else {
         panic!("expected invalid section geometry")
@@ -111,11 +114,10 @@ fn legacy_extension_allocation_errors_preserve_recovery_policy(
         .unwrap();
     bytes[..block.len()].copy_from_slice(&block);
     std::fs::write(&path, &bytes).unwrap();
-    let opened = WriteEngine::open_rw_with_strategy(
+    let opened = WriteEngine::open_rw(
         &path,
         MetadataCacheConfig::disabled(),
         FileLocking::Enabled,
-        MemoryStrategy::Bounded,
         policy,
     );
     if policy == PersistedFreeSpacePolicy::Tolerant {
@@ -345,11 +347,10 @@ fn tolerant_manager_read_failure_excludes_every_manager_from_reuse(
 }
 
 fn tolerant_engine(path: &Path) -> WriteEngine {
-    WriteEngine::open_rw_with_strategy(
+    WriteEngine::open_rw(
         path,
         MetadataCacheConfig::disabled(),
         FileLocking::Enabled,
-        MemoryStrategy::Bounded,
         PersistedFreeSpacePolicy::Tolerant,
     )
     .unwrap()
@@ -360,11 +361,10 @@ fn extent(start: u64, length: u64) -> Extent {
 }
 
 fn strict_engine(path: &Path) -> WriteEngine {
-    WriteEngine::open_rw_with_strategy(
+    WriteEngine::open_rw(
         path,
         MetadataCacheConfig::disabled(),
         FileLocking::Enabled,
-        MemoryStrategy::Bounded,
         PersistedFreeSpacePolicy::Strict,
     )
     .unwrap()

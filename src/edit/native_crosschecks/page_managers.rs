@@ -8,7 +8,6 @@ use test_util_hdf5::page_managers;
 use crate::AttrValue;
 use crate::File;
 use crate::FileLocking;
-use crate::MemoryStrategy;
 use crate::PersistedFreeSpacePolicy;
 use crate::edit::WriteEngine;
 use crate::edit::object_header;
@@ -19,29 +18,23 @@ use crate::source::OriginalSource;
 use crate::source::Source;
 
 #[rstest]
-#[case::small(page_managers::Geometry::Small, MemoryStrategy::Bounded)]
-#[case::non_power_of_two(page_managers::Geometry::NonPowerOfTwo, MemoryStrategy::Bounded)]
-#[case::userblock(page_managers::Geometry::Userblock, MemoryStrategy::Mirrored)]
-#[case::userblock_aligned_page(
-    page_managers::Geometry::UserblockAlignedPage,
-    MemoryStrategy::Mirrored
-)]
-#[case::large(page_managers::Geometry::Large, MemoryStrategy::Mirrored)]
-#[case::mirrored(page_managers::Geometry::Small, MemoryStrategy::Mirrored)]
+#[case::small(page_managers::Geometry::Small)]
+#[case::non_power_of_two(page_managers::Geometry::NonPowerOfTwo)]
+#[case::userblock(page_managers::Geometry::Userblock)]
+#[case::userblock_aligned_page(page_managers::Geometry::UserblockAlignedPage)]
+#[case::large(page_managers::Geometry::Large)]
 fn native_page_buffer_reads_repeated_metadata_publications(
     #[case] geometry: page_managers::Geometry,
-    #[case] memory: MemoryStrategy,
 ) {
     let directory = tempfile::tempdir().unwrap();
     let path = directory.path().join("managers.h5");
     let page = geometry.page_size();
     page_managers::write_native(&path, geometry);
     let open = || {
-        WriteEngine::open_rw_with_strategy(
+        WriteEngine::open_rw(
             &path,
             MetadataCacheConfig::disabled(),
             FileLocking::Enabled,
-            memory,
             PersistedFreeSpacePolicy::Strict,
         )
         .unwrap()

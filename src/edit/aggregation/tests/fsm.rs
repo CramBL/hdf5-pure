@@ -15,7 +15,6 @@ use crate::FileSpaceSettings;
 use crate::FileSpaceStrategy;
 use crate::FormatError;
 use crate::MaxExtent;
-use crate::MemoryStrategy;
 use crate::PersistedFreeSpacePolicy;
 use crate::PhysicalAddress;
 use crate::SyncPolicy;
@@ -36,14 +35,11 @@ use crate::edit::aggregation::ClassicAggregators;
 use crate::edit::aggregation::WriteEngine;
 
 #[rstest]
-#[case::staged_mirror(false, MemoryStrategy::Mirrored, 0)]
-#[case::staged_bounded(false, MemoryStrategy::Bounded, 0)]
-#[case::staged_userblock(false, MemoryStrategy::Mirrored, 512)]
-#[case::immediate_mirror(true, MemoryStrategy::Mirrored, 0)]
-#[case::immediate_bounded(true, MemoryStrategy::Bounded, 0)]
+#[case::staged(false, 0)]
+#[case::staged_userblock(false, 512)]
+#[case::immediate(true, 0)]
 fn reusable_sections_precede_retained_aggregate_windows(
     #[case] immediate: bool,
-    #[case] backing: MemoryStrategy,
     #[case] userblock: u64,
     #[values(false, true)] explicit: bool,
     #[values(AllocationClass::Metadata, AllocationClass::Raw)] class: AllocationClass,
@@ -58,7 +54,7 @@ fn reusable_sections_precede_retained_aggregate_windows(
     builder.create_dataset("scratch").with_u8_data(&[7; 4096]);
     builder.create_dataset("keep").with_u8_data(&[11; 4096]);
     builder.write(&path).unwrap();
-    let mut engine = open_engine(&path, backing);
+    let mut engine = open_engine(&path);
     engine.delete(&ObjectPathBuf::parse("scratch")).unwrap();
     engine.commit().unwrap();
     let expected = engine.space.allocate(ByteLength::new(64), class).unwrap();
@@ -114,7 +110,7 @@ fn abandoned_spare_uses_the_session_threshold(
         FileSpaceSettings::new(FileSpaceStrategy::FsmAggr).with_threshold(threshold),
     );
     builder.write(&path).unwrap();
-    let mut engine = open_engine(&path, MemoryStrategy::Mirrored);
+    let mut engine = open_engine(&path);
     let start = engine.image.len();
     let other = if class == AllocationClass::Metadata {
         AllocationClass::Raw
@@ -169,7 +165,7 @@ fn subthreshold_spare_merges_into_an_adjacent_tracked_section() {
         FileSpaceSettings::new(FileSpaceStrategy::FsmAggr).with_threshold(100),
     );
     builder.write(&path).unwrap();
-    let mut engine = open_engine(&path, MemoryStrategy::Mirrored);
+    let mut engine = open_engine(&path);
     let reservation = engine.reserve(2000, AllocationClass::Metadata).unwrap();
     let start = engine.place(reservation, &[19; 2000]).unwrap();
     let reservation = engine.reserve(64, AllocationClass::Raw).unwrap();
@@ -201,6 +197,7 @@ fn fsm_aggregates_remain_disabled_for_swmr(#[values(false, true)] explicit: bool
     }
     builder.write(&path).unwrap();
     let engine = WriteEngine::open_swmr_writer(&path, SyncPolicy::Always).unwrap();
+    assert!(!engine.batched_appends);
     assert!(engine.aggregation.is_none());
     assert!(engine.swmr_mode);
     assert!(!engine.immediate_reuse_allowed());
@@ -211,7 +208,7 @@ fn accounting_coalesces_spare_with_adjacent_reusable_bytes() {
     let directory = tempfile::tempdir().unwrap();
     let path = directory.path().join("accounting.h5");
     FileBuilder::new().write(&path).unwrap();
-    let mut engine = open_engine(&path, MemoryStrategy::Mirrored);
+    let mut engine = open_engine(&path);
     let reservation = engine.reserve(64, AllocationClass::Raw).unwrap();
     let address = engine.place(reservation, &[19; 64]).unwrap();
     let extent = Extent::new(StoredAddress::new(address), ByteLength::new(64)).unwrap();
@@ -239,7 +236,7 @@ fn failed_reservation_preserves_abandoned_spare_and_policy() {
     let directory = tempfile::tempdir().unwrap();
     let path = directory.path().join("overflow.h5");
     FileBuilder::new().write(&path).unwrap();
-    let mut engine = open_engine(&path, MemoryStrategy::Mirrored);
+    let mut engine = open_engine(&path);
     let reservation = engine.reserve(2000, AllocationClass::Metadata).unwrap();
     engine.place(reservation, &[19; 2000]).unwrap();
     let reservation = engine.reserve(64, AllocationClass::Raw).unwrap();
@@ -263,7 +260,7 @@ fn rollback_restores_spare_returned_during_refill() {
     let directory = tempfile::tempdir().unwrap();
     let path = directory.path().join("rollback.h5");
     FileBuilder::new().write(&path).unwrap();
-    let mut engine = open_engine(&path, MemoryStrategy::Mirrored);
+    let mut engine = open_engine(&path);
     let reservation = engine.reserve(2000, AllocationClass::Metadata).unwrap();
     engine.place(reservation, &[19; 2000]).unwrap();
     let reservation = engine.reserve(64, AllocationClass::Raw).unwrap();
@@ -281,16 +278,13 @@ fn rollback_restores_spare_returned_during_refill() {
 }
 
 #[rstest]
-fn teardown_preserves_retained_interior_spare(
-    #[values((MemoryStrategy::Mirrored, 0), (MemoryStrategy::Bounded, 0), (MemoryStrategy::Mirrored, 512))]
-    (backing, userblock): (MemoryStrategy, u64),
-) {
+fn teardown_preserves_retained_interior_spare(#[values(0, 512)] userblock: u64) {
     let directory = tempfile::tempdir().unwrap();
     let path = directory.path().join("teardown.h5");
     let mut builder = FileBuilder::new();
     builder.with_userblock(UserblockSize::try_from(userblock).unwrap());
     builder.write(&path).unwrap();
-    let mut engine = open_engine(&path, backing);
+    let mut engine = open_engine(&path);
     let first = engine.reserve(64, AllocationClass::Metadata).unwrap();
     engine.place(first, &[19; 64]).unwrap();
     let second = engine.reserve(64, AllocationClass::Raw).unwrap();
@@ -352,7 +346,7 @@ fn large_chunk_appends_retain_only_metadata_spare() {
         .with_maxshape(&[MaxExtent::Unlimited])
         .with_chunks(&[512]);
     builder.write(&path).unwrap();
-    let mut engine = open_engine(&path, MemoryStrategy::Mirrored);
+    let mut engine = open_engine(&path);
     let mut batch = AppendBuilder::new();
     batch.append_f64(&[1.0; 512]);
     for _ in 0..16 {
@@ -372,12 +366,11 @@ fn large_chunk_appends_retain_only_metadata_spare() {
     );
 }
 
-fn open_engine(path: &Path, backing: MemoryStrategy) -> WriteEngine {
-    WriteEngine::open_rw_with_strategy(
+fn open_engine(path: &Path) -> WriteEngine {
+    WriteEngine::open_rw(
         path,
         MetadataCacheConfig::default(),
         FileLocking::Enabled,
-        backing,
         PersistedFreeSpacePolicy::Tolerant,
     )
     .unwrap()

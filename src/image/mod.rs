@@ -18,11 +18,10 @@ pub(crate) use hdf5_pure_io::__private::ByteStore;
 pub(crate) use hdf5_pure_io::__private::FileImage;
 pub(crate) use hdf5_pure_io::__private::HandleImage;
 pub(crate) use hdf5_pure_io::__private::ImageError;
-pub(crate) use hdf5_pure_io::__private::MirrorImage;
 pub(crate) use hdf5_pure_io::__private::WriteBuffering;
 
 #[cfg(test)]
 pub(crate) use self::logged::LoggedStore;
 pub(crate) use self::persisted::PersistedHandle;
 #[cfg(test)]
-pub(crate) use self::test_doubles::{CountingImage, SourceOnlyImage, TornWriteImage};
+pub(crate) use self::test_doubles::{CountingImage, TornWriteImage};

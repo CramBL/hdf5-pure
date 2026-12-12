@@ -6,7 +6,7 @@
 
 use hdf5_pure::FileBuilder;
 use hdf5_pure::UserblockSize;
-use hdf5_pure::{Chunk, Error, File, FileAccessProperties, MemoryStrategy, SyncPolicy};
+use hdf5_pure::{Chunk, Error, File, FileAccessProperties, SyncPolicy};
 use hdf5_pure_format::__private::{ExtensibleArrayHeader, FormatWidths};
 use libhdf5::Extent;
 use libhdf5::datatype::ByteOrder as NativeByteOrder;
@@ -40,9 +40,7 @@ fn immediate_ownership_publication_matches_native_free_sections(
     for cycle in 0..3 {
         let file = File::open_rw_with_options(
             &path,
-            FileAccessProperties::new()
-                .with_memory_strategy(MemoryStrategy::Bounded)
-                .with_sync_policy(SyncPolicy::OnClose),
+            FileAccessProperties::new().with_sync_policy(SyncPolicy::OnClose),
         )
         .unwrap();
         let mut target = file.dataset("d").unwrap();
@@ -77,7 +75,6 @@ fn appender_values_persist_across_staged_commits_and_native_writes(
     #[case] owned: bool,
     #[case] filtered: bool,
     #[case] native_metadata: bool,
-    #[values(MemoryStrategy::Mirrored, MemoryStrategy::Bounded)] backing: MemoryStrategy,
     #[values(SyncPolicy::Always, SyncPolicy::OnClose)] policy: SyncPolicy,
 ) {
     let directory = tempfile::tempdir().unwrap();
@@ -128,9 +125,7 @@ fn appender_values_persist_across_staged_commits_and_native_writes(
     native.unlink("scratch").unwrap();
     native.close().unwrap();
     test_util_hdf5::file_space_oracle::assert_persisted_sections(&path);
-    let mut access = FileAccessProperties::new()
-        .with_memory_strategy(backing)
-        .with_sync_policy(policy);
+    let mut access = FileAccessProperties::new().with_sync_policy(policy);
     if policy == SyncPolicy::OnClose {
         access = access.with_page_buffer_size(1 << 20);
     }
@@ -398,9 +393,7 @@ fn immediate_replacement_reclaims_native_tail_at_each_record_location(
     assert_eq!(original[0].offset(), &[u64::try_from(slot * 4).unwrap()]);
     let file = File::open_rw_with_options(
         &path,
-        FileAccessProperties::new()
-            .with_memory_strategy(MemoryStrategy::Auto)
-            .with_sync_policy(SyncPolicy::OnClose),
+        FileAccessProperties::new().with_sync_policy(SyncPolicy::OnClose),
     )
     .unwrap();
     assert_eq!(file.dataset("d").unwrap().chunks().unwrap().len(), 1);

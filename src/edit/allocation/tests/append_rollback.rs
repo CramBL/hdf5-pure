@@ -7,7 +7,7 @@ use test_util::disk_log;
 use crate::StoredAddress;
 use crate::{
     Error, File, FileAccessProperties, FileBuilder, FileSpacePageSize, FileSpaceSettings,
-    FileSpaceStrategy, MaxExtent, MemoryStrategy, SyncPolicy,
+    FileSpaceStrategy, MaxExtent, SyncPolicy,
 };
 
 #[rstest]
@@ -15,7 +15,6 @@ use crate::{
 #[case::flat(FileSpaceStrategy::FsmAggr)]
 fn unpublished_append_restores_space_before_a_larger_retry(
     #[case] strategy: FileSpaceStrategy,
-    #[values(MemoryStrategy::Mirrored, MemoryStrategy::Bounded)] backing: MemoryStrategy,
     #[values(SyncPolicy::Always, SyncPolicy::OnClose)] policy: SyncPolicy,
 ) {
     let directory = tempfile::tempdir().unwrap();
@@ -33,9 +32,7 @@ fn unpublished_append_restores_space_before_a_larger_retry(
         .with_maxshape(&[MaxExtent::Unlimited])
         .with_chunks(&[CHUNK_ELEMENTS as u64]);
     builder.write(&path).unwrap();
-    let properties = FileAccessProperties::new()
-        .with_memory_strategy(backing)
-        .with_sync_policy(policy);
+    let properties = FileAccessProperties::new().with_sync_policy(policy);
     let file = File::open_rw_with_options(&path, properties).unwrap();
     let mut dataset = file.dataset("values").unwrap();
     let before = file.disk_bytes().unwrap();

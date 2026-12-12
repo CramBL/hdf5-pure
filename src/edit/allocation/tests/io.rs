@@ -15,9 +15,9 @@ use crate::SyncPolicy;
 use crate::chunk_index_inplace::Store;
 use crate::edit::WriteEngine;
 use crate::error::{Error, FormatError};
-use crate::image::{FileBackend, FileImage, ImageError, LoggedStore, MirrorImage, WriteBuffering};
+use crate::image::{FileBackend, FileImage, HandleImage, ImageError, LoggedStore, WriteBuffering};
 use crate::object_path::ObjectPathBuf;
-use crate::source::Source;
+use crate::source::{MetadataCacheConfig, Source};
 
 #[rstest]
 #[case::durable(
@@ -308,8 +308,12 @@ fn open(
     failure: Failure,
     events: &Arc<Mutex<Vec<Event>>>,
 ) -> WriteEngine {
-    let mut engine = WriteEngine::open_imaged(path, Some(FileLocking::Enabled), |handle, _| {
-        let inner = WriteEngine::read_mirror(handle)?;
+    let mut engine = WriteEngine::open_imaged(path, Some(FileLocking::Enabled), |handle, len| {
+        let inner = HandleImage::new(
+            LoggedStore::new(handle),
+            len,
+            MetadataCacheConfig::disabled(),
+        );
         Ok(Box::new(BoundaryImage {
             inner,
             failure,
@@ -328,7 +332,7 @@ fn open(
 }
 
 struct BoundaryImage {
-    inner: MirrorImage<LoggedStore<FileBackend>>,
+    inner: HandleImage<LoggedStore<FileBackend>>,
     failure: Failure,
     published: bool,
     events: Arc<Mutex<Vec<Event>>>,

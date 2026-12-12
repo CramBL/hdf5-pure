@@ -11,7 +11,6 @@ use crate::FileLocking;
 use crate::FileSpaceSettings;
 use crate::FileSpaceStrategy;
 use crate::MaxExtent;
-use crate::MemoryStrategy;
 use crate::PersistedFreeSpacePolicy;
 use crate::UserblockSize;
 use crate::address::{AddressMap, BaseAddress, BaseAddressExt, StoredAddress, StoredAddressExt};
@@ -19,9 +18,9 @@ use crate::error::Error;
 use crate::error::FormatError;
 use crate::image::FileBackend;
 use crate::image::FileImage;
+use crate::image::HandleImage;
 use crate::image::ImageError;
 use crate::image::LoggedStore;
-use crate::image::MirrorImage;
 use crate::image::WriteBuffering;
 use crate::object_path::ObjectPathBuf;
 use crate::reader::File;
@@ -182,20 +181,17 @@ fn staged_reservations_use_classic_windows(
     );
 }
 
-#[rstest]
-#[case::mirror(MemoryStrategy::Mirrored)]
-#[case::bounded(MemoryStrategy::Bounded)]
-fn aggregate_tail_release_preserves_committed_data(#[case] backing: MemoryStrategy) {
+#[test]
+fn aggregate_tail_release_preserves_committed_data() {
     let directory = tempfile::tempdir().unwrap();
     let path = directory.path().join("close.h5");
     let mut builder = FileBuilder::new();
     builder.with_file_space_settings(FileSpaceSettings::new(FileSpaceStrategy::Aggr));
     builder.write(&path).unwrap();
-    let mut engine = WriteEngine::open_rw_with_strategy(
+    let mut engine = WriteEngine::open_rw(
         &path,
         MetadataCacheConfig::default(),
         FileLocking::Enabled,
-        backing,
         PersistedFreeSpacePolicy::Tolerant,
     )
     .unwrap();
@@ -378,9 +374,13 @@ fn aggregate_teardown_preserves_a_publication_after_transient_failure(
     builder.create_dataset("keep").with_i32_data(&[41]);
     builder.write(&path).unwrap();
     let mut engine =
-        WriteEngine::open_imaged(&path, Some(FileLocking::Enabled), |handle, _length| {
+        WriteEngine::open_imaged(&path, Some(FileLocking::Enabled), |handle, length| {
             Ok(Box::new(TransientPublicationImage {
-                inner: WriteEngine::read_mirror(handle)?,
+                inner: HandleImage::new(
+                    LoggedStore::new(handle),
+                    length,
+                    MetadataCacheConfig::disabled(),
+                ),
                 failure,
                 publication_written: false,
                 failed: false,
@@ -401,7 +401,13 @@ fn aggregate_teardown_preserves_a_publication_after_transient_failure(
     };
     assert_eq!(error.kind(), ErrorKind::Other);
     assert!(engine.publication.attempted());
-    let published = File::from_bytes(engine.image.as_slice().unwrap().to_vec()).unwrap();
+    let published = File::from_bytes(
+        engine
+            .image
+            .read_exact_at(0, usize::try_from(engine.image.len()).unwrap())
+            .unwrap(),
+    )
+    .unwrap();
     let expected = if applied {
         vec!["keep", "values"]
     } else {
@@ -496,7 +502,7 @@ fn immediate_growth_keeps_previous_reserves_disjoint() {
 }
 
 struct TransientPublicationImage {
-    inner: MirrorImage<LoggedStore<FileBackend>>,
+    inner: HandleImage<LoggedStore<FileBackend>>,
     failure: PublicationFailure,
     publication_written: bool,
     failed: bool,
@@ -573,10 +579,6 @@ impl FileImage for TransientPublicationImage {
 
     fn set_write_buffering(&mut self, mode: WriteBuffering) -> Result<(), ImageError<IoError>> {
         self.inner.set_write_buffering(mode)
-    }
-
-    fn as_slice(&self) -> Option<&[u8]> {
-        self.inner.as_slice()
     }
 }
 

@@ -11,9 +11,7 @@ use super::zeros;
 
 /// The file bytes a mutating session works on.
 ///
-/// Implementations keep the image and the backing store consistent, and are free to
-/// choose the order in which they update them. See [`MirrorImage`](super::MirrorImage) for why
-/// the mirror writes to the store first.
+/// Implementations keep the image and the backing store consistent.
 pub trait FileImage: Source {
     /// The storage error type wrapped by [`ImageError::Storage`].
     type Error;
@@ -83,15 +81,14 @@ pub trait FileImage: Source {
     ///
     /// Returns [`ImageError::Format`] wrapping [`FormatError::UnexpectedSourceEof`] if a nonempty
     /// range exceeds the current length without starting there. Returns [`ImageError::Format`] if
-    /// a mirror cannot represent the range or if reading or representing a clean gap between
-    /// pending writes fails. Returns [`ImageError::Storage`] if writing fails.
+    /// reading or representing a clean gap between pending writes fails. Returns
+    /// [`ImageError::Storage`] if writing fails.
     ///
     /// # Performance
     ///
-    /// Zero scratch is at most 64 KiB. Pending writes, flush buffers, clean-gap reads, and
-    /// mirror storage require separate memory. Images backed by
-    /// [`BufferedWrites`](super::BufferedWrites) drain pending writes once before
-    /// issuing a request at least as large as the byte budget directly. Unbuffered and bypassed
+    /// Zero scratch is at most 64 KiB. Pending writes, flush buffers, and clean-gap reads require
+    /// separate memory. Images backed by [`BufferedWrites`](super::BufferedWrites) drain pending
+    /// writes once before issuing a request at least as large as the byte budget directly. Unbuffered and bypassed
     /// fills may issue one store write per batch. Smaller buffered requests use the ordinary
     /// adjacent-write coalescing policy.
     fn fill_zeros(&mut self, range: FileRange) -> Result<(), ImageError<Self::Error>> {
@@ -179,16 +176,4 @@ pub trait FileImage: Source {
     /// Returns [`ImageError::Storage`] if flushing pending writes fails, or [`ImageError::Format`]
     /// if reading or representing a clean gap between pending ranges fails.
     fn set_write_buffering(&mut self, mode: WriteBuffering) -> Result<(), ImageError<Self::Error>>;
-
-    /// Returns the whole image as one slice when the backing holds the file in memory.
-    ///
-    /// Returns `Some` only for a backing that already holds the file in memory. A caller must
-    /// always have a [`Source`] path for the `None` case. This is a fast path, not a capability
-    /// check.
-    ///
-    /// Buffering does not withdraw this slice: an image that lends its buffer out keeps that
-    /// buffer current as it writes, and defers only writes to the backing store.
-    fn as_slice(&self) -> Option<&[u8]> {
-        None
-    }
 }

@@ -170,7 +170,7 @@ proptest! {
         // exclusive OS lock, which is mandatory on Windows) before the C open.
         let mut next = chunk_size as i32;
         {
-            let file = session::open_bounded(&path).unwrap();
+            let file = session::open_rw(&path).unwrap();
             let mut ds = file.dataset("d").unwrap();
             for &count in &appends {
                 let chunk: Vec<i32> = (next..next + count as i32).collect();

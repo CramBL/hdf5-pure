@@ -291,7 +291,6 @@ fn nondefault_geometry_round_trips_through_rust_append_and_c_mutation(
     #[case] boundary: Boundary,
     #[values(2, 4, 8, 16)] minimum_pointers: u8,
     #[values(false, true)] filtered: bool,
-    #[values(false, true)] bounded: bool,
     #[values(32, 64)] maximum_bits: u8,
 ) {
     let dir = tempfile::tempdir().unwrap();
@@ -346,11 +345,7 @@ fn nondefault_geometry_round_trips_through_rust_append_and_c_mutation(
         }
     }
     {
-        let file = if bounded {
-            session::open_bounded(&path).unwrap()
-        } else {
-            File::open_rw(&path).unwrap()
-        };
+        let file = session::open_rw(&path).unwrap();
         let mut dataset = file.dataset("d").unwrap();
         assert_eq!(dataset.read_i32().unwrap(), values[..start]);
         dataset.append(&values[start..grown]).unwrap();
@@ -486,7 +481,6 @@ fn sparse_append_statistics_match_allocated_blocks(
     #[case] end: usize,
     #[case] existing: Option<usize>,
     #[case] counts: [u64; 5],
-    #[values(false, true)] bounded: bool,
     #[values(false, true)] filtered: bool,
 ) {
     let dir = tempfile::tempdir().unwrap();
@@ -526,11 +520,7 @@ fn sparse_append_statistics_match_allocated_blocks(
         dataset.write_slice(&appended, start..end).unwrap();
     }
     {
-        let file = if bounded {
-            session::open_bounded(&path).unwrap()
-        } else {
-            File::open_rw(&path).unwrap()
-        };
+        let file = session::open_rw(&path).unwrap();
         file.dataset("d").unwrap().append(&appended).unwrap();
     }
     let [
@@ -585,7 +575,6 @@ fn sparse_append_statistics_match_allocated_blocks(
 
 #[rstest]
 fn sparse_partial_tail_statistics_match_c_across_append_sessions(
-    #[values(false, true)] bounded: bool,
     #[values(false, true)] filtered: bool,
     #[values(false, true)] reopen: bool,
 ) {
@@ -624,20 +613,13 @@ fn sparse_partial_tail_statistics_match_c_across_append_sessions(
             dataset.write_slice(&[10i32], end - 1..end).unwrap();
         }
     }
-    let open = || {
-        if bounded {
-            session::open_bounded(&path).unwrap()
-        } else {
-            File::open_rw(&path).unwrap()
-        }
-    };
     if reopen {
         for part in appended.chunks(100_000) {
-            let file = open();
+            let file = session::open_rw(&path).unwrap();
             file.dataset("d").unwrap().append(part).unwrap();
         }
     } else {
-        let file = open();
+        let file = session::open_rw(&path).unwrap();
         file.dataset("d").unwrap().append(&appended).unwrap();
         file.dataset("d").unwrap().append(&[10i32]).unwrap();
     }
@@ -665,7 +647,6 @@ fn sparse_partial_tail_statistics_match_c_across_append_sessions(
 #[rstest]
 #[cfg(target_pointer_width = "64")]
 fn sparse_geometry_overflow_is_rejected_before_append_writes(
-    #[values(false, true)] bounded: bool,
     #[values(false, true)] filtered: bool,
 ) {
     let dir = tempfile::tempdir().unwrap();
@@ -701,11 +682,7 @@ fn sparse_geometry_overflow_is_rejected_before_append_writes(
     let image = std::fs::read(&path).unwrap();
     assert!(image.len() < 16_384);
     {
-        let file = if bounded {
-            session::open_bounded(&path).unwrap()
-        } else {
-            File::open_rw(&path).unwrap()
-        };
+        let file = session::open_rw(&path).unwrap();
         let mut dataset = file.dataset("d").unwrap();
         let error = dataset.append(&[9i32]).unwrap_err();
         let Error::Format(error) = error else {

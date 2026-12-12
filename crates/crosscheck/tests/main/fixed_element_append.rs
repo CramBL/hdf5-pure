@@ -2,7 +2,7 @@
 
 use core::fmt::Debug;
 
-use hdf5_pure::{File, FileAccessProperties, FixedAscii, H5Element, MemoryStrategy, SyncPolicy};
+use hdf5_pure::{File, FileAccessProperties, FixedAscii, H5Element, SyncPolicy};
 use libhdf5::H5Type;
 use libhdf5::types::FixedAscii as NativeAscii;
 use rstest::rstest;
@@ -44,9 +44,7 @@ fn fixed_appends_match_libhdf5<T, N>(
     {
         let file = File::open_rw_with_options(
             &path,
-            FileAccessProperties::new()
-                .with_memory_strategy(MemoryStrategy::Bounded)
-                .with_sync_policy(SyncPolicy::OnClose),
+            FileAccessProperties::new().with_sync_policy(SyncPolicy::OnClose),
         )
         .unwrap();
         let mut target = file.dataset("values").unwrap();

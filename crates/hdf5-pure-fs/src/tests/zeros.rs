@@ -5,7 +5,7 @@ use std::path::Path;
 use hdf5_pure_core::__private::FileRange;
 use hdf5_pure_core::{FormatError, MetadataCacheConfig, PhysicalAddress};
 use hdf5_pure_io::__private::zeros::ZERO_BATCH_BYTES;
-use hdf5_pure_io::__private::{FileImage, HandleImage, ImageError, MirrorImage, WriteBuffering};
+use hdf5_pure_io::__private::{FileImage, HandleImage, ImageError, WriteBuffering};
 use rstest::rstest;
 use test_util::disk_log::{self, DiskOp, IoEvent};
 
@@ -23,14 +23,13 @@ use crate::test_util::LoggedStore;
 #[case::several_batches(3 * ZERO_BATCH_BYTES + 7)]
 fn zero_ranges_preserve_contents_lengths_and_visibility(
     #[case] length: usize,
-    #[values(Backing::Bounded, Backing::Mirrored)] backing: Backing,
     #[values(Buffering::Unbuffered, Buffering::Operation, Buffering::Session)] buffering: Buffering,
     #[values(false, true)] append: bool,
 ) {
     let directory = tempfile::tempdir().unwrap();
     let path = directory.path().join("zeros.bin");
     let initial = vec![7; 4 * ZERO_BATCH_BYTES + 32];
-    let mut image = image(&path, &initial, backing);
+    let mut image = image(&path, &initial);
     image
         .set_write_buffering(buffering.mode(2 * ZERO_BATCH_BYTES))
         .unwrap();
@@ -84,10 +83,6 @@ fn zero_ranges_preserve_contents_lengths_and_visibility(
             }]
         );
     }
-    assert_eq!(
-        image.as_slice().map(<[u8]>::len),
-        matches!(backing, Backing::Mirrored).then_some(expected.len())
-    );
     drop(image);
     assert_eq!(fs::read(&path).unwrap(), expected);
 }
@@ -95,14 +90,10 @@ fn zero_ranges_preserve_contents_lengths_and_visibility(
 #[rstest]
 #[case::crosses_end(8, 9)]
 #[case::starts_after_end(17, 1)]
-fn zero_ranges_reject_growth_outside_append(
-    #[case] start: u64,
-    #[case] length: u64,
-    #[values(Backing::Bounded, Backing::Mirrored)] backing: Backing,
-) {
+fn zero_ranges_reject_growth_outside_append(#[case] start: u64, #[case] length: u64) {
     let directory = tempfile::tempdir().unwrap();
     let path = directory.path().join("bounds.bin");
-    let mut image = image(&path, &[7; 16], backing);
+    let mut image = image(&path, &[7; 16]);
     disk_log::start();
     let error = image.fill_zeros(range(start, length)).unwrap_err();
     assert!(
@@ -121,14 +112,13 @@ fn zero_ranges_reject_growth_outside_append(
 #[case::completed_write(usize::MAX)]
 fn zero_failure_keeps_successful_prefix_progress(
     #[case] prefix: usize,
-    #[values(Backing::Bounded, Backing::Mirrored)] backing: Backing,
     #[values(Buffering::Unbuffered, Buffering::Operation, Buffering::Session)] buffering: Buffering,
     #[values(false, true)] append: bool,
 ) {
     let directory = tempfile::tempdir().unwrap();
     let path = directory.path().join("failure.bin");
     let initial = vec![7; 4 * ZERO_BATCH_BYTES];
-    let mut image = image(&path, &initial, backing);
+    let mut image = image(&path, &initial);
     image
         .set_write_buffering(buffering.mode(ZERO_BATCH_BYTES * 2))
         .unwrap();
@@ -167,27 +157,16 @@ fn zero_failure_keeps_successful_prefix_progress(
     expected.resize(expected.len().max(start + written), 0);
     expected[start..start + written].fill(0);
     assert_eq!(image.disk_bytes().unwrap(), expected);
-    if let Some(mirror) = image.as_slice() {
-        assert_eq!(
-            &mirror[start..start + ZERO_BATCH_BYTES],
-            vec![0; ZERO_BATCH_BYTES]
-        );
-        if !append {
-            assert_eq!(&mirror[ZERO_BATCH_BYTES..], vec![7; 3 * ZERO_BATCH_BYTES]);
-        }
-    }
     image.discard_pending_writes();
     drop(image);
     assert_eq!(fs::read(&path).unwrap(), expected);
 }
 
-#[rstest]
-#[case::bounded(Backing::Bounded)]
-#[case::mirrored(Backing::Mirrored)]
-fn buffered_zero_rewrites_issue_one_contiguous_run(#[case] backing: Backing) {
+#[test]
+fn buffered_zero_rewrites_issue_one_contiguous_run() {
     let directory = tempfile::tempdir().unwrap();
     let path = directory.path().join("copies.bin");
-    let mut image = image(&path, &[], backing);
+    let mut image = image(&path, &[]);
     let length = ZERO_BATCH_BYTES * 8;
     image
         .set_write_buffering(Buffering::Session.mode(length * 2))
@@ -195,8 +174,8 @@ fn buffered_zero_rewrites_issue_one_contiguous_run(#[case] backing: Backing) {
     image.fill_zeros(range(0, length as u64)).unwrap();
     #[cfg(any(target_arch = "x86_64", target_arch = "aarch64"))]
     {
-        let region = format!("buffered_zero_rewrite_{backing:?}");
-        let ((), rewrite) = test_util::allocation::measure(&region, || {
+        let region = "buffered_zero_rewrite";
+        let ((), rewrite) = test_util::allocation::measure(region, || {
             image.fill_zeros(range(1, (length - 2) as u64)).unwrap();
         });
         assert!(rewrite.bytes <= 2 * ZERO_BATCH_BYTES as u64, "{rewrite}");
@@ -213,8 +192,8 @@ fn buffered_zero_rewrites_issue_one_contiguous_run(#[case] backing: Backing) {
     disk_log::start_write_ranges(1);
     #[cfg(any(target_arch = "x86_64", target_arch = "aarch64"))]
     {
-        let region = format!("buffered_zero_flush_{backing:?}");
-        let ((), flushed) = test_util::allocation::measure(&region, || image.flush().unwrap());
+        let ((), flushed) =
+            test_util::allocation::measure("buffered_zero_flush", || image.flush().unwrap());
         assert!(flushed.peak_bytes < ZERO_BATCH_BYTES as u64, "{flushed}");
         assert!(flushed.live_bytes < ZERO_BATCH_BYTES as u64, "{flushed}");
     }
@@ -225,13 +204,11 @@ fn buffered_zero_rewrites_issue_one_contiguous_run(#[case] backing: Backing) {
     assert_eq!(fs::read(&path).unwrap(), vec![0; length]);
 }
 
-#[rstest]
-#[case::bounded(Backing::Bounded)]
-#[case::mirrored(Backing::Mirrored)]
-fn empty_zero_ranges_leave_pending_writes_unchanged(#[case] backing: Backing) {
+#[test]
+fn empty_zero_ranges_leave_pending_writes_unchanged() {
     let directory = tempfile::tempdir().unwrap();
     let path = directory.path().join("empty.bin");
-    let mut image = image(&path, &[7; 16], backing);
+    let mut image = image(&path, &[7; 16]);
     image
         .set_write_buffering(Buffering::Session.mode(32))
         .unwrap();
@@ -255,12 +232,11 @@ fn empty_zero_ranges_leave_pending_writes_unchanged(#[case] backing: Backing) {
 #[case::partial_write(7)]
 fn failed_zero_flush_keeps_pending_ownership(
     #[case] prefix: usize,
-    #[values(Backing::Bounded, Backing::Mirrored)] backing: Backing,
     #[values(Buffering::Operation, Buffering::Session)] buffering: Buffering,
 ) {
     let directory = tempfile::tempdir().unwrap();
     let path = directory.path().join("pending.bin");
-    let mut image = image(&path, &[7; 32], backing);
+    let mut image = image(&path, &[7; 32]);
     image.set_write_buffering(buffering.mode(64)).unwrap();
     image.fill_zeros(range(8, 16)).unwrap();
     disk_log::fail_write_after(0, prefix);
@@ -286,12 +262,6 @@ fn failed_zero_flush_keeps_pending_ownership(
 }
 
 #[derive(Clone, Copy, Debug)]
-enum Backing {
-    Bounded,
-    Mirrored,
-}
-
-#[derive(Clone, Copy, Debug)]
 enum Buffering {
     Operation,
     Session,
@@ -314,17 +284,14 @@ impl Buffering {
     }
 }
 
-fn image(path: &Path, initial: &[u8], backing: Backing) -> Box<dyn FileImage<Error = io::Error>> {
+fn image(path: &Path, initial: &[u8]) -> Box<dyn FileImage<Error = io::Error>> {
     fs::write(path, initial).unwrap();
     let store = LoggedStore::new(FileBackend::open_rw(path).unwrap());
-    match backing {
-        Backing::Bounded => Box::new(HandleImage::new(
-            store,
-            initial.len() as u64,
-            MetadataCacheConfig::new(64 * 1024),
-        )),
-        Backing::Mirrored => Box::new(MirrorImage::new(store, initial.to_vec())),
-    }
+    Box::new(HandleImage::new(
+        store,
+        initial.len() as u64,
+        MetadataCacheConfig::new(64 * 1024),
+    ))
 }
 
 fn range(start: u64, length: u64) -> FileRange {

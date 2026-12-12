@@ -13,9 +13,7 @@ use test_util_hdf5::global_heap_fixture::{Fixture, Form};
 use super::postpublication::{Control, Fault, RestorePrefix, assert_quarantined, root_range};
 use super::prepublication::{Part, Prefix};
 use super::{append_count_user, assert_values, stage, type_header};
-use crate::{
-    AttrValue, File, FileAccessProperties, FileLocking, FileSpaceStrategy, MemoryStrategy,
-};
+use crate::{AttrValue, File, FileAccessProperties, FileLocking, FileSpaceStrategy};
 
 #[rstest]
 #[case::restored_count(Fault::Count(Part::Count, Prefix::Half))]
@@ -38,7 +36,6 @@ fn page_count_failures_distinguish_confirmed_restoration_from_quarantine(#[case]
     std::fs::write(&control_path, &original).unwrap();
     let properties = FileAccessProperties::new()
         .with_locking(FileLocking::Disabled)
-        .with_memory_strategy(MemoryStrategy::Mirrored)
         .with_page_buffer_size(0);
     let reference = File::open_rw_with_options(&control_path, properties).unwrap();
     let info = reference.file_space_info().unwrap().unwrap();

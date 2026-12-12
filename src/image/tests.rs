@@ -10,10 +10,7 @@ use hdf5_pure_io::__private as image_io;
 use rstest::rstest;
 use test_util::disk_log;
 
-use super::{
-    BorrowedHandle, ByteStore, FileBackend, FileImage, LoggedStore, MirrorImage, PersistedHandle,
-    SourceOnlyImage,
-};
+use super::{BorrowedHandle, ByteStore, FileBackend, LoggedStore, PersistedHandle};
 use crate::BaseAddress;
 use crate::DecodedStoredAddress;
 use crate::FileSpacePageSize;
@@ -176,28 +173,6 @@ fn completed_manager_acquisition_preserves_context_and_io(#[case] read: ManagerR
             .unwrap();
         assert_eq!(io.kind(), ErrorKind::UnexpectedEof);
     }
-}
-
-#[test]
-fn source_only_withholds_the_slice_but_reads_the_same() {
-    let dir = tempfile::tempdir().unwrap();
-    let path = dir.path().join("source_only.bin");
-    fs::write(&path, b"abcdef").unwrap();
-    let mut only = SourceOnlyImage::new(MirrorImage::new(
-        FileBackend::open_rw(&path).unwrap(),
-        b"abcdef".to_vec(),
-    ));
-
-    assert!(only.as_slice().is_none(), "the slice must be withheld");
-
-    only.write_at(1, b"Z").unwrap();
-    only.append(b"gh").unwrap();
-    assert_eq!(only.len(), 8);
-
-    let mut buf = [0u8; 8];
-    only.read_at(0, &mut buf).unwrap();
-    assert_eq!(&buf, b"aZcdefgh");
-    drop(only);
 }
 
 #[test]

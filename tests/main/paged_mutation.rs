@@ -3,7 +3,7 @@
 //! metadata into separate pages, and rewrites its per-page-type managers at
 //! close. libhdf5 interop lives in `crates/crosscheck/tests/main/file_space.rs`.
 
-use hdf5_pure::{Error, File, FileAccessProperties, MemoryStrategy};
+use hdf5_pure::{Error, File};
 use test_util::temp;
 use test_util_hdf5::{paged, session};
 
@@ -17,7 +17,7 @@ fn paged_persist_append_roundtrip() {
     paged::write_unlimited_i32(&path, PAGE, true, 64, 64); // 1 chunk, ~one raw page
 
     {
-        let file = session::open_bounded(&path).unwrap();
+        let file = session::open_rw(&path).unwrap();
         let mut ds = file.dataset("d").unwrap();
         let extra: Vec<i32> = (64..5000).collect(); // 77 more chunks -> EA index grows, new pages
         ds.append(&extra).unwrap();
@@ -45,7 +45,7 @@ fn paged_persist_many_appends_one_finalize() {
 
     let mut next = 100i32;
     {
-        let file = session::open_bounded(&path).unwrap();
+        let file = session::open_rw(&path).unwrap();
         let mut ds = file.dataset("d").unwrap();
         for _ in 0..20 {
             let batch: Vec<i32> = (next..next + 250).collect();
@@ -72,7 +72,7 @@ fn paged_persist_large_append_multi_batch() {
     paged::write_unlimited_i32(&path, PAGE, true, 256, 256);
 
     {
-        let file = session::open_bounded(&path).unwrap();
+        let file = session::open_rw(&path).unwrap();
         let mut ds = file.dataset("d").unwrap();
         // ~1.5 MiB of raw i32 -> more than one internal 1 MiB batch.
         let extra: Vec<i32> = (256..400_000).collect();
@@ -89,14 +89,9 @@ fn paged_persist_large_append_multi_batch() {
     assert_eq!(got[0], 0);
 }
 
-/// The whole-file editor (`File::open_rw` + staged append + `commit`) grows a
-/// persisting paged file too (issue #198): the commit takes a page-aware tail
-/// that rewrites the per-page-type managers and keeps the allocation page-aligned,
-/// so the appended rows read back and every paged invariant still holds. It used
-/// to refuse such a file and send the caller to the bounded engine.
 #[test]
-fn paged_mirror_commit_appends() {
-    let path = temp::repo_temp_path("pure_paged_mirror_commit.h5");
+fn paged_persist_staged_append_commits() {
+    let path = temp::repo_temp_path("pure_paged_staged_commit.h5");
     paged::write_unlimited_i32(&path, PAGE, true, 100, 32);
 
     {
@@ -126,7 +121,7 @@ fn paged_persist_drop_finalizes() {
     let path = temp::repo_temp_path("pure_paged_mut_drop.h5");
     paged::write_unlimited_i32(&path, PAGE, true, 64, 64);
     {
-        let file = session::open_bounded(&path).unwrap();
+        let file = session::open_rw(&path).unwrap();
         let mut ds = file.dataset("d").unwrap();
         ds.append(&(64..3000).collect::<Vec<i32>>()).unwrap();
         // Drop without close: the Drop guard runs finalize_persist best-effort.
@@ -149,15 +144,11 @@ fn paged_persist_drop_finalizes() {
 }
 
 #[test]
-fn paged_non_persist_mirror_supports_staged_append() {
-    let path = temp::repo_temp_path("pure_paged_nonpersist_mirror.h5");
+fn paged_non_persist_supports_staged_append() {
+    let path = temp::repo_temp_path("pure_paged_nonpersist_staged.h5");
     paged::write_unlimited_i32(&path, PAGE, false, 100, 32);
     {
-        let file = File::open_rw_with_options(
-            &path,
-            FileAccessProperties::new().with_memory_strategy(MemoryStrategy::Mirrored),
-        )
-        .unwrap();
+        let file = File::open_rw(&path).unwrap();
         let mut dataset = file.dataset("d").unwrap();
         let error = dataset.append(&[100i32, 101]).unwrap_err();
         let Error::AppendInPlaceUnsupported(reason) = error else {
@@ -191,7 +182,7 @@ fn paged_persist_noop_close_does_not_grow() {
     let path = temp::repo_temp_path("pure_paged_mut_noop.h5");
     paged::write_unlimited_i32(&path, PAGE, true, 200, 50);
     let before = std::fs::metadata(&path).unwrap().len();
-    session::open_bounded(&path).unwrap().close().unwrap();
+    session::open_rw(&path).unwrap().close().unwrap();
     assert_eq!(
         std::fs::metadata(&path).unwrap().len(),
         before,

@@ -18,12 +18,11 @@ use test_util_hdf5::page_object_headers::SourceLayout;
 use crate::File;
 use crate::FileAccessProperties;
 use crate::FileSpacePageSize;
-use crate::MemoryStrategy;
 use crate::PhysicalAddress;
 use crate::SyncPolicy;
 use crate::UserblockSize;
 use crate::edit::WriteEngine;
-use crate::edit::dataset::test_util::{Creation, CreationAccess};
+use crate::edit::dataset::test_util::{Creation, CreationBase};
 use crate::edit::test_util;
 use crate::object_graph::ObjectId;
 
@@ -37,7 +36,6 @@ mod short_pages;
 fn staged_appends_keep_native_array_blocks_in_metadata_pages(
     #[case] filtered: bool,
     #[case] incompressible: bool,
-    #[values(MemoryStrategy::Mirrored, MemoryStrategy::Bounded)] backing: MemoryStrategy,
 ) {
     let directory = tempfile::tempdir().unwrap();
     let path = directory.path().join("staged-array-blocks.h5");
@@ -45,9 +43,7 @@ fn staged_appends_keep_native_array_blocks_in_metadata_pages(
     for cycle in 0..5 {
         let file = File::open_rw_with_options(
             &path,
-            FileAccessProperties::new()
-                .with_memory_strategy(backing)
-                .with_sync_policy(SyncPolicy::OnClose),
+            FileAccessProperties::new().with_sync_policy(SyncPolicy::OnClose),
         )
         .unwrap();
         file.dataset("d")
@@ -74,7 +70,6 @@ fn immediate_first_writes_keep_native_array_blocks_in_metadata_pages(
     #[case] parameters: [u8; 5],
     #[values(false, true)] filtered: bool,
     #[values(512, 4_096)] page: u64,
-    #[values(MemoryStrategy::Mirrored, MemoryStrategy::Bounded)] backing: MemoryStrategy,
     #[values(SyncPolicy::Always, SyncPolicy::OnClose)] sync: SyncPolicy,
 ) {
     let directory = tempfile::tempdir().unwrap();
@@ -87,13 +82,9 @@ fn immediate_first_writes_keep_native_array_blocks_in_metadata_pages(
     );
     let before = fs::read(&path).unwrap();
     unallocated_append::assert_unallocated_layout(&before, header, parameters);
-    let file = File::open_rw_with_options(
-        &path,
-        FileAccessProperties::new()
-            .with_memory_strategy(backing)
-            .with_sync_policy(sync),
-    )
-    .unwrap();
+    let file =
+        File::open_rw_with_options(&path, FileAccessProperties::new().with_sync_policy(sync))
+            .unwrap();
     let mut target = file.dataset("d").unwrap();
     target.append(&[0_i32, 1, 2]).unwrap();
     assert_eq!(target.read_i32().unwrap(), [0, 1, 2]);
@@ -145,7 +136,6 @@ fn immediate_growth_keeps_complete_native_index_blocks_in_metadata_pages(
     #[case] growth: Growth,
     #[values(false, true)] filtered: bool,
     #[values(512, 4_096)] page: u64,
-    #[values(MemoryStrategy::Mirrored, MemoryStrategy::Bounded)] backing: MemoryStrategy,
     #[values(SyncPolicy::Always, SyncPolicy::OnClose)] sync: SyncPolicy,
 ) {
     let directory = tempfile::tempdir().unwrap();
@@ -163,13 +153,9 @@ fn immediate_growth_keeps_complete_native_index_blocks_in_metadata_pages(
     unallocated_append::write_values(&path, &expected[..4]);
     unallocated_append::inspect_initialized_index(&path, header, parameters.encode());
     assert_eq!(dataset::read_pure::<i32>(&path, "d"), expected[..4]);
-    let pure = File::open_rw_with_options(
-        &path,
-        FileAccessProperties::new()
-            .with_memory_strategy(backing)
-            .with_sync_policy(sync),
-    )
-    .unwrap();
+    let pure =
+        File::open_rw_with_options(&path, FileAccessProperties::new().with_sync_policy(sync))
+            .unwrap();
     let mut target = pure.dataset("d").unwrap();
     target.append(&expected[4..]).unwrap();
     assert_eq!(target.read_i32().unwrap(), expected);
@@ -265,7 +251,6 @@ impl Growth {
 #[rstest]
 fn staged_first_writes_preserve_native_deferred_array_values(
     #[values(false, true)] filtered: bool,
-    #[values(MemoryStrategy::Mirrored, MemoryStrategy::Bounded)] backing: MemoryStrategy,
     #[values([32, 4, 4, 16, 10], [24, 8, 2, 8, 8])] parameters: [u8; 5],
 ) {
     let directory = tempfile::tempdir().unwrap();
@@ -273,9 +258,7 @@ fn staged_first_writes_preserve_native_deferred_array_values(
     unallocated_append::fixture(&path, filtered, true, parameters);
     let file = File::open_rw_with_options(
         &path,
-        FileAccessProperties::new()
-            .with_memory_strategy(backing)
-            .with_sync_policy(SyncPolicy::OnClose),
+        FileAccessProperties::new().with_sync_policy(SyncPolicy::OnClose),
     )
     .unwrap();
     let expected: Vec<i32> = (0..40).collect();
@@ -308,7 +291,6 @@ fn staged_first_writes_preserve_native_deferred_array_values(
 fn contiguous_creation_preserves_native_values_and_physical_records(
     #[case] creation: Creation,
     #[values(false, true)] filtered: bool,
-    #[values(MemoryStrategy::Mirrored, MemoryStrategy::Bounded)] backing: MemoryStrategy,
 ) {
     let directory = tempfile::tempdir().unwrap();
     let path = directory.path().join("contiguous-created.h5");
@@ -323,9 +305,7 @@ fn contiguous_creation_preserves_native_values_and_physical_records(
     native.close().unwrap();
     let pure = File::open_rw_with_options(
         &path,
-        FileAccessProperties::new()
-            .with_memory_strategy(backing)
-            .with_sync_policy(SyncPolicy::OnClose),
+        FileAccessProperties::new().with_sync_policy(SyncPolicy::OnClose),
     )
     .unwrap();
     let mut dataset = pure
@@ -400,22 +380,15 @@ fn contiguous_creation_preserves_native_values_and_physical_records(
 fn staged_creations_keep_native_array_blocks_in_metadata_pages(
     #[case] creation: Creation,
     #[values(false, true)] filtered: bool,
-    #[values(
-        CreationAccess::Mirrored,
-        CreationAccess::Bounded,
-        CreationAccess::Userblock
-    )]
-    access: CreationAccess,
+    #[values(CreationBase::Zero, CreationBase::Userblock)] base: CreationBase,
 ) {
-    let base = access.base();
+    let base = base.base();
     let directory = tempfile::tempdir().unwrap();
     let path = directory.path().join("created-array.h5");
     page_object_headers::write_native(&path, 512, base, SourceLayout::Contiguous, true, 48);
     let file = File::open_rw_with_options(
         &path,
-        FileAccessProperties::new()
-            .with_memory_strategy(access.strategy())
-            .with_sync_policy(SyncPolicy::OnClose),
+        FileAccessProperties::new().with_sync_policy(SyncPolicy::OnClose),
     )
     .unwrap();
     let mut dataset = file
@@ -545,28 +518,23 @@ fn native_written_rotated_arrays_preserve_values_and_physical_records(#[case] ma
 fn copied_and_replaced_native_arrays_use_complete_metadata_blocks(
     #[case] geometry: ProviderGeometry,
     #[values(
-        ProviderRun::Copy(CreationAccess::Mirrored),
-        ProviderRun::Copy(CreationAccess::Bounded),
-        ProviderRun::Copy(CreationAccess::Userblock),
-        ProviderRun::CopyFrom(CreationAccess::Mirrored),
-        ProviderRun::CopyFrom(CreationAccess::Bounded),
-        ProviderRun::CopyFrom(CreationAccess::Userblock),
-        ProviderRun::OverwriteMirrored,
-        ProviderRun::OverwriteUserblock
+        ProviderRun::Copy(CreationBase::Zero),
+        ProviderRun::Copy(CreationBase::Userblock),
+        ProviderRun::CopyFrom(CreationBase::Zero),
+        ProviderRun::CopyFrom(CreationBase::Userblock),
+        ProviderRun::Overwrite(CreationBase::Zero),
+        ProviderRun::Overwrite(CreationBase::Userblock)
     )]
     run: ProviderRun,
     #[values(false, true)] filtered: bool,
 ) {
-    let access = run.access();
-    let overwrite = matches!(
-        run,
-        ProviderRun::OverwriteMirrored | ProviderRun::OverwriteUserblock
-    );
+    let base = run.base();
+    let overwrite = matches!(run, ProviderRun::Overwrite(_));
     let directory = tempfile::tempdir().unwrap();
     let path = directory.path().join("provider-array.h5");
     let source_path = directory.path().join("source.h5");
     let name = if overwrite { "d" } else { "original" };
-    write_provider_array(&path, geometry, filtered, access.base(), !overwrite, name);
+    write_provider_array(&path, geometry, filtered, base, !overwrite, name);
     if matches!(run, ProviderRun::CopyFrom(_)) {
         write_provider_array(&source_path, geometry, filtered, 0, true, "original");
     }
@@ -602,9 +570,7 @@ fn copied_and_replaced_native_arrays_use_complete_metadata_blocks(
     };
     let file = File::open_rw_with_options(
         &path,
-        FileAccessProperties::new()
-            .with_memory_strategy(access.strategy())
-            .with_sync_policy(SyncPolicy::OnClose),
+        FileAccessProperties::new().with_sync_policy(SyncPolicy::OnClose),
     )
     .unwrap();
     match run {
@@ -614,7 +580,7 @@ fn copied_and_replaced_native_arrays_use_complete_metadata_blocks(
             file.copy_from(&source, "original", "d").unwrap();
             source.close().unwrap();
         }
-        ProviderRun::OverwriteMirrored | ProviderRun::OverwriteUserblock => file
+        ProviderRun::Overwrite(_) => file
             .dataset("d")
             .unwrap()
             .write_staged(|builder| {
@@ -691,7 +657,7 @@ fn copied_and_replaced_native_arrays_use_complete_metadata_blocks(
         })
         .collect();
     expected_records.sort_unstable();
-    let mut actual: Vec<_> = array_index::libhdf5_chunks(&path, access.base())
+    let mut actual: Vec<_> = array_index::libhdf5_chunks(&path, base)
         .iter()
         .map(|record| (record.address(), record.size(), record.filter_mask()))
         .collect();
@@ -802,19 +768,15 @@ impl ProviderGeometry {
 
 #[derive(Clone, Copy)]
 enum ProviderRun {
-    Copy(CreationAccess),
-    CopyFrom(CreationAccess),
-    OverwriteMirrored,
-    OverwriteUserblock,
+    Copy(CreationBase),
+    CopyFrom(CreationBase),
+    Overwrite(CreationBase),
 }
 
 impl ProviderRun {
-    fn access(self) -> CreationAccess {
-        match self {
-            Self::Copy(access) | Self::CopyFrom(access) => access,
-            Self::OverwriteMirrored => CreationAccess::Mirrored,
-            Self::OverwriteUserblock => CreationAccess::Userblock,
-        }
+    fn base(self) -> u64 {
+        let (Self::Copy(base) | Self::CopyFrom(base) | Self::Overwrite(base)) = self;
+        base.base()
     }
 }
 

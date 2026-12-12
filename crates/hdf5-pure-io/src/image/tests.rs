@@ -10,9 +10,7 @@ use hdf5_pure_core::{FormatError, MetadataCacheConfig, PhysicalAddress, Source};
 use rstest::rstest;
 
 use super::store;
-use super::{
-    BufferedWrites, ByteStore, FileImage, HandleImage, ImageError, MirrorImage, WriteBuffering,
-};
+use super::{BufferedWrites, ByteStore, FileImage, HandleImage, ImageError, WriteBuffering};
 
 #[test]
 fn image_error_preserves_display_source_and_format_conversion() {
@@ -75,11 +73,9 @@ fn bounded_store_read_separates_bounds_and_backend_errors() {
     );
 }
 
-#[rstest]
-#[case::handle(Backing::Handle)]
-#[case::mirror(Backing::Mirror)]
-fn portable_images_support_buffered_edits_zeros_and_truncation(#[case] backing: Backing) {
-    let mut image = portable_image(b"abcdefgh", backing);
+#[test]
+fn handle_image_supports_buffered_edits_zeros_and_truncation() {
+    let mut image = portable_image(b"abcdefgh");
     image
         .set_write_buffering(WriteBuffering::Operation {
             page_size: 16,
@@ -119,10 +115,6 @@ fn portable_images_support_buffered_edits_zeros_and_truncation(#[case] backing: 
 
     image.sync_data().unwrap();
     image.sync_all().unwrap();
-    assert_eq!(
-        image.as_slice(),
-        matches!(backing, Backing::Mirror).then_some(&b"aZZd\0\0"[..])
-    );
 }
 
 #[test]
@@ -220,13 +212,12 @@ fn buffered_writes_coalesce_same_page_runs_and_preserve_clean_gaps() {
 #[rstest]
 #[case::past_end(5, b"ZZ", FormatError::UnexpectedSourceEof { expected: 7, available: 6 })]
 #[case::overflow(u64::MAX, b"Z", FormatError::OffsetOverflow { offset: u64::MAX, length: 1 })]
-fn portable_images_reject_out_of_bounds_write_at(
+fn handle_image_rejects_out_of_bounds_write_at(
     #[case] offset: u64,
     #[case] bytes: &[u8],
     #[case] expected: FormatError,
-    #[values(Backing::Handle, Backing::Mirror)] backing: Backing,
 ) {
-    let mut image = portable_image(b"abcdef", backing);
+    let mut image = portable_image(b"abcdef");
     assert_eq!(
         image.write_at(offset, bytes).unwrap_err(),
         ImageError::Format(expected)
@@ -236,11 +227,9 @@ fn portable_images_reject_out_of_bounds_write_at(
     assert_eq!(image.disk_bytes().unwrap(), b"abcdef");
 }
 
-#[rstest]
-#[case::handle(Backing::Handle)]
-#[case::mirror(Backing::Mirror)]
-fn portable_images_reject_truncation_past_end(#[case] backing: Backing) {
-    let mut image = portable_image(b"abcdef", backing);
+#[test]
+fn handle_image_rejects_truncation_past_end() {
+    let mut image = portable_image(b"abcdef");
     assert_eq!(
         image.truncate(7).unwrap_err(),
         ImageError::Format(FormatError::UnexpectedSourceEof {
@@ -305,22 +294,13 @@ fn buffered_writes_reject_overflowing_offsets_and_clamp_overlay() {
     buffered.discard_pending_writes();
 }
 
-fn portable_image(initial: &[u8], backing: Backing) -> Box<dyn FileImage<Error = StoreFailure>> {
+fn portable_image(initial: &[u8]) -> Box<dyn FileImage<Error = StoreFailure>> {
     let store = MemoryStore::new(initial);
-    match backing {
-        Backing::Handle => Box::new(HandleImage::new(
-            store,
-            initial.len() as u64,
-            MetadataCacheConfig::new(4096),
-        )),
-        Backing::Mirror => Box::new(MirrorImage::new(store, initial.to_vec())),
-    }
-}
-
-#[derive(Clone, Copy, Debug)]
-enum Backing {
-    Handle,
-    Mirror,
+    Box::new(HandleImage::new(
+        store,
+        initial.len() as u64,
+        MetadataCacheConfig::new(4096),
+    ))
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
