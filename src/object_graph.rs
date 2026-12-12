@@ -10,4 +10,3 @@ pub(crate) use hdf5_pure_metadata::__private::ObjectIndex;
 pub(crate) use hdf5_pure_metadata::__private::ObjectTraversal;
 pub(crate) use hdf5_pure_metadata::__private::ObjectTree;
 pub(crate) use hdf5_pure_metadata::__private::TraversalBudget;
-pub(crate) use hdf5_pure_metadata::__private::TraversalError;

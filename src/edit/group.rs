@@ -30,7 +30,7 @@ use crate::filter_pipeline::FilterPipeline;
 use crate::group::v1 as group_v1;
 use crate::link_info::LinkInfoMessage;
 use crate::link_message::LinkMessage;
-use crate::link_phase_change::{LinkPhaseChange, LinkStorage};
+use crate::link_phase_change::{LinkPhaseChange, LinkPhaseChangeExt, LinkStorage};
 use crate::message_flags::MessageFlags;
 use crate::message_type::MessageType;
 use crate::object_graph::ObjectId;
@@ -840,6 +840,7 @@ mod tests {
     use crate::address::StoredAddressExt;
     use crate::edit::test_util as edit_test_util;
     use crate::file_writer;
+    use crate::link_phase_change::LinkPhaseChangeExt;
     use crate::message_flags::MessageFlags;
     use crate::message_type::MessageType;
     use crate::object_path::LinkNameBuf;

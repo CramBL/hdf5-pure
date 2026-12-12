@@ -540,7 +540,6 @@ pub(crate) mod appender;
 pub(crate) mod chunk_index_inplace;
 #[cfg(feature = "std")]
 pub(crate) mod edit;
-#[cfg(feature = "std")]
 pub(crate) mod file_lock;
 #[cfg(feature = "std")]
 pub(crate) mod image;

@@ -10,9 +10,9 @@ pub(crate) use self::plan::EncodedManager;
 pub(crate) use self::plan::manager_blocks_len;
 #[cfg(any(feature = "std", test))]
 pub(crate) use self::plan::manager_kind;
-pub(crate) use self::plan::manager_wire;
 #[cfg(any(feature = "std", test))]
 pub(crate) use self::plan::{ManagerProjection, ManagerSectionSizes};
+pub(crate) use crate::file_space_info::manager_wire;
 #[cfg(any(feature = "std", test))]
 pub(crate) use hdf5_pure_metadata::__private::free_space_manager::PersistedSections;
 #[cfg(any(feature = "std", test))]

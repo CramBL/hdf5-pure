@@ -87,6 +87,7 @@ use crate::filter_pipeline::FilterPipeline;
 use crate::filter_pipeline::RetainedFilterPipeline;
 use crate::free_sections::FreeSections;
 use crate::free_sections::PersistedFreeSections;
+use crate::free_sections::PersistedFreeSectionsExt;
 use crate::free_sections::ReusableSpaceStats;
 use crate::global_heap;
 use crate::group::v1 as group_v1;
@@ -95,7 +96,8 @@ use crate::group::v2 as group_v2;
 use crate::group::v2::ChildLookup;
 use crate::group::v2::storage::{DenseLinkInspectionError, GroupLinkInspectionError};
 use crate::layout_info::{Chunk, ChunkIndex, Filter, FilterId, Layout};
-use crate::libver::LibVer;
+use crate::libver::{LibVer, LibVerExt};
+use crate::link_phase_change::LinkPhaseChangeExt;
 use crate::message_type::MessageType;
 use crate::object_graph::ObjectId;
 use crate::object_header::{HeaderMessage, MessageFilter, ObjectClass, ObjectHeader};
@@ -990,7 +992,7 @@ impl FileInner {
             source,
             AccessMode::ReadOnly,
             properties,
-            OpenTarget::Path(path.as_ref()),
+            OpenTarget::path(path.as_ref()),
         )
     }
 
@@ -1007,7 +1009,7 @@ impl FileInner {
             source,
             access_mode,
             FileAccessProperties::new(),
-            OpenTarget::Path(path),
+            OpenTarget::path(path),
         )
     }
 
@@ -1028,7 +1030,7 @@ impl FileInner {
             ValidatedSource::new(source),
             AccessMode::ReadOnly,
             properties,
-            OpenTarget::Source,
+            OpenTarget::SOURCE,
         )
     }
 
@@ -1085,7 +1087,7 @@ impl FileInner {
         properties: FileAccessProperties,
     ) -> Result<Self, Error> {
         let source = FileBackend::open(path.as_ref()).map_err(Error::Io)?;
-        Self::open_swmr_source(source, properties, OpenTarget::Path(path.as_ref()))
+        Self::open_swmr_source(source, properties, OpenTarget::path(path.as_ref()))
     }
 
     fn open_swmr_source<S: RefreshableSource + 'static>(

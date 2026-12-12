@@ -13,18 +13,27 @@
 //! writer, including a page-buffered session. The caller must ensure that the writer has
 //! stopped, since the exclusive-lock attempt cannot exclude a live SWMR writer.
 
+use alloc::format;
+use core::fmt;
+use core::marker::PhantomData;
+#[cfg(feature = "std")]
 use std::path::Path;
 
+use hdf5_pure_core::Superblock;
+use hdf5_pure_core::SuperblockStatusFlag;
+#[cfg(any(feature = "std", test))]
+use hdf5_pure_core::SuperblockStatusFlags;
+use hdf5_pure_core::SuperblockVersion;
+#[cfg(feature = "std")]
 use hdf5_pure_format::__private::write;
+#[cfg(feature = "std")]
 use hdf5_pure_fs::__private::{FileBackend, LockError, LockMode};
+#[cfg(feature = "std")]
+use hdf5_pure_io::__private::{ProbingSource, SourceReader, StorageBackend};
+#[cfg(feature = "std")]
+use hdf5_pure_metadata::__private::superblock::{self, LocatedSuperblock};
 
-use crate::SuperblockStatusFlag;
-use crate::SuperblockStatusFlags;
-use crate::SuperblockVersion;
 use crate::error::Error;
-use crate::image::{ProbingSource, StorageBackend};
-use crate::source::SourceReader;
-use crate::superblock::{self, LocatedSuperblock, Superblock};
 
 /// Policy for OS advisory file locking when opening a file for editing.
 ///
@@ -49,6 +58,7 @@ pub enum FileLocking {
     BestEffort,
 }
 
+#[cfg(feature = "std")]
 impl From<FileLocking> for LockMode {
     fn from(policy: FileLocking) -> Self {
         match policy {
@@ -69,6 +79,7 @@ impl From<FileLocking> for LockMode {
 /// Returns [`Error::FileLocked`] naming `path` if another handle holds a conflicting lock and the
 /// resolved mode is [`LockMode::Enabled`] or [`LockMode::BestEffort`], or [`Error::Io`] if locking
 /// fails with an I/O error and the resolved mode is [`LockMode::Enabled`].
+#[cfg(feature = "std")]
 pub(crate) fn acquire_exclusive(
     file: &FileBackend,
     requested: FileLocking,
@@ -79,6 +90,7 @@ pub(crate) fn acquire_exclusive(
         .map_err(|error| map_lock_error(error, path))
 }
 
+#[cfg(feature = "std")]
 fn map_lock_error(error: LockError, path: &Path) -> Error {
     match error {
         LockError::WouldBlock => Error::FileLocked(format!(
@@ -171,16 +183,31 @@ pub(crate) enum OpenIntent {
 /// leads with lives here beside the reasons it is concatenated with, and a
 /// third kind of open arrives as a variant a reviewer sees.
 #[derive(Debug, Clone, Copy)]
-pub(crate) enum OpenTarget<'a> {
-    /// A file opened by name, which the refusal reports and whose flag
-    /// [`crate::File::clear_status_flags`] can clear in place.
-    Path(&'a Path),
-    /// Bytes handed to [`crate::File::from_source`], which have no name and no
-    /// in-place recovery.
-    Source,
+pub(crate) struct OpenTarget<'a> {
+    #[cfg(feature = "std")]
+    path: Option<&'a Path>,
+    _marker: PhantomData<&'a ()>,
 }
 
-impl OpenTarget<'_> {
+impl<'a> OpenTarget<'a> {
+    /// Bytes handed to [`crate::File::from_source`], which have no name and no
+    /// in-place recovery.
+    pub(crate) const SOURCE: Self = Self {
+        #[cfg(feature = "std")]
+        path: None,
+        _marker: PhantomData,
+    };
+
+    /// A file opened by name, which the refusal reports and whose flag
+    /// [`crate::File::clear_status_flags`] can clear in place.
+    #[cfg(feature = "std")]
+    pub(crate) const fn path(path: &'a Path) -> Self {
+        Self {
+            path: Some(path),
+            _marker: PhantomData,
+        }
+    }
+
     /// What a caller refused a snapshot read can do instead, which depends on
     /// both the target and the mark.
     ///
@@ -197,18 +224,22 @@ impl OpenTarget<'_> {
     /// then names the inconsistency — rather than at an opt-in that would refuse
     /// it again.
     fn read_recovery(self, swmr_claimed: bool) -> &'static str {
-        match (self, swmr_claimed) {
-            (Self::Path(_), true) => {
+        #[cfg(feature = "std")]
+        let has_path = self.path.is_some();
+        #[cfg(not(feature = "std"))]
+        let has_path = false;
+        match (has_path, swmr_claimed) {
+            (true, true) => {
                 "Use File::open_swmr to follow a live SWMR writer, or File::from_bytes to read \
                  the bytes as they stand; if a writer exited without closing the file, clear \
                  the flag with File::clear_status_flags"
             }
-            (Self::Source, true) => {
+            (false, true) => {
                 "Use File::from_bytes to read the bytes as they stand; following a live writer \
                  with File::open_swmr, and clearing a flag a writer left behind with \
                  File::clear_status_flags, both need a filesystem path"
             }
-            (Self::Path(_), false) => {
+            (true, false) => {
                 "No SWMR writer holds it, so no reader can follow it as one. Pass \
                  FileAccessProperties::with_write_mark_policy(WriteMarkPolicy::AllowSnapshot) to \
                  read it as it stands, which is a consistent snapshot once the writer has called \
@@ -216,7 +247,7 @@ impl OpenTarget<'_> {
                  stand; if a writer exited without closing the file, clear the flag with \
                  File::clear_status_flags"
             }
-            (Self::Source, false) => {
+            (false, false) => {
                 "No SWMR writer holds it, so no reader can follow it as one. Pass \
                  FileAccessProperties::with_write_mark_policy(WriteMarkPolicy::AllowSnapshot) to \
                  read it as it stands, which is a consistent snapshot once the writer has called \
@@ -228,12 +259,13 @@ impl OpenTarget<'_> {
     }
 }
 
-impl core::fmt::Display for OpenTarget<'_> {
-    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
-        match self {
-            Self::Path(path) => write!(f, "{}", path.display()),
-            Self::Source => f.write_str("a byte source"),
+impl fmt::Display for OpenTarget<'_> {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        #[cfg(feature = "std")]
+        if let Some(path) = self.path {
+            return write!(f, "{}", path.display());
         }
+        f.write_str("a byte source")
     }
 }
 
@@ -333,6 +365,7 @@ pub(crate) fn check_status_flags(
 ///
 /// Returns [`Error::FileLocked`], [`Error::Io`], or [`Error::Format`] under the conditions
 /// documented by [`crate::File::clear_status_flags`].
+#[cfg(feature = "std")]
 pub(crate) fn clear_status_flags_at(path: &Path) -> Result<(), Error> {
     let mut file = FileBackend::open_rw(path).map_err(Error::Io)?;
     // With locking enabled, a conflicting lock prevents clearing flags. A SWMR writer runs
@@ -367,26 +400,28 @@ pub(crate) fn clear_status_flags_at(path: &Path) -> Result<(), Error> {
 
 #[cfg(test)]
 mod tests {
+    use alloc::format;
+    use alloc::string::ToString;
+    #[cfg(feature = "std")]
     use std::io;
 
+    use hdf5_pure_core::__private::BaseAddressExt;
+    use hdf5_pure_core::__private::StoredAddressExt;
     use hdf5_pure_core::__private::SuperblockFields;
-    use hdf5_pure_format::__private::Encode;
-    use test_util_hdf5::assertion::StatusOpen;
+    use hdf5_pure_core::BaseAddress;
+    use hdf5_pure_core::LengthWidth;
+    use hdf5_pure_core::OffsetWidth;
+    use hdf5_pure_core::StoredAddress;
+    use hdf5_pure_core::SuperblockStatus;
 
     use super::*;
-    use crate::SuperblockStatus;
-    use crate::address::BaseAddressExt;
-    use crate::address::StoredAddress;
-    use crate::address::StoredAddressExt;
-    use crate::superblock::LocatedSuperblock;
-    use crate::width::LengthWidth;
-    use crate::width::OffsetWidth;
 
     #[test]
     fn default_is_enabled() {
         assert_eq!(FileLocking::default(), FileLocking::Enabled);
     }
 
+    #[cfg(feature = "std")]
     #[rstest::rstest]
     #[case::enabled(FileLocking::Enabled, LockMode::Enabled)]
     #[case::disabled(FileLocking::Disabled, LockMode::Disabled)]
@@ -398,6 +433,7 @@ mod tests {
         assert_eq!(LockMode::from(policy), expected);
     }
 
+    #[cfg(feature = "std")]
     #[test]
     fn map_lock_error_preserves_contention_message_and_io_cause() {
         let path = Path::new("sample.h5");
@@ -410,6 +446,7 @@ mod tests {
         assert_eq!(io_error.raw_os_error(), Some(13));
     }
 
+    #[cfg(feature = "std")]
     #[test]
     fn acquire_exclusive_reports_file_locked_on_contending_handle() {
         let dir = tempfile::tempdir().unwrap();
@@ -431,7 +468,7 @@ mod tests {
             status: SuperblockStatus::new(version, flags).unwrap(),
             offset_size: OffsetWidth::Eight,
             length_size: LengthWidth::Eight,
-            base_address: crate::address::BaseAddress::ZERO,
+            base_address: BaseAddress::ZERO,
             eof_address: 0,
             root_group_address: StoredAddress::ZERO,
             group_leaf_node_k: None,
@@ -472,7 +509,7 @@ mod tests {
         (intent, index): (OpenIntent, usize),
     ) {
         let flags = hdf5_pure_core::__private::superblock_status_flags(bits);
-        let result = check_status_flags(&flagged(version, flags), intent, OpenTarget::Source);
+        let result = check_status_flags(&flagged(version, flags), intent, OpenTarget::SOURCE);
         if version != SuperblockVersion::Three || allowed[index] {
             result.unwrap();
         } else {
@@ -481,36 +518,106 @@ mod tests {
     }
 
     #[rstest::rstest]
-    #[case::swmr_path_d(
-        SuperblockStatusFlags::swmr_write_marked(),
-        OpenTarget::Path(Path::new("d.h5"))
-    )]
-    #[case::swmr_source(SuperblockStatusFlags::swmr_write_marked(), OpenTarget::Source)]
-    #[case::write_mark_path(
-        SuperblockStatusFlags::write_marked(),
-        OpenTarget::Path(Path::new("buffered.h5"))
-    )]
-    #[case::write_mark_source(SuperblockStatusFlags::write_marked(), OpenTarget::Source)]
-    #[case::swmr_path_swmr(
-        SuperblockStatusFlags::swmr_write_marked(),
-        OpenTarget::Path(Path::new("swmr.h5"))
-    )]
-    fn a_marked_read_reports_complete_recovery(
-        #[case] flags: SuperblockStatusFlags,
-        #[case] target: OpenTarget<'_>,
-    ) {
-        let error = check_status_flags(&flagged(SuperblockVersion::Three, flags), READ, target)
-            .unwrap_err();
-        let open = match target {
-            OpenTarget::Path(path) => StatusOpen::Read(path),
-            OpenTarget::Source => StatusOpen::SourceRead,
-        };
-        assert_status_error(error, flags, open);
+    #[case::swmr_source(SuperblockStatusFlags::swmr_write_marked())]
+    #[case::write_mark_source(SuperblockStatusFlags::write_marked())]
+    fn a_marked_source_read_reports_complete_recovery(#[case] flags: SuperblockStatusFlags) {
+        let error = check_status_flags(
+            &flagged(SuperblockVersion::Three, flags),
+            READ,
+            OpenTarget::SOURCE,
+        )
+        .unwrap_err();
+        assert_read_status_error(error, flags, None);
     }
 
-    /// Write a file at `path` whose superblock carries `version` and `flags`,
-    /// re-serializing the superblock so its checksum stays valid.
+    #[cfg(feature = "std")]
+    #[rstest::rstest]
+    #[case::swmr_path_d(SuperblockStatusFlags::swmr_write_marked(), Path::new("d.h5"))]
+    #[case::write_mark_path(SuperblockStatusFlags::write_marked(), Path::new("buffered.h5"))]
+    #[case::swmr_path_swmr(SuperblockStatusFlags::swmr_write_marked(), Path::new("swmr.h5"))]
+    fn a_marked_path_read_reports_complete_recovery(
+        #[case] flags: SuperblockStatusFlags,
+        #[case] path: &Path,
+    ) {
+        let error = check_status_flags(
+            &flagged(SuperblockVersion::Three, flags),
+            READ,
+            OpenTarget::path(path),
+        )
+        .unwrap_err();
+        assert_read_status_error(error, flags, Some(&path.display().to_string()));
+    }
+
+    fn assert_source_status_error(error: Error, flags: SuperblockStatusFlags, intent: OpenIntent) {
+        let bits = flags.bits();
+        let reason = match intent {
+            OpenIntent::Read(_) => {
+                assert_read_status_error(error, flags, None);
+                return;
+            }
+            OpenIntent::Write => format!(
+                "a byte source: the superblock marks the file as open for write (status flags {bits:#04x}), so another writer holds it. Open it read-only, or — if a writer exited without closing the file — clear the flag with File::clear_status_flags."
+            ),
+            OpenIntent::SwmrRead => format!(
+                "a byte source: the superblock's status flags disagree ({bits:#04x}): a SWMR reader needs a SWMR writer (both the write and SWMR-write bits) or a quiescent file (neither). Clear them with File::clear_status_flags if a writer exited without closing the file."
+            ),
+        };
+        let Error::FileMarkedInUse(actual) = error else {
+            panic!("expected FileMarkedInUse, got {error:?}");
+        };
+        assert_eq!(actual, reason);
+    }
+
+    #[cfg(feature = "std")]
+    fn assert_file_locked(error: Error, path: &Path) {
+        let Error::FileLocked(actual) = error else {
+            panic!("expected FileLocked, got {error:?}");
+        };
+        assert_eq!(
+            actual,
+            format!(
+                "{}: file is already locked by another process. If a previous writer crashed, \
+                 the OS lock is released automatically (try again); leftover on-disk status flags \
+                 can be cleared with File::clear_status_flags. Set HDF5_USE_FILE_LOCKING=FALSE or \
+                 pass FileLocking::Disabled to bypass locking.",
+                path.display()
+            )
+        );
+    }
+
+    fn assert_read_status_error(error: Error, flags: SuperblockStatusFlags, path: Option<&str>) {
+        let printed = error.to_string();
+        let Error::FileMarkedInUse(actual) = error else {
+            panic!("expected FileMarkedInUse, got {error:?}");
+        };
+        let swmr = flags.contains(SuperblockStatusFlag::SwmrWriteAccess);
+        let target = path.unwrap_or("a byte source");
+        let recovery = match (path.is_some(), swmr) {
+            (true, true) => {
+                "Use File::open_swmr to follow a live SWMR writer, or File::from_bytes to read the bytes as they stand; if a writer exited without closing the file, clear the flag with File::clear_status_flags"
+            }
+            (false, true) => {
+                "Use File::from_bytes to read the bytes as they stand; following a live writer with File::open_swmr, and clearing a flag a writer left behind with File::clear_status_flags, both need a filesystem path"
+            }
+            (true, false) => {
+                "No SWMR writer holds it, so no reader can follow it as one. Pass FileAccessProperties::with_write_mark_policy(WriteMarkPolicy::AllowSnapshot) to read it as it stands, which is a consistent snapshot once the writer has called File::sync or closed the file, or use File::from_bytes to read the bytes as they stand; if a writer exited without closing the file, clear the flag with File::clear_status_flags"
+            }
+            (false, false) => {
+                "No SWMR writer holds it, so no reader can follow it as one. Pass FileAccessProperties::with_write_mark_policy(WriteMarkPolicy::AllowSnapshot) to read it as it stands, which is a consistent snapshot once the writer has called File::sync or closed the file, or use File::from_bytes to read the bytes as they stand; clearing a flag a writer left behind with File::clear_status_flags needs a filesystem path"
+            }
+        };
+        let expected = format!(
+            "{target}: the superblock marks the file as open for write (status flags {:#04x}), so a snapshot read is not safe. {recovery}.",
+            flags.bits()
+        );
+        assert_eq!(actual, expected);
+        assert_eq!(printed, format!("file is marked in use: {expected}"));
+    }
+    #[cfg(feature = "std")]
     fn write_file_with(path: &Path, version: SuperblockVersion, flags: SuperblockStatusFlags) {
+        use hdf5_pure_format::__private::Encode;
+        use hdf5_pure_format::__private::write;
+
         let mut bytes = crate::writer::FileBuilder::new().finish().unwrap();
         let LocatedSuperblock {
             address,
@@ -530,6 +637,7 @@ mod tests {
         std::fs::write(path, &bytes).unwrap();
     }
 
+    #[cfg(feature = "std")]
     #[test]
     fn a_flagged_v2_file_still_opens() {
         let dir = tempfile::tempdir().unwrap();
@@ -547,6 +655,7 @@ mod tests {
         );
     }
 
+    #[cfg(feature = "std")]
     #[test]
     fn the_swmr_writer_rejects_a_superblock_the_gate_skips() {
         let dir = tempfile::tempdir().unwrap();
@@ -579,8 +688,11 @@ mod tests {
         );
     }
 
+    #[cfg(feature = "std")]
     #[test]
     fn a_swmr_reader_rejects_write_access_without_the_swmr_bit() {
+        use test_util_hdf5::assertion::StatusOpen;
+
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join("half.h5");
         write_file_with(
@@ -610,42 +722,13 @@ mod tests {
         let file = crate::File::open_swmr(&path).unwrap();
         assert_eq!(file.root().datasets().unwrap(), Vec::<String>::new());
     }
-    fn assert_source_status_error(error: Error, flags: SuperblockStatusFlags, intent: OpenIntent) {
-        let bits = flags.bits();
-        let reason = match intent {
-            OpenIntent::Read(_) => {
-                assert_status_error(error, flags, StatusOpen::SourceRead);
-                return;
-            }
-            OpenIntent::Write => format!(
-                "a byte source: the superblock marks the file as open for write (status flags {bits:#04x}), so another writer holds it. Open it read-only, or — if a writer exited without closing the file — clear the flag with File::clear_status_flags."
-            ),
-            OpenIntent::SwmrRead => format!(
-                "a byte source: the superblock's status flags disagree ({bits:#04x}): a SWMR reader needs a SWMR writer (both the write and SWMR-write bits) or a quiescent file (neither). Clear them with File::clear_status_flags if a writer exited without closing the file."
-            ),
-        };
-        let Error::FileMarkedInUse(actual) = error else {
-            panic!("expected FileMarkedInUse, got {error:?}");
-        };
-        assert_eq!(actual, reason);
-    }
-    fn assert_file_locked(error: Error, path: &Path) {
-        let Error::FileLocked(actual) = error else {
-            panic!("expected FileLocked, got {error:?}");
-        };
-        assert_eq!(
-            actual,
-            format!(
-                "{}: file is already locked by another process. If a previous writer crashed, \
-                 the OS lock is released automatically (try again); leftover on-disk status flags \
-                 can be cleared with File::clear_status_flags. Set HDF5_USE_FILE_LOCKING=FALSE or \
-                 pass FileLocking::Disabled to bypass locking.",
-                path.display()
-            )
-        );
-    }
 
-    fn assert_status_error(error: Error, flags: SuperblockStatusFlags, open: StatusOpen<'_>) {
+    #[cfg(feature = "std")]
+    fn assert_status_error(
+        error: Error,
+        flags: SuperblockStatusFlags,
+        open: test_util_hdf5::assertion::StatusOpen<'_>,
+    ) {
         let printed = error.to_string();
         let Error::FileMarkedInUse(actual) = error else {
             panic!("expected FileMarkedInUse, got {error:?}");

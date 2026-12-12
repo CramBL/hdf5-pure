@@ -320,7 +320,9 @@ use crate::file_space_info::FileSpacePageSize;
 use crate::file_space_info::FileSpaceStrategy;
 use crate::filter_pipeline::FilterPipeline;
 use crate::free_sections::FreeSection;
+use crate::free_sections::FreeSectionExt;
 use crate::free_sections::FreeSections;
+use crate::free_sections::FreeSectionsExt;
 use crate::free_sections::PersistedManagerSet;
 use crate::free_sections::ReusableSpaceStats;
 use crate::free_space_manager;
@@ -328,7 +330,7 @@ use crate::free_space_manager::PersistedSections;
 #[cfg(test)]
 use crate::image::LoggedStore;
 use crate::image::{BufferedStorage, FileBackend, FileImage, PersistedHandle, WriteBuffering};
-use crate::libver::{LibVer, WritableTarget};
+use crate::libver::{LibVer, LibVerExt, WritableTarget};
 use crate::object_graph::ObjectId;
 use crate::object_path::ObjectPathBuf;
 #[cfg(test)]
@@ -1574,7 +1576,7 @@ impl WriteEngine {
         file_lock::check_status_flags(
             &located.superblock,
             file_lock::OpenIntent::Write,
-            file_lock::OpenTarget::Path(path),
+            file_lock::OpenTarget::path(path),
         )?;
         let context = FileContext::new(located)?;
         let superblock = context.superblock();

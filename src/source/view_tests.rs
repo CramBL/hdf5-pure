@@ -342,6 +342,7 @@ fn metadata_readers_match_across_slice_custom_and_session_acquisitions(#[case] b
     use crate::extension::{ExtensionSummary, OpeningMetadata};
     use crate::file_space_info::FileSpaceStrategy;
     use crate::free_sections::PersistedFreeSections;
+    use crate::free_sections::PersistedFreeSectionsExt;
     use crate::free_space_manager;
     use crate::group::v2 as group_v2;
     use crate::object_path::ObjectPath;

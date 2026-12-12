@@ -176,7 +176,7 @@ fn a_complete_source_open_reads_the_extension_once(
             file_lock::check_status_flags(
                 &superblock,
                 OpenIntent::Read(properties.write_mark_policy),
-                OpenTarget::Source,
+                OpenTarget::SOURCE,
             )
             .unwrap();
             let empty = OpeningMetadata::from_message(

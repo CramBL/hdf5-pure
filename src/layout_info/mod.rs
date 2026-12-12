@@ -38,6 +38,7 @@ use crate::ScaleOffset;
 use crate::data_layout::ChunkIndexLayout;
 use crate::display::{Dims, EscapedName};
 use crate::filter_pipeline::FilterDescription;
+use crate::scaleoffset::ScaleOffsetExt;
 
 /// How a dataset's raw data is arranged on disk.
 ///

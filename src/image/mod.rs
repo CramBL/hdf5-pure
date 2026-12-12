@@ -16,7 +16,9 @@ pub(crate) use hdf5_pure_fs::__private::FileBackend;
 pub(crate) use hdf5_pure_io::__private::BufferedStorage;
 pub(crate) use hdf5_pure_io::__private::FileImage;
 pub(crate) use hdf5_pure_io::__private::ProbingSource;
+#[cfg(test)]
 pub(crate) use hdf5_pure_io::__private::StorageBackend;
+#[cfg(test)]
 pub(crate) use hdf5_pure_io::__private::StorageError;
 pub(crate) use hdf5_pure_io::__private::WriteBuffering;
 

@@ -1,30 +1,20 @@
 //! Errors from HDF5 file operations and their format and filter dependencies.
 
-#[cfg(feature = "std")]
-use std::string::String;
-
-#[cfg(feature = "std")]
+use alloc::boxed::Box;
+use alloc::string::String;
+use core::error::Error as CoreError;
 use core::fmt;
 
-#[cfg(feature = "std")]
 use hdf5_pure_core::EditStorageConflict;
-#[cfg(feature = "std")]
-use hdf5_pure_core::TraversalLimit;
-
-#[cfg(feature = "std")]
-use crate::address::StoredAddress;
-#[cfg(feature = "std")]
-use crate::free_sections::FreeSectionsError;
-#[cfg(feature = "std")]
-use crate::image::StorageError;
-#[cfg(feature = "std")]
-use crate::message_type::MessageType;
-#[cfg(feature = "std")]
-use crate::object_graph::TraversalError;
-
 pub use hdf5_pure_core::FormatError;
+use hdf5_pure_core::MessageType;
 pub use hdf5_pure_core::OBJECT_HEADER_MESSAGE_MAX;
+use hdf5_pure_core::StoredAddress;
+use hdf5_pure_core::TraversalLimit;
 #[cfg(feature = "std")]
+use hdf5_pure_io::__private::StorageError;
+use hdf5_pure_metadata::__private::TraversalError;
+use hdf5_pure_metadata::__private::free_sections::FreeSectionsError;
 pub(crate) use hdf5_pure_metadata::__private::group::v2::ResolveError;
 
 // ---------------------------------------------------------------------------
@@ -32,7 +22,6 @@ pub(crate) use hdf5_pure_metadata::__private::group::v2::ResolveError;
 // ---------------------------------------------------------------------------
 
 /// Errors that can occur when using the high-level API.
-#[cfg(feature = "std")]
 #[derive(Debug)]
 #[non_exhaustive]
 pub enum Error {
@@ -176,6 +165,7 @@ pub enum Error {
     },
 
     /// I/O error from the filesystem.
+    #[cfg(feature = "std")]
     Io(std::io::Error),
     /// A required header message was not found.
     MissingMessage(MessageType),
@@ -319,7 +309,6 @@ pub enum Error {
     },
 }
 
-#[cfg(feature = "std")]
 impl fmt::Display for Error {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
@@ -348,6 +337,7 @@ impl fmt::Display for Error {
                     "global heap compaction failed after {completed} completed collections: {source}. {state}"
                 )
             }
+            #[cfg(feature = "std")]
             Error::Io(e) => write!(f, "I/O error: {e}"),
             Error::Format(e) => write!(f, "HDF5 format error: {e}"),
             Error::InconsistentReferenceCount {
@@ -480,10 +470,10 @@ impl fmt::Display for Error {
     }
 }
 
-#[cfg(feature = "std")]
-impl std::error::Error for Error {
-    fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
+impl CoreError for Error {
+    fn source(&self) -> Option<&(dyn CoreError + 'static)> {
         match self {
+            #[cfg(feature = "std")]
             Error::Io(e) => Some(e),
             Error::Format(e) => Some(e),
             Error::EditStorageConflict(conflict) => Some(conflict),
@@ -497,21 +487,18 @@ impl std::error::Error for Error {
     }
 }
 
-#[cfg(feature = "std")]
 impl From<EditStorageConflict> for Error {
     fn from(error: EditStorageConflict) -> Self {
         Self::EditStorageConflict(error)
     }
 }
 
-#[cfg(feature = "std")]
 impl From<FormatError> for Error {
     fn from(e: FormatError) -> Self {
         Error::Format(e)
     }
 }
 
-#[cfg(feature = "std")]
 impl From<FreeSectionsError> for Error {
     fn from(error: FreeSectionsError) -> Self {
         match error {
@@ -541,7 +528,6 @@ impl From<StorageError<std::io::Error>> for Error {
     }
 }
 
-#[cfg(feature = "std")]
 impl From<ResolveError> for Error {
     fn from(e: ResolveError) -> Self {
         match e {
@@ -552,7 +538,6 @@ impl From<ResolveError> for Error {
     }
 }
 
-#[cfg(feature = "std")]
 impl From<TraversalError<Error>> for Error {
     fn from(e: TraversalError<Error>) -> Self {
         match e {
@@ -575,7 +560,6 @@ impl From<std::io::Error> for Error {
 ///
 /// Reported by [`Error::HeapCompactionFailed`]. The editor preserves completed collection
 /// compactions in both states.
-#[cfg(feature = "std")]
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum HeapCompactionState {
     /// The failed collection is unchanged or restored, and allocation permission is available.

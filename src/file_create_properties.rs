@@ -365,13 +365,20 @@ impl FileCreateProperties {
     pub const fn libver_bounds(&self) -> Option<(LibVer, LibVer)> {
         self.libver_bounds
     }
-    pub(crate) const fn widths(&self) -> FormatWidths {
-        self.widths
-    }
 }
 
 impl Default for FileCreateProperties {
     fn default() -> Self {
         Self::new()
+    }
+}
+
+pub trait FileCreatePropertiesExt {
+    fn widths(&self) -> FormatWidths;
+}
+
+impl FileCreatePropertiesExt for FileCreateProperties {
+    fn widths(&self) -> FormatWidths {
+        self.widths
     }
 }

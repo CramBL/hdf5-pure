@@ -1,7 +1,7 @@
 //! The File Space Info messages the writers write, with and without persisted free space.
 
-#[cfg(not(feature = "std"))]
-use alloc::{vec, vec::Vec};
+use alloc::vec;
+use alloc::vec::Vec;
 
 use hdf5_pure_core::__private::ByteLength;
 use hdf5_pure_core::__private::FileSpaceInfoFields;
@@ -10,11 +10,13 @@ pub use hdf5_pure_core::FileSpacePageSize;
 pub use hdf5_pure_core::FileSpaceStrategy;
 pub(crate) use hdf5_pure_format::__private::DEFAULT_THRESHOLD;
 pub(crate) use hdf5_pure_format::__private::NUM_FILE_FSM_MANAGERS;
+use hdf5_pure_format::__private::SECTION_CLASS_LARGE;
+use hdf5_pure_format::__private::SECTION_CLASS_SIMPLE;
+use hdf5_pure_format::__private::SECTION_CLASS_SMALL;
 use hdf5_pure_space::__private::ManagerKind;
 
 use crate::address::DecodedStoredAddress;
 use crate::address::StoredAddress;
-use crate::free_space_manager;
 use crate::width::OffsetWidth;
 
 /// Returns a non-persisting message with an undefined end-of-allocation marker.
@@ -101,8 +103,7 @@ pub(crate) fn persistent_single_manager(
     eoa_pre_fsm: StoredAddress,
 ) -> FileSpaceInfo {
     let mut manager_addrs = vec![DecodedStoredAddress::Undefined; NUM_FILE_FSM_MANAGERS];
-    manager_addrs[free_space_manager::manager_wire(ManagerKind::Flat).0] =
-        DecodedStoredAddress::Defined(manager_addr);
+    manager_addrs[manager_wire(ManagerKind::Flat).0] = DecodedStoredAddress::Defined(manager_addr);
     FileSpaceInfoFields {
         strategy,
         persist: true,
@@ -145,15 +146,41 @@ pub(crate) fn persistent_managers(
     .build()
 }
 
+/// Returns the File Space Info slot and section class for `kind`.
+// The writer writes flat sections in DRAW to preserve unused space through native raw appends.
+// The C library persists non-self-referential managers in `H5MF_settle_raw_data_fsm`
+// (`H5MF.c`, HDF5 2.2.0).
+pub(crate) fn manager_wire(kind: ManagerKind) -> (usize, u8) {
+    match kind {
+        ManagerKind::Flat => (DRAW_MANAGER_SLOT, SECTION_CLASS_SIMPLE),
+        ManagerKind::PagedLargeGeneric => (6, SECTION_CLASS_LARGE),
+        ManagerKind::PagedSmallMetadata => (0, SECTION_CLASS_SMALL),
+        ManagerKind::PagedSmallRaw => (DRAW_MANAGER_SLOT, SECTION_CLASS_SMALL),
+    }
+}
+
+/// The zero-based slot for the small DRAW manager in a version 1 File Space Info message.
+///
+/// Defined in "The File Space Info Message" of the [format specification, version 4.0][spec].
+///
+/// [spec]: https://support.hdfgroup.org/documentation/hdf5/latest/_f_m_t4.html#subsubsec_fmt4_dataobject_hdr_msg_fsinfo
+const DRAW_MANAGER_SLOT: usize = 2;
+
 #[cfg(test)]
 mod tests {
     use hdf5_pure_core::__private::ByteLength;
+    use hdf5_pure_core::LengthWidth;
+    use hdf5_pure_format::__private::FormatWidths;
     use hdf5_pure_format::__private::{DecodeFrame, Encode, write};
     use rstest::rstest;
 
     use super::*;
     use crate::address::StoredAddressExt;
-    use crate::file_writer::WIDTHS;
+
+    const WIDTHS: FormatWidths = FormatWidths {
+        offsets: OffsetWidth::Eight,
+        lengths: LengthWidth::Eight,
+    };
 
     #[rstest]
     #[case::free_space_manager(FileSpaceStrategy::FsmAggr)]

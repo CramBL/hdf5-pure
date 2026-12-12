@@ -55,25 +55,60 @@ impl LinkPhaseChange {
         LinkPhaseChangeBuilder { _private: () }
     }
 
-    /// Converts effective Group Info thresholds to a storage policy.
-    pub(crate) fn from_group_phase_change(value: GroupPhaseChange) -> Self {
+    /// Returns the maximum compact link count, or zero for [`Self::AlwaysDense`].
+    pub const fn max_compact(self) -> u16 {
+        self.as_group_phase_change().max_compact()
+    }
+
+    /// Returns the minimum dense link count, or zero when compact reversion is disabled.
+    ///
+    /// Returns zero for [`Self::AlwaysDense`] as well.
+    pub const fn min_dense(self) -> u16 {
+        self.as_group_phase_change().min_dense()
+    }
+
+    const fn as_group_phase_change(self) -> GroupPhaseChange {
+        match self {
+            Self::AlwaysDense => GroupPhaseChange::ALWAYS_DENSE,
+            Self::Thresholds(thresholds) => {
+                GroupPhaseChange::from_thresholds(thresholds.thresholds)
+            }
+        }
+    }
+
+    /// The default maximum compact count of eight and minimum dense count of six.
+    pub(crate) const DEFAULT: Self = Self::Thresholds(LinkThresholds {
+        thresholds: GroupThresholds::DEFAULT,
+    });
+}
+
+impl Default for LinkPhaseChange {
+    fn default() -> Self {
+        Self::DEFAULT
+    }
+}
+
+pub trait LinkPhaseChangeExt: Sized {
+    fn from_group_phase_change(value: GroupPhaseChange) -> Self;
+    fn stored_group_info(
+        bytes: &[u8],
+        header_version: ObjectHeaderVersion,
+    ) -> Result<GroupInfo, FormatError>;
+    fn group_info(self) -> GroupInfo;
+    fn group_phase_change(self) -> GroupPhaseChange;
+    fn select(self, current: LinkStorage, count: usize) -> LinkStorage;
+    fn select_initial(self, count: usize) -> LinkStorage;
+}
+
+impl LinkPhaseChangeExt for LinkPhaseChange {
+    fn from_group_phase_change(value: GroupPhaseChange) -> Self {
         match value.thresholds() {
             Some(thresholds) => Self::Thresholds(LinkThresholds { thresholds }),
             None => Self::AlwaysDense,
         }
     }
 
-    /// Parses Group Info, excluding version 1 object header padding.
-    ///
-    /// Retains stored entry estimates independently of the link thresholds.
-    ///
-    /// # Errors
-    ///
-    /// Returns [`FormatError::InvalidGroupInfoVersion`], [`FormatError::InvalidGroupInfoFlags`],
-    /// [`FormatError::InvalidGroupInfoLength`], or [`FormatError::InvalidGroupInfoThresholds`]
-    /// for malformed metadata. Returns [`FormatError::ObjectHeaderMessageTooLarge`] if `bytes`
-    /// exceeds the message length range.
-    pub(crate) fn stored_group_info(
+    fn stored_group_info(
         bytes: &[u8],
         header_version: ObjectHeaderVersion,
     ) -> Result<GroupInfo, FormatError> {
@@ -99,61 +134,24 @@ impl LinkPhaseChange {
         }
     }
 
-    /// Builds Group Info for a new group with only non-default thresholds stored.
-    pub(crate) fn group_info(self) -> GroupInfo {
-        let phase_change = self.group_phase_change();
+    fn group_info(self) -> GroupInfo {
+        let phase_change = self.as_group_phase_change();
         GroupInfo::new(
             (phase_change != GroupPhaseChange::DEFAULT).then_some(phase_change),
             None,
         )
     }
 
-    pub(crate) const fn group_phase_change(self) -> GroupPhaseChange {
-        match self {
-            Self::AlwaysDense => GroupPhaseChange::ALWAYS_DENSE,
-            Self::Thresholds(thresholds) => {
-                GroupPhaseChange::from_thresholds(thresholds.thresholds)
-            }
-        }
+    fn group_phase_change(self) -> GroupPhaseChange {
+        self.as_group_phase_change()
     }
 
-    /// Returns the maximum compact link count, or zero for [`Self::AlwaysDense`].
-    pub const fn max_compact(self) -> u16 {
-        self.group_phase_change().max_compact()
+    fn select(self, current: LinkStorage, count: usize) -> LinkStorage {
+        self.as_group_phase_change().select(current, count)
     }
 
-    /// Returns the minimum dense link count, or zero when compact reversion is disabled.
-    ///
-    /// Returns zero for [`Self::AlwaysDense`] as well.
-    pub const fn min_dense(self) -> u16 {
-        self.group_phase_change().min_dense()
-    }
-
-    /// Selects compact or dense storage for a group with `current` storage and `count` links.
-    ///
-    /// A compact group transitions to [`LinkStorage::Dense`] when `count` exceeds
-    /// [`Self::max_compact`]. A dense group stays in [`LinkStorage::Dense`] while `count` is at
-    /// least [`Self::min_dense`], and reverts to [`LinkStorage::Compact`] below it.
-    pub(crate) fn select(self, current: LinkStorage, count: usize) -> LinkStorage {
-        self.group_phase_change().select(current, count)
-    }
-
-    /// Selects the initial storage representation for a new group with `count` links.
-    ///
-    /// Equivalent to calling [`Self::select`] with [`LinkStorage::Compact`].
-    pub(crate) fn select_initial(self, count: usize) -> LinkStorage {
-        self.group_phase_change().select_initial(count)
-    }
-
-    /// The default maximum compact count of eight and minimum dense count of six.
-    pub(crate) const DEFAULT: Self = Self::Thresholds(LinkThresholds {
-        thresholds: GroupThresholds::DEFAULT,
-    });
-}
-
-impl Default for LinkPhaseChange {
-    fn default() -> Self {
-        Self::DEFAULT
+    fn select_initial(self, count: usize) -> LinkStorage {
+        self.as_group_phase_change().select_initial(count)
     }
 }
 
