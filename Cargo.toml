@@ -42,6 +42,11 @@ members = ["crates/*"]
 exclude = ["fuzz"]
 resolver = "3"
 
+# Ignore workspace dependencies with no workspace consumer and empty crate shells.
+[workspace.metadata.cargo-shear]
+ignored = ["hdf5-pure-engine"]
+ignored-paths = ["crates/hdf5-pure-engine/src/__private.rs"]
+
 # The metadata every published crate shares. The release tooling writes the version here and below.
 [workspace.package]
 version = "0.48.0"
@@ -57,6 +62,7 @@ categories = ["science", "no-std"]
 hdf5-pure = { path = ".", default-features = false }
 hdf5-pure-core = { path = "crates/hdf5-pure-core", version = "=0.48.0", default-features = false }
 hdf5-pure-data = { path = "crates/hdf5-pure-data", version = "=0.0.0", default-features = false }
+hdf5-pure-engine = { path = "crates/hdf5-pure-engine", version = "=0.0.0", default-features = false }
 hdf5-pure-filter = { path = "crates/hdf5-pure-filter", version = "=0.48.0", default-features = false }
 hdf5-pure-format = { path = "crates/hdf5-pure-format", version = "=0.48.0", default-features = false }
 hdf5-pure-fs = { path = "crates/hdf5-pure-fs", version = "=0.0.0", default-features = false }
@@ -80,6 +86,7 @@ mimalloc = "0.1"
 ndarray = ">=0.16, <0.18"
 proptest = "1"
 rstest = "0.27"
+sha2 = { version = "0.11", default-features = false }
 tempfile = "3"
 
 [workspace.lints.rust]
@@ -405,7 +412,7 @@ serde = { version = "1", optional = true, default-features = false, features = [
     "derive",
     "alloc",
 ] }
-sha2 = { version = "0.11", optional = true, default-features = false }
+sha2 = { workspace = true, optional = true }
 
 [dev-dependencies]
 benchmark-util.workspace = true
