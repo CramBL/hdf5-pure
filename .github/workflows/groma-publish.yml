@@ -48,7 +48,7 @@ jobs:
       - name: Install groma
         uses: taiki-e/install-action@6b1983e84476c97f6b18dcdbcd440e2c7b9cb579 # v2.91.0
         with:
-          tool: groma@0.3.0
+          tool: groma@0.4.0
 
       - name: Publish
         env:
