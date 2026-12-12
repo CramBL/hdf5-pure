@@ -2,7 +2,6 @@
 
 use std::collections::HashMap;
 use std::fs;
-use std::io::{Read, Seek, SeekFrom};
 use std::num::{NonZeroU64, NonZeroUsize};
 use std::path::Path;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
@@ -80,7 +79,7 @@ use crate::data_read::{NumericDecoder, NumericReadTarget};
 use crate::dataspace::{Dataspace, MaxExtent};
 use crate::datatype::{Datatype, ReferenceType};
 use crate::error::{Error, FormatError};
-use crate::extension::OpeningMetadata;
+use crate::extension::{OpeningMetadata, SharedTableSummary};
 use crate::file_create_properties::FileCreateProperties;
 use crate::file_lock::{self, FileLocking, OpenIntent, OpenTarget, WriteMarkPolicy};
 use crate::file_space_info::FileSpaceInfo;
@@ -116,6 +115,7 @@ use crate::source::BytesSource;
 use crate::source::MetadataCacheConfig;
 use crate::source::MetadataCacheStats;
 use crate::source::MetadataCachingSource;
+#[cfg(test)]
 use crate::source::PhysicalView;
 #[cfg(any(test, doc))]
 use crate::source::ReadSeekSource;
@@ -129,8 +129,13 @@ use crate::types::{self, DType};
 use crate::width::FormatWidths;
 
 mod opened_source;
+mod swmr_source;
 
 pub(crate) use opened_source::OpenedSource;
+use swmr_source::{
+    ChecksumMismatchError, RefreshableSource, RefreshedSuperblock, SWMR_METADATA_READ_ATTEMPTS,
+    SwmrSource,
+};
 
 #[cfg(test)]
 pub(crate) mod test_util;
@@ -143,11 +148,14 @@ mod native_crosschecks;
 // File
 // ---------------------------------------------------------------------------
 
-/// Backing store for a [`File`]: either the whole file buffered in memory, or a
-/// lazy [`Source`] that reads regions on demand (see [`File::open_streaming`]).
+/// Backing store for a [`File`]: an in-memory buffer ([`File::from_bytes`]), a
+/// [`Source`] that reads regions on demand ([`File::open`], [`File::from_source`]), a positioned
+/// SWMR source ([`File::open_swmr`]), or an editing session ([`File::open_rw`],
+/// [`File::open_swmr_writer`]).
 enum Backend {
     InMemory(Vec<u8>),
     Streaming(Box<dyn Source + Send + Sync>),
+    Swmr(Box<SwmrSource>),
     /// A read-write file opened with [`File::open_rw`]: a [`WriteEngine`] (exclusive OS lock + staged
     /// edit queues + append geometry cache) behind a lock, so owned handles can
     /// both read and mutate in place. Handle write methods route to the engine,
@@ -162,6 +170,16 @@ enum Backend {
     /// keep the `Backend` enum small (a `WriteEngine` is far larger than the
     /// other variants).
     Edit(Box<Mutex<WriteEngine>>),
+}
+
+impl Backend {
+    fn positioned_source(&self) -> Option<&dyn Source> {
+        match self {
+            Self::Streaming(source) => Some(source.as_ref()),
+            Self::Swmr(source) => Some(source.as_ref()),
+            Self::InMemory(_) | Self::Edit(_) => None,
+        }
+    }
 }
 
 /// What an operation through a file's write session can do to it, which is what
@@ -350,9 +368,8 @@ pub enum PersistedFreeSpacePolicy {
 /// The `Properties` suffix means this type represents a file access property list. It is a
 /// [`Copy`] value with no handle to create or close, runtime property registry, or fallible setter.
 ///
-/// - The metadata cache (`H5Pset_mdc_config`) applies to the streaming and
-///   bounded backends; an in-memory open already holds the whole file in one
-///   buffer.
+/// - The metadata cache (`H5Pset_mdc_config`) applies to positioned, custom-source, SWMR reader,
+///   and bounded read-write opens. An in-memory open holds the whole file in one buffer.
 /// - The chunk cache (`H5Pset_cache`) is the file-wide default for datasets
 ///   opened from any backend, overridable per dataset with
 ///   [`DatasetAccessProperties`].
@@ -374,20 +391,19 @@ pub enum PersistedFreeSpacePolicy {
 ///
 /// | HDF5 property / driver | `hdf5-pure` | Status | Behavior |
 /// |---|---|---|---|
-/// | `H5Fopen(RDONLY)`, default sec2 | [`File::open`](crate::File::open) | **Genuine (read-only)** | Whole-file buffered read, without a lock. |
-/// | positioned / on-demand reads | [`File::open_streaming`](crate::File::open_streaming) | **Genuine (read-only, bounded)** | Fetches metadata and chunks on demand, with peak memory near one chunk. |
+/// | `H5Fopen(RDONLY)`, default sec2 | [`File::open`](crate::File::open) / [`open_with_options`](crate::File::open_with_options) | **Genuine (read-only, bounded)** | Positioned, on-demand metadata and chunk reads without a lock, keeping peak memory near one chunk. |
 /// | user-supplied read driver (cf. `H5Pset_driver`) | [`File::from_source`](crate::File::from_source) / [`from_source_with_options`](crate::File::from_source_with_options), over the [`Source`] trait | **Genuine (read-only, bounded)** | The same on-demand reads over bytes that are not a path: an object store addressed by range request, or a sandboxed guest handed byte ranges by its host. A read that comes back short is rejected. |
 /// | `H5Pset_fapl_core` / `H5Pset_file_image` | [`File::from_bytes`](crate::File::from_bytes) / [`FileBuilder::finish`](crate::FileBuilder::finish) | **Genuine** | Read an in-memory file image, or build one into a `Vec<u8>`. |
 /// | `H5Fopen(RDWR)` | [`File::open_rw`](crate::File::open_rw) / [`open_rw_with_options`](crate::File::open_rw_with_options) | **Genuine (read-write)** | Reads, appends, and staged edits with [`commit`](crate::File::commit). Uses bounded memory for eligible latest-format files. Files with a pre-v2 superblock, a userblock, or non-persistent PAGE allocation require the whole-file mirror. Non-persistent PAGE commits append in fresh typed pages and require a tree proved free of object references. |
 /// | `H5Fopen(RDWR)`, bounded memory | [`File::open_rw_with_options`](crate::File::open_rw_with_options) + [`MemoryStrategy::Bounded`] | **Genuine (read-write, bounded)** | [`File::open_rw`](crate::File::open_rw) picks the bounded backing itself. Stating `Bounded` makes it strict: a file the bounded engine cannot edit is rejected, and never mirrored. |
 /// | no C counterpart | [`with_memory_strategy`](Self::with_memory_strategy), [`MemoryStrategy`] | **Behavioral** | How much memory a read-write open may spend holding the file, overriding the dispatch above. `Bounded` rejects a file with a pre-v2 superblock, a userblock, or non-persistent PAGE allocation. `Auto`, which is what [`File::open_rw`](crate::File::open_rw) uses unset, falls back to the mirror, and `Mirrored` always mirrors. Non-persistent PAGE files support mirrored staged edits with the restrictions documented by [`File::open_rw`](crate::File::open_rw). [`File::edit_backing`](crate::File::edit_backing) reports which backend an open resolved to, as an [`EditBacking`] (`Bounded` or `Mirrored`), a separate type because `Auto` is a preference between the two and never an outcome. libhdf5 has no analogue: `H5Fopen` picks its own caching with no caller-visible memory contract. |
-/// | `H5F_ACC_SWMR_READ` / `H5F_ACC_SWMR_WRITE` | [`File::open_swmr`](crate::File::open_swmr) / [`open_swmr_writer`](crate::File::open_swmr_writer) (`*_with_options`) | **Genuine** | No OS lock. The writer raises the superblock SWMR-write flag (a v3 superblock is required, as in the C library) and appends alone. It always mirrors, so it accepts `MemoryStrategy::Auto` and `Mirrored` and rejects an explicit `Bounded`. |
-/// | superblock status flags (`h5clear --status`) | checked by [`File::open`](crate::File::open), [`open_streaming`](crate::File::open_streaming), [`from_source`](crate::File::from_source), [`open_rw`](crate::File::open_rw), [`open_swmr`](crate::File::open_swmr) and [`open_swmr_writer`](crate::File::open_swmr_writer), and cleared by [`File::clear_status_flags`](crate::File::clear_status_flags) | **Genuine** | A file the byte marks as held by a writer is rejected with [`Error::FileMarkedInUse`], as `H5Fopen` rejects it. [`File::open_swmr`](crate::File::open_swmr) follows such a file, and rejects a half-set mark alone. Version-3 superblocks only, which is where the C library checks. [`File::from_bytes`](crate::File::from_bytes) does not consult the byte, and neither, therefore, does [`mat::from_file`](crate::mat::from_file), so a caller holding the bytes can still read a flagged file, at the cost of a copy of it. |
+/// | `H5F_ACC_SWMR_READ` / `H5F_ACC_SWMR_WRITE` | [`File::open_swmr`](crate::File::open_swmr) / [`open_swmr_writer`](crate::File::open_swmr_writer) (`*_with_options`) | **Genuine** | No OS lock. The reader uses positioned I/O without buffering the whole file, refreshes the file length and superblock on demand, and applies configured metadata caches. The writer raises the superblock SWMR-write flag (a v3 superblock is required, as in the C library) and appends alone. It always mirrors, so it accepts `MemoryStrategy::Auto` and `Mirrored` and rejects an explicit `Bounded`. |
+/// | superblock status flags (`h5clear --status`) | checked by [`File::open`](crate::File::open), [`from_source`](crate::File::from_source), [`open_rw`](crate::File::open_rw), [`open_swmr`](crate::File::open_swmr), and [`open_swmr_writer`](crate::File::open_swmr_writer), and cleared by [`File::clear_status_flags`](crate::File::clear_status_flags) | **Genuine** | Rejects a file marked as open for writing with [`Error::FileMarkedInUse`], as `H5Fopen` does. [`File::open_swmr`](crate::File::open_swmr) follows a SWMR-marked file and rejects a half-set mark. Applies to version-3 superblocks only, matching libhdf5. [`File::from_bytes`](crate::File::from_bytes) and [`mat::from_file`](crate::mat::from_file) skip this check because they parse an in-memory buffer. |
 /// | no C counterpart | [`with_write_mark_policy`](Self::with_write_mark_policy), [`WriteMarkPolicy`] | **Behavioral** | Whether a read-only open proceeds past a file marked open for write with write-access bit 0 set and SWMR-write bit 2 clear, which `File::open_swmr` rejects. `AllowSnapshot` accepts write-access alone and rejects files with SWMR-write set. The caller must ensure the writer has flushed ([`File::sync`](crate::File::sync) or a clean close). The snapshot open does not check this. It admits nothing else: a SWMR pair belongs to [`File::open_swmr`](crate::File::open_swmr), and [`File::open_rw`](crate::File::open_rw) and [`File::open_swmr_writer`](crate::File::open_swmr_writer) are rejected whatever it says. The default `Refuse` is what `H5Fopen` does (`H5F_open` in `H5Fint.c`, HDF5 2.2.0), and `H5Fopen` offers no override at all: `h5clear` is its one way through, and it edits the file. |
 /// | `H5Pset_file_locking` + `HDF5_USE_FILE_LOCKING` | [`with_locking`](Self::with_locking), [`FileLocking`] | **Genuine** | Exclusive advisory lock on both read-write paths, mirror and bounded, taken non-blocking, so a lock another process holds is [`Error::FileLocked`]. The environment-variable override recognizes the same values as the C library. Readers and the SWMR writer run without a lock by design and ignore the setting. |
 /// | `H5Fget_libver_bounds` (read) | [`File::libver_bound`](crate::File::libver_bound) | **Read-only** | Reports the low library-version bound the superblock version implies. |
 /// | `H5Pset_cache` (`rdcc`) / `H5Pset_chunk_cache` (`dapl`) | [`with_chunk_cache`](Self::with_chunk_cache), [`DatasetAccessProperties::with_chunk_cache`](crate::DatasetAccessProperties::with_chunk_cache) | **Genuine (all backends)** | A cache of decompressed chunks and parsed indexes, 1 MiB in 16 slots by default. `rdcc_nslots` and `rdcc_nbytes` map directly. There is no write coalescing, since a mutation clears the cache, and no `rdcc_w0`, for the reason below. [`Dataset::chunk_cache_stats`](crate::Dataset::chunk_cache_stats) reports what it did. |
-/// | `H5Pset_mdc_config` | [`with_metadata_cache`](Self::with_metadata_cache), [`MetadataCacheConfig`] | **Behavioral (partial)** | A byte budget for a metadata-read LRU on the streaming and bounded backends, off by default. [`File::metadata_cache_stats`](crate::File::metadata_cache_stats) reports what it did (`H5Fget_mdc_hit_rate` and `H5Fget_mdc_size`) and [`File::reset_metadata_cache_stats`](crate::File::reset_metadata_cache_stats) clears the counters (`H5Freset_mdc_hit_rate_stats`). Of `H5AC_cache_config_t` this is `max_size`, and [the metadata cache](#the-metadata-cache-h5pset_mdc_config) below covers what the other 29 fields would mean here. |
+/// | `H5Pset_mdc_config` | [`with_metadata_cache`](Self::with_metadata_cache), [`MetadataCacheConfig`] | **Behavioral (partial)** | A byte budget for a metadata-read LRU on positioned, custom-source, SWMR reader, and bounded read-write opens, off by default. [`File::metadata_cache_stats`](crate::File::metadata_cache_stats) reports what it did (`H5Fget_mdc_hit_rate` and `H5Fget_mdc_size`) and [`File::reset_metadata_cache_stats`](crate::File::reset_metadata_cache_stats) clears the counters (`H5Freset_mdc_hit_rate_stats`). Of `H5AC_cache_config_t` this is `max_size`, and [the metadata cache](#the-metadata-cache-h5pset_mdc_config) below covers what the other 29 fields would mean here. |
 /// | no C counterpart | [`with_sync_policy`](Self::with_sync_policy), [`SyncPolicy`], [`File::sync`](crate::File::sync) | **Behavioral** | `Always` requests durability at publication barriers. `OnClose` defers durability until explicit synchronization or session closure. Immediate appends preserve allocation and reference ordering under both policies, including with explicit page buffering. Page-buffered staged commits can retain writes after returning. |
 /// | `H5Pset_page_buffer_size` | [`with_page_buffer_size`](Self::with_page_buffer_size) | **Genuine** | A write buffer with a byte budget. Staged commit writes can remain buffered across operations. Immediate appends drain pending writes at allocation and reference publication boundaries. Requires `SyncPolicy::OnClose`, a version-3 superblock, a budget of at least one merge page, and persisted free space on PAGE files. SWMR writers reject it. The editor marks the file for the session lifetime. Off by default. |
 /// | `H5Pset_fapl_family` / `split` / `multi` / `mpio` / `direct` / `ros3` / `log` | none | **Unsupported** | Only two implicit drivers exist: an in-memory buffer and `Read + Seek` positioned I/O. A multi-file, parallel, or remote-object file is not opened. |
@@ -404,7 +420,7 @@ pub enum PersistedFreeSpacePolicy {
 /// |---|---|---|
 /// | `max_size` | 1 | **Modeled**, as [`MetadataCacheConfig::max_bytes`](crate::MetadataCacheConfig::max_bytes). |
 /// | Adaptive resize: `min_size`, `epoch_length`, `incr_mode` + 4, `flash_incr_mode` + 2, `decr_mode` + 7 | 18 | Not modeled: they are one feature, and not 18 separate settings. See below. |
-/// | Dirty-data and parallel: `min_clean_fraction`, `dirty_bytes_threshold`, `metadata_write_strategy` | 3 | **Never.** This cache holds bytes read alone, so there is no dirty entry to keep clean, flush, or write. A read-write session drops the ranges its writes overlap, which [`MetadataCacheStats::invalidations`](crate::MetadataCacheStats::invalidations) counts. |
+/// | Dirty-data and parallel: `min_clean_fraction`, `dirty_bytes_threshold`, `metadata_write_strategy` | 3 | **Never.** This cache holds bytes read alone, so there is no dirty entry to keep clean, flush, or write. A read-write session drops the ranges its writes overlap, and a SWMR reader clears cached entries on [`File::refresh`](crate::File::refresh) and on metadata checksum mismatches. [`MetadataCacheStats::invalidations`](crate::MetadataCacheStats::invalidations) counts every invalidated entry. |
 /// | Diagnostics: `version`, `rpt_fcn_enabled`, `open_trace_file`, `close_trace_file`, `trace_file_name` | 5 | No. `version` is C ABI evolution, and the rest are a trace-file facility this crate has no counterpart to. [`File::metadata_cache_stats`](crate::File::metadata_cache_stats) reports what they were for. |
 /// | Initial sizing: `set_initial_size`, `initial_size` | 2 | No effect to have. There is no arena allocated up front: entries are allocated as reads admit them, so the initial size is zero and the maximum is the only bound. |
 /// | `evictions_enabled` | 1 | Expressible already, as a budget larger than the metadata a session reads. A separate flag would be a second way to say it, and one that silently uncaps memory. |
@@ -675,11 +691,10 @@ impl FileAccessProperties {
     /// [`with_page_buffer_size`](Self::with_page_buffer_size) raises for a
     /// session's whole life.
     ///
-    /// Defaults to [`WriteMarkPolicy::Refuse`], which is what `H5Fopen` does with
-    /// the same byte: [`File::open`], [`File::open_streaming`] and
-    /// [`File::from_source`] all report [`Error::FileMarkedInUse`].
-    /// [`WriteMarkPolicy::AllowSnapshot`] reads the file as it stands instead,
-    /// through whichever of those opens is passed these properties.
+    /// Defaults to [`WriteMarkPolicy::Refuse`], which matches `H5Fopen`:
+    /// [`File::open`] and [`File::from_source`] report [`Error::FileMarkedInUse`].
+    /// With [`WriteMarkPolicy::AllowSnapshot`], [`File::open_with_options`] and
+    /// [`File::from_source_with_options`] open the file for reading instead.
     ///
     /// # What the caller is asserting
     ///
@@ -697,12 +712,12 @@ impl FileAccessProperties {
     /// dataset that reads clean and returns fill values, with every checksum
     /// verifying.
     ///
-    /// The snapshot is of the bytes on disk at open. A buffered open takes it
-    /// whole; a streaming open reads regions on demand, so a writer that carries
-    /// on writing can move bytes under it — reach for
-    /// [`File::open_with_options`] when the writer may continue, and for
-    /// [`File::open_streaming_with_options`] when it has stopped and the file is
-    /// too large to buffer.
+    /// [`File::open_with_options`] and [`File::from_source_with_options`] read
+    /// regions on demand, so concurrent writes from an active writer can modify
+    /// bytes under subsequent reads. Ensure the writer has stopped modifying the
+    /// file before reading through positioned I/O, or copy the file bytes into
+    /// memory and pass them to [`File::from_bytes`] when a point-in-time copy is
+    /// required.
     ///
     /// # What it does not unlock
     ///
@@ -919,24 +934,6 @@ pub fn is_hdf5_bytes(data: &[u8]) -> bool {
     matches!(superblock::find_signature(data), Ok(Some(_)))
 }
 
-/// Opening resources and shared-message metadata for reader construction.
-struct ReaderOpening {
-    /// The retained handle for a SWMR reader's refreshes.
-    handle: Option<std::fs::File>,
-    /// `None` when reader construction requires a fresh read from the installed backend.
-    extension: Option<OpeningMetadata>,
-}
-
-impl ReaderOpening {
-    /// Requests fresh extension metadata with an optional retained SWMR handle.
-    fn read(handle: Option<std::fs::File>) -> Self {
-        Self {
-            handle,
-            extension: None,
-        }
-    }
-}
-
 /// An open HDF5 file for reading.
 struct FileInner {
     backend: Backend,
@@ -951,9 +948,6 @@ struct FileInner {
     widths: FormatWidths,
     /// The effective address base and EOF derived from the physical signature position.
     opened: ImageBounds,
-    /// Live file handle, retained only when the file was opened with
-    /// [`File::open_swmr`] so [`File::refresh`] can re-read appended data.
-    handle: Option<std::fs::File>,
     /// The shared object header message (SOHM) table, if readable.
     ///
     /// When the table is unreadable, the reader can open the file and read objects with inline
@@ -1029,63 +1023,14 @@ impl Drop for FileInner {
 }
 
 impl FileInner {
-    /// Opens the HDF5 file at `path` and reads it into memory.
+    /// Opens the HDF5 file at `path` for positioned, on-demand reads.
     pub fn open<P: AsRef<std::path::Path>>(path: P) -> Result<Self, Error> {
         Self::open_with_options(path, FileAccessProperties::new())
     }
 
-    /// Open an HDF5 file from a filesystem path with explicit access properties.
-    ///
-    /// Like [`open`](Self::open), this buffers the whole file in memory. Use
-    /// [`open_streaming_with_options`](Self::open_streaming_with_options) when
-    /// the metadata cache budget should apply to lazy metadata reads.
+    /// Opens the HDF5 file at `path` for positioned, on-demand reads with explicit access
+    /// properties.
     pub fn open_with_options<P: AsRef<std::path::Path>>(
-        path: P,
-        properties: FileAccessProperties,
-    ) -> Result<Self, Error> {
-        let bytes = fs::read(path.as_ref()).map_err(Error::Io)?;
-        let write_mark = properties.write_mark_policy;
-        let inner = Self::from_bytes_with_options(bytes, properties)?;
-        // The status-flag check belongs to every open that reads the live file
-        // — this one, `open_streaming` and `from_source` — and not to
-        // `from_bytes_with_options` (issue #245). The line is snapshot against
-        // live, not path against no path: a caller who already holds the bytes
-        // has taken its own snapshot, and there is no live file left to
-        // coordinate over. This is a deliberate divergence from the C library,
-        // which checks under its in-memory core driver too.
-        file_lock::check_status_flags(
-            &inner.superblock,
-            OpenIntent::Read(write_mark),
-            OpenTarget::Path(path.as_ref()),
-        )?;
-        Ok(inner)
-    }
-
-    /// Open an HDF5 file for **streaming** reads, fetching regions on demand from
-    /// the file instead of buffering it whole.
-    ///
-    /// This lets a host read a file larger than its address space — the original
-    /// motivation being 32-bit targets reading multi-gigabyte files (issue #27).
-    /// Metadata and dataset chunks are read through [`FileBackend`], so peak
-    /// memory stays close to one chunk plus the metadata being parsed. Chunks
-    /// that sit next to each other on disk are fetched together, in reads of at
-    /// most 256 KiB (a larger chunk is read on its own), which is what makes a
-    /// file written a row at a time — thousands of chunks of a few dozen bytes
-    /// — read at a sensible speed. See [`crate::chunk_span`].
-    ///
-    /// Reads match the buffered [`File::open`]: every storage layout and chunk
-    /// index type, both group forms (v2 and v1 symbol-table), and compact,
-    /// dense, shared, and variable-length attributes. What differs:
-    /// [`as_bytes`](Self::as_bytes) returns an empty slice (there is no
-    /// whole-file buffer), a streaming file cannot be the *source* of a
-    /// cross-file copy, and chunk decompression is sequential (the `parallel`
-    /// feature accelerates only buffered reads).
-    pub fn open_streaming<P: AsRef<std::path::Path>>(path: P) -> Result<Self, Error> {
-        Self::open_streaming_with_options(path, FileAccessProperties::new())
-    }
-
-    /// Open an HDF5 file for streaming reads with explicit access properties.
-    pub fn open_streaming_with_options<P: AsRef<std::path::Path>>(
         path: P,
         properties: FileAccessProperties,
     ) -> Result<Self, Error> {
@@ -1102,7 +1047,7 @@ impl FileInner {
     /// made under `access_mode`. A parse under [`AccessMode::ReadWrite`] rejects a
     /// message of a type this crate cannot name that a decoder with write access
     /// must understand.
-    pub(crate) fn open_streaming_with_access_mode(
+    pub(crate) fn open_with_access_mode(
         path: &std::path::Path,
         access_mode: AccessMode,
     ) -> Result<Self, Error> {
@@ -1116,7 +1061,7 @@ impl FileInner {
     }
 
     /// Open an HDF5 file from any [`Source`], reading metadata and chunks on
-    /// demand as [`open_streaming`](Self::open_streaming) does.
+    /// demand as [`open`](Self::open) does.
     pub fn from_source<S: Source + Send + Sync + 'static>(source: S) -> Result<Self, Error> {
         Self::from_source_with_options(source, FileAccessProperties::new())
     }
@@ -1171,51 +1116,46 @@ impl FileInner {
             superblock,
             widths,
             opened,
-            ReaderOpening::read(None),
+            None,
             properties,
         ))
     }
 
-    /// Open an HDF5 file for SWMR (single-writer/multiple-reader) reading.
-    ///
-    /// Like [`File::open`], but retains a live handle to the file so that
-    /// [`File::refresh`] can re-read data appended by a concurrent writer
-    /// (whether produced by this crate's append writer, the reference HDF5 C
-    /// library, or h5py in SWMR mode). The initial view is a consistent
-    /// snapshot; call [`File::refresh`] to advance to a newer one.
-    ///
-    /// Only the `std` build supports this (it requires a live filesystem
-    /// handle); the in-memory [`File::from_bytes`] path cannot refresh.
+    /// Opens an HDF5 file for single-writer/multiple-reader access with positioned I/O.
     pub fn open_swmr<P: AsRef<std::path::Path>>(path: P) -> Result<Self, Error> {
         Self::open_swmr_with_options(path, FileAccessProperties::new())
     }
 
-    /// Open an HDF5 file for SWMR reading with explicit access properties.
+    /// Opens an HDF5 file for SWMR reading with positioned I/O and explicit access properties.
     ///
-    /// SWMR reads currently keep an in-memory mirror for refresh semantics, so
-    /// only the per-dataset chunk-cache settings affect this backend.
+    /// Applies both the metadata-cache and chunk-cache settings from `properties`.
     pub fn open_swmr_with_options<P: AsRef<std::path::Path>>(
         path: P,
         properties: FileAccessProperties,
     ) -> Result<Self, Error> {
-        let mut handle = fs::File::open(path.as_ref()).map_err(Error::Io)?;
-        let data = read_all_from_start(&mut handle).map_err(Error::Io)?;
-        let (superblock, widths, opened) = Self::parse_superblock(data.as_slice())?;
+        let source = FileBackend::open(path.as_ref()).map_err(Error::Io)?;
+        Self::open_swmr_source(source, properties, OpenTarget::Path(path.as_ref()))
+    }
+
+    fn open_swmr_source<S: RefreshableSource + 'static>(
+        source: S,
+        properties: FileAccessProperties,
+        target: OpenTarget<'_>,
+    ) -> Result<Self, Error> {
+        let swmr = SwmrSource::new(source, properties.metadata_cache);
+        let (superblock, widths, opened) =
+            swmr.retry_checksum_read(|source| Self::parse_superblock(&SourceReader::new(source)))?;
         if superblock.version() != SWMR_SUPERBLOCK_VERSION {
-            opened.require_complete(data.len() as u64)?;
+            opened.require_complete(swmr.refreshed_len())?;
         }
-        file_lock::check_status_flags(
-            &superblock,
-            OpenIntent::SwmrRead,
-            OpenTarget::Path(path.as_ref()),
-        )?;
+        file_lock::check_status_flags(&superblock, OpenIntent::SwmrRead, target)?;
         Ok(Self::from_parts(
-            Backend::InMemory(data),
+            Backend::Swmr(Box::new(swmr)),
             AccessMode::ReadOnly,
             superblock,
             widths,
             opened,
-            ReaderOpening::read(Some(handle)),
+            None,
             properties,
         ))
     }
@@ -1238,7 +1178,7 @@ impl FileInner {
             superblock,
             widths,
             opened,
-            ReaderOpening::read(None),
+            None,
             properties,
         ))
     }
@@ -1316,10 +1256,7 @@ impl FileInner {
             superblock,
             widths,
             opened,
-            ReaderOpening {
-                handle: None,
-                extension,
-            },
+            extension,
             properties,
         ))
     }
@@ -1664,6 +1601,7 @@ impl FileInner {
         match &self.backend {
             Backend::InMemory(v) => SourceView::Mem(v),
             Backend::Streaming(s) => SourceView::Stream(s.as_ref()),
+            Backend::Swmr(s) => SourceView::Stream(s.as_ref()),
             // A mirror or bounded file's bytes live behind a lock and cannot be
             // lent out as a borrowed view; the read paths that reach every
             // backend go through [`with_source`](Self::with_source) instead.
@@ -1679,6 +1617,7 @@ impl FileInner {
         match &self.backend {
             Backend::InMemory(v) => f(&BytesSource::new(v.as_slice())),
             Backend::Streaming(s) => f(s.as_ref()),
+            Backend::Swmr(s) => f(s.as_ref()),
             Backend::Edit(m) => {
                 let core = m.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
                 f(core.image())
@@ -1692,6 +1631,67 @@ impl FileInner {
     /// the supplied source for accesses to this backend.
     fn with_opened_source<R>(&self, f: impl FnOnce(&OpenedSource<'_>) -> R) -> R {
         OpenedSource::with_file(self, f)
+    }
+
+    /// Calls `f` through [`with_source`](Self::with_source), retrying SWMR checksum mismatches.
+    ///
+    /// # Errors
+    ///
+    /// Propagates the error from `f` after any retry performed by
+    /// [`retry_swmr_checksum`](Self::retry_swmr_checksum).
+    fn try_with_source<R, E: ChecksumMismatchError>(
+        &self,
+        mut f: impl FnMut(&dyn Source) -> Result<R, E>,
+    ) -> Result<R, E> {
+        self.retry_swmr_checksum(|| self.with_source(&mut f))
+    }
+
+    /// Calls `f` through [`with_opened_source`](Self::with_opened_source), retrying SWMR checksum
+    /// mismatches.
+    ///
+    /// # Errors
+    ///
+    /// Propagates the error from `f` after any retry performed by
+    /// [`retry_swmr_checksum`](Self::retry_swmr_checksum).
+    fn try_with_opened_source<R, E: ChecksumMismatchError>(
+        &self,
+        mut f: impl FnMut(&OpenedSource<'_>) -> Result<R, E>,
+    ) -> Result<R, E> {
+        self.retry_swmr_checksum(|| self.with_opened_source(&mut f))
+    }
+
+    /// Calls `f` with the original backend, image format, and current superblock, retrying SWMR
+    /// checksum mismatches.
+    ///
+    /// Locks the write engine for editable backends during `f` and passes the engine's current
+    /// superblock.
+    ///
+    /// # Errors
+    ///
+    /// Propagates the error from `f` after any retry performed by
+    /// [`retry_swmr_checksum`](Self::retry_swmr_checksum).
+    fn try_with_opened_source_and_superblock<R, E: ChecksumMismatchError>(
+        &self,
+        mut f: impl FnMut(&OpenedSource<'_>, &Superblock) -> Result<R, E>,
+    ) -> Result<R, E> {
+        self.retry_swmr_checksum(|| OpenedSource::with_file_and_superblock(self, &mut f))
+    }
+
+    /// Runs `f` once on non-SWMR backends and through [`SwmrSource::retry_checksum_read`] on a
+    /// SWMR backend.
+    ///
+    /// # Errors
+    ///
+    /// Returns the error from `f` on non-SWMR backends, on the first error that is not a checksum
+    /// mismatch, or after [`SWMR_METADATA_READ_ATTEMPTS`] checksum mismatches on a SWMR backend.
+    fn retry_swmr_checksum<R, E: ChecksumMismatchError>(
+        &self,
+        mut f: impl FnMut() -> Result<R, E>,
+    ) -> Result<R, E> {
+        match &self.backend {
+            Backend::Swmr(swmr) => swmr.retry_checksum_read(|_| f()),
+            Backend::InMemory(_) | Backend::Streaming(_) | Backend::Edit(_) => f(),
+        }
     }
 
     /// Run a read against a read-write session's file image, choosing the form
@@ -1751,17 +1751,15 @@ impl FileInner {
         superblock: Superblock,
         widths: FormatWidths,
         opened: ImageBounds,
-        opening: ReaderOpening,
+        extension: Option<OpeningMetadata>,
         access_properties: FileAccessProperties,
     ) -> Self {
-        let ReaderOpening { handle, extension } = opening;
         let mut file = FileInner {
             backend,
             access_mode,
             superblock,
             widths,
             opened,
-            handle,
             sohm_table: None,
             access_properties,
             closed: AtomicBool::new(false),
@@ -1809,79 +1807,101 @@ impl FileInner {
 
     /// Reads the shared-message master table declared in the superblock extension.
     ///
+    /// On a SWMR backend, retries checksum mismatches while reading the extension and table.
     /// Returns `None` if the extension, message, or table cannot be read. The caller can read
     /// objects with inline metadata when the shared-message table is unavailable.
     fn read_sohm_table(&self) -> Option<Box<crate::sohm::SohmTable>> {
-        self.with_opened_source(|source| {
-            OpeningMetadata::read(source.physical_view(), self.access_mode, &self.superblock)
-                .into_table()
-        })
+        match &self.backend {
+            Backend::Swmr(_) => self
+                .try_with_opened_source(|source| {
+                    let physical = source.physical_view();
+                    let widths = physical.widths();
+                    let Some(address) = self
+                        .superblock
+                        .superblock_extension_address
+                        .filter(|address| !address.is_undefined(widths.offsets))
+                    else {
+                        return Ok(None);
+                    };
+                    let address = physical.address_map().to_physical(address)?;
+                    let Some(message) =
+                        SharedTableSummary::read(physical, self.access_mode, address)?
+                            .into_message()?
+                    else {
+                        return Ok(None);
+                    };
+                    crate::sohm::SohmTable::read_from_source(
+                        &physical.stored(),
+                        &message,
+                        widths.offsets,
+                    )
+                    .map(|table| Some(Box::new(table)))
+                })
+                .ok()
+                .flatten(),
+            _ => self.with_opened_source(|source| {
+                OpeningMetadata::read(source.physical_view(), self.access_mode, &self.superblock)
+                    .into_table()
+            }),
+        }
     }
 
-    /// Re-read the file from disk to pick up data appended by a concurrent
-    /// writer, then re-parse the superblock.
+    /// Refreshes the file's length, superblock, and metadata cache from disk after a concurrent
+    /// writer appends data.
     ///
-    /// This is the SWMR reader's refresh primitive (analogous to the C library's
-    /// `H5Drefresh` / h5py's `Dataset.refresh()`): after it returns, newly
-    /// fetched [`Dataset`]/[`Group`] handles observe the writer's appended
-    /// chunks and extended dimensions, because they re-parse object headers at
-    /// their (stable) addresses against the refreshed bytes. Existing handles
-    /// borrow `&self`, so they must be dropped before calling this; re-fetch
-    /// them afterward.
+    /// Queries the updated file length, re-parses and checksum-validates the superblock through
+    /// positioned I/O without buffering the whole file, invalidates cached metadata, reloads the
+    /// shared-message table, and advances the file's revision counters. Makes up to 100 attempts
+    /// with linear microsecond pauses on transient superblock parse failures. Preserves the
+    /// previous file length, superblock, metadata cache, and revisions if refreshing fails.
     ///
-    /// Returns [`Error::SwmrUnsupported`] if the file was not opened with
-    /// [`File::open_swmr`]. The superblock is checksum-validated on every
-    /// re-read; a transient parse failure (a writer caught mid-flush) is
-    /// retried a bounded number of times before being surfaced.
+    /// # Errors
     ///
-    /// Cost: each call re-reads the entire file from disk (`O(file size)`).
-    /// That keeps the implementation simple and correct, but when following a
-    /// large, steadily growing log it is the cost paid per refresh; budget
-    /// refresh frequency accordingly.
+    /// Returns [`Error::SwmrUnsupported`] if the file was not opened with [`File::open_swmr`] or
+    /// [`File::open_swmr_with_options`], [`Error::Io`] if querying the file's length fails, or the
+    /// last parse error if superblock validation fails across all attempts.
     pub fn refresh(&mut self) -> Result<(), Error> {
-        let handle = self.handle.as_mut().ok_or(Error::SwmrUnsupported)?;
+        let Backend::Swmr(swmr) = &mut self.backend else {
+            return Err(Error::SwmrUnsupported);
+        };
 
-        // A writer only appends (the file grows) and updates a few fixed-size,
-        // individually checksummed structures in place (superblock EOF, object
-        // header dimensions, array header counts). Re-reading the whole file and
-        // re-validating the superblock checksum yields a consistent view; if the
-        // superblock is caught mid-update, retry.
-        const MAX_ATTEMPTS: u32 = 100;
-        let mut last_err = None;
-        for attempt in 0..MAX_ATTEMPTS {
-            let data = read_all_from_start(handle).map_err(Error::Io)?;
-            match Self::parse_superblock(data.as_slice()) {
-                Ok((superblock, widths, opened)) => {
-                    self.backend = Backend::InMemory(data);
+        let mut attempt = 0;
+        loop {
+            let parsed = swmr
+                .try_refresh(|source| {
+                    let (superblock, widths, opened) =
+                        Self::parse_superblock(&SourceReader::new(source))?;
+                    Ok(RefreshedSuperblock {
+                        superblock,
+                        widths,
+                        opened,
+                    })
+                })
+                .map_err(Error::Io)?;
+            match parsed {
+                Ok(RefreshedSuperblock {
+                    superblock,
+                    widths,
+                    opened,
+                }) => {
+                    swmr.invalidate_metadata_cache();
                     self.superblock = superblock;
                     self.widths = widths;
                     self.opened = opened;
                     self.sohm_table = self.read_sohm_table();
-                    // Every byte just moved. `File::refresh` takes `&mut self`
-                    // through `Arc::get_mut`, so no handle can be alive to see
-                    // it — but the counters are the file's statement about its
-                    // own bytes, and leaving them behind here would make that
-                    // statement false.
                     *self.content_revision.get_mut() += 1;
                     *self.address_revision.get_mut() += 1;
                     return Ok(());
                 }
-                Err(e) => {
-                    last_err = Some(e);
-                    // Brief backoff before re-reading; the writer's in-place
-                    // updates are tiny, so a short pause clears the window. Skip
-                    // it on the final attempt, where there is no re-read to come.
-                    if attempt + 1 < MAX_ATTEMPTS {
-                        std::thread::sleep(std::time::Duration::from_micros(
-                            50 * (attempt + 1) as u64,
-                        ));
+                Err(error) => {
+                    attempt += 1;
+                    if attempt >= SWMR_METADATA_READ_ATTEMPTS {
+                        return Err(error);
                     }
+                    swmr_source::sleep_before_retry(attempt);
                 }
             }
         }
-        // The loop always runs at least once and only reaches here via the
-        // `Err` arm, so `last_err` is always `Some`; surface the real error.
-        Err(last_err.expect("refresh retried at least once before failing"))
     }
 
     /// Returns the physical object-header position reached through hard and soft links.
@@ -1912,7 +1932,7 @@ impl FileInner {
                     }
                 }
             }
-            _ => self.with_opened_source(|source| {
+            _ => self.try_with_opened_source(|source| {
                 let physical = source.physical_view();
                 match physical.resident() {
                     Some(bytes) => group_v2::resolve_read_path_any_from_bytes(
@@ -1926,6 +1946,7 @@ impl FileInner {
                         group_v2::resolve_read_path_any(physical, access, &self.superblock, path)
                     }
                 }
+                .map_err(Error::from)
             })?,
         })
     }
@@ -1950,17 +1971,6 @@ impl FileInner {
         self.address_map()
             .to_physical(self.superblock.root_group_address)
             .map(PhysicalAddress::get)
-    }
-
-    /// Returns the raw file bytes for an in-memory file, or an empty slice for a
-    /// streaming file (which has no whole-file buffer).
-    pub fn as_bytes(&self) -> &[u8] {
-        match &self.backend {
-            Backend::InMemory(v) => v,
-            // A streaming, mirror, or bounded file has no borrowable whole-file
-            // buffer.
-            Backend::Streaming(_) | Backend::Edit(_) => &[],
-        }
     }
 
     /// Returns the access properties this file was opened with.
@@ -1999,18 +2009,6 @@ impl FileInner {
         self.widths
     }
 
-    /// The whole-file byte image when this file is buffered in memory
-    /// ([`open`](Self::open) / [`from_bytes`](Self::from_bytes)); `None` for a
-    /// streaming file ([`open_streaming`](Self::open_streaming)). Cross-file
-    /// object copy ([`File::copy_from`](crate::File::copy_from)) uses this to read
-    /// source objects by absolute address.
-    pub(crate) fn in_memory_image(&self) -> Option<&[u8]> {
-        match &self.backend {
-            Backend::InMemory(data) => Some(data),
-            Backend::Streaming(_) | Backend::Edit(_) => None,
-        }
-    }
-
     /// Returns the effective base used to interpret stored addresses in this image.
     pub(crate) fn base_address(&self) -> BaseAddress {
         self.address_map().effective_base()
@@ -2034,14 +2032,17 @@ impl FileInner {
     /// Returns the physical byte length of the backing store.
     ///
     /// This includes any userblock prefix and trailing bytes. For a streaming file, the source
-    /// reports the length. For an in-memory file, it is the buffer length. The encoded
-    /// [`Superblock::eof_address`] may use a different coordinate frame if the image was relocated.
+    /// reports the length. For a SWMR reader, this is the length observed at open or during the
+    /// last successful [`File::refresh`]. For an in-memory file, it is the buffer length. The
+    /// encoded [`Superblock::eof_address`] may use a different coordinate frame if the image was
+    /// relocated.
     pub fn file_size(&self) -> u64 {
         match &self.backend {
             Backend::Edit(m) => {
                 let core = m.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
                 core.image().len()
             }
+            Backend::Swmr(swmr) => swmr.refreshed_len(),
             _ => self.source().len(),
         }
     }
@@ -2086,6 +2087,15 @@ impl FileInner {
                 self.widths,
                 self.address_map().effective_base(),
             ),
+            Backend::Swmr(s) => s.retry_checksum_read(|source| {
+                crate::object_header::parse_from_source(
+                    &SourceReader::new(source),
+                    access,
+                    address,
+                    self.widths,
+                    self.address_map().effective_base(),
+                )
+            }),
             Backend::Edit(m) => Self::with_engine(
                 m,
                 |d| {
@@ -2165,7 +2175,7 @@ impl FileInner {
         projection: group_v2::GroupEntryProjection,
     ) -> Result<Vec<GroupEntry>, Error> {
         let k = group_v1::group_leaf_node_k(&self.superblock);
-        self.with_opened_source(|source| {
+        self.try_with_opened_source(|source| {
             let physical = source.physical_view();
             match physical.resident() {
                 Some(bytes) => group_v2::resolve_group_entries_from_bytes(
@@ -2214,17 +2224,16 @@ impl FileInner {
     /// inconsistent link metadata, or a compact group's nonempty Filter Pipeline message.
     /// Propagates source, address, and parsing errors.
     fn group_link_storage(&self, header: &ObjectHeader) -> Result<GroupLinkStorage, Error> {
-        let inspection = self
-            .with_opened_source(|source| {
-                group_v2::storage::inspect_group_links(
-                    source.physical_view(),
-                    self.access_mode(),
-                    header,
-                    group_v1::group_leaf_node_k(&self.superblock),
-                    self.sohm_table.as_deref(),
-                )
-            })
-            .map_err(repack_group_link_error)?;
+        let inspection = self.try_with_opened_source(|source| {
+            group_v2::storage::inspect_group_links(
+                source.physical_view(),
+                self.access_mode(),
+                header,
+                group_v1::group_leaf_node_k(&self.superblock),
+                self.sohm_table.as_deref(),
+            )
+            .map_err(repack_group_link_error)
+        })?;
         if inspection.has_nonempty_filter_pipeline {
             return Err(Error::RepackUnsupported(
                 "a compact group's link filters cannot be reproduced".into(),
@@ -2262,7 +2271,7 @@ impl FileInner {
     ) -> Result<ChildLookup, FormatError> {
         let k = group_v1::group_leaf_node_k(&self.superblock);
         let access = self.access_mode();
-        self.with_opened_source(|source| {
+        self.try_with_opened_source(|source| {
             let physical = source.physical_view();
             match physical.resident() {
                 Some(bytes) => group_v2::find_child_target_from_bytes(
@@ -2293,7 +2302,9 @@ impl FileInner {
                 |d| types::attrs_to_map(&attr_msgs, &BytesSource::new(d), widths, base),
                 |s| types::attrs_to_map(&attr_msgs, s, widths, base),
             ),
-            _ => types::attrs_to_map(&attr_msgs, &self.source(), widths, base),
+            _ => self.retry_swmr_checksum(|| {
+                types::attrs_to_map(&attr_msgs, &self.source(), widths, base)
+            }),
         }
     }
 
@@ -2315,7 +2326,7 @@ impl FileInner {
             return Ok(ResolvedBody::Inline(body));
         }
         let reference = body.decode::<SharedMessageRef>(self.widths)?;
-        let resolved = self.with_opened_source(|source| {
+        let resolved = self.try_with_opened_source(|source| {
             SourceResolver::with_resident(
                 source.physical_view(),
                 self.access_mode(),
@@ -2361,7 +2372,7 @@ impl FileInner {
         &self,
         hdr: &ObjectHeader,
     ) -> Result<Vec<crate::attribute::AttributeMessage>, Error> {
-        self.with_opened_source(|source| {
+        self.try_with_opened_source(|source| {
             let physical = source.physical_view();
             match physical.resident() {
                 Some(bytes) => attribute::extract_attributes_full_from_bytes(
@@ -2391,7 +2402,7 @@ impl FileInner {
         &self,
         header: &ObjectHeader,
     ) -> Result<AttributeReconstruction, Error> {
-        let stored = self.with_opened_source(|source| {
+        let stored = self.try_with_opened_source(|source| {
             attribute::extract_stored_attributes(
                 source.physical_view(),
                 self.access_mode(),
@@ -2408,7 +2419,7 @@ impl FileInner {
         spec: RawReadSpec<'_>,
         cache: &ChunkCache,
     ) -> Result<Vec<u8>, FormatError> {
-        self.with_opened_source(|source| {
+        self.try_with_opened_source(|source| {
             let physical = source.physical_view();
             match physical.resident() {
                 Some(bytes) => {
@@ -2433,7 +2444,7 @@ impl FileInner {
         if region.is_whole() {
             return self.read_dataset_raw(region.spec(), cache);
         }
-        self.with_opened_source(|source| {
+        self.try_with_opened_source(|source| {
             let physical = source.physical_view();
             match physical.resident() {
                 Some(bytes) => {
@@ -2517,12 +2528,17 @@ impl std::fmt::Debug for File {
 }
 
 impl File {
-    /// Opens the HDF5 file at `path` and reads it into memory.
+    /// Opens the HDF5 file at `path`, reading metadata and dataset storage on demand.
     ///
-    /// [`File::open_streaming`] reads a file larger than memory without buffering it, and
+    /// Uses positioned I/O without buffering the whole file in memory, so memory use scales with
+    /// the metadata parsed and the dataset regions read. Files larger than the process address
+    /// space can be opened directly. [`File::from_bytes`] reads an in-memory byte vector, and
     /// [`File::open_swmr`] follows a file that a concurrent writer is appending to.
     ///
     /// # Errors
+    ///
+    /// Returns [`Error::Io`] if opening `path` or querying its length fails, and
+    /// [`FormatError::Source`] through [`Error::Format`] if reading the file fails.
     ///
     /// Returns [`FormatError::TruncatedFile`] through [`Error::Format`] if the physical file is
     /// shorter than the recorded EOF after relocation. Bytes after that position are permitted.
@@ -2540,7 +2556,10 @@ impl File {
         })
     }
 
-    /// Opens the HDF5 file at `path` with explicit access properties.
+    /// Opens the HDF5 file at `path` for on-demand reads with explicit access properties.
+    ///
+    /// [`MetadataCacheConfig`] controls caching of metadata reads, and [`ChunkCacheConfig`]
+    /// sets the file-wide default for dataset chunk caches.
     ///
     /// # Errors
     ///
@@ -2554,50 +2573,44 @@ impl File {
         })
     }
 
-    /// Opens the HDF5 file at `path`, fetching metadata and data on demand.
+    /// Opens the HDF5 file at `path`, delegating to [`File::open`].
     ///
-    /// Metadata and dataset chunks are read directly from the file with positioned reads, so
-    /// memory use depends on the metadata being parsed and the chunks being read. The file may be
-    /// larger than the process address space.
+    /// Deprecated alias for [`File::open`], which reads metadata and dataset storage on demand
+    /// with positioned I/O.
     ///
     /// # Errors
     ///
-    /// Returns [`FormatError::TruncatedFile`] through [`Error::Format`] if the physical file is
-    /// shorter than the recorded EOF after relocation. Bytes after that position are permitted.
-    /// Returns [`Error::FileMarkedInUse`] if the version-3 superblock's status flags mark the file
-    /// as open for writing.
+    /// Returns the same errors as [`File::open`].
+    #[deprecated(note = "use `File::open` instead")]
     pub fn open_streaming<P: AsRef<std::path::Path>>(path: P) -> Result<Self, Error> {
-        Ok(File {
-            inner: Arc::new(FileInner::open_streaming(path)?),
-        })
+        Self::open(path)
     }
 
-    /// Opens the HDF5 file at `path` for on-demand reads with explicit access properties.
+    /// Opens the HDF5 file at `path` with explicit access properties, delegating to
+    /// [`File::open_with_options`].
+    ///
+    /// Deprecated alias for [`File::open_with_options`].
     ///
     /// # Errors
     ///
-    /// Returns the same errors as [`File::open_streaming`], subject to `properties`.
+    /// Returns the same errors as [`File::open_with_options`].
+    #[deprecated(note = "use `File::open_with_options` instead")]
     pub fn open_streaming_with_options<P: AsRef<std::path::Path>>(
         path: P,
         properties: FileAccessProperties,
     ) -> Result<Self, Error> {
-        Ok(File {
-            inner: Arc::new(FileInner::open_streaming_with_options(path, properties)?),
-        })
+        Self::open_with_options(path, properties)
     }
 
     /// Opens the file at `path` for the streaming reads of a repack, whose object
     /// header parses are made under the `access_mode` the caller's
     /// [`RepackOptions`](crate::RepackOptions) gives.
-    pub(crate) fn open_streaming_with_access_mode(
+    pub(crate) fn open_with_access_mode(
         path: &std::path::Path,
         access_mode: AccessMode,
     ) -> Result<Self, Error> {
         Ok(File {
-            inner: Arc::new(FileInner::open_streaming_with_access_mode(
-                path,
-                access_mode,
-            )?),
+            inner: Arc::new(FileInner::open_with_access_mode(path, access_mode)?),
         })
     }
 
@@ -2612,7 +2625,7 @@ impl File {
     /// [`ReadSeekSource`] rather than writing that impl again.
     ///
     /// A file marked as held by a writer is rejected here as it is by
-    /// [`open_streaming`](Self::open_streaming); with no path to report, the
+    /// [`open`](Self::open). Because there is no path to report, the
     /// error names the source instead. Recovering such a file in place needs a
     /// path, through [`File::clear_status_flags`], so a caller that has none is
     /// left with [`File::from_bytes`](Self::from_bytes) and the whole file in
@@ -2663,7 +2676,7 @@ impl File {
     /// ```
     ///
     /// A `Read + Seek` needs none of that: wrap it in [`ReadSeekSource`]. For a
-    /// filesystem path, use [`open_streaming`](Self::open_streaming).
+    /// filesystem path, use [`open`](Self::open).
     pub fn from_source<S: Source + Send + Sync + 'static>(source: S) -> Result<Self, Error> {
         Ok(File {
             inner: Arc::new(FileInner::from_source(source)?),
@@ -2688,13 +2701,23 @@ impl File {
 
     /// Opens the HDF5 file at `path` for single-writer/multiple-reader access.
     ///
-    /// Retains a live file handle so [`File::refresh`] can read data appended by a concurrent
-    /// writer. With a version-3 superblock, the physical file may be shorter than the recorded
-    /// EOF while the writer extends it. Each metadata or data read must have its requested bytes
-    /// available.
+    /// Reads metadata and dataset storage on demand with positioned I/O without buffering the
+    /// whole file in memory. Retains a live file handle so [`File::refresh`] can update the
+    /// superblock and invalidate cached metadata after a concurrent writer appends data. With a
+    /// version-3 superblock, the physical file may be shorter than the recorded EOF while the
+    /// writer extends it. Each metadata or data read must have its requested bytes available.
+    ///
+    /// During open and subsequent reads, the reader retries metadata reads that fail with
+    /// [`FormatError::ChecksumMismatch`] up to a bounded number of attempts with linear
+    /// microsecond pauses, invalidating cached metadata on each mismatch. It returns any other
+    /// error on the first attempt.
     ///
     /// # Errors
     ///
+    /// Returns [`Error::Io`] if opening `path` or querying its length fails, and
+    /// [`FormatError::Source`] through [`Error::Format`] if reading the file fails.
+    /// Returns [`FormatError::ChecksumMismatch`] through [`Error::Format`] if superblock checksum
+    /// validation fails across all attempts.
     /// Returns [`FormatError::TruncatedFile`] through [`Error::Format`] if the superblock version
     /// is 0, 1, or 2 and the physical file is shorter than the recorded EOF after relocation.
     /// Returns [`Error::FileMarkedInUse`] if exactly one of the version-3 superblock's write-access
@@ -2708,6 +2731,11 @@ impl File {
     }
 
     /// Opens the HDF5 file at `path` for SWMR reading with explicit access properties.
+    ///
+    /// [`MetadataCacheConfig`] controls caching of metadata reads, and [`ChunkCacheConfig`] sets
+    /// the file-wide default for dataset chunk caches. [`File::refresh`] invalidates cached
+    /// metadata entries after validating the updated superblock, and the reader also invalidates
+    /// them on each metadata checksum mismatch during open or subsequent reads.
     ///
     /// # Errors
     ///
@@ -2749,7 +2777,7 @@ impl File {
 
     /// Opens an existing HDF5 file for reading and editing.
     ///
-    /// Unlike [`open`](Self::open) (read-only, buffered), this takes an exclusive
+    /// Unlike [`open`](Self::open) (read-only), this takes an exclusive
     /// OS file lock held for the file's life and lets owned handles modify the
     /// file — immediate [`Dataset::append`]s, plus [`Dataset::write`]/`set_attr`,
     /// [`Group::create_dataset`]/`create_group`/`delete`/`set_attr`, and
@@ -3241,8 +3269,12 @@ impl File {
         })
     }
 
-    /// Stages a copy of `src` from a separate buffered file at `dst`.
+    /// Stages a deep copy of the object at `src` in `source` at `dst` for the next
+    /// [`commit`](Self::commit).
     ///
+    /// Accepts any open [`File`] as `source`, including positioned ([`File::open`]), in-memory
+    /// ([`File::from_bytes`]), custom-source ([`File::from_source`]), and read-write
+    /// ([`File::open_rw`]) files. For a read-write source, reads its committed state.
     /// The source must have the same address and length widths as the destination and no
     /// userblock. Reads the source subtree before returning, so `source` need not outlive this
     /// call. Unsupported source storage is rejected here. [`File::commit`] checks destination
@@ -3254,19 +3286,21 @@ impl File {
     ///
     /// # Errors
     ///
-    /// Returns [`Error::EditUnsupported`] if the source reaches one object through more than one
-    /// hard link, as an alias or a cycle does, [`Error::TraversalLimitExceeded`] if it reaches
-    /// more objects or hard links than a copy reads, and [`Error::ReadOnly`] if this file is
-    /// read-only. Returns [`Error::EditUnsupported`] if the source is streamed, has a userblock,
-    /// has different file widths, or uses source storage that cannot be reproduced. Propagates
-    /// source-read and preparation errors.
+    /// Returns [`Error::ReadOnly`] if this file is read-only, [`Error::FileClosed`] if this file
+    /// has been closed, and [`Error::SwmrStagedUnsupported`] if this file is a SWMR writer.
+    /// Returns [`Error::EditUnsupported`] if `source` has a userblock, has different file
+    /// widths, or uses source storage that cannot be reproduced, if traversing the source subtree
+    /// reaches one object through more than one hard link (as an alias or a cycle does), if
+    /// either path is the root, or if a live buffered appender overlaps `dst`. Returns
+    /// [`Error::TraversalLimitExceeded`] if traversing the source subtree reaches more objects or
+    /// hard links than a copy reads. Propagates source-read and preparation errors.
     pub fn copy_from(&self, source: &File, src: &str, dst: &str) -> Result<(), Error> {
+        self.inner.check_staged_writable()?;
+        let src = ObjectPathBuf::parse(src);
+        let dst = ObjectPathBuf::parse(dst);
+        let tree = WriteEngine::prepare_copy_from(self.inner.widths(), source, &src, &dst)?;
         self.with_mirror_session(Change::Relocating, |session| {
-            session.copy_from(
-                source,
-                &ObjectPathBuf::parse(src),
-                &ObjectPathBuf::parse(dst),
-            )
+            session.stage_copy_from(dst, tree)
         })
     }
 
@@ -3560,28 +3594,30 @@ impl File {
         ))
     }
 
-    /// Reads the file again to observe data appended by a concurrent writer.
+    /// Refreshes the file's length, superblock, and metadata cache to observe data appended by a
+    /// concurrent writer.
     ///
-    /// The physical file may be shorter than the recorded EOF while the writer extends it.
-    /// Obtain new [`Dataset`] and [`Group`] handles after refreshing.
+    /// Uses positioned I/O to query the updated file length and re-validate the superblock
+    /// without re-reading dataset storage. Invalidates cached metadata entries on success, and
+    /// preserves the previous superblock, length, and metadata cache if refreshing fails.
+    /// Transient superblock parse failures while a writer flushes are retried a bounded number of
+    /// times. With a version-3 superblock, the physical file may be shorter than the recorded EOF
+    /// while the writer extends it. Obtain new [`Dataset`] and [`Group`] handles after refreshing.
     ///
     /// # Errors
     ///
-    /// Returns [`Error::SwmrUnsupported`] if the file was opened without [`File::open_swmr`].
+    /// Returns [`Error::SwmrUnsupported`] if the file was opened without [`File::open_swmr`] or
+    /// [`File::open_swmr_with_options`].
     /// Returns [`Error::HandlesOutstanding`] if an owned object handle or a clone of this file
     /// is alive.
+    /// Returns [`Error::Io`] if querying the file's length fails, or [`Error::Format`] if
+    /// superblock validation fails across all attempts.
     pub fn refresh(&mut self) -> Result<(), Error> {
         let inner = Arc::get_mut(&mut self.inner).ok_or(Error::HandlesOutstanding)?;
         inner.refresh()
     }
 
     // --- delegating value getters (forward to the shared inner state) ---
-
-    /// Returns the raw file bytes for an in-memory file, or an empty slice for a
-    /// streaming file (which has no whole-file buffer).
-    pub fn as_bytes(&self) -> &[u8] {
-        self.inner.as_bytes()
-    }
 
     /// Returns the access properties this file was opened with.
     ///
@@ -3596,8 +3632,8 @@ impl File {
     ///
     /// This is how a caller who opened with [`MemoryStrategy::Auto`] finds out
     /// whether the fallback was taken, and so whether memory scales with the
-    /// file. A file with no editing session — a read-only open, a streaming open
-    /// — reports `None`.
+    /// file. A read-only file opened with [`File::open`], [`File::from_bytes`],
+    /// [`File::from_source`], or [`File::open_swmr`] reports `None`.
     ///
     /// The answer is an [`EditBacking`] rather than the [`MemoryStrategy`] that
     /// was asked for, because `Auto` is a preference between the two backends and
@@ -3615,26 +3651,33 @@ impl File {
     /// question. Together the two are the `hdf5-pure` counterpart of HDF5's
     /// `H5Fget_mdc_hit_rate` and `H5Fget_mdc_size`.
     ///
-    /// `None` where there is no metadata cache to report on: a buffered
-    /// [`open`](Self::open) or [`from_bytes`](Self::from_bytes), which already
-    /// holds the whole file; a mirrored read-write session, for the same reason;
-    /// or a streaming or bounded open left at the default disabled budget.
+    /// Returns `None` when no metadata cache is active: an in-memory open
+    /// ([`from_bytes`](Self::from_bytes)), a mirrored read-write session, or an on-demand open
+    /// ([`open`](Self::open), [`open_swmr`](Self::open_swmr),
+    /// [`from_source`](Self::from_source), or a bounded [`open_rw`](Self::open_rw))
+    /// whose metadata cache is left disabled.
     ///
-    /// ```no_run
-    /// # fn main() -> Result<(), hdf5_pure::Error> {
+    /// # Examples
+    ///
+    /// ```
+    /// # let dir = tempfile::tempdir()?;
+    /// # let path = dir.path().join("data.h5");
+    /// # let mut builder = hdf5_pure::FileBuilder::new();
+    /// # builder.create_dataset("a").with_f64_data(&[1.0, 2.0]);
+    /// # builder.write(&path)?;
     /// use hdf5_pure::{File, FileAccessProperties, MetadataCacheConfig};
     ///
     /// let properties =
     ///     FileAccessProperties::new().with_metadata_cache(MetadataCacheConfig::new(8 << 20));
-    /// let file = File::open_streaming_with_options("data.h5", properties)?;
+    /// let file = File::open_with_options(&path, properties)?;
     /// for name in file.root().datasets()? {
     ///     let _ = file.dataset(&name)?.read_raw()?;
     /// }
     ///
     /// let stats = file.metadata_cache_stats().expect("the budget enabled a cache");
-    /// println!("{:?} over {} reads, {} evicted", stats.hit_rate(), stats.reads(), stats.evictions());
-    /// # Ok(())
-    /// # }
+    /// assert!(stats.reads() > 0);
+    /// file.close()?;
+    /// # Ok::<(), hdf5_pure::Error>(())
     /// ```
     pub fn metadata_cache_stats(&self) -> Option<MetadataCacheStats> {
         self.inner.metadata_cache_stats()
@@ -3939,7 +3982,7 @@ impl File {
     /// #     file.commit()?;
     /// # }
     ///
-    /// let file = File::open_streaming(&path)?;
+    /// let file = File::open(&path)?;
     /// let report = file.persisted_free_sections()?.expect("persistence is configured");
     /// let sections = report.free_sections();
     /// println!("Free section bytes: {}", sections.free_bytes());
@@ -3975,14 +4018,10 @@ impl File {
                     "the end of file is below the stored base address".into(),
                 )
             })?;
-        Ok(Some(PersistedFreeSections::read(
-            PhysicalView::with_format(
-                SourceReader::new(&self.inner.source()),
-                ImageFormat::new(self.inner.widths, self.inner.address_map()),
-            ),
-            stored_eof,
-            &info,
-        )?))
+        Ok(Some(self.inner.try_with_opened_source(|source| {
+            PersistedFreeSections::read(source.physical_view(), stored_eof, &info)
+                .map_err(Error::from)
+        })?))
     }
 
     /// Returns the free sections currently reusable by this editing session.
@@ -4044,7 +4083,8 @@ impl File {
 
     /// Returns the physical byte length of the backing store.
     ///
-    /// This includes any userblock prefix and trailing bytes. The encoded
+    /// This includes any userblock prefix and trailing bytes. For a SWMR reader, this is the
+    /// length observed at open or during the last successful [`File::refresh`]. The encoded
     /// [`Superblock::eof_address`] may use a different coordinate frame if the image was relocated.
     pub fn file_size(&self) -> u64 {
         self.inner.file_size()
@@ -4065,14 +4105,27 @@ impl File {
     ///
     /// Holds the write-engine lock for editable backends during the callback. The callback uses
     /// the supplied source for accesses to this backend.
+    #[cfg(test)]
     pub(crate) fn with_opened_source<R>(&self, f: impl FnOnce(&OpenedSource<'_>) -> R) -> R {
         self.inner.with_opened_source(f)
     }
 
-    /// The whole-file byte image when this file is buffered in memory; `None`
-    /// for a streaming file. Used by cross-file object copy.
-    pub(crate) fn in_memory_image(&self) -> Option<&[u8]> {
-        self.inner.in_memory_image()
+    /// Calls `f` with the original backend, image format, and current superblock, retrying SWMR
+    /// checksum mismatches.
+    ///
+    /// Locks the write engine for editable backends during `f` and passes the engine's current
+    /// superblock. On a SWMR backend, retries `f` on a checksum mismatch up to
+    /// [`SWMR_METADATA_READ_ATTEMPTS`] attempts while invalidating cached metadata.
+    ///
+    /// # Errors
+    ///
+    /// Returns the error from `f` on non-SWMR backends, on the first error that is not a checksum
+    /// mismatch, or after [`SWMR_METADATA_READ_ATTEMPTS`] checksum mismatches on a SWMR backend.
+    pub(crate) fn with_opened_source_and_superblock<R>(
+        &self,
+        f: impl FnMut(&OpenedSource<'_>, &Superblock) -> Result<R, Error>,
+    ) -> Result<R, Error> {
+        self.inner.try_with_opened_source_and_superblock(f)
     }
 
     /// The access mode this file was opened under, which a cross-file copy passes
@@ -4174,24 +4227,26 @@ impl File {
             .map(|parsed| parsed.reuse(self, header))
             .transpose()?
             .flatten();
-        let header = match (parsed, &self.inner.backend) {
+        let header = match (parsed, self.inner.backend.positioned_source()) {
             (Some(parsed), _) => parsed,
-            (None, Backend::Streaming(source)) => crate::object_header::parse_from_source_filtered(
-                &SourceReader::new(source.as_ref()),
-                self.inner.access_mode(),
-                header.get(),
-                self.inner.widths,
-                self.inner.address_map().effective_base(),
-                MessageFilter::Only(&mut |message_type, _| {
-                    matches!(
-                        message_type,
-                        MessageType::ATTRIBUTE
-                            | MessageType::ATTRIBUTE_INFO
-                            | MessageType::GROUP_INFO
-                    )
-                }),
-            )?,
-            (None, _) => self.inner.parse_header(header.get())?,
+            (None, Some(source)) => self.inner.retry_swmr_checksum(|| {
+                crate::object_header::parse_from_source_filtered(
+                    &SourceReader::new(source),
+                    self.inner.access_mode(),
+                    header.get(),
+                    self.inner.widths,
+                    self.inner.address_map().effective_base(),
+                    MessageFilter::Only(&mut |message_type, _| {
+                        matches!(
+                            message_type,
+                            MessageType::ATTRIBUTE
+                                | MessageType::ATTRIBUTE_INFO
+                                | MessageType::GROUP_INFO
+                        )
+                    }),
+                )
+            })?,
+            (None, None) => self.inner.parse_header(header.get())?,
         };
         Ok((
             self.inner.reconstruction_attributes_of(&header)?,
@@ -7254,12 +7309,12 @@ the same commit to replace it",
         // it is read whole.
         let decoded_width = D::decoded_width(&dt);
 
-        let mut out = Vec::new();
         let n0 = ds.dimensions().first().copied().unwrap_or(1);
         let rows = typed_window_rows(&dl, &ds, elem_size)?.get();
         if n0 <= rows || decoded_width != dt.type_size() {
             // No reservation here: the decoder sizes the output from the bytes it
             // was handed, which is exact.
+            let mut out = Vec::new();
             let raw = self.file.read_dataset_raw(spec, &self.chunk_cache)?;
             D::parse_decoder(&dt)?.append_values(&raw, &mut out)?;
             return Ok(out);
@@ -7272,8 +7327,9 @@ the same commit to replace it",
         // already full would copy and evict with no later reader for either. The
         // cache ends up holding what a whole read would have left it — the
         // chunks reached first. See [`CachePass`].
-        let pass = self.chunk_cache.begin_pass();
-        self.file.with_opened_source(|source| {
+        self.file.try_with_opened_source(|source| {
+            let mut out = Vec::new();
+            let pass = self.chunk_cache.begin_pass();
             let indexes = source.physical_view().stored();
 
             let mut chunks = matches!(spec.storage(), RawReadStorage::Chunked { .. })
@@ -7408,17 +7464,17 @@ the same commit to replace it",
     /// Both limits are checked before any string payload is materialized.
     pub fn read_vlen_strings(&self, options: VlenStringReadOptions) -> Result<Vec<String>, Error> {
         let descriptors = self.read_vlen_string_descriptors(options)?;
-        let mut strings = Vec::with_capacity(descriptors.len());
-        self.file.with_source(|source| {
+        Ok(self.file.try_with_source(|source| {
+            let mut strings = Vec::with_capacity(descriptors.len());
             global_heap::visit_descriptor_payloads(
                 &SourceReader::new(source),
                 self.file.image_format(),
                 descriptors.as_slice(),
                 1,
                 |payload| strings.push(data::decode_vl_string_owned(payload.into_bytes())),
-            )
-        })?;
-        Ok(strings)
+            )?;
+            Ok::<Vec<String>, FormatError>(strings)
+        })?)
     }
 
     /// Visit a VL string dataset one element at a time.
@@ -7439,7 +7495,7 @@ the same commit to replace it",
         F: FnMut(&str),
     {
         let descriptors = self.read_vlen_string_descriptors(options)?;
-        self.file.with_source(|source| {
+        self.file.try_with_source(|source| {
             Ok(global_heap::visit_descriptor_payloads(
                 &SourceReader::new(source),
                 self.file.image_format(),
@@ -7462,17 +7518,17 @@ the same commit to replace it",
         options: VlenStringReadOptions,
     ) -> Result<Vec<data::VlByteObject>, Error> {
         let descriptors = self.read_vlen_string_descriptors(options)?;
-        let mut objects = Vec::with_capacity(descriptors.len());
-        self.file.with_source(|source| {
+        Ok(self.file.try_with_source(|source| {
+            let mut objects = Vec::with_capacity(descriptors.len());
             global_heap::visit_descriptor_payloads(
                 &SourceReader::new(source),
                 self.file.image_format(),
                 descriptors.as_slice(),
                 1,
                 |payload| objects.push(data::vl_byte_object(payload.into_bytes())),
-            )
-        })?;
-        Ok(objects)
+            )?;
+            Ok::<Vec<data::VlByteObject>, FormatError>(objects)
+        })?)
     }
 
     fn read_vlen_string_descriptors(
@@ -7541,15 +7597,16 @@ the same commit to replace it",
         let raw = self.read_raw()?;
         let descriptors =
             CheckedVlDescriptors::parse(&raw, count, self.file.widths.offsets, options)?;
-        let mut objects = Vec::with_capacity(descriptors.len());
-        self.file.with_source(|source| {
+        let objects = self.file.try_with_source(|source| {
+            let mut objects = Vec::with_capacity(descriptors.len());
             global_heap::visit_descriptor_payloads(
                 &SourceReader::new(source),
                 self.file.image_format(),
                 descriptors.as_slice(),
                 element_size,
                 |payload| objects.push(data::vl_byte_object(payload.into_bytes())),
-            )
+            )?;
+            Ok::<Vec<data::VlByteObject>, FormatError>(objects)
         })?;
         Ok((objects, element_size))
     }
@@ -7589,8 +7646,8 @@ the same commit to replace it",
             self.read_raw()?
         };
         let extracted = data::extract_embedded_vl_descriptors(&raw, slots, n, options)?;
-        let mut objects = Vec::with_capacity(extracted.offsets.len());
-        self.file.with_source(|source| {
+        let objects = self.file.try_with_source(|source| {
+            let mut objects = Vec::with_capacity(extracted.offsets.len());
             let reader = SourceReader::new(source);
             let format = self.file.image_format();
             for slot in &extracted.slots {
@@ -7602,7 +7659,7 @@ the same commit to replace it",
                     |payload| objects.push(data::vl_byte_object(payload.into_bytes())),
                 )?;
             }
-            Ok::<(), FormatError>(())
+            Ok::<Vec<data::VlByteObject>, FormatError>(objects)
         })?;
         Ok(data::EmbeddedVlData {
             raw,
@@ -7817,7 +7874,7 @@ the same commit to replace it",
         // The chunk index stores base-relative addresses, in its root and in every internal
         // node, so the walk runs over a view of the file framed at the base. Every address it
         // reports stays in that frame.
-        self.file.with_opened_source(|source| {
+        self.file.try_with_opened_source(|source| {
             let indexes = source.physical_view().stored();
             Ok(crate::chunk_index::collect_chunks_for_layout(
                 &indexes,
@@ -8211,7 +8268,7 @@ the same commit to replace it",
     /// # builder.write(&path)?;
     /// use hdf5_pure::File;
     ///
-    /// let file = File::open_streaming(&path)?;
+    /// let file = File::open(&path)?;
     /// let dataset = file.dataset("labels")?;
     /// let labels = dataset.read_string_region(&[0, 1], &[2, 2])?;
     /// assert_eq!(labels, ["south", "east", "up", "down"]);
@@ -8359,17 +8416,18 @@ the same commit to replace it",
             self.file.widths.offsets,
             VlenStringReadOptions::default(),
         )?;
-        let mut strings = Vec::with_capacity(descriptors.len());
-        self.file.with_source(|source| -> Result<(), Error> {
-            Ok(global_heap::visit_descriptor_payloads(
-                &SourceReader::new(source),
-                self.file.image_format(),
-                descriptors.as_slice(),
-                1,
-                |payload| strings.push(data::decode_vl_string_owned(payload.into_bytes())),
-            )?)
-        })?;
-        Ok(strings)
+        self.file
+            .try_with_source(|source| -> Result<Vec<String>, Error> {
+                let mut strings = Vec::with_capacity(descriptors.len());
+                global_heap::visit_descriptor_payloads(
+                    &SourceReader::new(source),
+                    self.file.image_format(),
+                    descriptors.as_slice(),
+                    1,
+                    |payload| strings.push(data::decode_vl_string_owned(payload.into_bytes())),
+                )?;
+                Ok(strings)
+            })
     }
 }
 
@@ -8496,13 +8554,6 @@ fn repack_link_error(error: LinkStorageError) -> Error {
             "a group's links or link-info metadata cannot be reproduced".into(),
         ),
     }
-}
-
-fn read_all_from_start(file: &mut fs::File) -> std::io::Result<Vec<u8>> {
-    file.seek(SeekFrom::Start(0))?;
-    let mut bytes = Vec::new();
-    file.read_to_end(&mut bytes)?;
-    Ok(bytes)
 }
 
 /// Returns the root-relative path an error reports an object by, and the empty string for a

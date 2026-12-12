@@ -12,13 +12,13 @@ use tempfile::TempDir;
 /// Selects how [`File`] accesses a test file's bytes.
 #[derive(Clone, Copy, Debug)]
 pub enum ReadBackend {
-    /// [`File::open`] loads the file from a path into memory.
+    /// Reads the file at a path into memory and opens it with [`File::from_bytes`].
     Buffered,
-    /// [`File::from_bytes`] opens an owned in-memory image.
+    /// Opens an owned in-memory image directly with [`File::from_bytes`].
     Bytes,
-    /// [`File::from_source`] reads through a [`ReadSeekSource`].
+    /// Reads through a [`ReadSeekSource`] via [`File::from_source`].
     Source,
-    /// [`File::open_streaming`] reads file contents on demand.
+    /// Opens a path for positioned, on-demand reads with [`File::open`].
     Streaming,
 }
 
@@ -68,13 +68,14 @@ impl ReadBackend {
         properties: FileAccessProperties,
     ) -> Result<File, Error> {
         match self {
-            Self::Buffered => File::open_with_options(path, properties),
-            Self::Bytes => File::from_bytes_with_options(std::fs::read(path)?, properties),
+            Self::Buffered | Self::Bytes => {
+                File::from_bytes_with_options(std::fs::read(path)?, properties)
+            }
             Self::Source => File::from_source_with_options(
                 ReadSeekSource::new(std::fs::File::open(path)?)?,
                 properties,
             ),
-            Self::Streaming => File::open_streaming_with_options(path, properties),
+            Self::Streaming => File::open_with_options(path, properties),
         }
     }
 

@@ -8,6 +8,9 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Added
 
+- `File::copy_from` accepts streaming, custom-source, and read-write files as copy sources in
+  addition to buffered files, reading the committed state of a read-write source
+  ([#1515](https://github.com/CramBL/hdf5-pure/pull/1515)).
 - `Box<S>` implements `Source` in `no_std` builds with `alloc`. `hdf5-pure-core` exports
   `Source` with its metadata-cache configuration and statistics types
   ([#1499](https://github.com/CramBL/hdf5-pure/pull/1499)).
@@ -50,6 +53,13 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Changed
 
+- **Breaking:** `File::open` and `File::open_with_options` read files on demand with positioned I/O
+  without buffering the whole file in memory. Configured metadata caches apply, and reads fetch live
+  regions as accessed ([#1515](https://github.com/CramBL/hdf5-pure/pull/1515)).
+- **Breaking:** `File::open_swmr` and `File::open_swmr_with_options` read files on demand with
+  positioned I/O without buffering the whole file in memory. Configured metadata caches apply, and
+  `File::refresh` updates the file length and superblock without re-reading dataset storage while
+  invalidating cached metadata on success ([#1515](https://github.com/CramBL/hdf5-pure/pull/1515)).
 - **Breaking:** `FilterDisposition::BypassedRaw` is renamed to `PipelineBypassed`
   ([#1474](https://github.com/CramBL/hdf5-pure/pull/1474)).
 - **Breaking:** `MessageRecordLayout::PLAIN` is renamed to `CREATION_ORDER_UNTRACKED`, and
@@ -69,6 +79,15 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
   validate internal key order, chunk offset alignment, and zero trailing offsets across full and
   pruned traversals ([#1460](https://github.com/CramBL/hdf5-pure/pull/1460)).
 - `FileBuilder` stores the strings of variable-length string attributes in global heap collections shared across the file, and `repack` in collections shared across each object. Each starts another 4096-byte collection once a string does not fit the newest one ([#881](https://github.com/CramBL/hdf5-pure/pull/881)).
+
+### Deprecated
+
+- `File::open_streaming` and its options constructor are deprecated aliases for `File::open`
+  ([#1515](https://github.com/CramBL/hdf5-pure/pull/1515)).
+
+### Removed
+
+- **Breaking:** `File::as_bytes` is removed ([#1515](https://github.com/CramBL/hdf5-pure/pull/1515)).
 
 ### Fixed
 

@@ -835,8 +835,7 @@ fn mismatched_cross_file_copies_preserve_the_destination(
         }
     }
     source.create_dataset("source").with_u8_data(&[17, 19]);
-    let source_bytes = source.finish().unwrap();
-    let source = File::from_bytes(source_bytes.clone()).unwrap();
+    let source = File::from_bytes(source.finish().unwrap()).unwrap();
     let error = destination
         .copy_from(&source, "source", "copied")
         .unwrap_err();
@@ -852,7 +851,10 @@ fn mismatched_cross_file_copies_preserve_the_destination(
         destination.dataset("kept").unwrap().read_u8().unwrap(),
         [11, 13]
     );
-    assert_eq!(source.as_bytes(), source_bytes);
+    assert_eq!(
+        source.dataset("source").unwrap().read_u8().unwrap(),
+        [17, 19]
+    );
     source.close().unwrap();
     destination.close().unwrap();
     assert_eq!(std::fs::read(&path).unwrap(), before);

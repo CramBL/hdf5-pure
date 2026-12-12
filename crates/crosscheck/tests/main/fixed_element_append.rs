@@ -85,7 +85,7 @@ fn fixed_appends_match_libhdf5<T, N>(
         drop(target);
         file.close().unwrap();
     }
-    let file = File::open_streaming(&path).unwrap();
+    let file = File::open(&path).unwrap();
     let target = file.dataset("values").unwrap();
     let mut expected = values.clone();
     expected.push(values[0]);

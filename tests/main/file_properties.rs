@@ -529,7 +529,7 @@ fn userblock_size_sets_signature_offset_in_buffered_streamed_and_owned_output(
         .unwrap();
     file.commit().unwrap();
     file.close().unwrap();
-    let file = File::open_streaming(&path).unwrap();
+    let file = File::open(&path).unwrap();
     assert_eq!(file.superblock().base_address.get(), size.get());
     assert_eq!(
         file.dataset("data").unwrap().read_i32().unwrap(),
@@ -598,7 +598,7 @@ fn creation_paths_preserve_page_size_configuration(
     let path = directory.path().join("written.h5");
     build().write(&path).unwrap();
     assert_eq!(std::fs::read(&path).unwrap(), bytes);
-    let file = File::open_streaming(&path).unwrap();
+    let file = File::open(&path).unwrap();
     assert_eq!(
         file.file_space_info()
             .unwrap()

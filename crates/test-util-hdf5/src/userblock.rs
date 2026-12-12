@@ -48,9 +48,10 @@ pub use test_util::userblock::Userblock;
 #[track_caller]
 pub fn prepend(path: &Path, userblock: &[u8]) {
     assert!(userblock.len() >= MIN_USERBLOCK_LEN && userblock.len().is_power_of_two());
-    let file = File::from_bytes(std::fs::read(path).unwrap()).unwrap();
+    let original = std::fs::read(path).unwrap();
+    let file = File::from_bytes(original.clone()).unwrap();
     assert!(file.superblock().base_address.is_zero());
-    assert!(file.as_bytes().starts_with(superblock::SIGNATURE));
+    assert!(original.starts_with(superblock::SIGNATURE));
     let mut superblock = file.superblock().clone();
     let size = u64::try_from(userblock.len()).unwrap();
     superblock.base_address = BaseAddress::new(size);
@@ -59,9 +60,9 @@ pub fn prepend(path: &Path, userblock: &[u8]) {
         .unwrap()
         .to_bytes()
         .unwrap();
-    let mut bytes = Vec::with_capacity(userblock.len().checked_add(file.as_bytes().len()).unwrap());
+    let mut bytes = Vec::with_capacity(userblock.len().checked_add(original.len()).unwrap());
     bytes.extend_from_slice(userblock);
-    bytes.extend_from_slice(file.as_bytes());
+    bytes.extend_from_slice(&original);
     bytes[userblock.len()..userblock.len() + encoded.len()].copy_from_slice(&encoded);
     std::fs::write(path, bytes).unwrap();
 }

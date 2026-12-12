@@ -201,7 +201,7 @@ fn chunk_observations_match_native_written_header_storage(#[case] version: Heade
     expected_names.sort();
     native.close().unwrap();
     let bytes = std::fs::read(&path).unwrap();
-    let pure = File::open_streaming(&path).unwrap();
+    let pure = File::open(&path).unwrap();
     let superblock = pure.superblock();
     let address = superblock
         .base_address

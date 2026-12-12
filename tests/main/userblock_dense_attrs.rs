@@ -104,7 +104,7 @@ fn streaming_reader_reads_dense_attributes_past_a_userblock() {
     let path = dir.path().join("ub_dense_stream.h5");
     write_source(&path);
 
-    assert_all_attrs_readable(&File::open_streaming(&path).unwrap());
+    assert_all_attrs_readable(&File::open(&path).unwrap());
 }
 
 /// Repack reads every attribute through the reader and refuses rather than drop

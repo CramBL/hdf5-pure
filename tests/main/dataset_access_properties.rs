@@ -81,7 +81,7 @@ fn per_dataset_override_takes_precedence_over_file_default() {
 fn override_with_disabled_cache_still_reads_correct_data() {
     let (_dir, path) = write_fixture();
     let expected: Vec<i32> = (0..256).collect();
-    let file = File::open(&path).unwrap();
+    let file = File::from_bytes(std::fs::read(&path).unwrap()).unwrap();
 
     let ds = file
         .dataset_with_options(
@@ -94,6 +94,8 @@ fn override_with_disabled_cache_still_reads_correct_data() {
     // still produce identical, correct data.
     assert_eq!(ds.read_i32().unwrap(), expected);
     assert_eq!(ds.read_i32().unwrap(), expected);
+    drop(ds);
+    file.close().unwrap();
 }
 
 #[test]
@@ -125,7 +127,7 @@ fn streaming_backend_honors_per_dataset_override() {
     let (_dir, path) = write_fixture();
     let expected: Vec<i32> = (0..256).collect();
     let override_cfg = ChunkCacheConfig::disabled();
-    let file = File::open_streaming(&path).unwrap();
+    let file = File::open(&path).unwrap();
 
     let ds = file
         .dataset_with_options(

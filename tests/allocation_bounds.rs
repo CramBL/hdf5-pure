@@ -752,7 +752,7 @@ fn full_inner_chunk_bands_preserve_the_whole_reads_allocation_count() {
         .with_shape(&[128, 16])
         .with_chunks(&[64, 16]);
     builder.write(&path).unwrap();
-    let file = File::open_streaming(&path).unwrap();
+    let file = File::open(&path).unwrap();
     let dataset = file.dataset("data").unwrap();
     assert_eq!(dataset.read_f64().unwrap(), values);
     let (whole, baseline) =
@@ -781,7 +781,7 @@ fn typed_contiguous_sweeps_allocate_the_output_and_windows() {
         .with_f64_data(&values)
         .with_shape(&[1024, 1024]);
     builder.write(&path).unwrap();
-    let file = File::open_streaming(&path).unwrap();
+    let file = File::open(&path).unwrap();
     let dataset = file.dataset("data").unwrap();
     assert_eq!(dataset.read_f64_rows(0, 1).unwrap(), values[..1024]);
     assert_eq!(dataset.chunk_cache_stats(), ChunkCacheStats::default());
@@ -812,7 +812,7 @@ fn typed_byte_arrays_keep_only_one_read_window_beside_output() {
     assert!(staged.live_bytes >= payload, "{staged}");
     assert!(staged.peak_bytes < payload + payload / 2, "{staged}");
     builder.write(&path).unwrap();
-    let file = File::open_streaming(&path).unwrap();
+    let file = File::open(&path).unwrap();
     let dataset = file.dataset("values").unwrap();
     let (output, measured) = allocation::measure("typed_byte_array_read", || {
         dataset.read::<[u8; 7]>().unwrap()
@@ -845,7 +845,7 @@ fn typed_ascii_keeps_only_one_read_window_beside_output() {
     assert!(staged.live_bytes >= payload, "{staged}");
     assert!(staged.peak_bytes < payload + payload / 2, "{staged}");
     builder.write(&path).unwrap();
-    let file = File::open_streaming(&path).unwrap();
+    let file = File::open(&path).unwrap();
     let dataset = file.dataset("values").unwrap();
     let (output, measured) = allocation::measure("typed_ascii_read", || {
         dataset.read::<FixedAscii<7>>().unwrap()
@@ -907,7 +907,7 @@ fn fixed_element_appends_bound_memory_to_one_batch<T>(
     assert_eq!(target.read::<T>().unwrap(), expected);
     drop(target);
     file.close().unwrap();
-    let file = File::open_streaming(&path).unwrap();
+    let file = File::open(&path).unwrap();
     assert_eq!(
         file.dataset("values").unwrap().read::<T>().unwrap(),
         expected
@@ -951,7 +951,7 @@ fn byte_array_appends_borrow_input_instead_of_packing_a_full_batch() {
         assert_eq!(target.read::<[u8; 7]>().unwrap(), expected);
         drop(target);
         file.close().unwrap();
-        let file = File::open_streaming(&path).unwrap();
+        let file = File::open(&path).unwrap();
         assert_eq!(
             file.dataset("values").unwrap().read::<[u8; 7]>().unwrap(),
             expected
@@ -997,7 +997,7 @@ fn windowed_row_read_allocates_on_the_order_of_the_window() {
 
     // The streaming backend reads from disk on demand; the buffered backend
     // would hold the whole file in memory by design and drown the signal.
-    let file = File::open_streaming(&path).unwrap();
+    let file = File::open(&path).unwrap();
     let ds = file.dataset("t").unwrap();
 
     // A 64-row window straddling a chunk-band boundary mid-file, so it decodes
@@ -1053,7 +1053,7 @@ fn windowed_vlen_string_read_allocates_on_the_order_of_the_window() {
     drop(refs);
     drop(strings);
 
-    let file = File::open_streaming(&path).unwrap();
+    let file = File::open(&path).unwrap();
     let ds = file.dataset("labels").unwrap();
 
     // 256 mid-file rows — ~32 KiB of text plus ~4 KiB of references, resolved
@@ -1154,7 +1154,7 @@ fn whole_read_of_adjacent_chunks_costs_a_constant_per_chunk() {
     builder.write(&path).unwrap();
     drop(data);
 
-    let file = File::open_streaming(&path).unwrap();
+    let file = File::open(&path).unwrap();
     let ds = file.dataset("t").unwrap();
 
     let (all, measured) = allocation::measure("whole_read", || ds.read_raw().unwrap());
@@ -1226,9 +1226,9 @@ fn a_warm_whole_read_lists_its_chunks_without_an_allocation_per_chunk(
     let access = FileAccessProperties::new()
         .with_chunk_cache(ChunkCacheConfig::new().with_max_bytes(0).with_max_slots(0));
     let file = if streaming {
-        File::open_streaming_with_options(&path, access)
-    } else {
         File::open_with_options(&path, access)
+    } else {
+        File::from_bytes_with_options(std::fs::read(&path).unwrap(), access)
     }
     .unwrap();
     let ds = file.dataset("t").unwrap();
@@ -1280,7 +1280,7 @@ fn resident_whole_reads_borrow_large_unfiltered_chunks(
     let file = if writable {
         File::open_rw_with_options(&path, access)
     } else {
-        File::open_with_options(&path, access)
+        File::from_bytes_with_options(std::fs::read(&path).unwrap(), access)
     }
     .unwrap();
     if writable {
@@ -1411,9 +1411,9 @@ fn a_cold_implicit_read_bounds_extra_allocations_beyond_a_warm_read(
     let access = FileAccessProperties::new()
         .with_chunk_cache(ChunkCacheConfig::new().with_max_bytes(0).with_max_slots(0));
     let file = if streaming {
-        File::open_streaming_with_options(&path, access)
-    } else {
         File::open_with_options(&path, access)
+    } else {
+        File::from_bytes_with_options(std::fs::read(&path).unwrap(), access)
     }
     .unwrap();
     let ds = file.dataset("data").unwrap();
@@ -1481,7 +1481,7 @@ fn typed_whole_read_costs_its_output_and_a_window() {
     builder.write(&path).unwrap();
     drop(data);
 
-    let file = File::open_streaming(&path).unwrap();
+    let file = File::open(&path).unwrap();
     let ds = file.dataset("t").unwrap();
 
     let (values, measured) = allocation::measure("typed_whole_read", || ds.read_f64().unwrap());
@@ -1674,7 +1674,7 @@ fn filtered_read_does_not_build_a_decompressor_per_chunk() {
     builder.write(&path).unwrap();
     drop(data);
 
-    let file = File::open_streaming(&path).unwrap();
+    let file = File::open(&path).unwrap();
     let ds = file.dataset("t").unwrap();
     let (all, measured) = allocation::measure("filtered_read", || ds.read_raw().unwrap());
 
@@ -1711,10 +1711,10 @@ fn filtered_read_does_not_build_a_decompressor_per_chunk() {
 /// (issue #228).
 ///
 /// Three measurements, because the lookup is reached by three routes that are
-/// separate code: a path from the file and a name within an opened group, and
-/// each of those over a streaming file and a buffered one — `File::open`, the
-/// default entry point, resolves through a different function than
-/// `File::open_streaming` does, and a bound on one says nothing about the other.
+/// separate code: a path from the file and a name within an opened group over
+/// positioned I/O (`File::open`), and a path over an in-memory image
+/// (`File::from_bytes`). Each route resolves through its own lookup path, so a
+/// bound on one does not cover the other.
 #[test]
 fn opening_one_child_does_not_allocate_per_child_of_the_group() {
     const OBJECTS: usize = 1024;
@@ -1733,10 +1733,8 @@ fn opening_one_child_does_not_allocate_per_child_of_the_group() {
     // case for a lookup that stops at its match, and the one where a per-child
     // cost cannot hide behind an early hit.
     let last = format!("d{:05}", OBJECTS - 1);
-    let file = File::open_streaming(&path).unwrap();
-    // Opened before the measurements: a buffered open reads the whole file, and
-    // what is being measured is the lookup inside it.
-    let buffered = File::open(&path).unwrap();
+    let file = File::open(&path).unwrap();
+    let buffered = File::from_bytes(std::fs::read(&path).unwrap()).unwrap();
 
     let (by_path, path_measured) =
         allocation::measure("child_by_path", || file.dataset(&last).unwrap());
@@ -3022,8 +3020,8 @@ fn repack_bounds_metadata_retention_and_preparation(
     assert!(measured.bytes < objects * 24_000 + 65_536, "{measured}");
     assert!(measured.peak_bytes < objects * 1_400 + 65_536, "{measured}");
     assert_eq!(measured.live_bytes, 0, "{measured}");
-    let source = File::open_streaming(&source_path).unwrap();
-    let output = File::open_streaming(&output_path).unwrap();
+    let source = File::open(&source_path).unwrap();
+    let output = File::open(&output_path).unwrap();
     let mut groups = output.root().groups().unwrap();
     groups.sort_unstable();
     assert_eq!(
@@ -3274,4 +3272,117 @@ fn large_page_small_creation_bounds_padding_allocation(#[case] page: u64) {
             > page
     );
     file.close().unwrap();
+}
+
+#[test]
+fn file_open_bounds_memory_without_buffering_the_file() {
+    const ELEMENTS: usize = 512 * 1024;
+    const PAYLOAD_BYTES: u64 = (ELEMENTS * core::mem::size_of::<f64>()) as u64;
+
+    let data: Vec<f64> = (0..ELEMENTS).map(|index| index as f64).collect();
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("positioned_open.h5");
+    let mut builder = FileBuilder::new();
+    builder
+        .create_dataset("values")
+        .with_f64_data(&data)
+        .with_shape(&[ELEMENTS as u64])
+        .with_chunks(&[1024]);
+    builder.write(&path).unwrap();
+    drop(data);
+
+    let (opened, measured) =
+        allocation::measure("file_open_positioned", || File::open(&path).unwrap());
+    assert!(opened.file_size() >= PAYLOAD_BYTES);
+    assert_eq!(
+        opened.dataset("values").unwrap().shape().unwrap(),
+        [ELEMENTS as u64]
+    );
+    opened.close().unwrap();
+
+    let (in_memory, control) = allocation::measure("file_open_in_memory_control", || {
+        File::from_bytes(std::fs::read(&path).unwrap()).unwrap()
+    });
+    assert!(in_memory.file_size() >= PAYLOAD_BYTES);
+    in_memory.close().unwrap();
+
+    assert!(control.live_bytes >= PAYLOAD_BYTES, "{control}");
+    assert!(control.peak_bytes >= PAYLOAD_BYTES, "{control}");
+    assert!(measured.blocks > 0, "{measured}");
+    assert!(measured.peak_bytes < 64 * 1024, "{measured}");
+    assert!(measured.live_bytes < 16 * 1024, "{measured}");
+}
+
+#[test]
+fn file_open_swmr_and_refresh_bound_memory_without_buffering_the_file() {
+    const ELEMENTS: usize = 512 * 1024;
+    const CHUNK: usize = 1024;
+    const PAYLOAD_BYTES: u64 = (ELEMENTS * core::mem::size_of::<f64>()) as u64;
+
+    let data: Vec<f64> = (0..ELEMENTS).map(|index| index as f64).collect();
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("positioned_swmr.h5");
+    let mut builder = FileBuilder::new();
+    builder
+        .create_dataset("values")
+        .with_f64_data(&data)
+        .with_shape(&[ELEMENTS as u64])
+        .with_maxshape(&[MaxExtent::Unlimited])
+        .with_chunks(&[CHUNK as u64]);
+    builder.write(&path).unwrap();
+    drop(data);
+
+    let (mut reader, opened_measured) = allocation::measure("file_open_swmr_positioned", || {
+        File::open_swmr(&path).unwrap()
+    });
+    assert!(reader.file_size() >= PAYLOAD_BYTES);
+    assert_eq!(
+        reader.dataset("values").unwrap().shape().unwrap(),
+        [ELEMENTS as u64]
+    );
+
+    let appended: Vec<f64> = (ELEMENTS..ELEMENTS + CHUNK)
+        .map(|index| index as f64)
+        .collect();
+    let writer = File::open_swmr_writer(&path).unwrap();
+    writer.dataset("values").unwrap().append(&appended).unwrap();
+    writer.close().unwrap();
+
+    let ((), refresh_measured) = allocation::measure("file_refresh_swmr_positioned", || {
+        reader.refresh().unwrap();
+    });
+    assert_eq!(
+        reader.dataset("values").unwrap().shape().unwrap(),
+        [(ELEMENTS + CHUNK) as u64]
+    );
+    assert_eq!(
+        reader
+            .dataset("values")
+            .unwrap()
+            .read_f64_rows(ELEMENTS as u64, CHUNK as u64)
+            .unwrap(),
+        appended
+    );
+    reader.close().unwrap();
+
+    let (in_memory, control) = allocation::measure("file_open_swmr_in_memory_control", || {
+        File::from_bytes(std::fs::read(&path).unwrap()).unwrap()
+    });
+    assert!(in_memory.file_size() >= PAYLOAD_BYTES);
+    in_memory.close().unwrap();
+
+    assert!(control.live_bytes >= PAYLOAD_BYTES, "{control}");
+    assert!(control.peak_bytes >= PAYLOAD_BYTES, "{control}");
+    assert!(opened_measured.blocks > 0, "{opened_measured}");
+    assert!(opened_measured.peak_bytes < 64 * 1024, "{opened_measured}");
+    assert!(opened_measured.live_bytes < 16 * 1024, "{opened_measured}");
+    assert!(refresh_measured.bytes < 64 * 1024, "{refresh_measured}");
+    assert!(
+        refresh_measured.peak_bytes < 64 * 1024,
+        "{refresh_measured}"
+    );
+    assert!(
+        refresh_measured.live_bytes < 16 * 1024,
+        "{refresh_measured}"
+    );
 }

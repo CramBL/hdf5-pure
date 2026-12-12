@@ -236,7 +236,7 @@ file.commit()?;
 # Ok::<(), hdf5_pure::Error>(())
 ```
 
-[`copy_from`](crate::File::copy_from) reads and checks the source subtree before returning, so the source handle need not outlive the call. The destination is published by [`File::commit`](crate::File::commit). The source must be buffered, have no userblock, and use the same address and length widths as the destination.
+[`copy_from`](crate::File::copy_from) reads and checks the source subtree before returning, so the source handle need not outlive the call. The destination is published by [`File::commit`](crate::File::commit). The source can be any open [`File`](crate::File): buffered, streaming, [`Source`](crate::Source)-backed, or read-write. For a read-write source, [`copy_from`](crate::File::copy_from) reads its committed state. The source must have no userblock and use the same address and length widths as the destination.
 
 Cross-file copies reject variable-length and reference datasets and attributes, including dense attributes, and shared header messages. Their encoded references would otherwise retain addresses in the source file. Same-file [`copy`](crate::File::copy) can share the file's existing global heaps and referenced objects.
 
@@ -791,7 +791,7 @@ The editor rejects anything it cannot reproduce faithfully, with [`Error::EditUn
 - Dense link storage with heap filters, huge or tiny heap objects, heap IDs other than seven bytes, or Link messages longer than 4096 bytes. Link names must be valid UTF-8 for the editor's paths.
 - Editing a **group with more than one hard link**, or one whose link count cannot be established because the file's links cannot be walked. A commit rebuilds a dirty group's object header at a fresh address and repoints the link it resolved the group through, and every other link would be left pointing at the old header, which the same commit frees. The rejection reaches an edit *below* such a group too, since every ancestor on the edited path is rebuilt. The same rule governs a relocating dataset write, append, or attribute edit. The root group is exempt, since the superblock addresses it and no link does. Deleting a link is unaffected, since it relocates nothing.
 - Copying an existing version-1 object.
-- Across files ([`copy_from`](crate::File::copy_from)): variable-length or reference datasets and attributes, any shared (committed/SOHM) header message, and a streaming source file, none of which can be reproduced verbatim in another file.
+- Across files ([`copy_from`](crate::File::copy_from)): variable-length or reference datasets and attributes, and shared (committed/SOHM) header messages, which cannot be reproduced verbatim in another file.
 - Editing the attributes of an object whose attribute message is a **shared (SOHM) record**, and moving or removing an object header the file's shared-message index lists. A file that shares messages is read and edited otherwise. What a commit cannot do is change the table's reference count or repoint the index, so it rejects the two edits that would need to. [`repack`](crate::repack()) rewrites such a file with every message stored inline ([#417](https://github.com/CramBL/hdf5-pure/issues/417)).
 - Copying a dataset whose elements live in **external files** (`H5Pset_external`), in either direction. It carries the same address-less contiguous layout a never-written dataset does, which is copied as the empty storage it is, so the External Data Files message tells the two apart, where the address cannot ([#336](https://github.com/CramBL/hdf5-pure/issues/336)).
 

@@ -64,8 +64,8 @@ pub(crate) fn storage_snapshot(
     free: FreeSections<PhysicalAddress>,
 ) -> SpaceOwnership {
     let image = ReadBackend::Bytes.open_image(snapshot.clone()).unwrap();
-    let file = File::from_bytes(snapshot).unwrap();
-    let bytes = file.as_bytes();
+    let file = File::from_bytes(snapshot.clone()).unwrap();
+    let bytes = snapshot.as_slice();
     let sb = file.superblock();
     let widths = FormatWidths {
         offsets: sb.offset_size,
@@ -79,6 +79,7 @@ pub(crate) fn storage_snapshot(
     metadata.retain(|range| !managers.contains(range));
 
     let mut fixture = FixtureStorage {
+        bytes,
         source: PhysicalBytes::new(bytes, file.address_map())
             .stored()
             .unwrap(),
@@ -196,6 +197,7 @@ pub(crate) fn storage_snapshot(
 }
 
 struct FixtureStorage<'a> {
+    bytes: &'a [u8],
     source: StoredBytes<'a>,
     file: &'a File,
     image: &'a ImageFile,
@@ -223,7 +225,7 @@ impl FixtureStorage<'_> {
     }
 
     fn header(&mut self, address: u64, include_header: bool) {
-        let bytes = self.file.as_bytes();
+        let bytes = self.bytes;
         let physical = PhysicalAddress::new(address);
         if include_header {
             self.metadata

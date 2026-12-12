@@ -85,7 +85,7 @@ fn settings_have_identical_creation_paths(
     let path = directory.path().join("settings.h5");
     build(false).write(&path).unwrap();
     assert_eq!(std::fs::read(&path).unwrap(), bytes);
-    let file = File::open_streaming(&path).unwrap();
+    let file = File::open(&path).unwrap();
     assert_eq!(file.file_space_settings().unwrap(), Some(settings));
     drop(file);
     let path = directory.path().join("owned.h5");

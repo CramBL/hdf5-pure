@@ -7,7 +7,7 @@
 //! the appended rows. The append crosses the direct-data-block -> super-block
 //! boundary, so the chunk index grows structurally between refreshes.
 
-use hdf5_pure::{Error, File};
+use hdf5_pure::{Error, File, FileAccessProperties, MetadataCacheConfig};
 
 use test_util_hdf5::dataset::Unlimited;
 
@@ -30,29 +30,28 @@ fn refresh_follows_external_appends() {
     // Writer creates 100 rows (within the direct data blocks).
     Unlimited::new("d", &(0..100).collect::<Vec<i32>>(), 1).libhdf5_create(&path);
 
-    // Reader opens for SWMR and sees the initial snapshot.
     let mut file = File::open_swmr(&path).unwrap();
-    {
-        let ds = file.dataset("d").unwrap();
-        assert_eq!(ds.shape().unwrap(), vec![100]);
-        assert_eq!(ds.read_i32().unwrap(), (0..100).collect::<Vec<_>>());
-    }
+    assert_eq!(file.metadata_cache_stats(), None);
+    let initial_size = file.file_size();
+    let initial_eof = file.superblock().eof_address;
+    let ds = file.dataset("d").unwrap();
+    assert_eq!(ds.shape().unwrap(), vec![100]);
+    assert_eq!(ds.read_i32().unwrap(), (0..100).collect::<Vec<_>>());
 
-    // Writer extends to 300 rows (now spanning the first super block).
     c_extend(&path, 300);
 
-    // Without refresh, the reader still sees the old snapshot.
-    {
-        let ds = file.dataset("d").unwrap();
-        assert_eq!(
-            ds.shape().unwrap(),
-            vec![100],
-            "stale view changed before refresh"
-        );
-    }
+    assert_eq!(file.file_size(), initial_size);
+    assert_eq!(file.superblock().eof_address, initial_eof);
+    assert_eq!(
+        ds.shape().unwrap(),
+        vec![100],
+        "held handle changed before refresh"
+    );
+    drop(ds);
 
-    // After refresh, the reader observes the appended rows and grown index.
     file.refresh().unwrap();
+    assert!(file.file_size() > initial_size);
+    assert!(file.superblock().eof_address > initial_eof);
     {
         let ds = file.dataset("d").unwrap();
         assert_eq!(ds.shape().unwrap(), vec![300]);
@@ -67,6 +66,60 @@ fn refresh_follows_external_appends() {
         assert_eq!(ds.shape().unwrap(), vec![5000]);
         assert_eq!(ds.read_i32().unwrap(), (0..5000).collect::<Vec<_>>());
     }
+    file.close().unwrap();
+}
+
+#[test]
+fn refresh_invalidates_cached_metadata_after_external_appends() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("swmr-cached.h5");
+    Unlimited::new("d", &(0..100).collect::<Vec<i32>>(), 1).libhdf5_create(&path);
+
+    let properties =
+        FileAccessProperties::new().with_metadata_cache(MetadataCacheConfig::new(1 << 20));
+    let mut file = File::open_swmr_with_options(&path, properties).unwrap();
+    assert!(file.metadata_cache_stats().is_some());
+    let initial_size = file.file_size();
+    let initial_eof = file.superblock().eof_address;
+    {
+        let ds = file.dataset("d").unwrap();
+        assert_eq!(ds.shape().unwrap(), vec![100]);
+        assert_eq!(ds.read_i32().unwrap(), (0..100).collect::<Vec<_>>());
+    }
+    let warmed = file.metadata_cache_stats().unwrap();
+    assert!(warmed.entries() > 0);
+
+    c_extend(&path, 300);
+
+    assert_eq!(file.file_size(), initial_size);
+    assert_eq!(file.superblock().eof_address, initial_eof);
+    assert_eq!(
+        file.dataset("d").unwrap().shape().unwrap(),
+        vec![100],
+        "cached view changed before refresh"
+    );
+    let pre_refresh = file.metadata_cache_stats().unwrap();
+
+    file.refresh().unwrap();
+    assert!(file.file_size() > initial_size);
+    assert!(file.superblock().eof_address > initial_eof);
+    let post_refresh = file.metadata_cache_stats().unwrap();
+    assert_eq!(post_refresh.entries(), 0);
+    assert_eq!(post_refresh.invalidations(), pre_refresh.entries() as u64);
+    {
+        let ds = file.dataset("d").unwrap();
+        assert_eq!(ds.shape().unwrap(), vec![300]);
+        assert_eq!(ds.read_i32().unwrap(), (0..300).collect::<Vec<_>>());
+    }
+
+    c_extend(&path, 5000);
+    file.refresh().unwrap();
+    {
+        let ds = file.dataset("d").unwrap();
+        assert_eq!(ds.shape().unwrap(), vec![5000]);
+        assert_eq!(ds.read_i32().unwrap(), (0..5000).collect::<Vec<_>>());
+    }
+    file.close().unwrap();
 }
 
 #[test]
@@ -75,6 +128,13 @@ fn refresh_requires_open_swmr() {
     let path = dir.path().join("plain.h5");
     Unlimited::new("d", &(0..50).collect::<Vec<i32>>(), 1).libhdf5_create(&path);
     let bytes = std::fs::read(&path).unwrap();
-    let mut file = File::from_bytes(bytes).unwrap();
-    assert!(matches!(file.refresh(), Err(Error::SwmrUnsupported)));
+    let mut from_bytes = File::from_bytes(bytes).unwrap();
+    let err = from_bytes.refresh().unwrap_err();
+    assert!(matches!(err, Error::SwmrUnsupported), "{err:?}");
+    from_bytes.close().unwrap();
+
+    let mut opened = File::open(&path).unwrap();
+    let err = opened.refresh().unwrap_err();
+    assert!(matches!(err, Error::SwmrUnsupported), "{err:?}");
+    opened.close().unwrap();
 }

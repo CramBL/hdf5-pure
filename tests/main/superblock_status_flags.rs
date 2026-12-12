@@ -55,11 +55,6 @@ fn a_flagged_file_is_refused_by_the_reading_and_writing_opens() {
         StatusOpen::Read(&path),
     );
     test_util_hdf5::assertion::file_marked_in_use(
-        File::open_streaming(&path).unwrap_err(),
-        SuperblockStatusFlags::swmr_write_marked(),
-        StatusOpen::Read(&path),
-    );
-    test_util_hdf5::assertion::file_marked_in_use(
         File::open_rw(&path).unwrap_err(),
         SuperblockStatusFlags::swmr_write_marked(),
         StatusOpen::Write(&path),
@@ -144,7 +139,6 @@ fn clearing_the_flag_restores_every_open() {
             .unwrap(),
         (0..4).collect::<Vec<_>>()
     );
-    File::open_streaming(&path).unwrap();
     {
         let handle = std::fs::File::open(&path).unwrap();
         File::from_source(hdf5_pure::ReadSeekSource::new(handle).unwrap()).unwrap();
@@ -343,11 +337,6 @@ fn a_crashed_page_buffered_session_leaves_a_file_every_open_refuses() {
         StatusOpen::Read(&path),
     );
     test_util_hdf5::assertion::file_marked_in_use(
-        File::open_streaming(&path).unwrap_err(),
-        SuperblockStatusFlags::write_marked(),
-        StatusOpen::Read(&path),
-    );
-    test_util_hdf5::assertion::file_marked_in_use(
         File::open_rw(&path).unwrap_err(),
         SuperblockStatusFlags::write_marked(),
         StatusOpen::Write(&path),
@@ -403,7 +392,6 @@ fn live_page_buffered_writer(path: &std::path::Path) {
 /// at a recovery that exists rather than at `File::open_swmr`, which refuses the
 /// same mark itself.
 #[rstest::rstest]
-#[case::buffered(ReadBackend::Buffered)]
 #[case::streaming(ReadBackend::Streaming)]
 #[case::source(ReadBackend::Source)]
 fn a_write_marked_file_names_a_recovery_that_works(#[case] backend: ReadBackend) {
@@ -441,10 +429,6 @@ fn the_opt_in_reads_a_flushed_write_marked_file() {
         (
             "File::open_with_options",
             File::open_with_options(&path, snapshot()).unwrap(),
-        ),
-        (
-            "File::open_streaming_with_options",
-            File::open_streaming_with_options(&path, snapshot()).unwrap(),
         ),
         ("File::from_source_with_options", {
             let handle = std::fs::File::open(&path).unwrap();
@@ -509,11 +493,6 @@ fn the_opt_in_does_not_unlock_a_swmr_pair() {
         SuperblockStatusFlags::swmr_write_marked(),
         StatusOpen::Read(&path),
     );
-    test_util_hdf5::assertion::file_marked_in_use(
-        File::open_streaming_with_options(&path, snapshot()).unwrap_err(),
-        SuperblockStatusFlags::swmr_write_marked(),
-        StatusOpen::Read(&path),
-    );
     File::open_swmr(&path).expect("the reader that does follow a SWMR writer");
     writer.close().unwrap();
 }
@@ -549,7 +528,6 @@ fn an_unbuffered_editor_raises_no_mark() {
     // And so the plain readers need no opt-in to snapshot it while it runs:
     // nothing on disk says a writer holds the file.
     File::open(&path).unwrap();
-    File::open_streaming(&path).unwrap();
     file.close().unwrap();
     assert_eq!(superblock::consistency_flags(&path), 0x00);
 }

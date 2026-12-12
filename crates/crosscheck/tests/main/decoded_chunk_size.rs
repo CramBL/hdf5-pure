@@ -51,9 +51,9 @@ fn complete_c_chunks_and_absent_storage_read_with_nonzero_fill(
         assert_eq!(absent.read_raw::<i32>().unwrap(), [17; 10]);
     }
     let file = if streaming {
-        File::open_streaming(&path)
-    } else {
         File::open(&path)
+    } else {
+        File::from_bytes(std::fs::read(&path).unwrap())
     }
     .unwrap();
     let dataset = file.dataset("d").unwrap();

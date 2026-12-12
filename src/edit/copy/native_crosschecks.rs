@@ -633,10 +633,11 @@ fn cross_file_width_mismatch_preserves_both_files(
 }
 
 #[rstest]
-#[case::same_file(false)]
-#[case::other_file(true)]
+#[case::same_file(CopySourceMode::SameFile)]
+#[case::other_file_buffered(CopySourceMode::OtherFileBuffered)]
+#[case::other_file_streaming(CopySourceMode::OtherFileStreaming)]
 fn supported_copy_commits_preserve_native_values(
-    #[case] cross_file: bool,
+    #[case] mode: CopySourceMode,
     #[values(MemoryStrategy::Mirrored, MemoryStrategy::Bounded)] backing: MemoryStrategy,
 ) {
     let directory = tempfile::tempdir().unwrap();
@@ -650,6 +651,7 @@ fn supported_copy_commits_preserve_native_values(
         },
         Fixture::Native,
     );
+    let cross_file = !matches!(mode, CopySourceMode::SameFile);
     if cross_file {
         let mut builder = FileBuilder::new();
         builder.create_dataset("retained").with_u32_data(&[7]);
@@ -665,17 +667,32 @@ fn supported_copy_commits_preserve_native_values(
         FileAccessProperties::new().with_memory_strategy(backing),
     )
     .unwrap();
-    if cross_file {
-        let source = File::open(&source_path).unwrap();
-        destination.copy_from(&source, "tree", "copied").unwrap();
-        source.close().unwrap();
-    } else {
-        destination.copy("tree", "copied").unwrap();
+    match mode {
+        CopySourceMode::OtherFileBuffered => {
+            let source = File::from_bytes(std::fs::read(&source_path).unwrap()).unwrap();
+            destination.copy_from(&source, "tree", "copied").unwrap();
+            source.close().unwrap();
+        }
+        CopySourceMode::OtherFileStreaming => {
+            let source = File::open(&source_path).unwrap();
+            destination.copy_from(&source, "tree", "copied").unwrap();
+            source.close().unwrap();
+        }
+        CopySourceMode::SameFile => {
+            destination.copy("tree", "copied").unwrap();
+        }
     }
     destination.commit().unwrap();
     destination.close().unwrap();
     assert_contents(output, "copied", Fixture::Native, LengthWidth::Eight);
     directory.close().unwrap();
+}
+
+#[derive(Clone, Copy, Debug)]
+enum CopySourceMode {
+    OtherFileBuffered,
+    OtherFileStreaming,
+    SameFile,
 }
 
 #[rstest]

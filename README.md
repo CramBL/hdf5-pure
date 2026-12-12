@@ -208,13 +208,15 @@ for strategy semantics, persisted free-space reuse, paged files, and editing beh
 
 ### Streaming large files
 
-`File::open_streaming` reads metadata and dataset storage on demand while keeping the same
-dataset-reading API as `File::open`.
+`File::open` reads metadata and dataset storage on demand with positioned I/O without buffering
+the whole file in memory. Use `File::open_with_options` to set metadata and chunk cache budgets.
 
 ```rust,no_run
-use hdf5_pure::File;
+use hdf5_pure::{File, FileAccessProperties, MetadataCacheConfig};
 
-let file = File::open_streaming("huge.h5").unwrap();
+let access = FileAccessProperties::new()
+    .with_metadata_cache(MetadataCacheConfig::new(8 * 1024 * 1024));
+let file = File::open_with_options("huge.h5", access).unwrap();
 let values = file.dataset("signal").unwrap().read_f64().unwrap();
 ```
 

@@ -67,8 +67,7 @@ fn copy_from_another_file() {
     }
     file_builder::write_i32_dataset(&dst_path, "d", &[1, 2, 3]);
 
-    // Source is a separate, buffered read-only file (no lock conflict).
-    let source = File::open(&src_path).unwrap();
+    let source = File::from_bytes(std::fs::read(&src_path).unwrap()).unwrap();
     let file = File::open_rw(&dst_path).unwrap();
     file.copy_from(&source, "cal", "cal_copy").unwrap();
     file.commit().unwrap();
@@ -76,13 +75,24 @@ fn copy_from_another_file() {
         file.dataset("cal_copy").unwrap().read_f64().unwrap(),
         vec![1.0, 2.0, 3.0]
     );
+    source.close().unwrap();
 
-    // A streaming source has no in-memory image and is refused.
-    let streaming = File::open_streaming(&src_path).unwrap();
-    test_util_hdf5::assertion::edit_unsupported(
-        file.copy_from(&streaming, "cal", "cal_copy2").unwrap_err(),
-        "cross-file copy requires a buffered source file (File::open or File::from_bytes), not a streaming one",
+    let streaming = File::open(&src_path).unwrap();
+    file.copy_from(&streaming, "cal", "cal_copy2").unwrap();
+    file.commit().unwrap();
+    assert_eq!(
+        file.dataset("cal_copy2").unwrap().read_f64().unwrap(),
+        vec![1.0, 2.0, 3.0]
     );
+    let read_only_error = streaming
+        .copy_from(&streaming, "ghost", "copied")
+        .unwrap_err();
+    assert!(
+        matches!(read_only_error, Error::ReadOnly),
+        "{read_only_error:?}"
+    );
+    streaming.close().unwrap();
+    file.close().unwrap();
 }
 
 #[test]
@@ -171,6 +181,7 @@ fn writes_after_close_are_sealed() {
     file_builder::write_i32_dataset(&path, "d", &[1, 2, 3]);
 
     let file = File::open_rw(&path).unwrap();
+    let surviving = file.clone();
     let mut ds = file.dataset("d").unwrap();
     let root = file.root();
     file.close().unwrap();
@@ -185,6 +196,16 @@ fn writes_after_close_are_sealed() {
         root.set_attr("v", AttrValue::I64(1)),
         Err(Error::FileClosed)
     ));
+    let closed_error = surviving
+        .copy_from(&surviving, "ghost", "copied")
+        .unwrap_err();
+    assert!(
+        matches!(closed_error, Error::FileClosed),
+        "{closed_error:?}"
+    );
     // Reads through a surviving handle still work.
     assert_eq!(ds.read_i32().unwrap(), vec![1, 2, 3]);
+    drop(ds);
+    drop(root);
+    drop(surviving);
 }

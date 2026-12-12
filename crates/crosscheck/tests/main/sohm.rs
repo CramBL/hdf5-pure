@@ -220,36 +220,55 @@ fn btree_fixture_with_offsets(offsets: Sizeof) -> Fixture {
 /// Every group's shared attribute, and every dataset's type, shape and data,
 /// read through hdf5-pure.
 fn assert_reads_back(path: &Path, count: usize) {
-    let file = File::open(path).expect("hdf5-pure opens a file with shared messages");
-
-    for i in 0..count {
-        let group = file
-            .group(&format!("g{i}"))
-            .unwrap_or_else(|e| panic!("group g{i}: {e}"));
-        let attrs = group.attrs().expect("read group attributes");
-        assert_eq!(
-            attrs.get(SHARED_ATTR),
-            Some(&AttrValue::I64(SHARED_ATTR_VALUE)),
-            "g{i}/{SHARED_ATTR}"
-        );
-        if i == 0 {
+    for (label, file) in [
+        (
+            "in-memory",
+            File::from_bytes(std::fs::read(path).unwrap())
+                .expect("hdf5-pure opens an in-memory file with shared messages"),
+        ),
+        (
+            "positioned",
+            File::open(path).expect("hdf5-pure opens a file with shared messages"),
+        ),
+    ] {
+        for i in 0..count {
+            let group = file
+                .group(&format!("g{i}"))
+                .unwrap_or_else(|e| panic!("{label} group g{i}: {e}"));
+            let attrs = group.attrs().expect("read group attributes");
             assert_eq!(
-                attrs.get(PRIVATE_ATTR),
-                Some(&AttrValue::I64(PRIVATE_ATTR_VALUE)),
-                "the private attribute beside the shared one"
+                attrs.get(SHARED_ATTR),
+                Some(&AttrValue::I64(SHARED_ATTR_VALUE)),
+                "{label} g{i}/{SHARED_ATTR}"
+            );
+            if i == 0 {
+                assert_eq!(
+                    attrs.get(PRIVATE_ATTR),
+                    Some(&AttrValue::I64(PRIVATE_ATTR_VALUE)),
+                    "{label}: the private attribute beside the shared one"
+                );
+            }
+
+            let dataset = file
+                .dataset(&format!("d{i}"))
+                .unwrap_or_else(|e| panic!("{label} dataset d{i}: {e}"));
+            assert_eq!(
+                dataset.datatype().unwrap(),
+                i32_type(),
+                "{label} d{i} datatype"
+            );
+            assert_eq!(
+                dataset.shape().unwrap(),
+                vec![ROWS as u64],
+                "{label} d{i} shape"
+            );
+            assert_eq!(
+                dataset.read_i32().unwrap(),
+                dataset_values(i as i32),
+                "{label} d{i} data"
             );
         }
-
-        let dataset = file
-            .dataset(&format!("d{i}"))
-            .unwrap_or_else(|e| panic!("dataset d{i}: {e}"));
-        assert_eq!(dataset.datatype().unwrap(), i32_type(), "d{i} datatype");
-        assert_eq!(dataset.shape().unwrap(), vec![ROWS as u64], "d{i} shape");
-        assert_eq!(
-            dataset.read_i32().unwrap(),
-            dataset_values(i as i32),
-            "d{i} data"
-        );
+        file.close().unwrap();
     }
 }
 
@@ -269,7 +288,7 @@ fn a_list_indexed_shared_message_file_reads_back_whole() {
 #[cfg(target_endian = "little")]
 fn the_streaming_backend_resolves_shared_messages_too() {
     let fixture = list_fixture(3);
-    let file = File::open_streaming(&fixture.path).expect("streaming open");
+    let file = File::open(&fixture.path).expect("streaming open");
     for i in 0..3i32 {
         let group = file.group(&format!("g{i}")).unwrap();
         assert_eq!(
