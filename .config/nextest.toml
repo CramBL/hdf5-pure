@@ -27,14 +27,6 @@ default-filter = 'not test(/(^|::)extended_/)'
 # at `close`. Rule that out before reaching for a per-test override.
 slow-timeout = { period = "30s", terminate-after = 3 }
 
-# Allow six minutes for this PAGE crosscheck's repeated durable commits.
-[[profile.default.overrides]]
-filter = '''
-package(hdf5-pure-crosscheck) &
-test(/^file_space::a_paged_persisting_edit_that_tracks_no_free_space_records_the_end_of_allocation_for_libhdf5$/)
-'''
-slow-timeout = { period = "60s", terminate-after = 6 }
-
 [profile.ci]
 # Keep running tests within a selected domain after one fails. The workflow also
 # continues to later domains, so one matrix cell reports every failing subsystem.
