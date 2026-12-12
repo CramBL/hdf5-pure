@@ -35,9 +35,8 @@ use crate::source;
 use crate::source::BytesSource;
 use crate::width::FormatWidths;
 
-use super::Buffering;
-use super::Observation;
-use super::WriteFailure;
+use super::super::support as replay_support;
+use super::support::{self, Buffering, Observation, WriteFailure};
 
 #[rstest]
 #[case::plain_durable(false, false, SyncPolicy::Always, Buffering::Session)]
@@ -66,7 +65,7 @@ fn initialized_pages_follow_prepared_content_in_already_owned_blocks(
         ownership
             .parse(&observed.trace)
             .unwrap()
-            .require(super::oracle_policy(policy))
+            .require(support::oracle_policy(policy))
             .unwrap();
     }
     fixture.assert_prefixes(&observed);
@@ -204,7 +203,7 @@ fn page_initialization_errors_prevent_later_references_and_reuse(
             .unwrap(),
     };
     fs::write(&path, &observed.base).unwrap();
-    let mut engine = super::open(&path, policy, buffering);
+    let mut engine = support::open(&path, policy, buffering);
     disk_log::start();
     match fault {
         Fault::Write(prefix) => disk_log::fail_write_after(
@@ -341,11 +340,11 @@ struct Fixture {
 impl Fixture {
     /// Creates the baseline and identifies the next page through a completed append.
     fn prepare(path: &Path, filtered: bool, paged: bool) -> Self {
-        super::super::deferred_base(path, filtered, paged);
+        replay_support::deferred_base(path, filtered, paged);
         compact_geometry(path);
         let initial = fs::read(path).unwrap();
-        let mut engine = super::open(path, SyncPolicy::OnClose, Buffering::Unbuffered);
-        super::super::append(&mut engine, 0, 76);
+        let mut engine = support::open(path, SyncPolicy::OnClose, Buffering::Unbuffered);
+        replay_support::append(&mut engine, 0, 76);
         drop(engine);
         let completed = fs::read(path).unwrap();
         let pages = Page::read(&completed);
@@ -360,12 +359,12 @@ impl Fixture {
             .clone();
         let start = i32::try_from(page.slot * 4).unwrap();
         fs::write(path, &initial).unwrap();
-        let mut engine = super::open(path, SyncPolicy::OnClose, Buffering::Unbuffered);
-        super::super::append(&mut engine, 0, start);
+        let mut engine = support::open(path, SyncPolicy::OnClose, Buffering::Unbuffered);
+        replay_support::append(&mut engine, 0, start);
         drop(engine);
         let base = fs::read(path).unwrap();
-        let mut engine = super::open(path, SyncPolicy::OnClose, Buffering::Unbuffered);
-        super::super::append(&mut engine, start, 4);
+        let mut engine = support::open(path, SyncPolicy::OnClose, Buffering::Unbuffered);
+        replay_support::append(&mut engine, start, 4);
         drop(engine);
         let page = Page::read(&fs::read(path).unwrap())
             .into_iter()
@@ -401,9 +400,9 @@ impl Fixture {
 
     fn record(&self, path: &Path, policy: SyncPolicy, buffering: Buffering) -> Observation {
         let base = fs::read(path).unwrap();
-        let mut engine = super::open(path, policy, buffering);
+        let mut engine = support::open(path, policy, buffering);
         disk_log::start();
-        super::super::append(&mut engine, self.start, 4);
+        replay_support::append(&mut engine, self.start, 4);
         drop(engine);
         let trace = disk_log::finish();
         let observed = Observation::new(

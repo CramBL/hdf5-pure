@@ -13,9 +13,9 @@ use crate::address::AddressMap;
 use crate::edit::object_header;
 use crate::source::BytesSource;
 
-use super::GATHER_PAGE;
 use super::ordering_facts::DatasetGeometry;
 use super::ordering_facts::Ownership;
+use super::support::GATHER_PAGE;
 
 /// The ranges written by an append that retains its index allocations and adds one payload.
 pub(super) struct PublicationCost {
