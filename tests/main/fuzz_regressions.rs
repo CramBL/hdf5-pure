@@ -48,11 +48,12 @@ fn shared_message_heap_ids_have_the_reference_length(#[case] streaming: bool) {
 #[test]
 fn oom_chunked_string_huge_elem_is_refused() {
     let bytes = fuzz::fixture_with_recorded_extent("oom_chunked_string_huge_elem.h5");
+    let extent = bytes.len() as u64;
 
     let file = File::from_bytes(bytes).expect("file parses; only the data read is malformed");
 
     // Walking metadata must not allocate or panic.
-    let _ = file.superblock();
+    assert_eq!(file.superblock().eof_address, extent);
     let root = file.root();
 
     let dataset = find_first_dataset(&file, &root).expect("fixture has a dataset");
@@ -70,10 +71,11 @@ fn oom_chunked_string_huge_elem_is_refused() {
 fn zero_width_fuzz_fixture_reports_invalid_datatype_version() {
     // The fixture declares a zero-byte string element and uses datatype message version 0.
     let bytes = fuzz::fixture_with_recorded_extent("zero_width_elem_chunked_string.h5");
+    let extent = bytes.len() as u64;
 
     let file = File::from_bytes(bytes).expect("file parses; only the datatype is malformed");
 
-    let _ = file.superblock();
+    assert_eq!(file.superblock().eof_address, extent);
     let root = file.root();
 
     let dataset = find_first_dataset(&file, &root).expect("fixture has a dataset");

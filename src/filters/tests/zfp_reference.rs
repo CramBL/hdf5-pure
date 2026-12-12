@@ -35,13 +35,13 @@ struct Fixture {
     shape: Vec<usize>,
     rate: f64,
     mode: Mode,
-    #[allow(dead_code)]
+    #[expect(dead_code, reason = "deserialized to check the manifest.json schema")]
     filter_name: String,
-    #[allow(dead_code)]
+    #[expect(dead_code, reason = "deserialized to check the manifest.json schema")]
     cd_values_u32: Vec<u32>,
     raw_bytes_len: usize,
     compressed_bytes_len: usize,
-    #[allow(dead_code)]
+    #[expect(dead_code, reason = "deserialized to check the manifest.json schema")]
     notes: String,
 }
 

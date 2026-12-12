@@ -1,6 +1,8 @@
+#[cfg(feature = "checksum")]
+use hdf5_pure_format::__private::ParsedObjectHeaderPrefix;
 use hdf5_pure_format::__private::{
     AttributeContext, AttributePhaseChange, BorrowedBody, Encode, MessageRecordLayout,
-    ObjectHeaderPrefix, ParsedObjectHeaderPrefix, write,
+    ObjectHeaderPrefix, write,
 };
 use rstest::rstest;
 use test_util::attribute_info::{AttributeInfo, CreationOrderIndex, Width};

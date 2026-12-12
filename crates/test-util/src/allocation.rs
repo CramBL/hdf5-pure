@@ -19,7 +19,6 @@
 //!
 //! Scaling bounds run separately from pinned exact baselines. Diagnostic heap profiles support
 //! manual inspection, and Criterion benchmarks measure throughput.
-#![allow(dead_code)]
 
 use std::sync::OnceLock;
 
