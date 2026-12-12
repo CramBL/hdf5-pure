@@ -5,7 +5,7 @@ use std::path::Path;
 use hdf5_pure_core::__private::FileRange;
 use hdf5_pure_core::{FormatError, MetadataCacheConfig, PhysicalAddress};
 use hdf5_pure_io::__private::zeros::ZERO_BATCH_BYTES;
-use hdf5_pure_io::__private::{FileImage, HandleImage, ImageError, WriteBuffering};
+use hdf5_pure_io::__private::{BufferedStorage, FileImage, StorageError, WriteBuffering};
 use rstest::rstest;
 use test_util::disk_log::{self, DiskOp, IoEvent};
 
@@ -97,7 +97,7 @@ fn zero_ranges_reject_growth_outside_append(#[case] start: u64, #[case] length: 
     disk_log::start();
     let error = image.fill_zeros(range(start, length)).unwrap_err();
     assert!(
-        matches!(error, ImageError::Format(FormatError::UnexpectedSourceEof { expected, available: 16 }) if expected == start + length),
+        matches!(error, StorageError::Format(FormatError::UnexpectedSourceEof { expected, available: 16 }) if expected == start + length),
         "{error:?}"
     );
     assert_eq!(image.len(), 16);
@@ -287,7 +287,7 @@ impl Buffering {
 fn image(path: &Path, initial: &[u8]) -> Box<dyn FileImage<Error = io::Error>> {
     fs::write(path, initial).unwrap();
     let store = LoggedStore::new(FileBackend::open_rw(path).unwrap());
-    Box::new(HandleImage::new(
+    Box::new(BufferedStorage::new(
         store,
         initial.len() as u64,
         MetadataCacheConfig::new(64 * 1024),
@@ -298,8 +298,8 @@ fn range(start: u64, length: u64) -> FileRange {
     FileRange::new(PhysicalAddress::new(start), length).unwrap()
 }
 
-fn assert_injected(error: ImageError<io::Error>, message: &str) {
-    let ImageError::Storage(error) = error else {
+fn assert_injected(error: StorageError<io::Error>, message: &str) {
+    let StorageError::Backend(error) = error else {
         panic!("expected injected I/O failure, got {error:?}");
     };
     assert_eq!(error.kind(), ErrorKind::Other);

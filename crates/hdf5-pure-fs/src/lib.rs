@@ -44,7 +44,6 @@
     )
 )]
 
-mod borrowed_handle;
 mod deferred_file_writer;
 mod file_backend;
 mod lock;

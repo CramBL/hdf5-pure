@@ -26,7 +26,7 @@ use crate::FillTime;
 use crate::ZfpRate;
 use crate::address::StoredAddress;
 use crate::address::StoredAddressExt;
-use crate::byte_sink::ByteSink;
+use crate::byte_writer::ByteWriter;
 use crate::chunk_grid::{ChunkGrid, GridOrder};
 use crate::chunked_read::LogicalChunkSize;
 use crate::convert::Narrow;
@@ -1194,15 +1194,15 @@ impl CompressedChunkSet {
 
     /// Writes retained encoded chunks in payload order.
     ///
-    /// The caller positions `sink` at the payload start. Borrows each chunk's encoded bytes.
+    /// The caller positions `writer` at the payload start. Borrows each chunk's encoded bytes.
     ///
     /// # Errors
     ///
-    /// Returns the first error from [`ByteSink::put`].
-    pub(crate) fn emit_payload<S: ByteSink>(&self, sink: &mut S) -> Result<(), S::Error> {
+    /// Returns the first error from [`ByteWriter::put`].
+    pub(crate) fn emit_payload<W: ByteWriter>(&self, writer: &mut W) -> Result<(), W::Error> {
         self.chunks
             .iter()
-            .try_for_each(|chunk| sink.put(chunk.bytes()))
+            .try_for_each(|chunk| writer.put(chunk.bytes()))
     }
 
     /// Returns object-header messages with an undefined array index address.
@@ -1974,18 +1974,18 @@ pub(crate) fn plan_chunked_at(
 
 /// Writes retained encoded chunks followed by the finalized chunk index.
 ///
-/// The caller positions `sink` at the region's start.
+/// The caller positions `writer` at the region's start.
 ///
 /// # Errors
 ///
-/// Returns [`EmissionError::Sink`] with the error from [`ByteSink::put`] if a write fails.
+/// Returns [`EmissionError::Writer`] with the error from [`ByteWriter::put`] if a write fails.
 #[cfg(test)]
-pub(crate) fn emit_chunked_data<S: ByteSink>(
-    sink: &mut S,
+pub(crate) fn emit_chunked_data<W: ByteWriter>(
+    writer: &mut W,
     plan: &ChunkedPlan<'_>,
-) -> Result<(), EmissionError<S::Error>> {
-    plan.emit(|bytes| sink.put(bytes))
-        .map_err(EmissionError::Sink)
+) -> Result<(), EmissionError<W::Error>> {
+    plan.emit(|bytes| writer.put(bytes))
+        .map_err(EmissionError::Writer)
 }
 
 /// Returns the length from `data_address` through the end of the chunk index.
@@ -2571,13 +2571,13 @@ impl VerbatimPayload {
     ///
     /// # Errors
     ///
-    /// Returns the provider, length, and sink errors of [`visit_verbatim_chunks`].
-    pub(crate) fn emit_payload<S: ByteSink>(
+    /// Returns the provider, length, and writer errors of [`visit_verbatim_chunks`].
+    pub(crate) fn emit_payload<W: ByteWriter>(
         &self,
-        sink: &mut S,
+        writer: &mut W,
         provider: &dyn ChunkProvider,
-    ) -> Result<(), EmissionError<S::Error>> {
-        visit_verbatim_chunks(provider, &self.records, |bytes| sink.put(bytes))
+    ) -> Result<(), EmissionError<W::Error>> {
+        visit_verbatim_chunks(provider, &self.records, |bytes| writer.put(bytes))
     }
 }
 
@@ -2718,7 +2718,7 @@ fn check_chunks_fit_index(
 
 /// Writes a planned verbatim dataset's chunks and index in order.
 ///
-/// The writer visits provider output through [`visit_verbatim_chunks`], then serializes the
+/// Visits provider output through [`visit_verbatim_chunks`], then serializes the
 /// chunk index. The output is byte-for-byte identical to the concatenation described by
 /// [`plan_chunked_data_verbatim`]. A serialization failure can leave partial output.
 ///
@@ -2727,13 +2727,13 @@ fn check_chunks_fit_index(
 /// Returns [`EmissionError::Format`] with [`FormatError::ChunkedReadError`] if a provider returns
 /// a chunk of another length, or [`FormatError::SerializationError`] if the serialized index
 /// differs in length from its plan. Propagates provider and index errors as [`EmissionError::Format`]
-/// and sink errors as [`EmissionError::Sink`].
-pub(crate) fn emit_chunked_data_verbatim<S: ByteSink>(
-    sink: &mut S,
+/// and writer errors as [`EmissionError::Writer`].
+pub(crate) fn emit_chunked_data_verbatim<W: ByteWriter>(
+    writer: &mut W,
     plan: &VerbatimPlan,
     provider: &dyn ChunkProvider,
-) -> Result<(), EmissionError<S::Error>> {
-    visit_verbatim_chunks(provider, &plan.chunks, |bytes| sink.put(bytes))?;
+) -> Result<(), EmissionError<W::Error>> {
+    visit_verbatim_chunks(provider, &plan.chunks, |bytes| writer.put(bytes))?;
 
     // The index is built here, once, rather than by the planner: a caller may
     // plan the same region more than once (at a provisional address to size it, then
@@ -2769,21 +2769,21 @@ pub(crate) fn emit_chunked_data_verbatim<S: ByteSink>(
             ))
             .into());
         }
-        sink.put(&bytes).map_err(EmissionError::Sink)?;
+        writer.put(&bytes).map_err(EmissionError::Writer)?;
     }
     Ok(())
 }
 
 /// Visits checked provider output in input record order.
 ///
-/// The writer clears one scratch buffer for each provider call and invokes `emit` only after the
+/// Clears one scratch buffer for each provider call and invokes `emit` only after the
 /// returned byte length matches the record. Stops at the first provider, length, or callback error.
 ///
 /// # Errors
 ///
 /// Returns [`EmissionError::Format`] with [`FormatError::ChunkedReadError`] if a returned length
 /// differs from its record. Returns provider errors as [`EmissionError::Format`] and callback
-/// errors as [`EmissionError::Sink`].
+/// errors as [`EmissionError::Writer`].
 fn visit_verbatim_chunks<E>(
     provider: &dyn ChunkProvider,
     records: &[ChunkRecord],
@@ -2801,7 +2801,7 @@ fn visit_verbatim_chunks<E>(
             )
             .into());
         }
-        emit(&chunk).map_err(EmissionError::Sink)?;
+        emit(&chunk).map_err(EmissionError::Writer)?;
     }
     Ok(())
 }

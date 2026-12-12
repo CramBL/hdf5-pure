@@ -1667,7 +1667,7 @@ impl WriteEngine {
                 .emit_chunks(provider, |bytes| writer.write(bytes))
                 .map_err(|error| match error {
                     EmissionError::Format(error) => Error::Format(error),
-                    EmissionError::Sink(error) => error,
+                    EmissionError::Writer(error) => error,
                 })
         })?;
         let address = index.write(&prepared.index_slots()?, &mut reservations)?;

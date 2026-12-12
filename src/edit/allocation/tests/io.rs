@@ -15,7 +15,9 @@ use crate::SyncPolicy;
 use crate::chunk_index_inplace::Store;
 use crate::edit::WriteEngine;
 use crate::error::{Error, FormatError};
-use crate::image::{FileBackend, FileImage, HandleImage, ImageError, LoggedStore, WriteBuffering};
+use crate::image::{
+    BufferedStorage, FileBackend, FileImage, LoggedStore, StorageError, WriteBuffering,
+};
 use crate::object_path::ObjectPathBuf;
 use crate::source::{MetadataCacheConfig, Source};
 
@@ -309,7 +311,7 @@ fn open(
     events: &Arc<Mutex<Vec<Event>>>,
 ) -> WriteEngine {
     let mut engine = WriteEngine::open_imaged(path, Some(FileLocking::Enabled), |handle, len| {
-        let inner = HandleImage::new(
+        let inner = BufferedStorage::new(
             LoggedStore::new(handle),
             len,
             MetadataCacheConfig::disabled(),
@@ -332,14 +334,17 @@ fn open(
 }
 
 struct BoundaryImage {
-    inner: HandleImage<LoggedStore<FileBackend>>,
+    inner: BufferedStorage<LoggedStore<FileBackend>>,
     failure: Failure,
     published: bool,
     events: Arc<Mutex<Vec<Event>>>,
 }
 
 impl BoundaryImage {
-    fn synchronize(&mut self, synchronization: Synchronization) -> Result<(), ImageError<IoError>> {
+    fn synchronize(
+        &mut self,
+        synchronization: Synchronization,
+    ) -> Result<(), StorageError<IoError>> {
         let fail = matches!(
             (self.failure, self.published, synchronization),
             (Failure::AllocationDrain, false, Synchronization::Ordering)
@@ -373,7 +378,7 @@ impl BoundaryImage {
 impl FileImage for BoundaryImage {
     type Error = IoError;
 
-    fn disk_bytes(&self) -> Result<Vec<u8>, ImageError<IoError>> {
+    fn disk_bytes(&self) -> Result<Vec<u8>, StorageError<IoError>> {
         self.inner.disk_bytes()
     }
 
@@ -381,13 +386,13 @@ impl FileImage for BoundaryImage {
         self.inner.read_disk_at(offset, bytes)
     }
 
-    fn append(&mut self, bytes: &[u8]) -> Result<u64, ImageError<IoError>> {
+    fn append(&mut self, bytes: &[u8]) -> Result<u64, StorageError<IoError>> {
         let at = self.inner.append(bytes)?;
         self.events.lock().unwrap().push(Event::Content);
         Ok(at)
     }
 
-    fn write_at(&mut self, offset: u64, bytes: &[u8]) -> Result<(), ImageError<IoError>> {
+    fn write_at(&mut self, offset: u64, bytes: &[u8]) -> Result<(), StorageError<IoError>> {
         if offset != 0 {
             self.events.lock().unwrap().push(Event::Content);
             return self.inner.write_at(offset, bytes);
@@ -411,29 +416,29 @@ impl FileImage for BoundaryImage {
         Ok(())
     }
 
-    fn truncate(&mut self, len: u64) -> Result<(), ImageError<IoError>> {
+    fn truncate(&mut self, len: u64) -> Result<(), StorageError<IoError>> {
         if matches!(self.failure, Failure::RollbackTruncate) {
             return Err(injected());
         }
         self.inner.truncate(len)
     }
-    fn sync_data(&mut self) -> Result<(), ImageError<IoError>> {
+    fn sync_data(&mut self) -> Result<(), StorageError<IoError>> {
         self.synchronize(Synchronization::Data)
     }
-    fn sync_all(&mut self) -> Result<(), ImageError<IoError>> {
+    fn sync_all(&mut self) -> Result<(), StorageError<IoError>> {
         self.synchronize(Synchronization::Metadata)
     }
-    fn ordering_barrier(&mut self) -> Result<(), ImageError<IoError>> {
+    fn ordering_barrier(&mut self) -> Result<(), StorageError<IoError>> {
         self.inner.ordering_barrier()
     }
-    fn flush(&mut self) -> Result<(), ImageError<IoError>> {
+    fn flush(&mut self) -> Result<(), StorageError<IoError>> {
         self.synchronize(Synchronization::Ordering)
     }
 
     fn discard_pending_writes(&mut self) {
         self.inner.discard_pending_writes();
     }
-    fn set_write_buffering(&mut self, mode: WriteBuffering) -> Result<(), ImageError<IoError>> {
+    fn set_write_buffering(&mut self, mode: WriteBuffering) -> Result<(), StorageError<IoError>> {
         self.inner.set_write_buffering(mode)
     }
 }
@@ -473,6 +478,6 @@ enum Failure {
     WrittenError,
 }
 
-fn injected() -> ImageError<IoError> {
-    ImageError::Storage(IoError::other("injected ownership publication failure"))
+fn injected() -> StorageError<IoError> {
+    StorageError::Backend(IoError::other("injected ownership publication failure"))
 }

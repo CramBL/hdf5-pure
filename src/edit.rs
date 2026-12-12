@@ -327,7 +327,7 @@ use crate::free_space_manager;
 use crate::free_space_manager::PersistedSections;
 #[cfg(test)]
 use crate::image::LoggedStore;
-use crate::image::{FileBackend, FileImage, HandleImage, PersistedHandle, WriteBuffering};
+use crate::image::{BufferedStorage, FileBackend, FileImage, PersistedHandle, WriteBuffering};
 use crate::libver::{LibVer, WritableTarget};
 use crate::object_graph::ObjectId;
 use crate::object_path::ObjectPathBuf;
@@ -1068,7 +1068,7 @@ impl PersistedRecovery {
     /// Reads the complete manager set and adopts prepared physical extension ranges.
     ///
     /// Reports manager failures before the deferred extension-allocation result. Uses
-    /// [`BorrowedHandle::finish`](crate::image::BorrowedHandle::finish) to preserve captured I/O
+    /// [`ProbingSource::finish`](crate::image::ProbingSource::finish) to preserve captured I/O
     /// errors when discharging that result.
     ///
     /// # Errors
@@ -1077,7 +1077,7 @@ impl PersistedRecovery {
     /// the extension error through the source adapter. Returns [`Error::Format`] for invalid
     /// address arithmetic or a source shorter than the logical end of file.
     fn read(
-        source: &crate::image::BorrowedHandle<'_>,
+        source: &crate::image::ProbingSource<'_, FileBackend>,
         context: &FileContext,
         info: &FileSpaceInfo,
         extension: Result<Vec<FileRange>, Error>,
@@ -1086,7 +1086,7 @@ impl PersistedRecovery {
         let stored_eof =
             addresses.to_stored(PhysicalAddress::new(context.superblock().eof_address))?;
         let managers = PersistedManagerSet::read(
-            &PersistedHandle::from_borrowed(source),
+            &PersistedHandle::from_probing_source(source),
             ImageFormat::new(context.widths(), addresses),
             stored_eof.get(),
             info,
@@ -1172,7 +1172,7 @@ impl WriteEngine {
         gathered: bool,
     ) -> Result<Self, Error> {
         let mut session = Self::open_imaged(path, Some(FileLocking::Enabled), |handle, len| {
-            let inner = HandleImage::new(
+            let inner = BufferedStorage::new(
                 LoggedStore::new(handle),
                 len,
                 MetadataCacheConfig::disabled(),
@@ -1209,7 +1209,7 @@ impl WriteEngine {
     ) -> Result<Self, Error> {
         Self::open_imaged(path, Some(FileLocking::Enabled), |handle, len| {
             Ok(Box::new(crate::image::TornWriteImage::new(
-                HandleImage::new(
+                BufferedStorage::new(
                     LoggedStore::new(handle),
                     len,
                     MetadataCacheConfig::disabled(),
@@ -1456,24 +1456,24 @@ impl WriteEngine {
         self.image.sync_all().map_err(Error::from)
     }
 
-    /// Wraps `file` in a store-backed [`HandleImage`] using [`FileBackend`].
+    /// Wraps `file` in a store-backed [`BufferedStorage`] using [`FileBackend`].
     #[cfg(not(test))]
     fn handle_image(
         file: FileBackend,
         len: u64,
         cache: MetadataCacheConfig,
     ) -> Box<dyn FileImage<Error = io::Error> + Send + Sync> {
-        Box::new(HandleImage::new(file, len, cache))
+        Box::new(BufferedStorage::new(file, len, cache))
     }
 
-    /// Wraps `file` in a store-backed [`HandleImage`] using [`LoggedStore`] and [`FileBackend`].
+    /// Wraps `file` in a store-backed [`BufferedStorage`] using [`LoggedStore`] and [`FileBackend`].
     #[cfg(test)]
     pub(crate) fn handle_image(
         file: FileBackend,
         len: u64,
         cache: MetadataCacheConfig,
     ) -> Box<dyn FileImage<Error = io::Error> + Send + Sync> {
-        Box::new(HandleImage::new(LoggedStore::new(file), len, cache))
+        Box::new(BufferedStorage::new(LoggedStore::new(file), len, cache))
     }
 
     /// Opens a session with tolerant persisted free-space recovery.
@@ -1562,7 +1562,7 @@ impl WriteEngine {
         let len = file.refresh_len().map_err(Error::Io)?;
         // Read opening metadata through `file` before handing ownership to `build`.
         // `probe` borrows `file` for positioned reads and ends before `build` takes it.
-        let probe = crate::image::BorrowedHandle::new(&file, len);
+        let probe = crate::image::ProbingSource::new(&file, len);
         let located = match policy {
             PersistedFreeSpacePolicy::Strict => {
                 probe.finish(superblock::read(&SourceReader::new(&probe)).map_err(Error::from))

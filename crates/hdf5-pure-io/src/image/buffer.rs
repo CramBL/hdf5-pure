@@ -1,4 +1,4 @@
-//! Page-based write buffering over a [`ByteStore`].
+//! Page-based write buffering over a [`StorageBackend`].
 
 use alloc::collections::BTreeMap;
 use alloc::vec;
@@ -7,9 +7,9 @@ use alloc::vec::Vec;
 use hdf5_pure_core::__private::ByteLength;
 use hdf5_pure_core::FormatError;
 
-use super::store::{self, ByteStore, ImageError};
+use super::storage::{self, StorageBackend, StorageError};
 
-/// Policy for buffering writes before issuing them to a [`ByteStore`].
+/// Policy for buffering writes before issuing them to a [`StorageBackend`].
 ///
 /// [`BufferedWrites::sync_data`] and [`BufferedWrites::sync_all`] flush pending writes before
 /// synchronizing, preserving durability against power loss. Callers choose a mode to trade which
@@ -67,7 +67,7 @@ impl WriteBuffering {
 /// Exceeding the byte budget drains every pending run. Operation buffering also drains at
 /// general ordering barriers. Session buffering retains bytes at those barriers, while append
 /// publication and explicit synchronization drain both modes.
-pub struct BufferedWrites<S: ByteStore> {
+pub struct BufferedWrites<S: StorageBackend> {
     store: S,
     mode: WriteBuffering,
     pending: PendingWrites,
@@ -80,7 +80,7 @@ pub struct BufferedWrites<S: ByteStore> {
     stored_len: u64,
 }
 
-impl<S: ByteStore> BufferedWrites<S> {
+impl<S: StorageBackend> BufferedWrites<S> {
     /// Wraps `store`, whose current length is `stored_len`, starting in
     /// [`WriteBuffering::Unbuffered`].
     pub fn new(store: S, stored_len: u64) -> Self {
@@ -98,12 +98,12 @@ impl<S: ByteStore> BufferedWrites<S> {
     ///
     /// # Errors
     ///
-    /// Returns [`ImageError::Storage`] if reading the length or bytes fails, or
-    /// [`ImageError::Format`] if the length exceeds [`usize::MAX`].
-    pub fn disk_bytes(&self) -> Result<Vec<u8>, ImageError<S::Error>> {
-        let length = self.store.len().map_err(ImageError::Storage)?;
+    /// Returns [`StorageError::Backend`] if reading the length or bytes fails, or
+    /// [`StorageError::Format`] if the length exceeds [`usize::MAX`].
+    pub fn disk_bytes(&self) -> Result<Vec<u8>, StorageError<S::Error>> {
+        let length = self.store.len().map_err(StorageError::Backend)?;
         let mut bytes = vec![0; ByteLength::new(length).to_usize()?];
-        store::read_bounded(&self.store, length, 0, &mut bytes)?;
+        storage::read_bounded(&self.store, length, 0, &mut bytes)?;
         Ok(bytes)
     }
 
@@ -127,8 +127,8 @@ impl<S: ByteStore> BufferedWrites<S> {
     /// [`FormatError::UnexpectedSourceEof`] if the range exceeds [`stored_len`](Self::stored_len),
     /// or [`FormatError::Source`] if reading from the store fails.
     pub fn read_stored_at(&self, offset: u64, buf: &mut [u8]) -> Result<(), FormatError> {
-        store::read_bounded(&self.store, self.stored_len, offset, buf)
-            .map_err(ImageError::into_format_error)
+        storage::read_bounded(&self.store, self.stored_len, offset, buf)
+            .map_err(StorageError::into_format_error)
     }
 
     /// Returns the total byte length of all pending writes.
@@ -147,9 +147,9 @@ impl<S: ByteStore> BufferedWrites<S> {
     ///
     /// # Errors
     ///
-    /// Returns [`ImageError::Storage`] if flushing pending writes fails, or [`ImageError::Format`]
+    /// Returns [`StorageError::Backend`] if flushing pending writes fails, or [`StorageError::Format`]
     /// if reading or representing a clean gap between pending writes fails.
-    pub fn set_mode(&mut self, mode: WriteBuffering) -> Result<(), ImageError<S::Error>> {
+    pub fn set_mode(&mut self, mode: WriteBuffering) -> Result<(), StorageError<S::Error>> {
         self.flush()?;
         self.mode = mode;
         Ok(())
@@ -159,10 +159,10 @@ impl<S: ByteStore> BufferedWrites<S> {
     ///
     /// # Errors
     ///
-    /// Returns [`ImageError::Storage`] if issuing writes fails, or [`ImageError::Format`] if
+    /// Returns [`StorageError::Backend`] if issuing writes fails, or [`StorageError::Format`] if
     /// `offset + bytes.len()` overflows `u64`, a merged run exceeds [`usize::MAX`], or reading or
     /// representing a clean gap between pending writes fails.
-    pub fn write_at(&mut self, offset: u64, bytes: &[u8]) -> Result<(), ImageError<S::Error>> {
+    pub fn write_at(&mut self, offset: u64, bytes: &[u8]) -> Result<(), StorageError<S::Error>> {
         // Above the mode check: an empty write is a no-op under every mode,
         // so returning early avoids a redundant seek and write.
         if bytes.is_empty() {
@@ -212,9 +212,9 @@ impl<S: ByteStore> BufferedWrites<S> {
     ///
     /// # Errors
     ///
-    /// Returns [`ImageError::Storage`] if issuing pending writes fails, or [`ImageError::Format`]
+    /// Returns [`StorageError::Backend`] if issuing pending writes fails, or [`StorageError::Format`]
     /// if reading or representing a clean gap between pending writes fails.
-    pub(super) fn begin_zero_range(&mut self, length: u64) -> Result<bool, ImageError<S::Error>> {
+    pub(super) fn begin_zero_range(&mut self, length: u64) -> Result<bool, StorageError<S::Error>> {
         let bypass = length != 0
             && self
                 .mode
@@ -230,14 +230,14 @@ impl<S: ByteStore> BufferedWrites<S> {
     ///
     /// # Errors
     ///
-    /// Returns [`ImageError::Storage`] if writing fails, or [`ImageError::Format`] if reading or
+    /// Returns [`StorageError::Backend`] if writing fails, or [`StorageError::Format`] if reading or
     /// representing a clean gap between pending writes fails.
     pub(super) fn write_zero_chunk(
         &mut self,
         offset: u64,
         bytes: &[u8],
         bypass: bool,
-    ) -> Result<(), ImageError<S::Error>> {
+    ) -> Result<(), StorageError<S::Error>> {
         if bypass {
             self.issue(offset, bytes)
         } else {
@@ -260,9 +260,9 @@ impl<S: ByteStore> BufferedWrites<S> {
     ///
     /// # Errors
     ///
-    /// Returns [`ImageError::Storage`] if issuing gathered writes fails, or [`ImageError::Format`]
+    /// Returns [`StorageError::Backend`] if issuing gathered writes fails, or [`StorageError::Format`]
     /// if reading or representing a clean gap between pending ranges fails.
-    pub fn ordering_barrier(&mut self) -> Result<(), ImageError<S::Error>> {
+    pub fn ordering_barrier(&mut self) -> Result<(), StorageError<S::Error>> {
         match self.mode {
             WriteBuffering::Unbuffered | WriteBuffering::Session { .. } => Ok(()),
             WriteBuffering::Operation { .. } => self.flush(),
@@ -277,9 +277,9 @@ impl<S: ByteStore> BufferedWrites<S> {
     ///
     /// # Errors
     ///
-    /// Returns [`ImageError::Storage`] if issuing writes fails, or [`ImageError::Format`] if
+    /// Returns [`StorageError::Backend`] if issuing writes fails, or [`StorageError::Format`] if
     /// reading or representing a clean gap between pending ranges fails.
-    pub fn flush(&mut self) -> Result<(), ImageError<S::Error>> {
+    pub fn flush(&mut self) -> Result<(), StorageError<S::Error>> {
         // A flush is where the page size is spent. An unbuffered image never
         // reaches here with runs, and a mode change flushes under the old size.
         let page_size = self.mode.budget().map_or(1, |(p, _)| p).max(1);
@@ -303,11 +303,11 @@ impl<S: ByteStore> BufferedWrites<S> {
                         Ok(resized) => resized,
                         Err(e) => {
                             self.pending.restore(start, bytes);
-                            return Err(ImageError::Format(e));
+                            return Err(StorageError::Format(e));
                         }
                     };
                     bytes.resize(resized, 0);
-                    if let Err(e) = store::read_bounded(
+                    if let Err(e) = storage::read_bounded(
                         &self.store,
                         self.stored_len,
                         gap_at,
@@ -317,7 +317,7 @@ impl<S: ByteStore> BufferedWrites<S> {
                         // still ends short of `next` and the runs stay disjoint.
                         bytes.truncate(filled);
                         self.pending.restore(start, bytes);
-                        return Err(ImageError::Format(e.into_format_error()));
+                        return Err(StorageError::Format(e.into_format_error()));
                     }
                 }
                 self.pending.append_first(&mut bytes);
@@ -336,7 +336,7 @@ impl<S: ByteStore> BufferedWrites<S> {
     }
 
     /// Writes `bytes` at `offset` directly to the backing store and updates `stored_len`.
-    fn issue(&mut self, offset: u64, bytes: &[u8]) -> Result<(), ImageError<S::Error>> {
+    fn issue(&mut self, offset: u64, bytes: &[u8]) -> Result<(), StorageError<S::Error>> {
         let end = offset
             .checked_add(bytes.len() as u64)
             .ok_or(FormatError::OffsetOverflow {
@@ -345,7 +345,7 @@ impl<S: ByteStore> BufferedWrites<S> {
             })?;
         self.store
             .write_all_at(offset, bytes)
-            .map_err(ImageError::Storage)?;
+            .map_err(StorageError::Backend)?;
         self.stored_len = self.stored_len.max(end);
         Ok(())
     }
@@ -355,7 +355,7 @@ impl<S: ByteStore> BufferedWrites<S> {
     ///
     /// The operations run in order:
     ///
-    /// 1. [`ByteStore::set_len`] resizes the store. A resize failure leaves pending writes
+    /// 1. [`StorageBackend::set_len`] resizes the store. A resize failure leaves pending writes
     ///    unchanged.
     /// 2. Pending bytes beyond `len` are discarded, trimming any crossing run.
     /// 3. [`flush`](Self::flush) writes surviving runs within range. A flush failure leaves
@@ -363,10 +363,10 @@ impl<S: ByteStore> BufferedWrites<S> {
     ///
     /// # Errors
     ///
-    /// Returns [`ImageError::Storage`] if resizing fails. Propagates errors from flushing queued
+    /// Returns [`StorageError::Backend`] if resizing fails. Propagates errors from flushing queued
     /// writes.
-    pub fn set_len(&mut self, len: u64) -> Result<(), ImageError<S::Error>> {
-        self.store.set_len(len).map_err(ImageError::Storage)?;
+    pub fn set_len(&mut self, len: u64) -> Result<(), StorageError<S::Error>> {
+        self.store.set_len(len).map_err(StorageError::Backend)?;
         self.pending.discard_from(len);
         self.stored_len = len;
         self.flush()?;
@@ -377,26 +377,26 @@ impl<S: ByteStore> BufferedWrites<S> {
     ///
     /// # Errors
     ///
-    /// Returns [`ImageError::Storage`] if flushing or synchronizing fails, or
-    /// [`ImageError::Format`] if reading or representing a clean gap between pending writes fails.
-    pub fn sync_data(&mut self) -> Result<(), ImageError<S::Error>> {
+    /// Returns [`StorageError::Backend`] if flushing or synchronizing fails, or
+    /// [`StorageError::Format`] if reading or representing a clean gap between pending writes fails.
+    pub fn sync_data(&mut self) -> Result<(), StorageError<S::Error>> {
         self.flush()?;
-        self.store.sync_data().map_err(ImageError::Storage)
+        self.store.sync_data().map_err(StorageError::Backend)
     }
 
     /// Flushes pending writes and synchronizes store data and metadata to durable storage.
     ///
     /// # Errors
     ///
-    /// Returns [`ImageError::Storage`] if flushing or synchronizing fails, or
-    /// [`ImageError::Format`] if reading or representing a clean gap between pending writes fails.
-    pub fn sync_all(&mut self) -> Result<(), ImageError<S::Error>> {
+    /// Returns [`StorageError::Backend`] if flushing or synchronizing fails, or
+    /// [`StorageError::Format`] if reading or representing a clean gap between pending writes fails.
+    pub fn sync_all(&mut self) -> Result<(), StorageError<S::Error>> {
         self.flush()?;
-        self.store.sync_all().map_err(ImageError::Storage)
+        self.store.sync_all().map_err(StorageError::Backend)
     }
 }
 
-impl<S: ByteStore> Drop for BufferedWrites<S> {
+impl<S: StorageBackend> Drop for BufferedWrites<S> {
     /// Attempts to issue any remaining queued writes.
     ///
     /// The editor discards queued writes after uncertain allocation publication, excluding them

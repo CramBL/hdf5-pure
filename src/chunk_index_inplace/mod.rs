@@ -116,7 +116,7 @@ impl ElemRecord {
 
 /// Allocation publication and I/O for the shared immediate-append writers.
 ///
-/// The edit engine supplies this interface for a whole-file mirror or a bounded handle image.
+/// The edit engine supplies this interface over its bounded [`FileImage`](crate::image::FileImage).
 /// Writers read through [`ReadAt`] and confirm provisional allocation ownership before
 /// publishing references.
 pub(crate) trait Store: ReadAt<PhysicalAddress> {

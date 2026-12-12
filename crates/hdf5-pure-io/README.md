@@ -10,9 +10,10 @@ Use [hdf5-pure][facade] in applications. This package exports only the hidden
 ## Scope
 
 This crate defines random-access byte sources, bounded metadata caching, coalesced chunk reads,
-sequential byte sinks and emission, and mutable byte images with write buffering over abstract
-backing stores. It builds with `no_std` and `alloc` by default, with an optional `std` feature for
-`std::io` adapters, and performs no filesystem I/O.
+sequential byte writers and emission, an in-memory storage backend, borrowed backend readers, and
+mutable byte images with write buffering over abstract backing stores. It builds with `no_std` and
+`alloc` by default, with an optional `std` feature for `std::io` adapters, and performs no
+filesystem I/O.
 
 ## Shared requirements
 

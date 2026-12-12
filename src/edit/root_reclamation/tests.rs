@@ -19,11 +19,11 @@ use crate::Object;
 use crate::SyncPolicy;
 use crate::UserblockSize;
 use crate::edit::WriteEngine;
+use crate::image::BufferedStorage;
 use crate::image::FileBackend;
 use crate::image::FileImage;
-use crate::image::HandleImage;
-use crate::image::ImageError;
 use crate::image::LoggedStore;
+use crate::image::StorageError;
 use crate::image::WriteBuffering;
 use crate::object_path::ObjectPathBuf;
 use crate::source::{MetadataCacheConfig, Source};
@@ -223,7 +223,7 @@ fn root_reclamation_failure_preserves_a_readable_committed_root(
     drop(file);
     let mut engine = WriteEngine::open_imaged(&path, Some(FileLocking::Enabled), |handle, len| {
         Ok(Box::new(FailingImage {
-            inner: HandleImage::new(
+            inner: BufferedStorage::new(
                 LoggedStore::new(handle),
                 len,
                 MetadataCacheConfig::disabled(),
@@ -349,7 +349,7 @@ fn tail_recycling_failure_preserves_committed_manager_sections(
     drop(file);
     let mut engine = WriteEngine::open_imaged(&path, Some(FileLocking::Enabled), |handle, len| {
         Ok(Box::new(FailingImage {
-            inner: HandleImage::new(
+            inner: BufferedStorage::new(
                 LoggedStore::new(handle),
                 len,
                 MetadataCacheConfig::disabled(),
@@ -468,7 +468,7 @@ enum Failure {
 }
 
 struct FailingImage {
-    inner: HandleImage<LoggedStore<FileBackend>>,
+    inner: BufferedStorage<LoggedStore<FileBackend>>,
     failure: Failure,
     root: u64,
     tail: u64,
@@ -477,9 +477,9 @@ struct FailingImage {
 }
 
 impl FailingImage {
-    fn fail(failed: &mut bool) -> Result<(), ImageError<IoError>> {
+    fn fail(failed: &mut bool) -> Result<(), StorageError<IoError>> {
         *failed = true;
-        Err(ImageError::Storage(IoError::other(
+        Err(StorageError::Backend(IoError::other(
             "root reclamation failure",
         )))
     }
@@ -488,7 +488,7 @@ impl FailingImage {
 impl FileImage for FailingImage {
     type Error = IoError;
 
-    fn disk_bytes(&self) -> Result<Vec<u8>, ImageError<IoError>> {
+    fn disk_bytes(&self) -> Result<Vec<u8>, StorageError<IoError>> {
         self.inner.disk_bytes()
     }
 
@@ -496,11 +496,11 @@ impl FileImage for FailingImage {
         self.inner.read_disk_at(offset, bytes)
     }
 
-    fn append(&mut self, bytes: &[u8]) -> Result<u64, ImageError<IoError>> {
+    fn append(&mut self, bytes: &[u8]) -> Result<u64, StorageError<IoError>> {
         self.inner.append(bytes)
     }
 
-    fn write_at(&mut self, offset: u64, bytes: &[u8]) -> Result<(), ImageError<IoError>> {
+    fn write_at(&mut self, offset: u64, bytes: &[u8]) -> Result<(), StorageError<IoError>> {
         let Self {
             inner,
             failure,
@@ -536,7 +536,7 @@ impl FileImage for FailingImage {
         Ok(())
     }
 
-    fn truncate(&mut self, length: u64) -> Result<(), ImageError<IoError>> {
+    fn truncate(&mut self, length: u64) -> Result<(), StorageError<IoError>> {
         let Self {
             inner,
             failure,
@@ -551,11 +551,11 @@ impl FileImage for FailingImage {
         inner.truncate(length)
     }
 
-    fn sync_data(&mut self) -> Result<(), ImageError<IoError>> {
+    fn sync_data(&mut self) -> Result<(), StorageError<IoError>> {
         self.inner.sync_data()
     }
 
-    fn sync_all(&mut self) -> Result<(), ImageError<IoError>> {
+    fn sync_all(&mut self) -> Result<(), StorageError<IoError>> {
         let Self {
             inner,
             failure,
@@ -578,11 +578,11 @@ impl FileImage for FailingImage {
         Ok(())
     }
 
-    fn ordering_barrier(&mut self) -> Result<(), ImageError<IoError>> {
+    fn ordering_barrier(&mut self) -> Result<(), StorageError<IoError>> {
         self.inner.ordering_barrier()
     }
 
-    fn flush(&mut self) -> Result<(), ImageError<IoError>> {
+    fn flush(&mut self) -> Result<(), StorageError<IoError>> {
         self.inner.flush()
     }
 
@@ -590,7 +590,7 @@ impl FileImage for FailingImage {
         self.inner.discard_pending_writes();
     }
 
-    fn set_write_buffering(&mut self, mode: WriteBuffering) -> Result<(), ImageError<IoError>> {
+    fn set_write_buffering(&mut self, mode: WriteBuffering) -> Result<(), StorageError<IoError>> {
         self.inner.set_write_buffering(mode)
     }
 }

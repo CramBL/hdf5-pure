@@ -46,7 +46,7 @@ use crate::address::StoredAddress;
 use crate::address::StoredAddressExt;
 use crate::attribute::AttributeMessage;
 use crate::attribute_info::AttributeInfoMessage;
-use crate::byte_sink::{ByteSink, WriteSink};
+use crate::byte_writer::{ByteWriter, IoWriter};
 use crate::chunked_write::ChunkedMeasure;
 use crate::chunked_write::CompressedChunkSet;
 use crate::chunked_write::EmptyChunkIndex;
@@ -813,8 +813,8 @@ impl<S: ObjectSource> Plan<S> {
                 .header
                 .address,
         )?;
-        let mut sink = WriteSink::new(BufWriter::new(writer));
-        super::put_superblock(&mut sink, &superblock).map_err(emission_error)?;
+        let mut writer = IoWriter::new(BufWriter::new(writer));
+        super::put_superblock(&mut writer, &superblock).map_err(emission_error)?;
         let mut spans = Vec::new();
         for (index, record) in records.iter().enumerate() {
             spans.push(
@@ -877,7 +877,7 @@ impl<S: ObjectSource> Plan<S> {
             let (range, part) = span.into_parts();
             let start = range.start();
             let end = range.end();
-            pad(&mut sink, start)?;
+            pad(&mut writer, start)?;
             if let Some(index) = part.object() {
                 if !working
                     .as_ref()
@@ -889,24 +889,24 @@ impl<S: ObjectSource> Plan<S> {
                 }
             }
             match part {
-                Part::Array(index) => self.records[index].emit_array(&mut sink)?,
+                Part::Array(index) => self.records[index].emit_array(&mut writer)?,
                 Part::EmptyIndex(index) => super::preparation::emit_empty_index(
-                    &mut sink,
+                    &mut writer,
                     BaseAddress::ZERO,
                     index,
                     BaseAddress::ZERO.relative(start)?,
                 )
                 .map_err(emission_error)?,
-                Part::Links(index) => sink.put(&self.links(
+                Part::Links(index) => writer.put(&self.links(
                     index,
                     Allocation {
                         address: BaseAddress::ZERO.relative(start)?,
                         length: ByteLength::new(range.length()),
                     },
                 )?)?,
-                Part::Extension => sink.put(&extension.as_ref().ok_or_else(inconsistent)?.1)?,
-                Part::ManagerHeader(index) => sink.put(managers[index].header())?,
-                Part::ManagerSections(index) => sink.put(managers[index].section_list())?,
+                Part::Extension => writer.put(&extension.as_ref().ok_or_else(inconsistent)?.1)?,
+                Part::ManagerHeader(index) => writer.put(managers[index].header())?,
+                Part::ManagerSections(index) => writer.put(managers[index].section_list())?,
                 part => {
                     let (index, object, chunks) = working.as_mut().ok_or_else(inconsistent)?;
                     if chunks.is_none() && matches!(part, Part::Header(_) | Part::Data(_)) {
@@ -914,9 +914,9 @@ impl<S: ObjectSource> Plan<S> {
                     }
                     match part {
                         Part::Header(_) => {
-                            sink.put(&self.header(*index, object, chunks.as_ref())?)?
+                            writer.put(&self.header(*index, object, chunks.as_ref())?)?
                         }
-                        Part::Attributes(_) => sink.put(&self.attributes(
+                        Part::Attributes(_) => writer.put(&self.attributes(
                             object,
                             Allocation {
                                 address: BaseAddress::ZERO.relative(start)?,
@@ -924,24 +924,28 @@ impl<S: ObjectSource> Plan<S> {
                             },
                         )?)?,
                         Part::Heap(_, collection) => {
-                            sink.put(object.collection(collection).ok_or_else(inconsistent)?)?
+                            writer.put(object.collection(collection).ok_or_else(inconsistent)?)?
                         }
                         Part::Data(_) => {
                             let Kind::Dataset(dataset) = &mut object.kind else {
                                 return Err(inconsistent().into());
                             };
-                            self.records[*index].emit_data(&mut sink, dataset, chunks.as_ref())?;
+                            self.records[*index].emit_data(
+                                &mut writer,
+                                dataset,
+                                chunks.as_ref(),
+                            )?;
                         }
                         _ => return Err(inconsistent().into()),
                     }
                 }
             }
-            if sink.position() != end {
+            if writer.position() != end {
                 return Err(inconsistent().into());
             }
         }
-        pad(&mut sink, eof)?;
-        sink.into_inner().flush()?;
+        pad(&mut writer, eof)?;
+        writer.into_inner().flush()?;
         Ok(())
     }
 
@@ -1343,7 +1347,7 @@ impl Record {
 
     /// Writes a data allocation using retained array records when available.
     ///
-    /// The caller positions `sink` at the data allocation's start. Provider-backed output uses
+    /// The caller positions `writer` at the data allocation's start. Provider-backed output uses
     /// retained records for payload checks. Classic output includes consecutive array blocks.
     /// PAGE array blocks are written through [`Self::emit_array`]. Encoded payloads are borrowed
     /// from `chunks`. Source reconstruction and encoding are separate operations. A failure can
@@ -1356,7 +1360,7 @@ impl Record {
     /// serialization, and output errors.
     fn emit_data(
         &self,
-        sink: &mut impl ByteSink<Error = std::io::Error>,
+        writer: &mut impl ByteWriter<Error = std::io::Error>,
         dataset: &PreparedDataset,
         chunks: Option<&CompressedChunkSet>,
     ) -> Result<(), Error> {
@@ -1364,22 +1368,22 @@ impl Record {
         if !dataset.is_chunked() {
             return dataset
                 .contiguous_data()
-                .emit(sink, BaseAddress::ZERO, &dataset.storage)
+                .emit(writer, BaseAddress::ZERO, &dataset.storage)
                 .map_err(emission_error);
         }
         if let Some(payload) = &self.array_payload {
             if let Some(source) = dataset.storage.chunks() {
                 payload
-                    .emit_payload(sink, source.provider.0.as_ref())
+                    .emit_payload(writer, source.provider.0.as_ref())
                     .map_err(emission_error)?;
             } else {
-                chunks.ok_or_else(inconsistent)?.emit_payload(sink)?;
+                chunks.ok_or_else(inconsistent)?.emit_payload(writer)?;
             }
             if self.array.is_some() {
                 return Ok(());
             }
             super::preparation::emit_array(
-                sink,
+                writer,
                 BaseAddress::ZERO,
                 self.data_measure.array.as_ref().ok_or_else(inconsistent)?,
                 &payload.index_slots()?,
@@ -1398,12 +1402,12 @@ impl Record {
             if self.array.is_some() {
                 built
                     .data
-                    .emit_payload(sink, &dataset.storage)
+                    .emit_payload(writer, &dataset.storage)
                     .map_err(emission_error)
             } else {
                 built
                     .data
-                    .emit(sink, BaseAddress::ZERO, &dataset.storage)
+                    .emit(writer, BaseAddress::ZERO, &dataset.storage)
                     .map_err(emission_error)
             }
         }
@@ -1418,11 +1422,14 @@ impl Record {
     ///
     /// Returns [`Error::Format`] with [`FormatError::Internal`] if the array placement or
     /// geometry is absent. Propagates slot, placement, encoding, physical-range, and output errors.
-    fn emit_array(&self, sink: &mut impl ByteSink<Error = std::io::Error>) -> Result<(), Error> {
+    fn emit_array(
+        &self,
+        writer: &mut impl ByteWriter<Error = std::io::Error>,
+    ) -> Result<(), Error> {
         let array = self.array.as_ref().ok_or_else(inconsistent)?;
         match &self.array_payload {
             Some(payload) => super::preparation::emit_array_at(
-                sink,
+                writer,
                 BaseAddress::ZERO,
                 self.data_measure.array.as_ref().ok_or_else(inconsistent)?,
                 &payload.index_slots()?,
@@ -1430,7 +1437,7 @@ impl Record {
             )
             .map_err(emission_error),
             None => super::preparation::emit_empty_index_at(
-                sink,
+                writer,
                 BaseAddress::ZERO,
                 self.data_measure.empty_index().ok_or_else(inconsistent)?,
                 &array.addresses,
@@ -1778,16 +1785,17 @@ fn group_header(
 ///
 /// # Errors
 ///
-/// Returns [`FormatError::Internal`] if output is already past `end`. Propagates sink errors.
+/// Returns [`Error::Format`] with [`FormatError::Internal`] if `writer` is past `end`.
+/// Propagates writer errors.
 fn pad(
-    sink: &mut impl ByteSink<Error = std::io::Error>,
+    writer: &mut impl ByteWriter<Error = std::io::Error>,
     end: PhysicalAddress,
 ) -> Result<(), Error> {
-    if end < sink.position() {
+    if end < writer.position() {
         return Err(inconsistent().into());
     }
-    while let Some(length) = sink.remaining_to(end)?.nonzero() {
-        sink.put_zeros(length.length().min(ByteLength::new(65_536)).to_usize()?)?;
+    while let Some(length) = writer.remaining_to(end)?.nonzero() {
+        writer.put_zeros(length.length().min(ByteLength::new(65_536)).to_usize()?)?;
     }
     Ok(())
 }
@@ -1807,7 +1815,7 @@ fn check_length(bytes: &[u8], span: Allocation) -> Result<(), FormatError> {
 fn emission_error(error: EmissionError<std::io::Error>) -> Error {
     match error {
         EmissionError::Format(error) => Error::Format(error),
-        EmissionError::Sink(error) => Error::Io(error),
+        EmissionError::Writer(error) => Error::Io(error),
     }
 }
 

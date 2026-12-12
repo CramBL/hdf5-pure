@@ -60,7 +60,7 @@ use crate::attribute::AttributeMessage;
 use crate::attribute_info::AttributeInfoMessage;
 use crate::attribute_policy::AttributePolicy;
 use crate::attribute_policy::AttributeStorage;
-use crate::byte_sink::ByteSink;
+use crate::byte_writer::ByteWriter;
 use crate::chunked_write::ChunkedLayout;
 use crate::chunked_write::CompressedChunkSet;
 use crate::convert::Narrow;
@@ -173,18 +173,18 @@ fn superblock_status(libver: LibVer) -> SuperblockStatus {
     }
 }
 
-/// Writes `superblock` to `sink` using a stack buffer.
+/// Writes `superblock` to `writer` using a stack buffer.
 ///
 /// # Errors
 ///
-/// Returns [`EmissionError::Sink`] if `sink` fails to write the bytes.
-fn put_superblock<S: ByteSink>(
-    sink: &mut S,
+/// Returns [`EmissionError::Writer`] if `writer` fails to write the bytes.
+fn put_superblock<W: ByteWriter>(
+    writer: &mut W,
     superblock: &write::Superblock,
-) -> Result<(), EmissionError<S::Error>> {
+) -> Result<(), EmissionError<W::Error>> {
     let mut bytes = [0; write::Superblock::MAX_ENCODED_SIZE];
     let len = superblock.write_into(&mut bytes)?;
-    sink.put(&bytes[..len]).map_err(EmissionError::Sink)
+    writer.put(&bytes[..len]).map_err(EmissionError::Writer)
 }
 
 /// The data-layout message version the given on-disk format emits for a
@@ -868,17 +868,18 @@ impl FileWriter {
 
     /// Emit the userblock region: the caller's content, then zeros out to `ub`.
     /// Callers have already checked that the content fits.
-    fn put_userblock<S: ByteSink>(
-        sink: &mut S,
+    fn put_userblock<W: ByteWriter>(
+        writer: &mut W,
         ub: usize,
         content: &[u8],
-    ) -> Result<(), EmissionError<S::Error>> {
+    ) -> Result<(), EmissionError<W::Error>> {
         if ub == 0 {
             return Ok(());
         }
-        sink.put(content).map_err(EmissionError::Sink)?;
-        sink.put_zeros(ub - content.len())
-            .map_err(EmissionError::Sink)
+        writer.put(content).map_err(EmissionError::Writer)?;
+        writer
+            .put_zeros(ub - content.len())
+            .map_err(EmissionError::Writer)
     }
 
     /// Sets the complete file-space configuration for the emitted File Space Info message.
@@ -1004,29 +1005,29 @@ impl FileWriter {
     ///
     /// # Errors
     ///
-    /// Returns the format errors of [`Self::finish_to_sink`] for preparation, layout, reservation,
+    /// Returns the format errors of [`Self::finish_to_writer`] for preparation, layout, reservation,
     /// or serialization failures.
     pub fn finish(self) -> Result<Vec<u8>, FormatError> {
         let mut buf = Vec::new();
-        self.finish_to_sink(&mut buf)
+        self.finish_to_writer(&mut buf)
             .map_err(EmissionError::into_format)?;
         Ok(buf)
     }
 
-    /// Assembles the file and writes it to `sink` in ascending-address order.
+    /// Assembles the file and writes it to `writer` in ascending-address order.
     ///
-    /// Buffered and streaming sinks receive byte-identical files. The writer reads a streamed
-    /// dataset's chunk bytes from its provider one chunk at a time.
+    /// Buffered and streaming [`ByteWriter`] implementations receive byte-identical files.
+    /// [`FileWriter`] reads a streamed dataset's chunk bytes from its provider one chunk at a time.
     ///
     /// # Errors
     ///
     /// Returns [`EmissionError::Format`] if planning or serialization fails, including capacity
-    /// errors from [`ByteSink::reserve`]. Returns [`EmissionError::Sink`] with the original output
+    /// errors from [`ByteWriter::reserve`]. Returns [`EmissionError::Writer`] with the original output
     /// error if a write fails. Either kind of failure can leave partially written output.
-    pub(crate) fn finish_to_sink<S: ByteSink>(
+    pub(crate) fn finish_to_writer<W: ByteWriter>(
         self,
-        sink: &mut S,
-    ) -> Result<(), EmissionError<S::Error>> {
+        writer: &mut W,
+    ) -> Result<(), EmissionError<W::Error>> {
         let widths = self.widths;
         let superblock_layout = ModernSuperblockLayout::new(widths);
         let superblock_size = superblock_layout.encoded_size();
@@ -1594,8 +1595,8 @@ impl FileWriter {
         // the chunk indices HDF5 1.10 introduced (extensible array, fixed array,
         // single chunk, implicit). The 1.8 format indexes chunks with a version 1
         // B-tree instead, which this crate reads but does not write, so there is
-        // no older encoding to fall back to. Refused as soon as the flattened
-        // datasets are known, which is still before any byte reaches the sink.
+        // no older encoding to fall back to. `FileWriter` rejects this combination once
+        // the flattened datasets are known, before writing any bytes to `writer`.
         //
         // A filter or an unlimited dimension arrives here too: both require
         // chunked storage, so `is_chunked` already covers them.
@@ -2356,9 +2357,9 @@ impl FileWriter {
                 eof_addr2,
                 root_group_addr,
             )?;
-            sink.reserve(ByteLength::new(eof_addr2.get()))?;
-            Self::put_userblock(sink, ub, &self.userblock_content)?;
-            put_superblock(sink, &superblock)?;
+            writer.reserve(ByteLength::new(eof_addr2.get()))?;
+            Self::put_userblock(writer, ub, &self.userblock_content)?;
+            put_superblock(writer, &superblock)?;
 
             let collections = core::iter::once(attr_collections.as_slice())
                 .chain(
@@ -2369,13 +2370,15 @@ impl FileWriter {
                 .flatten();
             for (address, collection) in paged_collection_addresses.iter().zip(collections) {
                 let physical = base.resolve(StoredAddress::new(*address))?;
-                sink.put_zeros(sink.remaining_to(physical)?.to_usize()?)
-                    .map_err(EmissionError::Sink)?;
-                sink.put(collection).map_err(EmissionError::Sink)?;
+                writer
+                    .put_zeros(writer.remaining_to(physical)?.to_usize()?)
+                    .map_err(EmissionError::Writer)?;
+                writer.put(collection).map_err(EmissionError::Writer)?;
             }
             let root_physical = base.resolve(root_group_addr)?;
-            sink.put_zeros(sink.remaining_to(root_physical)?.to_usize()?)
-                .map_err(EmissionError::Sink)?;
+            writer
+                .put_zeros(writer.remaining_to(root_physical)?.to_usize()?)
+                .map_err(EmissionError::Writer)?;
 
             // Root group OH + dense blob.
             let tables = LinkTables {
@@ -2405,12 +2408,12 @@ impl FileWriter {
                 )
                 .into());
             }
-            sink.put(&root_oh).map_err(EmissionError::Sink)?;
+            writer.put(&root_oh).map_err(EmissionError::Writer)?;
             if let Some(ref blob) = root_dense_blob {
-                sink.put(&blob.blob).map_err(EmissionError::Sink)?;
+                writer.put(&blob.blob).map_err(EmissionError::Writer)?;
             }
             if let Some(image) = &root_link_image {
-                sink.put(&image.bytes).map_err(EmissionError::Sink)?;
+                writer.put(&image.bytes).map_err(EmissionError::Writer)?;
             }
             // Group OHs + dense blobs.
             for (gi, g) in groups.iter().enumerate() {
@@ -2429,78 +2432,89 @@ impl FileWriter {
                     )
                     .into());
                 }
-                sink.put(&oh).map_err(EmissionError::Sink)?;
+                writer.put(&oh).map_err(EmissionError::Writer)?;
                 if let Some(ref blob) = group_dense_blobs[gi] {
-                    sink.put(&blob.blob).map_err(EmissionError::Sink)?;
+                    writer.put(&blob.blob).map_err(EmissionError::Writer)?;
                 }
                 if let Some(image) = &group_link_images[gi] {
-                    sink.put(&image.bytes).map_err(EmissionError::Sink)?;
+                    writer.put(&image.bytes).map_err(EmissionError::Writer)?;
                 }
             }
             // Committed datatype OHs, at the addresses their references name.
             for oh in &committed_oh {
-                sink.put(oh).map_err(EmissionError::Sink)?;
+                writer.put(oh).map_err(EmissionError::Writer)?;
             }
             // Dataset OHs + dense blobs.
             for (i, oh) in ds_oh_bytes.iter().enumerate() {
-                sink.put(oh).map_err(EmissionError::Sink)?;
+                writer.put(oh).map_err(EmissionError::Writer)?;
                 if let Some(ref dense) = ds_dense_blobs[i] {
-                    sink.put(&dense.blob).map_err(EmissionError::Sink)?;
+                    writer.put(&dense.blob).map_err(EmissionError::Writer)?;
                 }
             }
             for (index, array) in &arrays {
                 ds_layouts[*index]
                     .data
-                    .emit_array_at(sink, base, &array.addresses)?;
+                    .emit_array_at(writer, base, &array.addresses)?;
             }
             let mut tail = core::iter::once((ext_addr, real_ext_oh.as_slice()))
                 .chain(managers.iter().flatten().flat_map(EncodedManager::blocks))
                 .map(|(address, bytes)| {
                     Reservation::new(base, address, ByteLength::new(bytes.len().to_u64()), bytes)
                 });
-            Emission::new([&mut tail]).emit(sink, base.resolve(meta_end)?, |sink, bytes| {
-                sink.put(bytes).map_err(EmissionError::Sink)
+            Emission::new([&mut tail]).emit(writer, base.resolve(meta_end)?, |writer, bytes| {
+                writer.put(bytes).map_err(EmissionError::Writer)
             })?;
-            debug_assert_eq!(sink.position(), base.resolve(meta_end)?);
+            debug_assert_eq!(writer.position(), base.resolve(meta_end)?);
 
             // Raw data region: metadata page tail, then small data, DRAW tail,
             // large runs (with their fragments), padded to the page-aligned EOA.
-            sink.put_zeros(
-                raw_start
-                    .checked_distance_from(meta_end)
-                    .ok_or_else(|| {
-                        FormatError::Internal("raw data begins before metadata ends".into())
-                    })?
-                    .to_usize()?,
-            )
-            .map_err(EmissionError::Sink)?;
-            for &i in &small_indices {
-                let at = base.resolve(ds_layouts[i].data_addr)?;
-                debug_assert_eq!(sink.position(), at);
-                ds_layouts[i].data.emit_payload(sink, &all_ds[i].storage)?;
-            }
-            if small_raw_total > 0 {
-                sink.put_zeros(
-                    ((page_size.get() - small_raw_end.get() % page_size.get()) % page_size.get())
+            writer
+                .put_zeros(
+                    raw_start
+                        .checked_distance_from(meta_end)
+                        .ok_or_else(|| {
+                            FormatError::Internal("raw data begins before metadata ends".into())
+                        })?
                         .to_usize()?,
                 )
-                .map_err(EmissionError::Sink)?;
+                .map_err(EmissionError::Writer)?;
+            for &i in &small_indices {
+                let at = base.resolve(ds_layouts[i].data_addr)?;
+                debug_assert_eq!(writer.position(), at);
+                ds_layouts[i]
+                    .data
+                    .emit_payload(writer, &all_ds[i].storage)?;
+            }
+            if small_raw_total > 0 {
+                writer
+                    .put_zeros(
+                        ((page_size.get() - small_raw_end.get() % page_size.get())
+                            % page_size.get())
+                        .to_usize()?,
+                    )
+                    .map_err(EmissionError::Writer)?;
             }
             for &i in &large_indices {
-                let gap = sink.remaining_to(base.resolve(ds_layouts[i].data_addr)?)?;
-                sink.put_zeros(gap.to_usize()?)
-                    .map_err(EmissionError::Sink)?;
-                ds_layouts[i].data.emit_payload(sink, &all_ds[i].storage)?;
-                let end_rel = base.relative(sink.position())?.get();
-                sink.put_zeros(
-                    ((page_size.get() - end_rel % page_size.get()) % page_size.get()).to_usize()?,
-                )
-                .map_err(EmissionError::Sink)?;
+                let gap = writer.remaining_to(base.resolve(ds_layouts[i].data_addr)?)?;
+                writer
+                    .put_zeros(gap.to_usize()?)
+                    .map_err(EmissionError::Writer)?;
+                ds_layouts[i]
+                    .data
+                    .emit_payload(writer, &all_ds[i].storage)?;
+                let end_rel = base.relative(writer.position())?.get();
+                writer
+                    .put_zeros(
+                        ((page_size.get() - end_rel % page_size.get()) % page_size.get())
+                            .to_usize()?,
+                    )
+                    .map_err(EmissionError::Writer)?;
             }
-            let final_pad = sink.remaining_to(eof_addr2)?;
-            sink.put_zeros(final_pad.to_usize()?)
-                .map_err(EmissionError::Sink)?;
-            debug_assert_eq!(sink.position(), eof_addr2);
+            let final_pad = writer.remaining_to(eof_addr2)?;
+            writer
+                .put_zeros(final_pad.to_usize()?)
+                .map_err(EmissionError::Writer)?;
+            debug_assert_eq!(writer.position(), eof_addr2);
             return Ok(());
         }
 
@@ -2632,12 +2646,12 @@ impl FileWriter {
             root_group_addr,
         )?;
 
-        // Buffered sinks reserve the complete output capacity. Streaming sinks ignore the hint.
-        sink.reserve(ByteLength::new(eof_addr2.get()))?;
+        // Buffered writers reserve the complete output capacity. Streaming writers ignore the hint.
+        writer.reserve(ByteLength::new(eof_addr2.get()))?;
 
         // Userblock: the caller's header bytes, then zeros.
-        Self::put_userblock(sink, ub, &self.userblock_content)?;
-        put_superblock(sink, &superblock)?;
+        Self::put_userblock(writer, ub, &self.userblock_content)?;
+        put_superblock(writer, &superblock)?;
 
         /// Identifies borrowed bytes or a deferred dataset or group serialization.
         enum FileData<'a> {
@@ -2910,8 +2924,8 @@ impl FileWriter {
             &mut extension,
             &mut manager_blocks,
         ];
-        let emit = |sink: &mut S, emission| match emission {
-            FileData::Bytes(bytes) => sink.put(bytes).map_err(EmissionError::Sink),
+        let emit = |writer: &mut W, emission| match emission {
+            FileData::Bytes(bytes) => writer.put(bytes).map_err(EmissionError::Writer),
             FileData::Group(gi) => {
                 let g = &groups[gi];
                 let links = tables.links(&g.ds_indices, &g.committed_indices, &g.sub_group_indices);
@@ -2929,9 +2943,9 @@ impl FileWriter {
                     )
                     .into());
                 }
-                sink.put(&oh).map_err(EmissionError::Sink)
+                writer.put(&oh).map_err(EmissionError::Writer)
             }
-            FileData::Dataset(i) => ds_layouts[i].data.emit(sink, base, &all_ds[i].storage),
+            FileData::Dataset(i) => ds_layouts[i].data.emit(writer, base, &all_ds[i].storage),
         };
         if aggregated {
             let count = aggregate_collection_addresses.len()
@@ -2955,9 +2969,9 @@ impl FileWriter {
                 reservations.push(reservation?);
             }
             reservations.sort_unstable_by_key(Reservation::start);
-            Emission::new([&mut reservations.into_iter().map(Ok)]).emit(sink, eof_addr2, emit)?;
+            Emission::new([&mut reservations.into_iter().map(Ok)]).emit(writer, eof_addr2, emit)?;
         } else {
-            Emission::new(sources).emit(sink, eof_addr2, emit)?;
+            Emission::new(sources).emit(writer, eof_addr2, emit)?;
         }
 
         Ok(())

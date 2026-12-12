@@ -10,7 +10,7 @@ use hdf5_pure_io::__private as image_io;
 use rstest::rstest;
 use test_util::disk_log;
 
-use super::{BorrowedHandle, ByteStore, FileBackend, LoggedStore, PersistedHandle};
+use super::{FileBackend, LoggedStore, PersistedHandle, ProbingSource, StorageBackend};
 use crate::BaseAddress;
 use crate::DecodedStoredAddress;
 use crate::FileSpacePageSize;
@@ -60,12 +60,12 @@ fn opening_sources_preserve_read_failures(
     let path = test_util::temp::temp_path("truncated.h5");
     fs::write(&path, []).unwrap();
     let file = FileBackend::open(&path).unwrap();
-    let source = BorrowedHandle::new(&file, recorded_length);
+    let source = ProbingSource::new(&file, recorded_length);
     let error = if probe {
         source.finish(source.read_exact_at(0, 4).map_err(Error::from))
     } else {
         free_sections::PersistedManagerSource::read(
-            &PersistedHandle::from_borrowed(&source),
+            &PersistedHandle::from_probing_source(&source),
             FileRange::new(PhysicalAddress::new(0), 4).unwrap(),
         )
     }
@@ -110,7 +110,7 @@ fn completed_manager_acquisition_preserves_context_and_io(#[case] read: ManagerR
     let path = test_util::temp::temp_path("acquisition.h5");
     fs::write(&path, bytes).unwrap();
     let file = FileBackend::open(&path).unwrap();
-    let source = BorrowedHandle::new(&file, recorded_len);
+    let source = ProbingSource::new(&file, recorded_len);
     let info = FileSpaceInfoFields {
         strategy: FileSpaceStrategy::FsmAggr,
         persist: true,
@@ -122,7 +122,7 @@ fn completed_manager_acquisition_preserves_context_and_io(#[case] read: ManagerR
     }
     .build();
     let error = PersistedManagerSet::read(
-        &PersistedHandle::from_borrowed(&source),
+        &PersistedHandle::from_probing_source(&source),
         ImageFormat::new(widths, AddressMap::from_effective_base(BaseAddress::ZERO)),
         1024,
         &info,
