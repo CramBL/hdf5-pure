@@ -8,9 +8,7 @@ use crate::{
     FileSpaceSettings, FileSpaceStrategy, MaxExtent, SyncPolicy,
 };
 
-use super::{
-    Recording, Verdict, persisted_free_space_holds_nothing_live, recorded_eof_covers_the_file,
-};
+use super::support::{self, Recording, Verdict};
 
 #[rstest]
 #[case::single(Index::Single, 2, 4, 2, Payload::Unfiltered, false)]
@@ -102,11 +100,11 @@ fn append_keeps_the_published_extent_at_each_completed_write(
     recording.replay_every_prefix(
         directory.path(),
         |path| {
-            if let Err(reason) = recorded_eof_covers_the_file(path) {
+            if let Err(reason) = support::recorded_eof_covers_the_file(path) {
                 return Verdict::Silent(reason);
             }
             if paged {
-                match persisted_free_space_holds_nothing_live(path) {
+                match support::persisted_free_space_holds_nothing_live(path) {
                     Verdict::Clean => {}
                     other => return other,
                 }
