@@ -556,6 +556,22 @@ dependencies = [
 ]
 
 [[package]]
+name = "hdf5-pure-engine"
+version = "0.0.0"
+dependencies = [
+ "hdf5-pure-core",
+ "hdf5-pure-data",
+ "hdf5-pure-filter",
+ "hdf5-pure-format",
+ "hdf5-pure-fs",
+ "hdf5-pure-io",
+ "hdf5-pure-metadata",
+ "hdf5-pure-space",
+ "ndarray",
+ "sha2",
+]
+
+[[package]]
 name = "hdf5-pure-filter"
 version = "0.48.0"
 dependencies = [

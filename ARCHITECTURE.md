@@ -3,9 +3,11 @@
 ## Layers
 
 The workspace separates HDF5 semantics, byte representation, and file execution. Every portable
-crate below the facade builds with `no_std` and `alloc` and performs no filesystem I/O, with an
-optional `std` feature in `hdf5-pure-filter` and `hdf5-pure-io`. `hdf5-pure-fs` requires `std`
-and performs filesystem I/O. Each crate's README describes its scope in detail.
+crate below the facade builds with `no_std` and `alloc` and performs no filesystem I/O under its
+default features. `hdf5-pure-filter`, `hdf5-pure-io`, and `hdf5-pure-engine` define an optional
+`std` feature, and `hdf5-pure-engine` defines an optional `fs` feature that enables
+`hdf5-pure-fs`. `hdf5-pure-fs` requires `std` and performs filesystem I/O. Each crate's README
+describes its scope in detail.
 
 | Package | Responsibility | Depends on |
 |---|---|---|
@@ -14,9 +16,10 @@ and performs filesystem I/O. Each crate's README describes its scope in detail.
 | `hdf5-pure-format` | On-disk structures and their byte encodings | core |
 | `hdf5-pure-filter` | Filter algorithms and pipelines | core |
 | `hdf5-pure-metadata` | Metadata interpretation, traversal, resolution, and structural planning | core, format, filter |
-| `hdf5-pure-data` | Stored-value processing, selection, and chunk planning, still empty | Nothing |
+| `hdf5-pure-data` | Stored-value processing, selection, chunk planning, and output assembly | core, format, filter, metadata |
 | `hdf5-pure-io` | Portable storage I/O traits, caching, emission, and mutable byte images | core |
 | `hdf5-pure-fs` | OS file backends, deferred file creation, and advisory file locking | `hdf5-pure-core`, `hdf5-pure-io` |
+| `hdf5-pure-engine` | Portable HDF5 file reading, writing, editing, and repacking engine | core, space, format, filter, metadata, data, `hdf5-pure-io`, optional `hdf5-pure-fs` |
 | `hdf5-pure` | The public file API, storage access, editing, caching, durability, and MATLAB v7.3 support | core, space, format, filter, metadata, data, `hdf5-pure-io`, `hdf5-pure-fs` |
 
 The facade bridges the layers. It reads bytes from storage, turns persisted free-space managers
