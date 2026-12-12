@@ -1,6 +1,7 @@
 use rstest::rstest;
 
-use super::super::{CreationProperties, FreeSpaceOracleCheckpoint, PropertyValues, SectionMap};
+use super::super::checkpoint::{CreationProperties, FreeSpaceOracleCheckpoint, PropertyValues};
+use super::super::section_map::SectionMap;
 
 #[rstest]
 #[case::equal(vec![(4096, 1024)], vec![(4096, 1024)], 1024, "true", "yes", "0", ["1,024", "1,024", "1,024"])]

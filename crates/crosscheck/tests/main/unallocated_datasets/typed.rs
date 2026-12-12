@@ -16,7 +16,7 @@ use rstest::rstest;
 use test_util_hdf5::dataset::AppendMode;
 use test_util_hdf5::file;
 
-use super::Creation;
+use super::support::{self, Creation};
 
 #[rstest]
 #[case::numeric(-7_i32, 0_i32, -7_i32, 0_i32)]
@@ -120,9 +120,9 @@ fn typed_schemas_match_explicit_and_native_storage<T, N>(
         schema,
         Schema::EmptyUnlimited | Schema::FilteredEmptyUnlimited
     ) {
-        super::assert_deferred_layout(&typed_path, "schema");
-        super::assert_deferred_layout(&explicit_path, "schema");
-        super::assert_deferred_layout(&native_path, "schema");
+        support::assert_deferred_layout(&typed_path, "schema");
+        support::assert_deferred_layout(&explicit_path, "schema");
+        support::assert_deferred_layout(&native_path, "schema");
     }
 }
 
@@ -184,7 +184,7 @@ fn typed_fixed_elements_initialize_and_append_batches<T, N>(
         }
     }
     let original = std::fs::read(&path).unwrap();
-    super::assert_deferred_layout(&path, "schema");
+    support::assert_deferred_layout(&path, "schema");
     let access = || FileAccessProperties::new().with_sync_policy(sync);
     let file = File::open_rw_with_options(&path, access()).unwrap();
     let mut dataset = file.dataset("schema").unwrap();
@@ -197,7 +197,7 @@ fn typed_fixed_elements_initialize_and_append_batches<T, N>(
     drop(dataset);
     file.close().unwrap();
     assert_eq!(std::fs::read(&path).unwrap(), original);
-    super::assert_deferred_layout(&path, "schema");
+    support::assert_deferred_layout(&path, "schema");
     let native = libhdf5::File::open(&path).unwrap();
     let dataset = native.dataset("schema").unwrap();
     assert_eq!(

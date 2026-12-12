@@ -1,4 +1,6 @@
-//! Append modes shared by dataset tests.
+//! Dataset append modes and pure-Rust append helpers.
+
+use std::path::Path;
 
 use hdf5_pure::{Dataset, Error, File, H5Element};
 
@@ -65,4 +67,40 @@ impl AppendMode {
             }
         }
     }
+}
+
+/// Appends `values` to dataset `name` in place and closes the session before returning.
+///
+/// # Panics
+///
+/// Panics if opening the file or dataset, appending `values`, or closing the file fails.
+#[track_caller]
+pub fn pure_append<T: H5Element>(path: &Path, name: &str, values: &[T]) {
+    let file = File::open_rw(path).unwrap_or_else(|e| panic!("open {path:?}: {e}"));
+    file.dataset(name)
+        .unwrap_or_else(|e| panic!("open {name:?} in {path:?}: {e}"))
+        .append(values)
+        .unwrap_or_else(|e| panic!("append to {name:?} in {path:?}: {e}"));
+    file.close()
+        .unwrap_or_else(|e| panic!("close {path:?}: {e}"));
+}
+
+/// Appends `values` to dataset `name` through a staged append and commits the edit.
+///
+/// Committing a staged append rebuilds the dataset's chunk index.
+///
+/// # Panics
+///
+/// Panics if opening the file or dataset, staging the append, or committing the file fails.
+#[track_caller]
+pub fn pure_append_staged<T: H5Element>(path: &Path, name: &str, values: &[T]) {
+    let file = File::open_rw(path).unwrap_or_else(|e| panic!("open {path:?}: {e}"));
+    file.dataset(name)
+        .unwrap_or_else(|e| panic!("open {name:?} in {path:?}: {e}"))
+        .append_staged(|builder| {
+            builder.append(values);
+        })
+        .unwrap_or_else(|e| panic!("stage an append to {name:?} in {path:?}: {e}"));
+    file.commit()
+        .unwrap_or_else(|e| panic!("commit {path:?}: {e}"));
 }
