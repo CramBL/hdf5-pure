@@ -44,7 +44,7 @@ fn swmr_refresh_bounds_read_bytes_and_calls_on_large_dataset() {
             FileInner::open_swmr_source(
                 backend,
                 FileAccessProperties::new(),
-                OpenTarget::Path(&path),
+                OpenTarget::path(&path),
             )
             .unwrap(),
         ),
@@ -119,7 +119,7 @@ fn swmr_refresh_retries_transient_superblock_parse_failures(#[case] fault: Super
         FileAccessProperties::new().with_metadata_cache(MetadataCacheConfig::new(1 << 20));
     let mut file = File {
         inner: Arc::new(
-            FileInner::open_swmr_source(backend, properties, OpenTarget::Path(&path)).unwrap(),
+            FileInner::open_swmr_source(backend, properties, OpenTarget::path(&path)).unwrap(),
         ),
     };
     assert_eq!(
@@ -178,7 +178,7 @@ fn swmr_refresh_preserves_previous_state_after_exhausted_superblock_parse_retrie
         FileAccessProperties::new().with_metadata_cache(MetadataCacheConfig::new(1 << 20));
     let mut file = File {
         inner: Arc::new(
-            FileInner::open_swmr_source(backend, properties, OpenTarget::Path(&path)).unwrap(),
+            FileInner::open_swmr_source(backend, properties, OpenTarget::path(&path)).unwrap(),
         ),
     };
     assert_eq!(
@@ -224,7 +224,7 @@ fn swmr_refresh_preserves_previous_state_on_metadata_io_error() {
         FileAccessProperties::new().with_metadata_cache(MetadataCacheConfig::new(1 << 20));
     let mut file = File {
         inner: Arc::new(
-            FileInner::open_swmr_source(backend, properties, OpenTarget::Path(&path)).unwrap(),
+            FileInner::open_swmr_source(backend, properties, OpenTarget::path(&path)).unwrap(),
         ),
     };
     assert_eq!(
@@ -270,7 +270,7 @@ fn swmr_open_retries_transient_superblock_checksum_mismatch(#[case] cached: bool
             FileInner::open_swmr_source(
                 backend,
                 swmr_access_properties(cached),
-                OpenTarget::Path(&path),
+                OpenTarget::path(&path),
             )
             .unwrap(),
         ),
@@ -309,7 +309,7 @@ fn swmr_open_exhausts_retries_on_persistent_superblock_checksum_mismatch(#[case]
     let err = match FileInner::open_swmr_source(
         backend,
         swmr_access_properties(cached),
-        OpenTarget::Path(&path),
+        OpenTarget::path(&path),
     ) {
         Ok(_) => panic!("expected Error::Format({expected_error:?}), got Ok"),
         Err(err) => err,
@@ -342,7 +342,7 @@ fn swmr_dataset_read_retries_transient_chunk_index_checksum_mismatch(#[case] cac
             FileInner::open_swmr_source(
                 backend,
                 swmr_access_properties(cached),
-                OpenTarget::Path(&path),
+                OpenTarget::path(&path),
             )
             .unwrap(),
         ),
@@ -389,7 +389,7 @@ fn swmr_object_header_read_retries_transient_checksum_mismatch(#[case] cached: b
             FileInner::open_swmr_source(
                 backend,
                 swmr_access_properties(cached),
-                OpenTarget::Path(&path),
+                OpenTarget::path(&path),
             )
             .unwrap(),
         ),
@@ -430,7 +430,7 @@ fn swmr_dataset_read_exhausts_retries_on_persistent_chunk_index_checksum_mismatc
             FileInner::open_swmr_source(
                 backend,
                 swmr_access_properties(cached),
-                OpenTarget::Path(&path),
+                OpenTarget::path(&path),
             )
             .unwrap(),
         ),
@@ -471,7 +471,7 @@ fn swmr_open_retries_transient_sohm_table_checksum_mismatch(#[case] cached: bool
             FileInner::open_swmr_source(
                 backend,
                 swmr_access_properties(cached),
-                OpenTarget::Path(&path),
+                OpenTarget::path(&path),
             )
             .unwrap(),
         ),
@@ -520,7 +520,7 @@ fn swmr_post_open_read_stops_on_first_io_error() {
             FileInner::open_swmr_source(
                 backend,
                 swmr_access_properties(true),
-                OpenTarget::Path(&path),
+                OpenTarget::path(&path),
             )
             .unwrap(),
         ),
@@ -552,7 +552,7 @@ fn swmr_post_open_read_stops_on_first_invalid_extensible_array_signature() {
             FileInner::open_swmr_source(
                 backend,
                 swmr_access_properties(true),
-                OpenTarget::Path(&path),
+                OpenTarget::path(&path),
             )
             .unwrap(),
         ),
@@ -583,7 +583,7 @@ fn swmr_open_stops_on_first_io_error() {
     let err = match FileInner::open_swmr_source(
         backend,
         swmr_access_properties(true),
-        OpenTarget::Path(&path),
+        OpenTarget::path(&path),
     ) {
         Ok(_) => panic!("expected FormatError::Source, got Ok"),
         Err(err) => err,

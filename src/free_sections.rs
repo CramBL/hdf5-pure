@@ -40,13 +40,6 @@ pub struct ReusableSpaceStats {
 }
 
 impl ReusableSpaceStats {
-    pub(crate) fn new(logical_size: ByteLength, reusable_free_bytes: ByteLength) -> Self {
-        Self {
-            logical_size,
-            reusable_free_bytes,
-        }
-    }
-
     /// Returns the session's file-image length in bytes at the time of the snapshot.
     ///
     /// Includes the userblock prefix and any trailing bytes. This equals
@@ -106,6 +99,19 @@ impl fmt::Debug for ReusableSpaceStats {
     }
 }
 
+pub trait ReusableSpaceStatsExt {
+    fn new(logical_size: ByteLength, reusable_free_bytes: ByteLength) -> Self;
+}
+
+impl ReusableSpaceStatsExt for ReusableSpaceStats {
+    fn new(logical_size: ByteLength, reusable_free_bytes: ByteLength) -> Self {
+        Self {
+            logical_size,
+            reusable_free_bytes,
+        }
+    }
+}
+
 /// The free sections recorded in a file's persisted managers.
 ///
 /// [`File::persisted_free_sections`](crate::File::persisted_free_sections) returns this report
@@ -122,27 +128,6 @@ pub struct PersistedFreeSections {
 }
 
 impl PersistedFreeSections {
-    /// Reads every defined manager and checks the combined sections and metadata allocations.
-    ///
-    /// Verifies header and section-list checksums regardless of the `checksum` feature.
-    ///
-    /// # Errors
-    ///
-    /// Returns [`FreeSectionsError::Overlap`] if free sections overlap within or across managers.
-    /// Returns [`FreeSectionsError::Format`] for malformed or unsupported metadata, source
-    /// read failures, duplicate manager addresses, overlapping metadata allocations, sections
-    /// beyond the logical end of file, or arithmetic overflow.
-    pub(crate) fn read(
-        view: PhysicalView<impl ReadAt<PhysicalAddress> + Copy>,
-        stored_eof: u64,
-        info: &FileSpaceInfo,
-    ) -> Result<Self, FreeSectionsError> {
-        Ok(
-            PersistedManagerSet::read(view.reader(), view.format(), stored_eof, info)?
-                .into_report(),
-        )
-    }
-
     /// Returns the defined managers in ascending slot order.
     ///
     /// Includes defined managers with zero sections and omits undefined manager slots.
@@ -172,6 +157,27 @@ impl PersistedFreeSections {
     /// statistic can differ from this allocation count.
     pub const fn manager_metadata_bytes(&self) -> u64 {
         self.manager_metadata_bytes
+    }
+}
+
+pub trait PersistedFreeSectionsExt: Sized {
+    fn read(
+        view: PhysicalView<impl ReadAt<PhysicalAddress> + Copy>,
+        stored_eof: u64,
+        info: &FileSpaceInfo,
+    ) -> Result<Self, FreeSectionsError>;
+}
+
+impl PersistedFreeSectionsExt for PersistedFreeSections {
+    fn read(
+        view: PhysicalView<impl ReadAt<PhysicalAddress> + Copy>,
+        stored_eof: u64,
+        info: &FileSpaceInfo,
+    ) -> Result<Self, FreeSectionsError> {
+        Ok(
+            PersistedManagerSet::read(view.reader(), view.format(), stored_eof, info)?
+                .into_report(),
+        )
     }
 }
 
@@ -360,27 +366,6 @@ pub struct FreeSections<A> {
 }
 
 impl<A> FreeSections<A> {
-    /// Sorts disjoint sections by address and computes their total length.
-    ///
-    /// # Errors
-    ///
-    /// Returns [`FreeSectionsError::Overlap`] if two sections overlap, including duplicates.
-    /// Returns [`FreeSectionsError::Format`] with [`FormatError::OffsetOverflow`] if the sum
-    /// of section lengths exceeds [`u64::MAX`].
-    pub(crate) fn new(mut sections: Vec<FreeSection<A>>) -> Result<Self, FreeSectionsError>
-    where
-        A: Address,
-    {
-        let free_bytes = persisted_free_sections::sort_and_check_sections(
-            &mut sections,
-            FreeSection::non_empty_range,
-        )?;
-        Ok(Self {
-            sections,
-            free_bytes,
-        })
-    }
-
     const fn from_checked(sections: Vec<FreeSection<A>>, free_bytes: u64) -> Self {
         Self {
             sections,
@@ -401,6 +386,23 @@ impl<A> FreeSections<A> {
     /// Returns the sum of all section lengths in bytes.
     pub const fn free_bytes(&self) -> u64 {
         self.free_bytes
+    }
+}
+
+pub trait FreeSectionsExt<A>: Sized {
+    fn new(sections: Vec<FreeSection<A>>) -> Result<Self, FreeSectionsError>;
+}
+
+impl<A: Address> FreeSectionsExt<A> for FreeSections<A> {
+    fn new(mut sections: Vec<FreeSection<A>>) -> Result<Self, FreeSectionsError> {
+        let free_bytes = persisted_free_sections::sort_and_check_sections(
+            &mut sections,
+            FreeSection::non_empty_range,
+        )?;
+        Ok(Self {
+            sections,
+            free_bytes,
+        })
     }
 }
 
@@ -429,21 +431,6 @@ pub struct FreeSection<A> {
 }
 
 impl<A> FreeSection<A> {
-    /// Constructs a section with a positive length and a representable exclusive end.
-    ///
-    /// # Errors
-    ///
-    /// Returns [`FormatError::InvalidFreeSpaceManager`] if `length` is zero, or
-    /// [`FormatError::OffsetOverflow`] if the end address exceeds [`u64::MAX`].
-    pub(crate) fn new(address: A, length: u64) -> Result<Self, FormatError>
-    where
-        A: Address,
-    {
-        Ok(Self::from_range(
-            persisted_free_sections::check_free_section_range(address, length)?,
-        ))
-    }
-
     const fn from_range(range: NonEmptyRange<A>) -> Self {
         Self { range }
     }
@@ -484,6 +471,18 @@ impl<A> FreeSection<A> {
         A: Address,
     {
         self.range.range()
+    }
+}
+
+pub trait FreeSectionExt<A>: Sized {
+    fn new(address: A, length: u64) -> Result<Self, FormatError>;
+}
+
+impl<A: Address> FreeSectionExt<A> for FreeSection<A> {
+    fn new(address: A, length: u64) -> Result<Self, FormatError> {
+        Ok(Self::from_range(
+            persisted_free_sections::check_free_section_range(address, length)?,
+        ))
     }
 }
 

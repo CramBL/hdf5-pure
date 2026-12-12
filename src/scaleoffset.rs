@@ -31,8 +31,13 @@ pub enum ScaleOffset {
     FloatDScale(i32),
 }
 
-impl ScaleOffset {
-    pub(crate) fn from_filter_mode(mode: hdf5_pure_filter::__private::ScaleOffset) -> Self {
+pub trait ScaleOffsetExt: Sized {
+    fn from_filter_mode(mode: hdf5_pure_filter::__private::ScaleOffset) -> Self;
+    fn to_filter_mode(self) -> hdf5_pure_filter::__private::ScaleOffset;
+}
+
+impl ScaleOffsetExt for ScaleOffset {
+    fn from_filter_mode(mode: hdf5_pure_filter::__private::ScaleOffset) -> Self {
         match mode {
             hdf5_pure_filter::__private::ScaleOffset::Integer(bits) => Self::Integer(bits),
             hdf5_pure_filter::__private::ScaleOffset::FloatDScale(decimals) => {
@@ -41,7 +46,7 @@ impl ScaleOffset {
         }
     }
 
-    pub(crate) fn to_filter_mode(self) -> hdf5_pure_filter::__private::ScaleOffset {
+    fn to_filter_mode(self) -> hdf5_pure_filter::__private::ScaleOffset {
         match self {
             Self::Integer(bits) => hdf5_pure_filter::__private::ScaleOffset::Integer(bits),
             Self::FloatDScale(decimals) => {

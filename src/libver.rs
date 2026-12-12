@@ -79,20 +79,24 @@ impl LibVer {
         }
     }
 
-    /// Returns the newest supported superblock and layout profile permitted by `bounds`.
-    ///
-    /// Uses [`WRITER_DEFAULT`](Self::WRITER_DEFAULT) when bounds are omitted or when the lower
-    /// bound exceeds that profile. [`WritableTarget::with_datatypes`] checks datatype requirements
-    /// against the explicit upper bound.
-    ///
-    /// # Errors
-    ///
-    /// Returns
-    /// [`FormatError::LibverBoundsUnsatisfiable`](crate::FormatError::LibverBoundsUnsatisfiable)
-    /// if the bounds are inverted or the upper bound is [`Earliest`](Self::Earliest).
-    pub(crate) fn resolve_writable(
-        bounds: Option<(LibVer, LibVer)>,
-    ) -> Result<LibVer, crate::error::FormatError> {
+    /// A short, stable label for diagnostics (e.g. error messages).
+    pub fn name(self) -> &'static str {
+        match self {
+            LibVer::Earliest => "earliest",
+            LibVer::V18 => "v1.8",
+            LibVer::V110 => "v1.10",
+            LibVer::V112 => "v1.12",
+            LibVer::V114 => "v1.14",
+        }
+    }
+}
+
+pub trait LibVerExt: Sized {
+    fn resolve_writable(bounds: Option<(Self, Self)>) -> Result<Self, crate::error::FormatError>;
+}
+
+impl LibVerExt for LibVer {
+    fn resolve_writable(bounds: Option<(Self, Self)>) -> Result<Self, crate::error::FormatError> {
         let Some((low, high)) = bounds else {
             return Ok(LibVer::WRITER_DEFAULT);
         };
@@ -114,17 +118,6 @@ impl LibVer {
             requested_low: low.name(),
             requested_high: high.name(),
         })
-    }
-
-    /// A short, stable label for diagnostics (e.g. error messages).
-    pub fn name(self) -> &'static str {
-        match self {
-            LibVer::Earliest => "earliest",
-            LibVer::V18 => "v1.8",
-            LibVer::V110 => "v1.10",
-            LibVer::V112 => "v1.12",
-            LibVer::V114 => "v1.14",
-        }
     }
 }
 
@@ -221,7 +214,7 @@ impl ContentVersion {
 
 #[cfg(test)]
 mod tests {
-    use super::LibVer;
+    use super::{LibVer, LibVerExt};
     use crate::error::FormatError;
 
     /// Unbounded, and any bound admitting the 1.10 format, resolve to it.

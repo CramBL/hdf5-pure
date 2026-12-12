@@ -40,6 +40,7 @@ use crate::edit::WriteEngine;
 use crate::edit::context::FileContext;
 use crate::extensible_array;
 use crate::free_sections::PersistedFreeSections;
+use crate::free_sections::PersistedFreeSectionsExt;
 use crate::message_type::MessageType;
 use crate::source;
 use crate::source::BytesSource;

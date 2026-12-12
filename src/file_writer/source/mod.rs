@@ -63,9 +63,10 @@ use crate::file_space_info::DEFAULT_THRESHOLD;
 use crate::file_space_info::FileSpaceStrategy;
 use crate::free_space_manager::EncodedManager;
 use crate::libver::LibVer;
+use crate::libver::LibVerExt;
 use crate::libver::WritableTarget;
 use crate::link_info::LinkInfoMessage;
-use crate::link_phase_change::{LinkPhaseChange, LinkStorage};
+use crate::link_phase_change::{LinkPhaseChange, LinkPhaseChangeExt, LinkStorage};
 use crate::object_path::ObjectPathBuf;
 use crate::object_path::ObjectTarget;
 use crate::shared_message::DatatypeLocation;
@@ -1881,6 +1882,7 @@ mod tests {
     use crate::file_writer;
     #[cfg(any(target_arch = "x86_64", target_arch = "aarch64"))]
     use crate::free_space_manager::EncodedManager;
+    use crate::link_phase_change::LinkPhaseChangeExt;
     use crate::object_path::ObjectPathBuf;
     use crate::type_builders::DatasetBuilder;
 

@@ -7,6 +7,7 @@ use hdf5_pure_space::__private::{AdmittedFreeSnapshot, FreeList};
 use crate::address::StoredAddress;
 use crate::error::FormatError;
 use crate::free_sections::ReusableSpaceStats;
+use crate::free_sections::ReusableSpaceStatsExt;
 use crate::free_space_manager::ManagerProjection;
 use crate::width::FormatWidths;
 

@@ -12,9 +12,6 @@ use hdf5_pure_core::__private::ByteLength;
 use hdf5_pure_format::__private::Encode;
 use hdf5_pure_format::__private::FreeSection;
 use hdf5_pure_format::__private::FreeSpaceManagerHeaderEncoding;
-use hdf5_pure_format::__private::SECTION_CLASS_LARGE;
-use hdf5_pure_format::__private::SECTION_CLASS_SIMPLE;
-use hdf5_pure_format::__private::SECTION_CLASS_SMALL;
 use hdf5_pure_format::__private::SectionInfoCounts;
 use hdf5_pure_format::__private::write;
 use hdf5_pure_space::__private::Extent;
@@ -24,8 +21,7 @@ use crate::address::StoredAddress;
 use crate::address::StoredAddressExt;
 use crate::convert::Narrow;
 use crate::error::FormatError;
-use crate::file_space_info::FileSpaceStrategy;
-use crate::file_space_info::NUM_FILE_FSM_MANAGERS;
+use crate::file_space_info::{self, FileSpaceStrategy, NUM_FILE_FSM_MANAGERS};
 use crate::width::FormatWidths;
 
 /// Returns the semantic kind represented by File Space Info manager `slot` for `strategy`.
@@ -152,7 +148,7 @@ impl ManagerPlan {
             if header.range().overlaps(section_list.range()) {
                 return Err(FormatError::Internal("manager allocations overlap".into()));
             }
-            slots[manager_wire(*kind).0] = header.start();
+            slots[file_space_info::manager_wire(*kind).0] = header.start();
             end_of_managers = end_of_managers.max(header.end()).max(section_list.end());
         }
         Ok(Self {
@@ -570,7 +566,7 @@ impl ProjectedManager {
     /// measuring the section list of a manager that fails [`write::FreeSpaceManager::new`].
     fn new(manager: &ManagerSections, widths: FormatWidths) -> Result<Self, FormatError> {
         let kind = manager.kind();
-        let (slot, class) = manager_wire(kind);
+        let (slot, class) = file_space_info::manager_wire(kind);
         let section_count = manager.sections().len().to_u64();
         let checked_manager = write::FreeSpaceManager::new(
             widths,
@@ -655,26 +651,6 @@ pub(crate) fn manager_blocks_len(
     Ok(ManagerProjection::from_managers(widths, managers)?.encoded_len())
 }
 
-/// Returns the File Space Info slot and section class for `kind`.
-// The writer writes flat sections in DRAW to preserve unused space through native raw appends.
-// The C library persists non-self-referential managers in `H5MF_settle_raw_data_fsm`
-// (`H5MF.c`, HDF5 2.2.0).
-pub(crate) fn manager_wire(kind: ManagerKind) -> (usize, u8) {
-    match kind {
-        ManagerKind::Flat => (DRAW_MANAGER_SLOT, SECTION_CLASS_SIMPLE),
-        ManagerKind::PagedLargeGeneric => (6, SECTION_CLASS_LARGE),
-        ManagerKind::PagedSmallMetadata => (0, SECTION_CLASS_SMALL),
-        ManagerKind::PagedSmallRaw => (DRAW_MANAGER_SLOT, SECTION_CLASS_SMALL),
-    }
-}
-
-/// The zero-based slot for the small DRAW manager in a version 1 File Space Info message.
-///
-/// Defined in "The File Space Info Message" of the [format specification, version 4.0][spec].
-///
-/// [spec]: https://support.hdfgroup.org/documentation/hdf5/latest/_f_m_t4.html#subsubsec_fmt4_dataobject_hdr_msg_fsinfo
-const DRAW_MANAGER_SLOT: usize = 2;
-
 /// Places `managers` contiguously from `start` using their HDF5 wire slots and section classes.
 ///
 /// Uses each manager's kind to select its File Space Info slot and `FSSE` section class.
@@ -698,6 +674,7 @@ pub(crate) fn plan_managers(
 mod tests {
     use hdf5_pure_core::__private::ByteLength;
     use hdf5_pure_format::__private::FreeSpaceManagerHeader;
+    use hdf5_pure_format::__private::{SECTION_CLASS_LARGE, SECTION_CLASS_SMALL};
     use hdf5_pure_space::__private::{Extent, FreeList, SessionSpace};
     use rstest::rstest;
     use test_util::free_space;
