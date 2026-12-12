@@ -46,7 +46,7 @@ jobs:
           github-token: ${{ github.token }}
 
       - name: Install groma
-        uses: taiki-e/install-action@8cca0918f8471c33515202b73f56ab27f2bed283 # v2.87.29
+        uses: taiki-e/install-action@6b1983e84476c97f6b18dcdbcd440e2c7b9cb579 # v2.91.0
         with:
           tool: groma@0.3.0
 
