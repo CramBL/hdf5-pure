@@ -44,4 +44,5 @@ fn detached_retained_owners_preserve_shared_heap_collections() {
                 start + extent.len().get() <= parent || start >= parent + 4_096
             })
     );
+    drop(engine);
 }

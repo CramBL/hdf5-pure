@@ -107,9 +107,9 @@ package(hdf5-pure-crosscheck) & (
     test(/^owned_append::/) |
     test(/^owned_swmr::/) |
     test(/^swmr_append::/) |
+    test(/^swmr_reader::/) |
     test(/^swmr_refresh::/) |
-    test(/^swmr_successive_readers::/) |
-    test(/^test_util::swmr_reader::/)
+    test(/^swmr_successive_readers::/)
 ) | (package(hdf5-pure) & (test(/^edit::native_crosschecks::append_inspection::/) | test(/^chunk_index_inplace::tests::native_crosschecks::/)))
 '''
 test-group = "append"
@@ -176,8 +176,8 @@ package(hdf5-pure-crosscheck) & (
     test(/^width_workload::/)
 ) | (package(hdf5-pure) & (
     test(/^edit::native_crosschecks::/) |
-    test(/^edit::commit::public_counts::native_crosschecks::/) |
-    test(/^edit::commit::public_heap_compaction::native_crosschecks::/) |
+    test(/^edit::commit::tests::count_publication::native_crosschecks::/) |
+    test(/^edit::commit::tests::heap_compaction::native_crosschecks::/) |
     test(/^edit::observations::tests::widths::native_crosschecks::/) |
     test(/^edit::attributes::native_crosschecks::/) |
     test(/^edit::dataset::native_crosschecks::/) |

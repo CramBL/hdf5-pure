@@ -5,9 +5,9 @@ use test_util::datatype;
 use test_util::disk_log::{self, DiskOp, FailurePoint, IoEvent, IoOutcome};
 use test_util::object_header::{Message, MessageType, v1};
 
-use super::postpublication::{FieldWrite, assert_quarantined, root_range};
+use super::postpublication::{self, FieldWrite};
 use super::prepublication::{Prefix, Schedule};
-use super::{stage, type_header, write_count_users};
+use super::support;
 use crate::{Error, File, FileAccessProperties, FileLocking};
 
 #[rstest]
@@ -34,14 +34,14 @@ fn published_count_failures_restore_complete_v1_v2_headers_and_earlier_batch_ent
     let targets = case.targets();
     let path = test_util::temp::temp_path("count-batch.h5");
     let headers = (0..targets).map(|_| version.header(3)).collect::<Vec<_>>();
-    let (addresses, _) = write_count_users(&path, &headers, true);
+    let (addresses, _) = support::write_count_users(&path, &headers, true);
     let control_path = test_util::temp::temp_path("count-batch-control.h5");
     std::fs::copy(&path, &control_path).unwrap();
     let properties = FileAccessProperties::new()
         .with_locking(FileLocking::Disabled)
         .with_page_buffer_size(0);
     let reference = File::open_rw_with_options(&control_path, properties).unwrap();
-    let before_control = std::fs::read(&control_path).unwrap();
+    let before_control = reference.disk_bytes().unwrap();
     for &address in &addresses {
         version.assert_header(&before_control, address, &version.header(3));
     }
@@ -49,7 +49,7 @@ fn published_count_failures_restore_complete_v1_v2_headers_and_earlier_batch_ent
     disk_log::start();
     reference.commit().unwrap();
     let recording = disk_log::finish();
-    let published = std::fs::read(&control_path).unwrap();
+    let published = reference.disk_bytes().unwrap();
     let publication = recording
         .events
         .iter()
@@ -105,7 +105,7 @@ fn published_count_failures_restore_complete_v1_v2_headers_and_earlier_batch_ent
     };
     assert!(schedule.event() > publication);
     let file = File::open_rw_with_options(&path, properties).unwrap();
-    let before = std::fs::read(&path).unwrap();
+    let before = file.disk_bytes().unwrap();
     stage_batch(&file, targets);
     disk_log::start();
     schedule.inject(&recording);
@@ -152,7 +152,7 @@ fn published_count_failures_restore_complete_v1_v2_headers_and_earlier_batch_ent
         }
     }
     version.assert_header(&issued, last, &expected);
-    let after = std::fs::read(&path).unwrap();
+    let after = file.disk_bytes().unwrap();
     let mut replay = before;
     for operation in &failed.operations {
         operation.apply(&mut replay);
@@ -162,7 +162,7 @@ fn published_count_failures_restore_complete_v1_v2_headers_and_earlier_batch_ent
         panic!("missing publication");
     };
     assert_eq!(&after[..requested], &published[..requested]);
-    let root = root_range(&published);
+    let root = postpublication::root_range(&published);
     assert_eq!(&after[root.clone()], &published[root.clone()]);
     let sections = file.reusable_free_sections().unwrap();
     for range in addresses
@@ -206,7 +206,7 @@ fn published_count_failures_restore_complete_v1_v2_headers_and_earlier_batch_ent
         }
     );
     assert_batch_values(&file, targets);
-    assert_quarantined(&file, &path, &after);
+    postpublication::assert_quarantined(&file, &after);
     drop(file);
     File::clear_status_flags(&path).unwrap();
     let reopened = File::open(&path).unwrap();
@@ -260,7 +260,7 @@ impl Version {
                     .message(Message::new(MessageType::DATATYPE, &datatype))
                     .build()
             }
-            Self::Two => type_header(count),
+            Self::Two => support::type_header(count),
         }
     }
 
@@ -279,7 +279,7 @@ impl Version {
 }
 
 fn stage_batch(file: &File, targets: usize) {
-    stage(file, 1, true, false);
+    support::stage(file, 1, true, false);
     for index in 1..targets {
         file.copy(&format!("source{index}"), &format!("copy{index}"))
             .unwrap();

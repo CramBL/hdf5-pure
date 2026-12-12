@@ -1,85 +1,35 @@
 use std::ops::Range;
 use std::path::Path;
 
-use rstest::rstest;
 use test_util::datatype;
-use test_util::disk_log::{self, DiskOp};
+use test_util::disk_log::DiskOp;
+use test_util::global_heap::Object;
 use test_util::object_header::v2::Header;
 use test_util::object_header::{Message, MessageFlags, MessageType};
 use test_util::superblock;
-use test_util_hdf5::global_heap_fixture::{Fixture, Form};
+use test_util_hdf5::global_heap_fixture::{self, Fixture, Form};
 
-use crate::{AttrValue, File, FileAccessProperties, FileLocking};
+use crate::{AttrValue, File};
 
-mod batch;
-mod continuation;
-#[test_util_hdf5::hdf5_1_10_tests]
-mod native_crosschecks;
-mod page;
-mod postpublication;
-mod prepublication;
-
-#[rstest]
-#[case::increase(2, false, false, 3)]
-#[case::decrease(1, true, false, 2)]
-#[case::balanced(1, false, false, 2)]
-#[case::removed_dataset_user(1, false, true, 2)]
-fn public_commits_order_source_counts_around_tree_publication(
-    #[case] copies: usize,
-    #[case] extra_alias: bool,
-    #[case] remove_source: bool,
-    #[case] count: u32,
-) {
-    let path = test_util::temp::temp_path("public-count-ordering.h5");
-    let original = if extra_alias { 3 } else { 2 };
-    let fixture = CountFile::write(&path, original, extra_alias);
-    let file = File::open_rw_with_options(
-        &path,
-        FileAccessProperties::new()
-            .with_locking(FileLocking::Disabled)
-            .with_page_buffer_size(0),
-    )
-    .unwrap();
-    let before = std::fs::read(&path).unwrap();
-    fixture.assert_header(&before, original);
-    assert_eq!(file.dataset("source").unwrap().read_f64().unwrap(), [17.0]);
-    stage(&file, copies, extra_alias, remove_source);
-    disk_log::start();
-    file.commit().unwrap();
-    let recording = disk_log::finish();
-    assert!(!file.has_staged_edits());
-    let after = std::fs::read(&path).unwrap();
-    fixture.assert_publication(&before, &recording.operations, &after, count);
-    let sections = file.reusable_free_sections().unwrap();
-    assert!(sections.sections().iter().all(|section| {
-        section.end_address().get() <= fixture.target
-            || section.address().get() >= fixture.target + type_header(count).len() as u64
-    }));
-    assert!(sections.sections().iter().any(|section| {
-        section.address().get() <= fixture.removed.start
-            && section.end_address().get() >= fixture.removed.end
-    }));
-    assert_values(&file, copies, remove_source);
-    file.close().unwrap();
-    let file = File::open(&path).unwrap();
-    assert_values(&file, copies, remove_source);
-    file.close().unwrap();
-    fixture.assert_header(&std::fs::read(&path).unwrap(), count);
+#[derive(Clone, Copy, Debug)]
+pub(super) enum CountContents {
+    HeapBearing,
+    Numeric,
 }
 
-struct CountFile {
-    target: u64,
-    original: u32,
-    removed: Range<u64>,
+pub(super) struct CountFile {
+    pub(super) target: u64,
+    pub(super) original: u32,
+    pub(super) removed: Range<u64>,
     heap: Option<u64>,
 }
 
 impl CountFile {
-    fn write(path: &Path, original: u32, extra_alias: bool) -> Self {
+    pub(super) fn write(path: &Path, original: u32, extra_alias: bool) -> Self {
         Self::with_contents(path, original, extra_alias, CountContents::Numeric)
     }
 
-    fn with_contents(
+    pub(super) fn with_contents(
         path: &Path,
         original: u32,
         extra_alias: bool,
@@ -97,7 +47,7 @@ impl CountFile {
         }
     }
 
-    fn stage(&self, file: &File, copies: usize, extra_alias: bool, remove_source: bool) {
+    pub(super) fn stage(&self, file: &File, copies: usize, extra_alias: bool, remove_source: bool) {
         stage(file, copies, extra_alias, remove_source);
         if self.heap.is_some() {
             file.dataset("heap")
@@ -107,17 +57,23 @@ impl CountFile {
         }
     }
 
-    fn assert_values(&self, file: &File, copies: usize, remove_source: bool) {
+    pub(super) fn assert_values(&self, file: &File, copies: usize, remove_source: bool) {
         assert_values_with_heap(file, copies, remove_source, self.heap.is_some());
     }
 
-    fn assert_header(&self, bytes: &[u8], count: u32) {
+    pub(super) fn assert_header(&self, bytes: &[u8], count: u32) {
         let start = usize::try_from(self.target).unwrap();
         let expected = type_header(count);
         assert_eq!(&bytes[start..start + expected.len()], expected);
     }
 
-    fn assert_publication(&self, before: &[u8], writes: &[DiskOp], after: &[u8], count: u32) {
+    pub(super) fn assert_publication(
+        &self,
+        before: &[u8],
+        writes: &[DiskOp],
+        after: &[u8],
+        count: u32,
+    ) {
         let publication = writes
             .iter()
             .position(|operation| matches!(operation, DiskOp::Write { offset: 0, .. }))
@@ -184,7 +140,7 @@ impl CountFile {
     }
 }
 
-fn write_count_users(
+pub(super) fn write_count_users(
     path: &Path,
     headers: &[Vec<u8>],
     extra_alias: bool,
@@ -192,10 +148,72 @@ fn write_count_users(
     write_count_users_with_contents(path, headers, extra_alias, CountContents::Numeric)
 }
 
-#[derive(Clone, Copy, Debug)]
-enum CountContents {
-    Numeric,
-    HeapBearing,
+pub(super) fn append_count_user(
+    fixture: &mut Fixture,
+    header: &[u8],
+    index: usize,
+    extra_alias: bool,
+) -> u64 {
+    let target = if index == 0 {
+        fixture.image.append(header)
+    } else {
+        fixture.image.append_aligned(header, 4_096)
+    } as u64;
+    let suffix = if index == 0 {
+        String::new()
+    } else {
+        index.to_string()
+    };
+    fixture.link(&format!("type{suffix}"), target);
+    if extra_alias {
+        fixture.link(&format!("alias{suffix}"), target);
+    }
+    let mut messages =
+        Form::CompactDataset.messages(fixture, &crate::make_f64_type(), &17_f64.to_le_bytes());
+    *messages
+        .iter_mut()
+        .find(|message| message.msg_type == MessageType::DATATYPE)
+        .unwrap() = Message::new(
+        MessageType::DATATYPE,
+        &datatype::committed_reference(target),
+    )
+    .with_flags(MessageFlags::SHARED);
+    fixture.object(&format!("source{suffix}"), messages);
+    target
+}
+
+pub(super) fn stage(file: &File, copies: usize, extra_alias: bool, remove_source: bool) {
+    for index in 0..copies {
+        file.copy("source", &format!("copy{index}")).unwrap();
+    }
+    file.root().delete("type").unwrap();
+    file.root().delete("dead").unwrap();
+    if extra_alias {
+        file.root().delete("alias").unwrap();
+    }
+    if remove_source {
+        file.root().delete("source").unwrap();
+    } else {
+        file.dataset("value")
+            .unwrap()
+            .write_staged(|builder| {
+                builder.with_f64_data(&[31.0]);
+            })
+            .unwrap();
+    }
+}
+
+pub(super) fn assert_values(file: &File, copies: usize, remove_source: bool) {
+    assert_values_with_heap(file, copies, remove_source, false);
+}
+
+pub(super) fn type_header(count: u32) -> Vec<u8> {
+    Header::new()
+        .messages([
+            Message::reference_count(count),
+            Message::new(MessageType::DATATYPE, &datatype::f64_le()),
+        ])
+        .build()
 }
 
 fn write_count_users_with_contents(
@@ -230,73 +248,18 @@ fn write_count_users_with_contents(
 }
 
 fn append_heap_owner(fixture: &mut Fixture) {
-    use test_util::global_heap::Object;
     let parent = fixture.collection(&[Object::new(1, b"obsolete"), Object::new(2, b"survivor")]);
     let mut messages = Form::CompactDataset.messages(
         fixture,
-        &test_util_hdf5::global_heap_fixture::vlen_string(),
-        &test_util_hdf5::global_heap_fixture::reference(8, parent, 2),
+        &global_heap_fixture::vlen_string(),
+        &global_heap_fixture::reference(8, parent, 2),
     );
     messages.extend(Form::CompactAttribute.messages(
         fixture,
-        &test_util_hdf5::global_heap_fixture::vlen_string(),
-        &test_util_hdf5::global_heap_fixture::reference(8, parent, 1),
+        &global_heap_fixture::vlen_string(),
+        &global_heap_fixture::reference(8, parent, 1),
     ));
     fixture.object("heap", messages);
-}
-
-fn append_count_user(fixture: &mut Fixture, header: &[u8], index: usize, extra_alias: bool) -> u64 {
-    let target = if index == 0 {
-        fixture.image.append(header)
-    } else {
-        fixture.image.append_aligned(header, 4_096)
-    } as u64;
-    let suffix = if index == 0 {
-        String::new()
-    } else {
-        index.to_string()
-    };
-    fixture.link(&format!("type{suffix}"), target);
-    if extra_alias {
-        fixture.link(&format!("alias{suffix}"), target);
-    }
-    let mut messages =
-        Form::CompactDataset.messages(fixture, &crate::make_f64_type(), &17_f64.to_le_bytes());
-    *messages
-        .iter_mut()
-        .find(|message| message.msg_type == MessageType::DATATYPE)
-        .unwrap() = Message::new(
-        MessageType::DATATYPE,
-        &datatype::committed_reference(target),
-    )
-    .with_flags(MessageFlags::SHARED);
-    fixture.object(&format!("source{suffix}"), messages);
-    target
-}
-
-fn stage(file: &File, copies: usize, extra_alias: bool, remove_source: bool) {
-    for index in 0..copies {
-        file.copy("source", &format!("copy{index}")).unwrap();
-    }
-    file.root().delete("type").unwrap();
-    file.root().delete("dead").unwrap();
-    if extra_alias {
-        file.root().delete("alias").unwrap();
-    }
-    if remove_source {
-        file.root().delete("source").unwrap();
-    } else {
-        file.dataset("value")
-            .unwrap()
-            .write_staged(|builder| {
-                builder.with_f64_data(&[31.0]);
-            })
-            .unwrap();
-    }
-}
-
-fn assert_values(file: &File, copies: usize, remove_source: bool) {
-    assert_values_with_heap(file, copies, remove_source, false);
 }
 
 fn assert_values_with_heap(file: &File, copies: usize, remove_source: bool, heap: bool) {
@@ -336,13 +299,4 @@ fn assert_values_with_heap(file: &File, copies: usize, remove_source: bool, heap
         file.dataset("value").unwrap().read_f64().unwrap(),
         [if remove_source { 17.0 } else { 31.0 }]
     );
-}
-
-fn type_header(count: u32) -> Vec<u8> {
-    Header::new()
-        .messages([
-            Message::reference_count(count),
-            Message::new(MessageType::DATATYPE, &datatype::f64_le()),
-        ])
-        .build()
 }

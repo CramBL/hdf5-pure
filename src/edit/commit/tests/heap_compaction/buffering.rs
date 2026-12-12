@@ -1,26 +1,20 @@
 use std::fs;
 use std::io::ErrorKind;
-
 use std::path::{Path, PathBuf};
 
 use test_util::disk_log::{
     self, DiskOp, FailurePoint, IoEvent, IoOutcome, Recording, Synchronization,
 };
 
+use super::support::{self, HeapWrite};
 use crate::{
     AttrValue, Error, File, FileAccessProperties, HeapCompactionState, Layout, SyncPolicy,
-};
-
-use super::{
-    HeapWrite, assert_allocated, assert_failed_write, assert_io, assert_issued_write,
-    assert_original_values, assert_parents, assert_published_values, editor_options, heap_write,
-    parent_range, replay_prefix, stage, write_source_with_gap,
 };
 
 #[test]
 fn session_buffered_heap_write_failure_drains_the_remaining_published_write() {
     let directory = tempfile::tempdir().unwrap();
-    let options = editor_options()
+    let options = support::editor_options()
         .with_sync_policy(SyncPolicy::OnClose)
         .with_page_buffer_size(64 * 1024);
     let commit = BufferedCommit::prepare(directory.path(), options);
@@ -37,13 +31,13 @@ fn session_buffered_heap_write_failure_drains_the_remaining_published_write() {
     let failed = commit.commit_failure("injected disk write failure");
 
     commit.assert_prefix(&failed, boundary);
-    assert_failed_write(
+    support::assert_failed_write(
         &commit.recording,
         &failed,
         boundary,
         HeapWrite::Gathered.length(),
         &commit.original,
-        parent_range(parent),
+        support::parent_range(parent),
     );
     commit.assert_restored_parent_write(&failed, boundary + 1);
 
@@ -61,7 +55,7 @@ fn session_buffered_heap_write_failure_drains_the_remaining_published_write() {
     };
     let number = usize::try_from(address.checked_sub(*offset).unwrap()).unwrap();
     assert_eq!(&bytes[number..number + 4], &23_i32.to_le_bytes());
-    assert_issued_write(
+    support::assert_issued_write(
         &failed,
         boundary + 2,
         *offset,
@@ -76,7 +70,7 @@ fn session_buffered_heap_write_failure_drains_the_remaining_published_write() {
 #[test]
 fn operation_buffered_heap_barrier_failure_syncs_the_restored_parent() {
     let directory = tempfile::tempdir().unwrap();
-    let options = editor_options()
+    let options = support::editor_options()
         .with_sync_policy(SyncPolicy::Always)
         .with_page_buffer_size(0);
     let commit = BufferedCommit::prepare(directory.path(), options);
@@ -133,24 +127,24 @@ impl BufferedCommit {
         let path = directory.join("failure.h5");
         let control_path = directory.join("control.h5");
         // A page boundary separates the published superblock and the first heap write.
-        let parents = write_source_with_gap(&path, 4096);
+        let parents = support::write_source_with_gap(&path, 4096);
         fs::copy(&path, &control_path).unwrap();
         let control = File::open_rw_with_options(&control_path, options).unwrap();
         let original = control.disk_bytes().unwrap();
-        stage(&control);
+        support::stage(&control);
         disk_log::start();
         control.commit().unwrap();
         let recording = disk_log::finish();
         let published = control.disk_bytes().unwrap();
-        assert_parents(&parents, &original, &published, parents.len());
-        assert_published_values(&control);
+        support::assert_parents(&parents, &original, &published, parents.len());
+        support::assert_published_values(&control);
         control.close().unwrap();
 
         let file = File::open_rw_with_options(&path, options).unwrap();
         assert_eq!(file.disk_bytes().unwrap(), original);
-        assert_original_values(&file);
-        stage(&file);
-        let move_event = heap_write(&recording, parents[0], HeapWrite::Gathered);
+        support::assert_original_values(&file);
+        support::stage(&file);
+        let move_event = support::heap_write(&recording, parents[0], HeapWrite::Gathered);
         Self {
             path,
             file,
@@ -173,8 +167,8 @@ impl BufferedCommit {
     fn assert_prefix(&self, failed: &Recording, boundary: usize) {
         assert_eq!(failed.events[..boundary], self.recording.events[..boundary]);
         assert_eq!(
-            replay_prefix(failed, &self.original, boundary),
-            replay_prefix(&self.recording, &self.original, boundary),
+            support::replay_prefix(failed, &self.original, boundary),
+            support::replay_prefix(&self.recording, &self.original, boundary),
         );
     }
 
@@ -182,7 +176,7 @@ impl BufferedCommit {
         let address = HeapWrite::Gathered.offset(self.parents[0]);
         let start = usize::try_from(address).unwrap();
         let len = HeapWrite::Gathered.length();
-        assert_issued_write(
+        support::assert_issued_write(
             failed,
             event,
             address,
@@ -196,12 +190,12 @@ impl BufferedCommit {
         let after = self.file.disk_bytes().unwrap();
         assert_eq!(
             after,
-            replay_prefix(failed, &self.original, failed.events.len()),
+            support::replay_prefix(failed, &self.original, failed.events.len()),
         );
         assert_eq!(&after[..48], &self.published[..48]);
-        assert_parents(&self.parents, &self.original, &after, 0);
-        assert_allocated(&self.file, &self.parents);
-        assert_published_values(&self.file);
+        support::assert_parents(&self.parents, &self.original, &after, 0);
+        support::assert_allocated(&self.file, &self.parents);
+        support::assert_published_values(&self.file);
         assert!(!self.file.has_staged_edits());
 
         disk_log::start();
@@ -214,14 +208,14 @@ impl BufferedCommit {
             .unwrap();
         self.file.commit().unwrap();
         self.file.close().unwrap();
-        assert_parents(
+        support::assert_parents(
             &self.parents,
             &self.original,
             &fs::read(&self.path).unwrap(),
             0,
         );
         let reopened = File::open(&self.path).unwrap();
-        assert_published_values(&reopened);
+        support::assert_published_values(&reopened);
         assert_eq!(
             reopened.root().attrs().unwrap()["after"],
             AttrValue::I64(31),
@@ -241,5 +235,5 @@ fn assert_error_after_restore(error: Error, message: &str) {
     };
     assert_eq!(completed, 0);
     assert_eq!(state, HeapCompactionState::Restored);
-    assert_io(*source, message);
+    support::assert_io(*source, message);
 }

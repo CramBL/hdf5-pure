@@ -10,9 +10,9 @@ use test_util::superblock::v2::Superblock;
 use test_util::widths::Widths;
 use test_util_hdf5::global_heap_fixture::{Fixture, Form};
 
-use super::postpublication::{Control, Fault, RestorePrefix, assert_quarantined, root_range};
+use super::postpublication::{self, Control, Fault, RestorePrefix};
 use super::prepublication::{Part, Prefix};
-use super::{append_count_user, assert_values, stage, type_header};
+use super::support;
 use crate::{AttrValue, File, FileAccessProperties, FileLocking, FileSpaceStrategy};
 
 #[rstest]
@@ -48,22 +48,22 @@ fn page_count_failures_distinguish_confirmed_restoration_from_quarantine(#[case]
         ),
         (FileSpaceStrategy::Page, false, PAGE as u64, 1)
     );
-    stage(&reference, 1, true, false);
+    support::stage(&reference, 1, true, false);
     disk_log::start();
     reference.commit().unwrap();
     let recording = disk_log::finish();
-    let published = std::fs::read(&control_path).unwrap();
+    let published = reference.disk_bytes().unwrap();
     let start = usize::try_from(target).unwrap();
     assert_eq!(
-        &published[start..start + type_header(2).len()],
-        type_header(2)
+        &published[start..start + support::type_header(2).len()],
+        support::type_header(2)
     );
-    assert_values(&reference, 1, false);
+    support::assert_values(&reference, 1, false);
     let control = Control::new(&recording, target);
     reference.close().unwrap();
     let file = File::open_rw_with_options(&path, properties).unwrap();
-    let before = std::fs::read(&path).unwrap();
-    stage(&file, 1, true, false);
+    let before = file.disk_bytes().unwrap();
+    support::stage(&file, 1, true, false);
     disk_log::start();
     let event = control.inject(fault);
     let error = file.commit().unwrap_err();
@@ -72,13 +72,13 @@ fn page_count_failures_distinguish_confirmed_restoration_from_quarantine(#[case]
     control.assert_failed(fault, event, &failed);
     fault.assert_error(&error);
     assert!(!file.has_staged_edits());
-    let after = std::fs::read(&path).unwrap();
+    let after = file.disk_bytes().unwrap();
     let mut replay = before;
     for operation in &failed.operations {
         operation.apply(&mut replay);
     }
     assert_eq!(replay, after);
-    let expected = type_header(
+    let expected = support::type_header(
         if matches!(fault, Fault::RestoreWrite(RestorePrefix::Zero)) {
             2
         } else {
@@ -91,7 +91,7 @@ fn page_count_failures_distinguish_confirmed_restoration_from_quarantine(#[case]
         panic!("missing PAGE publication");
     };
     assert_eq!(&after[..requested], &published[..requested]);
-    let root = root_range(&published);
+    let root = postpublication::root_range(&published);
     assert!(root.start >= original.len());
     assert_eq!(&after[root.clone()], &published[root.clone()]);
     let sections = file.reusable_free_sections().unwrap();
@@ -100,10 +100,10 @@ fn page_count_failures_distinguish_confirmed_restoration_from_quarantine(#[case]
             && (section.end_address().get() <= root.start as u64
                 || section.address().get() >= root.end as u64)
     }));
-    assert_values(&file, 1, false);
+    support::assert_values(&file, 1, false);
     let partial = matches!(fault, Fault::RestoreWrite(_) | Fault::RestoreBarrier(_));
     if partial {
-        assert_quarantined(&file, &path, &after);
+        postpublication::assert_quarantined(&file, &after);
         drop(file);
         File::clear_status_flags(&path).unwrap();
     } else {
@@ -117,11 +117,11 @@ fn page_count_failures_distinguish_confirmed_restoration_from_quarantine(#[case]
             file.root().attrs().unwrap()["recovered"],
             AttrValue::I64(41)
         );
-        assert_values(&file, 1, false);
+        support::assert_values(&file, 1, false);
         file.close().unwrap();
     }
     let reopened = File::open(&path).unwrap();
-    assert_values(&reopened, 1, false);
+    support::assert_values(&reopened, 1, false);
     if !partial {
         assert_eq!(
             reopened.root().attrs().unwrap()["recovered"],
@@ -133,7 +133,7 @@ fn page_count_failures_distinguish_confirmed_restoration_from_quarantine(#[case]
 
 fn page_fixture(path: &Path) -> (u64, Range<usize>) {
     let mut fixture = Fixture::new();
-    let target = append_count_user(&mut fixture, &type_header(3), 0, true);
+    let target = support::append_count_user(&mut fixture, &support::type_header(3), 0, true);
     let messages =
         Form::CompactDataset.messages(&mut fixture, &crate::make_f64_type(), &17_f64.to_le_bytes());
     fixture.object("value", messages);

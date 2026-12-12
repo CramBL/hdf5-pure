@@ -5,13 +5,11 @@ use std::error::Error as StdError;
 use std::io::{self, Write};
 use std::path::Path;
 
+use hdf5_pure_crosscheck::dense_attributes::{
+    self, Attribute, Frame, Lookup, Operation, Rejection, Response, Stage,
+};
 use libhdf5::types::{IntSize, TypeDescriptor};
 use test_util_hdf5::absence;
-
-use protocol::{Attribute, Frame, Lookup, Operation, Rejection, Response, Stage};
-
-#[path = "dense_attributes/protocol.rs"]
-mod protocol;
 
 fn main() -> Result<(), Box<dyn StdError>> {
     let mut args = env::args_os().skip(1);
@@ -22,7 +20,7 @@ fn main() -> Result<(), Box<dyn StdError>> {
     if args.next().is_some() {
         return Err("unexpected fixture argument".into());
     }
-    io::stdout().write_all(protocol::START)?;
+    io::stdout().write_all(dense_attributes::START)?;
     io::stdout().flush()?;
     let response = match execute(Path::new(&path), operation) {
         Ok(response) => response,

@@ -1,7 +1,6 @@
 use std::error::Error as StdError;
 use std::io::ErrorKind;
 use std::ops::Range;
-use std::path::Path;
 
 use rstest::rstest;
 use test_util::bytes;
@@ -12,7 +11,7 @@ use test_util::object_header::v2::HeaderFlags;
 use test_util::superblock;
 
 use super::prepublication::{Part, Prefix};
-use super::{CountContents, CountFile, type_header};
+use super::support::{self, CountContents, CountFile};
 use crate::{Error, File, FileAccessProperties, FileLocking};
 
 #[rstest]
@@ -40,18 +39,18 @@ fn count_decrease_failures_preserve_the_published_tree_and_quarantine_writes(
         .with_locking(FileLocking::Disabled)
         .with_page_buffer_size(0);
     let reference = File::open_rw_with_options(&control_path, properties).unwrap();
-    let before_control = std::fs::read(&control_path).unwrap();
+    let before_control = reference.disk_bytes().unwrap();
     fixture.stage(&reference, 1, true, false);
     disk_log::start();
     reference.commit().unwrap();
     let recording = disk_log::finish();
-    let published = std::fs::read(&control_path).unwrap();
+    let published = reference.disk_bytes().unwrap();
     fixture.assert_publication(&before_control, &recording.operations, &published, 2);
     let control = Control::new(&recording, fixture.target);
     reference.close().unwrap();
 
     let file = File::open_rw_with_options(&path, properties).unwrap();
-    let before = std::fs::read(&path).unwrap();
+    let before = file.disk_bytes().unwrap();
     fixture.stage(&file, 1, true, false);
     disk_log::start();
     let event = control.inject(fault);
@@ -68,8 +67,8 @@ fn count_decrease_failures_preserve_the_published_tree_and_quarantine_writes(
     {
         failed.operations[operation].apply(&mut issued);
     }
-    let mut expected = type_header(3);
-    let updated = type_header(2);
+    let mut expected = support::type_header(3);
+    let updated = support::type_header(2);
     let selection = match fault {
         Fault::Count(part, prefix) => Some((part, prefix)),
         Fault::RestoreBarrier(_) => Some((Part::Count, Prefix::Half)),
@@ -90,7 +89,7 @@ fn count_decrease_failures_preserve_the_published_tree_and_quarantine_writes(
     }
     let start = usize::try_from(fixture.target).unwrap();
     assert_eq!(&issued[start..start + expected.len()], expected);
-    let after = std::fs::read(&path).unwrap();
+    let after = file.disk_bytes().unwrap();
     let mut replay = before;
     for operation in &failed.operations {
         operation.apply(&mut replay);
@@ -111,14 +110,14 @@ fn count_decrease_failures_preserve_the_published_tree_and_quarantine_writes(
     let root = root_range(&published);
     assert_eq!(&after[root.clone()], &published[root.clone()]);
     let sections = file.reusable_free_sections().unwrap();
-    for range in [start..start + type_header(3).len(), root] {
+    for range in [start..start + support::type_header(3).len(), root] {
         assert!(sections.sections().iter().all(|section| {
             section.end_address().get() <= range.start as u64
                 || section.address().get() >= range.end as u64
         }));
     }
     fixture.assert_values(&file, 1, false);
-    assert_quarantined(&file, &path, &after);
+    assert_quarantined(&file, &after);
     drop(file);
     File::clear_status_flags(&path).unwrap();
     let reopened = File::open(&path).unwrap();
@@ -194,7 +193,7 @@ impl<'a> Control<'a> {
         let checksum = FieldWrite::find(
             recording,
             publication,
-            target + type_header(3).len() as u64 - 4,
+            target + support::type_header(3).len() as u64 - 4,
         );
         assert_eq!(count.event, checksum.event);
         let Some(DiskOp::Write { bytes, .. }) = recording.events[count.event]
@@ -361,7 +360,13 @@ impl<'a> Control<'a> {
                 };
                 assert_eq!((*offset, *requested), (expected, length));
             }
-            Fault::RestoreBarrier(_) => assert!(matches!(failures[1], IoEvent::Synchronize { .. })),
+            Fault::RestoreBarrier(_) => {
+                assert!(
+                    matches!(failures[1], IoEvent::Synchronize { .. }),
+                    "{:?}",
+                    failures[1]
+                );
+            }
             _ => {}
         }
     }
@@ -407,7 +412,7 @@ pub(super) fn root_range(image: &[u8]) -> Range<usize> {
     root..root + prefix + size + length + 4
 }
 
-pub(super) fn assert_quarantined(file: &File, path: &Path, after: &[u8]) {
+pub(super) fn assert_quarantined(file: &File, after: &[u8]) {
     file.root()
         .create_dataset("after", |builder| {
             builder.with_i32_data(&[1]);
@@ -423,7 +428,7 @@ pub(super) fn assert_quarantined(file: &File, path: &Path, after: &[u8]) {
     }
     assert!(file.has_staged_edits());
     assert!(disk_log::finish().events.is_empty());
-    assert_eq!(std::fs::read(path).unwrap(), after);
+    assert_eq!(file.disk_bytes().unwrap(), after);
 }
 
 fn assert_io(error: &Error, message: &str) {
