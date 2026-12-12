@@ -909,7 +909,7 @@ fn c_finds_colliding_names_in_a_multi_level_index() {
 /// fresh heap and index for it. What makes that a *repair* is that the order it
 /// emits is a function of the names alone, never of the order they arrived in —
 /// pinned by
-/// `file_writer::tests::the_name_index_order_does_not_depend_on_insertion_order`,
+/// `file_writer::tests::dense_attributes::the_name_index_order_does_not_depend_on_insertion_order`,
 /// which is where a change to the sort shows up.
 ///
 /// Be clear about what this test can and cannot catch. Its source file is one

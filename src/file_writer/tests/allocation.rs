@@ -10,6 +10,7 @@ use rstest::rstest;
 use test_util::allocation;
 
 use super::super::{DatatypeLocation, FileWriter, WIDTHS};
+use super::support;
 use crate::DatasetBlock;
 use crate::DatasetDataProducer;
 use crate::File;
@@ -23,12 +24,12 @@ use crate::type_builders;
 #[test]
 fn dataset_header_bounds_allocations() {
     let datatype = type_builders::make_u8_type();
-    let dataspace = super::test_dataset_space();
+    let dataspace = support::test_dataset_space();
     let location = DatatypeLocation::Inline;
     let (header, measured) = allocation::measure("inline_dataset_header", || {
-        super::test_dataset_header(&datatype, &location, &dataspace)
+        support::test_dataset_header(&datatype, &location, &dataspace)
     });
-    assert_eq!(header, super::expected_dataset_header(&location));
+    assert_eq!(header, support::expected_dataset_header(&location));
     assert_eq!(measured.live_bytes, u64::try_from(header.len()).unwrap());
     assert!((1..=3).contains(&measured.blocks), "{measured}");
 }
@@ -40,7 +41,7 @@ fn committed_datatype_header_allocates_only_its_output() {
         let datatype = write::Datatype::new(&datatype, WIDTHS.offsets).unwrap();
         super::super::build_committed_datatype_oh(datatype, 4).unwrap()
     });
-    assert_eq!(header, super::expected_committed_datatype_header(4));
+    assert_eq!(header, support::expected_committed_datatype_header(4));
     assert_eq!(measured.live_bytes, u64::try_from(header.len()).unwrap());
     assert_eq!(measured.blocks, 1, "{measured}");
 }
