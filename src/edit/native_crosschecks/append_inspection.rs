@@ -10,7 +10,7 @@ use test_util_hdf5::__private::ownership_append;
 use test_util_hdf5::__private::unallocated_append;
 use test_util_hdf5::file_space_oracle;
 
-use crate::{Dataset, Error, File, FileAccessProperties, MemoryStrategy, SyncPolicy};
+use crate::{Dataset, Error, File, FileAccessProperties, SyncPolicy};
 
 #[rstest]
 #[case::flat_plain(false, false, false)]
@@ -30,9 +30,7 @@ fn immediate_ownership_publication_matches_native_issued_free_sections(
     for cycle in 0..3 {
         let file = File::open_rw_with_options(
             &path,
-            FileAccessProperties::new()
-                .with_memory_strategy(MemoryStrategy::Bounded)
-                .with_sync_policy(SyncPolicy::OnClose),
+            FileAccessProperties::new().with_sync_policy(SyncPolicy::OnClose),
         )
         .unwrap();
         let mut target = file.dataset("d").unwrap();
@@ -61,7 +59,6 @@ fn deferred_native_indexes_preserve_issued_bytes_until_first_commit(
     #[case] operation: FirstWrite,
     #[values(false, true)] filtered: bool,
     #[values(false, true)] paged: bool,
-    #[values(MemoryStrategy::Mirrored, MemoryStrategy::Bounded)] backing: MemoryStrategy,
     #[values([32, 4, 4, 16, 10], [24, 8, 2, 8, 8])] parameters: [u8; 5],
 ) {
     let directory = tempfile::tempdir().unwrap();
@@ -70,9 +67,7 @@ fn deferred_native_indexes_preserve_issued_bytes_until_first_commit(
     let before = fs::read(&path).unwrap();
     let file = File::open_rw_with_options(
         &path,
-        FileAccessProperties::new()
-            .with_memory_strategy(backing)
-            .with_sync_policy(SyncPolicy::OnClose),
+        FileAccessProperties::new().with_sync_policy(SyncPolicy::OnClose),
     )
     .unwrap();
     let count = operation.run(&file, file.dataset("d").unwrap(), &before);
@@ -149,7 +144,6 @@ fn unallocated_native_indexes_preserve_issued_storage_during_read_only_operation
     #[case] operation: EmptyOperation,
     #[values(false, true)] filtered: bool,
     #[values(false, true)] paged: bool,
-    #[values(MemoryStrategy::Mirrored, MemoryStrategy::Bounded)] backing: MemoryStrategy,
     #[values([32, 4, 4, 16, 10], [24, 8, 2, 8, 8])] parameters: [u8; 5],
 ) {
     let directory = tempfile::tempdir().unwrap();
@@ -160,9 +154,7 @@ fn unallocated_native_indexes_preserve_issued_storage_during_read_only_operation
     file_space_oracle::assert_persisted_sections(&path);
     let file = File::open_rw_with_options(
         &path,
-        FileAccessProperties::new()
-            .with_memory_strategy(backing)
-            .with_sync_policy(SyncPolicy::OnClose),
+        FileAccessProperties::new().with_sync_policy(SyncPolicy::OnClose),
     )
     .unwrap();
     let sections = File::from_bytes(original.clone())

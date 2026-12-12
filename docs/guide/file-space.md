@@ -430,8 +430,7 @@ ownership before new references, as described under [publication ordering](#allo
 
 ### Nonpersistent PAGE editing
 
-Without persistence, the editor supports staged edits through bounded positioned I/O under every
-[`MemoryStrategy`](crate::MemoryStrategy).
+Without persistence, the editor supports staged edits through bounded positioned I/O.
 
 | Operation or feature | Nonpersistent PAGE |
 |---|---|

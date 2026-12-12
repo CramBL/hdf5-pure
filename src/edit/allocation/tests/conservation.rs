@@ -33,7 +33,6 @@ use crate::FileBuilder;
 use crate::FileSpaceSettings;
 use crate::FileSpaceStrategy;
 use crate::MaxExtent;
-use crate::MemoryStrategy;
 use crate::PhysicalAddress;
 use crate::SyncPolicy;
 use crate::access_mode::AccessMode;
@@ -249,19 +248,14 @@ fn readable_file_controls_reject_lost_unused_or_free_live_storage(#[case] contro
 #[rstest]
 #[case::commit(false)]
 #[case::close(true)]
-fn recording_image_reads_preserve_staged_edits_and_issued_bytes(
-    #[case] close: bool,
-    #[values(MemoryStrategy::Mirrored, MemoryStrategy::Bounded)] backing: MemoryStrategy,
-) {
+fn recording_image_reads_preserve_staged_edits_and_issued_bytes(#[case] close: bool) {
     let directory = tempfile::tempdir().unwrap();
     let path = directory.path().join("recording.h5");
     pure_fixture(&path, false, false, true);
     let base = fs::read(&path).unwrap();
     let file = File::open_rw_with_options(
         &path,
-        FileAccessProperties::new()
-            .with_sync_policy(SyncPolicy::OnClose)
-            .with_memory_strategy(backing),
+        FileAccessProperties::new().with_sync_policy(SyncPolicy::OnClose),
     )
     .unwrap();
     file.root().create_group("pending").unwrap();
@@ -319,9 +313,7 @@ impl WritePath {
     fn append(self, path: &Path, values: &[i32]) {
         let file = File::open_rw_with_options(
             path,
-            FileAccessProperties::new()
-                .with_sync_policy(SyncPolicy::OnClose)
-                .with_memory_strategy(MemoryStrategy::Bounded),
+            FileAccessProperties::new().with_sync_policy(SyncPolicy::OnClose),
         )
         .unwrap();
         let mut target = file.dataset("d").unwrap();
@@ -1224,11 +1216,10 @@ fn force_unique_reuse(path: &Path, hole: &Coverage, history: &[Fact], paged: boo
     let snapshot = Observation::read(&fs::read(path).unwrap());
     let (candidate, length) = snapshot.unique_large_interval(hole);
     assert_eq!(snapshot.page_size.is_some(), paged);
-    let mut editor = WriteEngine::open_rw_with_strategy(
+    let mut editor = WriteEngine::open_rw(
         path,
         MetadataCacheConfig::disabled(),
         FileLocking::Enabled,
-        MemoryStrategy::Bounded,
         crate::PersistedFreeSpacePolicy::Strict,
     )
     .unwrap();

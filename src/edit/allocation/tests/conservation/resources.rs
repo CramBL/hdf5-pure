@@ -22,7 +22,6 @@ use test_util_hdf5::file_space::publication;
 
 use crate::File;
 use crate::FileAccessProperties;
-use crate::MemoryStrategy;
 use crate::SyncPolicy;
 use crate::edit::WriteEngine;
 use crate::edit::allocation::State;
@@ -74,10 +73,7 @@ fn append_reads_and_publication_state_remain_bounded_as_the_session_grows(
 }
 
 #[rstest]
-#[case::bounded(MemoryStrategy::Bounded)]
-#[case::mirrored(MemoryStrategy::Mirrored)]
 fn repeated_interrupted_reopens_bound_resources_and_protect_reachable_storage(
-    #[case] backing: MemoryStrategy,
     #[values(false, true)] paged: bool,
     #[values(false, true)] deferred: bool,
 ) {
@@ -85,11 +81,11 @@ fn repeated_interrupted_reopens_bound_resources_and_protect_reachable_storage(
     let path = directory.path().join("reopen.h5");
     let hole = super::pure_fixture(&path, paged, deferred, false);
     let initial = if deferred { 0 } else { CHUNK };
-    let reopen = || recover_interrupted_sessions(&path, &hole, initial, backing);
+    let reopen = || recover_interrupted_sessions(&path, &hole, initial);
     #[cfg(any(target_arch = "x86_64", target_arch = "aarch64"))]
     {
         use test_util::allocation;
-        let region = format!("interrupted_append_{backing:?}_{paged}_{deferred}");
+        let region = format!("interrupted_append_{paged}_{deferred}");
         let ((), measured) = allocation::measure(&region, reopen);
         assert!(measured.live_bytes < 256, "{measured}");
         let (retained, control) =
@@ -100,11 +96,7 @@ fn repeated_interrupted_reopens_bound_resources_and_protect_reachable_storage(
     #[cfg(not(any(target_arch = "x86_64", target_arch = "aarch64")))]
     reopen();
 
-    let file = File::open_rw_with_options(
-        &path,
-        FileAccessProperties::new().with_memory_strategy(backing),
-    )
-    .unwrap();
+    let file = File::open_rw(&path).unwrap();
     let expected: Vec<i32> = (0..i32::try_from(initial + CHUNK).unwrap()).collect();
     file.dataset("d")
         .unwrap()
@@ -121,12 +113,7 @@ fn repeated_interrupted_reopens_bound_resources_and_protect_reachable_storage(
     );
 }
 
-fn recover_interrupted_sessions(
-    path: &Path,
-    hole: &Coverage,
-    initial: usize,
-    backing: MemoryStrategy,
-) {
+fn recover_interrupted_sessions(path: &Path, hole: &Coverage, initial: usize) {
     let root = File::open(path).unwrap().superblock().root_group_address;
     let expected: Vec<i32> = (0..i32::try_from(initial).unwrap()).collect();
     let mut history = Vec::new();
@@ -145,8 +132,7 @@ fn recover_interrupted_sessions(
                 engine,
                 FileAccessProperties::new()
                     .with_metadata_cache(MetadataCacheConfig::disabled())
-                    .with_sync_policy(SyncPolicy::OnClose)
-                    .with_memory_strategy(backing),
+                    .with_sync_policy(SyncPolicy::OnClose),
             )
             .unwrap();
             file.dataset("d").unwrap().append(values).unwrap();
@@ -369,9 +355,7 @@ pub(super) fn threshold_one_workload(path: &Path, chunks: usize, batch: usize) {
     let initial = Observation::read(&fs::read(path).unwrap());
     let file = File::open_rw_with_options(
         path,
-        FileAccessProperties::new()
-            .with_sync_policy(SyncPolicy::OnClose)
-            .with_memory_strategy(MemoryStrategy::Bounded),
+        FileAccessProperties::new().with_sync_policy(SyncPolicy::OnClose),
     )
     .unwrap();
     let initial_sections = file.reusable_free_sections().unwrap().section_count();

@@ -15,7 +15,6 @@ use crate::FileLocking;
 use crate::FileSpaceSettings;
 use crate::FileSpaceStrategy;
 use crate::FormatError;
-use crate::MemoryStrategy;
 use crate::Object;
 use crate::SyncPolicy;
 use crate::UserblockSize;
@@ -31,13 +30,10 @@ use crate::source::{MetadataCacheConfig, Source};
 use crate::type_builders::DatasetBuilder;
 
 #[rstest]
-#[case::mirrored(MemoryStrategy::Mirrored, 0, false)]
-#[case::bounded(MemoryStrategy::Bounded, 0, false)]
-#[case::userblock_mirrored(MemoryStrategy::Mirrored, 512, false)]
-#[case::userblock_bounded(MemoryStrategy::Bounded, 512, false)]
-#[case::tracked_space(MemoryStrategy::Mirrored, 0, true)]
+#[case::zero_base(0, false)]
+#[case::userblock(512, false)]
+#[case::tracked_space(0, true)]
 fn fixed_width_root_updates_reach_stable_physical_length(
-    #[case] backing: MemoryStrategy,
     #[case] userblock: u64,
     #[case] tracked: bool,
     #[values(1, 200, 4_096, u64::MAX)] threshold: u64,
@@ -60,9 +56,7 @@ fn fixed_width_root_updates_reach_stable_physical_length(
     }
     builder.write(&path).unwrap();
     let original = fs::read(&path).unwrap();
-    let options = FileAccessProperties::new()
-        .with_memory_strategy(backing)
-        .with_sync_policy(SyncPolicy::OnClose);
+    let options = FileAccessProperties::new().with_sync_policy(SyncPolicy::OnClose);
     let mut file = File::open_rw_with_options(&path, options).unwrap();
     if tracked {
         file.root().delete("hole").unwrap();

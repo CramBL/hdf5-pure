@@ -6,7 +6,6 @@ use test_util::allocation_oracle::Interval;
 use test_util_hdf5::allocation_publication;
 use test_util_hdf5::allocation_publication::TailEncoding;
 
-use crate::MemoryStrategy;
 use crate::SyncPolicy;
 
 use super::super::Observation;
@@ -24,7 +23,6 @@ fn native_append_failures_preserve_deferred_and_existing_indexes(
     #[case] writer: WritePath,
     #[values(false, true)] paged: bool,
     #[values(false, true)] deferred: bool,
-    #[values(MemoryStrategy::Mirrored, MemoryStrategy::Bounded)] backing: MemoryStrategy,
     #[values(SyncPolicy::Always, SyncPolicy::OnClose)] policy: SyncPolicy,
     #[values(Encoding::Fletcher32, Encoding::Deflate)] encoding: Encoding,
 ) {
@@ -42,7 +40,7 @@ fn native_append_failures_preserve_deferred_and_existing_indexes(
     assert_eq!(native.values, before.values);
     assert_eq!(native.chunks, before.chunks);
     rollback::force_tail(&path);
-    rollback::run(&path, writer, deferred, backing, policy, false, encoding);
+    rollback::run(&path, writer, deferred, policy, false, encoding);
     let pure = Observation::read(&fs::read(&path).unwrap());
     let native = allocation_publication::Observation::read(&path);
     assert_eq!(native.values, pure.values);

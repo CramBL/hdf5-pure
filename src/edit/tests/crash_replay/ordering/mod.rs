@@ -25,7 +25,6 @@ use crate::FileLocking;
 use crate::FileSpaceSettings;
 use crate::FileSpaceStrategy;
 use crate::MaxExtent;
-use crate::MemoryStrategy;
 use crate::PersistedFreeSpacePolicy;
 use crate::SyncPolicy;
 use crate::edit::AppendBuilder;
@@ -42,101 +41,20 @@ use super::ordering_facts::PublicationFacts;
 mod pages;
 
 #[rstest]
-#[case::flat_durable(
-    false,
-    false,
-    false,
-    MemoryStrategy::Mirrored,
-    SyncPolicy::Always,
-    Buffering::Operation,
-    2
-)]
-#[case::page_durable(
-    true,
-    false,
-    false,
-    MemoryStrategy::Bounded,
-    SyncPolicy::Always,
-    Buffering::Unbuffered,
-    24
-)]
-#[case::flat_ordered(
-    false,
-    false,
-    false,
-    MemoryStrategy::Bounded,
-    SyncPolicy::OnClose,
-    Buffering::Operation,
-    24
-)]
-#[case::page_ordered(
-    true,
-    false,
-    false,
-    MemoryStrategy::Mirrored,
-    SyncPolicy::OnClose,
-    Buffering::Unbuffered,
-    2
-)]
-#[case::flat_explicit(
-    false,
-    false,
-    true,
-    MemoryStrategy::Bounded,
-    SyncPolicy::Always,
-    Buffering::Session,
-    2
-)]
-#[case::page_explicit(
-    true,
-    false,
-    true,
-    MemoryStrategy::Mirrored,
-    SyncPolicy::OnClose,
-    Buffering::Session,
-    24
-)]
-#[case::flat_initialization(
-    false,
-    true,
-    false,
-    MemoryStrategy::Bounded,
-    SyncPolicy::Always,
-    Buffering::Operation,
-    2
-)]
-#[case::page_initialization(
-    true,
-    true,
-    true,
-    MemoryStrategy::Mirrored,
-    SyncPolicy::Always,
-    Buffering::Unbuffered,
-    2
-)]
-#[case::flat_initialization_explicit(
-    false,
-    true,
-    true,
-    MemoryStrategy::Mirrored,
-    SyncPolicy::OnClose,
-    Buffering::Session,
-    2
-)]
-#[case::page_initialization_explicit(
-    true,
-    true,
-    false,
-    MemoryStrategy::Bounded,
-    SyncPolicy::Always,
-    Buffering::Session,
-    2
-)]
+#[case::flat_durable(false, false, false, SyncPolicy::Always, Buffering::Operation, 2)]
+#[case::page_durable(true, false, false, SyncPolicy::Always, Buffering::Unbuffered, 24)]
+#[case::flat_ordered(false, false, false, SyncPolicy::OnClose, Buffering::Operation, 24)]
+#[case::page_ordered(true, false, false, SyncPolicy::OnClose, Buffering::Unbuffered, 2)]
+#[case::flat_explicit(false, false, true, SyncPolicy::Always, Buffering::Session, 2)]
+#[case::page_explicit(true, false, true, SyncPolicy::OnClose, Buffering::Session, 24)]
+#[case::flat_initialization(false, true, false, SyncPolicy::Always, Buffering::Operation, 2)]
+#[case::page_initialization(true, true, true, SyncPolicy::Always, Buffering::Unbuffered, 2)]
+#[case::flat_initialization_explicit(false, true, true, SyncPolicy::OnClose, Buffering::Session, 2)]
+#[case::page_initialization_explicit(true, true, false, SyncPolicy::Always, Buffering::Session, 2)]
 fn allocation_publication_orders_actual_storage_io(
     #[case] paged: bool,
     #[case] deferred: bool,
     #[case] filtered: bool,
-    #[case] backing: MemoryStrategy,
     #[case] policy: SyncPolicy,
     #[case] buffering: Buffering,
     #[case] rounds: i32,
@@ -150,7 +68,6 @@ fn allocation_publication_orders_actual_storage_io(
             deferred,
             filtered,
         },
-        backing,
         policy,
         buffering,
         rounds,
@@ -159,7 +76,7 @@ fn allocation_publication_orders_actual_storage_io(
     assert!(!gates.is_empty(), "no ownership publications: {observed:?}");
     for gate in &gates {
         gate.parse(&observed.trace).unwrap().require(oracle_policy(policy)).unwrap_or_else(|error| {
-            panic!("{paged:?}/{deferred:?}/{filtered:?}/{backing:?}/{policy:?}/{buffering:?}, publication {gate:?}: {error:?}; events {:?}", observed.trace.events)
+            panic!("{paged:?}/{deferred:?}/{filtered:?}/{policy:?}/{buffering:?}, publication {gate:?}: {error:?}; events {:?}", observed.trace.events)
         });
     }
     let mut managers = 0;
@@ -197,14 +114,7 @@ fn allocation_publication_orders_actual_storage_io(
 fn growing_eoa_requires_full_metadata_synchronization(#[case] buffering: Buffering) {
     let directory = tempfile::tempdir().unwrap();
     let path = directory.path().join("growing.h5");
-    let observed = record(
-        &path,
-        Fixture::AppendOnly,
-        MemoryStrategy::Bounded,
-        SyncPolicy::Always,
-        buffering,
-        2,
-    );
+    let observed = record(&path, Fixture::AppendOnly, SyncPolicy::Always, buffering, 2);
     let gates = observed.gates();
     assert!(
         gates.iter().any(|gate| gate.eof == EofChange::Extend),
@@ -268,7 +178,6 @@ fn actual_io_failure_prevents_dependent_reference_publication(
             deferred,
             filtered: false,
         },
-        MemoryStrategy::Bounded,
         policy,
         Buffering::Session,
         1,
@@ -290,7 +199,7 @@ fn actual_io_failure_prevents_dependent_reference_publication(
     };
     let path = directory.path().join("failed.h5");
     fs::write(&path, &observed.base).unwrap();
-    let mut engine = open(&path, MemoryStrategy::Bounded, policy, Buffering::Session);
+    let mut engine = open(&path, policy, Buffering::Session);
     disk_log::start();
     match failure {
         Failure::Content(point) | Failure::Publication(point) => {
@@ -478,7 +387,6 @@ fn synchronization_controls_reject_readable_completed_files(
         } else {
             Fixture::AppendOnly
         },
-        MemoryStrategy::Bounded,
         policy,
         Buffering::Operation,
         2,
@@ -844,7 +752,6 @@ impl Gate {
 fn record(
     path: &Path,
     fixture: Fixture,
-    backing: MemoryStrategy,
     policy: SyncPolicy,
     buffering: Buffering,
     rounds: i32,
@@ -868,7 +775,7 @@ fn record(
         } => {
             super::deferred_base(path, filtered, paged);
             if !deferred {
-                let mut engine = open(path, backing, policy, buffering);
+                let mut engine = open(path, policy, buffering);
                 super::append(&mut engine, 0, 4);
                 drop(engine);
             }
@@ -876,7 +783,7 @@ fn record(
         }
     };
     let base = fs::read(path).unwrap();
-    let mut engine = open(path, backing, policy, buffering);
+    let mut engine = open(path, policy, buffering);
     disk_log::start();
     let start = if deferred { 0 } else { 4 };
     for round in 0..rounds {
@@ -895,17 +802,11 @@ fn record(
     observed
 }
 
-fn open(
-    path: &Path,
-    backing: MemoryStrategy,
-    policy: SyncPolicy,
-    buffering: Buffering,
-) -> WriteEngine {
-    let mut engine = WriteEngine::open_rw_with_strategy(
+fn open(path: &Path, policy: SyncPolicy, buffering: Buffering) -> WriteEngine {
+    let mut engine = WriteEngine::open_rw(
         path,
         MetadataCacheConfig::disabled(),
         FileLocking::Enabled,
-        backing,
         PersistedFreeSpacePolicy::Strict,
     )
     .unwrap();

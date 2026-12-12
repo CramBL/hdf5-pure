@@ -22,8 +22,6 @@ use test_util_hdf5::file;
 use crate::CharacterSet;
 use crate::Error;
 use crate::File;
-use crate::FileAccessProperties;
-use crate::MemoryStrategy;
 use crate::MessageType;
 use crate::access_mode::AccessMode;
 use crate::edit::group_inspection;
@@ -39,7 +37,6 @@ fn filtered_compact_transitions_reject_mutation_before_writing(
     #[case] thresholds: (u32, u32),
     #[case] added: usize,
     #[case] replace: bool,
-    #[values(MemoryStrategy::Mirrored, MemoryStrategy::Bounded)] memory: MemoryStrategy,
 ) {
     let directory = tempfile::tempdir().unwrap();
     let path = directory.path().join("edited.h5");
@@ -57,11 +54,7 @@ fn filtered_compact_transitions_reject_mutation_before_writing(
     assert_eq!(native.0, before.0);
     assert_eq!(native.1, Some(true));
     let original = std::fs::read(&path).unwrap();
-    let session = File::open_rw_with_options(
-        &path,
-        FileAccessProperties::new().with_memory_strategy(memory),
-    )
-    .unwrap();
+    let session = File::open_rw(&path).unwrap();
     let group = session.group("filtered").unwrap();
     for index in 0..added {
         group.create_group(&format!("added_{index}")).unwrap();
@@ -92,10 +85,7 @@ fn filtered_compact_transitions_reject_mutation_before_writing(
 #[case::default((8, 6))]
 #[case::custom((12, 8))]
 #[case::one_way((12, 0))]
-fn filtered_compact_edits_preserve_the_pipeline_and_policy(
-    #[case] thresholds: (u32, u32),
-    #[values(MemoryStrategy::Mirrored, MemoryStrategy::Bounded)] memory: MemoryStrategy,
-) {
+fn filtered_compact_edits_preserve_the_pipeline_and_policy(#[case] thresholds: (u32, u32)) {
     let directory = tempfile::tempdir().unwrap();
     let path = directory.path().join("edited.h5");
     let count = usize::try_from(thresholds.0).unwrap();
@@ -113,11 +103,7 @@ fn filtered_compact_edits_preserve_the_pipeline_and_policy(
         .unwrap();
     assert_eq!(filters.len(), 1);
     native.close().unwrap();
-    let session = File::open_rw_with_options(
-        &path,
-        FileAccessProperties::new().with_memory_strategy(memory),
-    )
-    .unwrap();
+    let session = File::open_rw(&path).unwrap();
     let group = session.group("filtered").unwrap();
     let policy = group.link_phase_change().unwrap();
     group.create_group("added").unwrap();

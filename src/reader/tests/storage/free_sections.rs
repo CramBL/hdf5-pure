@@ -20,7 +20,6 @@ use crate::FormatError;
 use crate::FreeSections;
 use crate::Layout;
 use crate::MaxExtent;
-use crate::MemoryStrategy;
 use crate::ReusableSpaceStats;
 use crate::SyncPolicy;
 use crate::UserblockSize;
@@ -93,7 +92,6 @@ fn reusable_space_stats_match_session_transitions(
     #[case] strategy: FileSpaceStrategy,
     #[case] persist: bool,
     #[case] userblock: u64,
-    #[values(MemoryStrategy::Mirrored, MemoryStrategy::Auto)] memory: MemoryStrategy,
 ) {
     let directory = tempfile::tempdir().unwrap();
     let path = directory.path().join("summary-state.h5");
@@ -110,9 +108,7 @@ fn reusable_space_stats_match_session_transitions(
         .with_i32_data(&vec![7; 16_384]);
     builder.create_dataset("keep").with_i32_data(&[9; 256]);
     builder.write(&path).unwrap();
-    let options = FileAccessProperties::new()
-        .with_memory_strategy(memory)
-        .with_sync_policy(SyncPolicy::OnClose);
+    let options = FileAccessProperties::new().with_sync_policy(SyncPolicy::OnClose);
     let file = File::open_rw_with_options(&path, options).unwrap();
     let initial = assert_summary_and_sections(&file);
     file.root().delete("scratch").unwrap();
@@ -163,7 +159,6 @@ fn reusable_space_stats_match_session_transitions(
 fn stored_and_reusable_views_have_distinct_coordinates(
     #[values(FileSpaceStrategy::FsmAggr, FileSpaceStrategy::Page)] strategy: FileSpaceStrategy,
     #[values(0, 4096)] userblock: u64,
-    #[values(MemoryStrategy::Mirrored, MemoryStrategy::Auto)] memory: MemoryStrategy,
 ) {
     let directory = tempfile::tempdir().unwrap();
     let path = directory.path().join("free-sections.h5");
@@ -175,11 +170,7 @@ fn stored_and_reusable_views_have_distinct_coordinates(
     builder.create_dataset("c").with_i32_data(&[3; 100]);
     builder.write(&path).unwrap();
     {
-        let file = File::open_rw_with_options(
-            &path,
-            FileAccessProperties::new().with_memory_strategy(memory),
-        )
-        .unwrap();
+        let file = File::open_rw(&path).unwrap();
         assert!(matches!(
             file.persisted_free_sections().unwrap_err(),
             Error::FreeSectionInspectionUnsupported
@@ -235,10 +226,8 @@ fn stored_and_reusable_views_have_distinct_coordinates(
     );
 }
 
-#[rstest]
-fn reusable_sections_follow_commits_and_immediate_appends(
-    #[values(MemoryStrategy::Mirrored, MemoryStrategy::Bounded)] memory: MemoryStrategy,
-) {
+#[test]
+fn reusable_sections_follow_commits_and_immediate_appends() {
     let directory = tempfile::tempdir().unwrap();
     let path = directory.path().join("session-timing.h5");
     let mut builder = FileBuilder::new();
@@ -257,9 +246,7 @@ fn reusable_sections_follow_commits_and_immediate_appends(
     builder.write(&path).unwrap();
     let file = File::open_rw_with_options(
         &path,
-        FileAccessProperties::new()
-            .with_memory_strategy(memory)
-            .with_sync_policy(SyncPolicy::OnClose),
+        FileAccessProperties::new().with_sync_policy(SyncPolicy::OnClose),
     )
     .unwrap();
     let opening_extension = assert_current_file_space_metadata(&file);

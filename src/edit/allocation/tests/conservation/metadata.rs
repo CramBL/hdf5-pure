@@ -12,9 +12,7 @@ use test_util::extensible_array::CHECKSUM_BYTES;
 
 use crate::Error;
 use crate::File;
-use crate::FileAccessProperties;
 use crate::FormatError;
-use crate::MemoryStrategy;
 use crate::data_layout::ChunkIndexLayout;
 use crate::data_layout::DataLayout;
 use crate::source;
@@ -135,11 +133,7 @@ pub(super) fn reject(path: &Path, damage: Damage, writer: WritePath) {
     };
     fs::write(path, &bytes).unwrap();
     disk_log::start();
-    let file = File::open_rw_with_options(
-        path,
-        FileAccessProperties::new().with_memory_strategy(MemoryStrategy::Bounded),
-    )
-    .unwrap();
+    let file = File::open_rw(path).unwrap();
     let values = vec![7i32; CHUNK];
     let result = {
         let mut dataset = file.dataset("d").unwrap();

@@ -16,8 +16,6 @@ use test_util::disk_log::DiskOp;
 #[cfg(any(target_arch = "x86_64", target_arch = "aarch64"))]
 use crate::FileLocking;
 #[cfg(any(target_arch = "x86_64", target_arch = "aarch64"))]
-use crate::MemoryStrategy;
-#[cfg(any(target_arch = "x86_64", target_arch = "aarch64"))]
 use crate::PersistedFreeSpacePolicy;
 use crate::address::{AddressMap, BaseAddress, BaseAddressExt, StoredAddress, StoredAddressExt};
 use crate::edit::WriteEngine;
@@ -676,11 +674,10 @@ fn failed_streamed_writes_keep_source_prefixes_after_allocator_rollback(
 fn bounded_unbuffered_emission_keeps_heap_below_payload_size(#[case] count: usize) {
     let (directory, engine) = engine(FileSpaceStrategy::None, 0);
     drop(engine);
-    let mut engine = WriteEngine::open_rw_with_strategy(
+    let mut engine = WriteEngine::open_rw(
         &directory.path().join("reservations.h5"),
         MetadataCacheConfig::disabled(),
         FileLocking::Enabled,
-        MemoryStrategy::Bounded,
         PersistedFreeSpacePolicy::Tolerant,
     )
     .unwrap();

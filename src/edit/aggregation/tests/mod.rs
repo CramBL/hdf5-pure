@@ -11,7 +11,6 @@ use crate::FileLocking;
 use crate::FileSpaceSettings;
 use crate::FileSpaceStrategy;
 use crate::MaxExtent;
-use crate::MemoryStrategy;
 use crate::PersistedFreeSpacePolicy;
 use crate::UserblockSize;
 use crate::address::{AddressMap, BaseAddress, BaseAddressExt, StoredAddress, StoredAddressExt};
@@ -182,20 +181,17 @@ fn staged_reservations_use_classic_windows(
     );
 }
 
-#[rstest]
-#[case::mirror(MemoryStrategy::Mirrored)]
-#[case::bounded(MemoryStrategy::Bounded)]
-fn aggregate_tail_release_preserves_committed_data(#[case] backing: MemoryStrategy) {
+#[test]
+fn aggregate_tail_release_preserves_committed_data() {
     let directory = tempfile::tempdir().unwrap();
     let path = directory.path().join("close.h5");
     let mut builder = FileBuilder::new();
     builder.with_file_space_settings(FileSpaceSettings::new(FileSpaceStrategy::Aggr));
     builder.write(&path).unwrap();
-    let mut engine = WriteEngine::open_rw_with_strategy(
+    let mut engine = WriteEngine::open_rw(
         &path,
         MetadataCacheConfig::default(),
         FileLocking::Enabled,
-        backing,
         PersistedFreeSpacePolicy::Tolerant,
     )
     .unwrap();

@@ -21,7 +21,6 @@ use crate::FileSpacePageSize;
 use crate::FileSpaceSettings;
 use crate::FileSpaceStrategy;
 use crate::MaxExtent;
-use crate::MemoryStrategy;
 use crate::PhysicalAddress;
 use crate::SyncPolicy;
 use crate::UserblockSize;
@@ -46,7 +45,6 @@ use crate::width::OffsetWidth;
 fn public_finite_chunk_publication_matches_native_values_and_managers(
     #[case] strategy: FileSpaceStrategy,
     #[values(FiniteChunkIndex::Fixed, FiniteChunkIndex::Single)] index: FiniteChunkIndex,
-    #[values(MemoryStrategy::Bounded, MemoryStrategy::Mirrored)] backing: MemoryStrategy,
     #[values(false, true)] filtered: bool,
     #[values(AppendMode::Immediate, AppendMode::Buffered, AppendMode::OwnedBuffered)]
     operation: AppendMode,
@@ -67,11 +65,7 @@ fn public_finite_chunk_publication_matches_native_values_and_managers(
     native.close().unwrap();
     assert_index(&path, index, true);
     for value in 1_i32..i32::try_from(index.maximum()).unwrap() {
-        let file = File::open_rw_with_options(
-            &path,
-            FileAccessProperties::new().with_memory_strategy(backing),
-        )
-        .unwrap();
+        let file = File::open_rw(&path).unwrap();
         let mut target = file.dataset("d").unwrap();
         match operation {
             AppendMode::Immediate => target.append(&[value]).unwrap(),
@@ -181,7 +175,6 @@ fn deferred_fixed_arrays_preserve_complete_page_metadata_allocations(
     #[case] page: u64,
     #[values(false, true)] native_source: bool,
     #[values(false, true)] filtered: bool,
-    #[values(MemoryStrategy::Bounded, MemoryStrategy::Mirrored)] backing: MemoryStrategy,
 ) {
     let directory = tempfile::tempdir().unwrap();
     let path = directory.path().join("deferred-fixed.h5");
@@ -222,9 +215,7 @@ fn deferred_fixed_arrays_preserve_complete_page_metadata_allocations(
     for end in [3, 4_097, 4_100] {
         let file = File::open_rw_with_options(
             &path,
-            FileAccessProperties::new()
-                .with_memory_strategy(backing)
-                .with_sync_policy(SyncPolicy::OnClose),
+            FileAccessProperties::new().with_sync_policy(SyncPolicy::OnClose),
         )
         .unwrap();
         let mut dataset = file.dataset("d").unwrap();
@@ -335,7 +326,6 @@ fn assert_index(path: &Path, index: FiniteChunkIndex, allocated: bool) {
 fn native_reads_preserved_variable_length_append_siblings(
     #[case] offsets: OffsetWidth,
     #[case] lengths: LengthWidth,
-    #[values(MemoryStrategy::Mirrored, MemoryStrategy::Bounded)] memory: MemoryStrategy,
     #[values(FileSpaceStrategy::FsmAggr, FileSpaceStrategy::Page)] strategy: FileSpaceStrategy,
 ) {
     let directory = tempfile::tempdir().unwrap();
@@ -343,7 +333,6 @@ fn native_reads_preserved_variable_length_append_siblings(
     edit_test_util::append_with_variable_length_siblings(
         &path,
         FormatWidths { offsets, lengths },
-        memory,
         strategy,
     );
     let native = file::libhdf5_open(&path);

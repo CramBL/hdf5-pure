@@ -23,7 +23,6 @@ use crate::FileSpacePageSize;
 use crate::FileSpaceSettings;
 use crate::FileSpaceStrategy;
 use crate::MaxExtent;
-use crate::MemoryStrategy;
 use crate::SyncPolicy;
 use crate::access_mode::AccessMode;
 use crate::address::DecodedStoredAddress;
@@ -53,13 +52,12 @@ fn failed_appends_restore_complete_space_before_different_sized_retries(
     writer: WritePath,
     #[values(false, true)] paged: bool,
     #[values(false, true)] deferred: bool,
-    #[values(MemoryStrategy::Mirrored, MemoryStrategy::Bounded)] backing: MemoryStrategy,
     #[values(SyncPolicy::Always, SyncPolicy::OnClose)] policy: SyncPolicy,
 ) {
     let directory = tempfile::tempdir().unwrap();
     let path = directory.path().join("rollback.h5");
     fixture(&path, paged, deferred, encoding);
-    run(&path, writer, deferred, backing, policy, false, encoding);
+    run(&path, writer, deferred, policy, false, encoding);
 }
 
 #[cfg(feature = "deflate")]
@@ -73,7 +71,6 @@ fn explicit_page_buffers_drain_append_publication_after_rollback(
     #[case] writer: WritePath,
     #[values(false, true)] paged: bool,
     #[values(false, true)] deferred: bool,
-    #[values(MemoryStrategy::Mirrored, MemoryStrategy::Bounded)] backing: MemoryStrategy,
 ) {
     let directory = tempfile::tempdir().unwrap();
     let path = directory.path().join("buffered-rollback.h5");
@@ -82,7 +79,6 @@ fn explicit_page_buffers_drain_append_publication_after_rollback(
         &path,
         writer,
         deferred,
-        backing,
         SyncPolicy::OnClose,
         true,
         Encoding::Deflate,
@@ -107,7 +103,6 @@ fn rejected_page_buffers_preserve_physical_append_fixtures(
     #[case] budget: usize,
     #[case] reason: &str,
     #[values(false, true)] paged: bool,
-    #[values(MemoryStrategy::Mirrored, MemoryStrategy::Bounded)] backing: MemoryStrategy,
 ) {
     let directory = tempfile::tempdir().unwrap();
     let path = directory.path().join("rejected-buffer.h5");
@@ -117,7 +112,6 @@ fn rejected_page_buffers_preserve_physical_append_fixtures(
     let error = File::open_rw_with_options(
         &path,
         FileAccessProperties::new()
-            .with_memory_strategy(backing)
             .with_sync_policy(policy)
             .with_page_buffer_size(budget),
     )
@@ -251,7 +245,6 @@ pub(super) fn run(
     path: &Path,
     writer: WritePath,
     deferred: bool,
-    backing: MemoryStrategy,
     policy: SyncPolicy,
     page_buffer: bool,
     encoding: Encoding,
@@ -263,7 +256,6 @@ pub(super) fn run(
     assert_eq!(before.values.len(), if deferred { 0 } else { CHUNK });
     assert!(before.free.is_empty());
     let properties = FileAccessProperties::new()
-        .with_memory_strategy(backing)
         .with_sync_policy(policy)
         .with_page_buffer_size(if page_buffer {
             usize::try_from(PAGE_BYTES).unwrap()
