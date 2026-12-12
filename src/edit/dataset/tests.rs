@@ -16,7 +16,7 @@ use test_util::disk_log::IoEvent;
 use test_util::disk_log::IoOutcome;
 
 use super::MovingWrite;
-use super::test_util::{Creation, CreationAccess};
+use super::test_util::{Creation, CreationBase};
 use crate::AttrValue;
 use crate::File;
 use crate::FileAccessProperties;
@@ -27,8 +27,6 @@ use crate::FileSpaceSettings;
 use crate::FileSpaceStrategy;
 #[cfg(any(target_arch = "x86_64", target_arch = "aarch64"))]
 use crate::FillTime;
-#[cfg(any(target_arch = "x86_64", target_arch = "aarch64"))]
-use crate::MemoryStrategy;
 #[cfg(any(target_arch = "x86_64", target_arch = "aarch64"))]
 use crate::PersistedFreeSpacePolicy;
 use crate::PhysicalAddress;
@@ -248,17 +246,12 @@ fn empty_page_creation_reserves_only_defined_index_storage(
 fn staged_page_creation_preserves_values_and_complete_index_allocations(
     #[case] creation: Creation,
     #[values(512, 4_096)] page: u64,
-    #[values(
-        CreationAccess::Mirrored,
-        CreationAccess::Bounded,
-        CreationAccess::Userblock
-    )]
-    access: CreationAccess,
+    #[values(CreationBase::Zero, CreationBase::Userblock)] base: CreationBase,
 ) {
     let directory = tempfile::tempdir().unwrap();
     let path = directory.path().join("created.h5");
     let mut builder = FileBuilder::new();
-    builder.with_userblock(UserblockSize::try_from(access.base()).unwrap());
+    builder.with_userblock(UserblockSize::try_from(base.base()).unwrap());
     builder.with_file_space_settings(
         FileSpaceSettings::new(FileSpaceStrategy::Page)
             .with_persistence(true)
@@ -269,9 +262,7 @@ fn staged_page_creation_preserves_values_and_complete_index_allocations(
     builder.write(&path).unwrap();
     let file = File::open_rw_with_options(
         &path,
-        FileAccessProperties::new()
-            .with_memory_strategy(access.strategy())
-            .with_sync_policy(SyncPolicy::OnClose),
+        FileAccessProperties::new().with_sync_policy(SyncPolicy::OnClose),
     )
     .unwrap();
     let mut dataset = file
@@ -414,11 +405,10 @@ fn page_creation_emits_retained_chunks_without_an_aggregate_payload_buffer(#[cas
         FileSpaceSettings::new(FileSpaceStrategy::Page).with_persistence(true),
     );
     builder.write(&path).unwrap();
-    let mut engine = WriteEngine::open_rw_with_strategy(
+    let mut engine = WriteEngine::open_rw(
         &path,
         MetadataCacheConfig::disabled(),
         FileLocking::Enabled,
-        MemoryStrategy::Bounded,
         PersistedFreeSpacePolicy::Tolerant,
     )
     .unwrap();

@@ -30,6 +30,7 @@ use crate::address::StoredAddressExt;
 use crate::chunk_cache::ChunkCacheConfig;
 use crate::message_type::MessageType;
 use crate::page_publication_failure::PagePublicationFailure;
+use crate::reader::Backend;
 use crate::reader::test_util as reader_test_util;
 
 #[rstest]
@@ -353,7 +354,7 @@ fn assert_page_recovery_state(file: &File, additional: &[(&str, u8)]) {
     assert_eq!(info.page_size.get(), 4096);
     assert!(!info.persist);
     assert!(info.manager_addrs.is_empty());
-    if file.edit_backing().is_some() {
+    if matches!(file.inner.backend, Backend::Edit(_)) {
         let error = file.persisted_free_sections().unwrap_err();
         assert!(
             matches!(error, Error::FreeSectionInspectionUnsupported),

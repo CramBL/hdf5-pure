@@ -19,7 +19,6 @@ use test_util::object_header::{Message, MessageFlags as FixtureFlags, MessageTyp
 use crate::AttrValue;
 use crate::Datatype;
 use crate::DatatypeByteOrder;
-use crate::FileAccessProperties;
 use crate::FileBuilder;
 use crate::FileLocking;
 use crate::FileSpaceInfo;
@@ -40,7 +39,6 @@ use crate::address::DecodedStoredAddress;
 use crate::address::ImageFormat;
 use crate::address::StoredAddress;
 use crate::address::StoredAddressExt;
-use crate::edit::MemoryStrategy;
 use crate::edit::SpaceOwnership;
 use crate::edit::WriteEngine;
 use crate::edit::append::{AppendBuilder, AppendTarget};
@@ -160,7 +158,6 @@ pub(super) fn decode_manager_sections(
 pub(in crate::edit) fn append_with_variable_length_siblings(
     path: &Path,
     widths: FormatWidths,
-    memory: MemoryStrategy,
     strategy: FileSpaceStrategy,
 ) {
     let mut builder = FileBuilder::new();
@@ -204,11 +201,7 @@ pub(in crate::edit) fn append_with_variable_length_siblings(
     assert!(!heap_ranges.is_empty());
     let expected_collections = heap_ranges.iter().map(|range| range.start).collect();
     for iteration in 0..3 {
-        let file = File::open_rw_with_options(
-            path,
-            FileAccessProperties::new().with_memory_strategy(memory),
-        )
-        .unwrap();
+        let file = File::open_rw(path).unwrap();
         let start = 4 + iteration * 4;
         file.dataset("series")
             .unwrap()
@@ -340,11 +333,10 @@ impl SpaceOwnership {
 ///
 /// Panics if the fixture cannot be opened for editing.
 pub(super) fn open_engine(path: &Path) -> WriteEngine {
-    WriteEngine::open_rw_with_strategy(
+    WriteEngine::open_rw(
         path,
         MetadataCacheConfig::disabled(),
         FileLocking::Enabled,
-        MemoryStrategy::Auto,
         PersistedFreeSpacePolicy::Tolerant,
     )
     .unwrap()
@@ -736,11 +728,10 @@ pub(in crate::edit) fn assert_generic_large_sections(
         !fragments.is_empty(),
         "the generic-large manager contains sub-page fragments: {sections:?}"
     );
-    let s = WriteEngine::open_rw_with_strategy(
+    let s = WriteEngine::open_rw(
         path,
         MetadataCacheConfig::disabled(),
         FileLocking::Enabled,
-        MemoryStrategy::Bounded,
         policy,
     )
     .unwrap();

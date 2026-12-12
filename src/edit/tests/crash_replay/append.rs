@@ -5,7 +5,7 @@ use rstest::rstest;
 
 use crate::{
     ChunkIndex, CompoundTypeBuilder, DeflateLevel, Error, File, FileAccessProperties, FileBuilder,
-    FileSpaceSettings, FileSpaceStrategy, MaxExtent, MemoryStrategy, SyncPolicy,
+    FileSpaceSettings, FileSpaceStrategy, MaxExtent, SyncPolicy,
 };
 
 use super::{
@@ -33,7 +33,6 @@ fn append_keeps_the_published_extent_at_each_completed_write(
     #[case] extra: i32,
     #[case] payload: Payload,
     #[case] paged: bool,
-    #[values(MemoryStrategy::Mirrored, MemoryStrategy::Bounded)] backing: MemoryStrategy,
 ) {
     let directory = tempfile::tempdir().unwrap();
     let path = directory.path().join("append.h5");
@@ -89,7 +88,7 @@ fn append_keeps_the_published_extent_at_each_completed_write(
     let end = initial + extra;
     let after = payload.encode(0..end);
     let recording = Recording::of("append", &path, |path| {
-        let file = open_for_append(path, backing).unwrap();
+        let file = open_for_append(path).unwrap();
         let mut dataset = file.dataset("d").unwrap();
         if matches!(payload, Payload::Compound) {
             dataset.append_raw(&payload.encode(initial..end)).unwrap();
@@ -135,15 +134,13 @@ fn append_keeps_the_published_extent_at_each_completed_write(
     assert!(saw_extent_change.get());
 }
 
-#[rstest]
-fn interrupted_append_can_be_reopened_with_different_values(
-    #[values(MemoryStrategy::Mirrored, MemoryStrategy::Bounded)] backing: MemoryStrategy,
-) {
+#[test]
+fn interrupted_append_can_be_reopened_with_different_values() {
     let directory = tempfile::tempdir().unwrap();
     let path = directory.path().join("abandoned.h5");
     super::super::common::build_appendable(&path, 50, 1);
     let recording = Recording::of("abandoned", &path, |path| {
-        let file = open_for_append(path, backing).unwrap();
+        let file = open_for_append(path).unwrap();
         file.dataset("d")
             .unwrap()
             .append(&(1000..1200).collect::<Vec<i32>>())
@@ -183,7 +180,7 @@ fn interrupted_append_can_be_reopened_with_different_values(
                 retried_after_index_growth.set(true);
             }
             let result = (|| {
-                let file = open_for_append(path, backing)?;
+                let file = open_for_append(path)?;
                 file.dataset("d")?
                     .append(&(50..150).collect::<Vec<i32>>())?;
                 file.close()?;
@@ -244,12 +241,10 @@ impl Payload {
     }
 }
 
-fn open_for_append(path: &Path, backing: MemoryStrategy) -> Result<File, Error> {
+fn open_for_append(path: &Path) -> Result<File, Error> {
     File::open_rw_with_options(
         path,
-        FileAccessProperties::new()
-            .with_memory_strategy(backing)
-            .with_sync_policy(SyncPolicy::Always),
+        FileAccessProperties::new().with_sync_policy(SyncPolicy::Always),
     )
 }
 

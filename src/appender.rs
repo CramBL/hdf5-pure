@@ -820,7 +820,7 @@ mod tests {
 
     use crate::{
         Dataset, Error, File, FileAccessProperties, FileBuilder, FileSpaceSettings,
-        FileSpaceStrategy, MaxExtent, MemoryStrategy, SyncPolicy,
+        FileSpaceStrategy, MaxExtent, SyncPolicy,
     };
 
     #[rstest]
@@ -1011,9 +1011,7 @@ mod tests {
                 .flat_map(|value| value.to_le_bytes())
                 .collect::<Vec<_>>();
 
-            let options = FileAccessProperties::new()
-                .with_memory_strategy(MemoryStrategy::Bounded)
-                .with_sync_policy(SyncPolicy::Always);
+            let options = FileAccessProperties::new().with_sync_policy(SyncPolicy::Always);
             let file = File::open_rw_with_options(&control, options).unwrap();
             let mut dataset = file.dataset("d").unwrap();
             let mut appender = dataset.buffered_appender().unwrap();

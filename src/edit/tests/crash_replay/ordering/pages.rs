@@ -22,7 +22,6 @@ use test_util::object_header::v2;
 use crate::Error;
 use crate::File;
 use crate::FormatError;
-use crate::MemoryStrategy;
 use crate::SyncPolicy;
 use crate::access_mode::AccessMode;
 use crate::data_layout::ChunkIndexLayout;
@@ -205,7 +204,7 @@ fn page_initialization_errors_prevent_later_references_and_reuse(
             .unwrap(),
     };
     fs::write(&path, &observed.base).unwrap();
-    let mut engine = super::open(&path, MemoryStrategy::Bounded, policy, buffering);
+    let mut engine = super::open(&path, policy, buffering);
     disk_log::start();
     match fault {
         Fault::Write(prefix) => disk_log::fail_write_after(
@@ -345,12 +344,7 @@ impl Fixture {
         super::super::deferred_base(path, filtered, paged);
         compact_geometry(path);
         let initial = fs::read(path).unwrap();
-        let mut engine = super::open(
-            path,
-            MemoryStrategy::Bounded,
-            SyncPolicy::OnClose,
-            Buffering::Unbuffered,
-        );
+        let mut engine = super::open(path, SyncPolicy::OnClose, Buffering::Unbuffered);
         super::super::append(&mut engine, 0, 76);
         drop(engine);
         let completed = fs::read(path).unwrap();
@@ -366,21 +360,11 @@ impl Fixture {
             .clone();
         let start = i32::try_from(page.slot * 4).unwrap();
         fs::write(path, &initial).unwrap();
-        let mut engine = super::open(
-            path,
-            MemoryStrategy::Bounded,
-            SyncPolicy::OnClose,
-            Buffering::Unbuffered,
-        );
+        let mut engine = super::open(path, SyncPolicy::OnClose, Buffering::Unbuffered);
         super::super::append(&mut engine, 0, start);
         drop(engine);
         let base = fs::read(path).unwrap();
-        let mut engine = super::open(
-            path,
-            MemoryStrategy::Bounded,
-            SyncPolicy::OnClose,
-            Buffering::Unbuffered,
-        );
+        let mut engine = super::open(path, SyncPolicy::OnClose, Buffering::Unbuffered);
         super::super::append(&mut engine, start, 4);
         drop(engine);
         let page = Page::read(&fs::read(path).unwrap())
@@ -417,7 +401,7 @@ impl Fixture {
 
     fn record(&self, path: &Path, policy: SyncPolicy, buffering: Buffering) -> Observation {
         let base = fs::read(path).unwrap();
-        let mut engine = super::open(path, MemoryStrategy::Bounded, policy, buffering);
+        let mut engine = super::open(path, policy, buffering);
         disk_log::start();
         super::super::append(&mut engine, self.start, 4);
         drop(engine);

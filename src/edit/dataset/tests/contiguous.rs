@@ -224,7 +224,6 @@ fn creation_bounds_temporary_storage_and_gathers_adjacent_writes(
 
     use crate::FileLocking;
     use crate::FillTime;
-    use crate::MemoryStrategy;
     use crate::PersistedFreeSpacePolicy;
     use crate::chunked_write::ChunkOptions;
     use crate::chunked_write::StorageAllocation;
@@ -244,11 +243,10 @@ fn creation_bounds_temporary_storage_and_gathers_adjacent_writes(
     FileBuilder::new().write(&path).unwrap();
     let reference = directory.path().join("reference.h5");
     std::fs::copy(&path, &reference).unwrap();
-    let mut engine = WriteEngine::open_rw_with_strategy(
+    let mut engine = WriteEngine::open_rw(
         &path,
         MetadataCacheConfig::disabled(),
         FileLocking::Enabled,
-        MemoryStrategy::Bounded,
         PersistedFreeSpacePolicy::Tolerant,
     )
     .unwrap();
@@ -349,11 +347,10 @@ fn creation_bounds_temporary_storage_and_gathers_adjacent_writes(
         "{measured}"
     );
     assert!(measured.live_bytes < 4_096, "{measured}");
-    let mut legacy = WriteEngine::open_rw_with_strategy(
+    let mut legacy = WriteEngine::open_rw(
         &reference,
         MetadataCacheConfig::disabled(),
         FileLocking::Enabled,
-        MemoryStrategy::Bounded,
         PersistedFreeSpacePolicy::Tolerant,
     )
     .unwrap();

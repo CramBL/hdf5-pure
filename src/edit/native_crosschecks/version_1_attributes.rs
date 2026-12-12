@@ -17,12 +17,9 @@ use test_util_hdf5::numeric::ByteOrder;
 
 use crate::AttrValue;
 use crate::Datatype;
-use crate::EditBacking;
 use crate::Error;
 use crate::File;
-use crate::FileAccessProperties;
 use crate::FixedPointType;
-use crate::MemoryStrategy;
 use crate::access_mode::AccessMode;
 use crate::attribute_info::AttributeInfoMessage;
 use crate::edit::group_inspection;
@@ -313,16 +310,11 @@ fn an_unreconstructed_legacy_group_retains_its_dense_attributes(#[case] operatio
 }
 
 #[test]
-fn a_version_0_superblock_opens_bounded_and_commits_staged_edits() {
+fn a_version_0_superblock_commits_staged_edits() {
     let directory = tempfile::tempdir().unwrap();
     let path = directory.path().join("bounded-legacy.h5");
     write_fixture(&path, Storage::Inline);
-    let file = File::open_rw_with_options(
-        &path,
-        FileAccessProperties::new().with_memory_strategy(MemoryStrategy::Bounded),
-    )
-    .unwrap();
-    assert_eq!(file.edit_backing(), Some(EditBacking::Bounded));
+    let file = File::open_rw(&path).unwrap();
     file.root()
         .create_dataset("added", |dataset| {
             dataset.with_i32_data(&[41]);

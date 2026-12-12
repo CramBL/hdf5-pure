@@ -10,27 +10,22 @@ use super::persistent::{self, PersistentStrategy};
 use crate::chunk_index_inplace::Store;
 use crate::edit::WriteEngine;
 use crate::image::WriteBuffering;
-use crate::{Error, File, FormatError, MemoryStrategy, SyncPolicy};
+use crate::{Error, File, FormatError, SyncPolicy};
 
 #[rstest]
-#[case::flat_mirrored(PersistentStrategy::Flat, MemoryStrategy::Mirrored, 8192)]
-#[case::flat_bounded(PersistentStrategy::Flat, MemoryStrategy::Bounded, 8192)]
-#[case::page_mirrored(PersistentStrategy::Page, MemoryStrategy::Mirrored, 8192)]
-#[case::page_bounded(PersistentStrategy::Page, MemoryStrategy::Bounded, 8192)]
-#[case::flat_mirrored_eoa(PersistentStrategy::Flat, MemoryStrategy::Mirrored, 131_072)]
-#[case::flat_bounded_eoa(PersistentStrategy::Flat, MemoryStrategy::Bounded, 131_072)]
-#[case::page_mirrored_eoa(PersistentStrategy::Page, MemoryStrategy::Mirrored, 131_072)]
-#[case::page_bounded_eoa(PersistentStrategy::Page, MemoryStrategy::Bounded, 131_072)]
+#[case::flat(PersistentStrategy::Flat, 8192)]
+#[case::page(PersistentStrategy::Page, 8192)]
+#[case::flat_eoa(PersistentStrategy::Flat, 131_072)]
+#[case::page_eoa(PersistentStrategy::Page, 131_072)]
 fn unpublished_manager_writes_are_discarded_before_allocation_reuse(
     #[case] strategy: PersistentStrategy,
-    #[case] backing: MemoryStrategy,
     #[case] size: usize,
 ) {
     let directory = tempfile::tempdir().unwrap();
     let path = directory.path().join("canceled.h5");
     persistent::fixture(&path, strategy);
     let before = fs::read(&path).unwrap();
-    let mut engine = open(&path, backing, SyncPolicy::OnClose);
+    let mut engine = open(&path, SyncPolicy::OnClose);
     let prior_length = engine.image.len();
     let original = engine
         .store()
@@ -93,7 +88,6 @@ fn unpublished_manager_writes_are_discarded_before_allocation_reuse(
 fn uncertain_manager_publication_excludes_teardown_writes(
     #[case] prefix: usize,
     #[values(PersistentStrategy::Flat, PersistentStrategy::Page)] strategy: PersistentStrategy,
-    #[values(MemoryStrategy::Mirrored, MemoryStrategy::Bounded)] backing: MemoryStrategy,
     #[values(SyncPolicy::Always, SyncPolicy::OnClose)] policy: SyncPolicy,
 ) {
     let directory = tempfile::tempdir().unwrap();
@@ -101,7 +95,7 @@ fn uncertain_manager_publication_excludes_teardown_writes(
     persistent::fixture(&path, strategy);
     let control = directory.path().join("control.h5");
     fs::copy(&path, &control).unwrap();
-    let mut reference = open(&control, backing, policy);
+    let mut reference = open(&control, policy);
     let allocation = reference
         .store()
         .allocate(&[47; 8192], AllocationClass::Raw)
@@ -128,7 +122,7 @@ fn uncertain_manager_publication_excludes_teardown_writes(
         .unwrap();
     assert!(target > 0);
     drop(reference);
-    let mut engine = open(&path, backing, policy);
+    let mut engine = open(&path, policy);
     engine
         .store()
         .allocate(&[47; 8192], AllocationClass::Raw)
@@ -167,7 +161,7 @@ fn uncertain_reference_io_discards_pending_writes(#[case] barrier: bool) {
     let directory = tempfile::tempdir().unwrap();
     let path = directory.path().join("reference.h5");
     persistent::fixture(&path, PersistentStrategy::Flat);
-    let mut engine = open(&path, MemoryStrategy::Bounded, SyncPolicy::OnClose);
+    let mut engine = open(&path, SyncPolicy::OnClose);
     let allocation = engine
         .store()
         .allocate(&[47; 8192], AllocationClass::Raw)
@@ -207,8 +201,8 @@ fn uncertain_reference_io_discards_pending_writes(#[case] barrier: bool) {
     assert_eq!(fs::read(&path).unwrap(), issued);
 }
 
-fn open(path: &Path, backing: MemoryStrategy, policy: SyncPolicy) -> WriteEngine {
-    let mut engine = persistent::open(path, backing, policy);
+fn open(path: &Path, policy: SyncPolicy) -> WriteEngine {
+    let mut engine = persistent::open(path, policy);
     if policy == SyncPolicy::OnClose {
         engine
             .set_write_buffering(WriteBuffering::Session {

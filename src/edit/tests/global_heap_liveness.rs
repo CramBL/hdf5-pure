@@ -25,7 +25,6 @@ use crate::FileBuilder;
 use crate::FileSpaceStrategy;
 use crate::LengthWidth;
 use crate::MaxExtent;
-use crate::MemoryStrategy;
 use crate::OffsetWidth;
 use crate::StoredAddress;
 use crate::UserblockSize;
@@ -75,7 +74,6 @@ fn each_supported_form_refers_to_its_collection(#[case] form: Form, #[case] data
 fn finite_appends_preserve_variable_length_sibling_collections(
     #[case] offsets: OffsetWidth,
     #[case] lengths: LengthWidth,
-    #[values(MemoryStrategy::Mirrored, MemoryStrategy::Bounded)] memory: MemoryStrategy,
     #[values(FileSpaceStrategy::FsmAggr, FileSpaceStrategy::Page)] strategy: FileSpaceStrategy,
 ) {
     let directory = tempfile::tempdir().unwrap();
@@ -83,7 +81,6 @@ fn finite_appends_preserve_variable_length_sibling_collections(
     edit_test_util::append_with_variable_length_siblings(
         &path,
         format::FormatWidths { offsets, lengths },
-        memory,
         strategy,
     );
     directory.close().unwrap();

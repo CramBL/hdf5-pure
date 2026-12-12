@@ -25,8 +25,7 @@ use crate::source::{BytesSource, PhysicalView, Source, SourceReader};
 use crate::superblock;
 use crate::width::{FormatWidths, LengthWidth, OffsetWidth};
 use crate::{
-    AttrValue, ChunkIndex, DeflateLevel, File, FileAccessProperties, FileBuilder, Layout,
-    MaxExtent, MemoryStrategy, PhysicalAddress,
+    AttrValue, ChunkIndex, DeflateLevel, File, FileBuilder, Layout, MaxExtent, PhysicalAddress,
 };
 
 use super::WriteEngine;
@@ -636,10 +635,7 @@ fn cross_file_width_mismatch_preserves_both_files(
 #[case::same_file(CopySourceMode::SameFile)]
 #[case::other_file_buffered(CopySourceMode::OtherFileBuffered)]
 #[case::other_file_streaming(CopySourceMode::OtherFileStreaming)]
-fn supported_copy_commits_preserve_native_values(
-    #[case] mode: CopySourceMode,
-    #[values(MemoryStrategy::Mirrored, MemoryStrategy::Bounded)] backing: MemoryStrategy,
-) {
+fn supported_copy_commits_preserve_native_values(#[case] mode: CopySourceMode) {
     let directory = tempfile::tempdir().unwrap();
     let source_path = directory.path().join("source.h5");
     let destination_path = directory.path().join("destination.h5");
@@ -662,11 +658,7 @@ fn supported_copy_commits_preserve_native_values(
     } else {
         &source_path
     };
-    let destination = File::open_rw_with_options(
-        output,
-        FileAccessProperties::new().with_memory_strategy(backing),
-    )
-    .unwrap();
+    let destination = File::open_rw(output).unwrap();
     match mode {
         CopySourceMode::OtherFileBuffered => {
             let source = File::from_bytes(std::fs::read(&source_path).unwrap()).unwrap();

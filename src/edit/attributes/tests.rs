@@ -25,7 +25,7 @@ use crate::object_path::ObjectPathBuf;
 use crate::source::MetadataCacheConfig;
 use crate::writer::FileBuilder;
 #[cfg(feature = "checksum")]
-use crate::{File, FileLocking, MemoryStrategy, PersistedFreeSpacePolicy};
+use crate::{File, FileLocking, PersistedFreeSpacePolicy};
 
 #[cfg(any(target_arch = "x86_64", target_arch = "aarch64"))]
 mod allocation;
@@ -249,10 +249,8 @@ fn bulk_attribute_edits_reject_unknown_required_messages(#[case] flags: MessageF
 }
 
 #[cfg(feature = "checksum")]
-#[rstest]
-fn root_attribute_edit_rejects_a_corrupted_header_checksum(
-    #[values(MemoryStrategy::Bounded, MemoryStrategy::Mirrored)] memory: MemoryStrategy,
-) {
+#[test]
+fn root_attribute_edit_rejects_a_corrupted_header_checksum() {
     let directory = tempfile::tempdir().unwrap();
     let path = directory.path().join("root-checksum.h5");
     let mut writer = FileBuilder::new();
@@ -277,11 +275,10 @@ fn root_attribute_edit_rejects_a_corrupted_header_checksum(
     assert_eq!(&bytes[checksum_at..end], computed.to_le_bytes());
     bytes[checksum_at] ^= 1;
     std::fs::write(&path, &bytes).unwrap();
-    let mut engine = WriteEngine::open_rw_with_strategy(
+    let mut engine = WriteEngine::open_rw(
         &path,
         MetadataCacheConfig::disabled(),
         FileLocking::Enabled,
-        memory,
         PersistedFreeSpacePolicy::Tolerant,
     )
     .unwrap();

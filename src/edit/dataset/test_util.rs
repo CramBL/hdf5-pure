@@ -2,7 +2,6 @@ use core::num::NonZeroUsize;
 
 use super::FlatDataset;
 use crate::DeflateLevel;
-use crate::MemoryStrategy;
 use crate::chunked_write;
 use crate::chunked_write::CompressedChunkSet;
 use crate::dataset_request::PreparedFill;
@@ -94,24 +93,16 @@ impl Creation {
 }
 
 #[derive(Clone, Copy)]
-pub(in crate::edit) enum CreationAccess {
-    Bounded,
-    Mirrored,
+pub(in crate::edit) enum CreationBase {
     Userblock,
+    Zero,
 }
 
-impl CreationAccess {
+impl CreationBase {
     pub(in crate::edit) fn base(self) -> u64 {
         match self {
-            Self::Bounded | Self::Mirrored => 0,
             Self::Userblock => 8_192,
-        }
-    }
-
-    pub(in crate::edit) fn strategy(self) -> MemoryStrategy {
-        match self {
-            Self::Bounded => MemoryStrategy::Bounded,
-            Self::Mirrored | Self::Userblock => MemoryStrategy::Mirrored,
+            Self::Zero => 0,
         }
     }
 }

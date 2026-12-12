@@ -17,8 +17,7 @@ $ cargo run --example edit_in_place
 ## Choosing a write path
 
 [`File::open_rw`](crate::File::open_rw) uses bounded positioned I/O for every file supported for
-editing under every [`MemoryStrategy`](crate::MemoryStrategy), including files with a pre-v2
-superblock, a userblock, or nonpersistent
+editing, including files with a pre-v2 superblock, a userblock, or nonpersistent
 [`FileSpaceStrategy::Page`](crate::FileSpaceStrategy::Page) allocation. The session holds
 configured caches and the content an edit builds without buffering the whole file in memory.
 
@@ -38,15 +37,7 @@ Durability guarantees depend on publication ordering, synchronization policy, pa
 lossy-tail settings, and uncertain outcomes. An interrupted write can leave preceding allocations
 unreferenced or yield an unreadable file when torn metadata writes occur.
 
-[`File::edit_backing()`](crate::File::edit_backing) reports [`EditBacking::Bounded`](crate::EditBacking::Bounded) for every read-write session regardless of the [`MemoryStrategy`](crate::MemoryStrategy) passed through [`FileAccessProperties::with_memory_strategy`](crate::FileAccessProperties::with_memory_strategy):
-
-| [`MemoryStrategy`](crate::MemoryStrategy) | Effect |
-| --- | --- |
-| unset (the default) or [`Auto`](crate::MemoryStrategy::Auto) | Use bounded positioned I/O for every file supported for editing |
-| [`Bounded`](crate::MemoryStrategy::Bounded) | Use bounded positioned I/O without buffering the whole file in memory |
-| [`Mirrored`](crate::MemoryStrategy::Mirrored) | Use bounded positioned I/O without buffering the whole file in memory |
-
-[`File::open_swmr_writer`](crate::File::open_swmr_writer) also uses bounded positioned I/O, ignores [`MemoryStrategy`](crate::MemoryStrategy), and applies configured metadata caches through [`File::open_swmr_writer_with_options`](crate::File::open_swmr_writer_with_options).
+[`File::open_swmr_writer`](crate::File::open_swmr_writer) also uses bounded positioned I/O and applies configured metadata caches through [`File::open_swmr_writer_with_options`](crate::File::open_swmr_writer_with_options).
 
 One bounded engine serves the complete edit vocabulary: reads, immediate [`Dataset::append`](crate::Dataset::append) / [`append_raw`](crate::Dataset::append_raw), buffered [`Dataset::buffered_appender`](crate::Dataset::buffered_appender), [`Dataset::write`](crate::Dataset::write), [`append_staged`](crate::Dataset::append_staged), [`set_attr`](crate::Dataset::set_attr) / [`remove_attr`](crate::Dataset::remove_attr), [`Group::create_dataset`](crate::Group::create_dataset) / [`create_group`](crate::Group::create_group) / [`create_group_with`](crate::Group::create_group_with) / [`delete`](crate::Group::delete), [`File::copy`](crate::File::copy) / [`copy_from`](crate::File::copy_from), [`commit`](crate::File::commit), [`reusable_space_stats`](crate::File::reusable_space_stats), and [`reusable_free_sections`](crate::File::reusable_free_sections). A large [`Dataset::append`](crate::Dataset::append) runs in ~1 MiB whole-chunk batches, so a crash mid-call leaves a valid shorter dataset. A commit's resident memory scales with the edit, independent of file size, with [`File::copy`](crate::File::copy) as the exception because copying an object reads the whole object into memory first.
 
@@ -533,7 +524,7 @@ This section mirrors [`examples/append_buffered.rs`](https://github.com/CramBL/h
 
 ### Bounded-memory appends
 
-[`File::open_rw`](crate::File::open_rw) supports a bounded backing for latest-format files.
+[`File::open_rw`](crate::File::open_rw) appends to a latest-format file through bounded positioned I/O.
 The writer uses positioned I/O to read and patch the object header, affected index blocks, and
 trailing chunk. For large Extensible Array appends, the writer batches whole chunks and publishes
 each extent after its data and references. The writer holds caches and a few chunks for payload
@@ -558,14 +549,9 @@ windows, including a whole unpaged data block when necessary.
 #     .with_chunks(&[4]);
 # builder.write(&path)?;
 # use hdf5_pure::MaxExtent;
-use hdf5_pure::{EditBacking, File, FileAccessProperties, MemoryStrategy};
+use hdf5_pure::File;
 
-// File::open_rw uses bounded positioned I/O under every MemoryStrategy.
-let file = File::open_rw_with_options(
-    &path,
-    FileAccessProperties::new().with_memory_strategy(MemoryStrategy::Bounded),
-)?;
-assert_eq!(file.edit_backing(), Some(EditBacking::Bounded));
+let file = File::open_rw(&path)?;
 let mut samples = file.dataset("samples")?;
 samples.append(&[8i32, 9, 10, 11])?;
 file.close()?;

@@ -731,61 +731,6 @@ pub(crate) struct WriteEngine {
     sync_policy: SyncPolicy,
 }
 
-/// The memory-backing policy for a read-write open.
-///
-/// Every read-write session reads through a file handle with bounded positioned I/O and holds
-/// configured caches and staged edit content.
-///
-/// Configure this policy with
-/// [`FileAccessProperties::with_memory_strategy`](crate::FileAccessProperties::with_memory_strategy).
-/// Leaving it unset selects [`Auto`](Self::Auto) on [`File::open_rw`](crate::File::open_rw).
-/// [`File::open_rw`](crate::File::open_rw) selects bounded positioned I/O under every variant for
-/// every file accepted for editing, including files with a version 0 or 1 superblock, a userblock,
-/// or nonpersistent [`FileSpaceStrategy::Page`] allocation.
-/// [`File::open_swmr_writer`](crate::File::open_swmr_writer) also selects bounded positioned I/O
-/// and ignores this policy. [`File::edit_backing`](crate::File::edit_backing) always reports
-/// [`EditBacking::Bounded`] for editing sessions.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-#[non_exhaustive]
-pub enum MemoryStrategy {
-    /// Selects bounded positioned I/O without buffering the whole file in memory.
-    Bounded,
-    /// Selects bounded positioned I/O for every file supported for editing.
-    ///
-    /// [`File::open_rw`](crate::File::open_rw) selects this policy when no strategy is configured.
-    Auto,
-    /// Selects bounded positioned I/O.
-    ///
-    /// Read-write opens use positioned I/O under every [`MemoryStrategy`] variant and never buffer
-    /// the whole file in memory.
-    Mirrored,
-}
-
-/// The read-write backend a file's editing session uses, reported by
-/// [`File::edit_backing`](crate::File::edit_backing).
-///
-/// Every read-write open resolves to [`EditBacking::Bounded`].
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-#[non_exhaustive]
-pub enum EditBacking {
-    /// Reads through a file handle, holding configured caches and staged edit content.
-    Bounded,
-    /// Whole-file memory backing, unused by read-write opens.
-    ///
-    /// Every read-write open reports [`EditBacking::Bounded`].
-    Mirrored,
-}
-
-impl From<EditBacking> for MemoryStrategy {
-    /// Converts an [`EditBacking`] into the corresponding [`MemoryStrategy`].
-    fn from(backing: EditBacking) -> Self {
-        match backing {
-            EditBacking::Bounded => Self::Bounded,
-            EditBacking::Mirrored => Self::Mirrored,
-        }
-    }
-}
-
 /// The durability policy for a read-write editing session.
 ///
 /// With ordinary buffering, successful commits and appends have issued their writes to the
@@ -1162,10 +1107,10 @@ impl PersistedRecovery {
 }
 
 impl WriteEngine {
-    /// Open an existing HDF5 file for in-place editing under an explicit
+    /// Opens an existing HDF5 file for in-place editing under an explicit
     /// file-locking policy.
     ///
-    /// Reads the file into memory and retains a read/write handle. Under
+    /// Retains a read/write handle and reads through it with positioned I/O. Under
     /// [`FileLocking::Enabled`] it takes an exclusive OS advisory lock so the file
     /// cannot be opened concurrently by another writer or reader; the lock is
     /// released automatically when the session is dropped or the process exits
@@ -1319,7 +1264,7 @@ impl WriteEngine {
         Ok(session)
     }
 
-    /// Opens a writable session under the selected backing and persisted-manager policies.
+    /// Opens a writable session under the selected persisted-manager policy.
     ///
     /// Metadata and acquisition errors are returned directly. Discards pending reader metadata
     /// and returns the mutable engine.
@@ -1329,19 +1274,16 @@ impl WriteEngine {
     /// Returns [`Error::EditUnsupported`] for unsupported layouts and the other errors of
     /// [`open_rw_prepared`](Self::open_rw_prepared).
     #[cfg(any(test, doc))]
-    pub(crate) fn open_rw_with_strategy(
+    pub(crate) fn open_rw(
         path: &Path,
         cache: MetadataCacheConfig,
         locking: FileLocking,
-        strategy: MemoryStrategy,
         policy: PersistedFreeSpacePolicy,
     ) -> Result<Self, Error> {
-        Self::open_rw_prepared(path, cache, locking, strategy, policy)
-            .map(OpeningSession::into_engine)
+        Self::open_rw_prepared(path, cache, locking, policy).map(OpeningSession::into_engine)
     }
 
-    /// Opens a handle-backed writable session with pending extension facts under every
-    /// [`MemoryStrategy`].
+    /// Opens a handle-backed writable session with pending extension facts.
     ///
     /// # Errors
     ///
@@ -1351,7 +1293,6 @@ impl WriteEngine {
         path: &Path,
         cache: MetadataCacheConfig,
         locking: FileLocking,
-        _strategy: MemoryStrategy,
         policy: PersistedFreeSpacePolicy,
     ) -> Result<OpeningSession, Error> {
         let mut opened = Self::open_prepared(path, Some(locking), policy, |handle, len| {
@@ -2545,11 +2486,6 @@ impl WriteEngine {
             .into());
         }
         Ok(())
-    }
-
-    /// Returns [`EditBacking::Bounded`] for this handle-backed editing session.
-    pub(crate) fn edit_backing(&self) -> EditBacking {
-        EditBacking::Bounded
     }
 
     /// Returns the logical size and reusable bytes from cached session counters.
