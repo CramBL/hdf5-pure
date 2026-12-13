@@ -335,9 +335,10 @@ use crate::object_graph::ObjectId;
 use crate::object_path::ObjectPathBuf;
 #[cfg(test)]
 use crate::page_publication_failure::{PagePublicationFailure, PublicationFailureImage};
-use crate::reader::{FileAccessProperties, OpenedSource, PersistedFreeSpacePolicy};
+use crate::reader::{FileAccessProperties, PersistedFreeSpacePolicy};
 use crate::sohm::SharedMessageTableMessage;
 use crate::source::MetadataCacheConfig;
+use crate::source::OpenedSource;
 use crate::source::OriginalSource;
 use crate::source::PhysicalView;
 use crate::source::Source;

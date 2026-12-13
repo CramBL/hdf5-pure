@@ -58,10 +58,10 @@ use crate::message_type::MessageType;
 use crate::object_graph::ObjectId;
 use crate::object_path::LinkNameBuf;
 use crate::object_path::ObjectPathBuf;
-use crate::reader::OpenedSource;
 use crate::source::BytesSource;
 #[cfg(any(target_arch = "x86_64", target_arch = "aarch64"))]
 use crate::source::MetadataCacheConfig;
+use crate::source::OpenedSource;
 use crate::type_builders;
 use crate::type_builders::{DatasetBuilder, DatasetBuilderExt};
 use crate::width::{FormatWidths, LengthWidth, OffsetWidth};

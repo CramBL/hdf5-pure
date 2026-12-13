@@ -51,10 +51,10 @@ mod tests {
     use crate::message_type::MessageType;
     use crate::object_header::HeaderMessage;
     use crate::object_header::ObjectHeader;
-    use crate::reader::OpenedSource;
     use crate::sohm::SohmTable;
     use crate::source;
     use crate::source::BytesSource;
+    use crate::source::OpenedSource;
     use crate::source::OriginalSource;
     use crate::width::FormatWidths;
     use crate::width::{LengthWidth, OffsetWidth};

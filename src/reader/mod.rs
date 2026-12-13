@@ -117,6 +117,7 @@ use crate::source::BytesSource;
 use crate::source::MetadataCacheConfig;
 use crate::source::MetadataCacheStats;
 use crate::source::MetadataCachingSource;
+use crate::source::OpenedSource;
 #[cfg(test)]
 use crate::source::PhysicalView;
 #[cfg(any(test, doc))]
@@ -133,7 +134,6 @@ use crate::width::FormatWidths;
 mod opened_source;
 mod swmr_source;
 
-pub(crate) use opened_source::OpenedSource;
 use swmr_source::{
     ChecksumMismatchError, RefreshableSource, RefreshedSuperblock, SWMR_METADATA_READ_ATTEMPTS,
     SwmrSource,

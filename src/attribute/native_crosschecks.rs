@@ -10,9 +10,9 @@ use crate::address::{AddressMap, ImageFormat};
 use crate::convert::Narrow;
 use crate::extension::OpeningMetadata;
 use crate::message_type::MessageType;
-use crate::reader::OpenedSource;
 use crate::shared_message::SourceResolver;
 use crate::source::BytesSource;
+use crate::source::OpenedSource;
 use crate::source::OriginalSource;
 use crate::superblock;
 

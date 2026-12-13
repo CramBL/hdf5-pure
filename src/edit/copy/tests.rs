@@ -15,8 +15,8 @@ use crate::access_mode::AccessMode;
 use crate::address::{AddressMap, ImageFormat};
 use crate::error::{Error, FormatError};
 use crate::object_graph::ObjectId;
-use crate::reader::OpenedSource;
 use crate::source::BytesSource;
+use crate::source::OpenedSource;
 use crate::superblock;
 use crate::width::{LengthWidth, OffsetWidth};
 

@@ -37,9 +37,9 @@ use crate::object_graph::ObjectId;
 use crate::object_graph::ObjectTree;
 use crate::object_graph::TraversalBudget;
 use crate::object_path::ObjectPathBuf;
-use crate::reader::{File, OpenedSource};
+use crate::reader::File;
 use crate::shared_message::SharedResolver;
-use crate::source::{OriginalSource, Source};
+use crate::source::{OpenedSource, OriginalSource, Source};
 use crate::width::{FormatWidths, OffsetWidth};
 
 use super::attributes::{self, DenseAttrSet};
