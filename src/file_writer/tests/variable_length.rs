@@ -1,4 +1,10 @@
+use hdf5_pure_core::{
+    CharacterSet, Datatype, DeflateLevel, FormatError, MaxExtent, VariableLengthType,
+};
+use hdf5_pure_format::__private::ModernSuperblockLayout;
+
 use super::super::*;
+use crate::type_builders::DatasetBuilderExt;
 
 #[test]
 fn vlen_string_dataset_roundtrips_values() {
@@ -243,10 +249,11 @@ fn contiguous_vlen_file_places_root_header_after_superblock() {
     // The root group object header sits immediately after the superblock when
     // nothing is placed early.
     let bytes = build();
+    let superblock_size = ModernSuperblockLayout::new(WIDTHS).encoded_size();
     assert_eq!(
-        &bytes[SUPERBLOCK_SIZE..SUPERBLOCK_SIZE + 4],
+        &bytes[superblock_size..superblock_size + 4],
         b"OHDR",
-        "a contiguous-only VL file must still open with the root OH at SUPERBLOCK_SIZE"
+        "a contiguous-only VL file must still open with the root OH at superblock_size"
     );
 }
 

@@ -1,4 +1,9 @@
+use hdf5_pure_core::{
+    AttrValue, Datatype, FileSpaceSettings, FileSpaceStrategy, FormatError, MessageType,
+    OBJECT_HEADER_MESSAGE_MAX,
+};
 use hdf5_pure_format::__private::Encode;
+use hdf5_pure_format::__private::FormatWidths;
 use hdf5_pure_format::__private::write;
 use rstest::rstest;
 use test_util::attribute::{UnpaddedAttribute, UnpaddedVersion};
@@ -6,12 +11,16 @@ use test_util::attribute::{UnpaddedAttribute, UnpaddedVersion};
 use super::super::*;
 use super::support;
 use crate::access_mode::AccessMode;
+use crate::address::AddressMap;
+use crate::attribute_policy::AttributeStorage;
 use crate::group::v2 as group_v2;
 use crate::object_path::ObjectPath;
+use crate::object_path::ObjectPathBuf;
 use crate::object_path::ObjectTarget;
 use crate::source::PhysicalBytes;
 use crate::type_builders;
-use crate::{ComplexType, DatatypeByteOrder, File, FloatingPointType};
+use crate::type_builders::{DatasetBuilder, DatasetBuilderExt, GroupBuilder, GroupBuilderExt};
+use crate::{ComplexType, DatatypeByteOrder, File, FloatingPointType, LibVer};
 
 #[test]
 fn inline_attribute_writer_preserves_checked_enumeration_members() {

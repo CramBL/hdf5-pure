@@ -2,13 +2,18 @@
 //!
 //! This module sits outside the crate's compatibility guarantee and may change in any release.
 
+pub mod attribute_request;
 pub mod chunked_write;
+pub mod dataset_request;
 pub mod file_allocation;
+pub mod file_writer;
 pub mod free_space_manager;
+#[cfg(feature = "provenance")]
+pub mod provenance;
+pub mod type_builders;
 
 pub use crate::attribute_policy::AttributePolicy;
 pub use crate::attribute_policy::AttributeStorage;
-pub use crate::attribute_policy::DEFAULT_MAX_COMPACT;
 pub use crate::bytes::resize_buffer;
 pub use crate::chunked_write::PartialEdgeFilteringExt;
 pub use crate::error::FormatError;
@@ -61,6 +66,11 @@ pub use crate::scaleoffset::build_cd_values;
 pub use crate::scaleoffset::scale_offset_fill_with_value;
 pub use crate::scaleoffset::scale_offset_mode;
 pub use crate::scaleoffset::scale_offset_type_from_datatype;
+pub use crate::type_builders::DatasetBuilderExt;
+pub use crate::type_builders::FinishedGroupExt;
+pub use crate::type_builders::FinishedGroupParts;
+pub use crate::type_builders::GroupBuilderExt;
 #[cfg(feature = "std")]
 pub use crate::types::attrs_to_map;
 pub use crate::types::classify_datatype;
+pub use crate::writer::FileBuilderExt;

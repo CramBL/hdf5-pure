@@ -1,5 +1,4 @@
 use alloc::vec::Vec;
-use core::num::NonZeroU32;
 
 use super::super::ChunkOptions;
 use super::super::FilterKind;
@@ -7,8 +6,6 @@ use crate::FloatingPointType;
 use crate::datatype::Datatype;
 use crate::datatype::byte_order::DatatypeByteOrder;
 use crate::datatype::layout::FloatingPointLayout;
-use crate::filters::{self, ChunkContext};
-use crate::scaleoffset;
 
 pub(super) fn make_f64_type() -> Datatype {
     Datatype::FloatingPoint(
@@ -51,14 +48,4 @@ pub(super) fn bytes_to_f64(data: &[u8]) -> Vec<f64> {
     data.chunks(8)
         .map(|c| f64::from_le_bytes(c.try_into().unwrap()))
         .collect()
-}
-
-/// Returns an `f64` [`ChunkContext`] with `chunk_dims`, including ZFP and scale-offset metadata.
-pub(super) fn f64_ctx(chunk_dims: &[u64]) -> ChunkContext<'_> {
-    ChunkContext {
-        chunk_dims,
-        element_size: NonZeroU32::new(8).expect("8 is non-zero"),
-        element_type: filters::zfp_element_type_from_datatype(&make_f64_type()),
-        scale_offset_type: scaleoffset::scale_offset_type_from_datatype(&make_f64_type()),
-    }
 }

@@ -2,4 +2,5 @@
 
 pub use hdf5_pure_metadata::__private::AttributePolicy;
 pub use hdf5_pure_metadata::__private::AttributeStorage;
-pub use hdf5_pure_metadata::__private::DEFAULT_MAX_COMPACT;
+#[cfg(any(test, doc))]
+pub(crate) use hdf5_pure_metadata::__private::DEFAULT_MAX_COMPACT;

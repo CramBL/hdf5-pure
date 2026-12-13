@@ -1,6 +1,4 @@
 #[cfg(feature = "std")]
 mod append_encoding;
-mod fixed_strings;
+#[cfg(feature = "std")]
 mod object_references;
-mod primitive_encoding;
-mod variable_length;

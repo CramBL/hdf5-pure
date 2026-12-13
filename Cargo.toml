@@ -387,7 +387,7 @@ fast-deflate = [
     "hdf5-pure-filter/fast-deflate",
     "hdf5-pure-metadata/fast-deflate",
 ]
-provenance = ["dep:sha2", "hdf5-pure-engine/provenance"]
+provenance = ["hdf5-pure-engine/provenance"]
 # Pure-Rust ZFP fixed-rate compression filter (HDF5 filter ID 32013).
 # Supports f32/f64/i32/i64 datasets in 1D–4D.
 zfp = ["hdf5-pure-data/zfp", "hdf5-pure-engine/zfp", "hdf5-pure-filter/zfp"]
@@ -419,7 +419,6 @@ serde = { version = "1", optional = true, default-features = false, features = [
     "derive",
     "alloc",
 ] }
-sha2 = { workspace = true, optional = true }
 
 [dev-dependencies]
 benchmark-util.workspace = true
@@ -430,6 +429,7 @@ proptest.workspace = true
 rstest.workspace = true
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
+sha2.workspace = true
 tempfile.workspace = true
 test-util.workspace = true
 test-util-hdf5.workspace = true
