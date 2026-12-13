@@ -539,11 +539,15 @@ pub(crate) mod width;
 #[cfg(feature = "std")]
 pub mod mat;
 
+#[doc(inline)]
 pub use hdf5_pure_core::AttributeInfoField;
+#[doc(inline)]
 pub use hdf5_pure_core::EditStorageConflict;
 #[doc(inline)]
 pub use hdf5_pure_core::FormatError;
+#[doc(inline)]
 pub use hdf5_pure_core::OBJECT_HEADER_MESSAGE_MAX;
+#[doc(inline)]
 pub use hdf5_pure_core::TraversalLimit;
 #[doc(inline)]
 pub use hdf5_pure_engine::{Error, HeapCompactionState};
@@ -569,9 +573,13 @@ pub use hdf5_pure_core::FilterMask;
 pub use hdf5_pure_core::MessageType;
 #[doc(inline)]
 pub use hdf5_pure_core::Superblock;
+#[doc(inline)]
 pub use hdf5_pure_core::SuperblockStatus;
+#[doc(inline)]
 pub use hdf5_pure_core::SuperblockStatusFlag;
+#[doc(inline)]
 pub use hdf5_pure_core::SuperblockStatusFlags;
+#[doc(inline)]
 pub use hdf5_pure_core::SuperblockVersion;
 
 #[cfg(feature = "std")]
@@ -595,6 +603,7 @@ pub use hdf5_pure_engine::{FileLocking, WriteMarkPolicy};
 #[doc(inline)]
 pub use hdf5_pure_engine::{ChunkCacheConfig, ChunkCacheStats};
 
+#[doc(inline)]
 pub use hdf5_pure_core::MetadataBytes;
 #[doc(inline)]
 pub use hdf5_pure_core::MetadataCacheConfig;
@@ -660,8 +669,10 @@ pub use hdf5_pure_core::FileSpacePageSize;
 pub use hdf5_pure_core::FileSpaceSettings;
 #[doc(inline)]
 pub use hdf5_pure_core::FileSpaceStrategy;
+#[doc(inline)]
 pub use hdf5_pure_core::UserblockSize;
 #[cfg(feature = "zfp")]
+#[doc(inline)]
 pub use hdf5_pure_core::ZfpRate;
 #[doc(inline)]
 pub use hdf5_pure_engine::DatasetCreateProperties;
@@ -684,6 +695,7 @@ pub use hdf5_pure_engine::{
 
 #[doc(inline)]
 pub use hdf5_pure_core::BitFieldType;
+#[doc(inline)]
 pub use hdf5_pure_core::BitFieldTypeBuilder;
 #[doc(inline)]
 pub use hdf5_pure_core::CharacterSet;
@@ -691,6 +703,7 @@ pub use hdf5_pure_core::CharacterSet;
 pub use hdf5_pure_core::ComplexType;
 #[doc(inline)]
 pub use hdf5_pure_core::CompoundField;
+#[doc(inline)]
 pub use hdf5_pure_core::CompoundMember;
 #[doc(inline)]
 pub use hdf5_pure_core::CompoundType;
@@ -700,29 +713,41 @@ pub use hdf5_pure_core::Datatype;
 pub use hdf5_pure_core::DatatypeByteOrder;
 #[doc(inline)]
 pub use hdf5_pure_core::DatatypeMemberName;
+#[doc(inline)]
 pub use hdf5_pure_core::EnumMember;
+#[doc(inline)]
 pub use hdf5_pure_core::EnumerationType;
 #[doc(inline)]
 pub use hdf5_pure_core::FillTime;
 #[doc(inline)]
 pub use hdf5_pure_core::FixedPointLayout;
+#[doc(inline)]
 pub use hdf5_pure_core::FixedPointType;
+#[doc(inline)]
 pub use hdf5_pure_core::FixedPointTypeBuilder;
+#[doc(inline)]
 pub use hdf5_pure_core::FloatingPointField;
 #[doc(inline)]
 pub use hdf5_pure_core::FloatingPointLayout;
+#[doc(inline)]
 pub use hdf5_pure_core::FloatingPointType;
+#[doc(inline)]
 pub use hdf5_pure_core::FloatingPointTypeBuilder;
+#[doc(inline)]
 pub use hdf5_pure_core::MantissaNormalization;
 #[doc(inline)]
 pub use hdf5_pure_core::MaxExtent;
+#[doc(inline)]
 pub use hdf5_pure_core::NumericDatatypeProperty;
 #[doc(inline)]
 pub use hdf5_pure_core::ReferenceType;
 #[doc(inline)]
 pub use hdf5_pure_core::StringPadding;
+#[doc(inline)]
 pub use hdf5_pure_core::TimeType;
+#[doc(inline)]
 pub use hdf5_pure_core::VariableLengthStringType;
+#[doc(inline)]
 pub use hdf5_pure_core::VariableLengthType;
 
 #[doc(inline)]

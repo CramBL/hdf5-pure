@@ -224,7 +224,7 @@ impl DatasetBuilder {
     /// chunking, maximum shape, filters, fill settings, and attributes are retained.
     ///
     /// Type-construction errors are staged in the builder. File finalization and
-    /// `Group::create_dataset` return them through
+    /// [`Group::create_dataset`](crate::Group::create_dataset) return them through
     /// [`Error::Format`]. Element data or a data provider conflicts with unallocated storage
     /// and is rejected during preparation with [`FormatError::ConflictingDatasetStorage`].
     ///
@@ -247,6 +247,26 @@ impl DatasetBuilder {
     /// let bytes = builder.finish()?;
     /// assert_eq!(&bytes[..4], b"\x89HDF");
     /// # Ok::<(), hdf5_pure_engine::Error>(())
+    /// ```
+    ///
+    /// Stages a declaration in a writable file:
+    ///
+    /// ```
+    /// use hdf5_pure_engine::{File, FileBuilder};
+    ///
+    /// # let directory = tempfile::tempdir()?;
+    /// # let path = directory.path().join("schema.h5");
+    /// FileBuilder::new().write(&path)?;
+    /// let file = File::open_rw(&path)?;
+    /// let dataset = file.root().create_dataset("values", |builder| {
+    ///     builder.with_unallocated_storage_for::<u32>(&[3])
+    ///         .with_fill_value(7_u32);
+    /// })?;
+    /// file.commit()?;
+    /// assert_eq!(dataset.read::<u32>()?, [7, 7, 7]);
+    /// drop(dataset);
+    /// file.close()?;
+    /// # Ok::<(), Box<dyn std::error::Error>>(())
     /// ```
     pub fn with_unallocated_storage_for<T: H5Element>(&mut self, dims: &[u64]) -> &mut Self {
         match T::datatype() {
