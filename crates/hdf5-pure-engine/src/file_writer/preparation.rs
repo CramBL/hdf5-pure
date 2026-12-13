@@ -225,7 +225,6 @@ impl PreparedDataset {
     ///
     /// The element buffer or provider stays in prepared storage.
     pub(super) fn contiguous_data(&self) -> DsData<'static> {
-        #[cfg(feature = "std")]
         if let Some(p) = self.storage.produced() {
             return DsData::Produced {
                 total_bytes: p.total_bytes(),
@@ -415,7 +414,6 @@ impl PreparedDataset {
 
     /// Returns the contiguous payload length, including a provider's declared length.
     pub(super) fn contiguous_len(&self) -> u64 {
-        #[cfg(feature = "std")]
         if let Some(p) = self.storage.produced() {
             return p.total_bytes();
         }
@@ -844,7 +842,6 @@ pub(super) enum DsData<'a> {
     InMemory { len: u64 },
     /// A contiguous region written block by block from the provider held in the
     /// dataset's prepared storage.
-    #[cfg(feature = "std")]
     Produced {
         /// Bytes the whole region occupies.
         total_bytes: u64,
@@ -912,7 +909,6 @@ impl DsData<'_> {
                     .as_ref();
                 payload.emit_payload(writer, provider)
             }
-            #[cfg(feature = "std")]
             DsData::Produced { .. } => {
                 let payload = storage.produced().ok_or_else(|| {
                     FormatError::Internal("a produced region requires a prepared producer".into())
@@ -968,7 +964,6 @@ impl DsData<'_> {
         match self {
             DsData::Encoded { len, .. } | DsData::Streamed { len, .. } => *len,
             DsData::InMemory { len } => *len,
-            #[cfg(feature = "std")]
             DsData::Produced { total_bytes, .. } => *total_bytes,
         }
     }
@@ -995,9 +990,8 @@ impl DsData<'_> {
             } => array.emit(&payload.index_slots()?, addresses, emit),
             Self::Encoded { array: None, .. }
             | Self::Streamed { array: None, .. }
-            | Self::InMemory { .. } => Ok(()),
-            #[cfg(feature = "std")]
-            Self::Produced { .. } => Ok(()),
+            | Self::InMemory { .. }
+            | Self::Produced { .. } => Ok(()),
         }
     }
 }
@@ -1357,7 +1351,6 @@ mod tests {
     use alloc::sync::Arc;
     use alloc::vec;
     use alloc::vec::Vec;
-    #[cfg(feature = "std")]
     use core::num::NonZeroU64;
     use core::num::NonZeroUsize;
     use core::sync::atomic::{AtomicUsize, Ordering};
@@ -1385,7 +1378,6 @@ mod tests {
     use hdf5_pure_format::__private::Encode;
     use hdf5_pure_format::__private::FormatWidths;
     use hdf5_pure_format::__private::IndexSlots;
-    #[cfg(feature = "std")]
     use hdf5_pure_format::__private::Narrow;
     use hdf5_pure_format::__private::OwnedBody;
     use hdf5_pure_io::__private::ByteWriter;
@@ -1403,10 +1395,8 @@ mod tests {
     use crate::type_builders::DatasetBuilder;
     use crate::type_builders::DatasetBuilderExt;
     use crate::type_builders::SharedHeapCollections;
-    #[cfg(feature = "std")]
     use crate::type_builders::{DatasetBlock, DatasetDataProducer};
 
-    #[cfg(feature = "std")]
     #[rstest]
     #[case::contiguous_two(false, false, LengthWidth::Two)]
     #[case::contiguous_four(false, false, LengthWidth::Four)]
@@ -2313,7 +2303,6 @@ mod tests {
         }
     }
 
-    #[cfg(feature = "std")]
     impl DatasetDataProducer for CountingProvider {
         fn block_bytes(&self, block: DatasetBlock, out: &mut Vec<u8>) -> Result<(), FormatError> {
             self.chunk_bytes(block.index(), out)

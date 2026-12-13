@@ -140,10 +140,8 @@ pub use scaleoffset::ScaleOffset;
 #[cfg(feature = "std")]
 pub use source::ReadSeekSource;
 pub use type_builders::CompoundTypeBuilder;
-#[cfg(feature = "std")]
 pub use type_builders::DatasetBlock;
 pub use type_builders::DatasetBuilder;
-#[cfg(feature = "std")]
 pub use type_builders::DatasetDataProducer;
 pub use type_builders::EnumTypeBuilder;
 pub use type_builders::ExplicitCompoundTypeBuilder;

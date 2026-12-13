@@ -19,10 +19,8 @@ use super::{DatasetBuilder, MAX_DATASET_RANK, UNLIMITED_DIMENSION};
 /// Supplies raw element bytes for a contiguous dataset on demand, one block at a time.
 ///
 /// Pass an implementation to [`DatasetBuilder::with_data_producer`] to stream a contiguous
-/// dataset without buffering all of its elements in memory. Paired with
-/// [`FileBuilder::finish_to`](crate::FileBuilder::finish_to) or
-/// `FileBuilder::write`, the writer emits the dataset in bounded
-/// memory.
+/// dataset without buffering all of its elements in memory. Paired with `FileBuilder::finish_to`
+/// or `FileBuilder::write`, the writer emits the dataset in bounded memory.
 ///
 /// The writer plans file layout from the dataset's datatype and shape alone and invokes
 /// [`block_bytes`](Self::block_bytes) only during file emission, once per block in ascending
@@ -123,7 +121,7 @@ impl DatasetBuilder {
     /// # Examples
     ///
     /// ```
-    /// use std::num::NonZeroU64;
+    /// use core::num::NonZeroU64;
     ///
     /// use hdf5_pure_core::FormatError;
     /// use hdf5_pure_engine::{
@@ -151,8 +149,7 @@ impl DatasetBuilder {
     ///     Box::new(SequenceProducer),
     /// )?;
     ///
-    /// let mut bytes = Vec::new();
-    /// builder.finish_to(&mut bytes)?;
+    /// let bytes = builder.finish()?;
     /// assert_eq!(&bytes[..4], b"\x89HDF");
     /// # Ok::<(), hdf5_pure_engine::Error>(())
     /// ```
