@@ -4,7 +4,7 @@
 
 # Require a version that understands this file's schema, so an older nextest
 # fails loudly instead of ignoring settings the gate depends on.
-nextest-version = "0.9.145"
+nextest-version = "0.9.152"
 
 [profile.default]
 default-filter = 'not test(/(^|::)extended_/)'
