@@ -71,8 +71,8 @@ and runs in production on millions of devices.
   and optional ZFP.
 - **Content verification** with SHA-256 hashes and creator metadata through the optional `provenance`
   feature.
-- **No C dependencies** with WebAssembly support and lower-level primitives available on bare-metal
-  targets through `no_std` with `alloc`.
+- **No C dependencies** with WebAssembly support and portable in-memory and custom-source I/O on
+  bare-metal targets through `no_std` with `alloc`.
 
 ## Examples
 
@@ -99,9 +99,9 @@ The `matlab_fixtures` example (run with `--features serde`) writes `.mat` v7.3 f
 $ cargo add hdf5-pure
 ```
 
-The default features, `std`, `checksum`, and `deflate`, cover file I/O, the reader and writer
-API, and Deflate compression. The [Cargo features](#cargo-features) section lists the others, and
-the [changelog](CHANGELOG.md) records the changes in each release.
+The default features, `std`, `checksum`, and `deflate`, enable filesystem and `std::io` APIs,
+metadata checksums, and Deflate compression. The [Cargo features](#cargo-features) section lists
+the others, and the [changelog](CHANGELOG.md) records the changes in each release.
 
 For WebAssembly, keep the default features and add the target:
 
@@ -485,8 +485,10 @@ For bare-metal `no_std`, disable default features and keep `checksum` for metada
 $ cargo add hdf5-pure --no-default-features --features checksum
 ```
 
-The high-level `File` / `FileBuilder` API is `std`-gated, so a `no_std` build exposes only the
-lower-level primitives.
+A `no_std` build with `alloc` exposes the portable `File`, `FileBuilder`, `Source`, and builder
+APIs (`File::from_bytes`, `File::from_source`, `FileBuilder::finish`, `DatasetDataProducer`).
+Filesystem paths, in-place editing, `std::io` adapters, `repack`, and the `mat` module require
+`std`.
 
 ## Limitations
 

@@ -207,7 +207,7 @@
 //!
 //! | Feature | Default | Pulls in | Implies | Description |
 //! |---|---|---|---|---|
-//! | `std` | yes | nothing | nothing | file I/O and the high-level reader and writer API |
+//! | `std` | yes | nothing | nothing | filesystem and `std::io` APIs, in-place editing, [`repack`](fn@repack), and the [`mat`] module |
 //! | `checksum` | yes | nothing | nothing | the Jenkins hash that validates checksummed metadata |
 //! | `deflate` | yes | `flate2` (pure Rust) | nothing | deflate (zlib) compression, pure-Rust backend |
 //! | `serde` | no | `serde` | `std` | serialization of MATLAB v7.3 `.mat` files through serde |
@@ -218,20 +218,21 @@
 //! | `zfp` | no | nothing | nothing | ZFP fixed-rate compression (HDF5 filter 32013), `f32`, `f64`, `i32` and `i64` in ranks 1 to 4 |
 //!
 //! The default feature set is `std`, `checksum`, and `deflate`. `serde` and `ndarray` both imply
-//! `std`, since they build on the [`File`], [`Group`], and [`Dataset`] reader APIs and the
-//! [`FileBuilder`] writer, which require the standard library. Enabling either one enables `std`.
+//! `std`, so enabling either one enables `std`.
 //!
 //! ## `std`
 //!
-//! Enables the standard library, and with it the whole high-level reader and writer surface:
-//! [`File`], [`FileBuilder`], [`Group`], [`Dataset`], [`File::open_rw`],
-//! [`File::open_swmr_writer`], [`Dataset::append`], [`repack`](fn@repack), the [`mat`] module, and
-//! the in-memory, filesystem, and caller-supplied-source entry points ([`FileBuilder::finish`],
-//! [`File::from_bytes`], [`File::open`], [`File::from_source`],
-//! [`FileBuilder::write`]). The whole high-level API is `std`-gated: with `std` disabled the crate
-//! is `no_std` and exposes the lower-level datatype and builder primitives alone. `std` is
-//! available on `wasm32-unknown-unknown`, so a WASM build keeps it, which [Platform
-//! support](#platform-support) covers.
+//! Enables standard-library support, filesystem access, and `std::io` adapters:
+//! [`File::open`], [`File::open_rw`], [`File::open_swmr`], [`File::open_swmr_writer`],
+//! [`File::create`], [`FileBuilder::write`], [`FileBuilder::finish_to`], [`ReadSeekSource`],
+//! [`is_hdf5`], [`repack`](fn@repack), [`repack_into`], [`repack_to_path`], and the [`mat`]
+//! module.
+//!
+//! With `std` disabled, the crate compiles as `#![no_std]` with `alloc` and keeps the portable
+//! reader and writer API: [`File`], [`Group`], [`Dataset`], [`FileBuilder`], [`DatasetBuilder`],
+//! [`DatasetDataProducer`], [`Source`], [`H5Element`], [`is_hdf5_bytes`], [`File::from_bytes`],
+//! [`File::from_source`], and [`FileBuilder::finish`]. `std` is available on
+//! `wasm32-unknown-unknown`, as [Platform support](#platform-support) covers.
 //!
 //! ## `checksum`
 //!
@@ -300,7 +301,6 @@
 //! timestamp and, where the caller passes one, the source, and [`Dataset::verify_provenance`]
 //! recomputes the digest and returns a [`VerifyResult`]. The attributes have conventional names:
 //! `_provenance_sha256`, `_provenance_creator`, `_provenance_timestamp` and `_provenance_source`.
-//! `verify_provenance` and [`VerifyResult`] require `std` as well.
 //!
 //! ```rust
 //! # #[cfg(feature = "provenance")] {
@@ -351,25 +351,27 @@
 //! # Platform support
 //!
 //! The crate builds for `wasm32-unknown-unknown` with no C dependencies. `std` is available on
-//! that target and the high-level API is `std`-gated, so a WASM build keeps the default features,
-//! which include `std`. Turning them off compiles [`File`] and [`FileBuilder`] away.
+//! that target, so a WASM build can keep the default features (including pure-Rust `deflate`) or
+//! disable `std` if it uses only the portable API.
 //!
-//! In the browser the in-memory entry points are the ones to use, [`FileBuilder::finish`], which
-//! returns a `Vec<u8>`, and [`File::from_bytes`]. The path-based entry points compile, and a
-//! browser gives them no filesystem to reach at runtime.
+//! In the browser, use the in-memory and custom-source entry points: [`FileBuilder::finish`],
+//! which returns a `Vec<u8>`, [`File::from_bytes`], and [`File::from_source`]. With `std` enabled,
+//! the path-based entry points also compile, though a browser provides no filesystem at runtime.
 //!
-//! For `no_std`, turn the default features off and keep `checksum`:
+//! For `no_std`, disable the default features and keep `checksum`:
 //!
 //! ```toml
 //! [dependencies]
 //! hdf5-pure = { version = "0.47.0", default-features = false, features = ["checksum"] }
 //! ```
 //!
-//! The crate then compiles as `#![no_std]` with `alloc` alone, and the `std`-gated [`File`] and
-//! [`FileBuilder`] API is absent: a `no_std` build exposes the lower-level primitives, and
-//! building or reading a whole file needs `std`. `fast-deflate` uses the native zlib-ng backend
-//! and is for native builds, and the pure-Rust `deflate` backend is what a WASM target compiles.
-//! See the [portability guide](crate::_guide::portability) for the full per-target breakdown.
+//! The crate then compiles as `#![no_std]` with `alloc` alone and exposes the portable reader and
+//! writer API: [`File::from_bytes`], [`File::from_source`], [`FileBuilder::finish`],
+//! [`DatasetDataProducer`], [`Source`], and the datatype and builder primitives. Filesystem paths,
+//! in-place editing, `std::io` adapters, [`repack`](fn@repack), and the [`mat`] module require
+//! `std`. `fast-deflate` uses the native zlib-ng backend and is for native builds, while the
+//! pure-Rust `deflate` backend is what a WASM target compiles. See the
+//! [portability guide](crate::_guide::portability) for the full per-target breakdown.
 //!
 //! # Write paths
 //!
@@ -433,7 +435,22 @@
 #![cfg_attr(test, warn(clippy::tests_outside_test_module))]
 #![cfg_attr(docsrs, feature(doc_cfg))]
 #![cfg_attr(not(feature = "std"), no_std)]
-#![cfg_attr(not(feature = "std"), allow(dead_code))]
+#![cfg_attr(
+    all(
+        doc,
+        not(all(
+            feature = "std",
+            feature = "ndarray",
+            feature = "serde",
+            feature = "provenance",
+            feature = "zfp",
+        )),
+    ),
+    expect(
+        rustdoc::broken_intra_doc_links,
+        reason = "crate-level documentation and guides link to items gated behind optional features"
+    )
+)]
 #![deny(unnameable_types)]
 
 extern crate alloc;
@@ -527,15 +544,12 @@ pub use hdf5_pure_core::EditStorageConflict;
 #[doc(inline)]
 pub use hdf5_pure_core::FormatError;
 pub use hdf5_pure_core::OBJECT_HEADER_MESSAGE_MAX;
-#[cfg(feature = "std")]
 pub use hdf5_pure_core::TraversalLimit;
-#[cfg(feature = "std")]
 #[doc(inline)]
 pub use hdf5_pure_engine::{Error, HeapCompactionState};
 
 #[doc(inline)]
 pub use hdf5_pure_core::AddressRange;
-#[cfg(feature = "std")]
 #[doc(inline)]
 pub use hdf5_pure_core::BaseAddress;
 #[doc(inline)]
@@ -551,10 +565,8 @@ pub use hdf5_pure_core::StoredAddress;
 
 #[doc(inline)]
 pub use hdf5_pure_core::FilterMask;
-#[cfg(feature = "std")]
 #[doc(inline)]
 pub use hdf5_pure_core::MessageType;
-#[cfg(feature = "std")]
 #[doc(inline)]
 pub use hdf5_pure_core::Superblock;
 pub use hdf5_pure_core::SuperblockStatus;
@@ -564,19 +576,19 @@ pub use hdf5_pure_core::SuperblockVersion;
 
 #[cfg(feature = "std")]
 #[doc(inline)]
+pub use hdf5_pure_engine::is_hdf5;
+#[doc(inline)]
 pub use hdf5_pure_engine::{
     Dataset, DatasetAccessProperties, File, FileAccessProperties, Group, Object, StagedGroup,
-    is_hdf5, is_hdf5_bytes,
+    is_hdf5_bytes,
 };
 
-#[cfg(feature = "std")]
 #[doc(inline)]
 pub use hdf5_pure_engine::{
     Chunk, ChunkFilterView, ChunkIndex, CustomFilterId, Filter, FilterDisposition, FilterId,
     FilterParameters, Layout, ScaleOffsetParameters,
 };
 
-#[cfg(feature = "std")]
 #[doc(inline)]
 pub use hdf5_pure_engine::{FileLocking, WriteMarkPolicy};
 
@@ -598,45 +610,40 @@ pub use hdf5_pure_core::Source;
 #[doc(inline)]
 pub use hdf5_pure_engine::ReadSeekSource;
 
-#[cfg(feature = "std")]
 #[doc(inline)]
 pub use hdf5_pure_core::VlenStringReadOptions;
 
 #[doc(inline)]
 pub use hdf5_pure_engine::LibVer;
 
-#[cfg(all(feature = "std", feature = "provenance"))]
+#[cfg(feature = "provenance")]
 #[doc(inline)]
 pub use hdf5_pure_engine::VerifyResult;
 
 #[doc(inline)]
 pub use hdf5_pure_core::AttrValue;
-#[cfg(feature = "std")]
 #[doc(inline)]
 pub use hdf5_pure_engine::DType;
 
-#[cfg(feature = "std")]
 #[doc(inline)]
 pub use hdf5_pure_engine::FileBuilder;
 
-#[cfg(feature = "std")]
 #[doc(inline)]
 pub use hdf5_pure_engine::{BufferedAppender, OwnedBufferedAppender};
 
-#[cfg(feature = "std")]
 #[doc(inline)]
 pub use hdf5_pure_engine::{
     AppendBuilder, AppendOptions, LossyTailReencoding, PersistedFreeSpacePolicy, SyncPolicy,
 };
 
+#[doc(inline)]
+pub use hdf5_pure_engine::RepackOptions;
 #[cfg(feature = "std")]
 #[doc(inline)]
-pub use hdf5_pure_engine::{RepackOptions, repack, repack_into, repack_to_path};
+pub use hdf5_pure_engine::{repack, repack_into, repack_to_path};
 
-#[cfg(feature = "std")]
 #[doc(inline)]
 pub use hdf5_pure_core::FixedAscii;
-#[cfg(feature = "std")]
 #[doc(inline)]
 pub use hdf5_pure_engine::H5Element;
 
@@ -724,6 +731,5 @@ pub use hdf5_pure_engine::{
     FinishedGroup, GroupBuilder, make_f32_type, make_f64_type, make_i8_type, make_i16_type,
     make_i32_type, make_i64_type, make_u8_type, make_u16_type, make_u32_type, make_u64_type,
 };
-#[cfg(feature = "std")]
 #[doc(inline)]
 pub use hdf5_pure_engine::{DatasetBlock, DatasetDataProducer};

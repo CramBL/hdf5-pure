@@ -1,14 +1,34 @@
 use core::num::NonZeroU32;
 use core::num::NonZeroU64;
 use core::num::NonZeroUsize;
+use std::collections::BTreeMap;
 
+use hdf5_pure::AttrValue;
 use hdf5_pure::CompoundMember;
+use hdf5_pure::DType;
+use hdf5_pure::Dataset;
+use hdf5_pure::DatasetBlock;
+use hdf5_pure::DatasetDataProducer;
 use hdf5_pure::Datatype;
 use hdf5_pure::DatatypeMemberName;
+use hdf5_pure::Error;
+use hdf5_pure::File;
+use hdf5_pure::FileBuilder;
 use hdf5_pure::FillTime;
 use hdf5_pure::FixedPointType;
 use hdf5_pure::FormatError;
+use hdf5_pure::Group;
+use hdf5_pure::H5Element;
+use hdf5_pure::Layout;
+use hdf5_pure::LengthWidth;
 use hdf5_pure::MaxExtent;
+use hdf5_pure::Object;
+use hdf5_pure::OffsetWidth;
+use hdf5_pure::RepackOptions;
+use hdf5_pure::Source;
+use hdf5_pure::Superblock;
+#[cfg(feature = "provenance")]
+use hdf5_pure::VerifyResult;
 
 use hdf5_pure_core::__private::FileRange;
 use hdf5_pure_core::__private::FileRegion;
@@ -120,16 +140,15 @@ fn fill_time_api_is_public() {
     assert_eq!(FillTime::try_from(0), Ok(FillTime::Alloc));
 }
 
-#[cfg(feature = "std")]
 #[test]
-fn std_message_type_reexport_and_base_address_get_are_public() {
+fn message_type_reexport_and_base_address_get_are_public() {
     let _: Option<hdf5_pure::FixedAscii<4>> = None::<hdf5_pure_core::FixedAscii<4>>;
     let _: Option<hdf5_pure::VlenStringReadOptions> = None::<hdf5_pure_core::VlenStringReadOptions>;
     let _: Option<hdf5_pure::MessageType> = None::<hdf5_pure_core::MessageType>;
     let _: Option<hdf5_pure::BaseAddress> = None::<hdf5_pure_core::BaseAddress>;
     let _: Option<hdf5_pure::BaseAddress> = None::<hdf5_pure_format::BaseAddress>;
-    let _: Option<hdf5_pure::Superblock> = None::<hdf5_pure_core::Superblock>;
-    let _: Option<hdf5_pure::Superblock> = None::<hdf5_pure_format::Superblock>;
+    let _: Option<Superblock> = None::<hdf5_pure_core::Superblock>;
+    let _: Option<Superblock> = None::<hdf5_pure_format::Superblock>;
     fn get(base: hdf5_pure::BaseAddress) -> u64 {
         base.get()
     }
@@ -141,7 +160,6 @@ fn std_message_type_reexport_and_base_address_get_are_public() {
     );
 }
 
-#[cfg(feature = "std")]
 #[expect(
     deprecated,
     reason = "checks that deprecated MessageType names remain usable"
@@ -343,4 +361,165 @@ fn size_mismatch_diagnostics_preserve_counts_and_element_widths(
     #[case] expected: &str,
 ) {
     assert_eq!(error.to_string(), expected);
+}
+
+#[test]
+fn portable_facade_builds_and_reads_files_via_bytes_and_source() {
+    struct SequenceProducer;
+
+    impl DatasetDataProducer for SequenceProducer {
+        fn block_bytes(&self, block: DatasetBlock, out: &mut Vec<u8>) -> Result<(), FormatError> {
+            let start = block.first_element();
+            for offset in 0..block.element_count() {
+                let value = i32::try_from(start + offset).unwrap() * 10;
+                out.extend_from_slice(&value.to_le_bytes());
+            }
+            Ok(())
+        }
+    }
+
+    struct MemorySource(Vec<u8>);
+
+    impl Source for MemorySource {
+        fn len(&self) -> u64 {
+            self.0.len() as u64
+        }
+
+        fn read_at(&self, offset: u64, buf: &mut [u8]) -> Result<(), FormatError> {
+            let end = offset
+                .checked_add(buf.len() as u64)
+                .ok_or(FormatError::OffsetOverflow {
+                    offset,
+                    length: buf.len() as u64,
+                })?;
+            if end > self.len() {
+                return Err(FormatError::UnexpectedSourceEof {
+                    expected: end,
+                    available: self.len(),
+                });
+            }
+            let Ok(start) = usize::try_from(offset) else {
+                return Err(FormatError::UnexpectedSourceEof {
+                    expected: end,
+                    available: self.len(),
+                });
+            };
+            let Ok(end_index) = usize::try_from(end) else {
+                return Err(FormatError::UnexpectedSourceEof {
+                    expected: end,
+                    available: self.len(),
+                });
+            };
+            buf.copy_from_slice(&self.0[start..end_index]);
+            Ok(())
+        }
+    }
+
+    fn stage_typed_dataset<T: H5Element>(
+        builder: &mut FileBuilder,
+        dataset_name: &str,
+        values: &[T],
+    ) {
+        builder
+            .create_dataset(dataset_name)
+            .with_data(values)
+            .set_attr("unit", AttrValue::String("m/s".into()));
+    }
+
+    let mut builder = FileBuilder::new();
+    builder.set_attr("version", AttrValue::I64(2));
+    stage_typed_dataset(&mut builder, "speeds", &[1_i32, 2, 3]);
+    let mut group = builder.create_group("produced");
+    group
+        .create_dataset("sequence")
+        .with_data_producer(
+            hdf5_pure::make_i32_type(),
+            &[4],
+            NonZeroU64::new(2).unwrap(),
+            Box::new(SequenceProducer),
+        )
+        .unwrap();
+    let finished = group.finish();
+    builder.add_group(finished);
+    let bytes = builder.finish().unwrap();
+
+    assert!(hdf5_pure::is_hdf5_bytes(&bytes));
+    assert!(!hdf5_pure::is_hdf5_bytes(b"not hdf5"));
+
+    let options = RepackOptions::new().drop_path("produced/sequence");
+    assert_eq!(options.drop_paths(), ["produced/sequence"]);
+
+    let empty_err: Error = File::from_bytes(Vec::new()).unwrap_err();
+    assert!(
+        matches!(empty_err, Error::Format(FormatError::SignatureNotFound)),
+        "{empty_err:?}"
+    );
+
+    let from_bytes = File::from_bytes(bytes.clone()).unwrap();
+    let from_source = File::from_source(MemorySource(bytes)).unwrap();
+
+    for file in [from_bytes, from_source] {
+        let superblock: &Superblock = file.superblock();
+        assert_eq!(superblock.offset_size, OffsetWidth::Eight);
+        assert_eq!(superblock.length_size, LengthWidth::Eight);
+
+        let root: Group = file.root();
+        let root_attrs: BTreeMap<String, AttrValue> = root.attrs().unwrap();
+        assert_eq!(root_attrs.get("version"), Some(&AttrValue::I64(2)));
+        assert_eq!(root.groups().unwrap(), vec!["produced"]);
+        assert_eq!(root.datasets().unwrap(), vec!["speeds"]);
+
+        let speeds: Dataset = file.dataset("speeds").unwrap();
+        assert_eq!(speeds.dtype().unwrap(), DType::I32);
+        assert!(matches!(
+            speeds.layout().unwrap(),
+            Layout::Contiguous {
+                address: Some(_),
+                size: 12,
+            }
+        ));
+        let values: Vec<i32> = speeds.read().unwrap();
+        assert_eq!(values, vec![1, 2, 3]);
+        let dataset_attrs: BTreeMap<String, AttrValue> = speeds.attrs().unwrap();
+        assert_eq!(
+            dataset_attrs.get("unit"),
+            Some(&AttrValue::String("m/s".into()))
+        );
+
+        let group_object = Object::Group(file.group("produced").unwrap());
+        let produced_group = match group_object {
+            Object::Group(group) => group,
+            other => panic!("expected Object::Group, got {other:?}"),
+        };
+        let sequence: Dataset = produced_group.dataset("sequence").unwrap();
+        let produced_values: Vec<i32> = sequence.read().unwrap();
+        assert_eq!(produced_values, vec![0, 10, 20, 30]);
+    }
+}
+
+#[cfg(feature = "provenance")]
+#[test]
+fn provenance_facade_writes_and_verifies_dataset_hashes() {
+    let mut builder = FileBuilder::new();
+    builder
+        .create_dataset("verified")
+        .with_f64_data(&[1.0, 2.0, 3.0])
+        .with_provenance("rig", "2026-06-16T00:00:00Z", Some("sensor"));
+    builder
+        .create_dataset("plain")
+        .with_f64_data(&[4.0, 5.0, 6.0]);
+    let bytes = builder.finish().unwrap();
+
+    let file = File::from_bytes(bytes).unwrap();
+    assert_eq!(
+        file.dataset("verified")
+            .unwrap()
+            .verify_provenance()
+            .unwrap(),
+        VerifyResult::Ok
+    );
+    assert_eq!(
+        file.dataset("plain").unwrap().verify_provenance().unwrap(),
+        VerifyResult::NoHash
+    );
 }
