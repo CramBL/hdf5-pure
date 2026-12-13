@@ -15,6 +15,7 @@ use test_util::widths::Widths;
 
 use super::*;
 use crate::PhysicalAddress;
+use crate::SuperblockVersion;
 use crate::address::BaseAddressExt;
 use crate::address::DecodedStoredAddress;
 use crate::data_layout::{ChunkIndexLayout, ChunkedLayoutFlags};
@@ -24,6 +25,7 @@ use crate::source::PhysicalBytes;
 use crate::width::OffsetWidth;
 
 use crate::message_flags::MessageFlags;
+use crate::page_publication_failure::PagePublicationFailure;
 use crate::writer::FileBuilderExt;
 use crate::{DatatypeByteOrder, FileBuilder};
 
