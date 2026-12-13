@@ -72,6 +72,7 @@ jobs:
               - scripts/ci/matio-image.sh
               - scripts/ci/run-matio.sh
               - scripts/ci/install-mold.sh
+              - scripts/ci/windows-defender-exclusions.ps1
               - .github/workflows/ci-images.yml
             matio-image:
               - ci/matio.env
@@ -132,6 +133,7 @@ jobs:
     env: &hdf5-env
       # Enables the value and content-hash crosschecks.
       CROSSCHECK_FEATURES: serde,ndarray,provenance
+      HDF5_CARGO_PROFILE: ${{ matrix.os == 'windows-latest' && 'ci-test-optimized' || 'ci-test' }}
       HDF5_VERSION: ${{ matrix.version }}
 
     steps:
@@ -141,6 +143,12 @@ jobs:
         with:
           persist-credentials: false
 
+      - &hdf5-defender-exclusions
+        name: Exclude CI paths from Windows antivirus
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: ./scripts/ci/windows-defender-exclusions.ps1
+
       - &hdf5-rust
         name: Install Rust
         run: rustup toolchain install
@@ -148,7 +156,7 @@ jobs:
       - name: Cache Cargo
         uses: Swatinem/rust-cache@6323deb102c322ba6fcbdcafc7e3dddab59af2b6 # v2.9.2
         with:
-          shared-key: interop
+          shared-key: ${{ matrix.os == 'windows-latest' && 'interop-opt1' || 'interop' }}
           cache-bin: false
           save-if: ${{ github.ref == 'refs/heads/main' && matrix.version == needs.releases.outputs.latest }}
 
@@ -228,42 +236,42 @@ jobs:
 
       - name: Crosscheck — file space
         if: ${{ !cancelled() }}
-        run: just interop::test-hdf5-group "$HDF5_VERSION" file-space "$CROSSCHECK_FEATURES" --cargo-profile ci-test
+        run: just interop::test-hdf5-group "$HDF5_VERSION" file-space "$CROSSCHECK_FEATURES" --cargo-profile "$HDF5_CARGO_PROFILE"
 
       - name: Crosscheck — append
         if: ${{ !cancelled() }}
-        run: just interop::test-hdf5-group "$HDF5_VERSION" append "$CROSSCHECK_FEATURES" --cargo-profile ci-test
+        run: just interop::test-hdf5-group "$HDF5_VERSION" append "$CROSSCHECK_FEATURES" --cargo-profile "$HDF5_CARGO_PROFILE"
 
       - name: Crosscheck — attributes
         if: ${{ !cancelled() }}
-        run: just interop::test-hdf5-group "$HDF5_VERSION" attributes "$CROSSCHECK_FEATURES" --cargo-profile ci-test
+        run: just interop::test-hdf5-group "$HDF5_VERSION" attributes "$CROSSCHECK_FEATURES" --cargo-profile "$HDF5_CARGO_PROFILE"
 
       - name: Crosscheck — storage
         if: ${{ !cancelled() }}
-        run: just interop::test-hdf5-group "$HDF5_VERSION" storage "$CROSSCHECK_FEATURES" --cargo-profile ci-test
+        run: just interop::test-hdf5-group "$HDF5_VERSION" storage "$CROSSCHECK_FEATURES" --cargo-profile "$HDF5_CARGO_PROFILE"
 
       - name: Crosscheck — editing
         if: ${{ !cancelled() }}
-        run: just interop::test-hdf5-group "$HDF5_VERSION" editing "$CROSSCHECK_FEATURES" --cargo-profile ci-test
+        run: just interop::test-hdf5-group "$HDF5_VERSION" editing "$CROSSCHECK_FEATURES" --cargo-profile "$HDF5_CARGO_PROFILE"
 
       - name: Crosscheck — types
         if: ${{ !cancelled() }}
-        run: just interop::test-hdf5-group "$HDF5_VERSION" types "$CROSSCHECK_FEATURES" --cargo-profile ci-test
+        run: just interop::test-hdf5-group "$HDF5_VERSION" types "$CROSSCHECK_FEATURES" --cargo-profile "$HDF5_CARGO_PROFILE"
 
       - name: Crosscheck — compatibility
         if: ${{ !cancelled() }}
-        run: just interop::test-hdf5-group "$HDF5_VERSION" compat "$CROSSCHECK_FEATURES" --cargo-profile ci-test
+        run: just interop::test-hdf5-group "$HDF5_VERSION" compat "$CROSSCHECK_FEATURES" --cargo-profile "$HDF5_CARGO_PROFILE"
 
       - name: Crosscheck — other
         if: ${{ !cancelled() }}
-        run: just interop::test-hdf5-group "$HDF5_VERSION" @global "$CROSSCHECK_FEATURES" --cargo-profile ci-test
+        run: just interop::test-hdf5-group "$HDF5_VERSION" @global "$CROSSCHECK_FEATURES" --cargo-profile "$HDF5_CARGO_PROFILE"
 
       - name: Archive interop tests
         shell: bash
         run: |
           release_feature="$(just interop::hdf5-release-feature "$HDF5_VERSION")"
           eval "$(just interop::hdf5-env "$HDF5_VERSION")"
-          cargo nextest archive --locked --cargo-profile ci-test -p hdf5-pure-crosscheck -p hdf5-pure --features "libhdf5,$CROSSCHECK_FEATURES${release_feature:+,$release_feature}" --archive-file "${{ runner.temp }}/interop-archive.tar.zst" --zstd-long
+          cargo nextest archive --locked --cargo-profile "$HDF5_CARGO_PROFILE" -p hdf5-pure-crosscheck -p hdf5-pure --features "libhdf5,$CROSSCHECK_FEATURES${release_feature:+,$release_feature}" --archive-file "${{ runner.temp }}/interop-archive.tar.zst" --zstd-long
 
       - name: Upload interop archive
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
@@ -307,6 +315,7 @@ jobs:
 
     steps:
       - *hdf5-checkout
+      - *hdf5-defender-exclusions
       - *hdf5-tools
       - *hdf5-uv
       - *hdf5-zlib-config
@@ -420,7 +429,7 @@ jobs:
         if: matrix.os != 'ubuntu-latest'
         uses: Swatinem/rust-cache@6323deb102c322ba6fcbdcafc7e3dddab59af2b6 # v2.9.2
         with:
-          shared-key: interop
+          shared-key: ${{ matrix.os == 'windows-latest' && 'interop-opt1' || 'interop' }}
           cache-bin: false
           save-if: false
 
