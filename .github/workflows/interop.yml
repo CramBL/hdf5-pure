@@ -72,7 +72,6 @@ jobs:
               - scripts/ci/matio-image.sh
               - scripts/ci/run-matio.sh
               - scripts/ci/install-mold.sh
-              - scripts/ci/windows-defender-exclusions.ps1
               - .github/workflows/ci-images.yml
             matio-image:
               - ci/matio.env
@@ -142,12 +141,6 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-
-      - &hdf5-defender-exclusions
-        name: Exclude CI paths from Windows antivirus
-        if: runner.os == 'Windows'
-        shell: pwsh
-        run: ./scripts/ci/windows-defender-exclusions.ps1
 
       - &hdf5-rust
         name: Install Rust
@@ -315,7 +308,6 @@ jobs:
 
     steps:
       - *hdf5-checkout
-      - *hdf5-defender-exclusions
       - *hdf5-tools
       - *hdf5-uv
       - *hdf5-zlib-config

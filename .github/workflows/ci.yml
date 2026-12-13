@@ -91,12 +91,6 @@ jobs:
         with:
           persist-credentials: false
 
-      - &windows-defender-exclusions
-        name: Exclude CI paths from Windows antivirus
-        if: runner.os == 'Windows'
-        shell: pwsh
-        run: ./scripts/ci/windows-defender-exclusions.ps1
-
       - &test-rust
         name: Install Rust
         run: rustup toolchain install --profile minimal
@@ -193,7 +187,6 @@ jobs:
 
     steps:
       - *test-checkout
-      - *windows-defender-exclusions
 
       - name: Install tools
         uses: taiki-e/install-action@6b1983e84476c97f6b18dcdbcd440e2c7b9cb579 # v2.91.0
