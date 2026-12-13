@@ -1,7 +1,5 @@
 //! Classic aggregate reservations for staged edits and immediate appends.
 
-use std::io;
-
 use hdf5_pure_core::__private::ByteLength;
 use hdf5_pure_core::__private::FileRange;
 use hdf5_pure_core::__private::NonZeroByteLength;
@@ -18,7 +16,7 @@ use crate::convert::Narrow;
 use crate::edit::commit::PublicationState;
 use crate::error::Error;
 use crate::error::FormatError;
-use crate::image::FileImage;
+use crate::image::EditImage;
 use crate::width::OffsetWidth;
 
 use super::FreeClass;
@@ -44,10 +42,10 @@ impl AggregateSpace {
     ///
     /// # Errors
     ///
-    /// Returns [`Error::Format`] if a local byte count exceeds `usize`. Returns [`Error::Io`]
+    /// Returns [`Error::Format`] if a local byte count exceeds `usize`. Returns the image error
     /// if writing the reservation or appending padding fails.
     pub(super) fn place(
-        image: &mut dyn FileImage<Error = io::Error>,
+        image: &mut dyn EditImage,
         address: u64,
         bytes: &[u8],
         end: u64,
@@ -243,7 +241,7 @@ impl AggregateSpace {
         }
     }
 
-    fn extend(image: &mut dyn FileImage<Error = io::Error>, end: u64) -> Result<(), Error> {
+    fn extend(image: &mut dyn EditImage, end: u64) -> Result<(), Error> {
         let padding = [0; 4096];
         while image.len() < end {
             let length = (end - image.len()).min(padding.len() as u64).to_usize()?;
@@ -314,7 +312,7 @@ impl WriteEngine {
     /// # Errors
     ///
     /// Returns [`Error::Format`] if aggregate geometry, metadata serialization, or address
-    /// resolution fails. Returns [`Error::Io`] if writing, synchronizing, or truncating fails.
+    /// resolution fails. Returns the image error if writing, synchronizing, or truncating fails.
     pub(super) fn finalize_persistent_aggregates(&mut self) -> Result<(), Error> {
         self.synchronize_aggregates()?;
         let Some(aggregation) = self.aggregation else {
@@ -377,8 +375,8 @@ impl WriteEngine {
     ///
     /// # Errors
     ///
-    /// Returns [`Error::Format`] if aggregate planning or address resolution fails. Returns
-    /// [`Error::Io`] if publishing the shorter EOA or truncating the image fails.
+    /// Returns [`Error::Format`] if aggregate planning or address resolution fails. Returns the
+    /// image error if publishing the shorter EOA or truncating fails.
     pub(super) fn finalize_aggregates(&mut self) -> Result<(), Error> {
         self.synchronize_aggregates()?;
         let Some(mut aggregation) = self.aggregation else {

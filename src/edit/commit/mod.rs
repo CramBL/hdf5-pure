@@ -86,8 +86,8 @@ impl WriteEngine {
     ///
     /// # Errors
     ///
-    /// Returns [`Error::Io`] if writing or synchronization fails. Returns the publication recovery
-    /// error if the issued superblock cannot be read or verified.
+    /// Returns the image error if writing or synchronization fails. Returns the publication
+    /// recovery error if the issued superblock cannot be read or verified.
     /// Returns [`Error::HeapCompactionFailed`] with the completed collection prefix and restoration
     /// state if member compaction fails. Failed restoration prevents subsequent allocation.
     /// Returns [`Error::AllocationPublicationUncertain`] if an earlier editing outcome
@@ -98,7 +98,6 @@ impl WriteEngine {
         let result = self
             .image
             .sync_all()
-            .map_err(Error::from)
             .and_then(|()| self.complete_page_publication());
         if result.is_err() && self.fresh_page_boundary.is_none() {
             self.make_allocation_uncertain();
@@ -120,7 +119,7 @@ impl WriteEngine {
     /// # Errors
     ///
     /// Returns [`Error::Format`] if metadata serialization, aggregate planning, or address
-    /// resolution fails. Returns [`Error::Io`] if writing, syncing, or truncating fails.
+    /// resolution fails. Returns the image error if writing, synchronizing, or truncating fails.
     /// Returns [`Error::AllocationPublicationUncertain`] if an earlier editing outcome
     /// is uncertain.
     /// Returns [`crate::FormatError::Internal`] if an allocation batch remains provisional.

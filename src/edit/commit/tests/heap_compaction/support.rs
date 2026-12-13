@@ -1,4 +1,4 @@
-use std::io::{self, ErrorKind};
+use std::io::ErrorKind;
 use std::ops::Range;
 use std::path::Path;
 
@@ -8,7 +8,7 @@ use test_util::widths::Widths;
 use test_util_hdf5::global_heap_fixture::{self, Fixture, Form};
 
 use crate::edit::WriteEngine;
-use crate::image::{FileBackend, FileImage, WriteBuffering};
+use crate::image::{EditImage, FileBackend, WriteBuffering};
 use crate::source::MetadataCacheConfig;
 use crate::{
     AttrValue, Error, File, FileAccessProperties, FileLocking, HeapCompactionState, SyncPolicy,
@@ -229,10 +229,7 @@ pub(super) fn open_editor(path: &Path, target: HeapWrite) -> File {
 
 pub(super) fn open_unbuffered(
     path: &Path,
-    build: impl FnOnce(
-        FileBackend,
-        u64,
-    ) -> Result<Box<dyn FileImage<Error = io::Error> + Send + Sync>, Error>,
+    build: impl FnOnce(FileBackend, u64) -> Result<Box<dyn EditImage + Send + Sync>, Error>,
 ) -> File {
     let mut engine = WriteEngine::open_imaged(path, Some(FileLocking::Disabled), build).unwrap();
     engine

@@ -228,7 +228,7 @@ impl WriteEngine {
     ///
     /// Returns [`Error::Format`] if aggregate planning, address resolution, or metadata
     /// serialization fails. Returns [`Error::EditUnsupported`] if the extension cannot be
-    /// rewritten. Returns [`Error::Io`] if writing, synchronizing, or truncating fails.
+    /// rewritten. Returns the image error if writing, synchronizing, or truncating fails.
     pub(in crate::edit) fn commit_persisting_releasing_reserve(
         &mut self,
         new_root: PhysicalAddress,
@@ -309,7 +309,7 @@ impl WriteEngine {
     /// # Errors
     ///
     /// Returns [`Error::Format`] if metadata serialization or address resolution fails. Returns
-    /// [`Error::Io`] if writing, synchronizing, or truncating fails.
+    /// the image error if writing, synchronizing, or truncating fails.
     pub(in crate::edit) fn shrink_to_the_trailing_free_run(
         &mut self,
         new_root: PhysicalAddress,
@@ -580,8 +580,8 @@ impl WriteEngine {
     ///
     /// Returns [`Error::Format`] if address resolution, metadata serialization, or aggregate
     /// reconciliation fails. Returns [`Error::EditUnsupported`] if the extension cannot be
-    /// rewritten. Returns [`Error::Io`] if writing, synchronizing, or truncating fails. For PAGE,
-    /// returns the errors from [`Self::commit_persisting_paged`].
+    /// rewritten. Returns the image error if writing, synchronizing, or truncating fails. For
+    /// PAGE, returns the errors from [`Self::commit_persisting_paged`].
     ///
     /// # Panics
     ///
@@ -1433,9 +1433,7 @@ impl WriteEngine {
     /// Returns the buffered-write or synchronization error.
     fn persistence_barrier(&mut self, purpose: PublicationPurpose) -> Result<(), Error> {
         match (purpose, self.sync_policy) {
-            (PublicationPurpose::Allocation, SyncPolicy::OnClose) => {
-                self.image.flush().map_err(Error::from)
-            }
+            (PublicationPurpose::Allocation, SyncPolicy::OnClose) => self.image.flush(),
             _ => self.barrier(),
         }
     }

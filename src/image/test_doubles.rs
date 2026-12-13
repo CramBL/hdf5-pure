@@ -1,4 +1,4 @@
-//! Test wrappers around [`FileImage`] for read counting and fault injection.
+//! Test wrappers around [`EditImage`] and [`FileImage`] for read counting and fault injection.
 
 use std::io;
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -7,7 +7,9 @@ use std::sync::{Arc, Mutex};
 use hdf5_pure_core::__private::FileRange;
 use hdf5_pure_core::{FormatError, PhysicalAddress, Source};
 
-use super::{BufferedStorage, FileImage, StorageBackend, StorageError, WriteBuffering};
+use crate::error::Error;
+
+use super::{BufferedStorage, EditImage, FileImage, StorageBackend, StorageError, WriteBuffering};
 
 type ReadFault = dyn Fn(FileRange) -> Result<(), FormatError> + Send + Sync;
 
@@ -15,13 +17,13 @@ type ReadFault = dyn Fn(FileRange) -> Result<(), FormatError> + Send + Sync;
 ///
 /// The reader uses the default [`Source`] metadata methods, which call [`Source::read_at`].
 /// Tests disable the inner image's metadata cache. Direct store reads through
-/// [`FileImage::read_disk_at`] are excluded.
+/// [`EditImage::read_disk_at`] are excluded.
 ///
 /// Both synchronization methods increment the same counter before calling the inner image,
 /// including requests that return an error. Tests that distinguish synchronization kinds and
 /// reported outcomes use [`test_util::disk_log`].
 pub(crate) struct CountingImage {
-    inner: Box<dyn FileImage<Error = io::Error> + Send + Sync>,
+    inner: Box<dyn EditImage + Send + Sync>,
     read_bytes: Arc<AtomicU64>,
     /// Optional counter for read attempts, including failures and empty reads.
     read_calls: Option<Arc<AtomicU64>>,
@@ -35,7 +37,7 @@ pub(crate) struct CountingImage {
 
 impl CountingImage {
     pub(crate) fn new(
-        inner: Box<dyn FileImage<Error = io::Error> + Send + Sync>,
+        inner: Box<dyn EditImage + Send + Sync>,
         read_bytes: Arc<AtomicU64>,
         syncs: Arc<AtomicU64>,
     ) -> Self {
@@ -116,48 +118,46 @@ impl Source for CountingImage {
     }
 }
 
-impl FileImage for CountingImage {
-    type Error = io::Error;
-
-    fn disk_bytes(&self) -> Result<Vec<u8>, StorageError<io::Error>> {
-        self.inner.disk_bytes()
-    }
-
+impl EditImage for CountingImage {
     fn read_disk_at(&self, offset: u64, bytes: &mut [u8]) -> Result<(), FormatError> {
         self.inner.read_disk_at(offset, bytes)
     }
 
-    fn append(&mut self, bytes: &[u8]) -> Result<u64, StorageError<io::Error>> {
+    fn disk_bytes(&self) -> Result<Vec<u8>, Error> {
+        self.inner.disk_bytes()
+    }
+
+    fn append(&mut self, bytes: &[u8]) -> Result<u64, Error> {
         self.inner.append(bytes)
     }
 
-    fn write_at(&mut self, offset: u64, bytes: &[u8]) -> Result<(), StorageError<io::Error>> {
+    fn write_at(&mut self, offset: u64, bytes: &[u8]) -> Result<(), Error> {
         self.inner.write_at(offset, bytes)
     }
 
-    fn fill_zeros(&mut self, range: FileRange) -> Result<(), StorageError<io::Error>> {
+    fn fill_zeros(&mut self, range: FileRange) -> Result<(), Error> {
         self.inner.fill_zeros(range)
     }
 
-    fn truncate(&mut self, len: u64) -> Result<(), StorageError<io::Error>> {
+    fn truncate(&mut self, len: u64) -> Result<(), Error> {
         self.inner.truncate(len)
     }
 
-    fn sync_data(&mut self) -> Result<(), StorageError<io::Error>> {
+    fn sync_data(&mut self) -> Result<(), Error> {
         self.count_sync();
         self.inner.sync_data()
     }
 
-    fn sync_all(&mut self) -> Result<(), StorageError<io::Error>> {
+    fn sync_all(&mut self) -> Result<(), Error> {
         self.count_sync();
         self.inner.sync_all()
     }
 
-    fn ordering_barrier(&mut self) -> Result<(), StorageError<io::Error>> {
+    fn ordering_barrier(&mut self) -> Result<(), Error> {
         self.inner.ordering_barrier()
     }
 
-    fn flush(&mut self) -> Result<(), StorageError<io::Error>> {
+    fn flush(&mut self) -> Result<(), Error> {
         self.inner.flush()
     }
 
@@ -165,7 +165,7 @@ impl FileImage for CountingImage {
         self.inner.discard_pending_writes();
     }
 
-    fn set_write_buffering(&mut self, mode: WriteBuffering) -> Result<(), StorageError<io::Error>> {
+    fn set_write_buffering(&mut self, mode: WriteBuffering) -> Result<(), Error> {
         self.inner.set_write_buffering(mode)
     }
 }
@@ -223,55 +223,55 @@ impl<S: StorageBackend<Error = io::Error>> FileImage for TornWriteImage<S> {
     type Error = io::Error;
 
     fn disk_bytes(&self) -> Result<Vec<u8>, StorageError<io::Error>> {
-        self.inner.disk_bytes()
+        FileImage::disk_bytes(&self.inner)
     }
 
     fn read_disk_at(&self, offset: u64, bytes: &mut [u8]) -> Result<(), FormatError> {
-        self.inner.read_disk_at(offset, bytes)
+        FileImage::read_disk_at(&self.inner, offset, bytes)
     }
 
     fn append(&mut self, bytes: &[u8]) -> Result<u64, StorageError<io::Error>> {
-        self.inner.append(bytes)
+        FileImage::append(&mut self.inner, bytes)
     }
 
     fn write_at(&mut self, offset: u64, bytes: &[u8]) -> Result<(), StorageError<io::Error>> {
         if !self.hits(offset, bytes.len()) {
-            return self.inner.write_at(offset, bytes);
+            return FileImage::write_at(&mut self.inner, offset, bytes);
         }
         if self.struck {
             return Err(Self::failure());
         }
         self.struck = true;
-        self.inner.write_at(offset, bytes)?;
-        self.inner.flush()?;
+        FileImage::write_at(&mut self.inner, offset, bytes)?;
+        FileImage::flush(&mut self.inner)?;
         Err(Self::failure())
     }
 
     fn truncate(&mut self, len: u64) -> Result<(), StorageError<io::Error>> {
-        self.inner.truncate(len)
+        FileImage::truncate(&mut self.inner, len)
     }
 
     fn sync_data(&mut self) -> Result<(), StorageError<io::Error>> {
-        self.inner.sync_data()
+        FileImage::sync_data(&mut self.inner)
     }
 
     fn sync_all(&mut self) -> Result<(), StorageError<io::Error>> {
-        self.inner.sync_all()
+        FileImage::sync_all(&mut self.inner)
     }
 
     fn ordering_barrier(&mut self) -> Result<(), StorageError<io::Error>> {
-        self.inner.ordering_barrier()
+        FileImage::ordering_barrier(&mut self.inner)
     }
 
     fn flush(&mut self) -> Result<(), StorageError<io::Error>> {
-        self.inner.flush()
+        FileImage::flush(&mut self.inner)
     }
 
     fn discard_pending_writes(&mut self) {
-        self.inner.discard_pending_writes();
+        FileImage::discard_pending_writes(&mut self.inner);
     }
 
     fn set_write_buffering(&mut self, mode: WriteBuffering) -> Result<(), StorageError<io::Error>> {
-        self.inner.set_write_buffering(mode)
+        FileImage::set_write_buffering(&mut self.inner, mode)
     }
 }
