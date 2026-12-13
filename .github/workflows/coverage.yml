@@ -1,0 +1,164 @@
+name: Coverage
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch: {}
+  schedule:
+    - cron: "0 3 1 * *"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.head_ref || github.run_id }}
+  cancel-in-progress: true
+
+env:
+  CARGO_TERM_COLOR: always
+  JUST_COLOR: always
+  JUST_VERBOSE: 1
+  JUST_TIMESTAMP: true
+  RUST_BACKTRACE: 1
+
+jobs:
+  # Whether the pull request touches what this workflow reads. Every other
+  # event runs everything.
+  changes:
+    name: changes
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      pull-requests: read
+    outputs:
+      run: ${{ github.event_name != 'pull_request' || steps.filter.outputs.run == 'true' }}
+    steps:
+      - name: Filter the changed paths
+        id: filter
+        if: github.event_name == 'pull_request'
+        uses: dorny/paths-filter@fbd0ab8f3e69293af611ebaee6363fc25e6d187d # v4.0.1
+        with:
+          filters: |
+            run:
+              - src/**
+              - build.rs
+              - Cargo.toml
+              - Cargo.lock
+              - rust-toolchain.toml
+              - .cargo/**
+              - .config/nextest.toml
+              - tests/**
+              - crates/**
+              - justfile
+              - scripts/constants.just
+              - .github/codecov.yml
+              - .github/workflows/coverage.yml
+
+  unit:
+    name: coverage / unit
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    needs: changes
+    if: needs.changes.outputs.run == 'true'
+    permissions:
+      contents: read
+      id-token: write
+    env:
+      RUSTUP_HOME: ${{ github.workspace }}/../rustup
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Install Rust and llvm-tools
+        run: rustup toolchain install --profile minimal --component llvm-tools-preview
+
+      - name: Cache Cargo
+        uses: Swatinem/rust-cache@6323deb102c322ba6fcbdcafc7e3dddab59af2b6 # v2.9.2
+        with:
+          shared-key: coverage-opt1
+          cache-bin: false
+          workspaces: . -> target/llvm-cov-target
+          save-if: ${{ github.ref == 'refs/heads/main' }}
+          cache-on-failure: true
+
+      - name: Install tools
+        uses: taiki-e/install-action@6b1983e84476c97f6b18dcdbcd440e2c7b9cb579 # v2.91.0
+        with:
+          tool: cargo-llvm-cov,cargo-nextest@0.9.152,just@1.59.0
+
+      - name: Build and archive instrumented tests
+        run: |
+          read -r -a workspace_args <<< "$(just --evaluate WORKSPACE)"
+          read -r -a full_public_args <<< "$(just --evaluate FULL_PUBLIC)"
+          cargo llvm-cov nextest-archive --locked --cargo-profile ci-test-optimized "${workspace_args[@]}" "${full_public_args[@]}" --archive-file "${{ runner.temp }}/coverage-archive.tar.zst" --zstd-long
+
+      - name: Upload coverage archive
+        if: github.event_name != 'pull_request'
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: coverage-archive
+          path: ${{ runner.temp }}/coverage-archive.tar.zst
+          retention-days: 1
+
+      - name: Run unit and integration tests with coverage
+        run: cargo llvm-cov nextest --archive-file "${{ runner.temp }}/coverage-archive.tar.zst" --workspace-remap=. --profile ci --lcov --output-path lcov-unit.info
+
+      - name: Prune extracted coverage binaries before cache save
+        if: always() && github.ref == 'refs/heads/main'
+        run: rm -rf target/llvm-cov-target/target target/llvm-cov-target/*.profraw
+
+      - name: Upload coverage to Codecov
+        uses: codecov/codecov-action@303a32d7a59b442fa8d48b6a1cc6825c09c847a5 # v7.1.1
+        with:
+          files: lcov-unit.info
+          flags: unit
+          use_oidc: true
+          fail_ci_if_error: false
+
+  # Too slow for pull requests, so extended tests run on main, schedule, and dispatch.
+  extended:
+    name: coverage / extended
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    needs: [changes, unit]
+    if: github.event_name != 'pull_request' && needs.changes.outputs.run == 'true'
+    permissions:
+      contents: read
+      id-token: write
+    env:
+      RUSTUP_HOME: ${{ github.workspace }}/../rustup
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Install Rust and llvm-tools
+        run: rustup toolchain install --profile minimal --component llvm-tools-preview
+
+      - name: Install tools
+        uses: taiki-e/install-action@6b1983e84476c97f6b18dcdbcd440e2c7b9cb579 # v2.91.0
+        with:
+          tool: cargo-llvm-cov,cargo-nextest@0.9.152
+
+      - name: Download coverage archive
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: coverage-archive
+          path: ${{ runner.temp }}
+
+      - name: Run extended tests with coverage
+        run: cargo llvm-cov nextest --archive-file "${{ runner.temp }}/coverage-archive.tar.zst" --workspace-remap=. --profile extended --lcov --output-path lcov-extended.info
+
+      - name: Upload coverage to Codecov
+        uses: codecov/codecov-action@303a32d7a59b442fa8d48b6a1cc6825c09c847a5 # v7.1.1
+        with:
+          files: lcov-extended.info
+          flags: extended
+          use_oidc: true
+          fail_ci_if_error: false

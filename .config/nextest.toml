@@ -32,6 +32,11 @@ slow-timeout = { period = "30s", terminate-after = 3 }
 # continues to later domains, so one matrix cell reports every failing subsystem.
 fail-fast = false
 
+[profile.ci.junit]
+path = "junit.xml"
+store-success-output = false
+store-failure-output = true
+
 # Select the external suite and facade reference-library unit tests.
 [profile.interop]
 default-filter = '''
