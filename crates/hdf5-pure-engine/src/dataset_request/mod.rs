@@ -21,11 +21,9 @@ use crate::error::FormatError;
 use crate::object_path::ObjectTarget;
 #[cfg(feature = "provenance")]
 use crate::provenance::Provenance;
-#[cfg(feature = "std")]
-use crate::type_builders::ProducedPayload;
 use crate::type_builders::{
     AttributeSpecs, DatasetBuilder, MAX_DATASET_RANK, ObjectRefPatch, ObjectRefTarget,
-    RawChunkPayload, UNLIMITED_DIMENSION, VlStringStaging,
+    ProducedPayload, RawChunkPayload, UNLIMITED_DIMENSION, VlStringStaging,
 };
 
 mod fill;
@@ -79,7 +77,6 @@ impl PreparedDataset {
             attrs,
             chunk_options,
             raw_chunks,
-            #[cfg(feature = "std")]
             produced,
             reference_targets,
             vl_string_staging,
@@ -96,14 +93,12 @@ impl PreparedDataset {
         let storage = PreparedStorage::parse(
             data,
             raw_chunks,
-            #[cfg(feature = "std")]
             produced,
             allocation,
             shape.contains(&0),
             reference_targets,
             vl_string_staging,
         )?;
-        #[cfg(feature = "std")]
         if let Some(produced) = storage.produced() {
             if chunk_options.is_chunked()
                 || chunk_options.partial_edge_filtering.is_some()
@@ -142,12 +137,9 @@ impl PreparedDataset {
                 })?
         };
         let unallocated = storage.allocation() == StorageAllocation::Unallocated;
-        #[cfg(feature = "std")]
         let region_len = storage
             .produced()
             .map_or(storage.raw().len() as u64, ProducedPayload::total_bytes);
-        #[cfg(not(feature = "std"))]
-        let region_len = storage.raw().len() as u64;
         if !unallocated && storage.chunks().is_none() && region_len != extent {
             return Err(FormatError::LogicalShapeDataMismatch {
                 expected: extent,
@@ -328,7 +320,6 @@ impl PreparedDataset {
                     "encoded chunk providers cannot be added in place yet",
                 ));
             }
-            #[cfg(feature = "std")]
             PreparedStorage::Produced(_) => {
                 return Err(Error::EditUnsupported(
                     "data producers cannot be added in place yet",
@@ -470,7 +461,6 @@ pub(crate) enum PreparedStorage {
     /// Element bytes or an unallocated declaration.
     Elements(PreparedElements),
     /// Contiguous element bytes read from a provider during emission.
-    #[cfg(feature = "std")]
     Produced(ProducedPayload),
 }
 
@@ -486,15 +476,13 @@ impl PreparedStorage {
     pub fn parse(
         data: Option<Vec<u8>>,
         chunks: Option<RawChunkPayload>,
-        #[cfg(feature = "std")] produced: Option<ProducedPayload>,
+        produced: Option<ProducedPayload>,
         allocation: StorageAllocation,
         empty: bool,
         reference_targets: Option<Vec<ObjectRefPatch>>,
         vl_string_staging: Option<VlStringStaging>,
     ) -> Result<Self, FormatError> {
         let deferred = reference_targets.is_some() || vl_string_staging.is_some();
-        #[cfg(not(feature = "std"))]
-        let produced: Option<core::convert::Infallible> = None;
         match (allocation, data, chunks, produced) {
             (StorageAllocation::Unallocated, None, None, None) if !deferred => {
                 Ok(Self::Elements(PreparedElements::Unallocated))
@@ -517,7 +505,6 @@ impl PreparedStorage {
             (StorageAllocation::Allocated, None, Some(chunks), None) if !deferred => {
                 Ok(Self::Chunks(chunks))
             }
-            #[cfg(feature = "std")]
             (StorageAllocation::Allocated, None, None, Some(produced)) if !deferred => {
                 Ok(Self::Produced(produced))
             }
@@ -600,11 +587,7 @@ impl PreparedStorage {
     pub(crate) fn resolved_bytes(&self) -> Result<&[u8], FormatError> {
         match self {
             Self::Elements(elements) => elements.resolved_bytes(),
-            Self::Chunks(_) => Err(FormatError::Internal(
-                "resolved element bytes require an in-memory dataset".into(),
-            )),
-            #[cfg(feature = "std")]
-            Self::Produced(_) => Err(FormatError::Internal(
+            Self::Chunks(_) | Self::Produced(_) => Err(FormatError::Internal(
                 "resolved element bytes require an in-memory dataset".into(),
             )),
         }
@@ -620,14 +603,11 @@ impl PreparedStorage {
     pub(crate) fn chunks(&self) -> Option<&RawChunkPayload> {
         match self {
             Self::Chunks(chunks) => Some(chunks),
-            Self::Elements(_) => None,
-            #[cfg(feature = "std")]
-            Self::Produced(_) => None,
+            Self::Elements(_) | Self::Produced(_) => None,
         }
     }
 
     /// Returns the provider and declared lengths for contiguous data, if supplied.
-    #[cfg(feature = "std")]
     pub(crate) fn produced(&self) -> Option<&ProducedPayload> {
         match self {
             Self::Produced(produced) => Some(produced),
@@ -668,11 +648,7 @@ impl PreparedStorage {
     fn elements_mut(&mut self) -> Result<&mut PreparedElements, FormatError> {
         match self {
             Self::Elements(elements) => Ok(elements),
-            Self::Chunks(_) => Err(FormatError::Internal(
-                "element patching requires an in-memory dataset".into(),
-            )),
-            #[cfg(feature = "std")]
-            Self::Produced(_) => Err(FormatError::Internal(
+            Self::Chunks(_) | Self::Produced(_) => Err(FormatError::Internal(
                 "element patching requires an in-memory dataset".into(),
             )),
         }
@@ -681,9 +657,7 @@ impl PreparedStorage {
     fn elements(&self) -> Option<&PreparedElements> {
         match self {
             Self::Elements(elements) => Some(elements),
-            Self::Chunks(_) => None,
-            #[cfg(feature = "std")]
-            Self::Produced(_) => None,
+            Self::Chunks(_) | Self::Produced(_) => None,
         }
     }
 }
@@ -955,32 +929,26 @@ mod tests {
     use alloc::boxed::Box;
     use alloc::vec;
     use alloc::vec::Vec;
-    #[cfg(feature = "std")]
     use core::num::NonZeroU64;
     use core::num::NonZeroUsize;
     use core::panic::AssertUnwindSafe;
 
     use hdf5_pure_core::__private::StoredAddressExt;
-    #[cfg(feature = "std")]
     use hdf5_pure_core::FillTime;
-    #[cfg(feature = "std")]
     use hdf5_pure_core::LengthWidth;
     use hdf5_pure_core::OffsetWidth;
     use hdf5_pure_core::StoredAddress;
     use hdf5_pure_format::__private::ChunkedLayoutFlags;
     use rstest::rstest;
 
-    #[cfg(feature = "std")]
     use crate::Error;
     use crate::chunked_write::{ChunkProvider, StorageAllocation};
     use crate::error::FormatError;
-    #[cfg(feature = "std")]
     use crate::type_builders::{
-        DatasetBlock, DatasetBuilder, DatasetBuilderExt, DatasetDataProducer, ProducedPayload,
+        DatasetBlock, DatasetBuilder, DatasetBuilderExt, DatasetDataProducer, ObjectRefPatch,
+        ObjectRefTarget, ProducedPayload, RawChunkPayload, VlStringStaging,
     };
-    use crate::type_builders::{ObjectRefPatch, ObjectRefTarget, RawChunkPayload, VlStringStaging};
 
-    #[cfg(feature = "std")]
     use super::PreparedDataset;
     use super::PreparedStorage;
 
@@ -1001,7 +969,6 @@ mod tests {
         let result = PreparedStorage::parse(
             bytes.then(Vec::new),
             chunks.then(raw_chunks),
-            #[cfg(feature = "std")]
             None,
             allocation,
             empty,
@@ -1014,7 +981,6 @@ mod tests {
         assert_eq!(error, FormatError::ConflictingDatasetStorage);
     }
 
-    #[cfg(feature = "std")]
     #[rstest]
     #[case::bytes_and_producer([true, false], StorageAllocation::Allocated, false)]
     #[case::chunks_and_producer([false, true], StorageAllocation::Allocated, false)]
@@ -1050,7 +1016,6 @@ mod tests {
         let mut storage = PreparedStorage::parse(
             Some(vec![0; 16]),
             None,
-            #[cfg(feature = "std")]
             None,
             StorageAllocation::Allocated,
             false,
@@ -1122,7 +1087,6 @@ mod tests {
         let mut storage = PreparedStorage::parse(
             Some(vec![0; 24]),
             None,
-            #[cfg(feature = "std")]
             None,
             StorageAllocation::Allocated,
             false,
@@ -1164,17 +1128,8 @@ mod tests {
     #[case::allocated(StorageAllocation::Allocated)]
     #[case::unallocated(StorageAllocation::Unallocated)]
     fn empty_storage_preserves_allocation(#[case] allocation: StorageAllocation) {
-        let storage = PreparedStorage::parse(
-            None,
-            None,
-            #[cfg(feature = "std")]
-            None,
-            allocation,
-            true,
-            None,
-            None,
-        )
-        .unwrap();
+        let storage =
+            PreparedStorage::parse(None, None, None, allocation, true, None, None).unwrap();
         assert_eq!(storage.allocation(), allocation);
         assert_eq!(storage.raw(), b"");
         assert!(storage.elements_resolved());
@@ -1184,7 +1139,6 @@ mod tests {
         assert!(storage.heap_collections().is_none());
     }
 
-    #[cfg(feature = "std")]
     #[rstest]
     #[case::default_policy(FillTime::IfSet)]
     #[case::allocate(FillTime::Alloc)]
@@ -1204,7 +1158,6 @@ mod tests {
         );
     }
 
-    #[cfg(feature = "std")]
     #[rstest]
     #[case::chunks(true)]
     #[case::producer(false)]
@@ -1230,7 +1183,6 @@ mod tests {
         assert_eq!(error, FormatError::ConflictingDatasetStorage);
     }
 
-    #[cfg(feature = "std")]
     #[rstest]
     #[case::chunks(true)]
     #[case::producer(false)]
@@ -1267,7 +1219,6 @@ mod tests {
         }
     }
 
-    #[cfg(feature = "std")]
     impl DatasetDataProducer for UnreadProvider {
         fn block_bytes(&self, _: DatasetBlock, _: &mut Vec<u8>) -> Result<(), FormatError> {
             Err(FormatError::Internal(
@@ -1287,7 +1238,6 @@ mod tests {
         }
     }
 
-    #[cfg(feature = "std")]
     fn produced_bytes() -> ProducedPayload {
         let mut builder = DatasetBuilder::new("values");
         builder

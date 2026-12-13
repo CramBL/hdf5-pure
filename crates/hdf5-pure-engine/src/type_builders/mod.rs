@@ -60,15 +60,11 @@ use crate::scaleoffset::ScaleOffset;
 
 #[cfg(feature = "ndarray")]
 mod ndarray;
-#[cfg(feature = "std")]
 mod producer;
 mod zfp;
 
-#[cfg(feature = "std")]
 pub use self::producer::ContiguousProductionPlan;
-#[cfg(feature = "std")]
 pub(crate) use self::producer::ProducedPayload;
-#[cfg(feature = "std")]
 pub use self::producer::{DatasetBlock, DatasetDataProducer};
 
 pub fn make_f64_type() -> Datatype {
@@ -1495,7 +1491,6 @@ pub struct DatasetBuilder {
     pub(crate) raw_chunks: Option<RawChunkPayload>,
     /// When set, this dataset is contiguous and its element bytes are produced
     /// at write time, while `data` stays `None`.
-    #[cfg(feature = "std")]
     pub(crate) produced: Option<ProducedPayload>,
     /// When set, this dataset is an object-reference dataset whose element
     /// addresses are resolved (per-element by path, or written raw) during file
@@ -2433,7 +2428,6 @@ pub trait DatasetBuilderExt: Sized {
     /// [`FormatError::DatasetProducerRequiresContiguousStorage`], or
     /// [`FormatError::DatasetProducerProvenanceUnsupported`] if incompatible storage, chunking,
     /// a maximum shape, or an element checksum is already configured on this builder.
-    #[cfg(feature = "std")]
     fn with_planned_data_producer(
         &mut self,
         plan: ContiguousProductionPlan,
@@ -2476,7 +2470,6 @@ impl DatasetBuilderExt for DatasetBuilder {
             attrs: AttributeSpecs::default(),
             chunk_options: ChunkOptions::default(),
             raw_chunks: None,
-            #[cfg(feature = "std")]
             produced: None,
             reference_targets: None,
             vl_string_staging: None,
@@ -2655,7 +2648,6 @@ impl DatasetBuilderExt for DatasetBuilder {
         Ok(self)
     }
 
-    #[cfg(feature = "std")]
     fn with_planned_data_producer(
         &mut self,
         plan: ContiguousProductionPlan,

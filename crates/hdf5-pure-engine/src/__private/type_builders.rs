@@ -2,7 +2,6 @@
 
 pub use crate::type_builders::AttrSpec;
 pub use crate::type_builders::AttributeSpecs;
-#[cfg(feature = "std")]
 pub use crate::type_builders::ContiguousProductionPlan;
 pub use crate::type_builders::DatasetBuilderExt;
 pub use crate::type_builders::GroupBuilderExt;
