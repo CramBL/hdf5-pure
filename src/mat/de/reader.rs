@@ -3,18 +3,21 @@
 use alloc::collections::BTreeMap;
 
 use hdf5_pure_data::__private::ComplexComponent;
+use hdf5_pure_format::__private::Narrow;
 
 use crate::AttrValue;
-use crate::convert::Narrow;
-use crate::error::FormatError;
+use crate::DType;
+use crate::Dataset;
+use crate::File;
+use crate::FormatError;
+use crate::Group;
+use crate::Object;
 use crate::mat::class::MatClass;
 use crate::mat::de::mcos_reader::{self, ClassId, Mcos, NameIndex, ObjectId, PropValue};
 use crate::mat::error::MatError;
 use crate::mat::string_object::MCOS_MAGIC_NUMBER;
 use crate::mat::utf16;
 use crate::mat::value::{ComplexTag, ComplexVec, MatValue, NumVec, ScalarNum};
-use crate::reader::{Dataset, File, Group, Object};
-use crate::types::DType;
 
 /// Maximum struct/cell nesting depth followed when reading. Real MATLAB data
 /// nests a handful of levels deep; this bound is generous headroom that still

@@ -3,6 +3,3 @@
 #[cfg(test)]
 #[cfg(feature = "std")]
 mod tests;
-
-#[cfg(feature = "serde")]
-pub(crate) use hdf5_pure_engine::DType;

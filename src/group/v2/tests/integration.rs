@@ -1,7 +1,14 @@
 use ::test_util;
+use hdf5_pure_data::__private as data_read;
+use hdf5_pure_data::__private::{FillPattern, RawReadSpec};
+use hdf5_pure_engine::__private::data_read as engine_data_read;
 use hdf5_pure_format::__private::read;
 
 use super::super::*;
+#[cfg(feature = "std")]
+use crate::File;
+#[cfg(feature = "std")]
+use crate::FileBuilder;
 #[cfg(feature = "std")]
 use crate::PhysicalAddress;
 use crate::SuperblockVersion;
@@ -14,25 +21,18 @@ use crate::address::{BaseAddress, BaseAddressExt, ImageFormat};
 #[cfg(feature = "std")]
 use crate::convert::Narrow;
 use crate::data_layout::DataLayout;
-use crate::data_read;
 use crate::dataspace::Dataspace;
 use crate::datatype::Datatype;
-#[cfg(feature = "std")]
 use crate::error::FormatError;
 use crate::message_type::MessageType;
 use crate::object_header::ObjectHeader;
 use crate::object_path::ObjectPath;
-#[cfg(feature = "std")]
-use crate::reader::File;
-#[cfg(feature = "std")]
 use crate::source;
 use crate::source::PhysicalBytes;
 #[cfg(feature = "std")]
 use crate::source::PhysicalView;
 use crate::superblock::Superblock;
-use crate::width::FormatWidths;
-#[cfg(feature = "std")]
-use crate::writer::FileBuilder;
+use crate::width::{FormatWidths, LengthWidth, OffsetWidth};
 
 fn test_widths(superblock: &Superblock) -> FormatWidths {
     FormatWidths {
@@ -91,7 +91,7 @@ fn path_navigation_uses_the_opened_image_context(#[case] source_backed: bool) {
     )
     .unwrap();
     let (datatype, dataspace, layout) = extract_dataset(&bytes, &header, test_widths(&superblock));
-    let raw = data_read::read_raw_data(
+    let raw = read_raw_data(
         source::PhysicalBytes::new(&bytes, addresses)
             .stored()
             .unwrap()
@@ -175,7 +175,7 @@ fn integration_v2_groups_temperature() {
             lengths: sb.length_size,
         },
     );
-    let raw = data_read::read_raw_data(file_data, &dl, &ds, &dt).unwrap();
+    let raw = read_raw_data(file_data, &dl, &ds, &dt).unwrap();
     let values = data_read::read_as_f64(&raw, &dt).unwrap();
     assert_eq!(values, vec![22.5, 23.1, 21.8]);
 }
@@ -212,7 +212,7 @@ fn integration_v2_groups_humidity() {
             lengths: sb.length_size,
         },
     );
-    let raw = data_read::read_raw_data(file_data, &dl, &ds, &dt).unwrap();
+    let raw = read_raw_data(file_data, &dl, &ds, &dt).unwrap();
     let values = data_read::read_as_i32(&raw, &dt).unwrap();
     assert_eq!(values, vec![45, 50, 55]);
 }
@@ -249,7 +249,7 @@ fn integration_v2_many_links() {
             lengths: sb.length_size,
         },
     );
-    let raw = data_read::read_raw_data(file_data, &dl, &ds, &dt).unwrap();
+    let raw = read_raw_data(file_data, &dl, &ds, &dt).unwrap();
     let values = data_read::read_as_f64(&raw, &dt).unwrap();
     assert_eq!(values, vec![15.0]);
 }
@@ -286,7 +286,7 @@ fn integration_resolve_path_any_v1() {
             lengths: sb.length_size,
         },
     );
-    let raw = data_read::read_raw_data(file_data, &dl, &ds, &dt).unwrap();
+    let raw = read_raw_data(file_data, &dl, &ds, &dt).unwrap();
     let values = data_read::read_as_i32(&raw, &dt).unwrap();
     assert_eq!(values, vec![10, 20, 30]);
 }
@@ -323,7 +323,7 @@ fn integration_resolve_path_any_v2() {
             lengths: sb.length_size,
         },
     );
-    let raw = data_read::read_raw_data(file_data, &dl, &ds, &dt).unwrap();
+    let raw = read_raw_data(file_data, &dl, &ds, &dt).unwrap();
     let values = data_read::read_as_f64(&raw, &dt).unwrap();
     assert_eq!(values, vec![22.5, 23.1, 21.8]);
 }
@@ -335,7 +335,7 @@ fn a_link_target_that_overflows_the_base_address_is_refused() {
     const UB: u64 = 512;
     const TARGET: u64 = u64::MAX - 1;
 
-    let mut b = crate::writer::FileBuilder::new();
+    let mut b = FileBuilder::new();
     b.with_userblock(UserblockSize::try_from(UB).unwrap());
     b.create_dataset("d")
         .with_i32_data(&[1, 2, 3])
@@ -368,8 +368,8 @@ fn a_link_target_that_overflows_the_base_address_is_refused() {
     let path = dir.path().join("ub.h5");
     std::fs::write(&path, &bytes).unwrap();
     for read in [
-        crate::reader::File::from_bytes(bytes.clone()).unwrap(),
-        crate::reader::File::open(&path).unwrap(),
+        File::from_bytes(bytes.clone()).unwrap(),
+        File::open(&path).unwrap(),
     ] {
         assert_eq!(read.dataset("d").unwrap().read::<i32>().unwrap(), [1, 2, 3]);
     }
@@ -378,7 +378,7 @@ fn a_link_target_that_overflows_the_base_address_is_refused() {
         &crate::source::BytesSource::new(&bytes[..]),
         PhysicalAddress::new(root_oh as u64),
         AddressMap::from_effective_base(BaseAddress::new(0)),
-        crate::file_writer::WIDTHS,
+        TEST_WIDTHS,
     )
     .expect("the root header is readable")[0]
         .span;
@@ -390,8 +390,8 @@ fn a_link_target_that_overflows_the_base_address_is_refused() {
     std::fs::write(&path, &bytes).unwrap();
 
     for (backend, file) in [
-        ("buffered", crate::reader::File::from_bytes(bytes).unwrap()),
-        ("streaming", crate::reader::File::open(&path).unwrap()),
+        ("buffered", File::from_bytes(bytes).unwrap()),
+        ("streaming", File::open(&path).unwrap()),
     ] {
         let err = file.dataset("d").unwrap_err();
         assert!(
@@ -406,3 +406,21 @@ fn a_link_target_that_overflows_the_base_address_is_refused() {
         );
     }
 }
+
+fn read_raw_data(
+    file_data: &[u8],
+    layout: &DataLayout,
+    dataspace: &Dataspace,
+    datatype: &Datatype,
+) -> Result<Vec<u8>, FormatError> {
+    engine_data_read::read_raw_data_full(
+        source::zero_base_bytes(file_data),
+        RawReadSpec::parse(layout, dataspace, datatype, None, FillPattern::ZERO)?,
+        TEST_WIDTHS,
+    )
+}
+
+const TEST_WIDTHS: FormatWidths = FormatWidths {
+    offsets: OffsetWidth::Eight,
+    lengths: LengthWidth::Eight,
+};

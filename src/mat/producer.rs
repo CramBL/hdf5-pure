@@ -38,12 +38,15 @@
 
 use std::sync::{Arc, Mutex};
 
-use crate::convert::Narrow;
-use crate::datatype::Datatype;
-use crate::error::FormatError;
+use hdf5_pure_format::__private::Narrow;
+
+use crate::CompoundTypeBuilder;
+use crate::DatasetBlock;
+use crate::DatasetDataProducer;
+use crate::Datatype;
+use crate::FormatError;
 use crate::mat::class::MatClass;
 use crate::mat::error::MatError;
-use crate::type_builders::{self, CompoundTypeBuilder, DatasetBlock, DatasetDataProducer};
 
 /// Target block size: 1 MiB. Blocks contain whole elements. An element larger
 /// than the target occupies a block by itself.
@@ -256,7 +259,7 @@ pub(crate) fn plan_blocking(total: u64, element_size: usize) -> Result<Blocking,
 }
 
 fn too_large(value: u64) -> MatError {
-    MatError::Hdf5(crate::error::Error::Format(
+    MatError::Hdf5(crate::Error::Format(
         FormatError::ValueTooLargeForPlatform {
             value,
             target: "usize",
@@ -373,16 +376,16 @@ macro_rules! block_elements {
 }
 
 block_elements! {
-    f64 => Double, type_builders::make_f64_type,
-    f32 => Single, type_builders::make_f32_type,
-    i8  => Int8,   type_builders::make_i8_type,
-    i16 => Int16,  type_builders::make_i16_type,
-    i32 => Int32,  type_builders::make_i32_type,
-    i64 => Int64,  type_builders::make_i64_type,
-    u8  => UInt8,  type_builders::make_u8_type,
-    u16 => UInt16, type_builders::make_u16_type,
-    u32 => UInt32, type_builders::make_u32_type,
-    u64 => UInt64, type_builders::make_u64_type,
+    f64 => Double, crate::make_f64_type,
+    f32 => Single, crate::make_f32_type,
+    i8  => Int8,   crate::make_i8_type,
+    i16 => Int16,  crate::make_i16_type,
+    i32 => Int32,  crate::make_i32_type,
+    i64 => Int64,  crate::make_i64_type,
+    u8  => UInt8,  crate::make_u8_type,
+    u16 => UInt16, crate::make_u16_type,
+    u32 => UInt32, crate::make_u32_type,
+    u64 => UInt64, crate::make_u64_type,
 }
 
 impl sealed::Sealed for bool {}
@@ -391,7 +394,7 @@ impl BlockElement for bool {
     const ELEMENT_SIZE: usize = 1;
     const INT_DECODE: Option<i32> = Some(1);
     fn datatype() -> Datatype {
-        type_builders::make_u8_type()
+        crate::make_u8_type()
     }
 }
 

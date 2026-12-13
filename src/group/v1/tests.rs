@@ -1,3 +1,6 @@
+use hdf5_pure_data::__private as data_read;
+use hdf5_pure_data::__private::{FillPattern, RawReadSpec};
+use hdf5_pure_engine::__private::data_read as engine_data_read;
 use hdf5_pure_format::__private::read;
 
 use super::*;
@@ -6,10 +9,15 @@ use crate::address::AddressMap;
 use crate::address::BaseAddress;
 use crate::address::BaseAddressExt;
 use crate::convert::Narrow;
+use crate::data_layout::DataLayout;
+use crate::dataspace::Dataspace;
+use crate::datatype::Datatype;
+use crate::error::FormatError;
 use crate::message_type::MessageType;
+use crate::source;
 use crate::source::PhysicalBytes;
 use crate::symbol_table::SymbolTableMessage;
-use crate::width::FormatWidths;
+use crate::width::{FormatWidths, LengthWidth, OffsetWidth};
 
 fn addresses(base: u64) -> AddressMap {
     AddressMap::from_effective_base(BaseAddress::new(base))
@@ -270,7 +278,25 @@ fn integration_simple_dataset_full_traversal() {
             lengths: sb.length_size,
         },
     );
-    let raw = crate::data_read::read_raw_data(file_data, &dl, &ds, &dt).unwrap();
-    let values = crate::data_read::read_as_f64(&raw, &dt).unwrap();
+    let raw = read_raw_data(file_data, &dl, &ds, &dt).unwrap();
+    let values = data_read::read_as_f64(&raw, &dt).unwrap();
     assert_eq!(values, vec![1.0, 2.0, 3.0]);
 }
+
+fn read_raw_data(
+    file_data: &[u8],
+    layout: &DataLayout,
+    dataspace: &Dataspace,
+    datatype: &Datatype,
+) -> Result<Vec<u8>, FormatError> {
+    engine_data_read::read_raw_data_full(
+        source::zero_base_bytes(file_data),
+        RawReadSpec::parse(layout, dataspace, datatype, None, FillPattern::ZERO)?,
+        TEST_WIDTHS,
+    )
+}
+
+const TEST_WIDTHS: FormatWidths = FormatWidths {
+    offsets: OffsetWidth::Eight,
+    lengths: LengthWidth::Eight,
+};
