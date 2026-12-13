@@ -7944,11 +7944,9 @@ impl FileExt for File {
     }
 }
 
-/// Internal layout-inspection operations of [`Dataset`] shared across workspace crates.
-///
-/// Workspace crates import this trait from the hidden `__private` module, outside the supported
-/// public API.
-pub trait DatasetExt {
+/// Crate-internal layout-inspection operations for [`Dataset`] in tests.
+#[cfg(test)]
+pub(crate) trait DatasetExt {
     /// Parses and returns the dataset's Data Layout message.
     ///
     /// # Errors
@@ -7958,6 +7956,7 @@ pub trait DatasetExt {
     fn parsed_data_layout(&self) -> Result<DataLayout, Error>;
 }
 
+#[cfg(test)]
 impl DatasetExt for Dataset {
     fn parsed_data_layout(&self) -> Result<DataLayout, Error> {
         self.data_layout()

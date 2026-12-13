@@ -558,7 +558,7 @@ impl PreparedStorage {
     ///
     /// Returns [`FormatError::Internal`] if storage is not an allocated element buffer or
     /// variable-length references are already resolved. Propagates patching errors from
-    /// [`crate::type_builders::patch_vl_refs_masked_with_width`].
+    /// `crate::type_builders::patch_vl_refs_masked_with_width`.
     pub(crate) fn resolve_vl_references(
         &mut self,
         offsets: OffsetWidth,
@@ -745,7 +745,7 @@ impl PreparedElements {
     ///
     /// Returns [`FormatError::Internal`] if this dataset is unallocated or variable-length
     /// references are already resolved. Propagates patching errors from
-    /// [`crate::type_builders::patch_vl_refs_masked_with_width`].
+    /// `crate::type_builders::patch_vl_refs_masked_with_width`.
     pub fn resolve_vl_references(
         &mut self,
         offsets: OffsetWidth,

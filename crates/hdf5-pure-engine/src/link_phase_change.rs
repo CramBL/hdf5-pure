@@ -88,11 +88,7 @@ impl Default for LinkPhaseChange {
     }
 }
 
-/// Internal conversions and storage-selection operations of [`LinkPhaseChange`] shared across
-/// workspace crates.
-///
-/// Workspace crates import this trait from the hidden `__private` module, outside the supported
-/// public API.
+/// Crate-internal conversions and storage-selection operations for [`LinkPhaseChange`].
 pub trait LinkPhaseChangeExt: Sized {
     /// Converts effective Group Info thresholds to a storage policy.
     fn from_group_phase_change(value: GroupPhaseChange) -> Self;

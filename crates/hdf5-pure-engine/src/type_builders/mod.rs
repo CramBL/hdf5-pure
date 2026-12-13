@@ -658,7 +658,7 @@ impl<'a> IntoIterator for &'a AttributeSpecs {
 ///
 /// Most callers describe an attribute by *value* and let the writer choose an
 /// encoding for it: that is [`Value`](AttrSpec::Value), and the encoding it
-/// gets is whatever [`build_attr_message`] picks for the variant.
+/// gets is whatever `build_attr_message` picks for the variant.
 ///
 /// [`Verbatim`](AttrSpec::Verbatim) carries an already-encoded message instead,
 /// so the datatype, dataspace and element bytes reach the file exactly as
@@ -679,7 +679,7 @@ pub enum AttrSpec {
         value: AttrValue,
         target: ObjectTarget,
     },
-    /// A decoded value the writer encodes with [`build_attr_message`].
+    /// A decoded value the writer encodes with `build_attr_message`.
     Value(AttrValue),
     /// An already-encoded message, written as given except for its datatype location.
     Verbatim {
@@ -3028,11 +3028,7 @@ pub struct FinishedGroupParts {
     pub committed: Vec<CommittedDatatype>,
 }
 
-/// Internal inspection and destructuring operations of [`FinishedGroup`] shared across workspace
-/// crates.
-///
-/// Workspace crates import this trait from the hidden `__private` module, outside the supported
-/// public API.
+/// Crate-internal inspection and destructuring operations for [`FinishedGroup`].
 pub trait FinishedGroupExt: Sized {
     /// Returns the group's staged attribute specifications.
     fn attrs(&self) -> &AttributeSpecs;

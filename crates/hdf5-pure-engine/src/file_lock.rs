@@ -161,6 +161,13 @@ pub enum OpenIntent {
     Read(WriteMarkPolicy),
     /// A SWMR read (`File::open_swmr`), matching the C library's
     /// `H5F_ACC_RDONLY | H5F_ACC_SWMR_READ`.
+    #[cfg_attr(
+        not(any(feature = "fs", test)),
+        expect(
+            dead_code,
+            reason = "constructed by `File::open_swmr` under the `fs` feature and status-flag tests"
+        )
+    )]
     SwmrRead,
     /// An open that may modify the file (`File::open_rw` and
     /// `File::open_swmr_writer`), matching the C library's `H5F_ACC_RDWR` with or

@@ -1071,6 +1071,13 @@ impl<'a> ArrayEmission<'a> {
 ///
 /// Returns writer errors as [`EmissionError::Writer`]. Propagates array planning, encoding, and
 /// physical-range errors as [`EmissionError::Format`].
+#[cfg_attr(
+    not(any(feature = "std", test)),
+    expect(
+        dead_code,
+        reason = "reached by `file_writer::source` for `repack_into`, `repack::fs`, and portable tests"
+    )
+)]
 pub(super) fn emit_empty_index<W: ByteWriter>(
     writer: &mut W,
     base: BaseAddress,
@@ -1093,6 +1100,13 @@ pub(super) fn emit_empty_index<W: ByteWriter>(
 ///
 /// Returns output errors as [`EmissionError::Writer`]. Propagates array planning, slot, encoding,
 /// and physical-range errors as [`EmissionError::Format`].
+#[cfg_attr(
+    not(any(feature = "std", test)),
+    expect(
+        dead_code,
+        reason = "reached by `file_writer::source` for `repack_into`, `repack::fs`, and portable tests"
+    )
+)]
 pub(super) fn emit_array<W: ByteWriter>(
     writer: &mut W,
     base: BaseAddress,
@@ -1117,6 +1131,13 @@ pub(super) fn emit_array<W: ByteWriter>(
 /// Returns [`EmissionError::Format`] with [`FormatError::Internal`] if a block overlaps earlier
 /// output. Propagates planning, placement, slot, encoding, and physical-range errors as
 /// [`EmissionError::Format`] and output errors as [`EmissionError::Writer`].
+#[cfg_attr(
+    not(any(feature = "std", test)),
+    expect(
+        dead_code,
+        reason = "reached by `file_writer::source` for `repack_into`, `repack::fs`, and portable tests"
+    )
+)]
 pub(super) fn emit_array_at<W: ByteWriter>(
     writer: &mut W,
     base: BaseAddress,
@@ -1141,6 +1162,13 @@ pub(super) fn emit_array_at<W: ByteWriter>(
 /// Returns output errors as [`EmissionError::Writer`]. Propagates planning, placement, slot,
 /// encoding, and physical-range errors as [`EmissionError::Format`]. Returns
 /// [`EmissionError::Format`] with [`FormatError::Internal`] if a block overlaps earlier output.
+#[cfg_attr(
+    not(any(feature = "std", test)),
+    expect(
+        dead_code,
+        reason = "reached by `file_writer::source` for `repack_into`, `repack::fs`, and portable tests"
+    )
+)]
 pub(super) fn emit_empty_index_at<W: ByteWriter>(
     writer: &mut W,
     base: BaseAddress,

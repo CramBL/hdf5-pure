@@ -3,14 +3,11 @@
 //! This module sits outside the crate's compatibility guarantee and may change in any release.
 
 pub mod attribute_request;
-pub mod chunk_cache;
-pub mod chunked_read;
 pub mod chunked_write;
 pub mod data_read;
 pub mod dataset_request;
 pub mod edit;
 pub mod file_allocation;
-pub mod file_writer;
 pub mod free_space_manager;
 pub mod image;
 #[cfg(feature = "provenance")]
@@ -23,18 +20,9 @@ pub mod type_builders;
 pub use crate::attribute_policy::AttributePolicy;
 pub use crate::attribute_policy::AttributeStorage;
 pub use crate::bytes::resize_buffer;
-pub use crate::chunked_write::PartialEdgeFilteringExt;
-pub use crate::error::FormatError;
 pub use crate::error::OBJECT_HEADER_MESSAGE_MAX;
 pub use crate::error::ResolveError;
 pub use crate::file_create_properties::FileCreatePropertiesExt;
-pub use crate::file_lock::OpenIntent;
-pub use crate::file_lock::OpenTarget;
-#[cfg(feature = "fs")]
-pub use crate::file_lock::acquire_exclusive;
-pub use crate::file_lock::check_status_flags;
-#[cfg(feature = "fs")]
-pub use crate::file_lock::clear_status_flags_at;
 pub use crate::file_space_info::DEFAULT_THRESHOLD;
 pub use crate::file_space_info::FileSpaceInfo;
 pub use crate::file_space_info::FileSpacePageSize;
@@ -59,12 +47,10 @@ pub use crate::layout_info::ChunkIndexExt;
 pub use crate::layout_info::FilterExt;
 pub use crate::libver::LibVerExt;
 pub use crate::libver::WritableTarget;
-pub use crate::link_phase_change::LinkPhaseChangeExt;
 pub use crate::link_phase_change::LinkStorage;
 pub use crate::object_path::LinkName;
 pub use crate::object_path::LinkNameBuf;
 pub use crate::object_path::ObjectPath;
-pub use crate::object_path::ObjectPathBuf;
 pub use crate::object_path::ObjectTarget;
 pub use crate::scaleoffset::FillAvailability;
 pub use crate::scaleoffset::ScaleOffsetExt;
@@ -74,10 +60,3 @@ pub use crate::scaleoffset::build_cd_values;
 pub use crate::scaleoffset::scale_offset_fill_with_value;
 pub use crate::scaleoffset::scale_offset_mode;
 pub use crate::scaleoffset::scale_offset_type_from_datatype;
-pub use crate::type_builders::DatasetBuilderExt;
-pub use crate::type_builders::FinishedGroupExt;
-pub use crate::type_builders::FinishedGroupParts;
-pub use crate::type_builders::GroupBuilderExt;
-pub use crate::types::attrs_to_map;
-pub use crate::types::classify_datatype;
-pub use crate::writer::FileBuilderExt;

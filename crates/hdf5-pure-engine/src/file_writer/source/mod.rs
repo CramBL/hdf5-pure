@@ -97,11 +97,6 @@ pub trait ObjectSource {
     /// Returns the number of objects, including the root group.
     fn len(&self) -> usize;
 
-    /// Returns `true` if the source contains no objects.
-    fn is_empty(&self) -> bool {
-        self.len() == 0
-    }
-
     /// Reconstructs the object at `index` with unresolved destination addresses.
     ///
     /// # Errors
@@ -772,6 +767,7 @@ impl<S: ObjectSource> Plan<S> {
     /// # Errors
     ///
     /// Returns the [`SourceEmissionError::Source`] errors of [`Self::finish_to_writer`].
+    #[cfg(test)]
     pub fn finish(self) -> Result<Vec<u8>, Error> {
         let mut bytes = Vec::new();
         match self.finish_to_writer(&mut bytes) {

@@ -190,6 +190,7 @@ impl<'a> VerbatimChunks<'a> {
     }
 
     /// Returns the prepared chunk records in input metadata order.
+    #[cfg(test)]
     pub fn records(&self) -> &[ChunkRecord] {
         &self.records
     }
@@ -461,11 +462,6 @@ impl VerbatimPayload {
     /// Returns the checked payload byte length, excluding array metadata.
     pub fn len(&self) -> u64 {
         self.length
-    }
-
-    /// Returns `true` if the checked payload byte length is zero.
-    pub fn is_empty(&self) -> bool {
-        self.length == 0
     }
 
     /// Returns a logical-slot view borrowing the retained chunk records.

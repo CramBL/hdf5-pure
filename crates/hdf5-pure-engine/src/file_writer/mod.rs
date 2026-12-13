@@ -96,6 +96,13 @@ use crate::type_builders::{
 mod layout;
 
 mod preparation;
+#[cfg_attr(
+    not(any(feature = "std", test)),
+    expect(
+        dead_code,
+        reason = "source-driven emission is reached by `repack_into`, `repack::fs`, and portable tests"
+    )
+)]
 pub mod source;
 
 /// The default width of file addresses.
@@ -108,8 +115,10 @@ pub const WIDTHS: FormatWidths = FormatWidths {
     lengths: LENGTH_WIDTH,
 };
 /// [`OFFSET_WIDTH`] as the `u8` width the writers take.
+#[cfg(test)]
 pub const OFFSET_SIZE: u8 = OFFSET_WIDTH.get();
 /// `LENGTH_WIDTH` as the `u8` width the writers take.
+#[cfg(test)]
 pub const LENGTH_SIZE: u8 = LENGTH_WIDTH.get();
 
 /// Constructs Link Info for untracked compact links at the file's offset width.
@@ -588,6 +597,7 @@ impl HeaderOptions<'_> {
     }
 
     /// Selects the object-header prefix properties.
+    #[cfg(test)]
     pub const fn with_prefix(mut self, prefix: ObjectHeaderPrefix) -> Self {
         self.prefix = prefix;
         self
@@ -738,7 +748,7 @@ fn compact_attribute_info(
     AttributeInfoMessage::compact(offset_width, maximum, indexed)
 }
 
-/// The undefined address at the default [`OFFSET_SIZE`] width.
+/// The undefined address at the default [`OFFSET_WIDTH`].
 ///
 /// The writer stores it in a data layout message for a dataset with no storage
 /// allocated, and in an object reference whose path it places nowhere. The
