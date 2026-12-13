@@ -18,10 +18,11 @@ mod tests;
 
 #[cfg(feature = "std")]
 pub(crate) use hdf5_pure_fs::__private::FileBackend;
-#[cfg(any(feature = "std", test, doc))]
 pub(crate) use hdf5_pure_io::__private::BufferedStorage;
-#[cfg(any(test, doc))]
+#[cfg(any(doc, all(test, feature = "std")))]
 pub(crate) use hdf5_pure_io::__private::FileImage;
+#[cfg(test)]
+pub(crate) use hdf5_pure_io::__private::InMemoryBackend;
 pub(crate) use hdf5_pure_io::__private::ProbingSource;
 pub(crate) use hdf5_pure_io::__private::StorageBackend;
 #[cfg(all(test, feature = "std"))]

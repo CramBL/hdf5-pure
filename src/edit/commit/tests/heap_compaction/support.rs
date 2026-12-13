@@ -229,7 +229,7 @@ pub(super) fn open_editor(path: &Path, target: HeapWrite) -> File {
 
 pub(super) fn open_unbuffered(
     path: &Path,
-    build: impl FnOnce(FileBackend, u64) -> Result<Box<dyn EditImage + Send + Sync>, Error>,
+    build: impl FnOnce(FileBackend, u64) -> Result<Box<dyn EditImage + Send>, Error>,
 ) -> File {
     let mut engine = WriteEngine::open_imaged(path, Some(FileLocking::Disabled), build).unwrap();
     engine

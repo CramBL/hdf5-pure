@@ -330,11 +330,15 @@ use crate::free_sections::PersistedManagerSet;
 use crate::free_sections::ReusableSpaceStats;
 use crate::free_space_manager;
 use crate::free_space_manager::PersistedSections;
+#[cfg(any(not(feature = "std"), test, doc))]
+use crate::image::BufferedStorage;
 use crate::image::{EditImage, PersistedHandle, StorageBackend, WriteBuffering};
 use crate::libver::{LibVer, LibVerExt, WritableTarget};
 use crate::object_graph::ObjectId;
 use crate::object_path::ObjectPathBuf;
 use crate::sohm::SharedMessageTableMessage;
+#[cfg(any(not(feature = "std"), test, doc))]
+use crate::source::MetadataCacheConfig;
 use crate::source::OpenedSource;
 use crate::source::OriginalSource;
 use crate::source::PhysicalView;
@@ -514,7 +518,7 @@ pub(crate) struct WriteEngine {
     ///
     /// Nothing in the engine assumes the whole file is resident, so reads and writes
     /// go through the store-backed image on demand.
-    image: Box<dyn EditImage + Send + Sync>,
+    image: Box<dyn EditImage + Send>,
     context: FileContext,
     /// Every edit this session has staged and not yet applied. Held as one
     /// value so that [`commit`](WriteEngine::commit) can take the whole set out
@@ -663,7 +667,8 @@ pub(crate) struct WriteEngine {
     /// Whether this session splits a large in-place append into batches so peak memory stays
     /// bounded by the batch budget.
     ///
-    /// Enabled by [`open_rw_prepared`](Self::open_rw_prepared) and disabled for SWMR writers. See
+    /// Enabled by [`open_rw_prepared`](Self::open_rw_prepared) and
+    /// [`open_storage`](Self::open_storage), and disabled for SWMR writers. See
     /// [`batch_elems`](Self::batch_elems).
     batched_appends: bool,
     /// The on-disk format this session may write, resolved from the fapl's
@@ -1246,6 +1251,37 @@ impl PersistedRecovery {
 }
 
 impl WriteEngine {
+    /// Opens a writable session over `storage` with a bounded metadata cache.
+    ///
+    /// Wraps `storage` in [`BufferedStorage`] using `cache`, enables operation-gathered writes
+    /// and batched appends, and discards pending opening metadata. Does not take an OS file lock,
+    /// and identifies the target as a byte source in status-flag errors.
+    ///
+    /// # Errors
+    ///
+    /// Returns the storage, metadata, free-space recovery, and configuration errors of
+    /// [`open_prepared_storage`](Self::open_prepared_storage).
+    #[cfg(any(not(feature = "std"), test, doc))]
+    pub(crate) fn open_storage<S>(
+        storage: S,
+        cache: MetadataCacheConfig,
+        policy: PersistedFreeSpacePolicy,
+    ) -> Result<Self, Error>
+    where
+        S: StorageBackend + Send + 'static,
+        Error: From<S::Error>,
+    {
+        let mut opened = Self::open_prepared_storage(
+            storage,
+            file_lock::OpenTarget::SOURCE,
+            policy,
+            OpeningBuffering::OperationGathered,
+            |storage, len| Ok(Box::new(BufferedStorage::new(storage, len, cache))),
+        )?;
+        opened.session.batched_appends = true;
+        Ok(opened.session)
+    }
+
     /// Writes the consistency flags in the session's superblock and physical image.
     ///
     /// Adopts the flags in the file context after the write and data durability barrier succeed.
@@ -1350,7 +1386,7 @@ impl WriteEngine {
         target: file_lock::OpenTarget<'_>,
         policy: PersistedFreeSpacePolicy,
         buffering: OpeningBuffering,
-        build: impl FnOnce(S, u64) -> Result<Box<dyn EditImage + Send + Sync>, Error>,
+        build: impl FnOnce(S, u64) -> Result<Box<dyn EditImage + Send>, Error>,
     ) -> Result<OpeningSession, Error>
     where
         S: StorageBackend,

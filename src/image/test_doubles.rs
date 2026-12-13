@@ -23,7 +23,7 @@ type ReadFault = dyn Fn(FileRange) -> Result<(), FormatError> + Send + Sync;
 /// including requests that return an error. Tests that distinguish synchronization kinds and
 /// reported outcomes use [`test_util::disk_log`].
 pub(crate) struct CountingImage {
-    inner: Box<dyn EditImage + Send + Sync>,
+    inner: Box<dyn EditImage + Send>,
     read_bytes: Arc<AtomicU64>,
     /// Optional counter for read attempts, including failures and empty reads.
     read_calls: Option<Arc<AtomicU64>>,
@@ -37,7 +37,7 @@ pub(crate) struct CountingImage {
 
 impl CountingImage {
     pub(crate) fn new(
-        inner: Box<dyn EditImage + Send + Sync>,
+        inner: Box<dyn EditImage + Send>,
         read_bytes: Arc<AtomicU64>,
         syncs: Arc<AtomicU64>,
     ) -> Self {

@@ -325,7 +325,7 @@ impl WriteEngine {
         file: FileBackend,
         len: u64,
         cache: MetadataCacheConfig,
-    ) -> Box<dyn EditImage + Send + Sync> {
+    ) -> Box<dyn EditImage + Send> {
         Box::new(BufferedStorage::new(file, len, cache))
     }
 
@@ -335,7 +335,7 @@ impl WriteEngine {
         file: FileBackend,
         len: u64,
         cache: MetadataCacheConfig,
-    ) -> Box<dyn EditImage + Send + Sync> {
+    ) -> Box<dyn EditImage + Send> {
         Box::new(BufferedStorage::new(LoggedStore::new(file), len, cache))
     }
 
@@ -352,7 +352,7 @@ impl WriteEngine {
     pub(super) fn open_imaged(
         path: &Path,
         lock: Option<FileLocking>,
-        build: impl FnOnce(FileBackend, u64) -> Result<Box<dyn EditImage + Send + Sync>, Error>,
+        build: impl FnOnce(FileBackend, u64) -> Result<Box<dyn EditImage + Send>, Error>,
     ) -> Result<Self, Error> {
         Self::open_imaged_with_policy(path, lock, PersistedFreeSpacePolicy::Tolerant, build)
     }
@@ -377,7 +377,7 @@ impl WriteEngine {
         path: &Path,
         lock: Option<FileLocking>,
         policy: PersistedFreeSpacePolicy,
-        build: impl FnOnce(FileBackend, u64) -> Result<Box<dyn EditImage + Send + Sync>, Error>,
+        build: impl FnOnce(FileBackend, u64) -> Result<Box<dyn EditImage + Send>, Error>,
     ) -> Result<Self, Error> {
         Self::open_prepared(path, lock, policy, build).map(OpeningSession::into_engine)
     }
@@ -401,7 +401,7 @@ impl WriteEngine {
         path: &Path,
         lock: Option<FileLocking>,
         policy: PersistedFreeSpacePolicy,
-        build: impl FnOnce(FileBackend, u64) -> Result<Box<dyn EditImage + Send + Sync>, Error>,
+        build: impl FnOnce(FileBackend, u64) -> Result<Box<dyn EditImage + Send>, Error>,
     ) -> Result<OpeningSession, Error> {
         let file = FileBackend::open_rw(path).map_err(Error::Io)?;
         // Acquire the exclusive lock before reading or mutating. The retained `file` holds it for

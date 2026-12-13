@@ -14,7 +14,7 @@ use crate::error::Error;
 /// Mirrors [`FileImage`] while reporting backend and format failures through [`Error`].
 /// Every [`FileImage`] whose [`StorageError`] converts into [`Error`] implements this trait,
 /// so [`WriteEngine`](crate::edit::WriteEngine) stores any compatible image behind
-/// `Box<dyn EditImage + Send + Sync>`.
+/// `Box<dyn EditImage + Send>`.
 pub(crate) trait EditImage: Source {
     /// Reads file bytes directly through the backing store, leaving pending writes buffered.
     ///
