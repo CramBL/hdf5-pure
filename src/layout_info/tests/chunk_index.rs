@@ -1,7 +1,9 @@
+use hdf5_pure_format::__private::ExtensibleArrayCreationParameters;
 use rstest::rstest;
 
-use super::super::*;
+use super::super::{ChunkIndex, ChunkIndexExt};
 use crate::address::{StoredAddress, StoredAddressExt};
+use crate::data_layout::ChunkIndexLayout;
 
 #[rstest]
 #[case::btree_v1(ChunkIndexLayout::BTreeV1 { address: None }, ChunkIndex::BTreeV1)]

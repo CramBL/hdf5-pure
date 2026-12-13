@@ -325,7 +325,7 @@ fn verbatim_preparation_retains_records_without_materializing_payloads(#[case] c
             .unwrap()
         });
     assert_eq!(prepared.payload_len(), shape[0]);
-    assert_eq!(prepared.records.len(), count);
+    assert_eq!(prepared.records().len(), count);
     assert!(
         measured.live_bytes >= u64::try_from(count * mem::size_of::<ChunkRecord>()).unwrap(),
         "{measured:?}"

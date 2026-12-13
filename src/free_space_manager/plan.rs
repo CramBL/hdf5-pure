@@ -392,12 +392,9 @@ impl ManagerProjection {
     ///
     /// # Errors
     ///
-    /// Returns the measurement errors of [`ProjectedManager::new`] or
-    /// [`FormatError::OffsetOverflow`] if the combined length exceeds [`u64::MAX`].
-    ///
-    /// # Panics
-    ///
-    /// Panics in debug builds if two managers use the same File Space Info slot.
+    /// Returns the measurement errors of [`ProjectedManager::new`], [`FormatError::Internal`] if
+    /// two managers use the same File Space Info slot, or [`FormatError::OffsetOverflow`] if the
+    /// combined length exceeds [`u64::MAX`].
     fn from_managers(
         widths: FormatWidths,
         managers: impl IntoIterator<Item = impl Borrow<ManagerSections>>,
@@ -407,10 +404,11 @@ impl ManagerProjection {
             .map(|manager| ProjectedManager::new(manager.borrow(), widths))
             .collect::<Result<Vec<_>, _>>()?;
         blocks.sort_unstable_by_key(|block| block.slot);
-        debug_assert!(
-            blocks.windows(2).all(|pair| pair[0].slot != pair[1].slot),
-            "two semantic free-space managers map to the same File Space Info slot"
-        );
+        if blocks.windows(2).any(|pair| pair[0].slot == pair[1].slot) {
+            return Err(FormatError::Internal(
+                "two semantic free-space managers map to the same File Space Info slot".into(),
+            ));
+        }
         let mut projection = Self {
             blocks,
             widths,

@@ -9,6 +9,7 @@ use super::super::ChunkOptions;
 use super::super::FilterKind;
 use super::super::MAX_UNUSED_INDEX_BYTES;
 use super::super::StorageAllocation;
+use super::support;
 use crate::FillTime;
 use crate::address::StoredAddress;
 use crate::address::StoredAddressExt;
@@ -18,7 +19,6 @@ use crate::data_layout::DataLayout;
 use crate::dataspace::MaxExtent;
 use crate::error::FormatError;
 use crate::fill_value::FillPattern;
-use crate::filters;
 
 // The same geometry distinguishes allocated fill chunks from absent storage.
 #[test]
@@ -98,7 +98,7 @@ fn chunk_index_storage_matches_the_requested_allocation(
         chunked_write::DEFAULT_WIDTHS,
         &[],
         shape,
-        filters::basic_chunk_context(chunks, 4),
+        support::basic_chunk_context(chunks, 4),
         &options,
         maxshape,
         FillPattern::ZERO,
@@ -106,7 +106,7 @@ fn chunk_index_storage_matches_the_requested_allocation(
         allocation,
     )
     .unwrap();
-    assert!(set.chunks.is_empty());
+    assert!(set.chunks().is_empty());
     let length = chunked_write::chunked_data_len(&set).unwrap();
     let plan = chunked_write::plan_chunked_at(&set, StoredAddress::new(512)).unwrap();
     assert_eq!(length, plan.data_len);

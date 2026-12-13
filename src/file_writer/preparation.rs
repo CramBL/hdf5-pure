@@ -1340,6 +1340,7 @@ mod tests {
     use hdf5_pure_format::__private::ChunkIndexLayout;
     use hdf5_pure_format::__private::ChunkRecord;
     use hdf5_pure_format::__private::DataLayout;
+    use hdf5_pure_format::__private::Encode;
     use hdf5_pure_format::__private::IndexSlots;
     use hdf5_pure_format::__private::OwnedBody;
     use rstest::rstest;
@@ -1695,9 +1696,12 @@ mod tests {
         let built = dataset
             .build_chunked(address, encoded, &measured, Some(array_address))
             .unwrap();
-        let parsed = DataLayout::decode_frame(&built.layout.to_bytes(), super::super::WIDTHS)
-            .unwrap()
-            .into_layout();
+        let parsed = DataLayout::decode_frame(
+            &built.layout.as_prepared().to_bytes().unwrap(),
+            super::super::WIDTHS,
+        )
+        .unwrap()
+        .into_layout();
         let DataLayout::Chunked { index, .. } = parsed else {
             panic!("expected chunked storage, got {parsed:?}");
         };
@@ -1779,7 +1783,10 @@ mod tests {
             .unwrap();
         let legacy = chunked_write::assemble_chunked_at(&chunks, address).unwrap();
         assert_eq!(emitted, legacy.data_bytes);
-        assert_eq!(consecutive.layout.to_bytes(), legacy.layout_message);
+        assert_eq!(
+            consecutive.layout.as_prepared().to_bytes().unwrap(),
+            legacy.layout_message
+        );
         assert_eq!(consecutive.pipeline_message, legacy.pipeline_message);
         assert_eq!(reads.load(Ordering::Relaxed), if verbatim { 2 } else { 0 });
     }
