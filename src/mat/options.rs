@@ -17,7 +17,7 @@ use serde::Serializer;
 use serde::{Deserialize, Serialize};
 
 use crate::DeflateLevel;
-use crate::libver::LibVer;
+use crate::LibVer;
 
 /// MATLAB class to use when emitting Rust `String` (or BEVE string) values.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

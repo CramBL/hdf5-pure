@@ -2,7 +2,7 @@
 
 use core::fmt;
 
-use crate::error::{Error as Hdf5Error, FormatError};
+use crate::{Error as Hdf5Error, FormatError};
 
 /// Errors that can occur when (de)serializing `.mat` v7.3 files.
 ///

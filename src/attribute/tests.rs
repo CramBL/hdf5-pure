@@ -3,6 +3,7 @@ use core::cell::RefCell;
 
 #[cfg(feature = "std")]
 use hdf5_pure_core::__private::ReadAt;
+use hdf5_pure_data::__private as data_read;
 use hdf5_pure_format::__private::AttributeContext;
 #[cfg(feature = "std")]
 use hdf5_pure_format::__private::AttributeRecord;
@@ -40,7 +41,6 @@ use crate::address::StoredAddressExt;
 use crate::attribute_info::AttributeCreationOrderIndex;
 use crate::attribute_info::AttributeInfoMessage;
 use crate::convert::Narrow;
-use crate::data_read;
 use crate::error::FormatError;
 use crate::fractal_heap::FractalHeapHeader;
 use crate::fractal_heap::test_source::ObservedSource;
@@ -59,7 +59,7 @@ use crate::source::MetadataCachingSource;
 #[cfg(feature = "std")]
 use crate::source::Source;
 use crate::width::FormatWidths;
-#[cfg(feature = "std")]
+use crate::width::LengthWidth;
 use crate::width::OffsetWidth;
 
 // "Fractal Heap" of the format specification, version 4.0, defines tiny heap ID type 2
@@ -459,7 +459,7 @@ fn extract_attributes_from_header() {
         birth_time: None,
     };
 
-    let attrs = extract_attributes(&header, crate::file_writer::WIDTHS).unwrap();
+    let attrs = extract_attributes(&header, TEST_WIDTHS).unwrap();
     assert_eq!(attrs.len(), 3);
     assert_eq!(attrs[0].name, "attr0");
     assert_eq!(attrs[1].name, "attr1");
@@ -535,6 +535,11 @@ fn read_as_strings_array() {
 fn parse(data: &[u8]) -> Result<AttributeMessage, FormatError> {
     decode_attribute(
         BorrowedBody::exact_object(data),
-        AttributeContext::without_resolver(crate::file_writer::WIDTHS),
+        AttributeContext::without_resolver(TEST_WIDTHS),
     )
 }
+
+const TEST_WIDTHS: FormatWidths = FormatWidths {
+    offsets: OffsetWidth::Eight,
+    lengths: LengthWidth::Eight,
+};

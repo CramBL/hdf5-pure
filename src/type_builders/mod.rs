@@ -1,9 +1,5 @@
 //! Builder types for HDF5 datatypes, attributes, datasets, and groups.
 
-#[cfg(all(test, feature = "serde"))]
-pub(crate) use hdf5_pure_engine::__private::type_builders::AttrSpec;
-#[cfg(feature = "std")]
-pub(crate) use hdf5_pure_engine::__private::type_builders::ContiguousProductionPlan;
 pub(crate) use hdf5_pure_engine::__private::type_builders::DatasetBuilderExt;
 #[cfg(test)]
 pub(crate) use hdf5_pure_engine::__private::type_builders::FinishedGroupExt;
@@ -14,17 +10,7 @@ pub(crate) use hdf5_pure_engine::__private::type_builders::ObjectRefPatch;
 pub(crate) use hdf5_pure_engine::__private::type_builders::ObjectRefTarget;
 #[cfg(test)]
 pub(crate) use hdf5_pure_engine::__private::type_builders::make_object_reference_type;
-#[cfg(any(feature = "std", test))]
-pub use hdf5_pure_engine::CompoundTypeBuilder;
-#[cfg(feature = "serde")]
-pub(crate) use hdf5_pure_engine::FinishedGroup;
-pub use hdf5_pure_engine::GroupBuilder;
-#[cfg(feature = "std")]
-pub use hdf5_pure_engine::{DatasetBlock, DatasetDataProducer};
-pub use hdf5_pure_engine::{
-    DatasetBuilder, make_f32_type, make_f64_type, make_i8_type, make_i16_type, make_i32_type,
-    make_i64_type, make_u8_type, make_u16_type, make_u32_type, make_u64_type,
-};
+pub use hdf5_pure_engine::{DatasetBuilder, make_i32_type, make_u8_type};
 
 #[cfg(test)]
 mod tests;

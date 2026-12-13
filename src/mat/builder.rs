@@ -38,8 +38,14 @@ use std::num::NonZeroU64;
 use std::sync::{Arc, Mutex};
 
 use hdf5_pure_data::__private::ComplexComponent;
+use hdf5_pure_engine::__private::type_builders::{
+    ContiguousProductionPlan, DatasetBuilderExt, GroupBuilderExt,
+};
 
 use crate::AttrValue;
+use crate::DatasetBuilder;
+use crate::FileBuilder;
+use crate::GroupBuilder;
 use crate::UserblockSize;
 use crate::mat::class::MatClass;
 use crate::mat::dims::{self, STORAGE_DIMS_BUF_LEN};
@@ -50,10 +56,6 @@ use crate::mat::producer::{self, BlockElement, DataProducer, ProducerChunks};
 use crate::mat::string_object;
 use crate::mat::userblock;
 use crate::mat::utf16;
-use crate::type_builders::{
-    ContiguousProductionPlan, DatasetBuilder, DatasetBuilderExt, GroupBuilder, GroupBuilderExt,
-};
-use crate::writer::FileBuilder;
 
 const REFS_GROUP: &str = "#refs#";
 const SUBSYSTEM_GROUP: &str = "#subsystem#";
@@ -1922,7 +1924,7 @@ complex_writers! {
 mod tests {
     use super::*;
     use crate::AttrValue as ReaderAttr;
-    use crate::reader::File;
+    use crate::File;
 
     /// A `.mat` fixture in a directory of its own. The directory goes away with
     /// the returned value, so bind it for as long as the file is needed.

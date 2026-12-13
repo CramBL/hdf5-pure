@@ -463,7 +463,7 @@ pub(crate) mod chunk_cache;
 pub(crate) mod chunked_read;
 #[cfg(test)]
 pub(crate) mod chunked_write;
-#[cfg(any(feature = "std", test))]
+#[cfg(test)]
 pub(crate) mod convert;
 #[cfg(test)]
 pub(crate) mod data_layout;
@@ -471,11 +471,11 @@ pub(crate) mod data_layout;
 pub(crate) mod data_read;
 #[cfg(test)]
 pub(crate) mod dataspace;
-#[cfg(any(feature = "std", test))]
+#[cfg(test)]
 pub(crate) mod datatype;
 #[cfg(test)]
 pub(crate) mod encoded_chunk;
-#[cfg(any(feature = "std", test))]
+#[cfg(test)]
 pub(crate) mod error;
 #[test_util_hdf5::hdf5_1_10_tests]
 #[cfg(test)]
@@ -498,8 +498,6 @@ pub(crate) mod fractal_heap_storage;
 pub(crate) mod global_heap;
 #[cfg(test)]
 pub(crate) mod group;
-#[cfg(any(feature = "std", test))]
-pub(crate) mod libver;
 #[cfg(test)]
 pub(crate) mod link_info;
 #[test_util_hdf5::hdf5_1_10_tests]
@@ -518,7 +516,7 @@ pub(crate) mod object_path;
 pub(crate) mod placed_source;
 #[cfg(test)]
 pub(crate) mod read_spec;
-#[cfg(any(feature = "serde", test))]
+#[cfg(test)]
 pub(crate) mod reader;
 #[cfg(test)]
 pub(crate) mod shared_message;
@@ -536,13 +534,13 @@ pub(crate) mod symbol_table;
     any(target_arch = "x86_64", target_arch = "aarch64")
 ))]
 mod test_util;
-#[cfg(any(feature = "std", test))]
+#[cfg(test)]
 pub(crate) mod type_builders;
-#[cfg(any(feature = "serde", test))]
+#[cfg(test)]
 pub(crate) mod types;
 #[cfg(test)]
 pub(crate) mod width;
-#[cfg(any(feature = "std", test))]
+#[cfg(test)]
 pub(crate) mod writer;
 
 #[cfg(feature = "std")]

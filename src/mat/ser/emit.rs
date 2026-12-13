@@ -6,8 +6,14 @@
 
 use std::collections::VecDeque;
 
+use hdf5_pure_engine::__private::type_builders::{DatasetBuilderExt, GroupBuilderExt};
+
 use super::value::{Leaf, Value};
 use crate::AttrValue;
+use crate::DatasetBuilder;
+use crate::FileBuilder;
+use crate::FinishedGroup;
+use crate::GroupBuilder;
 use crate::UserblockSize;
 use crate::mat::builder::{self, RefsH5Path};
 use crate::mat::class::MatClass;
@@ -18,10 +24,6 @@ use crate::mat::transpose;
 use crate::mat::userblock;
 use crate::mat::utf16;
 use crate::mat::value::{ComplexVec, NumVec, ScalarNum};
-use crate::type_builders::{
-    DatasetBuilder, DatasetBuilderExt, FinishedGroup, GroupBuilder, GroupBuilderExt,
-};
-use crate::writer::FileBuilder;
 
 /// Hidden MATLAB conventional group that holds the targets of object
 /// references. Cell-array elements live here, addressed by absolute path.
@@ -535,11 +537,11 @@ fn set_char_decode(ds: &mut DatasetBuilder) {
 
 #[cfg(test)]
 mod tests {
+    use hdf5_pure_engine::__private::type_builders::AttrSpec;
     use rstest::rstest;
 
     use super::*;
     use crate::mat::ser::emit_with_builder;
-    use crate::type_builders::AttrSpec;
 
     /// The rule [`MatBuilder::write_empty`] states — an empty marker carries
     /// `MATLAB_class` and `MATLAB_empty` and nothing else — held for one emitter

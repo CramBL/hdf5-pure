@@ -18,9 +18,9 @@
 
 use std::fs;
 
+use hdf5_pure_engine::__private::chunked_write::{ChunkOptions, FilterKind};
 use serde::Deserialize;
 
-use crate::chunked_write::{ChunkOptions, FilterKind};
 use crate::filter_pipeline::{FILTER_LZF, FILTER_SHUFFLE};
 
 #[derive(Debug, Deserialize)]

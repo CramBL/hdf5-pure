@@ -57,16 +57,19 @@ use alloc::collections::BTreeMap;
 use core::num::NonZeroU32;
 use core::ops::Range;
 
+use hdf5_pure_format::__private::Narrow;
+
 use crate::AttrValue;
-use crate::convert::Narrow;
+use crate::DType;
+use crate::Dataset;
+use crate::File;
+use crate::Object;
 use crate::mat::error::MatError;
 use crate::mat::string_object::{
     MATLAB_CLASS_STRING, MATLAB_OBJECT_DECODE_OPAQUE, MATLAB_STRING_SAVEOBJ_VERSION,
     MCOS_MAGIC_NUMBER,
 };
 use crate::mat::value::{ComplexNum, ComplexVec, MatValue, NumVec, ScalarNum};
-use crate::reader::{Dataset, File, Object};
-use crate::types::DType;
 
 /// Number of reserved cells at the front of the `#subsystem#/MCOS` cell array
 /// before the property-value heap: the `FileWrapper__` metadata blob (cell 0)

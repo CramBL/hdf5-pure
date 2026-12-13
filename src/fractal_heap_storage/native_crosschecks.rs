@@ -34,7 +34,7 @@ fn c_written_filtered_huge_objects_have_exact_storage_and_contents(
     test_util_hdf5::fractal_heap::write_filtered_huge(&path, direct);
     let mut bytes = vec![0; base];
     bytes.extend_from_slice(&std::fs::read(&path).unwrap());
-    let file = crate::reader::File::from_bytes(bytes.clone()).unwrap();
+    let file = crate::File::from_bytes(bytes.clone()).unwrap();
     let address = file.dataset("heap_address").unwrap().read_u64().unwrap()[0];
     let id = file.dataset("heap_id").unwrap().read_u8().unwrap();
     let image = &bytes[base..];
