@@ -1,5 +1,5 @@
-use hdf5_pure::ChunkCacheConfig;
-use hdf5_pure::FileAccessProperties;
+use hdf5_pure_engine::ChunkCacheConfig;
+use hdf5_pure_engine::FileAccessProperties;
 use rstest::rstest;
 use test_util_hdf5::reader::ReadBackend;
 

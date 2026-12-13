@@ -3,10 +3,10 @@
 use std::path::Path;
 use std::path::PathBuf;
 
-use hdf5_pure::File;
-use hdf5_pure::FileBuilder;
 #[cfg(feature = "__libhdf5-1.10")]
-use hdf5_pure::OffsetWidth;
+use hdf5_pure_core::OffsetWidth;
+use hdf5_pure_engine::File;
+use hdf5_pure_engine::FileBuilder;
 #[cfg(feature = "libhdf5")]
 use libhdf5::File as NativeFile;
 #[cfg(feature = "libhdf5")]

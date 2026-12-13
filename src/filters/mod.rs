@@ -3,8 +3,6 @@
 #[cfg(test)]
 mod test_helpers;
 
-pub(crate) use hdf5_pure_data::__private::chunk_context_from_datatype;
-pub(crate) use hdf5_pure_data::__private::chunk_context_from_stored_datatype;
 pub use hdf5_pure_filter::__private::{ChunkContext, FilterScratch};
 
 #[cfg(test)]

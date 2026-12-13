@@ -1,8 +1,8 @@
 //! LZF datasets shared by pure round trips and native interoperability tests.
 
-use hdf5_pure::File;
-use hdf5_pure::FileBuilder;
-use hdf5_pure::FilterId;
+use hdf5_pure_engine::File;
+use hdf5_pure_engine::FileBuilder;
+use hdf5_pure_engine::FilterId;
 
 /// Values for plain, shuffled, partial-edge, and incompressible LZF datasets.
 ///
@@ -12,13 +12,13 @@ use hdf5_pure::FilterId;
 /// # Examples
 ///
 /// ```
-/// use hdf5_pure::File;
+/// use hdf5_pure_engine::File;
 /// use test_util_hdf5::lzf::Fixture;
 ///
 /// let fixture = Fixture::new();
 /// let file = File::from_bytes(fixture.pure_bytes())?;
 /// fixture.assert_pure(&file);
-/// # Ok::<(), hdf5_pure::Error>(())
+/// # Ok::<(), hdf5_pure_engine::Error>(())
 /// ```
 pub struct Fixture {
     integers: Vec<i32>,

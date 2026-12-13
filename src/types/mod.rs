@@ -4,6 +4,5 @@
 #[cfg(feature = "std")]
 mod tests;
 
-pub(crate) use hdf5_pure_engine::__private::attrs_to_map;
-pub(crate) use hdf5_pure_engine::__private::classify_datatype;
+#[cfg(feature = "serde")]
 pub(crate) use hdf5_pure_engine::DType;

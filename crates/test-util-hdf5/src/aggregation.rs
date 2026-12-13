@@ -3,11 +3,11 @@
 
 use std::path::Path;
 
-use hdf5_pure::File;
-use hdf5_pure::FileAccessProperties;
-use hdf5_pure::FileCreateProperties;
-use hdf5_pure::FileSpaceSettings;
-use hdf5_pure::FileSpaceStrategy;
+use hdf5_pure_core::FileSpaceSettings;
+use hdf5_pure_core::FileSpaceStrategy;
+use hdf5_pure_engine::File;
+use hdf5_pure_engine::FileAccessProperties;
+use hdf5_pure_engine::FileCreateProperties;
 
 /// A sequence of creations and deletions in the root group of a new file.
 #[derive(Clone, Copy, Debug)]

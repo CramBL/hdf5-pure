@@ -2,7 +2,7 @@
 
 use std::path::Path;
 
-use hdf5_pure::{Dataset, Error, File, H5Element};
+use hdf5_pure_engine::{Dataset, Error, File, H5Element};
 
 /// A public append API used to grow a test dataset.
 #[derive(Clone, Copy, Debug)]

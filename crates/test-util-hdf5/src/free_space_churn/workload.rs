@@ -3,12 +3,12 @@
 use std::collections::{BTreeSet, VecDeque};
 use std::path::Path;
 
-use hdf5_pure::File;
-use hdf5_pure::FileBuilder;
-use hdf5_pure::FreeSections;
-use hdf5_pure::PersistedFreeSections;
-use hdf5_pure::PhysicalAddress;
-use hdf5_pure::ReusableSpaceStats;
+use hdf5_pure_core::PhysicalAddress;
+use hdf5_pure_engine::File;
+use hdf5_pure_engine::FileBuilder;
+use hdf5_pure_engine::FreeSections;
+use hdf5_pure_engine::PersistedFreeSections;
+use hdf5_pure_engine::ReusableSpaceStats;
 use test_util::temp;
 
 use super::epoch::{self, Coverage, EpochSpec};

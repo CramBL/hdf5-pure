@@ -2,7 +2,7 @@
 
 /// Asserts exact section boundaries, count, and total bytes.
 ///
-/// Accepts a borrowed [`hdf5_pure::FreeSections`] report, borrowed `(u64, u64)` address-length
+/// Accepts a borrowed [`hdf5_pure_engine::FreeSections`] report, borrowed `(u64, u64)` address-length
 /// pairs in report order, and the section address type. The type must match the sections.
 ///
 /// # Panics
@@ -12,8 +12,8 @@
 /// # Examples
 ///
 /// ```
-/// use hdf5_pure::File;
-/// use hdf5_pure::PhysicalAddress;
+/// use hdf5_pure_engine::File;
+/// use hdf5_pure_core::PhysicalAddress;
 /// use test_util_hdf5::paged;
 ///
 /// # let directory = tempfile::tempdir()?;
@@ -26,7 +26,7 @@
 ///     &[(477, 35), (565, 459)],
 ///     PhysicalAddress,
 /// );
-/// # Ok::<(), hdf5_pure::Error>(())
+/// # Ok::<(), hdf5_pure_engine::Error>(())
 /// ```
 #[macro_export]
 macro_rules! assert_free_sections {
@@ -48,7 +48,7 @@ macro_rules! assert_free_sections {
 
 /// Asserts agreement between reusable-space statistics and sorted, disjoint sections.
 ///
-/// Accepts borrowed [`hdf5_pure::ReusableSpaceStats`] and [`hdf5_pure::FreeSections`] reports
+/// Accepts borrowed [`hdf5_pure_engine::ReusableSpaceStats`] and [`hdf5_pure_engine::FreeSections`] reports
 /// and the section address type, which must match the sections. Checks section ends against the
 /// logical file length and
 /// compares the scalar reusable-byte total with the summed section lengths.
@@ -60,8 +60,8 @@ macro_rules! assert_free_sections {
 /// # Examples
 ///
 /// ```
-/// use hdf5_pure::File;
-/// use hdf5_pure::PhysicalAddress;
+/// use hdf5_pure_engine::File;
+/// use hdf5_pure_core::PhysicalAddress;
 /// use test_util_hdf5::paged;
 ///
 /// # let directory = tempfile::tempdir()?;
@@ -75,7 +75,7 @@ macro_rules! assert_free_sections {
 ///     &sections,
 ///     PhysicalAddress,
 /// );
-/// # Ok::<(), hdf5_pure::Error>(())
+/// # Ok::<(), hdf5_pure_engine::Error>(())
 /// ```
 #[macro_export]
 macro_rules! assert_free_sections_consistent {
@@ -106,15 +106,15 @@ macro_rules! assert_free_sections_consistent {
 
 /// Returns the sum of section intersections with a byte range.
 ///
-/// Accepts a borrowed [`hdf5_pure::FreeSections`] report, a borrowed [`core::ops::Range<u64>`],
+/// Accepts a borrowed [`hdf5_pure_engine::FreeSections`] report, a borrowed [`core::ops::Range<u64>`],
 /// and the section address type, which must match the sections. The range uses the same
 /// coordinates as the sections.
 ///
 /// # Examples
 ///
 /// ```
-/// use hdf5_pure::File;
-/// use hdf5_pure::PhysicalAddress;
+/// use hdf5_pure_engine::File;
+/// use hdf5_pure_core::PhysicalAddress;
 /// use test_util_hdf5::paged;
 ///
 /// # let directory = tempfile::tempdir()?;
@@ -128,7 +128,7 @@ macro_rules! assert_free_sections_consistent {
 ///     PhysicalAddress,
 /// );
 /// assert_eq!(covered, 47);
-/// # Ok::<(), hdf5_pure::Error>(())
+/// # Ok::<(), hdf5_pure_engine::Error>(())
 /// ```
 #[macro_export]
 macro_rules! covered_free_bytes {

@@ -294,6 +294,13 @@ impl Mcos {
                         .into(),
                 ));
             }
+            Some(_) => {
+                return Err(MatError::Custom(
+                    "#subsystem#/MCOS cell 0 is not a dataset; expected the FileWrapper metadata \
+                     blob"
+                        .into(),
+                ));
+            }
             None => {
                 return Err(MatError::Custom(
                     "#subsystem#/MCOS store is empty; expected at least the FileWrapper blob"
@@ -457,6 +464,10 @@ impl Mcos {
             }
             Object::Group(_) => Err(MatError::Custom(format!(
                 "MCOS saveobj heap value {} is a group; expected a dataset",
+                index.0
+            ))),
+            _ => Err(MatError::Custom(format!(
+                "MCOS saveobj heap value {} is not a dataset",
                 index.0
             ))),
         }

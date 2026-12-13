@@ -5,11 +5,12 @@ use std::fs;
 use std::ops::Range;
 use std::path::Path;
 
-use hdf5_pure::{File, MessageType};
 use hdf5_pure_core::__private::{BaseAddressExt, FileRegion};
 use hdf5_pure_core::BaseAddress;
 use hdf5_pure_core::FileSpacePageSize;
 use hdf5_pure_core::FileSpaceStrategy as PureFileSpaceStrategy;
+use hdf5_pure_core::MessageType;
+use hdf5_pure_engine::File;
 use hdf5_pure_format::__private::ExtensibleArrayCreationParameters;
 use hdf5_pure_format::__private::{AccessMode, ChunkIndexLayout, DataLayout};
 use hdf5_pure_format::__private::{ExtensibleArrayHeaderLocator, FormatWidths};
@@ -131,7 +132,7 @@ pub fn inspect_initialized_index(path: &Path, header: usize, parameters: [u8; 5]
 /// # Examples
 ///
 /// ```
-/// use hdf5_pure::File;
+/// use hdf5_pure_engine::File;
 /// use test_util_hdf5::__private::unallocated_append;
 ///
 /// # let _guard = test_util_hdf5::lock::libhdf5_guard();
@@ -205,7 +206,7 @@ pub fn paged_fixture(
 /// # Examples
 ///
 /// ```
-/// use hdf5_pure::File;
+/// use hdf5_pure_engine::File;
 /// use test_util_hdf5::__private::unallocated_append;
 ///
 /// # let _guard = test_util_hdf5::lock::libhdf5_guard();

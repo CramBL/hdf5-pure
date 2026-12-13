@@ -7,7 +7,8 @@
 //! # Examples
 //!
 //! ```
-//! use hdf5_pure::{DatatypeByteOrder, File};
+//! use hdf5_pure_core::DatatypeByteOrder;
+//! use hdf5_pure_engine::File;
 //! use test_util::legacy::Fixture;
 //! use test_util_hdf5::legacy;
 //!
@@ -16,7 +17,7 @@
 //! let file = File::from_bytes(bytes.clone())?;
 //! legacy::assert_contents(&file, fixture, DatatypeByteOrder::LittleEndian);
 //! legacy::assert_symbol_tables(&file, &bytes, fixture);
-//! # Ok::<(), hdf5_pure::Error>(())
+//! # Ok::<(), hdf5_pure_engine::Error>(())
 //! ```
 
 #[cfg(feature = "libhdf5")]
@@ -33,9 +34,10 @@ use libhdf5::dataset::Layout as NativeLayout;
 #[cfg(feature = "libhdf5")]
 use libhdf5::datatype::ByteOrder;
 
-use hdf5_pure::{
-    Datatype, DatatypeByteOrder, File, FixedPointType, FloatingPointType, Layout, SuperblockVersion,
+use hdf5_pure_core::{
+    Datatype, DatatypeByteOrder, FixedPointType, FloatingPointType, SuperblockVersion,
 };
+use hdf5_pure_engine::{File, Layout};
 use test_util::legacy::Fixture;
 use test_util::object_header::{MessageType, v1};
 use test_util::widths::Widths;

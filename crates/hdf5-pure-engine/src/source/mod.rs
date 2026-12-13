@@ -12,16 +12,15 @@ mod original;
 #[cfg(test)]
 mod test_views;
 
-#[cfg(any(all(test, feature = "std"), doc))]
 pub(crate) use hdf5_pure_core::MetadataCacheConfig;
 pub(crate) use hdf5_pure_core::MetadataCacheStats;
 pub(crate) use hdf5_pure_core::Source;
 #[cfg(test)]
 pub(crate) use hdf5_pure_io::__private::BaseOffsetSource;
 pub(crate) use hdf5_pure_io::__private::BytesSource;
-#[cfg(any(all(test, feature = "std"), doc))]
 pub(crate) use hdf5_pure_io::__private::MetadataCachingSource;
 pub(crate) use hdf5_pure_io::__private::SourceReader;
+pub(crate) use hdf5_pure_io::__private::ValidatedSource;
 #[cfg(test)]
 pub(crate) use hdf5_pure_metadata::__private::PhysicalBytes;
 pub(crate) use hdf5_pure_metadata::__private::PhysicalView;

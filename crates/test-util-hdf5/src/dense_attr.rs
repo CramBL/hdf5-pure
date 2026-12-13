@@ -1,6 +1,7 @@
 //! Fixtures for dense attribute storage boundary tests.
 
-use hdf5_pure::{AttrValue, FileBuilder};
+use hdf5_pure_core::AttrValue;
+use hdf5_pure_engine::FileBuilder;
 use test_util::fractal_heap;
 
 /// Builds a file with nine attributes, enough to select dense storage.

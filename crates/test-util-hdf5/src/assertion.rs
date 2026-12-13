@@ -2,7 +2,8 @@
 
 use std::path::Path;
 
-use hdf5_pure::{Error, FormatError, SuperblockStatusFlag, SuperblockStatusFlags};
+use hdf5_pure_core::{FormatError, SuperblockStatusFlag, SuperblockStatusFlags};
+use hdf5_pure_engine::Error;
 #[cfg(feature = "libhdf5")]
 use libhdf5::{MajorErrorCode, MinorErrorCode};
 

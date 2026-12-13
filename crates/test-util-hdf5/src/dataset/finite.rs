@@ -2,10 +2,10 @@
 
 use std::path::Path;
 
-use hdf5_pure::DeflateLevel;
-use hdf5_pure::FileBuilder;
-use hdf5_pure::FileSpaceSettings;
-use hdf5_pure::MaxExtent;
+use hdf5_pure_core::DeflateLevel;
+use hdf5_pure_core::FileSpaceSettings;
+use hdf5_pure_core::MaxExtent;
+use hdf5_pure_engine::FileBuilder;
 #[cfg(feature = "__libhdf5-1.10")]
 use hdf5_pure_format::__private::FormatWidths;
 

@@ -1,4 +1,4 @@
-//! Test helpers that read or write a file through `hdf5-pure`'s own API, and through the
+//! Test helpers that read or write a file through `hdf5-pure-engine`, and through the
 //! reference C libraries behind the `libhdf5` and `__matio` features.
 
 #![cfg_attr(test, warn(clippy::tests_outside_test_module))]

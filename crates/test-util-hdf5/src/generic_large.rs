@@ -6,7 +6,8 @@
 //! # Examples
 //!
 //! ```
-//! use hdf5_pure::{AttrValue, DatatypeByteOrder, File};
+//! use hdf5_pure_core::{AttrValue, DatatypeByteOrder};
+//! use hdf5_pure_engine::File;
 //! use test_util::temp;
 //! use test_util_hdf5::generic_large::{self, HeaderImage, State};
 //!
@@ -34,22 +35,22 @@
 use std::collections::BTreeMap;
 use std::path::Path;
 
-use hdf5_pure::AddressRange;
-use hdf5_pure::AttrValue;
-use hdf5_pure::Datatype;
-use hdf5_pure::DatatypeByteOrder;
-use hdf5_pure::File;
-use hdf5_pure::FileSpaceStrategy;
-use hdf5_pure::FixedPointType;
-use hdf5_pure::FloatingPointType;
-use hdf5_pure::FreeSpaceManagerRole;
-use hdf5_pure::Layout;
-use hdf5_pure::MessageType;
-use hdf5_pure::PhysicalAddress;
 use hdf5_pure_core::__private::BaseAddressExt;
 use hdf5_pure_core::__private::StoredAddressExt;
+use hdf5_pure_core::AddressRange;
+use hdf5_pure_core::AttrValue;
 use hdf5_pure_core::BaseAddress;
+use hdf5_pure_core::Datatype;
+use hdf5_pure_core::DatatypeByteOrder;
+use hdf5_pure_core::FileSpaceStrategy;
+use hdf5_pure_core::FixedPointType;
+use hdf5_pure_core::FloatingPointType;
+use hdf5_pure_core::MessageType;
+use hdf5_pure_core::PhysicalAddress;
 use hdf5_pure_core::StoredAddress;
+use hdf5_pure_engine::File;
+use hdf5_pure_engine::FreeSpaceManagerRole;
+use hdf5_pure_engine::Layout;
 use hdf5_pure_format::__private::AccessMode;
 use hdf5_pure_format::__private::AttributeContext;
 use hdf5_pure_format::__private::FormatWidths;

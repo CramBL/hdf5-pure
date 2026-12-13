@@ -1,10 +1,11 @@
-//! MAT v7.3 files, read through `hdf5-pure`'s reader and assembled through its writer: the
-//! attributes MATLAB reads a variable's class from, and the object tree a file holds.
+//! MAT v7.3 files, read through `hdf5-pure-engine`'s reader and assembled through its writer:
+//! the attributes MATLAB reads a variable's class from, and the object tree a file holds.
 
 use std::collections::BTreeMap;
 use std::path::Path;
 
-use hdf5_pure::{AttrValue, DatasetBuilder, File, FileBuilder};
+use hdf5_pure_core::AttrValue;
+use hdf5_pure_engine::{DatasetBuilder, File, FileBuilder};
 
 /// Reads the MAT fixture at `path` and passes its bytes to `decode`.
 ///
@@ -323,7 +324,8 @@ const REFS: &str = "#refs#";
 
 #[cfg(test)]
 mod tests {
-    use hdf5_pure::{AttrValue, File, FileBuilder};
+    use hdf5_pure_core::AttrValue;
+    use hdf5_pure_engine::{File, FileBuilder};
 
     use crate::mat_file::{self, CLASS, ObjectKind};
 

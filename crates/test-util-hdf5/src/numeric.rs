@@ -5,7 +5,7 @@ use std::ffi::CString;
 use std::path::Path;
 
 #[cfg(feature = "__libhdf5-1.10")]
-use hdf5_pure::DatatypeByteOrder;
+use hdf5_pure_core::DatatypeByteOrder;
 use libhdf5::Datatype;
 use libhdf5::H5Type;
 #[cfg(feature = "__libhdf5-1.10")]

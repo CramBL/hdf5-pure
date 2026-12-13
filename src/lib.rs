@@ -445,102 +445,108 @@ pub mod _guide;
 #[doc = include_str!("../README.md")]
 struct ReadmeDoctests;
 
+#[cfg(test)]
 pub(crate) mod access_mode;
+#[cfg(test)]
 pub(crate) mod address;
+#[cfg(test)]
 pub(crate) mod attribute;
+#[cfg(test)]
 pub(crate) mod attribute_info;
-mod attribute_policy;
-pub(crate) mod attribute_request;
+#[cfg(test)]
 pub(crate) mod btree;
-pub(crate) mod bytes;
+#[cfg(test)]
 pub(crate) mod checksum;
+#[cfg(test)]
 pub(crate) mod chunk_cache;
-pub(crate) mod chunk_index;
+#[cfg(test)]
 pub(crate) mod chunked_read;
+#[cfg(test)]
 pub(crate) mod chunked_write;
+#[cfg(any(feature = "std", test))]
 pub(crate) mod convert;
-pub(crate) mod data_geometry;
+#[cfg(test)]
 pub(crate) mod data_layout;
+#[cfg(test)]
 pub(crate) mod data_read;
-pub(crate) mod dataset_request;
+#[cfg(test)]
 pub(crate) mod dataspace;
+#[cfg(any(feature = "std", test))]
 pub(crate) mod datatype;
+#[cfg(test)]
 pub(crate) mod encoded_chunk;
+#[cfg(any(feature = "std", test))]
 pub(crate) mod error;
-pub(crate) mod extensible_array;
+#[test_util_hdf5::hdf5_1_10_tests]
+#[cfg(test)]
 pub(crate) mod extension;
-pub(crate) mod file_create_properties;
-pub(crate) mod file_emission;
-pub(crate) mod file_space_info;
+#[cfg(test)]
+pub(crate) mod file_lock;
+#[cfg(test)]
 pub(crate) mod file_writer;
+#[cfg(test)]
 pub(crate) mod fill_value;
+#[cfg(test)]
 pub(crate) mod filter_pipeline;
+#[cfg(test)]
 pub(crate) mod filters;
-pub(crate) mod fixed_array;
+#[cfg(test)]
 pub(crate) mod fractal_heap;
+#[cfg(test)]
 pub(crate) mod fractal_heap_storage;
-pub(crate) mod free_sections;
-pub(crate) mod free_space_manager;
+#[cfg(test)]
 pub(crate) mod global_heap;
+#[cfg(test)]
 pub(crate) mod group;
-pub(crate) mod layout_info;
+#[cfg(any(feature = "std", test))]
 pub(crate) mod libver;
+#[cfg(test)]
 pub(crate) mod link_info;
+#[test_util_hdf5::hdf5_1_10_tests]
+#[cfg(test)]
 pub(crate) mod link_message;
-mod link_phase_change;
+#[cfg(test)]
 pub(crate) mod message_flags;
+#[cfg(test)]
 pub(crate) mod message_type;
-pub(crate) mod object_graph;
+#[cfg(test)]
 pub(crate) mod object_header;
+#[cfg(test)]
 pub(crate) mod object_path;
 #[test_util_hdf5::hdf5_1_10_tests]
 #[cfg(test)]
 pub(crate) mod placed_source;
-pub(crate) mod read_execution;
-pub(crate) mod read_region;
-pub(crate) mod read_spec;
-pub(crate) mod scaleoffset;
-pub(crate) mod shared_message;
-pub(crate) mod sohm;
-pub(crate) mod source;
-pub(crate) mod superblock;
-pub(crate) mod swmr_source;
-pub(crate) mod symbol_table;
-pub(crate) mod type_builders;
-pub(crate) mod types;
-pub(crate) mod width;
-
-#[cfg(feature = "provenance")]
-pub(crate) mod provenance;
-
-pub(crate) mod appender;
-pub(crate) mod chunk_index_inplace;
-pub(crate) mod edit;
-pub(crate) mod file_lock;
-pub(crate) mod image;
-#[cfg(all(test, feature = "std"))]
-pub(crate) mod page_publication_failure;
-pub(crate) mod reader;
-pub(crate) mod reference_patch;
-pub(crate) mod repack;
 #[cfg(test)]
-#[cfg(feature = "std")]
-mod test_data;
+pub(crate) mod read_spec;
+#[cfg(any(feature = "serde", test))]
+pub(crate) mod reader;
+#[cfg(test)]
+pub(crate) mod shared_message;
+#[cfg(test)]
+pub(crate) mod sohm;
+#[cfg(test)]
+pub(crate) mod source;
+#[cfg(test)]
+pub(crate) mod superblock;
+#[cfg(test)]
+pub(crate) mod symbol_table;
 #[cfg(all(
     test,
     feature = "std",
     any(target_arch = "x86_64", target_arch = "aarch64")
 ))]
 mod test_util;
+#[cfg(any(feature = "std", test))]
+pub(crate) mod type_builders;
+#[cfg(any(feature = "serde", test))]
+pub(crate) mod types;
+#[cfg(test)]
+pub(crate) mod width;
+#[cfg(any(feature = "std", test))]
 pub(crate) mod writer;
 
 #[cfg(feature = "std")]
 pub mod mat;
-
-pub(crate) mod element;
-
-#[cfg(feature = "ndarray")]
-pub(crate) mod ndarray_support;
 
 pub use hdf5_pure_core::AttributeInfoField;
 pub use hdf5_pure_core::EditStorageConflict;
@@ -574,15 +580,17 @@ pub use hdf5_pure_core::FilterMask;
 #[cfg(feature = "std")]
 #[doc(inline)]
 pub use hdf5_pure_core::MessageType;
+#[cfg(feature = "std")]
+#[doc(inline)]
+pub use hdf5_pure_core::Superblock;
 pub use hdf5_pure_core::SuperblockStatus;
 pub use hdf5_pure_core::SuperblockStatusFlag;
 pub use hdf5_pure_core::SuperblockStatusFlags;
 pub use hdf5_pure_core::SuperblockVersion;
-#[cfg(feature = "std")]
-pub use superblock::Superblock;
 
 #[cfg(feature = "std")]
-pub use reader::{
+#[doc(inline)]
+pub use hdf5_pure_engine::{
     Dataset, DatasetAccessProperties, File, FileAccessProperties, Group, Object, StagedGroup,
     is_hdf5, is_hdf5_bytes,
 };
@@ -638,15 +646,18 @@ pub use hdf5_pure_engine::DType;
 pub use hdf5_pure_engine::FileBuilder;
 
 #[cfg(feature = "std")]
-pub use appender::{BufferedAppender, OwnedBufferedAppender};
+#[doc(inline)]
+pub use hdf5_pure_engine::{BufferedAppender, OwnedBufferedAppender};
 
 #[cfg(feature = "std")]
-pub use edit::{
+#[doc(inline)]
+pub use hdf5_pure_engine::{
     AppendBuilder, AppendOptions, LossyTailReencoding, PersistedFreeSpacePolicy, SyncPolicy,
 };
 
 #[cfg(feature = "std")]
-pub use repack::{RepackOptions, repack, repack_into, repack_to_path};
+#[doc(inline)]
+pub use hdf5_pure_engine::{RepackOptions, repack, repack_into, repack_to_path};
 
 #[cfg(feature = "std")]
 #[doc(inline)]

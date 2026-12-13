@@ -1,0 +1,287 @@
+use hdf5_pure_core::__private::ByteLength;
+use hdf5_pure_core::__private::NonZeroByteLength;
+use hdf5_pure_core::__private::StoredAddressExt;
+use hdf5_pure_core::FileSpacePageSize;
+use hdf5_pure_core::FileSpaceSettings;
+use hdf5_pure_core::FileSpaceStrategy;
+use hdf5_pure_core::PhysicalAddress;
+use hdf5_pure_core::StoredAddress;
+use hdf5_pure_core::UserblockSize;
+use hdf5_pure_space::__private::{
+    AllocationClass, Extent, PageType, ReservationRequest, SessionSpace,
+};
+use rstest::rstest;
+use test_util::disk_log::{self, DiskOp};
+use test_util::snapshot::text::{Report, Value};
+
+use crate::FileBuilder;
+use crate::edit::block::{BlockRequest, EncodingDependency};
+use crate::edit::test_util as edit_test_util;
+use crate::free_space_manager::ManagerProjection;
+use crate::image::WriteBuffering;
+use crate::source::Source;
+
+mod large_page;
+mod widths;
+
+#[derive(Clone, Copy)]
+enum Layout {
+    Appended,
+    Fragmented,
+    Paged,
+    PagedUserblock,
+}
+
+#[rstest]
+#[case::appended(Layout::Appended, "foundation_reservations_appended")]
+#[case::fragmented(Layout::Fragmented, "foundation_reservations_fragmented")]
+#[case::paged(Layout::Paged, "foundation_reservations_paged")]
+#[case::paged_userblock(Layout::PagedUserblock, "foundation_reservations_paged_userblock")]
+fn foundation_reservations_preserve_capacity_geometry_and_contents(
+    #[case] layout: Layout,
+    #[case] snapshot: &str,
+) {
+    let directory = tempfile::tempdir().unwrap();
+    let path = directory.path().join("reservations.h5");
+    let (strategy, base) = match layout {
+        Layout::Appended => (FileSpaceStrategy::None, 0),
+        Layout::Fragmented => (FileSpaceStrategy::FsmAggr, 0),
+        Layout::Paged => (FileSpaceStrategy::Page, 0),
+        Layout::PagedUserblock => (FileSpaceStrategy::Page, 4096),
+    };
+    let mut builder = FileBuilder::new();
+    builder.with_userblock(UserblockSize::try_from(base).unwrap());
+    builder.with_file_space_settings(
+        FileSpaceSettings::new(strategy).with_persistence(strategy == FileSpaceStrategy::Page),
+    );
+    builder.write(&path).unwrap();
+    let mut engine = edit_test_util::open_engine(&path);
+    engine.aggregation = None;
+    if matches!(layout, Layout::Paged | Layout::PagedUserblock) {
+        engine.space = SessionSpace::from_strategy(
+            Some(strategy),
+            ByteLength::new(1),
+            FileSpacePageSize::DEFAULT,
+        );
+    }
+    let start = engine.image.len();
+    if matches!(layout, Layout::Fragmented) {
+        engine.append(&[13; 512]).unwrap();
+        engine.space = SessionSpace::from_persisted(
+            Some(strategy),
+            ByteLength::new(1),
+            FileSpacePageSize::DEFAULT,
+            [(None, extent(start, 128)), (None, extent(start + 256, 128))],
+        )
+        .unwrap();
+    }
+    engine
+        .set_write_buffering(WriteBuffering::Session {
+            page_size: 256,
+            max_bytes: 1024,
+        })
+        .unwrap();
+    let original_len = engine.image.len();
+    let mut expected = engine
+        .image()
+        .read_exact_at(0, usize::try_from(original_len).unwrap())
+        .unwrap();
+    disk_log::start();
+    let requests = [
+        request(64, 16, PageType::Raw),
+        request(48, 48, PageType::Meta),
+        request(80, 32, PageType::Raw),
+    ];
+    let addresses = engine.address_map();
+    let mut plan = engine
+        .plan_blocks(&requests)
+        .unwrap_or_else(|error| panic!("planning failed: {error:?}"));
+    let end = plan.end().get();
+    let placements: Vec<_> = plan
+        .reservations()
+        .iter()
+        .zip(&requests)
+        .map(|(entry, request)| {
+            let range = entry.range();
+            (
+                addresses.to_stored(range.start()).unwrap().get(),
+                range.start().get(),
+                range.length(),
+                request.encoded_length(),
+                entry.request().page_type(),
+            )
+        })
+        .collect();
+    let expected_offsets: &[u64] = match layout {
+        Layout::Appended => &[0, 64, 112],
+        Layout::Fragmented => &[0, 64, 256],
+        Layout::Paged | Layout::PagedUserblock => &[0, 4096, 8192],
+    };
+    assert_eq!(
+        placements.iter().map(|entry| entry.1).collect::<Vec<_>>(),
+        expected_offsets
+            .iter()
+            .map(|offset| start + offset)
+            .collect::<Vec<_>>()
+    );
+    expected.resize(usize::try_from(end).unwrap().max(expected.len()), 0);
+    for (index, request) in requests.iter().enumerate() {
+        let bytes =
+            vec![u8::try_from(7 + index).unwrap(); request.encoded_length().to_usize().unwrap()];
+        let at = plan.write_next(&bytes).unwrap().get();
+        let local = usize::try_from(at).unwrap();
+        expected[local..local + bytes.len()].copy_from_slice(&bytes);
+    }
+    plan.finish().unwrap();
+    assert_eq!(engine.image.len(), end);
+    assert_eq!(
+        engine.image().read_exact_at(0, expected.len()).unwrap(),
+        expected
+    );
+    if matches!(layout, Layout::Fragmented) {
+        assert_eq!(
+            engine.space.reusable_sections().collect::<Vec<_>>(),
+            [extent(start + 112, 16), extent(start + 336, 48)]
+        );
+        assert_eq!(engine.space.reusable_bytes().unwrap(), ByteLength::new(64));
+    }
+    engine.image.flush().unwrap();
+    let writes: Vec<_> = disk_log::take()
+        .into_iter()
+        .map(|operation| match operation {
+            DiskOp::Write { offset, bytes } => (offset, bytes.len() as u64),
+            DiskOp::SetLen(_) => panic!("reservation emission unexpectedly resized the file"),
+        })
+        .collect();
+    let widths = engine.widths();
+    let free = engine.space.admitted_snapshot();
+    let projection = ManagerProjection::new(free, widths).unwrap();
+    let projected_len = projection.encoded_len();
+    let manager_start = addresses.to_stored(PhysicalAddress::new(end)).unwrap();
+    let manager_plan = projection.into_plan(manager_start).unwrap();
+    let manager_end = manager_plan.end();
+    let encoded = manager_plan
+        .encode(manager_end)
+        .unwrap()
+        .collect::<Result<Vec<_>, _>>()
+        .unwrap();
+    let (decoded, encoded_len) = edit_test_util::decode_manager_sections(&encoded, widths);
+    assert_eq!(
+        encoded.len(),
+        usize::from(matches!(layout, Layout::Fragmented))
+    );
+    assert_eq!(decoded, free.reusable_sections().collect::<Vec<_>>());
+    assert_eq!(encoded_len, projected_len);
+    assert_eq!(encoded_len, manager_end.get() - manager_start.get());
+    let sections: Vec<_> = engine
+        .space
+        .admitted_snapshot()
+        .sections()
+        .map(|(extent, class)| (extent.start().get(), extent.len(), class))
+        .collect();
+    let mut report = Report::new();
+    report.metrics(
+        "File geometry",
+        "Bytes",
+        [
+            ("Address base", base),
+            ("Original image", original_len),
+            ("Planned end", end),
+            ("File growth", end - original_len),
+        ],
+    );
+    report.table(
+        "Reservations",
+        [
+            "Stored address",
+            "Physical address",
+            "Allocation bytes",
+            "Encoding bytes",
+            "PAGE type",
+        ],
+        placements
+            .iter()
+            .map(|&(stored, physical, allocation, encoding, page)| {
+                [
+                    Value::Number(stored),
+                    Value::Number(physical),
+                    Value::Number(allocation),
+                    Value::Number(encoding.get()),
+                    Value::text(format!("{page:?}")),
+                ]
+            }),
+    );
+    report.table(
+        "Free sections",
+        ["Stored address", "Bytes", "Class"],
+        sections.iter().map(|&(address, length, class)| {
+            [
+                Value::Number(address),
+                Value::Number(length.get()),
+                Value::text(format!("{class:?}")),
+            ]
+        }),
+    );
+    report.metrics(
+        "Manager encoding",
+        "Value",
+        [
+            ("Managers (count)", encoded.len() as u64),
+            ("Sections (count)", decoded.len() as u64),
+            ("Encoded metadata (bytes)", encoded_len),
+        ],
+    );
+    report.table(
+        "Issued writes",
+        ["Physical address", "Bytes"],
+        writes
+            .iter()
+            .map(|&(offset, length)| [Value::Number(offset), Value::Number(length)]),
+    );
+    let report = report.finish();
+    drop(engine);
+    assert_eq!(std::fs::read(&path).unwrap(), expected);
+    insta::assert_snapshot!(snapshot, report);
+}
+
+#[test]
+fn raw_aggregate_initializes_unused_capacity_to_zero() {
+    let directory = tempfile::tempdir().unwrap();
+    let path = directory.path().join("aggregate.h5");
+    let mut builder = FileBuilder::new();
+    builder.with_file_space_settings(FileSpaceSettings::new(FileSpaceStrategy::Aggr));
+    builder.write(&path).unwrap();
+    let mut engine = edit_test_util::open_engine(&path);
+    let start = engine.image.len();
+    assert_eq!(
+        engine
+            .alloc_or_append_typed(&[7], AllocationClass::Raw)
+            .unwrap(),
+        start
+    );
+    assert_eq!(engine.image.len(), start + 2048);
+    let mut expected = vec![0; 2048];
+    expected[0] = 7;
+    assert_eq!(engine.image().read_exact_at(start, 2048).unwrap(), expected);
+}
+
+fn extent(start: u64, length: u64) -> Extent {
+    Extent::new(StoredAddress::new(start), ByteLength::new(length)).unwrap()
+}
+
+fn request(allocation: u64, encoding: u64, page_type: PageType) -> BlockRequest {
+    let class = match page_type {
+        PageType::Meta => AllocationClass::Metadata,
+        PageType::Raw => AllocationClass::Raw,
+    };
+    BlockRequest::new(
+        ReservationRequest::with_page_type(
+            NonZeroByteLength::new(allocation).unwrap(),
+            class,
+            page_type,
+        ),
+        ByteLength::new(encoding),
+        EncodingDependency::Independent,
+    )
+    .unwrap()
+}

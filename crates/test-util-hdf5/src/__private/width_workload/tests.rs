@@ -1,14 +1,14 @@
 use std::path::Path;
 
-use hdf5_pure::Datatype;
-use hdf5_pure::Error;
-use hdf5_pure::File;
-use hdf5_pure::FileBuilder;
-use hdf5_pure::FixedPointType;
-use hdf5_pure::Layout;
-use hdf5_pure::LengthWidth;
-use hdf5_pure::MessageType;
-use hdf5_pure::OffsetWidth;
+use hdf5_pure_core::Datatype;
+use hdf5_pure_core::FixedPointType;
+use hdf5_pure_core::LengthWidth;
+use hdf5_pure_core::MessageType;
+use hdf5_pure_core::OffsetWidth;
+use hdf5_pure_engine::Error;
+use hdf5_pure_engine::File;
+use hdf5_pure_engine::FileBuilder;
+use hdf5_pure_engine::Layout;
 use hdf5_pure_format::__private::AccessMode;
 use hdf5_pure_format::__private::AttributeInfoMessage;
 use hdf5_pure_format::__private::FormatWidths;

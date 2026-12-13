@@ -2,7 +2,7 @@
 
 use std::collections::BTreeMap;
 
-use hdf5_pure::AttrValue;
+use hdf5_pure_core::AttrValue;
 #[cfg(feature = "libhdf5")]
 use libhdf5::Location;
 #[cfg(feature = "libhdf5")]

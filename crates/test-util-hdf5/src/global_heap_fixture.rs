@@ -3,13 +3,13 @@
 use core::num::NonZeroU32;
 use std::path::Path;
 
-use hdf5_pure::CharacterSet;
-use hdf5_pure::CompoundTypeBuilder;
-use hdf5_pure::Datatype;
-use hdf5_pure::FillTime;
-use hdf5_pure::ReferenceType;
-use hdf5_pure::StringPadding;
+use hdf5_pure_core::CharacterSet;
+use hdf5_pure_core::Datatype;
+use hdf5_pure_core::FillTime;
+use hdf5_pure_core::ReferenceType;
+use hdf5_pure_core::StringPadding;
 use hdf5_pure_core::VariableLengthType;
+use hdf5_pure_engine::CompoundTypeBuilder;
 use hdf5_pure_format::__private::{self as format, Encode};
 use test_util::attribute::Attribute;
 use test_util::data_layout;
@@ -235,7 +235,7 @@ pub fn vlen_string() -> Datatype {
 /// Panics if the compound datatype cannot be built.
 pub fn with_integer(member: Datatype) -> Datatype {
     CompoundTypeBuilder::new()
-        .field("n", hdf5_pure::make_i32_type())
+        .field("n", hdf5_pure_engine::make_i32_type())
         .field("v", member)
         .build()
         .unwrap()
@@ -259,7 +259,9 @@ pub fn object_reference() -> Datatype {
 
 /// Returns a variable-length sequence of 32-bit integers.
 pub fn vlen_sequence() -> Datatype {
-    Datatype::VariableLength(VariableLengthType::sequence(hdf5_pure::make_i32_type()))
+    Datatype::VariableLength(VariableLengthType::sequence(
+        hdf5_pure_engine::make_i32_type(),
+    ))
 }
 
 /// The size in bytes of a global heap reference with eight-byte addresses.

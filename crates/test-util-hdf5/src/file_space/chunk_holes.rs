@@ -3,7 +3,8 @@
 use std::ops::Range;
 use std::path::Path;
 
-use hdf5_pure::{AttrValue, File, FileBuilder, FileSpaceSettings, FileSpaceStrategy};
+use hdf5_pure_core::{AttrValue, FileSpaceSettings, FileSpaceStrategy};
+use hdf5_pure_engine::{File, FileBuilder};
 
 use crate::dataset::Unlimited;
 use crate::session;
@@ -101,7 +102,7 @@ pub const METADATA_BYTES: usize = 1_536;
 
 #[cfg(test)]
 mod tests {
-    use hdf5_pure::{File, FreeSpaceManagerRole};
+    use hdf5_pure_engine::{File, FreeSpaceManagerRole};
     use test_util::range;
 
     use crate::file_space::chunk_holes;

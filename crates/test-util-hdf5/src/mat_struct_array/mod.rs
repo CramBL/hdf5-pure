@@ -9,7 +9,7 @@
 //! # Examples
 //!
 //! ```
-//! use hdf5_pure::File;
+//! use hdf5_pure_engine::File;
 //! use test_util::mat_struct_array::struct_array;
 //! use test_util_hdf5::mat_struct_array;
 //!
@@ -17,29 +17,29 @@
 //! let file = File::from_bytes(bytes.clone())?;
 //! mat_struct_array::assert_contents(&file, &bytes);
 //! file.close()?;
-//! # Ok::<(), hdf5_pure::Error>(())
+//! # Ok::<(), hdf5_pure_engine::Error>(())
 //! ```
 
 use std::collections::BTreeMap;
 use std::collections::BTreeSet;
 
-use hdf5_pure::AttrValue;
-use hdf5_pure::CharacterSet;
-use hdf5_pure::Datatype;
-use hdf5_pure::DatatypeByteOrder;
-use hdf5_pure::File;
-use hdf5_pure::FixedPointType;
-use hdf5_pure::FloatingPointType;
-use hdf5_pure::Layout;
-use hdf5_pure::MessageType;
-use hdf5_pure::ReferenceType;
-use hdf5_pure::StoredAddress;
-use hdf5_pure::StringPadding;
-use hdf5_pure::SuperblockVersion;
-use hdf5_pure::VariableLengthType;
 use hdf5_pure_core::__private::BaseAddressExt;
 use hdf5_pure_core::__private::StoredAddressExt;
+use hdf5_pure_core::AttrValue;
 use hdf5_pure_core::BaseAddress;
+use hdf5_pure_core::CharacterSet;
+use hdf5_pure_core::Datatype;
+use hdf5_pure_core::DatatypeByteOrder;
+use hdf5_pure_core::FixedPointType;
+use hdf5_pure_core::FloatingPointType;
+use hdf5_pure_core::MessageType;
+use hdf5_pure_core::ReferenceType;
+use hdf5_pure_core::StoredAddress;
+use hdf5_pure_core::StringPadding;
+use hdf5_pure_core::SuperblockVersion;
+use hdf5_pure_core::VariableLengthType;
+use hdf5_pure_engine::File;
+use hdf5_pure_engine::Layout;
 use hdf5_pure_format::__private::AccessMode;
 use hdf5_pure_format::__private::AttributeContext;
 use hdf5_pure_format::__private::FormatWidths;

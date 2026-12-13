@@ -6,7 +6,7 @@
 
 use std::path::Path;
 
-use hdf5_pure::{Error, File, FileAccessProperties, FileLocking, SyncPolicy};
+use hdf5_pure_engine::{Error, File, FileAccessProperties, FileLocking, SyncPolicy};
 
 /// Opens a file for editing with [`SyncPolicy::OnClose`].
 ///

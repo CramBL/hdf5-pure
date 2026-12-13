@@ -6,7 +6,8 @@
 //! # Examples
 //!
 //! ```
-//! use hdf5_pure::{DatatypeByteOrder, File};
+//! use hdf5_pure_core::DatatypeByteOrder;
+//! use hdf5_pure_engine::File;
 //! use test_util::modern::Fixture;
 //! use test_util_hdf5::modern;
 //!
@@ -15,7 +16,7 @@
 //! let file = File::from_bytes(bytes.clone())?;
 //! modern::assert_contents(&file, fixture, DatatypeByteOrder::LittleEndian);
 //! modern::assert_representation(&file, &bytes, fixture);
-//! # Ok::<(), hdf5_pure::Error>(())
+//! # Ok::<(), hdf5_pure_engine::Error>(())
 //! ```
 
 #[cfg(feature = "libhdf5")]
@@ -35,13 +36,13 @@ use libhdf5::dataset::Layout as NativeLayout;
 #[cfg(feature = "libhdf5")]
 use libhdf5::datatype::ByteOrder;
 
-use hdf5_pure::Datatype;
-use hdf5_pure::DatatypeByteOrder;
-use hdf5_pure::File;
-use hdf5_pure::FixedPointType;
-use hdf5_pure::FloatingPointType;
-use hdf5_pure::Layout;
-use hdf5_pure::MessageType;
+use hdf5_pure_core::Datatype;
+use hdf5_pure_core::DatatypeByteOrder;
+use hdf5_pure_core::FixedPointType;
+use hdf5_pure_core::FloatingPointType;
+use hdf5_pure_core::MessageType;
+use hdf5_pure_engine::File;
+use hdf5_pure_engine::Layout;
 use hdf5_pure_format::__private::AccessMode;
 use hdf5_pure_format::__private::BTreeV2Header;
 use hdf5_pure_format::__private::FormatWidths;

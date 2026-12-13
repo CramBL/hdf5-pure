@@ -2,13 +2,13 @@
 
 use std::path::Path;
 
-use hdf5_pure::DatasetBuilder;
-use hdf5_pure::File;
-use hdf5_pure::FileBuilder;
-use hdf5_pure::FillTime;
-use hdf5_pure::H5Element;
-use hdf5_pure::MaxExtent;
-use hdf5_pure::ScaleOffset;
+use hdf5_pure_core::FillTime;
+use hdf5_pure_core::MaxExtent;
+use hdf5_pure_engine::DatasetBuilder;
+use hdf5_pure_engine::File;
+use hdf5_pure_engine::FileBuilder;
+use hdf5_pure_engine::H5Element;
+use hdf5_pure_engine::ScaleOffset;
 
 /// A path through which `hdf5-pure` creates a dataset in a new file.
 #[derive(Clone, Copy, Debug)]
@@ -69,11 +69,11 @@ impl DatasetWriter {
 pub enum ScaleOffsetWriter {
     /// [`FileBuilder::finish`], with its image written to disk.
     Buffered,
-    /// A committed empty creation followed by [`hdf5_pure::Dataset::append`].
+    /// A committed empty creation followed by [`hdf5_pure_engine::Dataset::append`].
     CreateAppend,
-    /// A pending empty creation followed by [`hdf5_pure::Dataset::append_staged`].
+    /// A pending empty creation followed by [`hdf5_pure_engine::Dataset::append_staged`].
     CreateAppendStaged,
-    /// A streamed empty creation followed by [`hdf5_pure::Dataset::append_staged`].
+    /// A streamed empty creation followed by [`hdf5_pure_engine::Dataset::append_staged`].
     StagedAppend,
     /// [`FileBuilder::write`], with the complete chunk supplied at creation.
     Streaming,

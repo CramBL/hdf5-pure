@@ -81,7 +81,8 @@ impl Contents {
 /// # Examples
 ///
 /// ```
-/// use hdf5_pure::{AttrValue, File};
+/// use hdf5_pure_core::AttrValue;
+/// use hdf5_pure_engine::File;
 /// use test_util_hdf5::creation_order::Indexing;
 /// use test_util_hdf5::page_dense::{self, Contents};
 ///

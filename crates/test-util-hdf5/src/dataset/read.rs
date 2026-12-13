@@ -2,8 +2,8 @@
 
 use std::path::Path;
 
-use hdf5_pure::File;
-use hdf5_pure::H5Element;
+use hdf5_pure_engine::File;
+use hdf5_pure_engine::H5Element;
 
 /// Returns every element of the dataset at `name`, read by `hdf5-pure`.
 ///

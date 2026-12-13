@@ -60,7 +60,7 @@ pub fn write(path: &Path, owner: Owner, storage: Storage) {
 
 /// Creates the fixture with persisted free space under `strategy`.
 ///
-/// Uses threshold 1 and [`hdf5_pure::FileSpacePageSize::DEFAULT`]. Writes the same attribute
+/// Uses threshold 1 and [`hdf5_pure_core::FileSpacePageSize::DEFAULT`]. Writes the same attribute
 /// and dataset contents as [`write()`].
 ///
 /// # Panics
@@ -76,7 +76,7 @@ pub fn write_persisted(path: &Path, owner: Owner, storage: Storage, strategy: Pe
                 persist: true,
                 threshold: 1,
             })
-            .file_space_page_size(hdf5_pure::FileSpacePageSize::DEFAULT.get())
+            .file_space_page_size(hdf5_pure_core::FileSpacePageSize::DEFAULT.get())
         })
         .create(path)
         .unwrap();

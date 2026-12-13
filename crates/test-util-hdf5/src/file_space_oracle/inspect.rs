@@ -3,13 +3,13 @@
 use std::fs;
 use std::path::Path;
 
-use hdf5_pure::DecodedStoredAddress;
-use hdf5_pure::File;
-use hdf5_pure::FileSpaceStrategy;
-use hdf5_pure::FreeSections;
-use hdf5_pure::FreeSpaceManagerRole;
-use hdf5_pure::PersistedFreeSections;
-use hdf5_pure::StoredAddress;
+use hdf5_pure_core::DecodedStoredAddress;
+use hdf5_pure_core::FileSpaceStrategy;
+use hdf5_pure_core::StoredAddress;
+use hdf5_pure_engine::File;
+use hdf5_pure_engine::FreeSections;
+use hdf5_pure_engine::FreeSpaceManagerRole;
+use hdf5_pure_engine::PersistedFreeSections;
 use hdf5_pure_format::__private as format;
 use hdf5_pure_format::__private::FormatWidths;
 use hdf5_pure_format::__private::FreeSpaceManagerHeader;

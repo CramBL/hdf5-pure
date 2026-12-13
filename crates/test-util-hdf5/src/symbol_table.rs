@@ -3,13 +3,13 @@
 use std::collections::BTreeSet;
 use std::num::NonZeroU16;
 
-use hdf5_pure::BaseAddress;
-use hdf5_pure::File;
-use hdf5_pure::MessageType;
-use hdf5_pure::StoredAddress;
 use hdf5_pure_core::__private::StoredAddressExt;
 use hdf5_pure_core::__private::{BaseAddressExt, FileRange, FileRegion};
+use hdf5_pure_core::BaseAddress;
+use hdf5_pure_core::MessageType;
 use hdf5_pure_core::PhysicalAddress;
+use hdf5_pure_core::StoredAddress;
+use hdf5_pure_engine::File;
 use hdf5_pure_format::__private::{
     AccessMode, BTreeV1Node, DecodePrefix, FormatWidths, LocalHeapDataSegment, LocalHeapLocator,
     SymbolTableMessage, SymbolTableNode, SymbolTableNodeLocator,
@@ -214,9 +214,9 @@ const CACHE_GROUP: u32 = 1;
 
 #[cfg(test)]
 mod tests {
-    use hdf5_pure::FileBuilder;
-    use hdf5_pure::OffsetWidth;
     use hdf5_pure_core::__private::StoredAddressExt;
+    use hdf5_pure_core::OffsetWidth;
+    use hdf5_pure_engine::FileBuilder;
 
     use super::*;
 

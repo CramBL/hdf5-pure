@@ -1,6 +1,7 @@
-use hdf5_pure::DeflateLevel;
-use hdf5_pure::FilterId;
-use hdf5_pure::{ChunkIndex, File, Layout, MaxExtent};
+use hdf5_pure_core::DeflateLevel;
+use hdf5_pure_core::MaxExtent;
+use hdf5_pure_engine::FilterId;
+use hdf5_pure_engine::{ChunkIndex, File, Layout};
 
 use crate::dataset::{self, Filter, Unlimited};
 

@@ -9,6 +9,8 @@ use std::sync::Mutex;
 use std::sync::atomic::AtomicUsize;
 use std::sync::atomic::Ordering;
 
+use hdf5_pure_engine::__private::LinkPhaseChangeExt;
+use hdf5_pure_engine::__private::reader::DatasetExt;
 use hdf5_pure_format::__private::LinkCreationPolicy;
 use hdf5_pure_format::__private::OwnedLink;
 use hdf5_pure_format::__private::OwnedLinkTarget;
@@ -38,7 +40,6 @@ use crate::file_writer::source::Object;
 use crate::file_writer::source::ObjectSource;
 use crate::file_writer::source::Plan;
 use crate::file_writer::source::SourceLink;
-use crate::link_phase_change::LinkPhaseChangeExt;
 use crate::object_path::ObjectPathBuf;
 use crate::type_builders::DatasetBuilder;
 use crate::type_builders::DatasetBuilderExt;
@@ -102,7 +103,7 @@ fn empty_index_source_output_reads_back_datasets_and_extensible_arrays(
                 dataset.attrs().unwrap()["index"],
                 AttrValue::I32(i32::try_from(index).unwrap())
             );
-            let layout = dataset.data_layout().unwrap();
+            let layout = dataset.parsed_data_layout().unwrap();
             let DataLayout::Chunked {
                 index: ChunkIndexLayout::ExtensibleArray { address, .. },
                 ..

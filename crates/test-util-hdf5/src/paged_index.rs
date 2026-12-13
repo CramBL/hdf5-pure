@@ -6,36 +6,37 @@
 //! # Examples
 //!
 //! ```
-//! use hdf5_pure::{DatatypeByteOrder, File};
+//! use hdf5_pure_core::DatatypeByteOrder;
+//! use hdf5_pure_engine::File;
 //! use test_util_hdf5::paged_index;
 //!
 //! let image = test_util::paged_index::paged_index();
 //! let file = File::from_bytes(image.clone())?;
 //! paged_index::assert_contents(&file, DatatypeByteOrder::LittleEndian);
 //! paged_index::assert_storage(&file, &image);
-//! # Ok::<(), hdf5_pure::Error>(())
+//! # Ok::<(), hdf5_pure_engine::Error>(())
 //! ```
 
 #[cfg(feature = "__libhdf5-1.10")]
 use std::path::Path;
 
-use hdf5_pure::ChunkIndex;
-use hdf5_pure::Datatype;
-use hdf5_pure::DatatypeByteOrder;
-use hdf5_pure::File;
-use hdf5_pure::FileSpaceStrategy;
-use hdf5_pure::FixedPointType;
-use hdf5_pure::FreeSpaceManagerRole;
-use hdf5_pure::Layout;
-use hdf5_pure::MessageType;
 use hdf5_pure_core::__private::BaseAddressExt;
 use hdf5_pure_core::__private::FileRange;
 use hdf5_pure_core::__private::FileRegion;
 use hdf5_pure_core::__private::StoredAddressExt;
 use hdf5_pure_core::BaseAddress;
+use hdf5_pure_core::Datatype;
+use hdf5_pure_core::DatatypeByteOrder;
+use hdf5_pure_core::FileSpaceStrategy;
+use hdf5_pure_core::FixedPointType;
 use hdf5_pure_core::MaxExtent;
+use hdf5_pure_core::MessageType;
 use hdf5_pure_core::PhysicalAddress;
 use hdf5_pure_core::StoredAddress;
+use hdf5_pure_engine::ChunkIndex;
+use hdf5_pure_engine::File;
+use hdf5_pure_engine::FreeSpaceManagerRole;
+use hdf5_pure_engine::Layout;
 use hdf5_pure_format::__private::AccessMode;
 use hdf5_pure_format::__private::ChunkIndexLayout;
 use hdf5_pure_format::__private::DataLayout;

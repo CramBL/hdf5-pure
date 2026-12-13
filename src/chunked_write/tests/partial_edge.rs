@@ -5,6 +5,8 @@ use alloc::vec::Vec;
 #[cfg(feature = "std")]
 use std::path::Path;
 
+#[cfg(feature = "std")]
+use hdf5_pure_engine::__private::reader::DatasetExt;
 use hdf5_pure_format::__private::DecodeFrame;
 use hdf5_pure_format::__private::Encode;
 use hdf5_pure_format::__private::FilteredSingleChunk;
@@ -624,7 +626,7 @@ impl Stored {
 
 #[cfg(feature = "std")]
 fn dataset_flags(dataset: &Dataset) -> ChunkedLayoutFlags {
-    let DataLayout::Chunked { flags, .. } = dataset.data_layout().unwrap() else {
+    let DataLayout::Chunked { flags, .. } = dataset.parsed_data_layout().unwrap() else {
         panic!("the dataset is stored chunked");
     };
     flags

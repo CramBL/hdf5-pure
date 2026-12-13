@@ -2,7 +2,13 @@
 
 use alloc::borrow::Cow;
 
-use hdf5_pure_format::__private::FilterPipeline;
+pub(crate) use hdf5_pure_filter::__private::{
+    FILTER_DEFLATE, FILTER_FLETCHER32, FILTER_LZF, FILTER_SCALEOFFSET, FILTER_SHUFFLE,
+};
+#[cfg(test)]
+pub(crate) use hdf5_pure_format::__private::FilterDescription;
+pub(crate) use hdf5_pure_format::__private::FilterPipeline;
+pub(crate) use hdf5_pure_metadata::__private::FilterStepsRef;
 use hdf5_pure_metadata::__private::shared_message::ResolvedBody;
 
 use crate::error::FormatError;

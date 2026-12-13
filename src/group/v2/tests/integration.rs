@@ -374,7 +374,7 @@ fn a_link_target_that_overflows_the_base_address_is_refused() {
         assert_eq!(read.dataset("d").unwrap().read::<i32>().unwrap(), [1, 2, 3]);
     }
 
-    let chunk = crate::edit::object_header::read_oh_chunks(
+    let chunk = hdf5_pure_engine::__private::edit::object_header::read_oh_chunks(
         &crate::source::BytesSource::new(&bytes[..]),
         PhysicalAddress::new(root_oh as u64),
         AddressMap::from_effective_base(BaseAddress::new(0)),
