@@ -1,11 +1,20 @@
-# hdf5-pure
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="artwork/hdf5-pure-logo-dark.svg" />
+    <source media="(prefers-color-scheme: light)" srcset="artwork/hdf5-pure-logo-light.svg" />
+    <img alt="hdf5-pure" src="artwork/hdf5-pure-logo-light.svg" width="380" />
+  </picture>
+</p>
 
-[![crates.io](https://img.shields.io/crates/v/hdf5-pure.svg)](https://crates.io/crates/hdf5-pure)
-[![docs.rs](https://img.shields.io/docsrs/hdf5-pure)](https://docs.rs/hdf5-pure)
-[![CI](https://github.com/CramBL/hdf5-pure/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/CramBL/hdf5-pure/actions/workflows/ci.yml)
-[![Interop](https://github.com/CramBL/hdf5-pure/actions/workflows/interop.yml/badge.svg?branch=main)](https://github.com/CramBL/hdf5-pure/actions/workflows/interop.yml)
-[![MSRV](https://img.shields.io/crates/msrv/hdf5-pure)](Cargo.toml)
-[![License](https://img.shields.io/crates/l/hdf5-pure)](#license)
+<p align="center">
+  <a href="https://crates.io/crates/hdf5-pure"><img src="https://img.shields.io/crates/v/hdf5-pure.svg" alt="crates.io" /></a>
+  <a href="https://crates.io/crates/hdf5-pure"><img src="https://img.shields.io/crates/d/hdf5-pure" alt="downloads" /></a>
+  <a href="https://docs.rs/hdf5-pure"><img src="https://img.shields.io/docsrs/hdf5-pure" alt="docs.rs" /></a>
+  <a href="https://github.com/CramBL/hdf5-pure/actions/workflows/ci.yml"><img src="https://img.shields.io/github/actions/workflow/status/CramBL/hdf5-pure/ci.yml?branch=main&label=CI" alt="CI" /></a>
+  <a href="https://github.com/CramBL/hdf5-pure/actions/workflows/interop.yml"><img src="https://img.shields.io/github/actions/workflow/status/CramBL/hdf5-pure/interop.yml?branch=main&label=Interop" alt="Interop" /></a>
+  <a href="Cargo.toml"><img src="https://img.shields.io/crates/msrv/hdf5-pure" alt="MSRV" /></a>
+  <a href="#license"><img src="https://img.shields.io/crates/l/hdf5-pure" alt="License" /></a>
+</p>
 
 A pure-Rust implementation of HDF5 that reads, writes, and edits files in place, with no C
 dependencies.

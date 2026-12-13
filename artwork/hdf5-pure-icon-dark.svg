@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100" width="512" height="512" role="img" aria-label="hdf5-pure icon (dark mode)">
+  <title>hdf5-pure icon (dark mode)</title>
+  <g id="icon">
+    <!-- Outer left-bottom data bracket & top bar -->
+    <polygon points="6,25 19,12 19,81 61,81 61,94 6,94" fill="#F1F5F9"/>
+    <polygon points="42,6 94,6 81,19 42,19" fill="#F1F5F9"/>
+    <!-- Inner structural stem, crossbar & lower-right hook -->
+    <polygon points="24,19 37,6 37,43 76,43 76,56 24,56" fill="#94A3B8"/>
+    <polygon points="81,43 94,43 94,75 75,94 66,94 66,81 81,66" fill="#94A3B8"/>
+    <!-- Modular chunk accents -->
+    <polygon points="42,24 76,24 63,37 42,37" fill="#A3E635"/>
+    <polygon points="24,75 37,62 75,62 62,75" fill="#A3E635"/>
+  </g>
+</svg>
