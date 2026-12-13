@@ -28,7 +28,7 @@
 //! # Ok::<(), Box<dyn std::error::Error>>(())
 //! ```
 
-use std::collections::HashMap;
+use std::collections::BTreeMap;
 use std::fmt::Debug;
 use std::path::Path;
 
@@ -262,11 +262,11 @@ impl Fixture {
                 assert_eq!(dataset.read_f64().unwrap(), [1.0; 64]);
                 assert_eq!(
                     dataset.attrs().unwrap(),
-                    HashMap::from([("big_attr".to_owned(), AttrValue::I64Array(vec![7; 512]))])
+                    BTreeMap::from([("big_attr".to_owned(), AttrValue::I64Array(vec![7; 512]))])
                 );
                 assert_eq!(
                     dataset.attr_datatypes().unwrap(),
-                    HashMap::from([(
+                    BTreeMap::from([(
                         "big_attr".to_owned(),
                         integer_type(FixedPointType::i64(), order)
                     )])

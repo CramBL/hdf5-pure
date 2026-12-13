@@ -19,7 +19,6 @@
 //! ```
 
 use std::collections::BTreeMap;
-use std::collections::HashMap;
 #[cfg(feature = "libhdf5")]
 use std::fmt::Debug;
 #[cfg(feature = "libhdf5")]
@@ -112,14 +111,14 @@ pub fn assert_contents(file: &File, fixture: Fixture, byte_order: DatatypeByteOr
         fixture
             .attributes()
             .map(|(name, value)| (name, AttrValue::F64(value)))
-            .collect::<HashMap<_, _>>()
+            .collect::<BTreeMap<_, _>>()
     );
     assert_eq!(
         datatypes,
         fixture
             .attributes()
             .map(|(name, _)| (name, f64_datatype(byte_order)))
-            .collect::<HashMap<_, _>>()
+            .collect::<BTreeMap<_, _>>()
     );
 }
 

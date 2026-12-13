@@ -1,4 +1,4 @@
-use std::collections::HashMap;
+use std::collections::BTreeMap;
 
 use hdf5_pure::{AttrValue, Error, File, FormatError, RepackOptions};
 use rstest::rstest;
@@ -9,7 +9,7 @@ use test_util_hdf5::reader::ReadBackend;
 fn repack_accepts_the_independent_attribute_metadata_control() {
     let source = File::from_bytes(attribute_policy::file()).unwrap();
     assert_eq!(source.root().groups().unwrap(), Vec::<String>::new());
-    let expected = HashMap::from([
+    let expected = BTreeMap::from([
         ("a".into(), AttrValue::F64(71.0)),
         ("b".into(), AttrValue::F64(73.0)),
     ]);

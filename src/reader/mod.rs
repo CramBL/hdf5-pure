@@ -1,6 +1,6 @@
 //! Reading API: File, Dataset, and Group handles for reading HDF5 files.
 
-use std::collections::HashMap;
+use alloc::collections::BTreeMap;
 use std::fs;
 use std::num::{NonZeroU64, NonZeroUsize};
 use std::path::Path;
@@ -2167,7 +2167,7 @@ impl FileInner {
     ///
     /// Returns [`Error::AttributeDecode`] if decoding a supported value fails.
     /// Propagates errors from reading and parsing attribute metadata.
-    fn attrs_of(&self, hdr: &ObjectHeader) -> Result<HashMap<String, AttrValue>, Error> {
+    fn attrs_of(&self, hdr: &ObjectHeader) -> Result<BTreeMap<String, AttrValue>, Error> {
         let (widths, base) = (self.widths, self.address_map());
         let attr_msgs = self.attr_messages_of(hdr)?;
         match &self.backend {
@@ -4827,7 +4827,7 @@ impl Group {
     /// identifies the attribute and retains the original [`FormatError`], also available
     /// through [`std::error::Error::source`]. Propagates errors from resolving the group,
     /// reading its metadata, or parsing attribute messages.
-    pub fn attrs(&self) -> Result<HashMap<String, AttrValue>, Error> {
+    pub fn attrs(&self) -> Result<BTreeMap<String, AttrValue>, Error> {
         let hdr = self.file.parse_header(self.header_address()?)?;
         self.file.attrs_of(&hdr)
     }
@@ -4863,7 +4863,7 @@ impl Group {
     ///
     /// Propagates errors from resolving the group, reading its metadata, or parsing
     /// attribute messages.
-    pub fn attr_datatypes(&self) -> Result<HashMap<String, Datatype>, Error> {
+    pub fn attr_datatypes(&self) -> Result<BTreeMap<String, Datatype>, Error> {
         Ok(self
             .attr_messages()?
             .into_iter()
@@ -7465,7 +7465,7 @@ the same commit to replace it",
     /// identifies the attribute and retains the original [`FormatError`], also available
     /// through [`std::error::Error::source`]. Propagates errors from resolving the dataset,
     /// reading its metadata, or parsing attribute messages.
-    pub fn attrs(&self) -> Result<HashMap<String, AttrValue>, Error> {
+    pub fn attrs(&self) -> Result<BTreeMap<String, AttrValue>, Error> {
         self.file.attrs_of(&self.resolved()?.header)
     }
 
@@ -7481,7 +7481,7 @@ the same commit to replace it",
     ///
     /// Propagates errors from resolving the dataset, reading its metadata, or parsing
     /// attribute messages.
-    pub fn attr_datatypes(&self) -> Result<HashMap<String, Datatype>, Error> {
+    pub fn attr_datatypes(&self) -> Result<BTreeMap<String, Datatype>, Error> {
         Ok(self
             .attr_messages()?
             .into_iter()

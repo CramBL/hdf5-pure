@@ -3,7 +3,7 @@
 //!
 //! Fixtures are created and inspected through libhdf5.
 
-use std::collections::HashMap;
+use std::collections::BTreeMap;
 use std::path::Path;
 use std::time::{SystemTime, UNIX_EPOCH};
 
@@ -236,7 +236,7 @@ fn attribute_lifecycles_preserve_timestamps_through_repack() {
                 } else {
                     pure.dataset(object).unwrap().attrs().unwrap()
                 };
-                let expected: HashMap<_, _> = std::iter::once(("kept".into(), AttrValue::I32(1)))
+                let expected: BTreeMap<_, _> = std::iter::once(("kept".into(), AttrValue::I32(1)))
                     .chain((1..count).map(|index| {
                         (
                             format!("value{index:03}"),

@@ -860,7 +860,7 @@ fn a_handle_follows_its_object_across_a_commit() {
     file.commit().unwrap();
 
     assert_eq!(
-        sorted(ds.attrs()),
+        format_attrs(ds.attrs()),
         vec![r#"units=AsciiString("m")"#.to_string()],
         "the dataset handle must report the attribute the commit added"
     );
@@ -1683,7 +1683,10 @@ fn read_everything(file: &File) -> Vec<String> {
     let mut out = Vec::new();
     out.push(format!("root groups: {:?}", file.root().groups()));
     out.push(format!("root datasets: {:?}", file.root().datasets()));
-    out.push(format!("root attrs: {:?}", sorted(file.root().attrs())));
+    out.push(format!(
+        "root attrs: {:?}",
+        format_attrs(file.root().attrs())
+    ));
 
     for path in [
         "plain",
@@ -1696,7 +1699,7 @@ fn read_everything(file: &File) -> Vec<String> {
         match file.dataset(path) {
             Ok(ds) => {
                 out.push(format!("{path}: shape {:?}", ds.shape()));
-                out.push(format!("{path}: attrs {:?}", sorted(ds.attrs())));
+                out.push(format!("{path}: attrs {:?}", format_attrs(ds.attrs())));
                 out.push(format!("{path}: all {:?}", ds.read_i32()));
                 out.push(format!("{path}: rows {:?}", ds.read_i32_rows(1, 2)));
                 out.push(format!("{path}: raw rows {:?}", ds.read_raw_rows(0, 1)));
@@ -1708,13 +1711,9 @@ fn read_everything(file: &File) -> Vec<String> {
 }
 
 /// Formats attribute values in name order and preserves read errors.
-fn sorted(attrs: Result<HashMap<String, AttrValue>, Error>) -> Vec<String> {
+fn format_attrs(attrs: Result<BTreeMap<String, AttrValue>, Error>) -> Vec<String> {
     match attrs {
-        Ok(map) => {
-            let mut v: Vec<String> = map.iter().map(|(k, val)| format!("{k}={val:?}")).collect();
-            v.sort();
-            v
-        }
+        Ok(map) => map.iter().map(|(k, val)| format!("{k}={val:?}")).collect(),
         Err(e) => vec![format!("error {e}")],
     }
 }
@@ -2320,9 +2319,9 @@ fn a_typed_read_windows_in_whole_chunk_bands() {
 struct AttrChannels {
     owner: &'static str,
     /// Decoded attribute values.
-    values: HashMap<String, AttrValue>,
+    values: BTreeMap<String, AttrValue>,
     /// Exact stored datatype descriptions.
-    datatypes: HashMap<String, Datatype>,
+    datatypes: BTreeMap<String, Datatype>,
 }
 
 /// One written file: its bytes, and both channels read back from each owner.

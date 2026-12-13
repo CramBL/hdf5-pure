@@ -1,4 +1,4 @@
-use std::collections::HashMap;
+use std::collections::BTreeMap;
 use std::path::Path;
 use std::str::FromStr;
 
@@ -131,7 +131,7 @@ fn creation_requests_preserve_reference_values_and_metadata(
     assert_eq!(actual.fill_time().unwrap(), fill_time);
     assert_eq!(expected.fill_value::<i32>().unwrap(), Some(-7));
     assert_eq!(actual.fill_value::<i32>().unwrap(), Some(-7));
-    let attributes = HashMap::from([(
+    let attributes = BTreeMap::from([(
         "note".into(),
         AttrValue::VarLenString("prepared attribute".into()),
     )]);

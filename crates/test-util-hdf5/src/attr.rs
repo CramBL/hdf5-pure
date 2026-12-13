@@ -1,6 +1,6 @@
 //! Attribute-value helpers shared by integration tests.
 
-use std::collections::HashMap;
+use std::collections::BTreeMap;
 
 use hdf5_pure::AttrValue;
 #[cfg(feature = "libhdf5")]
@@ -13,7 +13,7 @@ use libhdf5::types::VarLenUnicode;
 /// Accepts either variable-length ASCII character arrays or fixed-width string arrays, since the
 /// reader may represent equivalent HDF5 string-array datatypes with either variant.
 #[track_caller]
-pub fn string_array(attrs: &HashMap<String, AttrValue>, name: &str) -> Vec<String> {
+pub fn string_array(attrs: &BTreeMap<String, AttrValue>, name: &str) -> Vec<String> {
     match attrs.get(name) {
         Some(AttrValue::VarLenAsciiCharArray(values) | AttrValue::StringArray(values)) => {
             values.clone()

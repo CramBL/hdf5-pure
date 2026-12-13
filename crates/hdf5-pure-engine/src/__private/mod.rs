@@ -74,7 +74,6 @@ pub use crate::type_builders::DatasetBuilderExt;
 pub use crate::type_builders::FinishedGroupExt;
 pub use crate::type_builders::FinishedGroupParts;
 pub use crate::type_builders::GroupBuilderExt;
-#[cfg(feature = "std")]
 pub use crate::types::attrs_to_map;
 pub use crate::types::classify_datatype;
 pub use crate::writer::FileBuilderExt;

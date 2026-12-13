@@ -31,7 +31,7 @@
 //! # Ok::<(), Box<dyn std::error::Error>>(())
 //! ```
 
-use std::collections::HashMap;
+use std::collections::BTreeMap;
 use std::path::Path;
 
 use hdf5_pure::AddressRange;
@@ -118,9 +118,9 @@ pub fn assert_contents(file: &File, order: DatatypeByteOrder, state: State) {
     assert!(root.groups().unwrap().is_empty());
     assert!(root.named_datatypes().unwrap().is_empty());
     let expected = match state {
-        State::Original => HashMap::new(),
+        State::Original => BTreeMap::new(),
         State::RootAttribute | State::Deleted => {
-            HashMap::from([("probe".to_owned(), AttrValue::I32(9))])
+            BTreeMap::from([("probe".to_owned(), AttrValue::I32(9))])
         }
     };
     assert_eq!(root.attrs().unwrap(), expected);
@@ -152,11 +152,11 @@ pub fn assert_contents(file: &File, order: DatatypeByteOrder, state: State) {
     ));
     assert_eq!(
         dataset.attrs().unwrap(),
-        HashMap::from([("big_attr".to_owned(), AttrValue::I64Array(vec![7; 512]))])
+        BTreeMap::from([("big_attr".to_owned(), AttrValue::I64Array(vec![7; 512]))])
     );
     assert_eq!(
         dataset.attr_datatypes().unwrap(),
-        HashMap::from([(
+        BTreeMap::from([(
             "big_attr".to_owned(),
             Datatype::FixedPoint(FixedPointType::new(8, order, true, 0, 64).unwrap())
         )])

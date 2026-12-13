@@ -12,7 +12,7 @@
 use core::fmt::Debug;
 use core::mem;
 use core::mem::Discriminant;
-use std::collections::HashMap;
+use std::collections::BTreeMap;
 
 use hdf5_pure::{
     AttrValue, Dataset, Error, File, FormatError, Group, SuperblockStatusFlag, SuperblockVersion,
@@ -198,25 +198,23 @@ pub(crate) fn matched<T>(
     }
 }
 
-/// Compares outcomes and successful attribute maps using sorted keys and [`Debug`] output.
+/// Compares outcomes and successful attribute maps by key and [`Debug`] value formatting.
 ///
-/// NaN bit patterns compare equally within each attribute type. Map iteration order is ignored.
+/// NaN bit patterns compare equally within each attribute type.
 pub(crate) fn compare_attrs(
     operation: Operation,
-    buffered: Result<HashMap<String, AttrValue>, Error>,
-    streaming: Result<HashMap<String, AttrValue>, Error>,
+    buffered: Result<BTreeMap<String, AttrValue>, Error>,
+    streaming: Result<BTreeMap<String, AttrValue>, Error>,
 ) {
     if let Some((buffered, streaming)) = matched(operation, buffered, streaming) {
-        let mut left: Vec<(String, String)> = buffered
+        let left: Vec<(String, String)> = buffered
             .iter()
             .map(|(k, v)| (k.clone(), format!("{v:?}")))
             .collect();
-        let mut right: Vec<(String, String)> = streaming
+        let right: Vec<(String, String)> = streaming
             .iter()
             .map(|(k, v)| (k.clone(), format!("{v:?}")))
             .collect();
-        left.sort();
-        right.sort();
         assert_eq!(left, right, "{operation:?}: different values");
     }
 }

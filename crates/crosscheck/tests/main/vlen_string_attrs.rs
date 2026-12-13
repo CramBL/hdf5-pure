@@ -11,7 +11,7 @@
 //! same either way, so every assertion here is about the datatype the reader is
 //! handed — which is what decides whether the C library can convert it at all.
 
-use std::collections::HashMap;
+use std::collections::BTreeMap;
 
 use hdf5_pure::FixedPointType;
 use hdf5_pure::VariableLengthStringType;
@@ -127,7 +127,11 @@ fn assert_c_reads_the_cases(object: &libhdf5::Location, owner: &str) {
 /// # Panics
 ///
 /// Panics if `attrs` differs from the expected cases or filler attributes.
-fn assert_pure_reads_the_cases(attrs: &HashMap<String, AttrValue>, filler_count: u32, owner: &str) {
+fn assert_pure_reads_the_cases(
+    attrs: &BTreeMap<String, AttrValue>,
+    filler_count: u32,
+    owner: &str,
+) {
     assert_eq!(
         attrs,
         &cases()
@@ -137,7 +141,7 @@ fn assert_pure_reads_the_cases(attrs: &HashMap<String, AttrValue>, filler_count:
                 (0..filler_count)
                     .map(|index| (format!("filler_{index}"), AttrValue::I64(i64::from(index))))
             )
-            .collect::<HashMap<_, _>>(),
+            .collect::<BTreeMap<_, _>>(),
         "{owner}"
     );
 }

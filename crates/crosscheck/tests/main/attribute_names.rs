@@ -1,6 +1,6 @@
 #![cfg(feature = "__libhdf5-1.10")]
 
-use std::collections::HashMap;
+use std::collections::BTreeMap;
 use std::path::Path;
 
 use hdf5_pure::AttrValue;
@@ -89,7 +89,7 @@ fn attribute_name_punctuation_whitespace_and_maximum_length_round_trip(
         }
     }
     let file = File::open(&path).unwrap();
-    let expected: HashMap<_, _> = names
+    let expected: BTreeMap<_, _> = names
         .iter()
         .map(|attr_name| {
             let value = if attr_name == name {

@@ -1,7 +1,7 @@
 //! MAT v7.3 files, read through `hdf5-pure`'s reader and assembled through its writer: the
 //! attributes MATLAB reads a variable's class from, and the object tree a file holds.
 
-use std::collections::{BTreeMap, HashMap};
+use std::collections::BTreeMap;
 use std::path::Path;
 
 use hdf5_pure::{AttrValue, DatasetBuilder, File, FileBuilder};
@@ -234,7 +234,7 @@ impl Cell {
     }
 }
 
-fn class_in(attrs: &HashMap<String, AttrValue>) -> Option<String> {
+fn class_in(attrs: &BTreeMap<String, AttrValue>) -> Option<String> {
     attrs
         .get(CLASS)
         .and_then(AttrValue::as_str)

@@ -1,7 +1,7 @@
 //! High-level attribute map decoding over [`Source`] and the global heap.
 
+use alloc::collections::BTreeMap;
 use alloc::string::String;
-use std::collections::HashMap;
 
 use hdf5_pure_core::AttrValue;
 use hdf5_pure_core::FormatError;
@@ -29,8 +29,8 @@ pub fn attrs_to_map(
     source: &(impl Source + ?Sized),
     widths: FormatWidths,
     addresses: AddressMap,
-) -> Result<HashMap<String, AttrValue>, Error> {
-    let mut map = HashMap::new();
+) -> Result<BTreeMap<String, AttrValue>, Error> {
+    let mut map = BTreeMap::new();
     for attr in attrs {
         match decode_attr_value(attr, source, widths, addresses).map_err(|source| {
             Error::AttributeDecode {

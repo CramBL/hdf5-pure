@@ -1,6 +1,6 @@
 //! Committed datatype inspection and in-place creation restrictions.
 
-use std::collections::HashMap;
+use std::collections::BTreeMap;
 
 use hdf5_pure::CompoundMember;
 use hdf5_pure::DatatypeMemberName;
@@ -148,8 +148,8 @@ fn file_builder_counts_committed_datatype_references_from_all_attribute_owners()
     let group = file.group("group").unwrap();
     let dataset = file.dataset("dataset").unwrap();
     assert_eq!(root.named_datatype_references("string").unwrap(), 4);
-    let expected_datatypes = HashMap::from([("label".into(), datatype)]);
-    let expected_attributes = HashMap::from([("label".into(), value)]);
+    let expected_datatypes = BTreeMap::from([("label".into(), datatype)]);
+    let expected_attributes = BTreeMap::from([("label".into(), value)]);
     for (datatypes, attributes) in [
         (root.attr_datatypes().unwrap(), root.attrs().unwrap()),
         (group.attr_datatypes().unwrap(), group.attrs().unwrap()),

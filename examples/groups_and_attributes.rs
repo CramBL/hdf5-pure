@@ -7,6 +7,8 @@
 //! cargo run --example groups_and_attributes
 //! ```
 
+use std::collections::BTreeMap;
+
 use hdf5_pure::{AttrValue, File, FileBuilder};
 
 fn main() {
@@ -73,14 +75,12 @@ fn sorted(mut v: Vec<String>) -> Vec<String> {
     v
 }
 
-fn print_attrs(attrs: &std::collections::HashMap<String, AttrValue>) {
+fn print_attrs(attrs: &BTreeMap<String, AttrValue>) {
     print_attrs_indented(attrs, "  ");
 }
 
-fn print_attrs_indented(attrs: &std::collections::HashMap<String, AttrValue>, indent: &str) {
-    let mut names: Vec<_> = attrs.keys().collect();
-    names.sort();
-    for name in names {
-        println!("{indent}{name} = {:?}", attrs[name]);
+fn print_attrs_indented(attrs: &BTreeMap<String, AttrValue>, indent: &str) {
+    for (name, value) in attrs {
+        println!("{indent}{name} = {value:?}");
     }
 }

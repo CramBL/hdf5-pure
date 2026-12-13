@@ -119,6 +119,7 @@
 //! final layout checks and emission. [`repack`](fn@repack) opens the source with positioned I/O
 //! and reads it on demand.
 
+use alloc::collections::BTreeMap;
 use std::collections::BTreeSet;
 use std::io::Write;
 use std::path::Path;
@@ -1503,7 +1504,7 @@ fn copy_attrs<S, F>(
 ) -> Result<(), Error>
 where
     S: AttrSink + ?Sized,
-    F: FnOnce() -> Result<std::collections::HashMap<String, AttrValue>, Error>,
+    F: FnOnce() -> Result<BTreeMap<String, AttrValue>, Error>,
 {
     // An attribute naming a committed (`H5Tcommit`) datatype is re-pointed at the
     // same type in the output, exactly as a dataset's committed element type is.
@@ -1533,7 +1534,7 @@ where
     let decoded = if any_needs_decoding {
         decode()?
     } else {
-        std::collections::HashMap::new()
+        BTreeMap::new()
     };
 
     for (message, committed_datatype_target) in messages {

@@ -1,6 +1,6 @@
 #![cfg(feature = "__libhdf5-1.10")]
 
-use std::collections::{BTreeMap, HashMap};
+use std::collections::BTreeMap;
 use std::path::Path;
 use std::str::FromStr;
 
@@ -35,7 +35,7 @@ fn ordered_attribute_batches_preserve_values_and_creation_indices(
     let directory = tempfile::tempdir().unwrap();
     let path = directory.path().join("attribute-batch.h5");
     create_fixture(&path, owner, AttrCreationOrder::Indexed, 8, 6, 1);
-    let mut expected = HashMap::new();
+    let mut expected = BTreeMap::new();
     {
         let file = File::open_rw(&path).unwrap();
         owner.set_attribute(
@@ -151,7 +151,7 @@ fn compact_attribute_edits_use_stored_policy(
     let path = directory.path().join("policy.h5");
     create_fixture(&path, owner, order, maximum, minimum, initial);
     let before = inspect_storage(&path, owner, initial > usize::from(maximum), order, initial);
-    let mut expected_values: HashMap<String, AttrValue> = (0..initial)
+    let mut expected_values: BTreeMap<String, AttrValue> = (0..initial)
         .map(|index| {
             (
                 attr_name(index),
@@ -258,7 +258,7 @@ fn oversized_attributes_override_compact_policy(
     );
     assert_eq!(
         owner.attributes(&File::open(&path).unwrap()),
-        HashMap::from([
+        BTreeMap::from([
             ("a000".to_string(), AttrValue::I64(0)),
             ("large".to_string(), AttrValue::I64Array(value.clone())),
         ])
@@ -306,7 +306,7 @@ fn dense_attribute_deletions_use_stored_policy(
     let path = directory.path().join("reversion.h5");
     create_fixture(&path, owner, order, maximum, minimum, initial);
     let policy = inspect_storage(&path, owner, true, order, initial);
-    let initial_values: HashMap<_, _> = (0..initial)
+    let initial_values: BTreeMap<_, _> = (0..initial)
         .map(|index| {
             (
                 attr_name(index),
@@ -351,7 +351,7 @@ fn dense_attribute_deletions_use_stored_policy(
     let surviving: Vec<_> = (0..initial)
         .filter(|index| removed.binary_search(index).is_err())
         .collect();
-    let mut expected_values: HashMap<_, _> = surviving
+    let mut expected_values: BTreeMap<_, _> = surviving
         .iter()
         .map(|&index| {
             (
@@ -469,7 +469,7 @@ fn oversized_survivor_keeps_dense_attribute_storage(
     drop(location);
     native.close().unwrap();
     let policy = inspect_storage(&path, owner, true, order, 10);
-    let mut expected: HashMap<_, _> = (0..9)
+    let mut expected: BTreeMap<_, _> = (0..9)
         .map(|index| {
             (
                 attr_name(index),
@@ -972,7 +972,7 @@ fn repack_keeps_an_oversized_survivor_dense_until_it_is_removed(
     );
     assert_eq!(
         owner.attributes(&File::open(&destination).unwrap()),
-        HashMap::from([
+        BTreeMap::from([
             ("a032".into(), AttrValue::I64(32)),
             ("huge".into(), AttrValue::I64Array(data.clone()))
         ])
@@ -1207,7 +1207,7 @@ fn shared_attributes_reject_edits_without_changing_file_bytes(#[case] dense: boo
     } else {
         AttrValue::I64(17)
     };
-    let expected = HashMap::from([("shared".into(), value)]);
+    let expected = BTreeMap::from([("shared".into(), value)]);
     for name in ["g0", "g1"] {
         assert_eq!(
             File::open(&path)
@@ -1594,7 +1594,7 @@ impl Owner {
         }
     }
 
-    fn attributes(self, file: &File) -> HashMap<String, AttrValue> {
+    fn attributes(self, file: &File) -> BTreeMap<String, AttrValue> {
         match self {
             Self::Dataset => file.dataset(self.path()).unwrap().attrs().unwrap(),
             Self::Group | Self::Root => file.group(self.path()).unwrap().attrs().unwrap(),
