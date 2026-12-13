@@ -7,11 +7,13 @@ use alloc::vec::Vec;
 use core::num::{NonZeroU32, NonZeroUsize};
 
 use hdf5_pure_core::__private::StoredAddressExt;
+#[cfg(test)]
 use hdf5_pure_core::FillTime;
 use hdf5_pure_core::LengthWidth;
 use hdf5_pure_core::MaxExtent;
 use hdf5_pure_core::OffsetWidth;
 use hdf5_pure_core::StoredAddress;
+#[cfg(test)]
 use hdf5_pure_data::__private::ChunkTraversal;
 use hdf5_pure_data::__private::EncodedChunk;
 use hdf5_pure_data::__private::EncodedChunkPayload;
@@ -22,6 +24,7 @@ use hdf5_pure_filter::__private::ChunkContext;
 use hdf5_pure_format::__private::ChunkIndexV4;
 use hdf5_pure_format::__private::ChunkRecord;
 use hdf5_pure_format::__private::ChunkedLayoutFlags;
+#[cfg(test)]
 use hdf5_pure_format::__private::Encode;
 use hdf5_pure_format::__private::ExtensibleArrayCreationParameters;
 use hdf5_pure_format::__private::FIXED_ARRAY_PAGE_BITS;
@@ -60,6 +63,7 @@ pub(super) const DEFAULT_WIDTHS: FormatWidths = FormatWidths {
 };
 
 /// A buffered chunk region and its object-header messages for test fixtures.
+#[cfg(test)]
 pub struct ChunkedDataResult {
     /// Encoded chunk payloads followed by their index bytes.
     pub data_bytes: Vec<u8>,
@@ -82,6 +86,7 @@ pub struct ChunkedDataResult {
 /// [`u64::MAX`]. Returns [`FormatError::ValueTooLargeForPlatform`] if the chunk count or full
 /// chunk byte length exceeds [`usize::MAX`]. Returns [`FormatError::UnreadableFillValue`] if
 /// an edge chunk needs padding and `fill` is unknown.
+#[cfg(test)]
 pub fn split_into_chunks(
     raw_data: &[u8],
     shape: &[u64],
@@ -311,6 +316,7 @@ impl<'a> ChunkedLayout<'a> {
     }
 
     /// Returns the encoded length of the Data Layout message in bytes.
+    #[cfg(test)]
     pub fn encoded_size(&self) -> usize {
         self.as_prepared().encoded_size()
     }
@@ -509,22 +515,26 @@ impl CompressedChunkSet {
     }
 
     /// Returns `true` if the dataset has a filter pipeline.
+    #[cfg(test)]
     pub fn has_filters(&self) -> bool {
         self.has_filters
     }
 
     /// Returns the chunk indexing type and allocation state selected for this set.
+    #[cfg(test)]
     pub fn kind(&self) -> ChunkIndexKind {
         self.kind
     }
 
     /// Returns the logical index slot of each chunk in [`Self::chunks`] order.
+    #[cfg(test)]
     pub fn slot_of_chunk(&self) -> &[u64] {
         &self.slot_of_chunk
     }
 
     /// Returns the number of logical slots the chunk index spans, or `0` for layouts without a
     /// positional index.
+    #[cfg(test)]
     pub fn slot_span(&self) -> u64 {
         self.index_slots
     }
@@ -893,6 +903,13 @@ impl EmptyChunkIndex {
     ///
     /// Propagates slot errors from [`IndexSlots::new`] and planning, encoding, and callback errors
     /// from [`ArrayMeasure::write_consecutive`].
+    #[cfg_attr(
+        not(any(feature = "std", test)),
+        expect(
+            dead_code,
+            reason = "reached by `file_writer::preparation` for `repack_into`, `repack::fs`, and portable tests"
+        )
+    )]
     pub fn write_at<E>(
         self,
         address: StoredAddress,
@@ -914,6 +931,13 @@ impl EmptyChunkIndex {
     ///
     /// Returns slot errors from [`IndexSlots::new`] and planning, placement, encoding, and
     /// callback errors from [`ArrayMeasure::write_at`].
+    #[cfg_attr(
+        not(any(feature = "std", test)),
+        expect(
+            dead_code,
+            reason = "reached by `file_writer::preparation` for `repack_into`, `repack::fs`, and portable tests"
+        )
+    )]
     pub fn write_blocks_at<E>(
         self,
         addresses: &[StoredAddress],
@@ -1001,6 +1025,7 @@ pub fn measure_chunked_header(
 /// is larger than [`u32::MAX`] bytes, including a chunk of an unallocated dataset. Returns the
 /// errors of [`ChunkOptions::build_pipeline`] for the filters, and of
 /// [`EncodedChunk::encode_dataset`] for the chunks.
+#[cfg(test)]
 pub fn compress_chunks(
     widths: FormatWidths,
     raw_data: &[u8],
@@ -1409,6 +1434,7 @@ pub fn plan_chunked_at(
 /// # Errors
 ///
 /// Returns [`EmissionError::Writer`] with the error from [`ByteWriter::put`] if a write fails.
+#[cfg(test)]
 pub fn emit_chunked_data<W: ByteWriter>(
     writer: &mut W,
     plan: &ChunkedPlan<'_>,
@@ -1498,6 +1524,7 @@ pub struct ChunkedHeader<'a> {
 ///
 /// Returns [`FormatError::ValueTooLargeForPlatform`] if the region length exceeds [`usize::MAX`].
 /// Propagates the errors of [`plan_chunked_at`].
+#[cfg(test)]
 pub fn assemble_chunked_at(
     set: &CompressedChunkSet,
     data_address: StoredAddress,

@@ -457,11 +457,7 @@ impl FileBuilder {
     }
 }
 
-/// Internal root-group attribute and streaming operations of [`FileBuilder`] shared across
-/// workspace crates.
-///
-/// Workspace crates import this trait from the hidden `__private` module, outside the supported
-/// public API.
+/// Crate-internal root-group attribute and streaming operations for [`FileBuilder`].
 pub trait FileBuilderExt: Sized {
     /// Attaches an encoded attribute message to the root group, written as given except for its
     /// datatype location.
@@ -501,6 +497,13 @@ pub trait FileBuilderExt: Sized {
     /// Returns [`EmissionError::Format`] if planning or serialization fails, including capacity
     /// errors from [`ByteWriter::reserve`]. Returns [`EmissionError::Writer`] with the original
     /// output error if a write fails. Either kind of failure can leave partially written output.
+    #[cfg_attr(
+        not(any(feature = "std", test)),
+        expect(
+            dead_code,
+            reason = "reached by `FileBuilder::finish_to`, `FileBuilder::write`, and portable tests"
+        )
+    )]
     fn finish_to_writer<W: ByteWriter>(self, writer: &mut W)
     -> Result<(), EmissionError<W::Error>>;
 }

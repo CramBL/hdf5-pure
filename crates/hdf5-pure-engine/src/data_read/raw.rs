@@ -41,7 +41,7 @@ pub(crate) fn read_raw_data(
 ///
 /// Returns [`FormatError::UnsupportedVirtualLayout`] for a nonempty dataset with virtual storage,
 /// and errors from [`RawReadSpec::byte_len`], [`StoredBytes::borrow_range`],
-/// [`hdf5_pure_data::__private::FillPattern::buffer`], or [`chunked_read::read_chunked_data`].
+/// [`hdf5_pure_data::__private::FillPattern::buffer`], or `chunked_read::read_chunked_data`.
 pub fn read_raw_data_full(
     file_data: StoredBytes<'_>,
     spec: RawReadSpec<'_>,

@@ -51,6 +51,13 @@ impl Allocation {
     /// # Errors
     ///
     /// Returns the address errors of [`Reservation::new`].
+    #[cfg_attr(
+        not(any(feature = "std", test)),
+        expect(
+            dead_code,
+            reason = "reached by `file_writer::source` for `repack_into`, `repack::fs`, and portable tests"
+        )
+    )]
     pub(super) fn reservation<T>(
         &self,
         base: BaseAddress,
@@ -153,6 +160,13 @@ impl DataMeasure {
     }
 
     /// Returns scalar geometry for an allocated array with no stored chunks.
+    #[cfg_attr(
+        not(any(feature = "std", test)),
+        expect(
+            dead_code,
+            reason = "reached by `file_writer::source` for `repack_into`, `repack::fs`, and portable tests"
+        )
+    )]
     pub(super) fn empty_index(&self) -> Option<EmptyChunkIndex> {
         match &self.array {
             Some(ArrayMeasure::Empty(index)) => Some(*index),
@@ -589,6 +603,13 @@ pub(super) struct ArrayAllocation {
     /// Stored block addresses in [`ArrayMeasure::visit_blocks`] order.
     pub(super) addresses: Vec<StoredAddress>,
     /// The exclusive end of the last complete block, before any trailing page padding.
+    #[cfg_attr(
+        not(any(feature = "std", test)),
+        expect(
+            dead_code,
+            reason = "read by `ArrayAllocation::reservation` for `repack_into`, `repack::fs`, and portable tests"
+        )
+    )]
     end: StoredAddress,
 }
 
@@ -641,6 +662,13 @@ impl ArrayAllocation {
     ///
     /// Returns [`FormatError::Internal`] if placements are empty or the end precedes the first
     /// block. Propagates physical address errors from [`Reservation::new`].
+    #[cfg_attr(
+        not(any(feature = "std", test)),
+        expect(
+            dead_code,
+            reason = "reached by `file_writer::source` for `repack_into`, `repack::fs`, and portable tests"
+        )
+    )]
     pub(super) fn reservation<T>(
         &self,
         base: BaseAddress,
