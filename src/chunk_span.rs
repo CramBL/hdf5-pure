@@ -2,9 +2,10 @@
 
 pub(crate) use hdf5_pure_io::__private::ChunkSpanReader;
 
-#[cfg(all(test, feature = "std"))]
+#[cfg(test)]
 mod tests {
     use alloc::vec;
+    #[cfg(feature = "std")]
     use std::io::Cursor;
 
     use hdf5_pure_core::__private::ReadAt;
@@ -14,7 +15,9 @@ mod tests {
 
     use super::ChunkSpanReader;
     use crate::address::{AddressMap, BaseAddress, BaseAddressExt, ImageBounds};
-    use crate::source::{self, BytesSource, PhysicalBytes, ReadSeekSource};
+    #[cfg(feature = "std")]
+    use crate::source::ReadSeekSource;
+    use crate::source::{self, BytesSource, PhysicalBytes};
 
     #[rstest]
     #[case::zero_base(0, 0)]
@@ -37,8 +40,11 @@ mod tests {
         assert_span_bytes(&PhysicalBytes::new(&data, addresses).stored().unwrap());
         let raw = BytesSource::new(&data);
         assert_span_bytes(&source::stored_view(&raw, addresses));
-        let raw = ReadSeekSource::new(Cursor::new(&data)).unwrap();
-        assert_span_bytes(&source::stored_view(&raw, addresses));
+        #[cfg(feature = "std")]
+        {
+            let raw = ReadSeekSource::new(Cursor::new(&data)).unwrap();
+            assert_span_bytes(&source::stored_view(&raw, addresses));
+        }
     }
 
     fn assert_span_bytes(source: &impl ReadAt<StoredAddress>) {

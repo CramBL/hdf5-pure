@@ -36,7 +36,7 @@ use crate::address::StoredAddressExt;
 use crate::attribute_info::AttributeInfoMessage;
 use crate::attribute_request::PreparedAttributes;
 use crate::chunk_index;
-use crate::chunked_read::{self, LogicalChunkSize};
+use crate::chunked_read;
 use crate::chunked_write::ChunkArrayGeometry;
 use crate::chunked_write::ChunkedHeader;
 use crate::chunked_write::ChunkedLayout;
@@ -49,6 +49,7 @@ use crate::chunked_write::{
     self, ChunkIndexKind, ChunkMeta, ChunkOptions, ChunkProvider, StorageAllocation,
 };
 use crate::convert::Narrow;
+use crate::data_geometry::LogicalChunkSize;
 use crate::data_layout::ChunkedLayoutFlags;
 use crate::data_layout::{ChunkIndexLayout, DataLayout};
 use crate::dataset_request::{

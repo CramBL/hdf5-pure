@@ -6,15 +6,10 @@
 //! those reads list the chunks without reading the chunk index from the file. The cache keeps
 //! decompressed chunks within the byte and slot budgets of a [`ChunkCacheConfig`].
 
-#[cfg(not(feature = "std"))]
-extern crate alloc;
-
+use alloc::sync::Arc;
+use alloc::vec::Vec;
 use core::fmt::Debug;
 use core::ops::DerefMut;
-
-use alloc::sync::Arc;
-#[cfg(not(feature = "std"))]
-use alloc::vec::Vec;
 
 #[cfg(feature = "std")]
 use std::sync::Mutex;
@@ -828,6 +823,7 @@ impl<T> CacheLock<T> for Mutex<T> {
 
 #[cfg(test)]
 mod tests {
+    use alloc::vec;
     use core::marker::PhantomData;
 
     use rstest::rstest;
@@ -853,7 +849,7 @@ mod tests {
     }
 
     #[rstest]
-    #[case::std_mutex(STD_MUTEX)]
+    #[cfg_attr(feature = "std", case::std_mutex(STD_MUTEX))]
     #[case::nosync_mutex(NOSYNC_MUTEX)]
     fn a_retained_index_serves_later_reads_without_a_load<L: CacheLock<CacheInner>>(
         #[case] _lock: PhantomData<L>,
@@ -870,7 +866,7 @@ mod tests {
     }
 
     #[rstest]
-    #[case::std_mutex(STD_MUTEX)]
+    #[cfg_attr(feature = "std", case::std_mutex(STD_MUTEX))]
     #[case::nosync_mutex(NOSYNC_MUTEX)]
     fn a_failed_load_retains_no_index<L: CacheLock<CacheInner>>(#[case] _lock: PhantomData<L>) {
         let cache = ChunkCache::<L>::new();
@@ -895,7 +891,7 @@ mod tests {
     }
 
     #[rstest]
-    #[case::std_mutex(STD_MUTEX)]
+    #[cfg_attr(feature = "std", case::std_mutex(STD_MUTEX))]
     #[case::nosync_mutex(NOSYNC_MUTEX)]
     fn decompressed_cache_hit<L: CacheLock<CacheInner>>(#[case] _lock: PhantomData<L>) {
         let cache = ChunkCache::<L>::new();
@@ -905,7 +901,7 @@ mod tests {
     }
 
     #[rstest]
-    #[case::std_mutex(STD_MUTEX)]
+    #[cfg_attr(feature = "std", case::std_mutex(STD_MUTEX))]
     #[case::nosync_mutex(NOSYNC_MUTEX)]
     fn lru_eviction_by_slots<L: CacheLock<CacheInner>>(#[case] _lock: PhantomData<L>) {
         let cache = ChunkCache::<L>::with_capacity(1024 * 1024, 2); // max 2 slots
@@ -927,7 +923,7 @@ mod tests {
     }
 
     #[rstest]
-    #[case::std_mutex(STD_MUTEX)]
+    #[cfg_attr(feature = "std", case::std_mutex(STD_MUTEX))]
     #[case::nosync_mutex(NOSYNC_MUTEX)]
     fn lru_eviction_by_bytes<L: CacheLock<CacheInner>>(#[case] _lock: PhantomData<L>) {
         let cache = ChunkCache::<L>::with_capacity(50, 100); // 50 bytes max
@@ -943,7 +939,7 @@ mod tests {
     }
 
     #[rstest]
-    #[case::std_mutex(STD_MUTEX)]
+    #[cfg_attr(feature = "std", case::std_mutex(STD_MUTEX))]
     #[case::nosync_mutex(NOSYNC_MUTEX)]
     fn put_decompressed_slice_only_copies_when_admitted<L: CacheLock<CacheInner>>(
         #[case] _lock: PhantomData<L>,
@@ -968,7 +964,7 @@ mod tests {
     /// stops, rather than spending a copy per chunk to evict what it just
     /// stored. A later pass is free to replace all of it.
     #[rstest]
-    #[case::std_mutex(STD_MUTEX)]
+    #[cfg_attr(feature = "std", case::std_mutex(STD_MUTEX))]
     #[case::nosync_mutex(NOSYNC_MUTEX)]
     fn a_pass_fills_the_cache_and_then_stops_evicting_itself<L: CacheLock<CacheInner>>(
         #[case] _lock: PhantomData<L>,
@@ -1007,7 +1003,7 @@ mod tests {
     /// every chunk decompresses to the same length. So this exercises the cache
     /// directly: two small chunks, then one that needs the room of both.
     #[rstest]
-    #[case::std_mutex(STD_MUTEX)]
+    #[cfg_attr(feature = "std", case::std_mutex(STD_MUTEX))]
     #[case::nosync_mutex(NOSYNC_MUTEX)]
     fn evictions_count_chunks_dropped_not_admissions_that_dropped_them<L: CacheLock<CacheInner>>(
         #[case] _lock: PhantomData<L>,
@@ -1037,7 +1033,7 @@ mod tests {
     /// are what it takes to see this, which no single read produces; the cache
     /// API hands them out directly, so this needs no threads.
     #[rstest]
-    #[case::std_mutex(STD_MUTEX)]
+    #[cfg_attr(feature = "std", case::std_mutex(STD_MUTEX))]
     #[case::nosync_mutex(NOSYNC_MUTEX)]
     fn an_lru_hit_does_not_release_a_chunk_of_another_pass_to_it<L: CacheLock<CacheInner>>(
         #[case] _lock: PhantomData<L>,
@@ -1068,7 +1064,7 @@ mod tests {
     /// silently turn the windowed reader's plain-LRU admission into fill-once and
     /// lose it the boundary chunk its successor window needs.
     #[rstest]
-    #[case::std_mutex(STD_MUTEX)]
+    #[cfg_attr(feature = "std", case::std_mutex(STD_MUTEX))]
     #[case::nosync_mutex(NOSYNC_MUTEX)]
     fn a_pass_marked_lru_evicts_its_own_chunks<L: CacheLock<CacheInner>>(
         #[case] _lock: PhantomData<L>,
@@ -1094,7 +1090,7 @@ mod tests {
     /// slots and then finding the rest untouchable would leave the cache holding
     /// less and storing nothing — a chunk dropped for no one.
     #[rstest]
-    #[case::std_mutex(STD_MUTEX)]
+    #[cfg_attr(feature = "std", case::std_mutex(STD_MUTEX))]
     #[case::nosync_mutex(NOSYNC_MUTEX)]
     fn a_pass_that_cannot_make_room_evicts_nothing<L: CacheLock<CacheInner>>(
         #[case] _lock: PhantomData<L>,
@@ -1121,7 +1117,7 @@ mod tests {
     /// The same rule on the borrowed entry point, where it also decides whether
     /// the chunk is copied at all.
     #[rstest]
-    #[case::std_mutex(STD_MUTEX)]
+    #[cfg_attr(feature = "std", case::std_mutex(STD_MUTEX))]
     #[case::nosync_mutex(NOSYNC_MUTEX)]
     fn a_full_pass_does_not_copy_the_chunk_it_cannot_store<L: CacheLock<CacheInner>>(
         #[case] _lock: PhantomData<L>,
@@ -1138,7 +1134,7 @@ mod tests {
     }
 
     #[rstest]
-    #[case::std_mutex(STD_MUTEX)]
+    #[cfg_attr(feature = "std", case::std_mutex(STD_MUTEX))]
     #[case::nosync_mutex(NOSYNC_MUTEX)]
     fn oversized_chunk_not_cached<L: CacheLock<CacheInner>>(#[case] _lock: PhantomData<L>) {
         let cache = ChunkCache::<L>::with_capacity(10, 16);
@@ -1147,7 +1143,7 @@ mod tests {
     }
 
     #[rstest]
-    #[case::std_mutex(STD_MUTEX)]
+    #[cfg_attr(feature = "std", case::std_mutex(STD_MUTEX))]
     #[case::nosync_mutex(NOSYNC_MUTEX)]
     fn disabled_cache_retains_no_index_or_chunks<L: CacheLock<CacheInner>>(
         #[case] _lock: PhantomData<L>,
@@ -1178,7 +1174,7 @@ mod tests {
     }
 
     #[rstest]
-    #[case::std_mutex(STD_MUTEX)]
+    #[cfg_attr(feature = "std", case::std_mutex(STD_MUTEX))]
     #[case::nosync_mutex(NOSYNC_MUTEX)]
     fn clear_resets_everything<L: CacheLock<CacheInner>>(#[case] _lock: PhantomData<L>) {
         let cache = ChunkCache::<L>::new();
@@ -1194,7 +1190,7 @@ mod tests {
     }
 
     #[rstest]
-    #[case::std_mutex(STD_MUTEX)]
+    #[cfg_attr(feature = "std", case::std_mutex(STD_MUTEX))]
     #[case::nosync_mutex(NOSYNC_MUTEX)]
     fn duplicate_insert_is_noop<L: CacheLock<CacheInner>>(#[case] _lock: PhantomData<L>) {
         let cache = ChunkCache::<L>::new();
@@ -1204,6 +1200,7 @@ mod tests {
         assert_eq!(cache.stats().cached_bytes(), 3);
     }
 
+    #[cfg(feature = "std")]
     #[test]
     fn the_cache_over_the_std_mutex_is_send_and_sync() {
         fn assert_send_sync<T: Send + Sync>() {}
@@ -1226,6 +1223,7 @@ mod tests {
         <ChunkCache<nosync::Mutex<CacheInner>> as AmbiguousIfSync<_>>::check();
     }
 
+    #[cfg(feature = "std")]
     const STD_MUTEX: PhantomData<std::sync::Mutex<CacheInner>> = PhantomData;
     const NOSYNC_MUTEX: PhantomData<nosync::Mutex<CacheInner>> = PhantomData;
 }
