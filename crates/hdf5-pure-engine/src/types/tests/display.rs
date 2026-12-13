@@ -4,15 +4,20 @@ use alloc::string::{String, ToString};
 use alloc::vec;
 use alloc::vec::Vec;
 
+use hdf5_pure_core::__private::DISPLAY_MAX_MEMBERS;
+use hdf5_pure_core::CharacterSet;
 use hdf5_pure_core::CompoundMember;
+use hdf5_pure_core::Datatype;
+use hdf5_pure_core::DatatypeByteOrder;
 use hdf5_pure_core::DatatypeMemberName;
+use hdf5_pure_core::FixedPointType;
+use hdf5_pure_core::FloatingPointLayout;
+use hdf5_pure_core::FloatingPointType;
+use hdf5_pure_core::StringPadding;
+use hdf5_pure_core::TimeType;
 use rstest::rstest;
 
-use crate::datatype::layout::FloatingPointLayout;
-use crate::datatype::{CharacterSet, Datatype, StringPadding};
-use crate::display::DISPLAY_MAX_MEMBERS;
 use crate::types::dtype::{self, DType};
-use crate::{DatatypeByteOrder, FixedPointType, FloatingPointType, TimeType};
 
 #[rstest]
 #[case::fixed_point(Datatype::FixedPoint(FixedPointType::new(u32::MAX, DatatypeByteOrder::LittleEndian, true, 0, 1).unwrap()), "other(i34359738360(bits 0..1))")]

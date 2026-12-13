@@ -1,16 +1,24 @@
+use hdf5_pure_core::__private::BaseAddressExt;
+use hdf5_pure_core::BaseAddress;
+use hdf5_pure_core::CharacterSet;
+use hdf5_pure_core::Datatype;
 use hdf5_pure_core::FixedPointType;
+use hdf5_pure_core::FormatError;
+use hdf5_pure_core::LengthWidth;
+use hdf5_pure_core::OffsetWidth;
+use hdf5_pure_core::StringPadding;
 use hdf5_pure_core::VariableLengthType;
+use hdf5_pure_format::__private::AttributeMessage;
+use hdf5_pure_format::__private::Dataspace;
+use hdf5_pure_format::__private::DataspaceType;
+use hdf5_pure_format::__private::DatatypeLocation;
+use hdf5_pure_format::__private::FormatWidths;
+use hdf5_pure_io::__private::BytesSource;
+use hdf5_pure_metadata::__private::AddressMap;
 use rstest::rstest;
 
-use crate::address::{AddressMap, BaseAddress, BaseAddressExt};
-use crate::attribute::AttributeMessage;
-use crate::dataspace::{Dataspace, DataspaceType};
-use crate::datatype::{CharacterSet, Datatype, StringPadding};
-use crate::error::{Error, FormatError};
-use crate::shared_message::DatatypeLocation;
-use crate::source::BytesSource;
+use crate::error::Error;
 use crate::types::facade;
-use crate::width::{FormatWidths, LengthWidth, OffsetWidth};
 
 #[rstest]
 #[case::numeric(Datatype::FixedPoint(FixedPointType::i16()), vec![], FormatError::DataSizeMismatch { expected: 2, actual: 0 })]

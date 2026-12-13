@@ -1,17 +1,20 @@
 //! High-level attribute map decoding over [`Source`] and the global heap.
 
+use alloc::string::String;
 use std::collections::HashMap;
-use std::string::String;
 
+use hdf5_pure_core::AttrValue;
+use hdf5_pure_core::FormatError;
+use hdf5_pure_core::Source;
 use hdf5_pure_data::__private::{self as data, DecodedAttrValue};
+use hdf5_pure_format::__private::AttributeMessage;
+use hdf5_pure_format::__private::FormatWidths;
+use hdf5_pure_io::__private::SourceReader;
+use hdf5_pure_metadata::__private::AddressMap;
+use hdf5_pure_metadata::__private::ImageFormat;
+use hdf5_pure_metadata::__private::global_heap;
 
-use crate::AttrValue;
-use crate::address::{AddressMap, ImageFormat};
-use crate::attribute::AttributeMessage;
-use crate::error::{Error, FormatError};
-use crate::global_heap;
-use crate::source::{Source, SourceReader};
-use crate::width::FormatWidths;
+use crate::error::Error;
 
 /// Decodes a slice of attribute messages into a name-to-value map.
 ///
@@ -21,7 +24,7 @@ use crate::width::FormatWidths;
 ///
 /// Returns [`Error::AttributeDecode`] with the failing attribute's name if
 /// decoding any supported attribute fails.
-pub(crate) fn attrs_to_map(
+pub fn attrs_to_map(
     attrs: &[AttributeMessage],
     source: &(impl Source + ?Sized),
     widths: FormatWidths,

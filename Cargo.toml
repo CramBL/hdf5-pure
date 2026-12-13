@@ -42,11 +42,6 @@ members = ["crates/*"]
 exclude = ["fuzz"]
 resolver = "3"
 
-# Ignore workspace dependencies with no workspace consumer and empty crate shells.
-[workspace.metadata.cargo-shear]
-ignored = ["hdf5-pure-engine"]
-ignored-paths = ["crates/hdf5-pure-engine/src/__private.rs"]
-
 # The metadata every published crate shares. The release tooling writes the version here and below.
 [workspace.package]
 version = "0.48.0"
@@ -368,30 +363,41 @@ unescaped_backticks = "deny"
 
 [features]
 default = ["std", "checksum", "deflate"]
-std = ["dep:hdf5-pure-fs", "hdf5-pure-filter/std", "hdf5-pure-io/std"]
-checksum = ["hdf5-pure-format/checksum", "hdf5-pure-metadata/checksum"]
+std = [
+    "dep:hdf5-pure-fs",
+    "hdf5-pure-engine/fs",
+    "hdf5-pure-filter/std",
+    "hdf5-pure-io/std",
+]
+checksum = [
+    "hdf5-pure-engine/checksum",
+    "hdf5-pure-format/checksum",
+    "hdf5-pure-metadata/checksum",
+]
 deflate = [
     "hdf5-pure-data/deflate",
+    "hdf5-pure-engine/deflate",
     "hdf5-pure-filter/deflate",
     "hdf5-pure-metadata/deflate",
 ]
 fast-deflate = [
     "deflate",
     "hdf5-pure-data/fast-deflate",
+    "hdf5-pure-engine/fast-deflate",
     "hdf5-pure-filter/fast-deflate",
     "hdf5-pure-metadata/fast-deflate",
 ]
-provenance = ["dep:sha2"]
+provenance = ["dep:sha2", "hdf5-pure-engine/provenance"]
 # Pure-Rust ZFP fixed-rate compression filter (HDF5 filter ID 32013).
 # Supports f32/f64/i32/i64 datasets in 1D–4D.
-zfp = ["hdf5-pure-data/zfp", "hdf5-pure-filter/zfp"]
+zfp = ["hdf5-pure-data/zfp", "hdf5-pure-engine/zfp", "hdf5-pure-filter/zfp"]
 # Ergonomic N-dimensional array I/O via the `ndarray` crate
 # (`DatasetBuilder::with_ndarray`, `Dataset::read_array`/`read_array_dyn`).
 # Requires `std` (it builds on the File/Dataset reader and writer APIs).
-ndarray = ["dep:ndarray", "std"]
+ndarray = ["dep:ndarray", "hdf5-pure-engine/ndarray", "std"]
 # Serde-based (de)serialization of MATLAB v7.3 .mat files.
 # Requires `std` (uses File/Group/Dataset reader APIs).
-serde = ["dep:serde", "std"]
+serde = ["dep:serde", "hdf5-pure-engine/serde", "std"]
 # `mat::ComplexElement` `impl`s for `num_complex::Complex<T>`, so the bulk array
 # helpers in `mat::complex` take the de-facto standard Rust complex type
 # directly.
@@ -400,6 +406,7 @@ num-complex = ["dep:num-complex", "serde"]
 [dependencies]
 hdf5-pure-core.workspace = true
 hdf5-pure-data.workspace = true
+hdf5-pure-engine.workspace = true
 hdf5-pure-filter.workspace = true
 hdf5-pure-format.workspace = true
 hdf5-pure-fs = { workspace = true, optional = true }

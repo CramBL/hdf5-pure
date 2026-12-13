@@ -2,25 +2,24 @@
 
 ## Layers
 
-The workspace separates HDF5 semantics, byte representation, and file execution. Every portable
-crate below the facade builds with `no_std` and `alloc` and performs no filesystem I/O under its
-default features. `hdf5-pure-filter`, `hdf5-pure-io`, and `hdf5-pure-engine` define an optional
-`std` feature, and `hdf5-pure-engine` defines an optional `fs` feature that enables
-`hdf5-pure-fs`. `hdf5-pure-fs` requires `std` and performs filesystem I/O. Each crate's README
-describes its scope in detail.
+The workspace separates HDF5 semantics, byte representation, and file execution into layers listed
+from bottom to top. Lower crates never depend upward. Every crate below `hdf5-pure` except
+`hdf5-pure-fs` builds with `no_std` and `alloc` and performs no filesystem I/O under its default
+features. `hdf5-pure-fs` requires `std` and performs filesystem I/O. See each crate's `Cargo.toml`
+and README for exact dependencies, optional features, and crate scope.
 
-| Package | Responsibility | Depends on |
-|---|---|---|
-| `hdf5-pure-core` | Shared public types, such as `FormatError`, datatypes, addresses, and the superblock | Nothing |
-| `hdf5-pure-space` | File-space allocation and free-space policy | core |
-| `hdf5-pure-format` | On-disk structures and their byte encodings | core |
-| `hdf5-pure-filter` | Filter algorithms and pipelines | core |
-| `hdf5-pure-metadata` | Metadata interpretation, traversal, resolution, and structural planning | core, format, filter |
-| `hdf5-pure-data` | Stored-value processing, selection, chunk planning, and output assembly | core, format, filter, metadata |
-| `hdf5-pure-io` | Portable storage I/O traits, caching, emission, and mutable byte images | core |
-| `hdf5-pure-fs` | OS file backends, deferred file creation, and advisory file locking | `hdf5-pure-core`, `hdf5-pure-io` |
-| `hdf5-pure-engine` | Portable HDF5 file reading, writing, editing, and repacking engine | core, space, format, filter, metadata, data, `hdf5-pure-io`, optional `hdf5-pure-fs` |
-| `hdf5-pure` | The public file API, storage access, editing, caching, durability, and MATLAB v7.3 support | core, space, format, filter, metadata, data, `hdf5-pure-io`, `hdf5-pure-fs` |
+| Package | Responsibility |
+|---|---|
+| `hdf5-pure-core` | Shared public types, such as `FormatError`, datatypes, addresses, and the superblock |
+| `hdf5-pure-space` | File-space allocation and free-space policy |
+| `hdf5-pure-format` | On-disk structures and their byte encodings |
+| `hdf5-pure-filter` | Filter algorithms and pipelines |
+| `hdf5-pure-metadata` | Metadata interpretation, traversal, resolution, and structural planning |
+| `hdf5-pure-data` | Stored-value processing, selection, chunk planning, and output assembly |
+| `hdf5-pure-io` | Portable storage I/O traits, caching, emission, and mutable byte images |
+| `hdf5-pure-fs` | OS file backends, deferred file creation, and advisory file locking |
+| `hdf5-pure-engine` | Portable HDF5 file reading, writing, editing, and repacking engine |
+| `hdf5-pure` | The public file API, storage access, editing, caching, durability, and MATLAB v7.3 support |
 
 The facade bridges the layers. It reads bytes from storage, turns persisted free-space managers
 into `hdf5-pure-space` state, has `hdf5-pure-format` encode what it writes, and owns
@@ -34,16 +33,18 @@ it. A change that breaks a supported public API follows [RELEASES.md](RELEASES.m
 ## API compatibility
 
 `hdf5-pure` is the stable public facade, and `hdf5-pure-core` is stable because it owns the
-types the facade re-exports. The other crates carry no compatibility guarantee. Each exports its
-implementation to the workspace through a hidden `__private` module. Apart from that module, the
-format crate's root re-exports only `hdf5-pure-core` items, and the other crate roots export
-nothing.
+shared types the facade re-exports. The other crates have no independent compatibility guarantee.
+Types that `hdf5-pure` re-exports from `hdf5-pure-engine` follow the facade's compatibility
+policy. Every crate below `hdf5-pure` exports its workspace-internal interfaces through a hidden
+`__private` module. Apart from that module, `hdf5-pure-core` exports shared public types,
+`hdf5-pure-engine` exports public engine types, `hdf5-pure-format` re-exports only
+`hdf5-pure-core` items, and the other crate roots export nothing.
 
-Public API of `hdf5-pure` never uses a type that an implementation crate owns. A shared type that
-needs a stable identity across crates belongs in `hdf5-pure-core`, and the facade re-exports it
-from there. Rust visibility, the `unnameable_types` lint, and review keep to this rule.
-`cargo-semver-checks` compares the stable crates with their last release, using the profiles in
-`scripts/api-profiles.toml`.
+The public API of `hdf5-pure` never exposes a type owned by an internal implementation crate. A
+shared type that needs a stable identity across crates belongs in `hdf5-pure-core`, and engine
+types belong in `hdf5-pure-engine`. The facade re-exports both. Rust visibility, the
+`unnameable_types` lint, and review keep to this rule. `cargo-semver-checks` compares the stable
+crates with their last release, using the profiles in `scripts/api-profiles.toml`.
 
 ## Test helpers
 

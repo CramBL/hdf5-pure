@@ -571,8 +571,6 @@ pub(crate) mod element;
 #[cfg(feature = "ndarray")]
 pub(crate) mod ndarray_support;
 
-#[cfg(feature = "std")]
-pub use error::{Error, HeapCompactionState};
 pub use hdf5_pure_core::AttributeInfoField;
 pub use hdf5_pure_core::EditStorageConflict;
 #[doc(inline)]
@@ -580,6 +578,9 @@ pub use hdf5_pure_core::FormatError;
 pub use hdf5_pure_core::OBJECT_HEADER_MESSAGE_MAX;
 #[cfg(feature = "std")]
 pub use hdf5_pure_core::TraversalLimit;
+#[cfg(feature = "std")]
+#[doc(inline)]
+pub use hdf5_pure_engine::{Error, HeapCompactionState};
 
 #[doc(inline)]
 pub use hdf5_pure_core::AddressRange;
@@ -622,7 +623,8 @@ pub use layout_info::{
 };
 
 #[cfg(feature = "std")]
-pub use file_lock::{FileLocking, WriteMarkPolicy};
+#[doc(inline)]
+pub use hdf5_pure_engine::{FileLocking, WriteMarkPolicy};
 
 pub use chunk_cache::{ChunkCacheConfig, ChunkCacheStats};
 
@@ -644,7 +646,8 @@ pub use source::ReadSeekSource;
 #[doc(inline)]
 pub use hdf5_pure_core::VlenStringReadOptions;
 
-pub use libver::LibVer;
+#[doc(inline)]
+pub use hdf5_pure_engine::LibVer;
 
 #[cfg(all(feature = "std", feature = "provenance"))]
 pub use provenance::VerifyResult;
@@ -652,7 +655,8 @@ pub use provenance::VerifyResult;
 #[doc(inline)]
 pub use hdf5_pure_core::AttrValue;
 #[cfg(feature = "std")]
-pub use types::DType;
+#[doc(inline)]
+pub use hdf5_pure_engine::DType;
 
 #[cfg(feature = "std")]
 pub use writer::FileBuilder;
@@ -672,16 +676,11 @@ pub use element::H5Element;
 #[doc(inline)]
 pub use hdf5_pure_core::FixedAscii;
 
-pub use scaleoffset::ScaleOffset;
+#[doc(inline)]
+pub use hdf5_pure_engine::ScaleOffset;
 
 pub use chunked_write::PartialEdgeFiltering;
 pub use dataset_create_properties::DatasetCreateProperties;
-pub use file_create_properties::FileCreateProperties;
-pub use free_sections::ReusableSpaceStats;
-pub use free_sections::{
-    FreeSection, FreeSections, FreeSpaceManagerRole, FreeSpaceManagerSections,
-    PersistedFreeSections,
-};
 #[doc(inline)]
 pub use hdf5_pure_core::DeflateLevel;
 #[doc(inline)]
@@ -695,9 +694,19 @@ pub use hdf5_pure_core::FileSpaceStrategy;
 pub use hdf5_pure_core::UserblockSize;
 #[cfg(feature = "zfp")]
 pub use hdf5_pure_core::ZfpRate;
-pub use link_phase_change::{
+#[doc(inline)]
+pub use hdf5_pure_engine::FileCreateProperties;
+#[doc(inline)]
+pub use hdf5_pure_engine::ReusableSpaceStats;
+#[doc(inline)]
+pub use hdf5_pure_engine::{
     CompactReversion, LinkPhaseChange, LinkPhaseChangeBuilder, LinkThresholds,
     LinkThresholdsBuilder,
+};
+#[doc(inline)]
+pub use hdf5_pure_engine::{
+    FreeSection, FreeSections, FreeSpaceManagerRole, FreeSpaceManagerSections,
+    PersistedFreeSections,
 };
 
 #[doc(inline)]

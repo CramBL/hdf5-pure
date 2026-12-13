@@ -29,6 +29,7 @@ fast-deflate = [
 zfp = ["hdf5-pure-data/zfp", "hdf5-pure-filter/zfp"]
 provenance = ["dep:sha2"]
 ndarray = ["dep:ndarray", "std"]
+serde = ["dep:serde"]
 
 [dependencies]
 hdf5-pure-core.workspace = true
@@ -40,19 +41,17 @@ hdf5-pure-io.workspace = true
 hdf5-pure-metadata.workspace = true
 hdf5-pure-space.workspace = true
 ndarray = { workspace = true, optional = true }
+serde = { version = "1", optional = true, default-features = false, features = ["derive"] }
 sha2 = { workspace = true, optional = true }
+
+[dev-dependencies]
+rstest.workspace = true
+tempfile.workspace = true
+test-util.workspace = true
 
 # Ignore declared dependencies with no source references.
 [package.metadata.cargo-shear]
 ignored = [
-    "hdf5-pure-core",
-    "hdf5-pure-data",
-    "hdf5-pure-filter",
-    "hdf5-pure-format",
-    "hdf5-pure-fs",
-    "hdf5-pure-io",
-    "hdf5-pure-metadata",
-    "hdf5-pure-space",
     "ndarray",
     "sha2",
 ]
