@@ -538,3 +538,6 @@ impl Default for FileBuilder {
         Self::new()
     }
 }
+
+#[cfg(test)]
+mod tests;
