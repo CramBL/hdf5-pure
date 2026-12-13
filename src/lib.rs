@@ -631,8 +631,8 @@ pub use superblock::Superblock;
 
 #[cfg(feature = "std")]
 pub use reader::{
-    Dataset, DatasetAccessProperties, File, FileAccessProperties, Group, Object,
-    PersistedFreeSpacePolicy, StagedGroup, is_hdf5, is_hdf5_bytes,
+    Dataset, DatasetAccessProperties, File, FileAccessProperties, Group, Object, StagedGroup,
+    is_hdf5, is_hdf5_bytes,
 };
 
 #[cfg(feature = "std")]
@@ -689,7 +689,9 @@ pub use hdf5_pure_engine::FileBuilder;
 pub use appender::{BufferedAppender, OwnedBufferedAppender};
 
 #[cfg(feature = "std")]
-pub use edit::{AppendBuilder, AppendOptions, LossyTailReencoding, SyncPolicy};
+pub use edit::{
+    AppendBuilder, AppendOptions, LossyTailReencoding, PersistedFreeSpacePolicy, SyncPolicy,
+};
 
 #[cfg(feature = "std")]
 pub use repack::{RepackOptions, repack, repack_into, repack_to_path};

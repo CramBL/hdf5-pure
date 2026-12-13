@@ -48,6 +48,7 @@ use crate::edit::AppendGeometry;
 use crate::edit::AppendOptions;
 use crate::edit::AppendTarget;
 use crate::edit::OpeningSession;
+use crate::edit::PersistedFreeSpacePolicy;
 use crate::edit::StagedChild;
 use crate::edit::StagedKind;
 use crate::edit::StagedMeta;
@@ -332,26 +333,6 @@ impl Source for SourceView<'_> {
             SourceView::Stream(s) => s.reset_metadata_cache_stats(),
         }
     }
-}
-
-/// The policy for recovering persisted free space during writable opening.
-///
-/// Configure this through [`FileAccessProperties::with_persisted_free_space_policy`]. The
-/// default is [`Tolerant`](Self::Tolerant). Read-only opening ignores this policy.
-#[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
-pub enum PersistedFreeSpacePolicy {
-    /// Rejects persisted managers whose metadata cannot be read or parsed.
-    ///
-    /// Parses every defined manager before recovering reusable sections. Header and section-list
-    /// checksums are verified regardless of the `checksum` feature. Overlapping free sections,
-    /// overlapping manager allocations, and extents beyond the logical end of file are rejected.
-    Strict,
-    /// Continues opening when persisted managers cannot be read or parsed.
-    ///
-    /// A manager parse failure prevents recovery of reusable sections. Invalid section extents
-    /// are skipped.
-    #[default]
-    Tolerant,
 }
 
 /// File-access properties applied when opening an HDF5 file.
