@@ -326,8 +326,6 @@ use crate::free_sections::PersistedManagerSet;
 use crate::free_sections::ReusableSpaceStats;
 use crate::free_space_manager;
 use crate::free_space_manager::PersistedSections;
-#[cfg(doc)]
-use crate::image::FileImage;
 #[cfg(test)]
 use crate::image::LoggedStore;
 use crate::image::{
@@ -971,6 +969,15 @@ struct PersistState {
     old_blocks: Vec<FreeExtent>,
 }
 
+/// Write-buffering mode configured at the end of [`WriteEngine::open_prepared_storage`].
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+enum OpeningBuffering {
+    /// Configures [`WriteBuffering::Operation`] with the session's gather page size.
+    OperationGathered,
+    /// Leaves the image unbuffered.
+    Unbuffered,
+}
+
 /// Decoded opening messages and a separate extension-allocation result.
 ///
 /// Allocation errors are deferred until strict manager recovery has completed. The caller uses
@@ -1566,30 +1573,51 @@ impl WriteEngine {
         policy: PersistedFreeSpacePolicy,
         build: impl FnOnce(FileBackend, u64) -> Result<Box<dyn EditImage + Send + Sync>, Error>,
     ) -> Result<OpeningSession, Error> {
-        let mut file = FileBackend::open_rw(path).map_err(Error::Io)?;
+        let file = FileBackend::open_rw(path).map_err(Error::Io)?;
         // Acquire the exclusive lock before reading or mutating; the retained
         // `file` holds it for the session's life. A `None` policy (SWMR) never
         // reaches `acquire_exclusive`, so no lock is ever taken.
         if let Some(policy) = lock {
             file_lock::acquire_exclusive(&file, policy, path)?;
         }
-        let len = file.refresh_len().map_err(Error::Io)?;
-        // Read opening metadata through `file` before handing ownership to `build`.
-        // `probe` borrows `file` for positioned reads and ends before `build` takes it.
-        let probe = crate::image::ProbingSource::new(&file, len);
+        // Gather writes only for non-SWMR sessions; `lock = None` is the SWMR writer, whose
+        // concurrent readers observe the order its writes become visible in.
+        let buffering = if lock.is_some() {
+            OpeningBuffering::OperationGathered
+        } else {
+            OpeningBuffering::Unbuffered
+        };
+        Self::open_prepared_storage(
+            file,
+            file_lock::OpenTarget::path(path),
+            policy,
+            buffering,
+            build,
+        )
+    }
+
+    fn open_prepared_storage<S>(
+        storage: S,
+        target: file_lock::OpenTarget<'_>,
+        policy: PersistedFreeSpacePolicy,
+        buffering: OpeningBuffering,
+        build: impl FnOnce(S, u64) -> Result<Box<dyn EditImage + Send + Sync>, Error>,
+    ) -> Result<OpeningSession, Error>
+    where
+        S: StorageBackend,
+        Error: From<S::Error>,
+    {
+        let len = storage.len().map_err(Error::from)?;
+        let probe = crate::image::ProbingSource::new(&storage, len);
         let located = match policy {
             PersistedFreeSpacePolicy::Strict => {
-                probe.finish(superblock::read(&SourceReader::new(&probe)).map_err(Error::from))
+                probe.finish(superblock::read(&SourceReader::new(&probe)).map_err(Error::Format))
             }
             PersistedFreeSpacePolicy::Tolerant => {
-                superblock::read(&SourceReader::new(&probe)).map_err(Error::from)
+                superblock::read(&SourceReader::new(&probe)).map_err(Error::Format)
             }
         }?;
-        file_lock::check_status_flags(
-            &located.superblock,
-            file_lock::OpenIntent::Write,
-            file_lock::OpenTarget::path(path),
-        )?;
+        file_lock::check_status_flags(&located.superblock, file_lock::OpenIntent::Write, target)?;
         let context = FileContext::new(located)?;
         let superblock = context.superblock();
         let addresses = context.address_map();
@@ -1603,10 +1631,10 @@ impl WriteEngine {
             shared_table,
         } = match policy {
             PersistedFreeSpacePolicy::Strict => {
-                probe.finish(OpeningExtension::read(&probe, &context).map_err(Error::from))
+                probe.finish(OpeningExtension::read(&probe, &context).map_err(Error::Format))
             }
             PersistedFreeSpacePolicy::Tolerant => {
-                OpeningExtension::read(&probe, &context).map_err(Error::from)
+                OpeningExtension::read(&probe, &context).map_err(Error::Format)
             }
         }?;
         let (recovered, extension_allocations) = if policy == PersistedFreeSpacePolicy::Strict
@@ -1662,7 +1690,7 @@ impl WriteEngine {
             None
         };
 
-        let image = build(file, len)?;
+        let image = build(storage, len)?;
 
         let mut session = Self {
             image,
@@ -1706,20 +1734,7 @@ impl WriteEngine {
         if session.fresh_page_boundary.is_some() {
             session.check_space_ownership()?;
         }
-        // Gather this session's writes, now that the page size the file was laid
-        // out on is known. Only an exclusively locked session: `lock = None` is
-        // the SWMR writer, whose concurrent readers observe the order its ordered
-        // phases become visible in, and so must see every write as it is made
-        // (issue #288).
-        //
-        // `lock.is_some()` is a proxy for "not the SWMR writer", used because
-        // `swmr_mode` is not set until after this. It is exact only while
-        // `open_swmr_writer` is the sole lock-free entry point: a future one that
-        // took a lock would silently *gain* gathering, which is the direction
-        // that costs a reader. The other direction — a lock-free non-SWMR open
-        // losing gathering — costs only writes. Whoever adds such an entry point
-        // owns this condition.
-        if lock.is_some() {
+        if buffering == OpeningBuffering::OperationGathered {
             let page_size = session.gather_page_size();
             session
                 .image
