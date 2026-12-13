@@ -335,7 +335,7 @@ use crate::object_graph::ObjectId;
 use crate::object_path::ObjectPathBuf;
 #[cfg(test)]
 use crate::page_publication_failure::{PagePublicationFailure, PublicationFailureImage};
-use crate::reader::{FileAccessProperties, PersistedFreeSpacePolicy};
+use crate::reader::FileAccessProperties;
 use crate::sohm::SharedMessageTableMessage;
 use crate::source::MetadataCacheConfig;
 use crate::source::OpenedSource;
@@ -765,6 +765,27 @@ pub enum SyncPolicy {
     /// [`File::close`](crate::File::close) and dropping the last handle synchronize after their
     /// final writes. Delayed storage errors may be reported during that synchronization.
     OnClose,
+}
+
+/// The policy for recovering persisted free space during writable opening.
+///
+/// Configure this through
+/// [`FileAccessProperties::with_persisted_free_space_policy`](crate::FileAccessProperties::with_persisted_free_space_policy).
+/// The default is [`Tolerant`](Self::Tolerant). Read-only opening ignores this policy.
+#[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
+pub enum PersistedFreeSpacePolicy {
+    /// Rejects persisted managers whose metadata cannot be read or parsed.
+    ///
+    /// Parses every defined manager before recovering reusable sections. Header and section-list
+    /// checksums are verified regardless of the `checksum` feature. Overlapping free sections,
+    /// overlapping manager allocations, and extents beyond the logical end of file are rejected.
+    Strict,
+    /// Continues opening when persisted managers cannot be read or parsed.
+    ///
+    /// A manager parse failure prevents recovery of reusable sections. Invalid section extents
+    /// are skipped.
+    #[default]
+    Tolerant,
 }
 
 /// Returns the rejection message if a file built from `create` cannot open read-write under
