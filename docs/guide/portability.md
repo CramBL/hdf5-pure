@@ -7,10 +7,11 @@ capabilities `std` gates.
 ## WebAssembly
 
 `hdf5-pure` builds for `wasm32-unknown-unknown` with no extra toolchain. The
-Rust `std` library is available on that target, so a WASM build keeps the
-default features, which include `std`. The crate's high-level reader and writer
-are gated behind `std`: turning the default features off compiles
-[`File`](crate::File) and [`FileBuilder`](crate::FileBuilder) away.
+Rust `std` library is available on that target, so a WASM build can keep the
+default features, including pure-Rust `deflate`. Disabling `std` keeps the
+portable [`File`](crate::File) and [`FileBuilder`](crate::FileBuilder) APIs
+and omits filesystem and `std::io` entry points, [`repack`](crate::repack()),
+and the [`mat`](crate::mat) module.
 
 ```console
 $ rustup target add wasm32-unknown-unknown
@@ -70,8 +71,8 @@ files](crate::_guide::streaming#streaming-from-something-that-is-not-a-path).
 
 Trimming the build: `deflate` is on by default, and its backend is pure Rust, so
 it compiles to WASM. A build that handles only uncompressed datasets drops it
-with `default-features = false, features = ["std", "checksum"]`. Keep `std`,
-which the whole high-level API is gated behind.
+with `default-features = false, features = ["checksum"]`, adding `std` only if
+it needs `std::io` adapters, [`repack`](crate::repack()), or the [`mat`](crate::mat) module.
 
 ## `no_std` with `alloc`
 
@@ -79,23 +80,34 @@ With the default features off, the crate is `#![no_std]` and relies on `alloc`
 alone: it allocates `Vec`s and similar without a system call. It compiles for
 freestanding targets, and CI builds `thumbv7em-none-eabi` to keep that honest.
 
-The high-level, path-and-image API is `std`-gated: [`File`](crate::File),
-[`FileBuilder`](crate::FileBuilder), [`repack`](crate::repack()), and the
-[`mat`](crate::mat) module. A pure-`no_std` build (`--no-default-features`)
-compiles, and it exposes the lower-level surface alone: the datatype
-constructors ([`make_f64_type`](crate::make_f64_type) and its siblings), the
-[`DatasetBuilder`](crate::DatasetBuilder) / [`GroupBuilder`](crate::GroupBuilder)
-and the compound/enum type builders, [`ScaleOffset`](crate::ScaleOffset), and the
-format primitives. So `no_std` is a supported compilation target for embedding
-the format machinery, and building or reading a complete file needs `std`,
-which, as shown above, is available on `wasm32-unknown-unknown`.
+A `no_std` build (`--no-default-features`) exposes the portable reader, writer,
+and format surface: [`File`](crate::File) ([`File::from_bytes`](crate::File::from_bytes)
+and [`File::from_source`](crate::File::from_source)),
+[`Group`](crate::Group), [`Dataset`](crate::Dataset), [`Source`](crate::Source),
+[`FileBuilder`](crate::FileBuilder) ([`FileBuilder::finish`](crate::FileBuilder::finish)),
+[`DatasetBuilder`](crate::DatasetBuilder), [`GroupBuilder`](crate::GroupBuilder),
+[`DatasetDataProducer`](crate::DatasetDataProducer),
+[`DatasetBlock`](crate::DatasetBlock), [`H5Element`](crate::H5Element),
+[`ScaleOffset`](crate::ScaleOffset), the datatype constructors
+([`make_f64_type`](crate::make_f64_type) and its siblings), and the format
+primitives. With `provenance` enabled,
+[`DatasetBuilder::with_provenance`](crate::DatasetBuilder::with_provenance),
+[`Dataset::verify_provenance`](crate::Dataset::verify_provenance), and
+[`VerifyResult`](crate::VerifyResult) also build without `std`.
+
+The `std` feature gates filesystem paths, in-place editing, `std::io` adapters
+([`FileBuilder::finish_to`](crate::FileBuilder::finish_to),
+[`ReadSeekSource`](crate::ReadSeekSource),
+[`repack_into`](crate::repack_into)), [`repack`](crate::repack()),
+[`is_hdf5`](crate::is_hdf5), and the [`mat`](crate::mat) module.
 
 | Capability | API | Requires `std` |
 |---|---|:---:|
-| Datatype & builder primitives | `make_*_type`, [`DatasetBuilder`](crate::DatasetBuilder), [`GroupBuilder`](crate::GroupBuilder), [`ScaleOffset`](crate::ScaleOffset) | no (`alloc` only) |
-| Build a whole file in memory | [`FileBuilder::new`](crate::FileBuilder::new) / [`FileBuilder::finish`](crate::FileBuilder::finish) | yes |
-| Parse a file from memory | [`File::from_bytes`](crate::File::from_bytes) | yes |
-| Streaming read from host-served byte ranges | [`File::from_source`](crate::File::from_source), [`Source`](crate::Source) | yes |
+| Datatype and builder primitives | `make_*_type`, [`DatasetBuilder`](crate::DatasetBuilder), [`GroupBuilder`](crate::GroupBuilder), [`ScaleOffset`](crate::ScaleOffset) | no (`alloc` only) |
+| Build a whole file in memory | [`FileBuilder::new`](crate::FileBuilder::new), [`FileBuilder::finish`](crate::FileBuilder::finish), [`DatasetDataProducer`](crate::DatasetDataProducer) | no (`alloc` only) |
+| Parse a file from memory | [`File::from_bytes`](crate::File::from_bytes) | no (`alloc` only) |
+| Streaming read from host-served byte ranges | [`File::from_source`](crate::File::from_source), [`Source`](crate::Source) | no (`alloc` only) |
+| Write a file to an `io::Write` sink | [`FileBuilder::finish_to`](crate::FileBuilder::finish_to) | yes |
 | Open a file by path (positioned I/O) | [`File::open`](crate::File::open) | yes |
 | SWMR follow read by path | [`File::open_swmr`](crate::File::open_swmr) | yes |
 | Write a file to a path | [`FileBuilder::write`](crate::FileBuilder::write) | yes |
@@ -106,9 +118,8 @@ which, as shown above, is available on `wasm32-unknown-unknown`.
 | MATLAB `.mat` via serde | [`mat`](crate::mat) module | yes (`serde`) |
 | N-dimensional array I/O | [`with_ndarray`](crate::DatasetBuilder::with_ndarray) / [`read_array`](crate::Dataset::read_array) | yes (`ndarray`) |
 
-The `ndarray` and `serde` features both imply `std`, because they build on the
-path-based [`File`](crate::File) / [`Dataset`](crate::Dataset) reader and writer
-APIs. [Cargo features](crate#cargo-features) has the full feature matrix, and
+The `ndarray` and `serde` features both imply `std`.
+[Cargo features](crate#cargo-features) has the full feature matrix, and
 the [Installation section of the README](https://github.com/CramBL/hdf5-pure#installation)
 covers dependency setup.
 

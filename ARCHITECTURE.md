@@ -18,14 +18,15 @@ and README for exact dependencies, optional features, and crate scope.
 | `hdf5-pure-data` | Stored-value processing, selection, chunk planning, and output assembly |
 | `hdf5-pure-io` | Portable storage I/O traits, caching, emission, and mutable byte images |
 | `hdf5-pure-fs` | OS file backends, deferred file creation, and advisory file locking |
-| `hdf5-pure-engine` | Portable HDF5 file reading, writing, editing, and repacking engine |
-| `hdf5-pure` | The public file API, storage access, editing, caching, durability, and MATLAB v7.3 support |
+| `hdf5-pure-engine` | Portable HDF5 file reading, writing, editing, caching, durability, and repacking engine |
+| `hdf5-pure` | The stable public facade and MATLAB v7.3 support |
 
-The facade bridges the layers. It reads bytes from storage, turns persisted free-space managers
-into `hdf5-pure-space` state, has `hdf5-pure-format` encode what it writes, and owns
+`hdf5-pure-engine` bridges the layers. It reads bytes from storage, turns persisted free-space
+managers into `hdf5-pure-space` state, has `hdf5-pure-format` encode what it writes, and owns
 synchronization, superblock publication, reclamation, and crash ordering. Allocation decisions
 belong to `hdf5-pure-space`, and `hdf5-pure-format` encodes the free-space managers that record
-them.
+them. `hdf5-pure` re-exports the public API from `hdf5-pure-core` and `hdf5-pure-engine` and adds
+MATLAB v7.3 support.
 
 Change workspace interfaces together with their callers when a safer or simpler design warrants
 it. A change that breaks a supported public API follows [RELEASES.md](RELEASES.md).

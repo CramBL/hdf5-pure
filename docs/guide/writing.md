@@ -279,7 +279,7 @@ The in-memory `Vec<u8>` is exactly the bytes that [`write`](crate::FileBuilder::
 
 All three produce the same file. [`finish`](crate::FileBuilder::finish) is the only one that holds it: [`write`](crate::FileBuilder::write) and [`finish_to`](crate::FileBuilder::finish_to) assemble it front-to-back onto their destination, never seeking, so peak memory does not include the output. [`write`](crate::FileBuilder::write) is [`finish_to`](crate::FileBuilder::finish_to) onto a `std::fs::File`. See [writing without buffering](crate::_guide::streaming#writing-without-buffering) for what that makes possible.
 
-[`FileBuilder`](crate::FileBuilder) is part of the high-level API gated behind the `std` feature (enabled by default), so both [`finish`](crate::FileBuilder::finish) and [`write`](crate::FileBuilder::write) require `std`. The difference is the filesystem: [`finish`](crate::FileBuilder::finish) returns the file image in memory and never touches disk, while [`write`](crate::FileBuilder::write) writes those same bytes to a path.
+[`FileBuilder`](crate::FileBuilder) and [`finish`](crate::FileBuilder::finish) work in `no_std` builds with `alloc`, returning the file image in memory without touching a filesystem. [`finish_to`](crate::FileBuilder::finish_to) and [`write`](crate::FileBuilder::write) require the `std` feature (enabled by default), writing those same bytes to an `io::Write` sink or a filesystem path.
 
 ## Next steps
 
