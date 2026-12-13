@@ -458,32 +458,18 @@ pub(crate) mod btree;
 #[cfg(test)]
 pub(crate) mod checksum;
 #[cfg(test)]
-pub(crate) mod chunk_cache;
-#[cfg(test)]
-pub(crate) mod chunked_read;
-#[cfg(test)]
-pub(crate) mod chunked_write;
-#[cfg(test)]
 pub(crate) mod convert;
 #[cfg(test)]
 pub(crate) mod data_layout;
-#[cfg(test)]
-pub(crate) mod data_read;
 #[cfg(test)]
 pub(crate) mod dataspace;
 #[cfg(test)]
 pub(crate) mod datatype;
 #[cfg(test)]
-pub(crate) mod encoded_chunk;
-#[cfg(test)]
 pub(crate) mod error;
 #[test_util_hdf5::hdf5_1_10_tests]
 #[cfg(test)]
 pub(crate) mod extension;
-#[cfg(test)]
-pub(crate) mod file_lock;
-#[cfg(test)]
-pub(crate) mod file_writer;
 #[cfg(test)]
 pub(crate) mod fill_value;
 #[cfg(test)]
@@ -515,10 +501,6 @@ pub(crate) mod object_path;
 #[cfg(test)]
 pub(crate) mod placed_source;
 #[cfg(test)]
-pub(crate) mod read_spec;
-#[cfg(test)]
-pub(crate) mod reader;
-#[cfg(test)]
 pub(crate) mod shared_message;
 #[cfg(test)]
 pub(crate) mod sohm;
@@ -535,13 +517,7 @@ pub(crate) mod symbol_table;
 ))]
 mod test_util;
 #[cfg(test)]
-pub(crate) mod type_builders;
-#[cfg(test)]
-pub(crate) mod types;
-#[cfg(test)]
 pub(crate) mod width;
-#[cfg(test)]
-pub(crate) mod writer;
 
 #[cfg(feature = "std")]
 pub mod mat;

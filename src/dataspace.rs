@@ -1,2 +1,1 @@
-pub use hdf5_pure_core::MaxExtent;
 pub use hdf5_pure_format::__private::Dataspace;

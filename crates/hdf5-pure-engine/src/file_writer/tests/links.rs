@@ -4,8 +4,10 @@ use hdf5_pure_core::{
     MessageType, OffsetWidth, StoredAddress, UserblockSize,
 };
 use hdf5_pure_format::__private::{
-    BTreeV2Header, FormatWidths, FractalHeapHeader, GroupInfo, LinkMessage, LinkTarget, Narrow,
+    AccessMode, BTreeV2Header, FormatWidths, FractalHeapHeader, GroupInfo, LinkInfoMessage,
+    LinkMessage, LinkTarget, Narrow,
 };
+use hdf5_pure_metadata::__private::{AddressMap, PhysicalBytes, group, object_header, superblock};
 use rstest::rstest;
 use test_util::object_header::Message as FixtureMessage;
 use test_util::object_header::MessageType as FixtureType;
@@ -15,12 +17,7 @@ use test_util::widths::Widths;
 use super::super::*;
 use super::support::{self, SparseWriter};
 use crate::File;
-use crate::access_mode::AccessMode;
-use crate::address::AddressMap;
-use crate::group::v2 as group_v2;
-use crate::link_info::LinkInfoMessage;
 use crate::object_path::ObjectPath;
-use crate::source::PhysicalBytes;
 
 #[test]
 fn compact_group_writer_emits_prepared_links_in_record_order() {
@@ -79,12 +76,10 @@ fn group_link_representation_matches_child_count(
     let bytes = link_writer(count, nested, strategy, userblock)
         .finish()
         .unwrap();
-    let sb = crate::superblock::read(bytes.as_slice())
-        .unwrap()
-        .superblock;
+    let sb = superblock::read(bytes.as_slice()).unwrap().superblock;
     assert_eq!(sb.eof_address, bytes.len().to_u64());
     let path = if nested { "parent/group" } else { "/" };
-    let address = group_v2::resolve_path_any_from_bytes(
+    let address = group::v2::resolve_path_any_from_bytes(
         PhysicalBytes::new(&bytes, AddressMap::from_effective_base(sb.base_address)),
         AccessMode::ReadOnly,
         &sb,
@@ -92,7 +87,7 @@ fn group_link_representation_matches_child_count(
         &ObjectPath::parse(path),
     )
     .unwrap();
-    let header = crate::object_header::parse(
+    let header = object_header::parse(
         &bytes,
         AccessMode::ReadOnly,
         address.to_usize().unwrap(),
@@ -178,7 +173,7 @@ fn dense_link_addresses_exceed_four_gibibytes(#[case] nested: bool) {
         chunks: Vec::new(),
     };
     writer.finish_to_writer(&mut output).unwrap();
-    let superblock = crate::superblock::read(output.chunks[0].1.as_slice())
+    let superblock = superblock::read(output.chunks[0].1.as_slice())
         .unwrap()
         .superblock;
     assert_eq!(superblock.root_group_address.get(), 1u64 << 32);

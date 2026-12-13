@@ -146,10 +146,9 @@ package(hdf5-pure-crosscheck) & (
     test(/^sohm::/) |
     test(/^vlen_chunked::/)
 ) | (package(hdf5-pure) & (
-    test(/^chunked_write::native_crosschecks::/) |
     test(/^group::v1::native_crosschecks::/) |
     test(/^group::v2::native_crosschecks::/)
-))
+)) | (package(hdf5-pure-engine) & test(/^chunked_write::native_crosschecks::/))
 '''
 test-group = "storage"
 

@@ -1,40 +1,20 @@
 use alloc::vec;
 use alloc::vec::Vec;
+use core::num::NonZeroUsize;
 
-use crate::address::StoredAddress;
-use crate::address::StoredAddressExt;
-use crate::convert;
-use crate::data_layout::DataLayout;
-use crate::data_read;
-use crate::data_read::raw;
-use crate::dataspace::Dataspace;
-use crate::datatype::byte_order::DatatypeByteOrder;
-use crate::datatype::layout::FloatingPointLayout;
-use crate::datatype::{CharacterSet, Datatype, StringPadding};
-use crate::error::FormatError;
-use crate::fill_value::FillPattern;
-use crate::read_spec::RawReadSpec;
-use crate::source;
-use crate::width::{FormatWidths, LengthWidth, OffsetWidth};
-use crate::{DatatypeMemberName, FillTime, FixedPointType, FloatingPointType};
-
-const TEST_WIDTHS: FormatWidths = FormatWidths {
-    offsets: OffsetWidth::Eight,
-    lengths: LengthWidth::Eight,
+use hdf5_pure_core::__private::StoredAddressExt;
+use hdf5_pure_core::{
+    CharacterSet, Datatype, DatatypeByteOrder, DatatypeMemberName, EnumMember, EnumerationType,
+    FillTime, FixedPointType, FloatingPointLayout, FloatingPointType, FormatError, StoredAddress,
+    StringPadding,
 };
+use hdf5_pure_data::__private::FillPattern;
+use hdf5_pure_data::__private::RawReadSpec;
+use hdf5_pure_format::__private::DataLayout;
+use hdf5_pure_format::__private::Dataspace;
 
-pub(crate) fn read_raw_data(
-    file_data: &[u8],
-    layout: &DataLayout,
-    dataspace: &Dataspace,
-    datatype: &Datatype,
-) -> Result<Vec<u8>, FormatError> {
-    raw::read_raw_data_full(
-        source::zero_base_bytes(file_data),
-        RawReadSpec::parse(layout, dataspace, datatype, None, FillPattern::ZERO)?,
-        TEST_WIDTHS,
-    )
-}
+use super::super::{self as data_read, TEST_WIDTHS};
+use crate::source;
 
 fn make_f64_le_type() -> Datatype {
     Datatype::FloatingPoint(
@@ -89,7 +69,7 @@ fn read_f64_compact() {
     data.extend_from_slice(&2.0f64.to_le_bytes());
     data.extend_from_slice(&3.0f64.to_le_bytes());
     let layout = DataLayout::Compact { data: data.clone() };
-    let raw = read_raw_data(&[], &layout, &ds, &dt).unwrap();
+    let raw = data_read::read_raw_data(&[], &layout, &ds, &dt).unwrap();
     assert_eq!(raw, data);
     let values = data_read::read_as_f64(&raw, &dt).unwrap();
     assert_eq!(values, vec![1.0, 2.0, 3.0]);
@@ -110,7 +90,7 @@ fn read_i32_contiguous() {
         address: Some(StoredAddress::new(offset as u64)),
         size: 16,
     };
-    let raw = read_raw_data(&file_data, &layout, &ds, &dt).unwrap();
+    let raw = data_read::read_raw_data(&file_data, &layout, &ds, &dt).unwrap();
     let result = data_read::read_as_i32(&raw, &dt).unwrap();
     assert_eq!(result, vec![10, -20, 30, -40]);
 }
@@ -121,7 +101,7 @@ fn read_u8_data() {
     let ds = make_simple_dataspace(&[5]);
     let data = vec![10u8, 20, 30, 40, 50];
     let layout = DataLayout::Compact { data: data.clone() };
-    let raw = read_raw_data(&[], &layout, &ds, &dt).unwrap();
+    let raw = data_read::read_raw_data(&[], &layout, &ds, &dt).unwrap();
     let result = data_read::read_as_u64(&raw, &dt).unwrap();
     assert_eq!(result, vec![10, 20, 30, 40, 50]);
 }
@@ -134,13 +114,13 @@ fn make_enum_type(base: Datatype, members: &[(&str, i64)]) -> Datatype {
     let members = members
         .iter()
         .map(|(name, value)| {
-            crate::EnumMember::new(
+            EnumMember::new(
                 DatatypeMemberName::new(name).unwrap(),
                 value.to_le_bytes()[..width].to_vec(),
             )
         })
         .collect();
-    Datatype::Enumeration(crate::EnumerationType::new(base, members).unwrap())
+    Datatype::Enumeration(EnumerationType::new(base, members).unwrap())
 }
 
 #[test]
@@ -171,7 +151,7 @@ fn read_f32_be() {
     data.extend_from_slice(&1.5f32.to_be_bytes());
     data.extend_from_slice(&2.5f32.to_be_bytes());
     let layout = DataLayout::Compact { data: data.clone() };
-    let raw = read_raw_data(&[], &layout, &ds, &dt).unwrap();
+    let raw = data_read::read_raw_data(&[], &layout, &ds, &dt).unwrap();
     let result = data_read::read_as_f32(&raw, &dt).unwrap();
     assert_eq!(result, vec![1.5, 2.5]);
 }
@@ -185,7 +165,7 @@ fn read_i16_le() {
     data.extend_from_slice(&200i16.to_le_bytes());
     data.extend_from_slice(&(-300i16).to_le_bytes());
     let layout = DataLayout::Compact { data: data.clone() };
-    let raw = read_raw_data(&[], &layout, &ds, &dt).unwrap();
+    let raw = data_read::read_raw_data(&[], &layout, &ds, &dt).unwrap();
     let result = data_read::read_as_i64(&raw, &dt).unwrap();
     assert_eq!(result, vec![-100, 200, -300]);
 }
@@ -202,7 +182,7 @@ fn read_strings_compact() {
     data.extend_from_slice(b"hello");
     data.extend_from_slice(b"hi\0\0\0");
     let layout = DataLayout::Compact { data: data.clone() };
-    let raw = read_raw_data(&[], &layout, &ds, &dt).unwrap();
+    let raw = data_read::read_raw_data(&[], &layout, &ds, &dt).unwrap();
     let result = data_read::read_as_strings(&raw, &dt).unwrap();
     assert_eq!(result, vec!["hello", "hi"]);
 }
@@ -231,7 +211,7 @@ fn size_mismatch_compact() {
     let ds = make_simple_dataspace(&[3]);
     let data = vec![0u8; 16]; // wrong: should be 24
     let layout = DataLayout::Compact { data };
-    let err = read_raw_data(&[], &layout, &ds, &dt).unwrap_err();
+    let err = data_read::read_raw_data(&[], &layout, &ds, &dt).unwrap_err();
     assert_eq!(
         err,
         FormatError::LogicalDataSizeMismatch {
@@ -250,19 +230,23 @@ fn unallocated_contiguous_reads_as_the_fill_value() {
         size: 24,
     };
     assert_eq!(
-        read_raw_data(&[], &layout, &ds, &dt).unwrap(),
+        data_read::read_raw_data(&[], &layout, &ds, &dt).unwrap(),
         vec![0u8; 24]
     );
 
     let seven = 7.0f64.to_le_bytes();
-    let filled = raw::read_raw_data_full(
+    let filled = data_read::read_raw_data_full(
         source::zero_base_bytes(&[]),
         RawReadSpec::parse(
             &layout,
             &ds,
             &dt,
             None,
-            FillPattern::new(FillTime::IfSet, Some(&seven), convert::nz(8)),
+            FillPattern::new(
+                FillTime::IfSet,
+                Some(&seven),
+                NonZeroUsize::new(8).expect("8 is non-zero"),
+            ),
         )
         .unwrap(),
         TEST_WIDTHS,
@@ -326,7 +310,9 @@ fn read_strings_null_terminated() {
 #[cfg(feature = "std")]
 #[test]
 fn streaming_contiguous_matches_buffered() {
-    use crate::source::{BytesSource, ReadSeekSource};
+    use hdf5_pure_io::__private::BytesSource;
+
+    use crate::source::ReadSeekSource;
     let dt = make_f64_le_type();
     let ds = make_simple_dataspace(&[3]);
     let mut file_data = vec![0u8; 1024];
@@ -341,14 +327,15 @@ fn streaming_contiguous_matches_buffered() {
 
     let spec = RawReadSpec::plain(&layout, &ds, &dt);
     let buffered =
-        raw::read_raw_data_full(source::zero_base_bytes(&file_data), spec, TEST_WIDTHS).unwrap();
-    let from_mem = raw::read_raw_data_full_from_source(
+        data_read::read_raw_data_full(source::zero_base_bytes(&file_data), spec, TEST_WIDTHS)
+            .unwrap();
+    let from_mem = data_read::read_raw_data_full_from_source(
         &source::zero_base_source(&BytesSource::new(&file_data)),
         spec,
         TEST_WIDTHS,
     )
     .unwrap();
-    let from_seek = raw::read_raw_data_full_from_source(
+    let from_seek = data_read::read_raw_data_full_from_source(
         &source::zero_base_source(&ReadSeekSource::new(std::io::Cursor::new(&file_data)).unwrap()),
         spec,
         TEST_WIDTHS,
@@ -366,7 +353,7 @@ fn streaming_contiguous_matches_buffered() {
 #[cfg(feature = "std")]
 #[test]
 fn streaming_compact_matches_buffered() {
-    use crate::source::BytesSource;
+    use hdf5_pure_io::__private::BytesSource;
     let dt = make_f64_le_type();
     let ds = make_simple_dataspace(&[2]);
     let mut data = Vec::new();
@@ -376,8 +363,8 @@ fn streaming_compact_matches_buffered() {
     let layout = DataLayout::Compact { data };
     let spec = RawReadSpec::plain(&layout, &ds, &dt);
     let buffered =
-        raw::read_raw_data_full(source::zero_base_bytes(&[]), spec, TEST_WIDTHS).unwrap();
-    let streamed = raw::read_raw_data_full_from_source(
+        data_read::read_raw_data_full(source::zero_base_bytes(&[]), spec, TEST_WIDTHS).unwrap();
+    let streamed = data_read::read_raw_data_full_from_source(
         &source::zero_base_source(&BytesSource::new(Vec::new())),
         spec,
         TEST_WIDTHS,
@@ -389,7 +376,7 @@ fn streaming_compact_matches_buffered() {
 #[cfg(feature = "std")]
 #[test]
 fn streaming_contiguous_unallocated_parity() {
-    use crate::source::BytesSource;
+    use hdf5_pure_io::__private::BytesSource;
     let dt = make_f64_le_type();
     let ds = make_simple_dataspace(&[3]);
     let layout = DataLayout::Contiguous {
@@ -399,12 +386,16 @@ fn streaming_contiguous_unallocated_parity() {
     let seven = 7.0f64.to_le_bytes();
     for fill in [
         FillPattern::ZERO,
-        FillPattern::new(FillTime::IfSet, Some(&seven), convert::nz(8)),
+        FillPattern::new(
+            FillTime::IfSet,
+            Some(&seven),
+            NonZeroUsize::new(8).expect("8 is non-zero"),
+        ),
     ] {
         let spec = RawReadSpec::parse(&layout, &ds, &dt, None, fill).unwrap();
         let buffered =
-            raw::read_raw_data_full(source::zero_base_bytes(&[]), spec, TEST_WIDTHS).unwrap();
-        let streamed = raw::read_raw_data_full_from_source(
+            data_read::read_raw_data_full(source::zero_base_bytes(&[]), spec, TEST_WIDTHS).unwrap();
+        let streamed = data_read::read_raw_data_full_from_source(
             &source::zero_base_source(&BytesSource::new(Vec::new())),
             spec,
             TEST_WIDTHS,

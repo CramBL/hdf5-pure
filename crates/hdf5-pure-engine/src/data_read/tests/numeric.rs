@@ -1,14 +1,19 @@
 use alloc::vec;
 use alloc::vec::Vec;
 
+use hdf5_pure_core::CharacterSet;
+use hdf5_pure_core::Datatype;
+use hdf5_pure_core::DatatypeByteOrder;
+use hdf5_pure_core::EnumerationType;
+use hdf5_pure_core::FixedPointType;
+use hdf5_pure_core::FloatingPointLayout;
+use hdf5_pure_core::FloatingPointType;
+use hdf5_pure_core::FormatError;
+use hdf5_pure_core::MantissaNormalization;
+use hdf5_pure_core::StringPadding;
 use rstest::rstest;
 
-use crate::datatype::Datatype;
-use crate::datatype::byte_order::DatatypeByteOrder;
-use crate::datatype::layout::FloatingPointLayout;
-use crate::error::FormatError;
-use crate::{EnumerationType, Error, H5Element, MantissaNormalization};
-use crate::{FixedPointType, FloatingPointType};
+use crate::{Error, H5Element};
 
 macro_rules! assert_targets {
     ($assertion:ident, $($args:expr),+) => {
@@ -214,8 +219,8 @@ fn sign_extends_supported_ranges(
 fn rejects_nonnumeric_element_conversion(#[case] raw: &[u8]) {
     let datatype = Datatype::String {
         size: 4,
-        padding: crate::StringPadding::NullPad,
-        charset: crate::CharacterSet::Ascii,
+        padding: StringPadding::NullPad,
+        charset: CharacterSet::Ascii,
     };
     assert_targets!(
         assert_rejects,

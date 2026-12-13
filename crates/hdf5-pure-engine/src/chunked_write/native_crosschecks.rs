@@ -1,11 +1,11 @@
 //! Native observations of private chunked-writer output.
 
 #![cfg(test)]
+use hdf5_pure_core::AttrValue;
 use test_util::temp;
 use test_util_hdf5::file;
 use test_util_hdf5::fixed_string;
 
-use crate::AttrValue;
 use crate::file_writer::FileWriter;
 
 #[test]

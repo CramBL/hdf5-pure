@@ -1,5 +1,3 @@
-//! Raw dataset byte readers over resident buffers and stored-coordinate sources.
-
 use alloc::vec::Vec;
 
 use hdf5_pure_core::__private::ReadAt;
@@ -20,11 +18,6 @@ use crate::error::FormatError;
 #[cfg(test)]
 use crate::source;
 use crate::source::StoredBytes;
-
-pub(crate) use hdf5_pure_data::__private::{
-    read_as_f32, read_as_f64, read_as_i8, read_as_i16, read_as_i32, read_as_i64, read_as_strings,
-    read_as_u8, read_as_u16, read_as_u32, read_as_u64,
-};
 
 #[cfg(test)]
 pub(crate) fn read_raw_data(
@@ -127,7 +120,7 @@ pub(crate) fn read_raw_data_cached_from_source(
 }
 
 #[cfg(test)]
-const TEST_WIDTHS: FormatWidths = FormatWidths {
+pub(super) const TEST_WIDTHS: FormatWidths = FormatWidths {
     offsets: OffsetWidth::Eight,
     lengths: LengthWidth::Eight,
 };
