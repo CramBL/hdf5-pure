@@ -1,4 +1,4 @@
-use std::collections::HashMap;
+use std::collections::BTreeMap;
 
 use hdf5_pure::FileSpaceSettings;
 use hdf5_pure::{AttrValue, File, FileBuilder, FileSpaceStrategy};
@@ -51,7 +51,7 @@ fn replaced_attributes_discard_unresolved_committed_paths(
     } else {
         File::from_bytes(builder.finish().unwrap()).unwrap()
     };
-    let mut expected = HashMap::from([
+    let mut expected = BTreeMap::from([
         (
             "first".to_string(),
             AttrValue::VarLenString("preserved".into()),

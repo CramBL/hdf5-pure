@@ -1,4 +1,4 @@
-use std::collections::HashMap;
+use std::collections::BTreeMap;
 use std::path::Path;
 
 use rstest::rstest;
@@ -227,7 +227,7 @@ fn assert_destination_values(file: &File) {
     );
     assert_eq!(
         file.group("parent").unwrap().attrs().unwrap(),
-        HashMap::from([("kept".into(), AttrValue::I64(37))])
+        BTreeMap::from([("kept".into(), AttrValue::I64(37))])
     );
 }
 

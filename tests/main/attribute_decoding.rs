@@ -1,8 +1,8 @@
-use std::collections::HashMap;
+use std::collections::BTreeMap;
 use std::error::Error as StdError;
 use std::io::Cursor;
 
-use hdf5_pure::{AttrValue, Error, File, FormatError};
+use hdf5_pure::{AttrValue, Error, File, FileBuilder, FixedPointType, FormatError};
 use hdf5_pure::{CharacterSet, Datatype, DatatypeByteOrder, FloatingPointType, StringPadding};
 use hdf5_pure::{ReadSeekSource, Source};
 use hdf5_pure::{VariableLengthStringType, VariableLengthType};
@@ -70,7 +70,7 @@ fn attrs_preserves_values_and_omits_only_unsupported_representations(
     };
     assert_eq!(
         datatypes,
-        HashMap::from([
+        BTreeMap::from([
             ("before".into(), numeric.clone()),
             ("after".into(), numeric),
             (attribute_values::ATTRIBUTE_NAME.into(), datatype),
@@ -141,7 +141,66 @@ fn attrs_preserves_source_failures(#[case] fail_at: u64, #[values(false, true)] 
     file.close().unwrap();
 }
 
-fn attrs(file: &File, dataset: bool) -> Result<HashMap<String, AttrValue>, Error> {
+#[rstest]
+#[case::compact(false)]
+#[case::dense(true)]
+fn attrs_and_attr_datatypes_iterate_in_sorted_key_order(
+    #[case] dense: bool,
+    #[values(false, true)] dataset: bool,
+) {
+    let names: Vec<String> = if dense {
+        [
+            "zeta", "alpha", "mu", "delta", "omega", "beta", "sigma", "gamma", "kappa", "eta",
+        ]
+        .into_iter()
+        .map(String::from)
+        .collect()
+    } else {
+        ["zeta", "alpha", "middle"]
+            .into_iter()
+            .map(String::from)
+            .collect()
+    };
+
+    let mut builder = FileBuilder::new();
+    let mut group = builder.create_group("group");
+    for (index, name) in names.iter().enumerate() {
+        group.set_attr(name, AttrValue::I64(i64::try_from(index).unwrap()));
+    }
+    builder.add_group(group.finish());
+    let ds = builder.create_dataset("data").with_i32_data(&[1]);
+    for (index, name) in names.iter().enumerate() {
+        ds.set_attr(name, AttrValue::I64(i64::try_from(index).unwrap()));
+    }
+
+    let file = File::from_bytes(builder.finish().unwrap()).unwrap();
+    let (values, datatypes) = if dataset {
+        let target = file.dataset("data").unwrap();
+        (target.attrs().unwrap(), target.attr_datatypes().unwrap())
+    } else {
+        let target = file.group("group").unwrap();
+        (target.attrs().unwrap(), target.attr_datatypes().unwrap())
+    };
+
+    let mut expected_entries: Vec<(String, AttrValue)> = names
+        .iter()
+        .enumerate()
+        .map(|(index, name)| (name.clone(), AttrValue::I64(i64::try_from(index).unwrap())))
+        .collect();
+    expected_entries.sort_by(|left, right| left.0.cmp(&right.0));
+    let expected_datatypes: Vec<(String, Datatype)> = expected_entries
+        .iter()
+        .map(|(name, _)| (name.clone(), Datatype::FixedPoint(FixedPointType::i64())))
+        .collect();
+
+    assert_eq!(values.into_iter().collect::<Vec<_>>(), expected_entries);
+    assert_eq!(
+        datatypes.into_iter().collect::<Vec<_>>(),
+        expected_datatypes
+    );
+}
+
+fn attrs(file: &File, dataset: bool) -> Result<BTreeMap<String, AttrValue>, Error> {
     if dataset {
         file.dataset("data").unwrap().attrs()
     } else {
@@ -149,8 +208,8 @@ fn attrs(file: &File, dataset: bool) -> Result<HashMap<String, AttrValue>, Error
     }
 }
 
-fn expected_values(value: Value) -> HashMap<String, AttrValue> {
-    let mut expected = HashMap::from([
+fn expected_values(value: Value) -> BTreeMap<String, AttrValue> {
+    let mut expected = BTreeMap::from([
         ("before".into(), AttrValue::F64(7.0)),
         ("after".into(), AttrValue::F64(9.0)),
     ]);

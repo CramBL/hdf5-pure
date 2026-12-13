@@ -1,6 +1,6 @@
 #![cfg(feature = "__libhdf5-1.10")]
 
-use std::collections::HashMap;
+use std::collections::BTreeMap;
 use std::fs;
 use std::path::Path;
 
@@ -329,7 +329,7 @@ fn remove(file: &File, owner: Owner) {
     }
 }
 
-fn attributes(file: &File, owner: Owner) -> HashMap<String, AttrValue> {
+fn attributes(file: &File, owner: Owner) -> BTreeMap<String, AttrValue> {
     match owner {
         Owner::Dataset => file.dataset(owner.path()).unwrap().attrs().unwrap(),
         Owner::Group => file.group(owner.path()).unwrap().attrs().unwrap(),

@@ -1,4 +1,4 @@
-use std::collections::HashMap;
+use std::collections::BTreeMap;
 
 use hdf5_pure::AttrValue;
 use hdf5_pure::Error;
@@ -86,7 +86,7 @@ fn committed_attribute_edits_reject_invalid_names_without_changing_the_file(
         Owner::Group => file.group("group").unwrap().attrs().unwrap(),
         Owner::Root => file.root().attrs().unwrap(),
     };
-    let mut expected = HashMap::from([
+    let mut expected = BTreeMap::from([
         ("preserved".into(), AttrValue::I32(1)),
         ("valid".into(), AttrValue::I32(42)),
     ]);

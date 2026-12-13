@@ -1,6 +1,6 @@
 //! Read an HDF5 file with MATLAB conventions into a `MatValue` tree.
 
-use std::collections::HashMap;
+use alloc::collections::BTreeMap;
 
 use hdf5_pure_data::__private::ComplexComponent;
 
@@ -572,7 +572,7 @@ fn read_object(
 /// lossless [`MatValue::Opaque`] for classes without a dedicated decoder.
 fn decode_opaque(
     ds: &Dataset,
-    attrs: &HashMap<String, AttrValue>,
+    attrs: &BTreeMap<String, AttrValue>,
     decode: i64,
     mcos: Option<&Mcos>,
     depth: usize,
@@ -671,7 +671,7 @@ fn decode_opaque_object(mcos: &Mcos, object_id: u32, depth: usize) -> Result<Mat
 
 /// Extract and parse the `MATLAB_class` attribute value, if present.
 fn matlab_class_from_attrs(
-    attrs: &HashMap<String, AttrValue>,
+    attrs: &BTreeMap<String, AttrValue>,
 ) -> Result<Option<MatClass>, MatError> {
     let raw = match attrs.get("MATLAB_class") {
         None => None,
@@ -692,7 +692,7 @@ fn matlab_class_from_attrs(
     }
 }
 
-fn is_empty_attr(attrs: &HashMap<String, AttrValue>) -> bool {
+fn is_empty_attr(attrs: &BTreeMap<String, AttrValue>) -> bool {
     // Through the accessor rather than per-variant arms: writers differ on the
     // width and on whether the flag is a scalar or a one-element array, and
     // the reader reports each of those faithfully.

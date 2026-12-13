@@ -387,7 +387,7 @@ let pressure = sensors.dataset("pressure")?;
 # Ok::<(), hdf5_pure::Error>(())
 ```
 
-Attributes are read with [`attrs()`](crate::Group::attrs), available on both [`Group`](crate::Group) and [`Dataset`](crate::Dataset). It returns a `HashMap<String, AttrValue>`:
+Attributes are read with [`attrs()`](crate::Group::attrs), available on both [`Group`](crate::Group) and [`Dataset`](crate::Dataset). It returns a `BTreeMap<String, AttrValue>`:
 
 ```rust
 # let dir = tempfile::tempdir()?;

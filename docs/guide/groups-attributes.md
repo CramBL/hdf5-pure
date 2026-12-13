@@ -96,8 +96,8 @@ Open the file and start from [`File::root()`](crate::File::root), which returns 
 - [`groups()`](crate::Group::groups) returns the names of child groups (`Vec<String>`).
 - [`datasets()`](crate::Group::datasets) returns the names of child datasets (`Vec<String>`).
 - [`iter_groups()`](crate::Group::iter_groups) and [`iter_datasets()`](crate::Group::iter_datasets) return those same children as opened handles paired with their names, walking the group once where opening each name separately re-walks it per member. Use them when the members themselves are what you want, and the name lists when a listing is.
-- [`attrs()`](crate::Group::attrs) returns the attributes as a `HashMap<String, AttrValue>`.
-- [`attr_datatypes()`](crate::Group::attr_datatypes) returns their on-disk datatypes as a `HashMap<String, Datatype>`.
+- [`attrs()`](crate::Group::attrs) returns the attributes as a `BTreeMap<String, AttrValue>`.
+- [`attr_datatypes()`](crate::Group::attr_datatypes) returns their on-disk datatypes as a `BTreeMap<String, Datatype>`.
 
 ```rust
 # use hdf5_pure::{AttrValue, File, FileBuilder};
@@ -113,7 +113,7 @@ Open the file and start from [`File::root()`](crate::File::root), which returns 
 let file = File::from_bytes(builder.finish()?)?;
 
 let root = file.root();
-let root_attrs = root.attrs()?; // HashMap<String, AttrValue>
+let root_attrs = root.attrs()?; // BTreeMap<String, AttrValue>
 
 let sensors = file.group("sensors")?;
 println!("child groups: {:?}", sensors.groups()?);   // ["imu"]

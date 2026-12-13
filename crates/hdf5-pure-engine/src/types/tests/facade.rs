@@ -1,4 +1,9 @@
+use alloc::string::String;
+use alloc::vec;
+use alloc::vec::Vec;
+
 use hdf5_pure_core::__private::BaseAddressExt;
+use hdf5_pure_core::AttrValue;
 use hdf5_pure_core::BaseAddress;
 use hdf5_pure_core::CharacterSet;
 use hdf5_pure_core::Datatype;
@@ -49,6 +54,54 @@ fn attribute_map_decoding_returns_the_original_error_with_context(
     };
     assert_eq!(name, "invalid");
     assert_eq!(source, expected);
+}
+
+#[test]
+fn attribute_map_decoding_returns_sorted_keys_and_omits_unsupported_datatypes() {
+    let mut zeta = attribute(
+        Datatype::FixedPoint(FixedPointType::i16()),
+        3_i16.to_le_bytes().to_vec(),
+        DataspaceType::Scalar,
+    );
+    zeta.name = "zeta".into();
+    let mut unsupported = attribute(
+        Datatype::Opaque {
+            size: 1,
+            tag: Vec::new(),
+        },
+        vec![0xAA],
+        DataspaceType::Scalar,
+    );
+    unsupported.name = "middle".into();
+    let mut alpha = attribute(
+        Datatype::FixedPoint(FixedPointType::i16()),
+        1_i16.to_le_bytes().to_vec(),
+        DataspaceType::Scalar,
+    );
+    alpha.name = "alpha".into();
+    let mut beta = attribute(
+        Datatype::FixedPoint(FixedPointType::i16()),
+        2_i16.to_le_bytes().to_vec(),
+        DataspaceType::Scalar,
+    );
+    beta.name = "beta".into();
+
+    let map = facade::attrs_to_map(
+        &[zeta, unsupported, alpha, beta],
+        &BytesSource::new(Vec::new()),
+        widths(),
+        addresses(),
+    )
+    .unwrap();
+    let entries: Vec<(String, AttrValue)> = map.into_iter().collect();
+    assert_eq!(
+        entries,
+        vec![
+            ("alpha".into(), AttrValue::I16(1)),
+            ("beta".into(), AttrValue::I16(2)),
+            ("zeta".into(), AttrValue::I16(3)),
+        ]
+    );
 }
 
 fn attribute(datatype: Datatype, raw_data: Vec<u8>, space_type: DataspaceType) -> AttributeMessage {

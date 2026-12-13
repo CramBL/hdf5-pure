@@ -12,7 +12,7 @@
 //! this crate's reader and libhdf5.
 
 use hdf5_pure::{AttrValue, File, FileBuilder};
-use std::collections::HashMap;
+use std::collections::BTreeMap;
 
 use test_util::fractal_heap;
 use test_util_hdf5::assertion;
@@ -61,7 +61,7 @@ fn assert_file_has_fractal_heap(path: &std::path::Path) {
 }
 
 /// Pull `name -> i64` for every attribute readable by this crate's reader.
-fn i64_attrs(attrs: &HashMap<String, AttrValue>) -> HashMap<String, i64> {
+fn i64_attrs(attrs: &BTreeMap<String, AttrValue>) -> BTreeMap<String, i64> {
     attrs
         .iter()
         .filter_map(|(k, v)| match v {
@@ -71,7 +71,7 @@ fn i64_attrs(attrs: &HashMap<String, AttrValue>) -> HashMap<String, i64> {
         .collect()
 }
 
-fn expected_attr_map() -> HashMap<String, i64> {
+fn expected_attr_map() -> BTreeMap<String, i64> {
     dense_attr_set().into_iter().collect()
 }
 

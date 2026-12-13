@@ -1,6 +1,6 @@
 #![cfg(feature = "libhdf5")]
 
-use std::collections::HashMap;
+use std::collections::BTreeMap;
 use std::num::NonZeroU16;
 
 use hdf5_pure_core::__private::FileRange;
@@ -138,7 +138,7 @@ fn a_libhdf5_attribute_remains_readable_before_an_implied_free_tail(
             .root()
             .attrs()
             .unwrap(),
-        HashMap::from([(
+        BTreeMap::from([(
             "tail".to_owned(),
             hdf5_pure::AttrValue::VarLenString(payload)
         )])

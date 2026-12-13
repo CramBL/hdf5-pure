@@ -2988,7 +2988,7 @@ fn page_commit_memory_accounts_for_extension_reads(#[case] chunks: usize) {
     );
     assert_eq!(
         file.dataset("keep").unwrap().attrs().unwrap(),
-        std::collections::HashMap::from([("audit".to_string(), AttrValue::I32(7))]),
+        std::collections::BTreeMap::from([("audit".to_string(), AttrValue::I32(7))]),
     );
     file.close().unwrap();
 }

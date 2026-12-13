@@ -1,4 +1,4 @@
-use std::collections::HashMap;
+use std::collections::BTreeMap;
 use std::path::Path;
 
 use hdf5_pure_format::__private::ObjectHeaderVersion;
@@ -223,7 +223,7 @@ fn supported_attribute_storage_remains_editable(#[case] storage: Storage) {
         .unwrap();
     session.commit().unwrap();
     drop(session);
-    let expected = HashMap::from([
+    let expected = BTreeMap::from([
         ("a".to_owned(), AttrValue::I32(7)),
         ("b".to_owned(), AttrValue::I32(37)),
     ]);
@@ -341,10 +341,10 @@ enum Storage {
 }
 
 impl Storage {
-    fn attrs(self) -> HashMap<String, AttrValue> {
+    fn attrs(self) -> BTreeMap<String, AttrValue> {
         match self {
-            Self::Empty => HashMap::new(),
-            _ => HashMap::from([("a".to_owned(), AttrValue::I32(7))]),
+            Self::Empty => BTreeMap::new(),
+            _ => BTreeMap::from([("a".to_owned(), AttrValue::I32(7))]),
         }
     }
 }

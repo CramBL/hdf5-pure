@@ -53,9 +53,9 @@
 //! surfaced losslessly as [`MatValue::Opaque`] (class name plus raw properties)
 //! rather than misread or refused outright.
 
+use alloc::collections::BTreeMap;
 use core::num::NonZeroU32;
 use core::ops::Range;
-use std::collections::HashMap;
 
 use crate::AttrValue;
 use crate::convert::Narrow;
@@ -1502,7 +1502,7 @@ fn decode_string_saveobj(payload: &[u64]) -> Result<Vec<String>, MatError> {
 /// Read the raw `MATLAB_class` attribute string without parsing it into a
 /// builtin [`MatClass`](crate::mat::class::MatClass) (opaque class names such as
 /// `string` are not builtin variants).
-pub(crate) fn raw_matlab_class(attrs: &HashMap<String, AttrValue>) -> Option<String> {
+pub(crate) fn raw_matlab_class(attrs: &BTreeMap<String, AttrValue>) -> Option<String> {
     attrs
         .get("MATLAB_class")
         .and_then(AttrValue::as_str)
@@ -1511,7 +1511,7 @@ pub(crate) fn raw_matlab_class(attrs: &HashMap<String, AttrValue>) -> Option<Str
 
 /// `MATLAB_object_decode` value for a dataset, if present, normalized to `i64`.
 /// A non-zero value marks an opaque object; `None`/`0` is an ordinary dataset.
-pub(crate) fn matlab_object_decode(attrs: &HashMap<String, AttrValue>) -> Option<i64> {
+pub(crate) fn matlab_object_decode(attrs: &BTreeMap<String, AttrValue>) -> Option<i64> {
     let v = attrs.get("MATLAB_object_decode")?.as_i64()?;
     (v != 0).then_some(v)
 }

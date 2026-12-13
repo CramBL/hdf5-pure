@@ -1,11 +1,11 @@
-use std::collections::HashMap;
+use std::collections::BTreeMap;
 use std::string::String;
 
 use crate::AttrValue;
 use crate::File;
 use crate::writer::FileBuilder;
 
-fn round_trip(cases: &[(&str, AttrValue)]) -> HashMap<String, AttrValue> {
+fn round_trip(cases: &[(&str, AttrValue)]) -> BTreeMap<String, AttrValue> {
     let mut builder = FileBuilder::new();
     for (name, value) in cases {
         builder.set_attr(name, value.clone());

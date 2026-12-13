@@ -12,7 +12,7 @@
 //! Every call here goes through the safe `hdf5-metno` API, which serializes its
 //! own C calls through an internal lock, so these tests need no extra guard.
 
-use std::collections::{BTreeMap, HashMap};
+use std::collections::BTreeMap;
 
 use hdf5_pure::{AttrValue, Datatype, File};
 
@@ -32,7 +32,7 @@ fn c_writes(write: impl FnOnce(&libhdf5::File)) -> File {
 }
 
 /// Write attributes with the C library, then read them all back with this crate.
-fn c_writes_then_pure_reads(write: impl FnOnce(&libhdf5::File)) -> HashMap<String, AttrValue> {
+fn c_writes_then_pure_reads(write: impl FnOnce(&libhdf5::File)) -> BTreeMap<String, AttrValue> {
     c_writes(write).root().attrs().expect("attrs")
 }
 

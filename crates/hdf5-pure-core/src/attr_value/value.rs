@@ -60,7 +60,7 @@ use crate::error::FormatError;
 ///
 /// # Reading attributes back
 ///
-/// Reading attributes yields the same enum, a `HashMap<String, AttrValue>` from
+/// Reading attributes yields the same enum, a `BTreeMap<String, AttrValue>` from
 /// `Dataset::attrs`. What the reader normalizes is the layout inside a value's
 /// width: every numeric variant is little-endian at its full precision and, for a float, in IEEE
 /// 754 layout, so a big-endian attribute reads correctly and would be rewritten in this crate's own

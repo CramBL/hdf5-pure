@@ -22,7 +22,6 @@
 
 use std::collections::BTreeMap;
 use std::collections::BTreeSet;
-use std::collections::HashMap;
 
 use hdf5_pure::AttrValue;
 use hdf5_pure::CharacterSet;
@@ -214,9 +213,9 @@ impl<'a> Observation<'a> {
         assert_eq!(actual, expected, "{path:?}");
         assert!(group.named_datatypes().unwrap().is_empty());
         let attrs = if fields.is_empty() {
-            HashMap::new()
+            BTreeMap::new()
         } else {
-            HashMap::from([
+            BTreeMap::from([
                 (
                     "MATLAB_class".into(),
                     AttrValue::AsciiString("struct".into()),
@@ -262,7 +261,7 @@ impl<'a> Observation<'a> {
             }
         );
         assert!(dataset.attrs().unwrap().is_empty());
-        self.attributes(path, &HashMap::new());
+        self.attributes(path, &BTreeMap::new());
         let expected = targets
             .iter()
             .map(|i| self.address(&format!("#refs#/r{i}")).get())
@@ -288,7 +287,7 @@ impl<'a> Observation<'a> {
             ))
         );
         assert_eq!(dataset.read_f64().unwrap(), values);
-        let attrs = HashMap::from([(
+        let attrs = BTreeMap::from([(
             "MATLAB_class".into(),
             AttrValue::AsciiString("double".into()),
         )]);
@@ -307,7 +306,7 @@ impl<'a> Observation<'a> {
             )
         );
         assert_eq!(dataset.read_u16().unwrap(), [value]);
-        let attrs = HashMap::from([
+        let attrs = BTreeMap::from([
             ("MATLAB_class".into(), AttrValue::AsciiString("char".into())),
             ("MATLAB_int_decode".into(), AttrValue::I32(4)),
         ]);
@@ -326,7 +325,7 @@ impl<'a> Observation<'a> {
     }
 
     /// Checks attribute datatypes, dimensions, and fixed-size value bytes.
-    fn attributes(&self, path: &str, expected: &HashMap<String, AttrValue>) {
+    fn attributes(&self, path: &str, expected: &BTreeMap<String, AttrValue>) {
         let header = self.header(path);
         let superblock = self.file.superblock();
         let widths = FormatWidths {

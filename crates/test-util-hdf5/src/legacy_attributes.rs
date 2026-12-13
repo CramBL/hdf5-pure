@@ -19,7 +19,7 @@
 //! # Ok::<(), hdf5_pure::Error>(())
 //! ```
 
-use std::collections::HashMap;
+use std::collections::BTreeMap;
 use std::num::NonZeroU16;
 #[cfg(feature = "libhdf5")]
 use std::path::Path;
@@ -473,8 +473,8 @@ fn assert_heap_string(image: &[u8], reference: &[u8], expected: &str) {
 }
 
 fn assert_attributes(
-    actual: HashMap<String, AttrValue>,
-    datatypes: HashMap<String, Datatype>,
+    actual: BTreeMap<String, AttrValue>,
+    datatypes: BTreeMap<String, Datatype>,
     fixture: Fixture,
     path: &str,
     byte_order: DatatypeByteOrder,

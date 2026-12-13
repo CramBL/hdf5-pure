@@ -1,4 +1,4 @@
-use std::collections::HashMap;
+use std::collections::BTreeMap;
 
 use hdf5_pure::{AttrValue, Error, File, FileBuilder, FormatError, SuperblockStatusFlags};
 use rstest::rstest;
@@ -137,7 +137,7 @@ impl AttributeCase {
         body
     }
 
-    fn expected(self, body_len: usize) -> Result<HashMap<String, AttrValue>, FormatError> {
+    fn expected(self, body_len: usize) -> Result<BTreeMap<String, AttrValue>, FormatError> {
         let Self { version, fields } = self;
         match fields {
             AttributeFields::InvalidDatatype => Err(FormatError::InvalidFixedPointRange {
@@ -149,7 +149,7 @@ impl AttributeCase {
                 expected: version.dataspace_offset() + 4096,
                 available: body_len,
             }),
-            AttributeFields::Valid => Ok(HashMap::from([("value".into(), AttrValue::U64(42))])),
+            AttributeFields::Valid => Ok(BTreeMap::from([("value".into(), AttrValue::U64(42))])),
         }
     }
 }
@@ -300,7 +300,7 @@ fn different_success_values_fail_the_comparison(#[case] operation: Operation) {
 #[case::changed_scalar_type(AttributeDifference::Type)]
 #[should_panic(expected = "GroupAttributes: different values")]
 fn different_attributes_fail_the_comparison(#[case] difference: AttributeDifference) {
-    let left = HashMap::from([("values".into(), AttrValue::F64Array(vec![f64::NAN, 1.0]))]);
+    let left = BTreeMap::from([("values".into(), AttrValue::F64Array(vec![f64::NAN, 1.0]))]);
     oracle::compare_attrs(
         Operation::GroupAttributes,
         Ok(left),
@@ -309,15 +309,15 @@ fn different_attributes_fail_the_comparison(#[case] difference: AttributeDiffere
 }
 
 #[test]
-fn nan_attributes_compare_independently_of_map_order() {
-    let left = HashMap::from([
+fn matching_nan_attributes_pass_the_comparison() {
+    let left = BTreeMap::from([
         ("nan".into(), AttrValue::F64(f64::NAN)),
         (
             "values".into(),
             AttrValue::F32Array(vec![f32::NAN, -0.0, f32::INFINITY]),
         ),
     ]);
-    let right = HashMap::from([
+    let right = BTreeMap::from([
         (
             "values".into(),
             AttrValue::F32Array(vec![f32::NAN, -0.0, f32::INFINITY]),
@@ -724,18 +724,18 @@ enum AttributeDifference {
 }
 
 impl AttributeDifference {
-    fn values(self) -> HashMap<String, AttrValue> {
+    fn values(self) -> BTreeMap<String, AttrValue> {
         match self {
-            Self::Missing => HashMap::new(),
-            Self::Length => HashMap::from([(
+            Self::Missing => BTreeMap::new(),
+            Self::Length => BTreeMap::from([(
                 "values".into(),
                 AttrValue::F64Array(vec![f64::NAN, 1.0, 2.0]),
             )]),
             Self::Type => {
-                HashMap::from([("values".into(), AttrValue::F32Array(vec![f32::NAN, 1.0]))])
+                BTreeMap::from([("values".into(), AttrValue::F32Array(vec![f32::NAN, 1.0]))])
             }
             Self::Value => {
-                HashMap::from([("values".into(), AttrValue::F64Array(vec![f64::NAN, 2.0]))])
+                BTreeMap::from([("values".into(), AttrValue::F64Array(vec![f64::NAN, 2.0]))])
             }
         }
     }

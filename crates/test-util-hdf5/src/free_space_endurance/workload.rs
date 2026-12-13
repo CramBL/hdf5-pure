@@ -1,6 +1,6 @@
 //! Small-file free-space endurance workload driver and survivor checks.
 
-use std::collections::HashMap;
+use std::collections::BTreeMap;
 use std::fmt::{self, Debug, Display, Formatter};
 use std::fs;
 use std::path::Path;
@@ -387,7 +387,7 @@ impl GroupSpec {
                     AttrValue::U8Array(self.attribute(index)),
                 )
             })
-            .collect::<HashMap<_, _>>();
+            .collect::<BTreeMap<_, _>>();
         expected.insert(
             "sequence".into(),
             AttrValue::I64(i64::try_from(sequence).unwrap()),
