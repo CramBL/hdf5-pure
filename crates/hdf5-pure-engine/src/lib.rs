@@ -17,6 +17,9 @@ extern crate alloc;
 mod attribute_policy;
 mod attribute_request;
 mod bytes;
+mod chunk_cache;
+mod chunk_span;
+mod chunked_read;
 mod chunked_write;
 mod dataset_create_properties;
 mod dataset_request;
@@ -34,10 +37,18 @@ mod free_space_manager;
 mod layout_info;
 mod libver;
 mod link_phase_change;
+#[cfg(any(not(feature = "std"), test))]
+mod nosync;
+#[cfg(test)]
+mod object_header;
 mod object_path;
+#[cfg(test)]
+mod placed_source;
 #[cfg(feature = "provenance")]
 mod provenance;
 mod scaleoffset;
+mod source;
+mod swmr_source;
 #[cfg(all(test, any(target_arch = "x86_64", target_arch = "aarch64")))]
 mod test_util;
 mod type_builders;
@@ -47,6 +58,8 @@ mod writer;
 #[doc(hidden)]
 pub mod __private;
 
+pub use chunk_cache::ChunkCacheConfig;
+pub use chunk_cache::ChunkCacheStats;
 pub use chunked_write::PartialEdgeFiltering;
 pub use dataset_create_properties::DatasetCreateProperties;
 #[cfg(feature = "std")]
@@ -81,6 +94,8 @@ pub use link_phase_change::LinkThresholdsBuilder;
 #[cfg(feature = "provenance")]
 pub use provenance::VerifyResult;
 pub use scaleoffset::ScaleOffset;
+#[cfg(feature = "std")]
+pub use source::ReadSeekSource;
 pub use type_builders::CompoundTypeBuilder;
 #[cfg(feature = "std")]
 pub use type_builders::DatasetBlock;

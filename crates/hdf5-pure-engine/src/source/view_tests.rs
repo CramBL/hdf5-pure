@@ -1,9 +1,14 @@
+#[cfg(feature = "std")]
 use alloc::vec;
 use alloc::vec::Vec;
 use core::cell::Cell;
 
-use hdf5_pure_core::__private::{MetadataFrame, ReadAt};
-use hdf5_pure_core::{AddressRange, PhysicalAddress, StoredAddress};
+use hdf5_pure_core::__private::{BaseAddressExt, MetadataFrame, ReadAt, StoredAddressExt};
+use hdf5_pure_core::{AddressRange, BaseAddress, FormatError, PhysicalAddress, StoredAddress};
+use hdf5_pure_format::__private::Narrow;
+use hdf5_pure_metadata::__private::AddressMap;
+#[cfg(feature = "std")]
+use hdf5_pure_metadata::__private::ImageBounds;
 use rstest::rstest;
 
 use super::{
@@ -12,9 +17,6 @@ use super::{
 };
 #[cfg(feature = "std")]
 use super::{MetadataCacheConfig, MetadataCacheStats, MetadataCachingSource, ReadSeekSource};
-use crate::address::{AddressMap, BaseAddress, BaseAddressExt, ImageBounds, StoredAddressExt};
-use crate::convert::Narrow;
-use crate::error::FormatError;
 
 #[cfg(feature = "std")]
 #[rstest]
@@ -333,21 +335,20 @@ impl ReadAt<PhysicalAddress> for PortableAcquisition {
 #[case::zero_base(0)]
 #[case::userblock(512)]
 fn metadata_readers_match_across_slice_custom_and_session_acquisitions(#[case] base: u64) {
-    use hdf5_pure_metadata::__private::{ExtensionSummary, ObjectHeaderChunk, OpeningMetadata};
+    use hdf5_pure_core::{AttrValue, FileSpaceSettings, UserblockSize};
+    use hdf5_pure_format::__private::AccessMode;
+    use hdf5_pure_metadata::__private::group::v2 as group_v2;
+    use hdf5_pure_metadata::__private::{
+        ExtensionSummary, ImageFormat, ObjectHeaderChunk, OpeningMetadata, attribute, superblock,
+    };
 
     use super::OpenedSource;
-    use crate::access_mode::AccessMode;
-    use crate::address::ImageFormat;
-    use crate::attribute;
     use crate::file_space_info::FileSpaceStrategy;
     use crate::free_sections::PersistedFreeSections;
     use crate::free_sections::PersistedFreeSectionsExt;
     use crate::free_space_manager;
-    use crate::group::v2 as group_v2;
     use crate::object_path::ObjectPath;
-    use crate::superblock;
     use crate::writer::FileBuilder;
-    use crate::{AttrValue, FileSpaceSettings, UserblockSize};
 
     let settings = FileSpaceSettings::new(FileSpaceStrategy::FsmAggr).with_persistence(true);
     let mut builder = FileBuilder::new();
@@ -552,11 +553,10 @@ fn metadata_readers_match_across_slice_custom_and_session_acquisitions(#[case] b
 
 #[test]
 fn global_heap_walk_matches_across_slice_custom_and_session_acquisitions() {
+    use hdf5_pure_core::LengthWidth;
+    use hdf5_pure_metadata::__private::global_heap;
     use test_util::global_heap as test_global_heap;
     use test_util::widths::Widths;
-
-    use crate::global_heap;
-    use crate::width::LengthWidth;
 
     let collection = test_global_heap::collection(
         &[test_global_heap::Object::new(1, b"portable")],

@@ -1,28 +1,27 @@
 use alloc::vec;
 use alloc::vec::Vec;
 
+use hdf5_pure_core::__private::StoredAddressExt;
+#[cfg(feature = "deflate")]
+use hdf5_pure_core::DeflateLevel;
+use hdf5_pure_core::MaxExtent;
+use hdf5_pure_core::StoredAddress;
+use hdf5_pure_data::__private::FillPattern;
+use hdf5_pure_data::__private::RawReadSpec;
+use hdf5_pure_format::__private::ChunkIndexLayout;
+use hdf5_pure_format::__private::DataLayout;
+use hdf5_pure_format::__private::Dataspace;
 use hdf5_pure_format::__private::DecodeFrame;
+use hdf5_pure_format::__private::FilterPipeline;
 
 use super::super::ChunkOptions;
 #[cfg(feature = "deflate")]
 use super::super::FilterKind;
 use super::support;
-#[cfg(feature = "deflate")]
-use crate::DeflateLevel;
-use crate::address::StoredAddress;
-use crate::address::StoredAddressExt;
 use crate::chunk_cache::ChunkCache;
 use crate::chunked_read;
 use crate::chunked_write;
-use crate::data_layout::ChunkIndexLayout;
-use crate::data_layout::DataLayout;
-use crate::dataspace::Dataspace;
-use crate::dataspace::MaxExtent;
 use crate::file_writer;
-use crate::fill_value::FillPattern;
-use crate::filter_pipeline::FilterPipeline;
-use crate::filters;
-use crate::read_spec::RawReadSpec;
 use crate::source;
 
 #[test]
@@ -141,7 +140,7 @@ fn roundtrip_chunked(
 ) -> Vec<f64> {
     let raw = support::f64_to_bytes(values);
     let data_address = StoredAddress::new(0x1000);
-    let ctx = filters::basic_chunk_context(chunk_dims, 8);
+    let ctx = support::basic_chunk_context(chunk_dims, 8);
     let result = chunked_write::build_chunked_data_at_ext(
         &raw,
         shape,
@@ -199,7 +198,7 @@ fn roundtrip_ea(
         chunk_dims: Some(chunk_dims.to_vec()),
         ..Default::default()
     };
-    let ctx = filters::basic_chunk_context(chunk_dims, 8);
+    let ctx = support::basic_chunk_context(chunk_dims, 8);
     let result = chunked_write::build_chunked_data_at_ext(
         &raw,
         shape,

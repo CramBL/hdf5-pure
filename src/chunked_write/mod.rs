@@ -22,8 +22,6 @@ pub(crate) use hdf5_pure_engine::__private::chunked_write::VerbatimChunks;
 pub(crate) use hdf5_pure_engine::__private::chunked_write::VerbatimLayout;
 #[cfg(test)]
 pub(crate) use hdf5_pure_engine::__private::chunked_write::assemble_chunked_at;
-#[cfg(test)]
-pub(crate) use hdf5_pure_engine::__private::chunked_write::build_chunked_data_at_ext;
 #[cfg(feature = "std")]
 pub(crate) use hdf5_pure_engine::__private::chunked_write::chunk_index_len;
 #[cfg(feature = "std")]

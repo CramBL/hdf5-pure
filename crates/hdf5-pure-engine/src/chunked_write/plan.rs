@@ -53,6 +53,7 @@ use crate::error::FormatError;
 /// and filter masks.
 pub(super) const MAX_UNUSED_INDEX_BYTES: u64 = 32 << 20;
 
+#[cfg(test)]
 pub(super) const DEFAULT_WIDTHS: FormatWidths = FormatWidths {
     offsets: OffsetWidth::Eight,
     lengths: LengthWidth::Eight,
@@ -1529,7 +1530,8 @@ pub fn assemble_chunked_at(
 /// # Errors
 ///
 /// Propagates the errors of [`compress_chunks`] and [`assemble_chunked_at`].
-pub fn build_chunked_data_at_ext(
+#[cfg(test)]
+pub(crate) fn build_chunked_data_at_ext(
     raw_data: &[u8],
     shape: &[u64],
     ctx: ChunkContext<'_>,

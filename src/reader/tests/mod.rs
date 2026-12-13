@@ -2594,7 +2594,7 @@ fn attr_datatypes_covers_dense_attribute_storage() {
 }
 
 // -----------------------------------------------------------------------
-// Coalesced chunk reads (see `crate::chunk_span`)
+// Coalesced chunk reads
 // -----------------------------------------------------------------------
 
 type ReadRequests = Arc<Mutex<Vec<(u64, usize)>>>;

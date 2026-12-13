@@ -1,0 +1,1197 @@
+//! The chunk cache of a dataset handle, which holds the dataset's parsed chunk index and its
+//! decompressed chunks between reads.
+//!
+//! A [`ChunkCache`] that retains the [`ParsedChunkIndex`] the first read loads shares it with the
+//! later reads through the same `Dataset` handle until [`ChunkCache::clear`], so
+//! those reads list the chunks without reading the chunk index from the file. The cache keeps
+//! decompressed chunks within the byte and slot budgets of a [`ChunkCacheConfig`].
+
+use alloc::sync::Arc;
+use alloc::vec::Vec;
+use core::fmt::Debug;
+use core::ops::DerefMut;
+
+#[cfg(feature = "std")]
+use std::sync::Mutex;
+#[cfg(feature = "std")]
+use std::sync::MutexGuard;
+#[cfg(feature = "std")]
+use std::sync::PoisonError;
+
+use hdf5_pure_core::FormatError;
+#[cfg(doc)]
+use hdf5_pure_core::MetadataCacheConfig;
+use hdf5_pure_data::__private::ParsedChunkIndex;
+
+#[cfg(not(feature = "std"))]
+use crate::nosync::Mutex;
+
+/// Coordinate key for a chunk, the N-dimensional offset vector.
+pub(crate) type ChunkCoord = Vec<u64>;
+
+/// Default maximum bytes of decompressed chunk data to cache.
+const DEFAULT_CACHE_BYTES: usize = 1024 * 1024; // 1 MiB
+
+/// Default maximum number of cached decompressed chunks.
+const DEFAULT_MAX_SLOTS: usize = 16;
+
+/// Configuration for a per-dataset chunk cache.
+///
+/// The byte and slot limits are the `hdf5-pure` counterpart of the
+/// `rdcc_nbytes` and `rdcc_nslots` raw-data chunk-cache settings from HDF5's
+/// `H5Pset_cache`. They apply to decompressed raw chunk data. The optional
+/// chunk-index cache controls whether `hdf5-pure` retains the parsed chunk
+/// address index between reads of the same `Dataset`. Disabling the
+/// index cache lowers retained metadata memory at the cost of re-scanning the
+/// on-disk chunk index for repeated reads.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct ChunkCacheConfig {
+    max_bytes: usize,
+    max_slots: usize,
+    cache_index: bool,
+}
+
+impl ChunkCacheConfig {
+    /// Creates a configuration with the default limits: 1 MiB of decompressed
+    /// chunks, 16 slots, and retained parsed chunk indexes.
+    pub const fn new() -> Self {
+        Self {
+            max_bytes: DEFAULT_CACHE_BYTES,
+            max_slots: DEFAULT_MAX_SLOTS,
+            cache_index: true,
+        }
+    }
+
+    /// Creates a configuration from HDF5 `H5Pset_cache` raw data chunk-cache values.
+    ///
+    /// `rdcc_nslots` maps to the maximum retained chunk slots and
+    /// `rdcc_nbytes` maps to the maximum retained decompressed chunk bytes.
+    /// Modern HDF5 ignores `H5Pset_cache`'s `mdc_nelmts`. Use
+    /// [`MetadataCacheConfig`] for the metadata-cache budget.
+    ///
+    /// # Preemption weight (`rdcc_w0`)
+    ///
+    /// C's third field is a head start, in entries, for a rule that preempts only
+    /// chunks the caller consumed *in full* before the unqualified rule joins the
+    /// walk (`H5D__chunk_cache_prune`, discriminating on
+    /// `H5D_rdcc_ent_t::rd_count` / `wr_count`). Nothing here corresponds to it. This
+    /// cache holds decompressed data read from the file, so there is no dirty
+    /// chunk for `wr_count` to describe. It records only whether a chunk is
+    /// held, never how much of it a caller took, so the `rd_count` class it would
+    /// sort by does not exist to be sorted.
+    ///
+    /// A whole read prevents scan self-eviction without a knob: once another
+    /// chunk cannot fit alongside the pass's own retained chunks within the slot
+    /// or byte budget, the cache rejects further offers from that pass without
+    /// evicting those chunks, so no self-evicting prune occurs for a preemption
+    /// policy to order. The field-by-field argument, including why a row window
+    /// uses plain LRU eviction and why recency already keeps what it needs, is
+    /// in the property-support reference on `FileAccessProperties`.
+    pub const fn from_h5p_cache(rdcc_nslots: usize, rdcc_nbytes: usize) -> Self {
+        Self {
+            max_bytes: rdcc_nbytes,
+            max_slots: rdcc_nslots,
+            cache_index: true,
+        }
+    }
+
+    /// Creates a configuration that disables retained decompressed chunks and parsed chunk indexes.
+    pub const fn disabled() -> Self {
+        Self {
+            max_bytes: 0,
+            max_slots: 0,
+            cache_index: false,
+        }
+    }
+
+    /// Sets the maximum decompressed chunk bytes retained per dataset.
+    pub const fn with_max_bytes(mut self, max_bytes: usize) -> Self {
+        self.max_bytes = max_bytes;
+        self
+    }
+
+    /// Sets the maximum number of decompressed chunk slots retained per dataset.
+    pub const fn with_max_slots(mut self, max_slots: usize) -> Self {
+        self.max_slots = max_slots;
+        self
+    }
+
+    /// Enables or disables retaining the parsed chunk index between reads.
+    pub const fn with_index_cache(mut self, enabled: bool) -> Self {
+        self.cache_index = enabled;
+        self
+    }
+
+    /// Returns the maximum decompressed chunk bytes retained per dataset.
+    pub const fn max_bytes(&self) -> usize {
+        self.max_bytes
+    }
+
+    /// Returns the maximum decompressed chunk slots retained per dataset.
+    pub const fn max_slots(&self) -> usize {
+        self.max_slots
+    }
+
+    /// Returns whether parsed chunk indexes are retained between reads.
+    pub const fn index_cache_enabled(&self) -> bool {
+        self.cache_index
+    }
+}
+
+impl Default for ChunkCacheConfig {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+/// Occupancy and cumulative counters of a dataset's chunk cache.
+///
+/// Returned by `Dataset::chunk_cache_stats`.
+/// [`index_loaded`](Self::index_loaded), [`cached_chunks`](Self::cached_chunks),
+/// and [`cached_bytes`](Self::cached_bytes) report current occupancy. The
+/// cumulative counters cover the lifetime of the handle since opening or since
+/// the last `Dataset::reset_chunk_cache_stats`.
+///
+/// The reason to look is that [`ChunkCacheConfig`] is a budget chosen before a
+/// single chunk has been read, and nothing else reports whether it was the right
+/// one:
+///
+/// - [`hit_rate`](Self::hit_rate) measures cache reuse across repeated chunk lookups.
+/// - [`rejections`](Self::rejections) and [`evictions`](Self::evictions)
+///   together say whether the working set outgrew the budget. **Read both**:
+///   which of the two moves depends on how the dataset is being read. A whole
+///   read never evicts chunks it inserted or reused in the current pass, so
+///   from an empty cache or on repeated whole reads it rejects without
+///   evicting, though it evicts unused chunks left by earlier reads. A row
+///   window (`Dataset::read_raw_rows` and the typed `read_*_rows`) evicts by
+///   plain LRU, so it evicts and never rejects. Either
+///   one climbing while [`hit_rate`](Self::hit_rate) stays low is the same
+///   finding.
+/// - [`oversize_chunks`](Self::oversize_chunks) says whether a single chunk is
+///   larger than the whole byte budget, in which case no slot count helps.
+/// - [`invalidations`](Self::invalidations) says how many retained chunks a
+///   commit in this session threw away.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub struct ChunkCacheStats {
+    index_loaded: bool,
+    cached_chunks: usize,
+    cached_bytes: usize,
+    counters: Counters,
+}
+
+impl ChunkCacheStats {
+    /// Returns `true` if the parsed chunk index is retained in memory.
+    pub const fn index_loaded(&self) -> bool {
+        self.index_loaded
+    }
+
+    /// Returns the number of decompressed chunks currently retained.
+    pub const fn cached_chunks(&self) -> usize {
+        self.cached_chunks
+    }
+
+    /// Returns the total bytes of decompressed chunk data currently retained.
+    pub const fn cached_bytes(&self) -> usize {
+        self.cached_bytes
+    }
+
+    /// Returns the number of chunk lookups served from retained decompressed data.
+    pub const fn hits(&self) -> u64 {
+        self.counters.hits
+    }
+
+    /// Returns the number of chunk lookups that fetched and decoded a chunk.
+    pub const fn misses(&self) -> u64 {
+        self.counters.misses
+    }
+
+    /// Returns the number of retained chunks dropped to make room for another chunk.
+    ///
+    /// A *whole* read never evicts a chunk it placed or was served, so on that
+    /// path this counts only what one read took from an earlier read's chunks
+    /// that it did not itself use: zero for a dataset read the same way twice,
+    /// and no evidence either way about the budget. See
+    /// [`rejections`](Self::rejections) for that. A *row window* uses the
+    /// plain LRU rule instead, since the chunk its successor needs is the one it
+    /// finished on. There this is the budget signal and `rejections` is the
+    /// figure that stays at zero.
+    pub const fn evictions(&self) -> u64 {
+        self.counters.evictions
+    }
+
+    /// Returns the number of chunks offered and not retained because they could
+    /// not fit alongside chunks already retained for the same read within the
+    /// slot or byte budget.
+    ///
+    /// A whole read visits each of its chunks exactly once. Once an offered chunk
+    /// cannot fit alongside the pass's own retained chunks within the slot or
+    /// byte budget, evicting those chunks to insert a later one serves no
+    /// subsequent lookup in the same pass, so the cache rejects the offer. That makes
+    /// this the budget signal on that path. Whole reads protect chunks inserted or
+    /// reused during the current pass, but can evict other cached chunks. From an
+    /// initially empty cache sized to retain exactly one eighth of equally sized
+    /// chunks, the read rejects the other seven eighths without evictions. A row
+    /// window reverses the two: it evicts by plain LRU and never reaches this.
+    ///
+    /// Counted apart from [`oversize_chunks`](Self::oversize_chunks), which more
+    /// slots would not fix.
+    pub const fn rejections(&self) -> u64 {
+        self.counters.rejections
+    }
+
+    /// Returns the number of offered chunks whose decompressed size exceeds
+    /// [`ChunkCacheConfig::max_bytes`].
+    ///
+    /// Raising [`max_slots`](ChunkCacheConfig::max_slots) does nothing for these.
+    /// Only a byte budget of at least one chunk admits them. Like
+    /// [`rejections`](Self::rejections) this counts offers, so a chunk too large
+    /// for the budget is counted again on every read that reaches it.
+    pub const fn oversize_chunks(&self) -> u64 {
+        self.counters.oversize_chunks
+    }
+
+    /// Returns the number of retained chunks dropped because a commit in this
+    /// session may have made them stale.
+    ///
+    /// Session-wide, not handle-wide: a commit through *any* handle advances the
+    /// file's content revision, and every dataset handle drops its chunks the
+    /// next time it resolves. Only a read-write session invalidates. This stays
+    /// zero on a read-only open. Invalidations approaching
+    /// [`misses`](Self::misses) mean the session is rewriting the chunks it is
+    /// caching, and a larger budget will not change that.
+    pub const fn invalidations(&self) -> u64 {
+        self.counters.invalidations
+    }
+
+    /// Returns the total number of chunk lookups, hits plus misses.
+    pub const fn lookups(&self) -> u64 {
+        self.counters.hits.saturating_add(self.counters.misses)
+    }
+
+    /// Returns the fraction of chunk lookups served from the cache, or `None` before any
+    /// lookup has happened.
+    ///
+    /// Preserves `None` when zero lookups have occurred, distinguishing a cache with
+    /// no lookups from one that missed every lookup. After at least one lookup, a
+    /// disabled cache reports `Some(0.0)` because every lookup misses. Read this
+    /// beside [`ChunkCacheConfig`], which reports whether the cache is enabled.
+    pub fn hit_rate(&self) -> Option<f64> {
+        let lookups = self.lookups();
+        if lookups == 0 {
+            return None;
+        }
+        #[expect(
+            clippy::cast_precision_loss,
+            reason = "a hit rate is a ratio; f64 holds these counts exactly far past any \
+                      chunk count a process will reach"
+        )]
+        Some(self.counters.hits as f64 / lookups as f64)
+    }
+}
+
+// ---------------------------------------------------------------------------
+// LRU entry
+// ---------------------------------------------------------------------------
+
+struct CachedChunk {
+    coord: ChunkCoord,
+    data: Vec<u8>,
+    /// Monotonically increasing access counter for LRU ordering.
+    last_access: u64,
+    /// The read pass that stored it, so that pass cannot evict it again.
+    stored_by: u64,
+}
+
+/// One read's pass over a set of chunks for cache admission.
+///
+/// Every read path in this crate visits each of its chunks once. Within one pass, evicting a
+/// chunk to make room for another cannot serve a later lookup in that pass, because the
+/// displaced chunk has already been placed and neither chunk is read again during the pass.
+/// During one pass, the cache admits chunks while they fit alongside the pass's own retained
+/// entries within the slot and byte budgets, then rejects offers that cannot fit and retains
+/// the prefix of chunks reached first.
+///
+/// # Admission policy
+///
+/// Retaining the trailing chunks requires evicting earlier slots from the same read. A read that
+/// benefits from retaining the tail uses [`CachePass::LRU`].
+///
+/// A whole-dataset read uses a real pass because a repeated whole read starts at the beginning,
+/// where a retained prefix provides hits without eviction churn. A standalone row window
+/// (`Dataset::read_raw_rows`) uses [`CachePass::LRU`] because an adjacent follow-up window
+/// shares the boundary chunk at the end of the current window. The windowed reader accepts the
+/// pass from its caller so a multi-window sweep over a whole dataset can share one pass.
+///
+/// # Claiming served slots
+///
+/// A read claims any slot it is served from as well as any slot it inserts, preventing a repeat
+/// read from evicting reused chunks with chunks read once. Claiming applies only to chunks
+/// served to the read: a read whose chunks do not overlap the cache claims nothing and replaces
+/// earlier entries, and a read with partial overlap keeps the reused half while replacing the
+/// rest.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct CachePass(u64);
+
+impl CachePass {
+    /// Plain LRU admission where the cache may evict any slot, including slots inserted under `LRU`.
+    ///
+    /// The cache identifies this mode by equality against this constant. Zero lies outside the
+    /// range [`ChunkCache::begin_pass`] returns, and checking for `LRU` ensures the cache does not
+    /// treat earlier `LRU` slots as protected by the same pass.
+    pub const LRU: CachePass = CachePass(0);
+}
+
+// ---------------------------------------------------------------------------
+// ChunkCache
+// ---------------------------------------------------------------------------
+
+/// The cache of one dataset's parsed chunk index and decompressed chunks.
+///
+/// The first read loads the [`ParsedChunkIndex`], and the cache retains it for later reads if its
+/// [`ChunkCacheConfig`] enables the index cache. Decompressed chunks are kept within the byte and
+/// slot budgets of the configuration, by the admission rules [`CachePass`] describes.
+///
+/// A lock of type `L`, a [`CacheLock`], holds the cache state, so the methods that change it take
+/// `&self`. With `std` the default lock is `std::sync::Mutex`, and the cache is `Sync`. Without
+/// `std` it is a single-threaded mutex over a `RefCell`, and the cache is not `Sync`.
+pub struct ChunkCache<L = Mutex<CacheInner>> {
+    inner: L,
+}
+
+/// The state of a [`ChunkCache`], which its lock holds.
+pub struct CacheInner {
+    /// The retained parsed chunk index, or `None` before a read loads one, after
+    /// [`ChunkCache::clear`], and always if the configuration disables the index cache.
+    index: Option<Arc<ParsedChunkIndex>>,
+
+    /// LRU cache of decompressed chunk data.
+    slots: Vec<CachedChunk>,
+
+    /// Current total bytes of cached decompressed data.
+    current_bytes: usize,
+
+    /// Maximum bytes of decompressed data to cache.
+    max_bytes: usize,
+
+    /// Maximum number of slots.
+    max_slots: usize,
+
+    /// Monotonic counter for LRU ordering.
+    tick: u64,
+
+    /// Monotonic counter handing out [`CachePass`] identities.
+    pass: u64,
+
+    /// Whether the parsed chunk index should be retained between reads.
+    cache_index: bool,
+
+    /// Cumulative counters reported by [`ChunkCache::stats`].
+    counters: Counters,
+}
+
+/// The cumulative half of [`ChunkCacheStats`], kept beside the slots it
+/// describes so a snapshot is taken under one lock.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+struct Counters {
+    hits: u64,
+    misses: u64,
+    evictions: u64,
+    rejections: u64,
+    oversize_chunks: u64,
+    invalidations: u64,
+}
+
+impl<L: CacheLock<CacheInner>> ChunkCache<L> {
+    /// Creates a chunk cache with the default limits (1 MiB, 16 slots).
+    pub fn new() -> Self {
+        Self::with_capacity(DEFAULT_CACHE_BYTES, DEFAULT_MAX_SLOTS)
+    }
+
+    /// Creates a chunk cache with byte budget `max_bytes` and slot limit `max_slots`.
+    pub(crate) fn with_capacity(max_bytes: usize, max_slots: usize) -> Self {
+        Self::with_config(
+            ChunkCacheConfig::new()
+                .with_max_bytes(max_bytes)
+                .with_max_slots(max_slots),
+        )
+    }
+
+    /// Creates a chunk cache from `config`.
+    pub fn with_config(config: ChunkCacheConfig) -> Self {
+        Self {
+            inner: L::new(CacheInner {
+                index: None,
+                slots: Vec::with_capacity(config.max_slots.min(64)),
+                current_bytes: 0,
+                max_bytes: config.max_bytes,
+                max_slots: config.max_slots,
+                tick: 0,
+                pass: 0,
+                cache_index: config.cache_index,
+                counters: Counters::default(),
+            }),
+        }
+    }
+
+    /// Returns a snapshot of the cache's occupancy and cumulative counters.
+    ///
+    /// Locks the cache briefly to read a consistent snapshot.
+    pub fn stats(&self) -> ChunkCacheStats {
+        let inner = self.lock();
+        ChunkCacheStats {
+            index_loaded: inner.index.is_some(),
+            cached_chunks: inner.slots.len(),
+            cached_bytes: inner.current_bytes,
+            counters: inner.counters,
+        }
+    }
+
+    /// Resets the cumulative counters to zero, leaving the retained index and chunks intact.
+    ///
+    /// Occupancy is unaffected, so a caller can measure one read without the reads that
+    /// warmed the cache for it.
+    pub fn reset_stats(&self) {
+        let mut inner = self.lock();
+        inner.counters = Counters::default();
+    }
+
+    // ----- Index operations -----
+
+    /// Returns `true` if the cache retains parsed chunk indexes between reads.
+    pub(crate) fn index_cache_enabled(&self) -> bool {
+        self.lock().cache_index
+    }
+
+    /// Returns the retained parsed chunk index, or loads one with `load` and retains it if the
+    /// configuration enables the index cache.
+    ///
+    /// The cache is unlocked while `load` runs, so reads on two threads may both load an index.
+    /// The cache retains the index of the read that finishes loading first, and the other read
+    /// returns that index.
+    ///
+    /// # Errors
+    ///
+    /// Returns the error `load` returns, and retains nothing.
+    pub(crate) fn parsed_index_or_load(
+        &self,
+        load: impl FnOnce() -> Result<ParsedChunkIndex, FormatError>,
+    ) -> Result<Arc<ParsedChunkIndex>, FormatError> {
+        let retained = self.lock().index.clone();
+        if let Some(index) = retained {
+            return Ok(index);
+        }
+        let index = Arc::new(load()?);
+        let mut inner = self.lock();
+        if !inner.cache_index {
+            return Ok(index);
+        }
+        Ok(Arc::clone(inner.index.get_or_insert(index)))
+    }
+
+    // ----- Decompressed data cache (LRU) -----
+
+    /// Runs `f` over a borrowed view of a cached chunk's decompressed bytes, if
+    /// present, returning its result.
+    ///
+    /// The closure runs while the cache lock is held, which lets the caller copy
+    /// the chunk straight into its output buffer with no intermediate `Vec`
+    /// allocation or clone. A closure that calls into this cache deadlocks or
+    /// panics, and the chunk-assembly scatter it is used for does not call into it.
+    pub(crate) fn with_decompressed<R>(
+        &self,
+        pass: CachePass,
+        coord: &[u64],
+        f: impl FnOnce(&[u8]) -> R,
+    ) -> Option<R> {
+        let mut guard = self.lock();
+        // Borrowed once so the loop below borrows `slots` and `counters`
+        // separately. Through the guard itself each is a borrow of the whole.
+        let inner = &mut *guard;
+        inner.tick += 1;
+        let tick = inner.tick;
+        for slot in inner.slots.iter_mut() {
+            if slot.coord.as_slice() == coord {
+                slot.last_access = tick;
+                // A pass that has been served a chunk owns it for the rest of
+                // that pass, exactly as if it had placed it. Without this a
+                // repeat read gives back every chunk it was just served, one per
+                // miss, and the read after it hits nothing. See [`CachePass`].
+                //
+                // Not for [`CachePass::LRU`], which is entitled to evict its own
+                // and would only be overwriting the pass ownership of a real pass
+                // running beside it on another thread.
+                if pass != CachePass::LRU {
+                    slot.stored_by = pass.0;
+                }
+                inner.counters.hits += 1;
+                return Some(f(&slot.data));
+            }
+        }
+        inner.counters.misses += 1;
+        None
+    }
+
+    /// Opens a read pass for cache admission. See [`CachePass`].
+    pub fn begin_pass(&self) -> CachePass {
+        let mut inner = self.lock();
+        inner.pass += 1;
+        CachePass(inner.pass)
+    }
+
+    /// Makes room for a `data_len`-byte chunk at `coord`, reporting whether the
+    /// caller should go on to store it.
+    ///
+    /// The single place the admission policy lives, so the owned and borrowed
+    /// entry points below cannot drift, and so the borrowed one learns it has
+    /// nowhere to put the chunk *before* copying it.
+    ///
+    /// **On `true` the caller must push a slot**: the byte total has already been
+    /// charged for it, and a caller that returned instead would leave the cache
+    /// believing it holds bytes nothing occupies. On `false` nothing was changed
+    /// beyond the LRU tick.
+    fn reserve(inner: &mut CacheInner, pass: CachePass, coord: &[u64], data_len: usize) -> bool {
+        // A disabled cache skips admission and leaves all budget counters unchanged.
+        if inner.max_bytes == 0 || inner.max_slots == 0 {
+            return false;
+        }
+        // A chunk larger than the whole budget can never be retained, at any slot
+        // count, so it is counted apart from the chunks that merely did not fit.
+        if data_len > inner.max_bytes {
+            inner.counters.oversize_chunks += 1;
+            return false;
+        }
+
+        // Check if already present
+        inner.tick += 1;
+        let tick = inner.tick;
+        for slot in inner.slots.iter_mut() {
+            if slot.coord == coord {
+                slot.last_access = tick;
+                return false; // already cached
+            }
+        }
+
+        // A chunk this same pass stored is not taken back: that trades a chunk
+        // nobody will read again for another one nobody will read again.
+        //
+        // Unless this is [`CachePass::LRU`], which uses the plain rule and
+        // must therefore be allowed to evict what it stored itself. Testing that
+        // by identity avoids relying on `LRU`'s number:
+        // every `LRU` insert records the same `stored_by`, so an identity
+        // comparison alone would make the second one see the first as its own and
+        // reject it, turning the plain rule into fill-once for the life of the
+        // cache.
+        let evicts_its_own = pass == CachePass::LRU;
+        let reclaimable = |slot: &&CachedChunk| evicts_its_own || slot.stored_by != pass.0;
+
+        // Whether the reclaimable slots can make room *at all*, decided before
+        // anything is removed. Evicting some and then finding the rest untouchable
+        // would leave the cache holding less and storing nothing, dropping a chunk
+        // when nothing replaces it. Removing every reclaimable slot is the most room there is
+        // to be had, so the test is the loop's own exit condition evaluated
+        // against that state.
+        let (freed_slots, freed_bytes) = inner
+            .slots
+            .iter()
+            .filter(reclaimable)
+            .fold((0usize, 0usize), |(n, b), slot| {
+                (n + 1, b + slot.data.len())
+            });
+        let (least_slots, least_bytes) = (
+            inner.slots.len() - freed_slots,
+            inner.current_bytes - freed_bytes,
+        );
+        if least_slots >= inner.max_slots
+            || (least_bytes + data_len > inner.max_bytes && least_slots > 0)
+        {
+            inner.counters.rejections += 1;
+            return false;
+        }
+
+        // Evict in LRU order until there is room. The check above proves a
+        // reclaimable slot exists for as long as this condition holds, so the
+        // `else` below cannot be reached. It returns without storing over
+        // budget in case that reasoning is ever made false.
+        while inner.slots.len() >= inner.max_slots
+            || (inner.current_bytes + data_len > inner.max_bytes && !inner.slots.is_empty())
+        {
+            // The LRU slot among those an earlier pass stored.
+            let lru_idx = inner
+                .slots
+                .iter()
+                .enumerate()
+                .filter(|(_, s)| reclaimable(s))
+                .min_by_key(|(_, s)| s.last_access)
+                .map(|(i, _)| i);
+            let Some(lru_idx) = lru_idx else {
+                debug_assert!(
+                    false,
+                    "the feasibility check above admitted a chunk this pass cannot make room for"
+                );
+                return false;
+            };
+            let removed = inner.slots.swap_remove(lru_idx);
+            inner.current_bytes -= removed.data.len();
+            inner.counters.evictions += 1;
+        }
+
+        inner.current_bytes += data_len;
+        true
+    }
+
+    /// Inserts decompressed chunk data into the LRU cache, taking ownership of `data`.
+    ///
+    /// Drops `data` without storing it if the cache is disabled, if `data` exceeds
+    /// the byte budget, or if `data` cannot fit alongside this pass's retained
+    /// chunks within the slot or byte budget. `coord` is borrowed and copied only
+    /// on the path that stores it, so a caller in a loop needs no owned coordinate
+    /// per chunk.
+    pub(crate) fn put_decompressed(&self, pass: CachePass, coord: &[u64], data: Vec<u8>) {
+        let mut inner = self.lock();
+        if !Self::reserve(&mut inner, pass, coord, data.len()) {
+            return;
+        }
+        let last_access = inner.tick;
+        inner.slots.push(CachedChunk {
+            coord: coord.to_vec(),
+            data,
+            last_access,
+            stored_by: pass.0,
+        });
+    }
+
+    /// Returns the coordinates of every chunk whose decompressed bytes this cache
+    /// holds, in no particular order.
+    ///
+    /// A reader planning coalesced reads (see [`crate::chunk_span`]) uses this
+    /// to leave the chunks it already has out of the plan: a span covering a
+    /// chunk the read will skip fetches those bytes for nothing. It returns in
+    /// one lock over at most [`ChunkCacheConfig::max_slots`] entries, where
+    /// probing per chunk would take a lock apiece.
+    ///
+    /// The result is a snapshot. A chunk named here can be evicted before the
+    /// read reaches it, including by this read admitting later chunks, which
+    /// costs the coalescing for that chunk and nothing else: a chunk in no span
+    /// is read directly.
+    pub(crate) fn decompressed_coords(&self) -> Vec<ChunkCoord> {
+        let inner = self.lock();
+        inner.slots.iter().map(|s| s.coord.clone()).collect()
+    }
+
+    /// Inserts a copy of `data` into the LRU cache if the admission policy retains it.
+    ///
+    /// The unfiltered read path scatters directly from the file buffer and copies
+    /// into the cache only when the cache retains the chunk, avoiding copies when
+    /// caching is disabled, when `data` exceeds the byte budget, or when `data`
+    /// cannot fit alongside this pass's retained chunks within the slot or byte
+    /// budget.
+    pub(crate) fn put_decompressed_slice(&self, pass: CachePass, coord: &[u64], data: &[u8]) {
+        let mut inner = self.lock();
+        if !Self::reserve(&mut inner, pass, coord, data.len()) {
+            return;
+        }
+        let last_access = inner.tick;
+        inner.slots.push(CachedChunk {
+            coord: coord.to_vec(),
+            data: data.to_vec(),
+            last_access,
+            stored_by: pass.0,
+        });
+    }
+
+    /// Clears the retained chunk index and all cached decompressed chunks.
+    ///
+    /// Called after a mutation through the owning `Dataset`
+    /// handle: an append relocates the trailing chunk and adds new index
+    /// entries, so both the cached chunk index and any retained decompressed
+    /// chunks may be stale.
+    pub fn clear(&self) {
+        let mut inner = self.lock();
+        inner.index = None;
+        // Counted before the drop, per chunk: what a
+        // caller compares against its miss count is how much retained
+        // data a write threw away, not how many times a write happened.
+        inner.counters.invalidations += inner.slots.len() as u64;
+        inner.slots.clear();
+        inner.current_bytes = 0;
+        inner.tick = 0;
+    }
+
+    /// Locks the cache state until the returned guard drops.
+    ///
+    /// # Panics
+    ///
+    /// Panics if [`CacheLock::lock`] returns an error.
+    fn lock(&self) -> L::Guard<'_> {
+        // No method of the cache locks it while holding a guard, and the closure that
+        // `with_decompressed` runs under its guard only copies bytes out, so the lock is free here.
+        // With `std::sync::Mutex`, only a panic under a guard poisons the lock, and such a panic is
+        // a bug in the crate.
+        self.inner
+            .lock()
+            .expect("the chunk cache is locked by one guard at a time")
+    }
+}
+
+impl<L: CacheLock<CacheInner>> Default for ChunkCache<L> {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+/// A lock that holds the state of a [`ChunkCache`].
+///
+/// The tests run a cache over each implementation.
+pub trait CacheLock<T> {
+    /// The guard [`lock`](CacheLock::lock) returns, which gives access to the value until it
+    /// drops.
+    type Guard<'a>: DerefMut<Target = T>
+    where
+        Self: 'a;
+
+    /// The error [`lock`](CacheLock::lock) returns, which a [`ChunkCache`] formats into its panic
+    /// message.
+    type Error<'a>: Debug
+    where
+        Self: 'a;
+
+    /// Creates an unlocked lock that holds `value`.
+    fn new(value: T) -> Self;
+
+    /// Locks the value until the returned guard drops.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`Self::Error`] if the value cannot be locked: for `std::sync::Mutex` if a panic
+    /// under a guard poisoned the lock, and for the single-threaded mutex if a guard is live.
+    fn lock(&self) -> Result<Self::Guard<'_>, Self::Error<'_>>;
+}
+
+#[cfg(feature = "std")]
+impl<T> CacheLock<T> for Mutex<T> {
+    type Guard<'a>
+        = MutexGuard<'a, T>
+    where
+        T: 'a;
+    type Error<'a>
+        = PoisonError<MutexGuard<'a, T>>
+    where
+        T: 'a;
+
+    fn new(value: T) -> Self {
+        Self::new(value)
+    }
+
+    fn lock(&self) -> Result<MutexGuard<'_, T>, PoisonError<MutexGuard<'_, T>>> {
+        Self::lock(self)
+    }
+}
+
+// ---------------------------------------------------------------------------
+// Tests
+// ---------------------------------------------------------------------------
+
+#[cfg(test)]
+mod tests {
+    use alloc::vec;
+    use core::marker::PhantomData;
+
+    use hdf5_pure_core::__private::StoredAddressExt;
+    use hdf5_pure_core::StoredAddress;
+    use hdf5_pure_metadata::__private::chunk_index::ChunkInfo;
+    use hdf5_pure_metadata::__private::chunk_index::StoredChunkSize;
+    use rstest::rstest;
+
+    use super::*;
+    use crate::nosync;
+
+    fn one_chunk_index() -> Result<ParsedChunkIndex, FormatError> {
+        ParsedChunkIndex::new(
+            vec![ChunkInfo {
+                chunk_size: StoredChunkSize::btree_v1(80),
+                filter_mask: 0,
+                offsets: vec![0, 0],
+                address: StoredAddress::new(0x1000),
+            }],
+            &[10],
+            &[10],
+        )
+    }
+
+    #[rstest]
+    #[cfg_attr(feature = "std", case::std_mutex(STD_MUTEX))]
+    #[case::nosync_mutex(NOSYNC_MUTEX)]
+    fn a_retained_index_serves_later_reads_without_a_load<L: CacheLock<CacheInner>>(
+        #[case] _lock: PhantomData<L>,
+    ) {
+        let cache = ChunkCache::<L>::new();
+
+        let first = cache.parsed_index_or_load(one_chunk_index).unwrap();
+        assert!(cache.stats().index_loaded());
+        let second = cache
+            .parsed_index_or_load(|| panic!("a retained index is not loaded again"))
+            .unwrap();
+
+        assert!(Arc::ptr_eq(&first, &second));
+    }
+
+    #[rstest]
+    #[cfg_attr(feature = "std", case::std_mutex(STD_MUTEX))]
+    #[case::nosync_mutex(NOSYNC_MUTEX)]
+    fn a_failed_load_retains_no_index<L: CacheLock<CacheInner>>(#[case] _lock: PhantomData<L>) {
+        let cache = ChunkCache::<L>::new();
+
+        let err = cache
+            .parsed_index_or_load(|| Err(FormatError::InvalidBTreeNodeType(7)))
+            .unwrap_err();
+
+        assert_eq!(err, FormatError::InvalidBTreeNodeType(7));
+        assert!(!cache.stats().index_loaded());
+        cache.parsed_index_or_load(one_chunk_index).unwrap();
+        assert!(cache.stats().index_loaded());
+    }
+
+    /// Test helper: clone a cached chunk's bytes if present (the production
+    /// path uses `with_decompressed` to avoid this copy).
+    fn get_decompressed(
+        cache: &ChunkCache<impl CacheLock<CacheInner>>,
+        coord: &[u64],
+    ) -> Option<Vec<u8>> {
+        cache.with_decompressed(CachePass::LRU, coord, <[u8]>::to_vec)
+    }
+
+    #[rstest]
+    #[cfg_attr(feature = "std", case::std_mutex(STD_MUTEX))]
+    #[case::nosync_mutex(NOSYNC_MUTEX)]
+    fn decompressed_cache_hit<L: CacheLock<CacheInner>>(#[case] _lock: PhantomData<L>) {
+        let cache = ChunkCache::<L>::new();
+        cache.put_decompressed(cache.begin_pass(), &[0, 0], vec![1, 2, 3, 4]);
+        let got = get_decompressed(&cache, &[0, 0]).unwrap();
+        assert_eq!(got, vec![1, 2, 3, 4]);
+    }
+
+    #[rstest]
+    #[cfg_attr(feature = "std", case::std_mutex(STD_MUTEX))]
+    #[case::nosync_mutex(NOSYNC_MUTEX)]
+    fn lru_eviction_by_slots<L: CacheLock<CacheInner>>(#[case] _lock: PhantomData<L>) {
+        let cache = ChunkCache::<L>::with_capacity(1024 * 1024, 2); // max 2 slots
+
+        cache.put_decompressed(cache.begin_pass(), &[0], vec![1; 10]);
+        cache.put_decompressed(cache.begin_pass(), &[1], vec![2; 10]);
+        assert_eq!(cache.stats().cached_chunks(), 2);
+
+        // Access slot 0 to make it more recent
+        get_decompressed(&cache, &[0]);
+
+        // Insert slot 2 to evict slot 1 (LRU).
+        cache.put_decompressed(cache.begin_pass(), &[2], vec![3; 10]);
+        assert_eq!(cache.stats().cached_chunks(), 2);
+
+        assert!(get_decompressed(&cache, &[0]).is_some());
+        assert!(get_decompressed(&cache, &[1]).is_none()); // evicted
+        assert!(get_decompressed(&cache, &[2]).is_some());
+    }
+
+    #[rstest]
+    #[cfg_attr(feature = "std", case::std_mutex(STD_MUTEX))]
+    #[case::nosync_mutex(NOSYNC_MUTEX)]
+    fn lru_eviction_by_bytes<L: CacheLock<CacheInner>>(#[case] _lock: PhantomData<L>) {
+        let cache = ChunkCache::<L>::with_capacity(50, 100); // 50 bytes max
+
+        cache.put_decompressed(cache.begin_pass(), &[0], vec![0; 20]);
+        cache.put_decompressed(cache.begin_pass(), &[1], vec![0; 20]);
+        assert_eq!(cache.stats().cached_bytes(), 40);
+
+        // This needs 20 bytes while only 10 are free, evicting LRU.
+        cache.put_decompressed(cache.begin_pass(), &[2], vec![0; 20]);
+        assert!(cache.stats().cached_bytes() <= 50);
+        assert!(get_decompressed(&cache, &[0]).is_none()); // evicted (LRU)
+    }
+
+    #[rstest]
+    #[cfg_attr(feature = "std", case::std_mutex(STD_MUTEX))]
+    #[case::nosync_mutex(NOSYNC_MUTEX)]
+    fn put_decompressed_slice_only_copies_when_admitted<L: CacheLock<CacheInner>>(
+        #[case] _lock: PhantomData<L>,
+    ) {
+        // Disabled cache: the slice is not copied or stored.
+        let cache = ChunkCache::<L>::with_config(ChunkCacheConfig::disabled());
+        cache.put_decompressed_slice(cache.begin_pass(), &[0], &[1, 2, 3]);
+        assert_eq!(cache.stats().cached_chunks(), 0);
+
+        // Enabled cache within budget: stored.
+        let cache = ChunkCache::<L>::with_capacity(1024, 16);
+        cache.put_decompressed_slice(cache.begin_pass(), &[0], &[1, 2, 3, 4]);
+        assert_eq!(get_decompressed(&cache, &[0]).unwrap(), vec![1, 2, 3, 4]);
+
+        // Over the per-chunk budget: not stored.
+        let cache = ChunkCache::<L>::with_capacity(2, 16);
+        cache.put_decompressed_slice(cache.begin_pass(), &[0], &[1, 2, 3, 4]);
+        assert_eq!(cache.stats().cached_chunks(), 0);
+    }
+
+    /// Once a pass fills the cache, further offers from that pass are rejected
+    /// without evicting what it stored. A later pass may replace those slots.
+    #[rstest]
+    #[cfg_attr(feature = "std", case::std_mutex(STD_MUTEX))]
+    #[case::nosync_mutex(NOSYNC_MUTEX)]
+    fn a_pass_fills_the_cache_and_then_stops_evicting_itself<L: CacheLock<CacheInner>>(
+        #[case] _lock: PhantomData<L>,
+    ) {
+        let cache = ChunkCache::<L>::with_capacity(1024 * 1024, 2);
+
+        // One pass over four chunks, as a read of a four-chunk dataset makes.
+        let pass = cache.begin_pass();
+        for c in 0..4u64 {
+            cache.put_decompressed(pass, &[c], vec![c as u8; 10]);
+        }
+
+        // The two it reached first are the two it kept: chunks 2 and 3 were
+        // rejected, and chunks 0 and 1 were not evicted to make room for them.
+        assert_eq!(cache.stats().cached_chunks(), 2);
+        assert!(get_decompressed(&cache, &[0]).is_some());
+        assert!(get_decompressed(&cache, &[1]).is_some());
+        assert!(get_decompressed(&cache, &[2]).is_none());
+        assert!(get_decompressed(&cache, &[3]).is_none());
+
+        // A second read is a second pass, and it may take both slots back.
+        let next = cache.begin_pass();
+        cache.put_decompressed(next, &[9], vec![9; 10]);
+        cache.put_decompressed(next, &[8], vec![8; 10]);
+        assert_eq!(cache.stats().cached_chunks(), 2);
+        assert!(get_decompressed(&cache, &[9]).is_some());
+        assert!(get_decompressed(&cache, &[8]).is_some());
+    }
+
+    /// One eviction is counted per chunk dropped, not per admission that had to
+    /// drop something.
+    ///
+    /// Only the byte budget can force an admission to drop more than one chunk,
+    /// and only when chunks differ in size, which a real dataset's do not, since
+    /// every chunk decompresses to the same length. So this exercises the cache
+    /// directly: two small chunks, then one that needs the room of both.
+    #[rstest]
+    #[cfg_attr(feature = "std", case::std_mutex(STD_MUTEX))]
+    #[case::nosync_mutex(NOSYNC_MUTEX)]
+    fn evictions_count_chunks_dropped_not_admissions_that_dropped_them<L: CacheLock<CacheInner>>(
+        #[case] _lock: PhantomData<L>,
+    ) {
+        let cache = ChunkCache::<L>::with_capacity(250, 8);
+        let first = cache.begin_pass();
+        cache.put_decompressed(first, &[0], vec![0u8; 100]);
+        cache.put_decompressed(first, &[1], vec![0u8; 100]);
+        assert_eq!(cache.stats().cached_chunks(), 2);
+        assert_eq!(cache.stats().evictions(), 0);
+
+        // 200 held, 250 allowed: a 200-byte chunk needs both slots gone.
+        let second = cache.begin_pass();
+        cache.put_decompressed(second, &[2], vec![0u8; 200]);
+
+        let stats = cache.stats();
+        assert_eq!(stats.cached_chunks(), 1);
+        assert_eq!(stats.evictions(), 2);
+    }
+
+    /// A pass keeps what it was served even if a windowed read is served the same
+    /// chunk in between.
+    ///
+    /// [`CachePass::LRU`] is entitled to give up its own chunks, so it must not
+    /// stamp its identity onto a slot a real pass owns, which would hand the
+    /// chunk back to the very pass that is relying on keeping it. Two live passes
+    /// are what it takes to see this, which no single read produces. The cache
+    /// API hands them out directly, so this needs no threads.
+    #[rstest]
+    #[cfg_attr(feature = "std", case::std_mutex(STD_MUTEX))]
+    #[case::nosync_mutex(NOSYNC_MUTEX)]
+    fn an_lru_hit_does_not_release_a_chunk_of_another_pass_to_it<L: CacheLock<CacheInner>>(
+        #[case] _lock: PhantomData<L>,
+    ) {
+        let cache = ChunkCache::<L>::with_capacity(1024 * 1024, 2);
+        let reader = cache.begin_pass();
+        cache.put_decompressed(reader, &[0], vec![0u8; 100]);
+        cache.put_decompressed(reader, &[1], vec![0u8; 100]);
+
+        // A row window, elsewhere, is served the chunk `reader` placed.
+        assert!(
+            cache
+                .with_decompressed(CachePass::LRU, &[0], |_| ())
+                .is_some()
+        );
+
+        // `reader` offers a third chunk. Both slots remain its own, so there
+        // is nothing it may take, and the offer is rejected.
+        cache.put_decompressed(reader, &[2], vec![0u8; 100]);
+
+        assert_eq!(cache.stats().cached_chunks(), 2);
+        assert!(get_decompressed(&cache, &[0]).is_some());
+        assert!(get_decompressed(&cache, &[1]).is_some());
+    }
+
+    /// [`CachePass::LRU`] is a reserved pass value: it works only because a real pass is
+    /// never numbered zero. A `begin_pass` that started counting at zero would
+    /// silently turn the windowed reader's plain-LRU admission into fill-once and
+    /// lose it the boundary chunk its successor window needs.
+    #[rstest]
+    #[cfg_attr(feature = "std", case::std_mutex(STD_MUTEX))]
+    #[case::nosync_mutex(NOSYNC_MUTEX)]
+    fn a_pass_marked_lru_evicts_its_own_chunks<L: CacheLock<CacheInner>>(
+        #[case] _lock: PhantomData<L>,
+    ) {
+        let cache = ChunkCache::<L>::with_capacity(1024 * 1024, 2);
+
+        for c in 0..4u64 {
+            cache.put_decompressed(CachePass::LRU, &[c], vec![c as u8; 10]);
+        }
+
+        // The last two, where a fill-once pass would have kept the first two.
+        assert_eq!(cache.stats().cached_chunks(), 2);
+        assert!(get_decompressed(&cache, &[2]).is_some());
+        assert!(get_decompressed(&cache, &[3]).is_some());
+        assert!(get_decompressed(&cache, &[0]).is_none());
+
+        // The property that keeps the reserved value distinct, asserted directly:
+        // no real pass can collide with it.
+        assert_ne!(cache.begin_pass(), CachePass::LRU);
+    }
+
+    /// A pass that gives up must not have taken anything with it. Reclaiming some
+    /// slots and then finding the rest untouchable would leave the cache holding
+    /// less and storing nothing, dropping a chunk when nothing replaces it.
+    #[rstest]
+    #[cfg_attr(feature = "std", case::std_mutex(STD_MUTEX))]
+    #[case::nosync_mutex(NOSYNC_MUTEX)]
+    fn a_pass_that_cannot_make_room_evicts_nothing<L: CacheLock<CacheInner>>(
+        #[case] _lock: PhantomData<L>,
+    ) {
+        // 100 bytes, plenty of slots: only the byte budget can bite.
+        let cache = ChunkCache::<L>::with_capacity(100, 16);
+
+        let first = cache.begin_pass();
+        cache.put_decompressed(first, &[0], vec![0; 10]);
+
+        let second = cache.begin_pass();
+        cache.put_decompressed(second, &[1], vec![1; 80]);
+        assert_eq!(cache.stats().cached_chunks(), 2);
+
+        // 80 bytes more will not fit even with the 10-byte chunk from `first`
+        // reclaimed, and the 80-byte one belongs to this pass, so the cache
+        // rejects the chunk without evicting the reclaimable slot.
+        cache.put_decompressed(second, &[2], vec![2; 80]);
+        assert_eq!(cache.stats().cached_chunks(), 2);
+        assert_eq!(cache.stats().cached_bytes(), 90);
+        assert!(get_decompressed(&cache, &[0]).is_some());
+    }
+
+    /// Checks fill-once admission on `put_decompressed_slice`, where a full pass
+    /// rejects the chunk without copying it.
+    #[rstest]
+    #[cfg_attr(feature = "std", case::std_mutex(STD_MUTEX))]
+    #[case::nosync_mutex(NOSYNC_MUTEX)]
+    fn a_full_pass_does_not_copy_the_chunk_it_cannot_store<L: CacheLock<CacheInner>>(
+        #[case] _lock: PhantomData<L>,
+    ) {
+        let cache = ChunkCache::<L>::with_capacity(1024 * 1024, 1);
+        let pass = cache.begin_pass();
+
+        cache.put_decompressed_slice(pass, &[0], &[1; 10]);
+        cache.put_decompressed_slice(pass, &[1], &[2; 10]);
+
+        assert_eq!(cache.stats().cached_chunks(), 1);
+        assert_eq!(cache.stats().cached_bytes(), 10);
+        assert!(get_decompressed(&cache, &[0]).is_some());
+    }
+
+    #[rstest]
+    #[cfg_attr(feature = "std", case::std_mutex(STD_MUTEX))]
+    #[case::nosync_mutex(NOSYNC_MUTEX)]
+    fn oversized_chunk_not_cached<L: CacheLock<CacheInner>>(#[case] _lock: PhantomData<L>) {
+        let cache = ChunkCache::<L>::with_capacity(10, 16);
+        cache.put_decompressed(cache.begin_pass(), &[0], vec![0; 100]); // too big
+        assert_eq!(cache.stats().cached_chunks(), 0);
+    }
+
+    #[rstest]
+    #[cfg_attr(feature = "std", case::std_mutex(STD_MUTEX))]
+    #[case::nosync_mutex(NOSYNC_MUTEX)]
+    fn disabled_cache_retains_no_index_or_chunks<L: CacheLock<CacheInner>>(
+        #[case] _lock: PhantomData<L>,
+    ) {
+        let cache = ChunkCache::<L>::with_config(ChunkCacheConfig::disabled());
+        let mut loads = 0;
+        let mut load = || {
+            loads += 1;
+            one_chunk_index()
+        };
+        let first = cache.parsed_index_or_load(&mut load).unwrap();
+        let second = cache.parsed_index_or_load(&mut load).unwrap();
+        assert_eq!(loads, 2);
+        assert!(!Arc::ptr_eq(&first, &second));
+        assert!(!cache.stats().index_loaded());
+
+        cache.put_decompressed(cache.begin_pass(), &[0], vec![1, 2, 3]);
+        assert_eq!(cache.stats().cached_chunks(), 0);
+        assert_eq!(cache.stats().cached_bytes(), 0);
+    }
+
+    #[test]
+    fn h5p_cache_constructor_maps_raw_data_chunk_settings() {
+        let config = ChunkCacheConfig::from_h5p_cache(521, 2 * 1024 * 1024);
+        assert_eq!(config.max_slots(), 521);
+        assert_eq!(config.max_bytes(), 2 * 1024 * 1024);
+        assert!(config.index_cache_enabled());
+    }
+
+    #[rstest]
+    #[cfg_attr(feature = "std", case::std_mutex(STD_MUTEX))]
+    #[case::nosync_mutex(NOSYNC_MUTEX)]
+    fn clear_resets_everything<L: CacheLock<CacheInner>>(#[case] _lock: PhantomData<L>) {
+        let cache = ChunkCache::<L>::new();
+        let before = cache.parsed_index_or_load(one_chunk_index).unwrap();
+        cache.put_decompressed(cache.begin_pass(), &[0], vec![1, 2, 3]);
+
+        cache.clear();
+        assert!(!cache.stats().index_loaded());
+        assert_eq!(cache.stats().cached_chunks(), 0);
+        assert_eq!(cache.stats().cached_bytes(), 0);
+        let after = cache.parsed_index_or_load(one_chunk_index).unwrap();
+        assert!(!Arc::ptr_eq(&before, &after));
+    }
+
+    #[rstest]
+    #[cfg_attr(feature = "std", case::std_mutex(STD_MUTEX))]
+    #[case::nosync_mutex(NOSYNC_MUTEX)]
+    fn duplicate_insert_is_noop<L: CacheLock<CacheInner>>(#[case] _lock: PhantomData<L>) {
+        let cache = ChunkCache::<L>::new();
+        cache.put_decompressed(cache.begin_pass(), &[0], vec![1, 2, 3]);
+        cache.put_decompressed(cache.begin_pass(), &[0], vec![1, 2, 3]); // duplicate
+        assert_eq!(cache.stats().cached_chunks(), 1);
+        assert_eq!(cache.stats().cached_bytes(), 3);
+    }
+
+    #[cfg(feature = "std")]
+    #[test]
+    fn the_cache_over_the_std_mutex_is_send_and_sync() {
+        fn assert_send_sync<T: Send + Sync>() {}
+
+        assert_send_sync::<ChunkCache<std::sync::Mutex<CacheInner>>>();
+    }
+
+    #[test]
+    fn the_cache_over_the_nosync_mutex_is_send_and_not_sync() {
+        trait AmbiguousIfSync<Marker> {
+            fn check() {}
+        }
+        impl<T: ?Sized> AmbiguousIfSync<()> for T {}
+        struct IsSync;
+        impl<T: ?Sized + Sync> AmbiguousIfSync<IsSync> for T {}
+        fn assert_send<T: Send>() {}
+
+        assert_send::<ChunkCache<nosync::Mutex<CacheInner>>>();
+        // The call is ambiguous, and fails to compile, if the cache implements `Sync`.
+        <ChunkCache<nosync::Mutex<CacheInner>> as AmbiguousIfSync<_>>::check();
+    }
+
+    #[cfg(feature = "std")]
+    const STD_MUTEX: PhantomData<std::sync::Mutex<CacheInner>> = PhantomData;
+    const NOSYNC_MUTEX: PhantomData<nosync::Mutex<CacheInner>> = PhantomData;
+}

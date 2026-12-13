@@ -8,13 +8,12 @@ mod tests {
     #[cfg(feature = "std")]
     use std::io::Cursor;
 
-    use hdf5_pure_core::__private::ReadAt;
-    use hdf5_pure_core::__private::StoredAddressExt;
-    use hdf5_pure_core::StoredAddress;
+    use hdf5_pure_core::__private::{BaseAddressExt, ReadAt, StoredAddressExt};
+    use hdf5_pure_core::{BaseAddress, StoredAddress};
+    use hdf5_pure_metadata::__private::{AddressMap, ImageBounds};
     use rstest::rstest;
 
     use super::ChunkSpanReader;
-    use crate::address::{AddressMap, BaseAddress, BaseAddressExt, ImageBounds};
     #[cfg(feature = "std")]
     use crate::source::ReadSeekSource;
     use crate::source::{self, BytesSource, PhysicalBytes};

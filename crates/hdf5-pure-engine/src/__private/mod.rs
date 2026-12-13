@@ -3,6 +3,8 @@
 //! This module sits outside the crate's compatibility guarantee and may change in any release.
 
 pub mod attribute_request;
+pub mod chunk_cache;
+pub mod chunked_read;
 pub mod chunked_write;
 pub mod dataset_request;
 pub mod file_allocation;
@@ -10,6 +12,8 @@ pub mod file_writer;
 pub mod free_space_manager;
 #[cfg(feature = "provenance")]
 pub mod provenance;
+pub mod source;
+pub mod swmr_source;
 pub mod type_builders;
 
 pub use crate::attribute_policy::AttributePolicy;
