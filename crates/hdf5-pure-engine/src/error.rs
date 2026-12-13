@@ -11,7 +11,6 @@ use hdf5_pure_core::MessageType;
 pub use hdf5_pure_core::OBJECT_HEADER_MESSAGE_MAX;
 use hdf5_pure_core::StoredAddress;
 use hdf5_pure_core::TraversalLimit;
-#[cfg(feature = "std")]
 use hdf5_pure_io::__private::StorageError;
 use hdf5_pure_metadata::__private::TraversalError;
 use hdf5_pure_metadata::__private::free_sections::FreeSectionsError;
@@ -518,11 +517,13 @@ impl From<FreeSectionsError> for Error {
     }
 }
 
-#[cfg(feature = "std")]
-impl From<StorageError<std::io::Error>> for Error {
-    fn from(error: StorageError<std::io::Error>) -> Self {
+impl<E> From<StorageError<E>> for Error
+where
+    Self: From<E>,
+{
+    fn from(error: StorageError<E>) -> Self {
         match error {
-            StorageError::Backend(error) => Self::Io(error),
+            StorageError::Backend(error) => Self::from(error),
             StorageError::Format(error) => Self::Format(error),
         }
     }
@@ -569,4 +570,72 @@ pub enum HeapCompactionState {
     /// Further appends, commits, and explicit synchronization in this editing session return
     /// [`Error::AllocationPublicationUncertain`].
     Uncertain,
+}
+
+#[cfg(test)]
+mod tests {
+    #[cfg(feature = "std")]
+    use std::io::{Error as IoError, ErrorKind};
+
+    use hdf5_pure_core::FormatError;
+    use hdf5_pure_io::__private::StorageError;
+
+    use super::Error;
+
+    #[test]
+    fn storage_error_from_format_backend_and_format_layer_convert_to_format_error() {
+        let backend = Error::from(StorageError::<FormatError>::Backend(
+            FormatError::UnexpectedSourceEof {
+                expected: 16,
+                available: 8,
+            },
+        ));
+        assert!(
+            matches!(
+                backend,
+                Error::Format(FormatError::UnexpectedSourceEof {
+                    expected: 16,
+                    available: 8,
+                })
+            ),
+            "{backend:?}"
+        );
+
+        let format = Error::from(StorageError::<FormatError>::Format(
+            FormatError::OffsetOverflow {
+                offset: u64::MAX,
+                length: 1,
+            },
+        ));
+        assert!(
+            matches!(
+                format,
+                Error::Format(FormatError::OffsetOverflow {
+                    offset: u64::MAX,
+                    length: 1,
+                })
+            ),
+            "{format:?}"
+        );
+    }
+
+    #[test]
+    fn storage_error_from_engine_error_preserves_backend_variant() {
+        let err = Error::from(StorageError::Backend(Error::ReadOnly));
+        assert!(matches!(err, Error::ReadOnly), "{err:?}");
+    }
+
+    #[cfg(feature = "std")]
+    #[test]
+    fn storage_error_from_io_error_preserves_io_variant_and_kind() {
+        let err = Error::from(StorageError::Backend(IoError::new(
+            ErrorKind::PermissionDenied,
+            "write denied",
+        )));
+        let Error::Io(error) = err else {
+            panic!("expected Error::Io, got {err:?}");
+        };
+        assert_eq!(error.kind(), ErrorKind::PermissionDenied);
+        assert_eq!(error.to_string(), "write denied");
+    }
 }

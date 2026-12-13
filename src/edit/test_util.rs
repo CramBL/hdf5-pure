@@ -546,16 +546,16 @@ impl WriteEngine {
         self.append_inplace_gathered(AppendTarget::Path(&ObjectPathBuf::parse(dataset)), &append)
     }
 
-    /// Reads the complete file through the editing session's retained disk handle.
+    /// Reads the complete file through the editing session's retained backing store.
     ///
-    /// Pending writes remain buffered, and the session lock remains held.
+    /// Pending writes remain buffered, and any session lock remains held.
     ///
     /// # Errors
     ///
-    /// Returns [`Error::Io`] if reading the length or bytes fails, or [`Error::Format`] if the
-    /// length exceeds [`usize::MAX`].
+    /// Returns [`Error::Format`] if the length exceeds [`usize::MAX`], or the image error if
+    /// reading the length or bytes fails.
     pub(crate) fn disk_bytes(&self) -> Result<Vec<u8>, Error> {
-        self.image.disk_bytes().map_err(Error::from)
+        self.image.disk_bytes()
     }
 
     /// Reads a source subtree from `source` and stages its copy at `dst`.

@@ -1019,7 +1019,7 @@ impl EditStore<'_> {
     /// # Errors
     ///
     /// Returns [`Error::Format`] if address conversion, PAGE geometry, or padding size is invalid.
-    /// Returns [`Error::Io`] if appending the padding or bytes fails. Propagates preparation
+    /// Returns the image error if appending the padding or bytes fails. Propagates preparation
     /// errors.
     fn append_into_raw_page<B: AsRef<[u8]>>(
         &mut self,
@@ -1046,10 +1046,7 @@ impl EditStore<'_> {
                 .space
                 .record_transition(PageType::Raw, transition);
         }
-        self.engine
-            .image
-            .append(bytes.as_ref())
-            .map_err(Error::from)
+        self.engine.image.append(bytes.as_ref())
     }
 
     /// Prepares and places bytes in reusable space, a classic aggregate, or at end-of-file.
@@ -1313,11 +1310,7 @@ impl Store for EditStore<'_> {
 
     fn write_at(&mut self, offset: u64, bytes: &[u8]) -> Result<(), Error> {
         self.engine.context.allocations.before_reference()?;
-        let result = self
-            .engine
-            .image
-            .write_at(offset, bytes)
-            .map_err(Error::from);
+        let result = self.engine.image.write_at(offset, bytes);
         if result.is_err() {
             self.engine.make_allocation_uncertain();
         }
@@ -1327,8 +1320,8 @@ impl Store for EditStore<'_> {
     fn sync(&mut self) -> Result<(), Error> {
         self.engine.context.allocations.before_reference()?;
         let result = match self.engine.sync_policy {
-            SyncPolicy::Always => self.engine.image.sync_data().map_err(Error::from),
-            SyncPolicy::OnClose => self.engine.image.flush().map_err(Error::from),
+            SyncPolicy::Always => self.engine.image.sync_data(),
+            SyncPolicy::OnClose => self.engine.image.flush(),
         };
         if result.is_err() {
             self.engine.make_allocation_uncertain();

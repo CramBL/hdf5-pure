@@ -276,7 +276,6 @@
 #![allow(clippy::self_named_module_files)]
 
 use std::collections::HashMap;
-use std::io;
 use std::path::Path;
 use std::sync::OnceLock;
 
@@ -327,9 +326,13 @@ use crate::free_sections::PersistedManagerSet;
 use crate::free_sections::ReusableSpaceStats;
 use crate::free_space_manager;
 use crate::free_space_manager::PersistedSections;
+#[cfg(doc)]
+use crate::image::FileImage;
 #[cfg(test)]
 use crate::image::LoggedStore;
-use crate::image::{BufferedStorage, FileBackend, FileImage, PersistedHandle, WriteBuffering};
+use crate::image::{
+    BufferedStorage, EditImage, FileBackend, PersistedHandle, StorageBackend, WriteBuffering,
+};
 use crate::libver::{LibVer, LibVerExt, WritableTarget};
 use crate::object_graph::ObjectId;
 use crate::object_path::ObjectPathBuf;
@@ -491,19 +494,19 @@ impl AppenderClaim {
 /// The in-place write engine behind the owned read-write [`File`](crate::File)
 /// (its `Backend::Edit`).
 ///
-/// Reads and edits the file through a [`FileImage`], which owns the backing
+/// Reads and edits the file through an [`EditImage`], which owns the backing
 /// store and controls how much of the file stays resident. It supports two commit
 /// models: staged tree edits applied by [`commit`](Self::commit), and immediate
 /// crash-atomic in-place appends ([`append_inplace_gathered`](Self::append_inplace_gathered)).
 pub(crate) struct WriteEngine {
-    /// The file bytes this session reads and edits, behind the [`FileImage`]
+    /// The file bytes this session reads and edits, behind the [`EditImage`]
     /// abstraction: reads go through its [`Source`] impl, and the write side —
     /// the end-of-file cursor, `append`, `write_at`, `truncate`, and the
     /// durability barriers — through its own primitives.
     ///
     /// Nothing in the engine assumes the whole file is resident, so reads and writes
     /// go through the store-backed image on demand.
-    image: Box<dyn FileImage<Error = io::Error> + Send + Sync>,
+    image: Box<dyn EditImage + Send + Sync>,
     context: FileContext,
     /// Every edit this session has staged and not yet applied. Held as one
     /// value so that [`commit`](WriteEngine::commit) can take the whole set out
@@ -921,20 +924,17 @@ impl Placement {
 
 /// Orders pending writes and applies the data-sync policy.
 ///
-/// [`SyncPolicy::Always`] calls [`FileImage::sync_data`]. [`SyncPolicy::OnClose`] issues an
+/// [`SyncPolicy::Always`] calls [`EditImage::sync_data`]. [`SyncPolicy::OnClose`] issues an
 /// ordering barrier without forcing data to durable storage.
 ///
 /// # Errors
 ///
-/// Returns [`Error::Io`] if writing or synchronizing fails, or [`Error::Format`] if reading or
-/// representing a clean gap between pending writes fails.
-fn barrier_data(
-    image: &mut dyn FileImage<Error = io::Error>,
-    sync_policy: SyncPolicy,
-) -> Result<(), Error> {
+/// Returns [`Error::Format`] if reading or representing a clean gap between pending writes fails,
+/// or the image error if writing or synchronizing fails.
+fn barrier_data(image: &mut dyn EditImage, sync_policy: SyncPolicy) -> Result<(), Error> {
     match sync_policy {
-        SyncPolicy::Always => image.sync_data().map_err(Error::from),
-        SyncPolicy::OnClose => image.ordering_barrier().map_err(Error::from),
+        SyncPolicy::Always => image.sync_data(),
+        SyncPolicy::OnClose => image.ordering_barrier(),
     }
 }
 
@@ -1092,7 +1092,7 @@ impl PersistedRecovery {
     /// Reads the complete manager set and adopts prepared physical extension ranges.
     ///
     /// Reports manager failures before the deferred extension-allocation result. Uses
-    /// [`ProbingSource::finish`](crate::image::ProbingSource::finish) to preserve captured I/O
+    /// [`ProbingSource::finish`](crate::image::ProbingSource::finish) to preserve captured backend
     /// errors when discharging that result.
     ///
     /// # Errors
@@ -1100,12 +1100,15 @@ impl PersistedRecovery {
     /// Returns [`Error::PersistedFreeSpace`] for a manager read or parse failure. Propagates
     /// the extension error through the source adapter. Returns [`Error::Format`] for invalid
     /// address arithmetic or a source shorter than the logical end of file.
-    fn read(
-        source: &crate::image::ProbingSource<'_, FileBackend>,
+    fn read<S: StorageBackend>(
+        source: &crate::image::ProbingSource<'_, S>,
         context: &FileContext,
         info: &FileSpaceInfo,
         extension: Result<Vec<FileRange>, Error>,
-    ) -> Result<Self, Error> {
+    ) -> Result<Self, Error>
+    where
+        Error: From<S::Error>,
+    {
         let addresses = context.address_map();
         let stored_eof =
             addresses.to_stored(PhysicalAddress::new(context.superblock().eof_address))?;
@@ -1404,8 +1407,7 @@ impl WriteEngine {
     /// # Errors
     ///
     /// Returns [`Error::Format`] if the flags exceed the version's field width or the proposed
-    /// superblock cannot be serialized. Returns [`Error::Io`] if writing or syncing the image
-    /// fails.
+    /// superblock cannot be serialized. Returns the image error if writing or synchronizing fails.
     fn set_consistency_flags(&mut self, flags: SuperblockStatusFlags) -> Result<(), Error> {
         let mut superblock = self.context.superblock().clone();
         superblock.set_consistency_flags(flags)?;
@@ -1446,7 +1448,7 @@ impl WriteEngine {
     fn raise_crash_mark(&mut self) -> Result<(), Error> {
         let raised = self
             .set_consistency_flags(SuperblockStatusFlags::write_marked())
-            .and_then(|()| self.image.sync_all().map_err(Error::from));
+            .and_then(|()| self.image.sync_all());
         if raised.is_err() {
             self.set_consistency_flags(SuperblockStatusFlags::new())
                 .ok();
@@ -1477,7 +1479,7 @@ impl WriteEngine {
             return Ok(());
         }
         self.set_consistency_flags(SuperblockStatusFlags::new())?;
-        self.image.sync_all().map_err(Error::from)
+        self.image.sync_all()
     }
 
     /// Wraps `file` in a store-backed [`BufferedStorage`] using [`FileBackend`].
@@ -1486,7 +1488,7 @@ impl WriteEngine {
         file: FileBackend,
         len: u64,
         cache: MetadataCacheConfig,
-    ) -> Box<dyn FileImage<Error = io::Error> + Send + Sync> {
+    ) -> Box<dyn EditImage + Send + Sync> {
         Box::new(BufferedStorage::new(file, len, cache))
     }
 
@@ -1496,7 +1498,7 @@ impl WriteEngine {
         file: FileBackend,
         len: u64,
         cache: MetadataCacheConfig,
-    ) -> Box<dyn FileImage<Error = io::Error> + Send + Sync> {
+    ) -> Box<dyn EditImage + Send + Sync> {
         Box::new(BufferedStorage::new(LoggedStore::new(file), len, cache))
     }
 
@@ -1513,11 +1515,7 @@ impl WriteEngine {
     fn open_imaged(
         path: &Path,
         lock: Option<FileLocking>,
-        build: impl FnOnce(
-            FileBackend,
-            u64,
-        )
-            -> Result<Box<dyn FileImage<Error = io::Error> + Send + Sync>, Error>,
+        build: impl FnOnce(FileBackend, u64) -> Result<Box<dyn EditImage + Send + Sync>, Error>,
     ) -> Result<Self, Error> {
         Self::open_imaged_with_policy(path, lock, PersistedFreeSpacePolicy::Tolerant, build)
     }
@@ -1542,11 +1540,7 @@ impl WriteEngine {
         path: &Path,
         lock: Option<FileLocking>,
         policy: PersistedFreeSpacePolicy,
-        build: impl FnOnce(
-            FileBackend,
-            u64,
-        )
-            -> Result<Box<dyn FileImage<Error = io::Error> + Send + Sync>, Error>,
+        build: impl FnOnce(FileBackend, u64) -> Result<Box<dyn EditImage + Send + Sync>, Error>,
     ) -> Result<Self, Error> {
         Self::open_prepared(path, lock, policy, build).map(OpeningSession::into_engine)
     }
@@ -1570,11 +1564,7 @@ impl WriteEngine {
         path: &Path,
         lock: Option<FileLocking>,
         policy: PersistedFreeSpacePolicy,
-        build: impl FnOnce(
-            FileBackend,
-            u64,
-        )
-            -> Result<Box<dyn FileImage<Error = io::Error> + Send + Sync>, Error>,
+        build: impl FnOnce(FileBackend, u64) -> Result<Box<dyn EditImage + Send + Sync>, Error>,
     ) -> Result<OpeningSession, Error> {
         let mut file = FileBackend::open_rw(path).map_err(Error::Io)?;
         // Acquire the exclusive lock before reading or mutating; the retained
@@ -1761,7 +1751,8 @@ impl WriteEngine {
     ///
     /// Returns [`Error::EditUnsupported`] for a budget below the merge page size, a SWMR writer,
     /// nonpersistent PAGE storage, a superblock older than version 3, or [`SyncPolicy::Always`].
-    /// Returns [`Error::Io`] if publishing the session's write-access mark fails.
+    /// Returns the image error if publishing the session's write-access mark or switching write
+    /// buffering fails.
     pub(crate) fn set_page_buffer_size(&mut self, max_bytes: usize) -> Result<(), Error> {
         if max_bytes == 0 {
             return Ok(());
@@ -1852,12 +1843,10 @@ impl WriteEngine {
         // flushes, so the gatherer is empty when `set_write_buffering` flushes it
         // again — the one fallible step it takes.
         self.raise_crash_mark()?;
-        self.image
-            .set_write_buffering(WriteBuffering::Session {
-                page_size,
-                max_bytes,
-            })
-            .map_err(Error::from)
+        self.image.set_write_buffering(WriteBuffering::Session {
+            page_size,
+            max_bytes,
+        })
     }
 
     /// Configures reusable space and records allocations for persistent-manager rewrites.
@@ -2302,7 +2291,7 @@ impl WriteEngine {
     /// Returns a random-access [`Source`] view of this session's file image.
     ///
     /// Every read the edit engine performs goes through this view, keeping parsers independent of
-    /// the concrete [`FileImage`] implementation.
+    /// the concrete [`EditImage`] implementation.
     pub(crate) fn image(&self) -> &dyn Source {
         self.image.as_ref()
     }
@@ -2617,10 +2606,10 @@ impl WriteEngine {
     ///
     /// # Errors
     ///
-    /// Propagates errors from [`FileImage::set_write_buffering`].
+    /// Propagates errors from [`EditImage::set_write_buffering`].
     #[cfg(test)]
     pub(crate) fn set_write_buffering(&mut self, mode: WriteBuffering) -> Result<(), Error> {
-        self.image.set_write_buffering(mode).map_err(Error::from)
+        self.image.set_write_buffering(mode)
     }
 
     /// The durability barrier a write path calls for, data and metadata both —
@@ -2641,7 +2630,7 @@ impl WriteEngine {
     /// left the previous file intact (issue #288).
     ///
     /// [`WriteBuffering::Session`] — an explicit page buffer — is the deliberate
-    /// exception, and [`ordering_barrier`](crate::image::FileImage::ordering_barrier)
+    /// exception, and [`ordering_barrier`](EditImage::ordering_barrier)
     /// is what encodes that: it does nothing under that mode, which is precisely
     /// the guarantee such a caller is trading away. What that caller gets back is
     /// a file that *says* so — see [`raise_crash_mark`](Self::raise_crash_mark).
@@ -2657,8 +2646,8 @@ impl WriteEngine {
         // it means there.
         match self.sync_policy {
             // `sync_all` issues the gathered writes on its way to the disk.
-            SyncPolicy::Always => self.image.sync_all().map_err(Error::from),
-            SyncPolicy::OnClose => self.image.ordering_barrier().map_err(Error::from),
+            SyncPolicy::Always => self.image.sync_all(),
+            SyncPolicy::OnClose => self.image.ordering_barrier(),
         }
     }
 
@@ -2767,9 +2756,9 @@ impl WriteEngine {
     ///
     /// # Errors
     ///
-    /// Returns [`Error::Io`] if writing fails, or [`Error::Format`] if the image cannot
-    /// represent `target` as a defined address at the session's width, or reading or representing
-    /// a clean gap fails.
+    /// Returns [`Error::Format`] if `target` cannot be represented as a defined address at the
+    /// session's width or if reading or representing a clean gap fails. Returns the image error
+    /// if writing fails.
     fn pad_zeros_to(&mut self, target: u64) -> Result<(), Error> {
         let len = self.image.len();
         self.context
@@ -2796,13 +2785,13 @@ impl WriteEngine {
             PhysicalAddress::new(self.image.len()),
             bytes.len() as u64,
         )?)?;
-        self.image.append(bytes).map_err(Error::from)
+        self.image.append(bytes)
     }
 
     /// Overwrites bytes in place at `offset`. The caller guarantees the range
     /// already exists.
     fn write_at(&mut self, offset: u64, bytes: &[u8]) -> Result<(), Error> {
-        self.image.write_at(offset, bytes).map_err(Error::from)
+        self.image.write_at(offset, bytes)
     }
 
     /// Ensure the next allocation begins in a page holding page type `ty`, on a
@@ -2976,7 +2965,7 @@ impl WriteEngine {
     /// # Errors
     ///
     /// Returns [`Error::Format`] if allocation geometry or base-relative address conversion is
-    /// invalid. Returns [`Error::Io`] if writing a collection or allocation padding fails.
+    /// invalid. Returns the image error if writing a collection or allocation padding fails.
     // `H5MF_aggr_vfd_alloc` in `H5MFaggr.c`, HDF5 2.2.0, assigns `H5FD_MEM_GHEAP`
     // to the raw-data aggregator.
     fn place_vl_collections(&mut self, collections: &[Vec<u8>]) -> Result<Vec<u64>, Error> {
@@ -3192,7 +3181,7 @@ impl crate::reference_patch::PatchTarget for WriteEngine {
             .map_err(Error::Format)
     }
     fn write(&mut self, at: PhysicalAddress, bytes: &[u8]) -> Result<(), Error> {
-        self.image.write_at(at.get(), bytes).map_err(Error::from)
+        self.image.write_at(at.get(), bytes)
     }
 }
 

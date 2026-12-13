@@ -1,7 +1,11 @@
-//! Borrowed [`FileBackend`] manager source used while opening an editing session.
+//! Borrowed [`StorageBackend`] manager source used while opening an editing session.
 //!
-//! [`PersistedHandle`] adapts the [`FileBackend`] and length from a [`ProbingSource`]
+//! [`PersistedHandle`] adapts the [`StorageBackend`] and length from a [`ProbingSource`]
 //! to [`free_sections::PersistedManagerSource`].
+
+use alloc::boxed::Box;
+use alloc::vec;
+use alloc::vec::Vec;
 
 use hdf5_pure_core::__private::{ByteLength, FileRange};
 use hdf5_pure_core::{FormatError, Source};
@@ -10,26 +14,29 @@ use hdf5_pure_io::__private as image_io;
 use crate::error::Error;
 use crate::free_sections::{self, ManagerLocation};
 
-use super::{FileBackend, ProbingSource};
+use super::{ProbingSource, StorageBackend};
 
-/// A borrowed physical manager source that preserves I/O causes.
-pub(crate) struct PersistedHandle<'a> {
-    file: &'a FileBackend,
+/// A borrowed physical manager source that preserves backend errors.
+pub(crate) struct PersistedHandle<'a, S> {
+    backend: &'a S,
     len: u64,
 }
 
-impl<'a> PersistedHandle<'a> {
-    /// Borrows the [`FileBackend`] and recorded length from `source` for reading persisted free-space
-    /// managers.
-    pub(crate) fn from_probing_source(source: &ProbingSource<'a, FileBackend>) -> Self {
+impl<'a, S: StorageBackend> PersistedHandle<'a, S> {
+    /// Borrows the [`StorageBackend`] and recorded length from `source` for reading persisted
+    /// free-space managers.
+    pub(crate) fn from_probing_source(source: &ProbingSource<'a, S>) -> Self {
         Self {
-            file: source.backend(),
+            backend: source.backend(),
             len: source.len(),
         }
     }
 }
 
-impl free_sections::PersistedManagerSource for PersistedHandle<'_> {
+impl<S: StorageBackend> free_sections::PersistedManagerSource for PersistedHandle<'_, S>
+where
+    Error: From<S::Error>,
+{
     type Error = Error;
 
     fn len(&self) -> u64 {
@@ -37,7 +44,7 @@ impl free_sections::PersistedManagerSource for PersistedHandle<'_> {
     }
 
     fn read(&self, range: FileRange) -> Result<Vec<u8>, Error> {
-        let Self { file, len } = *self;
+        let Self { backend, len } = *self;
         if range.end().get() > len {
             return Err(FormatError::UnexpectedSourceEof {
                 expected: range.end().get(),
@@ -46,7 +53,7 @@ impl free_sections::PersistedManagerSource for PersistedHandle<'_> {
             .into());
         }
         let mut bytes = vec![0; ByteLength::new(range.length()).to_usize()?];
-        image_io::read_bounded(file, len, range.start().get(), &mut bytes)?;
+        image_io::read_bounded(backend, len, range.start().get(), &mut bytes)?;
         Ok(bytes)
     }
 
