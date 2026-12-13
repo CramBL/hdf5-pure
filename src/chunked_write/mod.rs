@@ -1,11 +1,9 @@
 //! Chunked dataset writing: chunk splitting, compression, index building.
 
-#[cfg(not(feature = "std"))]
-extern crate alloc;
-
 use alloc::borrow::Cow;
-#[cfg(not(feature = "std"))]
-use alloc::{format, vec, vec::Vec};
+use alloc::format;
+use alloc::vec;
+use alloc::vec::Vec;
 use core::num::{NonZeroU32, NonZeroUsize};
 
 use hdf5_pure_format::__private::ChunkIndexV4;
@@ -28,8 +26,8 @@ use crate::address::StoredAddress;
 use crate::address::StoredAddressExt;
 use crate::byte_writer::ByteWriter;
 use crate::chunk_grid::{ChunkGrid, GridOrder};
-use crate::chunked_read::LogicalChunkSize;
 use crate::convert::Narrow;
+use crate::data_geometry::LogicalChunkSize;
 use crate::data_layout::ChunkedLayoutFlags;
 use crate::data_layout::DONT_FILTER_PARTIAL_BOUND_CHUNKS;
 use crate::dataspace::{Dataspace, MaxExtent};
@@ -1092,7 +1090,6 @@ impl CompressedChunkSet {
     }
 
     /// Returns borrowed encoded chunks in their retained order.
-    #[cfg(feature = "std")]
     pub(crate) fn chunks(&self) -> &[EncodedChunk] {
         &self.chunks
     }
@@ -1125,7 +1122,6 @@ impl CompressedChunkSet {
     ///
     /// Returns [`FormatError::OffsetOverflow`] if a chunk's exclusive end exceeds [`u64::MAX`],
     /// or [`FormatError::Internal`] if the payload end precedes `address`.
-    #[cfg(feature = "std")]
     pub(crate) fn array_payload_at(
         &self,
         address: StoredAddress,
@@ -1213,7 +1209,6 @@ impl CompressedChunkSet {
     /// # Errors
     ///
     /// Returns the errors of [`Self::header`].
-    #[cfg(feature = "std")]
     pub(crate) fn unallocated_header(&self) -> Result<Option<ChunkedHeader<'_>>, FormatError> {
         if !matches!(self.kind, ChunkIndexKind::Unallocated(_)) {
             return Ok(None);
@@ -1487,7 +1482,6 @@ impl EmptyChunkIndex {
     ///
     /// Returns slot errors from [`IndexSlots::new`] and planning, placement, encoding, and
     /// callback errors from [`ArrayMeasure::write_at`].
-    #[cfg(feature = "std")]
     pub(crate) fn write_blocks_at<E>(
         self,
         addresses: &[StoredAddress],
@@ -2393,7 +2387,6 @@ impl<'a> VerbatimChunks<'a> {
     /// # Errors
     ///
     /// Returns the provider, length, and callback errors of [`visit_verbatim_chunks`].
-    #[cfg(feature = "std")]
     pub(crate) fn emit_chunks<E>(
         &self,
         provider: &dyn ChunkProvider,
@@ -2525,7 +2518,6 @@ impl VerbatimPayload {
     /// # Errors
     ///
     /// Returns [`FormatError::OffsetOverflow`] if the new payload end exceeds [`u64::MAX`].
-    #[cfg(feature = "std")]
     pub(crate) fn assign_data_address(
         &mut self,
         address: StoredAddress,

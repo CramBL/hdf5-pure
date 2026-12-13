@@ -1,10 +1,8 @@
 //! Dataset requests, backend preparation, and deferred element references.
 
-#[cfg(not(feature = "std"))]
 use alloc::vec::Vec;
 use core::num::NonZeroUsize;
 
-#[cfg(feature = "std")]
 use hdf5_pure_format::__private::write;
 
 use crate::FillTime;
@@ -14,7 +12,6 @@ use crate::chunked_write::{ChunkOptions, StorageAllocation};
 use crate::convert::Narrow;
 use crate::dataspace::{Dataspace, DataspaceType};
 use crate::datatype::Datatype;
-#[cfg(feature = "std")]
 use crate::error::Error;
 use crate::error::FormatError;
 use crate::file_writer::{MAX_DATASET_RANK, UNLIMITED_DIMENSION};
@@ -236,7 +233,6 @@ impl PreparedDataset {
     /// extensible datasets with deferred element references. Returns [`Error::Format`] with
     /// [`FormatError::PartialEdgeSkipRequiresChunking`] if the request disables partial edge
     /// filtering on contiguous storage.
-    #[cfg(feature = "std")]
     pub(crate) fn into_in_place(self) -> Result<InPlaceDataset, Error> {
         self.metadata
             .chunk_options
@@ -256,7 +252,6 @@ impl PreparedDataset {
     ///
     /// Returns [`Error::Format`] with [`FormatError::Internal`] if allocated storage has no element
     /// buffer after the capability checks.
-    #[cfg(feature = "std")]
     pub(crate) fn into_overwrite(self) -> Result<ValueOverwrite, Error> {
         let Self {
             metadata,
@@ -321,7 +316,6 @@ impl PreparedDataset {
         })
     }
 
-    #[cfg(feature = "std")]
     fn into_editor(self) -> Result<InPlaceDataset, Error> {
         let Self {
             metadata,
@@ -335,6 +329,7 @@ impl PreparedDataset {
                     "encoded chunk providers cannot be added in place yet",
                 ));
             }
+            #[cfg(feature = "std")]
             PreparedStorage::Produced(_) => {
                 return Err(Error::EditUnsupported(
                     "data producers cannot be added in place yet",
@@ -409,7 +404,6 @@ pub(crate) struct WholeFileDataset {
 }
 
 /// A creation request with inline datatypes and storage without providers.
-#[cfg(feature = "std")]
 pub(crate) struct InPlaceDataset {
     pub(crate) metadata: DatasetMetadata,
     pub(crate) storage: PreparedElements,
@@ -418,14 +412,12 @@ pub(crate) struct InPlaceDataset {
 }
 
 /// Replacement values without creation options, pending compatibility with an existing dataset.
-#[cfg(feature = "std")]
 pub(crate) struct ValueOverwrite {
     pub(crate) dt: Datatype,
     pub(crate) ds: Dataspace,
     bytes: PreparedBytes,
 }
 
-#[cfg(feature = "std")]
 impl ValueOverwrite {
     /// Converts canonical variable-length payloads to the destination's stored representation.
     ///
@@ -716,7 +708,6 @@ impl PreparedElements {
     ///
     /// Returns reference-width errors from [`crate::file_writer::require_reference_width`] or
     /// conversion errors from [`PreparedBytes::prepare_widths`].
-    #[cfg(feature = "std")]
     pub(crate) fn into_widths(
         mut self,
         widths: FormatWidths,
@@ -756,7 +747,6 @@ impl PreparedElements {
     /// Returns [`FormatError::Internal`] if this dataset is unallocated or variable-length
     /// references are already resolved. Propagates patching errors from
     /// [`crate::type_builders::patch_vl_refs_masked_with_width`].
-    #[cfg(feature = "std")]
     pub(crate) fn resolve_vl_references(
         &mut self,
         offsets: OffsetWidth,

@@ -315,7 +315,6 @@ impl PreparedDataset {
     ///
     /// Returns the errors of [`Self::measure`] for contiguous storage and unresolved references.
     /// Propagates chunk preparation, array planning, header serialization, and descriptor errors.
-    #[cfg(feature = "std")]
     pub(super) fn measure_source(
         &self,
         data_address: StoredAddress,
@@ -679,7 +678,6 @@ impl<'a> PreparedChunks<'a> {
     ///
     /// Returns [`FormatError::OffsetOverflow`] if the payload or array end exceeds [`u64::MAX`].
     /// Propagates array planning and layout serialization errors.
-    #[cfg(feature = "std")]
     fn measure(&self) -> Result<(ChunkedHeader<'_>, DataMeasure), FormatError> {
         let Self {
             data_address,
@@ -751,7 +749,6 @@ impl<'a> PreparedChunks<'a> {
     /// # Errors
     ///
     /// Returns the encoded metadata errors of [`CompressedChunkSet::array_payload_at`].
-    #[cfg(feature = "std")]
     fn into_array_payload(self) -> Result<Option<VerbatimPayload>, FormatError> {
         let Self {
             data_address,
@@ -1119,7 +1116,6 @@ pub(super) fn emit_array<W: ByteWriter>(
 /// Returns [`EmissionError::Format`] with [`FormatError::Internal`] if a block overlaps earlier
 /// output. Propagates planning, placement, slot, encoding, and physical-range errors as
 /// [`EmissionError::Format`] and output errors as [`EmissionError::Writer`].
-#[cfg(feature = "std")]
 pub(super) fn emit_array_at<W: ByteWriter>(
     writer: &mut W,
     base: BaseAddress,
@@ -1144,7 +1140,6 @@ pub(super) fn emit_array_at<W: ByteWriter>(
 /// Returns output errors as [`EmissionError::Writer`]. Propagates planning, placement, slot,
 /// encoding, and physical-range errors as [`EmissionError::Format`]. Returns
 /// [`EmissionError::Format`] with [`FormatError::Internal`] if a block overlaps earlier output.
-#[cfg(feature = "std")]
 pub(super) fn emit_empty_index_at<W: ByteWriter>(
     writer: &mut W,
     base: BaseAddress,

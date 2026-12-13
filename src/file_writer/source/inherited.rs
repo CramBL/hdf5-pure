@@ -1,6 +1,9 @@
 //! Source attributes paired with checked storage and creation metadata.
 
+use alloc::vec::Vec;
+
 use hdf5_pure_format::__private::DenseAttrCreationOrder;
+use hdf5_pure_format::__private::ObjectHeader;
 use hdf5_pure_format::__private::ObjectHeaderPrefix;
 
 use crate::attribute::{
@@ -10,7 +13,6 @@ use crate::attribute_policy::{AttributePolicy, AttributeStorage};
 use crate::error::Error;
 #[cfg(doc)]
 use crate::error::FormatError;
-use crate::object_header::ObjectHeader;
 use crate::width::OffsetWidth;
 
 /// Attributes ordered by name and their inherited header metadata.
@@ -94,9 +96,14 @@ pub(crate) struct InheritedHeader {
 
 #[cfg(test)]
 mod tests {
+    use alloc::format;
+    use alloc::string::String;
+    use alloc::vec;
+
     use hdf5_pure_format::__private::{
         AttributePhaseChange, Encode, MessageFlags, MessageRecordLayout, ObjectHeaderWriter, write,
     };
+    use hdf5_pure_metadata::__private::object_header;
     use rstest::rstest;
     use test_util::object_header::v2::HeaderFlags;
 
@@ -236,13 +243,9 @@ mod tests {
             .into_iter()
             .collect();
         let bytes = writer.serialize().unwrap();
-        let header = crate::object_header::parse(
-            &bytes,
-            AccessMode::ReadOnly,
-            0,
-            crate::file_writer::WIDTHS,
-        )
-        .unwrap();
+        let header =
+            object_header::parse(&bytes, AccessMode::ReadOnly, 0, crate::file_writer::WIDTHS)
+                .unwrap();
         let result = AttributeReconstruction::new(&header, stored, OffsetWidth::Eight);
         if let Some(expected) = expected {
             assert_eq!(
@@ -289,13 +292,9 @@ mod tests {
             )
             .unwrap();
         let bytes = writer.serialize().unwrap();
-        let header = crate::object_header::parse(
-            &bytes,
-            AccessMode::ReadOnly,
-            0,
-            crate::file_writer::WIDTHS,
-        )
-        .unwrap();
+        let header =
+            object_header::parse(&bytes, AccessMode::ReadOnly, 0, crate::file_writer::WIDTHS)
+                .unwrap();
         let Err(error) = AttributeReconstruction::new(&header, Vec::new(), OffsetWidth::Eight)
         else {
             panic!("accepted inconsistent creation metadata");
@@ -338,13 +337,9 @@ mod tests {
             0,
         )?;
         let bytes = writer.serialize().unwrap();
-        let header = crate::object_header::parse(
-            &bytes,
-            AccessMode::ReadOnly,
-            0,
-            crate::file_writer::WIDTHS,
-        )
-        .unwrap();
+        let header =
+            object_header::parse(&bytes, AccessMode::ReadOnly, 0, crate::file_writer::WIDTHS)
+                .unwrap();
         AttributeReconstruction::new(
             &header,
             fields

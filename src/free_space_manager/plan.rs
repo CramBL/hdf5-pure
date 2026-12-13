@@ -1,12 +1,8 @@
 //! Projects, places, and encodes persistent free-space managers from semantic manager sets.
 
-#[cfg(not(feature = "std"))]
 use alloc::collections::BTreeSet;
-#[cfg(not(feature = "std"))]
 use alloc::vec::Vec;
 use core::borrow::Borrow;
-#[cfg(feature = "std")]
-use std::collections::BTreeSet;
 
 use hdf5_pure_core::__private::ByteLength;
 use hdf5_pure_format::__private::Encode;

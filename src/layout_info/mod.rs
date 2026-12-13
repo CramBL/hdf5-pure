@@ -12,12 +12,9 @@
 //! [`chunks`]: crate::Dataset::chunks
 //! [`filter_pipeline`]: crate::Dataset::filter_pipeline
 
-#[cfg(not(feature = "std"))]
 use alloc::string::String;
-#[cfg(not(feature = "std"))]
-use alloc::vec::Vec;
-
 use alloc::sync::Arc;
+use alloc::vec::Vec;
 
 use core::fmt;
 use core::num::NonZeroU32;
