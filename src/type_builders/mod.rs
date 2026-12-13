@@ -4,15 +4,10 @@
 pub(crate) use hdf5_pure_engine::__private::type_builders::AttrSpec;
 #[cfg(feature = "std")]
 pub(crate) use hdf5_pure_engine::__private::type_builders::ContiguousProductionPlan;
-#[cfg(any(feature = "std", test))]
 pub(crate) use hdf5_pure_engine::__private::type_builders::DatasetBuilderExt;
-#[cfg(any(feature = "std", test))]
 pub(crate) use hdf5_pure_engine::__private::type_builders::FinishedGroupExt;
-#[cfg(any(feature = "std", test))]
 pub(crate) use hdf5_pure_engine::__private::type_builders::GroupBuilderExt;
-#[cfg(any(feature = "std", test))]
 pub(crate) use hdf5_pure_engine::__private::type_builders::ObjectRefPatch;
-#[cfg(any(feature = "std", test))]
 pub(crate) use hdf5_pure_engine::__private::type_builders::ObjectRefTarget;
 #[cfg(feature = "std")]
 pub(crate) use hdf5_pure_engine::__private::type_builders::VlStringElement;

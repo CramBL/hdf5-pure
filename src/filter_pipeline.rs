@@ -1,3 +1,4 @@
+#[cfg(feature = "std")]
 pub(crate) use hdf5_pure_engine::__private::RetainedFilterPipeline;
 #[cfg(any(feature = "std", test))]
 pub use hdf5_pure_filter::__private::FILTER_DEFLATE;

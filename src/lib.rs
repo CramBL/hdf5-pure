@@ -448,8 +448,11 @@ struct ReadmeDoctests;
 #[cfg(any(feature = "std", test))]
 pub(crate) mod access_mode;
 pub(crate) mod address;
+#[cfg(any(feature = "std", test))]
 pub(crate) mod attribute;
+#[cfg(any(feature = "std", test))]
 pub(crate) mod attribute_info;
+#[cfg(any(feature = "std", test))]
 mod attribute_policy;
 pub(crate) mod attribute_request;
 pub(crate) mod btree;
@@ -463,6 +466,7 @@ pub(crate) mod chunk_index;
 pub(crate) mod chunk_span;
 pub(crate) mod chunk_window;
 pub(crate) mod chunked_read;
+#[cfg(any(feature = "std", test))]
 pub(crate) mod chunked_write;
 pub(crate) mod convert;
 pub(crate) mod data_geometry;
@@ -470,6 +474,7 @@ pub(crate) mod data_layout;
 pub(crate) mod data_read;
 pub(crate) mod dataset_request;
 pub(crate) mod dataspace;
+#[cfg(any(feature = "std", test))]
 pub(crate) mod datatype;
 pub(crate) mod encoded_chunk;
 pub(crate) mod error;
@@ -477,10 +482,13 @@ pub(crate) mod error;
 pub(crate) mod extensible_array;
 #[cfg(feature = "std")]
 pub(crate) mod extension;
+#[cfg(feature = "std")]
 pub(crate) mod file_create_properties;
 pub(crate) mod file_emission;
+#[cfg(any(feature = "std", test))]
 pub(crate) mod file_space_info;
 pub(crate) mod file_writer;
+#[cfg(any(feature = "std", test))]
 pub(crate) mod fill_value;
 pub(crate) mod filter_pipeline;
 pub(crate) mod filters;
@@ -489,21 +497,29 @@ pub(crate) mod fixed_array;
 pub(crate) mod fractal_heap;
 pub(crate) mod fractal_heap_storage;
 pub(crate) mod free_sections;
+#[cfg(any(feature = "std", test))]
 pub(crate) mod free_space_manager;
 pub(crate) mod global_heap;
 #[cfg(any(feature = "std", test))]
 pub(crate) mod group;
 pub(crate) mod layout_info;
+#[cfg(feature = "std")]
 pub(crate) mod libver;
+#[cfg(any(feature = "std", test))]
 pub(crate) mod link_info;
+#[cfg(any(feature = "std", test))]
 pub(crate) mod link_message;
+#[cfg(any(feature = "std", test))]
 mod link_phase_change;
+#[cfg(any(feature = "std", test))]
 pub(crate) mod message_flags;
+#[cfg(any(feature = "std", test))]
 pub(crate) mod message_type;
 #[cfg(feature = "std")]
 pub(crate) mod object_graph;
 #[cfg(any(feature = "std", test))]
 pub(crate) mod object_header;
+#[cfg(any(feature = "std", test))]
 pub(crate) mod object_path;
 pub(crate) mod parsed_chunk_index;
 #[cfg(test)]
@@ -511,7 +527,9 @@ pub(crate) mod placed_source;
 pub(crate) mod read_execution;
 pub(crate) mod read_region;
 pub(crate) mod read_spec;
+#[cfg(feature = "std")]
 pub(crate) mod scaleoffset;
+#[cfg(any(feature = "std", test))]
 pub(crate) mod shared_message;
 #[cfg(any(feature = "std", test))]
 pub(crate) mod sohm;
@@ -520,6 +538,7 @@ pub(crate) mod source;
 pub(crate) mod superblock;
 #[cfg(any(feature = "std", test))]
 pub(crate) mod symbol_table;
+#[cfg(any(feature = "std", test))]
 pub(crate) mod type_builders;
 pub(crate) mod types;
 pub(crate) mod width;
@@ -555,6 +574,7 @@ mod test_data;
     any(target_arch = "x86_64", target_arch = "aarch64")
 ))]
 mod test_util;
+#[cfg(any(feature = "std", test))]
 pub(crate) mod writer;
 
 #[cfg(feature = "std")]

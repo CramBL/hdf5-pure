@@ -3,14 +3,9 @@
 #[cfg(test)]
 mod test_helpers;
 
-#[cfg_attr(
-    all(not(feature = "std"), not(test)),
-    expect(
-        unused_imports,
-        reason = "only std callers and tests construct a chunk context without a stored element width"
-    )
-)]
+#[cfg(feature = "std")]
 pub(crate) use hdf5_pure_data::__private::chunk_context_from_datatype;
+#[cfg(feature = "std")]
 pub(crate) use hdf5_pure_data::__private::chunk_context_from_stored_datatype;
 pub use hdf5_pure_filter::__private::{ChunkContext, FilterScratch};
 
