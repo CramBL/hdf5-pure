@@ -1,0 +1,37 @@
+//! Chunked dataset writing interfaces shared with the workspace.
+
+pub use crate::chunked_write::ArrayMeasure;
+pub use crate::chunked_write::ChunkArrayGeometry;
+pub use crate::chunked_write::ChunkArrayKind;
+pub use crate::chunked_write::ChunkIndexKind;
+pub use crate::chunked_write::ChunkMeta;
+pub use crate::chunked_write::ChunkOptions;
+pub use crate::chunked_write::ChunkProvider;
+pub use crate::chunked_write::ChunkedDataResult;
+pub use crate::chunked_write::ChunkedHeader;
+pub use crate::chunked_write::ChunkedLayout;
+pub use crate::chunked_write::ChunkedMeasure;
+pub use crate::chunked_write::ChunkedPlan;
+pub use crate::chunked_write::CompressedChunkSet;
+pub use crate::chunked_write::EmptyChunkIndex;
+pub use crate::chunked_write::FilterKind;
+pub use crate::chunked_write::FilterSpec;
+pub use crate::chunked_write::PlannedChunkIndex;
+pub use crate::chunked_write::StorageAllocation;
+pub use crate::chunked_write::VerbatimChunks;
+pub use crate::chunked_write::VerbatimLayout;
+pub use crate::chunked_write::VerbatimPayload;
+pub use crate::chunked_write::VerbatimPlan;
+pub use crate::chunked_write::assemble_chunked_at;
+pub use crate::chunked_write::build_chunked_data_at_ext;
+pub use crate::chunked_write::chunk_index_len;
+pub use crate::chunked_write::chunked_data_len;
+pub use crate::chunked_write::compress_chunks;
+pub use crate::chunked_write::emit_chunked_data;
+pub use crate::chunked_write::emit_chunked_data_verbatim;
+pub use crate::chunked_write::measure_chunked_at;
+pub use crate::chunked_write::measure_chunked_header;
+pub use crate::chunked_write::plan_chunked_at;
+pub use crate::chunked_write::plan_chunked_data_verbatim;
+pub use crate::chunked_write::plan_index_slots;
+pub use crate::chunked_write::split_into_chunks;

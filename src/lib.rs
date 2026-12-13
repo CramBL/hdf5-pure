@@ -458,6 +458,7 @@ pub(crate) mod bytes;
 #[cfg(any(feature = "std", test))]
 pub(crate) mod checksum;
 pub(crate) mod chunk_cache;
+#[cfg(test)]
 pub(crate) mod chunk_grid;
 pub(crate) mod chunk_index;
 pub(crate) mod chunk_span;
@@ -472,7 +473,6 @@ pub(crate) mod dataset_create_properties;
 pub(crate) mod dataset_request;
 pub(crate) mod dataspace;
 pub(crate) mod datatype;
-pub(crate) mod display;
 pub(crate) mod encoded_chunk;
 pub(crate) mod error;
 #[cfg(feature = "std")]
@@ -616,7 +616,8 @@ pub use reader::{
 };
 
 #[cfg(feature = "std")]
-pub use layout_info::{
+#[doc(inline)]
+pub use hdf5_pure_engine::{
     Chunk, ChunkFilterView, ChunkIndex, CustomFilterId, Filter, FilterDisposition, FilterId,
     FilterParameters, Layout, ScaleOffsetParameters,
 };
@@ -678,7 +679,6 @@ pub use hdf5_pure_core::FixedAscii;
 #[doc(inline)]
 pub use hdf5_pure_engine::ScaleOffset;
 
-pub use chunked_write::PartialEdgeFiltering;
 pub use dataset_create_properties::DatasetCreateProperties;
 #[doc(inline)]
 pub use hdf5_pure_core::DeflateLevel;
@@ -695,6 +695,8 @@ pub use hdf5_pure_core::UserblockSize;
 pub use hdf5_pure_core::ZfpRate;
 #[doc(inline)]
 pub use hdf5_pure_engine::FileCreateProperties;
+#[doc(inline)]
+pub use hdf5_pure_engine::PartialEdgeFiltering;
 #[doc(inline)]
 pub use hdf5_pure_engine::ReusableSpaceStats;
 #[doc(inline)]

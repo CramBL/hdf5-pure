@@ -31,6 +31,7 @@ pub(super) fn filtered(filters: &[FilterKind]) -> ChunkOptions {
 }
 
 /// Returns canonical filter options with explicit chunk dimensions.
+#[cfg(feature = "deflate")]
 pub(super) fn chunked(chunk_dims: &[u64], filters: &[FilterKind]) -> ChunkOptions {
     ChunkOptions {
         chunk_dims: Some(chunk_dims.to_vec()),
@@ -59,17 +60,5 @@ pub(super) fn f64_ctx(chunk_dims: &[u64]) -> ChunkContext<'_> {
         element_size: NonZeroU32::new(8).expect("8 is non-zero"),
         element_type: filters::zfp_element_type_from_datatype(&make_f64_type()),
         scale_offset_type: scaleoffset::scale_offset_type_from_datatype(&make_f64_type()),
-    }
-}
-
-pub(super) fn basic_chunk_context<'a>(
-    chunk_dims: &'a [u64],
-    element_size: u32,
-) -> ChunkContext<'a> {
-    ChunkContext {
-        chunk_dims,
-        element_size: NonZeroU32::new(element_size).expect("a test's element size is non-zero"),
-        element_type: None,
-        scale_offset_type: None,
     }
 }

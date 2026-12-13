@@ -15,20 +15,29 @@
 extern crate alloc;
 
 mod attribute_policy;
+mod bytes;
+mod chunked_write;
 mod error;
+mod file_allocation;
 mod file_create_properties;
 mod file_lock;
 mod file_space_info;
+mod filter_pipeline;
 mod free_sections;
+mod free_space_manager;
+mod layout_info;
 mod libver;
 mod link_phase_change;
 mod object_path;
 mod scaleoffset;
+#[cfg(all(test, any(target_arch = "x86_64", target_arch = "aarch64")))]
+mod test_util;
 mod types;
 
 #[doc(hidden)]
 pub mod __private;
 
+pub use chunked_write::PartialEdgeFiltering;
 pub use error::Error;
 pub use error::HeapCompactionState;
 pub use file_create_properties::FileCreateProperties;
@@ -40,6 +49,16 @@ pub use free_sections::FreeSpaceManagerRole;
 pub use free_sections::FreeSpaceManagerSections;
 pub use free_sections::PersistedFreeSections;
 pub use free_sections::ReusableSpaceStats;
+pub use layout_info::Chunk;
+pub use layout_info::ChunkFilterView;
+pub use layout_info::ChunkIndex;
+pub use layout_info::CustomFilterId;
+pub use layout_info::Filter;
+pub use layout_info::FilterDisposition;
+pub use layout_info::FilterId;
+pub use layout_info::FilterParameters;
+pub use layout_info::Layout;
+pub use layout_info::ScaleOffsetParameters;
 pub use libver::LibVer;
 pub use link_phase_change::CompactReversion;
 pub use link_phase_change::LinkPhaseChange;

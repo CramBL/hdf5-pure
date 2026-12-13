@@ -1,11 +1,11 @@
 //! Scale-offset compression modes and filter parameter encoding.
 
+#[cfg(test)]
 pub(crate) use hdf5_pure_engine::__private::FillAvailability;
-pub(crate) use hdf5_pure_engine::__private::ScaleOffsetExt;
 #[cfg(test)]
 pub(crate) use hdf5_pure_engine::__private::ScaleOffsetFill;
+#[cfg(test)]
 pub(crate) use hdf5_pure_engine::__private::build_cd_values;
-pub(crate) use hdf5_pure_engine::__private::scale_offset_fill_with_value;
 #[cfg(feature = "std")]
 pub(crate) use hdf5_pure_engine::__private::scale_offset_mode;
 #[cfg(test)]
