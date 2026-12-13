@@ -536,6 +536,7 @@ pub(crate) mod sohm;
 pub(crate) mod source;
 #[cfg(any(feature = "std", test))]
 pub(crate) mod superblock;
+pub(crate) mod swmr_source;
 #[cfg(any(feature = "std", test))]
 pub(crate) mod symbol_table;
 #[cfg(any(feature = "std", test))]
