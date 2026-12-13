@@ -1,7 +1,11 @@
 //! Attribute edit preparation and compact and dense storage placement.
 
-use std::collections::{BTreeMap, BTreeSet};
-use std::ops::Range;
+use alloc::boxed::Box;
+use alloc::collections::{BTreeMap, BTreeSet};
+use alloc::string::String;
+use alloc::string::ToString;
+use alloc::vec::Vec;
+use core::ops::Range;
 
 use hdf5_pure_core::__private::NonZeroByteLength;
 use hdf5_pure_format::__private::AttributeInspection;
@@ -40,10 +44,12 @@ use super::object_header::OhRegion;
 use super::staging::StagedOp;
 
 #[cfg(test)]
+#[cfg(feature = "std")]
 pub(super) mod test_util;
 
 #[test_util_hdf5::hdf5_1_10_tests]
 #[cfg(test)]
+#[cfg(feature = "std")]
 mod native_crosschecks;
 
 impl WriteEngine {
@@ -261,7 +267,7 @@ impl WriteEngine {
                 Ok(())
             }
             EditedAttrs::Dense(mut dense) => {
-                for (idx, collections) in std::mem::take(&mut dense.vl) {
+                for (idx, collections) in core::mem::take(&mut dense.vl) {
                     let addrs = self.place_vl_collections(&collections)?;
                     type_builders::patch_vl_refs_with_width(
                         region.widths().offsets,
@@ -371,7 +377,7 @@ impl AttributePredecessors {
 
 impl IntoIterator for AttributePredecessors {
     type Item = AttributeMessage;
-    type IntoIter = std::vec::IntoIter<AttributeMessage>;
+    type IntoIter = alloc::vec::IntoIter<AttributeMessage>;
 
     fn into_iter(self) -> Self::IntoIter {
         self.attributes.into_iter()
@@ -587,7 +593,7 @@ pub(super) fn plan_attr_ops_with_target(
                 match set.get_mut(name) {
                     // Preserve the existing creation index on replacement.
                     Some(slot) => {
-                        let original = std::mem::replace(&mut slot.attribute, attribute);
+                        let original = core::mem::replace(&mut slot.attribute, attribute);
                         if first_edit {
                             predecessors.push(original.into_message());
                         }
@@ -1745,4 +1751,5 @@ const REFERENCE_ATTRIBUTE_WOULD_LEAVE_THE_HEADER: &str = "an attribute holding a
      its target moves; keep this object within compact attribute storage";
 
 #[cfg(test)]
+#[cfg(feature = "std")]
 mod tests;

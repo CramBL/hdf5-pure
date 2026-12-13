@@ -1,6 +1,7 @@
 //! Allocation publication, allocator rollback, and reference permissions for an editing session.
 
-use std::sync::Arc;
+use alloc::format;
+use alloc::sync::Arc;
 
 use hdf5_pure_core::__private::FileRange;
 use hdf5_pure_core::PhysicalAddress;
@@ -590,4 +591,5 @@ fn mismatched_publication() -> Error {
 }
 
 #[cfg(test)]
+#[cfg(feature = "std")]
 mod tests;

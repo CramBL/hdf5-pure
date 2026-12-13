@@ -1,5 +1,7 @@
 //! Completion and restoration of writes recorded in the undo journal.
 
+use alloc::boxed::Box;
+
 use hdf5_pure_core::PhysicalAddress;
 
 use crate::edit::WriteEngine;
@@ -154,4 +156,5 @@ fn restore_issued_writes(engine: &mut WriteEngine, checkpoint: usize, refusal: E
 }
 
 #[cfg(test)]
+#[cfg(feature = "std")]
 mod tests;

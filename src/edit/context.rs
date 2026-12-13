@@ -260,6 +260,7 @@ impl EncodedSuperblock {
 }
 
 #[cfg(test)]
+#[cfg(feature = "std")]
 mod tests {
     use hdf5_pure_core::__private::FileRange;
     use hdf5_pure_format::__private::Encode;

@@ -9,7 +9,8 @@
 //! publication. Rejects reference-bearing datatypes and propagates inspection failures. Skips the
 //! source walk on subsequent preflight calls when a successful proof is cached.
 
-use std::collections::BTreeMap;
+use alloc::collections::BTreeMap;
+use alloc::vec::Vec;
 
 use hdf5_pure_core::__private::FileRange;
 use hdf5_pure_core::__private::FileRegion;
@@ -21,9 +22,9 @@ use hdf5_pure_format::__private::read;
 
 use crate::PhysicalAddress;
 use crate::access_mode::AccessMode;
-#[cfg(test)]
+#[cfg(all(test, feature = "std"))]
 use crate::address::BaseAddress;
-#[cfg(test)]
+#[cfg(all(test, feature = "std"))]
 use crate::address::BaseAddressExt;
 use crate::address::StoredAddressExt;
 use crate::address::{AddressMap, StoredAddress};
@@ -923,6 +924,7 @@ fn collect_slots(
 }
 
 #[cfg(test)]
+#[cfg(feature = "std")]
 mod tests {
     use hdf5_pure_format::__private::Encode;
     use hdf5_pure_format::__private::ObjectHeaderVersion;

@@ -4,10 +4,10 @@
 //! source-domain outcome. Source freshness, prospective ownership, and retirement permission
 //! require separate evidence.
 
+use alloc::collections::BTreeMap;
+use alloc::collections::BTreeSet;
+use alloc::sync::Arc;
 use core::num::NonZeroU16;
-use std::collections::BTreeMap;
-use std::collections::BTreeSet;
-use std::sync::Arc;
 
 use hdf5_pure_core::__private::FileRange;
 use hdf5_pure_core::PhysicalAddress;

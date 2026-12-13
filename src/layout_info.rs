@@ -12,7 +12,6 @@ pub(crate) use hdf5_pure_engine::Chunk;
 pub(crate) use hdf5_pure_engine::ChunkIndex;
 #[cfg(feature = "std")]
 pub(crate) use hdf5_pure_engine::Filter;
-#[cfg(any(feature = "std", test))]
 pub(crate) use hdf5_pure_engine::FilterId;
 #[cfg(feature = "std")]
 pub(crate) use hdf5_pure_engine::Layout;

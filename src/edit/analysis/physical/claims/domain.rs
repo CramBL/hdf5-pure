@@ -3,7 +3,7 @@
 //! Valid allocation boundaries are required. Source freshness, complete heap-member
 //! ownership, and permission to reuse storage require separate evidence.
 
-use std::sync::Arc;
+use alloc::sync::Arc;
 
 use super::coverage::content::ResidualOutcome;
 use super::{ClaimOrigin, ClaimProblem, PhysicalClaims};

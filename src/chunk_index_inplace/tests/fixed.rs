@@ -47,7 +47,8 @@ fn fixed_array_appends_preserve_finite_values_and_widths(
         dataset.with_deflate(DeflateLevel::One);
     }
     let mut store = WindowProbeStore::open(builder.finish().unwrap());
-    let mut state = edit::locate_dataset_state(&store, dataset_address(&store)).unwrap();
+    let address = dataset_address(&store);
+    let mut state = edit::locate_dataset_state(&mut store, address).unwrap();
     let values = (i32::try_from(initial.len()).unwrap()..6).collect::<Vec<_>>();
     append(&mut store, &mut state, &values);
     append(&mut store, &mut state, &[6, 7, 8]);
@@ -77,7 +78,7 @@ fn fixed_array_initializes_page_bits_in_one_bounded_batch(#[case] pages: usize) 
         2,
     );
     let address = dataset_address(&store);
-    let mut state = edit::locate_dataset_state(&store, address).unwrap();
+    let mut state = edit::locate_dataset_state(&mut store, address).unwrap();
     let AppendIndex::Fixed(index) = &mut state.index else {
         panic!("expected a Fixed Array index")
     };
@@ -240,7 +241,8 @@ fn fixed_array_barrier_failures_preserve_live_allocations(#[case] barrier: usize
         false,
         FixedSource::Allocated,
     );
-    let mut state = edit::locate_dataset_state(&store, dataset_address(&store)).unwrap();
+    let address = dataset_address(&store);
+    let mut state = edit::locate_dataset_state(&mut store, address).unwrap();
     let AppendIndex::Fixed(index) = &mut state.index else {
         panic!("expected a Fixed Array index")
     };
@@ -287,7 +289,7 @@ fn fixed_array_barrier_failures_preserve_live_allocations(#[case] barrier: usize
 
 #[test]
 fn fixed_array_plans_reject_a_different_session_before_io() {
-    let store = fixture(
+    let mut store = fixture(
         FormatWidths {
             offsets: OffsetWidth::Eight,
             lengths: LengthWidth::Eight,
@@ -295,7 +297,8 @@ fn fixed_array_plans_reject_a_different_session_before_io() {
         false,
         FixedSource::Allocated,
     );
-    let mut state = edit::locate_dataset_state(&store, dataset_address(&store)).unwrap();
+    let address = dataset_address(&store);
+    let mut state = edit::locate_dataset_state(&mut store, address).unwrap();
     let AppendIndex::Fixed(index) = &mut state.index else {
         panic!("expected a Fixed Array index")
     };
@@ -312,7 +315,8 @@ fn fixed_array_plans_reject_a_different_session_before_io() {
         )
         .unwrap();
     let mut other = WindowProbeStore::open(store.data.clone());
-    let mut other_state = edit::locate_dataset_state(&other, dataset_address(&other)).unwrap();
+    let address = dataset_address(&other);
+    let mut other_state = edit::locate_dataset_state(&mut other, address).unwrap();
     let AppendIndex::Fixed(other_index) = &mut other_state.index else {
         panic!("expected a Fixed Array index")
     };
@@ -516,7 +520,7 @@ fn fixed_array_plans_reject_changed_source_fields(#[case] stale: Stale) {
     );
     let address = dataset_address(&store);
     let array = header(&store);
-    let mut state = edit::locate_dataset_state(&store, address).unwrap();
+    let mut state = edit::locate_dataset_state(&mut store, address).unwrap();
     let AppendIndex::Fixed(index) = &mut state.index else {
         panic!("expected a Fixed Array index")
     };
@@ -689,7 +693,8 @@ fn fixed_array_filtered_lengths_fail_before_allocating_payloads() {
     );
     let start = block.range().start().get().to_usize().unwrap();
     store.data[start..start + new_block.len()].copy_from_slice(&new_block);
-    let mut state = edit::locate_dataset_state(&store, dataset_address(&store)).unwrap();
+    let address = dataset_address(&store);
+    let mut state = edit::locate_dataset_state(&mut store, address).unwrap();
     let AppendIndex::Fixed(index) = &mut state.index else {
         panic!("expected a Fixed Array index")
     };
@@ -734,7 +739,8 @@ fn fixed_array_address_overflow_preserves_published_storage() {
     );
     store.data.resize(65_534, 0);
     store.patch_superblock_eof().unwrap();
-    let mut state = edit::locate_dataset_state(&store, dataset_address(&store)).unwrap();
+    let address = dataset_address(&store);
+    let mut state = edit::locate_dataset_state(&mut store, address).unwrap();
     let AppendIndex::Fixed(index) = &mut state.index else {
         panic!("expected a Fixed Array index")
     };

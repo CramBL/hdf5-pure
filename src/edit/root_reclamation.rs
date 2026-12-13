@@ -1,5 +1,8 @@
 //! Reuse of a superseded root header after publication.
 
+use alloc::string::ToString;
+use alloc::vec;
+
 use hdf5_pure_core::__private::ByteLength;
 use hdf5_pure_core::PhysicalAddress;
 use hdf5_pure_space::__private::ReturnedExtents;
@@ -169,4 +172,5 @@ impl WriteEngine {
 }
 
 #[cfg(test)]
+#[cfg(feature = "std")]
 mod tests;

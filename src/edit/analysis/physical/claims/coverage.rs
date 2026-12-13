@@ -3,6 +3,7 @@
 //! Normalized intervals describe the union of recorded claims. Source completeness, allocation
 //! ownership, and permission to reuse storage require separate evidence.
 
+use alloc::vec::Vec;
 use core::cmp::Reverse;
 
 use hdf5_pure_core::__private::FileRange;
@@ -205,4 +206,5 @@ impl ClaimOrigin {
 }
 
 #[cfg(test)]
+#[cfg(feature = "std")]
 mod tests;

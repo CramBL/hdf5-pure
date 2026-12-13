@@ -445,85 +445,53 @@ pub mod _guide;
 #[doc = include_str!("../README.md")]
 struct ReadmeDoctests;
 
-#[cfg(any(feature = "std", test))]
 pub(crate) mod access_mode;
-#[cfg(any(feature = "std", test))]
 pub(crate) mod address;
-#[cfg(any(feature = "std", test))]
 pub(crate) mod attribute;
-#[cfg(any(feature = "std", test))]
 pub(crate) mod attribute_info;
-#[cfg(any(feature = "std", test))]
 mod attribute_policy;
 pub(crate) mod attribute_request;
 pub(crate) mod btree;
 pub(crate) mod bytes;
-#[cfg(any(feature = "std", test))]
 pub(crate) mod checksum;
 pub(crate) mod chunk_cache;
-#[cfg(any(feature = "std", test))]
 pub(crate) mod chunk_index;
 pub(crate) mod chunked_read;
-#[cfg(any(feature = "std", test))]
 pub(crate) mod chunked_write;
-#[cfg(any(feature = "std", test))]
 pub(crate) mod convert;
-#[cfg(feature = "std")]
 pub(crate) mod data_geometry;
-#[cfg(any(feature = "std", test))]
 pub(crate) mod data_layout;
 pub(crate) mod data_read;
 pub(crate) mod dataset_request;
-#[cfg(any(feature = "std", test))]
 pub(crate) mod dataspace;
-#[cfg(any(feature = "std", test))]
 pub(crate) mod datatype;
 pub(crate) mod encoded_chunk;
 pub(crate) mod error;
-#[cfg(feature = "std")]
 pub(crate) mod extensible_array;
-#[cfg(feature = "std")]
 pub(crate) mod extension;
-#[cfg(feature = "std")]
 pub(crate) mod file_create_properties;
 pub(crate) mod file_emission;
-#[cfg(any(feature = "std", test))]
 pub(crate) mod file_space_info;
 pub(crate) mod file_writer;
-#[cfg(any(feature = "std", test))]
 pub(crate) mod fill_value;
-#[cfg(any(feature = "std", test))]
 pub(crate) mod filter_pipeline;
-#[cfg(any(feature = "std", test))]
 pub(crate) mod filters;
-#[cfg(feature = "std")]
 pub(crate) mod fixed_array;
 pub(crate) mod fractal_heap;
 pub(crate) mod fractal_heap_storage;
 pub(crate) mod free_sections;
-#[cfg(any(feature = "std", test))]
 pub(crate) mod free_space_manager;
 pub(crate) mod global_heap;
-#[cfg(any(feature = "std", test))]
 pub(crate) mod group;
 pub(crate) mod layout_info;
-#[cfg(feature = "std")]
 pub(crate) mod libver;
-#[cfg(any(feature = "std", test))]
 pub(crate) mod link_info;
-#[cfg(any(feature = "std", test))]
 pub(crate) mod link_message;
-#[cfg(any(feature = "std", test))]
 mod link_phase_change;
-#[cfg(any(feature = "std", test))]
 pub(crate) mod message_flags;
-#[cfg(any(feature = "std", test))]
 pub(crate) mod message_type;
-#[cfg(feature = "std")]
 pub(crate) mod object_graph;
-#[cfg(any(feature = "std", test))]
 pub(crate) mod object_header;
-#[cfg(any(feature = "std", test))]
 pub(crate) mod object_path;
 #[test_util_hdf5::hdf5_1_10_tests]
 #[cfg(test)]
@@ -534,18 +502,13 @@ pub(crate) mod read_region;
 pub(crate) mod read_spec;
 #[cfg(feature = "std")]
 pub(crate) mod scaleoffset;
-#[cfg(any(feature = "std", test))]
 pub(crate) mod shared_message;
-#[cfg(any(feature = "std", test))]
 pub(crate) mod sohm;
 pub(crate) mod source;
-#[cfg(any(feature = "std", test))]
 pub(crate) mod superblock;
 #[cfg(feature = "std")]
 pub(crate) mod swmr_source;
-#[cfg(any(feature = "std", test))]
 pub(crate) mod symbol_table;
-#[cfg(any(feature = "std", test))]
 pub(crate) mod type_builders;
 pub(crate) mod types;
 pub(crate) mod width;
@@ -555,22 +518,19 @@ pub(crate) mod provenance;
 
 #[cfg(feature = "std")]
 pub(crate) mod appender;
-#[cfg(feature = "std")]
 pub(crate) mod chunk_index_inplace;
-#[cfg(feature = "std")]
 pub(crate) mod edit;
 pub(crate) mod file_lock;
-#[cfg(feature = "std")]
 pub(crate) mod image;
 #[cfg(all(test, feature = "std"))]
 pub(crate) mod page_publication_failure;
 #[cfg(feature = "std")]
 pub(crate) mod reader;
-#[cfg(feature = "std")]
 pub(crate) mod reference_patch;
 #[cfg(feature = "std")]
 pub(crate) mod repack;
 #[cfg(test)]
+#[cfg(feature = "std")]
 mod test_data;
 #[cfg(all(
     test,

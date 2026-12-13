@@ -1,5 +1,9 @@
 //! Classic aggregate reservations for staged edits and immediate appends.
 
+use alloc::format;
+use alloc::string::ToString;
+use alloc::vec::Vec;
+
 use hdf5_pure_core::__private::ByteLength;
 use hdf5_pure_core::__private::FileRange;
 use hdf5_pure_core::__private::NonZeroByteLength;
@@ -434,4 +438,5 @@ impl WriteEngine {
 }
 
 #[cfg(test)]
+#[cfg(feature = "std")]
 mod tests;

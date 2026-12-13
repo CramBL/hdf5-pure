@@ -4,6 +4,7 @@
 //! [`HeapReferenceSink`], which retains collection addresses or complete member identities.
 
 use alloc::collections::BTreeSet;
+use alloc::vec::Vec;
 use core::num::NonZeroU32;
 use core::num::NonZeroU64;
 
@@ -641,4 +642,5 @@ fn holds_unlocated_address(datatype: &Datatype) -> bool {
 const ELEMENT_BATCH: NonZeroU64 = NonZeroU64::new(4096).unwrap();
 
 #[cfg(test)]
+#[cfg(feature = "std")]
 mod tests;

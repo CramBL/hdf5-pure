@@ -1,6 +1,6 @@
 //! Heap references decoded after tree application and retained-root association outcomes.
 
-use std::collections::BTreeSet;
+use alloc::collections::BTreeSet;
 
 use hdf5_pure_core::PhysicalAddress;
 

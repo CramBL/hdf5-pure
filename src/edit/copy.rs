@@ -1,5 +1,7 @@
 //! Object-tree copies, source reads, and reference screening for staged edits.
 
+use alloc::vec;
+use alloc::vec::Vec;
 use core::num::NonZeroU32;
 
 use hdf5_pure_core::__private::ReadAt;
@@ -55,6 +57,7 @@ pub(super) mod datatype_users;
 
 #[test_util_hdf5::hdf5_1_10_tests]
 #[cfg(test)]
+#[cfg(feature = "std")]
 mod native_crosschecks;
 
 impl WriteEngine {
@@ -1654,4 +1657,5 @@ pub(super) const COPY_REPEATED_OBJECT: &str = "a copy source reaches one object 
      cycle), which a copy cannot reproduce yet";
 
 #[cfg(test)]
+#[cfg(feature = "std")]
 mod tests;

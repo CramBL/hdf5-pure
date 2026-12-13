@@ -1,6 +1,8 @@
 //! Group-link inspection, storage selection, and placement for staged edits.
 
-use std::collections::BTreeSet;
+use alloc::collections::BTreeSet;
+use alloc::string::String;
+use alloc::vec::Vec;
 
 use hdf5_pure_core::__private::NonZeroByteLength;
 use hdf5_pure_format::__private::DecodePrefix;
@@ -823,6 +825,7 @@ impl HeaderCountError {
 }
 
 #[cfg(test)]
+#[cfg(feature = "std")]
 mod tests {
     use hdf5_pure_format::__private::Encode;
     use hdf5_pure_format::__private::MessageRecordLayout;

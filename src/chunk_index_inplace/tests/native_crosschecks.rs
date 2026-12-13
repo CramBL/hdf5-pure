@@ -41,7 +41,7 @@ fn ea_publication_preserves_native_values_and_recorded_widths(
     let mut expected = initial;
     for end in [5, 21, 331] {
         let address = dataset_address(&store);
-        let mut state = edit::locate_dataset_state(&store, address).unwrap();
+        let mut state = edit::locate_dataset_state(&mut store, address).unwrap();
         assert_eq!(state.index.current_dim(), u64::try_from(expected).unwrap());
         assert_eq!(state.index.chunk_elems(), chunk);
         assert_eq!(state.pipeline.is_some(), filtered);
@@ -485,7 +485,8 @@ fn fixed_array_appends_preserve_native_values_pages_and_widths(
         widths,
         maximum,
     );
-    let mut state = edit::locate_dataset_state(&store, dataset_address(&store)).unwrap();
+    let address = dataset_address(&store);
+    let mut state = edit::locate_dataset_state(&mut store, address).unwrap();
     let AppendIndex::Fixed(index) = &mut state.index else {
         panic!("expected a Fixed Array index")
     };
@@ -515,7 +516,8 @@ fn fixed_array_appends_preserve_native_values_pages_and_widths(
 }
 
 fn append_fixed_until(store: &mut WindowProbeStore, expected: &mut Vec<i32>, end: usize) {
-    let mut state = edit::locate_dataset_state(store, dataset_address(store)).unwrap();
+    let address = dataset_address(store);
+    let mut state = edit::locate_dataset_state(store, address).unwrap();
     let AppendIndex::Fixed(index) = &mut state.index else {
         panic!("expected a Fixed Array index")
     };
@@ -753,7 +755,7 @@ fn single_chunk_appends_preserve_native_values_and_widths(
         matches!(source, SingleSource::Empty | SingleSource::Unallocated)
     );
     assert_eq!(filter_fields.is_some(), filtered);
-    let mut state = edit::locate_dataset_state(&store, address).unwrap();
+    let mut state = edit::locate_dataset_state(&mut store, address).unwrap();
     assert_eq!(state.pipeline.is_some(), filtered);
     assert_eq!(state.index.maximum(), MaxExtent::Fixed(4));
     while expected.len() < 4 {
@@ -800,7 +802,7 @@ fn single_chunk_appends_preserve_native_values_and_widths(
         let reopened = crate::File::from_bytes(store.data.clone()).unwrap();
         assert_eq!(reopened.dataset("d").unwrap().read_i32().unwrap(), expected);
         reopened.close().unwrap();
-        let located = edit::locate_dataset_state(&store, address).unwrap();
+        let located = edit::locate_dataset_state(&mut store, address).unwrap();
         assert!(matches!(located.index, AppendIndex::Single(_)));
     }
     let before = store.data.clone();

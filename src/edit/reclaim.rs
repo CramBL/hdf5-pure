@@ -6,7 +6,8 @@
 //! only once it accounts for every allocation of the structure the span belongs to, and leaves a
 //! structure it cannot account for in full allocated.
 
-use std::collections::BTreeSet;
+use alloc::collections::BTreeSet;
+use alloc::vec::Vec;
 
 use hdf5_pure_core::__private::ByteLength;
 use hdf5_pure_core::__private::FileRange;
@@ -25,7 +26,7 @@ use hdf5_pure_space::__private::PageType;
 use crate::access_mode::AccessMode;
 use crate::address::AddressMap;
 use crate::address::StoredAddress;
-#[cfg(test)]
+#[cfg(all(test, feature = "std"))]
 use crate::address::StoredAddressExt;
 use crate::attribute_info::AttributeInfoMessage;
 use crate::chunk_index;
@@ -57,6 +58,7 @@ use super::copy::ObjModel;
 use super::{MAX_LINK_GRAPH_NODES, OhRegion, WriteEngine};
 
 #[cfg(test)]
+#[cfg(feature = "std")]
 pub(super) mod test_util;
 
 /// The recognized object shape after collecting its supported storage.
@@ -1749,6 +1751,7 @@ pub(super) fn meta_spans(spans: Vec<FileRange>) -> impl Iterator<Item = (FileRan
 pub(super) const MAX_LINK_WALK_DEPTH: u32 = 1000;
 
 #[cfg(test)]
+#[cfg(feature = "std")]
 mod tests {
     use rstest::rstest;
 

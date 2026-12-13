@@ -1,6 +1,7 @@
 //! Owned count, storage, and eligible-owner facts from one net count plan.
 
-use std::sync::Arc;
+use alloc::sync::Arc;
+use alloc::vec::Vec;
 
 use super::{CountStorage, NetCountPlan};
 use crate::edit::WriteEngine;

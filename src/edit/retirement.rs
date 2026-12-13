@@ -1,5 +1,8 @@
 //! Allocation ownership and retirement through replacement publication.
 
+use alloc::string::ToString;
+use alloc::vec::Vec;
+
 use hdf5_pure_core::__private::ByteLength;
 use hdf5_pure_core::__private::FileRange;
 use hdf5_pure_core::PhysicalAddress;
@@ -231,6 +234,7 @@ pub(super) enum RetirementMergeError {
 }
 
 #[cfg(test)]
+#[cfg(feature = "std")]
 mod tests {
     use std::io::ErrorKind;
     use std::path::Path;

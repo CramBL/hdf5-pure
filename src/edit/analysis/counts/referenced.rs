@@ -3,9 +3,9 @@
 //! Complete topology is optional. Source freshness, original-user completeness, allocation
 //! ownership, retirement eligibility, and count-write permission require separate evidence.
 
+use alloc::sync::Arc;
 use core::marker::PhantomData;
 use core::num::NonZeroU64;
-use std::sync::Arc;
 
 use hdf5_pure_format::__private::ObjectReferenceCount;
 use hdf5_pure_format::__private::ObjectReferenceCountField;

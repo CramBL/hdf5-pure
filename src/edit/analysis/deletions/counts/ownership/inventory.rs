@@ -1,8 +1,9 @@
 //! Complete owned count inventories, source preflight, and positive explicit subsets.
 
+use alloc::collections::BTreeSet;
+use alloc::sync::Arc;
+use alloc::vec::Vec;
 use core::num::NonZeroU32;
-use std::collections::BTreeSet;
-use std::sync::Arc;
 
 use super::CountProtectionError;
 use super::ProtectedCounts;

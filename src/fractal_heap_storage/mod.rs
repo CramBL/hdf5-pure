@@ -1,13 +1,5 @@
 //! Proves the complete set of file allocations owned by supported fractal heaps.
 
-#![cfg_attr(
-    all(not(feature = "std"), not(test)),
-    expect(
-        unused_imports,
-        reason = "fractal_heap_storage callers in edit require the std feature"
-    )
-)]
-
 pub(crate) use hdf5_pure_metadata::__private::fractal_heap_storage::FractalHeapAllocation;
 #[cfg(any(doc, test))]
 pub(crate) use hdf5_pure_metadata::__private::fractal_heap_storage::FractalHeapStorage;

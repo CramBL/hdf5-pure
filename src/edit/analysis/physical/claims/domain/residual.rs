@@ -1,8 +1,9 @@
 //! Bounded interpretation of residual compact groups for heap-parent qualification.
 
+use alloc::collections::{BTreeMap, BTreeSet};
+use alloc::sync::Arc;
+use alloc::vec::Vec;
 use core::cell::Cell;
-use std::collections::{BTreeMap, BTreeSet};
-use std::sync::Arc;
 
 use hdf5_pure_core::__private::{FileRange, FileRegion, MetadataBytesExt, ReadAt};
 use hdf5_pure_core::MetadataBytes;
@@ -364,4 +365,5 @@ const MAX_METADATA_BYTES: usize = 2_097_152;
 const MAX_RESIDUAL_GROUPS: usize = 64;
 
 #[cfg(test)]
+#[cfg(feature = "std")]
 mod tests;

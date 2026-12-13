@@ -1,5 +1,8 @@
 //! Pure placement and encoding of extension chunks and managers for a persistent PAGE edit.
 
+use alloc::vec;
+use alloc::vec::Vec;
+
 use hdf5_pure_core::__private::ByteLength;
 use hdf5_pure_core::__private::NonZeroByteLength;
 use hdf5_pure_format::__private as format;
@@ -636,4 +639,5 @@ const PAGED_MANAGERS: u64 = 3;
 const RESERVATION_SECTION_LIMIT: usize = 3;
 
 #[cfg(test)]
+#[cfg(feature = "std")]
 mod tests;

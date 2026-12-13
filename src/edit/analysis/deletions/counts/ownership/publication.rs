@@ -2,10 +2,10 @@
 //!
 //! Source freshness and count authority require separate evidence.
 
+use alloc::collections::BTreeMap;
 use alloc::vec;
 use alloc::vec::Vec;
 use core::cmp::Ordering;
-use std::collections::BTreeMap;
 
 use hdf5_pure_core::__private::FileRange;
 use hdf5_pure_core::__private::FileRegion;
@@ -550,4 +550,5 @@ fn local_mut(
 }
 
 #[cfg(test)]
+#[cfg(feature = "std")]
 mod tests;

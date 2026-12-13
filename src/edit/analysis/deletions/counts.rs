@@ -4,8 +4,9 @@
 //! Only ordinary non-root subjects can propagate removals. Storage reuse and publication require
 //! separate evidence.
 
-use std::collections::BTreeMap;
-use std::collections::btree_map::Entry;
+use alloc::collections::BTreeMap;
+use alloc::collections::btree_map::Entry;
+use alloc::vec::Vec;
 
 use hdf5_pure_core::__private::FileRange;
 use hdf5_pure_space::__private::FreeClass;

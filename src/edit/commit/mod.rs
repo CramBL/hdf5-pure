@@ -183,7 +183,7 @@ impl WriteEngine {
         self.publication = PublicationState::Ready;
         self.page_publication_superblocks = None;
         self.inplace_undo.clear();
-        let staged = std::mem::take(&mut self.staged);
+        let staged = core::mem::take(&mut self.staged);
         let outcome = self.commit_inner(staged);
         self.finish_commit(snapshot, outcome)
     }
@@ -338,4 +338,5 @@ impl WriteEngine {
 }
 
 #[cfg(test)]
+#[cfg(feature = "std")]
 mod tests;

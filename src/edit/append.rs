@@ -3,11 +3,16 @@
 //! The editor checks append policy and caches dataset metadata here.
 //! [`chunk_index_inplace`] writes chunk data, updates the index, and publishes the extent.
 
+use alloc::boxed::Box;
+use alloc::vec;
+use alloc::vec::Vec;
 use core::num::NonZeroU64;
 use core::num::NonZeroUsize;
 
 use hdf5_pure_core::__private::ByteLength;
-use hdf5_pure_data::__private::{PrimitiveBytes, StoredElement};
+use hdf5_pure_data::__private::PrimitiveBytes;
+#[cfg(feature = "std")]
+use hdf5_pure_data::__private::StoredElement;
 use hdf5_pure_format::__private::ChunkedGeometry;
 use hdf5_pure_format::__private::DecodePrefix;
 use hdf5_pure_format::__private::ExtensibleArrayInitialization;
@@ -245,6 +250,7 @@ impl AppendBuilder {
     /// # Panics
     ///
     /// Panics if the new buffer capacity exceeds [`isize::MAX`] bytes.
+    #[cfg(feature = "std")]
     pub fn append<T: crate::element::H5Element>(&mut self, data: &[T]) -> &mut Self {
         match <T as StoredElement>::stored_datatype() {
             Ok(datatype) => {
@@ -701,9 +707,9 @@ impl WriteEngine {
         };
 
         if !self.located.contains_key(&oh_addr) {
-            let store = self.store();
-            let state = locate_dataset_state(&store, oh_addr)?;
-            self.located.insert(oh_addr, state);
+            let mut store = self.store();
+            let state = locate_dataset_state(&mut store, oh_addr)?;
+            self.located.insert(oh_addr, Box::new(state));
         }
         Ok(oh_addr)
     }
@@ -1183,12 +1189,12 @@ impl Store for EditStore<'_> {
         self.engine.context.superblock().eof_address
     }
 
-    fn require_exclusive_chunk_storage(&self, header: ObjectId) -> Result<(), Error> {
-        let owners = match self.engine.chunk_ownership.get() {
+    fn require_exclusive_chunk_storage(&mut self, header: ObjectId) -> Result<(), Error> {
+        let owners = match self.engine.chunk_ownership.as_deref() {
             Some(owners) => owners,
             None => {
                 let owners = self.engine.exclusive_chunk_owners()?;
-                self.engine.chunk_ownership.get_or_init(|| Box::new(owners))
+                self.engine.chunk_ownership.insert(Box::new(owners))
             }
         };
         owners.require(header)
@@ -1407,7 +1413,7 @@ pub(super) fn datatypes_match(stored: &Datatype, input: &Datatype) -> bool {
 /// Returns [`Error::Format`] for malformed chunk geometry or inconsistent element sizes, and
 /// metadata read and parse errors.
 pub(crate) fn locate_dataset_state<F: Store>(
-    file: &F,
+    file: &mut F,
     oh_addr: ObjectId,
 ) -> Result<LocatedState, Error> {
     let result = Located::locate_at(file, oh_addr, Error::AppendInPlaceUnsupported)?;
@@ -1488,4 +1494,5 @@ pub(crate) fn datatype_is_raw_appendable(dt: &Datatype) -> bool {
 pub(super) const APPEND_BATCH_BYTES: u64 = 1 << 20;
 
 #[cfg(test)]
+#[cfg(feature = "std")]
 mod tests;

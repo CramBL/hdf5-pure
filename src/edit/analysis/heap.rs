@@ -1,7 +1,7 @@
 //! Global heap reference identities and allocated collection members for one source phase.
 
-use std::collections::BTreeSet;
-use std::sync::Arc;
+use alloc::collections::BTreeSet;
+use alloc::sync::Arc;
 
 use hdf5_pure_core::__private::FileRange;
 use hdf5_pure_core::PhysicalAddress;
@@ -38,7 +38,7 @@ impl AnalysisPhase<'_> {
         if self.require_heap_phase(source).is_err() {
             return PreservedReferences::default();
         }
-        let mut references = std::mem::take(&mut self.references);
+        let mut references = core::mem::take(&mut self.references);
         references.retain(|&object, facts| {
             facts.complete
                 && self.ownership.get(&object).is_some_and(|ownership| {

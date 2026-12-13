@@ -5,6 +5,8 @@
 //! collections in the engine's current image. [`after_publication`] requires association with
 //! the completed publication.
 
+use alloc::boxed::Box;
+
 use hdf5_pure_core::__private::FileRange;
 use hdf5_pure_format::__private::GlobalHeapCompaction;
 
@@ -155,4 +157,5 @@ fn contained(parent: FileRange, range: FileRange) -> Result<(), FormatError> {
 const COPY_BYTES: usize = 4096;
 
 #[cfg(test)]
+#[cfg(feature = "std")]
 mod tests;

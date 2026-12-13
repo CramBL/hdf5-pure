@@ -275,8 +275,14 @@
 
 #![allow(clippy::self_named_module_files)]
 
-use std::collections::HashMap;
-use std::sync::OnceLock;
+use alloc::boxed::Box;
+use alloc::collections::BTreeMap;
+use alloc::format;
+#[cfg(all(test, feature = "std"))]
+use alloc::vec;
+use alloc::vec::Vec;
+use core::mem;
+use core::ops::Index;
 
 use hdf5_pure_core::__private::ByteLength;
 use hdf5_pure_core::__private::FileRange;
@@ -344,18 +350,19 @@ use self::aggregation::AggregateSpace;
 use self::commit::PagePublicationSuperblocks;
 use self::commit::PublicationState;
 use self::commit::plan::InvalidatedAddresses;
-#[cfg(test)]
+#[cfg(all(test, feature = "std"))]
 use self::commit::plan::Node;
 use self::context::FileContext;
 use self::dataset::FlatDataset;
 #[cfg(doc)]
 use self::dataset::{MovingWrite, WritePlan};
 use self::free_snapshot::FreeSpaceSnapshot;
-#[cfg(test)]
+#[cfg(all(test, feature = "std"))]
 use self::group::LinkCreationOrder;
 pub(crate) use self::object_header::OhRegion;
 use self::staging::StagedEdits;
 
+#[cfg(feature = "std")]
 pub(crate) use self::staging::{StagedChild, StagedKind, StagedMeta, StagedObject};
 
 use self::block::{BlockRequest, EncodingDependency, PlannedBlock};
@@ -378,17 +385,20 @@ mod global_heap_liveness;
 mod group;
 #[test_util_hdf5::hdf5_1_10_tests]
 #[cfg(test)]
+#[cfg(feature = "std")]
 mod group_inspection;
 mod group_links;
 #[test_util_hdf5::hdf5_1_10_tests]
 #[cfg(test)]
+#[cfg(feature = "std")]
 mod native_crosschecks;
 pub(crate) mod object_header;
 #[cfg(test)]
+#[cfg(feature = "std")]
 mod observations;
 mod paged_persistence;
 mod reclaim;
-#[cfg(test)]
+#[cfg(all(test, feature = "std"))]
 pub(crate) use reclaim::test_util::{SpaceOwnership, storage_snapshot};
 mod reservation;
 pub(crate) mod retirement;
@@ -396,13 +406,20 @@ mod root_reclamation;
 mod staging;
 mod tail_recycling;
 #[cfg(test)]
+#[cfg(feature = "std")]
 mod test_util;
-#[cfg(test)]
+#[cfg(all(test, feature = "std"))]
 pub(crate) use test_util::open_observed_engine;
 
-pub use self::append::{AppendBuilder, AppendOptions, LossyTailReencoding};
-pub(crate) use self::append::{AppendGeometry, AppendTarget, LocatedState};
-#[cfg(test)]
+#[cfg(feature = "std")]
+pub(crate) use self::append::AppendGeometry;
+#[cfg(feature = "std")]
+pub use self::append::AppendOptions;
+#[cfg(any(feature = "std", test))]
+pub(crate) use self::append::AppendTarget;
+pub(crate) use self::append::LocatedState;
+pub use self::append::{AppendBuilder, LossyTailReencoding};
+#[cfg(all(test, feature = "std"))]
 pub(crate) use self::append::{datatype_is_raw_appendable, locate_dataset_state};
 pub(crate) use global_heap_liveness::GlobalHeapLiveness;
 
@@ -566,9 +583,9 @@ pub(crate) struct WriteEngine {
     /// across appends; cleared wholesale at the entry of every non-trivial
     /// [`commit`](Self::commit), since a commit can relocate a cached header or
     /// free the region it points into (see `commit`).
-    located: HashMap<ObjectId, LocatedState>,
+    located: SessionCache<ObjectId, Box<LocatedState>>,
     /// Complete source-ownership proof for finite chunk retirement, cached until a commit begins.
-    chunk_ownership: OnceLock<Box<reclaim::ExclusiveChunkOwners>>,
+    chunk_ownership: Option<Box<reclaim::ExclusiveChunkOwners>>,
     /// Physical ranges of global heap collections placed by this session for variable-length
     /// overwrites, keyed by dataset path.
     ///
@@ -576,7 +593,7 @@ pub(crate) struct WriteEngine {
     /// [`invalidate_heap_provenance`](Self::invalidate_heap_provenance) clears the recorded
     /// ownership before an operation could share them. Collections present at open remain
     /// allocated during overwrites.
-    vl_overwrite_heaps: HashMap<ObjectPathBuf, Vec<FileRange>>,
+    vl_overwrite_heaps: BTreeMap<ObjectPathBuf, Vec<FileRange>>,
     /// Heap collections superseded by a value overwrite this commit is applying,
     /// freed once the commit's superblock repoint has landed — never before, so
     /// a mid-commit crash leaves the prior root reaching bytes that are still
@@ -642,7 +659,7 @@ pub(crate) struct WriteEngine {
     /// An in-place append never moves an object header — that is why
     /// [`located`](Self::located) can be keyed by address and survive appends —
     /// so only a commit can stale an entry, and it clears both together.
-    resolved: HashMap<ObjectPathBuf, ObjectId>,
+    resolved: SessionCache<ObjectPathBuf, ObjectId>,
     /// Whether this session splits a large in-place append into batches so peak memory stays
     /// bounded by the batch budget.
     ///
@@ -969,6 +986,101 @@ enum OpeningBuffering {
     OperationGathered,
     /// Leaves the image unbuffered.
     Unbuffered,
+}
+
+/// An ordered cache that stores a single entry inline before promoting to a [`BTreeMap`].
+///
+/// Avoids allocating a map when a session caches at most one key. Calling [`clear`](Self::clear)
+/// drops any allocated map and resets the cache to [`Self::Empty`].
+#[derive(Default)]
+enum SessionCache<K, V> {
+    #[default]
+    Empty,
+    Many(BTreeMap<K, V>),
+    One(K, V),
+}
+
+impl<K: Ord, V> SessionCache<K, V> {
+    fn new() -> Self {
+        Self::Empty
+    }
+
+    fn insert(&mut self, key: K, value: V) {
+        match mem::replace(self, Self::Empty) {
+            Self::Empty => *self = Self::One(key, value),
+            Self::Many(mut map) => {
+                map.insert(key, value);
+                *self = Self::Many(map);
+            }
+            Self::One(existing_key, existing_value) => {
+                if existing_key == key {
+                    *self = Self::One(key, value);
+                } else {
+                    let mut map = BTreeMap::new();
+                    map.insert(existing_key, existing_value);
+                    map.insert(key, value);
+                    *self = Self::Many(map);
+                }
+            }
+        }
+    }
+
+    fn remove(&mut self, key: &K) -> Option<V> {
+        match self {
+            Self::Empty => None,
+            Self::Many(map) => map.remove(key),
+            Self::One(existing_key, _) if existing_key == key => {
+                let Self::One(_, value) = mem::replace(self, Self::Empty) else {
+                    return None;
+                };
+                Some(value)
+            }
+            Self::One(_, _) => None,
+        }
+    }
+
+    fn clear(&mut self) {
+        *self = Self::Empty;
+    }
+
+    fn contains_key(&self, key: &K) -> bool {
+        self.get(key).is_some()
+    }
+
+    fn get(&self, key: &K) -> Option<&V> {
+        match self {
+            Self::Empty => None,
+            Self::Many(map) => map.get(key),
+            Self::One(existing, value) if existing == key => Some(value),
+            Self::One(_, _) => None,
+        }
+    }
+
+    #[cfg(test)]
+    fn len(&self) -> usize {
+        match self {
+            Self::Empty => 0,
+            Self::Many(map) => map.len(),
+            Self::One(_, _) => 1,
+        }
+    }
+
+    #[cfg(test)]
+    fn first_key(&self) -> Option<&K> {
+        match self {
+            Self::Empty => None,
+            Self::Many(map) => map.keys().next(),
+            Self::One(key, _) => Some(key),
+        }
+    }
+}
+
+impl<K: Ord, V> Index<&K> for SessionCache<K, V> {
+    type Output = V;
+
+    fn index(&self, key: &K) -> &V {
+        self.get(key).expect("no entry found for key")
+    }
 }
 
 /// Decoded opening messages and a separate extension-allocation result.
@@ -1346,14 +1458,14 @@ impl WriteEngine {
             proved_free_of_references: false,
             persist: None,
             fresh_page_boundary,
-            located: HashMap::new(),
-            chunk_ownership: OnceLock::new(),
-            vl_overwrite_heaps: HashMap::new(),
+            located: SessionCache::new(),
+            chunk_ownership: None,
+            vl_overwrite_heaps: BTreeMap::new(),
             superseded_heaps: Vec::new(),
             inplace_undo: Vec::new(),
             swmr_mode: false,
             committed: false,
-            resolved: HashMap::new(),
+            resolved: SessionCache::new(),
             batched_appends: false,
             libver_ceiling: None,
             fsm_len: len,
@@ -1961,7 +2073,7 @@ impl WriteEngine {
     /// # Errors
     ///
     /// Returns the read or conversion error if the image cannot be read through the disk handle.
-    #[cfg(test)]
+    #[cfg(all(test, feature = "std"))]
     pub(crate) fn page_publication_snapshot(&self) -> Result<Vec<u8>, Error> {
         let mut bytes = vec![0; self.image.len().to_usize()?];
         self.image.read_disk_at(0, &mut bytes)?;

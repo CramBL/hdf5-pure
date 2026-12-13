@@ -1,6 +1,8 @@
 //! Allocator snapshots and restoration of value writes from the undo journal.
 
-use std::collections::HashMap;
+use alloc::boxed::Box;
+use alloc::collections::BTreeMap;
+use alloc::vec::Vec;
 
 use hdf5_pure_core::__private::FileRange;
 use hdf5_pure_core::PhysicalAddress;
@@ -22,7 +24,7 @@ pub(in crate::edit) struct FreeSnapshot {
     /// Pending manager publication for previously confirmed immediate retirements.
     fsm_dirty: bool,
     /// Heap collections recorded for variable-length value replacements in this session.
-    vl_overwrite_heaps: HashMap<ObjectPathBuf, Vec<FileRange>>,
+    vl_overwrite_heaps: BTreeMap<ObjectPathBuf, Vec<FileRange>>,
 }
 
 impl WriteEngine {
