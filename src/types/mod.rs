@@ -1,14 +1,12 @@
 //! Simplified datatype summaries and attribute map decoding.
 
-mod dtype;
-#[cfg(feature = "std")]
-mod facade;
 #[cfg(test)]
+#[cfg(feature = "std")]
 mod tests;
 
 #[cfg(feature = "std")]
-pub use self::dtype::DType;
+pub(crate) use hdf5_pure_engine::__private::attrs_to_map;
 #[cfg(feature = "std")]
-pub(crate) use self::dtype::classify_datatype;
+pub(crate) use hdf5_pure_engine::__private::classify_datatype;
 #[cfg(feature = "std")]
-pub(crate) use self::facade::attrs_to_map;
+pub(crate) use hdf5_pure_engine::DType;

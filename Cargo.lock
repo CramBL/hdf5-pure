@@ -494,6 +494,7 @@ dependencies = [
  "criterion",
  "hdf5-pure-core",
  "hdf5-pure-data",
+ "hdf5-pure-engine",
  "hdf5-pure-filter",
  "hdf5-pure-format",
  "hdf5-pure-fs",
@@ -568,7 +569,11 @@ dependencies = [
  "hdf5-pure-metadata",
  "hdf5-pure-space",
  "ndarray",
+ "rstest",
+ "serde",
  "sha2",
+ "tempfile",
+ "test-util",
 ]
 
 [[package]]

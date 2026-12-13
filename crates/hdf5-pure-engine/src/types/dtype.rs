@@ -4,9 +4,13 @@ use alloc::boxed::Box;
 use alloc::vec::Vec;
 use core::fmt;
 
-use crate::datatype::{Datatype, ReferenceType};
-use crate::display::{self, DISPLAY_MAX_MEMBERS, Dims};
-use crate::{DatatypeMemberName, VariableLengthType};
+use hdf5_pure_core::__private as core_private;
+use hdf5_pure_core::__private::DISPLAY_MAX_MEMBERS;
+use hdf5_pure_core::__private::Dims;
+use hdf5_pure_core::Datatype;
+use hdf5_pure_core::DatatypeMemberName;
+use hdf5_pure_core::ReferenceType;
+use hdf5_pure_core::VariableLengthType;
 
 /// Simplified datatype enum for the high-level API.
 ///
@@ -28,7 +32,7 @@ use crate::{DatatypeMemberName, VariableLengthType};
 /// | [`Other`](Self::Other) | anything not classified above, carrying the retained [`Datatype`] |
 ///
 /// `DType` is the quick human-readable summary, and
-/// [`Dataset::datatype`](crate::Dataset::datatype) reports exact field offsets, bit precision, and
+/// `Dataset::datatype` reports exact field offsets, bit precision, and
 /// byte order. [`DType::Other`] carries the retained [`Datatype`], preserving the full definition
 /// for native complex types and other datatypes.
 ///
@@ -87,7 +91,7 @@ impl fmt::Display for DType {
                     }
                     write!(f, "{name}: {dt}")?;
                 }
-                display::write_elided(f, fields.len().saturating_sub(DISPLAY_MAX_MEMBERS))?;
+                core_private::write_elided(f, fields.len().saturating_sub(DISPLAY_MAX_MEMBERS))?;
                 write!(f, "}}")
             }
             DType::Enum(names) => {
@@ -98,7 +102,7 @@ impl fmt::Display for DType {
                     }
                     write!(f, "{name}")?;
                 }
-                display::write_elided(f, names.len().saturating_sub(DISPLAY_MAX_MEMBERS))?;
+                core_private::write_elided(f, names.len().saturating_sub(DISPLAY_MAX_MEMBERS))?;
                 write!(f, "]")
             }
             DType::Array(base, dims) => write!(f, "array<{base}, {}>", Dims(dims)),
@@ -111,7 +115,7 @@ impl fmt::Display for DType {
 ///
 /// Datatypes without a dedicated variant, including complex types and
 /// non-standard numeric widths, are retained in [`DType::Other`].
-pub(crate) fn classify_datatype(dt: &Datatype) -> DType {
+pub fn classify_datatype(dt: &Datatype) -> DType {
     match dt {
         Datatype::FloatingPoint(numeric) if numeric.size().get() == 4 => DType::F32,
         Datatype::FloatingPoint(numeric) if numeric.size().get() == 8 => DType::F64,

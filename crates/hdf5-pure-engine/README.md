@@ -8,8 +8,9 @@ stored-value processing ([hdf5-pure-data][data]), and portable storage I/O ([hdf
 Operating-system file backends and locking belong to [hdf5-pure-fs][fs], enabled optionally
 through the `fs` feature.
 
-Use [hdf5-pure][facade] in applications. This package exports only the hidden
-[`__private`][private] module, which is internal and may change in any release.
+Use [hdf5-pure][facade] in applications. The crate root exports the public engine types that
+[hdf5-pure][facade] re-exports, and internal workspace interfaces live in the hidden
+[`__private`][private] module, which may change in any release.
 
 ## Scope
 
@@ -17,8 +18,8 @@ This crate builds with `no_std` and `alloc` and performs no filesystem I/O under
 features. Its scope covers HDF5 file sessions over abstract storage backends: reading files,
 creating new files, editing files in place, managing persisted free space and caches, and repacking
 files. Optional `std` and `fs` features enable standard-library support and filesystem-backed file
-operations through [hdf5-pure-fs][fs], alongside optional checksum, compression, `provenance`, and
-`ndarray` features.
+operations through [hdf5-pure-fs][fs], alongside optional checksum, compression, `provenance`,
+`ndarray`, and `serde` features.
 
 ## Shared requirements
 
