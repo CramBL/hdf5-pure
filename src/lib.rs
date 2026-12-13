@@ -453,7 +453,6 @@ pub(crate) mod attribute_info;
 mod attribute_policy;
 pub(crate) mod attribute_request;
 pub(crate) mod btree;
-pub(crate) mod byte_writer;
 pub(crate) mod bytes;
 #[cfg(any(feature = "std", test))]
 pub(crate) mod checksum;
@@ -469,7 +468,6 @@ pub(crate) mod convert;
 pub(crate) mod data_geometry;
 pub(crate) mod data_layout;
 pub(crate) mod data_read;
-pub(crate) mod dataset_create_properties;
 pub(crate) mod dataset_request;
 pub(crate) mod dataspace;
 pub(crate) mod datatype;
@@ -479,7 +477,6 @@ pub(crate) mod error;
 pub(crate) mod extensible_array;
 #[cfg(feature = "std")]
 pub(crate) mod extension;
-pub(crate) mod file_allocation;
 pub(crate) mod file_create_properties;
 pub(crate) mod file_emission;
 pub(crate) mod file_space_info;
@@ -507,7 +504,6 @@ pub(crate) mod message_type;
 pub(crate) mod object_graph;
 #[cfg(any(feature = "std", test))]
 pub(crate) mod object_header;
-pub(crate) mod object_header_writer;
 pub(crate) mod object_path;
 pub(crate) mod parsed_chunk_index;
 #[cfg(test)]
@@ -650,7 +646,8 @@ pub use hdf5_pure_core::VlenStringReadOptions;
 pub use hdf5_pure_engine::LibVer;
 
 #[cfg(all(feature = "std", feature = "provenance"))]
-pub use provenance::VerifyResult;
+#[doc(inline)]
+pub use hdf5_pure_engine::VerifyResult;
 
 #[doc(inline)]
 pub use hdf5_pure_core::AttrValue;
@@ -659,7 +656,8 @@ pub use hdf5_pure_core::AttrValue;
 pub use hdf5_pure_engine::DType;
 
 #[cfg(feature = "std")]
-pub use writer::FileBuilder;
+#[doc(inline)]
+pub use hdf5_pure_engine::FileBuilder;
 
 #[cfg(feature = "std")]
 pub use appender::{BufferedAppender, OwnedBufferedAppender};
@@ -671,15 +669,15 @@ pub use edit::{AppendBuilder, AppendOptions, LossyTailReencoding, SyncPolicy};
 pub use repack::{RepackOptions, repack, repack_into, repack_to_path};
 
 #[cfg(feature = "std")]
-pub use element::H5Element;
-#[cfg(feature = "std")]
 #[doc(inline)]
 pub use hdf5_pure_core::FixedAscii;
+#[cfg(feature = "std")]
+#[doc(inline)]
+pub use hdf5_pure_engine::H5Element;
 
 #[doc(inline)]
 pub use hdf5_pure_engine::ScaleOffset;
 
-pub use dataset_create_properties::DatasetCreateProperties;
 #[doc(inline)]
 pub use hdf5_pure_core::DeflateLevel;
 #[doc(inline)]
@@ -693,6 +691,8 @@ pub use hdf5_pure_core::FileSpaceStrategy;
 pub use hdf5_pure_core::UserblockSize;
 #[cfg(feature = "zfp")]
 pub use hdf5_pure_core::ZfpRate;
+#[doc(inline)]
+pub use hdf5_pure_engine::DatasetCreateProperties;
 #[doc(inline)]
 pub use hdf5_pure_engine::FileCreateProperties;
 #[doc(inline)]
@@ -753,10 +753,12 @@ pub use hdf5_pure_core::TimeType;
 pub use hdf5_pure_core::VariableLengthStringType;
 pub use hdf5_pure_core::VariableLengthType;
 
-pub use type_builders::{
+#[doc(inline)]
+pub use hdf5_pure_engine::{
     CompoundTypeBuilder, DatasetBuilder, EnumTypeBuilder, ExplicitCompoundTypeBuilder,
     FinishedGroup, GroupBuilder, make_f32_type, make_f64_type, make_i8_type, make_i16_type,
     make_i32_type, make_i64_type, make_u8_type, make_u16_type, make_u32_type, make_u64_type,
 };
 #[cfg(feature = "std")]
-pub use type_builders::{DatasetBlock, DatasetDataProducer};
+#[doc(inline)]
+pub use hdf5_pure_engine::{DatasetBlock, DatasetDataProducer};

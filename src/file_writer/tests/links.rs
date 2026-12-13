@@ -1,4 +1,11 @@
-use hdf5_pure_format::__private::BTreeV2Header;
+use hdf5_pure_core::__private::StoredAddressExt;
+use hdf5_pure_core::{
+    CharacterSet, FileSpacePageSize, FileSpaceSettings, FileSpaceStrategy, LengthWidth,
+    MessageType, OffsetWidth, StoredAddress, UserblockSize,
+};
+use hdf5_pure_format::__private::{
+    BTreeV2Header, FormatWidths, FractalHeapHeader, GroupInfo, LinkMessage, LinkTarget, Narrow,
+};
 use rstest::rstest;
 use test_util::object_header::Message as FixtureMessage;
 use test_util::object_header::MessageType as FixtureType;
@@ -9,6 +16,7 @@ use super::super::*;
 use super::support::{self, SparseWriter};
 use crate::File;
 use crate::access_mode::AccessMode;
+use crate::address::AddressMap;
 use crate::group::v2 as group_v2;
 use crate::link_info::LinkInfoMessage;
 use crate::object_path::ObjectPath;

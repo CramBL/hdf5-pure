@@ -50,6 +50,8 @@ use crate::reader::Object;
 use crate::source;
 #[cfg(feature = "std")]
 use crate::type_builders::DatasetBuilder;
+#[cfg(feature = "std")]
+use crate::type_builders::DatasetBuilderExt;
 
 #[rstest]
 #[case::one_dimension(&[10], &[4], &[false, false, true])]
@@ -285,7 +287,7 @@ fn a_dataset_written_skipping_partial_edge_filtering_stores_only_its_partial_edg
             .with_shape(shape)
             .with_fill_value(EDGE_FILL);
         edge_filters.configure(dataset, chunk_dims);
-        dataset.chunk_options.partial_edge_filtering = Some(PartialEdgeFiltering::Skip);
+        dataset.chunk_options_mut().partial_edge_filtering = Some(PartialEdgeFiltering::Skip);
     });
 
     let file = File::from_bytes(bytes.clone()).unwrap();
@@ -318,7 +320,7 @@ fn streaming_a_dataset_skipping_partial_edge_filtering_writes_the_bytes_of_finis
             .with_i32_data(&i32_elements(&[10]))
             .with_shape(&[10]);
         EdgeFilters::ShuffleDeflate.configure(dataset, &[4]);
-        dataset.chunk_options.partial_edge_filtering = Some(PartialEdgeFiltering::Skip);
+        dataset.chunk_options_mut().partial_edge_filtering = Some(PartialEdgeFiltering::Skip);
     };
 
     assert_eq!(
@@ -337,7 +339,7 @@ fn an_object_reference_dataset_skipping_partial_edge_filtering_stores_its_partia
         .create_dataset("references")
         .with_path_references(&["target", "target", "target"]);
     EdgeFilters::ShuffleDeflate.configure(dataset, &[2]);
-    dataset.chunk_options.partial_edge_filtering = Some(PartialEdgeFiltering::Skip);
+    dataset.chunk_options_mut().partial_edge_filtering = Some(PartialEdgeFiltering::Skip);
     let bytes = builder.finish().unwrap();
 
     let file = File::from_bytes(bytes.clone()).unwrap();
@@ -489,7 +491,7 @@ impl EdgeFilters {
     fn configure(self, dataset: &mut DatasetBuilder, chunk_dims: &[u64]) {
         dataset.with_chunks(chunk_dims);
         for &kind in self.kinds() {
-            dataset.chunk_options.set_filter(kind);
+            dataset.chunk_options_mut().set_filter(kind);
         }
     }
 
@@ -580,7 +582,7 @@ fn edge_file() -> Vec<u8> {
             .with_maxshape(&[MaxExtent::Unlimited])
             .with_fill_value(EDGE_FILL);
         EdgeFilters::ShuffleDeflate.configure(dataset, &[4]);
-        dataset.chunk_options.partial_edge_filtering = Some(PartialEdgeFiltering::Skip);
+        dataset.chunk_options_mut().partial_edge_filtering = Some(PartialEdgeFiltering::Skip);
     })
 }
 

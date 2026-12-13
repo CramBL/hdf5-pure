@@ -2483,7 +2483,7 @@ impl ChunkGeometry {
     ///
     /// # Errors
     ///
-    /// Returns layout-planning errors from [`chunked_write::plan_chunked_data_verbatim`].
+    /// Returns layout-planning errors from `plan_chunked_data_verbatim`.
     pub(super) fn plan_verbatim(
         &self,
         widths: FormatWidths,

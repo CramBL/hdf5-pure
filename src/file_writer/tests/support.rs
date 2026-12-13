@@ -1,6 +1,13 @@
-use hdf5_pure_core::PhysicalAddress;
-use hdf5_pure_format::__private::read;
-use hdf5_pure_format::__private::{DecodePrefix, MessageRecordLayout};
+use hdf5_pure_core::__private::StoredAddressExt;
+use hdf5_pure_core::{
+    AttrValue, Datatype, FillTime, FormatError, LengthWidth, MessageType, OffsetWidth,
+    PhysicalAddress, StoredAddress,
+};
+use hdf5_pure_format::__private::{
+    AttributeInfoMessage, AttributeMessage, Dataspace, DatatypeLocation, DecodePrefix,
+    FormatWidths, MessageFlags, MessageRecordLayout, Narrow, ObjectHeaderPrefix,
+};
+use hdf5_pure_io::__private::ByteWriter;
 use test_util::dataspace::VersionTwo;
 use test_util::object_header::Message as FixtureMessage;
 use test_util::object_header::MessageFlags as FixtureFlags;
@@ -9,10 +16,11 @@ use test_util::object_header::v2::{Header, HeaderFlags};
 use test_util::widths::Widths;
 
 use super::super::*;
+use crate::LibVer;
 use crate::access_mode::AccessMode;
-use crate::group::v2 as group_v2;
+use crate::address::AddressMap;
+use crate::attribute_policy::AttributeStorage;
 use crate::object_header::ObjectHeader;
-use crate::object_path::ObjectPath;
 use crate::source::PhysicalBytes;
 use crate::superblock::Superblock;
 
@@ -195,62 +203,6 @@ pub(super) fn root_attribute_body(
             body.unwrap()
         }
     }
-}
-
-pub(super) fn read_dataset_f64(bytes: &[u8], path: &str) -> Vec<f64> {
-    let sb = crate::superblock::read(bytes).unwrap().superblock;
-    let addr = group_v2::resolve_path_any_from_bytes(
-        PhysicalBytes::new(bytes, AddressMap::from_effective_base(sb.base_address)),
-        AccessMode::ReadOnly,
-        &sb,
-        WIDTHS,
-        &ObjectPath::parse(path),
-    )
-    .unwrap();
-    let hdr = crate::object_header::parse(
-        bytes,
-        AccessMode::ReadOnly,
-        addr as usize,
-        FormatWidths {
-            offsets: sb.offset_size,
-            lengths: sb.length_size,
-        },
-    )
-    .unwrap();
-    let dt_data = &hdr
-        .messages
-        .iter()
-        .find(|m| m.msg_type == MessageType::DATATYPE)
-        .unwrap()
-        .data;
-    let ds_data = &hdr
-        .messages
-        .iter()
-        .find(|m| m.msg_type == MessageType::DATASPACE)
-        .unwrap()
-        .data;
-    let dl_data = &hdr
-        .messages
-        .iter()
-        .find(|m| m.msg_type == MessageType::DATA_LAYOUT)
-        .unwrap()
-        .data;
-    let dt = read::Datatype::from_record(dt_data)
-        .unwrap()
-        .into_datatype();
-    let ds = Dataspace::from_record(ds_data, sb.length_size).unwrap();
-    let dl = crate::data_layout::DataLayout::decode_prefix(
-        dl_data,
-        FormatWidths {
-            offsets: sb.offset_size,
-            lengths: sb.length_size,
-        },
-    )
-    .unwrap()
-    .into_value()
-    .into_layout();
-    let raw = crate::data_read::read_raw_data(bytes, &dl, &ds, &dt).unwrap();
-    crate::data_read::read_as_f64(&raw, &dt).unwrap()
 }
 
 /// Returns a string attribute value too long to share a global heap collection with another,

@@ -5,11 +5,13 @@ use std::sync::Arc;
 use std::sync::atomic::AtomicUsize;
 use std::sync::atomic::Ordering;
 
+use hdf5_pure_core::StoredAddress;
+use hdf5_pure_format::__private::DatatypeLocation;
 use hdf5_pure_format::__private::write;
 use rstest::rstest;
 use test_util::allocation;
 
-use super::super::{DatatypeLocation, FileWriter, WIDTHS};
+use super::super::{FileWriter, WIDTHS};
 use super::support;
 use crate::DatasetBlock;
 use crate::DatasetDataProducer;
@@ -130,7 +132,7 @@ fn paged_creation_bounds_metadata_and_reads_each_payload_once(
 #[test]
 fn compact_group_header_bounds_allocations_for_many_short_links() {
     use hdf5_pure_core::__private::StoredAddressExt;
-    use hdf5_pure_format::__private::GroupPhaseChange;
+    use hdf5_pure_format::__private::{GroupInfo, GroupPhaseChange};
     use test_util::group_info::{GroupInfo as GroupInfoFixture, PhaseChange};
     use test_util::link_info::{Body, CreationIndex, Width};
     use test_util::link_message::HardLink;
@@ -138,7 +140,7 @@ fn compact_group_header_bounds_allocations_for_many_short_links() {
     use test_util::object_header::{Message, MessageType};
     use test_util::widths::Widths;
 
-    use super::super::{GroupInfo, StoredAddress, WIDTHS};
+    use super::super::WIDTHS;
 
     const MAX_COMPACT: u16 = 10_001;
     const MIN_DENSE: u16 = 6;

@@ -2,16 +2,13 @@ use alloc::vec::Vec;
 use core::num::NonZeroU32;
 use core::num::NonZeroUsize;
 
-#[cfg(feature = "zfp")]
 use hdf5_pure_core::{Datatype, DatatypeByteOrder, FloatingPointLayout, FloatingPointType};
 use hdf5_pure_filter::__private::ChunkContext;
 
 use super::super::ChunkOptions;
 use super::super::FilterKind;
-#[cfg(feature = "zfp")]
 use crate::scaleoffset;
 
-#[cfg(feature = "zfp")]
 pub(super) fn make_f64_type() -> Datatype {
     Datatype::FloatingPoint(
         FloatingPointType::from_layout(
@@ -48,8 +45,13 @@ pub(super) fn f64_to_bytes(data: &[f64]) -> Vec<u8> {
     b
 }
 
+pub(super) fn bytes_to_f64(data: &[u8]) -> Vec<f64> {
+    data.chunks(8)
+        .map(|c| f64::from_le_bytes(c.try_into().unwrap()))
+        .collect()
+}
+
 /// Returns an `f64` [`ChunkContext`] with `chunk_dims`, including ZFP and scale-offset metadata.
-#[cfg(feature = "zfp")]
 pub(super) fn f64_chunk_context(chunk_dims: &[u64]) -> ChunkContext<'_> {
     ChunkContext {
         chunk_dims,

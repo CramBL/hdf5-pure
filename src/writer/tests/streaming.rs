@@ -1,12 +1,18 @@
 use std::error::Error as StdError;
 use std::fmt;
-use std::io;
+use std::io::{self, Write};
 use std::num::NonZeroU64;
 use std::sync::{Arc, Mutex};
 
+use hdf5_pure_core::{
+    AttrValue, DeflateLevel, FileSpacePageSize, FileSpaceSettings, FileSpaceStrategy, FormatError,
+    UserblockSize,
+};
+use hdf5_pure_io::__private::{EmissionError, IoWriter};
 use test_util::superblock;
 
 use super::super::*;
+use crate::Error;
 use crate::chunked_write::{ChunkMeta, ChunkProvider};
 use crate::convert;
 use crate::data_layout::ChunkedLayoutFlags;

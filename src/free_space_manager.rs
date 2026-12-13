@@ -12,6 +12,7 @@ pub(crate) use hdf5_pure_engine::__private::free_space_manager::PersistedSection
 pub(crate) use hdf5_pure_engine::__private::free_space_manager::manager_blocks_len;
 #[cfg(any(feature = "std", test))]
 pub(crate) use hdf5_pure_engine::__private::free_space_manager::manager_kind;
+#[cfg(test)]
 pub(crate) use hdf5_pure_engine::__private::free_space_manager::manager_wire;
 #[cfg(any(feature = "std", test))]
 pub(crate) use hdf5_pure_engine::__private::free_space_manager::read_persisted_allocations;

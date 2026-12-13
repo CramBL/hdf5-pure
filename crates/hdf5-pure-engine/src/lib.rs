@@ -15,13 +15,19 @@
 extern crate alloc;
 
 mod attribute_policy;
+mod attribute_request;
 mod bytes;
 mod chunked_write;
+mod dataset_create_properties;
+mod dataset_request;
+#[cfg(feature = "std")]
+mod element;
 mod error;
 mod file_allocation;
 mod file_create_properties;
 mod file_lock;
 mod file_space_info;
+mod file_writer;
 mod filter_pipeline;
 mod free_sections;
 mod free_space_manager;
@@ -29,15 +35,22 @@ mod layout_info;
 mod libver;
 mod link_phase_change;
 mod object_path;
+#[cfg(feature = "provenance")]
+mod provenance;
 mod scaleoffset;
 #[cfg(all(test, any(target_arch = "x86_64", target_arch = "aarch64")))]
 mod test_util;
+mod type_builders;
 mod types;
+mod writer;
 
 #[doc(hidden)]
 pub mod __private;
 
 pub use chunked_write::PartialEdgeFiltering;
+pub use dataset_create_properties::DatasetCreateProperties;
+#[cfg(feature = "std")]
+pub use element::H5Element;
 pub use error::Error;
 pub use error::HeapCompactionState;
 pub use file_create_properties::FileCreateProperties;
@@ -65,5 +78,28 @@ pub use link_phase_change::LinkPhaseChange;
 pub use link_phase_change::LinkPhaseChangeBuilder;
 pub use link_phase_change::LinkThresholds;
 pub use link_phase_change::LinkThresholdsBuilder;
+#[cfg(feature = "provenance")]
+pub use provenance::VerifyResult;
 pub use scaleoffset::ScaleOffset;
+pub use type_builders::CompoundTypeBuilder;
+#[cfg(feature = "std")]
+pub use type_builders::DatasetBlock;
+pub use type_builders::DatasetBuilder;
+#[cfg(feature = "std")]
+pub use type_builders::DatasetDataProducer;
+pub use type_builders::EnumTypeBuilder;
+pub use type_builders::ExplicitCompoundTypeBuilder;
+pub use type_builders::FinishedGroup;
+pub use type_builders::GroupBuilder;
+pub use type_builders::make_f32_type;
+pub use type_builders::make_f64_type;
+pub use type_builders::make_i8_type;
+pub use type_builders::make_i16_type;
+pub use type_builders::make_i32_type;
+pub use type_builders::make_i64_type;
+pub use type_builders::make_u8_type;
+pub use type_builders::make_u16_type;
+pub use type_builders::make_u32_type;
+pub use type_builders::make_u64_type;
 pub use types::DType;
+pub use writer::FileBuilder;

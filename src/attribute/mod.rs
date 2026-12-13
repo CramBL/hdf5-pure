@@ -9,10 +9,7 @@
 //! [spec]: https://support.hdfgroup.org/documentation/hdf5/latest/_f_m_t4.html#subsubsec_fmt4_dataobject_hdr_msg_attrinfo
 
 pub(crate) use hdf5_pure_format::__private::AttributeMessage;
-pub(crate) use hdf5_pure_metadata::__private::attribute::{
-    AttributeCollectionError, InspectedAttributeCollection, StoredAttribute,
-    inspect_attribute_collection,
-};
+pub(crate) use hdf5_pure_metadata::__private::attribute::StoredAttribute;
 #[cfg(any(feature = "std", test))]
 pub(crate) use hdf5_pure_metadata::__private::attribute::{
     collect_dense_attribute_index_storage_extents, decode_attribute, extract_attributes_full,

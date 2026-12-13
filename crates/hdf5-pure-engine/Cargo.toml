@@ -50,12 +50,5 @@ rstest.workspace = true
 tempfile.workspace = true
 test-util.workspace = true
 
-# Ignore declared dependencies with no source references.
-[package.metadata.cargo-shear]
-ignored = [
-    "ndarray",
-    "sha2",
-]
-
 [lints]
 workspace = true
