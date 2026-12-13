@@ -558,6 +558,36 @@ impl WriteEngine {
         self.image.disk_bytes().map_err(Error::from)
     }
 
+    /// Reads a source subtree from `source` and stages its copy at `dst`.
+    ///
+    /// Prepares the subtree through [`prepare_copy_from`](Self::prepare_copy_from) before returning
+    /// and stages it with [`stage_copy_from`](Self::stage_copy_from) for the next
+    /// [`commit`](Self::commit).
+    ///
+    /// # Errors
+    ///
+    /// Returns any preparation or staging error from [`prepare_copy_from`](Self::prepare_copy_from)
+    /// or [`stage_copy_from`](Self::stage_copy_from).
+    pub(crate) fn copy_from(
+        &mut self,
+        source: &File,
+        src: &ObjectPathBuf,
+        dst: &ObjectPathBuf,
+    ) -> Result<(), Error> {
+        let destination_widths = self.context.widths();
+        let tree = source.with_opened_source_and_superblock(|opened, superblock| {
+            Self::prepare_copy_from(
+                destination_widths,
+                opened,
+                superblock,
+                source.access_mode(),
+                src,
+                dst,
+            )
+        })?;
+        self.stage_copy_from(dst.clone(), tree)
+    }
+
     /// Asserts complete ownership analysis and coverage of every selected allocation.
     ///
     /// With `metadata`, coverage must come entirely from live metadata. Otherwise, both live

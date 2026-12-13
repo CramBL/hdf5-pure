@@ -2999,7 +2999,11 @@ impl File {
         // Refuse a pair the reopen below would refuse, before anything is
         // written: this call promises a file *and* an open handle, and half of
         // that is worse than neither.
-        if let Some(reason) = crate::edit::create_would_refuse_reopen(&create, &access) {
+        if let Some(reason) = crate::edit::create_would_refuse_reopen(
+            &create,
+            access.page_buffer_size(),
+            access.sync_policy(),
+        ) {
             return Err(Error::EditUnsupported(reason));
         }
         let mut builder = crate::writer::FileBuilder::new();
@@ -3146,7 +3150,16 @@ impl File {
         self.inner.check_staged_writable()?;
         let src = ObjectPathBuf::parse(src);
         let dst = ObjectPathBuf::parse(dst);
-        let tree = WriteEngine::prepare_copy_from(self.inner.widths(), source, &src, &dst)?;
+        let tree = source.with_opened_source_and_superblock(|opened, superblock| {
+            WriteEngine::prepare_copy_from(
+                self.inner.widths(),
+                opened,
+                superblock,
+                source.access_mode(),
+                &src,
+                &dst,
+            )
+        })?;
         self.with_edit_session(Change::Relocating, |session| {
             session.stage_copy_from(dst, tree)
         })
@@ -3626,6 +3639,7 @@ impl File {
     }
 
     /// Returns the address and length widths validated when this file was opened.
+    #[cfg(test)]
     pub(crate) fn widths(&self) -> FormatWidths {
         self.inner.widths()
     }

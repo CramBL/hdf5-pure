@@ -11,14 +11,17 @@ use test_util::object_header::MessageType;
 use test_util::object_header::v2;
 use test_util::widths::Widths;
 
+use crate::FileBuilder;
+use crate::UserblockSize;
 use crate::access_mode::AccessMode;
 use crate::address::{AddressMap, ImageFormat};
 use crate::error::{Error, FormatError};
 use crate::object_graph::ObjectId;
+use crate::object_path::ObjectPathBuf;
 use crate::source::BytesSource;
 use crate::source::OpenedSource;
 use crate::superblock;
-use crate::width::{LengthWidth, OffsetWidth};
+use crate::width::{FormatWidths, LengthWidth, OffsetWidth};
 
 use super::super::attributes::DenseAttrSet;
 use super::super::object_header::OhRegion;
@@ -162,6 +165,103 @@ fn dense_copy_inspects_datatypes_before_short_values(
     }
     assert_eq!(std::fs::read(&path).unwrap(), bytes);
     directory.close().unwrap();
+}
+
+#[rstest]
+#[case::resident(true)]
+#[case::streaming(false)]
+fn prepare_copy_from_reads_subtree_from_opened_source(#[case] resident: bool) {
+    let mut builder = FileBuilder::new();
+    builder.create_dataset("values").with_i32_data(&[11, 22]);
+    let bytes = builder.finish().unwrap();
+    let located = superblock::read(bytes.as_slice()).unwrap();
+    let format = ImageFormat::new(
+        located.widths,
+        AddressMap::from_effective_base(located.superblock.base_address),
+    );
+    let source = BytesSource::new(bytes.as_slice());
+    let opened = if resident {
+        OpenedSource::from_bytes(&bytes, format)
+    } else {
+        OpenedSource::from_source(&source, format)
+    };
+
+    let tree = WriteEngine::prepare_copy_from(
+        located.widths,
+        &opened,
+        &located.superblock,
+        AccessMode::ReadOnly,
+        &ObjectPathBuf::parse("values"),
+        &ObjectPathBuf::parse("copied"),
+    )
+    .unwrap();
+    assert!(tree.descendants.is_empty());
+    let CopyNode::DatasetContiguous {
+        data: Some(data), ..
+    } = tree.root
+    else {
+        panic!("expected a contiguous dataset copy");
+    };
+    let expected: Vec<u8> = [11_i32, 22]
+        .into_iter()
+        .flat_map(i32::to_le_bytes)
+        .collect();
+    assert_eq!(data, expected);
+}
+
+#[rstest]
+#[case::mismatched_widths(
+    FormatWidths::from_sizes(4, 8).unwrap(),
+    0,
+    "values",
+    "copied",
+    "cross-file copy requires matching address and length widths",
+)]
+#[case::userblock(
+    FormatWidths::EIGHT,
+    512,
+    "values",
+    "copied",
+    "cross-file copy requires the source file to have no userblock (base address 0)"
+)]
+#[case::root_source(FormatWidths::EIGHT, 0, "", "copied", "cannot copy the root group")]
+#[case::empty_destination(FormatWidths::EIGHT, 0, "values", "", "copy destination path is empty")]
+fn prepare_copy_from_rejects_invalid_source_or_paths(
+    #[case] destination_widths: FormatWidths,
+    #[case] userblock: u64,
+    #[case] src: &str,
+    #[case] dst: &str,
+    #[case] expected: &str,
+) {
+    let mut builder = FileBuilder::new();
+    if userblock > 0 {
+        builder.with_userblock(UserblockSize::try_from(userblock).unwrap());
+    }
+    builder.create_dataset("values").with_i32_data(&[11, 22]);
+    let bytes = builder.finish().unwrap();
+    let located = superblock::read(bytes.as_slice()).unwrap();
+    let opened = OpenedSource::from_bytes(
+        &bytes,
+        ImageFormat::new(
+            located.widths,
+            AddressMap::from_effective_base(located.superblock.base_address),
+        ),
+    );
+
+    let Err(error) = WriteEngine::prepare_copy_from(
+        destination_widths,
+        &opened,
+        &located.superblock,
+        AccessMode::ReadOnly,
+        &ObjectPathBuf::parse(src),
+        &ObjectPathBuf::parse(dst),
+    ) else {
+        panic!("invalid cross-file copy request must be rejected");
+    };
+    assert!(
+        matches!(error, Error::EditUnsupported(reason) if reason == expected),
+        "{error:?}"
+    );
 }
 
 fn group_node(targets: Vec<usize>) -> CopyNode {
