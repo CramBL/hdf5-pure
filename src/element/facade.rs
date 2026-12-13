@@ -1,4 +1,4 @@
-//! Typed dataset I/O for numeric scalars, fixed byte arrays, and fixed ASCII strings.
+//! The [`H5Element`] trait and typed dataset-building methods on [`DatasetBuilder`].
 //!
 //! [`H5Element`] is the element bound for [`DatasetBuilder::with_data`] and [`Dataset::read`].
 //! Numeric reads convert stored values to the output scalar type. Reads into fixed byte
@@ -36,8 +36,8 @@ use hdf5_pure_data::__private::StoredElement;
 
 use crate::dataset_request::StagedFill;
 use crate::datatype::Datatype;
-use crate::edit::AppendBuilder;
 use crate::error::{Error, FormatError};
+#[cfg(doc)]
 use crate::reader::Dataset;
 use crate::type_builders::{self, DatasetBuilder};
 
@@ -112,27 +112,9 @@ pub trait H5Element: sealed::Sealed + Copy {
     /// ```
     fn datatype() -> Result<Datatype, FormatError>;
 
-    /// Reads every element of `ds` as `Self`, in row-major order.
-    ///
-    /// # Errors
-    ///
-    /// Returns the errors described by [`Dataset::read`].
-    ///
-    /// # Panics
-    ///
-    /// Panics under the conditions described by [`Dataset::read`].
-    #[doc(hidden)]
-    fn read_from(ds: &Dataset) -> Result<Vec<Self>, Error>;
-
     /// Sets `builder`'s data and datatype from a flat row-major slice.
     #[doc(hidden)]
     fn write_into(builder: &mut DatasetBuilder, data: &[Self]);
-
-    /// Appends a flat row-major slice to `builder` with its element datatype.
-    ///
-    /// The editor checks the datatype against the dataset when preparing the append.
-    #[doc(hidden)]
-    fn append_into(builder: &mut AppendBuilder, data: &[Self]);
 
     /// Encodes one element for storage as a fill value.
     ///
@@ -183,16 +165,8 @@ macro_rules! impl_h5_element_facade {
                     <Self as StoredElement>::stored_datatype()
                 }
 
-                fn read_from(ds: &Dataset) -> Result<Vec<Self>, Error> {
-                    ds.read_whole_decoded::<Self, <Self as StoredElement>::Decoder>()
-                }
-
                 fn write_into(builder: &mut DatasetBuilder, data: &[Self]) {
                     write_element_into(builder, data);
-                }
-
-                fn append_into(builder: &mut AppendBuilder, data: &[Self]) {
-                    append_element_into(builder, data);
                 }
 
                 fn fill_bytes(self) -> Vec<u8> {
@@ -216,16 +190,8 @@ impl<const N: usize> H5Element for [u8; N] {
         <Self as StoredElement>::stored_datatype()
     }
 
-    fn read_from(dataset: &Dataset) -> Result<Vec<Self>, Error> {
-        dataset.read_whole_decoded::<Self, <Self as StoredElement>::Decoder>()
-    }
-
     fn write_into(builder: &mut DatasetBuilder, data: &[Self]) {
         write_element_into(builder, data);
-    }
-
-    fn append_into(builder: &mut AppendBuilder, data: &[Self]) {
-        append_element_into(builder, data);
     }
 
     fn fill_bytes(self) -> Vec<u8> {
@@ -244,16 +210,8 @@ impl<const N: usize> H5Element for FixedAscii<N> {
         <Self as StoredElement>::stored_datatype()
     }
 
-    fn read_from(dataset: &Dataset) -> Result<Vec<Self>, Error> {
-        dataset.read_whole_decoded::<Self, <Self as StoredElement>::Decoder>()
-    }
-
     fn write_into(builder: &mut DatasetBuilder, data: &[Self]) {
         write_element_into(builder, data);
-    }
-
-    fn append_into(builder: &mut AppendBuilder, data: &[Self]) {
-        append_element_into(builder, data);
     }
 
     fn fill_bytes(self) -> Vec<u8> {
@@ -411,80 +369,6 @@ impl DatasetBuilder {
     }
 }
 
-impl Dataset {
-    /// Reads the dataset's elements as `T`, in row-major order.
-    ///
-    /// Numeric reads use the conversions of [`read_f64`](Self::read_f64) and its siblings.
-    /// These conversions can lose precision. Reading into a fixed byte array requires a
-    /// one-dimensional HDF5 array of full-width unsigned bytes with the same element width.
-    /// Reading into [`FixedAscii`] requires a null-padded ASCII string datatype of the same
-    /// width. The reader checks compatibility even for an empty dataset.
-    ///
-    /// # Errors
-    ///
-    /// Returns [`Error::Format`] if the stored datatype is unsupported for `T` or the element
-    /// width is invalid. Returns [`FormatError::InvalidAscii`]
-    /// through [`Error::Format`] if a byte read into [`FixedAscii`] is outside ASCII. The byte
-    /// offset is relative to the current decoding window. Propagates errors from reading the
-    /// dataset's metadata and bytes.
-    ///
-    /// # Panics
-    ///
-    /// Panics if the output capacity of a single-window read exceeds [`isize::MAX`] bytes.
-    ///
-    /// # Examples
-    ///
-    /// ```
-    /// use hdf5_pure::{File, FileBuilder};
-    ///
-    /// let mut builder = FileBuilder::new();
-    /// builder.create_dataset("bytes").with_data(&[[0u8, 255], [128, 42]]);
-    /// let file = File::from_bytes(builder.finish()?)?;
-    /// let values: Vec<[u8; 2]> = file.dataset("bytes")?.read()?;
-    /// assert_eq!(values, [[0, 255], [128, 42]]);
-    /// # Ok::<(), hdf5_pure::Error>(())
-    /// ```
-    pub fn read<T: H5Element>(&self) -> Result<Vec<T>, Error> {
-        T::read_from(self)
-    }
-
-    /// Returns the dataset's user-defined fill value, converted to `T`.
-    ///
-    /// Returns `Ok(None)` when no user-defined fill value is stored. The reader converts
-    /// a defined value using the rules of [`read`](Self::read). Numeric conversions can lose
-    /// precision. Byte arrays and [`FixedAscii`] require compatible datatypes and matching widths.
-    ///
-    /// # Errors
-    ///
-    /// Returns [`Error::Format`] if the Fill Value message is malformed. Returns
-    /// [`Error::Format`] if a user-defined fill value is stored and its datatype is unsupported
-    /// for `T`, or if a byte read into [`FixedAscii`] is outside ASCII. Returns
-    /// [`FormatError::DataSizeMismatch`] through
-    /// [`Error::Format`] if the payload length differs from the stored element width.
-    ///
-    /// # Examples
-    ///
-    /// ```
-    /// use hdf5_pure::{File, FileBuilder};
-    ///
-    /// let mut fb = FileBuilder::new();
-    /// fb.create_dataset("with").with_f64_data(&[1.0]).with_fill_value(9.5_f64);
-    /// fb.create_dataset("without").with_f64_data(&[1.0]);
-    /// let file = File::from_bytes(fb.finish().unwrap()).unwrap();
-    ///
-    /// assert_eq!(file.dataset("with").unwrap().fill_value::<f64>().unwrap(), Some(9.5));
-    /// assert_eq!(file.dataset("with").unwrap().fill_value::<i32>().unwrap(), Some(9));
-    /// assert_eq!(file.dataset("without").unwrap().fill_value::<f64>().unwrap(), None);
-    /// ```
-    pub fn fill_value<T: H5Element>(&self) -> Result<Option<T>, Error> {
-        let Some(bytes) = self.defined_fill_bytes()? else {
-            return Ok(None);
-        };
-        let dt = self.datatype()?;
-        Ok(Some(<T as StoredElement>::decode_scalar(&bytes, &dt)?))
-    }
-}
-
 fn write_element_into<T: StoredElement>(builder: &mut DatasetBuilder, data: &[T]) {
     match T::stored_datatype() {
         Ok(datatype) => {
@@ -494,15 +378,5 @@ fn write_element_into<T: StoredElement>(builder: &mut DatasetBuilder, data: &[T]
             builder.with_raw_data(type_builders::make_u8_type(), Vec::new(), data.len() as u64);
             builder.data = Some(Err(Box::new(error)));
         }
-    }
-}
-
-fn append_element_into<T: StoredElement>(builder: &mut AppendBuilder, data: &[T]) {
-    match T::stored_datatype() {
-        Ok(datatype) => {
-            builder.set_dt(datatype);
-            T::append_encoded(data, builder.raw_mut());
-        }
-        Err(error) => builder.set_error(error),
     }
 }

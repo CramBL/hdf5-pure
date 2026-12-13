@@ -43,7 +43,7 @@ fn prepared_verbatim_chunks_retain_records_and_shared_array_geometry(
         occupied.len()
     ];
     let mut prepared = VerbatimChunks::new(
-        crate::file_writer::WIDTHS,
+        chunked_write::DEFAULT_WIDTHS,
         &meta,
         shape,
         &dimensions,
@@ -105,7 +105,7 @@ fn prepared_verbatim_chunks_retain_records_and_shared_array_geometry(
         chunk_dimensions: dims,
         index,
         ..
-    } = DataLayout::decode_frame(&message, crate::file_writer::WIDTHS)
+    } = DataLayout::decode_frame(&message, chunked_write::DEFAULT_WIDTHS)
         .unwrap()
         .into_layout()
     else {
@@ -142,7 +142,7 @@ fn assigning_verbatim_addresses_preserves_records_on_overflow(
         4
     ];
     let mut prepared = VerbatimChunks::new(
-        crate::file_writer::WIDTHS,
+        chunked_write::DEFAULT_WIDTHS,
         &meta,
         &[4],
         &[1],
@@ -186,7 +186,7 @@ fn payload_descriptor_relocation_preserves_records_and_capacity(
     #[case] overflow: bool,
 ) {
     let prepared = VerbatimChunks::new(
-        crate::file_writer::WIDTHS,
+        chunked_write::DEFAULT_WIDTHS,
         &[
             ChunkMeta {
                 compressed_size: 7,
@@ -248,7 +248,7 @@ fn verbatim_preparation_checks_stored_dimension_widths(
         filter_mask: 0,
     }];
     let result = VerbatimChunks::new(
-        crate::file_writer::WIDTHS,
+        chunked_write::DEFAULT_WIDTHS,
         &meta,
         &[1],
         &[dimension],
@@ -278,7 +278,7 @@ fn verbatim_preparation_checks_stored_dimension_widths(
             .to_bytes();
         let DataLayout::Chunked {
             chunk_dimensions, ..
-        } = DataLayout::decode_frame(&message, crate::file_writer::WIDTHS)
+        } = DataLayout::decode_frame(&message, chunked_write::DEFAULT_WIDTHS)
             .unwrap()
             .into_layout()
         else {
@@ -301,7 +301,7 @@ fn verbatim_preparation_rejects_payload_length_overflow() {
         },
     ];
     let Err(error) = VerbatimChunks::new(
-        crate::file_writer::WIDTHS,
+        chunked_write::DEFAULT_WIDTHS,
         &meta,
         &[2],
         &[1],
@@ -332,7 +332,7 @@ fn a_verbatim_plan_reserves_only_the_chunks_and_the_index() {
         })
         .collect();
     let layout = chunked_write::plan_chunked_data_verbatim(
-        crate::file_writer::WIDTHS,
+        chunked_write::DEFAULT_WIDTHS,
         &meta,
         &[21],
         &[7],
@@ -394,7 +394,7 @@ fn a_verbatim_plan_reserves_only_the_chunks_and_the_index() {
             })
             .collect();
         let layout = chunked_write::plan_chunked_data_verbatim(
-            crate::file_writer::WIDTHS,
+            chunked_write::DEFAULT_WIDTHS,
             &meta,
             shape,
             &[7],
@@ -437,7 +437,7 @@ fn a_verbatim_plan_reserves_only_the_chunks_and_the_index() {
 #[test]
 fn a_verbatim_plan_with_no_chunks_is_rejected() {
     let result = chunked_write::plan_chunked_data_verbatim(
-        crate::file_writer::WIDTHS,
+        chunked_write::DEFAULT_WIDTHS,
         &[],
         &[21],
         &[7],
@@ -465,7 +465,7 @@ fn a_verbatim_chunk_too_large_for_its_index_field_fails() {
         filter_mask: 0,
     });
     let err = chunked_write::plan_chunked_data_verbatim(
-        crate::file_writer::WIDTHS,
+        chunked_write::DEFAULT_WIDTHS,
         &meta,
         &[6],
         &[2],
@@ -511,7 +511,7 @@ fn a_verbatim_plan_stores_the_partial_edge_chunk_flag_it_is_given(
         chunks
     ];
     let layout = chunked_write::plan_chunked_data_verbatim(
-        crate::file_writer::WIDTHS,
+        chunked_write::DEFAULT_WIDTHS,
         &meta,
         shape,
         &[7],
@@ -523,7 +523,7 @@ fn a_verbatim_plan_stores_the_partial_edge_chunk_flag_it_is_given(
     )
     .unwrap();
     let DataLayout::Chunked { flags, .. } =
-        DataLayout::decode_frame(&layout.layout.to_bytes(), crate::file_writer::WIDTHS)
+        DataLayout::decode_frame(&layout.layout.to_bytes(), chunked_write::DEFAULT_WIDTHS)
             .unwrap()
             .into_layout()
     else {
@@ -548,7 +548,7 @@ fn verbatim_placement_rejects_address_overflow(
         })
         .collect();
     let error = chunked_write::plan_chunked_data_verbatim(
-        crate::file_writer::WIDTHS,
+        chunked_write::DEFAULT_WIDTHS,
         &meta,
         &[elements],
         &[1],

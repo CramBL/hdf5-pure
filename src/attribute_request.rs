@@ -4,8 +4,10 @@ use alloc::vec::Vec;
 
 use crate::AttrValue;
 use crate::attribute::AttributeMessage;
+use crate::datatype::Datatype;
 use crate::error::FormatError;
 use crate::type_builders::{self, AttrSpec, AttributeSpecs};
+use crate::width::{FormatWidths, OffsetWidth};
 
 /// Encoded attributes, whose variable-length values hold placeholder heap addresses.
 ///
@@ -88,4 +90,67 @@ impl<'a> TryFrom<&'a str> for AttributeName<'a> {
         }
         Ok(Self(name))
     }
+}
+
+/// Checks the creation policy for object and dataset-region references.
+///
+/// # Errors
+///
+/// Returns [`FormatError::ReferenceWidthUnsupported`] if an address-bearing datatype is paired
+/// with two- or four-byte file offsets, including nested occurrences.
+pub(crate) fn require_reference_width(
+    widths: FormatWidths,
+    datatype: &Datatype,
+) -> Result<(), FormatError> {
+    if widths.offsets != OffsetWidth::Eight
+        && hdf5_pure_format::__private::datatype_holds_object_address(datatype)
+    {
+        return Err(FormatError::ReferenceWidthUnsupported {
+            offset_size: widths.offsets.get(),
+        });
+    }
+    Ok(())
+}
+
+/// Checks existing collection byte lengths against the selected length width.
+///
+/// # Errors
+///
+/// Returns [`FormatError::LengthTooLarge`] if a collection exceeds `widths.lengths`.
+pub(crate) fn validate_collections(
+    widths: FormatWidths,
+    collections: &[Vec<u8>],
+) -> Result<(), FormatError> {
+    let maximum = u64::MAX >> (64 - 8 * widths.lengths.get());
+    for collection in collections {
+        if collection.len() as u64 > maximum {
+            return Err(FormatError::LengthTooLarge {
+                length: collection.len() as u64,
+                length_size: widths.lengths.get(),
+            });
+        }
+    }
+    Ok(())
+}
+
+/// Checks attribute reference policy and converts canonical variable-length raw values.
+///
+/// # Errors
+///
+/// Returns the errors of [`require_reference_width`]. Propagates variable-length conversion
+/// errors for invalid layouts, buffer ranges, or addresses.
+pub(crate) fn prepare_attribute_widths(
+    widths: FormatWidths,
+    messages: &mut [AttributeMessage],
+) -> Result<(), FormatError> {
+    for message in messages {
+        require_reference_width(widths, &message.datatype)?;
+        hdf5_pure_format::__private::narrow_variable_length_references(
+            widths.offsets,
+            &message.datatype,
+            &mut message.raw_data,
+            None,
+        )?;
+    }
+    Ok(())
 }

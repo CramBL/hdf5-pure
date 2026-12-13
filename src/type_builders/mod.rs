@@ -53,6 +53,8 @@ use crate::width::LengthWidth;
 use crate::width::OffsetWidth;
 use crate::{DatatypeMemberName, EnumMember, EnumerationType, FixedPointType, FloatingPointType};
 
+#[cfg(feature = "ndarray")]
+mod ndarray;
 #[cfg(feature = "std")]
 mod producer;
 mod zfp;
@@ -2895,6 +2897,16 @@ pub(crate) fn committed_attr_spec(value: AttrValue, path: &str) -> AttrSpec {
         target: ObjectTarget::Path(ObjectPathBuf::parse(path)),
     }
 }
+
+/// The value reserved for an unlimited maximum dimension.
+///
+/// `H5Screate_simple` rejects this value in current dimensions (`H5S.c`, HDF5 1.14.6).
+pub(crate) const UNLIMITED_DIMENSION: u64 = u64::MAX;
+
+/// The largest dataset rank accepted by the writer.
+///
+/// `H5Screate_simple` uses `H5S_MAX_RANK` for this bound (`H5S.c`, HDF5 1.14.6).
+pub(crate) const MAX_DATASET_RANK: u8 = 32;
 
 #[cfg(test)]
 mod tests;

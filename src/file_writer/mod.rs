@@ -33,10 +33,6 @@ use hdf5_pure_format::__private::ShareableMessageType;
 use hdf5_pure_format::__private::write::{self, HeaderMessage};
 use hdf5_pure_space::__private::AllocationClass;
 
-#[cfg(feature = "std")]
-pub(crate) use self::preparation::prepare_attribute_widths;
-pub(crate) use self::preparation::require_reference_width;
-pub(crate) use self::preparation::validate_collections;
 use self::preparation::{DsData, PreparedAttributes, PreparedDataset, VlPatch};
 #[cfg(test)]
 use crate::DeflateLevel;
@@ -56,6 +52,13 @@ use crate::attribute::AttributeMessage;
 use crate::attribute_info::AttributeInfoMessage;
 use crate::attribute_policy::AttributePolicy;
 use crate::attribute_policy::AttributeStorage;
+use crate::attribute_request;
+#[cfg(feature = "std")]
+pub(crate) use crate::attribute_request::prepare_attribute_widths;
+#[cfg(feature = "std")]
+pub(crate) use crate::attribute_request::require_reference_width;
+#[cfg(feature = "std")]
+pub(crate) use crate::attribute_request::validate_collections;
 use crate::byte_writer::ByteWriter;
 use crate::chunked_write::ChunkedLayout;
 use crate::chunked_write::CompressedChunkSet;
@@ -1318,7 +1321,7 @@ impl FileWriter {
             heaps: vl_root,
         } = PreparedAttributes::with_widths(widths, &self.root_attrs, &mut attr_heap)?;
         let attr_collections = attr_heap.finish()?;
-        preparation::validate_collections(widths, &attr_collections)?;
+        attribute_request::validate_collections(widths, &attr_collections)?;
 
         let target =
             target.with_datatypes(
@@ -1413,7 +1416,7 @@ impl FileWriter {
         let mut committed_bodies = committed
             .iter()
             .map(|ct| {
-                preparation::require_reference_width(widths, &ct.dt)?;
+                attribute_request::require_reference_width(widths, &ct.dt)?;
                 Ok((write::Datatype::new(&ct.dt, widths.offsets)?, 1))
             })
             .collect::<Result<Vec<_>, FormatError>>()?;
@@ -3020,16 +3023,6 @@ fn file_space_extension_oh(
     )?;
     oh.serialize()
 }
-
-/// The value reserved for an unlimited maximum dimension.
-///
-/// `H5Screate_simple` rejects this value in current dimensions (`H5S.c`, HDF5 1.14.6).
-pub(crate) const UNLIMITED_DIMENSION: u64 = u64::MAX;
-
-/// The largest dataset rank accepted by the writer.
-///
-/// `H5Screate_simple` uses `H5S_MAX_RANK` for this bound (`H5S.c`, HDF5 1.14.6).
-pub(crate) const MAX_DATASET_RANK: u8 = 32;
 
 #[cfg(test)]
 mod tests;

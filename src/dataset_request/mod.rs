@@ -7,22 +7,21 @@ use hdf5_pure_format::__private::write;
 
 use crate::FillTime;
 use crate::address::StoredAddress;
-use crate::attribute_request::PreparedAttributes;
+use crate::attribute_request::{self, PreparedAttributes};
 use crate::chunked_write::{ChunkOptions, StorageAllocation};
 use crate::convert::Narrow;
 use crate::dataspace::{Dataspace, DataspaceType};
 use crate::datatype::Datatype;
 use crate::error::Error;
 use crate::error::FormatError;
-use crate::file_writer::{MAX_DATASET_RANK, UNLIMITED_DIMENSION};
 use crate::object_path::ObjectTarget;
 #[cfg(feature = "provenance")]
 use crate::provenance::Provenance;
 #[cfg(feature = "std")]
 use crate::type_builders::ProducedPayload;
 use crate::type_builders::{
-    AttributeSpecs, DatasetBuilder, ObjectRefPatch, ObjectRefTarget, RawChunkPayload,
-    VlStringStaging,
+    AttributeSpecs, DatasetBuilder, MAX_DATASET_RANK, ObjectRefPatch, ObjectRefTarget,
+    RawChunkPayload, UNLIMITED_DIMENSION, VlStringStaging,
 };
 use crate::width::{FormatWidths, LengthWidth, OffsetWidth};
 
@@ -425,11 +424,11 @@ impl ValueOverwrite {
     ///
     /// # Errors
     ///
-    /// Returns reference-width errors from [`crate::file_writer::require_reference_width`],
+    /// Returns reference-width errors from [`attribute_request::require_reference_width`],
     /// dataspace errors from [`write::Dataspace::new`], or conversion
     /// errors from [`PreparedBytes::prepare_widths`].
     pub(crate) fn into_widths(mut self, widths: FormatWidths) -> Result<Self, FormatError> {
-        crate::file_writer::require_reference_width(widths, &self.dt)?;
+        attribute_request::require_reference_width(widths, &self.dt)?;
         write::Dataspace::new(&self.ds, widths.lengths)?;
         self.bytes.prepare_widths(widths, &self.dt)?;
         Ok(self)
@@ -706,14 +705,14 @@ impl PreparedElements {
     ///
     /// # Errors
     ///
-    /// Returns reference-width errors from [`crate::file_writer::require_reference_width`] or
+    /// Returns reference-width errors from [`attribute_request::require_reference_width`] or
     /// conversion errors from [`PreparedBytes::prepare_widths`].
     pub(crate) fn into_widths(
         mut self,
         widths: FormatWidths,
         datatype: &Datatype,
     ) -> Result<Self, FormatError> {
-        crate::file_writer::require_reference_width(widths, datatype)?;
+        attribute_request::require_reference_width(widths, datatype)?;
         if let Self::Bytes(bytes) = &mut self {
             bytes.prepare_widths(widths, datatype)?;
         }
@@ -930,7 +929,7 @@ impl PreparedBytes {
     ///
     /// # Errors
     ///
-    /// Returns collection-size errors from [`crate::file_writer::validate_collections`] or
+    /// Returns collection-size errors from [`attribute_request::validate_collections`] or
     /// conversion errors from [`hdf5_pure_format::__private::narrow_variable_length_references`].
     /// A conversion error can leave the buffer partially modified.
     fn prepare_widths(
@@ -939,7 +938,7 @@ impl PreparedBytes {
         datatype: &Datatype,
     ) -> Result<(), FormatError> {
         if let Some(collections) = &self.heap_collections {
-            crate::file_writer::validate_collections(widths, collections)?;
+            attribute_request::validate_collections(widths, collections)?;
         }
         hdf5_pure_format::__private::narrow_variable_length_references(
             widths.offsets,

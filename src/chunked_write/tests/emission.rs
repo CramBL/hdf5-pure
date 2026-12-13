@@ -24,7 +24,6 @@ use crate::data_layout::ChunkedLayoutFlags;
 use crate::dataspace::MaxExtent;
 use crate::error::FormatError;
 use crate::file_emission::EmissionError;
-use crate::file_writer;
 use crate::fill_value::FillPattern;
 use crate::filter_pipeline::{FILTER_DEFLATE, FILTER_SHUFFLE, FilterPipeline};
 use crate::filters;
@@ -86,7 +85,7 @@ fn header_lengths_and_filter_parameters_match_geometry(
     }
     let ctx = filters::basic_chunk_context(chunk_dims, 8);
     let header = chunked_write::measure_chunked_header(
-        file_writer::WIDTHS,
+        chunked_write::DEFAULT_WIDTHS,
         &options,
         shape,
         ctx,
@@ -106,7 +105,7 @@ fn header_lengths_and_filter_parameters_match_geometry(
         })
         .collect();
     let chunks = chunked_write::compress_chunks(
-        file_writer::WIDTHS,
+        chunked_write::DEFAULT_WIDTHS,
         &raw,
         shape,
         ctx,
@@ -160,7 +159,7 @@ fn measuring_a_chunked_region_agrees_with_assembling_it() {
         let raw = support::f64_to_bytes(&(0..elems).map(|i| i as f64).collect::<Vec<f64>>());
         let ctx = filters::basic_chunk_context(chunk_dims, 8);
         let set = chunked_write::compress_chunks(
-            file_writer::WIDTHS,
+            chunked_write::DEFAULT_WIDTHS,
             &raw,
             shape,
             ctx,
@@ -249,7 +248,7 @@ fn chunked_data_len_matches_what_assemble_produces() {
                 let dims = [chunk];
                 let maxshape = unlimited.then_some([MaxExtent::Unlimited]);
                 let set = chunked_write::compress_chunks(
-                    file_writer::WIDTHS,
+                    chunked_write::DEFAULT_WIDTHS,
                     &raw,
                     &[elements],
                     filters::basic_chunk_context(&dims, 8),
@@ -305,7 +304,7 @@ fn direct_emission_uses_retained_chunks_and_matches_assembly(
         .flat_map(|value| value.to_le_bytes())
         .collect();
     let set = chunked_write::compress_chunks(
-        file_writer::WIDTHS,
+        chunked_write::DEFAULT_WIDTHS,
         &raw,
         shape,
         filters::basic_chunk_context(chunk_dims, 8),
@@ -344,7 +343,7 @@ fn direct_emission_uses_retained_chunks_and_matches_assembly(
 fn chunk_planning_rejects_region_address_overflow(#[case] indexed: bool) {
     let chunk_dims = if indexed { &[8][..] } else { &[16][..] };
     let set = chunked_write::compress_chunks(
-        file_writer::WIDTHS,
+        chunked_write::DEFAULT_WIDTHS,
         &[0; 16],
         &[16],
         filters::basic_chunk_context(chunk_dims, 1),
@@ -392,7 +391,7 @@ fn chunk_emission_stops_at_the_writer_error(
     #[values(false, true)] verbatim: bool,
 ) {
     let set = chunked_write::compress_chunks(
-        file_writer::WIDTHS,
+        chunked_write::DEFAULT_WIDTHS,
         &[0; 16],
         &[16],
         filters::basic_chunk_context(&[8], 1),
@@ -410,7 +409,7 @@ fn chunk_emission_stops_at_the_writer_error(
     };
     let error = if verbatim {
         let layout = chunked_write::plan_chunked_data_verbatim(
-            file_writer::WIDTHS,
+            chunked_write::DEFAULT_WIDTHS,
             &core::array::from_fn::<_, 2, _>(|_| ChunkMeta {
                 compressed_size: 8,
                 filter_mask: 0,

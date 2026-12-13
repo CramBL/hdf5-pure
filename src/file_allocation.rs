@@ -15,7 +15,7 @@ use crate::address::{BaseAddress, BaseAddressExt, StoredAddress};
 use crate::convert::Narrow;
 use crate::error::FormatError;
 use crate::free_space_manager::EncodedManager;
-use crate::width::FormatWidths;
+use crate::width::{FormatWidths, LengthWidth, OffsetWidth};
 
 /// Reserves stored-address ranges by direct append or through metadata and raw aggregates.
 pub(crate) struct FileAllocation {
@@ -33,7 +33,10 @@ impl FileAllocation {
     /// during construction. Active aggregate spare remains reserved.
     pub(crate) fn new(end: StoredAddress, aggregated: bool, threshold: Option<ByteLength>) -> Self {
         Self {
-            widths: crate::file_writer::WIDTHS,
+            widths: FormatWidths {
+                offsets: OffsetWidth::Eight,
+                lengths: LengthWidth::Eight,
+            },
             base: BaseAddress::ZERO,
             end,
             aggregates: aggregated.then(ClassicAggregators::new),

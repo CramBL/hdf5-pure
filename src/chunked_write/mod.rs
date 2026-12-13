@@ -639,6 +639,12 @@ impl PartialEdgeFiltering {
 /// and filter masks.
 const MAX_UNUSED_INDEX_BYTES: u64 = 32 << 20;
 
+#[cfg(test)]
+const DEFAULT_WIDTHS: FormatWidths = FormatWidths {
+    offsets: OffsetWidth::Eight,
+    lengths: LengthWidth::Eight,
+};
+
 /// A buffered chunk region and its object-header messages for test fixtures.
 #[cfg(test)]
 pub struct ChunkedDataResult {
@@ -2103,7 +2109,7 @@ pub fn build_chunked_data_at_ext(
     fill: FillPattern<'_>,
 ) -> Result<ChunkedDataResult, FormatError> {
     let set = compress_chunks(
-        crate::file_writer::WIDTHS,
+        DEFAULT_WIDTHS,
         raw_data,
         shape,
         ctx,
