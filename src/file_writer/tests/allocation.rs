@@ -90,7 +90,7 @@ fn paged_creation_bounds_metadata_and_reads_each_payload_once(
     }
     assert_eq!(reads.load(Ordering::Relaxed), 0);
     let (control, positive) =
-        allocation::measure(control_region, || std::hint::black_box(vec![0_u8; 1024]));
+        allocation::measure(control_region, || core::hint::black_box(vec![0_u8; 1024]));
     assert!(positive.blocks > 0, "{positive}");
     assert!(positive.peak_bytes >= 1024, "{positive}");
     drop(control);

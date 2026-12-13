@@ -1,15 +1,10 @@
 //! HDF5 file creation with compact or dense group links and attributes.
 
-#[cfg(not(feature = "std"))]
-use alloc::{string::String, string::ToString, vec, vec::Vec};
-
-#[cfg(not(feature = "std"))]
+use alloc::collections::BTreeMap;
 use alloc::format;
-
-#[cfg(not(feature = "std"))]
-use alloc::collections::BTreeMap as HashMap;
-#[cfg(feature = "std")]
-use std::collections::HashMap;
+use alloc::string::{String, ToString};
+use alloc::vec;
+use alloc::vec::Vec;
 
 use hdf5_pure_core::__private::ByteLength;
 use hdf5_pure_core::__private::FileSpaceSettingsExt;
@@ -38,10 +33,11 @@ use hdf5_pure_format::__private::ShareableMessageType;
 use hdf5_pure_format::__private::write::{self, HeaderMessage};
 use hdf5_pure_space::__private::AllocationClass;
 
+#[cfg(feature = "std")]
+pub(crate) use self::preparation::prepare_attribute_widths;
+pub(crate) use self::preparation::require_reference_width;
 pub(crate) use self::preparation::validate_collections;
 use self::preparation::{DsData, PreparedAttributes, PreparedDataset, VlPatch};
-#[cfg(feature = "std")]
-pub(crate) use self::preparation::{prepare_attribute_widths, require_reference_width};
 #[cfg(test)]
 use crate::DeflateLevel;
 use crate::FileSpaceSettings;
@@ -106,7 +102,6 @@ use crate::datatype::{CharacterSet, Datatype};
 mod layout;
 
 mod preparation;
-#[cfg(feature = "std")]
 pub(crate) mod source;
 
 /// The default width of file addresses.
@@ -1349,13 +1344,13 @@ impl FileWriter {
         // its reference count and so changes length with it, and because a
         // dataset that names a type the file does not commit must be refused
         // before the layout is half built.
-        let committed_by_path: HashMap<ObjectPathBuf, usize> = {
+        let committed_by_path: BTreeMap<ObjectPathBuf, usize> = {
             fn walk(
                 prefix: &ObjectPathBuf,
                 gi: usize,
                 groups: &[GrpFlat],
                 committed: &[CtFlat],
-                out: &mut HashMap<ObjectPathBuf, usize>,
+                out: &mut BTreeMap<ObjectPathBuf, usize>,
             ) {
                 for &ci in &groups[gi].committed_indices {
                     out.insert(prefix.join(&committed[ci].name), ci);
@@ -1365,7 +1360,7 @@ impl FileWriter {
                 }
             }
             let root = ObjectPathBuf::root();
-            let mut out: HashMap<ObjectPathBuf, usize> = root_committed_indices
+            let mut out: BTreeMap<ObjectPathBuf, usize> = root_committed_indices
                 .iter()
                 .map(|&ci| (root.join(&committed[ci].name), ci))
                 .collect();
@@ -1395,7 +1390,7 @@ impl FileWriter {
         /// datatype preparation errors.
         fn register_committed_use(
             committed: &mut [(write::Datatype<'_>, u32)],
-            by_path: &HashMap<ObjectPathBuf, usize>,
+            by_path: &BTreeMap<ObjectPathBuf, usize>,
             target: &ObjectTarget,
             dt: &Datatype,
             user: impl FnOnce() -> String,
@@ -2034,12 +2029,15 @@ impl FileWriter {
 
         // Resolve path-based references now that all addresses are known.
         // Build a map of (group_name, child_name) -> address for resolution.
+        if all_ds
+            .iter()
+            .any(|d| d.storage.reference_targets().is_some())
         {
             // Build a path->address map for all datasets and groups.
             // Root-level datasets: path = dataset_name
             // Group-level datasets: path = group_name/dataset_name (recursive)
             // Groups: path = group_name (recursive)
-            let mut path_map = HashMap::<ObjectPathBuf, StoredAddress>::new();
+            let mut path_map = BTreeMap::<ObjectPathBuf, StoredAddress>::new();
             let root = ObjectPathBuf::root();
             // An object reference can point at the root group, which the map holds
             // under its own path, the one with no components (repack resolves a
@@ -2061,7 +2059,7 @@ impl FileWriter {
                     ds_addrs: &[StoredAddress],
                     grp_addrs: &[StoredAddress],
                     all_ds: &[PreparedDataset],
-                    map: &mut HashMap<ObjectPathBuf, StoredAddress>,
+                    map: &mut BTreeMap<ObjectPathBuf, StoredAddress>,
                 ) {
                     map.insert(prefix.clone(), grp_addrs[gi]);
                     for &di in &groups[gi].ds_indices {

@@ -54,6 +54,7 @@ use crate::chunk_index::StoredChunkSize;
 use crate::chunk_span::ChunkSpanReader;
 use crate::chunk_window;
 use crate::convert::Narrow;
+#[cfg(any(feature = "std", test))]
 pub(crate) use crate::data_geometry::LogicalChunkSize;
 use crate::data_geometry::{ChunkedReadGeometry, DenseGridGeometry};
 use crate::data_layout::ChunkIndexLayout;

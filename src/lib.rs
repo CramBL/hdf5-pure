@@ -559,7 +559,6 @@ mod test_data;
     any(target_arch = "x86_64", target_arch = "aarch64")
 ))]
 mod test_util;
-#[cfg(feature = "std")]
 pub(crate) mod writer;
 
 #[cfg(feature = "std")]

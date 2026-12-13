@@ -26,7 +26,6 @@ impl StagedFill {
     }
 
     /// Retains raw fill bytes with the resolved datatype of their source dataset.
-    #[cfg(feature = "std")]
     pub(crate) fn source(datatype: Datatype, bytes: Vec<u8>) -> Self {
         Self {
             encoding: FillEncoding::Source(datatype),

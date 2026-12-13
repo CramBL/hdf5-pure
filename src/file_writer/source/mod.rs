@@ -6,11 +6,15 @@
 //! serializes PAGE arrays from retained metadata. Source and provider storage have separate costs.
 //! The writer uses eight-byte address and length fields independently of the source widths.
 
+use alloc::borrow::Cow;
+use alloc::boxed::Box;
+use alloc::string::ToString;
+use alloc::vec;
+use alloc::vec::Vec;
 use core::num::NonZeroU64;
-
-use std::borrow::Cow;
-use std::io::BufWriter;
-use std::io::Write;
+#[cfg(feature = "std")]
+use std::io::{BufWriter, Write};
+#[cfg(feature = "std")]
 use std::path::Path;
 
 use hdf5_pure_core::__private::ByteLength;
@@ -28,6 +32,7 @@ use hdf5_pure_format::__private::ModernSuperblockLayout;
 use hdf5_pure_format::__private::OwnedLink;
 use hdf5_pure_format::__private::OwnedLinkTarget;
 use hdf5_pure_format::__private::write;
+#[cfg(feature = "std")]
 use hdf5_pure_fs::__private::DeferredFileWriter;
 use hdf5_pure_space::__private::AllocationClass;
 
@@ -46,7 +51,9 @@ use crate::address::StoredAddress;
 use crate::address::StoredAddressExt;
 use crate::attribute::AttributeMessage;
 use crate::attribute_info::AttributeInfoMessage;
-use crate::byte_writer::{ByteWriter, IoWriter};
+use crate::byte_writer::ByteWriter;
+#[cfg(feature = "std")]
+use crate::byte_writer::IoWriter;
 use crate::chunked_write::ChunkedMeasure;
 use crate::chunked_write::CompressedChunkSet;
 use crate::chunked_write::EmptyChunkIndex;
@@ -79,6 +86,7 @@ use crate::width::OffsetWidth;
 
 mod inherited;
 
+#[cfg(any(feature = "std", test))]
 pub(crate) use inherited::AttributeReconstruction;
 pub(crate) use inherited::InheritedHeader;
 
@@ -762,12 +770,15 @@ impl<S: ObjectSource> Plan<S> {
     ///
     /// # Errors
     ///
-    /// Returns the errors of [`Self::finish_to`].
+    /// Returns the [`SourceEmissionError::Source`] errors of [`Self::finish_to_writer`].
     #[cfg(test)]
     pub(crate) fn finish(self) -> Result<Vec<u8>, Error> {
         let mut bytes = Vec::new();
-        self.finish_to(&mut bytes)?;
-        Ok(bytes)
+        match self.finish_to_writer(&mut bytes) {
+            Ok(()) => Ok(bytes),
+            Err(SourceEmissionError::Source(error)) => Err(error),
+            Err(SourceEmissionError::Writer(infallible)) => match infallible {},
+        }
     }
 
     /// Writes the plan to `path`, creating the file on the first output write.
@@ -775,11 +786,32 @@ impl<S: ObjectSource> Plan<S> {
     /// # Errors
     ///
     /// Returns the errors of [`Self::finish_to`]. An emission failure can leave a partial file.
+    #[cfg(feature = "std")]
     pub(crate) fn write(self, path: impl AsRef<Path>) -> Result<(), Error> {
         self.finish_to(DeferredFileWriter::new(path.as_ref()))
     }
 
-    /// Writes planned regions in address order.
+    /// Writes planned regions to `writer` through a buffered [`Write`] sink.
+    ///
+    /// Flushes the buffer after [`Self::finish_to_writer`] emits the final padding.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`Error::Io`] for output or flush failures, or the source and format errors of
+    /// [`Self::finish_to_writer`].
+    #[cfg(feature = "std")]
+    pub(crate) fn finish_to(self, writer: impl Write) -> Result<(), Error> {
+        let mut writer = IoWriter::new(BufWriter::new(writer));
+        self.finish_to_writer(&mut writer)
+            .map_err(|error| match error {
+                SourceEmissionError::Source(error) => error,
+                SourceEmissionError::Writer(error) => Error::Io(error),
+            })?;
+        writer.into_inner().flush()?;
+        Ok(())
+    }
+
+    /// Writes planned regions to `writer` in ascending-address order.
     ///
     /// Retains one working object until another object is needed. The writer serializes PAGE
     /// arrays from retained chunk records or scalar geometry, separately from object
@@ -789,9 +821,14 @@ impl<S: ObjectSource> Plan<S> {
     ///
     /// # Errors
     ///
-    /// Returns [`FormatError::Internal`] if reconstructed output differs from its planned spans.
-    /// Propagates source, reference resolution, serialization, provider, and output I/O errors.
-    pub(crate) fn finish_to(self, writer: impl Write) -> Result<(), Error> {
+    /// Returns [`SourceEmissionError::Source`] with [`Error::Format`] containing
+    /// [`FormatError::Internal`] if reconstructed output differs from its planned spans, or with
+    /// source, reference-resolution, serialization, and provider errors. Returns
+    /// [`SourceEmissionError::Writer`] with the original error if a write fails.
+    pub(crate) fn finish_to_writer<W: ByteWriter>(
+        self,
+        writer: &mut W,
+    ) -> Result<(), SourceEmissionError<W::Error>> {
         let Self {
             source: _,
             records,
@@ -814,8 +851,7 @@ impl<S: ObjectSource> Plan<S> {
                 .header
                 .address,
         )?;
-        let mut writer = IoWriter::new(BufWriter::new(writer));
-        super::put_superblock(&mut writer, &superblock).map_err(emission_error)?;
+        super::put_superblock(writer, &superblock)?;
         let mut spans = Vec::new();
         for (index, record) in records.iter().enumerate() {
             spans.push(
@@ -878,7 +914,7 @@ impl<S: ObjectSource> Plan<S> {
             let (range, part) = span.into_parts();
             let start = range.start();
             let end = range.end();
-            pad(&mut writer, start)?;
+            pad(writer, start)?;
             if let Some(index) = part.object() {
                 if !working
                     .as_ref()
@@ -890,52 +926,57 @@ impl<S: ObjectSource> Plan<S> {
                 }
             }
             match part {
-                Part::Array(index) => self.records[index].emit_array(&mut writer)?,
+                Part::Array(index) => self.records[index].emit_array(writer)?,
                 Part::EmptyIndex(index) => super::preparation::emit_empty_index(
-                    &mut writer,
+                    writer,
                     BaseAddress::ZERO,
                     index,
                     BaseAddress::ZERO.relative(start)?,
-                )
-                .map_err(emission_error)?,
-                Part::Links(index) => writer.put(&self.links(
-                    index,
-                    Allocation {
-                        address: BaseAddress::ZERO.relative(start)?,
-                        length: ByteLength::new(range.length()),
-                    },
-                )?)?,
-                Part::Extension => writer.put(&extension.as_ref().ok_or_else(inconsistent)?.1)?,
-                Part::ManagerHeader(index) => writer.put(managers[index].header())?,
-                Part::ManagerSections(index) => writer.put(managers[index].section_list())?,
+                )?,
+                Part::Links(index) => writer
+                    .put(&self.links(
+                        index,
+                        Allocation {
+                            address: BaseAddress::ZERO.relative(start)?,
+                            length: ByteLength::new(range.length()),
+                        },
+                    )?)
+                    .map_err(SourceEmissionError::Writer)?,
+                Part::Extension => writer
+                    .put(&extension.as_ref().ok_or_else(inconsistent)?.1)
+                    .map_err(SourceEmissionError::Writer)?,
+                Part::ManagerHeader(index) => writer
+                    .put(managers[index].header())
+                    .map_err(SourceEmissionError::Writer)?,
+                Part::ManagerSections(index) => writer
+                    .put(managers[index].section_list())
+                    .map_err(SourceEmissionError::Writer)?,
                 part => {
                     let (index, object, chunks) = working.as_mut().ok_or_else(inconsistent)?;
                     if chunks.is_none() && matches!(part, Part::Header(_) | Part::Data(_)) {
                         *chunks = object.chunks()?;
                     }
                     match part {
-                        Part::Header(_) => {
-                            writer.put(&self.header(*index, object, chunks.as_ref())?)?
-                        }
-                        Part::Attributes(_) => writer.put(&self.attributes(
-                            object,
-                            Allocation {
-                                address: BaseAddress::ZERO.relative(start)?,
-                                length: ByteLength::new(range.length()),
-                            },
-                        )?)?,
-                        Part::Heap(_, collection) => {
-                            writer.put(object.collection(collection).ok_or_else(inconsistent)?)?
-                        }
+                        Part::Header(_) => writer
+                            .put(&self.header(*index, object, chunks.as_ref())?)
+                            .map_err(SourceEmissionError::Writer)?,
+                        Part::Attributes(_) => writer
+                            .put(&self.attributes(
+                                object,
+                                Allocation {
+                                    address: BaseAddress::ZERO.relative(start)?,
+                                    length: ByteLength::new(range.length()),
+                                },
+                            )?)
+                            .map_err(SourceEmissionError::Writer)?,
+                        Part::Heap(_, collection) => writer
+                            .put(object.collection(collection).ok_or_else(inconsistent)?)
+                            .map_err(SourceEmissionError::Writer)?,
                         Part::Data(_) => {
                             let Kind::Dataset(dataset) = &mut object.kind else {
                                 return Err(inconsistent().into());
                             };
-                            self.records[*index].emit_data(
-                                &mut writer,
-                                dataset,
-                                chunks.as_ref(),
-                            )?;
+                            self.records[*index].emit_data(writer, dataset, chunks.as_ref())?;
                         }
                         _ => return Err(inconsistent().into()),
                     }
@@ -945,8 +986,7 @@ impl<S: ObjectSource> Plan<S> {
                 return Err(inconsistent().into());
             }
         }
-        pad(&mut writer, eof)?;
-        writer.into_inner().flush()?;
+        pad(writer, eof)?;
         Ok(())
     }
 
@@ -1221,6 +1261,40 @@ impl<S: ObjectSource> Plan<S> {
     }
 }
 
+/// A failure while emitting a source-backed [`Plan`] to a [`ByteWriter`].
+///
+/// Source failures wrap errors from loading source objects, resolving references, or serializing
+/// metadata. Writer failures hold the original error from [`ByteWriter::put`] or
+/// [`ByteWriter::put_zeros`].
+#[derive(Debug)]
+pub(crate) enum SourceEmissionError<E> {
+    /// A source-loading, planning, or serialization failure.
+    Source(Error),
+    /// A failure to write output bytes or padding.
+    Writer(E),
+}
+
+impl<E> From<Error> for SourceEmissionError<E> {
+    fn from(error: Error) -> Self {
+        Self::Source(error)
+    }
+}
+
+impl<E> From<FormatError> for SourceEmissionError<E> {
+    fn from(error: FormatError) -> Self {
+        Self::Source(Error::Format(error))
+    }
+}
+
+impl<E> From<EmissionError<E>> for SourceEmissionError<E> {
+    fn from(error: EmissionError<E>) -> Self {
+        match error {
+            EmissionError::Format(error) => Self::Source(Error::Format(error)),
+            EmissionError::Writer(error) => Self::Writer(error),
+        }
+    }
+}
+
 /// The thresholds, creation-order policy, and index offsets for dense link storage.
 #[derive(Clone, Copy)]
 struct DenseLinks {
@@ -1356,29 +1430,31 @@ impl Record {
     ///
     /// # Errors
     ///
-    /// Returns [`Error::Format`] with [`FormatError::Internal`] if required allocations, array
-    /// geometry, or encoded chunks are absent. Propagates payload planning, provider,
-    /// serialization, and output errors.
-    fn emit_data(
+    /// Returns [`SourceEmissionError::Source`] with [`Error::Format`] containing
+    /// [`FormatError::Internal`] if required allocations, array geometry, or encoded chunks are
+    /// absent, or with payload planning, provider, and serialization errors. Returns
+    /// [`SourceEmissionError::Writer`] if a write fails.
+    fn emit_data<W: ByteWriter>(
         &self,
-        writer: &mut impl ByteWriter<Error = std::io::Error>,
+        writer: &mut W,
         dataset: &PreparedDataset,
         chunks: Option<&CompressedChunkSet>,
-    ) -> Result<(), Error> {
+    ) -> Result<(), SourceEmissionError<W::Error>> {
         let address = self.data.ok_or_else(inconsistent)?.address;
         if !dataset.is_chunked() {
             return dataset
                 .contiguous_data()
                 .emit(writer, BaseAddress::ZERO, &dataset.storage)
-                .map_err(emission_error);
+                .map_err(SourceEmissionError::from);
         }
         if let Some(payload) = &self.array_payload {
             if let Some(source) = dataset.storage.chunks() {
-                payload
-                    .emit_payload(writer, source.provider.0.as_ref())
-                    .map_err(emission_error)?;
+                payload.emit_payload(writer, source.provider.0.as_ref())?;
             } else {
-                chunks.ok_or_else(inconsistent)?.emit_payload(writer)?;
+                chunks
+                    .ok_or_else(inconsistent)?
+                    .emit_payload(writer)
+                    .map_err(SourceEmissionError::Writer)?;
             }
             if self.array.is_some() {
                 return Ok(());
@@ -1392,7 +1468,7 @@ impl Record {
                     .array_address(address)?
                     .ok_or_else(inconsistent)?,
             )
-            .map_err(emission_error)
+            .map_err(SourceEmissionError::from)
         } else {
             let built = dataset.build_chunked(
                 address,
@@ -1404,12 +1480,12 @@ impl Record {
                 built
                     .data
                     .emit_payload(writer, &dataset.storage)
-                    .map_err(emission_error)
+                    .map_err(SourceEmissionError::from)
             } else {
                 built
                     .data
                     .emit(writer, BaseAddress::ZERO, &dataset.storage)
-                    .map_err(emission_error)
+                    .map_err(SourceEmissionError::from)
             }
         }
     }
@@ -1421,12 +1497,14 @@ impl Record {
     ///
     /// # Errors
     ///
-    /// Returns [`Error::Format`] with [`FormatError::Internal`] if the array placement or
-    /// geometry is absent. Propagates slot, placement, encoding, physical-range, and output errors.
-    fn emit_array(
+    /// Returns [`SourceEmissionError::Source`] with [`Error::Format`] containing
+    /// [`FormatError::Internal`] if the array placement or geometry is absent, or with slot,
+    /// placement, encoding, and physical-range errors. Returns [`SourceEmissionError::Writer`] if
+    /// a write fails.
+    fn emit_array<W: ByteWriter>(
         &self,
-        writer: &mut impl ByteWriter<Error = std::io::Error>,
-    ) -> Result<(), Error> {
+        writer: &mut W,
+    ) -> Result<(), SourceEmissionError<W::Error>> {
         let array = self.array.as_ref().ok_or_else(inconsistent)?;
         match &self.array_payload {
             Some(payload) => super::preparation::emit_array_at(
@@ -1436,14 +1514,14 @@ impl Record {
                 &payload.index_slots()?,
                 &array.addresses,
             )
-            .map_err(emission_error),
+            .map_err(SourceEmissionError::from),
             None => super::preparation::emit_empty_index_at(
                 writer,
                 BaseAddress::ZERO,
                 self.data_measure.empty_index().ok_or_else(inconsistent)?,
                 &array.addresses,
             )
-            .map_err(emission_error),
+            .map_err(SourceEmissionError::from),
         }
     }
 
@@ -1786,17 +1864,21 @@ fn group_header(
 ///
 /// # Errors
 ///
-/// Returns [`Error::Format`] with [`FormatError::Internal`] if `writer` is past `end`.
-/// Propagates writer errors.
-fn pad(
-    writer: &mut impl ByteWriter<Error = std::io::Error>,
+/// Returns [`SourceEmissionError::Source`] with [`Error::Format`] containing
+/// [`FormatError::Internal`] if `writer` is past `end`, or
+/// [`FormatError::ValueTooLargeForPlatform`] if a block length exceeds [`usize::MAX`]. Returns
+/// [`SourceEmissionError::Writer`] if a write fails.
+fn pad<W: ByteWriter>(
+    writer: &mut W,
     end: PhysicalAddress,
-) -> Result<(), Error> {
+) -> Result<(), SourceEmissionError<W::Error>> {
     if end < writer.position() {
         return Err(inconsistent().into());
     }
     while let Some(length) = writer.remaining_to(end)?.nonzero() {
-        writer.put_zeros(length.length().min(ByteLength::new(65_536)).to_usize()?)?;
+        writer
+            .put_zeros(length.length().min(ByteLength::new(65_536)).to_usize()?)
+            .map_err(SourceEmissionError::Writer)?;
     }
     Ok(())
 }
@@ -1813,29 +1895,24 @@ fn check_length(bytes: &[u8], span: Allocation) -> Result<(), FormatError> {
     Ok(())
 }
 
-fn emission_error(error: EmissionError<std::io::Error>) -> Error {
-    match error {
-        EmissionError::Format(error) => Error::Format(error),
-        EmissionError::Writer(error) => Error::Io(error),
-    }
-}
-
 fn inconsistent() -> FormatError {
     FormatError::Internal("source-backed metadata differs from its planned allocation".into())
 }
 
 #[cfg(test)]
+#[cfg(feature = "std")]
 mod tests {
+    use alloc::borrow::Cow;
     #[cfg(any(target_arch = "x86_64", target_arch = "aarch64"))]
     use core::mem;
     use core::num::NonZeroUsize;
-    use std::borrow::Cow;
     use std::sync::Arc;
     use std::sync::Mutex;
     use std::sync::atomic::AtomicUsize;
     use std::sync::atomic::Ordering;
 
     use hdf5_pure_core::__private::ByteLength;
+    use hdf5_pure_core::PhysicalAddress;
     use hdf5_pure_format::__private as format;
     use hdf5_pure_format::__private::ChunkRecord;
     use hdf5_pure_format::__private::DenseLinkPlan;
@@ -1857,6 +1934,7 @@ mod tests {
     use super::Plan;
     #[cfg(any(target_arch = "x86_64", target_arch = "aarch64"))]
     use super::Record;
+    use super::SourceEmissionError;
     use super::SourceLink;
     use crate::AttrValue;
     use crate::DeflateLevel;
@@ -1869,6 +1947,7 @@ mod tests {
     use crate::MaxExtent;
     use crate::address::StoredAddress;
     use crate::address::StoredAddressExt;
+    use crate::byte_writer::ByteWriter;
     use crate::chunked_write::ChunkMeta;
     use crate::chunked_write::ChunkProvider;
     #[cfg(any(target_arch = "x86_64", target_arch = "aarch64"))]
@@ -2179,7 +2258,7 @@ mod tests {
     ) {
         let loads = Arc::new((0..=count).map(|_| AtomicUsize::new(0)).collect::<Vec<_>>());
         let (control, positive) =
-            allocation::measure(control_region, || std::hint::black_box(vec![0_u8; 1024]));
+            allocation::measure(control_region, || core::hint::black_box(vec![0_u8; 1024]));
         assert!(positive.blocks > 0, "{positive}");
         assert!(positive.peak_bytes >= 1024, "{positive}");
         drop(control);
@@ -2345,7 +2424,7 @@ mod tests {
         #[case] control_region: &'static str,
     ) {
         let (control, positive) =
-            allocation::measure(control_region, || std::hint::black_box(vec![0_u8; 1024]));
+            allocation::measure(control_region, || core::hint::black_box(vec![0_u8; 1024]));
         assert!(positive.blocks > 0, "{positive}");
         assert!(positive.peak_bytes >= 1024, "{positive}");
         drop(control);
@@ -2719,6 +2798,76 @@ mod tests {
             Err(FormatError::UnknownCommittedDatatype(path.to_string()).into())
         }
     }
+    #[test]
+    fn finish_to_writer_emits_matching_bytes_and_propagates_custom_writer_error() {
+        #[derive(Debug, Eq, PartialEq)]
+        struct CustomWriterError(usize);
+
+        struct LimitedWriter {
+            bytes: Vec<u8>,
+            limit: Option<usize>,
+        }
+
+        impl ByteWriter for LimitedWriter {
+            type Error = CustomWriterError;
+
+            fn put(&mut self, bytes: &[u8]) -> Result<(), Self::Error> {
+                if let Some(limit) = self.limit
+                    && self.bytes.len().saturating_add(bytes.len()) > limit
+                {
+                    return Err(CustomWriterError(limit));
+                }
+                self.bytes.extend_from_slice(bytes);
+                Ok(())
+            }
+
+            fn put_zeros(&mut self, n: usize) -> Result<(), Self::Error> {
+                if let Some(limit) = self.limit
+                    && self.bytes.len().saturating_add(n) > limit
+                {
+                    return Err(CustomWriterError(limit));
+                }
+                self.bytes.resize(self.bytes.len() + n, 0);
+                Ok(())
+            }
+
+            fn position(&self) -> PhysicalAddress {
+                PhysicalAddress::new(self.bytes.len() as u64)
+            }
+        }
+
+        let make_plan = || {
+            let source = ChunkSource {
+                reads: Arc::new(Mutex::new(Vec::new())),
+                loads: Arc::new(AtomicUsize::new(0)),
+                encoded: false,
+                unlimited: false,
+                chunks: 2,
+                chunk_elements: 4,
+            };
+            Plan::new(source, None, None, LibVer::V110).unwrap()
+        };
+
+        let expected = make_plan().finish().unwrap();
+        let mut unbounded = LimitedWriter {
+            bytes: Vec::new(),
+            limit: None,
+        };
+        make_plan().finish_to_writer(&mut unbounded).unwrap();
+        assert_eq!(unbounded.bytes, expected);
+
+        let limit = expected.len() / 2;
+        let mut bounded = LimitedWriter {
+            bytes: Vec::new(),
+            limit: Some(limit),
+        };
+        let error = make_plan().finish_to_writer(&mut bounded).unwrap_err();
+        let SourceEmissionError::Writer(error) = error else {
+            panic!("expected SourceEmissionError::Writer, got {error:?}");
+        };
+        assert_eq!(error, CustomWriterError(limit));
+    }
+
     fn source_link(name: String, target: usize) -> SourceLink<'static> {
         SourceLink {
             link: Cow::Owned(

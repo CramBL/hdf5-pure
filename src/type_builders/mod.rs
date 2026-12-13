@@ -2,9 +2,11 @@
 //!
 //! Extracted from `file_writer.rs` to keep modules under the line limit.
 
+use alloc::boxed::Box;
 use alloc::collections::BTreeMap;
-#[cfg(not(feature = "std"))]
-use alloc::{boxed::Box, string::String, string::ToString, vec, vec::Vec};
+use alloc::string::{String, ToString};
+use alloc::vec;
+use alloc::vec::Vec;
 
 use core::slice;
 

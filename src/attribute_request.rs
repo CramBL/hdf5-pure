@@ -1,6 +1,5 @@
 //! Attribute names and message preparation.
 
-#[cfg(not(feature = "std"))]
 use alloc::vec::Vec;
 
 use crate::AttrValue;

@@ -10,7 +10,6 @@ use hdf5_pure_format::__private::write;
 use hdf5_pure_space::__private::AllocationClass;
 use hdf5_pure_space::__private::ManagerKind;
 
-#[cfg(feature = "std")]
 use crate::address::BaseAddress;
 use crate::address::DecodedStoredAddress;
 use crate::address::StoredAddress;
@@ -20,8 +19,6 @@ use crate::chunked_write::EmptyChunkIndex;
 use crate::convert::Narrow;
 use crate::error::FormatError;
 use crate::file_allocation::FileAllocation;
-
-#[cfg(feature = "std")]
 use crate::file_emission::Reservation;
 use crate::file_space_info::FileSpacePageSize;
 use crate::file_space_info::NUM_FILE_FSM_MANAGERS;
@@ -54,7 +51,6 @@ impl Allocation {
     /// # Errors
     ///
     /// Returns the address errors of [`Reservation::new`].
-    #[cfg(feature = "std")]
     pub(super) fn reservation<T>(
         &self,
         base: BaseAddress,
@@ -645,7 +641,6 @@ impl ArrayAllocation {
     ///
     /// Returns [`FormatError::Internal`] if placements are empty or the end precedes the first
     /// block. Propagates physical address errors from [`Reservation::new`].
-    #[cfg(feature = "std")]
     pub(super) fn reservation<T>(
         &self,
         base: BaseAddress,
@@ -1808,7 +1803,7 @@ mod tests {
         assert!(large_blocks > 0);
         assert!(blocks < 32);
         let (control, positive) = allocation::measure(control_region, || {
-            std::hint::black_box(alloc::vec![0_u8; 1024])
+            core::hint::black_box(alloc::vec![0_u8; 1024])
         });
         assert!(positive.blocks > 0, "{positive}");
         assert!(positive.peak_bytes >= 1024, "{positive}");
@@ -1908,7 +1903,7 @@ mod tests {
         use test_util::allocation;
 
         let (control, positive) = allocation::measure(control_region, || {
-            std::hint::black_box(alloc::vec![0_u8; 1024])
+            core::hint::black_box(alloc::vec![0_u8; 1024])
         });
         assert!(positive.blocks > 0, "{positive}");
         assert!(positive.peak_bytes >= 1024, "{positive}");

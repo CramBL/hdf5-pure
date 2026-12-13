@@ -1,16 +1,24 @@
 //! Builders for creating HDF5 files and groups.
 
-use std::io::Write;
+use alloc::string::String;
+use alloc::vec::Vec;
+#[cfg(feature = "std")]
+use std::io::{BufWriter, Write};
+#[cfg(feature = "std")]
+use std::path::Path;
 
+#[cfg(feature = "std")]
 use hdf5_pure_fs::__private::DeferredFileWriter;
 
 use crate::AttrValue;
-#[cfg(test)]
+#[cfg(all(test, feature = "std"))]
 use crate::DeflateLevel;
-#[cfg(test)]
+#[cfg(all(test, feature = "std"))]
 use crate::FileSpacePageSize;
 use crate::FileSpaceSettings;
 use crate::UserblockSize;
+use crate::byte_writer::ByteWriter;
+#[cfg(feature = "std")]
 use crate::byte_writer::IoWriter;
 use crate::file_emission::EmissionError;
 use crate::file_writer::FileWriter as FormatWriter;
@@ -21,7 +29,7 @@ use crate::type_builders::{
 use crate::datatype::Datatype;
 use crate::error::{Error, FormatError};
 use crate::file_create_properties::FileCreateProperties;
-#[cfg(test)]
+#[cfg(all(test, feature = "std"))]
 use crate::file_space_info::FileSpaceStrategy;
 use crate::libver::LibVer;
 use crate::object_path::ObjectTarget;
@@ -427,6 +435,16 @@ impl FileBuilder {
         Ok(self.writer.finish()?)
     }
 
+    pub(crate) fn finish_to_writer<W: ByteWriter>(
+        self,
+        writer: &mut W,
+    ) -> Result<(), EmissionError<W::Error>> {
+        self.writer.finish_to_writer(writer)
+    }
+}
+
+#[cfg(feature = "std")]
+impl FileBuilder {
     /// Serializes the file directly to a [`Write`] sink, without first buffering
     /// the whole file in memory.
     ///
@@ -461,16 +479,18 @@ impl FileBuilder {
     /// assert_eq!(build().finish().unwrap(), streamed);
     /// ```
     pub fn finish_to<W: Write>(self, w: W) -> Result<(), Error> {
-        let mut writer = IoWriter::new(std::io::BufWriter::new(w));
-        self.writer
-            .finish_to_writer(&mut writer)
+        let mut writer = IoWriter::new(BufWriter::new(w));
+        self.finish_to_writer(&mut writer)
             .map_err(|error| match error {
                 EmissionError::Format(error) => Error::Format(error),
                 EmissionError::Writer(error) => Error::Io(error),
             })?;
         writer.into_inner().flush().map_err(Error::Io)
     }
+}
 
+#[cfg(feature = "std")]
+impl FileBuilder {
     /// Serializes the file to `path`.
     ///
     /// The writer creates `path` when the first byte is ready. A rejection before output,
@@ -482,7 +502,7 @@ impl FileBuilder {
     ///
     /// Returns [`Error::Io`] for storage errors, or [`Error::Format`] if the settings or data
     /// are invalid.
-    pub fn write<P: AsRef<std::path::Path>>(self, path: P) -> Result<(), Error> {
+    pub fn write<P: AsRef<Path>>(self, path: P) -> Result<(), Error> {
         self.finish_to(DeferredFileWriter::new(path.as_ref()))
     }
 }

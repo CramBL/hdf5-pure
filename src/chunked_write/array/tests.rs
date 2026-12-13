@@ -294,7 +294,7 @@ fn extensible_emission_retains_one_complete_block_buffer() {
         })
         .unwrap();
     let (control, positive) = allocation::measure("array_block_emission_control", || {
-        std::hint::black_box(alloc::vec![0_u8; 1024])
+        core::hint::black_box(alloc::vec![0_u8; 1024])
     });
     assert!(positive.blocks > 0, "{positive}");
     assert!(positive.peak_bytes >= 1024, "{positive}");

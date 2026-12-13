@@ -7,8 +7,9 @@
 //! the stored hash is checked back with
 //! [`Dataset::verify_provenance`](crate::Dataset::verify_provenance).
 
-#[cfg(not(feature = "std"))]
-use alloc::{format, string::String, vec::Vec};
+use alloc::format;
+use alloc::string::String;
+use alloc::vec::Vec;
 
 use sha2::{Digest, Sha256};
 
