@@ -7878,5 +7878,8 @@ fn reported_path(path: Option<&ObjectPathBuf>) -> String {
 const NO_LINK_TO_WRITE: &str = "a write needs a link name, and this path holds none";
 
 #[cfg(test)]
+mod portable_tests;
+
+#[cfg(test)]
 #[cfg(feature = "std")]
 mod tests;

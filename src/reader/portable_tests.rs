@@ -1,0 +1,267 @@
+use alloc::collections::BTreeMap;
+use alloc::string::String;
+use alloc::vec;
+use alloc::vec::Vec;
+
+use hdf5_pure_core::FixedAscii;
+use rstest::rstest;
+
+#[cfg(feature = "std")]
+use super::{Dataset, DatasetAccessProperties, Group, Object};
+use super::{File, FileAccessProperties};
+use crate::AttrValue;
+use crate::MaxExtent;
+use crate::edit::{PersistedFreeSpacePolicy, WriteEngine};
+use crate::error::{Error, FormatError};
+use crate::image::InMemoryBackend;
+use crate::source::{BytesSource, MetadataCacheConfig};
+use crate::type_builders::{GroupBuilder, GroupBuilderExt};
+use crate::writer::FileBuilder;
+
+#[rstest]
+#[case::bytes(OpenMode::Bytes)]
+#[case::source_uncached(OpenMode::SourceUncached)]
+#[case::source_cached(OpenMode::SourceCached)]
+fn from_bytes_and_from_source_read_groups_datasets_typed_elements_and_attributes(
+    #[case] mode: OpenMode,
+) {
+    let bytes = sample_image();
+    assert!(super::is_hdf5_bytes(&bytes));
+
+    let file = open_image(bytes, mode).unwrap();
+    let root = file.root();
+    assert_eq!(root.groups().unwrap(), vec!["sensors"]);
+    assert_eq!(root.datasets().unwrap(), vec!["tags", "chunks"]);
+    assert_eq!(
+        root.attrs().unwrap(),
+        BTreeMap::from([
+            (
+                String::from("title"),
+                AttrValue::String(String::from("portable"))
+            ),
+            (String::from("version"), AttrValue::I64(2)),
+        ])
+    );
+
+    let sensors = file.group("sensors").unwrap();
+    assert_eq!(
+        sensors.attrs().unwrap(),
+        BTreeMap::from([(String::from("count"), AttrValue::I32(2))])
+    );
+
+    let readings = file.dataset("sensors/readings").unwrap();
+    assert_eq!(readings.read::<f64>().unwrap(), vec![1.5, 2.5, 3.5]);
+    assert_eq!(readings.fill_value::<f64>().unwrap(), Some(-1.0));
+    assert_eq!(
+        readings.attrs().unwrap(),
+        BTreeMap::from([(String::from("unit"), AttrValue::String(String::from("m/s")))])
+    );
+
+    let tags = file.dataset("tags").unwrap();
+    assert_eq!(
+        tags.read::<FixedAscii<4>>().unwrap(),
+        vec![
+            FixedAscii::<4>::new("ab").unwrap(),
+            FixedAscii::<4>::new("xyz").unwrap(),
+        ]
+    );
+
+    let chunks = file.dataset("chunks").unwrap();
+    assert_eq!(chunks.read::<i32>().unwrap(), vec![10, 20, 30, 40, 50, 60]);
+
+    if matches!(mode, OpenMode::SourceCached) {
+        let stats = file.metadata_cache_stats().unwrap();
+        assert!(stats.reads() > 0);
+    } else {
+        assert!(file.metadata_cache_stats().is_none());
+    }
+}
+
+#[rstest]
+#[case::bytes(OpenMode::Bytes)]
+#[case::source_uncached(OpenMode::SourceUncached)]
+fn invalid_inputs_and_wrong_object_kinds_return_exact_errors(#[case] mode: OpenMode) {
+    let invalid = b"not an hdf5 file".to_vec();
+    assert!(!super::is_hdf5_bytes(&invalid));
+    let signature_err = open_image(invalid, mode).unwrap_err();
+    assert!(
+        matches!(signature_err, Error::Format(FormatError::SignatureNotFound)),
+        "{signature_err:?}"
+    );
+
+    let valid = sample_image();
+    let truncated_len = valid.len() - 1;
+    let truncated_err = open_image(valid[..truncated_len].to_vec(), mode).unwrap_err();
+    let Error::Format(FormatError::TruncatedFile {
+        expected_eof,
+        actual_len,
+    }) = truncated_err
+    else {
+        panic!("expected TruncatedFile, got {truncated_err:?}");
+    };
+    assert_eq!(expected_eof, valid.len() as u64);
+    assert_eq!(actual_len, truncated_len as u64);
+
+    let file = open_image(valid, mode).unwrap();
+
+    let missing_dataset = file.dataset("missing").unwrap_err();
+    let Error::Format(FormatError::PathNotFound(path)) = missing_dataset else {
+        panic!("expected PathNotFound, got {missing_dataset:?}");
+    };
+    assert_eq!(path, "missing");
+
+    let missing_group = file.group("missing").unwrap_err();
+    let Error::Format(FormatError::PathNotFound(path)) = missing_group else {
+        panic!("expected PathNotFound, got {missing_group:?}");
+    };
+    assert_eq!(path, "missing");
+
+    let not_dataset = file.dataset("sensors").unwrap_err();
+    let Error::NotADataset(path) = not_dataset else {
+        panic!("expected NotADataset, got {not_dataset:?}");
+    };
+    assert_eq!(path, "sensors");
+
+    let not_group = file.group("chunks").unwrap_err();
+    let Error::NotAGroup(path) = not_group else {
+        panic!("expected NotAGroup, got {not_group:?}");
+    };
+    assert_eq!(path, "chunks");
+}
+
+#[test]
+fn editing_session_advances_revisions_refreshes_handle_caches_and_seals_on_close() {
+    let mut builder = FileBuilder::new();
+    builder
+        .create_dataset("samples")
+        .with_data(&[1_i32, 2, 3, 4])
+        .with_chunks(&[4])
+        .with_maxshape(&[MaxExtent::Unlimited]);
+    let mut group = GroupBuilder::new("grp");
+    group.create_dataset("values").with_data(&[10_i32, 20]);
+    builder.add_group(group.finish());
+    let initial = builder.finish().unwrap();
+
+    let engine = WriteEngine::open_storage(
+        InMemoryBackend::from_vec(initial),
+        MetadataCacheConfig::default(),
+        PersistedFreeSpacePolicy::Strict,
+    )
+    .unwrap();
+    let file = File::from_test_edit_session(engine, FileAccessProperties::new()).unwrap();
+
+    let mut samples = file.dataset("samples").unwrap();
+    let samples_clone = samples.clone();
+    let grp = file.group("grp").unwrap();
+    let values = file.dataset("grp/values").unwrap();
+
+    assert_eq!(file.inner.content_revision(), 0);
+    assert_eq!(file.inner.address_revision(), 0);
+
+    samples.append(&[5_i32, 6]).unwrap();
+    assert_eq!(file.inner.content_revision(), 1);
+    assert_eq!(file.inner.address_revision(), 0);
+    assert_eq!(samples.read::<i32>().unwrap(), vec![1, 2, 3, 4, 5, 6]);
+    assert_eq!(samples_clone.read::<i32>().unwrap(), vec![1, 2, 3, 4, 5, 6]);
+
+    let mut appender = samples.buffered_appender().unwrap();
+    appender.append(&[7_i32, 8, 9, 10]).unwrap();
+    assert_eq!(appender.buffered_elements(), 2);
+    appender.finish().unwrap();
+    assert_eq!(
+        samples_clone.read::<i32>().unwrap(),
+        vec![1, 2, 3, 4, 5, 6, 7, 8, 9, 10]
+    );
+
+    let before_relocate_content = file.inner.content_revision();
+    let before_relocate_addr = file.inner.address_revision();
+    grp.create_dataset("added", |dataset| {
+        dataset.with_data(&[42_i32, 43]);
+    })
+    .unwrap();
+    file.commit().unwrap();
+    assert!(file.inner.content_revision() > before_relocate_content);
+    assert!(file.inner.address_revision() > before_relocate_addr);
+    assert_eq!(grp.datasets().unwrap(), vec!["values", "added"]);
+    assert_eq!(
+        file.dataset("grp/added").unwrap().read::<i32>().unwrap(),
+        vec![42, 43]
+    );
+    assert_eq!(values.read::<i32>().unwrap(), vec![10, 20]);
+
+    let surviving = file.clone();
+    file.close().unwrap();
+
+    let err = surviving.commit().unwrap_err();
+    assert!(matches!(err, Error::FileClosed), "{err:?}");
+    let err = surviving.sync().unwrap_err();
+    assert!(matches!(err, Error::FileClosed), "{err:?}");
+    let err = grp.create_group("after_close").unwrap_err();
+    assert!(matches!(err, Error::FileClosed), "{err:?}");
+    let err = samples.append(&[10_i32]).unwrap_err();
+    assert!(matches!(err, Error::FileClosed), "{err:?}");
+    let err = samples.buffered_appender().unwrap_err();
+    assert!(matches!(err, Error::FileClosed), "{err:?}");
+    assert_eq!(
+        samples.read::<i32>().unwrap(),
+        vec![1, 2, 3, 4, 5, 6, 7, 8, 9, 10]
+    );
+    assert_eq!(values.read::<i32>().unwrap(), vec![10, 20]);
+}
+
+#[cfg(feature = "std")]
+#[test]
+fn reader_handles_and_properties_implement_send_and_sync() {
+    fn assert_send_sync<T: Send + Sync>() {}
+
+    assert_send_sync::<File>();
+    assert_send_sync::<Group>();
+    assert_send_sync::<Dataset>();
+    assert_send_sync::<Object>();
+    assert_send_sync::<FileAccessProperties>();
+    assert_send_sync::<DatasetAccessProperties>();
+}
+
+fn open_image(bytes: Vec<u8>, mode: OpenMode) -> Result<File, Error> {
+    match mode {
+        OpenMode::Bytes => File::from_bytes(bytes),
+        OpenMode::SourceCached => File::from_source_with_options(
+            BytesSource::new(bytes),
+            FileAccessProperties::new().with_metadata_cache(MetadataCacheConfig::new(64 * 1024)),
+        ),
+        OpenMode::SourceUncached => File::from_source(BytesSource::new(bytes)),
+    }
+}
+
+fn sample_image() -> Vec<u8> {
+    let mut builder = FileBuilder::new();
+    builder.set_attr("version", AttrValue::I64(2));
+    builder.set_attr("title", AttrValue::String(String::from("portable")));
+
+    let mut sensors = GroupBuilder::new("sensors");
+    sensors.set_attr("count", AttrValue::I32(2));
+    sensors
+        .create_dataset("readings")
+        .with_data(&[1.5_f64, 2.5, 3.5])
+        .with_fill_value(-1.0_f64)
+        .set_attr("unit", AttrValue::String(String::from("m/s")));
+    builder.add_group(sensors.finish());
+
+    let tags = [
+        FixedAscii::<4>::new("ab").unwrap(),
+        FixedAscii::<4>::new("xyz").unwrap(),
+    ];
+    builder.create_dataset("tags").with_data(&tags);
+    builder
+        .create_dataset("chunks")
+        .with_data(&[10_i32, 20, 30, 40, 50, 60])
+        .with_chunks(&[4]);
+    builder.finish().unwrap()
+}
+
+#[derive(Clone, Copy)]
+enum OpenMode {
+    Bytes,
+    SourceCached,
+    SourceUncached,
+}
