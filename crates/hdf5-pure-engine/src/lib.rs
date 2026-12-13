@@ -23,7 +23,6 @@ mod chunked_read;
 mod chunked_write;
 mod dataset_create_properties;
 mod dataset_request;
-#[cfg(feature = "std")]
 mod element;
 mod error;
 mod file_allocation;
@@ -62,7 +61,6 @@ pub use chunk_cache::ChunkCacheConfig;
 pub use chunk_cache::ChunkCacheStats;
 pub use chunked_write::PartialEdgeFiltering;
 pub use dataset_create_properties::DatasetCreateProperties;
-#[cfg(feature = "std")]
 pub use element::H5Element;
 pub use error::Error;
 pub use error::HeapCompactionState;
