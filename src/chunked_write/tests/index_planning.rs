@@ -17,7 +17,6 @@ use crate::data_layout::ChunkIndexLayout;
 use crate::data_layout::DataLayout;
 use crate::dataspace::MaxExtent;
 use crate::error::FormatError;
-use crate::file_writer;
 use crate::fill_value::FillPattern;
 use crate::filters;
 
@@ -28,7 +27,7 @@ fn an_unallocated_dataset_plans_no_chunks_over_the_shape_it_declares() {
     let chunk = [100u64];
 
     let (kind, slots, span) = chunked_write::plan_index_slots(
-        file_writer::WIDTHS,
+        chunked_write::DEFAULT_WIDTHS,
         &shape,
         &chunk,
         None,
@@ -42,7 +41,7 @@ fn an_unallocated_dataset_plans_no_chunks_over_the_shape_it_declares() {
     assert_eq!(span, 10);
 
     let (kind, slots, span) = chunked_write::plan_index_slots(
-        file_writer::WIDTHS,
+        chunked_write::DEFAULT_WIDTHS,
         &shape,
         &chunk,
         None,
@@ -64,7 +63,7 @@ fn an_unallocated_dataset_plans_no_chunks_over_the_shape_it_declares() {
 
     // A nonempty unlimited dataspace has an allocated empty index.
     let (kind, slots, _) = chunked_write::plan_index_slots(
-        file_writer::WIDTHS,
+        chunked_write::DEFAULT_WIDTHS,
         &shape,
         &chunk,
         Some(&[MaxExtent::Unlimited]),
@@ -96,7 +95,7 @@ fn chunk_index_storage_matches_the_requested_allocation(
         options.set_filter(FilterKind::Fletcher32);
     }
     let set = chunked_write::compress_chunks(
-        file_writer::WIDTHS,
+        chunked_write::DEFAULT_WIDTHS,
         &[],
         shape,
         filters::basic_chunk_context(chunks, 4),
@@ -113,7 +112,7 @@ fn chunk_index_storage_matches_the_requested_allocation(
     assert_eq!(length, plan.data_len);
     assert_eq!(plan.index.len() as u64, length);
     let layout_message = plan.layout.to_bytes();
-    let layout = DataLayout::decode_frame(&layout_message, file_writer::WIDTHS)
+    let layout = DataLayout::decode_frame(&layout_message, chunked_write::DEFAULT_WIDTHS)
         .unwrap()
         .into_layout();
     let DataLayout::Chunked { index, .. } = layout else {
@@ -147,7 +146,7 @@ fn a_dense_index_has_no_unused_byte_bound() {
     // chunk, so none of its bytes describe nothing.
     let many = (MAX_UNUSED_INDEX_BYTES / 8 + 1) as usize;
     let (kind, slots, span) = chunked_write::plan_index_slots(
-        file_writer::WIDTHS,
+        chunked_write::DEFAULT_WIDTHS,
         &[many as u64],
         &[1],
         None,
@@ -176,7 +175,7 @@ fn the_index_bound_counts_unused_bytes_rather_than_slots(
     let chunk_bytes = 4096;
     let widest = MAX_UNUSED_INDEX_BYTES / elem + 1;
     let (kind, slots, span) = chunked_write::plan_index_slots(
-        file_writer::WIDTHS,
+        chunked_write::DEFAULT_WIDTHS,
         &[1],
         &[1],
         Some(&[MaxExtent::Fixed(widest)]),
@@ -189,7 +188,7 @@ fn the_index_bound_counts_unused_bytes_rather_than_slots(
     assert_eq!(slots, [0]);
     assert_eq!(span, widest);
     let err = chunked_write::plan_index_slots(
-        file_writer::WIDTHS,
+        chunked_write::DEFAULT_WIDTHS,
         &[1],
         &[1],
         Some(&[MaxExtent::Fixed(widest + 1)]),
@@ -214,7 +213,7 @@ fn growth_along_the_indexed_dimension_leaves_no_unused_slots() {
     // Room to grow along the dimension the dataset grows in costs no unused
     // slots however far it reaches, so it stays accepted.
     let (kind, slots, span) = chunked_write::plan_index_slots(
-        file_writer::WIDTHS,
+        chunked_write::DEFAULT_WIDTHS,
         &[8, 8],
         &[4, 4],
         Some(&[MaxExtent::Unlimited, MaxExtent::Fixed(8)]),
@@ -239,7 +238,7 @@ fn an_extensible_array_rejects_a_chunk_past_the_slots_it_can_address() {
     // Two chunks a stride apart: the second sits at slot `stride`.
     let at = |stride: u64| {
         chunked_write::plan_index_slots(
-            file_writer::WIDTHS,
+            chunked_write::DEFAULT_WIDTHS,
             &[2, 1],
             &[1, 1],
             Some(&[MaxExtent::Unlimited, MaxExtent::Fixed(stride)]),

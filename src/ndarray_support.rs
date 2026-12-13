@@ -1,10 +1,8 @@
-//! Typed N-dimensional array I/O through [`ndarray`].
+//! Reading datasets into [`ndarray`] arrays.
 //!
-//! The `ndarray` feature adds [`DatasetBuilder::with_ndarray`], [`Dataset::read_array`], and
-//! [`Dataset::read_array_dyn`]. Element types and conversions follow [`H5Element`].
-//!
-//! The writer copies elements in row-major (C) order. For nonstandard layouts, it first copies
-//! the input into a temporary row-major array.
+//! Adds [`Dataset::read_array`] and [`Dataset::read_array_dyn`] under the `ndarray` feature,
+//! paired with [`DatasetBuilder::with_ndarray`] for writing. Element types and conversions follow
+//! [`H5Element`].
 //!
 //! # Examples
 //!
@@ -28,12 +26,13 @@
     reason = "rustdoc's test mode collects a private item, so this example is compiled and run by `cargo test --doc`"
 )]
 
-use ndarray::{Array, ArrayBase, ArrayD, Data, Dimension, IxDyn};
+use ndarray::{Array, ArrayD, Dimension, IxDyn};
 
 use crate::convert::Narrow;
 use crate::element::H5Element;
 use crate::error::Error;
 use crate::reader::Dataset;
+#[cfg(doc)]
 use crate::type_builders::DatasetBuilder;
 
 impl Dataset {
@@ -79,36 +78,7 @@ impl Dataset {
             .iter()
             .map(|&d| d.to_usize())
             .collect::<Result<Vec<_>, _>>()?;
-        let data = T::read_from(self)?;
+        let data = self.read::<T>()?;
         ArrayD::from_shape_vec(IxDyn(&shape), data).map_err(|e| Error::Shape(e.to_string()))
-    }
-}
-
-impl DatasetBuilder {
-    /// Sets the dataset's datatype and shape from an [`ndarray`] array.
-    ///
-    /// Accepts owned arrays and views by reference. The writer infers the datatype from the
-    /// element type and the dataset's shape from the array's dimensions. Byte arrays and fixed
-    /// ASCII strings retain their widths within their datatypes.
-    ///
-    /// The writer copies elements in row-major (C) order. For nonstandard layouts, it first
-    /// copies the input into a temporary row-major array.
-    pub fn with_ndarray<T, S, D>(&mut self, arr: &ArrayBase<S, D>) -> &mut Self
-    where
-        T: H5Element,
-        S: Data<Elem = T>,
-        D: Dimension,
-    {
-        let shape: Vec<u64> = arr.shape().iter().map(|&d| d as u64).collect();
-        // `as_standard_layout` borrows when `arr` is already row-major
-        // contiguous and copies into a fresh row-major buffer otherwise, so the
-        // resulting slice is always the C-order data HDF5 expects.
-        let standard = arr.as_standard_layout();
-        let flat = standard
-            .as_slice()
-            .expect("as_standard_layout yields a contiguous standard-layout array");
-        T::write_into(self, flat);
-        self.shape = Some(shape);
-        self
     }
 }

@@ -63,7 +63,7 @@ fn contiguous_encoding_preserves_array_bytes(
     let address = StoredAddress::new(4096);
     let expected = kind
         .build_at(
-            crate::file_writer::WIDTHS,
+            super::super::DEFAULT_WIDTHS,
             &slots_view,
             8,
             filtered,
@@ -323,7 +323,7 @@ fn extensible_emission_retains_one_complete_block_buffer() {
 
 fn measure(kind: ChunkArrayKind, occupied: &[u64], slots: u64, filtered: bool) -> ArrayMeasure {
     ArrayMeasure::new(ChunkArrayGeometry {
-        widths: crate::file_writer::WIDTHS,
+        widths: super::super::DEFAULT_WIDTHS,
         kind,
         occupied: Cow::Borrowed(occupied),
         slots,

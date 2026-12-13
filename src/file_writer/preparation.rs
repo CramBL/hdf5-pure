@@ -14,7 +14,7 @@ use crate::address::StoredAddress;
 use crate::address::StoredAddressExt;
 use crate::attribute::AttributeMessage;
 use crate::attribute_info::AttributeInfoMessage;
-use crate::attribute_request::PreparedAttributes as AttributeRequest;
+use crate::attribute_request::{self, PreparedAttributes as AttributeRequest};
 use crate::byte_writer::ByteWriter;
 use crate::chunked_write;
 use crate::chunked_write::ArrayMeasure;
@@ -159,7 +159,7 @@ impl PreparedDataset {
             #[cfg(feature = "provenance")]
             provenance,
         } = metadata;
-        require_reference_width(widths, &dt)?;
+        attribute_request::require_reference_width(widths, &dt)?;
         if widths.offsets != OffsetWidth::Eight
             && storage.chunks().is_some()
             && hdf5_pure_format::__private::datatype_holds_variable_length(&dt)
@@ -183,7 +183,7 @@ impl PreparedDataset {
                 })?
         };
         storage.prepare_widths(widths, &dt)?;
-        prepare_attribute_widths(widths, &mut attrs)?;
+        attribute_request::prepare_attribute_widths(widths, &mut attrs)?;
         let maxshape = dspace.max_dimensions().map(<[_]>::to_vec);
         let patches = VlPatch::add_strings(&attribute_specs, attr_heap)?;
         #[cfg(feature = "provenance")]
@@ -1273,14 +1273,14 @@ impl PreparedAttributes {
     /// # Errors
     ///
     /// Returns the errors of [`Self::new`] for invalid attribute requests, and the errors of
-    /// [`prepare_attribute_widths`] for unsupported references or narrow-field failures.
+    /// [`attribute_request::prepare_attribute_widths`] for unsupported references or narrow-field failures.
     pub(super) fn with_widths(
         widths: FormatWidths,
         specs: &AttributeSpecs,
         attr_heap: &mut SharedHeapCollections,
     ) -> Result<Self, FormatError> {
         let AttributeRequest { mut messages } = AttributeRequest::parse(specs)?;
-        prepare_attribute_widths(widths, &mut messages)?;
+        attribute_request::prepare_attribute_widths(widths, &mut messages)?;
         Ok(Self {
             messages,
             committed_datatype_targets: specs.committed_datatype_targets(),
@@ -1320,69 +1320,6 @@ impl VlPatch {
             })
             .collect()
     }
-}
-
-/// Checks the creation policy for object and dataset-region references.
-///
-/// # Errors
-///
-/// Returns [`FormatError::ReferenceWidthUnsupported`] if an address-bearing datatype is paired
-/// with two- or four-byte file offsets, including nested occurrences.
-pub(crate) fn require_reference_width(
-    widths: FormatWidths,
-    datatype: &Datatype,
-) -> Result<(), FormatError> {
-    if widths.offsets != OffsetWidth::Eight
-        && hdf5_pure_format::__private::datatype_holds_object_address(datatype)
-    {
-        return Err(FormatError::ReferenceWidthUnsupported {
-            offset_size: widths.offsets.get(),
-        });
-    }
-    Ok(())
-}
-
-/// Checks existing collection byte lengths against the selected length width.
-///
-/// # Errors
-///
-/// Returns [`FormatError::LengthTooLarge`] if a collection exceeds `widths.lengths`.
-pub(crate) fn validate_collections(
-    widths: FormatWidths,
-    collections: &[Vec<u8>],
-) -> Result<(), FormatError> {
-    let maximum = u64::MAX >> (64 - 8 * widths.lengths.get());
-    for collection in collections {
-        if collection.len() as u64 > maximum {
-            return Err(FormatError::LengthTooLarge {
-                length: collection.len() as u64,
-                length_size: widths.lengths.get(),
-            });
-        }
-    }
-    Ok(())
-}
-
-/// Checks attribute reference policy and converts canonical variable-length raw values.
-///
-/// # Errors
-///
-/// Returns the errors of [`require_reference_width`]. Propagates variable-length conversion
-/// errors for invalid layouts, buffer ranges, or addresses.
-pub(crate) fn prepare_attribute_widths(
-    widths: FormatWidths,
-    messages: &mut [AttributeMessage],
-) -> Result<(), FormatError> {
-    for message in messages {
-        require_reference_width(widths, &message.datatype)?;
-        hdf5_pure_format::__private::narrow_variable_length_references(
-            widths.offsets,
-            &message.datatype,
-            &mut message.raw_data,
-            None,
-        )?;
-    }
-    Ok(())
 }
 
 #[cfg(test)]

@@ -11,10 +11,9 @@ use crate::convert::Narrow;
 use crate::datatype::Datatype;
 use crate::error::FormatError;
 use crate::file_emission::EmissionError;
-use crate::file_writer::{MAX_DATASET_RANK, UNLIMITED_DIMENSION};
 use crate::width::OffsetWidth;
 
-use super::DatasetBuilder;
+use super::{DatasetBuilder, MAX_DATASET_RANK, UNLIMITED_DIMENSION};
 
 /// Supplies raw element bytes for a contiguous dataset on demand, one block at a time.
 ///
@@ -416,8 +415,7 @@ mod tests {
     use crate::VariableLengthType;
     use crate::datatype::{CharacterSet, Datatype, ReferenceType, StringPadding};
     use crate::error::FormatError;
-    use crate::file_writer::{MAX_DATASET_RANK, UNLIMITED_DIMENSION};
-    use crate::type_builders::{self, CompoundTypeBuilder};
+    use crate::type_builders::{self, CompoundTypeBuilder, MAX_DATASET_RANK, UNLIMITED_DIMENSION};
 
     use super::ContiguousProductionPlan;
 
