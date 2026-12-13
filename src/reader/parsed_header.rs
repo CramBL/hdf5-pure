@@ -1,6 +1,5 @@
 //! Parsed object headers bound to their owning [`FileInner`], physical address, and revision.
 
-use alloc::sync::Arc;
 use core::mem;
 
 use hdf5_pure_core::{FormatError, PhysicalAddress};
@@ -8,6 +7,7 @@ use hdf5_pure_format::__private::{HeaderMessage, ObjectHeader};
 
 use super::File;
 use super::FileInner;
+use super::sync::Shared;
 
 /// A parsed object header with its source, physical address, and content revision.
 ///
@@ -15,7 +15,7 @@ use super::FileInner;
 /// in-process content revision change. The caller is responsible for the consistency of external
 /// source bytes.
 pub(crate) struct ParsedHeader {
-    file: Arc<FileInner>,
+    file: Shared<FileInner>,
     address: PhysicalAddress,
     revision: u64,
     header: ObjectHeader,
@@ -24,7 +24,7 @@ pub(crate) struct ParsedHeader {
 impl ParsedHeader {
     /// Binds `header` to `file`, `address`, and `revision` for later [`reuse`](Self::reuse).
     pub(super) fn new(
-        file: Arc<FileInner>,
+        file: Shared<FileInner>,
         address: PhysicalAddress,
         revision: u64,
         header: ObjectHeader,
@@ -66,7 +66,7 @@ impl ParsedHeader {
             revision,
             header,
         } = self;
-        if !Arc::ptr_eq(&owner, &file.inner) || stored != address {
+        if !Shared::ptr_eq(&owner, &file.inner) || stored != address {
             return Err(FormatError::Internal(
                 "a parsed object header belongs to another source or address".into(),
             ));

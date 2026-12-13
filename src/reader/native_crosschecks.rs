@@ -197,15 +197,16 @@ fn typed_sweeps_read_reference_chunks_without_retaining_indexes(
     let descriptors = dataset.chunks().unwrap().len();
     assert!(descriptors > 0);
     if unknown {
-        let mut state = dataset.state.write().unwrap();
-        let state = Arc::get_mut(state.as_mut().unwrap()).unwrap();
-        let fill = state
-            .header
-            .messages
-            .iter_mut()
-            .find(|message| message.msg_type == MessageType::FILL_VALUE)
-            .unwrap();
-        fill.data = vec![u8::MAX];
+        dataset.state.write_with(|state| {
+            let state = Arc::get_mut(state.as_mut().unwrap()).unwrap();
+            let fill = state
+                .header
+                .messages
+                .iter_mut()
+                .find(|message| message.msg_type == MessageType::FILL_VALUE)
+                .unwrap();
+            fill.data = vec![u8::MAX];
+        });
     }
     if sparse && unknown {
         let error = dataset.read_i32().unwrap_err();

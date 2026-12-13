@@ -4,16 +4,11 @@
 pub(crate) use hdf5_pure_engine::__private::type_builders::AttrSpec;
 #[cfg(feature = "std")]
 pub(crate) use hdf5_pure_engine::__private::type_builders::ContiguousProductionPlan;
-#[cfg(any(feature = "std", test))]
 pub(crate) use hdf5_pure_engine::__private::type_builders::DatasetBuilderExt;
-#[cfg(any(feature = "std", test))]
 pub(crate) use hdf5_pure_engine::__private::type_builders::FinishedGroupExt;
-#[cfg(any(feature = "std", test))]
 pub(crate) use hdf5_pure_engine::__private::type_builders::GroupBuilderExt;
-#[cfg(any(feature = "std", test))]
 pub(crate) use hdf5_pure_engine::__private::type_builders::ObjectRefPatch;
 pub(crate) use hdf5_pure_engine::__private::type_builders::ObjectRefTarget;
-#[cfg(any(feature = "std", test))]
 pub(crate) use hdf5_pure_engine::__private::type_builders::VlStringElement;
 pub(crate) use hdf5_pure_engine::__private::type_builders::VlStringStaging;
 #[cfg(test)]
@@ -26,10 +21,11 @@ pub(crate) use hdf5_pure_engine::__private::type_builders::make_vlen_string_type
 pub(crate) use hdf5_pure_engine::__private::type_builders::patch_vl_refs_masked_with_width;
 pub(crate) use hdf5_pure_engine::__private::type_builders::patch_vl_refs_with_width;
 pub(crate) use hdf5_pure_engine::__private::type_builders::write_reference_address;
+#[cfg(any(feature = "std", test))]
+pub use hdf5_pure_engine::CompoundTypeBuilder;
 #[cfg(feature = "serde")]
 pub(crate) use hdf5_pure_engine::FinishedGroup;
-#[cfg(any(feature = "std", test))]
-pub use hdf5_pure_engine::{CompoundTypeBuilder, GroupBuilder};
+pub use hdf5_pure_engine::GroupBuilder;
 #[cfg(feature = "std")]
 pub use hdf5_pure_engine::{DatasetBlock, DatasetDataProducer};
 pub use hdf5_pure_engine::{

@@ -2,7 +2,7 @@ use std::collections::BTreeSet;
 
 use test_util::temp;
 
-use crate::edit::GlobalHeapLiveness;
+use crate::edit::{GlobalHeapLiveness, WriteEngine};
 use crate::error::Error;
 use crate::reader::{Backend, File};
 use crate::{AttrValue, FileBuilder};
@@ -47,13 +47,9 @@ fn deleting_a_subtree_removes_its_three_reachable_collections() {
 ///
 /// Returns [`Error::ReadOnly`] if the file has no editing session, or the error from
 /// [`WriteEngine::global_heap_liveness`](crate::edit::WriteEngine::global_heap_liveness).
-///
-/// # Panics
-///
-/// Panics if the editing-session mutex is poisoned.
 fn liveness(file: &File) -> Result<GlobalHeapLiveness, Error> {
     let Backend::Edit(engine) = &file.inner.backend else {
         return Err(Error::ReadOnly);
     };
-    engine.lock().unwrap().global_heap_liveness()
+    engine.with(WriteEngine::global_heap_liveness)
 }

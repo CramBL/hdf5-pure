@@ -1,12 +1,19 @@
 //! Reading API: File, Dataset, and Group handles for reading HDF5 files.
 
+use alloc::boxed::Box;
 use alloc::collections::BTreeMap;
-use std::num::{NonZeroU64, NonZeroUsize};
-use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
-use std::sync::{Arc, Mutex, PoisonError, RwLock};
+use alloc::format;
+use alloc::string::{String, ToString};
+use alloc::sync::Arc;
+use alloc::vec;
+use alloc::vec::Vec;
+use core::fmt;
+use core::num::{NonZeroU64, NonZeroUsize};
+use core::ops::Range;
 
 use hdf5_pure_core::__private::ElementCount;
 use hdf5_pure_core::PhysicalAddress;
+use hdf5_pure_core::VlenStringReadOptions;
 use hdf5_pure_format::__private::BorrowedBody;
 use hdf5_pure_format::__private::DataLayoutBody;
 use hdf5_pure_format::__private::DataspaceRecord;
@@ -24,6 +31,7 @@ use hdf5_pure_core::__private::ReadAt;
 use hdf5_pure_core::MetadataBytes;
 use hdf5_pure_data::__private::{self as data, CheckedVlDescriptors, ElementDecoder};
 
+use self::sync::{ClosedFlag, HandleLock, RevisionCounter, SessionLock, Shared};
 #[cfg(test)]
 use crate::FileSpacePageSize;
 use crate::FileSpaceSettings;
@@ -62,7 +70,6 @@ use crate::CompoundType;
 use crate::FileSpaceStrategy;
 use crate::FillTime;
 use crate::LinkPhaseChange;
-use crate::VlenStringReadOptions;
 use crate::address::ImageFormat;
 use crate::appender::{BufferedAppender, OwnedBufferedAppender};
 use crate::attribute;
@@ -74,7 +81,9 @@ use crate::data_read::{NumericDecoder, NumericReadTarget};
 use crate::dataspace::{Dataspace, MaxExtent};
 use crate::datatype::{Datatype, ReferenceType};
 use crate::error::{Error, FormatError};
-use crate::extension::{OpeningMetadata, SharedTableSummary};
+use crate::extension::OpeningMetadata;
+#[cfg(feature = "std")]
+use crate::extension::SharedTableSummary;
 #[cfg(doc)]
 use crate::file_create_properties::FileCreateProperties;
 use crate::file_lock::{self, FileLocking, OpenIntent, OpenTarget, WriteMarkPolicy};
@@ -116,7 +125,7 @@ use crate::source::MetadataCachingSource;
 use crate::source::OpenedSource;
 #[cfg(test)]
 use crate::source::PhysicalView;
-#[cfg(any(test, doc))]
+#[cfg(all(feature = "std", any(test, doc)))]
 use crate::source::ReadSeekSource;
 use crate::source::Source;
 use crate::source::SourceReader;
@@ -124,37 +133,117 @@ use crate::source::ValidatedSource;
 use crate::superblock;
 use crate::superblock::LocatedSuperblock;
 use crate::superblock::Superblock;
-#[cfg(doc)]
+use crate::swmr_source::ChecksumMismatchError;
+#[cfg(all(doc, feature = "std"))]
 use crate::swmr_source::SWMR_METADATA_READ_ATTEMPTS;
-use crate::swmr_source::{ChecksumMismatchError, SwmrSource};
+#[cfg(feature = "std")]
+use crate::swmr_source::SwmrSource;
 use crate::types::{self, DType};
 use crate::width::FormatWidths;
 
+#[cfg(feature = "std")]
 mod fs;
 mod opened_source;
 mod parsed_header;
+mod sync;
 
+#[cfg(feature = "std")]
 pub use self::fs::is_hdf5;
 pub(crate) use parsed_header::ParsedHeader;
 
-#[cfg(test)]
+#[cfg(all(test, feature = "std"))]
 pub(crate) mod test_util;
 
 #[test_util_hdf5::hdf5_1_10_tests]
 #[cfg(test)]
+#[cfg(feature = "std")]
 mod native_crosschecks;
 
 // ---------------------------------------------------------------------------
 // File
 // ---------------------------------------------------------------------------
 
+/// Owned, thread-safe view of a [`File`]'s byte source and [`AddressMap`] for streaming raw
+/// chunks.
+///
+/// Wraps a cloned [`File`] under `std`. Without `std`, clones the underlying [`Arc`]-backed
+/// buffer or uncached [`Source`] so verbatim chunk streaming implements `Send + Sync` while
+/// [`File`] uses [`alloc::rc::Rc`].
+pub(crate) struct RawChunkSource {
+    #[cfg(feature = "std")]
+    file: File,
+    #[cfg(not(feature = "std"))]
+    backing: RawChunkBacking,
+    #[cfg(not(feature = "std"))]
+    address_map: AddressMap,
+}
+
+impl RawChunkSource {
+    pub(crate) fn address_map(&self) -> AddressMap {
+        #[cfg(feature = "std")]
+        {
+            self.file.address_map()
+        }
+        #[cfg(not(feature = "std"))]
+        {
+            self.address_map
+        }
+    }
+
+    pub(crate) fn len(&self) -> u64 {
+        #[cfg(feature = "std")]
+        {
+            self.file.source().len()
+        }
+        #[cfg(not(feature = "std"))]
+        {
+            match &self.backing {
+                RawChunkBacking::Empty => 0,
+                RawChunkBacking::InMemory(bytes) => ReadAt::len(bytes.as_slice()),
+                RawChunkBacking::Streaming(source) => source.len(),
+            }
+        }
+    }
+
+    pub(crate) fn read_at(&self, offset: u64, buf: &mut [u8]) -> Result<(), FormatError> {
+        #[cfg(feature = "std")]
+        {
+            self.file.source().read_at(offset, buf)
+        }
+        #[cfg(not(feature = "std"))]
+        {
+            match &self.backing {
+                RawChunkBacking::Empty => BytesSource::new(&[]).read_at(offset, buf),
+                RawChunkBacking::InMemory(bytes) => {
+                    BytesSource::new(bytes.as_slice()).read_at(offset, buf)
+                }
+                RawChunkBacking::Streaming(source) => source.read_at(offset, buf),
+            }
+        }
+    }
+}
+
+#[cfg(not(feature = "std"))]
+enum RawChunkBacking {
+    Empty,
+    InMemory(Arc<Vec<u8>>),
+    Streaming(Arc<dyn Source + Send + Sync>),
+}
+
 /// Backing store for a [`File`]: an in-memory buffer ([`File::from_bytes`]), a
 /// [`Source`] that reads regions on demand ([`File::open`], [`File::from_source`]), a positioned
 /// SWMR source ([`File::open_swmr`]), or an editing session ([`File::open_rw`],
 /// [`File::open_swmr_writer`]).
 enum Backend {
+    #[cfg(feature = "std")]
     InMemory(Vec<u8>),
+    #[cfg(not(feature = "std"))]
+    InMemory(Arc<Vec<u8>>),
+    #[cfg(feature = "std")]
     Streaming(Box<dyn Source + Send + Sync>),
+    #[cfg(not(feature = "std"))]
+    Streaming(Box<StreamingSource>),
+    #[cfg(feature = "std")]
     Swmr(Box<SwmrSource>),
     /// A read-write file opened with [`File::open_rw`]: a [`WriteEngine`] (exclusive OS lock + staged
     /// edit queues + append geometry cache) behind a lock, so owned handles can
@@ -163,16 +252,85 @@ enum Backend {
     ///
     /// Reads go through the session's handle-backed image through
     /// [`with_engine`](FileInner::with_engine). Boxed to keep the `Backend` enum small.
-    Edit(Box<Mutex<WriteEngine>>),
+    Edit(Box<SessionLock<WriteEngine>>),
 }
 
 impl Backend {
     fn positioned_source(&self) -> Option<&dyn Source> {
         match self {
+            #[cfg(feature = "std")]
             Self::Streaming(source) => Some(source.as_ref()),
+            #[cfg(not(feature = "std"))]
+            Self::Streaming(source) => Some(source.as_source()),
+            #[cfg(feature = "std")]
             Self::Swmr(source) => Some(source.as_ref()),
             Self::InMemory(_) | Self::Edit(_) => None,
         }
+    }
+}
+
+/// Pairs the uncached [`Source`] with an optional [`MetadataCachingSource`] so
+/// [`File::raw_chunk_source`] can clone the raw source under `no_std`.
+#[cfg(not(feature = "std"))]
+struct StreamingSource {
+    raw: Arc<dyn Source + Send + Sync>,
+    cached: Option<MetadataCachingSource<SharedSource>>,
+}
+
+#[cfg(not(feature = "std"))]
+impl StreamingSource {
+    fn new<S: Source + Send + Sync + 'static>(source: S, config: MetadataCacheConfig) -> Self {
+        let raw: Arc<dyn Source + Send + Sync> = Arc::new(source);
+        let cached = config
+            .is_enabled()
+            .then(|| MetadataCachingSource::new(SharedSource(Arc::clone(&raw)), config));
+        Self { raw, cached }
+    }
+
+    fn as_source(&self) -> &(dyn Source + Send) {
+        match &self.cached {
+            Some(cached) => cached,
+            None => self.raw.as_ref(),
+        }
+    }
+}
+
+/// [`Source`] adapter over a shared [`Arc`] trait object.
+#[cfg(not(feature = "std"))]
+struct SharedSource(Arc<dyn Source + Send + Sync>);
+
+#[cfg(not(feature = "std"))]
+impl Source for SharedSource {
+    fn len(&self) -> u64 {
+        self.0.len()
+    }
+
+    fn read_at(&self, offset: u64, buf: &mut [u8]) -> Result<(), FormatError> {
+        self.0.read_at(offset, buf)
+    }
+
+    fn read_exact_at(&self, offset: u64, len: usize) -> Result<Vec<u8>, FormatError> {
+        self.0.read_exact_at(offset, len)
+    }
+
+    fn read_metadata_at(&self, offset: u64, len: usize) -> Result<Vec<u8>, FormatError> {
+        self.0.read_metadata_at(offset, len)
+    }
+
+    fn metadata_origin(&self) -> Result<u64, FormatError> {
+        self.0.metadata_origin()
+    }
+
+    fn read_metadata(&self, offset: u64, len: usize) -> Result<MetadataBytes<'_>, FormatError> {
+        self.0.read_metadata(offset, len)
+    }
+
+    fn metadata_cache_stats(&self) -> Option<MetadataCacheStats> {
+        self.0.metadata_cache_stats()
+    }
+
+    fn reset_metadata_cache_stats(&self) {
+        self.0.reset_metadata_cache_stats()
     }
 }
 
@@ -274,7 +432,10 @@ enum Standing {
 /// streaming-capable read paths so one call site serves both backends.
 pub(crate) enum SourceView<'a> {
     Mem(&'a [u8]),
+    #[cfg(feature = "std")]
     Stream(&'a (dyn Source + Send + Sync)),
+    #[cfg(not(feature = "std"))]
+    Stream(&'a (dyn Source + Send)),
 }
 
 impl Source for SourceView<'_> {
@@ -874,7 +1035,7 @@ struct FileInner {
     /// through any surviving [`Dataset`]/[`Group`] handle or [`File`] clone
     /// returns [`Error::FileClosed`]. Reads still work. Only ever set on a
     /// `Backend::Edit` file.
-    closed: AtomicBool,
+    closed: ClosedFlag,
     /// How many times a write session has been given the chance to change this
     /// file's bytes, counted so an owned [`Dataset`] handle can tell that the
     /// object header it parsed no longer says what the file says.
@@ -883,7 +1044,7 @@ struct FileInner {
     /// [`FileInner::with_engine_mut`], which is the only thing that advances
     /// either counter. Never advances for a read-only or streaming file, whose
     /// bytes cannot move under a handle at all.
-    content_revision: AtomicU64,
+    content_revision: RevisionCounter,
     /// How many times a write session has been given the chance to *move* an
     /// object header, which is the narrower question of whether an address a
     /// handle is holding still names its object.
@@ -893,7 +1054,7 @@ struct FileInner {
     /// across one. That is what lets a handle reached by object reference — the
     /// one kind with no name to look itself up by — go on appending, while a
     /// commit ends it.
-    address_revision: AtomicU64,
+    address_revision: RevisionCounter,
     /// True for a file opened with [`File::open_swmr_writer`]: no OS lock is held,
     /// the superblock's SWMR-write flag is raised, only immediate
     /// [`Dataset::append`] is permitted (the staged surface is refused), and the
@@ -909,30 +1070,31 @@ impl Drop for FileInner {
     /// queued writes and rejects cleanup. During recoverable nonpersistent PAGE publication, it
     /// retains pending writes for verification and recovery.
     fn drop(&mut self) {
-        if self.closed.load(Ordering::Acquire) {
+        if self.closed.is_closed() {
             return;
         }
         let Backend::Edit(m) = &self.backend else {
             return;
         };
-        let mut session = m.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
-        // Both branches write, and this is the last moment anything can order
-        // those writes: the handle is gone once this returns, so `File::sync` is
-        // not an option the caller still has. The barrier is therefore forced
-        // rather than left to the session's `SyncPolicy` — see
-        // [`SyncPolicy::OnClose`](crate::SyncPolicy::OnClose).
-        // SWMR stages nothing and persists no free space, so it skips the
-        // re-homing; everything after that is the same teardown for both.
-        if !self.swmr_write {
-            let _ = session.finalize_persist();
-        }
-        // Only if the flush actually succeeded. The flags say this session's
-        // writes may still be in memory, and a failed `force_sync` is precisely
-        // the case where that is still true — taking them down there would
-        // publish the file as complete over a drain that did not finish.
-        if session.force_sync().is_ok() {
-            let _ = session.release_status_flags();
-        }
+        m.with_mut(|session| {
+            // Both branches write, and this is the last moment anything can order
+            // those writes: the handle is gone once this returns, so `File::sync` is
+            // not an option the caller still has. Drop therefore forces the barrier
+            // regardless of the session's `SyncPolicy`. See
+            // [`SyncPolicy::OnClose`](crate::SyncPolicy::OnClose).
+            // SWMR stages nothing and persists no free space, so it skips the
+            // re-homing. Everything after that is the same teardown for both.
+            if !self.swmr_write {
+                let _ = session.finalize_persist();
+            }
+            // Only if the flush actually succeeded. The flags say this session's
+            // writes may still be in memory, and a failed `force_sync` is precisely
+            // the case where that is still true. Taking them down there would
+            // publish the file as complete over a drain that did not finish.
+            if session.force_sync().is_ok() {
+                let _ = session.release_status_flags();
+            }
+        });
     }
 }
 
@@ -971,24 +1133,36 @@ impl FileInner {
         properties: FileAccessProperties,
         target: OpenTarget<'_>,
     ) -> Result<Self, Error> {
-        let source: Box<dyn Source + Send + Sync> = if properties.metadata_cache.is_enabled() {
-            Box::new(MetadataCachingSource::new(
-                source,
-                properties.metadata_cache,
-            ))
-        } else {
-            Box::new(source)
+        #[cfg(feature = "std")]
+        let (backend, superblock, widths, opened) = {
+            let source: Box<dyn Source + Send + Sync> = if properties.metadata_cache.is_enabled() {
+                Box::new(MetadataCachingSource::new(
+                    source,
+                    properties.metadata_cache,
+                ))
+            } else {
+                Box::new(source)
+            };
+            let (superblock, widths, opened) =
+                Self::parse_superblock(&SourceReader::new(source.as_ref()))?;
+            opened.require_complete(source.len())?;
+            (Backend::Streaming(source), superblock, widths, opened)
         };
-        let (superblock, widths, opened) =
-            Self::parse_superblock(&SourceReader::new(source.as_ref()))?;
-        opened.require_complete(source.len())?;
+        #[cfg(not(feature = "std"))]
+        let (backend, superblock, widths, opened) = {
+            let source = Box::new(StreamingSource::new(source, properties.metadata_cache));
+            let (superblock, widths, opened) =
+                Self::parse_superblock(&SourceReader::new(source.as_source()))?;
+            opened.require_complete(source.as_source().len())?;
+            (Backend::Streaming(source), superblock, widths, opened)
+        };
         file_lock::check_status_flags(
             &superblock,
             OpenIntent::Read(properties.write_mark_policy),
             target,
         )?;
         Ok(Self::from_parts(
-            Backend::Streaming(source),
+            backend,
             access_mode,
             superblock,
             widths,
@@ -1010,8 +1184,12 @@ impl FileInner {
     ) -> Result<Self, Error> {
         let (superblock, widths, opened) = Self::parse_superblock(data.as_slice())?;
         opened.require_complete(data.len() as u64)?;
+        #[cfg(feature = "std")]
+        let backend = Backend::InMemory(data);
+        #[cfg(not(feature = "std"))]
+        let backend = Backend::InMemory(Arc::new(data));
         Ok(Self::from_parts(
-            Backend::InMemory(data),
+            backend,
             AccessMode::ReadOnly,
             superblock,
             widths,
@@ -1059,7 +1237,7 @@ impl FileInner {
             session.address_map().effective_base().get(),
         )?;
         Ok(Self::from_parts(
-            Backend::Edit(Box::new(Mutex::new(session))),
+            Backend::Edit(Box::new(SessionLock::new(session))),
             AccessMode::ReadWrite,
             superblock,
             widths,
@@ -1074,7 +1252,7 @@ impl FileInner {
     /// SWMR-writer mode refuse a staged edit (`staged = true`) with
     /// [`Error::SwmrStagedUnsupported`] — only immediate appends are allowed.
     fn check_mutable(&self, staged: bool) -> Result<(), Error> {
-        if self.closed.load(Ordering::Acquire) {
+        if self.closed.is_closed() {
             return Err(Error::FileClosed);
         }
         if staged && self.swmr_write {
@@ -1118,17 +1296,16 @@ impl FileInner {
             return Err(Error::ReadOnly);
         };
         self.check_mutable(matches!(change, Change::Relocating))?;
-        let (out, change) = {
-            let mut engine = m.lock().unwrap_or_else(PoisonError::into_inner);
+        let (out, change) = m.with_mut(|engine| {
             let root = engine.superblock().root_group_address;
-            let out = f(&mut engine);
+            let out = f(engine);
             let change = if root == engine.superblock().root_group_address {
                 change
             } else {
                 Change::Relocating
             };
             (out, change)
-        };
+        });
         self.note(change);
         out
     }
@@ -1143,11 +1320,11 @@ impl FileInner {
     fn note(&self, change: Change) {
         match change {
             Change::Relocating => {
-                self.address_revision.fetch_add(1, Ordering::Release);
-                self.content_revision.fetch_add(1, Ordering::Release);
+                self.address_revision.increment();
+                self.content_revision.increment();
             }
             Change::InPlace => {
-                self.content_revision.fetch_add(1, Ordering::Release);
+                self.content_revision.increment();
             }
             Change::Nothing => {}
         }
@@ -1157,14 +1334,14 @@ impl FileInner {
     /// file's bytes. A [`Dataset`] handle whose header was parsed at this value
     /// still holds what the file holds.
     fn content_revision(&self) -> u64 {
-        self.content_revision.load(Ordering::Acquire)
+        self.content_revision.load()
     }
 
     /// How many times a write session has been given the chance to move an
     /// object header. An address worked out at this value still names its
     /// object.
     fn address_revision(&self) -> u64 {
-        self.address_revision.load(Ordering::Acquire)
+        self.address_revision.load()
     }
 
     /// Work out where a handle's object header sits now, and say what that
@@ -1261,7 +1438,7 @@ impl FileInner {
     /// (a read-only file stages nothing, so it has nothing to be asked about).
     fn query_engine<R>(&self, f: impl FnOnce(&WriteEngine) -> R) -> Option<R> {
         match &self.backend {
-            Backend::Edit(m) => Some(f(&m.lock().unwrap_or_else(PoisonError::into_inner))),
+            Backend::Edit(m) => Some(m.with(f)),
             _ => None,
         }
     }
@@ -1359,8 +1536,12 @@ impl FileInner {
     /// A `Source` view over the backend, for the streaming-capable paths.
     pub(crate) fn source(&self) -> SourceView<'_> {
         match &self.backend {
-            Backend::InMemory(v) => SourceView::Mem(v),
+            Backend::InMemory(v) => SourceView::Mem(v.as_slice()),
+            #[cfg(feature = "std")]
             Backend::Streaming(s) => SourceView::Stream(s.as_ref()),
+            #[cfg(not(feature = "std"))]
+            Backend::Streaming(s) => SourceView::Stream(s.as_source()),
+            #[cfg(feature = "std")]
             Backend::Swmr(s) => SourceView::Stream(s.as_ref()),
             // An editing session's bytes live behind a lock and cannot be lent out as a
             // borrowed view. Read paths that reach every backend use
@@ -1376,12 +1557,13 @@ impl FileInner {
     pub(crate) fn with_source<R>(&self, f: impl FnOnce(&dyn Source) -> R) -> R {
         match &self.backend {
             Backend::InMemory(v) => f(&BytesSource::new(v.as_slice())),
+            #[cfg(feature = "std")]
             Backend::Streaming(s) => f(s.as_ref()),
+            #[cfg(not(feature = "std"))]
+            Backend::Streaming(s) => f(s.as_source()),
+            #[cfg(feature = "std")]
             Backend::Swmr(s) => f(s.as_ref()),
-            Backend::Edit(m) => {
-                let core = m.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
-                f(core.image())
-            }
+            Backend::Edit(m) => m.with(|core| f(core.image())),
         }
     }
 
@@ -1441,17 +1623,18 @@ impl FileInner {
         mut f: impl FnMut() -> Result<R, E>,
     ) -> Result<R, E> {
         match &self.backend {
+            #[cfg(feature = "std")]
             Backend::Swmr(swmr) => swmr.retry_checksum_read(|_| f()),
             Backend::InMemory(_) | Backend::Streaming(_) | Backend::Edit(_) => f(),
         }
     }
 
     /// Runs `on_source` against the read-write session's file image while holding its lock.
-    fn with_engine<R>(engine: &Mutex<WriteEngine>, on_source: impl FnOnce(&dyn Source) -> R) -> R {
-        let core = engine
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner);
-        on_source(core.image())
+    fn with_engine<R>(
+        engine: &SessionLock<WriteEngine>,
+        on_source: impl FnOnce(&dyn Source) -> R,
+    ) -> R {
+        engine.with(|core| on_source(core.image()))
     }
 
     /// Parses encoded superblock values and reconciles the opened image's physical positions.
@@ -1500,9 +1683,9 @@ impl FileInner {
             opened,
             sohm_table: None,
             access_properties,
-            closed: AtomicBool::new(false),
-            content_revision: AtomicU64::new(0),
-            address_revision: AtomicU64::new(0),
+            closed: ClosedFlag::new(false),
+            content_revision: RevisionCounter::new(0),
+            address_revision: RevisionCounter::new(0),
             swmr_write: false,
         };
         file.sohm_table = match extension {
@@ -1522,8 +1705,7 @@ impl FileInner {
     /// 512 bytes to 1 GiB.
     fn parse_file_space_info(&self) -> Result<Option<FileSpaceInfo>, FormatError> {
         if let Backend::Edit(engine) = &self.backend {
-            let session = engine.lock().unwrap_or_else(PoisonError::into_inner);
-            return session.parse_file_space_info();
+            return engine.with(WriteEngine::parse_file_space_info);
         }
         let Some(rel) = self.superblock.superblock_extension_address else {
             return Ok(None);
@@ -1550,6 +1732,7 @@ impl FileInner {
     /// objects with inline metadata when the shared-message table is unavailable.
     fn read_sohm_table(&self) -> Option<Box<crate::sohm::SohmTable>> {
         match &self.backend {
+            #[cfg(feature = "std")]
             Backend::Swmr(_) => self
                 .try_with_opened_source(|source| {
                     let physical = source.physical_view();
@@ -1595,8 +1778,7 @@ impl FileInner {
     fn resolve_path(&self, path: &ObjectPath<'_>) -> Result<u64, Error> {
         let access = self.access_mode();
         Ok(match &self.backend {
-            Backend::Edit(m) => {
-                let core = m.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+            Backend::Edit(m) => m.with(|core| {
                 let source = core.opened_source();
                 let physical = source.physical_view();
                 match physical.resident() {
@@ -1606,12 +1788,12 @@ impl FileInner {
                         core.superblock(),
                         core.widths(),
                         path,
-                    )?,
+                    ),
                     None => {
-                        group_v2::resolve_read_path_any(physical, access, core.superblock(), path)?
+                        group_v2::resolve_read_path_any(physical, access, core.superblock(), path)
                     }
                 }
-            }
+            })?,
             _ => self.try_with_opened_source(|source| {
                 let physical = source.physical_view();
                 match physical.resident() {
@@ -1642,11 +1824,11 @@ impl FileInner {
     /// [`u64::MAX`].
     fn edit_root_address(&self) -> Result<u64, FormatError> {
         if let Backend::Edit(m) = &self.backend {
-            let core = m.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
-            return core
-                .address_map()
-                .to_physical(core.superblock().root_group_address)
-                .map(PhysicalAddress::get);
+            return m.with(|core| {
+                core.address_map()
+                    .to_physical(core.superblock().root_group_address)
+                    .map(PhysicalAddress::get)
+            });
         }
         self.address_map()
             .to_physical(self.superblock.root_group_address)
@@ -1708,10 +1890,8 @@ impl FileInner {
     /// relocated.
     pub fn file_size(&self) -> u64 {
         match &self.backend {
-            Backend::Edit(m) => {
-                let core = m.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
-                core.image().len()
-            }
+            Backend::Edit(m) => m.with(|core| core.image().len()),
+            #[cfg(feature = "std")]
             Backend::Swmr(swmr) => swmr.refreshed_len(),
             _ => self.source().len(),
         }
@@ -1744,12 +1924,13 @@ impl FileInner {
         let access = self.access_mode();
         match &self.backend {
             Backend::InMemory(v) => crate::object_header::parse_with_base(
-                v,
+                v.as_slice(),
                 access,
                 address.to_usize()?,
                 self.widths,
                 self.address_map().effective_base(),
             ),
+            #[cfg(feature = "std")]
             Backend::Streaming(s) => crate::object_header::parse_from_source(
                 &SourceReader::new(s.as_ref()),
                 access,
@@ -1757,6 +1938,15 @@ impl FileInner {
                 self.widths,
                 self.address_map().effective_base(),
             ),
+            #[cfg(not(feature = "std"))]
+            Backend::Streaming(s) => crate::object_header::parse_from_source(
+                &SourceReader::new(s.as_source()),
+                access,
+                address,
+                self.widths,
+                self.address_map().effective_base(),
+            ),
+            #[cfg(feature = "std")]
             Backend::Swmr(s) => s.retry_checksum_read(|source| {
                 crate::object_header::parse_from_source(
                     &SourceReader::new(source),
@@ -1785,7 +1975,7 @@ impl FileInner {
     /// A null (`0`) or undefined (`HADDR_UNDEF`) address, or one whose object header is neither
     /// a dataset nor a group, yields [`FormatError::InvalidObjectReference`].
     fn object_at_relative(
-        file: &Arc<FileInner>,
+        file: &Shared<FileInner>,
         revisions: Revisions,
         rel_addr: u64,
     ) -> Result<Object, Error> {
@@ -2152,8 +2342,8 @@ fn read_region_framed(
     }
 }
 
-impl std::fmt::Debug for FileInner {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+impl fmt::Debug for FileInner {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.debug_struct("File")
             .field("size", &self.file_size())
             .field("superblock_version", &self.superblock.version())
@@ -2174,12 +2364,12 @@ impl std::fmt::Debug for FileInner {
 /// instead.
 #[derive(Clone)]
 pub struct File {
-    inner: Arc<FileInner>,
+    inner: Shared<FileInner>,
 }
 
-impl std::fmt::Debug for File {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        std::fmt::Debug::fmt(&*self.inner, f)
+impl fmt::Debug for File {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        fmt::Debug::fmt(&*self.inner, f)
     }
 }
 
@@ -2249,7 +2439,7 @@ impl File {
     /// filesystem path, use [`open`](Self::open).
     pub fn from_source<S: Source + Send + Sync + 'static>(source: S) -> Result<Self, Error> {
         Ok(File {
-            inner: Arc::new(FileInner::from_source(source)?),
+            inner: Shared::new(FileInner::from_source(source)?),
         })
     }
 
@@ -2265,7 +2455,7 @@ impl File {
         properties: FileAccessProperties,
     ) -> Result<Self, Error> {
         Ok(File {
-            inner: Arc::new(FileInner::from_source_with_options(source, properties)?),
+            inner: Shared::new(FileInner::from_source_with_options(source, properties)?),
         })
     }
 
@@ -2277,7 +2467,7 @@ impl File {
     /// the recorded EOF after relocation. Bytes after that position are permitted.
     pub fn from_bytes(data: Vec<u8>) -> Result<Self, Error> {
         Ok(File {
-            inner: Arc::new(FileInner::from_bytes(data)?),
+            inner: Shared::new(FileInner::from_bytes(data)?),
         })
     }
 
@@ -2291,7 +2481,7 @@ impl File {
         properties: FileAccessProperties,
     ) -> Result<Self, Error> {
         Ok(File {
-            inner: Arc::new(FileInner::from_bytes_with_options(data, properties)?),
+            inner: Shared::new(FileInner::from_bytes_with_options(data, properties)?),
         })
     }
 
@@ -2303,7 +2493,7 @@ impl File {
     ///
     /// Returns [`Error::ReadOnly`] if the file has no editing session, [`Error::Io`] if reading
     /// the length or bytes fails, or [`Error::Format`] if the length exceeds [`usize::MAX`].
-    #[cfg(test)]
+    #[cfg(all(test, feature = "std"))]
     pub(crate) fn disk_bytes(&self) -> Result<Vec<u8>, Error> {
         self.inner
             .query_engine(WriteEngine::disk_bytes)
@@ -2315,7 +2505,7 @@ impl File {
     /// # Errors
     ///
     /// Returns [`Error::ReadOnly`] if the file has no editing session, or the snapshot read error.
-    #[cfg(test)]
+    #[cfg(all(test, feature = "std"))]
     pub(crate) fn page_publication_snapshot(&self) -> Result<Vec<u8>, Error> {
         self.with_edit_session(Change::Nothing, |session| {
             session.page_publication_snapshot()
@@ -2346,7 +2536,7 @@ impl File {
         properties: FileAccessProperties,
     ) -> Result<Self, Error> {
         Ok(File {
-            inner: Arc::new(FileInner::from_rw_session(engine, properties)?),
+            inner: Shared::new(FileInner::from_rw_session(engine, properties)?),
         })
     }
 
@@ -2514,10 +2704,7 @@ impl File {
     /// the same refusal, until the session is dropped.
     pub fn has_staged_edits(&self) -> bool {
         match &self.inner.backend {
-            Backend::Edit(m) => {
-                let session = m.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
-                session.has_staged_edits()
-            }
+            Backend::Edit(m) => m.with(WriteEngine::has_staged_edits),
             _ => false,
         }
     }
@@ -2564,12 +2751,7 @@ impl File {
     /// ```
     pub fn reusable_space_stats(&self) -> Result<ReusableSpaceStats, Error> {
         match &self.inner.backend {
-            Backend::Edit(engine) => {
-                let session = engine
-                    .lock()
-                    .unwrap_or_else(std::sync::PoisonError::into_inner);
-                Ok(session.reusable_space_stats()?)
-            }
+            Backend::Edit(engine) => Ok(engine.with(WriteEngine::reusable_space_stats)?),
             _ => Err(Error::ReadOnly),
         }
     }
@@ -2661,7 +2843,7 @@ impl File {
                 // which none are.
                 session.release_status_flags()
             })?;
-            self.inner.closed.store(true, Ordering::Release);
+            self.inner.closed.mark_closed();
         }
         Ok(())
     }
@@ -2687,7 +2869,7 @@ impl File {
     pub fn root(&self) -> Group {
         Group {
             file: self.inner.clone(),
-            state: RwLock::new(None),
+            state: HandleLock::new(None),
             path: Some(ObjectPathBuf::root()),
             staged_birth: None,
         }
@@ -2812,8 +2994,16 @@ impl File {
     /// Returns [`Error::Io`] if querying the file's length fails, or [`Error::Format`] if
     /// superblock validation fails across all attempts.
     pub fn refresh(&mut self) -> Result<(), Error> {
-        let inner = Arc::get_mut(&mut self.inner).ok_or(Error::HandlesOutstanding)?;
-        inner.refresh()
+        #[cfg(feature = "std")]
+        {
+            let inner = Shared::get_mut(&mut self.inner).ok_or(Error::HandlesOutstanding)?;
+            inner.refresh()
+        }
+        #[cfg(not(feature = "std"))]
+        {
+            let _ = Shared::get_mut(&mut self.inner).ok_or(Error::HandlesOutstanding)?;
+            Err(Error::SwmrUnsupported)
+        }
     }
 
     // --- delegating value getters (forward to the shared inner state) ---
@@ -3254,12 +3444,7 @@ impl File {
     /// ```
     pub fn reusable_free_sections(&self) -> Result<FreeSections<PhysicalAddress>, Error> {
         match &self.inner.backend {
-            Backend::Edit(engine) => {
-                let session = engine
-                    .lock()
-                    .unwrap_or_else(std::sync::PoisonError::into_inner);
-                Ok(session.reusable_free_sections()?)
-            }
+            Backend::Edit(engine) => Ok(engine.with(WriteEngine::reusable_free_sections)?),
             _ => Err(Error::ReadOnly),
         }
     }
@@ -3282,6 +3467,29 @@ impl File {
     /// A `Source` view over the backend, for the streaming-capable paths.
     pub(crate) fn source(&self) -> SourceView<'_> {
         self.inner.source()
+    }
+
+    /// Returns an owned [`RawChunkSource`] for streaming encoded chunks from this file's backing
+    /// store.
+    pub(crate) fn raw_chunk_source(&self) -> RawChunkSource {
+        #[cfg(feature = "std")]
+        {
+            RawChunkSource { file: self.clone() }
+        }
+        #[cfg(not(feature = "std"))]
+        {
+            let backing = match &self.inner.backend {
+                Backend::InMemory(bytes) => RawChunkBacking::InMemory(Arc::clone(bytes)),
+                Backend::Streaming(streaming) => {
+                    RawChunkBacking::Streaming(Arc::clone(&streaming.raw))
+                }
+                Backend::Edit(_) => RawChunkBacking::Empty,
+            };
+            RawChunkSource {
+                backing,
+                address_map: self.address_map(),
+            }
+        }
     }
 
     /// Calls `f` with the original backend and the opened image's format and address map.
@@ -3353,7 +3561,7 @@ impl File {
         Ok((
             class,
             links,
-            ParsedHeader::new(Arc::clone(&self.inner), header, revision, parsed),
+            ParsedHeader::new(Shared::clone(&self.inner), header, revision, parsed),
         ))
     }
 
@@ -3377,7 +3585,7 @@ impl File {
         Ok((
             class,
             links,
-            ParsedHeader::new(Arc::clone(&self.inner), header, revision, parsed),
+            ParsedHeader::new(Shared::clone(&self.inner), header, revision, parsed),
         ))
     }
 
@@ -3431,7 +3639,7 @@ impl File {
     /// from the root group.
     pub(crate) fn group_at(&self, header: PhysicalAddress, path: ObjectPathBuf) -> Group {
         let at = self.inner.revisions().at(header.get());
-        Group::new(Arc::clone(&self.inner), at, Some(path))
+        Group::new(Shared::clone(&self.inner), at, Some(path))
     }
 
     /// Returns a handle to the dataset whose object header is at `header`, which `path`
@@ -3459,7 +3667,7 @@ impl File {
         let chunk_cache = DatasetAccessProperties::new()
             .resolved_chunk_cache(self.inner.access_properties.chunk_cache);
         Ok(Dataset::new(
-            Arc::clone(&self.inner),
+            Shared::clone(&self.inner),
             at,
             parsed,
             chunk_cache,
@@ -3540,8 +3748,8 @@ pub enum Object {
     Dataset(Box<Dataset>),
 }
 
-impl std::fmt::Debug for Object {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+impl fmt::Debug for Object {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             Object::Group(_) => f.write_str("Object::Group"),
             Object::Dataset(_) => f.write_str("Object::Dataset"),
@@ -3681,7 +3889,7 @@ impl StagedOp {
 /// two cases that report instead. Cloning gives a second handle to the same
 /// group.
 pub struct Group {
-    file: Arc<FileInner>,
+    file: Shared<FileInner>,
     /// Where this group's object header sits, as of the file revision it was
     /// resolved at. Re-resolved on first use after an edit could have moved it;
     /// see [`Group::header_address`]. A group carries no parsed header of its
@@ -3693,7 +3901,7 @@ pub struct Group {
     /// is no header to name one. Such a handle resolves its path on every use,
     /// and installs a memo the first time a commit gives it something to point
     /// at.
-    state: RwLock<Option<Resolution>>,
+    state: HandleLock<Option<Resolution>>,
     /// Root-relative path of this group (the root group's own path has no
     /// components), used to address the group and its children for write
     /// operations on a read-write file, and to find it again after an edit moved
@@ -3713,34 +3921,34 @@ impl Clone for Group {
     /// the same group, resolved as of the same revision.
     fn clone(&self) -> Self {
         Self {
-            file: Arc::clone(&self.file),
-            state: RwLock::new(*self.state.read().unwrap_or_else(PoisonError::into_inner)),
+            file: Shared::clone(&self.file),
+            state: HandleLock::new(self.state.read_with(|state| *state)),
             path: self.path.clone(),
             staged_birth: self.staged_birth,
         }
     }
 }
 
-impl std::fmt::Debug for Group {
+impl fmt::Debug for Group {
     /// Reports the handle as it stands, without re-resolving: a `Debug` that
     /// read the file could fail, and one that failed would have nothing to
     /// print. `staged` is true for a group this session has created and not yet
     /// committed, which has no address to report.
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        let state = self.state.read().unwrap_or_else(PoisonError::into_inner);
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        let is_staged = self.state.read_with(Option::is_none);
         f.debug_struct("Group")
             .field("path", &self.path)
-            .field("staged", &(self.staged_birth.is_some() && state.is_none()))
+            .field("staged", &(self.staged_birth.is_some() && is_staged))
             .finish()
     }
 }
 
 impl Group {
     /// Build a handle for a group whose header was found at `at`.
-    fn new(file: Arc<FileInner>, at: Resolution, path: Option<ObjectPathBuf>) -> Self {
+    fn new(file: Shared<FileInner>, at: Resolution, path: Option<ObjectPathBuf>) -> Self {
         Self {
             file,
-            state: RwLock::new(Some(at)),
+            state: HandleLock::new(Some(at)),
             path,
             staged_birth: None,
         }
@@ -3759,11 +3967,11 @@ impl Group {
     /// The session's staged generation is taken here so that the handle can tell
     /// that commit from a *withdrawal* of the same staging, which leaves the
     /// path meaning whatever the file holds — see [`Standing`].
-    fn pending(file: Arc<FileInner>, path: ObjectPathBuf) -> Self {
+    fn pending(file: Shared<FileInner>, path: ObjectPathBuf) -> Self {
         Self {
             staged_birth: file.staged_generation(),
             file,
-            state: RwLock::new(None),
+            state: HandleLock::new(None),
             path: Some(path),
         }
     }
@@ -3782,7 +3990,7 @@ impl Group {
     /// the path naming something that is not a group, and that is
     /// [`Error::NotAGroup`].
     pub(crate) fn header_address(&self) -> Result<u64, Error> {
-        let memo = *self.state.read().unwrap_or_else(PoisonError::into_inner);
+        let memo = self.state.read_with(|state| *state);
         if let Some(memo) = memo {
             if memo.address_revision == self.file.address_revision() {
                 return Ok(memo.address);
@@ -3801,10 +4009,11 @@ impl Group {
             // memo it cannot reuse.
             return Err(Error::NotAGroup(reported_path(self.path.as_ref())));
         }
-        let mut state = self.state.write().unwrap_or_else(PoisonError::into_inner);
-        if state.is_none_or(|memo| at.address_revision >= memo.address_revision) {
-            *state = Some(at);
-        }
+        self.state.write_with(|state| {
+            if state.is_none_or(|memo| at.address_revision >= memo.address_revision) {
+                *state = Some(at);
+            }
+        });
         Ok(at.address)
     }
 
@@ -3939,7 +4148,7 @@ impl Group {
             }
         }
         members.extend(staged_members.into_iter().map(|name| (name, None)));
-        let file = Arc::clone(&self.file);
+        let file = Shared::clone(&self.file);
         let parent = self.path.clone();
         let chunk_cache = DatasetAccessProperties::new()
             .resolved_chunk_cache(self.file.access_properties.chunk_cache);
@@ -3947,7 +4156,7 @@ impl Group {
             let path = LinkName::new(&name).and_then(|leaf| child_path_of(parent.as_ref(), leaf));
             let dataset = match on_disk {
                 Some((address, header)) => Dataset::new(
-                    Arc::clone(&file),
+                    Shared::clone(&file),
                     revisions.at(address),
                     header,
                     chunk_cache,
@@ -3957,7 +4166,7 @@ impl Group {
                 // and a staged name is one path component, so a staged member
                 // always has a path of its own.
                 None => Dataset::pending(
-                    Arc::clone(&file),
+                    Shared::clone(&file),
                     chunk_cache,
                     path.expect("a staged member is a link name under a parent with a path"),
                 ),
@@ -4132,16 +4341,16 @@ impl Group {
             }
         }
         members.extend(staged_members.into_iter().map(|name| (name, None)));
-        let file = Arc::clone(&self.file);
+        let file = Shared::clone(&self.file);
         let parent = self.path.clone();
         Ok(members.into_iter().map(move |(name, address)| {
             let path = LinkName::new(&name).and_then(|leaf| child_path_of(parent.as_ref(), leaf));
             let group = match address {
-                Some(address) => Group::new(Arc::clone(&file), revisions.at(address), path),
+                Some(address) => Group::new(Shared::clone(&file), revisions.at(address), path),
                 // As in `iter_datasets`: a staged member is one path component
                 // under a group that has a path of its own.
                 None => Group::pending(
-                    Arc::clone(&file),
+                    Shared::clone(&file),
                     path.expect("a staged member is a link name under a parent with a path"),
                 ),
             };
@@ -4162,7 +4371,7 @@ impl Group {
     ///
     /// Returns [`Error::AttributeDecode`] if decoding a supported value fails. The error
     /// identifies the attribute and retains the original [`FormatError`], also available
-    /// through [`std::error::Error::source`]. Propagates errors from resolving the group,
+    /// through [`core::error::Error::source`]. Propagates errors from resolving the group,
     /// reading its metadata, or parsing attribute messages.
     pub fn attrs(&self) -> Result<BTreeMap<String, AttrValue>, Error> {
         let hdr = self.file.parse_header(self.header_address()?)?;
@@ -4798,7 +5007,7 @@ struct DatasetState {
 /// A resolved dataset header and the file context needed to read its filter message.
 pub(crate) struct DatasetFilterPipelineSource<'a> {
     file: &'a FileInner,
-    state: Arc<DatasetState>,
+    state: Shared<DatasetState>,
 }
 
 impl DatasetFilterPipelineSource<'_> {
@@ -4899,7 +5108,7 @@ impl DatasetFilterPipelineSource<'_> {
 /// - [`datatype`](Self::datatype) returns the full low-level [`Datatype`], including exact compound
 ///   field offsets.
 pub struct Dataset {
-    file: Arc<FileInner>,
+    file: Shared<FileInner>,
     /// Where this dataset's object header sits and what it says, as of the file
     /// revision they were read at. Re-taken on first use after the file changes;
     /// see [`Dataset::resolved`].
@@ -4908,12 +5117,12 @@ pub struct Dataset {
     /// there is no header to read. Such a handle answers the metadata questions
     /// from what was staged and resolves its path on every other use, until a
     /// commit gives it a header to memoize.
-    state: RwLock<Option<Arc<DatasetState>>>,
+    state: HandleLock<Option<Shared<DatasetState>>>,
     // Held per-dataset: the chunk index is keyed only by chunk coordinate, so
     // a file-level cache would alias chunk addresses across datasets. Shared
     // between clones, which are the same dataset: a chunk read through one is
     // warm for the other, and an edit through either drops it for both.
-    chunk_cache: Arc<ChunkCache>,
+    chunk_cache: Shared<ChunkCache>,
     // The effective chunk-cache config for this dataset: the file-wide default
     // or a per-dataset DAPL override. Reported by `chunk_cache_config`.
     chunk_cache_config: ChunkCacheConfig,
@@ -4935,14 +5144,9 @@ impl Clone for Dataset {
     /// and resolved as of the same revision.
     fn clone(&self) -> Self {
         Self {
-            file: Arc::clone(&self.file),
-            state: RwLock::new(
-                self.state
-                    .read()
-                    .unwrap_or_else(PoisonError::into_inner)
-                    .clone(),
-            ),
-            chunk_cache: Arc::clone(&self.chunk_cache),
+            file: Shared::clone(&self.file),
+            state: HandleLock::new(self.state.read_with(Clone::clone)),
+            chunk_cache: Shared::clone(&self.chunk_cache),
             chunk_cache_config: self.chunk_cache_config,
             path: self.path.clone(),
             staged_birth: self.staged_birth,
@@ -4950,18 +5154,17 @@ impl Clone for Dataset {
     }
 }
 
-impl std::fmt::Debug for Dataset {
+impl fmt::Debug for Dataset {
     /// Reports the memo as it stands, without re-resolving: a `Debug` that read
     /// the file could fail, and one that failed would have nothing to print.
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        let state = self.state.read().unwrap_or_else(PoisonError::into_inner);
-        match state.as_ref() {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        self.state.read_with(|state| match state.as_ref() {
             Some(state) => f
                 .debug_struct("Dataset")
                 .field("messages", &state.header.messages.len())
                 .finish(),
             None => f.debug_struct("Dataset").field("staged", &true).finish(),
-        }
+        })
     }
 }
 
@@ -5033,7 +5236,7 @@ fn typed_window_rows(
 impl Dataset {
     /// Build a handle for a dataset whose header was found, and read, at `at`.
     fn new(
-        file: Arc<FileInner>,
+        file: Shared<FileInner>,
         at: Resolution,
         header: ObjectHeader,
         chunk_cache_config: ChunkCacheConfig,
@@ -5041,8 +5244,8 @@ impl Dataset {
     ) -> Self {
         Self {
             file,
-            state: RwLock::new(Some(Arc::new(DatasetState { at, header }))),
-            chunk_cache: Arc::new(ChunkCache::with_config(chunk_cache_config)),
+            state: HandleLock::new(Some(Shared::new(DatasetState { at, header }))),
+            chunk_cache: Shared::new(ChunkCache::with_config(chunk_cache_config)),
             chunk_cache_config,
             path,
             staged_birth: None,
@@ -5059,15 +5262,15 @@ impl Dataset {
     /// after which the first use resolves the path and the handle behaves as if
     /// it had been opened by name.
     fn pending(
-        file: Arc<FileInner>,
+        file: Shared<FileInner>,
         chunk_cache_config: ChunkCacheConfig,
         path: ObjectPathBuf,
     ) -> Self {
         Self {
             staged_birth: file.staged_generation(),
             file,
-            state: RwLock::new(None),
-            chunk_cache: Arc::new(ChunkCache::with_config(chunk_cache_config)),
+            state: HandleLock::new(None),
+            chunk_cache: Shared::new(ChunkCache::with_config(chunk_cache_config)),
             chunk_cache_config,
             path: Some(path),
         }
@@ -5083,12 +5286,7 @@ impl Dataset {
     /// names an object the file already holds, so this costs a lock read rather
     /// than a session lock on the common path.
     fn staged_meta(&self) -> Result<Option<StagedMeta>, Error> {
-        if self
-            .state
-            .read()
-            .unwrap_or_else(PoisonError::into_inner)
-            .is_some()
-        {
+        if self.state.read_with(Option::is_some) {
             return Ok(None);
         }
         let Some(path) = self.path.as_ref() else {
@@ -5118,17 +5316,15 @@ impl Dataset {
     /// committed has no header at all, and that is
     /// [`Error::NotCommitted`]. A path that now names something other than a
     /// dataset is [`Error::NotADataset`], the error opening it afresh reports.
-    fn resolved(&self) -> Result<Arc<DatasetState>, Error> {
+    fn resolved(&self) -> Result<Shared<DatasetState>, Error> {
         let live = self.file.content_revision();
-        let memo = {
-            let state = self.state.read().unwrap_or_else(PoisonError::into_inner);
-            match state.as_ref() {
-                Some(state) if state.at.content_revision == live => {
-                    return Ok(Arc::clone(state));
-                }
-                Some(state) => Some(state.at),
-                None => None,
-            }
+        let memo = match self.state.read_with(|state| match state.as_ref() {
+            Some(state) if state.at.content_revision == live => Ok(Shared::clone(state)),
+            Some(state) => Err(Some(state.at)),
+            None => Err(None),
+        }) {
+            Ok(state) => return Ok(state),
+            Err(memo) => memo,
         };
         let at = self
             .file
@@ -5152,16 +5348,17 @@ impl Dataset {
     /// Drops the chunk cache: an edit that rewrote this header can have moved
     /// the chunk index and the chunks it names, so what the cache holds belongs
     /// to the copy the edit replaced.
-    fn install(&self, at: Resolution, header: ObjectHeader) -> Arc<DatasetState> {
-        let fresh = Arc::new(DatasetState { at, header });
+    fn install(&self, at: Resolution, header: ObjectHeader) -> Shared<DatasetState> {
+        let fresh = Shared::new(DatasetState { at, header });
         self.chunk_cache.clear();
-        let mut state = self.state.write().unwrap_or_else(PoisonError::into_inner);
-        if state
-            .as_ref()
-            .is_none_or(|memo| at.content_revision >= memo.at.content_revision)
-        {
-            *state = Some(Arc::clone(&fresh));
-        }
+        self.state.write_with(|state| {
+            if state
+                .as_ref()
+                .is_none_or(|memo| at.content_revision >= memo.at.content_revision)
+            {
+                *state = Some(Shared::clone(&fresh));
+            }
+        });
         fresh
     }
 
@@ -5566,17 +5763,13 @@ impl Dataset {
         let Backend::Edit(m) = &self.file.backend else {
             return Err(Error::ReadOnly);
         };
-        m.lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner)
-            .claim_for_appender(self.path.as_ref())
+        m.with_mut(|engine| engine.claim_for_appender(self.path.as_ref()))
     }
 
     /// Release the claim taken by [`claim_for_appender`](Self::claim_for_appender).
     pub(crate) fn release_appender_claim(&self, token: u64) {
         if let Backend::Edit(m) = &self.file.backend {
-            m.lock()
-                .unwrap_or_else(std::sync::PoisonError::into_inner)
-                .release_appender_claim(token);
+            m.with_mut(|engine| engine.release_appender_claim(token));
         }
     }
 
@@ -5585,10 +5778,7 @@ impl Dataset {
     /// has no session to ask.
     pub(crate) fn session_is_swmr(&self) -> bool {
         match &self.file.backend {
-            Backend::Edit(m) => m
-                .lock()
-                .unwrap_or_else(std::sync::PoisonError::into_inner)
-                .is_swmr(),
+            Backend::Edit(m) => m.with(WriteEngine::is_swmr),
             _ => false,
         }
     }
@@ -5644,7 +5834,7 @@ impl Dataset {
         }: AppendGeometry,
         options: AppendOptions,
         total_elems: u64,
-        fill: impl Fn(&mut AppendBuilder, std::ops::Range<usize>),
+        fill: impl Fn(&mut AppendBuilder, Range<usize>),
     ) -> Result<(), Error> {
         let end = dim
             .checked_add(total_elems)
@@ -6800,7 +6990,7 @@ the same commit to replace it",
     ///
     /// Returns [`Error::AttributeDecode`] if decoding a supported value fails. The error
     /// identifies the attribute and retains the original [`FormatError`], also available
-    /// through [`std::error::Error::source`]. Propagates errors from resolving the dataset,
+    /// through [`core::error::Error::source`]. Propagates errors from resolving the dataset,
     /// reading its metadata, or parsing attribute messages.
     pub fn attrs(&self) -> Result<BTreeMap<String, AttrValue>, Error> {
         self.file.attrs_of(&self.resolved()?.header)
@@ -7688,4 +7878,5 @@ fn reported_path(path: Option<&ObjectPathBuf>) -> String {
 const NO_LINK_TO_WRITE: &str = "a write needs a link name, and this path holds none";
 
 #[cfg(test)]
+#[cfg(feature = "std")]
 mod tests;

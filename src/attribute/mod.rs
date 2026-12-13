@@ -15,7 +15,6 @@ pub(crate) use hdf5_pure_metadata::__private::attribute::{
     extract_stored_attributes_with, inspect_attribute_info_storage,
     visit_dense_attribute_messages_from_source,
 };
-#[cfg(any(feature = "std", test))]
 pub(crate) use hdf5_pure_metadata::__private::attribute::{
     extract_attributes_full, extract_attributes_full_from_bytes, extract_stored_attributes,
 };

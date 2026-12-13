@@ -497,16 +497,13 @@ pub(crate) mod object_path;
 #[cfg(test)]
 pub(crate) mod placed_source;
 pub(crate) mod read_execution;
-#[cfg(feature = "std")]
 pub(crate) mod read_region;
 pub(crate) mod read_spec;
-#[cfg(feature = "std")]
 pub(crate) mod scaleoffset;
 pub(crate) mod shared_message;
 pub(crate) mod sohm;
 pub(crate) mod source;
 pub(crate) mod superblock;
-#[cfg(feature = "std")]
 pub(crate) mod swmr_source;
 pub(crate) mod symbol_table;
 pub(crate) mod type_builders;
@@ -516,7 +513,6 @@ pub(crate) mod width;
 #[cfg(feature = "provenance")]
 pub(crate) mod provenance;
 
-#[cfg(feature = "std")]
 pub(crate) mod appender;
 pub(crate) mod chunk_index_inplace;
 pub(crate) mod edit;
@@ -524,10 +520,8 @@ pub(crate) mod file_lock;
 pub(crate) mod image;
 #[cfg(all(test, feature = "std"))]
 pub(crate) mod page_publication_failure;
-#[cfg(feature = "std")]
 pub(crate) mod reader;
 pub(crate) mod reference_patch;
-#[cfg(feature = "std")]
 pub(crate) mod repack;
 #[cfg(test)]
 #[cfg(feature = "std")]
@@ -538,13 +532,11 @@ mod test_data;
     any(target_arch = "x86_64", target_arch = "aarch64")
 ))]
 mod test_util;
-#[cfg(any(feature = "std", test))]
 pub(crate) mod writer;
 
 #[cfg(feature = "std")]
 pub mod mat;
 
-#[cfg(feature = "std")]
 pub(crate) mod element;
 
 #[cfg(feature = "ndarray")]

@@ -233,8 +233,8 @@ impl FileInner {
                     self.widths = widths;
                     self.opened = opened;
                     self.sohm_table = self.read_sohm_table();
-                    *self.content_revision.get_mut() += 1;
-                    *self.address_revision.get_mut() += 1;
+                    self.content_revision.increment_mut();
+                    self.address_revision.increment_mut();
                     return Ok(());
                 }
                 Err(error) => {
@@ -390,7 +390,7 @@ impl File {
     ///
     /// Unlike [`open`](Self::open) (read-only), this takes an exclusive
     /// OS file lock held for the file's life and lets owned handles modify the
-    /// file — immediate [`Dataset::append`](super::Dataset::append)s, plus
+    /// file: immediate [`Dataset::append`](super::Dataset::append)s, plus
     /// [`Dataset::write`](super::Dataset::write)/`set_attr`,
     /// [`Group::create_dataset`](super::Group::create_dataset)/`create_group`/`delete`/`set_attr`,
     /// and [`copy`](Self::copy)/[`copy_from`](Self::copy_from) staged until
@@ -417,8 +417,8 @@ impl File {
     /// [`Error::FileLocked`], and the superblock's
     /// status-flags byte, reported as
     /// [`Error::FileMarkedInUse`]. The second
-    /// covers what the first cannot — a SWMR writer takes no lock, and a writer
-    /// that exited without closing the file leaves the flag behind; recover a
+    /// covers what the first cannot: a SWMR writer skips the OS lock, and a writer
+    /// that exited without closing the file leaves the flag behind. Recover a
     /// stale one with [`clear_status_flags`](Self::clear_status_flags).
     ///
     /// # Memory
@@ -519,22 +519,22 @@ impl File {
     }
 
     /// Open an existing file for **SWMR** (single-writer/multiple-reader)
-    /// appending: take **no** OS lock (so concurrent readers, and Windows'
+    /// appending: skip the OS lock (so concurrent readers, and Windows'
     /// mandatory locks, are never blocked) and raise the superblock's SWMR-write
     /// flag so a reader may attach with [`File::open_swmr`], the C library's
     /// `H5F_ACC_SWMR_READ`, or h5py `swmr=True`.
     ///
     /// Only immediate [`Dataset::append`](super::Dataset::append) is permitted, and only over the
-    /// SWMR subset — an **unfiltered**, chunk-aligned append, so a concurrent reader
-    /// only ever observes a consistent prefix; a filtered or non-chunk-aligned
+    /// SWMR subset: an **unfiltered**, chunk-aligned append, so a concurrent reader
+    /// only ever observes a consistent prefix. A filtered or non-chunk-aligned
     /// append returns [`Error::SwmrAppendUnsupported`].
     /// The staged edit surface (`write`/`set_attr`/`create_*`/`delete`/`copy`/
     /// `commit`) returns
     /// [`Error::SwmrStagedUnsupported`].
-    /// [`close`](Self::close) clears the SWMR-write flag; a writer that exits
-    /// without a clean close leaves it set — recover with
+    /// [`close`](Self::close) clears the SWMR-write flag. A writer that exits
+    /// without a clean close leaves it set: recover with
     /// [`clear_status_flags`](Self::clear_status_flags). While the flag stands, this
-    /// open is refused with
+    /// open is rejected with
     /// [`Error::FileMarkedInUse`], which is what keeps a second writer off a
     /// file SWMR gives only one (no OS lock is held to do it).
     ///
@@ -684,7 +684,7 @@ impl File {
         create: FileCreateProperties,
         access: FileAccessProperties,
     ) -> Result<Self, Error> {
-        // Refuse a pair the reopen below would refuse, before anything is
+        // Reject a pair the reopen below would reject, before anything is
         // written: this call promises a file *and* an open handle, and half of
         // that is worse than neither.
         if let Some(reason) = crate::edit::create_would_refuse_reopen(

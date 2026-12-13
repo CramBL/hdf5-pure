@@ -1,5 +1,6 @@
 use std::io::Cursor;
-use std::sync::atomic::AtomicUsize;
+use std::sync::Mutex;
+use std::sync::atomic::{AtomicUsize, Ordering};
 
 use hdf5_pure_format::__private::Encode;
 use hdf5_pure_format::__private::ObjectHeaderPrefix;
@@ -3116,10 +3117,7 @@ fn every_read_write_open_carries_the_fapl_sync_policy() {
     };
     let props = || FileAccessProperties::new().with_sync_policy(SyncPolicy::OnClose);
     let policy_of = |file: &File| match &file.inner.backend {
-        Backend::Edit(m) => m
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner)
-            .sync_policy(),
+        Backend::Edit(m) => m.with(WriteEngine::sync_policy),
         _ => panic!("a read-write open must build an editing session"),
     };
 

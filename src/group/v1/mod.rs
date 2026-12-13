@@ -1,6 +1,5 @@
 //! Link lookup and hard-link listings for version 1 symbol-table groups.
 
-#[cfg(any(feature = "std", test))]
 pub(crate) use hdf5_pure_metadata::__private::group::v1::GroupEntry;
 pub(crate) use hdf5_pure_metadata::__private::group::v1::group_leaf_node_k;
 #[cfg(test)]

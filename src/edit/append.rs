@@ -11,7 +11,6 @@ use core::num::NonZeroUsize;
 
 use hdf5_pure_core::__private::ByteLength;
 use hdf5_pure_data::__private::PrimitiveBytes;
-#[cfg(feature = "std")]
 use hdf5_pure_data::__private::StoredElement;
 use hdf5_pure_format::__private::ChunkedGeometry;
 use hdf5_pure_format::__private::DecodePrefix;
@@ -250,7 +249,6 @@ impl AppendBuilder {
     /// # Panics
     ///
     /// Panics if the new buffer capacity exceeds [`isize::MAX`] bytes.
-    #[cfg(feature = "std")]
     pub fn append<T: crate::element::H5Element>(&mut self, data: &[T]) -> &mut Self {
         match <T as StoredElement>::stored_datatype() {
             Ok(datatype) => {
