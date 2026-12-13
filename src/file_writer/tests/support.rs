@@ -55,13 +55,12 @@ pub(super) fn test_dataset_header(
         layout: MessageRecordLayout::from_header_flags(HeaderFlags::TRACKS_CREATION_ORDER.0),
         ..ObjectHeaderPrefix::UNTRACKED_WITHOUT_OPTIONAL_FIELDS
     };
-    let header = HeaderOptions {
-        prefix,
-        ..HeaderOptions::UNTRACKED_WITHOUT_OPTIONAL_FIELDS.with_widths(FormatWidths {
+    let header = HeaderOptions::UNTRACKED_WITHOUT_OPTIONAL_FIELDS
+        .with_widths(FormatWidths {
             offsets: OffsetWidth::Two,
             lengths: LengthWidth::Two,
         })
-    };
+        .with_prefix(prefix);
     build_dataset_oh(
         dt,
         location,
