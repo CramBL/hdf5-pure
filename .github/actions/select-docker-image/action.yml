@@ -1,0 +1,52 @@
+name: Select Docker image
+description: Pull a cached CI Docker image or build a local candidate image when unavailable or forced.
+
+inputs:
+  script:
+    description: Image helper script supporting `reference` and `build <tag>` subcommands.
+    required: true
+  candidate-image:
+    description: Local fallback Docker image tag when pulling fails or a rebuild is forced.
+    required: true
+  force-build:
+    description: Whether to bypass pulling and build the local candidate image.
+    required: false
+    default: "false"
+
+outputs:
+  image:
+    description: Selected Docker image reference or local candidate tag.
+    value: ${{ steps.select.outputs.image }}
+  candidate:
+    description: Whether a local candidate image was built (`true` or `false`).
+    value: ${{ steps.select.outputs.candidate }}
+  identity:
+    description: Short Docker image ID used for Cargo cache keys.
+    value: ${{ steps.select.outputs.identity }}
+
+runs:
+  using: composite
+  steps:
+    - name: Pull or build Docker image
+      id: select
+      shell: bash
+      env:
+        IMAGE_SCRIPT: ${{ inputs.script }}
+        CANDIDATE_IMAGE: ${{ inputs.candidate-image }}
+        FORCE_BUILD: ${{ inputs.force-build }}
+      run: |
+        set -euo pipefail
+        candidate=false
+        image=$(bash "$IMAGE_SCRIPT" reference)
+        if [[ "$FORCE_BUILD" == true ]] || ! docker pull "$image"; then
+          candidate=true
+          image="$CANDIDATE_IMAGE"
+          bash "$IMAGE_SCRIPT" build "$image"
+        fi
+        identity=$(docker image inspect --format '{{.Id}}' "$image" | cut -d: -f2)
+        printf 'Selected image: %s\nCache identity: %s\nLocal build: %s\n' "$image" "$identity" "$candidate"
+        {
+          echo "image=$image"
+          echo "candidate=$candidate"
+          echo "identity=$identity"
+        } >> "$GITHUB_OUTPUT"

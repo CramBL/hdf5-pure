@@ -54,6 +54,8 @@ jobs:
               - justfile
               - scripts/constants.just
               - scripts/soundness.just
+              - .github/actions/install-tools/**
+              - .github/actions/select-docker-image/**
               - .github/workflows/soundness.yml
 
   # Undefined behaviour in the selected unsafe and high-risk paths `just soundness::miri` runs.
@@ -66,6 +68,7 @@ jobs:
 
     env:
       MIRIFLAGS: -Zmiri-strict-provenance
+      CARGO_HOME: ${{ github.workspace }}/../miri-cargo
 
     steps:
       - name: Checkout
@@ -73,38 +76,32 @@ jobs:
         with:
           persist-credentials: false
 
+      - name: Read pinned nightly
+        id: nightly
+        run: echo "pin=$(cat scripts/nightly.txt)" >> "$GITHUB_OUTPUT"
+
       - name: Select the Miri image
         id: image
-        run: |
-          candidate=false
-          image=$(bash scripts/ci/miri-image.sh reference)
-          if ! docker pull "$image"; then
-            candidate=true
-            image="hdf5-pure-miri:candidate"
-            bash scripts/ci/miri-image.sh build "$image"
-          fi
-          identity=$(docker image inspect --format '{{.Id}}' "$image" | cut -d: -f2)
-          printf 'Miri image: %s\nCache identity: %s\n' "$image" "$identity"
-          {
-            echo "MIRI_IMAGE=$image"
-            echo "CARGO_HOME=$GITHUB_WORKSPACE/../miri-cargo"
-          } >> "$GITHUB_ENV"
-          echo "identity=$identity" >> "$GITHUB_OUTPUT"
-          echo "candidate=$candidate" >> "$GITHUB_OUTPUT"
-          echo "Local build: $candidate"
-          echo "pin=$(cat scripts/nightly.txt)" >> "$GITHUB_OUTPUT"
+        uses: $/.github/actions/select-docker-image
+        with:
+          script: scripts/ci/miri-image.sh
+          candidate-image: hdf5-pure-miri:candidate
 
       - name: Cache the Miri Cargo environment
         uses: Swatinem/rust-cache@6323deb102c322ba6fcbdcafc7e3dddab59af2b6 # v2.9.2
+        env:
+          MIRI_IMAGE: ${{ steps.image.outputs.image }}
         with:
           shared-key: miri-${{ steps.image.outputs.identity }}-${{ hashFiles('scripts/ci/run-miri.sh', 'scripts/soundness.just') }}
           cmd-format: env -u CARGO_ENCODED_RUSTFLAGS bash scripts/ci/run-miri.sh {0}
           cache-bin: false
           cache-targets: ${{ steps.image.outputs.candidate != 'true' }}
-          workspaces: . -> target/${{ steps.image.outputs.pin }}
+          workspaces: . -> target/${{ steps.nightly.outputs.pin }}
           save-if: ${{ github.ref == 'refs/heads/main' }}
 
       - name: Miri
+        env:
+          MIRI_IMAGE: ${{ steps.image.outputs.image }}
         run: bash scripts/ci/run-miri.sh just soundness::miri
 
   # The exact allocation figures under `tests/baselines/`. One host and one
@@ -135,9 +132,9 @@ jobs:
           save-if: ${{ github.ref == 'refs/heads/main' }}
 
       - name: Install tools
-        uses: taiki-e/install-action@6b1983e84476c97f6b18dcdbcd440e2c7b9cb579 # v2.91.0
+        uses: $/.github/actions/install-tools
         with:
-          tool: cargo-nextest@0.9.152,just@1.59.0
+          tools: cargo-nextest just
 
       - name: Check the recorded figures
         run: just soundness::heap-baseline

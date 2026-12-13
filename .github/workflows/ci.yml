@@ -59,6 +59,9 @@ jobs:
               - scripts/constants.just
               - scripts/soundness.just
               - scripts/ci/**
+              - .github/actions/install-tools/**
+              - .github/actions/setup-mold/**
+              - .github/actions/upload-codecov/**
               - .github/workflows/ci.yml
 
   # The crate's own suite. The crosschecks against libhdf5
@@ -99,22 +102,7 @@ jobs:
         name: Install and select mold
         id: mold
         if: runner.os == 'Linux' && matrix.config.name != 'full'
-        shell: bash
-        run: |
-          for variable in RUSTFLAGS CARGO_ENCODED_RUSTFLAGS RUSTDOCFLAGS CARGO_ENCODED_RUSTDOCFLAGS; do
-            if [[ -v "$variable" ]]; then
-              echo "::error::$variable overrides the target flags."
-              exit 1
-            fi
-          done
-          bash scripts/ci/install-mold.sh "$RUNNER_TEMP/mold"
-          echo "$RUNNER_TEMP/mold/bin" >> "$GITHUB_PATH"
-          echo "identity=$(bash scripts/ci/install-mold.sh --identity)" >> "$GITHUB_OUTPUT"
-          {
-            echo 'CARGO_TARGET_X86_64_UNKNOWN_LINUX_GNU_LINKER=cc'
-            echo 'CARGO_TARGET_X86_64_UNKNOWN_LINUX_GNU_RUSTFLAGS=-C force-frame-pointers=yes -C link-arg=-fuse-ld=mold'
-            echo 'CARGO_TARGET_X86_64_UNKNOWN_LINUX_GNU_RUSTDOCFLAGS=-C link-arg=-fuse-ld=mold'
-          } >> "$GITHUB_ENV"
+        uses: $/.github/actions/setup-mold
 
       # Main writes each cache group from a compatible test configuration.
       - name: Cache Cargo
@@ -127,9 +115,9 @@ jobs:
 
       - &test-tools
         name: Install tools
-        uses: taiki-e/install-action@6b1983e84476c97f6b18dcdbcd440e2c7b9cb579 # v2.91.0
+        uses: $/.github/actions/install-tools
         with:
-          tool: cargo-nextest@0.9.152,cargo-hack,just@1.59.0
+          tools: cargo-nextest cargo-hack just
 
       - name: Build and archive tests
         shell: bash
@@ -156,14 +144,11 @@ jobs:
 
       - name: Upload test results to Codecov
         if: ${{ !cancelled() && matrix.os == 'ubuntu-latest' && matrix.config.name == 'full' }}
-        uses: codecov/codecov-action@303a32d7a59b442fa8d48b6a1cc6825c09c847a5 # v7.1.1
+        uses: $/.github/actions/upload-codecov
         with:
-          report_type: test_results
+          report-type: test_results
           files: target/nextest/ci/junit.xml
-          disable_search: true
           flags: unit
-          use_oidc: true
-          fail_ci_if_error: false
 
       # Execute each allocation suite on non-Linux default-feature hosts. Linux runs in `subfeature-checks`.
       - name: Check allocation coverage
@@ -189,9 +174,9 @@ jobs:
       - *test-checkout
 
       - name: Install tools
-        uses: taiki-e/install-action@6b1983e84476c97f6b18dcdbcd440e2c7b9cb579 # v2.91.0
+        uses: $/.github/actions/install-tools
         with:
-          tool: cargo-nextest@0.9.152
+          tools: cargo-nextest
 
       - name: Download test archive
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
@@ -204,14 +189,11 @@ jobs:
 
       - name: Upload test results to Codecov
         if: ${{ !cancelled() && matrix.os == 'ubuntu-latest' && matrix.config.name == 'full' }}
-        uses: codecov/codecov-action@303a32d7a59b442fa8d48b6a1cc6825c09c847a5 # v7.1.1
+        uses: $/.github/actions/upload-codecov
         with:
-          report_type: test_results
+          report-type: test_results
           files: target/nextest/extended/junit.xml
-          disable_search: true
           flags: extended
-          use_oidc: true
-          fail_ci_if_error: false
 
   # Tests std and deflate without defaults, then each full-public feature beside the defaults.
   feature-tests:
@@ -340,9 +322,9 @@ jobs:
           save-if: false
 
       - name: Install tools
-        uses: taiki-e/install-action@6b1983e84476c97f6b18dcdbcd440e2c7b9cb579 # v2.91.0
+        uses: $/.github/actions/install-tools
         with:
-          tool: just@1.59.0
+          tools: just
 
       - name: Formatting
         run: just fmt-check
@@ -398,9 +380,9 @@ jobs:
           save-if: false
 
       - name: Install tools
-        uses: taiki-e/install-action@6b1983e84476c97f6b18dcdbcd440e2c7b9cb579 # v2.91.0
+        uses: $/.github/actions/install-tools
         with:
-          tool: cargo-hack,just@1.59.0
+          tools: cargo-hack just
 
       - name: Clippy, public feature pairs
         run: just clippy-feature-powerset
@@ -435,9 +417,9 @@ jobs:
           save-if: ${{ github.ref == 'refs/heads/main' }}
 
       - name: Install tools
-        uses: taiki-e/install-action@6b1983e84476c97f6b18dcdbcd440e2c7b9cb579 # v2.91.0
+        uses: $/.github/actions/install-tools
         with:
-          tool: just@1.59.0
+          tools: just
 
       - name: Install the pinned nightly
         run: just nightly

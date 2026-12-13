@@ -72,6 +72,9 @@ jobs:
               - scripts/ci/matio-image.sh
               - scripts/ci/run-matio.sh
               - scripts/ci/install-mold.sh
+              - .github/actions/install-tools/**
+              - .github/actions/select-docker-image/**
+              - .github/actions/setup-windows-zlib/**
               - .github/workflows/ci-images.yml
             matio-image:
               - ci/matio.env
@@ -98,9 +101,9 @@ jobs:
           persist-credentials: false
 
       - name: Install tools
-        uses: taiki-e/install-action@6b1983e84476c97f6b18dcdbcd440e2c7b9cb579 # v2.91.0
+        uses: $/.github/actions/install-tools
         with:
-          tool: just@1.59.0
+          tools: just
 
       - name: Install uv
         uses: astral-sh/setup-uv@08807647e7069bb48b6ef5acd8ec9567f424441b # v8.1.0
@@ -155,74 +158,27 @@ jobs:
 
       - &hdf5-tools
         name: Install tools
-        uses: taiki-e/install-action@6b1983e84476c97f6b18dcdbcd440e2c7b9cb579 # v2.91.0
+        uses: $/.github/actions/install-tools
         with:
-          tool: cargo-nextest@0.9.152,just@1.59.0
+          tools: cargo-nextest just
 
       - &hdf5-uv
         name: Install uv
         uses: astral-sh/setup-uv@08807647e7069bb48b6ef5acd8ec9567f424441b # v8.1.0
 
-      # vcpkg selects binary archives by the port, triplet, compiler, and configuration ABI.
-      - &hdf5-zlib-config
-        name: Configure the zlib binary cache
-        if: runner.os == 'Windows'
+      - name: Setup Windows zlib
         id: zlib
-        shell: pwsh
-        run: |
-          $root = $env:VCPKG_INSTALLATION_ROOT
-          $revision = git -C $root rev-parse HEAD
-          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          $executable = (Get-FileHash "$root/vcpkg.exe" -Algorithm SHA256).Hash
-          $cache = "$env:RUNNER_TEMP/vcpkg-binary-cache"
-          New-Item -ItemType Directory -Force -Path $cache | Out-Null
-          "VCPKG_BINARY_SOURCES=clear;files,$cache,readwrite" >> $env:GITHUB_ENV
-          "identity=$revision-$executable-$env:ImageVersion" >> $env:GITHUB_OUTPUT
-          "path=$cache" >> $env:GITHUB_OUTPUT
-          Write-Output "vcpkg revision: $revision; runner image: $env:ImageVersion"
-          & "$root/vcpkg.exe" version
-          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-
-      - &hdf5-zlib-restore
-        name: Restore the zlib binary cache
         if: runner.os == 'Windows'
-        id: zlib-cache
-        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        uses: $/.github/actions/setup-windows-zlib
         with:
-          path: ${{ steps.zlib.outputs.path }}
-          key: vcpkg-zlib-x64-windows-${{ runner.arch }}-${{ steps.zlib.outputs.identity }}-${{ hashFiles('.github/workflows/interop.yml') }}
-
-      - &hdf5-zlib-install
-        name: Install zlib
-        if: runner.os == 'Windows'
-        id: zlib-install
-        shell: pwsh
-        run: |
-          & "$env:VCPKG_INSTALLATION_ROOT/vcpkg.exe" install zlib:x64-windows
-          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          $abi = "$env:VCPKG_INSTALLATION_ROOT/installed/x64-windows/share/zlib/vcpkg_abi_info.txt"
-          Get-Content -LiteralPath $abi
-          $hash = (Get-FileHash -LiteralPath $abi -Algorithm SHA256).Hash
-          "abi=$hash" >> $env:GITHUB_OUTPUT
-
-      - name: Save the zlib binary cache
-        if: >-
-          runner.os == 'Windows' &&
-          github.repository == 'CramBL/hdf5-pure' &&
-          github.ref == 'refs/heads/main' &&
-          matrix.version == needs.releases.outputs.latest &&
-          steps.zlib-cache.outputs.cache-hit != 'true'
-        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: ${{ steps.zlib.outputs.path }}
-          key: ${{ steps.zlib-cache.outputs.cache-primary-key }}
+          save-cache: ${{ github.repository == 'CramBL/hdf5-pure' && github.ref == 'refs/heads/main' && matrix.version == needs.releases.outputs.latest }}
 
       - name: Cache the HDF5 build
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with: &hdf5-build-cache
           path: tmp/hdf5/${{ matrix.version }}
           # On Windows the HDF5 DLL imports the zlib DLL from the installed package.
-          key: hdf5-${{ matrix.version }}-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('scripts/python/src/hdf5_pure_scripts/build_hdf5.py', 'scripts/hdf5-releases.toml') }}${{ runner.os == 'Windows' && format('-zlib-{0}', steps.zlib-install.outputs.abi) || '' }}
+          key: hdf5-${{ matrix.version }}-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('scripts/python/src/hdf5_pure_scripts/build_hdf5.py', 'scripts/hdf5-releases.toml') }}${{ runner.os == 'Windows' && format('-zlib-{0}', steps.zlib.outputs.abi) || '' }}
 
       - name: Build HDF5 ${{ matrix.version }}
         run: just interop::hdf5-build "$HDF5_VERSION"
@@ -310,9 +266,11 @@ jobs:
       - *hdf5-checkout
       - *hdf5-tools
       - *hdf5-uv
-      - *hdf5-zlib-config
-      - *hdf5-zlib-restore
-      - *hdf5-zlib-install
+
+      - name: Setup Windows zlib
+        id: zlib
+        if: runner.os == 'Windows'
+        uses: $/.github/actions/setup-windows-zlib
 
       - name: Restore the HDF5 build
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
@@ -376,34 +334,22 @@ jobs:
 
       - name: Select the matio image
         if: matrix.os == 'ubuntu-latest'
-        shell: bash
         id: image
-        env:
-          CONSTRUCTION_CHANGED: ${{ needs.changes.outputs.matio-image }}
-        run: |
-          candidate=false
-          image=$(bash scripts/ci/matio-image.sh reference)
-          if [[ "$CONSTRUCTION_CHANGED" == true ]] || ! docker pull "$image"; then
-            candidate=true
-            image="hdf5-pure-matio:candidate"
-            bash scripts/ci/matio-image.sh build "$image"
-          fi
-          identity=$(docker image inspect --format '{{.Id}}' "$image" | cut -d: -f2)
-          printf 'Matio image: %s\nCache identity: %s\n' "$image" "$identity"
-          {
-            echo "MATIO_IMAGE=$image"
-            echo "CARGO_HOME=$GITHUB_WORKSPACE/../matio-cargo"
-            echo "CARGO_TARGET_DIR=$GITHUB_WORKSPACE/target/matio-$identity"
-            echo 'CARGO_TARGET_X86_64_UNKNOWN_LINUX_GNU_LINKER=cc'
-            echo 'CARGO_TARGET_X86_64_UNKNOWN_LINUX_GNU_RUSTFLAGS=-C force-frame-pointers=yes -C link-arg=-fuse-ld=mold -C link-arg=-Wl,-rpath,/opt/matio/lib'
-          } >> "$GITHUB_ENV"
-          echo "identity=$identity" >> "$GITHUB_OUTPUT"
-          echo "candidate=$candidate" >> "$GITHUB_OUTPUT"
-          echo "Local build: $candidate"
+        uses: $/.github/actions/select-docker-image
+        with:
+          script: scripts/ci/matio-image.sh
+          candidate-image: hdf5-pure-matio:candidate
+          force-build: ${{ needs.changes.outputs.matio-image }}
 
       - name: Cache the matio Cargo environment
         if: matrix.os == 'ubuntu-latest'
         uses: Swatinem/rust-cache@6323deb102c322ba6fcbdcafc7e3dddab59af2b6 # v2.9.2
+        env: &matio-docker-env
+          MATIO_IMAGE: ${{ steps.image.outputs.image }}
+          CARGO_HOME: ${{ github.workspace }}/../matio-cargo
+          CARGO_TARGET_DIR: ${{ github.workspace }}/target/matio-${{ steps.image.outputs.identity }}
+          CARGO_TARGET_X86_64_UNKNOWN_LINUX_GNU_LINKER: cc
+          CARGO_TARGET_X86_64_UNKNOWN_LINUX_GNU_RUSTFLAGS: -C force-frame-pointers=yes -C link-arg=-fuse-ld=mold -C link-arg=-Wl,-rpath,/opt/matio/lib
         with:
           shared-key: matio-${{ steps.image.outputs.identity }}-${{ hashFiles('scripts/ci/run-matio.sh') }}
           cmd-format: env -u CARGO_ENCODED_RUSTFLAGS bash scripts/ci/run-matio.sh {0}
@@ -415,21 +361,22 @@ jobs:
       - name: Crosscheck in the matio image
         if: matrix.os == 'ubuntu-latest'
         shell: bash
+        env: *matio-docker-env
         run: bash scripts/ci/run-matio.sh just interop::test-matio --cargo-profile ci-test
 
       - name: Cache Cargo
         if: matrix.os != 'ubuntu-latest'
         uses: Swatinem/rust-cache@6323deb102c322ba6fcbdcafc7e3dddab59af2b6 # v2.9.2
         with:
-          shared-key: ${{ matrix.os == 'windows-latest' && 'interop-opt1' || 'interop' }}
+          shared-key: interop
           cache-bin: false
           save-if: false
 
       - name: Install tools
         if: matrix.os != 'ubuntu-latest'
-        uses: taiki-e/install-action@6b1983e84476c97f6b18dcdbcd440e2c7b9cb579 # v2.91.0
+        uses: $/.github/actions/install-tools
         with:
-          tool: cargo-nextest@0.9.152,just@1.59.0
+          tools: cargo-nextest just
 
       - name: Install conda
         if: matrix.os != 'ubuntu-latest'
