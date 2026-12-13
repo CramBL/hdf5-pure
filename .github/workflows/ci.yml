@@ -91,6 +91,12 @@ jobs:
         with:
           persist-credentials: false
 
+      - &windows-defender-exclusions
+        name: Exclude CI paths from Windows antivirus
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: ./scripts/ci/windows-defender-exclusions.ps1
+
       - &test-rust
         name: Install Rust
         run: rustup toolchain install --profile minimal
@@ -120,7 +126,7 @@ jobs:
       - name: Cache Cargo
         uses: Swatinem/rust-cache@6323deb102c322ba6fcbdcafc7e3dddab59af2b6 # v2.9.2
         with:
-          shared-key: ${{ matrix.os == 'ubuntu-latest' && matrix.config.name == 'default' && format('ci-test-opt1-{0}', steps.mold.outputs.identity) || 'ci' }}
+          shared-key: ${{ matrix.os == 'ubuntu-latest' && matrix.config.name == 'default' && format('ci-test-opt1-{0}', steps.mold.outputs.identity) || matrix.os == 'windows-latest' && 'ci-test-opt1' || 'ci' }}
           cache-bin: false
           save-if: ${{ github.ref == 'refs/heads/main' && (matrix.config.name == 'full' || matrix.os == 'ubuntu-latest') }}
           cache-on-failure: true
@@ -135,7 +141,7 @@ jobs:
         shell: bash
         env:
           CONFIG_NAME: ${{ matrix.config.name }}
-          CARGO_PROFILE: ${{ matrix.os == 'ubuntu-latest' && matrix.config.name == 'default' && 'ci-test-optimized' || 'ci-test' }}
+          CARGO_PROFILE: ${{ (matrix.os == 'windows-latest' || (matrix.os == 'ubuntu-latest' && matrix.config.name == 'default')) && 'ci-test-optimized' || 'ci-test' }}
         run: |
           read -r -a workspace_args <<< "$(just --evaluate WORKSPACE)"
           full_public_args=()
@@ -152,7 +158,7 @@ jobs:
           retention-days: 1
 
       - name: Tests
-        run: just ${{ matrix.config.name == 'full' && 'test-full' || 'test' }} --cargo-profile ${{ matrix.os == 'ubuntu-latest' && matrix.config.name == 'default' && 'ci-test-optimized' || 'ci-test' }} --profile ci
+        run: just ${{ matrix.config.name == 'full' && 'test-full' || 'test' }} --cargo-profile ${{ (matrix.os == 'windows-latest' || (matrix.os == 'ubuntu-latest' && matrix.config.name == 'default')) && 'ci-test-optimized' || 'ci-test' }} --profile ci
 
       - name: Upload test results to Codecov
         if: ${{ !cancelled() && matrix.os == 'ubuntu-latest' && matrix.config.name == 'full' }}
@@ -168,11 +174,11 @@ jobs:
       # Execute each allocation suite on non-Linux default-feature hosts. Linux runs in `subfeature-checks`.
       - name: Check allocation coverage
         if: matrix.os != 'ubuntu-latest' && matrix.config.name == 'default' && (runner.arch == 'X64' || runner.arch == 'ARM64')
-        run: just soundness::allocation-coverage ci-test
+        run: just soundness::allocation-coverage ${{ matrix.os == 'windows-latest' && 'ci-test-optimized' || 'ci-test' }}
 
       # rustdoc compiles doctests, so nextest cannot run them.
       - name: Doctests
-        run: just ${{ matrix.config.name == 'full' && 'doctest-full' || 'doctest' }} --profile ${{ matrix.os == 'ubuntu-latest' && matrix.config.name == 'default' && 'ci-test-optimized' || 'ci-test' }}
+        run: just ${{ matrix.config.name == 'full' && 'doctest-full' || 'doctest' }} --profile ${{ (matrix.os == 'windows-latest' || (matrix.os == 'ubuntu-latest' && matrix.config.name == 'default')) && 'ci-test-optimized' || 'ci-test' }}
 
   extended-tests:
     name: extended tests / ${{ matrix.os }} / ${{ matrix.config.name }}
@@ -187,6 +193,7 @@ jobs:
 
     steps:
       - *test-checkout
+      - *windows-defender-exclusions
 
       - name: Install tools
         uses: taiki-e/install-action@6b1983e84476c97f6b18dcdbcd440e2c7b9cb579 # v2.91.0
